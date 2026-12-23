@@ -191,13 +191,11 @@ abbrev recWords (a : DepositRead) (slot : UInt64) (b : DepositPlan) : Contract.W
 
 theorem rec_words_aligned (a : DepositRead) (slot : UInt64) (b : DepositPlan) :
     ∀ f ∈ recWords a slot b, f.1.toNat % 8 = 0 := by
-  intro f hf
-  simp only [recWords, deposit, LeanSVM.Writes.put, LeanSVM.Writes.putPubkey, LeanSVM.Writes.putPubkeyWords,
-    LeanSVM.Writes.nil, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  all_goals
-    dsimp only
+  have offsets : ∀ off ∈ (recWords a slot b).map Prod.fst, off.toNat % 8 = 0 := by
+    change ∀ off ∈ ([0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 104, 128] : List UInt64), off.toNat % 8 = 0
+    simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
     decide
+  exact fun f hf => offsets _ (List.mem_map_of_mem hf)
 
 /-- Every word of the receipt afterwards: the one written, else the old one. -/
 theorem receipt_word {w : SvmState} (hW : MemStackOr (slots hB pid).sPre w (fun _ => False))

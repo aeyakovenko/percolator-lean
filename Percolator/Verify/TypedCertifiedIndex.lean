@@ -66,13 +66,13 @@ def CertifiedTarget.entry : CertifiedTarget → String
 def CertifiedTarget.expectedSize : CertifiedTarget → Nat
   | .core => 136128
   | .percolatorVault => 74480
-  | .insuranceModule => 32464
+  | .insuranceModule => 32688
   | .rewardModule => 38136
-  | .governanceModule => 29312
-  | .incentivesModule => 39936
+  | .governanceModule => 30920
+  | .incentivesModule => 66976
   | .oracleAdapter => 25216
   | .oracleAmmMatcher => 35928
-  | .ewmaOracle => 77712
+  | .ewmaOracle => 65184
   | .matcher => 12728
   | .limitMatcher => 22296
   | .evilMatcher => 1776
@@ -81,13 +81,13 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
 def CertifiedTarget.expectedDigest : CertifiedTarget → String
   | .core => "4f7106a10a1d28146d48ff9d9bc40a0b43720619cdd43ddfba6e377e35ad8135"
   | .percolatorVault => "f0e07408e7b7145f8bf0cee6b6ea0fb8cde92b606cc0d27bfe193cf080fc85a9"
-  | .insuranceModule => "da656a1c37731cb10324aaf9ec57f46e4b375f66c96f60e2ddf6b5a65bafec38"
+  | .insuranceModule => "8cd7bab33405fcfbc71cbb5a0ec7a85eeeb576443b6ebacef0a43771b0c40044"
   | .rewardModule => "1d5a64e79c6603bc505d166ace6fde8dceaf6486f2c317bdbf136a71467b87ad"
-  | .governanceModule => "ff51883430be21ddf846eb0868dc40a0b1a201f2a1d535a4753027065eb35afa"
-  | .incentivesModule => "958846372bac6e3b8abc10b4ea2fceaefd5f1915712e1151cc76cfbdd9d5fc46"
+  | .governanceModule => "bfe8857b7683ca36f6f790c1e06ac2b7d0668f23748845bc641c8d8434c1e614"
+  | .incentivesModule => "1b8cd6135ba5307225667648aa31163ebef8d40861992c5326fa0432d8f9e8a7"
   | .oracleAdapter => "c86e8108f329b395f124828ca8a4887acbfb5085268b4c1a89dbef6a3eb256e9"
   | .oracleAmmMatcher => "767549734d3f9ecfc237cc0936a9c65d2fc69ec99903e1e779cf34cc4e068636"
-  | .ewmaOracle => "ff25bdd365230111532bd9efd219aef9259e3ea30d05f7bd57a83ee9940d301d"
+  | .ewmaOracle => "ac8154da12b17485d63c0b5bb5d960f7c2e47ad79d45d873fee3aec69a24bb13"
   | .matcher => "d754aa0fd2b87027862598329c0981aab4507bedd9b5203fad4c6b9b0432f6d0"
   | .limitMatcher => "8d988dc79ca1c371a599259597b7e3001ba3a119e2d09f99ad0cfd5f1f13f458"
   | .evilMatcher => "eb1d09e5c2952fee6efdcf7cb5dfe5c937464148d4311fa5566f36c38469d3c1"

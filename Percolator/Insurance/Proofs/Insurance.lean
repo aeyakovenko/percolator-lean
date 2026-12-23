@@ -7,6 +7,7 @@ import LeanSVM.Verify.TypedCpiExt
 import LeanSVM.Verify.CryptoPda
 import LeanSVM.Verify.ConstructiveCpiFwd
 import LeanSVM.Verify.Hygiene
+import Percolator.Insurance.Proofs.ClosePromises
 import Percolator.Insurance.Proofs.InsuranceInitPoolRefine
 
 /-!
@@ -120,14 +121,10 @@ private theorem dispatch_op3_short_err {c : Chain} {pid : Pubkey} {ms : List TxA
     insOk c pid ms sg ix = false := by
   have hOp := StrictInput.opcode S.bounds hTag (by decide) pid STACK_MEM_HI
   have hD : InsuranceModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      handleCloseReceipt ACC_MEM_LO (serializeTx c ms sg ix pid) := dispatch_eq_of_opcode hOp
-  have hErr := parseStrict2_too_short S hLt PErr.aliasedAccounts
-  have hRun : InsuranceModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      .err Err.notEnoughAccountKeys (serializeTx c ms sg ix pid) := by
-    rw [hD]
-    unfold handleCloseReceipt
-    exact StrictInput.bind_error hErr
-  exact (insOk_false_of_err hRun).1
+      closeReceiptEntry ACC_MEM_LO (serializeTx c ms sg ix pid) := dispatch_eq_of_opcode hOp
+  rw [CloseRun.closeReceiptEntry_eq, CheckedDispatch.exactly_run (pid := pid) S.bounds (by exact rfl),
+    ite_eq_left hLt] at hD
+  exact (insOk_false_of_err hD).1
 
 private theorem words_apply_other {k x : Pubkey} (ws : Contract.Words) (db : AccountDb) (hne : x ≠ k) :
     (Contract.words k ws).apply db x = db x := by
@@ -262,19 +259,58 @@ private theorem mkInsChain_mem {slot : UInt64} {accts : List ChainAcct} {k : Pub
     exact hEq
   exact hEqOrig ▸ hOrig
 
-/-! ### Op 3 (`CloseReceipt`): Proofs -/
+/-! ### Op 3 (`CloseReceipt`): the older statements, which other proofs use -/
 
-private theorem closeContract_apply_other {c : Chain} {pid receipt owner k : Pubkey}
-    {sg : List Pubkey} {ix : ByteArray} {q : QueueShape}
-    (hneR : k ≠ receipt) (hneO : k ≠ owner) :
-    (closeContract c pid receipt owner sg ix q).apply c.acctOrEmpty k = c.acctOrEmpty k := by
-  dsimp only [closeContract, Query.Close.model]
-  cases h : closeAction.eval (closeInput c pid receipt owner sg ix q) 0 with
-  | error _ => rfl
-  | ok =>
-    change (Query.Close.contract receipt owner (c.acctOrEmpty receipt).lamports (.ok ())).apply
-      c.acctOrEmpty k = c.acctOrEmpty k
-    simp only [Query.Close.contract, Contract.apply, hneR, hneO, ↓reduceIte]
+/-- Op 3 (`CloseReceipt`) on REAL `Percolator.InsuranceModule.dispatch`:
+    - Forward: any owner-signed call on an empty (`shares = 0`), `pid`-owned `InsReceipt` succeeds,
+      reaps `receipt` to `none`, refunds `receipt.lamports` to `owner`, and preserves all other accounts.
+    - Backward: any passing Op 3 required `receipt ≠ owner`, `owner ∈ sg`, `r0.magic = MAGIC_INS_RECPT`,
+      `r0.owner = owner`, `r0.shares = 0`, reaps `receipt` to `none`, credits `owner` with
+      `receipt.lamports`, and preserves all other accounts. -/
+def CloseReceiptReapsEmptyAndRefundsRent : Prop :=
+  (∀ c pid receiptKey ownerKey ix rec,
+    let ms := closeReceiptMetas receiptKey ownerKey
+    LocalTxSetup c ms [ownerKey] ix pid → InsLive c ms → 0 < ix.size → byteArrayRead ix 0 = 3 →
+    c.accts receiptKey = some rec → rec.owner = pid → rec.data.size = InsRecOff.size.toNat →
+    (InsReceiptView.readBytes rec.data).magic = MAGIC_INS_RECPT →
+    (InsReceiptView.readBytes rec.data).owner = ownerKey →
+    (InsReceiptView.readBytes rec.data).shares = 0 →
+    (c.acctOrEmpty ownerKey).lamports.toNat + rec.lamports.toNat < 2 ^ 64 →
+    (c.acctOrEmpty ownerKey).lamports + rec.lamports ≠ 0 →
+    insOk c pid ms [ownerKey] ix = true ∧
+    (runIns c pid ms [ownerKey] ix).accts receiptKey = none ∧
+    (runIns c pid ms [ownerKey] ix).accts ownerKey =
+      some { c.acctOrEmpty ownerKey with
+        lamports := (c.acctOrEmpty ownerKey).lamports + rec.lamports } ∧
+    (∀ k, k ≠ receiptKey → k ≠ ownerKey → (runIns c pid ms [ownerKey] ix).accts k = c.accts k)) ∧
+  (∀ c pid ms sg ix,
+    LocalTxSetup c ms sg ix pid → InsLive c ms →
+    0 < ix.size → byteArrayRead ix 0 = 3 →
+    insOk c pid ms sg ix = true →
+    ∃ receipt owner rest,
+      ms = receipt :: owner :: rest ∧
+      let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
+      receipt.key ≠ owner.key ∧ owner.key ∈ sg ∧
+      (c.acctOrEmpty receipt.key).owner = pid ∧
+      (c.acctOrEmpty receipt.key).data.size = InsRecOff.size.toNat ∧
+      r0.magic = MAGIC_INS_RECPT ∧ r0.owner = owner.key ∧ r0.shares = 0 ∧
+      (runIns c pid ms sg ix).accts receipt.key = none ∧
+      ((c.acctOrEmpty owner.key).lamports + (c.acctOrEmpty receipt.key).lamports ≠ 0 →
+        (runIns c pid ms sg ix).accts owner.key =
+          some { c.acctOrEmpty owner.key with
+            lamports := (c.acctOrEmpty owner.key).lamports + (c.acctOrEmpty receipt.key).lamports }) ∧
+      (∀ k, k ≠ receipt.key → k ≠ owner.key → (runIns c pid ms sg ix).accts k = c.accts k))
+
+/-- Op 3 (`CloseReceipt`) rejects and rolls back whenever `owner` did not sign, `r0.owner ≠ owner`,
+    or `r0.shares ≠ 0`. -/
+def CloseReceiptRejectsNonEmptyOrUnsigned : Prop :=
+  ∀ c pid receipt owner rest sg ix,
+    let ms := receipt :: owner :: rest
+    let r0 := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
+    LocalTxSetup c ms sg ix pid →
+    0 < ix.size → byteArrayRead ix 0 = 3 →
+    (owner.key ∉ sg ∨ r0.owner ≠ owner.key ∨ r0.shares ≠ 0) →
+    insOk c pid ms sg ix = false ∧ (runIns c pid ms sg ix).accts = c.accts
 
 theorem closeReceiptReapsEmptyAndRefundsRent_proved : CloseReceiptReapsEmptyAndRefundsRent := by
   constructor
@@ -293,17 +329,15 @@ theorem closeReceiptReapsEmptyAndRefundsRent_proved : CloseReceiptReapsEmptyAndR
         (Fin.ne_of_val_ne Nat.zero_ne_one)
     have hEn : (closeContract c pid receiptKey ownerKey [ownerKey] ix q).Enabled (fun _ _ => False)
         ⟨pid, cancelMetas receiptKey ownerKey q, [ownerKey]⟩ c.acctOrEmpty := by
-      refine (close_enabled hP).mpr ⟨hIx, by rwa [hAccEq], hNe, ?_, ?_, List.mem_cons_self,
+      refine (close_enabled hP.bounds).mpr ⟨rfl, hIx, by rwa [hAccEq], hNe, ?_, ?_, List.mem_cons_self,
         by rwa [hAccEq], by rwa [hAccEq],
         by simpa [recOf, hAccEq] using (show (InsReceipt.readBytes rec0.data).magic = MAGIC_INS_RECPT from hMag),
         by simpa [recOf, hAccEq] using (show (InsReceipt.readBytes rec0.data).owner = ownerKey from hRecOwn),
-        by simpa [recOf, hAccEq] using (show (InsReceipt.readBytes rec0.data).shares = 0 from hSh)⟩
+        by simpa [recOf, hAccEq] using (show (InsReceipt.readBytes rec0.data).shares = 0 from hSh),
+        by simpa only [hAccEq] using hLive receiptKey (S.metaWritable ⟨0, by simp [cancelMetas]⟩ rfl) rec0 hRec⟩
       · exact S.metaWritable ⟨0, by simp [cancelMetas]⟩ rfl
       · exact S.metaWritable ⟨1, by simp [cancelMetas]⟩ rfl
     have hOk : insOk c pid (cancelMetas receiptKey ownerKey q) [ownerKey] ix = true := hOut.1.mpr hEn
-    have hEval : closeAction.eval (closeInput c pid receiptKey ownerKey [ownerKey] ix q) 0 = .ok () :=
-      (Query.Close.enabled closeAction close_layout (c := c) (ms := cancelMetas receiptKey ownerKey q)
-        (sg := [ownerKey]) (ix := ix) (pid := pid) (closeIndex q) 0).mp hEn
     have hAccts : (runIns c pid (cancelMetas receiptKey ownerKey q) [ownerKey] ix).accts =
         (closeContract c pid receiptKey ownerKey [ownerKey] ix q).commit
           ⟨pid, cancelMetas receiptKey ownerKey q, [ownerKey]⟩ c := by
@@ -311,12 +345,12 @@ theorem closeReceiptReapsEmptyAndRefundsRent_proved : CloseReceiptReapsEmptyAndR
       rfl
     refine ⟨hOk, ?_, ?_, ?_⟩
     · rw [hAccts]
-      exact close_reaped hEval
+      exact close_reaped hEn
     · rw [hAccts]
-      simpa only [hAccEq] using close_credit hEval (by rwa [hAccEq])
+      simpa only [hAccEq] using close_credit hEn (by rwa [hAccEq])
     · intro k hneR hneO
       rw [hAccts]
-      exact commit_unchanged_of_apply hLive (closeContract_apply_other hneR hneO)
+      exact commit_unchanged_of_apply hLive (close_apply_other hEn hneR hneO)
   · intro c pid ms sg ix S hLive _ hTag hOk
     cases ms with
     | nil =>
@@ -335,10 +369,7 @@ theorem closeReceiptReapsEmptyAndRefundsRent_proved : CloseReceiptReapsEmptyAndR
           StrictInput.Prefix.ofLocal 2 S
         have hOut := close_refines (q := q) hP hTag
         have hEn := hOut.1.mp hOk
-        obtain ⟨_, _, hNe, _, _, hSig, hOwn, hSz, hMag, hRecOwn, hSh⟩ := (close_enabled hP).mp hEn
-        have hEval : closeAction.eval (closeInput c pid receipt.key owner.key sg ix q) 0 = .ok () :=
-          (Query.Close.enabled closeAction close_layout (c := c) (ms := cancelMetas receipt.key owner.key q)
-            (sg := sg) (ix := ix) (pid := pid) (closeIndex q) 0).mp hEn
+        obtain ⟨_, _, _, hNe, _, _, hSig, hOwn, hSz, hMag, hRecOwn, hSh, _⟩ := (close_enabled hP.bounds).mp hEn
         have hAccts : (runIns c pid (cancelMetas receipt.key owner.key q) sg ix).accts =
             (closeContract c pid receipt.key owner.key sg ix q).commit
               ⟨pid, cancelMetas receipt.key owner.key q, sg⟩ c := by
@@ -346,13 +377,13 @@ theorem closeReceiptReapsEmptyAndRefundsRent_proved : CloseReceiptReapsEmptyAndR
           rfl
         refine ⟨receipt, owner, rest, rfl, hNe, hSig, hOwn, hSz, hMag, hRecOwn, hSh, ?_, ?_, ?_⟩
         · rw [hAccts]
-          exact close_reaped hEval
+          exact close_reaped hEn
         · intro hNz
           rw [hAccts]
-          exact close_credit hEval hNz
+          exact close_credit hEn hNz
         · intro k hneR hneO
           rw [hAccts]
-          exact commit_unchanged_of_apply hLive (closeContract_apply_other hneR hneO)
+          exact commit_unchanged_of_apply hLive (close_apply_other hEn hneR hneO)
 
 theorem closeReceiptRejectsNonEmptyOrUnsigned_proved : CloseReceiptRejectsNonEmptyOrUnsigned := by
   intro c pid receipt owner rest sg ix
@@ -365,7 +396,7 @@ theorem closeReceiptRejectsNonEmptyOrUnsigned_proved : CloseReceiptRejectsNonEmp
     StrictInput.Prefix.ofLocal 2 S
   have hOut := close_refines (q := q) hP hTag
   refine insOk_false_iff_outcome hOut fun hEn => ?_
-  obtain ⟨_, _, _, _, _, hSig, _, _, _, hRecOwn, hSh⟩ := (close_enabled hP).mp hEn
+  obtain ⟨_, _, _, _, _, _, hSig, _, _, _, hRecOwn, hSh, _⟩ := (close_enabled hP.bounds).mp hEn
   rcases hBad with hNS | hBO | hNZ
   · exact hNS hSig
   · exact hBO hRecOwn
@@ -483,77 +514,6 @@ theorem request_queues (c : Chain) (pid poolKey receiptKey ownerKey mktKey : Pub
     exact hData
   · refine (congrFun hAccts k).trans (commit_unchanged_of_apply hLive ?_)
     exact words_apply_other _ c.acctOrEmpty hne
-
-private theorem closeChain_localSetup (sg : List Pubkey) :
-    LocalTxSetup (mkInsChain 20 closeReceiptAccts) (closeReceiptMetas insReceiptKey insOwnerKey)
-      sg closeReceiptIx insPid := by
-  refine LocalTxSetup.ofLookups ?_ (by decide) (by decide) (by decide)
-  intro m _ a ha
-  have hMem := mkInsChain_mem ha
-  simp only [closeReceiptAccts, List.mem_cons, List.not_mem_nil, or_false] at hMem
-  rcases hMem with rfl | rfl
-  · decide +kernel
-  · decide +kernel
-
-private theorem closeChain_live : InsLive (mkInsChain 20 closeReceiptAccts)
-    (closeReceiptMetas insReceiptKey insOwnerKey) := by
-  intro k _ a ha
-  have hMem := mkInsChain_mem ha
-  simp only [closeReceiptAccts, List.mem_cons, List.not_mem_nil, or_false] at hMem
-  rcases hMem with rfl | rfl
-  · decide
-  · decide
-
-theorem closeReceiptReapsEmptyAndRefundsRentNV_proved : CloseReceiptReapsEmptyAndRefundsRentNV := by
-  let c := mkInsChain 20 closeReceiptAccts
-  let rec0 := mkInsReceiptAcct insOwnerKey 0 0 0 0 0 10 1_500_000
-  have hS := closeChain_localSetup [insOwnerKey]
-  have hRec : c.accts insReceiptKey = some rec0 := rfl
-  have hProps : rec0.data.size = InsRecOff.size.toNat ∧
-      (InsReceiptView.readBytes rec0.data).magic = MAGIC_INS_RECPT ∧
-      (InsReceiptView.readBytes rec0.data).owner = insOwnerKey ∧
-      (InsReceiptView.readBytes rec0.data).shares = 0 := by
-    decide +kernel
-  have hOwnLam : (c.acctOrEmpty insOwnerKey).lamports = 500_000 := by decide +kernel
-  have hFit : (c.acctOrEmpty insOwnerKey).lamports.toNat + rec0.lamports.toNat < 2 ^ 64 := by
-    rw [hOwnLam]
-    decide
-  have hNz : (c.acctOrEmpty insOwnerKey).lamports + rec0.lamports ≠ 0 := by
-    rw [hOwnLam]
-    decide
-  obtain ⟨hOk, hNone, hOwn, _⟩ := closeReceiptReapsEmptyAndRefundsRent_proved.1
-    c insPid insReceiptKey insOwnerKey closeReceiptIx rec0 hS closeChain_live
-    (by decide) rfl hRec rfl hProps.1 hProps.2.1 hProps.2.2.1 hProps.2.2.2 hFit hNz
-  exact ⟨c, insPid, insReceiptKey, insOwnerKey, rec0,
-    { c.acctOrEmpty insOwnerKey with lamports := (c.acctOrEmpty insOwnerKey).lamports + rec0.lamports },
-    hS, closeChain_live, by decide, rfl, hRec, by decide, hProps.2.2.2, hOk, hNone, hOwn, rfl⟩
-
-theorem closeReceiptRejectsNonEmptyOrUnsignedNV_proved : CloseReceiptRejectsNonEmptyOrUnsignedNV := by
-  let c := mkInsChain 20 closeReceiptAccts
-  let rec0 := mkInsReceiptAcct insOwnerKey 0 0 0 0 0 10 1_500_000
-  have hS0 := closeChain_localSetup []
-  have hS1 := closeChain_localSetup [insOwnerKey]
-  have hRec : c.accts insReceiptKey = some rec0 := rfl
-  have hProps : rec0.data.size = InsRecOff.size.toNat ∧
-      (InsReceiptView.readBytes rec0.data).magic = MAGIC_INS_RECPT ∧
-      (InsReceiptView.readBytes rec0.data).owner = insOwnerKey ∧
-      (InsReceiptView.readBytes rec0.data).shares = 0 := by
-    decide +kernel
-  have hOwnLam : (c.acctOrEmpty insOwnerKey).lamports = 500_000 := by decide +kernel
-  have hFit : (c.acctOrEmpty insOwnerKey).lamports.toNat + rec0.lamports.toNat < 2 ^ 64 := by
-    rw [hOwnLam]
-    decide
-  have hNz : (c.acctOrEmpty insOwnerKey).lamports + rec0.lamports ≠ 0 := by
-    rw [hOwnLam]
-    decide
-  obtain ⟨hFail, hKeep⟩ := closeReceiptRejectsNonEmptyOrUnsigned_proved
-    c insPid ⟨insReceiptKey, true⟩ ⟨insOwnerKey, true⟩ [] [] closeReceiptIx hS0
-    (by decide) rfl (Or.inl (by simp))
-  obtain ⟨hOk, _, _, _⟩ := closeReceiptReapsEmptyAndRefundsRent_proved.1
-    c insPid insReceiptKey insOwnerKey closeReceiptIx rec0 hS1 closeChain_live
-    (by decide) rfl hRec rfl hProps.1 hProps.2.1 hProps.2.2.1 hProps.2.2.2 hFit hNz
-  exact ⟨c, insPid, insReceiptKey, insOwnerKey, rec0,
-    hS0, hS1, by decide, rfl, hRec, hProps.2.2.2, hFail, hKeep, hOk⟩
 
 /-! ### Op 0 (`InitPool`): Prefix Peel & Rejection Proof -/
 
@@ -3387,12 +3347,9 @@ theorem initPoolRejectsBadSetupNV_proved : InitPoolRejectsBadSetupNV := by
 theorem insurance_complete : InsurancePromises :=
   ⟨initPoolCreatesBoundPool_proved,
    initPoolRejectsBadSetup_proved,
-   closeReceiptReapsEmptyAndRefundsRent_proved,
-   closeReceiptRejectsNonEmptyOrUnsigned_proved,
    initPoolCreatesBoundPoolNV_proved,
    initPoolRejectsBadSetupNV_proved,
-   closeReceiptReapsEmptyAndRefundsRentNV_proved,
-   closeReceiptRejectsNonEmptyOrUnsignedNV_proved⟩
+   ClosePromises.close_promises⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Insurance.Proofs."
 

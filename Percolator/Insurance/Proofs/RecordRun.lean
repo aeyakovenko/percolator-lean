@@ -105,7 +105,7 @@ def entryOf (op : UInt8) : Ptr → SolanaM Unit := fun input =>
   if op == 0 then handleInitPool input
   else if op == 1 then handleDeposit input
   else if op == 2 then handleWithdraw input
-  else if op == 3 then handleCloseReceipt input
+  else if op == 3 then closeReceiptEntry input
   else if op == 4 then requestEntry input
   else if op == 5 then cancelEntry input
   else if op == 6 then forfeitEntry input

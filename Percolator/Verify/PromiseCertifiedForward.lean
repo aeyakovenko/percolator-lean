@@ -63,7 +63,7 @@ theorem companion_table (t : CertifiedTarget) (hc : t ≠ .core) (he : t ≠ .ev
   cases t
   case core => contradiction
   case evilMatcher => contradiction
-  case incentivesModule => exact ⟨by decide, IncentivesModule.IErr.badOp, rfl⟩
+  case incentivesModule => exact ⟨by decide, Err.invalidInstructionData, rfl⟩
   case governanceModule => exact ⟨by decide, GovernanceModule.GErr.badOp, rfl⟩
   all_goals exact ⟨by decide, PErr.invalidInstruction, rfl⟩
 
@@ -94,9 +94,9 @@ theorem routes_dispatch_ok {t : CertifiedTarget} {input : Ptr} {s post : SvmStat
     (hR : Routes t input s h) (hRun : h input s = .ok () post) : dispatchOf t input s = .ok () post :=
   dispatch_iff_routes.mpr ⟨h, hR, hRun⟩
 
-/-- The 60 companion opcode rows plus Core's 21 cover all successful byte-routed dispatches. -/
+/-- The 65 companion opcode rows plus Core's 21 cover all successful byte-routed dispatches. -/
 theorem table_row_count :
-    (CertifiedTarget.all.map fun t => (table t).length) = [0, 10, 7, 5, 11, 9, 2, 4, 3, 3, 6, 0] := rfl
+    (CertifiedTarget.all.map fun t => (table t).length) = [0, 10, 7, 5, 11, 14, 2, 4, 3, 3, 6, 0] := rfl
 
 /-! ## 2. Handler success implies the certified ELF halts with the same post-state -/
 

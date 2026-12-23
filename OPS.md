@@ -3,18 +3,46 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**12 of 81 operations are done**, and 18 more run a declared handler that still gets its accounts from code by hand.
+**11 of 86 operations are done.**
+5 more are declared from the input on, but in an older handler form.
+17 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
+
+## What a human has to read
+
+Lines, with comments. **Code** is all that the deployed programs of a source folder import from this repository,
+**Promises** its Audit folder. The last line counts a shared file once. A folder that still has unfinished operations
+holds old and new code side by side, so it gets no number.
+
+<!-- lines -->
+| Programs | Done | Code | Promises |
+|---|---:|---:|---:|
+| Core | 0 of 21 | in transition | in transition |
+| Insurance | 0 of 7 | in transition | in transition |
+| Governance | 8 of 11 | in transition | in transition |
+| Incentives | 0 of 14 | in transition | in transition |
+| Vault | 0 of 10 | in transition | in transition |
+| Reward | 0 of 5 | in transition | in transition |
+| OracleAdapter, EwmaOracle | 2 of 5 | in transition | in transition |
+| PropAmm, OracleAmm, LimitMatcher | 1 of 13 | in transition | in transition |
+
+No program is finished yet, so there is no number yet.
+<!-- end lines -->
+
+## The operations
 
 An operation is **done** when all of this holds:
 
 - the deployed program runs one declared handler from the input on, accounts included;
+- that handler is a lean-svm `Handler`, not one of the older types that lean-svm#210 removes. The entries of `Handler`
+  that add a call or create an account take a `VerifiedHandlerN`; that counts too;
 - no second handler for the operation is in the program sources;
 - the full build and the tests were green with it.
 
 Columns:
 
-- **Declared**: `yes`; `accounts by hand` (one declared handler, but code in front of it unpacks the accounts); or `no`.
+- **Declared**: `yes`; `yes, older form` (one declared handler, but of an older type);
+  `accounts by hand` (one declared handler, but code in front of it unpacks the accounts); or `no`.
 - **New handler, not deployed**: where it is. `in main` means that it is in the sources beside the deployed one; any
   other entry is a branch.
 - **Green**: the commit of the first green round, `before` if it is older than this list, or `not yet`.
@@ -22,11 +50,10 @@ Columns:
   when (OnlyIf), that every allowed call works (Works), and what changes (Effect). `no Works` means that the other two
   are there. This column is judged by reading. It does not say whether a sentence is strong enough.
 
-`python3 scripts/ops_table.py` checks the list of operations, `yes` in Declared, and the totals against the code;
-`--write` corrects them. The other entries are kept by hand after each green round.
+`python3 scripts/ops_table.py` checks the list of operations, both `yes` forms in Declared, the totals and
+the lines to read against the code; `--write` corrects them. The other entries are kept by hand after each green round.
 
-Not in the list, because no deployed program has them yet: Core 26 CloseMarket (`wrip-ops16-22`) and Incentives 9 to 13
-(`incentives-land2`). That branch gives some Incentives numbers a new meaning and has no operation like 5 AllocRecord.
+Not in the list, because no deployed program has them yet: Core 26 CloseMarket (`wrip-ops16-22`).
 For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 
 | Op | Name | Declared | New handler, not deployed | Green | Promises |
@@ -43,7 +70,7 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Core 11 | Trade | no | - | before | no Works |
 | Core 12 | Liquidate | no | - | before | no Works |
 | Core 13 | ClearDeadLeg | no | - | before | no Works |
-| Core 14 | StartWindDown | yes | - | before | all |
+| Core 14 | StartWindDown | yes, older form | - | before | all |
 | Core 16 | ResolveMarket | accounts by hand | - | before | all; Works only against the handler |
 | Core 17 | ClaimResolved | no | - | before | no Works |
 | Core 19 | CloseAccount | accounts by hand | wrip-ops16-22 | before | all; Works only against the handler |
@@ -53,32 +80,37 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Core 24 | DepositBuffer | accounts by hand | - | before | all |
 | Core 25 | WithdrawBuffer | accounts by hand | - | before | all |
 | Insurance 0 | InitPool | no | - | before | no Works |
-| Insurance 1 | Deposit | yes | - | 4e279ea0 | Works only by example |
+| Insurance 1 | Deposit | yes, older form | - | 4e279ea0 | Works only by example |
 | Insurance 2 | Withdraw | no | - | before | all |
-| Insurance 3 | CloseReceipt | accounts by hand | - | before | all |
-| Insurance 4 | RequestWithdraw | yes | - | 6efaae3e | all |
-| Insurance 5 | CancelWithdraw | yes | - | 6efaae3e | all |
-| Insurance 6 | Forfeit | yes | - | 6efaae3e | all |
-| Governance 0 | InitGovRealm | no | - | before | only the escrow ledger |
+| Insurance 3 | CloseReceipt | yes | - | not yet | all |
+| Insurance 4 | RequestWithdraw | yes, older form | - | 6efaae3e | all |
+| Insurance 5 | CancelWithdraw | yes, older form | - | 6efaae3e | all |
+| Insurance 6 | Forfeit | yes, older form | - | 6efaae3e | all |
+| Governance 0 | InitGovRealm | yes | - | 6a6eb3ff | all |
 | Governance 1 | LockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 2 | UnlockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 3 | CreateProposal | yes | - | 56ffa7fc | all |
 | Governance 4 | CastVote | no | - | before | only the escrow ledger |
-| Governance 5 | FinalizeProposal | yes | - | before | all |
+| Governance 5 | FinalizeProposal | yes | - | 6a6eb3ff | all |
 | Governance 6 | AllocVoteRecord | no | - | before | only the escrow ledger |
-| Governance 7 | CloseVoteEscrow | no | - | before | only the escrow ledger |
+| Governance 7 | CloseVoteEscrow | yes | - | 6a6eb3ff | all |
 | Governance 8 | CloseVoteRecord | no | - | before | only the escrow ledger |
-| Governance 9 | CloseProposal | no | - | before | only the escrow ledger |
-| Governance 10 | VetoProposal | yes | - | before | all |
-| Incentives 0 | InitIncentives | no | incentives-land2 | before | no Works |
-| Incentives 1 | InitEpochPool | no | incentives-land2 | before | no Works |
-| Incentives 2 | SubmitReceipt | no | incentives-land2 | before | no Works |
-| Incentives 3 | ClaimEpoch | no | incentives-land2 | before | all |
-| Incentives 4 | ApplyGovProposal | no | incentives-land2 | before | no Works |
-| Incentives 5 | AllocRecord | no | - | before | no Works |
-| Incentives 6 | CloseReceiptCheckpoint | yes | incentives-land2 | before | no Works |
-| Incentives 7 | CloseAppliedProposal | no | incentives-land2 | before | no Works |
-| Incentives 8 | VetoPendingActivation | no | incentives-land2 | before | no Works |
+| Governance 9 | CloseProposal | yes | - | 6a6eb3ff | all |
+| Governance 10 | VetoProposal | yes | - | 6a6eb3ff | all |
+| Incentives 0 | Init | yes | - | not yet | all |
+| Incentives 1 | OpenPool | yes | - | not yet | all |
+| Incentives 2 | Submit | yes | - | not yet | all |
+| Incentives 3 | Claim | yes | - | not yet | all |
+| Incentives 4 | ApplyRate | yes | - | not yet | all |
+| Incentives 5 | AddFirst | yes | - | not yet | all |
+| Incentives 6 | CloseCheckpoint | yes | - | not yet | all |
+| Incentives 7 | CloseApplied | yes | - | not yet | all |
+| Incentives 8 | VetoRate | yes | - | not yet | all |
+| Incentives 9 | AddTarget | yes | - | not yet | all |
+| Incentives 10 | VetoWeight | yes | - | not yet | all |
+| Incentives 11 | VetoAdd | yes | - | not yet | all |
+| Incentives 12 | ApplyWeight | yes | - | not yet | all |
+| Incentives 13 | OpenCheckpoint | yes | - | not yet | all |
 | Vault 0 | InitVault | no | - | before | none |
 | Vault 1 | SetVaultMatcher | no | in main | before | none |
 | Vault 2 | DepositVault | no | - | before | no Works |
@@ -89,16 +121,16 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Vault 7 | RequestVaultAmmExit | no | in main | before | no Works |
 | Vault 8 | CancelVaultAmmExit | no | in main | before | no Works |
 | Vault 9 | SettleMaturedWithdraw | no | - | before | no Works |
-| Reward 0 | InitReward | no | - | before | no Works |
-| Reward 1 | StartEpoch | no | - | before | no Works |
+| Reward 0 | InitReward | no | in main | before | all |
+| Reward 1 | StartEpoch | no | in main | before | no Works |
 | Reward 2 | SubmitBid | no | in main | before | no Works |
 | Reward 3 | SettleEpoch | no | in main | before | all |
 | Reward 4 | ClaimQuote | no | in main | before | all |
 | OracleAdapter 0 | InitAdapter | no | - | before | no Works |
 | OracleAdapter 1 | Crank | no | in main | before | no Works |
 | EwmaOracle 0 | Init | no | - | before | not read yet |
-| EwmaOracle 1 | Crank | yes | - | not yet | not read yet |
-| EwmaOracle 2 | TriggerSettle | yes | - | not yet | not read yet |
+| EwmaOracle 1 | Crank | yes | - | 6a6eb3ff | no Works |
+| EwmaOracle 2 | TriggerSettle | yes | - | 6a6eb3ff | all |
 | PropAmm 0 | Init | yes | - | 56ffa7fc | no Works |
 | PropAmm 1 | Update | accounts by hand | - | before | no Works |
 | PropAmm 2 | Quote | no | - | before | no Works |

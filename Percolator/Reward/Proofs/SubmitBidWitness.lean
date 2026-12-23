@@ -12,7 +12,8 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.SubmitBid
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Records Percolator.Reward.Audit.SubmitBid
+open Percolator Percolator.RewardModule Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.SubmitBid
+open LeanSVM.Verify.HandlerContract
 
 abbrev wPid : Pubkey := ⟨1, 2, 3, 4⟩
 abbrev wConfig : Pubkey := ⟨10, 11, 12, 13⟩
@@ -24,11 +25,11 @@ abbrev wEscrow : Pubkey := ⟨140, 141, 142, 143⟩
 abbrev wMint : Pubkey := ⟨130, 131, 132, 133⟩
 
 /-- A config of which the handler reads the magic, the target decimals, mint, escrow, token program and the current
-    epoch. The other bytes are zero. -/
+    epoch. The open quote is 100; the other bytes are zero. -/
 def configData : ByteArray :=
   ⟨⟨u32ToLeBytes MAGIC_REWARD ++ [0, 0, 0, 6] ++ List.replicate 160 0 ++ pubkeyToBytes wMint ++
     pubkeyToBytes wEscrow ++ pubkeyToBytes splTokenProgId ++ List.replicate 32 0 ++ pubkeyToBytes wEpoch ++
-    List.replicate 80 0⟩⟩
+    List.replicate 32 0 ++ u64ToLeBytes 100 ++ List.replicate 40 0⟩⟩
 
 /-- An open epoch: number 1, ends at slot 150, 200 tokens bid so far. -/
 def epochData : ByteArray :=
@@ -60,13 +61,6 @@ def bidMetas : List TxAccMeta :=
 
 def bidIx : ByteArray := ⟨⟨[2] ++ u64ToLeBytes 300⟩⟩
 
-def attempt (c : Chain) (sg : List Pubkey) (fits : AgaveTxBounds c bidMetas sg bidIx) : Call :=
-  { c, pid := wPid, sg, ix := bidIx, cpi := defaultCpiHandler
-    config := ⟨wConfig, false⟩, epoch := ⟨wEpoch, true⟩, receipt := ⟨wReceipt, true⟩, bidder := ⟨wBidder, false⟩
-    source := ⟨wSource, true⟩, escrow := ⟨wEscrow, true⟩, mint := ⟨wMint, false⟩, token := ⟨splTokenProgId, false⟩
-    rest := [], fits, isBid := by decide +kernel
-    rules := defaultCpiHandler_satisfies_cpiPolicyNested wPid }
-
 def freshChain : Chain := chainWith ⟨⟨List.replicate 120 0⟩⟩
 def usedChain : Chain := chainWith usedReceipt
 
@@ -79,49 +73,83 @@ theorem usedFits (sg : List Pubkey) (short : sg = [wBidder] ∨ sg = []) : Agave
   unfold AgaveTxBounds
   rcases short with rfl | rfl <;> decide +kernel
 
-theorem freshReady : Ready (attempt freshChain [wBidder, wReceipt] (freshFits _ (Or.inl rfl))) := by
-  constructor
-  case transfer =>
-    constructor
-    all_goals decide +kernel
-  case receipt =>
-    refine ⟨by decide +kernel, by decide +kernel, fun _ => by decide +kernel, fun used => absurd ?_ used⟩
-    change bidMagic _ = 0
-    decide +kernel
-  all_goals decide +kernel
+def attempt (c : Chain) (sg : List Pubkey) (enough : Bid.count ≤ bidMetas.length)
+    (fits : AgaveTxBounds c bidMetas sg bidIx) (opcode : 0 < bidIx.size ∧ byteArrayRead bidIx 0 = 2) : Call :=
+  { c, pid := wPid, sg, ix := bidIx, metas := bidMetas, cpi := defaultCpiHandler, linked := []
+    returns := fun _ _ => none, enough, fits, opcode
+    policy := defaultCpiHandler_satisfies_cpiPolicyNested wPid, unlinked := unlinked_nil }
 
-theorem usedReady : Ready (attempt usedChain [wBidder] (usedFits _ (Or.inl rfl))) := by
-  have used : ¬ (attempt usedChain [wBidder] (usedFits _ (Or.inl rfl))).unused := by
-    change ¬ bidMagic _ = 0
-    decide +kernel
-  constructor
-  case transfer =>
-    constructor
+theorem eight : Bid.count ≤ bidMetas.length := by decide
+theorem isBid : 0 < bidIx.size ∧ byteArrayRead bidIx 0 = 2 := by decide +kernel
+
+/-- A first bid: the blank receipt signs too. -/
+def first : Call := attempt freshChain [wBidder, wReceipt] eight (freshFits _ (Or.inl rfl)) isBid
+/-- A second bid on a receipt that holds 200. -/
+def second : Call := attempt usedChain [wBidder] eight (usedFits _ (Or.inl rfl)) isBid
+
+/-- These calls meet the premises of `Works`. -/
+theorem firstReady : first.Allowed ∧ first.Grants ∧ first.TokensReady := by
+  refine ⟨?_, ⟨?_, by decide +kernel⟩, ?_⟩
+  · constructor
+    case distinct =>
+      change (bidMetas.map TxAccMeta.key).Nodup
+      decide +kernel
+    case signed =>
+      change wBidder ∈ [wBidder, wReceipt]
+      decide
+    case writable =>
+      change metaIsWritable bidMetas wEpoch = true ∧ metaIsWritable bidMetas wReceipt = true ∧
+        metaIsWritable bidMetas wEscrow = true
+      decide +kernel
+    case config => exact ⟨⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩,
+      by decide +kernel, by decide +kernel⟩
+    case epoch => exact ⟨⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩,
+      by decide +kernel, by decide +kernel, by decide +kernel⟩
+    case receipt =>
+      refine Or.inl ⟨⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩, ?_⟩
+      change wReceipt ∈ [wBidder, wReceipt]
+      decide
     all_goals decide +kernel
-  case receipt =>
-    refine ⟨by decide +kernel, by decide +kernel, fun unused => absurd unused used, fun _ => ?_⟩
+  · change metaIsWritable bidMetas wSource = true
     decide +kernel
-  all_goals decide +kernel
+  · constructor
+    all_goals decide +kernel
+
+theorem secondReady : second.Allowed ∧ second.Grants ∧ second.TokensReady := by
+  refine ⟨?_, ⟨?_, by decide +kernel⟩, ?_⟩
+  · constructor
+    case distinct =>
+      change (bidMetas.map TxAccMeta.key).Nodup
+      decide +kernel
+    case signed =>
+      change wBidder ∈ [wBidder]
+      decide
+    case writable =>
+      change metaIsWritable bidMetas wEpoch = true ∧ metaIsWritable bidMetas wReceipt = true ∧
+        metaIsWritable bidMetas wEscrow = true
+      decide +kernel
+    case config => exact ⟨⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩,
+      by decide +kernel, by decide +kernel⟩
+    case epoch => exact ⟨⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩,
+      by decide +kernel, by decide +kernel, by decide +kernel⟩
+    case receipt =>
+      exact Or.inr ⟨⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩, by decide +kernel,
+        by decide +kernel, by decide +kernel, by decide +kernel⟩
+    all_goals decide +kernel
+  · change metaIsWritable bidMetas wSource = true
+    decide +kernel
+  · constructor
+    all_goals decide +kernel
+
+theorem firstBids : first.ok ∧ first.blank :=
+  ⟨works _ firstReady.1 firstReady.2.1 firstReady.2.2, by decide +kernel⟩
+
+theorem secondBids : second.ok ∧ ¬ second.blank :=
+  ⟨works _ secondReady.1 secondReady.2.1 secondReady.2.2, by decide +kernel⟩
 
 /-- Without the bidder's signature the call is refused. -/
-theorem refused (u : Call) (unsigned : u.bidder.key ∉ u.sg) : ¬ u.ok := fun ok =>
-  unsigned (inTheSignersName u ok).1
-
-theorem promisesNV : PromisesNV := by
-  have fresh : (attempt freshChain [wBidder, wReceipt] (freshFits _ (Or.inl rfl))).unused := by
-    change bidMagic _ = 0
-    decide +kernel
-  have used : ¬ (attempt usedChain [wBidder] (usedFits _ (Or.inl rfl))).unused := by
-    change ¬ bidMagic _ = 0
-    decide +kernel
-  refine ⟨⟨_, attempt freshChain [wReceipt] (freshFits _ (Or.inr rfl)),
-    ⟨freshReady, bidWorks _ freshReady, rfl, rfl, rfl, rfl, ?_, refused _ ?_⟩, fresh⟩,
-    ⟨_, attempt usedChain [] (usedFits _ (Or.inr rfl)),
-      ⟨usedReady, bidWorks _ usedReady, rfl, rfl, rfl, rfl, ?_, refused _ ?_⟩, used⟩⟩
-  all_goals decide +kernel
-
-theorem promises : Promises :=
-  ⟨inTheSignersName, onlyWhileOpen, paysTheEscrow, paysWithTheBiddersTokens, countedOnce, nothingElseChanges,
-    refusalChangesNothing, nothingLeftOut, bidWorks⟩
+theorem refused : ¬ (attempt freshChain [wReceipt] eight (freshFits _ (Or.inr rfl)) isBid).ok := fun ok => by
+  have signed : wBidder ∈ [wReceipt] := (onlyIf.1 _ ok).signed
+  exact absurd signed (by decide)
 
 end Percolator.Reward.Proofs.SubmitBid

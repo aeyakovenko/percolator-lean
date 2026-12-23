@@ -1,4 +1,5 @@
 import Percolator.Governance.Impl.Layout
+import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.DslPubkeyQuery
 
@@ -39,6 +40,9 @@ open LeanSVM.Verify.DslPubkeyQuery
 
 /-! ### Op 1 `LockVoteCoins` -/
 
+-- `coins` is the voter's token account.
+accounts LockCoins := realm, escrow, voter, coins, mint, vault, tokenProgram
+
 structure Lock where
   amount   : UInt64
   decimals : UInt8
@@ -48,34 +52,37 @@ structure Lock where
   held     : UInt64
   until_   : UInt64
 
-/-- Accounts: 0 realm, 1 escrow, 2 voter, 3 the voter's coins, 4 mint, 5 vault, 6 token program. -/
-def lockTransfer : SplTransferCall (Fin 7) Lock UInt64 where
-  tokProg := 6
-  src := 3
-  mint := 4
-  dst := 5
-  auth := .signer 2
+open LockCoins in
+/-- The voter pays into the vault. -/
+def lockTransfer : SplTransferCall (Fin count) Lock UInt64 where
+  tokProg := tokenProgram
+  src := coins
+  mint := mint
+  dst := vault
+  auth := .signer voter
   amount := fun v _ => v.amount
   decimals := fun v => v.decimals
   programs := .classic
 
+open LockCoins in
 /-- Op 1. Data: `[1, amount : u64]`. The voter pays `amount` coins into the vault, and the escrow counts them. An
     unused escrow account signs once and then belongs to this voter and realm. The lock does not change. -/
-@[inline] def lockHandler (_now : UInt64) : Handler 1 (Fin 7) 9 Lock UInt64 where
-  targets := fun _ => 1
-  specs := [(0, realmSpec), (1, escrowSpec), (2, { signer := true }), (4, { minSize := 82 })]
+@[inline] def lockHandler (_now : UInt64) : Handler 1 (Fin count) 9 Lock UInt64 where
+  targets := fun _ => escrow
+  specs := [(realm, realmSpec), (escrow, escrowSpec), (voter, { signer := true }), (mint, { minSize := 82 })]
   errAlias := GErr.aliased
   read := do
-    let amount ← amountOf 0 4 5
-    let magic ← Query.tag 1 VoteEscrow.magicOff
+    let amount ← amountOf realm mint vault
+    let magic ← Query.tag escrow VoteEscrow.magicOff
     Query.branch (magic == 0)
-      (do Query.check (← Query.signer 1) Err.missingRequiredSignature)
+      (do Query.check (← Query.signer escrow) Err.missingRequiredSignature)
       (do
         Query.check (magic == GOV_ESCROW_MAGIC) GErr.badMagic
-        Query.check (← Query.same (.field 1 VoteEscrow.realmOff) (.account 0)) GErr.realmMismatch
-        Query.check (← Query.same (.field 1 VoteEscrow.ownerOff) (.account 2)) GErr.notOwner)
-    return ⟨amount, ← Query.byte 4 44, ← readKey 0, ← readKey 2, magic == 0, ← Query.word 1 VoteEscrow.amountOff,
-      ← Query.word 1 VoteEscrow.unlockSlotOff⟩
+        Query.check (← Query.same (.field escrow VoteEscrow.realmOff) (.account realm)) GErr.realmMismatch
+        Query.check (← Query.same (.field escrow VoteEscrow.ownerOff) (.account voter)) GErr.notOwner)
+    return ⟨amount, ← Query.byte mint 44, ← readKey realm, ← readKey voter, magic == 0,
+      ← Query.word escrow VoteEscrow.amountOff,
+      ← Query.word escrow VoteEscrow.unlockSlotOff⟩
   compute := fun v _ => Scalar.add (if v.isNew then 0 else v.held) v.amount
   fields := fun _ v _ total =>
     Writes.put VoteEscrow.magicOff GOV_ESCROW_MAGIC.toUInt64 <|
@@ -88,6 +95,9 @@ def lockTransfer : SplTransferCall (Fin 7) Lock UInt64 where
 
 /-! ### Op 2 `UnlockVoteCoins` -/
 
+-- `coins` is where the coins go: any token account that the owner names.
+accounts UnlockCoins := realm, escrow, owner, coins, mint, vault, authority, tokenProgram
+
 structure Unlock where
   amount   : UInt64
   decimals : UInt8
@@ -95,32 +105,34 @@ structure Unlock where
   held     : UInt64
   until_   : UInt64
 
-/-- Accounts: 0 realm, 1 escrow, 2 owner, 3 where the coins go, 4 mint, 5 vault, 6 vault authority, 7 token program.
-    The program signs for the vault authority. -/
-def unlockTransfer : SplTransferCall (Fin 8) Unlock UInt64 where
-  tokProg := 7
-  src := 5
-  mint := 4
-  dst := 3
-  auth := .pda 6 TAG_GOV_ESCROW 0 (fun v => v.bump)
+open UnlockCoins in
+/-- The vault pays. The program signs for the vault authority. -/
+def unlockTransfer : SplTransferCall (Fin count) Unlock UInt64 where
+  tokProg := tokenProgram
+  src := vault
+  mint := mint
+  dst := coins
+  auth := .pda authority TAG_GOV_ESCROW realm (fun v => v.bump)
   amount := fun v _ => v.amount
   decimals := fun v => v.decimals
   programs := .classic
 
+open UnlockCoins in
 /-- Op 2. Data: `[2, amount : u64]`. Once the lock is over, the owner of the escrow takes `amount` of its coins out
     of the vault, to any token account that they name. -/
-@[inline] def unlockHandler (_now : UInt64) : Handler 1 (Fin 8) 9 Unlock UInt64 where
-  targets := fun _ => 1
-  specs := [(0, realmSpec), (1, { escrowSpec with
+@[inline] def unlockHandler (_now : UInt64) : Handler 1 (Fin count) 9 Unlock UInt64 where
+  targets := fun _ => escrow
+  specs := [(realm, realmSpec), (escrow, { escrowSpec with
     tag := some (VoteEscrow.magicOff, GOV_ESCROW_MAGIC)
-    errTag := GErr.badMagic }), (2, { signer := true }), (4, { minSize := 82 })]
+    errTag := GErr.badMagic }), (owner, { signer := true }), (mint, { minSize := 82 })]
   errAlias := GErr.aliased
   read := do
-    let amount ← amountOf 0 4 5
-    Query.check (← Query.same (.field 1 VoteEscrow.realmOff) (.account 0)) GErr.realmMismatch
-    Query.check (← Query.same (.field 1 VoteEscrow.ownerOff) (.account 2)) GErr.notOwner
-    return ⟨amount, ← Query.byte 4 44, ← Query.byte 0 GovRealm.escAuthBumpOff, ← Query.word 1 VoteEscrow.amountOff,
-      ← Query.word 1 VoteEscrow.unlockSlotOff⟩
+    let amount ← amountOf realm mint vault
+    Query.check (← Query.same (.field escrow VoteEscrow.realmOff) (.account realm)) GErr.realmMismatch
+    Query.check (← Query.same (.field escrow VoteEscrow.ownerOff) (.account owner)) GErr.notOwner
+    return ⟨amount, ← Query.byte mint 44, ← Query.byte realm GovRealm.escAuthBumpOff,
+      ← Query.word escrow VoteEscrow.amountOff,
+      ← Query.word escrow VoteEscrow.unlockSlotOff⟩
   compute := fun v slot => do
     Scalar.require (v.until_ ≤ slot) GErr.stillLocked
     Scalar.require (v.amount ≤ v.held) GErr.insufficient

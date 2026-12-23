@@ -9,11 +9,11 @@ open Percolator Percolator.InsuranceModule LeanSVM.Verify.CheckedDispatch
 open Percolator.Verify.AbstractInsuranceSpecs (compiled_withdraw_timer_gate compiled_withdraw_consumes_pending
   compiled_withdraw_exact_payout
   compiled_withdraw_live_binds_marketId)
-def expectedElfSize : Nat := 32464
-def expectedSha256Hex : String := "da656a1c37731cb10324aaf9ec57f46e4b375f66c96f60e2ddf6b5a65bafec38"
+def expectedElfSize : Nat := 32688
+def expectedSha256Hex : String := "8cd7bab33405fcfbc71cbb5a0ec7a85eeeb576443b6ebacef0a43771b0c40044"
 def rows : OpcodeRows :=
   [(0, handleInitPool), (1, handleDeposit),
-    (2, handleWithdraw), (3, handleCloseReceipt),
+    (2, handleWithdraw), (3, closeReceiptEntry),
     (4, requestEntry), (5, cancelEntry), (6, forfeitEntry)]
 checked_dispatch dispatch_eq_of_opcode for InsuranceModule.dispatch with rows else PErr.invalidInstruction
   cursor_replay certified_insuranceModule_full_cursor_replay_chain_commit

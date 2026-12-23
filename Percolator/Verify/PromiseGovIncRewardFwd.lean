@@ -1,10 +1,11 @@
-import Percolator.Governance.Proofs.LockWorks
+import Percolator.Governance.Proofs.LockPromises
 
 /-!
 # A staked voter gets their coins back (`S13`)
 
-Both theorems follow from the promises `UnlockWorks` and `UnlockPaysTheOwner` in `Governance/Audit/Lock.lean`. They
-speak of the whole stake: the owner alone signs, and nobody else has to act or agree.
+The promises are `UnlockCoins.Works` and `UnlockCoins.Effect` in `Governance/Audit/Lock.lean`. Both theorems here use
+the older words of `Governance/Proofs/OldWords.lean`. They speak of the whole stake: the owner alone signs, and nobody
+else has to act or agree.
 -/
 set_option autoImplicit false
 
@@ -19,6 +20,7 @@ structure UnlockReady (pid : Pubkey) (metas : List TxAccMeta) (data : ByteArray)
     (realm escrow owner coins mint vault authority : Pubkey) : Prop where
   usual : Usual c 2 [realm, escrow, owner, coins, mint, vault, authority, splTokenProgId] [escrow, coins, vault] [owner]
     metas data
+  authoritySize : (c.acctOrEmpty authority).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat
   isRealm : IsRealm pid c realm
   sameMint : mint = (realmAt c realm).mint
   sameVault : vault = (realmAt c realm).escrowVault
@@ -46,7 +48,8 @@ theorem gov_unlock_step (ready : UnlockReady pid metas data c realm escrow owner
   obtain ⟨c', did⟩ := Lock.did_of_accepted ready.usual.bounds ready.usual.names
     ⟨Nat.lt_of_lt_of_le (by decide) ready.usual.amount.1, ready.usual.opcode⟩
     (Lock.unlockWorks pid [owner] metas data c realm escrow owner coins mint vault authority ready.usual
-      List.mem_cons_self ready.isRealm ready.sameMint ready.sameVault ready.isEscrow ready.sameRealm ready.sameOwner
+      List.mem_cons_self ready.authoritySize ready.isRealm ready.sameMint ready.sameVault ready.isEscrow
+      ready.sameRealm ready.sameOwner
       over (ready.all ▸ UInt64.le_refl _) ready.derived ready.offCurve ready.transfer)
   obtain ⟨_, _, _, _, _, _, _, moved, _, _, _, _, _, left, _, others⟩ :=
     Lock.unlockPaysTheOwner _ _ _ _ _ _ _ _ _ _ _ _ _ did
@@ -81,15 +84,17 @@ theorem gov_staked_voter_exits_after_lock
       OnlyChanges c c' [escrow, coins, vault] := by
   let late : Chain := { c with slot := now }
   have readyLate : UnlockReady pid metas data late realm escrow owner coins mint vault authority :=
-    ⟨⟨⟨bounds_later now ready.usual.bounds, ready.usual.names, ready.usual.distinct, ready.usual.sizes,
-      ready.usual.writable, ready.usual.opcode⟩, ready.usual.amount⟩, ready.isRealm, ready.sameMint, ready.sameVault,
+    ⟨⟨⟨bounds_later now ready.usual.bounds, ready.usual.names, ready.usual.distinct,
+      ready.usual.writable, ready.usual.opcode⟩, ready.usual.amount⟩, ready.authoritySize, ready.isRealm,
+      ready.sameMint, ready.sameVault,
       ready.isEscrow, ready.sameRealm, ready.sameOwner, ready.all, ready.derived, ready.offCurve, ready.transfer⟩
   obtain ⟨c', ⟨⟨isOffCurve, isProgPda, ms, calls, step, _⟩, _⟩, empty, moved, others⟩ := gov_unlock_step readyLate over
   have slot : c'.slot = now := by
     cases step
     rfl
   refine ⟨isOffCurve, isProgPda, ms, calls, c', ?_, slot, empty, ⟨moved.source, moved.destination, moved.allowed,
-    moved.left, moved.arrived, moved.sourceBytes, moved.sourceByOwner, moved.destinationBytes, moved.wrapped⟩, others⟩
+    moved.left, moved.arrived, moved.sourceBytes, moved.sourceByOwner, moved.destinationBytes, moved.wrapped,
+    moved.unwrapped⟩, others⟩
   exact .cons (s1 := late) (.timePasses later rfl) (.cons (.transaction (.cons step (.nil c'))) (.nil _))
 
 end Percolator.Verify.PromiseGovIncRewardFwd

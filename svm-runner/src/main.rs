@@ -6177,3 +6177,8 @@ mod close_checkpoint_tests;
 
 #[cfg(test)]
 mod short_resting_order_tests;
+
+mod incentives_kit;
+
+#[cfg(test)]
+mod core_tests;

@@ -1,163 +1,122 @@
-import Percolator.Reward.Audit.Records
 import Percolator.Reward.Impl.Module
+import Percolator.Reward.Records
+import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.TokenWords
-import LeanSVM.Verify.ConstructiveChainAuto
-import LeanSVM.Verify.CpiPolicyNested
+import LeanSVM.Verify.PromiseSyntax
 
 /-!
-# Reward Op 2 `SubmitBid`
+# Percolator.Reward.Audit.SubmitBid
 
-A bidder puts target tokens into the escrow of a reward, for its current epoch. The bidder's receipt later pays out
-quote tokens. Accounts, exactly eight: config, epoch (writable), receipt (writable), bidder (signs), the bidder's
-token account, escrow, target mint, token program (SPL Token). Data: `[2]`, then the amount (8 bytes).
+Op 2 `SubmitBid`: a bidder puts target tokens into the escrow of a reward, for its current epoch. The bidder's receipt
+later pays out quote tokens.
 
-THE RISK OF A BIDDER: a bid is final, there is no way to take it back. There is no minimum price, and every later
-bid lowers what each token bid gets, up to the last slot. A bid can buy nothing: `b` tokens get
-`floor(Q * b / (B + V))` of the pot `Q` (`B` all tokens bid, `V` the reserve bid), so 0 if `Q * b < B + V`, and they are
-burned all the same.
+Accounts, exactly these: config, epoch, receipt, bidder (signs), bidder's token account, escrow, target mint, token
+program. Data: `[2]`, then the amount (8 bytes). Further bytes are ignored.
 
-NOT COVERED: a bid paid by a delegate of the source may work (promise 4), but no sentence says that it will.
+A BID CANNOT BE TAKEN BACK. There is no minimum price, and every later bid lowers what each token bid gets, up to the
+last slot. A bid can buy nothing: `b` tokens get `floor(Q * b / (B + V))` of the pot `Q` (`B` all tokens bid, `V` the
+reserve bid), so 0 if `Q * b < B + V`, and they are burned all the same.
+
+There is one predicate `Allowed`: every successful call meets it (1), and a call that meets it succeeds if the
+instruction grants what the payment needs and the token accounts are ready (2). Then what the call does. A refused call
+changes nothing: the runtime ensures it.
+
+NOT COVERED: a bid paid by a delegate of the source may work, but no sentence says that it will; a bid that another
+program makes for you; what the rest of the transaction does.
 -/
+set_option autoImplicit false
+
 namespace Percolator.Reward.Audit.SubmitBid
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Records
+open Percolator.RewardModule Percolator.Reward.Handlers
 
-/-- One attempted SubmitBid: any chain, program id, signers, data and called program. Accounts may repeat.
-    ASSUMED (`rules`): the rules that Solana enforces on every program, not trust in the called one.
-    `after` is the chain right after this instruction. Not covered: a bid that another program makes for you, and what
-    the rest of the transaction does. -/
-structure Call where
-  (c : Chain) (pid : Pubkey) (sg : List Pubkey) (ix : ByteArray) (cpi : VerifyCpiHandler)
-  (config epoch receipt bidder source escrow mint token : TxAccMeta) (rest : List TxAccMeta)
-  fits : AgaveTxBounds c (config :: epoch :: receipt :: bidder :: source :: escrow :: mint :: token :: rest) sg ix
-  isBid : 0 < ix.size ∧ byteArrayRead ix 0 = 2
-  rules : CpiPolicyNested pid cpi
+svm_call Call accounts Bid entry dispatch opcode 2 records config : Rec.Reward, epoch : Rec.Epoch, receipt : Rec.Bid
 
-namespace Call
-variable (d : Call)
-def metas : List TxAccMeta :=
-  d.config :: d.epoch :: d.receipt :: d.bidder :: d.source :: d.escrow :: d.mint :: d.token :: d.rest
-def ok : Prop := LeanSVM.Verify.HandlerContract.Contract.succeeded
-  (Handlers.dispatch ACC_MEM_LO (serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi)) = true
-def after : Chain := executeChainIxWithCpi d.c d.pid Handlers.dispatch d.metas d.sg d.ix d.cpi
-def sent : UInt64 := byteArrayReadU64 d.ix 1
-def amount : Nat := d.sent.toNat
-def cfgData : ByteArray := (d.c.acctOrEmpty d.config.key).data
-def epochData (c : Chain) : ByteArray := (c.acctOrEmpty d.epoch.key).data
-def receiptData (c : Chain) : ByteArray := (c.acctOrEmpty d.receipt.key).data
+def Call.sent (d : Call) : UInt64 := byteArrayReadU64 d.ix 1
+def Call.amount (d : Call) : Nat := d.sent.toNat
 /-- The receipt has never been used. -/
-def unused : Prop := bidMagic (d.receiptData d.c) = 0
+def Call.blank (d : Call) : Prop := byteArrayReadU32 d.receipt.old.data 0 = 0
+instance (d : Call) : Decidable d.blank := by
+  unfold Call.blank
+  infer_instance
 /-- What the receipt has bid so far. -/
-def bidSoFar : Nat := if bidMagic (d.receiptData d.c) = 0 then 0 else (bidAmount (d.receiptData d.c)).toNat
-end Call
+def Call.bidSoFar (d : Call) : Nat := if d.blank then 0 else d.receipt.before.amount.toNat
 
-/-- Of the account `k`, which exists, only data bytes `lo` to `hi - 1` may change: not its length, owner or
-    lamports. -/
-def OnlyData (c c' : Chain) (k : Pubkey) (lo hi : Nat) : Prop := ∃ a data, c.accts k = some a ∧
-  c'.accts k = some { a with data } ∧ data.size = a.data.size ∧
-  ∀ i, i < lo ∨ hi ≤ i → byteArrayRead data i = byteArrayRead a.data i
+/-! ### When it works -/
 
-/-- 1. A bid is in the name of the signer. The receipt belongs to this program and is that bidder's, for this reward
-    and this epoch: it was already so, or it was unused and signed too. So nobody can add to, or take over, another
-    bidder's receipt. -/
-def InTheSignersName : Prop := ∀ d : Call, d.ok →
-  d.bidder.key ∈ d.sg ∧ (d.c.acctOrEmpty d.receipt.key).owner = d.pid ∧
-  let r := d.receiptData d.after
-  bidMagic r = MAGIC_BID ∧ bidCfg r = d.config.key ∧ bidEpochAcc r = d.epoch.key ∧ bidBidder r = d.bidder.key ∧
-  bidEpochId r = epEpochId (d.epochData d.c) ∧
-  (d.unused → d.receipt.key ∈ d.sg) ∧
-  (¬ d.unused → let old := d.receiptData d.c
-    bidMagic old = MAGIC_BID ∧ bidCfg old = d.config.key ∧ bidEpochAcc old = d.epoch.key ∧
-    bidBidder old = d.bidder.key ∧ bidEpochId old = epEpochId (d.epochData d.c))
+/-- The receipt is a record of this program: a blank one that signs, or this bidder's for this reward and epoch. So
+    nobody can add to, or take over, another bidder's receipt. -/
+def Call.OwnReceipt (d : Call) : Prop :=
+  (IsRecord d.receipt.old d.pid Rec.Bid.size 0 ∧ d.receipt.signed) ∨
+  (IsRecord d.receipt.old d.pid Rec.Bid.size Rec.Bid.marker ∧ d.receipt.before.cfg = d.config.key ∧
+    d.receipt.before.epochAcc = d.epoch.key ∧ d.receipt.before.bidder = d.bidder.key ∧
+    d.receipt.before.epochId = d.epoch.before.epochId)
 
-/-- 2. A bid is taken only while it can still count: the config is a reward of this program, the epoch is that
-    reward's and the one it names as current, it is not settled and its last slot has not come. -/
-def OnlyWhileOpen : Prop := ∀ d : Call, d.ok →
-  (d.c.acctOrEmpty d.config.key).owner = d.pid ∧ rewMagic d.cfgData = MAGIC_REWARD ∧
-  (d.c.acctOrEmpty d.epoch.key).owner = d.pid ∧ epMagic (d.epochData d.c) = MAGIC_EPOCH ∧
-  epCfg (d.epochData d.c) = d.config.key ∧ rewActiveEpochAcc d.cfgData = d.epoch.key ∧
-  epSettled (d.epochData d.c) = 0 ∧ d.c.slot < epEndSlot (d.epochData d.c)
-
-/-- 3. SPL Token moves exactly the amount, of this reward's target token, from the account that was passed into the
-    reward's escrow. Of these two accounts only the balances change (and the allowance, if the source had a delegate,
-    and as many lamports, for wrapped SOL): see `Transferred`. -/
-def PaysTheEscrow : Prop := ∀ d : Call, d.ok →
-  0 < d.amount ∧ d.escrow.key = rewTargetEscrow d.cfgData ∧ d.mint.key = rewTargetMint d.cfgData ∧
-  d.token.key = rewTargetTokProg d.cfgData ∧ d.token.key = splTokenProgId ∧ d.source.key ≠ d.escrow.key ∧
-  Transferred d.c d.after d.mint.key d.source.key d.escrow.key d.bidder.key d.sent
-
-/-- 4. The bid is paid with the bidder's own tokens: the bidder owns the source, or is its delegate for at least the
-    amount. -/
-def PaysWithTheBiddersTokens : Prop := ∀ d : Call, d.ok →
-  let a := d.c.acctOrEmpty d.source.key
-  a.splOwner = d.bidder.key ∨
-    (a.splDelegateOpt = 1 ∧ a.splDelegateKey = d.bidder.key ∧ d.amount ≤ a.splAllowance.toNat)
-
-/-- 5. The receipt and the epoch both count exactly the amount more, without overflow, and nothing else in them
-    changes. A first bid also fills in the receipt. -/
-def CountedOnce : Prop := ∀ d : Call, d.ok →
-  (bidAmount (d.receiptData d.after)).toNat = d.bidSoFar + d.amount ∧
-  (epTotalBids (d.epochData d.after)).toNat = (epTotalBids (d.epochData d.c)).toNat + d.amount ∧
-  (epTotalBids (d.epochData d.after)).toNat + (epVirtBids (d.epochData d.c)).toNat < 2 ^ 64 ∧
-  OnlyData d.c d.after d.epoch.key EpochOff.totalBids.toNat (EpochOff.totalBids.toNat + 8) ∧
-  OnlyData d.c d.after d.receipt.key (if bidMagic (d.receiptData d.c) = 0 then 0 else BidOff.amount.toNat)
-    BidOff.size.toNat
-
-/-- 6. No account changes other than the epoch, the receipt, the source and the escrow. -/
-def NothingElseChanges : Prop := ∀ d : Call, d.ok →
-  ∀ k, k ∉ [d.epoch.key, d.receipt.key, d.source.key, d.escrow.key] →
-    (∀ a, d.c.accts k = some a → d.after.accts k = some a) ∧ d.after.acctOrEmpty k = d.c.acctOrEmpty k
-
-/-- 7. A refused bid changes nothing. -/
-def RefusalChangesNothing : Prop := ∀ d : Call, ¬ d.ok → d.after.accts = d.c.accts
-
-/-- 8. A bid has exactly eight accounts and at least nine bytes of data, so `Call` covers every bid. -/
-def NothingLeftOut : Prop := ∀ d : Call, d.ok → d.rest = [] ∧ 9 ≤ d.ix.size
-
-/-- What a bidder needs. NARROWER than what the program accepts: here the bidder owns the source (is not only a
-    delegate), and neither the source nor the escrow is wrapped SOL. The source may have a delegate. -/
-structure Ready (d : Call) : Prop where
-  noMore : d.rest = []
+/-- No account is passed twice; the bidder signs; the reward has an open epoch, this one, whose last slot has not come;
+    the escrow and the mint are the reward's; the token program is SPL Token. -/
+structure Call.Allowed (d : Call) : Prop where
+  count : d.metas.length = Bid.count
+  distinct : d.Distinct
+  signed : d.bidder.signed
+  writable : d.epoch.writable ∧ d.receipt.writable ∧ d.escrow.writable
   data : 9 ≤ d.ix.size ∧ 0 < d.amount
-  signed : d.bidder.key ∈ d.sg
-  writable : ∀ k ∈ [d.epoch.key, d.receipt.key, d.source.key, d.escrow.key], metaIsWritable d.metas k = true
-  distinct : (d.metas.map TxAccMeta.key).Nodup
-  funded : ∀ k ∈ [d.config.key, d.epoch.key, d.receipt.key, d.escrow.key], (d.c.acctOrEmpty k).lamports ≠ 0
-  config : (d.c.acctOrEmpty d.config.key).owner = d.pid ∧ d.cfgData.size = RewOff.size.toNat ∧
-    rewMagic d.cfgData = MAGIC_REWARD
-  epoch : (d.c.acctOrEmpty d.epoch.key).owner = d.pid ∧ (d.epochData d.c).size = EpochOff.size.toNat ∧
-    epMagic (d.epochData d.c) = MAGIC_EPOCH ∧ epCfg (d.epochData d.c) = d.config.key
-  openNow : rewActiveEpochAcc d.cfgData = d.epoch.key ∧ epSettled (d.epochData d.c) = 0 ∧
-    d.c.slot < epEndSlot (d.epochData d.c)
-  accounts : d.escrow.key = rewTargetEscrow d.cfgData ∧ d.mint.key = rewTargetMint d.cfgData ∧
-    d.token.key = rewTargetTokProg d.cfgData ∧ d.token.key = splTokenProgId
-  bidderSize : (d.c.acctOrEmpty d.bidder.key).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat
-  room : (epTotalBids (d.epochData d.c)).toNat + d.amount + (epVirtBids (d.epochData d.c)).toNat < 2 ^ 64 ∧
+  config : IsRecord d.config.old d.pid Rec.Reward.size Rec.Reward.marker ∧ 0 < d.config.before.activeQuote.toNat ∧
+    d.config.before.activeEpochAcc = d.epoch.key
+  epoch : IsRecord d.epoch.old d.pid Rec.Epoch.size Rec.Epoch.marker ∧ d.epoch.before.cfg = d.config.key ∧
+    d.epoch.before.settled = 0 ∧ d.c.slot.toNat < d.epoch.before.endSlot.toNat
+  accounts : d.escrow.key = d.config.before.targetEscrow ∧ d.mint.key = d.config.before.targetMint ∧
+    d.token.key = d.config.before.targetTokProg ∧ d.token.key = splTokenProgId
+  escrow : d.escrow.old.lamports ≠ 0 ∧ d.escrow.old.owner = splTokenProgId ∧ 165 ≤ d.escrow.old.data.size
+  receipt : d.OwnReceipt
+  /-- All the bids and the reserve bid stay within 64 bits together, and so does the receipt's amount. -/
+  room : d.epoch.before.totalBids.toNat + d.amount + d.epoch.before.virtBids.toNat < 2 ^ 64 ∧
     d.bidSoFar + d.amount < 2 ^ 64
-  receipt : (d.c.acctOrEmpty d.receipt.key).owner = d.pid ∧ (d.receiptData d.c).size = BidOff.size.toNat ∧
-    (d.unused → d.receipt.key ∈ d.sg) ∧
-    (¬ d.unused → let r := d.receiptData d.c
-      bidMagic r = MAGIC_BID ∧ bidCfg r = d.config.key ∧ bidEpochAcc r = d.epoch.key ∧ bidBidder r = d.bidder.key ∧
-      bidEpochId r = epEpochId (d.epochData d.c))
-  /-- SPL Token's conditions for this payment: both token accounts are of this mint, not frozen, enough tokens. -/
-  transfer : SplTransferFacts (d.c.acctOrEmpty d.source.key) (d.c.acctOrEmpty d.mint.key)
-    (d.c.acctOrEmpty d.escrow.key) d.mint.key d.bidder.key (byteArrayReadU64 d.ix 1)
-    (byteArrayRead d.cfgData RewOff.targetDecimals.toNat)
 
-/-- 9. A bidder who is ready is never refused: no other person has to agree. -/
-def BidWorks : Prop := ∀ d : Call, Ready d → d.ok
+/-- What the payment needs of the instruction: the bidder's token account is writable, and the bidder's account has a
+    possible size. -/
+def Call.Grants (d : Call) : Prop := d.source.writable ∧ d.bidder.old.data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat
 
-/-- For each of a first bid and a second bid on the same receipt there is a call that works, and the same call without
-    the bidder's signature is refused. -/
-def Shown (signed unsigned : Call) : Prop :=
-  Ready signed ∧ signed.ok ∧ unsigned.c = signed.c ∧ unsigned.pid = signed.pid ∧ unsigned.metas = signed.metas ∧
-  unsigned.ix = signed.ix ∧ signed.bidder.key ∉ unsigned.sg ∧ ¬ unsigned.ok
+/-- What the token program asks of the source, the mint and the escrow for this `TransferChecked`. -/
+def Call.TokensReady (d : Call) : Prop :=
+  SplTransferFacts d.source.old d.mint.old d.escrow.old d.mint.key d.bidder.key d.sent d.config.before.targetDecimals
 
-def Promises : Prop :=
-  InTheSignersName ∧ OnlyWhileOpen ∧ PaysTheEscrow ∧ PaysWithTheBiddersTokens ∧ CountedOnce ∧ NothingElseChanges ∧
-  RefusalChangesNothing ∧ NothingLeftOut ∧ BidWorks
+/-- 1. Nothing else succeeds, also not with fewer or more than eight accounts. -/
+def OnlyIf : Prop := (∀ d : Call, d.ok → d.Allowed) ∧ Call.ExactlyThisManyAccounts
 
-def PromisesNV : Prop :=
-  (∃ s u : Call, Shown s u ∧ s.unused) ∧ ∃ s u : Call, Shown s u ∧ ¬ s.unused
+/-- 2. A bidder who is allowed is never refused: no other person has to agree. -/
+def Works : Prop := ∀ d : Call, d.Allowed → d.Grants → d.TokensReady → d.ok
+
+/-! ### What it does -/
+
+/-- 3. The program makes exactly one call: SPL Token's `TransferChecked` of the amount from the source to the escrow,
+    signed by the bidder. -/
+def PaysTheEscrow : Prop := ∀ d : Call, d.ok →
+  ∃ made, d.calls = [made] ∧ made.Is d.token.key
+    [(d.source.key, true, false), (d.mint.key, false, false), (d.escrow.key, true, false), (d.bidder.key, false, true)]
+    (CallRecord.transferCheckedData d.sent d.config.before.targetDecimals)
+
+/-- 4. Exactly the amount leaves the source and arrives in the escrow, in the reward's target token, right after the
+    instruction (`committed`: right after the instruction, before Solana removes accounts without lamports).
+    `Transferred` also says that the bidder owns the source or is its delegate for at least the amount,
+    and what stays the same in both token accounts. -/
+def TokensArrive : Prop := ∀ d : Call, d.ok →
+  Transferred d.c d.committed d.mint.key d.source.key d.escrow.key d.bidder.key d.sent
+
+/-- 5. The receipt and the epoch both count exactly the amount more, and nothing else in them changes. A first bid also
+    fills in the receipt. -/
+def CountsTheBid : Prop := ∀ d : Call, d.ok →
+  d.receipt.after = {
+    cfg := d.config.key, epochAcc := d.epoch.key, bidder := d.bidder.key, epochId := d.epoch.before.epochId,
+    amount := UInt64.ofNat (d.bidSoFar + d.amount) } ∧
+  d.receipt.OnlyDataChanges ∧ IsRecord d.receipt.new d.pid Rec.Bid.size Rec.Bid.marker ∧
+  d.epoch.after =
+    { d.epoch.before with totalBids := UInt64.ofNat (d.epoch.before.totalBids.toNat + d.amount) } ∧
+  d.epoch.OnlyDataChanges ∧ IsRecord d.epoch.new d.pid Rec.Epoch.size Rec.Epoch.marker
+
+/-- 6. No account changes other than the epoch, the receipt, the source and the escrow, so not the config. -/
+def NothingElseChanges : Prop := ∀ d : Call, d.ok →
+  d.OnlyChanges [d.epoch.key, d.receipt.key, d.source.key, d.escrow.key]
+
+def Promises : Prop := OnlyIf ∧ Works ∧ PaysTheEscrow ∧ TokensArrive ∧ CountsTheBid ∧ NothingElseChanges
 
 end Percolator.Reward.Audit.SubmitBid

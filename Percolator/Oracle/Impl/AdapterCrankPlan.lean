@@ -113,6 +113,8 @@ of the mark (half of it in the next slot), and funding inside what the step leav
     (a : Average) (lim : CrankLimits) (m : CrankMarket) (fundBps : UInt64) (now : Now) :
     Query.Scalar Update := do
   let target ← targetPrice base basePyth hasQuote quote quotePyth a lim now
+  -- without a price yet: only an empty market, and never a first price below $0.01
+  Query.Scalar.require (m.mark != 0 || (m.empty && target >= BPS_DEN)) PErr.invalidParams
   step m target fundBps now.slot
 
 end Percolator.Oracle

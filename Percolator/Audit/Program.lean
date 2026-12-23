@@ -14,7 +14,7 @@ over its real `ProgramDispatch`:
 
 `outsideStep` is the `Env` of contracts whose invariant reads only the program's own accounts.
 
-From these: `ProgramContract.trace`, `ProgramContract.frame` and `ProgramContract.liveness`.
+From these: `ProgramContract.trace` and `ProgramContract.frame`.
 
 `Adm` is the per-transaction side condition of a contract. Traces (`ProgramContract.Step`) range only
 over admissible transactions, clock advances, and external steps allowed by `Env`.
@@ -258,14 +258,6 @@ theorem txStage {Pre Post : Chain → Prop} {Rel : Chain → Chain → Prop}
     obtain ⟨adm, sign, ok, post, rel⟩ := h c hPre
     exact ⟨_, _, .single (.tx c _ _ _ adm sign ok), post, rel⟩⟩
 
-/-- Clock-advance stage (waiting out a time lock). -/
-theorem waitStage {Pre Post : Chain → Prop} (target : Chain → UInt64)
-    (hGe : ∀ c, Pre c → c.slot.toNat ≤ (target c).toNat)
-    (hPost : ∀ c, Pre c → Post { c with slot := target c }) :
-    LivenessStage (K.Step isOffCurve isProgPda allowedSigners) Pre Post
-      (fun c c' => c' = { c with slot := target c }) :=
-  ⟨fun c hPre => ⟨_, _, .single (.slotAdvance c (target c) (hGe c hPre)), hPost c hPre, rfl⟩⟩
-
 /-- Liveness stage of an `ExitStepIff` op: an enabled, admissible transaction commits exactly `Eff`. -/
 theorem exitStage {n : Nat} {op : UInt8} {roles : Fin n → DupRole}
     {Pre Enabled : Query.Inputs (Fin n) → Scope → Chain → Prop} {eff : Option (SplEffectSpec n)}
@@ -291,16 +283,6 @@ theorem exitStage {n : Nat} {op : UInt8} {roles : Fin n → DupRole}
       | ok u sPost => simp [ProgramDispatch.run, hEx, commitStep, commitTx]
     have done := hPost _ (hIff.2.2.2 ⟨hEn, hSpl⟩) hSlot
     exact ⟨adm, sign, hIff.1.mpr ⟨hEn, hSpl⟩, done.1, done.2⟩
-
-/-- **Liveness**: two stages compose (`composeLiveness`), and the composite keeps the ledger
-    invariant. -/
-theorem liveness {P0 P1 P2 : Chain → Prop} {R1 R2 R : Chain → Chain → Prop}
-    (first : LivenessStage (K.Step isOffCurve isProgPda allowedSigners) P0 P1 R1)
-    (second : LivenessStage (K.Step isOffCurve isProgPda allowedSigners) P1 P2 R2)
-    (hRel : ∀ c0 c1 c2, P0 c0 → P1 c1 → P2 c2 → R1 c0 c1 → R2 c1 c2 → R c0 c2) :
-    LivenessStage (K.Step isOffCurve isProgPda allowedSigners)
-      (fun c => P0 c ∧ K.Inv c) (fun c => P2 c ∧ K.Inv c) R :=
-  (composeLiveness first second hRel).withInvariant fun _ _ _ hInv hs => K.step_inv hInv hs
 
 end ProgramContract
 
