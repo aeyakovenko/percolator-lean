@@ -1,12 +1,13 @@
 import Percolator.Reward.Proofs.HistoryStart
 import Percolator.Reward.Proofs.StartEpochWorks
 import Percolator.Reward.Proofs.HistoryRest
+import Percolator.Reward.Proofs.HistoryReceipts
 
 /-!
 # Percolator.Reward.Proofs.History
 
 The sentences of `Percolator.Reward.Audit.History`: each instruction, the removal of empty accounts and time keep the
-invariant and every reward's fixed fields, so histories do.
+invariant, the books and every reward's fixed fields, so histories do.
 -/
 set_option autoImplicit false
 
@@ -81,17 +82,89 @@ theorem inv_of_fine {pid : Pubkey} {c c' : Chain} (inv : Inv pid c) (fine : ∀ 
   · exact ((inv k).2 before).same same
   · exact sound
 
+/-- One instruction keeps the books. -/
+theorem step_books {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.Handlers.dispatch)
+    (notSystem : dep.progId ≠ systemProgId) (program : dep.progId ≠ splTokenProgId) {c c' : Chain} {e : TxEntry}
+    (step : Step dep c e c') (inv : Inv dep.progId c) (books : Books dep.progId c) : Books dep.progId c' := by
+  obtain ⟨run, zeroed⟩ := step
+  cases e with
+  | ours ms sg ix calls =>
+    revert inv books zeroed
+    refine ours_cases (P := fun c c' => Inv dep.progId c → Books dep.progId c → AssignsZeroed dep.progId c c' →
+      Books dep.progId c') same run ?_ ?_ ?_ ?_ ?_
+    all_goals
+      intro d _ is ok inv books zeroed
+      rw [← is] at inv books zeroed program notSystem ⊢
+    · exact books_init d ok books zeroed
+    · exact books_start d ok inv books zeroed
+    · exact books_bid d ok program books zeroed
+    · exact books_settle d ok program books zeroed
+    · exact books_claim d ok program notSystem books zeroed
+  | other p =>
+    cases run with
+    | other notOurs rules _ =>
+      refine books_calm books fun k => ?_
+      by_cases own : (c.acctOrEmpty k).owner = dep.progId
+      case neg => exact calm_foreign own zeroed
+      refine Only.calm ?_ (books.live k)
+      cases get : c.accts k with
+      | none =>
+        simp only [Chain.acctOrEmpty, get] at own
+        exact absurd own.symm notSystem
+      | some a =>
+        have before : c.acctOrEmpty k = a := by simp only [Chain.acctOrEmpty, get]
+        rw [before] at own
+        obtain ⟨lamports, more, now⟩ := rules.ownerRule k a get fun h => notOurs (h.symm.trans own)
+        refine ⟨lamports, before ▸ more, ?_⟩
+        rw [before]
+        simp only [Chain.acctOrEmpty, now]
+
+theorem reap_books {pid : Pubkey} (notSystem : pid ≠ systemProgId) {c : Chain} (books : Books pid c) :
+    Books pid (reapZeroLamportAccounts c) := by
+  refine books_calm books fun k => ?_
+  have stays : ∀ a, c.accts k = some a → a.lamports ≠ 0 →
+      (reapZeroLamportAccounts c).acctOrEmpty k = c.acctOrEmpty k := fun a get alive => by
+    have after := reapZeroLamportAccounts_accts_some.mpr ⟨get, alive⟩
+    simp only [Chain.acctOrEmpty, get, after]
+  have back : Tagged (reapZeroLamportAccounts c) pid k → Tagged c pid k := fun is => by
+    cases now : (reapZeroLamportAccounts c).accts k with
+    | none =>
+      have := is.1
+      simp only [Chain.acctOrEmpty, now] at this
+      exact absurd this.symm notSystem
+    | some a =>
+      obtain ⟨get, alive⟩ := reapZeroLamportAccounts_accts_some.mp now
+      have same := stays a get alive
+      unfold Tagged at is ⊢
+      rwa [same] at is
+  refine ⟨fun is => ?_, back⟩
+  have alive := books.live k is
+  cases get : c.accts k with
+  | none =>
+    simp only [Chain.acctOrEmpty, get] at alive
+    exact absurd rfl alive
+  | some a =>
+    have same := stays a get (by simpa only [Chain.acctOrEmpty, get] using alive)
+    unfold Tagged at is ⊢
+    rw [same]
+    exact ⟨is, rfl, alive⟩
+
 /-- What holds at both ends of a stretch of history: the invariant, and each reward of the start as it was. -/
 structure Kept (pid : Pubkey) (c c' : Chain) : Prop where
   inv : Inv pid c'
+  books : Books pid c'
   rewards : ∀ k, IsReward c pid k → IsReward c' pid k ∧ SameReward (rewardAt c k) (rewardAt c' k)
 
-theorem Kept.of_fine {pid : Pubkey} {a b c : Chain} (first : Kept pid a b) (fine : ∀ k, Fine pid b c k) :
-    Kept pid a c := by
-  refine ⟨inv_of_fine first.inv fine, fun k is => ?_⟩
+theorem Kept.of_fine {pid : Pubkey} {a b c : Chain} (first : Kept pid a b) (books : Books pid c)
+    (fine : ∀ k, Fine pid b c k) : Kept pid a c := by
+  refine ⟨inv_of_fine first.inv fine, books, fun k is => ?_⟩
   obtain ⟨there, same⟩ := first.rewards k is
   obtain ⟨still, more⟩ := (fine k).keep there
   exact ⟨still, same.trans more⟩
+
+theorem same_accts {c c' : Chain} (same : c'.accts = c.accts) (k : Pubkey) : c'.acctOrEmpty k = c.acctOrEmpty k := by
+  unfold Chain.acctOrEmpty
+  rw [same]
 
 theorem kept_of_history {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.Handlers.dispatch)
     (notSystem : dep.progId ≠ systemProgId) (program : dep.progId ≠ splTokenProgId) {a b c : Chain}
@@ -99,23 +172,65 @@ theorem kept_of_history {dep : Deployment} (same : dep.entrypoint = Percolator.R
     Kept dep.progId a c := by
   induction path with
   | nil => exact before
-  | entry step _ ih => exact ih (before.of_fine fun k => step_fine same notSystem program step before.inv k)
-  | reap _ ih => exact ih (before.of_fine fun k => reap_fine notSystem _ k)
+  | entry step _ ih =>
+    exact ih (before.of_fine (step_books same notSystem program step before.inv before.books)
+      fun k => step_fine same notSystem program step before.inv k)
+  | reap _ ih => exact ih (before.of_fine (reap_books notSystem before.books) fun k => reap_fine notSystem _ k)
   | time slot accts _ ih =>
-    refine ih (before.of_fine fun k => fine_same ?_)
-    simp only [Chain.acctOrEmpty, accts]
+    have books := books_calm before.books fun k => (Only.same (same_accts accts k)).calm (before.books.live k)
+    exact ih (before.of_fine books fun k => fine_same (same_accts accts k))
 
-theorem inv_of_began {dep : Deployment} {c : Chain} (began : Began dep c) : Inv dep.progId c := by
+theorem kept_of_began {dep : Deployment} {c : Chain} (began : Began dep c) :
+    Inv dep.progId c ∧ Books dep.progId c := by
   obtain ⟨same, notSystem, program, c₀, history, fresh, path⟩ := began
-  have start : Inv dep.progId c₀ := fun k =>
+  have none : ∀ k, ¬ Tagged c₀ dep.progId k := fun k is => fresh k is.1
+  have inv : Inv dep.progId c₀ := fun k =>
     ⟨fun own => absurd own (fresh k), fun looks => absurd looks.1 (fresh k)⟩
-  exact (kept_of_history same notSystem program path (a := c₀) ⟨start, fun k is => absurd is.2.1 (fresh k)⟩).inv
+  have books : Books dep.progId c₀ :=
+    ⟨fun k is => absurd is (none k), fun r is => absurd is.2.1 (fresh r), fun e is => absurd is.2.1 (fresh e),
+      fun e is => absurd is.2.1 (fresh e), fun e is => absurd is.2.1 (fresh e)⟩
+  have kept := kept_of_history same notSystem program path (a := c₀) ⟨inv, books, fun k is => absurd is.2.1 (fresh k)⟩
+  exact ⟨kept.inv, kept.books⟩
+
+theorem inv_of_began {dep : Deployment} {c : Chain} (began : Began dep c) : Inv dep.progId c :=
+  (kept_of_began began).1
 
 theorem rewardFixed : RewardFixed := by
   intro dep c c' history cfg began path is
-  have inv := inv_of_began began
+  obtain ⟨inv, books⟩ := kept_of_began began
   obtain ⟨same, notSystem, program, -⟩ := began
-  exact (kept_of_history same notSystem program path (a := c) ⟨inv, fun _ is => ⟨is, .refl _⟩⟩).rewards cfg is
+  exact (kept_of_history same notSystem program path (a := c) ⟨inv, books, fun _ is => ⟨is, .refl _⟩⟩).rewards cfg is
+
+/-- Receipts that are among others, each once, say no more. -/
+theorem said_le {c : Chain} {rs : List Pubkey} (nodup : rs.Nodup) :
+    ∀ {all : List Pubkey}, (∀ r ∈ rs, r ∈ all) → said c rs ≤ said c all := by
+  induction rs with
+  | nil => exact fun _ => Nat.zero_le _
+  | cons r rs ih =>
+    intro all within
+    have first := within r (List.mem_cons_self ..)
+    obtain ⟨fresh, rest⟩ := List.nodup_cons.mp nodup
+    rw [said_erase first]
+    refine Nat.add_le_add_left (ih rest fun x member => ?_) _
+    have other : x ≠ r := fun h => fresh (by rw [← h]; exact member)
+    exact (List.mem_erase_of_ne other).mpr (within x (List.mem_cons_of_mem _ member))
+
+theorem bidsCounted : BidsCounted := by
+  intro dep c cfg e began _ epoch
+  have books := (kept_of_began began).2
+  obtain ⟨is, ofCfg⟩ := epoch
+  obtain ⟨rs, nodup, exact_, most, all⟩ := books.counted e is
+  have receipt : ∀ r, IsReceiptOf c dep.progId cfg e r ↔ r ∈ rs := fun r => by
+    rw [exact_]
+    refine ⟨fun h => ⟨h.1, h.2.2⟩, fun h => ⟨h.1, ?_, h.2⟩⟩
+    have home := (books.home r h.1).2
+    rw [h.2] at home
+    exact home.symm.trans ofCfg
+  refine ⟨fun others once each => Nat.le_trans (said_le once fun r member => ?_) most, fun open_ => ?_⟩
+  · exact (receipt r).mp (each r member)
+  obtain ⟨current, -, room⟩ := books.running e is open_
+  rw [ofCfg] at current
+  exact ⟨current, ⟨rs, nodup, fun r => (receipt r).symm, all open_⟩, room⟩
 
 theorem escrowNeverHanded : EscrowNeverHanded := by
   intro dep d began program is ok call member writable signer has
@@ -149,7 +264,7 @@ theorem escrowNeverHanded : EscrowNeverHanded := by
   · exact sound.quoteVault (key.symm.trans quoteVault)
   · exact sound.token (key.symm.trans token)
 
-theorem all : Promises := ⟨rewardFixed, escrowNeverHanded⟩
+theorem all : Promises := ⟨rewardFixed, escrowNeverHanded, bidsCounted⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.History."
 

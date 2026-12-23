@@ -24,6 +24,17 @@ def rewardAt (c : Chain) (k : Pubkey) : Rec.Reward := Rec.Reward.readBytes (c.ac
 
 def IsReward (c : Chain) (pid k : Pubkey) : Prop := IsRecord (c.acctOrEmpty k) pid Rec.Reward.size Rec.Reward.marker
 
+def epochAt (c : Chain) (k : Pubkey) : Rec.Epoch := Rec.Epoch.readBytes (c.acctOrEmpty k).data
+def bidAt (c : Chain) (k : Pubkey) : Rec.Bid := Rec.Bid.readBytes (c.acctOrEmpty k).data
+
+def IsEpochOf (c : Chain) (pid cfg e : Pubkey) : Prop :=
+  IsRecord (c.acctOrEmpty e) pid Rec.Epoch.size Rec.Epoch.marker ∧ (epochAt c e).cfg = cfg
+/-- An open receipt of the reward `cfg` for the epoch `e`. A claim closes it. -/
+def IsReceiptOf (c : Chain) (pid cfg e r : Pubkey) : Prop :=
+  IsRecord (c.acctOrEmpty r) pid Rec.Bid.size Rec.Bid.marker ∧ (bidAt c r).cfg = cfg ∧ (bidAt c r).epochAcc = e
+/-- The bids that the receipts `rs` say. -/
+def said (c : Chain) (rs : List Pubkey) : Nat := (rs.map fun r => (bidAt c r).amount.toNat).sum
+
 /-- An account that was not the program's and now is holds only zeros. -/
 def AssignsZeroed (pid : Pubkey) (c c' : Chain) : Prop := ∀ k, (c.acctOrEmpty k).owner ≠ pid →
   (c'.acctOrEmpty k).owner = pid → ∀ i, byteArrayRead (c'.acctOrEmpty k).data i = 0
@@ -54,6 +65,17 @@ def EscrowNeverHanded : Prop := ∀ (dep : Deployment) (d : StartEpoch.Call), Be
   ∀ call ∈ d.calls, ∀ writable signer : Bool,
     ¬ call.hasAccount (rewardAt d.c d.config.key).targetEscrow writable signer
 
-def Promises : Prop := RewardFixed ∧ EscrowNeverHanded
+/-- 3. The open receipts of an epoch never say more than the epoch counted. An epoch that is not settled is the current
+    one, its receipts add up exactly, and they fit in 64 bits with the reserve bid. -/
+def BidsCounted : Prop := ∀ (dep : Deployment) (c : Chain) (cfg e : Pubkey), Began dep c →
+  IsReward c dep.progId cfg → IsEpochOf c dep.progId cfg e →
+  (∀ rs : List Pubkey, rs.Nodup → (∀ r ∈ rs, IsReceiptOf c dep.progId cfg e r) →
+    said c rs ≤ (epochAt c e).totalBids.toNat) ∧
+  ((epochAt c e).settled = 0 → (rewardAt c cfg).activeEpochAcc = e ∧
+    (∃ rs : List Pubkey, rs.Nodup ∧ (∀ r, r ∈ rs ↔ IsReceiptOf c dep.progId cfg e r) ∧
+      said c rs = (epochAt c e).totalBids.toNat) ∧
+    (epochAt c e).totalBids.toNat + (epochAt c e).virtBids.toNat < 2 ^ 64)
+
+def Promises : Prop := RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted
 
 end Percolator.Reward.Audit.History

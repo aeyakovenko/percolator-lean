@@ -178,16 +178,17 @@ theorem record_fields (bump q t : UInt8) (core dex market quoteMint quoteVault t
     simp (discharger := simp only [l32, l8, lpk, Nat.reduceSub, Nat.reduceLeDiff]) only
       [readPubkey_skip, l32, l8, lpk, Nat.reduceSub, readPubkey_head]
 
-theorem init_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) : Fine d.pid d.c d.committed k := by
+/-- The config after a setup is a reward record, with these bytes. -/
+theorem init_record (d : Call) (ok : d.ok) (bump : UInt8)
+    (bytes : d.config.after.data.toList = Audit.InitReward.record bump (decimals d.quoteMint.old)
+      (decimals d.targetMint.old) d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key d.targetMint.key
+      d.targetEscrow.key d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId) :
+    IsReward d.committed d.pid d.config.key ∧ (d.committed.acctOrEmpty d.config.key).data =
+      ⟨(Audit.InitReward.record bump (decimals d.quoteMint.old) (decimals d.targetMint.old) d.core.key d.dex.key
+        d.market.key d.quoteMint.key d.quoteVault.key d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots
+        d.minBatch d.rate d.market.before.marketId).toArray⟩ := by
   have only := InitReward.nothingElseChanges d ok
-  by_cases is : k = d.config.key
-  case neg => exact fine_same (only.2.1 k (by simpa using is))
-  subst is
   have once := InitReward.setUpOnce d ok
-  have market := InitReward.marketPaysThisReward d ok
-  have other : d.core.key ≠ d.pid := fun self =>
-    (inv d.dex.key).1 (market.1.trans self) market.2.2.1
-  obtain ⟨bump, canonical, bytes⟩ := InitReward.configRecords d ok
   have live : (d.c.acctOrEmpty d.config.key).lamports ≠ 0 := by
     obtain ⟨a, r⟩ := InitReward.ran d ok
     exact (r.sat _ (List.mem_cons_self ..)).lamports rfl
@@ -228,6 +229,19 @@ theorem init_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) : Fi
   have marker : byteArrayReadU32 (d.committed.acctOrEmpty d.config.key).data 0 = Reward.Rec.Reward.marker := by
     rw [data]
     exact (record_head ..).2
+  exact ⟨⟨lamports, owner, size, marker⟩, data⟩
+
+theorem init_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) : Fine d.pid d.c d.committed k := by
+  have only := InitReward.nothingElseChanges d ok
+  by_cases is : k = d.config.key
+  case neg => exact fine_same (only.2.1 k (by simpa using is))
+  subst is
+  have once := InitReward.setUpOnce d ok
+  have market := InitReward.marketPaysThisReward d ok
+  have other : d.core.key ≠ d.pid := fun self =>
+    (inv d.dex.key).1 (market.1.trans self) market.2.2.1
+  obtain ⟨bump, canonical, bytes⟩ := InitReward.configRecords d ok
+  obtain ⟨new, data⟩ := init_record d ok bump bytes
   have fields : let r := Reward.Rec.Reward.readBytes (d.committed.acctOrEmpty d.config.key).data
       r.percProg = d.core.key ∧ r.dex = d.dex.key ∧ r.market = d.market.key ∧ r.quoteMint = d.quoteMint.key ∧
         r.quoteVault = d.quoteVault.key ∧ r.targetEscrow = d.targetEscrow.key := by
@@ -240,7 +254,7 @@ theorem init_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) : Fi
     rw [data]
     exact record_bump ..
   rw [stored] at bumpIs
-  refine fine_new once.2.2.2.2 ⟨lamports, owner, size, marker⟩ ?_
+  refine fine_new once.2.2.2.2 new ?_
   have vaults := InitReward.vaultsAreEmpty d ok
   have token : d.token.key = splTokenProgId := vaults.1
   have apart : ∀ i j : Fin 10, i ≠ j → d.inputs.key i ≠ d.inputs.key j := by
