@@ -19,7 +19,7 @@ theorem quoteEntry_eq : quoteEntry = Handler.entry quoteSteps getClockSlot PErr.
 theorem quote_row : ((2 : UInt8), CheckedDispatch.exactly 3
     (Handler.entry quoteSteps getClockSlot PErr.aliasedAccounts)) ∈ rows := by
   rw [← quoteEntry_eq]
-  exact List.Mem.tail _ (List.Mem.head _)
+  exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))
 
 theorem quote_exactly : Audit.Quote.ExactlyThisManyAccounts :=
   Attempt.exactlyOf (fun d h => d.row table quote_row h unique)

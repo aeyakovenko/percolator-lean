@@ -26,7 +26,7 @@ theorem updateEntry_eq :
 theorem update_row : ((1 : UInt8), CheckedDispatch.exactly 2
     (Handler.entry (fun _ => updateHandler) getClockSlot PErr.aliasedAccounts)) ∈ rows := by
   rw [← updateEntry_eq]
-  exact List.Mem.head _
+  exact List.Mem.tail _ (List.Mem.head _)
 
 end Percolator.PropAmm.Proofs
 

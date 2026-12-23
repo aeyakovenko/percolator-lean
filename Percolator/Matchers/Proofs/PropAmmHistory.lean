@@ -1,6 +1,6 @@
 import LeanSVM.Verify.TransactionStepCpi
 import Percolator.Matchers.Proofs.PropAmmQuote
-import Percolator.Matchers.Proofs.PropAmmUpdate
+import Percolator.Matchers.Proofs.PropAmmSetup
 
 /-! # What the owner of a context can rely on over a history -/
 set_option autoImplicit false
@@ -105,7 +105,7 @@ theorem context_step (dep : Deployment) (entryIs : dep.entrypoint = entry) (c c'
     have attempt := Attempt.ofStep step data
     rw [entryIs] at attempt
     obtain ⟨a, cIs, pidIs, -, ixIs, -, ok, done, -⟩ := attempt
-    have op : byteArrayRead ix 0 = 1 ∨ byteArrayRead ix 0 = 2 := by
+    have op : byteArrayRead ix 0 = 0 ∨ byteArrayRead ix 0 = 1 ∨ byteArrayRead ix 0 = 2 := by
       simpa [rows] using List.mem_map_of_mem (f := Prod.fst) member
     have again : ∀ (o : UInt8) (n : Nat), byteArrayRead ix 0 = o →
         (∀ d : Attempt entry o 0, d.ok → d.metas.length = n) →
@@ -114,7 +114,16 @@ theorem context_step (dep : Deployment) (entryIs : dep.entrypoint = entry) (c c'
       subst is
       exact ⟨⟨a.c, a.pid, a.sg, a.ix, a.metas, a.cpi, a.linked, a.returns, Nat.le_of_eq (exactly a ok).symm, a.fits,
         a.opcode, a.policy, a.unlinked⟩, ok, cIs, done, pidIs⟩
-    rcases op with h | h
+    rcases op with h | h | h
+    · obtain ⟨d, ok, cd, done, pd⟩ := again 0 _ h init_exactly
+      subst cd done
+      obtain ⟨-, data, only, -⟩ := initEffect d ok
+      have record := ((initExactlyWhenAllowed.2 d).mp ok).2.2.2.2.2.1
+      rcases on_key d ok 0 k data only with ⟨-, is⟩ | ⟨-, -, olds⟩
+      · exact other is
+      · have blank : byteArrayReadU32 (d.c.acctOrEmpty k).data 0 = 0 := olds ▸ record.2.2.2
+        rw [tagged] at blank
+        exact absurd blank (by decide)
     · obtain ⟨d, ok, cd, done, pd⟩ := again 1 _ h update_exactly
       subst cd done
       obtain ⟨effect, data, only, -⟩ := Proofs.effect d ok

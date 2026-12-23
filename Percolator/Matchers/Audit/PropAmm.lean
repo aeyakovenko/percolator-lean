@@ -9,6 +9,9 @@ import Percolator.PropAmm
 
 A liquidity provider's context holds the settings that its quotes are computed from.
 
+`InitPropAmm`, accounts `context, owner`, instruction `[0, paused, n, _, halfSpreadBps, impactBps, maxFillQty,
+market_0 .. market_7]`: sets a fresh context up.
+
 `UpdatePropAmm`, accounts `context, owner`, instruction `[1, paused, _, _, halfSpreadBps, impactBps, maxFillQty]`:
 
 1. It succeeds exactly when the context's owner signs, the settings are acceptable and the account is a context.
@@ -28,6 +31,54 @@ def view (data : ByteArray) : Context := Context.readBytesAt data 0
 
 /-- The account is a context of this program. -/
 def IsContext (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid 272 Context.marker
+
+/-! ## Setting a context up (op 0): the context and the account that becomes its owner sign.
+
+The prices a context quotes are its owner's. Whoever binds a context to their portfolio accepts them, including later
+changes: the context itself names no portfolio. -/
+
+accounts InitAcc := context, owner
+
+svm_call Init accounts InitAcc entry entry opcode 0
+
+def Init.paused (d : Init) : UInt8 := byteArrayRead d.ix 1
+def Init.count (d : Init) : UInt8 := byteArrayRead d.ix 2
+def Init.halfSpread (d : Init) : UInt64 := byteArrayReadU64 d.ix 4
+def Init.impact (d : Init) : UInt64 := byteArrayReadU64 d.ix 12
+def Init.maxFill (d : Init) : UInt64 := byteArrayReadU64 d.ix 20
+/-- Market slot `i` of the instruction. -/
+def Init.market (d : Init) (i : Nat) : UInt64 := byteArrayReadU64 d.ix (28 + 8 * i)
+
+def Init.Allowed (d : Init) : Prop :=
+  d.metas.length = InitAcc.count ∧ d.Distinct ∧ 92 ≤ d.ix.size ∧
+  d.context.signed ∧ d.context.writable ∧ IsRecord d.context.old d.pid 272 0 ∧ d.owner.signed ∧
+  d.paused ≤ 1 ∧ 1 ≤ d.count ∧ d.count ≤ 8 ∧ d.halfSpread ≤ BPS_DEN ∧ d.impact ≤ BPS_DEN ∧ 0 < d.maxFill ∧
+  d.maxFill.toNat * d.impact.toNat + d.halfSpread.toNat < 2 ^ 64 ∧
+  -- exactly the first `count` market numbers are not zero
+  ∀ i < 8, i < d.count.toNat ↔ d.market i ≠ 0
+
+/-- The whole context: the settings of the instruction, the owner, no quotes. -/
+def Init.Effect (d : Init) : Prop :=
+  let new := d.context.new.data
+  byteArrayReadU32 new 0 = Context.marker ∧
+  view new = { status := 0, seq := 0, owner := d.owner.key, halfSpreadBps := d.halfSpread, impactBps := d.impact,
+               maxFillQty := d.maxFill, paused := d.paused, allowedCount := d.count, unused1 := 0, unused2 := 0,
+               unused3 := 0, market0 := d.market 0, market1 := d.market 1, market2 := d.market 2,
+               market3 := d.market 3, market4 := d.market 4, market5 := d.market 5, market6 := d.market 6,
+               market7 := d.market 7 } ∧
+  ∀ i < 16, byteArrayReadU64 new (16 + 8 * i) = 0
+
+def InitExactlyWhenAllowed : Prop := Init.ExactlyThisManyAccounts ∧ ∀ d : Init, d.ok ↔ d.Allowed
+
+/-- A success writes the context, changes no other account and calls no program. -/
+def InitEffect : Prop := ∀ d : Init, d.ok →
+  d.Effect ∧ d.context.OnlyDataChanges ∧ d.OnlyChanges [d.context.key] ∧ d.calls = []
+
+/-- There is a context that can be set up. -/
+def InitWorks : Prop := ∃ d : Init, d.ok
+
+/-- There are three calls. -/
+def OnlyThreeCalls : Prop := ∀ (op : UInt8) (d : Attempt entry op 0), 3 ≤ op.toNat → ¬ d.ok
 
 accounts UpdateAcc := context, owner
 
