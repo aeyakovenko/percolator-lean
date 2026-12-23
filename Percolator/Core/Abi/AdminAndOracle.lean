@@ -177,29 +177,25 @@ def createMarketWithAuthsIx (reward insurance buffer : Pubkey) (fundingCfg : UIn
   let ms := createMarketMetas abiDexKey abiWMktKey abiWMintKey abiWOwnerKey
   (runAdminEntry c ms [] ⟨#[IxOp.createMarket]⟩).1 == Err.invalidInstructionData
 
-/-! ### Op 19 (`IxOp.closeAccount`) Real Entrypoint `#guard`s -/
+/-! ### Op 19 (`IxOp.closeAccount`) Real Entrypoint `#guard`s. Accounts: portfolio, owner. -/
 
-#guard
-  let c := WitnessAuto.mkChain 1 [emptyClosePflAcct, closeDestAcct]
-  let ms := closeAccountMetas abiWPflKey abiWOwnerKey abiWDestKey
-  let (rc, c') := runAdminEntry c ms [abiWOwnerKey] closeAccountIx
-  match c'.accts abiWPflKey, c'.accts abiWDestKey with
-  | none, some d => rc == 0 && d.lamports == 7_000
-  | _, _ => false
+private def closePflMetas (pfl owner : Pubkey) : List TxAccMeta := [⟨pfl, true⟩, ⟨owner, true⟩]
 
-#guard
-  let c := WitnessAuto.mkChain 1 [emptyClosePflAcct, closeDestAcct]
-  let ms := closeAccountMetas abiWPflKey abiWOwnerKey abiWDestKey
-  (runAdminEntry c ms [] closeAccountIx).1 == Err.missingRequiredSignature
-
-#guard
-  let c := WitnessAuto.mkChain 1 [mkFlatPflAcct 300_000 0 0, closeDestAcct]
-  let ms := closeAccountMetas abiWPflKey abiWOwnerKey abiWDestKey
-  (runAdminEntry c ms [abiWOwnerKey] closeAccountIx).1 == PErr.nonzeroState
+private def closePflIx : ByteArray := ⟨#[IxOp.closeAccount]⟩
 
 #guard
   let c := WitnessAuto.mkChain 1 [emptyClosePflAcct]
-  let ms := closeAccountMetas abiWPflKey abiWOwnerKey abiWPflKey
-  (runAdminEntry c ms [abiWOwnerKey] closeAccountIx).1 == PErr.aliasedAccounts
+  let (rc, c') := runAdminEntry c (closePflMetas abiWPflKey abiWOwnerKey) [abiWOwnerKey] closePflIx
+  match c'.accts abiWPflKey, c'.accts abiWOwnerKey with
+  | none, some o => rc == 0 && o.lamports == 5_000
+  | _, _ => false
+
+#guard
+  let c := WitnessAuto.mkChain 1 [emptyClosePflAcct]
+  (runAdminEntry c (closePflMetas abiWPflKey abiWOwnerKey) [] closePflIx).1 == Err.missingRequiredSignature
+
+#guard
+  let c := WitnessAuto.mkChain 1 [mkFlatPflAcct 300_000 0 0]
+  (runAdminEntry c (closePflMetas abiWPflKey abiWOwnerKey) [abiWOwnerKey] closePflIx).1 == PErr.nonzeroState
 
 end Percolator.Core.Abi

@@ -17,8 +17,8 @@ import Percolator.Layout
 /-!
 # Percolator.Core.Audit.Core
 
-User-facing promises for DSL Ops 14 (`startWindDownHandler`) and 22 (`bindMatcherHandler` /
-`clearMatcherHandler`) stated directly over their declared `VerifiedHandlerEv` models (`RefinesEv`)
+User-facing promises for DSL Op 14 (`startWindDownHandler`), stated directly over its declared
+`VerifiedHandlerEv` model (`RefinesEv`),
 plus permissionless liveness, owner-only signer auth, rejection guarantees, `*NV` witnesses, and
 the master `AllPromises` bundle.
 
@@ -32,7 +32,7 @@ namespace Percolator.Core.Audit
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.Core Percolator.Core.Impl
 
-/-! ### Op 14 (`startWindDownHandler`) & Op 22 (`bindMatcherHandler` / `clearMatcherHandler`) -/
+/-! ### Op 14 (`startWindDownHandler`). The promises of Ops 19, 22 and 26 are in `Audit/OwnerOps.lean`. -/
 
 def StartWindDownPermissionless : Prop :=
   RefinesEv IxOp.startWindDown startWindDownHandler Chain.slot ∧
@@ -53,37 +53,7 @@ def StartWindDownRejectsFresh : Prop :=
     (m.status ≠ STATUS_ACTIVE ∨ mktOracleFresh m c.slot) →
     coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
 
-def SetMatcherOwnerOnly : Prop :=
-  RefinesEv IxOp.setPortfolioMatcher bindMatcherHandler (lenOk := fun m => 3 ≤ m) ∧
-  RefinesEv IxOp.setPortfolioMatcher clearMatcherHandler (lenOk := fun m => m = 2) ∧
-  (∀ c pid pflKey ownerKey matcherKey ix a, let ms := bindMatcherMetas pflKey ownerKey matcherKey
-    LocalTxSetup c ms [ownerKey] ix pid → 0 < ix.size → byteArrayRead ix 0 = IxOp.setPortfolioMatcher →
-    c.accts pflKey = some a → a.owner = pid → a.lamports ≠ 0 → a.data.size = PflOff.size.toNat →
-    (PortfolioHeader.readBytes a.data).magic = MAGIC_PORTFOLIO →
-    (PortfolioHeader.readBytes a.data).owner = ownerKey →
-    coreOk c pid ms [ownerKey] ix = true ∧
-    (∃ a', (runCore c pid ms [ownerKey] ix).accts pflKey = some a' ∧
-      PortfolioHeader.readBytes a'.data = { PortfolioHeader.readBytes a.data with matcherCtx := matcherKey } ∧
-      portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes a.data) ∧
-    (∀ k, k ≠ pflKey → (runCore c pid ms [ownerKey] ix).accts k = c.accts k)) ∧
-  (∀ c pid ms sg ix, LocalTxSetup c ms sg ix pid → Live c ms →
-    0 < ix.size → byteArrayRead ix 0 = IxOp.setPortfolioMatcher → coreOk c pid ms sg ix = true →
-    ∃ pfl owner a', ms[0]? = some pfl ∧ ms[1]? = some owner ∧
-      (PortfolioHeader.readBytes (c.acctOrEmpty pfl.key).data).owner = owner.key ∧ owner.key ∈ sg ∧
-      (runCore c pid ms sg ix).accts pfl.key = some a' ∧
-      PortfolioHeader.readBytes a'.data =
-        { PortfolioHeader.readBytes (c.acctOrEmpty pfl.key).data with
-          matcherCtx := (ms[2]?.map TxAccMeta.key).getD Pubkey.zero } ∧
-      portfolioLayout.slotListBytes a'.data = portfolioLayout.slotListBytes (c.acctOrEmpty pfl.key).data ∧
-      (∀ k, k ≠ pfl.key → (c.accts k = none → metaIsWritable ms k = false) →
-        (runCore c pid ms sg ix).accts k = c.accts k))
-
-def SetMatcherRejectsUnsigned : Prop :=
-  ∀ c pid pfl owner rest sg ix, let ms := pfl :: owner :: rest
-    LocalTxSetup c ms sg ix pid → 0 < ix.size → byteArrayRead ix 0 = IxOp.setPortfolioMatcher →
-    owner.key ∉ sg → coreOk c pid ms sg ix = false ∧ (runCore c pid ms sg ix).accts = c.accts
-
-/-! ### Concrete Existential Non-Vacuity Witnesses (Ops 14 & 22) -/
+/-! ### Concrete Existential Non-Vacuity Witnesses (Op 14) -/
 
 def StartWindDownPermissionlessNV : Prop :=
   ∃ c pid mktKey ix a a', let ms := windDownMetas mktKey
@@ -99,23 +69,10 @@ def StartWindDownRejectsFreshNV : Prop :=
     mktOracleFresh (Market.readBytes a.data) c.slot ∧
     coreOk c pid ms [] ix = false ∧ (runCore c pid ms [] ix).accts = c.accts
 
-def SetMatcherOwnerOnlyNV : Prop :=
-  ∃ c pid pflKey ownerKey matcherKey ix a a', let ms := bindMatcherMetas pflKey ownerKey matcherKey
-    LocalTxSetup c ms [ownerKey] ix pid ∧ 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.setPortfolioMatcher ∧
-    c.accts pflKey = some a ∧ (PortfolioHeader.readBytes a.data).matcherCtx ≠ matcherKey ∧
-    coreOk c pid ms [ownerKey] ix = true ∧ (runCore c pid ms [ownerKey] ix).accts pflKey = some a' ∧
-    (PortfolioHeader.readBytes a'.data).matcherCtx = matcherKey
-
-def SetMatcherRejectsUnsignedNV : Prop :=
-  ∃ c pid pflKey ownerKey matcherKey ix a, let ms := bindMatcherMetas pflKey ownerKey matcherKey
-    LocalTxSetup c ms [] ix pid ∧ 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.setPortfolioMatcher ∧
-    c.accts pflKey = some a ∧ (PortfolioHeader.readBytes a.data).owner = ownerKey ∧
-    coreOk c pid ms [] ix = false ∧ (runCore c pid ms [] ix).accts = c.accts
-
 /-! ### Master Audit Bundle -/
 
 @[irreducible] def AllPromises : Prop :=
-  StartWindDownPermissionless ∧ StartWindDownRejectsFresh ∧ SetMatcherOwnerOnly ∧ SetMatcherRejectsUnsigned ∧
+  StartWindDownPermissionless ∧ StartWindDownRejectsFresh ∧ 
   WithdrawCollateralBooksAndOwner ∧ WithdrawCollateralIMAtCurrentMarks ∧ WithdrawCollateralRejectsUnsigned ∧
   DepositPromises ∧ PotsPromises ∧ PotsExact ∧
   ClaimRewardBooksAndAuth ∧ ClaimRewardRejectsUnauthorized ∧
@@ -123,7 +80,6 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   InitPortfolioPromises ∧
   UpdateOracleAuthAndBudget ∧ UpdateOracleRejectsUnauthorizedOrSameSlot ∧
   CreateMarketInitAndDexId ∧ CreateMarketRejectsBadParams ∧
-  CloseAccountAuthAndRentReturn ∧ CloseAccountRejectsUnauthorizedOrNonEmpty ∧
   ResolveMarketTransitions ∧ ResolveMarketRejectsInvalid ∧
   ClearDeadLegSettlesAndClears ∧ ClearDeadLegRejectsResolved ∧
   ClaimResolvedPayoutAndSolvency ∧ ClaimResolvedRejectsNonResolved ∧
@@ -133,7 +89,7 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   LiquidateMode0BankruptcySafety ∧ LiquidateMode1TakeoverAndPartial ∧
   LiquidateRejectsInvalid ∧ LiquidateRejectsHealthyOrStale ∧ LiquidateKeepsOtherLegs ∧
   CoreBucketVaultLedger ∧ PflMarginHeaderLedger ∧
-  StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ SetMatcherOwnerOnlyNV ∧ SetMatcherRejectsUnsignedNV ∧
+  StartWindDownPermissionlessNV ∧ StartWindDownRejectsFreshNV ∧ 
   WithdrawCollateralBooksAndOwnerNV ∧ WithdrawCollateralIMAtCurrentMarksNV ∧ WithdrawCollateralRejectsUnsignedNV ∧
   DepositPromisesNV ∧ PotsPromisesNV ∧ PotsExactNV ∧
   ClaimRewardBooksAndAuthNV ∧ ClaimRewardRejectsUnauthorizedNV ∧
@@ -141,7 +97,6 @@ def SetMatcherRejectsUnsignedNV : Prop :=
   InitPortfolioPromisesNV ∧
   UpdateOracleAuthAndBudgetNV ∧ UpdateOracleRejectsUnauthorizedOrSameSlotNV ∧
   CreateMarketInitAndDexIdNV ∧ CreateMarketRejectsBadParamsNV ∧
-  CloseAccountAuthAndRentReturnNV ∧ CloseAccountRejectsUnauthorizedOrNonEmptyNV ∧
   ResolveMarketTransitionsNV ∧ ResolveMarketRejectsInvalidNV ∧
   ClearDeadLegSettlesAndClearsNV ∧ ClearDeadLegRejectsResolvedNV ∧
   ClaimResolvedPayoutAndSolvencyNV ∧ ClaimResolvedRejectsNonResolvedNV ∧

@@ -3,13 +3,16 @@ import Percolator.Core.VaultOps
 import Percolator.Core.TradeAndLiqOps
 import Percolator.Core.Impl.TradeDsl
 import Percolator.Core.Impl.TradeMatcherDsl
+import Percolator.Core.Impl.SetMatcher
+import Percolator.Core.Impl.ClosePortfolio
+import Percolator.Core.Impl.CloseMarket
 
 namespace Percolator.Core
 
 open LeanSVM LeanSVM.Input
 
 /-- Route live opcodes to the migrated Core handlers.
-    Retired opcodes (1, 3, 15, 18, 20) and unassigned opcodes (26–255)
+    Retired opcodes (1, 3, 15, 18, 20) and unassigned opcodes (27–255)
     reach the invalid-instruction fallback. -/
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input
@@ -46,11 +49,13 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   else if op == IxOp.claimResolved then
     TradeAndLiqOps.handleClaimResolved input
   else if op == IxOp.closeAccount then
-    SimpleOps.handleCloseAccount input
+    Impl.ClosePortfolio.closePortfolioEntry input
+  else if op == IxOp.closeMarket then
+    Impl.CloseMarket.closeMarketEntry input
   else if op == IxOp.claimReward then
     VaultOps.handleClaimReward input
   else if op == IxOp.setPortfolioMatcher then
-    SimpleOps.handleSetPortfolioMatcher input
+    Impl.SetMatcher.setMatcherEntry input
   else if op == IxOp.tradeWithMatcher then
     Impl.tradeWithMatcherEntry input
   else if op == IxOp.depositBuffer then
