@@ -40,6 +40,27 @@ theorem sat_sized (i : Fin n) (spec : AccountSpec (Fin n)) {marker : UInt32} (ow
     · rw [exact_] at e
       cases e
 
+/-- The spec of a record of the program `core`, one of the accounts: at least this size, and this tag. -/
+theorem sat_foreign (i core : Fin n) (w : Bool) (size : UInt64) (mark : UInt32) (e : UInt64) (some_ : 0 < size) :
+    AccountSpec.Sat d.inputs i
+      { writable := w, owner := .account core, minSize := size, tag := some (0, mark), errTag := e } ↔
+      (w = true → metaIsWritable d.metas (d.key i) = true) ∧ (d.c.acctOrEmpty (d.key i)).lamports ≠ 0 ∧
+      (d.c.acctOrEmpty (d.key i)).owner = d.key core ∧ size.toNat ≤ (d.c.acctOrEmpty (d.key i)).data.size ∧
+      byteArrayReadU32 (d.c.acctOrEmpty (d.key i)).data 0 = mark := by
+  have small : (d.c.acctOrEmpty (d.key i)).data.size < 2 ^ 64 := by
+    have := d.fits.2.1 (d.metas[i.val]'(Nat.lt_of_lt_of_le i.isLt d.enough)) (List.getElem_mem _)
+    exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) this
+  have sized : size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.key i)).data.size ↔
+      size.toNat ≤ (d.c.acctOrEmpty (d.key i)).data.size := by
+    rw [UInt64.le_iff_toNat_le, UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
+  constructor
+  · exact fun s => ⟨s.writable, s.lamports rfl, s.owner, sized.mp (s.minSize some_), s.tag 0 mark rfl⟩
+  · rintro ⟨writes, live, owned, long, tagged⟩
+    refine ⟨writes, nofun, owned, fun _ => sized.mpr long, fun off v same => (nomatch same), fun off v same => ?_,
+      fun _ => live, fun m same => (nomatch same)⟩
+    cases same
+    exact tagged
+
 variable {k : Nat} {len : UInt64} {α β : Type} (h : UInt64 → Handler k (Fin n) len α β)
   {rows : CheckedDispatch.OpcodeRows} {bad dupErr tooMany : UInt64}
 /-! ### A handler without a call -/

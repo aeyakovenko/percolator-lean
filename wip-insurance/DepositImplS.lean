@@ -6,6 +6,12 @@ open LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslBoundCpiExt
 open Percolator.InsuranceModule.Rec
 open Percolator.Core.Rec (Market)
 
+open Deposit LeanSVM.Verify.Query in
+/-- `depositRead`, and Core is the one that the pool names (when landing: a line of `depositRead`). -/
+@[inline] def depositReadH : Query (Fin 10) 17 DepositRead := do
+  check (← same (Pool.q.percolatorProg pool) (.account core)) IErr.progMismatch
+  depositRead
+
 open Deposit in
 /-- Op 1 (`Deposit`): deposit `amount` quote tokens for at least `minShares` pool shares.
     Accounts: `pool (W), receipt (W), owner (S), dex (W), mkt (W), src (W), mint, vault (W), token, core`.
@@ -23,7 +29,7 @@ open Deposit in
     (vault, { writable := true })]
   distinct := [(pool, receipt)]
   errAlias := PErr.aliasedAccounts
-  read := depositRead
+  read := depositReadH
   compute := depositPrice
   fields := fun i a slot b => if i = 0 then Pool.set [.totalShares b.newTotal] else
     Receipt.set [.header, .shares b.newShares, .pool a.poolKey, .owner a.ownerKey, .lastDepositSlot slot,
@@ -33,4 +39,15 @@ open Deposit in
 
 def depositEntryH (input : Ptr) : SolanaM Unit :=
   dsl_entry exactly depositH LeanSVM.getClockSlot PErr.aliasedAccounts input
+end Percolator.InsuranceModule
+namespace Percolator.InsuranceModule
+open LeanSVM LeanSVM.Verify
+def rowsD : CheckedDispatch.OpcodeRows := [(1, depositEntryH)]
+def dispatchD (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.dispatchRows rowsD PErr.invalidInstruction input)
+theorem tableD : dispatchD = CheckedDispatch.dispatchRows rowsD PErr.invalidInstruction := rfl
+theorem depositEntryH_eq : depositEntryH = CheckedDispatch.exactly 10
+    (Handler.entry depositH LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument :=
+  funext fun input => congrFun (congrArg (fun e => CheckedDispatch.exactly 10 e Err.invalidArgument)
+    (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 end Percolator.InsuranceModule
