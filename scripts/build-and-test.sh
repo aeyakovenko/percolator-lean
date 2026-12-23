@@ -15,6 +15,8 @@ lake build Percolator Percolator.Core.Dispatch Percolator.Matcher Percolator.Ora
 lake env lean -DwarningAsError=true Percolator/Core/Check.lean
 lake env lean -DwarningAsError=true scripts/DispatchStatements.lean
 lake build lean-svm:lean-svm
+# comes with the new Core: none of its sentences may read an old record
+if [ -f scripts/check_new_core_words.py ]; then python3 -B scripts/check_new_core_words.py; fi
 
 LEAN_SVM_DIR=".lake/packages/lean-svm"
 LEAN_SVM_BIN="${LEAN_SVM_DIR}/.lake/build/bin/lean-svm"
