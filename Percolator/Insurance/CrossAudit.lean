@@ -89,6 +89,7 @@ def RealCoreDelayedExitLive : Prop :=
     LocalTxSetup c wdMs [owner] (withdrawIx req) pid → InsLive c wdMs →
     PoolBound c pid pool core dex mkt mint → RecBound c pid receipt pool owner →
     0 < p0.delay → r0.pending = 0 → 0 < req → req ≤ r0.shares → r0.shares ≤ p0.totalShares →
+    0 < floorMulDivNat req.toNat (insPoolNav c pool mkt).toNat p0.totalShares.toNat →
     floorMulDivNat req.toNat (insPoolNav c pool mkt).toNat p0.totalShares.toNat < 2 ^ 64 →
     c.slot.toNat + p0.delay.toNat < 2 ^ 64 → c.slot + p0.delay ≤ slot2 →
     (0 < p0.cooldown → r0.depositSlot.toNat + p0.cooldown.toNat ≤ slot2.toNat) →
@@ -128,7 +129,7 @@ def DelayedExitLiveRealCoreNV : Prop :=
       vault pay (withdrawnPool req p0) (withdrawnReceipt p0 req (requestedReceipt c pool mkt req r0))
 
 /-- Linked (`runInsCpiL`) preservation of `InsOwnedTyped` (and hence `CoreDistinctFromPid`)
-    across ALL `InsuranceModule` ops `0..5` and unknown `≥ 6` with REAL `Percolator.Core.dispatch`. -/
+    across ALL `InsuranceModule` ops `0..6` and unknown `≥ 7` with REAL `Percolator.Core.dispatch`. -/
 def RealCoreInsOwnedTypedPreserved : Prop :=
   ∀ c pid core ms sg ix,
     core ≠ pid → core ≠ splTokenProgId → core ≠ splToken2022ProgId → core ≠ systemProgId →

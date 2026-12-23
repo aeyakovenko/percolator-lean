@@ -659,10 +659,10 @@ theorem real_core_delayed_exit_live : RealCoreDelayedExitLive := by
   intro c pid pool receipt owner dex mkt dest mint vault core req slot2
     reqMs wdMs p0 r0 c2 payout cpi linked
     hCorePid hCoreSpl hCoreSys hPidSpl hPidSys hSReq hLReq hSWd hLWd hPB hRB
-    hDel hPend0 hPos hLe hSh hCapFit hSlFit hSl2 hCd hPosP
+    hDel hPend0 hPos hLe hSh hWorth hCapFit hSlFit hSl2 hCd hPosP
   exact delayed_exit_live c pid pool receipt owner dex mkt dest mint vault splTokenProgId core req slot2
     cpi linked
-    hSReq hLReq hSWd hLWd hPB hRB hDel hPend0 hPos hLe hSh hCapFit hSlFit hSl2 hCd
+    hSReq hLReq hSWd hLWd hPB hRB hDel hPend0 hPos hLe hSh hWorth hCapFit hSlFit hSl2 hCd
     (fun hp => by
       obtain ⟨hNE, hPda, hOff, hPre⟩ := hPosP hp
       exact ⟨rfl, hNE, hPda, hOff, List.mem_cons_self, hPre,
@@ -686,6 +686,11 @@ theorem delayed_exit_live_real_core_nv : DelayedExitLiveRealCoreNV := by
   have hShLe : (InsReceiptView.readBytes (cpiDelayedChain.acctOrEmpty insReceiptKey).data).shares ≤
       (InsPoolView.readBytes (cpiDelayedChain.acctOrEmpty insPoolKey).data).totalShares := by
     rw [del_pool_acct, del_rec_acct]
+    decide +kernel
+  have hWorth : 0 < floorMulDivNat (500 : UInt64).toNat (insPoolNav cpiDelayedChain insPoolKey insMktKey).toNat
+      (InsPoolView.readBytes (cpiDelayedChain.acctOrEmpty insPoolKey).data).totalShares.toNat := by
+    unfold insPoolNav
+    rw [del_pool_acct, del_mkt_acct]
     decide +kernel
   have hCapFit : floorMulDivNat (500 : UInt64).toNat (insPoolNav cpiDelayedChain insPoolKey insMktKey).toNat
       (InsPoolView.readBytes (cpiDelayedChain.acctOrEmpty insPoolKey).data).totalShares.toNat < 2 ^ 64 := by
@@ -729,7 +734,7 @@ theorem delayed_exit_live_real_core_nv : DelayedExitLiveRealCoreNV := by
     insDexKey insMktKey insUserTokKey insMintKey insVaultKey insCoreProgKey 500 180
     (by decide) (by decide) (by decide) (by decide) (by decide)
     hSReq hLReq hSWd hLWd del_poolBound del_recBound
-    hDelPos hPend0 (by decide) hReqLe hShLe hCapFit hSlFit hSl2 hCd
+    hDelPos hPend0 (by decide) hReqLe hShLe hWorth hCapFit hSlFit hSl2 hCd
     (fun _ => by
       have hO := del_step1_frame.2
       have hNE : NonExec4 { runIns cpiDelayedChain insPid

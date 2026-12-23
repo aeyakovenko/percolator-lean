@@ -88,6 +88,8 @@ structure InsCancelReady (pid receipt owner : Pubkey) (flags : QueueShape) (sg :
   recSize : (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat
   recMagic : (recOf c receipt).magic = MAGIC_INS_RECPT
   mine : (recOf c receipt).owner = owner
+  asked : (recOf c receipt).pending ≠ 0
+  alone : flags.extra = []
 
 /-- What Insurance Op 4 needs at `c`, a state keeping the receipt of `c₁`. -/
 structure InsRequeueReady (pid pool receipt owner mkt : Pubkey) (q : QueueShape) (c₁ c : Chain)
@@ -98,6 +100,7 @@ structure InsRequeueReady (pid pool receipt owner mkt : Pubkey) (q : QueueShape)
   auth : owner ∈ sg
   writable : q.receipt = true
   request : RequestReady c pid pool receipt owner mkt ix
+  alone : q.extra = []
 
 variable {c c₁ : Chain} {pid receipt owner pool mkt : Pubkey} {sg sg' : List Pubkey} {ix ix' : ByteArray}
   {q flags : QueueShape} {isOffCurve : IsOffCurvePda} {isProgPda allowed : Pubkey → Prop}
@@ -105,31 +108,23 @@ variable {c c₁ : Chain} {pid receipt owner pool mkt : Pubkey} {sg sg' : List P
 /-- The receipt on any chain holding Op 4's commit of an idle receipt. -/
 theorem insRequeue_readback {c₂ : Chain} (N : InsRequeueReady pid pool receipt owner mkt q c₁ c sg ix)
     (idle : (recOf c receipt).pending = 0)
-    (post : c₂.accts = ((insReqAction (Query.inputs c (requestMetas pool receipt owner mkt q) sg ix pid
-      (prefixIndex 4 N.setup.lenLe)) c).model (reIdx insReqPos (Query.inputs c
-      (requestMetas pool receipt owner mkt q) sg ix pid (prefixIndex 4 N.setup.lenLe))) c.slot).commit
+    (post : c₂.accts = (insReqEff (Query.inputs c (requestMetas pool receipt owner mkt q) sg ix pid
+      (prefixIndex 4 N.setup.lenLe)) ⟨pid, requestMetas pool receipt owner mkt q, sg⟩ c).commit
       ⟨pid, requestMetas pool receipt owner mkt q, sg⟩ c) :
     recOf c₂ receipt = requested c pool mkt ix (recOf c receipt) := by
   have w : metaIsWritable (requestMetas pool receipt owner mkt q) receipt = true := by
     simp [requestMetas, metaIsWritable, N.writable]
-  have hIn := insReq_input c pid ⟨pool, q.pool⟩ ⟨receipt, q.receipt⟩ ⟨owner, q.owner⟩ ⟨mkt, q.market⟩
-    q.extra sg ix N.setup.lenLe
-  have hE := price (q := q) (sg := sg) N.setup.toStrict N.request N.auth idle w
-  have model : (requestContract c pid pool receipt owner mkt sg ix q) =
-      Contract.words receipt (requestFields (requested c pool mkt ix (recOf c receipt))) := by
-    simp only [requestContract, Query.Update.model, hE, Query.Update.contract]
-    rfl
-  have h₂ : c₂.accts = (Contract.words receipt (requestFields (requested c pool mkt ix
-      (recOf c receipt)))).commit ⟨pid, requestMetas pool receipt owner mkt q, sg⟩ c :=
-    post.trans (model ▸ congrArg (fun y => ((requestAction (poolOf c pool).kind).model y c.slot).commit
-      ⟨pid, requestMetas pool receipt owner mkt q, sg⟩ c) hIn)
-  have en₂ := model ▸ (request_enabled (q := q) N.setup.toStrict N.request).mpr ⟨w, N.auth, idle⟩
-  have view := commit_view h₂ N.funded en₂ (fun k => words_lamports _ _ _ _) receipt
-  have rec₂ := insReq_rec c.acctOrEmpty receipt (ixReq ix) c.slot (c.slot + (poolOf c pool).delay)
-    (requested c pool mkt ix (recOf c receipt)).exitCap (Nat.le_of_eq N.request.recSize.symm)
-  refine (congrArg (fun a : ChainAcct => InsReceipt.readBytes a.data) view).trans (rec₂.trans ?_)
-  change requested c pool mkt ix (recOf c receipt) = _
-  rfl
+  have bounds := N.setup.toStrict.bounds
+  have words := request_words (q := q) bounds N.request N.auth idle w
+  have en := (request_enabled (q := q) bounds N.request).mpr ⟨N.alone, w, N.auth, idle⟩
+  have view := commit_view (K := requestContract c pid pool receipt owner mkt sg ix q) post N.funded en
+    (fun k => by
+      rw [words]
+      exact words_lamports _ _ _ _) receipt
+  rw [words] at view
+  exact (congrArg (fun a : ChainAcct => InsReceipt.readBytes a.data) view).trans
+    (insReq_rec c.acctOrEmpty receipt (ixReq ix) c.slot (c.slot + (poolOf c pool).delay)
+      (requested c pool mkt ix (recOf c receipt)).exitCap (Nat.le_of_eq N.request.recSize.symm))
 
 /-- From any `nav1` the old cap was priced at, up to the NAV in `c'`, the cap of `c₂` grows. -/
 def InsCapGrows (c c' c₂ : Chain) (receipt pool mkt : Pubkey) (ix : ByteArray) : Prop :=
@@ -157,12 +152,10 @@ theorem insRequeue_stage (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCurve k)
       recOf c₂ receipt = requested c pool mkt ix (recOf c receipt) := by
   have w : metaIsWritable (requestMetas pool receipt owner mkt q) receipt = true := by
     simp [requestMetas, metaIsWritable, N.writable]
-  have hIn := insReq_input c pid ⟨pool, q.pool⟩ ⟨receipt, q.receipt⟩ ⟨owner, q.owner⟩ ⟨mkt, q.market⟩
-    q.extra sg ix N.setup.lenLe
-  have hE := price (q := q) (sg := sg) N.setup.toStrict N.request N.auth idle w
+  obtain ⟨_, eval⟩ := price (q := q) (sg := sg) N.setup.toStrict.bounds N.request N.auth idle w
   have en : InsRequestEnabled (Query.inputs c (requestMetas pool receipt owner mkt q) sg ix pid
-      (prefixIndex 4 N.setup.lenLe)) c :=
-    ⟨_, (congrArg (fun y => (requestAction (poolOf c pool).kind).eval y c.slot) hIn).trans hE⟩
+      (prefixIndex 4 N.setup.lenLe)) ⟨pid, requestMetas pool receipt owner mkt q, sg⟩ c :=
+    ⟨by simp [requestMetas, N.alone], _, eval⟩
   have tag : 0 < ix.size ∧ byteArrayRead ix 0 = 4 := ⟨Nat.lt_of_lt_of_le (by decide) N.request.len, N.request.tag⟩
   obtain ⟨c₂, step, post⟩ := exitStep_once (isProgPda := isProgPda) insRequest_exitStep hSign N.setup tag trivial en
   exact ⟨c₂, step, insRequeue_readback N idle post.1⟩
@@ -178,17 +171,24 @@ theorem insCancelRequeue_compose (hSign : ∀ k ∈ sg, allowed k ∧ ¬ isOffCu
       (fun c' ix' c₂ => recOf c₂ receipt = requested c' pool mkt ix' (recOf c' receipt)) := by
   have w : metaIsWritable (cancelMetas receipt owner flags) receipt = true := by
     simp [cancelMetas, metaIsWritable, C.writable]
+  have funds : (c.acctOrEmpty receipt).lamports ≠ 0 :=
+    C.funded ⟨0, by simp [cancelMetas]⟩ w
   have en : InsCancelEnabled (Query.inputs c (cancelMetas receipt owner flags) sg ix pid
-      (prefixIndex 2 C.setup.lenLe)) c := ⟨w, decide_eq_true C.auth, C.recOwn, C.recSize, C.recMagic, C.mine⟩
-  have enK := (cancel_enabled (pid := pid) (receipt := receipt) (owner := owner) (c := c) (sg := sg)
-    (q := flags)).mpr ⟨w, C.auth, C.recOwn, C.recSize, C.recMagic, C.mine⟩
+      (prefixIndex 2 C.setup.lenLe)) ⟨pid, cancelMetas receipt owner flags, sg⟩ c :=
+    ⟨by simp [cancelMetas, C.alone], w, decide_eq_true C.auth, C.recOwn, C.recSize, C.recMagic, funds, C.mine, C.asked⟩
+  have enK := (cancel_enabled (q := flags) C.setup.toStrict.bounds C.nonempty).mpr
+    ⟨C.alone, w, C.auth, C.recOwn, C.recSize, C.recMagic, C.mine, C.asked, funds⟩
   obtain ⟨c₁, step, post⟩ := exitStep_once (isProgPda := isProgPda) insCancel_exitStep hSign C.setup
     ⟨C.nonempty, C.tag⟩ trivial en
-  have view := commit_view (K := cancelContract c receipt owner) post.1 C.funded enK
-    (fun k => words_lamports _ _ _ _) receipt
+  have words := insCancel_eff (by exact C.nonempty) en
+  have view := commit_view (K := cancelContract c pid receipt owner sg ix flags) post.1 C.funded enK
+    (fun k => by
+      rw [show cancelContract c pid receipt owner sg ix flags = _ from words]
+      exact words_lamports _ _ _ _) receipt
+  rw [show cancelContract c pid receipt owner sg ix flags = _ from words] at view
   have rec₁ : recOf c₁ receipt = { recOf c receipt with
       pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot } :=
-    (congrArg (fun a : ChainAcct => InsReceipt.readBytes a.data) view).trans (insCancel_rec c receipt owner C.recSize)
+    (congrArg (fun a : ChainAcct => InsReceipt.readBytes a.data) view).trans (insCancel_rec c receipt C.recSize)
   refine ⟨c₁, step, rec₁, fun c' sg' ix' hSign' N => insRequeue_stage hSign' N ?_⟩
   have kept : recOf c' receipt = recOf c₁ receipt := congrArg InsReceipt.readBytes N.keeps.1
   rw [kept, rec₁]

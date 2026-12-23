@@ -11499,6 +11499,9 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
     // A request against a foreign market account is rejected (market must be the pool's market).
     {
         let other = create_prog_acc(&mut e.svm, &e.prog_id, MKT_SIZE);
+        // A real market in every byte. Only its address is not the pool's.
+        let copy = e.svm.get_account(&mkt).unwrap();
+        e.svm.set_account(other, copy).unwrap();
         let bad = ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), other, 1);
         send_err_custom(&mut e.svm, bad, &e.payer, &[&e.payer, &alice_lp], 502,
             "foreign mkt in request must fail mktMismatch");
@@ -15776,7 +15779,7 @@ pub fn test_75_issue54_f3_reincarnated_market_blocked(elf: &[u8], ins_mod_elf: &
     e.markets.retain(|m| *m != mkt);
     e.check("t75-market1-closed");
 
-    // A fresh request after closure must still let the LP burn all shares and recover rent.
+    // After closure the LP can still give up all shares and recover the rent. A new request is refused.
     // Also exercise Core-owned short accounts so the owner check alone cannot mask a bad load.
     for len in [0, 1, MKT_MARKET_ID + 7, MKT_SIZE - 1] {
         let mut svm = e.svm.clone();
@@ -15789,13 +15792,9 @@ pub fn test_75_issue54_f3_reincarnated_market_blocked(elf: &[u8], ins_mod_elf: &
         let receipt = r_rec.pubkey();
         let tokens = token_amount(&svm, &r_tok);
         let supply = read_u64(&svm, &buf_pool, INS_POOL_TOTAL_SHARES);
-        send_ok(&mut svm, ix_ins_request_withdraw(ins_prog, buf_pool, receipt, owner, mkt, r_sh),
-            &lp_r, &[&lp_r]);
-        assert_eq!(rec_u64(&svm, &r_rec, INS_REC_PENDING), r_sh);
-        assert_eq!(rec_u64(&svm, &r_rec, INS_REC_EXIT_CAP), 0);
-        set_slot(&mut svm, e.slot + DELAY);
-        send_ok(&mut svm, ix_ins_withdraw(ins_prog, buf_pool, receipt, owner, e.dex, mkt, r_tok, e.mint,
-            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, r_sh), &e.payer, &[&e.payer, &lp_r]);
+        send_err(&mut svm, ix_ins_request_withdraw(ins_prog, buf_pool, receipt, owner, mkt, r_sh),
+            &lp_r, &[&lp_r], "a request without a market");
+        send_ok(&mut svm, ix_ins_forfeit(ins_prog, buf_pool, receipt, owner, mkt), &lp_r, &[&lp_r]);
         assert_eq!(token_amount(&svm, &r_tok), tokens);
         assert_eq!(rec_u64(&svm, &r_rec, INS_REC_SHARES), 0);
         assert_eq!(rec_u64(&svm, &r_rec, INS_REC_PENDING), 0);
@@ -15892,15 +15891,18 @@ pub fn test_75_issue54_f3_reincarnated_market_blocked(elf: &[u8], ins_mod_elf: &
         &e.payer, &[&e.payer, &lp_r], 110, "top-up Deposit into an old pool -> marketMismatch",
     );
     assert_eq!(before, snap(&e.svm, &watch), "rejected Deposits must leave ZERO pool / receipt / market / token change");
-    // (5c) RequestWithdraw: LP-R holds shares with no pending request; mismatched marketId caps exitCapPayout = 0.
+    // (5c) RequestWithdraw: refused, because the shares belong to the old market. Forfeit gives them up.
     assert_eq!((rec_u64(&e.svm, &r_rec, INS_REC_SHARES), rec_u64(&e.svm, &r_rec, INS_REC_PENDING)), (r_sh, 0));
-    send_ok(
+    send_err_custom(
         &mut e.svm,
         ix_ins_request_withdraw(ins_prog, buf_pool, r_rec.pubkey(), lp_r.pubkey(), mkt, r_sh),
-        &e.payer, &[&e.payer, &lp_r],
+        &e.payer, &[&e.payer, &lp_r], 110, "a request for shares of the old market -> marketMismatch",
     );
-    assert_eq!(rec_u64(&e.svm, &r_rec, INS_REC_PENDING), r_sh);
-    assert_eq!(rec_u64(&e.svm, &r_rec, INS_REC_EXIT_CAP), 0, "mismatched marketId forces exitCapPayout = 0");
+    send_ok(
+        &mut e.svm, ix_ins_forfeit(ins_prog, buf_pool, r_rec.pubkey(), lp_r.pubkey(), mkt), &e.payer,
+        &[&e.payer, &lp_r],
+    );
+    assert_eq!(rec_u64(&e.svm, &r_rec, INS_REC_SHARES), 0);
     assert_eq!(read_u64(&e.svm, &mkt, MKT_BUFFER), 7 * POS_SCALE, "new market buffer untouched");
     assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), 3 * POS_SCALE, "new market insurance untouched");
     // (5d) Withdraw: LP-W's matured request burns worthless shares with payout = 0 and ZERO Core CPI (reclaiming rent).
@@ -15934,7 +15936,7 @@ pub fn test_75_issue54_f3_reincarnated_market_blocked(elf: &[u8], ins_mod_elf: &
     e.check("t75-reincarnated-market-blocked");
     println!(
         "       [t75] Issue #54 #5 (F3) PASSED: market #{old_id} drained + closed, re-created at the same pubkey as \
-         #{new_id}; old pools reject Deposit with Custom(110) and retire Withdraw/RequestWithdraw at 0 cash"
+         #{new_id}; old pools reject Deposit and RequestWithdraw with Custom(110), Withdraw and Forfeit pay nothing"
     );
 }
 
@@ -18875,10 +18877,11 @@ pub fn test_90_vault_ins_issue98_regressions(elf: &[u8], pv_elf: &[u8], ins_mod_
             e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, POS_SCALE),
         &e.payer, &[&e.payer, &lp3], 110, "old-pool Deposit must still fail Custom(110)",
     );
-    // RequestWithdraw succeeds with exitCapPayout = 0.
-    send_ok(&mut e.svm, ix_ins_request_withdraw(ins_prog, buf_pool2, rec3.pubkey(), lp3.pubkey(), m2, lp3_sh),
-        &e.payer, &[&e.payer, &lp3]);
-    assert_eq!(read_u64(&e.svm, &rec3.pubkey(), INS_REC_EXIT_CAP), 0);
+    // RequestWithdraw is refused too.
+    send_err_custom(
+        &mut e.svm, ix_ins_request_withdraw(ins_prog, buf_pool2, rec3.pubkey(), lp3.pubkey(), m2, lp3_sh),
+        &e.payer, &[&e.payer, &lp3], 110, "old-pool RequestWithdraw must fail Custom(110)",
+    );
     // Matured Withdraw succeeds with payout = 0, 0 Core CPI, shares burned, receipt closed for rent.
     e.advance_slot(10);
     let tok2_mid = token_amount(&e.svm, &tok2);
@@ -18900,14 +18903,11 @@ pub fn test_90_vault_ins_issue98_regressions(elf: &[u8], pv_elf: &[u8], ins_mod_
     send_ok(&mut e.svm, ix_ins_close_receipt(ins_prog, rec2_m2.pubkey(), lp2.pubkey()), &e.payer, &[&e.payer, &lp2]);
     assert_eq!(e.svm.get_account(&lp2.pubkey()).unwrap().lamports, lp2_lam + rec2_lam);
 
-    // Newly queued zero-cap request (rec3) also matures -> Withdraw at 0 payout / 0 Core CPI -> CloseReceipt.
-    let buf_wd_meta3 = send_ok_meta(
-        &mut e.svm,
-        ix_ins_withdraw(ins_prog, buf_pool2, rec3.pubkey(), lp3.pubkey(), e.dex, m2, tok3, e.mint,
-            e.dex_vault, TOKEN_PROGRAM_ID, e.prog_id, lp3_sh),
-        &e.payer, &[&e.payer, &lp3],
+    // Forfeit gives up rec3's worthless shares without a request -> CloseReceipt.
+    let forfeit_meta = send_ok_meta(
+        &mut e.svm, ix_ins_forfeit(ins_prog, buf_pool2, rec3.pubkey(), lp3.pubkey(), m2), &e.payer, &[&e.payer, &lp3],
     );
-    assert!(buf_wd_meta3.inner_instructions.iter().all(|v| v.is_empty()), "0 Core CPI on zero-cap queued exit");
+    assert!(forfeit_meta.inner_instructions.iter().all(|v| v.is_empty()), "Forfeit calls no other program");
     assert_eq!(token_amount(&e.svm, &tok3), tok3_mid);
     assert_eq!(token_amount(&e.svm, &e.dex_vault), vault_mid);
     assert_eq!(read_u64(&e.svm, &m2, MKT_BUFFER), 25 * POS_SCALE);
@@ -22309,3 +22309,7 @@ mod unfunded_companion_tests;
 #[cfg(test)]
 #[path = "insurance_deposit_tests.rs"]
 mod insurance_deposit_tests;
+
+#[cfg(test)]
+#[path = "insurance_exit_tests.rs"]
+mod insurance_exit_tests;

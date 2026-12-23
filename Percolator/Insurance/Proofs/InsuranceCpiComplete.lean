@@ -1,9 +1,12 @@
+import Percolator.Insurance.Proofs.CancelWitness
 import Percolator.Insurance.Proofs.DepositWitness
+import Percolator.Insurance.Proofs.ForfeitWitness
 import Percolator.Insurance.Proofs.InsuranceCoreDistinct
 import Percolator.Insurance.Proofs.InsuranceCpiNVWdr
 import Percolator.Insurance.Proofs.InsuranceExitNV
 import Percolator.Insurance.Proofs.InsuranceOwnerFrame
 import Percolator.Insurance.Proofs.InsuranceShareLedger
+import Percolator.Insurance.Proofs.RequestWitness
 
 /-!
 # Percolator.Insurance.Proofs.InsuranceCpiComplete
@@ -26,7 +29,8 @@ theorem failedCallChangesNothing : FailedCallChangesNothing := by
 
 theorem insurance_cpi_complete : InsuranceCpiPromises := by
   unfold InsuranceCpiPromises
-  exact ⟨DepositWitness.promises, failedCallChangesNothing,
+  exact ⟨DepositWitness.promises, RequestWitness.request_promises, CancelWitness.cancel_promises,
+    ForfeitWitness.forfeit_promises, failedCallChangesNothing,
     withdraw_cash_only_and_bounds, withdraw_rejects_invalid_call, withdraw_live, delayed_exit_live,
     dispatch_rejects_unknown_opcode, ins_owned_typed_genesis, share_ledger_genesis, owner_only_receipt_frame,
     withdraw_cash_only_and_bounds_nv, withdraw_rejects_invalid_call_nv,

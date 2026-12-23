@@ -2,6 +2,7 @@
   Percolator.Verify.Promise6ProgCompanionSteps — Compiled companion handler footprints and
   direct `CoreRely` discharge (ZERO `CoreRely` premise!) for non-Core-CPI companion ops (#220 Stage 2 / #176 M10).
 -/
+import Percolator.Insurance.Proofs.ExitFrames
 import Percolator.Verify.Promise6ProgCompanionKit
 import Percolator.Reward.Proofs.RewardDslEq
 import Percolator.Verify.PromiseVaultWithdrawStack
@@ -18,23 +19,12 @@ open Percolator.Verify.TypedChainComposition Percolator.Verify.PromiseCompanionF
 open Percolator.Verify.Promise6ProgRg Percolator.Verify.Promise6ProgCompanionKit
 
 /-! ## 1. Shared pure/stack `ActFrame` helpers (linear-time, zero branch blowup) -/
-private theorem insClockSlot_act {W : Ptr → Prop} : ActFrame W 40 Percolator.InsuranceModule.getClockSlot := by
-  intro s r t hr e
-  unfold Percolator.InsuranceModule.getClockSlot at e
-  exact (ActFrame.clockWrap (W := W) (fun buf rc =>
-    PureM.bind (SvmPeel.PureOp.pureM (m := SolanaM.require (rc == 0) Err.invalidAccountData)) fun _ =>
-      SvmPeel.PureOp.pureM (m := loadU64 buf 0))) s r t hr (by simpa only [bind_assoc] using e)
 private theorem pvClockSlot_act {W : Ptr → Prop} : ActFrame W 40 Percolator.PercolatorVault.getClockSlot := by
   intro s r t hr e
   unfold Percolator.PercolatorVault.getClockSlot at e
   exact (ActFrame.clockWrap (W := W) (fun buf rc =>
     PureM.bind (SvmPeel.PureOp.pureM (m := SolanaM.require (rc == 0) rc)) fun _ =>
       SvmPeel.PureOp.pureM (m := loadU64 buf 0))) s r t hr (by simpa only [bind_assoc] using e)
-private theorem frame_of_act {W : Ptr → Prop} {k : Nat} {α : Type} {m : SolanaM α} {s t : SvmState} {r : α}
-    (hr : k ≤ s.stackSp.toNat) (run : m s = .ok r t) (hAct : ActFrame W k m) :
-    SymFrame W s t ∧ StackStep s t k :=
-  let p := hAct s r t hr run
-  ⟨p.toSymFrame, p.stack⟩
 private theorem verifyRewAuthPda_act {W : Ptr → Prop} {cfg rewAuthPda : AccountView} {bump : UInt8} {pid : Ptr} :
     ActFrame W 144 (Percolator.RewardModule.verifyRewAuthPda cfg rewAuthPda bump pid) := by
   intro s r t hr h
@@ -161,103 +151,47 @@ private theorem own2_of_act {k j1 j2 sz1 sz2 : Nat} {m : SolanaM Unit} {s t : Sv
       (fun h1 => ⟨j1, hk1, nd1, own1, Nat.lt_of_lt_of_le (Rec.iff_sub.mp h1) hle1⟩)
       (fun h2 => ⟨j2, hk2, nd2, own2, Nat.lt_of_lt_of_le (Rec.iff_sub.mp h2) hle2⟩)
 
-/-! ## 2. `InsuranceModule` Ops 4 & 5 (`handleRequestWithdraw`, `handleCancelWithdraw`) -/
-theorem insurance_op5_foot : HandlerFoot 64 Percolator.InsuranceModule.handleCancelWithdraw := by
-  intro input accs ixLen s t hv hr h
-  unfold Percolator.InsuranceModule.handleCancelWithdraw LeanSVM.RecordAction.runEntry
-    LeanSVM.signedRecord Percolator.InsuranceModule.cancelAction at h
-  svm_symexec h
-  obtain ⟨hk, e0, ep, nd⟩ := slot2 hv hparse
-  subst e0 ep
-  refine own_of_act (k := 40) (sz := Percolator.InsuranceModule.InsRecOff.size.toNat) hk nd hreq_2
-    (hreq_3 ▸ Nat.le_refl _) (by omega) h ?_
-  dsimp only
-  refine (ActFrame.bind (k₁ := 40) (k₂ := 0) insClockSlot_act fun slot =>
-    writes_emit_act log64_act fun f hf x hx => ?_).start (k₂ := 40) (by decide)
-  simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl
-  all_goals
-    exact off_rec (by
-      simp only
-      decide) hx
+/-! ## 2. `InsuranceModule` Ops 4, 5 & 6 (`RequestWithdraw`, `CancelWithdraw`, `Forfeit`) -/
 
-/-- `InsuranceModule` Op 5 (`CancelWithdraw`) satisfies `CoreRely` unconditionally. -/
-theorem insurance_op5_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
+/-- `InsuranceModule` Ops 4, 5 and 6 satisfy `CoreRely` unconditionally. -/
+theorem insurance_exit_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.InsuranceModule.handleCancelWithdraw ms sg ix hCpi) :=
-  coreRely_of_foot insurance_op5_foot (by decide) hNe hSys hSpl hB live
-private theorem peekPoolKind_state_eq {input : Ptr} {kind : UInt8} {s s1 : SvmState}
-    (h : Percolator.InsuranceModule.peekPoolKind input s = .ok kind s1) : s1 = s := by
-  unfold Percolator.InsuranceModule.peekPoolKind at h
-  svm_symexec +split h
-  all_goals exact hpost
+    (hNe : pid ≠ w.progId) (hSpl : pid ≠ splTokenProgId) (hB : AgaveTxBounds c ms sg ix)
+    (live : ExistingFunded c ms) (long : 0 < ix.size)
+    (op : byteArrayRead ix 0 = 4 ∨ byteArrayRead ix 0 = 5 ∨ byteArrayRead ix 0 = 6) :
+    CoreRely w c (executeChainTxnWithCpi c pid Percolator.InsuranceModule.dispatch ms sg ix hCpi) := by
+  refine executeChainTxnWithCpi_preserves (coreRely_of_accts_eq rfl) fun sPost run => ?_
+  have ok : Percolator.Insurance.Audit.insCpiOkL c pid ms sg ix hCpi [] = true := by
+    change LeanSVM.Verify.HandlerContract.Contract.succeeded
+      (Percolator.InsuranceModule.dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid hCpi)) = true
+    rw [run]
+    rfl
+  have owned := (Percolator.Insurance.Proofs.ExitFrames.exit_of_ok live hB long op ok).owned
+  have after : Percolator.Insurance.Audit.runInsCpiL c pid ms sg ix hCpi [] = commitTx c ms sg sPost := by
+    change executeChainTxnWithCpi c pid Percolator.InsuranceModule.dispatch ms sg ix hCpi = _
+    simp only [executeChainTxnWithCpi, run]
+  rw [after] at owned
+  refine coreRely_of_external hNe ⟨Nat.le_refl _, fun k a get other => ?_, ?_, fun h => absurd h hSpl⟩
+  · refine ⟨a.lamports, Nat.le_refl _, ?_⟩
+    rcases owned k with same | ⟨b, _, old, own, _⟩
+    · exact same.trans get
+    · cases old.symm.trans get
+      exact absurd own other
+  · intro prog k b other before get own
+    rcases owned k with same | ⟨a, b', _, _, now, own', _⟩
+    · rcases before with none_ | ⟨a, old, ne⟩
+      · cases (none_.symm.trans same.symm).trans get
+      · cases (old.symm.trans same.symm).trans get
+        exact absurd own ne
+    · cases now.symm.trans get
+      exact absurd (own.symm.trans own') other
+
+/-! ## 5. `PercolatorVault` Op 6 (`handleCancelWithdrawVault`) & `RewardModule` Op 0 (`handleInitReward`) -/
 private theorem query_run_bind {ι α β : Type} {n : Nat} (v : LeanSVM.Verify.Query ι n α)
     (f : α → LeanSVM.Verify.Query ι n β) (p : LeanSVM.Verify.Query.Cursor ι) :
     (v >>= f).run p = (v.run p >>= fun a => (f a).run p) := rfl
 private theorem query_run_pure {ι α : Type} {n : Nat} (a : α) (p : LeanSVM.Verify.Query.Cursor ι) :
     (Pure.pure a : LeanSVM.Verify.Query ι n α).run p = Pure.pure a := rfl
-theorem insurance_op4_foot : HandlerFoot 64 Percolator.InsuranceModule.handleRequestWithdraw := by
-  intro input accs ixLen s t hv hr h
-  unfold Percolator.InsuranceModule.handleRequestWithdraw at h
-  obtain ⟨kind, s1, hPeek, hRest⟩ := (bind_ok_iff ..).mp h
-  have hS1 := peekPoolKind_state_eq hPeek
-  rw [hS1] at hRest
-  unfold Percolator.InsuranceModule.handleRequestWithdrawK LeanSVM.Verify.Query.Update.run
-    Percolator.InsuranceModule.requestAction at hRest
-  obtain ⟨⟨pool, receipt, owner, mkt, ix, progId⟩, s2, hParse, hBody0⟩ := (bind_ok_iff ..).mp hRest
-  have ⟨hS2, h4, e0, e1, e2, e3, eIx, ePid, _, nd1, _, _⟩ := hv.parseStrict4_ok hParse
-  subst e0 e1 e2 e3 eIx ePid
-  rw [hS2] at hBody0
-  obtain ⟨_, s3, hLen, hBody1⟩ := (bind_ok_iff ..).mp hBody0
-  have hS3 : s3 = s := PureM.require _ _ s _ s3 hLen
-  rw [hS3] at hBody1
-  obtain ⟨a, s4, hRead, hBody2⟩ := (bind_ok_iff ..).mp hBody1
-  have hReadProps : SymFrame (fun _ => False) s s4 ∧ StackStep s s4 8 ∧
-      readPubkey s (AccountView.ownerPtr (accPtr input accs 1)) = readPubkey s (afterAccsPtr input accs + 8 + ixLen) ∧
-      s.readU64 (accPtr input accs 1 + ABI.accDataLenOffset) = Percolator.InsuranceModule.InsRecOff.size := by
-    dsimp only at hRead
-    unfold Percolator.InsuranceModule.quote Percolator.InsuranceModule.navQuote at hRead
-    simp only [query_run_bind, query_run_pure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.writable,
-      LeanSVM.Verify.Query.signer, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.size,
-      LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.word, LeanSVM.Verify.Query.arg,
-      LeanSVM.Verify.Query.mulDiv, LeanSVM.Verify.Query.Scalar.query, LeanSVM.Verify.Query.Scalar.mulDiv,
-      LeanSVM.Verify.Query.branch, LeanSVM.Verify.Query.specialize, LeanSVM.Verify.Query.Key.ptr,
-      Percolator.InsuranceModule.checkInsPool, Percolator.InsuranceModule.requestNav] at hRead
-    svm_symexec hRead
-    obtain ⟨hFr1, hSt1⟩ := frame_of_act (W := fun _ => False) (k := 8) (by omega) hRead (by
-      apply ActFrame.start
-      case h => foot_go
-      case hk => decide)
-    exact ⟨hFr1, hSt1, by assumption, by assumption⟩
-  obtain ⟨hFr1, hSt1, hOwn1, hSz1⟩ := hReadProps
-  obtain ⟨hFr2, _⟩ := frame_of_act (W := Rec (AccountView.dataPtr (accPtr input accs 1))
-      Percolator.InsuranceModule.InsRecOff.size.toNat) (k := 40) (by
-        have := hSt1.1
-        omega) hBody2 (by
-    dsimp only
-    refine (ActFrame.bind (k₁ := 40) (k₂ := 0) insClockSlot_act fun slot =>
-      ActFrame.bind (k₁ := 0) (k₂ := 0) scalar_act fun b =>
-        writes_emit_act event_emit_act fun f hf x hx => ?_).start (k₂ := 40) (by decide)
-    simp only [LeanSVM.Writes.put, LeanSVM.Writes.nil, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl | rfl
-    all_goals
-      exact off_rec (by
-        simp only
-        decide) hx)
-  exact own_frame ((hFr1.trans hFr2).weaken fun _ hx => hx.elim False.elim id) (by omega) nd1 hOwn1 hSz1
-    (Nat.le_refl _) fun _ hx => hx
-
-/-- `InsuranceModule` Op 4 (`RequestWithdraw`) satisfies `CoreRely` unconditionally. -/
-theorem insurance_op4_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
-    (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.InsuranceModule.handleRequestWithdraw ms sg ix hCpi) :=
-  coreRely_of_foot insurance_op4_foot (by decide) hNe hSys hSpl hB live
-
-/-! ## 5. `PercolatorVault` Op 6 (`handleCancelWithdrawVault`) & `RewardModule` Op 0 (`handleInitReward`) -/
 theorem vault_op6_foot : HandlerFoot 64 Percolator.PercolatorVault.handleCancelWithdrawVault := by
   intro input accs ixLen s t hv hr h
   unfold Percolator.PercolatorVault.handleCancelWithdrawVault LeanSVM.Verify.Query.Update2.run

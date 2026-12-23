@@ -1,3 +1,4 @@
+import Percolator.Insurance.Proofs.RequestPromises
 import Percolator.Verify.AbstractInsuranceSpecsTrace
 import Percolator.Verify.PromiseLpExitGame
 
@@ -109,29 +110,20 @@ theorem ins_lp_share_conservation_compiled {percProgId poolKey : Pubkey} {bps : 
 /-- Cash `I` of the market named by the parsed accounts `a`. -/
 def cashOf (s : SvmState) (a : InsLiquidityAccounts) : Nat := (s.readU64 (a.market.dataPtr + MktOff.insurance)).toNat
 
-/-- Compiled `RequestWithdraw`: only on a delayed pool, shares are NOT burned, the timer is set to
-    `slot + delay`, and the locked cap is at most the request-time pro-rata `floor(req * (I + F) / S)`. -/
-theorem ins_request_locks_cap_compiled {input : Ptr} {s s' : SvmState} (hSpLo : 48 < s.stackSp.toNat)
-    (hSpHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (hK : peekPoolKind input s = .ok 0 s)
-    (h : handleRequestWithdraw input s = .ok () s') :
-    ∃ (pool receipt owner mkt : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr),
-      parseStrict4 input PErr.aliasedAccounts s = .ok (pool, receipt, owner, mkt, ix, progId) s ∧
-      0 < (s.readU64 (pool.dataPtr + InsPoolOff.withdrawDelaySlots)).toNat ∧
-      (inAccMem receipt.dataPtr InsRecOff.size.toNat → inAccMem (pool.dataPtr + InsPoolOff.totalShares) 8 →
-       inAccMem (pool.dataPtr + InsPoolOff.withdrawDelaySlots) 8 →
-       spansDisjoint receipt.dataPtr InsRecOff.size (pool.dataPtr + InsPoolOff.totalShares) 8 →
-       (s'.readU64 (receipt.dataPtr + InsRecOff.withdrawUnlockSlot)).toNat =
-         s.slot.toNat + (s.readU64 (pool.dataPtr + InsPoolOff.withdrawDelaySlots)).toNat ∧
-       s'.readU64 (receipt.dataPtr + InsRecOff.shares) = s.readU64 (receipt.dataPtr + InsRecOff.shares) ∧
-       (s'.readU64 (receipt.dataPtr + InsRecOff.exitCapPayout)).toNat ≤
-         (s.readU64 (ix.ptr + 1)).toNat * ((s.readU64 (mkt.dataPtr + MktOff.insurance)).toNat +
-           (s.readU64 (mkt.dataPtr + MktOff.insFronted)).toNat) /
-           (s.readU64 (pool.dataPtr + InsPoolOff.totalShares)).toNat) := by
-  obtain ⟨pool, receipt, owner, mkt, ix, progId, hP, _, _, _, _, _, _, _, _, hDelay, hPost⟩ :=
-    compiled_requestWithdraw_locks_timer hSpLo hSpHi hK h
-  refine ⟨pool, receipt, owner, mkt, ix, progId, hP, hDelay, fun m₁ m₂ m₃ dj => ?_⟩
-  obtain ⟨_, _, hUnlock, ⟨nav, hNav, hCap⟩, _, hShares⟩ := hPost m₁ m₂ m₃ dj
-  exact ⟨hUnlock, hShares, hCap ▸ Nat.div_le_div_right (Nat.mul_le_mul_left _ hNav)⟩
+open Percolator.Insurance.Audit Percolator.Insurance.Proofs in
+/-- Compiled `RequestWithdraw` on an insurance pool: only on a delayed pool, shares are NOT burned, the timer is set
+    to `slot + delay`, and the locked cap is at most the request-time pro-rata `floor(req * (I + F) / S)`. -/
+theorem ins_request_locks_cap_compiled (d : Request) (ok : d.ok) (kind : d.pool0.kind = 0) :
+    let new := d.receiptAt d.after
+    0 < d.pool0.delay ∧ new.unlock.toNat = d.c.slot.toNat + d.pool0.delay.toNat ∧
+    new.shares = (d.receiptAt d.c).shares ∧
+    new.exitCap.toNat ≤ d.amount.toNat * (d.market.insurance.toNat + d.market.insFronted.toNat) /
+      d.pool0.totalShares.toNat := by
+  obtain ⟨view, unlock, _, cap, _⟩ := RequestPromises.request_is_queued d ok
+  refine ⟨(RequestPromises.one_request_at_a_time d ok).2.2.1, unlock, ?_, ?_⟩
+  · rw [view]
+  · rw [cap, Request.worth, Request.money, ite_eq_left kind]
+    exact Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.min_le_left _ _))
 
 /-- The delayed-withdraw payout formula of `compiled_withdraw_exact_payout` never beats the locked cap. -/
 theorem ins_capped_payout_le_cap {burn pend xCap I S payout : Nat} (hB : burn ≤ pend)

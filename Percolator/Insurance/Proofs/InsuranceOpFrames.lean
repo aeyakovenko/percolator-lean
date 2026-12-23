@@ -1,7 +1,7 @@
 /-
   Percolator.Insurance.Proofs.InsuranceOpFrames
-  1. `ops345_cpi_agnostic`: Ops 3 (`CloseReceipt`), 4 (`RequestWithdraw`), and 5 (`CancelWithdraw`)
-     make ZERO CPI calls, so `insCpiOk` and `runInsCpi` agree identically with `insOk` and `runIns`.
+  1. `op3_cpi_agnostic`: Op 3 (`CloseReceipt`)
+     makes ZERO CPI calls, so `insCpiOk` and `runInsCpi` agree identically with `insOk` and `runIns`.
   2. `SlotFrameInv` / `SlotPostInv`: reusable memory-level slot-frame invariant threading a
      non-target slot across direct-mode CPI calls (`sysInvokeSignedC`) and straight into `commitTx`.
 -/
@@ -122,60 +122,6 @@ private theorem sw_closeQuery (cur : Query.Cursor ClosePos) :
     sw_qBind' (SwapCpiFree.require _ _) fun _ =>
     sw_qBind' (SwapCpiFree.loadU64 _ _) fun _ => SwapCpiFree.require _ _
 
-private theorem sw_requestNav (kind : UInt8) (mData : Ptr) :
-    SwapCpiFree (requestNav kind mData) := by
-  unfold requestNav
-  split
-  · exact SwapCpiFree.bind (SwapCpiFree.loadU64 _ _) fun _ =>
-      SwapCpiFree.bind (SwapCpiFree.loadU64 _ _) fun _ => SwapCpiFree.pure _
-  · exact SwapCpiFree.loadU64 _ _
-
-private theorem sw_quote (kind : UInt8) (cur : Query.Cursor Pos) :
-    SwapCpiFree ((quote kind).run cur) := by
-  unfold quote
-  refine sw_qBind' (SwapCpiFree.isWritable _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.isSigner _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (sw_checkInsPool _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.pubkeyEq _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.dataLen _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.loadU32 _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.pubkeyEq _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.pubkeyEq _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.loadU64 _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.loadU64 _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.loadU64 _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.pubkeyEq _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.loadU64 _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.loadU64 _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.require _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.pubkeyEq _ _) fun _ =>
-    sw_qBind' (SwapCpiFree.dataLen _) fun _ =>
-    sw_qBind' (SwapCpiFree.cond _
-      (fun _ => sw_qBind' (SwapCpiFree.loadU32 _ _) fun _ =>
-        sw_qBind' (SwapCpiFree.loadU64 _ _) fun _ =>
-        sw_qBind' (SwapCpiFree.loadU64 _ _) fun _ =>
-        SwapCpiFree.cond _ (fun _ => sw_requestNav kind _) (fun _ => SwapCpiFree.pure 0))
-      (fun _ => SwapCpiFree.pure 0)) fun _ =>
-    sw_qBind' (SwapCpiFree.mulDiv64 _ _ _) fun _ => SwapCpiFree.pure _
-
-private theorem sw_peekPoolKind (input : Ptr) : SwapCpiFree (peekPoolKind input) := by
-  unfold peekPoolKind
-  exact SwapCpiFree.bind (SwapCpiFree.parseIxOnly _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.dataLen _) fun _ =>
-    SwapCpiFree.cond _ (fun _ => SwapCpiFree.loadU8 _ _) (fun _ => SwapCpiFree.pure 0)
-
 private theorem sw_op3 (input : Ptr) : SwapCpiFree (handleCloseReceipt input) := by
   unfold handleCloseReceipt
   refine SwapCpiFree.bind (sw_parseStrict2 _ _) fun _ => ?_
@@ -193,44 +139,12 @@ private theorem sw_op3 (input : Ptr) : SwapCpiFree (handleCloseReceipt input) :=
   exact SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ =>
     SwapCpiFree.bind (SwapCpiFree.storeU64 _ _ _) fun _ => sw_log64 _ _ _ _ _
 
-private theorem sw_op4 (input : Ptr) : SwapCpiFree (handleRequestWithdraw input) := by
-  unfold handleRequestWithdraw
-  refine SwapCpiFree.bind (sw_peekPoolKind _) fun kind => ?_
-  unfold handleRequestWithdrawK
-  refine SwapCpiFree.bind (sw_parseStrict4 _ _) fun _ => ?_
-  unfold Query.Update.run
-  refine SwapCpiFree.bind (SwapCpiFree.require _ _) fun _ =>
-    SwapCpiFree.bind (sw_quote kind _) fun a =>
-    SwapCpiFree.bind sw_getClockSlot fun sl =>
-    SwapCpiFree.bind (sw_scalar _) fun b => ?_
-  rw [((requestAction kind).fields a sl b).valid]
-  exact sw_wordStores _ _ (sw_log64 _ _ _ _ _)
-
-private theorem sw_op5 (input : Ptr) : SwapCpiFree (handleCancelWithdraw input) := by
-  unfold handleCancelWithdraw RecordAction.runEntry signedRecord
-  refine SwapCpiFree.bind (sw_parseStrict2 _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.isWritable _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.require _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.isSigner _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.require _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.pubkeyEq _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.require _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.dataLen _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.require _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.loadU32 _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.require _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.pubkeyEq _ _) fun _ =>
-    SwapCpiFree.bind (SwapCpiFree.require _ _) fun _ =>
-    SwapCpiFree.bind sw_getClockSlot fun sl => ?_
-  rw [(cancelAction.fields sl).valid]
-  exact sw_wordStores _ _ (sw_log64 _ _ _ _ _)
-
-/-- Ops 3 (`CloseReceipt`), 4 (`RequestWithdraw`), and 5 (`CancelWithdraw`) make ZERO CPI calls:
+/-- Op 3 (`CloseReceipt`) makes ZERO CPI calls:
     `insCpiOkL` and `runInsCpiL` agree identically with `insOk` and `runIns` for ANY `cpi`/`linked`. -/
-theorem ops345_linked_cpi_agnostic {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
+theorem op3_linked_cpi_agnostic {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler} {linked : List (List UInt8)}
     (S : LocalTxSetup c ms sg ix pid) (hIx : 0 < ix.size)
-    (hOp : byteArrayRead ix 0 = 3 ∨ byteArrayRead ix 0 = 4 ∨ byteArrayRead ix 0 = 5) :
+    (hOp : byteArrayRead ix 0 = 3) :
     insCpiOkL c pid ms sg ix cpi linked = insOk c pid ms sg ix ∧
     (runInsCpiL c pid ms sg ix cpi linked).accts = (runIns c pid ms sg ix).accts := by
   let sL : SvmState := { serializeTxWithCpi c ms sg ix pid cpi with linkedCalleeProgs := linked }
@@ -243,8 +157,9 @@ theorem ops345_linked_cpi_agnostic {c : Chain} {pid : Pubkey} {ms : List TxAccMe
          else if op == 1 then handleDeposit ACC_MEM_LO
          else if op == 2 then handleWithdraw ACC_MEM_LO
          else if op == 3 then handleCloseReceipt ACC_MEM_LO
-         else if op == 4 then handleRequestWithdraw ACC_MEM_LO
-         else if op == 5 then handleCancelWithdraw ACC_MEM_LO
+         else if op == 4 then requestEntry ACC_MEM_LO
+         else if op == 5 then cancelEntry ACC_MEM_LO
+         else if op == 6 then forfeitEntry ACC_MEM_LO
          else SolanaM.fail PErr.invalidInstruction) s := by
     have hIxLt64 : ix.size < 2 ^ 64 := by
       have := S.bounds.2.2
@@ -303,23 +218,18 @@ theorem ops345_linked_cpi_agnostic {c : Chain} {pid : Pubkey} {ms : List TxAccMe
       (S.bounds.valid_input pid)
   have hC0 := hDisp sL hValidL _ hOpC
   have hD0 := hDisp _ (S.bounds.valid_input pid) _ hOp0
-  rcases hOp with h3 | h4 | h5
-  · rw [h3] at hC0 hD0
-    exact hSw (handleCloseReceipt ACC_MEM_LO) (sw_op3 ACC_MEM_LO) hC0 hD0
-  · rw [h4] at hC0 hD0
-    exact hSw (handleRequestWithdraw ACC_MEM_LO) (sw_op4 ACC_MEM_LO) hC0 hD0
-  · rw [h5] at hC0 hD0
-    exact hSw (handleCancelWithdraw ACC_MEM_LO) (sw_op5 ACC_MEM_LO) hC0 hD0
+  rw [hOp] at hC0 hD0
+  exact hSw (handleCloseReceipt ACC_MEM_LO) (sw_op3 ACC_MEM_LO) hC0 hD0
 
-/-- Ops 3 (`CloseReceipt`), 4 (`RequestWithdraw`), and 5 (`CancelWithdraw`) make ZERO CPI calls:
+/-- Op 3 (`CloseReceipt`) makes ZERO CPI calls:
     `insCpiOk` and `runInsCpi` agree identically with `insOk` and `runIns` for ANY `cpi`. -/
-theorem ops345_cpi_agnostic {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
+theorem op3_cpi_agnostic {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler}
     (S : LocalTxSetup c ms sg ix pid) (hIx : 0 < ix.size)
-    (hOp : byteArrayRead ix 0 = 3 ∨ byteArrayRead ix 0 = 4 ∨ byteArrayRead ix 0 = 5) :
+    (hOp : byteArrayRead ix 0 = 3) :
     insCpiOk c pid ms sg ix cpi = insOk c pid ms sg ix ∧
     (runInsCpi c pid ms sg ix cpi).accts = (runIns c pid ms sg ix).accts := by
-  have h := ops345_linked_cpi_agnostic (cpi := cpi) (linked := []) S hIx hOp
+  have h := op3_linked_cpi_agnostic (cpi := cpi) (linked := []) S hIx hOp
   have hEq : { serializeTxWithCpi c ms sg ix pid cpi with linkedCalleeProgs := [] } =
       serializeTxWithCpi c ms sg ix pid cpi := rfl
   unfold insCpiOkL runInsCpiL at h

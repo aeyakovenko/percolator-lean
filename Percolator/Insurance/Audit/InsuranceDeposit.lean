@@ -1,4 +1,5 @@
-import Percolator.Insurance.Audit.InsuranceCpi
+import Percolator.Insurance.Audit.InsuranceCancel
+import Percolator.Insurance.Audit.InsuranceForfeit
 import LeanSVM.Verify.Transaction
 
 /-! Promises of Op 1 `Deposit`, and of a failed call to any opcode. -/
@@ -162,9 +163,9 @@ def FailedCallChangesNothing : Prop :=
 
 /-- Every proved promise about the opcodes that call Core, and about a failed call to any opcode. -/
 @[irreducible] def InsuranceCpiPromises : Prop :=
-  Deposit.Promises ∧ FailedCallChangesNothing ∧ WithdrawCashOnlyAndBounds ∧
-  WithdrawRejectsInvalidCall ∧ WithdrawLive ∧ DelayedExitLive ∧ DispatchRejectsUnknownOpcode ∧
-  InsOwnedTypedGenesis ∧ ShareLedgerGenesis ∧ OwnerOnlyReceiptFrame ∧
+  Deposit.Promises ∧ Request.Promises ∧ Cancel.Promises ∧ Forfeit.Promises ∧ FailedCallChangesNothing ∧
+  WithdrawCashOnlyAndBounds ∧ WithdrawRejectsInvalidCall ∧ WithdrawLive ∧ DelayedExitLive ∧
+  DispatchRejectsUnknownOpcode ∧ InsOwnedTypedGenesis ∧ ShareLedgerGenesis ∧ OwnerOnlyReceiptFrame ∧
   WithdrawCashOnlyAndBoundsNV ∧ WithdrawRejectsInvalidCallNV ∧ WithdrawLiveNV ∧ DelayedExitLiveNV ∧
   DispatchRejectsUnknownOpcodeNV ∧ InsOwnedTypedGenesisNV ∧ ShareLedgerGenesisNV ∧ OwnerOnlyReceiptFrameNV
 

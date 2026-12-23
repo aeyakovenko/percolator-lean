@@ -490,7 +490,7 @@ theorem del_step1_frame :
   have hSReq : LocalTxSetup cpiDelayedChain reqMs [insOwnerKey] reqIx insPid :=
     delayed_setup reqMs reqIx (by decide) (by decide) (by decide)
   obtain ⟨_, ⟨recPost, hRecLk, hRecRd⟩, hOther⟩ :=
-    requestWithdrawLocksQueueAndExitCap_proved.1 cpiDelayedChain insPid insPoolKey insReceiptKey
+    request_queues cpiDelayedChain insPid insPoolKey insReceiptKey
       insOwnerKey insMktKey 500
       (mkCpiPoolAcct insPoolKey insPoolBump 2_000 insPoolCooldown insPoolDelay insMktId)
       (mkCpiReceiptAcct insPoolKey insOwnerKey 1_000 10 0 0 0 0)
@@ -498,11 +498,16 @@ theorem del_step1_frame :
       (by
         simp only [mkCpiPoolAcct, size_patchFieldList]
         decide)
+      (by decide +kernel)
       (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
       del_rec_some rfl
       (by simp only [mkCpiReceiptAcct, size_patchFieldList])
       (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
       (by decide) (by decide +kernel)
+      (by
+        unfold insPoolNav
+        rw [del_pool_acct, del_mkt_acct]
+        decide +kernel)
       (by
         unfold insPoolNav
         rw [del_pool_acct, del_mkt_acct]
@@ -555,6 +560,8 @@ private theorem delayed_exit_live_nv_of
     (hReqLe : reqShares ≤ (InsReceiptView.readBytes (c.acctOrEmpty receipt).data).shares)
     (hShLe : (InsReceiptView.readBytes (c.acctOrEmpty receipt).data).shares ≤
       (InsPoolView.readBytes (c.acctOrEmpty pool).data).totalShares)
+    (hWorth : 0 < floorMulDivNat reqShares.toNat (insPoolNav c pool mkt).toNat
+      (InsPoolView.readBytes (c.acctOrEmpty pool).data).totalShares.toNat)
     (hCapFit : floorMulDivNat reqShares.toNat (insPoolNav c pool mkt).toNat
       (InsPoolView.readBytes (c.acctOrEmpty pool).data).totalShares.toNat < 2 ^ 64)
     (hSlotFit : c.slot.toNat + (InsPoolView.readBytes (c.acctOrEmpty pool).data).delay.toNat < 2 ^ 64)
@@ -578,7 +585,7 @@ private theorem delayed_exit_live_nv_of
   obtain ⟨hReqOk, hWdOk, hSettled⟩ :=
     delayed_exit_live c pid pool receipt owner dex mkt dest mint vault splTokenProgId core
       reqShares slot2 cpi linked hSReq hLReq hSWd hLWd hPB hRB hDelPos hPend0 hReqPos hReqLe hShLe
-      hCapFit hSlotFit hSlot2Ge hCd (fun _ => hPayPre)
+      hWorth hCapFit hSlotFit hSlot2Ge hCd (fun _ => hPayPre)
   exact ⟨c, pid, pool, receipt, owner, dex, mkt, dest, mint, vault, core, reqShares, slot2,
     cpi, linked, hSReq, hLReq, hSWd, hLWd, hDelPos, hPend0, hReqPos, hSlot2Ge, hPayPos,
     hPayPre, hReqOk, hWdOk, hSettled⟩
@@ -640,6 +647,10 @@ theorem delayed_exit_live_nv : DelayedExitLiveNV := by
       decide +kernel)
     (by
       rw [del_rec_acct, del_pool_acct]
+      decide +kernel)
+    (by
+      unfold insPoolNav
+      rw [del_pool_acct, del_mkt_acct]
       decide +kernel)
     (by
       unfold insPoolNav

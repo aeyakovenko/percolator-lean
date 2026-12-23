@@ -93,7 +93,7 @@ private theorem wd_funds : LedgerFunds cpiWithdrawFrontedChain := by
 theorem dispatch_rejects_unknown_opcode_nv : DispatchRejectsUnknownOpcodeNV := by
   let c := cpiDepositZeroChain
   let ms : List TxAccMeta := [⟨insInstantPoolKey, false⟩, ⟨insReceiptKey, false⟩, ⟨insOwnerKey, false⟩]
-  let ix : ByteArray := ⟨#[6]⟩
+  let ix : ByteArray := ⟨#[7]⟩
   have hS : LocalTxSetup c ms [insOwnerKey] ix insPid :=
     cpiLiquidity_localSetup 10_000 0 20_000 10_000 ms [insOwnerKey] ix insPid
       (by decide) (by decide) (by decide)

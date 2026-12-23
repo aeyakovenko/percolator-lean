@@ -355,15 +355,14 @@ theorem insuranceWithdraw_growthReserve_invariant (kind : UInt8) {c : Chain} {ms
   growthReserve_poison_invariant (Percolator.InsuranceModule.withdrawAction kind).read b index full
     hLen (Percolator.Verify.PromiseInsBufDelayedExitFwd.withdraw_bounded kind _ hLen) k hkNd noise
 
-theorem insuranceRequest_growthReserve_invariant (kind : UInt8) {c : Chain} {ms : List TxAccMeta}
+theorem insuranceRequest_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    (b : TxSlotBundle c ms sg ix pid ms.length)
-    (index : Percolator.InsuranceModule.Pos → Fin ms.length)
+    (b : TxSlotBundle c ms sg ix pid ms.length) (index : Fin 4 → Fin ms.length)
     (full : ∀ j, b.nonDup (index j) = true) (hLen : 9 ≤ ix.size)
     (k : Fin ms.length) (hkNd : b.nonDup k = true) (noise : Ptr → UInt8) :
-    TxPoisonInvariant (Percolator.InsuranceModule.requestAction kind).read b index k noise :=
-  growthReserve_poison_invariant (Percolator.InsuranceModule.requestAction kind).read b index full
-    hLen (Percolator.Verify.PromiseInsBufDelayedExitFwd.request_bounded kind _ hLen) k hkNd noise
+    TxPoisonInvariant Percolator.InsuranceModule.request.toUpdateEv.read b index k noise :=
+  growthReserve_poison_invariant Percolator.InsuranceModule.request.toUpdateEv.read b index full hLen
+    (Percolator.Insurance.Proofs.RequestRun.request_bounded _ hLen) k hkNd noise
 
 theorem insuranceClose_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}

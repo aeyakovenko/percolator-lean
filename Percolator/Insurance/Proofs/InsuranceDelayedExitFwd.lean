@@ -199,7 +199,7 @@ theorem delayed_exit_live : DelayedExitLive := by
   intro c pid pool receipt owner dex mkt dest mint vault tok core reqShares slot2 cpi linked
   dsimp only
   intro SReq hLiveReq SWd hLiveWd hPool hRec hDelayPos hPend0 hReqPos hReqLe hShLe
-    hCapFit hSlotFit hSlot2Ge hCd2 hPosHyp
+    hWorth hCapFit hSlotFit hSlot2Ge hCd2 hPosHyp
   let q : QueueShape := ⟨true, false, [], false, false⟩
   let reqMs := requestWithdrawMetas pool receipt owner mkt
   let reqIx := requestWithdrawIx reqShares
@@ -217,10 +217,28 @@ theorem delayed_exit_live : DelayedExitLive := by
   have hReqMsEq : reqMs = requestMetas pool receipt owner mkt q := rfl
   let S4 : StrictInput.Prefix 4 c (requestMetas pool receipt owner mkt q) [owner] reqIx pid :=
     StrictInput.Prefix.ofLocal 4 SReq
+  have hWrRec : metaIsWritable (requestMetas pool receipt owner mkt q) receipt = true :=
+    SReq.metaWritable ⟨1, by simp [requestWithdrawMetas]⟩ rfl
+  have hFunds {k : Pubkey} {ms : List TxAccMeta} (live : InsLive c ms) (wr : metaIsWritable ms k = true)
+      (size : 0 < (c.acctOrEmpty k).data.size) : (c.acctOrEmpty k).lamports ≠ 0 := by
+    cases hLk : c.accts k with
+    | none =>
+      rw [Chain.acctOrEmpty, hLk] at size
+      exact absurd size (Nat.lt_irrefl 0)
+    | some a => simpa [Chain.acctOrEmpty, hLk] using live k wr a hLk
+  have hRecLive : (c.acctOrEmpty receipt).lamports ≠ 0 :=
+    hFunds hLiveReq hWrRec (Nat.lt_of_lt_of_eq (by decide) hRec.2.1.symm)
+  have hPoolLive : (c.acctOrEmpty pool).lamports ≠ 0 :=
+    hFunds hLiveWd (SWd.metaWritable ⟨0, by exact Nat.zero_lt_succ _⟩ rfl) (Nat.lt_of_lt_of_le (by decide) hPool.2.1)
   have hR : RequestReady c pid pool receipt owner mkt reqIx := by
+    have worth : 0 < floorMulDiv (ixReq reqIx).toNat (requestCash c pool mkt).toNat
+        (poolOf c pool).totalShares.toNat := by
+      change 0 < floorMulDiv (byteArrayReadU64 reqIx 1).toNat _ _
+      rw [wd_poolNav_eq, wd_floorMulDiv_eq', hReqIxVal]
+      exact hWorth
     refine ⟨hTag4, by omega, hPool.1, hPool.2.1, hPool.2.2.1, hPool.2.2.2.2.2.1,
       hDelayPos, hTotPos, hRec.1, hRec.2.1, hRec.2.2.1, hRec.2.2.2.1, hRec.2.2.2.2,
-      ?_, ?_, ?_, hSlotFit⟩
+      ?_, ?_, ?_, hSlotFit, live_of_worth worth, worth, hPoolLive, hRecLive⟩
     · change 0 < byteArrayReadU64 reqIx 1
       rw [hReqIxVal]
       exact hReqPos
@@ -232,11 +250,9 @@ theorem delayed_exit_live : DelayedExitLive := by
       rw [wd_poolNav_eq, wd_floorMulDiv_eq', hReqIxVal]
       exact hCapFit
   have hRef := request_refines (q := q) S4 hTag4
-  have hWrRec : metaIsWritable (requestMetas pool receipt owner mkt q) receipt = true :=
-    SReq.metaWritable ⟨1, by simp [requestWithdrawMetas]⟩ rfl
   have hEnReq : (requestContract c pid pool receipt owner mkt [owner] reqIx q).Enabled
       (fun _ _ => False) ⟨pid, requestMetas pool receipt owner mkt q, [owner]⟩ c.acctOrEmpty :=
-    (request_enabled S4 hR).mpr ⟨hWrRec, List.mem_cons_self, hPend0⟩
+    (request_enabled S4.bounds hR).mpr ⟨rfl, hWrRec, List.mem_cons_self, hPend0⟩
   have hS4Ok : Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO S4.slots.sPre) = true :=
     hRef.1.mpr hEnReq
   have hPreEq : serializeTx c (requestMetas pool receipt owner mkt q) [owner] reqIx pid =
@@ -251,14 +267,6 @@ theorem delayed_exit_live : DelayedExitLive := by
     unfold runIns
     rw [hReqMsEq, hRef.2, hS4Ok]
     simp only [↓reduceIte]
-  have hRecLive : (c.acctOrEmpty receipt).lamports ≠ 0 := by
-    cases hLk : c.accts receipt with
-    | none =>
-      have hSz := hRec.2.1
-      simp [Chain.acctOrEmpty, hLk, InsRecOff.size] at hSz
-    | some a =>
-      simpa [Chain.acctOrEmpty, hLk] using hLiveReq receipt hWrRec a hLk
-  have hEvReq := price S4 hR List.mem_cons_self hPend0 hWrRec
   have hAppEq :
       (requestContract c pid pool receipt owner mkt [owner] reqIx q).apply c.acctOrEmpty receipt =
         { c.acctOrEmpty receipt with
@@ -271,12 +279,7 @@ theorem delayed_exit_live : DelayedExitLive := by
       (∀ k, k ≠ receipt →
         (requestContract c pid pool receipt owner mkt [owner] reqIx q).apply c.acctOrEmpty k =
           c.acctOrEmpty k) := by
-    unfold requestContract Query.Update.model
-    rw [hEvReq]
-    unfold Query.Update.contract
-    have hKey : (requestInput c pid pool receipt owner mkt [owner] reqIx q).key
-        (requestAction (poolOf c pool).kind).target = receipt := rfl
-    rw [hKey]
+    rw [request_words S4.bounds hR List.mem_cons_self hPend0 hWrRec]
     refine ⟨?_, ?_⟩
     · simp only [requestFields, queueFields, Contract.words, Contract.apply, ↓reduceIte]
       rfl

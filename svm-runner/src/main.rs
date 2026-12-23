@@ -1853,6 +1853,19 @@ fn ix_ins_cancel_withdraw(ins_prog: Address, receipt: Address, owner: Address) -
     }
 }
 
+fn ix_ins_forfeit(ins_prog: Address, pool: Address, receipt: Address, owner: Address, mkt: Address) -> Instruction {
+    Instruction {
+        program_id: ins_prog,
+        accounts: vec![
+            AccountMeta::new(pool, false),
+            AccountMeta::new(receipt, false),
+            AccountMeta::new_readonly(owner, true),
+            AccountMeta::new_readonly(mkt, false),
+        ],
+        data: vec![6],
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn ix_ins_deposit(
     ins_prog: Address, pool: Address, receipt: Address, owner: Address,

@@ -1,4 +1,3 @@
-import LeanSVM.RecordAction
 import LeanSVM.Verify.QueryClose
 import LeanSVM.Verify.QueryCpiUpdate
 import Percolator.Insurance.Impl.Queries
@@ -10,10 +9,9 @@ Declarative `LeanSVM` specifications of the insurance pool instructions:
 - Op 0 `InitPool` (`initPoolQuery`, hand-written create CPIs, then `Query.Update`, `handleInitPool`)
 - Op 2 `Withdraw` (`Query.CpiUpdate2`, `handleWithdrawK`)
 - Op 3 `CloseReceipt` (`Query.Close`, `handleCloseReceipt`)
-- Op 4 `RequestWithdraw` (`Query.Update`, `handleRequestWithdrawK`)
-- Op 5 `CancelWithdraw` (`RecordAction`, `handleCancelWithdraw`)
 
-Op 1 `Deposit` (`handleDeposit`) lives in `Percolator.Insurance.Impl.DepositDsl`.
+Ops 1, 4, 5 and 6 (`Deposit`, `RequestWithdraw`, `CancelWithdraw`, `Forfeit`) are declared handlers in `DepositDsl`,
+`RequestDsl`, `CancelDsl` and `ForfeitDsl`.
 -/
 
 namespace Percolator.InsuranceModule
@@ -280,102 +278,7 @@ def handleCloseReceipt (input : Ptr) : SolanaM Unit := do
     | .owner => owner
   closeAction.runNoClock (.fixed slot ix progId)
 
-inductive Pos where
-  | pool | receipt | owner | mkt
 open LeanSVM.Verify (Query)
-open Pos LeanSVM.Verify.Query in
-@[inline] def navQuote (kind : UInt8) : Query Pos 9 UInt64 :=
-  branch (kind == 0)
-    (do
-      let ins ← word mkt MktOff.insurance
-      let fronted ← word mkt MktOff.insFronted
-      Pure.pure (satAdd64 ins fronted))
-    (word mkt MktOff.buffer)
-
-/-- Live cash NAV a queued exit is priced at: saturating `I + F` for an insurance pool, `B` for a buffer pool. -/
-@[noinline] def requestNav (kind : UInt8) (mData : Ptr) : SolanaM UInt64 := do
-  if kind == 0 then
-    let ins ← loadU64 mData MktOff.insurance
-    let fronted ← loadU64 mData MktOff.insFronted
-    pure (satAdd64 ins fronted)
-  else loadU64 mData MktOff.buffer
-
-open Pos LeanSVM.Verify.Query in
-@[inline] def quote (kind : UInt8) : Query Pos 9 (UInt64 × UInt64 × UInt64) := do
-  check (← writable receipt) Err.invalidAccountData
-  check (← signer owner) Err.missingRequiredSignature
-  specialize (do
-    check (← same (.owner pool) .program) Err.illegalOwner
-    check ((← size pool) >= InsPoolOff.size) Err.invalidAccountData
-    check ((← tag pool InsPoolOff.magic) == MAGIC_INS_POOL) PErr.invalidMagic)
-    (fun p => checkInsPool (p.slot pool) p.pid) rfl
-  check (← same (.owner receipt) .program) Err.illegalOwner
-  check ((← size receipt) == InsRecOff.size) Err.invalidAccountData
-  check ((← tag receipt InsRecOff.magic) == MAGIC_INS_RECPT) PErr.invalidMagic
-  check (← same (.field receipt InsRecOff.pool) (.account pool)) IErr.poolMismatch
-  check (← same (.field receipt InsRecOff.owner) (.account owner)) PErr.ownerMismatch
-  let reqShares ← arg 1
-  check (reqShares > 0) PErr.invalidParams
-  let curSh ← word receipt InsRecOff.shares
-  let delay ← word pool InsPoolOff.withdrawDelaySlots
-  check (delay > 0) PErr.invalidParams
-  check (← same (.account mkt) (.field pool InsPoolOff.market)) IErr.mktMismatch
-  let totSh ← word pool InsPoolOff.totalShares
-  check (totSh > 0) PErr.nonzeroState
-  check (reqShares <= curSh) PErr.insufficientFunds
-  check ((← word receipt InsRecOff.pendingWithdrawShares) == 0) IErr.withdrawAlreadyPending
-  let navAtReq ← branch ((← same (.owner mkt) (.field pool InsPoolOff.percolatorProg)) &&
-      (← size mkt) >= MktOff.size)
-    (do
-      branch ((← tag mkt MktOff.magic) == MAGIC_MARKET &&
-          (← word mkt MktOff.marketId) == (← word pool InsPoolOff.marketId))
-        (Query.specialize (navQuote kind)
-          (fun p => requestNav kind (AccountView.dataPtr (p.slot mkt))) rfl)
-        (Pure.pure 0))
-    (Pure.pure 0)
-  let capPayout ← mulDiv reqShares navAtReq totSh
-  return (reqShares, delay, capPayout)
-
-@[inline] def requestAction (kind : UInt8) : Query.Update Pos 9 (UInt64 × UInt64 × UInt64) UInt64 where
-  target := .receipt
-  read := quote kind
-  compute := fun q slot => .add slot q.2.1
-  fields := fun q slot unlock =>
-    .put InsRecOff.pendingWithdrawShares q.1 <| .put InsRecOff.withdrawRequestSlot slot <|
-    .put InsRecOff.withdrawUnlockSlot unlock <| .put InsRecOff.exitCapPayout q.2.2 .nil
-  event := fun q slot unlock => ⟨EVT_INS_REQ_WITHDRAW, q.1, unlock, q.2.2, slot⟩
-
-/-- Op 4 (`RequestWithdraw`): queue `reqShares` for withdrawal after `pool.withdrawDelaySlots`.
-    Shares are NOT burned: the LP stays fully exposed to losses during `[curSlot, unlockSlot)`.
-    Snapshots `exitCapPayout = floor(reqShares * (I + F) / totalShares)` so later fee yield is capped.
-    Accounts (4): `0. pool`, `1. receipt (W)`, `2. owner (S)`, `3. mkt`.
-    Ix data (`>= 9` bytes): `[4, reqShares:u64]`. -/
-def handleRequestWithdrawK (kind : UInt8) (input : Ptr) : SolanaM Unit := do
-  let (pool, receipt, owner, mkt, ix, progId) ← parseStrict4 input PErr.aliasedAccounts
-  let slot (i : Pos) := match i with
-    | .pool => pool
-    | .receipt => receipt
-    | .owner => owner
-    | .mkt => mkt
-  (requestAction kind).run getClockSlot (.fixed slot ix progId)
-
-/-- Op 5 (`CancelWithdraw`): clear a queued withdrawal and restart the risk-reward clock
-    (`startSlot := curSlot`). Accounts (2): `0. receipt (W)`, `1. owner (S)`.
-    Ix data (`>= 1` byte): `[5]`. -/
-@[inline] def cancelAction : RecordAction where
-  size := InsRecOff.size
-  magic := MAGIC_INS_RECPT
-  authority := InsRecOff.owner
-  aliasErr := PErr.aliasedAccounts
-  magicErr := PErr.invalidMagic
-  authErr := PErr.ownerMismatch
-  event := EVT_INS_CANCEL_WITHDRAW
-  fields := fun slot =>
-    .put InsRecOff.pendingWithdrawShares 0 <| .put InsRecOff.withdrawRequestSlot 0 <|
-    .put InsRecOff.withdrawUnlockSlot 0 <| .put InsRecOff.exitCapPayout 0 <| .put InsRecOff.startSlot slot .nil
-
-def handleCancelWithdraw (input : Ptr) : SolanaM Unit :=
-  cancelAction.runEntry getClockSlot input
 
 inductive InitPos where
   | pool | payer | mkt | dex | mint | core | sys

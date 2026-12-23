@@ -30,6 +30,7 @@ def EVT_INS_WITHDRAW : UInt64 := 53
 def EVT_INS_CLOSE    : UInt64 := 54
 def EVT_INS_REQ_WITHDRAW    : UInt64 := 55
 def EVT_INS_CANCEL_WITHDRAW : UInt64 := 56
+def EVT_INS_FORFEIT  : UInt64 := 57
 
 namespace IErr
   def progMismatch   : UInt64 := 500
@@ -48,6 +49,7 @@ namespace IErr
   def withdrawTimerActive   : UInt64 := 513
   def withdrawAlreadyPending : UInt64 := 514
   def minPayoutNotMet : UInt64 := 515
+  def sharesWorthSomething : UInt64 := 516
 end IErr
 
 /-! ### Exact Byte Offsets: `InsPool` (168 B) & `InsReceipt` (136 B) -/

@@ -2653,6 +2653,7 @@ theorem cancel_request_withdraw_close_trace
     (signed : P.Signed sg1) (auth : owner ∈ sg1) (tagCancel : byteArrayRead ixCancel 0 = 5)
     (R : RequestReady c pid pool receipt owner mkt ixReq0)
     (hPidTok : pid ≠ splTokenProgId) (initial : LedgerFunds c)
+    (asked : (recOf c receipt).pending ≠ 0) (ac : qCancel.extra = []) (ar : qReq.extra = [])
     (wc : qCancel.receipt = true) (wr : qReq.receipt = true) :
     ∃ (cReq cMature : Chain),
       InsExitTrace P pid core reg d fb caller stack linked [.cancel, .request, .tick] c cMature ∧
@@ -2709,7 +2710,8 @@ theorem cancel_request_withdraw_close_trace
           cClose.accts owner = some { cPaid.acctOrEmpty owner with
             lamports := (cPaid.acctOrEmpty owner).lamports + (cMature.acctOrEmpty receipt).lamports } ∧
           LedgerFunds cClose := by
-  rcases ins_buf_cancel_and_rerequest_exists (P := P) S1 S2 fc fr signed auth tagCancel R wc wr with
+  rcases ins_buf_cancel_and_rerequest_exists (P := P) S1 S2 fc fr signed auth tagCancel R asked ac ar wc
+      wr with
     ⟨t1, t2, step1, S2', R1, _, step2, hRec2⟩
   have hStep1 : InsExitStep P pid core reg d fb caller stack linked .cancel c
       (commitTx c (cancelMetas receipt owner qCancel) sg1 t1) :=

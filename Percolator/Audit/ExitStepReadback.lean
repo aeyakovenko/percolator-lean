@@ -57,15 +57,15 @@ theorem commit_frame {K : Contract} {s : Scope} {c : Chain} {k : Pubkey} {a : Ch
 /-! ### 2. Insurance Ops 5 and 4 -/
 
 section Insurance
-open Percolator.InsuranceModule Percolator.Verify.PromiseInsBufDelayedExitFwd
+open Percolator.InsuranceModule Percolator.Verify.PromiseInsBufDelayedExitFwd Percolator.Insurance.Proofs
 open Percolator.Verify.PromiseDelayedExitFwdKit (ixReq)
 
 /-- The receipt after `CancelWithdraw`, read back from the committed bytes. -/
-theorem insCancel_rec (c : Chain) (r o : Pubkey) (size : (c.acctOrEmpty r).data.size = 136) :
-    InsReceipt.readBytes ((cancelContract c r o).apply c.acctOrEmpty r).data =
+theorem insCancel_rec (c : Chain) (r : Pubkey) (size : (c.acctOrEmpty r).data.size = 136) :
+    InsReceipt.readBytes ((Contract.words r (CancelRun.cancelWords c.slot)).apply c.acctOrEmpty r).data =
       { recOf c r with pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot } := by
-  simp (disch := first | omega | (simp [patch_size, size])) [recOf, InsReceipt.readBytes, cancelContract,
-    Record.model, cancelAction, Writes.put, Writes.nil, Contract.words, Contract.apply,
+  simp (disch := first | omega | (simp [patch_size, size])) [recOf, InsReceipt.readBytes,
+    Contract.words, Contract.apply,
     InsRecOff.pendingWithdrawShares, InsRecOff.withdrawRequestSlot, InsRecOff.withdrawUnlockSlot,
     InsRecOff.exitCapPayout, InsRecOff.startSlot, InsReceipt.magicOff,
     InsReceipt.sharesOff, InsReceipt.poolOff, InsReceipt.ownerOff, InsReceipt.depositSlotOff,
@@ -74,19 +74,19 @@ theorem insCancel_rec (c : Chain) (r o : Pubkey) (size : (c.acctOrEmpty r).data.
     HandlerCpiWriteback.byteArrayReadU64_patch_disjoint, Contract.byteArrayReadU64_patch_u64]
 
 /-- The checks and writes behind an accepted `RequestWithdraw`. -/
-theorem insReq_inv {x : Query.Inputs (Fin 4)} {c : Chain} (h : InsRequestEnabled x c) :
+theorem insReq_inv {x : Query.Inputs (Fin 4)} {s : Scope} {c : Chain} (h : InsRequestEnabled x s c) :
     x.writable 1 = true ∧ x.signer 2 = true ∧ 136 ≤ (x.acct 1).data.size ∧
       byteArrayReadPubkey (x.acct 1).data 48 = x.key 2 ∧
-      ∃ delay cap, ((insReqAction x c).model (reIdx insReqPos x) c.slot) =
-        .words (x.key 1) [(88, ixReq x.ix), (112, c.slot), (96, delay), (120, cap)] := by
-  obtain ⟨fs, en⟩ := h
-  have en' := en
-  obtain ⟨_, q, read, unlock, _, rfl⟩ := (Query.Update.eval_ok ..).mp en
-  svm_query_ok [requestAction, quote] at read
-  obtain ⟨wr, sig, _, _, size, _, _, bound, _, _, _, _, _, _, _, _, cap, _, rfl⟩ := read
-  refine ⟨wr, sig, ?_, of_decide_eq_true bound, unlock, cap, ?_⟩
-  · exact Nat.le_trans (Nat.le_of_eq (congrArg UInt64.toNat size).symm) (UInt64.toNat_ofNat' .. ▸ Nat.mod_le ..)
-  · simp only [Query.Update.model, en', Query.Update.contract]
+      ∃ delay cap, insReqEff x s c =
+        exact 4 s.metas (.words (x.key 1) [(88, ixReq x.ix), (112, c.slot), (96, delay), (120, cap)]) := by
+  obtain ⟨_, r, eval⟩ := h
+  obtain ⟨_, sat, a, read, b, _, rfl⟩ := request_eval.mp eval
+  have receipt := sat _ (.tail _ (.head _))
+  refine ⟨receipt.writable rfl, (sat _ (.tail _ (.tail _ (.head _)))).signer rfl, ?_, read.owner, b.unlock, b.limit, ?_⟩
+  · exact Nat.le_trans (Nat.le_of_eq (congrArg UInt64.toNat (receipt.exactSize _ rfl)).symm)
+      (UInt64.toNat_ofNat' .. ▸ Nat.mod_le ..)
+  · refine congrArg (exact 4 s.metas) ((update_words eval).trans ?_)
+    rw [read.value]
     rfl
 
 /-- The receipt after `RequestWithdraw`, read back from the committed bytes. -/
@@ -111,13 +111,15 @@ theorem ins_cancel_effect {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg :
       (recOf c r.key).owner = o.key ∧ ∀ a, (insDispatch.run c pid ms sg ix).accts r.key = some a →
         InsReceipt.readBytes a.data =
           { recOf c r.key with pending := 0, unlock := 0, requestSlot := 0, exitCap := 0, startSlot := c.slot } := by
-  obtain ⟨S, ⟨wr, sig, own, size, _, bound⟩, eff⟩ :=
+  obtain ⟨S, en, eff⟩ :=
     insCancel_exitStep.ok_exit (fun _ => trivial) hB hPos hOp hOk
+  have eff := eff.trans (congrArg (fun K : Contract => K.commit ⟨pid, ms, sg⟩ c) (insCancel_eff hPos en))
+  obtain ⟨_, wr, sig, own, size, _, _, bound, _⟩ := en
   match ms, S.lenLe, wr, sig, own, size, bound, eff with
   | r :: o :: rest, _, wr, sig, own, size, bound, eff =>
     refine ⟨r, o, rest, rfl, of_decide_eq_true sig, own, bound, fun a ha => ?_⟩
     rw [commit_apply (s := ⟨pid, r :: o :: rest, sg⟩) (k := r.key) wr (eff ▸ ha :)]
-    exact insCancel_rec c r.key o.key (size.trans (by decide))
+    exact insCancel_rec c r.key (size.trans (by decide))
 
 /-- Op 4: the owner signs, only the receipt changes, and it records the request. -/
 theorem insRequest_receipt_ni {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey}

@@ -11,18 +11,23 @@ const INVALID_PARAMS: &str = "Custom(103)";
 const MIN_SHARES_NOT_MET: &str = "Custom(510)";
 const INS_POOL_CORE: usize = 24;
 
-struct World {
-    e: BoringEnv,
-    ins: Address,
-    pool: Address,
-    mkt: Address,
-    lp: Keypair,
+pub(super) struct World {
+    pub e: BoringEnv,
+    pub ins: Address,
+    pub pool: Address,
+    pub mkt: Address,
+    pub lp: Keypair,
     source: Address,
-    receipt: Keypair,
+    pub receipt: Keypair,
 }
 
 impl World {
     fn new() -> World {
+        World::with_delay(0)
+    }
+
+    /// A pool whose shares can leave `delay` slots after they are requested.
+    pub fn with_delay(delay: u64) -> World {
         let load = |name: &str| {
             std::fs::read(repo_root().join("build").join(name))
                 .unwrap_or_else(|e| panic!("build/{name} missing ({e}), run ./scripts/build-and-test.sh first"))
@@ -30,7 +35,9 @@ impl World {
         let mut e = BoringEnv::new(&load("percolator.so"));
         let ins = Keypair::new().pubkey();
         e.svm.add_program(ins, &load("insurance_module.so")).expect("insurance_module ELF load failed");
-        let (mkt, pool) = e.create_market_with_ins_module(ins, 0, 100 * POS_SCALE, 10, 1000, 500, 100, 0, 400, None);
+        let (mkt, pool) = e.create_market_with_ins_module_delay(
+            ins, 0, delay, 100 * POS_SCALE, 10, 1000, 500, 100, 0, 400, None,
+        );
         let lp = Keypair::new();
         e.svm.airdrop(&lp.pubkey(), 1_000_000_000).unwrap();
         let source = create_tok_acc(&mut e.svm, &e.mint, &lp.pubkey(), 100 * POS_SCALE);
@@ -38,7 +45,7 @@ impl World {
         World { e, ins, pool, mkt, lp, source, receipt }
     }
 
-    fn deposit(&self) -> Instruction {
+    pub fn deposit(&self) -> Instruction {
         self.deposit_of(POS_SCALE, 0)
     }
 
@@ -51,11 +58,11 @@ impl World {
         ix
     }
 
-    fn shares(&self) -> u64 {
+    pub fn shares(&self) -> u64 {
         read_u64(&self.e.svm, &self.receipt.pubkey(), INS_REC_SHARES)
     }
 
-    fn accounts(&self) -> Vec<Account> {
+    pub fn accounts(&self) -> Vec<Account> {
         [self.pool, self.receipt.pubkey(), self.mkt, self.e.dex, self.source, self.e.dex_vault]
             .iter().map(|a| self.e.svm.get_account(a).expect("account")).collect()
     }
@@ -72,7 +79,7 @@ impl World {
         assert_eq!(before, self.accounts(), "a refused deposit changed an account: {label}");
     }
 
-    fn accepted(&mut self, ix: Instruction) {
+    pub fn accepted(&mut self, ix: Instruction) {
         let shares = self.shares();
         send_ok(&mut self.e.svm, ix, &self.e.payer, &[&self.e.payer, &self.receipt, &self.lp]);
         assert!(self.shares() > shares);

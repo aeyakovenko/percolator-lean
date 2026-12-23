@@ -39,6 +39,9 @@
      unlocks `CloseReceipt` rent reclaim). A resolved market closed via Core `Op 19` and re-created at the
      SAME pubkey gets a fresh `marketId` from `Dex.nextMarketId`, so it can never inherit an old pool PDA.
 -/
+import Percolator.Insurance.Impl.CancelDsl
+import Percolator.Insurance.Impl.RequestDsl
+import Percolator.Insurance.Impl.ForfeitDsl
 import LeanSVM.Math
 import Percolator.Insurance.Impl.DepositDsl
 import Percolator.Insurance.Impl.InsuranceDsl
@@ -148,10 +151,7 @@ def peekPoolKind (input : Ptr) : SolanaM UInt8 := do
     loadU8 (AccountView.dataPtr pool) InsPoolOff.poolKind
   else pure 0
 
-
 def handleWithdraw (input : Ptr) : SolanaM Unit := do handleWithdrawK (← peekPoolKind input) input
-def handleRequestWithdraw (input : Ptr) : SolanaM Unit := do
-  handleRequestWithdrawK (← peekPoolKind input) input
 
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input
@@ -161,8 +161,9 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   else if op == 1 then handleDeposit input
   else if op == 2 then handleWithdraw input
   else if op == 3 then handleCloseReceipt input
-  else if op == 4 then handleRequestWithdraw input
-  else if op == 5 then handleCancelWithdraw input
+  else if op == 4 then requestEntry input
+  else if op == 5 then cancelEntry input
+  else if op == 6 then forfeitEntry input
   else SolanaM.fail PErr.invalidInstruction
 
 def entrypoint (input : Ptr) (s : SvmState) : UInt64 × SvmState :=

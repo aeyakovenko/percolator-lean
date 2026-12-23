@@ -1,7 +1,8 @@
 /-
   Percolator.Insurance.Proofs.InsuranceShareLedger — Share-sum ledger (`Genesis` + all-op
-  preservation across Ops 0..5 + unknown ≥ 6): `share_ledger_genesis : ShareLedgerGenesis`.
+  preservation across Ops 0..6 + unknown ≥ 7): `share_ledger_genesis : ShareLedgerGenesis`.
 -/
+import Percolator.Insurance.Proofs.ExitFrames
 import Percolator.Insurance.Proofs.InsuranceLedgerKit
 
 namespace Percolator.Insurance.Proofs
@@ -52,7 +53,7 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
           rw [isInsReceipt_eq_of_accts hEq, hNoRec k] at hIsRec
           cases hIsRec
     · exact Nat.zero_le _
-  · -- Part 2: Preservation across ALL ops `0..5` + unknown `≥ 6`
+  · -- Part 2: Preservation across ALL ops `0..6` + unknown `≥ 7`
     intro c pid targetPool keys ms sg ix cpi S hLive hPidNz hCoreDist hCpiNF hOp0Cpi hTgt hInv
     obtain ⟨pT, hPTLk, hPTOwn, hPTSz, hPTMag⟩ := hTgt
     obtain ⟨hKeysNd, hKeysCov, hSumLe⟩ := hInv
@@ -63,26 +64,8 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
         have hRej := dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inl hEq0)
         rw [hRej] at hOk
         cases hOk
-      have hOpLt6 : (byteArrayRead ix 0).toNat < 6 := Classical.byContradiction fun hGe => by
-        have hGe6 : 6 ≤ byteArrayRead ix 0 := UInt8.le_iff_toNat_le.mpr (by
-          have : (6 : UInt8).toNat = 6 := rfl
-          omega)
-        have hRej := dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inr hGe6)
-        rw [hRej] at hOk
-        cases hOk
-      let op := byteArrayRead ix 0
-      have hOpCases : op = 0 ∨ op = 1 ∨ op = 2 ∨ op = 3 ∨ op = 4 ∨ op = 5 := by
-        have hN : op.toNat < 6 := hOpLt6
-        have hCases : op.toNat = 0 ∨ op.toNat = 1 ∨ op.toNat = 2 ∨
-            op.toNat = 3 ∨ op.toNat = 4 ∨ op.toNat = 5 := by omega
-        rcases hCases with h | h | h | h | h | h
-        · exact Or.inl (UInt8.toNat_inj.mp h)
-        · exact Or.inr (Or.inl (UInt8.toNat_inj.mp h))
-        · exact Or.inr (Or.inr (Or.inl (UInt8.toNat_inj.mp h)))
-        · exact Or.inr (Or.inr (Or.inr (Or.inl (UInt8.toNat_inj.mp h))))
-        · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (UInt8.toNat_inj.mp h)))))
-        · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (UInt8.toNat_inj.mp h)))))
-      rcases hOpCases with hOp0 | hOp1 | hOp2 | hOp3 | hOp4 | hOp5
+      have hOpCases := RecordRun.opcode_of_ok (pid := pid) (cpi := cpi) (linked := []) S.bounds hIxPos hOk
+      rcases hOpCases with hOp0 | hOp1 | hOp2 | hOp3 | hExit
       · -- Op 0 (`InitPool`): `cpi = defaultCpiHandler`, `runInsCpi = runIns`
         have hCpiDef := hOp0Cpi hIxPos hOp0
         subst hCpiDef
@@ -244,7 +227,7 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
               intro a hLk hOwn
               exact hPrePid ⟨a, hLk, hOwn⟩
             exact absurd hOwn' (hNF (hCpiNF hIxPos (by
-              change op ≠ 0
+              change byteArrayRead ix 0 ≠ 0
               rw [hOp1]
               decide)) hPreNP a' hLk')
         have hPoolNotRec : isInsReceipt (runInsCpi c pid ms sg ix cpi) pid targetPool pool.key = false :=
@@ -475,7 +458,7 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
               intro a hLk hOwn
               exact hPrePid ⟨a, hLk, hOwn⟩
             exact absurd hOwn' (hNF (hCpiNF hIxPos (by
-              change op ≠ 0
+              change byteArrayRead ix 0 ≠ 0
               rw [hOp2]
               decide)) hPreNP a' hLk')
         have hPoolNotRec : isInsReceipt (runInsCpi c pid ms sg ix cpi) pid targetPool pool.key = false :=
@@ -617,7 +600,7 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
                   exact Nat.zero_le _
                 | true => exact Nat.le_of_eq (hOtherPres k hk0 hk1 hR').2
       · -- Op 3 (`CloseReceipt`): CPI-agnostic
-        obtain ⟨hOkEq, hAcctsEq⟩ := ops345_cpi_agnostic S hIxPos (Or.inl hOp3)
+        obtain ⟨hOkEq, hAcctsEq⟩ := op3_cpi_agnostic S hIxPos hOp3
         rw [hOkEq] at hOk
         obtain ⟨receipt, owner, rest, hMsEq, _, _, hRecOwn, _, hRecMag, _, _, hReap, hCredit, hOther⟩ :=
           closeReceiptReapsEmptyAndRefundsRent_proved.2 c pid ms sg ix S hLive hIxPos hOp3 hOk
@@ -703,123 +686,10 @@ theorem share_ledger_genesis : ShareLedgerGenesis := by
                 rw [hAcctsEq]
                 exact hOther k hk0 hk1
               exact Nat.le_of_eq (receiptSharesOf_eq_of_accts hEq)
-      · -- Op 4 (`RequestWithdraw`): CPI-agnostic, preserves `receipt.shares` & `pool`, all other accounts unchanged
-        obtain ⟨hOkEq, hAcctsEq⟩ := ops345_cpi_agnostic S hIxPos (Or.inr (Or.inl hOp4))
-        rw [hOkEq] at hOk
-        obtain ⟨pool, receipt, owner, mkt, rest, rec', _, _, _, _, _, _, _, _, _,
-          hRecOwn, hRecSz, hRecMag, hRecPool, _, _, _, _, _, hRec'Lk, hRec'Rd, _, hOther⟩ :=
-          requestWithdrawLocksQueueAndExitCap_proved.2 c pid ms sg ix S hLive hIxPos hOp4 hOk
-        have hTgtNeRec : targetPool ≠ receipt.key := by
-          intro hEq
-          subst hEq
-          unfold Chain.acctOrEmpty at hRecMag
-          rw [hPTLk] at hRecMag
-          change (InsPoolView.readBytes pT.data).magic = MAGIC_INS_RECPT at hRecMag
-          rw [hPTMag] at hRecMag
-          exact magic_pool_ne_recpt hRecMag
-        have hTgtTot : (InsPoolView.readBytes
-            ((runInsCpi c pid ms sg ix cpi).acctOrEmpty targetPool).data).totalShares =
-            (InsPoolView.readBytes (c.acctOrEmpty targetPool).data).totalShares := by
-          unfold Chain.acctOrEmpty
-          rw [hAcctsEq, hOther targetPool hTgtNeRec]
-        have hRecPres : isInsReceipt (runInsCpi c pid ms sg ix cpi) pid targetPool receipt.key = true →
-            isInsReceipt c pid targetPool receipt.key = true ∧
-            receiptSharesOf (runInsCpi c pid ms sg ix cpi) pid targetPool receipt.key =
-              receiptSharesOf c pid targetPool receipt.key := by
-          intro hR'
-          obtain ⟨a', hLk', _, _, _, hPool'⟩ := isInsReceipt_true_iff.mp hR'
-          rw [hAcctsEq, hRec'Lk] at hLk'
-          obtain rfl := Option.some.inj hLk'
-          rw [hRec'Rd] at hPool'
-          obtain ⟨r0a, hR0Lk, hR0Eq⟩ := acct_some_of_owner_ne_zero hPidNz hRecOwn
-          have hPre : isInsReceipt c pid targetPool receipt.key = true :=
-            isInsReceipt_true_iff.mpr ⟨r0a, hR0Lk, hR0Eq ▸ hRecOwn, hR0Eq ▸ hRecSz,
-              hR0Eq ▸ hRecMag, hR0Eq ▸ hPool'⟩
-          refine ⟨hPre, ?_⟩
-          unfold receiptSharesOf Chain.acctOrEmpty
-          rw [hR', hPre, hAcctsEq, hRec'Lk, hR0Lk, hRec'Rd, ← hR0Eq]
-          rfl
-        refine ⟨keys, hKeysNd, ?_, ?_⟩
-        · intro k hR'
-          by_cases hk : k = receipt.key
-          · subst hk
-            exact hKeysCov receipt.key (hRecPres hR').1
-          · have hEq : (runInsCpi c pid ms sg ix cpi).accts k = c.accts k := by
-              rw [hAcctsEq]
-              exact hOther k hk
-            exact hKeysCov k ((isInsReceipt_eq_of_accts hEq).symm.trans hR')
-        · rw [hTgtTot]
-          refine Nat.le_trans (liveReceiptSum_le_of_pointwise fun k _ => ?_) hSumLe
-          by_cases hk : k = receipt.key
-          · subst hk
-            cases hR' : isInsReceipt (runInsCpi c pid ms sg ix cpi) pid targetPool receipt.key with
-            | false =>
-              unfold receiptSharesOf
-              rw [hR']
-              exact Nat.zero_le _
-            | true => exact Nat.le_of_eq (hRecPres hR').2
-          · have hEq : (runInsCpi c pid ms sg ix cpi).accts k = c.accts k := by
-              rw [hAcctsEq]
-              exact hOther k hk
-            exact Nat.le_of_eq (receiptSharesOf_eq_of_accts hEq)
-      · -- Op 5 (`CancelWithdraw`): CPI-agnostic, preserves `receipt.shares` & `pool`, all other accounts unchanged
-        obtain ⟨hOkEq, hAcctsEq⟩ := ops345_cpi_agnostic S hIxPos (Or.inr (Or.inr hOp5))
-        rw [hOkEq] at hOk
-        obtain ⟨receipt, owner, rest, rec', _, _, hRecOwn, hRecSz, hRecMag, _, hRec'Lk, hRec'Rd, hOther⟩ :=
-          cancelWithdrawClearsQueueAndResetsClock_proved.2 c pid ms sg ix S hLive hIxPos hOp5 hOk
-        have hTgtNeRec : targetPool ≠ receipt.key := by
-          intro hEq
-          subst hEq
-          unfold Chain.acctOrEmpty at hRecMag
-          rw [hPTLk] at hRecMag
-          change (InsPoolView.readBytes pT.data).magic = MAGIC_INS_RECPT at hRecMag
-          rw [hPTMag] at hRecMag
-          exact magic_pool_ne_recpt hRecMag
-        have hTgtTot : (InsPoolView.readBytes
-            ((runInsCpi c pid ms sg ix cpi).acctOrEmpty targetPool).data).totalShares =
-            (InsPoolView.readBytes (c.acctOrEmpty targetPool).data).totalShares := by
-          unfold Chain.acctOrEmpty
-          rw [hAcctsEq, hOther targetPool hTgtNeRec]
-        have hRecPres : isInsReceipt (runInsCpi c pid ms sg ix cpi) pid targetPool receipt.key = true →
-            isInsReceipt c pid targetPool receipt.key = true ∧
-            receiptSharesOf (runInsCpi c pid ms sg ix cpi) pid targetPool receipt.key =
-              receiptSharesOf c pid targetPool receipt.key := by
-          intro hR'
-          obtain ⟨a', hLk', _, _, _, hPool'⟩ := isInsReceipt_true_iff.mp hR'
-          rw [hAcctsEq, hRec'Lk] at hLk'
-          obtain rfl := Option.some.inj hLk'
-          rw [hRec'Rd] at hPool'
-          obtain ⟨r0a, hR0Lk, hR0Eq⟩ := acct_some_of_owner_ne_zero hPidNz hRecOwn
-          have hPre : isInsReceipt c pid targetPool receipt.key = true :=
-            isInsReceipt_true_iff.mpr ⟨r0a, hR0Lk, hR0Eq ▸ hRecOwn, hR0Eq ▸ hRecSz,
-              hR0Eq ▸ hRecMag, hR0Eq ▸ hPool'⟩
-          refine ⟨hPre, ?_⟩
-          unfold receiptSharesOf Chain.acctOrEmpty
-          rw [hR', hPre, hAcctsEq, hRec'Lk, hR0Lk, hRec'Rd, ← hR0Eq]
-          rfl
-        refine ⟨keys, hKeysNd, ?_, ?_⟩
-        · intro k hR'
-          by_cases hk : k = receipt.key
-          · subst hk
-            exact hKeysCov receipt.key (hRecPres hR').1
-          · have hEq : (runInsCpi c pid ms sg ix cpi).accts k = c.accts k := by
-              rw [hAcctsEq]
-              exact hOther k hk
-            exact hKeysCov k ((isInsReceipt_eq_of_accts hEq).symm.trans hR')
-        · rw [hTgtTot]
-          refine Nat.le_trans (liveReceiptSum_le_of_pointwise fun k _ => ?_) hSumLe
-          by_cases hk : k = receipt.key
-          · subst hk
-            cases hR' : isInsReceipt (runInsCpi c pid ms sg ix cpi) pid targetPool receipt.key with
-            | false =>
-              unfold receiptSharesOf
-              rw [hR']
-              exact Nat.zero_le _
-            | true => exact Nat.le_of_eq (hRecPres hR').2
-          · have hEq : (runInsCpi c pid ms sg ix cpi).accts k = c.accts k := by
-              rw [hAcctsEq]
-              exact hOther k hk
-            exact Nat.le_of_eq (receiptSharesOf_eq_of_accts hEq)
+      · -- Ops 4 (`RequestWithdraw`), 5 (`CancelWithdraw`), 6 (`Forfeit`)
+        have done := ExitFrames.exit_of_ok (pid := pid) (cpi := cpi) (linked := []) hLive S.bounds hIxPos hExit hOk
+        exact ⟨keys, done.ledger
+          ⟨pT, hPTLk, hPTOwn, hPTSz, hPTMag⟩ ⟨hKeysNd, hKeysCov, hSumLe⟩⟩
     · -- Failed tx (`insCpiOk = false`): `runInsCpi = c`
       have hEq : runInsCpi c pid ms sg ix cpi = c := by
         unfold runInsCpi executeChainTxnWithCpi

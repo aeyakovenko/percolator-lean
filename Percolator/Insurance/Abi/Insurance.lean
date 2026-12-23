@@ -234,7 +234,7 @@ private def reqMs : List TxAccMeta :=
       rv.exitCap == 2_400 && rv.shares == 1_000
   | none => false
 
--- Reincarnated market (`marketId` mismatch) snapshots `exitCap = 0`
+-- Reincarnated market (`marketId` mismatch) rejected with `PErr.marketMismatch`
 #guard
   let accts :=
     [ mkInsPoolAcct 2_000 insPoolDelay insMktId
@@ -242,10 +242,7 @@ private def reqMs : List TxAccMeta :=
     , mkSysAcct insOwnerKey 500_000
     , mkInsMktAcct (insMktId + 1) 10_000 2_000 ]
   let c := mkInsChain 50 accts
-  let (rc, c') := runEntry c reqMs [insOwnerKey] (requestWithdrawIx 400)
-  match c'.accts insReceiptKey with
-  | some r => rc == 0 && (InsReceiptView.readBytes r.data).exitCap == 0
-  | none => false
+  (runEntry c reqMs [insOwnerKey] (requestWithdrawIx 400)).1 == PErr.marketMismatch
 
 -- Unsigned Op 4 rejected with `Err.missingRequiredSignature`
 #guard

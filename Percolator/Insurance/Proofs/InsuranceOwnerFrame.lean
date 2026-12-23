@@ -1,7 +1,8 @@
 /-
   Percolator.Insurance.Proofs.InsuranceOwnerFrame — Cross-op owner-only receipt frame across
-  all `InsuranceModule` ops (`0..5` and unknown `≥ 6`): `owner_only_receipt_frame`.
+  all `InsuranceModule` ops (`0..6` and unknown `≥ 7`): `owner_only_receipt_frame`.
 -/
+import Percolator.Insurance.Proofs.ExitFrames
 import Percolator.Insurance.Proofs.InsuranceLedgerKit
 
 namespace Percolator.Insurance.Proofs
@@ -18,26 +19,8 @@ theorem owner_only_receipt_frame : OwnerOnlyReceiptFrame := by
         (Or.inl (Nat.eq_zero_of_not_pos h0))
       rw [hRej] at hOk
       cases hOk
-    have hOpLt6 : (byteArrayRead ix 0).toNat < 6 := Classical.byContradiction fun hGe => by
-      have hGe6 : 6 ≤ byteArrayRead ix 0 := UInt8.le_iff_toNat_le.mpr (by
-        have : (6 : UInt8).toNat = 6 := rfl
-        omega)
-      have hRej := dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inr hGe6)
-      rw [hRej] at hOk
-      cases hOk
-    let op := byteArrayRead ix 0
-    have hOpCases : op = 0 ∨ op = 1 ∨ op = 2 ∨ op = 3 ∨ op = 4 ∨ op = 5 := by
-      have hN : op.toNat < 6 := hOpLt6
-      have hCases : op.toNat = 0 ∨ op.toNat = 1 ∨ op.toNat = 2 ∨
-          op.toNat = 3 ∨ op.toNat = 4 ∨ op.toNat = 5 := by omega
-      rcases hCases with h | h | h | h | h | h
-      · exact Or.inl (UInt8.toNat_inj.mp h)
-      · exact Or.inr (Or.inl (UInt8.toNat_inj.mp h))
-      · exact Or.inr (Or.inr (Or.inl (UInt8.toNat_inj.mp h)))
-      · exact Or.inr (Or.inr (Or.inr (Or.inl (UInt8.toNat_inj.mp h))))
-      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (UInt8.toNat_inj.mp h)))))
-      · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (UInt8.toNat_inj.mp h)))))
-    rcases hOpCases with hOp0 | hOp1 | hOp2 | hOp3 | hOp4 | hOp5
+    have hOpCases := RecordRun.opcode_of_ok (pid := pid) (cpi := cpi) (linked := []) S.bounds hIxPos hOk
+    rcases hOpCases with hOp0 | hOp1 | hOp2 | hOp3 | hExit
     · -- Op 0 (`InitPool`)
       have hCpiDef := hOp0Cpi hIxPos hOp0
       subst hCpiDef
@@ -130,7 +113,7 @@ theorem owner_only_receipt_frame : OwnerOnlyReceiptFrame := by
         exact hNe.symm
       exact ((hFrame2 hPidNeCore).2.2.2.2 rKey hNe0 hNe1).1 rec hRLk hROwn hRLam
     · -- Op 3 (`CloseReceipt`)
-      obtain ⟨hOkEq, hAcctsEq⟩ := ops345_cpi_agnostic S hIxPos (Or.inl hOp3)
+      obtain ⟨hOkEq, hAcctsEq⟩ := op3_cpi_agnostic S hIxPos hOp3
       rw [hOkEq] at hOk
       obtain ⟨receipt, owner, rest, hMsEq, _, hOwnSg, _, _, _, hRecOwner, _, _, hCredit, hOther⟩ :=
         closeReceiptReapsEmptyAndRefundsRent_proved.2 c pid ms sg ix S hLive hIxPos hOp3 hOk
@@ -163,31 +146,9 @@ theorem owner_only_receipt_frame : OwnerOnlyReceiptFrame := by
         · unfold Chain.acctOrEmpty
           rw [hRLk]
       · exact ⟨rec, by rw [hAcctsEq, hOther rKey hNe0 hk1, hRLk], hROwn, rfl⟩
-    · -- Op 4 (`RequestWithdraw`)
-      obtain ⟨hOkEq, hAcctsEq⟩ := ops345_cpi_agnostic S hIxPos (Or.inr (Or.inl hOp4))
-      rw [hOkEq] at hOk
-      obtain ⟨pool, receipt, owner, mkt, rest, _, _, _, hOwnSg, _, _, _, _, _, _,
-        _, _, _, _, hRecOwner, _, _, _, _, _, _, _, hOther⟩ :=
-        requestWithdrawLocksQueueAndExitCap_proved.2 c pid ms sg ix S hLive hIxPos hOp4 hOk
-      have hNe : rKey ≠ receipt.key := by
-        intro hEq
-        subst hEq
-        unfold Chain.acctOrEmpty at hRecOwner
-        rw [hRLk] at hRecOwner
-        exact hNoSig (hRecOwner ▸ hOwnSg)
-      exact ⟨rec, by rw [hAcctsEq, hOther rKey hNe, hRLk], hROwn, rfl⟩
-    · -- Op 5 (`CancelWithdraw`)
-      obtain ⟨hOkEq, hAcctsEq⟩ := ops345_cpi_agnostic S hIxPos (Or.inr (Or.inr hOp5))
-      rw [hOkEq] at hOk
-      obtain ⟨receipt, owner, rest, _, _, hOwnSg, _, _, _, hRecOwner, _, _, hOther⟩ :=
-        cancelWithdrawClearsQueueAndResetsClock_proved.2 c pid ms sg ix S hLive hIxPos hOp5 hOk
-      have hNe : rKey ≠ receipt.key := by
-        intro hEq
-        subst hEq
-        unfold Chain.acctOrEmpty at hRecOwner
-        rw [hRLk] at hRecOwner
-        exact hNoSig (hRecOwner ▸ hOwnSg)
-      exact ⟨rec, by rw [hAcctsEq, hOther rKey hNe, hRLk], hROwn, rfl⟩
+    · -- Ops 4 (`RequestWithdraw`), 5 (`CancelWithdraw`), 6 (`Forfeit`)
+      have kept := ExitFrames.exit_of_ok (pid := pid) (cpi := cpi) (linked := []) hLive S.bounds hIxPos hExit hOk
+      exact ⟨rec, kept.kept hRLk hRMag hNoSig, hROwn, rfl⟩
   · -- Failed tx (`insCpiOk = false`): `runInsCpi = c`
     have hEq : runInsCpi c pid ms sg ix cpi = c := by
       unfold runInsCpi executeChainTxnWithCpi

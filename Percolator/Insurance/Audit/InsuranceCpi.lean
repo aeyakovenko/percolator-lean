@@ -276,6 +276,7 @@ def DelayedExitLive : Prop :=
     LocalTxSetup c wdMs [owner] (withdrawIx req) pid → InsLive c wdMs →
     PoolBound c pid pool core dex mkt mint → RecBound c pid receipt pool owner →
     0 < p0.delay → r0.pending = 0 → 0 < req → req ≤ r0.shares → r0.shares ≤ p0.totalShares →
+    0 < floorMulDivNat req.toNat (insPoolNav c pool mkt).toNat p0.totalShares.toNat →
     floorMulDivNat req.toNat (insPoolNav c pool mkt).toNat p0.totalShares.toNat < 2 ^ 64 →
     c.slot.toNat + p0.delay.toNat < 2 ^ 64 → c.slot + p0.delay ≤ slot2 →
     (0 < p0.cooldown → r0.depositSlot.toNat + p0.cooldown.toNat ≤ slot2.toNat) →
@@ -303,7 +304,7 @@ def WithdrawRejectsInvalidCall : Prop :=
 
 def DispatchRejectsUnknownOpcode : Prop :=
   ∀ c pid ms sg ix cpi,
-    LocalTxSetup c ms sg ix pid → (ix.size = 0 ∨ 6 ≤ byteArrayRead ix 0) →
+    LocalTxSetup c ms sg ix pid → (ix.size = 0 ∨ 7 ≤ byteArrayRead ix 0) →
     insCpiOk c pid ms sg ix cpi = false
 
 /-! ### Program-Owned Typing Genesis (`CoreDistinctFromPid`), Share Ledger & Owner Frame -/
@@ -468,7 +469,7 @@ def OwnerOnlyReceiptFrameNV : Prop :=
 def DispatchRejectsUnknownOpcodeNV : Prop :=
   ∃ c pid pool receipt owner ix cpi,
     let ms := [⟨pool, false⟩, ⟨receipt, false⟩, ⟨owner, false⟩]
-    LocalTxSetup c ms [owner] ix pid ∧ 0 < ix.size ∧ 6 ≤ byteArrayRead ix 0 ∧
+    LocalTxSetup c ms [owner] ix pid ∧ 0 < ix.size ∧ 7 ≤ byteArrayRead ix 0 ∧
     insCpiOk c pid ms [owner] ix cpi = false
 
 end Percolator.Insurance.Audit

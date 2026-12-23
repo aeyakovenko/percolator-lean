@@ -3,9 +3,10 @@
   Program-owned account typing genesis (`InsOwnedTypedGenesis`):
   1. Empty-pid genesis satisfies `InsOwnedTyped c pid`.
   2. `InsOwnedTyped c pid` implies `CoreDistinctFromPid c pid`.
-  3. All `InsuranceModule` ops `0..5` and unknown `≥ 6` preserve `InsOwnedTyped`, deriving
+  3. All `InsuranceModule` ops `0..6` and unknown `≥ 7` preserve `InsOwnedTyped`, deriving
      `pool.core ≠ pid` on `Op 0 InitPool` from `MAGIC_MARKET ∉ {MAGIC_INS_POOL, MAGIC_INS_RECPT}`.
 -/
+import Percolator.Insurance.Proofs.ExitFrames
 import Percolator.Insurance.Proofs.InsuranceLedgerKit
 
 set_option autoImplicit false
@@ -66,7 +67,7 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
     · exact hCoreNe
     · exact absurd (hMag.symm.trans hZ) magic_pool_ne_zero
     · exact absurd (hMag.symm.trans hR) magic_pool_ne_recpt
-  · -- Part 3: Preservation across ALL ops `0..5` + unknown `≥ 6`
+  · -- Part 3: Preservation across ALL ops `0..6` + unknown `≥ 7`
     intro c pid ms sg ix cpi S hLive hPidNz hCpiNF hOp0Cpi hTyped
     have hCoreDist : CoreDistinctFromPid c pid := fun k a hLk hOwn _ hMag => by
       rcases hTyped k a hLk hOwn with ⟨_, _, hCoreNe⟩ | ⟨_, hZ | hR⟩
@@ -79,26 +80,8 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
         have hRej := dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inl hEq0)
         rw [hRej] at hOk
         cases hOk
-      have hOpLt6 : (byteArrayRead ix 0).toNat < 6 := Classical.byContradiction fun hGe => by
-        have hGe6 : 6 ≤ byteArrayRead ix 0 := UInt8.le_iff_toNat_le.mpr (by
-          have : (6 : UInt8).toNat = 6 := rfl
-          omega)
-        have hRej := dispatch_rejects_unknown_opcode c pid ms sg ix cpi S (Or.inr hGe6)
-        rw [hRej] at hOk
-        cases hOk
-      let op := byteArrayRead ix 0
-      have hOpCases : op = 0 ∨ op = 1 ∨ op = 2 ∨ op = 3 ∨ op = 4 ∨ op = 5 := by
-        have hN : op.toNat < 6 := hOpLt6
-        have hC : op.toNat = 0 ∨ op.toNat = 1 ∨ op.toNat = 2 ∨
-            op.toNat = 3 ∨ op.toNat = 4 ∨ op.toNat = 5 := by omega
-        rcases hC with h | h | h | h | h | h
-        · exact Or.inl (UInt8.toNat_inj.mp h)
-        · exact Or.inr (Or.inl (UInt8.toNat_inj.mp h))
-        · exact Or.inr (Or.inr (Or.inl (UInt8.toNat_inj.mp h)))
-        · exact Or.inr (Or.inr (Or.inr (Or.inl (UInt8.toNat_inj.mp h))))
-        · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl (UInt8.toNat_inj.mp h)))))
-        · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (UInt8.toNat_inj.mp h)))))
-      rcases hOpCases with hOp0 | hOp1 | hOp2 | hOp3 | hOp4 | hOp5
+      have hOpCases := RecordRun.opcode_of_ok (pid := pid) (cpi := cpi) (linked := []) S.bounds hIxPos hOk
+      rcases hOpCases with hOp0 | hOp1 | hOp2 | hOp3 | hExit
       · -- Op 0 (`InitPool`): `cpi = defaultCpiHandler`, `percProg.key ≠ pid` from `MAGIC_MARKET`
         have hCpiDef := hOp0Cpi hIxPos hOp0
         subst hCpiDef
@@ -163,7 +146,7 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
           rw [← hPoolCore]
           exact hCoreDist pool.key p0a hP0Lk hPoolOwn hPoolSz hPoolMag
         have hNF1 : CpiNoForgePid pid cpi := hCpiNF hIxPos (by
-          change op ≠ 0
+          change byteArrayRead ix 0 ≠ 0
           rw [hOp1]
           decide)
         intro k a' hLk' hOwn'
@@ -216,7 +199,7 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
           exact hCoreDist pool.key p0a hP0Lk hPoolOwn hPoolSz hPoolMag
         obtain ⟨_, hP'Sz, _, hR'Sz, hOtherFr⟩ := hOp2Fr hCoreNePid.symm
         have hNF2 : CpiNoForgePid pid cpi := hCpiNF hIxPos (by
-          change op ≠ 0
+          change byteArrayRead ix 0 ≠ 0
           rw [hOp2]
           decide)
         intro k a' hLk' hOwn'
@@ -255,7 +238,7 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
                 exact hPrePid ⟨a, hLk, hOwn⟩
               exact absurd hOwn' (hNF hNF2 hPreNP a' hLk')
       · -- Op 3 (`CloseReceipt`): CPI-agnostic
-        obtain ⟨hOkEq, hRunEq⟩ := ops345_cpi_agnostic (cpi := cpi) S hIxPos (Or.inl hOp3)
+        obtain ⟨hOkEq, hRunEq⟩ := op3_cpi_agnostic (cpi := cpi) S hIxPos hOp3
         have hOk3 : insOk c pid ms sg ix = true := hOkEq.symm.trans hOk
         obtain ⟨recM, ownM, rest, hMs3, _, _, hRecOwn3, _, _, _, _, hReap, hCredit, hFrame⟩ :=
           closeReceiptReapsEmptyAndRefundsRent_proved.2 c pid ms sg ix S hLive hIxPos hOp3 hOk3
@@ -284,94 +267,9 @@ theorem ins_owned_typed_genesis : InsOwnedTypedGenesis := by
             exact insOwnedTyped_of_data_eq (by rw [hO0Eq]) (hTyped ownM.key o0a hO0Lk hOwn')
           · rw [hFrame k hk0 hk1] at hLk'
             exact hTyped k a' hLk' hOwn'
-      · -- Op 4 (`RequestWithdraw`): CPI-agnostic
-        obtain ⟨hOkEq, hRunEq⟩ := ops345_cpi_agnostic (cpi := cpi) S hIxPos (Or.inr (Or.inl hOp4))
-        have hOk4 : insOk c pid ms sg ix = true := hOkEq.symm.trans hOk
-        obtain ⟨poolM, recM, ownM, mktM, rest, r', hMs4, _, _, _, _, _, _, _, _,
-          _, hRecSz4, hRMag4, _, _, _, _, _, _, hR'Lk, hR'Rd, _, hFrame⟩ :=
-          requestWithdrawLocksQueueAndExitCap_proved.2 c pid ms sg ix S hLive hIxPos hOp4 hOk4
-        have hR'Sz : r'.data.size = InsRecOff.size.toNat := by
-          let q : QueueShape := ⟨recM.isWritable, ownM.isWritable, rest, poolM.isWritable, mktM.isWritable⟩
-          have hMsQ : ms = requestMetas poolM.key recM.key ownM.key mktM.key q := hMs4
-          rw [hMsQ] at S hOk4 hR'Lk
-          have hP := StrictInput.Prefix.ofLocal 4 S
-          have hOut := request_refines (q := q) hP hOp4
-          have hAccts : (runIns c pid (requestMetas poolM.key recM.key ownM.key mktM.key q) sg ix).accts =
-              (requestContract c pid poolM.key recM.key ownM.key mktM.key sg ix q).commit
-                ⟨pid, requestMetas poolM.key recM.key ownM.key mktM.key q, sg⟩ c := by
-            rw [hOut.2, show Contract.succeeded (dispatch ACC_MEM_LO hP.slots.sPre) = true from hOk4]
-            rfl
-          rw [hAccts] at hR'Lk
-          unfold Contract.commit at hR'Lk
-          dsimp only at hR'Lk
-          split at hR'Lk
-          · split at hR'Lk
-            · cases hR'Lk
-            · obtain rfl := Option.some.inj hR'Lk
-              unfold requestContract Query.Update.model at *
-              cases hEv : (requestAction (poolOf c poolM.key).kind).eval
-                  (requestInput c pid poolM.key recM.key ownM.key mktM.key sg ix q) c.slot with
-              | error _ =>
-                simp only [Query.Update.contract, Contract.apply]
-                exact hRecSz4
-              | ok fs =>
-                simp only [Query.Update.contract]
-                exact (words_apply_data_size recM.key fs c.acctOrEmpty).trans hRecSz4
-          · rw [← hRecSz4]
-            unfold Chain.acctOrEmpty
-            rw [hR'Lk]
-        intro k a' hLk' hOwn'
-        rw [hRunEq] at hLk'
-        by_cases hk1 : k = recM.key
-        · subst hk1
-          rw [hR'Lk] at hLk'
-          obtain rfl := Option.some.inj hLk'
-          right
-          refine ⟨hR'Sz, Or.inr ?_⟩
-          rw [hR'Rd]
-          exact hRMag4
-        · rw [hFrame k hk1] at hLk'
-          exact hTyped k a' hLk' hOwn'
-      · -- Op 5 (`CancelWithdraw`): CPI-agnostic
-        obtain ⟨hOkEq, hRunEq⟩ := ops345_cpi_agnostic (cpi := cpi) S hIxPos (Or.inr (Or.inr hOp5))
-        have hOk5 : insOk c pid ms sg ix = true := hOkEq.symm.trans hOk
-        obtain ⟨recM, ownM, rest, r', hMs5, _, _, hRecSz5, hRMag5, _, hR'Lk, hR'Rd, hFrame⟩ :=
-          cancelWithdrawClearsQueueAndResetsClock_proved.2 c pid ms sg ix S hLive hIxPos hOp5 hOk5
-        have hR'Sz : r'.data.size = InsRecOff.size.toNat := by
-          let q : QueueShape := ⟨recM.isWritable, ownM.isWritable, rest, false, false⟩
-          have hMsQ : ms = cancelMetas recM.key ownM.key q := hMs5
-          rw [hMsQ] at S hOk5 hR'Lk
-          have hP := StrictInput.Prefix.ofLocal 2 S
-          have hOut := cancel_refines (q := q) hP hOp5
-          have hAccts : (runIns c pid (cancelMetas recM.key ownM.key q) sg ix).accts =
-              (cancelContract c recM.key ownM.key).commit
-                ⟨pid, cancelMetas recM.key ownM.key q, sg⟩ c := by
-            rw [hOut.2, show Contract.succeeded (dispatch ACC_MEM_LO hP.slots.sPre) = true from hOk5]
-            rfl
-          rw [hAccts] at hR'Lk
-          unfold Contract.commit at hR'Lk
-          dsimp only at hR'Lk
-          split at hR'Lk
-          · split at hR'Lk
-            · cases hR'Lk
-            · obtain rfl := Option.some.inj hR'Lk
-              exact (words_apply_data_size recM.key (cancelAction.fields c.slot).words
-                c.acctOrEmpty).trans hRecSz5
-          · rw [← hRecSz5]
-            unfold Chain.acctOrEmpty
-            rw [hR'Lk]
-        intro k a' hLk' hOwn'
-        rw [hRunEq] at hLk'
-        by_cases hk1 : k = recM.key
-        · subst hk1
-          rw [hR'Lk] at hLk'
-          obtain rfl := Option.some.inj hLk'
-          right
-          refine ⟨hR'Sz, Or.inr ?_⟩
-          rw [hR'Rd]
-          exact hRMag5
-        · rw [hFrame k hk1] at hLk'
-          exact hTyped k a' hLk' hOwn'
+      · -- Ops 4 (`RequestWithdraw`), 5 (`CancelWithdraw`), 6 (`Forfeit`)
+        have done := ExitFrames.exit_of_ok (pid := pid) (cpi := cpi) (linked := []) hLive S.bounds hIxPos hExit hOk
+        exact done.typed hTyped
     · -- Failing tx rolls back: `runInsCpi = c`
       have hAcctsEq : (runInsCpi c pid ms sg ix cpi).accts = c.accts := by
         unfold runInsCpi executeChainTxnWithCpi

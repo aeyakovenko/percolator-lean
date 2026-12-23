@@ -264,7 +264,7 @@ def cpiDepositFrontedMaxBpsChain : Chain :=
 
 -- 8. Unknown opcode `6` rejects `PErr.invalidInstruction` (123)
 #guard
-  (runEntry cpiDepositZeroChain cpiDepMs [insOwnerKey] ⟨#[6]⟩).1 == PErr.invalidInstruction
+  (runEntry cpiDepositZeroChain cpiDepMs [insOwnerKey] ⟨#[7]⟩).1 == PErr.invalidInstruction
 
 -- 9. Empty instruction rejects `Err.invalidInstructionData`
 #guard

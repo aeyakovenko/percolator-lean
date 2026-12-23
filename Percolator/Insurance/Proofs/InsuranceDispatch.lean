@@ -98,14 +98,14 @@ theorem dispatch_rejects_unknown_opcode : DispatchRejectsUnknownOpcode := by
   · have hB0 := ix_readU8_eq (cpi := cpi) S (off := 0) hIxPos
     simp only [Bind.bind, SolanaM.bind, loadU8, rawLoadU8] at hRest
     rw [hB0] at hRest
-    have hNe (v : UInt8) (hv : v < 6) : (byteArrayRead ix 0 == v) = false := by
+    have hNe (v : UInt8) (hv : v < 7) : (byteArrayRead ix 0 == v) = false := by
       refine beq_eq_false_iff_ne.mpr fun h => ?_
       rw [h] at h6
       have h1 := UInt8.le_iff_toNat_le.mp h6
       have h2 := UInt8.lt_iff_toNat_lt.mp hv
       omega
     simp [hNe 0 (by decide), hNe 1 (by decide), hNe 2 (by decide),
-      hNe 3 (by decide), hNe 4 (by decide), hNe 5 (by decide), SolanaM.fail] at hRest
+      hNe 3 (by decide), hNe 4 (by decide), hNe 5 (by decide), hNe 6 (by decide), SolanaM.fail] at hRest
 
 end Percolator.Insurance.Proofs
 
