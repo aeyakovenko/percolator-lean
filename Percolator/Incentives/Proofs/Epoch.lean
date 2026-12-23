@@ -191,6 +191,21 @@ theorem epochInv_of_reached (dep : Deployment) (c : Chain) (reached : Reached en
         exact ⟨rfl, rfl, inv.alive k is⟩
   exact carry path start (epochInv_start fresh)
 
+theorem weightsWithinWhole : WeightsWithinWhole := by
+  intro dep c cfg targets reached nodup config here
+  have inv := epochInv_of_reached dep c reached
+  have reserve := inv.reserve cfg (.inl config.2)
+  have same : (targets.map fun k =>
+        let t := IncentiveTarget.readBytes (c.acctOrEmpty k).data
+        reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch) =
+      targets.map (rsv dep.progId c cfg) := by
+    refine List.map_congr_left fun k listed => ?_
+    obtain ⟨record, mine⟩ := here k listed
+    unfold rsv
+    rw [ite_eq_left ⟨record.2, mine⟩]
+    rfl
+  exact ⟨same ▸ reserve.1 targets nodup, reserve.2⟩
+
 theorem epochWithinSchedule : EpochWithinSchedule := by
   intro dep c cfg epoch pools reached nodup here
   have inv := epochInv_of_reached dep c reached
@@ -216,6 +231,7 @@ theorem runningEpochAtItsRate : RunningEpochAtItsRate := by
         (onePool_of_reached dep c reached) _ nodup recs
   exact ⟨caps, Nat.le_trans (sum_le_sum pools fun k listed => (inv.pool k (recs k listed).1).paid) caps⟩
 
+#print axioms weightsWithinWhole
 #print axioms epochWithinSchedule
 #print axioms runningEpochAtItsRate
 

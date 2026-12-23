@@ -45,11 +45,23 @@ def SamePool (pid : Pubkey) (c c' : Chain) (k : Pubkey) : Prop :=
   PoolIn c' pid k ∧ b.cfg = a.cfg ∧ b.target = a.target ∧ b.epoch = a.epoch ∧ b.epochMintCap = a.epochMintCap ∧
   a.totalMinted.toNat ≤ b.totalMinted.toNat
 
-/-- No instruction closes a pool or changes what names it or what it may mint. -/
+/-- No instruction closes a pool or changes what names it or what it may mint. With
+`OpenPool.OnlyIf`, a pool opens only in its own epoch, so no vote changes what an opened pool may mint. -/
 def PoolsKept : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (k : Pubkey),
   Reached entry dep c → HistoryPath (EntryStep dep) c history c' → PoolIn c dep.progId k → SamePool dep.progId c c' k
 
 def configAt (c : Chain) (k : Pubkey) : IncentiveConfig := IncentiveConfig.readBytes (c.acctOrEmpty k).data
+
+/-- The weights held back for the targets of a distributor, each the larger of the weight in force and the weight that
+waits, together stay within the config's reserve, and the reserve within the whole. -/
+def WeightsWithinWhole : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey) (targets : List Pubkey),
+  Reached entry dep c → targets.Nodup → IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →
+  (∀ k ∈ targets, IsRecord (c.acctOrEmpty k) dep.progId IncentiveTarget.size TARGET ∧
+    (IncentiveTarget.readBytes (c.acctOrEmpty k).data).cfg = cfg) →
+  (targets.map fun k =>
+      let t := IncentiveTarget.readBytes (c.acctOrEmpty k).data
+      reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch).sum ≤ (configAt c cfg).weightReserve.toNat ∧
+    (configAt c cfg).weightReserve.toNat ≤ FULL
 
 /-- The pools of one epoch, over all targets of a distributor, may together mint, and have together minted, at most
 what the schedule gives that epoch. A voted rate lowers each pool's cap (`OpenPool.cap`); for the pools of the running

@@ -3,6 +3,7 @@ import Percolator.Incentives.Proofs.AddTargetWorks
 import Percolator.Incentives.Proofs.Applied
 import Percolator.Incentives.Proofs.ApplyRateWorks
 import Percolator.Incentives.Proofs.ApplyWeightWorks
+import Percolator.Incentives.Proofs.Calls
 import Percolator.Incentives.Proofs.Claim
 import Percolator.Incentives.Proofs.CloseAppliedWorks
 import Percolator.Incentives.Proofs.CloseCheckpointWorks
@@ -121,6 +122,15 @@ is at the one address of its own fields, and no slot is scored and no epoch clai
 theorem incentives_receipt_no_fake_and_no_double_spend :
     Submit.OnlyIf ∧ Claim.OnlyIf ∧ OpenPool.OnlyIf ∧ RecordsAtTheirAddress ∧ NoSlotTwice ∧ NoClaimTwice :=
   ⟨submit_onlyIf, claim_onlyIf, openPool_onlyIf, recordsAtTheirAddress, noSlotTwice, noClaimTwice⟩
+
+/-- Only the claim calls the token program, one mint within the pool's cap. Changed on purpose: the ops that create a
+record call the System program; the old ones wrote accounts made beforehand by `AllocRecord`. -/
+theorem incentives_only_cpi_is_capped_mint : OnlyClaimCallsToken := onlyClaimCallsToken
+
+/-- The weights held back for the targets of a distributor stay within its reserve and the reserve within the whole,
+and so the pools of one epoch stay within its schedule. In place of the registry theorems about the old handlers. -/
+theorem incentives_registry_trace_global_cap : WeightsWithinWhole ∧ EpochWithinSchedule :=
+  ⟨weightsWithinWhole, epochWithinSchedule⟩
 
 end Percolator.Incentives.OldNames
 
