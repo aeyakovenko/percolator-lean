@@ -1,3 +1,4 @@
+import Percolator.Core.Audit.TakeoverWords
 import Percolator.Core.Proofs.TakeoverPiece
 import Percolator.Core.Proofs.TradeDone
 
@@ -13,23 +14,9 @@ namespace Percolator.Core.Proofs.TakeoverDone
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.TradeText
+open Percolator.Core.Audit.TakeoverText (Hit)
 open Percolator.Core.Impl.TradeFill (Book Position Purse)
 open Percolator.Core.Proofs.TradeDone (termsOf bookOf marketWith read purseOf otherCredit SameAccount Stored)
-
-/-- One successful call. -/
-structure Hit where
-  (before after : Chain) (pid dex market loser taker : Pubkey) (asks : UInt64)
-
-namespace Hit
-variable (h : Hit)
-def m : Rec.Market := marketAt h.before h.market
-end Hit
-
-open Classical in
-/-- The unpaid gains of `p` that count: in full, in every active market with a young price. -/
-noncomputable def gainsOf (c : Chain) (p : Pubkey) : Nat := ((positions c p).map fun l =>
-  let m := marketAt c l.market
-  if m.status = STATUS_ACTIVE ∧ Young c m then l.posPnl.toNat else 0).sum
 
 /-- One portfolio after the takeover: its purse `w`, and its position `y` in the market. -/
 structure Side (h : Hit) (p : Pubkey) (w : Purse) (y : Position) : Prop where
@@ -56,7 +43,7 @@ structure Done (h : Hit) : Prop where
   /-- A refresh would change nothing. So the fill inside the takeover settles nothing. -/
   upToDate : UpToDate h.before h.loser ∧ UpToDate h.before h.taker
   calculation : ∃ (gains other : UInt64) (m' : Book) (x' y' : Position) (p' q' : Purse),
-    gains.toNat = min (gainsOf h.before h.loser) (2 ^ 64 - 1) ∧
+    gains.toNat = min (h.gains h.loser) (2 ^ 64 - 1) ∧
     other.toNat = min (otherCredit h.before h.taker [h.market]) (2 ^ 64 - 1) ∧
     (Impl.Takeover.takeOver (termsOf h.m) h.m.liqFeeBps h.asks gains
       (decide (Young h.before h.m ∧ Priced h.before h.taker)) other (bookOf h.m)
