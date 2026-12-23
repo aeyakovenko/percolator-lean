@@ -4,8 +4,8 @@ import Percolator.PercolatorVault
 # Percolator.Vault.Proofs.VaultDslEq
 
 Each vault handler with a declarative guard stage equals its hand-written text before the port, for every
-input and machine state. The old texts are those of commit `08f9fd01`. The handler proofs rewrite with one
-`rfl` lemma per guard stage.
+input and machine state. The old texts are those of commit `08f9fd01`, with the lamports checks added since. The
+handler proofs rewrite with one `rfl` lemma per guard stage.
 -/
 namespace Percolator.PercolatorVault
 
@@ -38,6 +38,7 @@ theorem initVaultQuery_run (p : Cursor InitPos) :
   SolanaM.require (← AccountView.isSigner (p.slot .vault)) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isWritable (p.slot .vault)) Err.invalidAccountData
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr (p.slot .vault)) p.pid) Err.illegalOwner
+  SolanaM.require ((← AccountView.lamports (p.slot .vault)) != 0) Err.accountNotRentExempt
   SolanaM.require ((← AccountView.dataLen (p.slot .vault)) == PvOff.size) Err.invalidAccountData
   SolanaM.require ((← loadU32 (AccountView.dataPtr (p.slot .vault)) 0) == 0) Err.accountAlreadyInitialized) := by
   rfl
@@ -114,6 +115,7 @@ theorem depositQuery_run (p : Cursor DepositPos) :
   let amount ← loadU64 p.ix.ptr 1
   SolanaM.require (amount > 0) PErr.invalidParams
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr (p.slot .receipt)) p.pid) Err.illegalOwner
+  SolanaM.require ((← AccountView.lamports (p.slot .receipt)) != 0) Err.accountNotRentExempt
   SolanaM.require ((← AccountView.dataLen (p.slot .receipt)) == PvRecOff.size) Err.invalidAccountData
   return amount) := by
   rfl
@@ -198,6 +200,7 @@ theorem handleInitVault_eq (input : Ptr) : handleInitVault input = (do
     SolanaM.require (← AccountView.isSigner vault) Err.missingRequiredSignature
     SolanaM.require (← AccountView.isWritable vault) Err.invalidAccountData
     SolanaM.require (← pubkeyEq (AccountView.ownerPtr vault) progId) Err.illegalOwner
+    SolanaM.require ((← AccountView.lamports vault) != 0) Err.accountNotRentExempt
     SolanaM.require ((← AccountView.dataLen vault) == PvOff.size) Err.invalidAccountData
     SolanaM.require ((← loadU32 (AccountView.dataPtr vault) 0) == 0) Err.accountAlreadyInitialized
 
@@ -303,6 +306,7 @@ theorem handleSetVaultMatcher_eq (input : Ptr) : handleSetVaultMatcher input = (
     SolanaM.require (mcCount >= 1 && mcCount <= MAX_LEGS && vCount >= 1 && vCount <= MAX_LEGS) VErr.marketNotAllowed
     checkSubsetMarketsLoop vData (mcData + OracleAmmMatcher.AmmOff.allowedMarkets) vCount 0 mcCount
     checkAmmNoCustomFeedLoop mcData 0 mcCount
+    SolanaM.require ((← AccountView.lamports mc) != 0) Err.accountNotRentExempt
     let baseSp  ← loadU64 mcData OracleAmmMatcher.AmmOff.baseSpreadBps
     let confM   ← loadU64 mcData OracleAmmMatcher.AmmOff.confMultBps
     let maxUtil ← loadU64 mcData OracleAmmMatcher.AmmOff.maxUtilBps
@@ -359,6 +363,7 @@ theorem handleDepositVault_eq (input : Ptr) : handleDepositVault input = (do
     SolanaM.require (amount > 0) PErr.invalidParams
 
     SolanaM.require (← pubkeyEq (AccountView.ownerPtr receipt) progId) Err.illegalOwner
+    SolanaM.require ((← AccountView.lamports receipt) != 0) Err.accountNotRentExempt
     SolanaM.require ((← AccountView.dataLen receipt) == PvRecOff.size) Err.invalidAccountData
     let rData := AccountView.dataPtr receipt
     let rMagic ← loadU32 rData PvRecOff.magic

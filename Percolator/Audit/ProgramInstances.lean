@@ -436,7 +436,8 @@ structure UnlockReady (pid realm vault auth escrow owner ownerTok mint : Pubkey)
   noAuthSig : auth ∉ sg
   noCollision : NoEscrowPdaCollision c pid realm auth
     (unlockVoteMetas realm escrow owner ownerTok mint vault auth)
-  realmAcct : (c.acctOrEmpty realm).owner = pid ∧ (c.acctOrEmpty realm).data.size = GovRealm.size.toNat ∧
+  realmAcct : (c.acctOrEmpty realm).owner = pid ∧ (c.acctOrEmpty realm).lamports ≠ 0 ∧
+    (c.acctOrEmpty realm).data.size = GovRealm.size.toNat ∧
     (GovRealm.readBytes (c.acctOrEmpty realm).data).magic = GOV_REALM_MAGIC ∧
     (GovRealm.readBytes (c.acctOrEmpty realm).data).mint = mint ∧
     (GovRealm.readBytes (c.acctOrEmpty realm).data).escrowVault = vault
@@ -485,7 +486,8 @@ theorem gov_wait_unlock_liveness (pid realm vault auth escrow owner ownerTok min
   · obtain ⟨r, hSlot⟩ := h
     have hFwd := unlockVoteCoinsForward_proved c pid realm escrow owner ownerTok mint vault auth sg
       amount dec r.setup r.signed r.realmAcct.1 r.realmAcct.2.1 r.realmAcct.2.2.1 r.realmAcct.2.2.2.1
-      r.realmAcct.2.2.2.2 r.escrowAcct.1 r.escrowAcct.2.1 r.escrowAcct.2.2.1 r.escrowAcct.2.2.2.1
+      r.realmAcct.2.2.2.2.1 r.realmAcct.2.2.2.2.2 r.escrowAcct.1 r.escrowAcct.2.1 r.escrowAcct.2.2.1
+      r.escrowAcct.2.2.2.1
       r.escrowAcct.2.2.2.2.1 r.escrowAcct.2.2.2.2.2 r.amountOk.1 r.amountOk.2 hSlot r.live.1 r.live.2
       r.spl r.pda r.offCurve
     refine ⟨⟨⟨r.setup.bounds, r.setup.keys⟩, r.noAuthSig, r.noCollision⟩, hSign, ?_, trivial, ?_⟩

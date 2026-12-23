@@ -519,7 +519,7 @@ private theorem checkAmmExitAuth_spec {ctx lpPfl lpOwner : AccountView} {progId 
     readPubkey s (keyPtr lpOwner) = readPubkey s (dataPtr lpPfl + PflOff.owner) := by
   unfold checkAmmExitAuth at hRun
   svm_symexec hRun
-  exact ⟨hpost, ‹d = dataPtr ctx›, hreq, hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6, hreq_7, hreq_8, hreq_9⟩
+  exact ⟨hpost, ‹d = dataPtr ctx›, hreq, hreq_1, hreq_3, hreq_4, hreq_5, hreq_6, hreq_7, hreq_8, hreq_9, hreq_10⟩
 
 theorem requestExit_svm
     {input : Ptr} {s post : SvmState} {ctx lpPfl lpOwner : Ptr}

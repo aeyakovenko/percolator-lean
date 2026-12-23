@@ -53,7 +53,8 @@ local macro "slot!" : term => `(by simp [closeMetas])
 commit deletes the portfolio and credits the exact sum to the recipient. -/
 theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M₃ [owner] ix pid)
     (signed : P.Signed [owner]) (tag : 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.closeAccount)
-    (ha : c.accts pfl = some a) (ho : a.owner = pid) (hs : a.data.size = PflOff.size.toNat)
+    (ha : c.accts pfl = some a) (ho : a.owner = pid) (live : a.lamports ≠ 0)
+    (hs : a.data.size = PflOff.size.toNat)
     (hm : (PortfolioHeader.readBytes a.data).magic = MAGIC_PORTFOLIO)
     (hown : (PortfolioHeader.readBytes a.data).owner = owner)
     (cap : (PortfolioHeader.readBytes a.data).capital = 0)
@@ -198,15 +199,18 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
           simp only [Core.Impl.closeAccountHandler, List.mem_cons, List.not_mem_nil, or_false] at hSp
           rcases hSp with rfl | rfl | rfl
           · refine ⟨(fun _ => S.metaWritable ⟨0, slot!⟩ rfl), (fun h => by cases h), ?_, ?_,
-              (fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
+              (fun _ _ h => by cases h), (fun _ _ h => by cases h),
+              fun _ h0 => live ((congrArg ChainAcct.lamports hAcct0).symm.trans h0)⟩
             · exact (congrArg ChainAcct.owner hAcct0).trans ho
             · intro _
               rw [hData, hs]
               decide
           · exact ⟨(fun h => by cases h), (fun _ => by simp [x, Query.inputs, idx, closeMetas]),
-              trivial, (fun h => absurd h (by decide)), (fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
+              trivial, (fun h => absurd h (by decide)), (fun _ _ h => by cases h), (fun _ _ h => by cases h),
+              (fun h => by cases h)⟩
           · exact ⟨(fun _ => S.metaWritable ⟨2, slot!⟩ rfl), (fun h => by cases h),
-              trivial, (fun h => absurd h (by decide)), (fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
+              trivial, (fun h => absurd h (by decide)), (fun _ _ h => by cases h), (fun _ _ h => by cases h),
+              (fun h => by cases h)⟩
         · intro pair hPair
           simp only [Core.Impl.closeAccountHandler, List.mem_cons, List.not_mem_nil, or_false] at hPair
           rcases hPair with rfl
@@ -338,7 +342,7 @@ theorem closeAccount_witness : ∃ t, Core.dispatch ACC_MEM_LO (serializeTx witC
   obtain ⟨t, run, -⟩ := op19_closeAccount_constructive (P := witPolicy) (c := witChain) (pfl := witPfl.key)
     (owner := ⟨0, 0, 0, 0⟩) (dest := ⟨7, 7, 7, 7⟩) (ix := ⟨#[19]⟩) (pid := witPfl.owner) (a := witPfl)
     ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩ (fun _ _ => ⟨trivial, id⟩) ⟨by decide, rfl⟩
-    rfl rfl size magic owner cap locked mm im flat (by decide +kernel)
+    rfl rfl (by decide +kernel) size magic owner cap locked mm im flat (by decide +kernel)
   exact ⟨t, run⟩
 
 end Percolator.Verify.PromiseCoreWindDownCranksFwd
@@ -531,7 +535,7 @@ theorem op16_resolveMarket_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
         List.mem_cons, List.not_mem_nil, or_false] at hSp
       rcases hSp with rfl | rfl
       · refine ⟨fun _ => S.metaWritable ⟨0, slot!⟩ rfl, (fun h => by cases h), ?_, ?_,
-          (fun _ _ h => by cases h), ?_⟩
+          (fun _ _ h => by cases h), ?_, fun _ => funded ⟨0, slot!⟩ (S.metaWritable ⟨0, slot!⟩ rfl)⟩
         · exact (congrArg ChainAcct.owner hAcct0).trans hdo
         · intro _
           rw [hDexData, hds]
@@ -541,7 +545,7 @@ theorem op16_resolveMarket_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
           rw [hDexData]
           exact hdm
       · refine ⟨fun _ => S.metaWritable ⟨1, slot!⟩ rfl, (fun h => by cases h), ?_, ?_,
-          (fun _ _ h => by cases h), ?_⟩
+          (fun _ _ h => by cases h), ?_, fun _ => funded ⟨1, slot!⟩ (S.metaWritable ⟨1, slot!⟩ rfl)⟩
         · exact (congrArg ChainAcct.owner hAcct1).trans hmo
         · intro _
           rw [hMktData, hms]

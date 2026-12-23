@@ -257,6 +257,9 @@ theorem freshSpec_check_ok {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (hSzPos 
         let _ ← (do
           let bO ← pubkeyEq (cur.slot i).ownerPtr cur.pid
           SolanaM.require bO Err.illegalOwner)
+        let _ ← (do
+          let lam ← AccountView.lamports (cur.slot i)
+          SolanaM.require (lam != 0) Err.accountNotRentExempt)
         let szR ← AccountView.dataLen (cur.slot i)
         let _ ← SolanaM.require (szR >= sz) Err.invalidAccountData
         let _ ← SolanaM.pure ()
@@ -264,8 +267,8 @@ theorem freshSpec_check_ok {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (hSzPos 
         SolanaM.require (tg == 0) Err.accountAlreadyInitialized) s := by
     unfold AccountSpec.check freshAccountSpec
     simp only [hSzPos, ↓reduceIte, Bool.false_eq_true, Bind.bind, Query.bind, Query.check,
-      Query.writable, Query.same, Query.Key.ptr, Query.size, Query.tag, Query.pure, Pure.pure,
-      AccountView.isWritable, AccountView.dataLen, rawLoadU8, rawLoadU64,
+      Query.writable, Query.same, Query.Key.ptr, Query.requireLamports, Query.lamports, Query.size, Query.tag,
+      Query.pure, Pure.pure, AccountView.isWritable, AccountView.lamports, AccountView.dataLen, rawLoadU8, rawLoadU64,
       loadU32, rawLoadU32, SolanaM.bind, SolanaM.pure]
   rw [hUnf] at h
   obtain ⟨_, s1, h1, h⟩ := (bind_ok_iff ..).mp h
@@ -279,6 +282,10 @@ theorem freshSpec_check_ok {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (hSzPos 
   rw [hBO, hS3a] at h3
   obtain ⟨hOOk, hS3⟩ := check_run_iff.mp h3
   rw [hS3] at h
+  obtain ⟨_, sL, hL, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨_, _, hLam, hL⟩ := (bind_ok_iff ..).mp hL
+  cases hLam
+  rw [(check_run_iff.mp hL).2] at h
   obtain ⟨szR, s4a, hSz, h⟩ := (bind_ok_iff ..).mp h
   simp only [AccountView.dataLen, rawLoadU64, SvmStep.ok.injEq] at hSz
   rw [← hSz.1, ← hSz.2] at h

@@ -30,6 +30,7 @@ open Percolator.GovernanceModule
 /-- Program-owned record guard (after `requireNonDup`): owner, exact size, magic. -/
 @[inline] def recQ {ι : Type} {l : Nat} (i : ι) (size : UInt64) (magic : UInt32) : Query ι l Unit := do
   Query.check (← Query.same (.owner i) .program) Err.illegalOwner
+  Query.check ((← Query.lamports i) != 0) Err.accountNotRentExempt
   Query.check ((← Query.size i) == size) Err.invalidAccountData
   Query.check ((← Query.tag i 0) == magic) GErr.badMagic
 
@@ -37,6 +38,7 @@ open Percolator.GovernanceModule
 @[inline] def sizedQ {ι : Type} {l : Nat} (i : ι) (size : UInt64) : Query ι l Unit := do
   Query.check (← Query.writable i) Err.invalidAccountData
   Query.check (← Query.same (.owner i) .program) Err.illegalOwner
+  Query.check ((← Query.lamports i) != 0) Err.accountNotRentExempt
   Query.check ((← Query.size i) == size) Err.invalidAccountData
 
 /-- Flattened DSL `checkRec`: non-dup check followed by `recQ`. -/

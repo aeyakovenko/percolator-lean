@@ -167,6 +167,7 @@ private theorem createMarketInit_run_ok (cur : Query.Cursor (Fin 4)) (s wClk : S
 private theorem gw_createMarket_fwd {c : Chain} {d m : ChainAcct}
     (S : LocalTxSetup c gwMsCm [] validCreateMarketIx abiVaultPid)
     (hd : c.accts abiDexKey = some d) (hdo : d.owner = abiVaultPid) (hds : d.data.size = Dex.size.toNat)
+    (hdl : d.lamports ≠ 0) (hml : m.lamports ≠ 0)
     (hdR : Dex.readBytes d.data =
       { zeroDex with
         magic := MAGIC_DEX, vaultBump := 255, decimals := 6, allowFreeze := 0,
@@ -240,7 +241,8 @@ private theorem gw_createMarket_fwd {c : Chain} {d m : ChainAcct}
     · simp only [createMarketValidateHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
       rcases hp with rfl | rfl
       · dsimp only [adminDexSpec]
-        refine ⟨fun _ => rfl, fun h => (by cases h), ?_, ?_, fun _ _ h => (by cases h), fun _ _ h => ?_⟩
+        refine ⟨fun _ => rfl, fun h => (by cases h), ?_, ?_, fun _ _ h => (by cases h), fun _ _ h => ?_,
+          fun _ => ?_⟩
         · change (x0.acct 0).owner = abiVaultPid
           exact hAc0.symm ▸ hdo
         · intro _
@@ -250,8 +252,10 @@ private theorem gw_createMarket_fwd {c : Chain} {d m : ChainAcct}
         · cases h
           change byteArrayReadU32 (x0.acct 0).data 0 = MAGIC_DEX
           exact hAc0.symm ▸ hD0Mag
+        · exact hAc0.symm ▸ hdl
       · dsimp only [freshAccountSpec]
-        refine ⟨fun _ => rfl, fun h => (by cases h), ?_, ?_, fun _ _ h => (by cases h), fun _ _ h => ?_⟩
+        refine ⟨fun _ => rfl, fun h => (by cases h), ?_, ?_, fun _ _ h => (by cases h), fun _ _ h => ?_,
+          fun _ => ?_⟩
         · change (x0.acct 1).owner = abiVaultPid
           exact hAc1.symm ▸ hmo
         · intro _
@@ -261,6 +265,7 @@ private theorem gw_createMarket_fwd {c : Chain} {d m : ChainAcct}
         · cases h
           change byteArrayReadU32 (x0.acct 1).data 0 = 0
           exact hAc1.symm ▸ hmm
+        · exact hAc1.symm ▸ hml
     · have hKey2 : x0.key 2 = abiWMintKey := rfl
       have hIx0 : x0.ix = validCreateMarketIx := rfl
       simp only [createMarketValidateHandler, optArgU64, optArgPubkeyOr,
@@ -602,7 +607,8 @@ theorem gw_step1_createMarket {c1 : Chain} {d1 v1 : ChainAcct}
       decide +kernel
     · rw [st1.hAdmSz a ha]
       decide
-  obtain ⟨t1, hDisp1⟩ := gw_createMarket_fwd hSCm st1.hd st1.hDOwn st1.hDSz st1.hDStruct
+  obtain ⟨t1, hDisp1⟩ := gw_createMarket_fwd hSCm st1.hd st1.hDOwn st1.hDSz
+    (by simp [st1.hDLam]) (by decide +kernel) st1.hDStruct
     hc1Mkt rfl (by decide +kernel) (by decide +kernel)
   have hRun1 : handleCreateMarket ACC_MEM_LO
       (serializeTx c1 gwMsCm [] validCreateMarketIx abiVaultPid) = .ok () t1 :=

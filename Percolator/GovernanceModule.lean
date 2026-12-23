@@ -52,6 +52,7 @@ open LeanSVM.Verify.DslGenericEntry
 def checkRec (acc : AccountView) (progId : Ptr) (size : UInt64) (magic : UInt32) : SolanaM Unit := do
   AccountView.requireNonDup acc GErr.aliased
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr acc) progId) Err.illegalOwner
+  SolanaM.require ((← AccountView.lamports acc) != 0) Err.accountNotRentExempt
   SolanaM.require ((← AccountView.dataLen acc) == size) Err.invalidAccountData
   SolanaM.require ((← loadU32 (AccountView.dataPtr acc) 0) == magic) GErr.badMagic
 
@@ -60,6 +61,7 @@ def checkSized (acc : AccountView) (progId : Ptr) (size : UInt64) : SolanaM Unit
   AccountView.requireNonDup acc GErr.aliased
   SolanaM.require (← AccountView.isWritable acc) Err.invalidAccountData
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr acc) progId) Err.illegalOwner
+  SolanaM.require ((← AccountView.lamports acc) != 0) Err.accountNotRentExempt
   SolanaM.require ((← AccountView.dataLen acc) == size) Err.invalidAccountData
 
 @[inline] def resolveDrainDest (owner dest : AccountView) (ownerIdx : UInt8) (err : UInt64) :

@@ -100,7 +100,7 @@ private theorem op4_meta {input : Ptr} {s s' : SvmState}
   rotate_left 3
   cases h
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1,
-      hcursor_2, ?_, hreq_2, hreq_3, hreq_4, hreq_9, hreq_7, hreq_5,
+      hcursor_2, ?_, hreq_3, hreq_4, hreq_5, hreq_11, hreq_9, hreq_6,
       fun ⟨validCfg, validApplied, validTarget, hDC, hDT, hCA⟩ hTHdr hDTH =>
         ⟨fun _ => ?_, fun h1 => absurd (hc.symm.trans h1) (by decide),
           fun h2 => absurd (hc.symm.trans h2) (by decide)⟩⟩
@@ -112,10 +112,10 @@ private theorem op4_meta {input : Ptr} {s s' : SvmState}
         svm_struct_update
       have hMg : s₈.readU32 (AccountView.dataPtr target + 0) = s.readU32 (AccountView.dataPtr target + 0) := by
         svm_struct_update
-      exact ⟨hDL.symm.trans hreq_21, hWr ▸ hreq_19, hMg.symm.trans hreq_22,
+      exact ⟨hDL.symm.trans hreq_24, hWr ▸ hreq_21, hMg.symm.trans hreq_25,
         by close_writes_only hframe, by svm_struct_update⟩
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1,
-      hcursor_2, ?_, hreq_2, hreq_3, hreq_4, hreq_9, hreq_7, hreq_5,
+      hcursor_2, ?_, hreq_3, hreq_4, hreq_5, hreq_11, hreq_9, hreq_6,
       fun ⟨validCfg, validApplied, validTarget, hDC, hDT, hCA⟩ hTHdr hDTH =>
         ⟨fun h0 => absurd h0 hc, fun _ => ?_, fun h2 => absurd (hc_1.symm.trans h2) (by decide)⟩⟩
     · rw [← h4]
@@ -195,7 +195,7 @@ private theorem op4_meta {input : Ptr} {s s' : SvmState}
               have hOff : IncentiveTarget.magicOff.toNat = 0 := rfl
               unfold inSpan at hx
               omega)
-        exact hEq.trans (hMg.symm.trans hreq_20)
+        exact hEq.trans (hMg.symm.trans hreq_23)
       have hCfgKept : (IncentiveTarget.read s' (AccountView.dataPtr target)).cfg =
           (IncentiveTarget.read s (AccountView.dataPtr target)).cfg := by
         have hP := validTarget.field_noWrap (off := IncentiveTarget.cfgOff) (w := 32) (by decide)
@@ -210,10 +210,10 @@ private theorem op4_meta {input : Ptr} {s s' : SvmState}
             have hOff : IncentiveTarget.cfgOff.toNat = 8 := rfl
             unfold inSpan at hx
             omega)
-      exact ⟨hDL.symm.trans hreq_19, hWr ▸ hreq_21, hMg.symm.trans hreq_20, hWO,
+      exact ⟨hDL.symm.trans hreq_22, hWr ▸ hreq_24, hMg.symm.trans hreq_23, hWO,
         hMagKept, hCfgKept⟩
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, target, hparse, hcursor, hcursor_1,
-      hcursor_2, ?_, hreq_2, hreq_3, hreq_4, hreq_9, hreq_7, hreq_5,
+      hcursor_2, ?_, hreq_3, hreq_4, hreq_5, hreq_11, hreq_9, hreq_6,
       fun ⟨validCfg, validApplied, _, _, _, _⟩ _ _ =>
         ⟨fun h0 => absurd h0 hc, fun h1 => absurd h1 hc_1,
           fun _ => by close_writes_only hframe⟩⟩

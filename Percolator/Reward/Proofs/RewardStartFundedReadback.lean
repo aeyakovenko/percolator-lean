@@ -153,7 +153,8 @@ theorem startEpoch_funded_credit_fwd {c : Chain} {rewPid percProg cfgKey epKey d
       hVbLo, hVbHi, hPosScale⟩ :=
     startEpoch_funded_credit_run S hLkCfg hLkEp hLkDex hLkMkt hLkDv hLkQv
       hCfgOwn hCfgSz hCfgMag hCfgProg hCfgDex hCfgMkt hCfgMint hCfgQv hAct0 hMin1
-      hRollNw hGeMin hTotNe1 hRLo hRHi hEpNw hSlotNw hEpOwn hEpSz hEpMag hDexEx
+      hRollNw hGeMin hTotNe1 hRLo hRHi hEpNw hSlotNw hEpOwn
+      (hLive epKey (by simp [metaIsWritable, startEpochMetas]) ep0 hLkEp) hEpSz hEpMag hDexEx
       hMktOwn hMktSz hMktEx hMktMag hMktDex hMktId hMktRec hMktAvail hAvailPos hMktStat
       hMintOwn hDvEx hQvOwn hQvSz hQvEx hQvAuth hQvNw hPda
   have hA0 : S.slots.acct ⟨0, by omega⟩ = cfg0 := AgaveAuto.acctOrEmpty_eq_of_lookup hLkCfg

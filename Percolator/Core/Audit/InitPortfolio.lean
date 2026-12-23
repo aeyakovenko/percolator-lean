@@ -31,7 +31,7 @@ def NeverOverwrites : Prop := ∀ d : Call, d.ok → (portfolioRec d.c d.pfl.key
 /-- 2. The result is an empty portfolio of this dex and this owner, and nothing else: no money, no margin, no matcher
     that may trade for you, no position. Every byte is zero except the magic (0 to 3), the dex and the owner (24 to
     87). -/
-def ExactlyAnEmptyPortfolio : Prop := ∀ d : Call, d.ok → d.funded →
+def ExactlyAnEmptyPortfolio : Prop := ∀ d : Call, d.ok →
   IsPortfolio d.after d.pid d.dex.key d.pfl.key ∧
   portfolioRec d.after d.pfl.key = { PortfolioHeader.readBytes ByteArray.empty with
     magic := MAGIC_PORTFOLIO, dex := d.dex.key, owner := d.owner.key } ∧
@@ -53,10 +53,10 @@ def NothingElseChanges : Prop := ∀ d : Call, d.ok →
 /-- 6. A refused call changes nothing. -/
 def RefusalChangesNothing : Prop := ∀ d : Call, ¬ d.ok → d.after.accts = d.c.accts
 
-/-- 7. It always works: with a dex of this program, an unused writable account of the right size, and an owner who
-    signs and is neither of the other two accounts. Nobody else has to agree. -/
+/-- 7. It always works: with a dex of this program, an unused writable account of the right size, both with lamports,
+    and an owner who signs and is neither of the other two accounts. Nobody else has to agree. -/
 def InitWorks : Prop := ∀ d : Call,
-  IsDex d.c d.pid d.dex.key →
+  IsDex d.c d.pid d.dex.key → (d.c.acctOrEmpty d.dex.key).lamports ≠ 0 → d.funded →
   (d.c.acctOrEmpty d.pfl.key).owner = d.pid → (d.c.acctOrEmpty d.pfl.key).data.size = PflOff.size.toNat →
   (portfolioRec d.c d.pfl.key).magic = 0 → metaIsWritable d.metas d.pfl.key = true →
   d.owner.key ∈ d.sg → d.owner.key ≠ d.dex.key → d.owner.key ≠ d.pfl.key → d.ok

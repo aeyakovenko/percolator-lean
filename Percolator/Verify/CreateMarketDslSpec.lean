@@ -192,6 +192,9 @@ private theorem dexSpec_check_ok {ι : Type} {l : Nat} (i : ι)
         let _ ← (do
           let bO ← pubkeyEq (cur.slot i).ownerPtr cur.pid
           SolanaM.require bO Err.illegalOwner)
+        let _ ← (do
+          let lam ← AccountView.lamports (cur.slot i)
+          SolanaM.require (lam != 0) Err.accountNotRentExempt)
         let szR ← AccountView.dataLen (cur.slot i)
         let _ ← SolanaM.require (szR >= Dex.size) Err.invalidAccountData
         let _ ← SolanaM.pure ()
@@ -199,7 +202,8 @@ private theorem dexSpec_check_ok {ι : Type} {l : Nat} (i : ι)
         SolanaM.require (tg == MAGIC_DEX) PErr.invalidMagic) s := by
     unfold AccountSpec.check adminDexSpec
     simp only [show Dex.size > 0 by decide, ↓reduceIte, Bool.false_eq_true, Bind.bind, Query.bind,
-      Query.check, Query.writable, Query.same, Query.Key.ptr, Query.size, Query.tag, Query.pure,
+      Query.requireLamports, Query.lamports, AccountView.lamports, Query.check, Query.writable, Query.same,
+        Query.Key.ptr, Query.size, Query.tag, Query.pure,
       Pure.pure, AccountView.isWritable, AccountView.dataLen, rawLoadU8, rawLoadU64, loadU32,
       rawLoadU32, SolanaM.bind, SolanaM.pure]
   rw [hUnf] at h
@@ -212,6 +216,10 @@ private theorem dexSpec_check_ok {ι : Type} {l : Nat} (i : ι)
   rw [hBO, hS3a] at h3
   obtain ⟨hOOk, hS3⟩ := scalar_req_last_ok h3
   rw [hS3] at h
+  obtain ⟨_, sL, hL, h⟩ := (bind_ok_iff ..).mp h
+  obtain ⟨_, _, hLam, hL⟩ := (bind_ok_iff ..).mp hL
+  cases hLam
+  rw [(scalar_req_last_ok hL).2] at h
   obtain ⟨szR, s4a, hSz, h⟩ := (bind_ok_iff ..).mp h
   simp only [AccountView.dataLen, rawLoadU64, SvmStep.ok.injEq] at hSz
   rw [← hSz.1, ← hSz.2] at h

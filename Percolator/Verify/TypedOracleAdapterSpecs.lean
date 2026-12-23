@@ -259,6 +259,7 @@ theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
     have hSM : sM = s := by
       unfold AccountSpec.check at hM
       simp only [show Market.size > 0 by decide, ↓reduceIte, Bool.false_eq_true, Bind.bind, Query.bind,
+        OwnerReq.needsLamports, Query.requireLamports, Query.lamports, AccountView.lamports,
         Query.check, Query.writable, Query.same, Query.Key.ptr, Query.size, Query.tag, Query.pure,
         Pure.pure, AccountView.isWritable, AccountView.dataLen, rawLoadU8, rawLoadU64, loadU32,
         rawLoadU32, SolanaM.bind, SolanaM.pure] at hM
@@ -276,17 +277,9 @@ theorem core_op4_oracle_auth_and_clamp (input : Ptr) (s s' : SvmState)
           rw [hReqO] at hM
           obtain ⟨_, hS3⟩ := InitDexDslSpec.scalar_req_last_ok hReqO
           rw [hS3] at hM
-          dsimp only at hM
-          cases hReqSz : SolanaM.require
-              (decide (s.readU64 (slot2 mkt oracleAuth 0 + ABI.accDataLenOffset) ≥ Market.size))
-              Err.invalidAccountData s with
-          | err _ _ => simp [hReqSz] at hM
-          | ok _ s4 =>
-            rw [hReqSz] at hM
-            obtain ⟨_, hS4⟩ := InitDexDslSpec.scalar_req_last_ok hReqSz
-            rw [hS4] at hM
-            dsimp only at hM
-            exact (InitDexDslSpec.scalar_req_last_ok hM).2
+          obtain ⟨_, hM⟩ := SvmPeel.bind_require_ok hM
+          obtain ⟨_, hM⟩ := SvmPeel.bind_require_ok hM
+          exact (InitDexDslSpec.scalar_req_last_ok hM).2
     rw [hSM] at hS
     have hSS : sS = s ∧ s.readU8 (oracleAuth + ABI.accIsSignerOffset) ≠ 0 := by
       unfold AccountSpec.check at hS

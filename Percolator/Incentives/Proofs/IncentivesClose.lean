@@ -274,7 +274,7 @@ private theorem closeApp_extra {input : Ptr} {s s' : SvmState}
   simp only [bind_assoc] at h
   svm_symexec h
   exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, applied, dest, _, hparse, hcursor, hcursor_1, hcursor_2,
-    hreq_3, hreq_8, hreq_10, by simpa [SvmState.readU8, u64_add_0] using hreq_6,
+    hreq_4, hreq_10, hreq_12, by simpa [SvmState.readU8, u64_add_0] using hreq_7,
     Nat.le_trans hframe.spLe hHi, fun valid => by close_writes_only hframe, h⟩
 
 theorem op7_closeAppliedProposal_proved : Op7CloseAppliedProposal := by
@@ -516,9 +516,9 @@ private theorem veto_extra {input : Ptr} {s s' : SvmState}
   rotate_left 3
   cases h
   · exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, s₁, hparse, hcursor, hcursor_1, hF₁,
-      hreq_2, hreq_4, hreq_6, fun _ validCfg => by close_writes_only hframe, fun hne => absurd hc hne⟩
+      hreq_3, hreq_5, hreq_7, fun _ validCfg => by close_writes_only hframe, fun hne => absurd hc hne⟩
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, s₁, hparse, hcursor, hcursor_1, hF₁,
-      hreq_2, hreq_4, hreq_6, fun h2 _ => absurd h2 hc, fun _ => ⟨hreq_12, hreq_14, fun validCfg validTarget => ?_⟩⟩
+      hreq_3, hreq_5, hreq_7, fun h2 _ => absurd h2 hc, fun _ => ⟨hreq_14, hreq_16, fun validCfg validTarget => ?_⟩⟩
     have hc2 : (IncentiveConfig.read s₂ (AccountView.dataPtr v.2.1)).weightReserve =
         (IncentiveConfig.read s (AccountView.dataPtr v.2.1)).weightReserve := by svm_struct_update
     have ht2 : IncentiveTarget.read s₂ (AccountView.dataPtr target) =
@@ -537,7 +537,7 @@ private theorem veto_extra {input : Ptr} {s s' : SvmState}
     rw [MathAuto.toNat_sub_eq hsub_1] at hadd
     exact ⟨hsub_1, hadd⟩
   · refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, origProp, target, s₁, hparse, hcursor, hcursor_1, hF₁,
-      hreq_2, hreq_4, hreq_6, fun h2 _ => absurd h2 hc, fun _ => ⟨hreq_12, hreq_14, fun validCfg validTarget => ?_⟩⟩
+      hreq_3, hreq_5, hreq_7, fun h2 _ => absurd h2 hc, fun _ => ⟨hreq_14, hreq_16, fun validCfg validTarget => ?_⟩⟩
     have hc1 : (IncentiveConfig.read s₁ (AccountView.dataPtr v.2.1)).weightReserve =
         (IncentiveConfig.read s (AccountView.dataPtr v.2.1)).weightReserve := by svm_struct_update
     have ht1 : IncentiveTarget.read s₁ (AccountView.dataPtr target) =

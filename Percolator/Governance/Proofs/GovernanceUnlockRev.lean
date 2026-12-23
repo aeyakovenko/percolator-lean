@@ -138,13 +138,13 @@ private theorem unlockPrefix_sym (input : Ptr) (s mid : SvmState)
     rw [hs₂]
     exact hClk
   have hRMag : s.readU32 (AccountView.dataPtr realm) = GOV_REALM_MAGIC := by
-    simpa [UInt64.add_zero] using hreq_3
+    simpa [UInt64.add_zero] using hreq_4
   have hEMag : s.readU32 (AccountView.dataPtr escrow) = GOV_ESCROW_MAGIC := by
-    simpa [UInt64.add_zero] using hreq_6
+    simpa [UInt64.add_zero] using hreq_8
   refine ⟨_, _, _, _, _, _, _, _, _, _, _, hparse, hreq.1, hreq.2,
     hcursor, hcursor_1, hcursor_2, hcursor_3, hcursor_4, hcursor_5, hcursor_6,
-    hreq_1, hreq_2, hRMag, hreq_4, hreq_5, hEMag, hreq_7, hreq_8, htokProg,
-    hkey, hkey_1, hkey_2, hkey_3, hreq_11, hreq_14, hreq_15, hsub, rfl,
+    hreq_1, hreq_3, hRMag, hreq_5, hreq_7, hEMag, hreq_9, hreq_10, htokProg,
+    hkey, hkey_1, hkey_2, hkey_3, hreq_13, hreq_16, hreq_17, hsub, rfl,
     hMidMeta.1, hMidMeta.2.1, hMidMeta.2.2.1, hMidMeta.2.2.2,
     fun x hx hNW => hframe.mem x (by
       intro hOr

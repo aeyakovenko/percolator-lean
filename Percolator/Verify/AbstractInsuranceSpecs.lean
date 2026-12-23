@@ -703,7 +703,7 @@ private theorem rawPk (s : SvmState) (b : Ptr) (n : Nat) (o : UInt64) (h : o.toN
 
 private def rawInputs {ι : Type} (p : Query.Cursor ι) (s : SvmState) : Query.Inputs ι where
   key i := accKey s (p.slot i)
-  acct i := ⟨accKey s (p.slot i), accOwner s (p.slot i), 0,
+  acct i := ⟨accKey s (p.slot i), accOwner s (p.slot i), s.readU64 (p.slot i + ABI.accLamportsOffset),
     rawMem s (AccountView.dataPtr (p.slot i)) (s.readU64 (p.slot i + ABI.accDataLenOffset)).toNat, false⟩
   writable i := s.readU8 (p.slot i + ABI.accIsWritableOffset) != 0
   signer i := s.readU8 (p.slot i + ABI.accIsSignerOffset) != 0
@@ -732,7 +732,8 @@ private theorem rawDecodes {ι : Type} {l : Nat} (p : Query.Cursor ι) (s : SvmS
       omega)).symm,
     fun o ho => congrArg (SvmStep.ok · s) (rawU64 s _ _ o (by
       dsimp only [rawInputs] at ho
-      rwa [rawMem_size] at ho)).symm⟩
+      rwa [rawMem_size] at ho)).symm,
+    fun _ => rfl⟩
   intro k hk
   cases k with
   | program => rfl

@@ -18,6 +18,7 @@ import Percolator.PercolatorVault
 import Percolator.Vault.Impl.VaultDsl
 import Percolator.Vault.Impl.VaultGuardsDsl
 import Percolator.Vault.Proofs.VaultDslEq
+import Percolator.Vault.Proofs.SetVaultMatcher
 import Percolator.EwmaOracle
 import Percolator.Oracle.Impl.EwmaDsl
 import Percolator.GovernanceModule

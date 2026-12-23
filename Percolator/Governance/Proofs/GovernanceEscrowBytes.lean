@@ -553,7 +553,7 @@ theorem escrowBytesOnlyOwnerOrVoteLock_proved : EscrowBytesOnlyOwnerOrVoteLock :
         have hNeP : k ≠ prop.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.1
+          have hS := hG.2.2.2.1
           simp [Chain.acctOrEmpty, hOld, hSz] at hS
           exact absurd hS (by decide)
         have hFr := (finalize_step_frame hB hPos hOp hOk).2 k hNeP
@@ -630,13 +630,13 @@ theorem escrowBytesOnlyOwnerOrVoteLock_proved : EscrowBytesOnlyOwnerOrVoteLock :
         have hNe0 : k ≠ vetoProp.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.1
+          have hS := hG.2.2.2.2.1
           simp [Chain.acctOrEmpty, hOld, hSz] at hS
           exact absurd hS (by decide)
         have hNe1 : k ≠ origProp.key := by
           intro hEq
           subst hEq
-          have hS := hG.2.2.2.2.2.2.1
+          have hS := hG.2.2.2.2.2.2.2.2.1
           simp [Chain.acctOrEmpty, hOld, hSz] at hS
           exact absurd hS (by decide)
         have hFr := (veto_step_frame hB hPos hOp hOk).2.2 k hNe0 hNe1

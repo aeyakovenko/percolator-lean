@@ -31,7 +31,7 @@
 ## 1. What a Human Auditor Actually Has to Read
 
 Assuming trust in the Lean 4 kernel and the pinned `lean-svm` runtime model
-(`82b05a6123e7655fecdeae77a544747364f3cfad`), the audit surface is the on-chain source plus the statements of
+(`25e031de0386a6c19471f55d4e9c154818624db0`), the audit surface is the on-chain source plus the statements of
 the theorems below.
 
 | Step | Files | LOC | What to check |
@@ -41,7 +41,7 @@ the theorems below.
 | **C. Compiled Core promises** | [`PromiseCoreOutageWindDown`](Percolator/Verify/PromiseCoreOutageWindDown.lean), [`PromiseCoreLiqAndAdl`](Percolator/Verify/PromiseCoreLiqAndAdl.lean), [`PromiseCoreMultiDex`](Percolator/Verify/PromiseCoreMultiDex.lean), [`PromiseCoreCompiledBridge`](Percolator/Verify/PromiseCoreCompiledBridge.lean) | `1,048` | Statements about the real handlers, each marked compiled, arithmetic or model in its docstring. |
 | **D. Handler and kernel specs** | `AbstractSimpleSpecs`, `AbstractVaultSpecs*`, `AbstractTradeAndLiqSpecs`, `AbstractKernelSpecs*` | `4,936` | Per-handler and per-kernel backward specs (§3, §4). |
 | **E. Chain composition** | [`TypedChainComposition`](Percolator/Verify/TypedChainComposition.lean), `PromiseCoreWaveHandlers*` (`8` files), [`PromiseCoreMktInsLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean) | `859` + `6,309` + `421` | [`TypedWorld`](Percolator/Verify/TypedChainComposition.lean#L259) (the assumption record), [`WaveHandlers`](Percolator/Verify/TypedChainComposition.lean#L385) (the per-handler interface), its proof [`core_wave_handlers`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean#L1420), the 21-opcode field frames (`#139`, `#178` / `#182`), [`core_dispatch_mktInsStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L218), [`core_dispatch_mktBufStepLaw`](Percolator/Verify/PromiseCoreMktInsLaw.lean#L221), and the trace theorems. |
-| **F. Certified ELF leaf** | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean), [`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/82b05a6123e7655fecdeae77a544747364f3cfad/LeanSVM/Verify/CheckedDispatch.lean) | `191` + `397` SDK | What a certified `percolator.so` would imply (§6). |
+| **F. Certified ELF leaf** | [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean), [`CheckedDispatch`](https://github.com/aeyakovenko/lean-svm/blob/25e031de0386a6c19471f55d4e9c154818624db0/LeanSVM/Verify/CheckedDispatch.lean) | `191` + `397` SDK | What a certified `percolator.so` would imply (§6). |
 | **G. Runtime model** | pinned `lean-svm` | — | Trusted. |
 
 The ten companion programs are outside the Core's trust base: Core holds no companion key. Their specs are
@@ -286,12 +286,12 @@ kernels in source.
   handler-success theorems for the 21 live handlers. Eight handlers have a single-transaction forward theorem on
   compiled `dispatch`, each under the stated restriction: `StartWindDown`
   ([`op14_startWindDown_constructive`](Percolator/Verify/RefineWindDown.lean#L111)), `ResolveMarket` only with
-  `totalPosPnl ≠ 0` ([`op16_resolveMarket_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L442)),
+  `totalPosPnl ≠ 0` ([`op16_resolveMarket_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L446)),
   `CloseAccount` ([`op19_closeAccount_constructive`](Percolator/Verify/PromiseCoreWindDownFwd.lean#L54)), `RefreshLeg`
   only in its one-byte form ([`op10_refreshLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L540)),
   `ClearDeadLeg` only on a side with zero open interest
   ([`op13_clearDeadLeg_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L470)), `ClaimResolved` only with
-  `posPnl < totalPosPnl` ([`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L604)),
+  `posPnl < totalPosPnl` ([`op17_claimResolved_constructive`](Percolator/Verify/PromiseCoreCranksFwd.lean#L607)),
   `WithdrawCollateral` only from a portfolio with no active leg on classic SPL Token
   ([`op7_flat_withdraw_exists`](Percolator/Verify/PromiseCoreFlatWithdrawFwd.lean#L606)), and `Trade` only for the
   mode-1 reduce of both settled legs on unreduced sides, partial or full, with the off-mark spread payer closing in full
@@ -319,8 +319,8 @@ kernels in source.
 | **7** | `handleWithdrawCollateral` | [`handleWithdrawCollateral`](Percolator/Core/VaultOps.lean#L54) | [`handleWithdrawCollateral_spec`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1823) | [`withdrawCollateral_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L249), [`compiled_withdraw_guards_match_model`](Percolator/Verify/PromiseCoreFlatExit.lean#L144) |
 | **8** | `handleDepositInsurance` | [`handleDepositInsurance`](Percolator/Core/VaultOps.lean#L68) | [`handleDepositInsurance_gen_noWrap`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1393) | — |
 | **9** | `handleWithdrawInsurance` | [`handleWithdrawInsurance`](Percolator/Core/VaultOps.lean#L76) | [`handleWithdrawInsurance_gen`](Percolator/Verify/AbstractVaultSpecsCollateral.lean#L1397) | — |
-| **10** | `handleRefreshLegDsl` | [`handleRefreshLegDsl`](Percolator/Core/Impl/TradeDsl.lean#L155) | [`handleRefreshLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L905) (through [`handleRefreshLegDsl_iff_old`](Percolator/Verify/TypedRefreshDslBridge.lean#L1617)) | — |
-| **11** | `handleTradeDsl` | [`handleTradeDsl`](Percolator/Core/Impl/TradeDsl.lean#L233) | [`handleTrade_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L371) (through [`handleTradeDsl_iff_old`](Percolator/Verify/TypedTradeDslBridge.lean#L317)) | [`trade_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L224) |
+| **10** | `handleRefreshLegDsl` | [`handleRefreshLegDsl`](Percolator/Core/Impl/TradeDsl.lean#L155) | [`handleRefreshLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L905) (through [`handleRefreshLegDsl_iff_old`](Percolator/Verify/TypedRefreshDslBridge.lean#L1643)) | — |
+| **11** | `handleTradeDsl` | [`handleTradeDsl`](Percolator/Core/Impl/TradeDsl.lean#L233) | [`handleTrade_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L371) (through [`handleTradeDsl_iff_old`](Percolator/Verify/TypedTradeDslBridge.lean#L323)) | [`trade_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L224) |
 | **12** | `handleLiquidate` | [`handleLiquidate`](Percolator/Core/TradeAndLiqOps.lean#L41) | [`handleLiquidate_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L732) | [`liquidate_summary`](Percolator/Verify/PromiseCoreCompiledBridge.lean#L272), [`healthy_position_immune_to_liquidation`](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L109) |
 | **13** | `handleClearDeadLeg` | [`handleClearDeadLeg`](Percolator/Core/TradeAndLiqOps.lean#L44) | [`handleClearDeadLeg_spec`](Percolator/Verify/AbstractTradeAndLiqSpecs.lean#L959) | — |
 | **14** | `handleStartWindDown` | [`handleStartWindDown`](Percolator/Core/SimpleOps.lean#L86) | [`handleStartWindDown_spec`](Percolator/Verify/AbstractSimpleSpecs.lean#L428) | [`compiled_startWindDown_needs_stale_oracle`](Percolator/Verify/PromiseCoreOutageWindDown.lean#L247) |
@@ -432,7 +432,7 @@ are `Core`, `PercolatorVault`, `InsuranceModule`, `RewardModule`, `GovernanceMod
   `CursorRuntimeInput` and the per-input source-level obligations `CursorSourceObligations`). (`FullReplayCertificate` is the direct-ABI variant used by `EvilMatcher`, with its own input
   and runtime premises.)
 
-**The Core leaf** [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean) pins `percolator.so` at `133,512` bytes and proves, for any
+**The Core leaf** [`TypedCertifiedCore`](Percolator/Verify/TypedCertifiedCore.lean) pins `percolator.so` at `134,752` bytes and proves, for any
 `art : CheckedArtifact expectedElfSize expectedSha256Hex` and per-input `CheckedCursorRuntimeObligations`:
 
 | Theorem | Says |

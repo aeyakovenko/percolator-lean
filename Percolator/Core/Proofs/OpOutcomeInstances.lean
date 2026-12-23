@@ -175,7 +175,7 @@ theorem startWindDown_passes_iff_state (t : OpTx 1 IxOp.startWindDown (distinct 
     t.Passes ↔
       let x := t.inputs
       let m := Market.readBytes (x.acct 0).data
-      x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧
+      x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧ (x.acct 0).lamports ≠ 0 ∧
       UInt64.ofNat (x.acct 0).data.size = Market.size ∧ m.magic = MAGIC_MARKET ∧
       m.status = STATUS_ACTIVE ∧ m.lastOracleSlot.toNat + m.maxStaleness.toNat < t.c.slot.toNat := by
   have hIx : 1 ≤ t.inputs.ix.size := t.pos
@@ -183,12 +183,12 @@ theorem startWindDown_passes_iff_state (t : OpTx 1 IxOp.startWindDown (distinct 
   refine (Percolator.Verify.WindDown.updateEv_enabled startWindDown_safe
     (resolvedSlotIdx (distinct 1) t.ms t.setup.lenLe) t.c.slot).trans ⟨?_, ?_⟩
   · rintro ⟨fs, ev, hEv⟩
-    obtain ⟨_, wr, own, size, magic, status, stale, _⟩ :=
+    obtain ⟨_, wr, own, live, size, magic, status, stale, _⟩ :=
       (Percolator.Verify.WindDown.allowed ..).mp hEv
-    exact ⟨wr, own, size, magic, status, stale⟩
-  · rintro ⟨wr, own, size, magic, status, stale⟩
+    exact ⟨wr, own, live, size, magic, status, stale⟩
+  · rintro ⟨wr, own, live, size, magic, status, stale⟩
     exact ⟨_, _, (Percolator.Verify.WindDown.allowed t.inputs t.c.slot _ _).mpr
-      ⟨hIx, wr, own, size, magic, status, stale, rfl, rfl⟩⟩
+      ⟨hIx, wr, own, live, size, magic, status, stale, rfl, rfl⟩⟩
 
 /-! ### 5. Non-Vacuity Witnesses -/
 

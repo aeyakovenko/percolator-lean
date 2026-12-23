@@ -809,8 +809,8 @@ theorem startEpoch_extract_slots {c : Chain} {pid : Pubkey} {ms : List TxAccMeta
   have hAv0 := startEpoch_availMkt_zero S hAcc hRun
   obtain ⟨rfl, rfl⟩ := hAvail0 hAv0
   have hT := hAcc.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
-  exact ⟨hLenMs, hT.1, hT.2.1, hT.2.2.2.1, hT.2.2.2.2.1, hT.2.2.2.2.2.2.1,
-    hT.2.2.2.2.2.2.2.1, hT.2.2.2.2.2.2.2.2.1, hBind, hLen, hOwner, hAv0, hTailRun, hPotSpec⟩
+  exact ⟨hLenMs, hT.1, hT.2.1, hT.2.2.2.1, hT.2.2.2.2.1, hT.2.2.2.2.2.2.2.1,
+    hT.2.2.2.2.2.2.2.2.1, hT.2.2.2.2.2.2.2.2.2.1, hBind, hLen, hOwner, hAv0, hTailRun, hPotSpec⟩
 
 theorem startEpochConservesPotAndClearsTerminal_proved : StartEpochConservesPotAndClearsTerminal := by
   intro c pid ms sg ix S hLive hPos hOp hOk
@@ -1060,7 +1060,7 @@ theorem startEpochRejectsActiveEpoch_proved : StartEpochRejectsActiveEpoch := by
     change 360 + 8 ≤ (c.acctOrEmpty cfg.key).data.size
     omega
   exact hNe ((f0.readU64 360 h360).symm.trans
-    hAcc.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
+    hAcc.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1)
 
 private abbrev dustCfg0 : ChainAcct := mkRewardCfgAcct 0 0 500 0 1_000 1_000_000 7
 private abbrev dustCfg100 : ChainAcct := mkRewardCfgAcct 0 100 500 0 1_000 1_000_000 7
@@ -1213,6 +1213,9 @@ private theorem startEpochDust_ok :
       f1.owned (by
         rw [hAc1]
         rfl),
+      by
+        rw [f1.lamports, hAc1]
+        decide,
       by
         rw [f1.dataLen, hSz1]
         rfl,

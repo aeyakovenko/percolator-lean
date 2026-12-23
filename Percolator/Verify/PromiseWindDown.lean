@@ -19,7 +19,7 @@ private theorem age (now last limit : UInt64) :
 
 theorem allowed (x : Inputs (Fin 1)) (slot : UInt64) (fs : Contract.Words) (ev : DeclEvent) :
     startWindDownHandler.toUpdateEv.eval x slot = .ok (fs, ev) ↔
-      1 ≤ x.ix.size ∧ x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧
+      1 ≤ x.ix.size ∧ x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧ (x.acct 0).lamports ≠ 0 ∧
       UInt64.ofNat (x.acct 0).data.size = Market.size ∧
       (Market.readBytes (x.acct 0).data).magic = MAGIC_MARKET ∧
       (Market.readBytes (x.acct 0).data).status = STATUS_ACTIVE ∧
@@ -39,9 +39,9 @@ theorem allowed (x : Inputs (Fin 1)) (slot : UInt64) (fs : Contract.Words) (ev :
     obtain ⟨rfl, rfl, rfl⟩ := Prod.mk.inj hTup
     obtain ⟨hAge, hw0'⟩ := hComp
     subst hw0'
-    exact ⟨hIx, hSat.writable rfl, hSat.owner, hSz, hSat.tag 0 MAGIC_MARKET rfl, hSt,
+    exact ⟨hIx, hSat.writable rfl, hSat.owner, hSat.lamports rfl, hSz, hSat.tag 0 MAGIC_MARKET rfl, hSt,
       (age slot _ _).mp hAge, rfl, rfl⟩
-  · rintro ⟨hIx, hWr, hOwn, hSz, hMag, hSt, hAge, rfl, rfl⟩
+  · rintro ⟨hIx, hWr, hOwn, hLam, hSz, hMag, hSt, hAge, rfl, rfl⟩
     refine ⟨hIx, (byteArrayReadU64 (x.acct 0).data 0,
       byteArrayReadU64 (x.acct 0).data Market.lastOracleSlotOff.toNat,
       byteArrayReadU64 (x.acct 0).data Market.maxStalenessOff.toNat), ⟨⟨?_, fun _ => trivial⟩, ?_⟩, _, ?_, rfl, rfl⟩
@@ -56,7 +56,8 @@ theorem allowed (x : Inputs (Fin 1)) (slot : UInt64) (fs : Contract.Words) (ev :
           tag      := fun off exp h => by
             simp only [marketSpec, Option.some.injEq, Prod.mk.injEq] at h
             rcases h with ⟨rfl, rfl⟩
-            exact hMag }
+            exact hMag
+          lamports := fun _ => hLam }
     · svm_query_ok [Market.magicOff]
       exact ⟨trivial, hSz, hSt, rfl⟩
     · svm_query_ok [Scalar.eval_ok_require]
@@ -262,7 +263,7 @@ theorem permissionless (ix : ByteArray) (hIx : 0 < ix.size)
       change (c.acctOrEmpty k).owner = pid ∧ _
       simp only [args, inputs, scope, List.getElem_cons_zero, lookup, owner, size, UInt64.ofNat_toNat,
         magic, active, stale]
-      exact ⟨trivial, trivial, trivial, trivial, trivial, trivial, trivial⟩⟩
+      exact ⟨trivial, live, trivial, trivial, trivial, trivial, trivial, trivial⟩⟩
   refine ⟨(updateEv_enabled layout _ _).mpr ⟨_, _, run⟩, ?_⟩
   unfold contract VerifiedHandlerEv.model UpdateEv.model UpdateEv.evalWords
   rw [run]

@@ -881,6 +881,9 @@ theorem submitBid_peel_prefix {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
   obtain ⟨_, hRun⟩ := peelPkEq hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hL, hRun⟩
   cases hL
+  obtain ⟨_, hRun⟩ := peelReq hRun
+  rcases (bind_ok_iff ..).mp hRun with ⟨_, _, hL, hRun⟩
+  cases hL
   obtain ⟨hDL2B, hRun⟩ := peelReq hRun
   rcases (bind_ok_iff ..).mp hRun with ⟨epIdR, _, hLdEpId, hRun⟩
   cases hLdEpId

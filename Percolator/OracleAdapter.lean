@@ -518,6 +518,7 @@ def getClockSlotAndTs : SolanaM (UInt64 × UInt64) := do
     SolanaM.require (qFeedType <= FEED_SWITCHBOARD) OErr.badFeedFormat
     let qFeed ← AccountView.nextCursor feed
     SolanaM.require ((← rawLoadU8 qFeed) == ABI.nonDupMarker) PErr.aliasedAccounts
+    SolanaM.require ((← AccountView.lamports qFeed) != 0) Err.accountNotRentExempt
     pubkeyCopy (aData + AdpOff.quoteFeed)      (AccountView.keyPtr qFeed)
     pubkeyCopy (aData + AdpOff.quoteFeedOwner) (AccountView.ownerPtr qFeed)
     flags := flags ||| FLAG_HAS_QUOTE
@@ -801,6 +802,7 @@ macro "flatten_guards " "at " h:ident : tactic =>
       Percolator.Oracle.Impl.crankGuards, Percolator.Oracle.Impl.run_bind, Percolator.Oracle.Impl.run_pure,
       Percolator.Oracle.Impl.run_check, Percolator.Oracle.Impl.run_same, Percolator.Oracle.Impl.run_signer,
       Percolator.Oracle.Impl.run_writable, Percolator.Oracle.Impl.run_size, Percolator.Oracle.Impl.run_tag,
+      Percolator.Oracle.Impl.run_lamports,
       Percolator.Oracle.Impl.run_byte, Percolator.Oracle.Impl.run_word, Percolator.Oracle.Impl.run_argByteAt,
       Percolator.Oracle.Impl.run_argAt, LeanSVM.Verify.Query.Key.ptr,
       (Percolator.Oracle.Impl.adapterSlots_eval _ _ _ _ _).1,

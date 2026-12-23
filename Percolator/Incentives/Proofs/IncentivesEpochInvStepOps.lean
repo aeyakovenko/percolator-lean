@@ -104,7 +104,7 @@ private theorem op1_meta {input : Ptr} {s s' : SvmState}
   svm_symexec h
   exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, hparse, hcursor, hcursor_1,
     UInt64.le_iff_toNat_le.mp hreq.1, UInt64.le_iff_toNat_le.mp hreq.2,
-    hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6, hreq_8, hreq_9, hreq_7, hreq_12,
+    hreq_1, hreq_3, hreq_4, hreq_5, hreq_7, hreq_8, hreq_10, hreq_12, hreq_9, hreq_15,
     fun valid => by close_writes_only hframe⟩
 
 theorem op1_epoch_inv_spec {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}

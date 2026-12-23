@@ -841,6 +841,14 @@ private theorem bid60_ok_good :
     exact (serializeTx_progId_eq bidChain60 submitBidMetasAbi [rewBidderKey] (submitBidIx 300) rewPid
       S.bounds).symm
   rw [hPreStep (hPkEqOk hOwn2), hPreStep (hReqT rfl)]
+  have hLam2 : AccountView.lamports (S.slots.slotPtr 2) sSlot = .ok (S.slots.acct ⟨2, by decide⟩).lamports sSlot := by
+    change SvmStep.ok (sSlot.readU64 _) _ = _
+    have h72 : (S.slots.slotPtr 2 + ABI.accLamportsOffset).toNat = (S.slots.slotPtr 2).toNat + 72 :=
+      u64_add_ofNat_toNat_noWrap (a := S.slots.slotPtr 2) (k := 72) (by omega)
+    rw [hSlU64 (by omega) (by omega), f2.lamports]
+  rw [hPreStep hLam2, hPreStep (hReqT (by
+    rw [hAc2]
+    decide))]
   have hDL2 : AccountView.dataLen (S.slots.slotPtr 2) sSlot = .ok 120 sSlot := by
     change SvmStep.ok (sSlot.readU64 _) _ = _
     have h80 : (S.slots.slotPtr 2 + ABI.accDataLenOffset).toNat = (S.slots.slotPtr 2).toNat + 80 :=

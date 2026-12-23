@@ -210,6 +210,7 @@ def aInitFastPre (input : Ptr) : SolanaM (Ptr × Ptr × Ptr × Ptr × UInt64) :=
   SolanaM.require (← AccountView.isSigner ctx) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isWritable ctx) Err.invalidAccountData
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx) progId) Err.illegalOwner
+  SolanaM.require ((← AccountView.lamports ctx) != 0) Err.accountNotRentExempt
   SolanaM.require ((← AccountView.dataLen ctx) == AmmOff.size) Err.invalidAccountData
   SolanaM.require ((← loadU32 (AccountView.dataPtr ctx) 0) == 0) Err.accountAlreadyInitialized
   SolanaM.require (!(← ammPubkeyIsZero (AccountView.keyPtr lpPflAcc))) PErr.invalidParams
@@ -347,6 +348,7 @@ private theorem init_chunk1_eq {β : Type} {input ctx : Ptr} {s : SvmState}
       SolanaM.require (← AccountView.isSigner ctx') Err.missingRequiredSignature
       SolanaM.require (← AccountView.isWritable ctx') Err.invalidAccountData
       SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx') progId) Err.illegalOwner
+      SolanaM.require ((← AccountView.lamports ctx') != 0) Err.accountNotRentExempt
       SolanaM.require ((← AccountView.dataLen ctx') == AmmOff.size) Err.invalidAccountData
       k1 n ctx' ix progId lpPflAcc percProg feed0) s =
     ((do
@@ -361,6 +363,7 @@ private theorem init_chunk1_eq {β : Type} {input ctx : Ptr} {s : SvmState}
       SolanaM.require (← AccountView.isSigner ctx') Err.missingRequiredSignature
       SolanaM.require (← AccountView.isWritable ctx') Err.invalidAccountData
       SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx') progId) Err.illegalOwner
+      SolanaM.require ((← AccountView.lamports ctx') != 0) Err.accountNotRentExempt
       SolanaM.require ((← AccountView.dataLen ctx') == AmmOff.size) Err.invalidAccountData
       k2 n ctx' ix progId lpPflAcc percProg feed0) >>= g) s := by
   apply bind_assoc_eq
@@ -381,6 +384,8 @@ private theorem init_chunk1_eq {β : Type} {input ctx : Ptr} {s : SvmState}
   refine ro_bind_assoc_eq (isWritable_ro _) fun _ => ?_
   refine ro_bind_assoc_eq (ReadOnly.require _ _) fun _ => ?_
   refine ro_bind_assoc_eq (ReadOnly.pubkeyEq' _ _) fun _ => ?_
+  refine ro_bind_assoc_eq (ReadOnly.require _ _) fun _ => ?_
+  refine ro_bind_assoc_eq (ReadOnly.lamports _) fun _ => ?_
   refine ro_bind_assoc_eq (ReadOnly.require _ _) fun _ => ?_
   refine ro_bind_assoc_eq (ReadOnly.dataLen _) fun _ => ?_
   refine ro_bind_assoc_eq (ReadOnly.require _ _) fun _ => ?_
@@ -998,6 +1003,7 @@ theorem handleInitOracleAmm_eq_fast {input ctx : Ptr} {s : SvmState}
         SolanaM.require (← AccountView.isSigner ctx') Err.missingRequiredSignature
         SolanaM.require (← AccountView.isWritable ctx') Err.invalidAccountData
         SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx') progId) Err.illegalOwner
+        SolanaM.require ((← AccountView.lamports ctx') != 0) Err.accountNotRentExempt
         SolanaM.require ((← AccountView.dataLen ctx') == AmmOff.size) Err.invalidAccountData
         initPart2 n ctx' ix progId lpPflAcc percProg feed0) s := rfl
   have hR : handleInitOracleAmmFast s input s =
@@ -1013,6 +1019,7 @@ theorem handleInitOracleAmm_eq_fast {input ctx : Ptr} {s : SvmState}
         SolanaM.require (← AccountView.isSigner ctx') Err.missingRequiredSignature
         SolanaM.require (← AccountView.isWritable ctx') Err.invalidAccountData
         SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx') progId) Err.illegalOwner
+        SolanaM.require ((← AccountView.lamports ctx') != 0) Err.accountNotRentExempt
         SolanaM.require ((← AccountView.dataLen ctx') == AmmOff.size) Err.invalidAccountData
         initPart2Pre n ctx' ix progId lpPflAcc percProg feed0) >>= aInitFastPost s) s := rfl
   rw [hL, hR]

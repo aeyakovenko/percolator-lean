@@ -324,7 +324,7 @@ theorem reward_op0_foot : HandlerFoot 256 Percolator.RewardModule.handleInitRewa
     omega) hreq_1
   subst e0 ep
   refine own_of_act (k := 256) (sz := Percolator.RewardModule.RewOff.size.toNat) hk nd hreq_11
-    (hreq_12 ▸ Nat.le_refl _) (by omega) h ?_
+    (hreq_13 ▸ Nat.le_refl _) (by omega) h ?_
   unfold LeanSVM.Token2022.checkTokenOr2022ProgWithErr
     LeanSVM.CPI.checkTokenOr2022Prog Percolator.RewardModule.checkInitializedTokAcc
     Percolator.RewardModule.isNativeMint

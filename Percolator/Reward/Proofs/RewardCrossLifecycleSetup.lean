@@ -410,7 +410,7 @@ private theorem cl_step2_post_of {c : Chain}
   let s0 := { serializeTxWithCpi c ms [] startEpochIx rewPid cpi with
     linkedCalleeProgs := [pubkeyToBytes abiVaultPid] }
   have hP := cross_data_props
-  have hPref := startEpoch_linked_prefix (s0 := s0) S hPre rfl
+  have hPref := startEpoch_linked_prefix (s0 := s0) S hPre (startEpoch_epoch_live hLive hPre) rfl
   obtain ⟨sFinal, sPostCpi, prop, hPullRun, hTailOk, hMemProp, hOutProp, hDexVb, hDexTr, hDexOut,
     hMktRew, hDvSpl, hQvOut, hQvSpl, hRoom64, _, hSlotPost⟩ :=
     startEpoch_pull_tail_linked (s0 := s0) S hPre hCoreCpi

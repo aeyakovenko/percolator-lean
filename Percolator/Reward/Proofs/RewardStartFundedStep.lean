@@ -111,14 +111,14 @@ private theorem startEpoch_peel_prefix {c : Chain} {pid cfgKey : Pubkey} {ms : L
   have hSz1 : (c.acctOrEmpty (ms[1]'(by omega)).key).data.size = 112 := by
     have hL : S.slots.sPre.readU64 (S.slots.slotPtr 1 + 80) = EpochOff.size := by
       rw [← hRd64S0]
-      exact hreq_7
+      exact hreq_8
     have hN := congrArg UInt64.toNat (f1.dataLen.symm.trans hL)
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (hLt64 ⟨1, by omega⟩), hAc1] at hN
     exact hN
   have hMag1 : epMagic (c.acctOrEmpty (ms[1]'(by omega)).key).data = 0 := by
     have hM0 : S.slots.sPre.readU32 (dataPtr (S.slots.slotPtr 1) + 0) = 0 := by
       rw [← hRd32S0]
-      simpa [UInt64.add_zero] using hreq_8
+      simpa [UInt64.add_zero] using hreq_9
     have hRd := f1.readU32 0 (by
       rw [hAc1, hSz1]
       decide)
@@ -127,7 +127,7 @@ private theorem startEpoch_peel_prefix {c : Chain} {pid cfgKey : Pubkey} {ms : L
   have hAct0 : rewActiveQuote cfg0.data = 0 := by
     have hA0 : S.slots.sPre.readU64 (dataPtr (S.slots.slotPtr 0) + RewOff.activeQuote) = 0 := by
       rw [← hRd64S0]
-      exact hreq_9
+      exact hreq_10
     have hRd := f0.readU64 RewOff.activeQuote (by
       rw [hAc0, hCfgSz]
       decide)
@@ -137,7 +137,7 @@ private theorem startEpoch_peel_prefix {c : Chain} {pid cfgKey : Pubkey} {ms : L
     have hP : readPubkey S.slots.sPre (keyPtr (S.slots.slotPtr 7)) =
         readPubkey S.slots.sPre (dataPtr (S.slots.slotPtr 0) + RewOff.quoteVault) := by
       rw [← hRdPkS0, ← hRdPkS0]
-      exact hreq_14
+      exact hreq_15
     have hPk7 : readPubkey S.slots.sPre (keyPtr (S.slots.slotPtr 7)) = (ms[7]'(by omega)).key :=
       f7.key.trans hK7Eq
     have hPk0 : readPubkey S.slots.sPre (dataPtr (S.slots.slotPtr 0) + RewOff.quoteVault) =
@@ -151,7 +151,7 @@ private theorem startEpoch_peel_prefix {c : Chain} {pid cfgKey : Pubkey} {ms : L
   have hSz7Ge : 165 ≤ (c.acctOrEmpty (ms[7]'(by omega)).key).data.size := by
     have hL : (165 : UInt64) ≤ S.slots.sPre.readU64 (S.slots.slotPtr 7 + ABI.accDataLenOffset) := by
       rw [← hRd64S0]
-      exact hreq_15
+      exact hreq_16
     rw [f7.dataLen] at hL
     have hLe := UInt64.le_iff_toNat_le.mp hL
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (hLt64 ⟨7, by omega⟩), hAc7] at hLe

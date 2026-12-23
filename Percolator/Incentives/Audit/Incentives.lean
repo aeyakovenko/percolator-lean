@@ -589,7 +589,8 @@ def Op3ClaimEpochForward : Prop :=
     let d0 := c.acctOrEmpty destTok.key
     let payout := k0.epochScore.toNat * p0.epochMintCap.toNat / p0.totalScore.toNat
     LocalTxSetup c ms sg ix pid → IncLive c ms → 1 ≤ ix.size → byteArrayRead ix 0 = 3 →
-    (c.acctOrEmpty cfg.key).owner = pid → (c.acctOrEmpty cfg.key).data.size = 208 → c0.magic = INC_CFG_MAGIC →
+    (c.acctOrEmpty cfg.key).owner = pid → (c.acctOrEmpty cfg.key).lamports ≠ 0 →
+    (c.acctOrEmpty cfg.key).data.size = 208 → c0.magic = INC_CFG_MAGIC →
     (c.acctOrEmpty pool.key).owner = pid → (c.acctOrEmpty pool.key).data.size = 104 →
     p0.magic = INC_POOL_MAGIC → metaIsWritable ms pool.key = true →
     (c.acctOrEmpty chk.key).owner = pid → (c.acctOrEmpty chk.key).data.size = 160 →
@@ -623,7 +624,7 @@ def Op3ClaimEpochForwardFromLedger : Prop :=
     let m0 := c.acctOrEmpty mint.key
     let d0 := c.acctOrEmpty destTok.key
     let payout := k0.epochScore.toNat * p0.epochMintCap.toNat / p0.totalScore.toNat
-    PoolScoreState c pid cfg.key k0.target p0.epoch pool.key chks →
+    PoolScoreState c pid cfg.key k0.target p0.epoch pool.key chks → (c.acctOrEmpty cfg.key).lamports ≠ 0 →
     LocalTxSetup c ms sg ix pid → IncLive c ms → 1 ≤ ix.size → byteArrayRead ix 0 = 3 →
     metaIsWritable ms pool.key = true → metaIsWritable ms chk.key = true →
     (c.acctOrEmpty chk.key).owner = pid → (c.acctOrEmpty chk.key).data.size = 160 →

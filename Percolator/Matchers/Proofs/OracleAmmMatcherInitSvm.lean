@@ -766,6 +766,10 @@ theorem initOracleAmm_svm
       subst hb
       exact decide_eq_true_iff.mp ((pubkeyEq_ok_iff _ _ true s s).mp h6).1.symm
     · cases hR5
+  obtain ⟨vLam, sL, hL, hOk⟩ := step_bind hOk
+  cases hL
+  obtain ⟨_, sRL, hRL, hOk⟩ := step_bind hOk
+  rw [ReadOnly.require _ _ hRL] at hOk
   obtain ⟨vLen, s7, h7, hOk⟩ := step_bind hOk
   cases h7
   obtain ⟨_, sR6, hR6, hOk⟩ := step_bind hOk

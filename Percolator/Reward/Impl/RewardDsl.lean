@@ -61,6 +61,7 @@ end InitSlot
   Query.check (← Query.signer .cfg) Err.missingRequiredSignature
   Query.check (← Query.writable .cfg) Err.invalidAccountData
   Query.check (← Query.same (.owner .cfg) .program) Err.illegalOwner
+  Query.check ((← Query.lamports .cfg) != 0) Err.accountNotRentExempt
   Query.check ((← Query.size .cfg) == RewOff.size) Err.invalidAccountData
   Query.check ((← Query.tag .cfg 0) == 0) Err.accountAlreadyInitialized
 
@@ -147,6 +148,7 @@ inductive StartSlot where
   Query.check (← Query.writable .epoch) Err.invalidAccountData
   rewardCfgQ .cfg
   Query.check (← Query.same (.owner .epoch) .program) Err.illegalOwner
+  Query.check ((← Query.lamports .epoch) != 0) Err.accountNotRentExempt
   Query.check ((← Query.size .epoch) == EpochOff.size) Err.invalidAccountData
   Query.check ((← Query.tag .epoch 0) == 0) Err.accountAlreadyInitialized
   Query.check ((← Query.word .cfg RewOff.activeQuote) == 0) RErr.epochActive
@@ -249,6 +251,7 @@ structure BidArgs where
   let amount ← Query.arg 1
   Query.check (amount > 0) PErr.invalidParams
   Query.check (← Query.same (.owner .receipt) .program) Err.illegalOwner
+  Query.check ((← Query.lamports .receipt) != 0) Err.accountNotRentExempt
   Query.check ((← Query.size .receipt) == BidOff.size) Err.invalidAccountData
   let epId ← Query.word .epoch EpochOff.epochId
   let rMagic ← Query.tag .receipt BidOff.magic

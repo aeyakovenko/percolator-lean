@@ -288,7 +288,8 @@ theorem startEpoch_funded_credit_run {c : Chain} {rewPid percProg cfgKey epKey d
     (hRHi : rewReserveRate cfg0.data ≤ MAX_RATE_E6)
     (hEpNw : (rewActiveEpochId cfg0.data).toNat + 1 < 2 ^ 64)
     (hSlotNw : c.slot.toNat + (rewEpochSlots cfg0.data).toNat < 2 ^ 64)
-    (hEpOwn : ep0.owner = rewPid) (hEpSz : ep0.data.size = 112) (hEpMag : epMagic ep0.data = 0)
+    (hEpOwn : ep0.owner = rewPid) (hEpLam : ep0.lamports ≠ 0) (hEpSz : ep0.data.size = 112)
+    (hEpMag : epMagic ep0.data = 0)
     (hDexEx : dex0.executable = false)
     (hMktOwn : mkt0.owner = percProg) (hMktSz : mkt0.data.size = MktOff.size.toNat)
     (hMktEx : mkt0.executable = false)
@@ -370,6 +371,10 @@ theorem startEpoch_funded_credit_run {c : Chain} {rewPid percProg cfgKey epKey d
     simp only [Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure] at h1 ⊢
     rw [hR]
     exact congrArg (SvmStep.ok · s0) (SvmStep.ok.inj h1).1
+  have hLam (j : Nat) (hj : j < 10) :
+      AccountView.lamports (S.slots.slotPtr j) s0 = .ok (S.slots.acct ⟨j, by omega⟩).lamports s0 := by
+    change SvmStep.ok (s0.readU64 (S.slots.slotPtr j + ABI.accLamportsOffset)) s0 = _
+    rw [hRd64Eq, (S.facts j (by omega)).lamports]
   have hDL (j : Nat) (hj : j < 10) :
       AccountView.dataLen (S.slots.slotPtr j) s0 =
         .ok (UInt64.ofNat (S.slots.acct ⟨j, by omega⟩).data.size) s0 := by
@@ -428,6 +433,8 @@ theorem startEpoch_funded_credit_run {c : Chain} {rewPid percProg cfgKey epKey d
       bind_ok hCfgChk,
       bind_ok (pubkeyEq_fwd ((hOwn 1 (by omega)).trans ((hA1 ▸ hEpOwn).trans hPid.symm))),
       bind_ok (require_succeeds _ _ _ rfl),
+      bind_ok (hLam 1 (by omega)),
+      bind_ok (require_succeeds _ _ _ (bne_iff_ne.mpr (hA1 ▸ hEpLam))),
       bind_ok (hDL 1 (by omega)),
       bind_ok (require_succeeds _ _ _ (by
         rw [hA1, hEpSz]

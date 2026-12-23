@@ -10,8 +10,8 @@ namespace Percolator.Verify.TypedCertifiedOracleAmmMatcher
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.DoStep LeanSVM.AccountView
 open Percolator Percolator.OracleAdapter Percolator.OracleAmmMatcher
 open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedOracleAmmSpecs
-def expectedElfSize : Nat := 35688
-def expectedSha256Hex : String := "0778a6a7720023d9ee0dafdce98eb563f93c1e87178a86da812c8b22f79a7628"
+def expectedElfSize : Nat := 35928
+def expectedSha256Hex : String := "767549734d3f9ecfc237cc0936a9c65d2fc69ec99903e1e779cf34cc4e068636"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     OracleAmmMatcher.entrypoint input s = (0, post) ↔
       OracleAmmMatcher.dispatch input s = .ok () post :=
@@ -51,8 +51,8 @@ private theorem init_parsed_authority {input : Ptr} {s post : SvmState}
   exact ⟨n, ctx, lpPflAcc, percProg, ix, progId, hparse, hcursor, hcursor_1,
     by simp [AccountView.isSigner, LoopAuto.map_ok_iff, rawLoadU8_ok_iff, hreq_2],
     by simp [AccountView.isWritable, LoopAuto.map_ok_iff, rawLoadU8_ok_iff, hreq_3],
-    ⟨nz, hNz, by simpa using hreq_7⟩,
-    by simp [AccountView.isExecutable, LoopAuto.map_ok_iff, rawLoadU8_ok_iff, hreq_8]⟩
+    ⟨nz, hNz, by simpa using hreq_8⟩,
+    by simp [AccountView.isExecutable, LoopAuto.map_ok_iff, rawLoadU8_ok_iff, hreq_9]⟩
 
 /-- Headline certified-ELF dispatcher authorization theorem for `OracleAmmMatcher.entrypoint`. -/
 theorem certified_oracleAmm_config_requires_authority

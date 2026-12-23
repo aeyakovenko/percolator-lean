@@ -529,7 +529,7 @@ theorem nvStep0_ok_state :
 theorem nv_initPortfolio_fwd {c : Chain} {d p : ChainAcct}
     (S : LocalTxSetup c nvMs1 [abiWOwnerKey] nvIx1 abiVaultPid)
     (hd : c.accts abiDexKey = some d) (hdo : d.owner = abiVaultPid) (hds : d.data.size = Dex.size.toNat)
-    (hdm : byteArrayReadU32 d.data 0 = MAGIC_DEX)
+    (hdm : byteArrayReadU32 d.data 0 = MAGIC_DEX) (hdl : d.lamports ≠ 0) (hpl : p.lamports ≠ 0)
     (hp : c.accts abiWPflKey = some p) (hpo : p.owner = abiVaultPid) (hps : p.data.size = PflOff.size.toNat)
     (hpm : byteArrayReadU32 p.data 0 = 0) :
     ∃ t, Percolator.Core.dispatch ACC_MEM_LO (serializeTx c nvMs1 [abiWOwnerKey] nvIx1 abiVaultPid) = .ok () t := by
@@ -549,7 +549,8 @@ theorem nv_initPortfolio_fwd {c : Chain} {d p : ChainAcct}
       · intro sp hSp
         simp only [initPortfolioHandler, List.mem_cons, List.not_mem_nil, or_false] at hSp
         rcases hSp with rfl | rfl | rfl
-        · refine ⟨(fun h => by cases h), (fun h => by cases h), ?_, ?_, (fun _ _ h => by cases h), ?_⟩
+        · refine ⟨(fun h => by cases h), (fun h => by cases h), ?_, ?_, (fun _ _ h => by cases h), ?_,
+            fun _ => ?_⟩
           · dsimp only [simpleDexSpec]
             simp [x, Query.inputs, idx, VerifiedHandler.prefixIndex, nvMs1, initPortfolioMetas,
               Chain.acctOrEmpty, hd, hdo]
@@ -560,8 +561,10 @@ theorem nv_initPortfolio_fwd {c : Chain} {d p : ChainAcct}
             cases hEq
             rw [hDexData]
             exact hdm
+          · simpa [x, Query.inputs, idx, VerifiedHandler.prefixIndex, nvMs1, initPortfolioMetas,
+              Chain.acctOrEmpty, hd] using hdl
         · refine ⟨(fun _ => S.metaWritable ⟨1, by simp [nvMs1, initPortfolioMetas]⟩ rfl), (fun h => by cases h),
-            ?_, ?_, (fun _ _ h => by cases h), ?_⟩
+            ?_, ?_, (fun _ _ h => by cases h), ?_, fun _ => ?_⟩
           · dsimp only [freshPflSpec]
             simp [x, Query.inputs, idx, VerifiedHandler.prefixIndex, nvMs1, initPortfolioMetas,
               Chain.acctOrEmpty, hp, hpo]
@@ -572,9 +575,12 @@ theorem nv_initPortfolio_fwd {c : Chain} {d p : ChainAcct}
             cases hEq
             rw [hPflData]
             exact hpm
+          · simpa [x, Query.inputs, idx, VerifiedHandler.prefixIndex, nvMs1, initPortfolioMetas,
+              Chain.acctOrEmpty, hp] using hpl
         · exact ⟨(fun h => by cases h),
             (fun _ => by simp [x, Query.inputs, idx, VerifiedHandler.prefixIndex, nvMs1, initPortfolioMetas]),
-            trivial, (fun h => absurd h (by decide)), (fun _ _ h => by cases h), (fun _ _ h => by cases h)⟩
+            trivial, (fun h => absurd h (by decide)), (fun _ _ h => by cases h), (fun _ _ h => by cases h),
+            (fun h => by cases h)⟩
       · intro pair hPair
         simp [initPortfolioHandler] at hPair
       · have hSz0 : UInt64.ofNat (x.acct 0).data.size = Dex.size := by

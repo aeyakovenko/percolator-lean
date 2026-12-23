@@ -672,7 +672,7 @@ abbrev StartEpochAccounts (input : Ptr) (s : SvmState) (n : UInt64)
   s.readU8 (cfg + ABI.accIsWritableOffset) ≠ 0 ∧ s.readU8 (epochAcc + ABI.accIsWritableOffset) ≠ 0 ∧
   readPubkey s (ownerPtr cfg) = readPubkey s progId ∧
   s.readU64 (cfg + ABI.accDataLenOffset) = RewOff.size ∧ s.readU32 (dataPtr cfg + RewOff.magic) = MAGIC_REWARD ∧
-  readPubkey s (ownerPtr epochAcc) = readPubkey s progId ∧
+  readPubkey s (ownerPtr epochAcc) = readPubkey s progId ∧ s.readU64 (epochAcc + ABI.accLamportsOffset) ≠ 0 ∧
   s.readU64 (epochAcc + ABI.accDataLenOffset) = EpochOff.size ∧ s.readU32 (dataPtr epochAcc + 0) = 0 ∧
   s.readU64 (dataPtr cfg + RewOff.activeQuote) = 0 ∧
   (accKey s quoteTokProg = splTokenProgId ∨ accKey s quoteTokProg = splToken2022ProgId) ∧
@@ -717,6 +717,9 @@ private theorem startEpoch_prefix_of_accounts {input : Ptr} {s : SvmState} {n : 
       (SolanaM.require (a == b) e >>= f) s = f () s := bind_ok (require_succeeds _ _ _ (beq_iff_eq.mpr h))
   have dl (a : AccountView) (f : UInt64 → SolanaM Unit) :
       (AccountView.dataLen a >>= f) s = f (s.readU64 (a + ABI.accDataLenOffset)) s := rfl
+  have lam {a : AccountView} {e : UInt64} (h : s.readU64 (a + ABI.accLamportsOffset) ≠ 0) (f : Unit → SolanaM Unit) :
+      (AccountView.lamports a >>= fun n => SolanaM.require (n != 0) e >>= f) s = f () s :=
+    bind_ok (require_succeeds _ _ _ (bne_iff_ne.mpr h))
   have u32 (p o : UInt64) (f : UInt32 → SolanaM Unit) : (loadU32 p o >>= f) s = f (s.readU32 (p + o)) s := rfl
   have u64 (p o : UInt64) (f : UInt64 → SolanaM Unit) : (loadU64 p o >>= f) s = f (s.readU64 (p + o)) s := rfl
   have rt (e : UInt64) (f : Unit → SolanaM Unit) : (SolanaM.require true e >>= f) s = f () s := rfl
@@ -749,6 +752,8 @@ private theorem startEpoch_prefix_of_accounts {input : Ptr} {s : SvmState} {n : 
       | (rw [pk]
          case h => with_reducible assumption)
       | (rw [rq]
+         case h => with_reducible assumption)
+      | (rw [lam]
          case h => with_reducible assumption)
       | (rw [q32]
          case h => with_reducible assumption)
@@ -784,8 +789,8 @@ theorem rewardModule_startEpoch_requires_vault_owner (input : Ptr) (s s' : SvmSt
     hcursor_3, hcursor_4, hcursor_5, hcursor_6, hcursor_7, hcursor_8, nd hrequireNonDup, nd hrequireNonDup_1,
     nd hrequireNonDup_2, nd hrequireNonDup_3, nd hrequireNonDup_4, nd hrequireNonDup_5, nd hrequireNonDup_6,
     nd hrequireNonDup_7, nd hrequireNonDup_8, nd hrequireNonDup_9, hreq_1, hreq_2, hreq_3, hreq_4, hreq_5, hreq_6,
-    hreq_7, hreq_8, hreq_9, ((Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mp
-    hcheckTokenOr2022ProgWithErr).2, hkey, hkey_1⟩, ⟨hreq_10, hreq_11, hreq_12, hreq_13, hreq_14⟩, hreq_15, hreq_16⟩
+    hreq_7, hreq_8, hreq_9, hreq_10, ((Token2022Specs.checkTokenOr2022ProgWithErr_ok_iff ..).mp
+    hcheckTokenOr2022ProgWithErr).2, hkey, hkey_1⟩, ⟨hreq_11, hreq_12, hreq_13, hreq_14, hreq_15⟩, hreq_16, hreq_17⟩
 
 private theorem startEpochPullAndTail_mismatch (cfg epochAcc dex mkt rewAuthPda quoteMint dexVault quoteVault
     quoteTokProg percProg : AccountView) {s s' : SvmState} (hMismatch : s.readU64 (dataPtr mkt + MktOff.marketId) ≠

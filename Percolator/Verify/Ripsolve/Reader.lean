@@ -401,6 +401,7 @@ def rule (now : Now) (m : Expr) : M (Option Step) := do
   | (``AccountView.isSigner, #[s]) => okVal (← mkAppM ``rd_signer #[now.h, ← slotIn s])
   | (``AccountView.isWritable, #[s]) => okVal (← mkAppM ``rd_writable #[now.h, ← slotIn s])
   | (``AccountView.dataLen, #[s]) => okVal (← mkAppM ``rd_size #[now.h, ← slotIn s])
+  | (``AccountView.lamports, #[s]) => okVal (← mkAppM ``rd_lamports #[now.h, ← slotIn s])
   | (``pubkeyEq, #[p, q]) =>
     let (_, ha) ← key now p
     let (_, hb) ← key now q

@@ -452,6 +452,12 @@ private theorem pureAll_isSigner (v : AccountView) : PureAll (AccountView.isSign
 private theorem pureAll_isWritable (v : AccountView) : PureAll (AccountView.isWritable v) :=
   ⟨fun _ _ _ h => (SvmStep.ok.inj h).2.symm, fun _ _ _ h => by cases h⟩
 
+private theorem lamports_run (v : AccountView) (s : SvmState) :
+    AccountView.lamports v s = .ok (s.readU64 (v + ABI.accLamportsOffset)) s := rfl
+
+private theorem pureAll_lamports (v : AccountView) : PureAll (AccountView.lamports v) :=
+  ⟨fun _ _ _ h => (SvmStep.ok.inj h).2.symm, fun _ _ _ h => by cases h⟩
+
 private theorem pureAll_dataLen (v : AccountView) : PureAll (AccountView.dataLen v) :=
   ⟨fun _ _ _ h => (SvmStep.ok.inj h).2.symm, fun _ _ _ h => by cases h⟩
 
@@ -992,6 +998,8 @@ private theorem depositVault_peel {c : Chain} {ms : List TxAccMeta} {sg : List P
   obtain ⟨hROwnP, hRun⟩ := SvmPeel.bind_require_ok (by
     rw [CheckedDispatch.bind_ok (pubkeyEq_run ..)] at hRun
     exact hRun)
+  rw [CheckedDispatch.bind_ok (lamports_run (S.slots.slotPtr 1) (sPreCpi S cpiH))] at hRun
+  obtain ⟨_, hRun⟩ := SvmPeel.bind_require_ok hRun
   rw [CheckedDispatch.bind_ok (dataLen_sPreCpi S cpiH (i := 1) (by simp))] at hRun
   obtain ⟨hRSz, hRun⟩ := SvmPeel.bind_require_ok hRun
   have hRSzNat : (c.acctOrEmpty receipt.key).data.size = PvRecOff.size.toNat := by
@@ -1251,11 +1259,13 @@ private theorem depositVault_err_exact {c : Chain} {ms : List TxAccMeta} {sg : L
         SolanaM.require (byteArrayReadU64 ix 1 > 0) PErr.invalidParams
         SolanaM.require (← pubkeyEq (AccountView.ownerPtr (S.slots.slotPtr 1))
           S.slots.progIdPtr) Err.illegalOwner
+        SolanaM.require ((← AccountView.lamports (S.slots.slotPtr 1)) != 0) Err.accountNotRentExempt
         SolanaM.require ((← AccountView.dataLen (S.slots.slotPtr 1)) == PvRecOff.size)
           Err.invalidAccountData
       have hMidP2 : PureAll midP2 :=
         pureAll_bind (pureAll_require ..) fun _ =>
           pureAll_bind (pureAll_pubkeyEq ..) fun _ => pureAll_bind (pureAll_require ..) fun _ =>
+          pureAll_bind (pureAll_lamports _) fun _ => pureAll_bind (pureAll_require ..) fun _ =>
           pureAll_bind (pureAll_dataLen _) fun _ => pureAll_require ..
       have hAssocMid2 (k : SolanaM Unit) :
           (midP2 >>= fun _ => k) (sPreCpi S cpiH) =
@@ -1263,6 +1273,7 @@ private theorem depositVault_err_exact {c : Chain} {ms : List TxAccMeta} {sg : L
               SolanaM.require (byteArrayReadU64 ix 1 > 0) PErr.invalidParams
               SolanaM.require (← pubkeyEq (AccountView.ownerPtr (S.slots.slotPtr 1))
                 S.slots.progIdPtr) Err.illegalOwner
+              SolanaM.require ((← AccountView.lamports (S.slots.slotPtr 1)) != 0) Err.accountNotRentExempt
               SolanaM.require ((← AccountView.dataLen (S.slots.slotPtr 1)) == PvRecOff.size)
                 Err.invalidAccountData
               k) (sPreCpi S cpiH) := by
@@ -1282,6 +1293,8 @@ private theorem depositVault_err_exact {c : Chain} {ms : List TxAccMeta} {sg : L
         obtain ⟨_, hM2⟩ := SvmPeel.bind_require_ok (by
           rw [CheckedDispatch.bind_ok (pubkeyEq_run ..)] at hM2
           exact hM2)
+        rw [CheckedDispatch.bind_ok (lamports_run (S.slots.slotPtr 1) (sPreCpi S cpiH))] at hM2
+        obtain ⟨_, hM2⟩ := SvmPeel.bind_require_ok hM2
         rw [CheckedDispatch.bind_ok (dataLen_sPreCpi S cpiH (i := 1) (by simp))] at hM2
         have hRSz : (UInt64.ofNat (c.acctOrEmpty receipt.key).data.size == PvRecOff.size) = true := by
           unfold SolanaM.require at hM2

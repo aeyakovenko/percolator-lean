@@ -50,6 +50,7 @@ local notation "quote" => payout pool chk
 
 structure Record (st : SvmState) (acc : AccountView) (pid size : Ptr) (magic : UInt32) : Prop where
   owner : readPubkey st (ownerPtr acc) = readPubkey st pid
+  live : st.readU64 (acc + ABI.accLamportsOffset) ≠ 0
   len : st.readU64 (acc + ABI.accDataLenOffset) = size
   tag : st.readU32 (dataPtr acc + 0) = magic
 
@@ -82,6 +83,8 @@ private theorem Record.run {j : Nat} {size : Ptr} {magic : UInt32} (h : Ready s 
   unfold checkRec
   rw [bind_ok (h.valid.requireNonDup_at (Nat.lt_of_lt_of_le hj h.len) (h.nd _ hj) _),
     bind_ok (fwd_pubkeyEq_true _ _ _ r.owner).run, bind_ok (require_succeeds _ _ _ rfl),
+    bind_ok (show AccountView.lamports (a j) s = .ok _ s from rfl),
+    bind_ok (require_succeeds _ _ _ (bne_iff_ne.mpr r.live)),
     bind_ok (fwd_dataLen _ _).run, bind_ok (require_succeeds _ _ _ (beq_iff_eq.mpr r.len)),
     bind_ok (fwd_loadU32 _ _ _).run]
   exact require_succeeds _ _ _ (beq_iff_eq.mpr r.tag)

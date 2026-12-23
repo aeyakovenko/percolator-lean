@@ -51,8 +51,8 @@ theorem matcherInitPinsAuthorityAndFrame_proved : MatcherInitPinsAuthorityAndFra
         rw [handleInitPropAmm_eq] at hDisp
         svm_symexec hDisp
         cases hParse.symm.trans hparse
-        rw [hA0] at hreq_5
-        have hEq := congrArg UInt64.toNat (hInfo0.2.2.2.2.2.2.1.symm.trans hreq_5)
+        rw [hA0] at hreq_6
+        have hEq := congrArg UInt64.toNat (hInfo0.2.2.2.2.2.2.1.symm.trans hreq_6)
         change (UInt64.ofNat (c.acctOrEmpty ctx.key).data.size).toNat = PropOff.size.toNat at hEq
         have hSmall : (c.acctOrEmpty ctx.key).data.size < 2 ^ 64 := by
           have := hB.2.1 ctx (List.mem_cons_self ..)

@@ -843,15 +843,28 @@ private theorem op3_mint_forward {c : Chain} {pid : Pubkey}
     exact hStageEq.trans hSys
   exact incOk_iff_ok.mpr ⟨t, hDisp⟩
 
+/-- A writable account with data holds lamports. -/
+private theorem live_of_size {c : Chain} {ms : List TxAccMeta} {k : Pubkey} {n : Nat} (hLive : IncLive c ms)
+    (hWr : metaIsWritable ms k = true) (hSz : (c.acctOrEmpty k).data.size = n) (hn : 0 < n) :
+    (c.acctOrEmpty k).lamports ≠ 0 := by
+  cases hA : c.accts k with
+  | none =>
+    simp only [Chain.acctOrEmpty, hA] at hSz
+    exact absurd (hSz ▸ hn) (by decide)
+  | some a =>
+    simp only [Chain.acctOrEmpty, hA]
+    exact hLive k hWr a hA
+
 theorem op3_claimEpochForward_proved : Op3ClaimEpochForward := by
   intro c pid cfg pool chk owner mint destTok incAuth tokProg rest sg ix
-    ms c0 p0 k0 m0 d0 payout S hLive hLen hTag hCfgOwn hCfgSz hCfgMag hPoolOwn hPoolSz hPoolMag
+    ms c0 p0 k0 m0 d0 payout S hLive hLen hTag hCfgOwn hCfgLam hCfgSz hCfgMag hPoolOwn hPoolSz hPoolMag
     hPoolWr hChkOwn hChkSz hChkMag hChkWr hOwnSg hTokKey hPoolCfg hPoolTgt hChkCfg hChkOwnK
     hCfgMint hMulNoOv hOpenNoOv hDue hLastEp hNotClm hScorePos hTotPos hCapPos hCapTerm hPayFit
     hMintedLe hMintWr hDestWr hMintOwn hMintSz hMintExec hDestOwn hDestSz hDestExec hMintInit
     hMintAuthOpt hMintAuth hDestInit hDestMint hPdaDer hPdaOff hSupNoOv hBalNoOv
-  obtain ⟨payU, mid, hPre, hPayEq⟩ := claimPrefix_forward S hCfgOwn hCfgSz hCfgMag
-    hPoolOwn hPoolSz hPoolMag hPoolWr hChkOwn hChkSz hChkMag hChkWr hOwnSg hTokKey
+  obtain ⟨payU, mid, hPre, hPayEq⟩ := claimPrefix_forward S hCfgOwn hCfgLam hCfgSz hCfgMag
+    hPoolOwn (live_of_size hLive hPoolWr hPoolSz (by decide)) hPoolSz hPoolMag hPoolWr
+    hChkOwn (live_of_size hLive hChkWr hChkSz (by decide)) hChkSz hChkMag hChkWr hOwnSg hTokKey
     hPoolCfg hPoolTgt hChkCfg hChkOwnK hCfgMint hMulNoOv hOpenNoOv hDue hLastEp hNotClm
     hScorePos hTotPos hCapPos hCapTerm hPayFit hMintedLe
   have hOk := op3_mint_forward S hLen hTag hMintWr hDestWr hMintOwn hMintSz hMintExec hDestOwn
@@ -887,7 +900,7 @@ theorem op3_claimEpochForward_nv_proved : Op3ClaimEpochForwardNV := by
       ⟨incChkKey, true⟩ ⟨incOwnerKey, false⟩ ⟨incMintKey, true⟩ ⟨incDestTokKey, true⟩
       ⟨incAuthKey, false⟩ ⟨splTokenProgId, false⟩ [] [incOwnerKey] ⟨#[3]⟩
       hS hLive (by decide) (by decide)
-      (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
       (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide)
       (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide)
       (by decide) rfl

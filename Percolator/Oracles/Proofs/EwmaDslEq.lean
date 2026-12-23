@@ -301,6 +301,8 @@ def initRef (input : Ptr) : SolanaM Unit := do
   SolanaM.require (← AccountView.isSigner cfg) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr cfg) progId) Err.illegalOwner
+  SolanaM.require ((← AccountView.lamports cfg) != 0) Err.accountNotRentExempt
+  SolanaM.require ((← AccountView.lamports liveFeed) != 0) Err.accountNotRentExempt
   SolanaM.require ((← AccountView.dataLen cfg) == EwoOff.size) Err.invalidAccountData
   SolanaM.require ((← loadU32 (AccountView.dataPtr cfg) EwoOff.magic) == 0) Err.accountAlreadyInitialized
 
@@ -364,6 +366,7 @@ def initRef (input : Ptr) : SolanaM Unit := do
   let settleFeed ← if n >= 6 then do
       let sf ← AccountView.nextCursor liveFeed
       SolanaM.require ((← rawLoadU8 sf) == ABI.nonDupMarker) PErr.aliasedAccounts
+      SolanaM.require ((← AccountView.lamports sf) != 0) Err.accountNotRentExempt
       pure sf
     else pure liveFeed
 

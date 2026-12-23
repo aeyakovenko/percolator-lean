@@ -72,6 +72,7 @@ structure InitArgs where
   Query.check (← Query.signer 1) Err.missingRequiredSignature
   Query.check (← Query.writable 0) Err.invalidAccountData
   Query.check (← Query.same (.owner 0) .program) Err.illegalOwner
+  Query.check ((← Query.lamports 0) != 0) Err.accountNotRentExempt
   Query.check ((← Query.size 0) == PropOff.size) Err.invalidAccountData
   Query.check ((← Query.tag 0 0) == 0) Err.accountAlreadyInitialized
   let paused ← Query.argByteAt 1

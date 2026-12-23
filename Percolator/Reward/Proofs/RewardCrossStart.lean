@@ -235,7 +235,7 @@ theorem feeFundedStartEpochViaCore_part2 :
     cfg0 ep0 dex0 mkt0 dv0 qv0 cpi ms avail c' S hLive hPre hCoreCpi
   let s0 := { serializeTxWithCpi c ms [] startEpochIx rewPid cpi with
     linkedCalleeProgs := [pubkeyToBytes corePid] }
-  have hPref := startEpoch_linked_prefix (s0 := s0) S hPre rfl
+  have hPref := startEpoch_linked_prefix (s0 := s0) S hPre (startEpoch_epoch_live hLive hPre) rfl
   obtain ⟨sFinal, sPostCpi, prop, hPullRun, hTailOk, hMemProp, hOutProp, hDexVb, hDexTr, hDexOut,
     hMktRew, hDvSpl, hQvOut, hQvSpl, hRoom64, _, hSlotPost⟩ :=
     startEpoch_pull_tail_linked (s0 := s0) S hPre hCoreCpi rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl

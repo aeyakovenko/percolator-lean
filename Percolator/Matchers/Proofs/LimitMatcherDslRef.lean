@@ -24,6 +24,7 @@ def handleInitBook (input : Ptr) : SolanaM Unit := do
   SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isWritable ctx) Err.invalidAccountData
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx) progId) Err.illegalOwner
+  SolanaM.require ((← AccountView.lamports ctx) != 0) Err.accountNotRentExempt
   SolanaM.require ((← AccountView.dataLen ctx) == BookOff.size) Err.invalidAccountData
   let d := AccountView.dataPtr ctx
   SolanaM.require ((← loadU32 d BookOff.magic) == 0) Err.accountAlreadyInitialized
@@ -49,6 +50,7 @@ def handlePlaceOrder (input : Ptr) : SolanaM Unit := do
   SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isWritable ctx) Err.invalidAccountData
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx) progId) Err.illegalOwner
+  SolanaM.require ((← AccountView.lamports ctx) != 0) Err.accountNotRentExempt
   SolanaM.require ((← AccountView.dataLen ctx) == BookOff.size) Err.invalidAccountData
   let d := AccountView.dataPtr ctx
   SolanaM.require ((← loadU32 d BookOff.magic) == MAGIC_MRET) PErr.invalidMagic
@@ -147,6 +149,7 @@ def handleCancelOrder (input : Ptr) : SolanaM Unit := do
   SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isWritable ctx) Err.invalidAccountData
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx) progId) Err.illegalOwner
+  SolanaM.require ((← AccountView.lamports ctx) != 0) Err.accountNotRentExempt
   SolanaM.require ((← AccountView.dataLen ctx) == BookOff.size) Err.invalidAccountData
   let d := AccountView.dataPtr ctx
   SolanaM.require ((← loadU32 d BookOff.magic) == MAGIC_MRET) PErr.invalidMagic
@@ -162,6 +165,7 @@ def handleCancelAll (input : Ptr) : SolanaM Unit := do
   SolanaM.require (← AccountView.isSigner owner) Err.missingRequiredSignature
   SolanaM.require (← AccountView.isWritable ctx) Err.invalidAccountData
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr ctx) progId) Err.illegalOwner
+  SolanaM.require ((← AccountView.lamports ctx) != 0) Err.accountNotRentExempt
   SolanaM.require ((← AccountView.dataLen ctx) == BookOff.size) Err.invalidAccountData
   let d := AccountView.dataPtr ctx
   SolanaM.require ((← loadU32 d BookOff.magic) == MAGIC_MRET) PErr.invalidMagic

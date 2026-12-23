@@ -130,6 +130,8 @@ structure InitArgs where
   Query.check (← Query.signer 0) Err.missingRequiredSignature
   Query.check (← Query.writable 0) Err.invalidAccountData
   Query.check (← Query.same (.owner 0) .program) Err.illegalOwner
+  Query.check ((← Query.lamports 0) != 0) Err.accountNotRentExempt
+  Query.check ((← Query.lamports 4) != 0) Err.accountNotRentExempt
   let adpLen ← Query.size 0
   Query.check (validAdapterSize adpLen) Err.invalidAccountData
   Query.check ((← Query.tag 0 0) == 0) Err.accountAlreadyInitialized
@@ -180,6 +182,8 @@ theorem run_signer (i : ι) : (Query.signer i : LeanSVM.Verify.Query ι l Bool).
     AccountView.isSigner (p.slot i) := rfl
 theorem run_writable (i : ι) : (Query.writable i : LeanSVM.Verify.Query ι l Bool).run p =
     AccountView.isWritable (p.slot i) := rfl
+theorem run_lamports (i : ι) : (Query.lamports i : LeanSVM.Verify.Query ι l UInt64).run p =
+    AccountView.lamports (p.slot i) := rfl
 theorem run_size (i : ι) : (Query.size i : LeanSVM.Verify.Query ι l UInt64).run p =
     AccountView.dataLen (p.slot i) := rfl
 theorem run_tag (i : ι) (o : UInt64) : (Query.tag i o : LeanSVM.Verify.Query ι l UInt32).run p =

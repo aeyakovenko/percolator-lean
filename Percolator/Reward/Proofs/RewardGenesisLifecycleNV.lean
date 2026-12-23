@@ -192,7 +192,7 @@ theorem rewardLedgerReachableNV_proved : RewardLedgerReachableNV := by
       (by
         rw [hC2Slot, hEp2End101]
         decide)
-      rfl hRec1Sz hRec1Mag0 (hCfg2TDecV.symm ▸ hSplFacts3)
+      rfl (by decide) hRec1Sz hRec1Mag0 (hCfg2TDecV.symm ▸ hSplFacts3)
       (by
         rw [hEp2Tb]
         decide)

@@ -203,8 +203,8 @@ theorem limitInitPinsOwnerDexProgAndFrame_proved : LimitInitPinsOwnerDexProgAndF
             unfold Percolator.LimitMatcher.Ref.handleInitBook at hDisp
             svm_symexec hDisp
             cases hParse.symm.trans hparse
-            rw [hA0] at hreq_4
-            have hEq := congrArg UInt64.toNat (hInfo0.2.2.2.2.2.2.1.symm.trans hreq_4)
+            rw [hA0] at hreq_5
+            have hEq := congrArg UInt64.toNat (hInfo0.2.2.2.2.2.2.1.symm.trans hreq_5)
             change (UInt64.ofNat (c.acctOrEmpty ctx.key).data.size).toNat = BookOff.size.toNat at hEq
             have hSm : (c.acctOrEmpty ctx.key).data.size < 2 ^ 64 := by
               have := hB.2.1 ctx (List.mem_cons_self ..)

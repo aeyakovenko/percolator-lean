@@ -119,7 +119,7 @@ private theorem unlockSig_fwd :
   exact unlockVoteCoinsForward_proved unlockPassChain abiGovPid abiRealmKey abiEscrowKey
     abiOwnerKey abiOwnTokKey abiMintKey abiVaultKey abiEscAuthKey [abiOwnerKey] 200 6
     hS (by simp) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel) hSpl hPda hOff
 

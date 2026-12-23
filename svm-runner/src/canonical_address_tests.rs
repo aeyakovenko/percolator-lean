@@ -337,3 +337,6 @@ fn second_applied_proposal_address_is_rejected() {
     w.rejects(apply(second), &payer, PDA_MISMATCH, "second application through the second address");
     w.rejects(apply(canonical), &payer, ALREADY_APPLIED, "second application through the canonical marker");
 }
+
+#[path = "unfunded_record_tests.rs"]
+mod unfunded_record_tests;

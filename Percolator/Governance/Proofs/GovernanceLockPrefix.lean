@@ -168,10 +168,10 @@ private theorem lockPrefix_sym (input : Ptr) (s mid : SvmState)
     refine ⟨n, realm, ix, progId, escrow, voter, voterTok, mint, vault, tokProg,
       hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hcursor_4, hcursor_5,
       rfl, rfl, rfl, rfl, rfl, rfl,
-      UInt64.le_iff_toNat_le.mp hreq.2, hreq_12,
-      hreq_1, hreq_2, by simpa using hreq_3, hkey, hkey_1,
-      hreq_5, hreq_6, hreq_4, hreq_7, hreq_9, ?_, htokProg,
-      fun _ => hreq_14, fun hNe => (hNe hc).elim,
+      UInt64.le_iff_toNat_le.mp hreq.2, hreq_14,
+      hreq_1, hreq_3, by simpa using hreq_4, hkey, hkey_1,
+      hreq_6, hreq_8, hreq_5, hreq_9, hreq_11, ?_, htokProg,
+      fun _ => hreq_16, fun hNe => (hNe hc).elim,
       hMidMeta.1.trans hPdaCpi,
       hMidMeta.2.1.trans hPdaPriv,
       by
@@ -190,7 +190,7 @@ private theorem lockPrefix_sym (input : Ptr) (s mid : SvmState)
         refine mem_eq_u64_span (by omega) fun x hx => hPdaMem x ?_
         unfold inSpan at hx
         omega
-      exact hLenEq.symm.trans hreq_18
+      exact hLenEq.symm.trans hreq_20
     · have h88 : VoteEscrow.size.toNat = 88 := rfl
       have hOff8 : VoteEscrow.realmOff.toNat = 8 := rfl
       have hOff40 : VoteEscrow.ownerOff.toNat = 40 := rfl
@@ -369,11 +369,11 @@ private theorem lockPrefix_sym (input : Ptr) (s mid : SvmState)
     refine ⟨n, realm, ix, progId, escrow, voter, voterTok, mint, vault, tokProg,
       hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hcursor_4, hcursor_5,
       rfl, rfl, rfl, rfl, rfl, rfl,
-      UInt64.le_iff_toNat_le.mp hreq.2, hreq_12,
-      hreq_1, hreq_2, by simpa using hreq_3, hkey, hkey_1,
-      hreq_5, hreq_6, hreq_4, hreq_7, hreq_9, ?_, htokProg,
+      UInt64.le_iff_toNat_le.mp hreq.2, hreq_14,
+      hreq_1, hreq_3, by simpa using hreq_4, hkey, hkey_1,
+      hreq_6, hreq_8, hreq_5, hreq_9, hreq_11, ?_, htokProg,
       fun h0 => (hc h0).elim,
-      fun _ => ⟨hreq_13.resolve_left hc, hreq_14.resolve_left hc, hreq_15.resolve_left hc⟩,
+      fun _ => ⟨hreq_15.resolve_left hc, hreq_16.resolve_left hc, hreq_17.resolve_left hc⟩,
       hMidMeta.1.trans hPdaCpi,
       hMidMeta.2.1.trans hPdaPriv,
       by
@@ -392,7 +392,7 @@ private theorem lockPrefix_sym (input : Ptr) (s mid : SvmState)
         refine mem_eq_u64_span (by omega) fun x hx => hPdaMem x ?_
         unfold inSpan at hx
         omega
-      exact hLenEq.symm.trans hreq_17
+      exact hLenEq.symm.trans hreq_19
     · have h88 : VoteEscrow.size.toNat = 88 := rfl
       have hOff72 : VoteEscrow.amountOff.toNat = 72 := rfl
       have hFitsE : (AccountView.dataPtr escrow).toNat + 88 < 2 ^ 64 := by
@@ -433,7 +433,7 @@ private theorem lockPrefix_sym (input : Ptr) (s mid : SvmState)
             have := hByte 0 (by decide)
             simpa using this
           exact mem_eq_u32 h0 (hByte 1 (by decide)) (hByte 2 (by decide)) (hByte 3 (by decide))
-        exact hEq.trans (hreq_13.resolve_left hc)
+        exact hEq.trans (hreq_15.resolve_left hc)
       · simp only [hMNe, ↓reduceIte]
         change mid.readU64 (AccountView.dataPtr escrow + VoteEscrow.unlockSlotOff) =
             s.readU64 (AccountView.dataPtr escrow + VoteEscrow.unlockSlotOff)
@@ -466,7 +466,7 @@ private theorem lockPrefix_sym (input : Ptr) (s mid : SvmState)
           rw [hAdd8] at hy
           have : (32 : UInt64).toNat = 32 := rfl
           exact (hStep1 y (by omega)).trans (hPdaMem y (by omega))
-        exact hEq.trans (hreq_14.resolve_left hc)
+        exact hEq.trans (hreq_16.resolve_left hc)
       · change readPubkey mid (AccountView.dataPtr escrow + VoteEscrow.ownerOff) =
             readPubkey s (AccountView.keyPtr voter)
         have hOff40 : VoteEscrow.ownerOff.toNat = 40 := rfl
@@ -480,7 +480,7 @@ private theorem lockPrefix_sym (input : Ptr) (s mid : SvmState)
           rw [hAdd40] at hy
           have : (32 : UInt64).toNat = 32 := rfl
           exact (hStep1 y (by omega)).trans (hPdaMem y (by omega))
-        exact hEq.trans (hreq_15.resolve_left hc)
+        exact hEq.trans (hreq_17.resolve_left hc)
 
 theorem lockPrefix_facts {c : Chain} {pid : Pubkey}
     {realm escrow voter voterTok mint vault tok : TxAccMeta} {rest : List TxAccMeta}

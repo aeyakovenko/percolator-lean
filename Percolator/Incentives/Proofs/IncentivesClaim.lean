@@ -95,8 +95,8 @@ private theorem submit_extra {input : Ptr} {s s' : SvmState}
   simp only [bind_assoc] at h
   svm_symexec h
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, target, pool, chk, hparse, hcursor, hcursor_1, hcursor_2,
-    hreq_2, hreq_5, hreq_8, hreq_12, hreq_13, hreq_10, hreq_15, ?_, fun validChk validPool hDisj => ?_⟩
-  · rcases hreq_27 with hM0 | ⟨_, hLe⟩
+    hreq_3, hreq_7, hreq_11, hreq_16, hreq_17, hreq_13, hreq_19, ?_, fun validChk validPool hDisj => ?_⟩
+  · rcases hreq_31 with hM0 | ⟨_, hLe⟩
     · exact Or.inl hM0
     · exact Or.inr (UInt64.le_iff_toNat_le.mp hLe)
   · have hMag : (ReceiptCheckpoint.read s' (AccountView.dataPtr chk)).magic = INC_CHK_MAGIC := by
@@ -805,8 +805,8 @@ theorem claimPrefix_extra {input : Ptr} {s mid : SvmState}
   subst hret
   have hTokKey : accKey s tokProg = splTokenProgId := by
     unfold accKey readPubkey splTokenProgId
-    rw [u64_add_0] at hreq_13
-    rw [hreq_13.1.1.1, hreq_13.1.1.2, hreq_13.1.2, hreq_13.2]
+    rw [u64_add_0] at hreq_16
+    rw [hreq_16.1.1.1, hreq_16.1.1.2, hreq_16.1.2, hreq_16.2]
   have hPriv1 : s₁.callerSlotPrivileges = s.callerSlotPrivileges := getClockSlot_priv hgetClockSlot
   have hPriv2 : s₂.callerSlotPrivileges = s₁.callerSlotPrivileges := by
     rw [((Math.mulDiv64_ok_iff ..).mp hmulDiv).2.2]
@@ -815,8 +815,8 @@ theorem claimPrefix_extra {input : Ptr} {s mid : SvmState}
     exact hPriv2.trans hPriv1
   refine ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, pool, chk, owner, mint, destTok, incAuth, tokProg, payout,
     hparse, hcursor, hcursor_1, hcursor_2, hcursor_3, hcursor_4, hcursor_5, hcursor_6, rfl,
-    hreq_2, hreq_5, hreq_8, hreq_11, hreq_12, hTokKey, hkey_4,
-    UInt64.lt_iff_toNat_lt.mp hreq_16.1.1, UInt64.lt_iff_toNat_lt.mp hreq_16.1.2,
+    hreq_3, hreq_7, hreq_11, hreq_14, hreq_15, hTokKey, hkey_4,
+    UInt64.lt_iff_toNat_lt.mp hreq_19.1.1, UInt64.lt_iff_toNat_lt.mp hreq_19.1.2,
     hCpiEq, hPrivMid, Nat.le_trans hframe.spLe hHi, ?_,
     fun validChk validPool => by close_writes_only hframe⟩
   unfold MathSpecs.StackStep at *

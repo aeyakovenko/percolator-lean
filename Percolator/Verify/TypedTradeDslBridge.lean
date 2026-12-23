@@ -89,7 +89,9 @@ private theorem tradeTail_iff (dex mkt pflL ownerL pflS ownerS : AccountView)
       let qty ← loadU64 ixSl.ptr 2
       let execPrice ← if ixSl.len >= 18 then loadU64 ixSl.ptr 10 else Pure.pure 0
       SolanaM.require (execPrice <= MAX_PRICE) PErr.invalidParams
-      k mode qty execPrice) s = .ok () sPost) := by
+      k mode qty execPrice) s = .ok () sPost ∧
+      s.readU64 (dex + ABI.accLamportsOffset) ≠ 0 ∧ s.readU64 (mkt + ABI.accLamportsOffset) ≠ 0 ∧
+      s.readU64 (pflL + ABI.accLamportsOffset) ≠ 0 ∧ s.readU64 (pflS + ABI.accLamportsOffset) ≠ 0) := by
   intro accs
   let cur : Query.Cursor (Fin 6) := ⟨accs, ixSl, pid⟩
   by_cases hIx10 : ixSl.len ≥ 10
@@ -138,7 +140,9 @@ private theorem tradeTail_iff (dex mkt pflL ownerL pflS ownerS : AccountView)
            (AccountView.keyPtr ownerL) PErr.ownerMismatch s = .ok () s ∧
          PortfolioHeader.require_owner (AccountView.dataPtr pflS)
            (AccountView.keyPtr ownerS) PErr.ownerMismatch s = .ok () s ∧
-         ep ≤ MAX_PRICE) := by
+         ep ≤ MAX_PRICE ∧
+         (s.readU64 (dex + ABI.accLamportsOffset) ≠ 0 ∧ s.readU64 (mkt + ABI.accLamportsOffset) ≠ 0 ∧
+          s.readU64 (pflL + ABI.accLamportsOffset) ≠ 0 ∧ s.readU64 (pflS + ABI.accLamportsOffset) ≠ 0)) := by
       intro q t
       have hDexSpec : (dexSpec : AccountSpec (Fin 6)) = ownedAccSpec Dex.size MAGIC_DEX := rfl
       have hMktSpec : (marketSpec : AccountSpec (Fin 6)) = ownedAccSpec Market.size MAGIC_MARKET := rfl
@@ -246,18 +250,18 @@ private theorem tradeTail_iff (dex mkt pflL ownerL pflS ownerS : AccountView)
         SvmStep.ok.injEq, eq_comm (a := t)]
       constructor
       · intro ⟨⟨h3, h5, h0, h1, h2, h4⟩, hNe, hSz0, hSz1, hSz2, hSz4, hD1, hD2, hD4, hO2, hO4, hEp, hEqP, hEqT⟩
-        have ⟨hW0, hC0⟩ := hSpec0.mp ⟨h0, hSz0⟩
-        have ⟨hW1, hC1⟩ := hSpec1.mp ⟨h1, hSz1⟩
-        have ⟨hW2, hC2⟩ := hSpec2.mp ⟨h2, hSz2⟩
-        have ⟨hW4, hC4⟩ := hSpec4.mp ⟨h4, hSz4⟩
+        have ⟨hW0, hC0, hL0⟩ := hSpec0.mp ⟨h0, hSz0⟩
+        have ⟨hW1, hC1, hL1⟩ := hSpec1.mp ⟨h1, hSz1⟩
+        have ⟨hW2, hC2, hL2⟩ := hSpec2.mp ⟨h2, hSz2⟩
+        have ⟨hW4, hC4, hL4⟩ := hSpec4.mp ⟨h4, hSz4⟩
         exact ⟨hEqT, hEqP.symm, h3, h5, hW0, hW1, hW2, hW4, hNe, hC0, hC1, hC2, hC4,
-          hD1, hD2, hD4, hO2, hO4, hEp⟩
+          hD1, hD2, hD4, hO2, hO4, hEp, hL0, hL1, hL2, hL4⟩
       · intro ⟨hEqT, hEqP, h3, h5, hW0, hW1, hW2, hW4, hNe, hC0, hC1, hC2, hC4,
-          hD1, hD2, hD4, hO2, hO4, hEp⟩
-        have ⟨h0, hSz0⟩ := hSpec0.mpr ⟨hW0, hC0⟩
-        have ⟨h1, hSz1⟩ := hSpec1.mpr ⟨hW1, hC1⟩
-        have ⟨h2, hSz2⟩ := hSpec2.mpr ⟨hW2, hC2⟩
-        have ⟨h4, hSz4⟩ := hSpec4.mpr ⟨hW4, hC4⟩
+          hD1, hD2, hD4, hO2, hO4, hEp, hL0, hL1, hL2, hL4⟩
+        have ⟨h0, hSz0⟩ := hSpec0.mpr ⟨hW0, hC0, hL0⟩
+        have ⟨h1, hSz1⟩ := hSpec1.mpr ⟨hW1, hC1, hL1⟩
+        have ⟨h2, hSz2⟩ := hSpec2.mpr ⟨hW2, hC2, hL2⟩
+        have ⟨h4, hSz4⟩ := hSpec4.mpr ⟨hW4, hC4, hL4⟩
         exact ⟨⟨h3, h5, h0, h1, h2, h4⟩, hNe, hSz0, hSz1, hSz2, hSz4, hD1, hD2, hD4, hO2, hO4,
           hEp, hEqP.symm, hEqT⟩
     rw [bind_ok_iff]
@@ -304,22 +308,28 @@ private theorem tradeTail_iff (dex mkt pflL ownerL pflS ownerS : AccountView)
     simp only [cur, hQry]
     constructor
     · intro ⟨⟨_, _⟩, _, ⟨rfl, hEqP, h3, h5, hW0, hW1, hW2, hW4, hNe, hC0, hC1, hC2, hC4,
-          hD1, hD2, hD4, hO2, hO4, hEp⟩, hRun⟩
+          hD1, hD2, hD4, hO2, hO4, hEp, hLive⟩, hRun⟩
       rcases Prod.mk.inj hEqP with ⟨rfl, rfl⟩
-      exact ⟨h3, h5, hW0, hW1, hW2, hW4, hNe, hC0, hC1, hC2, hC4, hD1, hD2, hD4, hO2, hO4, hEp, hRun⟩
-    · intro ⟨h3, h5, hW0, hW1, hW2, hW4, hNe, hC0, hC1, hC2, hC4, hD1, hD2, hD4, hO2, hO4, hEp, hRun⟩
+      exact ⟨⟨h3, h5, hW0, hW1, hW2, hW4, hNe, hC0, hC1, hC2, hC4, hD1, hD2, hD4, hO2, hO4, hEp, hRun⟩, hLive⟩
+    · intro ⟨⟨h3, h5, hW0, hW1, hW2, hW4, hNe, hC0, hC1, hC2, hC4, hD1, hD2, hD4, hO2, hO4, hEp, hRun⟩, hLive⟩
       exact ⟨(s.readU64 (ixSl.ptr + 2), ep), s,
-        ⟨rfl, rfl, h3, h5, hW0, hW1, hW2, hW4, hNe, hC0, hC1, hC2, hC4, hD1, hD2, hD4, hO2, hO4, hEp⟩, hRun⟩
+        ⟨rfl, rfl, h3, h5, hW0, hW1, hW2, hW4, hNe, hC0, hC1, hC2, hC4, hD1, hD2, hD4, hO2, hO4, hEp, hLive⟩, hRun⟩
   · simp only [Bind.bind, SolanaM.bind, SolanaM.require, decide_eq_false hIx10,
       Bool.false_eq_true, ↓reduceIte, SolanaM.fail]
+    simp
 
-/-- **Op 11 (`Trade`) Exact Equivalence** on valid serialized Agave inputs. -/
+/-- **Op 11 (`Trade`) Exact Equivalence** on valid serialized Agave inputs. The deployed handler also requires
+    lamports in all four program-owned accounts, the older one does not. -/
 theorem handleTradeDsl_iff_old {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {p : Pubkey} {s sPost : SvmState}
     (hB : AgaveTxBounds c ms sg ix)
     (hMem : s.mem = (serializeTx c ms sg ix p).mem) :
     Impl.handleTradeDsl ACC_MEM_LO s = .ok () sPost ↔
-      handleTrade ACC_MEM_LO s = .ok () sPost := by
+      (handleTrade ACC_MEM_LO s = .ok () sPost ∧
+        s.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0 + ABI.accLamportsOffset) ≠ 0 ∧
+        s.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1 + ABI.accLamportsOffset) ≠ 0 ∧
+        s.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2 + ABI.accLamportsOffset) ≠ 0 ∧
+        s.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4 + ABI.accLamportsOffset) ≠ 0) := by
   rw [handleTradeDsl_eq_spec]
   unfold tradeSpec handleTrade
   have hv := validSerializedInput_of_mem_eq hMem (serializeTx_valid_input_of_bounds c ms sg ix p hB)
@@ -797,7 +807,6 @@ theorem handleTradeDsl_iff_old {c : Chain} {ms : List TxAccMeta} {sg : List Pubk
       exact ⟨hTail.1, (hfg _ _ _).symm.trans hTail.2⟩
   constructor
   · intro ⟨hk, ownerS, hNd5, hS5, hCont⟩
-    refine ⟨_, s, ⟨rfl, hk, ownerS, hNd5, hS5, rfl⟩, ?_⟩
     have hEq := (tradeTail_iff (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0)
       (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2)
       (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 3) (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 4) ownerS
@@ -810,8 +819,9 @@ theorem handleTradeDsl_iff_old {c : Chain} {ms : List TxAccMeta} {sg : List Pubk
         (nthCursorAt ACC_MEM_LO (txAccSpecs c ms sg) 6)
         (UInt64.ofNat ((txAccSpecs c ms sg).length - 6)))
       s sPost).mp hCont
-    exact hRw ownerS _ _ (fun m q e => (hStageEq hk _ _ _ _ _ m q e rfl).symm) hEq
-  · intro ⟨_, _, ⟨rfl, hk, ownerS, hNd5, hS5, rfl⟩, hCont⟩
+    exact ⟨⟨_, s, ⟨rfl, hk, ownerS, hNd5, hS5, rfl⟩,
+      hRw ownerS _ _ (fun m q e => (hStageEq hk _ _ _ _ _ m q e rfl).symm) hEq.1⟩, hEq.2⟩
+  · intro ⟨⟨_, _, ⟨rfl, hk, ownerS, hNd5, hS5, rfl⟩, hCont⟩, hLive⟩
     refine ⟨hk, ownerS, hNd5, hS5, ?_⟩
     exact (tradeTail_iff (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0)
       (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1) (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2)
@@ -825,7 +835,7 @@ theorem handleTradeDsl_iff_old {c : Chain} {ms : List TxAccMeta} {sg : List Pubk
         (nthCursorAt ACC_MEM_LO (txAccSpecs c ms sg) 6)
         (UInt64.ofNat ((txAccSpecs c ms sg).length - 6)))
       s sPost).mpr
-      (hRw ownerS _ _ (fun m q e => hStageEq hk _ _ _ _ _ m q e rfl) hCont)
+      ⟨hRw ownerS _ _ (fun m q e => hStageEq hk _ _ _ _ _ m q e rfl) hCont, hLive⟩
 
 /-- Forward-only corollary for Op 11 (`Trade`). -/
 theorem handleTradeDsl_ok_imp_old {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
@@ -834,7 +844,7 @@ theorem handleTradeDsl_ok_imp_old {c : Chain} {ms : List TxAccMeta} {sg : List P
     (hMem : s.mem = (serializeTx c ms sg ix p).mem)
     (h : Impl.handleTradeDsl ACC_MEM_LO s = .ok () sPost) :
     handleTrade ACC_MEM_LO s = .ok () sPost :=
-  (handleTradeDsl_iff_old hB hMem).mp h
+  ((handleTradeDsl_iff_old hB hMem).mp h).1
 
 end Percolator.Verify.TypedTradeDslBridge
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedTradeDslBridge."

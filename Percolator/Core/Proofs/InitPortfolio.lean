@@ -172,16 +172,8 @@ theorem words_lamports (k : Pubkey) (db : AccountDb) (x : Pubkey) :
     · rfl
     · rfl
 
-theorem funded_of_live (h : d.ok) (live : Live d.c d.metas) : d.funded := by
-  have hs := (checked d h).2.2
-  unfold Call.funded
-  unfold Chain.acctOrEmpty at hs ⊢
-  cases hc : d.c.accts d.pfl.key with
-  | none =>
-    rw [hc] at hs
-    change UInt64.ofNat ByteArray.empty.size = PflOff.size at hs
-    exact absurd hs (by decide)
-  | some a => exact live _ (writable d h) a hc
+theorem funded_of_ok (h : d.ok) : d.funded :=
+  ((checked d h).1 (1, freshPflSpec) (by simp [initPortfolioHandler])).lamports rfl
 
 theorem live_account (hf : d.funded) (a : ChainAcct) (has : d.c.accts d.pfl.key = some a) :
     a.lamports ≠ 0 := by
@@ -298,7 +290,8 @@ theorem neverOverwrites : NeverOverwrites := fun d h =>
   ((checked d h).1 (1, freshPflSpec) (by simp [initPortfolioHandler])).tag _ _ rfl
 
 theorem exactlyAnEmptyPortfolio : ExactlyAnEmptyPortfolio := by
-  intro d h hf
+  intro d h
+  have hf := funded_of_ok d h
   obtain ⟨own, size, hdr⟩ := effect d h hf
   refine ⟨⟨own, size, by rw [hdr], by rw [hdr]⟩, hdr, fun b out => ?_⟩
   by_cases hb : b < 976
@@ -358,7 +351,7 @@ theorem refusalChangesNothing : RefusalChangesNothing := by
     exact absurd hOk.symm Bool.false_ne_true
 
 theorem initWorks : InitWorks := by
-  intro d ⟨dexOwn, dexSize, dexMagic⟩ pflOwn pflSize fresh wr signed ne0 ne1
+  intro d ⟨dexOwn, dexSize, dexMagic⟩ dexLive pflLive pflOwn pflSize fresh wr signed ne0 ne1
   have ne2 : d.dex.key ≠ d.pfl.key := by
     intro e
     have m0 : (dexRec d.c d.dex.key).magic = 0 := by
@@ -381,13 +374,13 @@ theorem initWorks : InitWorks := by
   · exact ⟨fun h => (nomatch h), fun h => (nomatch h), dexOwn, fun _ => UInt64.le_of_eq h0.symm,
       fun _ _ h => (nomatch h), fun _ _ h => by
         cases h
-        exact dexMagic⟩
+        exact dexMagic, fun _ => dexLive⟩
   · exact ⟨fun _ => wr, fun h => (nomatch h), pflOwn, fun _ => UInt64.le_of_eq h1.symm,
       fun _ _ h => (nomatch h), fun _ _ h => by
         cases h
-        exact fresh⟩
+        exact fresh, fun _ => pflLive⟩
   · exact ⟨fun h => (nomatch h), fun _ => decide_eq_true signed, trivial, fun h => absurd h (by decide),
-      fun _ _ h => (nomatch h), fun _ _ h => (nomatch h)⟩
+      fun _ _ h => (nomatch h), fun _ _ h => (nomatch h), fun h => (nomatch h)⟩
 
 end Percolator.Core.Proofs.InitPortfolio
 
@@ -400,10 +393,10 @@ theorem initPortfolioPromises_proved : InitPortfolioPromises :=
     InitPortfolio.initWorks⟩
 
 theorem initPortfolioPromisesNV_proved : InitPortfolioPromisesNV := by
-  obtain ⟨c, pid, dex, pfl, owner, _, _, S, live, pos, tag, _, _, ok, _, _, _, _, _, S'⟩ := initPortfolio_example
+  obtain ⟨c, pid, dex, pfl, owner, _, _, S, _, pos, tag, _, _, ok, _, _, _, _, _, S'⟩ := initPortfolio_example
   let signed : InitPortfolio.Call := ⟨c, pid, [owner], initPortfolioIx, _, _, _, [], S.bounds, pos, tag⟩
   refine ⟨signed, ⟨c, pid, [], initPortfolioIx, _, _, _, [], S'.bounds, pos, tag⟩,
-    InitPortfolio.funded_of_live signed ok live, rfl, ok, rfl, rfl, rfl, rfl, rfl, fun h => ?_⟩
+    InitPortfolio.funded_of_ok signed ok, rfl, ok, rfl, rfl, rfl, rfl, rfl, fun h => ?_⟩
   exact absurd (InitPortfolio.ownerSigned _ h) List.not_mem_nil
 
 end Percolator.Core.Proofs

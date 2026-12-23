@@ -54,7 +54,8 @@ theorem submitBid_fresh_ok {c : Chain} {pid cfgKey epKey recKey bidderKey srcKey
     (hEpOwn : ep0.owner = pid) (hEpSz : ep0.data.size = 112)
     (hEpMag : epMagic ep0.data = MAGIC_EPOCH) (hEpCfg : epCfg ep0.data = cfgKey)
     (hEpSet0 : epSettled ep0.data = 0) (hSlotLt : c.slot < epEndSlot ep0.data)
-    (hRecOwn : rec0.owner = pid) (hRecSz : rec0.data.size = 120) (hRecMag0 : bidMagic rec0.data = 0)
+    (hRecOwn : rec0.owner = pid) (hRecLam : rec0.lamports ≠ 0) (hRecSz : rec0.data.size = 120)
+    (hRecMag0 : bidMagic rec0.data = 0)
     (hSpl : SplTransferFacts src0 tm0 esc0 tMintKey bidderKey amount (rewTargetDecimals cfg0.data))
     (hTotNw : (epTotalBids ep0.data).toNat + amount.toNat < 2 ^ 64)
     (hTotVbNw : (epTotalBids ep0.data).toNat + amount.toNat + (epVirtBids ep0.data).toNat < 2 ^ 64) :
@@ -514,6 +515,14 @@ theorem submitBid_fresh_ok {c : Chain} {pid cfgKey epKey recKey bidderKey srcKey
       u64_add_ofNat_toNat_noWrap (k := 80) (by omega)
     change SvmStep.ok (sSlot.readU64 _) _ = _
     rw [hSlU64 (by omega) (by omega), (S.facts j (by omega)).dataLen]
+  have hSlLam (j : Nat) (hj : j < 8) :
+      AccountView.lamports (S.slots.slotPtr j) sSlot = .ok (S.slots.acct ⟨j, by omega⟩).lamports sSlot := by
+    have hIj := S.slots.slot_info (S.nonDup ⟨j, by omega⟩)
+    dsimp only at hIj
+    have hO : (S.slots.slotPtr j + ABI.accLamportsOffset).toNat = (S.slots.slotPtr j).toNat + 72 :=
+      u64_add_ofNat_toNat_noWrap (k := 72) (by omega)
+    change SvmStep.ok (sSlot.readU64 _) _ = _
+    rw [hSlU64 (by omega) (by omega), (S.facts j (by omega)).lamports]
   have hSlCfgPk (o : UInt64) (ho : o.toNat + 32 ≤ 408) :
       readPubkey sSlot (dataPtr (S.slots.slotPtr 0) + o) = byteArrayReadPubkey cfg0.data o.toNat := by
     have hD0 : (dataPtr (S.slots.slotPtr 0)).toNat = (S.slots.slotPtr 0).toNat + 88 :=
@@ -653,6 +662,8 @@ theorem submitBid_fresh_ok {c : Chain} {pid cfgKey epKey recKey bidderKey srcKey
     bind_ok (require_succeeds _ _ _ (decide_eq_true hAmtPos)),
     bind_ok (pubkeyEq_fwd ((hSlOwn 2 (by decide)).trans ((hAc2 ▸ hRecOwn).trans hSlPid.symm))),
     bind_ok (require_succeeds _ _ _ rfl),
+    bind_ok (hSlLam 2 (by decide)),
+    bind_ok (require_succeeds _ _ _ (bne_iff_ne.mpr (hAc2 ▸ hRecLam))),
     bind_ok (hSlDL 2 (by decide)),
     bind_ok (require_succeeds _ _ _ (by
       rw [hSz2]

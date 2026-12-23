@@ -32,12 +32,14 @@ def unlockMetas (realm escrow owner ownerTok mint vault escAuth : Pubkey) : List
 structure UnlockReady (pid realm owner mint vault escAuth : Pubkey) (realmA escrowA vaultA mintA ownerTokA : ChainAcct)
     (amount : UInt64) (dec bump : UInt8) : Prop where
   realmOwner : realmA.owner = pid
+  realmLive : realmA.lamports ≠ 0
   realmSize : realmA.data.size = 88
   realmMagic : byteArrayReadU32 realmA.data 0 = GOV_REALM_MAGIC
   realmBump : byteArrayRead realmA.data 5 = bump
   realmMint : byteArrayReadPubkey realmA.data 8 = mint
   realmVault : byteArrayReadPubkey realmA.data 56 = vault
   escrowOwner : escrowA.owner = pid
+  escrowLive : escrowA.lamports ≠ 0
   escrowSize : escrowA.data.size = 88
   escrowMagic : byteArrayReadU32 escrowA.data 0 = GOV_ESCROW_MAGIC
   escrowRealm : byteArrayReadPubkey escrowA.data 8 = realm
@@ -93,6 +95,10 @@ theorem unlockPrefix_runs (S : LocalTxSetup c M [owner] ix pid) (R : Ready c amo
   clear nc nd
   simp only [Nat.reduceAdd] at n0 n1 n2 n3 n4 n5 n6
   have ow0 := decide_eq_true (f0.owned R.realmOwner)
+  have lv0 : (S.slots.sPre.readU64 ((S.slots.slotPtr 0) + ABI.accLamportsOffset) != 0) = true :=
+    bne_iff_ne.mpr (f0.lamports ▸ R.realmLive)
+  have lv1 : (S.slots.sPre.readU64 ((S.slots.slotPtr 1) + ABI.accLamportsOffset) != 0) = true :=
+    bne_iff_ne.mpr (f1.lamports ▸ R.escrowLive)
   have ow1 := decide_eq_true (f1.owned R.escrowOwner)
   have dl0 : (S.slots.sPre.readU64 ((ptr S 0) + ABI.accDataLenOffset) == GovRealm.size) = true :=
     beq_iff_eq.mpr (f0.dataLen.trans (congrArg UInt64.ofNat R.realmSize))

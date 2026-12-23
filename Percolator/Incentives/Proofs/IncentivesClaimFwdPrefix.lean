@@ -22,6 +22,7 @@ open Percolator.Verify.AbstractIncentivesSpecs Percolator.Verify.TypedCertifiedI
 private theorem fwd_checkRec_ok {a pidPtr : Ptr} {sz : UInt64} {mag : UInt32} {s : SvmState}
     (hNd : s.mem a = ABI.nonDupMarker)
     (hOwn : readPubkey s (AccountView.ownerPtr a) = readPubkey s pidPtr)
+    (hLam : s.readU64 (a + ABI.accLamportsOffset) ≠ 0)
     (hSz : s.readU64 (a + ABI.accDataLenOffset) = sz)
     (hMag : s.readU32 (AccountView.dataPtr a + 0) = mag) :
     checkRec a pidPtr sz mag s = .ok () s := by
@@ -39,6 +40,8 @@ private theorem fwd_checkRec_ok {a pidPtr : Ptr} {sz : UInt64} {mag : UInt32} {s
     exact congrArg (fun v => SvmStep.ok v s) hMag
   rw [bind_ok h1, bind_ok (require_succeeds _ _ _ (by simp [hNd])),
     bind_ok h2, bind_ok (require_succeeds _ _ _ rfl),
+    bind_ok (show AccountView.lamports a s = .ok _ s from rfl),
+    bind_ok (require_succeeds _ _ _ (bne_iff_ne.mpr hLam)),
     bind_ok h3, bind_ok (require_succeeds _ _ _ (by simp)),
     bind_ok h4, require_succeeds _ _ _ (by simp)]
 
@@ -62,16 +65,16 @@ theorem claimPrefix_forward {c : Chain} {pid : Pubkey}
     {sg : List Pubkey} {ix : ByteArray}
     (S : LocalTxSetup c (cfg :: pool :: chk :: owner :: mint :: destTok :: incAuth :: tokProg :: rest)
       sg ix pid)
-    (hCfgOwn : (c.acctOrEmpty cfg.key).owner = pid)
+    (hCfgOwn : (c.acctOrEmpty cfg.key).owner = pid) (hCfgLam : (c.acctOrEmpty cfg.key).lamports ≠ 0)
     (hCfgSz : (c.acctOrEmpty cfg.key).data.size = 208)
     (hCfgMag : (cfgOf c cfg.key).magic = INC_CFG_MAGIC)
-    (hPoolOwn : (c.acctOrEmpty pool.key).owner = pid)
+    (hPoolOwn : (c.acctOrEmpty pool.key).owner = pid) (hPoolLam : (c.acctOrEmpty pool.key).lamports ≠ 0)
     (hPoolSz : (c.acctOrEmpty pool.key).data.size = 104)
     (hPoolMag : (poolOf c pool.key).magic = INC_POOL_MAGIC)
     (hPoolWr : metaIsWritable
       (cfg :: pool :: chk :: owner :: mint :: destTok :: incAuth :: tokProg :: rest)
       pool.key = true)
-    (hChkOwn : (c.acctOrEmpty chk.key).owner = pid)
+    (hChkOwn : (c.acctOrEmpty chk.key).owner = pid) (hChkLam : (c.acctOrEmpty chk.key).lamports ≠ 0)
     (hChkSz : (c.acctOrEmpty chk.key).data.size = 160)
     (hChkMag : (chkOf c chk.key).magic = INC_CHK_MAGIC)
     (hChkWr : metaIsWritable
@@ -166,6 +169,9 @@ theorem claimPrefix_forward {c : Chain} {pid : Pubkey}
       IncentiveConfig.size INC_CFG_MAGIC s0 = .ok () s0 :=
     fwd_checkRec_ok (hInfo 0 (by decide)).2.2.1
       ((hInfo 0 (by decide)).2.2.2.2.1.trans (hCfgOwn.trans hPidEq.symm))
+      (by
+        rw [(hInfo 0 (by decide)).2.2.2.2.2.1]
+        exact hCfgLam)
       ((hInfo 0 (by decide)).2.2.2.2.2.2.1.trans (by
         dsimp only [ms, List.getElem_cons_zero]
         rw [hCfgSz]
@@ -180,6 +186,9 @@ theorem claimPrefix_forward {c : Chain} {pid : Pubkey}
       EpochPool.size INC_POOL_MAGIC s0 = .ok () s0 :=
     fwd_checkRec_ok (hInfo 1 (by decide)).2.2.1
       ((hInfo 1 (by decide)).2.2.2.2.1.trans (hPoolOwn.trans hPidEq.symm))
+      (by
+        rw [(hInfo 1 (by decide)).2.2.2.2.2.1]
+        exact hPoolLam)
       ((hInfo 1 (by decide)).2.2.2.2.2.2.1.trans (by
         dsimp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
         rw [hPoolSz]
@@ -194,6 +203,9 @@ theorem claimPrefix_forward {c : Chain} {pid : Pubkey}
       ReceiptCheckpoint.size INC_CHK_MAGIC s0 = .ok () s0 :=
     fwd_checkRec_ok (hInfo 2 (by decide)).2.2.1
       ((hInfo 2 (by decide)).2.2.2.2.1.trans (hChkOwn.trans hPidEq.symm))
+      (by
+        rw [(hInfo 2 (by decide)).2.2.2.2.2.1]
+        exact hChkLam)
       ((hInfo 2 (by decide)).2.2.2.2.2.2.1.trans (by
         dsimp only [ms, List.getElem_cons_succ, List.getElem_cons_zero]
         rw [hChkSz]

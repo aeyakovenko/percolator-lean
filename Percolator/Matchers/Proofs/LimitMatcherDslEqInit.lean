@@ -203,7 +203,8 @@ theorem handleInitBook_eq_of (input : Ptr) (s : SvmState)
     handleInitBook input s = Ref.handleInitBook input s := by
   unfold handleInitBook Ref.handleInitBook
   simp only [LeanSVM.Verify.DslEvent.verifiedBody, LeanSVM.Verify.VerifiedHandler.AccountSpec.check,
-    Query.argByteAt, Query.argAt, Query.byte, Query.word, Query.tag, Query.size, Query.same, Query.writable,
+    Query.argByteAt, Query.argAt, Query.byte, Query.word, Query.tag, Query.size, Query.lamports,
+    Query.requireLamports, Query.same, Query.writable,
     Query.signer, Query.check, Query.branch, Key.ptr, LeanSVM.Verify.DslEvent.slot4, Dsl.signerSpec, Dsl.bookSpec,
     Dsl.readKey]
   cases hP : parseStrict4 input PErr.aliasedAccounts s with

@@ -864,7 +864,8 @@ theorem ownedSpec_ro {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mag : UInt32)
     (cur : Query.Cursor ι) (s t : SvmState)
     (h : ((ownedAccSpec sz mag).check (l := l) i).run cur s = .ok () t) : t = s := by
   dsimp only [ownedAccSpec, AccountSpec.check] at h
-  simp only [↓reduceIte, Bool.false_eq_true, hSz, Query.bind, Query.pure, Query.writable, Query.same,
+  simp only [↓reduceIte, Bool.false_eq_true, hSz, OwnerReq.needsLamports,
+    Query.requireLamports, Query.lamports, AccountView.lamports, Query.bind, Query.pure, Query.writable, Query.same,
     Query.Key.ptr, Query.size, Query.tag, Query.check, Bind.bind, SolanaM.bind, Pure.pure,
     SolanaM.pure, SolanaM.require, AccountView.isWritable, AccountView.dataLen,
     AccountView.dataPtr, rawLoadU8, loadU32, rawLoadU32, rawLoadU64] at h
@@ -880,16 +881,21 @@ theorem ownedSpec_ro {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mag : UInt32)
       cases h
     · rw [h2] at h
       simp only [↓reduceIte, SolanaM.pure] at h
-      cases h3 : decide (s.readU64 (cur.slot i + ABI.accDataLenOffset) ≥ sz)
-      · rw [h3] at h
+      cases hL : (s.readU64 (cur.slot i + ABI.accLamportsOffset) != 0)
+      · rw [hL] at h
         cases h
-      · rw [h3] at h
+      · rw [hL] at h
         simp only [↓reduceIte, SolanaM.pure] at h
-        cases h4 : (s.readU32 (cur.slot i + ABI.accDataOffset + 0) == mag)
-        · rw [h4] at h
+        cases h3 : decide (s.readU64 (cur.slot i + ABI.accDataLenOffset) ≥ sz)
+        · rw [h3] at h
           cases h
-        · rw [h4] at h
-          exact (SvmStep.ok.inj h).2.symm
+        · rw [h3] at h
+          simp only [↓reduceIte, SolanaM.pure] at h
+          cases h4 : (s.readU32 (cur.slot i + ABI.accDataOffset + 0) == mag)
+          · rw [h4] at h
+            cases h
+          · rw [h4] at h
+            exact (SvmStep.ok.inj h).2.symm
 
 theorem acctSpec_owned_ok_iff {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mag : UInt32) (hSz : sz > 0)
     (cur : Query.Cursor ι) (s : SvmState) :
@@ -897,10 +903,12 @@ theorem acctSpec_owned_ok_iff {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mag 
       (Query.check (ι := ι) (l := l) (s.readU64 (cur.slot i + ABI.accDataLenOffset) == sz)
         Err.invalidAccountData).run cur s = .ok () s) ↔
     ((requireWritable (cur.slot i)) s = .ok () s ∧
-      checkOwnedMagic (cur.slot i) cur.pid sz mag PErr.invalidMagic s = .ok () s) := by
+      checkOwnedMagic (cur.slot i) cur.pid sz mag PErr.invalidMagic s = .ok () s ∧
+      s.readU64 (cur.slot i + ABI.accLamportsOffset) ≠ 0) := by
   dsimp only [ownedAccSpec, AccountSpec.check, checkOwnedMagic, checkOwned, checkMagic,
     requireWritable, AccountView.requireWritable, requireKeyEq]
-  simp only [↓reduceIte, Bool.false_eq_true, hSz, Query.bind, Query.pure, Query.writable, Query.same,
+  simp only [↓reduceIte, Bool.false_eq_true, hSz, OwnerReq.needsLamports,
+    Query.requireLamports, Query.lamports, AccountView.lamports, Query.bind, Query.pure, Query.writable, Query.same,
     Query.Key.ptr, Query.size, Query.tag, Query.check, AccountView.isWritable, AccountView.dataLen,
     AccountView.readDataU32, AccountView.dataPtr, Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure,
     SolanaM.require, rawLoadU8, loadU32, rawLoadU32, rawLoadU64]
@@ -915,19 +923,23 @@ theorem acctSpec_owned_ok_iff {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mag 
     cases hO : decide (readPubkey s (AccountView.ownerPtr (cur.slot i)) = readPubkey s cur.pid)
     · simp [SolanaM.fail]
     · simp only [↓reduceIte, SolanaM.pure]
-      by_cases hEq : s.readU64 (cur.slot i + ABI.accDataLenOffset) = sz
-      · have hGe : decide (s.readU64 (cur.slot i + ABI.accDataLenOffset) ≥ sz) = true := by
-          rw [hEq]
-          exact decide_eq_true (UInt64.le_refl _)
-        have hBeq : (s.readU64 (cur.slot i + ABI.accDataLenOffset) == sz) = true := by
-          simp [hEq]
-        simp only [hGe, hBeq, ↓reduceIte, SolanaM.pure]
-        cases (s.readU32 (cur.slot i + ABI.accDataOffset + 0) == mag)
-        · simp [SolanaM.fail]
-        · simp
-      · have hBeq : (s.readU64 (cur.slot i + ABI.accDataLenOffset) == sz) = false :=
-          beq_false_of_ne hEq
-        simp [hBeq, SolanaM.fail]
+      cases hL : (s.readU64 (cur.slot i + ABI.accLamportsOffset) != 0)
+      · simp [SolanaM.fail, bne_eq_false_iff_eq.mp hL]
+      · have hNe := bne_iff_ne.mp hL
+        simp only [↓reduceIte, SolanaM.pure, hNe, ne_eq, not_false_eq_true, and_true]
+        by_cases hEq : s.readU64 (cur.slot i + ABI.accDataLenOffset) = sz
+        · have hGe : decide (s.readU64 (cur.slot i + ABI.accDataLenOffset) ≥ sz) = true := by
+            rw [hEq]
+            exact decide_eq_true (UInt64.le_refl _)
+          have hBeq : (s.readU64 (cur.slot i + ABI.accDataLenOffset) == sz) = true := by
+            simp [hEq]
+          simp only [hGe, hBeq, ↓reduceIte, SolanaM.pure]
+          cases (s.readU32 (cur.slot i + ABI.accDataOffset + 0) == mag)
+          · simp [SolanaM.fail]
+          · simp
+        · have hBeq : (s.readU64 (cur.slot i + ABI.accDataLenOffset) == sz) = false :=
+            beq_false_of_ne hEq
+          simp [hBeq, SolanaM.fail]
 
 theorem signerSpec_ok_iff {ι : Type} {l : Nat} (i : ι) (cur : Query.Cursor ι) (s s' : SvmState) :
     (signerSpec.check (l := l) i).run cur s = .ok () s' ↔
@@ -1234,6 +1246,8 @@ private theorem refreshHdr_iff (a0 a1 a2 : AccountView) (ixSl : IxData) (pid : P
     let cur : Query.Cursor (Fin 3) := ⟨Fin.cases a0 (Fin.cases a1 (Fin.cases a2 Fin.elim0)), ixSl, pid⟩
     refreshHeaderQuery.run cur s = .ok slotIdx t ↔
       (t = s ∧
+        (s.readU64 (a0 + ABI.accLamportsOffset) ≠ 0 ∧ s.readU64 (a1 + ABI.accLamportsOffset) ≠ 0 ∧
+          s.readU64 (a2 + ABI.accLamportsOffset) ≠ 0) ∧
         (ta_priv% checkDexMarketPortfolio) a0 a1 a2 pid s = .ok () s ∧
         Market.require_dex (AccountView.dataPtr a1) (AccountView.keyPtr a0) PErr.dexMismatch s = .ok () s ∧
         PortfolioHeader.require_dex (AccountView.dataPtr a2) (AccountView.keyPtr a0) PErr.dexMismatch s = .ok () s ∧
@@ -1431,14 +1445,14 @@ private theorem refreshHdr_iff (a0 a1 a2 : AccountView) (ixSl : IxData) (pid : P
   simp only [hDisjOk, true_and]
   constructor
   · intro ⟨⟨h0, h1, h2⟩, hSz0, hSz1, hSz2, hD1, hD2, hSt, ht, hF, hM⟩
-    have ⟨hW0, hC0⟩ := hSpec0.mp ⟨h0, hSz0⟩
-    have ⟨hW1, hC1⟩ := hSpec1.mp ⟨h1, hSz1⟩
-    have ⟨hW2, hC2⟩ := hSpec2.mp ⟨h2, hSz2⟩
-    exact ⟨ht, ⟨hW0, hW1, hW2, hC0, hC1, hC2⟩, hD1, hD2, hSt, hF, hM⟩
-  · intro ⟨ht, ⟨hW0, hW1, hW2, hC0, hC1, hC2⟩, hD1, hD2, hSt, hF, hM⟩
-    have ⟨h0, hSz0⟩ := hSpec0.mpr ⟨hW0, hC0⟩
-    have ⟨h1, hSz1⟩ := hSpec1.mpr ⟨hW1, hC1⟩
-    have ⟨h2, hSz2⟩ := hSpec2.mpr ⟨hW2, hC2⟩
+    have ⟨hW0, hC0, hL0⟩ := hSpec0.mp ⟨h0, hSz0⟩
+    have ⟨hW1, hC1, hL1⟩ := hSpec1.mp ⟨h1, hSz1⟩
+    have ⟨hW2, hC2, hL2⟩ := hSpec2.mp ⟨h2, hSz2⟩
+    exact ⟨ht, ⟨hL0, hL1, hL2⟩, ⟨hW0, hW1, hW2, hC0, hC1, hC2⟩, hD1, hD2, hSt, hF, hM⟩
+  · intro ⟨ht, ⟨hL0, hL1, hL2⟩, ⟨hW0, hW1, hW2, hC0, hC1, hC2⟩, hD1, hD2, hSt, hF, hM⟩
+    have ⟨h0, hSz0⟩ := hSpec0.mpr ⟨hW0, hC0, hL0⟩
+    have ⟨h1, hSz1⟩ := hSpec1.mpr ⟨hW1, hC1, hL1⟩
+    have ⟨h2, hSz2⟩ := hSpec2.mpr ⟨hW2, hC2, hL2⟩
     exact ⟨⟨h0, h1, h2⟩, hSz0, hSz1, hSz2, hD1, hD2, hSt, ht, hF, hM⟩
 
 private theorem refreshCommute_iff (a1 a2 : AccountView) (s sClock : SvmState)
@@ -1613,19 +1627,34 @@ private theorem refreshTail_iff (a0 a1 a2 : AccountView) (ixSl : IxData) (pid : 
     have h0t8 : ((0 : UInt8) == 0) = true := by decide
     simp only [h2f, h2f8, h0t, h0t8, Bool.false_eq_true, ↓reduceIte, SolanaM.require]
 
-/-- **Op 10 (`RefreshLeg`) Exact Equivalence** on valid serialized Agave inputs (`1 ≤ ix.size`). -/
+/-- The serialized input shows lamports in every writable account that has lamports on the chain. -/
+theorem lamports_live {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {p : Pubkey}
+    (S : ConstructiveChainAuto.LocalTxSetup c ms sg ix p)
+    (funded : ∀ i : Fin ms.length, metaIsWritable ms ms[i].key = true → (c.acctOrEmpty ms[i].key).lamports ≠ 0)
+    (i : Fin ms.length) (hw : ms[i.val].isWritable = true) :
+    S.slots.sPre.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) i.val + ABI.accLamportsOffset) ≠ 0 := by
+  have hF := (S.facts i.val i.isLt).lamports
+  rw [S.acct_eq i ms[i].key rfl] at hF
+  intro h0
+  exact funded i (S.metaWritable i hw) (hF.symm.trans h0)
+
+/-- **Op 10 (`RefreshLeg`) Exact Equivalence** on valid serialized Agave inputs (`1 ≤ ix.size`). The deployed
+    handler also requires lamports in all three program-owned accounts, the older one does not. -/
 theorem handleRefreshLegDsl_iff_old {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {p : Pubkey} {s sPost : SvmState}
     (hB : AgaveTxBounds c ms sg ix) (hIx : 1 ≤ ix.size)
     (hMem : s.mem = (serializeTx c ms sg ix p).mem) (hSp : s.stackSp = STACK_MEM_HI) :
     Impl.handleRefreshLegDsl ACC_MEM_LO s = .ok () sPost ↔
-      handleRefreshLeg ACC_MEM_LO s = .ok () sPost := by
+      (handleRefreshLeg ACC_MEM_LO s = .ok () sPost ∧
+        s.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0 + ABI.accLamportsOffset) ≠ 0 ∧
+        s.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 1 + ABI.accLamportsOffset) ≠ 0 ∧
+        s.readU64 (accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2 + ABI.accLamportsOffset) ≠ 0) := by
   rw [handleRefreshLegDsl_eq_spec]
   unfold refreshLegSpec handleRefreshLeg
   rw [withPrefixFlat_eq_parsePrefixStrict]
   simp only [DexMarketPortfolioAccs.unpack, unpack3, bind_assoc, pure_bind]
   change (parsePrefixStrict 3 ACC_MEM_LO PErr.aliasedAccounts >>= _) s = .ok () sPost ↔
-    (Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts >>= _) s = .ok () sPost
+    ((Input.parseStrict3 ACC_MEM_LO PErr.aliasedAccounts >>= _) s = .ok () sPost ∧ _)
   have hv := validSerializedInput_of_mem_eq hMem (serializeTx_valid_input_of_bounds c ms sg ix p hB)
   rw [bind_ok_iff, bind_ok_iff]
   simp only [parsePrefixStrict3_iff_valid hv, parseStrict3_iff_valid hv]
@@ -1654,7 +1683,7 @@ theorem handleRefreshLegDsl_iff_old {c : Chain} {ms : List TxAccMeta} {sg : List
           let _ ← settleAndRefreshLeg (AccountView.dataPtr (cur.slot 0))
             (AccountView.dataPtr (cur.slot 1)) (AccountView.dataPtr (cur.slot 2)) slotIdx curSlot false
           freeLegIfEmpty (AccountView.dataPtr (cur.slot 2)) slotIdx) s = .ok () sPost) ↔
-      ((do
+      (((do
         (ta_priv% checkDexMarketPortfolio) a0 a1 a2 pid
         Market.require_dex (AccountView.dataPtr a1) (AccountView.keyPtr a0) PErr.dexMismatch
         PortfolioHeader.require_dex (AccountView.dataPtr a2) (AccountView.keyPtr a0) PErr.dexMismatch
@@ -1686,7 +1715,9 @@ theorem handleRefreshLegDsl_iff_old {c : Chain} {ms : List TxAccMeta} {sg : List
           SolanaM.require (optFlag == 0) PErr.invalidParams
           let _ ← settleAndRefreshLeg (AccountView.dataPtr a0) (AccountView.dataPtr a1)
             (AccountView.dataPtr a2) slotIdx curSlot false
-          freeLegIfEmpty (AccountView.dataPtr a2) slotIdx) s = .ok () sPost) := by
+          freeLegIfEmpty (AccountView.dataPtr a2) slotIdx) s = .ok () sPost) ∧
+        s.readU64 (a0 + ABI.accLamportsOffset) ≠ 0 ∧ s.readU64 (a1 + ABI.accLamportsOffset) ≠ 0 ∧
+        s.readU64 (a2 + ABI.accLamportsOffset) ≠ 0) := by
     intro h3 hNd0 hNd1 hNd2
     have h3M : 3 ≤ ms.length := by rwa [txAccSpecs_length] at h3
     let a0 := accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0
@@ -1727,7 +1758,7 @@ theorem handleRefreshLegDsl_iff_old {c : Chain} {ms : List TxAccMeta} {sg : List
       obtain ⟨_, hs0⟩ := (require_ok_iff ..).mp hReq0
       cases hs0
       rcases (bind_ok_iff ..).mp hL with ⟨slotIdx, tQ, hQ, hRest⟩
-      obtain ⟨htQ, hDmp, hD1, hD2, hSt, hF, hM⟩ :=
+      obtain ⟨htQ, hLive, hDmp, hD1, hD2, hSt, hF, hM⟩ :=
         (refreshHdr_iff a0 a1 a2 ixSl pid s hNe01 hNe02 hNe12 slotIdx tQ).mp hQ
       cases htQ
       obtain ⟨hSz1, hSz2⟩ := checkDmp_sizes a0 a1 a2 pid s hDmp
@@ -1757,6 +1788,7 @@ theorem handleRefreshLegDsl_iff_old {c : Chain} {ms : List TxAccMeta} {sg : List
         simp [SolanaM.require, hSt, SolanaM.pure]
       have hLtOk : SolanaM.require (decide (slotIdx < MAX_LEGS)) PErr.legNotFound sClock = .ok () sClock := by
         simp [SolanaM.require, hLt2, SolanaM.pure]
+      refine ⟨?_, hLive⟩
       refine (bind_ok_iff ..).mpr ⟨(), s, hDmp,
         (bind_ok_iff ..).mpr ⟨(), s, hD1,
           (bind_ok_iff ..).mpr ⟨(), s, hD2,
@@ -1768,7 +1800,7 @@ theorem handleRefreshLegDsl_iff_old {c : Chain} {ms : List TxAccMeta} {sg : List
                       (bind_ok_iff ..).mpr ⟨(), sClock, hLtOk,
                         (bind_ok_iff ..).mpr ⟨(), sClock, hMc,
                           (refreshTail_iff a0 a1 a2 ixSl pid slotIdx s.slot sClock sPost).mp hRest⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
-    · intro hR
+    · intro ⟨hR, hLive⟩
       rcases (bind_ok_iff ..).mp hR with ⟨⟨⟩, s1, hDmp, hR⟩
       cases checkDmp_ro a0 a1 a2 pid s s1 hDmp
       rcases (bind_ok_iff ..).mp hR with ⟨⟨⟩, s2, hD1, hR⟩
@@ -1816,7 +1848,7 @@ theorem handleRefreshLegDsl_iff_old {c : Chain} {ms : List TxAccMeta} {sg : List
       obtain ⟨hF, hM⟩ :=
         (refreshCommute_iff a1 a2 s sClock hAgree hKey1Lo hKey1Hi hDat1Lo hM1Hi hDat2Lo hF2Hi slotIdx).mpr ⟨hFc, hMc⟩
       have hQ := (refreshHdr_iff a0 a1 a2 ixSl pid s hNe01 hNe02 hNe12 slotIdx s).mpr
-        ⟨rfl, hDmp, hD1, hD2, hSt, hF, hM⟩
+        ⟨rfl, hLive, hDmp, hD1, hD2, hSt, hF, hM⟩
       have hIxOk : SolanaM.require (decide (ixSl.len ≥ 1)) Err.invalidInstructionData s = .ok () s := by
         simp [SolanaM.require, hIxGe1, SolanaM.pure]
       refine (bind_ok_iff ..).mpr ⟨(), s, hIxOk,
@@ -1827,11 +1859,12 @@ theorem handleRefreshLegDsl_iff_old {c : Chain} {ms : List TxAccMeta} {sg : List
   · intro ⟨cur, t, ⟨ht, h3, h0, h1, h2, hCur⟩, hCont⟩
     cases ht
     cases hCur
-    exact ⟨_, s, ⟨rfl, h3, h0, h1, h2, rfl⟩, (hBody h3 h0 h1 h2).mp hCont⟩
-  · intro ⟨r, t, ⟨ht, h3, h0, h1, h2, hR⟩, hCont⟩
+    have hOld := (hBody h3 h0 h1 h2).mp hCont
+    exact ⟨⟨_, s, ⟨rfl, h3, h0, h1, h2, rfl⟩, hOld.1⟩, hOld.2⟩
+  · intro ⟨⟨r, t, ⟨ht, h3, h0, h1, h2, hR⟩, hCont⟩, hLive⟩
     cases ht
     cases hR
-    exact ⟨_, s, ⟨rfl, h3, h0, h1, h2, rfl⟩, (hBody h3 h0 h1 h2).mpr hCont⟩
+    exact ⟨_, s, ⟨rfl, h3, h0, h1, h2, rfl⟩, (hBody h3 h0 h1 h2).mpr ⟨hCont, hLive⟩⟩
 
 /-- Forward-only corollary for Op 10 (`RefreshLeg`) requiring NO `1 ≤ ix.size` hypothesis. -/
 theorem handleRefreshLegDsl_ok_imp_old {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
@@ -1854,7 +1887,7 @@ theorem handleRefreshLegDsl_ok_imp_old {c : Chain} {ms : List TxAccMeta} {sg : L
       have := hB.2.2
       omega)] at hNat
     exact hNat
-  exact (handleRefreshLegDsl_iff_old hB hIx hMem hSp).mp h
+  exact ((handleRefreshLegDsl_iff_old hB hIx hMem hSp).mp h).1
 
 end Percolator.Verify.TypedRefreshDslBridge
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedRefreshDslBridge."

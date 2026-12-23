@@ -437,7 +437,11 @@ theorem core_dispatch_bilateral_reduce_close_exists {P : AgavePolicy}
     ⟨w.rd, w.rm, w.hl, ll, w.hs, ls, MemStackOr.refl _ _, fun _ _ _ => rfl, fun _ _ _ => rfl⟩ st rfl h
   have runD : Core.dispatch ACC_MEM_LO S.slots.sPre = .ok () t :=
     ((dispatch_route S (w.ix.1 ▸ by decide)).trans (congrArg (route · ACC_MEM_LO S.slots.sPre) tag)).trans
-      ((TypedTradeDslBridge.handleTradeDsl_iff_old S.bounds rfl).mpr run)
+      ((TypedTradeDslBridge.handleTradeDsl_iff_old S.bounds rfl).mpr
+        ⟨run, TypedRefreshDslBridge.lamports_live S funded ⟨0, slot!⟩ rfl,
+          TypedRefreshDslBridge.lamports_live S funded ⟨1, slot!⟩ rfl,
+          TypedRefreshDslBridge.lamports_live S funded ⟨2, slot!⟩ rfl,
+          TypedRefreshDslBridge.lamports_live S funded ⟨4, slot!⟩ rfl⟩)
   have p : ExitStep P pid Core.dispatch S [⟨0, slot!⟩, ⟨1, slot!⟩, ⟨2, slot!⟩, ⟨4, slot!⟩] t :=
     ⟨constructive_local_step S signed runD (cl.1.weaken fun x hx => hx.elim
       (S.dataFootprint (i := ⟨0, slot!⟩) (by simp) z0 x) fun hx => hx.elim

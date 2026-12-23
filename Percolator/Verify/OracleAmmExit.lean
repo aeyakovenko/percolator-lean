@@ -5,12 +5,13 @@ import Percolator.OracleAmmMatcher
 namespace Percolator.Verify.OracleAmmExit
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract Percolator Percolator.OracleAmmMatcher Percolator.Audit Ripsolve.Any
 
-/-- `ctx` (writable) is this program's AMM account, `lpPfl` is the Portfolio that the AMM pins and it is owned by the
-pinned Percolator program, and `lpOwner` signs as that Portfolio's owner. -/
+/-- `ctx` (writable) is this program's AMM account and holds lamports, `lpPfl` is the Portfolio that the AMM pins and
+it is owned by the pinned Percolator program, and `lpOwner` signs as that Portfolio's owner. -/
 @[reducible] def Authorized (x : Query.Inputs (Fin 3)) : Prop :=
   let ctx := (x.acct 0).data
   let lpPfl := (x.acct 1).data
-  x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧ ctx.size = AmmOff.size.toNat ∧ byteArrayReadU32 ctx AmmOff.magic.toNat = MAGIC_MRET ∧
+  x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧ (x.acct 0).lamports ≠ 0 ∧ ctx.size = AmmOff.size.toNat ∧
+  byteArrayReadU32 ctx AmmOff.magic.toNat = MAGIC_MRET ∧
   byteArrayReadPubkey ctx AmmOff.lpPfl.toNat = x.key 1 ∧ (x.acct 1).owner = byteArrayReadPubkey ctx AmmOff.percolatorProg.toNat ∧
   lpPfl.size = PflOff.size.toNat ∧ byteArrayReadU32 lpPfl PflOff.magic.toNat = MAGIC_PORTFOLIO ∧
   x.signer 2 = true ∧ byteArrayReadPubkey lpPfl PflOff.owner.toNat = x.key 2
@@ -39,7 +40,8 @@ theorem requestAmmExit : ExitStepIff ⟨OracleAmmMatcher.dispatch, defaultCpiHan
   step_from op3 (by
   flatten
   have b_acc0_304 := acc0_304.toNat_lt
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · keep ; closer
   · keep ; closer
   · keep ; closer
   · keep ; closer
@@ -85,7 +87,8 @@ def CancelEffect (_ : Query.Inputs (Fin 3)) (c : Chain) : List (Wr 3) :=
 theorem cancelAmmExit : ExitStepIff ⟨OracleAmmMatcher.dispatch, defaultCpiHandler⟩ 4 (fun _ => .distinct) (fun _ _ _ => True) CancelEnabled none (Writes CancelEffect) :=
   step_from op4 (by
   flatten
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · keep ; closer
   · keep ; closer
   · keep ; closer
   · keep ; closer

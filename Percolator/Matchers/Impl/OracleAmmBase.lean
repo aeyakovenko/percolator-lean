@@ -303,6 +303,7 @@ def initAmmMarketsLoop (d ixPtr percProgKey : Ptr) (curAcc : AccountView) (idx n
     SolanaM.require (feedType == (← loadU8 aData AdpOff.feedType)) OErr.feedMismatch
     SolanaM.require (← pubkeyEq (AccountView.keyPtr curAcc) (aData + AdpOff.feedAccount)) OErr.feedMismatch
     SolanaM.require (← pubkeyEq (AccountView.ownerPtr curAcc) (aData + AdpOff.feedOwner)) OErr.feedMismatch
+    SolanaM.require ((← AccountView.lamports curAcc) != 0) Err.accountNotRentExempt
     let adpFlags ← loadU8 aData AdpOff.flags
     if (adpFlags &&& FLAG_PIN_FID) != 0 then
       SolanaM.require ((flags &&& 1) != 0) OErr.badFeedId

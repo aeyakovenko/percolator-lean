@@ -605,10 +605,10 @@ theorem gov_finalize_requires_strict_majority_and_window (input : Ptr) (s s' : S
   unfold handleFinalizeProposal LeanSVM.Verify.DslEvent.verifiedBody checkedAdd64Err at h
   svm_symexec h
   have hparse := skip3_eq hreq hcursor hcursor_1 hcursor_2 hskipAccounts
-  have hadd := u64_add_no_overflow_of_ge hreq_17
-  have majority := (strictMajority_iff ..).mp hreq_21
-  refine ⟨_, _, _, _, _, _, hparse, hcursor, hcursor_1, hreq_15, hreq_16, hadd,
-    MathAuto.toNat_add_eq hadd ▸ UInt64.lt_iff_toNat_lt.mp hreq_18, hreq_19, hreq_20, majority,
+  have hadd := u64_add_no_overflow_of_ge hreq_19
+  have majority := (strictMajority_iff ..).mp hreq_23
+  refine ⟨_, _, _, _, _, _, hparse, hcursor, hcursor_1, hreq_17, hreq_18, hadd,
+    MathAuto.toNat_add_eq hadd ▸ UInt64.lt_iff_toNat_lt.mp hreq_20, hreq_21, hreq_22, majority,
     Nat.div_lt_of_lt_mul majority, fun valid => ⟨?_, by close_writes_only hframe⟩⟩
   have hEq := spanValid_frame_mem hHi hF₁ valid
   have hReadEq : s₁.readU64 (dataPtr (firstAccount input)) = s.readU64 (dataPtr (firstAccount input)) := by
@@ -658,11 +658,11 @@ theorem gov_veto_requires_strict_veto_majority_and_window (input : Ptr) (s s' : 
   simp only [Fin.val_zero] at h
   svm_symexec h
   have hparse := skip4_eq hreq hcursor hcursor_1 hcursor_2 hcursor_3 hskipAccounts
-  have hadd := u64_add_no_overflow_of_ge hreq_31
-  have hmaj := (strictVetoMajority_iff ..).mp hreq_33
-  refine ⟨_, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hreq_14, hreq_23, hreq_24,
-    hreq_25, hreq_27, hreq_28, hreq_26, hreq_29, hreq_30, hadd,
-    MathAuto.toNat_add_eq hadd ▸ UInt64.lt_iff_toNat_lt.mp hreq_32, hmaj.1, hmaj.2.1, hmaj.2.2,
+  have hadd := u64_add_no_overflow_of_ge hreq_34
+  have hmaj := (strictVetoMajority_iff ..).mp hreq_36
+  refine ⟨_, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hreq_17, hreq_26, hreq_27,
+    hreq_28, hreq_30, hreq_31, hreq_29, hreq_32, hreq_33, hadd,
+    MathAuto.toNat_add_eq hadd ▸ UInt64.lt_iff_toNat_lt.mp hreq_35, hmaj.1, hmaj.2.1, hmaj.2.2,
     fun validVp validOp apart => ?_⟩
   have hEqVp := spanValid_frame_mem hHi hF₁ validVp
   have hEqOp1 := spanValid_frame_mem hHi hF₁ validOp
@@ -743,10 +743,10 @@ theorem gov_castVote_no_double_vote_and_locks_past_end (input : Ptr) (s s' : Svm
   rw [handleCastVote_eq] at h
   unfold checkRec checkSized checkPdaKey at h
   svm_symexec h
-  refine ⟨_, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hreq_7, hkey,
-    hreq_13, hF₁.slotEq ▸ UInt64.lt_iff_toNat_lt.mp hreq_17, UInt64.lt_iff_toNat_lt.mp hreq_18, hreq_15,
-    by simpa [VoteRecord.read, GovProposal.read] using hreq_16,
-    atCanonicalPda hF₁ hHi hderivePda hreq_14, fun validProp validEscrow validRec _ _ _ => ?_⟩
+  refine ⟨_, _, _, _, _, _, _, hparse, hcursor, hcursor_1, hcursor_2, hreq_9, hkey,
+    hreq_16, hF₁.slotEq ▸ UInt64.lt_iff_toNat_lt.mp hreq_20, UInt64.lt_iff_toNat_lt.mp hreq_21, hreq_18,
+    by simpa [VoteRecord.read, GovProposal.read] using hreq_19,
+    atCanonicalPda hF₁ hHi hderivePda hreq_17, fun validProp validEscrow validRec _ _ _ => ?_⟩
   exact ⟨by svm_struct_update, (congrArg UInt64.toNat (by svm_struct_update)).trans (maxU64_toNat ..),
     by svm_struct_update, by svm_struct_update,
     (congrArg UInt64.toNat (by svm_struct_update)).trans (MathAuto.toNat_add_eq hadd), by close_writes_only hframe⟩
@@ -790,11 +790,11 @@ theorem gov_unlock_owner_only_and_disjoint_from_voting (input : Ptr) (s s' : Svm
   unfold checkRec checkUserSplAccount at pre
   svm_symexec pre
   subst hret
-  have unlocked := UInt64.le_iff_toNat_le.mp hreq_15
+  have unlocked := UInt64.le_iff_toNat_le.mp hreq_17
   exact ⟨_, _, _, _, escrow, owner, ownerTok, mint, vault, _, mid, hparse, hcursor, hcursor_1,
-    hcursor_2, hcursor_3, hcursor_4, run, rfl, rfl, rfl, ⟨hreq_7, hkey_1, hkey, unlocked,
-      UInt64.lt_iff_toNat_lt.mp hreq_14, hsub, fun _ closed => Nat.not_lt.mpr (Nat.le_trans closed unlocked)⟩,
-    hkey_3, hreq_9, hreq_12.trans hkey_2.symm, hreq_13, fun valid => ⟨((Nat.sub_eq_iff_eq_add hsub).mp
+    hcursor_2, hcursor_3, hcursor_4, run, rfl, rfl, rfl, ⟨hreq_9, hkey_1, hkey, unlocked,
+      UInt64.lt_iff_toNat_lt.mp hreq_16, hsub, fun _ closed => Nat.not_lt.mpr (Nat.le_trans closed unlocked)⟩,
+    hkey_3, hreq_11, hreq_14.trans hkey_2.symm, hreq_15, fun valid => ⟨((Nat.sub_eq_iff_eq_add hsub).mp
       ((congrArg UInt64.toNat (by svm_struct_update)).trans (MathAuto.toNat_sub_eq hsub)).symm).symm,
       by svm_struct_update, by svm_struct_update, by close_writes_only hframe⟩⟩
 /-- What a successful `InitGovRealm` checked in `s` and pinned in `s'`: the mint has no freeze authority, the
@@ -815,12 +815,12 @@ theorem gov_init_pins_unfreezable_single_vault (input : Ptr) (s s' : SvmState) (
   rw [handleInitGovRealm_eq] at h
   unfold checkRec checkSplMint checkSplAccount checkUserSplAccount at h
   svm_symexec h
-  refine ⟨_, _, _, _, mint, vault, hparse, hcursor, hcursor_1, hreq_9, fun aboveVault aboveMint => ?_,
+  refine ⟨_, _, _, _, mint, vault, hparse, hcursor, hcursor_1, hreq_10, fun aboveVault aboveMint => ?_,
     fun valid => ⟨by close_writes_only hframe, fun apart aboveKey => ?_⟩⟩
   · rw [← input_pubkey_kept hF₁ hHi ⟨aboveVault.1, by omega⟩,
       ← input_pubkey_kept hF₁ hHi aboveMint, ← input_u32_kept hF₁ hHi aboveVault (off := 72) (by decide),
       ← input_u32_kept hF₁ hHi aboveVault (off := 129) (by decide)]
-    exact ⟨hreq_13, hreq_16, hreq_17⟩
+    exact ⟨hreq_14, hreq_17, hreq_18⟩
   · exact copied_key_at_entry valid (by decide) apart aboveKey hHi hframe (fun x w => by
       rcases w with (((((w | w) | w) | w) | w) | w) | w
       all_goals exact inSpan_of_field valid (by decide) w) hcopy_1
@@ -834,8 +834,8 @@ theorem createProposal_requires_prop_signer (input : Ptr) (s s' : SvmState)
   rw [handleCreateProposal_eq] at h
   unfold checkRec checkSized at h
   simp only [bind_assoc] at h
-  svm_symexec h 20
-  exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, hparse, hcursor, hreq_7⟩
+  svm_symexec h 24
+  exact ⟨v.1, v.2.1, v.2.2.1, v.2.2.2, prop, hparse, hcursor, hreq_9⟩
 /-- A successful `CreateProposal` writes only the realm and the fresh proposal. -/
 theorem gov_createProposal_writes_only_realm_and_proposal (input : Ptr) (s s' : SvmState)
     (hLo : 41 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -888,8 +888,8 @@ theorem gov_lock_credits_exact_amount (input : Ptr) (s s' : SvmState) (hLo : 145
   all_goals
     subst hret
     refine ⟨_, _, _, _, escrow, voter, voterTok, mint, vault, _, mid, hparse, hcursor,
-      hcursor_1, hcursor_2, hcursor_3, hcursor_4, run, rfl, rfl, hreq_7, by grind [VoteEscrow.read], hkey_1,
-      UInt64.lt_iff_toNat_lt.mp hreq_12, by grind [VoteEscrow.read], fun valid => ?_⟩
+      hcursor_1, hcursor_2, hcursor_3, hcursor_4, run, rfl, rfl, hreq_9, by grind [VoteEscrow.read], hkey_1,
+      UInt64.lt_iff_toNat_lt.mp hreq_14, by grind [VoteEscrow.read], fun valid => ?_⟩
   · rw [ite_eq_left (beq_iff_eq.mpr hc)] at hs₆
     have total : (VoteEscrow.read mid (dataPtr escrow)).amount = 0 + s.readU64 (ix.ptr + 1) := by
       svm_struct_update
@@ -950,8 +950,8 @@ theorem gov_closeVoteEscrow_owner_signed_and_drains (input : Ptr) (s s' : SvmSta
   unfold checkRec resolveDrainDest at h
   svm_symexec +split h
   all_goals
-    exact ⟨n, escrow, _, progId, owner, dest, _, s₃, hparse, hcursor, hcursor_1, hreq_5, hkey, hreq_6,
-      UInt64.le_iff_toNat_le.mp hreq_7, by simp [DrainTargetChoice], fun valid => ⟨by svm_field_eq, by svm_field_eq⟩, h⟩
+    exact ⟨n, escrow, _, progId, owner, dest, _, s₃, hparse, hcursor, hcursor_1, hreq_6, hkey, hreq_7,
+      UInt64.le_iff_toNat_le.mp hreq_8, by simp [DrainTargetChoice], fun valid => ⟨by svm_field_eq, by svm_field_eq⟩, h⟩
 theorem gov_closeVoteRecord_owner_signed_and_drains (input : Ptr) (s s' : SvmState)
     (hLo : 145 ≤ s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
     (h : handleCloseVoteRecord input s = .ok () s') :
@@ -983,8 +983,8 @@ theorem gov_closeVoteRecord_owner_signed_and_drains (input : Ptr) (s s' : SvmSta
   unfold checkRec checkPdaKey resolveDrainDest at h
   svm_symexec +split h
   all_goals
-    exact ⟨_, _, _, _, prop, voter, dest, _, s₁, _, hparse, hcursor, hcursor_1, hcursor_2, hF₁, hreq_6,
-      by simpa [VoteRecord.read] using hreq_7, atCanonicalPda hF₁ hHi hderivePda hreq_4, by simp [DrainTargetChoice],
+    exact ⟨_, _, _, _, prop, voter, dest, _, s₁, _, hparse, hcursor, hcursor_1, hcursor_2, hF₁, hreq_7,
+      by simpa [VoteRecord.read] using hreq_8, atCanonicalPda hF₁ hHi hderivePda hreq_5, by simp [DrainTargetChoice],
       by grind [VoteRecord.read, GovProposal.read, UInt64.le_iff_toNat_le], by svm_struct_update, h⟩
 theorem gov_closeProposal_drains_after_finalize_window (input : Ptr) (s s' : SvmState)
     (hLo : 41 ≤ s.stackSp.toNat) (_hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -1004,7 +1004,7 @@ theorem gov_closeProposal_drains_after_finalize_window (input : Ptr) (s s' : Svm
   rw [handleCloseProposal_eq] at h
   unfold finalizeEndSlot checkRec at h
   svm_symexec h
-  exact ⟨n, prop, _, progId, realm, dest, _, hparse, hcursor, hcursor_1, hkey, hreq_8,
+  exact ⟨n, prop, _, progId, realm, dest, _, hparse, hcursor, hcursor_1, hkey, hreq_10,
     by grind [GovProposal.read, GovRealm.read], by grind [GovProposal.read, GovRealm.read], h⟩
 theorem gov_closeVoteRecord_later_slots_cannot_cast
     (inputClose inputCast : Ptr) (sClose sClose' sCast sCast' : SvmState)

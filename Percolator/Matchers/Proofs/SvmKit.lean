@@ -56,6 +56,11 @@ theorem ReadOnly.loadU64 (p off : Ptr) : ReadOnly (loadU64 p off) := by
   cases h
   rfl
 
+theorem ReadOnly.lamports (acc : AccountView) : ReadOnly (AccountView.lamports acc) := by
+  intro s a t h
+  cases h
+  rfl
+
 theorem ReadOnly.dataLen (acc : AccountView) : ReadOnly (AccountView.dataLen acc) := by
   intro s a t h
   cases h
