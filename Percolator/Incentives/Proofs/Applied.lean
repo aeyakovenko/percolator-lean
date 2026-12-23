@@ -311,7 +311,8 @@ theorem mark_kept {dep : Deployment} {c c' : Chain} {es : List TxEntry} (reached
     (path : HistoryPath (EntryStep dep) c es c') (k : Pubkey) (mark : Mark c dep.progId k) :
     (Mark c' dep.progId k ∧ closeAt c' k = closeAt c k) ∨ closeAt c k ≤ c'.slot.toNat := by
   obtain ⟨same, notSystem, -⟩ := reached
-  have later : ∀ {a b : Chain} {fs : List TxEntry}, HistoryPath (EntryStep dep) a fs b → a.slot.toNat ≤ b.slot.toNat := by
+  have later : ∀ {a b : Chain} {fs : List TxEntry}, HistoryPath (EntryStep dep) a fs b →
+    a.slot.toNat ≤ b.slot.toNat := by
     intro a b fs path
     induction path with
     | nil => exact Nat.le_refl _
