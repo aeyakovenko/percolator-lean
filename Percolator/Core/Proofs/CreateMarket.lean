@@ -251,8 +251,8 @@ theorem add_ok (a b r : UInt64) : (Scalar.add a b).eval = .ok r ↔ a.toNat + b.
 theorem computes_iff (d : Call) (n : UInt64) : ((create d.c.slot).compute (seen d) d.c.slot).eval = .ok n ↔
     d.dex.before.nextMarketId.toNat + 1 < 2 ^ 64 ∧ Sound d.terms ∧
     n = d.dex.before.nextMarketId + 1 := by
-  simp only [create, seen, Scalar.eval_ok_bind, Scalar.eval_ok_require, sound_iff, exists_const,
-    decide_eq_true_eq, add_ok]
+  simp only [create, seen, Scalar.eval_ok_bind, sound_iff, exists_const,
+    add_ok]
   constructor
   · rintro ⟨rules, room, same⟩
     exact ⟨room, rules, same⟩

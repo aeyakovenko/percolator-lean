@@ -1,6 +1,6 @@
 import Percolator.Reward.Impl.Module
 import Percolator.Reward.Records
-import Percolator.Core.Records
+import Percolator.Records
 import LeanSVM.Verify.TransactionHandlerCall
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.DslPdaQueryCore
@@ -24,13 +24,13 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.RewardModule Percolator.Reward.Handlers
 
 svm_call Call accounts Start entry dispatch opcode 1 records config : Rec.Reward, epoch : Rec.Epoch,
-  market : Percolator.Core.Rec.Market
+  market : Percolator.Rec.Market
 
 /-- The market is still this reward's: the core program's, of this DEX and market id, paying this reward. -/
 def Call.live (d : Call) : Prop :=
   let m := d.market.before
-  d.market.old.owner = d.core.key ∧ d.market.old.data.size = Percolator.Core.Rec.Market.size.toNat ∧
-  byteArrayReadU32 d.market.old.data 0 = Percolator.Core.Rec.Market.marker ∧ m.dex = d.dex.key ∧
+  d.market.old.owner = d.core.key ∧ d.market.old.data.size = Percolator.Rec.Market.size.toNat ∧
+  byteArrayReadU32 d.market.old.data 0 = Percolator.Rec.Market.marker ∧ m.dex = d.dex.key ∧
   m.marketId = d.config.before.marketId ∧ m.rewardRecipient = d.authority.key
 instance (d : Call) : Decidable d.live := by
   unfold Call.live

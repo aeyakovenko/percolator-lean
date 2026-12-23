@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.NeverStep
-import Percolator.Core.Proofs.WithdrawCollateral
+import Percolator.Core.Proofs.PaymentStep
+import Percolator.Core.Proofs.WithdrawExample
 
 /-! # Op 7: what a withdrawal does to the records -/
 set_option autoImplicit false
@@ -36,42 +37,26 @@ theorem withdraw_kept (d : Call) (ok : d.ok) (funded : FundedTransfer d.vault.ol
     exact paid_token moved (.inr rfl) fun same => absurd same vault
   exact .same (d.after_of_onlyChanges ok p.only (by simp [pfl, vault, dest]))
 
-/-- A dex account that the call accepted is a real one, with lamports. -/
-theorem withdraw_named (d : Call) (ok : d.ok) : LiveDex d.c d.pid d.dex.key :=
-  have is := (did ok).isDex
-  ⟨is.2, is.1⟩
-
-theorem withdraw_step (d : Call) (ok : d.ok) (funded : FundedTransfer d.vault.old d.dest.old d.amount) :
-    Step d.pid d.c d.committed := by
+theorem withdraw_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed := by
   have p := did ok
-  obtain ⟨-, stays, -⟩ := yourFreeMoneyPays d ok
-  have moved := p.paid
-  refine step_of_call d ok (withdraw_kept d ok funded) (noRemains_of d ok p.only fun k member => .inl ?_)
-    (withdraw_named d ok)
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-  obtain ⟨source, destination, enough⟩ := funded
-  have after := tokensArrive d ok ⟨source, destination, enough⟩
-  rcases member with rfl | rfl | rfl
-  · change d.pfl.new.lamports ≠ 0
+  obtain ⟨pays, stays, -⟩ := yourFreeMoneyPays d ok
+  have there : d.committed.acctOrEmpty d.pfl.key = d.after.acctOrEmpty d.pfl.key := by
+    refine (d.after_survivor ok ?_).symm
+    change d.pfl.new.lamports ≠ 0
     rw [stays.2.1]
     exact stays.1
-  · by_cases native : d.vault.old.splIsNative = 0
-    · rw [after.unwrapped native]
-      exact destination
-    · intro none
-      have more := (after.wrapped native).2
-      rw [none] at more
-      have some_ := p.some_
-      change 0 = _ + d.amount.toNat at more
-      omega
-  · by_cases native : d.vault.old.splIsNative = 0
-    · rw [after.sourceBytes.2.2.1 native]
-      exact source
-    · intro none
-      have less := (after.wrapped native).1
-      rw [none] at less
-      have room := enough native
-      change 0 + d.amount.toNat = d.vault.old.lamports.toNat at less
-      omega
+  refine step_of_payment d.pfl.key (sameRecord_portfolio p.isPortfolio ?_ ?_) p.paid fun k out => p.only k ?_
+  · rw [there]
+    exact stays.2.2.trans p.isPortfolio.2.2.1
+  · unfold Audit.Never.portfolioNow
+    rw [there]
+    change d.pfl.after.dex = d.pfl.before.dex
+    rw [pays]
+  · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out ⊢
+    exact ⟨out.1, out.2.2, out.2.1⟩
+
+theorem opStep_withdraw : OpStep IxOp.withdrawCollateral :=
+  opStep_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ d ok _ _ _ =>
+    withdraw_step { d with enough := atLeast d ok } ok
 
 end Percolator.Core.Proofs.Withdraw
