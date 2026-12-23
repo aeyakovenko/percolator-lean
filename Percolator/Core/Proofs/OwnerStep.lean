@@ -2,9 +2,10 @@ import Percolator.Core.Proofs.NeverStep
 import Percolator.Core.Proofs.Price
 import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.OwnerOps
+import Percolator.Core.Proofs.OwnerSane
 import Percolator.Core.Proofs.Program
 
-/-! # Ops 4, 5, 14, 19 and 22 are steps of a DEX's history -/
+/-! # Ops 4, 5, 14, 19, 22 and 26 are steps of a DEX's history -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Proofs.OwnerStep
@@ -105,5 +106,24 @@ theorem closePortfolio_opStep : OpStep IxOp.closeAccount := by
   have was := (portfolio_onlyIf call done).2.2.2.2.2.2.1
   have named := numbered.portfolios call.pfl.before.dex call.pfl.key ⟨was.2.1, was.2.2.1, was.2.2.2, rfl⟩
   exact step_of_call call done (closePortfolio_kept call done) (closePortfolio_noRemains call done) named
+
+/-- Closing a market needs `Sane` before it: a resolved market has lent nothing. -/
+theorem closeMarket_opStep : SaneOpStep IxOp.closeMarket := by
+  refine saneOpStep_of_handler
+    (routes (by simp [rows] : (IxOp.closeMarket, Impl.CloseMarket.closeMarketEntry) ∈ rows)) ?_
+  intro dep d ok _ _ numbered sane
+  obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_market ok
+  have count := (exactly_ok d.fits same ran).1
+  let call : CloseMkt := { d with enough := Nat.le_of_eq count.symm }
+  have done : call.ok := ok
+  have allowed := market_onlyIf call done
+  have was := allowed.2.2.2.2.2.1
+  have is : MarketOf call.c call.pid call.mkt.before.dex call.mkt.key := ⟨was.2.1, was.2.2.1, was.2.2.2, rfl⟩
+  have limits := (sane call.mkt.before.dex).2.2.1 _ is
+  have lent : call.mkt.before.insFronted = 0 := limits.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 allowed.2.2.2.2.2.2.1
+  have named := (numbered.markets _ _ is).1
+  refine ⟨step_of_call call done (closeMarket_kept call done lent) (closeMarket_noRemains call done) named,
+    fun dex => ?_⟩
+  exact OwnerSane.market_sane call done dex (sane dex)
 
 end Percolator.Core.Proofs.OwnerStep
