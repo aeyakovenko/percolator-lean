@@ -36,7 +36,7 @@ theorem Facts.member (f : Facts r i l n' k) : l ∈ positions r.c r.pfl.key :=
   mem_positions.mpr ⟨i, f.small, f.here, f.used⟩
 
 theorem Facts.isMarket (f : Facts r i l n' k) : IsMarket r.c r.pid r.dex r.mkt.key := by
-  have := ((r.sane.2.1 r.pfl.key r.ours).2.2 l f.member).1
+  have := ((r.sane.2.1 r.pfl.key r.ours).2.2.2 l f.member).1
   rwa [f.market] at this
 
 /-- Sentence 1. -/
@@ -74,7 +74,7 @@ abbrev flatOf (l : Leg) : Leg :=
 theorem places_after (f : Facts r i l n' k) :
     (∀ j, j ≠ i → legAt (r.after.acctOrEmpty r.pfl.key).data j = legAt (r.c.acctOrEmpty r.pfl.key).data j) ∧
     (l.posPnl ≠ 0 → legAt (r.after.acctOrEmpty r.pfl.key).data i = flatOf l) ∧
-    (l.posPnl = 0 → (legAt (r.after.acctOrEmpty r.pfl.key).data i).active = 0) := by
+    (l.posPnl = 0 → legAt (r.after.acctOrEmpty r.pfl.key).data i = noPosition) := by
   obtain ⟨p, at_, empty, now⟩ := f.portfolioAfter
   have small := f.small
   rw [now]
@@ -88,8 +88,10 @@ theorem places_after (f : Facts r i l n' k) :
   · have e : p.empty = true := by
       rw [empty, none_]
       rfl
-    have := gone_after f.portfolioSize (by omega) (by omega) e
-      (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 + i * 104)) n'
+    have paid : byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 + i * 104 + 64) = 0 :=
+      (congrArg Leg.posPnl ((legAt_eq _ _).symm.trans f.here)).trans none_
+    have := gone_place f.portfolioSize (by omega) (by omega) e
+      (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (144 + i * 104)) n' (at_ ▸ paid)
     rw [at_, ← legAt_eq] at this
     exact this
 
@@ -103,7 +105,7 @@ theorem money_free (f : Facts r i l n' k) : MyMoneyIsFree r l := by
     exact f.closed.free
   · unfold OnlySums
     rw [h]
-  · have once := (r.sane.2.1 r.pfl.key r.ours).2.1
+  · have once := (r.sane.2.1 r.pfl.key r.ours).2.2.1
     have at_i (h : l.posPnl ≠ 0) : (flatOf l).active ≠ 0 := f.used
     constructor
     · intro member
@@ -111,7 +113,7 @@ theorem money_free (f : Facts r i l n' k) : MyMoneyIsFree r l := by
       by_cases ne : j = i
       · subst ne
         by_cases gain : l.posPnl = 0
-        · exact absurd (e ▸ gone gain) a
+        · exact absurd (e.symm.trans (gone gain) ▸ rfl) a
         · exact .inr ⟨e.symm.trans (stays gain), UInt64.pos_iff_ne_zero.mpr gain⟩
       · rw [others j ne] at e
         refine .inl ⟨mem_positions.mpr ⟨j, hj, e, a⟩, fun same => ne ?_⟩

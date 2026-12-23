@@ -17,17 +17,20 @@ theorem refusedChangesNothing : RefusedChangesNothing := fun c pid ms sg ix boun
     | ok u post => simp [e] at no
     | err _ _ => simp only [e]
   · obtain ⟨_, ran, -⟩ := ran_of_ok ok
-    obtain ⟨mkt, pfl, x, _, _, _, rfl, k0, k1, saw, -, sat, read, -⟩ := did bounds ran
-    have fits := Nat.lt_of_le_of_lt (Nat.le_add_right _ _)
-      (bounds.2.1 pfl (List.mem_cons_of_mem _ List.mem_cons_self))
+    obtain ⟨mkt, pfl, x, _, _, _, rfl, k0, k1, saw, sat0, sat, read, -⟩ := did bounds ran
+    have fits := fun m h => Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (bounds.2.1 m h)
     have s := read.status
+    have size0 := read.size0
     have size := read.size1
+    have owner0 : (x.acct 0).owner = x.pid := sat0.owner
+    have tag0 := sat0.tag _ _ rfl
     have owner : (x.acct 1).owner = x.pid := sat.owner
     have tag := sat.tag _ _ rfl
-    rw [saw.acct 0, k0] at s
+    rw [saw.acct 0, k0] at s size0 owner0 tag0
     rw [saw.acct 1, k1] at size owner tag
-    refine ⟨mkt, pfl, rfl, ⟨_, owner.trans saw.program, ?_, tag, rfl⟩, s⟩
-    rw [← size, UInt64.toNat_ofNat_of_lt' fits]
+    refine ⟨mkt, pfl, rfl, ⟨_, owner0.trans saw.program, ?_, tag0, rfl⟩, ⟨_, owner.trans saw.program, ?_, tag, rfl⟩, s⟩
+    · rw [← size0, UInt64.toNat_ofNat_of_lt' (fits mkt List.mem_cons_self)]
+    · rw [← size, UInt64.toNat_ofNat_of_lt' (fits pfl (List.mem_cons_of_mem _ List.mem_cons_self))]
 
 theorem term_le {a : Nat → Nat} {i n : Nat} (hi : i < n) : a i ≤ ((List.range n).map a).sum := by
   have h := sum_change (a := fun _ => 0) (b := fun j => if j = i then a i else 0) hi fun j ne => ite_eq_right ne
@@ -123,9 +126,9 @@ theorem can_read {x : Query.Inputs (Fin 2)} {i : UInt64} (hi : i.toNat < 8) (dat
 
 /-- Sentence 6. -/
 theorem itWorks : ItWorks := by
-  intro c pid dex mkt pfl l m ix bounds live sane isMkt isPfl wm wp member market open_ settled allowed room
+  intro c pid dex mkt pfl l vault m ix bounds live sane backed isMkt isPfl wm wp member market open_ settled allowed
   obtain ⟨j, hj, here, used⟩ := mem_positions.mp member
-  obtain ⟨totals, once, each⟩ := sane.2.1 pfl.key isPfl
+  obtain ⟨totals, -, once, each⟩ := sane.2.1 pfl.key isPfl
   obtain ⟨-, number, -, sides, -, -⟩ := each l member
   rw [market] at number
   have sa : (c.acctOrEmpty mkt.key).data.size = 464 := isMkt.2.1
@@ -184,6 +187,19 @@ theorem itWorks : ItWorks := by
     have h := term_le (a := active (c.acctOrEmpty pfl.key).data g) hj
     rw [← header_sum, active_used g (here ▸ used), here] at h
     exact h
+  have room : (portfolioRec c pfl.key).capital.toNat + l.lockedMm.toNat < 2 ^ 64 := by
+    have paid := backed [pfl.key] (by simp)
+    simp only [recordedIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at paid
+    rw [Money.recorded_portfolio isPfl, ite_eq_left rfl] at paid
+    have small : tokens c vault < 2 ^ 64 := by
+      unfold tokens
+      dsimp only
+      split
+      · exact UInt64.toNat_lt _
+      · decide
+    have mine : l.lockedMm.toNat ≤ (portfolioRec c pfl.key).totalLockedMm.toNat :=
+      Nat.le_trans (inHeader Leg.lockedMm) (Nat.le_of_eq totals.1.symm)
+    omega
   obtain ⟨sL, sS, -, sN⟩ := sane.1 [pfl.key] (by simp) (by simpa using isPfl) mkt.key isMkt
   have nL := inOwn (units SIDE_LONG)
   have nS := inOwn (units SIDE_SHORT)

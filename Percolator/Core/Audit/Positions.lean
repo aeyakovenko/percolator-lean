@@ -76,6 +76,9 @@ def units (side : UInt8) (l : Leg) : Nat := if l.side = side then l.rawBasis.toN
 def heldIn (c : Chain) (ps : List Pubkey) (mkt : Pubkey) (f : Leg → Nat) : Nat :=
   (ps.map fun p => (((positions c p).filter (·.market = mkt)).map f).sum).sum
 
+/-- A place of a portfolio that holds no position. Opening a position there may rely on the zeros. -/
+def noPosition : Leg := ⟨0, 0, 0, 0, 0, Pubkey.zero, 0, 0, 0, 0, 0, 0, 0⟩
+
 /-- **Sane**: true of everything the program made; every sentence here assumes it before a call and promises it after.
     TO BE PROVED for the other instructions. The sums are about ALL portfolios and markets of the DEX together: if it
     were said only for mine, a call for somebody else could break it for me. -/
@@ -87,8 +90,10 @@ def Sane (c : Chain) (pid dex : Pubkey) : Prop :=
       heldIn c ps k (units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
       heldIn c ps k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
       heldIn c ps k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat) ∧
-  -- each market is held at most once; no position is empty, and it names its real market (so that market is not closed)
+  -- a free place is all zeros; each market is held at most once
+  -- no position is empty, and it names its real market (so that market is not closed)
   (∀ p, IsPortfolio c pid dex p → pflTotalsExact (c.acctOrEmpty p).data ∧
+    (∀ j < 8, (legAt (c.acctOrEmpty p).data j).active = 0 → legAt (c.acctOrEmpty p).data j = noPosition) ∧
     ((positions c p).map (·.marketId)).Nodup ∧ ∀ l ∈ positions c p,
       IsMarket c pid dex l.market ∧ l.marketId = (marketRec c l.market).marketId ∧
       (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧

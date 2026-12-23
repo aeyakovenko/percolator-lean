@@ -1,3 +1,4 @@
+import Percolator.Core.Audit.Positions
 import Percolator.Core.Proofs.ClearPosition
 import Percolator.Core.Proofs.Words
 
@@ -207,15 +208,15 @@ theorem kept_after {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg
       z 48 (by decide), u 56 (by decide), u 64 (by decide), z 72 (by decide), z 80 (by decide), u 88 (by decide),
       z 96 (by decide)]
 
-/-- Without an unpaid gain its place is free. -/
+/-- Without an unpaid gain the first word of its place is zero. -/
 theorem gone_after {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg.toNat + 104 ≤ 976)
-    (lo : 144 ≤ p.leg.toNat) (gone : p.empty = true) (w : UInt64) (n : Numbers) :
-    (legFrom (put d (portfolioWords p w n)) p.leg.toNat).active = 0 := by
+    (lo : 144 ≤ p.leg.toNat) (gone : p.empty = true) (w : UInt64) (n : Numbers) (k : Nat) (hk : k < 8) :
+    byteArrayRead (put d (portfolioWords p w n)) (p.leg.toNat + k) = 0 := by
   have e : portfolioWords p w n = (freeWords p.leg).take 7 ++ (((p.leg, 0) : UInt64 × UInt64) :: sumWords p.leg n) := by
     simp only [portfolioWords, gone, ↓reduceIte, freeWords, List.take, List.cons_append, List.nil_append]
   have at_ (a : UInt64) (h : a.toNat ≤ 96) : (p.leg + a).toNat = p.leg.toNat + a.toNat := by
     rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
-  have sums : Clear (sumWords p.leg n) p.leg.toNat 1 := by
+  have sums : Clear (sumWords p.leg n) (p.leg.toNat + k) 1 := by
     intro x hx
     have a96 := at_ Leg.lockedMmOff (by decide)
     have a80 := at_ Leg.cachedImOff (by decide)
@@ -235,8 +236,10 @@ theorem gone_after {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg
       dsimp only
       omega
   have first (d' : ByteArray) (h : d'.size = 976) :
-      byteArrayRead (put d' (((p.leg, 0) : UInt64 × UInt64) :: sumWords p.leg n)) p.leg.toNat = 0 := by
-    rw [put_cons, byte_other sums, patch_byte (by omega), ite_eq_left (Nat.le_refl _), Nat.sub_self]
+      byteArrayRead (put d' (((p.leg, 0) : UInt64 × UInt64) :: sumWords p.leg n)) (p.leg.toNat + k) = 0 := by
+    rw [put_cons, byte_other sums, patch_byte (by omega), ite_eq_left (Nat.le_add_right _ _), Nat.add_sub_cancel_left]
+    have zero : ∀ k, k < 8 → (u64ToLeBytes 0)[k]? = some 0 := by decide
+    rw [zero k hk]
     rfl
   have h := first (put d ((freeWords p.leg).take 7)) (by rw [put_size, size])
   rw [← put_append, ← e] at h
@@ -259,10 +262,11 @@ theorem last_zero {ws : Contract.Words} {o : Nat} (zero : ∀ x ∈ ws, x.1.toNa
         · exact absurd h e
         · exact .inr ⟨x, hx, h⟩
 
-theorem gone_numbers {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg.toNat + 104 ≤ 976)
-    (lo : 144 ≤ p.leg.toNat) (gone : p.empty = true) (w : UInt64) (n : Numbers) :
-    let x := legFrom (put d (portfolioWords p w n)) p.leg.toNat
-    x.lockedMm = 0 ∧ x.cachedMm = 0 ∧ x.cachedIm = 0 := by
+/-- Without an unpaid gain nothing is left of the position. -/
+theorem gone_place {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg.toNat + 104 ≤ 976)
+    (lo : 144 ≤ p.leg.toNat) (gone : p.empty = true) (w : UInt64) (n : Numbers)
+    (paid : byteArrayReadU64 d (p.leg.toNat + 64) = 0) :
+    legFrom (put d (portfolioWords p w n)) p.leg.toNat = Audit.Positions.noPosition := by
   have at_ (a : UInt64) (h : a.toNat ≤ 96) : (p.leg + a).toNat = p.leg.toNat + a.toNat := by
     rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
   have e : portfolioWords p w n = freeWords p.leg ++ sumWords p.leg n := by
@@ -281,9 +285,10 @@ theorem gone_numbers {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.l
       all_goals first
         | exact .inr ⟨rfl, _, by decide, at_ _ (by decide)⟩
         | exact .inl (by simp only []; decide)
-  have zero (o : UInt64) (ho : o.toNat = 72 ∨ o.toNat = 80 ∨ o.toNat = 96)
-      (there : (p.leg + o, (0 : UInt64)) ∈ sumWords p.leg n) :
+  have zero (o : UInt64) (ho : o.toNat ∈ [8, 16, 24, 32, 40, 48, 56, 72, 80, 88, 96])
+      (there : (p.leg + o, (0 : UInt64)) ∈ freeWords p.leg ++ sumWords p.leg n) :
       byteArrayReadU64 (put d (portfolioWords p w n)) (p.leg.toNat + o.toNat) = 0 := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at ho
     have same := at_ o (by omega)
     refine (u64_put (fun x hx => ?_) (by omega)).trans
       (last_zero (fun x hx h => ?_) _ (.inr ⟨(p.leg + o, 0), ?_, same⟩))
@@ -295,8 +300,32 @@ theorem gone_numbers {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.l
       · omega
       · exact h'
     · rw [e]
-      exact List.mem_append_right _ there
-  exact ⟨zero Leg.lockedMmOff (by decide) (by simp [sumWords]), zero Leg.cachedMmOff (by decide) (by simp [sumWords]),
-    zero Leg.cachedImOff (by decide) (by simp [sumWords])⟩
+      exact there
+  have zero (o : UInt64) (ho : o.toNat ∈ [8, 16, 24, 32, 40, 48, 56, 72, 80, 88, 96])
+      (there : o ∈ [Leg.marketIdOff, Leg.marketOff, Leg.marketOff + 8, Leg.marketOff + 16, Leg.marketOff + 24,
+        Leg.rawBasisOff, Leg.entryKOff, Leg.cachedMmOff, Leg.cachedImOff, Leg.lastRefreshSlotOff, Leg.lockedMmOff]) :
+      byteArrayReadU64 (put d (portfolioWords p w n)) (p.leg.toNat + o.toNat) = 0 := by
+    refine zero o ho ?_
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at there
+    simp only [freeWords, sumWords, UInt64.add_assoc]
+    rcases there with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    all_goals simp
+  have gain : byteArrayReadU64 (put d (portfolioWords p w n)) (p.leg.toNat + 64) = 0 := by
+    refine (u64_other (fun x hx => ?_) d).trans paid
+    rcases each hx with h | ⟨-, a, ha, h⟩
+    · omega
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+      omega
+  have first := gone_after size hi lo gone w n
+  have owner : byteArrayReadPubkey (put d (portfolioWords p w n)) (p.leg.toNat + 16) = Pubkey.zero := by
+    unfold byteArrayReadPubkey
+    svm_struct_congr [zero 16 (by decide) (by decide), zero 24 (by decide) (by decide),
+      zero 32 (by decide) (by decide), zero 40 (by decide) (by decide)]
+  unfold Audit.Positions.noPosition
+  svm_struct_congr
+    [first 0 (by decide), first 1 (by decide), first 2 (by decide), first 3 (by decide),
+      zero 8 (by decide) (by decide), owner, zero 48 (by decide) (by decide), zero 56 (by decide) (by decide), gain,
+      zero 72 (by decide) (by decide), zero 80 (by decide) (by decide), zero 88 (by decide) (by decide),
+      zero 96 (by decide) (by decide)]
 
 end Percolator.Core.Proofs.ClearPosition
