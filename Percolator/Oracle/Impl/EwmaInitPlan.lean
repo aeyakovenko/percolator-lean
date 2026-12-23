@@ -36,9 +36,9 @@ structure InitMkt where
   tradeFee : UInt64
   funding : UInt64
 
-/-- A feed format that a crank and a settlement can read. Chainlink joins with its handlers. -/
+/-- A feed format that a crank and a settlement can read. -/
 @[inline] def hasHandler (kind : UInt8) : Bool :=
-  kind == FEED_CUSTOM || kind == FEED_PYTH_V2 || kind == FEED_SWITCHBOARD
+  kind == FEED_CUSTOM || kind == FEED_PYTH_V2 || kind == FEED_CHAINLINK || kind == FEED_SWITCHBOARD
 
 /-- Accepts the choices for this market, and returns the funding decay in slots. -/
 @[inline] def initPlan (a : InitArgs) (m : InitMkt) : Query.Scalar UInt64 := do

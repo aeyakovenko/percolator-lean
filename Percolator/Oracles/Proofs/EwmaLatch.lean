@@ -152,35 +152,39 @@ theorem ours {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteA
     · exact settle _ _ EwmaSettle.chainlink k
     · exact settle _ _ EwmaSettle.switchboard k
 
+/-- One entry of a history, other than Init of this program, keeps the latch. -/
+theorem one_entry {d : Deployment} (entry : d.entrypoint = dispatch) {c c' : Chain} {e : TxEntry} {key : Pubkey}
+    {price : UInt64} (step : EntryStep d c e c') (ok : e.Allowed fun _ _ ix => byteArrayRead ix 0 ≠ 0)
+    (before : Latched d.progId key price c) : Latched d.progId key price c' := by
+  cases e with
+  | ours ms sg ix calls =>
+    obtain ⟨bounds, ran⟩ := step.ranCalling
+    rw [entry] at ran
+    exact ours bounds ran ok before
+  | other p =>
+    cases step with
+    | other notOurs rules _ =>
+      obtain ⟨a, get, own, size, lam, rest⟩ := before
+      obtain ⟨lam', more, get'⟩ := rules.ownerRule key a get (by
+        rw [own]
+        exact fun h => notOurs h.symm)
+      refine ⟨_, get', own, size, fun z => lam (UInt64.toNat_inj.mp ?_), rest⟩
+      change lam' = 0 at z
+      rw [z] at more
+      exact Nat.le_zero.mp more
+
 theorem settlePriceIsFinal : SettlePriceIsFinal := by
   intro d entry c c' history key price run allowed start
-  refine Transactions.induct (d := d)
-    (fun done x => (∀ e ∈ done, e.Allowed fun _ _ ix => byteArrayRead ix 0 ≠ 0) → Latched d.progId key price x)
-    ?_ ?_ ?_ run (fun _ => start) allowed
-  · intro done s e s' kept step all
-    have before := kept fun x member => all x (List.mem_append_left _ member)
-    have ok := all e (List.mem_append_right _ List.mem_cons_self)
-    cases e with
-    | ours ms sg ix calls =>
-      obtain ⟨bounds, ran⟩ := step.ranCalling
-      rw [entry] at ran
-      exact ours bounds ran ok before
-    | other p =>
-      cases step with
-      | other notOurs rules _ =>
-        obtain ⟨a, get, own, size, lam, rest⟩ := before
-        obtain ⟨lam', more, get'⟩ := rules.ownerRule key a get (by
-          rw [own]
-          exact fun h => notOurs h.symm)
-        refine ⟨_, get', own, size, fun z => lam (UInt64.toNat_inj.mp ?_), rest⟩
-        change lam' = 0 at z
-        rw [z] at more
-        exact Nat.le_zero.mp more
-  · intro _ _ kept all
-    obtain ⟨a, get, own, size, lam, rest⟩ := kept all
-    exact ⟨a, reapZeroLamportAccounts_accts_some.mpr ⟨get, lam⟩, own, size, lam, rest⟩
-  · intro _ _ _ _ accts kept all
-    obtain ⟨a, get, rest⟩ := kept all
-    exact ⟨a, accts ▸ get, rest⟩
+  induction run with
+  | nil _ => exact start
+  | entry step _ ih =>
+    exact ih (fun x member => allowed x (List.mem_cons_of_mem _ member))
+      (one_entry entry step (allowed _ List.mem_cons_self) start)
+  | reap _ ih =>
+    obtain ⟨a, get, own, size, lam, rest⟩ := start
+    exact ih allowed ⟨a, reapZeroLamportAccounts_accts_some.mpr ⟨get, lam⟩, own, size, lam, rest⟩
+  | time _ accts _ ih =>
+    obtain ⟨a, get, rest⟩ := start
+    exact ih allowed ⟨a, accts ▸ get, rest⟩
 
 end Percolator.Oracles.Proofs.EwmaLatch
