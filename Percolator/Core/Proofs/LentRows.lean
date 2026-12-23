@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.LentStep
+import Percolator.Core.Proofs.ClearPositionSane
 
 /-!
 # The rows of the table that leave what is not booked, for `LentInsuranceComesBack`
@@ -657,5 +658,66 @@ theorem closeMarket_owes (d : CloseMkt) (ok : d.ok) (dex k : Pubkey) (owes : Owe
     decide
   obtain rfl := List.mem_singleton.mp m
   exact .lamports paid index_
+
+open Percolator.Core.Audit.ClearPosition Percolator.Core.Proofs.ClearPosition in
+/-- The closed position was settled, so it had nothing unbooked. -/
+theorem clear_owes (r : Clear) (dex k : Pubkey) (owes : Owes r.c r.pid dex k) : Owes r.after r.pid dex k := by
+  obtain ⟨i, l, n', f⟩ := facts r
+  have rest : ∀ a ∉ [r.mkt.key, r.pfl.key], r.after.acctOrEmpty a = r.c.acctOrEmpty a := fun a out => by
+    unfold Chain.acctOrEmpty
+    rw [f.others a out]
+  refine of_accounts owes [r.mkt.key, r.pfl.key] rest ?_ fun index_ a m => ?_
+  · by_cases mine : k ∈ [r.mkt.key, r.pfl.key]
+    rotate_left
+    · exact .out (rest k mine)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
+    rcases mine with rfl | rfl
+    · obtain ⟨data, size, marker, eq⟩ := f.marketData
+      have all : r.m'.dex = r.m.dex ∧ r.m'.status = r.m.status ∧ r.m'.realizedPool = r.m.realizedPool ∧
+          r.m'.insFronted = r.m.insFronted ∧ r.m'.totalPosPnl = r.m.totalPosPnl ∧ r.m'.kLong = r.m.kLong ∧
+          r.m'.kShort = r.m.kShort := by
+        rw [f.newMarket]
+        split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      exact .kept f.marketOwner (by rw [f.marketSize]; decide) f.marketMarker all.1 all.2.1 all.2.2.1 all.2.2.2.1
+        all.2.2.2.2.1 all.2.2.2.2.2.1 all.2.2.2.2.2.2
+    · obtain ⟨data, size, marker, eq⟩ := f.portfolioData
+      refine .gone ?_
+      rw [eq]
+      change data.size ≠ _
+      rw [size]
+      decide
+  rcases List.mem_cons.mp m with rfl | m
+  · obtain ⟨data, size, -, eq⟩ := f.marketData
+    refine .market (by rw [f.marketSize]; decide) ?_
+    rw [eq]
+    change data.size = _
+    rw [size]
+    decide
+  obtain rfl := List.mem_singleton.mp m
+  have same : due r.after r.pfl.key k = due r.c r.pfl.key k := by
+    refine due_of_worth index_ fun j within => ?_
+    by_cases mine : j = i
+    rotate_left
+    · rw [f.places.1 j within mine]
+    subst mine
+    have before : worth (marketAt r.c k) k (positionIn (r.c.acctOrEmpty r.pfl.key).data j) = 0 := by
+      rw [f.here]
+      unfold worth
+      split
+      · rename_i counts
+        have mkt : k = r.mkt.key := by rw [← counts.2.2, f.market]
+        unfold open_
+        rw [mkt, show (index (marketAt r.c r.mkt.key) l.side) = l.entryK from f.settled.symm, Int.sub_self,
+          Int.mul_zero]
+      · rfl
+    have after : worth (marketAt r.c k) k (positionIn (r.after.acctOrEmpty r.pfl.key).data j) = 0 := by
+      by_cases gain : l.posPnl = 0
+      · rw [f.places.2.2 gain]
+        exact worth_free _ _ (by decide)
+      · rw [f.places.2.1 gain]
+        exact worth_flat _ _ rfl
+    rw [before, after]
+  have iff := portfolio_same f dex r.pfl.key
+  exact ⟨fun is _ => ⟨iff.mpr is, same⟩, fun is _ => ⟨iff.mp is, same⟩⟩
 
 end Percolator.Core.Proofs.Lent
