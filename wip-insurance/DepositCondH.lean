@@ -92,6 +92,16 @@ theorem nav_eq (d : Deposit) : byteArrayReadU64 d.mkt.old.data (poolCashOff d.po
 theorem zeros {a b c d e : UInt64} : (a ||| b ||| c ||| d ||| e) = 0 ↔ a = 0 ∧ b = 0 ∧ c = 0 ∧ d = 0 ∧ e = 0 := by
   simp only [UInt64.or_eq_zero_iff, and_assoc]
 
+theorem exists_unit (p : Unit → Prop) : (∃ u, p u) ↔ p () := ⟨fun ⟨_, h⟩ => h, fun h => ⟨(), h⟩⟩
+
+/-- `query_ok` as it is meant for lean-svm: `exists_unit` in place of `exists_const` (when landing: gone). -/
+macro "query_ok'" "[" defs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| simp only [Query.query_bind, Query.query_pure, Query.check_ok, Query.ixLen, Query.lamports, Query.same,
+    Query.byte, Query.tag, Query.word, Query.argByteAt, Query.argAt, Query.key_program,
+    Query.key_account, Query.key_owner, Query.key_field, Except.ok.injEq, exists_eq_left,
+    exists_eq_left', exists_and_left, exists_unit, beq_iff_eq, decide_eq_true_eq, Bool.or_eq_true,
+    Bool.and_eq_true, bne_iff_ne, $defs,*])
+
 theorem reads_iff (d : Deposit) (v : DepositRead) : (depositH d.c.slot).read.eval d.inputs = .ok v ↔
     d.pool.before.percolatorProg = d.core.key ∧ d.core.key ≠ d.pid ∧ d.pool.before.dex = d.dex.key ∧ d.pool.before.market = d.mkt.key ∧
       d.pool.before.quoteMint = d.mint.key ∧ d.mkt.before.marketId = d.pool.before.marketId ∧
@@ -115,7 +125,7 @@ theorem reads_iff (d : Deposit) (v : DepositRead) : (depositH d.c.slot).read.eva
     exact Iff.rfl
   change depositReadH.eval d.inputs = .ok v ↔ _
   unfold depositReadH depositRead
-  query_ok [Pool.q.percolatorProg, Pool.q.dex, Pool.q.market, Pool.q.quoteMint, Pool.eval_q.poolKind, Pool.eval_q.marketId,
+  query_ok' [Pool.q.percolatorProg, Pool.q.dex, Pool.q.market, Pool.q.quoteMint, Pool.eval_q.poolKind, Pool.eval_q.marketId,
     Pool.eval_q.totalShares, Market.eval_q.marketId, Market.eval_q.status, Market.eval_q.insFronted, Receipt.q.pool,
     Receipt.q.owner, Receipt.eval_q.shares, Receipt.eval_q.minShares, Receipt.eval_q.pendingWithdrawShares,
     Receipt.eval_q.withdrawUnlockSlot, Receipt.eval_q.withdrawRequestSlot, Receipt.eval_q.exitCapPayout,
@@ -124,7 +134,7 @@ theorem reads_iff (d : Deposit) (v : DepositRead) : (depositH d.c.slot).read.eva
   by_cases first : byteArrayReadU32 d.receipt.old.data 0 = 0
   · rw [ite_eq_left (show byteArrayReadU32 (d.inputs.acct InsuranceModule.Deposit.receipt).data (UInt64.toNat 0) = 0
       from first)]
-    query_ok [Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawUnlockSlot, Query.signer,
+    query_ok' [Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawUnlockSlot, Query.signer,
       Receipt.eval_q.withdrawRequestSlot, Receipt.eval_q.exitCapPayout, zeros]
     refine (and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr eq_comm <| and_congr eq_comm <| and_congr eq_comm <| and_congr eq_comm <|
       and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr front <| and_congr Iff.rfl <| and_congr ?_ <|
@@ -133,7 +143,7 @@ theorem reads_iff (d : Deposit) (v : DepositRead) : (depositH d.c.slot).read.eva
       (fun h => ⟨signs.mpr h.2.1, h.2.2⟩) fun h => absurd (h.1.symm.trans first) marks⟩
   · rw [ite_eq_right (show ¬ byteArrayReadU32 (d.inputs.acct InsuranceModule.Deposit.receipt).data (UInt64.toNat 0) = 0
       from first)]
-    query_ok [Receipt.q.pool, Receipt.q.owner]
+    query_ok' [Receipt.q.pool, Receipt.q.owner]
     refine (and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr eq_comm <| and_congr eq_comm <| and_congr eq_comm <| and_congr eq_comm <|
       and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr front <| and_congr Iff.rfl <| and_congr ?_ <|
       and_congr Iff.rfl same)

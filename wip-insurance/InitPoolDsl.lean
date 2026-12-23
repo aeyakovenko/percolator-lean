@@ -34,7 +34,7 @@ namespace PoolKind
 @[inline] def authOff : PoolKind → UInt64 | insurance => Market.insuranceAuthOff | buffer => Market.bufferAuthOff
 end PoolKind
 
-/-- The token program of every pool: SPL Token. Token-2022 is refused here and nowhere else. -/
+/-- The token program of every pool: SPL Token. This one definition refuses Token-2022. -/
 abbrev poolTokenProg : Pubkey := LeanSVM.Verify.splTokenProgId
 
 accounts InitPool := pool, payer, mkt, dex, mint, core, sys
