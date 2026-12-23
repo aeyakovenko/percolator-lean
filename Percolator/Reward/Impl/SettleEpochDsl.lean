@@ -68,7 +68,7 @@ open LeanSVM.Verify.Query in
     (Scalar.ite (a.total / a.pot ≥ 1000000) (Scalar.pure cap) (do
       let cleared ← Scalar.mulDiv a.total 1000000 a.pot
       Scalar.min cap (if cleared < MIN_RATE_E6 then MIN_RATE_E6 else cleared)))
-    (Scalar.pure (if a.total > 0 && a.total ≥ (a.virtBids + 3) / 4 then
+    (Scalar.pure (if a.total > 0 && a.total ≥ a.virtBids / 4 + (a.virtBids % 4 + 3) / 4 then
         if a.rate < MIN_RATE_E6 then MIN_RATE_E6 else if a.rate > MAX_RATE_E6 then MAX_RATE_E6 else a.rate
       else if a.rate / 2 < MIN_RATE_E6 then MIN_RATE_E6 else a.rate / 2))
 
