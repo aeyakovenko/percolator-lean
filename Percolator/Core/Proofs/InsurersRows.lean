@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.TakeoverRow
+import Percolator.Core.Proofs.TradeSignedRow
 import Percolator.Core.Proofs.InsurersStep
 import Percolator.Core.Proofs.RowTables
 import Percolator.Core.Proofs.OwnerStep
@@ -237,7 +238,7 @@ theorem insurersOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Insur
   intro op listed
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first
     | exact initDex
     | exact createMarket
@@ -248,6 +249,7 @@ theorem insurersOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Insur
     | exact deposit .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
     | exact potPayout .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
     | exact refresh
+    | exact TradeSignedAttempts.laterRows.insurers
     | exact liquidate
     | exact clear
     | exact windDown

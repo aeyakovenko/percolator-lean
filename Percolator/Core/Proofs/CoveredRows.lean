@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.TakeoverRow
+import Percolator.Core.Proofs.TradeSignedRow
 import Percolator.Core.Proofs.CoveredStays
 import Percolator.Core.Proofs.MarketRows
 import Percolator.Core.Proofs.GrowthRows
@@ -334,7 +335,7 @@ theorem coveredSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, CoveredStep
   simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
   rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
   all_goals first
     | exact initDex_covered
     | exact createMarket_covered
@@ -345,6 +346,7 @@ theorem coveredSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, CoveredStep
     | exact deposit_covered .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
     | exact potPayout_covered .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
     | exact refresh_covered
+    | exact ⟨_, TradeSignedAttempts.routed, TradeSignedAttempts.laterRows.covered⟩
     | exact liquidate_covered
     | exact clear_covered
     | exact windDown_covered

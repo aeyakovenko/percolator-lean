@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.TakeoverAttempts
+import Percolator.Core.Proofs.TradeSignedAttempts
 import Percolator.Core.Proofs.HistoryMoneyPortfolio
 import Percolator.Core.Proofs.HistoryMoneyPayments
 import Percolator.Core.Proofs.InitDex
@@ -209,7 +210,7 @@ theorem opMoney_all (op : UInt8) : OpMoney op := by
     simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
     rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
       ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
     all_goals first
       | exact initDex
       | exact HistoryMoneyOps.createMarket
@@ -221,6 +222,7 @@ theorem opMoney_all (op : UInt8) : OpMoney op := by
       | exact HistoryMoneyPayments.potPayout .insurance rfl rfl
           (Percolator.Core.routes (by simp [Percolator.Core.rows, Audit.PotPayout.Pot.entry]))
       | exact HistoryMoneyPortfolio.refresh
+      | exact TradeSignedAttempts.firstRows.money
       | exact HistoryMoneyPortfolio.liquidate
       | exact HistoryMoneyPortfolio.clearDeadLeg
       | exact HistoryMoneyOps.windDown

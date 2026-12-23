@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.TakeoverRow
+import Percolator.Core.Proofs.TradeSignedRow
 import Percolator.Core.Proofs.GrowthStep
 import Percolator.Core.Proofs.MarketHistory
 import Percolator.Core.Proofs.MarketRows
@@ -481,7 +482,7 @@ theorem growthOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, GrowthOpSt
   simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
   rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
   all_goals first
     | exact initDex_growth
     | exact createMarket_growth
@@ -492,6 +493,7 @@ theorem growthOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, GrowthOpSt
     | exact deposit_growth .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
     | exact potPayout_growth .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
     | exact refresh_growth
+    | exact TradeSignedAttempts.laterRows.growth
     | exact liquidate_growth
     | exact clear_growth
     | exact windDown_growth
