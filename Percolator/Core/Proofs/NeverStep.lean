@@ -47,7 +47,7 @@ private theorem marketStored {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey
   have kept := a.keep (svm_codec Rec.Market) (nd 1) f2 (by decide)
   exact back.trans (sent.trans (kept.trans new))
 
-/-- Op 4 into a market: the record with all its bytes. The words of `Audit/Deposit.lean` do not name two unused
+/-- A payment into a market: the record with all its bytes. The words of `Audit/Deposit.lean` do not name two unused
     ones. -/
 theorem deposit_market (d : Audit.Deposit.Call) (ok : d.ok) (funded : d.funded) (market : d.kind ≠ .portfolio) :
     MarketAt (d.c.acctOrEmpty d.goal.key) d.pid ∧ MarketAt (d.after.acctOrEmpty d.goal.key) d.pid ∧
@@ -238,7 +238,7 @@ theorem initPortfolio_kept (d : Audit.InitPortfolio.Call) (ok : d.ok) (funded : 
       rw [gone]
       rfl
 
-/-- Op 4. -/
+/-- Ops 6, 8 and 24. -/
 theorem deposit_kept (d : Audit.Deposit.Call) (ok : d.ok) (funded : d.funded) :
     Kept d.pid d.dex.key d.sg d.c d.after := by
   intro k
@@ -314,7 +314,7 @@ theorem deposit_kept (d : Audit.Deposit.Call) (ok : d.ok) (funded : d.funded) :
     rw [gone]
     rfl
 
-/-- Ops 8 and 24: a key takes from a pot of a market. -/
+/-- Ops 9 and 25: a key takes from a pot of a market. -/
 theorem pots_kept (d : Audit.Pots.Call) (ok : d.ok) (funded : d.funded) :
     Kept d.pid d.dex.key d.sg d.c d.after := by
   intro k
