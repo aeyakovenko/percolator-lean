@@ -38,7 +38,9 @@ def adapterMagic : UInt32 := 0x5044414F
     check ((← word none 288) == 0) PErr.oracleStale
     -- Looked at in this slot, live, and the mark has reached it.
     check ((← word none 368) == now && (← word none 328) != 0) PErr.oracleStale
-    check ((← word none 344) == (← word (some market) MktOff.markPrice)) PErr.oracleStale
+    -- A new market has no price (0) until its first crank.
+    let mark ← word (some market) MktOff.markPrice
+    check (mark != 0 && (← word none 344) == mark) PErr.oracleStale
 
 end Price
 end Percolator.PercolatorVault
