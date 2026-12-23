@@ -162,12 +162,15 @@ def Withdraw.ReceiptHasFewer : Prop := ∀ {kind} (d : Withdraw kind), d.ok →
 def Withdraw.OthersDoNotLose : Prop := ∀ {kind} (d : Withdraw kind), d.ok →
   d.payout ≤ d.cash ∧ d.cash * (d.total - d.shares) ≤ (d.cash - d.payout) * d.total
 
-/-- 6. No other account of this program loses anything: its data and owner stay, and it has no fewer lamports. (A called
-    program may give lamports to an account that you pass to it.) -/
-def Withdraw.NothingElseOfOurs : Prop := ∀ {kind} (d : Withdraw kind) k, d.ok → k ≠ d.pool.key → k ≠ d.receipt.key →
-  let old := d.c.acctOrEmpty k
-  let new := d.committed.acctOrEmpty k
-  old.owner = d.pid → new = { old with lamports := new.lamports } ∧ old.lamports ≤ new.lamports
+/-- 6. Only five accounts change: the pool and the receipt, and the three that Core may write to, so the market, the
+    receiving account and the vault. If one of those three belonged to this program, its data and owner would stay, and
+    it would have no fewer lamports. This holds whatever program is in Core's place. -/
+def Withdraw.NothingElse : Prop := ∀ {kind} (d : Withdraw kind), d.ok →
+  d.OnlyChanges [d.pool.key, d.receipt.key, d.mkt.key, d.dest.key, d.vault.key] ∧
+  ∀ k, k ≠ d.pool.key → k ≠ d.receipt.key →
+    let old := d.c.acctOrEmpty k
+    let new := d.committed.acctOrEmpty k
+    old.owner = d.pid → new = { old with lamports := new.lamports } ∧ old.lamports ≤ new.lamports
 
 /-- The two attempts are by the same owner, on the same accounts, at the same moment. -/
 def Withdraw.SameAs {kind} (w : Withdraw kind) (f : Forfeit) : Prop :=
@@ -223,5 +226,5 @@ def Withdraw.Works : Prop :=
 
 def Withdraw.Promises : Prop :=
   OnlyAndAlwaysIfAllowed ∧ AsksCoreForThePayout ∧ PoolHasFewer ∧ ReceiptHasFewer ∧ OthersDoNotLose ∧
-  NothingElseOfOurs ∧ NobodyIsStuck ∧ ThePayoutArrives ∧ ARequestLeadsOut ∧ Works
+  NothingElse ∧ NobodyIsStuck ∧ ThePayoutArrives ∧ ARequestLeadsOut ∧ Works
 end Percolator.Insurance.Audit

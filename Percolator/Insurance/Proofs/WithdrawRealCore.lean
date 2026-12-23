@@ -273,7 +273,7 @@ theorem real : ∀ kind, ∃ d : Audit.Withdraw kind, d.ok ∧ d.CoreIsDeployed 
 
 theorem promises : Withdraw.Promises :=
   ⟨WithdrawPromises.onlyAndAlways, WithdrawPromises.pays, WithdrawPromises.poolHasFewer,
-    WithdrawPromises.receiptHasFewer, WithdrawPromises.othersDoNotLose, WithdrawPromises.others,
+    WithdrawPromises.receiptHasFewer, WithdrawPromises.othersDoNotLose, WithdrawPromises.nothingElse,
     WithdrawOrForfeit.nobody_is_stuck, payoutArrives, WithdrawAfterRequest.leadsOut, stand_in.1,
     stand_in.2, WithdrawAfterRequest.example_, real⟩
 

@@ -325,7 +325,14 @@ theorem othersDoNotLose : Withdraw.OthersDoNotLose := fun d ok => by
   rw [Nat.mul_sub, Nat.sub_mul, Nat.mul_comm d.cash d.shares]
   exact Nat.sub_le_sub_left most_ _
 
-theorem others : Withdraw.NothingElseOfOurs := fun {kind} d q ok pool receipt own => by
+theorem nothingElse : Withdraw.NothingElse := fun {kind} d ok => ⟨fun k out => by
+  simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out
+  obtain ⟨a, b, m, t, v⟩ := out
+  refine (did d ok).2.wrote.others k ?_ ?_
+  · change k ∉ [d.pool.key, d.receipt.key]
+    simp [a, b]
+  · change k ∉ [d.mkt.key, d.dest.key, d.vault.key]
+    simp [m, t, v], fun q pool receipt own => by
   have done := (did d ok).1
   obtain ⟨_, _, _, v, new, read, computed⟩ := ((allowed_iff d).mpr done).1
   have other : d.core.key ≠ d.pid := done.1.2.2.2.2.2.2.2.2.2.2.2.2.1
@@ -334,7 +341,7 @@ theorem others : Withdraw.NothingElseOfOurs := fun {kind} d q ok pool receipt ow
     (room := room kind)).others d
     (fun i => match i with
       | 0 => pool
-      | 1 => receipt) own
+      | 1 => receipt) own⟩
 
 end Percolator.Insurance.Proofs.WithdrawPromises
 
