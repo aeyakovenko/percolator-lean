@@ -21,14 +21,15 @@ Spoken of `Percolator.LimitBook.entry`, the program's six operations.
    this program directly: that Percolator's Core is the only program that can do so inside that instruction is read
    in Core's code, not proved.
 5. A quote never gives a worse price than the order's limit and never takes more than the order has, over all
-   quotes together. This holds whatever the request says.
+   quotes together. This holds whatever the request says. The taker's own limit is not in the request: Core refuses
+   a quote that is worse than it, and on purpose does not tell the matcher.
 6. Expiry and TWAP interval are checked against Solana's clock. Trigger and the price of an order without a limit
    hold for the mark and the band IN THE REQUEST. They are as good as what Percolator's Core writes there.
 7. A TWAP order is taken only by a row that takes the whole slice, so nobody can restart its waiting time with a
    small fill. An all-or-nothing order is taken whole.
 8. Each row is answered by ONE order: of all that can, the one with the best price for the taker, at equal prices
-   the lowest slot. The rest of the row is not taken from a second order. A linked order loses as much as was
-   filled. Nothing else changes. With equal sizes the partner is gone after a full fill; with unequal sizes the rest
+   the lowest slot. The rest of the row is not taken from a second order, so a large row may be filled in part and
+   the taker asks again. A linked order loses as much as was filled. Nothing else changes. With equal sizes the partner is gone after a full fill; with unequal sizes the rest
    of the larger one stays live, without a link.
    WARNING: a small order at the best price gives a small fill, although a bigger order behind it could have filled
    everything.
