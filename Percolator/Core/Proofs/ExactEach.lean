@@ -153,7 +153,7 @@ theorem refresh_exact : ExactStep IxOp.refreshLeg :=
 theorem liquidate_exact : ExactStep IxOp.liquidate :=
   exactStep_of_handler Proofs.PortfolioRan.close_row fun d ok sane was dex => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
-    exact portfolio_every r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane was dex
+    exact portfolio_every r (.inr rfl) ok sane was dex
 
 theorem clear_exact : ExactStep IxOp.clearDeadLeg :=
   exactStep_of_committed (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok sane was dex => by

@@ -313,7 +313,7 @@ theorem portfolio_left {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   obtain ⟨only, data, -⟩ := Proofs.PortfolioRan.onlyTheseAccounts r which ok
   have facts : PortfolioOf r.c r.pid r.dex.key r.portfolio.key ∧
       ∀ a ∈ r.markets, (r.c.acctOrEmpty a.key).data.size = 424 := by
-    rcases which with h | ⟨h, -⟩
+    rcases which with h | h
     · cases h
       obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.refresh.wellFormed r
         (Proofs.PortfolioRan.refresh_ran ok)
@@ -364,7 +364,7 @@ theorem refresh_left : UntouchedOpStep IxOp.refreshLeg :=
 theorem liquidate_left : UntouchedOpStep IxOp.liquidate :=
   of_handler Proofs.PortfolioRan.close_row fun d ok dex p sane is stranger => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
-    exact portfolio_left r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok dex p sane is stranger
+    exact portfolio_left r (.inr rfl) ok dex p sane is stranger
 
 /-! ### Every row -/
 

@@ -285,7 +285,7 @@ theorem refresh : OwnerOnlyOpStep IxOp.refreshLeg :=
 theorem liquidate : OwnerOnlyOpStep IxOp.liquidate :=
   of_handler Proofs.PortfolioRan.close_row fun d ok dex p sane is _ => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
-    exact portfolio r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane is
+    exact portfolio r (.inr rfl) ok sane is
 
 theorem clear : OwnerOnlyOpStep IxOp.clearDeadLeg :=
   of_handler (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok dex p sane is _ => by

@@ -25,7 +25,7 @@ byte is refused. For each row read the promises, then the code.
 | 6, 8, 24 pay in: collateral, insurance, buffer | [PayIn](Percolator/Core/Audit/PayIn.lean) 150 | [Deposit](Percolator/Core/Impl/Deposit.lean) 99 |
 | 7 withdraw collateral | [WithdrawCollateral](Percolator/Core/Audit/WithdrawCollateral.lean) 138 | [WithdrawCollateral](Percolator/Core/Impl/WithdrawCollateral.lean) 70 |
 | 9, 25 take out insurance or buffer | [PotPayout](Percolator/Core/Audit/PotPayout.lean) 132 | [PotPayout](Percolator/Core/Impl/PotPayout.lean) 91, [PotPayoutProgram](Percolator/Core/Impl/PotPayoutProgram.lean) 18 |
-| 10, 12 refresh a portfolio, close broke positions | [Portfolio](Percolator/Core/Audit/Portfolio.lean) 291 | [PortfolioWalk](Percolator/Core/Impl/PortfolioWalk.lean) 184, [PortfolioProgram](Percolator/Core/Impl/PortfolioProgram.lean) 18 |
+| 10, 12 refresh a portfolio, close broke positions | [Portfolio](Percolator/Core/Audit/Portfolio.lean) 291 | [PortfolioWalk](Percolator/Core/Impl/PortfolioWalk.lean) 181, [PortfolioProgram](Percolator/Core/Impl/PortfolioProgram.lean) 18 |
 | 11, 23 trade: two signers, or a matcher | lands with the switch | lands with the switch |
 | 12: take a position over | lands with the switch | lands with the switch |
 | 13 clear a dead position | [ClearPosition](Percolator/Core/Audit/ClearPosition.lean) 97 | [ClearPositionDsl](Percolator/Core/Impl/ClearPositionDsl.lean) 122 |
@@ -36,13 +36,13 @@ byte is refused. For each row read the promises, then the code.
 | 22 name a matcher | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 78 | [SetMatcher](Percolator/Core/Impl/SetMatcher.lean) 34 |
 | 26 close a market | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 78 | [CloseMarket](Percolator/Core/Impl/CloseMarket.lean) 45 |
 
-The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 82, [Headline](Percolator/Core/Audit/Headline.lean) 286, [Never](Percolator/Core/Audit/Never.lean) 166.
+The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 82, [Headline](Percolator/Core/Audit/Headline.lean) 287, [Never](Percolator/Core/Audit/Never.lean) 166.
 
-Shared code: [HandOn](Percolator/Core/Impl/HandOn.lean) 39, [Portfolio](Percolator/Core/Impl/Portfolio.lean) 144, [Position](Percolator/Core/Impl/Position.lean) 151, [Settle](Percolator/Core/Impl/Settle.lean) 140, [ZeroWrites](Percolator/Core/Impl/ZeroWrites.lean) 54, [Program](Percolator/Core/Program.lean) 58, [Layout](Percolator/Layout.lean) 469, [Records](Percolator/Records.lean) 99.
+Shared code: [HandOn](Percolator/Core/Impl/HandOn.lean) 39, [Keys](Percolator/Core/Impl/Keys.lean) 33, [Portfolio](Percolator/Core/Impl/Portfolio.lean) 144, [Position](Percolator/Core/Impl/Position.lean) 151, [Settle](Percolator/Core/Impl/Settle.lean) 140, [Takeover](Percolator/Core/Impl/Takeover.lean) 113, [TakeoverProgram](Percolator/Core/Impl/TakeoverProgram.lean) 218, [TakeoverProgramPointers](Percolator/Core/Impl/TakeoverProgramPointers.lean) 147, [Trade](Percolator/Core/Impl/Trade.lean) 148, [TradeBook](Percolator/Core/Impl/TradeBook.lean) 40, [TradeFill](Percolator/Core/Impl/TradeFill.lean) 166, [TradeMoney](Percolator/Core/Impl/TradeMoney.lean) 56, [TradeRecords](Percolator/Core/Impl/TradeRecords.lean) 266, [TradeSides](Percolator/Core/Impl/TradeSides.lean) 25, [TradeStep](Percolator/Core/Impl/TradeStep.lean) 90, [TradeWithMatcher](Percolator/Core/Impl/TradeWithMatcher.lean) 213, [TradeWithMatcherPointers](Percolator/Core/Impl/TradeWithMatcherPointers.lean) 324, [ZeroWrites](Percolator/Core/Impl/ZeroWrites.lean) 54, [Program](Percolator/Core/Program.lean) 61, [Layout](Percolator/Layout.lean) 469, [MatcherRequest](Percolator/MatcherRequest.lean) 254, [Records](Percolator/Records.lean) 99.
 
 Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 112, [ExactCounts](Percolator/Core/Audit/ExactCounts.lean) 31, [Payment](Percolator/Core/Audit/Payment.lean) 48, [Plain](Percolator/Core/Audit/Plain.lean) 51, [Positions](Percolator/Core/Audit/Positions.lean) 139, [Resolved](Percolator/Core/Audit/Resolved.lean) 35.
 
-**In all: promises 2,524 lines, code 2,472 lines, each file counted once.**
+**In all: promises 2,525 lines, code 4,565 lines, each file counted once.**
 <!-- end guide -->
 
 Matchers are separate programs that a portfolio's owner may name: [their promises](Percolator/Matchers/AUDIT.md).

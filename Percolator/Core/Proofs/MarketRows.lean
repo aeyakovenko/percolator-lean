@@ -203,7 +203,7 @@ theorem claimReward_market : MarketOpStep IxOp.claimReward :=
     · exact token_none done moves.destination.2.1 (moves.destinationBytes.2.1.trans moves.destination.2.1)
     · exact token_none done moves.source.2.1 (moves.sourceBytes.2.1.trans moves.source.2.1)
 
-/-! ### The refresh and mode 0 -/
+/-! ### The refresh and Op 12 -/
 
 private theorem counters_of_money {a b : Rec.Market} (moved : OnlyMoneyMoved a b) : OnlyMarketCounters a b := by
   unfold OnlyMoneyMoved at moved
@@ -262,7 +262,7 @@ theorem refresh_market : MarketOpStep IxOp.refreshLeg :=
 theorem liquidate_market : MarketOpStep IxOp.liquidate :=
   of_each Proofs.PortfolioRan.close_row fun d ok sane statuses => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
-    exact portfolio_last r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane statuses
+    exact portfolio_last r (.inr rfl) ok sane statuses
 
 /-! ### Clearing a dead position -/
 

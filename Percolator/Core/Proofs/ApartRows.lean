@@ -231,7 +231,7 @@ theorem refresh : ApartOpStep IxOp.refreshLeg :=
 theorem liquidate : ApartOpStep IxOp.liquidate :=
   of_each Proofs.PortfolioRan.close_row fun d ok sane => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
-    exact of_kinds (portfolio_kinds r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane)
+    exact of_kinds (portfolio_kinds r (.inr rfl) ok sane)
 
 theorem clear : ApartOpStep IxOp.clearDeadLeg :=
   of_attempts (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun dep d g => by

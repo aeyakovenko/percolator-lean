@@ -186,7 +186,7 @@ theorem matcher_covered : CoveredStep IxOp.setPortfolioMatcher :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem closePortfolio_covered : CoveredStep IxOp.closeAccount :=
-  ⟨_, row IxOp.closeAccount Impl.ClosePortfolio.closePortfolioEntry, fun d ok dex p _ is unsigned _ _ => by
+  ⟨_, row IxOp.closeAccount Impl.ClosePortfolio.closePortfolioEntry, fun d ok dex p _ is ⟨unsigned, _⟩ _ _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClosePfl := { d with enough := Nat.le_of_eq count.symm }
@@ -229,7 +229,7 @@ theorem refresh_covered : CoveredStep IxOp.refreshLeg :=
 theorem liquidate_covered : CoveredStep IxOp.liquidate :=
   ⟨_, Proofs.PortfolioRan.close_row, fun d ok dex p sane is _ free covered => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
-    exact portfolio_stays r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane is free covered⟩
+    exact portfolio_stays r (.inr rfl) ok sane is free covered⟩
 
 /-! ### Clearing a dead position, and a claim -/
 
@@ -318,7 +318,7 @@ theorem coveredSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, CoveredStep
 
 /-- **Headline 1a**, for the table as it is. -/
 theorem nobodyTakesWhatIsCovered : Audit.Headline.NobodyTakesWhatIsCovered := by
-  intro dep dex p c c' metas sg call is unsigned _ free covered
+  intro dep dex p c c' metas sg call is unsigned alone free covered
   obtain ⟨entry, sane, data, calls, step⟩ := call
   obtain ⟨bounds, ran⟩ := step.ran
   rw [entry] at ran
@@ -333,7 +333,7 @@ theorem nobodyTakesWhatIsCovered : Audit.Headline.NobodyTakesWhatIsCovered := by
     have after : d.committed = commitIx c metas sg post := by
       unfold Attempt.committed
       rw [(routed _ _ _ _ _ d.start d.fits rfl long rfl).symm.trans (entry ▸ done)]
-    have stays := each d ok dex p sane is unsigned free covered
+    have stays := each d ok dex p sane is ⟨unsigned, alone⟩ free covered
     intro l listed_ active live
     obtain ⟨l', now, same⟩ := stays l listed_ active live
     -- the transaction removes no account that still holds a position

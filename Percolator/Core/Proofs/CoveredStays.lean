@@ -25,9 +25,10 @@ def Stays (c c' : Chain) (p : Pubkey) : Prop :=
   ∀ l ∈ sided c p, (marketAt c l.market).status = STATUS_ACTIVE → contracts l (marketAt c l.market) ≠ 0 →
     ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
 
-/-- What one attempt shows about every portfolio that did not sign. -/
+/-- What one attempt shows about every portfolio without a matcher whose owner did not sign. -/
 def Keeps {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) : Prop :=
-  ∀ dex p, Sane d.c d.pid dex → PortfolioOf d.c d.pid dex p → (portfolioAt d.c p).owner ∉ d.sg →
+  ∀ dex p, Sane d.c d.pid dex → PortfolioOf d.c d.pid dex p →
+    (portfolioAt d.c p).owner ∉ d.sg ∧ (portfolioAt d.c p).matcherCtx = Pubkey.zero →
     NoGainWaits d.c p → (marginNow d.c p : Int) ≤ worthNow d.c p → Stays d.c d.after p
 
 def CoveredStep (op : UInt8) : Prop := ∃ run : Ptr → SolanaM Unit,
@@ -103,7 +104,7 @@ private theorem with_one {α : Type} (f : α → Nat) (p : α → Bool) {x : α}
 private theorem checked {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (ok : r.ok) :
     PortfolioOf r.c r.pid r.dex.key r.portfolio.key ∧
     ∀ a ∈ r.markets, MarketOf r.c r.pid r.dex.key a.key := by
-  rcases which with h | ⟨h, -⟩
+  rcases which with h | h
   · cases h
     obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.refresh.wellFormed r
       (Proofs.PortfolioRan.refresh_ran ok)

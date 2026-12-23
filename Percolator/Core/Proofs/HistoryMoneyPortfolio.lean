@@ -74,7 +74,7 @@ theorem liquidate : OpMoney IxOp.liquidate := by
   refine opMoney_of_handler Proofs.PortfolioRan.close_row ?_
   intro dep d ok pid _ numbered sane _ _ step
   let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
-  exact portfolio_money r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok pid numbered sane step
+  exact portfolio_money r (.inr rfl) ok pid numbered sane step
 
 theorem clearDeadLeg : OpMoney IxOp.clearDeadLeg := by
   refine opMoney_of_handler (routes (by simp [rows] : (IxOp.clearDeadLeg, ClearPosition.clearEntry) ∈ rows)) ?_

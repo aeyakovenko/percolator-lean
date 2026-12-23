@@ -309,7 +309,7 @@ theorem refresh_growth : GrowthOpStep IxOp.refreshLeg :=
 theorem liquidate_growth : GrowthOpStep IxOp.liquidate :=
   of_each Proofs.PortfolioRan.close_row fun d ok sane => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
-    exact portfolio_shrinks r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane
+    exact portfolio_shrinks r (.inr rfl) ok sane
 
 /-! ### Clearing a dead position, and a claim -/
 

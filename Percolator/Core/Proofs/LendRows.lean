@@ -416,7 +416,7 @@ theorem refresh_lend : LendStep IxOp.refreshLeg :=
 theorem liquidate_lend : LendStep IxOp.liquidate :=
   of_within Proofs.PortfolioRan.close_row fun d ok sane dex k is => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
-    exact portfolio_within r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane is
+    exact portfolio_within r (.inr rfl) ok sane is
 
 /-! ### Every row, and every history -/
 

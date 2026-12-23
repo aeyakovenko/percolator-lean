@@ -151,7 +151,7 @@ theorem closeMarket : InsurersOpStep IxOp.closeMarket :=
       exact .data (congrArg (·.data) paid)
     · exact .data (congrArg (·.data) (call.after_of_onlyChanges ok only (by simp [here, dest])))
 
-/-- The refresh and mode 0 only lend insurance. -/
+/-- The refresh and Op 12 only lend insurance. -/
 theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (ok : r.ok)
     {dex k : Pubkey} (sane : Sane r.c r.pid dex) (is : MarketOf r.c r.pid dex k) : Stays r.sg r.c r.committed k := by
   obtain ⟨only, -, -⟩ := Proofs.PortfolioRan.onlyTheseAccounts r which ok
@@ -184,7 +184,7 @@ theorem refresh : InsurersOpStep IxOp.refreshLeg :=
 theorem liquidate : InsurersOpStep IxOp.liquidate :=
   of_handler Proofs.PortfolioRan.close_row fun d ok dex k sane is => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
-    exact portfolio r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok sane is
+    exact portfolio r (.inr rfl) ok sane is
 
 /-! ### Clearing a dead position -/
 

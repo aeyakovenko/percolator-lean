@@ -4,7 +4,7 @@ import Percolator.Core.Proofs.WithdrawSane
 import Percolator.Core.Proofs.ClearPositionWorks
 
 /-!
-# Ops 10, 12 (mode 0) and 13: their step of a history
+# Ops 10, 12 and 13: their step of a history
 
 These need what is always true (`Sane`), so it is a premise here, and each theorem gives it back for the chain
 afterwards. It is said for every address, so that an induction over a history can carry it.
@@ -73,7 +73,7 @@ theorem committed_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d
         exact ⟨rfl, rfl, rfl, rfl, rfl⟩
     simp [Chain.acctOrEmpty, get, stays]
 
-/-! ### Ops 10 and 12 (mode 0) -/
+/-! ### Ops 10 and 12 -/
 
 open Percolator.Core.Audit.PortfolioText Percolator.Core.Proofs.PortfolioSane in
 /-- The accounts that a portfolio call may change are records of its DEX, before and after. -/
@@ -137,12 +137,12 @@ theorem refresh_step (d : Attempt PortfolioProgram.Program.entry IxOp.refreshLeg
     Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex :=
   portfolio_step { d with enough := PortfolioRan.refresh_count ok } (.inl rfl) ok numbered sane
 
-/-- Op 12, mode 0, over a history. -/
+/-- Op 12, over a history. -/
 theorem closeBroken_step (d : Attempt PortfolioProgram.Program.entry IxOp.liquidate 0) (ok : d.ok)
     (numbered : Numbered d.c d.pid) (sane : ∀ dex, Sane d.c d.pid dex) :
     Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex :=
   let r : PortfolioText.Call IxOp.liquidate := { d with enough := PortfolioRan.close_count ok }
-  portfolio_step r (.inr (PortfolioRan.is_close (r := r) ok)) ok numbered sane
+  portfolio_step r (.inr rfl) ok numbered sane
 
 /-! ### Op 13 -/
 

@@ -412,7 +412,7 @@ theorem portfolio_payee {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
   obtain ⟨only, -, -⟩ := Proofs.PortfolioRan.onlyTheseAccounts r which ok
   have facts : PortfolioOf r.c r.pid r.dex.key r.portfolio.key ∧
       ∀ a ∈ r.markets, (marketAt r.c a.key).dex = r.dex.key := by
-    rcases which with h | ⟨h, -⟩
+    rcases which with h | h
     · cases h
       obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.refresh.wellFormed r
         (Proofs.PortfolioRan.refresh_ran ok)
@@ -442,7 +442,7 @@ theorem refresh_pays : PaysOpStep IxOp.refreshLeg :=
 theorem liquidate_pays : PaysOpStep IxOp.liquidate :=
   of_handler Proofs.PortfolioRan.close_row fun d ok dex k sane is falls => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
-    exact portfolio_payee r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ok dex k sane is falls
+    exact portfolio_payee r (.inr rfl) ok dex k sane is falls
 
 /-! ### Every row -/
 

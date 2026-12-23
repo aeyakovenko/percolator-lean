@@ -112,7 +112,7 @@ theorem refresh_lent : LentOpStep IxOp.refreshLeg :=
 theorem liquidate_lent : LentOpStep IxOp.liquidate :=
   of_handler Proofs.PortfolioRan.close_row fun d ok dex k sane _ fits owes => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
-    exact portfolio_owes r (.inr (Proofs.PortfolioRan.is_close (r := r) ok)) ⟨ok, sane _⟩ dex k (sane dex) fits owes
+    exact portfolio_owes r (.inr rfl) ⟨ok, sane _⟩ dex k (sane dex) fits owes
 
 /-- One for each row of the table. A new row makes this fail until it has its own. -/
 theorem lentOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep op := by
