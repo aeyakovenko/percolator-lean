@@ -3,13 +3,14 @@
 109 tests in boring_tests.rs on core-landing. Nothing is deleted before the push of the switch.
 
 How this list was made: from the description at the top of each test, the names of its checks and the names of the promises.
-The 38 tests of the first table have since been read against their lines, and the nine tests of core_market_tests.rs came out of it. So have the seven tests of the takeover table. The other tables have not been read line by line: before a test there is deleted, compare it.
+Compared with the tests since then: the 75 that go and do not load the Vault or the Oracle AMM. Of boring_27, boring_41 and companion_oracle_adapter_hybrid_horizon only the checks and the comments were read, not the setup between them. The 7 that stay as they are were only looked through. The 27 that load the Vault or the Oracle AMM have not been read: before a test there is deleted, compare it.
 
 Found by that reading: item 10 of #56 is back in the new Core (test 72). See the story a_broke_side_without_the_other.
 
 Promises are named by their Lean names, from Core/Audit: "Portfolio.X" is in Portfolio.lean, "Withdraw.X" in WithdrawCollateral.lean,
 "PayIn.X" and "PotPayout.X" in the files of that name, "Price.X" and "WindDown.X" in Cranks.lean, "ClosePfl.X" and "CloseMkt.X" in
-OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the text v10 of Ops 11 and 23 (branch core-386-wmain-text); it is not proved on a row yet.
+OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the text v10 of Ops 11 and 23 (branch core-386-wmain-text); it is not proved on a row yet. "PropAmm.X" and "LimitBook.X" are the texts on branch propamm (wrecord), "Adapter*.X" and "Ewma*.X" those in Oracles/Audit;
+"EwmaInit.WhoCan" and "EwmaInit.Limits" are on branch ewma-init (wrepro).
 
 | | tests |
 |---|---|
@@ -98,10 +99,23 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 | #20 | the band for prices depended on the price step | sentence Trade.OnlyWhatFits; story a_way_out_inside_the_band |
 | #24 | a resolved market still counted lent insurance | sentence Resolve.ResolveCall.Effect; no story |
 | #25.2 | a loss was written off while a gain elsewhere was not booked | sentence ClearPosition.ClosesOnePosition (Op 13 never writes off); for Op 12 see #336 |
+| #56, items 8b, 14b, 18 | a context or book could be set up without its signature; a trailing order followed an old price; its step was rounded to 0 | sentences PropAmm.InitExactlyWhenAllowed, LimitBook.OnlyIf, LimitBook.Effects |
+| #56, items 4, 5b, 6, 7, 12, 14a; #53 | the reward accepted accounts that block it later; rounding in the adapter | sentences InitReward.MintsAreUsable, InitReward.VaultsAreEmpty, SettleEpoch.Works, AdapterCrank.Steps |
+| #35, #252 | a late depositor got a share of insurance that was lent | sentences Deposit.RightMarket, Deposit.OnlyRoundingIsLost |
+| #36 | the pool did not bind the waiting time; a receipt was taken without its signature | sentences InitPoolCreatesBoundPool, Deposit.ReceiptIsTheOwners |
+| #54 | a new market at an old address was taken for the old one | sentences CreateMarket.NumbersNeverRepeat, Deposit.RightMarket |
+| #117 | insurance could not be withdrawn while positions were open | sentences WithdrawLive, PotPayout.Works |
+| #238 | a very rich pool could not pay any more | sentences WithdrawLive, Request.OwnerCanRequest |
+| #266 | bytes after the data switched the least payout off | sentence WithdrawCashOnlyAndBounds |
+| #58 | an epoch could never start | sentences InitReward.NumbersInRange, StartEpoch.Works |
+| #98, #223 | the last small amount of a market was stuck | sentences StartEpoch.Works, ClaimQuote.OwesLess |
+| #50 | a settlement took a price from before the expiry | sentence EwmaSettle.Settled |
+| #25.1 | the adapter sent funding to a market without it, and the Core refused the price | sentence AdapterCrank.Steps |
+| mainnet, second half (test 15) | the same with a market, and with old bytes in the account | stories a_closed_market_is_not_used_again, a_new_record_starts_clean |
 
 ## Still needed
 
-Parts of the 38 tests, and of the real bugs, that no proved promise and no story covers today. Each line has to go before its test does.
+Parts of the tests that were read, and of the real bugs, that no proved promise and no story covers today. Each line has to go before its test does.
 
 | part | from test | waits for |
 |---|---|---|
@@ -114,15 +128,21 @@ Parts of the 38 tests, and of the real bugs, that no proved promise and no story
 | linked orders | 30 (part 4), 44 | LimitBook (wrecord) |
 | the parts about the insurance pool and the reward program | 16 (d, g), 17, 30 (part 8), 44 | those programs on the new Core |
 | all sentences of Trade | 02 to 07, 10, 16, 18, 20, 23, 30, 38, 53, 97 | the proofs of text v10 on the real row |
+| one chain through the real Core: pay into the pool, request, wait, take out, paid by the pool's address, for both kinds of pool | 13, 32, 68 | the new insurance program |
+| InitPool at an address that already holds SOL; close a receipt, send SOL back and pay in again in one transaction | 44, 15 (a, b) | the new insurance program |
+| accounts of a wrong length: the pool, and the escrow of the reward | 99 | those programs on the new Core |
+| a sentence that an allowed InitPool succeeds (only "creates" and "refuses" exist) | 60 | w272 |
+| a terminal market from its first price to the paid winner, through the real EWMA oracle | 41 | branch ewma-init |
+| pay in, buy from one book, sell to another, take out, in one transaction | 19 | Op 23, branch propamm |
 
 ## Something real stays: becomes a story or a spot check
 
 | test | covered by, or what stays |
 |---|---|
-| boring_12_matcher_amm_single_signer_fills | Op 23 with the real PropAmm: story a_prop_amm_fills_at_its_price |
-| boring_15_security_revival_and_dirty_init_regressions | real bug on mainnet: close, refund and use again in one transaction. ClosePfl.Effect speaks of one instruction. WRITTEN: closed_and_used_again_in_one_transaction |
-| boring_44_pdd_s4_s5_s6_s8_s9_issue16_regressions | InitDex.Works, InitPool. SOL sent to the vault address before InitDex is a case of the real runtime. WRITTEN: sol_waits_at_the_address_of_the_vault |
-| boring_99_issue235_short_account_guards | accounts of length 0, 1, 7, 8 and one byte too short, on the real runtime: one spot check for the Core operations. WRITTEN: accounts_of_a_wrong_length |
+| boring_12_matcher_amm_single_signer_fills | Op 23 with the real PropAmm: story a_prop_amm_fills_at_its_price (both directions, only the taker signs, the maker withdraws the gain) |
+| boring_15_security_revival_and_dirty_init_regressions | WRITTEN: closed_and_used_again_in_one_transaction, a_closed_market_is_not_used_again, a_new_record_starts_clean (old bytes do not matter: NewPfl.Effect), accounts_of_a_wrong_length (one byte too many). Dirty receipts: Deposit.ReceiptIsTheOwners. More shares than the pool has: WithdrawRejectsInvalidCall |
+| boring_44_pdd_s4_s5_s6_s8_s9_issue16_regressions | WRITTEN: sol_waits_at_the_address_of_the_vault. Wind-down after a shortfall: Portfolio.OthersInTheMarket; funding: Price.Works; reward address: InitReward.MarketPaysThisReward; linked orders: LimitBook.LinksAreMutual, Place.Allowed. The pool part: see "Still needed" |
+| boring_99_issue235_short_account_guards | WRITTEN for the Core: accounts_of_a_wrong_length, now with every operation that has a row. Reward, insurance: see "Still needed"; the Vault part waits |
 
 ## Go when the takeover stories run (Op 12, mode 1)
 
@@ -149,48 +169,48 @@ main yet, so no promise is named for that part. The other parts are covered.
 
 | test | covered by, or what stays |
 |---|---|
-| boring_13_insurance_lp_deposit_yield_withdraw | FairPrice, WaitingTimeRestarts, CloseReceipt; PotPayout.OnlyThisPotPays |
-| boring_32_issue117_active_oi_insurance_withdraw_liveness | PotPayout.Works asks nothing about positions; Insurance.WithdrawLive |
-| boring_59_issue35_late_depositor_guard | Deposit.OnlyWithPermission, InsuranceDeposit.Refused |
-| boring_60_issue36_init_pool_cooldown_bound | InitPool: the address holds the waiting time |
-| boring_61_issue36_fresh_receipt_requires_signer | InsuranceDeposit.ReceiptIsTheOwners |
-| boring_68_ins_min_shares_and_withdraw_timer | FairPrice, InsuranceRequest, InsuranceCancel, DelayedExitLive |
-| boring_75_issue54_f3_reincarnated_market_blocked | CreateMarket.NumbersNeverRepeat, InsuranceDeposit.RightMarket |
-| boring_94_ins_withdraw_min_payout | the least payout: Insurance.WithdrawCashOnlyAndBounds |
-| boring_98_issue238_saturated_ins_nav_overflow | Insurance.WithdrawLive, InsuranceRequest.Works |
-| boring_100_issue266_ins_withdraw_padded_min_payout | Insurance.WithdrawCashOnlyAndBounds (data with bytes after it) |
+| boring_13_insurance_lp_deposit_yield_withdraw | Deposit.FairPrice, Deposit.WaitingTimeRestarts, CloseReceipt.OnlyAndAlwaysIfAllowed, WithdrawCashOnlyAndBounds; PotPayout.OnlyThisPotPays. The whole chain stays: see "Still needed" |
+| boring_32_issue117_active_oi_insurance_withdraw_liveness | WithdrawLive, PotPayout.Works (neither asks about positions); too early: WithdrawRejectsInvalidCall |
+| boring_59_issue35_late_depositor_guard | Deposit.RightMarket, Deposit.Refused, Deposit.OnlyRoundingIsLost; only a share of the cash: WithdrawCashOnlyAndBounds |
+| boring_60_issue36_init_pool_cooldown_bound | InitPoolCreatesBoundPool, InitPoolRejectsBadSetup |
+| boring_61_issue36_fresh_receipt_requires_signer | Deposit.ReceiptIsTheOwners |
+| boring_68_ins_min_shares_and_withdraw_timer | Deposit.FairPrice, Deposit.WaitingTimeRestarts, Request.OneRequestAtATime, Request.RequestIsQueued, Cancel.*, DelayedExitLive, WithdrawCashOnlyAndBounds |
+| boring_75_issue54_f3_reincarnated_market_blocked | CreateMarket.NumbersNeverRepeat, Deposit.RightMarket, Request.OnlyTheOwner, Forfeit.OnlyWorthless, Forfeit.OwnerCanForfeit, WithdrawCashOnlyAndBounds |
+| boring_94_ins_withdraw_min_payout | WithdrawCashOnlyAndBounds, WithdrawRejectsInvalidCall |
+| boring_98_issue238_saturated_ins_nav_overflow | Request.RequestIsQueued, Request.OwnerCanRequest, Deposit.RightMarket, WithdrawLive |
+| boring_100_issue266_ins_withdraw_padded_min_payout | WithdrawCashOnlyAndBounds (the least payout counts also with bytes after it), WithdrawRejectsInvalidCall |
 
 ## Reward: the same
 
 | test | covered by, or what stays |
 |---|---|
-| boring_67_grok_round6_ewma_token2022_regressions | Reward SetUpOnce.MintsAreUsable; Token-2022 is refused now; EWMA part: EwmaSettle |
-| boring_71_lane_b_pdd_53_56 | StartEpoch, SettleEpoch; EWMA part: EwmaCrank; adapter part goes with the old adapter |
-| boring_70_reward_excess_rollover_and_ewma_age_cap | StartEpoch.PotIsConserved; EwmaInit |
-| boring_91_reward_issue98_regressions | StartEpoch.PotIsConserved, ClaimQuote.ClosesTheReceipt |
-| boring_77_issue58_start_epoch_min_batch_above_max_pot | StartEpoch.PotIsConserved |
+| boring_67_grok_round6_ewma_token2022_regressions | Token-2022 is refused: InitReward.MintsAreUsable; old publications: EwmaSettle.SettleWorks and Settled (`fresh`, `marketActive`), EwmaLatch.SettlePriceIsFinal |
+| boring_71_lane_b_pdd_53_56 | InitReward.MintsAreUsable, InitReward.VaultsAreEmpty, StartEpoch.OnlyIf, SettleEpoch.Works, SettleEpoch.SettlesTheEpoch; empty market with a dead feed: EwmaCrank.FeedDownNeverRepeatsThePrice; rounding of the adapter: AdapterCrank.Steps, AdapterRecord.* |
+| boring_70_reward_excess_rollover_and_ewma_age_cap | StartEpoch.PotIsConserved, StartEpoch.OpensTheNextEpoch; EwmaInit.Ages |
+| boring_91_reward_issue98_regressions | StartEpoch.OnlyIf, Works, ClaimsWhatAccrued, OpensTheNextEpoch (`dust`, `over`, `live`); ClaimQuote.OwesLess, ClaimQuote.ClosesTheReceipt |
+| boring_77_issue58_start_epoch_min_batch_above_max_pot | InitReward.NumbersInRange, StartEpoch.Works, StartEpoch.PotIsConserved |
 
 ## EWMA oracle: the owner is wrepro
 
 | test | covered by, or what stays |
 |---|---|
-| boring_41_ewma_oracle_after_hours_and_terminal_resolution | EwmaInit, EwmaCrank, EwmaSettle (wrepro) |
-| boring_89_ewma_oracle_after_hours_band | EwmaCrank (wrepro) |
-| boring_76_after_hours_premium_and_empty_quote_guard | EwmaCrank (wrepro) |
+| boring_41_ewma_oracle_after_hours_and_terminal_resolution | EwmaInit.WhoCan, Band, FeeBudget; EwmaOracle.EwmaUnknownOpRejects; EwmaCrank.UsableQuoteStepsToFeed, FeedDownDriftsWithPremium, SettlingStepsToSettledPrice; EwmaCrankProgram.CrankProgram (only a live or a settling oracle is cranked); EwmaSettle.Allowed, EwmaLatch.SettlePriceIsFinal. The chain to the paid winner: see "Still needed" |
+| boring_89_ewma_oracle_after_hours_band | EwmaInit.Band; at the edge the crank is refused: EwmaCrank.FeedDownNeverRepeatsThePrice; the price in the band: FeedDownDriftsWithPremium; the feed is back: UsableQuoteStepsToFeed |
+| boring_76_after_hours_premium_and_empty_quote_guard | EwmaCrank.FeedDownNeverRepeatsThePrice, FeedDownDriftsWithPremium, UsableQuoteStepsToFeed; the premium fades: Price.Effect; a trade moves it, a closing trade does not: Trade.PremiumMoves |
 
 ## Limit orders: the owner is wrecord
 
 | test | covered by, or what stays |
 |---|---|
-| boring_19_flash_arb_crossing_limit_order_matchers | LimitBook promises (wrecord); one limit fill and one expiry through the real Core become stories |
-| boring_88_stop_limit_latch_after_partial_fill | the latch of a stop order: LimitBook (wrecord) |
+| boring_19_flash_arb_crossing_limit_order_matchers | LimitBook.OnlyIf, Effects, Works, QuoteWorks (kinds, flags, expiry, slices, links are in LimitBookTerms), MarketOrderPrice, LinksAreMutual, NeverBeyondSize. Paying in, two fills and taking out in one transaction: see "Still needed" |
+| boring_88_stop_limit_latch_after_partial_fill | LimitBook.Effects and QuoteWorks (`Triggered`, `filled`: the first fill marks the order), Place.Effect (a forged mark is dropped), NeverGrows |
 
 ## PropAmm
 
 | test | covered by, or what stays |
 |---|---|
-| companion_matcher_notional_weighted_discount | discount of the PropAmm: MatcherPromises, to be checked by its owner |
-| boring_73_matcher_limit_56_fixes | PropAmmInit.Created, LimitBook |
+| companion_matcher_notional_weighted_discount | PropAmm.QuoteEffect gives the exact price (`Quote.half`). The text on main says only "within the band": the test stays until branch propamm is in |
+| boring_73_matcher_limit_56_fixes | PropAmm.InitExactlyWhenAllowed (the context signs), PropAmm.QuoteExactlyWhenAllowed (`oldPrice`); LimitBook.OnlyIf (Init signs, Crank needs a fresh price), LimitBookTerms.Triggered (the step is rounded up) |
 
 ## Stay as they are, in a file of their own
 
@@ -208,9 +228,9 @@ main yet, so no promise is named for that part. The other parts are covered.
 
 | test | covered by, or what stays |
 |---|---|
-| boring_27_builtin_percolator_funding_and_wash_attack_immunity | funding: Price.Allowed; the rest goes with the old adapter |
-| boring_56_issue25_oracle_adapter_funding_gate_and_clamp | goes with the old adapter |
-| companion_oracle_adapter_hybrid_horizon | goes with the old adapter |
+| boring_27_builtin_percolator_funding_and_wash_attack_immunity | CreateMarket.Sound, Price.Allowed (the limit of the funding), AdapterCrank.Steps, AdapterCrank.Age, OracleAdapter.AdapterUnknownOpRejects |
+| boring_56_issue25_oracle_adapter_funding_gate_and_clamp | AdapterCrank.Steps (`funding`: nothing without a funding setting, otherwise the least of three limits) |
+| companion_oracle_adapter_hybrid_horizon | AdapterInit.OnlyIf (`pinned`), AdapterCrank.NotBeforeFirstPublication, AdapterCrank.PriceSource (`Base`: the horizon), AdapterRecord.MovesOnce, OlderChangesNothing; WindDown.Allowed |
 
 ## Load the Vault or the Oracle AMM: wait for the user
 
