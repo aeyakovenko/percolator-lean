@@ -139,6 +139,16 @@ theorem exactStep_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
         rw [d.after_eq ok, pid] at after
         exact exact_committed (saneAfter dex) after) rfl sane'
 
+theorem exactStep_of_committed {op : UInt8} {run : Ptr → SolanaM Unit}
+    (routed : Attempt.Routes Percolator.Core.program op run)
+    (each : ∀ d : Attempt run op 0, d.ok → (∀ dex, Sane d.c d.pid dex) → (∀ dex, ExactCounts d.c d.pid dex) →
+      ∀ dex, ExactCounts d.committed d.pid dex) : ExactStep op :=
+  fun dep c c' _ _ _ _ reached byte step sane _ was =>
+    of_handler routed (Q := fun a b => a = c → ∀ dex, ExactCounts b dep.progId dex)
+      reached byte step (fun d ok pid _ same dex => by
+        have now := each d ok (fun x => by rw [pid, same]; exact sane x) (fun x => by rw [pid, same]; exact was x) dex
+        rwa [pid] at now) rfl
+
 /-- **In every history of the program, every DEX counts exactly**, if each operation of the table does its part. -/
 theorem reached_exact (ops : OpsStep) (each : ∀ op ∈ rows.map Prod.fst, ExactStep op) {dep : Deployment} {c : Chain}
     (reached : Reached Percolator.Core.program dep c) : ∀ dex, ExactCounts c dep.progId dex := by

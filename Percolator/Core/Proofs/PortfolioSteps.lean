@@ -21,7 +21,7 @@ open LeanSVM.Verify.HandlerContract LeanSVM.Verify.VerifiedHandler
 /-! ### `Sane` of a chain after a call -/
 
 /-- A market or portfolio belongs to one DEX. -/
-private theorem one_dex {c : Chain} {pid a b k : Pubkey} (first : MarketOf c pid a k ∨ PortfolioOf c pid a k)
+theorem one_dex {c : Chain} {pid a b k : Pubkey} (first : MarketOf c pid a k ∨ PortfolioOf c pid a k)
     (second : MarketOf c pid b k ∨ PortfolioOf c pid b k) : a = b := by
   have sizes : Rec.Market.size.toNat ≠ Rec.Portfolio.accountSize.toNat := by decide
   rcases first with m | p
@@ -232,7 +232,7 @@ private theorem run_writable {c c' : Chain} {pid : Pubkey} {mkt pfl : TxAccMeta}
     (List.Mem.tail _ (List.Mem.head _))).writable rfl
 
 /-- The call that the promises speak of has the handler's writes, so it leaves the same accounts. -/
-private theorem clear_same {c' : Chain} {calls} (r : Audit.ClearPosition.Clear)
+theorem clear_same {c' : Chain} {calls} (r : Audit.ClearPosition.Clear)
     (ran : RanCalling ClearPosition.clearEntry r.c [r.mkt, r.pfl] r.sg r.ix r.pid c' calls) (k : Pubkey) :
     c'.acctOrEmpty k = r.after.acctOrEmpty k := by
   obtain ⟨c1, calls1, ran1, writable, others, -⟩ := Proofs.ClearPosition.ran_of_ok r.ok
