@@ -26,6 +26,8 @@ The four points that were not accepted are all proved on main (24d7cf01): c (a v
 - Governance, all four differences of 252c3b49: the rent of a closed vote record goes only to the voter; a vote record left from an older proposal at the same address must be closed before voting there; a vote calls the System program to make its record; that a record is at its address is a promise over the history, no check of CloseVoteRecord.
 - Trade: a booked gain of a closed position counts for opening also at an old price. Main counts it as 0 (`creditedLegPnl_stale`). The test `boring_stale_sibling_gain_not_credited_342` may go at the switch.
 - #336, a hedge while the losers have not paid: no rule, only a WARNING at sentence 12.
+- Core: a position worth less than one contract may be closed by anybody, also in an active market (`dust_leg_keeps_exposure_and_deletion_inflates` in PromiseCoreLiqAndAdl). The others' units become worth slightly more by it.
+- Core: when a side is cut, the margin of a position there can rise by a millionth of a dollar per started 2 coins. The old sentence said it only falls.
 - Limit order book: the price band has no exemption for a trade in which both sides only close.
 
 Told to the user, no answer so far (not a yes): a market needs an insurance key or a reward recipient (Core Op 2).
