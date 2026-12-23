@@ -6172,3 +6172,6 @@ mod pool_loan_probe;
 mod short_resting_order_probe;
 #[cfg(test)]
 mod liq_order_probe;
+
+#[cfg(test)]
+mod gain_shield_probe;
