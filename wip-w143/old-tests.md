@@ -5,7 +5,7 @@
 How this list was made: from the description at the top of each test, the names of its checks and the names of the promises.
 Compared with the tests since then: the 75 that go and do not load the Vault or the Oracle AMM. Of boring_27, boring_41 and companion_oracle_adapter_hybrid_horizon only the checks and the comments were read, not the setup between them. The 7 that stay as they are were only looked through. The 27 that load the Vault or the Oracle AMM were read when those two programs left main (#409).
 
-Found by that reading: item 10 of #56 was back in the new Core (test 72). Repaired by w185 (branch w185-exactcounts, `staysActive`). The story a_broke_side_without_the_other must then demand ACTIVE.
+Found by that reading: item 10 of #56 was back in the new Core (test 72). Repaired by w185 (`staysActive`, in core-landing). The story a_broke_side_without_the_other demands ACTIVE since a8207303.
 
 Promises are named by their Lean names, from Core/Audit: "Portfolio.X" is in Portfolio.lean, "Withdraw.X" in WithdrawCollateral.lean,
 "PayIn.X" and "PotPayout.X" in the files of that name, "Price.X" and "WindDown.X" in Cranks.lean, "ClosePfl.X" and "CloseMkt.X" in
@@ -65,7 +65,7 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 | boring_55_issue24_resolve_market_zeroes_ins_fronted_with_nonzero_pos_pnl | Resolve.Effect; lending: story insurance_lends_to_a_winner |
 | boring_57_issue25_clear_dead_leg_blocks_selective_bankruptcy | ClearPosition.OnlyDeadOrWindingDown: only a settled position is closed, it never writes off. Op 12 settles all markets of the portfolio in one call. A gain that its losers have not paid does not count: the open question of one_side_of_a_hedge_before_the_loser_pays |
 | boring_62_post_adl_margin_accuracy_and_bleed_bound | Portfolio.OthersInTheMarket (CutTooFar), Portfolio.BooksOnlyTheResults |
-| boring_72_lane_a_core_56_fixes | (A) Withdraw.Allowed (`Settled` compares both margins). (B) repaired on w185-exactcounts; story a_broke_side_without_the_other. (C) Trade.AskedOnce (what the matcher is told), stories of Op 23 |
+| boring_72_lane_a_core_56_fixes | (A) Withdraw.Allowed (`Settled` compares both margins). (B) repaired in core-landing; story a_broke_side_without_the_other. (C) Trade.AskedOnce (what the matcher is told), stories of Op 23 |
 | boring_80_two_bankrupt_legs_winddown_exit | Portfolio.ClosesExactlyTheBroke, Portfolio.OneOfThemWorks (several broke positions, also in a market that winds down); story two_broke_positions_in_one_call |
 | boring_95_op17_resolved_exit_game_contention | ClaimCall.Works, PaidOnce, KeepsCovered; story a_shortfall_is_shared |
 | boring_96_issue192_cap0_dust_clear_at_max_oi | ClearPosition.OnlyDeadOrWindingDown, ItWorks |
@@ -85,7 +85,7 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 | #342 | a gain that the losers have paid in did not count for opening | story an_unpaid_gain_opens_a_position; Trade.MoreNeedsAll. With an old price it counts too: the user accepted that |
 | #366 | a bad market took margin of an honest one | story a_bad_market_stays_alone; Portfolio.LocksAreSeparate, Portfolio.HealthyKeepsItsLock |
 | #56, item 9 | money was withdrawn against an initial margin that was too low | sentence Withdraw.OnlyIf (`Settled` compares both margins); no story |
-| #56, item 10 | closing a dead position ended a healthy market | repaired on w185-exactcounts (4556aee3); story a_broke_side_without_the_other demands ACTIVE |
+| #56, item 10 | closing a dead position ended a healthy market | repaired in core-landing (`staysActive`); story a_broke_side_without_the_other demands ACTIVE |
 | #56, item 8 | the matcher was not told that a price is old | sentence Trade.AskedOnce; NOT YET: story of Op 23 |
 | #192 | a position worth nothing could not be closed in a full market | sentence ClearPosition.ItWorks; story a_side_without_the_other (not at the size limit) |
 | #236, #237 | dust of the other trader blocked a full close | sentence Trade.ReducingAtTheMarkWorks; NOT YET: a story, see "Still needed" |
@@ -120,10 +120,11 @@ Parts of the tests that were read, and of the real bugs, that no proved promise 
 
 | part | from test | waits for |
 |---|---|---|
-| a position worth nothing does not end a market with money in the buffer | 72 (B) | w185-exactcounts in core-landing, with the story turned round |
+| a position worth nothing does not end a market with money in the buffer | 72 (B) | nothing: the story passes with core-landing's Portfolio.lean, it fails with the older one of core-386-wmain |
 | what the matcher is told: an old price, a cut side | 72 (C) | Op 23 |
 | the exit far from the mark through a limit order | 25 | Op 23 |
 | full close against dust of the other trader, and that trader opens again after Op 13 | 97 | the real row of Op 11 |
+| random steps with real takeovers | 8 and 17 of main() | Op 12, mode 1 |
 | the premium of one trade moves the funding only for the slots it is remembered | 37 | the new oracle adapter |
 | takeover on the first slot, before anybody is broke | 20 | Op 12, mode 1 |
 | linked orders | 30 (part 4), 44 | LimitBook (wrecord) |
@@ -268,7 +269,7 @@ Core checks that ran only with the Vault or the Oracle AMM, and what checks them
 | 5 attacks | Price.Allowed; story one_wrong_account. A token program that does nothing (noop.so): WRITTEN, a_token_program_that_does_nothing |
 | 6 wind-down | story a_dead_price_ends_the_market; ClosePfl, CloseMkt |
 | 7 composability | Trade.OnlyWhatFits, marginFor (least margin), PotPayout |
-| 8 random steps | open: a random walk over the new World, checked with World::check after each step, would be worth keeping |
+| 8 and 17 random steps | TO WRITE when Op 12 mode 1 is in: a random walk over the new World, with World::check after each step. The old walk never had one liquidation (liqs=0). The new one must have real takeovers: prices that move far enough, owners with little margin; it counts the takeovers and fails if there are none |
 | 9 adapter, reward through CPI | Reward keeps its spot checks |
 | 10 liquidation | takeover stories |
 | 11 eight positions, compute units, bytes | story eight_markets_in_one_portfolio prints both; the takeover with eight on both sides comes with Op 12 |
