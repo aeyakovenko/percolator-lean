@@ -5,8 +5,6 @@ import Percolator.Matchers.Impl.MatcherDsl
 import Percolator.EvilMatcher
 import Percolator.OracleAmmMatcher
 import Percolator.Matchers.Impl.OracleAmmDsl
-import Percolator.LimitMatcher
-import Percolator.Matchers.Impl.LimitMatcherDsl
 import Percolator.OracleAdapter
 import Percolator.Oracle.Impl.AdapterDsl
 import Percolator.RewardModule
@@ -230,6 +228,8 @@ import Percolator.Matchers.Abi.OracleAmmMatcher
 import Percolator.Matchers.Proofs.MatchersAll
 import Percolator.Matchers.Proofs.OracleAmmAdd
 import Percolator.Matchers.Proofs.OracleAmmParams
+import Percolator.Matchers.Proofs.LimitExample
+import Percolator.Matchers.Proofs.LimitReturn
 import Percolator.Audit.CrossProgramCustody
 import Percolator.Audit.ExitStep
 import Percolator.Audit.ExitStepShort

@@ -59,7 +59,7 @@ def CertifiedTarget.entry : CertifiedTarget → String
   | .oracleAmmMatcher => "Percolator.OracleAmmMatcher.entrypoint"
   | .ewmaOracle => "Percolator.EwmaOracle.entrypoint"
   | .matcher => "Percolator.Matcher.entrypoint"
-  | .limitMatcher => "Percolator.LimitMatcher.entrypoint"
+  | .limitMatcher => "Percolator.LimitBook.entry"
   | .evilMatcher => "Percolator.EvilMatcher.entrypoint"
 
 /-- Pinned ELF byte size (`expectedElfSize`) for each certified target. -/
@@ -74,7 +74,7 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
   | .oracleAmmMatcher => 35928
   | .ewmaOracle => 65184
   | .matcher => 12728
-  | .limitMatcher => 22296
+  | .limitMatcher => 26136
   | .evilMatcher => 1776
 
 /-- Pinned lowercase FIPS 180-4 SHA-256 hex digest (`expectedSha256Hex`) for each target. -/
@@ -89,7 +89,7 @@ def CertifiedTarget.expectedDigest : CertifiedTarget → String
   | .oracleAmmMatcher => "767549734d3f9ecfc237cc0936a9c65d2fc69ec99903e1e779cf34cc4e068636"
   | .ewmaOracle => "ac8154da12b17485d63c0b5bb5d960f7c2e47ad79d45d873fee3aec69a24bb13"
   | .matcher => "d754aa0fd2b87027862598329c0981aab4507bedd9b5203fad4c6b9b0432f6d0"
-  | .limitMatcher => "8d988dc79ca1c371a599259597b7e3001ba3a119e2d09f99ad0cfd5f1f13f458"
+  | .limitMatcher => "207a6e9a801c3edb8847a0997b707da7d2c504f00680a1ee71c7b9010ad16d61"
   | .evilMatcher => "eb1d09e5c2952fee6efdcf7cb5dfe5c937464148d4311fa5566f36c38469d3c1"
 
 /-- Certified runtime admissibility ABI mode for each target. -/
