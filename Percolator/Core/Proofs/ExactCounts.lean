@@ -8,7 +8,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Per
 open Percolator.Core.Audit.Exact
 open Percolator.Core.Audit.Resolve (Covered)
 
-private theorem heldIn_filter (c : Chain) (ps : List Pubkey) (k : Pubkey) (f : Rec.Leg → Nat) :
+theorem heldIn_filter (c : Chain) (ps : List Pubkey) (k : Pubkey) (f : Rec.Leg → Nat) :
     heldIn c (ps.filter fun p => !(positions c p).isEmpty) k f = heldIn c ps k f := by
   unfold heldIn
   induction ps with

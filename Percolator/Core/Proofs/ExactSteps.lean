@@ -3,8 +3,9 @@ import Percolator.Core.Proofs.Price
 import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.OwnerOps
 import Percolator.Core.Proofs.Claim
+import Percolator.Core.Proofs.ClearPositionSane
 
-/-! # Ops 4, 5, 14, 16, 17, 19, 22 and 26 keep `ExactCounts` -/
+/-! # Ops 4, 5, 13, 14, 16, 17, 19, 22 and 26 keep `ExactCounts` -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Proofs.Exact
@@ -295,5 +296,145 @@ theorem claim_keeps (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c 
       exact (claim_onlyIf d ok).2.2.2.2.2.2.2.2.2.1
     rw [has] at member
     exact List.not_mem_nil member
+
+/-- One portfolio of the list changes what it holds. -/
+private theorem heldIn_moved {c c' : Chain} {p q : Pubkey} {g : Rec.Leg → Nat} :
+    ∀ {ps : List Pubkey}, ps.Nodup → p ∈ ps → (∀ x ∈ ps, x ≠ p → share c' x q g = share c x q g) →
+      heldIn c' ps q g + share c p q g = heldIn c ps q g + share c' p q g := by
+  intro ps
+  induction ps with
+  | nil => exact fun _ m => absurd m List.not_mem_nil
+  | cons x xs ih =>
+    intro once member others
+    have cons (d : Chain) : heldIn d (x :: xs) q g = share d x q g + heldIn d xs q g := rfl
+    rw [cons, cons]
+    obtain ⟨fresh, once⟩ := List.nodup_cons.mp once
+    by_cases e : x = p
+    · subst e
+      have rest : heldIn c' xs q g = heldIn c xs q g := congrArg List.sum (List.map_congr_left fun y m =>
+        others y (List.mem_cons_of_mem _ m) fun h => fresh (h ▸ m))
+      omega
+    · have here := others x (List.mem_cons_self ..) e
+      have rest := ih once ((List.mem_cons.mp member).resolve_left (Ne.symm e))
+        fun y m => others y (List.mem_cons_of_mem _ m)
+      omega
+
+open Percolator.Core.Audit.ClearPosition Percolator.Core.Proofs.ClearPosition in
+theorem clear_keeps (r : Clear) (was : ExactCounts r.c r.pid r.dex) : ExactCounts r.after r.pid r.dex := by
+  obtain ⟨i, l, n', f⟩ := facts r
+  obtain ⟨⟨ps, once, are, all, counted⟩, covered⟩ := was
+  have member := f.member
+  have mine : positions r.c r.pfl.key ≠ [] := List.ne_nil_of_mem member
+  have held : ∀ p ∈ ps.filter (fun p => !(positions r.c p).isEmpty), p ∈ ps ∧ positions r.c p ≠ [] := by
+    intro p m
+    obtain ⟨mem, full⟩ := List.mem_filter.mp m
+    exact ⟨mem, by simpa using full⟩
+  have listed : r.pfl.key ∈ ps.filter fun p => !(positions r.c p).isEmpty :=
+    List.mem_filter.mpr ⟨all _ r.ours mine, by simpa using mine⟩
+  have rest : ∀ p, PortfolioOf r.c r.pid r.dex p → p ≠ r.pfl.key → positions r.after p = positions r.c p :=
+    fun p is ne => by
+      unfold positions
+      rw [other_portfolio f is ne]
+  have others : ∀ q, ∀ g : Rec.Leg → Nat, ∀ p ∈ ps.filter (fun p => !(positions r.c p).isEmpty), p ≠ r.pfl.key →
+      share r.after p q g = share r.c p q g := fun q g p m ne => by
+    unfold share
+    rw [rest p (are p (held p m).1) ne]
+  have sum (q : Pubkey) (g : Rec.Leg → Nat) := heldIn_moved (c := r.c) (c' := r.after) (q := q) (g := g)
+    (once.filter _) listed (others q g)
+  simp only [heldIn_filter] at sum
+  have side : ∀ q, MarketOf r.c r.pid r.dex q → q ≠ r.mkt.key → r.after.acctOrEmpty q = r.c.acctOrEmpty q := by
+    intro q is ne
+    have notPfl : q ≠ r.pfl.key := fun e => by
+      have apart : Rec.Market.size.toNat ≠ Rec.Portfolio.accountSize.toNat := by decide
+      exact apart (is.2.1.symm.trans (e ▸ r.ours).2.1)
+    unfold Chain.acctOrEmpty
+    rw [f.others q (by simp [ne, notPfl])]
+  have status : (marketAt r.after r.mkt.key).status ≠ STATUS_RESOLVED := by
+    have same : r.m'.status = r.m.status := (market_keeps f).2.2.1
+    change r.m'.status ≠ STATUS_RESOLVED
+    rw [same]
+    rcases f.status with h | h <;> rw [h] <;> decide
+  refine ⟨⟨ps.filter fun p => !(positions r.c p).isEmpty, once.filter _, fun p m => ?_, fun p is full => ?_,
+    fun q is => ?_⟩, fun q is resolved => ?_⟩
+  · exact (portfolio_same f _ _).mpr (are p (held p m).1)
+  · have before := (portfolio_same f _ _).mp is
+    by_cases e : p = r.pfl.key
+    · exact e ▸ listed
+    rw [rest p before e] at full
+    exact List.mem_filter.mpr ⟨all p before full, by simpa using full⟩
+  · have before := (market_same f _ _).mp is
+    have old := counted q before
+    unfold Counted at old ⊢
+    obtain ⟨oldL, oldS, oldN⟩ := old
+    have long := sum q (units SIDE_LONG)
+    have short := sum q (units SIDE_SHORT)
+    have count := sum q (fun l => if l.side = SIDE_FLAT then 0 else 1)
+    by_cases e : q = r.mkt.key
+    · subst e
+      have t := others_keep f
+      unfold OthersKeepTheirs at t
+      obtain ⟨-, legs, sides⟩ := t
+      have oL : share r.after r.pfl.key r.mkt.key _ + _ = share r.c r.pfl.key r.mkt.key _ + _ :=
+        own_here f (units SIDE_LONG)
+      have oS : share r.after r.pfl.key r.mkt.key _ + _ = share r.c r.pfl.key r.mkt.key _ + _ :=
+        own_here f (units SIDE_SHORT)
+      have oN : share r.after r.pfl.key r.mkt.key _ + _ = share r.c r.pfl.key r.mkt.key _ + _ :=
+        own_here f (fun l => if l.side = SIDE_FLAT then 0 else 1)
+      have zL : stays l (units SIDE_LONG) = 0 := by
+        unfold stays units
+        split <;> rfl
+      have zS : stays l (units SIDE_SHORT) = 0 := by
+        unfold stays units
+        split <;> rfl
+      have zN : stays l (fun l => if l.side = SIDE_FLAT then 0 else 1) = 0 := by
+        unfold stays
+        split <;> rfl
+      rw [zL] at oL
+      rw [zS] at oS
+      rw [zN, ite_eq_right f.open_] at oN
+      change _ = r.m.rawBasisLong.toNat at oldL
+      change _ = r.m.rawBasisShort.toNat at oldS
+      change _ = r.m.activeLegs.toNat at oldN
+      change _ = r.m'.rawBasisLong.toNat ∧ _ = r.m'.rawBasisShort.toNat ∧ _ = r.m'.activeLegs.toNat
+      refine ⟨?_, ?_, by omega⟩
+      · by_cases s : l.side = SIDE_LONG
+        · simp only [s, ↓reduceIte] at sides
+          simp only [units, s, ↓reduceIte] at oL long ⊢
+          have := sides.2.1
+          omega
+        · simp only [s, ↓reduceIte] at sides
+          simp only [units, s, ↓reduceIte] at oL long ⊢
+          rw [sides.2.2.2]
+          omega
+      · by_cases s : l.side = SIDE_LONG
+        · have n : l.side ≠ SIDE_SHORT := by
+            rw [s]
+            decide
+          simp only [s, ↓reduceIte] at sides
+          simp only [units, n, ↓reduceIte] at oS short ⊢
+          rw [sides.2.2.2]
+          omega
+        · have n : l.side = SIDE_SHORT :=
+            (((r.sane.2.1 r.pfl.key r.ours).2.2.2 l member).2.2.2.1.resolve_left f.open_).resolve_left s
+          simp only [s, ↓reduceIte] at sides
+          simp only [units, n, ↓reduceIte] at oS short ⊢
+          have := sides.2.1
+          omega
+    · have same : marketAt r.after q = marketAt r.c q := by
+        unfold marketAt
+        rw [side q before e]
+      have mineSame (g : Rec.Leg → Nat) : share r.after r.pfl.key q g = share r.c r.pfl.key q g :=
+        own_elsewhere f e g
+      rw [mineSame] at long short count
+      rw [same]
+      exact ⟨by omega, by omega, by omega⟩
+  · have before := (market_same f _ _).mp is
+    by_cases e : q = r.mkt.key
+    · exact absurd resolved (e ▸ status)
+    have same : marketAt r.after q = marketAt r.c q := by
+      unfold marketAt
+      rw [side q before e]
+    rw [same] at resolved ⊢
+    exact covered q before resolved
 
 end Percolator.Core.Proofs.Exact
