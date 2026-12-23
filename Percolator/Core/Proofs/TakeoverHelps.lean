@@ -73,12 +73,10 @@ theorem share_falls {mark mm fee short n n' q : Nat} {cut : Bool} (few : n' + q 
   rw [Nat.add_mul] at most_ big
   omega
 
-/-- After a piece, fewer contracts are left: on a side that was cut up to rounding. -/
-theorem contracts_left {s s' : Side} {had removes adds taken added : UInt64} (hC : s.contracts ≤ s.units)
-    (m : Moved s s' had removes adds taken added) :
-    contractsNat s' (had - taken) + removes.toNat ≤
-      contractsNat s had + if s.contracts < s.units then 2 else 0 := by
-  have rest := sub_toNat m.enough
+/-- The margin counts contracts rounded up, everything else rounds them down. -/
+theorem contractsNat_worth (q : Side) (x : UInt64) :
+    contractsNat q x ≤ TradeSides.worth q.units.toNat q.contracts.toNat x.toNat + 1 ∧
+      TradeSides.worth q.units.toNat q.contracts.toNat x.toNat ≤ contractsNat q x := by
   have up (U C u : Nat) (h : ¬ U ≤ C) : ceilDiv (u * C) U ≤ u * C / U + 1 ∧ u * C / U ≤ ceilDiv (u * C) U := by
     unfold ceilDiv
     have pos : 0 < U := by omega
@@ -87,19 +85,24 @@ theorem contracts_left {s s' : Side} {had removes adds taken added : UInt64} (hC
       rw [Nat.add_div_right _ pos]
       exact Nat.le_refl _
     · exact Nat.div_le_div_right (by omega)
-  have both (q : Side) (x : UInt64) : contractsNat q x ≤ TradeSides.worth q.units.toNat q.contracts.toNat x.toNat + 1 ∧
-      TradeSides.worth q.units.toNat q.contracts.toNat x.toNat ≤ contractsNat q x := by
-    unfold contractsNat TradeSides.worth
-    by_cases c : q.units ≤ q.contracts
-    · rw [ite_eq_left c, ite_eq_left (UInt64.le_iff_toNat_le.mp c)]
-      omega
-    · have c' : ¬ q.units.toNat ≤ q.contracts.toNat := fun h => c (UInt64.le_iff_toNat_le.mpr h)
-      rw [ite_eq_right c, ite_eq_right c']
-      exact up _ _ _ c'
+  unfold contractsNat TradeSides.worth
+  by_cases c : q.units ≤ q.contracts
+  · rw [ite_eq_left c, ite_eq_left (UInt64.le_iff_toNat_le.mp c)]
+    omega
+  · have c' : ¬ q.units.toNat ≤ q.contracts.toNat := fun h => c (UInt64.le_iff_toNat_le.mpr h)
+    rw [ite_eq_right c, ite_eq_right c']
+    exact up _ _ _ c'
+
+/-- After a piece, fewer contracts are left: on a side that was cut up to rounding. -/
+theorem contracts_left {s s' : Side} {had removes adds taken added : UInt64} (hC : s.contracts ≤ s.units)
+    (m : Moved s s' had removes adds taken added) :
+    contractsNat s' (had - taken) + removes.toNat ≤
+      contractsNat s had + if s.contracts < s.units then 2 else 0 := by
+  have rest := sub_toNat m.enough
   by_cases cut : s.contracts < s.units
   · rw [ite_eq_left cut]
-    have a := (both s' (had - taken)).1
-    have b := (both s had).2
+    have a := (contractsNat_worth s' (had - taken)).1
+    have b := (contractsNat_worth s had).2
     have c := m.remover.2.1
     rw [rest] at a
     omega
@@ -150,13 +153,13 @@ theorem piece_helps {t : Terms} {feeBps : UInt64} {short : Nat} {s s' : Side} {h
   unfold share valueUp at *
   omega
 
-theorem mark_bound {n mark : Nat} (hn : n ≤ 10 ^ 13) (hm : mark ≤ 10 ^ 12) : n * mark ≤ 10 ^ 25 :=
+theorem mark_bound {n mark : Nat} (hn : n ≤ 11 * 10 ^ 12) (hm : mark ≤ 10 ^ 12) : n * mark ≤ 11 * 10 ^ 24 :=
   Nat.le_trans (Nat.mul_le_mul hn hm) (by decide)
 
 /-- `contractsFor` counts enough contracts: `q` of them, or more, are worth the money, divided by a rate `d`. -/
 theorem worth_enough {mark money d value n : UInt64} {q : Nat} (hm : 0 < mark.toNat) (hm' : mark.toNat ≤ 10 ^ 12)
     (hd : 0 < d.toNat) (h1 : (shareUp money BPS_DEN d).eval = .ok value)
-    (h2 : (contractsFor mark value).eval = .ok n) (le : n.toNat ≤ q) (hq : q ≤ 10 ^ 13) :
+    (h2 : (contractsFor mark value).eval = .ok n) (le : n.toNat ≤ q) (hq : q ≤ 11 * 10 ^ 12) :
     money.toNat * 10 ^ 4 ≤ valueUp mark.toNat q * d.toNat := by
   have e1 := shareUp_ok hd h1
   have e2 := shareUp_ok hm h2
@@ -191,7 +194,7 @@ theorem rounding_eq (mark : UInt64) (s : Side) :
 /-- What `enoughFor` promises about every piece that is not smaller. -/
 theorem enoughFor_ok {t : Impl.TradeStep.Terms} {feeBps short n : UInt64} {s : Side} {q : Nat}
     (hm : 0 < t.mark.toNat) (hm' : t.mark.toNat ≤ 10 ^ 12) (more : feeBps.toNat < t.mmBps.toNat)
-    (h : (enoughFor t feeBps s short).eval = .ok n) (le : n.toNat ≤ q) (hq : q ≤ 10 ^ 13) :
+    (h : (enoughFor t feeBps s short).eval = .ok n) (le : n.toNat ≤ q) (hq : q ≤ 11 * 10 ^ 12) :
     (short.toNat + roundingNat t.mark.toNat (decide (s.contracts < s.units))) * 10 ^ 4 ≤
       valueUp t.mark.toNat q * (t.mmBps.toNat - feeBps.toNat) := by
   simp only [enoughFor, Scalar.eval_ok_bind] at h
@@ -206,14 +209,14 @@ theorem enoughFor_ok {t : Impl.TradeStep.Terms} {feeBps short n : UInt64} {s : S
 structure Smallest (t : Impl.TradeStep.Terms) (feeBps : UInt64) (s : Side) (smallest : UInt64) : Prop where
   some : 1 ≤ smallest.toNat
   more : feeBps.toNat < t.mmBps.toNat
-  helps : ∀ q, smallest.toNat ≤ q → q ≤ 10 ^ 13 →
+  helps : ∀ q, smallest.toNat ≤ q → q ≤ 11 * 10 ^ 12 →
     roundingNat t.mark.toNat (decide (s.contracts < s.units)) * 10 ^ 4 ≤
       valueUp t.mark.toNat q * (t.mmBps.toNat - feeBps.toNat)
-  byValue : ∀ q, smallest.toNat ≤ q → q ≤ 10 ^ 13 → t.minMargin.toNat ≤ share t.mark.toNat t.mmBps.toNat q
+  byValue : ∀ q, smallest.toNat ≤ q → q ≤ 11 * 10 ^ 12 → t.minMargin.toNat ≤ share t.mark.toNat t.mmBps.toNat q
 
 theorem smallestPiece_ok {t : Impl.TradeStep.Terms} {feeBps smallest : UInt64} {s : Side}
     (hm : 0 < t.mark.toNat) (hm' : t.mark.toNat ≤ 10 ^ 12) (h : (smallestPiece t feeBps s).eval = .ok smallest)
-    (real : smallest.toNat ≤ 10 ^ 13) : Smallest t feeBps s smallest := by
+    (real : smallest.toNat ≤ 11 * 10 ^ 12) : Smallest t feeBps s smallest := by
   simp only [smallestPiece, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
   obtain ⟨value, h1, priced, h2, helps, h3, h⟩ := h
   split at h
