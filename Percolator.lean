@@ -230,6 +230,7 @@ import Percolator.Matchers.Proofs.OracleAmmAdd
 import Percolator.Matchers.Proofs.OracleAmmParams
 import Percolator.Matchers.Proofs.LimitExample
 import Percolator.Matchers.Proofs.LimitReturn
+import Percolator.Matchers.Proofs.PropAmmQuote
 import Percolator.Audit.CrossProgramCustody
 import Percolator.Audit.ExitStep
 import Percolator.Audit.ExitStepShort
