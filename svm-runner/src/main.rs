@@ -6167,4 +6167,6 @@ mod forced_settle_repro;
 #[cfg(test)]
 mod pool_queue_probe;
 #[cfg(test)]
+mod pool_loan_probe;
+#[cfg(test)]
 mod liq_order_probe;
