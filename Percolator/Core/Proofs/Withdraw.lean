@@ -95,11 +95,11 @@ private theorem withdraw_eval_of_ok {c : Chain} {ms : List TxAccMeta} {sg : List
        · cases hi⟩
   let idx := withdrawIdx b.hLen
   let x := Query.inputs c ms sg ix pid idx
-  have hCurEq : (⟨fun i : WithdrawSlot => match i with
+  have hCurEq : ((Query.Cursor.fixed (fun i : WithdrawSlot => match i with
       | .dex => b.slotPtr 0 | .pfl => b.slotPtr 1 | .owner => b.slotPtr 2
       | .dest => b.slotPtr 3 | .mint => b.slotPtr 4 | .vault => b.slotPtr 5
-      | .tok => b.slotPtr 6,
-      { ptr := afterAccsPtr ACC_MEM_LO b.specs + 8, len := UInt64.ofNat ix.size }, b.progIdPtr⟩ :
+      | .tok => b.slotPtr 6)
+        ({ ptr := afterAccsPtr ACC_MEM_LO b.specs + 8, len := UInt64.ofNat ix.size }) b.progIdPtr) :
       Query.Cursor WithdrawSlot) = Query.slotCursor bFull idx := by
     congr 1
     funext i
@@ -935,11 +935,11 @@ theorem withdrawCollateralIMAtCurrentMarks_proved : WithdrawCollateralIMAtCurren
        · cases hi⟩
   let idx := withdrawIdx b.hLen
   let x := Query.inputs c (dex :: pfl :: owner :: destTok :: mint :: vault :: tok :: rest) sg ix pid idx
-  have hCurEq : (⟨fun i : WithdrawSlot => match i with
+  have hCurEq : ((Query.Cursor.fixed (fun i : WithdrawSlot => match i with
       | .dex => b.slotPtr 0 | .pfl => b.slotPtr 1 | .owner => b.slotPtr 2
       | .dest => b.slotPtr 3 | .mint => b.slotPtr 4 | .vault => b.slotPtr 5
-      | .tok => b.slotPtr 6,
-      { ptr := afterAccsPtr ACC_MEM_LO b.specs + 8, len := UInt64.ofNat ix.size }, b.progIdPtr⟩ :
+      | .tok => b.slotPtr 6)
+        ({ ptr := afterAccsPtr ACC_MEM_LO b.specs + 8, len := UInt64.ofNat ix.size }) b.progIdPtr) :
       Query.Cursor WithdrawSlot) = Query.slotCursor bFull idx := by
     congr 1
     funext i

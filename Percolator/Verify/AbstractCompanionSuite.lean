@@ -573,7 +573,7 @@ private theorem exitGate {f : Ptr} {out : UInt64} {s t : SvmState} (h : pvRequir
 /-- Build the `WithdrawPos` cursor for the 11 fixed `handleWithdrawVault` account slots. -/
 def withdrawCursor (vault receipt owner destTok dex pfl auth mint dexVault tokProg percProg : AccountView)
     (ix : LeanSVM.ByteSlice) (prog : Ptr) : LeanSVM.Verify.Query.Cursor WithdrawPos :=
-  ⟨fun i => match i with
+  (LeanSVM.Verify.Query.Cursor.fixed (fun i => match i with
     | .vault => vault
     | .receipt => receipt
     | .owner => owner
@@ -584,7 +584,7 @@ def withdrawCursor (vault receipt owner destTok dex pfl auth mint dexVault tokPr
     | .mint => mint
     | .dexVault => dexVault
     | .tokProg => tokProg
-    | .percProg => percProg, ix, prog⟩
+    | .percProg => percProg) ix prog)
 set_option maxHeartbeats 800000 in
 /-- Peel `withdrawQuery.run`: state is unchanged, all 21 `WithdrawRead` fields match `s`, and the
     receipt-owner signature and magic/binding checks hold. -/
@@ -955,9 +955,9 @@ local macro "peel_core" n:num pat:rcasesPat hp:ident h:ident : tactic => `(tacti
 private theorem withdraw_read_ok {dex subject auth dest mint vault tok : AccountView}
     {ix : LeanSVM.ByteSlice} {prog : Ptr} {s wRd : SvmState} {rRead : Percolator.Core.Impl.WithdrawRead}
     (hRd : Percolator.Core.Impl.withdrawAction.read.run
-      ⟨fun i => match i with
+      (LeanSVM.Verify.Query.Cursor.fixed (fun i => match i with
         | .dex => dex | .pfl => subject | .owner => auth | .dest => dest
-        | .mint => mint | .vault => vault | .tok => tok, ix, prog⟩ s = .ok rRead wRd) :
+        | .mint => mint | .vault => vault | .tok => tok) ix prog) s = .ok rRead wRd) :
     s.readU8 (auth + ABI.accIsSignerOffset) ≠ 0 ∧
     accKey s auth = readPubkey s (PortfolioHeader.ptr_owner subject.dataPtr) ∧
     accKey s vault = readPubkey s (Dex.ptr_vaultPda dex.dataPtr) ∧
@@ -1072,9 +1072,11 @@ private theorem withdraw_collateral_signer {input : Ptr} {s t : SvmState}
   dsimp only [Percolator.Core.Impl.withdrawAction, Percolator.Core.Impl.withdrawCollateralHandler,
     LeanSVM.Writes.put, LeanSVM.Writes.nil, LeanSVM.Writes.emit,
     LeanSVM.Verify.VerifiedCpiHandler.splAfter, LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.after,
-    LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run, Percolator.Core.Impl.withdrawTransferCall] at h
+    Percolator.Core.Impl.withdrawTransferCall] at h
   iterate 3
     obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+  replace h := (LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run_ok_iff ..).mp h |>.2
+  dsimp only [LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.send] at h
   rw [hAmtEq] at h
   exact ⟨dex, subject, auth, dest, mint, vault, tok, trail, count, ix, prog, hp, hAuthSg', hOwnEq, hVEq, hPos',
     ⟨_, _, _, h⟩⟩
@@ -1083,9 +1085,9 @@ private theorem payout_read_ok {authOff cashOff dexOff : UInt64} {allowZeroAll :
     {dex subject auth dest mint vault tok : AccountView}
     {ix : LeanSVM.ByteSlice} {prog : Ptr} {s wRd : SvmState} {rRead : Percolator.Core.Impl.PayoutRead}
     (hRd : (Percolator.Core.Impl.payoutHandler authOff cashOff dexOff allowZeroAll).read.run
-      ⟨fun i => match i with
+      (LeanSVM.Verify.Query.Cursor.fixed (fun i => match i with
         | .dex => dex | .state => subject | .auth => auth | .tok => dest
-        | .mint => mint | .vault => vault | .tokProg => tok, ix, prog⟩ s = .ok rRead wRd) :
+        | .mint => mint | .vault => vault | .tokProg => tok) ix prog) s = .ok rRead wRd) :
     s.readU8 (auth + ABI.accIsSignerOffset) ≠ 0 ∧
     accKey s auth = readPubkey s (subject.dataPtr + authOff) ∧
     accKey s vault = readPubkey s (Dex.ptr_vaultPda dex.dataPtr) ∧
@@ -1188,9 +1190,9 @@ private theorem payout_run_ok {authOff cashOff dexOff : UInt64} {allowZeroAll : 
     {dex subject auth dest mint vault tok : AccountView}
     {ix : LeanSVM.ByteSlice} {prog : Ptr} {s t : SvmState}
     (h : (Percolator.Core.Impl.payoutHandler authOff cashOff dexOff allowZeroAll).run (pure 0)
-      ⟨fun i => match i with
+      (LeanSVM.Verify.Query.Cursor.fixed (fun i => match i with
         | .dex => dex | .state => subject | .auth => auth | .tok => dest
-        | .mint => mint | .vault => vault | .tokProg => tok, ix, prog⟩ s = .ok () t) :
+        | .mint => mint | .vault => vault | .tokProg => tok) ix prog) s = .ok () t) :
     s.readU8 (auth + ABI.accIsSignerOffset) ≠ 0 ∧
     accKey s auth = readPubkey s (subject.dataPtr + authOff) ∧
     accKey s vault = readPubkey s (Dex.ptr_vaultPda dex.dataPtr) ∧
@@ -1208,9 +1210,11 @@ private theorem payout_run_ok {authOff cashOff dexOff : UInt64} {allowZeroAll : 
   dsimp only [Percolator.Core.Impl.payoutHandler, LeanSVM.Writes.put, LeanSVM.Writes.nil,
     LeanSVM.Writes.emit, LeanSVM.Verify.VerifiedCpiHandler.splAfter,
     LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.after,
-    LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run, Percolator.Core.Impl.payoutSplCall] at h
+    Percolator.Core.Impl.payoutSplCall] at h
   iterate 3
     obtain ⟨_, _, _, h⟩ := (bind_ok_iff ..).mp h
+  replace h := (LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run_ok_iff ..).mp h |>.2
+  dsimp only [LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.send] at h
   rw [hAmt] at h
   exact ⟨hSg, hAuth, hV, hPos, hLe, _, _, _, h⟩
 
@@ -1254,19 +1258,19 @@ theorem core_outflow_ops_exhaustive {input : Ptr} {s t : SvmState} :
       cases i
       all_goals rfl
     have hCur :
-        (⟨(fun i : Percolator.Core.Impl.VaultSlot => match i with
+        ((LeanSVM.Verify.Query.Cursor.fixed (fun i : Percolator.Core.Impl.VaultSlot => match i with
             | .dex => dex | .state => subject | .auth => auth | .mint => mint
-            | .vault => vault | .tok => dest | .tokProg => tok), ix, prog⟩ :
+            | .vault => vault | .tok => dest | .tokProg => tok) ix prog) :
           LeanSVM.Verify.Query.Cursor Percolator.Core.Impl.VaultSlot) =
-        ⟨(fun i : Percolator.Core.Impl.VaultSlot => match i with
+        (LeanSVM.Verify.Query.Cursor.fixed (fun i : Percolator.Core.Impl.VaultSlot => match i with
             | .dex => dex | .state => subject | .auth => auth | .tok => dest
-            | .mint => mint | .vault => vault | .tokProg => tok), ix, prog⟩ :=
-      congrArg (fun f => LeanSVM.Verify.Query.Cursor.mk f ix prog) hSlotEq
+            | .mint => mint | .vault => vault | .tokProg => tok) ix prog) :=
+      congrArg (fun f => LeanSVM.Verify.Query.Cursor.fixed f ix prog) hSlotEq
     have h' : (Percolator.Core.Impl.payoutHandler Market.rewardRecipientOff Market.rewardAccruedOff
           Dex.totalRewardsOff true).run (pure 0)
-        ⟨(fun i : Percolator.Core.Impl.VaultSlot => match i with
+        (LeanSVM.Verify.Query.Cursor.fixed (fun i : Percolator.Core.Impl.VaultSlot => match i with
             | .dex => dex | .state => subject | .auth => auth | .tok => dest
-            | .mint => mint | .vault => vault | .tokProg => tok), ix, prog⟩ s = .ok () t :=
+            | .mint => mint | .vault => vault | .tokProg => tok) ix prog) s = .ok () t :=
       (congrArg (fun cur => (Percolator.Core.Impl.payoutHandler Market.rewardRecipientOff
           Market.rewardAccruedOff Dex.totalRewardsOff true).run (pure 0) cur s) hCur).symm.trans h
     obtain ⟨hSg, hAuth, hV, hPos, hLe, hXfer⟩ := payout_run_ok h'

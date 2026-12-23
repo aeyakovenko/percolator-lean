@@ -982,11 +982,15 @@ theorem op5_step_transfer
       rw [hInfo0Lens.1, hInfo0Lens.2, hInfo0Dl.1, hInfo0Dl.2, hPayLen0]
       split
       · rfl
+      split
+      · exact beq_self_eq_true _
       · decide
     · dsimp only
       rw [hInfo1Lens.1, hInfo1Lens.2, hInfo1Dl.1, hInfo1Dl.2, hRecLen0]
       split
       · rfl
+      split
+      · exact beq_self_eq_true _
       · decide
   have hInc0 : cpiTotalDataIncrease u0.mem prop0 (L0.call.inv u0)
       (cpiActiveInfos u0.mem (L0.call.inv u0)) = 0 := by

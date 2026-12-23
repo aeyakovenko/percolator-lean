@@ -94,7 +94,7 @@ set_option linter.unusedSimpArgs false in
 /-- Op 0 `cfg` guards as straight-line checks. -/
 theorem initCfgQ_bind {β : Type} (cfg percProg dex mkt quoteMint : AccountView)
     (ix : LeanSVM.ByteSlice) (pid : Ptr) (f : Unit → SolanaM β) :
-    (Dsl.initCfgQ.run ⟨DslEvent.slot5 cfg percProg dex mkt quoteMint, ix, pid⟩ >>= f) = (do
+    (Dsl.initCfgQ.run (Query.Cursor.fixed (DslEvent.slot5 cfg percProg dex mkt quoteMint) ix pid) >>= f) = (do
       SolanaM.require (← AccountView.isSigner cfg) Err.missingRequiredSignature
       SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData
       SolanaM.require (← pubkeyEq (AccountView.ownerPtr cfg) pid) Err.illegalOwner
@@ -111,7 +111,8 @@ set_option linter.unusedSimpArgs false in
 /-- Op 0 `percolator` record guards as straight-line checks. -/
 theorem initMarketQ_bind {β : Type} (cfg percProg dex mkt quoteMint : AccountView)
     (ix : LeanSVM.ByteSlice) (pid : Ptr) (f : Unit → SolanaM β) :
-    (Dsl.initMarketQ.run ⟨DslEvent.slot5 cfg percProg dex mkt quoteMint, ix, pid⟩ >>= f) = (do
+    (Dsl.initMarketQ.run
+        (Query.Cursor.fixed (DslEvent.slot5 cfg percProg dex mkt quoteMint) ix pid) >>= f) = (do
       SolanaM.require (← pubkeyEq (AccountView.ownerPtr dex) (AccountView.keyPtr percProg))
         Err.illegalOwner
       SolanaM.require ((← AccountView.dataLen dex) == DexOff.size) Err.invalidAccountData
@@ -303,7 +304,7 @@ theorem handleInitReward_eq (input : Ptr) : handleInitReward input = (do
   refine (initAccounts_bind_eq input fun n ix progId cfg percProg dex mkt rewAuthPda quoteMint quoteVault
     quoteTokProg targetMint targetEscrow targetTokProg =>
       initRun n cfg percProg dex mkt rewAuthPda quoteMint quoteVault quoteTokProg targetMint targetEscrow
-        targetTokProg ⟨DslEvent.slot5 cfg percProg dex mkt quoteMint, ix, progId⟩).trans ?_
+        targetTokProg (Query.Cursor.fixed (DslEvent.slot5 cfg percProg dex mkt quoteMint) ix progId)).trans ?_
   iterate 28 (try refine congrArg (Bind.bind _) (funext fun _ => ?_))
   simp only [initRun_eq_stage, DslEvent.slot5_0]
   unfold initPrefix
@@ -869,8 +870,8 @@ private theorem claimRun_eq
     (cfg epochAcc bidReceipt bidder rewAuthPda quoteVault bidderQuoteTok quoteMint quoteTokProg : AccountView)
     (ix : LeanSVM.ByteSlice) (progId : Ptr) :
     claimRun cfg epochAcc bidReceipt bidder rewAuthPda quoteVault bidderQuoteTok quoteMint quoteTokProg
-      ⟨DslSpecN.slot8 cfg epochAcc bidReceipt bidder quoteVault bidderQuoteTok quoteMint quoteTokProg,
-        ix, progId⟩ =
+      (Query.Cursor.fixed (DslSpecN.slot8 cfg epochAcc bidReceipt bidder quoteVault bidderQuoteTok
+        quoteMint quoteTokProg) ix progId) =
     (do
       SolanaM.require (← AccountView.isSigner bidder) Err.missingRequiredSignature
       SolanaM.require (← AccountView.isWritable cfg) Err.invalidAccountData

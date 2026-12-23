@@ -1083,7 +1083,7 @@ private theorem handleWithdrawVault_peel_action {c : Chain} {pid : Pubkey} {ms :
   simp only [Nat.reduceAdd] at hRun
   have hCurEq : ∀ (slotFn : WithdrawPos → AccountView),
       (∀ i, slotFn i = S.slots.slotPtr (withdrawVaultIndex h11 i).val) →
-      (⟨slotFn, TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor WithdrawPos) =
+      ((Query.Cursor.fixed slotFn (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) : Query.Cursor WithdrawPos) =
         Query.cursor S (withdrawVaultIndex h11) := by
     intro slotFn hS
     unfold Query.cursor Query.slotCursor
@@ -1098,14 +1098,13 @@ private theorem handleWithdrawVault_peel_action {c : Chain} {pid : Pubkey} {ms :
       (withdrawAction (UInt64.ofNat ms.length)).run
       (withdrawClock (UInt64.ofNat ms.length) (S.slots.slotPtr 0) (S.slots.slotPtr 5)
         (S.slots.slotPtr 10))
-      ⟨fun i : WithdrawPos => match i with
+      (Query.Cursor.fixed (fun i : WithdrawPos => match i with
         | .vault => S.slots.slotPtr 0 | .receipt => S.slots.slotPtr 1
         | .owner => S.slots.slotPtr 2 | .destTok => S.slots.slotPtr 3
         | .dex => S.slots.slotPtr 4 | .vaultPfl => S.slots.slotPtr 5
         | .vaultAuthPda => S.slots.slotPtr 6 | .mint => S.slots.slotPtr 7
         | .dexVault => S.slots.slotPtr 8 | .tokProg => S.slots.slotPtr 9
-        | .percProg => S.slots.slotPtr 10,
-       TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ (sPreCpi S cpiH) :=
+        | .percProg => S.slots.slotPtr 10) (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) (sPreCpi S cpiH) :=
     congrArg (fun p => (withdrawAction (UInt64.ofNat ms.length)).run
       (withdrawClock (UInt64.ofNat ms.length) (S.slots.slotPtr 0) (S.slots.slotPtr 5)
         (S.slots.slotPtr 10)) p (sPreCpi S cpiH))

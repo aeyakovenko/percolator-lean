@@ -499,7 +499,8 @@ def getClockSlotAndTs : SolanaM (UInt64 × UInt64) := do
                    (← rawLoadU8 mkt) == ABI.nonDupMarker &&
                    (← rawLoadU8 feed) == ABI.nonDupMarker) PErr.aliasedAccounts
   let ⟨adpLen, pdaBump, feedType, qFeedType, maxFeedAge, maxConfBps, fundBpsStep⟩ ←
-    Percolator.Oracle.Impl.initGuards.run ⟨Percolator.Oracle.Impl.adapterSlots adp admin percProg mkt feed, ix, progId⟩
+    Percolator.Oracle.Impl.initGuards.run
+        (LeanSVM.Verify.Query.Cursor.fixed (Percolator.Oracle.Impl.adapterSlots adp admin percProg mkt feed) ix progId)
 
   if ix.len >= 60 && feedType == FEED_PYTH_V2 then
     let fid0 ← loadU64 ix.ptr 28
@@ -568,7 +569,8 @@ def getClockSlotAndTs : SolanaM (UInt64 × UInt64) := do
 def handleInitAdapter (input : Ptr) : SolanaM Unit := do
   let (n, adp, ix, progId) ← parseIxOnly input
   unroll_post_stage [Percolator.Oracle.Impl.initStage]
-    ((Percolator.Oracle.Impl.initStage (initPrefix n)).run (Pure.pure 0) ⟨fun _ => adp, ix, progId⟩)
+    ((Percolator.Oracle.Impl.initStage (initPrefix n)).run (Pure.pure 0)
+        (LeanSVM.Verify.Query.Cursor.fixed (fun _ => adp) ix progId))
 
 /-- Exact runtime oracle crank step computation (shared by `handleCrank` and directly verified
     on `SvmState` against `Program.handleUpdateOracle` in `Refinement.lean` — zero copy-paste drift!):
@@ -692,7 +694,8 @@ def invokeOracleUpdate (adp mkt oracAuthPda percProg : AccountView)
                    (← rawLoadU8 oracAuthPda) == ABI.nonDupMarker &&
                    (← rawLoadU8 percProg) == ABI.nonDupMarker) PErr.aliasedAccounts
   let adpLen ← Percolator.Oracle.Impl.crankGuards.run
-    ⟨Percolator.Oracle.Impl.adapterSlots adp mkt feed oracAuthPda percProg, ⟨0, 0⟩, progId⟩
+    (LeanSVM.Verify.Query.Cursor.fixed
+      (Percolator.Oracle.Impl.adapterSlots adp mkt feed oracAuthPda percProg) ⟨0, 0⟩ progId)
   let aData := AccountView.dataPtr adp
 
   let (curSlot, curTs) ← getClockSlotAndTs
@@ -792,7 +795,8 @@ def handleCrank (input : Ptr) : SolanaM Unit := do
   let (n, adp, ix, progId) ← parseIxOnly input
   unroll_post_stage [Percolator.Oracle.Impl.crankStage, Percolator.Oracle.Impl.publicationWrites,
       LeanSVM.Verify.DslBranch.condWrites]
-    ((Percolator.Oracle.Impl.crankStage (crankPrefix n)).run (Pure.pure 0) ⟨fun _ => adp, ix, progId⟩)
+    ((Percolator.Oracle.Impl.crankStage (crankPrefix n)).run (Pure.pure 0)
+        (LeanSVM.Verify.Query.Cursor.fixed (fun _ => adp) ix progId))
 
 /-! ### DSL stage equations (the continuation form the proofs reason about) -/
 
@@ -833,7 +837,8 @@ theorem handleInitAdapter_eq_stages (input : Ptr) : handleInitAdapter input = (d
       storeU64 (AccountView.dataPtr adp) AdpOff.maxConfBps g.2.1
       storeU64 (AccountView.dataPtr adp) AdpOff.fundingBpsPerStep g.2.2) := by
   refine congrArg (parseIxOnly input >>= ·) (funext fun ⟨n, adp, ix, progId⟩ => ?_)
-  show (Percolator.Oracle.Impl.initStage (initPrefix n)).run (Pure.pure 0) ⟨fun _ => adp, ix, progId⟩ = _
+  show (Percolator.Oracle.Impl.initStage (initPrefix n)).run (Pure.pure 0)
+      (LeanSVM.Verify.Query.Cursor.fixed (fun _ => adp) ix progId) = _
   rw [Percolator.Oracle.Impl.initStage_run, initPrefix_bind]
   exact congrArg _ (funext fun _ => rfl)
 
@@ -841,7 +846,8 @@ theorem handleCrank_eq_stages (input : Ptr) : handleCrank input = (do
     let (n, adp, _, progId) ← parseIxOnly input
     crankBody n adp progId fun g => commitBasePublication (AccountView.dataPtr adp) g.1 g.2) := by
   refine congrArg (parseIxOnly input >>= ·) (funext fun ⟨n, adp, ix, progId⟩ => ?_)
-  show (Percolator.Oracle.Impl.crankStage (crankPrefix n)).run (Pure.pure 0) ⟨fun _ => adp, ix, progId⟩ = _
+  show (Percolator.Oracle.Impl.crankStage (crankPrefix n)).run (Pure.pure 0)
+      (LeanSVM.Verify.Query.Cursor.fixed (fun _ => adp) ix progId) = _
   rw [Percolator.Oracle.Impl.crankStage_run, crankPrefix_bind]
   rfl
 

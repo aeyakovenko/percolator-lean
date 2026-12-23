@@ -9,7 +9,7 @@ Declarative `#128` DSL implementation for Op 23 (`IxOp.tradeWithMatcher`):
 - Single-pass parsing of the 6-account prefix, every slot strictly non-duplicate
 - Executable external matcher pinning (`DslTrailAndMatcher.checkMatcher`) and 0-signer
   `svm_invoke_signed` CPI-then-read (`invokeMatcher1Dsl` / `invokeMatcher3Dsl`), definitionally
-  equal to `DslTrailAndMatcher.invokeMatcher`
+  equal to `DslTrailAndMatcher.sendMatcher`
 - Quote validation (`validateMatcherQuoteRun`) for untrusted external PropAMM / matcher programs
 - Bounded `MAX_LEGS = 8` market offer prep and atomic settlement loops over `Kernels.tradeCore`
   and `Kernels.tradeNettedCore` (enforcing post-trade IM and open-leg freshness)
@@ -87,7 +87,7 @@ def validateMatcherLegDsl (legRetPtr maxQty limitPrice : UInt64) (takerIsBuying 
   let q ← validateMatcherQuoteRun maxQty limitPrice takerIsBuying ⟨execPrice, fillQty⟩
   return (q.price, q.size)
 
-/-- Outlined 1-account 0-signer matcher CPI (`[matcherCtx (W=1, S=0)]`), defeq to `invokeMatcher 112`. -/
+/-- Outlined 1-account 0-signer matcher CPI (`[matcherCtx (W=1, S=0)]`), defeq to `sendMatcher 112`. -/
 @[noinline] def invokeMatcher1Dsl (matcherProg matcherCtx reqPtr reqLen : Ptr) : SolanaM Unit :=
   svm_invoke_signed matcherProg { ptr := reqPtr, len := reqLen }
     metas [(matcherCtx, 1, 0)]
@@ -95,7 +95,7 @@ def validateMatcherLegDsl (legRetPtr maxQty limitPrice : UInt64) (takerIsBuying 
     seeds 0 0
 
 /-- Outlined 3-account 0-signer matcher CPI (`[matcherCtx (W=1), extraAcc (R), lpPfl (R)]`),
-    defeq to `invokeMatcher 256`. -/
+    defeq to `sendMatcher 256`. -/
 @[noinline] def invokeMatcher3Dsl (matcherProg matcherCtx extraAcc lpPfl reqPtr reqLen : Ptr) :
     SolanaM Unit :=
   svm_invoke_signed matcherProg { ptr := reqPtr, len := reqLen }
@@ -239,8 +239,9 @@ decreasing_by exact leg_step_lt _h
   SolanaM.require (n >= 6 + k) Err.notEnoughAccountKeys
   SolanaM.require (ix.len >= 2 + k * 18) Err.invalidInstructionData
   unroll_entry_flat [tradeMatcherHeaderQuery, slot6Tm]
-    (tradeMatcherHeaderQuery.run ⟨slot6Tm dex takerPfl takerOwner lpPfl matcherProg matcherCtx, ix,
-      progId⟩ : SolanaM Unit)
+    (tradeMatcherHeaderQuery.run
+        (LeanSVM.Verify.Query.Cursor.fixed (slot6Tm dex takerPfl takerOwner lpPfl matcherProg matcherCtx)
+          ix progId) : SolanaM Unit)
   let dData := AccountView.dataPtr dex
   let takerData := AccountView.dataPtr takerPfl
   let lpData := AccountView.dataPtr lpPfl

@@ -164,7 +164,7 @@ private theorem withdrawIns_eff_delta {c : Chain} {pid dexKey vaultKey : Pubkey}
         (Contract.splTransfer db1 (xv.key .vault) (xv.key .tok) r.amt).apply db1 k := fun k => by
       unfold VerifiedCpiHandler.VerifiedCpiHandler2.splModel VerifiedCpiHandler.VerifiedCpiHandler2.cpiModel
         VerifiedCpiHandler.VerifiedCpiHandler2.splBody VerifiedCpiHandler.ofExcept
-      simp [Contract.apply, hv, xv, hEv, SplTransferCall.contract, payoutSplCall, db1]
+      simp [Contract.apply, hv, xv, hEv, SplTransferCall.contract, VerifiedCpiHandler.guardContract, payoutSplCall, db1]
     have hAppDex : (hv.splModel payoutSplCall xv 0 c.acctOrEmpty).apply c.acctOrEmpty dexKey =
         (Contract.words dexKey fs₂).apply c.acctOrEmpty dexKey := by
       have hDexNeSt : dexKey ≠ xv.key .state := hKeyDex ▸ hInj 0 1 (by decide)

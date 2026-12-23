@@ -8,7 +8,7 @@
 [Quickstart](#quickstart)
 
 `percolator-lean` is a cross-margin perpetuals engine written in Lean 4 and compiled to sBPF v3 via
-[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `25e031de0386a6c19471f55d4e9c154818624db0`).
+[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `1023dc3e0a87bc64fa6b2a7dbf8cc75436e01ede`).
 Each user portfolio supports up to eight positions sharing free collateral across isolated markets with independent
 mark/funding clamps, insurance pools, bankruptcy buffers, and fee auctions.
 
@@ -23,7 +23,7 @@ modules have **zero `Percolator.Core` imports**, and every proof checks strictly
 
 | Program / Group | Binary (`--certify`) | Bytes | Audit Guide | `#128` DSL Status | Custody / Blast Radius |
 |---|---|---:|---|---|---|
-| **Core** | `percolator.so` | `134,752` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`40/40` promises, `Audit/Impl = 0.76x`) | Core DEX, markets, portfolios, collateral vault |
+| **Core** | `percolator.so` | `136,392` | [`Core/AUDIT.md`](Percolator/Core/AUDIT.md) | **21 / 21 live ops** (`40/40` promises, `Audit/Impl = 0.76x`) | Core DEX, markets, portfolios, collateral vault |
 | **PercolatorVault** | `percolator_vault.so` | `74,480` | [`Vault/AUDIT.md`](Percolator/Vault/AUDIT.md) | Ops 3/5/6/7/8 on `Query`, guard stages of 0/1/2/4/9 on `Query` (`#253` delayed-exit closed) | Vault shares, fee account, PDA Core portfolio |
 | **InsuranceModule** | `insurance_module.so` | `28,528` | [`Insurance/AUDIT.md`](Percolator/Insurance/AUDIT.md) | Ops 3–5 whole on `Query` / `RecordAction`; Ops 0–2 guards, pricing and account-word commits on `Query` / `Scalar`, with create, first-use receipt and Core CPIs by hand (`#272` open) | Pool/receipt state & bound market insurance/buffer |
 | **RewardModule** | `reward_module.so` | `38,136` | [`Reward/AUDIT.md`](Percolator/Reward/AUDIT.md) | Ops 0–4 account loading on `parseSlotsFlat`, guards/reads on `Query`/`Scalar`, and final stages on `VerifiedPostStage`/`VerifiedPostStageN 2` (incl. Op 4 close & dust sweep) | Auction epochs, bid receipts, quote pot, target escrow |

@@ -430,7 +430,7 @@ private theorem withdraw_ok_extract {c : Chain} {pid : Pubkey} {ms : List TxAccM
         rw [hMsW]
         simp [wdMetas, Percolator.Verify.PromiseInsBufDelayedExitFwd.withdrawMetas, w])
     have hCurEq :
-        (⟨fun i => match i with
+        ((LeanSVM.Verify.Query.Cursor.fixed (fun i => match i with
           | .pool => accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0
           | .receipt => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (0 + 1)
           | .owner => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (1 + 1)
@@ -440,9 +440,9 @@ private theorem withdraw_ok_extract {c : Chain} {pid : Pubkey} {ms : List TxAccM
           | .mint => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (5 + 1)
           | .vault => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (6 + 1)
           | .token => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (7 + 1)
-          | .core => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (8 + 1),
-          ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8, UInt64.ofNat ix.size⟩,
-          afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size⟩ :
+          | .core => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (8 + 1))
+            ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8, UInt64.ofNat ix.size⟩
+            (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size)) :
             Query.Cursor WithdrawPos) = Query.slotCursor S.slots idx := by
       unfold Query.slotCursor TxBuilderAuto.ixSlice
       congr 1
@@ -450,7 +450,7 @@ private theorem withdraw_ok_extract {c : Chain} {pid : Pubkey} {ms : List TxAccM
       cases q
       all_goals rfl
     change (withdrawAction kind).run InsuranceModule.getClockSlot
-      ⟨fun i => match i with
+      (LeanSVM.Verify.Query.Cursor.fixed (fun i => match i with
         | .pool => accPtr ACC_MEM_LO (txAccSpecs c ms sg) 0
         | .receipt => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (0 + 1)
         | .owner => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (1 + 1)
@@ -460,9 +460,9 @@ private theorem withdraw_ok_extract {c : Chain} {pid : Pubkey} {ms : List TxAccM
         | .mint => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (5 + 1)
         | .vault => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (6 + 1)
         | .token => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (7 + 1)
-        | .core => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (8 + 1),
-        ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8, UInt64.ofNat ix.size⟩,
-        afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size⟩ s0 = .ok () s' at hWdK
+        | .core => accPtr ACC_MEM_LO (txAccSpecs c ms sg) (8 + 1))
+          ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8, UInt64.ofNat ix.size⟩
+          (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size)) s0 = .ok () s' at hWdK
     rw [hCurEq] at hWdK
     have hClk := (fwd_clock_of InsuranceModule.getClockSlot) s0
       ⟨(by decide : 41 ≤ STACK_MEM_HI.toNat), Nat.le_refl _⟩

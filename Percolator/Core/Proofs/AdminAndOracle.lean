@@ -651,7 +651,8 @@ private theorem op5_initPortfolio_fwd {c : Chain} {dex pfl owner pid : Pubkey} {
     · intro sp hSp
       simp only [initPortfolioHandler, List.mem_cons, List.not_mem_nil, or_false] at hSp
       rcases hSp with rfl | rfl | rfl
-      · refine ⟨(fun h => by cases h), (fun h => by cases h), ?_, ?_, (fun _ _ h => by cases h), ?_, fun _ => ?_⟩
+      · refine ⟨(fun h => by cases h), (fun h => by cases h), ?_, ?_, (fun _ _ h => by cases h), ?_, fun _ => ?_,
+          fun _ h => nomatch h⟩
         · dsimp only [simpleDexSpec]
           simp [x, Query.inputs, idx, VerifiedHandler.prefixIndex, initPortfolioMetas, Chain.acctOrEmpty, hd, hdo]
         · intro _
@@ -663,7 +664,7 @@ private theorem op5_initPortfolio_fwd {c : Chain} {dex pfl owner pid : Pubkey} {
           exact hdm
         · simpa [x, Query.inputs, idx, VerifiedHandler.prefixIndex, initPortfolioMetas, Chain.acctOrEmpty, hd] using hdl
       · refine ⟨(fun _ => S.metaWritable ⟨1, by simp [initPortfolioMetas]⟩ rfl), (fun h => by cases h),
-          ?_, ?_, (fun _ _ h => by cases h), ?_, fun _ => ?_⟩
+          ?_, ?_, (fun _ _ h => by cases h), ?_, fun _ => ?_, fun _ h => nomatch h⟩
         · dsimp only [freshPflSpec]
           simp [x, Query.inputs, idx, VerifiedHandler.prefixIndex, initPortfolioMetas, Chain.acctOrEmpty, hp, hpo]
         · intro _
@@ -677,7 +678,7 @@ private theorem op5_initPortfolio_fwd {c : Chain} {dex pfl owner pid : Pubkey} {
       · exact ⟨(fun h => by cases h),
           (fun _ => by simp [x, Query.inputs, idx, VerifiedHandler.prefixIndex, initPortfolioMetas]),
           trivial, (fun h => absurd h (by decide)), (fun _ _ h => by cases h), (fun _ _ h => by cases h),
-          (fun h => by cases h)⟩
+          (fun h => by cases h), fun _ h => nomatch h⟩
     · intro pair hPair
       simp [initPortfolioHandler] at hPair
     · have hSz0 : UInt64.ofNat (x.acct 0).data.size = Dex.size := by
@@ -784,13 +785,14 @@ private theorem updateOracle_verified_slots {c : Chain} {ms : List TxAccMeta} {s
       (do
         let (mkt, oracleAuth, ixSlice, pidPtr) ← LeanSVM.Verify.unpack2 ACC_MEM_LO PErr.aliasedAccounts
         updateOracleHandler.run Core.Kernels.getClockSlot
-          ⟨DslEvent.slot2 mkt oracleAuth, ixSlice, pidPtr⟩) b.sPre := rfl
+          (Query.Cursor.fixed (DslEvent.slot2 mkt oracleAuth) ixSlice pidPtr)) b.sPre := rfl
   change Core.dispatch ACC_MEM_LO b.sPre =
     updateOracleHandler.toUpdateEv.run Core.Kernels.getClockSlot
       (Query.slotCursor b (VerifiedHandler.prefixIndex 2 hLen)) b.sPre
   rw [hDisp, hDef, bind_ok hUnp]
-  have hCurEq : (⟨DslEvent.slot2 (b.slotPtr 0) (b.slotPtr 1),
-      TxBuilderAuto.ixSlice b, b.progIdPtr⟩ : Query.Cursor (Fin 2)) =
+  have hCurEq : (
+      (Query.Cursor.fixed (DslEvent.slot2 (b.slotPtr 0) (b.slotPtr 1))
+        (TxBuilderAuto.ixSlice b) b.progIdPtr) : Query.Cursor (Fin 2)) =
       Query.slotCursor b (VerifiedHandler.prefixIndex 2 hLen) := by
     congr 1
     funext i
@@ -1200,7 +1202,7 @@ private theorem op4_updateOracle_empty_fwd {c : Chain} {mkt oracleAuth pid : Pub
       · intro q hq
         simp only [updateOracleHandler, List.mem_cons, List.not_mem_nil, or_false] at hq
         rcases hq with rfl | rfl
-        · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+        · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ h => nomatch h⟩
           · intro _
             simp [Query.inputs, VerifiedHandler.prefixIndex, updateOracleMetas, metaIsWritable]
           · intro hF
@@ -1219,7 +1221,7 @@ private theorem op4_updateOracle_empty_fwd {c : Chain} {mkt oracleAuth pid : Pub
               Market.readBytes] using hMagM
           · intro _
             simpa [Query.inputs, VerifiedHandler.prefixIndex, updateOracleMetas, hAcc0] using hLamM
-        · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+        · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun _ h => nomatch h⟩
           · intro hF
             simp [signerSpec] at hF
           · intro _

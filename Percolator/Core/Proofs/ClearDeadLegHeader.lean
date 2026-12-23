@@ -20,7 +20,8 @@ private theorem magic_eq (a : AccountView) : loadU32 a.dataPtr 0 = a.readDataU32
 private theorem header_eq (dex mkt pfl : AccountView) (ix : LeanSVM.ByteSlice) (progId : Ptr)
     (k : UInt8 → SolanaM Unit) :
     ((unroll_entry_flat [Impl.clearDeadLegHeaderQuery, LeanSVM.Verify.DslEvent.slot3]
-        (Impl.clearDeadLegHeaderQuery.run ⟨LeanSVM.Verify.DslEvent.slot3 dex mkt pfl, ix, progId⟩ :
+        (Impl.clearDeadLegHeaderQuery.run
+            (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot3 dex mkt pfl) ix progId) :
           SolanaM UInt8)) >>= k) =
       (do
         (ta_priv% checkDexMarketPortfolio) dex mkt pfl progId
@@ -60,7 +61,8 @@ private theorem open_query_eq (mkt pfl : AccountView) (ix : LeanSVM.ByteSlice) (
     (slotIdx : UInt64) (k : Unit → SolanaM Unit) :
     ((unroll_entry_flat [Impl.clearDeadLegOpenQuery, LeanSVM.Verify.DslEvent.slot2]
         ((Impl.clearDeadLegOpenQuery slotIdx).run
-          ⟨LeanSVM.Verify.DslEvent.slot2 mkt pfl, ix, progId⟩ : SolanaM Unit)) >>= k) =
+          (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot2 mkt pfl)
+            ix progId) : SolanaM Unit)) >>= k) =
       (do
         let lp := legPtrAt pfl.dataPtr slotIdx
         Leg.require_market lp (AccountView.keyPtr mkt) PErr.marketMismatch
@@ -108,7 +110,7 @@ theorem handleClearDeadLeg_legacy (input : Ptr) : handleClearDeadLeg input =
         storeU64 freshCtx 32 tc
         checkAllLegsFreshLoop fData freshCtx curSlot 0 false
       Impl.clearDeadLegCloseHandler.run (SolanaM.pure st.toUInt64)
-        ⟨LeanSVM.Verify.DslEvent.slot2 mkt pfl, ix, progId⟩
+        (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot2 mkt pfl) ix progId)
       syncLegMargins mData fData slotIdx curSlot
       freeLegIfEmpty fData slotIdx) := by
   unfold handleClearDeadLeg

@@ -269,7 +269,8 @@ def handleInitBook (input : Ptr) : SolanaM Unit := do
   let (ctx, owner, percProg, dex, ix, progId) ← parseStrict4 input PErr.aliasedAccounts
   unroll_handler [Dsl.initBookHandler, Dsl.signerSpec, Dsl.bookSpec, Dsl.readKey, Dsl.zeroAt,
       LeanSVM.Verify.DslPubkeyQuery.putPubkey, Percolator.DexOff.size, Percolator.LimitMatcher.BookOff.size]
-    (Dsl.initBookHandler.run (Pure.pure 0) ⟨slot4 ctx owner percProg dex, ix, progId⟩)
+    (Dsl.initBookHandler.run (Pure.pure 0)
+        (LeanSVM.Verify.Query.Cursor.fixed (slot4 ctx owner percProg dex) ix progId))
 
 /-- Op 1 (`PlaceOrder`): Owner writes/replaces an order in slot `slotIdx ∈ 0..7`.
     Accounts: `0. ctx (W)`, `1. owner (S)`.
@@ -283,7 +284,7 @@ def handlePlaceOrder (input : Ptr) : SolanaM Unit := do
       Dsl.orderArgsQuery, Dsl.orderParamChecks, Dsl.partnerChecks, Dsl.unlinkQuery, Dsl.clearSlotWrites,
       Dsl.zeroAt, Dsl.orderWord0, Dsl.slotOff, LeanSVM.Verify.DslBranch.whenWrites,
       LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.appendWrites]
-    (Dsl.placeOrderHandler.run (Pure.pure 0) ⟨slot2 ctx owner, ix, progId⟩)
+    (Dsl.placeOrderHandler.run (Pure.pure 0) (LeanSVM.Verify.Query.Cursor.fixed (slot2 ctx owner) ix progId))
 
 /-- Op 2 (`FillOrders`): Invoked ONLY via `Percolator::TradeWithMatcher` (`[ctx, SysvarInstructions, lpPfl]`).
     Verifies BOTH `SysvarInstructions` top-level caller AND `lpPfl.owner == ctx.owner` so no third party
@@ -291,7 +292,8 @@ def handlePlaceOrder (input : Ptr) : SolanaM Unit := do
 def handleFillOrders (input : Ptr) : SolanaM Unit := do
   let (ctx, sysvarIx, lpPfl, ix, progId) ← parseStrict3 input PErr.aliasedAccounts
   unroll_post_stage [Dsl.fillOrdersHandler, Dsl.fillPrefix]
-    (Dsl.fillOrdersHandler.run (Pure.pure 0) ⟨slot3 ctx sysvarIx lpPfl, ix, progId⟩)
+    (Dsl.fillOrdersHandler.run (Pure.pure 0)
+        (LeanSVM.Verify.Query.Cursor.fixed (slot3 ctx sysvarIx lpPfl) ix progId))
 
 /-- Op 3 (`CancelOrder`): Owner cancels slot `slotIdx`.
     Accounts: `0. ctx (W)`, `1. owner (S)`. Ix data (2B): `[3:u8, slotIdx:u8]`. -/
@@ -300,14 +302,14 @@ def handleCancelOrder (input : Ptr) : SolanaM Unit := do
   unroll_handler [Dsl.cancelOrderHandler, Dsl.signerSpec, Dsl.bookSpec, Dsl.bookChecks, Dsl.unlinkQuery,
       Dsl.clearSlotWrites, Dsl.zeroAt, Dsl.slotOff, LeanSVM.Verify.DslBranch.whenWrites,
       LeanSVM.Verify.DslBranch.condWrites, LeanSVM.Verify.DslBranch.appendWrites]
-    (Dsl.cancelOrderHandler.run (Pure.pure 0) ⟨slot2 ctx owner, ix, progId⟩)
+    (Dsl.cancelOrderHandler.run (Pure.pure 0) (LeanSVM.Verify.Query.Cursor.fixed (slot2 ctx owner) ix progId))
 
 /-- Op 4 (`CancelAll`): Owner cancels ALL 8 slots atomically in 1 tx!
     Accounts: `0. ctx (W)`, `1. owner (S)`. Ix data (1B): `[4:u8]`. -/
 def handleCancelAll (input : Ptr) : SolanaM Unit := do
   let (ctx, owner, ix, progId) ← parseStrict2 input PErr.aliasedAccounts
   unroll_handler [Dsl.cancelAllHandler, Dsl.signerSpec, Dsl.bookSpec, Dsl.bookChecks, Dsl.zeroAt]
-    (Dsl.cancelAllHandler.run (Pure.pure 0) ⟨slot2 ctx owner, ix, progId⟩)
+    (Dsl.cancelAllHandler.run (Pure.pure 0) (LeanSVM.Verify.Query.Cursor.fixed (slot2 ctx owner) ix progId))
 
 /-- Op 5 (`CrankTrailing`): Permissionless trailing-stop watermark ratchet from live `Percolator` `Market`!
     Accounts: `0. ctx (W)`, `1. mkt (R, owned by ctx.percolatorProg, MAGIC_MARKET)`.
@@ -318,7 +320,7 @@ def handleCrankTrailing (input : Ptr) : SolanaM Unit := do
   let (ctx, mkt, ix, progId) ← parseStrict2 input PErr.aliasedAccounts
   unroll_post_stage [Dsl.crankTrailingHandler, Dsl.crankPrefix, Dsl.slotOff,
       LeanSVM.Verify.DslBranch.whenWrites, LeanSVM.Verify.DslBranch.condWrites]
-    (Dsl.crankTrailingHandler.run (Pure.pure 0) ⟨slot2 ctx mkt, ix, progId⟩)
+    (Dsl.crankTrailingHandler.run (Pure.pure 0) (LeanSVM.Verify.Query.Cursor.fixed (slot2 ctx mkt) ix progId))
 
 def dispatch (input : Ptr) : SolanaM Unit := do
   let (_, _, ix, _) ← parseIxOnly input

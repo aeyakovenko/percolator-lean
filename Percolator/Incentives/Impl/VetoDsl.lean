@@ -44,7 +44,7 @@ structure VetoRead where
 @[inline] def vetoGateStage (cfg origProp : AccountView) (ix : LeanSVM.ByteSlice)
     (progId : Ptr) : SolanaM VetoRead :=
   unroll_handler [vetoGateQ]
-    (vetoGateQ.run ⟨LeanSVM.Verify.DslBranch.vec2 cfg origProp, ix, progId⟩)
+    (vetoGateQ.run (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec2 cfg origProp) ix progId))
 
 /-- The epoch in progress at `nowSlot`. -/
 @[inline] def vetoEpoch (r : VetoRead) (nowSlot : UInt64) : Scalar UInt64 := do
@@ -80,7 +80,7 @@ def vetoRateStage (currentEpoch proposalId : UInt64) (cfg : AccountView)
     (ix : LeanSVM.ByteSlice) (progId : Ptr) : SolanaM Unit :=
   unroll_post_stage [vetoRateCommit, vetoRateQ, clearPendingRateWrites]
     ((vetoRateCommit currentEpoch proposalId).run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslBranch.vec1 cfg, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 cfg) ix progId))
 
 /-- Op 8 target writability and config binding guard. Accounts: `0: cfg`, `1: target (W)`. -/
 @[inline] def vetoTargetGuardQ : Query (Fin 2) 0 Unit := do
@@ -91,7 +91,8 @@ def vetoRateStage (currentEpoch proposalId : UInt64) (cfg : AccountView)
 @[inline] def vetoTargetGuardStage (cfg target : AccountView) (ix : LeanSVM.ByteSlice)
     (progId : Ptr) : SolanaM Unit :=
   unroll_handler [vetoTargetGuardQ]
-    (vetoTargetGuardQ.run ⟨LeanSVM.Verify.DslBranch.vec2 cfg target, ix, progId⟩)
+    (vetoTargetGuardQ.run
+        (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec2 cfg target) ix progId))
 
 /-- Target weights and the reserve before a weight veto. -/
 structure VetoWeights where
@@ -164,27 +165,29 @@ structure VetoWeights where
 def vetoAddStage (currentEpoch proposalId : UInt64) (cfg target : AccountView)
     (ix : LeanSVM.ByteSlice) (progId : Ptr) : SolanaM Unit := do
   let w ← unroll_handler [vetoWeightQ]
-    ((vetoWeightQ currentEpoch proposalId).run ⟨LeanSVM.Verify.DslBranch.vec2 cfg target, ix, progId⟩)
+    ((vetoWeightQ currentEpoch proposalId).run
+        (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec2 cfg target) ix progId))
   let count ← unroll_handler [vetoAddQ]
-    (vetoAddQ.run ⟨LeanSVM.Verify.DslBranch.vec2 cfg target, ix, progId⟩)
+    (vetoAddQ.run (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec2 cfg target) ix progId))
   let newCount ← checkedSub64 count 1 IErr.badParams
   unroll_post_stage [vetoAddClearCommit, clearPendingWeightWrites, putU32]
     ((vetoAddClearCommit newCount).run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslBranch.vec2 cfg target, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec2 cfg target) ix progId))
   unroll_post_stage [vetoReserveCommit, scalarSub]
     ((vetoReserveCommit w).run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslBranch.vec2 cfg target, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec2 cfg target) ix progId))
 
 /-- Flattened Op 8 `SetTargetWeight` veto stage. -/
 def vetoWeightStage (currentEpoch proposalId : UInt64) (cfg target : AccountView)
     (ix : LeanSVM.ByteSlice) (progId : Ptr) : SolanaM Unit := do
   let w ← unroll_handler [vetoWeightQ]
-    ((vetoWeightQ currentEpoch proposalId).run ⟨LeanSVM.Verify.DslBranch.vec2 cfg target, ix, progId⟩)
+    ((vetoWeightQ currentEpoch proposalId).run
+        (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec2 cfg target) ix progId))
   unroll_post_stage [vetoWeightClearCommit, clearPendingWeightWrites]
     (vetoWeightClearCommit.run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslBranch.vec2 cfg target, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec2 cfg target) ix progId))
   unroll_post_stage [vetoReserveCommit, scalarSub]
     ((vetoReserveCommit w).run VerifiedHandler.noClock
-      ⟨LeanSVM.Verify.DslBranch.vec2 cfg target, ix, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec2 cfg target) ix progId))
 
 end Percolator.Incentives.Impl

@@ -146,11 +146,15 @@ private theorem cpiDataLensValid_of_eq {m1 m2 : Ptr → UInt8} {inv : CpiInvocat
   intro info hMem
   have hi := h1 info hMem
   obtain ⟨hInf, hLam⟩ := hEq info hMem
-  by_cases hSkip : (!cpiMetaAllowsWrite m1 inv info || !memEq32 m1 info.ownerPtr inv.progKeyPtr) = true
+  by_cases hSkip : (!cpiMetaAllowsWrite m1 inv info) = true
   · rw [ite_eq_left hSkip]
   · rw [ite_eq_right hSkip] at hi ⊢
-    rw [hInf, hLam]
-    exact hi
+    by_cases hForeign : (!memEq32 m1 info.ownerPtr inv.progKeyPtr) = true
+    · rw [ite_eq_left hForeign] at hi ⊢
+      exact hi
+    · rw [ite_eq_right hForeign] at hi ⊢
+      rw [hInf, hLam]
+      exact hi
 
 private theorem cpiTotalDataIncrease_of_eq {m1 m2 : Ptr → UInt8} {inv : CpiInvocation}
     {infos : List CpiAccountInfo}

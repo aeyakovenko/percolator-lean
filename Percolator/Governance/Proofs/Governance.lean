@@ -174,7 +174,8 @@ private theorem finalize_eval_of_guard {c : Chain} {pid : Pubkey} {prop realm mi
             simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, ms,
               GovProposal.magicOff, GovProposal.readBytes] using hPMag,
           fun _ => by
-            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, ms] using hPLam⟩
+            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, ms] using hPLam,
+          fun _ h => nomatch h⟩
       · refine ⟨fun h => Bool.noConfusion h, fun h => Bool.noConfusion h,
           by simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
             ms, realmReadSpec] using hROwn,
@@ -188,7 +189,8 @@ private theorem finalize_eval_of_guard {c : Chain} {pid : Pubkey} {prop realm mi
             simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
               ms, GovRealm.magicOff, GovRealm.readBytes] using hRMag,
           fun _ => by
-            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ, ms] using hRLam⟩
+            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ, ms] using hRLam,
+          fun _ h => nomatch h⟩
       · refine ⟨fun h => Bool.noConfusion h, fun h => Bool.noConfusion h, trivial,
           fun _ => by
             have hLt := acct_size_lt_pow64 hB.1 (m := mint) (by simp)
@@ -196,7 +198,8 @@ private theorem finalize_eval_of_guard {c : Chain} {pid : Pubkey} {prop realm mi
             simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
               ms, mintMinSpec, UInt64.toNat_ofNat', Nat.mod_eq_of_lt hLt] using hMSz,
           fun _ _ h => (by cases h), fun _ _ h => (by cases h),
-          fun h => Bool.noConfusion h⟩
+          fun h => Bool.noConfusion h,
+          fun _ h => nomatch h⟩
     · intro p hp
       have hNd := hB.2
       simp only [List.map_cons, List.nodup_cons, List.mem_cons, not_or] at hNd
@@ -435,7 +438,8 @@ private theorem veto_eval_of_guard {c : Chain} {pid : Pubkey}
             simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, ms,
               GovProposal.magicOff, GovProposal.readBytes] using hVpMag,
           fun _ => by
-            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, ms] using hVpLam⟩
+            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, ms] using hVpLam,
+          fun _ h => nomatch h⟩
       · refine ⟨fun _ => by
           simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
             ms, metaIsWritable_second hB.2] using hWr1,
@@ -452,7 +456,8 @@ private theorem veto_eval_of_guard {c : Chain} {pid : Pubkey}
             simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
               ms, GovProposal.magicOff, GovProposal.readBytes] using hOpMag,
           fun _ => by
-            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ, ms] using hOpLam⟩
+            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ, ms] using hOpLam,
+          fun _ h => nomatch h⟩
       · refine ⟨fun h => Bool.noConfusion h, fun h => Bool.noConfusion h,
           by simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
             ms, realmReadSpec] using hROwn,
@@ -466,7 +471,8 @@ private theorem veto_eval_of_guard {c : Chain} {pid : Pubkey}
             simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ,
               ms, GovRealm.magicOff, GovRealm.readBytes] using hRMag,
           fun _ => by
-            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ, ms] using hRLam⟩
+            simpa [x, Query.inputs, prefixIndex, List.getElem_cons_zero, List.getElem_cons_succ, ms] using hRLam,
+          fun _ h => nomatch h⟩
       · refine ⟨fun h => Bool.noConfusion h, fun h => Bool.noConfusion h, trivial,
           fun _ => by
             have hLt := acct_size_lt_pow64 hB.1 (m := mint) (by simp)
@@ -475,7 +481,8 @@ private theorem veto_eval_of_guard {c : Chain} {pid : Pubkey}
               show (3 : Fin 4).val = 3 from rfl, ms, mintMinSpec, UInt64.toNat_ofNat',
               Nat.mod_eq_of_lt hLt] using hMSz,
           fun _ _ h => (by cases h), fun _ _ h => (by cases h),
-          fun h => Bool.noConfusion h⟩
+          fun h => Bool.noConfusion h,
+          fun _ h => nomatch h⟩
     · intro p hp
       have hNd := hB.2
       simp only [List.map_cons, List.nodup_cons, List.mem_cons, not_or] at hNd

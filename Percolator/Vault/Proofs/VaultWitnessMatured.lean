@@ -241,8 +241,8 @@ theorem op5_request_exact
     have hEq : handleRequestWithdrawVault ACC_MEM_LO S.slots.sPre =
         (parseVault5RawLocal ACC_MEM_LO >>= fun (n, v, r, o, p, q, ix0, pid0) =>
           PercolatorVault.requestAction.run (requestClock n v p q)
-            ⟨fun i : RequestPos => match i with
-              | .vault => v | .receipt => r | .owner => o | .vaultPfl => p | .percProg => q, ix0, pid0⟩)
+            (LeanSVM.Verify.Query.Cursor.fixed (fun i : RequestPos => match i with
+              | .vault => v | .receipt => r | .owner => o | .vaultPfl => p | .percProg => q) ix0 pid0))
           S.slots.sPre := by
       simp only [handleRequestWithdrawVault, parseVault5RawLocal, bind_assoc, pure_bind]
       rfl

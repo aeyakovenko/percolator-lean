@@ -128,9 +128,11 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
       · rfl
       · rfl
       · omega
-    have hCur : (⟨DslEvent.slot3 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2),
-        TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 3)) = Query.slotCursor S.slots idx :=
-      congrArg (fun f => Query.Cursor.mk f (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) hSlotFn
+    have hCur : (
+        (Query.Cursor.fixed
+          (DslEvent.slot3 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2))
+            (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) : Query.Cursor (Fin 3)) = Query.slotCursor S.slots idx :=
+      congrArg (fun f => Query.Cursor.fixed f (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) hSlotFn
     have hLam0 : AccountView.lamports (S.slots.slotPtr 0) S.slots.sPre = .ok (x.acct 0).lamports S.slots.sPre := by
       exact (TxForward.fwd_lamports (S.slots.slotPtr 0) S.slots.sPre).run.trans
         (congrArg (fun v => SvmStep.ok v S.slots.sPre) f₀.lamports)
@@ -200,17 +202,17 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
           rcases hSp with rfl | rfl | rfl
           · refine ⟨(fun _ => S.metaWritable ⟨0, slot!⟩ rfl), (fun h => by cases h), ?_, ?_,
               (fun _ _ h => by cases h), (fun _ _ h => by cases h),
-              fun _ h0 => live ((congrArg ChainAcct.lamports hAcct0).symm.trans h0)⟩
+              fun _ h0 => live ((congrArg ChainAcct.lamports hAcct0).symm.trans h0), fun _ h => nomatch h⟩
             · exact (congrArg ChainAcct.owner hAcct0).trans ho
             · intro _
               rw [hData, hs]
               decide
           · exact ⟨(fun h => by cases h), (fun _ => by simp [x, Query.inputs, idx, closeMetas]),
               trivial, (fun h => absurd h (by decide)), (fun _ _ h => by cases h), (fun _ _ h => by cases h),
-              (fun h => by cases h)⟩
+              (fun h => by cases h), fun _ h => nomatch h⟩
           · exact ⟨(fun _ => S.metaWritable ⟨2, slot!⟩ rfl), (fun h => by cases h),
               trivial, (fun h => absurd h (by decide)), (fun _ _ h => by cases h), (fun _ _ h => by cases h),
-              (fun h => by cases h)⟩
+              (fun h => by cases h), fun _ h => nomatch h⟩
         · intro pair hPair
           simp only [Core.Impl.closeAccountHandler, List.mem_cons, List.not_mem_nil, or_false] at hPair
           rcases hPair with rfl
@@ -283,7 +285,8 @@ theorem op19_closeAccount_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
     have hDef : Core.SimpleOps.handleCloseAccount ACC_MEM_LO S.slots.sPre =
         (do
           let (acc, authority, dest, ixSlice, pid) ← Core.SimpleOps.CloseAccountAccs.unpack ACC_MEM_LO
-          Core.Impl.closeAccountHandler.run (Pure.pure 0) ⟨DslEvent.slot3 acc authority dest, ixSlice, pid⟩)
+          Core.Impl.closeAccountHandler.run (Pure.pure 0)
+              (Query.Cursor.fixed (DslEvent.slot3 acc authority dest) ixSlice pid))
           S.slots.sPre := rfl
     rw [hDef, CheckedDispatch.bind_ok hUnp]
     dsimp only
@@ -507,9 +510,10 @@ theorem op16_resolveMarket_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
     · rfl
     · rfl
     · omega
-  have hCur : (⟨DslEvent.slot2 (S.slots.slotPtr 0) (S.slots.slotPtr 1),
-      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 2)) = Query.slotCursor S.slots idx :=
-    congrArg (fun f => Query.Cursor.mk f (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) hSlotFn
+  have hCur : (
+      (Query.Cursor.fixed (DslEvent.slot2 (S.slots.slotPtr 0) (S.slots.slotPtr 1))
+        (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) : Query.Cursor (Fin 2)) = Query.slotCursor S.slots idx :=
+    congrArg (fun f => Query.Cursor.fixed f (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) hSlotFn
   have hPerf := Core.Impl.resolveMarketHandler.toUpdateNEv.performs
     AbstractSimpleSpecs.resolveMarket_bounded (x := x) (p := Query.slotCursor S.slots idx)
     (s := S.slots.sPre) (w := S.slots.sPre) (clock := Pure.pure 0) (slot := 0)
@@ -535,7 +539,8 @@ theorem op16_resolveMarket_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
         List.mem_cons, List.not_mem_nil, or_false] at hSp
       rcases hSp with rfl | rfl
       · refine ⟨fun _ => S.metaWritable ⟨0, slot!⟩ rfl, (fun h => by cases h), ?_, ?_,
-          (fun _ _ h => by cases h), ?_, fun _ => funded ⟨0, slot!⟩ (S.metaWritable ⟨0, slot!⟩ rfl)⟩
+          (fun _ _ h => by cases h), ?_, fun _ => funded ⟨0, slot!⟩ (S.metaWritable ⟨0, slot!⟩ rfl),
+          fun _ h => nomatch h⟩
         · exact (congrArg ChainAcct.owner hAcct0).trans hdo
         · intro _
           rw [hDexData, hds]
@@ -545,7 +550,8 @@ theorem op16_resolveMarket_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
           rw [hDexData]
           exact hdm
       · refine ⟨fun _ => S.metaWritable ⟨1, slot!⟩ rfl, (fun h => by cases h), ?_, ?_,
-          (fun _ _ h => by cases h), ?_, fun _ => funded ⟨1, slot!⟩ (S.metaWritable ⟨1, slot!⟩ rfl)⟩
+          (fun _ _ h => by cases h), ?_, fun _ => funded ⟨1, slot!⟩ (S.metaWritable ⟨1, slot!⟩ rfl),
+          fun _ h => nomatch h⟩
         · exact (congrArg ChainAcct.owner hAcct1).trans hmo
         · intro _
           rw [hMktData, hms]
@@ -645,7 +651,8 @@ theorem op16_resolveMarket_constructive {P : AgavePolicy} (S : LocalTxSetup c M�
     have hDef : Core.SimpleOps.handleResolveMarket ACC_MEM_LO S.slots.sPre =
         (do
           let (dex, mkt, ixSlice, pid) ← LeanSVM.Verify.unpack2 ACC_MEM_LO PErr.aliasedAccounts
-          Core.Impl.resolveMarketHandler.run (Pure.pure 0) ⟨DslEvent.slot2 dex mkt, ixSlice, pid⟩)
+          Core.Impl.resolveMarketHandler.run (Pure.pure 0)
+              (Query.Cursor.fixed (DslEvent.slot2 dex mkt) ixSlice pid))
           S.slots.sPre := rfl
     rw [hDef, CheckedDispatch.bind_ok hp.run]
     dsimp only

@@ -219,7 +219,7 @@ theorem handleDepositK_accounts_eq (kind : UInt8) (input : Ptr) : handleDepositK
         | .vault => vaultPda
         | .token => tokProg
         | .core => percProg
-      let cur : LeanSVM.Verify.Query.Cursor DepositPos := ⟨slot, ix, progId⟩
+      let cur : LeanSVM.Verify.Query.Cursor DepositPos := (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
       let g ← depositPrefix kind cur
       (depositAction kind g).run getClockSlot cur) := by
   unfold handleDepositK
@@ -260,7 +260,7 @@ theorem handleWithdrawK_eq (kind : UInt8) (input : Ptr) : handleWithdrawK kind i
         | .vault => vaultPda
         | .token => tokProg
         | .core => percProg
-      (withdrawAction kind).run getClockSlot ⟨slot, ix, progId⟩) := by
+      (withdrawAction kind).run getClockSlot (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)) := by
   unfold handleWithdrawK
   simp only [poolAccounts10_bind_eq]
   rfl

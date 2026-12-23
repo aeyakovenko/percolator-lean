@@ -47,7 +47,7 @@ open Percolator.GovernanceModule
   AccountView.requireNonDup acc GErr.aliased
   unroll_handler [recQ]
     ((recQ (ι := Fin 1) (l := 0) 0 size magic).run
-      ⟨LeanSVM.Verify.DslBranch.vec1 acc, ⟨0, 0⟩, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 acc) ⟨0, 0⟩ progId))
 
 /-- Flattened DSL `checkSized`: non-dup check followed by `sizedQ`. -/
 @[inline] def checkSizedDsl (acc : AccountView) (progId : Ptr) (size : UInt64) :
@@ -55,7 +55,7 @@ open Percolator.GovernanceModule
   AccountView.requireNonDup acc GErr.aliased
   unroll_handler [sizedQ]
     ((sizedQ (ι := Fin 1) (l := 0) 0 size).run
-      ⟨LeanSVM.Verify.DslBranch.vec1 acc, ⟨0, 0⟩, progId⟩)
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslBranch.vec1 acc) ⟨0, 0⟩ progId))
 
 /-- `checkedMul64` as a DSL scalar. -/
 @[inline] def scalarMul (a b : UInt64) : Scalar UInt64 :=

@@ -855,7 +855,8 @@ theorem handleClaimResolved_spec {input : Ptr} {s post : SvmState} (h : handleCl
   have hDef : handleClaimResolved input s =
       (do
         let (dex, mkt, pfl, ix, progId) ← LeanSVM.Verify.unpack3 input PErr.aliasedAccounts
-        Core.Impl.claimPayoutHandler.run (SolanaM.pure 0) ⟨LeanSVM.Verify.DslEvent.slot3 dex mkt pfl, ix, progId⟩
+        Core.Impl.claimPayoutHandler.run (SolanaM.pure 0)
+            (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot3 dex mkt pfl) ix progId)
         let mid ← Market.get_marketId (AccountView.dataPtr mkt)
         let slotIdx ← findLegLoop (AccountView.dataPtr pfl) mid 0
         freeLegIfEmpty (AccountView.dataPtr pfl) slotIdx
@@ -963,7 +964,8 @@ theorem handleClearDeadLeg_spec {input : Ptr} {s post : SvmState} (h : handleCle
     DexMarketPortfolioAccs.unpack input s = .ok (dex, mkt, pfl, slice, pid) parsed ∧
     i.toNat < 8 ∧ (status = STATUS_ACTIVE ∨ status = STATUS_WINDDOWN) ∧
     Percolator.Core.Impl.clearDeadLegCloseHandler.run (pure status.toUInt64)
-      ⟨LeanSVM.Verify.DslEvent.slot2 mkt pfl, slice, pid⟩ beforeClose = .ok () afterClose ∧
+      (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslEvent.slot2 mkt pfl)
+          slice pid) beforeClose = .ok () afterClose ∧
     syncLegMargins (AccountView.dataPtr mkt) (AccountView.dataPtr pfl) i slot afterClose = .ok () synced ∧
     freeLegIfEmpty (AccountView.dataPtr pfl) i synced = .ok () post := by
   rw [handleClearDeadLeg_legacy] at h

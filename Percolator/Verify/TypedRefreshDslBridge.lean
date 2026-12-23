@@ -936,7 +936,7 @@ theorem acctSpec_owned_ok_iff {ι : Type} {l : Nat} (i : ι) (sz : UInt64) (mag 
           simp only [hGe, hBeq, ↓reduceIte, SolanaM.pure]
           cases (s.readU32 (cur.slot i + ABI.accDataOffset + 0) == mag)
           · simp [SolanaM.fail]
-          · simp
+          · simp [SolanaM.pure]
         · have hBeq : (s.readU64 (cur.slot i + ABI.accDataLenOffset) == sz) = false :=
             beq_false_of_ne hEq
           simp [hBeq, SolanaM.fail]
@@ -1014,10 +1014,10 @@ private theorem parsePrefixStrict3_iff_valid {s : SvmState} {specs : List Serial
       (t = s ∧ ∃ h3 : 3 ≤ specs.length,
         (specs[0]'(by omega)).isDup = false ∧ (specs[1]'(by omega)).isDup = false ∧
         (specs[2]'(by omega)).isDup = false ∧
-        cur = ⟨Fin.cases (accPtr ACC_MEM_LO specs 0)
-          (Fin.cases (accPtr ACC_MEM_LO specs 1) (Fin.cases (accPtr ACC_MEM_LO specs 2) Fin.elim0)),
-          { ptr := afterAccsPtr ACC_MEM_LO specs + 8, len := ixLen },
-          afterAccsPtr ACC_MEM_LO specs + 8 + ixLen⟩) := by
+        cur = (Query.Cursor.fixed (Fin.cases (accPtr ACC_MEM_LO specs 0)
+          (Fin.cases (accPtr ACC_MEM_LO specs 1) (Fin.cases (accPtr ACC_MEM_LO specs 2) Fin.elim0)))
+            ({ ptr := afterAccsPtr ACC_MEM_LO specs + 8, len := ixLen })
+              (afterAccsPtr ACC_MEM_LO specs + 8 + ixLen))) := by
   constructor
   · intro h
     unfold parsePrefixStrict at h
@@ -1243,7 +1243,8 @@ private theorem refreshHdr_iff (a0 a1 a2 : AccountView) (ixSl : IxData) (pid : P
     (hNe02 : readPubkey s (AccountView.keyPtr a0) ≠ readPubkey s (AccountView.keyPtr a2))
     (hNe12 : readPubkey s (AccountView.keyPtr a1) ≠ readPubkey s (AccountView.keyPtr a2))
     (slotIdx : UInt64) (t : SvmState) :
-    let cur : Query.Cursor (Fin 3) := ⟨Fin.cases a0 (Fin.cases a1 (Fin.cases a2 Fin.elim0)), ixSl, pid⟩
+    let cur : Query.Cursor (Fin 3) :=
+        (Query.Cursor.fixed (Fin.cases a0 (Fin.cases a1 (Fin.cases a2 Fin.elim0))) ixSl pid)
     refreshHeaderQuery.run cur s = .ok slotIdx t ↔
       (t = s ∧
         (s.readU64 (a0 + ABI.accLamportsOffset) ≠ 0 ∧ s.readU64 (a1 + ABI.accLamportsOffset) ≠ 0 ∧
@@ -1570,7 +1571,8 @@ private theorem refreshCommute_iff (a1 a2 : AccountView) (s sClock : SvmState)
 
 private theorem refreshTail_iff (a0 a1 a2 : AccountView) (ixSl : IxData) (pid : Ptr)
     (slotIdx curSlot : UInt64) (sClock sPost : SvmState) :
-    let cur : Query.Cursor (Fin 3) := ⟨Fin.cases a0 (Fin.cases a1 (Fin.cases a2 Fin.elim0)), ixSl, pid⟩
+    let cur : Query.Cursor (Fin 3) :=
+        (Query.Cursor.fixed (Fin.cases a0 (Fin.cases a1 (Fin.cases a2 Fin.elim0))) ixSl pid)
     ((do
       let optFlag ←
         if ixSl.len >= 2 then do
@@ -1606,7 +1608,8 @@ private theorem refreshTail_iff (a0 a1 a2 : AccountView) (ixSl : IxData) (pid : 
         let _ ← settleAndRefreshLeg (AccountView.dataPtr a0) (AccountView.dataPtr a1)
           (AccountView.dataPtr a2) slotIdx curSlot false
         freeLegIfEmpty (AccountView.dataPtr a2) slotIdx) sClock = .ok () sPost) := by
-  let cur : Query.Cursor (Fin 3) := ⟨Fin.cases a0 (Fin.cases a1 (Fin.cases a2 Fin.elim0)), ixSl, pid⟩
+  let cur : Query.Cursor (Fin 3) :=
+      (Query.Cursor.fixed (Fin.cases a0 (Fin.cases a1 (Fin.cases a2 Fin.elim0))) ixSl pid)
   have hProbe := refreshProbeBranch_eq_legacy slotIdx curSlot cur (AccountView.dataPtr a1)
     (AccountView.dataPtr a2) rfl rfl sClock
   by_cases h2 : ixSl.len ≥ 2
@@ -1667,7 +1670,8 @@ theorem handleRefreshLegDsl_iff_old {c : Chain} {ms : List TxAccMeta} {sg : List
       let a2 := accPtr ACC_MEM_LO (txAccSpecs c ms sg) 2
       let ixSl : IxData := ⟨afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8, UInt64.ofNat ix.size⟩
       let pid := afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size
-      let cur : Query.Cursor (Fin 3) := ⟨Fin.cases a0 (Fin.cases a1 (Fin.cases a2 Fin.elim0)), ixSl, pid⟩
+      let cur : Query.Cursor (Fin 3) :=
+          (Query.Cursor.fixed (Fin.cases a0 (Fin.cases a1 (Fin.cases a2 Fin.elim0))) ixSl pid)
       ((do
         SolanaM.require (cur.ix.len >= 1) Err.invalidInstructionData
         let slotIdx ← refreshHeaderQuery.run cur

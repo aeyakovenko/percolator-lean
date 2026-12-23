@@ -773,8 +773,9 @@ private theorem op3_mint_admitted
     have hFinish (hOrigEq : memReadU64 u.mem (info.lamportsPtr + 8) = info.dataLen)
         (hPropEq : memReadU64 prop (info.lamportsPtr + 8) = memReadU64 u.mem (info.lamportsPtr + 8))
         (hLeMax : info.dataLen.toNat ≤ MAX_ACCOUNT_DATA_LEN.toNat) :
-        (if !cpiMetaAllowsWrite u.mem (L.call.inv u) info ||
-            !memEq32 u.mem info.ownerPtr (L.call.inv u).progKeyPtr then true
+        (if !cpiMetaAllowsWrite u.mem (L.call.inv u) info then true
+         else if !memEq32 u.mem info.ownerPtr (L.call.inv u).progKeyPtr then
+            info.dataLen == memReadU64 u.mem (info.lamportsPtr + 8)
          else
            let newInfoLen := memReadU64 prop (info.infoPtr + 16)
            let newSlotLen := memReadU64 prop (info.lamportsPtr + 8)
@@ -785,6 +786,8 @@ private theorem op3_mint_admitted
            (newInfoLen ≤ MAX_ACCOUNT_DATA_LEN)) = true := by
       split
       · rfl
+      split
+      · exact beq_iff_eq.mpr hOrigEq.symm
       · dsimp only
         rw [hLenEq, hInfoField, hPropEq, hOrigEq]
         have hLe : info.dataLen ≤ MAX_ACCOUNT_DATA_LEN := UInt64.le_iff_toNat_le.mpr hLeMax

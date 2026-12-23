@@ -86,7 +86,8 @@ private theorem sysInvokeSignedC_unfold (ixPtr infosPtr infosLen seedsPtr seedsL
                 returnData := nextRetData,
                 returnDataProgramId := nextRetProgId,
                 cpiBaselineMem := if s.cpiBaselineMem.isSome then some newMem else s.cpiBaselineMem,
-                cpiTrace := s.cpiTrace ++ [inv] } :=
+                cpiTrace := s.cpiTrace ++ [inv],
+                cpiCalls := s.cpiCalls ++ [cpiCallOf s.mem newMem inv] } :=
   rfl
 
 /-- Stripping `linkedCalleeProgs` to `[]` preserves `sysInvokeSignedC` success and exposes the
@@ -188,7 +189,8 @@ theorem sysInvokeSignedC_linked_to_direct {ixPtr infosPtr infosLen seedsPtr seed
                     returnData := retD.1,
                     returnDataProgramId := retD.2,
                     cpiBaselineMem := if sD.cpiBaselineMem.isSome then some newMemD else sD.cpiBaselineMem,
-                    cpiTrace := sD.cpiTrace ++ [inv] }
+                    cpiTrace := sD.cpiTrace ++ [inv],
+                    cpiCalls := sD.cpiCalls ++ [cpiCallOf sD.mem newMemD inv] }
                   refine ⟨hPriv, hAccV, hC1.trans hRc0, tD, ?_, ?_, ?_⟩
                   · rw [sysInvokeSignedC_unfold]
                     simp only [hBadF, Bool.false_eq_true, ↓reduceIte, inv, hV1, hV2, hCpiD, hC, hRc,

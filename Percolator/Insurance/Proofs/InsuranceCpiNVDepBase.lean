@@ -137,6 +137,8 @@ private theorem cpiDataLensValid_refl_of_infos {mem : Ptr → UInt8} {inv : CpiI
   obtain ⟨hSlot, hInfo, hMax⟩ := hAll info hMem
   split
   · rfl
+  split
+  · exact beq_iff_eq.mpr hSlot
   · have hLeInc : info.dataLen.toNat ≤ info.dataLen.toNat + MAX_PERMITTED_DATA_INCREASE.toNat :=
       Nat.le_add_right _ _
     simp [← hSlot, hInfo, hMax, hLeInc]

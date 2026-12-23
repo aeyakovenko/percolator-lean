@@ -374,13 +374,14 @@ theorem initWorks : InitWorks := by
   · exact ⟨fun h => (nomatch h), fun h => (nomatch h), dexOwn, fun _ => UInt64.le_of_eq h0.symm,
       fun _ _ h => (nomatch h), fun _ _ h => by
         cases h
-        exact dexMagic, fun _ => dexLive⟩
+        exact dexMagic, fun _ => dexLive, fun _ h => nomatch h⟩
   · exact ⟨fun _ => wr, fun h => (nomatch h), pflOwn, fun _ => UInt64.le_of_eq h1.symm,
       fun _ _ h => (nomatch h), fun _ _ h => by
         cases h
-        exact fresh, fun _ => pflLive⟩
+        exact fresh, fun _ => pflLive, fun _ h => nomatch h⟩
   · exact ⟨fun h => (nomatch h), fun _ => decide_eq_true signed, trivial, fun h => absurd h (by decide),
-      fun _ _ h => (nomatch h), fun _ _ h => (nomatch h), fun h => (nomatch h)⟩
+      fun _ _ h => (nomatch h), fun _ _ h => (nomatch h), fun h => (nomatch h),
+      fun _ h => nomatch h⟩
 
 end Percolator.Core.Proofs.InitPortfolio
 

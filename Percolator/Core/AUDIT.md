@@ -72,7 +72,7 @@ Deployment note: this changes the certified bytes, so it ships under new program
 
 ## Audit Surface Metrics (`#core_audit_check Percolator.Core`)
 
-Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@25e031de`:
+Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@1023dc3e`:
 
 | Metric | Before (`461d829e`) | After (21/21 DSL) | Delta | Notes |
 |---|---:|---:|---:|---|
@@ -91,32 +91,32 @@ Measured by [`Percolator/Core/Check.lean`](Check.lean) on `lean-svm@25e031de`:
 
 Compiled and certified with `lake build --wfail Percolator.Core.Dispatch && lake exe lean-svm build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify`:
 
-- **Binary:** `build/percolator.so` — **`134,752` bytes** (`16,802` sBPF v3 instructions, `91` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `651` spills, **`heap alloc = 0 B` zero-allocation**).
-- **FIPS 180-4 SHA-256:** `7b8f722ea817bba0c5a86654fdd833fb6504eb9b49d7c4324233d997f49e88e0` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
+- **Binary:** `build/percolator.so` — **`136,392` bytes** (`17,007` sBPF v3 instructions, `92` helpers, `.rodata = 0 B`, `stack frame = 808 B`, `666` spills, **`heap alloc = 0 B` zero-allocation**).
+- **FIPS 180-4 SHA-256:** `8118130661b355ce2bfe940d488d190992f29986fae1c934863e3ba046c24eb7` (pinned in [`TypedCertifiedCore.lean`](../Verify/TypedCertifiedCore.lean) and [`TypedCertifiedIndex.lean`](../Verify/TypedCertifiedIndex.lean)).
 - **4/4 `--certify` Stages:** ELF verify PASSED, `validateLowerProgramABICursorScratch = true`, `certifyLoweredProg = true`, `validateOptProgram = true` (`395` verified pass steps), `validateProgramRefinement = true` (`0` unverified peephole rewrites).
 - **LiteSVM Execution Evidence:** `107/107` `cargo test --release` + all `17/17` `svm-runner` suites (including 1,000-step + 5,000-step stateful fuzzers) PASS.
 
-### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `134,752 B`)
+### Per-Op LiteSVM CU Benchmark (21/21 Live DSL Ops, `136,392 B`)
 
 | Op | Instruction | DSL Implementation | LiteSVM CU (`21/21` ELF) |
 |---:|---|---|---:|
-| **0** | `InitDex` (Suite 1 real PDA vault CPI) | `Impl/InitOpsDsl.lean`: `initDexCheckHandler` + 4 CPIs + `initDexWriteHandler` | `5,346 CU` |
-| **2** | `CreateMarket` (Suite 2) | `Impl/InitOpsDsl.lean`: `createMarketValidateHandler` + `createMarketInitHandler` | `945 CU` |
-| **4** | `UpdateOracle` (Suite 3 / 8x batch) | `Impl/AdminOpsDsl.lean`: `updateOracleHandler` (`VerifiedHandlerEv`, `DeclEvent.silent`) | `660 CU` (`5,560 CU` 8x) |
+| **0** | `InitDex` (Suite 1 real PDA vault CPI) | `Impl/InitOpsDsl.lean`: `initDexCheckHandler` + 4 CPIs + `initDexWriteHandler` | `5,329 CU` |
+| **2** | `CreateMarket` (Suite 2) | `Impl/InitOpsDsl.lean`: `createMarketValidateHandler` + `createMarketInitHandler` | `931 CU` |
+| **4** | `UpdateOracle` (Suite 3 / 8x batch) | `Impl/AdminOpsDsl.lean`: `updateOracleHandler` (`VerifiedHandlerEv`, `DeclEvent.silent`) | `663 CU` (`5,584 CU` 8x) |
 | **5** | `InitPortfolio` | `Impl/SimpleOpsDsl.lean`: `initPortfolioHandler` (`VerifiedHandlerEv`, `DeclEvent.silent`) | Suite 2 / 12 PASS |
 | **6, 8, 24** | `Deposit{Collateral,Insurance,Buffer}` | `Impl/Cash.lean`: shared `Query.CpiUpdate2` `depositHandler` + SPL CPI | `1,755 / 1,765 / 1,778 CU` |
 | **7** | `WithdrawCollateral` (0-leg) | `Impl/Withdraw.lean`: `withdrawCollateralHandler` + PDA SPL CPI | `2,212 CU` |
 | **9, 25, 21** | `Withdraw{Insurance,Buffer}` / `ClaimReward` | `Impl/VaultPayoutsDsl.lean`: shared `Query.CpiUpdate2` `payoutHandler` + PDA SPL CPI | `1,860 / 1,873 / 1,872 CU` |
-| **10** | `RefreshLeg` (Suite 3) | `Impl/TradeDsl.lean`: `handleRefreshLegDsl` (`DslGenericEntry` + `SlotTable`) | `1,320 CU` |
-| **11** | `Trade` (Suite 3 mode=0 / Suite 15 mode=4) | `Impl/TradeDsl.lean`: `handleTradeDsl` (`DslGenericEntry` + `dup_of` 5→3) | `4,114 / 6,725 CU` |
-| **12** | `Liquidate` (Suite 4 / 16-leg m1) | `Impl/LiquidateDsl.lean`: `handleLiquidateDsl` (`unpackLiq7Flat` + `checkLiqStateDsl`/`CustodyDsl`) | `4,216 / 32,307 CU` |
-| **13** | `ClearDeadLeg` (Suite 6 post-ADL) | `Impl/AdminOpsDsl.lean`: `clearDeadLegHeaderQuery` (`Query`) + `clearDeadLegCloseHandler` (`VerifiedHandlerNEv 2`, `DeclEvent.silent`) | `1,379 CU` |
+| **10** | `RefreshLeg` (Suite 3) | `Impl/TradeDsl.lean`: `handleRefreshLegDsl` (`DslGenericEntry` + `SlotTable`) | `1,327 CU` |
+| **11** | `Trade` (Suite 3 mode=0 / Suite 15 mode=4) | `Impl/TradeDsl.lean`: `handleTradeDsl` (`DslGenericEntry` + `dup_of` 5→3) | `4,105 / 6,716 CU` |
+| **12** | `Liquidate` (Suite 4 / 16-leg m1) | `Impl/LiquidateDsl.lean`: `handleLiquidateDsl` (`unpackLiq7Flat` + `checkLiqStateDsl`/`CustodyDsl`) | `4,223 / 32,416 CU` |
+| **13** | `ClearDeadLeg` (Suite 6 post-ADL) | `Impl/AdminOpsDsl.lean`: `clearDeadLegHeaderQuery` (`Query`) + `clearDeadLegCloseHandler` (`VerifiedHandlerNEv 2`, `DeclEvent.silent`) | `1,387 CU` |
 | **14** | `StartWindDown` | `Impl/Core.lean`: `startWindDownHandler` (`VerifiedHandlerEv`, `dsl_entry`) | `319 CU` |
 | **16** | `ResolveMarket` (Suite 11) | `Impl/SimpleOpsDsl.lean`: `resolveMarketHandler` (`VerifiedHandlerNEv 2`, `DeclEvent.silent`) | `474 CU` |
 | **17** | `ClaimResolved` | `Impl/AdminOpsDsl.lean`: `claimPayoutHandler` (`VerifiedHandlerNEv 3`, `DeclEvent.silent`) | Suite 4 / 12 PASS |
-| **19** | `CloseAccount` (Suite 6 rent reclaim) | `Impl/SimpleOpsDsl.lean`: `closeAccountHandler` (`VerifiedCloseHandlerSilent`) | `1,153 CU` |
+| **19** | `CloseAccount` (Suite 6 rent reclaim) | `Impl/SimpleOpsDsl.lean`: `closeAccountHandler` (`VerifiedCloseHandlerSilent`) | `1,155 CU` |
 | **22** | `SetPortfolioMatcher` (clear / bind) | `Impl/Core.lean`: `clearMatcherHandler` / `bindMatcherHandler` | `186 / 218 CU` |
-| **23** | `TradeWithMatcher` (Suite 9 open / close) | `Impl/TradeMatcherDsl.lean`: `tradeWithMatcherEntry` | `6,180 / 4,948 CU` |
+| **23** | `TradeWithMatcher` (Suite 9 open / close) | `Impl/TradeMatcherDsl.lean`: `tradeWithMatcherEntry` | `6,157 / 4,941 CU` |
 
 ---
 

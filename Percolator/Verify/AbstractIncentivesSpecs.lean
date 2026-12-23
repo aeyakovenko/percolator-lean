@@ -937,8 +937,8 @@ private theorem parsePrefix3_ok {input next next1 next2 after : Ptr} {s : SvmSta
     (c1 : nextCursor next s = .ok next1 s) (d2 : AccountView.requireNonDup next1 err s = .ok () s)
     (c2 : nextCursor next1 s = .ok next2 s) (skip : skipAccounts next2 (s.readU64 input - 3) s = .ok after s) :
     VerifiedHandler.parsePrefixStrict 3 input err s = .ok
-      ⟨Fin.cases (firstAccount input) (Fin.cases next (Fin.cases next1 Fin.elim0)),
-        ⟨after + 8, s.readU64 after⟩, after + 8 + s.readU64 after⟩ s := by
+      (Query.Cursor.fixed (Fin.cases (firstAccount input) (Fin.cases next (Fin.cases next1 Fin.elim0)))
+        ⟨after + 8, s.readU64 after⟩ (after + 8 + s.readU64 after)) s := by
   have num : numAccounts input s = .ok (s.readU64 input) s := rfl
   have len : rawLoadU64 after s = .ok (s.readU64 after) s := rfl
   have count' : decide (s.readU64 input ≥ UInt64.ofNat 3) = true := decide_eq_true count

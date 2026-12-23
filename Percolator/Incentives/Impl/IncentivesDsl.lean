@@ -91,13 +91,15 @@ structure InitPoolRead where
 @[inline] def initEpochPoolStage (clock : SolanaM UInt64) (cfg target pool : AccountView) (ix : LeanSVM.ByteSlice)
     (progId : Ptr) : SolanaM Unit :=
   unroll_handler [initEpochPoolHandler, accountKey]
-    (initEpochPoolHandler.run clock ⟨LeanSVM.Verify.DslMultiWrite.vec3 cfg target pool, ix, progId⟩)
+    (initEpochPoolHandler.run clock
+        (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslMultiWrite.vec3 cfg target pool) ix progId))
 
 /-- The flattened code is the declared handler. -/
 theorem initEpochPoolStage_eq (clock : SolanaM UInt64) (cfg target pool : AccountView)
     (ix : LeanSVM.ByteSlice) (progId : Ptr) :
     initEpochPoolStage clock cfg target pool ix progId =
-      initEpochPoolHandler.run clock ⟨LeanSVM.Verify.DslMultiWrite.vec3 cfg target pool, ix, progId⟩ :=
+      initEpochPoolHandler.run clock
+        (LeanSVM.Verify.Query.Cursor.fixed (LeanSVM.Verify.DslMultiWrite.vec3 cfg target pool) ix progId) :=
   verifiedBody_eq _ _
 
 /-- Straight-line form of the flattened stage, the shape the handler proofs execute. -/

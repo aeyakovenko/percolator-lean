@@ -25,8 +25,9 @@ private theorem add_assoc_ptr (a b c : UInt64) : a + (b + c) = a + b + c :=
 private theorem header_query_eq (dex takerPfl takerOwner lpPfl matcherProg matcherCtx : AccountView)
     (ix : IxData) (progId : Ptr) (k : Unit → SolanaM Unit) :
     ((unroll_entry_flat [tradeMatcherHeaderQuery, slot6Tm]
-        (tradeMatcherHeaderQuery.run ⟨slot6Tm dex takerPfl takerOwner lpPfl matcherProg matcherCtx,
-          ix, progId⟩ : SolanaM Unit)) >>= k) =
+        (tradeMatcherHeaderQuery.run
+            (LeanSVM.Verify.Query.Cursor.fixed (slot6Tm dex takerPfl takerOwner lpPfl matcherProg matcherCtx)
+              ix progId) : SolanaM Unit)) >>= k) =
       (do
         requireSigner takerOwner
         requireWritable dex

@@ -37,7 +37,7 @@ svm_accounts RewardTransferAccs (dupErr := PErr.aliasedAccounts) where
   let (a0, a1, a2, a3, a4, a5, a6, ix, progId) ← VaultTransferAccs.unpack input
   let slot : Impl.VaultSlot → Ptr := fun i => match i with
     | .dex => a0 | .state => a1 | .auth => a2 | .tok => a3 | .mint => a4 | .vault => a5 | .tokProg => a6
-  h.run (pure 0) ⟨slot, ix, progId⟩
+  h.run (pure 0) (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
 
 @[inline] def runReward7 {α β : Type} {len : UInt64}
     (h : LeanSVM.Verify.Query.CpiUpdate2 Impl.VaultSlot len α β)
@@ -45,7 +45,7 @@ svm_accounts RewardTransferAccs (dupErr := PErr.aliasedAccounts) where
   let (a0, a1, a2, a3, a4, a5, a6, ix, progId) ← RewardTransferAccs.unpack input
   let slot : Impl.VaultSlot → Ptr := fun i => match i with
     | .dex => a0 | .state => a1 | .auth => a2 | .mint => a3 | .vault => a4 | .tok => a5 | .tokProg => a6
-  h.run (pure 0) ⟨slot, ix, progId⟩
+  h.run (pure 0) (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
 
 @[noinline] def handleDepositCollateral (input : Ptr) : SolanaM Unit :=
   runVault7 Impl.depositCollateralHandler input
@@ -57,7 +57,8 @@ def handleWithdrawCollateral (input : Ptr) : SolanaM Unit := do
     | .dex => dex | .pfl => pfl | .owner => owner | .dest => destTok
     | .mint => mint | .vault => vaultPda | .tok => tokProg
   Percolator.Core.Impl.withdrawAction.run
-    (Percolator.Core.Impl.withdrawClock pfl trailStart trailCnt progId) ⟨slot, ix, progId⟩
+    (Percolator.Core.Impl.withdrawClock pfl trailStart trailCnt progId)
+        (LeanSVM.Verify.Query.Cursor.fixed slot ix progId)
 
 /-- Op 8 (`DepositInsurance`): Permissionless direct quote deposit into `m.insurance` (`I_m`) at ANY time.
     LP share-pool accounting lives in the external standalone `InsuranceModule` program.

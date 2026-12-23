@@ -183,8 +183,10 @@ private theorem gw_createMarket_fwd {c : Chain} {d m : ChainAcct}
   have hUnp := TxForward.fwd_unpack4 S.slots PErr.aliasedAccounts hLen (fun j _ => S.nonDup j)
   let idx := VerifiedHandler.prefixIndex 4 hLen
   let x0 := Query.inputs c gwMsCm [] validCreateMarketIx abiVaultPid idx
-  have hCurEq : (⟨slot4 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2) (S.slots.slotPtr 3),
-      TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ : Query.Cursor (Fin 4)) =
+  have hCurEq : (
+      (Query.Cursor.fixed
+        (slot4 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2) (S.slots.slotPtr 3))
+          (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) : Query.Cursor (Fin 4)) =
       Query.slotCursor S.slots idx := by
     have hSlotEq : slot4 (S.slots.slotPtr 0) (S.slots.slotPtr 1) (S.slots.slotPtr 2) (S.slots.slotPtr 3) =
         fun j : Fin 4 => S.slots.slotPtr (idx j).val := by
@@ -242,7 +244,7 @@ private theorem gw_createMarket_fwd {c : Chain} {d m : ChainAcct}
       rcases hp with rfl | rfl
       · dsimp only [adminDexSpec]
         refine ⟨fun _ => rfl, fun h => (by cases h), ?_, ?_, fun _ _ h => (by cases h), fun _ _ h => ?_,
-          fun _ => ?_⟩
+          fun _ => ?_, fun _ h => nomatch h⟩
         · change (x0.acct 0).owner = abiVaultPid
           exact hAc0.symm ▸ hdo
         · intro _
@@ -255,7 +257,7 @@ private theorem gw_createMarket_fwd {c : Chain} {d m : ChainAcct}
         · exact hAc0.symm ▸ hdl
       · dsimp only [freshAccountSpec]
         refine ⟨fun _ => rfl, fun h => (by cases h), ?_, ?_, fun _ _ h => (by cases h), fun _ _ h => ?_,
-          fun _ => ?_⟩
+          fun _ => ?_, fun _ h => nomatch h⟩
         · change (x0.acct 1).owner = abiVaultPid
           exact hAc1.symm ▸ hmo
         · intro _

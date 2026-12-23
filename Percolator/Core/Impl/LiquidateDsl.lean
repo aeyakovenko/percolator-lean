@@ -81,18 +81,20 @@ abbrev LIQ_TOKPROG : LiqSlot := ⟨6, by decide⟩
 /-- 4-arg (`<= 5` sBPF regs) unrolled state & linkage validator (`verifiedBody_eq`). -/
 @[noinline] def checkLiqStateDsl (dex mkt pfl : AccountView) (pid : Ptr) : SolanaM UInt64 :=
   unroll_entry_flat [liqStateQuery, slot3]
-    (liqStateQuery.run ⟨slot3 dex mkt pfl, ⟨0, 0⟩, pid⟩ : SolanaM UInt64)
+    (liqStateQuery.run (LeanSVM.Verify.Query.Cursor.fixed (slot3 dex mkt pfl) ⟨0, 0⟩ pid) : SolanaM UInt64)
 
 /-- 5-arg (`<= 5` sBPF regs) unrolled vault & mint custody validator (`verifiedBody_eq`). -/
 @[noinline] def checkLiqCustodyDsl (dex liqTok mint vault tokProg : AccountView) : SolanaM Unit :=
   unroll_entry_flat [liqCustodyQuery, checkTokenProgQuery, slot5]
-    (liqCustodyQuery.run ⟨slot5 dex liqTok mint vault tokProg, ⟨0, 0⟩, 0⟩ : SolanaM Unit)
+    (liqCustodyQuery.run
+        (LeanSVM.Verify.Query.Cursor.fixed (slot5 dex liqTok mint vault tokProg) ⟨0, 0⟩ 0) : SolanaM Unit)
 
 /-- 5-arg (`<= 5` sBPF regs) unrolled Mode 1 counterparty validator (`verifiedBody_eq`). -/
 @[noinline] def checkLiqMode1Dsl (dex pfl liqPfl liqOwner : AccountView) (pid : Ptr) :
     SolanaM Unit :=
   unroll_entry_flat [liqMode1CheckQuery, slot4]
-    (liqMode1CheckQuery.run ⟨slot4 dex pfl liqPfl liqOwner, ⟨0, 0⟩, pid⟩ : SolanaM Unit)
+    (liqMode1CheckQuery.run
+        (LeanSVM.Verify.Query.Cursor.fixed (slot4 dex pfl liqPfl liqOwner) ⟨0, 0⟩ pid) : SolanaM Unit)
 
 /-- Zero-allocation SPL `TransferChecked` payout (`vaultPda` → `liqTok`). -/
 @[inline] def runLiqFeeCpi (dex liqTok mint vault tokProg : AccountView)

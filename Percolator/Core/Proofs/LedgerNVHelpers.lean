@@ -550,7 +550,7 @@ theorem nv_initPortfolio_fwd {c : Chain} {d p : ChainAcct}
         simp only [initPortfolioHandler, List.mem_cons, List.not_mem_nil, or_false] at hSp
         rcases hSp with rfl | rfl | rfl
         · refine ⟨(fun h => by cases h), (fun h => by cases h), ?_, ?_, (fun _ _ h => by cases h), ?_,
-            fun _ => ?_⟩
+            fun _ => ?_, fun _ h => nomatch h⟩
           · dsimp only [simpleDexSpec]
             simp [x, Query.inputs, idx, VerifiedHandler.prefixIndex, nvMs1, initPortfolioMetas,
               Chain.acctOrEmpty, hd, hdo]
@@ -564,7 +564,7 @@ theorem nv_initPortfolio_fwd {c : Chain} {d p : ChainAcct}
           · simpa [x, Query.inputs, idx, VerifiedHandler.prefixIndex, nvMs1, initPortfolioMetas,
               Chain.acctOrEmpty, hd] using hdl
         · refine ⟨(fun _ => S.metaWritable ⟨1, by simp [nvMs1, initPortfolioMetas]⟩ rfl), (fun h => by cases h),
-            ?_, ?_, (fun _ _ h => by cases h), ?_, fun _ => ?_⟩
+            ?_, ?_, (fun _ _ h => by cases h), ?_, fun _ => ?_, fun _ h => nomatch h⟩
           · dsimp only [freshPflSpec]
             simp [x, Query.inputs, idx, VerifiedHandler.prefixIndex, nvMs1, initPortfolioMetas,
               Chain.acctOrEmpty, hp, hpo]
@@ -580,7 +580,7 @@ theorem nv_initPortfolio_fwd {c : Chain} {d p : ChainAcct}
         · exact ⟨(fun h => by cases h),
             (fun _ => by simp [x, Query.inputs, idx, VerifiedHandler.prefixIndex, nvMs1, initPortfolioMetas]),
             trivial, (fun h => absurd h (by decide)), (fun _ _ h => by cases h), (fun _ _ h => by cases h),
-            (fun h => by cases h)⟩
+            (fun h => by cases h), fun _ h => nomatch h⟩
       · intro pair hPair
         simp [initPortfolioHandler] at hPair
       · have hSz0 : UInt64.ofNat (x.acct 0).data.size = Dex.size := by
@@ -811,7 +811,9 @@ theorem nv_depositCol_fwd {c : Chain} {dA pA vA : ChainAcct} {nextId : UInt64}
     have hD1 : AccountView.dataPtr (S.slots.slotPtr ↑(1 : Fin 7)) = S.slots.dataPtr 1 := rfl
     have hD0 : AccountView.dataPtr (S.slots.slotPtr ↑(0 : Fin 7)) = S.slots.dataPtr 0 := rfl
     rw [hD1, ← hs1, wordStores_cons, hD0, ← hs2, wordStores_cons, wordStores_nil, ← hsMid]
-    dsimp only [SplTransferCall.run]
+    refine Eq.trans (SplTransferCall.run_token _ ?_) ?_
+    · exact hJ.tokenKey
+    dsimp only [SplTransferCall.send]
     exact eXfer.run
   have hB3 : (S.slots.dataPtr 3).toNat + 165 < 2 ^ 64 := by
     have hF3 := (S.facts 3 (by decide)).dataSpan.2

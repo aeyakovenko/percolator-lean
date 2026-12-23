@@ -316,11 +316,10 @@ private theorem draw_dispatch_ok (k : UInt8) {ms : List TxAccMeta} {ix : ByteArr
     all_goals rfl
   have hRunEq :
       (payoutHandler bk.authority bk.cash bk.total false).run (pure 0)
-        ⟨(fun i : VaultSlot => match i with
+        (Query.Cursor.fixed (fun i : VaultSlot => match i with
             | .dex => S.slots.slotPtr 0 | .state => S.slots.slotPtr 1 | .auth => S.slots.slotPtr 2
             | .tok => S.slots.slotPtr 3 | .mint => S.slots.slotPtr 4 | .vault => S.slots.slotPtr 5
-            | .tokProg => S.slots.slotPtr 6),
-          TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ S.slots.sPre =
+            | .tokProg => S.slots.slotPtr 6) (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) S.slots.sPre =
       (payoutHandler bk.authority bk.cash bk.total false).run (pure 0) cur S.slots.sPre := by
     rw [hFun]
     rfl
@@ -330,7 +329,9 @@ private theorem draw_dispatch_ok (k : UInt8) {ms : List TxAccMeta} {ix : ByteArr
     LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.after, Percolator.Core.Impl.payoutSplCall,
     cur, Query.slotCursor, idx, vaultIndex, vaultSlotFin]
   rw [wordStores_cons, wordStores_nil, wordStores_cons, wordStores_cons, wordStores_nil]
-  dsimp only [LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run]
+  refine Eq.trans (LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run_token _ ?_) ?_
+  · exact hJ.tokenKey
+  dsimp only [LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.send]
   exact hCpiRun.run
 
 private theorem op9_localSetup (sg : List Pubkey) :
@@ -465,11 +466,10 @@ private theorem op21_dispatch_ok_of
     all_goals rfl
   have hRunEq :
       (payoutHandler Market.rewardRecipientOff Market.rewardAccruedOff Dex.totalRewardsOff true).run (pure 0)
-        ⟨(fun i : VaultSlot => match i with
+        (Query.Cursor.fixed (fun i : VaultSlot => match i with
             | .dex => S.slots.slotPtr 0 | .state => S.slots.slotPtr 1 | .auth => S.slots.slotPtr 2
             | .mint => S.slots.slotPtr 3 | .vault => S.slots.slotPtr 4 | .tok => S.slots.slotPtr 5
-            | .tokProg => S.slots.slotPtr 6),
-          TxBuilderAuto.ixSlice S.slots, S.slots.progIdPtr⟩ S.slots.sPre =
+            | .tokProg => S.slots.slotPtr 6) (TxBuilderAuto.ixSlice S.slots) S.slots.progIdPtr) S.slots.sPre =
       (payoutHandler Market.rewardRecipientOff Market.rewardAccruedOff Dex.totalRewardsOff true).run
         (pure 0) cur S.slots.sPre := by
     rw [hFun]
@@ -480,7 +480,9 @@ private theorem op21_dispatch_ok_of
     LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.after, Percolator.Core.Impl.payoutSplCall,
     cur, Query.slotCursor, idx, rewardIndex, rewardSlotFin]
   rw [wordStores_cons, wordStores_nil, wordStores_cons, wordStores_cons, wordStores_nil]
-  dsimp only [LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run]
+  refine Eq.trans (LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run_token _ ?_) ?_
+  · exact hJ.tokenKey
+  dsimp only [LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.send]
   exact hCpiRun.run
 
 private theorem op21_dispatch_ok :

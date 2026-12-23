@@ -171,10 +171,12 @@ theorem wd_self_dataLensValid (u v : SvmState) (inv : CpiInvocation) (infosPtr :
   unfold cpiDataLensValid
   rw [List.all_eq_true]
   intro info hMem
-  by_cases hSkip : (!cpiMetaAllowsWrite u.mem inv info || !memEq32 u.mem info.ownerPtr inv.progKeyPtr) = true
-  · rw [ite_eq_left hSkip]
-  · rw [ite_eq_right hSkip]
-    obtain ⟨hLamLen, hLeMax⟩ := hCheckOne info hMem
+  obtain ⟨hLamLen, hLeMax⟩ := hCheckOne info hMem
+  split
+  · rfl
+  split
+  · exact beq_iff_eq.mpr hLamLen.symm
+  · dsimp only
     have hInfSelf := hInfoSelf info hMem
     have h1 : (info.dataLen == memReadU64 u.mem (info.lamportsPtr + 8)) = true :=
       beq_iff_eq.mpr hLamLen.symm

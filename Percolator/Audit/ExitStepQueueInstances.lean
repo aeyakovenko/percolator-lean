@@ -81,7 +81,7 @@ theorem of_outcome {K : Contract} {s : Scope} {c : Chain} {ok : Bool} {acc : Pub
 
 /-- Restrict transaction inputs to a handler's account positions. -/
 def reIdx {ι κ : Type} (f : ι → κ) (x : Query.Inputs κ) : Query.Inputs ι :=
-  ⟨fun i => x.key (f i), fun i => x.acct (f i), fun i => x.writable (f i), fun i => x.signer (f i), x.ix, x.pid⟩
+  ⟨fun i => x.key (f i), fun i => x.acct (f i), fun i => x.writable (f i), fun i => x.signer (f i), x.ix, x.pid, x.rest⟩
 
 /-! ### 3. Insurance queue ops (`InsuranceModule.dispatch`) -/
 

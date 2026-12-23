@@ -406,7 +406,7 @@ def handleCloseProposal (input : Ptr) : SolanaM Unit := do
   unroll_entry_flat [Dsl.allocArgsQ] (parseSlotsFlat 3 payer GErr.aliased fun slots _ => do
     let voteRec := slots 1
     let sysProg := slots 2
-    let lamports ← Dsl.allocArgsQ.run ⟨slots, ix, progId⟩
+    let lamports ← Dsl.allocArgsQ.run (LeanSVM.Verify.Query.Cursor.fixed slots ix progId)
     let buf ← allocPrefix voteRec sysProg progId TAG_GOV_VOTE (ix.ptr + 9) (ix.ptr + 41) 32
     return (payer, voteRec, sysProg, progId, lamports, buf))
 

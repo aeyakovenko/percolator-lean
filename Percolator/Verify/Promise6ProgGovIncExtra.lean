@@ -196,7 +196,7 @@ private theorem pure_spec_check {ι : Type} {n : Nat} {spec : AccountSpec ι} {i
     {cur : Query.Cursor ι} : PureM ((spec.check (l := n) i).run cur) := by
   unfold AccountSpec.check
   refine pure_query_bind ?_ fun _ => pure_query_bind ?_ fun _ => pure_query_bind ?_ fun _ =>
-    pure_query_bind ?_ fun _ => pure_query_bind ?_ fun _ => pure_query_bind ?_ fun _ => ?_
+    pure_query_bind ?_ fun _ => pure_query_bind ?_ fun _ => pure_query_bind ?_ fun _ => pure_query_bind ?_ fun _ => ?_
   · cases spec.writable
     · exact pure_query_pure
     · exact pure_query_bind pure_query_writable fun _ => pure_query_check
@@ -220,6 +220,9 @@ private theorem pure_spec_check {ι : Type} {n : Nat} {spec : AccountSpec ι} {i
   · cases spec.tag
     · exact pure_query_pure
     · exact pure_query_bind pure_query_tag fun _ => pure_query_check
+  · cases spec.exactSize
+    · exact pure_query_pure
+    · exact pure_query_bind pure_query_size fun _ => pure_query_check
 
 private theorem pure_checkSpecs {ι : Type} {n : Nat} {specs : List (ι × AccountSpec ι)}
     {cur : Query.Cursor ι} : PureM ((checkSpecs (l := n) specs).run cur) := by

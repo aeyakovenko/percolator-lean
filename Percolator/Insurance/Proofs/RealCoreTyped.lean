@@ -295,13 +295,13 @@ private theorem op2_linked_typed {c : Chain} {pid core : Pubkey} {ms : List TxAc
   dsimp only at hAfterL
   have hAfterStep : ∃ sPostD,
       withdrawAfter kind rd curSlot plan
-        ⟨fun i => match i with
+        (LeanSVM.Verify.Query.Cursor.fixed (fun i => match i with
           | .pool => S.slots.slotPtr 0 | .receipt => S.slots.slotPtr 1 | .owner => S.slots.slotPtr 2
           | .dex => S.slots.slotPtr 3 | .mkt => S.slots.slotPtr 4 | .dest => S.slots.slotPtr 5
           | .mint => S.slots.slotPtr 6 | .vault => S.slots.slotPtr 7 | .token => S.slots.slotPtr 8
-          | .core => S.slots.slotPtr 9,
-          { ptr := afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8, len := UInt64.ofNat ix.size },
-          afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size⟩ sMid = .ok () sPostD ∧
+          | .core => S.slots.slotPtr 9)
+            ({ ptr := afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8, len := UInt64.ofNat ix.size })
+            (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat ix.size)) sMid = .ok () sPostD ∧
       (InsOwnedTyped (commitTx c ms sg sPostD) pid → InsOwnedTyped (commitTx c ms sg sPostL) pid) := by
     by_cases hPos : plan.payout > 0
     · rw [ite_eq_left hPos] at hAfterL

@@ -134,6 +134,12 @@ private theorem Checks.ledger (h : Checks s specs b) :
     ((wordFrame firstDebit amount (h.dexRegion.field b.totalFits).span).trans
       (wordFrame secondDebit amount (h.dexRegion.field (by decide)).span))
 
+/-- The ledger writes leave the key in the token program slot. -/
+private theorem Checks.stagedToken (h : Checks s specs b) : accKey staged (slot 6) = splTokenProgId :=
+  (data_headers h.valid (h.ledger.weaken fun q hit => hit.elim (h.marketRegion.word b.cashFits q) fun d =>
+    d.elim (h.dexRegion.word b.totalFits q) (h.dexRegion.word (by decide) q)) _
+    (h.nd 6 (by decide))).key.trans h.token
+
 private theorem Checks.ownedLedger (h : Checks s specs b)
     (program : pubkeyToBytes (readPubkey s (packet + 9)) = s.callerProgramId) :
     MemStackOr s staged (OwnedData s specs [0, 1]) := by
@@ -162,10 +168,9 @@ private theorem Checks.prefix (h : Checks s specs b) {off : UInt64}
 
 private theorem Checks.payout_read_ok (h : Checks s specs b) :
     let cur : LeanSVM.Verify.Query.Cursor Percolator.Core.Impl.VaultSlot :=
-      ⟨fun i => match i with
+      (LeanSVM.Verify.Query.Cursor.fixed (fun i => match i with
         | .dex => slot 0 | .state => slot 1 | .auth => slot 2 | .tok => slot 3
-        | .mint => slot 4 | .vault => slot 5 | .tokProg => slot 6,
-       ⟨packet, 9⟩, packet + 9⟩
+        | .mint => slot 4 | .vault => slot 5 | .tokProg => slot 6) ⟨packet, 9⟩ (packet + 9))
     (Percolator.Core.Impl.payoutHandler b.authority b.cash b.total false).read.run cur s =
       .ok ⟨amount, s.readU64 (marketData + b.cash), s.readU64 (dexData + b.total),
            s.readU64 (dexData + Dex.vaultBalanceOff), decimals, vaultBump⟩ s := by
@@ -317,7 +322,6 @@ theorem reaches_transfer (h : Checks s specs b) :
   refine (bind_ok (rfl : (Pure.pure (0 : UInt64) : SolanaM UInt64) s = .ok 0 s)).trans ?_
   dsimp only [Percolator.Core.Impl.payoutHandler, Percolator.Core.Impl.payoutSplCall,
     LeanSVM.Verify.VerifiedCpiHandler.splAfter, LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.after,
-    LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run,
     LeanSVM.Writes.put, LeanSVM.Writes.nil, LeanSVM.Writes.emit]
   simp only [hSBind, hSPure, LeanSVM.Verify.Query.Scalar.sub, bind_assoc, pure_bind]
   refine (bind_ok hSub1).trans ?_
@@ -327,6 +331,7 @@ theorem reaches_transfer (h : Checks s specs b) :
   refine (bind_ok (rfl : storeU64 dexData b.total _ _ = .ok () _)).trans ?_
   refine (bind_ok (rfl : storeU64 dexData Dex.vaultBalanceOff _ _ = .ok () _)).trans ?_
   rw [hStgEq]
+  exact LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run_token _ h.stagedToken
 
 open LeanSVM.Verify.WireAuto.CpiBufAuto Percolator.Verify.TypedChainComposition
 open Percolator.InsuranceModule
@@ -1682,6 +1687,13 @@ private theorem CollatChecks.ledger_from {base : SvmState} (h : CollatChecks s s
     (dexData + Dex.totalCapitalOff) (base.readU64 (packet + 1))) (base.readU64 (packet + 1)) vSpan
   exact (hStack.weaken fun _ hf => False.elim hf).trans_same (h1.trans (h2.trans h3))
 
+private theorem CollatChecks.stagedToken {base : SvmState} (h : CollatChecks s specs)
+    (hStack : MemStackOr s base (fun _ => False)) : accKey (collatStaged base specs) (slot 6) = splTokenProgId :=
+  (data_headers h.valid ((h.ledger_from hStack).weaken fun q hit =>
+    hit.elim (h.pflRegion.word (by decide) q) fun d =>
+      d.elim (h.dexRegion.word (by decide) q) (h.dexRegion.word (by decide) q)) _
+    (h.nd 6 (by decide))).key.trans h.token
+
 private theorem CollatChecks.ownedLedger_from {base : SvmState} (h : CollatChecks s specs)
     (hStack : MemStackOr s base (fun _ => False))
     (program : pubkeyToBytes (readPubkey s (packet + 9)) = s.callerProgramId) :
@@ -2005,8 +2017,9 @@ theorem collat_reaches_transfer (h : CollatChecks s specs) (hSp : s.stackSp = ST
       ((LeanSVM.Writes.nil
           |>.put Dex.vaultBalanceOff res.2.2
           |>.put Dex.totalCapitalOff res.2.1).emit dexData
-        (CPI.tokenTransferCheckedSigned (slot 6) (slot 5) (slot 4) (slot 3) (slot 5)
-          amt decimals TAG_DEX_VAULT (keyPtr (slot 0)) vaultBump))
+        (VerifiedCpiHandler.TokenPrograms.tokenOr2022.check (slot 6) >>= fun _ =>
+          CPI.tokenTransferCheckedSigned (slot 6) (slot 5) (slot 4) (slot 3) (slot 5)
+            amt decimals TAG_DEX_VAULT (keyPtr (slot 0)) vaultBump))
   let kAfter : UInt64 → Ptr → SolanaM Unit := fun curSlot freshCtx => do
     checkAllLegsFreshLoop pflData freshCtx curSlot 0 true
     tailPost
@@ -2123,7 +2136,8 @@ theorem collat_reaches_transfer (h : CollatChecks s specs) (hSp : s.stackSp = ST
   dsimp only [Percolator.Core.Impl.withdrawAction, Percolator.Core.Impl.withdrawCollateralHandler,
     Percolator.Core.Impl.withdrawClock, LeanSVM.Writes.put, LeanSVM.Writes.nil, LeanSVM.Writes.emit,
     LeanSVM.Verify.VerifiedCpiHandler.splAfter, LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.after,
-    LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run, Percolator.Core.Impl.withdrawTransferCall]
+    LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.run,
+    LeanSVM.Verify.VerifiedCpiHandler.SplTransferCall.send, Percolator.Core.Impl.withdrawTransferCall]
   simp only [hQBind, hQPure, hAssoc, hPure, LeanSVM.Verify.Query.check, LeanSVM.Verify.Query.signer,
     LeanSVM.Verify.Query.writable, LeanSVM.Verify.Query.same, LeanSVM.Verify.Query.size,
     LeanSVM.Verify.Query.tag, LeanSVM.Verify.Query.arg, LeanSVM.Verify.Query.word,
@@ -2175,7 +2189,12 @@ theorem collat_reaches_transfer (h : CollatChecks s specs) (hSp : s.stackSp = ST
   refine (bind_ok hStg2).trans ?_
   refine (bind_ok hStg3).trans ?_
   rw [hCollatEq]
-  rfl
+  have hTokMid : VerifiedCpiHandler.TokenPrograms.tokenOr2022.check (slot 6) (collatStaged base specs) =
+      .ok () (collatStaged base specs) := by
+    rw [VerifiedCpiHandler.TokenPrograms.check_eq, h.stagedToken hBaseStack,
+      VerifiedCpiHandler.TokenPrograms.allows_token]
+    rfl
+  exact (bind_ok hTokMid).trans rfl
 
 theorem dispatch_collat (valid : ValidSerializedInput s ACC_MEM_LO specs 9)
     (tag : s.readU8 packet = IxOp.withdrawCollateral) :

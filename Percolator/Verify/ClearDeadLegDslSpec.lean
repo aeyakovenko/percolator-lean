@@ -487,7 +487,8 @@ private theorem clearClose_writes_ctx {s0 sComp : SvmState} {d m p lp : Ptr}
 theorem clearDeadLegClose_ctx {mkt pfl : AccountView} {ix : LeanSVM.ByteSlice} {pid : Ptr}
     {st : UInt8} {s0 s sMid : SvmState} {d slotIdx : UInt64}
     {D : Dex} {M : Market} {H : PortfolioHeader} {L : Leg}
-    (h : clearDeadLegCloseHandler.run (SolanaM.pure st.toUInt64) ⟨slot2 mkt pfl, ix, pid⟩ s = .ok () sMid)
+    (h : clearDeadLegCloseHandler.run (SolanaM.pure st.toUInt64)
+        (Query.Cursor.fixed (slot2 mkt pfl) ix pid) s = .ok () sMid)
     (_hi : slotIdx.toNat < 8)
     (hFind : findLegLoop pfl.dataPtr M.marketId 0 s = .ok slotIdx s)
     (f : Frame d mkt.dataPtr pfl.dataPtr (legPtrAt pfl.dataPtr slotIdx))
@@ -512,10 +513,12 @@ theorem clearDeadLegClose_ctx {mkt pfl : AccountView} {ix : LeanSVM.ByteSlice} {
         (if isLong then { M with oiLong := oi', rawBasisLong := r', adlLong := adl', activeLegs := M.activeLegs - 1 }
          else { M with oiShort := oi', rawBasisShort := r', adlShort := adl', activeLegs := M.activeLegs - 1 })
         H { L with side := SIDE_FLAT, rawBasis := 0 } := by
-  have hUnf : clearDeadLegCloseHandler.run (SolanaM.pure st.toUInt64) ⟨slot2 mkt pfl, ix, pid⟩ s =
+  have hUnf : clearDeadLegCloseHandler.run (SolanaM.pure st.toUInt64)
+      (Query.Cursor.fixed (slot2 mkt pfl) ix pid) s =
       (do
         SolanaM.require (ix.len >= 0) Err.invalidInstructionData
-        let a ← (guardedRead [] PErr.aliasedAccounts [] clearDeadLegCloseHandler.read).run ⟨slot2 mkt pfl, ix, pid⟩
+        let a ← (guardedRead [] PErr.aliasedAccounts [] clearDeadLegCloseHandler.read).run
+            (Query.Cursor.fixed (slot2 mkt pfl) ix pid)
         let clk ← SolanaM.pure st.toUInt64
         let b ← (clearCloseCompute a clk).run
         wordStoresN 2 (fun i => (slot2 mkt pfl (id i)).dataPtr)
@@ -524,7 +527,8 @@ theorem clearDeadLegClose_ctx {mkt pfl : AccountView} {ix : LeanSVM.ByteSlice} {
   obtain ⟨_, h⟩ := Verify.bind_require_ok h
   obtain ⟨a, s1, hGRd, hRest⟩ := (bind_ok_iff ..).mp h
   have hRdUnf : (guardedRead (l := 0) [] PErr.aliasedAccounts [] clearDeadLegCloseHandler.read).run
-      ⟨slot2 mkt pfl, ix, pid⟩ s = clearDeadLegCloseHandler.read.run ⟨slot2 mkt pfl, ix, pid⟩ s := rfl
+      (Query.Cursor.fixed (slot2 mkt pfl) ix pid) s = clearDeadLegCloseHandler.read.run
+          (Query.Cursor.fixed (slot2 mkt pfl) ix pid) s := rfl
   rw [hRdUnf] at hGRd
   have hRdStep : s1 = s ∧ a =
       ((L.side == SIDE_LONG, slotIdx * Leg.size, s.readU64 (legPtrAt pfl.dataPtr slotIdx), L.rawBasis),
@@ -537,7 +541,8 @@ theorem clearDeadLegClose_ctx {mkt pfl : AccountView} {ix : LeanSVM.ByteSlice} {
     have hMidEq : mid = M.marketId := hM.1.symm.trans (congrArg Market.marketId c.rm)
     rw [← hM.2, hMidEq] at hGRd
     obtain ⟨idx, sF, hF, hGRd⟩ := (bind_ok_iff ..).mp hGRd
-    obtain ⟨hSF, _, hFL⟩ := (findLegIdx2_run_iff M.marketId ⟨slot2 mkt pfl, ix, pid⟩ s idx sF).mp hF
+    obtain ⟨hSF, _, hFL⟩ := (findLegIdx2_run_iff M.marketId
+        (Query.Cursor.fixed (slot2 mkt pfl) ix pid) s idx sF).mp hF
     have hIdxEq : idx = slotIdx := (SvmStep.ok.inj (hFL.symm.trans hFind)).1
     rw [hSF, hIdxEq] at hGRd
     obtain ⟨side, sA, hSide, hGRd⟩ := (bind_ok_iff ..).mp hGRd
