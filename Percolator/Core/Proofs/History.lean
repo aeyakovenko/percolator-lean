@@ -392,7 +392,7 @@ theorem sane_quiet {pid dex : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') (s
 def NoRemains (c c' : Chain) : Prop := ∀ k, (c'.acctOrEmpty k).lamports = 0 →
   SameAcct (c'.acctOrEmpty k) (c.acctOrEmpty k) ∨ (c'.acctOrEmpty k).data.size = 0
 
-private theorem removed (c c' : Chain) (k : Pubkey) :
+theorem removed (c c' : Chain) (k : Pubkey) :
     (removeEmptied c c').acctOrEmpty k = c'.acctOrEmpty k ∨
     ((removeEmptied c c').acctOrEmpty k).lamports = 0 ∧ ((removeEmptied c c').acctOrEmpty k).data.size = 0 ∧
       (c'.acctOrEmpty k).lamports = 0 ∧ ¬ SameAcct (c'.acctOrEmpty k) (c.acctOrEmpty k) := by
