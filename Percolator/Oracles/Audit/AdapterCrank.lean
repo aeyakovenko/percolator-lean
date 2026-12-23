@@ -89,11 +89,11 @@ def Steps : Prop :=
 
 /-- **The first price of a market is exactly the feed's price:** the base price (for a smoothed or
 after-hours adapter the average, which starts at the value given at Init), over the quote price in a
-ratio market. No move limit, no funding, and never 0. -/
+ratio market. No move limit, no funding. A price below $0.01 is refused. -/
 def FirstPrice : Prop :=
   ∀ base basePyth hasQuote quote quotePyth a lim m fundBps now u, m.mark = 0 →
     (adapterCrank base basePyth hasQuote quote quotePyth a lim m fundBps now).eval = .ok u →
-    ∃ b : UInt64, Base base basePyth a lim now b ∧ 0 < u.mark.toNat ∧ u.fundSign = 0 ∧ u.fund = 0 ∧
+    ∃ b : UInt64, Base base basePyth a lim now b ∧ BPS_DEN ≤ u.mark ∧ u.fundSign = 0 ∧ u.fund = 0 ∧
       if hasQuote then u.mark.toNat = b.toNat * 1000000 / quote.price.toNat else u.mark = b
 
 /-- The publication's price, at most `dev` basis points (rounded up) from the average `a`. No limit
@@ -132,7 +132,8 @@ def SeenGrows : Prop := ∀ s r slot, s.seen ≤ (record s r slot).seen
 /-- **When a price exists (the pure decision, both directions).** With the confidence limit, mark, move limit and
 funding rate in range: the crank decides an update exactly when there is a good base price
 (`Base`: looked at in this slot and `Good`, or for after-hours a look in this slot and an average moved
-within the horizon), in a ratio market also a good quote price, and the result is in 1..MAX_PRICE.
+within the horizon), in a ratio market also a good quote price, and the result is in 1..MAX_PRICE (at
+least $0.01 for a market's first price).
 So it is refused when the side was not looked at in this slot, is not live, is too old, has too wide a
 confidence, or the after-hours horizon is over. -/
 def Possible : Prop :=
@@ -140,7 +141,7 @@ def Possible : Prop :=
     lim.maxConf ≤ BPS_DEN → m.mark ≤ MAX_PRICE → m.maxMove.toNat ≤ 10000 → fundBps.toNat ≤ 10000 →
     ((∃ u, (adapterCrank base basePyth hasQuote quote quotePyth a lim m fundBps now).eval = .ok u) ↔
       ∃ b target : UInt64, Base base basePyth a lim now b ∧ 0 < b.toNat ∧ b ≤ MAX_PRICE ∧
-        0 < target.toNat ∧ target ≤ MAX_PRICE ∧
+        0 < target.toNat ∧ target ≤ MAX_PRICE ∧ (m.mark = 0 → BPS_DEN ≤ target) ∧
         if hasQuote then Good quote quotePyth lim now ∧ target.toNat = b.toNat * 1000000 / quote.price.toNat
         else target = b)
 

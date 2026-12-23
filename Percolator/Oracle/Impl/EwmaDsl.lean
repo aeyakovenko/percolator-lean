@@ -444,6 +444,9 @@ already past the edge in the direction of the push stays where it is. -/
   -- A mark of 0 is a market without a price yet.
   Query.Scalar.require ((m.mark == 0 || m.mark >= BPS_DEN) && m.mark <= MAX_PRICE &&
     m.maxMove >= 2 && m.maxMove <= BPS_DEN) PErr.invalidParams
+  -- A market's first price is the feed's, and never below $0.01.
+  Query.Scalar.require (m.mark != 0 || i.state == STATE_SETTLING || i.feed.price >= BPS_DEN)
+    PErr.invalidParams
   -- One step per slot.
   Query.Scalar.require (i.slot > m.lastSlot) OErr.feedStale
   let allowed ← Query.Scalar.mulDiv m.mark

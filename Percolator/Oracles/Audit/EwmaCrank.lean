@@ -68,8 +68,8 @@ def SettlingStepsToSettledPrice : Prop :=
     Steps i i.cfg.settled o.mark ∧ (o.done = true ↔ o.mark = i.cfg.settled) ∧
     o.fresh = false ∧ o.lastLive = i.cfg.lastLive
 
-/-- With a usable quote the mark steps towards it (never below $0.01), and that price is recorded
-as the last live price. -/
+/-- With a usable quote the mark steps towards it, and that price is recorded as the last live price.
+Below $0.01 the target is $0.01: the mark then stays there and is not the feed's price. -/
 def UsableQuoteStepsToFeed : Prop :=
   ∀ i o, i.state = STATE_LIVE → Usable i → (crankPlan i).eval = .ok o →
     o.lastLive = max i.feed.price BPS_DEN ∧ o.fresh = true ∧ o.done = false ∧
@@ -116,13 +116,13 @@ def MarkStaysInRange : Prop :=
     (i.feed.fresh = true → i.feed.price ≤ MAX_PRICE) →
     (crankPlan i).eval = .ok o → BPS_DEN ≤ o.mark ∧ o.mark ≤ MAX_PRICE
 
-/-- **The first price of a market is exactly the feed's price**, without the move limit; a feed
-below $0.01, the smallest price this oracle carries, counts as $0.01. A settling market takes the
-settled price. With the feed down there is no first price. -/
+/-- **The first price of a market is exactly the feed's price**, without the move limit. A feed
+below $0.01 gives no first price: the crank is refused. A settling market takes the settled price.
+With the feed down there is no first price. -/
 def FirstPrice : Prop :=
   ∀ i o, i.mkt.mark = 0 → (crankPlan i).eval = .ok o →
     (i.state = STATE_SETTLING ∧ o.mark = i.cfg.settled) ∨
-    (i.state ≠ STATE_SETTLING ∧ Usable i ∧ o.mark = max i.feed.price BPS_DEN)
+    (i.state ≠ STATE_SETTLING ∧ Usable i ∧ BPS_DEN ≤ i.feed.price ∧ o.mark = i.feed.price)
 
 structure CrankPromises : Prop where
   refusals   : Refusals

@@ -184,6 +184,7 @@ theorem plan_ok {i : CrankIn} {o : CrankOut} (h : (crankPlan i).eval = .ok o) :
   unfold crankPlan at h
   obtain ⟨_, hr, h⟩ := Scalar.eval_ok_bind.mp h
   have hr := Scalar.eval_ok_require.mp hr
+  obtain ⟨_, _, h⟩ := Scalar.eval_ok_bind.mp h
   obtain ⟨_, hs, h⟩ := Scalar.eval_ok_bind.mp h
   have hs := Scalar.eval_ok_require.mp hs
   obtain ⟨a, ha, h⟩ := Scalar.eval_ok_bind.mp h
@@ -406,13 +407,25 @@ theorem drift : FeedDownDriftsWithPremium := by
 
 theorem firstPrice : FirstPrice := by
   intro i o z h
+  have floor : i.state ≠ STATE_SETTLING → BPS_DEN ≤ i.feed.price := fun hs => by
+    unfold crankPlan at h
+    obtain ⟨_, _, h0⟩ := Scalar.eval_ok_bind.mp h
+    obtain ⟨_, hf, _⟩ := Scalar.eval_ok_bind.mp h0
+    have := Scalar.eval_ok_require.mp hf
+    simpa [z, hs] using this
   obtain ⟨_, a, _, _, _, _, _, _, _, h' | h' | h'⟩ := plan_ok h
   · obtain ⟨hs, rfl⟩ := h'
     refine .inl ⟨hs, UInt64.toNat_inj.mp ?_⟩
     rw [step_toNat, ite_eq_left (by simp [z])]
   · obtain ⟨hs, hu, rfl⟩ := h'
-    refine .inr ⟨hs, hu, UInt64.toNat_inj.mp ?_⟩
-    rw [step_toNat, ite_eq_left (by simp [z])]
+    have big := floor hs
+    have top : max i.feed.price BPS_DEN = i.feed.price := by
+      show (if i.feed.price ≤ BPS_DEN then BPS_DEN else i.feed.price) = i.feed.price
+      split <;> rename_i le
+      · exact UInt64.le_antisymm big le
+      · rfl
+    refine .inr ⟨hs, hu, big, UInt64.toNat_inj.mp ?_⟩
+    rw [step_toNat, ite_eq_left (by simp [z]), top]
   · by_cases hs : i.state = STATE_SETTLING
     · exact absurd hs h'.1
     have live : FeedDown i ∨ i.state ≠ STATE_LIVE := by
