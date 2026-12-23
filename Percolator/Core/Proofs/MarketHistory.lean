@@ -116,6 +116,6 @@ theorem aMarketStaysUntilItHasEnded (each : ∀ op ∈ Percolator.Core.rows.map 
   intro dep dex k c c' e next is
   obtain ⟨reached, -, one⟩ := next
   have last := marketsLast_entry each reached (reached_statuses each reached) one
-  exact (last.stays dex k is).imp (fun h => ⟨h.1, h.2.1, h.2.2.1⟩) id
+  exact (last.stays dex k is).imp (fun h => h) id
 
 end Percolator.Core.Proofs.Never

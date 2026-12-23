@@ -2,11 +2,11 @@ import Percolator.Core.Proofs.MarketRows
 import Percolator.Core.Proofs.CoveredStays
 
 /-!
-# Never 7: a market lends only up to its limit, for every row of the table
+# Never 7 and 8, for every row of the table: a market lends only up to its limit, and its prices move only in Op 4
 
 Only the refresh and mode 0 lend: they pay a gain only when the market's funds, which count no more of the insurance
-than the limit leaves, cover all gains. Every other row leaves what is lent or repays it. A new row makes `lendSteps`
-fail until it has its own.
+than the limit leaves, cover all gains. Every other row leaves what is lent or repays it. Only the price row changes
+the price, its slot or an index (`Priced`). A new row makes `lendSteps` fail until it has its own.
 -/
 set_option autoImplicit false
 
@@ -25,29 +25,45 @@ def lent (c : Chain) (k : Pubkey) : Nat := (marketNow c k).insFronted.toNat
 def limitOf (m : Rec.Market) : Nat :=
   min (m.insurance.toNat + m.insFronted.toNat) Positions.most * m.maxFrontBps.toNat / BPS_DEN.toNat
 /-- What is lent did not grow, or is within the limit. -/
-def Within (c c' : Chain) (k : Pubkey) : Prop := lent c k < lent c' k → lent c' k ≤ limitOf (marketNow c' k)
+def Lends (c c' : Chain) (k : Pubkey) : Prop := lent c k < lent c' k → lent c' k ≤ limitOf (marketNow c' k)
+
+/-- The price, its slot and both indices are the same. -/
+def SamePrices (m m' : Rec.Market) : Prop :=
+  m'.markPrice = m.markPrice ∧ m'.lastOracleSlot = m.lastOracleSlot ∧ m'.kLong = m.kLong ∧ m'.kShort = m.kShort
+/-- A market that is still there has the same prices. -/
+def Priced (c c' : Chain) (k : Pubkey) : Prop :=
+  (c'.acctOrEmpty k).data.size = Rec.Market.size.toNat → SamePrices (marketNow c k) (marketNow c' k)
+def Within (c c' : Chain) (k : Pubkey) : Prop := Lends c c' k ∧ Priced c c' k
+/-- What only a price update may do. -/
+def Signed (op : UInt8) (sg : List Pubkey) (m : Rec.Market) : Prop :=
+  op = IxOp.updateOracle ∧ m.oracleAuth ∈ sg ∧ m.status = STATUS_ACTIVE
 
 /-- What one attempt shows about every market. -/
 def Keeps {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) : Prop :=
-  (∀ dex, Sane d.c d.pid dex) → ∀ dex k, MarketOf d.c d.pid dex k → Within d.c d.after k
+  (∀ dex, Sane d.c d.pid dex) → ∀ dex k, MarketOf d.c d.pid dex k →
+    Within d.c d.after k ∨ (Lends d.c d.after k ∧ Signed op d.sg (marketNow d.c k))
 
 def LendStep (op : UInt8) : Prop := ∃ run : Ptr → SolanaM Unit,
   Attempt.Routes Percolator.Core.program op run ∧ ∀ d : Attempt run op 0, d.ok → Keeps d
 
-theorem Within.le {c c' : Chain} {k : Pubkey} (le : lent c' k ≤ lent c k) : Within c c' k :=
+theorem Lends.le {c c' : Chain} {k : Pubkey} (le : lent c' k ≤ lent c k) : Lends c c' k :=
   fun grew => absurd grew (Nat.not_lt.mpr le)
 
+theorem Within.data {c c' : Chain} {k : Pubkey} (same : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) :
+    Within c c' k := by
+  have view : marketNow c' k = marketNow c k := by
+    unfold marketNow
+    rw [same]
+  exact ⟨.le (Nat.le_of_eq (by unfold lent; rw [view])), fun _ => view ▸ ⟨rfl, rfl, rfl, rfl⟩⟩
+
 theorem Within.account {c c' : Chain} {k : Pubkey} (same : c'.acctOrEmpty k = c.acctOrEmpty k) : Within c c' k :=
-  .le (Nat.le_of_eq (by unfold lent marketNow; rw [same]))
+  .data (congrArg (·.data) same)
 
 theorem of_keys {c c' : Chain} {k : Pubkey} (keys : List Pubkey)
     (rest : ∀ k ∉ keys, c'.acctOrEmpty k = c.acctOrEmpty k) (each : k ∈ keys → Within c c' k) : Within c c' k := by
   by_cases mine : k ∈ keys
   · exact each mine
   · exact .account (rest k mine)
-
-theorem Within.data {c c' : Chain} {k : Pubkey} (same : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) :
-    Within c c' k := .le (Nat.le_of_eq (by unfold lent marketNow; rw [same]))
 
 /-- A market is no account of another size. -/
 theorem not_size {c : Chain} {pid dex k x : Pubkey} {n : Nat} (was : MarketOf c pid dex k)
@@ -141,11 +157,14 @@ theorem closePortfolio_lend : LendStep IxOp.closeAccount :=
 
 /-- The market's record afterwards lends no more. -/
 theorem of_record {c c' : Chain} {k x : Pubkey} {a b : Rec.Market} (before : marketNow c x = a)
-    (after : marketNow c' x = b) (le : b.insFronted.toNat ≤ a.insFronted.toNat) (here : k = x) : Within c c' k := by
-  refine .le ?_
-  unfold lent
-  rw [here, before, after]
-  exact le
+    (after : marketNow c' x = b) (le : b.insFronted.toNat ≤ a.insFronted.toNat) (prices : SamePrices a b)
+    (here : k = x) : Within c c' k := by
+  refine ⟨.le ?_, fun _ => ?_⟩
+  · unfold lent
+    rw [here, before, after]
+    exact le
+  · rw [here, before, after]
+    exact prices
 
 open Percolator.Core.Audit.Cranks in
 theorem price_lend : LendStep IxOp.updateOracle :=
