@@ -1,6 +1,7 @@
 import LeanSVM.Verify.TransactionBetween
 import Percolator.Core.Audit.Never
 import Percolator.Core.Proofs.Records
+import Percolator.Core.Proofs.Kept
 
 /-!
 # From one call to a history
@@ -164,6 +165,109 @@ theorem other_step {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : dep.pr
           rw [now]
           rfl
         exact absurd (magic.symm.trans (read.trans blank)) (by decide)
+
+/-! ### A call that keeps the records -/
+
+/-- What the call leaves without SOL holds no data, or did not change. A closed record is emptied. -/
+def NoRemains (c c' : Chain) : Prop := ∀ k, (c'.acctOrEmpty k).lamports = 0 →
+  SameAcct (c'.acctOrEmpty k) (c.acctOrEmpty k) ∨ (c'.acctOrEmpty k).data.size = 0
+
+private theorem removed (c c' : Chain) (k : Pubkey) :
+    (removeEmptied c c').acctOrEmpty k = c'.acctOrEmpty k ∨
+    ((removeEmptied c c').acctOrEmpty k).lamports = 0 ∧ ((removeEmptied c c').acctOrEmpty k).data.size = 0 ∧
+      (c'.acctOrEmpty k).lamports = 0 ∧ ¬ SameAcct (c'.acctOrEmpty k) (c.acctOrEmpty k) := by
+  cases get : c'.accts k with
+  | none => exact .inl (by simp [removeEmptied, Chain.acctOrEmpty, get])
+  | some a =>
+    have now : c'.acctOrEmpty k = a := by simp [Chain.acctOrEmpty, get]
+    by_cases gone : a.lamports = 0 ∧ ¬ SameAcct (c'.acctOrEmpty k) (c.acctOrEmpty k)
+    · have empty : (removeEmptied c c').accts k = none := by
+        simp only [removeEmptied, get, ite_eq_left gone]
+      refine .inr ⟨?_, ?_, now ▸ gone.1, gone.2⟩ <;> simp [Chain.acctOrEmpty, empty]
+    · have kept : (removeEmptied c c').accts k = some a := by
+        simp only [removeEmptied, get, ite_eq_right gone]
+      exact .inl (by simp [Chain.acctOrEmpty, kept, get])
+
+private theorem record_sizes : PflOff.size.toNat ≠ Market.size.toNat ∧ Dex.size.toNat ≠ Market.size.toNat ∧
+    Dex.size.toNat ≠ PflOff.size.toNat ∧ Market.size.toNat ≠ 0 ∧ 165 ≠ Market.size.toNat ∧
+    165 ≠ Dex.size.toNat ∧ Rec.Market.size = Market.size ∧ Rec.Market.marker = MAGIC_MARKET := by decide
+
+/-- So a lemma that says `Kept` of a call gives its `Step`. -/
+theorem step_of_kept {pid dex : Pubkey} {sg : List Pubkey} {c c' : Chain}
+    (kept : Kept pid dex sg c (removeEmptied c c')) (clean : NoRemains c c') : Step pid c c' := by
+  obtain ⟨pfl, dexSize, dexPfl, none, token, tokenDex, size, marker⟩ := record_sizes
+  constructor
+  · intro d ⟨⟨owner, long, magic⟩, funded⟩
+    have now : ((removeEmptied c c').acctOrEmpty d).owner = pid ∧
+        ((removeEmptied c c').acctOrEmpty d).data.size = Dex.size.toNat ∧
+        ((removeEmptied c c').acctOrEmpty d).lamports ≠ 0 ∧
+        Rec.Dex.readBytes ((removeEmptied c c').acctOrEmpty d).data = Rec.Dex.readBytes (c.acctOrEmpty d).data ∧
+        byteArrayReadU32 ((removeEmptied c c').acctOrEmpty d).data 0 = byteArrayReadU32 (c.acctOrEmpty d).data 0 := by
+      cases kept d with
+      | same eq =>
+        rw [eq]
+        exact ⟨owner, long, funded, rfl, rfl⟩
+      | paid eq more =>
+        rw [eq]
+        refine ⟨owner, long, fun zero => funded ?_, rfl, rfl⟩
+        change (((removeEmptied c c').acctOrEmpty d).lamports) = 0 at zero
+        rw [zero] at more
+        exact UInt64.toNat_inj.mp (Nat.le_zero.mp more)
+      | removed empty _ => exact absurd empty funded
+      | market was _ _ _ _ => exact absurd (long.symm.trans (size ▸ was.2.2.1)) dexSize
+      | closedMarket was _ _ _ => exact absurd (long.symm.trans (size ▸ was.2.2.1)) dexSize
+      | portfolio was _ _ _ => exact absurd (long.symm.trans was.2.2.1) dexPfl
+      | closedPortfolio was _ _ => exact absurd (long.symm.trans was.2.2.1) dexPfl
+      | opened _ was _ _ _ => exact absurd (long.symm.trans was) dexPfl
+      | dex _ post _ same marker funded => exact ⟨post.1, post.2, funded, same, marker⟩
+      | token was _ _ => exact absurd (was.2.symm.trans long) tokenDex
+    obtain ⟨owner', long', funded', same, marker'⟩ := now
+    have there : (removeEmptied c c').acctOrEmpty d = c'.acctOrEmpty d :=
+      (removed c c' d).resolve_right fun gone => funded' gone.1
+    rw [there] at owner' long' funded' same marker'
+    refine ⟨⟨⟨owner', long', ?_⟩, funded'⟩, ?_⟩
+    · have magic_ : ∀ x : Chain, (dexRec x d).magic = byteArrayReadU32 (x.acctOrEmpty d).data 0 := fun _ => rfl
+      rw [magic_] at magic ⊢
+      exact marker'.trans magic
+    · unfold dexNow
+      rw [same]
+      exact UInt64.le_refl _
+  · intro d k is
+    have is_ := is
+    obtain ⟨owner, long, magic, mine⟩ := is_
+    have there : (removeEmptied c c').acctOrEmpty k = c'.acctOrEmpty k := by
+      refine (removed c c' k).resolve_right fun gone => ?_
+      rcases clean k gone.2.2.1 with same | empty
+      · exact gone.2.2.2 same
+      · exact none (long.symm.trans empty)
+    have unchanged : (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner →
+        (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data →
+        IsMarket c pid d k ∧ OnlyMarketCounters (marketNow c k) (marketNow c' k) := fun owner data => by
+      obtain ⟨market, -, same, -⟩ := kept_data owner data pid d
+      exact ⟨market.mp is, by rw [same]; exact counters_refl _⟩
+    have h := kept k
+    rw [there] at h
+    refine .inl ?_
+    cases h with
+    | same eq => exact unchanged (by rw [eq]) (by rw [eq])
+    | paid eq _ => exact unchanged (by rw [eq]) (by rw [eq])
+    | removed _ gone => exact absurd (long.symm.trans gone) none
+    | closedMarket _ _ gone _ => exact absurd (long.symm.trans gone) none
+    | closedPortfolio _ _ gone => exact absurd (long.symm.trans gone) none
+    | market was _ _ rules _ =>
+      refine ⟨⟨was.2.1, size ▸ was.2.2.1, ?_, ?_⟩, rules⟩
+      · exact was.2.2.2.trans marker
+      · have dex_ : ∀ x : Chain, (marketRec x k).dex = (marketNow x k).dex := fun _ => rfl
+        have same : (marketNow c' k).dex = (marketNow c k).dex := by
+          have rules : OnlyMarketCounters (marketNow c k) (marketNow c' k) := rules
+          unfold OnlyMarketCounters at rules
+          rw [rules]
+        rw [dex_] at mine ⊢
+        exact same ▸ mine
+    | portfolio _ now _ _ => exact absurd (now.2.2.1.symm.trans long) pfl
+    | opened _ _ _ now _ => exact absurd (now.2.2.1.symm.trans long) pfl
+    | dex _ post _ _ _ _ => exact absurd (post.2.symm.trans long) dexSize
+    | token _ post _ => exact absurd (post.2.symm.trans long) token
 
 /-! ### Histories -/
 

@@ -44,6 +44,7 @@ inductive Changed (pid dex : Pubkey) (sg : List Pubkey) (vault k : Pubkey) (a a'
   /-- The DEX of the operation: only sums that the new record does not have. -/
   | dex (was : a.owner = pid ∧ a.data.size = Dex.size.toNat) (now : a'.owner = pid ∧ a'.data.size = Dex.size.toNat)
       (mine : k = dex) (stays : Rec.Dex.readBytes a'.data = Rec.Dex.readBytes a.data)
+      (marker : byteArrayReadU32 a'.data 0 = byteArrayReadU32 a.data 0) (funded : a'.lamports ≠ 0)
   /-- A token account. It gives tokens only if it is the vault of the DEX, or a signer may spend from it. -/
   | token (was : a.owner = splTokenProgId ∧ a.data.size = 165)
       (now : a'.owner = splTokenProgId ∧ a'.data.size = 165)
@@ -80,7 +81,7 @@ theorem Kept.rules (h : Kept pid dex sg c c') (was : MarketAt (c.acctOrEmpty k) 
   | market _ _ _ rules _ => exact rules
   | portfolio p _ _ _ => exact absurd (p.2.2.1.symm.trans was.2.2.1) sizes.1
   | opened _ size _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.1
-  | dex pre _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.1
+  | dex pre _ _ _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.1
   | token pre _ _ => exact absurd (pre.2.symm.trans was.2.2.1) token_size.1
 
 /-- 2c: no market appears. -/
@@ -101,7 +102,7 @@ theorem Kept.no_new_market (h : Kept pid dex sg c c') (is : MarketAt (c'.acctOrE
   | market was _ _ _ _ => exact was
   | portfolio _ p _ _ => exact absurd (p.2.2.1.symm.trans is.2.2.1) sizes.1
   | opened _ _ _ p _ => exact absurd (p.2.2.1.symm.trans is.2.2.1) sizes.1
-  | dex _ post _ _ => exact absurd (post.2.symm.trans is.2.2.1) sizes.2.1
+  | dex _ post _ _ _ _ => exact absurd (post.2.symm.trans is.2.2.1) sizes.2.1
   | token _ post _ => exact absurd (post.2.symm.trans is.2.2.1) token_size.1
 
 /-- 2b: a DEX stays what it is. -/
@@ -117,7 +118,7 @@ theorem Kept.dex_stays (h : Kept pid dex sg c c') (size : (c.acctOrEmpty k).data
   | market was _ _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.1
   | portfolio was _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.2.1
   | opened _ pfl _ _ _ => exact absurd (size.symm.trans pfl) sizes.2.2.1
-  | dex _ _ _ stays => exact stays
+  | dex _ _ _ stays _ _ => exact stays
   | token pre _ _ => exact absurd (pre.2.symm.trans size) token_size.2.2
 
 /-- 4, the DEX of somebody else is not touched at all. -/
@@ -132,7 +133,7 @@ theorem Kept.other_dex (h : Kept pid dex sg c c') (size : (c.acctOrEmpty k).data
   | market was _ _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.1
   | portfolio was _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.2.2.1
   | opened _ pfl _ _ _ => exact absurd (size.symm.trans pfl) sizes.2.2.1
-  | dex _ _ mine _ => exact absurd mine other
+  | dex _ _ mine _ _ _ => exact absurd mine other
   | token pre _ _ => exact absurd (pre.2.symm.trans size) token_size.2.2
 
 /-- 4, token accounts: one gives tokens only as the vault of this DEX, or to a signer who may spend from it. -/
@@ -153,7 +154,7 @@ theorem Kept.spent (h : Kept pid dex sg c c') (token : (c.acctOrEmpty k).data.si
   | market was _ _ _ _ => exact absurd (token.symm.trans was.2.2.1) token_size.1
   | portfolio was _ _ _ => exact absurd (token.symm.trans was.2.2.1) token_size.2.1
   | opened _ pfl _ _ _ => exact absurd (token.symm.trans pfl) token_size.2.1
-  | dex pre _ _ _ => exact absurd (token.symm.trans pre.2) token_size.2.2
+  | dex pre _ _ _ _ _ => exact absurd (token.symm.trans pre.2) token_size.2.2
   | token _ _ spent => exact spent fell
 
 /-- 4, records: a market of another DEX is not touched. -/
@@ -169,7 +170,7 @@ theorem Kept.other_market (h : Kept pid dex sg c c') (was : MarketAt (c.acctOrEm
   | market _ _ mine _ _ => exact absurd mine other
   | portfolio p _ _ _ => exact absurd (p.2.2.1.symm.trans was.2.2.1) sizes.1
   | opened _ size _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.1
-  | dex pre _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.1
+  | dex pre _ _ _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.1
   | token pre _ _ => exact absurd (pre.2.symm.trans was.2.2.1) token_size.1
 
 /-- 4, records: a portfolio of another DEX is not touched. -/
@@ -187,7 +188,7 @@ theorem Kept.other_portfolio (h : Kept pid dex sg c c') (was : PortfolioAt (c.ac
   | opened _ _ unused _ _ =>
     have marker : Rec.Portfolio.marker ≠ 0 := by decide
     exact absurd (was.2.2.2.symm.trans unused) marker
-  | dex pre _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.2.1
+  | dex pre _ _ _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.2.1
   | token pre _ _ => exact absurd (pre.2.symm.trans was.2.2.1) token_size.2.1
 
 /-- 4e: without the insurance key, a market's insurance does not fall (until it is resolved, with what it has lent). -/
@@ -212,7 +213,7 @@ theorem Kept.insurance (h : Kept pid dex sg c c') (was : MarketAt (c.acctOrEmpty
   | market _ _ _ _ money => exact money
   | portfolio p _ _ _ => exact absurd (p.2.2.1.symm.trans was.2.2.1) sizes.1
   | opened _ size _ _ _ => exact absurd (size.symm.trans was.2.2.1) sizes.1
-  | dex pre _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.1
+  | dex pre _ _ _ _ _ => exact absurd (pre.2.symm.trans was.2.2.1) sizes.2.1
   | token pre _ _ => exact absurd (pre.2.symm.trans was.2.2.1) token_size.1
 
 end Percolator.Core.Proofs.Never
