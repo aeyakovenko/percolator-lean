@@ -388,6 +388,9 @@ import Percolator.Core.Proofs.HistoryMoneyPortfolio
 import Percolator.Core.Proofs.HistoryMoneyPayments
 import Percolator.Core.Proofs.HistoryMoneyAll
 import Percolator.Core.Proofs.HistoryOps
+import Percolator.Core.Proofs.CoveredStays
+import Percolator.Core.Proofs.CoveredRows
+import Percolator.Core.Proofs.LendRows
 import Percolator.Core.Proofs.MarketHistory
 import Percolator.Core.Proofs.MarketStep
 import Percolator.Core.Proofs.MarketEach
@@ -398,6 +401,12 @@ import Percolator.Core.Proofs.TradeCounts
 import Percolator.Core.Proofs.PaysStep
 import Percolator.Core.Proofs.PaysRows
 import Percolator.Core.Proofs.TradePays
+import Percolator.Core.Proofs.PortfolioCalls
+import Percolator.Core.Proofs.UntouchedStep
+import Percolator.Core.Proofs.UntouchedRows
+import Percolator.Core.Proofs.LockStep
+import Percolator.Core.Proofs.LockRows
+import Percolator.Core.Proofs.TradeLock
 import Percolator.Core.Proofs.TradeBooked
 import Percolator.Core.Proofs.TradeKeeps
 import Percolator.Core.Proofs.TradeSentence11
