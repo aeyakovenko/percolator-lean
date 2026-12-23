@@ -1,5 +1,6 @@
 import Percolator.Core.Impl.ClearPositionDsl
 import Percolator.Core.Proofs.PortfolioClose
+import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.TransactionStepFacts
 
 /-! # ClearDeadLeg: what every successful run of the declared handler did -/
@@ -304,22 +305,35 @@ theorem safe : handler.toUpdateNEv.Safe := by
 
 variable {c c' : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
 
+theorem same : handle = CheckedDispatch.exactly 2 (handler.entry LeanSVM.getClockSlot PErr.aliasedAccounts) := by
+  funext input
+  exact congrArg (fun e => CheckedDispatch.exactly 2 e Err.invalidArgument input)
+    (funext fun _ => LeanSVM.Verify.DslEvent.verifiedBody_eq _ _)
+
 /-- What every successful run of the handler did. -/
 theorem did (bounds : AgaveTxBounds c ms sg ix) (ran : Ran handle c ms sg ix pid c') :
-    ∃ x i v new, Saw x c ms sg ix pid ∧ marketSpec.Sat x (0 : Fin 2) ∧ portfolioSpec.Sat x (1 : Fin 2) ∧
-      Read x i v ∧ (closeOne v c.slot).eval = .ok new ∧ x.key 0 ≠ x.key 1 ∧
-      Wrote c c' pid [(x.key 0, marketWords v.1.side new.1 new.2),
-        (x.key 1, portfolioWords v.1 v.2.1.word0 new.1)] := by
-  have same : handle = handler.entry LeanSVM.getClockSlot PErr.aliasedAccounts := by
-    funext input
-    exact LeanSVM.Verify.DslEvent.verifiedBody_eq _ _
-  rw [same] at ran
-  obtain ⟨x, v, new, saw, sat, read, compute, apart, wrote⟩ := handler.did safe bounded bounds ran
+    ∃ mkt pfl x i v new, ms = [mkt, pfl] ∧ x.key 0 = mkt.key ∧ x.key 1 = pfl.key ∧ Saw x c ms sg ix pid ∧
+      marketSpec.Sat x (0 : Fin 2) ∧ portfolioSpec.Sat x (1 : Fin 2) ∧
+      Read x i v ∧ (closeOne v c.slot).eval = .ok new ∧ mkt.key ≠ pfl.key ∧
+      Wrote c c' pid [(mkt.key, marketWords v.1.side new.1 new.2),
+        (pfl.key, portfolioWords v.1 v.2.1.word0 new.1)] := by
+  obtain ⟨st, post, mem, stack, now, run, rfl⟩ := ran
+  rw [same] at run
+  obtain ⟨two, run⟩ := CheckedDispatch.exactly_ok bounds mem run
+  obtain ⟨x, v, new, saw, sat, read, compute, apart, wrote⟩ :=
+    handler.did safe bounded bounds ⟨st, post, mem, stack, now, run, rfl⟩
   obtain ⟨i, r⟩ := read_iff.mp read
-  refine ⟨x, i, v, new, saw, sat (0, marketSpec) List.mem_cons_self,
-    sat (1, portfolioSpec) (List.mem_cons_of_mem _ List.mem_cons_self), r, compute, apart 0 1 (by decide), ?_⟩
-  rw [← fields0 v c.slot new, ← fields1 v c.slot new]
-  exact wrote
+  match ms, two with
+  | [mkt, pfl], _ =>
+    have keys := saw.keys
+    simp only [List.take, List.map, List.ofFn_succ, List.ofFn_zero, List.cons.injEq] at keys
+    have k0 : mkt.key = x.key 0 := keys.1
+    have k1 : pfl.key = x.key 1 := keys.2.1
+    refine ⟨mkt, pfl, x, i, v, new, rfl, k0.symm, k1.symm, saw, sat (0, marketSpec) List.mem_cons_self,
+      sat (1, portfolioSpec) (List.mem_cons_of_mem _ List.mem_cons_self), r, compute,
+      k0 ▸ k1 ▸ apart 0 1 (by decide), ?_⟩
+    rw [k0, k1, ← fields0 v c.slot new, ← fields1 v c.slot new]
+    exact wrote
 
 /-! ### The pure step -/
 

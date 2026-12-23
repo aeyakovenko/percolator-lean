@@ -88,10 +88,8 @@ structure Mine where
         (sums Writes.nil |>.put p.leg (x.word0 &&& ~~~((0xFF : UInt64) <<< 8))))
     (errAlias := PErr.aliasedAccounts)
 
-/-- The entry: the market and the portfolio come first. -/
+/-- The entry: exactly these two accounts. -/
 def handle (input : Ptr) : SolanaM Unit :=
-  unroll_entry [handler, closeOne, cutIndex, marketSpec, portfolioSpec, matchLegAt2, findLegIdx2,
-      LeanSVM.Verify.DslLoop.findMapList, LeanSVM.Verify.DslLoop.queryFail, LeanSVM.Verify.Query.branch,
-      VerifiedHandlerNEv.mk2] (handler.entry LeanSVM.getClockSlot PErr.aliasedAccounts input)
+  dsl_entry exactly handler LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.Core.Impl.ClearPosition
