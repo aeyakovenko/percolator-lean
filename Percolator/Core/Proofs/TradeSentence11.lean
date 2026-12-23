@@ -822,7 +822,8 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
         have header := done.header f mem
         have who := (done.markets f mem).2
         have after := Proofs.TradeEffects.one_side_after fd.run so
-        have mine : ∃ y : Position, (y.long = 0 ∨ y.short = 0) ∧ Stored d.after p f.market (f.m d.before).marketId y := by
+        have mine : ∃ y : Position, (y.long = 0 ∨ y.short = 0) ∧
+            Stored d.after p f.market (f.m d.before).marketId y := by
           have side : p = f.buyer ∨ p = f.seller := by
             rcases who with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
             · exact two
