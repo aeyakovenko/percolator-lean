@@ -105,7 +105,7 @@ theorem fits : Rep.Fits call 944 where
 
 /-! ### What is read -/
 
-theorem readBounded (x : Query.Inputs (Fin 5)) (long : (2 : UInt64).toNat ≤ x.ix.size) :
+theorem readBounded (x : Query.Inputs (Fin 5)) (long : (1 : UInt64).toNat ≤ x.ix.size) :
     (guardedRead call.reads.specs Err.invalidAccountData call.reads.distinct call.reads.read).bounded x := by
   refine guardedRead_bounded _ _ _ _ (by decide) (fun x _ sat _ => ?_) x long
   have buyer := (sat (1, _) (List.mem_cons_of_mem _ List.mem_cons_self)).minSize (by decide)

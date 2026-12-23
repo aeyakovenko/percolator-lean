@@ -7,10 +7,8 @@ import LeanSVM.Verify.PassedWalkCommand
 /-!
 # What the two trades share
 
-Op 11 (`Trade`) and Op 23 (`TradeWithMatcher`) differ in who decides price and size. They read the same records,
-  check
-positions in the same way,
-  add up the fills in the same sums and end alike (`atEnd`). "Taker" and "maker" are in Op 11
+Op 11 (`Trade`) and Op 23 (`TradeWithMatcher`) differ in who decides price and size. They read the same records, check
+positions in the same way, add up the fills in the same sums and end alike (`atEnd`). "Taker" and "maker" are in Op 11
 the buyer and the seller.
 -/
 set_option autoImplicit false
@@ -39,8 +37,7 @@ abbrev LegAt.price : UInt64 := 10
 structure Read where
   (capT capM seq : UInt64)
 
-/-- The sums over the traded markets, `T` for the taker and `M` for the maker: debts, freed money,
-  gains and payments
+/-- The sums over the traded markets, `T` for the taker and `M` for the maker: debts, freed money, gains and payments
 (see `TradeFill.Tally`), and what the unpaid gains count as margin. -/
 structure St where
   (dT fT gT pT : UInt64)
@@ -139,7 +136,8 @@ def marketSpec {ι : Type} : AccountSpec ι :=
 @[inline] def isActive (word0 : UInt64) : Bool := (word0 >>> 32) &&& 0xFF == 0
 
 /-- The position is up to date in this market: its price counter and margins are those of now, and its lock is full
-if the trader has free money. An empty record passes. -/
+if the trader has free money. An empty record passes. A record without units keeps the price counter it had: a flat
+record with a gain that is still to be paid must not stop the trader from trading elsewhere. -/
 @[inline] def upToDate (m : MarketAsk) (p : Position) (capital : UInt64) : Scalar Unit := do
   let side := sideOf m p
   let units ← checkedAdd p.long p.short
@@ -148,7 +146,7 @@ if the trader has free money. An empty record passes. -/
     { mark := m.mark, imBps := m.imBps, mmBps := m.mmBps, minMargin := m.minMargin, lendBps := 0, active := true }
   let mm ← Settle.marginFor t side units contracts m.mmBps
   let im ← Settle.marginFor t side units contracts m.imBps
-  Scalar.require (p.entryK == side.k) Err.invalidAccountData
+  Scalar.require (units == 0 || p.entryK == side.k) Err.invalidAccountData
   Scalar.require (p.mm == mm) Err.invalidAccountData
   Scalar.require (p.im == im) Err.invalidAccountData
   Scalar.require (p.lock ≤ p.mm) Err.invalidAccountData
@@ -243,8 +241,7 @@ def topUp : TopUp 96 St Held Top where
 @[inline] def check (need gets pays stale free locked allMm allIm credit : UInt64) : Scalar Unit :=
   TradeFill.Purse.check ⟨free, locked, allMm, allIm, ⟨0, 0, gets, pays, need != 0⟩⟩ (stale == 0) credit
 
-/-- Both sides are settled, the locks are filled up, both are checked,
-  and the header of each portfolio gets its free
+/-- Both sides are settled, the locks are filled up, both are checked, and the header of each portfolio gets its free
 money and its three sums over the records. -/
 def atEnd : AtEnd 96 Read Held Unit St Top Sums where
   settle s a _ := do
