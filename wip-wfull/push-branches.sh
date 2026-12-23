@@ -6,6 +6,8 @@ for R in /home/ubuntu/lean-svm /home/ubuntu/perc-iss-342; do
   git -C "$R" fetch -q origin
   git -C "$R" worktree list --porcelain | sed -n 's#^branch refs/heads/##p' | grep -vE '^(main|pr-364-check|feat/.*)$' |
   while read -r b; do
+    # Branches that their owner deleted on GitHub on purpose, although a worktree still has them checked out.
+    grep -qxF "$b" "$D/skip-branches.txt" 2>/dev/null && continue
     n=$(git -C "$R" rev-list --count "refs/heads/$b" --not --remotes=origin)
     [ "$n" = 0 ] && continue
     # Everything is in main already (same patches, no merge commits): deleted on GitHub on purpose, do not push again.

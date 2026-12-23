@@ -1,5 +1,18 @@
 # The protected files: what each promises, and what says it afterwards
 
+## 0. The user's decision, 2026-12-23 (passed on by the team lead)
+
+1. **Yes, the protected files may change or go.** Each old proof goes only once its promise is proved for the new code: derived, not only read.
+2. **Yes, the Token-2022 collateral promise (INVARIANTS row 25) ends for now.**
+
+Accepted losses:
+- Limit: a book can no longer be paused.
+- Limit leaf: the cancel sentence speaks of real transactions, not of any memory state. The same change is accepted in the other leaves.
+- Incentives: the points a, b and g of the list that the user saw (TODO wfull: write them out, asked for the list).
+- Windows are counted in price updates instead of slots.
+
+Any NEW loss goes to the user before the landing.
+
 As of 2026-12-23, percolator-lean main de94c8cc. 35 files (39,025 lines) and 12 `TypedCertified` leaves. None was changed or deleted.
 
 How this was made: by reading the sentences, no build. I looked whether a theorem with the sentence's name stands in the proofs folder of the branch, and that there is no `sorry`. I did NOT derive the old sentences from the new ones. For earlier replacements, reading alone missed losses, so before a file is deleted its owner should do that derivation (it exists for the six Core payments: `OldFromNew.lean`, four small differences in `HANDOVER-six-payments.md`).
@@ -9,22 +22,22 @@ For Core, "branch" means: proved for the new operation alone. That `Core.dispatc
 "Stops compiling" comes from the import graph of main: the file stands, directly or not, on a file that goes with that switch. It is an upper bound; sometimes moving one definition is enough.
 Lines are from the inventory (909de490). A file with several promises has the state of each.
 
-## 1. Incentives (switches today): one small sentence to accept
+## 1. Incentives (switches today): nothing missing any more
 
 | File | Lines | It promises | Speaks of | Stops compiling when these switch | New sentence | State | Old derived from new |
 |---|---:|---|---|---|---|---|---|
-| AbstractIncentivesSpecs | 1,467 | Rates and weights follow the timelock, an epoch is paid once and within its schedule, a claim is exact, vetoes work | Incentives | Vault, Insurance, Incentives, Governance, Oracles, Matchers | The 15 history sentences (ScheduleFixed, NoClaimTwice, ClaimsWithinPool, ClaimNeverShort, ...) and OnlyIf / Works / Effect of the 14 operations | branch incentives-swap | no. Known not to follow: "rate never above 10,000 in any history" (wwords) |
+| AbstractIncentivesSpecs | 1,467 | Rates and weights follow the timelock, an epoch is paid once and within its schedule, a claim is exact, vetoes work | Incentives | Vault, Insurance, Incentives, Governance, Oracles, Matchers | The 15 history sentences (ScheduleFixed, NoClaimTwice, ClaimsWithinPool, ClaimNeverShort, ...) and OnlyIf / Works / Effect of the 14 operations | branch incentives-swap | in work: `wip-wwords/Derive.lean` on the branch, not built yet. Lost and accepted: a, b, g |
 
 - The branch keeps this file with 41 of its 113 names; the other 72 are helpers about the old program. By reading, no other promise is lost.
-- **To accept:** "a rate is never above 10,000, in any history" is no sentence of its own any more, so by the rule of this list it is MISSING. What remains: `ApplyRate.Allowed` refuses a higher rate, `OpenPool.Allowed` refuses to open a pool at one, and `ClaimsWithinSchedule` (proved over histories) bounds what is paid out. I recommend to accept this.
+- "A rate is never above 10,000, in any history" is written and proved again on the branch (f2c996f9). It was the one sentence that was missing.
 - One rule changed: the grace window is replaced by "a pool stores its cap when it opens" (`PoolsKept`).
 
-## 2. What is MISSING (the part to decide)
+## 2. What was MISSING on 2026-12-23 at 15:50 (no. 1 is written since then)
 
 | # | Missing sentence | Protected files that say it today | Broken by | What exists instead | Owner |
 |---|---|---|---|---|---|
-| 1 | Creating a DEX: who may, which token is refused, the vault is new and empty, the DEX starts sane | AbstractSimpleSpecs, PromiseCoreCompiledBridge (start of every history) | Core | Nothing. The owner is wmain, who waits for w185's token-account entry in lean-svm | wmain |
-| 2 | Token-2022 collateral: dangerous extensions refused, exact amounts arrive (INVARIANTS row 25) | PromiseToken2022Trace, parts of AbstractSimpleSpecs and TypedCompanionFixes (reward) | Core | The user decided "Token-2022 later", so this promise ENDS for now. Its replacement "a DEX takes only classic SPL Token" is missing too and belongs into no. 1. For the reward it exists: `InitReward.MintsAreUsable` accepts only SPL Token (main) | ends (user); "only SPL Token" goes into 1 |
+| 1 | Creating a DEX: who may, which token is refused, the vault is new and empty, the DEX starts sane | AbstractSimpleSpecs, PromiseCoreCompiledBridge (start of every history) | Core | Text written on 2026-12-23 (`InitDexNew.lean`: who may, exactly this dex, an empty locked vault, stays sane), not proved | wmain |
+| 2 | Token-2022 collateral: dangerous extensions refused, exact amounts arrive (INVARIANTS row 25) | PromiseToken2022Trace, parts of AbstractSimpleSpecs and TypedCompanionFixes (reward) | Core | ENDS for now (section 0). Its replacement "a DEX takes only classic SPL Token" is part of the text of no. 1 (`Money`). For the reward it exists: `InitReward.MintsAreUsable` accepts only SPL Token (main) | ends (user); "only SPL Token" goes into 1 |
 | 3 | The LP's tokens really arrive in the wallet, through the real Core, when leaving a vault or a pool | PromiseVaultPayFwd, PromiseVaultDelayedExitFwd, PromiseInsBufWithdrawCpi, PromiseInsBufDelayedExitFwd | Vault, Insurance, and already Core | Both halves: the vault or pool asks Core for exactly the payout (written), Core pays exactly that (branch). Nobody has written the joined sentence | w272 (insurance), w271 (vault) |
 | 4 | Core's insurance and buffer fall only by their key or by bad debt, and so the LP share value never falls, in any history (row 18) | PromiseCoreMktInsLaw | Core, Insurance | `Headline.PaysOnlyItsOwn` speaks of all money of a market together, `BufferPaysOnlyPriceRisk` of the buffer (written). None speaks of the insurance alone or of the LP share over a history | w271 |
 | 5 | How many censored price updates a position survives at small move limits: 71 / 89 / 149 / 224 (row 8) | AbstractCensorshipBounds | Core | `Headline.MarginCoversMoves`: five updates at every allowed setting (branch). The long windows for small settings are not said | w271 |
@@ -36,9 +49,9 @@ Lines are from the inventory (909de490). A file with several promises has the st
 
 | File | Lines | It promises | Speaks of | Stops compiling when these switch | New sentence | State | Old derived from new |
 |---|---:|---|---|---|---|---|---|
-| AbstractSimpleSpecs | 3,515 | Create a DEX or a market, price key, start and end of a wind-down, close an account, name a matcher | Core | Core | DEX: none. Market: `CreateMarket.*`. Price: `Cranks.Price.*`. Wind-down: `Cranks.WindDown.*`, `Resolve.*`. Close and matcher: `OwnerOps.*` | DEX **MISSING**. Market: written, first part proved (core-op2). Price: written. Rest: branch | no. Does not follow: creating a DEX |
+| AbstractSimpleSpecs | 3,515 | Create a DEX or a market, price key, start and end of a wind-down, close an account, name a matcher | Core | Core | DEX: `InitDexNew.lean`. Market: `CreateMarket.*`. Price: `Cranks.Price.*`. Wind-down: `Cranks.WindDown.*`, `Resolve.*`. Close and matcher: `OwnerOps.*` | DEX: written. Market: written, first part proved (core-op2). Price: written. Rest: branch | no |
 | PromiseToken2022Trace | 557 | Token-2022 collateral is kept and moved exactly | Core | Core | None, see no. 2 | **MISSING**, ends by decision | does not follow, ends by decision |
-| PromiseCoreCompiledBridge | 839 | From the first DEX on every history stays solvent; who has to sign for each operation | Core | Core, Vault, Insurance, Governance, Oracles, Matchers | `Headline.StaysSane`, `Never.VaultFallsOnlyForSigners`, `RulesNeverChange` | written; the start of a DEX **MISSING** | no. Does not follow: the start of a DEX |
+| PromiseCoreCompiledBridge | 839 | From the first DEX on every history stays solvent; who has to sign for each operation | Core | Core, Vault, Insurance, Governance, Oracles, Matchers | `Headline.StaysSane`, `Never.VaultFallsOnlyForSigners`, `RulesNeverChange` | written; the start of a DEX: written | no |
 | PromiseCoreMktInsLaw | 435 | Insurance and buffer fall only by their key or bad debt; LP share value kept | Core, Insurance | Core, Insurance, Governance | Partly `Headline.PaysOnlyItsOwn`, `BufferPaysOnlyPriceRisk`, `LentInsuranceComesBack` | insurance alone and share value **MISSING**, rest written | no. Does not follow: insurance alone, share value |
 | AbstractCensorshipBounds | 299 | A margin survives K censored price updates; a cut side keeps its minimum | Core | Core, Oracles | `Headline.MarginCoversMoves`; `Positions.CutTooFar` | 5 updates: branch. Long windows **MISSING** | no. Does not follow: 71 / 89 / 149 / 224 |
 | PromiseVaultPayFwd | 10,247 | A vault LP gets exactly their part, also with open positions; the last burn returns the rent | Vault, Core, OracleAmm, Adapter | Core, Vault, Insurance, Oracles, Matchers | `Payout.PaysExactly`, `Works`; draft `Withdraw.PaysThroughCore`, `ReceiptCloses` | sums: main. New handler: written. Joined with Core **MISSING** | no. Does not follow: tokens arrive through the real Core |
@@ -100,10 +113,10 @@ Counted against main 0c6c67f6. Only size and digest in a leaf needs no answer.
 
 | Branch | Protected files that it changes | State |
 |---|---|---|
-| incentives-swap | AbstractIncentivesSpecs, leaf IncentivesModule | held for the user |
-| limit-277 (and propamm, which stands on it) | AbstractCompanionSuite, PromiseCompBackwardSafety, TypedCompanionFixes, TypedEwmaAndOcoSpecs, leaf LimitMatcher | held for the user |
-| w143-gov-vote | AbstractGovernanceSpecs, leaf GovernanceModule | held for the user |
-| w272-close, w272-pool | PromiseInsBufDelayedExitFwd, PromiseInsBufWithdrawCpi, leaf InsuranceModule | held for the user |
+| incentives-swap | AbstractIncentivesSpecs, leaf IncentivesModule | allowed (section 0), lands after its derivation |
+| limit-277 (and propamm, which stands on it) | AbstractCompanionSuite, PromiseCompBackwardSafety, TypedCompanionFixes, TypedEwmaAndOcoSpecs, leaf LimitMatcher | allowed (section 0), lands after its derivation |
+| w143-gov-vote | AbstractGovernanceSpecs, leaf GovernanceModule | allowed (section 0), lands after its derivation |
+| w272-close, w272-pool | PromiseInsBufDelayedExitFwd, PromiseInsBufWithdrawCpi, leaf InsuranceModule | allowed (section 0), lands after its derivation |
 | port-oracles-ewma | TypedEwmaAndOcoSpecs: `CrankStepBounded` gets the extra condition "the market has a price" (commit 5d4e2384). The leaf: size and digest | held; wrepro closes the lost case |
 | wrip-ops-on-core (origin/core-landing-wrip) | TypedChainComposition: closing a market (26) becomes a live operation, 19 and 22 point to the new handlers (commit d40a4021) | wrip takes the file back to main's state |
 | ewma-scale | leaf EwmaOracle, size and digest | landed, 0c6c67f6 |
