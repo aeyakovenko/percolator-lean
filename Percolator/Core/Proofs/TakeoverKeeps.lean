@@ -16,6 +16,7 @@ open Percolator.Core.Impl.TradeFill
 open Percolator.Core.Proofs.TradeDone (termsOf bookOf marketWith read purseOf one_record)
 open Percolator.Core.Proofs.TradeReduces (asTrader)
 open Percolator.Core.Proofs.TradeEffects (Sound heldOf)
+open Percolator.Core.Proofs.TakeoverSteps (Input Output Between Steps)
 
 /-- The two parties are portfolios of the dex, and they differ. -/
 theorem Done.parties {h : Hit} (done : Done h) {p : Pubkey} (is : p = h.loser ∨ p = h.taker) :
@@ -243,29 +244,48 @@ theorem kept_hand {t u : Impl.TradeStep.Terms} {qty held lockX lockY : UInt64} {
   exact kept_of run free.1 so (quiet _ x y _ _ nx ny) (quiet _ y x _ _ ny nx) over
 
 /-- **The takeover leaves its market's contracts, money, premium average and fees.** -/
-theorem market_kept {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {m' : Book} {a b : Position}
-    {ta tb : Tally} {x' y' : Position} {p' q' : Purse} {held qty fee : UInt64}
-    (f : Filled h m' a b ta tb x' y' p' q' held qty fee) : MarketKept (bookOf h.m) m' := by
-  have so := sound done sane fee
+theorem side_pure (m : Book) (x : Position) :
+    (TakeoverPiece.sideAt m x).units = (if x.long = 0 then m.short else m.long).units ∧
+      (TakeoverPiece.sideAt m x).contracts = (if x.long = 0 then m.short else m.long).contracts := by
+  unfold TakeoverPiece.sideAt
+  by_cases c : x.long = 0 <;> simp [c]
+
+theorem input_side (i : Input) :
+    i.side.units = (if i.x.long = 0 then i.m.short else i.m.long).units ∧
+      i.side.contracts = (if i.x.long = 0 then i.m.short else i.m.long).contracts :=
+  side_pure i.m i.x
+
+theorem side_of (h : Hit) (gains other : UInt64) :
+    (h.input gains other).side.units = (if h.x.long = 0 then (bookOf h.m).short else (bookOf h.m).long).units ∧
+      (h.input gains other).side.contracts =
+        (if h.x.long = 0 then (bookOf h.m).short else (bookOf h.m).long).contracts :=
+  input_side (h.input gains other)
+
+theorem market_kept {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {gains other : UInt64}
+    {o : Output} {b : Between} (f : Filled h gains other o b) : MarketKept (bookOf h.m) o.m := by
+  have so := sound done sane b.fee
   have nl := numbers_of done sane (.inl rfl)
   have nt := numbers_of done sane (.inr rfl)
-  have le : qty.toNat ≤ held.toNat := by
-    obtain ⟨_, need, -, h4, h5, -⟩ := f.numbers
-    refine Nat.le_trans (TakeoverPiece.taken_ok h5).1 ?_
-    rcases TakeoverPiece.needed_ok h4 with rfl | ⟨_, -, -, -, c⟩ <;> omega
-  have worth_ := TradeFill.worth_ok f.worth_
-  have side : (⟨0, pick h.x.long (bookOf h.m).long.contracts (bookOf h.m).short.contracts,
-      pick h.x.long (bookOf h.m).long.units (bookOf h.m).short.units⟩ : Impl.Settle.Side).units =
+  have le : b.qty.toNat ≤ b.held.toNat := by
+    rw [(TakeoverPiece.taken_ok f.steps.qty).1]
+    refine Nat.le_trans (Nat.min_le_right _ _) ?_
+    rcases TakeoverPiece.needed_ok f.steps.need with e | ⟨_, -, -, -, c⟩
+    · rw [e]
+      exact Nat.le_refl _
+    · omega
+  have worth_ := TradeFill.worth_ok f.steps.held.1
+  have side : (h.input gains other).side.units =
         (if h.x.long = 0 then (bookOf h.m).short else (bookOf h.m).long).units ∧
-      (⟨0, pick h.x.long (bookOf h.m).long.contracts (bookOf h.m).short.contracts,
-      pick h.x.long (bookOf h.m).long.units (bookOf h.m).short.units⟩ : Impl.Settle.Side).contracts =
+      (h.input gains other).side.contracts =
         (if h.x.long = 0 then (bookOf h.m).short else (bookOf h.m).long).contracts := by
-    simp only [TradeFill.pick_eq]
-    split <;> exact ⟨rfl, rfl⟩
+    exact side_of h gains other
   rw [side.1, side.2] at worth_
-  have some := f.some
-  have sides := f.sides
+  have some : 0 < b.held := f.steps.held.2
+  have sides : (h.x.long = 0 ∨ h.y.short = 0) ∧ (h.x.short = 0 ∨ h.y.long = 0) := f.steps.sameSide
   have run := f.run
+  generalize b.fee = fee at so run
+  generalize b.qty = qty at le run
+  generalize b.held = held at le worth_ some
   have eb : h.start fee h.buyer = if h.x.long = 0 then { h.x with lock := h.x.lock - fee }
       else { h.y with lock := h.y.lock } := by
     unfold Hit.buyer Hit.start
@@ -283,8 +303,11 @@ theorem market_kept {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
 
 /-- So the market keeps everything but the units of its sides and the count of open positions. -/
 theorem marketWith_kept {r : Rec.Market} {b : Book} (kept : MarketKept (bookOf r) b) :
-    marketWith r b = { r with rawBasisLong := b.long.units, rawBasisShort := b.short.units,
-      activeLegs := b.openLegs } := by
+    marketWith r b =
+      { r with
+        rawBasisLong := b.long.units
+        rawBasisShort := b.short.units
+        activeLegs := b.openLegs } := by
   unfold marketWith
   rw [kept.long, kept.short, kept.pool, kept.premium, kept.fees]
   rfl
