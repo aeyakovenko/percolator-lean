@@ -373,3 +373,13 @@ import Percolator.Core.Proofs.TradeKeeps
 import Percolator.Core.Proofs.TradeSentence11
 import Percolator.Core.Proofs.TradeSentence9
 import Percolator.Verify.HygieneCheck
+import Percolator.Core.Proofs.TakeoverAllowed
+import Percolator.Core.Proofs.TakeoverAlways
+import Percolator.Core.Proofs.TakeoverHand
+import Percolator.Core.Proofs.TakeoverMoney
+import Percolator.Core.Proofs.TakeoverNumbers
+import Percolator.Core.Proofs.TakeoverOpened
+import Percolator.Core.Proofs.TakeoverRecords
+import Percolator.Core.Proofs.TakeoverSeen
+import Percolator.Core.Proofs.TakeoverSentences
+import Percolator.Core.Proofs.TakeoverTaker
