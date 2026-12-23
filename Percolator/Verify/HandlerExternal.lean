@@ -1,5 +1,6 @@
 import LeanSVM.Verify.DslCreateRecordChain
 import LeanSVM.Verify.TransactionHandler
+import LeanSVM.Verify.TransactionHandlerPda
 import Percolator.Verify.Promise6ProgRg
 
 /-!
@@ -91,6 +92,36 @@ theorem coreRely_of_handler {k n : Nat} {len : UInt64} {α β : Type} (h : UInt6
     Handler.ran_no_call h safe bound quiet (st := serializeTxWithCpi c ms sg ix pid hCpi) bounds rfl rfl rfl rfl run
       fits
   exact coreRely_of_external notCore (external_of_wrote wrote notSystem notSpl live _ _ _)
+
+/-- The same for a handler behind an address check that takes exactly `n` accounts. -/
+theorem coreRely_of_exactly_pda {k n : Nat} {len : UInt64} {α β : Type} {check : DslPdaExt.PdaGate (Fin n)}
+    (h : DslPdaExt.PdaSigner (Fin n) → UInt64 → Handler k (Fin n) len α β) {owned : check.seeds.prog = .program}
+    (safe : ∀ signer, (h signer c.slot).toUpdateN.Safe) (bound : ∀ signer, (h signer c.slot).toUpdateN.Bounded)
+    {dupErr tooMany : UInt64} (quiet : ∀ signer v new p, (h signer c.slot).after v c.slot new p = Pure.pure ())
+    {w : TypedWorld} {hCpi : VerifyCpiHandler} (notCore : pid ≠ w.progId) (notSystem : pid ≠ Pubkey.zero)
+    (notSpl : pid ≠ splTokenProgId) (bounds : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms)
+    (fits : n < 2 ^ 64 := by decide) :
+    CoreRely w c (executeChainTxnWithCpi c pid (exactly n (Handler.entryPda check h dupErr owned) tooMany) ms sg ix
+      hCpi) := by
+  refine executeChainTxnWithCpi_preserves (coreRely_of_accts_eq rfl) fun post run => ?_
+  have run : exactly n (Handler.entryPda check h dupErr owned) tooMany ACC_MEM_LO
+      (serializeTxWithCpi c ms sg ix pid hCpi) = .ok () post := run
+  rw [exactly_run (st := serializeTxWithCpi c ms sg ix pid hCpi) (pid := pid) bounds rfl fits] at run
+  split at run
+  · cases run
+  split at run
+  · cases run
+  have ran := Handler.ran_pda_from h safe bound (st := serializeTxWithCpi c ms sg ix pid hCpi) bounds rfl rfl rfl rfl
+    run fits
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, wrote, stepped, agree, _⟩ := ran
+  rw [quiet] at stepped
+  cases stepped
+  have wrote : Wrote c _ pid _ := ⟨wrote.owned, fun p listed a get => (agree _).trans (wrote.written p listed a get),
+    fun q a get out => (agree _).trans (wrote.kept q a get out), fun q out => ?_, wrote.slot⟩
+  · exact coreRely_of_external notCore (external_of_wrote wrote notSystem notSpl live _ _ _)
+  refine Eq.trans ?_ (wrote.others q out)
+  unfold Chain.acctOrEmpty
+  rw [agree q]
 
 end Percolator.Verify.HandlerExternal
 

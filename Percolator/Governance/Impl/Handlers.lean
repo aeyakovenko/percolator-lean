@@ -193,9 +193,8 @@ def ProposalVetoedContract (pid realm : Pubkey) (a : ChainAcct) : Prop :=
 
 /-! ### 6. Canonical Account-Meta & Instruction-Data Builders -/
 
-def initRealmMetas (realm mint vault : Pubkey) (tokProg : Pubkey := splTokenProgId) :
-    List TxAccMeta :=
-  [⟨realm, true⟩, ⟨mint, false⟩, ⟨vault, false⟩, ⟨tokProg, false⟩]
+def initRealmMetas (realm mint vault authority : Pubkey) : List TxAccMeta :=
+  [⟨realm, true⟩, ⟨mint, false⟩, ⟨vault, false⟩, ⟨authority, false⟩]
 
 def initRealmIx (period : UInt64) : ByteArray :=
   ByteArray.mk (#[(0 : UInt8)] ++ LeanSVM.Svm.WitnessKit.u64ToLeBytes period)

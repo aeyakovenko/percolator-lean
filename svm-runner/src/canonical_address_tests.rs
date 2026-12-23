@@ -107,7 +107,7 @@ impl World {
             AccountMeta::new(realm.pubkey(), true),
             AccountMeta::new_readonly(mint, false),
             AccountMeta::new_readonly(vault, false),
-            AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+            AccountMeta::new_readonly(escrow_auth, false),
         ]), &payer, &[&payer, &realm]);
 
         // LockVoteCoins

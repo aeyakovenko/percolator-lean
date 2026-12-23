@@ -6,7 +6,9 @@ const PROP_VOTING_END: usize = 120;
 const ESCROW_AMOUNT: usize = 72;
 const TOKEN_AMOUNT: usize = 64;
 
+const PDA_MISMATCH: u32 = 708;
 const BAD_PARAMS: u32 = 709;
+const VAULT_MISMATCH: u32 = 710;
 const NOT_OWNER: u32 = 711;
 const STILL_LOCKED: u32 = 712;
 const INSUFFICIENT: u32 = 713;
@@ -81,4 +83,49 @@ fn a_proposal_of_an_unknown_kind_is_refused() {
         let ix = w.proposal_ix(prop.pubkey(), kind);
         send_ok(&mut w.svm, ix, &payer, &[&payer, &prop]);
     }
+}
+
+/// A realm takes only a vault whose coins this program alone can move, and exactly the four accounts it names.
+#[test]
+fn a_realm_takes_only_a_vault_of_its_own() {
+    let mut w = World::new();
+    let realm = create_prog_acc_kp(&mut w.svm, &w.gov, REALM_SIZE);
+    let (authority, _) = Address::find_program_address(&[b"govv", realm.pubkey().as_ref()], &w.gov);
+    let (other_authority, _) = Address::find_program_address(&[b"govv", w.realm.as_ref()], &w.gov);
+    let vault = create_tok_acc(&mut w.svm, &w.mint, &authority, 7);
+    let (gov, mint) = (w.gov, w.mint);
+    let init = |vault: Address, authority: Address, period: u64| {
+        let mut data = vec![0u8];
+        data.extend_from_slice(&period.to_le_bytes());
+        Instruction::new_with_bytes(gov, &data, vec![
+            AccountMeta::new(realm.pubkey(), true),
+            AccountMeta::new_readonly(mint, false),
+            AccountMeta::new_readonly(vault, false),
+            AccountMeta::new_readonly(authority, false),
+        ])
+    };
+
+    // One field of the vault is wrong at a time: a delegate, wrapped SOL, a close authority.
+    for (offset, label) in [(72, "delegate"), (109, "wrapped SOL"), (129, "close authority")] {
+        let bad = create_tok_acc(&mut w.svm, &mint, &authority, 0);
+        let mut account = w.svm.get_account(&bad).unwrap();
+        account.data[offset] = 1;
+        w.svm.set_account(bad, account).unwrap();
+        w.rejects(init(bad, authority, 100), &realm, VAULT_MISMATCH, label);
+    }
+    let foreign = create_tok_acc(&mut w.svm, &mint, &Keypair::new().pubkey(), 0);
+    w.rejects(init(foreign, authority, 100), &realm, VAULT_MISMATCH, "vault of somebody else");
+    let of_other = create_tok_acc(&mut w.svm, &mint, &other_authority, 0);
+    w.rejects(init(of_other, other_authority, 100), &realm, PDA_MISMATCH, "vault authority of another realm");
+    w.rejects(init(vault, authority, 0), &realm, BAD_PARAMS, "no voting period");
+
+    let mut five = init(vault, authority, 100);
+    five.accounts.push(AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false));
+    let payer = w.payer.insecure_clone();
+    let error = send_ixs_try(&mut w.svm, &[five], &payer, &[&payer, &realm]).expect_err("five accounts");
+    assert!(error.contains("InvalidArgument"), "five accounts: {error}");
+
+    // Coins that are already in the vault do no harm.
+    w.accepts(init(vault, authority, 100), &realm);
+    assert_eq!(w.svm.get_account(&realm.pubkey()).unwrap().data[REALM_VAULT..REALM_VAULT + 32], vault.to_bytes());
 }

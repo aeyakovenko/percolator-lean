@@ -1,4 +1,5 @@
 import Percolator.Governance.Audit.Lock
+import Percolator.Governance.Audit.OpenRealm
 import Percolator.Governance.Audit.Propose
 import Percolator.Governance.Impl.Handlers
 import Percolator.GovernanceModule
@@ -191,7 +192,7 @@ def EscrowBytesOnlyOwnerOrVoteLockNV : Prop :=
 
 def EscrowGenesisAndPreservationNV : Prop :=
   ∃ c0 c1 pid realm mint vault escAuth prop,
-    let ms0 := [⟨realm, true⟩, ⟨mint, false⟩, ⟨vault, false⟩, ⟨splTokenProgId, false⟩]
+    let ms0 := [⟨realm, true⟩, ⟨mint, false⟩, ⟨vault, false⟩, ⟨escAuth, false⟩]
     let ix0 := ByteArray.mk ((0 : UInt8) :: u64ToLeBytes 50).toArray
     let ms5 := finalizeProposalMetas prop realm mint
     GovTxBounds c0 ms0 [realm] ix0 ∧ govOk c0 pid ms0 [realm] ix0 = true ∧
@@ -211,6 +212,7 @@ def EscrowGenesisAndPreservationNV : Prop :=
   GovernanceRejectsUnknownOpcode ∧ GovernanceRejectsUnknownOpcodeNV ∧
   EscrowBytesOnlyOwnerOrVoteLock ∧ EscrowBytesOnlyOwnerOrVoteLockNV ∧
   EscrowGenesisAndPreservation ∧ EscrowGenesisAndPreservationNV ∧
+  OpenRealmPromises ∧ OpenRealmPromisesNV ∧
   LockPromises ∧ LockPromisesNV ∧
   ProposePromises ∧ ProposePromisesNV
 

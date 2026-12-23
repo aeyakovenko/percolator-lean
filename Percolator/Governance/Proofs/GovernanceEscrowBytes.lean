@@ -2,7 +2,8 @@ import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Governance.Audit.Governance
 import Percolator.Governance.Proofs.Governance
 import Percolator.Governance.Proofs.OldLockFacts
-import Percolator.Governance.Proofs.GovernanceOpsInitCreate
+import Percolator.Governance.Proofs.OldRealmFacts
+import Percolator.Governance.Proofs.GovernanceHelpers
 import Percolator.Governance.Proofs.GovernanceOp4CastVote
 import Percolator.Governance.Proofs.GovernanceOp6Alloc
 import Percolator.Governance.Proofs.GovernanceOpsClose
@@ -280,16 +281,7 @@ theorem dispatch_min_accts_core {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     have hTag := dispatch_eq_of_tag (pid := pid) hB.1 hPos
     rw [hTag] at hDisp
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · intro hOp
-      rw [hOp] at hDisp
-      rw [handleInitGovRealm_eq] at hDisp
-      obtain ⟨⟨n, a, i, p⟩, s1, hP, hT⟩ := (bind_ok_iff ..).mp hDisp
-      obtain ⟨hN, hS1⟩ := parseIxOnly_eq_sPre hB.1 hP
-      dsimp only at hN hT
-      rw [hN, hS1] at hT
-      obtain ⟨_, _, hReq, _⟩ := (bind_ok_iff ..).mp hT
-      exact min_accts_of_req hB.1 (k := 4) (by decide)
-        (fun h => of_decide_eq_true (Bool.and_eq_true .. |>.mp h).1) hReq
+    · exact openRealm_min hB.1 hPos hOk
     · exact lock_min hB.1 hOk
     · exact unlock_min hB.1 hOk
     · exact propose_min hB.1 hOk

@@ -16,7 +16,7 @@ PROGRAMS = {
     'Incentives': 'IncentivesModule', 'Vault': 'PercolatorVault', 'Reward': 'RewardModule',
     'OracleAdapter': 'OracleAdapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'Matcher',
     'OracleAmm': 'OracleAmmMatcher', 'LimitMatcher': 'LimitMatcher'}
-ENTRY = re.compile(r'\bdsl_entry\b|\.entry(?:Timed)?\b')
+ENTRY = re.compile(r'\bdsl_entry\b|\.entry(?:Timed|Pda)?\b')
 BY_HAND = re.compile(r'nextCursor|parseStrict|[uU]npack|Cursor\.fixed|requireNonDup|\bstoreU\d+|\.set_')
 START = re.compile(r'^(?:@\[[^\]]*\]\s*)?(?:private |noncomputable )*(?:def|abbrev|theorem|structure|namespace|end|open'
                    r'|instance|inductive|section|set_option|svm_\w+)\b[ \t]*(\S*)', re.M)

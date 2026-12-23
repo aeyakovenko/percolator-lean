@@ -394,8 +394,8 @@ theorem gov_genesis_nonempty : ∃ c0 pid realm mint vault tok sg ix,
     (govContract pid realm vault (c0.acctOrEmpty vault).splOwner).Genesis (runGov c0 pid ms sg ix) := by
   obtain ⟨c0, _, pid, realm, mint, vault, auth, _, hB, ok, hr, hv, hn, hAuth, hz, _⟩ :=
     escrowGenesisAndPreservationNV_proved
-  refine ⟨c0, pid, realm, ⟨mint, false⟩, vault, ⟨splTokenProgId, false⟩, [realm], _, ok, c0,
-    ⟨mint, false⟩, ⟨splTokenProgId, false⟩, [], [realm], _, hB, ?_, ?_, ok, hr, hv, hn, hz, rfl, rfl⟩
+  refine ⟨c0, pid, realm, ⟨mint, false⟩, vault, ⟨auth, false⟩, [realm], _, ok, c0,
+    ⟨mint, false⟩, ⟨auth, false⟩, [], [realm], _, hB, ?_, ?_, ok, hr, hv, hn, hz, rfl, rfl⟩
   · exact Nat.succ_pos _
   · rfl
 

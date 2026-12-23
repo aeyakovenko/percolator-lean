@@ -3,7 +3,7 @@
   footprints and direct `CoreRely` discharge (ZERO `CoreRely` premise, #220 Stage 2 / #176 M10).
 -/
 import Percolator.Governance.Proofs.GovDslEq
-import Percolator.Governance.Proofs.Propose
+import Percolator.Governance.Proofs.OpenRealm
 import Percolator.Verify.HandlerExternal
 import Percolator.Verify.Promise6ProgCompanionKit
 import LeanSVM.Verify.Footprint
@@ -211,23 +211,6 @@ private theorem checkTokenProg_act {W : Ptr → Prop} {tok : AccountView} :
   subst hpost
   exact ActPost.refl W 0 t
 
-private theorem checkSplMint_act {W : Ptr → Prop} {mint tok : AccountView} :
-    ActFrame W 0 (Percolator.GovernanceModule.checkSplMint mint tok) := by
-  intro s r t _ h
-  unfold Percolator.GovernanceModule.checkSplMint AccountView.requireNonDup at h
-  svm_symexec h
-  subst hpost
-  exact ActPost.refl W 0 t
-
-private theorem checkSplAccount_act {W : Ptr → Prop} {acc tok mint owner : Ptr} :
-    ActFrame W 0 (Percolator.GovernanceModule.checkSplAccount acc tok mint owner) := by
-  intro s r t _ h
-  unfold Percolator.GovernanceModule.checkSplAccount Percolator.GovernanceModule.checkUserSplAccount
-    AccountView.requireNonDup at h
-  svm_symexec h
-  subst hpost
-  exact ActPost.refl W 0 t
-
 private theorem own_of_act_c {k : Nat} {input : Ptr} {accs : List SerializedAccSpec} {ixLen : UInt64}
     {m : SolanaM Unit} {s t : SvmState} {i : Nat} {sz : UInt64}
     (hi : i < accs.length) (nd : (accs[i]'hi).isDup = false)
@@ -344,47 +327,14 @@ private theorem act3_cp_3 {p1 p2 p3 : Ptr} {n1 n2 n3 : Nat} {o src : UInt64} (hl
 
 /-! ## 2. `GovernanceModule` pure op footprints & `CoreRely` (Ops 0, 3, 4) -/
 
-theorem gov_op0_foot : HandlerFoot 128 Percolator.GovernanceModule.handleInitGovRealm := by
-  intro input accs ixLen s t hv hr h
-  rw [Percolator.GovernanceModule.handleInitGovRealm_eq] at h
-  obtain ⟨⟨n, realm, ix, pid⟩, s1, hp, h1⟩ := (bind_ok_iff ..).mp h
-  have hS1 := PureM.parseIxOnly _ _ _ _ hp
-  subst hS1
-  obtain ⟨_, s2, hReq, h2⟩ := (bind_ok_iff ..).mp h1
-  obtain ⟨hReqB, hS2⟩ := (require_ok_iff ..).mp hReq
-  rw [hS2] at h2
-  have hGe4 : 4 ≤ n.toNat := by
-    have h4 := (Bool.and_eq_true ..).mp hReqB |>.1
-    have : (4 : UInt64).toNat = 4 := rfl
-    have := UInt64.le_iff_toNat_le.mp (by simpa only [ge_iff_le, decide_eq_true_eq] using h4)
-    omega
-  obtain ⟨mint, s3, hNx1, h3⟩ := (bind_ok_iff ..).mp h2
-  rw [PureM.nextCursor _ _ _ _ hNx1] at h3
-  obtain ⟨vault, s4, hNx2, h4⟩ := (bind_ok_iff ..).mp h3
-  rw [PureM.nextCursor _ _ _ _ hNx2] at h4
-  obtain ⟨tok, s5, hNx3, h5⟩ := (bind_ok_iff ..).mp h4
-  rw [PureM.nextCursor _ _ _ _ hNx3] at h5
-  obtain ⟨_, s6, hRec, h6⟩ := (bind_ok_iff ..).mp h5
-  obtain ⟨hS6, hNd0, hOwn0, hSz0⟩ := checkRec_props hRec
-  rw [hS6] at h6
-  obtain ⟨hlen, e0, ep, nd0⟩ := slot0_of_ge hv hp hGe4 hNd0
-  subst e0 ep
-  refine own_of_act_c (k := 128) (by omega) (nd0 (by omega)) hOwn0 hSz0 (by omega) h6 ?_
-  unfold Percolator.GovernanceModule.GovRealm.set_magic Percolator.GovernanceModule.GovRealm.set_version
-    Percolator.GovernanceModule.GovRealm.set_escAuthBump Percolator.GovernanceModule.GovRealm.copy_mint
-    Percolator.GovernanceModule.GovRealm.set_votingPeriodSlots
-    Percolator.GovernanceModule.GovRealm.set_nextProposalId
-    Percolator.GovernanceModule.GovRealm.copy_escrowVault
-  apply ActFrame.start
-  case h => foot_go [derivePda_act, checkTokenProg_act, checkSplMint_act, checkSplAccount_act]
-  case hk => decide
-
 theorem gov_op0_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
     (hNe : pid ≠ w.progId) (hSys : pid ≠ Pubkey.zero) (hSpl : pid ≠ splTokenProgId)
     (hB : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
     CoreRely w c (executeChainTxnWithCpi c pid Percolator.GovernanceModule.handleInitGovRealm ms sg ix hCpi) :=
-  coreRely_of_foot gov_op0_foot (by decide) hNe hSys hSpl hB live
+  Percolator.Governance.Proofs.OpenRealm.row_eq ▸ HandlerExternal.coreRely_of_exactly_pda
+    Percolator.GovernanceModule.OpenRealm.handler (fun _ => Percolator.Governance.Proofs.OpenRealm.safe _ _)
+    (fun _ => Percolator.Governance.Proofs.OpenRealm.bounded _ _) (fun _ _ _ _ => rfl) hNe hSys hSpl hB live
 
 /-- Op 3 is a declared handler without a call. -/
 theorem gov_op3_coreRely {w : TypedWorld} {pid : Pubkey} {c : Chain} {ms : List TxAccMeta}

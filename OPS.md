@@ -59,7 +59,7 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Insurance 4 | RequestWithdraw | yes | - | 6efaae3e | all |
 | Insurance 5 | CancelWithdraw | yes | - | 6efaae3e | all |
 | Insurance 6 | Forfeit | yes | - | 6efaae3e | all |
-| Governance 0 | InitGovRealm | no | - | before | only the escrow ledger |
+| Governance 0 | InitGovRealm | yes | - | not yet | all |
 | Governance 1 | LockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 2 | UnlockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 3 | CreateProposal | yes | - | 56ffa7fc | all |

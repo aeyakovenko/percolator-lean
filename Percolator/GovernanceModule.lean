@@ -9,8 +9,8 @@
   finalized `GovProposal` account read-only and never call into this program.
 
   Instructions (first instruction byte):
-    0 `InitGovRealm`      birth-freezes `mint` (no freeze authority), the single `escrowVault`,
-                          `votingPeriodSlots > 0` and the canonical escrow authority bump
+    0 `InitGovRealm`      opens a realm: a `mint` without freeze authority, the single `escrowVault` that only this
+                          program can move coins out of, and `votingPeriodSlots > 0`
     1 `LockVoteCoins`     voter-signed `TransferChecked` into the escrow vault, credits an owner-bound `VoteEscrow`
     2 `UnlockVoteCoins`   `escrow.owner`-signed exit once `nowSlot >= escrow.unlockSlot` (PDA-signed transfer out of
                           the pinned vault into any distinct initialized token account of the realm mint)
@@ -37,6 +37,7 @@ import LeanSVM.Token2022
 import Percolator.Governance.Impl.GovDsl
 import Percolator.Governance.Impl.Handlers
 import Percolator.Governance.Impl.Lock
+import Percolator.Governance.Impl.OpenRealm
 import Percolator.Governance.Impl.Propose
 import LeanSVM.Verify.CheckedDispatch
 
@@ -130,7 +131,8 @@ def allocTail (payer acc sysProg : AccountView) (progId : Ptr) (size lamports : 
   Token2022.systemAssignWithSeeds sysProg acc progId (buf + 8) 4
 
 /-- A classic SPL mint: owned by the pinned token program, `82` bytes, initialized, and with
-    `freeze_authority == None`, so no token account of this mint can ever be frozen. -/
+    `freeze_authority == None`, so no token account of this mint can ever be frozen.
+    `IncentivesModule` uses this. -/
 def checkSplMint (mint tokProg : AccountView) : SolanaM Unit := do
   AccountView.requireNonDup mint GErr.aliased
   SolanaM.require (← pubkeyEq (AccountView.ownerPtr mint) (AccountView.keyPtr tokProg)) GErr.mintMismatch
@@ -138,56 +140,13 @@ def checkSplMint (mint tokProg : AccountView) : SolanaM Unit := do
   SolanaM.require ((← loadU8 (AccountView.dataPtr mint) 45) == 1) GErr.mintMismatch
   SolanaM.require ((← loadU32 (AccountView.dataPtr mint) 46) == 0) GErr.mintMismatch
 
-/-- An initialized classic SPL token account of `mintKey`: owned by the pinned token program, `165` bytes,
-    `state == Initialized`. Delegate and close authority are not inspected: this is the check for a voter's
-    destination token account, which the voter controls and chooses. -/
-def checkUserSplAccount (tok tokProg : AccountView) (mintKey : Ptr) : SolanaM Unit := do
-  AccountView.requireNonDup tok GErr.aliased
-  SolanaM.require (← pubkeyEq (AccountView.ownerPtr tok) (AccountView.keyPtr tokProg)) GErr.vaultMismatch
-  SolanaM.require ((← AccountView.dataLen tok) == 165) GErr.vaultMismatch
-  let tData := AccountView.dataPtr tok
-  SolanaM.require (← pubkeyEq tData mintKey) GErr.vaultMismatch
-  SolanaM.require ((← loadU8 tData 108) == 1) GErr.vaultMismatch
-
-/-- The strict check for the escrow vault: `checkUserSplAccount`, and in addition the token owner is `ownerKey`
-    and the account has no delegate and no close authority. -/
-def checkSplAccount (tok tokProg : AccountView) (mintKey ownerKey : Ptr) : SolanaM Unit := do
-  checkUserSplAccount tok tokProg mintKey
-  let tData := AccountView.dataPtr tok
-  SolanaM.require (← pubkeyEq (tData + 32) ownerKey) GErr.vaultMismatch
-  SolanaM.require ((← loadU32 tData 72) == 0) GErr.vaultMismatch
-  SolanaM.require ((← loadU32 tData 129) == 0) GErr.vaultMismatch
-
 /-! ### Handlers -/
 
-/-- Op 0 (`InitGovRealm`). Accounts: `realm` (signer, writable, fresh), `mint`, `escrowVault`, `tokProg`.
-    Data: `[0, votingPeriodSlots : u64]`. Pins `escrowVault.key` in the realm. -/
-def handleInitGovRealm (input : Ptr) : SolanaM Unit := do
-  let (n, realm, ix, progId) ← parseIxOnly input
-  SolanaM.require (n >= 4 && ix.len >= 9) Err.invalidInstructionData
-  let mint ← AccountView.nextCursor realm
-  let vault ← AccountView.nextCursor mint
-  let tokProg ← AccountView.nextCursor vault
-  let cur := Dsl.initCursor realm mint vault tokProg ix progId
-  AccountView.requireNonDup realm GErr.aliased
-  Dsl.initRealmQ.run cur
-  AccountView.requireNonDup tokProg GErr.aliased
-  checkTokenProg tokProg
-  AccountView.requireNonDup mint GErr.aliased
-  let period ← Dsl.initMintPeriodQ.run cur
-  let buf ← derivePda TAG_GOV_ESCROW (AccountView.keyPtr realm) (AccountView.keyPtr realm) 0 progId
-  AccountView.requireNonDup vault GErr.aliased
-  (Dsl.userSplAccountQ .vault .tokProg .mint : Query Dsl.InitSlot 9 Unit).run cur
-  SolanaM.require (← pubkeyEq (AccountView.dataPtr vault + 32) (buf + 72)) GErr.vaultMismatch
-  (Dsl.splVaultNoAuthQ .vault : Query Dsl.InitSlot 9 Unit).run cur
-  let bump ← loadU8 buf 4
-  let rData := AccountView.dataPtr realm
-  GovRealm.set_magic rData GOV_REALM_MAGIC
-  GovRealm.set_version rData 1
-  GovRealm.set_escAuthBump rData bump
-  GovRealm.copy_mint rData (AccountView.keyPtr mint)
-  (Dsl.initRealmWrites period).emit rData (pure ())
-  GovRealm.copy_escrowVault rData (AccountView.keyPtr vault)
+/-- Op 0 (`InitGovRealm`), see `OpenRealm.handler`. -/
+def handleInitGovRealm (input : Ptr) : SolanaM Unit :=
+  unroll_entry (CheckedDispatch.exactly OpenRealm.count
+    (fun i => Handler.entryPda OpenRealm.vaultAuthority OpenRealm.handler GErr.aliased (input := i))
+    Err.invalidArgument input)
 
 /-- Op 1 (`LockVoteCoins`), see `lockHandler`. -/
 def handleLockVoteCoins (input : Ptr) : SolanaM Unit := do

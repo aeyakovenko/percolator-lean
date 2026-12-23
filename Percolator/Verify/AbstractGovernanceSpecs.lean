@@ -1,5 +1,6 @@
 import Percolator.Governance.Proofs.GovDslEq
 import Percolator.Governance.Proofs.LockWorks
+import Percolator.Governance.Proofs.OpenRealm
 import Percolator.Governance.Proofs.Propose
 import LeanSVM.Verify.AgaveAuto
 import LeanSVM.Verify.DispatchAuto
@@ -10,8 +11,9 @@ open LeanSVM LeanSVM.Input LeanSVM.CPI LeanSVM.Verify LeanSVM.Verify.DoStep Lean
 open Percolator Percolator.GovernanceModule
 namespace Percolator.Verify.AbstractGovernanceSpecs
 open Percolator.Governance.Proofs (Lock.lockCountsEveryCoin Lock.unlockPaysTheOwner Lock.unlockWorks
-  Propose.proposalIsAsAsked)
-open Percolator.Governance.Audit (LockCountsEveryCoin UnlockPaysTheOwner ProposalIsAsAsked)
+  OpenRealm.whoCan OpenRealm.effect Propose.proposalIsAsAsked)
+open Percolator.Governance.Audit (LockCountsEveryCoin UnlockPaysTheOwner ProposalIsAsAsked OpenRealm.WhoCan
+  OpenRealm.Effect)
 /-! ## 4. Record allocation: System-program calls only -/
 /-- One System-program call: the trace grows by one invocation whose program key is `sysProg.key`. -/
 abbrev SystemCall (sysProg : AccountView) (spent : Nat) (s t : SvmState) : Prop :=
@@ -755,33 +757,6 @@ theorem gov_castVote_no_double_vote_and_locks_past_end (input : Ptr) (s s' : Svm
   exact ⟨by svm_struct_update, (congrArg UInt64.toNat (by svm_struct_update)).trans (maxU64_toNat ..),
     by svm_struct_update, by svm_struct_update,
     (congrArg UInt64.toNat (by svm_struct_update)).trans (MathAuto.toNat_add_eq hadd), by close_writes_only hframe⟩
-/-- What a successful `InitGovRealm` checked in `s` and pinned in `s'`: the mint has no freeze authority, the
-    escrow vault is a token account of that mint with no delegate and no close authority, and its key is stored
-    in the realm. -/
-abbrev RealmPinned (s s' : SvmState) (realm mint vault : AccountView) : Prop :=
-  s.readU32 (dataPtr mint + 46) = 0 ∧
-  (AboveStack (dataPtr vault) 165 → AboveStack (keyPtr mint) 32 →
-    readPubkey s (dataPtr vault) = readPubkey s (keyPtr mint) ∧ s.readU32 (dataPtr vault + 72) = 0 ∧
-    s.readU32 (dataPtr vault + 129) = 0) ∧
-  (SpanValid (dataPtr realm) GovRealm.size → WritesOnly s s' [(dataPtr realm, GovRealm.size)] ∧
-    (spansDisjoint (dataPtr realm) GovRealm.size (keyPtr vault) 32 → AboveStack (keyPtr vault) 32 →
-      (GovRealm.read s' (dataPtr realm)).escrowVault = readPubkey s (keyPtr vault)))
-theorem gov_init_pins_unfreezable_single_vault (input : Ptr) (s s' : SvmState) (hLo : 145 ≤ s.stackSp.toNat)
-    (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat) (h : handleInitGovRealm input s = .ok () s') :
-    ∃ n realm ix progId mint vault, parseIxOnly input s = .ok (n, realm, ix, progId) s ∧
-      nextCursor realm s = .ok mint s ∧ nextCursor mint s = .ok vault s ∧ RealmPinned s s' realm mint vault := by
-  rw [handleInitGovRealm_eq] at h
-  unfold checkRec checkSplMint checkSplAccount checkUserSplAccount at h
-  svm_symexec h
-  refine ⟨_, _, _, _, mint, vault, hparse, hcursor, hcursor_1, hreq_10, fun aboveVault aboveMint => ?_,
-    fun valid => ⟨by close_writes_only hframe, fun apart aboveKey => ?_⟩⟩
-  · rw [← input_pubkey_kept hF₁ hHi ⟨aboveVault.1, by omega⟩,
-      ← input_pubkey_kept hF₁ hHi aboveMint, ← input_u32_kept hF₁ hHi aboveVault (off := 72) (by decide),
-      ← input_u32_kept hF₁ hHi aboveVault (off := 129) (by decide)]
-    exact ⟨hreq_14, hreq_17, hreq_18⟩
-  · exact copied_key_at_entry valid (by decide) apart aboveKey hHi hframe (fun x w => by
-      rcases w with (((((w | w) | w) | w) | w) | w) | w
-      all_goals exact inSpan_of_field valid (by decide) w) hcopy_1
 open LeanSVM.Verify.StructFrameAuto
 theorem gov_closeVoteEscrow_owner_signed_and_drains (input : Ptr) (s s' : SvmState)
     (hLo : 41 ≤ s.stackSp.toNat) (_hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
@@ -917,8 +892,8 @@ theorem gov_closeProposal_later_slots_cannot_finalize
   have final := gov_finalize_requires_strict_majority_and_window inputFin sFin sFin' hLoFin hHiFin fin
   grind
 /-- Participation is risk-free. Compiled-handler facts, one conjunct per instruction:
-    1. `InitGovRealm` needs a mint without freeze authority and a vault without delegate or close authority, and
-       pins the vault key in the realm.
+    1. `InitGovRealm`: the promises in `Governance/Audit/OpenRealm.lean`. The mint has no freeze authority, the vault
+       has no delegate and no close authority, and the realm names that vault.
     2. `CreateProposal`: the promise in `Governance/Audit/Propose.lean`. It changes only the realm's next number
        and the new proposal.
     3. `CastVote` is CPI-free, is signed by the escrow owner, keeps the escrow `amount` and `owner`, and moves
@@ -929,10 +904,7 @@ theorem gov_closeProposal_later_slots_cannot_finalize
     instruction reduces another voter's `amount`, changes an `owner`, or moves another escrow's `unlockSlot`:
     the only write to `unlockSlot` of an existing escrow is the owner-signed `CastVote`. -/
 theorem gov_participation_risk_free :
-    (∀ input s s', 145 ≤ s.stackSp.toNat → s.stackSp.toNat ≤ STACK_MEM_HI.toNat →
-      handleInitGovRealm input s = .ok () s' → ∃ n realm ix progId mint vault,
-        parseIxOnly input s = .ok (n, realm, ix, progId) s ∧ nextCursor realm s = .ok mint s ∧
-        nextCursor mint s = .ok vault s ∧ RealmPinned s s' realm mint vault) ∧
+    OpenRealm.WhoCan ∧ OpenRealm.Effect ∧
     ProposalIsAsAsked ∧
     (∀ input s s', 145 ≤ s.stackSp.toNat → s.stackSp.toNat ≤ STACK_MEM_HI.toNat →
       handleCastVote input s = .ok () s' → CpiHandlerFree (handleCastVote input) ∧
@@ -944,7 +916,7 @@ theorem gov_participation_risk_free :
         ∃ n prop ix progId realm mint, parseIxOnly input s = .ok (n, prop, ix, progId) s ∧
         nextCursor prop s = .ok realm s ∧ nextCursor realm s = .ok mint s ∧ Finalized s s' prop realm mint) ∧
     LockCountsEveryCoin ∧ UnlockPaysTheOwner :=
-  ⟨gov_init_pins_unfreezable_single_vault, Propose.proposalIsAsAsked,
+  ⟨OpenRealm.whoCan, OpenRealm.effect, Propose.proposalIsAsAsked,
     gov_castVote_no_double_vote_and_locks_past_end, gov_finalize_requires_strict_majority_and_window,
     Lock.lockCountsEveryCoin, Lock.unlockPaysTheOwner⟩
 /-- The governance program has no mint authority and no treasury: realm setup, proposal creation, voting and

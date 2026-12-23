@@ -16911,7 +16911,7 @@ fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
         0,
     );
 
-    // Create token program account reference (just need its key)
+    // The token program, for the instructions that call it
     let tok_prog = TOKEN_PROGRAM_ID;
 
     // InitGovRealm: [0, votingPeriodSlots=100]
@@ -16926,7 +16926,7 @@ fn test_78_genesis_deadlock_fix(gov_elf: &[u8], inc_elf: &[u8]) {
             AccountMeta::new(realm_kp.pubkey(), true),
             AccountMeta::new_readonly(mint_kp.pubkey(), false),
             AccountMeta::new_readonly(vault_addr, false),
-            AccountMeta::new_readonly(tok_prog, false),
+            AccountMeta::new_readonly(esc_auth_pda, false),
         ],
     );
     send_ok(
@@ -17572,7 +17572,7 @@ fn test_83_incentives_cross_pool_isolation(
         realm_data.extend_from_slice(&100u64.to_le_bytes());
         send_ok(&mut e.svm, Instruction::new_with_bytes(gov_id, &realm_data, vec![
             AccountMeta::new(realm_key, true), AccountMeta::new_readonly(mint, false),
-            AccountMeta::new_readonly(vault, false), AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+            AccountMeta::new_readonly(vault, false), AccountMeta::new_readonly(esc_auth, false),
         ]), &e.payer, &[&e.payer, &realm]);
         let escrow = create_prog_acc_kp(&mut e.svm, &gov_id, 88);
         let mut lock = vec![1];
@@ -17722,7 +17722,7 @@ fn test_79_governance_veto_pending_activation(gov_elf: &[u8], inc_elf: &[u8]) {
                 AccountMeta::new(realm_key, true),
                 AccountMeta::new_readonly(mint_key, false),
                 AccountMeta::new_readonly(vault_addr, false),
-                AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+                AccountMeta::new_readonly(esc_auth_pda, false),
             ],
         ),
         &payer,
@@ -21212,7 +21212,7 @@ mod tests {
             AccountMeta::new(realm_key, true),
             AccountMeta::new_readonly(mint, false),
             AccountMeta::new_readonly(vault, false),
-            AccountMeta::new_readonly(TOKEN_PROGRAM_ID, false),
+            AccountMeta::new_readonly(esc_auth, false),
         ]), &payer, &[&payer, &realm]);
 
         // Pre-fund a fresh, program-owned proposal with its own signing key.

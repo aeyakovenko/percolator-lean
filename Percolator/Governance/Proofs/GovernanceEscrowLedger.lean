@@ -28,7 +28,7 @@ private theorem escrowGenesis_proved :
         (runGov c pid ms sg ix).accts := by
   intro c pid realm mint vault tok rest sg ix ms hB hPos hOp hOk hRLam hVLam hVNat hZeroEsc
   have F := initRealm_step_facts hB hPos hOp hOk
-  obtain ⟨r', hRLk, hRO, hRSz, hRLam', hRMag', hRV'⟩ := F.realmPostLive hRLam
+  obtain ⟨r', hRLk, hRO, hRSz, hRLam', hRMag', hRV'⟩ := F.realmPostLive
   have hNeVR : vault.key ≠ realm.key := by
     have hNd := hB.2
     simp only [ms, List.map_cons, List.nodup_cons, List.mem_cons, not_or] at hNd
@@ -130,12 +130,9 @@ theorem escrowGenesisAndPreservation_proved : EscrowGenesisAndPreservation := by
           (fun k => ?_)
         by_cases hk : k = realm.key
         · subst hk
-          by_cases hL : (c.acctOrEmpty realm.key).lamports = 0
-          · rw [F.realmPostReaped hL, escrowContrib_none]
-            exact Nat.zero_le _
-          · obtain ⟨r', hLk, _, _, _, hM', _⟩ := F.realmPostLive hL
-            rw [hLk, escrowContrib_of_magic_ne (realm_magic_ne_escrow hM').1]
-            exact Nat.zero_le _
+          obtain ⟨r', hLk, _, _, _, hM', _⟩ := F.realmPostLive
+          rw [hLk, escrowContrib_of_magic_ne (realm_magic_ne_escrow hM').1]
+          exact Nat.zero_le _
         · exact escrowContrib_le_of_frame (F.frame k hk)
       · -- Op 1: LockVoteCoins
         have hLen := hMin.2.1 hOp

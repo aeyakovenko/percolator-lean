@@ -161,7 +161,7 @@ theorem escrowGenesisAndPreservationNV_proved : EscrowGenesisAndPreservationNV :
           · simp [List.find?, beq_false_of_ne (Ne.symm h0), beq_false_of_ne (Ne.symm h1),
               beq_false_of_ne (Ne.symm h2), beq_false_of_ne (Ne.symm h3), escrowContrib]
   have hGenRaw := escrowGenesisAndPreservation_proved.1 initRealmChain abiGovPid
-    ⟨abiRealmKey, true⟩ ⟨abiMintKey, false⟩ ⟨abiVaultKey, false⟩ ⟨splTokenProgId, false⟩ []
+    ⟨abiRealmKey, true⟩ ⟨abiMintKey, false⟩ ⟨abiVaultKey, false⟩ ⟨abiEscAuthKey, false⟩ []
     [abiRealmKey] initRealmIx50 initRealm_bounds (by decide) (by decide) initRealm_ok
     (by decide) (by decide) (by decide +kernel) hZeroInit
   have hSplOwn : (initRealmChain.acctOrEmpty abiVaultKey).splOwner = abiEscAuthKey := by decide +kernel
@@ -236,6 +236,10 @@ theorem escrowGenesisAndPreservationNV_proved : EscrowGenesisAndPreservationNV :
     initRealm_bounds, initRealm_ok, by decide, by decide, by decide +kernel, hSplOwn, hZeroInit, hGenRaw,
     finPass_bounds, finPass_ok, by simp, hNoCollFin, hSolvFin, hSolvFinPost⟩
 
+theorem openRealmPromisesNV_proved : OpenRealmPromisesNV := by
+  obtain ⟨d, _, _, _, _, _, ok, _⟩ := openRealm_of_old initRealm_bounds.1 (by decide) (by decide) initRealm_ok
+  exact ⟨d, ok⟩
+
 theorem lockPromisesNV_proved : LockPromisesNV := by
   obtain ⟨c', locked, _⟩ := did_of_old (accounts := lockMs.map (·.key)) lockSig_bounds.1 lockSig_ok (by decide)
     (op := 1) (by decide) (by simp)
@@ -260,6 +264,7 @@ theorem audit_complete : Percolator.Governance.Audit.AllPromises := by
     governanceRejectsUnknownOpcode_proved, governanceRejectsUnknownOpcodeNV_proved,
     escrowBytesOnlyOwnerOrVoteLock_proved, escrowBytesOnlyOwnerOrVoteLockNV_proved,
     escrowGenesisAndPreservation_proved, escrowGenesisAndPreservationNV_proved,
+    ⟨OpenRealm.whoCan, OpenRealm.effect⟩, openRealmPromisesNV_proved,
     ⟨Lock.lockCountsEveryCoin, Lock.unlockPaysTheOwner, Lock.lockWorks, Lock.unlockWorks, Lock.lockCallsOnlyToken⟩,
     lockPromisesNV_proved,
     ⟨Propose.proposalIsAsAsked, Propose.anyoneCanPropose⟩, proposePromisesNV_proved⟩

@@ -216,7 +216,7 @@ def lockPassChain : Chain :=
 /-! ### Executable Real-Entrypoint `#guard` Suite -/
 
 def initRealmMs : List TxAccMeta :=
-  [⟨abiRealmKey, true⟩, ⟨abiMintKey, false⟩, ⟨abiVaultKey, false⟩, ⟨splTokenProgId, false⟩]
+  [⟨abiRealmKey, true⟩, ⟨abiMintKey, false⟩, ⟨abiVaultKey, false⟩, ⟨abiEscAuthKey, false⟩]
 def initRealmIx50 : ByteArray :=
   ByteArray.mk ((0 : UInt8) :: u64ToLeBytes 50).toArray
 def finMs : List TxAccMeta := finalizeProposalMetas abiPropKey abiRealmKey abiMintKey
