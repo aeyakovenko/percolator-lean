@@ -57,7 +57,9 @@ Also MODEL only, with no new history sentence, and nothing about the deployed co
 
 - Token-2022: `ExitStepToken2022` (all of it), the `_dyn2022` half of `ExitStepInstances`, `Core/Proofs/ExitStepToken2022Instances`. INVARIANTS row 25 ends for now; in its place only classic SPL Token is accepted (`InitDex.Money`, written).
 
-## D. Needs the Vault (the user has not decided whether it stays on main at the switch)
+## D. Goes with the Vault and the OracleAmm
+
+Decided by the user on 2026-12-23: both leave main now (w143; percolator-lean#409). V1 to V7 go with them: nothing is promised about a program that is not there. No row here holds up the removal of the old Core code any more once they are gone. The table stays as a record for a later port.
 
 | # | The old promise, in one sentence | Where | Who reads it | New sentence | State |
 |---|---|---|---|---|---|
@@ -68,8 +70,6 @@ Also MODEL only, with no new history sentence, and nothing about the deployed co
 | V5 | The shares that wait in a vault are never more than its shares; the vault's money is covered by Core's user money | `vaultLpSolvent` in `GlobalSafe`, MODEL only | row 24 | None: the Vault has no history page (`CancelWorks` says so and names lean-svm#390) | **NOTHING YET**, but nothing about the deployed code is lost |
 | V6 | The Oracle AMM's margin is at most a tenth of its equity | `ammIm` in `GlobalSafe`, MODEL only | row 24 | None | **NOTHING YET**, same remark; goes with the OracleAmm decision |
 | V7 | An Oracle AMM context stays the program's, with the same portfolio, DEX, program, list, waiting time and pause flag | `ProgramInstancesOracleAmm.oracleAmm_binding_trace`, `oracleAmm_cpi_binding_trace` | no document names it | None | **NOTHING YET**; goes with the OracleAmm decision |
-
-V1 to V7 wait for the user's decision on the Vault and the OracleAmm. If both leave main, V1 to V7 go with them: nothing is promised about a program that is not there. If only one leaves, only its rows go (Vault: V1 to V5; OracleAmm: V6, V7).
 
 ## E. Tools, no promise of their own
 

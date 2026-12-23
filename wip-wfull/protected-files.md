@@ -18,16 +18,14 @@ Any NEW loss goes to the user before the landing.
 
 The four points that were not accepted are all proved on main (24d7cf01): c (a veto checks the target, `VetoAdd.Allowed`), d (one proposal adds one target, `OneTargetPerProposal`), e (`TargetsWithinMax`), f (`ReserveHeld`).
 
-Asked, open (with the user since 2026-12-23 16:37, through the team lead):
-- Reward, the rounding dust of claims no longer rolls over (see PromiseRewardClaimFwd in section 3). If accepted, wreward removes `claimedQuote` and `claimedBids`, they have no use then.
-- Reward, burn mode 1 (bids go to a sink account instead of being burned): the new SettleEpoch accepts only mode 0.
-- The Vault off main at the switch, and the OracleAmm for good.
+**Accepted by the user on the evening of 2026-12-23 (passed on by the team lead): these leave now and are tracked in percolator-lean#409, section "Features taken out for the port". Only these:**
+- The Vault and the OracleAmm leave main now, not at the switch (w143). Last main with their code: 252c3b49. Their promises go with them.
+- Reward: the rounding dust of claims no longer rolls over (wreward can remove `claimedQuote` and `claimedBids`); bid tokens can no longer go to another account (burn mode 1).
 - EwmaOracle Init no longer checks that the core account is executable.
-- Trade (the user is being asked; told at 16:57 that such a gain counts, but not that main counts it as 0, and gave no explicit yes; text and code stay as they are meanwhile): the unpaid gain of a CLOSED position counts for opening also while its market's price is old. Main counts it as 0 then (`creditedLegPnl_stale` in AbstractTradeAndLiqSpecs, runner test `boring_stale_sibling_gain_not_credited_342`). With an OPEN position in such a market nobody can open anyway.
-- Governance, already on main (252c3b49), approved by the lead but not by the user, who is being asked now. If the answer is no, w143 puts it back:
-  - the rent of a closed vote record goes only to the voter, who could name another account before;
-  - a vote record left from an older proposal at the same address must be closed before voting there.
-  The commit names two more differences, approved by the lead as well: a vote calls the System program to make its record (as accepted for Incentives, g), and that a record is at its address is a promise over the history, no longer a check of CloseVoteRecord.
+- Governance, all four differences of 252c3b49: the rent of a closed vote record goes only to the voter; a vote record left from an older proposal at the same address must be closed before voting there; a vote calls the System program to make its record; that a record is at its address is a promise over the history, no check of CloseVoteRecord.
+- Trade: a booked gain of a closed position counts for opening also at an old price. Main counts it as 0 (`creditedLegPnl_stale`). The test `boring_stale_sibling_gain_not_credited_342` may go at the switch.
+- #336, a hedge while the losers have not paid: no rule, only a WARNING at sentence 12.
+- Limit order book: the price band has no exemption for a trade in which both sides only close.
 
 Told to the user, no answer so far (not a yes): a market needs an insurance key or a reward recipient (Core Op 2).
 
@@ -109,7 +107,7 @@ Lines are from the inventory (909de490). A file with several promises has the st
 | PromiseInsuranceTxSpecs | 277 | The same on whole transactions | Insurance | Core, Insurance | same | same | no |
 | TypedRewardModuleSpecs | 910 | Reward money is conserved; an epoch starts only for the vault's owner; a replaced market drains | Reward | Reward | `StartEpoch.PotIsConserved`, `Allowed`, `ClaimQuote.*`, `SettleEpoch.*` | main (new handlers of all five operations, not deployed until wreward switches reward_module.so). **Open history sentences:** the vault can pay EVERY open receipt (the old file has the arithmetic: all shares together are at most what is owed; the new text says it is to be proved); an epoch that is over can always be settled (`SettleEpoch.Allowed.room` asks for three sums below 2^64 and `TokensReady` for the bids in the escrow; neither is proved to hold always) | no |
 | PromiseRewardClaimFwd | 448 | A bidder can always claim, and gets exactly their share; the last claim moves the rounding dust to the rollover | Reward | Reward | `ClaimQuote.Works`, `PaysTheShare`, `TokensArrive`, `OwesLess`, `ClosesTheReceipt` | main (2d0703e2), not deployed | no. Does not follow: the dust. **NEW LOSS, asked, open:** the new claim leaves the dust in `pendingClaims` and in the quote vault for good, at most one atom per receipt |
-| AbstractGovernanceSpecs | 315 | No double vote, no minting, a voter keeps their coins, strict majority | Governance | Governance | `History.NoDoubleVote`, `VotedCoinsStay`, `TheVaultHoldsEveryStake`; `Finalize.WhoCan` | majority: main. Double vote, voted coins, `TheVaultHoldsEveryStake`: main (252c3b49), waits for the full build | yes, in Lean from the new sentences (w143: `wfull-derive/governance/Derive.lean`; w143 ran it on 252c3b49: no `sorry`, only the three standard axioms; not run by me). Two differences, **open with the user** (see section 0): the rent of a closed vote record goes to the voter, the old program let them name another account. Also: a record left from an older proposal at the same address must be closed before voting there |
+| AbstractGovernanceSpecs | 315 | No double vote, no minting, a voter keeps their coins, strict majority | Governance | Governance | `History.NoDoubleVote`, `VotedCoinsStay`, `TheVaultHoldsEveryStake`; `Finalize.WhoCan` | majority: main. Double vote, voted coins, `TheVaultHoldsEveryStake`: main (252c3b49), waits for the full build | yes, in Lean from the new sentences (w143: `wfull-derive/governance/Derive.lean`; w143 ran it on 252c3b49: no `sorry`, only the three standard axioms; not run by me). Two differences, accepted (see section 0): the rent of a closed vote record goes to the voter, the old program let them name another account. Also: a record left from an older proposal at the same address must be closed before voting there |
 | AbstractGovernanceSpecsCore | 372 | Arithmetic of an escrow model | none | Governance | Not needed: it spoke of no program. Deleted in 252c3b49 | - | not needed |
 | PromiseGovIncRewardFwd | 101 | A voter can take their coins out | Governance | Governance | Stands already on `UnlockCoins.Works` / `Effect` | main | not needed, it stands on the new sentences |
 

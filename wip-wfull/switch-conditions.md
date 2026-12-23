@@ -15,6 +15,7 @@ In that list, before the switch: the section "Still needed" is empty, and no lin
 - Not covered until Op 12 mode 1 has its row: #265, #338, #107 and the "in time" half of #336.
 - Stories of Op 23 and of a full close against dust: #56 item 8, #236, #237.
 
-## Not a condition: open question to the user
+## Not a condition
 
-- #336, a hedge while the losers have not paid yet: others pay for a loss that the owner's gains cover. Main does the same (w143 ran it), so the switch loses nothing. Sentence 12 gets a WARNING either way. If the user wants the rule before the switch, it becomes a condition (lead, 2026-12-23).
+- #336, a hedge while the losers have not paid yet: others pay for a loss that the owner's gains cover. Main does the same. Decided by the user on 2026-12-23: only a WARNING at sentence 12, a rule later if at all (percolator-lean#409).
+- Vault and OracleAmm: they leave main now, before the switch (w143), so their rows in the other lists fall away.
