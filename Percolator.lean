@@ -322,6 +322,9 @@ import Percolator.Core.Proofs.PayStep
 import Percolator.Core.Proofs.TradeDone
 import Percolator.Core.Proofs.TradeSentences
 import Percolator.Core.Audit.TradeWords
+import Percolator.Core.Audit.Trade
+import Percolator.Core.Audit.TradeOp11
+import Percolator.Core.Audit.TradeOp23
 import Percolator.Core.Proofs.CreateMarketStep
 import Percolator.Core.Proofs.PotPayoutStep
 import Percolator.Core.Proofs.WithdrawCollateralKept
@@ -376,6 +379,7 @@ import Percolator.Core.Proofs.TradeBooked
 import Percolator.Core.Proofs.TradeKeeps
 import Percolator.Core.Proofs.TradeSentence11
 import Percolator.Core.Proofs.TradeSentence9
+import Percolator.Core.Proofs.TradePage
 import Percolator.Verify.HygieneCheck
 import Percolator.Core.Proofs.TakeoverAllowed
 import Percolator.Core.Proofs.TakeoverAlways
