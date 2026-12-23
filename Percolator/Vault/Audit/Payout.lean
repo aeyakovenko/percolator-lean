@@ -1,0 +1,72 @@
+import Percolator.Vault.Impl.VaultPayout
+
+/-!
+# Percolator.Vault.Audit.Payout
+
+What the arithmetic of a withdrawal (Op 3) promises, for any numbers. There is no queue order: whether a withdrawal is
+paid depends only on the receipt, the vault and the portfolio's numbers. These are about numbers alone; who may
+withdraw and where the money goes is said with the handler.
+-/
+namespace Percolator.Vault.Audit.Payout
+
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query
+open Percolator Percolator.PercolatorVault Percolator.PercolatorVault.Payout
+
+/-- One withdrawal that the arithmetic accepts. -/
+structure Accepted where
+  (s : Stored) (now : UInt64) (p : Paid)
+  ok : (pay s now).eval = .ok p
+
+/-- What the shares are worth together: free cash and locked margin. -/
+def value (s : Stored) : Nat := s.free.toNat + s.locked.toNat
+
+/-- The queued shares the burn uses up. -/
+def taken (s : Stored) : Nat := min s.burn.toNat s.pending.toNat
+
+/-- 1. Only shares the receipt holds, never the dead shares, only after the lockup, not in the slot of the last deposit
+    while there are positions, and on a delayed vault only queued shares that are due. -/
+def OnlyWhatIsDue : Prop := ∀ a : Accepted,
+  0 < a.s.burn ∧ a.s.burn ≤ a.s.shares ∧ DEAD_PV_SHARES.toNat ≤ a.s.total.toNat - a.s.burn.toNat ∧
+  a.s.deposited.toNat + a.s.lockup.toNat ≤ a.now.toNat ∧ (a.s.positions = true → a.s.deposited < a.now) ∧
+  (a.s.delay ≠ 0 → a.s.burn ≤ a.s.pending ∧ a.s.unlock ≤ a.now)
+
+/-- 2. At most the shares' part of the value, rounded down, and on a delayed vault at most their part of the request's
+    cap. So the vault's value per share never falls by a withdrawal. -/
+def AtMostYourPart : Prop := ∀ a : Accepted,
+  a.p.payout.toNat ≤ a.s.burn.toNat * value a.s / a.s.total.toNat ∧
+  (a.s.delay ≠ 0 → a.p.payout.toNat ≤ a.s.burn.toNat * a.s.cap.toNat / a.s.pending.toNat) ∧
+  value a.s * a.p.total.toNat ≤ (value a.s - a.p.payout.toNat) * a.s.total.toNat
+
+/-- 3. Never more than the free cash, and the margin in use stays at most a fifth of what remains. -/
+def Affordable : Prop := ∀ a : Accepted,
+  a.p.payout ≤ a.s.free ∧ a.s.margin.toNat * 5 ≤ value a.s - a.p.payout.toNat
+
+/-- 4. Never less than the owner named. Nothing is paid for shares only when they are the receipt's last, so that it can
+    be closed. -/
+def AtLeastWhatYouNamed : Prop := ∀ a : Accepted,
+  a.s.least ≤ a.p.payout ∧ (a.s.burn ≠ a.s.shares → 0 < a.p.payout)
+
+/-- 5. The books: the burnt shares leave the receipt and the vault, the queued ones among them leave both queues, and
+    the request's cap does not grow. -/
+def Books : Prop := ∀ a : Accepted,
+  a.p.shares.toNat = a.s.shares.toNat - a.s.burn.toNat ∧ a.p.total.toNat = a.s.total.toNat - a.s.burn.toNat ∧
+  a.p.pending.toNat = a.s.pending.toNat - taken a.s ∧ a.p.queued.toNat = a.s.queued.toNat - taken a.s ∧
+  taken a.s ≤ a.s.queued.toNat ∧ a.p.cap ≤ a.s.cap
+
+/-- 6. A withdrawal never turns queued shares into earning ones: shares minus queued shares does not grow. -/
+def EarningNeverGrows : Prop := ∀ a : Accepted,
+  a.p.shares.toNat - a.p.pending.toNat ≤ a.s.shares.toNat - a.s.pending.toNat
+
+/-- 7. A withdrawal that keeps all these rules is accepted, if the books are sound: the vault's queue includes the
+    receipt's, and the sums fit. -/
+def Works : Prop := ∀ (s : Stored) (now : UInt64),
+  0 < s.burn → s.burn ≤ s.shares → s.shares ≤ s.total → DEAD_PV_SHARES.toNat ≤ s.total.toNat - s.burn.toNat →
+  s.deposited.toNat + s.lockup.toNat ≤ now.toNat → (s.positions = true → s.deposited < now) →
+  (s.delay ≠ 0 → s.burn ≤ s.pending ∧ s.unlock ≤ now) →
+  s.pending ≤ s.shares → s.pending ≤ s.queued → value s < 2 ^ 64 → s.cap.toNat ≤ value s →
+  let part := s.burn.toNat * value s / s.total.toNat
+  let payout := if s.delay = 0 then part else min part (s.burn.toNat * s.cap.toNat / s.pending.toNat)
+  payout ≤ s.free.toNat → s.margin.toNat * 5 ≤ value s - payout → s.least.toNat ≤ payout →
+  (0 < s.least ∨ s.burn = s.shares) → ∃ p, (pay s now).eval = .ok p
+
+end Percolator.Vault.Audit.Payout
