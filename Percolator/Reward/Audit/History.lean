@@ -1,5 +1,7 @@
-import Percolator.Reward.Audit.StartEpoch
+import Percolator.Reward.Audit.ClaimArrives
 import LeanSVM.Verify.PromiseHistory
+import LeanSVM.Verify.CallTokens
+import LeanSVM.Verify.TransactionStepWhere
 
 /-!
 # Percolator.Reward.Audit.History
@@ -88,6 +90,54 @@ def SharesCovered : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), B
   (∀ r ∈ rs, ∃ e, IsReceiptOf c dep.progId cfg e r ∧ IsEpochOf c dep.progId cfg e ∧ (epochAt c e).settled = 1) →
   (rs.map (share c)).sum ≤ (rewardAt c cfg).pendingClaims.toNat
 
-def Promises : Prop := RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted ∧ SharesCovered
+/-! ### The money
+
+For these two, two things are assumed of what other programs do when this one calls them, and the reward names
+Percolator Core. -/
+
+/-- The Core of the reward `cfg` is Percolator Core, in every instruction for that reward. -/
+def CoreRuns (cfg : Pubkey) (c : Chain) (e : TxEntry) (cpi : VerifyCpiHandler) (linked : List (List UInt8)) : Prop :=
+  ∀ ms sg data calls, e = .ours ms sg data calls → ms.head?.map (·.key) = some cfg →
+    Deployed (rewardAt c cfg).percProg Percolator.Core.program cpi linked
+
+/-- An instruction in which every program that is called obeys the token program's signature rule. -/
+def MoneyStep (dep : Deployment) (cfg : Pubkey) (c : Chain) (e : TxEntry) (c' : Chain) : Prop :=
+  EntryStepWhere dep (fun cpi linked => CalleeKeepsTokenRule dep cpi ∧ CoreRuns cfg c e cpi linked) c e c' ∧
+  AssignsZeroed dep.progId c c'
+
+/-- Like `Began`, by a history of such instructions. -/
+def Backed (dep : Deployment) (cfg : Pubkey) (c : Chain) : Prop :=
+  dep.entrypoint = entry ∧ dep.progId ≠ systemProgId ∧ dep.progId ≠ splTokenProgId ∧
+  ∃ c₀ history, (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) ∧ HistoryPath (MoneyStep dep cfg) c₀ history c
+
+/-- Nobody outside the program signs for one of its addresses. -/
+def ProgramAddresses (dep : Deployment) : Prop := ∀ (seeds : List ByteArray) (k : Pubkey),
+  LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes seeds dep.progId k = true →
+    dep.isProgPda k ∧ dep.isOffCurve k ∧ ¬ dep.pdaSigns k
+
+/-- `k` is the reward authority of the reward `g`: the program's address for `["rewm", g]`. -/
+def IsAuthority (c : Chain) (pid g k : Pubkey) : Prop := LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes
+  [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes g⟩⟩, ⟨⟨[(rewardAt c g).pdaBump]⟩⟩] pid k = true
+
+/-- No other reward has the authority of the reward `cfg`. Two that do would be a SHA-256 collision. -/
+def OwnAuthority (c : Chain) (pid cfg : Pubkey) : Prop := ∀ g k, IsReward c pid g → IsAuthority c pid g k →
+  IsAuthority c pid cfg k → g = cfg
+
+def escrowHolds (c : Chain) (cfg : Pubkey) : Nat := (c.acctOrEmpty (rewardAt c cfg).targetEscrow).splAmount.toNat
+def vaultHolds (c : Chain) (cfg : Pubkey) : Nat := (c.acctOrEmpty (rewardAt c cfg).quoteVault).splAmount.toNat
+
+/-- 5. The quote vault holds at least what the reward owes plus what it has still to hand out. -/
+def VaultCoversDebts : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Backed dep cfg c →
+  ProgramAddresses dep → IsReward c dep.progId cfg → OwnAuthority c dep.progId cfg →
+  (rewardAt c cfg).pendingClaims.toNat + (rewardAt c cfg).rollover.toNat + (rewardAt c cfg).activeQuote.toNat ≤
+    vaultHolds c cfg
+
+/-- 6. While an epoch is not settled, the escrow holds all the tokens bid in it. -/
+def EscrowHoldsBids : Prop := ∀ (dep : Deployment) (c : Chain) (cfg e : Pubkey), Backed dep cfg c →
+  ProgramAddresses dep → IsReward c dep.progId cfg → OwnAuthority c dep.progId cfg → IsEpochOf c dep.progId cfg e →
+  (epochAt c e).settled = 0 → (epochAt c e).totalBids.toNat ≤ escrowHolds c cfg
+
+def Promises : Prop :=
+  RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted ∧ SharesCovered ∧ VaultCoversDebts ∧ EscrowHoldsBids
 
 end Percolator.Reward.Audit.History

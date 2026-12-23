@@ -1,5 +1,6 @@
 import LeanSVM.Verify.PromiseHistory
 import LeanSVM.Verify.TransactionStepCpi
+import LeanSVM.Verify.TransactionStepWhere
 import Percolator.Reward.Proofs.InitRewardPromises
 import Percolator.Reward.Proofs.StartEpochRun
 import Percolator.Reward.Proofs.SubmitBidRun
@@ -64,57 +65,67 @@ theorem opcode_of_ok {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : 
       exact hPos this
     simp [SolanaM.require, hGe, Bind.bind, SolanaM.bind, SolanaM.fail] at run
 
-/-- To show `P` for an instruction that the program runs, show it for each op. -/
-theorem ours_cases {P : Chain → Chain → Prop} {dep : Deployment} {c c' : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {calls : List CpiCall} (program : dep.entrypoint = entry)
-    (step : EntryStep dep c (.ours ms sg ix calls) c')
-    (init : ∀ d : InitReward.Call, d.metas = ms → d.pid = dep.progId → d.ok → P d.c d.committed)
-    (start : ∀ d : StartEpoch.Call, d.metas = ms → d.pid = dep.progId → d.ok → P d.c d.committed)
-    (bid : ∀ d : SubmitBid.Call, d.metas = ms → d.pid = dep.progId → d.ok → P d.c d.committed)
-    (settle : ∀ d : SettleEpoch.Call, d.metas = ms → d.pid = dep.progId → d.ok → P d.c d.committed)
-    (claim : ∀ d : ClaimQuote.Call, d.metas = ms → d.pid = dep.progId → d.ok → P d.c d.committed) : P c c' := by
-  cases step with
-  | @ours _ _ _ _ cpi linked returns post policy _ bounds unlinked run recorded =>
-    rw [program] at run
-    have go : ∀ (op : UInt8) (n : Nat) (one : Ptr → SolanaM Unit) (bad : UInt64), byteArrayRead ix 0 = op →
-        0 < ix.size → n < 2 ^ 64 →
-        (∀ st : SvmState, st.mem = (serializeTx c ms sg ix dep.progId).mem →
-          entry ACC_MEM_LO st = CheckedDispatch.exactly n one bad ACC_MEM_LO st) →
-        (∀ d : Attempt entry op n, d.metas = ms → d.pid = dep.progId → d.ok → P d.c d.committed) →
-        P c (commitIx c ms sg post) := by
-      intro op n one bad byte long small routes holds
-      have ran : RanCalling (CheckedDispatch.exactly n one bad) c ms sg ix dep.progId (commitIx c ms sg post)
-          calls :=
-        ⟨{ serializeTxWithCpi c ms sg ix dep.progId cpi with
-            linkedCalleeProgs := linked, cpiReturnDataHandler := returns }, post,
-          rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, policy, unlinked,
-          (routes { serializeTxWithCpi c ms sg ix dep.progId cpi with
-            linkedCalleeProgs := linked, cpiReturnDataHandler := returns } rfl).symm.trans run, rfl, recorded⟩
-      obtain ⟨count, -⟩ := RanCalling.exactly bounds ran small
-      let d : Attempt entry op n :=
-        { c := c, pid := dep.progId, sg := sg, ix := ix, metas := ms, cpi := cpi, linked := linked,
-          returns := returns, enough := Nat.le_of_eq count.symm, fits := bounds, opcode := ⟨long, byte⟩,
-          policy := policy, unlinked := unlinked }
-      have ok : d.ok := ⟨post, run⟩
-      have after : d.committed = commitIx c ms sg post := by
-        show (match entry ACC_MEM_LO d.start with
-          | .ok _ post => commitIx d.c d.metas d.sg post
-          | .err _ _ => d.c) = _
-        rw [show entry ACC_MEM_LO d.start = .ok () post from run]
-      have := holds d rfl rfl ok
-      rwa [after] at this
-    obtain ⟨long, byte⟩ := opcode_of_ok bounds (st := { serializeTxWithCpi c ms sg ix dep.progId cpi with
-      linkedCalleeProgs := linked, cpiReturnDataHandler := returns }) rfl run
-    rcases byte with h | h | h | h | h
-    · exact go 0 10 _ _ h long (by decide)
-        (fun st same => InitReward.routed _ _ _ _ _ st bounds same long h) init
-    · exact go 1 _ _ _ h long (by decide)
-        (fun st same => StartEpoch.dispatch_eq bounds same long h) start
-    · exact go 2 _ _ _ h long (by decide)
-        (fun st same => (SubmitBid.dispatch_eq bounds same long h).trans (by rw [SubmitBid.handle_eq])) bid
-    · exact go 3 _ _ _ h long (by decide)
-        (fun st same => SettleEpoch.dispatch_eq bounds same long h) settle
-    · exact go 4 _ _ _ h long (by decide)
-        (fun st same => ClaimQuote.dispatch_eq bounds same long h) claim
+/-- To show `P` for an instruction that the program runs, show it for each op. With each comes what is known of who
+signed and of the programs that are called. -/
+theorem ours_cases {P : Chain → Chain → Prop} {dep : Deployment} {good : VerifyCpiHandler → List (List UInt8) → Prop}
+    {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {calls : List CpiCall}
+    (program : dep.entrypoint = entry) (step : EntryStepWhere dep good c (.ours ms sg ix calls) c')
+    (signed : ExtendedSignerOk dep.isOffCurve dep.userSigns dep.pdaSigns sg →
+      (∀ d : InitReward.Call, d.metas = ms → d.pid = dep.progId → d.ok → P d.c d.committed) ∧
+      (∀ d : StartEpoch.Call, d.metas = ms → d.pid = dep.progId → d.c = c → good d.cpi d.linked → d.ok →
+        P d.c d.committed) ∧
+      (∀ d : SubmitBid.Call, d.metas = ms → d.pid = dep.progId → d.sg = sg → d.ok → P d.c d.committed) ∧
+      (∀ d : SettleEpoch.Call, d.metas = ms → d.pid = dep.progId → d.ok → P d.c d.committed) ∧
+      (∀ d : ClaimQuote.Call, d.metas = ms → d.pid = dep.progId → d.sg = sg → d.ok → P d.c d.committed)) : P c c'  := by
+  obtain ⟨cpi, linked, returns, post, holds_, policy, signers, bounds, unlinked, run, recorded, rfl⟩ := step
+  obtain ⟨init, start, bid, settle, claim⟩ := signed signers
+  rw [program] at run
+  have go : ∀ (op : UInt8) (n : Nat) (one : Ptr → SolanaM Unit) (bad : UInt64), byteArrayRead ix 0 = op →
+      0 < ix.size → n < 2 ^ 64 →
+      (∀ st : SvmState, st.mem = (serializeTx c ms sg ix dep.progId).mem →
+        entry ACC_MEM_LO st = CheckedDispatch.exactly n one bad ACC_MEM_LO st) →
+      (∀ d : Attempt entry op n, d.metas = ms → d.pid = dep.progId → d.sg = sg → d.cpi = cpi → d.linked = linked →
+        d.c = c →
+        d.ok → P d.c d.committed) →
+      P c (commitIx c ms sg post) := by
+    intro op n one bad byte long small routes holds
+    have ran : RanCalling (CheckedDispatch.exactly n one bad) c ms sg ix dep.progId (commitIx c ms sg post)
+        calls :=
+      ⟨{ serializeTxWithCpi c ms sg ix dep.progId cpi with
+          linkedCalleeProgs := linked, cpiReturnDataHandler := returns }, post,
+        rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, policy, unlinked,
+        (routes { serializeTxWithCpi c ms sg ix dep.progId cpi with
+          linkedCalleeProgs := linked, cpiReturnDataHandler := returns } rfl).symm.trans run, rfl, recorded⟩
+    obtain ⟨count, -⟩ := RanCalling.exactly bounds ran small
+    let d : Attempt entry op n :=
+      { c := c, pid := dep.progId, sg := sg, ix := ix, metas := ms, cpi := cpi, linked := linked,
+        returns := returns, enough := Nat.le_of_eq count.symm, fits := bounds, opcode := ⟨long, byte⟩,
+        policy := policy, unlinked := unlinked }
+    have ok : d.ok := ⟨post, run⟩
+    have after : d.committed = commitIx c ms sg post := by
+      show (match entry ACC_MEM_LO d.start with
+        | .ok _ post => commitIx d.c d.metas d.sg post
+        | .err _ _ => d.c) = _
+      rw [show entry ACC_MEM_LO d.start = .ok () post from run]
+    have := holds d rfl rfl rfl rfl rfl rfl ok
+    rwa [after] at this
+  obtain ⟨long, byte⟩ := opcode_of_ok bounds (st := { serializeTxWithCpi c ms sg ix dep.progId cpi with
+    linkedCalleeProgs := linked, cpiReturnDataHandler := returns }) rfl run
+  rcases byte with h | h | h | h | h
+  · exact go 0 10 _ _ h long (by decide)
+      (fun st same => InitReward.routed _ _ _ _ _ st bounds same long h)
+      fun d m p _ _ _ _ ok => init d m p ok
+  · exact go 1 _ _ _ h long (by decide)
+      (fun st same => StartEpoch.dispatch_eq bounds same long h)
+      fun d m p _ cp lk cc ok => start d m p cc (cp ▸ lk ▸ holds_) ok
+  · exact go 2 _ _ _ h long (by decide)
+      (fun st same => (SubmitBid.dispatch_eq bounds same long h).trans (by rw [SubmitBid.handle_eq]))
+      fun d m p s _ _ _ ok => bid d m p s ok
+  · exact go 3 _ _ _ h long (by decide)
+      (fun st same => SettleEpoch.dispatch_eq bounds same long h)
+      fun d m p _ _ _ _ ok => settle d m p ok
+  · exact go 4 _ _ _ h long (by decide)
+      (fun st same => ClaimQuote.dispatch_eq bounds same long h)
+      fun d m p s _ _ _ ok => claim d m p s ok
 
 end Percolator.Reward.Proofs.History

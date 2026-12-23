@@ -6,8 +6,8 @@ import Percolator.Reward.Proofs.HistoryReceipts
 /-!
 # Percolator.Reward.Proofs.History
 
-The sentences of `Percolator.Reward.Audit.History`: each instruction, the removal of empty accounts and time keep the
-invariant, the books and every reward's fixed fields, so histories do.
+The first four sentences of `Percolator.Reward.Audit.History`: each instruction, the removal of empty accounts and
+time keep the invariant, the books and every reward's fixed fields, so histories do.
 -/
 set_option autoImplicit false
 
@@ -27,15 +27,22 @@ theorem step_fine {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.
   | ours ms sg ix calls =>
     revert inv own
     refine ours_cases (P := fun c c' => Inv dep.progId c → (c.acctOrEmpty k).owner = dep.progId →
-      Fine dep.progId c c' k) same run ?_ ?_ ?_ ?_ ?_
-    all_goals
-      intro d _ is ok inv own
+      Fine dep.progId c c' k) same (entryStepWhere_true.mpr run) fun _ => ⟨?_, ?_, ?_, ?_, ?_⟩
+    · intro d _ is ok inv own
+      rw [← is] at inv ⊢
+      exact init_fine d ok inv k
+    · intro d _ is _ _ ok inv own
+      rw [← is] at inv own ⊢
+      exact start_fine d ok inv k own
+    · intro d _ is _ ok inv own
+      rw [← is] at inv own program ⊢
+      exact bid_fine d ok program k own
+    · intro d _ is ok inv own
+      rw [← is] at inv own program ⊢
+      exact settle_fine d ok program k own
+    · intro d _ is _ ok inv own
       rw [← is] at inv own program notSystem ⊢
-    · exact init_fine d ok inv k
-    · exact start_fine d ok inv k own
-    · exact bid_fine d ok program k own
-    · exact settle_fine d ok program k own
-    · exact claim_fine d ok program notSystem k own
+      exact claim_fine d ok program notSystem k own
   | other p =>
     cases run with
     | other notOurs rules _ =>
@@ -91,15 +98,22 @@ theorem step_books {dep : Deployment} (same : dep.entrypoint = Percolator.Reward
   | ours ms sg ix calls =>
     revert inv books zeroed
     refine ours_cases (P := fun c c' => Inv dep.progId c → Books dep.progId c → AssignsZeroed dep.progId c c' →
-      Books dep.progId c') same run ?_ ?_ ?_ ?_ ?_
-    all_goals
-      intro d _ is ok inv books zeroed
-      rw [← is] at inv books zeroed program notSystem ⊢
-    · exact books_init d ok books zeroed
-    · exact books_start d ok inv books zeroed
-    · exact books_bid d ok program books zeroed
-    · exact books_settle d ok program books zeroed
-    · exact books_claim d ok program notSystem books zeroed
+      Books dep.progId c') same (entryStepWhere_true.mpr run) fun _ => ⟨?_, ?_, ?_, ?_, ?_⟩
+    · intro d _ is ok inv books zeroed
+      rw [← is] at books zeroed ⊢
+      exact books_init d ok books zeroed
+    · intro d _ is _ _ ok inv books zeroed
+      rw [← is] at inv books zeroed ⊢
+      exact books_start d ok inv books zeroed
+    · intro d _ is _ ok inv books zeroed
+      rw [← is] at books zeroed program ⊢
+      exact books_bid d ok program books zeroed
+    · intro d _ is ok inv books zeroed
+      rw [← is] at books zeroed program ⊢
+      exact books_settle d ok program books zeroed
+    · intro d _ is _ ok inv books zeroed
+      rw [← is] at books zeroed program notSystem ⊢
+      exact books_claim d ok program notSystem books zeroed
   | other p =>
     cases run with
     | other notOurs rules _ =>
@@ -119,9 +133,8 @@ theorem step_books {dep : Deployment} (same : dep.entrypoint = Percolator.Reward
         rw [before]
         simp only [Chain.acctOrEmpty, now]
 
-theorem reap_books {pid : Pubkey} (notSystem : pid ≠ systemProgId) {c : Chain} (books : Books pid c) :
-    Books pid (reapZeroLamportAccounts c) := by
-  refine books_calm books fun k => ?_
+theorem reap_calm {pid : Pubkey} (notSystem : pid ≠ systemProgId) {c : Chain} (books : Books pid c) (k : Pubkey) :
+    Calm pid c (reapZeroLamportAccounts c) k := by
   have stays : ∀ a, c.accts k = some a → a.lamports ≠ 0 →
       (reapZeroLamportAccounts c).acctOrEmpty k = c.acctOrEmpty k := fun a get alive => by
     have after := reapZeroLamportAccounts_accts_some.mpr ⟨get, alive⟩
@@ -148,6 +161,10 @@ theorem reap_books {pid : Pubkey} (notSystem : pid ≠ systemProgId) {c : Chain}
     unfold Tagged at is ⊢
     rw [same]
     exact ⟨is, rfl, alive⟩
+
+theorem reap_books {pid : Pubkey} (notSystem : pid ≠ systemProgId) {c : Chain} (books : Books pid c) :
+    Books pid (reapZeroLamportAccounts c) :=
+  books_calm books (reap_calm notSystem books)
 
 /-- What holds at both ends of a stretch of history: the invariant, and each reward of the start as it was. -/
 structure Kept (pid : Pubkey) (c c' : Chain) : Prop where
@@ -261,9 +278,5 @@ theorem sharesCovered : SharesCovered := by
     exact epoch.1
   · rw [at_]
     exact settled
-
-theorem all : Promises := ⟨rewardFixed, escrowNeverHanded, bidsCounted, sharesCovered⟩
-
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.History."
 
 end Percolator.Reward.Proofs.History

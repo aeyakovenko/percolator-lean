@@ -157,7 +157,8 @@ theorem lamports_ok {x : Query.Inputs (Fin 10)} {i : Fin 10} {err : UInt64} (liv
 
 theorem has_lamports {x : Query.Inputs (Fin 10)} {i : Fin 10} {err : UInt64}
     (passed : (Query.requireLamports i err : Query (Fin 10) 25 Unit).eval x = .ok ()) : (x.acct i).lamports ≠ 0 := by
-  simp only [Query.query_bind, Query.requireLamports, Query.lamports, Query.check, Query.succeeds_test, bne_iff_ne] at passed
+  simp only [Query.query_bind, Query.requireLamports, Query.lamports, Query.check, Query.succeeds_test,
+    bne_iff_ne] at passed
   obtain ⟨_, is, live, -⟩ := passed
   cases is
   exact live
@@ -263,7 +264,8 @@ theorem vaultsAreEmpty : VaultsAreEmpty := by
     (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))))))
   obtain ⟨qLive, qMint, qOwner, qAmount, qDelegate, qState, qClose, qNative⟩ := facts.vault
   obtain ⟨tLive, tMint, tOwner, tAmount, tDelegate, tState, tClose, tNative⟩ := facts.escrow
-  refine ⟨token, ?_, ⟨has_lamports qLive, quote.owner.trans token, size_of_exact d 6 (quote.exactSize _ rfl), qMint, qOwner, qAmount,
+  refine ⟨token, ?_, ⟨has_lamports qLive, quote.owner.trans token, size_of_exact d 6 (quote.exactSize _ rfl), qMint,
+    qOwner, qAmount,
     qDelegate, qState, qClose, qNative⟩, ⟨has_lamports tLive, target.owner.trans token,
     size_of_exact d 8 (target.exactSize _ rfl), tMint, tOwner,
     tAmount, tDelegate, tState, tClose, tNative⟩⟩
@@ -471,7 +473,8 @@ theorem read_ok {d : Call} (R : Ready d) : setupRead.eval d.inputs = .ok (readOf
   svm_query_ok [setupRead, emptyVault, LeanSVM.Verify.DslPubkeyQuery.readKey,
     LeanSVM.Verify.DslPubkeyQuery.pubkeyField]
   exact ⟨decide_eq_true R.market.2.2.2.1, decide_eq_true R.dex.2.2.2,
-    decide_eq_true R.market.2.2.2.2, ⟨lamports_ok qLive, decide_eq_true qMint, decide_eq_true qOwner, qAmount, qDelegate,
+    decide_eq_true R.market.2.2.2.2, ⟨lamports_ok qLive, decide_eq_true qMint, decide_eq_true qOwner,
+    qAmount, qDelegate,
     qState, qClose, qNative⟩, ⟨lamports_ok tLive, decide_eq_true tMint, decide_eq_true tOwner, tAmount, tDelegate, tState, tClose,
     tNative⟩,
     R.mints.1.2.2, R.mints.2.1.2.2, R.mints.2.2.1, rfl⟩
