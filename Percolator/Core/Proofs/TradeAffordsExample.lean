@@ -26,7 +26,7 @@ theorem atLeastMore {a b : Int} {c d : Nat} (h : a ≤ b + (c : Int)) : a ≤ b 
 
 /-! ### Two newcomers: 100 contracts, 1% above the mark -/
 
-def empty : Book := ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0, 0, 0, 0⟩, 0, 0, 4611686018427387904⟩
+def empty : Book := ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0, 0⟩, 0, 0, 4611686018427387904⟩
 def buy : Order := ⟨4, 100_000_000, 1_010_000⟩
 def rich : Purse := ⟨100_000_000, 0, 0, 0, fresh⟩
 
@@ -68,7 +68,7 @@ theorem needs_credit : ∃ r, (single terms true true 5_000_000 0 buy empty flat
 
 /-- The index of the short side fell since the buyer's position was last settled: it lost. -/
 def held : Book :=
-  ⟨⟨0, 100_000_000, 100_000_000⟩, ⟨999_999_800_000_000, 100_000_000, 100_000_000⟩, ⟨0, 0, 0, 0, 0, 0⟩, 2, 0,
+  ⟨⟨0, 100_000_000, 100_000_000⟩, ⟨999_999_800_000_000, 100_000_000, 100_000_000⟩, ⟨0, 0, 0, 0⟩, 2, 0,
     4611686018427387904⟩
 def short : Position := ⟨0, 100_000_000, 1_000_000_000_000_000, 0, 5_000_000, 10_000_000, 5_000_000⟩
 def atMark : Order := ⟨4, 100_000_000, 0⟩

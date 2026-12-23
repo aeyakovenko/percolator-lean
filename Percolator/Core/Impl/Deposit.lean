@@ -73,7 +73,7 @@ open Deposit in
 
 open Deposit in
 @[inline] def collateral (now : UInt64) : Handler 1 (Fin Deposit.count) 9 Seen UInt64 :=
-  pay IxOp.depositCollateral (Portfolio.accountOf PflOff.size { writable := true })
+  pay IxOp.depositCollateral (Portfolio.accountOf Rec.Portfolio.accountSize { writable := true })
     (same (Portfolio.q.dex goal) (.account dex)) (Pure.pure ()) (Portfolio.q.capital goal)
     (fun v => Portfolio.set [.capital v]) now
 

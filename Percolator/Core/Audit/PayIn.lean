@@ -49,7 +49,7 @@ def Goal.entry : Goal → Ptr → SolanaM Unit
 /-- The account `acct` is a portfolio of this dex, or a market of this dex that is not resolved. -/
 def Goal.Takes (kind : Goal) (acct : ChainAcct) (pid dex : Pubkey) : Prop :=
   match kind with
-  | .portfolio => IsRecord acct pid PflOff.size Rec.Portfolio.marker ∧ (Rec.Portfolio.readBytes acct.data).dex = dex
+  | .portfolio => IsRecord acct pid Rec.Portfolio.accountSize Rec.Portfolio.marker ∧ (Rec.Portfolio.readBytes acct.data).dex = dex
   | _ => IsRecord acct pid Rec.Market.size Rec.Market.marker ∧ (Rec.Market.readBytes acct.data).dex = dex ∧
       ((Rec.Market.readBytes acct.data).status = STATUS_ACTIVE ∨
         (Rec.Market.readBytes acct.data).status = STATUS_WINDDOWN)

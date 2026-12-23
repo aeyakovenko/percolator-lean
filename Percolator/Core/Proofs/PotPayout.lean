@@ -65,12 +65,12 @@ theorem bounded (pot : Pot) (now : UInt64) : (pot.handler now).toUpdateN.Bounded
         List.not_mem_nil, or_false] at hp
       rcases hp with rfl | rfl | rfl
       · exact ⟨trivial, trivial⟩
-      · exact ⟨trivial, show 0 + 4 ≤ 88 by decide⟩
-      · exact ⟨trivial, show 0 + 4 ≤ 464 by decide⟩
-    · have dexSize : UInt64.ofNat (x.acct PotPayout.dex).data.size = 88 :=
-        (sat _ (.tail _ (.head _))).exactSize 88 rfl
-      have mktSize : UInt64.ofNat (x.acct PotPayout.mkt).data.size = 464 :=
-        (sat _ (.tail _ (.tail _ (.head _)))).exactSize 464 rfl
+      · exact ⟨trivial, show 0 + 4 ≤ 80 by decide⟩
+      · exact ⟨trivial, show 0 + 4 ≤ 424 by decide⟩
+    · have dexSize : UInt64.ofNat (x.acct PotPayout.dex).data.size = 80 :=
+        (sat _ (.tail _ (.head _))).exactSize 80 rfl
+      have mktSize : UInt64.ofNat (x.acct PotPayout.mkt).data.size = 424 :=
+        (sat _ (.tail _ (.tail _ (.head _)))).exactSize 424 rfl
       simp only [Pot.handler, Impl.PotPayout.insurance, Impl.PotPayout.buffer, withdraw]
       repeat' first
         | exact trivial
@@ -282,7 +282,7 @@ private theorem tokenSizes {pot : Pot} {d : Call pot} (p : Did pot d d.inputs) :
 
 private theorem mktFree {pot : Pot} {d : Call pot} (p : Did pot d d.inputs) :
     d.key PotPayout.mkt ∉ [d.inputs.key PotPayout.vault, d.inputs.key PotPayout.dest] := by
-  have size : (d.c.acctOrEmpty (d.key PotPayout.mkt)).data.size = 464 := (records p).1.2.2.2.1
+  have size : (d.c.acctOrEmpty (d.key PotPayout.mkt)).data.size = 424 := (records p).1.2.2.2.1
   obtain ⟨v, t⟩ := tokenSizes p
   rw [← p.same, ← p.same]
   simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
@@ -436,8 +436,8 @@ theorem staysSane : StaysSane := by
   obtain ⟨sums, legs, limits, live⟩ := sane
   obtain ⟨_, now, before, same, market⟩ := marketAfter ok
   have record := (onlyThisPotPays pot d ok)
-  have mktSize : (d.c.acctOrEmpty d.mkt.key).data.size = 464 := market.2.1
-  have mktSizeNow : (d.after.acctOrEmpty d.mkt.key).data.size = 464 := record.2.2.2.2.1
+  have mktSize : (d.c.acctOrEmpty d.mkt.key).data.size = 424 := market.2.1
+  have mktSizeNow : (d.after.acctOrEmpty d.mkt.key).data.size = 424 := record.2.2.2.2.1
   -- The token accounts are no market and no portfolio, before or after.
   have tokenSize : ∀ k ∈ [d.dest.key, d.vault.key], (d.c.acctOrEmpty k).data.size = 165 ∧
       ((d.after.acctOrEmpty k).data.size = 165 ∨ (d.after.acctOrEmpty k).data.size = 0) := by

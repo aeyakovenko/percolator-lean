@@ -61,7 +61,7 @@ theorem Goal.entry_eq (kind : Goal) : kind.entry =
 
 /-- The length of the goal's account. -/
 def Goal.size : Goal → UInt64
-  | .portfolio => PflOff.size
+  | .portfolio => Rec.Portfolio.accountSize
   | _ => Rec.Market.size
 
 def Goal.marker : Goal → UInt32
@@ -95,7 +95,7 @@ def written : Goal → UInt64 → LeanSVM.Writes
 theorem safe (kind : Goal) (now : UInt64) : (kind.handler now).toUpdateN.Safe := by
   cases kind
   · refine (Goal.handler .portfolio now).toVerifiedHandlerN.safe
-      (tSpecs := fun _ => Rec.Portfolio.accountOf PflOff.size { writable := true })
+      (tSpecs := fun _ => Rec.Portfolio.accountOf Rec.Portfolio.accountSize { writable := true })
       (fun i j ne => absurd (Subsingleton.elim (α := Fin 1) i j) ne) (fun _ => .tail _ (.tail _ (.head _)))
       (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => ?_)
     exact Rec.Portfolio.set_fits _ _ (by decide)
@@ -113,12 +113,12 @@ theorem bounded (kind : Goal) (now : UInt64) : (kind.handler now).toUpdateN.Boun
     · simp only [Goal.handler, collateral, insurance, buffer, pay, List.mem_cons, List.not_mem_nil, or_false] at hp
       rcases hp with rfl | rfl | rfl
       · exact ⟨trivial, trivial⟩
-      · exact ⟨trivial, show 0 + 4 ≤ 88 by decide⟩
+      · exact ⟨trivial, show 0 + 4 ≤ 80 by decide⟩
       · first
-          | exact ⟨trivial, show 0 + 4 ≤ PflOff.size.toNat by decide⟩
-          | exact ⟨trivial, show 0 + 4 ≤ 464 by decide⟩
-    · have dexSize : UInt64.ofNat (x.acct Deposit.dex).data.size = 88 :=
-        (sat _ (.tail _ (.head _))).exactSize 88 rfl
+          | exact ⟨trivial, show 0 + 4 ≤ Rec.Portfolio.accountSize.toNat by decide⟩
+          | exact ⟨trivial, show 0 + 4 ≤ 424 by decide⟩
+    · have dexSize : UInt64.ofNat (x.acct Deposit.dex).data.size = 80 :=
+        (sat _ (.tail _ (.head _))).exactSize 80 rfl
       have goalSize := (sat _ (.tail _ (.tail _ (.head _)))).exactSize _ rfl
       simp only [Goal.handler, collateral, insurance, buffer, pay, notResolved]
       repeat' first
@@ -378,10 +378,10 @@ private theorem got (kind : Goal) (data : ByteArray) (amount : UInt64) (size : k
 private theorem legs_same (data : ByteArray) (v : UInt64) :
     positionIn (Proofs.Words.put data (written .portfolio v).words) = positionIn data := by
   funext j
-  have clear : Proofs.Words.Clear (written .portfolio v).words (144 + j * 104) 104 := fun w hw => by
-    have : w = (88, v) := List.mem_singleton.mp hw
+  have clear : Proofs.Words.Clear (written .portfolio v).words (136 + j * 96) 96 := fun w hw => by
+    have : w = (104, v) := List.mem_singleton.mp hw
     subst this
-    exact .inr (by change 88 + 8 ≤ _; omega)
+    exact .inr (by change 104 + 8 ≤ _; omega)
   rw [Proofs.Words.positionIn_eq, Proofs.Words.positionIn_eq]
   exact Proofs.Words.leg_other clear data
 
@@ -468,7 +468,7 @@ theorem theMoneyIsThere : TheMoneyIsThere := by
       rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits]
     cases kind
     · have pfl (c : Chain) (a : ChainAcct) (is : c.acctOrEmpty d.goal.key = a)
-          (r : IsRecord a d.pid PflOff.size Rec.Portfolio.marker)
+          (r : IsRecord a d.pid Rec.Portfolio.accountSize Rec.Portfolio.marker)
           (dx : (Rec.Portfolio.readBytes a.data).dex = d.dex.key) :
           PortfolioOf c d.pid d.dex.key d.goal.key ∧
             portfolioAt c d.goal.key = Rec.Portfolio.readBytes a.data := by
@@ -635,7 +635,7 @@ theorem staysSane : StaysSane := by
     have magic : byteArrayReadU32 d.goal.new.data 0 = byteArrayReadU32 d.goal.old.data 0 :=
       now.2.2.2.trans record.2.2.2.symm
     cases kind
-    · have notMarket (c : Chain) (s : (c.acctOrEmpty d.goal.key).data.size = PflOff.size.toNat) :
+    · have notMarket (c : Chain) (s : (c.acctOrEmpty d.goal.key).data.size = Rec.Portfolio.accountSize.toNat) :
           ¬ MarketOf c d.pid dex d.goal.key := fun m => absurd (s.symm.trans m.2.1) (by decide)
       change Rec.Portfolio.readBytes d.goal.new.data = _ at sum
       have words := (goalAfter ok).1

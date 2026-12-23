@@ -12,13 +12,13 @@ open Percolator.Core.Impl (amountIx)
 /-- A market with 500,000 in each pot; the same key holds both. -/
 def exampleMarket : ChainAcct :=
   ⟨abiWMktKey, abiVaultPid, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50] ++ List.replicate 12 0 ++ pubkeyToBytes abiDexKey ++
-    List.replicate 136 0 ++ u64ToLeBytes 500_000 ++ List.replicate 176 0 ++ pubkeyToBytes abiWOwnerKey ++
-    u64ToLeBytes 500_000 ++ pubkeyToBytes abiWOwnerKey ++ List.replicate 24 0⟩⟩, false⟩
+    List.replicate 64 0 ++ pubkeyToBytes abiWOwnerKey ++ pubkeyToBytes abiWOwnerKey ++ List.replicate 192 0 ++
+    u64ToLeBytes 500_000 ++ List.replicate 16 0 ++ u64ToLeBytes 500_000 ++ List.replicate 24 0⟩⟩, false⟩
 
 /-- A dex in the form without sums. -/
 def exampleDex : ChainAcct :=
-  ⟨abiDexKey, abiVaultPid, 1, ⟨⟨[0x50, 0x44, 0x45, 0x58, 0, 255, 6, 0] ++ pubkeyToBytes abiWMintKey ++
-    pubkeyToBytes abiVaultKey ++ List.replicate 16 0⟩⟩, false⟩
+  ⟨abiDexKey, abiVaultPid, 1, ⟨⟨[0x50, 0x44, 0x45, 0x58, 255, 6, 0, 0] ++ pubkeyToBytes abiWMintKey ++
+    pubkeyToBytes abiVaultKey ++ List.replicate 8 0⟩⟩, false⟩
 
 def exampleAccounts : List ChainAcct := [exampleDex, exampleMarket, openVaultAcct, openDestAcct, abiMintAcct]
 

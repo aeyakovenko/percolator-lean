@@ -14,7 +14,8 @@ open Percolator.Core.Impl (amountIx)
 /-- A market that holds 500,000 for its reward recipient. -/
 def exampleMarket : ChainAcct :=
   ⟨abiWMktKey, abiVaultPid, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50] ++ List.replicate 12 0 ++ pubkeyToBytes abiDexKey ++
-    List.replicate 256 0 ++ u64ToLeBytes 500_000 ++ pubkeyToBytes abiWOwnerKey ++ List.replicate 120 0⟩⟩, false⟩
+    List.replicate 32 0 ++ pubkeyToBytes abiWOwnerKey ++ List.replicate 288 0 ++ u64ToLeBytes 500_000 ++
+    List.replicate 16 0⟩⟩, false⟩
 
 def exampleAccounts : List ChainAcct := [exampleDex, exampleMarket, openVaultAcct, openDestAcct, abiMintAcct]
 
