@@ -23,6 +23,10 @@ Once the keeper has refreshed everybody, all of it counts, also without insuranc
 Advice for traders: refresh your own positions in the same transaction, right before the trade. A gain that its market
 can pay by then is paid, and counts in full. If it still waits, refresh the losers of that market first; anybody may.
 
+Advice for keepers, and for traders' own bots: before a takeover, refresh the losers of the markets where that trader has
+an unpaid gain, then the trader again. In the model, with a round after about 1% price movement, nobody was then taken
+over whose money and unpaid gains covered all maintenance margins. The program does not ask for this order.
+
 What counts is an estimate, nothing is set aside: several traders can count the same funds one after the other. Each of
 their positions still has its maintenance margin locked from real money.
 

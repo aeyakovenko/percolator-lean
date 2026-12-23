@@ -25,7 +25,7 @@ The other Reward point, that `TokensAreBurned` assumed lamports in the mint, is 
 
 **Decided by the user 2026-12-23 (passed on by the team lead): an unpaid gain counts for opening, up to what its market can pay now.** For every active market `gain * min(funds, owed) / owed`, funds = the losers' payments in the pool + insurance that may still be lent. Sentence 4 of `trade_promises_v7` ("Unpaid gains do not count") would have been a loss against main (#342); Core test 6 found it, this decision repairs it. The trade text changes, the test stays. Recommended to the user, still open: insurance counts too, the traded market's own gain counts too, maintenance margin only from paid money. Numbers: `wfull-sim/`.
 
-**Question of the user, 2026-12-23, being answered:** should unpaid gains also protect from a takeover? Core on core-landing (b6aa66eb, `Takeover.allowed`) already does this until the position has less than 3/5 of its own margin; main counts them too. Numbers: `wfull-sim/taken.txt`.
+**Recommended to the user 2026-12-23, open: the takeover rule stays as written.** An unpaid gain counts in full against a takeover until the position has less than 3/5 of its own margin (`Takeover.allowed`, core-landing b6aa66eb). Main counts it too, with 1/2. Numbers: `wfull-sim/taken.txt`.
 
 **Can wait until after the port:** https://github.com/aeyakovenko/percolator-lean/issues/409. e and f are there. A lost promise about money or votes, or a real bug, still holds a landing.
 
