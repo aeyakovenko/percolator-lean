@@ -186,20 +186,12 @@ fn a_wrong_length(op: u8) {
     let ix = all.into_iter().find(|ix| ix.data[0] == op).unwrap();
     let signers: Vec<&Keypair> = keys.iter().copied()
         .filter(|k| ix.accounts.iter().any(|a| a.is_signer && a.pubkey == k.pubkey())).collect();
-    let mut tried = 0;
-    for meta in &ix.accounts {
-        let Some(right) = w.svm.get_account(&meta.pubkey).filter(|a| a.owner == w.core) else { continue };
-        for length in [0, 1, 7, 8, right.data.len() - 1, right.data.len() + 1] {
-            let mut wrong = right.clone();
-            wrong.data.resize(length, 0);
-            w.svm.set_account(meta.pubkey, wrong).unwrap();
-            let error = w.send(ix.clone(), &signers).expect_err(&format!("{length} bytes"));
-            assert!(error.contains("InvalidAccountData"), "{length} bytes: {error}");
-            tried += 1;
-        }
-        w.svm.set_account(meta.pubkey, right).unwrap();
+    let ours: Vec<Address> = ix.accounts.iter().map(|a| a.pubkey)
+        .filter(|a| w.svm.get_account(a).is_some_and(|a| a.owner == w.core)).collect();
+    assert!(!ours.is_empty());
+    for account in ours {
+        w.wrong_lengths(account, &ix, &signers);
     }
-    assert!(tried > 0);
     w.check();
 }
 

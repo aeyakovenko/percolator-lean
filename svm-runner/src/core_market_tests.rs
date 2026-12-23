@@ -159,8 +159,9 @@ fn a_broke_side_without_the_other() {
     w.check();
 }
 
-/// A cut can leave a position that is worth no contract. It still locks the least margin, and nobody has to wait for its
-/// owner: anybody can clear it, and then the owner can open again. It never stops the other side from closing (#236).
+/// A cut can leave a position that is worth no contract. It still locks the least margin, and nobody has to wait for
+/// its owner: anybody can clear it, and then the owner can open again. It never stops the other side from closing
+/// (#236).
 #[test]
 fn dust_keeps_its_margin() {
     let mut w = World::new();

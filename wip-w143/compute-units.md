@@ -27,13 +27,17 @@ and largest value in all its runner tests with a classic SPL token.
 | 19 | close a portfolio | 478 | 478 | 260 | 286 |
 | 21 | take the fees | 2,056 | 2,056 | 1,921 | 1,921 |
 | 22 | name a matcher | 478 | 478 | 188 | 220 |
-| 23 | trade with a matcher | not there yet | | 4,939 | 35,297 |
+| 23 | trade with a matcher (2) | 8,984 | 47,589 | 4,939 | 35,297 |
 | 24 | pay into the buffer | 1,941 | 1,941 | 1,823 | 1,823 |
 | 25 | take from the buffer | 2,056 | 2,056 | 1,924 | 1,924 |
 | 26 | close a market | 467 | 467 | | |
 
 (1) The new Core looks for the address of the vault itself, and each try costs 1,500. So this is luck and has no fixed
 limit. The old Core was given the number of the try.
+
+(2) Op 23 of 8bae60f0 with the PropAmm of branch propamm (e12a5bd9), neither certified. The largest: eight markets in one
+call, every position turns around. Fifteen markets, one of them traded: 27,776 CU and 1,232 bytes. That is the limit of
+a transaction, with a fee payer other than the taker; a taker who pays the fee saves 96 bytes.
 
 One transaction with eight positions per portfolio, everything settled in it:
 

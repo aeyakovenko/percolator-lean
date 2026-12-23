@@ -97,6 +97,8 @@ pub(crate) struct World {
     pub portfolios: Vec<Address>,
     /// Every call that worked: its operation and its compute units.
     pub used: Vec<(u8, u64)>,
+    /// The data of every call that the programs made to another program in the last transaction.
+    pub inner: Vec<Vec<u8>>,
 }
 
 /// Compute units and bytes of a transaction, or its error.
@@ -121,8 +123,8 @@ impl World {
         let owner = TOKEN_PROGRAM_ID;
         svm.set_account(mint, Account { lamports: 10_000_000, data, owner, executable: false, rent_epoch: 0 }).unwrap();
         let (dex, vault) = (mint, mint); // replaced by `new_dex`
-        let (markets, portfolios, used) = (vec![], vec![], vec![]);
-        let mut w = World { svm, core, payer, admin, mint, dex, vault, markets, portfolios, used };
+        let (markets, portfolios, used, inner) = (vec![], vec![], vec![], vec![]);
+        let mut w = World { svm, core, payer, admin, mint, dex, vault, markets, portfolios, used, inner };
         w.new_dex();
         w
     }
@@ -192,7 +194,7 @@ impl World {
         ])
     }
 
-    fn ix(&self, data: Vec<u8>, accounts: Vec<AccountMeta>) -> Instruction {
+    pub fn ix(&self, data: Vec<u8>, accounts: Vec<AccountMeta>) -> Instruction {
         Instruction { program_id: self.core, accounts, data }
     }
 
@@ -209,7 +211,12 @@ impl World {
         let tx = Transaction::new(&all, message, self.svm.latest_blockhash());
         let bytes = legacy_tx_wire_bytes(&tx);
         assert!(bytes <= 1_232, "{bytes} bytes: Solana takes no such transaction, but this machine does");
-        let units = self.svm.send_transaction(tx).map_err(|e| format!("{:?}", e.err))?.compute_units_consumed;
+        let (result, meta) = match self.svm.send_transaction(tx) {
+            Ok(meta) => (Ok(meta.compute_units_consumed), meta),
+            Err(e) => (Err(format!("{:?}", e.err)), e.meta),
+        };
+        self.inner = meta.inner_instructions.into_iter().flatten().map(|i| i.instruction.data).collect();
+        let units = result?;
         if let [ix] = ixs {
             self.used.push((ix.data[0], units));
         }
@@ -223,6 +230,19 @@ impl World {
             "InvalidAccountData", "NotEnoughAccountKeys", "InvalidArgument", "InvalidInstructionData",
             "UninitializedAccount", "AccountNotRentExempt", "IncorrectProgramId"];
         assert!(known.iter().any(|k| error.contains(k)), "{why}: {error}");
+    }
+
+    /// The account is too short or too long, with the right bytes as far as it goes. The program says no.
+    pub fn wrong_lengths(&mut self, account: Address, ix: &Instruction, signers: &[&Keypair]) {
+        let right = self.svm.get_account(&account).unwrap();
+        for length in [0, 1, 7, 8, right.data.len() - 1, right.data.len() + 1] {
+            let mut wrong = right.clone();
+            wrong.data.resize(length, 0);
+            self.svm.set_account(account, wrong).unwrap();
+            let error = self.send(ix.clone(), signers).expect_err(&format!("{length} bytes"));
+            assert!(error.contains("InvalidAccountData"), "{length} bytes: {error}");
+        }
+        self.svm.set_account(account, right).unwrap();
     }
 
     // ---- reading ----

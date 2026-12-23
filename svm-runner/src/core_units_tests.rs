@@ -1,9 +1,10 @@
 //! What each call of the Core costs: the smallest case, and the most expensive one with eight positions.
 use super::*;
+use crate::amm::*;
 use crate::new_market::{ix_new_market, Terms};
 use crate::world::*;
 
-const OPERATIONS: [(u8, &str); 21] = [
+const OPERATIONS: [(u8, &str); 22] = [
     (0, "new DEX"),
     (2, "new market"),
     (4, "price"),
@@ -22,6 +23,7 @@ const OPERATIONS: [(u8, &str); 21] = [
     (19, "close a portfolio"),
     (21, "take the fees"),
     (22, "name a matcher"),
+    (23, "trade with a matcher"),
     (DEPOSIT_BUFFER, "pay into the buffer"),
     (WITHDRAW_BUFFER, "take from the buffer"),
     (26, "close a market"),
@@ -139,6 +141,26 @@ fn broke_positions(w: &mut World, broke: usize, buffer: u64) {
     w.check();
 }
 
+/// Ann trades with a PropAmm in one market, then in eight at once. She and the PropAmm have positions in all of them,
+/// and every market moved.
+fn with_a_matcher(w: &mut World) {
+    w.new_dex();
+    let terms = Terms { trade_fee_bps: 10, ..w.terms() };
+    let markets: Vec<Address> = (0..8).map(|_| w.market_with(&terms)).collect();
+    let amm = prop_amm(w, 2_000 * U, &markets);
+    let ann = w.owner(2_000 * U);
+    let every = |units: u64, turned: bool| -> Vec<Ask> {
+        let ask = |(i, m): (usize, &Address)| if (i % 2 == 0) == turned { sell(*m, units) } else { buy(*m, units) };
+        markets.iter().enumerate().map(ask).collect()
+    };
+    fill(w, &amm, &ann, &[buy(markets[0], U)]).unwrap();
+    fill(w, &amm, &ann, &every(2 * U + 1, false)).unwrap();
+    w.prices(&markets.iter().map(|m| (*m, PRICE + 3 * U + 7)).collect::<Vec<_>>());
+    let (units, bytes) = fill(w, &amm, &ann, &every(5 * U, true)).unwrap(); // each position turns around
+    println!("       [core] eight positions, a matcher turns all: {units} CU, {bytes} bytes");
+    w.check();
+}
+
 /// The table for the documentation. Op 0 looks for the address of the vault, and each try costs 1,500.
 #[test]
 fn compute_units() {
@@ -149,6 +171,7 @@ fn compute_units() {
     for (broke, buffer) in [(1, 200 * U), (8, 200 * U), (8, U)] {
         broke_positions(&mut w, broke, buffer);
     }
+    with_a_matcher(&mut w);
     println!("| Op | What it does | Smallest | Largest |");
     println!("|---:|---|---:|---:|");
     for (op, what) in OPERATIONS {

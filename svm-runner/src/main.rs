@@ -3,11 +3,15 @@ mod boring_tests;
 #[cfg(test)]
 mod new_market;
 #[cfg(test)]
+mod amm;
+#[cfg(test)]
 mod world;
 #[cfg(test)]
 mod core_money_tests;
 #[cfg(test)]
 mod core_trade_tests;
+#[cfg(test)]
+mod core_matcher_tests;
 #[cfg(test)]
 mod core_runtime_tests;
 #[cfg(test)]

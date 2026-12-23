@@ -1,0 +1,179 @@
+//! Core and the real PropAmm on the real virtual machine: trades that only the taker signs (Op 23).
+//! The PropAmm asks 0.5% from the mark, and 0.1% more per contract.
+use super::*;
+use crate::amm::*;
+use crate::new_market::Terms;
+use crate::world::*;
+
+/// One market of the request, as in `Percolator/MatcherRequest.lean`.
+#[derive(Debug, PartialEq)]
+struct Told {
+    /// The taker buys, the price is old, a side is cut, and the side of the maker: 1 is long, 2 is short.
+    flags: [u8; 4],
+    market: u64,
+    units: u64,
+    mark: u64,
+    band_bps: u64,
+    maker_contracts: u64,
+}
+
+/// What the matcher was told in the last transaction.
+fn told(w: &World) -> Vec<Told> {
+    let [request] = &w.inner[..] else { panic!("{} calls", w.inner.len()) };
+    let number = |row: &[u8], at: usize| u64::from_le_bytes(row[at..at + 8].try_into().unwrap());
+    let rows = request[16..].chunks(48).map(|r| Told {
+        flags: r[..4].try_into().unwrap(),
+        market: number(r, 8),
+        units: number(r, 16),
+        mark: number(r, 24),
+        band_bps: number(r, 32),
+        maker_contracts: number(r, 40),
+    });
+    let rows: Vec<Told> = rows.collect();
+    assert_eq!(request[..2], [2, rows.len() as u8]);
+    rows
+}
+
+/// Only the taker signs. The PropAmm names the price, and its owner takes the gain out.
+#[test]
+fn a_prop_amm_fills_at_its_price() {
+    let mut w = World::new();
+    let btc = w.market();
+    let amm = prop_amm(&mut w, 200 * U, &[btc]);
+    let ann = w.owner(200 * U);
+    let (cu, bytes) = fill(&mut w, &amm, &ann, &[buy(btc, 5 * U)]).unwrap(); // at 101
+    println!("       [core] a trade with a PropAmm: {cu} CU, {bytes} bytes");
+    assert_eq!((w.units(&ann, btc), w.units(&amm.owner, btc)), (5 * U, 5 * U));
+    fill(&mut w, &amm, &ann, &[sell(btc, 5 * U)]).unwrap(); // at 99
+    w.check();
+    // and the other way round: Ann sells at 99 and buys at 101
+    fill(&mut w, &amm, &ann, &[sell(btc, 5 * U)]).unwrap();
+    fill(&mut w, &amm, &ann, &[buy(btc, 5 * U)]).unwrap();
+    w.check();
+    assert_eq!(w.all_withdraw([&ann, &amm.owner]), [180 * U, 220 * U]);
+    assert_eq!(token_amount(&w.svm, &w.vault), 0);
+}
+
+/// Core takes no worse price than the taker's limit, and only the matcher that the maker chose.
+#[test]
+fn the_taker_and_the_maker_are_asked() {
+    let mut w = World::new();
+    let btc = w.market();
+    let (amm, other) = (prop_amm(&mut w, 200 * U, &[btc]), prop_amm(&mut w, 200 * U, &[btc]));
+    let ann = w.owner(200 * U);
+    let with = |ask: Ask, limit: u64| Ask { limit, ..ask };
+    let (dear, cheap) = (with(buy(btc, 5 * U), 101 * U - 1), with(sell(btc, 5 * U), 99 * U + 1));
+    for (ask, why) in [(dear, "101 is above her limit"), (cheap, "99 is below her limit")] {
+        let ix = fill_ix(&w, &amm, &ann, &[ask]);
+        w.refused(ix, &[&ann.kp], why);
+        assert_eq!(told(&w).len(), 1, "the matcher answered, and Core refused it");
+    }
+    let unsigned = {
+        let mut ix = fill_ix(&w, &amm, &ann, &[buy(btc, U)]);
+        ix.accounts[2].is_signer = false;
+        ix
+    };
+    w.refused(unsigned, &[], "the taker has not signed");
+    let mixed = Amm { program: other.program, context: other.context, owner: amm.owner };
+    let ix = fill_ix(&w, &mixed, &ann, &[buy(btc, U)]);
+    w.refused(ix, &[&ann.kp], "the matcher of another portfolio");
+    let amm = Amm { program: amm.program, context: amm.context, owner: mixed.owner };
+    let limits = [with(buy(btc, 5 * U), 101 * U), with(sell(btc, 5 * U), 99 * U)];
+    for ask in limits {
+        fill(&mut w, &amm, &ann, &[ask]).unwrap();
+    }
+    fill(&mut w, &amm, &ann, &[buy(btc, 2 * U)]).unwrap();
+    let ask = Ask { only_reduces: true, ..sell(btc, 3 * U) };
+    let ix = fill_ix(&w, &amm, &ann, &[ask]);
+    w.refused(ix, &[&ann.kp], "it would turn her around");
+    w.check();
+}
+
+/// The matcher learns all that its price depends on. The PropAmm goes on after the price moved, also in a market whose
+/// one side is cut, and it names no price when the mark is old.
+#[test]
+fn what_the_matcher_is_told() {
+    let mut w = World::new();
+    let btc = w.market_with(&Terms { im_bps: 1_050, ..w.terms() }); // the band is im - mm
+    let id = w.of_market(btc, "marketId");
+    w.donate(DEPOSIT_BUFFER, btc, 50 * U);
+    let amm = prop_amm(&mut w, 1_000 * U, &[btc]);
+    let (ann, cat, dan) = (w.owner(46 * U), w.owner(300 * U), w.owner(300 * U));
+    fill(&mut w, &amm, &ann, &[buy(btc, 4 * U)]).unwrap(); // at 100.9
+    let first = Told { flags: [1, 0, 0, 0], market: id, units: 4 * U, mark: PRICE, band_bps: 550, maker_contracts: 0 };
+    assert_eq!(told(&w), [first]);
+    fill(&mut w, &amm, &cat, &[buy(btc, 6 * U)]).unwrap();
+    let next =
+        Told { flags: [1, 0, 0, 2], market: id, units: 6 * U, mark: PRICE, band_bps: 550, maker_contracts: 4 * U };
+    assert_eq!(told(&w), [next]);
+
+    // Ann owes $51.60 and has $46. The buffer pays the rest, and the side of the PropAmm is cut.
+    w.prices_without_keeper(&[(btc, 88 * U)]);
+    w.send(w.whole_portfolio_ix(vec![12, 0], ann.pfl), &[]).unwrap();
+    assert_eq!(w.of_market(btc, "status"), ACTIVE);
+    w.keeper();
+    fill(&mut w, &amm, &dan, &[buy(btc, U)]).unwrap();
+    let [row] = &told(&w)[..] else { panic!() };
+    assert_eq!((row.flags, row.mark), ([1, 0, 1, 2], 88 * U));
+    w.check();
+
+    w.wait(MAX_STALENESS + 1);
+    let error = fill(&mut w, &amm, &dan, &[sell(btc, U)]).unwrap_err();
+    assert!(error.contains("Custom(106)"), "{error}");
+    assert_eq!(told(&w)[0].flags, [0, 1, 1, 2]);
+}
+
+/// Eight markets in one call. The taker's margin is checked once, after all of them.
+#[test]
+fn eight_markets_with_one_signature() {
+    let mut w = World::new();
+    let markets: Vec<Address> = (0..8).map(|_| w.market()).collect();
+    let amm = prop_amm(&mut w, 1_000 * U, &markets);
+    let ann = w.owner(1_000 * U);
+    let asks = |turned: bool| -> Vec<Ask> {
+        markets.iter().enumerate().map(|(i, m)| if (i % 2 == 0) != turned { buy(*m, U) } else { sell(*m, U) }).collect()
+    };
+    let opened = fill(&mut w, &amm, &ann, &asks(false)).unwrap();
+    assert_eq!((told(&w).len(), w.markets_of(ann.pfl).len()), (8, 8));
+    let closed = fill(&mut w, &amm, &ann, &asks(true)).unwrap();
+    println!("       [core] eight markets with a PropAmm: {} CU, {} bytes", opened.0.max(closed.0), opened.1);
+    assert!(w.markets_of(ann.pfl).is_empty() && w.markets_of(amm.owner.pfl).is_empty());
+    w.check();
+    w.all_withdraw([&ann, &amm.owner]);
+    assert_eq!(token_amount(&w.svm, &w.vault), 0);
+}
+
+/// Each has eight markets, and only one is the same. That makes fifteen in one trade, the most there can be.
+#[test]
+fn fifteen_markets_with_a_matcher() {
+    let mut w = World::new();
+    let markets: Vec<Address> = (0..15).map(|_| w.market()).collect();
+    let amm = prop_amm(&mut w, 500 * U, &markets[7..]);
+    let (ann, cat) = (w.owner(500 * U), w.owner(2_000 * U));
+    for (o, theirs) in [(&ann, &markets[..8]), (&amm.owner, &markets[7..])] {
+        for m in theirs {
+            w.trade(*m, o, &cat, U).unwrap();
+            let next = w.owner(100 * U);
+            w.trade(*m, &cat, &next, U).unwrap(); // Cat needs the place again
+        }
+    }
+    let (cu, bytes) = fill(&mut w, &amm, &ann, &[buy(markets[7], 2 * U)]).unwrap();
+    println!("       [core] fifteen markets with a PropAmm: {cu} CU, {bytes} bytes");
+    assert_eq!((w.units(&ann, markets[7]), w.units(&amm.owner, markets[7])), (3 * U, U));
+    w.check();
+}
+
+/// Each account of the two programs is too short or too long. Core says no, or the matcher does; nothing crashes.
+#[test]
+fn accounts_of_a_wrong_length_with_a_matcher() {
+    let mut w = World::new();
+    let btc = w.market();
+    let amm = prop_amm(&mut w, 100 * U, &[btc]);
+    let ann = w.owner(100 * U);
+    fill(&mut w, &amm, &ann, &[buy(btc, U)]).unwrap();
+    let ix = fill_ix(&w, &amm, &ann, &[buy(btc, U)]);
+    for account in [w.dex, ann.pfl, amm.owner.pfl, amm.context, btc] {
+        w.wrong_lengths(account, &ix, &[&ann.kp]);
+    }
+    w.check();
+}

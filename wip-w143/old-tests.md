@@ -65,7 +65,7 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 | boring_55_issue24_resolve_market_zeroes_ins_fronted_with_nonzero_pos_pnl | Resolve.Effect; lending: story insurance_lends_to_a_winner |
 | boring_57_issue25_clear_dead_leg_blocks_selective_bankruptcy | ClearPosition.OnlyDeadOrWindingDown: only a settled position is closed, it never writes off. Op 12 settles all markets of the portfolio in one call. A gain that its losers have not paid does not count: the open question of one_side_of_a_hedge_before_the_loser_pays |
 | boring_62_post_adl_margin_accuracy_and_bleed_bound | Portfolio.OthersInTheMarket (CutTooFar), Portfolio.BooksOnlyTheResults |
-| boring_72_lane_a_core_56_fixes | (A) Withdraw.Allowed (`Settled` compares both margins). (B) repaired in core-landing; story a_broke_side_without_the_other. (C) Trade.AskedOnce (what the matcher is told), stories of Op 23 |
+| boring_72_lane_a_core_56_fixes | (A) Withdraw.Allowed (`Settled` compares both margins). (B) repaired in core-landing; story a_broke_side_without_the_other. (C) Trade.AskedOnce, story what_the_matcher_is_told |
 | boring_80_two_bankrupt_legs_winddown_exit | Portfolio.ClosesExactlyTheBroke, Portfolio.OneOfThemWorks (several broke positions, also in a market that winds down); story two_broke_positions_in_one_call |
 | boring_95_op17_resolved_exit_game_contention | ClaimCall.Works, PaidOnce, KeepsCovered; story a_shortfall_is_shared |
 | boring_96_issue192_cap0_dust_clear_at_max_oi | ClearPosition.OnlyDeadOrWindingDown, ItWorks |
@@ -86,7 +86,7 @@ OwnerOps.lean, "Resolve.X" and "ClaimCall.X" in Resolve.lean. "Trade.X" is the t
 | #366 | a bad market took margin of an honest one | story a_bad_market_stays_alone; Portfolio.LocksAreSeparate, Portfolio.HealthyKeepsItsLock |
 | #56, item 9 | money was withdrawn against an initial margin that was too low | sentence Withdraw.OnlyIf (`Settled` compares both margins); no story |
 | #56, item 10 | closing a dead position ended a healthy market | repaired in core-landing (`staysActive`); story a_broke_side_without_the_other demands ACTIVE |
-| #56, item 8 | the matcher was not told that a price is old | sentence Trade.AskedOnce; NOT YET: story of Op 23 |
+| #56, item 8 | the matcher was not told that a price is old | sentence Trade.AskedOnce; story what_the_matcher_is_told |
 | #192 | a position worth nothing could not be closed in a full market | sentence ClearPosition.ItWorks; story a_side_without_the_other (not at the size limit) |
 | #236, #237 | dust of the other trader blocked a full close | sentence Trade.ReducingAtTheMarkWorks; story dust_keeps_its_margin |
 | #107 | the fee of a partial takeover left the rest unhealthy | NOT YET: takeover story, after a part the lock is full |
@@ -138,13 +138,15 @@ Everything that waits, by what it waits for. An old test goes only when all its 
 
 | story | old tests and bugs |
 |---|---|
-| fifteen markets between the two | new, found with Op 11 |
-| PropAmm fills at its price in both directions, only the taker signs | boring_12, 16 (b), suite 14 of main() |
-| what the matcher is told: the band `im - mm`, an old price, a cut side | boring_54 (1), 72 (C), #56 item 8 |
-| a matcher quotes on after a price step, and on a cut side | boring_28 (2), 47 (3b) |
-| wrong answers are refused, with evil_matcher.so as it is | suite 14 of main() |
-| the exit far from the mark through a limit order | boring_25 |
+| wrong answers are refused. evil_matcher.so reads the old request (80 bytes or more, other offsets) and would refuse the new one itself, so as it is it tests nothing; the lead decides | suite 14 of main() |
+| the exit far from the mark through a limit order; needs the new limit book, too | boring_25 |
 | pay in, buy from one book, sell to another, take out, in one transaction; needs branch propamm, too | boring_19 |
+
+Written, in core_matcher_tests.rs; they pass on a trial Core with Op 23 of 8bae60f0 and the PropAmm of branch propamm,
+neither certified: a_prop_amm_fills_at_its_price (boring_12, 16 b), what_the_matcher_is_told (boring_28 (2), 47 (3b),
+54 (1), 72 (C), #56 item 8), the_taker_and_the_maker_are_asked, eight_markets_with_one_signature,
+fifteen_markets_with_a_matcher, accounts_of_a_wrong_length_with_a_matcher. These old tests go when Op 23 is a row of
+core-landing and the stories pass there.
 
 ### Other programs
 
@@ -172,7 +174,7 @@ The three tests in insurance_runtime_tests.rs run on the old Core, because the i
 
 | test | covered by, or what stays |
 |---|---|
-| boring_12_matcher_amm_single_signer_fills | Op 23 with the real PropAmm: story a_prop_amm_fills_at_its_price (both directions, only the taker signs, the maker withdraws the gain) |
+| boring_12_matcher_amm_single_signer_fills | WRITTEN: Op 23 with the real PropAmm, story a_prop_amm_fills_at_its_price (both directions, only the taker signs, the maker withdraws the gain) |
 | boring_15_security_revival_and_dirty_init_regressions | WRITTEN: closed_and_used_again_in_one_transaction, a_closed_market_is_not_used_again, a_new_record_starts_clean (old bytes do not matter: NewPfl.Effect), wrong_length_op_* (one byte too many). A receipt in one transaction: WRITTEN, a_closed_receipt_is_not_used_again. Dirty receipts: Deposit.ReceiptIsTheOwners. More shares than the pool has: WithdrawRejectsInvalidCall |
 | boring_44_pdd_s4_s5_s6_s8_s9_issue16_regressions | WRITTEN: sol_waits_at_the_address_of_the_vault. Wind-down after a shortfall: Portfolio.OthersInTheMarket; funding: Price.Works; SOL at the address of a pool: WRITTEN, sol_waits_at_the_address_of_the_pool; reward address: InitReward.MarketPaysThisReward; linked orders: LimitBook.LinksAreMutual, Place.Allowed |
 | boring_99_issue235_short_account_guards | WRITTEN: one test for each Core operation (wrong_length_op_*), the reward (core_reward_tests.rs) and the insurance (insurance_runtime_tests.rs); the Vault part waits |
@@ -263,19 +265,19 @@ main yet, so no promise is named for that part. The other parts are covered.
 
 Only about those two programs; the tests are on the branch vault-oracleamm-archive: boring_31, 33, 34, 35, 42, 54, 58, 69, 74, 87, 96, 97, 104,
 companion_vault_fresh_receipt_signer, test_92. Two of them touched something else: 34 (7d) a pool exit with open positions, still in boring_32;
-54 (1) that Core tells the matcher `im - mm` as the open cap: Trade.AskedOnce, to be seen in the stories of Op 23.
+54 (1) that Core tells the matcher `im - mm` as the open cap: Trade.AskedOnce, story what_the_matcher_is_told.
 
 ## Used the Vault or the Oracle AMM for a part: the rest is on main until the switch
 
 | test | what is left in it | covered by, or what waits |
 |---|---|---|
 | boring_26 | five cells: a hedge through an outage, a broken side, a price that stays away | stories five_moves_without_a_keeper, a_dead_price_ends_the_market, the_buffer_pays |
-| boring_28 | (1) no takeover of a broke position, an empty buffer ends the market without the insurance; (2) a matcher quotes on after a price step; (4) one broke side of a hedge; (5) reward after a closed market; (6) principal out before the end | (1) Portfolio.MarketMoney, OthersInTheMarket, story a_shortfall_is_shared, the refused takeover WAITS for the takeover stories; (2) WAITS for Op 23; (4) Portfolio.ClosesExactlyTheBroke, stories one_side_of_a_hedge and one_side_of_a_hedge_before_the_loser_pays; (5) read: StartEpoch.OnlyIf (`live`, `pot`: an empty pot is refused) and Works; (6) WithdrawCollateral.Works, Resolve.Effect |
+| boring_28 | (1) no takeover of a broke position, an empty buffer ends the market without the insurance; (2) a matcher quotes on after a price step; (4) one broke side of a hedge; (5) reward after a closed market; (6) principal out before the end | (1) Portfolio.MarketMoney, OthersInTheMarket, story a_shortfall_is_shared, the refused takeover WAITS for the takeover stories; (2) story what_the_matcher_is_told; (4) Portfolio.ClosesExactlyTheBroke, stories one_side_of_a_hedge and one_side_of_a_hedge_before_the_loser_pays; (5) read: StartEpoch.OnlyIf (`live`, `pot`: an empty pot is refused) and Works; (6) WithdrawCollateral.Works, Resolve.Effect |
 | boring_29 | (1A) withdraw, (1B) take over one side of a hedge, (1C) a look before the price, all in the slot of a new price | (1A) WithdrawCollateral.OnlyIf (settled in every market), story a_price_in_the_same_slot; (1B) WAITS for the takeover stories; (1C) that call is gone: Portfolio.OnlyTheseCalls |
 | boring_39 | removed ops, a new adapter and a new reward need their account's signature, hostile Token-2022 mints | read: AdapterUnknownOpRejects, Program.OnlyListed; AdapterInit.OnlyIf (`signed`); InitReward.SetUpOnce, MintsAreUsable and VaultsAreEmpty (no Token-2022 at all, so the harmless one of the test is refused too) |
 | boring_40 | the step of the adapter's average is bounded; a new bid receipt must sign, a used one not | read: AdapterCrank.AverageRule (`capped`), SubmitBid.OnlyIf and Works (`OwnReceipt`) |
 | boring_43 | (1) a position worth no contract keeps its margin; (2) trades do not dilute a cut side; (2b) nobody pays into a resolved market; (3) the reward's RATE at most doubles, and one atom does not hold it up; (4) a limit book of somebody else | read: (1) `marginNeeded` (at least `minMm` while there are units), WRITTEN: story dust_keeps_its_margin. New: such a rest is allowed, and anybody can clear it (ClearPosition); the old Core refused the trade; (2) Trade.OthersKeepTheirs; (2b) Deposit.GoalGetsIt (`Genuine`); (3) SettleEpoch.SetsTheNextRate; (4) LimitBook.OnlyIf (`FromPercolator`) |
-| boring_47 | (1) no takeover of a broke position; (2) the buffer pays and the market goes on; (3a, 3b) opening on a cut side, also with a matcher; (4) insurance is lent in a cut market | (1) WAITS for the takeover stories; (2, 3a) story the_buffer_pays: Dan buys from Bob, whose side is cut; (3b) WAITS for Op 23; (4) Portfolio.MarketMoney (says nothing of a cut), story insurance_lends_to_a_winner (uncut) |
+| boring_47 | (1) no takeover of a broke position; (2) the buffer pays and the market goes on; (3a, 3b) opening on a cut side, also with a matcher; (4) insurance is lent in a cut market | (1) WAITS for the takeover stories; (2, 3a) story the_buffer_pays: Dan buys from Bob, whose side is cut; (3b) story what_the_matcher_is_told; (4) Portfolio.MarketMoney (says nothing of a cut), story insurance_lends_to_a_winner (uncut) |
 | boring_63 | the pool's cooldown to the slot, a zero feed id | read: Deposit.WaitingTimeRestarts, WithdrawCashOnlyAndBounds, WithdrawRejectsInvalidCall and WithdrawLive (`depositSlot + cooldown ≤ slot`, both ways); AdapterInit.OnlyIf (`pinned`) |
 | boring_64 | a dead feed does not renew the oracle's age | EwmaCrank.FeedDownNeverRepeatsThePrice |
 | boring_66 | trailing orders need an active market, the feed's age is capped, a large pot is capped | read: LimitBook.OnlyIf (`Crank.Allowed`), AdapterInit.OnlyIf (`age`, 9000), StartEpoch.PotIsConserved and OpensTheNextEpoch (`pot`, `virtBids`; the rest rolls over) |
@@ -288,7 +290,7 @@ Core checks that ran only with the Vault or the Oracle AMM, and what checks them
 
 - 26, cell with a takeover: boring_08, 09 and 24 take positions over with a signed portfolio.
 - 47 (3c, 3d), the vault as the one who takes over or trades beside the buffer: boring_47 to 49 without it, takeover in 08, 09.
-- 54 (1), Core gives the matcher `im - mm` as the open cap: boring_53 checks the cap in Core. What the matcher is told is NOT checked by a test of its own now; it waits for the stories of Op 23 (Trade.AskedOnce).
+- 54 (1), Core gives the matcher `im - mm` as the open cap: boring_53 checks the cap in Core. What the matcher is told: story what_the_matcher_is_told.
 
 ## The story in main() (17 suites, about 4,000 lines)
 
@@ -306,7 +308,7 @@ Core checks that ran only with the Vault or the Oracle AMM, and what checks them
 | 11 eight positions, compute units, bytes | story eight_markets_in_one_portfolio prints both; the takeover with eight on both sides comes with Op 12 |
 | 12 list of the boring tests | goes |
 | 13 reward with eight markets | Reward spot checks |
-| 14 PropAmm, evil_matcher.so | stories of Op 23; Trade.OnlyGoodAnswers. evil_matcher.so stays as it is |
+| 14 PropAmm, evil_matcher.so | core_matcher_tests.rs; Trade.OnlyGoodAnswers. evil_matcher.so: see "Still needed" |
 | 15 flip | Trade.PositionsMove |
 | 16 red team | Portfolio, Trade; to be compared case by case |
 | 17 repeated accounts, random steps over all programs | the fuzzer trades with a maker behind PropAmm since #409. Repeated accounts: d.Distinct in every Allowed. WRITTEN: one_wrong_account puts each account in each other place |
