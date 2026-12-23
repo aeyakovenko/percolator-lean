@@ -39,7 +39,7 @@ theorem buyer_size {s : Impl.TradeMoney.Split} {al as_ bl : UInt64} {q : Nat}
     have e4 := add_toNat (a := al + (s.opens + s.over)) (b := as_ - s.closes) (by omega)
     rw [e4, e2, e1, e3]
     omega
-  · simp only [h, decide_false, ite_true, Bool.true_eq_false, ite_false]
+  · simp only [h, decide_false, Bool.true_eq_false, ite_false]
     have k : s.closes.toNat + s.over.toNat = min q as_.toNat ∧ s.closes.toNat + s.over.toNat + s.opens.toNat = q := by
       omega
     clear h1 h2 h3 takes
