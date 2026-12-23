@@ -1,15 +1,19 @@
 import LeanSVM.Verify.HandlerMeets
 import Percolator.Core.Audit.Cranks
 import Percolator.Core.Proofs.Resolve
+import Percolator.Core.Proofs.SaneStep
+import Percolator.Core.Proofs.Words
 
-/-! # Proofs of `Percolator.Core.Audit.Cranks`: Op 14 -/
+/-! # Proofs of `Percolator.Core.Audit.Cranks`: Ops 5 and 14 -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.Cranks
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CheckedDispatch
+open LeanSVM.Verify.HandlerContract Percolator.Core.Proofs Percolator.Core.Proofs.SaneStep
 open LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Impl
-open Percolator.Core.Impl.StartWindDown
+open Percolator.Core.Impl.NewPortfolio Percolator.Core.Impl.StartWindDown
+open LeanSVM.Verify.DslPubkeyQuery
 
 /-! ## A step that changes one market and nothing that is counted -/
 
@@ -105,6 +109,460 @@ theorem sane_market {c c' : Chain} {pid dex m : Pubkey} (sane : Sane c pid dex)
 theorem marketRec_eq (c : Chain) (k : Pubkey) : marketRec c k =
     Rec.Market.toLayout (byteArrayReadU32 (c.acctOrEmpty k).data 0) (Rec.Market.readBytes (c.acctOrEmpty k).data) :=
   Rec.Market.layout_readBytes _
+
+/-! ## Op 5: what is stored -/
+
+/-- A byte outside every stored word stays. -/
+theorem read_outside (i : Nat) : ∀ (fs : Contract.Words) (d : ByteArray), i < d.size →
+    (∀ f ∈ fs, f.1.toNat + 8 ≤ i ∨ i < f.1.toNat) →
+    byteArrayRead (DslLifecycle.applyWordsBytes d fs) i = byteArrayRead d i
+  | [], _, _, _ => rfl
+  | f :: rest, d, inside, apart => by
+    have size : (patch d f.1.toNat (u64ToLeBytes f.2)).size = d.size := patch_size _ _ _
+    refine (read_outside i rest _ (size.symm ▸ inside) fun g hg => apart g (List.mem_cons_of_mem _ hg)).trans ?_
+    have here : byteArrayRead d i = d[i] := by
+      unfold byteArrayRead
+      exact dite_eq_left inside
+    have length : (u64ToLeBytes f.2).length = 8 := rfl
+    rw [here, HandlerContract.patch_byte inside]
+    rcases apart f List.mem_cons_self with under | over
+    · rw [ite_eq_left (by omega), List.getElem?_eq_none (by omega)]
+      rfl
+    · exact ite_eq_right (by omega)
+
+theorem zero_offsets : ∀ (n : Nat) (off : UInt64), off.toNat + 8 * n < 2 ^ 64 → ∀ f ∈ zeroWordList n off,
+    off.toNat ≤ f.1.toNat ∧ f.1.toNat + 8 ≤ off.toNat + 8 * n ∧ f.2 = 0
+  | 0, _, _, _, h => nomatch h
+  | n + 1, off, small, f, h => by
+    rcases List.mem_cons.mp h with rfl | h
+    · exact ⟨Nat.le_refl _, show off.toNat + 8 ≤ off.toNat + 8 * (n + 1) by omega, rfl⟩
+    · have next : (off + 8).toNat = off.toNat + 8 := by
+        rw [UInt64.toNat_add]
+        exact Nat.mod_eq_of_lt (show off.toNat + 8 < 2 ^ 64 by omega)
+      have := zero_offsets n (off + 8) (by omega) f h
+      exact ⟨by omega, by omega, this.2.2⟩
+
+theorem read_zeroed (i : Nat) : ∀ (n : Nat) (off : UInt64) (d : ByteArray), off.toNat + 8 * n < 2 ^ 64 →
+    off.toNat ≤ i → i < off.toNat + 8 * n → i < d.size →
+    byteArrayRead (DslLifecycle.applyWordsBytes d (zeroWordList n off)) i = 0
+  | 0, _, _, _, low, high, _ => by omega
+  | n + 1, off, d, small, low, high, inside => by
+    have size : (patch d off.toNat (u64ToLeBytes 0)).size = d.size := patch_size _ _ _
+    have next : (off + 8).toNat = off.toNat + 8 := by
+      rw [UInt64.toNat_add]
+      exact Nat.mod_eq_of_lt (show off.toNat + 8 < 2 ^ 64 by omega)
+    change byteArrayRead (DslLifecycle.applyWordsBytes (patch d off.toNat (u64ToLeBytes 0))
+      (zeroWordList n (off + 8))) i = 0
+    by_cases later : off.toNat + 8 ≤ i
+    · exact read_zeroed i n (off + 8) _ (by omega) (by omega) (by omega) (size.symm ▸ inside)
+    · rw [read_outside i _ _ (size.symm ▸ inside)]
+      · have length : (u64ToLeBytes 0).length = 8 := rfl
+        have inWord : i - off.toNat < 8 := by omega
+        rw [HandlerContract.patch_byte inside, ite_eq_left low]
+        have zero : ∀ k, k < 8 → (u64ToLeBytes 0)[k]? = some 0 := by decide
+        rw [zero _ inWord]
+        rfl
+      · intro f hf
+        have := zero_offsets n (off + 8) (by omega) f hf
+        exact .inr (by omega)
+
+/-- The words of Op 5: the places are zeroed, then the header is written. -/
+theorem empty_words (s : Impl.NewPortfolio.Seen) : (emptyPortfolio s).words =
+    zeroWordList 104 Rec.Portfolio.size ++
+      (Rec.Portfolio.init { (default : Rec.Portfolio) with dex := s.dexKey, owner := s.ownerKey }).words := rfl
+
+theorem header_fits (r : Rec.Portfolio) (n : Nat) (big : 144 ≤ n) :
+    Contract.Fits n (Rec.Portfolio.init r).words := by
+  unfold Rec.Portfolio.init
+  exact Rec.Portfolio.set_fits _ n big
+
+theorem empty_fits (s : Impl.NewPortfolio.Seen) : Contract.Fits accountSize.toNat (emptyPortfolio s).words := by
+  intro f hf
+  rw [empty_words] at hf
+  rcases List.mem_append.mp hf with h | h
+  · exact (zero_offsets 104 Rec.Portfolio.size (by decide) f h).2.1
+  · exact Nat.le_trans (header_fits _ 144 (Nat.le_refl _) f h) (by decide)
+
+/-- The data after Op 5, from any account of the right size. -/
+def emptied (d : ByteArray) (s : Impl.NewPortfolio.Seen) : ByteArray :=
+  DslLifecycle.applyWordsBytes d (emptyPortfolio s).words
+
+theorem emptied_header (d : ByteArray) (s : Impl.NewPortfolio.Seen) (size : d.size = 976) :
+    Rec.Portfolio.readBytes (emptied d s) =
+      { (default : Rec.Portfolio) with dex := s.dexKey, owner := s.ownerKey } := by
+  rw [emptied, empty_words, DslLifecycle.applyWordsBytes_append]
+  have big : Rec.Portfolio.size.toNat ≤ (DslLifecycle.applyWordsBytes d (zeroWordList 104 Rec.Portfolio.size)).size := by
+    rw [DslLifecycle.applyWordsBytes_size, size]
+    decide
+  exact Rec.Portfolio.readBytes_init _ _ big
+
+theorem emptied_places (d : ByteArray) (s : Impl.NewPortfolio.Seen) (size : d.size = 976) (i : Nat)
+    (low : 144 ≤ i) : byteArrayRead (emptied d s) i = 0 := by
+  by_cases high : i < 976
+  · rw [emptied, empty_words, DslLifecycle.applyWordsBytes_append]
+    have inside : i < (DslLifecycle.applyWordsBytes d (zeroWordList 104 Rec.Portfolio.size)).size := by
+      rw [DslLifecycle.applyWordsBytes_size, size]
+      exact high
+    rw [read_outside i _ _ inside]
+    · exact read_zeroed i 104 Rec.Portfolio.size d (by decide) low high (size.symm ▸ high)
+    · exact fun f hf => .inl (Nat.le_trans (header_fits _ 144 (Nat.le_refl _) f hf) low)
+  · unfold byteArrayRead
+    refine dite_eq_right ?_
+    rw [emptied, DslLifecycle.applyWordsBytes_size, size]
+    exact high
+
+theorem emptied_place (d : ByteArray) (s : Impl.NewPortfolio.Seen) (size : d.size = 976) (j : Nat)
+    (small : j < 8) : place (emptied d s) j = Rec.Leg.readBytes ByteArray.empty := by
+  have none : ∀ i, byteArrayRead ByteArray.empty i = 0 := fun i => by
+    unfold byteArrayRead
+    exact dite_eq_right (Nat.not_lt_zero _)
+  have zero := emptied_places d s size
+  generalize emptied d s = after at zero
+  have z8 : ∀ i, 144 ≤ i → byteArrayRead after i = byteArrayRead ByteArray.empty i := fun i h =>
+    (zero i h).trans (none i).symm
+  match j, small with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ =>
+    unfold place
+    simp (disch := decide) only [Rec.Leg.readBytesAt, Rec.Leg.readBytes, byteArrayReadPubkey, byteArrayReadU64,
+      byteArrayReadU32, zero, none]
+
+/-! ## Op 5: the call -/
+
+theorem initEntry_eq : initEntry = exactly Impl.NewPortfolio.Init.count
+    (Handler.entry init LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument :=
+  funext fun input => congrFun (congrArg (fun entry => exactly 3 entry Err.invalidArgument)
+    (funext fun _ => DslEvent.verifiedBody_eq ..)) input
+
+theorem routes_init : Attempt.Routes initEntry IxOp.initPortfolio (exactly Impl.NewPortfolio.Init.count
+    (Handler.entry init LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument) :=
+  fun _ _ _ _ _ st _ _ _ _ => congrFun (congrFun initEntry_eq ACC_MEM_LO) st
+
+theorem init_safe (now : UInt64) : (init now).toUpdateN.Safe := by
+  refine (init now).toVerifiedHandlerN.safe (tSpecs := fun _ => unused)
+    (fun i j ne => absurd (Subsingleton.elim (α := Fin 1) i j) ne)
+    (fun _ => List.Mem.tail _ (List.Mem.head _)) (fun _ => rfl) (fun _ => rfl) (fun _ s _ _ _ _ _ _ _ _ => ?_)
+  exact empty_fits s
+
+theorem init_bounded (now : UInt64) : (init now).toUpdateN.Bounded := by
+  refine (init now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
+  · simp only [init, List.mem_cons, List.not_mem_nil, or_false] at hp
+    rcases hp with rfl | rfl | rfl
+    · exact ⟨trivial, show 0 + 4 ≤ Rec.Dex.size.toNat by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ accountSize.toNat by decide⟩
+    · exact ⟨trivial, trivial⟩
+  · simp only [init]
+    repeat' first
+      | exact trivial
+      | apply And.intro
+      | intro _ _
+
+theorem readKey_eval (x : Query.Inputs (Fin Impl.NewPortfolio.Init.count)) (i : Fin Impl.NewPortfolio.Init.count) :
+    (DslPubkeyQuery.readKey (l := 1) i).eval x = .ok (x.key i) := rfl
+
+private theorem init_reads (d : NewPfl) (v : Impl.NewPortfolio.Seen)
+    (read : (init d.c.slot).read.eval d.inputs = .ok v) :
+    UInt64.ofNat d.ix.size = 1 ∧ v = ⟨d.dex.key, d.owner.key⟩ := by
+  simp only [init] at read
+  reads_ok [readKey_eval] at read
+  obtain ⟨len, _, rfl, _, rfl, rfl⟩ := read
+  exact ⟨len, rfl⟩
+
+private theorem init_reads_ok (d : NewPfl) (len : UInt64.ofNat d.ix.size = 1) :
+    (init d.c.slot).read.eval d.inputs = .ok ⟨d.dex.key, d.owner.key⟩ := by
+  simp only [init]
+  reads_ok [readKey_eval]
+  exact ⟨len, default, rfl⟩
+
+private theorem init_meets_iff (d : NewPfl) : d.Meets (init d.c.slot) ↔
+    d.metas.length = 3 ∧ d.Distinct ∧
+    (IsRecord d.dex.old d.pid Rec.Dex.size Rec.Dex.marker ∧
+      (d.pfl.writable ∧ d.pfl.signed ∧ IsRecord d.pfl.old d.pid accountSize 0) ∧ d.owner.signed) ∧
+    UInt64.ofNat d.ix.size = 1 := by
+  have specs : (∀ p ∈ (init d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
+      IsRecord d.dex.old d.pid Rec.Dex.size Rec.Dex.marker ∧
+      (d.pfl.writable ∧ d.pfl.signed ∧ IsRecord d.pfl.old d.pid accountSize 0) ∧ d.owner.signed := by
+    spec_facts [init, Rec.Dex.account, Rec.Dex.accountOf, unused]
+    exact Iff.rfl
+  constructor
+  · rintro ⟨count, distinct, sat, v, w, read, _⟩
+    exact ⟨count, distinct, specs.mp sat, (init_reads d v read).1⟩
+  · rintro ⟨count, distinct, sat, len⟩
+    exact ⟨count, distinct, specs.mpr sat, _, (), init_reads_ok d len, rfl⟩
+
+theorem init_met (d : NewPfl) (ok : d.ok) : d.Meets (init d.c.slot) :=
+  d.met_routed init routes_init (init_safe _) (init_bounded _) ok
+
+theorem init_works : NewPfl.Works := by
+  intro d
+  constructor
+  · intro ok
+    obtain ⟨count, distinct, ⟨dex, ⟨writable, signed, live, owned, size, blank⟩, owner⟩, len⟩ :=
+      (init_meets_iff d).mp (init_met d ok)
+    exact ⟨count, distinct, (d.ix_size_iff 1 (by decide)).mp len, writable, signed, owner, dex, live, owned, size,
+      blank⟩
+  · intro ⟨count, distinct, one, writable, signed, owner, dex, live, owned, size, blank⟩
+    refine d.meets_routed init routes_init (init_safe _) (init_bounded _) (fun _ _ _ => rfl)
+      (fun p listed => (List.not_mem_nil listed).elim) (show UInt64.toNat 1 ≤ d.ix.size by rw [one]; decide) ?_
+    exact (init_meets_iff d).mpr ⟨count, distinct, ⟨dex, ⟨writable, signed, live, owned, size, blank⟩, owner⟩,
+      (d.ix_size_iff 1 (by decide)).mpr one⟩
+
+theorem init_effect : NewPfl.Effect := by
+  intro d ok
+  obtain ⟨_, _, ⟨_, ⟨_, _, record⟩, _⟩, _⟩ := (init_meets_iff d).mp (init_met d ok)
+  have ran := d.ran_routed routes_init ok
+  obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 3 < 2 ^ 64 by decide)
+  obtain ⟨count, v, w, saw, _, read, _, _, _, wrote⟩ := Handler.ran_quiet init (init_safe _)
+    (init_bounded _) (fun _ _ _ _ => rfl) d.fits ran (show 3 < 2 ^ 64 by decide)
+  have key := d.key_eq saw
+  have target : d.key Impl.NewPortfolio.Init.pfl =
+      (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 3 count) 3).key Impl.NewPortfolio.Init.pfl := key _
+  have value : v = ⟨d.dex.key, d.owner.key⟩ := (init_reads d v read).2
+  subst value
+  obtain ⟨live, owned, size, _⟩ := record
+  have size' : d.pfl.old.data.size = 976 := size
+  have big : Rec.Portfolio.size.toNat ≤ d.pfl.old.data.size := by
+    rw [size']
+    decide
+  have listed : (d.key Impl.NewPortfolio.Init.pfl, (emptyPortfolio ⟨d.dex.key, d.owner.key⟩).words) ∈
+      List.ofFn (fun i : Fin 1 =>
+        ((trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 3 count) 3).key
+          ((init d.c.slot).targets i),
+         ((init d.c.slot).fields i ⟨d.dex.key, d.owner.key⟩ d.c.slot w).words)) := by
+    rw [target]
+    exact List.mem_cons_self
+  have data := d.newData ok wrote listed (List.not_mem_nil) live Rec.Portfolio.readBytes
+  have newData : d.pfl.new.data = emptied d.pfl.old.data ⟨d.dex.key, d.owner.key⟩ :=
+    (congrArg ChainAcct.data data).trans (TypedRecord.afterWrites_eq _ _)
+  have after : d.pfl.after = { Rec.Portfolio.readBytes ByteArray.empty with
+      dex := d.dex.key, owner := d.owner.key } := by
+    change Rec.Portfolio.readBytes d.pfl.new.data = _
+    rw [newData, emptied_header _ _ size']
+    rfl
+  refine ⟨after, fun j small => ?_, ⟨?_, ?_, ?_, ?_⟩,
+    d.onlyData ok wrote listed (List.not_mem_nil) live Rec.Portfolio.readBytes, ?_⟩
+  · rw [newData]
+    exact emptied_place _ _ size' j small
+  · change d.pfl.new.lamports ≠ 0
+    rw [data]
+    exact live
+  · rw [data]
+    exact owned
+  · rw [newData, emptied, DslLifecycle.applyWordsBytes_size]
+    exact size
+  · rw [newData, emptied, empty_words, DslLifecycle.applyWordsBytes_append]
+    refine Rec.Portfolio.init_marker _ _ ?_
+    rw [DslLifecycle.applyWordsBytes_size]
+    exact big
+  · refine d.onlyChanges wrote (fun p member => ?_) (fun k member => (List.not_mem_nil member).elim)
+    obtain ⟨i, rfl⟩ := List.mem_ofFn.mp member
+    change _ ∈ [d.key Impl.NewPortfolio.Init.pfl]
+    rw [target]
+    exact List.mem_singleton.mpr rfl
+
+def key (n : UInt64) : Pubkey := ⟨n, 0, 0, 0⟩
+
+/-- A portfolio without positions adds nothing to a sum. -/
+theorem held_without {c c' : Chain} (ps : List Pubkey) (k : Pubkey) (f : Percolator.Leg → Nat) (p : Pubkey)
+    (empty : positions c' p = []) (same : ∀ q ∈ ps, q ≠ p → positions c' q = positions c q) :
+    heldIn c' ps k f = heldIn c (ps.filter (· ≠ p)) k f := by
+  have gone : ∀ xs : List Pubkey, (∀ q ∈ xs, q ≠ p → positions c' q = positions c q) →
+      (xs.map fun q => (((positions c' q).filter (·.market = k)).map f).sum).sum =
+        ((xs.filter (· ≠ p)).map fun q => (((positions c q).filter (·.market = k)).map f).sum).sum := by
+    intro xs
+    induction xs with
+    | nil => exact fun _ => by simp only [List.map_nil, List.filter_nil]
+    | cons q xs ih =>
+      intro same
+      have rest := ih fun r hr => same r (List.mem_cons_of_mem _ hr)
+      by_cases e : q = p
+      · rw [List.filter_cons_of_neg (by simpa using e), List.map_cons, List.sum_cons, rest, e, empty]
+        simp only [List.filter_nil, List.map_nil, List.sum_nil, Nat.zero_add]
+      · rw [List.filter_cons_of_pos (by simpa using e), List.map_cons, List.map_cons, List.sum_cons, List.sum_cons,
+          rest, same q List.mem_cons_self e]
+  exact gone ps same
+
+theorem init_money (d : NewPfl) (ok : d.ok) (dex vault : Pubkey) (apart : vault ≠ d.pfl.key) :
+    Balanced d.pid dex vault [d.pfl.key] d.c d.after := by
+  obtain ⟨_, _, ⟨_, ⟨_, _, record⟩, _⟩, _⟩ := (init_meets_iff d).mp (init_met d ok)
+  obtain ⟨_, _, record', _, only⟩ := init_effect d ok
+  have size : (d.c.acctOrEmpty d.pfl.key).data.size = 976 := record.2.2.1
+  have size' : (d.after.acctOrEmpty d.pfl.key).data.size = 976 := record'.2.2.1
+  have nothing : ∀ c' : Chain, (c'.acctOrEmpty d.pfl.key).data.size = 976 → ¬ IsMarket c' d.pid dex d.pfl.key :=
+    fun c' s p => absurd (s.symm.trans p.2.1) (by decide)
+  have before : recorded d.c d.pid dex d.pfl.key = 0 := by
+    have blank : byteArrayReadU32 (d.c.acctOrEmpty d.pfl.key).data 0 = 0 := record.2.2.2
+    have no : ¬ IsPortfolio d.c d.pid dex d.pfl.key := fun p => by
+      have magic : (portfolioRec d.c d.pfl.key).magic = 0 := blank
+      exact absurd (magic.symm.trans p.2.2.1) (by decide)
+    unfold recorded
+    rw [ite_eq_right (nothing _ size), ite_eq_right no]
+  have after : recorded d.after d.pid dex d.pfl.key = 0 := by
+    have empty : (portfolioRec d.after d.pfl.key).capital = 0 ∧ (portfolioRec d.after d.pfl.key).totalLockedMm = 0 := by
+      have now : Rec.Portfolio.readBytes (d.after.acctOrEmpty d.pfl.key).data =
+          { Rec.Portfolio.readBytes ByteArray.empty with dex := d.dex.key, owner := d.owner.key } :=
+        (init_effect d ok).1
+      unfold portfolioRec
+      rw [Rec.Portfolio.layout_readBytes, now]
+      exact ⟨rfl, rfl⟩
+    unfold recorded
+    rw [ite_eq_right (nothing _ size')]
+    split
+    · simp only [empty.1, empty.2]
+      rfl
+    · rfl
+  have other : ∀ k, k ≠ d.pfl.key → d.after.acctOrEmpty k = d.c.acctOrEmpty k := fun k ne =>
+    d.after_of_onlyChanges ok only (by simpa using ne)
+  refine ⟨?_, fun k out => ?_⟩
+  · have token : tokens d.after vault = tokens d.c vault := by
+      unfold tokens
+      rw [other vault apart]
+    simp only [recordedIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, before, after, token]
+  · have same := other k (by simpa using out)
+    have market : marketRec d.after k = marketRec d.c k := by simp only [marketRec, same]
+    have portfolio : portfolioRec d.after k = portfolioRec d.c k := by simp only [portfolioRec, same]
+    have isMarket : IsMarket d.after d.pid dex k ↔ IsMarket d.c d.pid dex k := by simp only [IsMarket, marketRec, same]
+    have isPortfolio : IsPortfolio d.after d.pid dex k ↔ IsPortfolio d.c d.pid dex k := by
+      simp only [IsPortfolio, portfolioRec, same]
+    unfold recorded
+    simp only [market, portfolio, isMarket, isPortfolio]
+
+theorem init_sane : NewPfl.KeepsSane := by
+  intro d ok dex sane
+  obtain ⟨_, _, ⟨_, ⟨_, _, record⟩, _⟩, _⟩ := (init_meets_iff d).mp (init_met d ok)
+  obtain ⟨now, places, record', _, only⟩ := init_effect d ok
+  obtain ⟨sums, shapes, limits, rich⟩ := sane
+  have size : (d.c.acctOrEmpty d.pfl.key).data.size = 976 := record.2.2.1
+  have size' : (d.after.acctOrEmpty d.pfl.key).data.size = 976 := record'.2.2.1
+  have blank : byteArrayReadU32 (d.c.acctOrEmpty d.pfl.key).data 0 = 0 := record.2.2.2
+  have notPfl : ¬ IsPortfolio d.c d.pid dex d.pfl.key := fun p => by
+    have magic : (portfolioRec d.c d.pfl.key).magic = 0 := blank
+    exact absurd (magic.symm.trans p.2.2.1) (by decide)
+  have notMkt : ∀ c' : Chain, (c'.acctOrEmpty d.pfl.key).data.size = 976 → ¬ IsMarket c' d.pid dex d.pfl.key :=
+    fun c' s p => absurd (s.symm.trans p.2.1) (by decide)
+  have same : ∀ k, k ≠ d.pfl.key → marketRec d.after k = marketRec d.c k ∧
+      (IsMarket d.after d.pid dex k ↔ IsMarket d.c d.pid dex k) ∧
+      (IsPortfolio d.after d.pid dex k ↔ IsPortfolio d.c d.pid dex k) ∧ positions d.after k = positions d.c k ∧
+      d.after.acctOrEmpty k = d.c.acctOrEmpty k := fun k ne => by
+    have e := d.after_of_onlyChanges ok only (show k ∉ [d.pfl.key] by simpa using ne)
+    simp only [marketRec, IsMarket, IsPortfolio, portfolioRec, positions, e, and_self]
+  have market : ∀ k, IsMarket d.after d.pid dex k ↔ IsMarket d.c d.pid dex k := fun k => by
+    by_cases e : k = d.pfl.key
+    · subst e
+      exact ⟨fun h => absurd h (notMkt _ size'), fun h => absurd h (notMkt _ size)⟩
+    · exact (same k e).2.1
+  have legs : ∀ j < 8, legAt (d.after.acctOrEmpty d.pfl.key).data j = Positions.noPosition := fun j small => by
+    have here : legAt (d.after.acctOrEmpty d.pfl.key).data j =
+        Rec.Leg.toLayout (place (d.after.acctOrEmpty d.pfl.key).data j) := by
+      rw [Words.legAt_eq]
+      match j, small with
+      | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl
+    have empty : place (d.after.acctOrEmpty d.pfl.key).data j = Rec.Leg.readBytes ByteArray.empty := places j small
+    rw [here, empty]
+    decide
+  have none_ : positions d.after d.pfl.key = [] := by
+    unfold positions
+    refine List.filter_eq_nil_iff.mpr fun l hl => ?_
+    obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hl
+    rw [legs j (List.mem_range.mp hj)]
+    decide
+  have portfolio : ∀ p, p ≠ d.pfl.key → IsPortfolio d.after d.pid dex p → IsPortfolio d.c d.pid dex p :=
+    fun p ne h => (same p ne).2.2.1.mp h
+  refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => ?_, fun k hk => ?_⟩
+  · have old := (market k).mp hk
+    have ne : k ≠ d.pfl.key := fun e => notMkt _ size (e ▸ old)
+    have held : ∀ f, heldIn d.after ps k f = heldIn d.c (ps.filter (· ≠ d.pfl.key)) k f := fun f => by
+      refine held_without ps k f d.pfl.key none_ fun q _ e => ?_
+      exact (same q e).2.2.2.1
+    simp only [held, (same k ne).1]
+    refine sums _ (once.filter _) (fun p hp => ?_) k old
+    obtain ⟨mem, ne'⟩ := List.mem_filter.mp hp
+    exact portfolio p (of_decide_eq_true ne') (all p mem)
+  · by_cases e : p = d.pfl.key
+    · subst e
+      have header : portfolioRec d.after d.pfl.key = Rec.Portfolio.toLayout
+          (byteArrayReadU32 (d.after.acctOrEmpty d.pfl.key).data 0)
+          { Rec.Portfolio.readBytes ByteArray.empty with dex := d.dex.key, owner := d.owner.key } := by
+        have now' : Rec.Portfolio.readBytes (d.after.acctOrEmpty d.pfl.key).data =
+            { Rec.Portfolio.readBytes ByteArray.empty with dex := d.dex.key, owner := d.owner.key } := now
+        unfold portfolioRec
+        rw [Rec.Portfolio.layout_readBytes, now']
+      have sum0 : ∀ g : Percolator.Leg → UInt64, sumActiveLegField g (d.after.acctOrEmpty d.pfl.key).data = 0 :=
+        fun g => by
+          rw [SaneStep.header_sum]
+          have z : ∀ j ∈ List.range 8, SaneStep.active (d.after.acctOrEmpty d.pfl.key).data g j = 0 :=
+            fun j hj => by
+              unfold SaneStep.active
+              rw [legs j (List.mem_range.mp hj)]
+              rfl
+          rw [List.map_congr_left z]
+          rfl
+      have header' : PortfolioHeader.readBytes (d.after.acctOrEmpty d.pfl.key).data = _ := header
+      refine ⟨⟨?_, ?_, ?_, fun j hj => ?_⟩, fun j hj _ => legs j hj, by rw [none_]; exact List.nodup_nil,
+        fun x hx => ?_⟩
+      · rw [header', sum0]
+        rfl
+      · rw [header', sum0]
+        rfl
+      · rw [header', sum0]
+        rfl
+      · rw [legs j hj]
+        exact fun _ => ⟨rfl, rfl, rfl⟩
+      · rw [none_] at hx
+        exact absurd hx List.not_mem_nil
+    · have old := portfolio p e hp
+      obtain ⟨exact_, free, once, each⟩ := shapes p old
+      rw [(same p e).2.2.2.2, (same p e).2.2.2.1]
+      refine ⟨exact_, free, once, fun x hx => ?_⟩
+      obtain ⟨a, rest⟩ := each x hx
+      have ne : x.market ≠ d.pfl.key := fun h => notMkt _ size (h ▸ a)
+      rw [(same _ ne).1]
+      exact ⟨(market _).mpr a, rest⟩
+  · have old := (market k).mp hk
+    have ne : k ≠ d.pfl.key := fun e => notMkt _ size (e ▸ old)
+    rw [(same k ne).1]
+    exact limits k old
+  · by_cases e : k = d.pfl.key
+    · subst e
+      exact record'.1
+    · rw [(same k e).2.2.2.2]
+      exact rich k (hk.imp (market k).mp (portfolio k e))
+
+/-- A dex, a blank portfolio account of this program, and an owner. -/
+def dexAccount : ChainAcct :=
+  ⟨key 21, key 1, 7, ⟨⟨(List.range Rec.Dex.size.toNat).map fun i =>
+    ([(0, 0x50), (1, 0x44), (2, 0x45), (3, 0x58)].lookup i).getD 0⟩⟩, false⟩
+def blankAccount : ChainAcct := ⟨key 22, key 1, 7, ⟨⟨List.replicate 976 0⟩⟩, false⟩
+
+def newCall : NewPfl where
+  c :=
+    { slot := 77
+      accts := fun k => [dexAccount, blankAccount].find? (·.key == k)
+      keysConsistent := fun k a found => beq_iff_eq.mp (by have := List.find?_some found; exact this) }
+  pid := key 1
+  sg := [key 22, key 23]
+  ix := ByteArray.mk #[IxOp.initPortfolio]
+  metas := [{ key := key 21, isWritable := false }, { key := key 22, isWritable := true },
+    { key := key 23, isWritable := false }]
+  cpi := defaultCpiHandler
+  linked := []
+  returns := fun _ _ => none
+  enough := by decide
+  fits := by
+    unfold AgaveTxBounds
+    decide +kernel
+  opcode := by decide
+  policy := defaultCpiHandler_satisfies_cpiPolicyNested _
+  unlinked := unlinked_nil
+
+theorem init_example : NewPfl.Example := by
+  refine ⟨newCall, (init_works _).mpr ?_⟩
+  unfold NewPfl.Allowed Attempt.Distinct IsRecord
+  repeat' apply And.intro
+  all_goals first
+    | decide +kernel
+    | exact rfl
+    | exact List.mem_cons_self
+    | exact List.mem_cons_of_mem _ List.mem_cons_self
 
 /-! ## Op 14 -/
 
@@ -311,8 +769,6 @@ theorem windDown_sane : WindDown.KeepsSane := by
     exact ⟨fun winding => absurd winding (show STATUS_WINDDOWN ≠ STATUS_ACTIVE by decide), rest⟩
 
 /-! ### An accepted call -/
-
-def key (n : UInt64) : Pubkey := ⟨n, 0, 0, 0⟩
 
 /-- An active market that never got a price and allows no age. -/
 def staleMarket : ChainAcct :=
