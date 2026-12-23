@@ -30,7 +30,7 @@ def bookOf (m : Rec.Market) : Book :=
 def holding (l : Rec.Leg) : Position :=
   ⟨if l.side = SIDE_LONG then l.rawBasis else 0, if l.side = SIDE_SHORT then l.rawBasis else 0, l.entryK, l.posPnl,
     l.cachedMm, l.cachedIm, l.lockedMm⟩
-def orderOf (f : Fill) : Order := ⟨4, .ofNat f.qty, .ofNat f.price⟩
+def orderOf (f : Fill) : Order := ⟨.ofNat f.qty, .ofNat f.price⟩
 /-- The position of `p` in market `k`, or an empty one. -/
 def legAt (c : Chain) (p k : Pubkey) : Rec.Leg := (legsIn c p k).headD noPosition
 def purseOf (c : Chain) (p : Pubkey) : Purse :=

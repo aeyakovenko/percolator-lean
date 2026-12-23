@@ -175,7 +175,7 @@ theorem Real.allowed (r : Real c pid dex f) :
   have open_ : (parts c f).opens = 0 ∨ 0 < f.bothOpen c := by
     rw [← s3]
     exact (Nat.eq_zero_or_pos _).imp_left fun h => UInt64.toNat_inj.mp h
-  refine ⟨rfl, ?_, ?_, one_side _, one_side _, held.1, held.2.1, r.uncut, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, one_side _, one_side _, held.1, held.2.1, r.uncut, ?_, ?_, ?_⟩
   · rw [UInt64.lt_iff_toNat_lt, q]
     exact some
   · exact (ofNat_toNat r.price).symm ▸ high
