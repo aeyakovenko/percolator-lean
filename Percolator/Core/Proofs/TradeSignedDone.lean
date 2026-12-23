@@ -6,6 +6,7 @@ import Percolator.Core.Proofs.PortfolioMoney
 import Percolator.Core.Proofs.TradeCame
 import Percolator.Core.Proofs.TradeSentences
 import Percolator.Core.Proofs.TradeFine
+import Percolator.Core.Proofs.TradePage
 import Percolator.Core.Proofs.TradeSignedAfter
 import Percolator.Core.Proofs.TradeSignedRead
 import Percolator.Core.Proofs.TradeViews
@@ -14,7 +15,7 @@ import Percolator.Core.Proofs.TradeViews
 # An accepted Op 11 is `Done`
 
 `done`: from a successful `Call` in a sane DEX, the first pass (`TradeBefore`), the second pass (`TradeAfter`) and the
-accounts that are written (`TradeCame`). `signed`: both owners signed.
+accounts that are written (`TradeCame`), and both owners signed. `whatItDoes` follows.
 -/
 set_option autoImplicit false
 
@@ -1221,5 +1222,12 @@ theorem done (t : Call) (h : t.Happened) (small : ∀ p ∈ [t.buyer.key, t.sell
   case named =>
     refine ⟨t.metas, t.sg, t.ix, t.calls, rfl, ⟨t.metas[1]'(by omega), List.getElem_mem _, rfl⟩,
       ⟨t.metas[2]'(by omega), List.getElem_mem _, rfl⟩⟩
+
+/-- **What every accepted call did** (`Audit/TradeOp11.WhatItDoes`), with the sums of the margins as premise. -/
+theorem whatItDoes (t : Call) (h : t.Happened) (small : ∀ p ∈ [t.buyer.key, t.seller.key],
+    (portfolioAt t.c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt t.c p).totalIm.toNat ≤ 2 ^ 62) :
+    Sentences t.deal [] ∧ Signed t.deal (.ours t.metas t.sg t.ix t.calls) := by
+  obtain ⟨done_, signed⟩ := done t h small
+  exact ⟨TradePage.sentences done_ h.2.1, signed⟩
 
 end Percolator.Core.Proofs.TradeSignedDone
