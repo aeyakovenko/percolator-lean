@@ -209,6 +209,7 @@ import Percolator.Core.Proofs.PortfolioLegs
 import Percolator.Core.Proofs.PortfolioTable
 import Percolator.Core.Proofs.Resolve
 import Percolator.Core.Proofs.Claim
+import Percolator.Core.Proofs.EndSane
 import Percolator.Core.Impl.ClearPositionDsl
 import Percolator.Core.Proofs.Words
 import Percolator.Core.Proofs.ClearPosition
