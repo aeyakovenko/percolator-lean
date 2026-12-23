@@ -3,8 +3,8 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**33 of 71 operations are done.**
-5 more are declared from the input on, but in an older handler form.
+**37 of 71 operations are done.**
+1 more are declared from the input on, but in an older handler form.
 12 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
 
@@ -18,13 +18,13 @@ holds old and new code side by side, so it gets no number.
 | Programs | Done | Code | Promises |
 |---|---:|---:|---:|
 | Core | 0 of 21 | in transition | in transition |
-| Insurance | 1 of 7 | in transition | in transition |
+| Insurance | 5 of 7 | in transition | in transition |
 | Governance | 8 of 10 | in transition | in transition |
-| Incentives | 14 of 14 | 1,991 | 1,231 |
+| Incentives | 14 of 14 | 2,001 | 1,231 |
 | Reward | 0 of 5 | in transition | in transition |
 | OracleAdapter, EwmaOracle | 3 of 5 | in transition | in transition |
 | PropAmm, LimitMatcher | 7 of 9 | in transition | in transition |
-| **All finished** | | **1,991** | **1,231** |
+| **All finished** | | **2,001** | **1,231** |
 
 For comparison, their proofs, which nobody has to read: 15,180 lines.
 <!-- end lines -->
@@ -81,12 +81,12 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Core 24 | DepositBuffer | accounts by hand | - | before | all |
 | Core 25 | WithdrawBuffer | accounts by hand | - | before | all |
 | Insurance 0 | InitPool | no | - | before | no Works |
-| Insurance 1 | Deposit | yes, older form | - | 4e279ea0 | Works only by example |
+| Insurance 1 | Deposit | yes | - | 4e279ea0 | Works only by example |
 | Insurance 2 | Withdraw | no | - | before | all |
 | Insurance 3 | CloseReceipt | yes | - | 3e858059 | all |
-| Insurance 4 | RequestWithdraw | yes, older form | - | 6efaae3e | all |
-| Insurance 5 | CancelWithdraw | yes, older form | - | 6efaae3e | all |
-| Insurance 6 | Forfeit | yes, older form | - | 6efaae3e | all |
+| Insurance 4 | RequestWithdraw | yes | - | 6efaae3e | all |
+| Insurance 5 | CancelWithdraw | yes | - | 6efaae3e | all |
+| Insurance 6 | Forfeit | yes | - | 6efaae3e | all |
 | Governance 0 | InitGovRealm | yes | - | 6a6eb3ff | all |
 | Governance 1 | LockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 2 | UnlockVoteCoins | yes | - | 56ffa7fc | all |

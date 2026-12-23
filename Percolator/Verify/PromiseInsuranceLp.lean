@@ -1,4 +1,4 @@
-import Percolator.Insurance.Proofs.RequestPromises
+import Percolator.Insurance.Proofs.ExitExamples
 import Percolator.Verify.AbstractInsuranceSpecsTrace
 import Percolator.Verify.PromiseLpExitGame
 
@@ -17,7 +17,7 @@ deposit, donate, withdraw, fronting, repay, resolve-sweep), or a fact about the 
 3. `ins_fronting_and_buffer_conserved`: fronting and recovery only move value between `I` and `F`.
 
 Request and cancel of a queued exit do not touch `(I, F, S)`, so on the ledger they are stutter steps.
-That a deposit needs an active market whose cash is not fronted is `Deposit.RightMarket` (`Insurance/Audit`).
+That a deposit needs an active market whose cash is not fronted is `Deposit.Allowed` (`Insurance/Audit`).
 A resolve-sweep writes the receivable `F` off, which is why promise 1 is stated for live traces.
 -/
 
@@ -113,17 +113,19 @@ def cashOf (s : SvmState) (a : InsLiquidityAccounts) : Nat := (s.readU64 (a.mark
 open Percolator.Insurance.Audit Percolator.Insurance.Proofs in
 /-- Compiled `RequestWithdraw` on an insurance pool: only on a delayed pool, shares are NOT burned, the timer is set
     to `slot + delay`, and the locked cap is at most the request-time pro-rata `floor(req * (I + F) / S)`. -/
-theorem ins_request_locks_cap_compiled (d : Request) (ok : d.ok) (kind : d.pool0.kind = 0) :
-    let new := d.receiptAt d.after
-    0 < d.pool0.delay ∧ new.unlock.toNat = d.c.slot.toNat + d.pool0.delay.toNat ∧
-    new.shares = (d.receiptAt d.c).shares ∧
-    new.exitCap.toNat ≤ d.amount.toNat * (d.market.insurance.toNat + d.market.insFronted.toNat) /
-      d.pool0.totalShares.toNat := by
-  obtain ⟨view, unlock, _, cap, _⟩ := RequestPromises.request_is_queued d ok
-  refine ⟨(RequestPromises.one_request_at_a_time d ok).2.2.1, unlock, ?_, ?_⟩
-  · rw [view]
-  · rw [cap, Request.worth, Request.money, ite_eq_left kind]
-    exact Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.min_le_left _ _))
+theorem ins_request_locks_cap_compiled (d : Request) (ok : d.ok) (kind : d.pool.before.poolKind = 0) :
+    let new := d.receipt.after
+    0 < d.pool.before.withdrawDelaySlots ∧
+    new.withdrawUnlockSlot.toNat = d.c.slot.toNat + d.pool.before.withdrawDelaySlots.toNat ∧
+    new.shares = d.receipt.before.shares ∧
+    new.exitCapPayout.toNat ≤ d.amount.toNat *
+      (d.mkt.before.insurance.toNat + d.mkt.before.insFronted.toNat) / d.pool.before.totalShares.toNat := by
+  obtain ⟨⟨_, only⟩, queued, _⟩ := ExitExamples.request_promises
+  obtain ⟨fields, unlock, cap⟩ := queued d ok
+  obtain ⟨_, _, _, _, _, _, delay, _⟩ := (only d).mp ok
+  refine ⟨UInt64.pos_iff_ne_zero.mpr delay, unlock, congrArg (·.shares) fields, ?_⟩
+  rw [cap, Request.worth, moneyBehind, ite_eq_left kind]
+  exact Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.min_le_left _ _))
 
 /-- The delayed-withdraw payout formula of `compiled_withdraw_exact_payout` never beats the locked cap. -/
 theorem ins_capped_payout_le_cap {burn pend xCap I S payout : Nat} (hB : burn ≤ pend)
