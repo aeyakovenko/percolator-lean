@@ -6169,4 +6169,6 @@ mod pool_queue_probe;
 #[cfg(test)]
 mod pool_loan_probe;
 #[cfg(test)]
+mod short_resting_order_probe;
+#[cfg(test)]
 mod liq_order_probe;
