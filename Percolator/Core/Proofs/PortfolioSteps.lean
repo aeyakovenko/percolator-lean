@@ -194,175 +194,32 @@ theorem closeBroken_step (d : Attempt PortfolioProgram.closeBroken.entry IxOp.li
 
 /-! ### Op 13 -/
 
-/-- Two chains that the same writes made from the same chain. -/
-private theorem wrote_same {c c1 c2 : Chain} {pid : Pubkey} {writes : List (Pubkey × Contract.Words)}
-    (first : WroteBut c c1 pid writes []) (second : WroteBut c c2 pid writes [])
-    (there : ∀ p ∈ writes, ∃ a, c.accts p.1 = some a) (k : Pubkey) : c1.acctOrEmpty k = c2.acctOrEmpty k := by
-  by_cases listed : k ∈ writes.map Prod.fst
-  · obtain ⟨p, member, rfl⟩ := List.mem_map.mp listed
-    obtain ⟨a, get⟩ := there p member
-    unfold Chain.acctOrEmpty
-    rw [first.written p member List.not_mem_nil a get, second.written p member List.not_mem_nil a get]
-  · exact (first.others k listed List.not_mem_nil).trans (second.others k listed List.not_mem_nil).symm
-
-/-- Two successful runs of the handler, whatever called programs would do, leave the same accounts. -/
-private theorem same_run {c c1 c2 : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-    {calls1 calls2} (bounds : AgaveTxBounds c ms sg ix)
-    (first : RanCalling ClearPosition.clearEntry c ms sg ix pid c1 calls1)
-    (second : RanCalling ClearPosition.clearEntry c ms sg ix pid c2 calls2) (k : Pubkey) :
-    c1.acctOrEmpty k = c2.acctOrEmpty k := by
-  rw [ClearPosition.entry_eq] at first second
-  obtain ⟨_, first⟩ := RanCalling.exactly bounds first (show 2 < 2 ^ 64 by decide)
-  obtain ⟨_, second⟩ := RanCalling.exactly bounds second (show 2 < 2 ^ 64 by decide)
-  obtain ⟨_, v, new, saw, sat, read, computed, -, -, wrote⟩ :=
-    Handler.ran_quiet ClearPosition.clear (Proofs.ClearPosition.safe _) (Proofs.ClearPosition.bounded _)
-      (fun _ _ _ _ => rfl) bounds first (show 2 < 2 ^ 64 by decide)
-  obtain ⟨_, v', new', -, -, read', computed', -, -, wrote'⟩ :=
-    Handler.ran_quiet ClearPosition.clear (Proofs.ClearPosition.safe _) (Proofs.ClearPosition.bounded _)
-      (fun _ _ _ _ => rfl) bounds second (show 2 < 2 ^ 64 by decide)
-  obtain rfl : v = v' := Except.ok.inj (read.symm.trans read')
-  obtain rfl : new = new' := Except.ok.inj (computed.symm.trans computed')
-  obtain ⟨a, geta, -⟩ := saw.account (sat (ClearPosition.Clear.mkt, Rec.Market.account { writable := true })
-    (List.Mem.head _)) rfl
-  obtain ⟨b, getb, -⟩ := saw.account (sat (ClearPosition.Clear.pfl,
-    Rec.Portfolio.accountOf Rec.Portfolio.accountSize { writable := true }) (List.Mem.tail _ (List.Mem.head _))) rfl
-  refine wrote_same wrote wrote' (fun p listed => ?_) k
-  rcases List.mem_cons.mp listed with rfl | listed
-  · exact ⟨a, geta⟩
-  obtain rfl := List.mem_singleton.mp listed
-  exact ⟨b, getb⟩
-
-/-- Both accounts of a successful run are writable. -/
-private theorem run_writable {c c' : Chain} {pid : Pubkey} {mkt pfl : TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-    {calls} (bounds : AgaveTxBounds c [mkt, pfl] sg ix)
-    (ran : RanCalling ClearPosition.clearEntry c [mkt, pfl] sg ix pid c' calls) :
-    ∀ k ∈ [mkt.key, pfl.key], metaIsWritable [mkt, pfl] k = true := by
-  rw [ClearPosition.entry_eq] at ran
-  obtain ⟨_, ran⟩ := RanCalling.exactly bounds ran (show 2 < 2 ^ 64 by decide)
-  obtain ⟨_, v, new, saw, sat, -⟩ :=
-    Handler.ran_quiet ClearPosition.clear (Proofs.ClearPosition.safe _) (Proofs.ClearPosition.bounded _)
-      (fun _ _ _ _ => rfl) bounds ran (show 2 < 2 ^ 64 by decide)
-  have keys := saw.keys
-  simp only [List.take, List.map, List.ofFn_succ, List.ofFn_zero, List.cons.injEq] at keys
-  intro k mine
-  rcases List.mem_cons.mp mine with rfl | mine
-  · refine (congrArg (metaIsWritable [mkt, pfl]) keys.1).trans ((saw.writable ClearPosition.Clear.mkt).symm.trans ?_)
-    exact (sat (ClearPosition.Clear.mkt, Rec.Market.account { writable := true }) (List.Mem.head _)).writable rfl
-  obtain rfl := List.mem_singleton.mp mine
-  refine (congrArg (metaIsWritable [mkt, pfl]) keys.2.1).trans ((saw.writable ClearPosition.Clear.pfl).symm.trans ?_)
-  exact (sat (ClearPosition.Clear.pfl, Rec.Portfolio.accountOf Rec.Portfolio.accountSize { writable := true })
-    (List.Mem.tail _ (List.Mem.head _))).writable rfl
-
-/-- The call that the promises speak of has the handler's writes, so it leaves the same accounts. -/
-theorem clear_same {c' : Chain} {calls} (r : Audit.ClearPosition.Clear)
-    (ran : RanCalling ClearPosition.clearEntry r.c [r.mkt, r.pfl] r.sg r.ix r.pid c' calls) (k : Pubkey) :
-    c'.acctOrEmpty k = r.after.acctOrEmpty k := by
-  obtain ⟨c1, calls1, ran1, writable, others, -⟩ := Proofs.ClearPosition.ran_of_ok r.ok
-  refine (same_run r.bounds ran ran1 k).trans ?_
-  obtain ⟨⟨l, only, -⟩, -, -, -, lamports, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r
-  by_cases mine : ¬ k ∈ [r.mkt.key, r.pfl.key]
-  · have kept : r.after.acctOrEmpty k = r.c.acctOrEmpty k := by
-      unfold Chain.acctOrEmpty
-      rw [rest k mine]
-    have run : RanCalling ClearPosition.clearEntry r.c [r.mkt, r.pfl] r.sg r.ix r.pid c1 calls1 := ran1
-    rw [ClearPosition.entry_eq] at run
-    obtain ⟨_, run⟩ := RanCalling.exactly r.bounds run (show 2 < 2 ^ 64 by decide)
-    obtain ⟨_, v, new, saw, -, -, -, -, -, wrote⟩ :=
-      Handler.ran_quiet ClearPosition.clear (Proofs.ClearPosition.safe _) (Proofs.ClearPosition.bounded _)
-        (fun _ _ _ _ => rfl) r.bounds run (show 2 < 2 ^ 64 by decide)
-    have keys := saw.keys
-    simp only [List.take, List.map, List.ofFn_succ, List.ofFn_zero, List.cons.injEq] at keys
-    rw [kept]
-    refine wrote.others k (fun member => mine ?_) List.not_mem_nil
-    rcases List.mem_cons.mp member with rfl | member
-    · exact List.mem_cons.mpr (.inl keys.1.symm)
-    exact List.mem_cons_of_mem _ (List.mem_singleton.mpr
-      ((List.mem_singleton.mp member).trans keys.2.1.symm))
-  have mine := Decidable.of_not_not mine
-  have funded : (r.c.acctOrEmpty k).lamports ≠ 0 := by
-    refine r.sane.2.2.2 k ?_
-    rcases List.mem_cons.mp mine with rfl | mine
-    · exact .inl only.2.1
-    obtain rfl := List.mem_singleton.mp mine
-    exact .inr r.ours
-  have now : (r.after.acctOrEmpty k).lamports ≠ 0 := by rwa [lamports k mine]
-  have reaped := writable k (run_writable r.bounds ran1 k mine)
-  cases get : c1.accts k with
-  | none =>
-    have gone : r.after.accts k = none := by
-      change (Audit.ClearPosition.runClear r.c r.pid [r.mkt, r.pfl] r.sg r.ix).accts k = none
-      rw [reaped]
-      simp [reapZeroLamportAccounts, get]
-    exact absurd (by simp [Chain.acctOrEmpty, gone]) now
-  | some a =>
-    by_cases empty : a.lamports = 0
-    · have gone : r.after.accts k = none := by
-        change (Audit.ClearPosition.runClear r.c r.pid [r.mkt, r.pfl] r.sg r.ix).accts k = none
-        rw [reaped]
-        simp [reapZeroLamportAccounts, get, empty]
-      exact absurd (by simp [Chain.acctOrEmpty, gone]) now
-    · have stays : r.after.accts k = some a := by
-        change (Audit.ClearPosition.runClear r.c r.pid [r.mkt, r.pfl] r.sg r.ix).accts k = some a
-        rw [reaped]
-        simp [reapZeroLamportAccounts, get, empty]
-      simp [Chain.acctOrEmpty, get, stays]
-
 /-- Op 13, over a history. -/
 theorem clear_step (d : Attempt ClearPosition.clearEntry IxOp.clearDeadLeg 0) (ok : d.ok)
     (numbered : Numbered d.c d.pid) (sane : ∀ dex, Sane d.c d.pid dex) :
     Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex := by
-  have ran := d.ran ok
-  have allowed := Proofs.ClearPosition.ok_of_ran d.fits ran
-  obtain ⟨mkt, pfl, shape, -, ⟨dex, isPfl⟩, -⟩ :=
-    (Proofs.ClearPosition.refusedChangesNothing d.c d.pid d.metas d.sg d.ix d.fits).2 allowed
-  rw [shape] at ran allowed
-  have bounds : AgaveTxBounds d.c [mkt, pfl] d.sg d.ix := shape ▸ d.fits
-  let r : Audit.ClearPosition.Clear :=
-    ⟨d.c, d.pid, dex, d.sg, d.ix, mkt, pfl, bounds, d.opcode.2, allowed, sane dex, isPfl⟩
-  have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := clear_same r ran
-  obtain ⟨⟨l, only, -⟩, -, market, portfolio, lamports, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r
-  have out : ∀ k ∉ [mkt.key, pfl.key], d.committed.acctOrEmpty k = d.c.acctOrEmpty k := fun k not => by
-    rw [same]
-    unfold Chain.acctOrEmpty
-    rw [rest k not]
-  have records : ∀ k ∈ [mkt.key, pfl.key], (MarketOf d.c d.pid dex k ∨ PortfolioOf d.c d.pid dex k) ∧
-      (MarketOf r.after d.pid dex k ∨ PortfolioOf r.after d.pid dex k) := by
+  let r : Audit.ClearPosition.Call :=
+    { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
+  have happened : r.Happened := ⟨ok, sane _⟩
+  have isPfl := Proofs.ClearPosition.is_portfolio r ok
+  have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := Proofs.ClearPosition.committed_same r ok
+  obtain ⟨⟨l, only, -⟩, -, market, portfolio, dataMkt, dataPfl, rest, after⟩ :=
+    Proofs.ClearPosition.closesOnePosition r happened
+  have records : ∀ k ∈ [r.mkt.key, r.pfl.key], (MarketOf r.c r.pid r.dex k ∨ PortfolioOf r.c r.pid r.dex k) ∧
+      (MarketOf r.after r.pid r.dex k ∨ PortfolioOf r.after r.pid r.dex k) := by
     intro k mine
     rcases List.mem_cons.mp mine with rfl | mine
     · exact ⟨.inl only.2.1, .inl market⟩
     obtain rfl := List.mem_singleton.mp mine
     exact ⟨.inr isPfl, .inr portfolio⟩
-  have rich : ∀ k, (d.committed.acctOrEmpty k).lamports = 0 → SameAcct (d.committed.acctOrEmpty k)
-      (d.c.acctOrEmpty k) := by
-    intro k empty
-    by_cases mine : k ∈ [mkt.key, pfl.key]
-    · refine absurd ?_ ((sane dex).2.2.2 k ((records k mine).1.imp id id))
-      rw [← lamports k mine, ← same]
-      exact empty
-    rw [out k mine]
-    exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-  have clean : NoRemains d.c d.committed := fun k empty => .inl (rich k empty)
-  have left : ∀ k, (removeEmptied d.c d.committed).acctOrEmpty k = d.committed.acctOrEmpty k := by
-    intro k
-    cases get : d.committed.accts k with
-    | none => simp [removeEmptied, Chain.acctOrEmpty, get]
-    | some a =>
-      simp only [removeEmptied, Chain.acctOrEmpty, get]
-      rw [ite_eq_right fun gone => gone.2 (by
-        have is := rich k (by simp [Chain.acctOrEmpty, get, gone.1])
-        simpa [Chain.acctOrEmpty, get] using is)]
-  have kept : Kept d.pid dex d.sg d.c (removeEmptied d.c d.committed) := by
-    intro k
-    rw [left, same]
-    exact clear_kept r k
-  refine ⟨step_of_kept kept clean (numbered.portfolios _ _ isPfl), fun other => ?_⟩
-  by_cases here : other = dex
-  · subst here
-    have after : Sane r.after d.pid other := by
-      obtain ⟨-, -, -, -, -, -, all⟩ := Proofs.ClearPosition.closesOnePosition r
-      exact all
+  have rich : ∀ k ∈ [r.mkt.key, r.pfl.key], (r.after.acctOrEmpty k).lamports ≠ 0 := fun k mine =>
+    after.2.2.2 k (records k mine).2
+  refine ⟨step_of_call r ok (clear_kept r happened) (noRemains_of r ok rest fun k mine => .inl (rich k mine))
+    (numbered.portfolios _ _ isPfl), fun dex => ?_⟩
+  by_cases here : dex = r.dex
+  · rw [here]
     exact Withdraw.sane_records after fun k _ => same k
-  refine sane_elsewhere (sane other) here (fun k mine => ⟨(records k mine).1, ?_⟩) out
+  refine sane_elsewhere (sane dex) here (fun k mine => ⟨(records k mine).1, ?_⟩) rest
   unfold MarketOf PortfolioOf marketAt portfolioAt
   rw [same]
   exact (records k mine).2

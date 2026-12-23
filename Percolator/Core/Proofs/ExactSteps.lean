@@ -320,8 +320,9 @@ theorem heldIn_moved {c c' : Chain} {p q : Pubkey} {g : Rec.Leg → Nat} :
       omega
 
 open Percolator.Core.Audit.ClearPosition Percolator.Core.Proofs.ClearPosition in
-theorem clear_keeps (r : Clear) (was : ExactCounts r.c r.pid r.dex) : ExactCounts r.after r.pid r.dex := by
-  obtain ⟨i, l, n', f⟩ := facts r
+theorem clear_keeps (r : Call) (h : r.Happened) (was : ExactCounts r.c r.pid r.dex) :
+    ExactCounts r.after r.pid r.dex := by
+  obtain ⟨i, l, n', f⟩ := facts r h
   obtain ⟨⟨ps, once, are, all, counted⟩, covered⟩ := was
   have member := f.member
   have mine : positions r.c r.pfl.key ≠ [] := List.ne_nil_of_mem member
@@ -330,7 +331,7 @@ theorem clear_keeps (r : Clear) (was : ExactCounts r.c r.pid r.dex) : ExactCount
     obtain ⟨mem, full⟩ := List.mem_filter.mp m
     exact ⟨mem, by simpa using full⟩
   have listed : r.pfl.key ∈ ps.filter fun p => !(positions r.c p).isEmpty :=
-    List.mem_filter.mpr ⟨all _ r.ours mine, by simpa using mine⟩
+    List.mem_filter.mpr ⟨all _ f.ours mine, by simpa using mine⟩
   have rest : ∀ p, PortfolioOf r.c r.pid r.dex p → p ≠ r.pfl.key → positions r.after p = positions r.c p :=
     fun p is ne => by
       unfold positions
@@ -346,9 +347,8 @@ theorem clear_keeps (r : Clear) (was : ExactCounts r.c r.pid r.dex) : ExactCount
     intro q is ne
     have notPfl : q ≠ r.pfl.key := fun e => by
       have apart : Rec.Market.size.toNat ≠ Rec.Portfolio.accountSize.toNat := by decide
-      exact apart (is.2.1.symm.trans (e ▸ r.ours).2.1)
-    unfold Chain.acctOrEmpty
-    rw [f.others q (by simp [ne, notPfl])]
+      exact apart (is.2.1.symm.trans (e ▸ f.ours).2.1)
+    exact f.others q (by simp [ne, notPfl])
   have status : (marketAt r.after r.mkt.key).status ≠ STATUS_RESOLVED := by
     have same : r.m'.status = r.m.status := (market_keeps f).2.2.1
     change r.m'.status ≠ STATUS_RESOLVED
@@ -415,7 +415,7 @@ theorem clear_keeps (r : Clear) (was : ExactCounts r.c r.pid r.dex) : ExactCount
           rw [sides.2.2.2]
           omega
         · have n : l.side = SIDE_SHORT :=
-            (((r.sane.2.1 r.pfl.key r.ours).2.2.2 l member).2.2.2.1.resolve_left f.open_).resolve_left s
+            (((f.sane.2.1 r.pfl.key f.ours).2.2.2 l member).2.2.2.1.resolve_left f.open_).resolve_left s
           simp only [s, ↓reduceIte] at sides
           simp only [units, n, ↓reduceIte] at oS short ⊢
           have := sides.2.1

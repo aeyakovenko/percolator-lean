@@ -293,40 +293,34 @@ theorem liquidate : OwnerOnlyOpStep IxOp.liquidate :=
 
 theorem clear : OwnerOnlyOpStep IxOp.clearDeadLeg :=
   of_handler (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok dex p sane is _ => by
-    have ran := d.ran ok
-    have allowed := Proofs.ClearPosition.ok_of_ran d.fits ran
-    obtain ⟨mkt, pfl, shape, ⟨_, isMkt⟩, -⟩ :=
-      (Proofs.ClearPosition.refusedChangesNothing d.c d.pid d.metas d.sg d.ix d.fits).2 allowed
-    rw [shape] at ran allowed
-    obtain ⟨mkt', pfl', x, j, new, ms, -, -, -, -, -, -, -, wrote⟩ := Proofs.ClearPosition.did (shape ▸ d.fits) ran
-    obtain ⟨rfl, rfl⟩ : mkt = mkt' ∧ pfl = pfl' := by simpa using ms
-    refine .of_keys is [mkt.key, pfl.key] (fun q out => wrote.others q out (by simp)) fun m => ?_
+    let r : Audit.ClearPosition.Call :=
+      { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
+    have isPfl := Proofs.ClearPosition.is_portfolio r ok
+    have isMkt := (Proofs.ClearPosition.onlyIf.1 r ok).2.2.2.1
+    refine .of_keys is [r.mkt.key, r.pfl.key] (Proofs.ClearPosition.only r ok) fun m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with same | same
-    · exact not_sized is same isMkt.2.1 (by decide)
+    · exact not_sized is same isMkt.2.2.1 (by decide)
     subst same
-    let r : Audit.ClearPosition.Clear :=
-      ⟨d.c, d.pid, dex, d.sg, d.ix, mkt, pfl, shape ▸ d.fits, d.opcode.2, allowed, sane, is⟩
-    have same : ∀ v, d.committed.acctOrEmpty v = r.after.acctOrEmpty v := Never.clear_same r ran
-    obtain ⟨⟨l, dead, mine, theirs⟩, -, market, portfolio, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r
-    have header : OnlyMoneyAndMargins (portfolioNow d.c pfl.key) (portfolioNow r.after pfl.key) := mine.2.1
+    have sameDex : r.dex = dex := is.2.2.2
+    have happened : r.Happened := ⟨ok, sameDex ▸ sane⟩
+    have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := Proofs.ClearPosition.committed_same r ok
+    obtain ⟨⟨l, dead, mine, theirs⟩, -, market, portfolio, -, -, rest, -⟩ :=
+      Proofs.ClearPosition.closesOnePosition r happened
+    have header : OnlyMoneyAndMargins (portfolioNow d.c r.pfl.key) (portfolioNow r.after r.pfl.key) := mine.2.1
     have none_ : NoFall d.c r.after := by
       intro v
-      by_cases m : v = mkt.key
+      by_cases m : v = r.mkt.key
       · subst m
-        have was : MarketOf d.c d.pid dex mkt.key := dead.2.1
+        have was : MarketOf d.c d.pid r.dex r.mkt.key := dead.2.1
         refine fall_market (market.1.trans was.1.symm) ?_
-        have sides : marketAt r.after mkt.key = _ := theirs.1
+        have sides : marketAt r.after r.mkt.key = _ := theirs.1
         rw [sides]
         rfl
-      by_cases p : v = pfl.key
+      by_cases p : v = r.pfl.key
       · subst p
         exact fall_portfolio is portfolio header
-      refine fall_account ?_
-      unfold Chain.acctOrEmpty
-      rw [rest v (by
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
-        exact ⟨m, p⟩)]
+      exact fall_account (r.after_of_onlyChanges ok rest (by simp [m, p]))
     refine ⟨portfolio_same portfolio (congrArg (·.data) (same _)) (congrArg (·.owner) (same _)), ?_,
       .inl fun v => Nat.le_trans (none_ v) (fall_account (same v))⟩
     unfold portfolioNow at header ⊢

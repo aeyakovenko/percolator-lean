@@ -319,56 +319,22 @@ theorem liquidate_growth : GrowthOpStep IxOp.liquidate :=
 
 theorem clear_growth : GrowthOpStep IxOp.clearDeadLeg :=
   of_attempts (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok sane saneAfter => by
-    have ran := d.ran ok
-    have allowed := Proofs.ClearPosition.ok_of_ran d.fits ran
-    obtain ⟨mkt, pfl, shape, -, ⟨dex, isPfl⟩, -⟩ :=
-      (Proofs.ClearPosition.refusedChangesNothing d.c d.pid d.metas d.sg d.ix d.fits).2 allowed
-    rw [shape] at ran allowed
-    have bounds : AgaveTxBounds d.c [mkt, pfl] d.sg d.ix := shape ▸ d.fits
-    let r : Audit.ClearPosition.Clear :=
-      ⟨d.c, d.pid, dex, d.sg, d.ix, mkt, pfl, bounds, d.opcode.2, allowed, sane dex, isPfl⟩
-    have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := Never.clear_same r ran
-    obtain ⟨⟨l, -, free, -⟩, -, market, portfolio, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r
-    obtain ⟨A, made⟩ : ∃ A, A = r.after := ⟨_, rfl⟩
-    have portfolio' : PortfolioOf A d.pid dex pfl.key := made ▸ portfolio
-    have market' : MarketOf A d.pid dex mkt.key := made ▸ market
-    have each : ∀ k, Shrunk d.c A d.pid k := by
-      refine of_keys [mkt.key, pfl.key] (fun k out => ?_) fun k m => ?_
-      · have eq : r.after.accts k = d.c.accts k := rest k out
-        rw [made]
-        unfold Chain.acctOrEmpty
-        rw [eq]
-      rcases List.mem_cons.mp m with first | m
-      · rw [first]
-        exact .none (not_portfolio (.inr (.inr (.inr market'.2.1))))
-      · rw [List.mem_singleton.mp m]
-        refine .portfolio isPfl portfolio'.2.2.2 fun l' mem side => ?_
-        have places := free.2.2
-        dsimp only at places
-        rcases (places l').mp (made ▸ mem) with ⟨before, -⟩ | ⟨flat, -⟩
-        · exact ⟨l', before, rfl, rfl, rfl, Nat.le_refl _⟩
-        · exact absurd (by rw [flat]) side
-    -- the transaction removes none of these records
-    intro k x is l' mem side
-    have eq : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := by
-      rw [d.after_eq ok]
-      rcases InitDex.emptied d.c d.committed k with e | gone
-      · exact e
-      · have size := is.2.1
-        rw [d.after_eq ok] at size
-        exact absurd (gone.symm.trans size) (by decide)
-    have sk : d.committed.acctOrEmpty k = A.acctOrEmpty k := by
-      rw [made]
-      exact same k
-    have is' : PortfolioOf A d.pid x k := by
-      unfold PortfolioOf portfolioAt at is ⊢
-      rw [← sk, ← eq]
-      exact is
-    have mem' : l' ∈ positions A k := by
-      unfold positions at mem ⊢
-      rw [← sk, ← eq]
-      exact mem
-    exact each k x is' l' mem' side
+    let r : Audit.ClearPosition.Call :=
+      { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
+    have happened : r.Happened := ⟨ok, sane _⟩
+    have isPfl := Proofs.ClearPosition.is_portfolio r ok
+    obtain ⟨⟨l, -, free, -⟩, -, market, portfolio, -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
+    refine of_keys [r.mkt.key, r.pfl.key] (fun k out => r.after_of_onlyChanges ok rest out) fun k m => ?_
+    rcases List.mem_cons.mp m with first | m
+    · rw [first]
+      exact .none (not_portfolio (.inr (.inr (.inr market.2.1))))
+    · rw [List.mem_singleton.mp m]
+      refine .portfolio isPfl portfolio.2.2.2 fun l' mem side => ?_
+      have places := free.2.2
+      dsimp only at places
+      rcases (places l').mp mem with ⟨before, -⟩ | ⟨flat, -⟩
+      · exact ⟨l', before, rfl, rfl, rfl, Nat.le_refl _⟩
+      · exact absurd (by rw [flat]) side
 
 open Percolator.Core.Audit.Resolve in
 theorem claim_growth : GrowthOpStep IxOp.claimResolved :=

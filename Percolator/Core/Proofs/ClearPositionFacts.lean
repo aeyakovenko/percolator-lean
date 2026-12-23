@@ -213,6 +213,69 @@ private theorem written (r : Call) (ok : r.ok) : ∃ x j new, Read x j ∧ (clos
     exact r.newData ok wrote (i := Clear.pfl) (List.mem_cons_of_mem _ List.mem_cons_self) (by simp) isPfl.1
       Rec.Portfolio.readBytes
 
+/-! These hold without a sane DEX. -/
+
+theorem only (r : Call) (ok : r.ok) : r.OnlyChanges [r.mkt.key, r.pfl.key] := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, only⟩ := written r ok
+  exact only
+
+theorem only_data (r : Call) (ok : r.ok) : r.mkt.OnlyDataChanges ∧ r.pfl.OnlyDataChanges := by
+  obtain ⟨-, -, -, isMkt, isPfl, -⟩ := onlyIf.1 r ok
+  obtain ⟨_, _, _, -, -, -, -, -, -, -, mkt, pfl, -⟩ := written r ok
+  have newMkt : r.mkt.new = _ := mkt
+  have newPfl : r.pfl.new = _ := pfl
+  refine ⟨⟨isMkt.1, ?_, ?_⟩, ⟨isPfl.1, ?_, ?_⟩⟩
+  · rw [newMkt]
+    rfl
+  · rw [newMkt]
+    exact DslLifecycle.applyWordsBytes_size _ _
+  · rw [newPfl]
+    rfl
+  · rw [newPfl]
+    exact DslLifecycle.applyWordsBytes_size _ _
+
+/-- The two accounts keep their SOL, so none is removed when the transaction ends. -/
+theorem committed_same (r : Call) (ok : r.ok) (k : Pubkey) :
+    r.committed.acctOrEmpty k = r.after.acctOrEmpty k := by
+  obtain ⟨mkt, pfl⟩ := only_data r ok
+  by_cases mine : k ∈ [r.mkt.key, r.pfl.key]
+  · refine (r.after_survivor ok ?_).symm
+    rcases List.mem_cons.mp mine with rfl | mine
+    · change r.mkt.new.lamports ≠ 0
+      rw [mkt.2.1]
+      exact mkt.1
+    · rw [List.mem_singleton.mp mine]
+      change r.pfl.new.lamports ≠ 0
+      rw [pfl.2.1]
+      exact pfl.1
+  · exact (r.after_acct ok (.inr (only r ok k mine))).symm
+
+/-- The market stays a market of its DEX, and only its contracts, units and count of positions change. -/
+theorem market_after (r : Call) (ok : r.ok) : MarketOf r.after r.pid r.m.dex r.mkt.key ∧
+    r.m' = { r.m with oiLong := r.m'.oiLong, oiShort := r.m'.oiShort, rawBasisLong := r.m'.rawBasisLong,
+                      rawBasisShort := r.m'.rawBasisShort, activeLegs := r.m'.activeLegs } := by
+  obtain ⟨-, -, -, isMkt, -⟩ := onlyIf.1 r ok
+  obtain ⟨_, _, new, -, -, -, -, -, -, -, mkt, -⟩ := written r ok
+  have long : (r.c.acctOrEmpty r.mkt.key).data.size = 424 := isMkt.2.2.1
+  have now : r.m' = { r.m with
+      oiLong := new.oiLong, oiShort := new.oiShort, rawBasisLong := new.rawLong,
+      rawBasisShort := new.rawShort, activeLegs := new.activeLegs } := by
+    change Rec.Market.readBytes (r.after.acctOrEmpty r.mkt.key).data = _
+    rw [mkt]
+    dsimp only
+    rw [marketPuts, Rec.Market.readBytes_set _ _ (by omega)]
+    rfl
+  refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩
+  · rw [mkt]
+    exact isMkt.2.1
+  · rw [mkt]
+    exact (DslLifecycle.applyWordsBytes_size _ _).trans long
+  · rw [mkt]
+    exact Rec.Market.set_marker _ _ (by omega) isMkt.2.2.2
+  · change r.m'.dex = r.m.dex
+    rw [now]
+  · rw [now]
+
 /-- What a call that succeeded did, position `i` being the closed one. -/
 theorem facts (r : Call) (done : r.Happened) : ∃ i l n', Facts r i l n' := by
   obtain ⟨ok, sane⟩ := done

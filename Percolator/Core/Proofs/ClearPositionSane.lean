@@ -492,27 +492,9 @@ theorem rich_after (f : Facts r i l n') (q : Pubkey)
 /-- Sentences 1 to 4. -/
 theorem closesOnePosition : ClosesOnePosition := fun r done => by
   obtain ⟨i, l, n', f⟩ := facts r done
-  obtain ⟨j, new, saw, sat, -, -, -, wrote⟩ := did r done.1
-  obtain ⟨-, -, -, isMkt, isPfl, -⟩ := onlyIf.1 r done.1
+  have data := only_data r done.1
   exact ⟨⟨l, only_dead f, money_free f, others_keep f⟩, balanced f, (market_same f _ _).mpr f.isMarket,
-    (portfolio_same f _ _).mpr f.ours, r.onlyData done.1 wrote (i := Clear.mkt) List.mem_cons_self (by simp) isMkt.1 _,
-    r.onlyData done.1 wrote (i := Clear.pfl) (List.mem_cons_of_mem _ List.mem_cons_self) (by simp) isPfl.1 _,
-    r.onlyChanges wrote (by simp) (by simp), sums_after f, portfolios_after f, limits_after f, rich_after f⟩
-
-/-- The two accounts keep their SOL, so none is removed when the transaction ends. -/
-theorem committed_same (r : Call) (h : r.Happened) (k : Pubkey) :
-    r.committed.acctOrEmpty k = r.after.acctOrEmpty k := by
-  obtain ⟨-, -, -, -, mkt, pfl, only, -⟩ := closesOnePosition r h
-  by_cases mine : k ∈ [r.mkt.key, r.pfl.key]
-  · refine (r.after_survivor h.1 ?_).symm
-    rcases List.mem_cons.mp mine with rfl | mine
-    · change r.mkt.new.lamports ≠ 0
-      rw [mkt.2.1]
-      exact mkt.1
-    · rw [List.mem_singleton.mp mine]
-      change r.pfl.new.lamports ≠ 0
-      rw [pfl.2.1]
-      exact pfl.1
-  · exact (r.after_acct h.1 (.inr (only k mine))).symm
+    (portfolio_same f _ _).mpr f.ours, data.1, data.2, only r done.1, sums_after f, portfolios_after f,
+    limits_after f, rich_after f⟩
 
 end Percolator.Core.Proofs.ClearPosition
