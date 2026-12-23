@@ -79,6 +79,8 @@ pub(crate) struct World {
     pub vault: Address,
     pub markets: Vec<Address>,
     pub portfolios: Vec<Address>,
+    /// Every call that worked: its operation and its compute units.
+    pub used: Vec<(u8, u64)>,
 }
 
 /// Compute units and bytes of a transaction, or its error.
@@ -103,7 +105,8 @@ impl World {
         let owner = TOKEN_PROGRAM_ID;
         svm.set_account(mint, Account { lamports: 10_000_000, data, owner, executable: false, rent_epoch: 0 }).unwrap();
         let (dex, vault) = (mint, mint); // replaced by `new_dex`
-        let mut w = World { svm, core, payer, admin, mint, dex, vault, markets: vec![], portfolios: vec![] };
+        let (markets, portfolios, used) = (vec![], vec![], vec![]);
+        let mut w = World { svm, core, payer, admin, mint, dex, vault, markets, portfolios, used };
         w.new_dex();
         w
     }
@@ -189,8 +192,11 @@ impl World {
         let message = Message::new(ixs, Some(&self.payer.pubkey()));
         let tx = Transaction::new(&all, message, self.svm.latest_blockhash());
         let bytes = legacy_tx_wire_bytes(&tx);
-        let sent = self.svm.send_transaction(tx);
-        sent.map(|done| (done.compute_units_consumed, bytes)).map_err(|e| format!("{:?}", e.err))
+        let units = self.svm.send_transaction(tx).map_err(|e| format!("{:?}", e.err))?.compute_units_consumed;
+        if let [ix] = ixs {
+            self.used.push((ix.data[0], units));
+        }
+        Ok((units, bytes))
     }
 
     /// The program itself refuses: an error of its own or a missing signature, no crash and no lack of units.
