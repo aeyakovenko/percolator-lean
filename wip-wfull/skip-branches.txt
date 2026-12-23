@@ -17,3 +17,4 @@ w272-ours
 w272-query-ok
 w143-gov-vote
 w143-cut-vault
+ewma-init
