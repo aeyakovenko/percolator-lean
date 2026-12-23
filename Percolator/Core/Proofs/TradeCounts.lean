@@ -1,13 +1,13 @@
 import Percolator.Core.Audit.ExactCounts
 import Percolator.Core.Proofs.ExactCounts
-import Percolator.Core.Proofs.MarketStep
+import Percolator.Core.Proofs.GrowthStep
 import Percolator.Core.Proofs.TradeSentences
 
 /-!
 # What a trade owes the histories, from `TradeDone.Done`
 
 Both trades keep `ExactCounts` (`exactCounts`) and keep each market a market (`marketsLast`); no call makes a market
-(`was_market`).
+(`was_market`), and grow positions only of the two traders (`growth`).
 -/
 set_option autoImplicit false
 
@@ -128,6 +128,30 @@ theorem marketsLast {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
     refine ⟨?_, view ▸ rfl, view ▸ UInt8.le_refl _, view ▸ statuses dex k is⟩
     unfold MarketOf marketAt at is ⊢
     rwa [same]
+
+/-! ### Only the two traders' positions grow -/
+
+/-- **Sentence 6 for a trade.** Both traders consented: each signed, or their matcher was called. -/
+theorem growth {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {e : TxEntry}
+    (first : Consented d.before d.a e) (second : Consented d.before d.b e) :
+    Proofs.Never.GrowthAllowed d.pid d.before d.after e := by
+  intro dex p is grew
+  have apart : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
+  by_cases one : p = d.a ∨ p = d.b
+  · obtain ⟨was, now, -⟩ := trader done one
+    have same : d.dex = dex := now.2.2.2.symm.trans is.2.2.2
+    refine ⟨same ▸ was, ?_⟩
+    rcases one with rfl | rfl
+    · exact first
+    · exact second
+  · have view : d.after.acctOrEmpty p = d.before.acctOrEmpty p := by
+      refine kept done (.inr is.1) (fun h => one (.inl h)) (fun h => one (.inr h)) fun traded => ?_
+      obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
+      have market := (market_after done mem).1.2.2.1.trans (done.markets f mem).1.2.1
+      exact apart (is.2.1.symm.trans market)
+    refine absurd grew (Proofs.Never.not_grew ?_)
+    unfold positions
+    rw [view]
 
 /-! ### The markets count what the portfolios hold -/
 
