@@ -74,9 +74,6 @@ svm_call Call (kind : Goal) accounts Deposit entry kind.entry opcode kind.op rec
 
 def Call.amount {kind : Goal} (d : Call kind) : UInt64 := byteArrayReadU64 d.ix 1
 
-/-- The called program answers as SPL Token does. Only sentence 2 assumes it. -/
-def Call.RealToken {kind : Goal} (d : Call kind) : Prop := d.cpi = defaultCpiHandler ∧ d.linked = []
-
 /-! ### When it works -/
 
 def Call.Allowed {kind : Goal} (d : Call kind) : Prop :=
@@ -99,7 +96,7 @@ def OnlyIf : Prop := (∀ (kind : Goal) (d : Call kind), d.ok → d.Allowed) ∧
 
 /-- 2. You can always pay in: into a portfolio at any time, and into a market until it is resolved. So you can always
     add money to a position that is short. Nothing here speaks of a price or of open positions. -/
-def Works : Prop := ∀ (kind : Goal) (d : Call kind), d.RealToken → d.Allowed → d.TokensReady →
+def Works : Prop := ∀ (kind : Goal) (d : Call kind), d.Allowed → d.TokensReady →
   LocalTxSetup d.c d.metas d.sg d.ix d.pid → d.ok
 
 /-! ### What it does -/
@@ -143,7 +140,7 @@ def Promises : Prop := OnlyIf ∧ Works ∧ GoalGetsIt ∧ NothingElseChanges �
 
 /-- `signed` succeeds and nothing stops the payment. `unsigned`, the same call without the signature, is refused. -/
 def Shown {kind : Goal} (signed unsigned : Call kind) : Prop :=
-  signed.RealToken ∧ signed.Allowed ∧ signed.TokensReady ∧
+  signed.Allowed ∧ signed.TokensReady ∧
   FundedTransfer signed.source.old signed.vault.old signed.amount ∧ signed.sg = [signed.payer.key] ∧ signed.ok ∧
   unsigned.c = signed.c ∧ unsigned.pid = signed.pid ∧ unsigned.metas = signed.metas ∧ unsigned.ix = signed.ix ∧
   unsigned.sg = [] ∧ ¬ unsigned.ok
