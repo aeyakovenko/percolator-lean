@@ -46,7 +46,7 @@ def Cranked : Prop :=
       byteArrayReadU32 (x.acct 0).data AdpOff.magic.toNat = MAGIC_ADAPTER ∧
       x.key 3 = (Key.field 0 AdpOff.percProg).get x ∧ x.key 1 = (Key.field 0 AdpOff.market).get x ∧
       (x.acct 1).owner = x.key 3 ∧ x.writable 1 = true ∧
-      UInt64.ofNat (x.acct 1).data.size = Percolator.Rec.Market.size ∧ byteArrayReadU32 (x.acct 1).data 0 = MAGIC_MARKET ∧
+      UInt64.ofNat (x.acct 1).data.size = Percolator.Rec.Market.size ∧ byteArrayReadU32 (x.acct 1).data (0 : UInt64).toNat = MAGIC_MARKET ∧
       (decision (x.acct 0).data (x.acct 1).data ⟨c.slot, c.unixTimestamp⟩).eval = .ok u ∧
       calls = [made] ∧
       made.Is (x.key 3) [(x.key 1, true, false), (x.key 2, false, true)]

@@ -94,7 +94,7 @@ structure Allowed (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Percol
   marketOwner  : (x.acct 1).owner = x.key 3
   marketFunded : (x.acct 1).lamports ≠ 0
   marketSize   : UInt64.ofNat (x.acct 1).data.size = Percolator.Rec.Market.size
-  marketMagic  : byteArrayReadU32 (x.acct 1).data 0 = MAGIC_MARKET
+  marketMagic  : byteArrayReadU32 (x.acct 1).data (0 : UInt64).toNat = MAGIC_MARKET
   marketActive : byteArrayRead (x.acct 1).data Percolator.Rec.Market.statusOff.toNat = STATUS_ACTIVE
   expired  : cfgWord x EwoOff.expirySlot ≤ now.slot
   feed     : quoted x now q

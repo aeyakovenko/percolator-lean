@@ -420,7 +420,7 @@ structure Accounts {n : Nat} (x : Query.Inputs (Fin n)) (oracle core mkt : Fin n
   marketOwner : (x.acct mkt).owner = x.key core
   marketLive : (x.acct mkt).lamports ≠ 0
   marketSize : UInt64.ofNat (x.acct mkt).data.size = Percolator.Rec.Market.size
-  marketTag : byteArrayReadU32 (x.acct mkt).data 0 = MAGIC_MARKET
+  marketTag : byteArrayReadU32 (x.acct mkt).data (0 : UInt64).toNat = MAGIC_MARKET
 
 theorem accounts_of {n : Nat} {x : Query.Inputs (Fin n)} {oracle core mkt : Fin n}
     {read : Query (Fin n) 141 Setup} {signer : PdaSigner (Fin n)}

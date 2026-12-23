@@ -20,6 +20,9 @@ feed account had at Init, so a "Pyth" feed may be any program's account in Pyth'
 uses a market has to look at `liveFeed`, `liveFeedOwner` and `liveFeedId` in the oracle's record,
 and the same three of the settle feed.
 
+`authority` does not sign Init, and nobody can sign for it outside this program: it is a program
+address.
+
 Anybody can name a program of their own as `core`: an oracle says nothing about a market of another
 Core, and a Core listens only to the authority that its market names.
 -/

@@ -101,7 +101,7 @@ def Cranked (state : UInt8)
     x.key 4 = (Key.field 0 EwoOff.percProg).get x ∧
     x.key 1 = (Key.field 0 EwoOff.market).get x ∧
     (x.acct 1).owner = x.key 4 ∧ UInt64.ofNat mkt.size = Percolator.Rec.Market.size ∧
-    byteArrayReadU32 mkt 0 = MAGIC_MARKET ∧
+    byteArrayReadU32 mkt (0 : UInt64).toNat = MAGIC_MARKET ∧
     ∃ (q : Percolator.Oracle.Quote) (o : CrankOut) (made : CpiCall),
       quoted x ⟨c.slot, c.unixTimestamp⟩ (cfgOf cfg) q ∧
       (crankPlan ⟨state, cfgOf cfg, mktOf mkt, c.slot, q⟩).eval = .ok o ∧
