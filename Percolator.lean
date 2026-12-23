@@ -231,6 +231,9 @@ import Percolator.Core.Proofs.TradeWorks
 import Percolator.Core.Proofs.Takeover
 import Percolator.Core.Proofs.TakeoverHelps
 import Percolator.Core.Proofs.TakeoverPiece
+import Percolator.Core.Proofs.TakeoverWorks
+import Percolator.Core.Proofs.TakeoverFill
+import Percolator.Core.Proofs.TakeoverRuns
 import Percolator.Core.Proofs.TradePurse
 import Percolator.Core.Proofs.TradeBatch
 import Percolator.Core.Proofs.TradeReduces

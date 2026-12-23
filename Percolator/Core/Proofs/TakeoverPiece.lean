@@ -142,7 +142,8 @@ open Percolator.Core.Proofs.TradeReduces (asTrader)
 theorem split_over {qty short long : UInt64} (some : 0 < qty)
     (h : (short = 0 ∧ qty ≤ long) ∨ (long = 0 ∧ qty ≤ short)) : let s := split qty short long
     let buyer := decide (short = 0)
-    s.takenOff (!buyer) = qty ∧ s.charged buyer = qty ∧ s.takenOff buyer = 0 ∧ s.charged (!buyer) = 0 := by
+    s.takenOff (!buyer) = qty ∧ s.charged buyer = qty ∧ s.takenOff buyer = 0 ∧ s.charged (!buyer) = 0 ∧
+      s.opens = 0 := by
   obtain ⟨c, o, w⟩ := split_ok qty short long
   have z : (0 : UInt64).toNat = 0 := rfl
   rw [UInt64.lt_iff_toNat_lt, z] at some
@@ -223,7 +224,7 @@ theorem handed_over {t : Terms} {qty : UInt64} {m m' : Book} {x y x' y' : Positi
     obtain ⟨heldShort, heldLong, u, v, z, sold, bought, covered, shorted, hs, hl, some, mode, -, -, -, booked, ml, ms,
       -, -, -, -, pa, -, -, -, -, -, -, -⟩ := (fill_ok h).parts
     obtain ⟨le, none_⟩ := mode.2.2.2.2 rfl
-    obtain ⟨e1, e2, e3, e4⟩ := split_over some (.inr ⟨none_, le⟩)
+    obtain ⟨e1, e2, e3, e4, -⟩ := split_over some (.inr ⟨none_, le⟩)
     have no : decide (heldShort = 0) = false := decide_eq_false fun e => by
       rw [e, UInt64.le_iff_toNat_le] at le
       rw [UInt64.lt_iff_toNat_lt] at some
@@ -259,7 +260,7 @@ theorem handed_over {t : Terms} {qty : UInt64} {m m' : Book} {x y x' y' : Positi
     obtain ⟨heldShort, heldLong, u, v, z, sold, bought, covered, shorted, hs, hl, some, mode, -, -, -, booked, ml, ms,
       -, -, -, -, -, pb, -, -, -, -, -, -⟩ := (fill_ok h).parts
     obtain ⟨none_, le⟩ := mode.2.2.2.1 rfl
-    obtain ⟨e1, e2, e3, e4⟩ := split_over some (.inl ⟨none_, le⟩)
+    obtain ⟨e1, e2, e3, e4, -⟩ := split_over some (.inl ⟨none_, le⟩)
     rw [decide_eq_true none_] at e1 e2 e3 e4
     simp only [Bool.not_true] at e1 e2 e3 e4
     simp only [] at ml ms booked
@@ -289,6 +290,7 @@ theorem handed_over {t : Terms} {qty : UInt64} {m m' : Book} {x y x' y' : Positi
 structure UpToDate (t : Terms) (m : Book) (x : Position) : Prop where
   quiet : Quiet t.toTerms (sideAt m x).k m.pool (asTrader x)
   mm : x.mm.toNat = marginNat t.toTerms (sideAt m x) (x.long + x.short) t.mmBps
+  im : x.im.toNat = marginNat t.toTerms (sideAt m x) (x.long + x.short) t.imBps
 
 theorem topUp_ok (p : Purse) (x : Position) : let r := (topUp p x).2
     r.long = x.long ∧ r.short = x.short ∧ r.mm = x.mm ∧
