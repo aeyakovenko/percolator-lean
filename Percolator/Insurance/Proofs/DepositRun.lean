@@ -104,8 +104,8 @@ theorem named_of_ok (hB : AgaveTxBounds c ms sg ix) {st t : SvmState} (hSt : st.
   obtain ⟨len, P⟩ := VerifiedHandler2.prefixTrailing_of_ok PErr.aliasedAccounts hB hSt (by decide) hOk
   exact ⟨len, fun j => P.full _ j.isLt, P.unique⟩
 
-theorem recCashOff_le (kind : UInt8) : (recCashOff kind).toNat + 8 ≤ Percolator.Rec.Market.size.toNat := by
-  unfold recCashOff
+theorem poolCashOff_le (kind : UInt8) : (poolCashOff kind).toNat + 8 ≤ Percolator.Rec.Market.size.toNat := by
+  unfold poolCashOff
   split
   all_goals decide
 
@@ -116,7 +116,7 @@ theorem deposit_bounded : (deposit 0).toUpdateN.Bounded := by
   have hP := UInt64.le_iff_toNat_le.mp (sat.1.minSize (by decide))
   have hR := UInt64.le_iff_toNat_le.mp (sat.2.1.minSize (by decide))
   have hM := UInt64.le_iff_toNat_le.mp (sat.2.2.2.2.1.minSize (by decide))
-  have hC (k : UInt8) := Nat.le_trans (recCashOff_le k) hM
+  have hC (k : UInt8) := Nat.le_trans (poolCashOff_le k) hM
   change depositRead.bounded x
   svm_query_bounds [depositRead, DslPubkeyQuery.keyEqConst, DslPubkeyQuery.readKey]
   all_goals first

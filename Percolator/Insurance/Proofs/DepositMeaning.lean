@@ -65,7 +65,7 @@ theorem read_ok (h : depositRead.eval x = .ok a) :
       obtain ⟨hMagic, hPool, hOwner⟩ := hRec
       exact ⟨hMagic, of_decide_eq_true hPool, of_decide_eq_true hOwner⟩
   · congr 1
-    unfold recCashOff
+    unfold poolCashOff
     change _ = ite (byteArrayRead (x.acct pool).data (UInt64.toNat 5) = 0) _ _
     by_cases hKind : byteArrayRead (x.acct pool).data (UInt64.toNat 5) = 0
     · rw [ite_eq_left (beq_iff_eq.mpr hKind), ite_eq_left hKind]

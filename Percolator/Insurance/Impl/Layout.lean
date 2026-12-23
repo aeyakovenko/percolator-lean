@@ -60,11 +60,8 @@ abbrev poolTokenProg : LeanSVM.Verify.Pubkey := LeanSVM.Verify.splTokenProgId
 def poolDepositOp (kind : UInt8) : UInt8 := if kind == 0 then IxOp.depositInsurance else IxOp.depositBuffer
 /-- Core opcode a pool kind withdraws through (`0` ⇒ Op 9, else Op 25 `WithdrawBuffer`). -/
 def poolWithdrawOp (kind : UInt8) : UInt8 := if kind == 0 then IxOp.withdrawInsurance else IxOp.withdrawBuffer
-/-- `Market` offset of the pool's cash bucket (`0` ⇒ `insurance`, else `buffer`). -/
-def poolCashOff (kind : UInt8) : UInt64 := if kind == 0 then MktOff.insurance else MktOff.buffer
-/-- The same in the record of a market, `Percolator.Rec.Market`. `poolCashOff` goes with the last handler that reads
-    a market at the old offsets. -/
-def recCashOff (kind : UInt8) : UInt64 :=
+/-- Offset of the pool's cash bucket in the record of a market (`0` ⇒ `insurance`, else `buffer`). -/
+def poolCashOff (kind : UInt8) : UInt64 :=
   if kind == 0 then Percolator.Rec.Market.insuranceOff else Percolator.Rec.Market.bufferOff
 
 /-! ### Exact Byte Offsets: `InsPool` (168 B) & `InsReceipt` (136 B) -/

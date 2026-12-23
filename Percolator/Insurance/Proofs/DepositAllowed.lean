@@ -47,9 +47,9 @@ def view (d : Deposit) : DepositRead where
   poolKey := d.pool.key
   ownerKey := d.owner.key
 
-theorem nav_eq (d : Deposit) : byteArrayReadU64 d.mkt.old.data (recCashOff d.pool.before.poolKind).toNat =
+theorem nav_eq (d : Deposit) : byteArrayReadU64 d.mkt.old.data (poolCashOff d.pool.before.poolKind).toNat =
     if d.pool.before.poolKind = 0 then d.mkt.before.insurance else d.mkt.before.buffer := by
-  unfold recCashOff
+  unfold poolCashOff
   by_cases zero : d.pool.before.poolKind = 0
   · rw [ite_eq_left (beq_iff_eq.mpr zero), ite_eq_left zero]
     rfl
@@ -76,7 +76,7 @@ theorem reads_iff (d : Deposit) (v : DepositRead) : (deposit d.c.slot).read.eval
     · simp only [zero, not_false_eq_true, or_true, false_implies]
   have marks : ¬ (Receipt.marker = 0) := by decide
   have same : ({ view d with
-      nav := byteArrayReadU64 d.mkt.old.data (recCashOff d.pool.before.poolKind).toNat } : DepositRead) = v ↔
+      nav := byteArrayReadU64 d.mkt.old.data (poolCashOff d.pool.before.poolKind).toNat } : DepositRead) = v ↔
       view d = v := by
     rw [nav_eq]
     exact Iff.rfl
