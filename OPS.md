@@ -3,24 +3,23 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**16 of 81 operations are done, 11 of them in the final form**.
+**11 of 81 operations are done.**
+5 more are declared from the input on, but in an older handler form.
 18 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
 
 An operation is **done** when all of this holds:
 
 - the deployed program runs one declared handler from the input on, accounts included;
+- that handler is a lean-svm `Handler`, not one of the older types that lean-svm#210 removes. The entries of `Handler`
+  that add a call or create an account take a `VerifiedHandlerN`; that counts too;
 - no second handler for the operation is in the program sources;
 - the full build and the tests were green with it.
 
-It is done **in the final form** when the handler is also a lean-svm `Handler`, not one of the older types that
-lean-svm#210 removes. `yes, older form` marks the ones that still have to move. The entries of `Handler` that add a call
-or create an account take a `VerifiedHandlerN`; that is the final form too.
-
 Columns:
 
-- **Declared**: `yes`; `yes, older form`; `accounts by hand` (one declared handler, but code in front of it
-  unpacks the accounts); or `no`.
+- **Declared**: `yes`; `yes, older form` (one declared handler, but of an older type);
+  `accounts by hand` (one declared handler, but code in front of it unpacks the accounts); or `no`.
 - **New handler, not deployed**: where it is. `in main` means that it is in the sources beside the deployed one; any
   other entry is a branch.
 - **Green**: the commit of the first green round, `before` if it is older than this list, or `not yet`.

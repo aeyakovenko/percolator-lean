@@ -106,7 +106,7 @@ def from_code():
 
 def main():
     code, text = from_code(), DOC.read_text(encoding='utf-8')
-    lines, seen, full, final, half, errors = text.split('\n'), set(), 0, 0, 0, []
+    lines, seen, full, old, half, errors = text.split('\n'), set(), 0, 0, 0, []
     for i, line in enumerate(lines):
         cells = [c.strip() for c in line.strip('|').split('|')]
         if not line.startswith('|') or cells[0].rsplit(' ', 1)[0] not in PROGRAMS:
@@ -123,18 +123,19 @@ def main():
             cells[2] = now
             lines[i] = '| ' + ' | '.join(cells) + ' |'
         counts = cells[3] != 'in main' and not cells[4].startswith('not')  # green, and no second handler beside it
-        full += now.startswith('yes') and counts
-        final += now == 'yes' and counts
+        full += now == 'yes' and counts
+        old += now == 'yes, older form' and counts
         half += now == 'accounts by hand' and counts
     errors += [f'{p} {op}: missing in OPS.md' for p, op in sorted(set(code) - seen)]
-    totals = (f'<!-- totals -->\n**{full} of {len(code)} operations are done, {final} of them in the final form**.\n'
+    totals = (f'<!-- totals -->\n**{full} of {len(code)} operations are done.**\n'
+              f'{old} more are declared from the input on, but in an older handler form.\n'
               f'{half} more run a declared handler that still gets its accounts from code by hand.\n<!-- end -->')
     new = AUTO.sub(lambda _: totals, '\n'.join(lines))
     if '--write' in sys.argv:
         DOC.write_text(new, encoding='utf-8')
     elif new != '\n'.join(lines):
         errors.append('the totals in OPS.md are old')
-    print('\n'.join(errors) or f'OPS.md OK: {full} done, {final} in the final form, {half} accounts by hand, '
+    print('\n'.join(errors) or f'OPS.md OK: {full} done, {old} in an older form, {half} accounts by hand, '
           f'{len(code)} ops')
     return bool(errors) and '--write' not in sys.argv
 
