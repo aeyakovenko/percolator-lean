@@ -109,8 +109,8 @@ theorem answer_total (now : UInt64) (a : MatcherRow) (quoteAt : UInt64) (book : 
 
 /-! ### The promise names one answer -/
 
-theorem answer_one (now : UInt64) (s : Audit.Orders) (a : MatcherRow) (safe : SafeOrders s)
-    (within : a.bandBps ≤ 10000) (p q : LimitBook.Quote) (s₁ s₂ : Audit.Orders) (one : Audit.Answer now s a p s₁)
+theorem answer_one (now : UInt64) (s : Audit.Orders) (a : MatcherRow) (_safe : SafeOrders s)
+    (_within : a.bandBps ≤ 10000) (p q : LimitBook.Quote) (s₁ s₂ : Audit.Orders) (one : Audit.Answer now s a p s₁)
     (two : Audit.Answer now s a q s₂) : p = q ∧ s₁ = s₂ := by
   obtain ⟨-, -, -, i, small, can, best, qty, -, after⟩ := one
   obtain ⟨-, -, -, k, small', can', best', qty', -, after'⟩ := two

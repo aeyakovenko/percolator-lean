@@ -48,7 +48,7 @@ section one
 variable {s : SvmState} {d item : Ptr} {book : ByteArray} {row : MatcherRow}
 
 theorem priceAt_eval (m : Held s d book) (size : book.size = 896) (now i : UInt64) (below : i < 8)
-    (row : MatcherRow) (qty : UInt64) :
+    (row : MatcherRow) (_qty : UInt64) :
     priceAt (d + orderAt i) row.mark row.bandBps now s =
       match priceE now (Order.readBytesAt book (orderAt i)) row.mark row.bandBps with
       | .ok v => .ok v s

@@ -23,7 +23,7 @@ and **`AgaveTxBounds`** transaction serialization via `LeanSVM.Verify.executeCha
 - **Shared Wrappers & Decoders:** [`Percolator/Matchers/Impl/Common.lean`](Impl/Common.lean) (344L, incl. pure byte-level `decodeFeedQuote`)
 - **Executable Real-Entrypoint ABI Suite (32 `#guard` tests):**
   - [`Percolator/Matchers/Abi/Matcher.lean`](Abi/Matcher.lean) (10 `#guard`s)
-  - [`Percolator/Matchers/Abi/LimitMatcher.lean`](Abi/LimitMatcher.lean) (11 `#guard`s)
+  - [`Percolator/Matchers/Abi/LimitMatcher.lean`](Abi/LimitMatcher.lean) (12 `#guard`s)
   - [`Percolator/Matchers/Abi/OracleAmmMatcher.lean`](Abi/OracleAmmMatcher.lean) (11 `#guard`s, incl. reducing/non-flat paused AMM quote)
 - **Kernel-Checked Proofs (machine-verified, no human read needed):**
   - [`Percolator/Matchers/Proofs/MatchersAll.lean`](Proofs/MatchersAll.lean) — Master closure theorem
@@ -37,8 +37,8 @@ and **`AgaveTxBounds`** transaction serialization via `LeanSVM.Verify.executeCha
 | Component | On-Chain Program | Audit Statements (`Audit/`) | Executable ABI (`Abi/`) |
 |---|---:|---:|---:|
 | `Percolator.Matcher` | 515L | 201L | 134L (10 `#guard`s) |
-| `Percolator.LimitBook` | 811L | 442L | 220L (11 `#guard`s) |
-| `Percolator.OracleAmmMatcher` | 1,342L | 305L | 274L (11 `#guard`s) |
+| `Percolator.LimitBook` | 811L | 442L | 220L (12 `#guard`s) |
+| `Percolator.OracleAmmMatcher` | 1,342L | 305L | 274L (12 `#guard`s) |
 | Shared Callee Contract & Master Bundle | +344L (`Impl/Common.lean`) | +232L | — |
 
 `Percolator.LimitBook` is `LimitBook.lean` and `LimitBook/{Words,Records,Fill,QuoteStep}.lean`.

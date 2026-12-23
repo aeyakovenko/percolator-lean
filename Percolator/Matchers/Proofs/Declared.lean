@@ -44,7 +44,8 @@ theorem long_of_ok {entryPoint : Ptr → SolanaM Unit} {op : UInt8} {n k : Nat} 
 /-! ### After a call, and over a history -/
 
 /-- An account that has lamports after the call holds the same right after the instruction. -/
-theorem committed_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok) (k : Pubkey)
+theorem committed_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat}
+    (d : Attempt entry op n) (ok : d.ok) (k : Pubkey)
     (stays : (d.after.acctOrEmpty k).lamports ≠ 0) : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := by
   rw [d.after_eq ok] at stays ⊢
   cases get : d.committed.accts k with
@@ -60,7 +61,8 @@ theorem committed_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d
       simp only [Chain.acctOrEmpty, this, get]
 
 /-- A call that changes only the data of its account `i` either is about `k`, or leaves `k` as it was. -/
-theorem on_key {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok) (i : Fin n) (k : Pubkey)
+theorem on_key {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat}
+    (d : Attempt entry op n) (ok : d.ok) (i : Fin n) (k : Pubkey)
     (data : (d.account i (R := ByteArray) id).OnlyDataChanges) (only : d.OnlyChanges [d.key i]) :
     (k ≠ d.key i ∧ d.committed.acctOrEmpty k = d.c.acctOrEmpty k) ∨
     (k = d.key i ∧ d.committed.acctOrEmpty k =

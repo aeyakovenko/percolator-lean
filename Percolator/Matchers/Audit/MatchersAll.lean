@@ -14,8 +14,8 @@ namespace Percolator.Matchers.Audit
 open Percolator.LimitBook.Audit in
 /-- Every sentence of the Limit order book. -/
 def LimitBookPromises : Prop :=
-  OnlySixCalls ∧ AccountCounts ∧ OnlyIf ∧ Effects ∧ Works ∧ FillWorks ∧ SomeFill ∧ LimitAndSize ∧
-  LinksAreMutual ∧ OwnerStays ∧ NeverGrows ∧ NeverBeyondSize ∧ MarketOrderPrice
+  OnlySixCalls ∧ AccountCounts ∧ OnlyIf ∧ Effects ∧ Works ∧ QuoteWorks ∧ QuoteGoodAnswer ∧ SomeQuote ∧
+  LimitAndSize ∧ LinksAreMutual ∧ OwnerStays ∧ NeverGrows ∧ NeverBeyondSize ∧ MarketOrderPrice
 
 /-- Master security bundle across all three companion matchers. -/
 def MatchersAllPromises : Prop :=

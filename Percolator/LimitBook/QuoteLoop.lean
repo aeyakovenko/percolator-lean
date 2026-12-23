@@ -342,7 +342,7 @@ theorem answerRow_eval {s : SvmState} {d ix : Ptr} {book data : ByteArray} (room
     refine ⟨post, ?_, stepped⟩
     refine (load_then searched).trans ?_
     have yes : (enc row.takerBuys b != 0) = true := bne_iff_ne.mpr nonzero
-    simp only [SolanaM.bind, SolanaM.require, yes, ↓reduceIte, SolanaM.pure, Pure.pure, slot,
+    simp only [SolanaM.bind, SolanaM.require, yes, ↓reduceIte, SolanaM.pure, slot,
       decide_eq_true below, ran]
 
 theorem quote_refines {n : Nat} {α : Type} (book : Fin n) (now count : α → UInt64) :

@@ -102,20 +102,17 @@ def placeOrderIx (slot otype makerIsBuy flags oco : UInt8)
     (u64ToLeBytes trigP).toArray ++ (u64ToLeBytes remQ).toArray ++
     (u64ToLeBytes expiry).toArray ++ (u64ToLeBytes paramA).toArray⟩
 
-def fillOrdersIx1 (curSlot reqSeq : UInt64) (mode side rFlags : UInt8)
-    (mid maxQty takerLim markP maxMove : UInt64) : ByteArray :=
-  ⟨#[2, 1] ++ (List.replicate 14 0).toArray ++
-    (u64ToLeBytes curSlot).toArray ++ (u64ToLeBytes reqSeq).toArray ++
-    #[mode, side, rFlags, 0, 0, 0, 0, 0] ++
-    (u64ToLeBytes mid).toArray ++ (u64ToLeBytes maxQty).toArray ++
-    (u64ToLeBytes takerLim).toArray ++ (u64ToLeBytes markP).toArray ++
-    (u64ToLeBytes maxMove).toArray⟩
+/-- One request with one row: the taker buys (`takerBuys = 1`) up to `qty` in market 1. -/
+def quoteIx1 (number qty mark band : UInt64) : ByteArray :=
+  ⟨#[2, 1, 0, 0, 0, 0, 0, 0] ++ (u64ToLeBytes number).toArray ++ #[1, 0, 0, 0, 0, 0, 0, 0] ++
+    (u64ToLeBytes 1).toArray ++ (u64ToLeBytes qty).toArray ++ (u64ToLeBytes mark).toArray ++
+    (u64ToLeBytes band).toArray ++ (u64ToLeBytes 0).toArray⟩
 
 def lInitMetas : List TxAccMeta :=
   [⟨lCtxKey, true⟩, ⟨lOwnerKey, false⟩, ⟨lPercKey, false⟩, ⟨lDexKey, false⟩]
 def lOwnMetas : List TxAccMeta := [⟨lCtxKey, true⟩, ⟨lOwnerKey, false⟩]
-def lFillMetas : List TxAccMeta :=
-  [⟨lCtxKey, true⟩, ⟨instructionsAccount, false⟩, ⟨lPflKey, false⟩]
+def lQuoteMetas : List TxAccMeta :=
+  [⟨lCtxKey, true⟩, ⟨lPflKey, false⟩, ⟨instructionsAccount, false⟩]
 def lCrankMetas : List TxAccMeta := [⟨lCtxKey, true⟩, ⟨lMktKey, false⟩]
 
 private def runLEntry (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
@@ -158,12 +155,11 @@ private def runLEntry (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
   (runLEntry c lOwnMetas [] (placeOrderIx 0 LIMIT 0 0 NONE 1 1_000_000 0 500 0 0)).1 ==
     Err.missingRequiredSignature
 
--- Op 2 happy: FillOrders authenticates Sysvar1nstructions + lpPfl and fills resting sell order.
+-- Op 2 happy: Quote authenticates the instructions account and the portfolio, and takes from a resting sell order.
 #guard
   let ctxA := mkLimitCtxWithSlot 0 LIMIT 0 0 NONE 1 1_000_000 0 500 0 0
-  let c := WitnessAuto.mkChain 10 [ctxA, mkLimitSysvarIxAcct, mkLimitPflAcct]
-  let ix := fillOrdersIx1 10 77 0 1 0 1 300 1_000_000 1_000_000 500
-  let (rc, c') := runLEntry c lFillMetas [] ix
+  let c := WitnessAuto.mkChain 10 [ctxA, mkLimitPflAcct, mkLimitSysvarIxAcct]
+  let (rc, c') := runLEntry c lQuoteMetas [] (quoteIx1 77 300 1_000_000 500)
   match c'.accts lCtxKey with
   | some a =>
     let b := bookOf a
@@ -171,12 +167,18 @@ private def runLEntry (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
       (b.quote 0).price == 1_000_000 && (b.quote 0).qty == 300 && (b.order 0).remaining == 200
   | none => false
 
+-- Op 2 does not take an expired order: the clock is at slot 10.
+#guard
+  let ctxA := mkLimitCtxWithSlot 0 LIMIT 0 0 NONE 1 1_000_000 0 500 5 0
+  let c := WitnessAuto.mkChain 10 [ctxA, mkLimitPflAcct, mkLimitSysvarIxAcct]
+  (runLEntry c lQuoteMetas [] (quoteIx1 77 300 1_000_000 500)).1 == noMatchingOrder
+
 -- Op 2 rejects wrong sysvar key.
 #guard
   let ctxA := mkLimitCtxWithSlot 0 LIMIT 0 0 NONE 1 1_000_000 0 500 0 0
   let c := WitnessAuto.mkChain 10 [ctxA, mkLimitPflAcct]
-  let ix := fillOrdersIx1 10 77 0 1 0 1 300 1_000_000 1_000_000 500
-  (runLEntry c [⟨lCtxKey, true⟩, ⟨lOtherKey, false⟩, ⟨lPflKey, false⟩] [] ix).1 == LErr.badSysvar
+  (runLEntry c [⟨lCtxKey, true⟩, ⟨lPflKey, false⟩, ⟨lOtherKey, false⟩] [] (quoteIx1 77 300 1_000_000 500)).1 ==
+    LErr.badSysvar
 
 -- Op 3 & Op 4 happy: CancelOrder and CancelAll clear active slots.
 #guard

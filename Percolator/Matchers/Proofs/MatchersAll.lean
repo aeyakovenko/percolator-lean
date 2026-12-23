@@ -29,15 +29,15 @@ open Percolator.Matchers.Audit
 open Percolator.LimitBook.Proofs in
 /-- The sentences of the Limit order book. -/
 theorem limitBook_complete : LimitBookPromises :=
-  ⟨onlySixCalls, accountCounts, onlyIf, effects, works, fillWorks, Example.someFill, limitAndSize, linksAreMutual,
-    ownerStays, neverGrows, neverBeyondSize, marketOrderPrice⟩
+  ⟨onlySixCalls, accountCounts, onlyIf, effects, works, quoteWorks, quoteGoodAnswer, Example.someQuote, limitAndSize,
+    linksAreMutual, ownerStays, neverGrows, neverBeyondSize, marketOrderPrice⟩
 
 /-- Master closure theorem proving the 8 universal promises + 8 `*NV` witnesses. -/
 theorem matchers_all_complete : MatchersAllPromises :=
   ⟨matcher_complete, limitBook_complete, oracleAmm_complete⟩
 
 -- Listed: statements whose witnesses are fixed in ways the check cannot follow (lean-svm#223).
--- `limitBook_complete`: `answers`, `s'` are fixed by `Answers`, a recursion over the offers; `slot` by `∀ j < d.count`
+-- `limitBook_complete`: `answers`, `s'` are fixed by `Answers`, a recursion over the rows; `slot` by `∀ j < d.count`
 --   in `Attributes`.
 -- `matchers_all_complete`: the same three binders, through `LimitBookPromises` inside the bundle.
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Matchers."
