@@ -14,7 +14,8 @@ namespace Percolator.Core.Rec
 
 open LeanSVM
 
-/-- One market. Bytes 120 to 127 are unused, as in `Percolator.Market`. -/
+/-- One market. `unused` has no meaning and `Percolator.Market` has no field there; it is named so that a new
+market has every byte written by name. -/
 svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | status          : u8     @ 4
   | reserved        : u8     @ 5
@@ -27,6 +28,7 @@ svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | windDownSlot    : u64    @ 96
   | exitWindow      : u64    @ 104
   | maxStaleness    : u64    @ 112
+  | unused          : u64    @ 120
   | imBps           : u64    @ 128
   | mmBps           : u64    @ 136
   | liqFeeBps       : u64    @ 144
