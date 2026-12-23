@@ -144,16 +144,18 @@ fn a_side_without_the_other() {
     w.check();
 }
 
-/// The same with a short that is broke itself. This records what happens today, it is no promise: the buffer pays the
-/// $2, but the market ends, with $28 left in the buffer. In the old Core that was a bug (#56, item 10), and it was
-/// repaired: there the market stays open.
+/// The same with a short that is broke itself. The buffer pays the $2 and the market stays open: a side that had no
+/// contract before cannot be cut further (#56, item 10).
 #[test]
 fn a_broke_side_without_the_other() {
     let (mut w, btc, bob, cat) = shorts_against_nobody(10);
     w.send(w.whole_portfolio_ix(vec![12, 0], cat.pfl), &[]).unwrap();
-    assert_eq!((w.of_market(btc, "status"), w.of_market(btc, "buffer")), (WINDING_DOWN, 28 * U));
+    assert_eq!((w.of_market(btc, "status"), w.of_market(btc, "buffer")), (ACTIVE, 28 * U));
     w.refresh(bob.pfl);
     w.send(w.clear_ix(btc, bob.pfl), &[]).unwrap();
+    let (dan, eve) = (w.owner(100 * U), w.owner(100 * U));
+    w.trade(btc, &dan, &eve, U).unwrap();
+    assert_eq!((w.of_market(btc, "status"), w.of_market(btc, "buffer")), (ACTIVE, 28 * U));
     w.check();
 }
 
