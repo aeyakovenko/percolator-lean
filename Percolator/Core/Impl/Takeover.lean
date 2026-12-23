@@ -101,7 +101,9 @@ open Percolator.Core.Impl.TradeFill
   let (q, y) := topUp q taker.1
   -- The taker needs what somebody who opens a position needs.
   let credit ← Settle.credit t.toTerms m.pool y.unpaid
-  q.check young (plus other credit)
+  let money ← checkedAdd q.free q.locked
+  Scalar.require (q.locked = q.allMm) PErr.insufficientMargin
+  Scalar.require (excess q.allIm money ≤ plus other credit) PErr.insufficientMargin
   return (m, (x, p), (y, q))
 
 end Percolator.Core.Impl.Takeover
