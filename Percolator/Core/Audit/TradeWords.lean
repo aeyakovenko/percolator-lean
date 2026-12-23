@@ -106,11 +106,10 @@ def Fits : Prop :=
     n ≤ (f.m c).maxOi.toNat ∧ n ≤ MAX_OI.toNat ∧ divUp (n * f.mark c) POS_SCALE.toNat ≤ MAX_MKT_NOTIONAL.toNat)
 end Fill
 
-/-- `p` is up to date in every market outside `except`; an unpaid gain is allowed. A position without units records
-no margin (`mm` and `im` are 0 for it), one with units also the value index of now. -/
+/-- `p` is up to date in every market outside `except`; an unpaid gain is allowed. -/
 def Fresh (c : Chain) (p : Pubkey) (except : List Pubkey) : Prop :=
   ∀ l ∈ positions c p, l.market ∉ except → let m := marketAt c l.market
-    (l.side ≠ SIDE_FLAT → l.entryK = index m l.side) ∧ l.cachedMm.toNat = mm l m ∧ l.cachedIm.toNat = im l m ∧
+    (l.side ≠ SIDE_FLAT → l.entryK = index m l.side ∧ l.cachedMm.toNat = mm l m ∧ l.cachedIm.toNat = im l m) ∧
     l.lockedMm ≤ l.cachedMm ∧ ((portfolioAt c p).capital = 0 ∨ l.lockedMm = l.cachedMm)
 
 /-- **`p` is ready for these trades.** It is up to date in every OTHER market, and the losses that the trades book are
