@@ -18,7 +18,7 @@ open LeanSVM LeanSVM.Verify
     caller. This is about what is deployed, so it is assumed. -/
 def CoreIsDeployed (d : Call) : Prop := Deployed d.core.key Percolator.Core.program d.cpi d.linked
 
-/-- 8. If it is, a `StartEpoch` that claims puts exactly the claim into the quote vault, and changes nothing else in
+/-- 7. If it is, a `StartEpoch` that claims puts exactly the claim into the quote vault, and changes nothing else in
     that token account. -/
 def ClaimArrives : Prop := ∀ d : Call, d.ok → d.claim ≠ 0 → CoreIsDeployed d →
   Percolator.Core.Audit.OnlyBalance d.quoteVault.old d.quoteVault.committed ∧
