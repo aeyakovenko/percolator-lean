@@ -50,6 +50,38 @@ private theorem rates (move mm liq : Nat) (small : move ≤ 1500)
 
 /-! ### Any updates: the product of what each may move -/
 
+/-- Prices that updates may give one after another. -/
+def Path : List Nat → Nat → Nat → Prop
+  | [], p, q => q = p
+  | e :: es, p, q => ∃ p', (p' - p) + (p - p') ≤ p * e / 10000 ∧ Path es p' q
+
+/-- The price if every update moves it up as far as it may. -/
+private def top : List Nat → Nat → Nat
+  | [], p => p
+  | e :: es, p => top es (p + p * e / 10000)
+
+private theorem top_path : ∀ (limits : List Nat) (p : Nat), Path limits p (top limits p) := by
+  intro limits
+  induction limits with
+  | nil => exact fun _ => rfl
+  | cons e es ih => exact fun p => ⟨p + p * e / 10000, by omega, ih _⟩
+
+/-- Whatever the updates take is at most what the price gains if it only goes up. So funding needs no extra margin. -/
+private theorem below_top : ∀ (limits : List Nat) (p q loss v : Nat), Takes limits p q loss → p ≤ v →
+    q ≤ top limits v ∧ loss + v ≤ top limits v := by
+  intro limits
+  induction limits with
+  | nil =>
+    rintro p q loss v ⟨rfl, rfl⟩ le
+    exact ⟨le, Nat.le_of_eq (Nat.zero_add v)⟩
+  | cons e es ih =>
+    rintro p q loss v ⟨p', now, rest, moved, taken, rfl, later⟩ le
+    have grows : p * e / 10000 ≤ v * e / 10000 := Nat.div_le_div_right (Nat.mul_le_mul_right e le)
+    obtain ⟨end_, sum⟩ := ih p' q rest (v + v * e / 10000) later (by omega)
+    refine ⟨end_, ?_⟩
+    change now + rest + v ≤ top es (v + v * e / 10000)
+    omega
+
 /-- The highest and the lowest factor that these updates can reach, times `10000` per update. -/
 def up (limits : List Nat) : Nat := (limits.map (10000 + ·)).prod
 def down (limits : List Nat) : Nat := (limits.map (10000 - ·)).prod
@@ -177,7 +209,17 @@ private theorem money {p q units fee liq mm scale : Nat} (positive : 0 < scale)
 
 theorem outlasts (m : Market) (limits : List Nat)
     (fits : up limits * (10000 + m.liqFeeBps.toNat) ≤ (10000 + m.mmBps.toNat) * 10000 ^ limits.length) :
-    Outlasts m limits := fun _ _ _ _ path paid => money (by decide) (price path fits) paid
+    Outlasts m limits := by
+  intro p q loss units fee taken paid
+  obtain ⟨below, sum⟩ := below_top limits p q loss p taken (Nat.le_refl p)
+  have higher : units * q / POS_SCALE.toNat * m.liqFeeBps.toNat / 10000 ≤
+      units * top limits p / POS_SCALE.toNat * m.liqFeeBps.toNat / 10000 :=
+    Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.div_le_div_right (Nat.mul_le_mul_left _ below)))
+  have at_top : units * ((top limits p - p) + (p - top limits p)) / POS_SCALE.toNat + fee ≤
+      (units * p + POS_SCALE.toNat - 1) / POS_SCALE.toNat * m.mmBps.toNat / 10000 :=
+    money (by decide) (price (top_path limits p) fits) (Nat.le_trans paid higher)
+  refine Nat.le_trans (Nat.add_le_add_right ?_ _) at_top
+  exact Nat.div_le_div_right (Nat.mul_le_mul_left _ (by omega))
 
 /-! ### The worst that any updates in a window can do -/
 

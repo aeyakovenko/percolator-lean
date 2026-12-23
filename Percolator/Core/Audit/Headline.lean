@@ -149,19 +149,21 @@ def LockStaysWithUnits : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' :
     min ((l.lockedMm.toNat - (-(booked c l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat) l'.cachedMm.toNat ≤
       l'.lockedMm.toNat
 
-/-- Prices that updates may give one after another: update `i` moves the price by at most `limits[i]` parts in 10000,
-    rounded down as the program rounds. -/
-def Path : List Nat → Nat → Nat → Prop
-  | [], p, q => q = p
-  | e :: es, p, q => ∃ p', (p' - p) + (p - p') ≤ p * e / 10000 ∧ Path es p' q
 /-- What an update `gap` slots after the last one may move: half of `maxMoveBps` in the very next slot. -/
 def limit (m : Market) (gap : Nat) : Nat :=
   if gap = 1 ∧ 1 < m.maxMoveBps.toNat then m.maxMoveBps.toNat / 2 else m.maxMoveBps.toNat
-/-- A position outlasts these updates: whatever the price does within them, the margin that it needed at the start pays
-    its loss and the liquidation fee at the end, rounding included. -/
-def Outlasts (m : Market) (limits : List Nat) : Prop := ∀ p q units fee : Nat, Path limits p q →
+/-- What these updates may take from a position, from price `p` to price `q`. Update `i` moves the price by at most
+    `limits[i]` parts in 10000, and the position loses at most as much, price move and funding together. `loss` is
+    the sum, per unit. -/
+def Takes : List Nat → Nat → Nat → Nat → Prop
+  | [], p, q, loss => q = p ∧ loss = 0
+  | e :: es, p, q, loss => ∃ p' now rest, (p' - p) + (p - p') ≤ p * e / 10000 ∧ now ≤ p * e / 10000 ∧
+      loss = now + rest ∧ Takes es p' q rest
+/-- A position outlasts these updates: whatever the price and the funding do within them, the margin that it needed at
+    the start pays what they take and the liquidation fee at the end, rounding included. -/
+def Outlasts (m : Market) (limits : List Nat) : Prop := ∀ p q loss units fee : Nat, Takes limits p q loss →
   fee ≤ units * q / POS_SCALE.toNat * m.liqFeeBps.toNat / 10000 →
-  units * ((q - p) + (p - q)) / POS_SCALE.toNat + fee ≤
+  units * loss / POS_SCALE.toNat + fee ≤
     (units * p + POS_SCALE.toNat - 1) / POS_SCALE.toNat * m.mmBps.toNat / 10000
 /-- A market's margin covers `slots` slots without anybody acting: the first update in them may move the price fully,
     and then any updates come, each `gap` slots after the one before. -/
@@ -176,7 +178,7 @@ def MarginRule (m : Market) : Prop :=
     pause between them), and three fifths of its margin covers three moves. (b) A margin covers `slots` slots, with an
     update in every one of them, whenever `slots + 1` half moves, enlarged by the room itself, fit into the room for the
     price that the margin leaves after the fee. (c) With 10% margin and 0.5% fee, a move limit of 0.25 / 0.20 / 0.12 /
-    0.08% covers 71 / 89 / 149 / 224 slots. This is about price moves; funding is not in it. -/
+    0.08% covers 71 / 89 / 149 / 224 slots. Funding is in all of this: `Takes` counts it within the limit. -/
 def MarginCoversMoves : Prop := ∀ (m : Market),
   (MarginRule m → Outlasts m (List.replicate 5 m.maxMoveBps.toNat) ∧
     5 * (10000 + m.maxMoveBps.toNat) ^ 3 ≤ (50000 + 3 * m.mmBps.toNat) * 10000 ^ 2) ∧
