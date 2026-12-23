@@ -38,6 +38,25 @@ theorem of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
     (by rw [same, ms, sgs]; exact stranger)
   rwa [same] at this
 
+/-- An operation that leaves every portfolio's positions, and takes none of its money, whoever calls it. -/
+def SameOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg data calls,
+  dep.entrypoint = Percolator.Core.program → Sane c dep.progId dex → byteArrayRead data 0 = op →
+  EntryStep dep c (.ours metas sg data calls) c' → PortfolioOf c dep.progId dex p → Left c c' p
+
+theorem same_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
+    (routed : Attempt.Routes Percolator.Core.program op run)
+    (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex p, Sane d.c d.pid dex → PortfolioOf d.c d.pid dex p →
+      Left d.c d.committed p) :
+    SameOpStep op := by
+  intro dep dex p c c' metas sg data calls entry sane byte step is
+  refine Pays.of_call routed (Q := fun b => Left c b p) entry byte step (fun d ok pid same _ _ => ?_)
+  have := each d ok dex p (by rw [pid, same]; exact sane) (by rw [pid, same]; exact is)
+  rwa [same] at this
+
+theorem SameOpStep.untouched {op : UInt8} (same : SameOpStep op) : UntouchedOpStep op :=
+  fun dep dex p c c' metas sg data calls entry sane byte step is _ =>
+    same dep dex p c c' metas sg data calls entry sane byte step is
+
 /-- **2a of the headline page.** -/
 theorem untouched (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, UntouchedOpStep op) : Untouched := by
   intro dep dex p c c' metas sg ⟨entry, sane, data, calls, step⟩ is unsigned none apart

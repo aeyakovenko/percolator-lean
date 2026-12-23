@@ -39,8 +39,8 @@ private theorem of_keys {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d
   · have eq : d.committed.acctOrEmpty p = d.c.acctOrEmpty p := rest p mine
     exact same_data (by rw [eq])
 
-theorem initDex_left : UntouchedOpStep IxOp.initDex :=
-  of_handler (row IxOp.initDex Impl.initDexEntry) fun d ok dex p sane is stranger => by
+theorem initDex_same : SameOpStep IxOp.initDex :=
+  same_of_handler (row IxOp.initDex Impl.initDexEntry) fun d ok dex p sane is => by
     let call : Audit.InitDex.Call := { d with enough := Nat.le_of_eq (Proofs.InitDex.exact_count d ok).symm }
     have done : call.ok := ok
     rcases Proofs.InitDex.untouched call done p with same | ⟨before, -⟩
@@ -48,8 +48,8 @@ theorem initDex_left : UntouchedOpStep IxOp.initDex :=
     · exact absurd is.2.1 before.not_record.2
 
 open Percolator.Core.Audit.CreateMarket in
-theorem createMarket_left : UntouchedOpStep IxOp.createMarket :=
-  of_handler (row IxOp.createMarket Impl.CreateMarket.createEntry) fun d ok dex p sane is stranger => by
+theorem createMarket_same : SameOpStep IxOp.createMarket :=
+  same_of_handler (row IxOp.createMarket Impl.CreateMarket.createEntry) fun d ok dex p sane is => by
     let call : Audit.CreateMarket.Call := { d with enough := Nat.le_of_eq (Proofs.CreateMarket.exactlyFour d ok).symm }
     have done : call.ok := ok
     obtain ⟨-, -, -, -, -, -, isDex, -, unused, -⟩ := (Proofs.CreateMarket.works call).mp done
@@ -62,8 +62,8 @@ theorem createMarket_left : UntouchedOpStep IxOp.createMarket :=
       exact absurd (marker.symm.trans is.2.2.1) (by decide)
 
 open Percolator.Core.Audit.Cranks in
-theorem price_left : UntouchedOpStep IxOp.updateOracle :=
-  of_handler (row IxOp.updateOracle Impl.NewPrice.priceEntry) fun d ok dex p sane is stranger => by
+theorem price_same : SameOpStep IxOp.updateOracle :=
+  same_of_handler (row IxOp.updateOracle Impl.NewPrice.priceEntry) fun d ok dex p sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_price ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
@@ -73,8 +73,8 @@ theorem price_left : UntouchedOpStep IxOp.updateOracle :=
     exact (not_sized is (List.mem_singleton.mp m) ((price_works call).mp done).2.2.2.2.2.1.2.2.1 (by decide)).elim
 
 open Percolator.Core.Audit.Cranks in
-theorem windDown_left : UntouchedOpStep IxOp.startWindDown :=
-  of_handler (row IxOp.startWindDown Impl.StartWindDown.windDownEntry) fun d ok dex p sane is stranger => by
+theorem windDown_same : SameOpStep IxOp.startWindDown :=
+  same_of_handler (row IxOp.startWindDown Impl.StartWindDown.windDownEntry) fun d ok dex p sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_windDown ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : WindDown := { d with enough := Nat.le_of_eq count.symm }
@@ -84,8 +84,8 @@ theorem windDown_left : UntouchedOpStep IxOp.startWindDown :=
     exact (not_sized is (List.mem_singleton.mp m) ((windDown_works call).mp done).2.2.2.1.2.2.1 (by decide)).elim
 
 open Percolator.Core.Audit.Resolve in
-theorem resolve_left : UntouchedOpStep IxOp.resolveMarket :=
-  of_handler (row IxOp.resolveMarket Impl.Resolve.resolveEntry) fun d ok dex p sane is stranger => by
+theorem resolve_same : SameOpStep IxOp.resolveMarket :=
+  same_of_handler (row IxOp.resolveMarket Impl.Resolve.resolveEntry) fun d ok dex p sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_resolve ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ResolveCall := { d with enough := Nat.le_of_eq count.symm }
@@ -120,8 +120,8 @@ theorem claim_left : UntouchedOpStep IxOp.claimResolved :=
         (stranger.2.2 _ held d.metas[0] (List.getElem_mem long))
 
 open Percolator.Core.Audit.Cranks in
-theorem newPfl_left : UntouchedOpStep IxOp.initPortfolio :=
-  of_handler (row IxOp.initPortfolio Impl.NewPortfolio.initEntry) fun d ok dex p sane is stranger => by
+theorem newPfl_same : SameOpStep IxOp.initPortfolio :=
+  same_of_handler (row IxOp.initPortfolio Impl.NewPortfolio.initEntry) fun d ok dex p sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_init ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : NewPfl := { d with enough := Nat.le_of_eq count.symm }
@@ -164,8 +164,8 @@ theorem closePortfolio_left : UntouchedOpStep IxOp.closeAccount :=
       exact after_same ok is (congrArg (·.data) paid)
 
 open Percolator.Core.Audit.OwnerOps in
-theorem closeMarket_left : UntouchedOpStep IxOp.closeMarket :=
-  of_handler (row IxOp.closeMarket Impl.CloseMarket.closeMarketEntry) fun d ok dex p sane is stranger => by
+theorem closeMarket_same : SameOpStep IxOp.closeMarket :=
+  same_of_handler (row IxOp.closeMarket Impl.CloseMarket.closeMarketEntry) fun d ok dex p sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_market ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : CloseMkt := { d with enough := Nat.le_of_eq count.symm }
@@ -220,9 +220,9 @@ theorem withdraw_left : UntouchedOpStep IxOp.withdrawCollateral :=
     · exact (not_sized is same q.paid.destination.2.1 (by decide)).elim
     · exact (not_sized is same q.paid.source.2.1 (by decide)).elim
 
-theorem deposit_left (kind : Audit.PayIn.Goal)
-    (routed : Attempt.Routes Percolator.Core.program kind.op kind.entry) : UntouchedOpStep kind.op :=
-  of_handler routed fun d ok dex p sane is stranger => by
+theorem deposit_same (kind : Audit.PayIn.Goal)
+    (routed : Attempt.Routes Percolator.Core.program kind.op kind.entry) : SameOpStep kind.op :=
+  same_of_handler routed fun d ok dex p sane is => by
     let call : Audit.PayIn.Call kind := { d with enough := Nat.le_of_eq (Audit.PayIn.exactCount kind d ok).symm }
     have done : call.ok := ok
     have allowed := Audit.PayIn.onlyIf.1 kind call done
@@ -263,9 +263,9 @@ theorem deposit_left (kind : Audit.PayIn.Goal)
     · exact (not_sized is same moves.destination.2.1 (by decide)).elim
 
 open Percolator.Core.Audit.PotPayout in
-theorem potPayout_left (pot : Audit.PotPayout.Pot)
-    (routed : Attempt.Routes Percolator.Core.program pot.op pot.entry) : UntouchedOpStep pot.op :=
-  of_handler routed fun d ok dex p sane is stranger => by
+theorem potPayout_same (pot : Audit.PotPayout.Pot)
+    (routed : Attempt.Routes Percolator.Core.program pot.op pot.entry) : SameOpStep pot.op :=
+  same_of_handler routed fun d ok dex p sane is => by
     let call : Audit.PotPayout.Call pot :=
       { d with enough := Nat.le_of_eq (Audit.PotPayout.exactCount pot d ok).symm }
     have done : call.ok := ok
@@ -281,8 +281,8 @@ theorem potPayout_left (pot : Audit.PotPayout.Pot)
     · exact (not_sized is same moves.source.2.1 (by decide)).elim
 
 open Percolator.Core.Audit.ClaimReward in
-theorem claimReward_left : UntouchedOpStep IxOp.claimReward :=
-  of_handler (row IxOp.claimReward Impl.ClaimReward.claimEntry) fun d ok dex p sane is stranger => by
+theorem claimReward_same : SameOpStep IxOp.claimReward :=
+  same_of_handler (row IxOp.claimReward Impl.ClaimReward.claimEntry) fun d ok dex p sane is => by
     let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
     have done : call.ok := ok
     have market := (Audit.ClaimReward.onlyIf.1 call done)
@@ -392,26 +392,26 @@ theorem untouchedOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Untouch
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
   all_goals first
-    | exact initDex_left
-    | exact createMarket_left
-    | exact price_left
-    | exact newPfl_left
-    | exact deposit_left .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry)
+    | exact initDex_same.untouched
+    | exact createMarket_same.untouched
+    | exact price_same.untouched
+    | exact newPfl_same.untouched
+    | exact (deposit_same .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry)).untouched
     | exact withdraw_left
-    | exact deposit_left .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
-    | exact potPayout_left .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
+    | exact (deposit_same .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)).untouched
+    | exact (potPayout_same .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)).untouched
     | exact refresh_left
     | exact liquidate_left
     | exact clear_left
-    | exact windDown_left
-    | exact resolve_left
+    | exact windDown_same.untouched
+    | exact resolve_same.untouched
     | exact claim_left
     | exact closePortfolio_left
-    | exact claimReward_left
+    | exact claimReward_same.untouched
     | exact matcher_left
-    | exact deposit_left .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
-    | exact potPayout_left .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
-    | exact closeMarket_left
+    | exact (deposit_same .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)).untouched
+    | exact (potPayout_same .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)).untouched
+    | exact closeMarket_same.untouched
 
 /-- 2a of the headline page, for the table as it is. -/
 theorem untouched_holds : Untouched := untouched untouchedOpSteps
