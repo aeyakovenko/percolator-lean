@@ -1,5 +1,4 @@
-import Percolator.Core.Audit.Never
-import Percolator.Core.Audit.TradeWords
+import Percolator.Core.Audit.Trade
 import Percolator.Core.Proofs.TradeBatchWorks
 
 /-!
@@ -21,6 +20,9 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit
 open Percolator.Core.Impl (Settle.Side Settle.Pool TradeStep.Terms)
 open Percolator.Core.Impl.TradeFill
 open Percolator.Core.Proofs.TradeBatch (Offer Result whole)
+
+-- what was asked and consent, shown next to `Done`, are words of the page
+export Percolator.Core.Audit.TradeText (Request Asked Signed)
 
 /-! ### The numbers that the program reads -/
 
@@ -172,30 +174,5 @@ structure Done (d : Deal) (matcher : List Pubkey) : Prop where
     (whole (decide (YoungFor d.before d.a d.fills)) (decide (YoungFor d.before d.b d.fills)) otherA otherB
       (purseOf d.before d.a) (purseOf d.before d.b) (d.fills.map (offerOf d))).eval = .ok (rs, a, b) ∧
     Written d matcher rs a b
-
-/-! ### What was asked (Op 23)
-
-`Done` is about the fills. These two are about the call, and are shown next to it by whoever shows `Done`. In Op 11
-the fills are what both signed, so only `Signed` says something there. -/
-
-/-- One traded market of the taker's request. -/
-structure Request where
-  market : Pubkey
-  (buys onlyReduce : Bool)
-  (qty limit : Nat)
-
-/-- **No more than asked, no worse than the limit, and "only reduce" opens nothing.** `d.a` is the taker. -/
-structure Asked (d : Deal) (asked : List Request) : Prop where
-  once : (asked.map (·.market)).Nodup
-  each : ∀ f ∈ d.fills, ∃ r ∈ asked, r.market = f.market ∧ (if r.buys then f.buyer = d.a else f.seller = d.a) ∧
-    0 < f.qty ∧ f.qty ≤ r.qty ∧ 0 < f.price ∧ f.price ≤ MAX_PRICE.toNat ∧
-    (if r.buys then f.price ≤ r.limit else r.limit ≤ f.price) ∧
-    (r.onlyReduce → (f.qty : Int) ≤
-      (if r.buys then -position d.before d.a f.market else position d.before d.a f.market))
-
-/-- Both gave their consent, and both portfolios are accounts of the call. -/
-structure Signed (d : Deal) (e : TxEntry) : Prop where
-  consent : Never.Consented d.before d.a e ∧ Never.Consented d.before d.b e
-  named : ∃ metas sg data calls, e = .ours metas sg data calls ∧ (∃ m ∈ metas, m.key = d.a) ∧ ∃ m ∈ metas, m.key = d.b
 
 end Percolator.Core.Proofs.TradeDone
