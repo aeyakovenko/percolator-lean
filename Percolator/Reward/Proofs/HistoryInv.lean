@@ -69,10 +69,25 @@ theorem fine_lamports {l : UInt64} (same : c'.acctOrEmpty k = { c.acctOrEmpty k 
 theorem fine_same (same : c'.acctOrEmpty k = c.acctOrEmpty k) : Fine pid c c' k :=
   fine_lamports (l := (c.acctOrEmpty k).lamports) same (Nat.le_refl _)
 
-/-- The account is another program's before and after. -/
-theorem fine_foreign (before : (c.acctOrEmpty k).owner ≠ pid) (after : (c'.acctOrEmpty k).owner ≠ pid) :
-    Fine pid c c' k :=
-  ⟨fun is => absurd is.2.1 before, fun is => absurd is.1 after, fun _ own => absurd own after⟩
+/-- An account that was not the program's: the runtime's rule says all that is needed. -/
+theorem fine_foreign (before : (c.acctOrEmpty k).owner ≠ pid) (zeroed : AssignsZeroed pid c c') : Fine pid c c' k := by
+  have zero : (c'.acctOrEmpty k).owner = pid → byteArrayReadU32 (c'.acctOrEmpty k).data 0 = 0 := fun own => by
+    unfold byteArrayReadU32
+    simp only [zeroed k before own]
+    rfl
+  refine ⟨fun is => absurd is.2.1 before, fun is => ?_, fun _ own => ?_⟩
+  · exact absurd ((zero is.1).symm.trans is.2.2) (by decide)
+  · rw [zero own]
+    decide
+
+/-- The handler did not write the account, and its call took nothing from the program's accounts. -/
+theorem fine_untouched {c₁ : Chain} {writes : List (Pubkey × HandlerContract.Contract.Words)}
+    (wrote : Wrote c c₁ pid writes) (kept : OursKept pid c₁ c') (out : k ∉ writes.map Prod.fst)
+    (own : (c.acctOrEmpty k).owner = pid) : Fine pid c c' k := by
+  have same : c₁.acctOrEmpty k = c.acctOrEmpty k := wrote.others k out
+  obtain ⟨is, more⟩ := kept k (by rw [same, own])
+  rw [same] at is more
+  exact fine_lamports is (UInt64.le_iff_toNat_le.mp more)
 
 /-- The account is no config before or after, and what it holds after is no DEX of Core. -/
 theorem fine_other (before : (c.acctOrEmpty k).data.size ≠ Reward.Rec.Reward.size.toNat)

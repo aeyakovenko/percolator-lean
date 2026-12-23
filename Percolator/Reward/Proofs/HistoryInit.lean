@@ -24,7 +24,7 @@ theorem read_middle (pre mid post : List UInt8) (i : Nat) (hi : i < mid.length) 
     change (pre ++ mid ++ post).length = _
     rw [List.length_append, List.length_append]
   unfold byteArrayRead
-  rw [dif_pos (by omega)]
+  rw [dite_eq_left (by omega)]
   change (pre ++ mid ++ post)[pre.length + i]'(by
     rw [List.length_append, List.length_append]
     omega) = _
