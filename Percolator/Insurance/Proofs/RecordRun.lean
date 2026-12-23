@@ -177,18 +177,12 @@ theorem ran_of_ok {entry : Ptr → SolanaM Unit} (bounds : AgaveTxBounds c ms sg
         · exact absurd (by rw [same]) h
         · cases get.symm.trans h
 
-/-- The opcodes that can succeed. -/
+/-- Every first data byte that is not in the table is refused: a success has its byte in the list. -/
 theorem opcode_of_ok (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size)
-    (ok : insCpiOkL c pid ms sg ix cpi linked = true) : let op := byteArrayRead ix 0
-    op = 0 ∨ op = 1 ∨ op = 2 ∨ op = 3 ∨ op = 4 ∨ op = 5 ∨ op = 6 ∨ op = 7 ∨ op = 8 := by
+    (ok : insCpiOkL c pid ms sg ix cpi linked = true) : byteArrayRead ix 0 ∈ rows.map Prod.fst := by
   obtain ⟨_, ⟨_, _, _, _, _, _, run, _⟩, _⟩ := ran_of_ok bounds long rfl ok
-  refine Classical.byContradiction fun none_ => ?_
-  simp only [not_or] at none_
-  obtain ⟨n0, n1, n2, n3, n4, n5, n6, n7, n8⟩ := none_
-  simp only [entryOf, rows, CheckedDispatch.selectOp, beq_false_of_ne n0, beq_false_of_ne n1, beq_false_of_ne n2,
-    beq_false_of_ne n3, beq_false_of_ne n4, beq_false_of_ne n5, beq_false_of_ne n6, beq_false_of_ne n7,
-    beq_false_of_ne n8, Bool.false_eq_true, ↓reduceIte] at run
-  cases run
+  obtain ⟨entry, listed, _⟩ := (CheckedDispatch.selectOp_iff (by decide)).mp run
+  exact List.mem_map.mpr ⟨_, listed, rfl⟩
 
 /-- One written account: what every account with lamports holds after the transaction. -/
 theorem after_one {c' after : Chain} {t : Pubkey} {words : Contract.Words} (wrote : Wrote c c' pid [(t, words)])

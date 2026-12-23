@@ -31,7 +31,9 @@ def Allowed : Prop :=
   d.WellFormed ∧ 0 < d.receipt.before.shares ∧ d.receipt.before.shares ≤ d.pool.before.totalShares ∧ d.worth = 0
 end Forfeit
 
-/-- 1. A Forfeit succeeds exactly when it is allowed. So a market that is gone never locks a receipt. -/
+/-- 1. A Forfeit succeeds exactly when it is allowed. So a market that is gone, or was created anew, never locks a
+    receipt: it is worth 0 to the old shares, the owner forfeits them, `CloseReceipt` then pays the receipt's SOL back to
+    the owner. (`Withdraw` refuses such a market.) -/
 def Forfeit.OnlyAndAlwaysIfAllowed : Prop := Forfeit.ExactlyThisManyAccounts ∧ ∀ d : Forfeit, d.ok ↔ d.Allowed
 
 /-- 2. All shares of the receipt are gone, and so is an open request. The receipt can be closed. Nothing is paid.
