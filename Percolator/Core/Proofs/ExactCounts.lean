@@ -32,13 +32,24 @@ private theorem heldIn_zero {c : Chain} {ps : List Pubkey} {k : Pubkey} {f : Rec
     simp only [List.map_cons, List.sum_cons, empty, List.map_nil, List.sum_nil, Nat.zero_add]
     exact ih fun q m => none q (List.mem_cons_of_mem _ m)
 
-/-- **The common case.** The portfolios with a position are the same and hold the same. Each market after the call is
-    one of before with the same three numbers, or a new one with nothing in it. -/
-theorem of_unchanged {c c' : Chain} {pid dex : Pubkey} (was : ExactCounts c pid dex) (sane : Sane c pid dex)
+/-- What one portfolio adds to a sum of a market. -/
+def share (c : Chain) (p k : Pubkey) (f : Rec.Leg → Nat) : Nat := (((positions c p).filter (·.market = k)).map f).sum
+
+private theorem heldIn_shares {c c' : Chain} {ps : List Pubkey} {k : Pubkey} {f : Rec.Leg → Nat}
+    (same : ∀ p ∈ ps, share c' p k f = share c p k f) : heldIn c' ps k f = heldIn c ps k f :=
+  congrArg List.sum (List.map_congr_left same)
+
+/-- The three sums that `Counted` speaks of are the same. -/
+def SameShares (c c' : Chain) (p k : Pubkey) : Prop :=
+  ∀ f ∈ [units SIDE_LONG, units SIDE_SHORT, fun l => if l.side = SIDE_FLAT then 0 else 1],
+    share c' p k f = share c p k f
+
+/-- **The counts stay.** No portfolio gets a first position, each one with a position adds the same to every market, and
+    each market after the call is one of before with the same three numbers, or a new one with nothing in it. -/
+theorem of_shares {c c' : Chain} {pid dex : Pubkey} (was : ExactCounts c pid dex) (sane : Sane c pid dex)
     (holders : ∀ p, PortfolioOf c pid dex p → positions c p ≠ [] →
-      PortfolioOf c' pid dex p ∧ positions c' p = positions c p)
-    (noNew : ∀ p, PortfolioOf c' pid dex p → positions c' p ≠ [] →
-      PortfolioOf c pid dex p ∧ positions c' p = positions c p)
+      PortfolioOf c' pid dex p ∧ ∀ k, SameShares c c' p k)
+    (noNew : ∀ p, PortfolioOf c' pid dex p → positions c' p ≠ [] → PortfolioOf c pid dex p ∧ positions c p ≠ [])
     (markets : ∀ k, MarketOf c' pid dex k →
       let m := marketAt c k
       let m' := marketAt c' k
@@ -51,27 +62,46 @@ theorem of_unchanged {c c' : Chain} {pid dex : Pubkey} (was : ExactCounts c pid 
     intro p m
     obtain ⟨mem, full⟩ := List.mem_filter.mp m
     exact ⟨mem, by simpa using full⟩
-  have same : ∀ p ∈ ps.filter (fun p => !(positions c p).isEmpty), positions c' p = positions c p := fun p m =>
-    (holders p (are p (held p m).1) (held p m).2).2
   refine ⟨⟨ps.filter fun p => !(positions c p).isEmpty, once.filter _, fun p m => ?_, fun p is full => ?_,
     fun k is => ?_⟩, fun k is resolved => ?_⟩
   · exact (holders p (are p (held p m).1) (held p m).2).1
-  · obtain ⟨before, eq⟩ := noNew p is full
-    rw [eq] at full
-    exact List.mem_filter.mpr ⟨all p before full, by simpa using full⟩
-  · unfold Counted
-    simp only [heldIn_congr same]
+  · obtain ⟨before, had⟩ := noNew p is full
+    exact List.mem_filter.mpr ⟨all p before had, by simpa using had⟩
+  · have same (f : Rec.Leg → Nat)
+        (listed : f ∈ [units SIDE_LONG, units SIDE_SHORT, fun l => if l.side = SIDE_FLAT then 0 else 1]) :
+        heldIn c' (ps.filter fun p => !(positions c p).isEmpty) k f = heldIn c ps k f :=
+      (heldIn_shares fun p m => (holders p (are p (held p m).1) (held p m).2).2 k f listed).trans
+        (heldIn_filter c ps k f)
+    unfold Counted
+    simp only [same (units SIDE_LONG) (by simp), same (units SIDE_SHORT) (by simp),
+      same (fun l => if l.side = SIDE_FLAT then 0 else 1) (by simp)]
     rcases markets k is with ⟨old, long, short, count, -⟩ | ⟨new, long, short, count, -⟩
-    · simp only [heldIn_filter, long, short, count]
+    · simp only [long, short, count]
       exact counted k old
-    · have none : ∀ p ∈ ps.filter (fun p => !(positions c p).isEmpty), ∀ l ∈ positions c p, l.market ≠ k := by
+    · have none : ∀ p ∈ ps, ∀ l ∈ positions c p, l.market ≠ k := by
         intro p m l has eq
-        have named := ((sane.2.1 p (are p (held p m).1)).2.2.2 l has).1
-        exact new (eq ▸ named)
+        exact new (eq ▸ ((sane.2.1 p (are p m)).2.2.2 l has).1)
       simp only [heldIn_zero none, long, short, count]
       exact ⟨rfl, rfl, rfl⟩
   · rcases markets k is with ⟨-, -, -, -, covered⟩ | ⟨-, -, -, -, new⟩
     · exact covered resolved
     · exact absurd resolved new
+
+/-- **The common case.** The portfolios with a position are the same and hold the same. -/
+theorem of_unchanged {c c' : Chain} {pid dex : Pubkey} (was : ExactCounts c pid dex) (sane : Sane c pid dex)
+    (holders : ∀ p, PortfolioOf c pid dex p → positions c p ≠ [] →
+      PortfolioOf c' pid dex p ∧ positions c' p = positions c p)
+    (noNew : ∀ p, PortfolioOf c' pid dex p → positions c' p ≠ [] →
+      PortfolioOf c pid dex p ∧ positions c' p = positions c p)
+    (markets : ∀ k, MarketOf c' pid dex k →
+      let m := marketAt c k
+      let m' := marketAt c' k
+      (MarketOf c pid dex k ∧ m'.rawBasisLong = m.rawBasisLong ∧ m'.rawBasisShort = m.rawBasisShort ∧
+        m'.activeLegs = m.activeLegs ∧ (m'.status = STATUS_RESOLVED → Covered m')) ∨
+      (¬ MarketOf c pid dex k ∧ m'.rawBasisLong = 0 ∧ m'.rawBasisShort = 0 ∧ m'.activeLegs = 0 ∧
+        m'.status ≠ STATUS_RESOLVED)) : ExactCounts c' pid dex :=
+  of_shares was sane
+    (fun p is full => ⟨(holders p is full).1, fun k f _ => by unfold share; rw [(holders p is full).2]⟩)
+    (fun p is full => ⟨(noNew p is full).1, (noNew p is full).2 ▸ full⟩) markets
 
 end Percolator.Core.Proofs.Exact
