@@ -223,7 +223,11 @@ theorem payoutArrives : Withdraw.ThePayoutArrives := fun {kind} d ok deployed =>
     change _ = cashIn kind (marketAt d.c d.mkt.key)
     cases kind
     all_goals exact (congrArg (· + d.payout) less).trans (Nat.sub_add_cancel le')
-  refine ⟨mint ▸ moved, cashNow, Percolator.Core.Proofs.Booked.balanced_keeps (mine := [d.mkt.key]) (by simp)
+  have rest : OnlyCashChanges kind (marketAt d.c d.mkt.key) (marketAt d.committed d.mkt.key) := by
+    rw [now]
+    cases kind
+    all_goals rfl
+  refine ⟨mint ▸ moved, cashNow, rest, Percolator.Core.Proofs.Booked.balanced_keeps (mine := [d.mkt.key]) (by simp)
     ⟨?_, fun k out => ?_⟩⟩
   · have mine : owedBy d.committed d.core.key d.dex.key d.mkt.key + d.payout =
         owedBy d.c d.core.key d.dex.key d.mkt.key := by

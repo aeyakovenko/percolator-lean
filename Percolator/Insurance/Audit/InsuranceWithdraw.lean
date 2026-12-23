@@ -41,6 +41,12 @@ svm_call Withdraw (kind : PoolKind) accounts InsuranceModule.Withdraw entry Insu
 def cashIn (kind : PoolKind) (m : Percolator.Rec.Market) : Nat :=
   match kind with | .insurance => m.insurance.toNat | .buffer => m.buffer.toNat
 
+/-- Of the market only this cash is different. -/
+def OnlyCashChanges (kind : PoolKind) (old new : Percolator.Rec.Market) : Prop :=
+  match kind with
+  | .insurance => new = { old with insurance := new.insurance }
+  | .buffer => new = { old with buffer := new.buffer }
+
 namespace Withdraw
 variable {kind : PoolKind} (d : Withdraw kind)
 /-- The shares that you give up, and the least that you accept for them. -/
@@ -180,11 +186,13 @@ def Withdraw.NobodyIsStuck : Prop := ∀ {kind} (w : Withdraw kind) (f : Forfeit
   w.ok ∨ f.ok ∨ w.MarketLives ∧ w.payout = 0 ∧ kind = .insurance ∧ w.mkt.before.insFronted ≠ 0
 
 /-- 8. If Core is the real one, the payout arrives: exactly it leaves the vault for the account that you named, the
-    market has exactly that much less for this kind of pool, and Core stays solvent: if its vault covered all the money
-    that Core records for this dex, it still does. `committed` is the chain right after the instruction. -/
+    market has exactly that much less for this kind of pool and is otherwise the same, also what is lent out, and Core
+    stays solvent: if its vault covered all the money that Core records for this dex, it still does. `committed` is the
+    chain right after the instruction. -/
 def Withdraw.ThePayoutArrives : Prop := ∀ {kind} (d : Withdraw kind), d.ok → d.CoreIsDeployed →
   Transferred d.c d.committed d.pool.before.quoteMint d.vault.key d.dest.key d.vault.key (UInt64.ofNat d.payout) ∧
   cashIn kind (Percolator.Core.Audit.marketAt d.committed d.mkt.key) + d.payout = d.cash ∧
+  OnlyCashChanges kind d.mkt.before (Percolator.Core.Audit.marketAt d.committed d.mkt.key) ∧
   (Percolator.Core.Audit.VaultCovers d.c d.core.key d.dex.key d.vault.key →
     Percolator.Core.Audit.VaultCovers d.committed d.core.key d.dex.key d.vault.key)
 
