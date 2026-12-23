@@ -7,7 +7,9 @@ The records of one distributor alone, and one step per instruction, with what th
 * the targets never reserve more than the whole (`Inv.reserve`);
 * all pools of an epoch together stay within the schedule (`Inv.schedule`);
 * a claim always fits under its pool's cap, and all claims of an epoch stay within the schedule
-  (`claim_fits`, `minted_within_schedule`).
+  (`claim_fits`, `minted_within_schedule`);
+* a proposal is applied once, also after its marker is closed (`applies_once`): the marker stays until the proposal
+  expires (`Inv.marked`).
 
 Nothing here needs the rule that refuses a change while the previous epoch still takes submissions.
 -/
@@ -124,6 +126,11 @@ structure Checkpoint where
   score : Nat
   claimed : Bool
 
+/-- The mark of an applied proposal. It may be closed from `closeSlot` on. -/
+structure Marker where
+  proposal : Nat
+  closeSlot : Nat
+
 /-- One distributor. `schedule e` is what its frozen schedule gives epoch `e`. -/
 structure Config where
   genesis : Nat
@@ -143,6 +150,12 @@ structure State where
   targets : List Target
   pools : List Pool
   checkpoints : List Checkpoint
+  markers : List Marker
+  /-- History, kept by no program: every proposal ever applied, with its `votingEndSlot`. -/
+  applied : List (Nat × Nat)
+
+/-- From this slot on a proposal cannot be applied. -/
+def Config.deadline (c : Config) (votingEnd : Nat) : Nat := votingEnd + (c.delay + 2) * c.length
 
 def State.now (s : State) : Nat := (s.slot - s.config.genesis) / s.config.length
 
@@ -172,6 +185,14 @@ def carried (old : Option Checkpoint) (epoch : Nat) : Nat :=
 
 def Fresh (s : State) (key : Nat) : Prop := ∀ t ∈ s.targets, t.key ≠ key
 
+/-- What every apply asks: no marker for the proposal, and the proposal is not expired. -/
+def State.Applicable (s : State) (proposal votingEnd : Nat) : Prop :=
+  (∀ m ∈ s.markers, m.proposal ≠ proposal) ∧ s.slot < s.config.deadline votingEnd
+
+def State.mark (s : State) (proposal votingEnd : Nat) : State :=
+  { s with markers := ⟨proposal, s.config.deadline votingEnd⟩ :: s.markers,
+           applied := (proposal, votingEnd) :: s.applied }
+
 inductive Step : State → State → Prop where
   | time (s : State) (slot : Nat) (later : s.slot ≤ slot) : Step s { s with slot := slot }
   /-- Op 5. The last one starts the schedule. -/
@@ -179,17 +200,22 @@ inductive Step : State → State → Prop where
       (room : s.reserve + weight ≤ FULL) :
       Step s { s with targets := ⟨key, weight, 0, 0⟩ :: s.targets, reserve := s.reserve + weight,
                       started := last, config := { s.config with genesis := if last then s.slot else 0 } }
-  | applyRate (s : State) (v : Nat) (on : s.started = true) (delay : 1 ≤ s.config.delay) (ok : v ≤ FULL) :
-      Step s { s with rate := ⟨s.rate.inForce s.now, v, s.now + s.config.delay⟩ }
-  | applyWeight (s : State) (t : Target) (v reserve : Nat) (on : s.started = true) (delay : 1 ≤ s.config.delay)
+  | applyRate (s : State) (v proposal votingEnd : Nat) (on : s.started = true) (delay : 1 ≤ s.config.delay)
+      (once : s.Applicable proposal votingEnd) (ok : v ≤ FULL) :
+      Step s { s.mark proposal votingEnd with rate := ⟨s.rate.inForce s.now, v, s.now + s.config.delay⟩ }
+  | applyWeight (s : State) (t : Target) (v reserve proposal votingEnd : Nat) (on : s.started = true)
+      (delay : 1 ≤ s.config.delay) (once : s.Applicable proposal votingEnd)
       (here : t ∈ s.targets) (ok : reserve ≤ FULL)
       (moved : reserve + t.weight.reserved =
         s.reserve + (Pair.reserved ⟨t.weight.inForce s.now, v, s.now + s.config.delay⟩)) :
-      Step s { s with targets := setTarget s.targets ⟨t.key, t.weight.inForce s.now, v, s.now + s.config.delay⟩,
-                      reserve := reserve }
-  | applyNew (s : State) (key v : Nat) (on : s.started = true) (delay : 1 ≤ s.config.delay) (fresh : Fresh s key)
-      (ok : s.reserve + v ≤ FULL) :
-      Step s { s with targets := ⟨key, 0, v, s.now + s.config.delay⟩ :: s.targets, reserve := s.reserve + v }
+      Step s { s.mark proposal votingEnd with
+        targets := setTarget s.targets ⟨t.key, t.weight.inForce s.now, v, s.now + s.config.delay⟩
+        reserve := reserve }
+  | applyNew (s : State) (key v proposal votingEnd : Nat) (on : s.started = true) (delay : 1 ≤ s.config.delay)
+      (once : s.Applicable proposal votingEnd) (fresh : Fresh s key) (ok : s.reserve + v ≤ FULL) :
+      Step s { s.mark proposal votingEnd with
+        targets := ⟨key, 0, v, s.now + s.config.delay⟩ :: s.targets
+        reserve := s.reserve + v }
   | vetoRate (s : State) (on : s.started = true) (pending : s.now < s.rate.activate) :
       Step s { s with rate := ⟨s.rate.active, 0, 0⟩ }
   | vetoWeight (s : State) (t : Target) (reserve : Nat) (on : s.started = true) (here : t ∈ s.targets)
@@ -203,6 +229,9 @@ inductive Step : State → State → Prop where
   | openPool (s : State) (t : Target) (on : s.started = true) (here : t ∈ s.targets)
       (unused : ∀ p ∈ s.pools, p.key ≠ (t.key, s.now)) (live : 0 < t.weight.inForce s.now) :
       Step s { s with pools := ⟨t.key, s.now, s.budget * t.weight.inForce s.now / FULL, 0, 0⟩ :: s.pools }
+  /-- Op 7. -/
+  | closeApplied (s : State) (m : Marker) (here : m ∈ s.markers) (late : m.closeSlot ≤ s.slot) :
+      Step s { s with markers := s.markers.filter fun n => n.proposal ≠ m.proposal }
   /-- Op 2. `old` is the receipt's checkpoint, if there is one. -/
   | submit (s : State) (p : Pool) (receipt added : Nat) (old : Option Checkpoint) (on : s.started = true)
       (pool : p ∈ s.pools) (early : s.slot < s.config.claimOpen p.epoch) (capped : 0 < p.cap)
@@ -245,10 +274,16 @@ structure Inv (s : State) : Prop where
   pool : ∀ p ∈ s.pools, PoolOk s p
   schedule : ∀ e, s.capOf e ≤ s.config.schedule e
   building : s.started = false → s.pools = [] ∧ s.checkpoints = []
+  markerKeys : (s.markers.map (·.proposal)).Nodup
+  /-- An applied proposal still has its marker, or it has expired. -/
+  marked : ∀ r ∈ s.applied,
+    (⟨r.1, s.config.deadline r.2⟩ : Marker) ∈ s.markers ∨ s.config.deadline r.2 ≤ s.slot
 
 /-- A new distributor, as `Init` leaves it. -/
-theorem init (slot : Nat) (config : Config) : Inv ⟨slot, false, config, ⟨FULL, 0, 0⟩, 0, [], [], []⟩ := by
-  refine ⟨.nil, ⟨Nat.le_refl 0, Nat.zero_le _⟩, ?_, .nil, .nil, ?_, ?_, ?_, fun _ => ⟨rfl, rfl⟩⟩
+theorem init (slot : Nat) (config : Config) :
+    Inv ⟨slot, false, config, ⟨FULL, 0, 0⟩, 0, [], [], [], [], []⟩ := by
+  refine ⟨.nil, ⟨Nat.le_refl 0, Nat.zero_le _⟩, ?_, .nil, .nil, ?_, ?_, ?_, fun _ => ⟨rfl, rfl⟩,
+    .nil, fun r m => by cases m⟩
   · exact (by decide : Pair.reserved ⟨FULL, 0, 0⟩ ≤ FULL)
   · intro k m
     cases m

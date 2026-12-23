@@ -40,7 +40,8 @@ theorem Inv.weights {s : State} (h : Inv s) (targets : List Target) (rate : Pair
     (kept : ∀ t ∈ s.targets, 0 < t.weight.inForce s.now →
       ∃ u ∈ targets, u.key = t.key ∧ u.weight.inForce s.now = t.weight.inForce s.now) :
     Inv { s with targets := targets, rate := rate, reserve := reserve } := by
-  refine ⟨keys, room, rateOk, h.poolKeys, h.receipts, h.pooled, fun p m => ?_, h.schedule, h.building⟩
+  refine ⟨keys, room, rateOk, h.poolKeys, h.receipts, h.pooled, fun p m => ?_, h.schedule, h.building,
+    h.markerKeys, h.marked⟩
   have old := h.pool p m
   refine ⟨old.past, old.scores, old.shares, old.cap, old.late, fun running => ?_⟩
   obtain ⟨t, mt, key, live, within⟩ := old.current running
@@ -187,12 +188,29 @@ theorem claim_fits {s : State} (h : Inv s) (p : Pool) (k : Checkpoint) (pool : p
   rw [Nat.add_mul, Nat.mul_comm p.cap p.total]
   omega
 
+/-- What every apply does to the markers. -/
+theorem Inv.mark {s : State} (h : Inv s) (proposal votingEnd : Nat) (on : s.started = true)
+    (once : s.Applicable proposal votingEnd) : Inv (s.mark proposal votingEnd) := by
+  refine ⟨h.keys, h.reserve, h.rate, h.poolKeys, h.receipts, h.pooled, fun p m => ?_, h.schedule,
+    fun off => absurd (on.symm.trans off) (by decide), ?_, fun r m => ?_⟩
+  · have old := h.pool p m
+    exact ⟨old.past, old.scores, old.shares, old.cap, old.late, old.current⟩
+  · change ((_ :: s.markers).map (·.proposal)).Nodup
+    rw [List.map_cons, List.nodup_cons]
+    refine ⟨fun m => ?_, h.markerKeys⟩
+    obtain ⟨n, mn, same⟩ := List.mem_map.mp m
+    exact once.1 n mn same
+  · rcases List.mem_cons.mp m with rfl | m
+    · exact .inl List.mem_cons_self
+    · exact (h.marked r m).imp_left (List.mem_cons_of_mem _)
+
 theorem keeps {s s' : State} (h : Inv s) (step : Step s s') : Inv s' := by
   cases step with
   | time slot later =>
     have mono : s.now ≤ ({ s with slot := slot } : State).now :=
       Nat.div_le_div_right (Nat.sub_le_sub_right later _)
-    refine ⟨h.keys, h.reserve, h.rate, h.poolKeys, h.receipts, h.pooled, fun p m => ?_, h.schedule, h.building⟩
+    refine ⟨h.keys, h.reserve, h.rate, h.poolKeys, h.receipts, h.pooled, fun p m => ?_, h.schedule, h.building,
+      h.markerKeys, fun r m => (h.marked r m).imp_right fun gone => Nat.le_trans gone later⟩
     have old := h.pool p m
     refine ⟨Nat.le_trans old.past mono, old.scores, old.shares, old.cap,
       fun minted => Nat.le_trans (old.late minted) later, fun running => ?_⟩
@@ -203,7 +221,8 @@ theorem keeps {s s' : State} (h : Inv s) (step : Step s s') : Inv s' := by
     exact old.current (running.trans same)
   | addFirst key weight last building fresh room =>
     obtain ⟨noPools, noChecks⟩ := h.building building
-    refine ⟨?_, ⟨?_, room⟩, h.rate, h.poolKeys, h.receipts, ?_, ?_, ?_, fun _ => ⟨noPools, noChecks⟩⟩
+    refine ⟨?_, ⟨?_, room⟩, h.rate, h.poolKeys, h.receipts, ?_, ?_, ?_, fun _ => ⟨noPools, noChecks⟩,
+      h.markerKeys, h.marked⟩
     · rw [List.map_cons, List.nodup_cons]
       refine ⟨fun m => ?_, h.keys⟩
       obtain ⟨u, mu, same⟩ := List.mem_map.mp m
@@ -218,7 +237,8 @@ theorem keeps {s s' : State} (h : Inv s) (step : Step s s') : Inv s' := by
       simp [noPools] at m
     · intro e
       simp [State.capOf, noPools, total]
-  | applyRate v on delay ok =>
+  | applyRate v proposal votingEnd on delay once ok =>
+    replace h := h.mark proposal votingEnd on once
     have old := h.rate
     have force := Nat.le_trans (s.rate.inForce_le s.now) old
     refine h.weights s.targets _ s.reserve h.keys h.reserve ?_ ?_ fun t m _ => ⟨t, m, rfl, rfl⟩
@@ -228,12 +248,16 @@ theorem keeps {s s' : State} (h : Inv s) (step : Step s s') : Inv s' := by
       change Pair.inForce ⟨_, v, _⟩ s.now = _
       unfold Pair.inForce
       rw [ite_eq_right fun c => future c.2]
-  | applyWeight t v reserve on delay here ok moved =>
+      rfl
+  | applyWeight t v reserve proposal votingEnd on delay once here ok moved =>
+    replace h := h.mark proposal votingEnd on once
     refine h.setTarget t _ reserve here ?_ ok moved
     have future : ¬ s.now + s.config.delay ≤ s.now := by omega
     unfold Pair.inForce
     rw [ite_eq_right fun c => future c.2]
-  | applyNew key v on delay fresh ok =>
+    rfl
+  | applyNew key v proposal votingEnd on delay once fresh ok =>
+    replace h := h.mark proposal votingEnd on once
     have held : Pair.reserved ⟨0, v, s.now + s.config.delay⟩ = v := by
       have set_ : s.now + s.config.delay ≠ 0 := by omega
       unfold Pair.reserved
@@ -243,6 +267,18 @@ theorem keeps {s s' : State} (h : Inv s) (step : Step s s') : Inv s' := by
         exact (Nat.eq_zero_of_not_pos fun pos => no ⟨set_, pos⟩).symm
     have := h.newTarget ⟨key, 0, v, s.now + s.config.delay⟩ fresh (by rw [held]; exact ok)
     rwa [held] at this
+  | closeApplied m here late =>
+    refine ⟨h.keys, h.reserve, h.rate, h.poolKeys, h.receipts, h.pooled, fun p mp => ?_, h.schedule, h.building,
+      nodup_filter_map _ _ h.markerKeys, fun r mr => ?_⟩
+    · have old := h.pool p mp
+      exact ⟨old.past, old.scores, old.shares, old.cap, old.late, old.current⟩
+    · rcases h.marked r mr with kept | gone
+      · by_cases same : r.1 = m.proposal
+        · have is : m = ⟨r.1, s.config.deadline r.2⟩ := eq_of_key (·.proposal) h.markerKeys kept here same.symm
+          rw [is] at late
+          exact .inr late
+        · exact .inl (List.mem_filter.mpr ⟨kept, decide_eq_true same⟩)
+      · exact .inr gone
   | vetoRate on pending =>
     have old : s.rate.active ≤ FULL := by
       have := h.rate
@@ -310,7 +346,7 @@ theorem keeps {s s' : State} (h : Inv s) (step : Step s s') : Inv s' := by
       · have old := h.pool p m
         exact ⟨old.past, old.scores, old.shares, old.cap, old.late, old.current⟩
     refine ⟨h.keys, h.reserve, h.rate, keys, h.receipts, fun k m => ?_, pools, fun e => ?_,
-      fun off => by simp [on] at off⟩
+      fun off => by simp [on] at off, h.markerKeys, h.marked⟩
     · obtain ⟨p, mp, rest⟩ := h.pooled k m
       exact ⟨p, List.mem_cons_of_mem _ mp, rest⟩
     · change total (·.cap) ((new :: s.pools).filter fun p => p.epoch = e) ≤ s.config.schedule e
@@ -389,7 +425,7 @@ theorem keeps {s s' : State} (h : Inv s) (step : Step s s') : Inv s' := by
       rw [unclaimed_set, ite_eq_right fun c => apart (Prod.ext c.1.symm c.2.1.symm), Nat.zero_add]
       exact total_filter_le (fun j : Checkpoint => j.score) _ _
     refine ⟨h.keys, h.reserve, h.rate, setPool_keys _ h.poolKeys _, setCheckpoint_receipts _ h.receipts _,
-      fun k m => ?_, fun q m => ?_, fun e => ?_, fun off => by simp [on] at off⟩
+      fun k m => ?_, fun q m => ?_, fun e => ?_, fun off => by simp [on] at off, h.markerKeys, h.marked⟩
     · rcases List.mem_cons.mp m with e | m
       · subst e
         exact ⟨p', List.mem_cons_self, rfl, rfl, capped⟩
@@ -428,7 +464,7 @@ theorem keeps {s s' : State} (h : Inv s) (step : Step s s') : Inv s' := by
         List.mem_filter.mpr ⟨here, decide_eq_true ⟨target, epoch, first⟩⟩
       exact total_drop (·.receipt) (·.score) (nodup_filter_map _ _ h.receipts) m
     refine ⟨h.keys, h.reserve, h.rate, setPool_keys _ h.poolKeys _, setCheckpoint_receipts _ h.receipts _,
-      fun j m => ?_, fun q m => ?_, fun e => ?_, fun off => by simp [on] at off⟩
+      fun j m => ?_, fun q m => ?_, fun e => ?_, fun off => by simp [on] at off, h.markerKeys, h.marked⟩
     · have pooled : ∃ q ∈ s.pools, q.target = j.target ∧ q.epoch = j.epoch ∧ 0 < q.cap := by
         rcases List.mem_cons.mp m with e | m
         · subst e
@@ -468,7 +504,8 @@ theorem keeps {s s' : State} (h : Inv s) (step : Step s s') : Inv s' := by
       exact total_filter_le (fun j : Checkpoint => j.score) _ _
     exact ⟨h.keys, h.reserve, h.rate, h.poolKeys, nodup_filter_map _ _ h.receipts,
       fun j m => h.pooled j (List.mem_filter.mp m).1,
-      fun q m => (h.pool q m).fewer rfl rfl rfl rfl (less q), h.schedule, fun off => by simp [on] at off⟩
+      fun q m => (h.pool q m).fewer rfl rfl rfl rfl (less q), h.schedule, fun off => by simp [on] at off,
+        h.markerKeys, h.marked⟩
 
 /-- What a claim asks of the pool and the claimer cannot change: a scored pool has a cap, and one the schedule can
 give. With `claim_fits`, whoever scored can claim. -/
@@ -507,16 +544,16 @@ theorem in_force_fixed {s s' : State} (h : Inv s) (step : Step s s') (on : s.sta
   have future : 1 ≤ s.config.delay → ¬ s.now + s.config.delay ≤ s.now := by omega
   cases step with
   | addFirst _ _ _ building => simp [on] at building
-  | applyRate v _ delay ok =>
+  | applyRate v _ _ _ delay _ ok =>
     refine ⟨?_, fun _ => rfl⟩
     change Pair.inForce ⟨_, v, _⟩ s.now = _
     unfold Pair.inForce
     rw [ite_eq_right fun c => future delay c.2]
-  | applyWeight t v reserve _ delay here =>
+  | applyWeight t v reserve _ _ _ delay _ here =>
     refine ⟨rfl, fun key => weight_set h t _ here s.now key ?_⟩
     unfold Pair.inForce
     rw [ite_eq_right fun c => future delay c.2]
-  | applyNew new v _ delay =>
+  | applyNew new v _ _ _ delay =>
     refine ⟨rfl, fun key => ?_⟩
     have none_ : Pair.inForce ⟨0, v, s.now + s.config.delay⟩ s.now = 0 := by
       unfold Pair.inForce
@@ -544,6 +581,7 @@ theorem in_force_fixed {s s' : State} (h : Inv s) (step : Step s s') (on : s.sta
     simp only [none_, ite_self, Nat.add_zero] at drop
     exact drop
   | time => exact ⟨rfl, fun _ => rfl⟩
+  | closeApplied => exact ⟨rfl, fun _ => rfl⟩
   | openPool => exact ⟨rfl, fun _ => rfl⟩
   | submit => exact ⟨rfl, fun _ => rfl⟩
   | claim => exact ⟨rfl, fun _ => rfl⟩
@@ -590,7 +628,38 @@ theorem in_force_for_epoch {s s' : State} (h : Inv s) (on : s.started = true) (r
     rw [atB] at one
     exact ⟨one.1.trans two.1, fun key => (one.2 key).trans (two.2 key)⟩
 
+/-! ## Once per proposal -/
+
+theorem remembered {s s' : State} (run : Steps s s') {r : Nat × Nat} (m : r ∈ s.applied) :
+    r ∈ s'.applied ∧ s'.config.delay = s.config.delay ∧ s'.config.length = s.config.length := by
+  induction run with
+  | refl => exact ⟨m, rfl, rfl⟩
+  | tail _ step ih =>
+    obtain ⟨there, delay, length⟩ := ih
+    cases step with
+    | applyRate => exact ⟨List.mem_cons_of_mem _ there, delay, length⟩
+    | applyWeight => exact ⟨List.mem_cons_of_mem _ there, delay, length⟩
+    | applyNew => exact ⟨List.mem_cons_of_mem _ there, delay, length⟩
+    | _ => exact ⟨there, delay, length⟩
+
+theorem keeps_along {s s' : State} (h : Inv s) (run : Steps s s') : Inv s' := by
+  induction run with
+  | refl => exact h
+  | tail _ step ih => exact keeps ih step
+
+/-- Once applied, a proposal with the same `votingEndSlot` is never applicable again: its marker is still there, or it
+has expired. -/
+theorem applies_once {s s' : State} (h : Inv s) {proposal votingEnd : Nat} (m : (proposal, votingEnd) ∈ s.applied)
+    (run : Steps s s') : ¬ s'.Applicable proposal votingEnd := by
+  intro again
+  rcases (keeps_along h run).marked _ (remembered run m).1 with kept | gone
+  · exact again.1 _ kept rfl
+  · exact Nat.lt_irrefl _ (Nat.lt_of_lt_of_le again.2 gone)
+
 end Percolator.Incentives.Ledger
 
 /-- info: 'Percolator.Incentives.Ledger.keeps' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in #print axioms Percolator.Incentives.Ledger.keeps
+
+/-- info: 'Percolator.Incentives.Ledger.applies_once' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in #print axioms Percolator.Incentives.Ledger.applies_once
