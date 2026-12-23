@@ -72,8 +72,8 @@ theorem settleOne_zero {w w' : Purse} {q q' : Position} (h : (settleOne w q).eva
   exact ⟨_, (p1, x1, d1), h1, x, h2, b, h3, _, n4, _, add_ok (by omega), rfl, rfl⟩
 
 /-- The heart of the matter: walking, against one step for all positions after the other. -/
-theorem walk_iff {last : Position → Scalar Position} {l : List Position} : ∀ {w w' : Purse} {s u : List Position} {free free' spare spare' : UInt64},
-    (settleAll w l).eval = .ok (w', s) →
+theorem walk_iff {last : Position → Scalar Position} {l : List Position} :
+    ∀ {w w' : Purse} {s u : List Position} {free free' spare spare' : UInt64}, (settleAll w l).eval = .ok (w', s) →
     ((walk last free spare l).eval = .ok (free', spare', u) ↔ ∃ t, (payAll free s).eval = .ok (free', t) ∧
       (fillLocks spare t).1 = spare' ∧ (each last (fillLocks spare t).2).eval = .ok u) := by
   induction l with
