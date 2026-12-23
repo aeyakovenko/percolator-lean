@@ -48,7 +48,8 @@ theorem calcF_is : calcF = takeWords := by
 
 /-! ### The state -/
 
-private theorem write_word (s : SvmState) (p : Ptr) (a : UInt64) : InMemory.write s p a = s.writeU64 (p + 0) a := rfl
+private theorem write_word (s : SvmState) (p : Ptr) (a : UInt64) : InMemory.write s p a = s.writeU64 (p + 0) a :=
+  rfl
 
 private theorem write_pair {α β : Type} [InMemory α] [InMemory β] (s : SvmState) (p : Ptr) (x : α × β) :
     InMemory.write s p x = InMemory.write (InMemory.write s p x.1) (p + InMemory.size α) x.2 := rfl
@@ -154,7 +155,7 @@ theorem in_even (s : SvmState) (leg d rt rm run : Ptr) : ∀ f ∈ roomWords s l
     copied_even _ _ _ (by decide)⟩, show (424 : UInt64).toNat % 8 = 0 by decide⟩, copied_even _ _ _ (by decide)⟩
 
 /-- A word of the room, by where `stepWork` took it from. -/
-theorem look (s : SvmState) (buf leg d rt rm run : Ptr) (top64 : buf.toNat + 944 < 2 ^ 64)
+theorem room_look (s : SvmState) (buf leg d rt rm run : Ptr) (top64 : buf.toNat + 944 < 2 ^ 64)
     (inside : ∀ f ∈ roomWords s leg d rt rm run, f.1.toNat + 8 ≤ 944) (o v : UInt64) (fits : o.toNat + 8 ≤ 944)
     (even : o.toNat % 8 = 0) (found : (roomWords s leg d rt rm run).reverse.lookup o = some v) :
     (Contract.writeWords buf s (roomWords s leg d rt rm run)).readU64 (buf + o) = v := by
@@ -186,7 +187,7 @@ theorem in_market (s : SvmState) (buf leg d rt rm run : Ptr) (top64 : buf.toNat 
       W.readU64 (buf + 368) = s.readU64 (d + 232) ∧
       W.readU64 (buf + 376) = s.readU64 (d + 248) ∧
       W.readU64 (buf + 384) = s.readU64 (d + 240) := by
-  have l := look s buf leg d rt rm run top64 inside
+  have l := room_look s buf leg d rt rm run top64 inside
   exact ⟨l 0 _ (by decide) (by decide) rfl,
     l 8 _ (by decide) (by decide) rfl,
     l 16 _ (by decide) (by decide) rfl,
@@ -226,7 +227,7 @@ theorem in_records (s : SvmState) (buf leg d rt rm run : Ptr) (top64 : buf.toNat
       W.readU64 (buf + 272) = s.readU64 (rm + 72) ∧
       W.readU64 (buf + 280) = s.readU64 (rm + 80) ∧
       W.readU64 (buf + 288) = s.readU64 (rm + 88) := by
-  have l := look s buf leg d rt rm run top64 inside
+  have l := room_look s buf leg d rt rm run top64 inside
   exact ⟨l 160 _ (by decide) (by decide) rfl,
     l 168 _ (by decide) (by decide) rfl,
     l 176 _ (by decide) (by decide) rfl,
@@ -261,7 +262,7 @@ theorem in_state (s : SvmState) (buf leg d rt rm run : Ptr) (top64 : buf.toNat +
       W.readU64 (buf + 552) = s.readU64 (run + 264) ∧
       W.readU64 (buf + 560) = s.readU64 (run + 272) ∧
       W.readU64 (buf + 568) = s.readU64 (run + 280) := by
-  have l := look s buf leg d rt rm run top64 inside
+  have l := room_look s buf leg d rt rm run top64 inside
   exact ⟨l 400 _ (by decide) (by decide) rfl,
     l 408 _ (by decide) (by decide) rfl,
     l 416 _ (by decide) (by decide) rfl,
@@ -319,7 +320,8 @@ theorem out_read (s1 : SvmState) (out : Ptr) (fit : out.toNat + 336 < 2 ^ 64) (v
   rfl
 
 theorem out_bw (s1 : SvmState) (out : Ptr) (fit : out.toNat + 336 < 2 ^ 64) (v : Took) :
-    copied (Contract.writeWords out s1 (takeOut v)) out [(0, 320), (8, 336), (16, 328), (24, 344), (32, 360), (40, 368), (48, 376), (56, 384), (64, 352), (72, 400),
+    copied (Contract.writeWords out s1 (takeOut v)) out [(0, 320), (8, 336), (16, 328), (24, 344), (32, 360),
+      (40, 368), (48, 376), (56, 384), (64, 352), (72, 400),
       (80, 296)] =
       (bookWords v.book).words := by
   simp only [copied, List.map_cons, List.map_nil]
@@ -337,7 +339,8 @@ theorem out_bw (s1 : SvmState) (out : Ptr) (fit : out.toNat + 336 < 2 ^ 64) (v :
   rfl
 
 theorem out_tw (s1 : SvmState) (out : Ptr) (fit : out.toNat + 336 < 2 ^ 64) (v : Took) :
-    copied (Contract.writeWords out s1 (takeOut v)) out [(160, 0), (168, 48), (176, 56), (184, 64), (192, 72), (200, 80), (208, 88)] =
+    copied (Contract.writeWords out s1 (takeOut v)) out [(160, 0), (168, 48), (176, 56), (184, 64), (192, 72),
+      (200, 80), (208, 88)] =
       (positionWords v.y).words := by
   simp only [copied, List.map_cons, List.map_nil]
   rw [out_read s1 out fit v 160 _ (by decide) (by decide) rfl,
@@ -350,7 +353,8 @@ theorem out_tw (s1 : SvmState) (out : Ptr) (fit : out.toNat + 336 < 2 ^ 64) (v :
   rfl
 
 theorem out_mw (s1 : SvmState) (out : Ptr) (fit : out.toNat + 336 < 2 ^ 64) (v : Took) :
-    copied (Contract.writeWords out s1 (takeOut v)) out [(240, 0), (248, 48), (256, 56), (264, 64), (272, 72), (280, 80), (288, 88)] =
+    copied (Contract.writeWords out s1 (takeOut v)) out [(240, 0), (248, 48), (256, 56), (264, 64), (272, 72),
+      (280, 80), (288, 88)] =
       (positionWords v.x).words := by
   simp only [copied, List.map_cons, List.map_nil]
   rw [out_read s1 out fit v 240 _ (by decide) (by decide) rfl,
@@ -364,7 +368,8 @@ theorem out_mw (s1 : SvmState) (out : Ptr) (fit : out.toNat + 336 < 2 ^ 64) (v :
 
 /-- The end of `stepWork`: from `out` to the accounts and the state. -/
 def copyBack (run out d rt rm : Ptr) : SolanaM Unit := do
-  copyWords out d [(0, 320), (8, 336), (16, 328), (24, 344), (32, 360), (40, 368), (48, 376), (56, 384), (64, 352), (72, 400),
+  copyWords out d [(0, 320), (8, 336), (16, 328), (24, 344), (32, 360), (40, 368), (48, 376), (56, 384), (64,
+    352), (72, 400),
       (80, 296)]
   copyWords out rt [(160, 0), (168, 48), (176, 56), (184, 64), (192, 72), (200, 80), (208, 88)]
   copyWords out rm [(240, 0), (248, 48), (256, 56), (264, 64), (272, 72), (280, 80), (288, 88)]
@@ -412,7 +417,8 @@ theorem copyBack_works (run buf out d rt rm : Ptr) (s s1 : SvmState) (L : Contra
   have tw := out_tw s1 out (by omega) v
   have mw := out_mw s1 out (by omega) v
   rw [h7] at bw tw mw
-  have c5 := copyWords_run out d 336 424 (by omega) dFit (.inl (by omega)) [(0, 320), (8, 336), (16, 328), (24, 344), (32, 360), (40, 368), (48, 376), (56, 384), (64, 352), (72, 400),
+  have c5 := copyWords_run out d 336 424 (by omega) dFit (.inl (by omega)) [(0, 320), (8, 336), (16, 328), (24,
+    344), (32, 360), (40, 368), (48, 376), (56, 384), (64, 352), (72, 400),
       (80, 296)] (by decide) s2
   rw [bw] at c5
   rw [CheckedDispatch.bind_ok c5]
@@ -420,14 +426,16 @@ theorem copyBack_works (run buf out d rt rm : Ptr) (s s1 : SvmState) (L : Contra
   have dIn : ∀ f ∈ (bookWords v.book).words, f.1.toNat + 8 ≤ 424 := by
     rw [← bw]
     exact copied_inside s2 out 424 _ (by decide)
-  have c6 := copyWords_run out rt 336 96 (by omega) rtFit (.inl (by omega)) [(160, 0), (168, 48), (176, 56), (184, 64), (192, 72), (200, 80), (208, 88)] (by decide) s3
+  have c6 := copyWords_run out rt 336 96 (by omega) rtFit (.inl (by omega)) [(160, 0), (168, 48), (176, 56),
+    (184, 64), (192, 72), (200, 80), (208, 88)] (by decide) s3
   rw [← h8, copied_kept d out 424 336 dFit (by omega) (.inl (by omega)) _ dIn s2 _ (by decide), tw, h8] at c6
   rw [CheckedDispatch.bind_ok c6]
   generalize h9 : Contract.writeWords rt s3 (positionWords v.y).words = s4
   have tIn : ∀ f ∈ (positionWords v.y).words, f.1.toNat + 8 ≤ 96 := by
     rw [← tw]
     exact copied_inside s2 out 96 _ (by decide)
-  have c7 := copyWords_run out rm 336 96 (by omega) rmFit (.inl (by omega)) [(240, 0), (248, 48), (256, 56), (264, 64), (272, 72), (280, 80), (288, 88)] (by decide) s4
+  have c7 := copyWords_run out rm 336 96 (by omega) rmFit (.inl (by omega)) [(240, 0), (248, 48), (256, 56),
+    (264, 64), (272, 72), (280, 80), (288, 88)] (by decide) s4
   rw [← h9, copied_kept rt out 96 336 rtFit (by omega) (.inl (by omega)) _ tIn s3 _ (by decide), ← h8,
     copied_kept d out 424 336 dFit (by omega) (.inl (by omega)) _ dIn s2 _ (by decide), mw, h8, h9] at c7
   rw [CheckedDispatch.bind_ok c7]
@@ -490,7 +498,8 @@ theorem copyBack_works (run buf out d rt rm : Ptr) (s s1 : SvmState) (L : Contra
     change InMemory.store (run + 192) (nextOf st v) _ = _
     rw [store_state]
     change SvmStep.ok () (Contract.writeWords run (Contract.writeWords rm (Contract.writeWords rt
-      (Contract.writeWords d s2 (bookWords v.book).words) (positionWords v.y).words) (positionWords v.x).words) _) = _
+      (Contract.writeWords d s2 (bookWords v.book).words) (positionWords v.y).words) (positionWords v.x).words)
+        _) = _
     rw [h8, h9, h10]
     refine congrArg (SvmStep.ok ()) (state_kept run s5 (nextOf st v) (by omega) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_)
     all_goals
@@ -539,11 +548,13 @@ theorem stepWork_works : Rep.Works call 960 stepWork := by
     rw [(TxForward.fwd_storeU64 buf o v _ (by omega)).run, LeanSVM.Verify.DslStageCheckKit.writeWords_append]
     rfl
   -- the words of the room
-  generalize h1 : copied s d [(304, 0), (320, 8), (336, 16), (312, 24), (328, 32), (344, 40), (360, 80), (368, 88), (376, 96),
+  generalize h1 : copied s d [(304, 0), (320, 8), (336, 16), (312, 24), (328, 32), (344, 40), (360, 80), (368,
+    88), (376, 96),
       (384, 104), (352, 128), (400, 136), (296, 144), (280, 320), (208, 328), (216, 336), (256, 344), (0, 352),
       (232, 368), (248, 376), (240, 384), (288, 400), (264, 408)] = a1
   have i1 : ∀ f ∈ a1, f.1.toNat + 8 ≤ 944 := h1 ▸ copied_inside s d 944 _ (by decide)
-  have c1 := into_room d buf 424 top64 dFit (.inr (by omega)) s [] (by simp) [(304, 0), (320, 8), (336, 16), (312, 24), (328, 32), (344, 40), (360, 80), (368, 88), (376, 96),
+  have c1 := into_room d buf 424 top64 dFit (.inr (by omega)) s [] (by simp) [(304, 0), (320, 8), (336, 16),
+    (312, 24), (328, 32), (344, 40), (360, 80), (368, 88), (376, 96),
       (384, 104), (352, 128), (400, 136), (296, 144), (280, 320), (208, 328), (216, 336), (256, 344), (0, 352),
       (232, 368), (248, 376), (240, 384), (288, 400), (264, 408)] (by decide)
   rw [h1, List.nil_append] at c1
@@ -559,13 +570,15 @@ theorem stepWork_works : Rep.Works call 960 stepWork := by
   generalize h3 : copied s rt [(0, 160), (48, 168), (56, 176), (64, 184), (72, 192), (80, 200), (88, 208)] = a3
   have i3 : ∀ f ∈ a1 ++ a2 ++ a3, f.1.toNat + 8 ≤ 944 :=
     List.forall_mem_append.mpr ⟨i2, h3 ▸ copied_inside s rt 944 _ (by decide)⟩
-  have c3 := into_room rt buf 96 top64 rtFit (.inr (by omega)) s (a1 ++ a2) i2 [(0, 160), (48, 168), (56, 176), (64, 184), (72, 192), (80, 200), (88, 208)] (by decide)
+  have c3 := into_room rt buf 96 top64 rtFit (.inr (by omega)) s (a1 ++ a2) i2 [(0, 160), (48, 168), (56, 176),
+    (64, 184), (72, 192), (80, 200), (88, 208)] (by decide)
   rw [h3] at c3
   rw [CheckedDispatch.bind_ok c3]
   generalize h4 : copied s rm [(0, 240), (48, 248), (56, 256), (64, 264), (72, 272), (80, 280), (88, 288)] = a4
   have i4 : ∀ f ∈ a1 ++ a2 ++ a3 ++ a4, f.1.toNat + 8 ≤ 944 :=
     List.forall_mem_append.mpr ⟨i3, h4 ▸ copied_inside s rm 944 _ (by decide)⟩
-  have c4 := into_room rm buf 96 top64 rmFit (.inr (by omega)) s (a1 ++ a2 ++ a3) i3 [(0, 240), (48, 248), (56, 256), (64, 264), (72, 272), (80, 280), (88, 288)] (by decide)
+  have c4 := into_room rm buf 96 top64 rmFit (.inr (by omega)) s (a1 ++ a2 ++ a3) i3 [(0, 240), (48, 248), (56,
+    256), (64, 264), (72, 272), (80, 280), (88, 288)] (by decide)
   rw [h4] at c4
   rw [CheckedDispatch.bind_ok c4]
   clear_value buf
@@ -576,12 +589,15 @@ theorem stepWork_works : Rep.Works call 960 stepWork := by
   rw [CheckedDispatch.bind_ok legWord, CheckedDispatch.bind_ok (store _ 424 _ (by decide))]
   have i5 : ∀ f ∈ a1 ++ a2 ++ a3 ++ a4 ++ [(424, s.readU64 (leg + 0))], f.1.toNat + 8 ≤ 944 :=
     List.forall_mem_append.mpr ⟨i4, List.forall_mem_singleton.mpr (show (424 : UInt64).toNat + 8 ≤ 944 by decide)⟩
-  have c5 := into_room run buf 288 top64 (by omega) (.inl (by omega)) s _ i5 [(192, 480), (200, 488), (208, 496), (216, 504), (224, 512), (232, 520), (240, 528), (248, 536),
+  have c5 := into_room run buf 288 top64 (by omega) (.inl (by omega)) s _ i5 [(192, 480), (200, 488), (208, 496),
+    (216, 504), (224, 512), (232, 520), (240, 528), (248, 536),
       (256, 544), (264, 552), (272, 560), (280, 568)] (by decide)
   rw [CheckedDispatch.bind_ok c5]
-  have i6 := List.forall_mem_append.mpr ⟨i5, copied_inside s run 944 [(192, 480), (200, 488), (208, 496), (216, 504), (224, 512), (232, 520), (240, 528), (248, 536),
+  have i6 := List.forall_mem_append.mpr ⟨i5, copied_inside s run 944 [(192, 480), (200, 488), (208, 496), (216,
+    504), (224, 512), (232, 520), (240, 528), (248, 536),
       (256, 544), (264, 552), (272, 560), (280, 568)] (by decide)⟩
-  generalize h5 : a1 ++ a2 ++ a3 ++ a4 ++ [(424, s.readU64 (leg + 0))] ++ copied s run [(192, 480), (200, 488), (208, 496), (216, 504), (224, 512), (232, 520), (240, 528), (248, 536),
+  generalize h5 : a1 ++ a2 ++ a3 ++ a4 ++ [(424, s.readU64 (leg + 0))] ++ copied s run [(192, 480), (200, 488),
+    (208, 496), (216, 504), (224, 512), (232, 520), (240, 528), (248, 536),
       (256, 544), (264, 552), (272, 560), (280, 568)] = L at i6 ⊢
   generalize h6 : Contract.writeWords buf s L = s1
   have calc_is : takeIn s1 buf =

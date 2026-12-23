@@ -383,3 +383,4 @@ import Percolator.Core.Proofs.TakeoverRecords
 import Percolator.Core.Proofs.TakeoverSeen
 import Percolator.Core.Proofs.TakeoverSentences
 import Percolator.Core.Proofs.TakeoverTaker
+import Percolator.Core.Proofs.TakeoverDirect
