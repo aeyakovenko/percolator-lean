@@ -4,7 +4,7 @@ import Percolator.Core.Proofs.WithdrawSane
 import Percolator.Core.Proofs.ClearPositionWorks
 
 /-!
-# Ops 10, 12 (mode 0) and 13: their step of a history
+# Ops 10, 12 and 13: their step of a history
 
 These need what is always true (`Sane`), so it is a premise here, and each theorem gives it back for the chain
 afterwards. It is said for every address, so that an induction over a history can carry it.
@@ -73,7 +73,7 @@ theorem committed_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d
         exact ⟨rfl, rfl, rfl, rfl, rfl⟩
     simp [Chain.acctOrEmpty, get, stays]
 
-/-! ### Ops 10 and 12 (mode 0) -/
+/-! ### Ops 10 and 12 -/
 
 open Percolator.Core.Audit.PortfolioText Percolator.Core.Proofs.PortfolioSane in
 /-- The accounts that a portfolio call may change are records of its DEX, before and after. -/
@@ -160,7 +160,7 @@ theorem refresh_call (d : Attempt PortfolioProgram.refresh.entry IxOp.refreshLeg
     ⟨st, post, same, stack, now, run, done⟩
   exact lift d ok count fun _ => PortfolioRan.refresh_start.trans (by rw [PortfolioProgram.refresh.entry_eq])
 
-/-- A successful Op 12 by the handler of mode 0 is a call that the promises speak of. -/
+/-- A successful Op 12 by its handler is a call that the promises speak of. -/
 theorem closeBroken_call (d : Attempt PortfolioProgram.closeBroken.entry IxOp.liquidate 0) (ok : d.ok) :
     ∃ r : PortfolioText.Call IxOp.liquidate,
       r.isClose ∧ r.ok ∧ r.c = d.c ∧ r.pid = d.pid ∧ r.after = d.after ∧ r.committed = d.committed := by
@@ -171,8 +171,7 @@ theorem closeBroken_call (d : Attempt PortfolioProgram.closeBroken.entry IxOp.li
     ⟨st, post, same, stack, now, run, done⟩
   obtain ⟨r, fine, c, pid, after, committed⟩ := lift d ok count fun _ =>
     PortfolioRan.close_start.trans (by rw [PortfolioProgram.closeBroken.entry_eq])
-  have mode : byteArrayRead r.ix 1 = 0 := by rw [PortfolioRan.close_data fine]; rfl
-  exact ⟨r, ⟨rfl, mode⟩, fine, c, pid, after, committed⟩
+  exact ⟨r, rfl, fine, c, pid, after, committed⟩
 
 /-- Op 10, over a history. -/
 theorem refresh_step (d : Attempt PortfolioProgram.refresh.entry IxOp.refreshLeg 0) (ok : d.ok)
@@ -183,7 +182,7 @@ theorem refresh_step (d : Attempt PortfolioProgram.refresh.entry IxOp.refreshLeg
   rw [← c, ← pid] at numbered sane
   exact portfolio_step r (.inl rfl) fine numbered sane
 
-/-- Op 12, mode 0, over a history. -/
+/-- Op 12, over a history. -/
 theorem closeBroken_step (d : Attempt PortfolioProgram.closeBroken.entry IxOp.liquidate 0) (ok : d.ok)
     (numbered : Numbered d.c d.pid) (sane : ∀ dex, Sane d.c d.pid dex) :
     Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex := by
