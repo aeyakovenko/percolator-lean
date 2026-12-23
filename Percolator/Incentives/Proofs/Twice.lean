@@ -63,16 +63,16 @@ theorem carried {dep : Deployment} {P : Chain → Prop} {k : Pubkey}
     have next : Reached entry dep b := reached_after reached path
     refine ih next (step a b reached ?_ (path_slot path) (fixed reached path) start)
     cases e with
-    | ours ms sg ix calls => exact ours_chk dep same notSystem a b one k
-    | other p => exact .still (other_still dep notSystem a b p one k).1
+    | ours ms sg ix calls => exact (ours_step dep same notSystem a b one).chk notSystem k
+    | other p => exact .still ((other_still dep notSystem a b p one k).1.rec claimed_chk)
   | @reap a _ _ _ ih =>
     have path : HistoryPath (EntryStep dep) a [] (reapZeroLamportAccounts a) := .reap (.nil _)
     have next : Reached entry dep (reapZeroLamportAccounts a) := reached_after reached path
-    exact ih next (step a _ reached (.still (reap_still dep notSystem a k)) (path_slot path) (fixed reached path) start)
+    exact ih next (step a _ reached (.still ((reap_still dep notSystem a k).rec claimed_chk)) (path_slot path) (fixed reached path) start)
   | @time a b _ _ slot accts _ ih =>
     have path : HistoryPath (EntryStep dep) a [] b := .time slot accts (.nil _)
     have next : Reached entry dep b := reached_after reached path
-    refine ih next (step a b reached (.still (still_same ?_)) slot (fixed reached path) start)
+    refine ih next (step a b reached (.still ((still_same ?_).rec claimed_chk)) slot (fixed reached path) start)
     simp only [Chain.acctOrEmpty, accts]
 
 /-! ### Slots -/

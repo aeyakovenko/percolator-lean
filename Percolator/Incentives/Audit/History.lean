@@ -107,4 +107,15 @@ def NoSlotTwice : Prop := ∀ (dep : Deployment) (d₁ d₂ : Submit), Later dep
 def NoClaimTwice : Prop := ∀ (dep : Deployment) (d₁ d₂ : Claim), Later dep d₁ d₂ → d₁.ok → d₂.ok →
   d₁.cfg.key = d₂.cfg.key → d₁.chk.key = d₂.chk.key → d₁.chk.before.lastEpoch = d₂.chk.before.lastEpoch → False
 
+/-- Whoever scored and has not claimed is never short: whenever a checkpoint with a score matches a pool, the pool's
+total is not 0 and what is left of its cap covers the payout. With `Claim.Works` the claim succeeds once claims open. -/
+def ClaimNeverShort : Prop := ∀ (dep : Deployment) (d : Claim), Reached entry dep d.c → d.pid = dep.progId →
+  IsRecord d.pool.old d.pid EpochPool.size POOL → IsRecord d.chk.old d.pid ReceiptCheckpoint.size CHECKPOINT →
+  d.chk.before.cfg = d.pool.before.cfg → d.chk.before.target = d.pool.before.target →
+  d.chk.before.lastEpoch = d.pool.before.epoch → d.chk.before.hasClaimed = 0 → 0 < d.chk.before.epochScore.toNat →
+  0 < d.pool.before.totalScore.toNat ∧
+  d.pool.before.totalMinted.toNat + d.payout ≤ d.pool.before.epochMintCap.toNat ∧
+  0 < d.pool.before.epochMintCap.toNat ∧
+  d.pool.before.epochMintCap.toNat ≤ (configAt d.c d.pool.before.cfg).terminalEpochMint.toNat
+
 end Percolator.Incentives
