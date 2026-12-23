@@ -11,7 +11,8 @@ fee out of that lock. A takeover settles nothing: both portfolios are up to date
 takeover go into one transaction.
 Accounts: dex, loser, taker, the taker's owner (signs), then every market in which one of the two has a position, in
 ascending market number. Data: `[15]`, then for each passed market 8 bytes: 0 in all but one, and there the contracts
-asked for. Nobody gets more than needed, so any large number asks for everything needed.
+asked for. Exactly one market may have a number that is not 0. Nobody gets more than needed: for everything needed, ask
+for the largest number.
 
 WHO TAKES OVER MUST NOT HOLD THE OPPOSITE SIDE IN THIS MARKET. Use a portfolio without that position.
 A position worth less than one contract cannot be taken over. Anybody closes it with ClearDeadLeg (Op 13), which needs
@@ -95,10 +96,15 @@ def TheseAccounts : Prop :=
   ∀ k, k ∈ r.markets.map (·.key) ↔ ∃ p ∈ [r.loser.key, r.taker.key], ∃ l ∈ positions r.c p, l.market = k
 
 /-- Who can be taken over: the lock of this position is not full, and one of these two holds.
-    - All your money, with the unpaid gains that count, is less than your maintenance margins together.
+    - All your money and all your unpaid gains, in full, in active markets with a young price, are less than your
+      maintenance margins together.
     - Your free money, this position's lock and its own unpaid gain are less than three fifths of its margin.
-    WARNING: so a gain in another market protects you down to three fifths of this margin, not further, and only while
-    that market is active and has a young price. -/
+    Opening counts only what a market can pay now, because opening can wait. Here the whole gain counts, because a
+    takeover cannot be undone, and the gain is usually paid as soon as the losers are refreshed.
+    WARNING: a gain in another market protects you down to three fifths of this margin, not further, and only while that
+    market is active and has a young price. So a hedge can lose its losing side while your worth is positive. Anybody
+    may refresh the losers of the winning market first and then you. Once that market can pay, your gain is free money,
+    and free money counts in full. -/
 def CanBeTaken : Prop := let h := r.loser.before
   r.x.side ≠ SIDE_FLAT ∧ r.x.lockedMm < r.x.cachedMm ∧
   (cash h + r.gains (positions r.c r.loser.key) < h.totalMm.toNat ∨
@@ -117,14 +123,14 @@ def Allowed : Prop :=
   -- who asks for less than needed: neither the piece nor half of the rest may be too small
   (r.qty = r.needed ∨ (r.smallest ≤ r.qty ∧ r.smallest ≤ (r.held - r.qty) / 2))
 
-/-- A taker who can surely take over: nothing in this market yet, a free place, all locks full, and money for the
-    initial margin that the whole position needs now. A richer or poorer choice may work too: the exact limit is 11. -/
+/-- Enough to take over, not the exact limit (that is 11): nothing in this market yet, a free place, all locks full,
+    and money without any credit for the initial margin that the whole position needs now. -/
 def TakerIsReady : Prop := let h := r.taker.before
   r.y = noPosition ∧ (positions r.c r.taker.key).length < 8 ∧ h.totalLockedMm = h.totalMm ∧
   h.totalIm.toNat + r.x.cachedIm.toNat ≤ cash h
 end Call
 
-/-- 1. Nothing else succeeds. -/
+/-- 1. A takeover succeeds only if it is allowed. -/
 def OnlyIf : Prop := ∀ r : Call, r.Happened → r.Allowed
 
 /-- 2. **Nobody is blocked.** A position that can be taken over is taken over by anybody who has the money, whatever its
@@ -204,10 +210,12 @@ def OthersKeepTheirs : Prop := ∀ r : Call, r.Happened → ∀ p, PortfolioOf r
   old ≤ new ∧ new ≤ old + 2 ∧
     new ≤ onSide r.c SIDE_LONG r.market p + onSide r.c SIDE_SHORT r.market p
 
-/-- 11. The taker can carry it: afterwards all the taker's locks are full, and free and locked money together cover the
-    initial margins of all positions. Unpaid gains do not count. -/
+/-- 11. The taker needs what somebody who opens a position needs: afterwards all the taker's locks are full with paid
+    money, and the initial margins of all positions are covered by money and by the credit for unpaid gains, the same
+    `credit` as in a trade. -/
 def TakerCanCarryIt : Prop := ∀ r : Call, r.Happened → let h := r.taker.after
-  h.totalLockedMm = h.totalMm ∧ h.totalIm.toNat ≤ Call.cash h
+  h.totalLockedMm = h.totalMm ∧
+  TradeText.initialMargins r.after r.taker.key ≤ Call.cash h + TradeText.credit r.after r.taker.key
 
 /-- 12. Only the market and the two portfolios change, and of them only the data: they keep their SOL, their owner and
     their size. No tokens move. The rest of both portfolios stays: owner, dex and matcher. What these sentences assume
