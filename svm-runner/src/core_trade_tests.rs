@@ -26,17 +26,22 @@ fn one_market_two_owners() {
 }
 
 /// Long one market and short another. Both fall by a quarter: the loss of $250 is more than the owner has, but the
-/// other market pays the same, and nobody may touch the portfolio.
+/// other market pays the same, and nobody may touch the portfolio. Smaller positions need less margin, and what is free
+/// now opens a third one.
 #[test]
 fn a_hedge_over_two_markets() {
     let mut w = World::new();
-    let (btc, eth) = (w.market(), w.market());
+    let (btc, eth, sol) = (w.market(), w.market(), w.market());
     let (ann, bob) = (w.owner(230 * U), w.owner(1_000 * U));
     w.trade(btc, &ann, &bob, 10 * U).unwrap();
     w.trade(eth, &bob, &ann, 10 * U).unwrap();
+    let third = w.trade_ix(sol, &ann, &bob, 8 * U, 0);
+    w.refused(third, &[&ann.kp, &bob.kp], "$200 of $230 are margin, and this needs $80");
     w.prices(&[(btc, 75 * U), (eth, 75 * U)]);
     assert_eq!(w.money(&ann), 230 * U);
     w.refused(close_broken(&w, &ann), &[], "a healthy portfolio");
+    w.trade(sol, &ann, &bob, 8 * U).unwrap(); // the two need only $150 now
+    w.trade(sol, &bob, &ann, 8 * U).unwrap();
     w.trade(btc, &bob, &ann, 10 * U).unwrap();
     w.trade(eth, &ann, &bob, 10 * U).unwrap();
     w.check();

@@ -129,6 +129,7 @@ Everything that waits, by what it waits for. An old test goes only when all its 
 | a healthy side of a hedge is refused, the losing side is taken; also in the slot of a new price | boring_101, 103, 29 (1B), #265, #338 |
 | a gain at an old price does not hold it off | boring_101, #265 |
 | taken in time, the buffer pays nothing and the other position keeps its lock | boring_102, #336 |
+| after a loss in another market the position is still taken over, and no pot pays | suite 16 (A) of main() |
 | a broke position is refused, and nothing changes | boring_28 (1), 47 (1) |
 | both have positions in other markets, more than eight together: units and bytes | suite 11 of main() |
 | random steps, which must have real takeovers | suites 8 and 17 of main() |
@@ -148,7 +149,8 @@ none certified: a_prop_amm_fills_at_its_price (boring_12, 16 b), what_the_matche
 54 (1), 72 (C), #56 item 8), the_taker_and_the_maker_are_asked, eight_markets_with_one_signature,
 fifteen_markets_with_a_matcher, accounts_of_a_wrong_length_with_a_matcher, wrong_answers_are_refused (suite 14 of
 main(), with Percolator/TestMatcher.lean), pay_in_buy_sell_and_take_out_at_once (boring_19), out_through_a_resting_order
-(boring_25). 
+(boring_25).
+
 ### Other programs
 
 | part | old tests | waits for |
@@ -164,10 +166,6 @@ main(), with Percolator/TestMatcher.lean), pay_in_buy_sell_and_take_out_at_once 
 
 All sentences of Trade, named for boring_02 to 07, 10, 16, 18, 20, 23, 30, 38, 53 and others: they wait for the proofs of
 text v10 on the real row.
-
-### Nothing in the way, w143 does it
-
-Suite 16 of main() (red team): each case is still to be compared with Portfolio and Trade.
 
 The three tests in insurance_runtime_tests.rs run on the old Core, because the insurance program still reads the old records. They move to the new Core together with insurance_deposit_tests.rs.
 
@@ -311,7 +309,7 @@ Core checks that ran only with the Vault or the Oracle AMM, and what checks them
 | 13 reward with eight markets | Reward spot checks |
 | 14 PropAmm, evil_matcher.so | core_matcher_tests.rs; Trade.OnlyGoodAnswers. evil_matcher.so and TypedCertifiedEvilMatcher.lean leave at the switch; story wrong_answers_are_refused with test_matcher.so |
 | 15 flip | Trade.PositionsMove |
-| 16 red team | Portfolio, Trade; to be compared case by case |
+| 16 red team | Compared line by line. (A) a loss in one market leaves the lock of another alone: Portfolio.LocksAreSeparate, story a_bad_market_stays_alone; the takeover of the other position afterwards WAITS for the takeover stories. (B) PropAmm refuses a market that is not in its list: PropAmm.QuoteExactlyWhenAllowed. (C) the vault: gone (#409). (D) who takes a position over in a trade pays the fee, and the insurance gets none of it: story fees_handovers_and_a_flip. (E) a hedge through a fall, and its free margin opens a third market: story a_hedge_over_two_markets |
 | 17 repeated accounts, random steps over all programs | the fuzzer trades with a maker behind PropAmm since #409. Repeated accounts: d.Distinct in every Allowed. WRITTEN: one_wrong_account puts each account in each other place |
 
 ## Also
