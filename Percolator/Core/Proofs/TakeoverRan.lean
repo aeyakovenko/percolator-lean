@@ -1045,42 +1045,4 @@ theorem sum_without {l : List Rec.Leg} (k : Pubkey) (g : Rec.Leg → Nat) :
     · rw [List.map_cons, List.sum_cons, if_neg h, ih, List.filter_cons_of_pos (by simp [h]), List.map_cons,
         List.sum_cons]
 
-/-- **An accepted `call` is a takeover.** `c'` is the chain with the replies of the call written. -/
-theorem accepted (bounds : AgaveTxBounds c ms sg ix) {b : OfferCall.Asked Read St}
-    {out : List (Pubkey × ByteArray)} {c' : Chain}
-    (sane : Positions.Sane c pid ((inp c ms sg ix pid count).key 0))
-    (did : call.before (inp c ms sg ix pid count) c.slot = .ok b)
-    (done : call.after (inp c ms sg ix pid count) (inp c ms sg ix pid count) b () = .ok out)
-    (replied : OfferCall.Replied c c c' pid out) :
-    ∃ (market : Pubkey) (asks : UInt64),
-      let h : TakeoverText.Hit := ⟨c, c', pid, (inp c ms sg ix pid count).key 0, market,
-        (inp c ms sg ix pid count).key 1, (inp c ms sg ix pid count).key 2, asks⟩
-      TakeoverDone.Done h ∧ TakeoverDone.Signed h (.ours ms sg ix []) := by
-  have B := before_facts count bounds sane did
-  generalize hx : inp c ms sg ix pid count = x at *
-  generalize hq : x.key 1 = q at *
-  generalize hp : x.key 2 = p at *
-  generalize hdex : x.key 0 = dex at *
-  -- the counters after the first pass
-  have flags : b.state.flags = flagsOf x.rest.length 0 (x.rest.any (staleAt c p)) := by
-    have start : (call.asks.start b.read c.slot).flags = flagsOf 0 0 false := rfl
-    rw [B.passed.flags, start, flags_passed c p _ 0 false (by have := B.short; omega), Nat.zero_add, Bool.false_or]
-  obtain ⟨e, i, A⟩ := after_ok B.short B.short flags done
-  have at_ : e ∈ x.rest := (List.mem_zipIdx' A.at_).2 ▸ List.getElem_mem ..
-  have acct := B.accts e at_
-  have isM := B.market e at_
-  obtain ⟨d1, d3, lockT, mmT, imT, lockL, mmL, imL, one, top, -, t1, t2, t3, m1, m2, m3, outIs⟩ := A.after
-  obtain ⟨j, T, k, M, v, placedT, placedM, step, d1Is⟩ := one.ran
-  have tp : (x.acct 2).data = (c.acctOrEmpty p).data := by rw [← hp, ← hx]; rfl
-  have mq : (x.acct 1).data = (c.acctOrEmpty q).data := by rw [← hq, ← hx]; rfl
-  dsimp only at placedT placedM step
-  rw [tp] at placedT
-  rw [mq] at placedM
-  rw [placed_read sane B.taker acct 2 placedT, placed_read sane B.loser acct 1 placedM] at step
-  -- the takeover itself
-  simp only [stepCalc, takeCalc, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure] at step
-  obtain ⟨took, ⟨_, active, ⟨m', ⟨x', p'⟩, y', q'⟩, run, took_is⟩, v_is⟩ := step
-  trace_state
-  sorry
-
 end Percolator.Core.Proofs.TakeoverRan
