@@ -1,6 +1,7 @@
 import LeanSVM.Verify.PromiseHistory
 import Percolator.Incentives.Impl.Dispatch
 import Percolator.Incentives.Audit.Vocabulary
+import Percolator.Incentives.Audit.Claim
 
 /-!
 # Percolator.Incentives.Audit.History
@@ -55,5 +56,19 @@ def EpochWithinSchedule : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubk
   (∀ k ∈ pools, PoolIn c dep.progId k ∧ (poolAt c k).cfg = cfg ∧ (poolAt c k).epoch = epoch) →
   (pools.map fun k => (poolAt c k).epochMintCap.toNat).sum ≤ scheduled (configAt c cfg) epoch.toNat ∧
   (pools.map fun k => (poolAt c k).totalMinted.toNat).sum ≤ scheduled (configAt c cfg) epoch.toNat
+
+/-- All claims of one epoch, over all targets of a distributor, together mint at most what the schedule gives that
+epoch. -/
+def ClaimsWithinSchedule : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : List Claim) (cfg : Pubkey)
+  (epoch : UInt64), dep.entrypoint = entry → dep.progId ≠ systemProgId →
+  (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) → InRow dep c₀ ds c' →
+  (∀ d ∈ ds, d.ok ∧ d.cfg.key = cfg ∧ d.pool.before.epoch = epoch) →
+  (ds.map Claim.payout).sum ≤ scheduled (configAt c' cfg) epoch.toNat
+
+/-- All claims of one pool together mint at most what its total says. -/
+def ClaimsWithinPool : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : List Claim) (pool : Pubkey),
+  dep.entrypoint = entry → dep.progId ≠ systemProgId → (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) →
+  InRow dep c₀ ds c' → (∀ d ∈ ds, d.ok ∧ d.pool.key = pool) →
+  (ds.map Claim.payout).sum ≤ (poolAt c' pool).totalMinted.toNat
 
 end Percolator.Incentives
