@@ -5,7 +5,7 @@ What the deployed programs run, one line per operation. The test program EvilMat
 <!-- totals -->
 **11 of 86 operations are done.**
 5 more are declared from the input on, but in an older handler form.
-18 more run a declared handler that still gets its accounts from code by hand.
+17 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
 
 ## What a human has to read
@@ -82,7 +82,7 @@ For OracleAmm 0, main has the first half of a new Init, which is not deployed.
 | Insurance 0 | InitPool | no | - | before | no Works |
 | Insurance 1 | Deposit | yes, older form | - | 4e279ea0 | Works only by example |
 | Insurance 2 | Withdraw | no | - | before | all |
-| Insurance 3 | CloseReceipt | accounts by hand | - | before | all |
+| Insurance 3 | CloseReceipt | yes | - | not yet | all |
 | Insurance 4 | RequestWithdraw | yes, older form | - | 6efaae3e | all |
 | Insurance 5 | CancelWithdraw | yes, older form | - | 6efaae3e | all |
 | Insurance 6 | Forfeit | yes, older form | - | 6efaae3e | all |

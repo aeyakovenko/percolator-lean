@@ -20,6 +20,11 @@ namespace Percolator.Insurance.Abi
 open LeanSVM LeanSVM.Verify LeanSVM.Svm.WitnessKit
 open Percolator Percolator.InsuranceModule Percolator.Insurance.Audit
 
+def closeReceiptMetas (receipt owner : Pubkey) : List TxAccMeta :=
+  [⟨receipt, true⟩, ⟨owner, true⟩]
+
+def closeReceiptIx : ByteArray := ⟨#[3]⟩
+
 /-! ### Canonical Fixture Keys (Including Real Off-Curve `InsPool` PDA) -/
 
 abbrev insPid : Pubkey := ⟨1, 2, 3, 4⟩

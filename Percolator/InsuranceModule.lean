@@ -24,8 +24,9 @@
        leaves gives up their part of later repayments of `F` to those who stay. The cash per share of
        those who stay does not fall. A payout also needs Core to accept the call.
      - If `payout > 0`, PDA-signed CPI (`invoke_signed`) into Core `Op 9 WithdrawInsurance(payout)`.
-  5. `CloseReceipt` (Op 3): Reclaims 100% rent lamports of an empty (`shares == 0`) `InsReceipt`. The
-     address holds nothing afterwards, so later instructions of the same transaction find no receipt there.
+  5. `CloseReceipt` (Op 3): Reclaims 100% rent lamports of an empty (`shares == 0`) `InsReceipt`. It takes
+     exactly two accounts, the receipt and its owner. The address holds nothing afterwards, so later
+     instructions of the same transaction find no receipt there.
   6. `minShares` deposit slippage guard (a required field of the 17-byte `Deposit`, 0 for no floor,
      error `IErr.minSharesNotMet`), checked before any state write or CPI.
   7. Optional bank-run-resistant queued exits: `InitPool` may bind `withdrawDelaySlots > 0` into a
@@ -40,6 +41,7 @@
      SAME pubkey gets a fresh `marketId` from `Dex.nextMarketId`, so it can never inherit an old pool PDA.
 -/
 import Percolator.Insurance.Impl.CancelDsl
+import Percolator.Insurance.Impl.CloseDsl
 import Percolator.Insurance.Impl.RequestDsl
 import Percolator.Insurance.Impl.ForfeitDsl
 import LeanSVM.Math
@@ -160,7 +162,7 @@ def dispatch (input : Ptr) : SolanaM Unit := do
   if op == 0 then handleInitPool input
   else if op == 1 then handleDeposit input
   else if op == 2 then handleWithdraw input
-  else if op == 3 then handleCloseReceipt input
+  else if op == 3 then closeReceiptEntry input
   else if op == 4 then requestEntry input
   else if op == 5 then cancelEntry input
   else if op == 6 then forfeitEntry input

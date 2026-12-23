@@ -2063,7 +2063,8 @@ inductive InsExitStep (P : AgavePolicy) (pid core : Pubkey)
   | close {c : Chain} {receipt owner : Pubkey} {q : QueueShape} {sg : List Pubkey} {ix : ByteArray}
       (S : StrictInput.Prefix 2 c (cancelMetas receipt owner q) sg ix pid)
       (tag : byteArrayRead ix 0 = 3)
-      (closeOk : closeAction.eval (closeInput c pid receipt owner sg ix q) 0 = .ok ())
+      (enabled : (closeContract c pid receipt owner sg ix q).Enabled (fun _ _ => False)
+        ⟨pid, cancelMetas receipt owner q, sg⟩ c.acctOrEmpty)
       (hPidTok : pid ≠ splTokenProgId) :
       InsExitStep P pid core reg d fb caller stack linked .close c
         (executeChainTxn c pid InsuranceModule.dispatch (cancelMetas receipt owner q) sg ix)
@@ -2338,7 +2339,7 @@ theorem InsExitStep.toLedgerTrace
     exact LedgerTrace.external tr hPidCore
       (externalStep_of_outcome rfl (executeChainTxn_slot_eq .. ▸ Nat.le_refl _)
         (close_refines S tag)
-        (fun _ hne => Query.Close.foreign _ _ _ hne) hPidTok hFunded)
+        (fun _ hne => close_foreign hne) hPidTok hFunded)
       (fun h => absurd h hPidTok)
 
 /-- Any `InsExitTrace` whose steps are all local/reaping lifts directly into
@@ -2415,7 +2416,7 @@ private theorem paid_withdraw_and_close_step
       Contract.Protects foreignOwner cMature cPaid.accts) ∧
     ∀ {qClose : QueueShape} {sgC : List Pubkey} {ixC : ByteArray}
       (SC : StrictInput.Prefix 2 cPaid (cancelMetas receipt owner qClose) sgC ixC pid),
-      byteArrayRead ixC 0 = 3 → 1 ≤ ixC.size → receipt ≠ owner →
+      qClose.extra = [] → byteArrayRead ixC 0 = 3 → 1 ≤ ixC.size → receipt ≠ owner →
       metaIsWritable (cancelMetas receipt owner qClose) receipt = true →
       metaIsWritable (cancelMetas receipt owner qClose) owner = true →
       owner ∈ sgC →
@@ -2568,36 +2569,7 @@ private theorem paid_withdraw_and_close_step
       patch_pk_disjoint (hFitOwn base.recSize) (by decide)]
     exact base.recAuth
   refine ⟨hTr4, hPoolSh, hRecShZero, hMktCash, hDexTot, hDexVb, hVAmt, hDAmt, hDAmtNat, hFundedPaid, hProt, ?_⟩
-  intro qClose sgC ixC SC tagC hLenC hNeRO hWrRC hWrOC hAuthC hNoOvC
-  have hCloseOk : closeAction.eval (closeInput cPaid pid receipt owner sgC ixC qClose) 0 = .ok () := by
-    unfold Query.Close.eval closeAction
-    have hNotLt : ¬ ixC.size < (1 : UInt64).toNat := Nat.not_lt.mpr hLenC
-    have hNotLt' : ¬ (closeInput cPaid pid receipt owner sgC ixC qClose).ix.size < (1 : UInt64).toNat := hNotLt
-    simp only [hNotLt', ↓reduceIte, Bind.bind, Except.bind, Pure.pure, Except.pure]
-    have hReadOk : closeQuery.eval (closeInput cPaid pid receipt owner sgC ixC qClose) = .ok () := by
-      have hSzU : UInt64.ofNat (cPaid.acctOrEmpty receipt).data.size = InsRecOff.size := by
-        rw [hRecSzPaid]
-        decide
-      have hWrRC' : metaIsWritable
-          ({ key := receipt, isWritable := qClose.receipt } ::
-           { key := owner, isWritable := qClose.owner } :: qClose.extra) receipt = true := hWrRC
-      have hWrOC' : metaIsWritable
-          ({ key := receipt, isWritable := qClose.receipt } ::
-           { key := owner, isWritable := qClose.owner } :: qClose.extra) owner = true := hWrOC
-      have hShPaid : byteArrayReadU64 (cPaid.acctOrEmpty receipt).data InsRecOff.shares.toNat = 0 := hRecShZero
-      simp only [closeQuery, Query.check, Query.same, Query.writable, Query.signer, Query.size,
-        Query.tag, Query.word, Query.Key.get, Bind.bind, Query.bind,
-        Except.bind, closeInput, Query.inputs, cancelMetas, closeIndex,
-        List.getElem_cons_zero, List.getElem_cons_succ,
-        hNeRO, hWrRC', hWrOC', hAuthC, hRecOwnPaid, hSzU, hMagPaid, hROwnPaid, hShPaid,
-        decide_false, decide_true, Bool.not_false, beq_self_eq_true, ↓reduceIte]
-    rw [hReadOk]
-    have hSumLt : ((closeInput cPaid pid receipt owner sgC ixC qClose).acct ClosePos.owner).lamports.toNat +
-        ((closeInput cPaid pid receipt owner sgC ixC qClose).acct ClosePos.receipt).lamports.toNat < 2 ^ 64 := by
-      simp only [closeInput, Query.inputs, cancelMetas, closeIndex,
-        List.getElem_cons_zero, List.getElem_cons_succ, hRecLamPaid]
-      exact hNoOvC
-    simp only [hSumLt, ↓reduceIte]
+  intro qClose sgC ixC SC aloneC tagC hLenC hNeRO hWrRC hWrOC hAuthC hNoOvC
   have hLiveOC : (cPaid.acctOrEmpty owner).lamports + (cMature.acctOrEmpty receipt).lamports ≠ 0 := by
     intro hZ
     have hToNat : ((cPaid.acctOrEmpty owner).lamports + (cMature.acctOrEmpty receipt).lamports).toNat = 0 :=
@@ -2610,15 +2582,15 @@ private theorem paid_withdraw_and_close_step
   have outC := close_refines SC tagC
   have enC : (closeContract cPaid pid receipt owner sgC ixC qClose).Enabled (fun _ _ => False)
       ⟨pid, cancelMetas receipt owner qClose, sgC⟩ cPaid.acctOrEmpty :=
-    (Query.Close.enabled closeAction close_layout (c := cPaid) (ms := cancelMetas receipt owner qClose)
-      (sg := sgC) (ix := ixC) (pid := pid) (closeIndex qClose) 0).mpr hCloseOk
+    (close_enabled SC.bounds).mpr ⟨aloneC, hLenC, hRecLamPaid.symm ▸ hNoOvC, hNeRO, hWrRC, hWrOC, hAuthC,
+      hRecOwnPaid, hRecSzPaid, hMagPaid, hROwnPaid, hRecShZero, hRecLamPaid.symm ▸ hRecLive⟩
   have hSuccC : Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO SC.slots.sPre) = true := outC.1.mpr enC
-  have hReapC := close_step_reaped SC tagC hCloseOk
-  have hRentC := close_rent_reclaimed SC tagC hCloseOk (hRecLamPaid.symm ▸ hLiveOC)
+  have hReapC := close_step_reaped SC tagC enC
+  have hRentC := close_rent_reclaimed SC tagC enC (hRecLamPaid.symm ▸ hLiveOC)
   rw [hRecLamPaid] at hRentC
   have hStep5 : InsExitStep P pid core reg d fb caller stack linked .close cPaid
       (executeChainTxn cPaid pid InsuranceModule.dispatch (cancelMetas receipt owner qClose) sgC ixC) :=
-    .close SC tagC hCloseOk hPidTok
+    .close SC tagC enC hPidTok
   have hTr5 : InsExitTrace P pid core reg d fb caller stack linked (ops ++ [.withdrawPaid, .close]) c
       (executeChainTxn cPaid pid InsuranceModule.dispatch (cancelMetas receipt owner qClose) sgC ixC) := by
     simpa [List.append_assoc] using hTr4.step hStep5
@@ -2696,7 +2668,7 @@ theorem cancel_request_withdraw_close_trace
           Contract.Protects foreignOwner cMature cPaid.accts) ∧
         ∀ {qClose : QueueShape} {sgC : List Pubkey} {ixC : ByteArray}
           (SC : StrictInput.Prefix 2 cPaid (cancelMetas receipt owner qClose) sgC ixC pid),
-          byteArrayRead ixC 0 = 3 → 1 ≤ ixC.size → receipt ≠ owner →
+          qClose.extra = [] → byteArrayRead ixC 0 = 3 → 1 ≤ ixC.size → receipt ≠ owner →
           metaIsWritable (cancelMetas receipt owner qClose) receipt = true →
           metaIsWritable (cancelMetas receipt owner qClose) owner = true →
           owner ∈ sgC →
@@ -2803,7 +2775,7 @@ theorem reaped_market_withdraw_close_trace
     LedgerFunds c1 ∧
     ∀ {q : QueueShape} {sg2 : List Pubkey} {ix2 : ByteArray}
       (_S2 : StrictInput.Prefix 2 c1 (cancelMetas receipt owner q) sg2 ix2 pid),
-      byteArrayRead ix2 0 = 3 → 1 ≤ ix2.size → receipt ≠ owner →
+      q.extra = [] → byteArrayRead ix2 0 = 3 → 1 ≤ ix2.size → receipt ≠ owner →
       metaIsWritable (cancelMetas receipt owner q) receipt = true →
       metaIsWritable (cancelMetas receipt owner q) owner = true →
       owner ∈ sg2 →
@@ -2832,14 +2804,11 @@ theorem reaped_market_withdraw_close_trace
   have hTr1 : InsExitTrace P pid core reg d fb caller stack linked [.withdrawZero] c c1 :=
     InsExitTrace.refl.step hStep1
   refine ⟨hTr1, hSh1, hLedger1, ?_⟩
-  intro q sg2 ix2 S2 tag2 hLen2 hNeRO hWrR2 hWrO2 hAuth2 hNoOv2
-  obtain ⟨hSucc2, hReap2, hRent2, hLedger2⟩ := hClose S2 tag2 hLen2 hNeRO hWrR2 hWrO2 hAuth2 hNoOv2
-  have hCloseOk2 : closeAction.eval (closeInput c1 pid receipt owner sg2 ix2 q) 0 = .ok () :=
-    (Query.Close.enabled closeAction close_layout (c := c1) (ms := cancelMetas receipt owner q)
-      (sg := sg2) (ix := ix2) (pid := pid) (closeIndex q) 0).mp ((close_refines S2 tag2).1.mp hSucc2)
+  intro q sg2 ix2 S2 alone2 tag2 hLen2 hNeRO hWrR2 hWrO2 hAuth2 hNoOv2
+  obtain ⟨hSucc2, hReap2, hRent2, hLedger2⟩ := hClose S2 alone2 tag2 hLen2 hNeRO hWrR2 hWrO2 hAuth2 hNoOv2
   have hStep2 : InsExitStep P pid core reg d fb caller stack linked .close c1
       (executeChainTxn c1 pid InsuranceModule.dispatch (cancelMetas receipt owner q) sg2 ix2) :=
-    .close S2 tag2 hCloseOk2 hPidTok
+    .close S2 tag2 ((close_refines S2 tag2).1.mp hSucc2) hPidTok
   have hTr2 : InsExitTrace P pid core reg d fb caller stack linked [.withdrawZero, .close] c
       (executeChainTxn c1 pid InsuranceModule.dispatch (cancelMetas receipt owner q) sg2 ix2) :=
     hTr1.step hStep2

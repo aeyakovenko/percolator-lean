@@ -117,17 +117,21 @@ theorem insCancel_eff {x : Query.Inputs (Fin 2)} {s : Scope} {c : Chain} (long :
   let ⟨_, eval⟩ := insCancel_eval long en
   congrArg (exact 2 s.metas) (update_words eval)
 
-/-- The accounts that Op 4 and Op 5 name are too few or repeated: refused. -/
+/-- The accounts that Op 3, Op 4 and Op 5 name are too few or repeated: refused. -/
 private theorem insQueue_reject {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
     {n : Nat} (hB : AgaveTxBounds c ms sg ix)
-    (hOp : (byteArrayRead ix 0 = 5 ∧ n = 2) ∨ (byteArrayRead ix 0 = 4 ∧ n = 4))
+    (hOp : (byteArrayRead ix 0 = 3 ∧ n = 2) ∨ (byteArrayRead ix 0 = 5 ∧ n = 2) ∨ (byteArrayRead ix 0 = 4 ∧ n = 4))
     (bad : ms.length < n ∨ StrictInput.Aliased n ms) :
     Contract.succeeded (InsuranceModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid)) = false := by
   cases run : InsuranceModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) with
   | err => rfl
   | ok u t =>
     have count : ms.length = n := by
-      rcases hOp with ⟨tag, rfl⟩ | ⟨tag, rfl⟩
+      rcases hOp with ⟨tag, rfl⟩ | ⟨tag, rfl⟩ | ⟨tag, rfl⟩
+      · have entry := (dispatch_eq_of_opcode (StrictInput.opcode hB tag (by decide) pid STACK_MEM_HI)).symm.trans run
+        change closeReceiptEntry ACC_MEM_LO (serializeTx c ms sg ix pid) = _ at entry
+        rw [CloseRun.closeReceiptEntry_eq] at entry
+        exact (CheckedDispatch.exactly_ok hB rfl entry).1
       · have entry := (dispatch_eq_of_opcode (StrictInput.opcode hB tag (by decide) pid STACK_MEM_HI)).symm.trans run
         change cancelEntry ACC_MEM_LO (serializeTx c ms sg ix pid) = _ at entry
         rw [CancelRun.cancelEntry_eq] at entry
@@ -139,9 +143,10 @@ private theorem insQueue_reject {c : Chain} {ms : List TxAccMeta} {sg : List Pub
     rcases bad with short | dup
     · omega
     · have alias : QueueAlias ms ix := by
-        rcases hOp with ⟨tag, rfl⟩ | ⟨tag, rfl⟩
+        rcases hOp with ⟨tag, rfl⟩ | ⟨tag, rfl⟩ | ⟨tag, rfl⟩
         · exact .inl ⟨tag, count, dup⟩
-        · exact .inr ⟨tag, count, dup⟩
+        · exact .inr (.inl ⟨tag, count, dup⟩)
+        · exact .inr (.inr ⟨tag, count, dup⟩)
       have refused := alias_error (pid := pid) hB alias STACK_MEM_HI
       cases run.symm.trans refused
 
@@ -150,8 +155,8 @@ theorem insCancel_exitStep :
     ExitStepIff insDispatch 5 (fun _ : Fin 2 => .distinct) (fun _ _ _ => True) InsCancelEnabled none
       (fun x s c => (insCancelEff x s c).commit s c) := by
   refine exitStep_of_queue _ _ _ _ _ (fun c pid ms sg ix S hLen long hOp => ?_)
-    (fun c pid ms sg ix hB hPos hOp hLen hAl => insQueue_reject hB (.inl ⟨hOp, rfl⟩) (.inr hAl))
-    (fun c pid ms sg ix hB hPos hOp short => insQueue_reject hB (.inl ⟨hOp, rfl⟩) (.inl short))
+    (fun c pid ms sg ix hB hPos hOp hLen hAl => insQueue_reject hB (.inr (.inl ⟨hOp, rfl⟩)) (.inr hAl))
+    (fun c pid ms sg ix hB hPos hOp short => insQueue_reject hB (.inr (.inl ⟨hOp, rfl⟩)) (.inl short))
   intro x _
   have out := Contract.refines (prog := InsuranceModule.dispatch) (ix := ix)
     (cancel_record S hLen hOp (sp := STACK_MEM_HI) (S.room (by decide)) (by decide)).valid
@@ -166,47 +171,34 @@ theorem insCancel_exitStep :
   · obtain ⟨_, eval⟩ := insCancel_eval (x := x) long en
     exact ⟨_, eval⟩
 
-private def closePos : ClosePos → Fin 2 | .receipt => 0 | .owner => 1
+/-- What Op 3 does: `CloseReceipt` with exactly the accounts that it names. -/
+abbrev insCloseEff (x : Query.Inputs (Fin 2)) (s : Scope) : Contract :=
+  exact 2 s.metas (CloseRun.closedAs.model x 0)
 
 /-- Exact Op 3 guard. -/
-def InsCloseEnabled (x : Query.Inputs (Fin 2)) (c : Chain) : Prop :=
-  1 ≤ x.ix.size ∧ (x.acct 1).lamports.toNat + (x.acct 0).lamports.toNat < 2 ^ 64 ∧ x.key 0 ≠ x.key 1 ∧
-    x.writable 0 = true ∧ x.writable 1 = true ∧ x.signer 1 = true ∧ (x.acct 0).owner = x.pid ∧
+def InsCloseEnabled (x : Query.Inputs (Fin 2)) (s : Scope) (c : Chain) : Prop :=
+  s.metas.length = 2 ∧ 1 ≤ x.ix.size ∧ (x.acct 1).lamports.toNat + (x.acct 0).lamports.toNat < 2 ^ 64 ∧
+    x.key 0 ≠ x.key 1 ∧ x.writable 0 = true ∧ x.writable 1 = true ∧ x.signer 1 = true ∧ (x.acct 0).owner = x.pid ∧
     (x.acct 0).data.size = InsReceipt.size.toNat ∧ (recOf c (x.key 0)).magic = MAGIC_INS_RECPT ∧
-    (recOf c (x.key 0)).owner = x.key 1 ∧ (recOf c (x.key 0)).shares = 0
+    (recOf c (x.key 0)).owner = x.key 1 ∧ (recOf c (x.key 0)).shares = 0 ∧ (x.acct 0).lamports ≠ 0
 
 /-- **Insurance Op 3** `CloseReceipt`. -/
 theorem insClose_exitStep :
-    ExitStepIff insDispatch 3 (fun _ : Fin 2 => .distinct) (fun _ _ _ => True) (fun x _ c => InsCloseEnabled x c) none
-      (fun x s c => (closeAction.model (reIdx closePos x) 0).commit s c) := by
+    ExitStepIff insDispatch 3 (fun _ : Fin 2 => .distinct) (fun _ _ _ => True) InsCloseEnabled none
+      (fun x s c => (insCloseEff x s).commit s c) := by
   refine exitStep_of_queue _ _ _ _ _ (fun c pid ms sg ix S hLen _ hOp => ?_)
-    (fun c pid ms sg ix hB hPos hOp hLen hAl => ?_) (fun c pid ms sg ix hB hPos hOp short => ?_)
-  · match ms, hLen, S with
-    | r :: o :: rest, hLen, S =>
-      intro x _
-      let q : QueueShape := ⟨r.isWritable, o.isWritable, rest, false, false⟩
-      have hIn : reIdx closePos x = closeInput c pid r.key o.key sg ix q := by
-        have h : closeIndex q = fun i => prefixIndex 2 hLen (closePos i) := funext fun i => by
-            cases i
-            all_goals rfl
-        unfold closeInput
-        rw [h]
-        rfl
-      have out := close_refines (receipt := r.key) (owner := o.key) (q := q) S hOp
-      rw [hIn]
-      refine of_outcome out ((close_enabled S).trans ?_)
-      exact ⟨fun ⟨a, b, d, e, f, g, h⟩ => ⟨a, b, d, e, f, decide_eq_true g, h⟩,
-        fun ⟨a, b, d, e, f, g, h⟩ => ⟨a, b, d, e, f, of_decide_eq_true g, h⟩⟩
-  · have op := StrictInput.opcode hB hOp (by decide) pid STACK_MEM_HI
-    rw [show InsuranceModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      handleCloseReceipt ACC_MEM_LO (serializeTx c ms sg ix pid) from dispatch_eq_of_opcode op]
-    unfold handleCloseReceipt
-    exact succeeded_false_of_parse (parseStrict2_alias hB hLen hAl _)
-  · have op := StrictInput.opcode hB hOp (by decide) pid STACK_MEM_HI
-    rw [show InsuranceModule.dispatch ACC_MEM_LO (serializeTx c ms sg ix pid) =
-      handleCloseReceipt ACC_MEM_LO (serializeTx c ms sg ix pid) from dispatch_eq_of_opcode op]
-    unfold handleCloseReceipt
-    exact succeeded_false_of_parse (parseStrict2_short hB short _ rfl)
+    (fun c pid ms sg ix hB hPos hOp hLen hAl => insQueue_reject hB (.inl ⟨hOp, rfl⟩) (.inr hAl))
+    (fun c pid ms sg ix hB hPos hOp short => insQueue_reject hB (.inl ⟨hOp, rfl⟩) (.inl short))
+  match ms, hLen, S with
+  | r :: o :: rest, hLen, S =>
+    intro x _
+    let q : QueueShape := ⟨r.isWritable, o.isWritable, rest, false, false⟩
+    have out := close_refines (receipt := r.key) (owner := o.key) (q := q) S hOp
+    have on := close_enabled (receipt := r.key) (owner := o.key) (q := q) (pid := pid) S.bounds
+    refine of_outcome out (on.trans ?_)
+    have alone : q.extra = [] ↔ (cancelMetas r.key o.key q).length = 2 := by simp [cancelMetas, q]
+    exact ⟨fun ⟨z, a, b, d, e, f, g, h⟩ => ⟨alone.mp z, a, b, d, e, f, decide_eq_true g, h⟩,
+      fun ⟨z, a, b, d, e, f, g, h⟩ => ⟨alone.mpr z, a, b, d, e, f, of_decide_eq_true g, h⟩⟩
 
 /-- What Op 4 does: `RequestWithdraw` with exactly the accounts that it names. -/
 abbrev insReqEff (x : Query.Inputs (Fin 4)) (s : Scope) (c : Chain) : Contract :=
@@ -221,8 +213,8 @@ theorem insRequest_exitStep :
     ExitStepIff insDispatch 4 (fun _ : Fin 4 => .distinct) (fun _ _ _ => True) InsRequestEnabled none
       (fun x s c => (insReqEff x s c).commit s c) := by
   refine exitStep_of_queue _ _ _ _ _ (fun c pid ms sg ix S hLen _ hOp => ?_)
-    (fun c pid ms sg ix hB hPos hOp hLen hAl => insQueue_reject hB (.inr ⟨hOp, rfl⟩) (.inr hAl))
-    (fun c pid ms sg ix hB hPos hOp short => insQueue_reject hB (.inr ⟨hOp, rfl⟩) (.inl short))
+    (fun c pid ms sg ix hB hPos hOp hLen hAl => insQueue_reject hB (.inr (.inr ⟨hOp, rfl⟩)) (.inr hAl))
+    (fun c pid ms sg ix hB hPos hOp short => insQueue_reject hB (.inr (.inr ⟨hOp, rfl⟩)) (.inl short))
   intro x _
   have out := Contract.refines (prog := InsuranceModule.dispatch) (ix := ix)
     (request_record S hLen hOp (sp := STACK_MEM_HI) (S.room (by decide)) (by decide)).valid
