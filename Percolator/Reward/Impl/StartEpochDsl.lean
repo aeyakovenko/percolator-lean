@@ -5,7 +5,8 @@ import LeanSVM.Verify.DslWritesExt
 import LeanSVM.Verify.DslArith
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DslGenericEntry
-import Percolator.Reward.Impl.Layout
+import Percolator.Reward.Records
+import LeanSVM.Verify.DispatchRows
 
 /-!
 # Percolator.Reward.Impl.StartEpochDsl
@@ -57,7 +58,7 @@ open Start LeanSVM.Verify.Query in
       let magic ← tag market MktOff.magic
       let sameDex ← same (.field market MktOff.dex) (.account dex)
       let id ← word market MktOff.marketId
-      let mine ← word config RewOff.marketId
+      let mine ← word config Rec.Reward.marketIdOff
       let recipient ← same (.field market MktOff.rewardRecipient) (.account authority)
       return magic == MAGIC_MARKET && sameDex && id == mine && recipient)
     (return false)
@@ -67,21 +68,21 @@ open Start LeanSVM.Verify.Query in
 
 open Start LeanSVM.Verify.Query in
 @[inline] def startRead : Query (Fin 10) 1 StartRead := do
-  check ((← word config RewOff.activeQuote) == 0) RErr.epochActive
-  check (← same (.account core) (.field config RewOff.percProg)) RErr.progMismatch
-  check (← same (.account dex) (.field config RewOff.dex)) RErr.dexMismatch
-  check (← same (.account market) (.field config RewOff.market)) RErr.mktMismatch
-  check (← same (.account quoteMint) (.field config RewOff.quoteMint)) RErr.mintMismatch
-  check (← same (.account quoteVault) (.field config RewOff.quoteVault)) RErr.vaultMismatch
+  check ((← word config Rec.Reward.activeQuoteOff) == 0) RErr.epochActive
+  check (← same (.account core) (.field config Rec.Reward.percProgOff)) RErr.progMismatch
+  check (← same (.account dex) (.field config Rec.Reward.dexOff)) RErr.dexMismatch
+  check (← same (.account market) (.field config Rec.Reward.marketOff)) RErr.mktMismatch
+  check (← same (.account quoteMint) (.field config Rec.Reward.quoteMintOff)) RErr.mintMismatch
+  check (← same (.account quoteVault) (.field config Rec.Reward.quoteVaultOff)) RErr.vaultMismatch
   check (LeanSVM.Verify.DslArith.pubkeyEq4 (← readKey token) splTokenProgId) PErr.invalidTokenProg
   check (← same (.field quoteVault 32) (.account authority)) RErr.recipientBad
   let m ← marketRead
   return { claim := m.accrued, over := m.over
-           rollover := ← word config RewOff.rolloverQuote
-           minBatch := ← word config RewOff.minBatchQuote
-           rate := ← word config RewOff.reserveRateE6
-           slots := ← word config RewOff.epochSlots
-           previous := ← word config RewOff.activeEpochId
+           rollover := ← word config Rec.Reward.rolloverOff
+           minBatch := ← word config Rec.Reward.minBatchOff
+           rate := ← word config Rec.Reward.rateOff
+           slots := ← word config Rec.Reward.epochSlotsOff
+           previous := ← word config Rec.Reward.activeEpochIdOff
            configKey := ← readKey config
            epochKey := ← readKey epoch }
 
@@ -102,15 +103,15 @@ open LeanSVM.Verify.Query in
   return { pot, rest := total - pot, virtBids, epochId, endSlot }
 
 @[inline] def startConfigWrites (a : StartRead) (b : StartPlan) : Writes :=
-  .putPubkey RewOff.activeEpochAcc a.epochKey <| .put RewOff.activeEpochId b.epochId <|
-  .put RewOff.activeQuote b.pot <| .put RewOff.rolloverQuote b.rest .nil
+  .putPubkey Rec.Reward.activeEpochAccOff a.epochKey <| .put Rec.Reward.activeEpochIdOff b.epochId <|
+  .put Rec.Reward.activeQuoteOff b.pot <| .put Rec.Reward.rolloverOff b.rest .nil
 
 /-- The epoch record, written whole: every word of its 112 bytes. -/
 @[inline] def startEpochWrites (a : StartRead) (slot : UInt64) (b : StartPlan) : Writes :=
-  .put EpochOff.magic MAGIC_EPOCH.toUInt64 <| .putPubkey EpochOff.cfg a.configKey <|
-  .put EpochOff.epochId b.epochId <| .put EpochOff.quotePot b.pot <| .put EpochOff.virtBids b.virtBids <|
-  .put EpochOff.totalBids 0 <| .put EpochOff.quotePaid 0 <| .put EpochOff.startSlot slot <|
-  .put EpochOff.endSlot b.endSlot <| .put EpochOff.claimedQuote 0 <| .put EpochOff.claimedBids 0 .nil
+  .put 0 MAGIC_EPOCH.toUInt64 <| .putPubkey Rec.Epoch.cfgOff a.configKey <|
+  .put Rec.Epoch.epochIdOff b.epochId <| .put Rec.Epoch.potOff b.pot <| .put Rec.Epoch.virtBidsOff b.virtBids <|
+  .put Rec.Epoch.totalBidsOff 0 <| .put Rec.Epoch.quotePaidOff 0 <| .put Rec.Epoch.startSlotOff slot <|
+  .put Rec.Epoch.endSlotOff b.endSlot <| .put Rec.Epoch.claimedQuoteOff 0 <| .put Rec.Epoch.claimedBidsOff 0 .nil
 
 /-- The reward authority `["rewm", config]`, at the bump the config stores. It owns the quote vault. -/
 def startAuthority : PdaCheck (Fin 10) :=
@@ -119,7 +120,7 @@ def startAuthority : PdaCheck (Fin 10) :=
 open Start in
 /-- `ClaimReward(claim)` on the config's core program, signed by the reward authority. -/
 @[inline] def claimCall : BoundCpiSpecExt (Fin 10) StartRead StartPlan :=
-  .unsigned (.field config RewOff.percProg) core 544 16
+  .unsigned (.field config Rec.Reward.percProgOff) core 544 16
     (fun a _ _ => IxBytes.u8 IxOp.claimReward (IxBytes.u64 a.claim IxBytes.nil))
     (fun _ _ _ => BoundEntries.cons dex true false <| BoundEntries.cons market true false <|
       BoundEntries.cons authority false true <| BoundEntries.cons quoteMint false false <|
@@ -131,10 +132,10 @@ open Start in
 @[inline] def startEpoch (_now : UInt64) : VerifiedHandlerN 2 (Fin 10) 1 StartRead StartPlan where
   targets := fun i => if i = 0 then config else epoch
   specs := [
-    (config, { writable := true, owner := .program, minSize := RewOff.size, exactSize := some RewOff.size,
-               tag := some (RewOff.magic, MAGIC_REWARD), errTag := PErr.invalidMagic }),
-    (epoch, { writable := true, owner := .program, minSize := EpochOff.size, exactSize := some EpochOff.size,
-              tag := some (EpochOff.magic, 0), errTag := Err.accountAlreadyInitialized }),
+    (config, { writable := true, owner := .program, minSize := Rec.Reward.size, exactSize := some Rec.Reward.size,
+               tag := some (0, MAGIC_REWARD), errTag := PErr.invalidMagic }),
+    (epoch, { writable := true, owner := .program, minSize := Rec.Epoch.size, exactSize := some Rec.Epoch.size,
+              tag := some (0, 0), errTag := Err.accountAlreadyInitialized }),
     (quoteVault, { writable := true, owner := .account token, minSize := 165 })]
   distinct := [(config, epoch)]
   errAlias := PErr.aliasedAccounts
@@ -145,7 +146,10 @@ open Start in
 
 /-- `startEpoch`, then `claimCall` signed for the reward authority, if the market owes something. -/
 def handleStartEpoch (input : Ptr) : SolanaM Unit := do
-  unroll_entry (LeanSVM.Verify.Handler.signedEntry (startAuthority.storedBump Start.config RewOff.pdaBump) startEpoch
-    claimCall (fun a _ _ => a.claim != 0) PErr.aliasedAccounts (input := input))
+  unroll_entry (LeanSVM.Verify.Handler.signedEntry (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff)
+    startEpoch claimCall (fun a _ _ => a.claim != 0) PErr.aliasedAccounts (input := input))
+
+/-- Op 1 takes exactly its ten accounts. -/
+def startEpochEntry : Ptr → SolanaM Unit := LeanSVM.Verify.CheckedDispatch.exactly Start.count handleStartEpoch
 
 end Percolator.Reward.Handlers

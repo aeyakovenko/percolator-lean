@@ -5,6 +5,7 @@ import Percolator.Reward.Proofs.StartEpochChecks
 import LeanSVM.Verify.TransactionHandler
 import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.TransactionHandlerSigned
+import LeanSVM.Verify.PromiseHandler
 
 /-!
 # Percolator.Reward.Proofs.StartEpochRun
@@ -25,11 +26,11 @@ open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Re
 theorem start_safe (now : UInt64) : (startEpoch now).toUpdateN.Safe := by
   refine (startEpoch now).safe
     (tSpecs := fun i => if i = 0 then
-      { writable := true, owner := .program, minSize := RewOff.size, exactSize := some RewOff.size,
-        tag := some (RewOff.magic, MAGIC_REWARD), errTag := PErr.invalidMagic }
+      { writable := true, owner := .program, minSize := Rec.Reward.size, exactSize := some Rec.Reward.size,
+        tag := some (0, MAGIC_REWARD), errTag := PErr.invalidMagic }
     else
-      { writable := true, owner := .program, minSize := EpochOff.size, exactSize := some EpochOff.size,
-        tag := some (EpochOff.magic, 0), errTag := Err.accountAlreadyInitialized })
+      { writable := true, owner := .program, minSize := Rec.Epoch.size, exactSize := some Rec.Epoch.size,
+        tag := some (0, 0), errTag := Err.accountAlreadyInitialized })
     (fun i j ne => ?_) (fun i => ?_) (fun i => ?_) (fun i => ?_) (fun _ _ _ _ _ _ _ _ _ i => ?_)
   · match i, j, ne with
     | 0, 0, ne => exact absurd rfl ne
@@ -106,7 +107,7 @@ variable {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {
 
 /-- The instruction as `signedEntry` runs it. -/
 abbrev startEntry : Ptr → SolanaM Unit :=
-  Handler.signedEntry (startAuthority.storedBump Start.config RewOff.pdaBump) startEpoch claimCall
+  Handler.signedEntry (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff) startEpoch claimCall
     (fun a _ _ => a.claim != 0) PErr.aliasedAccounts
 
 theorem handle_eq (input : Ptr) : handleStartEpoch input = startEntry input :=
@@ -114,7 +115,7 @@ theorem handle_eq (input : Ptr) : handleStartEpoch input = startEntry input :=
 
 theorem dispatch_eq (hB : AgaveTxBounds c ms sg ix) {st : SvmState} (hSt : st.mem = (serializeTx c ms sg ix pid).mem)
     (hPos : 0 < ix.size) (hOp : byteArrayRead ix 0 = 1) :
-    dispatch ACC_MEM_LO st = handleStartEpoch ACC_MEM_LO st := by
+    dispatch ACC_MEM_LO st = startEpochEntry ACC_MEM_LO st := by
   let b := CommitCoverage.fullBundle (progId := pid) hB
   have hv : ValidSerializedInput st ACC_MEM_LO (txAccSpecs c ms sg) (UInt64.ofNat ix.size) :=
     LinkedCpiAuto.validSerializedInput_of_mem_eq (s0 := serializeTx c ms sg ix pid) hSt (hB.valid_input pid)
@@ -135,21 +136,6 @@ theorem dispatch_eq (hB : AgaveTxBounds c ms sg ix) {st : SvmState} (hSt : st.me
   rw [hTag]
   rfl
 
-/-- A successful `StartEpoch`, as a run of the dispatcher from the serialized transaction. -/
-theorem run_of_ok (d : Call) (ok : d.ok) :
-    ∃ post, d.run = .ok () post ∧ d.after = commitIx d.c d.metas d.sg post ∧ d.calls = post.cpiCalls := by
-  change Contract.succeeded d.run = true at ok
-  cases h : d.run with
-  | err e s =>
-    rw [h] at ok
-    cases ok
-  | ok u post =>
-    refine ⟨post, rfl, ?_, by simp only [Call.calls, h]⟩
-    unfold Call.after executeChainIxWithCpi
-    unfold Call.run at h
-    dsimp only
-    rw [h]
-
 /-- The accounts the handler names are those of the call. -/
 structure Keys (d : Call) (x : Query.Inputs (Fin 10)) : Prop where
   config : x.key Start.config = d.config.key
@@ -166,48 +152,50 @@ structure Keys (d : Call) (x : Query.Inputs (Fin 10)) : Prop where
 /-- What a successful `StartEpoch` saw, checked, called and wrote. -/
 structure Ran (d : Call) (x : Query.Inputs (Fin 10)) (a : StartRead) (b : StartPlan) : Prop where
   saw : Saw x d.c d.metas d.sg d.ix d.pid
+  ten : d.metas.length = Start.count
   named : Keys d x
   distinct : (List.ofFn x.key).Nodup
   apart : x.key Start.config ≠ x.key Start.epoch
-  address : (startAuthority.storedBump Start.config RewOff.pdaBump).matchesPda x = true
+  address : (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff).matchesPda x = true
   sat : ∀ q ∈ (startEpoch d.c.slot).specs, q.2.Sat x q.1
   read : Checked x a
   priced : Priced a.rollover a.claim a.minBatch a.rate d.c.slot a.slots a.previous a.over b
   called : Handler.Called x (if a.claim != 0 then some claimCall else none) a d.c.slot b d.calls
-  wrote : WroteBut d.c d.after d.pid [(x.key Start.config, (startConfigWrites a b).words),
+  wrote : WroteBut d.c d.committed d.pid [(x.key Start.config, (startConfigWrites a b).words),
     (x.key Start.epoch, (startEpochWrites a d.c.slot b).words)]
     (Handler.passedTo x (if a.claim != 0 then some claimCall else none) a d.c.slot b)
 
 theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
-  obtain ⟨post, run, after, calls⟩ := run_of_ok d ok
-  have hSt : (serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi).mem =
-    (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
-  unfold Call.run at run
-  rw [dispatch_eq d.fits hSt d.isStart.1 d.isStart.2, handle_eq] at run
-  have prefixed := VerifiedHandler2.prefixTrailing_of_ok PErr.aliasedAccounts d.fits hSt (by decide : 10 < 2 ^ 64)
-    (by
-      unfold startEntry Handler.signedEntry at run
-      exact run)
-  obtain ⟨_, apart⟩ := prefixed
-  have called : RanCalling startEntry d.c d.metas d.sg d.ix d.pid d.after post.cpiCalls :=
-    ⟨serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.rules,
-      unlinked_nil, run, after, rfl⟩
+  have routed : RanCalling startEpochEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
+    obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
+      recorded⟩ := d.ran ok
+    rw [dispatch_eq d.fits same d.opcode.1 d.opcode.2] at run
+    exact ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
+      recorded⟩
+  obtain ⟨ten, inner⟩ := RanCalling.exactly d.fits routed (by decide)
+  have called : RanCalling startEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
+    rw [← show handleStartEpoch = startEntry from funext handle_eq]
+    exact inner
+  have apart : StrictInput.Prefix 10 d.c d.metas d.sg d.ix d.pid := by
+    obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, run, _, _⟩ := called
+    exact (VerifiedHandler2.prefixTrailing_of_ok PErr.aliasedAccounts d.fits same (by decide : 10 < 2 ^ 64)
+      (by
+        unfold startEntry Handler.signedEntry at run
+        exact run)).2
   obtain ⟨count, a, b, saw, address, sat, read, computed, different, made, _, wrote, -⟩ :=
     Handler.ran_signed startEpoch (start_safe _) (start_bounded _) claim_sized d.fits called
   have keys := saw.keys
-  have named : Keys d (Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 10 count) 10) := by
-    have each := keys
-    simp only [List.take_succ_cons, List.take_zero, List.map_cons, List.map_nil, List.ofFn_succ,
-      List.ofFn_zero, List.cons.injEq, and_true] at each
-    obtain ⟨config, epoch, dex, market, authority, quoteMint, dexVault, quoteVault, token, core⟩ := each
-    exact ⟨config.symm, epoch.symm, dex.symm, market.symm, authority.symm, quoteMint.symm, dexVault.symm,
-      quoteVault.symm, token.symm, core.symm⟩
-  refine ⟨_, a, b, ⟨saw, named, keys ▸ apart.unique, different 0 1 (by decide), address, sat, checked read ?_,
-    priced computed, calls ▸ made, wrote⟩⟩
+  have named : Keys d (Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 10 count) 10) :=
+    ⟨(d.key_eq saw Start.config).symm, (d.key_eq saw Start.epoch).symm, (d.key_eq saw Start.dex).symm,
+      (d.key_eq saw Start.market).symm, (d.key_eq saw Start.authority).symm, (d.key_eq saw Start.quoteMint).symm,
+      (d.key_eq saw Start.dexVault).symm, (d.key_eq saw Start.quoteVault).symm, (d.key_eq saw Start.token).symm,
+      (d.key_eq saw Start.core).symm⟩
+  refine ⟨_, a, b, ⟨saw, ten, named, keys ▸ apart.unique, different 0 1 (by decide), address, sat, checked read ?_,
+    priced computed, made, wrote⟩⟩
   rw [congrArg (fun a : ChainAcct => a.data.size) (saw.acct Start.market)]
   change (d.c.acctOrEmpty ((Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 10 count) 10).key
     Start.market)).data.size < 2 ^ 64
   rw [named.market]
-  exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (d.fits.2.1 d.market (by simp))
+  exact d.small Start.market
 
 end Percolator.Reward.Proofs.StartEpoch

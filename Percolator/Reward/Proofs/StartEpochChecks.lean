@@ -1,7 +1,7 @@
 import LeanSVM.Verify.DslAuto
 import LeanSVM.Verify.DslArith
 import Percolator.Reward.Proofs.ScalarFacts
-import Percolator.Reward.Audit.StartEpoch
+import Percolator.Reward.Proofs.StartEpochCall
 
 /-!
 # Percolator.Reward.Proofs.StartEpochChecks
@@ -46,7 +46,7 @@ theorem market_ok {x : Query.Inputs (Fin 10)} {v : MarketRead} (h : marketRead.e
     have live : (byteArrayReadU32 (x.acct Start.market).data MktOff.magic.toNat == MAGIC_MARKET &&
         decide (byteArrayReadPubkey (x.acct Start.market).data MktOff.dex.toNat = x.key Start.dex) &&
         byteArrayReadU64 (x.acct Start.market).data MktOff.marketId.toNat ==
-          byteArrayReadU64 (x.acct Start.config).data RewOff.marketId.toNat &&
+          byteArrayReadU64 (x.acct Start.config).data Rec.Reward.marketIdOff.toNat &&
         decide (byteArrayReadPubkey (x.acct Start.market).data MktOff.rewardRecipient.toNat =
           x.key Start.authority)) = true ↔ Live x := by
       simp only [Live, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
@@ -213,7 +213,7 @@ theorem priced {a : StartRead} {slot : UInt64} {b : StartPlan} (h : (startPlan a
 
 /-- What the read of a successful run checked, and what it returned. -/
 structure Checked (x : Query.Inputs (Fin 10)) (a : StartRead) : Prop where
-  active : byteArrayReadU64 (x.acct Start.config).data RewOff.activeQuote.toNat = 0
+  active : byteArrayReadU64 (x.acct Start.config).data Rec.Reward.activeQuoteOff.toNat = 0
   core : x.key Start.core = rewPercProg (x.acct Start.config).data
   dex : x.key Start.dex = rewDex (x.acct Start.config).data
   market : x.key Start.market = rewMarket (x.acct Start.config).data

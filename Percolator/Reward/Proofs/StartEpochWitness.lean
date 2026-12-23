@@ -1,5 +1,5 @@
 import LeanSVM.Verify.WitnessAuto
-import Percolator.Reward.Proofs.StartEpochPromises
+import Percolator.Reward.Proofs.StartEpochWorks
 
 /-!
 # Percolator.Reward.Proofs.StartEpochWitness
@@ -57,16 +57,20 @@ theorem fits : AgaveTxBounds chain metas [] startIx := by
   decide +kernel
 
 def attempt : Call :=
-  { c := chain, pid := wPid, sg := [], ix := startIx, cpi := defaultCpiHandler
-    config := ⟨wConfig, true⟩, epoch := ⟨wEpoch, true⟩, dex := ⟨wDex, true⟩, market := ⟨wMarket, true⟩
-    authority := ⟨wAuthority, false⟩, quoteMint := ⟨wQuoteMint, false⟩, dexVault := ⟨wDexVault, true⟩
-    quoteVault := ⟨wQuoteVault, true⟩, token := ⟨splTokenProgId, false⟩, core := ⟨wCore, false⟩
-    rest := [], fits, isStart := by decide +kernel
-    rules := defaultCpiHandler_satisfies_cpiPolicyNested wPid }
+  { c := chain, pid := wPid, sg := [], ix := startIx, metas := metas, cpi := defaultCpiHandler, linked := []
+    returns := fun _ _ => none, enough := by decide +kernel, fits, opcode := by decide +kernel
+    policy := defaultCpiHandler_satisfies_cpiPolicyNested wPid, unlinked := unlinked_nil }
 
 /-- The epoch opens, with all of the rollover, no call, and the first epoch number. -/
 theorem opens : attempt.ok ∧ attempt.claim = 0 ∧ attempt.over ∧ attempt.pot = 500 ∧ attempt.virtBids = 500 := by
-  unfold Call.ok
-  decide +kernel
+  have run : Contract.succeeded (Percolator.Reward.Handlers.dispatch ACC_MEM_LO attempt.start) = true := by
+    decide +kernel
+  refine ⟨?_, by decide +kernel⟩
+  change ∃ post, Percolator.Reward.Handlers.dispatch ACC_MEM_LO attempt.start = .ok () post
+  cases result : Percolator.Reward.Handlers.dispatch ACC_MEM_LO attempt.start with
+  | ok u post => exact ⟨post, rfl⟩
+  | err e post =>
+    rw [result] at run
+    cases run
 
 end Percolator.Reward.Proofs.StartEpoch

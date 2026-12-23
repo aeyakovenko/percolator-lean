@@ -182,7 +182,8 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b c₁, Ran d x a b c₁ := by
     exact ⟨h0.symm, h1.symm, h2.symm, h3.symm, h4.symm, h5.symm, h6.symm, h7.symm, h8.symm⟩
   dsimp only at done
   rw [← calls] at done
-  refine ⟨_, a, b, c₁, ⟨saw, named, keys ▸ apart.unique, sat, checked read, priced (slot := d.c.slot) computed, ?_, ?_, ?_,
+  refine ⟨_, a, b, c₁, ⟨saw, named, keys ▸ apart.unique, sat, checked read, priced (slot := d.c.slot) computed, ?_,
+    ?_, ?_,
     ?_⟩⟩
   · intro some_
     rw [ite_eq_left some_] at done

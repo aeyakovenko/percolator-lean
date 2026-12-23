@@ -1,7 +1,8 @@
 import Percolator.Reward.Impl.Module
-import Percolator.Reward.Audit.Records
-import LeanSVM.Verify.TransactionStepCpi
+import Percolator.Reward.Records
+import Percolator.Core.Records
 import LeanSVM.Verify.TransactionHandlerCall
+import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.DslPdaQueryCore
 
 /-!
@@ -12,100 +13,99 @@ slot. The pot is what was rolled over plus what the market has accrued for this 
 from Percolator with one call. That number is booked from the call's own data, so these sentences rest on two things:
 the quote token is SPL Token, and the config's core program is Percolator, whose `ClaimReward` moves exactly the amount.
 The blank record of this program that the caller passes becomes the epoch.
+Accounts, exactly these: config, blank epoch, dex, market, reward authority, quote mint, dex vault, quote vault, token
+program, core program. Data: `[1]`. A refused call changes nothing: the runtime ensures it.
+
+There is one predicate `Allowed`: every successful call meets it (1), and a call that meets it succeeds if the
+instruction grants what the claim writes and the core program accepts the claim (2). Then what the call does.
 -/
 namespace Percolator.Reward.Audit.StartEpoch
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
+open Percolator Percolator.RewardModule Percolator.Reward.Handlers
 
-/-- One `StartEpoch`: an instruction of this program with its opcode, and what the chain holds. -/
-structure Call where
-  c : Chain
-  pid : Pubkey
-  sg : List Pubkey
-  ix : ByteArray
-  cpi : VerifyCpiHandler
-  config : TxAccMeta
-  epoch : TxAccMeta
-  dex : TxAccMeta
-  market : TxAccMeta
-  authority : TxAccMeta
-  quoteMint : TxAccMeta
-  dexVault : TxAccMeta
-  quoteVault : TxAccMeta
-  token : TxAccMeta
-  core : TxAccMeta
-  rest : List TxAccMeta
-  fits : AgaveTxBounds c
-    (config :: epoch :: dex :: market :: authority :: quoteMint :: dexVault :: quoteVault :: token :: core ::
-      rest) sg ix
-  isStart : 0 < ix.size ∧ byteArrayRead ix 0 = 1
-  rules : CpiPolicyNested pid cpi
+svm_call Call accounts Start entry dispatch opcode 1 records config : Rec.Reward, epoch : Rec.Epoch,
+  market : Percolator.Core.Rec.Market
 
-namespace Call
-variable (d : Call)
-def metas : List TxAccMeta :=
-  d.config :: d.epoch :: d.dex :: d.market :: d.authority :: d.quoteMint :: d.dexVault :: d.quoteVault :: d.token ::
-    d.core :: d.rest
-def run : SvmStep Unit := Handlers.dispatch ACC_MEM_LO (serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi)
-def ok : Prop := LeanSVM.Verify.HandlerContract.Contract.succeeded d.run = true
-def after : Chain := executeChainIxWithCpi d.c d.pid Handlers.dispatch d.metas d.sg d.ix d.cpi
-/-- The calls that a successful run made. -/
-def calls : List CpiCall := match d.run with
-  | .ok _ s => s.cpiCalls
-  | .err _ _ => []
-def cfgData (c : Chain) : ByteArray := (c.acctOrEmpty d.config.key).data
-def epochData (c : Chain) : ByteArray := (c.acctOrEmpty d.epoch.key).data
-def marketData : ByteArray := (d.c.acctOrEmpty d.market.key).data
 /-- The market is still this reward's: the core program's, of this DEX and market id, paying this reward. -/
-def live : Prop := (d.c.acctOrEmpty d.market.key).owner = d.core.key ∧ d.marketData.size = MktOff.size.toNat ∧
-  byteArrayReadU32 d.marketData MktOff.magic.toNat = MAGIC_MARKET ∧
-  byteArrayReadPubkey d.marketData MktOff.dex.toNat = d.dex.key ∧
-  byteArrayReadU64 d.marketData MktOff.marketId.toNat = rewMarketId (d.cfgData d.c) ∧
-  byteArrayReadPubkey d.marketData MktOff.rewardRecipient.toNat = d.authority.key
-instance : Decidable d.live := by
-  unfold live
+def Call.live (d : Call) : Prop :=
+  let m := d.market.before
+  d.market.old.owner = d.core.key ∧ d.market.old.data.size = Percolator.Core.Rec.Market.size.toNat ∧
+  byteArrayReadU32 d.market.old.data 0 = Percolator.Core.Rec.Market.marker ∧ m.dex = d.dex.key ∧
+  m.marketId = d.config.before.marketId ∧ m.rewardRecipient = d.authority.key
+instance (d : Call) : Decidable d.live := by
+  unfold Call.live
   infer_instance
 /-- What is claimed now: all the market has accrued for this reward. -/
-def claim : UInt64 := if d.live then byteArrayReadU64 d.marketData MktOff.rewardAccrued.toNat else 0
+def Call.claim (d : Call) : UInt64 := if d.live then d.market.before.rewardAccrued else 0
 /-- Nothing more will accrue: the market is resolved, or is no longer this reward's. -/
-def over : Prop := ¬ d.live ∨ byteArrayRead d.marketData MktOff.status.toNat = STATUS_RESOLVED
-instance : Decidable d.over := by
-  unfold over
+def Call.over (d : Call) : Prop := ¬ d.live ∨ d.market.before.status = STATUS_RESOLVED
+instance (d : Call) : Decidable d.over := by
+  unfold Call.over
   infer_instance
-def total : Nat := (rewRollover (d.cfgData d.c)).toNat + d.claim.toNat
+def Call.total (d : Call) : Nat := d.config.before.rollover.toNat + d.claim.toNat
 /-- A small last pot, which the first bid takes whole. -/
-def dust : Prop := d.over ∧ (d.total < (rewMinBatch (d.cfgData d.c)).toNat ∨ d.total = 1)
-instance : Decidable d.dust := by
-  unfold dust
+def Call.dust (d : Call) : Prop := d.over ∧ (d.total < d.config.before.minBatch.toNat ∨ d.total = 1)
+instance (d : Call) : Decidable d.dust := by
+  unfold Call.dust
   infer_instance
 /-- The largest pot whose reserve bid stays within `MAX_VIRT_BIDS`. Below a rate of 250000 every pot does. -/
-def pot : Nat :=
-  let rate := (rewRate (d.cfgData d.c)).toNat
+def Call.pot (d : Call) : Nat :=
+  let rate := d.config.before.rate.toNat
   if d.dust ∨ rate < 250000 then d.total else min d.total (MAX_VIRT_BIDS.toNat * 1000000 / rate)
 /-- The reserve bid, which keeps the whole pot from going to a tiny bid. -/
-def virtBids : Nat := if d.dust then 0 else (d.pot * (rewRate (d.cfgData d.c)).toNat + 999999) / 1000000
-end Call
+def Call.virtBids (d : Call) : Nat :=
+  if d.dust then 0 else (d.pot * d.config.before.rate.toNat + 999999) / 1000000
 
-/-- Bytes of the config that `StartEpoch` may change: the current epoch, its number, its pot and the rollover. -/
-def cfgBytes (i : Nat) : Prop :=
-  (RewOff.activeEpochAcc.toNat ≤ i ∧ i < RewOff.activeEpochAcc.toNat + 32) ∨
-  (RewOff.activeEpochId.toNat ≤ i ∧ i < RewOff.rolloverQuote.toNat + 8 ∧
-    ¬ (RewOff.pendingClaims.toNat ≤ i ∧ i < RewOff.pendingClaims.toNat + 8))
+/-! ### When it works -/
 
-/-- 1. A new epoch is opened only for a reward with none running, in a blank record of this program, and only with the
-    reward's own DEX, market, quote mint, quote vault and core program, and SPL Token. -/
-def OnlyTheRewardsAccounts : Prop := ∀ d : Call, d.ok →
-  let cfg := d.cfgData d.c
-  (d.c.acctOrEmpty d.config.key).owner = d.pid ∧ cfg.size = RewOff.size.toNat ∧ rewMagic cfg = MAGIC_REWARD ∧
-  rewActiveQuote cfg = 0 ∧ d.epoch.key ≠ d.config.key ∧
-  (d.c.acctOrEmpty d.epoch.key).owner = d.pid ∧ (d.epochData d.c).size = EpochOff.size.toNat ∧
-  epMagic (d.epochData d.c) = 0 ∧
-  d.core.key = rewPercProg cfg ∧ d.dex.key = rewDex cfg ∧ d.market.key = rewMarket cfg ∧
-  d.quoteMint.key = rewQuoteMint cfg ∧ d.quoteVault.key = rewQuoteVault cfg ∧ d.token.key = splTokenProgId ∧
-  (d.c.acctOrEmpty d.quoteVault.key).owner = splTokenProgId ∧
-  (d.c.acctOrEmpty d.quoteVault.key).splOwner = d.authority.key
+/-- What the program asks of a `StartEpoch`: a reward with no epoch running, a blank record of this program, and only
+    the reward's own accounts. -/
+structure Call.Allowed (d : Call) : Prop where
+  count : d.metas.length = Start.count
+  distinct : d.Distinct
+  writable : d.config.writable ∧ d.epoch.writable ∧ d.quoteVault.writable
+  config : IsRecord d.config.old d.pid Rec.Reward.size Rec.Reward.marker ∧ d.config.before.activeQuote = 0
+  blank : IsRecord d.epoch.old d.pid Rec.Epoch.size 0
+  accounts : d.core.key = d.config.before.percProg ∧ d.dex.key = d.config.before.dex ∧
+    d.market.key = d.config.before.market ∧ d.quoteMint.key = d.config.before.quoteMint ∧
+    d.quoteVault.key = d.config.before.quoteVault ∧ d.token.key = splTokenProgId
+  vault : d.quoteVault.old.lamports ≠ 0 ∧ d.quoteVault.old.owner = splTokenProgId ∧
+    165 ≤ d.quoteVault.old.data.size ∧ d.quoteVault.old.splOwner = d.authority.key
+  /-- `["rewm", config]` at the bump the config stores. -/
+  authority : LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩,
+    ⟨⟨pubkeyToBytes d.config.key⟩⟩, ⟨⟨[d.config.before.pdaBump]⟩⟩] d.pid d.authority.key = true
+  /-- The sum fits, is not empty and is a batch (or nothing more will come); the pot is not empty, and the quotient
+      for its reserve bid fits in 64 bits. -/
+  pot : d.total < 2 ^ 64 ∧ 0 < d.total ∧ (d.config.before.minBatch.toNat ≤ d.total ∨ d.over) ∧ 0 < d.pot ∧
+    d.pot * d.config.before.rate.toNat / 1000000 < 2 ^ 64
+  room : d.c.slot.toNat + d.config.before.epochSlots.toNat < 2 ^ 64 ∧
+    d.config.before.activeEpochId.toNat + 1 < 2 ^ 64
 
-/-- 2. If the market has accrued something for this reward, the instruction makes exactly one call: the core program's
+/-- The instruction grants what the claim writes: the DEX, the market and the two vaults, none of them a program. -/
+def Call.Grants (d : Call) : Prop := d.claim ≠ 0 →
+  d.dex.writable ∧ d.market.writable ∧ d.dexVault.writable ∧ d.quoteVault.writable ∧
+  d.dex.old.executable = false ∧ d.market.old.executable = false ∧ d.dexVault.old.executable = false ∧
+  d.quoteVault.old.executable = false
+
+/-- The core program accepts the claim, whatever the config and the epoch hold by then. This is a sentence about Core,
+    about its Op 21 `ClaimReward` with this reward's authority as receiver: it is assumed here, not proved. -/
+def Call.CoreAccepts (d : Call) : Prop := d.claim ≠ 0 → ∀ c₁ : Chain,
+  (∀ k, k ≠ d.config.key → k ≠ d.epoch.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k) →
+  Accepts d.cpi d.core.key (IxOp.claimReward :: u64ToLeBytes d.claim)
+    [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
+      (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
+      (d.token.key, false, false)] c₁
+
+/-- 1. Nothing else succeeds, also not with fewer or more than ten accounts. -/
+def OnlyIf : Prop := (∀ d : Call, d.ok → d.Allowed) ∧ Call.ExactlyThisManyAccounts
+
+/-- 2. An allowed `StartEpoch` succeeds, if the instruction grants what the claim writes and the core program accepts
+    the claim. -/
+def Works : Prop := ∀ d : Call, d.Allowed → d.Grants → d.CoreAccepts → d.ok
+
+/-! ### What it does -/
+
+/-- 3. If the market has accrued something for this reward, the instruction makes exactly one call: the core program's
     `ClaimReward` for all of it, from the DEX vault into the quote vault, signed by the reward authority. Otherwise it
     makes no call. -/
 def ClaimsWhatAccrued : Prop := ∀ d : Call, d.ok →
@@ -116,88 +116,34 @@ def ClaimsWhatAccrued : Prop := ∀ d : Call, d.ok →
       (d.token.key, false, false)]
     (IxOp.claimReward :: u64ToLeBytes d.claim)
 
-/-- 3. The pot is what was rolled over plus what was claimed, and is not empty. It is enough for a batch, or nothing
-    more will come. All of it is in the new epoch or rolls over again, and only the part above the price cap rolls
-    over. -/
+/-- 4. All of what was rolled over and claimed is in the new epoch or rolls over again. -/
 def PotIsConserved : Prop := ∀ d : Call, d.ok →
-  0 < d.total ∧ ((rewMinBatch (d.cfgData d.c)).toNat ≤ d.total ∨ d.over) ∧ 0 < d.pot ∧
-  (rewActiveQuote (d.cfgData d.after)).toNat = d.pot ∧
-  (rewRollover (d.cfgData d.after)).toNat + d.pot = d.total
+  d.config.after.activeQuote.toNat = d.pot ∧ d.config.after.rollover.toNat + d.pot = d.total
 
-/-- 4. The record becomes the new epoch, all 112 bytes of it: of this reward, the next number, open from this slot
-    for the reward's number of slots, with the pot, the reserve bid and no bids. The reward names it as current. -/
+/-- 5. The blank record becomes the next epoch: of this reward, open from this slot for the reward's number of slots,
+    with the pot, the reserve bid and no bids. -/
 def OpensTheNextEpoch : Prop := ∀ d : Call, d.ok →
-  let e := d.epochData d.after
-  let cfg := d.cfgData d.c
-  e.size = EpochOff.size.toNat ∧ epMagic e = MAGIC_EPOCH ∧ (∀ i, 4 ≤ i → i < 8 → byteArrayRead e i = 0) ∧
-  epCfg e = d.config.key ∧ (epEpochId e).toNat = (rewActiveEpochId cfg).toNat + 1 ∧
-  (epQuotePot e).toNat = d.pot ∧ (epVirtBids e).toNat = d.virtBids ∧ d.virtBids ≤ MAX_VIRT_BIDS.toNat ∧
-  epTotalBids e = 0 ∧ epQuotePaid e = 0 ∧ epStartSlot e = d.c.slot ∧
-  (epEndSlot e).toNat = d.c.slot.toNat + (rewEpochSlots cfg).toNat ∧ epClaimedQuote e = 0 ∧ epClaimedBids e = 0 ∧
-  rewActiveEpochAcc (d.cfgData d.after) = d.epoch.key ∧ rewActiveEpochId (d.cfgData d.after) = epEpochId e
+  d.epoch.after = {
+    cfg := d.config.key, settled := 0, reserved := 0, reserved2 := 0,
+    epochId := d.config.before.activeEpochId + 1, pot := UInt64.ofNat d.pot, virtBids := UInt64.ofNat d.virtBids,
+    totalBids := 0, quotePaid := 0, startSlot := d.c.slot, endSlot := d.c.slot + d.config.before.epochSlots,
+    claimedQuote := 0, claimedBids := 0 } ∧
+  IsRecord d.epoch.new d.pid Rec.Epoch.size Rec.Epoch.marker
 
-/-- 5. Of the config only the current epoch, its number and pot and the rollover change. The config and the epoch keep
-    their lamports, owner and size. No account changes other than the config, the new epoch and, when something is
-    claimed, the accounts that the call may write: what it does to them is Percolator's promise. -/
+/-- 6. In the config only the current epoch, its number and pot and the rollover change. No account changes other than
+    the config, the new epoch and, when something is claimed, the accounts that the call may write: what it does to
+    them is Percolator's promise. -/
 def NothingElseChanges : Prop := ∀ d : Call, d.ok →
-  (∀ i, ¬ cfgBytes i → byteArrayRead (d.cfgData d.after) i = byteArrayRead (d.cfgData d.c) i) ∧
-  d.after.acctOrEmpty d.config.key = { d.c.acctOrEmpty d.config.key with data := d.cfgData d.after } ∧
-  d.after.acctOrEmpty d.epoch.key = { d.c.acctOrEmpty d.epoch.key with data := d.epochData d.after } ∧
-  (d.cfgData d.after).size = (d.cfgData d.c).size ∧ (d.epochData d.after).size = (d.epochData d.c).size ∧
-  ∀ k, k ≠ d.config.key → k ≠ d.epoch.key →
-    (d.claim ≠ 0 → k ∉ [d.dex.key, d.market.key, d.dexVault.key, d.quoteVault.key]) →
-    d.after.acctOrEmpty k = d.c.acctOrEmpty k
-
-/-- 6. A refused `StartEpoch` changes nothing. -/
-def RefusalChangesNothing : Prop := ∀ d : Call, ¬ d.ok → d.after.accts = d.c.accts
-
-/-- What the program asks of a `StartEpoch`. -/
-structure Allowed (d : Call) : Prop where
-  distinct : ((d.metas.take 10).map TxAccMeta.key).Nodup
-  writable : ∀ k ∈ [d.config.key, d.epoch.key, d.quoteVault.key], metaIsWritable d.metas k = true
-  funded : ∀ k ∈ [d.config.key, d.epoch.key, d.quoteVault.key], (d.c.acctOrEmpty k).lamports ≠ 0
-  config : (d.c.acctOrEmpty d.config.key).owner = d.pid ∧ (d.cfgData d.c).size = RewOff.size.toNat ∧
-    rewMagic (d.cfgData d.c) = MAGIC_REWARD ∧ rewActiveQuote (d.cfgData d.c) = 0
-  blank : (d.c.acctOrEmpty d.epoch.key).owner = d.pid ∧ (d.epochData d.c).size = EpochOff.size.toNat ∧
-    epMagic (d.epochData d.c) = 0
-  accounts : d.core.key = rewPercProg (d.cfgData d.c) ∧ d.dex.key = rewDex (d.cfgData d.c) ∧
-    d.market.key = rewMarket (d.cfgData d.c) ∧ d.quoteMint.key = rewQuoteMint (d.cfgData d.c) ∧
-    d.quoteVault.key = rewQuoteVault (d.cfgData d.c) ∧ d.token.key = splTokenProgId
-  vault : (d.c.acctOrEmpty d.quoteVault.key).owner = splTokenProgId ∧
-    165 ≤ (d.c.acctOrEmpty d.quoteVault.key).data.size ∧
-    (d.c.acctOrEmpty d.quoteVault.key).splOwner = d.authority.key
-  /-- `["rewm", config]` at the bump the config stores. -/
-  authority : LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes d.config.key⟩⟩,
-    ⟨⟨[byteArrayRead (d.cfgData d.c) RewOff.pdaBump.toNat]⟩⟩] d.pid d.authority.key = true
-  /-- The sum fits, is not empty and is a batch (or nothing more will come); the pot is not empty, and the quotient
-      for its reserve bid fits in 64 bits. -/
-  pot : d.total < 2 ^ 64 ∧ 0 < d.total ∧ ((rewMinBatch (d.cfgData d.c)).toNat ≤ d.total ∨ d.over) ∧ 0 < d.pot ∧
-    d.pot * (rewRate (d.cfgData d.c)).toNat / 1000000 < 2 ^ 64
-  room : d.c.slot.toNat + (rewEpochSlots (d.cfgData d.c)).toNat < 2 ^ 64 ∧
-    (rewActiveEpochId (d.cfgData d.c)).toNat + 1 < 2 ^ 64
-
-/-- The instruction grants what the claim writes: the DEX, the market and the two vaults, none of them a program. -/
-def Grants (d : Call) : Prop := d.claim ≠ 0 → ∀ k ∈ [d.dex.key, d.market.key, d.dexVault.key, d.quoteVault.key],
-  metaIsWritable d.metas k = true ∧ (d.c.acctOrEmpty k).executable = false
-
-/-- The core program accepts the claim, whatever the config and the epoch hold by then. This is a sentence about Core,
-    about its Op 21 `ClaimReward` with this reward's authority as receiver: it is assumed here, not proved. -/
-def CoreAccepts (d : Call) : Prop := d.claim ≠ 0 → ∀ c₁ : Chain,
-  (∀ k, k ≠ d.config.key → k ≠ d.epoch.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k) →
-  Accepts d.cpi d.core.key (IxOp.claimReward :: u64ToLeBytes d.claim)
-    [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
-      (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
-      (d.token.key, false, false)] c₁
-
-/-- 7. It succeeds only if it is allowed. -/
-def OnlyWhenAllowed : Prop := ∀ d : Call, d.ok → Allowed d
-
-/-- 8. An allowed `StartEpoch` succeeds, if the instruction grants what the claim writes and the core program accepts
-    the claim. -/
-def WorksWhenAllowed : Prop := ∀ d : Call, Allowed d → Grants d → CoreAccepts d → d.ok
+  d.config.after = {
+    d.config.before with
+    activeEpochAcc := d.epoch.key, activeEpochId := d.config.before.activeEpochId + 1,
+    activeQuote := d.config.after.activeQuote, rollover := d.config.after.rollover } ∧
+  d.config.OnlyDataChanges ∧ IsRecord d.config.new d.pid Rec.Reward.size Rec.Reward.marker ∧
+  d.epoch.OnlyDataChanges ∧
+  d.OnlyChanges ([d.config.key, d.epoch.key] ++
+    if d.claim = 0 then [] else [d.dex.key, d.market.key, d.dexVault.key, d.quoteVault.key])
 
 def Promises : Prop :=
-  OnlyTheRewardsAccounts ∧ ClaimsWhatAccrued ∧ PotIsConserved ∧ OpensTheNextEpoch ∧ NothingElseChanges ∧
-  RefusalChangesNothing ∧ OnlyWhenAllowed ∧ WorksWhenAllowed
+  OnlyIf ∧ Works ∧ ClaimsWhatAccrued ∧ PotIsConserved ∧ OpensTheNextEpoch ∧ NothingElseChanges
 
 end Percolator.Reward.Audit.StartEpoch
