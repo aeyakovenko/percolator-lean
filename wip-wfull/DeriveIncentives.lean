@@ -7,9 +7,42 @@ import Percolator.Incentives.Audit.CloseCheckpoint
 import Percolator.Incentives.Audit.CloseApplied
 import Percolator.Incentives.Audit.Veto
 import Percolator.Verify.AbstractIncentivesSpecs
+import Percolator.Incentives.Proofs.Twice
+import Percolator.Incentives.Proofs.CoreRely
 /-!
 The old main theorems of `Verify/AbstractIncentivesSpecs.lean` (before 24d7cf01), stated over records and calls and
 derived from the new sentences only. Each new sentence is a hypothesis.
+-/
+/-!
+## Index: one theorem per old main theorem, from the new sentences as hypotheses
+
+Old name (without `incentives_`) -> theorem here.
+baseEpochMint_monotone_and_capped: schedule_capped_monotone. warmup_epoch0_and_step_bound: warm_up.
+effectiveEpochMint_bounded_and_zero_capable: effective_mint. effective_weight_le_reservation: weight_le_reservation.
+effective_weights_le_reserve: weights_le_reserved, weights_within. reserved_global_epoch_cap,
+global_epoch_cap_conserved, registry_trace_global_cap: global_epoch_cap. registry_trace_preserved: registry_invariant.
+registry_empty, born_registry: registry_born. genesis_registry: registry_first. addTarget_registry_preserved:
+registry_add. setWeight_reserve_accounted, setWeight_registry_preserved: applied_weight. veto_reserve_nat,
+veto_registry_preserved: veto_reserve, veto_weight, veto_add.
+cumulative_issuance_bounded, target_claim_trace_*, target_indexed_global_issuance: cumulative.
+schedTrace_bounded, schedTrace_timelocked, govTrace_safe, gov_at_best_future_tail_emissions_only: trace_bounded,
+trace_timelocked, gov_trace, weight_trace. applyGov_cpi_free_...: applied_rate, applied_weight, added_target (calls:
+only_capped_mint). applyGov_before_deadline: before_deadline. applyGov_rejects_vetoed: vetoed_never_applied.
+no_open_epoch_rewrite: open_epoch_kept, no_earlier_pool, submit_reads_no_rate, claim_reads_no_rate.
+vetoPendingActivation_spec: veto_rate, veto_weight, veto_add, old_veto_add.
+submitReceipt_requires_owner_signer, submitReceipt_readonly_and_anti_double_count,
+receipt_no_fake_and_no_double_spend: submitted, resubmit_counts_nothing, NoSlotTwice, NoClaimTwice.
+initEpochPool_cap_within_schedule: pool_opened. claimEpoch_strictly_bounded: claimed.
+submit_claim_disjoint_windows: windows_disjoint, grace. init_birth_bounds, init_checks_mint_and_freeze_auth:
+born_and_mint. only_cpi_is_capped_mint: only_capped_mint. allocRecord_system_only_and_canonical_pda: alloc_pool.
+drainClosedAccount_effect: helper of the close ops (checkpoint_closed, mark_closed, veto_add).
+closeReceiptCheckpoint_*: checkpoint_closed, closed_checkpoint_no_resubmit. closeAppliedProposal_*: mark_closed,
+closed_no_reapply_rate, closed_no_reapply_weight, added_once. receipt_layout_parity: on main under its name.
+claim_prefix: claim_prefix. claim_epoch: claim_epoch. inc_op1_coreRely, inc_op8_coreRely,
+incentives_nonCpi_coreRely: core_rely.
+Helpers of the old handler functions (no line of their own): baseEpochMint_toNat, activeShares_toNat,
+uncountedSlots_*, effValue_*, Sched.*, govStep_safe, graceWord_rule, open_submission_epochs, submitGraceSlots_toNat,
+WritesOnly.pool_kept, Kit.*, init_spec, parsePrefix3_ok, open_now.
 -/
 set_option autoImplicit false
 open LeanSVM LeanSVM.Verify Percolator.Incentives
@@ -753,12 +786,284 @@ theorem claim_epoch (works : Claim.Works) (tokens : Claim.Tokens) (d : Claim)
       fresh, score, Nat.lt_of_lt_of_le score below, cap, terminal, budget, token, mintW, destW, mint⟩ ready
   exact ⟨ok, tokens d mintL destL ok⟩
 
+/-! ## The old registry: the invariant, genesis and each step -/
+
+theorem weight_le_reservation (active pending activate : UInt64) (e : Nat) :
+    (inForce active pending activate e).toNat ≤ reserved active pending activate := by
+  unfold inForce reserved
+  split <;> split
+  · exact Nat.le_refl _
+  · rename_i h n
+    have : ¬active.toNat < pending.toNat := fun lt => n ⟨h.1, UInt64.lt_iff_toNat_lt.mpr lt⟩
+    omega
+  · rename_i h
+    exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp h.2)
+  · exact Nat.le_refl _
+
+theorem weights_le_reserved (targets : List IncentiveTarget) (e : Nat) :
+    (targets.map fun t => (inForce t.activeWeight t.pendingWeight t.pendingActivateEpoch e).toNat).sum ≤
+    (targets.map fun t => reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch).sum := by
+  induction targets with
+  | nil => exact Nat.le_refl _
+  | cons t ts ih =>
+    simp only [List.map_cons, List.sum_cons]
+    exact Nat.add_le_add (weight_le_reservation ..) ih
+
+/-- `registry_trace_preserved`, over real histories: the reserve is exactly what some targets of the distributor hold,
+no list of its targets holds more, and it is within the whole. -/
+theorem registry_invariant (whole : WeightsWithinWhole) (held : ReserveHeld) (dep : Deployment) (c : Chain)
+    (cfg : Pubkey) (reached : Reached entry dep c)
+    (rec : IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG) :
+    (∃ targets : List Pubkey, targets.Nodup ∧
+      (∀ k ∈ targets, IsRecord (c.acctOrEmpty k) dep.progId IncentiveTarget.size TARGET ∧
+        (IncentiveTarget.readBytes (c.acctOrEmpty k).data).cfg = cfg) ∧
+      (targets.map fun k =>
+        let t := IncentiveTarget.readBytes (c.acctOrEmpty k).data
+        reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch).sum = (configAt c cfg).weightReserve.toNat) ∧
+    (configAt c cfg).weightReserve.toNat ≤ FULL :=
+  ⟨held dep c cfg reached rec, (whole dep c cfg [] reached List.nodup_nil rec (by simp)).2⟩
+
+/-- `registry_empty`, `born_registry`: a new config holds nothing. -/
+theorem registry_born (allowed : Init.OnlyIf) (effect : Init.Effect) (d : Init) (ok : d.ok) :
+    d.cfg.after.weightReserve = 0 ∧ d.cfg.after.targetCount = 0 := by
+  obtain ⟨count, -, -, -, -, -, -, -, reserve, -⟩ := born_and_mint allowed effect d ok
+  exact ⟨reserve, count⟩
+
+/-- `genesis_registry`: each first target adds its active weight, within the whole. -/
+theorem registry_first (allowed : AddFirst.OnlyIf) (effect : AddFirst.Effect) (d : AddFirst) (ok : d.ok) :
+    d.cfg.after.weightReserve.toNat = d.cfg.before.weightReserve.toNat + d.weight.toNat ∧
+    d.cfg.after.weightReserve.toNat ≤ FULL ∧ d.target.after.activeWeight = d.weight ∧
+    d.target.after.pendingWeight = 0 ∧ d.target.after.pendingActivateEpoch = 0 := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, room, -⟩ := allowed d ok
+  obtain ⟨-, -, -, -, -, -, -, active, pending, activate, -, -, -, reserve, -⟩ := effect d ok
+  exact ⟨reserve, reserve ▸ room, active, pending, activate⟩
+
+/-- `addTarget_registry_preserved`: the reserve grows by exactly what the new target holds. The other three steps
+(`setWeight_reserve_accounted`, `veto_reserve_nat`, the add-veto) are `applied_weight`, `veto_weight`, `veto_add`. -/
+theorem registry_add (allowed : AddTarget.OnlyIf) (effect : AddTarget.Effect) (d : AddTarget) (ok : d.ok) :
+    d.cfg.after.weightReserve.toNat = d.cfg.before.weightReserve.toNat +
+      reserved d.target.after.activeWeight d.target.after.pendingWeight d.target.after.pendingActivateEpoch ∧
+    d.cfg.after.weightReserve.toNat ≤ FULL := by
+  obtain ⟨checked, -, -, -, -, zero, pending, activate, -, -, -, top, -⟩ := added_target allowed effect d ok
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, reserve, -⟩ := effect d ok
+  refine ⟨?_, top⟩
+  have delay := checked.2.2.2.2.1
+  have nz : d.target.after.pendingActivateEpoch ≠ 0 := by
+    intro z
+    rw [z] at activate
+    have : (0 : UInt64).toNat = 0 := rfl
+    omega
+  have held : reserved d.target.after.activeWeight d.target.after.pendingWeight d.target.after.pendingActivateEpoch =
+      d.prop.before.newValue.toNat := by
+    rw [zero, pending]
+    unfold reserved
+    split
+    · rfl
+    · rename_i n
+      have : ¬(0 : UInt64) < d.prop.before.newValue := fun lt => n ⟨nz, lt⟩
+      rw [UInt64.lt_iff_toNat_lt] at this
+      have : (0 : UInt64).toNat = 0 := rfl
+      omega
+  rw [held]
+  exact reserve
+
+/-- `veto_reserve_nat`. -/
+theorem veto_reserve (allowed : VetoWeight.OnlyIf) (effect : VetoWeight.Effect) (d : VetoWeight) (ok : d.ok)
+    (bounded : d.cfg.before.weightReserve.toNat ≤ FULL) :
+    d.cfg.after.weightReserve.toNat = d.cfg.before.weightReserve.toNat -
+      reserved d.target.before.activeWeight d.target.before.pendingWeight d.target.before.pendingActivateEpoch +
+      d.target.before.activeWeight.toNat ∧ d.cfg.after.weightReserve.toNat ≤ FULL := by
+  obtain ⟨-, -, -, -, pending, -⟩ := allowed d ok
+  obtain ⟨-, sum, -⟩ := effect d ok
+  have fits := pending.2.2.2.2.2
+  have low : d.target.before.activeWeight.toNat ≤
+      reserved d.target.before.activeWeight d.target.before.pendingWeight d.target.before.pendingActivateEpoch := by
+    unfold reserved
+    split
+    · rename_i h
+      exact Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp h.2)
+    · exact Nat.le_refl _
+  omega
+
+/-- `reserved_global_epoch_cap`, `registry_trace_global_cap`: the targets' slices of the epoch's budget fit in it, and
+it fits in the schedule. -/
+theorem global_epoch_cap (whole : WeightsWithinWhole) (dep : Deployment) (c : Chain) (cfg : Pubkey)
+    (targets : List Pubkey) (reached : Reached entry dep c) (nodup : targets.Nodup)
+    (rec : IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG)
+    (all : ∀ k ∈ targets, IsRecord (c.acctOrEmpty k) dep.progId IncentiveTarget.size TARGET ∧
+      (IncentiveTarget.readBytes (c.acctOrEmpty k).data).cfg = cfg) (e rate : Nat) (le : rate ≤ FULL) :
+    let budget := scheduled (configAt c cfg) e * rate / FULL
+    let weights := targets.map fun k =>
+      let t := IncentiveTarget.readBytes (c.acctOrEmpty k).data
+      (inForce t.activeWeight t.pendingWeight t.pendingActivateEpoch e).toNat
+    weights.sum ≤ FULL ∧ (weights.map fun w => budget * w / FULL).sum ≤ budget ∧
+      budget ≤ scheduled (configAt c cfg) e := by
+  have within := weights_within whole dep c cfg targets reached nodup rec all e
+  exact ⟨within, slices_within _ _ within,
+    Nat.div_le_of_le_mul (Nat.mul_comm (scheduled (configAt c cfg) e) FULL ▸ Nat.mul_le_mul_left _ le)⟩
+
+/-- `effectiveEpochMint_bounded_and_zero_capable`. -/
+theorem effective_mint (rates : RatesWithinWhole) (dep : Deployment) (c : Chain) (cfg : Pubkey)
+    (reached : Reached entry dep c) (rec : IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG)
+    (e : Nat) :
+    let a := configAt c cfg
+    let rate := (inForce a.activeMintBps a.pendingMintBps a.pendingMintActivateEpoch e).toNat
+    rate ≤ FULL ∧ scheduled a e * rate / FULL ≤ scheduled a e ∧
+    scheduled a e ≤ a.terminalEpochMint.toNat ∧ scheduled a e * 0 / FULL = 0 := by
+  obtain ⟨x, y⟩ := rates dep c cfg reached rec
+  have full : (10000 : UInt64).toNat = FULL := rfl
+  have le : (inForce (configAt c cfg).activeMintBps (configAt c cfg).pendingMintBps
+      (configAt c cfg).pendingMintActivateEpoch e).toNat ≤ FULL :=
+    full ▸ inForce_le (bound := 10000) (full ▸ x) (full ▸ y)
+  exact ⟨le, Nat.div_le_of_le_mul (Nat.mul_comm (scheduled _ e) FULL ▸ Nat.mul_le_mul_left _ le),
+    Nat.min_le_left .., by simp⟩
+
+/-! ## New 1: "the record may give another value for the previous epoch" (old `no_open_epoch_rewrite`)
+
+The old theorem covered the previous epoch only during the half epoch of grace (accepted loss a). Nothing reads that
+value: the only op that reads a rate or weight of a given epoch is `OpenPool`, at the running epoch, and after an apply
+no earlier epoch can be opened; `Submit` and `Claim` do not read rates or weights at all. -/
+
+theorem no_earlier_pool (fixed : ScheduleFixed) (opened : OpenPool.OnlyIf) (dep : Deployment) (c₁ c₂ : Chain)
+    (es : List TxEntry) (cfg : Pubkey) (slot : UInt64) (reached : Reached entry dep c₁)
+    (rec : IsRecord (c₁.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG)
+    (path : HistoryPath (EntryStep dep) c₁ es c₂) (before : slot.toNat ≤ c₁.slot.toNat)
+    (e : OpenPool) (at_ : e.c = c₂) (same : e.cfg.key = cfg) (ok : e.ok) :
+    epochAt (configAt c₁ cfg) slot ≤ e.epoch := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, current, -⟩ := opened e ok
+  obtain ⟨-, kept⟩ := fixed dep c₁ c₂ es cfg reached path rec
+  have now : e.cfg.before = configAt c₂ cfg := by
+    subst at_ same
+    rfl
+  have slots := Percolator.Incentives.path_slot path
+  have g : (configAt c₂ cfg).genesisSlot = (configAt c₁ cfg).genesisSlot := by rw [kept]
+  have l : (configAt c₂ cfg).epochLenSlots = (configAt c₁ cfg).epochLenSlots := by rw [kept]
+  rw [current, now, at_]
+  unfold epochAt
+  rw [g, l]
+  exact Nat.div_le_div_right (Nat.sub_le_sub_right (Nat.le_trans before slots) _)
+
+/-- The fields of a config that rates, weights and their votes write. -/
+def noRates (c : IncentiveConfig) : IncentiveConfig :=
+  { c with activeMintBps := 0, pendingMintBps := 0, pendingMintActivateEpoch := 0, pendingMintPropId := 0,
+           targetCount := 0, weightReserve := 0 }
+def noWeights (t : IncentiveTarget) : IncentiveTarget :=
+  { t with activeWeight := 0, pendingWeight := 0, pendingActivateEpoch := 0, pendingPropId := 0 }
+
+/-- `Submit.Allowed` with the config and target it asks about as arguments. -/
+def SubmitAsks (c : IncentiveConfig) (t : IncentiveTarget) (d : Submit) : Prop :=
+  let paper := receiptOf t.targetKind d.receipt.old.data
+  let k := d.chk.before
+  let p := d.pool.before
+  let added := (paper.shares - paper.queued) *
+    (min d.c.slot.toNat (epochStart c (p.epoch.toNat + 1)) -
+      max (max paper.start (epochStart c p.epoch.toNat)) k.lastCountedSlot.toNat) / c.epochLenSlots.toNat
+  d.Distinct ∧ d.metas.length = 6 ∧ d.ix.size = 2 ∧ d.pool.writable ∧ d.chk.writable ∧ d.owner.signed ∧
+  ((IsRecord d.cfg.old d.pid IncentiveConfig.size CONFIG ∧ IsRecord d.target.old d.pid IncentiveTarget.size TARGET ∧
+      t.cfg = d.cfg.key ∧ t.targetKind.toNat ≤ 2 ∧ d.receipt.old.owner = t.receiptProgram ∧
+      d.receipt.old.lamports ≠ 0 ∧ d.receipt.old.data.size = (if t.targetKind = 0 then 152 else 136) ∧
+      byteArrayReadU32 d.receipt.old.data 0 = (if t.targetKind = 0 then 0x524C5650 else 0x52534E49) ∧
+      paper.target = t.targetKey ∧ d.owner.key = paper.owner) ∧
+    IsRecord d.pool.old d.pid EpochPool.size POOL ∧ p.cfg = d.cfg.key ∧ p.target = d.target.key) ∧
+  (IsRecord d.chk.old d.pid ReceiptCheckpoint.size CHECKPOINT ∧ k.cfg = d.cfg.key ∧ k.target = d.target.key ∧
+    k.receiptKey = d.receipt.key ∧ k.lastEpoch ≤ p.epoch ∧
+    (k.lastEpoch = p.epoch → k.hasClaimed = 0 ∧ k.owner = d.owner.key ∧ k.epochScore.toNat + added < 2 ^ 64) ∧
+    (k.lastEpoch < p.epoch → k.hasClaimed = 0 → k.epochScore ≠ 0 →
+      k.owner = d.owner.key ∧ byteArrayRead d.ix 1 = 1)) ∧
+  0 < c.epochLenSlots.toNat ∧ 0 < p.epochMintCap.toNat ∧ claimOpen c p.epoch.toNat < 2 ^ 64 ∧
+  d.c.slot.toNat < claimOpen c p.epoch.toNat ∧ p.totalScore.toNat + added < 2 ^ 64
+
+/-- What makes a submission succeed does not depend on any rate or weight. -/
+theorem submit_reads_no_rate (d : Submit) :
+    d.Allowed ↔ SubmitAsks (noRates d.cfg.before) (noWeights d.target.before) d := Iff.rfl
+
+/-- `Claim.Allowed` with the config it asks about as an argument. -/
+def ClaimAsks (c : IncentiveConfig) (d : Claim) : Prop :=
+  let p := d.pool.before
+  let k := d.chk.before
+  d.Distinct ∧ d.metas.length = 8 ∧ d.ix.size = 1 ∧ d.owner.signed ∧ d.pool.writable ∧ d.chk.writable ∧
+  IsRecord d.cfg.old d.pid IncentiveConfig.size CONFIG ∧ IsRecord d.pool.old d.pid EpochPool.size POOL ∧
+  IsRecord d.chk.old d.pid ReceiptCheckpoint.size CHECKPOINT ∧
+  p.cfg = d.cfg.key ∧ k.cfg = d.cfg.key ∧ p.target = k.target ∧ k.owner = d.owner.key ∧
+  AtCanonical (u32ToLeBytes seedMint ++ pubkeyToBytes d.cfg.key) d.pid d.auth.key ∧
+  claimOpen c p.epoch.toNat < 2 ^ 64 ∧ claimOpen c p.epoch.toNat ≤ d.c.slot.toNat ∧
+  k.lastEpoch = p.epoch ∧ k.hasClaimed = 0 ∧ 0 < k.epochScore.toNat ∧ 0 < p.totalScore.toNat ∧
+  0 < p.epochMintCap.toNat ∧ p.epochMintCap ≤ c.terminalEpochMint ∧
+  p.totalMinted.toNat + d.payout ≤ p.epochMintCap.toNat ∧
+  d.token.key = splTokenProgId ∧ d.mint.writable ∧ d.dest.writable ∧ d.mint.key = c.mint
+
+theorem claim_reads_no_rate (d : Claim) : d.Allowed ↔ ClaimAsks (noRates d.cfg.before) d := Iff.rfl
+
+/-! ## New 2: "`VetoAdd` matches the number and the target key"
+
+Old `vetoPendingActivation_spec` asked the same of an add-veto: the target at the canonical address of the proposal's
+target key, and `pendingPropId = proposalId`. It is not weaker. -/
+
+theorem old_veto_add (allowed : VetoAdd.OnlyIf) (stays : RecordsAtTheirAddress) (dep : Deployment) (d : VetoAdd)
+    (reached : Reached entry dep d.c) (mine : d.pid = dep.progId) (ok : d.ok) :
+    d.prop.old.owner = d.cfg.before.govProgram ∧ d.prop.before.magic = PROPOSAL ∧
+    d.prop.before.realm = d.cfg.before.govRealm ∧ d.prop.before.passed = VETOED ∧
+    AtCanonical (u32ToLeBytes seedTarget ++ pubkeyToBytes d.cfg.key ++ pubkeyToBytes d.prop.before.targetKey)
+      d.pid d.target.key ∧
+    epochAt d.cfg.before d.c.slot < d.target.before.pendingActivateEpoch.toNat ∧
+    d.target.before.pendingPropId = d.prop.before.proposalId ∧ d.target.before.activeWeight = 0 ∧
+    0 < d.cfg.before.targetCount.toNat := by
+  obtain ⟨-, -, -, vetoed, pending, -, zero, count, -⟩ := allowed d ok
+  obtain ⟨-, -, owner, -, -, magic, realm, passed, -⟩ := vetoed
+  exact ⟨owner, magic, realm, passed, veto_add_address allowed stays dep d reached mine ok, pending.2.2.2.1,
+    pending.2.2.2.2.1, zero, count⟩
+
+/-! ## The claim before its call (old `claim_prefix`) -/
+
+theorem claim_prefix (effect : Claim.Effect) (d : Claim) (ok : d.ok) :
+    d.chk.after.hasClaimed = 1 ∧ d.pool.after.totalMinted.toNat = d.pool.before.totalMinted.toNat + d.payout ∧
+    ∃ made, d.calls = [made] ∧
+      made.Is d.token.key [(d.mint.key, true, false), (d.dest.key, true, false), (d.auth.key, false, true)]
+        (7 :: u64ToLeBytes (UInt64.ofNat d.payout)) := by
+  obtain ⟨chk, -, minted, -, -, call, -⟩ := effect d ok
+  exact ⟨by rw [chk], minted, call⟩
+
+/-! ## Creating a record (old `allocRecord_system_only_and_canonical_pda`; here the pool, the others are alike) -/
+
+theorem alloc_pool (allowed : OpenPool.OnlyIf) (effect : OpenPool.Effect) (calls : OnlyClaimCallsToken)
+    (d : OpenPool) (ok : d.ok) :
+    AtCanonical (u32ToLeBytes seedPool ++ pubkeyToBytes d.target.key ++ u64ToLeBytes (byteArrayReadU64 d.ix 1))
+      d.pid d.pool.key ∧ Unused d.pool ∧ New d.c.rent d.pid EpochPool.size d.pool ∧
+    (∀ call ∈ d.calls, call.programIs systemProgId) ∧ d.OnlyChanges [d.pool.key, d.payer.key] := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, canon, unused, -⟩ := allowed d ok
+  obtain ⟨new, -, -, -, -, -, -, -, -, -, only⟩ := effect d ok
+  exact ⟨canon, unused, new, (only_capped_mint calls).2.2.2.1 d ok, only⟩
+
+/-! ## The three Core-rely theorems (old `inc_op1_coreRely`, `inc_op8_coreRely`, `incentives_nonCpi_coreRely`)
+
+On main: `Percolator.Incentives.CoreRelyProof.coreRely_incentives`, all fourteen ops. It asks two things the old ones
+did not: `ProgramIds` (Core is neither System nor the token program) and `CpiPolicyNested` (the called program
+behaves as Solana allows), which every promise about an attempt assumes. -/
+
+open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ExitViewAuto Percolator.Verify.Promise6ProgRg
+  Percolator.Verify.TypedChainComposition Percolator.Verify.HandlerExternal in
+theorem core_rely {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {pid : Pubkey} {w : TypedWorld}
+    {ix : ByteArray} {hCpi : VerifyCpiHandler} (ids : ProgramIds w.progId pid) (policy : CpiPolicyNested pid hCpi)
+    (bounds : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
+    CoreRely w c (executeChainTxnWithCpi c pid Percolator.IncentivesModule.dispatch ms sg ix hCpi) :=
+  Percolator.Incentives.CoreRelyProof.coreRely_incentives ids policy bounds live
+
+#print axioms registry_invariant
+#print axioms registry_add
+#print axioms global_epoch_cap
+#print axioms no_earlier_pool
+#print axioms submit_reads_no_rate
+#print axioms claim_reads_no_rate
+#print axioms old_veto_add
+#print axioms core_rely
+
 #print axioms submitted
 #print axioms gov_trace
-#print axioms weight_trace
 #print axioms claim_epoch
 #print axioms added_once
-#print axioms closed_no_reapply_rate
+#print axioms closed_no_reapply_weight
 #print axioms cumulative
-#print axioms weights_within
+#print axioms global_epoch_cap
+#print axioms claim_prefix
+#print axioms alloc_pool
 end DeriveIncentives
