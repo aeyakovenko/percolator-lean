@@ -71,7 +71,7 @@ theorem sums_agree {f : Pubkey → Int} {ps qs : List Pubkey} (p : ps.Nodup) (q 
   simp only [List.mem_filter, decide_eq_true_eq]
   exact ⟨fun h => ⟨there a h.1 h.2, h.2⟩, fun h => ⟨back a h.1 h.2, h.2⟩⟩
 
-private theorem sum_zero {α : Type} (f : α → Int) : ∀ l : List α, (∀ a ∈ l, f a = 0) → (l.map f).sum = 0
+theorem sum_zero {α : Type} (f : α → Int) : ∀ l : List α, (∀ a ∈ l, f a = 0) → (l.map f).sum = 0
   | [], _ => rfl
   | a :: l, zero => by
     rw [List.map_cons, List.sum_cons, zero a List.mem_cons_self,
@@ -111,7 +111,8 @@ theorem Balanced.frame {c c' : Chain} {pid dex k : Pubkey} (bal : Balanced c pid
 theorem Balanced.booked {c c' : Chain} {pid dex k p0 : Pubkey} (bal : Balanced c pid dex k)
     (was : PortfolioOf c pid dex p0) (is : PortfolioOf c' pid dex p0) (gone : due c' p0 k = 0)
     (money : room (marketAt c k) - due c p0 k ≤ room (marketAt c' k))
-    (others : ∀ p, p ≠ p0 → (PortfolioOf c pid dex p ↔ PortfolioOf c' pid dex p) ∧ due c' p k = due c p k) :
+    (others : ∀ p, p ≠ p0 → (PortfolioOf c pid dex p ↔ PortfolioOf c' pid dex p) ∧
+      (PortfolioOf c pid dex p → due c' p k = due c p k)) :
     Balanced c' pid dex k := by
   obtain ⟨ps, nodup, all, complete, le⟩ := bal
   have qs_nodup : (p0 :: ps.filter (· ≠ p0)).Nodup :=
@@ -132,7 +133,7 @@ theorem Balanced.booked {c c' : Chain} {pid dex k p0 : Pubkey} (bal : Balanced c
     unfold dues
     rw [List.map_cons, List.map_cons, List.sum_cons, List.sum_cons, gone]
     have eq : ((ps.filter (· ≠ p0)).map fun p => due c' p k) = (ps.filter (· ≠ p0)).map fun p => due c p k :=
-      List.map_congr_left fun p m => (others p (rest p m).1).2
+      List.map_congr_left fun p m => (others p (rest p m).1).2 (all p (rest p m).2)
     rw [eq]
     omega
   refine ⟨p0 :: ps.filter (· ≠ p0), qs_nodup, fun p m => ?_, fun p isP some => ?_, ?_⟩
@@ -142,8 +143,9 @@ theorem Balanced.booked {c c' : Chain} {pid dex k p0 : Pubkey} (bal : Balanced c
   · by_cases one : p = p0
     · exact List.mem_cons.mpr (.inl one)
     · obtain ⟨iff, eq⟩ := others p one
+      have before := iff.mpr isP
       exact List.mem_cons_of_mem _ (List.mem_filter.mpr
-        ⟨complete p (iff.mpr isP) (eq ▸ some), decide_eq_true one⟩)
+        ⟨complete p before (eq before ▸ some), decide_eq_true one⟩)
   · rw [after, ← same]
     omega
 
