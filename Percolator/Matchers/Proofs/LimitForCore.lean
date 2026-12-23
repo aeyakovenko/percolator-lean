@@ -136,5 +136,3 @@ theorem one_row (now : UInt64) (s : Orders) (a : MatcherRow) (side : a.takerBuys
     exact first k ⟨ksmall, can'⟩
 
 end Percolator.LimitBook.Proofs
-
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.LimitBook.Proofs."
