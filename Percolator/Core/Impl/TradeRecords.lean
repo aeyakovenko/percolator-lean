@@ -29,6 +29,10 @@ def MARKET_HEAD : UInt64 := 0
 every position of both must be passed. With less, two full portfolios could not trade at all. -/
 abbrev MAX_PASSED_MARKETS : Nat := 2 * MAX_LEGS.toNat
 
+/-! The 18 bytes of a leg: two flags of the operation, the quantity and the price. -/
+abbrev LegAt.qty : UInt64 := 2
+abbrev LegAt.price : UInt64 := 10
+
 /-! ### What is carried from market to market -/
 
 /-- From the accounts: the free money of taker and maker, and the number of the last request to the matcher. -/

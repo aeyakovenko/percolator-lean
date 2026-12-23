@@ -42,7 +42,7 @@ open LeanSVM.Verify.PassedWalk (View Table)
 open Percolator.Core.Impl.TradeFill (Position Book Tally pick)
 
 export Percolator.Core.Impl.TradeRecords (Read St Held Sums Top holdings MarketAsk marketAsk Market market
-  MAX_PASSED_MARKETS
+  MAX_PASSED_MARKETS LegAt.qty LegAt.price
   positionOf position sideOf isActive upToDate creditOf staleOf Filled Stepped tally positionWords bookWords
   settled topUp check atEnd termsOf bookOf portfolioSpec dexSpec marketSpec)
 
@@ -58,11 +58,9 @@ structure Quote where
 /-! One market's 18 bytes of the instruction data. -/
 abbrev OrderAt.onlyReduce : UInt64 := 0
 abbrev OrderAt.buys : UInt64 := 1
-abbrev OrderAt.qty : UInt64 := 2
-abbrev OrderAt.limit : UInt64 := 10
 
 def order : View 18 Order := do
-  return ⟨← View.u8 OrderAt.onlyReduce, ← View.u8 OrderAt.buys, ← View.u64 OrderAt.qty, ← View.u64 OrderAt.limit⟩
+  return ⟨← View.u8 OrderAt.onlyReduce, ← View.u8 OrderAt.buys, ← View.u64 LegAt.qty, ← View.u64 LegAt.price⟩
 
 /-! ### The checks on the accounts -/
 
