@@ -183,7 +183,8 @@ private theorem keys_distinct {ms : List TxAccMeta}
     simpa [List.getD_eq_getElem?_getD, hi, hj] using same
   exact List.pairwise_iff_getElem.mp nodup i j _ _ before this
 
-theorem keys_take {ms : List TxAccMeta} (nodup : (ms.map TxAccMeta.key).Nodup) (n : Nat) : ((ms.take n).map TxAccMeta.key).Nodup := by
+theorem keys_take {ms : List TxAccMeta} (nodup : (ms.map TxAccMeta.key).Nodup) (n : Nat) : ((ms.take n).map
+    TxAccMeta.key).Nodup := by
   rw [List.map_take]
   exact nodup.sublist (List.take_sublist _ _)
 
