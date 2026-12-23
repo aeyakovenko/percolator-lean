@@ -516,4 +516,309 @@ theorem onlyWhatFits {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
       rw [e]
       exact ⟨l2, l4, bound _ (Nat.le_max_right ..)⟩
 
+/-! ### What the price did, in the words of the sentences -/
+
+theorem loss_in_words {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)
+    (pool : Impl.Settle.Pool) (m : Rec.Market) (hm : m = marketAt c k) (a : Position) (ha : a = read c p k) :
+    Proofs.Settle.booked (Proofs.TradeEffects.indexOf (bookOf m) a) pool (Proofs.TradeReduces.asTrader a) =
+      ((legsIn c p k).map (Audit.PortfolioText.resultOf m pool.owed.toNat)).sum ∧
+    (a.unpaid.toNat : Int) = unpaid c p k := by
+  clear hm
+  have d : SIDE_FLAT ≠ SIDE_LONG ∧ SIDE_FLAT ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG ∧ SIDE_LONG ≠ SIDE_SHORT := by
+    decide
+  have small := pool.owed.toNat_lt
+  have nothing (k : UInt64) (x : Impl.Settle.Trader) (u : x.units = 0) (g : x.unpaid = 0) :
+      Proofs.Settle.booked k pool x = 0 := by
+    have z : (0 : UInt64).toNat = 0 := rfl
+    have zero : Proofs.Settle.accrued k x = 0 := by
+      unfold Proofs.Settle.accrued
+      rw [u, z, Int.natCast_zero, Int.zero_mul, Int.zero_ediv]
+    unfold Proofs.Settle.booked
+    rw [zero, g, z]
+    omega
+  unfold unpaid
+  rcases one_record (k := k) sane is with e | ⟨l, e, mem, -⟩
+  · have none : a = ⟨0, 0, 0, 0, 0, 0, 0⟩ := by
+      rw [ha]
+      unfold read
+      rw [e]
+    rw [e, none]
+    exact ⟨nothing _ _ (UInt64.add_zero _) rfl, rfl⟩
+  · have shape := (sane.2.1 p is).2.2.2 l mem
+    have flat := shape.2.2.2.1
+    have empty := shape.2.2.2.2.1
+    have one : a = positionOf l := by
+      rw [ha]
+      unfold read
+      rw [e]
+    rw [e, one]
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Int.add_zero, Nat.add_zero]
+    refine ⟨?_, rfl⟩
+    rcases flat with h | h | h
+    · have units : (positionOf l).long + (positionOf l).short = 0 := by
+        unfold positionOf
+        simp only [h, d.1, d.2.1, ite_false]
+        rfl
+      have r : Audit.PortfolioText.resultOf m pool.owed.toNat l = 0 := by
+        unfold Audit.PortfolioText.resultOf
+        simp only [h, ite_true]
+      have z : (0 : UInt64).toNat = 0 := rfl
+      have zero : Proofs.Settle.accrued (Proofs.TradeEffects.indexOf (bookOf m) (positionOf l))
+          (Proofs.TradeReduces.asTrader (positionOf l)) = 0 := by
+        unfold Proofs.Settle.accrued Proofs.TradeReduces.asTrader
+        dsimp only
+        rw [units, z, Int.natCast_zero, Int.zero_mul, Int.zero_ediv]
+      have g := (positionOf l).unpaid.toNat_lt
+      have own : (Proofs.TradeReduces.asTrader (positionOf l)).unpaid = (positionOf l).unpaid := rfl
+      have room : max pool.owed.toNat (positionOf l).unpaid.toNat ≤ 2 ^ 64 - 1 := by omega
+      rw [r]
+      unfold Proofs.Settle.booked
+      rw [zero, own]
+      omega
+    all_goals
+      have some : l.rawBasis ≠ 0 := fun z => by
+        have := empty.mpr z
+        rw [h] at this
+        first | exact d.1 this.symm | exact d.2.1 this.symm
+      have notFlat : l.side ≠ SIDE_FLAT := fun z => some (empty.mp z)
+      have units : (positionOf l).long + (positionOf l).short = l.rawBasis := by
+        unfold positionOf
+        simp only [h, d.2.2.1, d.2.2.2, ite_true, ite_false, UInt64.add_zero, UInt64.zero_add]
+      have index : Proofs.TradeEffects.indexOf (bookOf m) (positionOf l) = Audit.Positions.index m l.side := by
+        unfold Proofs.TradeEffects.indexOf positionOf Audit.Positions.index pick
+        simp only [h, d.2.2.1, d.2.2.2, ite_true, ite_false]
+        first
+          | rw [show (l.rawBasis != 0) = true by simpa using some, ite_eq_left rfl]
+            rfl
+          | rfl
+      unfold Audit.PortfolioText.resultOf Proofs.Settle.booked Proofs.Settle.accrued Proofs.TradeReduces.asTrader
+      rw [ite_eq_right notFlat, index]
+      dsimp only
+      rw [units]
+      have room : ((most - max pool.owed.toNat l.posPnl.toNat : Nat) : Int) =
+          2 ^ 64 - 1 - (max pool.owed.toNat l.posPnl.toNat : Nat) := by
+        have := l.posPnl.toNat_lt
+        unfold most
+        omega
+      have top : (most : Int) = 2 ^ 64 - 1 := rfl
+      rw [room, top]
+      rfl
+
+/-- The two pools that `book` sees: the market's for the buyer, and the one after the buyer for the seller. -/
+theorem result_in_words {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
+    (sane : Sane d.before d.pid d.dex) {f : Fill} (mem : f ∈ d.fills) :
+    let m := f.m d.before
+    let a := read d.before f.buyer f.market
+    let b := read d.before f.seller f.market
+    let owed' : Impl.Settle.Pool := { (bookOf m).pool with
+      owed := UInt64.ofNat (m.totalPosPnl.toNat - a.unpaid.toNat +
+        Proofs.TradeCredit.gainOf (Proofs.TradeEffects.indexOf (bookOf m) a) (bookOf m).pool
+          (Proofs.TradeReduces.asTrader a)) }
+    (f.gain d.before f.buyer = Proofs.TradeCredit.gainOf (Proofs.TradeEffects.indexOf (bookOf m) a) (bookOf m).pool
+        (Proofs.TradeReduces.asTrader a) ∧
+      f.loss d.before f.buyer = Proofs.TradeWorks.lossOf (Proofs.TradeEffects.indexOf (bookOf m) a) (bookOf m).pool
+        (Proofs.TradeReduces.asTrader a)) ∧
+    f.gain d.before f.seller = Proofs.TradeCredit.gainOf (Proofs.TradeEffects.indexOf (bookOf m) b) owed'
+      (Proofs.TradeReduces.asTrader b) ∧
+    f.loss d.before f.seller = Proofs.TradeWorks.lossOf (Proofs.TradeEffects.indexOf (bookOf m) b) owed'
+      (Proofs.TradeReduces.asTrader b) := by
+  intro m a b owed'
+  have hm : m = marketAt d.before f.market := rfl
+  have ha : a = read d.before f.buyer f.market := rfl
+  have hb : b = read d.before f.seller f.market := rfl
+  have ho : owed' = { (bookOf m).pool with
+      owed := UInt64.ofNat (m.totalPosPnl.toNat - a.unpaid.toNat +
+        Proofs.TradeCredit.gainOf (Proofs.TradeEffects.indexOf (bookOf m) a) (bookOf m).pool
+          (Proofs.TradeReduces.asTrader a)) } := rfl
+  have so : Proofs.TradeEffects.Sound (bookOf m) a b := sound done sane mem
+  have hm' : f.m d.before = m := rfl
+  clear_value m a b owed'
+  have isB : PortfolioOf d.before d.pid d.dex f.buyer ∧ PortfolioOf d.before d.pid d.dex f.seller := by
+    rcases (done.markets f mem).2 with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
+    · exact done.records
+    · exact done.records.symm
+  have other : f.seller ≠ f.buyer := by
+    rcases (done.markets f mem).2 with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
+    · exact done.two.symm
+    · exact done.two
+  have wa : Proofs.Settle.booked (Proofs.TradeEffects.indexOf (bookOf m) a) (bookOf m).pool
+      (Proofs.TradeReduces.asTrader a) = ((legsIn d.before f.buyer f.market).map
+        (Audit.PortfolioText.resultOf m (bookOf m).pool.owed.toNat)).sum ∧
+      (a.unpaid.toNat : Int) = unpaid d.before f.buyer f.market :=
+    loss_in_words (k := f.market) sane isB.1 (bookOf m).pool m hm a ha
+  have wb : Proofs.Settle.booked (Proofs.TradeEffects.indexOf (bookOf m) b) owed'
+      (Proofs.TradeReduces.asTrader b) = ((legsIn d.before f.seller f.market).map
+        (Audit.PortfolioText.resultOf m owed'.owed.toNat)).sum ∧
+      (b.unpaid.toNat : Int) = unpaid d.before f.seller f.market :=
+    loss_in_words (k := f.market) sane isB.2 owed' m hm b hb
+  have market : marketAt d.before f.market = m := hm.symm
+  have owedA : (bookOf m).pool.owed.toNat = m.totalPosPnl.toNat := rfl
+  have own (x : Position) : (Proofs.TradeReduces.asTrader x).unpaid = x.unpaid := rfl
+  have unpaidB : (b.unpaid.toNat : Int) = unpaid d.before f.seller f.market := wb.2
+  have buyer : f.result d.before f.buyer =
+      Proofs.Settle.booked (Proofs.TradeEffects.indexOf (bookOf m) a) (bookOf m).pool
+        (Proofs.TradeReduces.asTrader a) := by
+    rw [wa.1]
+    unfold Fill.result
+    rw [ite_eq_left rfl]
+    dsimp only
+    rw [hm', owedA]
+  have gainBuyer : f.gain d.before f.buyer = Proofs.TradeCredit.gainOf (Proofs.TradeEffects.indexOf (bookOf m) a)
+      (bookOf m).pool (Proofs.TradeReduces.asTrader a) := by
+    unfold Fill.gain Proofs.TradeCredit.gainOf
+    rw [buyer, ← wa.2, own a]
+  have heldA : a.unpaid.toNat ≤ m.totalPosPnl.toNat := by
+    have sums := sane.1 [f.buyer] (by simp) (fun q hq => by
+      rw [List.mem_singleton.mp hq]; exact isB.1) f.market (done.markets f mem).1
+    have owns := sums.2.2.1
+    unfold heldIn at owns
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at owns
+    have : a.unpaid.toNat = (((positions d.before f.buyer).filter (·.market = f.market)).map
+        (·.posPnl.toNat)).sum := by
+      rw [ha]
+      have e : (positions d.before f.buyer).filter (·.market = f.market) = legsIn d.before f.buyer f.market := rfl
+      rw [e]
+      unfold read
+      rcases one_record (k := f.market) sane isB.1 with h | ⟨l, h, -, -⟩
+      · simp only [h, List.map_nil, List.sum_nil]
+        rfl
+      · simp only [h, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, positionOf]
+    rw [market] at owns
+    omega
+  have fits : m.totalPosPnl.toNat - a.unpaid.toNat +
+      Proofs.TradeCredit.gainOf (Proofs.TradeEffects.indexOf (bookOf m) a) (bookOf m).pool
+        (Proofs.TradeReduces.asTrader a) < 2 ^ 64 := by
+    have t := m.totalPosPnl.toNat_lt
+    have u := a.unpaid.toNat_lt
+    unfold Proofs.TradeCredit.gainOf Proofs.Settle.booked
+    rw [own a, owedA]
+    omega
+  have owedB : owed'.owed.toNat = (m.totalPosPnl.toNat - (unpaid d.before f.buyer f.market).toNat +
+      0) - 0 + Proofs.TradeCredit.gainOf (Proofs.TradeEffects.indexOf (bookOf m) a) (bookOf m).pool
+        (Proofs.TradeReduces.asTrader a) := by
+    rw [ho]
+    change (UInt64.ofNat _).toNat = _
+    rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits, ← wa.2]
+    simp only [Int.toNat_natCast, Nat.add_zero, Nat.sub_zero]
+  have seller : f.result d.before f.seller =
+      Proofs.Settle.booked (Proofs.TradeEffects.indexOf (bookOf m) b) owed' (Proofs.TradeReduces.asTrader b) := by
+    rw [wb.1]
+    unfold Fill.result
+    rw [ite_eq_right other]
+    dsimp only
+    have same : (((m.totalPosPnl.toNat : Int) - unpaid d.before f.buyer f.market +
+        max 0 (unpaid d.before f.buyer f.market + ((legsIn d.before f.buyer f.market).map
+          (Audit.PortfolioText.resultOf m m.totalPosPnl.toNat)).sum)).toNat) = owed'.owed.toNat := by
+      have g : (Proofs.TradeCredit.gainOf (Proofs.TradeEffects.indexOf (bookOf m) a) (bookOf m).pool
+          (Proofs.TradeReduces.asTrader a)) = (unpaid d.before f.buyer f.market +
+            ((legsIn d.before f.buyer f.market).map
+              (Audit.PortfolioText.resultOf m m.totalPosPnl.toNat)).sum).toNat := by
+        unfold Proofs.TradeCredit.gainOf
+        rw [own a, wa.1, wa.2, owedA]
+      have held : (unpaid d.before f.buyer f.market).toNat ≤ m.totalPosPnl.toNat ∧
+          0 ≤ unpaid d.before f.buyer f.market := by
+        have u := wa.2
+        omega
+      obtain ⟨h1, h2⟩ := held
+      rw [owedB, g]
+      generalize unpaid d.before f.buyer f.market = u at h1 h2 ⊢
+      generalize ((legsIn d.before f.buyer f.market).map
+        (Audit.PortfolioText.resultOf m m.totalPosPnl.toNat)).sum = r
+      omega
+    rw [hm', same]
+  refine ⟨⟨gainBuyer, ?_⟩, ?_, ?_⟩
+  · unfold Fill.loss Proofs.TradeWorks.lossOf
+    rw [buyer, ← wa.2, own a]
+  · unfold Fill.gain Proofs.TradeCredit.gainOf
+    rw [seller, ← wb.2, own b]
+  · unfold Fill.loss Proofs.TradeWorks.lossOf
+    rw [seller, ← wb.2, own b]
+
+/-! ### Sentence 6: gains, both or none -/
+
+theorem unpaid_after {c : Chain} {p k : Pubkey} {id : UInt64} {y : Position} (stored : Stored c p k id y) :
+    unpaid c p k = (y.unpaid.toNat : Int) := by
+  unfold Stored at stored
+  unfold unpaid
+  split at stored
+  · rename_i gone
+    rw [stored, gone.2.2]
+    rfl
+  · obtain ⟨l, e, holds⟩ := stored
+    rw [e]
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Int.add_zero, holds.numbers.2.2.1]
+
+/-- What one fill did to the unpaid gains, for the buyer and the seller. -/
+theorem gains_both_or_none {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
+    (sane : Sane d.before d.pid d.dex) {f : Fill} (mem : f ∈ d.fills) :
+    ((unpaid d.after f.buyer f.market = 0 ∧ unpaid d.after f.seller f.market = 0) ∨
+      (unpaid d.after f.buyer f.market = f.gain d.before f.buyer ∧
+        unpaid d.after f.seller f.market = f.gain d.before f.seller)) ∧
+    (f.m d.after).totalPosPnl.toNat + unpaid d.before f.buyer f.market + unpaid d.before f.seller f.market =
+      (f.m d.before).totalPosPnl.toNat + unpaid d.after f.buyer f.market + unpaid d.after f.seller f.market := by
+  obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
+  have words := result_in_words done sane mem
+  dsimp only at words
+  obtain ⟨⟨gainB_, -⟩, gainS_, -⟩ := words
+  obtain ⟨p1, x, debt, booked_, both, owed⟩ := Proofs.TradeEffects.fill_gains fd.run
+  have isB : PortfolioOf d.before d.pid d.dex f.buyer ∧ PortfolioOf d.before d.pid d.dex f.seller := by
+    rcases (done.markets f mem).2 with ⟨h1, h2⟩ | ⟨h1, h2⟩ <;> rw [h1, h2]
+    · exact done.records
+    · exact done.records.symm
+  have beforeB := (loss_in_words (k := f.market) sane isB.1 (bookOf (f.m d.before)).pool (f.m d.before) rfl
+    _ rfl).2
+  have beforeS := (loss_in_words (k := f.market) sane isB.2 (bookOf (f.m d.before)).pool (f.m d.before) rfl
+    _ rfl).2
+  have afterB : unpaid d.after f.buyer f.market = (a'.unpaid.toNat : Int) := by
+    exact unpaid_after (y := { a' with lock := lockB }) fd.buyer
+  have afterS : unpaid d.after f.seller f.market = (b'.unpaid.toNat : Int) := by
+    exact unpaid_after (y := { b' with lock := lockS }) fd.seller
+  have p1owed := Proofs.CreditSafe.book_owed booked_
+  have trader := Proofs.TradeCredit.book_trader booked_
+  have market : (f.m d.after).totalPosPnl = m'.pool.owed := by
+    have e : f.m d.after = marketWith (f.m d.before) m' := fd.market
+    rw [e]
+    rfl
+  have own (y : Position) : (Proofs.TradeReduces.asTrader y).unpaid = y.unpaid := rfl
+  have owedA : (bookOf (f.m d.before)).pool.owed = (f.m d.before).totalPosPnl := rfl
+  rw [own, owedA] at p1owed
+  rw [trader.1] at p1owed
+  have sellerPool (q : Impl.Settle.Pool) (h : q.owed = p1.owed) (k : UInt64) (y : Impl.Settle.Trader) :
+      Proofs.TradeCredit.gainOf k q y = Proofs.TradeCredit.gainOf k p1 y := by
+    unfold Proofs.TradeCredit.gainOf
+    rw [Proofs.TradeCredit.booked_owed h]
+  refine ⟨?_, ?_⟩
+  · rw [afterB, afterS]
+    rcases both with ⟨z1, z2⟩ | ⟨g1, g2⟩
+    · exact .inl ⟨by rw [z1]; rfl, by rw [z2]; rfl⟩
+    · refine .inr ⟨by rw [gainB_, g1], ?_⟩
+      rw [gainS_, g2]
+      refine congrArg Nat.cast (sellerPool _ ?_ _ _).symm
+      apply UInt64.toNat_inj.mp
+      change (UInt64.ofNat _).toNat = _
+      rw [UInt64.toNat_ofNat']
+      have small := p1.owed.toNat_lt
+      have held : (read d.before f.buyer f.market).unpaid.toNat ≤ (f.m d.before).totalPosPnl.toNat := by
+        have sums := sane.1 [f.buyer] (by simp) (fun q hq => by
+          rw [List.mem_singleton.mp hq]; exact isB.1) f.market (done.markets f mem).1
+        have owns := sums.2.2.1
+        unfold heldIn at owns
+        simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at owns
+        have e : (positions d.before f.buyer).filter (·.market = f.market) = legsIn d.before f.buyer f.market := rfl
+        rw [e] at owns
+        have : (read d.before f.buyer f.market).unpaid.toNat =
+            ((legsIn d.before f.buyer f.market).map (·.posPnl.toNat)).sum := by
+          unfold read
+          rcases one_record (k := f.market) sane isB.1 with h | ⟨l, h, -, -⟩
+          · simp only [h, List.map_nil, List.sum_nil]
+            rfl
+          · simp only [h, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, positionOf]
+        have same : (marketAt d.before f.market) = f.m d.before := rfl
+        rw [same] at owns
+        omega
+      omega
+  · rw [owedA] at owed
+    rw [market, ← beforeB, ← beforeS, afterB, afterS]
+    omega
+
 end Percolator.Core.Proofs.TradeDone
