@@ -28,10 +28,10 @@ simulation. It imports nothing that switches, so it can stay as it is; each prog
 Differences:
 - the old "five buckets add up to the vault balance" was an equation over totals that the DEX stored; the DEX stores no
   totals now, and what the records hold is covered by the vault (`≤`);
-- 2 is per step, for any choice of accounts, not one total over all history;
+- 2 is per step here; over a whole history: `OldHistoryEver.lean`;
 - 3: the old sentence also named the operations that can lower the vault; the new one names who signs and how much;
 - 4: the DEX's vault and mint are said per step;
-- 7: the old bound was on the keeper's rate (slots times move), now at most 1229 price updates between two settlings.
+- 7: a different condition, Headline 4f: the old bound was on the keeper's rate (slots times move), now at most 1229 price updates between two settlings.
 `Proofs.Insurers.insuranceStays_ever` and `Never.portfolioStays_ever` are not used: none of these four speaks per owner.
 
 All hypotheses have theorems on the branch that are over `Core.program` once the table has all its rows
