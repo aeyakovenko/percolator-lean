@@ -52,7 +52,7 @@ structure Steps (i : Input) (o : Output) (b : Between) : Prop where
   taker : (i.q.add i.y b.y { b.ty with gets := b.gets }).eval = .ok b.q1 ∧ b.q1.settled.eval = .ok b.q2 ∧
     (o.q, o.y) = topUp b.q2 b.y
   credit : (Impl.Settle.credit i.t.toTerms o.m.pool o.y.unpaid).eval = .ok b.credit
-  check : (o.q.check i.young (plus i.other b.credit)).eval = .ok ()
+  carries : (canCarry o.q (plus i.other b.credit)).eval = .ok ()
 
 theorem side_eq (m : Book) (x : Position) :
     (⟨0, pick x.long m.long.contracts m.short.contracts, pick x.long m.long.units m.short.units⟩ : Side) =
@@ -88,7 +88,7 @@ theorem steps_iff {i : Input} {o : Output} :
     have ey := congrArg Prod.snd t3
     dsimp only at ep ex eq ey
     have c := s.credit
-    have k := s.check
+    have k := s.carries
     rw [ey] at c
     rw [eq] at k
     simp only [Input.run, takeOver, side_eq, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure]
