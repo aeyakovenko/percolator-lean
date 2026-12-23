@@ -42,7 +42,7 @@ Lines are from the inventory (909de490). A file with several promises has the st
 
 | File | Lines | It promises | Speaks of | Stops compiling when these switch | New sentence | State | Old derived from new |
 |---|---:|---|---|---|---|---|---|
-| AbstractIncentivesSpecs | 1,467 | Rates and weights follow the timelock, an epoch is paid once and within its schedule, a claim is exact, vetoes work | Incentives | Vault, Insurance, Incentives, Governance, Oracles, Matchers | The 15 history sentences (ScheduleFixed, NoClaimTwice, ClaimsWithinPool, ClaimNeverShort, ...) and OnlyIf / Works / Effect of the 14 operations | main (24d7cf01), waits for the full build | **yes**, in Lean: `wfull-derive/DeriveIncentives.lean` (wwords, last section wfull), compiled against 24d7cf01, no sorry, three allowed axioms. Lost and accepted: a, b, g. No new loss |
+| AbstractIncentivesSpecs | 1,467 | Rates and weights follow the timelock, an epoch is paid once and within its schedule, a claim is exact, vetoes work | Incentives | Vault, Insurance, Incentives, Governance, Oracles, Matchers | The 15 history sentences (ScheduleFixed, NoClaimTwice, ClaimsWithinPool, ClaimNeverShort, ...) and OnlyIf / Works / Effect of the 14 operations | main (24d7cf01), waits for the full build | **yes, except three** that are matched by reading so far (`claim_epoch`, the registry sentences, `uncountedSlots_resubmit`; wwords does them). In Lean: `wfull-derive/DeriveIncentives.lean` (wwords, last section wfull), compiled against 24d7cf01, no sorry, three allowed axioms. Lost and accepted: a, b, g. No new loss |
 
 - The file keeps 41 names. Of the removed ones, those that promised something are in the derivation. By reading only: `PromiseIncentiveClaim.claim_epoch` (deleted) is `Claim.Works` with `Claim.Tokens`; the registry sentences are `WeightsWithinWhole` and `ReserveHeld`; `uncountedSlots_resubmit` is `NoSlotTwice`; the sentences about the grace window went with that rule.
 - "A rate is never above 10,000, in any history" is on main (`RatesWithinWhole`). It was the one sentence that was missing.
@@ -129,7 +129,7 @@ Counted against main 0c6c67f6. Only size and digest in a leaf needs no answer.
 
 | Branch | Protected files that it changes | State |
 |---|---|---|
-| incentives-swap | AbstractIncentivesSpecs, leaf IncentivesModule | **landed** as 24d7cf01, derived |
+| incentives-swap | AbstractIncentivesSpecs, leaf IncentivesModule | **landed** as 24d7cf01, derived except these three |
 | limit-277 (and propamm, which stands on it) | AbstractCompanionSuite, PromiseCompBackwardSafety, TypedCompanionFixes, TypedEwmaAndOcoSpecs, leaf LimitMatcher | allowed (section 0), lands after its derivation |
 | w143-gov-vote | AbstractGovernanceSpecs, leaf GovernanceModule | allowed (section 0), lands after its derivation |
 | w272-close, w272-pool | PromiseInsBufDelayedExitFwd, PromiseInsBufWithdrawCpi, leaf InsuranceModule | allowed (section 0), lands after its derivation |
