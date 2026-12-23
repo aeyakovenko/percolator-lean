@@ -383,7 +383,7 @@ mode-1 `Liquidate` (takeover) is covered in all three. They assume the `HandlerP
 ([`tx_insDeposit_refines_gen`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L103),
 [`tx_withdraw_mktCallerWritable`](Percolator/Verify/PromiseInsuranceTxSpecs.lean#L248), the latter whenever the
 payout is positive). The handler's own `isWritable mkt` checks
-([deposit](Percolator/Insurance/Impl/DepositDsl.lean#L115), [withdraw](Percolator/Insurance/Impl/InsuranceDsl.lean#L113)) give it. Layouts and
+([deposit](Percolator/Insurance/Impl/DepositDsl.lean#L115), [withdraw](Percolator/Insurance/Impl/WithdrawDsl.lean#L71)) give it. Layouts and
 Core CPI contracts stay hypotheses. The bare-`SvmState` specs of `Withdraw` keep the premise because of caller-slot
 aliasing; `Deposit` has no bare-state spec any more
 ([what that removed](PROOFS.md#deposit-statements-that-were-removed)).

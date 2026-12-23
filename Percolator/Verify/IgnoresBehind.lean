@@ -19,10 +19,9 @@ import Percolator.Insurance.Proofs.CancelRun
 import Percolator.Insurance.Proofs.CloseRun
 import Percolator.Insurance.Proofs.DepositAllowed
 import Percolator.Insurance.Proofs.ForfeitRun
+import Percolator.Insurance.Proofs.InitPoolPromises
 import Percolator.Insurance.Proofs.RequestRun
-import Percolator.Matchers.Proofs.LimitFill
 import Percolator.Matchers.Proofs.LimitQuote
-import Percolator.Matchers.Proofs.PropAmmInit
 import Percolator.Matchers.Proofs.PropAmmQuoteLoop
 import Percolator.Matchers.Proofs.PropAmmSetup
 import Percolator.Matchers.Proofs.PropAmmUpdate
@@ -146,8 +145,10 @@ theorem incentivesOps : IncentivesOps where
   openCheckpoint :=
     fun now => (Incentives.openCheckpoint now).behind_ignored (Incentives.open_bounded now)
 
-/-- InsuranceModule. The other operations are not a `Handler` yet. -/
+/-- InsuranceModule. `Withdraw` (2, 8) has no line yet. -/
 structure InsuranceOps : Prop where
+  /-- 0 and 7 -/
+  initPool (kind : InsuranceModule.PoolKind) (now : UInt64) : (InsuranceModule.initPool kind now).IgnoresBehind
   /-- 1 -/
   deposit (now : UInt64) : (InsuranceModule.deposit now).IgnoresBehind
   /-- 3 -/
@@ -160,6 +161,8 @@ structure InsuranceOps : Prop where
   forfeit (now : UInt64) : (InsuranceModule.forfeit now).IgnoresBehind
 
 theorem insuranceOps : InsuranceOps where
+  initPool := fun kind now =>
+    (InsuranceModule.initPool kind now).behind_ignored (Insurance.Proofs.InitPoolPromises.bounded kind now)
   deposit :=
     fun now => (InsuranceModule.deposit now).behind_ignored (Insurance.Proofs.DepositAllowed.bounded now)
   closeReceipt :=

@@ -1143,7 +1143,7 @@ and buffer pool `Deposit` and `Withdraw` specs hold on the entry state of a seri
 (`serializeTxWithCpi`, under `AgaveTxBounds`) with no `accCallerWritable` premise. The `Withdraw` specs restate those of
 Layer 0; the `Deposit` spec is proved there directly. `Deposit` declares the market writable
 ([source line](Percolator/Insurance/Impl/DepositDsl.lean#L124)), and `Withdraw` requires it before its Core CPI, which
-runs exactly when the payout is positive ([source line](Percolator/Insurance/Impl/InsuranceDsl.lean#L113)). On a serialized
+runs exactly when the payout is positive ([source line](Percolator/Insurance/Impl/WithdrawDsl.lean#L71)). On a serialized
 transaction that byte is the market meta's writable flag, which is the pinned caller privilege, so
 `accCallerWritable txS mkt = true` follows from the successful run.
 
@@ -1565,7 +1565,7 @@ the exact pending shares, slots and cap. A request is refused when the market is
 matches the pool, and when the shares are worth nothing ([`OnlyTheOwner`](Percolator/Insurance/Audit/InsuranceRequest.lean#L44), [`RequestIsQueued`](Percolator/Insurance/Audit/InsuranceRequest.lean#L55)).
 Such shares can be given up with Op 6 ([`OwnerCanForfeit`](Percolator/Insurance/Audit/InsuranceForfeit.lean#L75)).
 
-**Direct account mapping.** [Withdraw](Percolator/Insurance/Impl/InsuranceDsl.lean#L224) checks the owner and data
+**Direct account mapping.** [Withdraw](Percolator/Insurance/Impl/WithdrawDsl.lean#L71) checks the owner and data
 length before reading the market magic or identifier. If the market is missing or short, it uses zero
 without reading a market field. [RequestWithdraw](Percolator/Insurance/Impl/RequestDsl.lean#L69) refuses such a market. [`withdraw_bounded`](Percolator/Verify/InsuranceContract.lean#L687) proves the read bounds across all
 paths and [`withdraw_reaped_zero`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L658) proves zero
@@ -1596,7 +1596,7 @@ proves aliased `receipt = owner` rejects with `PErr.aliasedAccounts` and leaves 
 [`close_checked`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L555) transfers the contract to the pinned ELF
 given a checked artifact and runtime obligations.
 
-**Withdraw contract (Op 2, `Query.CpiUpdate2`).** [Withdraw](Percolator/Insurance/Impl/InsuranceDsl.lean#L224) (`Op 2`) runs on
+**Withdraw contract (Op 2, `Query.CpiUpdate2`).** [Withdraw](Percolator/Insurance/Impl/WithdrawDsl.lean#L71) (`Op 2`) runs on
 [`Query.CpiUpdate2`](https://github.com/aeyakovenko/lean-svm/blob/778d153400fc5831834402c8cf8d5abaf2f356be/LeanSVM/Verify/QueryCpiUpdate.lean)
 with all market reads guarded inside `withdrawQuery` (`u.read`); on the positive-payout CPI branch inside
 `withdrawAfter`, `writeInsPoolPdaSeedsD` loads `pool+152` and seed bytes from pool data (in-bounds via

@@ -18,7 +18,7 @@ Standalone `Audit < Impl` holds strictly on both code LOC (excluding blank lines
 
 | Layer | File(s) | Code LOC | Raw LOC | Imports `Percolator.Core`? | Human-Audited? |
 | --- | --- | ---: | ---: | :---: | :---: |
-| **Implementation** | [`../InsuranceModule.lean`](../InsuranceModule.lean), [`Impl/`](./Impl/InsuranceDsl.lean) | **955** | 1,289 | No | Reference impl |
+| **Implementation** | [`../InsuranceModule.lean`](../InsuranceModule.lean), [`Impl/`](./Impl/) | **955** | 1,289 | No | Reference impl |
 | **Audit Spec (Half 1)** | [`Audit/Insurance.lean`](./Audit/Insurance.lean) | **157** | 236 | **No** | **YES** |
 | **Audit Spec (Half 2)** | [`Audit/InsuranceCpi.lean`](./Audit/InsuranceCpi.lean) | **388** | 476 | **No** | **YES** |
 | **Audit Spec (Deposit)** | [`Audit/InsuranceDeposit.lean`](./Audit/InsuranceDeposit.lean) | **81** | 141 | `Core.Records` | **YES** |
