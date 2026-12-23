@@ -11,7 +11,7 @@ namespace Percolator.Incentives
 
 open LeanSVM LeanSVM.Verify
 
-theorem claimOpen_lt (c : IncentiveConfig) (len : 0 < c.epochLenSlots.toNat) {a b : Nat}
+theorem claimOpen_lt (c : IncentiveConfig) {a b : Nat}
     (opens : claimOpen c a < claimOpen c b) : a < b := by
   refine Nat.lt_of_not_le fun le => Nat.not_le_of_lt opens ?_
   unfold claimOpen epochStart
@@ -175,7 +175,7 @@ theorem noSlotTwice : NoSlotTwice := by
   obtain ⟨program₂, -⟩ := two
   have allowed₁ := submit_onlyIf d₁ ok₁
   have allowed₂ := submit_onlyIf d₂ ok₂
-  obtain ⟨-, -, -, -, -, -, matching₁, ready₁, len, -, -, early₁, -⟩ := allowed₁
+  obtain ⟨-, -, -, -, -, -, matching₁, ready₁, -, -, -, early₁, -⟩ := allowed₁
   obtain ⟨-, -, -, -, -, -, matching₂, ready₂, -, -, -, early₂, -⟩ := allowed₂
   have active₁ : IsRecord (d₁.c.acctOrEmpty d₁.cfg.key) dep.progId IncentiveConfig.size CONFIG :=
     program₁ ▸ matching₁.1.1
@@ -215,9 +215,7 @@ theorem noSlotTwice : NoSlotTwice := by
   rcases opened with opened | ⟨is, -, -, -, -, counted⟩
   · rw [cfg₂] at opened
     have later : d₁.pool.before.epoch.toNat < d₂.pool.before.epoch.toNat := by
-      refine claimOpen_lt d₂.cfg.before ?_ (Nat.lt_of_le_of_lt opened early₂)
-      rw [schedule]
-      exact len
+      exact claimOpen_lt d₂.cfg.before (Nat.lt_of_le_of_lt opened early₂)
     have start₂ : epochStart d₂.cfg.before d₂.pool.before.epoch.toNat ≤ d₂.«from» :=
       Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_left _ _)
     refine Nat.le_trans toLe (Nat.le_trans ?_ start₂)

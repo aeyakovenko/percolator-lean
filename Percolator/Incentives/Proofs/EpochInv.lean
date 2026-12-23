@@ -67,17 +67,17 @@ theorem inForce_le_reserved (active pending activate : UInt64) (e : Nat) :
   unfold inForce reserved
   have lt : active < pending ↔ active.toNat < pending.toNat := UInt64.lt_iff_toNat_lt
   by_cases held : activate ≠ 0 ∧ activate.toNat ≤ e
-  · rw [if_pos held]
+  · rw [ite_eq_left held]
     by_cases more : activate ≠ 0 ∧ active < pending
-    · rw [if_pos more]
+    · rw [ite_eq_left more]
       exact Nat.le_refl _
-    · rw [if_neg more]
+    · rw [ite_eq_right more]
       exact Nat.le_of_not_lt fun h => more ⟨held.1, lt.mpr h⟩
-  · rw [if_neg held]
+  · rw [ite_eq_right held]
     by_cases more : activate ≠ 0 ∧ active < pending
-    · rw [if_pos more]
+    · rw [ite_eq_left more]
       exact Nat.le_of_lt (lt.mp more.2)
-    · rw [if_neg more]
+    · rw [ite_eq_right more]
       exact Nat.le_refl _
 
 /-- The pool `p` with the share of the schedule that its target's weight gives. -/
@@ -156,7 +156,7 @@ theorem sum_update {α : Type} [DecidableEq α] {f f' : α → Nat} {x : α} (ot
 /-! ### The sum of the running epoch -/
 
 /-- The caps of the running epoch add up to no more than the schedule, from the pools and the reserve alone. -/
-theorem running {pid : Pubkey} {c : Chain} (g : Pubkey) (e : UInt64) (cfg : Active pid c g)
+theorem running {pid : Pubkey} {c : Chain} (g : Pubkey) (e : UInt64) (_ : Active pid c g)
     (now : e.toNat = epochNow c g)
     (pools : ∀ k, IsPool pid c k → PoolFine pid c k)
     (reserve : (∀ L : List Pubkey, L.Nodup → (L.map (rsv pid c g)).sum ≤ wr c g) ∧ wr c g ≤ FULL)
@@ -178,7 +178,7 @@ theorem running {pid : Pubkey} {c : Chain} (g : Pubkey) (e : UInt64) (cfg : Acti
     rw [epoch] at cap
     refine Nat.le_trans cap (Nat.div_le_div_right (Nat.mul_le_mul_left _ ?_))
     unfold rsv
-    rw [if_pos ⟨is, tcfg⟩]
+    rw [ite_eq_left ⟨is, tcfg⟩]
     exact inForce_le_reserved _ _ _ _
   have targets : (L.map fun k => (poolAt c k).target).Nodup := by
     refine nodup_map_on nodup fun a ha b hb same => ?_

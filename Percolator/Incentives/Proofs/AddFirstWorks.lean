@@ -103,9 +103,9 @@ theorem addFirst_both (d : AddFirst) (h : d.ok) : d.Allowed ∧
       (firstOut d).word.toUInt32 = if d.last = 1 then CONFIG else BUILDING := by
     unfold firstOut
     by_cases is : d.last = 1
-    · simp only [is, beq_self_eq_true, if_true]
+    · simp only [is, beq_self_eq_true, ite_true]
       decide
-    · simp only [beq_iff_eq, is, if_false]
+    · simp only [beq_iff_eq, is, ite_false]
       decide
   refine ⟨⟨distinct, five, size, sys, cfgS, cfgW, cfgRec, payerS, payerW, targetW, fresh.1, at', kind, some_,
     share, room, under, last⟩, fresh, stays, ?_, ?_, ?_, ?_, d.onlyData h writes listed free there _, paid, ?_⟩

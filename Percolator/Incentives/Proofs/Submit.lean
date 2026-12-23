@@ -216,7 +216,7 @@ theorem shares_toNat (d : Submit) : (shares d).toNat = d.paper.shares := by
   · simp [h]
 
 theorem added_small (d : Submit) (len : 0 < d.cfg.before.epochLenSlots.toNat)
-    (fits : epochStart d.cfg.before (d.pool.before.epoch.toNat + 1) < 2 ^ 64) : d.added < 2 ^ 64 := by
+    (_ : epochStart d.cfg.before (d.pool.before.epoch.toNat + 1) < 2 ^ 64) : d.added < 2 ^ 64 := by
   have span : d.to - d.from ≤ d.cfg.before.epochLenSlots.toNat := by
     have next : epochStart d.cfg.before (d.pool.before.epoch.toNat + 1) =
         epochStart d.cfg.before d.pool.before.epoch.toNat + d.cfg.before.epochLenSlots.toNat := by
