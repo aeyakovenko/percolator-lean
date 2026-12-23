@@ -68,7 +68,8 @@ theorem header_eq (f : Facts r i l n' k) : r.h' = { r.h with
   exact header_after f.portfolioSize (by omega) (by omega) _ _
 
 /-- The position with nothing but its unpaid gain. -/
-abbrev flatOf (l : Leg) : Leg := { l with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 }
+abbrev flatOf (l : Leg) : Leg :=
+  { l with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 }
 
 theorem places_after (f : Facts r i l n' k) :
     (∀ j, j ≠ i → legAt (r.after.acctOrEmpty r.pfl.key).data j = legAt (r.c.acctOrEmpty r.pfl.key).data j) ∧

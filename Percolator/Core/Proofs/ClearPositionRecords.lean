@@ -242,4 +242,60 @@ theorem gone_after {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg
   rw [← put_append, ← e] at h
   exact h
 
+/-- A place where only zeros are written reads zero. -/
+theorem last_zero {ws : Contract.Words} {o : Nat} (zero : ∀ x ∈ ws, x.1.toNat = o → x.2 = 0) (old : UInt64)
+    (some_ : old = 0 ∨ ∃ x ∈ ws, x.1.toNat = o) : last ws o old = 0 := by
+  induction ws generalizing old with
+  | nil => exact some_.resolve_right fun ⟨_, h, _⟩ => nomatch h
+  | cons w ws ih =>
+    refine ih (fun x hx => zero x (List.mem_cons_of_mem _ hx)) _ ?_
+    by_cases e : w.1.toNat = o
+    · exact .inl ((ite_eq_left e).trans (zero w List.mem_cons_self e))
+    · dsimp only
+      rw [ite_eq_right e]
+      rcases some_ with h | ⟨x, hx, h⟩
+      · exact .inl h
+      · rcases List.mem_cons.mp hx with rfl | hx
+        · exact absurd h e
+        · exact .inr ⟨x, hx, h⟩
+
+theorem gone_numbers {d : ByteArray} (size : d.size = 976) {p : Place} (hi : p.leg.toNat + 104 ≤ 976)
+    (lo : 144 ≤ p.leg.toNat) (gone : p.empty = true) (w : UInt64) (n : Numbers) :
+    let x := legFrom (put d (portfolioWords p w n)) p.leg.toNat
+    x.lockedMm = 0 ∧ x.cachedMm = 0 ∧ x.cachedIm = 0 := by
+  have at_ (a : UInt64) (h : a.toNat ≤ 96) : (p.leg + a).toNat = p.leg.toNat + a.toNat := by
+    rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+  have e : portfolioWords p w n = freeWords p.leg ++ sumWords p.leg n := by
+    simp only [portfolioWords, gone, ↓reduceIte]
+  have each {x : UInt64 × UInt64} (hx : x ∈ portfolioWords p w n) : (x.1.toNat < 144) ∨ (x.2 = 0 ∧
+      ∃ a : UInt64, a.toNat ∈ [0, 8, 16, 24, 32, 40, 56, 88, 48, 72, 80, 96] ∧ x.1.toNat = p.leg.toNat + a.toNat) := by
+    rw [e] at hx
+    rcases List.mem_append.mp hx with hx | hx
+    · simp only [freeWords, List.mem_cons, List.not_mem_nil, or_false, UInt64.add_assoc] at hx
+      rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      all_goals first
+        | exact .inr ⟨rfl, _, by decide, at_ _ (by decide)⟩
+        | exact .inr ⟨rfl, 0, by decide, rfl⟩
+    · simp only [sumWords, List.mem_cons, List.not_mem_nil, or_false] at hx
+      rcases hx with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      all_goals first
+        | exact .inr ⟨rfl, _, by decide, at_ _ (by decide)⟩
+        | exact .inl (by simp only []; decide)
+  have zero (o : UInt64) (ho : o.toNat = 72 ∨ o.toNat = 80 ∨ o.toNat = 96)
+      (there : (p.leg + o, (0 : UInt64)) ∈ sumWords p.leg n) :
+      byteArrayReadU64 (put d (portfolioWords p w n)) (p.leg.toNat + o.toNat) = 0 := by
+    have same := at_ o (by omega)
+    refine (u64_put (fun x hx => ?_) (by omega)).trans (last_zero (fun x hx h => ?_) _ (.inr ⟨(p.leg + o, 0), ?_, same⟩))
+    · rcases each hx with h | ⟨-, a, ha, h⟩
+      · omega
+      · simp only [List.mem_cons, List.not_mem_nil, or_false] at ha
+        omega
+    · rcases each hx with h' | ⟨h', -⟩
+      · omega
+      · exact h'
+    · rw [e]
+      exact List.mem_append_right _ there
+  exact ⟨zero Leg.lockedMmOff (by decide) (by simp [sumWords]), zero Leg.cachedMmOff (by decide) (by simp [sumWords]),
+    zero Leg.cachedImOff (by decide) (by simp [sumWords])⟩
+
 end Percolator.Core.Proofs.ClearPosition
