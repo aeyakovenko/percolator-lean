@@ -105,12 +105,12 @@ theorem deal_tokens (d : TradeText.Deal) (written : List Pubkey) (frame : TradeT
 
 theorem op11 (does : TradeOp11.WhatItDoes) (t : TradeOp11.Call) (h : t.Happened) (v : Pubkey)
     (out : v ∉ t.buyer.key :: t.seller.key :: t.fills.map (·.market)) : tokens t.after v = tokens t.c v :=
-  deal_tokens t.deal [] (does t h).1.2.2.2.2.2.2.2.2.2.2.1 v out
+  deal_tokens t.deal [] (does t h).1.2.2.2.2.2.2.2.2.2.2.2.1 v out
 
 theorem op23 (does : TradeOp23.WhatItDoes) (t : TradeOp23.Call) (h : t.Happened) (v : Pubkey)
     (out : v ∉ t.deal.a :: t.deal.b :: [t.ctx.key] ++ t.deal.fills.map (·.market)) :
     tokens t.after v = tokens t.c v :=
-  deal_tokens t.deal [t.ctx.key] (does t h).1.2.2.2.2.2.2.2.2.2.2.1 v out
+  deal_tokens t.deal [t.ctx.key] (does t h).1.2.2.2.2.2.2.2.2.2.2.2.1 v out
 
 /-- Deposits (6, 8, 24): the vault only gains (of the chain right after the instruction). -/
 theorem op6_8_24 (arrive : PayIn.TokensArrive) (kind : PayIn.Goal) (d : PayIn.Call kind) (ok : d.ok) :

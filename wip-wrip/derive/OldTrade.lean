@@ -30,7 +30,7 @@ theorem keeps {d : Deal} {written : List Pubkey} (all : Sentences d written) :
     (∀ dex vault, tokens d.before vault ≤ tokens d.after vault ∧ (tokens d.after vault = tokens d.before vault →
       MoneyBooked d.pid dex vault (d.a :: d.b :: d.fills.map (·.market)) d.before d.after)) ∧
     NothingElseChanges d written := by
-  obtain ⟨-, -, -, -, -, -, -, -, money, -, nothing, -⟩ := all
+  obtain ⟨-, -, -, -, -, -, -, -, money, -, -, nothing, -⟩ := all
   exact ⟨nothing.2.1, money, nothing⟩
 
 section Signed
