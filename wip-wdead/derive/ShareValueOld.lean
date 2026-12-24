@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.BufferRows
 import Percolator.Core.Proofs.InsurersRows
 import Percolator.Core.Proofs.RowTables
 import Percolator.Insurance.Proofs.ShareInsurance
@@ -11,18 +12,19 @@ Core does to a buffer is in `BufferByRow.lean`, next to this file.
 
 - ins_lp_share_conservation_unconditional_core: insurance_share (over a real history of both programs, any other
   programs in between; the old one spoke of a list of numbers)
-- CompiledInsStep.combined: helper: a step of ins_lp_share_conservation_unconditional_core. Its two cases are
-  core_step_is_a_pool_trace here, and w272: DeriveWithdraw.is_a_pool_step, DeriveDeposit.fair_price
+- CompiledInsStep.combined: core_law for an instruction of Core. The other case, a deposit or a withdrawal, is w272:
+  DeriveDeposit.fair_price, DeriveWithdraw.is_a_pool_step
 - core_mktInsStepLaw_refines_insPoolTrace: law_is_a_pool_trace, core_step_is_a_pool_trace
 - insPoolTrace_res_implies_f_zero: resolved_has_lent_nothing (on the chain), pool_trace_resolved (in the old model)
 - buf_lp_share_conservation_noBadDebt_core: buffer_share
 - core_buf_trace_preserves: buffer_stays_over_a_history
-- law_of_insRel, law_of_resolveRel, law_kept, law_deposit, law_withdraw: helper: the cases of core_op_mktInsStepLaw.
-  What each operation does to the insurance says wmain: OldFromNewInsurance.insurance_by_row
+- law_of_insRel, law_of_resolveRel: core_law (any instruction, resolving included)
+- law_kept, law_deposit, law_withdraw: wmain: OldFromNewInsurance.insurance_by_row (`Stays`, Op 8, Op 9)
 
 "No bad debt" was: the market's counter of bad debt paid does not rise. The counter is gone, by the user's decision. It
-rose by exactly what the buffer paid for losses. So here it is: no Op 12 takes from this buffer. For every other
-operation nothing is assumed, the page of Core proves it (`onlyOp12Pays`).
+rose by exactly what the buffer paid for broke positions. So here it is: no Op 12 finds a broke position in this market
+(`NoBadDebt`). For every other operation nothing is assumed: none of them takes from a buffer without its key.
+If somebody is broke, the buffer pays at most the losses: sentence 4 of the page.
 -/
 set_option autoImplicit false
 
@@ -180,25 +182,81 @@ theorem core_step_is_a_pool_trace (falls : InsuranceFallsOnlyByItsKey)
 
 /-! ### The buffer -/
 
-/-- What the old theorems called "no bad debt": an Op 12 took nothing from the buffer of the pool `p`. -/
-def NoBadDebt (core : Deployment) (p : Pool) (k : Pubkey) (r : CoreRun) : Prop :=
-  ∀ data calls, EntryStep core r.before (.ours r.metas r.signers data calls) r.after →
-    byteArrayRead data 0 = IxOp.liquidate → backing core p k r.before ≤ backing core p k r.after
+/-- What the old theorems called "no bad debt", said of the chain before the instruction `r` of Core: if it is an Op 12,
+no position that it looks at in the market of the pool `p` is broke. (`Broke`, on Core's portfolio page: the loss is
+more than the unpaid gain, the lock and the owner's free money.) -/
+def NoBadDebt (core : Deployment) (p : Pool) (r : CoreRun) : Prop :=
+  ∀ d : PortfolioText.Call IxOp.liquidate, d.c = r.before → d.pid = core.progId → d.metas = r.metas →
+    d.sg = r.signers → d.ok → ∀ l ∈ d.mine, l.market = p.market → ¬ d.Broke l
 
+open Percolator.Core.Proofs in
+/-- An Op 12 that finds nobody broke in this market takes nothing from its buffer. -/
+theorem op12_leaves (r : PortfolioText.Call IxOp.liquidate) (ok : r.ok) {dex q : Pubkey}
+    (sane : Positions.Sane r.c r.pid dex) (is : MarketOf r.c r.pid dex q)
+    (none : ∀ l ∈ r.mine, l.market = q → ¬ r.Broke l) :
+    (marketAt r.c q).buffer.toNat ≤ (marketAt r.committed q).buffer.toNat := by
+  obtain ⟨only, -, -⟩ := PortfolioRan.onlyTheseAccounts r (.inr rfl) ok
+  by_cases mine : q ∈ r.portfolio.key :: r.markets.map (·.key)
+  case neg =>
+    rw [show marketAt r.committed q = marketAt r.c q from
+      congrArg (fun x : ChainAcct => Rec.Market.readBytes x.data) (only q mine)]
+    exact Nat.le_refl _
+  obtain ⟨f, -⟩ := PortfolioAttempt.facts Percolator.Core.Impl.PortfolioProgram.closeBroken.wellFormed r
+    (PortfolioRan.close_ran ok)
+  rcases List.mem_cons.mp mine with first | listed
+  · exact absurd (f.pfl.2.1.symm.trans (first ▸ is.2.1)) (by decide)
+  obtain ⟨account, inside, same_⟩ := List.mem_map.mp listed
+  have same : r.dex.key = dex := (f.market account inside).1.2.2.2.symm.trans (same_ ▸ is.2.2.2)
+  have happened : r.Happened := ⟨ok, same ▸ sane⟩
+  obtain ⟨l, member, market⟩ := List.mem_map.mp
+    ((PortfolioRan.wholePortfolio r (.inr rfl) happened).2.2.1.mem_iff.mp listed)
+  have paid := (PortfolioMoney.marketMoney r (.inr rfl) happened l member).2.2.2.1
+  have nothing : r.missing l = 0 := Nat.eq_zero_of_not_pos (none l member market)
+  simp only [PortfolioText.Call.m, market, nothing, Nat.zero_min, Nat.add_zero] at paid
+  by_cases gone : (r.after.acctOrEmpty q).data.size = 0
+  · have empty : marketAt r.after q = Rec.Market.readBytes ByteArray.empty := by
+      unfold marketAt
+      rw [ByteArray.size_eq_zero_iff.mp gone]
+    have zero : (Rec.Market.readBytes ByteArray.empty).buffer.toNat = 0 := by decide
+    rw [← paid, empty, zero]
+    exact Nat.zero_le _
+  · rw [show marketAt r.committed q = marketAt r.after q from
+      congrArg (fun x : ChainAcct => Rec.Market.readBytes x.data) (Pays.committed_after ok gone)]
+    exact Nat.le_of_eq paid.symm
+
+/-- Any instruction of Core that the pool does not sign, if it is no Op 12 that finds somebody broke in the market. -/
 theorem instruction_keeps {p : Pool} {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray}
     {calls : List CpiCall} (reached : Reached Percolator.Core.program core a)
     (run : EntryStep core a (.ours metas sg data calls) b) (kind : p.poolKind ≠ 0) (real : k ≠ Pubkey.zero)
-    (unsigned : k ∉ sg) (none : NoBadDebt core p k ⟨a, b, metas, sg⟩) : backing core p k a ≤ backing core p k b := by
+    (unsigned : k ∉ sg) (none : NoBadDebt core p ⟨a, b, metas, sg⟩) : backing core p k a ≤ backing core p k b := by
   by_cases op : byteArrayRead data 0 = IxOp.liquidate
-  · exact none data calls run op
-  · exact onlyOp12Pays reached run kind real unsigned op
+  case neg => exact onlyOp12Pays reached run kind real unsigned op
+  by_cases is : PairedWith core p k a
+  case neg =>
+    rw [backing_unpaired is]
+    exact Nat.zero_le _
+  rcases paired_run reached run is with ⟨still, -⟩ | ⟨ended, -⟩
+  case inr =>
+    rw [ended_empty reached is ended]
+    exact Nat.zero_le _
+  rw [backing_paired is, backing_paired still, ite_eq_right kind, ite_eq_right kind]
+  refine Percolator.Core.Proofs.Pays.of_call (op := IxOp.liquidate) Percolator.Core.itself
+    (Q := fun x => (marketAt a p.market).buffer.toNat ≤ (marketAt x p.market).buffer.toNat) reached.1 op run
+    fun d ok pid chain metas_ signers => ?_
+  let r : PortfolioText.Call IxOp.liquidate :=
+    { d with enough := Percolator.Core.Proofs.PortfolioRan.close_count ok }
+  have sane := (reached_sane opsStep reached).2 p.dex
+  have keeps := op12_leaves r ok (dex := p.dex) (q := p.market)
+    (by rwa [show r.pid = _ from pid, show r.c = _ from chain])
+    (by rw [show r.pid = _ from pid, show r.c = _ from chain]; exact is.1) (none r chain pid metas_ signers ok)
+  rwa [show r.c = a from chain] at keeps
 
 /-- `buf_lp_share_conservation_noBadDebt_core`: the buffer per share does not fall over any history of both programs in
-which no Op 12 takes from it. -/
+which no Op 12 finds somebody broke in the pool's market. -/
 theorem buffer_share (never : BufferNeverFallsOtherwise) {es : List TxEntry} (was : Pooled ins core c k)
     (kind : (poolAt c k).poolKind ≠ 0)
     (path : HistoryPath (fun a e b => ∃ runs, Step ins core a e runs b ∧
-      ∀ r ∈ runs, NoBadDebt core (poolAt a k) k r) c es c') : NoLess core c c' k := by
+      ∀ r ∈ runs, NoBadDebt core (poolAt a k) r) c es c') : NoLess core c c' k := by
   refine never ins core k c c' es was kind ?_
   induction path with
   | nil => exact .nil _
@@ -219,12 +277,12 @@ theorem buffer_share (never : BufferNeverFallsOtherwise) {es : List TxEntry} (wa
     exact .time slot accts (ih now (by rw [rules]; exact kind))
 
 /-- `core_buf_trace_preserves`: over a history of Core that the buffer's key signs nothing in, and in which no Op 12
-takes from the buffer, everything that the DEX's sentences assume stays true, and the buffer never drops. `p` names the
-market by its address and number, as a pool does; no such pool has to exist. -/
+finds somebody broke in the market, everything that the DEX's sentences assume stays true, and the buffer never drops.
+`p` names the market by its address and number, as a pool does; no such pool has to exist. -/
 theorem buffer_stays_over_a_history {p : Pool} {es : List TxEntry} (kind : p.poolKind ≠ 0)
     (real : k ≠ Pubkey.zero) (reached : Reached Percolator.Core.program core c)
     (path : HistoryPath (fun a e b => EntryStep core a e b ∧ ∀ metas sg data calls, e = .ours metas sg data calls →
-      k ∉ sg ∧ NoBadDebt core p k ⟨a, b, metas, sg⟩) c es c')
+      k ∉ sg ∧ NoBadDebt core p ⟨a, b, metas, sg⟩) c es c')
     (start : PairedWith core p k c) (end_ : PairedWith core p k c') :
     Positions.Sane c' core.progId p.dex ∧ (marketAt c p.market).buffer ≤ (marketAt c' p.market).buffer := by
   suffices both : Reached Percolator.Core.program core c' ∧ backing core p k c ≤ backing core p k c' by
