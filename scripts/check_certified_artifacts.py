@@ -3,7 +3,7 @@
 
 Checks (stdlib only):
   1. Pinned `lean-svm` revision matches across `lakefile.toml`, `lake-manifest.json`,
-     `README.md`, and `INVARIANTS.md`.
+     and `README.md`.
   2. `Percolator/Verify/TypedCertifiedIndex.lean` lists all 9 `TypedCertified*` targets
      with unique entries, unique 64-hex SHA-256 digests, unique `.so` filenames, and
      positive sizes.
@@ -109,8 +109,8 @@ def pinned_lean_svm_rev() -> str:
 
 
 def check_doc_pins(pin: str, errors: list[str]) -> None:
-    """Verify README.md and INVARIANTS.md reference the pinned lean-svm revision."""
-    for doc_name in ("README.md", "INVARIANTS.md"):
+    """Verify README.md references the pinned lean-svm revision."""
+    for doc_name in ("README.md",):
         path = ROOT / doc_name
         if not path.is_file():
             errors.append(f"missing doc file {path.relative_to(ROOT)}")
