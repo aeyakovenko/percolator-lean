@@ -8,7 +8,8 @@ Issue #447. The two goals, with four steps to close (marked `sorry`); step 4 is 
 Classical.choice, Quot.sound. No native_decide, no bv_decide.
 
 That the premises of the goals hold together is shown in `PriceFromTheFeedExample`, and a Crank on that chain in
-`PriceFromTheFeedExampleCrank`. -/
+`PriceFromTheFeedExampleCrank`, and
+`PriceFromTheFeedExamplePrice` shows it as a Step in which the price moves. -/
 set_option autoImplicit false
 
 namespace Percolator.Oracles.Proofs.PriceFromTheFeed
@@ -217,6 +218,7 @@ theorem itStaysFed : ItStaysFed := by
   · rw [auth]
     exact fed.own
 
+#print axioms crank_runs_core
 #print axioms thePriceIsTheFeeds
 #print axioms itStaysFed
 

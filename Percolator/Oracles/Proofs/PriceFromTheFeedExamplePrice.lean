@@ -56,7 +56,8 @@ theorem priceLeaves : (priceCall.committed.acctOrEmpty market).lamports ≠ 0 �
     IsRecord (priceCall.committed.acctOrEmpty market) coreId Percolator.Rec.Market.size Percolator.Rec.Market.marker ∧
     (marketAt priceCall.committed market).marketId = (marketAt ready market).marketId ∧
     (marketAt priceCall.committed market).dex = dex ∧
-    (marketAt priceCall.committed market).lastOracleSlot = 1001 := by
+    (marketAt priceCall.committed market).lastOracleSlot = 1001 ∧
+    (marketAt priceCall.committed market).markPrice = update.mark := by
   obtain ⟨effect, only, record, -⟩ := Percolator.Core.Audit.Cranks.price_effect _ priceOk
   have lamports : priceCall.mkt.new.lamports = priceCall.mkt.old.lamports := congrArg (·.lamports) only.2.1
   have after : priceCall.after = removeEmptied priceCall.c priceCall.committed := by
@@ -84,7 +85,7 @@ theorem priceLeaves : (priceCall.committed.acctOrEmpty market).lamports ≠ 0 �
   have slot : priceCall.c.slot = 1001 := by
     change ready.slot = 1001
     decide +kernel
-  refine ⟨?_, new ▸ plain, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, new ▸ plain, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [← new, lamports]
     exact only.1
   · rw [← new]
@@ -98,6 +99,9 @@ theorem priceLeaves : (priceCall.committed.acctOrEmpty market).lamports ≠ 0 �
     exact marketDex
   · rw [is, effect]
     exact slot
+  · rw [is, effect]
+    change byteArrayReadU64 priceCall.ix 1 = update.mark
+    decide +kernel
 
 theorem priceStep : EntryStep core ready (.ours priceCall.metas [authority] priceCall.ix priceCall.calls)
     priceCall.committed := by
@@ -121,13 +125,6 @@ theorem priceStep : EntryStep core ready (.ours priceCall.metas [authority] pric
   change ¬ (authority = vault ∨ authority = otherVault)
   decide
 
-theorem adapterThere : ready.accts adapter = some (ready.acctOrEmpty adapter) := by
-  have live : (ready.acctOrEmpty adapter).lamports ≠ 0 := adapterReady.1.1
-  unfold Chain.acctOrEmpty at live ⊢
-  cases there : ready.accts adapter with
-  | none => simp [there] at live
-  | some a => rfl
-
 theorem there {c : Chain} {k : Pubkey} (live : (c.acctOrEmpty k).lamports ≠ 0) :
     c.accts k = some (c.acctOrEmpty k) := by
   unfold Chain.acctOrEmpty at live ⊢
@@ -135,14 +132,19 @@ theorem there {c : Chain} {k : Pubkey} (live : (c.acctOrEmpty k).lamports ≠ 0)
   | none => simp [is] at live
   | some a => rfl
 
-/-- **The price moves in a Step** with the premises of the goals: the adapter's Crank, with the real Core behind it. The
-market that it leaves has the price of the slot of the Crank; before, it had that of an older slot. -/
-theorem priceMoves : ∃ d : Crank, d.ok ∧ d.adapter.key = adapter ∧ d.market.key = market ∧
+/-- **The price moves in a Step** with all the premises of the goals: the adapter's Crank, with the real Core behind
+it. The market that it leaves has the price of the feed and of the slot of the Crank; before, it had another price, of
+an older slot. -/
+theorem priceMoves (own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bump ada.progId authority → b = adapter) :
+    Fed ada core ready dex market adapter ∧
+    ∃ d : Crank, d.ok ∧ d.adapter.key = adapter ∧ d.market.key = market ∧
     Step ada core ready (.ours d.metas d.sg d.ix d.calls)
       [⟨ready, d.committed, priceCall.metas, [authority]⟩] d.committed ∧
     MarketOf d.committed core.progId dex market ∧
     (marketAt d.committed market).marketId = (marketAt ready market).marketId ∧
-    (marketAt d.committed market).lastOracleSlot = 1001 ∧ (marketAt ready market).lastOracleSlot = 1000 := by
+    (marketAt d.committed market).lastOracleSlot = 1001 ∧ (marketAt ready market).lastOracleSlot = 1000 ∧
+    (marketAt d.committed market).markPrice = update.mark ∧ (marketAt ready market).markPrice ≠ update.mark := by
+  refine ⟨fed own, ?_⟩
   obtain ⟨d, was, by_, adapterIs, marketIs, decided_, ok, deployed, coreIs, metas, sg, back⟩ := crank
   obtain ⟨post, done⟩ := id ok
   have committed : d.committed = commitIx ready crankMetas [] post := by
@@ -164,7 +166,7 @@ theorem priceMoves : ∃ d : Crank, d.ok ∧ d.adapter.key = adapter ∧ d.marke
     obtain rfl : update = u := Except.ok.inj (decided_.symm.trans decides')
     rw [coreIs] at shown
     exact back _ mem inv mem' (shown.of_same fun k => wrote'.others k (fun h => nomatch h)) run returned
-  obtain ⟨live, plain, owner, -, record, number, dex_, slot⟩ := priceLeaves
+  obtain ⟨live, plain, owner, -, record, number, dex_, slot, mark⟩ := priceLeaves
   have plain' : (d.committed.acctOrEmpty market).executable = false := by
     rw [committed]
     have old : (ready.acctOrEmpty market).executable = false := by
@@ -223,7 +225,7 @@ theorem priceMoves : ∃ d : Crank, d.ok ∧ d.adapter.key = adapter ∧ d.marke
         have small : j < 4 := hj
         have : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 := by omega
         rcases this with rfl | rfl | rfl | rfl
-        · rw [show k = adapter from key.symm, adapterThere] at old
+        · rw [show k = adapter from key.symm, there adapterReady.1.1] at old
           cases old
         · exact here key.symm
         · rw [show k = authority from key.symm] at writable
@@ -244,7 +246,7 @@ theorem priceMoves : ∃ d : Crank, d.ok ∧ d.adapter.key = adapter ∧ d.marke
   have run1 : EntryStep core ready (.ours priceCall.metas [authority] priceCall.ix priceCall.calls) d.committed := by
     rw [same]
     exact priceStep
-  refine ⟨d, ok, adapterIs, marketIs, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨d, ok, adapterIs, marketIs, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · refine .insurance ?_ (.core run1 (.nil _)) ?_
     · have after : d.committed = commitIx d.c d.metas d.sg post := by rw [committed, was, metas, sg]
       have start : d.start = { serializeTxWithCpi ready d.metas d.sg d.ix d.pid d.cpi with
@@ -279,6 +281,10 @@ theorem priceMoves : ∃ d : Crank, d.ok ∧ d.adapter.key = adapter ∧ d.marke
     exact number
   · rw [marketSame]
     exact slot
+  · rw [marketBytes]
+    decide +kernel
+  · rw [marketSame]
+    exact mark
   · rw [marketBytes]
     decide +kernel
 
