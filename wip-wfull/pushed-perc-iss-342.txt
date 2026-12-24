@@ -136,3 +136,5 @@ wpin-trade-money
 wissues-cut
 wpin-token-account
 w439-dead-out
+wgoal-next
+wwords-noterm2
