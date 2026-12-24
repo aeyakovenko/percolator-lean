@@ -24,6 +24,17 @@ RealCoreExitPromises: DeriveRealWithdraw.settles, DeriveExitTrace.request_then_w
 WithdrawCashOnlyAndBounds: DeriveWithdraw.cash_only_and_bounds
 WithdrawRejectsInvalidCall: DeriveWithdraw.rejects_invalid_call
 InsurancePromises: DeriveInitPool.created, CloseReceipt.Promises
+
+The market-and-insurance laws of Core (`PromiseCoreMktInsLaw`). `OldFromNewHistories.*` is w143's (w143-derive
+35c2ee96, `wip-w143/derive/Histories.lean`).
+
+core_op_mktInsStepLaw: weaker: OldFromNewHistories.insurance_law and resolved_stays, for keyed markets only
+core_dispatch_mktInsStepLaw: weaker: as core_op_mktInsStepLaw
+core_op_mktBufStepLaw: weaker: only resolved_stays; no clause on the buffer or the bad debt paid over a step
+core_dispatch_mktBufStepLaw: weaker: as core_op_mktBufStepLaw
+CompiledInsStep.combined: open
+ins_lp_share_conservation_unconditional_core: open
+buf_lp_share_conservation_noBadDebt_core: open
 -/
 set_option autoImplicit false
 
