@@ -1,4 +1,5 @@
 import Percolator.Oracles.Abi.EwmaOracle
+import LeanSVM.Verify.WitnessAuto
 
 /-!
 # Percolator.Oracles.Proofs.EwmaPythNV

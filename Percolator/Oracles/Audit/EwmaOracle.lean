@@ -1,5 +1,4 @@
 import Percolator.EwmaOracle
-import Percolator.Oracles.Audit.OracleAdapter
 import Percolator.Oracles.Audit.EwmaCrank
 import Percolator.Oracles.Audit.EwmaCrankProgram
 import Percolator.Oracles.Audit.EwmaSettle
@@ -45,6 +44,36 @@ abbrev EwmaLive (c : Chain) (ms : List TxAccMeta) : Prop :=
   ∀ k, metaIsWritable ms k = true → ∀ a, c.accts k = some a → a.lamports ≠ 0
 
 /-! ### Decoded View & Canonical Builders -/
+
+/-- Decoded Pyth Pull Oracle `PriceUpdateV2` record (`PythOff`, `≥ 133` bytes). -/
+structure PythV2View where
+  disc        : UInt64
+  verLevel    : UInt8
+  feedId      : Pubkey
+  rawPrice    : UInt64
+  rawConf     : UInt64
+  rawExpo     : UInt32
+  publishTime : UInt64
+  postedSlot  : UInt64
+  deriving DecidableEq, Repr
+
+def readPythV2 (b : ByteArray) : PythV2View where
+  disc        := byteArrayReadU64 b 0
+  verLevel    := byteArrayRead b PythOff.verLevel.toNat
+  feedId      := byteArrayReadPubkey b PythOff.feedId.toNat
+  rawPrice    := byteArrayReadU64 b PythOff.price.toNat
+  rawConf     := byteArrayReadU64 b PythOff.conf.toNat
+  rawExpo     := byteArrayReadU32 b PythOff.expo.toNat
+  publishTime := byteArrayReadU64 b PythOff.publishTime.toNat
+  postedSlot  := byteArrayReadU64 b PythOff.postedSlot.toNat
+
+/-- Pure Pyth V2 freshness check: non-negative timestamps, `publishTime` within `maxAge`
+    behind or `≤ 30s` ahead of `curTs`, and `postedSlot ≤ curSlot`. -/
+def pythFreshOk (p : PythV2View) (curSlot curTs maxAge : UInt64) : Prop :=
+  (p.publishTime >>> 63) = 0 ∧ (curTs >>> 63) = 0 ∧
+  ((p.publishTime ≤ curTs ∧ curTs - p.publishTime ≤ maxAge) ∨
+   (curTs < p.publishTime ∧ p.publishTime - curTs ≤ 30)) ∧
+  p.postedSlot ≤ curSlot
 
 /-- Decoded core fields of an `EwmaOracleCfg` account (`EwoOff`, 376 bytes, all 29 fields). -/
 structure EwmaView where

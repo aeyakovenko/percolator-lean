@@ -1,5 +1,4 @@
 import Percolator.Oracles.Audit.EwmaOracle
-import Percolator.Oracles.Abi.OracleAdapter
 
 /-!
 # Percolator.Oracles.Abi.EwmaOracle
@@ -31,6 +30,10 @@ abbrev ewoPdaKey     : Pubkey :=
   ⟨11260776701547425702, 5172820775298344148, 6379587075870127688, 10539671763274398584⟩
 abbrev ewoPdaBump    : UInt8 := 255
 abbrev ewoOtherKey   : Pubkey := ⟨227, 0, 0, 0⟩
+
+/-- Minimal accepting CPI handler for Op 1 `UpdateOracle` ABI guards & NV witnesses. -/
+def acceptOracleCpi : VerifyCpiHandler :=
+  fun mem _ => (0, mem)
 
 /-- Little-endian `UInt16` to 2 bytes. -/
 def u16ToLeBytes (v : UInt16) : List UInt8 :=

@@ -1,7 +1,7 @@
 import Percolator.Oracle.Impl.Scale
 import LeanSVM.Verify.DslArithU128
 import Percolator.Layout
-import Percolator.OracleAdapter
+import Percolator.Oracle.Impl.Formats
 import Percolator.Oracle.Impl.AdapterCrankPlan
 
 /-!

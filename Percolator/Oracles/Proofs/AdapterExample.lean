@@ -1,5 +1,6 @@
 import Percolator.HistoryKit
-import Percolator.Oracles.Abi.OracleAdapter
+import LeanSVM.Svm.WitnessKit
+import LeanSVM.Verify.WitnessAuto
 import Percolator.Oracles.Proofs.AdapterCrankProgram
 import Percolator.Oracles.Proofs.AdapterRecordProgram
 
@@ -13,10 +14,48 @@ set_option autoImplicit false
 
 namespace Percolator.Oracles.Proofs.AdapterExample
 open LeanSVM LeanSVM.Verify LeanSVM.Svm.WitnessKit Percolator Percolator.Oracle Percolator.OracleAdapter
-open Percolator.Oracles.Abi Percolator.Oracles.Audit.AdapterRecordProgram
+open Percolator.Oracles.Audit.AdapterRecordProgram
 open Percolator.Oracles.Audit.AdapterCrankProgram Percolator.HistoryKit
 
-/-- The adapter of `Abi`, with room for the recorded sides. -/
+abbrev oaPid       : Pubkey := ⟨200, 0, 0, 0⟩
+abbrev oaAdpKey    : Pubkey := ⟨201, 0, 0, 0⟩
+abbrev oaAdminKey  : Pubkey := ⟨202, 0, 0, 0⟩
+abbrev oaPercKey   : Pubkey := ⟨203, 0, 0, 0⟩
+abbrev oaMktKey    : Pubkey := ⟨204, 0, 0, 0⟩
+abbrev oaFeedKey   : Pubkey := ⟨205, 0, 0, 0⟩
+abbrev oaFeedOwn   : Pubkey := ⟨206, 0, 0, 0⟩
+abbrev oaOracPda   : Pubkey :=
+  ⟨13027919552151334828, 11101195726660324521, 17934828405678959154, 16513472732663258586⟩
+
+/-- Build an initialized 312-byte `OracleAdapter` account (`AdpOff`). -/
+def mkInitAdapterAcct (feedType flags : UInt8) (maxAge maxConf fundBps alphaBps ewmaPrice : UInt64) :
+    ChainAcct :=
+  let data := patchFieldList AdpOff.size.toNat
+    [ (AdpOff.magic.toNat,             u32ToLeBytes MAGIC_ADAPTER)
+    , (AdpOff.pdaBump.toNat,           [252])
+    , (AdpOff.feedType.toNat,          [feedType])
+    , (AdpOff.flags.toNat,             [flags])
+    , (AdpOff.percProg.toNat,          pubkeyToBytes oaPercKey)
+    , (AdpOff.market.toNat,            pubkeyToBytes oaMktKey)
+    , (AdpOff.feedAccount.toNat,       pubkeyToBytes oaFeedKey)
+    , (AdpOff.maxFeedAge.toNat,        u64ToLeBytes maxAge)
+    , (AdpOff.maxConfBps.toNat,        u64ToLeBytes maxConf)
+    , (AdpOff.fundingBpsPerStep.toNat, u64ToLeBytes fundBps)
+    , (AdpOff.feedOwner.toNat,         pubkeyToBytes oaFeedOwn)
+    , (AdpOff.ewmaAlphaBps.toNat,      u64ToLeBytes alphaBps)
+    , (AdpOff.ewmaPrice.toNat,         u64ToLeBytes ewmaPrice) ]
+  ⟨oaAdpKey, oaPid, 1, data, false⟩
+
+/-- Build a 32-byte `FEED` custom oracle account (`FeedOff`). -/
+def mkCustomFeedAcct (price conf pubSlot : UInt64) (owner : Pubkey := oaFeedOwn) : ChainAcct :=
+  let data := patchFieldList FeedOff.size.toNat
+    [ (FeedOff.magic.toNat,       u32ToLeBytes MAGIC_FEED)
+    , (FeedOff.price.toNat,       u64ToLeBytes price)
+    , (FeedOff.conf.toNat,        u64ToLeBytes conf)
+    , (FeedOff.publishSlot.toNat, u64ToLeBytes pubSlot) ]
+  ⟨oaFeedKey, owner, 1, data, false⟩
+
+/-- An initialised adapter with room for the recorded sides. -/
 def adapter : ChainAcct :=
   let a := mkInitAdapterAcct FEED_CUSTOM 0 100 500 50 0 100_000_000
   { a with data := a.data ++ mkZeroBytes (AdrOff.size.toNat - a.data.size) }

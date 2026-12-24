@@ -1,6 +1,4 @@
 import Percolator.Oracles.Proofs.EwmaExample
-import Percolator.Oracles.Audit.OraclesAll
-import Percolator.Oracles.Proofs.OracleAdapterNV
 import Percolator.Oracles.Proofs.EwmaInit
 import Percolator.Oracles.Proofs.EwmaLatch
 import Percolator.Oracles.Proofs.EwmaOracleCrank
@@ -14,8 +12,8 @@ import Percolator.Oracles.Abi.EwmaOracle
 /-!
 # Percolator.Oracles.Proofs.EwmaOracleNV
 
-Concrete 1-to-1 non-vacuity witnesses (`*NV`) for the `EwmaOracle` promises, plus `ewmaOracle_complete`,
-combined `oracles_all_complete`, and strict namespace hygiene/axiom verification.
+Concrete 1-to-1 non-vacuity witnesses (`*NV`) for the `EwmaOracle` promises, plus `ewmaOracle_complete`
+and strict namespace hygiene/axiom verification.
 -/
 namespace Percolator.Oracles.Proofs
 
@@ -205,11 +203,6 @@ theorem ewmaOracle_complete : EwmaOraclePromises := by
     ewmaTriggerSettlePythNV_proved,
     ewmaTriggerSettleRejectsAfterHoursOrPrematureNV_proved,
     ewmaUnknownOpRejectsNV_proved⟩
-
-/-- Combined Phase 6 Companion Oracles master bundle (`OracleAdapter` + `EwmaOracle`). -/
-theorem oracles_all_complete : OraclesAllPromises := by
-  unfold OraclesAllPromises
-  exact ⟨oracleAdapter_complete, ewmaOracle_complete⟩
 
 open Lean Elab Command in
 #eval show CommandElabM Unit from

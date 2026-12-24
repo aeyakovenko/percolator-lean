@@ -6,7 +6,7 @@ import LeanSVM.Verify.TransactionHandler
 import Percolator.Records
 import Percolator.Oracle.Impl.Feed
 import Percolator.Layout
-import Percolator.OracleAdapter
+import Percolator.Oracle.Impl.Formats
 
 /-!
 # Percolator.Oracle.Impl.EwmaDsl

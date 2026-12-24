@@ -2,7 +2,7 @@ import LeanSVM.Verify.DslFeeds
 import LeanSVM.Verify.DslArithU128
 import Percolator.Oracle.Impl.Scale
 import Percolator.Layout
-import Percolator.OracleAdapter
+import Percolator.Oracle.Impl.Formats
 
 /-!
 # Percolator.Oracle.Impl.Feed

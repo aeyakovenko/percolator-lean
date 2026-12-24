@@ -1,37 +1,36 @@
-# Companion Oracles Formal Audit Guide (`OracleAdapter` & `EwmaOracle`)
+# Companion oracles: audit guide (`OracleAdapter` and `EwmaOracle`)
 
-This audit guide documents the formally verified security promises for both Percolator companion oracle programs — **`Percolator.OracleAdapter`** and **`Percolator.EwmaOracle`** — stated directly over their **real compiled `dispatch` and `entrypoint`** functions with **ZERO transitive import of `Percolator.Core` / `PercolatorCore` / `Percolator.Verify`** in `Audit/`.
+Both programs read a price feed and hand a price to Core with a signed `UpdateOracle` call.
 
-- **Audit Statements (READ THIS — 1,220L total vs 1,671L Impl = `0.73x`):**
-  - [`Percolator/Oracles/Audit/OracleAdapter.lean`](Audit/OracleAdapter.lean) (562L vs 872L Impl = `0.64x`) — 5 universal promises + 7 concrete `*NV` witnesses (incl. Pyth V2 `expo = -8` loaded-market + funding and Hybrid AH 328B)
-  - [`Percolator/Oracles/Audit/EwmaOracle.lean`](Audit/EwmaOracle.lean) (640L vs 799L Impl = `0.80x`) — the bundle of Init, crank, settle and unknown-op promises with `*NV` witnesses (incl. pinned 136B `liveFeedId`/`settleFeedId` Init, Pyth V2 `expo = -8` loaded crank, `STATE_SETTLING`, `MODE_AFTER_HOURS`, and Pyth V2 `TriggerSettle`)
-  - [`Percolator/Oracles/Audit/OraclesAll.lean`](Audit/OraclesAll.lean) (18L) — Combined master bundle (`OraclesAllPromises`)
-- **Executable ABI Suites (28 `#guard`s):**
-  - [`Percolator/Oracles/Abi/OracleAdapter.lean`](Abi/OracleAdapter.lean) (203L) — 12 direct `OracleAdapter.entrypoint` `#guard`s (`5/5/2`, real off-curve SHA-256 PDA `["orac", adp, 252]`)
-  - [`Percolator/Oracles/Abi/EwmaOracle.lean`](Abi/EwmaOracle.lean) (240L) — 16 `#guard`s (`5/4/5/2`: 14 direct `EwmaOracle.entrypoint` + 2 `runEwma` dispatch-committed checks, real off-curve SHA-256 PDA `["ewma", cfg, 255]`)
-- **Kernel-Checked Proofs (22 leaves, machine-verified, no human read needed):**
-  - [`Percolator/Oracles/Proofs/OracleAdapterCommon.lean`](Proofs/OracleAdapterCommon.lean) (1,022L) — Shared SVM/frame/clock/PDA/Custom-feed helpers for `OracleAdapter`
-  - [`Percolator/Oracles/Proofs/OraclesCpiHelper.lean`](Proofs/OraclesCpiHelper.lean) (903L) — Shared CPI `UpdateOracle` payload extraction & `parseOracleFeed` state-equality lemmas
-  - [`Percolator/Oracles/Proofs/OraclesCpiBound.lean`](Proofs/OraclesCpiBound.lean) (994L) — Exact CPI target (`percProg`), metas (`[mkt(W,¬S), pda(¬W,S)]`), and PDA signer seeds (`["orac", adp, bump]` / `["ewma", cfg, bump]`) binding over arbitrary post-CPI states
-  - [`Percolator/Oracles/Proofs/OraclesCpiFrame.lean`](Proofs/OraclesCpiFrame.lean) (499L) — Universal `commitTx` non-writable-account frame preservation (`k ∉ {slot0, slot1}`) for Op 1 cranks
-  - [`Percolator/Oracles/Proofs/OraclesPyth.lean`](Proofs/OraclesPyth.lean) (767L) — Shared Pyth V2 parser (`parseOracleFeed_pyth_slot_ok`, `pythScaleOk_unique`), `computeCrankStep` price binding, and Clock `unixTimestamp` extraction
-  - [`Percolator/Oracles/Proofs/OracleAdapterInit.lean`](Proofs/OracleAdapterInit.lean) (1,165L) — Universal Op 0 proofs (`AdapterInitAuthAndPin`, `AdapterInitRejectsBadAuthOrParams`)
-  - [`Percolator/Oracles/Proofs/OracleAdapterCrank.lean`](Proofs/OracleAdapterCrank.lean) (1,168L) — Op 1 pre-CPI facts, `computeCrankStep` clamp, Pyth V2 + Custom rejection, and unknown-op proofs
-  - [`Percolator/Oracles/Proofs/OracleAdapterCrankFrame.lean`](Proofs/OracleAdapterCrankFrame.lean) (505L) — Universal Adapter Op 1 `commitTx` post-state, `AdapterImmutableEq`, hybrid `lastBaseId` monotonicity, and frame preservation
-  - [`Percolator/Oracles/Proofs/OracleAdapterCrankPost.lean`](Proofs/OracleAdapterCrankPost.lean) (1,724L) — Universal Op 1 Pyth V2 + Custom price binding, non-vacuous `readBasePubId` Hybrid AH, `UpdateOracleCpiBound`, clamp, and post-state/frame (`AdapterCrankGuardAndClamp`)
-  - [`Percolator/Oracles/Proofs/OraclesPythNV.lean`](Proofs/OraclesPythNV.lean) (267L) — Concrete loaded-market Pyth V2 `expo = -8` + `fundingCfg ≠ 0` (`0 < cpiFundE6`) and Hybrid AH 328B fresh+carry `*NV` witnesses
-  - [`Percolator/Oracles/Proofs/OracleAdapterNV.lean`](Proofs/OracleAdapterNV.lean) (166L) — All 7 `OracleAdapter` `*NV` witnesses + `oracleAdapter_complete`
-  - [`Percolator/Oracles/Proofs/EwmaInit.lean`](Proofs/EwmaInit.lean) — Op 0 promises (`EwmaInit.InitPromises`)
-  - [`Percolator/Oracles/Proofs/EwmaOracleCrank.lean`](Proofs/EwmaOracleCrank.lean) (1,200L) — Op 1 pre-CPI setup, live-feed validation, and unknown-op proofs
-  - [`Percolator/Oracles/Proofs/EwmaCrankPlan.lean`](Proofs/EwmaCrankPlan.lean), [`EwmaCrankProgram.lean`](Proofs/EwmaCrankProgram.lean), [`EwmaSettle.lean`](Proofs/EwmaSettle.lean), [`EwmaLatch.lean`](Proofs/EwmaLatch.lean) — Op 1 and Op 2 promises
-  - [`Percolator/Oracles/Proofs/EwmaPythNV.lean`](Proofs/EwmaPythNV.lean) (399L) — Concrete Pyth V2 `expo = -8` loaded crank, `STATE_SETTLING`, `MODE_AFTER_HOURS` stale-Pyth fallback, and Pyth V2 `TriggerSettle` `*NV` witnesses
-  - [`Percolator/Oracles/Proofs/EwmaOracleNV.lean`](Proofs/EwmaOracleNV.lean) (294L) — All 9 `EwmaOracle` `*NV` witnesses + `ewmaOracle_complete` + `oracles_all_complete` + full `Percolator.Oracles.` namespace hygiene audit
+## The programs
+
+- `OracleAdapter`: [`Oracle/Impl/Adapter.lean`](../Oracle/Impl/Adapter.lean) puts its three instructions together
+  (Init, Crank, Record). [`Formats.lean`](../Oracle/Impl/Formats.lean) has the feed formats and the adapter account.
+- `EwmaOracle`: [`EwmaOracle.lean`](../EwmaOracle.lean), with its handlers in
+  [`EwmaDsl.lean`](../Oracle/Impl/EwmaDsl.lean) and [`EwmaInitDsl.lean`](../Oracle/Impl/EwmaInitDsl.lean).
+
+## The pages to read
+
+`OracleAdapter`, proofs in the files of the same name under `Proofs/`:
+
+| Page | What it says |
+|---|---|
+| [`AdapterInit`](Audit/AdapterInit.lean) | Init: when it succeeds and what it writes |
+| [`AdapterRead`](Audit/AdapterRead.lean) | A reading is what the pinned feed's bytes say, per format |
+| [`AdapterRecord`](Audit/AdapterRecord.lean) | The rules of recording a publication |
+| [`AdapterRecordProgram`](Audit/AdapterRecordProgram.lean) | What one successful record did to the chain |
+| [`AdapterCrank`](Audit/AdapterCrank.lean) | Which price one crank hands to Core |
+| [`AdapterCrankProgram`](Audit/AdapterCrankProgram.lean) | What one successful crank did to the chain |
+| [`AdapterHistory`](Audit/AdapterHistory.lean) | What holds of an adapter over every history |
+
+`EwmaOracle`: [`EwmaOracle`](Audit/EwmaOracle.lean), which gathers `EwmaInit`, `EwmaCrank`, `EwmaCrankProgram`,
+`EwmaSettle` and `EwmaLatch`.
 
 ---
 
 ## Reading Lean as a Rust Engineer (2-Minute Primer)
 
-You do **not** need to know Lean to audit what these oracle programs guarantee. Only `Audit/*.lean` (1,220L of concise universal promises) and the two on-chain programs ([`OracleAdapter.lean`](../OracleAdapter.lean), [`EwmaOracle.lean`](../EwmaOracle.lean) with its handlers in [`EwmaDsl.lean`](../Oracle/Impl/EwmaDsl.lean)) require human review:
+You do **not** need to know Lean to audit what these oracle programs guarantee. Only the pages under `Audit/` and the two programs need human review:
 
 | Lean syntax | Rust mental model |
 |---|---|
@@ -42,46 +41,14 @@ You do **not** need to know Lean to audit what these oracle programs guarantee. 
 | `A → B` | "If precondition `A` holds, then postcondition `B` holds." |
 | `dispatch input s = .ok () post` | `Result::Ok(post)` — the on-chain instruction succeeded and produced SVM state `post`. |
 | `dispatch input s = .err e s` | `Result::Err(e)` — the instruction aborted with error code `e` and left state unchanged. |
-| `adapterOk` / `ewmaOk` | Transaction succeeded under the real `OracleAdapter.dispatch` / `EwmaOracle.dispatch` with `defaultCpiHandler`. |
-| `adapterDispatchWith cpiH` / `ewmaDispatchWith cpiH` | Execution under the real `dispatch` parameterized over **any** external `cpiH : VerifyCpiHandler`. |
+| `ewmaOk` | The transaction succeeded under `EwmaOracle.dispatch` with `defaultCpiHandler`. |
+| `ewmaDispatchWith cpiH` | Execution of `dispatch` with any external `cpiH : VerifyCpiHandler`. |
 | `*NV` (Non-Vacuity Witness) | A **proved concrete integration test** (`∃ c ..., ...`) proving the universal promise's preconditions are satisfiable on a real transaction (prevents vacuous `False → anything` proofs). |
 | Why you don't need to read `Proofs/` | Lean's small trusted kernel machine-checks every proof under strictly standard axioms `[propext, Classical.choice, Quot.sound]` (zero `sorry`, zero `admit`, zero `native_decide`, zero `bv_decide`, zero `maxHeartbeats`). |
-| Local verification | `lake build --wfail Percolator.Oracles.Audit.OraclesAll Percolator.Oracles.Abi.OracleAdapter Percolator.Oracles.Abi.EwmaOracle Percolator.Oracles.Proofs.OracleAdapterNV Percolator.Oracles.Proofs.EwmaOracleNV` |
 
 ---
 
-## Implementation Coverage Checklist
-
-| Program | Opcode | Handler | Universal Safety Promise | Universal Reject Promise | Paired `*NV` | ABI `#guard`s |
-|---|---|---|---|---|---|---|
-| `OracleAdapter` | Op 0 `InitAdapter` | `handleInitAdapter` | `AdapterInitAuthAndPin` | `AdapterInitRejectsBadAuthOrParams` | 2 | 5 (`entrypoint`) |
-| `OracleAdapter` | Op 1 `Crank` | `handleCrank` | `AdapterCrankGuardAndClamp` | `AdapterCrankRejectsStaleOrBadFeed` | 4 (incl. Pyth `-8` loaded+funding & Hybrid) | 5 (`entrypoint`) |
-| `OracleAdapter` | Op `≥ 2` & empty | `dispatch` fallthrough | — | `AdapterUnknownOpRejects` | 1 | 2 (`entrypoint`) |
-| `EwmaOracle` | Op 0 `Init` | `init` | `EwmaInit.InitPromises` | the same sentences | — | — |
-| `EwmaOracle` | Op 1 `Crank` | `handleCrank` | `CrankProgram`, `CrankPromises` | the same sentences | 5 (incl. Pyth `-8` loaded, Settling, AH) | 4 (`entrypoint`) |
-| `EwmaOracle` | Op 2 `TriggerSettle` | `handleTriggerSettle` | `SettlePromises`, `SettlePriceIsFinal` | the same sentences | 3 (incl. Pyth `-8` `#50` settle) | 5 (4 `entrypoint` + 1 `runEwma` commit) |
-| `EwmaOracle` | Op `≥ 3` & empty | `dispatch` fallthrough | — | `EwmaUnknownOpRejects` | 1 | 2 (`entrypoint`) |
-
----
-
-## Audited Promises & Concrete Non-Vacuity Witnesses (`*NV`)
-
-Master theorems:
-- `Percolator.Oracles.Proofs.oracleAdapter_complete : Percolator.Oracles.Audit.OracleAdapterPromises`
-- `Percolator.Oracles.Proofs.ewmaOracle_complete : Percolator.Oracles.Audit.EwmaOraclePromises`
-- `Percolator.Oracles.Proofs.oracles_all_complete : Percolator.Oracles.Audit.OraclesAllPromises`
-
-### 1. `Percolator.OracleAdapter` (`Audit/OracleAdapter.lean` — 5 Promises + 7 `*NV`)
-
-| # | Opcode | Promise (`Audit/OracleAdapter.lean`) | Witnesses (`*NV`) | Plain-English Guarantee (Verbatim Match to Lean) |
-|---|---|---|---|---|
-| 1 | Op 0 `InitAdapter` | `AdapterInitAuthAndPin` | `AdapterInitAuthAndPinNV` | Zero-admin initialization (`28 ≤ ix.size`): enforces `adp ∈ sg`, `metaIsWritable`, `(c.acctOrEmpty adp.key).owner = pid`, `validAdapterSize` (`312B` or `328B`), fresh `magic = 0`, `mkt` owned by `percProg` with `MktOff.size`, `MAGIC_MARKET`, `status ≠ STATUS_TOMBSTONED`, and `oracleAuth ≠ Pubkey.zero` (no PDA check in `handleInitAdapter`), `feedType ≤ FEED_SWITCHBOARD`, `1 ≤ maxFeedAge ≤ MAX_ORACLE_STALENESS`, `maxConfBps ≤ BPS_DEN`, `fundingBpsPerStep ≤ BPS_DEN`, nonzero Pyth `feedId` when `60 ≤ ix.size ∧ feedType = FEED_PYTH_V2`, persists `magic = MAGIC_ADAPTER`, `feedType`, `percProg`, `market`, `feedAccount`, `feedOwner`, `maxFeedAge`, `maxConfBps`, `fundingBpsPerStep`, and preserves every account `k ≠ adp.key` bit-for-bit. |
-| 2 | Op 0 `InitAdapter` | `AdapterInitRejectsBadAuthOrParams` | `AdapterInitRejectsBadAuthOrParamsNV` | Under `28 ≤ ix.size`: rejects (`adapterOk = false`, `accts' = c.accts`) whenever `adp ∉ sg`, `magic ≠ 0`, `maxFeedAge = 0`, `MAX_ORACLE_STALENESS < maxFeedAge`, or `FEED_SWITCHBOARD < feedType`. |
-| 3 | Op 1 `Crank` | `AdapterCrankGuardAndClamp` | `AdapterCrankGuardAndClampNV`, `AdapterCrankPythLoadedNV`, `AdapterCrankHybridNV` | Universally over **any** `cpiH : VerifyCpiHandler`: any passing Op 1 verifies `adp` owned by `pid` / `validAdapterSize` (`312B` or `328B`) / `MAGIC_ADAPTER`, pinned `percProg`/`market`/`feedAccount`/`feedOwner`, `mkt` owned by `percProg` with `MktOff.size` and `MAGIC_MARKET`, Pyth `feedId` pinning when `feedType = FEED_PYTH_V2 ∧ FLAG_PIN_FID ≠ 0`, full validity (`customValidQuote` / `pythValidQuote`: size, disc/magic, `verLevel = 1`, `price > 0`, `publishTime` age + 30s future bound + `postedSlot ≤ c.slot`, `pythScaleOk` E6 scaling, `maxConfBps` ratio) AND direct `cpiNewP` price binding (`AdapterSingleLegBound` across all 4 `(ewmaAlphaBps, ewmaPrice, ewmaMaxDevBps)` configurations: pass-through `alpha = 0`, initial EWMA seeding `alpha > 0 ∧ prevEwma = 0`, unclamped EWMA `maxDevBps = 0`, and outlier-clamped EWMA `ewmaClampFeedU64` with `maxDevBps > 0`) for BOTH `FEED_CUSTOM` AND `FEED_PYTH_V2` when non-hybrid (`FLAG_HYBRID_AH = 0`) AND single-leg (`FLAG_HAS_QUOTE = 0`), AND non-vacuous Hybrid AH (`FLAG_HYBRID_AH ≠ 0`) 328B enforcement: either (a) fresh publication binding `readBasePubId fData a0.feedType` (Pyth `publishTime`, Custom `publishSlot`, Chainlink `latestRoundId`, Switchboard `resSlot`) strictly monotonically (`pubId ≠ 2^64 - 1 ∧ lastBaseId < pubId + 1`) plus `customValidQuote`/`pythValidQuote`, or (b) bounded carry-forward (`lastBaseId ≠ 0`, `lastValidBaseSlot ≤ c.slot`, `c.slot - lastValidBaseSlot ≤ mkt.maxStaleness`, `0 < ewmaPrice`). Directly binds the **actual emitted CPI invocation** via `UpdateOracleCpiBound`: `post.cpiTrace = [inv]`, target `percProg.key`, metas `[mkt(W,¬S), oracPda(¬W,S)]`, PDA signer seeds `["orac", adp.key, a0.pdaBump]`, `IxOp.updateOracle`, empty-market `cpiFundE6 = 0`, loaded-market clamp (`1 ≤ oldP` and `oldP + ⌊oldP * effMaxMove / 10000⌋ < 2^64`) `abs(cpiNewP - oldP) + cpiFundE6 ≤ ⌊oldP * effMaxMove / 10000⌋`, and crank post-state/frame under `AdapterLive`: preserves `AdapterImmutableEq`, exact byte identity when non-EWMA/non-hybrid, monotonic `lastBaseId` update or carry-preservation in hybrid mode, and every account `k ∉ {adp.key, mkt.key}` bit-for-bit unchanged. |
-| 4 | Op 1 `Crank` | `AdapterCrankRejectsStaleOrBadFeed` | `AdapterCrankRejectsStaleOrBadFeedNV` | Universally over **any** `cpiH`: Op 1 aborts **before CPI** (`t.cpiTrace = []`, `adapterOk = false`, `accts' = c.accts`) whenever `percProg`, `market`, `feed`, or `feed.owner` mismatches pinned adapter fields; on a non-hybrid `FEED_CUSTOM` feed whenever `c.slot < f0.publishSlot`, `a0.maxFeedAge < c.slot - f0.publishSlot`, or `⌊f0.price * a0.maxConfBps / 10000⌋ < f0.conf`; OR on a non-hybrid `FEED_PYTH_V2` feed whenever `fd.size < 133`, `disc ≠ DISC_PYTH_V2`, `verLevel ≠ 1`, pinned `feedId` mismatches (`FLAG_PIN_FID ≠ 0`), `rawPrice = 0` or negative sign bit, `¬ pythFreshOk` (incl. 30s future bound & `postedSlot`), or scaled confidence exceeds `maxConfBps` (`∃ feedP feedC, pythScaleOk ... ∧ ⌊feedP * maxConfBps / 10000⌋ < feedC`). |
-| 5 | Op `≥ 2` & empty | `AdapterUnknownOpRejects` | `AdapterUnknownOpRejectsNV` | Universally over **any** `cpiH`: `ix.size = 0` or `2 ≤ byteArrayRead ix 0` always aborts pre-CPI (`t.cpiTrace = []`) with `adapterOk = false` and unchanged accounts. |
-
-### 2. `Percolator.EwmaOracle` (unknown-op in `Audit/EwmaOracle.lean`; Init, crank and settle in their own audit files)
+## The promises of `Percolator.EwmaOracle` (unknown-op in `Audit/EwmaOracle.lean`; Init, crank and settle in their own audit files)
 
 | # | Opcode | Promise (`Audit/EwmaOracle.lean`) | Witnesses (`*NV`) | Plain-English Guarantee (Verbatim Match to Lean) |
 |---|---|---|---|---|
@@ -92,59 +59,26 @@ Master theorems:
 
 ---
 
-## Audit Surface, LOC Breakdown & Certified Binaries
+## Certified binaries
 
-| Layer | File(s) | LOC | Notes |
-|---|---|---:|---|
-| **Impl (deployed)** | `Percolator/OracleAdapter.lean` | 872 | Untouched (0 ELF changes) |
-| **Impl (deployed)** | `Percolator/EwmaOracle.lean` | 59 | Dispatcher over the DSL handlers |
-| **Impl (deployed)** | `Percolator/Oracle/Impl/EwmaDsl.lean` | 740 | `LeanSVM.Svm` DSL guards and `VerifiedPostStage` commits |
-| **Impl Total** | 3 files | **1,671** | — |
-| **Audit Surface** | `Percolator/Oracles/Audit/OracleAdapter.lean` | 562 | `Audit / Impl = 0.64x`, ZERO `Percolator.Core` / `Verify` import |
-| **Audit Surface** | `Percolator/Oracles/Audit/EwmaOracle.lean` | 640 | `Audit / Impl = 0.80x`, ZERO `Percolator.Core` / `Verify` import |
-| **Audit Surface** | `Percolator/Oracles/Audit/OraclesAll.lean` | 18 | Combined bundle (`OraclesAllPromises`) |
-| **Audit Total** | 3 files | **1,220** | **Combined `Audit / Impl = 0.73x` (`< 0.85x`)** |
-| **Executable ABI** | `Percolator/Oracles/Abi/{OracleAdapter,EwmaOracle}.lean` | 443 | 28 `#guard`s (`12` direct Adapter + `14` direct & `2` commit EWMA) |
-| **Machine Proofs** | `Percolator/Oracles/Proofs/*.lean` (22 leaves) | 18,845 | All new Pyth/Frame/NV leaves `< 785L` |
+[`TypedCertifiedOracleAdapter.lean`](../Verify/TypedCertifiedOracleAdapter.lean) and
+[`TypedCertifiedEwmaOracle.lean`](../Verify/TypedCertifiedEwmaOracle.lean) pin:
 
-### Transitive Import Isolation (`Audit/` ZERO Core / Verify Leak)
-The complete transitive `Percolator.*` import closure of `Percolator.Oracles.Audit.OraclesAll` contains only:
-`Percolator.Layout`, `Percolator.OracleAdapter`, `Percolator.EwmaOracle`, `Percolator.Oracle.Impl.EwmaDsl`, and `Percolator.Oracles.Audit.*` (**0** references to `Percolator.Core`, `PercolatorCore`, `Percolator.Verify`, or `Percolator.Oracles.Proofs`).
-
-### Certified sBPF Binaries (Exact `TypedCertified*` Pins)
-`oracle_adapter.so` uses DSL guard queries and post-stages in `Percolator/Oracle/Impl/AdapterDsl.lean`. `ewma_oracle.so`
-is built from the DSL handlers in `Percolator/Oracle/Impl/EwmaDsl.lean`.
-[`EwmaDslEq.lean`](Proofs/EwmaDslEq.lean) proves each handler equal, on every input and `SvmState`, to its
-straight-line load/store form, and the handler promises rewrite with those equalities. The pinned certified ELF artifacts in [`TypedCertifiedOracleAdapter.lean`](../Verify/TypedCertifiedOracleAdapter.lean) and [`TypedCertifiedEwmaOracle.lean`](../Verify/TypedCertifiedEwmaOracle.lean) are:
 - `build/oracle_adapter.so`: `70,888 B`, SHA-256 `716da58b28346b77e94e1e5387b6c67474f075d8e928485d675842843d694371`
-- `build/ewma_oracle.so`: `72,936 B`, SHA-256 `fead91528194a04266a7341e14e5dcf2b4e0b979a514f1d4f97d24a742adcedc`
+- `build/ewma_oracle.so`: `72,936 B`, SHA-256 `7dff2b032cdb4add1af67bb69d8b59a6a3bd666278e34a879f208e9930145f0f`
 
-*Deployment note:* These hashes pin the current repository source and certified artifacts on `main`. Historical devnet/mainnet deployments from earlier revisions (such as earlier r16 builds) may have different ELF bytes; always compare on-chain programdata SHA-256 against the exact pinned hashes above before relying on these proofs for a live deployment.
-
----
-
-## Hygiene & `#print axioms` Verification Summary
-
-Executed automatically at build time in [`Percolator/Oracles/Proofs/EwmaOracleNV.lean`](Proofs/EwmaOracleNV.lean) via:
-```lean
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Oracles."
-```
-Verified output:
-- **`[Hygiene & Axiom Audit PASSED] 3169 theorems under Percolator.Oracles.: 0 unconstrained existentials, strictly [propext, Classical.choice, Quot.sound].`**
-- Zero `sorry`, zero `admit`, zero `native_decide`, zero `bv_decide`, zero `maxHeartbeats`, zero `maxRecDepth`.
-- Every `.lean` file under `Percolator/Oracles/` is `≤ 120` cols, zero trailing whitespace, zero `;`/`<;>`.
+Compare the on-chain program data with these hashes before relying on the proofs for a deployment.
 
 ---
 
-## Named Trust Assumptions
+## Named trust assumptions
 
-1. **`AgaveTxBounds` & Runtime Non-Aliasing:** `AgaveTxBounds` bounds Agave transaction account count, instruction length, account data sizes, and serialized memory layout. It does **not** assume `NoDup`; instead, every handler explicitly enforces non-aliasing at runtime via `rawLoadU8 acc == ABI.nonDupMarker` (`PErr.aliasedAccounts`), and the proofs extract exact pairwise slot-disjointness directly from those runtime checks.
-2. **`ClockSysvar`:** The Solana runtime Clock sysvar faithfully supplies the current slot `c.slot` and `unixTimestamp`.
-3. **`Sha256` / Ed25519 Off-Curve PDA & `InitAdapter` `oracleAuth` Scope:** `sol_sha256` and `isOffCurveEd25519` match Solana's `Pubkey::create_program_address` semantics.
-   - `EwmaOracle` `Init` requires the canonical program address `["ewma", oracle]` as `mkt.oracleAuth` (`EwmaInit.InitPromises`).
-   - `OracleAdapter.handleInitAdapter` checks only `mkt.oracleAuth ≠ Pubkey.zero` — there is **no PDA derivation check in `handleInitAdapter`**. At crank time, `UpdateOracleCpiBound` formally binds the exact CPI target (`percProg.key`), metas (`[mkt(W,¬S), oracPda(¬W,S)]`), and PDA signer seed bytes (`["orac", adp.key, a0.pdaBump]`), while actual PDA derivation / signer-privilege validation is enforced by the Solana `invoke_signed` runtime privilege model and `Percolator.Core`'s `UpdateOracle` authority check (`Percolator/Core/Impl/AdminOpsDsl.lean`, dispatched via `SimpleOps.lean`, comparing the CPI signer against `mkt.oracleAuth`). A misconfigured `pdaBump` at `InitAdapter` time therefore fails closed at crank CPI time under Agave + Core rather than permitting spoofed updates.
-4. **`CoreOracleCpi` (Op 1 `Crank`):** Op 1 invokes a PDA-signed `UpdateOracle` CPI (`IxOp.updateOracle`, 18-byte payload, 2 metas `[mkt(W,¬S), pda(¬W,S)]`) into `percProg` (`Percolator.Core`). Target program, metas, signer PDA seeds, payload bounds (`cpiNewP`, `cpiFundE6`), pre-CPI rejections, and crank post-state/frame are all proved universally over **any** `cpiH : VerifyCpiHandler`; behavior inside `Percolator.Core` itself is verified separately under the Core audit (keeping `Oracles/Audit/` strictly Core-free).
-5. **Runtime / Compiler TCB:** Lean-to-sBPF codegen, Agave runtime syscalls, and validator consensus outside the `LeanSVM` model.
+1. **`AgaveTxBounds`**: bounds the account count, instruction length, account data sizes and memory layout of a
+   transaction. It does not assume distinct accounts: the handlers check that.
+2. **`ClockSysvar`**: the runtime gives the current slot and `unixTimestamp`.
+3. **PDA derivation**: `sol_sha256` and the off-curve test match Solana's `create_program_address`.
+4. **The callee of `UpdateOracle`**: the promises hold for any callee; what Core does with the call is Core's audit.
+5. **Compiler and runtime**: code generation to sBPF, syscalls and consensus outside the `LeanSVM` model.
 
 ---
 
@@ -152,14 +86,5 @@ Verified output:
 
 1. **Pyth Network Publishers & Price Aggregation:** Both `OracleAdapter` and `EwmaOracle` trust the price, confidence interval, exponent, and `publishTime` attested by Pyth publishers for the pinned `feedId`. Malicious or compromised Pyth publishers within the quorum can move `feedP` inside the on-chain step/band clamps.
 2. **Wormhole Guardians & Pyth Solana Receiver:** On-chain `PriceUpdateV2` accounts (`DISC_PYTH_V2`, `verLevel = 1` Full) are posted by the Pyth Solana Receiver after verifying Wormhole guardian signatures. Compromised Wormhole quorum keys or a bug in the external `feedOwner` Receiver program can forge arbitrary `PriceUpdateV2` accounts; pinning `feedOwner` and `feedId` restricts trust to the configured Receiver and feed ID but does not eliminate upstream attestation risk.
-3. **Push-Oracle & Keeper Liveness / `postedSlot` Selection:** Cranks (`handleCrank`) and terminal settlement (`handleTriggerSettle`) are permissionless push operations driven by off-chain keepers. Keepers or block leaders can delay posting fresh Pyth V2 updates, selectively choose among valid quotes within `[curTs - maxFeedAge, curTs + 30]` and `postedSlot ≤ c.slot` (or within the `#50` post-expiry `publishTime` window `curTs - pubTime ≤ (c.slot - expirySlot) / 3` on `TriggerSettle`), or withhold cranks during volatile windows. On-chain step clamps (`maxMoveBps`), `afterHours` band caps (`ahBandBps`), hybrid `maxStaleness` carry horizons, and `[minSettlePrice, maxSettlePrice]` bounds mitigate — but do not eliminate — keeper timing advantage and censorship risk.
+3. **Push-Oracle & Keeper Liveness / `postedSlot` Selection:** Cranks and terminal settlement are permissionless push operations driven by off-chain keepers. Keepers or block leaders can delay posting fresh Pyth V2 updates, selectively choose among valid quotes within `[curTs - maxFeedAge, curTs + 30]` and `postedSlot ≤ c.slot` (or within the `#50` post-expiry `publishTime` window `curTs - pubTime ≤ (c.slot - expirySlot) / 3` on `TriggerSettle`), or withhold cranks during volatile windows. On-chain step clamps (`maxMoveBps`), `afterHours` band caps (`ahBandBps`), hybrid `maxStaleness` carry horizons, and `[minSettlePrice, maxSettlePrice]` bounds mitigate — but do not eliminate — keeper timing advantage and censorship risk.
 4. **Chainlink / Switchboard Feed Operators:** When `feedType`/`feedKind` is configured for `FEED_CHAINLINK` or `FEED_SWITCHBOARD` instead of `FEED_PYTH_V2`, liveness and data integrity depend on those external oracle networks and their Solana program owners (`feedOwner`).
-
----
-
-## Honest Known Gaps
-
-1. **External Callee Linking (`Op 1` CPI):** `OracleAdapter` Op 1 and `EwmaOracle` Op 1 quantify universally over arbitrary `cpiH : VerifyCpiHandler` so `Oracles/Audit/` remains 100% Core-free. Both promises prove `post.cpiTrace = [inv]` and bind target `percProg`, metas `[mkt(W,¬S), pda(¬W,S)]`, PDA signer seeds, and payload (`cpiNewP`, plus `cpiFundE6` on Adapter), while end-to-end linked execution with `Percolator.Core.dispatch` is exercised by the LiteSVM Rust integration suite.
-2. **Chainlink & Switchboard Internal Decoding:** Key pinning, owner pinning, Hybrid AH `readBasePubId` publication monotonicity (`ChainlinkOff.latestRoundId`, `SwitchboardOff.resSlot`), EWMA/Adapter step & band bounds, and settlement `[minSettlePrice, maxSettlePrice]` clamping hold universally across all feed kinds. Detailed feed-internal decoding, freshness, scaling, and confidence equations are stated explicitly for `FEED_CUSTOM` and `FEED_PYTH_V2` (covering live Pyth V2 `expo = -8` markets), whereas `FEED_CHAINLINK` and `FEED_SWITCHBOARD` parser internals are covered by the LiteSVM Rust integration suite.
-3. **Two-Leg Quote-Feed Division & Optional Extended Fields in `InitAdapter`:** `AdapterSingleLegBound` binds `cpiNewP` directly to `feedP` for non-hybrid (`FLAG_HYBRID_AH = 0`), single-leg (`FLAG_HAS_QUOTE = 0`) Custom and Pyth V2 feeds across all 4 `(ewmaAlphaBps, ewmaPrice, ewmaMaxDevBps)` configurations; hybrid carry-forward (`FLAG_HYBRID_AH ≠ 0`, exercised by `AdapterCrankHybridNV`) and two-leg cross-rate division (`FLAG_HAS_QUOTE ≠ 0`) still satisfy the universal step+funding clamp and CPI/frame guarantees. `AdapterInitAuthAndPin` asserts the 9 core pinned `AdpOff` fields (and `60 ≤ ix.size → feedType = FEED_PYTH_V2 → feedId ≠ 0`) plus bit-for-bit frame preservation of every other account; the ABI `#guard` suite exercises the 28-byte init path (`initAdapterIx`), while optional extended init fields (`quoteFeed`, `ewmaMaxDevBps`, 60+ byte init) are exercised by the LiteSVM Rust integration suite.
-4. **Adversarial Post-CPI Account Mutation of `mkt`:** Under an arbitrary `cpiH : VerifyCpiHandler`, Op 1 proves the exact `UpdateOracle` CPI target/metas/seeds/payload, all pre-CPI guards, crank post-state on `adp`/`cfg`, and frame preservation for all `k ∉ {adp/cfg, mkt}`; post-CPI account writebacks to `mkt` itself depend on `cpiH` (verified for `Percolator.Core` separately).
