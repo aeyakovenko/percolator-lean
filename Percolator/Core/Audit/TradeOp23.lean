@@ -133,7 +133,8 @@ def Happened : Prop := t.ok ∧ Sane t.c t.pid t.dex.key ∧ NotATokenProgram t.
 
 /-- The accounts and the data. The taker's owner signs; the maker signs nothing: its portfolio names the matcher
 account, and the program that is asked is the one that owns that account. It is not a token program: Core never calls
-one for a matcher, so no vault can be named as a matcher account. The two owners are different. -/
+one for a matcher, so no vault can be named as a matcher account. Core does not check that the matcher is a program:
+Solana decides what can be called. The two owners are different. -/
 def Accounts : Prop :=
   t.taker.key ≠ t.maker.key ∧ (∀ k ∈ t.keys, k ≠ t.takerOwner.key) ∧
   t.taker.writable ∧ t.maker.writable ∧ t.ctx.writable ∧ (∀ m ∈ t.markets, m.writable) ∧

@@ -16,7 +16,7 @@ never opens anything** (`Asked`).
 The sentences here are about one successful call, a `Deal`: the chain before, the chain after, the two portfolios and
 what they traded. It speaks of a DEX in which what is always true holds (`Sane`), and it is true again afterwards (11).
 
-**Proofs.** 1 to 11 and `TradesNothing` are proved in `Proofs/TradePage` from what the program's proof shows of every
+**Proofs.** 1 to 11b and `TradesNothing` are proved in `Proofs/TradePage` from what the program's proof shows of every
 accepted call (`Proofs/TradeDone.Done`); 19 is proved outright, and so are the statements about a `Call` on the two
 other pages.
 
@@ -131,9 +131,12 @@ def MoreNeedsAll (d : Deal) : Prop := ∀ p ∈ [d.a, d.b],
 
 /-- 5. **No trade with a hidden loss.** Both were `Ready`: the call settles the traded markets by itself, but if a price
 moved elsewhere, refresh both in the same transaction. Afterwards both are settled everywhere. Who cannot pay the
-losses that the trade books cannot trade: such a position is for a liquidation. Op 23 asks more of the maker
-(`MakerWasUpToDate`). -/
-def NoHiddenLoss (d : Deal) : Prop := ∀ p ∈ [d.a, d.b], Ready d.before p d.fills ∧ Settled d.after p
+losses that the trade books cannot trade: such a position is for a liquidation. In a traded market no more is locked
+than the maintenance margin of what is left, and less only if no free money is left: the rest is free money. Op 23 asks
+more of the maker (`MakerWasUpToDate`). -/
+def NoHiddenLoss (d : Deal) : Prop := ∀ p ∈ [d.a, d.b], Ready d.before p d.fills ∧ Settled d.after p ∧
+  ∀ l ∈ positions d.after p, l.market ∈ d.fills.map (·.market) →
+    l.lockedMm ≤ l.cachedMm ∧ ((portfolioAt d.after p).capital = 0 ∨ l.lockedMm = l.cachedMm)
 
 /-- 6. **Gains: both or none.** After the booking the market pays both traders' gains in it in full, or neither. What it
 owes stays exactly what its traders have not been paid.
@@ -145,10 +148,13 @@ def BothGainsOrNone (d : Deal) : Prop := ∀ f ∈ d.fills,
   (f.m d.after).totalPosPnl.toNat + unpaid d.before f.buyer f.market + unpaid d.before f.seller f.market =
     (f.m d.before).totalPosPnl.toNat + unpaid d.after f.buyer f.market + unpaid d.after f.seller f.market
 
-/-- 7. **Open interest** changes by what was opened minus what both sides closed. -/
+/-- 7. **Open interest** changes by what was opened minus what both sides closed. A trade cuts nobody: a market that no
+liquidation has cut stays so. There a position that is closed in full and has no unpaid gain leaves its place free
+(`Proofs.TradeDone.place_free`). -/
 def OpenInterest (d : Deal) : Prop := ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after
   m'.oiLong.toNat + f.bothClose d.before = m.oiLong.toNat + f.bothOpen d.before ∧
-  m'.oiShort.toNat + f.bothClose d.before = m.oiShort.toNat + f.bothOpen d.before
+  m'.oiShort.toNat + f.bothClose d.before = m.oiShort.toNat + f.bothOpen d.before ∧
+  (f.Uncut d.before → f.Uncut d.after)
 
 /-- 8. **The premium average** (it moves the mark while the live feed is down) moves only towards this fill's own
 premium, only in a market with a fee, never when both only close; at most a quarter of the way, and at most the share

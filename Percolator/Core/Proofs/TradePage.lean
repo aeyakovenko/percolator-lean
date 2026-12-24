@@ -2,6 +2,7 @@ import Percolator.Core.Audit.TradeOp23
 import Percolator.Core.Proofs.TradeSentence9
 import Percolator.Core.Proofs.TradeSentence11
 import Percolator.Core.Proofs.TradeMarketMoney
+import Percolator.Core.Proofs.TradeStays
 
 /-!
 # The sentences of the trade page (`Audit/Trade`), each from `Done`
@@ -32,11 +33,14 @@ theorem exactCost : ExactCost d := TradeDone.exactCost done sane
 
 theorem moreNeedsAll : MoreNeedsAll d := TradeDone.moreNeedsAll done sane
 
-theorem noHiddenLoss : NoHiddenLoss d := fun p hp => ⟨ready done sane p hp, settled_after done sane p hp⟩
+theorem noHiddenLoss : NoHiddenLoss d := fun p hp =>
+  ⟨ready done sane p hp, settled_after done sane p hp, locks_filled done p hp⟩
 
 theorem bothGainsOrNone : BothGainsOrNone d := fun _ mem => gains_both_or_none done sane mem
 
-theorem openInterest : OpenInterest d := fun _ mem => (contracts_moved done sane mem).interest
+theorem openInterest : OpenInterest d := fun f mem =>
+  have moved := (contracts_moved done sane mem).interest
+  ⟨moved.1, moved.2, stays_uncut done sane f mem⟩
 
 theorem premiumMoves : PremiumMoves d := TradeDone.premiumMoves done sane
 
