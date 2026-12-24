@@ -1,6 +1,7 @@
 import LeanSVM.Verify.Hygiene
 import Percolator.Matchers.Audit.MatchersAll
 import Percolator.Matchers.Proofs.PropAmmHistory
+import Percolator.Matchers.Proofs.PropAmmExample
 import Percolator.Matchers.Proofs.PropAmmUpdate
 import Percolator.Matchers.Proofs.LimitPromises
 import Percolator.Matchers.Proofs.LimitHistory
