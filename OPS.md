@@ -26,7 +26,7 @@ holds old and new code side by side, so it gets no number.
 | PropAmm, LimitMatcher | 9 of 9 | 1,947 | 753 |
 | **All finished** | | **11,323** | **9,798** |
 
-For comparison, their proofs, which nobody has to read: 138,618 lines.
+For comparison, their proofs, which nobody has to read: 138,564 lines.
 <!-- end lines -->
 
 ## The operations

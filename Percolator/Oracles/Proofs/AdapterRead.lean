@@ -351,7 +351,7 @@ theorem pyth : Pyth := by
     intro t
     cases o : ok
     · rw [← hfits, o, decide_eq_true_eq] at t
-      simp only [Bool.false_eq_true, ↓reduceIte, ite_self] at t
+      simp only [Bool.false_eq_true, ↓reduceIte] at t
       have := UInt64.lt_iff_toNat_lt.mp t
       rw [UInt64.toNat_zero] at this
       omega

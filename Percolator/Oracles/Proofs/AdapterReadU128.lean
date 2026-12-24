@@ -259,7 +259,7 @@ theorem switchboard : Switchboard := by
       (hi ≠ 0 ∨ lo ≠ 0) ∧ stdHi.toNat < 2 ^ 63) := by
     rw [← hok]
     simp only [Bool.and_eq_true, top]
-    simp only [Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq, and_assoc]
+    simp only [Bool.or_eq_true, beq_iff_eq, bne_iff_ne, and_assoc]
   generalize hfit : (ok && decide (hi < 999999999999)) = fit
   generalize hnarrow : (decide (stdHi < hi) || (stdHi == hi && decide (stdLo ≤ lo))) = narrow
   have order : narrow = true ↔
