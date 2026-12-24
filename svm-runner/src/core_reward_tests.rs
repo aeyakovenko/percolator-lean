@@ -7,8 +7,8 @@ const SLOTS: u64 = 32;
 /// The lowest rate the reward of these stories is set up with: 0.3 target atoms per quote atom.
 const LOWEST: u64 = 300_000;
 
-struct Reward {
-    w: World,
+pub(crate) struct Reward {
+    pub(crate) w: World,
     program: Address,
     config: Keypair,
     authority: Address,
@@ -26,7 +26,10 @@ struct Reward {
 impl Reward {
     /// A market whose fees go to a reward, and one trade that paid some. The accounts are there; no call was made yet.
     fn new() -> Self {
-        let mut w = World::new();
+        Reward::new_in(World::new())
+    }
+
+    pub(crate) fn new_in(mut w: World) -> Self {
         let program = Address::new_unique();
         w.svm.add_program(program, &elf("reward_module.so")).unwrap();
         let config = create_prog_acc_kp(&mut w.svm, &program, REW_SIZE);
@@ -87,7 +90,7 @@ impl Reward {
     }
 
     /// The call `op` works, after the epoch is over if it settles.
-    fn step(&mut self, op: u8) {
+    pub(crate) fn step(&mut self, op: u8) {
         if op == 3 {
             self.w.wait(SLOTS);
         }

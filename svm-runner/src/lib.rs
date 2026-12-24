@@ -25,6 +25,7 @@ mod ewma_crank_tests;
 mod governance_and_incentives_tests;
 mod insurance_tests;
 mod unfunded_companion_tests;
+mod usdc_like_tests;
 
 use litesvm::LiteSVM;
 use solana_account::Account;

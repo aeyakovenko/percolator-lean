@@ -18,7 +18,7 @@ const WAIT: u64 = 1_000;
 const MIN_PAYOUT_NOT_MET: &str = "Custom(515)";
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kind {
+pub(crate) enum Kind {
     Insurance,
     Buffer,
 }
@@ -33,14 +33,14 @@ impl Kind {
     }
 }
 
-struct Pool {
-    w: World,
+pub(crate) struct Pool {
+    pub(crate) w: World,
     ins: Address,
     kind: Kind,
     mkt: Address,
     pool: Address,
-    holder: Keypair,
-    tok: Address,
+    pub(crate) holder: Keypair,
+    pub(crate) tok: Address,
     receipt: Address,
 }
 
@@ -56,7 +56,11 @@ impl Pool {
     /// A market whose money of this kind belongs to a pool with this waiting time. The holder and somebody else pay in
     /// 100 each. The market may lend all of its insurance.
     fn new(kind: Kind, wait: u64) -> Pool {
-        let mut p = Pool::without_pool(kind, wait);
+        Pool::new_in(World::new(), kind, wait)
+    }
+
+    pub(crate) fn new_in(w: World, kind: Kind, wait: u64) -> Pool {
+        let mut p = Pool::without_pool_in(w, kind, wait);
         p.w.send(p.init(wait), &[]).unwrap();
         let other = Keypair::new();
         let theirs = create_tok_acc(&mut p.w.svm, &p.w.mint, &other.pubkey(), 100 * U);
@@ -67,7 +71,10 @@ impl Pool {
 
     /// The market is there and names the address of the pool. The pool is not there yet.
     fn without_pool(kind: Kind, wait: u64) -> Pool {
-        let mut w = World::new();
+        Pool::without_pool_in(World::new(), kind, wait)
+    }
+
+    fn without_pool_in(mut w: World, kind: Kind, wait: u64) -> Pool {
         let ins = Address::new_unique();
         w.svm.add_program(ins, &elf("insurance_module.so")).unwrap();
         let key = create_prog_acc_kp(&mut w.svm, &w.core, size("Market"));
