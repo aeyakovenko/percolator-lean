@@ -48,7 +48,12 @@ pub(crate) fn limit_book(w: &mut World, program: Address, money: u64) -> Amm {
 
 /// The owner of the book leaves one plain order in it, in its first place.
 pub(crate) fn rest(w: &mut World, book: &Amm, mkt: Address, buys: bool, units: u64, price: u64) {
-    let mut data = vec![1, 0, 0, buys as u8, 0, 0xFF];
+    rest_at(w, book, 0, mkt, buys, units, price)
+}
+
+/// The same in another of its eight places.
+pub(crate) fn rest_at(w: &mut World, book: &Amm, place: u8, mkt: Address, buys: bool, units: u64, price: u64) {
+    let mut data = vec![1, place, 0, buys as u8, 0, 0xFF];
     for word in [w.of_market(mkt, "marketId"), price, 0, units, 0, 0] {
         data.extend(word.to_le_bytes());
     }
