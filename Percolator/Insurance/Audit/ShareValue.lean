@@ -86,19 +86,23 @@ def AnyStep (c : Chain) (e : TxEntry) (c' : Chain) : Prop := ∃ runs, Step ins 
 def poolAt (c : Chain) (k : Pubkey) : Pool := Pool.readBytes (c.acctOrEmpty k).data
 def shares (c : Chain) (k : Pubkey) : Nat := (poolAt c k).totalShares.toNat
 def marketOf (c : Chain) (k : Pubkey) : Rec.Market := marketAt c (poolAt c k).market
-def keyOf (c : Chain) (k : Pubkey) : Pubkey :=
-  if (poolAt c k).poolKind = 0 then (marketOf c k).insuranceAuth else (marketOf c k).bufferAuth
 
-/-- The pool's market is there, it is the one that the pool was made for, and the pool is its key. -/
-def Paired (c : Chain) (k : Pubkey) : Prop :=
-  let p := poolAt c k
-  MarketOf c core.progId p.dex p.market ∧ (marketOf c k).marketId = p.marketId ∧ keyOf c k = k
+/-- The market of the pool `p` is there, it is the one that the pool was made for, and `k` is its key for this kind of
+    money. -/
+def PairedWith (p : Pool) (k : Pubkey) (c : Chain) : Prop :=
+  let m := marketAt c p.market
+  MarketOf c core.progId p.dex p.market ∧ m.marketId = p.marketId ∧
+  (if p.poolKind = 0 then m.insuranceAuth else m.bufferAuth) = k
 
 open Classical in
-/-- What is behind the pool: the insurance with what it has lent, or the buffer. Nothing, if its market is gone. -/
-noncomputable def behind (c : Chain) (k : Pubkey) : Nat :=
-  if ¬ Paired core c k then 0
-  else if (poolAt c k).poolKind = 0 then insurers (marketOf c k) else (marketOf c k).buffer.toNat
+/-- What is behind the pool `p` at `k`: the insurance with what it has lent, or the buffer. Nothing, if its market is
+    gone. -/
+noncomputable def backing (p : Pool) (k : Pubkey) (c : Chain) : Nat :=
+  if ¬ PairedWith core p k c then 0
+  else if p.poolKind = 0 then insurers (marketAt c p.market) else (marketAt c p.market).buffer.toNat
+
+def Paired (c : Chain) (k : Pubkey) : Prop := PairedWith core (poolAt c k) k c
+noncomputable def behind (c : Chain) (k : Pubkey) : Nat := backing core (poolAt c k) k c
 
 /-- Two deployed programs, and in `c` a pool at `k` with shares, whose Core is the real one. Only this program signs for
     the pool. -/
@@ -127,24 +131,25 @@ def ResolvedNeverFalls : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' 
   Pooled ins core c k → (poolAt c k).poolKind = 0 → HistoryPath (AnyStep ins core) c es c' →
   (marketOf c k).status = STATUS_RESOLVED → NoLess core c c' k
 
-/-- What the positions of these accounts in the pool's market lost beyond their unpaid gains and locks. -/
-def lostBeyond (c : Chain) (k : Pubkey) (metas : List TxAccMeta) : Nat :=
-  let p := poolAt c k
-  ((metas.map (·.key)).eraseDups.map fun a =>
-    if PortfolioOf c core.progId p.dex a then shortIn c p.market a else 0).sum
+/-- What the positions of the accounts of this instruction in the market of the pool `p` lost beyond their unpaid gains
+    and locks. -/
+def lostBeyond (p : Pool) (r : CoreRun) : Nat :=
+  ((r.metas.map (·.key)).eraseDups.map fun a =>
+    if PortfolioOf r.before core.progId p.dex a then shortIn r.before p.market a else 0).sum
 
 /-- 4. Buffer: in one step the value of a share does not fall, or no share was added, and the buffer paid at most what
     the positions in the instructions of Core lost beyond their own money. So if Core did not run, it does not fall. -/
 def BufferFallsOnlyByLosses : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain) (e : TxEntry) runs,
   Pooled ins core c k → (poolAt c k).poolKind ≠ 0 → Step ins core c e runs c' → NoLess core c c' k ∨
   (shares c' k ≤ shares c k ∧
-    behind core c k ≤ behind core c' k + (runs.map fun r => lostBeyond core r.before k r.metas).sum)
+    behind core c k ≤ behind core c' k + (runs.map (lostBeyond core (poolAt c k))).sum)
 
 /-- 5. Buffer: over a history in which Core takes from it only when the pool itself signs, for a withdrawal. -/
 def BufferNeverFallsOtherwise : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain) (es : List TxEntry),
   Pooled ins core c k → (poolAt c k).poolKind ≠ 0 →
   HistoryPath (fun a e b => ∃ runs, Step ins core a e runs b ∧
-    ∀ r ∈ runs, k ∉ r.signers → behind core r.before k ≤ behind core r.after k) c es c' → NoLess core c c' k
+    ∀ r ∈ runs, k ∉ r.signers → backing core (poolAt a k) k r.before ≤ backing core (poolAt a k) k r.after) c es c' →
+  NoLess core c c' k
 
 /-- 6. The pool's rules stay, only its number of shares changes. In every step the market keeps the pool as its key,
     unless nothing was behind the pool: only then can the market be closed. -/
