@@ -23,7 +23,8 @@ WithdrawLive: weaker: live
 DelayedExitLive: weaker: delayed_exit_live; the limit of the request is what `Request.IsQueued` says
 compiled_withdraw_exact_payout: weaker: asks_for_the_payout; the market falls by the payout with the real Core only
 tx_withdraw_exact_payout: weaker: as compiled_withdraw_exact_payout
-compiled_buffer_pool_withdraw_cpi_op25: weaker: asks_for_the_payout (op 25), is_a_pool_step; real Core only for the step
+compiled_buffer_pool_withdraw_cpi_op25: weaker: asks_for_the_payout (op 25), is_a_pool_step (real Core),
+  cash_only_and_bounds (the timer gate), kinds_differ (the two tags)
 tx_insWithdraw_refines_insPoolStep: weaker: is_a_pool_step, with the real Core
 -/
 
@@ -926,7 +927,7 @@ theorem asks_for_the_payout (new : Percolator.Insurance.Audit.Withdraw.Promises)
   cases kind
   all_goals exact asks
 
-/-- `tx_insWithdraw_refines_insPoolStep`, and the same for a buffer pool (`compiled_buffer_pool_withdraw_cpi_op25`): cash,
+/-- `tx_insWithdraw_refines_insPoolStep`, also for a buffer pool (`compiled_buffer_pool_withdraw_cpi_op25`): cash,
 lent money, shares and whether the market is resolved make one step, and a share of those who stay is worth no less. -/
 theorem is_a_pool_step (new : Percolator.Insurance.Audit.Withdraw.Promises) (ok : d.ok) (deployed : d.CoreIsDeployed)
     (some_stay : d.shares < d.total) (bps : Nat) :
@@ -969,6 +970,9 @@ theorem is_a_pool_step (new : Percolator.Insurance.Audit.Withdraw.Promises) (ok 
   · change (d.cash + _) * _ ≤ (_ + _) * _
     rw [Nat.add_mul, Nat.add_mul]
     exact Nat.add_le_add kept (Nat.mul_le_mul_left _ fewer)
+
+/-- `TAG_BUF_POOL ≠ TAG_INS_POOL` -/
+theorem kinds_differ : PoolKind.buffer.tag ≠ PoolKind.insurance.tag := by decide
 end Percolator.Insurance.Derive.DeriveWithdraw
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Insurance.Derive.DeriveWithdraw."

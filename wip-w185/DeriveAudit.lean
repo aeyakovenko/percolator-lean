@@ -27,7 +27,7 @@ DispatchRejectsUnknownOpcode: Percolator.Insurance.Audit.Program.OnlyListed
 InsOwnedTypedGenesis: frame: an invariant the old promises took as a premise; no new page takes it
 RealCoreInsOwnedTypedPreserved: frame: as InsOwnedTypedGenesis
 RealCoreNoForgePid: frame: a premise about Core; the new pages hold for any Core under the Solana rules
-RealCoreSatisfiesWithdrawContract: Percolator.Core.Audit.PotPayout.runs, DeriveRealWithdraw.settles
+RealCoreSatisfiesWithdrawContract: Percolator.Core.Audit.PotPayout.Promises, DeriveRealWithdraw.settles
 RealCoreWithdrawLive: weaker: payouts above 0 only, decision 5: DeriveRealWithdraw.settles
 RealCoreDelayedExitLive: weaker: payouts above 0 only, decision 5: request_then_withdraw, then settles
 RealCoreExitPromises: weaker: payouts above 0 only, decision 5, as RealCoreWithdrawLive
@@ -38,11 +38,9 @@ InsurancePromises: DeriveInitPool.created, CloseReceipt.Promises
 The market-and-insurance laws of Core (`PromiseCoreMktInsLaw`). `OldFromNewHistories.*` is in
 `wip-w143/derive/Histories.lean`, `buffer_by_row` in `wip-wdead/derive/BufferByRow.lean`.
 
-core_op_mktInsStepLaw: weaker: OldFromNewHistories.insurance_law and resolved_stays, stated for markets with an insurance key
-core_dispatch_mktInsStepLaw: weaker: as core_op_mktInsStepLaw
-  A market without an insurance key can hold insurance (it need not stay 0). `Headline.InsuranceFallsOnlyByItsKey` says
-  that there lying and lent insurance do not fall until the market is resolved, `LendsOnlyUpToTheLimit` bounds the
-  lending, and `ResolveCall.Effect` with `settled` says that what is left goes to the rewards. All three are proved.
+core_op_mktInsStepLaw: insurance_by_row (`wip-wmain/derive/InsuranceLaw.lean`, which says that nothing weaker is left),
+  OldFromNewHistories.insurance_law and OldFromNewHistories.resolved_stays
+core_dispatch_mktInsStepLaw: as core_op_mktInsStepLaw
 core_op_mktBufStepLaw: weaker: buffer_by_row, resolved_stays, Headline.BufferPaysOnlyPriceRisk; no bad debt counter
 core_dispatch_mktBufStepLaw: weaker: as core_op_mktBufStepLaw
 CompiledInsStep.combined: open
