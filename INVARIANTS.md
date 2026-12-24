@@ -352,6 +352,13 @@ unwind progress without supplied liquidity.
 close cap is zero while it still carries one effective unit. It is closed at wind-down or by a size change
 ([`dust_leg_witness`](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L269)).
 
+**Bytes behind an account's data decide nothing (`#235`).** Behind the data of an account lie up to 10240 bytes in
+which it may grow. For every operation that runs a lean-svm `Handler`,
+[`IgnoresBehind`](Percolator/Verify/IgnoresBehind.lean) proves: whatever these bytes hold, the operation is refused with
+the same error or writes the same values. In Core these are all but the refresh (10), the trades (11, 23), closing broke
+positions (12) and the takeover (15). It does not say that no such byte is read: a read whose result is dropped is not
+excluded.
+
 **SIMD-0460 strict `data_len` read safety (`#235`).** [`Simd0460DslSafety`](Percolator/Verify/Simd0460DslSafety.lean)
 and [`Simd0460Safety`](Percolator/Verify/Simd0460Safety.lean) wire `LeanSVM.Verify.Simd0460` and `Simd0460Bridge` across
 three layers: (1) direct `VerifiedHandlerEv` SDK `simd0460_read_safe` + `strictDataReadSafe_of_strictQuery` for 7 Core

@@ -1316,6 +1316,13 @@ any history: the receipts of a pool together never hold more than its shares
   deposit: [`Withdraw.OthersDoNotLose`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L161), [`Deposit.OnlyRoundingIsLost`](Percolator/Insurance/Audit/InsuranceDeposit.lean#L121).
 - Cancel, request, wait, withdraw and close as one history. Request and withdraw together:
   [`Withdraw.ARequestLeadsOut`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L210).
+**Bytes behind an account's data decide nothing (`#235`).** [`IgnoresBehind`](Percolator/Verify/IgnoresBehind.lean) has
+one line for every operation that runs a lean-svm `Handler`: whatever lies in the free bytes behind the data of the
+accounts, the operation is refused with the same error or writes the same values. It follows from the `Bounded` theorem
+of each operation by `LeanSVM.Verify.Handler.behind_ignored`. Without a line: Core's refresh (10), trades (11, 23),
+closing broke positions (12) and takeover (15), which go over a list of passed markets. A read whose result is dropped
+is not excluded, and the calls after the writes are not covered.
+
 **SIMD-0460 strict `data_len` read safety and growth-reserve poisoning invariance (`#235`).** Built directly on
 `LeanSVM.Verify.Simd0460` and `LeanSVM.Verify.Simd0460Bridge` in
 [`Simd0460DslSafety`](Percolator/Verify/Simd0460DslSafety.lean) and
