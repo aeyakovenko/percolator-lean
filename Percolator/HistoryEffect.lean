@@ -16,14 +16,15 @@ set_option autoImplicit false
 
 namespace Percolator.HistoryKit
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract LeanSVM.Verify.DslCreateRecord
-open Percolator.Core.Proofs.KernelPut (applyFast apply_fast)
+export Percolator.Core.Proofs.KernelPut (applyFast apply_fast)
 
 /-- Facts about the accounts of an example, each read off by the kernel, with the definitions `defs` unfolded. -/
 syntax "facts!" (" [" ident,* "]")? : tactic
 macro_rules
   | `(tactic| facts!) => `(tactic| facts! [])
   | `(tactic| facts! [$defs,*]) => `(tactic| (
-      try dsimp only [IsRecord, Unused, ChainAcct.isInitSplTokenV1, UsualRent, CanPay, Attempt.Distinct, $[$defs:ident],*]
+      try dsimp only [IsRecord, Unused, ChainAcct.isInitSplTokenV1, UsualRent, CanPay, Attempt.Distinct,
+        $[$defs:ident],*]
       and_intros
       all_goals first
         | decide +kernel
@@ -31,6 +32,12 @@ macro_rules
            decide +kernel)
         | (change _ ∈ (_ : List Pubkey)
            decide +kernel)))
+
+/-- An address, without the bump, that the kernel finds. -/
+theorem canonical {seeds : List UInt8} {pid k : Pubkey}
+    (found : (tryFindPda seeds (pubkeyToBytes pid)).map (·.1) = some (pubkeyToBytes k)) : AtCanonical seeds pid k := by
+  obtain ⟨⟨_, bump⟩, is, rfl⟩ := Option.map_eq_some_iff.mp found
+  exact ⟨bump, is⟩
 
 /-! ### The chain after a call -/
 

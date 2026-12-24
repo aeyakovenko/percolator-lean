@@ -208,12 +208,6 @@ def passCall : Finalize := call 5 3 ended finMs [] finalizeProposalIx (by decide
 
 /-! ### They succeed, and what they leave -/
 
-/-- An address, without the bump, that the kernel finds. -/
-theorem canonical {seeds : List UInt8} {pid k : Pubkey}
-    (found : (tryFindPda seeds (pubkeyToBytes pid)).map (·.1) = some (pubkeyToBytes k)) : AtCanonical seeds pid k := by
-  obtain ⟨⟨_, bump⟩, is, rfl⟩ := Option.map_eq_some_iff.mp found
-  exact ⟨bump, is⟩
-
 theorem open_ok : openCall.ok := (Percolator.Governance.Proofs.OpenRealm.whoCan _).mpr {
   accounts := by reads!
   data := by reads!
