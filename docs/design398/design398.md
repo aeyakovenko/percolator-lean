@@ -4,6 +4,17 @@
 
 **What it achieves.** Keepers cut risk before anybody is broke. Margin 100, lock 40, 80 unpaid in a market N that cannot pay all: takeable today (below three fifths), lock full and safe with A+. In the issue's case M's buffer pays nothing instead of 70. When N can pay all, nothing changes.
 
+**But a keeper can already do it (Headline 4g).** Once every portfolio is up to date, no active market owes a gain. So refresh or close N's losers, then Tom: paid in full, nobody harmed. At one price nothing else keeps an active N short (a closing that its buffer cannot cover winds N down). A+ adds something only here:
+
+| What blocks the keeper | For how long |
+|---|---|
+| Losers, then Tom, must all land between two price updates, or Tom's new gain is not covered | while the price keeps moving his way; more losers, longer |
+| A loser is broke in N and N's price is old | until the next price; winding N down stops gains until resolve |
+| A loser is broke in another market with an old price | one call: anybody winds that market down, for good |
+| N's buffer runs empty | N winds down; A+ would not pay either |
+
+Lendable insurance covers part of the first row. A loser broke elsewhere is closed (N's buffer pays); an old price alone never blocks a refresh.
+
 **What it takes.** No new operation or field. It is more than one rule in the refresh: the amount depends on the whole portfolio, the walk needs one more word (lean-svm), and takeover's "up to date" test changes. Trade stays as it is. **A** (only when closing, up to what is missing) helps nobody early, and a position it saves has an empty lock: no fee, so nobody takes it over.
 
 **Price** (N has 100, owes Tom 100 and Carol 1,000; Tom misses 70, margin 25)
@@ -21,7 +32,6 @@
 - **Insurance** is lent while N cannot pay all (never today), up to the market's limit; the trick above reaches that limit. Losers repay it before winners get anything.
 - **A second refresh** draws nothing: the lock is full, or the claim or N is empty.
 - **Two short traders:** the first refreshed gets it.
-- **Keeper today:** refresh N's losers, then Tom. That harms nobody.
 
 **Risk taken off in pieces**
 
@@ -40,7 +50,7 @@
 
 **Promises.** Portfolio 3, 4, 5, 8-16, `UpToDate`, takeover, Headline point 1 and the warnings, Exit's payout bound; new proofs for 4b, 4g, `EveryGainBecomesCash`. **Cost:** a guess of 100 Core lines, no layout change, many proofs; no basis for a duration; CU not measured. **Lean:** `design398.lean` compiles; takeover's page must ask `NothingToDraw`.
 
-**My view:** A+ does what it aims at, but its price falls on winners who did nothing, and can be forced. I would not build it unless you accept that. The safe form (equal share, used up, only at closing) recovers 9 of 70.
+**My view:** do not build A+. A keeper gets the same result harmlessly except in the cases above, and its price falls on winners who did nothing, and can be forced. The safe form (equal share, used up, only at closing) recovers 9 of 70.
 
 **Yours to decide**
 1. May other winners and insurers of N get less so a short trader is filled, even one short on purpose?
