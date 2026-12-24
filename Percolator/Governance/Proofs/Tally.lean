@@ -241,7 +241,7 @@ theorem tally_upper (dep : Deployment) (c₀ c : Chain) (k : Pubkey) (ds : List 
     (ds.map fun d => d.escrow.before.amount.toNat).sum ≤ (proposalAt c k).yesVotes.toNat := by
   set_option tactic.hygienic false in cases h_case_14 : ds
   · subst h_case_14
-    simp_all only [List.map_cons, List.sum_cons, List.not_mem_nil, false_implies, implies_true,
+    simp_all only [List.not_mem_nil, false_implies, implies_true,
       List.map_nil, List.sum_nil, Nat.zero_le]
   · have h_lem := @tally_upper_cons
     subst h_case_14
@@ -266,7 +266,7 @@ def HasVotes (dep : Deployment) (c₀ x : Chain) : Prop :=
 theorem hasVotes_keep_one (dep : Deployment) (c₀ x y : Chain) (k : Pubkey) (p : GovProposal)
     (leads : ∃ between, HistoryPath (EntryStep dep) x between y)
     (live : Live dep.progId x) (has : HasVotes dep c₀ x)
-    (was : at_ dep.progId x k = .proposal p) (is' : IsProposal y dep.progId k)
+    (was : at_ dep.progId x k = .proposal p) (_is' : IsProposal y dep.progId k)
     (moved : Moved p (proposalAt y k)) (sameVotes : (proposalAt y k).yesVotes = p.yesVotes) :
     let q := proposalAt y k
     ∃ ds : List Vote, InRow dep c₀ ds y ∧
@@ -307,7 +307,7 @@ theorem hasVotes_zero (dep : Deployment) (c₀ y : Chain) (k : Pubkey)
 
 theorem hasVotes_of_change_eq (dep : Deployment) (c₀ x y : Chain) (e : TxEntry) (signers : List Pubkey)
     (step : EntryStep dep x e y) (live : Live dep.progId x) (has : HasVotes dep c₀ x)
-    (change : Change dep.progId signers x y) (live' : Live dep.progId y)
+    (change : Change dep.progId signers x y) (_live' : Live dep.progId y)
     (noVote : ∀ k p q, at_ dep.progId x k = .proposal p → at_ dep.progId y k = .proposal q →
       q.yesVotes = p.yesVotes) :
     HasVotes dep c₀ y := by
@@ -319,7 +319,7 @@ theorem hasVotes_of_change_eq (dep : Deployment) (c₀ x y : Chain) (e : TxEntry
       HistoryPath.entry step
     have h_lem := @HistoryPath.nil
     have h_lem_4 := @path_trans
-    simp_all only [HasVotes, and_imp, forall_exists_index, UInt64.toNat_zero]
+    simp_all only [HasVotes]
     obtain ⟨left, right⟩ := has
     obtain ⟨w, h⟩ := left
     apply @h_lem_4
@@ -353,7 +353,7 @@ theorem hasVotes_of_change_eq (dep : Deployment) (c₀ x y : Chain) (e : TxEntry
   (grind [HasVotes, hasVotes_keep_one, proposal_of, path_trans])
 
 theorem vote_other_proposal (dep : Deployment) (d : Vote) (step : Stepped dep d) (ok : d.ok)
-    (live : Live dep.progId d.c) {k : Pubkey} (other : k ≠ d.proposal.key)
+    (_live : Live dep.progId d.c) {k : Pubkey} (other : k ≠ d.proposal.key)
     (is' : IsProposal d.committed dep.progId k) :
     at_ dep.progId d.c k = .proposal (proposalAt d.committed k) := by
   have h_only : d.OnlyChanges [d.proposal.key, d.escrow.key, d.record.key, d.voter.key] :=
@@ -488,7 +488,7 @@ theorem vote_other_proposal (dep : Deployment) (d : Vote) (step : Stepped dep d)
 
 theorem hasVotes_vote_same (dep : Deployment) (c₀ : Chain) (d : Vote)
     (step : Stepped dep d) (ok : d.ok) (has : HasVotes dep c₀ d.c)
-    (is' : IsProposal d.committed dep.progId d.proposal.key) :
+    (_is' : IsProposal d.committed dep.progId d.proposal.key) :
     ∃ ds : List Vote, InRow dep c₀ ds d.committed ∧
       (∀ v ∈ ds, v.ok ∧ v.proposal.key = d.proposal.key ∧
         v.proposal.before.realm = (proposalAt d.committed d.proposal.key).realm ∧
@@ -511,7 +511,7 @@ theorem hasVotes_vote_same (dep : Deployment) (c₀ : Chain) (d : Vote)
       d.proposal.before.yesVotes.toNat + d.escrow.before.amount.toNat :=
     by
     have h_use := vote_adds d ok
-    simp_all only [HasVotes, Nat.add_left_cancel_iff]
+    simp_all only [HasVotes]
   have h_eff :
     d.proposal.after =
       { d.proposal.before with yesVotes := d.proposal.before.yesVotes + d.escrow.before.amount } :=
@@ -625,8 +625,8 @@ theorem hasVotes_vote (dep : Deployment) (c₀ x y : Chain) (e : TxEntry) (d : V
 theorem changed_mem {op : UInt8} {n : Nat} {d : Attempt dispatch op n} {pid k : Pubkey} {keys : List Pubkey}
     (only : d.OnlyChanges keys) (diff : at_ pid d.committed k ≠ at_ pid d.c k) : k ∈ keys := by
   have h_use := only
-  simp_all only [Attempt.OnlyChanges, at_, ne_eq, not_false_eq_true, not_true_eq_false,
-    implies_true, imp_self, imp_false, Classical.not_not]
+  simp_all only [Attempt.OnlyChanges, at_, ne_eq, not_false_eq_true,
+    implies_true]
   (grind [Attempt.OnlyChanges, at_])
 
 theorem changed_proposal_mem {op : UInt8} {n : Nat} {d : Attempt dispatch op n} {pid k : Pubkey}
@@ -635,7 +635,7 @@ theorem changed_proposal_mem {op : UInt8} {n : Nat} {d : Attempt dispatch op n} 
     (diff : p ≠ q) : k ∈ keys := by
   have h_use : ∀ {x_0 x_1 : Pubkey}, at_ x_0 d.committed x_1 ≠ at_ x_0 d.c x_1 → x_1 ∈ keys :=
     changed_mem only
-  simp_all only [Rec.proposal.injEq, ne_eq, implies_true]
+  simp_all only [ne_eq]
   (grind [Rec.proposal.inj])
 
 theorem written_account {op : UInt8} {n : Nat} {d : Attempt dispatch op n} (ok : d.ok)
@@ -1168,7 +1168,7 @@ theorem closedTo_proposal_eq {op : UInt8} {n : Nat} {d : Attempt dispatch op n} 
     (grind [Live])
 
 theorem close_yesVotes (dep : Deployment) (x y : Chain) (e : TxEntry)
-    (notToken : dep.progId ≠ splTokenProgId) (live : Live dep.progId x) (k : Pubkey) (p q : GovProposal)
+    (_notToken : dep.progId ≠ splTokenProgId) (live : Live dep.progId x) (k : Pubkey) (p q : GovProposal)
     (was : at_ dep.progId x k = .proposal p) (seen : at_ dep.progId y k = .proposal q)
     (h : (∃ d : CloseEscrow, Ran d dep x e y) ∨ (∃ d : CloseRecord, Ran d dep x e y) ∨
       (∃ d : CloseProposal, Ran d dep x e y)) :
@@ -1287,7 +1287,7 @@ theorem nonVote_yesVotes_2 (dep : Deployment) (x y : Chain) (e : TxEntry)
       (∃ d : CloseProposal, Ran d dep x e y) ∨ (∃ d : Veto, Ran d dep x e y)) :
     q.yesVotes.toNat = p.yesVotes.toNat := by
   have h_use : ∀ {x_0 x_1 : UInt64}, x_0 = x_1 → x_0.toNat = x_1.toNat := congrArg UInt64.toNat
-  simp_all only [ne_eq, implies_true, forall_exists_index]
+  simp_all only [ne_eq, implies_true]
   cases h with
   | inl
     h_1 =>
@@ -1415,7 +1415,7 @@ theorem hasVotes_entry (dep : Deployment) (c₀ x y : Chain) (e : TxEntry)
         EntryStep dep x_0 (TxEntry.other x_1) x_2 →
           Live dep.progId x_0 → at_ dep.progId x_2 = at_ dep.progId x_0 ∧ Live dep.progId x_2 :=
       other_step notSystem
-    simp_all only [ne_eq, not_false_eq_true]
+    simp_all only [ne_eq]
     (grind [hasVotes_ours, HistoryPath.entry, HistoryPath.nil])
   have h_use := hasVotes_of_eq dep c₀ x y
   set_option tactic.hygienic false in cases h_case_63 : e
@@ -1427,7 +1427,7 @@ theorem hasVotes_entry (dep : Deployment) (c₀ x y : Chain) (e : TxEntry)
     have h_lem_2 := @HistoryPath.nil
     subst h_case_63
     have fwd : at_ dep.progId y = at_ dep.progId x ∧ Live dep.progId y := h_other programId step
-    simp_all only [ne_eq, not_false_eq_true, and_self, implies_true, forall_const,
+    simp_all only [ne_eq, and_self, implies_true, forall_const,
       forall_exists_index, true_and]
     obtain ⟨left, right⟩ := fwd
     apply h_use
@@ -1481,7 +1481,7 @@ theorem tally_attained_path (dep : Deployment) (c₀ x c : Chain) (rest : List T
   have h_ep : dep.entrypoint = dispatch :=
     by
     have h_use := on₀.1.1
-    simp_all only [ne_eq]
+    simp_all only
   have h_sys : dep.progId ≠ systemProgId :=
     by
     have h_use := on₀.1.2.1
@@ -1491,15 +1491,15 @@ theorem tally_attained_path (dep : Deployment) (c₀ x c : Chain) (rest : List T
     have h_use := on₀.2
     simp_all only [ne_eq, not_false_eq_true]
   set_option tactic.hygienic false in induction path
-  · simp_all only [ne_eq, not_false_eq_true]
+  · simp_all only [ne_eq]
   · have h_lem := @hasVotes_entry
     simp_all only [ne_eq, not_false_eq_true]
     (grind [hasVotes_entry, hasVotes_reap, hasVotes_time])
   · have h_lem_1 := @hasVotes_reap
-    simp_all only [ne_eq, not_false_eq_true, forall_const]
+    simp_all only [ne_eq, forall_const]
     (grind [hasVotes_entry, hasVotes_reap, hasVotes_time])
   · have h_lem_2 := @hasVotes_time
-    simp_all only [ne_eq, not_false_eq_true]
+    simp_all only [ne_eq]
     (grind [hasVotes_entry, hasVotes_reap, hasVotes_time])
 
 theorem tally_attained (dep : Deployment) (c₀ c : Chain) (history : List TxEntry) (k : Pubkey)
@@ -1560,13 +1560,13 @@ theorem tallyIsTheVotes : TallyIsTheVotes := by
           List.sum (List.map (fun (d : Vote) => d.escrow.before.amount.toNat) ds) =
             p.yesVotes.toNat :=
     tally_attained dep c₀ c history k a a_1 a_2 a_3
-  simp_all only [ne_eq, not_false_eq_true, implies_true, and_true, p]
+  simp_all only [ne_eq, and_true, p]
   intro ds a_4 a_5
   have fwd_1 :
     List.sum (List.map (fun (d : Vote) => d.escrow.before.amount.toNat) ds) ≤
       (proposalAt c k).yesVotes.toNat :=
     tally_upper dep c₀ c k ds a a_4 a_3 a_5
-  simp_all only [not_false_eq_true, implies_true]
+  simp_all only
 
 end Percolator.Governance.Proofs.Tally
 
