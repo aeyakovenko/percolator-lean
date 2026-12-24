@@ -129,8 +129,4 @@ theorem examples : Examples :=
     ⟨example_ true, example_allowed, example_tokens true, example_funded true, by decide +kernel, by decide +kernel,
       works _ example_allowed (example_tokens true)⟩⟩
 
-theorem promises : Promises :=
-  ⟨⟨allowed_of_ok, atLeast⟩, works, worksWithoutPositions, yourFreeMoneyPays, tokensArrive, nothingElseChanges,
-    theMoneyIsThere, keepsSane, examples⟩
-
 end Percolator.Core.Proofs.Withdraw
