@@ -25,6 +25,8 @@ Token-2022 is refused (`TokenProgramAllowed`).
 
 `Allowed` and `TokensReady` ask that the reward still owes the share and that the vault holds it. That this is so of
 every claim is in `History.lean` (`BidsCounted`, `SharesCovered`, `VaultCoversDebts`).
+
+That all who bid can collect, one after the other, is `EveryBidderPaid.lean`.
 -/
 set_option autoImplicit false
 

@@ -127,6 +127,11 @@ import Percolator.Reward.Audit.ClaimQuote
 import Percolator.Reward.Audit.InitReward
 import Percolator.Reward.Proofs.InitRewardSeen
 import Percolator.Reward.Audit.History
+import Percolator.Reward.Audit.EveryBidderPaid
+import Percolator.Reward.Proofs.EveryBidderPaidClaim
+import Percolator.Reward.Proofs.EveryBidderPaidSettle
+import Percolator.Reward.Proofs.EveryBidderPaid
+import Percolator.Reward.Proofs.EveryBidderPaidExample
 import Percolator.Reward.Audit.Program
 import Percolator.Reward.Proofs.History
 import Percolator.Reward.Proofs.HistoryBlank
