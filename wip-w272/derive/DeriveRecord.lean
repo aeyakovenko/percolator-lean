@@ -81,7 +81,7 @@ theorem byte_of_half (d : ByteArray) (o : Nat) {k : Nat} (lt : k < 4) :
 theorem all_bytes {a b : ByteArray} (sizeA : a.size = Rec.Adapter.size.toNat) (sizeB : b.size = Rec.Adapter.size.toNat)
     (marker : byteArrayReadU32 a 0 = byteArrayReadU32 b 0)
     (fields : Rec.Adapter.readBytes a = Rec.Adapter.readBytes b) : a = b := by
-  have words : ∀ w, 1 ≤ w → w < 54 → byteArrayReadU64 a (8 * w) = byteArrayReadU64 b (8 * w) := by
+  have words : ∀ w, 1 ≤ w → w < 59 → byteArrayReadU64 a (8 * w) = byteArrayReadU64 b (8 * w) := by
     have key {o : Nat} (same : byteArrayReadPubkey a o = byteArrayReadPubkey b o) :
         byteArrayReadU64 a o = byteArrayReadU64 b o ∧ byteArrayReadU64 a (o + 8) = byteArrayReadU64 b (o + 8) ∧
         byteArrayReadU64 a (o + 16) = byteArrayReadU64 b (o + 16) ∧
@@ -97,6 +97,7 @@ theorem all_bytes {a b : ByteArray} (sizeA : a.size = Rec.Adapter.size.toNat) (s
     have k5 := key (o := 192) (congrArg Rec.Adapter.quoteFeed fields)
     have k6 := key (o := 224) (congrArg Rec.Adapter.quoteFeedOwner fields)
     have k7 := key (o := 256) (congrArg Rec.Adapter.quoteFeedId fields)
+    have k8 := key (o := 432) (congrArg Rec.Adapter.dex fields)
     intro w low high
     have cases : (w = 1 ∨ w = 2 ∨ w = 3 ∨ w = 4) ∨ (w = 5 ∨ w = 6 ∨ w = 7 ∨ w = 8) ∨
         (w = 9 ∨ w = 10 ∨ w = 11 ∨ w = 12) ∨ (w = 13 ∨ w = 14 ∨ w = 15) ∨
@@ -104,8 +105,9 @@ theorem all_bytes {a b : ByteArray} (sizeA : a.size = Rec.Adapter.size.toNat) (s
         (w = 24 ∨ w = 25 ∨ w = 26 ∨ w = 27) ∨ (w = 28 ∨ w = 29 ∨ w = 30 ∨ w = 31) ∨
         (w = 32 ∨ w = 33 ∨ w = 34 ∨ w = 35) ∨ (w = 36 ∨ w = 37 ∨ w = 38 ∨ w = 39) ∨
         (w = 40 ∨ w = 41 ∨ w = 42 ∨ w = 43 ∨ w = 44 ∨ w = 45 ∨ w = 46) ∨
-        (w = 47 ∨ w = 48 ∨ w = 49 ∨ w = 50 ∨ w = 51 ∨ w = 52 ∨ w = 53) := by omega
-    rcases cases with h | h | h | h | h | h | h | h | h | h | h | h
+        (w = 47 ∨ w = 48 ∨ w = 49 ∨ w = 50 ∨ w = 51 ∨ w = 52 ∨ w = 53) ∨
+        (w = 54 ∨ w = 55 ∨ w = 56 ∨ w = 57 ∨ w = 58) := by omega
+    rcases cases with h | h | h | h | h | h | h | h | h | h | h | h | h
     · rcases h with rfl | rfl | rfl | rfl
       · exact k0.1
       · exact k0.2.1
@@ -171,9 +173,15 @@ theorem all_bytes {a b : ByteArray} (sizeA : a.size = Rec.Adapter.size.toNat) (s
       · exact congrArg Rec.Adapter.quoteConf fields
       · exact congrArg Rec.Adapter.quoteTime fields
       · exact congrArg Rec.Adapter.quoteLookedAt fields
+    · rcases h with rfl | rfl | rfl | rfl | rfl
+      · exact k8.1
+      · exact k8.2.1
+      · exact k8.2.2.1
+      · exact k8.2.2.2
+      · exact congrArg Rec.Adapter.marketId fields
   refine ByteArray.ext_getElem (sizeA.trans sizeB.symm) fun i ha hb => ?_
   have same : byteArrayRead a i = byteArrayRead b i := by
-    rw [sizeA, show Rec.Adapter.size.toNat = 432 from rfl] at ha
+    rw [sizeA, show Rec.Adapter.size.toNat = 472 from rfl] at ha
     by_cases first : i < 4
     · have ea := byte_of_half a 0 first
       have eb := byte_of_half b 0 first
