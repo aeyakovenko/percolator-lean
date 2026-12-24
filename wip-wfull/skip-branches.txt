@@ -32,3 +32,5 @@ w272-shorter
 w272-forfeit
 w272-record
 w272-ewma
+w143-everybody-out
+w272-ewma-premium
