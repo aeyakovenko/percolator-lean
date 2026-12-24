@@ -20,7 +20,7 @@ The old statements of the Insurance audit pages (`Audit/Insurance.lean`, `Audit/
 from the new promises. `DeriveWithdraw.*` is w272's (w272-pool-scratch 219b9719, `wip-w272/derive/`);
 `DeriveInitPool.*`, `DeriveRealWithdraw.*` and `DeriveExitTrace.*` are in `wip-w185/`.
 
-OwnerOnlyReceiptFrame: any_instruction, receipt_over_history (one fact is from InitPool's proof, not from its page)
+OwnerOnlyReceiptFrame: any_instruction, receipt_over_history
 ShareLedgerGenesis: weaker: the step of each operation (receipt and pool totals), no statement over a list of receipts
 DispatchRejectsUnknownOpcode: Percolator.Insurance.Audit.Program.OnlyListed
 InsOwnedTypedGenesis: frame: an invariant the old promises took as a premise; no new page takes it
@@ -177,25 +177,15 @@ theorem deposit_receipts (new : Deposit.Promises) (d : Deposit) (ok : d.ok) (k :
     · rw [is]
       exact used.2.2
 
-/-- `InitPool` touches no receipt. That it takes nothing from a payer with data is not on its page without the
-`OnChain` condition, so that one fact is taken from the proof. -/
+/-- `InitPool` touches no receipt. -/
 theorem init_receipts (new : InitPoolCall.Promises) {kind : PoolKind} (d : InitPoolCall kind) (ok : d.ok) (k : Pubkey)
     (holds : HoldsReceipt (d.c.acctOrEmpty k) d.pid) : Kept d k := by
-  obtain ⟨only, ⟨fresh, _⟩, paid⟩ := (new.2.2.1 kind d ok)
+  obtain ⟨only, ⟨fresh, _⟩, _⟩ := (new.2.2.1 kind d ok)
   have data : Receipt.size.toNat ≠ 0 := by decide
   by_cases payer : k = d.payer.key
-  · have none : missing d.c.rent d.pool Pool.size = 0 := by
-      refine Nat.eq_zero_of_not_pos fun need => ?_
-      have created := (Percolator.Insurance.Proofs.InitPoolPromises.success d ok).2.created
-      have less : (d.c.acctOrEmpty (d.key InitPool.pool)).lamports.toNat <
-          rentExemptMinBalance d.c.rent Pool.size.toNat := Nat.lt_of_sub_pos need
-      have empty : (d.c.acctOrEmpty d.payer.key).data.size = 0 := created.payerEmpty less
-      rw [← payer] at empty
-      exact data (holds.2.1.symm.trans empty)
-    have total := paid.1
-    rw [none] at total
-    rw [payer]
-    exact ⟨(congrArg ChainAcct.owner paid.2 :), (congrArg ChainAcct.data paid.2 :), Nat.le_of_eq total.symm⟩
+  · refine kept_of_eq d k (payer ▸ new.2.2.2.1 kind d ok fun empty => data ?_)
+    rw [payer] at holds
+    exact holds.2.1.symm.trans empty
   · refine kept_of_eq d k (only k fun listed => ?_)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with is | is
