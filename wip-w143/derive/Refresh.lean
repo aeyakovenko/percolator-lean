@@ -33,14 +33,14 @@ theorem settled_not_broke {op : UInt8} (r : Call op) (l : Rec.Leg) (gain : l.pos
 theorem op10_refresh (works : OneOfThemWorks) {op : UInt8} (r : Call op) (vault : Pubkey)
     (sane : Sane r.c r.pid r.dex.key) (backed : VaultCovers r.c r.pid r.dex.key vault)
     (room : tokens r.c vault < most) (dex : DexOf r.c r.pid r.dex.key)
-    (alive : (r.c.acctOrEmpty r.dex.key).lamports ≠ 0) (portfolio : PortfolioOf r.c r.pid r.dex.key r.portfolio.key)
+    (portfolio : PortfolioOf r.c r.pid r.dex.key r.portfolio.key)
     (all : (r.markets.map (·.key)).Perm (r.mine.map (·.market)))
     (ordered : (r.markets.map fun k => (marketAt r.c k.key).marketId.toNat).Pairwise (· < ·))
     (writable : r.portfolio.writable)
-    (markets : ∀ m ∈ r.markets, m.writable ∧ (marketAt r.c m.key).marketId ≠ 0)
+    (markets : ∀ m ∈ r.markets, m.writable)
     (ix : r.ix = ⟨#[IxOp.refreshLeg]⟩)
     (settled : ∀ l ∈ r.mine, l.posPnl = 0 ∧ (l.side ≠ SIDE_FLAT → l.entryK = index (r.m l) l.side)) : r.ok :=
-  (works r vault sane backed room dex alive portfolio all ordered writable markets).1 ix
+  (works r vault sane backed room dex portfolio all ordered writable markets).1 ix
     fun l h => settled_not_broke r l (settled l h).1 (settled l h).2
 
 end OldFromNewRefresh

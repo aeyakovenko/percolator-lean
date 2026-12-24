@@ -42,48 +42,31 @@ theorem dead_contracts (l : Rec.Leg) (m : Rec.Market) (dead : sideContracts l m 
     simp only [UInt64.toNat_zero] at this
     omega
 
-theorem op13_clearDeadLeg (works : ItWorks) (closes : ClosesOnePosition)
-    (c : Chain) (pid dex : Pubkey) (mkt pfl : TxAccMeta) (sg : List Pubkey) (l : Rec.Leg) (vault : Pubkey)
-    (bounds : AgaveTxBounds c [mkt, pfl] sg ⟨#[IxOp.clearDeadLeg]⟩) (live : Live c [mkt, pfl])
-    (sane : Sane c pid dex) (backed : VaultCovers c pid dex vault)
-    (market : MarketOf c pid dex mkt.key) (portfolio : PortfolioOf c pid dex pfl.key)
-    (writable : mkt.isWritable = true ∧ pfl.isWritable = true)
-    (mine : l ∈ positions c pfl.key ∧ l.market = mkt.key)
-    (status : (marketAt c mkt.key).status = STATUS_ACTIVE ∨ (marketAt c mkt.key).status = STATUS_WINDDOWN)
-    (opn : l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis)
-    (settled : l.posPnl = 0 ∧ l.entryK = index (marketAt c mkt.key) l.side)
-    (dead : sideContracts l (marketAt c mkt.key) = 0) (raw : l.rawBasis ≤ sideUnits l (marketAt c mkt.key)) :
-    let m := marketAt c mkt.key
-    clearOk c pid [mkt, pfl] sg ⟨#[IxOp.clearDeadLeg]⟩ = true ∧
-    ∃ r : Clear, r.c = c ∧ r.pid = pid ∧ r.mkt = mkt ∧ r.pfl = pfl ∧
-      r.h'.capital.toNat = r.h.capital.toNat + l.lockedMm.toNat ∧
-      (∀ x ∈ positions r.after pfl.key, x ∈ positions c pfl.key ∧ x.marketId ≠ l.marketId) ∧
-      r.m'.activeLegs.toNat + 1 = m.activeLegs.toNat ∧ r.m'.oiLong = m.oiLong ∧ r.m'.oiShort = m.oiShort ∧
-      (if l.side = SIDE_LONG then
-          r.m'.rawBasisLong.toNat + l.rawBasis.toNat = m.rawBasisLong.toNat ∧ r.m'.rawBasisShort = m.rawBasisShort
-        else
-          r.m'.rawBasisShort.toNat + l.rawBasis.toNat = m.rawBasisShort.toNat ∧ r.m'.rawBasisLong = m.rawBasisLong) := by
-  have none := dead_contracts l (marketAt c mkt.key) dead opn.2 raw
-  have allowed : (marketAt c mkt.key).status = STATUS_WINDDOWN ∨
-      ((marketAt c mkt.key).status = STATUS_ACTIVE ∧ contracts l (marketAt c mkt.key) = 0) :=
-    status.symm.imp id fun a => ⟨a, none⟩
-  have ok : clearOk c pid [mkt, pfl] sg ⟨#[IxOp.clearDeadLeg]⟩ = true :=
-    works c pid dex mkt pfl sg l vault bounds live sane backed market portfolio writable.1 writable.2 mine.1 mine.2
-      opn.1 settled.2 allowed
+theorem op13_clearDeadLeg (works : ItWorks) (closes : ClosesOnePosition) (r : Call) (l : Rec.Leg) (vault : Pubkey)
+    (two : r.metas.length = 2) (ix : r.ix = ⟨#[IxOp.clearDeadLeg]⟩)
+    (sane : Sane r.c r.pid r.dex) (backed : VaultCovers r.c r.pid r.dex vault)
+    (market : MarketOf r.c r.pid r.dex r.mkt.key) (portfolio : PortfolioOf r.c r.pid r.dex r.pfl.key)
+    (writable : r.mkt.writable ∧ r.pfl.writable) (mine : l ∈ positions r.c r.pfl.key ∧ l.market = r.mkt.key)
+    (status : r.m.status = STATUS_ACTIVE ∨ r.m.status = STATUS_WINDDOWN) (opn : l.side ≠ SIDE_FLAT ∧ 0 < l.rawBasis)
+    (settled : l.posPnl = 0 ∧ l.entryK = index r.m l.side)
+    (dead : sideContracts l r.m = 0) (raw : l.rawBasis ≤ sideUnits l r.m) :
+    r.ok ∧ r.h'.capital.toNat = r.h.capital.toNat + l.lockedMm.toNat ∧
+      (∀ x ∈ positions r.after r.pfl.key, x ∈ positions r.c r.pfl.key ∧ x.marketId ≠ l.marketId) ∧
+      r.m'.activeLegs.toNat + 1 = r.m.activeLegs.toNat ∧ r.m'.oiLong = r.m.oiLong ∧ r.m'.oiShort = r.m.oiShort ∧
+      (if l.side = SIDE_LONG then r.m'.rawBasisLong.toNat + l.rawBasis.toNat = r.m.rawBasisLong.toNat ∧
+          r.m'.rawBasisShort = r.m.rawBasisShort
+        else r.m'.rawBasisShort.toNat + l.rawBasis.toNat = r.m.rawBasisShort.toNat ∧
+          r.m'.rawBasisLong = r.m.rawBasisLong) := by
+  have none := dead_contracts l r.m dead opn.2 raw
+  have ok : r.ok := works r l vault two writable.1 writable.2 sane backed portfolio
+    ⟨by rw [ix]; rfl, market, mine.1, mine.2, opn.1, settled.2, status.symm.imp id fun a => ⟨a, none⟩⟩
   refine ⟨ok, ?_⟩
-  have zero : byteArrayRead ⟨#[IxOp.clearDeadLeg]⟩ 0 = IxOp.clearDeadLeg := by decide
-  obtain ⟨r, rc, rpid, rdex, rmkt, rpfl⟩ : ∃ r : Clear,
-      r.c = c ∧ r.pid = pid ∧ r.dex = dex ∧ r.mkt = mkt ∧ r.pfl = pfl :=
-    ⟨{ c, pid, dex, sg, ix := ⟨#[IxOp.clearDeadLeg]⟩, mkt, pfl, bounds, isClear := zero, ok, sane,
-       ours := portfolio }, rfl, rfl, rfl, rfl, rfl⟩
-  subst rc rpid rdex rmkt rpfl
-  obtain ⟨⟨x, only, free, others⟩, -⟩ := closes r
+  obtain ⟨⟨x, only, free, others⟩, -⟩ := closes r ⟨ok, sane⟩
   obtain ⟨-, -, xMine, xMarket, -⟩ := only
   -- the sentence names one position of this market; there is only one, mine
-  have same : x = l := once r.c r.pid r.dex r.pfl.key x l r.sane portfolio xMine mine.1 (xMarket.trans mine.2.symm)
-  subst same
+  obtain rfl : x = l := once r.c r.pid r.dex r.pfl.key x l sane portfolio xMine mine.1 (xMarket.trans mine.2.symm)
   obtain ⟨capital, -, places⟩ := free
-  refine ⟨r, rfl, rfl, rfl, rfl, capital, ?_, ?_⟩
+  refine ⟨capital, ?_, ?_⟩
   · intro y hy
     rcases (places y).mp hy with h | ⟨-, gain⟩
     · exact h
@@ -91,7 +74,6 @@ theorem op13_clearDeadLeg (works : ItWorks) (closes : ClosesOnePosition)
       exact absurd gain (by decide)
   · obtain ⟨-, legs, sides⟩ := others
     have nothing : (if r.m.status = STATUS_WINDDOWN then contracts x r.m else 0) = 0 := by
-      show (if _ then contracts x (marketAt r.c r.mkt.key) else 0) = 0
       rw [none]; exact ite_self 0
     rw [nothing] at sides
     refine ⟨legs, ?_⟩

@@ -89,11 +89,9 @@ theorem op10_12 (frame : PortfolioText.OnlyTheseAccounts) {op : UInt8} (r : Port
     (out : v ∉ r.portfolio.key :: r.markets.map (·.key)) : tokens r.after v = tokens r.c v :=
   same_tokens (fun _ h => r.after_of_onlyChanges ok (frame r which ok).1 h) out
 
-theorem op13 (closes : ClearPosition.ClosesOnePosition) (r : ClearPosition.Clear) (v : Pubkey)
-    (out : v ∉ [r.mkt.key, r.pfl.key]) : tokens r.after v = tokens r.c v := by
-  have frame := (closes r).2.2.2.2.2.1
-  unfold tokens Chain.acctOrEmpty
-  rw [frame v out]
+theorem op13 (closes : ClearPosition.ClosesOnePosition) (r : ClearPosition.Call) (h : r.Happened) (v : Pubkey)
+    (out : v ∉ [r.mkt.key, r.pfl.key]) : tokens r.after v = tokens r.c v :=
+  same_tokens (fun _ k => r.after_of_onlyChanges h.1 (closes r h).2.2.2.2.2.2.1 k) out
 
 /-- The takeover. -/
 theorem op15 (frame : TakeoverText.OnlyTheseAccounts) (r : TakeoverText.Call) (h : r.Happened) (v : Pubkey)

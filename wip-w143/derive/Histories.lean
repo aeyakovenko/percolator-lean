@@ -141,7 +141,7 @@ theorem market_books (stays : StaysSane) {dep : Deployment} {c : Chain} {dex k :
     (m.status = STATUS_RESOLVED → m.insFronted = 0) := by
   have all := (stays dep c dex reached is).1.2.2.1 k market
   unfold Limits Lending at all
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, front, -, -, -, -, -, -, resolved, -, -, pool, zero, most⟩ := all
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, front, -, -, -, -, -, -, resolved, -, -, -, pool, zero, most⟩ := all
   exact ⟨front, pool, zero, most, resolved⟩
 
 /-! ### Money that nobody's record claims stays unclaimed (`typedChainTrace_bounty_not_claimable`) -/
@@ -331,7 +331,7 @@ theorem market_stays (dexStays : ADexStays) (sane : StaysSane) (stays : AMarketS
       rw [reap_same kept.2.1]
       exact kept
     · unfold MarketKept MarketOf marketNow marketAt at *
-      rw [reap_same (funded (.inl isA))]
+      rw [reap_same (funded (.inr (.inl isA)))]
       exact ⟨isA, rules, status⟩
   · intro a b slot accts ⟨kept, now⟩
     refine ⟨?_, now.imp (fun h => ?_) fun ⟨y, first, then_, rest⟩ =>
