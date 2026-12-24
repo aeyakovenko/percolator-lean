@@ -65,7 +65,7 @@ You do **not** need to know Lean to audit what these oracle programs guarantee. 
 [`TypedCertifiedEwmaOracle.lean`](../Verify/TypedCertifiedEwmaOracle.lean) pin:
 
 - `build/oracle_adapter.so`: `70,888 B`, SHA-256 `716da58b28346b77e94e1e5387b6c67474f075d8e928485d675842843d694371`
-- `build/ewma_oracle.so`: `72,936 B`, SHA-256 `7dff2b032cdb4add1af67bb69d8b59a6a3bd666278e34a879f208e9930145f0f`
+- `build/ewma_oracle.so`: `72,872 B`, SHA-256 `94c30d5e037aeca324a65cc51cf5d1df2c2be4afc4a5c15a8beca3fe211e29ef`
 
 Compare the on-chain program data with these hashes before relying on the proofs for a deployment.
 
