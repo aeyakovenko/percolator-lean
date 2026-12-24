@@ -1,3 +1,4 @@
+import Percolator.Incentives.Proofs.TargetOnce
 import Percolator.Incentives.Proofs.Example
 import Percolator.Incentives.Proofs.AddTargetWorks
 import Percolator.Incentives.Proofs.ApplyRateWorks
@@ -17,7 +18,7 @@ Longer histories of one distributor, for what the sentences over histories ask f
 * A proposal is applied and then tried again, as the same kind and as the other: `NoApplyTwice`, up to the second call,
   which is refused.
 * A target is added, its proposal is vetoed, `VetoAdd` closes it, and the same proposal cannot add it again:
-  `OneTargetPerProposal`, with its premise about the governance program.
+  the premises of `oneTarget_of_keeps`, with its premise about the governance program.
 * Two submissions of one receipt (`NoSlotTwice`), and two claims from one pool by two people (`SameShares`).
 * After a claim: the same claim again (`NoClaimTwice`) and a submission (`NoSubmitAfterClaim`) are refused.
 -/
@@ -653,7 +654,7 @@ theorem Proposals.same {passed : UInt8} {c c' : Chain} (h : Proposals passed c) 
 
 /-- A target is added. The realm vetoes the proposal that added it, anyone sends `VetoAdd` with that same proposal, and
 the target is gone. The same proposal cannot add it again, although its address is free. The premise of
-`OneTargetPerProposal` holds in this history. -/
+`oneTarget_of_keeps` holds in this history. -/
 theorem targetOnce : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reached entry dep d₁.c ∧ Stepped dep d₁ ∧
     GovernanceKeeps d₁.cfg.before.govProgram d₁.c d₁.committed ∧
     HistoryPath (GovernedStep dep d₁.cfg.before.govProgram) d₁.committed between d₂.c ∧

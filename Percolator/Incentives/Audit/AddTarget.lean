@@ -10,8 +10,8 @@ The record is its own mark. It is at the one address of the config and the rewar
 while that address is unused. To add it a second time from the same proposal, the record would first have to go. Only
 `VetoAdd` closes it, with a vetoed proposal that names the record's key and has the number the record stores. That is
 the proposal that was applied, because Governance uses a number once in a realm, or a proposal of another kind, which
-`VetoAdd` refuses; and a vetoed proposal is never passed again. These are rules of the governance program, the premise
-`GovernanceKeeps` of `OneTargetPerProposal`. A new proposal can add the same key after a veto.
+`VetoAdd` refuses; and a vetoed proposal is never passed again. These are rules of the governance program.
+Percolator's keeps them (`OneTargetPerProposal` in `History`). A new proposal can add the same key after a veto.
 -/
 set_option autoImplicit false
 
