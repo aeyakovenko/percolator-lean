@@ -25,7 +25,8 @@ open Percolator.Matchers.Audit
 open Percolator.PropAmm.Proofs in
 /-- The sentences of the PropAMM. -/
 theorem propAmm_complete : PropAmmPromises :=
-  ⟨onlyThreeCalls, initExactlyWhenAllowed, initEffect, someInitSucceeds, exactlyWhenAllowed, effect, updateLeavesQuotable,
+  ⟨onlyThreeCalls, initExactlyWhenAllowed, initEffect, someInitSucceeds, exactlyWhenAllowed, effect,
+  updateLeavesQuotable,
     someUpdateSucceeds, quoteExactlyWhenAllowed, quoteEffect, quoteGood, quoteGoodAnswer, someQuoteSucceeds, ownerStays⟩
 
 open Percolator.LimitBook.Proofs in

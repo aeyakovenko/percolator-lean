@@ -77,5 +77,6 @@ def Forfeit.LentIsNotLost : Prop :=
   ∃ (f : Forfeit) (r : Request), f.SameAs r ∧ r.mkt.before.insurance = 0 ∧ r.ok ∧ ¬ f.ok
 
 def Forfeit.Promises : Prop :=
-  OnlyAndAlwaysIfAllowed ∧ ReceiptIsEmpty ∧ PoolHasFewer ∧ NothingElse ∧ SomeCallSucceeds ∧ RequestOrForfeit ∧ LentIsNotLost
+  OnlyAndAlwaysIfAllowed ∧ ReceiptIsEmpty ∧ PoolHasFewer ∧ NothingElse ∧ SomeCallSucceeds ∧ RequestOrForfeit ∧
+  LentIsNotLost
 end Percolator.Insurance.Audit

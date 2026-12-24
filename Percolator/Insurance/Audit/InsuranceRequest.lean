@@ -68,7 +68,8 @@ def Request.NothingElse : Prop := ∀ d : Request, d.ok →
   IsRecord d.receipt.new d.pid Receipt.size Receipt.marker ∧ d.calls = []
 
 /-- 4. There are examples that work, for an insurance pool with money lent out and for a buffer pool. -/
-def Request.SomeCallSucceeds : Prop := (∃ d : Request, d.ok ∧ d.pool.before.poolKind = 0 ∧ d.mkt.before.insFronted ≠ 0) ∧
+def Request.SomeCallSucceeds : Prop :=
+  (∃ d : Request, d.ok ∧ d.pool.before.poolKind = 0 ∧ d.mkt.before.insFronted ≠ 0) ∧
   ∃ d : Request, d.ok ∧ d.pool.before.poolKind = 1
 
 def Request.Promises : Prop := OnlyAndAlwaysIfAllowed ∧ IsQueued ∧ NothingElse ∧ SomeCallSucceeds
