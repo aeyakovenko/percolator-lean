@@ -41,7 +41,7 @@ lake build --wfail Percolator.Insurance.Abi.Insurance Percolator.Insurance.Proof
 ## Not proved
 
 - What a share is worth over a whole history of transactions. One deposit and one withdrawal are proved
-  ([`Deposit.OnlyRoundingIsLost`](./Audit/InsuranceDeposit.lean#L155),
+  ([`Deposit.OnlyRoundingIsLost`](./Audit/InsuranceDeposit.lean#L156),
   [`Withdraw.OthersDoNotLose`](./Audit/InsuranceWithdraw.lean#L197)).
 - That over a whole history the total of a pool covers the shares of all its receipts, that the first 1000 shares stay
   locked, and that a receipt never changes when its owner did not sign.

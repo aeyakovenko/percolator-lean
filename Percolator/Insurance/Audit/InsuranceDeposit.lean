@@ -102,7 +102,8 @@ def CoreWouldPay : Prop :=
   IsRecord d.mkt.old d.core.key Percolator.Rec.Market.size Percolator.Rec.Market.marker ∧
   d.mkt.before.dex = d.dex.key ∧ d.vault.key = dex.vaultPda ∧ d.mint.key = dex.quoteMint ∧
   d.src.old.lamports ≠ 0 ∧ d.vault.old.lamports ≠ 0 ∧ d.cash + d.amount < 2 ^ 64 ∧
-  LeanSVM.Verify.ConstructiveChainAuto.SplTransferFacts d.src.old d.mint.old d.vault.old d.mint.key d.owner.key (UInt64.ofNat d.amount) dex.decimals ∧
+  LeanSVM.Verify.ConstructiveChainAuto.SplTransferFacts d.src.old d.mint.old d.vault.old d.mint.key d.owner.key
+    (UInt64.ofNat d.amount) dex.decimals ∧
   (∀ a ∈ [d.dex.old, d.mkt.old, d.src.old, d.vault.old], a.executable = false) ∧ d.pid ≠ splTokenProgId ∧
   ∀ a ∈ d.asked, (d.c.acctOrEmpty a.1).data.size ≤ MAX_PERMITTED_DATA_LENGTH
 
@@ -181,7 +182,8 @@ def Deposit.Works : Prop :=
   (∃ d : Deposit, d.ok ∧ d.pool.before.poolKind = 1 ∧ d.total = 0 ∧ d.FirstUse) ∧
   ∀ kind, ∃ d : Deposit, d.ok ∧ d.kind = kind ∧ d.Allowed ∧ d.CoreWouldPay ∧ d.CoreAnswers ∧ d.CoreIsDeployed
 def Deposit.Promises : Prop :=
-  OnlyAndAlwaysIfAllowed ∧ SucceedsWithTheRealCore ∧ AsksCoreForPayment ∧ PoolHasMore ∧ ReceiptHasMore ∧ OnlyRoundingIsLost ∧
+  OnlyAndAlwaysIfAllowed ∧ SucceedsWithTheRealCore ∧ AsksCoreForPayment ∧ PoolHasMore ∧ ReceiptHasMore ∧
+  OnlyRoundingIsLost ∧
   NothingElseOfOurs ∧
   TheMoneyArrives ∧ Works
 end Percolator.Insurance.Audit
