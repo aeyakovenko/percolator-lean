@@ -756,7 +756,7 @@ theorem applyRate_rate_cfg (d : ApplyRate) (h : d.ok) : RateKept d.pid d.c d.com
       epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat :=
     by
     have h_use := (applyRate_rate d h).2.2.1
-    simp_all only [inForce, ne_eq, Nat.add_left_cancel_iff]
+    simp_all only [inForce, ne_eq]
   have hdelay : 1 ≤ d.cfg.before.activationDelayEpochs.toNat :=
     by
     have h_use := (applyRate_onlyIf d h).2.2.2.2.2.2.2.2.2.2.2.2.1
@@ -1371,7 +1371,5 @@ theorem pastEpochAtItsRate : PastEpochAtItsRate := by
       List.sum (List.map (fun (k : Pubkey) => (poolAt c' k).totalMinted.toNat) pools) ≤ most :=
     pastEpoch_aux dep c c' history cfg epoch pools a_1 a_2 a_3 a_4 a_5 a_6
   simp_all only [and_self]
-
-#print axioms pastEpochAtItsRate
 
 end Percolator.Incentives
