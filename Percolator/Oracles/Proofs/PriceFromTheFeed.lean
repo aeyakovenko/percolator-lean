@@ -1,0 +1,185 @@
+import Percolator.Insurance.Audit.ShareValue
+import Percolator.Oracles.Audit.AdapterHistory
+
+/-! # A market with the oracle adapter gets its price from the feed only
+
+Issue #447. The two goals, with five steps to close. Allowed axioms: propext, Classical.choice, Quot.sound. No
+native_decide, no bv_decide.
+
+Step 4 (`crank_runs_core`) waits for the next lean-svm pin, see there. That the premises of the goals hold together
+is shown in `PriceFromTheFeedExample`, and a Crank on that chain in `PriceFromTheFeedExampleCrank`. -/
+set_option autoImplicit false
+
+namespace Percolator.Oracles.Proofs.PriceFromTheFeed
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.DslPdaExt Percolator Percolator.Oracles.Audit
+open Percolator.Core.Audit Percolator.Oracles.Audit.AdapterHistory Percolator.Oracles.Audit.AdapterCrank
+open Percolator.Insurance.Audit.ShareValue (Step CoreRun CoreRuns)
+
+/-- The market `mkt` of the real Core gets its price from the adapter `a`: they name each other, and the market's price
+key is the address that only the adapter signs for. -/
+structure Fed (ada core : Deployment) (c : Chain) (dex mkt a : Pubkey) : Prop where
+  programs : Reached Percolator.Oracle.Adapter.dispatch ada c ∧ Reached Percolator.Core.program core c ∧
+    ada.progId ≠ core.progId
+  market : MarketOf c core.progId dex mkt
+  adapter : IsAdapter c ada.progId a
+  names : (adapterAt c a).percProg = core.progId ∧ (adapterAt c a).market = mkt ∧ (adapterAt c a).dex = dex ∧
+    (adapterAt c a).marketId = (marketAt c mkt).marketId
+  key : IsProgramAddress (AdapterInit.seeds a) (adapterAt c a).pdaBump ada.progId (marketAt c mkt).oracleAuth
+  alone : OnlyItSigns ada (marketAt c mkt).oracleAuth
+  /-- ASSUMED: no other adapter signs for the same address (that would be a SHA-256 collision). -/
+  own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bump ada.progId (marketAt c mkt).oracleAuth → b = a
+
+def ThePriceIsTheFeeds : Prop := ∀ (ada core : Deployment) (c c' : Chain) (dex mkt a : Pubkey) (e : TxEntry) runs,
+  Fed ada core c dex mkt a → Step ada core c e runs c' → MarketOf c' core.progId dex mkt →
+  (marketAt c' mkt).marketId = (marketAt c mkt).marketId →
+  let m := marketAt c mkt; let m' := marketAt c' mkt
+  (m'.markPrice = m.markPrice ∧ m'.lastOracleSlot = m.lastOracleSlot ∧ m'.kLong = m.kLong ∧ m'.kShort = m.kShort) ∨
+  ∃ (d : Crank) (u : Percolator.Oracle.Update), Ran d ada c e c' ∧ d.adapter.key = a ∧ d.market.key = mkt ∧
+    d.facts.decides = .ok u ∧ m'.markPrice = u.mark ∧ m'.lastOracleSlot = c.slot
+
+def ItStaysFed : Prop := ∀ (ada core : Deployment) (c c' : Chain) (dex mkt a : Pubkey) (e : TxEntry) runs,
+  Fed ada core c dex mkt a → Step ada core c e runs c' → MarketOf c' core.progId dex mkt →
+  (marketAt c' mkt).marketId = (marketAt c mkt).marketId → Fed ada core c' dex mkt a
+
+def SamePrice (m m' : Percolator.Rec.Market) : Prop :=
+  m'.markPrice = m.markPrice ∧ m'.lastOracleSlot = m.lastOracleSlot ∧ m'.kLong = m.kLong ∧ m'.kShort = m.kShort
+
+/-! ### Step 1: what Core's instructions can do to the price
+
+Hint: induction over `CoreRuns`. Per instruction: `Core.Proofs.RowTables.pricesMoveOnlyInAPriceUpdate` and
+`aMarketStaysUntilItHasEnded` (with `everyRecordNamesARealDex` for the DEX); `Price.price_effect` with
+`routes_price` says that the slot written is the chain's slot, which no `EntryStep` changes. A market that ended
+cannot come back with the same number (`NumbersAreNew`). Every chain on the way is `Reached`
+(`Insurance.Proofs.ShareCore.reached_then`). A `.other` run changes no record of Core. -/
+theorem core_runs_price {core : Deployment} {c c' : Chain} {runs : List CoreRun} {dex mkt : Pubkey}
+    (reached : Reached Percolator.Core.program core c) (path : CoreRuns core c runs c')
+    (was : MarketOf c core.progId dex mkt) (is : MarketOf c' core.progId dex mkt)
+    (same : (marketAt c' mkt).marketId = (marketAt c mkt).marketId) :
+    Reached Percolator.Core.program core c' ∧ (marketAt c' mkt).oracleAuth = (marketAt c mkt).oracleAuth ∧
+    (SamePrice (marketAt c mkt) (marketAt c' mkt) ∨
+      (marketAt c' mkt).lastOracleSlot = c.slot ∧ ∃ r ∈ runs, (marketAt c mkt).oracleAuth ∈ r.signers) := by
+  sorry
+
+/-! ### Step 2: the adapter's side stays
+
+Hint: `Proofs.AdapterHistory.one_entry` and `settingsStay` for one entry; `Reached` grows by it. In the `core` case of
+`Step` the adapter's view is the path `forUs`. -/
+theorem adapter_stays {ada core : Deployment} {c c' : Chain} {e : TxEntry} {runs : List CoreRun} {a : Pubkey}
+    (reached : Reached Percolator.Oracle.Adapter.dispatch ada c) (here : IsAdapter c ada.progId a)
+    (step : Step ada core c e runs c') :
+    Reached Percolator.Oracle.Adapter.dispatch ada c' ∧ IsAdapter c' ada.progId a ∧
+      AdapterHistory.settings (adapterAt c' a) = AdapterHistory.settings (adapterAt c a) := by
+  sorry
+
+/-! ### Step 3: whoever signs with the market's key is the crank of this adapter
+
+Hint: `everyCallIsDescribed` and `AdapterCrankPromises.did`: only a Crank makes a call (Init and Record make none),
+its call has the accounts `[market, authority (signer)]`, so the authority is `oracleAuth`. It did not sign the
+transaction (`ExtendedSignerOk` against `alone`), so `SignsAsItself`, and `own` gives `a`; `names` and `Allowed` give
+the market and Core. Build the `Crank` from `EntryStepWhere.ranLinked`, so that it keeps the deployed `cpi`. The entrypoints are
+`fed.programs.1.1` and `fed.programs.2.1.1`. -/
+theorem only_its_crank {ada core : Deployment} {c c' : Chain} {metas : List TxAccMeta} {sg : List Pubkey}
+    {data : ByteArray} {calls : List CpiCall} {dex mkt a : Pubkey} (fed : Fed ada core c dex mkt a)
+    (run : EntryStepWhere ada (Deployed core.progId core.entrypoint) c (.ours metas sg data calls) c')
+    (signs : ∃ call ∈ calls, ∃ writable, call.hasAccount (marketAt c mkt).oracleAuth writable true) :
+    ∃ d : Crank, Ran d ada c (.ours metas sg data calls) c' ∧ d.adapter.key = a ∧ d.market.key = mkt ∧
+      d.core.key = core.progId ∧ Deployed d.core.key Percolator.Core.program d.cpi d.linked := by
+  sorry
+
+/-! ### Step 4: the crank's call ran Core
+
+NEEDS LEAN-SVM `1285f53` or later, which the pin does not have yet. The crank reads the unix time, so turn its run
+into one of `entry` with `Handler.untimed_linked`, then apply `Handler.accepted_all`: it takes calls signed with bare
+seeds, as `updateCall` is. The example in lean-svm is `Verify/TransactionHandlerAcceptedSeedsTest.lean`. -/
+theorem crank_runs_core (d : Crank) (ok : d.ok) (deployed : Deployed d.core.key Percolator.Core.program d.cpi d.linked) :
+    ∃ u c₀ after, d.facts.decides = .ok u ∧ SameContents d.asked c₀ d.c ∧
+      CalleeRan d.core.key Percolator.Core.program (request u) d.asked c₀ after ∧
+      ((after.acctOrEmpty d.market.key).data.size = (d.c.acctOrEmpty d.market.key).data.size →
+      (d.c.acctOrEmpty d.market.key).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat →
+        CpiAccountSnapshot.of (d.committed.acctOrEmpty d.market.key) =
+          CpiAccountSnapshot.of (after.acctOrEmpty d.market.key)) := by
+  sorry
+
+/-! ### Step 5: what Core does with that call
+
+The clock of `c₀` is not the clock of the caller: `Deployed` does not say so. So nothing about the slot here (step 1 gives it).
+Hint: as `Insurance.Proofs.DepositArrives.coreTakes`, build a `Core.Audit.Cranks.Price` from `CalleeRan`, then
+`Price.price_works` and `price_effect`. -/
+theorem core_takes_price {core mkt authority : Pubkey} {u : Percolator.Oracle.Update} {c c' : Chain}
+    (ran : CalleeRan core Percolator.Core.program (request u) [(mkt, true, false), (authority, false, true)] c c') :
+    (marketAt c' mkt).markPrice = u.mark ∧ (c'.acctOrEmpty mkt).data.size = (c.acctOrEmpty mkt).data.size := by
+  sorry
+
+/-! ### The steps give the goals (proved) -/
+
+/-- Core's view of any step. -/
+theorem core_view {ada core : Deployment} {c c' : Chain} {e : TxEntry} {runs : List CoreRun}
+    (step : Step ada core c e runs c') : CoreRuns core c runs c' := by
+  cases step with
+  | insurance _ forCore _ => exact forCore
+  | core run _ _ _ => exact .core run (.nil _)
+  | third _ forCore => exact .other forCore (.nil _)
+
+theorem thePriceIsTheFeeds : ThePriceIsTheFeeds := by
+  intro ada core c c' dex mkt a e runs fed step is same
+  obtain ⟨-, -, price⟩ := core_runs_price fed.programs.2.1 (core_view step) fed.market is same
+  rcases price with unchanged | ⟨slot, r, member, signer⟩
+  · exact .inl unchanged
+  cases step with
+  | core _ unsigned _ _ =>
+    simp only [List.mem_singleton] at member
+    subst member
+    exact absurd fed.alone.2.1 (unsigned _ signer)
+  | third _ _ => exact absurd member List.not_mem_nil
+  | insurance run _ signed =>
+    refine .inr ?_
+    obtain ⟨d, ran, isA, isM, isCore, deployed⟩ :=
+      only_its_crank fed run (signed r member _ signer fed.alone.2.1)
+    obtain ⟨u, c₀, after, decided, held, called, written⟩ := crank_runs_core d ran.1 deployed
+    obtain ⟨mark, size⟩ := core_takes_price called
+    have listed : (d.market.key, true, false) ∈ d.asked := by
+      unfold AdapterCrank.Crank.asked
+      exact List.mem_cons_self
+    have start := held _ listed
+    have data : (c₀.acctOrEmpty d.market.key).data = (d.c.acctOrEmpty d.market.key).data := by
+      have := congrArg (fun s => s.data) start
+      simp only [CpiAccountSnapshot.of] at this
+      exact ByteArray.ext (Array.toList_inj.mp this)
+    have end_ := written (size.trans (congrArg ByteArray.size data))
+      (by rw [ran.2.2.1, isM, fed.market.2.1]; decide)
+    have after_data : (d.committed.acctOrEmpty d.market.key).data = (after.acctOrEmpty d.market.key).data := by
+      have := congrArg (fun s => s.data) end_
+      simp only [CpiAccountSnapshot.of] at this
+      exact ByteArray.ext (Array.toList_inj.mp this)
+    have new : marketAt after d.market.key = marketAt c' mkt := by
+      unfold marketAt
+      rw [← after_data, ran.2.2.2.1, isM]
+    rw [new] at mark
+    exact ⟨d, u, ran, isA, isM, decided, mark, slot⟩
+
+theorem itStaysFed : ItStaysFed := by
+  intro ada core c c' dex mkt a e runs fed step is same
+  obtain ⟨reachedCore, auth, -⟩ := core_runs_price fed.programs.2.1 (core_view step) fed.market is same
+  obtain ⟨reachedAda, here, settings⟩ := adapter_stays fed.programs.1 fed.adapter step
+  have field {α : Type} (f : Percolator.Oracle.Rec.Adapter → α)
+      (kept : ∀ x, f (AdapterHistory.settings x) = f x) : f (adapterAt c' a) = f (adapterAt c a) := by
+    rw [← kept (adapterAt c' a), settings, kept]
+  have p := field (·.percProg) (fun _ => rfl)
+  have m := field (·.market) (fun _ => rfl)
+  have x := field (·.dex) (fun _ => rfl)
+  have i := field (·.marketId) (fun _ => rfl)
+  have b := field (·.pdaBump) (fun _ => rfl)
+  refine ⟨⟨reachedAda, reachedCore, fed.programs.2.2⟩, is, here, ?_, ?_, ?_, ?_⟩
+  · rw [p, m, x, i, same]
+    exact fed.names
+  · rw [b, auth]
+    exact fed.key
+  · rw [auth]
+    exact fed.alone
+  · rw [auth]
+    exact fed.own
+
+#print axioms thePriceIsTheFeeds
+#print axioms itStaysFed
+
+end Percolator.Oracles.Proofs.PriceFromTheFeed
