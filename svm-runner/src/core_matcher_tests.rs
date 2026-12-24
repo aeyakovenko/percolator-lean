@@ -329,6 +329,26 @@ fn out_through_a_resting_order() {
     assert_eq!(w.all_withdraw([&ann, &book.owner]), [20 * U, 55 * U]);
 }
 
+/// A price that is too old gets no quote from the book, however plain the order.
+#[test]
+fn no_resting_order_at_an_old_price() {
+    let mut w = World::new();
+    let btc = w.market();
+    let program = Address::new_unique();
+    w.svm.add_program(program, &elf("limit_book.so")).unwrap();
+    let book = limit_book(&mut w, program, 50 * U);
+    let ann = w.owner(25 * U);
+    w.trade(btc, &ann, &book.owner, U).unwrap();
+    rest(&mut w, &book, btc, true, U, PRICE);
+    let ix = fill_ix(&w, &book, &ann, &[sell(btc, U)]);
+    w.wait(MAX_STALENESS + 1);
+    let error = w.send(ix.clone(), &[&ann.kp]).unwrap_err();
+    assert!(error.contains("Custom(301)"), "{error}");
+    w.prices(&[(btc, PRICE)]);
+    w.send(ix, &[&ann.kp]).unwrap();
+    w.check();
+}
+
 /// Lena's order rests while the price falls in another market. It is not filled as long as that loss is hidden, nor if
 /// what stays lacks its maintenance margin. An order that closes enough is filled.
 #[test]

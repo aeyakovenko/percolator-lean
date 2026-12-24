@@ -58,7 +58,7 @@ def Shrinks (s s' : Orders) : Prop := ∀ n,
   (s' n).kind = (s n).kind ∧ (s' n).buys = (s n).buys ∧ (s' n).market = (s n).market ∧ (s' n).limit = (s n).limit ∧
   (s' n).expiry = (s n).expiry ∧ (s' n).param = (s n).param ∧ (s' n).trigger = (s n).trigger ∧
   (s' n).remaining ≤ (s n).remaining ∧ ((s' n).active ≠ 0 → (s n).active ≠ 0) ∧
-  (s' n).flags &&& 0x1F = (s n).flags &&& 0x1F ∧ ((s n).flags &&& FIRED ≠ 0 → (s' n).flags &&& FIRED ≠ 0)
+  (s' n).flags &&& 0x0F = (s n).flags &&& 0x0F ∧ ((s n).flags &&& FIRED ≠ 0 → (s' n).flags &&& FIRED ≠ 0)
 
 theorem Shrinks.refl (s : Orders) : Shrinks s s := fun _ =>
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, UInt64.le_refl _, id, rfl, id⟩
@@ -79,8 +79,8 @@ theorem min_le_right' (q r : UInt64) : min q r ≤ r := by
   · assumption
   · exact UInt64.le_refl _
 
-theorem fired_low (f : UInt8) : (f ||| FIRED) &&& 0x1F = f &&& 0x1F ∧ (f ||| FIRED) &&& FIRED ≠ 0 := by
-  have all : ∀ n < 256, (UInt8.ofNat n ||| FIRED) &&& 0x1F = UInt8.ofNat n &&& 0x1F ∧
+theorem fired_low (f : UInt8) : (f ||| FIRED) &&& 0x0F = f &&& 0x0F ∧ (f ||| FIRED) &&& FIRED ≠ 0 := by
+  have all : ∀ n < 256, (UInt8.ofNat n ||| FIRED) &&& 0x0F = UInt8.ofNat n &&& 0x0F ∧
       (UInt8.ofNat n ||| FIRED) &&& FIRED ≠ 0 := by decide +kernel
   have := all f.toNat f.toNat_lt
   rwa [UInt8.ofNat_toNat] at this
@@ -90,7 +90,7 @@ def Smaller (o o' : Order) : Prop :=
   o'.kind = o.kind ∧ o'.buys = o.buys ∧ o'.market = o.market ∧ o'.limit = o.limit ∧
   o'.expiry = o.expiry ∧ o'.param = o.param ∧ o'.trigger = o.trigger ∧
   o'.remaining ≤ o.remaining ∧ (o'.active ≠ 0 → o.active ≠ 0) ∧
-  o'.flags &&& 0x1F = o.flags &&& 0x1F ∧ (o.flags &&& FIRED ≠ 0 → o'.flags &&& FIRED ≠ 0)
+  o'.flags &&& 0x0F = o.flags &&& 0x0F ∧ (o.flags &&& FIRED ≠ 0 → o'.flags &&& FIRED ≠ 0)
 
 theorem shrinks_set (s : Orders) (k : Nat) (o : Order) (small : Smaller (s k) o) : Shrinks s (Audit.set s k o) := by
   intro n

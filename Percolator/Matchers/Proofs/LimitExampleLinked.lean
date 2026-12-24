@@ -208,7 +208,7 @@ theorem linkedAndFired : ∃ c : Chain, Reached entry dep c ∧ IsBook (c.acctOr
   have can : CanAnswer quoteCall.c.slot { stopOrder with link := 1 } (MatcherRequest.row quoteData 0) 990000 := by
     unfold CanAnswer
     refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, Or.inl (by decide +kernel),
-      by decide +kernel, fun h => absurd (by decide +kernel) h, fun h => absurd (by decide +kernel) h,
+      by decide +kernel, fun h => absurd (by decide +kernel) h, by decide +kernel,
       fun h => absurd (by decide +kernel) h, ?_, by decide +kernel, by decide +kernel, by decide +kernel,
       fun h => absurd (by decide +kernel) h, fun h => absurd h (by decide +kernel)⟩
     unfold Price
@@ -337,7 +337,7 @@ theorem marketOrder : ∃ (r : Order) (a : MatcherRow) (p : Nat),
   refine ⟨stopOrder, MatcherRequest.row quoteData 0, 990000, by decide +kernel, ?_, by decide +kernel⟩
   unfold CanAnswer
   refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, Or.inl (by decide +kernel),
-    by decide +kernel, fun h => absurd (by decide +kernel) h, fun h => absurd (by decide +kernel) h,
+    by decide +kernel, fun h => absurd (by decide +kernel) h, by decide +kernel,
     fun h => absurd (by decide +kernel) h, ?_, by decide +kernel, by decide +kernel, by decide +kernel,
     fun h => absurd (by decide +kernel) h, fun h => absurd h (by decide +kernel)⟩
   unfold Price

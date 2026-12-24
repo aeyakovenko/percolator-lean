@@ -29,7 +29,7 @@ def openQ (now : UInt64) (r : Order) (a : MatcherRow) : Bool :=
   (r.buys != 0) != (a.takerBuys != 0) &&
   ((r.flags &&& REDUCE_ONLY) == 0 ||
     (a.makerSide == (if r.buys != 0 then SIDE_SHORT else SIDE_LONG))) &&
-  ((r.flags &&& NOT_IN_RAMP) == 0 || (a.oldPrice == 0 && a.cut == 0)) &&
+  a.oldPrice == 0 &&
   ((r.flags &&& POST_ONLY) == 0 ||
     (r.limit != 0 && (if r.buys != 0 then r.limit <= a.mark else a.mark <= r.limit)))
 

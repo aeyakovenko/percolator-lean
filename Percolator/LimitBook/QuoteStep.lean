@@ -83,9 +83,7 @@ open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.PassedWalk Percolator
   if (flags &&& REDUCE_ONLY) != 0 then
     let side ← loadU8 item MatcherAt.makerSide
     if side != (if buys then SIDE_SHORT else SIDE_LONG) then return 0
-  if (flags &&& NOT_IN_RAMP) != 0 then
-    if (← loadU8 item MatcherAt.oldPrice) != 0 then return 0
-    if (← loadU8 item MatcherAt.cut) != 0 then return 0
+  if (← loadU8 item MatcherAt.oldPrice) != 0 then return 0
   let mark ← loadU64 item MatcherAt.mark
   let limit ← loadU64 ord 16
   if (flags &&& POST_ONLY) != 0 then

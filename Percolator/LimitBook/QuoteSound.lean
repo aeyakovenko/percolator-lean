@@ -20,7 +20,7 @@ theorem openQ_iff (now : UInt64) (r : Order) (a : MatcherRow) : openQ now r a = 
     r.active ≠ 0 ∧ r.market = a.marketId ∧ r.remaining ≠ 0 ∧ (r.expiry = 0 ∨ now ≤ r.expiry) ∧
     (r.buys ≠ 0) ≠ (a.takerBuys ≠ 0) ∧
     (r.flags &&& REDUCE_ONLY ≠ 0 → a.makerSide = (if r.buys ≠ 0 then SIDE_SHORT else SIDE_LONG)) ∧
-    (r.flags &&& NOT_IN_RAMP ≠ 0 → a.oldPrice = 0 ∧ a.cut = 0) ∧
+    a.oldPrice = 0 ∧
     (r.flags &&& POST_ONLY ≠ 0 → r.limit ≠ 0 ∧ (if r.buys ≠ 0 then r.limit ≤ a.mark else a.mark ≤ r.limit)) := by
   have only : ∀ (flag : UInt8) (b : Bool) (P : Prop), (b = true ↔ P) →
       (((flag == 0) || b) = true ↔ (flag ≠ 0 → P)) := by
@@ -39,10 +39,8 @@ theorem openQ_iff (now : UInt64) (r : Order) (a : MatcherRow) : openQ now r a = 
     rw [Bool.and_eq_true, bne_iff_ne]
     refine and_congr Iff.rfl ?_
     by_cases buys : r.buys = 0 <;> simp [buys, bne_iff_ne]
-  have normal : (a.oldPrice == 0 && a.cut == 0) = true ↔ a.oldPrice = 0 ∧ a.cut = 0 := by
-    rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq]
   unfold openQ
-  simp only [Bool.and_eq_true, side_iff, only _ _ _ held, only _ _ _ normal, only _ _ _ post, and_assoc]
+  simp only [Bool.and_eq_true, side_iff, only _ _ _ held, only _ _ _ post, and_assoc]
   simp only [bne_iff_ne, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq]
 
 /-- What `capQ` caps the order's amount to. -/

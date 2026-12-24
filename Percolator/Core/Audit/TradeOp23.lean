@@ -20,7 +20,8 @@ names its price, and Core refuses what is worse than the limit (`Asked`). All ma
 WARNING: a matcher may fill each market anywhere from 1 unit to your quantity, so a ratio between markets is not
 protected.
 WARNING, for makers: your matcher can trade you into anything that 1 and 4 allow, and at any price when both only
-close (after a long silence the mark lags, and that is then how anybody gets out). Whoever controls the matcher program
+close (after a long silence the mark lags, and that is then how anybody gets out; a matcher that should not trade at an
+old price must read `oldPrice`). Whoever controls the matcher program
 controls your portfolio's free money. A matcher that writes the number but not every quote leaves old quotes standing,
 and the program cannot tell; they are still bound by 1, 4 and the taker's limits.
 -/

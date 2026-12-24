@@ -287,7 +287,7 @@ theorem someQuote : Audit.SomeQuote := by
       (MatcherRequest.row quoteData 0) 1000000 := by
     unfold CanAnswer
     refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, Or.inl (by decide +kernel),
-      by decide +kernel, fun h => absurd (by decide +kernel) h, fun h => absurd (by decide +kernel) h,
+      by decide +kernel, fun h => absurd (by decide +kernel) h, by decide +kernel,
       fun h => absurd (by decide +kernel) h, ?_, by decide +kernel, by decide +kernel, by decide +kernel,
       fun h => absurd (by decide +kernel) h, fun h => absurd h (by decide +kernel)⟩
     unfold Price

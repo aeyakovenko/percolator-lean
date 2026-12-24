@@ -39,6 +39,9 @@ Spoken of `Percolator.LimitBook.entry`, the program's six operations.
 11. A book cannot be paused: nobody can stop quotes of a book, the owner stops an order by cancelling it.
 12. An order marked "only reduce" trades only against the owner's position in that market, and at most as much.
     WARNING: the position is what Core writes in the request. The book cannot check it.
+13. No order is quoted when Core's request says that the price is old or the market winds down (`oldPrice`).
+    A side that a liquidation has cut does not stop a quote: there a fill is at most one smallest unit off
+    (Core's `Trade` page, sentence 2).
 
 Limits of the statements:
 - In a history (`Reached`, `HistoryPath`) the data of the instructions account may change to anything between two
@@ -140,7 +143,7 @@ def GoodLink (s : Orders) (r : Request) : Prop :=
     ((s r.link.toNat).link = NONE ∨ (s r.link.toNat).link.toNat = r.slot.toNat)
 
 def Place.order (r : Request) : Order :=
-  { empty with active := 1, kind := r.kind, buys := if r.buys ≠ 0 then 1 else 0, flags := r.flags &&& 0x1F,
+  { empty with active := 1, kind := r.kind, buys := if r.buys ≠ 0 then 1 else 0, flags := r.flags &&& 0x0F,
                link := r.link, market := r.market, limit := r.limit, trigger := r.trigger, remaining := r.qty,
                expiry := r.expiry, param := r.param }
 
@@ -318,7 +321,7 @@ def NeverGrows : Prop := ∀ (dep : Deployment) (c c' : Chain) (k : Pubkey) hist
   let r' := (view (c'.acctOrEmpty k).data).order i
   r'.remaining ≤ r.remaining ∧ (r'.active ≠ 0 → r.active ≠ 0) ∧ r'.kind = r.kind ∧ r'.buys = r.buys ∧
   r'.market = r.market ∧ r'.limit = r.limit ∧ r'.expiry = r.expiry ∧ r'.param = r.param ∧
-  r'.flags &&& 0x1F = r.flags &&& 0x1F ∧ (r.flags &&& FIRED ≠ 0 → r'.flags &&& FIRED ≠ 0) ∧
+  r'.flags &&& 0x0F = r.flags &&& 0x0F ∧ (r.flags &&& FIRED ≠ 0 → r'.flags &&& FIRED ≠ 0) ∧
   -- only a trailing order's watermark moves, and only towards a better price
   (if r.kind = TRAILING then (if r.buys ≠ 0 then r'.trigger ≤ r.trigger else r.trigger ≤ r'.trigger)
     else r'.trigger = r.trigger)

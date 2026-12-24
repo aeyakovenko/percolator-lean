@@ -23,7 +23,6 @@ def rowAt (ix : ByteArray) (at_ : UInt64) : MatcherRow :=
 structure Loads (s : SvmState) (item : Ptr) (row : MatcherRow) : Prop where
   takerBuys : loadU8 item MatcherAt.takerBuys s = .ok row.takerBuys s
   oldPrice : loadU8 item MatcherAt.oldPrice s = .ok row.oldPrice s
-  cut : loadU8 item MatcherAt.cut s = .ok row.cut s
   makerSide : loadU8 item MatcherAt.makerSide s = .ok row.makerSide s
   marketId : loadU64 item MatcherAt.marketId s = .ok row.marketId s
   qty : loadU64 item MatcherAt.qty s = .ok row.qty s
@@ -40,7 +39,7 @@ theorem loads {s : SvmState} {ix : Ptr} {data : ByteArray} (q : Held s ix data) 
   have byte : ∀ k : UInt64, k.toNat < 48 → (at_ + k).toNat < data.size := fun k h => by
     rw [u64_add_toNat_noWrap (by omega)]
     omega
-  exact ⟨q.load8 _ _ (byte _ (by decide)), q.load8 _ _ (byte _ (by decide)), q.load8 _ _ (byte _ (by decide)),
+  exact ⟨q.load8 _ _ (byte _ (by decide)), q.load8 _ _ (byte _ (by decide)),
     q.load8 _ _ (byte _ (by decide)), q.load64 _ _ (word _ (by decide)), q.load64 _ _ (word _ (by decide)),
     q.load64 _ _ (word _ (by decide)), q.load64 _ _ (word _ (by decide)), q.load64 _ _ (word _ (by decide))⟩
 
@@ -239,22 +238,13 @@ theorem gate_eval (m : Held s d book) (size : book.size = 896) (now i : UInt64) 
     · simp only [Bool.not_false, ↓reduceIte, SolanaM.bind, w.makerSide, Bool.false_or]
       cases (row.makerSide == if (!(r.buys == 0)) = true then SIDE_SHORT else SIDE_LONG) <;> rfl
     · rfl
-  have ramp : ∀ next : SolanaM UInt64,
-      (if (!(r.flags &&& NOT_IN_RAMP == 0)) = true then
-          SolanaM.bind (loadU8 item MatcherAt.oldPrice) fun old =>
-            if (!(old == 0)) = true then SolanaM.pure 0
-            else SolanaM.bind (loadU8 item MatcherAt.cut) fun cut =>
-              if (!(cut == 0)) = true then SolanaM.pure 0 else next
-        else next) s =
-      if (r.flags &&& NOT_IN_RAMP == 0 || row.oldPrice == 0 && row.cut == 0) = true then next s else .ok 0 s := by
+  have young : ∀ next : SolanaM UInt64,
+      (SolanaM.bind (loadU8 item MatcherAt.oldPrice) fun old =>
+        if (!(old == 0)) = true then SolanaM.pure 0 else next) s =
+      if (row.oldPrice == 0) = true then next s else .ok 0 s := by
     intro next
-    cases (r.flags &&& NOT_IN_RAMP == 0)
-    · simp only [Bool.not_false, ↓reduceIte, SolanaM.bind, w.oldPrice, Bool.false_or]
-      cases (row.oldPrice == 0)
-      · rfl
-      · simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, w.cut, Bool.true_and]
-        cases (row.cut == 0) <;> rfl
-    · rfl
+    simp only [SolanaM.bind, w.oldPrice]
+    cases (row.oldPrice == 0) <;> rfl
   refine (side _).trans ?_
   by_cases c6 : (r.flags &&& REDUCE_ONLY == 0 ||
       row.makerSide == if (!(r.buys == 0)) = true then SIDE_SHORT else SIDE_LONG) = true
@@ -267,8 +257,8 @@ theorem gate_eval (m : Held s d book) (size : book.size = 896) (now i : UInt64) 
     rw [closed]
     rfl
   rw [ite_eq_left c6]
-  refine (ramp _).trans ?_
-  by_cases c7 : (r.flags &&& NOT_IN_RAMP == 0 || row.oldPrice == 0 && row.cut == 0) = true
+  refine (young _).trans ?_
+  by_cases c7 : (row.oldPrice == 0) = true
   case neg =>
     rw [ite_eq_right c7]
     rw [Bool.not_eq_true] at c7

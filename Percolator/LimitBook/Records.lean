@@ -70,9 +70,8 @@ def POST_ONLY : UInt8 := 1
 def ALL_OR_NOTHING : UInt8 := 2
 def REDUCE_ONLY : UInt8 := 4
 def BETTER_PRICE : UInt8 := 8
-def NOT_IN_RAMP : UInt8 := 16
 /-- Set by the program after the first fill of a stop, take-profit or trailing order. -/
-def FIRED : UInt8 := 32
+def FIRED : UInt8 := 16
 
 /-- No order of the book can answer an offer. -/
 def noMatchingOrder : UInt64 := 301

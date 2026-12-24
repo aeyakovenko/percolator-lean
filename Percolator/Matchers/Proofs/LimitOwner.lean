@@ -47,13 +47,13 @@ theorem ownerStays : Audit.OwnerStays := by
 def Grows (r r' : Order) : Prop :=
   r'.remaining ≤ r.remaining ∧ (r'.active ≠ 0 → r.active ≠ 0) ∧ r'.kind = r.kind ∧ r'.buys = r.buys ∧
   r'.market = r.market ∧ r'.limit = r.limit ∧ r'.expiry = r.expiry ∧ r'.param = r.param ∧
-  r'.flags &&& 0x1F = r.flags &&& 0x1F ∧ (r.flags &&& FIRED ≠ 0 → r'.flags &&& FIRED ≠ 0) ∧
+  r'.flags &&& 0x0F = r.flags &&& 0x0F ∧ (r.flags &&& FIRED ≠ 0 → r'.flags &&& FIRED ≠ 0) ∧
   (if r.kind = TRAILING then (if r.buys ≠ 0 then r'.trigger ≤ r.trigger else r.trigger ≤ r'.trigger)
     else r'.trigger = r.trigger)
 
 theorem Grows.same_trigger {r r' : Order} (rem : r'.remaining ≤ r.remaining) (act : r'.active ≠ 0 → r.active ≠ 0)
     (kind : r'.kind = r.kind) (buys : r'.buys = r.buys) (market : r'.market = r.market) (limit : r'.limit = r.limit)
-    (expiry : r'.expiry = r.expiry) (param : r'.param = r.param) (low : r'.flags &&& 0x1F = r.flags &&& 0x1F)
+    (expiry : r'.expiry = r.expiry) (param : r'.param = r.param) (low : r'.flags &&& 0x0F = r.flags &&& 0x0F)
     (fired : r.flags &&& FIRED ≠ 0 → r'.flags &&& FIRED ≠ 0) (trigger : r'.trigger = r.trigger) : Grows r r' := by
   refine ⟨rem, act, kind, buys, market, limit, expiry, param, low, fired, ?_⟩
   split

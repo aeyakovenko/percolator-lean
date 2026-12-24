@@ -103,8 +103,7 @@ def CanAnswer (now : UInt64) (r : Order) (a : MatcherRow) (p : Nat) : Prop :=
   r.active ≠ 0 ∧ r.market = a.marketId ∧ r.remaining ≠ 0 ∧ (r.expiry = 0 ∨ now ≤ r.expiry) ∧
   (r.buys ≠ 0) ≠ (a.takerBuys ≠ 0) ∧
   (r.flags &&& REDUCE_ONLY ≠ 0 → Closes r a) ∧
-  -- "only normal": not at an old price and not after a liquidation cut a side
-  (r.flags &&& NOT_IN_RAMP ≠ 0 → a.oldPrice = 0 ∧ a.cut = 0) ∧
+  a.oldPrice = 0 ∧
   (r.flags &&& POST_ONLY ≠ 0 → r.limit ≠ 0 ∧ (if r.buys ≠ 0 then r.limit ≤ a.mark else a.mark ≤ r.limit)) ∧
   Price now r a.mark a.bandBps p ∧ 0 < p ∧ p ≤ MAX_PRICE.toNat ∧
   (p - a.mark.toNat) + (a.mark.toNat - p) ≤ bps a.mark a.bandBps ∧
