@@ -37,7 +37,8 @@ open Forfeit LeanSVM.Verify.Query in
   let money ← branch ((← same (.owner mkt) (Pool.q.percolatorProg pool)) && (← size mkt) >= Percolator.Rec.Market.size)
     (do
       branch ((← tag mkt 0) == Percolator.Rec.Market.marker &&
-          (← Percolator.Rec.Market.q.marketId mkt) == (← Pool.q.marketId pool))
+          (← Percolator.Rec.Market.q.marketId mkt) == (← Pool.q.marketId pool) &&
+          (← same (Percolator.Rec.Market.q.dex mkt) (Pool.q.dex pool)))
         (branch (kind == 0)
           (do satAdd (← Percolator.Rec.Market.q.insurance mkt) (← Percolator.Rec.Market.q.insFronted mkt))
           (Percolator.Rec.Market.q.buffer mkt))

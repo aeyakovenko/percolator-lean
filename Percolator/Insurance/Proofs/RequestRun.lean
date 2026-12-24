@@ -60,6 +60,7 @@ structure ReadOk (x : Query.Inputs (Fin 4)) (a : RequestRead) : Prop where
   market : (poolOf x).market = x.key 3
   core : (x.acct 3).owner = (poolOf x).percolatorProg
   id : (marketOf x).marketId = (poolOf x).marketId
+  dex : (marketOf x).dex = (poolOf x).dex
   delay : 0 < (poolOf x).withdrawDelaySlots
   pending : (receiptOf x).pendingWithdrawShares = 0
   positive : 0 < byteArrayReadU64 x.ix 1
@@ -71,13 +72,15 @@ structure ReadOk (x : Query.Inputs (Fin 4)) (a : RequestRead) : Prop where
 theorem read_iff : requestRead.eval x = .ok a ↔ ReadOk x a := by
   svm_query_ok [requestRead, Rec.Pool.q.withdrawDelaySlots, Rec.Pool.q.marketId, Rec.Pool.q.poolKind,
     Rec.Pool.q.totalShares, Rec.Receipt.q.pendingWithdrawShares, Rec.Receipt.q.shares, Percolator.Rec.Market.q.marketId,
-    Percolator.Rec.Market.q.insurance, Percolator.Rec.Market.q.insFronted, Percolator.Rec.Market.q.buffer]
+    Percolator.Rec.Market.q.insurance, Percolator.Rec.Market.q.insFronted, Percolator.Rec.Market.q.buffer,
+    Rec.Pool.q.dex, Percolator.Rec.Market.q.dex]
   constructor
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl⟩
-    exact ⟨of_decide_eq_true h1, of_decide_eq_true h2, (of_decide_eq_true h3).symm, of_decide_eq_true h4, h5, h6, h7,
-      h8, h9, rfl⟩
-  · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl⟩
-    exact ⟨decide_eq_true h1, decide_eq_true h2, decide_eq_true h3.symm, decide_eq_true h4, h5, h6, h7, h8, h9, rfl⟩
+  · rintro ⟨h1, h2, h3, h4, h5, hd, h6, h7, h8, h9, rfl⟩
+    exact ⟨of_decide_eq_true h1, of_decide_eq_true h2, (of_decide_eq_true h3).symm, of_decide_eq_true h4, h5,
+      of_decide_eq_true hd, h6, h7, h8, h9, rfl⟩
+  · rintro ⟨h1, h2, h3, h4, h5, hd, h6, h7, h8, h9, rfl⟩
+    exact ⟨decide_eq_true h1, decide_eq_true h2, decide_eq_true h3.symm, decide_eq_true h4, h5, decide_eq_true hd,
+      h6, h7, h8, h9, rfl⟩
 
 /-- The pool's money as `requestPlan` adds it up. -/
 def moneyOf (a : RequestRead) : Nat := if a.kind = 0 then

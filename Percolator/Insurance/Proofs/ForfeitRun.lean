@@ -33,7 +33,8 @@ abbrev marketOf (x : Query.Inputs (Fin 4)) : Percolator.Rec.Market := Percolator
 /-- The market is there, and it is the one that the pool was made for. -/
 def Alive (x : Query.Inputs (Fin 4)) : Prop :=
   ((x.acct 3).owner = (poolOf x).percolatorProg ∧ Percolator.Rec.Market.size ≤ UInt64.ofNat (x.acct 3).data.size) ∧
-    byteArrayReadU32 (x.acct 3).data 0 = Percolator.Rec.Market.marker ∧ (marketOf x).marketId = (poolOf x).marketId
+    (byteArrayReadU32 (x.acct 3).data 0 = Percolator.Rec.Market.marker ∧ (marketOf x).marketId = (poolOf x).marketId) ∧
+      (marketOf x).dex = (poolOf x).dex
 
 instance (x : Query.Inputs (Fin 4)) : Decidable (Alive x) := by
   unfold Alive
@@ -60,7 +61,7 @@ abbrev moneyRead (x : Query.Inputs (Fin 4)) : Except UInt64 UInt64 :=
       decide (UInt64.ofNat (x.acct 3).data.size ≥ Percolator.Rec.Market.size)) = true
   then
     if (byteArrayReadU32 (x.acct 3).data 0 == Percolator.Rec.Market.marker && (marketOf x).marketId ==
-        (poolOf x).marketId) = true
+        (poolOf x).marketId && decide ((marketOf x).dex = (poolOf x).dex)) = true
     then
       if (poolOf x).poolKind = 0
       then .ok (if (marketOf x).insurance.toNat + (marketOf x).insFronted.toNat < 2 ^ 64
@@ -74,10 +75,10 @@ theorem money_eq (x : Query.Inputs (Fin 4)) : moneyRead x = .ok (moneyOf x) := b
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, ge_iff_le]
   by_cases there : (x.acct 3).owner = (poolOf x).percolatorProg ∧
       Percolator.Rec.Market.size ≤ UInt64.ofNat (x.acct 3).data.size
-  · by_cases same : byteArrayReadU32 (x.acct 3).data 0 = Percolator.Rec.Market.marker ∧
-        (marketOf x).marketId = (poolOf x).marketId
+  · by_cases same : (byteArrayReadU32 (x.acct 3).data 0 = Percolator.Rec.Market.marker ∧
+        (marketOf x).marketId = (poolOf x).marketId) ∧ (marketOf x).dex = (poolOf x).dex
     · have both := And.intro there same
-      rw [ite_eq_left there, ite_eq_left same, ite_eq_left (c := (_ ∧ _) ∧ _ ∧ _) both]
+      rw [ite_eq_left there, ite_eq_left same, ite_eq_left (c := (_ ∧ _) ∧ (_ ∧ _) ∧ _) both]
       by_cases kind : (poolOf x).poolKind = 0
       · rw [ite_eq_left kind, ite_eq_left kind]
       · rw [ite_eq_right kind, ite_eq_right kind]
@@ -87,7 +88,8 @@ theorem money_eq (x : Query.Inputs (Fin 4)) : moneyRead x = .ok (moneyOf x) := b
 theorem read_iff : forfeitRead.eval x = .ok a ↔ ReadOk x a := by
   svm_query_ok [forfeitRead, Query.branch, Rec.Pool.q.marketId, Rec.Pool.q.poolKind, Rec.Pool.q.totalShares,
     Rec.Receipt.q.shares, Percolator.Rec.Market.q.marketId,
-    Percolator.Rec.Market.q.insurance, Percolator.Rec.Market.q.insFronted, Percolator.Rec.Market.q.buffer]
+    Percolator.Rec.Market.q.insurance, Percolator.Rec.Market.q.insFronted, Percolator.Rec.Market.q.buffer,
+    Rec.Pool.q.dex, Percolator.Rec.Market.q.dex]
   constructor
   · rintro ⟨h1, h2, h3, h4, h5, cash, h6, rfl⟩
     refine ⟨of_decide_eq_true h1, of_decide_eq_true h2, (of_decide_eq_true h3).symm, h4, h5, ?_⟩

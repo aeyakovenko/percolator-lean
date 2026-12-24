@@ -135,7 +135,7 @@ theorem coreRan {kind : PoolKind} (d : Audit.Withdraw kind) (ok : d.ok) (deploye
           Same (d.committed.acctOrEmpty k) (after.acctOrEmpty k)) := by
   obtain ⟨may, _⟩ := did d ok
   obtain ⟨count, distinct, _, v, new, read, computed⟩ := ((allowed_iff d).mpr may).1
-  obtain rfl : view d = v := ((reads_iff d v).mp read).2.2.2.2.2.2.2.2.2.2
+  obtain rfl : view d = v := ((reads_iff d v).mp read).2.2.2.2.2.2.2.2.2.2.2
   obtain rfl : outOf (view d) = new := ((compute_iff kind d.c.slot _ _ new).mp computed).2
   have all := Handler.accepted_signed_all (withdraw kind) (call := withdrawCpi kind) (safe kind _) (bounded kind _)
     (sized kind) rfl d.fits (linkedRun d ok) d.enough read computed rfl deployed.1 (room := room kind)

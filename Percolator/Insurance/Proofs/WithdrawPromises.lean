@@ -53,16 +53,16 @@ theorem allowed_iff : (d.Meets (handler kind d.c.slot) ∧ (withdrawGate kind).m
   · rintro ⟨⟨count, distinct, sat, v, new, read, computed⟩, gate, long⟩
     obtain ⟨⟨poolW, pool⟩, ⟨receiptW, receipt⟩, signed, ⟨mktW, live, mine, size, mark⟩, destW, vaultW⟩ :=
       (specs_iff d).mp sat
-    obtain ⟨other, kinds, dex, market, mint, core, id, ofPool, owner, token, rfl⟩ := (reads_iff d v).mp read
+    obtain ⟨other, kinds, dex, market, mint, core, id, idDex, ofPool, owner, token, rfl⟩ := (reads_iff d v).mp read
     obtain ⟨due, least, enough⟩ := (fine_iff d).mp ((compute_iff kind d.c.slot _ _ new).mp computed).1
     exact ⟨⟨count, long, distinct, signed, receipt, ofPool, owner, pool, market, dex, mint, core, other, kinds,
       (gate_iff d pool.2.1 market).mp gate, ⟨poolW, receiptW, mktW, destW, vaultW⟩, token⟩,
-      ⟨live, mine.trans core.symm, size, mark, id.symm⟩, due, least, enough⟩
+      ⟨live, mine.trans core.symm, size, mark, id.symm, idDex⟩, due, least, enough⟩
   · rintro ⟨⟨count, long, distinct, signed, receipt, ofPool, owner, pool, market, dex, mint, core, other, kinds, gate,
-      ⟨poolW, receiptW, mktW, destW, vaultW⟩, token⟩, ⟨live, mine, size, mark, id⟩, due, least, enough⟩
+      ⟨poolW, receiptW, mktW, destW, vaultW⟩, token⟩, ⟨live, mine, size, mark, id, idDex⟩, due, least, enough⟩
     exact ⟨⟨count, distinct, (specs_iff d).mpr ⟨⟨poolW, pool⟩, ⟨receiptW, receipt⟩, signed,
       ⟨mktW, live, mine.trans core, size, mark⟩, destW, vaultW⟩, view d, outOf (view d),
-      (reads_iff d _).mpr ⟨other, kinds, dex, market, mint, core, id.symm, ofPool, owner, token, rfl⟩,
+      (reads_iff d _).mpr ⟨other, kinds, dex, market, mint, core, id.symm, idDex, ofPool, owner, token, rfl⟩,
       (compute_iff kind d.c.slot _ _ _).mpr ⟨(fine_iff d).mpr ⟨due, least, enough⟩, rfl⟩⟩,
       (gate_iff d pool.2.1 market).mpr gate, long⟩
 
@@ -81,7 +81,7 @@ theorem did (ok : d.ok) : d.Allowed ∧ d.CallMade (handler kind d.c.slot) (with
   refine ⟨may, ?_⟩
   obtain ⟨_, _, _, v, new, read, computed⟩ := met
   have is := (reads_iff d v).mp read
-  obtain rfl : view d = v := is.2.2.2.2.2.2.2.2.2.2
+  obtain rfl : view d = v := is.2.2.2.2.2.2.2.2.2.2.2
   obtain rfl : outOf (view d) = new := ((compute_iff kind d.c.slot _ _ new).mp computed).2
   exact (made _ _ read computed).1
 
@@ -109,7 +109,7 @@ theorem works_when (may : d.Allowed) (plain : ∀ a ∈ [d.mkt.old, d.dest.old, 
     (by dsl_each decide) long met ?_ gate ?_ (room := room kind) (inside := ?_)
   · exact ⟨⟨trivial, trivial, inPool 8 8 (by decide), inPool 152 8 (by decide), inPool 4 1 (by decide)⟩, trivial⟩
   · intro v new read computed _
-    obtain rfl : view d = v := ((reads_iff d v).mp read).2.2.2.2.2.2.2.2.2.2
+    obtain rfl : view d = v := ((reads_iff d v).mp read).2.2.2.2.2.2.2.2.2.2.2
     obtain rfl : outOf (view d) = new := ((compute_iff kind d.c.slot _ _ new).mp computed).2
     have target : TargetKey.eval d.inputs (withdrawCpi kind).target = d.core.key := core
     refine ⟨⟨target.symm, ?_, fun e listed writes => ?_, fun e listed signs => ?_⟩, fun c₁ wrote => ?_⟩

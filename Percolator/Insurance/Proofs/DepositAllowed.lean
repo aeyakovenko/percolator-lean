@@ -61,7 +61,7 @@ theorem zeros {a b c d : UInt64} : (a ||| b ||| c ||| d) = 0 ↔ a = 0 ∧ b = 0
 theorem reads_iff (d : Deposit) (v : DepositRead) : (deposit d.c.slot).read.eval d.inputs = .ok v ↔
     d.core.key ≠ d.pid ∧ d.pool.before.percolatorProg = d.core.key ∧ d.pool.before.dex = d.dex.key ∧
       d.pool.before.market = d.mkt.key ∧ d.pool.before.quoteMint = d.mint.key ∧
-      d.mkt.before.marketId = d.pool.before.marketId ∧
+      d.mkt.before.marketId = d.pool.before.marketId ∧ d.mkt.before.dex = d.pool.before.dex ∧
       d.mkt.before.status = STATUS_ACTIVE ∧ d.token.key = poolTokenProg ∧
       (d.pool.before.poolKind = 0 → d.mkt.before.insFronted = 0) ∧
       UInt64.ofNat d.receipt.old.data.size = Receipt.size ∧ (d.FirstUse ∨ d.InUse) ∧
@@ -88,7 +88,7 @@ theorem reads_iff (d : Deposit) (v : DepositRead) : (deposit d.c.slot).read.eval
     Receipt.q.owner, Receipt.eval_q.shares, Receipt.eval_q.minShares, Receipt.eval_q.pendingWithdrawShares,
     Receipt.eval_q.withdrawUnlockSlot, Receipt.eval_q.exitCapPayout,
     Query.branch, Query.arg, keyEqConst, Bool.not_eq_true', decide_eq_false_iff_not, DslPubkeyQuery.readKey,
-    Query.size]
+    Query.size, Pool.q.dex, Percolator.Rec.Market.q.dex]
   by_cases first : byteArrayReadU32 d.receipt.old.data 0 = 0
   · rw [ite_eq_left (show byteArrayReadU32 (d.inputs.acct InsuranceModule.Deposit.receipt).data (UInt64.toNat 0) = 0
       from first)]
@@ -96,7 +96,7 @@ theorem reads_iff (d : Deposit) (v : DepositRead) : (deposit d.c.slot).read.eval
       Receipt.eval_q.exitCapPayout, zeros]
     refine (and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr eq_comm <| and_congr eq_comm <|
       and_congr eq_comm <| and_congr eq_comm <|
-      and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr front <| and_congr Iff.rfl <| and_congr ?_ <|
+      and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr front <| and_congr Iff.rfl <| and_congr ?_ <|
       and_congr Iff.rfl same)
     exact ⟨fun h => .inl ⟨first, signs.mp h.1, h.2⟩, fun h => h.elim
       (fun h => ⟨signs.mpr h.2.1, h.2.2⟩) fun h => absurd (h.1.symm.trans first) marks⟩
@@ -105,7 +105,7 @@ theorem reads_iff (d : Deposit) (v : DepositRead) : (deposit d.c.slot).read.eval
     query_ok [Receipt.q.pool, Receipt.q.owner]
     refine (and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr eq_comm <| and_congr eq_comm <|
       and_congr eq_comm <| and_congr eq_comm <|
-      and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr front <| and_congr Iff.rfl <| and_congr ?_ <|
+      and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr front <| and_congr Iff.rfl <| and_congr ?_ <|
       and_congr Iff.rfl same)
     exact ⟨.inr, fun h => h.elim (fun h => absurd h.1 first) id⟩
 

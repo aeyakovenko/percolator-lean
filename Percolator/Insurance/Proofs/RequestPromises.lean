@@ -50,17 +50,17 @@ theorem meets_iff (d : Request) : (9 ≤ d.ix.size ∧ d.Meets (request d.c.slot
   constructor
   · rintro ⟨long, count, distinct, sat, v, b, read, plan⟩
     obtain ⟨pool, ⟨writable, record⟩, signed, size, tag⟩ := specs.mp sat
-    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl⟩ := (reads v).mp read
+    obtain ⟨h1, h2, h3, h4, h5, hd, h6, h7, h8, h9, rfl⟩ := (reads v).mp read
     obtain ⟨some_, limit, positive, unlock⟩ := (plan_iff' d b).mp plan
-    exact ⟨⟨count, long, distinct, signed, writable, record, h1, h2, pool, h3⟩, ⟨h4, size, tag, h5⟩, h8, h9, some_,
+    exact ⟨⟨count, long, distinct, signed, writable, record, h1, h2, pool, h3⟩, ⟨h4, size, tag, h5, hd⟩, h8, h9, some_,
       limit ▸ UInt64.lt_iff_toNat_lt.mp positive, (pos_iff _).mp h6, h7, limit ▸ b.limit.toNat_lt,
       unlock ▸ b.unlock.toNat_lt⟩
-  · rintro ⟨⟨count, long, distinct, signed, writable, record, h1, h2, pool, h3⟩, ⟨h4, size, tag, h5⟩, h8, h9, some_,
+  · rintro ⟨⟨count, long, distinct, signed, writable, record, h1, h2, pool, h3⟩, ⟨h4, size, tag, h5, hd⟩, h8, h9, some_,
       positive, h6, h7, fits, room⟩
     have limit := UInt64.toNat_ofNat_of_lt' fits
     refine ⟨long, count, distinct, specs.mpr ⟨pool, ⟨writable, record⟩, signed, size, tag⟩, view d,
       ⟨UInt64.ofNat d.worth, UInt64.ofNat (d.c.slot.toNat + d.pool.before.withdrawDelaySlots.toNat)⟩,
-      (reads _).mpr ⟨h1, h2, h3, h4, h5, (pos_iff _).mpr h6, h7, h8, h9, rfl⟩, (plan_iff' d _).mpr
+      (reads _).mpr ⟨h1, h2, h3, h4, h5, hd, (pos_iff _).mpr h6, h7, h8, h9, rfl⟩, (plan_iff' d _).mpr
         ⟨some_, limit, UInt64.lt_iff_toNat_lt.mpr ?_, UInt64.toNat_ofNat_of_lt' room⟩⟩
     exact Nat.lt_of_lt_of_eq positive limit.symm
 

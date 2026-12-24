@@ -40,6 +40,7 @@ open Request LeanSVM.Verify.Query in
   check (← same (.account mkt) (Pool.q.market pool)) IErr.mktMismatch
   check (← same (.owner mkt) (Pool.q.percolatorProg pool)) IErr.progMismatch
   check ((← Percolator.Rec.Market.q.marketId mkt) == (← Pool.q.marketId pool)) PErr.marketMismatch
+  check (← same (Percolator.Rec.Market.q.dex mkt) (Pool.q.dex pool)) IErr.dexMismatch
   let delay ← Pool.q.withdrawDelaySlots pool
   check (delay > 0) PErr.invalidParams
   check ((← Receipt.q.pendingWithdrawShares receipt) == 0) IErr.withdrawAlreadyPending

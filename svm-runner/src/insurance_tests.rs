@@ -3,7 +3,7 @@
 use super::*;
 use crate::core_runtime_tests::sol_ix;
 use crate::new_market::{ix_new_market, Terms};
-use crate::world::{elf, number, size, World, PRICE, U};
+use crate::world::{elf, number, size, World, DEPOSIT_BUFFER, PRICE, U};
 
 // Bytes of a pool and of a receipt, and where their numbers are (`Percolator/Insurance/Impl/Records.lean`).
 const POOL_SIZE: usize = 168;
@@ -294,6 +294,25 @@ fn a_pool_that_lost_everything() {
     assert_eq!((p.shares(), p.word(p.pool, POOL_SHARES)), (0, total - all));
     p.done(p.close());
     p.w.check();
+}
+
+/// A new market at the address of the pool's market, on another DEX, has the same number: each DEX counts its own
+/// (percolator-lean#441). It is not the pool's market: no request, and the shares can be given up.
+#[test]
+fn a_market_of_another_dex_is_not_the_pools_market() {
+    let mut p = Pool::new(Kind::Buffer, WAIT);
+    let holder = p.holder.insecure_clone();
+    let id = p.w.of_market(p.mkt, "marketId");
+    p.w.new_dex();
+    let other = p.w.market();
+    p.w.donate(DEPOSIT_BUFFER, other, 50 * U);
+    assert_eq!(p.w.of_market(other, "marketId"), id);
+    // as if the pool's market was closed and this one created at its address
+    let account = p.w.svm.get_account(&other).unwrap();
+    p.w.svm.set_account(p.mkt, account).unwrap();
+    p.refused(p.request(p.shares()), &holder, "Custom(501)", "another DEX");
+    p.done(p.forfeit());
+    p.done(p.close());
 }
 
 /// Anybody can send SOL to the address of a pool before the pool is there. That does not stop it.

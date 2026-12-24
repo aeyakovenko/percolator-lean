@@ -260,12 +260,12 @@ theorem reads_iff {kind : PoolKind} (d : Audit.Withdraw kind) (v : WithdrawV) :
     (withdraw kind d.c.slot).read.eval d.inputs = .ok v ↔ d.core.key ≠ d.pid ∧
       d.pool.before.poolKind = kind.byte ∧ d.pool.before.dex = d.dex.key ∧ d.pool.before.market = d.mkt.key ∧
       d.pool.before.quoteMint = d.mint.key ∧ d.pool.before.percolatorProg = d.core.key ∧
-      d.pool.before.marketId = d.mkt.before.marketId ∧ d.receipt.before.pool = d.pool.key ∧
+      d.pool.before.marketId = d.mkt.before.marketId ∧ d.mkt.before.dex = d.pool.before.dex ∧ d.receipt.before.pool = d.pool.key ∧
       d.receipt.before.owner = d.owner.key ∧ d.token.key = poolTokenProg ∧
       view d = v := by
   simp only [withdraw]
   query_ok [Pool.eval_q.poolKind, Pool.q.dex, Pool.q.market, Pool.q.quoteMint, Pool.q.percolatorProg,
-    Pool.eval_q.marketId, Percolator.Rec.Market.eval_q.marketId, Receipt.q.pool, Receipt.q.owner,
+    Pool.eval_q.marketId, Percolator.Rec.Market.eval_q.marketId, Percolator.Rec.Market.q.dex, Receipt.q.pool, Receipt.q.owner,
     Query.arg, Receipt.eval_q.shares, Pool.eval_q.totalShares, Pool.eval_q.cooldownSlots,
     Pool.eval_q.withdrawDelaySlots, Receipt.eval_q.lastDepositSlot,
     Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawUnlockSlot,

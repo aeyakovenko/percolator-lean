@@ -15,10 +15,10 @@ open LeanSVM LeanSVM.Verify Percolator.InsuranceModule
 open Percolator.InsuranceModule.Rec (Pool Receipt)
 
 /-- The market `m` is the one that the pool `p` was made for: not closed, and not replaced by a new one at the same
-    address. -/
+    address. It has the pool's DEX and number: each DEX counts its own markets. -/
 def IsMarketOf (p : Pool) (m : AttemptAccount Percolator.Rec.Market) : Prop :=
   m.old.owner = p.percolatorProg ∧ Percolator.Rec.Market.size.toNat ≤ m.old.data.size ∧
-  byteArrayReadU32 m.old.data 0 = Percolator.Rec.Market.marker ∧ m.before.marketId = p.marketId
+  byteArrayReadU32 m.old.data 0 = Percolator.Rec.Market.marker ∧ m.before.marketId = p.marketId ∧ m.before.dex = p.dex
 
 /-- The money behind the pool: the market's insurance with the part that is lent out (at most the largest number of 64
     bits), or its buffer. -/

@@ -42,7 +42,8 @@ theorem alive_iff (d : Forfeit) : Alive d.inputs ↔ IsMarketOf d.pool.before d.
   have long : Percolator.Rec.Market.size ≤ UInt64.ofNat d.mkt.old.data.size ↔
       Percolator.Rec.Market.size.toNat ≤ d.mkt.old.data.size := by
     rw [UInt64.le_iff_toNat_le, UInt64.toNat_ofNat', Nat.mod_eq_of_lt (size_small d)]
-  exact ⟨fun ⟨⟨h1, h2⟩, h3, h4⟩ => ⟨h1, long.mp h2, h3, h4⟩, fun ⟨h1, h2, h3, h4⟩ => ⟨⟨h1, long.mpr h2⟩, h3, h4⟩⟩
+  exact ⟨fun ⟨⟨h1, h2⟩, ⟨h3, h4⟩, h5⟩ => ⟨h1, long.mp h2, h3, h4, h5⟩,
+    fun ⟨h1, h2, h3, h4, h5⟩ => ⟨⟨h1, long.mpr h2⟩, ⟨h3, h4⟩, h5⟩⟩
 
 theorem money_is (d : Forfeit) (there : IsMarketOf d.pool.before d.mkt) :
     (moneyOf d.inputs).toNat = moneyBehind d.pool.before d.mkt.before := by

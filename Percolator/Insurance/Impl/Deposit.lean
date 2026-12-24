@@ -49,6 +49,7 @@ open Deposit LeanSVM.Verify.Query in
   check (← same (.account mkt) (Pool.q.market pool)) IErr.mktMismatch
   check (← same (.account mint) (Pool.q.quoteMint pool)) IErr.mintMismatch
   check ((← Pool.q.marketId pool) == (← Percolator.Rec.Market.q.marketId mkt)) PErr.marketMismatch
+  check (← same (Percolator.Rec.Market.q.dex mkt) (Pool.q.dex pool)) IErr.dexMismatch
   check ((← Percolator.Rec.Market.q.status mkt) == STATUS_ACTIVE) PErr.invalidStatus
   check (← keyEqConst (.account token) poolTokenProg) PErr.invalidTokenProg
   let kind ← Pool.q.poolKind pool

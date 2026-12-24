@@ -84,6 +84,7 @@ open Withdraw in
     check (← same (Pool.q.quoteMint pool) (.account mint)) IErr.mintMismatch
     check (← same (Pool.q.percolatorProg pool) (.account core)) IErr.progMismatch
     check ((← Pool.q.marketId pool) == (← Percolator.Rec.Market.q.marketId mkt)) PErr.marketMismatch
+    check (← same (Percolator.Rec.Market.q.dex mkt) (Pool.q.dex pool)) IErr.dexMismatch
     check (← same (Receipt.q.pool receipt) (.account pool)) IErr.poolMismatch
     check (← same (Receipt.q.owner receipt) (.account owner)) PErr.ownerMismatch
     check (← keyEqConst (.account token) poolTokenProg) PErr.invalidTokenProg
