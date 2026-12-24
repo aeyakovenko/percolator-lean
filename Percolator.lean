@@ -324,6 +324,7 @@ import Percolator.Core.Proofs.DeadSideEnds
 import Percolator.Core.Proofs.DeadSide
 import Percolator.Core.Proofs.EverybodyOutOne
 import Percolator.Core.Proofs.EverybodyOut
+import Percolator.Core.Proofs.EverybodyOutDeadMarket
 import Percolator.Core.Proofs.VaultStays
 import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.Price
