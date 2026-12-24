@@ -903,6 +903,7 @@ theorem theClaim (c : Chain) (slot : c.slot = 200) (w : World c 70000000) (cf : 
     (k : ChkOk (c.acctOrEmpty chkKey) 500) (p : PoolOk (c.acctOrEmpty poolKey) 500) :
     ∃ d : Claim, d.c = c ∧ d.pid = pid ∧ d.Allowed ∧ d.ok ∧ d.TokensReady ∧ d.mint.old.lamports ≠ 0 ∧
     d.dest.old.lamports ≠ 0 ∧ 0 < d.payout ∧ d.pool.key = poolKey ∧ d.chk.key = chkKey ∧
+    d.mint.old.executable = false ∧ d.dest.old.executable = false ∧
     EntryStep dep c (.ours d.metas d.sg d.ix d.calls) d.committed := by
   have mint : c.acctOrEmpty mintKey = mintAcct := w.rest _ (by decide)
   have dest : c.acctOrEmpty destKey = destAcct := w.rest _ (by decide)
@@ -967,11 +968,15 @@ theorem theClaim (c : Chain) (slot : c.slot = 200) (w : World c 70000000) (cf : 
     decide +kernel
   have ok : d.ok := claim_works_holds _ (by rw [oldMint]; rfl) (by rw [oldDest]; rfl) allowed ready
   exact ⟨d, rfl, rfl, allowed, ok, ready, by rw [oldMint]; decide, by rw [oldDest]; decide,
-    by rw [payout]; decide, rfl, rfl, stepped d rfl ok⟩
+    by rw [payout]; decide, rfl, rfl, by rw [oldMint]; rfl, by rw [oldDest]; rfl, stepped d rfl ok⟩
 
 /-! ### The history -/
 
-theorem someClaim : SomeClaim := by
+/-- The claim of `SomeClaim`, with mint and destination that are no programs. -/
+theorem claimDue : ∃ (dep : Deployment) (s : Submit) (d : Claim), Later dep s d ∧ s.ok ∧ 0 < s.added ∧
+    s.pool.key = d.pool.key ∧ s.chk.key = d.chk.key ∧ Reached entry dep d.c ∧ d.pid = dep.progId ∧ d.Allowed ∧
+    d.ok ∧ d.TokensReady ∧ d.mint.old.lamports ≠ 0 ∧ d.dest.old.lamports ≠ 0 ∧ 0 < d.payout ∧
+    d.mint.old.executable = false ∧ d.dest.old.executable = false := by
   obtain ⟨c1, _, _, _, _, e1, s1, w1, built, free⟩ := afterInit
   obtain ⟨c2, _, _, _, _, e2, s2, w2, cf2, t2, chk2, pool2, -⟩ :=
     afterAdd c1 s1 w1 built (free _ (by decide))
@@ -979,7 +984,8 @@ theorem someClaim : SomeClaim := by
   obtain ⟨c4, _, _, _, _, e4, s4, w4, cf4, t4, chk4, p4⟩ := afterPool c3 s3 w3 cf3 t3 (pool3.trans (pool2.trans (free _ (by decide))))
   obtain ⟨s, sc, sp, sok, added, spool, schk, -, -, -, -, e5, s5, w5, cf5, k5, p5⟩ :=
     afterSubmit { c4 with slot := 60 } rfl ⟨w4.rent, w4.money, w4.rest⟩ cf4 t4 (chk4 ▸ k3) (chk4 ▸ counted) p4
-  obtain ⟨d, dc, dp, allowed, ok, ready, mintLive, destLive, pays, dpool, dchk, e6⟩ :=
+  obtain ⟨d, dc, dp, allowed, ok, ready, mintLive, destLive, pays, dpool, dchk, mintPlain,
+    destPlain, e6⟩ :=
     theClaim { s.committed with slot := 200 } rfl ⟨w5.rent, w5.money, w5.rest⟩ cf5 k5 p5
   have reachedSubmit : Reached entry dep s.c := by
     rw [sc]
@@ -994,7 +1000,13 @@ theorem someClaim : SomeClaim := by
       .entry assigned (.entry e1 (.entry e2 (.entry e3 (.entry e4
         (later _ 60 (by rw [s4]; decide) (.entry e5 (later _ 200 (by rw [s5]; decide) (.nil _))))))))⟩
   refine ⟨dep, s, d, ⟨reachedSubmit, ⟨sp, sc ▸ e5⟩, ⟨dp, dc ▸ e6⟩, [], between⟩, sok, added,
-    spool.trans dpool.symm, schk.trans dchk.symm, reached, dp, allowed, ok, ready, mintLive, destLive, pays⟩
+    spool.trans dpool.symm, schk.trans dchk.symm, reached, dp, allowed, ok, ready, mintLive, destLive, pays,
+    mintPlain, destPlain⟩
+
+theorem someClaim : SomeClaim := by
+  obtain ⟨dep, s, d, later_, sok, added, pool, chk, reached, ours, allowed, ok, ready, mintLive, destLive, pays, -⟩ :=
+    claimDue
+  exact ⟨dep, s, d, later_, sok, added, pool, chk, reached, ours, allowed, ok, ready, mintLive, destLive, pays⟩
 
 #print axioms someClaim
 
