@@ -203,8 +203,8 @@ theorem stays_or_winds {op : UInt8} (r : Call op) (which : r.isRefresh ∨ r.isC
     obtain ⟨left_2, right⟩ := right
     obtain ⟨left_3, right_2⟩ := h_1
     subst right_2
-    (grind [NoContracts, marketAt, stays_or_winds_held, List.Perm.mem_iff, List.mem_cons,
-        List.mem_map])
+    (grind [NoContracts, marketAt, stays_or_winds_held, List.Perm.mem_iff
+        ])
   · have h_lem := @stays_or_winds_held
     have h_lem_1 := @List.Perm.mem_iff.{0}
     have h_lem_2 := @List.mem_cons.{0}
@@ -220,8 +220,8 @@ theorem stays_or_winds {op : UInt8} (r : Call op) (which : r.isRefresh ∨ r.isC
         Membership.mem (γ := List Pubkey) (List.map (fun (x : Rec.Leg) => x.market) r.mine) mkt :=
       List.Perm.mem_iff right_1
     simp_all only [List.mem_map, not_false_eq_true]
-    (grind [NoContracts, marketAt, stays_or_winds_held, List.Perm.mem_iff, List.mem_cons,
-        List.mem_map])
+    (grind [NoContracts, marketAt, stays_or_winds_held, List.Perm.mem_iff
+        ])
 
 theorem clear_nodup {mkt p : Pubkey} (ne : mkt ≠ p) :
     ([writable mkt, writable p].map TxAccMeta.key).Nodup := by
@@ -1210,7 +1210,7 @@ theorem clear_worthless_money {c : Chain} {pid dex vault p mkt : Pubkey} (h : Ho
       Booked.owedBy_market is
     simp_all only [List.mem_cons, List.not_mem_nil, or_false, not_or, MoneyBooked, owedByAll,
       List.map_cons, ↓reduceIte, marketAt, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero,
-      tokens, Nat.add_right_cancel_iff, and_imp, Nat.add_left_cancel_iff]
+      tokens, Nat.add_right_cancel_iff, and_imp]
   have owedP0 : owedBy c pid dex p = Headline.money c p :=
     by
     have h_use :
@@ -1384,7 +1384,7 @@ theorem settle_up {c : Chain} {pid dex vault p : Pubkey} (h : Holder c pid dex v
       Bool.and_false, Bool.and_true, List.any_map, Bool.false_or, Bool.or_eq_true, beq_iff_eq,
       List.any_eq_true, Function.comp_apply, exists_eq_right]
     (grind [metaIsWritable, metasOf, writable, settleCall, Holder.call, Attempt.passed,
-        Attempt.account, Attempt.accountAt, List.drop, List.mem_map])
+        Attempt.account, Attempt.accountAt, List.drop])
   have h_use := can_
   have h_lem := @List.mem_map.{0, 0}
   simp_all only [metasOf, writable, forall_eq_or_imp, implies_true, and_self, List.mem_map,
@@ -2116,7 +2116,7 @@ theorem release_units_winds {c c1 : Chain} {pid dex mkt p : Pubkey} {rest : List
     have h_lem := @List.mem_cons.{0}
     have h_lem_1 := @List.length_cons.{0}
     simp_all only [forall_eq_or_imp, not_or, ne_eq, List.mem_cons, implies_true, List.length_cons,
-      Nat.add_left_cancel_iff, not_false_eq_true]
+      not_false_eq_true]
   have all_money : ∀ q ∈ p :: rest, Headline.money c q ≤ Headline.money c1 q + lossNow c q :=
     by
     intro q
@@ -2130,11 +2130,11 @@ theorem release_units_winds {c c1 : Chain} {pid dex mkt p : Pubkey} {rest : List
     have fwd : PortfolioOf c pid dex q ∧ Settles c q := each q a
     have fwd_1 : Headline.money c q ≤ Headline.money c1 q + lossNow c q := h_use a
     simp_all only [List.mem_cons, forall_eq_or_imp, true_or, not_or, and_imp, List.length_cons,
-      Nat.add_left_cancel_iff, implies_true]
+      implies_true]
   have h_use := move1.portfolio
   have h_lem := @List.length_cons.{0}
   simp_all only [List.mem_cons, forall_eq_or_imp, true_or, not_or, and_imp, List.length_cons,
-    Nat.add_left_cancel_iff, implies_true, exists_and_left]
+    implies_true, exists_and_left]
   obtain ⟨left, right⟩ := each
   obtain ⟨left_1, right_1⟩ := all_money
   obtain ⟨left, right_2⟩ := left
@@ -2367,7 +2367,7 @@ theorem release_units_pf_iff {c c1 c' : Chain} {pid dex p : Pubkey}
 theorem release_units_le_comb {n n' : Nat} {p : Pubkey} {rest : List Pubkey}
     (small : n ≤ 2) (small' : n' ≤ 2 * rest.length) : n + n' ≤ 2 * (p :: rest).length := by
   have h_lem := @List.length_cons.{0}
-  simp_all only [List.length_cons, Nat.add_left_cancel_iff, implies_true, ge_iff_le]
+  simp_all only [List.length_cons, implies_true, ge_iff_le]
   (omega)
 
 theorem release_units_path_comb {c c1 c' : Chain} {pid : Pubkey} {n n' : Nat}
@@ -2639,7 +2639,7 @@ theorem release_units_nil {c : Chain} {pid dex vault mkt : Pubkey}
   simp_all only [Nat.zero_add, implies_true, List.not_mem_nil, not_false_eq_true, List.length_nil,
     Nat.mul_zero, Nat.le_zero_eq, forall_const, false_implies, Freed, and_true, true_and,
     exists_and_left, exists_eq_left]
-  (grind [List.not_mem_nil, Freed])
+  (grind [Freed])
 
 theorem release_units_ih_call {c c1 : Chain} {pid dex vault mkt p : Pubkey} {rest : List Pubkey}
     (once : (p :: rest).Nodup) (ready : Ready c pid dex vault) (there : DexOf c pid dex)
@@ -3103,7 +3103,7 @@ WARNING: a holder who is broke is closed by Op 12, in other markets too, and tha
 def MarketOpensAgain : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubkey) (holders : List Pubkey),
   Reached Percolator.Core.program dep c → DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  Headline.OnlyItSigns dep vault → tokens c vault < most →
+  OnlyItSigns dep vault → tokens c vault < most →
   (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
   MarketOf c dep.progId dex mkt → NoContracts (marketAt c mkt) → Young c (marketAt c mkt) →
   UnitHolders c dep.progId dex mkt holders → (∀ p ∈ holders, OthersAreYoung c mkt p) →
@@ -3141,7 +3141,7 @@ theorem marketOpensAgain_settles_leg {dep : Deployment} {c : Chain} {dex mkt : P
 
 theorem marketOpensAgain_settles {dep : Deployment} {c : Chain} {dex mkt : Pubkey} {holders : List Pubkey}
     (statuses : Exit.Statuses) (reached : Reached Percolator.Core.program dep c)
-    (ready : Ready c dep.progId dex (dexAt c dex).vaultPda) (is : MarketOf c dep.progId dex mkt)
+    (ready : Ready c dep.progId dex (dexAt c dex).vaultPda)
     (none : NoContracts (marketAt c mkt)) (young : Young c (marketAt c mkt))
     (uh : UnitHolders c dep.progId dex mkt holders) (others : ∀ p ∈ holders, OthersAreYoung c mkt p) :
     ∀ p ∈ holders, PortfolioOf c dep.progId dex p ∧ Settles c p := by
@@ -3242,7 +3242,7 @@ theorem marketOpensAgain_after_done {dep : Deployment} {c c' : Chain} {dex mkt :
   obtain ⟨left_3, right⟩ := right
   (grind [])
 
-theorem marketOpensAgain_after_winds {dep : Deployment} {c c' : Chain} {dex mkt : Pubkey} {holders : List Pubkey}
+theorem marketOpensAgain_after_winds {dep : Deployment} {c c' : Chain} {mkt : Pubkey} {holders : List Pubkey}
     {calls : Nat}
     (small : calls ≤ 2 * holders.length)
     (path : ∀ m c'', Unsigned dep.progId c' m c'' → Unsigned dep.progId c (calls + m) c'')
@@ -3269,7 +3269,7 @@ theorem marketOpensAgain_after {dep : Deployment} {c c' : Chain} {dex mkt : Pubk
     ∃ calls c', calls ≤ 2 * holders.length ∧ Unsigned dep.progId c calls c' ∧
       (Reopened c' mkt ∨ WindsDown c' mkt) ∧
       ∀ p ∈ holders, Headline.money c p ≤ Headline.money c' p + lossNow c p := by
-  have h_use := marketOpensAgain_after_winds (dex := dex) (mkt := mkt) small path money
+  have h_use := marketOpensAgain_after_winds (mkt := mkt) small path money
   have h_use_1 := marketOpensAgain_after_done uh small path portfolios untouched money
   set_option tactic.hygienic false in cases h_case_1 : end_
   · subst h_case_1
@@ -3346,7 +3346,7 @@ theorem marketOpensAgain_rel {dep : Deployment} {c : Chain} {dex mkt : Pubkey} {
 
 theorem marketOpensAgain_proved (dep : Deployment) (c : Chain) (dex mkt : Pubkey) (holders : List Pubkey)
     (reached : Reached Percolator.Core.program dep c) (there : DexOf c dep.progId dex)
-    (only : Headline.OnlyItSigns dep (dexAt c dex).vaultPda) (few : tokens c (dexAt c dex).vaultPda < most)
+    (only : OnlyItSigns dep (dexAt c dex).vaultPda) (few : tokens c (dexAt c dex).vaultPda < most)
     (sizes : ∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH)
     (is : MarketOf c dep.progId dex mkt) (none : NoContracts (marketAt c mkt))
     (young : Young c (marketAt c mkt)) (uh : UnitHolders c dep.progId dex mkt holders)
@@ -3379,7 +3379,7 @@ theorem marketOpensAgain_proved (dep : Deployment) (c : Chain) (dex mkt : Pubkey
     by
     intro p
     intro _
-    have h_use := marketOpensAgain_settles statuses reached ready is none young uh others
+    have h_use := marketOpensAgain_settles statuses reached ready none young uh others
     rename_i a
     have fwd : OthersAreYoung c mkt p := others p a
     have fwd_1 : PortfolioOf c dep.progId dex p ∧ Settles c p := h_use p a
