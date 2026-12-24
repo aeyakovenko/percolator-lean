@@ -1,7 +1,9 @@
 import LeanSVM.Verify.PromiseSyntax
 import Percolator.InsuranceModule
 
-/-! Promises of Op 3 `CloseReceipt`. -/
+/-! Promises of Op 3 `CloseReceipt`.
+
+Example of a whole way out (cancel, request, withdraw, close): `Proofs/ExitRow.lean`. -/
 
 namespace Percolator.Insurance.Audit
 open LeanSVM LeanSVM.Verify Percolator.InsuranceModule
