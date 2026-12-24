@@ -40,8 +40,7 @@ def Forfeit.OnlyAndAlwaysIfAllowed : Prop := Forfeit.ExactlyThisManyAccounts ∧
     Explanation, not proved: in a live market you lose less than one unit for all your shares together. If you were the
     last holder, up to 1,000 units of rounding dust can stay with the 1,000 locked first shares. -/
 def Forfeit.ReceiptIsEmpty : Prop := ∀ d : Forfeit, d.ok → d.receipt.after = { d.receipt.before with
-  shares := 0, minShares := 0, pendingWithdrawShares := 0, withdrawRequestSlot := 0, withdrawUnlockSlot := 0
-  exitCapPayout := 0 }
+  shares := 0, minShares := 0, pendingWithdrawShares := 0, withdrawUnlockSlot := 0, exitCapPayout := 0 }
 
 /-- 3. The pool has exactly these shares fewer, and nothing else in it changes. So nobody else's part gets smaller. -/
 def Forfeit.PoolHasFewer : Prop := ∀ d : Forfeit, d.ok →

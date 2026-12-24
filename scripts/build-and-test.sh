@@ -12,7 +12,7 @@ lake build Percolator Percolator.Core.Program Percolator.PropAmm Percolator.Orac
   Percolator.Reward.Impl.Module Percolator.InsuranceModule \
   Percolator.TestMatcher Percolator.LimitBook \
   Percolator.EwmaOracle Percolator.GovernanceModule Percolator.IncentivesModule \
-  Examples.Noop Percolator.Verify.TypedCompanionFixes Percolator.Verify.TypedHygieneCheck
+  Examples.Noop Percolator.Verify.TypedHygieneCheck
 # the hygiene audit reads two namespaces; this reads every declaration of every module
 lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
 lake build lean-svm:lean-svm

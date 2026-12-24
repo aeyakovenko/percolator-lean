@@ -30,7 +30,7 @@ open Cancel LeanSVM.Verify.Query in
     check ((← Receipt.q.pendingWithdrawShares receipt) != 0) IErr.withdrawNotRequested
   compute := fun _ _ => return ()
   fields := fun _ _ slot _ => Receipt.set
-    [.pendingWithdrawShares 0, .withdrawRequestSlot 0, .withdrawUnlockSlot 0, .exitCapPayout 0, .startSlot slot]
+    [.pendingWithdrawShares 0, .withdrawUnlockSlot 0, .exitCapPayout 0, .startSlot slot]
   event := fun _ slot _ => ⟨EVT_INS_CANCEL_WITHDRAW, slot, 0, 0, 0⟩
 
 def cancelEntry (input : Ptr) : SolanaM Unit :=
