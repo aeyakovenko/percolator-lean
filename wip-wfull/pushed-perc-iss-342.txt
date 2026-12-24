@@ -144,3 +144,5 @@ w439-claims-437
 wgoal-443
 round3
 wgoal-443-speed
+wcheck-447
+land-445
