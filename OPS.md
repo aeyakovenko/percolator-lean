@@ -58,24 +58,24 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 
 | Op | Name | Declared | New handler, not deployed | Green | Promises |
 |---|---|---|---|---|---|
-| Core 0 | InitDex | yes | - | before | no Works |
-| Core 2 | CreateMarket | yes | - | before | no Works |
-| Core 4 | UpdateOracle | yes | - | before | all; Works only against the handler |
+| Core 0 | InitDex | yes | - | before | all |
+| Core 2 | CreateMarket | yes | - | before | all |
+| Core 4 | UpdateOracle | yes | - | before | all |
 | Core 5 | InitPortfolio | yes | - | before | all |
 | Core 6 | DepositCollateral | yes | - | before | all |
-| Core 7 | WithdrawCollateral | yes | - | before | no Works |
+| Core 7 | WithdrawCollateral | yes | - | before | all |
 | Core 8 | DepositInsurance | yes | - | before | all |
 | Core 9 | WithdrawInsurance | yes | - | before | all |
-| Core 10 | RefreshLeg | yes | - | before | no Works |
-| Core 11 | Trade | yes, loop of calls | - | before | no Works |
-| Core 12 | Liquidate | yes | - | before | no Works |
-| Core 13 | ClearDeadLeg | yes | - | before | no Works |
+| Core 10 | RefreshLeg | yes | - | before | all; Works in the states of `OneOfThemWorks` |
+| Core 11 | Trade | yes, loop of calls | - | before | all; Works for a trade that the traders can afford (`CanTrade`) |
+| Core 12 | Liquidate | yes | - | before | all; Works in the states of `OneOfThemWorks` |
+| Core 13 | ClearDeadLeg | yes | - | before | all |
 | Core 14 | StartWindDown | yes | - | before | all |
 | Core 15 | Takeover | yes, loop of calls | - | not yet | all |
-| Core 16 | ResolveMarket | yes | - | before | all; Works only against the handler |
-| Core 17 | ClaimResolved | yes | - | before | no Works |
-| Core 19 | CloseAccount | yes | - | before | all; Works only against the handler |
-| Core 21 | ClaimReward | yes | - | before | all; Works only against the handler |
+| Core 16 | ResolveMarket | yes | - | before | all |
+| Core 17 | ClaimResolved | yes | - | before | all |
+| Core 19 | CloseAccount | yes | - | before | all |
+| Core 21 | ClaimReward | yes | - | before | all |
 | Core 22 | SetPortfolioMatcher | yes | - | before | all |
 | Core 23 | TradeWithMatcher | yes, loop of calls | - | before | no Works |
 | Core 24 | DepositBuffer | yes | - | before | all |
@@ -115,11 +115,11 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Incentives 12 | ApplyWeight | yes | - | 3e858059 | all |
 | Incentives 13 | OpenCheckpoint | yes | - | 3e858059 | all |
 | Reward 0 | InitReward | yes | - | before | all |
-| Reward 1 | StartEpoch | yes | - | before | no Works |
-| Reward 2 | SubmitBid | yes | - | before | no Works |
+| Reward 1 | StartEpoch | yes | - | before | all |
+| Reward 2 | SubmitBid | yes | - | before | all |
 | Reward 3 | SettleEpoch | yes | - | before | all |
 | Reward 4 | ClaimQuote | yes | - | before | all |
-| OracleAdapter 0 | InitAdapter | yes | - | before | no Works |
+| OracleAdapter 0 | InitAdapter | yes | - | before | all |
 | OracleAdapter 1 | Crank | yes | - | before | no Works |
 | OracleAdapter 2 | Record | yes | - | not yet | no Works |
 | EwmaOracle 0 | Init | yes | - | not yet | all |
