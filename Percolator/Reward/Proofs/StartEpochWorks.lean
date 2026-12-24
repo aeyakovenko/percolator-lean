@@ -281,7 +281,7 @@ private theorem only_config (d : Call) (ok : d.ok) :
       activeQuote := (Rec.Reward.readBytes (d.cfgData d.committed)).activeQuote,
       rollover := (Rec.Reward.readBytes (d.cfgData d.committed)).rollover } := by
   have written := epochWritten d ok
-  obtain ⟨_, _, _, _, number, _, _, _, _, _, _, _, _, _, named, current⟩ := written
+  obtain ⟨_, _, _, _, number, _, _, _, _, _, _, _, named, current⟩ := written
   have h := (framed d ok).1
   have outside : ∀ {j : Nat}, j < 264 ∨ (296 ≤ j ∧ j < 320) ∨ 344 ≤ j → ¬ cfgBytes j := fun {j} out => by
     have bounds : Rec.Reward.activeEpochAccOff.toNat = 264 ∧ Rec.Reward.activeEpochIdOff.toNat = 320 ∧
@@ -325,7 +325,7 @@ private theorem only_config (d : Call) (ok : d.ok) :
 theorem opensTheNextEpoch : OpensTheNextEpoch := by
   intro d ok
   have A := allowed d ok
-  obtain ⟨size, magic, zero, cfg, number, pot, virt, _, total, paid, start, ends, quote, bids, _⟩ := epochWritten d ok
+  obtain ⟨size, magic, zero, cfg, number, pot, virt, _, total, paid, start, ends, _, _⟩ := epochWritten d ok
   obtain ⟨_, _, held, _, keep, _⟩ := framed d ok
   have now : d.after.acctOrEmpty d.epoch.key = d.committed.acctOrEmpty d.epoch.key := (survive d ok).2
   have read : d.epoch.after = Rec.Epoch.readBytes (d.epochData d.committed) :=
@@ -340,7 +340,7 @@ theorem opensTheNextEpoch : OpensTheNextEpoch := by
   · rw [read]
     unfold Rec.Epoch.readBytes
     rw [Rec.Epoch.mk.injEq]
-    refine ⟨zero 4 (by omega) (by omega), ?_, ?_, cfg, ?_, ?_, ?_, total, paid, start, ?_, quote, bids⟩
+    refine ⟨zero 4 (by omega) (by omega), ?_, ?_, cfg, ?_, ?_, ?_, total, paid, start, ?_⟩
     · exact zero 5 (by omega) (by omega)
     · change (byteArrayRead (d.epochData d.committed) 6).toUInt16 |||
         ((byteArrayRead (d.epochData d.committed) 7).toUInt16 <<< 8) = 0

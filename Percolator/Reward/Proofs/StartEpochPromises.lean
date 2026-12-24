@@ -303,9 +303,9 @@ theorem epoch_word (data : ByteArray) (size : data.size = 96) (a : StartRead) (s
   · simp only [epochWords, List.pairwise_cons, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
       forall_eq, UInt64.toNat_ofNat]
     exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
-      by decide, by decide, by decide, by decide, fun _ h => h.elim, List.Pairwise.nil⟩
+      by decide, by decide, fun _ h => h.elim, List.Pairwise.nil⟩
   · simp only [epochWords, List.mem_cons, List.not_mem_nil, or_false] at listed
-    rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals
       rw [size]
       dsimp only

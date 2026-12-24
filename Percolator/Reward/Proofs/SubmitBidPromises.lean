@@ -432,8 +432,6 @@ theorem countsTheBid : CountsTheBid := by
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
       ?_, MemBytes.byteArrayReadU64_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
-      MemBytes.byteArrayReadU64_congr (outside (by decide)),
-      MemBytes.byteArrayReadU64_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide))⟩
     change byteArrayReadU64 (patched epoch.data [(Rec.Epoch.totalBidsOff, b.total)]) 64 = _
     rw [stored, total, show d.epoch.before = Rec.Epoch.readBytes epoch.data by rw [← eBefore]; rfl]

@@ -332,8 +332,6 @@ theorem settlesTheEpoch : SettlesTheEpoch := by
       MemBytes.byteArrayReadU64_congr (outside (by decide) (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide) (by decide)), ?_,
       MemBytes.byteArrayReadU64_congr (outside (by decide) (by decide)),
-      MemBytes.byteArrayReadU64_congr (outside (by decide) (by decide)),
-      MemBytes.byteArrayReadU64_congr (outside (by decide) (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide) (by decide))⟩
     · change (byteArrayRead (d.epochData d.committed) 6).toUInt16 |||
         ((byteArrayRead (d.epochData d.committed) 7).toUInt16 <<< 8) = 0
