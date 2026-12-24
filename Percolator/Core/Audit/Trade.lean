@@ -99,7 +99,8 @@ def OnlyWhatFits (d : Deal) : Prop := ∀ f ∈ d.fills, f.Fits d.before ∧
   (f.sellerOnlyReduces → 0 ≤ position d.after f.seller f.market)
 
 /-- 2. **Positions move by the quantity.** Exactly in a market that no liquidation has cut, otherwise at most 1 of the
-smallest units (0.000001) off. -/
+smallest units (0.000001) off. In a cut market a partial close can leave units that are worth no contract; anybody can
+clear them at once (`ClearPosition`). -/
 def PositionsMove (d : Deal) : Prop := ∀ f ∈ d.fills, ∃ slackB slackS : Int,
   position d.after f.buyer f.market = position d.before f.buyer f.market + f.qty + slackB ∧
   position d.after f.seller f.market = position d.before f.seller f.market - f.qty + slackS ∧
