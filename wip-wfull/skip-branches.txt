@@ -30,3 +30,4 @@ w272-cash-floor
 w272-queue-warning
 w272-shorter
 w272-forfeit
+w272-record
