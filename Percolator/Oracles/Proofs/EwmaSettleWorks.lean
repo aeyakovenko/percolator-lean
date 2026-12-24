@@ -78,7 +78,7 @@ theorem feed_eval {x : Inputs (Fin 4)} {kind : UInt8} (pinned : Pinned x kind) :
   svm_query_ok [LeanSVM.Verify.DslIxSysvar.queryU16]
   exact ⟨pinned.1, decide_eq_true pinned.2.1, decide_eq_true pinned.2.2, rfl⟩
 
-theorem tail_eval {x : Inputs (Fin 4)} {word0 : UInt64} {q : Percolator.Oracle.Quote} (fresh : q.fresh = true) :
+theorem tail_eval {x : Inputs (Fin 4)} {word0 : UInt64} {q : Quote} (fresh : q.fresh = true) :
     (settleTailQ (l := 2) word0 q).eval x = .ok ⟨word0, q, cfgWord x Rec.Oracle.settleMaxConfBpsOff,
       cfgWord x Rec.Oracle.minSettlePriceOff, cfgWord x Rec.Oracle.maxSettlePriceOff,
       byteArrayReadU64 (x.acct 1).data Percolator.Rec.Market.markPriceOff.toNat⟩ := by
@@ -87,7 +87,7 @@ theorem tail_eval {x : Inputs (Fin 4)} {word0 : UInt64} {q : Percolator.Oracle.Q
   exact ⟨fresh, rfl⟩
 
 /-- From a handler that accepts to a step of the program. -/
-theorem works_of {kind : UInt8} {quoted : Inputs (Fin 4) → Handler.ClockNow → Percolator.Oracle.Quote → Prop}
+theorem works_of {kind : UInt8} {quoted : Inputs (Fin 4) → Handler.ClockNow → Quote → Prop}
     {entry : Ptr → SolanaM Unit} (row : (kind, entry) ∈ kinds) (read : Chain → UInt64 → Query (Fin 4) 2 SettleView)
     (bounded : ∀ c : Chain, (settle (read c) c.slot).toUpdateN.Bounded)
     (runs : ∀ (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey) (cpi :
@@ -97,7 +97,7 @@ theorem works_of {kind : UInt8} {quoted : Inputs (Fin 4) → Handler.ClockNow �
       entry ACC_MEM_LO (Handler.start c ms sg ix pid cpi linked returns) =
         Handler.entry (settle (read c)) getClockSlot PErr.aliasedAccounts ACC_MEM_LO
           (Handler.start c ms sg ix pid cpi linked returns))
-    (means : ∀ (c : Chain) (x : Inputs (Fin 4)) (q : Percolator.Oracle.Quote),
+    (means : ∀ (c : Chain) (x : Inputs (Fin 4)) (q : Quote),
       Allowed quoted x ⟨c.slot, c.unixTimestamp⟩ q →
       (read c c.slot).eval x = .ok ⟨byteArrayReadU64 (x.acct 0).data 0, q,
         cfgWord x Rec.Oracle.settleMaxConfBpsOff, cfgWord x Rec.Oracle.minSettlePriceOff,

@@ -2,6 +2,7 @@ import LeanSVM.Verify.TransactionKept
 import LeanSVM.Verify.TransactionHandler
 import LeanSVM.Verify.TransactionHandlerWorks
 import Percolator.EwmaOracle
+import Percolator.Oracles.Audit.EwmaCrankProgram
 
 /-!
 # Percolator.Oracles.Audit.EwmaSettle
@@ -17,6 +18,8 @@ set_option autoImplicit false
 namespace Percolator.Oracles.Audit.EwmaSettle
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.EwmaOracle
+open Percolator.Oracle Percolator.OracleAdapter
+open Percolator.Oracles.Audit.EwmaCrankProgram (Quoted)
 
 /-- A word of the config. -/
 def cfgWord (x : Query.Inputs (Fin 4)) (off : UInt64) : UInt64 := byteArrayReadU64 (x.acct 0).data off.toNat
@@ -34,43 +37,47 @@ def Pinned (x : Query.Inputs (Fin 4)) (kind : UInt8) : Prop :=
   x.key 2 = (Key.field 0 Rec.Oracle.settleFeedOff).get x ∧
   (x.acct 2).owner = (Key.field 0 Rec.Oracle.settleFeedOwnerOff).get x
 
-/-- A Custom quote within the age limit, published at or after expiry. -/
+/-- A Custom quote within the age limit, published at or after expiry. What a feed gives is
+`EwmaCrankProgram.Quoted`; only a used quote settles. -/
 def CustomQuoted (x : Query.Inputs (Fin 4)) (now : Handler.ClockNow)
-    (q : Percolator.Oracle.Quote) : Prop :=
+    (q : Quote) : Prop :=
   Pinned x Percolator.OracleAdapter.FEED_CUSTOM ∧
-  (Percolator.Oracle.customQuote (l := 2) (2 : Fin 4) now.slot
-    (sinceExpiry (ageLimit x Percolator.OracleAdapter.FEED_CUSTOM) now.slot
-      (cfgWord x Rec.Oracle.expirySlotOff))).eval x = .ok q
+  ∃ s, (seeCustom (l := 2) (2 : Fin 4) ⟨now.slot, 0⟩).eval x = .ok s ∧
+    Quoted false s ⟨now.slot, 0⟩
+      (sinceExpiry (ageLimit x Percolator.OracleAdapter.FEED_CUSTOM) now.slot
+        (cfgWord x Rec.Oracle.expirySlotOff)) q
 
 /-- A Chainlink quote within the age limit, published at or after expiry. -/
 def ChainlinkQuoted (x : Query.Inputs (Fin 4)) (now : Handler.ClockNow)
-    (q : Percolator.Oracle.Quote) : Prop :=
+    (q : Quote) : Prop :=
   Pinned x Percolator.OracleAdapter.FEED_CHAINLINK ∧
-  (Percolator.Oracle.chainlinkQuote (l := 2) (2 : Fin 4) now.slot
-    (sinceExpiry (ageLimit x Percolator.OracleAdapter.FEED_CHAINLINK) now.slot
-      (cfgWord x Rec.Oracle.expirySlotOff))).eval x = .ok q
+  ∃ s, (seeChainlink (l := 2) (2 : Fin 4) ⟨now.slot, 0⟩).eval x = .ok s ∧
+    Quoted false s ⟨now.slot, 0⟩
+      (sinceExpiry (ageLimit x Percolator.OracleAdapter.FEED_CHAINLINK) now.slot
+        (cfgWord x Rec.Oracle.expirySlotOff)) q
 
 /-- A Switchboard quote within the age limit, published at or after expiry. -/
 def SwitchboardQuoted (x : Query.Inputs (Fin 4)) (now : Handler.ClockNow)
-    (q : Percolator.Oracle.Quote) : Prop :=
+    (q : Quote) : Prop :=
   Pinned x Percolator.OracleAdapter.FEED_SWITCHBOARD ∧
-  (Percolator.Oracle.switchboardQuote (l := 2) (2 : Fin 4) now.slot
-    (sinceExpiry (ageLimit x Percolator.OracleAdapter.FEED_SWITCHBOARD) now.slot
-      (cfgWord x Rec.Oracle.expirySlotOff))).eval x = .ok q
+  ∃ s, (seeSwitchboard (l := 2) (2 : Fin 4) ⟨now.slot, 0⟩).eval x = .ok s ∧
+    Quoted false s ⟨now.slot, 0⟩
+      (sinceExpiry (ageLimit x Percolator.OracleAdapter.FEED_SWITCHBOARD) now.slot
+        (cfgWord x Rec.Oracle.expirySlotOff)) q
 
 /-- A Pyth quote within the age limit in seconds, posted at or after expiry. The post slot is chosen
 by whoever posts, so the publish time must also be no older than the time since expiry, at three
 slots to a second or fewer. -/
 def PythQuoted (x : Query.Inputs (Fin 4)) (now : Handler.ClockNow)
-    (q : Percolator.Oracle.Quote) : Prop :=
-  let posted := byteArrayReadU64 (x.acct 2).data Percolator.OracleAdapter.PythOff.postedSlot.toNat
-  let published := byteArrayReadU64 (x.acct 2).data Percolator.OracleAdapter.PythOff.publishTime.toNat
+    (q : Quote) : Prop :=
+  let posted := byteArrayReadU64 (x.acct 2).data PythOff.postedSlot.toNat
+  let published := byteArrayReadU64 (x.acct 2).data PythOff.publishTime.toNat
   let expiry := cfgWord x Rec.Oracle.expirySlotOff
   Pinned x Percolator.OracleAdapter.FEED_PYTH_V2 ∧
-  (Percolator.Oracle.pythQuote (l := 2) (2 : Fin 4)
+  (∃ s, (seePyth (l := 2) (2 : Fin 4) ⟨now.slot, now.unixTime⟩
     ((byteArrayRead (x.acct 0).data Rec.Oracle.flagsOff.toNat &&& FLAG_PIN_SETTLE_FID) != 0)
-    (.field 0 Rec.Oracle.settleFeedIdOff) now.slot now.unixTime
-    (ageLimit x Percolator.OracleAdapter.FEED_PYTH_V2)).eval x = .ok q ∧
+    (.field 0 Rec.Oracle.settleFeedIdOff)).eval x = .ok s ∧
+    Quoted true s ⟨now.slot, now.unixTime⟩ (ageLimit x Percolator.OracleAdapter.FEED_PYTH_V2) q) ∧
   expiry ≤ posted ∧
   (now.unixTime < published ∨ now.unixTime - published ≤ (now.slot - expiry) / 3)
 
@@ -80,8 +87,8 @@ market and program that it names, the market funded and active. The quote of the
 its confidence within `settleMaxConfBps` of the price (with the product in range), and the price
 between the lowest and highest settle price. `Settled` says an accepted settlement had all of this,
 and `SettleWorks` that with all of this it is accepted. -/
-structure Allowed (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Percolator.Oracle.Quote → Prop)
-    (x : Query.Inputs (Fin 4)) (now : Handler.ClockNow) (q : Percolator.Oracle.Quote) : Prop where
+structure Allowed (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Quote → Prop)
+    (x : Query.Inputs (Fin 4)) (now : Handler.ClockNow) (q : Quote) : Prop where
   writable : x.writable 0 = true
   owned    : (x.acct 0).owner = x.pid
   funded   : (x.acct 0).lamports ≠ 0
@@ -111,10 +118,10 @@ otherwise. No other account changed and no call was made.
 Anybody can send this at any time after expiry, first come first served, with any quote that is from
 after expiry and still fresh then. The choice among those is limited only by the age limit of the
 config, which the market's creator sets. Nothing is promised about how soon somebody sends it. -/
-def Settled (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Percolator.Oracle.Quote → Prop)
+def Settled (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Quote → Prop)
     (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
     (calls : List CpiCall) : Prop :=
-  ∃ (x : Query.Inputs (Fin 4)) (q : Percolator.Oracle.Quote), Saw x c ms sg ix pid ∧
+  ∃ (x : Query.Inputs (Fin 4)) (q : Quote), Saw x c ms sg ix pid ∧
     Allowed quoted x ⟨c.slot, c.unixTimestamp⟩ q ∧ calls = [] ∧
     Wrote c c' pid
       [(x.key 0, (Writes.nil
@@ -127,7 +134,7 @@ def Settled (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Percolator.O
 different accounts that are `Allowed`, is a step of the chain, and makes no call. So no content of a
 feed and no state of the market outside `Allowed` can stop it. -/
 def SettleWorks (kind : UInt8)
-    (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Percolator.Oracle.Quote → Prop) : Prop :=
+    (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Quote → Prop) : Prop :=
   ∀ (d : Deployment), d.entrypoint = dispatch →
   ∀ (cpi : VerifyCpiHandler) (linked : List (List UInt8)) (_returns : Handler.ReturnData),
     CpiPolicyNested d.progId cpi → PinnedUnlinked linked →
@@ -141,7 +148,7 @@ def SettleWorks (kind : UInt8)
 
 /-- Every successful `[2, kind]` of this `kind` is one settlement. -/
 def SettleOfKind (kind : UInt8)
-    (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Percolator.Oracle.Quote → Prop) : Prop :=
+    (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Quote → Prop) : Prop :=
   ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
     (calls : List CpiCall), AgaveTxBounds c ms sg ix →
     RanCalling dispatch c ms sg ix pid c' calls →

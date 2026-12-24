@@ -275,8 +275,7 @@ is fresh if it is not dated in the future and young enough. A fresh price is pos
 /-- `pin` requires the account's feed id to equal the 32 bytes at `fid`. -/
 @[inline] def pythQuote (i : ι) (pin : Bool) (fid : Query.Key ι) (now ts maxAge : UInt64) :
     Query ι l Quote := do
-  let sameId ← Query.same (.field i PythOff.feedId) fid
-  quoteOf true ⟨now, ts⟩ maxAge (← seePyth i ⟨now, ts⟩ (sameId || !pin))
+  quoteOf true ⟨now, ts⟩ maxAge (← seePyth i ⟨now, ts⟩ pin fid)
 
 @[inline] def customRead (now : UInt64) : Query (Fin 5) 2 CrankView :=
   crankViewQ STATE_LIVE fun c => do

@@ -49,12 +49,13 @@ def WIDE : UInt64 := 0xFFFFFFFFFFFFFFFF
   let pub ← Query.word i FeedOff.publishSlot
   return ⟨magic == MAGIC_FEED, pub <= now.slot, pub, pub, price, conf⟩
 
-/-- `idOk`: the account's feed id is the pinned one, or none is pinned. The number of a publication
-is its publish time. -/
-@[inline] def seePyth (i : ι) (now : Now) (idOk : Bool) : Query ι l Seen := do
+/-- With `pin` the account's feed id has to be the 32 bytes at `fid`. The number of a publication is
+its publish time. -/
+@[inline] def seePyth (i : ι) (now : Now) (pin : Bool) (fid : Query.Key ι) : Query ι l Seen := do
   Query.check ((← Query.size i) >= PythOff.minSize) Err.accountDataTooSmall
   let disc ← Query.word i 0
   let level ← Query.byte i PythOff.verLevel
+  let sameId ← Query.same (.field i PythOff.feedId) fid
   let price ← Query.word i PythOff.price
   let conf ← Query.word i PythOff.conf
   let expo ← Query.tag i PythOff.expo
@@ -62,7 +63,7 @@ is its publish time. -/
   let posted ← Query.word i PythOff.postedSlot
   let neg := (expo &&& 0x80000000) != 0
   let size : UInt64 := (if neg then 0 - expo else expo).toUInt64
-  let formed := disc == DISC_PYTH_V2 && level == 1 && idOk && price != 0 && (price >>> 63) == 0 &&
+  let formed := disc == DISC_PYTH_V2 && level == 1 && (sameId || !pin) && price != 0 && (price >>> 63) == 0 &&
     size <= (if neg then 18 else 6)
   let dated := (time >>> 63) == 0 && (now.time >>> 63) == 0 &&
     (if time > now.time then time - now.time else 0) <= 30 && posted <= now.slot

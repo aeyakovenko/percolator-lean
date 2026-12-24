@@ -23,6 +23,7 @@ set_option autoImplicit false
 namespace Percolator.Oracles.Audit.EwmaCrankProgram
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslBoundCpiExt Percolator Percolator.EwmaOracle
+open Percolator.Oracle Percolator.OracleAdapter
 
 /-- The words of the config that the price decision reads. -/
 def cfgOf (d : ByteArray) : CrankCfg where
@@ -53,35 +54,56 @@ def Pinned (x : Query.Inputs (Fin 5)) (kind : UInt8) : Prop :=
   x.key 2 = (Key.field 0 Rec.Oracle.liveFeedOff).get x ∧
   (x.acct 2).owner = (Key.field 0 Rec.Oracle.liveFeedOwnerOff).get x
 
-/-- The quote of a Custom feed (`Percolator.Oracle.customQuote`). -/
+/-- **What a feed gives a crank or a settlement.** `s` is what the shared reader finds in the pinned
+account, per format as `Percolator.Oracles.Audit.AdapterRead` says. There are three outcomes:
+* **Refused:** the account is not a publication of its format, or the price is fresh and is 0 or
+  above `MAX_PRICE`.
+* **After hours:** a crank goes on without the price if it is not fresh (older than `maxAge` or dated
+  in the future, whatever it says), or fresh with a confidence above `maxConfBps` of the price. A
+  settlement is refused in both cases.
+* **Used:** all the rest.
+
+Here: the refusals, and that fresh means not dated in the future and young enough by the feed's own
+time (`Percolator.Oracles.Audit.AdapterCrank.Age`). The confidence is judged by `crankPlan`
+(`Percolator.Oracles.Audit.EwmaCrank`). -/
+def Quoted (pyth : Bool) (s : Seen) (now : Now) (maxAge : UInt64) (q : Quote) : Prop :=
+  s.formed = true ∧
+  (q.fresh = true ↔ s.dated = true ∧ freshAt pyth now s.time maxAge = true) ∧
+  (q.fresh = true → 0 < q.price ∧ q.price ≤ MAX_PRICE) ∧
+  q.price = s.price ∧ q.conf = s.conf
+
+/-- A Custom feed. -/
 def CustomQuoted (x : Query.Inputs (Fin 5)) (now : Handler.ClockNow) (cfg : CrankCfg)
-    (q : Percolator.Oracle.Quote) : Prop :=
+    (q : Quote) : Prop :=
   Pinned x Percolator.OracleAdapter.FEED_CUSTOM ∧
-  (Percolator.Oracle.customQuote (l := 2) (2 : Fin 5) now.slot cfg.maxAge).eval x = .ok q
+  ∃ s, (seeCustom (l := 2) (2 : Fin 5) ⟨now.slot, 0⟩).eval x = .ok s ∧
+    Quoted false s ⟨now.slot, 0⟩ cfg.maxAge q
 
-/-- The quote of a Chainlink feed (`Percolator.Oracle.chainlinkQuote`). -/
+/-- A Chainlink feed. -/
 def ChainlinkQuoted (x : Query.Inputs (Fin 5)) (now : Handler.ClockNow) (cfg : CrankCfg)
-    (q : Percolator.Oracle.Quote) : Prop :=
+    (q : Quote) : Prop :=
   Pinned x Percolator.OracleAdapter.FEED_CHAINLINK ∧
-  (Percolator.Oracle.chainlinkQuote (l := 2) (2 : Fin 5) now.slot cfg.maxAge).eval x = .ok q
+  ∃ s, (seeChainlink (l := 2) (2 : Fin 5) ⟨now.slot, 0⟩).eval x = .ok s ∧
+    Quoted false s ⟨now.slot, 0⟩ cfg.maxAge q
 
-/-- The quote of a Switchboard feed (`Percolator.Oracle.switchboardQuote`). -/
+/-- A Switchboard feed. -/
 def SwitchboardQuoted (x : Query.Inputs (Fin 5)) (now : Handler.ClockNow) (cfg : CrankCfg)
-    (q : Percolator.Oracle.Quote) : Prop :=
+    (q : Quote) : Prop :=
   Pinned x Percolator.OracleAdapter.FEED_SWITCHBOARD ∧
-  (Percolator.Oracle.switchboardQuote (l := 2) (2 : Fin 5) now.slot cfg.maxAge).eval x = .ok q
+  ∃ s, (seeSwitchboard (l := 2) (2 : Fin 5) ⟨now.slot, 0⟩).eval x = .ok s ∧
+    Quoted false s ⟨now.slot, 0⟩ cfg.maxAge q
 
-/-- The quote of a Pyth feed (`Percolator.Oracle.pythQuote`). Its age is in seconds of unix time. A
-feed id given at Init must match. Which publish times count as fresh is `PythFreshness`. -/
+/-- A Pyth feed. A feed id given at Init must match. -/
 def PythQuoted (x : Query.Inputs (Fin 5)) (now : Handler.ClockNow) (cfg : CrankCfg)
-    (q : Percolator.Oracle.Quote) : Prop :=
+    (q : Quote) : Prop :=
   Pinned x Percolator.OracleAdapter.FEED_PYTH_V2 ∧
-  (Percolator.Oracle.pythQuote (l := 2) (2 : Fin 5) ((cfg.flags &&& FLAG_PIN_LIVE_FID) != 0)
-    (.field 0 Rec.Oracle.liveFeedIdOff) now.slot now.unixTime cfg.maxAge).eval x = .ok q
+  ∃ s, (seePyth (l := 2) (2 : Fin 5) ⟨now.slot, now.unixTime⟩ ((cfg.flags &&& FLAG_PIN_LIVE_FID) != 0)
+    (.field 0 Rec.Oracle.liveFeedIdOff)).eval x = .ok s ∧
+    Quoted true s ⟨now.slot, now.unixTime⟩ cfg.maxAge q
 
 /-- A settling crank reads no feed. -/
 def NoQuote (_x : Query.Inputs (Fin 5)) (_now : Handler.ClockNow) (_cfg : CrankCfg)
-    (q : Percolator.Oracle.Quote) : Prop := q = ⟨false, 0, 0⟩
+    (q : Quote) : Prop := q = ⟨false, 0, 0⟩
 
 /-- **One crank.** The accounts were the config of this program in state `state`, the market and the
 program that it names, and the market belongs to that program. `crankPlan` decided on what those
@@ -90,7 +112,7 @@ price, the market writable and account 3 marked as signer. Four words of the con
 and no other account that was not passed to the call changed. It does not say whose address account 3
 is, or who else could sign for it. -/
 def Cranked (state : UInt8)
-    (quoted : Query.Inputs (Fin 5) → Handler.ClockNow → CrankCfg → Percolator.Oracle.Quote → Prop)
+    (quoted : Query.Inputs (Fin 5) → Handler.ClockNow → CrankCfg → Quote → Prop)
     (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
     (calls : List CpiCall) : Prop :=
   ∃ x : Query.Inputs (Fin 5), Saw x c ms sg ix pid ∧
@@ -103,7 +125,7 @@ def Cranked (state : UInt8)
     x.key 1 = (Key.field 0 Rec.Oracle.marketOff).get x ∧
     (x.acct 1).owner = x.key 4 ∧ UInt64.ofNat mkt.size = Percolator.Rec.Market.size ∧
     byteArrayReadU32 mkt (0 : UInt64).toNat = MAGIC_MARKET ∧
-    ∃ (q : Percolator.Oracle.Quote) (o : CrankOut) (made : CpiCall),
+    ∃ (q : Quote) (o : CrankOut) (made : CpiCall),
       quoted x ⟨c.slot, c.unixTimestamp⟩ (cfgOf cfg) q ∧
       (crankPlan ⟨state, cfgOf cfg, mktOf mkt, c.slot, q⟩).eval = .ok o ∧
       calls = [made] ∧
@@ -121,23 +143,12 @@ def Cranked (state : UInt8)
 
 /-- Every successful `[1, kind]` of this `kind` is one crank of the oracle in `state`. -/
 def CrankOfKind (kind state : UInt8)
-    (quoted : Query.Inputs (Fin 5) → Handler.ClockNow → CrankCfg → Percolator.Oracle.Quote → Prop) : Prop :=
+    (quoted : Query.Inputs (Fin 5) → Handler.ClockNow → CrankCfg → Quote → Prop) : Prop :=
   ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
     (calls : List CpiCall), AgaveTxBounds c ms sg ix →
     RanCalling dispatch c ms sg ix pid c' calls →
     byteArrayRead ix 0 = 1 → byteArrayRead ix 1 = kind →
     Cranked state quoted c c' ms sg ix pid calls
-
-/-- **When a Pyth price is fresh.** Publish time and unix time are signed on chain: a negative one
-is never fresh. A price is fresh if it is at most `maxAge` seconds old, or dated at most 30 seconds
-ahead of the chain's clock, and was posted no later than the current slot. -/
-def PythFreshness : Prop :=
-  ∀ slot now published posted maxAge : UInt64,
-    Percolator.Oracle.pythFresh slot now published posted maxAge = true ↔
-      published.toNat < 2 ^ 63 ∧ now.toNat < 2 ^ 63 ∧
-      ((published.toNat ≤ now.toNat ∧ now.toNat - published.toNat ≤ maxAge.toNat) ∨
-        (now.toNat < published.toNat ∧ published.toNat - now.toNat ≤ 30)) ∧
-      posted ≤ slot
 
 /-- **There is no other crank.** A successful instruction with first byte 1 names one of the five
 kinds; any other second byte, or none, is refused. -/
@@ -157,7 +168,6 @@ structure CrankProgram : Prop where
   chainlink   : CrankOfKind Percolator.OracleAdapter.FEED_CHAINLINK STATE_LIVE ChainlinkQuoted
   switchboard : CrankOfKind Percolator.OracleAdapter.FEED_SWITCHBOARD STATE_LIVE SwitchboardQuoted
   settling    : CrankOfKind KIND_SETTLING STATE_SETTLING NoQuote
-  pythFreshness : PythFreshness
   onlyKinds   : OnlyKinds
 
 end Percolator.Oracles.Audit.EwmaCrankProgram

@@ -1,6 +1,7 @@
 import Percolator.Oracles.Audit.EwmaSettle
+import Percolator.Oracles.Proofs.EwmaCrankProgram
 import Percolator.Oracles.Proofs.EwmaCrankPlan
-import Percolator.Oracles.Proofs.ChainlinkBounds
+import Percolator.Oracles.Proofs.FeedBounds
 
 /-!
 # Percolator.Oracles.Proofs.EwmaSettle
@@ -15,7 +16,9 @@ namespace Percolator.Oracles.Proofs.EwmaSettle
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.EwmaOracle
 open LeanSVM.Verify.CheckedDispatch LeanSVM.Input HandlerContract ConstructiveChainAuto
 open LeanSVM.Verify.VerifiedHandler HandlerContract
+open Percolator.Oracles.Proofs
 open Percolator.Oracles.Audit.EwmaSettle
+open Percolator.Oracles.Proofs.EwmaCrankProgram (quoted)
 
 example (input : Ptr) :
     settleCustom input = Handler.entry (settle settleCustomRead) getClockSlot PErr.aliasedAccounts input := rfl
@@ -60,8 +63,7 @@ theorem custom_bounded (now : UInt64) : (settle (settleCustomRead) now).toUpdate
   have mkt := sat _ (List.Mem.tail _ (List.Mem.head _))
   change (settleCustomRead now).bounded x
   unfold settleCustomRead settleStateQ settleFeedQ settleTailQ
-  unfold Percolator.Oracle.customQuote Percolator.Oracle.priced
-  svm_query_bounds [LeanSVM.Verify.DslIxSysvar.queryU16]
+  svm_query_bounds [LeanSVM.Verify.DslIxSysvar.queryU16, FeedBounds.customQuote_bounded]
   all_goals first
     | exact cfg.fits (by decide) (by decide)
     | exact mkt.fits (by decide) (by decide)
@@ -75,15 +77,10 @@ theorem chainlink_bounded (now : UInt64) : (settle (settleChainlinkRead) now).to
   have mkt := sat _ (List.Mem.tail _ (List.Mem.head _))
   change (settleChainlinkRead now).bounded x
   unfold settleChainlinkRead settleStateQ settleFeedQ settleTailQ
-  unfold Percolator.Oracle.chainlinkQuote Percolator.Oracle.priced
-  svm_query_bounds [LeanSVM.Verify.DslIxSysvar.queryU16]
+  svm_query_bounds [LeanSVM.Verify.DslIxSysvar.queryU16, FeedBounds.chainlinkQuote_bounded]
   all_goals first
     | exact cfg.fits (by decide) (by decide)
     | exact mkt.fits (by decide) (by decide)
-    | exact ChainlinkBounds.entry_fits _ (ChainlinkBounds.ring_index _ _ (by
-        simp only [bne_iff_ne] at *
-        first | assumption | omega | exact And.right ‹_›)) _ (by assumption) (by decide)
-
 theorem switchboard_bounded (now : UInt64) : (settle (settleSwitchboardRead) now).toUpdateN.Bounded := by
   refine (settle (settleSwitchboardRead) now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
   · simp only [settle, List.mem_cons, List.not_mem_nil, or_false] at hp
@@ -93,8 +90,7 @@ theorem switchboard_bounded (now : UInt64) : (settle (settleSwitchboardRead) now
   have mkt := sat _ (List.Mem.tail _ (List.Mem.head _))
   change (settleSwitchboardRead now).bounded x
   unfold settleSwitchboardRead settleStateQ settleFeedQ settleTailQ
-  unfold Percolator.Oracle.switchboardQuote Percolator.Oracle.priced
-  svm_query_bounds [LeanSVM.Verify.DslIxSysvar.queryU16]
+  svm_query_bounds [LeanSVM.Verify.DslIxSysvar.queryU16, FeedBounds.switchboardQuote_bounded]
   all_goals first
     | exact cfg.fits (by decide) (by decide)
     | exact mkt.fits (by decide) (by decide)
@@ -106,13 +102,17 @@ theorem pyth_bounded (ts now : UInt64) : (settle (settlePythRead ts) now).toUpda
     all_goals exact ⟨trivial, by decide⟩
   have cfg := sat _ (List.Mem.head _)
   have mkt := sat _ (List.Mem.tail _ (List.Mem.head _))
+  have feed : ∀ (pin : Bool) (now ts maxAge : UInt64),
+      (Percolator.EwmaOracle.pythQuote (l := 2) (2 : Fin 4) pin (.field 0 Rec.Oracle.settleFeedIdOff) now ts maxAge).bounded x :=
+    fun _ _ _ _ => FeedBounds.pythQuote_bounded _ _ _ _ _ _ _
+      (show (Query.Key.field (0 : Fin 4) Rec.Oracle.settleFeedIdOff).fits x from cfg.fits (by decide) (by decide))
   change (settlePythRead ts now).bounded x
   unfold settlePythRead settleStateQ settleFeedQ settleTailQ
-  unfold Percolator.Oracle.pythQuote Percolator.Oracle.priced
-  svm_query_bounds [LeanSVM.Verify.DslIxSysvar.queryU16]
+  svm_query_bounds [LeanSVM.Verify.DslIxSysvar.queryU16, feed]
   all_goals first
     | exact cfg.fits (by decide) (by decide)
     | exact mkt.fits (by decide) (by decide)
+    | exact Nat.le_trans (by decide) (UInt64.le_iff_toNat_le.mp (FeedBounds.pythQuote_long x 2 (by assumption)))
 
 /-- A successful run of a settle handler: the checks passed, `settlePlan` accepted, the two words
 were written and nothing else happened. -/
@@ -268,7 +268,7 @@ theorem feed_ok {x : Inputs (Fin 4)} {kind : UInt8} {age : UInt64}
   obtain ⟨h1, h2, h3, rfl⟩ := h
   exact ⟨⟨h1, of_decide_eq_true h2, of_decide_eq_true h3⟩, rfl⟩
 
-theorem tail_ok {x : Inputs (Fin 4)} {word0 : UInt64} {q : Percolator.Oracle.Quote} {v : SettleView}
+theorem tail_ok {x : Inputs (Fin 4)} {word0 : UInt64} {q : Quote} {v : SettleView}
     (h : (settleTailQ (l := 2) word0 q).eval x = .ok v) :
     q.fresh = true ∧ v.word0 = word0 ∧ v.quote = q ∧ v.maxConf = cfgWord x Rec.Oracle.settleMaxConfBpsOff ∧
       v.minP = cfgWord x Rec.Oracle.minSettlePriceOff ∧ v.maxP = cfgWord x Rec.Oracle.maxSettlePriceOff ∧
@@ -279,14 +279,14 @@ theorem tail_ok {x : Inputs (Fin 4)} {word0 : UInt64} {q : Percolator.Oracle.Quo
   exact ⟨h1, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- What every settle read gives: the state checks, and a fresh quote from the pinned feed. -/
-def Read (quoted : Inputs (Fin 4) → Percolator.Oracle.Quote → Prop) (slot : UInt64) (x : Inputs (Fin 4))
+def Read (quoted : Inputs (Fin 4) → Quote → Prop) (slot : UInt64) (x : Inputs (Fin 4))
     (v : SettleView) : Prop :=
   ∃ expiry, (settleStateQ (l := 2) slot).eval x = .ok expiry ∧ quoted x v.quote ∧
     (settleTailQ (l := 2) (byteArrayReadU64 (x.acct 0).data 0) v.quote).eval x = .ok v
 
 theorem settled {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
     {calls : List CpiCall}
-    {quoted : Inputs (Fin 4) → Handler.ClockNow → Percolator.Oracle.Quote → Prop}
+    {quoted : Inputs (Fin 4) → Handler.ClockNow → Quote → Prop}
     (bounds : AgaveTxBounds c ms sg ix) (bounded : (settle read c.slot).toUpdateN.Bounded)
     (means : ∀ x v, (read c.slot).eval x = .ok v →
       Read (fun x q => quoted x ⟨c.slot, c.unixTimestamp⟩ q) c.slot x v)
@@ -322,7 +322,7 @@ theorem custom : SettleOfKind Percolator.OracleAdapter.FEED_CUSTOM CustomQuoted 
   have q' := (tail_ok ht).2.2.1
   refine ⟨expiry, hs, ⟨pinned, ?_⟩, q'.symm ▸ ht⟩
   rw [e] at hq
-  exact q'.symm ▸ hq
+  exact quoted (q'.symm ▸ hq)
 
 theorem chainlink : SettleOfKind Percolator.OracleAdapter.FEED_CHAINLINK ChainlinkQuoted := by
   intro c c' ms sg ix pid calls bounds success op kind
@@ -336,7 +336,7 @@ theorem chainlink : SettleOfKind Percolator.OracleAdapter.FEED_CHAINLINK Chainli
   have q' := (tail_ok ht).2.2.1
   refine ⟨expiry, hs, ⟨pinned, ?_⟩, q'.symm ▸ ht⟩
   rw [e] at hq
-  exact q'.symm ▸ hq
+  exact quoted (q'.symm ▸ hq)
 
 theorem switchboard : SettleOfKind Percolator.OracleAdapter.FEED_SWITCHBOARD SwitchboardQuoted := by
   intro c c' ms sg ix pid calls bounds success op kind
@@ -351,7 +351,7 @@ theorem switchboard : SettleOfKind Percolator.OracleAdapter.FEED_SWITCHBOARD Swi
   have q' := (tail_ok ht).2.2.1
   refine ⟨expiry, hs, ⟨pinned, ?_⟩, q'.symm ▸ ht⟩
   rw [e] at hq
-  exact q'.symm ▸ hq
+  exact quoted (q'.symm ▸ hq)
 
 theorem pyth : SettleOfKind Percolator.OracleAdapter.FEED_PYTH_V2 PythQuoted := by
   intro c c' ms sg ix pid calls bounds success op kind
@@ -364,7 +364,7 @@ theorem pyth : SettleOfKind Percolator.OracleAdapter.FEED_PYTH_V2 PythQuoted := 
   obtain ⟨pinned, rfl⟩ := feed_ok ha
   have e := (state_ok hs).2.2.2.2.2.1
   have q' := (tail_ok ht).2.2.1
-  refine ⟨expiry, hs, ⟨pinned, q'.symm ▸ hq, ?_, ?_⟩, q'.symm ▸ ht⟩
+  refine ⟨expiry, hs, ⟨pinned, quoted (q'.symm ▸ hq), ?_, ?_⟩, q'.symm ▸ ht⟩
   · rw [e] at posted
     exact posted
   · simp only [Bool.or_eq_true, decide_eq_true_eq] at published
