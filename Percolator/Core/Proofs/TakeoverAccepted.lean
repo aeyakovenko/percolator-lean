@@ -36,7 +36,7 @@ theorem top_view (a : Fin 4) (d : ByteArray) (j : Nat) :
       (positionIn d j).cachedMm, (positionIn d j).rawBasis, (positionIn d j).posPnl⟩ := by
   rw [Words.positionIn_eq]
   have e {i : Nat} (h : i + 8 ≤ 96) := PortfolioLegs.extract_u64 (t := d) (a := 136 + j * 96) (n := 96) h
-  change Held.mk (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 88)
+  change Impl.TradeRecords.Held.mk (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 88)
     (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 72)
     (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 48)
     (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 64) = _

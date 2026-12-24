@@ -23,7 +23,7 @@ open Percolator.Core.Proofs.TradeTable Percolator.Core.Proofs.TradeRows Percolat
 open Percolator.Core.Proofs.TradeSums (Added)
 
 abbrev Trade (n : Nat) (len : UInt64) (la : Nat) (L A γ o : Type) := OfferCall n len la 96 424 18 TradeRecords.Read
-  TradeRecords.MarketAsk Position L A γ TradeRecords.St o TradeRecords.Stepped TradeRecords.Top TradeRecords.Sums
+  TradeRecords.MarketAsk Position L A γ TradeRecords.St o TradeRecords.Stepped (TradeRecords.Top TradeRecords.St) TradeRecords.Sums
   TradeRecords.Held TradeRecords.Market Position
 
 variable {n : Nat} {len : UInt64} {la : Nat} {L A γ o : Type}

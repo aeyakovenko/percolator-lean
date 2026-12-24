@@ -209,7 +209,7 @@ def perAnswer : PerAnswer 96 424 Market Position Order Quote Unit St Stepped whe
 
 
 /-- The whole operation. -/
-def call : OfferCall 7 1 16 96 424 18 Read MarketAsk Position Order Quote Unit St Row Stepped Top Sums Held Market
+def call : OfferCall 7 1 16 96 424 18 Read MarketAsk Position Order Quote Unit St Row Stepped (Top St) Sums Held Market
     Position :=
   ⟨reads, asks, perAnswer, atEnd⟩
 

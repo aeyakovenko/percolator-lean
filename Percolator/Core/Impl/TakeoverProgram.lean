@@ -31,7 +31,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslArith LeanSVM
 open LeanSVM.Verify.PassedWalk (View)
 open Percolator.Core.Impl.TradeFill (Position Book Purse pick)
 open Percolator.Core.Impl.TradeRecords (MarketAsk marketAsk Market market position holdings portfolioSpec dexSpec
-  marketSpec upToDate creditOf isActive termsOf bookOf positionWords bookWords MAX_PASSED_MARKETS)
+  marketSpec upToDate creditOf isActive termsOf bookOf positionWords bookWords MAX_PASSED_MARKETS Held Top held legSums headWords)
 
 /-! ### What is carried -/
 
@@ -51,17 +51,9 @@ structure St where
   the taker has a position is active and has no young price. -/
   flags : UInt64
 
-/-- What the last pass reads of a record. -/
-structure Held where
-  (lock mm raw unpaid : UInt64)
-
 /-- What goes into the two headers. -/
 structure Sums where
   (capT lockT mmT imT capL lockL mmL imL : UInt64)
-
-structure Top where
-  (lock raw unpaid : UInt64)
-  s : St
 
 /-- What the takeover reads of the market. -/
 structure Row where
@@ -128,23 +120,11 @@ both gains are. -/
   return (gains, other, (flags + 65536) ||| (if stale then 0x100000000 else 0))
 
 /-- Nothing is asked and no one is called. -/
-def asks : Asks 4 1 0 Read MarketAsk Position UInt64 Unit Unit St Unit where
-  start a slot := ⟨a.capT, a.lockT, a.mmT, a.imT, a.capL, a.lockL, a.mmL, a.imL, 0, 0, slot, 0⟩
-  look s a asks m p q := do
-    let (gains, other, flags) ← lookCalc a.capT a.capL asks s.slot s.gains s.other s.flags m p q
-    return { s with gains, other, flags }
-  offer _ _ _ _ _ _ := Scalar.pure ()
-  offerWords _ := .nil
-  headSize := 0
-  offerSize := 0
-  head _ _ _ := .nil
-  program := 0
-  accounts := []
-  answerSpecs := []
-  answer _ := Pure.pure ()
-  answers := 0
-  answerFirst := 0
-  record := Pure.pure ()
+def asks : Asks 4 1 0 Read MarketAsk Position UInt64 Unit Unit St Unit :=
+  .nobody (fun a slot => ⟨a.capT, a.lockT, a.mmT, a.imT, a.capL, a.lockL, a.mmL, a.imL, 0, 0, slot, 0⟩)
+    fun s a asks m p q => do
+      let (gains, other, flags) ← lookCalc a.capT a.capL asks s.slot s.gains s.other s.flags m p q
+      return { s with gains, other, flags }
 
 /-! ### The takeover -/
 
@@ -182,10 +162,8 @@ def perAnswer : PerAnswer 96 424 Row Position UInt64 Unit Unit St Stepped where
 /-! ### The end -/
 
 /-- A record with nothing in it is erased. -/
-def topUp : TopUp 96 St Held Top where
-  view := do
-    return ⟨← View.u64 Rec.Leg.lockedMmOff, ← View.u64 Rec.Leg.cachedMmOff, ← View.u64 Rec.Leg.rawBasisOff,
-      ← View.u64 Rec.Leg.posPnlOff⟩
+def topUp : TopUp 96 St Held (Top St) where
+  view := held
   compute _ s p := Scalar.pure ⟨p.lock, p.raw, p.unpaid, s⟩
   next t := t.s
   words _ := .nil
@@ -193,11 +171,11 @@ def topUp : TopUp 96 St Held Top where
 
 /-- One market was asked for, the data has 8 bytes per market, and each header gets its free money and its three sums
 over the records. -/
-def atEnd : AtEnd 96 Read Held Unit St Top Sums where
+def atEnd : AtEnd 96 Read Held Unit St (Top St) Sums where
   settle s _ _ := Scalar.pure s
   topUp := some topUp
-  takerSums := [Rec.Leg.lockedMmOff.toNat, Rec.Leg.cachedMmOff.toNat, Rec.Leg.cachedImOff.toNat]
-  makerSums := [Rec.Leg.lockedMmOff.toNat, Rec.Leg.cachedMmOff.toNat, Rec.Leg.cachedImOff.toNat]
+  takerSums := legSums
+  makerSums := legSums
   check s a _ t l := do
     Scalar.require ((s.flags &&& 0xFFFF) == 1) Err.invalidArgument
     let passed := (s.flags >>> (16 : UInt64)) &&& (0xFFFF : UInt64)
@@ -205,13 +183,11 @@ def atEnd : AtEnd 96 Read Held Unit St Top Sums where
     match t, l with
     | [lockT, mmT, imT], [lockL, mmL, imL] => return ⟨s.capT, lockT, mmT, imT, s.capL, lockL, mmL, imL⟩
     | _, _ => return ⟨0, 0, 0, 0, 0, 0, 0, 0⟩
-  takerHead c := .put Rec.Portfolio.capitalOff c.capT <| .put Rec.Portfolio.totalLockedMmOff c.lockT <|
-    .put Rec.Portfolio.totalMmOff c.mmT <| .put Rec.Portfolio.totalImOff c.imT .nil
-  makerHead c := .put Rec.Portfolio.capitalOff c.capL <| .put Rec.Portfolio.totalLockedMmOff c.lockL <|
-    .put Rec.Portfolio.totalMmOff c.mmL <| .put Rec.Portfolio.totalImOff c.imL .nil
+  takerHead c := headWords c.capT c.lockT c.mmT c.imT
+  makerHead c := headWords c.capL c.lockL c.mmL c.imL
 
 /-- The whole operation. -/
-def call : OfferCall 4 1 0 96 424 8 Read MarketAsk Position UInt64 Unit Unit St Unit Stepped Top Sums Held Row
+def call : OfferCall 4 1 0 96 424 8 Read MarketAsk Position UInt64 Unit Unit St Unit Stepped (Top St) Sums Held Row
     Position :=
   ⟨reads, asks, perAnswer, atEnd⟩
 

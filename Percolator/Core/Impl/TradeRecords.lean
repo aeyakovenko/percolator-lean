@@ -54,9 +54,10 @@ structure Held where
 structure Sums where
   (capT lockT mmT imT capM lockM mmM imM : UInt64)
 
-structure Top where
+/-- What a top-up writes, and the carried state after it. -/
+structure Top (σ : Type) where
   (lock raw unpaid : UInt64)
-  s : St
+  s : σ
 
 /-! ### The records on chain -/
 
@@ -216,6 +217,18 @@ def tally (s : St) (v : Filled) : Scalar Stepped := do
 
 /-! ### The end -/
 
+def held : View 96 Held := do
+  return ⟨← View.u64 Rec.Leg.lockedMmOff, ← View.u64 Rec.Leg.cachedMmOff, ← View.u64 Rec.Leg.rawBasisOff,
+    ← View.u64 Rec.Leg.posPnlOff⟩
+
+/-- The three words of a record that a portfolio's header sums. -/
+def legSums : List Nat := [Rec.Leg.lockedMmOff.toNat, Rec.Leg.cachedMmOff.toNat, Rec.Leg.cachedImOff.toNat]
+
+/-- A portfolio's free money and its three sums over the records. -/
+@[inline] def headWords (capital lock mm im : UInt64) : LeanSVM.Writes :=
+  .put Rec.Portfolio.capitalOff capital <| .put Rec.Portfolio.totalLockedMmOff lock <|
+    .put Rec.Portfolio.totalMmOff mm <| .put Rec.Portfolio.totalImOff im .nil
+
 /-- Free money after the fills (`TradeFill.Purse.settled`). -/
 @[inline] def settled (capital debt freed gets pays : UInt64) : Scalar UInt64 := do
   let p ← TradeFill.Purse.settled ⟨capital, 0, 0, 0, ⟨debt, freed, gets, pays, false⟩⟩
@@ -223,10 +236,8 @@ def tally (s : St) (v : Filled) : Scalar Stepped := do
 
 /-- Fill up the lock of one traded position from the free money (`TradeFill.topUp`). A record with nothing in it is
 erased. -/
-def topUp : TopUp 96 St Held Top where
-  view := do
-    return ⟨← View.u64 Rec.Leg.lockedMmOff, ← View.u64 Rec.Leg.cachedMmOff, ← View.u64 Rec.Leg.rawBasisOff,
-      ← View.u64 Rec.Leg.posPnlOff⟩
+def topUp : TopUp 96 St Held (Top St) where
+  view := held
   compute maker s p := do
     let free := if maker then s.fM else s.fT
     let (purse, x) := TradeFill.topUp ⟨free, 0, 0, 0, ⟨0, 0, 0, 0, false⟩⟩ ⟨0, 0, 0, 0, p.mm, 0, p.lock⟩
@@ -243,14 +254,14 @@ def topUp : TopUp 96 St Held Top where
 
 /-- Both sides are settled, the locks are filled up, both are checked, and the header of each portfolio gets its free
 money and its three sums over the records. -/
-def atEnd : AtEnd 96 Read Held Unit St Top Sums where
+def atEnd : AtEnd 96 Read Held Unit St (Top St) Sums where
   settle s a _ := do
     let t ← settled a.capT s.dT s.fT s.gT s.pT
     let m ← settled a.capM s.dM s.fM s.gM s.pM
     return ⟨s.dT, t, s.gT, s.pT, s.counts, s.dM, m, s.gM, s.pM, s.slot, s.credT, s.credM⟩
   topUp := some topUp
-  takerSums := [Rec.Leg.lockedMmOff.toNat, Rec.Leg.cachedMmOff.toNat, Rec.Leg.cachedImOff.toNat]
-  makerSums := [Rec.Leg.lockedMmOff.toNat, Rec.Leg.cachedMmOff.toNat, Rec.Leg.cachedImOff.toNat]
+  takerSums := legSums
+  makerSums := legSums
   check s _ _ t m :=
     match t, m with
     | [lockT, mmT, imT], [lockM, mmM, imM] => do
@@ -258,9 +269,7 @@ def atEnd : AtEnd 96 Read Held Unit St Top Sums where
       check ((s.counts >>> 16) &&& 0xFFFF) s.gM s.pM ((s.counts >>> 33) &&& 1) s.fM lockM mmM imM s.credM
       return ⟨s.fT, lockT, mmT, imT, s.fM, lockM, mmM, imM⟩
     | _, _ => Scalar.pure ⟨0, 0, 0, 0, 0, 0, 0, 0⟩
-  takerHead c := .put Rec.Portfolio.capitalOff c.capT <| .put Rec.Portfolio.totalLockedMmOff c.lockT <|
-    .put Rec.Portfolio.totalMmOff c.mmT <| .put Rec.Portfolio.totalImOff c.imT .nil
-  makerHead c := .put Rec.Portfolio.capitalOff c.capM <| .put Rec.Portfolio.totalLockedMmOff c.lockM <|
-    .put Rec.Portfolio.totalMmOff c.mmM <| .put Rec.Portfolio.totalImOff c.imM .nil
+  takerHead c := headWords c.capT c.lockT c.mmT c.imT
+  makerHead c := headWords c.capM c.lockM c.mmM c.imM
 
 end Percolator.Core.Impl.TradeRecords

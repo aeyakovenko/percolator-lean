@@ -37,7 +37,7 @@ def withFree (maker : Bool) (s : Impl.TradeRecords.St) (free : UInt64) : Impl.Tr
 
 def freeOf (maker : Bool) (s : Impl.TradeRecords.St) : UInt64 := if maker then s.fM else s.fT
 
-theorem compute_ok {maker : Bool} {s : Impl.TradeRecords.St} {p : Impl.TradeRecords.Held} {t : Impl.TradeRecords.Top}
+theorem compute_ok {maker : Bool} {s : Impl.TradeRecords.St} {p : Impl.TradeRecords.Held} {t : Impl.TradeRecords.Top Impl.TradeRecords.St}
     (ok : (Impl.TradeRecords.topUp.compute maker s p).eval = .ok t) (x : Position) (lock : x.lock = p.lock)
     (mm : x.mm = p.mm) : let r := Impl.TradeFill.topUp (loose (freeOf maker s)) x
     t = ⟨r.2.lock, p.raw, p.unpaid, withFree maker s r.1.free⟩ := by

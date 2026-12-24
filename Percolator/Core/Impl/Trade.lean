@@ -131,7 +131,7 @@ def perAnswer : PerAnswer 96 424 TradeRecords.Market Position Order Unit Unit St
   makerWords v := positionWords v.filled.b
 
 /-- The whole operation. -/
-def call : OfferCall 5 1 0 96 424 18 Read MarketAsk Position Order Unit Unit St Unit Stepped Top Sums Held
+def call : OfferCall 5 1 0 96 424 18 Read MarketAsk Position Order Unit Unit St Unit Stepped (Top St) Sums Held
     TradeRecords.Market Position :=
   ⟨reads, asks, perAnswer, atEnd⟩
 
