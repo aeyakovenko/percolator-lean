@@ -5,10 +5,11 @@ Not part of the tree (`lake env lean wip-wwords/ReduceOldFromNew.lean`). Two old
 `PromiseCoreLiqAndAdl`, derived from the trade page's sentences (hypotheses) for a fill that only reduces one side.
 
 * `reduce_only_never_increases_risk`: `buyer_reduces`, `seller_reduces`: that side's position does not grow and does
-  not change side. The margin is a function of the size, so the old margin clause is arithmetic, not a page sentence.
-  In a market that a liquidation has cut, closing 1 of the smallest units may leave the position as it was.
-* `compiled_close_strictly_reduces_position`: the same two. Weaker: strictly smaller only in an uncut market or for
-  more than 1 smallest unit. Its other half (the close does not take from the others on the side) is `OthersKeepTheirs`.
+  not change side. In a market that a liquidation has cut, closing 1 of the smallest units may leave the position as it
+  was. Weaker: that the margin required does not grow is not derived here (it is a function of the size).
+* `compiled_close_strictly_reduces_position`: the same two, and `others_keep`. Weaker: strictly smaller only in an
+  uncut market or for more than 1 smallest unit. Not said: the old bounds of the close amount by the side's raw size
+  and open interest, which were about the removed kernel.
 -/
 set_option autoImplicit false
 
@@ -45,5 +46,12 @@ theorem seller_reduces {d : Deal} (fits : OnlyWhatFits d) (moves : PositionsMove
   · have := (exact_ uncut).2
     omega
   · omega
+
+/-- The other half: whoever is not in the trade does not lose size. -/
+theorem others_keep {d : Deal} (theirs : OthersKeepTheirs d) (p : Pubkey)
+    (real : PortfolioOf d.before d.pid d.dex p ∧ p ≠ d.a ∧ p ≠ d.b) (f : Fill) (mem : f ∈ d.fills) :
+    (position d.before p f.market).natAbs ≤ (position d.after p f.market).natAbs := by
+  have one : [p].Nodup := by simp
+  exact ((theirs [p] one (fun q inside => List.mem_singleton.mp inside ▸ real) f mem).1 p (List.mem_singleton.mpr rfl)).1
 
 end ReduceOldFromNew

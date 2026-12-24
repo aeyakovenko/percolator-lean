@@ -13,7 +13,8 @@ InitPromises (PropAmmInit.created): replaced by decision: `V.matcher_init_pins_a
 MatcherQuoteBoundsReturnAndFrame: replaced by decision (new request and price rule): `V.matcher_match_return_header_and_bounds`. The old
   per-leg price rule `PropQuoteLegBound` is now `P.Quote.price`, with a half-spread discount for asks on both sides.
 MatcherRejectsBadAuthOrPausedOrUnknown: `V.rejects` (with `V.refused_unchanged`).
-MatcherUpdateAuthAndImmutableAllowlist: `V.matcher_config_requires_authority`.
+MatcherUpdateAuthAndImmutableAllowlist: `V.matcher_config_requires_authority`, and `update_apart` (context is not
+  the owner's account).
 LimitBookPromises: replaced by decision: fills by CPI became quotes (`FillWorks` -> `QuoteWorks`, `SomeFill` ->
   `SomeQuote`, `QuoteGoodAnswer` added). The other sentences have the same text, with `Quoting` for `Fill`, and are in
   today's bundle: `limitBook_kept`. Which order answers a row changed by decision (`Answer`).
@@ -27,12 +28,21 @@ namespace MatcherOldFromNew
 open LeanSVM LeanSVM.Verify Percolator Percolator.LimitBook.Audit
 open Percolator.Matchers.Proofs
 
-#check @Percolator.Verify.PromisePropAmm.matcher_init_pins_authorities
-#check @Percolator.Verify.PromisePropAmm.matcher_match_return_header_and_bounds
-#check @Percolator.Verify.PromisePropAmm.matcher_config_requires_authority
-#check @Percolator.Verify.PromisePropAmm.rejects
-#check @Percolator.Verify.PromisePropAmm.refused_unchanged
-#check @matchers_all_complete
+theorem update_apart (exactly : Percolator.PropAmm.Audit.UpdateExactlyWhenAllowed) (d : Percolator.PropAmm.Audit.Update)
+    (ok : d.ok) : d.context.key ≠ d.owner.key := by
+  obtain ⟨count, distinct, -⟩ := (exactly.2 d).1 ok
+  obtain ⟨x, y, is⟩ := Percolator.Verify.PromisePropAmm.two_of count
+  intro same
+  have first : d.context.key = x.key := by
+    obtain ⟨c, pid, sg, ix, metas, cpi, linked, returns, enough, fits, opcode, policy, unlinked⟩ := d
+    subst is; rfl
+  have second : d.owner.key = y.key := by
+    obtain ⟨c, pid, sg, ix, metas, cpi, linked, returns, enough, fits, opcode, policy, unlinked⟩ := d
+    subst is; rfl
+  unfold Attempt.Distinct at distinct
+  rw [is] at distinct
+  rw [first, second] at same
+  simp [same] at distinct
 
 /-- The sentences of the order book that the old page had and that did not change. -/
 theorem limitBook_kept :
