@@ -1,3 +1,4 @@
+import Percolator.Oracles.Proofs.AdapterExample
 import Percolator.Oracles.Proofs.OracleAdapterInit
 import Percolator.Oracles.Proofs.OracleAdapterCrankPost
 import Percolator.Oracles.Proofs.OraclesPythNV
