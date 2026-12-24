@@ -31,8 +31,7 @@ Weaker than before:
   margins; unpaid gains hold off a takeover only down to that floor; the healthy side of a hedge can be taken (a WARNING
   on the page).
 - no loss (lead; mentioned to the user): a broke position in a market that winds down is closed, at the last price,
-  which
-  stays for good.
+  which stays for good.
 - no loss (lead): Op 12 settles the whole portfolio, as the refresh that anybody may call at any time. Side, units,
   market and worth stay (`otherStays`, `worthKept`).
 Accepted before: takeover instead of partial liquidation at the liquidator's choice; taken = min(requested, needed);
