@@ -1,19 +1,23 @@
 import Percolator.Insurance.Audit.ShareValue
 import Percolator.Oracles.Audit.AdapterHistory
+import Percolator.Oracles.Proofs.AdapterCrankPromises
 
 /-! # A market with the oracle adapter gets its price from the feed only
 
-Issue #447. The two goals, with five steps to close. Allowed axioms: propext, Classical.choice, Quot.sound. No
-native_decide, no bv_decide.
+Issue #447. The two goals, with four steps to close (marked `sorry`); step 4 is proved. Allowed axioms: propext,
+Classical.choice, Quot.sound. No native_decide, no bv_decide.
 
-Step 4 (`crank_runs_core`) waits for the next lean-svm pin, see there. That the premises of the goals hold together
-is shown in `PriceFromTheFeedExample`, and a Crank on that chain in `PriceFromTheFeedExampleCrank`. -/
+That the premises of the goals hold together is shown in `PriceFromTheFeedExample`, and a Crank on that chain in
+`PriceFromTheFeedExampleCrank`. -/
 set_option autoImplicit false
 
 namespace Percolator.Oracles.Proofs.PriceFromTheFeed
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.DslPdaExt Percolator Percolator.Oracles.Audit
 open Percolator.Core.Audit Percolator.Oracles.Audit.AdapterHistory Percolator.Oracles.Audit.AdapterCrank
 open Percolator.Insurance.Audit.ShareValue (Step CoreRun CoreRuns)
+open LeanSVM.Verify.Query LeanSVM.Verify.HandlerContract LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.ConstructiveChainAuto
+open LeanSVM.Verify.VerifiedHandler
+open Percolator.Oracle Percolator.OracleAdapter
 
 /-- The market `mkt` of the real Core gets its price from the adapter `a`: they name each other, and the market's price
 key is the address that only the adapter signs for. -/
@@ -88,9 +92,8 @@ theorem only_its_crank {ada core : Deployment} {c c' : Chain} {metas : List TxAc
 
 /-! ### Step 4: the crank's call ran Core
 
-NEEDS LEAN-SVM `1285f53` or later, which the pin does not have yet. The crank reads the unix time, so turn its run
-into one of `entry` with `Handler.untimed_linked`, then apply `Handler.accepted_all`: it takes calls signed with bare
-seeds, as `updateCall` is. The example in lean-svm is `Verify/TransactionHandlerAcceptedSeedsTest.lean`. -/
+The crank reads the unix time and signs with seeds that it names: `Handler.untimed_linked` turns its run into one of
+`entry`, and `Handler.accepted_all` says what a linked callee did. -/
 theorem crank_runs_core (d : Crank) (ok : d.ok) (deployed : Deployed d.core.key Percolator.Core.program d.cpi d.linked) :
     ∃ u c₀ after, d.facts.decides = .ok u ∧ SameContents d.asked c₀ d.c ∧
       CalleeRan d.core.key Percolator.Core.program (request u) d.asked c₀ after ∧
@@ -98,7 +101,36 @@ theorem crank_runs_core (d : Crank) (ok : d.ok) (deployed : Deployed d.core.key 
       (d.c.acctOrEmpty d.market.key).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat →
         CpiAccountSnapshot.of (d.committed.acctOrEmpty d.market.key) =
           CpiAccountSnapshot.of (after.acctOrEmpty d.market.key)) := by
-  sorry
+  obtain ⟨unique, adapter, market, writable, same, u, decided⟩ := (AdapterCrankPromises.did d ok).choose_spec.choose_spec.2.1
+  obtain ⟨st, read⟩ := AdapterCrankPromises.read_ok d same
+  obtain ⟨-, plan, -⟩ := AdapterCrankPromises.read_iff d read
+  have program : (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 4 d.enough) 4).key
+      AdapterCrankPromises.updateCall.progSlot = d.core.key := rfl
+  have timed : RanLinked d.linked d.cpi (Handler.entryTimed (fun now => adapterCrankHandler now.unixTime)
+      Handler.getClockNow PErr.aliasedAccounts) d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
+    obtain ⟨post, run⟩ := ok
+    have committed : d.committed = commitIx d.c d.metas d.sg post := by
+      unfold Attempt.committed
+      rw [run]
+    have calls : d.calls = post.cpiCalls := by
+      unfold Attempt.calls
+      rw [run]
+    rw [d.at_start AdapterCrankPromises.routedCrank] at run
+    exact ⟨d.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.policy, d.unlinked, run,
+      committed, calls.symm⟩
+  have run := Handler.untimed_linked (fun now => adapterCrankHandler now.unixTime) d.fits timed
+  have all := Handler.accepted_all (fun _ => adapterCrankHandler d.c.unixTimestamp) (AdapterCrankPromises.safe _)
+    (AdapterCrankPromises.bounded _) (spec := AdapterCrankPromises.updateCall) AdapterCrankPromises.sized
+    (when_ := fun _ _ _ => true) (fun a slot new p => AdapterCrankPromises.after_eq d.c.unixTimestamp slot a slot new p)
+    rfl d.fits run d.enough read (plan.trans decided) rfl (by rw [program]; exact deployed.1)
+  dsimp only at all
+  rw [program] at all
+  obtain ⟨c₁, c₀, after, wrote, held, called, holds⟩ := all.ran deployed
+  have listed : (d.market.key, true, false) ∈ d.asked := List.mem_cons_self
+  have untouched : ∀ k, c₁.acctOrEmpty k = d.c.acctOrEmpty k := fun k => wrote.others k (fun h => nomatch h)
+  refine ⟨u, c₀, after, decided, fun a member => ?_, called, fun size small => ?_⟩
+  · exact (held a member).trans (by rw [untouched])
+  · exact holds d.market.key false listed (by rw [untouched]; exact size) (by rw [untouched]; exact small)
 
 /-! ### Step 5: what Core does with that call
 
