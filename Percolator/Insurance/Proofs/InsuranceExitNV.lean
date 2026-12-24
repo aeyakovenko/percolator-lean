@@ -497,9 +497,7 @@ theorem del_step1_frame :
       (mkCpiPoolAcct insPoolKey insPoolBump 2_000 insPoolCooldown insPoolDelay insMktId)
       (mkCpiReceiptAcct insPoolKey insOwnerKey 1_000 10 0 0 0 0)
       hSReq (delayed_live reqMs) del_pool_some rfl
-      (by
-        simp only [mkCpiPoolAcct, size_patchFieldList]
-        decide)
+      (by simp only [mkCpiPoolAcct, size_patchFieldList])
       (by decide +kernel)
       (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
       del_rec_some rfl
@@ -556,6 +554,7 @@ private theorem delayed_exit_live_nv_of
       (withdrawMetas pool receipt owner dex mkt dest mint vault splTokenProgId core))
     (hPB : PoolBound c pid pool core dex mkt mint)
     (hRB : RecBound c pid receipt pool owner)
+    (hSize : (c.acctOrEmpty pool).data.size = InsPoolOff.size.toNat)
     (hDelPos : 0 < (InsPoolView.readBytes (c.acctOrEmpty pool).data).delay)
     (hPend0 : (InsReceiptView.readBytes (c.acctOrEmpty receipt).data).pending = 0)
     (hReqPos : 0 < reqShares)
@@ -586,7 +585,7 @@ private theorem delayed_exit_live_nv_of
     DelayedExitLiveNV := by
   obtain ⟨hReqOk, hWdOk, hSettled⟩ :=
     delayed_exit_live c pid pool receipt owner dex mkt dest mint vault splTokenProgId core
-      reqShares slot2 cpi linked hSReq hLReq hSWd hLWd hPB hRB hDelPos hPend0 hReqPos hReqLe hShLe
+      reqShares slot2 cpi linked hSReq hLReq hSWd hLWd hPB hRB hSize hDelPos hPend0 hReqPos hReqLe hShLe
       hWorth hCapFit hSlotFit hSlot2Ge hCd (fun _ => hPayPre)
   exact ⟨c, pid, pool, receipt, owner, dex, mkt, dest, mint, vault, core, reqShares, slot2,
     cpi, linked, hSReq, hLReq, hSWd, hLWd, hDelPos, hPend0, hReqPos, hSlot2Ge, hPayPos,
@@ -637,6 +636,9 @@ theorem delayed_exit_live_nv : DelayedExitLiveNV := by
     (delayed_setup _ _ (by decide) (by decide) (by decide))
     (delayed_live _)
     del_poolBound del_recBound
+    (by
+      rw [del_pool_acct]
+      decide +kernel)
     (by
       rw [del_pool_acct]
       decide +kernel)

@@ -178,9 +178,7 @@ private theorem sizes : Rec.Market.size.toNat ≠ 165 ∧ Rec.Portfolio.accountS
     Rec.Market.size.toNat ≠ Rec.Dex.size.toNat ∧ Rec.Portfolio.accountSize.toNat ≠ Rec.Dex.size.toNat := by decide
 
 theorem payIn (kind : Audit.PayIn.Goal) : OpMoney kind.op := by
-  refine opMoney_of_handler (run := kind.entry)
-    (Percolator.Core.routes (by cases kind <;> simp [Percolator.Core.rows, Audit.PayIn.Goal.op,
-      Audit.PayIn.Goal.entry])) ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered _ absent money step
   let call : Audit.PayIn.Call kind :=
     { d with enough := Nat.le_of_eq (Audit.PayIn.exactCount kind d ok).symm }
@@ -216,11 +214,8 @@ theorem payIn (kind : Audit.PayIn.Goal) : OpMoney kind.op := by
     (there ▸ longNew ▸ noToken.2) live (fun x ne => ⟨owed_elsewhere old ne, owed_elsewhere new ne⟩)
     fun stays _ _ _ => (Audit.PayIn.books kind call done stays).1
 
-theorem potPayout (pot : Audit.PotPayout.Pot) {op : UInt8} {run : Ptr → SolanaM Unit}
-    (opIs : pot.op = op) (runIs : pot.entry = run)
-    (routed : Attempt.Routes Percolator.Core.program op run) : OpMoney op := by
-  subst opIs runIs
-  refine opMoney_of_handler routed ?_
+theorem potPayout (pot : Audit.PotPayout.Pot) : OpMoney pot.op := by
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered _ absent money step
   let call : Audit.PotPayout.Call pot :=
     { d with enough := Nat.le_of_eq (Audit.PotPayout.exactCount pot d ok).symm }
@@ -247,8 +242,7 @@ theorem potPayout (pot : Audit.PotPayout.Pot) {op : UInt8} {run : Ptr → Solana
       ⟨vaultHas, destHas, fun native => absurd plain native⟩).1
 
 theorem claimReward : OpMoney IxOp.claimReward := by
-  refine opMoney_of_handler (run := Impl.ClaimReward.claimEntry)
-    (Percolator.Core.routes (by simp [Percolator.Core.rows])) ?_
+  refine opMoney_of_handler (op := IxOp.claimReward) Percolator.Core.itself ?_
   intro dep d ok pid _ numbered _ absent money step
   let call : Audit.ClaimReward.Call :=
     { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
@@ -275,8 +269,7 @@ theorem claimReward : OpMoney IxOp.claimReward := by
       ⟨vaultHas, destHas, fun native => absurd plain native⟩).1
 
 theorem withdrawCollateral : OpMoney IxOp.withdrawCollateral := by
-  refine opMoney_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows] :
-    (IxOp.withdrawCollateral, Impl.Withdraw.withdrawEntry) ∈ Percolator.Core.rows)) ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered _ absent money step
   let call : Audit.Withdraw.Call := { d with enough := Proofs.Withdraw.atLeast d ok }
   have done : call.ok := ok

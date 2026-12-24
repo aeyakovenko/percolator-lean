@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DexSol
 import LeanSVM.Verify.HandlerMeets
 import LeanSVM.Verify.DslArith
 import LeanSVM.Verify.QueryUpdate
@@ -9,6 +10,7 @@ import Percolator.Core.Proofs.Booked
 import Percolator.Core.Audit.PotPayout
 import Percolator.Core.Proofs.Records
 import Percolator.Core.Proofs.VaultPays
+import Percolator.Core.Proofs.Program
 
 /-!
 # Percolator.Core.Proofs.PotPayout
@@ -41,12 +43,13 @@ theorem bufferEntry_eq : bufferEntry =
   funext fun input => congrFun (congrArg (fun entry => exactly 7 entry Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
-theorem Pot.entry_eq (pot : Pot) : pot.entry =
+/-- A call of this operation runs its handler. -/
+theorem Pot.routed (pot : Pot) : Attempt.Routes Percolator.Core.program pot.op (
     exactly PotPayout.count (Handler.entry pot.handler LeanSVM.getClockSlot PErr.aliasedAccounts)
-      Err.invalidArgument := by
+      Err.invalidArgument) := by
   cases pot
-  · exact insuranceEntry_eq
-  · exact bufferEntry_eq
+  · exact insuranceEntry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows, Pot.op])
+  · exact bufferEntry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows, Pot.op])
 
 theorem safe (pot : Pot) (now : UInt64) : (pot.handler now).toUpdateN.Safe := by
   cases pot
@@ -180,11 +183,10 @@ theorem did {pot : Pot} (d : Call pot) (ok : d.ok) : Did pot d d.inputs := by
   obtain ⟨post, run⟩ := success
   have mem : d.start.mem = (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
   obtain ⟨count, inner⟩ := exactly_ok d.fits mem
-    ((congrFun (congrFun pot.entry_eq ACC_MEM_LO) d.start).symm.trans run) (by decide)
+    ((d.at_start pot.routed).symm.trans run) (by decide)
   have long := (Handler.ran_from pot.handler (safe pot _) (bounded pot _) d.fits mem rfl rfl rfl inner).choose_spec
   obtain ⟨_, _, _, _, _, long, -⟩ := long
-  have ran := (congrArg (fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls) pot.entry_eq).mp
-    (d.ran ok)
+  have ran := d.ran_routed pot.routed ok
   obtain ⟨n, v, new, saw, sat, read, computed, _, done⟩ := Handler.ran_transfer
     pot.handler (safe pot _) (bounded pot _) (spl := payment) (when_ := fun _ _ _ => true)
     (fun _ _ _ _ => by cases pot <;> rfl) d.fits (RanCalling.exactly d.fits ran (by decide)).2 (by decide)
@@ -251,8 +253,7 @@ private theorem records {pot : Pot} {d : Call pot} (p : Did pot d d.inputs) :
   exact ⟨all.2.2, all.2.1, all.1⟩
 
 theorem exactCount : Call.ExactlyThisManyAccounts := fun pot =>
-  Attempt.exactlyOf (tooMany := Err.invalidArgument) (fun d ok =>
-    (congrArg (fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls) pot.entry_eq).mp (d.ran ok))
+  Attempt.exactlyOf (tooMany := Err.invalidArgument) (fun d ok => d.ran_routed pot.routed ok)
     (by decide)
 
 theorem allowedOfOk (pot : Pot) (d : Call pot) (ok : d.ok) : d.Allowed := by
@@ -550,21 +551,26 @@ theorem staysSane : StaysSane := by
     obtain ⟨i, b, eq⟩ := recs k old
     rw [eq]
     exact limits k old
-  · rcases is with m | p
+  · rcases is with ⟨eDex, isDex⟩ | m | p
+    · have ne : k ≠ d.mkt.key := ne_dex_size isDex mktSizeNow (by decide)
+      have out : k ∉ [d.dest.key, d.vault.key] := fun token =>
+        (tokenSize k token).2.elim (fun z => ne_dex_size isDex z (by decide) rfl)
+          fun z => ne_dex_size isDex z (by decide) rfl
+      exact dex_rich (live k) eDex isDex (apart k ne out)
     · have old := (isMarket k).mp m
       by_cases here : k = d.mkt.key
       · subst here
         have kept : (d.after.acctOrEmpty d.mkt.key).lamports = (d.c.acctOrEmpty d.mkt.key).lamports :=
           congrArg (·.lamports) record.2.1.2.1
         rw [kept]
-        exact live _ (.inl old)
+        exact live _ (.inr (.inl old))
       have out : k ∉ [d.dest.key, d.vault.key] := fun token =>
         (noRecord _ _ (.inl (tokenSize k token).1)).1 old
       rw [apart k here out]
-      exact live k (.inl old)
+      exact live k (.inr (.inl old))
     · have old := (isPortfolio k).mp p
       rw [portfolio k (.inr old)]
-      exact live k (.inr old)
+      exact live k (.inr (.inr old))
 
 /-! ### It works -/
 
@@ -665,8 +671,8 @@ theorem works : Works := by
         simp only [slot]
         exact sent
       cases pot <;> exact run)
-  have entered : pot.entry ACC_MEM_LO d.start = .ok () post := by
-    refine (congrFun (congrFun pot.entry_eq ACC_MEM_LO) d.start).trans ?_
+  have entered : Percolator.Core.program ACC_MEM_LO d.start = .ok () post := by
+    refine (d.at_start pot.routed).trans ?_
     rw [exactly_run d.fits (show d.start.mem = _ from rfl) (show 7 < 2 ^ 64 by decide),
       ite_eq_right (by omega), ite_eq_right (by omega)]
     exact run

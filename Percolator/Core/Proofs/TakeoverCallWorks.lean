@@ -188,7 +188,7 @@ theorem works (r : Call) (vault : Pubkey) (sane : Sane r.c r.pid r.dex.key)
           (TradeDone.purseOf r.c r.taker.key)).eval = .ok x := runs is
       rw [market, asks] at ok
       exact ok) before
-  refine CheckedCall.call_ok Impl.TakeoverProgram.works r rfl ?_ r.opcode.1 before after
+  refine CheckedCall.call_ok Impl.TakeoverProgram.works r (r.at_start Percolator.Core.routes_takeover) ?_ r.opcode.1 before after
   exact (List.Nodup.sublist ((List.take_sublist 4 r.metas).map _) distinct)
 
 end Percolator.Core.Proofs.TakeoverCalls

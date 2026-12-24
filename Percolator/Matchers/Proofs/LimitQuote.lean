@@ -88,7 +88,7 @@ theorem fromPercolator_eval (x : Inputs (Fin 3)) (small : (x.acct 2).data.size <
   have c6 : start.toUInt64 + 37 + n.toUInt64 * 33 ≤ UInt64.ofNat data.size ↔
       start.toNat + 37 + n.toNat * 33 ≤ data.size := by
     rw [UInt64.le_iff_toNat_le, size, oend]
-  have c7 : (20 : UInt64) ≤ length.toUInt64 ↔ 20 ≤ length.toNat := by rw [UInt64.le_iff_toNat_le, up]; rfl
+  have c7 : (1 : UInt64) ≤ length.toUInt64 ↔ 1 ≤ length.toNat := by rw [UInt64.le_iff_toNat_le, up]; rfl
   simp only [c1, c2, c3, c4, c5, c6, c7, and_assoc]
 
 theorem fromPercolator_bounded (x : Inputs (Fin 3)) (book : UInt64.ofNat (x.acct 0).data.size = 896) :

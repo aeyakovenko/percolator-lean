@@ -2,6 +2,7 @@ import Percolator.Core.Audit.WithdrawCollateral
 import Percolator.Core.Proofs.WithdrawRead
 import LeanSVM.Verify.PromiseHandler
 import LeanSVM.Verify.TransactionHandlerTransfer
+import Percolator.Core.Proofs.Program
 
 /-! What one successful Core Op 7 did to the chain. -/
 namespace Percolator.Core.Proofs.Withdraw
@@ -15,9 +16,13 @@ open Percolator.Core.Audit.Withdraw (Call)
 abbrev seenBy (d : Call) : Inputs (Fin 7) :=
   trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 7 d.enough) 7
 
-theorem entryIs (input : Ptr) :
-    withdrawEntry input = Handler.entry withdraw getClockSlot PErr.aliasedAccounts input :=
-  DslEvent.verifiedBody_eq _ _
+private theorem entry_eq : withdrawEntry = Handler.entry withdraw getClockSlot PErr.aliasedAccounts :=
+  funext fun _ => DslEvent.verifiedBody_eq ..
+
+/-- A call of this operation runs its handler. -/
+theorem routed : Attempt.Routes Percolator.Core.program IxOp.withdrawCollateral
+    (Handler.entry withdraw getClockSlot PErr.aliasedAccounts) :=
+  entry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows])
 
 /-- The one word that is written: the free money of the portfolio. -/
 def writes (x : Inputs (Fin 7)) : List (Pubkey × HandlerContract.Contract.Words) :=
@@ -41,10 +46,7 @@ structure Did (d : Call) : Prop where
   wrote : WroteBut d.c d.committed d.pid (writes (seenBy d)) [d.vault.key, d.dest.key]
 
 theorem did {d : Call} (ok : d.ok) : Did d := by
-  have anyEntry : ∀ e, withdrawEntry = e → RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
-    rintro _ rfl
-    exact d.ran ok
-  have run := anyEntry _ (funext entryIs)
+  have run := d.ran_routed routed ok
   have unique : ((d.metas.take 7).map (·.key)).Nodup := by
     obtain ⟨_, _, same, _, _, _, _, _, _, _, _, _, _, success, _, _⟩ := run
     obtain ⟨_, parsed⟩ := VerifiedHandler2.prefixTrailing_of_ok _ d.fits same (by decide) success

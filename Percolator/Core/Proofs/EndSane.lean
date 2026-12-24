@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.SaneStep
 import Percolator.Core.Proofs.Words
@@ -149,13 +150,15 @@ theorem resolve_sane (d : ResolveCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d
       · split
         all_goals exact ⟨fun h => absurd h idle,
           c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, fun _ => rfl,
-          fun h => absurd h idle, keys.1, .inr rfl, fun _ => rfl, ratio⟩
+          fun h => absurd h idle, keys.1, keys.2.1, .inr rfl, fun _ => rfl, ratio⟩
       · exact ⟨fun h => absurd h idle,
           c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, fun _ => rfl,
-          fun h => absurd h idle, keys.1, .inr rfl, fun _ => rfl, ratio⟩
+          fun h => absurd h idle, keys.1, keys.2.1, .inr rfl, fun _ => rfl, ratio⟩
     · rw [other k e]
       exact limits k ((markets k).mp hk)
-  · have before := rich k (hk.imp (markets k).mp (portfolios k).mp)
+  · rcases hk with ⟨eDex, isDex⟩ | hk
+    · exact dex_rich (rich k) eDex isDex (same k (ne_dex_size isDex size' (by decide)))
+    have before := rich k (.inr (hk.imp (markets k).mp (portfolios k).mp))
     by_cases e : k = d.mkt.key
     · subst e
       change d.mkt.new.lamports ≠ 0
@@ -441,14 +444,19 @@ theorem claim_sane (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
       split
       · split
         all_goals exact ⟨fun h => absurd h active, a2, a3, a4, a5, a6, a7, a8, b1, b2, b3, b4, b5, b6, b7, b8, b9,
-          none_, fun _ => lent resolved, fun h => absurd h active, keys.1, .inr (lent resolved), fun _ => lent resolved, keys.2.2.2⟩
+          none_, fun _ => lent resolved, fun h => absurd h active, keys.1, keys.2.1, .inr (lent resolved),
+          fun _ => lent resolved, keys.2.2.2.2⟩
       · exact ⟨fun h => absurd h active, a2, a3, a4, a5, a6, a7, a8, b1, b2, b3, b4, b5, b6, b7, b8, b9, none_,
-          fun _ => lent resolved, fun h => absurd h active, keys.1, .inr (lent resolved), fun _ => lent resolved, keys.2.2.2⟩
+          fun _ => lent resolved, fun h => absurd h active, keys.1, keys.2.1, .inr (lent resolved),
+          fun _ => lent resolved, keys.2.2.2.2⟩
     · have e' : k ≠ d.pfl.key := fun h => not_market pSize (h ▸ hk')
       have r : marketAt d.after k = marketAt d.c k := by simp only [marketAt, same k e e']
       rw [r]
       exact old
-  · have before := rich k (hk.imp (markets k).mp (portfolios k).mp)
+  · rcases hk with ⟨eDex, isDex⟩ | hk
+    · exact dex_rich (rich k) eDex isDex
+        (same k (ne_dex_size isDex mSize' (by decide)) (ne_dex_size isDex pSize' (by decide)))
+    have before := rich k (.inr (hk.imp (markets k).mp (portfolios k).mp))
     by_cases e : k = d.mkt.key
     · subst e
       change d.mkt.new.lamports ≠ 0

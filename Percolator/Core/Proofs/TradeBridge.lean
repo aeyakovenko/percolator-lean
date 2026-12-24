@@ -17,7 +17,7 @@ open Percolator.Core.Proofs.TradeRows (held held_some held_none)
 
 theorem mem_positions {c : Chain} {p : Pubkey} {l : Rec.Leg} :
     l ∈ positions c p ↔ ∃ j < 8, positionIn (c.acctOrEmpty p).data j = l ∧ l.active ≠ 0 := by
-  simp only [positions, List.mem_filter, List.mem_map, List.mem_range, decide_eq_true_eq, and_assoc]
+  simp only [positions, List.mem_filter, List.mem_map, List.mem_range, decide_eq_true_eq]
   constructor
   · rintro ⟨⟨j, lt, rfl⟩, used⟩
     exact ⟨j, lt, rfl, used⟩
@@ -56,7 +56,7 @@ theorem good_of {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : P
 
 /-- The number that the table finds is the market at this address. `passed`: the passed markets. -/
 theorem held_read {c : Chain} {pid dex p k : Pubkey} {passed : List Pubkey} (sane : Sane c pid dex)
-    (is : PortfolioOf c pid dex p) (markets : ∀ m ∈ passed, MarketOf c pid dex m)
+    (is : PortfolioOf c pid dex p) (_markets : ∀ m ∈ passed, MarketOf c pid dex m)
     (apart : ∀ m ∈ passed, ∀ m' ∈ passed, (marketAt c m).marketId = (marketAt c m').marketId → m = m')
     (all : ∀ l ∈ positions c p, l.market ∈ passed) (mem : k ∈ passed) :
     held (c.acctOrEmpty p).data (marketAt c k).marketId = TradeDone.read c p k := by
@@ -83,5 +83,16 @@ theorem held_read {c : Chain} {pid dex p k : Pubkey} {passed : List Pubkey} (san
       List.mem_filter.mpr ⟨hl, decide_eq_true ((iff _ hl).mp same)⟩
     rw [none] at this
     exact List.not_mem_nil this
+
+/-- In a sane DEX a flat record holds no margin, and none is needed for it. -/
+theorem sane_flat_no_margin {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p)
+    {l : Rec.Leg} (member : l ∈ positions c p) (flat : l.side = SIDE_FLAT) (m : Rec.Market) :
+    l.cachedMm = 0 ∧ l.cachedIm = 0 ∧ mm l m = 0 ∧ im l m = 0 := by
+  have none := ((sane.2.1 p isP).2.2.2 l member).2.2.2.2.1.mp flat
+  obtain ⟨j, small, is, -⟩ := mem_positions.mp member
+  have zero := (sane.2.1 p isP).1.2.2.2 j small (.inr (by rw [is]; exact flat))
+  rw [is] at zero
+  unfold mm im marginNeeded
+  exact ⟨zero.2.1, zero.2.2, ite_eq_left none, ite_eq_left none⟩
 
 end Percolator.Core.Proofs.TradeBridge
