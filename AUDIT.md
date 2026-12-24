@@ -112,7 +112,7 @@ lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck
 lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
 # a second, fresh kernel on the Core theorems
 ./scripts/check-kernel.sh
-# no file left out, the pins of the compiled programs, the links and the counts above
+# no file left out, the pins of the compiled programs, the links, the list of operations in OPS.md
 python3 -B scripts/check_orphans.py && python3 -B scripts/check_certified_artifacts.py --no-build-dir
 python3 -B scripts/check_docs.py && python3 -B scripts/ops_table.py
 # compile the programs with --certify and run the stories on LiteSVM

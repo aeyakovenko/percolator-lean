@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Check OPS.md against the dispatchers of the programs, or rewrite it with --write.
+"""Check OPS.md against the dispatchers of the programs.
+
+    scripts/ops_table.py           check; the counts of lines are not checked, they are old after every landing
+    scripts/ops_table.py --write   correct the operations and the totals
+    scripts/ops_table.py --lines   the same, and count the lines in OPS.md and AUDIT.md again: once per full build
 
 Read from the code: the ops of each program, and whether the deployed handler is declared from the input on. That
 means `dsl_entry` or `.entry`, with no code in front that unpacks accounts. A handler may read a byte of the
 instruction to pick one of several declared entries. A declared handler has an older form if its type is one that
 lean-svm#210 removes. The other columns of OPS.md are kept by hand.
 
-It also writes the lines that a human has to read, for each source folder with only finished ops: the code that its
+--lines also writes the lines that a human has to read, for each source folder with only finished ops: the code that its
 deployed programs import, and the promises in its Audit folder.
 """
 from collections import Counter
@@ -260,22 +264,22 @@ def main():
     totals = (f'<!-- totals -->\n**{full} of {len(code)} operations are done.**\n'
               f'{old} more are declared from the input on, but in an older handler form.\n'
               f'{half} more run a declared handler that still gets its accounts from code by hand.\n<!-- end -->')
-    read = lines_table(declared_ops, Counter(p for p, _ in code))
-    new = READ.sub(lambda _: read, AUTO.sub(lambda _: totals, '\n'.join(lines)))
+    new = AUTO.sub(lambda _: totals, '\n'.join(lines))
     table, wrong = guide()
     errors += wrong
-    old_guide = GUIDE.read_text(encoding='utf-8')
-    new_guide = TABLE.sub(lambda _: table, old_guide)
-    if '--write' in sys.argv:
+    count = '--lines' in sys.argv
+    write = count or '--write' in sys.argv
+    if not write and new != '\n'.join(lines):
+        errors.append('the totals in OPS.md are old')
+    if count:
+        read = lines_table(declared_ops, Counter(p for p, _ in code))
+        new = READ.sub(lambda _: read, new)
+        GUIDE.write_text(TABLE.sub(lambda _: table, GUIDE.read_text(encoding='utf-8')), encoding='utf-8')
+    if write:
         DOC.write_text(new, encoding='utf-8')
-        GUIDE.write_text(new_guide, encoding='utf-8')
-    elif new_guide != old_guide:
-        errors.append('the table in AUDIT.md is old')
-    if '--write' not in sys.argv and new != '\n'.join(lines):
-        errors.append('the totals or the lines to read in OPS.md are old')
     print('\n'.join(errors) or f'OPS.md OK: {full} done, {old} in an older form, {half} accounts by hand, '
           f'{len(code)} ops')
-    return bool(errors) and '--write' not in sys.argv
+    return bool(errors) and not write
 
 
 if __name__ == '__main__':

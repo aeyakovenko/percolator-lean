@@ -50,8 +50,9 @@ Columns:
   when (OnlyIf), that every allowed call works (Works), and what changes (Effect). `no Works` means that the other two
   are there. This column is judged by reading. It does not say whether a sentence is strong enough.
 
-`python3 scripts/ops_table.py` checks the list of operations, both `yes` forms in Declared, the totals and
-the lines to read against the code; `--write` corrects them. The other entries are kept by hand after each green round.
+`python3 scripts/ops_table.py` checks the list of operations, both `yes` forms in Declared and the totals against
+the code; `--write` corrects them. The lines to read, here and in `AUDIT.md`, are counted again with `--lines` after each
+green round and may be a little old in between. The other entries are kept by hand after each green round.
 
 Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lean#409); their sources are on the branch
 `vault-oracleamm-archive`.
