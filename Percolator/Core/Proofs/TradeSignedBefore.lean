@@ -255,7 +255,7 @@ theorem before_ok (g : Ready11 t vault) (count : 5 ≤ t.metas.length) :
       BeforeWorks.fresh_held g.sane isP f.acct f.market (fun j lt used id => L.key inRest lt used id)
         (fun l mine at_ => by
           have h := g.fresh p hp l mine (at_ ▸ out)
-          exact ⟨fun ne => ⟨h.1 ne, h.2.1, h.2.2.1⟩, h.2.2.2.1, h.2.2.2.2⟩) free
+          exact ⟨h.1, h.2.1, h.2.2⟩) free
     have upA := up _ isA List.mem_cons_self A c.read.capT (by rw [readIs, capT])
     have upB := up _ isB (List.mem_cons_of_mem _ List.mem_cons_self) B c.read.capM (by rw [readIs, capM])
     obtain ⟨x, okX, isX⟩ := BeforeWorks.look_credit g.sane f.acct f.market (one e inRest)
