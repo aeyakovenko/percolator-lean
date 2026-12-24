@@ -48,7 +48,7 @@ insuranceModule_withdrawK_payout_requires_live_matching_marketId: DeriveWithdraw
 compiled_insWithdraw_refines_insPoolStep: DeriveWithdraw.is_a_pool_step
 handleWithdrawK_minPayout_enforced: never_below_least
 insuranceModule_withdrawK_mismatched_marketId_zero_payout_no_cpi: replaced by decision 5 (user, 2026-12-24): a withdrawal that pays nothing is refused
-withdraw_exact_payout_nonzero: weaker: never_below_least; the old arithmetic condition for a payout above 0 is not restated
+withdraw_exact_payout_nonzero: DeriveReduce.payout_nonzero (wip-w143/derive/Reduce.lean, origin/w143-derive 4e3c523a)
 tx_withdraw_mktCallerWritable: market_writable
 tx_insDeposit_refines_gen: DeriveDeposit.fair_price, DeriveDeposit.nothing_else_changes, DeriveDeposit.right_market
 insuranceModule_initPool_enforces_rent_floor_168: InitPoolCall.PayerPaysTheRent (the rent in force, not a fixed floor)
