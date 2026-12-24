@@ -33,27 +33,12 @@ def rows : CheckedDispatch.OpcodeRows :=
 theorem dispatch_eq : Adapter.dispatch = CheckedDispatch.dispatchRows rows PErr.invalidInstruction :=
   funext fun _ => rfl
 
-theorem onlyThreeInstructions : OnlyThreeInstructions := by
-  intro c c' ms sg ix pid calls bounds ran
-  rw [dispatch_eq] at ran
-  obtain ⟨long, h, member, row⟩ := RanCalling.row bounds ran
-  refine ⟨long, ?_⟩
-  simp only [rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
-  rcases member with ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩
-  · exact .inl ⟨e, row⟩
-  · exact .inr (.inl ⟨e, row⟩)
-  · exact .inr (.inr ⟨e, row⟩)
-
-def recordRows : CheckedDispatch.OpcodeRows :=
-  [(0, recordCustomBase), (1, recordPythBase), (2, recordChainlinkBase), (3, recordSwitchboardBase),
-   (4, recordCustomQuote), (5, recordPythQuote), (6, recordChainlinkQuote), (7, recordSwitchboardQuote)]
-
 /-- `Record` chooses by the second byte: the format and the side. -/
 theorem record_run {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
     {st : SvmState} (bounds : AgaveTxBounds c ms sg ix) (same : st.mem = (serializeTx c ms sg ix pid).mem) :
     Adapter.record ACC_MEM_LO st =
       if 2 ≤ ix.size then
-        CheckedDispatch.selectOp recordRows OErr.badFeedFormat (byteArrayRead ix 1) ACC_MEM_LO st
+        CheckedDispatch.selectOp recordEntries OErr.badFeedFormat (byteArrayRead ix 1) ACC_MEM_LO st
       else .err Err.invalidInstructionData st := by
   let b := CommitCoverage.fullBundle (progId := pid) bounds
   have valid : ValidSerializedInput st ACC_MEM_LO (txAccSpecs c ms sg) (UInt64.ofNat ix.size) :=
@@ -80,16 +65,29 @@ theorem record_run {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : By
 theorem record_row {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
     {calls : List CpiCall} (bounds : AgaveTxBounds c ms sg ix)
     (ran : RanCalling Adapter.record c ms sg ix pid c' calls) :
-    ∃ op h, (op, h) ∈ recordRows ∧ RanCalling h c ms sg ix pid c' calls := by
+    2 ≤ ix.size ∧ ∃ h, (byteArrayRead ix 1, h) ∈ recordEntries ∧ RanCalling h c ms sg ix pid c' calls := by
   obtain ⟨st, post, same, stack, now, time, none_, caller, privileges, lens, rent, policy, unlinked, done,
     after, recorded⟩ := ran
   rw [record_run bounds same] at done
   split at done
   rotate_left
   · exact nomatch done
+  rename_i long
   obtain ⟨h, member, ok⟩ := (CheckedDispatch.selectOp_iff (by decide)).mp done
-  exact ⟨_, h, member, st, post, same, stack, now, time, none_, caller, privileges, lens, rent, policy,
+  exact ⟨long, h, member, st, post, same, stack, now, time, none_, caller, privileges, lens, rent, policy,
     unlinked, ok, after, recorded⟩
+
+theorem onlyThreeInstructions : OnlyThreeInstructions := by
+  intro c c' ms sg ix pid calls bounds ran
+  rw [dispatch_eq] at ran
+  obtain ⟨long, h, member, row⟩ := RanCalling.row bounds ran
+  refine ⟨long, ?_⟩
+  simp only [rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
+  rcases member with ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩
+  · exact .inl ⟨e, row⟩
+  · exact .inr (.inl ⟨e, row⟩)
+  · obtain ⟨two, found⟩ := record_row bounds row
+    exact .inr (.inr ⟨e, two, found⟩)
 
 /-! ### Init does not touch an adapter -/
 
@@ -160,7 +158,8 @@ theorem one_instruction {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} 
     unfold Chain.acctOrEmpty
     rw [get]
   have marked : byteArrayReadU32 a.data 0 = MAGIC_ADAPTER := magic
-  rcases (onlyThreeInstructions c c' ms sg ix pid calls bounds ran).2 with ⟨_, run⟩ | ⟨_, run⟩ | ⟨_, run⟩
+  rcases (onlyThreeInstructions c c' ms sg ix pid calls bounds ran).2 with
+    ⟨_, run⟩ | ⟨_, run⟩ | ⟨_, _, h, member, row⟩
   · refine .inl (init_keeps bounds run get ?_)
     rw [marked]
     decide
@@ -187,8 +186,7 @@ theorem one_instruction {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} 
         rw [target] at after
         exact .inr ⟨quote, x, r, saw, target, from_ _ _ _ allowed, after⟩
       · exact .inl (wrote.kept key a get (by simpa using Ne.symm target))
-    obtain ⟨_, h, member, row⟩ := record_row bounds run
-    simp only [recordRows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
+    simp only [recordEntries, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
     have p := AdapterRecordProgram.recordProgram
     rcases member with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ |
       ⟨_, rfl⟩
@@ -349,7 +347,8 @@ theorem fromStartOr {α : Type} (held : ByteArray → α) (made : Chain → TxEn
     intro start
     obtain ⟨a, get, own, size, lam, magic⟩ := start
     obtain ⟨b, get', own', size', lam', magic', _⟩ := entry_kept entry step ⟨a, get, own, size, lam, magic, rfl⟩
-    rcases ih ⟨b, get', own', size', lam', magic'⟩ with same | ⟨before, e', after, s, s', is, first, at_, last, did, left⟩
+    rcases ih ⟨b, get', own', size', lam', magic'⟩ with
+      same | ⟨before, e', after, s, s', is, first, at_, last, did, left⟩
     · rcases one c e m step ⟨a, get, own, size, lam, magic⟩ with kept | did
       · exact .inl (same.trans kept)
       · exact .inr ⟨[], e, es, c, m, rfl, .nil c, step, rest, did, same⟩
@@ -447,6 +446,72 @@ theorem averageComesFromTheFeed : AverageComesFromTheFeed := by
   cases q
   · exact absurd rfl other
   · exact quote_keeps_average size
+
+/-- A record leaves a side live only with the publication it had, or with the one just read. -/
+theorem record_live (old : Side) (r : Reading) (slot : UInt64) (live : (record old r slot).live = true) :
+    (old.live = true ∧ publication (record old r slot) = publication old) ∨
+      (r.usable = true ∧ publication (record old r slot) = (r.id, r.price, r.conf, r.time)) := by
+  unfold record at live ⊢
+  split at live
+  · exact nomatch live
+  split at live
+  · rename_i h1 h2
+    rw [ite_eq_right h1, ite_eq_left h2]
+    exact .inl ⟨live, rfl⟩
+  split at live
+  · rename_i h1 h2 h3
+    rw [ite_eq_right h1, ite_eq_right h2, ite_eq_left h3]
+    exact .inr ⟨h3, rfl⟩
+  · exact nomatch live
+
+theorem livePriceWasRecorded : LivePriceWasRecorded := by
+  intro d entry c c' history key quote run
+  induction run with
+  | nil _ =>
+    intro _ _ _ live
+    exact .inl ⟨live, rfl⟩
+  | @entry c m c'' e es step rest ih =>
+    intro start old new live
+    obtain ⟨a, get, own, size, lam, magic⟩ := start
+    obtain ⟨b, get', own', size', lam', magic', _⟩ := entry_kept entry step ⟨a, get, own, size, lam, magic, rfl⟩
+    rcases ih ⟨b, get', own', size', lam', magic'⟩ live with
+      ⟨was, same⟩ | ⟨before, e', after, s, s', is, first, at_, last, did⟩
+    · rcases one_held (fun data => sideOf data (sideAt quote)) quote (fun a r slot q size other => by
+        have flip : quote = !q := by cases q <;> cases quote <;> simp_all
+        rw [flip]
+        exact (AdapterCrankProgram.sidesStored q a r slot size).2)
+        entry c e m step ⟨a, get, own, size, lam, magic⟩ with
+        kept | ⟨ms, sg, ix, calls, x, r, is, saw, target, from_, new_side⟩
+      · change sideOf (m.acctOrEmpty key).data (sideAt quote) = old at kept
+        exact .inl ⟨kept ▸ was, same.trans (congrArg publication kept)⟩
+      · rw [new_side] at was same
+        rcases record_live _ _ _ was with ⟨had, as_⟩ | ⟨usable, as_⟩
+        · exact .inl ⟨had, same.trans as_⟩
+        · exact .inr ⟨[], e, es, c, m, rfl, .nil c, step, rest,
+            ms, sg, ix, calls, x, r, is, saw, target, from_, usable, same.trans as_⟩
+    · exact .inr ⟨e :: before, e', after, s, s', by rw [is]; rfl, .entry step first, at_, last, did⟩
+  | @reap c c'' es rest ih =>
+    intro ⟨a, get, own, size, lam, magic⟩ old new live
+    have get' : (reapZeroLamportAccounts c).accts key = some a :=
+      reapZeroLamportAccounts_accts_some.mpr ⟨get, lam⟩
+    have same : (reapZeroLamportAccounts c).acctOrEmpty key = c.acctOrEmpty key := by
+      unfold Chain.acctOrEmpty
+      rw [get, get']
+    have at_ := ih ⟨a, get', own, size, lam, magic⟩
+    rw [same] at at_
+    rcases at_ live with kept | ⟨before, e, after, s, s', is, first, at_, last, did⟩
+    · exact .inl kept
+    · exact .inr ⟨before, e, after, s, s', is, .reap first, at_, last, did⟩
+  | @time c m c'' es slot accts rest ih =>
+    intro ⟨a, get, own, size, lam, magic⟩ old new live
+    have same : m.acctOrEmpty key = c.acctOrEmpty key := by
+      unfold Chain.acctOrEmpty
+      rw [accts]
+    have at_ := ih ⟨a, accts ▸ get, own, size, lam, magic⟩
+    rw [same] at at_
+    rcases at_ live with kept | ⟨before, e, after, s, s', is, first, at_, last, did⟩
+    · exact .inl kept
+    · exact .inr ⟨before, e, after, s, s', is, .time slot accts first, at_, last, did⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Oracles.Proofs.AdapterHistory."
 

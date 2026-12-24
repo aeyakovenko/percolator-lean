@@ -8,6 +8,15 @@ import Percolator.Oracles.Proofs.AdapterRead
 
 The adapter promises about today's two handlers, those of `TypedOracleAdapterSpecs` and the two of
 `TypedCompanionFixes`, derived from the sentences about the declared ones.
+
+`oracleAdapter_crank_respects_pin_and_auth`: `crank_respects_accounts`, `pinned_pyth_id`.
+`oracleAdapter_init_pins_feed_and_market`: `init_pins_feed_and_market`.
+`oracleAdapter_init_pythV2_rejects_zero_feedId`: `init_pythV2_rejects_zero_feedId`.
+`oracleAdapter_init_maxFeedAge_capped`: `init_maxFeedAge_capped`.
+`oracleAdapter_hybrid_ah_horizon_bounded`: `hybrid_horizon_bounded`.
+`oracleAdapter_carry_preserves_base_clock`: `carry_preserves_clock`.
+helper: `move_and_funding_within_step`, used only by `AdapterCrankGuardAndClamp`.
+helper: `no_price_without_good_base`, used only by `AdapterCrankRejectsStaleOrBadFeed`.
 -/
 
 set_option autoImplicit false
