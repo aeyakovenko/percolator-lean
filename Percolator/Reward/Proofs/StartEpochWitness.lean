@@ -64,14 +64,17 @@ def attempt : Call :=
 
 /-- The epoch opens, with all of the rollover, no call, and the first epoch number. -/
 theorem opens : attempt.ok ∧ attempt.claim = 0 ∧ attempt.over ∧ attempt.pot = 500 ∧ attempt.virtBids = 500 := by
-  have run : Contract.succeeded (Percolator.Reward.Handlers.dispatch ACC_MEM_LO attempt.start) = true := by
-    decide +kernel
-  refine ⟨?_, by decide +kernel⟩
-  change ∃ post, Percolator.Reward.Handlers.dispatch ACC_MEM_LO attempt.start = .ok () post
-  cases result : Percolator.Reward.Handlers.dispatch ACC_MEM_LO attempt.start with
-  | ok u post => exact ⟨post, rfl⟩
-  | err e post =>
-    rw [result] at run
-    cases run
+  have nothing : attempt.claim = 0 := by decide +kernel
+  have allowed : attempt.Allowed :=
+    { count := rfl, distinct := by unfold Attempt.Distinct; decide +kernel
+      writable := ⟨show metaIsWritable metas wConfig = true by decide +kernel,
+        show metaIsWritable metas wEpoch = true by decide +kernel,
+        show metaIsWritable metas wQuoteVault = true by decide +kernel⟩
+      signed := List.mem_singleton_self wEpoch, config := by unfold IsRecord; decide +kernel
+      blank := by unfold IsRecord; decide +kernel, accounts := by decide +kernel, vault := by decide +kernel
+      notEscrow := by decide +kernel, authority := by decide +kernel, pot := by decide +kernel
+      room := by decide +kernel }
+  refine ⟨works attempt allowed (fun some_ => absurd nothing some_) (fun some_ => absurd nothing some_), ?_⟩
+  decide +kernel
 
 end Percolator.Reward.Proofs.StartEpoch

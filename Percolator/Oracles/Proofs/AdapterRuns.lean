@@ -5,6 +5,8 @@ import LeanSVM.Verify.HandlerContract
 import LeanSVM.Verify.WitnessAuto
 import Percolator.Oracles.Proofs.AdapterCrank
 import Percolator.Oracles.Proofs.AdapterInit
+import Percolator.Oracles.Proofs.AdapterCrankPromises
+import Percolator.Oracles.Proofs.AdapterRecordPromises
 
 /-!
 # An Init, a Record for every feed format and a Crank of the adapter succeed
@@ -90,6 +92,12 @@ def chain (accounts : List ChainAcct) : Chain := mkChain 100 accounts (unixTimes
 
 /-! ### Init -/
 
+theorem authority_signs :
+    CanonicalBump (Percolator.Oracles.Audit.AdapterInit.seeds adapter) pid authority bump := by
+  unfold CanonicalBump
+  decide +kernel
+
+
 /-- An example works if its run ends well. The run is computed. -/
 theorem ok_of_run {op : UInt8} {n : Nat} (d : Attempt Adapter.dispatch op n)
     (good : Contract.succeeded (Adapter.dispatch ACC_MEM_LO d.start) = true) : d.ok := by
@@ -131,6 +139,18 @@ def initCall (hasQuote : UInt8) (enough : 5 ≤ (initMetas hasQuote).length)
   policy := defaultCpiHandler_satisfies_cpiPolicyNested pid
   unlinked := unlinked_nil
 
+/-- What an `Init` of these chains asks, but for the quote feed: computed. -/
+local macro "init_allowed" : tactic => `(tactic|
+  refine
+    { accounts := ⟨rfl, by unfold Attempt.Distinct; decide +kernel⟩, length := rfl
+      args := by constructor <;> decide +kernel
+      signed := ⟨List.mem_singleton_self adapter, show metaIsWritable (initMetas _) adapter = true by decide +kernel⟩
+      fresh := by unfold IsRecord; decide +kernel
+      authority := ⟨bump, authority_signs⟩
+      market := by unfold IsRecord; decide +kernel
+      named := by decide +kernel, feed := by decide +kernel
+      quote := ?_ })
+
 theorem initExample : Percolator.Oracles.Audit.AdapterInit.Example := by
   intro hasQuote small
   have two : hasQuote = 0 ∨ hasQuote = 1 := by
@@ -139,10 +159,14 @@ theorem initExample : Percolator.Oracles.Audit.AdapterInit.Example := by
     · exact .inl (UInt8.toNat_inj.mp zero)
     · exact .inr (UInt8.toNat_inj.mp (show hasQuote.toNat = 1 by omega))
   rcases two with rfl | rfl
-  · exact ⟨initCall 0 (by decide) ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel), rfl,
-      ok_of_run _ (by decide +kernel)⟩
-  · exact ⟨initCall 1 (by decide) ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel), rfl,
-      ok_of_run _ (by decide +kernel)⟩
+  · refine ⟨initCall 0 (by decide) ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel), rfl,
+      AdapterInit.works _ ?_⟩
+    init_allowed
+    exact fun has => absurd has (by decide +kernel)
+  · refine ⟨initCall 1 (by decide) ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel), rfl,
+      AdapterInit.works _ ?_⟩
+    init_allowed
+    exact fun _ => ⟨_, rfl, by decide +kernel⟩
 
 /-! ### Record -/
 
@@ -175,21 +199,50 @@ def recordCall (quote : Bool) (format : UInt8)
   policy := defaultCpiHandler_satisfies_cpiPolicyNested pid
   unlinked := unlinked_nil
 
+private theorem some_of {α β : Type} {e : Except α β} (is : e.toOption.isSome = true) : ∃ r, e = .ok r := by
+  cases e with
+  | ok r => exact ⟨r, rfl⟩
+  | error _ => exact Bool.noConfusion is
+
+/-- What a `Record` of these chains asks: computed. -/
+local macro "record_allowed" : tactic => `(tactic|
+  first
+    | exact some_of (by decide +kernel)
+    | refine ⟨by decide +kernel, by decide +kernel, by decide +kernel,
+        show metaIsWritable _ adapter = true by decide +kernel, by unfold IsRecord; decide +kernel,
+        by decide +kernel, by decide +kernel⟩)
+
 theorem recordExample : Audit.AdapterRecord.SomeCallSucceeds := by
   intro kind less
   have eight : kind = 0 ∨ kind = 1 ∨ kind = 2 ∨ kind = 3 ∨ kind = 4 ∨ kind = 5 ∨ kind = 6 ∨ kind = 7 := by
     have := UInt8.lt_iff_toNat_lt.mp less
     simp only [← UInt8.toNat_inj, UInt8.reduceToNat] at this ⊢
     omega
+  have records (d : Record)
+      (may : 2 ≤ d.ix.size ∧ d.kind < 8 ∧ d.adapter.key ≠ d.feed.key ∧ d.adapter.writable ∧
+        IsRecord d.adapter.old d.pid Rec.Adapter.size Rec.Adapter.marker ∧
+        (d.quote = true → d.adapter.before.flags &&& FLAG_HAS_QUOTE ≠ 0) ∧
+        Audit.AdapterRecord.feedOf d.adapter.before d.quote = (d.format, d.feed.key, d.feed.old.owner))
+      (reads : ∃ r, d.Reads r) : d.ok := by
+    obtain ⟨long, less, apart, writable, record, quote, fixed⟩ := may
+    exact (AdapterRecordPromises.whoCan.2 d).mpr ⟨long, less, apart, writable, record, quote, fixed, reads⟩
   rcases eight with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact ⟨recordCall false 0 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, ok_of_run _ (by decide +kernel)⟩
-  · exact ⟨recordCall false 1 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, ok_of_run _ (by decide +kernel)⟩
-  · exact ⟨recordCall false 2 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, ok_of_run _ (by decide +kernel)⟩
-  · exact ⟨recordCall false 3 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, ok_of_run _ (by decide +kernel)⟩
-  · exact ⟨recordCall true 0 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, ok_of_run _ (by decide +kernel)⟩
-  · exact ⟨recordCall true 1 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, ok_of_run _ (by decide +kernel)⟩
-  · exact ⟨recordCall true 2 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, ok_of_run _ (by decide +kernel)⟩
-  · exact ⟨recordCall true 3 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, ok_of_run _ (by decide +kernel)⟩
+  · refine ⟨recordCall false 0 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, records _ ?_ ?_⟩
+    all_goals record_allowed
+  · refine ⟨recordCall false 1 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, records _ ?_ ?_⟩
+    all_goals record_allowed
+  · refine ⟨recordCall false 2 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, records _ ?_ ?_⟩
+    all_goals record_allowed
+  · refine ⟨recordCall false 3 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, records _ ?_ ?_⟩
+    all_goals record_allowed
+  · refine ⟨recordCall true 0 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, records _ ?_ ?_⟩
+    all_goals record_allowed
+  · refine ⟨recordCall true 1 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, records _ ?_ ?_⟩
+    all_goals record_allowed
+  · refine ⟨recordCall true 2 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, records _ ?_ ?_⟩
+    all_goals record_allowed
+  · refine ⟨recordCall true 3 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl, records _ ?_ ?_⟩
+    all_goals record_allowed
 
 /-! ### Crank -/
 
@@ -242,15 +295,39 @@ def crankCall (data : ByteArray) (slot : UInt64) (fits : AgaveTxBounds (crankCha
   policy := accepting_allowed
   unlinked := unlinked_nil
 
-theorem authority_signs :
-    CanonicalBump (Percolator.Oracles.Audit.AdapterInit.seeds adapter) pid authority bump := by
-  unfold CanonicalBump
-  decide +kernel
+/-- The stand-in Core accepts every call, on accounts of a size that an account can have. -/
+private theorem accepting_accepts (data : List UInt8) (accounts : List (Pubkey × Bool × Bool)) (c : Chain)
+    (small : ∀ a ∈ accounts, (c.acctOrEmpty a.1).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat) :
+    Accepts accepting core data accounts c := by
+  intro mem inv shown
+  have is : memReadPubkey mem inv.progKeyPtr = core :=
+    pubkeyToBytes_injective ((memReadBytes_32_eq_pubkeyToBytes_mem mem inv.progKeyPtr).symm.trans shown.program)
+  have other : ¬ (isSplTokenV1Inv mem inv ∨ isSystemProgInv mem inv) := by
+    rintro (token | system)
+    · exact absurd ((congrArg (·.w0) is).symm.trans token.1) (by decide)
+    · have zero : memIsZero32 mem inv.progKeyPtr = true := system
+      unfold memIsZero32 at zero
+      rw [show memReadU64 mem inv.progKeyPtr = core.w0 from congrArg (·.w0) is,
+        show memReadU64 mem (inv.progKeyPtr + 8) = core.w1 from congrArg (·.w1) is,
+        show memReadU64 mem (inv.progKeyPtr + 16) = core.w2 from congrArg (·.w2) is,
+        show memReadU64 mem (inv.progKeyPtr + 24) = core.w3 from congrArg (·.w3) is] at zero
+      exact absurd zero (by decide)
+  refine ⟨mem, ite_eq_right other, Presents.within_limits shown (fun info member _ => ?_) (fun _ _ => rfl)⟩
+  have listed : cpiSnapshot mem info ∈ accounts.map fun a => CpiAccountSnapshot.of (c.acctOrEmpty a.1) :=
+    shown.infos ▸ List.mem_map_of_mem member
+  obtain ⟨a, among, same⟩ := List.mem_map.mp listed
+  have length : ∀ (n : Nat) (p : Ptr), (memReadBytes mem p n).length = n := fun n => by
+    induction n with
+    | zero => exact fun _ => rfl
+    | succ n ih => exact fun p => congrArg (· + 1) (ih (p + 1))
+  have size : (c.acctOrEmpty a.1).data.size = info.dataLen.toNat :=
+    (congrArg (fun s => s.data.length) same).trans (length _ _)
+  exact UInt64.le_iff_toNat_le.mpr (size ▸ small a among)
 
 /-- One example, from what is stored in the adapter. -/
 theorem runs {feed : UInt8} {afterHours : Bool} (data : ByteArray) (slot : UInt64)
     (fits : AgaveTxBounds (crankChain data slot) crankMetas [] crankIx)
-    (good : Contract.succeeded (Adapter.dispatch ACC_MEM_LO (crankCall data slot fits).start) = true)
+    (good : (crankCall data slot fits).ok)
     (stored : (Rec.Adapter.readBytes data).pdaBump = bump) (format : (Rec.Adapter.readBytes data).feedType = feed)
     (hybrid : (crankCall data slot fits).facts.limits.hybrid = afterHours)
     (old : let x := (crankCall data slot fits).facts
@@ -259,7 +336,7 @@ theorem runs {feed : UInt8} {afterHours : Bool} (data : ByteArray) (slot : UInt6
       d.adapter.before.pdaBump ∧ d.adapter.before.feedType = feed ∧ d.facts.limits.hybrid = afterHours ∧
       (Young (d.facts.pyth false) d.facts.now d.facts.limits.maxAge (d.facts.side false).time ↔
         afterHours = false) := by
-  refine ⟨crankCall data slot fits, ok_of_run _ good, ?_, format, hybrid, ?_⟩
+  refine ⟨crankCall data slot fits, good, ?_, format, hybrid, ?_⟩
   · change CanonicalBump _ pid authority (Rec.Adapter.readBytes data).pdaBump
     rw [stored]
     exact authority_signs
@@ -276,9 +353,30 @@ def hoursData : ByteArray :=
 theorem hours_fits : AgaveTxBounds (crankChain hoursData 200) crankMetas [] crankIx :=
   ⟨by decide, by decide +kernel, by decide +kernel⟩
 
-theorem hours_run :
-    Contract.succeeded (Adapter.dispatch ACC_MEM_LO (crankCall hoursData 200 hours_fits).start) = true := by
-  decide +kernel
+/-- A Crank of these chains succeeds: it is allowed, and the stand-in Core accepts it. -/
+private theorem cranks (data : ByteArray) (slot : UInt64)
+    (fits : AgaveTxBounds (crankChain data slot) crankMetas [] crankIx)
+    (stored : (Rec.Adapter.readBytes data).pdaBump = bump)
+    (adapter_ : IsRecord (adapterAccount data) pid Rec.Adapter.size Rec.Adapter.marker)
+    (same : ((Rec.Adapter.readBytes data).percProg, (Rec.Adapter.readBytes data).market,
+        (Rec.Adapter.readBytes data).dex, (Rec.Adapter.readBytes data).marketId) =
+      (core, market, (Percolator.Rec.Market.readBytes marketAccount.data).dex,
+        (Percolator.Rec.Market.readBytes marketAccount.data).marketId))
+    (price : ∃ u, (crankCall data slot fits).facts.decides = .ok u)
+    (small : ∀ a ∈ (crankCall data slot fits).asked,
+      ((crankChain data slot).acctOrEmpty a.1).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat) :
+    (crankCall data slot fits).ok := by
+  have marketHere : IsRecord ⟨market, core, 1_000_000, marketAccount.data, false⟩ core Percolator.Rec.Market.size
+      Percolator.Rec.Market.marker := by unfold IsRecord; decide +kernel
+  have writable : (crankCall data slot fits).market.writable :=
+    show metaIsWritable crankMetas market = true by decide +kernel
+  refine AdapterCrankPromises.works _ ?_ ?_ ⟨rfl, fun u _ => accepting_accepts _ _ _ small⟩
+  · refine ⟨?_, adapter_, marketHere, writable, same, price⟩
+    change ([adapter, market, authority, core] : List Pubkey).Nodup
+    decide
+  · change LeanSVM.Verify.DslPdaExt.IsProgramAddress (Audit.AdapterInit.seeds adapter) (Rec.Adapter.readBytes data).pdaBump pid authority
+    rw [stored]
+    exact AdapterCrankPromises.of_canonical authority_signs
 
 theorem crankExample : ∀ k ∈ [(FEED_CUSTOM, false), (FEED_PYTH_V2, false), (FEED_CUSTOM, true)], ∃ d : Crank,
     d.ok ∧ CanonicalBump (Audit.AdapterInit.seeds d.adapter.key) d.pid d.authority.key d.adapter.before.pdaBump ∧
@@ -288,11 +386,17 @@ theorem crankExample : ∀ k ∈ [(FEED_CUSTOM, false), (FEED_PYTH_V2, false), (
   simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl
   · exact runs (setup FEED_CUSTOM 0 (recorded 1 100 100 100)) 100 ⟨by decide, by decide +kernel, by decide +kernel⟩
-      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      (cranks _ _ _ (by decide +kernel) (by unfold IsRecord; decide +kernel) (by decide +kernel) (some_of (by decide +kernel))
+        (by decide +kernel))
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
   · exact runs (setup FEED_PYTH_V2 0 (recorded 1 1000 1000 100)) 100 ⟨by decide, by decide +kernel, by decide +kernel⟩
-      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-  · exact runs hoursData 200 hours_fits hours_run (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      (by decide +kernel)
+      (cranks _ _ _ (by decide +kernel) (by unfold IsRecord; decide +kernel) (by decide +kernel) (some_of (by decide +kernel))
+        (by decide +kernel))
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · exact runs hoursData 200 hours_fits
+      (cranks _ _ _ (by decide +kernel) (by unfold IsRecord; decide +kernel) (by decide +kernel) (some_of (by decide +kernel))
+        (by decide +kernel))
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 #print axioms initExample
 #print axioms recordExample

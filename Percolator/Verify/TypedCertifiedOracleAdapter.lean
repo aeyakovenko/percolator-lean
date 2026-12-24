@@ -2,7 +2,7 @@ import LeanSVM.Verify.CheckedDispatch
 import Percolator.Oracle.Impl.Adapter
 import Percolator.Oracles.Proofs.AdapterInit
 import Percolator.Oracles.Proofs.AdapterCrankReal
-import Percolator.Oracles.Proofs.AdapterRecordPromises
+import Percolator.Oracles.Proofs.AdapterRecordBundle
 
 /- Checked OracleAdapter handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false

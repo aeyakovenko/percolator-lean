@@ -1,13 +1,14 @@
 import LeanSVM.Verify.DslAuto
 import Percolator.Oracles.Proofs.AdapterRecord
+import Percolator.Oracles.Proofs.AdapterInit
 import Percolator.Oracles.Proofs.AdapterRecordHandler
-import Percolator.Oracles.Proofs.AdapterRuns
 
 /-!
 # Percolator.Oracles.Proofs.AdapterRecordPromises
 
 Op 2 of the adapter: each promise of `Audit/AdapterRecord.lean`, on the deployed dispatcher. The eight entries, one for
-each format and side, are one handler with two parameters, so there is one proof.
+each format and side, are one handler with two parameters, so there is one proof. The bundle of all of them is in `AdapterRecordBundle`: the
+example that it needs (`AdapterRuns`) uses `whoCan` from here.
 -/
 set_option autoImplicit false
 
@@ -249,10 +250,6 @@ theorem nothingElse : NothingElse := fun d ok => by
     exact owned
   · rw [new]
     exact Rec.Adapter.set_marker _ _ (Nat.le_of_eq size.symm) marker
-
-theorem promises : Promises :=
-  ⟨whoCan, notes, nothingElse, AdapterRecord.noted, AdapterRecord.movesWhen,
-    AdapterRecord.newAverage, AdapterRecord.staysSound, AdapterRuns.recordExample⟩
 
 end Percolator.Oracles.Proofs.AdapterRecordPromises
 

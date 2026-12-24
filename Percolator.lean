@@ -210,6 +210,7 @@ import Percolator.Oracles.Proofs.PriceFromTheFeedExample
 import Percolator.Oracles.Proofs.PriceFromTheFeedExampleCrank
 import Percolator.Oracles.Proofs.PriceFromTheFeedExamplePrice
 import Percolator.Oracles.Proofs.AdapterRuns
+import Percolator.Oracles.Proofs.AdapterRecordBundle
 import Percolator.Oracles.Proofs.EwmaInit
 import Percolator.Matchers.Audit.MatchersAll
 import Percolator.Matchers.Audit.PropAmmWithCore
