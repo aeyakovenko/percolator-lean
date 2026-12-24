@@ -443,7 +443,6 @@ import Percolator.Core.Proofs.TradeSignedAfter
 import Percolator.Core.Proofs.TradeSignedDone
 import Percolator.Core.Proofs.TradeSignedFill
 import Percolator.Core.Proofs.TradeSignedRead
-import Percolator.Core.Proofs.TradeStored
 import Percolator.Core.Proofs.TradeSums
 import Percolator.Core.Proofs.TradeTable
 import Percolator.Core.Proofs.TradeTops
