@@ -1,16 +1,31 @@
 # Auditing Percolator
 
-Read in this order. Everything else is proofs, which a reader does not have to read.
+Start with the three pages of part 2, then take one program or operation: its promises, then its code. Everything else
+is proofs, which a reader does not have to read.
 
-## 1. What the program promises
+## 1. The programs
+
+| Program | Code | Its promises |
+|---|---|---|
+| Core: markets, portfolios, trades | [Program](Percolator/Core/Program.lean) | parts 2 and 3 below |
+| Matcher PropAMM | [PropAmm](Percolator/PropAmm.lean) | [PropAmm](Percolator/Matchers/Audit/PropAmm.lean) |
+| Matcher limit order book | [LimitBook](Percolator/LimitBook.lean) | [LimitBook](Percolator/Matchers/Audit/LimitBook.lean) |
+| Insurance and buffer pools | [InsuranceModule](Percolator/InsuranceModule.lean) | [all of them](Percolator/Insurance/Audit/InsuranceAll.lean) |
+| Reward auction | [Module](Percolator/Reward/Impl/Module.lean) | [each instruction](Percolator/Reward/Audit/InitReward.lean) and its neighbours, [History](Percolator/Reward/Audit/History.lean) |
+| Governance | [GovernanceModule](Percolator/GovernanceModule.lean) | [the list](Percolator/Governance/Audit/Governance.lean) |
+| Incentives | [Dispatch](Percolator/Incentives/Impl/Dispatch.lean) | [Audit/](Percolator/Incentives/Audit), one file per operation, [History](Percolator/Incentives/Audit/History.lean) |
+| Oracle adapter | [Adapter](Percolator/Oracle/Impl/Adapter.lean) | [Init](Percolator/Oracles/Audit/AdapterInit.lean), [Record](Percolator/Oracles/Audit/AdapterRecordProgram.lean), [Crank](Percolator/Oracles/Audit/AdapterCrankProgram.lean), [History](Percolator/Oracles/Audit/AdapterHistory.lean) |
+| EWMA oracle | [EwmaOracle](Percolator/EwmaOracle.lean) | [all of them](Percolator/Oracles/Audit/EwmaOracle.lean) |
+
+A matcher is a program that a portfolio's owner may name. `TestMatcher` and `noop` are for tests and promise nothing.
+
+## 2. What Core promises
 
 * [Headline](Percolator/Core/Audit/Headline.lean): what holds for capital, isolation, new markets and the pools.
 * [Never](Percolator/Core/Audit/Never.lean): what never happens.
 * [Exit](Percolator/Core/Audit/Exit.lean): nobody's money gets stuck.
 
-The theorems are in `Percolator/Core/Proofs/`.
-
-## 2. One operation at a time
+## 3. Core, one operation at a time
 
 The table of operations is [`Core/Program.lean`](Percolator/Core/Program.lean): the first data byte picks a row, any other
 byte is refused. For each row read the promises, then the code.
@@ -45,30 +60,65 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
 **In all: promises 3,497 lines, code 4,220 lines, each file counted once.**
 <!-- end guide -->
 
-Matchers are separate programs that a portfolio's owner may name: [their promises](Percolator/Matchers/AUDIT.md).
-
-## 3. What is assumed about Solana
+## 4. What is assumed about Solana
 
 * Lean's kernel, with the axioms `propext`, `Classical.choice`, `Quot.sound` and no others.
-* [lean-svm](https://github.com/aeyakovenko/lean-svm) at the commit in `lakefile.toml`, as a model of the runtime:
-  account serialization, what a transaction may commit, calls between programs, program addresses, SPL Token.
-* A transaction and its accounts are within Agave's limits. No account is larger than Solana allows.
-* Only the program can sign for a vault ([`OnlyItSigns`](Percolator/Core/Audit/Headline.lean)): the vault's address has
-  no private key, only this program derives it, and no other program passes it on as a signer.
-* A vault holds fewer than 2^64 - 1 tokens.
+* [lean-svm](https://github.com/aeyakovenko/lean-svm) at the commit in `lakefile.toml`, as a model of the runtime
+  ([what it does not reach](https://github.com/aeyakovenko/lean-svm/issues/197)):
+  account serialization, what a transaction may commit, calls between programs, program addresses, the Clock sysvar,
+  SPL Token and the System program.
+* A transaction and its accounts are within Agave's limits. No account is larger than Solana allows. A vault holds fewer
+  than 2^64 - 1 tokens. No program here is itself SPL Token or Token-2022, and nobody can upgrade a deployed program.
+* Only the program can sign for an address that it derives: nobody has a private key for it, and no other program
+  passes it on as a signer (`OnlyItSigns` of [Core](Percolator/Core/Audit/Headline.lean) and of
+  [Governance](Percolator/Governance/Audit/History.lean); the pages of the other programs say what they ask).
 * The deployed bytes are the compiled Lean program. The build runs a validator on each compiled program; the Lean
-  theorem that carries a promise over to the bytes still has premises ([what exactly](README.md#certification--tcb-boundary)).
-* Percolator is not itself SPL Token or Token-2022. Every real deployment has its own address.
-* Nobody can upgrade the deployed programs.
+  theorem that carries a promise over to the bytes is in `Percolator/Verify/TypedCertified*.lean`, with the pinned sizes
+  and hashes in [TypedCertifiedIndex](Percolator/Verify/TypedCertifiedIndex.lean). It takes the checked program file as a
+  premise: Lean does not construct it ([what exactly](README.md#certification--tcb-boundary)).
 * A failed transaction changes no account, except the fee that Solana takes. This is how Solana works, and the model
-  defines it so (`committed`), so no program has a theorem for it.
-* Transactions reach a block. The code does not control their order or whether they are included.
-* Nothing here promises that the oracle is honest, that a price or a matcher's quote is good, that somebody will
-  trade with you, or what a token is worth.
+  defines it so (`committed`), so no program has a theorem for it. No code controls which transactions reach a block.
 
-A matcher's page says what it assumes of its own.
+## 5. What is not covered
 
-## 4. Warnings
+* **Reading past the end of data.** In the model such a read gives 0; on Solana it fails
+  ([lean-svm#136](https://github.com/aeyakovenko/lean-svm/issues/136)). A proof can then say something about a program
+  that the real program does not do. None of the ten compiled programs has a certificate of its read bounds (SIMD-0460).
+* **Frozen token accounts.** The promises that money arrives assume that nobody freezes a token account. A mint with a
+  freeze authority, as USDC has, can. A DEX says at setup whether it takes such a mint
+  ([`allowFreeze`](Percolator/Core/Audit/InitDex.lean)).
+* **Other tokens.** Core, Insurance, Reward and Governance refuse Token-2022. Core also refuses wrapped SOL.
+* **Honest outsiders.** Nothing promises that a price feed or a matcher's quote is good, that somebody will trade
+  with you, or what a token is worth. Who sends prices to an oracle chooses which publications count ([record](Percolator/Oracles/Audit/AdapterRecord.lean), [settle](Percolator/Oracles/Audit/EwmaInit.lean)).
+* **Which Core.** An insurance pool ([`InitPool`](Percolator/Insurance/Audit/InsuranceInitPool.lean)) and a reward accept
+  any program as their Core: read it in the account before you deposit or bid.
+  The pool's pages take Core's acceptance of a deposit or payout as a condition.
+* **A pool over time.** Nothing promises what a share is worth after many transactions, or that a deposit stays whole.
+* **Only tested.** That Core's call of the limit order book goes through
+  ([lean-svm#217](https://github.com/aeyakovenko/lean-svm/issues/217)), and compute units: the model does not count them.
+* **Core under an Incentives transaction.** That it changes no account of Core rests on Solana's rule that only the
+  owner of an account changes its data. It is assumed, not proved from the code.
+
+## 6. How to check
+
+From the repository root, with the toolchain in [`lean-toolchain`](lean-toolchain) and Cargo:
+
+```bash
+# every program, promise and proof, with the axiom audit
+lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck
+# every sentence of the pages has a proof, on the three axioms
+lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
+# a second, fresh kernel on the Core theorems
+./scripts/check-kernel.sh
+# no file left out, the pins of the compiled programs, the links and the counts above
+python3 -B scripts/check_orphans.py && python3 -B scripts/check_certified_artifacts.py --no-build-dir
+python3 -B scripts/check_docs.py && python3 -B scripts/ops_table.py
+# compile the programs with --certify and run the stories on LiteSVM
+./scripts/build-and-test.sh
+python3 -B scripts/check_certified_artifacts.py --check-build-dir build
+```
+
+## 7. Warnings
 
 **A trader** should read:
 
@@ -76,28 +126,25 @@ A matcher's page says what it assumes of its own.
 * [a market may not be able to pay its winners in full](Percolator/Core/Audit/Headline.lean) (point 4, SAFE POOLS)
 * [a refresh of somebody else can end it](Percolator/Core/Audit/Portfolio.lean) (`UpToDateMeansNothingToDo`)
 * [older markets are paid from your free money first, and a hedge can lose one side while your worth is positive](Percolator/Core/Audit/Portfolio.lean) (`ClosesExactlyTheBroke`)
-<!-- with the takeover's text: the floor of three fifths of the position's own margin -->
+* [a gain elsewhere protects a position only down to three fifths of its own margin](Percolator/Core/Audit/Takeover.lean) (`CanBeTaken`)
 * [how old a "young" price can be](Percolator/Core/Audit/Portfolio.lean) (`ClosedAtAYoungPrice`)
 * [a stranger may choose when a dead position ends](Percolator/Core/Audit/ClearPosition.lean) (`OnlyDeadOrWindingDown`)
 * [credit for unpaid gains is an estimate, not a reservation](Percolator/Core/Audit/TradeWords.lean) (`credit`)
 * [a second market with an old price can hold up your exit](Percolator/Core/Audit/Exit.lean) (`NobodyStuck`)
 * [what is left of cross margin](Percolator/Core/Audit/Headline.lean) ("WHAT IS LEFT" at the top)
-* [whether the collateral mint can freeze the vault](Percolator/Core/Audit/InitDex.lean) (`allowFreeze`)
 
 **A pool investor** (insurance or buffer) should read the trader's list and:
 
 * [the price key decides the price](Percolator/Core/Audit/Cranks.lean) (`Price.new`)
 * [when insurance is lent and when it is lost](Percolator/Core/Audit/Headline.lean) (point 4, SAFE POOLS)
-* an insurance pool accepts any program as its Core: before you deposit, read `percolatorProg` in the pool and check
-  that it is the Core you mean ([Insurance](Percolator/Insurance/AUDIT.md), `InitPool`)
-<!-- with the sentences about the worth of a share: a loan counts in full although the losers are broke; what can be
-taken out now is less while money is lent -->
 
 **A market creator** should read:
 
 * [what your price key can do, and when the index runs out](Percolator/Core/Audit/Cranks.lean) (`Price.new`)
-* [what the program does not judge: your settings, fees and capital](Percolator/Core/Audit/Headline.lean) ("NOT OURS")
-* [settings never change](Percolator/Core/Audit/Headline.lean) ("LEAVING")
+* [the program does not judge your settings](Percolator/Core/Audit/Headline.lean) ("NOT OURS"), and they never change
 
-[Insurance](Percolator/Insurance/AUDIT.md), Governance, Incentives, Reward and the oracles are separate programs with
-their own `AUDIT.md`.
+**A bidder** of a reward should read [the risk of a bidder](Percolator/Reward/Audit/InitReward.lean): which Core the
+reward trusts is the choice of whoever set it up, the target token's issuer can print more, and a mint that can be
+frozen can stop all claims. A bid cannot be taken back, later bids lower what it gets, and a small bid can get
+nothing. **A voter:** a proposal that failed has no stored result; it looks like one that is still open
+([History](Percolator/Governance/Audit/History.lean)).
