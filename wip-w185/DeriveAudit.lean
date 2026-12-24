@@ -158,7 +158,7 @@ theorem deposit_receipts (new : Deposit.Promises) (d : Deposit) (ok : d.ok) (k :
     (holds : HoldsReceipt (d.c.acctOrEmpty k) d.pid) :
     (k ≠ d.receipt.key → Kept d k) ∧ (k = d.receipt.key → d.owner.key ∈ d.sg ∧
       (Receipt.readBytes (d.c.acctOrEmpty k).data).owner = d.owner.key) := by
-  obtain ⟨only, _, _, _, _, nothing, _⟩ := new
+  obtain ⟨only, _, _, _, _, _, nothing, _⟩ := new
   obtain ⟨⟨_, _, _, signed, _, use, pool, _⟩, _⟩ := (only.2 d).1 ok
   refine ⟨fun other => ?_, fun is => ⟨signed, ?_⟩⟩
   · have apart : k ≠ d.pool.key := fun is => by
@@ -202,7 +202,7 @@ changes) the sum of the receipts of a pool stays at most its total. -/
 theorem deposit_totals (new : Deposit.Promises) (d : Deposit) (ok : d.ok) :
     d.pool.before.totalShares.toNat + d.receipt.after.shares.toNat ≤
       d.pool.after.totalShares.toNat + d.receipt.before.shares.toNat := by
-  obtain ⟨_, _, pool, receipt, _⟩ := new
+  obtain ⟨_, _, _, pool, receipt, _⟩ := new
   have grown := (pool d ok).2.1
   have more := (receipt d ok).2.1
   have covers : d.total + d.minted ≤ d.newTotal := by
