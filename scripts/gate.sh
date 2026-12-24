@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Gate before a push: rebase, then build what you changed and every file that imports it directly. If a definition or
-# the statement of a theorem changed, and not only comments, proofs or examples, also every file that imports it
-# indirectly.
+# Gate before a push: rebase, then build what you changed and every file that imports it directly. Modules that use a
+# changed definition or statement only indirectly are counted, not built: the full build after the push checks them.
 #   scripts/gate.sh          rebase on origin/main and build; if main moved, one small second pass; it never pushes
 #   scripts/gate.sh --many   also when more than 40 modules are changed or import a change directly
+#   scripts/gate.sh --far    also build the modules that use a changed definition indirectly; that can be hundreds
 #   scripts/gate.sh --same-bytes   you compiled the programs that the gate names with --certify: their hashes are right
 #   scripts/gate.sh --list [base]   only print the list for the changes since base (default: origin/main)
 # The list is made from the files on disk after the rebase.
@@ -12,10 +12,10 @@
 set -euo pipefail
 help=$(sed -n 2,11p "$0")
 cd "$(git rev-parse --show-toplevel)"
-many=0 list=0 same=0 base=origin/main far=()
+many=0 list=0 same=0 build_far=0 base=origin/main far=()
 while [ $# -gt 0 ]; do
   case "$1" in
-    --many) many=1 ;; --same-bytes) same=1 ;;
+    --many) many=1 ;; --same-bytes) same=1 ;; --far) build_far=1 ;;
     --list) list=1 base=${2:-origin/main}; break ;;
     *) echo "$help"; exit 2 ;;
   esac
@@ -119,8 +119,11 @@ checks() {
 report() {
   local deleted
   [ ${#build[@]} = 0 ] || printf '%s\n' "${build[@]}"
-  echo "${#build[@]} modules to build, and ${#far[@]} that import a changed definition indirectly;" \
-    "left to the full build: ${left[*]:-none}"
+  echo "${#build[@]} modules to build; left to the full build: ${left[*]:-none}"
+  if [ ${#far[@]} -gt 0 ]; then
+    if [ $build_far = 1 ]; then echo "${#far[@]} more modules use a changed definition indirectly: --far builds them too"
+    else echo "${#far[@]} more modules use a changed definition indirectly: the full build checks them"; fi
+  fi
   deleted=$(git diff --name-status --no-renames --diff-filter=D "$base" -- | cut -f2)
   [ -z "$deleted" ] || printf '%s\n' "NOTE your push deletes these files. Did you mean to?" "$deleted"
   if git diff --name-only "$base" -- | grep -qE '^LeanSVM/(Compiler/|Svm/Checker)|^lakefile|^lake-manifest'; then
@@ -131,7 +134,9 @@ report() {
 
 run_build() {
   if [ ${#build[@]} -gt 40 ] && [ $many = 0 ]; then echo "more than 40 modules: go on with --many"; exit 3; fi
-  [ $((${#build[@]} + ${#far[@]})) = 0 ] || nice -n 10 lake build --wfail "${build[@]}" "${far[@]}"
+  local targets=("${build[@]}")
+  [ $build_far = 0 ] || targets+=("${far[@]}")
+  [ ${#targets[@]} = 0 ] || nice -n 10 lake build --wfail "${targets[@]}"
   audit
   if [[ " ${build[*]} " = *" Percolator.Verify.TypedCertifiedIndex "* ]] && [ -f scripts/DispatchStatements.lean ]; then
     nice -n 10 lake env lean -DwarningAsError=true scripts/DispatchStatements.lean >/dev/null ||
