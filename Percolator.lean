@@ -449,7 +449,6 @@ import Percolator.Core.Proofs.TradeReadAllowed
 import Percolator.Core.Proofs.TradeReadFill
 import Percolator.Core.Proofs.TradeReducing
 import Percolator.Core.Proofs.TradeRows
-import Percolator.Core.Proofs.TradeSecondPass
 import Percolator.Core.Proofs.TradeSide
 import Percolator.Core.Proofs.TradeSigned
 import Percolator.Core.Proofs.TradeSignedAfter

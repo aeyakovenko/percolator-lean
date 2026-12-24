@@ -12,13 +12,13 @@ namespace Percolator.Governance.Proofs.ExampleVeto
 open LeanSVM LeanSVM.Svm.WitnessKit LeanSVM.Verify LeanSVM.Verify.HandlerContract
 open Percolator.GovernanceModule Percolator.Governance.Abi Percolator.Governance.Audit
 open Percolator.Governance.Proofs.Example
-open Percolator.HistoryKit hiding call
+open LeanSVM.Verify.ExampleHistory hiding call
 
 theorem onChain_voted2 : OnChain dep voted2 := by
   obtain ⟨⟨_, _, c₀, es, unowned_, path⟩, -⟩ := votes
   obtain ⟨-, one⟩ := move vote1_ok vote1_leaves rfl (by decide +kernel)
   obtain ⟨-, two⟩ := move vote2_ok vote2_leaves rfl (by decide +kernel)
-  exact ⟨⟨rfl, by decide, c₀, _, unowned_, append path (.entry one (.entry two (.nil _)))⟩, by decide⟩
+  exact ⟨⟨rfl, by decide, c₀, _, unowned_, path.append (.entry one (.entry two (.nil _)))⟩, by decide⟩
 
 /-- `TheVaultHoldsEveryStake`: a realm and two escrows of it. -/
 theorem stakes : ∃ (c : Chain) (realm : Pubkey) (escrows : List Pubkey), OnChain dep c ∧
@@ -61,7 +61,7 @@ theorem escrowStep : ∃ (c c' : Chain) (entry : TxEntry) (k : Pubkey), OnChain 
   obtain ⟨_, _, c₀, es, unowned_, path⟩ := reached
   obtain ⟨-, two⟩ := move vote2_ok vote2_leaves rfl (by decide +kernel)
   refine ⟨voted1, voted2, _, vote1Call.escrow.key,
-    ⟨⟨rfl, by decide, c₀, _, unowned_, append path (.entry one (.nil _))⟩, by decide⟩, two, ?_, rfl,
+    ⟨⟨rfl, by decide, c₀, _, unowned_, path.append (.entry one (.nil _))⟩, by decide⟩, two, ?_, rfl,
     by decide +kernel⟩
   unfold IsEscrow IsRecord
   decide +kernel

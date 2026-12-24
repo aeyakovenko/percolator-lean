@@ -1,5 +1,5 @@
 import LeanSVM.Verify.CallLamports
-import Percolator.HistoryEffect
+import LeanSVM.Verify.ExampleHistory
 import Percolator.Reward.Proofs.HistoryVault
 import Percolator.Reward.Proofs.ClaimArrivesRule
 import Percolator.Reward.Proofs.ClaimArrivesStart
@@ -188,15 +188,15 @@ theorem leavesConfig (d : Audit.InitReward.Call) (ok : d.ok) (on : d.c = c₁) (
   rw [after, bytes] at data
   rw [ByteArray.ext (Array.toList_inj.mp data), on, configKey] at shape
   rw [configKey] at lives
-  refine HistoryKit.committed_accts ok (by rw [on]; rfl) (funext fun k => ?_)
+  refine ExampleHistory.committed_accts ok (by rw [on]; rfl) (funext fun k => ?_)
   by_cases is : k = wConfig
   · subst is
-    rw [HistoryKit.accts_of lives, shape]
+    rw [ExampleHistory.accts_of lives, shape]
     rfl
   have readonly : metaIsWritable d.metas k = false := by
     simp [metas, metaIsWritable, initMetas, Ne.symm is]
   have same : d.committed.accts k = c₁.accts k := by
-    obtain ⟨post, left⟩ := HistoryKit.committed_eq ok
+    obtain ⟨post, left⟩ := ExampleHistory.committed_eq ok
     rw [left, Handler.commitIx_untouched post k readonly, on]
   have skip (data : List UInt8) : (withConfig data).accts k =
       (blankEpoch :: blankReceipt wReceipt :: blankReceipt wReceipt2 :: others).find? (fun a => a.key == k) := by

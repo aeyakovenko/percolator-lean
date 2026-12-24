@@ -1,4 +1,4 @@
-import Percolator.Proofs.ChecksInsideForms
+import Percolator.Audit.ChecksInside
 import Percolator.Insurance.Proofs.CancelRun
 import Percolator.Insurance.Proofs.CloseRun
 import Percolator.Insurance.Proofs.DepositAllowed

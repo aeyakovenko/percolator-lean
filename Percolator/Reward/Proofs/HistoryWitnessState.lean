@@ -78,12 +78,12 @@ variable {op : UInt8} {n : Nat}
 
 theorem keeps_executable (d : Attempt Handlers.dispatch op n) (ok : d.ok) (k : Pubkey) :
     (d.committed.acctOrEmpty k).executable = (d.c.acctOrEmpty k).executable := by
-  obtain ⟨post, is⟩ := HistoryKit.committed_eq ok
+  obtain ⟨post, is⟩ := ExampleHistory.committed_eq ok
   rw [is]
   exact commit_executable ..
 
 theorem keeps_slot (d : Attempt Handlers.dispatch op n) (ok : d.ok) : d.committed.slot = d.c.slot := by
-  obtain ⟨post, is⟩ := HistoryKit.committed_eq ok
+  obtain ⟨post, is⟩ := ExampleHistory.committed_eq ok
   rw [is]
   rfl
 
@@ -155,7 +155,7 @@ theorem step_of (d : Attempt Handlers.dispatch op n) (ok : d.ok)
 theorem longer {c c' : Chain} {e : TxEntry} (path : ∃ es, HistoryPath (MoneyStep dep wConfig) c₀ es c)
     (step : MoneyStep dep wConfig c e c') : ∃ es, HistoryPath (MoneyStep dep wConfig) c₀ es c' := by
   obtain ⟨es, path⟩ := path
-  exact ⟨_, HistoryKit.append path (.entry step (.nil _))⟩
+  exact ⟨_, path.append (.entry step (.nil _))⟩
 
 theorem notSystem : dep.progId ≠ systemProgId := by
   change wPid ≠ systemProgId
@@ -236,11 +236,11 @@ theorem State.wait {c : Chain} {t : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} {v 
     State { c with slot := later } later.toNat cfg ep v e s q := by
   obtain ⟨es, path⟩ := state.path
   have waited : HistoryPath (MoneyStep dep wConfig) c [] { c with slot := later } :=
-    HistoryKit.waited c (by
+    ExampleHistory.waited c (by
       rw [state.time]
       exact after) (.nil _)
   exact
-    { path := ⟨_, HistoryKit.append path waited⟩, time := rfl, sized := state.sized, owns := state.owns,
+    { path := ⟨_, path.append waited⟩, time := rfl, sized := state.sized, owns := state.owns,
       notReward := state.notReward, config := ⟨state.config.is, state.config.now⟩,
       epoch := ⟨state.epoch.is, state.epoch.now⟩, vault_ := state.vault_, escrow_ := state.escrow_,
       source_ := state.source_, quote_ := state.quote_, kept := state.kept }

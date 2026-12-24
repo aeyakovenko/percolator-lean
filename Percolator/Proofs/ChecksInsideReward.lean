@@ -1,4 +1,4 @@
-import Percolator.Proofs.ChecksInsideForms
+import Percolator.Audit.ChecksInside
 import Percolator.Reward.Proofs.ClaimQuoteRun
 import Percolator.Reward.Proofs.InitRewardSeen
 import Percolator.Reward.Proofs.SettleEpochRun

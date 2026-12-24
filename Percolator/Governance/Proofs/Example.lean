@@ -4,7 +4,7 @@ import Percolator.Governance.Abi.Governance
 import Percolator.Governance.Audit.History
 import Percolator.Governance.Proofs.OpenRealm
 import Percolator.Governance.Proofs.Vote
-import Percolator.HistoryEffect
+import LeanSVM.Verify.ExampleHistory
 
 /-!
 # Example calls and an example history
@@ -18,7 +18,7 @@ set_option autoImplicit false
 namespace Percolator.Governance.Proofs.Example
 open LeanSVM LeanSVM.Svm.WitnessKit LeanSVM.Verify LeanSVM.Verify.HandlerContract
 open Percolator.GovernanceModule Percolator.Governance.Abi Percolator.Governance.Audit
-open Percolator.HistoryKit hiding call
+open LeanSVM.Verify.ExampleHistory hiding call
 
 /-! ### One call -/
 
@@ -26,7 +26,7 @@ open Percolator.HistoryKit hiding call
 abbrev call (op : UInt8) (n : Nat) (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
     (enough : n ≤ ms.length) (fits : AgaveTxBounds c ms sg ix) (opcode : 0 < ix.size ∧ byteArrayRead ix 0 = op) :
     Attempt dispatch op n :=
-  HistoryKit.call dispatch abiGovPid op n c ms sg ix enough fits opcode
+  ExampleHistory.call dispatch abiGovPid op n c ms sg ix enough fits opcode
 
 /-- `facts!` with what the pages of this program define. -/
 macro "reads!" : tactic => `(tactic| (

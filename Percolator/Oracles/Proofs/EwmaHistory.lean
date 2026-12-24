@@ -1,4 +1,4 @@
-import Percolator.HistoryEffect
+import LeanSVM.Verify.ExampleHistory
 import Percolator.Oracles.Audit.EwmaOracle
 import Percolator.Oracles.Proofs.AdapterHistory
 import Percolator.Oracles.Proofs.EwmaCrankReal
@@ -13,7 +13,7 @@ set_option autoImplicit false
 namespace Percolator.Oracles.Proofs.EwmaHistory
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract LeanSVM.Svm.WitnessKit
 open LeanSVM.Input LeanSVM.Verify.TxForward
-open Percolator Percolator.EwmaOracle Percolator.OracleAdapter Percolator.Oracles.Abi Percolator.HistoryKit
+open Percolator Percolator.EwmaOracle Percolator.OracleAdapter Percolator.Oracles.Abi LeanSVM.Verify.ExampleHistory
 open Percolator.Oracles.Audit.EwmaInit (Init)
 open Percolator.Oracles.Audit.EwmaCrank (Crank)
 open Percolator.Oracles.Audit.EwmaOracle

@@ -80,7 +80,7 @@ def dataOf : ByteArray := ((seenBy k w who).acct k.walk.table.acc).data
 /-- The three sums of the portfolio, after the words are written. -/
 def sumsAfter (ws : Contract.Words) : Except UInt64 (List UInt64) :=
   let r := k.walk
-  let d := KernelPut.applyFast (dataOf k w who) (Walk.shift (r.recAt 0) ws)
+  let d := ExampleHistory.applyFast (dataOf k w who) (Walk.shift (r.recAt 0) ws)
   r.sums.mapM fun off => do
     let v := ((List.range r.table.count.toNat).map fun i => (byteArrayReadU64 d (r.recAt i + off.toNat)).toNat).sum
     if v < 2 ^ 64 then Except.ok (UInt64.ofNat v) else Except.error Err.arithmeticOverflow
@@ -109,20 +109,20 @@ theorem settle_pieces {cash : UInt64} {s s' g : State} {av rv : Contract.Words} 
     (of_gives admitted) rising (of_gives looked) (of_gives decided_) (of_gives placed) (of_gives written) ?_
   have := of_gives summed
   unfold sumsAfter at this
-  simp only [← KernelPut.apply_fast] at this
+  simp only [← ExampleHistory.apply_fast] at this
   exact this
 
 /-- What is written, from the words. -/
 theorem settleOut_of {out : List (Pubkey × Contract.Words)}
     (h : k.walk.eval (seenBy k w who) w.slot = .ok out) : settleOut k w who =
       some (out.map fun (p : Pubkey × Contract.Words) =>
-        (p.1, KernelPut.applyFast ((chain w).acctOrEmpty p.1).data p.2)) := by
+        (p.1, ExampleHistory.applyFast ((chain w).acctOrEmpty p.1).data p.2)) := by
   unfold settleOut
-  simp only [KernelPut.apply_fast]
+  simp only [ExampleHistory.apply_fast]
   change (match k.walk.eval (seenBy k w who) w.slot with
     | .error _ => none
     | .ok out => some (out.map fun (p : Pubkey × Contract.Words) =>
-        (p.1, KernelPut.applyFast ((chain w).acctOrEmpty p.1).data p.2))) = _
+        (p.1, ExampleHistory.applyFast ((chain w).acctOrEmpty p.1).data p.2))) = _
   rw [h]
 
 end Refresh

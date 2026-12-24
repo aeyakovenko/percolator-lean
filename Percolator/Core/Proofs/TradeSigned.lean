@@ -1,5 +1,4 @@
 import Percolator.Core.Proofs.TradeAsk
-import Percolator.Core.Proofs.TradeSecondPass
 import Percolator.Core.Proofs.TradeWithMatcher
 import LeanSVM.Verify.OfferCallDirect
 
@@ -23,7 +22,7 @@ theorem askOne_is : askOne = askBody call askWork := by
   funext acc firstT firstM run i
   exact LeanSVM.Verify.DslEvent.verifiedBody_eq ..
 
-theorem stepOne_is : stepOne = stepBody call stepWork := by
+theorem stepOne_is : stepOne = stepBody call (inPlace call) := by
   funext acc firstT firstM run i
   exact LeanSVM.Verify.DslEvent.verifiedBody_eq ..
 
@@ -37,7 +36,7 @@ theorem askIs : Loop (askBody call askWork) askLoop := fun acc firstT firstM run
   · rfl
   · rfl
 
-theorem stepIs : Loop (stepBody call stepWork) stepLoop := fun acc firstT firstM run i => by
+theorem stepIs : Loop (stepBody call (inPlace call)) stepLoop := fun acc firstT firstM run i => by
   rw [← stepOne_is, stepLoop]
   split
   · rfl
@@ -124,14 +123,14 @@ theorem entry_is : entry = mainDirect call askLoop stepLoop topLoop 944 LeanSVM.
   funext input
   exact LeanSVM.Verify.DslEvent.verifiedBody_eq ..
 
-theorem direct : Join.Direct call askLoop stepLoop topLoop 944 askWork stepWork where
+theorem direct : Join.Direct call askLoop stepLoop topLoop 944 askWork (inPlace call) where
   fits := fits
   readBounded := readBounded
   askIs := askIs
   askWorks := askWork_is
   stepIs := stepIs
   topIs := topIs
-  works := stepWork_works
+  works := Rep.Works.mono call (Nat.zero_le _) (Rep.inPlace_works call)
   noAnswers := by decide
 
 theorem ran : call.RanDirect entry () :=

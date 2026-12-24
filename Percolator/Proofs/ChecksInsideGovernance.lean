@@ -1,4 +1,4 @@
-import Percolator.Proofs.ChecksInsideForms
+import Percolator.Audit.ChecksInside
 import Percolator.Governance.Proofs.Close
 import Percolator.Governance.Proofs.Decide
 import Percolator.Governance.Proofs.Lock

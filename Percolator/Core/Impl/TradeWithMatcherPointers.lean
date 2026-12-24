@@ -201,21 +201,6 @@ open Percolator.Core.Impl.TradeFill (Position Book)
 open Percolator.Core.Impl.TradeRecords
 open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
 
-/-- `fillCalc`. Words 60.. of the input: buyer only reduces, seller only reduces, quantity, price. -/
-@[inline, dsl_unroll] def fillWords (i o : Ptr) : SolanaM Unit := do
-  let m ← marketAt i
-  let x ← positionAt i 20
-  let y ← positionAt i 30
-  let v ← (fillCalc (← w i 60) (← w i 61) (← w i 62) (← w i 63) m x y).run
-  p o 0 v.book.long.contracts; p o 1 v.book.long.units; p o 2 v.book.short.contracts; p o 3 v.book.short.units
-  p o 4 v.book.pool.cash; p o 5 v.book.pool.insurance; p o 6 v.book.pool.owed; p o 7 v.book.pool.lent
-  p o 8 v.book.openLegs; p o 9 v.book.fees; p o 10 v.book.premium
-  putPosition o 20 v.a; putPosition o 30 v.b
-  p o 40 v.n.debt; p o 41 v.n.freed; p o 42 v.n.gets; p o 43 v.n.pays
-  p o 44 ((if v.n.needsInitial then 1 else 0) + (if v.k.needsInitial then 65536 else 0))
-  p o 45 v.k.debt; p o 46 v.k.freed; p o 47 v.k.gets; p o 48 v.k.pays
-  p o 50 v.creditA; p o 51 v.creditB
-
 @[inline, dsl_unroll] def askCalc (i o : Ptr) : SolanaM Unit := do
   let m : MarketAsk := ⟨← w i 0, ⟨← w i 1, ← w i 2, ← w i 3⟩, ⟨← w i 4, ← w i 5, ← w i 6⟩, ← w i 7, ← w i 8,
     ← w i 9, ← w i 10, ← w i 11, ← w i 12, ← w i 13, ← w i 14, ← w i 15, ← w i 16, ← w i 17⟩
@@ -248,40 +233,9 @@ open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
   unroll_reached call [askBody, askWork, copyWords, zeroAt, stackSize, findAt, legAt]
     (askBody call askWork acc firstT firstM run i)
 
-@[noinline] def calcF (i o : Ptr) : SolanaM Unit := unroll_entry_flat [fillWords, fillCalc, w, p, marketAt,
-    positionAt, positionOf, putPosition, isActive, TradeFill.pick, DslArith.checkedAdd,
-      DslArith.checkedSub,
-    DslArith.mulDivCeil, DslArith.mulDivFloor, DslArith.bpsCeil, DslArith.bpsFloor, Settle.credit, Settle.poolFunds,
-    Settle.plus, TradeFill.fill, TradeFill.place, TradeFill.worth, TradeFill.pickPosition,
-    TradeFill.pickTally, Settle.setMargins, Settle.marginFor, Settle.greatest, Settle.shareOfValue, Settle.contractsOf,
-    Settle.payGains, Settle.collect, Settle.settle, Settle.shareUp, Settle.shareDown, Settle.least, Settle.excess,
-    Settle.most, TradeMoney.pay, TradeMoney.split, TradeMoney.Split.charged, TradeMoney.Split.takenOff,
-    TradeStep.movePremium, TradeSides.move, TradeBook.bookBoth, TradeBook.payBoth, TradeBook.book] (fillWords i o)
-
-@[inline, dsl_unroll] def stepWork (room run leg _ans d rt rm : Ptr) : SolanaM Unit := do
-  copyWords d room
-    [(304, 0), (320, 8), (336, 16), (312, 24), (328, 32), (344, 40), (360, 80), (368, 88), (376, 96), (384, 104),
-    (352, 128), (400, 136), (296, 144), (280, 320), (208, 328), (216, 336), (256, 344), (0, 352), (232, 368),
-    (248, 376), (240, 384)]
-  copyWords rt room [(0, 160), (48, 168), (56, 176), (64, 184), (72, 192), (80, 200), (88, 208)]
-  copyWords rm room [(0, 240), (48, 248), (56, 256), (64, 264), (72, 272), (80, 280), (88, 288)]
-  storeU64 room 480 (← loadU8 leg 0).toUInt64
-  storeU64 room 488 (← loadU8 leg 1).toUInt64
-  storeU64 room 496 (← loadU64 leg 2)
-  storeU64 room 504 (← loadU64 leg 10)
-  let out := room + 528
-  calcF room out
-  copyWords out d
-    [(0, 320), (8, 336), (16, 328), (24, 344), (32, 360), (40, 368), (48, 376), (56, 384), (64, 352), (72, 400),
-    (80, 296)]
-  copyWords out rt [(160, 0), (168, 48), (176, 56), (184, 64), (192, 72), (200, 80), (208, 88)]
-  copyWords out rm [(240, 0), (248, 48), (256, 56), (264, 64), (272, 72), (280, 80), (288, 88)]
-  addWords run out [(192, 320), (200, 328), (208, 336), (216, 344), (224, 352), (232, 360), (240, 368), (248, 376),
-    (256, 384), (272, 400), (280, 408)]
-
 @[noinline] def stepOne (acc firstT firstM run i : UInt64) : SolanaM Unit :=
-  unroll_reached call [stepBody, stepWork, copyWords, addWords, zeroAt, stackSize, placeAt, findAt, legAt]
-    (stepBody call stepWork acc firstT firstM run i)
+  unroll_reached call [stepBody, inPlace, zeroAt, stackSize, placeAt, findAt, legAt, InMemory.load, InMemory.store,
+    InMemory.size] (stepBody call (inPlace call) acc firstT firstM run i)
 
 def askLoop (acc firstT firstM run i : UInt64) : SolanaM Unit := do
   if h : i ≥ 16 then return ()

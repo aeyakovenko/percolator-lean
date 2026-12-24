@@ -1,4 +1,4 @@
-import Percolator.Proofs.ChecksInsideForms
+import Percolator.Audit.ChecksInside
 import Percolator.Incentives.Proofs.AddFirst
 import Percolator.Incentives.Proofs.AddTarget
 import Percolator.Incentives.Proofs.ApplyRate

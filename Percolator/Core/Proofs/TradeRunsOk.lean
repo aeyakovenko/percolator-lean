@@ -17,7 +17,7 @@ open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.HandlerContract LeanSVM.Verif
 open LeanSVM.Verify.OfferCall (OfferCall)
 open Percolator Percolator.Core
 open Percolator.Core.Audit.TradeOp11
-open Percolator.Core.Impl.Trade (call askLoop stepLoop topLoop askWork stepWork)
+open Percolator.Core.Impl.Trade (call askLoop stepLoop topLoop askWork)
 
 variable {n : Nat} {len : UInt64} {la lr lm ll : Nat} {α M P L A γ σ o ρ τ φ π μ κ : Type}
   [InMemory α] [InMemory σ] [InMemory γ]

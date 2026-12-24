@@ -15,7 +15,7 @@ namespace Percolator.Governance.Proofs.ExampleVeto
 open LeanSVM LeanSVM.Svm.WitnessKit LeanSVM.Verify LeanSVM.Verify.HandlerContract
 open Percolator.GovernanceModule Percolator.Governance.Abi Percolator.Governance.Audit
 open Percolator.Governance.Proofs.Example
-open Percolator.HistoryKit hiding call
+open LeanSVM.Verify.ExampleHistory hiding call
 
 /-! ### The accounts -/
 
@@ -137,7 +137,7 @@ theorem votes : Reached dispatch dep vetoOpen ∧ Stepped dep vote1Call ∧ Step
   obtain ⟨second, toVoted2⟩ := move vote2_ok vote2_leaves rfl (by decide +kernel)
   have third : Stepped dep vetoCall := step _ rfl veto_ok nofun
   have toPassed : HistoryPath (EntryStep dep) (start systemProgId) _ passedChain :=
-    append ended_ (.entry pass (.nil _))
+    ended_.append (.entry pass (.nil _))
   have toOpen : HistoryPath (EntryStep dep) passedChain _ vetoOpen := .entry lock2 (.entry veto_ (.nil _))
   have bothVotes : HistoryPath (EntryStep dep) vetoOpen _ voted2 := .entry toVoted1 (.entry toVoted2 (.nil _))
   have between : Leads dep vote1Call.committed voted1 := by
@@ -146,8 +146,8 @@ theorem votes : Reached dispatch dep vetoOpen ∧ Stepped dep vote1Call ∧ Step
   have later : Leads dep vote1Call.committed voted2 := by
     rw [vote1_leaves]
     exact ⟨_, .entry toVoted2 (.nil _)⟩
-  exact ⟨⟨rfl, by decide, _, _, unowned, append toPassed toOpen⟩, first, second, third,
-    ⟨_, append toOpen bothVotes⟩, ⟨rfl, by decide, _, _, unowned, toPassed⟩, between, later,
+  exact ⟨⟨rfl, by decide, _, _, unowned, toPassed.append toOpen⟩, first, second, third,
+    ⟨_, toOpen.append bothVotes⟩, ⟨rfl, by decide, _, _, unowned, toPassed⟩, between, later,
     vote1_ok, vote2_ok, veto_ok⟩
 
 /-- The premises of `AVetoHitsItsTarget`. -/
@@ -194,9 +194,9 @@ theorem tallyOfTwo : InRow dep (start systemProgId) [vote1Call, vote2Call] voted
   obtain ⟨first, toVoted1⟩ := move vote1_ok vote1_leaves rfl (by decide +kernel)
   obtain ⟨second, toVoted2⟩ := move vote2_ok vote2_leaves rfl (by decide +kernel)
   have toOpen : HistoryPath (EntryStep dep) (start systemProgId) _ vetoOpen :=
-    append (append ended_ (.entry pass (.nil _))) (.entry lock2 (.entry veto_ (.nil _)))
+    (ended_.append (.entry pass (.nil _))).append (.entry lock2 (.entry veto_ (.nil _)))
   have whole : HistoryPath (EntryStep dep) (start systemProgId) _ voted2 :=
-    append toOpen (.entry toVoted1 (.entry toVoted2 (.nil _)))
+    toOpen.append (.entry toVoted1 (.entry toVoted2 (.nil _)))
   have row : InRow dep (start systemProgId) [vote1Call, vote2Call] voted2 := by
     refine ⟨⟨_, toOpen⟩, first, ?_, second, ?_⟩
     · rw [vote1_leaves]

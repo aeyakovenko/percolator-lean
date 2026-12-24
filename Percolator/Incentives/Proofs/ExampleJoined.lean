@@ -16,7 +16,7 @@ namespace Percolator.Incentives.ExampleJoined
 open LeanSVM LeanSVM.Svm.WitnessKit LeanSVM.Verify LeanSVM.Verify.HandlerContract
 open Percolator.Incentives Percolator.Incentives.ExampleProof Percolator.Incentives.ExampleLong
 open Percolator.Governance.Abi
-open Percolator.HistoryKit (update committed_update wrote_at created_at)
+open LeanSVM.Verify.ExampleHistory (update committed_update wrote_at created_at)
 open Percolator.Governance.Proofs.ExampleVeto (vetoProposeAccounts recordKey1 vote1Accounts voteRecord)
 
 abbrev G : Deployment := Percolator.Governance.Proofs.Example.dep
@@ -173,7 +173,7 @@ theorem open_ok : openCall.ok := (Percolator.Governance.Proofs.OpenRealm.whoCan 
   realm := by reads!
   mint := by reads!
   vault := by reads!
-  authority := Percolator.HistoryKit.canonical (by decide +kernel) }
+  authority := LeanSVM.Verify.ExampleHistory.canonical (by decide +kernel) }
 
 open Percolator.Governance.Proofs in
 theorem open_leaves : openCall.committed = opened := by
@@ -234,7 +234,7 @@ macro "sees! " d:term ", " ok:term ", " leaves:term : tactic => `(tactic| (
   refine $leaves ▸ seen I $d $ok (show abiGovPid ≠ pid by decide) (show pid ≠ systemProgId by decide)
     (show abiGovPid ≠ systemProgId by decide) (show abiGovPid ≠ splTokenProgId by decide) ?_
   rw [$leaves:term]
-  simp only [$d:term, Percolator.Governance.Proofs.Example.call, HistoryKit.call, initRealmMs, proposeMs,
+  simp only [$d:term, Percolator.Governance.Proofs.Example.call, ExampleHistory.call, initRealmMs, proposeMs,
     createProposalMetas, vetoProposeAccounts, voteAccounts, vote1Accounts, castVoteMetas, finMs,
     finalizeProposalMetas, List.forall_mem_cons]
   repeat' apply And.intro

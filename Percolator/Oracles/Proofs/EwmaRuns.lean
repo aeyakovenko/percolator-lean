@@ -1,7 +1,7 @@
 import LeanSVM.Svm.WitnessKit
 import LeanSVM.Verify.CalleeModel
 import LeanSVM.Verify.WitnessAuto
-import Percolator.HistoryKit
+import LeanSVM.Verify.ExampleHistory
 import Percolator.Oracles.Abi.EwmaOracle
 import Percolator.Oracles.Proofs.EwmaCrankPlan
 import Percolator.Oracles.Proofs.EwmaCrankPromises
@@ -20,7 +20,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Svm.WitnessKit Percolator Percolator.Oracle 
 open LeanSVM.Verify.DslPdaExt
 open Percolator.EwmaOracle Percolator.Oracles.Audit Percolator.Oracles.Audit.EwmaCrank
 open Percolator.Oracles.Audit.AdapterRead (Young)
-open Percolator.Oracles.Abi Percolator.HistoryKit
+open Percolator.Oracles.Abi LeanSVM.Verify.ExampleHistory
 
 deriving instance DecidableEq for Except
 deriving instance DecidableEq for Oracle.Seen
