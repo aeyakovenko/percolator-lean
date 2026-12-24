@@ -1,9 +1,7 @@
 import LeanSVM.Verify.PromiseSyntax
 import Percolator.Records
 import Percolator.Core.Audit.Positions
-import Percolator.Core.Impl.NewPortfolio
-import Percolator.Core.Impl.NewPrice
-import Percolator.Core.Impl.StartWindDown
+import Percolator.Core.Program
 
 /-!
 # A new price, a new portfolio, and the start of the end (Core Ops 4, 5 and 14)
@@ -17,14 +15,14 @@ namespace Percolator.Core.Audit.Cranks
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit
 open Percolator.Core.Impl.NewPortfolio Percolator.Core.Impl.NewPrice Percolator.Core.Impl.StartWindDown
 
-svm_call WindDown accounts Down entry windDownEntry opcode IxOp.startWindDown records mkt : Rec.Market
+svm_call WindDown accounts Down entry Core.program opcode IxOp.startWindDown records mkt : Rec.Market
 
-svm_call Price accounts Oracle entry priceEntry opcode IxOp.updateOracle records mkt : Rec.Market
+svm_call Price accounts Oracle entry Core.program opcode IxOp.updateOracle records mkt : Rec.Market
 
 def Fits (n : Nat) : Prop := n < 2 ^ 64
 def MarketAt (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid Rec.Market.size Rec.Market.marker
 
-svm_call NewPfl accounts Init entry initEntry opcode IxOp.initPortfolio records dex : Rec.Dex, pfl : Rec.Portfolio
+svm_call NewPfl accounts Init entry Core.program opcode IxOp.initPortfolio records dex : Rec.Dex, pfl : Rec.Portfolio
 
 /-! ### Op 4: the market's price key gives the price. Data: `[4, price : u64, side : u8, funding : u64]`.
 

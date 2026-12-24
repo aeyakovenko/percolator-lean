@@ -1,5 +1,5 @@
 import Percolator.Core.Audit.PotPayout
-import Percolator.Core.Impl.ClaimReward
+import Percolator.Core.Program
 
 /-!
 # Core Op 21 `ClaimReward`
@@ -25,7 +25,7 @@ open Percolator.Core.Audit.Payment
 open Percolator.Core.Impl.PotPayout
 open Percolator.Core.Impl.ClaimReward
 
-svm_call Call accounts Claim entry claimEntry opcode IxOp.claimReward records dex : Rec.Dex, mkt : Rec.Market
+svm_call Call accounts Claim entry Core.program opcode IxOp.claimReward records dex : Rec.Dex, mkt : Rec.Market
 
 /-- The amount in the data: 0 asks for all. -/
 def Call.asked (d : Call) : UInt64 := byteArrayReadU64 d.ix 1

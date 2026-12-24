@@ -4,6 +4,7 @@ import Percolator.Core.Proofs.Records
 import Percolator.Core.Proofs.Booked
 import Percolator.Core.Proofs.Words
 import Percolator.Core.Audit.Resolved
+import Percolator.Core.Proofs.Program
 
 /-!
 # Percolator.Core.Proofs.OwnerOps
@@ -37,27 +38,27 @@ theorem matcherEntry_eq : setMatcherEntry =
   funext fun input => congrFun (congrArg (fun entry => exactly 3 entry Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
-theorem routes_matcher : Attempt.Routes setMatcherEntry IxOp.setPortfolioMatcher
+theorem routes_matcher : Attempt.Routes Percolator.Core.program IxOp.setPortfolioMatcher
     (exactly SetMatcher.count (Handler.entry setMatcher LeanSVM.getClockSlot 1) Err.invalidArgument) :=
-  fun _ _ _ _ _ st _ _ _ _ => congrFun (congrFun matcherEntry_eq ACC_MEM_LO) st
+  matcherEntry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows])
 
 theorem portfolioEntry_eq : closePortfolioEntry =
     exactly ClosePortfolio.count (Handler.entry closePortfolio LeanSVM.getClockSlot 1) Err.invalidArgument :=
   funext fun input => congrFun (congrArg (fun entry => exactly 2 entry Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
-theorem routes_portfolio : Attempt.Routes closePortfolioEntry IxOp.closeAccount
+theorem routes_portfolio : Attempt.Routes Percolator.Core.program IxOp.closeAccount
     (exactly ClosePortfolio.count (Handler.entry closePortfolio LeanSVM.getClockSlot 1) Err.invalidArgument) :=
-  fun _ _ _ _ _ st _ _ _ _ => congrFun (congrFun portfolioEntry_eq ACC_MEM_LO) st
+  portfolioEntry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows])
 
 theorem marketEntry_eq : closeMarketEntry =
     exactly CloseMarket.count (Handler.entry closeMarket LeanSVM.getClockSlot 1) Err.invalidArgument :=
   funext fun input => congrFun (congrArg (fun entry => exactly 2 entry Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
-theorem routes_market : Attempt.Routes closeMarketEntry IxOp.closeMarket
+theorem routes_market : Attempt.Routes Percolator.Core.program IxOp.closeMarket
     (exactly CloseMarket.count (Handler.entry closeMarket LeanSVM.getClockSlot 1) Err.invalidArgument) :=
-  fun _ _ _ _ _ st _ _ _ _ => congrFun (congrFun marketEntry_eq ACC_MEM_LO) st
+  marketEntry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows])
 
 /-! ### Op 22 -/
 

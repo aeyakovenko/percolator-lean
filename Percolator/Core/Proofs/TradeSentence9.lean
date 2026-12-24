@@ -302,12 +302,12 @@ theorem records_kept {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
   omega
 
 /-- 9. **The money is there.** -/
-theorem moneyIsThere {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
+theorem moneyIsThere {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
+    (notToken : NotATokenProgram d.pid) :
     ∀ dex vault, tokens d.before vault ≤ tokens d.after vault ∧
       (tokens d.after vault = tokens d.before vault →
         MoneyBooked d.pid dex vault (d.a :: d.b :: d.fills.map (·.market)) d.before d.after) := by
   intro dex vault
-  have notToken := done.token
   have matched : ∀ k ∈ matcher, tokens d.before k ≤ tokens d.after k := fun k hk => by
     have zero : tokens d.before k = 0 := by
       have p := done.plain k hk

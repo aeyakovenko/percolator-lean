@@ -2,7 +2,7 @@ import Percolator.Core.Proofs.PortfolioSane
 import Percolator.Core.Proofs.PortfolioWorks
 import Percolator.Core.Proofs.MoneyFits
 
-/-! # Refresh and mode 0: one of the two calls always works (sentence 16) -/
+/-! # Refresh and Op 12: one of the two calls always works (sentence 16) -/
 namespace Percolator.Core.Proofs.PortfolioWorkable
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.PortfolioText
@@ -298,7 +298,7 @@ theorem refresh_works {r : Call IxOp.refreshLeg} (g : Good r vault) (ix : r.ix =
     rw [here]
     exact g.pays m (by rw [free, g.free]; exact Nat.sub_le ..)
 
-theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = ⟨#[IxOp.liquidate, 0]⟩)
+theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = ⟨#[IxOp.liquidate]⟩)
     (some : ∃ l ∈ r.mine, r.Broke l) (may : ∀ l ∈ r.mine, r.Broke l → (r.m l).status = STATUS_WINDDOWN ∨
       ((r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l))) : r.ok := by
   have short := (broke_iff g).mp some
@@ -309,10 +309,10 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
   · exact close_start
   · rw [ix]
     decide
-  · have is : (seenBy r).ix = ⟨#[IxOp.liquidate, 0]⟩ := ix
-    simp only [query_bind, Query.check, Query.ixLen, Query.argByteAt]
+  · have is : (seenBy r).ix = ⟨#[IxOp.liquidate]⟩ := ix
+    simp only [query_bind, Query.check, Query.ixLen]
     rw [is]
-    exact ⟨_, rfl, (), rfl, _, rfl, rfl⟩
+    exact ⟨_, rfl, rfl⟩
   · rw [g.free]
     unfold Positions.most at small
     omega
@@ -392,8 +392,11 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
       by_cases long : l.side = SIDE_LONG <;> simp [long, both]
 
 theorem oneOfThemWorks : OneOfThemWorks := by
-  intro op r vault sane backed few dex there isP perm up wp each
-  have ready : Ready r := ⟨sane, dex, there, isP, wp, perm, up, fun a m => (each a m).1, fun a m => (each a m).2⟩
+  intro op r vault sane backed few dex isP perm up wp each
+  have there := sane.2.2.2 r.dex.key (.inl ⟨rfl, dex⟩)
+  have ready : Ready r := ⟨sane, dex, there, isP, wp, perm, up, each, fun a m => by
+    obtain ⟨l, held, same⟩ := List.mem_map.mp (perm.mem_iff.mp (List.mem_map_of_mem (f := (·.key)) m))
+    exact same ▸ numbered sane ((sane.2.1 _ isP).2.2.2 l held).1⟩
   have g : Good r vault := ⟨ready, backed, few⟩
   refine ⟨fun ix none => ?_, fun ix some may => ?_⟩
   · have isOp : op = IxOp.refreshLeg := by

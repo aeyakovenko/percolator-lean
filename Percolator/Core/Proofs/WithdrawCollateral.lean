@@ -173,7 +173,7 @@ end Did
 theorem long {d : Call} (ok : d.ok) : 9 ≤ d.ix.size := by
   obtain ⟨post, run⟩ := ok
   have run : Handler.entry withdraw getClockSlot PErr.aliasedAccounts ACC_MEM_LO d.start = .ok () post :=
-    (congrFun (entryIs ACC_MEM_LO) d.start).symm.trans run
+    (d.at_start routed).symm.trans run
   have same : d.start.mem = (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
   have stack : d.start.stackSp = STACK_MEM_HI := rfl
   have now : d.start.slot = d.c.slot := rfl

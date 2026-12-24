@@ -1,5 +1,10 @@
 import Percolator.Layout
 import Percolator.Core.Dispatch
+import Percolator.Core.Proofs.TradeWithMatcherPage
+import Percolator.Core.Proofs.TradeWithMatcherAsked
+import Percolator.Core.Proofs.TradeRequestBytes
+import Percolator.Core.Proofs.TradeOthers
+import Percolator.Core.Proofs.PortfolioFresh
 import Percolator.Core.Proofs.Program
 import Percolator.EvilMatcher
 import Percolator.OracleAdapter
@@ -244,6 +249,7 @@ import Percolator.Core.Proofs.Resolve
 import Percolator.Core.Impl.PotPayoutProgram
 import Percolator.Core.Proofs.PotPayoutExample
 import Percolator.Core.Proofs.ClaimRewardExample
+import Percolator.Core.Proofs.TradeOp11Example
 import Percolator.Core.Impl.DepositProgram
 import Percolator.Core.Proofs.PayInExample
 import Percolator.Core.Proofs.WithdrawExample
@@ -330,6 +336,14 @@ import Percolator.Core.Proofs.HistoryOps
 import Percolator.Core.Proofs.CoveredStays
 import Percolator.Core.Proofs.CoveredRows
 import Percolator.Core.Proofs.CoveredTrade
+import Percolator.Core.Proofs.TradeAttempts
+import Percolator.Core.Proofs.TradeShows
+import Percolator.Core.Proofs.RowTables
+import Percolator.Core.Proofs.TakeoverBooked
+import Percolator.Core.Proofs.TakeoverRow
+import Percolator.Core.Proofs.TradeSignedRow
+import Percolator.Core.Proofs.TradeWithMatcherRow
+import Percolator.Core.Proofs.TradeKeys
 import Percolator.Core.Proofs.LendRows
 import Percolator.Core.Proofs.LendTrade
 import Percolator.Core.Proofs.MarketTrade
@@ -350,7 +364,6 @@ import Percolator.Core.Proofs.TradeCounts
 import Percolator.Core.Proofs.PaysStep
 import Percolator.Core.Proofs.PaysRows
 import Percolator.Core.Proofs.TradePays
-import Percolator.Core.Proofs.PortfolioCalls
 import Percolator.Core.Proofs.UntouchedStep
 import Percolator.Core.Proofs.UntouchedRows
 import Percolator.Core.Proofs.LockStep
@@ -380,6 +393,10 @@ import Percolator.Core.Proofs.TakeoverRecords
 import Percolator.Core.Proofs.TakeoverSeen
 import Percolator.Core.Proofs.TakeoverSentences
 import Percolator.Core.Proofs.TakeoverTaker
+import Percolator.Core.Proofs.TakeoverDirect
+import Percolator.Core.Proofs.TakeoverCalls
+import Percolator.Core.Proofs.TakeoverAttempts
+import Percolator.Core.Proofs.TakeoverCallWorks
 import Percolator.Core.Proofs.TakeoverFilled
 import Percolator.Core.Proofs.TakeoverFine
 import Percolator.Core.Proofs.TakeoverHeadline
@@ -414,7 +431,6 @@ import Percolator.Core.Proofs.TradeSignedAfter
 import Percolator.Core.Proofs.TradeSignedDone
 import Percolator.Core.Proofs.TradeSignedFill
 import Percolator.Core.Proofs.TradeSignedRead
-import Percolator.Core.Proofs.TradeStored
 import Percolator.Core.Proofs.TradeSums
 import Percolator.Core.Proofs.TradeTable
 import Percolator.Core.Proofs.TradeTops

@@ -11,6 +11,7 @@ import Percolator.Core.Proofs.TradePage
 import Percolator.Core.Proofs.TradeSignedAfter
 import Percolator.Core.Proofs.TradeSignedRead
 import Percolator.Core.Proofs.TradeViews
+import Percolator.Core.Proofs.Program
 
 /-!
 # An accepted Op 11 is `Done`
@@ -55,7 +56,8 @@ theorem ran (t : Call) (ok : t.ok) : ∃ count : 5 ≤ t.metas.length, ∃ b out
     unfold Attempt.calls
     rw [run]
   exact Percolator.Core.Impl.Trade.ran t.c t.committed t.metas t.sg t.ix t.pid t.calls t.start.cpiHandler t.fits
-    (by decide) ⟨t.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, t.policy, t.unlinked, run,
+    (by decide) ⟨t.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, t.policy, t.unlinked,
+        (t.at_start Percolator.Core.routes_trade).symm.trans run,
       committed, calls.symm⟩
 
 theorem before_read {x : Query.Inputs (Fin 5)} {slot : UInt64}
@@ -1046,11 +1048,11 @@ theorem accounts_of (t : Call) (count : 5 ≤ t.metas.length) {x : Query.Inputs 
 /-! ### All of it -/
 
 open Classical in
-/-- **An accepted call is `Done`.** `small`: the sums of the margins of both portfolios leave room. -/
-theorem done (t : Call) (h : t.Happened) :
+/-- **An accepted call is `Done`,** and it changes only the two portfolios and the traded markets. -/
+theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
     TradeDone.Done t.deal [] ∧ Signed t.deal (.ours t.metas t.sg t.ix t.calls) ∧ t.Accounts ∧
-      ∀ p ∈ [t.buyer.key, t.seller.key], EightPlaces t.c p (t.fills.map (·.market)) := by
-  obtain ⟨ok, sane, token⟩ := h
+      (∀ p ∈ [t.buyer.key, t.seller.key], EightPlaces t.c p (t.fills.map (·.market))) ∧
+      t.OnlyChanges (t.deal.a :: t.deal.b :: t.fills.map (·.market)) := by
   obtain ⟨count, b, out, before, calls, after, replied⟩ := ran t ok
   have key1 : t.buyer.key = (seen t count).key 1 := rfl
   have key2 : t.seller.key = (seen t count).key 2 := rfl
@@ -1194,7 +1196,7 @@ theorem done (t : Call) (h : t.Happened) :
     exact this ▸ checked.few
   -- what is written, and what stays
   have alive (k : Pubkey) (is : MarketOf t.c t.pid t.dex.key k ∨ PortfolioOf t.c t.pid t.dex.key k) :
-      (t.c.acctOrEmpty k).lamports ≠ 0 := sane.2.2.2 k is
+      (t.c.acctOrEmpty k).lamports ≠ 0 := sane.2.2.2 k (.inr is)
   have outAlive : ∀ w ∈ out, (t.c.acctOrEmpty w.1).lamports ≠ 0 := by
     intro w mem
     rw [came.out] at mem
@@ -1373,11 +1375,24 @@ theorem done (t : Call) (h : t.Happened) :
   have accounts : t.Accounts := accounts_of t count isX r (checked.passed) checked.data checked.admitted
     checked.numbers (by rw [key1, key2] at *; exact ⟨two, pa, pb⟩) marketAll idIs (by rw [key1]; exact allA)
     (by rw [key2]; exact allB)
-  refine ⟨⟨?two, fillKeys, few, ?slot, ?records, ?markets, ?once, token, (fun _ no => nomatch no), header, ?fresh,
-    (fun no => absurd rfl no), ?calculation⟩, ⟨?consent, ?named⟩, accounts, places⟩
+  refine ⟨⟨?two, fillKeys, few, ?slot, ?records, ?markets, ?once, (fun _ no => nomatch no), header, ?fresh,
+    (fun no => absurd rfl no), ?calculation⟩, ⟨?consent, ?named⟩, accounts, places, ?only⟩
   case two =>
     rw [keyA, keyB]
     exact two
+  case only =>
+    intro k no
+    refine replied.others k (fun mem => no ?_) (Nat.le_add_right _ _)
+    rw [came.out, List.map_append, isA, isB, ← keyA, ← keyB] at mem
+    rw [markets]
+    rcases List.mem_append.mp mem with mem | mem
+    · obtain ⟨w, hw, rfl⟩ := List.mem_map.mp mem
+      obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hw
+      exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_map_of_mem hz))
+    · rcases List.mem_cons.mp mem with rfl | mem
+      · exact List.mem_cons_self
+      · rw [List.mem_singleton.mp mem]
+        exact List.mem_cons_of_mem _ List.mem_cons_self
   case slot => exact replied'.slot
   case records =>
     rw [keyA, keyB]
@@ -1436,13 +1451,13 @@ theorem done (t : Call) (h : t.Happened) :
 /-- **What every accepted call did** (`Audit/TradeOp11.WhatItDoes`). -/
 theorem whatItDoes (t : Call) (h : t.Happened) :
     Sentences t.deal [] ∧ Signed t.deal (.ours t.metas t.sg t.ix t.calls) := by
-  obtain ⟨done_, signed, -⟩ := done t h
-  exact ⟨TradePage.sentences done_ h.2.1, signed⟩
+  obtain ⟨done_, signed, -⟩ := done t h.1 h.2.1
+  exact ⟨TradePage.sentences done_ h.2.1 h.2.2, signed⟩
 
 /-- **Every accepted call was allowed** (`Audit/TradeOp11.OnlyIf`). -/
 theorem onlyIf (t : Call) (h : t.Happened) : t.Allowed := by
-  obtain ⟨done_, -, accounts, places⟩ := done t h
-  have s := TradePage.sentences done_ h.2.1
+  obtain ⟨done_, -, accounts, places, -⟩ := done t h.1 h.2.1
+  have s := TradePage.sentences done_ h.2.1 h.2.2
   have fits : OnlyWhatFits t.deal := s.1
   have more : MoreNeedsAll t.deal := s.2.2.2.1
   have hidden : NoHiddenLoss t.deal := s.2.2.2.2.1

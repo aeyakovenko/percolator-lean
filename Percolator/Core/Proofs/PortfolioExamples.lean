@@ -111,16 +111,12 @@ theorem passed_eq : (call ix opcode fits).markets.map (·.key) = w.specs.map pla
 theorem works :
     (ix = ⟨#[IxOp.refreshLeg]⟩ → (∀ l ∈ (call ix opcode fits).mine, ¬ (call ix opcode fits).Broke l) →
       (call ix opcode fits).ok) ∧
-    (ix = ⟨#[IxOp.liquidate, 0]⟩ → (∃ l ∈ (call ix opcode fits).mine, (call ix opcode fits).Broke l) →
+    (ix = ⟨#[IxOp.liquidate]⟩ → (∃ l ∈ (call ix opcode fits).mine, (call ix opcode fits).Broke l) →
       (∀ l ∈ (call ix opcode fits).mine, (call ix opcode fits).Broke l →
         ((call ix opcode fits).m l).status = STATUS_WINDDOWN ∨ (((call ix opcode fits).m l).status = STATUS_ACTIVE ∧
           Young (chain w) ((call ix opcode fits).m l))) → (call ix opcode fits).ok) :=
   @oneOfThemWorks op (call ix opcode fits) (key 13) (sane h) (backed h)
   (by rw [show (call ix opcode fits).c = chain w from rfl, few_tokens h]; decide) (is_dex h)
-  (by
-    change ((chain w).acctOrEmpty (key 10)).lamports ≠ 0
-    rw [dex_acct h]
-    exact (by decide : (1 : UInt64) ≠ 0))
   (is_portfolio h)
   (by
     rw [passed_eq, mine_eq h, List.map_map]
@@ -143,13 +139,9 @@ theorem works :
   (fun k m => by
     obtain ⟨t, mt, rfl⟩ := List.mem_map.mp m
     obtain ⟨s, ms, rfl⟩ := List.mem_map.mp (show t ∈ w.specs.map _ from mt)
-    refine ⟨?_, ?_⟩
-    · change metaIsWritable (metas w) (place s) = true
-      unfold metaIsWritable
-      exact List.any_eq_true.mpr ⟨_, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ mt), by simp⟩
-    · change (marketAt (chain w) (place s)).marketId ≠ 0
-      rw [market_rec h ms]
-      exact (h.each s ms).2.2.2.1)
+    change metaIsWritable (metas w) (place s) = true
+    unfold metaIsWritable
+    exact List.any_eq_true.mpr ⟨_, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ mt), by simp⟩)
 end
 
 theorem refresh_happens (h : Holds w) (fits : AgaveTxBounds (chain w) (metas w) [] ⟨#[IxOp.refreshLeg]⟩)
@@ -162,11 +154,11 @@ theorem refresh_happens (h : Holds w) (fits : AgaveTxBounds (chain w) (metas w) 
   rw [missing_eq h ms, none s ms]
   exact Nat.lt_irrefl _
 
-theorem close_happens (h : Holds w) (fits : AgaveTxBounds (chain w) (metas w) [] ⟨#[IxOp.liquidate, 0]⟩)
+theorem close_happens (h : Holds w) (fits : AgaveTxBounds (chain w) (metas w) [] ⟨#[IxOp.liquidate]⟩)
     (some : ∃ s ∈ w.specs, 0 < missing w s)
     (may : ∀ s ∈ w.specs, s.status = STATUS_WINDDOWN ∨ (s.status = STATUS_ACTIVE ∧
       (1000000 : UInt64) ≠ 0 ∧ 100 ≤ s.last.toNat + 10)) :
-    (call (w := w) (op := IxOp.liquidate) ⟨#[IxOp.liquidate, 0]⟩ (by decide) fits).Happened := by
+    (call (w := w) (op := IxOp.liquidate) ⟨#[IxOp.liquidate]⟩ (by decide) fits).Happened := by
   refine ⟨(works h).2 rfl ?_ fun l m _ => ?_, sane h⟩
   · obtain ⟨s, m, broke⟩ := some
     refine ⟨legOf s, by rw [mine_eq h]; exact List.mem_map.mpr ⟨s, m, rfl⟩, ?_⟩
@@ -255,13 +247,13 @@ theorem examples : Examples := by
       ⟨_, in_mine oldPrice_ (s := { lost 2 0 with last := 50 }) here, ?_⟩⟩,
     ⟨_, refreshed nextToClaim_, rfl, ⟨_, in_mine nextToClaim_ (s := claim 1) here, ?_⟩,
       ⟨_, in_mine nextToClaim_ (s := lost 2 3) here, ?_⟩⟩,
-    ⟨_, ⟨rfl, rfl⟩, closed oneBroke_, rfl, ⟨_, in_mine oneBroke_ (s := lost 1 9) here, ?_⟩,
+    ⟨_, rfl, closed oneBroke_, rfl, ⟨_, in_mine oneBroke_ (s := lost 1 9) here, ?_⟩,
       ⟨_, in_mine oneBroke_ (s := lost 2 0) here, ?_⟩⟩,
-    ⟨_, ⟨rfl, rfl⟩, closed twoBroke_, rfl, _, in_mine twoBroke_ (s := lost 1 9) here,
+    ⟨_, rfl, closed twoBroke_, rfl, _, in_mine twoBroke_ (s := lost 1 9) here,
       _, in_mine twoBroke_ (s := lost 2 9) here, ?_⟩,
-    ⟨_, ⟨rfl, rfl⟩, closed ending_, rfl,
+    ⟨_, rfl, closed ending_, rfl,
       _, in_mine ending_ (s := { lost 1 9 with status := STATUS_WINDDOWN, last := 50 }) here, ?_⟩,
-    ⟨_, ⟨rfl, rfl⟩, closed newerBroke_, rfl, _, in_mine newerBroke_ (s := lost 1 9) here,
+    ⟨_, rfl, closed newerBroke_, rfl, _, in_mine newerBroke_ (s := lost 1 9) here,
       _, in_mine newerBroke_ (s := lost 2 9) here, ?_⟩⟩
   · exact (congrArg List.length (mine_eq eight_)).trans rfl
   · rw [paid_eq isPaid_ here]

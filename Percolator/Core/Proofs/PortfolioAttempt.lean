@@ -4,7 +4,7 @@ import Percolator.Core.Impl.PortfolioWalk
 import Percolator.Core.Proofs.Words
 
 /-!
-# What a successful refresh or mode 0 says about its accounts
+# What a successful refresh or Op 12 says about its accounts
 
 For any program that runs the shared `walk` on an `Attempt`: which accounts it accepts, that they are exactly the
 markets of the portfolio's positions, that nothing else changes, and that the result depends only on the state.

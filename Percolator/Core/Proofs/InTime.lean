@@ -1,4 +1,4 @@
-import Percolator.Core.Proofs.LendRows
+import Percolator.Core.Proofs.RowTables
 import Percolator.Core.Proofs.Price
 
 /-!
@@ -153,9 +153,7 @@ theorem step_fall {dep : Deployment} {dex p : Pubkey} {a b : Chain} {e : TxEntry
   · rw [still same.2.2]
     exact Nat.zero_le _
   have entry : dep.entrypoint = Percolator.Core.program := reached.1
-  have routed := Percolator.Core.routes
-    (by simp [Percolator.Core.rows] : (IxOp.updateOracle, Impl.NewPrice.priceEntry) ∈ Percolator.Core.rows)
-  refine Pays.of_call routed (Q := fun x => x = b → fall l.rawBasis.toNat (index (marketAt a l.market) l.side)
+  refine Pays.of_call Percolator.Core.itself (Q := fun x => x = b → fall l.rawBasis.toNat (index (marketAt a l.market) l.side)
     (index (marketAt x l.market) l.side) ≤ if UpdatesPrice l.market (.ours metas sg data calls) then MOST else 0)
     entry byte one (fun d ok _ start named _ done => ?_) rfl
   obtain ⟨st, post, ran_, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed Cranks.routes_price ok
@@ -166,7 +164,7 @@ theorem step_fall {dep : Deployment} {dex p : Pubkey} {a b : Chain} {e : TxEntry
   have sol : (d.committed.acctOrEmpty l.market).lamports ≠ 0 := by
     rw [done]
     exact ((opsStep dep a b metas sg data calls reached (reached_numbered opsStep reached)
-      (reached_sane opsStep reached).2 one).2 dex).2.2.2 _ (.inl now)
+      (reached_sane opsStep reached).2 one).2 dex).2.2.2 _ (.inr (.inl now))
   have after : marketAt d.committed l.market = marketAt d.after l.market := by
     unfold marketAt
     rw [d.after_acct ok (.inl sol)]
@@ -253,10 +251,10 @@ theorem path_fall {dep : Deployment} {dex p : Pubkey} {l : Rec.Leg} {a c : Chain
         have : acct.lamports ≠ 0 := by simpa [get] using lives
         simp [get, this]
     have lives := ((reached_sane opsStep reached).2 dex).2.2.2
-    have rest := ih next (unsettled_same (same p (lives p (.inr is.1))) is)
+    have rest := ih next (unsettled_same (same p (lives p (.inr (.inr is.1)))) is)
     have eq : marketAt (reapZeroLamportAccounts a) l.market = marketAt a l.market := by
       unfold marketAt
-      rw [same _ (lives _ (.inl (market reached is)))]
+      rw [same _ (lives _ (.inr (.inl (market reached is))))]
     rwa [eq] at rest
   | @time a b c es slot accts _ ih =>
     have next := reached_next reached (.time slot accts (.nil _))
