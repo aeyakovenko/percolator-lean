@@ -5,13 +5,14 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 
 - Passed: `wip-w143/derive/run.sh` (every file alone, axioms checked). Main `6c7cb15c`: all 93 files of that time in one
   run, then `OldExit` (rewritten), `OldQueueRows` (new) and three files with a new header. Main `add69491`: `OldTrade`
-  (now from the page alone), `OldCoreModel`, `OldLinkedCore`, `OldKeptPages`, `OldKernel`. A page that is renumbered later is no
+  (now from the page alone), `OldCoreModel`, `OldLinkedCore`, `OldKeptPages`, `OldKernel`,
+  `OldKernelClaims`, `OldSimpleBoth`. A page that is renumbered later is no
   reason to run a row again, unless a sentence that it uses got weaker.
 - "weaker" and "replaced by decision" are said where they hold; the file has the details.
 - A text without a theorem name is what the file's header says about the row.
 - "Left to the certification" (withdrawals): `certified_insuranceModule_withdraw_sound` on main.
 - Every row has a derivation, a decision that ended it, or a reason why it is not a promise; "no successor" marks what
-  no sentence says today. 41 rows of this file say "weaker"; the section "Weaker
+  no sentence says today. 49 rows of this file say "weaker"; the section "Weaker
   points that stood only in the headers of the files" has the rest.
 - Pages that are still there: 342 of their 449 sentences and words are the same text today. The others are in the
   tables or in "Pages that are still there".
@@ -985,3 +986,17 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | `AbstractKernelSpecsCtx`: `postAdlRawAddU64_err_overfull` | `Sane` excludes the state (`Limits`) |
 | `AbstractKernelSpecs`, `AbstractKernelSpecsCtx`: all others | proof steps |
 | `TypedTradeDslBridge` | proof steps: they carried `handleTrade_spec`, which has a row, to the deployed text |
+| `PromiseCoreWaveHandlersSimple`: `core_dispatch_funding_cap` | wip-w143/derive/Cranks: `fundingCap` |
+| `PromiseCoreWaveHandlersSimple`: `startWindDown_both`, `initPortfolio_both`, `setPortfolioMatcher_both`, `closeAccount_both`, `updateOracle_both`, `createMarket_both`, `initDex_both` | wip-wrepro/derive/OldSimpleBoth: `startWindDown_both`, `initPortfolio_both`, `setPortfolioMatcher_both`, `closePortfolio_both`, `closeMarket_both`, `updateOracle_both`, `createMarket_both`, `initDex_both` (weaker: no dex totals; the counter of bad debt paid is gone (both by decision). A market is closed by its own operation now) |
+| `PromiseCoreWaveHandlersSimple`: `resolveMarket_both` | wip-wrepro/derive/OldSimpleBoth: `resolveMarket_both` (weaker: no dex totals. Assumes `Limits` of the market, which `Sane` gives) |
+| `PromiseCoreWaveHandlersSimple`: `simple_auth_spec` | wip-wrepro/derive/OldSimpleBoth: `initDex_auth`, `createMarket_auth`, `updateOracle_auth`, `initPortfolio_auth`, `startWindDown_auth`, `resolveMarket_auth`, `closePortfolio_auth`, `closeMarket_auth`, `setPortfolioMatcher_auth` (weaker: closing a market asks for no signature now (anybody; the rent goes to the account the market names). Resolve takes no DEX account, so nothing is said of one) |
+| `PromiseCoreWaveHandlersSimple`: `sweep_frame` | proof step (`WindDown.claimResolved_tail_step`) |
+| `PromiseCoreWaveHandlersSimple`: `cpiFree_log64`, `cpiFree_query_ite`, `pubkeyCopy_written`, `tradeSplit` | proof steps (no CPI in a loop; unused helpers) |
+| `AbstractVaultSpecsCollateral`: `handleDepositCollateral_spec`, `handleDepositCollateral_complete`, `handleDepositCollateral_complete_noWrap` | wip-w143/derive/Payments: `dep_onlyWithPermission`, `dep_tokensArrive`, `dep_goalGetsIt`, `dep_nothingElse` (weaker: no dex totals; classic SPL token only (Token-2022 ended by decision)) |
+| `AbstractVaultSpecsCollateral`: `handleDepositInsurance_gen_noWrap`, `handleDepositBuffer_gen_noWrap`, `handleDepositBuffer_gen` | wip-w143/derive/Payments: the same `dep_*`, goals insurance and buffer (weaker: no dex totals; classic SPL only) |
+| `AbstractVaultSpecsCollateral`: `handleWithdrawInsurance_gen`, `handleWithdrawBuffer_gen` | wip-w143/derive/Payments: `pot_key`, `pot_tokensArrive`, `pot_onlyThisPotPays`, `pot_nothingElse` (weaker: no dex totals (the old bound by the vault total is now the token balance going down by exactly the amount); classic SPL only) |
+| `AbstractVaultSpecsCollateral`: `handleClaimReward_complete` | wip-w143/derive/Payments: `claim_books`, `claim_flow` (weaker: no dex totals; classic SPL only) |
+| `AbstractVaultSpecsCollateral`: `handleWithdrawCollateral_spec`, `handleWithdrawCollateral_complete` | wip-w143/derive/Op7Open: `books`; the freshness of the other positions: wip-wrepro/derive/OldKernelClaims: `withdraw_needs_settled_positions` (weaker: no dex totals; classic SPL only. The old call asked every open position to be refreshed in this slot; now it must be settled (its market has not moved) with a young price and a full lock) |
+| `AbstractVaultSpecsCollateral`: `marketTransfers`, `marketTransfers_insurance`, `marketTransfers_buffer`, `marketTransfers_reward` | the bundle of the four lines above |
+| `AbstractVaultSpecsCollateral`: `deposit_unified` | proof step (generic helper, used by nothing) |
+| `PromiseCoreWaveHandlersSimple`, `AbstractVaultSpecsCollateral`: all others | proof steps about old code |
