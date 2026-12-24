@@ -189,7 +189,8 @@ theorem data_after {c c₂ C : Chain} {pid : Pubkey} {o : List (Pubkey × ByteAr
     (size : ∀ j, (c₂.acctOrEmpty j).data.size ≤ (c.acctOrEmpty j).data.size + 10240)
     (stays : ∀ j, (c₂.acctOrEmpty j).lamports ≠ 0 ∨ SameAcct (c₂.acctOrEmpty j) (c.acctOrEmpty j)) (k : Pubkey) :
     ((removeEmptied c C).acctOrEmpty k).data =
-      ((WitnessAuto.mkChain 1 (l.map fun a => { a with data := (o.lookup a.key).getD a.data })).acctOrEmpty k).data := by
+      ((WitnessAuto.mkChain 1 (l.map fun a => { a with data := (o.lookup a.key).getD a.data })).acctOrEmpty
+        k).data := by
   rw [relooked l o there k, ← base]
   cases found : o.lookup k with
   | some d =>

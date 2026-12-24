@@ -23,7 +23,7 @@ theorem main_ok {ask step top : UInt64 → UInt64 → UInt64 → UInt64 → UInt
     {askWork work : Ptr → Ptr → Ptr → Ptr → Ptr → Ptr → Ptr → SolanaM Unit}
     (k : Compiled h ask step top call room reserve askWork work) {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey} (cpi : VerifyCpiHandler) (linked : List (List UInt8))
-    (returns : Handler.ReturnData) (unlinked : PinnedUnlinked linked) (bounds : AgaveTxBounds c ms sg ix)
+    (returns : Handler.ReturnData) (bounds : AgaveTxBounds c ms sg ix)
     (count : n ≤ ms.length) (unique : ((ms.take n).map TxAccMeta.key).Nodup) (long : len.toNat ≤ ix.size)
     {b : OfferCall.Asked α σ}
     (before : h.before (trailingInputs c ms sg ix pid (prefixIndex n count) n) c.slot = .ok b)
