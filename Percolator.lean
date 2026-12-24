@@ -158,6 +158,7 @@ import Percolator.Reward.Proofs.ClaimQuotePromises
 import Percolator.Reward.Proofs.ClaimQuoteWorks
 import Percolator.Reward.Proofs.ClaimQuoteRun
 import Percolator.Reward.Proofs.ClaimQuoteWitness
+import Percolator.Reward.Proofs.ClaimsWithinPot
 import Percolator.Reward.Proofs.ScalarFacts
 import Percolator.Reward.Proofs.SettleEpochChecks
 import Percolator.Reward.Proofs.SettleEpochPromises
