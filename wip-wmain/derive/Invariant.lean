@@ -27,9 +27,11 @@ Old field -> new sentence:
 Weaker, or gone:
 open DexBucketsConserved: `totalCapital + totalInsurance + totalResidual + totalRewards + totalBuffer = vaultBalance`
   (the DEX stores no totals and no vaultBalance any more; no new sentence says an equality, only records <= tokens,
-  and Never 5 says records change at most by the tokens that moved)
+  and Never 5 says records change at most by the tokens that moved). Accepted: the user was told that the DEX stores no totals and
+  did not object (team-lead)
 open AuthFrozen: a retired market account stays retired (a closed market is emptied; Never 2a and 2c say that a market
-  keeps its number and rules while it lasts, and that a later market at that address has a new number)
+  keeps its number and rules while it lasts, and that a later market at that address has a new number). Accepted:
+  closing an empty market is the user's decision (point 4, Core Op 26; team-lead)
 weaker: the old theorem started from ANY database satisfying `Inv`; the new sentences are about histories that start
 with no account of the program. The vault clauses assume `OnlyItSigns` (the old `TypedWorld` fields). -/
 set_option autoImplicit false
