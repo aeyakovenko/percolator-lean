@@ -242,6 +242,7 @@ import Percolator.Core.Proofs.PortfolioTable
 import Percolator.Core.Proofs.Resolve
 import Percolator.Core.Proofs.PotPayoutExample
 import Percolator.Core.Proofs.ClaimRewardExample
+import Percolator.Core.Proofs.TradeExamples
 import Percolator.Core.Proofs.TradeOp11Example
 import Percolator.Core.Proofs.TradeOp23Example
 import Percolator.Core.Proofs.PayInExample
@@ -249,6 +250,7 @@ import Percolator.Core.Proofs.WithdrawExample
 import Percolator.Core.Proofs.WithdrawMargin
 import Percolator.Core.Proofs.CreateMarketExample
 import Percolator.Core.Proofs.Claim
+import Percolator.Core.Proofs.ResolveExamples
 import Percolator.Core.Proofs.EndSane
 import Percolator.Core.Proofs.SaneAfter
 import Percolator.Core.Proofs.ResolveStep
