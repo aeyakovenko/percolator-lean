@@ -62,7 +62,10 @@ private theorem worth_is_paid {c : Chain} {pid dex p : Pubkey} (sane : Sane c pi
       rw [value, Int.toNat_natCast, Nat.sub_add_cancel held, UInt64.ofNat_toNat]
     dsimp only at can
     rw [owed] at can
-    exact absurd can ((up.2.1 l mem).1.resolve_left zero)
+    have nothing := (up.2.1 l mem).1
+    unfold Positions.payable at nothing
+    rw [ite_eq_right (not_not_intro can.1), ite_eq_left can.2] at nothing
+    exact absurd (UInt64.toNat_inj.mp nothing) zero
   unfold worthNow
   rw [List.map_congr_left none_, List.map_const', List.sum_replicate_int, Int.mul_zero, Int.add_zero]
 
