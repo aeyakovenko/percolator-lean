@@ -13,8 +13,7 @@ market that names it.
 
 WHAT IS FIXED FOR EVER: the core program, dex, market, both mints, the quote vault, the target escrow, the token
 program, the length of an epoch and the smallest batch. Nobody can change them. The rate moves at each settlement.
-NOT YET PROVED (open): that they stay the same in every later state. That is a statement over histories, to be proved
-with the other operations before this program replaces the old one. The sentences below speak of the setup alone.
+That they stay so is `RewardFixed` in `History.lean`; the sentences below speak of the setup alone.
 
 WHAT IS BOUGHT AND BURNT: bidders pay in the target token, and what is bid is burned at settlement. They get quote
 tokens: the fees that the market pays to the reward authority.
