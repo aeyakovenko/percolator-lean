@@ -17,9 +17,13 @@ Changed or weaker than before (waiting for the lead and the user):
 - The dex record has no bucket totals, so `DexBucketsRel` has no restatement. The dex account does not change
   (`dex_same_*`); the money is `MoneyBooked` (sentence 9, `MoneyIsThere`).
 - The counter `cumBadDebtPaid` is gone from the market record.
+- The calls must also not be a token program's (`Happened` has `NotATokenProgram`).
 - The page does not say that the listed accounts keep their SOL, owner and size (`OldTrade.lean`, `AccountsStay`).
 - The sentences assume `Sane`, where the old ones assumed the invariant of the old records.
 - "A market stays a market" is `market_stays`: for a step of a history (`Never.Next`), not for any chain.
+
+The sentences taken as hypotheses are proved in `Percolator/Core/Proofs`: `TradeSignedDone` (Op 11) and
+`TradeWithMatcherPage` (Op 23).
 -/
 set_option autoImplicit false
 
@@ -39,29 +43,49 @@ structure InsRel (M M' : Rec.Market) : Prop where
   res : M.status = STATUS_RESOLVED → (M.insFronted.toNat = 0 → M'.insFronted.toNat = 0) ∧
     (M.insuranceAuth ≠ Pubkey.zero → M.insurance.toNat ≤ M'.insurance.toNat)
 
-/-- What the old `BufRel` and the old kept fields say together, and more: the status, the buffer and the price stay. -/
+/-- Old `BufRel` without the counter `cumBadDebtPaid`. Its second case in a resolved market, the sweep, is one no
+trade takes. -/
+structure BufRel (M M' : Rec.Market) : Prop where
+  st : M.status = STATUS_RESOLVED → M'.status = STATUS_RESOLVED
+  mono : M'.status = M.status
+  auth : M'.bufferAuth = M.bufferAuth
+  live : M'.status ≠ STATUS_RESOLVED → M'.buffer.toNat ≤ M.buffer.toNat
+  res : M'.status = STATUS_RESOLVED → M'.buffer = M.buffer ∧ M'.insFronted.toNat ≤ M.insFronted.toNat
+
+/-- The old kept fields: the status, the buffer and the price stay. -/
 structure Kept (M M' : Rec.Market) : Prop where
   status : M'.status = M.status
   bufferAuth : M'.bufferAuth = M.bufferAuth
   buffer : M'.buffer = M.buffer
   price : (M'.markPrice, M'.lastOracleSlot, M'.kLong, M'.kShort) = (M.markPrice, M.lastOracleSlot, M.kLong, M.kShort)
 
+theorem BufRel.of {M M' : Rec.Market} (status : M'.status = M.status) (auth : M'.bufferAuth = M.bufferAuth)
+    (buffer : M'.buffer = M.buffer)
+    (fronted : M'.status = STATUS_RESOLVED → M'.insFronted.toNat ≤ M.insFronted.toNat) : BufRel M M' :=
+  ⟨fun a => status.trans a, status, auth, fun _ => Nat.le_of_eq (congrArg UInt64.toNat buffer),
+    fun now => ⟨buffer, fronted now⟩⟩
+
 theorem InsRel.refl (M : Rec.Market) : InsRel M M :=
   ⟨Iff.rfl, rfl, fun _ => ⟨rfl, .inl ⟨Nat.le_refl _, Nat.le_refl _⟩⟩, fun _ => ⟨id, fun _ => Nat.le_refl _⟩⟩
+
+/-- Old `tradeCore_live`, `tradeNettedCore_live`: no trade in a resolved market. -/
+theorem traded_live {d : Deal} (fits : OnlyWhatFits d) {f : Fill} (mem : f ∈ d.fills) :
+    (marketAt d.before f.market).status ≠ STATUS_RESOLVED := by
+  have status : (marketAt d.before f.market).status = STATUS_ACTIVE ∨
+      (marketAt d.before f.market).status = STATUS_WINDDOWN := (fits f mem).1.2.2.2.1
+  rcases status with s | s
+  all_goals
+    rw [s]
+    decide
 
 /-- **Every account but the two portfolios and what the call may write besides, read as a market.** -/
 theorem markets {d : Deal} {written : List Pubkey} (fits : OnlyWhatFits d) (only : NothingElseChanges d written)
     {k : Pubkey} (no : k ∉ d.a :: d.b :: written) :
-    InsRel (marketAt d.before k) (marketAt d.after k) ∧ Kept (marketAt d.before k) (marketAt d.after k) := by
+    InsRel (marketAt d.before k) (marketAt d.after k) ∧ BufRel (marketAt d.before k) (marketAt d.after k) ∧
+    Kept (marketAt d.before k) (marketAt d.after k) := by
   by_cases traded : k ∈ d.fills.map (·.market)
   · obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
-    have open_ : (marketAt d.before f.market).status ≠ STATUS_RESOLVED := by
-      have status : (marketAt d.before f.market).status = STATUS_ACTIVE ∨
-          (marketAt d.before f.market).status = STATUS_WINDDOWN := (fits f mem).1.2.2.2.1
-      rcases status with s | s
-      all_goals
-        rw [s]
-        decide
+    have open_ := traded_live fits mem
     obtain ⟨-, -, -, same, sum, limit⟩ := only.2.2.2 f mem
     change (marketAt d.after f.market).insurance.toNat + (marketAt d.after f.market).insFronted.toNat =
       (marketAt d.before f.market).insurance.toNat + (marketAt d.before f.market).insFronted.toNat at sum
@@ -75,6 +99,7 @@ theorem markets {d : Deal} {written : List Pubkey} (fits : OnlyWhatFits d) (only
     have front : M'.maxFrontBps = M.maxFrontBps := by rw [same]
     have key : M'.insuranceAuth = M.insuranceAuth := by rw [same]
     refine ⟨⟨by rw [status], by rw [front, key], fun _ => ⟨sum, ?_⟩, fun resolved => absurd resolved open_⟩,
+      .of status (by rw [same]) (by rw [same]) fun now => absurd (status.symm.trans now) open_,
       ⟨status, by rw [same], by rw [same], by rw [same]⟩⟩
     by_cases lent : M'.insFronted.toNat ≤ M.insFronted.toNat
     · exact .inl ⟨by omega, lent⟩
@@ -93,7 +118,7 @@ theorem markets {d : Deal} {written : List Pubkey} (fits : OnlyWhatFits d) (only
     · exact traded t
   have market : marketAt d.after k = marketAt d.before k := by simp only [marketAt, unchanged]
   rw [market]
-  exact ⟨InsRel.refl _, ⟨rfl, rfl, rfl, rfl⟩⟩
+  exact ⟨InsRel.refl _, .of rfl rfl rfl fun _ => Nat.le_refl _, ⟨rfl, rfl, rfl, rfl⟩⟩
 
 /-- Old `MktKept`, `canRetire` false: a market that is not resolved stays a market with its rules and keys. -/
 theorem market_stays (stays : Never.AMarketStaysUntilItHasEnded) {dep : Deployment} {dex k : Pubkey} {c c' : Chain}
@@ -130,11 +155,14 @@ include does h
 
 /-- Old `trade_both`. No token account loses, and what the sentences assume is true again. -/
 theorem trade_both : (∀ k, k ∉ [t.buyer.key, t.seller.key] →
-      InsRel (marketAt t.c k) (marketAt t.after k) ∧ Kept (marketAt t.c k) (marketAt t.after k)) ∧
-    Sane t.after t.pid t.dex.key ∧ (∀ vault, tokens t.c vault ≤ tokens t.after vault) ∧
+      InsRel (marketAt t.c k) (marketAt t.after k) ∧ BufRel (marketAt t.c k) (marketAt t.after k) ∧
+      Kept (marketAt t.c k) (marketAt t.after k)) ∧
+    Sane t.after t.pid t.dex.key ∧ (∀ vault, tokens t.c vault ≤ tokens t.after vault ∧
+      (tokens t.after vault = tokens t.c vault → MoneyBooked t.pid t.dex.key vault
+        (t.buyer.key :: t.seller.key :: t.fills.map (·.market)) t.c t.after)) ∧
     (∀ k, k ∉ t.buyer.key :: t.seller.key :: t.fills.map (·.market) → t.after.acctOrEmpty k = t.c.acctOrEmpty k) := by
   obtain ⟨⟨fits, -, -, -, -, -, -, -, money, -, only, -⟩, -⟩ := does t h
-  refine ⟨fun k no => markets fits only no, only.2.1, fun vault => (money t.dex.key vault).1, fun k no => ?_⟩
+  refine ⟨fun k no => markets fits only no, only.2.1, fun vault => money t.dex.key vault, fun k no => ?_⟩
   exact only.1 k no
 
 theorem dex_same_trade (onlyIf : TradeOp11.OnlyIf) : t.after.acctOrEmpty t.dex.key = t.c.acctOrEmpty t.dex.key := by
@@ -168,12 +196,15 @@ include does h
 
 /-- Old `tradeWithMatcher_both`. The matcher's account is the one thing the call may write besides. -/
 theorem tradeWithMatcher_both : (∀ k, k ∉ [t.taker.key, t.maker.key, t.ctx.key] →
-      InsRel (marketAt t.c k) (marketAt t.after k) ∧ Kept (marketAt t.c k) (marketAt t.after k)) ∧
-    Sane t.after t.pid t.dex.key ∧ (∀ vault, tokens t.c vault ≤ tokens t.after vault) ∧
+      InsRel (marketAt t.c k) (marketAt t.after k) ∧ BufRel (marketAt t.c k) (marketAt t.after k) ∧
+      Kept (marketAt t.c k) (marketAt t.after k)) ∧
+    Sane t.after t.pid t.dex.key ∧ (∀ vault, tokens t.c vault ≤ tokens t.after vault ∧
+      (tokens t.after vault = tokens t.c vault → MoneyBooked t.pid t.dex.key vault
+        (t.taker.key :: t.maker.key :: t.fills.map (·.market)) t.c t.after)) ∧
     (∀ k, k ∉ t.taker.key :: t.maker.key :: [t.ctx.key] ++ t.fills.map (·.market) →
       t.after.acctOrEmpty k = t.c.acctOrEmpty k) := by
   obtain ⟨⟨fits, -, -, -, -, -, -, -, money, -, only, -⟩, -⟩ := does t h
-  exact ⟨fun k no => markets fits only no, only.2.1, fun vault => (money t.dex.key vault).1, only.1⟩
+  exact ⟨fun k no => markets fits only no, only.2.1, fun vault => money t.dex.key vault, only.1⟩
 
 omit does in
 /-- Old `tradeWithMatcher_auth_spec`, but for "the matcher is executable". -/
@@ -181,9 +212,10 @@ theorem tradeWithMatcher_auth (onlyIf : TradeOp23.OnlyIf) : t.takerOwner.signed 
     (PortfolioOf t.c t.pid t.dex.key t.taker.key ∧ t.taker.before.owner = t.takerOwner.key) ∧
     (PortfolioOf t.c t.pid t.dex.key t.maker.key ∧ t.maker.before.matcherCtx = t.ctx.key ∧
       t.maker.before.matcherCtx ≠ Pubkey.zero) ∧
-    t.matcher.key ≠ t.pid ∧ t.ctx.old.owner = t.matcher.key := by
-  obtain ⟨⟨-, -, -, -, -, -, -, -, first, second, signs, owns, -, chose, some, own, -, -, other, -⟩, -⟩ := onlyIf t h
-  exact ⟨signs, ⟨first, owns⟩, ⟨second, chose, chose ▸ some⟩, other, own⟩
+    t.matcher.key ≠ t.pid ∧ t.matcher.key ≠ splTokenProgId ∧ t.ctx.old.owner = t.matcher.key := by
+  obtain ⟨⟨-, -, -, -, -, -, -, -, first, second, signs, owns, -, chose, some, own, -, -, other, token, -⟩, -⟩ :=
+    onlyIf t h
+  exact ⟨signs, ⟨first, owns⟩, ⟨second, chose, chose ▸ some⟩, other, token, own⟩
 
 theorem dex_same_matcher (onlyIf : TradeOp23.OnlyIf) :
     t.after.acctOrEmpty t.dex.key = t.c.acctOrEmpty t.dex.key := by
@@ -203,6 +235,7 @@ theorem dex_same_matcher (onlyIf : TradeOp23.OnlyIf) :
 end Matcher
 
 #print axioms markets
+#print axioms traded_live
 #print axioms market_stays
 #print axioms trade_both
 #print axioms dex_same_trade

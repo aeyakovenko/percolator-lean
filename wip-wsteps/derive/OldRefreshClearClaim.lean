@@ -11,7 +11,7 @@ restated over the new calls and proved from the new promises alone.
 The other theorems of that file are lemmas about the old records, the old serialized accounts and the steps of the old
 handlers. They go with that code.
 
-Changed or weaker than before (waiting for the lead and the user):
+Changed or weaker than before (the first is accepted by the user, on condition of `refresh_resolved`):
 - Refresh: a resolved market may be among the portfolio's markets; the old call refused it. Its record does not change.
 - Clear and claim take no dex account. The market and the portfolio name the same dex.
 - The counter `cumBadDebtPaid` is gone from the market record, with the equation about it in `BufRel.live`.
@@ -313,7 +313,7 @@ theorem refresh_resolved (unlocked : FlatUnlocked (r.c.acctOrEmpty r.portfolio.k
   have index : l'.entryK = l.entryK := by
     rw [is.index]
     exact ite_eq_left flat
-  have unpaid : l'.posPnl = l.posPnl := UInt64.toNat_inj.mp (by rw [is.unpaid]; omega)
+  have unpaid : l'.posPnl = l.posPnl := UInt64.toNat_inj.mp (is.unpaid.trans (by omega))
   have lock : l'.lockedMm = l.lockedMm := UInt64.toNat_inj.mp (by
     rw [is.lock]
     unfold Percolator.Core.Proofs.PortfolioThen.lockOf
