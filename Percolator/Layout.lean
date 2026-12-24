@@ -25,22 +25,12 @@ def MAX_PRICE        : UInt64 := 1_000_000_000_000      -- $1,000,000 at E6
 def MAX_OI           : UInt64 := 10_000_000_000_000     -- 10,000,000 units at E6
 def MAX_MKT_NOTIONAL : UInt64 := 100_000_000_000_000_000 -- $100B notional cap per market (`8 * 10^17 << 2^64`)
 def MAX_RAW          : UInt64 := 10_000_000_000_000_000 -- 1000x MAX_OI post-ADL rawBasis cap
-def MIN_EXIT_WINDOW  : UInt64 := 10                 -- minimum wind-down exit window (slots)
-def MAX_EXIT_WINDOW  : UInt64 := 216_000            -- maximum wind-down exit window (~24h at 400ms/slot)
 def MAX_STALENESS    : UInt64 := 1_512_000          -- longest maxStaleness a market may choose (~1 week at 400ms/slot)
 def MAX_LEGS         : UInt64 := 8                  -- max cross-margin legs per Portfolio
 def SLOTS_PER_8H          : UInt64 := 72_000        -- 8 hours at 400ms/slot (Percolator funding normalization window)
 def PREM_ZERO             : UInt64 := 0x4000000000000000 -- 2^62 biased zero for signed E6 perp premium (100 = 1 bps = 0.01%)
 def MAX_FUND_8H_BPS       : UInt64 := 1_000         -- hard cap on maxFunding8hBps (±10% per 8h)
-def MAX_FUND_DEADBAND_E6  : UInt64 := 50_000        -- hard cap on deadbandE6 (±5%)
 def MAX_PREM_WEIGHT_E6    : UInt64 := 250_000       -- max 25% EWMA weight per single trade (anti-manipulation)
-
-/-! ### Pinned Canonical SPL Token Program ID (`TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA`) -/
-
-def SPL_TOK_W0 : UInt64 := 0x93A165D7E1F6DD06
-def SPL_TOK_W1 : UInt64 := 0xAC79EBCE46E1CBD9
-def SPL_TOK_W2 : UInt64 := 0x91375B5FED85B41C
-def SPL_TOK_W3 : UInt64 := 0xA900FF7E85F58C3A
 
 /-! ### Account Type Magics (4-byte little-endian ASCII) -/
 
@@ -85,23 +75,17 @@ namespace PErr
   def mintMismatch       : UInt64 := 112
   def vaultMismatch      : UInt64 := 113
   def oiLimitExceeded    : UInt64 := 114
-  def adlHaircutActive   : UInt64 := 115
   def positionHealthy    : UInt64 := 116
-  def exitWindowActive   : UInt64 := 117
   def nonzeroOi          : UInt64 := 118
   def nonzeroState       : UInt64 := 119
   def invalidTokenProg   : UInt64 := 120
   def invalidSide        : UInt64 := 121
   def stalePortfolioLeg  : UInt64 := 122
   def invalidInstruction : UInt64 := 123
-  def portfolioFull      : UInt64 := 124
   def legNotFound        : UInt64 := 125
   def oracleSameSlot     : UInt64 := 126
   def dexMismatch        : UInt64 := 127
-  def invalidVaultState  : UInt64 := 128
-  def invalidSysProg       : UInt64 := 129
   def execPriceClamp       : UInt64 := 130
-  def invalidMatcher       : UInt64 := 131
 end PErr
 
 /-! ### Instruction Opcodes (21 minimal unified instructions) -/
