@@ -5,14 +5,14 @@ import Percolator.Core.Proofs.TradeOp11Example
 import Percolator.Core.Proofs.TradeSignedDone
 
 /-! The old promises about trades, from the sentences of the pages of Ops 11 and 23 alone. Every sentence that is used
-is a hypothesis. One group of sentences is not on the page yet: `Stays`, proved in `Proofs/TradeStays`.
+is a hypothesis, except `Stays` (sentences 5, 7, 11 and 11b), which is taken from the program's proof.
 
 * `PromiseCoreTradeFwd.core_dispatch_bilateral_reduce_close_exists`: `reduce_at_mark`, `reduce_works`,
   `payer_closes`; the state afterwards (`Reduced`, `bilatMkt`): `call_reduced`, with `Stays` added;
   both together: `at_mark_reduced`, `works_reduced`.
 * `AbstractTradeAndLiqSpecs`, the trade half: who may ask, the quotes, the margins and the credit.
 
-Not repeated: `both_signed`, `opened_both` and `handed_over` for Op 11 are in `wip-w143/derive/BackwardSafety.lean`. -/
+Not repeated: `both_signed` (`handleTrade_spec`), `opened_both` and `handed_over` for Op 11 are in `wip-w143/derive/BackwardSafety.lean`. -/
 set_option autoImplicit false
 
 namespace OldFromNewTrade
@@ -57,14 +57,14 @@ theorem opened (d : Deal) (more : MoreNeedsAll d) (hidden : NoHiddenLoss d) (f :
   have needs : NeedsInitial d.before p d.fills := ⟨f, mem, .inl (by
     unfold Fill.adds
     omega)⟩
-  exact ⟨(more p mine).2 needs, ((more p mine).1 (.inl needs)).2.1, (hidden p mine).2⟩
+  exact ⟨(more p mine).2 needs, ((more p mine).1 (.inl needs)).2.1, (hidden p mine).2.1⟩
 
 /-- `tradeCore_handOffImCheck`: whoever takes contracts over from the other has the initial margin afterwards. -/
 theorem took_over (d : Deal) (more : MoreNeedsAll d) (hidden : NoHiddenLoss d) (f : Fill) (mem : f ∈ d.fills)
     (p : Pubkey) (mine : p ∈ [d.a, d.b]) (adds : 0 < f.adds d.before p) :
     (initialMargins d.after p : Int) ≤ cash d.after p + credit d.after p ∧ Priced d.after p ∧ Settled d.after p := by
   have needs : NeedsInitial d.before p d.fills := ⟨f, mem, .inl adds⟩
-  exact ⟨(more p mine).2 needs, ((more p mine).1 (.inl needs)).2.1, (hidden p mine).2⟩
+  exact ⟨(more p mine).2 needs, ((more p mine).1 (.inl needs)).2.1, (hidden p mine).2.1⟩
 
 /-- Somebody takes over what is handed over. -/
 theorem handed_to_one (f : Fill) (c : Chain) (two : f.buyer ≠ f.seller) (over : 0 < f.handedOver c) :
@@ -442,7 +442,7 @@ theorem payer_closes {t : Call} {f : Fill} (r : Reduces t f) (sane : Sane t.c t.
 end Signed
 /-! ### The state after two owners reduced -/
 
-/-- **Missing on the page**, proposed for sentences 11, 5 and 7: the two portfolios and the traded markets stay accounts
+/-- On the page by now, in its sentences 11 with 11b, 5 and 7: the two portfolios and the traded markets stay accounts
 of this DEX and keep their SOL; the locks in the traded markets are full, or no free money is left; and a market that no
 liquidation has cut is not cut by a trade. -/
 structure Stays (d : Deal) : Prop where
@@ -457,8 +457,19 @@ structure Stays (d : Deal) : Prop where
 /-- The program does all of it: it follows from what its proof shows of every accepted trade (`Proofs/TradeStays`). -/
 theorem stays {d : Deal} {matcher : List Pubkey} (done : Proofs.TradeDone.Done d matcher)
     (sane : Sane d.before d.pid d.dex) : Stays d :=
-  ⟨(Proofs.TradeDone.accounts_stay done).1, (Proofs.TradeDone.accounts_stay done).2,
-    Proofs.TradeDone.locks_filled done, Proofs.TradeDone.stays_uncut done sane⟩
+  have same := Proofs.TradeDone.kinds_after done
+  { portfolios := fun p mine => by
+      have was : PortfolioOf d.before d.pid d.dex p := by
+        rcases List.mem_cons.mp mine with rfl | mine
+        · exact done.records.1
+        · obtain rfl := List.mem_singleton.mp mine
+          exact done.records.2
+      exact ⟨(same p).2.1.mpr was, (same p).2.2.1 (.inr was)⟩
+    markets := fun f mem =>
+      have was := (done.markets f mem).1
+      ⟨(same f.market).1.mpr was, (same f.market).2.2.1 (.inl was)⟩
+    locks := Proofs.TradeDone.locks_filled done
+    uncut := Proofs.TradeDone.stays_uncut done sane }
 
 /-- Who has no contracts and no unpaid gain in an uncut market has a free place there. -/
 theorem place_free {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (real : PortfolioOf c pid dex p)
@@ -670,10 +681,10 @@ theorem reduced {d : Deal} {f : Fill} (r : BothReduce d f) (moves : PositionsMov
     exact UInt64.toNat_inj.mp (by omega)
   have lending : Lending (f.m d.before) := by
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, l⟩ := r.sane.2.2.1 _ isMarket
-    exact l
+    exact l.2
   have lending' : Lending (f.m d.after) := by
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, l⟩ := sane'.2.2.1 _ isMarket'
-    exact l
+    exact l.2
   have zero {x : UInt64} (h : x = 0) : x.toNat = 0 := h ▸ rfl
   have either := lending.1.imp zero zero
   have either' := lending'.1.imp zero zero
@@ -691,7 +702,7 @@ theorem reduced {d : Deal} {f : Fill} (r : BothReduce d f) (moves : PositionsMov
     UInt64.toNat_inj.mp (by omega)
   have owed : (marketAt d.after f.market).totalPosPnl = (marketAt d.before f.market).totalPosPnl :=
     UInt64.toNat_inj.mp (by omega)
-  obtain ⟨interestL, interestS⟩ := interest f mem
+  obtain ⟨interestL, interestS, -⟩ := interest f mem
   unfold Fill.m at interestL interestS
   rw [all, opened, Nat.add_zero] at interestL interestS
   refine ⟨by omega, by omega, cashA, cashB, afterA, afterB, interestL, interestS, unitsL, unitsS, open_, ?_,
@@ -743,7 +754,7 @@ def ReducedState (t : Call) (f : Fill) : Prop :=
 theorem call_reduced (does : WhatItDoes) {t : Call} {f : Fill} (h : t.Happened) (r : Reduces t f)
     (uncut : f.Uncut t.c) (stay : Stays t.deal) : ReducedState t f := by
   obtain ⟨buyer, seller⟩ := sides r.one
-  obtain ⟨⟨-, moves, cost, -, -, gains, interest, premium, money, -, nothing, -⟩, -⟩ := does t h
+  obtain ⟨⟨-, moves, cost, -, -, gains, interest, premium, money, -, -, nothing, -⟩, -⟩ := does t h
   obtain ⟨all, -, opened, adds⟩ := closes_all (buyer.symm ▸ r.long) (seller.symm ▸ r.short)
   have here : ∀ q ∈ [f.buyer, f.seller], SettledHere t.c q f.market := by
     rw [buyer, seller]
@@ -800,6 +811,7 @@ end Joined
 
 section Witness
 open Percolator.Core.Audit.TradeOp11 Percolator.Core.Audit.TradeOp11.Example
+open Percolator.Core.Proofs.TradeExamples hiding dex market buyer seller
 
 /-- On the chain of the Op 11 example the buyer, who is short 1 in market A, buys 1 from the seller, who is long 1. -/
 def onlyA (price : UInt64) : ByteArray := ⟨⟨[IxOp.trade] ++ order 0 1000000 price ++ order 0 0 0 ++ order 0 0 0⟩⟩

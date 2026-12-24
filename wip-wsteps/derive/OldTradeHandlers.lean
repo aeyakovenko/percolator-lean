@@ -174,7 +174,7 @@ theorem trade_both : (∀ k, k ∉ [t.buyer.key, t.seller.key] →
       (tokens t.after vault = tokens t.c vault → MoneyBooked t.pid t.dex.key vault
         (t.buyer.key :: t.seller.key :: t.fills.map (·.market)) t.c t.after)) ∧
     (∀ k, k ∉ t.buyer.key :: t.seller.key :: t.fills.map (·.market) → t.after.acctOrEmpty k = t.c.acctOrEmpty k) := by
-  obtain ⟨⟨fits, -, -, -, -, -, -, -, money, -, only, -⟩, -⟩ := does t h
+  obtain ⟨⟨fits, -, -, -, -, -, -, -, money, -, -, only, -⟩, -⟩ := does t h
   refine ⟨fun k no => markets fits only no, only.2.1, fun vault => money t.dex.key vault, fun k no => ?_⟩
   exact only.1 k no
 
@@ -216,7 +216,7 @@ theorem tradeWithMatcher_both : (∀ k, k ∉ [t.taker.key, t.maker.key, t.ctx.k
         (t.taker.key :: t.maker.key :: t.fills.map (·.market)) t.c t.after)) ∧
     (∀ k, k ∉ t.taker.key :: t.maker.key :: [t.ctx.key] ++ t.fills.map (·.market) →
       t.after.acctOrEmpty k = t.c.acctOrEmpty k) := by
-  obtain ⟨⟨fits, -, -, -, -, -, -, -, money, -, only, -⟩, -⟩ := does t h
+  obtain ⟨⟨fits, -, -, -, -, -, -, -, money, -, -, only, -⟩, -⟩ := does t h
   exact ⟨fun k no => markets fits only no, only.2.1, fun vault => money t.dex.key vault, only.1⟩
 
 omit does in
