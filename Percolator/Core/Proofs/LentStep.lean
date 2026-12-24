@@ -313,34 +313,38 @@ theorem owes_reached (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentO
       exact ih ⟨e1, ne1, c1, _, fresh1, path_append before (.time slot accts (.nil _))⟩ now
   exact forward _ _ _ path start fun is _ => absurd is.1 (fresh k)
 
+/-- A portfolio whose positions in market `k` are all settled has nothing left to book there. -/
+theorem due_settled {c : Chain} {p k : Pubkey}
+    (settled : ∀ l ∈ sided c p, l.market = k → l.entryK = index (marketAt c k) l.side) : due c p k = 0 := by
+  refine sum_zero _ _ fun l inside => ?_
+  obtain ⟨side, at_⟩ := List.mem_filter.mp inside
+  have now := settled l side (of_decide_eq_true at_)
+  unfold open_
+  rw [now, Int.sub_self, Int.mul_zero]
+
+/-- When nothing is left to book, the pool holds what the market has lent and every gain that it owes. -/
+theorem Balanced.covers {c : Chain} {pid dex k : Pubkey} (bal : Balanced c pid dex k)
+    (none : ∀ p, PortfolioOf c pid dex p → due c p k = 0) :
+    (marketAt c k).insFronted.toNat + (marketAt c k).totalPosPnl.toNat ≤ (marketAt c k).realizedPool.toNat := by
+  obtain ⟨ps, -, all, -, le⟩ := bal
+  have zero : dues c ps k = 0 := sum_zero _ _ fun p m => none p (all p m)
+  rw [zero] at le
+  unfold room at le
+  rw [show (POS_SCALE.toNat * K_SCALE.toNat : Nat) = 10000000000 by decide] at le
+  omega
+
 /-- **4b of the headline page.** -/
 theorem lentInsuranceComesBack (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep op) :
     LentInsuranceComesBack := by
   intro dep dex k c way is active settled
   obtain ⟨reached, owes⟩ := owes_reached each way
-  obtain ⟨ps, -, all, -, le⟩ := owes is active
-  have zero : dues c ps k = 0 := by
-    have each : ∀ p ∈ ps, due c p k = 0 := by
-      intro p m
-      have terms : ∀ l ∈ held c p k, open_ (marketAt c k) l = 0 := by
-        intro l inside
-        obtain ⟨side, at_⟩ := List.mem_filter.mp inside
-        have now := settled p (all p m) l side (of_decide_eq_true at_)
-        unfold open_
-        rw [now, Int.sub_self, Int.mul_zero]
-      exact sum_zero _ _ terms
-    exact sum_zero _ _ each
+  have held := (owes is active).covers fun p isP => due_settled (settled p isP)
   have lending := ((Never.reached_sane Never.opsStep reached).2 dex).2.2.1 k is
   have nothing : (marketAt c k).realizedPool = 0 ∨ (marketAt c k).insFronted = 0 :=
     lending.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   rcases nothing with empty | done
-  · rw [zero] at le
-    unfold room at le
-    have pool : (marketAt c k).realizedPool.toNat = 0 := by rw [empty]; rfl
-    have scale : (POS_SCALE.toNat * K_SCALE.toNat : Nat) = 10000000000 := by decide
-    rw [pool, scale] at le
-    have owed := (marketAt c k).totalPosPnl.toNat_lt
-    exact UInt64.toNat_inj.mp (show _ = 0 by omega)
+  · rw [empty, UInt64.toNat_zero] at held
+    exact UInt64.toNat_inj.mp (show (marketAt c k).insFronted.toNat = 0 by omega)
   · exact done
 
 end Percolator.Core.Proofs.Lent
