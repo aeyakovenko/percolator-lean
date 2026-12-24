@@ -1,0 +1,386 @@
+import Percolator.Core.Audit.Portfolio
+import Percolator.Core.Audit.ClearPosition
+import Percolator.Core.Audit.Resolve
+
+/-!
+The old promises of `PromiseCoreWaveHandlersTrade` (refresh, clear a dead position, claim from a resolved market),
+restated over the new calls and proved from the new promises alone.
+
+The other theorems of that file are helpers about the old code and go with it.
+
+Weaker than before, or changed:
+- Refresh: a resolved market may be among the portfolio's markets; the old call refused it. Its record does not change.
+- Clear and claim take no dex account. The market and the portfolio name the same dex.
+- The counter `cumBadDebtPaid` and the dex buckets are gone from the records. In their place: `MoneyBooked`.
+- The sentences assume what `Sane` says, where the old ones assumed the invariant of the old records.
+- "A market stays a market" is not repeated here: `Never.AMarketStaysUntilItHasEnded` says it over histories.
+-/
+set_option autoImplicit false
+
+namespace OldRefreshClearClaim
+open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
+
+/-! ### The old relations, over the new market record -/
+
+/-- Old `InsRel`, field for field. -/
+structure InsRel (M M' : Rec.Market) : Prop where
+  st : M'.status = STATUS_RESOLVED ↔ M.status = STATUS_RESOLVED
+  keys : (M'.maxFrontBps, M'.insuranceAuth) = (M.maxFrontBps, M.insuranceAuth)
+  live : M.status ≠ STATUS_RESOLVED →
+    M'.insurance.toNat + M'.insFronted.toNat = M.insurance.toNat + M.insFronted.toNat ∧
+    ((M.insurance.toNat ≤ M'.insurance.toNat ∧ M'.insFronted.toNat ≤ M.insFronted.toNat) ∨
+      M'.insFronted.toNat * BPS_DEN.toNat ≤
+        (M'.insurance.toNat + M'.insFronted.toNat) * M.maxFrontBps.toNat)
+  res : M.status = STATUS_RESOLVED → (M.insFronted.toNat = 0 → M'.insFronted.toNat = 0) ∧
+    (M.insuranceAuth ≠ Pubkey.zero → M.insurance.toNat ≤ M'.insurance.toNat)
+
+/-! Old `sweepResolvedDust`, the market's side of its three stages. -/
+
+def oldResidual (M : Rec.Market) : Rec.Market :=
+  if M.realizedPool > 0 then
+    if M.insuranceAuth ≠ Pubkey.zero then { M with realizedPool := 0, insurance := M.insurance + M.realizedPool }
+    else if M.rewardRecipient ≠ Pubkey.zero then
+      { M with realizedPool := 0, rewardAccrued := M.rewardAccrued + M.realizedPool }
+    else { M with realizedPool := 0, insurance := M.insurance + M.realizedPool }
+  else M
+
+def oldOrphanIns (M : Rec.Market) : Rec.Market :=
+  if M.insuranceAuth = Pubkey.zero ∧ M.rewardRecipient ≠ Pubkey.zero then
+    if M.insurance > 0 then
+      { M with insFronted := 0, insurance := 0, rewardAccrued := M.rewardAccrued + M.insurance }
+    else { M with insFronted := 0 }
+  else { M with insFronted := 0 }
+
+def oldOrphanBuf (M : Rec.Market) : Rec.Market :=
+  if M.bufferAuth = Pubkey.zero ∧ M.buffer > 0 then
+    if M.rewardRecipient ≠ Pubkey.zero then { M with buffer := 0, rewardAccrued := M.rewardAccrued + M.buffer }
+    else if M.insuranceAuth ≠ Pubkey.zero then { M with buffer := 0, insurance := M.insurance + M.buffer }
+    else M
+  else M
+
+def oldSweep (M : Rec.Market) : Rec.Market := oldOrphanBuf (oldOrphanIns (oldResidual M))
+
+/-- Old `bufPreSweepM` of a resolved market: the claim alone, before what is left goes home. -/
+def oldClaimed (M M' : Rec.Market) : Rec.Market :=
+  let claimed := M.totalPosPnl.toNat - M'.totalPosPnl.toNat
+  let pay := if M.resolvedDen = 0 then 0 else
+    UInt64.ofNat (claimed * M.resolvedNum.toNat / M.resolvedDen.toNat)
+  { M with totalPosPnl := UInt64.ofNat (M.totalPosPnl.toNat - claimed), realizedPool := M.realizedPool - pay }
+
+/-- Old `BufResolvedSweepM`, for a market that is resolved before the call. -/
+def Swept (M M' : Rec.Market) : Prop :=
+  M'.status = STATUS_RESOLVED ∧ (M.insFronted.toNat = 0 → M'.insFronted.toNat = 0) ∧
+  M'.buffer.toNat ≤ M.buffer.toNat ∧ M'.totalPosPnl.toNat ≤ M.totalPosPnl.toNat ∧
+  M' = if (oldClaimed M M').totalPosPnl = 0 then oldSweep (oldClaimed M M') else oldClaimed M M'
+
+/-- Old `BufRel` without the counter `cumBadDebtPaid`, which the new record does not have. -/
+structure BufRel (M M' : Rec.Market) : Prop where
+  st : M.status = STATUS_RESOLVED → M'.status = STATUS_RESOLVED
+  mono : M'.status = M.status ∨ (M.status = STATUS_ACTIVE ∧ M'.status = STATUS_WINDDOWN) ∨
+    (M.status = STATUS_WINDDOWN ∧ M'.status = STATUS_RESOLVED)
+  auth : M'.bufferAuth = M.bufferAuth
+  live : M'.status ≠ STATUS_RESOLVED → M'.buffer.toNat ≤ M.buffer.toNat
+  res : M'.status = STATUS_RESOLVED →
+    (M'.status = M.status ∧ M'.buffer = M.buffer ∧ M'.insFronted.toNat ≤ M.insFronted.toNat) ∨ Swept M M'
+
+/-- A step that keeps the status, the keys and the four pots that the two relations are about. -/
+theorem both_of_eq {M M' : Rec.Market}
+    (h : (M'.status, M'.maxFrontBps, M'.insuranceAuth, M'.bufferAuth, M'.insurance, M'.insFronted, M'.buffer) =
+      (M.status, M.maxFrontBps, M.insuranceAuth, M.bufferAuth, M.insurance, M.insFronted, M.buffer)) :
+    InsRel M M' ∧ BufRel M M' := by
+  simp only [Prod.mk.injEq] at h
+  obtain ⟨e1, e2, e3, e4, e5, e6, e7⟩ := h
+  refine ⟨⟨by rw [e1], by rw [e2, e3], fun _ => ?_, fun _ => ?_⟩,
+    ⟨fun a => e1.trans a, .inl e1, e4, fun _ => ?_, fun _ => .inl ⟨e1, e7, ?_⟩⟩⟩
+  · rw [e5, e6]
+    exact ⟨rfl, .inl ⟨Nat.le_refl _, Nat.le_refl _⟩⟩
+  · rw [e5, e6]
+    exact ⟨id, fun _ => Nat.le_refl _⟩
+  · rw [e7]
+    exact Nat.le_refl _
+  · rw [e6]
+    exact Nat.le_refl _
+
+/-- An account that a call did not change is the same afterwards. -/
+theorem untouched {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok)
+    {keys : List Pubkey} (only : d.OnlyChanges keys) {k : Pubkey} (no : k ∉ keys) :
+    d.after.acctOrEmpty k = d.c.acctOrEmpty k := by
+  rw [d.after_acct ok (.inr (only k no))]
+  exact only k no
+
+/-! ### Op 10: refresh (`refreshLeg_both`, `refreshLeg_auth_spec`) -/
+
+section Refresh
+open Percolator.Core.Audit.PortfolioText
+
+structure RefreshPromises : Prop where
+  whole : WholePortfolio
+  healthy : BrokeIsRefused
+  money : MarketMoney
+  stays : PositionsStay
+  only : OnlyTheseAccounts
+
+variable (P : RefreshPromises) (r : PortfolioText.Call IxOp.refreshLeg) (h : r.Happened)
+include P h
+
+/-- A position of the portfolio is in a market of the dex, and has no side once its market is resolved. -/
+theorem held {l : Rec.Leg} (mine : l ∈ r.mine) : MarketOf r.c r.pid r.dex.key l.market ∧
+    (l.side ≠ SIDE_FLAT → (marketAt r.c l.market).status ≠ STATUS_RESOLVED) := by
+  obtain ⟨-, portfolio, -⟩ := P.whole r (.inl rfl) h
+  obtain ⟨-, -, -, all⟩ := h.2.2.1 _ portfolio
+  obtain ⟨market, -, -, -, -, open_, -⟩ := all l mine
+  exact ⟨market, open_⟩
+
+/-- The money of one of my markets: what the old relations say, and nothing at all if it is resolved. -/
+theorem refreshed {l : Rec.Leg} (mine : l ∈ r.mine) :
+    let M := marketAt r.c l.market
+    let M' := marketAt r.after l.market
+    OnlyMoneyMoved M M' ∧ InsRel M M' ∧ BufRel M M' ∧ (M.status = STATUS_RESOLVED → M' = M) := by
+  intro M M'
+  have whole : ¬ r.Broke l := P.healthy r rfl h l mine
+  have kept : OnlyMoneyMoved M M' := ((P.stays r (.inl rfl) h).1 l mine whole).1
+  have none : r.missing l = 0 := Nat.eq_zero_of_not_pos whole
+  have eqs := P.money r (.inl rfl) h l mine
+  simp only [show r.m l = M from rfl, show marketAt r.after l.market = M' from rfl, none, Nat.zero_min,
+    Nat.sub_zero, Nat.add_zero] at eqs
+  obtain ⟨pool, ins, fronted, buffer, total⟩ := eqs
+  have buffer : M'.buffer = M.buffer := UInt64.toNat_inj.mp buffer
+  have status : M'.status = M.status := by rw [kept]
+  have front : M'.maxFrontBps = M.maxFrontBps := by rw [kept]
+  have key : M'.insuranceAuth = M.insuranceAuth := by rw [kept]
+  have other : M'.bufferAuth = M.bufferAuth := by rw [kept]
+  have still : M.status = STATUS_RESOLVED → r.paid l = 0 := fun resolved => by
+    have no : ¬ M.status = STATUS_ACTIVE := by
+      rw [resolved]
+      decide
+    simp only [PortfolioText.Call.paid, show r.m l = M from rfl, no, false_and, ↓reduceIte]
+  have most' : 0 < r.paid l → r.paid l ≤ funds M := fun positive => by
+    simp only [PortfolioText.Call.paid, show r.m l = M from rfl] at positive ⊢
+    split
+    · next can => omega
+    · next cannot =>
+      rw [if_neg cannot] at positive
+      omega
+  have lending : M.status ≠ STATUS_RESOLVED →
+      M'.insurance.toNat + M'.insFronted.toNat = M.insurance.toNat + M.insFronted.toNat ∧
+      ((M.insurance.toNat ≤ M'.insurance.toNat ∧ M'.insFronted.toNat ≤ M.insFronted.toNat) ∨
+        M'.insFronted.toNat * BPS_DEN.toNat ≤
+          (M'.insurance.toNat + M'.insFronted.toNat) * M.maxFrontBps.toNat) := by
+    intro _
+    refine ⟨by omega, ?_⟩
+    by_cases lent : r.paid l ≤ M.realizedPool.toNat + (r.loss l - min (r.loss l) M.insFronted.toNat)
+    · exact .inl ⟨by omega, by omega⟩
+    refine .inr ?_
+    have within := most' (by omega)
+    unfold funds at within
+    have share : M'.insFronted.toNat ≤
+        min (M.insurance.toNat + M.insFronted.toNat) most * M.maxFrontBps.toNat / BPS_DEN.toNat := by omega
+    refine Nat.le_trans (Nat.mul_le_mul_right _ share) (Nat.le_trans (Nat.div_mul_le_self _ _) ?_)
+    exact Nat.mul_le_mul_right _ (by omega)
+  have same : M.status = STATUS_RESOLVED → M' = M := by
+    intro resolved
+    have flat : l.side = SIDE_FLAT := Decidable.byContradiction fun side =>
+      (held P r h mine).2 side resolved
+    have zero : r.result l = 0 := by simp only [PortfolioText.Call.result, resultOf, flat, ↓reduceIte]
+    have paid := still resolved
+    have loss : r.loss l = 0 := by
+      unfold PortfolioText.Call.loss
+      omega
+    have gain : r.gain l = l.posPnl.toNat := by
+      unfold PortfolioText.Call.gain
+      omega
+    have e1 : M'.realizedPool = M.realizedPool := UInt64.toNat_inj.mp (by omega)
+    have e2 : M'.insurance = M.insurance := UInt64.toNat_inj.mp (by omega)
+    have e3 : M'.insFronted = M.insFronted := UInt64.toNat_inj.mp (by omega)
+    have e4 : M'.totalPosPnl = M.totalPosPnl := UInt64.toNat_inj.mp (by omega)
+    rw [kept, e1, e2, e3, e4]
+  refine ⟨kept, ⟨by rw [status], by rw [front, key], lending, fun resolved => ?_⟩, ?_, same⟩
+  · rw [same resolved]
+    exact ⟨id, fun _ => Nat.le_refl _⟩
+  refine ⟨fun a => status.trans a, .inl status, other, fun _ => Nat.le_of_eq (congrArg UInt64.toNat buffer),
+    fun now => .inl ⟨status, buffer, ?_⟩⟩
+  rw [same (status.symm.trans now)]
+  exact Nat.le_refl _
+
+/-- Old `refreshLeg_both`, the market records: every account but the portfolio, read as a market. -/
+theorem refresh_both {k : Pubkey} (no : k ≠ r.portfolio.key) :
+    InsRel (marketAt r.c k) (marketAt r.after k) ∧ BufRel (marketAt r.c k) (marketAt r.after k) := by
+  by_cases mine : k ∈ r.markets.map (·.key)
+  · obtain ⟨-, -, same, -⟩ := P.whole r (.inl rfl) h
+    obtain ⟨l, held, rfl⟩ := List.mem_map.mp (same.mem_iff.mp mine)
+    exact ⟨(refreshed P r h held).2.1, (refreshed P r h held).2.2.1⟩
+  have same : r.after.acctOrEmpty k = r.c.acctOrEmpty k :=
+    untouched r.toAttempt h.1 (P.only r (.inl rfl) h.1).1 (List.not_mem_cons_of_ne_of_not_mem no mine)
+  refine both_of_eq ?_
+  simp only [marketAt, same]
+
+/-- Old `refreshLeg_auth_spec`: the accounts are the dex, a portfolio of it and markets of it. A resolved market,
+    which the old call refused, is not changed. -/
+theorem refresh_auth : DexOf r.c r.pid r.dex.key ∧ PortfolioOf r.c r.pid r.dex.key r.portfolio.key ∧
+    ∀ k ∈ r.markets.map (·.key), MarketOf r.c r.pid r.dex.key k ∧
+      ((marketAt r.c k).status = STATUS_RESOLVED → marketAt r.after k = marketAt r.c k) := by
+  obtain ⟨dex, portfolio, same, -⟩ := P.whole r (.inl rfl) h
+  refine ⟨dex, portfolio, fun k passed => ?_⟩
+  obtain ⟨l, mine, rfl⟩ := List.mem_map.mp (same.mem_iff.mp passed)
+  exact ⟨(held P r h mine).1, (refreshed P r h mine).2.2.2⟩
+
+end Refresh
+
+/-! ### Op 13: clear a dead position (`clearDeadLeg_both`, `clearDeadLeg_auth_spec`) -/
+
+section Clear
+open Percolator.Core.Audit.ClearPosition
+
+variable (closes : ClosesOnePosition) (r : ClearPosition.Call) (h : r.Happened)
+include closes h
+
+/-- Old `clearDeadLeg_both`. Only the sides of the one market change. -/
+theorem clear_both : (InsRel r.m r.m' ∧ BufRel r.m r.m') ∧
+    ∀ k, k ∉ [r.mkt.key, r.pfl.key] → marketAt r.after k = marketAt r.c k := by
+  obtain ⟨⟨l, -, -, others⟩, -, -, -, -, -, only, -⟩ := closes r h
+  refine ⟨both_of_eq ?_, fun k no => ?_⟩
+  · have sides := others.1
+    rw [sides]
+  simp only [marketAt, untouched r.toAttempt h.1 only no]
+
+/-- Old `clearDeadLeg_auth_spec`. -/
+theorem clear_auth (only : ClearPosition.OnlyIf) : MarketOf r.c r.pid r.dex r.mkt.key ∧
+    PortfolioOf r.c r.pid r.dex r.pfl.key ∧ r.m.status ≠ STATUS_RESOLVED := by
+  obtain ⟨⟨l, dead, -⟩, -⟩ := closes r h
+  obtain ⟨-, market, mine, -⟩ := dead
+  have status := (only.1 r h.1).2.2.2.2.2
+  refine ⟨market, ?_, ?_⟩
+  · have record := (only.1 r h.1).2.2.2.2.1
+    exact ⟨record.1, record.2.1, record.2.2, rfl⟩
+  rcases status with a | a
+  all_goals
+    rw [a]
+    decide
+
+end Clear
+
+/-! ### Op 17: claim from a resolved market (`claimResolved_both`, `claimResolved_dex_auth_spec`) -/
+
+section Claim
+open Percolator.Core.Audit.Resolve
+
+/-- The old sweep and `handOn` move the same money, if the market has a home for it and has lent nothing. -/
+theorem handOn_eq (m : Rec.Market) (home : m.insuranceAuth ≠ Pubkey.zero ∨ m.rewardRecipient ≠ Pubkey.zero)
+    (lent : m.insFronted = 0) : handOn m = oldSweep m := by
+  have zero : ∀ x : UInt64, x > 0 ∨ x = 0 := fun x => by
+    by_cases positive : x > 0
+    · exact .inl positive
+    exact .inr (UInt64.toNat_inj.mp (by
+      have := mt UInt64.lt_iff_toNat_lt.mpr positive
+      simp only [UInt64.toNat_zero] at this ⊢
+      omega))
+  obtain pool | pool := zero m.realizedPool
+  all_goals obtain buffer | buffer := zero m.buffer
+  all_goals obtain insurance | insurance := zero m.insurance
+  all_goals by_cases a : m.insuranceAuth = Pubkey.zero
+  all_goals by_cases b : m.rewardRecipient = Pubkey.zero
+  all_goals by_cases c : m.bufferAuth = Pubkey.zero
+  all_goals first | exact absurd b (home.resolve_left (not_not_intro a)) | skip
+  all_goals
+    obtain ⟨⟩ := m
+    simp_all [handOn, oldSweep, oldResidual, oldOrphanIns, oldOrphanBuf, looseBuffer, looseToInsurance]
+  all_goals ac_rfl
+
+/-- What `settled` keeps. -/
+theorem settled_keeps (m : Rec.Market) : (settled m).status = m.status ∧ (settled m).maxFrontBps = m.maxFrontBps ∧
+    (settled m).insuranceAuth = m.insuranceAuth ∧ (settled m).bufferAuth = m.bufferAuth ∧
+    (settled m).insFronted = m.insFronted ∧ (settled m).totalPosPnl = m.totalPosPnl ∧
+    (settled m).buffer.toNat ≤ m.buffer.toNat := by
+  have less : (m.buffer - looseBuffer m).toNat ≤ m.buffer.toNat := by
+    unfold looseBuffer
+    split
+    · simp
+    · simp
+  unfold settled handOn
+  split
+  · split
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, less⟩
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, less⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _⟩
+
+/-- Old `claimResolved_both`. `limits` is what `Sane` says of every market. -/
+theorem claim_both (only : ClaimCall.OnlyIf) (effect : ClaimCall.Effect) (d : ClaimCall) (ok : d.ok)
+    (limits : Limits d.mkt.before) : InsRel d.mkt.before d.mkt.after ∧ BufRel d.mkt.before d.mkt.after ∧
+    ∀ k, k ∉ [d.mkt.key, d.pfl.key] → marketAt d.after k = marketAt d.c k := by
+  obtain ⟨-, after, -, -, -, -, -, -, others⟩ := effect d ok
+  obtain ⟨-, -, -, -, -, -, -, -, status, -, -, -, -, -, -, -, enough, room⟩ := only d ok
+  have home : d.mkt.before.insuranceAuth ≠ Pubkey.zero ∨ d.mkt.before.rewardRecipient ≠ Pubkey.zero := by
+    unfold Limits at limits
+    grind
+  have lent : d.mkt.before.insFronted = 0 := by
+    unfold Limits at limits
+    grind
+  have keeps := settled_keeps d.paid
+  rw [← after] at keeps
+  obtain ⟨e1, e2, e3, e4, e5, e6, less⟩ := keeps
+  have claimed : d.mkt.before.totalPosPnl.toNat - d.mkt.after.totalPosPnl.toNat = d.leg.posPnl.toNat := by
+    have le := UInt64.le_iff_toNat_le.mp enough
+    rw [e6]
+    show _ - (d.mkt.before.totalPosPnl - d.leg.posPnl).toNat = _
+    rw [UInt64.toNat_sub_of_le _ _ enough]
+    omega
+  have books : oldClaimed d.mkt.before d.mkt.after = d.paid := by
+    have total : UInt64.ofNat (d.mkt.before.totalPosPnl.toNat - d.leg.posPnl.toNat) =
+        d.mkt.before.totalPosPnl - d.leg.posPnl := by
+      rw [← UInt64.toNat_sub_of_le _ _ enough, UInt64.ofNat_toNat]
+    have pay : (if d.mkt.before.resolvedDen = 0 then 0 else
+        UInt64.ofNat (d.leg.posPnl.toNat * d.mkt.before.resolvedNum.toNat / d.mkt.before.resolvedDen.toNat)) =
+        UInt64.ofNat d.pay := by
+      unfold ClaimCall.pay
+      split
+      · rfl
+      · rfl
+    simp only [oldClaimed, claimed, total, pay]
+    rfl
+  have sweep : d.mkt.after =
+      if (oldClaimed d.mkt.before d.mkt.after).totalPosPnl = 0 then
+        oldSweep (oldClaimed d.mkt.before d.mkt.after) else oldClaimed d.mkt.before d.mkt.after := by
+    rw [books, after, settled]
+    split
+    · exact handOn_eq _ home lent
+    · rfl
+  have held : d.mkt.before.insuranceAuth ≠ Pubkey.zero →
+      d.mkt.before.insurance.toNat ≤ d.mkt.after.insurance.toNat := by
+    intro key
+    rw [after]
+    unfold settled
+    split
+    · next none =>
+      have fits := room none
+      have keyed : d.paid.insuranceAuth ≠ Pubkey.zero := key
+      unfold Room at fits
+      rw [if_pos keyed] at fits
+      unfold handOn
+      rw [if_pos keyed]
+      show d.paid.insurance.toNat ≤ (d.paid.insurance + (d.paid.realizedPool + looseToInsurance d.paid)).toNat
+      have fits := fits.1
+      unfold Fits at fits
+      rw [UInt64.toNat_add, UInt64.toNat_add]
+      omega
+    · exact Nat.le_refl _
+  have still : d.mkt.after.status = STATUS_RESOLVED := e1.trans status
+  refine ⟨⟨by rw [e1]; exact Iff.rfl, by rw [e2, e3]; rfl, fun live => absurd status live,
+      fun _ => ⟨fun zero => by rw [e5]; exact zero, held⟩⟩,
+    ⟨fun _ => still, .inl e1, e4, fun live => absurd still live, fun _ => .inr ?_⟩, fun k no => ?_⟩
+  · refine ⟨still, fun zero => by rw [e5]; exact zero, less, ?_, sweep⟩
+    rw [e6]
+    show (d.mkt.before.totalPosPnl - d.leg.posPnl).toNat ≤ _
+    rw [UInt64.toNat_sub_of_le _ _ enough]
+    omega
+  simp only [marketAt, untouched d.toAttempt ok others no]
+
+/-- Old `claimResolved_dex_auth_spec`. -/
+theorem claim_auth (only : ClaimCall.OnlyIf) (d : ClaimCall) (ok : d.ok) :
+    MarketAt d.mkt.old d.pid ∧ PortfolioAt d.pfl.old d.pid ∧ d.pfl.before.dex = d.mkt.before.dex ∧
+    d.mkt.before.status = STATUS_RESOLVED := by
+  obtain ⟨-, -, -, -, -, market, portfolio, dex, status, -⟩ := only d ok
+  exact ⟨market, portfolio, dex, status⟩
+
+end Claim
+
+end OldRefreshClearClaim
