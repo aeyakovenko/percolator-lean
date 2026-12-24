@@ -1,3 +1,4 @@
+import Percolator.Core.Audit.InitDex
 import Percolator.Core.Proofs.HistoryRun
 import Percolator.Core.Proofs.Booked
 
@@ -31,6 +32,10 @@ theorem sameVault_refl {a b : ChainAcct} (same : b = a) : SameVault a b := by
   subst same
   exact ⟨id, rfl, rfl, rfl, rfl, rfl, id⟩
 
+/-- The DEX names the one address of its vault, with the bump of that address. -/
+def VaultAtItsAddress (c : Chain) (pid dex : Pubkey) : Prop :=
+  CanonicalBump (InitDex.vaultSeeds dex) pid (vaultOf c dex) (dexAt c dex).vaultBump
+
 /-- The vault of the DEX is usable, holds SOL, and holds what the DEX owes. -/
 def Safe (c : Chain) (pid dex : Pubkey) : Prop :=
   VaultUsable c dex ∧ (c.acctOrEmpty (vaultOf c dex)).lamports ≠ 0 ∧ VaultCovers c pid dex (vaultOf c dex)
@@ -39,6 +44,7 @@ structure Money (dep : Deployment) (c : Chain) : Prop where
   safe : ∀ d, DexOf c dep.progId d → OnlyItSigns dep (vaultOf c d) → Safe c dep.progId d
   apart : ∀ d e, DexOf c dep.progId d → DexOf c dep.progId e → vaultOf c d = vaultOf c e →
     OnlyItSigns dep (vaultOf c e) → d = e
+  address : ∀ d, DexOf c dep.progId d → VaultAtItsAddress c dep.progId d
 
 /-- What a proof about one call gives: the records that it changes gain at most the tokens that arrive in the vault, no
     other record gains, and the vault is the same token account. -/
@@ -54,6 +60,7 @@ structure MoneyStep (dep : Deployment) (c c' : Chain) : Prop where
   /-- What the records of a DEX gain has arrived in its vault. -/
   books : ∀ d, DexOf c dep.progId d → OnlyItSigns dep (vaultOf c d) → Safe c dep.progId d →
     Booked dep.progId d (vaultOf c d) c c'
+  address : ∀ d, DexOf c' dep.progId d → ¬ DexOf c dep.progId d → VaultAtItsAddress c' dep.progId d
 
 theorem vault_step {pid d : Pubkey} {c c' : Chain} (step : Step pid c c') (numbered : Numbered c pid)
     (was : DexOf c pid d) : DexOf c' pid d ∧ vaultOf c' d = vaultOf c d ∧
@@ -74,7 +81,14 @@ theorem money_step {dep : Deployment} {c c' : Chain} (old : Money dep c) (step :
       rw [before.2.1] at only
       exact does.keeps d was only (old.safe d was only)
     · exact (does.starts d is was only).1
-  refine ⟨safe, fun d e isD isE same only => ?_⟩
+  refine ⟨safe, fun d e isD isE same only => ?_, fun d is => ?_⟩
+  rotate_left
+  · by_cases was : DexOf c dep.progId d
+    · have address := old.address d was
+      unfold VaultAtItsAddress vaultOf at address ⊢
+      rw [step.keys d ⟨was, (numbered.dexes d was).1⟩]
+      exact address
+    · exact does.address d is was
   have onlyD : OnlyItSigns dep (vaultOf c' d) := same ▸ only
   by_cases wasD : DexOf c dep.progId d
   · by_cases wasE : DexOf c dep.progId e
@@ -143,7 +157,8 @@ theorem moneyStep_outside {dep : Deployment} {c c' : Chain} (step : Step dep.pro
       (c.acctOrEmpty v).splDelegateOpt = 0 → (c.acctOrEmpty v).splCloseAuthOpt = 0 → (c.acctOrEmpty v).splOwner = v →
       SameVault (c.acctOrEmpty v) (c'.acctOrEmpty v) ∧
       (c.acctOrEmpty v).splAmount.toNat ≤ (c'.acctOrEmpty v).splAmount.toNat) : MoneyStep dep c c' := by
-  refine ⟨fun d was only old => ?_, fun d is new => absurd (news d is) new, fun d _ only old => ?_⟩
+  refine ⟨fun d was only old => ?_, fun d is new => absurd (news d is) new, fun d _ only old => ?_,
+    fun d is new => absurd (news d is) new⟩
   rotate_left
   · have usable := old.1
     obtain ⟨same, more⟩ := vaults _ only (vault_init old) old.2.1 usable.2.2.2.1 usable.2.2.2.2.1 usable.2.2.1
@@ -290,7 +305,8 @@ theorem moneyStep_booked {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {
       Safe d.committed d.pid x ∧ Booked d.pid x (vaultOf d.c x) d.c d.committed by
     exact ⟨fun x was only old => pid ▸ (both x (pid ▸ was) only (pid ▸ old)).1,
       fun x is new => absurd (news x (pid ▸ is)) (pid ▸ new),
-      fun x was only old => pid ▸ (both x (pid ▸ was) only (pid ▸ old)).2⟩
+      fun x was only old => pid ▸ (both x (pid ▸ was) only (pid ▸ old)).2,
+      fun x is new => absurd (news x (pid ▸ is)) (pid ▸ new)⟩
   intro x was only old
   have money := booked x was only old
   generalize vaultIs : vaultOf d.c x = v at money
@@ -381,7 +397,8 @@ theorem money_reached (ops : OpsStep) (each : ∀ op, OpMoney op) {dep : Deploym
     (reached : Reached Percolator.Core.program dep c) : Money dep c := by
   obtain ⟨entry, ne, c₀, history, fresh, path⟩ := reached
   have start : Reached Percolator.Core.program dep c₀ := ⟨entry, ne, c₀, [], fresh, .nil _⟩
-  have money : Money dep c₀ := ⟨fun d is => absurd is.1 (fresh d), fun d _ is => absurd is.1 (fresh d)⟩
+  have money : Money dep c₀ := ⟨fun d is => absurd is.1 (fresh d), fun d _ is => absurd is.1 (fresh d),
+    fun d is => absurd is.1 (fresh d)⟩
   clear entry ne fresh
   induction path with
   | nil => exact money

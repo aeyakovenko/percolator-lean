@@ -69,7 +69,7 @@ theorem initDex : OpMoney IxOp.initDex := by
   change d.pid = dep.progId at pid
   change Numbered d.c d.pid at numbered
   obtain ⟨made, sameVault_, plainNew⟩ := vaultIsNew d ok
-  obtain ⟨-, isNew, _, -, asked⟩ := dexAsAsked d ok
+  obtain ⟨-, isNew, _, canonical, asked⟩ := dexAsAsked d ok
   have only : d.OnlyChanges [d.dex.key, d.payer.key, d.vault.key] := (nothingElse d ok).1
   have dexThere : d.committed.acctOrEmpty d.dex.key = d.after.acctOrEmpty d.dex.key :=
     (d.after_survivor ok isNew.1).symm
@@ -134,17 +134,23 @@ theorem initDex : OpMoney IxOp.initDex := by
       rw [kept]
       rfl
     exact ⟨safe_of step numbered was old same (booked.covers old.2.2), booked⟩
+  have view : dexAt d.committed d.dex.key = d.dex.after := by
+    unfold dexAt
+    rw [dexThere]
+    rfl
   refine ⟨fun x was only old => pid ▸ (both x (pid ▸ was) only (pid ▸ old)).1, fun x is new onlyIts => ?_,
-    fun x was only old => pid ▸ (both x (pid ▸ was) only (pid ▸ old)).2⟩
+    fun x was only old => pid ▸ (both x (pid ▸ was) only (pid ▸ old)).2, fun x is new => ?_⟩
+  rotate_left
+  · rw [← pid] at is new ⊢
+    obtain rfl : x = d.dex.key := Decidable.byContradiction fun ne => new (news x is ne)
+    unfold VaultAtItsAddress vaultOf
+    rw [view, asked]
+    exact canonical
   rw [← pid] at is new ⊢
   have isDex : x = d.dex.key := Decidable.byContradiction fun ne => new (news x is ne)
   subst isDex
   have keys : (dexAt d.committed d.dex.key).vaultPda = d.vault.key ∧
       (dexAt d.committed d.dex.key).quoteMint = d.mint.key := by
-    have view : dexAt d.committed d.dex.key = d.dex.after := by
-      unfold dexAt
-      rw [dexThere]
-      rfl
     rw [view, asked]
     exact ⟨rfl, rfl⟩
   have vaultIs : vaultOf d.committed d.dex.key = d.vault.key := keys.1
