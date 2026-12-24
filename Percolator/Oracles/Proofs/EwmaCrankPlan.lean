@@ -462,4 +462,42 @@ theorem firstPrice : FirstPrice := by
 theorem crankPromises : CrankPromises :=
   { refusals, settling, usable, neverStuck, noRepeat, drift, inRange, firstPrice }
 
+/-- One accepted price decision, in a market with open positions, moves the mark by at most
+`allowed`. -/
+def CrankStepBounded : Prop :=
+  ∀ i o, i.state = STATE_LIVE ∨ i.state = STATE_SETTLING → i.mkt.empty = false →
+    (crankPlan i).eval = .ok o →
+    o.mark.toNat ≤ i.mkt.mark.toNat + allowedNat i ∧
+      i.mkt.mark.toNat ≤ o.mark.toNat + allowedNat i
+
+private theorem toward_near (mark target a : Nat) :
+    toward mark target a ≤ mark + a ∧ mark ≤ toward mark target a + a := by
+  unfold toward
+  split <;> omega
+
+theorem crankStepBounded : CrankStepBounded := by
+  intro i o state open_ accepted
+  have promises := crankPromises
+  have stepped : ∀ target, Steps i target o.mark →
+      o.mark.toNat ≤ i.mkt.mark.toNat + allowedNat i ∧
+        i.mkt.mark.toNat ≤ o.mark.toNat + allowedNat i := by
+    intro target steps
+    unfold Steps at steps
+    rw [open_] at steps
+    simp only [Bool.false_eq_true, ↓reduceIte] at steps
+    rw [steps]
+    exact toward_near _ _ _
+  rcases state with live | settling
+  · by_cases usable : Usable i
+    · exact stepped _ (promises.usable i o live usable accepted).2.2.2
+    · have down : FeedDown i := ⟨live, usable⟩
+      obtain ⟨set_, unset, up, dn⟩ := promises.drift i o down accepted
+      have near : nudge i ≤ allowedNat i := Nat.min_le_left _ _
+      rcases UInt64.lt_or_lt_of_ne unset with below | above
+      · rw [dn below]
+        omega
+      · rw [up above]
+        omega
+  · exact stepped _ (promises.settling i o settling accepted).1
+
 end Percolator.Oracles.Proofs.EwmaCrankPlan

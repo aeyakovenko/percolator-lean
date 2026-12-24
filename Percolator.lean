@@ -108,7 +108,6 @@ import Percolator.Incentives.Proofs.VetoWeightEffect
 import Percolator.Incentives.Proofs.VetoWeightWorks
 import Percolator.Incentives.Records
 import Percolator.CommitTx
-import Percolator.Verify.PromisePropAmm
 import Percolator.Verify.TypedCertifiedPropAmm
 import Percolator.Verify.InsPoolNav
 import Percolator.Verify.InsPoolRuns
@@ -187,7 +186,6 @@ import Percolator.Oracles.Proofs.AdapterCrankProgram
 import Percolator.Oracles.Proofs.AdapterCrankWorks
 import Percolator.Oracles.Proofs.AdapterCrankReal
 import Percolator.Oracles.Proofs.AdapterInit
-import Percolator.Oracles.Proofs.AdapterOldPromises
 import Percolator.Oracles.Proofs.AdapterExample
 import Percolator.Oracles.Proofs.AdapterHistory
 import Percolator.Oracle.Impl.Adapter

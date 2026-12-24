@@ -5,7 +5,7 @@ import Percolator
 
 1. Every declaration rests on Lean's three axioms only, and no module declares one of its own.
 2. Every sentence of an Audit page has a proof. A sentence is a `def … : Prop` or `structure … : Prop` without
-   parameters in a module under `Audit/`. The pages of `AuditCheckerNeg` are wrong on purpose and are left out.
+   parameters in a module under `Audit/`.
 3. With parameters such a definition is a word, if a page uses it to say something else. If no page does, it is a
    sentence too: a theorem has to state it for all values of the parameters, and with no premise. -/
 
@@ -57,7 +57,7 @@ def isSentence (module : Name) (info : ConstantInfo) : Bool :=
     | .defnInfo _ | .opaqueInfo _ | .inductInfo _ => true
     | _ => false
   let parts := module.components
-  defined && parts.contains `Audit && !parts.contains `AuditCheckerNeg && info.type.consumeMData == .sort .zero &&
+  defined && parts.contains `Audit && info.type.consumeMData == .sort .zero &&
     !offered.any (·.isSuffixOf info.name)
 
 /-- Adds the sentences that `statement` states: `P ∧ Q` states both, and a name what it stands for. -/
@@ -115,7 +115,7 @@ def statesForAll (statement : Expr) : MetaM (List (Name × Bool)) :=
   let mut used : NameSet := {}
   for (module, name) in declarations env do
     let parts := module.components
-    unless parts.contains `Audit && !parts.contains `AuditCheckerNeg do continue
+    unless parts.contains `Audit do continue
     let some info := env.find? name | continue
     if info.isTheorem then continue
     let mut inside := info.type.getUsedConstants

@@ -2,7 +2,7 @@
 Handler success lifts to a checked machine run and identical account memory and commit, for every indexed target.
 The theorems assume a checked artifact or replay with source correspondence, per-input runtime
 obligations, commit slot bounds and, for canonical execution, stack agreement. Helper calls
-need serializeTxWithCpiSp (see helperCall_serializeTxWithCpi_unsatisfiable).
+need serializeTxWithCpiSp: with the stack pointer at the top of the stack no call has room for its frame.
 Existence of a successful handler run and construction of the runtime certificates remain separate obligations.
 -/
 import Percolator.Verify.TypedCertifiedIndex

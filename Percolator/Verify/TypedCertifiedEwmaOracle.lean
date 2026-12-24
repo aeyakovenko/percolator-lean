@@ -1,5 +1,7 @@
 import LeanSVM.Verify.CheckedDispatch
-import Percolator.Verify.TypedEwmaAndOcoSpecs
+import Percolator.EwmaOracle
+import Percolator.Oracles.Proofs.EwmaCrankPlan
+import Percolator.Oracles.Proofs.EwmaCrankProgram
 import Percolator.Oracles.Proofs.EwmaInit
 
 /- Checked EwmaOracle handlers. Commit lifting is shared in PromiseCertifiedForward. -/
@@ -7,7 +9,7 @@ set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedEwmaOracle
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView LeanSVM.Math
 open Percolator Percolator.EwmaOracle
-open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedEwmaAndOcoSpecs
+open LeanSVM.Verify.CheckedDispatch Percolator.Oracles.Audit Percolator.Oracles.Proofs
 def expectedElfSize : Nat := 77824
 def expectedSha256Hex : String := "49a28e5adf1dfaee1c94b734f1ddb1fe9a2edb113a44000991982fd2e4e090ae"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
@@ -43,9 +45,9 @@ theorem certified_ewmaOracle_crank_sound
     ∃ (a : LoadedArtifact) (z : Output),
       CheckedElfWitness art x 0 post a z ∧
       (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → (machineSvmState z).mem y = post.mem y) ∧
-      type_of% ewmaOracle_crank_price_clamp_and_horizon :=
+      EwmaCrankProgram.CrankProgram ∧ EwmaCrankPlan.CrankStepBounded :=
   (checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry)).elim fun a ⟨z, hW⟩ =>
-    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, ewmaOracle_crank_price_clamp_and_horizon⟩
+    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, EwmaCrankProgram.crankProgram, EwmaCrankPlan.crankStepBounded⟩
 
 end Percolator.Verify.TypedCertifiedEwmaOracle
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedEwmaOracle."

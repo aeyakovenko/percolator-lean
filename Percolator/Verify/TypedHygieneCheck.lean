@@ -1,17 +1,10 @@
 import Percolator.Verify.PromiseCertifiedForward
-import Percolator.Verify.PromiseCompBackwardSafety
-import Percolator.Verify.PromiseGovIncRewardFwd
-import Percolator.Verify.PromiseGovernanceAndIncentives
-import Percolator.Verify.TypedCertifiedElfNonVacuity
 import Percolator.Verify.InsPoolNav
 import Percolator.Verify.InsPoolRuns
 import Percolator.Verify.InsMinShares
 import Percolator.Verify.InsFirstDeposit
 import Percolator.Verify.IgnoresBehind
 import Percolator.Verify.HandlerExternalWrote
-import Percolator.Verify.PromiseCompanionFootprints
-import Percolator.Verify.PromiseLpExitGame
-import Percolator.Verify.PromisePropAmm
 import LeanSVM.Verify.Hygiene
 
 /-!
@@ -72,18 +65,6 @@ private def verifySubPrefix (userString : String) : Option String :=
     some ("Percolator.Verify." ++ seg)
   | _ => none
 
-private def heavyPriority (pfx : String) : Nat :=
-  match pfx with
-  | "Percolator.Verify.AbstractInsuranceSpecs." => 0
-  | "Percolator.Verify.AbstractIncentivesSpecs." => 1
-  | "Percolator.Verify.PromiseGovernanceAndIncentives." => 2
-  | "Percolator.Verify.PromiseInsBufWithdrawCpi." => 3
-  | "Percolator.Verify.AbstractMarginSpecs." => 4
-  | "Percolator.Verify.AbstractFundingSpecs." => 5
-  | "Percolator.Verify.AbstractMatcherSpecs." => 6
-  | "Percolator.Verify.AbstractVaultSpecs." => 7
-  | _ => 8
-
 private def collectVerifyWork (env : Environment) :
     Except String (Nat × Array (String × Nat)) := do
   let verifyPfx := "Percolator.Verify."
@@ -101,10 +82,7 @@ private def collectVerifyWork (env : Environment) :
   if expectedTotal == 0 then
     throw s!"Statement hygiene audit: 0 theorems matched prefix `{verifyPfx}`."
   let sorted := counts.toArray.qsort fun a b =>
-    let pa := heavyPriority a.1
-    let pb := heavyPriority b.1
-    if pa != pb then pa < pb
-    else if a.2 != b.2 then a.2 > b.2
+    if a.2 != b.2 then a.2 > b.2
     else a.1 < b.1
   let mut partitionSum := 0
   for (_, cnt) in sorted do

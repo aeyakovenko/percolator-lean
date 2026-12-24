@@ -15,7 +15,7 @@ import Percolator.Oracle.Impl.Formats
 `ewma_oracle.so` layout, constants and the three opcode handlers on the `LeanSVM.Svm` declarative
 DSL. Static account guards are `Query` programs. Every write to `EwmaOracleCfg` state is the
 commit of a `VerifiedPostStage`, run after an imperative prefix (clock, feed parser, PDA hash,
-CPI). `Percolator.Oracles.Proofs.EwmaEq` proves each handler equal to its direct-store form.
+CPI).
 -/
 
 set_option autoImplicit false
