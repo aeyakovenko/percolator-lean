@@ -43,9 +43,9 @@ theorem other_dex {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {de
   rcases stranger_of done a b m with keep | ⟨o1, o2⟩
   · exact keep
   · rcases any with h | h | h | h
-    · exact absurd h.1 o2
+    · exact absurd h (o2 _).1
     · exact absurd h.1 o1
-    · exact absurd h.1 o2
+    · exact absurd h (o2 _).2
     · exact absurd h.1 o1
 
 /-- What is true in another DEX stays true. -/
@@ -94,10 +94,12 @@ theorem sane_other {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {d
   · have isM0 := (market k).mp isM
     rw [marketSame k isM0]
     exact sane.2.2.1 k isM0
-  · have is0 : MarketOf d.before d.pid dex k ∨ PortfolioOf d.before d.pid dex k :=
+  · rcases is with ⟨eDex, isDex⟩ | is
+    · exact dex_rich (sane.2.2.2 k) eDex isDex (dex_after done isDex)
+    have is0 : MarketOf d.before d.pid dex k ∨ PortfolioOf d.before d.pid dex k :=
       is.imp (market k).mp (portfolio k).mp
     rw [keep k (is0.elim (fun h => .inr (.inl h)) (fun h => .inr (.inr (.inr h))))]
-    exact sane.2.2.2 k is0
+    exact sane.2.2.2 k (.inr is0)
 
 /-- Lent insurance in a traded market: the pool stays empty or nothing is lent, and limit 0 lends nothing. -/
 theorem lending_after_fill {d : Deal} {matcher : List Pubkey} (done : Done d matcher)

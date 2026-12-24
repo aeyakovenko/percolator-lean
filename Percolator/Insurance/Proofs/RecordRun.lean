@@ -101,15 +101,8 @@ theorem commitIx_of_commitTx {post : SvmState} {k : Pubkey} {a : ChainAcct}
 /-! ### From the dispatcher to the handler -/
 
 /-- The entry that the dispatcher runs for a first data byte. -/
-def entryOf (op : UInt8) : Ptr → SolanaM Unit := fun input =>
-  if op == 0 then handleInitPool input
-  else if op == 1 then handleDeposit input
-  else if op == 2 then handleWithdraw input
-  else if op == 3 then closeReceiptEntry input
-  else if op == 4 then requestEntry input
-  else if op == 5 then cancelEntry input
-  else if op == 6 then forfeitEntry input
-  else SolanaM.fail PErr.invalidInstruction
+def entryOf (op : UInt8) : Ptr → SolanaM Unit :=
+  CheckedDispatch.selectOp rows PErr.invalidInstruction op
 
 theorem dispatch_eq {st : SvmState} (bounds : AgaveTxBounds c ms sg ix)
     (same : st.mem = (serializeTx c ms sg ix pid).mem) (long : 0 < ix.size) :
@@ -122,17 +115,24 @@ theorem dispatch_eq {st : SvmState} (bounds : AgaveTxBounds c ms sg ix)
     exact long)
   have tag : st.readU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 0) = byteArrayRead ix 0 :=
     (congrFun same _).trans (TxBuilderAuto.readIxByte b 0 long)
-  unfold InsuranceModule.dispatch
+  rw [InsuranceModule.dispatch_rows]
+  unfold CheckedDispatch.dispatchRows
   rw [CheckedDispatch.bind_ok valid.parseIxOnly_valid]
   dsimp only
   simp only [SolanaM.require, decide_eq_true ge, ↓reduceIte, Bind.bind, SolanaM.bind, SolanaM.pure, loadU8, rawLoadU8]
   rw [tag]
   rfl
 
+/-- `Ran`, from a state in which no program has been called. -/
+def Began (entry : Ptr → SolanaM Unit) (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
+    (pid : Pubkey) (c' : Chain) : Prop :=
+  ∃ st post : SvmState, st.mem = (serializeTx c ms sg ix pid).mem ∧ st.stackSp = STACK_MEM_HI ∧ st.slot = c.slot ∧
+    st.cpiCalls = [] ∧ entry ACC_MEM_LO st = .ok () post ∧ c' = commitIx c ms sg post
+
 /-- A transaction that succeeds ran the entry of its opcode, and committed what this left. -/
 theorem commit_of_ok {entry : Ptr → SolanaM Unit} (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size)
     (op : entryOf (byteArrayRead ix 0) = entry) (ok : insCpiOkL c pid ms sg ix cpi linked = true) :
-    ∃ post, Ran entry c ms sg ix pid (commitIx c ms sg post) ∧
+    ∃ post, Began entry c ms sg ix pid (commitIx c ms sg post) ∧
       runInsCpiL c pid ms sg ix cpi linked = commitTx c ms sg post := by
   have route := dispatch_eq (pid := pid) (st := DepositRun.start c ms sg ix pid cpi linked) bounds (by exact rfl) long
   rw [op] at route
@@ -142,30 +142,24 @@ theorem commit_of_ok {entry : Ptr → SolanaM Unit} (bounds : AgaveTxBounds c ms
     rw [run] at ok
     cases ok
   | ok u post =>
-    refine ⟨post, ⟨_, post, by exact rfl, by exact rfl, by exact rfl, route.symm.trans run, rfl⟩, ?_⟩
+    refine ⟨post, ⟨_, post, by exact rfl, by exact rfl, by exact rfl, by exact rfl, route.symm.trans run, rfl⟩, ?_⟩
     change (match dispatch ACC_MEM_LO (DepositRun.start c ms sg ix pid cpi linked) with
       | .ok () s => commitTx c ms sg s
       | .err _ _ => c) = _
     rw [run]
 
-/-- What the entry leaves in an account with lamports is there after the transaction. -/
+/-- What the entry leaves in an account with lamports is there after the transaction. If no writable account is without
+    lamports, every account that is not written is as before, also one that does not exist. -/
 theorem ran_of_ok {entry : Ptr → SolanaM Unit} (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size)
     (op : entryOf (byteArrayRead ix 0) = entry) (ok : insCpiOkL c pid ms sg ix cpi linked = true) :
-    ∃ c', Ran entry c ms sg ix pid c' ∧ ∀ k a, a.lamports ≠ 0 → c'.accts k = some a →
-      (runInsCpiL c pid ms sg ix cpi linked).accts k = some a := by
+    ∃ c', Began entry c ms sg ix pid c' ∧
+      (∀ k a, a.lamports ≠ 0 → c'.accts k = some a → (runInsCpiL c pid ms sg ix cpi linked).accts k = some a) ∧
+      (InsLive c ms → ∀ writes, Wrote c c' pid writes → ∀ k, k ∉ writes.map Prod.fst →
+        (runInsCpiL c pid ms sg ix cpi linked).accts k = c.accts k) := by
   obtain ⟨post, ran, after⟩ := commit_of_ok bounds long op ok
-  refine ⟨_, ran, fun k a funded get => ?_⟩
-  rw [after]
-  exact commitTx_of_commitIx funded get
-
-/-- If no writable account is without lamports, every account that is not written is as before, also one that does
-    not exist. -/
-theorem rest_of_ok {entry : Ptr → SolanaM Unit} (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size)
-    (op : entryOf (byteArrayRead ix 0) = entry) (ok : insCpiOkL c pid ms sg ix cpi linked = true)
-    (live : InsLive c ms) : ∃ c', Ran entry c ms sg ix pid c' ∧ ∀ writes, Wrote c c' pid writes →
-      ∀ k, k ∉ writes.map Prod.fst → (runInsCpiL c pid ms sg ix cpi linked).accts k = c.accts k := by
-  obtain ⟨post, ran, after⟩ := commit_of_ok bounds long op ok
-  refine ⟨_, ran, fun writes wrote k out => ?_⟩
+  refine ⟨_, ran, fun k a funded get => ?_, fun live writes wrote k out => ?_⟩
+  · rw [after]
+    exact commitTx_of_commitIx funded get
   rw [after]
   cases wr : metaIsWritable ms k with
   | false => exact commitTx_readOnly_eq c ms sg post wr
@@ -183,47 +177,12 @@ theorem rest_of_ok {entry : Ptr → SolanaM Unit} (bounds : AgaveTxBounds c ms s
         · exact absurd (by rw [same]) h
         · cases get.symm.trans h
 
-/-- Every address that is not written is as before, or it had an account without lamports, which is gone. -/
-theorem every_other_address {entry : Ptr → SolanaM Unit} (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size)
-    (op : entryOf (byteArrayRead ix 0) = entry) (ok : insCpiOkL c pid ms sg ix cpi linked = true) :
-    ∃ c', Ran entry c ms sg ix pid c' ∧ ∀ writes, Wrote c c' pid writes → ∀ k, k ∉ writes.map Prod.fst →
-      (runInsCpiL c pid ms sg ix cpi linked).accts k = c.accts k ∨
-        (c.acctOrEmpty k).lamports = 0 ∧ (runInsCpiL c pid ms sg ix cpi linked).accts k = none := by
-  obtain ⟨post, ran, after⟩ := commit_of_ok bounds long op ok
-  refine ⟨_, ran, fun writes wrote k out => ?_⟩
-  rw [after]
-  cases now : (commitTx c ms sg post).accts k with
-  | none =>
-    by_cases broke : (c.acctOrEmpty k).lamports = 0
-    · exact .inr ⟨broke, rfl⟩
-    · cases get : c.accts k with
-      | none => exact .inl rfl
-      | some a =>
-        have funded : a.lamports ≠ 0 := by simpa only [Chain.acctOrEmpty, get] using broke
-        exact absurd (now.symm.trans (commitTx_of_commitIx funded (wrote.kept k a get out))) (by simp)
-  | some b =>
-    refine .inl ?_
-    obtain ⟨here, funded⟩ := commitIx_of_commitTx now
-    rcases funded with h | h
-    · have same := wrote.others k out
-      cases get : c.accts k with
-      | none =>
-        simp only [Chain.acctOrEmpty, here, get] at same
-        exact absurd (by rw [same]) h
-      | some a => exact here.symm.trans (wrote.kept k a get out)
-    · exact h.symm
-
-/-- The opcodes that can succeed. -/
+/-- Every first data byte that is not in the table is refused: a success has its byte in the list. -/
 theorem opcode_of_ok (bounds : AgaveTxBounds c ms sg ix) (long : 0 < ix.size)
-    (ok : insCpiOkL c pid ms sg ix cpi linked = true) : let op := byteArrayRead ix 0
-    op = 0 ∨ op = 1 ∨ op = 2 ∨ op = 3 ∨ op = 4 ∨ op = 5 ∨ op = 6 := by
-  obtain ⟨_, ⟨_, _, _, _, _, run, _⟩, _⟩ := ran_of_ok bounds long rfl ok
-  refine Classical.byContradiction fun none_ => ?_
-  simp only [not_or] at none_
-  obtain ⟨n0, n1, n2, n3, n4, n5, n6⟩ := none_
-  simp only [entryOf, beq_false_of_ne n0, beq_false_of_ne n1, beq_false_of_ne n2, beq_false_of_ne n3,
-    beq_false_of_ne n4, beq_false_of_ne n5, beq_false_of_ne n6, Bool.false_eq_true, ↓reduceIte] at run
-  cases run
+    (ok : insCpiOkL c pid ms sg ix cpi linked = true) : byteArrayRead ix 0 ∈ rows.map Prod.fst := by
+  obtain ⟨_, ⟨_, _, _, _, _, _, run, _⟩, _⟩ := ran_of_ok bounds long rfl ok
+  obtain ⟨entry, listed, _⟩ := (CheckedDispatch.selectOp_iff (by decide)).mp run
+  exact List.mem_map.mpr ⟨_, listed, rfl⟩
 
 /-- One written account: what every account with lamports holds after the transaction. -/
 theorem after_one {c' after : Chain} {t : Pubkey} {words : Contract.Words} (wrote : Wrote c c' pid [(t, words)])

@@ -82,25 +82,22 @@ omit limits money
 
 /-! ### The positions -/
 
-/-- **An up to date portfolio passes in every market**, with a position there or without. -/
-theorem upToDate_works {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)
-    (isM : MarketOf c pid dex k) (up : UpToDate c p) {cap : UInt64} (free : cap = (portfolioAt c p).capital) :
-    (upToDate (marketAsk.eval (c.acctOrEmpty k).data) (read c p k) cap).eval = .ok () := by
-  have n := numbers sane is isM up
-  have full : cap ≠ 0 → (read c p k).lock = (read c p k).mm := by
-    intro some
-    unfold TradeDone.read
-    rcases one_record (k := k) sane is with e | ⟨l, e, mem, -⟩
-    · rw [e]
-    · rw [e]
-      exact (up.2.2.resolve_left (free ▸ some)) l mem
-  have limits := limits_of (sane.2.2.1 _ isM)
-  generalize read c p k = y at n full
-  change Numbers (termsOf (Rec.Market.readBytes (c.acctOrEmpty k).data)) _ y at n
-  change Numbers _ (bookOf (Rec.Market.readBytes (c.acctOrEmpty k).data)) y at n
-  change TradeReduces.InLimits (termsOf (Rec.Market.readBytes (c.acctOrEmpty k).data))
-    (bookOf (Rec.Market.readBytes (c.acctOrEmpty k).data)) at limits
-  generalize (c.acctOrEmpty k).data = d at n limits ⊢
+/-- What `upToDate` asks of a held position `y`, in the numbers of the market `m`. -/
+structure Fine (m : Rec.Market) (y : Position) : Prop where
+  mm : y.mm.toNat = Settle.marginNat (termsOf m).toTerms (sideAt (bookOf m) y) (y.long + y.short) (termsOf m).mmBps
+  im : y.im.toNat = Settle.marginNat (termsOf m).toTerms (sideAt (bookOf m) y) (y.long + y.short) (termsOf m).imBps
+  oneSide : y.long = 0 ∨ y.short = 0
+  part : y.long + y.short ≤ (sideAt (bookOf m) y).units
+  booked : y.long + y.short = 0 ∨ y.entryK = (sideAt (bookOf m) y).k
+  lock : y.lock ≤ y.mm
+
+/-- `upToDate` passes for a fine position whose lock is full where there is free money. -/
+theorem upToDate_of {d : ByteArray} (limits : Limits (Rec.Market.readBytes d)) {y : Position} {cap : UInt64}
+    (facts : Fine (Rec.Market.readBytes d) y) (full : cap ≠ 0 → y.lock = y.mm) :
+    (upToDate (marketAsk.eval d) y cap).eval = .ok () := by
+  have limits := limits_of limits
+  obtain ⟨mmIs', imIs', oneSide, part, booked, lock⟩ := facts
+  have full : cap ≠ 0 → y.lock = y.mm := full
   have z : (0 : UInt64).toNat = 0 := rfl
   -- the side of the position; if it has no units, the program takes zeros
   obtain ⟨s, side, which⟩ : ∃ s, sideOf (marketAsk.eval d) y = s ∧
@@ -108,7 +105,7 @@ theorem upToDate_works {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex
     refine ⟨_, rfl, ?_⟩
     unfold sideOf sideAt
     simp only [TradeFill.pick_eq]
-    rcases n.oneSide with e | e
+    rcases oneSide with e | e
     all_goals simp only [e, ne_eq, not_true_eq_false, ↓reduceIte, UInt64.zero_add, UInt64.add_zero]
     · by_cases f : y.short = 0
       · exact .inl ⟨f, by simp [f]⟩
@@ -128,7 +125,7 @@ theorem upToDate_works {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex
     rcases which with ⟨e, rfl⟩ | rfl
     · rw [e]
       exact ⟨Nat.zero_le _, by rw [z, Nat.zero_mul]; exact Nat.zero_le _, Nat.le_refl _⟩
-    · refine ⟨?_, ?_, UInt64.le_iff_toNat_le.mp n.part⟩
+    · refine ⟨?_, ?_, UInt64.le_iff_toNat_le.mp part⟩
       all_goals
         unfold sideAt
         split
@@ -139,14 +136,14 @@ theorem upToDate_works {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex
   have margins : y.mm.toNat = Settle.marginNat t s (y.long + y.short) t.mmBps ∧
       y.im.toNat = Settle.marginNat t s (y.long + y.short) t.imBps := by
     rcases which with ⟨e, rfl⟩ | rfl
-    · have a := n.now.mm
-      have b := n.now.im
+    · have a := mmIs'
+      have b := imIs'
       rw [e] at a b ⊢
       unfold Settle.marginNat at a b ⊢
       rw [ite_eq_left rfl] at a b ⊢
       rw [ite_eq_left rfl]
       exact ⟨a, b⟩
-    · exact ⟨n.now.mm, n.now.im⟩
+    · exact ⟨mmIs', imIs'⟩
   obtain ⟨_, works, -, -⟩ := TradeWorks.setMargins_works (t := t) (s := s) (x := ⟨0, y.long + y.short, 0, 0, 0, 0⟩)
     ⟨limits.bps.1, limits.bps.2.1⟩ limits.minimum small.1 small.2.1 small.2.2
   simp only [Impl.Settle.setMargins, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at works
@@ -156,18 +153,38 @@ theorem upToDate_works {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex
   have fits : y.long.toNat + y.short.toNat < 2 ^ 64 := by
     have a := y.long.toNat_lt
     have b := y.short.toNat_lt
-    rcases n.oneSide with e | e <;> rw [e, z] <;> omega
+    rcases oneSide with e | e <;> rw [e, z] <;> omega
   simp only [upToDate, Scalar.eval_ok_bind, Scalar.eval_ok_require]
   rw [side]
   refine ⟨_, TradeWorks.add_works fits _, contracts, h1, mm, h2, im, h3, (), ?_, (),
     beq_iff_eq.mpr (UInt64.toNat_inj.mp (margins.1.trans mmIs.symm)), (),
-    beq_iff_eq.mpr (UInt64.toNat_inj.mp (margins.2.trans imIs.symm)), (), decide_eq_true n.lock, ?_⟩
+    beq_iff_eq.mpr (UInt64.toNat_inj.mp (margins.2.trans imIs.symm)), (), decide_eq_true lock, ?_⟩
   · rw [Bool.or_eq_true, beq_iff_eq, beq_iff_eq]
     rcases which with ⟨e, -⟩ | rfl
     · exact .inl e
-    · exact n.now.quiet.booked
+    · exact booked
   · split
     · next some => exact (Scalar.eval_ok_require ..).mpr (beq_iff_eq.mpr (full (bne_iff_ne.mp some)))
     · rfl
+
+/-- **An up to date portfolio passes in every market**, with a position there or without. -/
+theorem upToDate_works {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)
+    (isM : MarketOf c pid dex k) (up : UpToDate c p) {cap : UInt64} (free : cap = (portfolioAt c p).capital) :
+    (upToDate (marketAsk.eval (c.acctOrEmpty k).data) (read c p k) cap).eval = .ok () := by
+  have n := numbers sane is isM up
+  have full : cap ≠ 0 → (read c p k).lock = (read c p k).mm := by
+    intro some
+    unfold TradeDone.read
+    rcases one_record (k := k) sane is with e | ⟨l, e, mem, -⟩
+    · rw [e]
+    · rw [e]
+      exact (up.2.2.resolve_left (free ▸ some)) l mem
+  have limits := sane.2.2.1 _ isM
+  generalize read c p k = y at n full ⊢
+  change Numbers (termsOf (Rec.Market.readBytes (c.acctOrEmpty k).data))
+    (bookOf (Rec.Market.readBytes (c.acctOrEmpty k).data)) y at n
+  change Limits (Rec.Market.readBytes (c.acctOrEmpty k).data) at limits
+  generalize (c.acctOrEmpty k).data = d at n limits ⊢
+  exact upToDate_of limits ⟨n.now.mm, n.now.im, n.oneSide, n.part, n.now.quiet.booked, n.lock⟩ full
 
 end Percolator.Core.Proofs.TradeLooks

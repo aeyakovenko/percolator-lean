@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Proofs.TakeoverAccepted
 import Percolator.Core.Proofs.CheckedCall
 import Percolator.Core.Proofs.TradeLooks
@@ -28,7 +29,6 @@ structure Ready (c : Chain) (ms : List TxAccMeta) (ix : ByteArray) (pid vault : 
   covers : VaultCovers c pid (x.key 0) vault
   distinct : (ms.map TxAccMeta.key).Nodup
   dex : DexOf c pid (x.key 0)
-  dexThere : (c.acctOrEmpty (x.key 0)).lamports ≠ 0
   two : x.key 1 ≠ x.key 2
   loser : PortfolioOf c pid (x.key 0) (x.key 1)
   taker : PortfolioOf c pid (x.key 0) (x.key 2)
@@ -37,7 +37,7 @@ structure Ready (c : Chain) (ms : List TxAccMeta) (ix : ByteArray) (pid vault : 
   owner : (portfolioAt c (x.key 2)).owner = x.key 3
   few : x.rest.length ≤ 16
   data : ix.size = 1 + 8 * x.rest.length
-  markets : ∀ f ∈ x.rest, MarketOf c pid (x.key 0) f.key ∧ f.writable = true ∧ (marketAt c f.key).marketId ≠ 0
+  markets : ∀ f ∈ x.rest, MarketOf c pid (x.key 0) f.key ∧ f.writable = true
   rising : (x.rest.map fun f => (marketAt c f.key).marketId.toNat).Pairwise (· < ·)
   passed : ∀ p ∈ [x.key 1, x.key 2], ∀ l ∈ positions c p, ∃ f ∈ x.rest, f.key = l.market
   /-- One market is asked for. -/
@@ -105,7 +105,7 @@ theorem Ready.money {k : Pubkey} (is : MarketOf c pid ((inp c ms sg ix pid count
 
 /-! ### The first pass -/
 
-theorem Ready.quiet {f : TrailEntry} (mem : f ∈ (inp c ms sg ix pid count).rest) {p : Pubkey}
+theorem Ready.quiet {f : TrailEntry} {p : Pubkey}
     (is : PortfolioOf c pid ((inp c ms sg ix pid count).key 0) p) (up : UpToDate c p) :
     (TradeDone.read c p f.key).unpaid = 0 ∨ ¬ CanPay (marketAt c f.key) := by
   unfold TradeDone.read
@@ -121,8 +121,8 @@ theorem Ready.unpaid {f : TrailEntry} (mem : f ∈ (inp c ms sg ix pid count).re
       ((TradeDone.read c ((inp c ms sg ix pid count).key 2) f.key).unpaid |||
         (TradeDone.read c ((inp c ms sg ix pid count).key 1) f.key).unpaid)).eval = .ok () := by
   have isM := (R.markets f mem).1
-  have a := R.quiet count mem R.taker R.upToDate.2
-  have b := R.quiet count mem R.loser R.upToDate.1
+  have a := R.quiet count (f := f) R.taker R.upToDate.2
+  have b := R.quiet count (f := f) R.loser R.upToDate.1
   obtain ⟨funds, ok, value⟩ := TradeLooks.funds_works (d := (c.acctOrEmpty f.key).data) (R.sane.2.2.1 _ isM)
     (R.money count isM)
   have active := TradeViews.active_is (c.acctOrEmpty f.key).data
@@ -187,11 +187,14 @@ theorem Ready.looks {f : TrailEntry} {k : Nat} (mem : (f, k) ∈ (inp c ms sg ix
 /-- **What is allowed passes**: the checks on the accounts and the first pass over the markets. -/
 theorem before_works : ∃ b, call.before (inp c ms sg ix pid count) c.slot = .ok b := by
   have spec1 : VerifiedHandler.AccountSpec.Sat (inp c ms sg ix pid count) 1 Impl.TradeRecords.portfolioSpec :=
-    CheckedCall.portfolio_ok (x := inp c ms sg ix pid count) R.loser rfl (R.sane.2.2.2 _ (.inr R.loser)) R.writable.1
+    CheckedCall.portfolio_ok (x := inp c ms sg ix pid count) R.loser rfl
+      (R.sane.2.2.2 _ (.inr (.inr R.loser))) R.writable.1
   have spec2 : VerifiedHandler.AccountSpec.Sat (inp c ms sg ix pid count) 2 Impl.TradeRecords.portfolioSpec :=
-    CheckedCall.portfolio_ok (x := inp c ms sg ix pid count) R.taker rfl (R.sane.2.2.2 _ (.inr R.taker)) R.writable.2
+    CheckedCall.portfolio_ok (x := inp c ms sg ix pid count) R.taker rfl
+      (R.sane.2.2.2 _ (.inr (.inr R.taker))) R.writable.2
   have spec0 : VerifiedHandler.AccountSpec.Sat (inp c ms sg ix pid count) 0 Impl.TradeRecords.dexSpec :=
-    CheckedCall.dex_ok (x := inp c ms sg ix pid count) R.dex rfl R.dexThere
+    CheckedCall.dex_ok (x := inp c ms sg ix pid count) R.dex rfl
+      (R.sane.2.2.2 _ (.inl ⟨rfl, R.dex⟩))
   -- the taker's owner signs, and both portfolios are of this DEX
   obtain ⟨a, read, capT, capL⟩ : ∃ a, call.reads.read.eval (inp c ms sg ix pid count) = .ok a ∧
       a.capT = (portfolioAt c ((inp c ms sg ix pid count).key 2)).capital ∧
@@ -228,12 +231,12 @@ theorem before_works : ∃ b, call.before (inp c ms sg ix pid count) c.slot = .o
   have offers := Join.askFold_offers call (inp c ms sg ix pid count) _ _ _ fold
   refine ⟨b, (Join.before_iff call _ _ _).mpr ⟨a, pre, fun f mem => ?_, ⟨List.all_eq_true.mpr fun id mem => ?_,
     R.ids count⟩, fun _ => ?_, fun _ => ?_, fold, ?_⟩⟩
-  · obtain ⟨is, written, -⟩ := R.markets f mem
+  · obtain ⟨is, written⟩ := R.markets f mem
     obtain ⟨acct, once⟩ := rest_entry count R.distinct mem
-    exact CheckedCall.admit_ok rfl rfl acct once written is (R.sane.2.2.2 _ (.inl is))
+    exact CheckedCall.admit_ok rfl rfl acct once written is (R.sane.2.2.2 _ (.inr (.inl is)))
   · obtain ⟨f, at_, rfl⟩ := List.mem_map.mp mem
     rw [id_is (R.acct count at_)]
-    exact bne_iff_ne.mpr (R.markets f at_).2.2
+    exact bne_iff_ne.mpr (DexSol.numbered R.sane (R.markets f at_).1)
   · exact CheckedCall.covered_ok (R.listed count (List.mem_cons_of_mem _ List.mem_cons_self) R.taker)
   · exact CheckedCall.covered_ok (R.listed count List.mem_cons_self R.loser)
   · rw [offers, List.countP_eq_length_filter, R.asked]

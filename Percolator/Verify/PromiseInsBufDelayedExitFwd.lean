@@ -71,12 +71,18 @@ theorem alias_error (bounds : AgaveTxBounds c ms sg ix) (alias : QueueAlias ms i
     change cancelEntry ACC_MEM_LO _ = _
     rw [CancelRun.cancelEntry_eq, exactly_run (pid := pid) bounds (by exact rfl), ite_eq_right (by omega),
       ite_eq_right (by omega)]
-    exact bind_error (VerifiedHandler.parsePrefixStrict_reject_alias 2 _ hv dup (by omega))
+    obtain ⟨num, enough, first⟩ := VerifiedHandler.parsePrefix_head 2 hv (by simp [txAccSpecs_length, n])
+    unfold Handler.entry Query.withPrefixTrailing
+    rw [bind_ok num, enough, pure_bind, first, DslGenericEntry.parseSlotsFlat_eq_parseSlotsStrict,
+      bind_error (VerifiedHandler.parseSlotsStrict_reject_alias 2 _ hv dup (by omega))]
   · refine (dispatch_eq_of_opcode (opcode bounds tag (by decide) pid sp)).trans ?_
     change requestEntry ACC_MEM_LO _ = _
     rw [RequestRun.requestEntry_eq, exactly_run (pid := pid) bounds (by exact rfl), ite_eq_right (by omega),
       ite_eq_right (by omega)]
-    exact bind_error (VerifiedHandler.parsePrefixStrict_reject_alias 4 _ hv dup (by omega))
+    obtain ⟨num, enough, first⟩ := VerifiedHandler.parsePrefix_head 4 hv (by simp [txAccSpecs_length, n])
+    unfold Handler.entry Query.withPrefixTrailing
+    rw [bind_ok num, enough, pure_bind, first, DslGenericEntry.parseSlotsFlat_eq_parseSlotsStrict,
+      bind_error (VerifiedHandler.parseSlotsStrict_reject_alias 4 _ hv dup (by omega))]
 
 /-- More accounts than Op 3, Op 5 or Op 4 names are refused before anything else is read. -/
 theorem extra_error (bounds : AgaveTxBounds c ms sg ix)
@@ -147,15 +153,19 @@ theorem cancel_record {ms : List TxAccMeta} (S : Prefix 2 c ms sg ix pid)
     Verified (cancelModel c pid ms sg ix count) (fun _ _ => False) ⟨pid, ms, sg⟩ c
       { S.slots.sPre with stackSp := sp } (InsuranceModule.dispatch ACC_MEM_LO)
       (dirtyData S.slots [⟨0, by omega⟩])
-      (Stored cancel.toUpdateEv (Query.inputs c ms sg ix pid (VerifiedHandler.prefixIndex 2 count)) c.slot
+      (Stored cancelAs.toUpdateEv (Query.inputs c ms sg ix pid (VerifiedHandler.prefixIndex 2 count)) c.slot
         (S.slots.dataPtr 0) S.slots.sPre) := by
   obtain ⟨w, time⟩ : ∃ w, TxExecState (fun _ => False) LeanSVM.getClockSlot { S.slots.sPre with stackSp := sp }
       c.slot w := clock_at room align
-  have v := cancel.verify_prefix CancelRun.cancel_safe CancelRun.cancel_bounded S PErr.aliasedAccounts sp c.slot
-    count time
+  have v := cancelAs.verify_prefix cancelAs_safe (OneWrite.view_bounded (CancelRun.cancel_bounded 0))
+    S PErr.aliasedAccounts sp
+    c.slot count time
+  have v := v.of_success fun t => OneWrite.entry_as (h := cancel) (slot := c.slot) (fun _ _ _ _ => rfl)
+    (CancelRun.cancel_bounded _) (fun _ _ => rfl) S count PErr.aliasedAccounts rfl time.run time.mem
   have v := exact_verified (tooMany := Err.invalidArgument) (pid := pid) S.bounds (by exact rfl) (by decide) count v
   have route : InsuranceModule.dispatch ACC_MEM_LO { S.slots.sPre with stackSp := sp } =
-      CheckedDispatch.exactly 2 (cancel.entry LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument ACC_MEM_LO
+      CheckedDispatch.exactly 2 (Handler.entry cancel LeanSVM.getClockSlot PErr.aliasedAccounts)
+        Err.invalidArgument ACC_MEM_LO
         { S.slots.sPre with stackSp := sp } :=
     (dispatch_eq_of_opcode (opcode S.bounds tag (by decide) pid sp)).trans
       (congrFun (congrFun CancelRun.cancelEntry_eq _) _)
@@ -175,7 +185,7 @@ theorem cancel_verified (S : Prefix 2 c cm sg ix pid) (tag : byteArrayRead ix 0 
   refine ⟨checked.valid, fun ok => ?_⟩
   obtain ⟨r, t, run, u, before, after⟩ := checked.forward ok
   refine ⟨r, t, run, ?_⟩
-  obtain ⟨pair, eval⟩ := (update_enabled CancelRun.cancel_safe).mp (exact_enabled.mp ok).2
+  obtain ⟨pair, eval⟩ := (update_enabled cancelAs_safe).mp (exact_enabled.mp ok).2
   have size := ((cancel_enabled S.bounds (cancel_eval.mp eval).1).mp ok).2.2.2.2.1
   unfold DslEvent.UpdateEv.WrittenEv at after
   rw [eval, (cancel_eval.mp eval).2.2.2.2] at after
@@ -274,15 +284,18 @@ theorem request_record {ms : List TxAccMeta} (S : Prefix 4 c ms sg ix pid) (coun
     Verified (requestModel c pid ms sg ix count) (fun _ _ => False) ⟨pid, ms, sg⟩ c
       { S.slots.sPre with stackSp := sp } (InsuranceModule.dispatch ACC_MEM_LO)
       (dirtyData S.slots [⟨1, by omega⟩])
-      (Stored request.toUpdateEv (Query.inputs c ms sg ix pid (VerifiedHandler.prefixIndex 4 count)) c.slot
+      (Stored requestAs.toUpdateEv (Query.inputs c ms sg ix pid (VerifiedHandler.prefixIndex 4 count)) c.slot
         (S.slots.dataPtr 1) S.slots.sPre) := by
   obtain ⟨w, time⟩ : ∃ w, TxExecState (fun _ => False) LeanSVM.getClockSlot { S.slots.sPre with stackSp := sp }
       c.slot w := clock_at room align
-  have v := request.verify_prefix RequestRun.request_safe RequestRun.request_bounded S PErr.aliasedAccounts sp c.slot
-    count time
+  have v := requestAs.verify_prefix requestAs_safe (OneWrite.view_bounded (RequestRun.request_bounded 0))
+    S PErr.aliasedAccounts sp
+    c.slot count time
+  have v := v.of_success fun t => OneWrite.entry_as (h := request) (slot := c.slot) (fun _ _ _ _ => rfl)
+    (RequestRun.request_bounded _) (fun _ _ => rfl) S count PErr.aliasedAccounts rfl time.run time.mem
   have v := exact_verified (tooMany := Err.invalidArgument) (pid := pid) S.bounds (by exact rfl) (by decide) count v
   have route : InsuranceModule.dispatch ACC_MEM_LO { S.slots.sPre with stackSp := sp } =
-      CheckedDispatch.exactly 4 (request.entry LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument
+      CheckedDispatch.exactly 4 (Handler.entry request LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument
         ACC_MEM_LO { S.slots.sPre with stackSp := sp } :=
     (request_dispatch S tag sp).trans (congrFun (congrFun RequestRun.requestEntry_eq _) _)
   refine ⟨by
@@ -295,7 +308,7 @@ theorem request_verified (S : Prefix 4 c RM sg ix pid) (tag : byteArrayRead ix 0
     {sp : UInt64} (room : StackRoom (entry S sp) 41) (align : sp.toNat % 8 = 0) :
     Verified (rc) (fun _ _ => False) rs c (entry S sp) (InsuranceModule.dispatch ACC_MEM_LO)
       (dirtyData S.slots [⟨1, rslot!⟩])
-      (Stored request.toUpdateEv args c.slot (S.slots.dataPtr 1) S.slots.sPre) :=
+      (Stored requestAs.toUpdateEv args c.slot (S.slots.dataPtr 1) S.slots.sPre) :=
   request_record S rslot! tag room align
 
 /-- All outcomes with the four required accounts, including short instructions, overflow and stale markets. -/

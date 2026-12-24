@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Proofs.Share
 import Percolator.Core.Proofs.PortfolioAgain
 import Percolator.Core.Proofs.SaneStep
@@ -537,7 +538,8 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
           · simp only [long, ↓reduceIte] at no
             exact (shareKept_of_not_cut no).symm
         rw [only] at kept lending ⊢
-        exact ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, fun done => absurd done open_, kept, keys.1, lending keys.2⟩
+        exact ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, fun done => absurd done open_,
+          kept, keys.1, keys.2.1, lending keys.2.2⟩
     · have noLoan : (marketAt r.after l.market).status = STATUS_RESOLVED →
           (marketAt r.after l.market).insFronted = 0 := by
         intro done
@@ -561,7 +563,7 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
       rw [onlyMoneyMoves which h m broke] at noLoan lending ⊢
       obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, -, kept, keys⟩ := old
       exact ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice,
-        noLoan, kept, keys.1, lending keys.2⟩
+        noLoan, kept, keys.1, keys.2.1, lending keys.2.2⟩
   · unfold marketAt at old ⊢
     rw [same]
     exact old
@@ -570,8 +572,16 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
 
 theorem sane_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) : Sane r.after r.pid r.dex.key := by
   refine ⟨sums_after which h, portfolios_after which h, limits_after which h, fun k is => ?_⟩
+  rcases is with ⟨eDex, isDex⟩ | is
+  · have isP := is_portfolio which h
+    rcases kinds which h k with rfl | ⟨l, m, rfl⟩ | same
+    · obtain ⟨-, mine_, -⟩ := PortfolioRan.onlyTheseAccounts r which h.1
+      exact absurd (isDex.2.1.symm.trans (mine_.2.2.trans isP.2.1)) (by decide)
+    · have isM := ((h.2.2.1 _ isP).2.2.2 l m).1
+      exact absurd (isDex.2.1.symm.trans ((market_account which h m).2.1.trans isM.2.1)) (by decide)
+    · exact dex_rich (h.2.2.2.2 k) eDex isDex same
   have is := is.imp (market_iff which h k).mp (portfolio_iff which h k).mp
-  have old := h.2.2.2.2 k is
+  have old := h.2.2.2.2 k (.inr is)
   rcases kinds which h k with rfl | ⟨l, m, rfl⟩ | same
   · obtain ⟨-, mine_, -⟩ := PortfolioRan.onlyTheseAccounts r which h.1
     exact fun z => old ((congrArg ChainAcct.lamports mine_.2.1).symm.trans z)

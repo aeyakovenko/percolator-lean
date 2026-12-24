@@ -104,12 +104,9 @@ theorem holds_one {c : Chain} {p k : Pubkey} (some : (TakeoverText.positionAt c 
     obtain ⟨at_, key⟩ := List.mem_filter.mp mem
     exact ⟨l, at_, of_decide_eq_true key⟩
 
-/-- **2. Nobody is blocked.** `there` and `numbers`: the DEX account holds SOL, and no passed market has the number 0;
-a call that succeeds has both. -/
-theorem works (r : Call) (vault : Pubkey) (sane : Sane r.c r.pid r.dex.key)
-    (covers : VaultCovers r.c r.pid r.dex.key vault) (distinct : r.Distinct) (allowed : r.Allowed)
-    (ready : r.TakerIsReady) (legs : r.hit.m.activeLegs.toNat < 2 ^ 63)
-    (there : (r.c.acctOrEmpty r.dex.key).lamports ≠ 0) (numbers : ∀ m ∈ r.markets, m.before.marketId ≠ 0) : r.ok := by
+/-- **2. Nobody is blocked.** -/
+theorem works : Works := by
+  intro r vault sane covers distinct allowed ready legs
   have runs := @accepts r vault sane covers allowed ready legs
   have asked := asked_is r allowed.2.1
   have keys := passed_keys r
@@ -133,7 +130,7 @@ theorem works (r : Call) (vault : Pubkey) (sane : Sane r.c r.pid r.dex.key)
     rwa [List.length_map, List.length_map] at this
   -- a passed entry is one of the page's markets
   have entry_ : ∀ f ∈ (inp r.c r.metas r.sg r.ix r.pid r.enough).rest, MarketOf r.c r.pid r.dex.key f.key ∧
-      f.writable = true ∧ (marketAt r.c f.key).marketId ≠ 0 := by
+      f.writable = true := by
     intro f mem
     have both : (inp r.c r.metas r.sg r.ix r.pid r.enough).rest.map (fun f => (f.key, f.writable)) =
         (r.metas.drop 4).map fun m => (m.key, metaIsWritable r.metas m.key) := rest_map _ _ (fun _ => rfl) r.enough
@@ -143,12 +140,9 @@ theorem works (r : Call) (vault : Pubkey) (sane : Sane r.c r.pid r.dex.key)
     obtain ⟨key, writable⟩ := Prod.mk.inj is
     have mine := List.mem_map_of_mem (f := fun t => r.accountAt t Rec.Market.readBytes) at_
     rw [← key, ← writable]
-    refine ⟨markets _ (List.mem_map_of_mem mine), wm _ mine, ?_⟩
-    have := numbers _ mine
-    unfold marketAt
-    exact this
+    exact ⟨markets _ (List.mem_map_of_mem mine), wm _ mine⟩
   have R : TakeoverRan.Ready r.c r.metas r.ix r.pid vault (inp r.c r.metas r.sg r.ix r.pid r.enough) e i := {
-    sane, covers, distinct, dex, dexThere := there, two, loser, taker, upToDate := ⟨up1, up2⟩
+    sane, covers, distinct, dex, two, loser, taker, upToDate := ⟨up1, up2⟩
     writable := ⟨wl, wt⟩
     signed := decide_eq_true signed
     owner := by
@@ -188,8 +182,14 @@ theorem works (r : Call) (vault : Pubkey) (sane : Sane r.c r.pid r.dex.key)
           (TradeDone.purseOf r.c r.taker.key)).eval = .ok x := runs is
       rw [market, asks] at ok
       exact ok) before
-  refine CheckedCall.call_ok Impl.TakeoverProgram.works r rfl ?_ r.opcode.1 before after
+  refine CheckedCall.call_ok Impl.TakeoverProgram.works r (r.at_start Percolator.Core.routes_takeover) ?_ r.opcode.1
+    before after
   exact (List.Nodup.sublist ((List.take_sublist 4 r.metas).map _) distinct)
+
+/-- Every sentence of the page. -/
+theorem promises : Promises :=
+  ⟨onlyIf, works, takesWhatIsNeeded, everyPieceHelps, noTinyPieces, theFee, piecesCostNoMore, onlyThisPositionMoves,
+    marketStays, othersKeepTheirs, takerCanCarryIt, onlyTheseAccounts⟩
 
 end Percolator.Core.Proofs.TakeoverCalls
 

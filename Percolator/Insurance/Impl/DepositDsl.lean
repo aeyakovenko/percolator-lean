@@ -1,9 +1,10 @@
 import LeanSVM.Svm.AccountsMacro
+import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.DslBoundCpiExt
-import LeanSVM.Verify.DslWritesExt
-import Percolator.Core.Records
+import LeanSVM.Verify.DslPubkeyQuery
+import LeanSVM.Verify.HandlerForm
+import Percolator.Records
 import Percolator.Insurance.Impl.Records
-import Percolator.Insurance.Impl.Queries
 
 /-!
 # Percolator.Insurance.Impl.DepositDsl
@@ -15,10 +16,8 @@ Op 1 `Deposit`, as one declared handler: `deposit` names the accounts and their 
 namespace Percolator.InsuranceModule
 
 open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator
-open LeanSVM.Verify (Query Pubkey splTokenProgId splToken2022ProgId)
-open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.DslBoundCpiExt
+open LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslBoundCpiExt
 open Percolator.InsuranceModule.Rec
-open Percolator.Core.Rec (Market)
 open LeanSVM.Verify.DslPubkeyQuery
 
 accounts Deposit := pool, receipt, owner, dex, mkt, src, mint, vault, token, core
@@ -45,16 +44,16 @@ structure DepositPlan where
 open Deposit LeanSVM.Verify.Query in
 @[inline] def depositRead : Query (Fin 10) 17 DepositRead := do
   check (!(← same (.account core) .program)) IErr.progMismatch
+  check (← same (Pool.q.percolatorProg pool) (.account core)) IErr.progMismatch
   check (← same (.account dex) (Pool.q.dex pool)) IErr.dexMismatch
   check (← same (.account mkt) (Pool.q.market pool)) IErr.mktMismatch
   check (← same (.account mint) (Pool.q.quoteMint pool)) IErr.mintMismatch
-  check ((← Pool.q.marketId pool) == (← Market.q.marketId mkt)) PErr.marketMismatch
-  check ((← Market.q.status mkt) == STATUS_ACTIVE) PErr.invalidStatus
-  check ((← keyEqConst (.account token) splTokenProgId) ||
-    (← keyEqConst (.account token) splToken2022ProgId)) PErr.invalidTokenProg
+  check ((← Pool.q.marketId pool) == (← Percolator.Rec.Market.q.marketId mkt)) PErr.marketMismatch
+  check ((← Percolator.Rec.Market.q.status mkt) == STATUS_ACTIVE) PErr.invalidStatus
+  check (← keyEqConst (.account token) poolTokenProg) PErr.invalidTokenProg
   let kind ← Pool.q.poolKind pool
   -- An insurance pool takes no deposit while its cash is fronted: new shares would be diluted (#252).
-  check ((← Market.q.insFronted mkt) == 0 || kind != 0) PErr.nonzeroState
+  check ((← Percolator.Rec.Market.q.insFronted mkt) == 0 || kind != 0) PErr.nonzeroState
   let nav ← word mkt (poolCashOff kind)
   check ((← size receipt) == Receipt.size) Err.invalidAccountData
   let shares ← Receipt.q.shares receipt
@@ -112,34 +111,28 @@ open Deposit in
 /-- Op 1 (`Deposit`): deposit `amount` quote tokens for at least `minShares` pool shares.
     Accounts: `pool (W), receipt (W), owner (S), dex (W), mkt (W), src (W), mint, vault (W), token, core`.
     Ix data: `[1, amount:u64, minShares:u64]`. An unused receipt also signs. More than ten accounts are refused. -/
-@[inline] def deposit : VerifiedCpiHandler2 (Fin 10) 17 DepositRead DepositPlan where
-  first := pool
-  second := receipt
+@[inline] def deposit (_ : UInt64) : Handler 2 (Fin Deposit.count) 17 DepositRead DepositPlan where
+  targets := fun i => if i = 0 then pool else receipt
   specs := [
-    (pool, { writable := true, owner := .program, minSize := Pool.size, tag := some (0, Pool.marker),
-             errTag := PErr.invalidMagic }),
+    (pool, Pool.account { writable := true }),
     (receipt, { writable := true, owner := .program, minSize := Receipt.size }),
     (owner, { signer := true }),
     (dex, { writable := true }),
-    (mkt, { writable := true, owner := .account core, minSize := Market.size,
-            tag := some (0, Market.marker), errTag := PErr.invalidMagic }),
+    (mkt, { writable := true, owner := .account core, minSize := Percolator.Rec.Market.size,
+            tag := some (0, Percolator.Rec.Market.marker), errTag := PErr.invalidMagic }),
     (src, { writable := true }),
     (vault, { writable := true })]
   distinct := [(pool, receipt)]
+  errAlias := PErr.aliasedAccounts
   read := depositRead
   compute := depositPrice
-  fields₁ := fun _ _ b => Pool.set [.totalShares b.newTotal]
-  fields₂ := fun a slot b => Receipt.set [.header, .shares b.newShares, .pool a.poolKey, .owner a.ownerKey,
-    .lastDepositSlot slot, .startSlot slot,
-    .minShares (if a.shares == 0 || a.oldMin > b.newShares then b.newShares else a.oldMin)]
-  after := fun a slot b p => do
-    depositCpi.toAfter a slot b p
-    log64 EVT_INS_DEPOSIT a.amount b.minted b.newTotal a.nav
+  fields := fun i a slot b => if i = 0 then Pool.set [.totalShares b.newTotal] else
+    Receipt.set [.header, .shares b.newShares, .pool a.poolKey, .owner a.ownerKey, .lastDepositSlot slot,
+      .startSlot slot, .minShares (if a.shares == 0 || a.oldMin > b.newShares then b.newShares else a.oldMin)]
+  after := depositCpi.toAfter
+  event := fun a _ b => ⟨EVT_INS_DEPOSIT, a.amount, b.minted, b.newTotal, a.nav⟩
 
-def handleDeposit (input : Ptr) : SolanaM Unit :=
-  LeanSVM.Verify.CheckedDispatch.exactly Deposit.count (fun input =>
-    unroll_entry [depositCpi, BoundCpiSpecExt.toAfter, BoundCpiSpecExt.unsigned, invokeBoundExt, requireProgTarget,
-      keyPtrExt, IxBytes.u8, IxBytes.u64, IxBytes.nil, BoundEntries.cons, BoundEntries.nil, PdaSpecN.withOpt]
-      (deposit.entry LeanSVM.getClockSlot PErr.aliasedAccounts input)) (input := input)
+def depositEntry (input : Ptr) : SolanaM Unit :=
+  dsl_entry exactly deposit LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.InsuranceModule

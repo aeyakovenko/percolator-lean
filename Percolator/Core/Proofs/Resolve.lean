@@ -1,6 +1,7 @@
 import LeanSVM.Verify.HandlerMeets
 import Percolator.Core.Audit.Resolve
 import Percolator.Core.Proofs.Records
+import Percolator.Core.Proofs.Program
 
 /-!
 # Percolator.Core.Proofs.Resolve
@@ -194,9 +195,9 @@ theorem resolveEntry_eq : resolveEntry =
   funext fun input => congrFun (congrArg (fun entry => exactly 1 entry Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
-theorem routes_resolve : Attempt.Routes resolveEntry IxOp.resolveMarket
+theorem routes_resolve : Attempt.Routes Percolator.Core.program IxOp.resolveMarket
     (exactly Impl.Resolve.Resolve.count (Handler.entry resolve LeanSVM.getClockSlot 1) Err.invalidArgument) :=
-  fun _ _ _ _ _ st _ _ _ _ => congrFun (congrFun resolveEntry_eq ACC_MEM_LO) st
+  resolveEntry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows])
 
 theorem resolve_safe (now : UInt64) : (resolve now).toUpdateN.Safe := by
   refine (resolve now).toVerifiedHandlerN.safe

@@ -61,7 +61,7 @@ theorem Stays.of_keys {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d :
 /-- From `Kept`, which says it of every account of a call. -/
 theorem Stays.of_kept {pid dex x : Pubkey} {sg : List Pubkey} {c c' : Chain} {k : Pubkey}
     (kept : Kept pid x sg c c') (sane : Sane c pid dex) (is : MarketOf c pid dex k) : Stays sg c c' k :=
-  kept.insurance ⟨sane.2.2.2 k (.inl is), is.1, is.2.1, is.2.2.1⟩
+  kept.insurance ⟨sane.2.2.2 k (.inr (.inl is)), is.1, is.2.1, is.2.2.1⟩
 
 theorem of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
     (routed : Attempt.Routes Percolator.Core.program op run)

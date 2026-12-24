@@ -39,8 +39,8 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
    resolved, every unpaid gain gets the same share of what is in the pool. The pool holds what losers and the buffer
    paid in and no winner has got yet, less what repaid the loan. Insurance that was not lent is not shared out.
 
-A PORTFOLIO WITH A MATCHER: 2 and 4 hold for it too. Only its own matcher can trade for it, so 1 is left to that
-matcher.
+A PORTFOLIO WITH A MATCHER: only its own matcher can trade for it, without its owner's signature. So 1a and 2a speak
+of portfolios without a matcher. 2b and 4 hold for every portfolio.
 NOT OURS: whether settings, fees and capital are enough for a real asset, including a price that runs away faster than
 `maxMoveBps` lets the market follow.
 LEAVING: a market's settings never change. Its insurance and buffer keys may take out what is not lent, at any time.
@@ -131,7 +131,8 @@ def NoGainWaits (c : Chain) (p : Pubkey) : Prop := ∀ l ∈ positions c p, 0 < 
   let owed := m.totalPosPnl.toNat - l.posPnl.toNat + (booked c l).toNat
   CanPay { m with totalPosPnl := UInt64.ofNat owed }
 
-/-- **1a.** Covered at the current prices and no gain waiting: a call that I did not sign keeps every live position. -/
+/-- **1a.** I have no matcher, I am covered at the current prices and no gain waits: a call that I did not sign keeps
+    every live position. -/
 def NobodyTakesWhatIsCovered : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
   Call dep dex c metas sg c' → PortfolioOf c dep.progId dex p →
   (portfolioAt c p).owner ∉ sg → (portfolioAt c p).matcherCtx = Pubkey.zero →
@@ -140,7 +141,7 @@ def NobodyTakesWhatIsCovered : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (
     ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
 
 /-! **1a** is proved for every operation of today's table (`nobodyTakesWhatIsCovered` in `Proofs/CoveredRows.lean`);
-the trades and the takeover are not in it yet, what their rows need is in `Proofs/CoveredTrade.lean`. **1b** is proved
+the trades and the takeover are not in it yet, what their rows need is in `Proofs/TradeAttempts.lean`. **1b** is proved
 so far about the accounts of an up to date portfolio and the takeover's rule (`covered_by_gains_up_to_date` in
 `Proofs/CrossMargin.lean`).
 
@@ -151,7 +152,8 @@ trade's page (`MoreNeedsAll`). It comes here with that code. -/
 
 def marketKeys (c : Chain) (p : Pubkey) : List Pubkey := (positions c p).map (·.market)
 
-/-- **2a.** Without my signature, a call that names no market of mine leaves my positions and takes no money. -/
+/-- **2a.** I have no matcher. Without my signature, a call that names no market of mine leaves my positions and takes
+    no money. -/
 def Untouched : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
   Call dep dex c metas sg c' → PortfolioOf c dep.progId dex p →
   (portfolioAt c p).owner ∉ sg → (portfolioAt c p).matcherCtx = Pubkey.zero →

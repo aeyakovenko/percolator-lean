@@ -4,6 +4,7 @@ import Percolator.Core.Proofs.TakeoverAllowed
 import Percolator.Core.Proofs.TakeoverKept
 import Percolator.Core.Proofs.TakeoverSigned
 import Percolator.Core.Proofs.TakeoverTable
+import Percolator.Core.Proofs.Program
 
 /-!
 # The sentences of the takeover, over the compiled program
@@ -153,7 +154,7 @@ structure Does (r : Call) : Prop where
 
 theorem does (r : Call) (happened : r.Happened) : Does r := by
   obtain ⟨ok, sane⟩ := happened
-  have ran_ := r.ran ok
+  have ran_ := r.ran_routed Percolator.Core.routes_takeover ok
   obtain ⟨st, post, same, stack, now, time, calls_, caller, privileges, lens, rent, policy, unlinked, run, done_,
     made⟩ := ran_
   obtain ⟨count, b, out, did, -, after, replied⟩ :=
@@ -227,7 +228,7 @@ theorem does (r : Call) (happened : r.Happened) : Does r := by
     rfl
   -- nothing was emptied
   have rich : ∀ k, MarketOf r.c r.pid r.dex.key k ∨ PortfolioOf r.c r.pid r.dex.key k →
-      (r.c.acctOrEmpty k).lamports ≠ 0 := sane.2.2.2
+      (r.c.acctOrEmpty k).lamports ≠ 0 := fun k h => sane.2.2.2 k (.inr h)
   have kept : ∀ k a, r.committed.accts k = some a → a.lamports = 0 →
       SameAcct (r.committed.acctOrEmpty k) (r.c.acctOrEmpty k) := by
     intro k a get zero
@@ -350,7 +351,7 @@ theorem onlyTheseAccounts : OnlyTheseAccounts := fun r happened => by
   have once := TakeoverDone.once_after d.done sane d.signed
   have all := TakeoverDone.onlyTheseAccounts d.done sane once
   have rich : ∀ k, MarketOf r.c r.pid r.dex.key k ∨ PortfolioOf r.c r.pid r.dex.key k →
-      (r.c.acctOrEmpty k).lamports ≠ 0 := sane.2.2.2
+      (r.c.acctOrEmpty k).lamports ≠ 0 := fun k h => sane.2.2.2 k (.inr h)
   obtain ⟨-, -, -, -, -, -, -, isL, isT, markets, -⟩ := d.accounts
   have only : ∀ (R : Type) (m : TxAccMeta) (read : ByteArray → R),
       MarketOf r.c r.pid r.dex.key m.key ∨ PortfolioOf r.c r.pid r.dex.key m.key →

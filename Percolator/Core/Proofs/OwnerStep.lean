@@ -35,7 +35,7 @@ theorem price_kept (d : Price) (ok : d.ok) : Kept d.pid d.mkt.before.dex d.sg d.
   · exact .same (d.after_of_onlyChanges ok only (by simpa using mine))
 
 theorem price_opStep : SaneOpStep IxOp.updateOracle := by
-  refine saneOpStep_of_handler (routes (by simp [rows] : (IxOp.updateOracle, Impl.NewPrice.priceEntry) ∈ rows)) ?_
+  refine saneOpStep_of_handler Percolator.Core.itself ?_
   intro dep d ok _ _ numbered sane
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_price ok
   have count := (exactly_ok d.fits same ran).1
@@ -50,7 +50,7 @@ theorem price_opStep : SaneOpStep IxOp.updateOracle := by
   exact .inl is.1
 
 theorem newPfl_opStep : SaneOpStep IxOp.initPortfolio := by
-  refine saneOpStep_of_handler (routes (by simp [rows] : (IxOp.initPortfolio, Impl.NewPortfolio.initEntry) ∈ rows)) ?_
+  refine saneOpStep_of_handler Percolator.Core.itself ?_
   intro dep d ok _ _ _ sane
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_init ok
   have count := (exactly_ok d.fits same ran).1
@@ -65,8 +65,7 @@ theorem newPfl_opStep : SaneOpStep IxOp.initPortfolio := by
   exact .inl record.1
 
 theorem windDown_opStep : SaneOpStep IxOp.startWindDown := by
-  refine saneOpStep_of_handler
-    (routes (by simp [rows] : (IxOp.startWindDown, Impl.StartWindDown.windDownEntry) ∈ rows)) ?_
+  refine saneOpStep_of_handler Percolator.Core.itself ?_
   intro dep d ok _ _ numbered sane
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_windDown ok
   have count := (exactly_ok d.fits same ran).1
@@ -81,8 +80,7 @@ theorem windDown_opStep : SaneOpStep IxOp.startWindDown := by
   exact .inl is.1
 
 theorem matcher_opStep : SaneOpStep IxOp.setPortfolioMatcher := by
-  refine saneOpStep_of_handler
-    (routes (by simp [rows] : (IxOp.setPortfolioMatcher, Impl.SetMatcher.setMatcherEntry) ∈ rows)) ?_
+  refine saneOpStep_of_handler Percolator.Core.itself ?_
   intro dep d ok _ _ numbered sane
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
   have count := (exactly_ok d.fits same ran).1
@@ -97,8 +95,7 @@ theorem matcher_opStep : SaneOpStep IxOp.setPortfolioMatcher := by
   exact .inl is.1
 
 theorem closePortfolio_opStep : SaneOpStep IxOp.closeAccount := by
-  refine saneOpStep_of_handler
-    (routes (by simp [rows] : (IxOp.closeAccount, Impl.ClosePortfolio.closePortfolioEntry) ∈ rows)) ?_
+  refine saneOpStep_of_handler Percolator.Core.itself ?_
   intro dep d ok _ _ numbered sane
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
   have count := (exactly_ok d.fits same ran).1
@@ -111,8 +108,7 @@ theorem closePortfolio_opStep : SaneOpStep IxOp.closeAccount := by
 
 /-- Closing a market needs `Sane` before it: a resolved market has lent nothing. -/
 theorem closeMarket_opStep : SaneOpStep IxOp.closeMarket := by
-  refine saneOpStep_of_handler
-    (routes (by simp [rows] : (IxOp.closeMarket, Impl.CloseMarket.closeMarketEntry) ∈ rows)) ?_
+  refine saneOpStep_of_handler Percolator.Core.itself ?_
   intro dep d ok _ _ numbered sane
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_market ok
   have count := (exactly_ok d.fits same ran).1

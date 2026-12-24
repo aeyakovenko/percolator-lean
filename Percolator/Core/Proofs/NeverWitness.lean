@@ -76,22 +76,18 @@ theorem onlyItSigns_holds (vault : Pubkey) (atSeeds : AtCanonical (vaultSeeds ex
     · exact apart.1 same.symm
     · exact apart.2.1 same.symm
   let dep : Deployment := .anyone d.pid Percolator.Core.program (· = vault) (· = vault)
-  have routed : Attempt.Routes Percolator.Core.program IxOp.initDex initDexEntry :=
-    routes (by simp [rows] : (IxOp.initDex, initDexEntry) ∈ rows)
   have dexKey : d.dex.key = exampleDex := by
     change (d.metas[0]'_).key = exampleDex
     simp only [metasAre]
     rfl
   obtain ⟨post, done⟩ := ok
-  have done' : Percolator.Core.program ACC_MEM_LO d.start = .ok () post := by
-    exact (routed _ _ _ _ _ d.start d.fits rfl d.opcode.1 d.opcode.2).trans done
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
     rw [done]
   have create : EntryStep dep InitDex.chain (.ours d.metas d.sg d.ix post.cpiCalls) d.committed := by
     rw [committed, ← chainIs]
     refine .ours (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy ?_ d.fits d.unlinked
-      done' rfl
+      done rfl
     intro k signs
     exact .inl ⟨trivial, notSigner k (signersAre ▸ signs)⟩
   obtain ⟨-, record, bump, -, data⟩ := dexAsAsked d ⟨post, done⟩

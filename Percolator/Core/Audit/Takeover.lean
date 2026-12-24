@@ -1,7 +1,6 @@
-import Percolator.Core.Impl.TakeoverProgramPointers
 import Percolator.Core.Audit.TakeoverWords
 import LeanSVM.Verify.PromiseSyntax
-import LeanSVM.Verify.TransactionHandlerTransfer
+import Percolator.Core.Program
 /-! # Takeover (Op 15)
 Whoever finds a position whose lock is not full may take over a part of it, or all of it, at the last price, and gets a
 fee out of that lock. A takeover settles nothing: both portfolios are up to date before, so the two refreshes and the
@@ -24,7 +23,7 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.TradeText (onSide openIn position)
 
 accounts Accounts := dex, loser, taker, owner
-svm_call Call accounts Accounts entry TakeoverProgram.entry opcode 15
+svm_call Call accounts Accounts entry Percolator.Core.program opcode IxOp.takeover
   records dex : Rec.Dex, loser : Rec.Portfolio, taker : Rec.Portfolio passed markets : Rec.Market
 
 namespace Call
@@ -100,8 +99,7 @@ def OnlyIf : Prop := ∀ r : Call, r.Happened → r.Allowed
     size and whatever its owner does. The number of positions in the market has 64 bits: it never gets near 2^63,
     because each one needs an account that somebody pays for. -/
 def Works : Prop := ∀ (r : Call) (vault : Pubkey), Sane r.c r.pid r.dex.key → VaultCovers r.c r.pid r.dex.key vault →
-  r.Distinct → r.Allowed → r.TakerIsReady → r.hit.m.activeLegs.toNat < 2 ^ 63 →
-  LocalTxSetup r.c r.metas r.sg r.ix r.pid → r.ok
+  r.Distinct → r.Allowed → r.TakerIsReady → r.hit.m.activeLegs.toNat < 2 ^ 63 → r.ok
 
 /-! ## What it does to the one who is taken over -/
 
@@ -192,5 +190,16 @@ def OnlyTheseAccounts : Prop := ∀ r : Call, r.Happened →
   OnlySums r.loser.before r.loser.after ∧ OnlySums r.taker.before r.taker.after ∧ Sane r.after r.pid r.dex.key ∧
   ∀ dex vault, vault ∉ [r.hit.market, r.loser.key, r.taker.key] →
     MoneyBooked r.pid dex vault [r.hit.market, r.loser.key, r.taker.key] r.c r.after
+
+def Promises : Prop := OnlyIf ∧ Works ∧ TakesWhatIsNeeded ∧ EveryPieceHelps ∧ NoTinyPieces ∧ TheFee ∧
+  PiecesCostNoMore ∧ OnlyThisPositionMoves ∧ MarketStays ∧ OthersKeepTheirs ∧ TakerCanCarryIt ∧ OnlyTheseAccounts
+
+/-- The sentences are about something: a piece, with a fee, that leaves a full lock; a whole position; and a takeover
+    that only the rule of three fifths allows. -/
+def PromisesNV : Prop :=
+  (∃ r : Call, r.Happened ∧ r.hit.x'.side ≠ SIDE_FLAT ∧ r.hit.x'.lockedMm = r.hit.x'.cachedMm ∧
+    cash r.taker.before < cash r.taker.after) ∧
+  (∃ r : Call, r.Happened ∧ r.hit.x'.side = SIDE_FLAT) ∧
+  ∃ r : Call, r.Happened ∧ r.loser.before.totalMm.toNat ≤ cash r.loser.before + r.hit.gains r.loser.key
 
 end Percolator.Core.Audit.TakeoverText

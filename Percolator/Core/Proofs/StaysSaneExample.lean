@@ -134,7 +134,8 @@ theorem sane (t : UInt8) (t12 : t = 12 ∨ t = 11) : Sane (chain t) (key 1) (key
       fun _ => l5, small.1, small.2⟩
   · obtain rfl := only_market t12 hk
     exact limits
-  · rcases hk with hk | hk
+  · rcases hk with ⟨-, hk⟩ | hk | hk
+    · exact rich_of (n := 79) hk.2.1
     · exact rich_of (n := 423) hk.2.1
     · exact rich_of (n := 903) hk.2.1
 

@@ -39,7 +39,7 @@ theorem empty_side_opens (s : Side) (adds : UInt64) (none : s.contracts = 0) (em
   exact ⟨adds, rfl, 0, rfl, adds, zero, adds, zero, (), decide_eq_true fits, rfl⟩
 
 /-- **Each clearing takes its units off the dead side, and the last one empties it.** -/
-theorem clearing_the_dead_side (r : Clear) (l : Rec.Leg) (kept : OthersKeepTheirs r l)
+theorem clearing_the_dead_side (r : Call) (l : Rec.Leg) (kept : OthersKeepTheirs r l)
     (active : r.m.status = STATUS_ACTIVE) :
     let long := l.side = SIDE_LONG
     let units (m : Rec.Market) := if long then m.rawBasisLong else m.rawBasisShort

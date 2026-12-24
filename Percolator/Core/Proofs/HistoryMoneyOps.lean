@@ -60,7 +60,7 @@ private theorem one (k : Pubkey) : [k].Nodup := List.nodup_cons.mpr ⟨List.not_
 /-! ### The operations -/
 
 theorem price : OpMoney IxOp.updateOracle := by
-  refine opMoney_of_handler (routes (by simp [rows] : (IxOp.updateOracle, Impl.NewPrice.priceEntry) ∈ rows)) ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered _ _ _ step
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_price ok
   have count := (exactly_ok d.fits same ran).1
@@ -74,8 +74,7 @@ theorem price : OpMoney IxOp.updateOracle := by
   exact record_of was.2.2.1 is.2.2.1 is.1 sizes.1 sizes.2.2.1
 
 theorem windDown : OpMoney IxOp.startWindDown := by
-  refine opMoney_of_handler
-    (routes (by simp [rows] : (IxOp.startWindDown, Impl.StartWindDown.windDownEntry) ∈ rows)) ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered _ _ _ step
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_windDown ok
   have count := (exactly_ok d.fits same ran).1
@@ -89,7 +88,7 @@ theorem windDown : OpMoney IxOp.startWindDown := by
   exact record_of was.2.2.1 is.2.2.1 is.1 sizes.1 sizes.2.2.1
 
 theorem initPortfolio : OpMoney IxOp.initPortfolio := by
-  refine opMoney_of_handler (routes (by simp [rows] : (IxOp.initPortfolio, Impl.NewPortfolio.initEntry) ∈ rows)) ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered _ _ _ step
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_init ok
   have count := (exactly_ok d.fits same ran).1
@@ -104,7 +103,7 @@ theorem initPortfolio : OpMoney IxOp.initPortfolio := by
   exact record_of old record.2.2.1 record.1 sizes.2.1 sizes.2.2.2
 
 theorem resolve : OpMoney IxOp.resolveMarket := by
-  refine opMoney_of_handler (routes (by simp [rows] : (IxOp.resolveMarket, Impl.Resolve.resolveEntry) ∈ rows)) ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered _ _ _ step
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ :=
     d.ran_routed routes_resolve ok
@@ -119,8 +118,7 @@ theorem resolve : OpMoney IxOp.resolveMarket := by
   exact record_of was.2.2.1 is.2.2.1 is.1 sizes.1 sizes.2.2.1
 
 theorem createMarket : OpMoney IxOp.createMarket := by
-  refine opMoney_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows] :
-    (IxOp.createMarket, Impl.CreateMarket.createEntry) ∈ Percolator.Core.rows)) ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered _ _ _ step
   let call : Audit.CreateMarket.Call :=
     { d with enough := Nat.le_of_eq (Proofs.CreateMarket.exactlyFour d ok).symm }
@@ -146,7 +144,7 @@ theorem createMarket : OpMoney IxOp.createMarket := by
       (sameVault_refl (call.after_of_onlyChanges done only out))
 
 theorem claimResolved : OpMoney IxOp.claimResolved := by
-  refine opMoney_of_handler (routes (by simp [rows] : (IxOp.claimResolved, Impl.Claim.claimEntry) ∈ rows)) ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered _ _ _ step
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_claim ok
   have count : d.metas.length = 2 := (exactly_ok d.fits same ran).1
@@ -206,8 +204,7 @@ theorem claimResolved : OpMoney IxOp.claimResolved := by
   · exact Nat.le_of_eq (owedBy_same (call.after_of_onlyChanges done only apart))
 
 theorem setPortfolioMatcher : OpMoney IxOp.setPortfolioMatcher := by
-  refine opMoney_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows] :
-    (IxOp.setPortfolioMatcher, Impl.SetMatcher.setMatcherEntry) ∈ Percolator.Core.rows)) ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered _ _ _ step
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
   have count := (exactly_ok d.fits same ran).1
@@ -283,8 +280,7 @@ theorem close_step {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {dep : 
   · exact sameVault_refl (d.after_of_onlyChanges ok only (by simp [out, isDest]))
 
 theorem closeAccount : OpMoney IxOp.closeAccount := by
-  refine opMoney_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows] :
-    (IxOp.closeAccount, Impl.ClosePortfolio.closePortfolioEntry) ∈ Percolator.Core.rows)) ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered _ _ _ step
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
   have count := (exactly_ok d.fits same ran).1
@@ -296,8 +292,7 @@ theorem closeAccount : OpMoney IxOp.closeAccount := by
     (was.2.2.1 ▸ sizes.2.1) closed.2.1 (fun x vault apart => portfolio_money call done x vault apart)
 
 theorem closeMarket : OpMoney IxOp.closeMarket := by
-  refine opMoney_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows] :
-    (IxOp.closeMarket, Impl.CloseMarket.closeMarketEntry) ∈ Percolator.Core.rows)) ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered _ _ _ step
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_market ok
   have count := (exactly_ok d.fits same ran).1
