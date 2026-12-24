@@ -474,3 +474,12 @@ import Percolator.Core.Proofs.StoryClose
 import Percolator.Core.Proofs.StoryCrossMargin
 import Percolator.Core.Proofs.StoryMatcher
 import Percolator.Core.Proofs.StoryUse
+import Percolator.Proofs.ChecksInsideCore
+import Percolator.Proofs.ChecksInsidePropAmm
+import Percolator.Proofs.ChecksInsideLimitBook
+import Percolator.Proofs.ChecksInsideInsurance
+import Percolator.Proofs.ChecksInsideReward
+import Percolator.Proofs.ChecksInsideGovernance
+import Percolator.Proofs.ChecksInsideIncentives
+import Percolator.Proofs.ChecksInsideOracleAdapter
+import Percolator.Proofs.ChecksInsideEwmaOracle

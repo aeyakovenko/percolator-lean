@@ -17,6 +17,9 @@ is proofs, which a reader does not have to read.
 | Oracle adapter | [Adapter](Percolator/Oracle/Impl/Adapter.lean) | [Init](Percolator/Oracles/Audit/AdapterInit.lean), [Record](Percolator/Oracles/Audit/AdapterRecordProgram.lean), [Crank](Percolator/Oracles/Audit/AdapterCrankProgram.lean), [History](Percolator/Oracles/Audit/AdapterHistory.lean) |
 | EWMA oracle | [EwmaOracle](Percolator/EwmaOracle.lean) | [all of them](Percolator/Oracles/Audit/EwmaOracle.lean) |
 
+For all of them but the two test programs: no instruction's checks read past the end of an account
+([ChecksInside](Percolator/Audit/ChecksInside.lean)).
+
 A matcher is a program that a portfolio's owner may name. `TestMatcher` and `noop` are for tests and promise nothing.
 
 ## 2. What Core promises
@@ -91,11 +94,10 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
 
 ## 5. What is not covered
 
-* **Reading past the end of data.** In the model such a read gives 0; on Solana it fails
-  ([lean-svm#136](https://github.com/aeyakovenko/lean-svm/issues/136)). A proof can then say something about a program
-  that the real program does not do. No program that is to be deployed has a certificate of its read bounds
-  (SIMD-0460). The test program `TestMatcher` has one, a first proof that the way works: it assumes a call with at
-  least one account and with no account passed twice.
+* **Reading past the end of data** (the model gives 0, Solana fails). Proved: no instruction's checks do
+  ([ChecksInside](Percolator/Audit/ChecksInside.lean)). Not: address checks, loops after the checks, matcher quotes,
+  calls, compiled code ([lean-svm#136](https://github.com/aeyakovenko/lean-svm/issues/136)); `TestMatcher` alone has a
+  compiled certificate, for a call with at least one account and none passed twice.
 * **Frozen token accounts.** The promises that money arrives assume that nobody freezes a token account. A mint with a
   freeze authority, as USDC has, can. A DEX says at setup whether it takes such a mint
   ([`allowFreeze`](Percolator/Core/Audit/InitDex.lean)).
