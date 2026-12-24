@@ -6,6 +6,7 @@ The old `Ledger` statements, from the history pages. Compiled on core-386-wwalk-
 
 PflMarginHeaderLedger: weaker: `sums_reached`; lost: said of chains reached from a chain without records of the
   program, not of every chain with the old invariant
+  accepted (team-lead): histories instead of any state, as everywhere
 CoreBucketVaultLedger: weaker: `vault_reached`, `vault_falls`; lost: no five sums in the DEX record; the list of the
   instructions that pay out is replaced by "tokens leave only to who signs"; only while no outsider signs for the vault
 -/
