@@ -117,3 +117,4 @@ wrip-421
 wwords-onlyitsigns
 w272-cash-floor
 wmain-once
+wdead-read-bounds
