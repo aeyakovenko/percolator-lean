@@ -1,0 +1,2 @@
+2026-12-24 b78b21f9 false red: foreign test program in the shared cargo folder; its own 138 stories pass, check-kernel not run
+2026-12-24 d808ab39 known red: old hash of percolator.so, fixed by 71b57d51; stopped

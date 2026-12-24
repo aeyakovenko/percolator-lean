@@ -4,6 +4,8 @@ W=/tmp/claude-1000/s/816187769121/scratchpad/wfull; cd $1 || exit 2
 [ -z "$(git status --porcelain -uno)" ] || { echo dirty; exit 2; }
 while pgrep -f wfull-scripts/build_lsvm.sh >/dev/null; do sleep 10; done
 c=$(git rev-parse --short=8 HEAD); export LEAN_NUM_THREADS=${JOBS:-12} CERTIFY_JOBS=4 CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=4
+# a target folder that nobody else names: cargo runs a foreign test binary as fresh if another tree built into it
+export CARGO_TARGET_DIR=$W/cargo-rounds; find svm-runner/src -name '*.rs' -exec touch {} +
 mods=$(git ls-files 'Percolator/*.lean' Percolator.lean | sed 's/\.lean$//; s#/#.#g'); s=$(date +%s)
 echo "started $c $(date +%T) modules $(echo "$mods" | wc -l)"
 nice -n 19 lake build $mods >$W/fm-$c.log 2>&1; a=$?; echo "modules exit $a $(( $(date +%s)-s ))s"; grep -E '^✖|^error' $W/fm-$c.log | cut -c1-250 | sort -u | head -40; s=$(date +%s)
