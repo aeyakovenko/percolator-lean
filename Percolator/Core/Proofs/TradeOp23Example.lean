@@ -18,7 +18,7 @@ open LeanSVM.Verify.Query LeanSVM.Verify.OfferCall LeanSVM.Verify.VerifiedHandle
 open Percolator.Core.Impl.TradeWithMatcher (call)
 open Percolator.Core.Audit.TradeText
 open Percolator.Core.Audit.TradeOp11.Example (key mem_of_lookup)
-open LeanSVM.Verify.OfferCall.OfferCall
+open LeanSVM.Verify.OfferCall.OfferCall Percolator.Core.Proofs.KernelRecords
 
 /-! ### What is always true holds -/
 
@@ -65,27 +65,25 @@ theorem sums : ∀ k ∈ marketKeys,
     heldIn chain [key 50, key 51] k (·.posPnl.toNat) ≤ (marketAt chain k).totalPosPnl.toNat ∧
     heldIn chain [key 50, key 51] k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤
       (marketAt chain k).activeLegs.toNat := by
-  decide +kernel
+  kernel_facts
 
 theorem totals : ∀ p ∈ [key 50, key 51], SumsExact (chain.acctOrEmpty p).data := by
-  unfold SumsExact
-  decide +kernel
+  kernel_facts
 
 theorem free : ∀ p ∈ [key 50, key 51], ∀ j < 8, (positionIn (chain.acctOrEmpty p).data j).active = 0 →
-    positionIn (chain.acctOrEmpty p).data j = noPosition := by decide +kernel
+    positionIn (chain.acctOrEmpty p).data j = noPosition := by kernel_facts
 
-theorem once : ∀ p ∈ [key 50, key 51], ((positions chain p).map (·.marketId)).Nodup := by decide +kernel
+theorem once : ∀ p ∈ [key 50, key 51], ((positions chain p).map (·.marketId)).Nodup := by kernel_facts
 
 theorem real : ∀ p ∈ [key 50, key 51], ∀ l ∈ positions chain p,
     MarketOf chain (key 1) (key 10) l.market ∧ l.marketId = (marketAt chain l.market).marketId ∧
     (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧ (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧
     (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
     (l.side ≠ SIDE_FLAT → (marketAt chain l.market).status ≠ STATUS_RESOLVED) ∧
-    l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by decide +kernel
+    l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by kernel_facts
 
 theorem limits : ∀ k ∈ marketKeys, Limits (marketAt chain k) := by
-  unfold Limits
-  decide +kernel
+  kernel_facts [Limits]
 
 theorem sane : Sane chain (key 1) (key 10) := by
   refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => limits k (isMarket hk), fun k hk => ?_⟩
@@ -266,11 +264,13 @@ theorem fills_are : trade.fills = fills := by
   rw [holds]
   rfl
 
-theorem closes : (∃ f ∈ fills, 0 < f.bothClose chain) ∧ ∃ f ∈ fills, 0 < f.bothOpen chain := by decide +kernel
+theorem closes : (∃ f ∈ fills, 0 < f.bothClose chain) ∧ ∃ f ∈ fills, 0 < f.bothOpen chain := by
+  kernel_facts [Fill.bothClose, Fill.bothOpen, Fill.handedOver, position, legsIn]
 
 theorem onlyReduces : ∃ o ∈ trade.orders, o.flag1 := by decide +kernel
 
-theorem opens : ∃ f ∈ fills, 0 < f.adds chain (key 50) := by decide +kernel
+theorem opens : ∃ f ∈ fills, 0 < f.adds chain (key 50) := by
+  kernel_facts [Fill.adds, Fill.bothClose, Fill.bothOpen, Fill.handedOver, position, legsIn]
 
 theorem promisesNV : PromisesNV :=
   ⟨⟨trade, happened, fills_are.symm ▸ closes⟩, ⟨trade, happened, onlyReduces⟩,

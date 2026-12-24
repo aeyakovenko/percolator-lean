@@ -14,7 +14,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Per
 open LeanSVM.Verify.Query LeanSVM.Verify.OfferCall LeanSVM.Verify.VerifiedHandler
 open Percolator.Core.Impl.Trade (call)
 open Percolator.Core.Audit.TradeText
-open LeanSVM.Verify.OfferCall.OfferCall Percolator.Core.Proofs.KernelPut
+open LeanSVM.Verify.OfferCall.OfferCall Percolator.Core.Proofs.KernelRecords
 
 /-! ### What is always true holds -/
 
@@ -33,7 +33,7 @@ theorem isMarket {k : Pubkey} (h : MarketOf chain (key 1) (key 10) k) : k ∈ [k
   have all := ours h.1
   simp only [List.mem_cons, List.not_mem_nil, or_false] at all
   rcases all with rfl | rfl | rfl | rfl | rfl | rfl
-  iterate 3 exact absurd h (by decide +kernel)
+  iterate 3 exact absurd h (by kernel_facts)
   all_goals decide
 
 theorem isPortfolio {k : Pubkey} (h : PortfolioOf chain (key 1) (key 10) k) : k = key 20 ∨ k = key 21 := by
@@ -42,7 +42,7 @@ theorem isPortfolio {k : Pubkey} (h : PortfolioOf chain (key 1) (key 10) k) : k 
   rcases all with rfl | rfl | rfl | rfl | rfl | rfl
   case inr.inl => exact .inl rfl
   case inr.inr.inl => exact .inr rfl
-  all_goals exact absurd h (by decide +kernel)
+  all_goals exact absurd h (by kernel_facts)
 
 theorem both {k : Pubkey} (_mkt : k ∈ [key 11, key 12, key 13]) (f : Rec.Leg → Nat)
     {bound : Nat} (all : heldIn chain [key 20, key 21] k f ≤ bound) (ps : List Pubkey) (once : ps.Nodup)
@@ -76,27 +76,25 @@ theorem sums : ∀ k ∈ [key 11, key 12, key 13], let m := marketAt chain k
     heldIn chain [key 20, key 21] k (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
     heldIn chain [key 20, key 21] k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
     heldIn chain [key 20, key 21] k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
-  decide +kernel
+  kernel_facts
 
 theorem totals : ∀ p ∈ [key 20, key 21], SumsExact (chain.acctOrEmpty p).data := by
-  unfold SumsExact
-  decide +kernel
+  kernel_facts
 
 theorem free : ∀ p ∈ [key 20, key 21], ∀ j < 8, (positionIn (chain.acctOrEmpty p).data j).active = 0 →
-    positionIn (chain.acctOrEmpty p).data j = noPosition := by decide +kernel
+    positionIn (chain.acctOrEmpty p).data j = noPosition := by kernel_facts
 
-theorem once : ∀ p ∈ [key 20, key 21], ((positions chain p).map (·.marketId)).Nodup := by decide +kernel
+theorem once : ∀ p ∈ [key 20, key 21], ((positions chain p).map (·.marketId)).Nodup := by kernel_facts
 
 theorem real : ∀ p ∈ [key 20, key 21], ∀ l ∈ positions chain p,
     MarketOf chain (key 1) (key 10) l.market ∧ l.marketId = (marketAt chain l.market).marketId ∧
     (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧ (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧
     (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
     (l.side ≠ SIDE_FLAT → (marketAt chain l.market).status ≠ STATUS_RESOLVED) ∧
-    l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by decide +kernel
+    l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by kernel_facts
 
 theorem limits : ∀ k ∈ [key 11, key 12, key 13], Limits (marketAt chain k) := by
-  unfold Limits
-  decide +kernel
+  kernel_facts [Limits]
 
 theorem sane : Sane chain (key 1) (key 10) := by
   refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => ?_, fun k hk => ?_⟩
@@ -241,13 +239,14 @@ theorem parts : ∀ part ∈ [Fill.bothOpen, Fill.bothClose, Fill.handedOver], �
   intro part hp
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
   rcases hp with rfl | rfl | rfl
-  all_goals decide +kernel
+  all_goals kernel_facts [Fill.bothClose, Fill.bothOpen, Fill.handedOver, Fill.mark, Fill.m, position, legsIn]
 
 theorem onlyReduces : ∃ f ∈ trade.fills, f.buyerOnlyReduces := by decide +kernel
 
 theorem twoMarkets : 2 ≤ trade.fills.length := by decide +kernel
 
-theorem opens : ∃ f ∈ trade.fills, 0 < f.adds trade.c trade.buyer.key := by decide +kernel
+theorem opens : ∃ f ∈ trade.fills, 0 < f.adds trade.c trade.buyer.key := by
+  kernel_facts [Fill.adds, Fill.bothClose, Fill.bothOpen, Fill.handedOver, position, legsIn]
 
 theorem _root_.Percolator.Core.Audit.TradeOp11.promisesNV : PromisesNV :=
   ⟨fun part hp => ⟨trade, happened, parts part hp⟩, ⟨trade, happened, onlyReduces⟩,

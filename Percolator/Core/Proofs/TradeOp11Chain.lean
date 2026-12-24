@@ -1,7 +1,7 @@
 import Percolator.Core.Audit.TradeOp11
 import LeanSVM.Verify.WitnessAuto
 import Percolator.Core.Proofs.TradeRunsOk
-import Percolator.Core.Proofs.KernelPut
+import Percolator.Core.Proofs.KernelRecords
 
 /-!
 # Op 11: the chain of the example, and the calculation on it
@@ -73,7 +73,7 @@ def signers : List Pubkey := [key 30, key 31]
 open LeanSVM.Verify.Query LeanSVM.Verify.OfferCall LeanSVM.Verify.VerifiedHandler
 open Percolator.Core.Impl.Trade (call)
 open Percolator.Core.Audit.TradeText (cash)
-open LeanSVM.Verify.OfferCall.OfferCall Percolator.Core.Proofs.KernelPut
+open LeanSVM.Verify.OfferCall.OfferCall Percolator.Core.Proofs.KernelRead Percolator.Core.Proofs.KernelRecords
 
 def trade : Call where
   c := chain
@@ -93,11 +93,27 @@ def trade : Call where
 def inputs : Inputs (Fin 5) :=
   trailingInputs chain metas signers data (key 1) (prefixIndex 5 (by decide : 5 ≤ metas.length)) 5
 
+/-- The first pass, with reads that the kernel can run. -/
+def beforeFast : { f : Inputs (Fin 5) → UInt64 →
+    Except UInt64 (OfferCall.Asked Impl.TradeRecords.Read Impl.TradeRecords.St) //
+    ∀ x slot, OfferCall.before call x slot = f x slot } := by
+  refine ⟨?f, fun x slot => ?is⟩
+  case is =>
+    kernel_call [call, Impl.Trade.reads, Impl.TradeRecords.marketAsk, Impl.TradeRecords.position, Impl.Trade.order]
+
+/-- The second pass, likewise. -/
+def afterFast : { f : Inputs (Fin 5) → Inputs (Fin 5) → OfferCall.Asked Impl.TradeRecords.Read Impl.TradeRecords.St →
+    Except UInt64 (List (Pubkey × ByteArray)) // ∀ x y b, OfferCall.after call x y b () = f x y b } := by
+  refine ⟨?f, fun x y b => ?is⟩
+  case is =>
+    kernel_call [call, Impl.Trade.reads, Impl.Trade.perAnswer, Impl.TradeRecords.atEnd, Impl.TradeRecords.topUp,
+      Impl.TradeRecords.market, Impl.TradeRecords.position, Impl.Trade.order]
+
 /-- The new data of the written accounts, computed. -/
 def written : Option (List (Pubkey × ByteArray)) :=
-  match OfferCall.before call inputs chain.slot with
+  match beforeFast.1 inputs chain.slot with
   | .error _ => none
-  | .ok b => (OfferCall.after call inputs inputs b ()).toOption
+  | .ok b => (afterFast.1 inputs inputs b).toOption
 
 def accounts : List ChainAcct :=
   [dex, buyer, seller, market 11 1 1000000 1000000 2 0 0, market 12 2 1000000 1000000 2 0 0,
@@ -108,15 +124,9 @@ def afterOf (o : List (Pubkey × ByteArray)) : Chain :=
   WitnessAuto.mkChain 1 (accounts.map fun a => { a with data := (o.lookup a.key).getD a.data })
 
 def good (o : List (Pubkey × ByteArray)) : Bool :=
-  decide (o.map Prod.fst = [key 11, key 12, key 20, key 21] ∧
-    cash (afterOf o) (key 20) < TradeText.initialMargins (afterOf o) (key 20))
+  o.map Prod.fst = [key 11, key 12, key 20, key 21] && shortFast.1 (afterOf o) (key 20)
 
-theorem checkedB : written.any good = true := by
-  unfold written
-  delta OfferCall.OfferCall.after OfferCall.OfferCall.stepOne OfferCall.OfferCall.place
-    OfferCall.OfferCall.topBoth OfferCall.OfferCall.topOne
-  simp only [put_fast]
-  decide +kernel
+theorem checkedB : written.any good = true := by decide +kernel
 
 /-- The call succeeds as a calculation, writes these four accounts, and leaves the buyer short of initial margin. -/
 theorem checked : ∃ o b, OfferCall.before call inputs chain.slot = .ok b ∧
@@ -132,13 +142,14 @@ theorem checked : ∃ o b, OfferCall.before call inputs chain.slot = .ok b ∧
       have := checkedB
       rw [e] at this
       exact ⟨o, rfl, this⟩
-  have is := of_decide_eq_true is
+  obtain ⟨keys, less⟩ := Bool.and_eq_true_iff.mp is
+  have is := And.intro (of_decide_eq_true keys) (of_decide_eq_true ((shortFast.2 ..).trans less))
   unfold written at some
-  cases first : OfferCall.before call inputs chain.slot with
+  cases first : beforeFast.1 inputs chain.slot with
   | error _ => rw [first] at some; cases some
   | ok b =>
     rw [first] at some
-    cases last : OfferCall.after call inputs inputs b () with
+    cases last : afterFast.1 inputs inputs b with
     | error _ =>
       dsimp only at some
       rw [last] at some
@@ -147,7 +158,7 @@ theorem checked : ∃ o b, OfferCall.before call inputs chain.slot = .ok b ∧
       dsimp only at some
       rw [last] at some
       cases some
-      exact ⟨o, b, rfl, last, is⟩
+      exact ⟨o, b, (beforeFast.2 ..).trans first, (afterFast.2 ..).trans last, is⟩
 
 theorem ok : trade.ok := by
   obtain ⟨o, b, before, after, -⟩ := checked

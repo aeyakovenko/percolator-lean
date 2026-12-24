@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.TradeOp11Chain
 import Percolator.Core.Proofs.TradeWithMatcherRunsOk
+import Percolator.Core.Proofs.KernelRecords
 import LeanSVM.Verify.CalleeWrites
 
 /-!
@@ -176,7 +177,7 @@ theorem accepts (bytes : List UInt8) : Accepts (calleeModel (key 40) answer) (ke
 open LeanSVM.Verify.Query LeanSVM.Verify.OfferCall LeanSVM.Verify.VerifiedHandler
 open Percolator.Core.Impl.TradeWithMatcher (call)
 open Percolator.Core.Audit.TradeText (cash)
-open LeanSVM.Verify.OfferCall.OfferCall Percolator.Core.Proofs.KernelPut
+open LeanSVM.Verify.OfferCall.OfferCall Percolator.Core.Proofs.KernelRead Percolator.Core.Proofs.KernelRecords
 
 def trade : Call where
   c := chain
@@ -197,20 +198,27 @@ def trade : Call where
 def reading (c : Chain) : Inputs (Fin 7) :=
   trailingInputs c metas signers data (key 1) (prefixIndex 7 (by decide : 7 ≤ metas.length)) 7
 
-/-- The second pass, with the writes in the form that the kernel can run. Found for any inputs, so that nothing is
-computed on the way. -/
+/-- The first pass, with reads that the kernel can run. -/
+def beforeFast : { f : Inputs (Fin 7) → UInt64 →
+    Except UInt64 (OfferCall.Asked Impl.TradeRecords.Read Impl.TradeRecords.St) //
+    ∀ x slot, OfferCall.before call x slot = f x slot } := by
+  refine ⟨?f, fun x slot => ?is⟩
+  case is =>
+    kernel_call [call, Impl.TradeWithMatcher.reads, Impl.TradeRecords.marketAsk, Impl.TradeRecords.position,
+      Impl.TradeWithMatcher.order]
+
+/-- The second pass, likewise. -/
 def afterFast : { f : Inputs (Fin 7) → Inputs (Fin 7) → OfferCall.Asked Impl.TradeRecords.Read Impl.TradeRecords.St →
     Except UInt64 (List (Pubkey × ByteArray)) // ∀ x y b, OfferCall.after call x y b () = f x y b } := by
   refine ⟨?f, fun x y b => ?is⟩
   case is =>
-    delta OfferCall.OfferCall.after OfferCall.OfferCall.stepOne OfferCall.OfferCall.place
-      OfferCall.OfferCall.topBoth OfferCall.OfferCall.topOne
-    simp only [put_fast]
-    exact rfl
+    kernel_call [call, Impl.TradeWithMatcher.reads, Impl.TradeWithMatcher.asks, Impl.TradeWithMatcher.perAnswer,
+      Impl.TradeRecords.atEnd, Impl.TradeRecords.topUp, Impl.TradeRecords.market, Impl.TradeRecords.position,
+      Impl.TradeWithMatcher.order]
 
 /-- The new data of the written accounts, computed. -/
 def written : Option (List (Pubkey × ByteArray)) :=
-  match OfferCall.before call (reading chain) chain.slot with
+  match beforeFast.1 (reading chain) chain.slot with
   | .error _ => none
   | .ok b => if b.read.seq = 6 then (afterFast.1 (reading chain) (reading answered) b).toOption else none
 
@@ -219,8 +227,7 @@ def afterOf (o : List (Pubkey × ByteArray)) : Chain :=
   WitnessAuto.mkChain 1 ((accountsWith quotes).map fun a => { a with data := (o.lookup a.key).getD a.data })
 
 def good (o : List (Pubkey × ByteArray)) : Bool :=
-  decide (o.map Prod.fst = [key 11, key 12, key 50, key 51] ∧
-    cash (afterOf o) (key 50) < TradeText.initialMargins (afterOf o) (key 50))
+  o.map Prod.fst = [key 11, key 12, key 50, key 51] && shortFast.1 (afterOf o) (key 50)
 
 theorem checkedB : written.any good = true := by decide +kernel
 
@@ -239,9 +246,10 @@ theorem checked : ∃ o b, OfferCall.before call (reading chain) chain.slot = .o
       have := checkedB
       rw [e] at this
       exact ⟨o, rfl, this⟩
-  have is := of_decide_eq_true is
+  obtain ⟨keys, less⟩ := Bool.and_eq_true_iff.mp is
+  have is := And.intro (of_decide_eq_true keys) (of_decide_eq_true ((shortFast.2 ..).trans less))
   unfold written at some
-  cases first : OfferCall.before call (reading chain) chain.slot with
+  cases first : beforeFast.1 (reading chain) chain.slot with
   | error _ => rw [first] at some; cases some
   | ok b =>
     rw [first] at some
@@ -255,7 +263,7 @@ theorem checked : ∃ o b, OfferCall.before call (reading chain) chain.slot = .o
       | ok out =>
         rw [last] at some
         cases some
-        exact ⟨o, b, rfl, number, (afterFast.2 ..).trans last, is⟩
+        exact ⟨o, b, (beforeFast.2 ..).trans first, number, (afterFast.2 ..).trans last, is⟩
     · cases some
 
 /-- Of the chain after the call the calculation reads only the data of the matcher's account. -/
