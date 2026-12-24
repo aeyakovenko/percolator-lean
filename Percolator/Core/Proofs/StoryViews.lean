@@ -102,27 +102,27 @@ theorem market_of (w : World) : marketAt (chain w) market = Rec.Market.readBytes
 /-- One market is read in the list of its account. -/
 macro "market_seen" : tactic => `(tactic| (
   rw [market_of]
-  simp only [traded, later, moved, annFresh, bobFresh, taken, helped, annOut, risen, marketOf]
+  simp only [traded, later, moved, annFresh, bobFresh, taken, helped, annOut, risen, marketOf, marketWith, poolWords]
   rw [market_read]
   decide +kernel))
 
 theorem traded_market : marketAt (chain traded) market =
-    live 1000000 1001 4611686028427387904 4611686008427387904 2 400000000 0 := by market_seen
+    live 1000000 1001 4611686028427387904 4611686008427387904 2 1600000000 0 := by market_seen
 theorem moved_market : marketAt (chain moved) market =
-    live 1080000 1010 4611686029227387904 4611686007627387904 2 400000000 0 := by market_seen
+    live 1080000 1010 4611686029227387904 4611686007627387904 2 1600000000 0 := by market_seen
 theorem annFresh_market : marketAt (chain annFresh) market =
-    live 1080000 1010 4611686029227387904 4611686007627387904 2 320000000 80000000 := by market_seen
+    live 1080000 1010 4611686029227387904 4611686007627387904 2 1520000000 80000000 := by market_seen
 theorem bobFresh_market : marketAt (chain bobFresh) market =
-    live 1080000 1010 4611686029227387904 4611686007627387904 2 400000000 0 := by market_seen
+    live 1080000 1010 4611686029227387904 4611686007627387904 2 1600000000 0 := by market_seen
 theorem taken_market : marketAt (chain taken) market =
-    live 1080000 1010 4611686029227387904 4611686007627387904 3 400000000 0 := by market_seen
+    live 1080000 1010 4611686029227387904 4611686007627387904 3 1600000000 0 := by market_seen
 theorem helped_market : marketAt (chain helped) market = marketAt (chain taken) market :=
   (market_of helped).trans (market_of taken).symm
 theorem risen_market : marketAt (chain risen) market =
-    live 1100000 1020 4611686029427387904 4611686007427387904 3 400000000 0 := by market_seen
+    live 1100000 1020 4611686029427387904 4611686007427387904 3 1600000000 0 := by market_seen
 /-- After the takeover the first market stays as it is, until its last price. -/
 theorem still_market {w : World} (same : w.market = taken.market) : marketAt (chain w) market =
-    live 1080000 1010 4611686029227387904 4611686007627387904 3 400000000 0 := by
+    live 1080000 1010 4611686029227387904 4611686007627387904 3 1600000000 0 := by
   rw [← taken_market, market_of, market_of, same]
 
 end Percolator.Core.Proofs.Story

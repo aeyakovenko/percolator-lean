@@ -6,8 +6,7 @@ import Percolator.Insurance.Proofs.DepositPromises
 /-!
 # Percolator.Insurance.Proofs.DepositExamples
 
-Op 1 `Deposit`: a deposit into an insurance pool and a first one into a buffer pool. With them every promise of
-`Audit/InsuranceDeposit.lean` is proved.
+Op 1 `Deposit`: a deposit into an insurance pool and a first one into a buffer pool, with a stand-in for Core.
 -/
 set_option autoImplicit false
 
@@ -143,14 +142,10 @@ theorem accepts (first : Bool) : (attempt first).CoreAccepts := by
     rw [← is]
     exact small first m member
 
-theorem someCallSucceeds : Deposit.SomeCallSucceeds :=
+theorem stand_in : (∃ d : Audit.Deposit, d.ok ∧ d.pool.before.poolKind = 0 ∧ d.total ≠ 0 ∧ d.InUse) ∧
+    ∃ d : Audit.Deposit, d.ok ∧ d.pool.before.poolKind = 1 ∧ d.total = 0 ∧ d.FirstUse :=
   ⟨⟨attempt false, DepositPromises.works_if _ (allowed _) (accepts _), by decide +kernel, by decide +kernel, use.1⟩,
    ⟨attempt true, DepositPromises.works_if _ (allowed _) (accepts _), by decide +kernel, by decide +kernel, use.2⟩⟩
-
-theorem deposit_promises : Deposit.Promises :=
-  ⟨DepositPromises.only_and_always, DepositPromises.asks, DepositPromises.pool_has_more,
-    DepositPromises.receipt_has_more,
-    DepositPromises.only_rounding, DepositPromises.others, someCallSucceeds⟩
 
 end Percolator.Insurance.Proofs.DepositExamples
 

@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.StoryOthers
 import Percolator.Core.Proofs.StoryRest
 import Percolator.Core.Proofs.StorySecond
 
@@ -131,6 +132,11 @@ theorem Way.step {metas : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} (r
   let ⟨_, is⟩ := step
   rest.trans ⟨_, .entry ⟨fit, is⟩ (.nil _)⟩
 
+/-- An instruction of another program. -/
+theorem Way.by_ {p : Pubkey} (rest : Way a b) (fit : LossesFit (chain b) program dex market)
+    (step : EntryStep dep (chain b) (.other p) (chain c)) : Way a c :=
+  rest.trans ⟨_, .entry ⟨fit, step⟩ (.nil _)⟩
+
 theorem Way.wait (rest : Way a b) (slot : b.slot.toNat ≤ c.slot.toNat) (same : allAccounts c = allAccounts b) :
     Way a c := by
   have accts : (chain c).accts = (chain b).accts := by
@@ -140,55 +146,8 @@ theorem Way.wait (rest : Way a b) (slot : b.slot.toNat ≤ c.slot.toNat) (same :
 
 /-! ### The first step: the System program gives Core seven accounts -/
 
-theorem in_list {w : World} {k : Pubkey} {x : ChainAcct} (h : (chain w).accts k = some x) : x ∈ allAccounts w := by
-  have h : (allAccounts w).find? (fun a => a.key == k) = some x := h
-  exact List.mem_of_find?_eq_some h
-
-theorem zero80 : ∀ v ∈ blank.dex.data.data.toList, v = 0 := by decide +kernel
-theorem zero424 : ∀ v ∈ blank.market.data.data.toList, v = 0 := by decide +kernel
-theorem zero904 : ∀ v ∈ blank.ann.data.data.toList, v = 0 := by decide +kernel
-
-theorem seven : ∀ x ∈ allAccounts blank, x ∈ allAccounts nothingYet ∨ ∀ v ∈ x.data.data.toList, v = 0 := by
-  unfold allAccounts
-  simp only [List.forall_mem_cons]
-  exact ⟨.inr zero80, .inr zero80, .inr zero424, .inr zero424, .inr zero904, .inr zero904, .inr zero904, .inl vault_in,
-    .inl otherVault_in, .inl payer_in, .inl mint_in, .inl annTokens_in, .inl bobTokens_in, .inl cleoTokens_in,
-    .inl poolTokens_in, .inl (by stands), .inl (by stands), .inl (by stands), .inl (by stands), .inl (by stands),
-    .inl (by stands), .inl (by stands), fun _ no => absurd no List.not_mem_nil⟩
-
-theorem others_stay : ∀ x ∈ allAccounts nothingYet, x.owner ≠ systemProgId → x ∈ allAccounts blank := by
-  have gone {P : Prop} {x : ChainAcct} (is : x.owner = systemProgId) (other : x.owner ≠ systemProgId) : P :=
-    absurd is other
-  unfold allAccounts
-  simp only [List.forall_mem_cons]
-  exact ⟨gone rfl, gone rfl, gone rfl, gone rfl, gone rfl, gone rfl, gone rfl, gone rfl, gone rfl, gone rfl,
-    fun _ => mint_in, fun _ => annTokens_in, fun _ => bobTokens_in, fun _ => cleoTokens_in,
-    fun _ => poolTokens_in, gone rfl, gone rfl, gone rfl, gone rfl, gone rfl, gone rfl,
-    gone rfl, fun _ no => absurd no List.not_mem_nil⟩
-
-theorem given : EntryStep dep (chain nothingYet) (.other systemProgId) (chain blank) := by
-  refine .other (show systemProgId ≠ program by decide) ?_ rfl
-  refine ⟨Nat.le_refl _, ?_, ?_, fun no => absurd no (by decide)⟩
-  · intro k x found_ other
-    have at_ : x.key = k := (chain nothingYet).keysConsistent k x found_
-    have member : x ∈ allAccounts nothingYet := in_list found_
-    subst at_
-    exact ⟨x.lamports, Nat.le_refl _, accts_of (others_stay x member other)⟩
-  · intro target k x foreign changed found_ owned i inside
-    have at_ : x.key = k := (chain blank).keysConsistent k x found_
-    have member : x ∈ allAccounts blank := in_list found_
-    subst at_
-    rcases seven x member with same | zero
-    · rcases changed with gone | ⟨y, was, moved⟩
-      · rw [accts_of same] at gone
-        cases gone
-      · rw [accts_of same] at was
-        cases was
-        exact absurd owned moved
-    · unfold byteArrayRead
-      split
-      · exact zero _ (Array.getElem_mem_toList _)
-      · exact absurd inside ‹_›
+theorem given : EntryStep dep (chain nothingYet) (.other systemProgId) (chain blank) :=
+  turn_seven.stranger dep _ (by decide) (by decide) rfl (by decide +kernel)
 
 theorem owns_nothing (k : Pubkey) : ((chain nothingYet).acctOrEmpty k).owner ≠ program := by
   by_cases in_ : k ∈ keys
@@ -222,10 +181,33 @@ theorem way_bobPaid : Way withMarket bobPaid :=
   way_annPaid.step (fits_empty (by decide +kernel) (free_all free_annPaid free_bob free_cleo)) to_bobPaid
 theorem way_cleoPaid : Way withMarket cleoPaid :=
   way_bobPaid.step (fits_empty (by decide +kernel) (free_all free_annPaid free_bobPaid free_cleo)) to_cleoPaid
+theorem way_receiptsBlank : Way withMarket receiptsBlank :=
+  way_cleoPaid.by_ (fits_empty (by decide +kernel) (free_all free_annPaid free_bobPaid free_cleoPaid))
+    (to_receiptsBlank dep (by decide))
+theorem way_insuranceMarked : Way withMarket insuranceMarked :=
+  way_receiptsBlank.by_ (fits_empty (by decide +kernel) (free_all free_annPaid free_bobPaid free_cleoPaid))
+    to_insuranceMarked
+theorem way_insuranceMade : Way withMarket insuranceMade :=
+  way_insuranceMarked.by_ (fits_empty (by decide +kernel) (free_all free_annPaid free_bobPaid free_cleoPaid))
+    to_insuranceMade
+theorem way_bufferMarked : Way withMarket bufferMarked :=
+  way_insuranceMade.by_ (fits_empty (by decide +kernel) (free_all free_annPaid free_bobPaid free_cleoPaid))
+    to_bufferMarked
+theorem way_bufferMade : Way withMarket bufferMade :=
+  way_bufferMarked.by_ (fits_empty (by decide +kernel) (free_all free_annPaid free_bobPaid free_cleoPaid))
+    to_bufferMade
+theorem way_insuranceShared : Way withMarket insuranceShared :=
+  way_bufferMade.by_ (fits_empty (by decide +kernel) (free_all free_annPaid free_bobPaid free_cleoPaid))
+    to_insuranceShared
 theorem way_insured : Way withMarket insured :=
-  way_cleoPaid.step (fits_empty (by decide +kernel) (free_all free_annPaid free_bobPaid free_cleoPaid)) to_insured
+  way_insuranceShared.step (fits_empty (by decide +kernel) (free_all free_annPaid free_bobPaid free_cleoPaid))
+    to_insured
+theorem way_bufferShared : Way withMarket bufferShared :=
+  way_insured.by_ (fits_empty (by decide +kernel) (free_all free_annPaid free_bobPaid free_cleoPaid))
+    to_bufferShared
 theorem way_buffered : Way withMarket buffered :=
-  way_insured.step (fits_empty (by decide +kernel) (free_all free_annPaid free_bobPaid free_cleoPaid)) to_buffered
+  way_bufferShared.step (fits_empty (by decide +kernel) (free_all free_annPaid free_bobPaid free_cleoPaid))
+    to_buffered
 theorem way_nextSlot : Way withMarket nextSlot := way_buffered.wait (by decide) rfl
 theorem way_priced : Way withMarket priced :=
   way_nextSlot.step (fits_empty (by decide +kernel) (free_all free_annPaid free_bobPaid free_cleoPaid)) to_priced

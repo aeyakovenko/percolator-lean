@@ -22,10 +22,8 @@ open Percolator.Core.Audit.Never (Next Ended marketNow)
 /-! ### The stages -/
 
 /-- The second market with this status. Everything else is as it was made. -/
-def unusedMarket (status : UInt8) : Body := ⟨Story.program, 10000000, words 424 [
-  (0, 1407374884900981581 + status.toNat * 2 ^ 32), (8, 2), (16, 10), (48, 24), (80, 27), (112, 25), (144, 26),
-  (176, 28), (208, 6000), (216, 5000), (224, 50), (232, 10), (240, 800), (248, 1000000000000), (256, 1), (264, 100),
-  (288, 1010), (296, 4611686018427387904), (304, 4611686018427387904), (312, 4611686018427387904)]⟩
+def unusedMarket (status : UInt8) : Body := marketWith 2 status.toNat
+  [(288, 1010), (296, 4611686018427387904), (304, 4611686018427387904), (312, 4611686018427387904)]
 
 /-- Time passes, and the second market never got a price. -/
 def waited : World := { withSecond with slot := 1200 }
@@ -46,7 +44,7 @@ theorem small_winding : Small winding := small_of (by decide +kernel)
 theorem small_resolved : Small resolved := small_of (by decide +kernel)
 
 macro "record_of" : tactic => `(tactic| (
-  simp only [waited, winding, resolved, withSecond, marketOf, unusedMarket]
+  simp only [waited, winding, resolved, withSecond, marketOf, unusedMarket, marketWith, poolWords]
   rw [market_read, market_read]
   decide +kernel))
 

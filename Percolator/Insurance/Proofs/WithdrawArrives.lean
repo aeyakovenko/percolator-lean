@@ -51,7 +51,7 @@ theorem transferred_same {c c' e e' : Chain} {mint src dst auth : Pubkey} {amoun
 
 /-! ### What Core does -/
 
-private theorem askedIs {ix : ByteArray} {op : UInt8} {v : UInt64} (data : ix.data.toList = op :: u64ToLeBytes v) :
+theorem askedIs {ix : ByteArray} {op : UInt8} {v : UInt64} (data : ix.data.toList = op :: u64ToLeBytes v) :
     byteArrayReadU64 ix 1 = v ∧ 0 < ix.size ∧ byteArrayRead ix 0 = op := by
   obtain rfl : ix = ⟨(op :: u64ToLeBytes v).toArray⟩ := by
     apply ByteArray.ext
@@ -155,6 +155,30 @@ theorem coreRan {kind : PoolKind} (d : Audit.Withdraw kind) (ok : d.ok) (deploye
   · rw [untouched, unresized, size]
   · rw [untouched, ← size]
     exact Nat.le_trans small (by decide)
+
+/-- The market is still there afterwards, and still belongs to the same dex. -/
+theorem marketStays {kind : PoolKind} (d : Audit.Withdraw kind) (ok : d.ok) (deployed : d.CoreIsDeployed) :
+    MarketOf d.committed d.core.key d.dex.key d.mkt.key := by
+  obtain ⟨c₀, after, run, holds⟩ := coreRan d ok deployed
+  have request : d.request = (potOf kind).op :: u64ToLeBytes (UInt64.ofNat d.payout) := by
+    cases kind
+    all_goals rfl
+  rw [request] at run
+  obtain ⟨-, market, -, only, size, mark, took⟩ := corePays (potOf kind) run
+  have new := (holds d.mkt.key (.head _)).2 size (by
+    rw [market.2.1]
+    decide)
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [new.1, congrArg (·.owner) only]
+    exact market.1
+  · rw [new.2.2, size]
+    exact market.2.1
+  · rw [new.2.2]
+    exact mark
+  · unfold marketAt at took ⊢
+    rw [new.2.2, took]
+    cases kind
+    all_goals exact market.2.2.2
 
 theorem payoutArrives : Withdraw.ThePayoutArrives := fun {kind} d ok deployed => by
   obtain ⟨may, made⟩ := did d ok

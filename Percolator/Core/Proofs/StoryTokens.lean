@@ -68,7 +68,7 @@ theorem token_plain (owner : Pubkey) (n : UInt64) (k : Pubkey) : ((tokensOf owne
       | 0, _ | 1, _ | 2, _ | 3, _ => rfl⟩
 
 /-- A call keeps the address of an account and whether it is a program. -/
-theorem shell {op : UInt8} {n : Nat} (d : Attempt Percolator.Core.program op n) (k : Pubkey) :
+theorem shell {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (k : Pubkey) :
     (d.committed.acctOrEmpty k).key = (d.c.acctOrEmpty k).key ∧
     (d.committed.acctOrEmpty k).executable = (d.c.acctOrEmpty k).executable := by
   have key_of (c : Chain) : (c.acctOrEmpty k).key = k := by
@@ -93,8 +93,8 @@ theorem shell {op : UInt8} {n : Nat} (d : Attempt Percolator.Core.program op n) 
   · rfl
 
 /-- A token account of which only the balance changes, from `n` to `m`. -/
-theorem token_now {op : UInt8} {len : Nat} {d : Attempt Percolator.Core.program op len} {k owner : Pubkey}
-    {n m : UInt64} (old : d.c.acctOrEmpty k = (tokensOf owner n).at_ k)
+theorem token_now {entry : Ptr → SolanaM Unit} {op : UInt8} {len : Nat} {d : Attempt entry op len}
+    {k owner : Pubkey} {n m : UInt64} (old : d.c.acctOrEmpty k = (tokensOf owner n).at_ k)
     (only : LeanSVM.Verify.OnlyBalance (d.c.acctOrEmpty k) (d.committed.acctOrEmpty k))
     (amount : (d.committed.acctOrEmpty k).splAmount = m) :
     d.committed.acctOrEmpty k = (tokensOf owner m).at_ k := by
@@ -129,7 +129,7 @@ theorem amount_reads (op : UInt8) (n : UInt64) : byteArrayReadU64 (amountData op
     | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl
 
 def payMetas (goal who from_ : Pubkey) : List TxAccMeta :=
-  [⟨dex, false⟩, ⟨goal, true⟩, ⟨who, false⟩, ⟨from_, true⟩, ⟨mint, false⟩, ⟨vault, true⟩, ⟨splTokenProgId, false⟩]
+  [⟨dex, true⟩, ⟨goal, true⟩, ⟨who, false⟩, ⟨from_, true⟩, ⟨mint, false⟩, ⟨vault, true⟩, ⟨splTokenProgId, false⟩]
 
 /-- `who` pays `n` tokens from `from_` into `goal`. -/
 def payCall (small : Small w) (kind : Goal) (goal who from_ : Pubkey) (n : UInt64)

@@ -98,8 +98,8 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   with you, or what a token is worth. Who sends prices to an oracle chooses which publications count ([record](Percolator/Oracles/Audit/AdapterRecord.lean), [settle](Percolator/Oracles/Audit/EwmaInit.lean)).
 * **Which Core.** An insurance pool ([`InitPool`](Percolator/Insurance/Audit/InsuranceInitPool.lean)) and a reward accept
   any program as their Core: read it in the account before you deposit or bid.
-  The pool's pages take Core's acceptance of a deposit or payout as a condition.
-* **A pool over time.** Nothing promises what a share is worth after many transactions, or that a deposit stays whole.
+  The pool's pages take Core's acceptance of a deposit or payout as a condition. What a share is worth over time
+  ([ShareValue](Percolator/Insurance/Audit/ShareValue.lean)) is proved for pools whose Core is the real one.
 * **Only tested.** That Core's call of the limit order book goes through
   ([lean-svm#217](https://github.com/aeyakovenko/lean-svm/issues/217)), and compute units: the model does not count them.
 * **Core under an Incentives transaction.** That it changes no account of Core rests on Solana's rule that only the
@@ -143,6 +143,7 @@ python3 -B scripts/check_certified_artifacts.py --check-build-dir build
 
 * [the price key decides the price](Percolator/Core/Audit/Cranks.lean) (`Price.new`)
 * [when insurance is lent and when it is lost](Percolator/Core/Audit/Headline.lean) (point 4, SAFE POOLS)
+* [when a share loses value, and why you can be paid less than it is worth](Percolator/Insurance/Audit/ShareValue.lean): a deposit does not stay whole
 
 **A market creator** should read:
 

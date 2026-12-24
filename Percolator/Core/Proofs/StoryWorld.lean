@@ -32,8 +32,15 @@ def cleo := key 16
 def annKey := key 21
 def cleoKey := key 23
 def priceKey := key 24
-def insuranceKey := key 25
-def bufferKey := key 26
+/-- The Insurance program. The market's keys for the insurance and the buffer are two of its pools, and each has a
+receipt. `Percolator.Insurance.Proofs` computes the addresses of the pools. -/
+def insurer := key 2
+def insuranceKey : Pubkey := ⟨2519544817045158905, 7500280602427027394, 15521518179844873505, 15478295245594853938⟩
+def bufferKey : Pubkey := ⟨5261427106627307706, 15852235105872580425, 16721775761512611923, 5205490661961606840⟩
+def insuranceShares := key 35
+def bufferShares := key 37
+/-- Who pays into both pools. -/
+def saver := key 39
 def rewardKey := key 27
 def payer := key 28
 def bobKey := key 29
@@ -82,18 +89,21 @@ structure World where
   slot : UInt64
   (dex otherDex market second ann bob cleo : Body)
   (vault otherVault payer : Body)
+  (insurancePool bufferPool insuranceReceipt bufferReceipt : Body)
   (annHas bobHas cleoHas poolHas : UInt64)
 
 def allAccounts (w : World) : List ChainAcct := [
   w.dex.at_ dex, w.otherDex.at_ otherDex, w.market.at_ market, w.second.at_ second, w.ann.at_ ann,
   w.bob.at_ bob, w.cleo.at_ cleo, w.vault.at_ vault, w.otherVault.at_ otherVault, w.payer.at_ payer, mintBody.at_ mint,
   (tokensOf annKey w.annHas).at_ annTokens, (tokensOf bobKey w.bobHas).at_ bobTokens,
-  (tokensOf cleoKey w.cleoHas).at_ cleoTokens, (tokensOf insuranceKey w.poolHas).at_ poolTokens,
-  wallet.at_ annKey, wallet.at_ bobKey, wallet.at_ cleoKey, wallet.at_ priceKey, wallet.at_ insuranceKey,
-  wallet.at_ bufferKey, wallet.at_ rewardKey]
+  (tokensOf cleoKey w.cleoHas).at_ cleoTokens, (tokensOf saver w.poolHas).at_ poolTokens,
+  wallet.at_ annKey, wallet.at_ bobKey, wallet.at_ cleoKey, wallet.at_ priceKey,
+  w.insurancePool.at_ insuranceKey, w.bufferPool.at_ bufferKey, wallet.at_ rewardKey,
+  w.insuranceReceipt.at_ insuranceShares, w.bufferReceipt.at_ bufferShares, wallet.at_ saver]
 
 def keys : List Pubkey := [dex, otherDex, market, second, ann, bob, cleo, vault, otherVault, payer, mint, annTokens,
-  bobTokens, cleoTokens, poolTokens, annKey, bobKey, cleoKey, priceKey, insuranceKey, bufferKey, rewardKey]
+  bobTokens, cleoTokens, poolTokens, annKey, bobKey, cleoKey, priceKey, insuranceKey, bufferKey, rewardKey,
+  insuranceShares, bufferShares, saver]
 
 def chain (w : World) : Chain := WitnessAuto.mkChain w.slot (allAccounts w)
 
@@ -153,7 +163,7 @@ theorem onlyItSigns : Headline.OnlyItSigns dep vault ∧ Headline.OnlyItSigns de
 variable {op : UInt8} {n : Nat}
 
 /-- What a successful call leaves is the next chain, if every account is as the next world says. -/
-theorem committed_is (d : Attempt Percolator.Core.program op n) (from_ : d.c = chain w) (ok : d.ok)
+theorem committed_is {entry : Ptr → SolanaM Unit} (d : Attempt entry op n) (from_ : d.c = chain w) (ok : d.ok)
     (slot : w'.slot = w.slot) (known : ∀ m ∈ d.metas, m.isWritable = true → m.key ∈ keys)
     (each : ∀ a ∈ allAccounts w', d.committed.acctOrEmpty a.key = a) : d.committed = chain w' := by
   obtain ⟨post, run⟩ := ok

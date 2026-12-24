@@ -82,36 +82,41 @@ theorem to_cleoPaid : Leads bobPaid (payMetas cleo cleoKey cleoTokens) [cleoKey]
 
 theorem small_cleoPaid : Small cleoPaid := small_of (by decide +kernel)
 
-theorem insured_record : moreInsurance 400000000 (Rec.Market.readBytes cleoPaid.market.data) =
+theorem small_insuranceShared : Small insuranceShared := small_of (by decide +kernel)
+
+theorem insured_record : moreInsurance 1600000000 (Rec.Market.readBytes insuranceShared.market.data) =
     Rec.Market.readBytes insured.market.data := by market_record
 
-theorem insured_allowed : (payCall small_cleoPaid .insurance market insuranceKey poolTokens 400000000
+theorem insured_allowed : (payCall small_insuranceShared .insurance market saver poolTokens 1600000000
     (by decide +kernel)).Allowed := by may_pay
 
-theorem to_insured : Leads cleoPaid (payMetas market insuranceKey poolTokens) [insuranceKey]
-    (amountData Goal.insurance.op 400000000)
+theorem to_insured : Leads insuranceShared (payMetas market saver poolTokens) [saver]
+    (amountData Goal.insurance.op 1600000000)
     insured := by
-  have p := put_market cleoPaid insured.market insured.vault 4600000000
-  refine pay_step small_cleoPaid .insurance market insuranceKey poolTokens 400000000 (by decide +kernel) cleoPaid.market
-    insured.market 5000000000 4600000000 3610000000 4010000000 market_in
+  have p := put_market insuranceShared insured.market insured.vault 3400000000
+  refine pay_step small_insuranceShared .insurance market saver poolTokens 1600000000 (by decide +kernel)
+    insuranceShared.market
+    insured.market 5000000000 3400000000 3610000000 5210000000 market_in
     poolTokens_in vault_in insured_allowed (by has_tokens) ⟨rfl, rfl, by decide⟩
     (paid_insurance ⟨by decide +kernel, by decide +kernel⟩ insured_record)
     (by decide) rfl (by decide +kernel) (by decide +kernel) p.1 p.2
 
 theorem small_insured : Small insured := small_of (by decide +kernel)
 
-theorem buffered_record : moreBuffer 100000000 (Rec.Market.readBytes insured.market.data) =
+theorem small_bufferShared : Small bufferShared := small_of (by decide +kernel)
+
+theorem buffered_record : moreBuffer 100000000 (Rec.Market.readBytes bufferShared.market.data) =
     Rec.Market.readBytes buffered.market.data := by market_record
 
-theorem buffered_allowed : (payCall small_insured .buffer market insuranceKey poolTokens 100000000
+theorem buffered_allowed : (payCall small_bufferShared .buffer market saver poolTokens 100000000
     (by decide +kernel)).Allowed := by may_pay
 
-theorem to_buffered : Leads insured (payMetas market insuranceKey poolTokens) [insuranceKey]
+theorem to_buffered : Leads bufferShared (payMetas market saver poolTokens) [saver]
     (amountData Goal.buffer.op 100000000)
     buffered := by
-  have p := put_market insured buffered.market buffered.vault 4500000000
-  refine pay_step small_insured .buffer market insuranceKey poolTokens 100000000 (by decide +kernel) insured.market
-    buffered.market 4600000000 4500000000 4010000000 4110000000 market_in
+  have p := put_market bufferShared buffered.market buffered.vault 3300000000
+  refine pay_step small_bufferShared .buffer market saver poolTokens 100000000 (by decide +kernel) bufferShared.market
+    buffered.market 3400000000 3300000000 5210000000 5310000000 market_in
     poolTokens_in vault_in buffered_allowed (by has_tokens) ⟨rfl, rfl, by decide⟩
     (paid_buffer ⟨by decide +kernel, by decide +kernel⟩ buffered_record)
     (by decide) rfl (by decide +kernel) (by decide +kernel) p.1 p.2

@@ -146,8 +146,9 @@ def Asked (P : Pool) (R : Receipt) : Prop :=
 def NoneOrOf (p : Pubkey) (r : Rec) : Prop := r = .none ∨ ∃ R, r = .receipt R ∧ R.pool = p
 
 inductive Change (pid : Pubkey) (signers : List Pubkey) (c c' : Chain) : Prop where
-  | newPool {p : Pubkey} {P : Pool} (free : at_ pid c p = .none) (now : at_ pid c' p = .pool P)
-      (empty : P.totalShares = 0) (live : (c'.acctOrEmpty p).lamports ≠ 0) (rest : ∀ k, k ≠ p → Kept pid c c' k)
+  | newPool {p : Pubkey} {P : Pool} (real : p ≠ Pubkey.zero) (free : at_ pid c p = .none)
+      (now : at_ pid c' p = .pool P) (empty : P.totalShares = 0) (live : (c'.acctOrEmpty p).lamports ≠ 0)
+      (rest : ∀ k, k ≠ p → Kept pid c c' k)
   /-- The receipt `r` of the pool `p` is made, changed or closed, and the number of shares follows. -/
   | receipt {p r : Pubkey} {P : Pool} {total : UInt64} (pool : at_ pid c p = .pool P)
       (now : at_ pid c' p = .pool { P with totalShares := total })
@@ -217,13 +218,24 @@ end Attempt
 abbrev Home (pid : Pubkey) (c : Chain) : Prop :=
   ∀ k R, at_ pid c k = .receipt R → ∃ P, at_ pid c R.pool = .pool P ∧ Asked P R
 
+/-- The pool and the System program are different accounts of the call. -/
+theorem initPool_real {kind : PoolKind} (d : InitPoolCall kind) (ok : d.ok) : d.pool.key ≠ Pubkey.zero := by
+  obtain ⟨meets, made⟩ := InitPoolPromises.success d ok
+  obtain ⟨count, distinct, -⟩ := (InitPoolPromises.meets_iff d).mp meets
+  have few : (d.metas.map (·.key)).length = 7 := (List.length_map _).trans count
+  intro same
+  refine absurd ?_ (List.pairwise_iff_getElem.mp distinct 0 6 (few ▸ by decide) (few ▸ by decide) (by decide))
+  simp only [List.getElem_map]
+  exact same.trans made.system.symm
+
 theorem initPool_step {kind : PoolKind} (d : InitPoolCall kind) (ok : d.ok) (notSystem : d.pid ≠ systemProgId) :
     Change d.pid d.sg d.c d.committed := by
   obtain ⟨_, is, bump, _, new⟩ := InitPoolPromises.promises.2.1 kind d ok
   obtain ⟨only, made, paid⟩ := InitPoolPromises.promises.2.2.1 kind d ok
   have now := pool_now (k := d.pool.key) d ok is
-  refine .newPool (p := d.pool.key) (look_foreign fun mine => notSystem (mine.symm.trans made.1.1)) now.1
-    (congrArg Pool.totalShares new) now.2 fun k other => ?_
+  refine .newPool (p := d.pool.key) (initPool_real d ok)
+    (look_foreign fun mine => notSystem (mine.symm.trans made.1.1)) now.1 (congrArg Pool.totalShares new) now.2
+    fun k other => ?_
   by_cases payer : k = d.payer.key
   · subst payer
     by_cases need : 0 < missing d.c.rent d.pool Pool.size

@@ -35,7 +35,7 @@ theorem put_bob : Puts w { w with bob := b, vault := v, bobHas := n }
 theorem put_cleo : Puts w { w with cleo := b, vault := v, cleoHas := n }
     [b.at_ cleo, (tokensOf cleoKey n).at_ cleoTokens, v.at_ vault] := by puts
 theorem put_market : Puts w { w with market := b, vault := v, poolHas := n }
-    [b.at_ market, (tokensOf insuranceKey n).at_ poolTokens, v.at_ vault] := by puts
+    [b.at_ market, (tokensOf saver n).at_ poolTokens, v.at_ vault] := by puts
 theorem put_help : Puts w { w with ann := b, vault := v, cleoHas := n }
     [b.at_ ann, (tokensOf cleoKey n).at_ cleoTokens, v.at_ vault] := by puts
 theorem put_trade : Puts w { w with market := m, ann := b, bob := v }
@@ -100,7 +100,7 @@ theorem otherVault_in : w.otherVault.at_ otherVault ∈ allAccounts w := by stan
 theorem annTokens_in : (tokensOf annKey w.annHas).at_ annTokens ∈ allAccounts w := by stands
 theorem bobTokens_in : (tokensOf bobKey w.bobHas).at_ bobTokens ∈ allAccounts w := by stands
 theorem cleoTokens_in : (tokensOf cleoKey w.cleoHas).at_ cleoTokens ∈ allAccounts w := by stands
-theorem poolTokens_in : (tokensOf insuranceKey w.poolHas).at_ poolTokens ∈ allAccounts w := by stands
+theorem poolTokens_in : (tokensOf saver w.poolHas).at_ poolTokens ∈ allAccounts w := by stands
 
 theorem small_of (h : (allAccounts w).all (fun a => decide (a.data.size ≤ 904)) = true) : Small w :=
   fun a member => of_decide_eq_true (List.all_eq_true.mp h a member)

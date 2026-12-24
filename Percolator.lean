@@ -181,6 +181,7 @@ import Percolator.Governance.Abi.Governance
 import Percolator.Governance.Proofs.Audit
 import Percolator.Insurance.Audit.InsuranceAll
 import Percolator.Insurance.Proofs.InsuranceAll
+import Percolator.Insurance.Proofs.ShareStoryEnd
 import Percolator.Insurance.Abi.Insurance
 import Percolator.Oracles.Abi.EwmaOracle
 import Percolator.Oracles.Proofs.EwmaCrankExample

@@ -30,11 +30,18 @@ def otherVaultWords : List (Nat × Nat) := [(0, 7685177427024), (40, 13930739570
 def dexOf (vaultIs : List (Nat × Nat)) (nextId : Nat) : Body :=
   ⟨program, 10000000, words 80 ([(8, 12), (72, nextId)] ++ vaultIs)⟩
 
+/-- The market's keys for the insurance and the buffer, at their places in a market. -/
+def poolWords : List (Nat × Nat) := [(112, 2519544817045158905), (120, 7500280602427027394),
+  (128, 15521518179844873505), (136, 15478295245594853938), (144, 5261427106627307706), (152, 15852235105872580425),
+  (160, 16721775761512611923), (168, 5205490661961606840)]
+
 /-- A market, with its terms: the same for both. Initial margin 60%, maintenance margin 50%, at most 8% in one step,
-    fee 0.1%. -/
-def marketOf (number : Nat) (more : List (Nat × Nat)) : Body := ⟨program, 10000000, words 424 ([
-  (0, 1407374884900981581), (8, number), (16, 10), (48, 24), (80, 27), (112, 25), (144, 26), (176, 28), (208, 6000),
-  (216, 5000), (224, 50), (232, 10), (240, 800), (248, 1000000000000), (256, 1), (264, 100)] ++ more)⟩
+fee 0.1%. -/
+def marketWith (number status : Nat) (more : List (Nat × Nat)) : Body := ⟨program, 10000000, words 424 ([
+  (0, 1407374884900981581 + status * 2 ^ 32), (8, number), (16, 10), (48, 24), (80, 27), (176, 28), (208, 6000),
+  (216, 5000), (224, 50), (232, 10), (240, 800), (248, 1000000000000), (256, 1), (264, 100)] ++ poolWords ++ more)⟩
+/-- An active one. -/
+def marketOf (number : Nat) : List (Nat × Nat) → Body := marketWith number 0
 
 /-- A portfolio of this owner. Its first position is at 136. -/
 def portfolioOf (owner : Nat) (more : List (Nat × Nat)) : Body :=
@@ -56,6 +63,10 @@ def nothingYet : World where
   vault := ⟨systemProgId, 1, ByteArray.empty⟩
   otherVault := ⟨systemProgId, 1, ByteArray.empty⟩
   payer := wallet
+  insurancePool := ⟨systemProgId, 1, ByteArray.empty⟩
+  bufferPool := ⟨systemProgId, 1, ByteArray.empty⟩
+  insuranceReceipt := ⟨systemProgId, 10000000, ByteArray.empty⟩
+  bufferReceipt := ⟨systemProgId, 10000000, ByteArray.empty⟩
   annHas := 5000000000
   bobHas := 5000000000
   cleoHas := 5000000000
@@ -116,21 +127,66 @@ def cleoPaid : World := { bobPaid with
     vault := tokensOf vault 3610000000
     cleoHas := 3000000000 }
 
-/-- Op 8: 400 into the insurance. -/
-def insured : World := { cleoPaid with
-    market := marketOf 1 [
-      (288, 1000), (296, 4611686018427387904), (304, 4611686018427387904), (312, 4611686018427387904),
-      (368, 400000000)]
-    vault := tokensOf vault 4010000000
-    poolHas := 4600000000 }
+/-- The System program has given the Insurance program two accounts, for two receipts. All their bytes are 0. -/
+def receiptsBlank : World := { cleoPaid with
+    insuranceReceipt := ⟨insurer, 10000000, words 128 []⟩
+    bufferReceipt := ⟨insurer, 10000000, words 128 []⟩ }
 
-/-- Op 24: 100 into the buffer. -/
-def buffered : World := { insured with
+/-- What the account of a pool needs to stay. -/
+def poolRent : UInt64 := UInt64.ofNat (rentExemptMinBalance ({} : RentSysvar) 168)
+
+/-- A pool of this market for a DEX of this mint, with no waiting times. The first word is the marker, the bump of its
+address and its kind. -/
+def poolOf (first shares : Nat) : Body := ⟨insurer, poolRent, words 168 ([
+  (0, first), (16, shares), (24, 1), (56, 10), (88, 18), (120, 12), (160, 1)])⟩
+def insurancePoolOf : Nat → Body := poolOf (1347636809 + 254 * 2 ^ 32)
+def bufferPoolOf : Nat → Body := poolOf (1347636809 + 253 * 2 ^ 32 + 2 ^ 40)
+
+/-- A receipt of this pool for `saver`. Its shares were paid for in slot 1000. -/
+def receiptOf (pool : List (Nat × Nat)) (shares : Nat) : Body := ⟨insurer, 10000000, words 128 ([
+  (0, 1381191241), (8, shares), (48, 39), (80, 1000), (104, 1000), (120, shares)] ++ pool)⟩
+
+/-- `InitPool` for the insurance, its part in the System program: the account of the pool, with rent, all 0. -/
+def insuranceMarked : World := { receiptsBlank with
+    insurancePool := ⟨insurer, poolRent, words 168 []⟩
+    payer := ⟨systemProgId, 1000000003 - 2 * tokenRent - poolRent, ByteArray.empty⟩ }
+/-- Then the pool is written. -/
+def insuranceMade : World := { insuranceMarked with insurancePool := insurancePoolOf 0 }
+
+/-- `InitPool` for the buffer. -/
+def bufferMarked : World := { insuranceMade with
+    bufferPool := ⟨insurer, poolRent, words 168 []⟩
+    payer := ⟨systemProgId, 1000000004 - 2 * tokenRent - 2 * poolRent, ByteArray.empty⟩ }
+def bufferMade : World := { bufferMarked with bufferPool := bufferPoolOf 0 }
+
+/-- `Deposit` of 1600 into the insurance pool: the shares are written, and Core is not called yet. The first 1000 shares
+belong to nobody. -/
+def insuranceShared : World := { bufferMade with
+    insurancePool := insurancePoolOf 1600000000
+    insuranceReceipt := receiptOf [(16, 2519544817045158905), (24, 7500280602427027394), (32, 15521518179844873505),
+      (40, 15478295245594853938)] 1599999000 }
+
+/-- Op 8, called by the Insurance program: 1600 into the insurance. -/
+def insured : World := { insuranceShared with
     market := marketOf 1 [
       (288, 1000), (296, 4611686018427387904), (304, 4611686018427387904), (312, 4611686018427387904),
-      (368, 400000000), (392, 100000000)]
-    vault := tokensOf vault 4110000000
-    poolHas := 4500000000 }
+      (368, 1600000000)]
+    vault := tokensOf vault 5210000000
+    poolHas := 3400000000 }
+
+/-- `Deposit` of 100 into the buffer pool, before Core is called. -/
+def bufferShared : World := { insured with
+    bufferPool := bufferPoolOf 100000000
+    bufferReceipt := receiptOf [(16, 5261427106627307706), (24, 15852235105872580425), (32, 16721775761512611923),
+      (40, 5205490661961606840)] 99999000 }
+
+/-- Op 24, called by the Insurance program: 100 into the buffer. -/
+def buffered : World := { bufferShared with
+    market := marketOf 1 [
+      (288, 1000), (296, 4611686018427387904), (304, 4611686018427387904), (312, 4611686018427387904),
+      (368, 1600000000), (392, 100000000)]
+    vault := tokensOf vault 5310000000
+    poolHas := 3300000000 }
 
 /-- Time passes. -/
 def nextSlot : World := { buffered with slot := 1001 }
@@ -138,13 +194,13 @@ def nextSlot : World := { buffered with slot := 1001 }
 /-- Op 4: the first price, 1.00. -/
 def priced : World := { nextSlot with
     market := marketOf 1 [(280, 1000000), (288, 1001), (296, 4611686018427387904), (304, 4611686028427387904),
-      (312, 4611686008427387904), (368, 400000000), (392, 100000000)] }
+      (312, 4611686008427387904), (368, 1600000000), (392, 100000000)] }
 
 /-- Op 11: Ann buys 1000 coins from Bob, both with a margin of 600. -/
 def traded : World := { priced with
     market := marketOf 1 [(280, 1000000), (288, 1001), (296, 4611686018427387904), (304, 4611686028427387904),
       (312, 4611686008427387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 2), (368, 400000000), (392, 100000000), (400, 2000000)]
+      (352, 2), (368, 1600000000), (392, 100000000), (400, 2000000)]
     ann := portfolioOf 21 [
       (104, 499000000), (112, 500000000), (120, 500000000), (128, 600000000), (136, 257), (144, 1), (152, 18),
       (184, 1000000000), (192, 4611686028427387904), (208, 500000000), (216, 600000000), (224, 500000000)]
@@ -159,13 +215,13 @@ def later : World := { traded with slot := 1010 }
 def moved : World := { later with
     market := marketOf 1 [(280, 1080000), (288, 1010), (296, 4611686018427387904), (304, 4611686029227387904),
       (312, 4611686007627387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 2), (368, 400000000), (392, 100000000), (400, 2000000)] }
+      (352, 2), (368, 1600000000), (392, 100000000), (400, 2000000)] }
 
 /-- Op 10: Ann has won 80. Bob has not paid yet, so the insurance lends it. -/
 def annFresh : World := { moved with
     market := marketOf 1 [(280, 1080000), (288, 1010), (296, 4611686018427387904), (304, 4611686029227387904),
       (312, 4611686007627387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 2), (368, 320000000), (384, 80000000), (392, 100000000), (400, 2000000)]
+      (352, 2), (368, 1520000000), (384, 80000000), (392, 100000000), (400, 2000000)]
     ann := portfolioOf 21 [
       (104, 539000000), (112, 540000000), (120, 540000000), (128, 648000000), (136, 257), (144, 1), (152, 18),
       (184, 1000000000), (192, 4611686029227387904), (208, 540000000), (216, 648000000), (224, 540000000)] }
@@ -174,7 +230,7 @@ def annFresh : World := { moved with
 def bobFresh : World := { annFresh with
     market := marketOf 1 [(280, 1080000), (288, 1010), (296, 4611686018427387904), (304, 4611686029227387904),
       (312, 4611686007627387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 2), (368, 400000000), (392, 100000000), (400, 2000000)]
+      (352, 2), (368, 1600000000), (392, 100000000), (400, 2000000)]
     bob := portfolioOf 29 [
       (112, 529000000), (120, 540000000), (128, 648000000), (136, 513), (144, 1), (152, 18), (184, 1000000000),
       (192, 4611686007627387904), (208, 540000000), (216, 648000000), (224, 529000000)] }
@@ -183,7 +239,7 @@ def bobFresh : World := { annFresh with
 def taken : World := { bobFresh with
     market := marketOf 1 [(280, 1080000), (288, 1010), (296, 4611686018427387904), (304, 4611686029227387904),
       (312, 4611686007627387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 3), (368, 400000000), (392, 100000000), (400, 2000000)]
+      (352, 3), (368, 1600000000), (392, 100000000), (400, 2000000)]
     bob := portfolioOf 29 [
       (104, 6), (112, 528888883), (120, 528888883), (128, 634666659), (136, 513), (144, 1), (152, 18),
       (184, 979423856), (192, 4611686007627387904), (208, 528888883), (216, 634666659), (224, 528888883)]
@@ -196,7 +252,7 @@ def helped : World := { taken with
     ann := portfolioOf 21 [
       (104, 544000000), (112, 540000000), (120, 540000000), (128, 648000000), (136, 257), (144, 1), (152, 18),
       (184, 1000000000), (192, 4611686029227387904), (208, 540000000), (216, 648000000), (224, 540000000)]
-    vault := tokensOf vault 4115000000
+    vault := tokensOf vault 5315000000
     cleoHas := 2995000000 }
 
 /-- Op 7: Ann takes out 100, with her position open. -/
@@ -204,7 +260,7 @@ def annOut : World := { helped with
     ann := portfolioOf 21 [
       (104, 444000000), (112, 540000000), (120, 540000000), (128, 648000000), (136, 257), (144, 1), (152, 18),
       (184, 1000000000), (192, 4611686029227387904), (208, 540000000), (216, 648000000), (224, 540000000)]
-    vault := tokensOf vault 4015000000
+    vault := tokensOf vault 5215000000
     annHas := 4100000000 }
 
 /-- Op 2: a second market, with the same terms. -/
@@ -244,7 +300,7 @@ def idle : World := { crossed with slot := 1020 }
 def risen : World := { idle with
     market := marketOf 1 [(280, 1100000), (288, 1020), (296, 4611686018427387904), (304, 4611686029427387904),
       (312, 4611686007427387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 3), (368, 400000000), (392, 100000000), (400, 2000000)] }
+      (352, 3), (368, 1600000000), (392, 100000000), (400, 2000000)] }
 
 /-- Time passes, and nobody gives a price: both prices are older than the markets allow. -/
 def silent : World := { risen with slot := 1200 }
@@ -283,18 +339,22 @@ end Read
 
 /-- The bytes of a market as a record: each word is looked up in the list of its account. -/
 macro "market_record" : tactic => `(tactic| (
-  simp only [withMarket, withAnn, withBob, withCleo, annPaid, bobPaid, cleoPaid, insured, buffered, nextSlot, priced,
+  simp only [withMarket, withAnn, withBob, withCleo, annPaid, bobPaid, cleoPaid, receiptsBlank,
+    insuranceMarked, insuranceMade, bufferMarked, bufferMade, insuranceShared, insured, bufferShared, buffered,
+    nextSlot, priced,
     traded, later, moved, taken, helped, annOut, withSecond, soon, bothPriced, crossed, idle, risen, silent, old,
-    marketOf]
+    marketOf, marketWith, poolWords]
   rw [market_read, market_read]
   decide +kernel))
 
 /-- Facts about the bytes of a stage: each word is looked up in the list of its account. -/
 macro "looked_up" : tactic => `(tactic| (
-  simp only [blank, withDex, withBoth, withMarket, withAnn, withBob, withCleo, annPaid, bobPaid, cleoPaid, insured,
+  simp only [blank, withDex, withBoth, withMarket, withAnn, withBob, withCleo, annPaid, bobPaid, cleoPaid,
+    receiptsBlank, insuranceMarked, insuranceMade, bufferMarked, bufferMade, insuranceShared, insured, bufferShared,
     buffered, nextSlot, priced, traded, later, moved, annFresh, bobFresh, taken, helped, annOut,
     withSecond, soon, bothPriced, crossed, idle, risen, silent, old,
-    dexOf, marketOf, portfolioOf, Rec.Dex.readBytes, Rec.Market.readBytes, Rec.Portfolio.readBytes,
+    dexOf, marketOf, marketWith, poolWords, portfolioOf, Rec.Dex.readBytes, Rec.Market.readBytes,
+    Rec.Portfolio.readBytes,
     byteArrayReadPubkey, byteArrayReadU16, read_place, read_half, read_word, read_byte]
   decide +kernel))
 

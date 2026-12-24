@@ -132,7 +132,7 @@ theorem shown4e : Call dep dex (chain moved) (refreshMetas .one) [] (chain annFr
 /-! ### 4b: the insurance had lent 80. Then both are settled. -/
 
 theorem settled_both : ∀ who : Who, ∀ l ∈ legsOf [annSettled] [bobSettled] [] who, l.entryK =
-    index (live 1080000 1010 4611686029227387904 4611686007627387904 2 400000000 0) l.side := by
+    index (live 1080000 1010 4611686029227387904 4611686007627387904 2 1600000000 0) l.side := by
   each
 
 theorem shown4b : (marketAt (chain annFresh) market).insFronted = 80000000 ∧
@@ -210,7 +210,7 @@ theorem shown4f : ∃ es, Reached Percolator.Core.program dep (chain traded) ∧
 
 theorem shown_covers : [market, second, ann, bob, cleo].Nodup ∧
     owedByAll (chain old) program dex [market, second, ann, bob, cleo] = tokens (chain old) vault ∧
-    tokens (chain old) vault = 4015000000 := by
+    tokens (chain old) vault = 5215000000 := by
   refine ⟨by decide +kernel, ?_, by decide +kernel⟩
   unfold owedByAll owedBy
   decide +kernel

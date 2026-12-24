@@ -26,16 +26,26 @@ def Falls (c c' : Chain) (pid dex k : Pubkey) (metas : List TxAccMeta) : Prop :=
   ((marketAt c k).status = STATUS_RESOLVED → (marketAt c k).bufferAuth ≠ Pubkey.zero →
     (marketAt c k).buffer ≤ (marketAt c' k).buffer)
 
+/-- The accounts whose losses a buffer may pay in a call: those of Op 12, and none in any other operation. -/
+def payers (op : UInt8) (metas : List TxAccMeta) : List TxAccMeta := if op = IxOp.liquidate then metas else []
+
 /-- One for each `IxOp`. -/
 def BufferOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg data calls,
   dep.entrypoint = Percolator.Core.program → Sane c dep.progId dex → byteArrayRead data 0 = op →
   EntryStep dep c (.ours metas sg data calls) c' → MarketOf c dep.progId dex k → (marketAt c k).bufferAuth ∉ sg →
-  Falls c c' dep.progId dex k metas
+  Falls c c' dep.progId dex k (payers op metas)
 
 /-- The buffer did not fall. -/
 theorem Falls.of_le {c c' : Chain} {pid dex k : Pubkey} {metas : List TxAccMeta}
     (le : (marketAt c k).buffer.toNat ≤ (marketAt c' k).buffer.toNat) : Falls c c' pid dex k metas :=
   ⟨fun _ => by omega, fun _ _ => UInt64.le_iff_toNat_le.mpr le⟩
+
+theorem Falls.weaken {c c' : Chain} {pid dex k : Pubkey} {op : UInt8} {metas : List TxAccMeta}
+    (falls : Falls c c' pid dex k (payers op metas)) : Falls c c' pid dex k metas := by
+  unfold payers at falls
+  split at falls
+  · exact falls
+  · exact ⟨fun premise => Nat.le_trans (falls.1 premise) (Nat.zero_le _), falls.2⟩
 
 theorem Falls.data {c c' : Chain} {pid dex k : Pubkey} {metas : List TxAccMeta}
     (same : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) : Falls c c' pid dex k metas := by
@@ -82,10 +92,10 @@ theorem Falls.of_keys {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d :
 theorem of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
     (routed : Attempt.Routes Percolator.Core.program op run)
     (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex k, Sane d.c d.pid dex → MarketOf d.c d.pid dex k →
-      (marketAt d.c k).bufferAuth ∉ d.sg → Falls d.c d.committed d.pid dex k d.metas) :
+      (marketAt d.c k).bufferAuth ∉ d.sg → Falls d.c d.committed d.pid dex k (payers op d.metas)) :
     BufferOpStep op := by
   intro dep dex k c c' metas sg data calls entry sane byte step is unsigned
-  refine Pays.of_call routed (Q := fun b => Falls c b dep.progId dex k metas) entry byte step
+  refine Pays.of_call routed (Q := fun b => Falls c b dep.progId dex k (payers op metas)) entry byte step
     (fun d ok pid same ms sgs => ?_)
   have := each d ok dex k (by rwa [pid, same]) (by rwa [pid, same]) (by rwa [same, sgs])
   rwa [same, pid, ms] at this
@@ -97,7 +107,23 @@ theorem bufferPaysOnlyPriceRisk (each : ∀ op ∈ Percolator.Core.rows.map Prod
   obtain ⟨bounds, ran⟩ := step.ran
   rw [entry] at ran
   have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
-  exact each _ listed dep dex k c c' metas sg data calls entry sane rfl step is unsigned
+  exact (each _ listed dep dex k c c' metas sg data calls entry sane rfl step is unsigned).weaken
+
+/-- In every operation but Op 12 a buffer whose key does not sign keeps its money. A buffer without a key goes home when
+    its market is resolved. -/
+theorem onlyOp12Pays (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, BufferOpStep op) {dep : Deployment}
+    {dex k : Pubkey} {c c' : Chain} {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray}
+    {calls : List CpiCall} (entry : dep.entrypoint = Percolator.Core.program) (sane : Sane c dep.progId dex)
+    (step : EntryStep dep c (.ours metas sg data calls) c') (is : MarketOf c dep.progId dex k)
+    (unsigned : (marketAt c k).bufferAuth ∉ sg) (key : (marketAt c k).bufferAuth ≠ Pubkey.zero)
+    (other : byteArrayRead data 0 ≠ IxOp.liquidate) : (marketAt c k).buffer ≤ (marketAt c' k).buffer := by
+  obtain ⟨bounds, ran⟩ := step.ran
+  rw [entry] at ran
+  have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
+  have falls := (each _ listed dep dex k c c' metas sg data calls entry sane rfl step is unsigned).1 fun _ => key
+  unfold payers at falls
+  rw [ite_eq_right other] at falls
+  exact UInt64.le_iff_toNat_le.mpr (Nat.le_of_sub_eq_zero (Nat.le_zero.mp falls))
 
 /-! ### The refresh and mode 0: what a buffer pays is for a loss of the portfolio in the call -/
 
@@ -125,8 +151,8 @@ theorem resolved_not_broke {op : UInt8} (r : PortfolioText.Call op) (which : r.i
       simp [PortfolioLegs.positionOf, resolved, no] at may
 
 theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (ok : r.ok)
-    {dex k : Pubkey} (sane : Sane r.c r.pid dex) (is : MarketOf r.c r.pid dex k) :
-    Falls r.c r.committed r.pid dex k r.metas := by
+    {dex k : Pubkey} (sane : Sane r.c r.pid dex) (is : MarketOf r.c r.pid dex k) {metas : List TxAccMeta}
+    (paying : r.isRefresh ∨ metas = r.metas) : Falls r.c r.committed r.pid dex k metas := by
   obtain ⟨only, -, -⟩ := Proofs.PortfolioRan.onlyTheseAccounts r which ok
   have facts : PortfolioOf r.c r.pid r.dex.key r.portfolio.key ∧
       ∀ a ∈ r.markets, (marketAt r.c a.key).dex = r.dex.key := by
@@ -155,19 +181,23 @@ theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
     simp only [PortfolioText.Call.m, market] at this
     exact this
   refine .committed ok ⟨fun _ => ?_, fun resolved _ => ?_⟩
-  · have long : 1 < r.metas.length :=
-      Nat.lt_of_lt_of_le (show 1 < PortfolioText.Accounts.count by decide) r.enough
-    have named : r.portfolio.key ∈ (r.metas.map (·.key)).eraseDups :=
-      List.mem_eraseDups.mpr (List.mem_map.mpr ⟨r.metas[1], List.getElem_mem long, rfl⟩)
-    have counted : shortIn r.c k r.portfolio.key ≤ ((r.metas.map (·.key)).eraseDups.map fun p =>
-        if PortfolioOf r.c r.pid dex p then shortIn r.c k p else 0).sum := by
-      have := Proofs.PortfolioMoney.le_sum
-        (f := fun p => if PortfolioOf r.c r.pid dex p then shortIn r.c k p else 0) named
-      rwa [ite_eq_left (same ▸ facts.1)] at this
-    have mine : shortBy r.c l ≤ shortIn r.c k r.portfolio.key :=
-      Proofs.PortfolioMoney.le_sum (List.mem_filter.mpr ⟨member, decide_eq_true market⟩)
-    have short : r.missing l ≤ shortBy r.c l := Nat.sub_le ..
-    omega
+  · rcases paying with isR | rfl
+    · cases isR
+      have none_ : r.missing l = 0 := ((PortfolioMoney.refresh_each happ).2 l member).1
+      omega
+    · have long : 1 < r.metas.length :=
+        Nat.lt_of_lt_of_le (show 1 < PortfolioText.Accounts.count by decide) r.enough
+      have named : r.portfolio.key ∈ (r.metas.map (·.key)).eraseDups :=
+        List.mem_eraseDups.mpr (List.mem_map.mpr ⟨r.metas[1], List.getElem_mem long, rfl⟩)
+      have counted : shortIn r.c k r.portfolio.key ≤ ((r.metas.map (·.key)).eraseDups.map fun p =>
+          if PortfolioOf r.c r.pid dex p then shortIn r.c k p else 0).sum := by
+        have := Proofs.PortfolioMoney.le_sum
+          (f := fun p => if PortfolioOf r.c r.pid dex p then shortIn r.c k p else 0) named
+        rwa [ite_eq_left (same ▸ facts.1)] at this
+      have mine : shortBy r.c l ≤ shortIn r.c k r.portfolio.key :=
+        Proofs.PortfolioMoney.le_sum (List.mem_filter.mpr ⟨member, decide_eq_true market⟩)
+      have short : r.missing l ≤ shortBy r.c l := Nat.sub_le ..
+      omega
   · have was : (r.m l).status = STATUS_RESOLVED := by
       unfold PortfolioText.Call.m
       rw [market]

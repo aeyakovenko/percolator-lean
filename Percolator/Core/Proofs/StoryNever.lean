@@ -186,7 +186,7 @@ theorem shown_second : (∀ p ∈ [ann, cleo], ∃ l ∈ positions (chain old) p
   · exact ⟨cleoSecond, old_positions .three ▸ List.mem_cons_of_mem _ List.mem_cons_self, rfl⟩
 
 theorem old_market : marketAt (chain old) market =
-    live 1100000 1020 4611686029427387904 4611686007427387904 3 400000000 0 :=
+    live 1100000 1020 4611686029427387904 4611686007427387904 3 1600000000 0 :=
   (market_of old).trans ((market_of risen).symm.trans risen_market)
 
 open Percolator.Core.Audit.Exit in

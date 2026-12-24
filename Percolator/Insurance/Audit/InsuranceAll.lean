@@ -7,14 +7,15 @@ import Percolator.Insurance.Audit.InsuranceHistory
 import Percolator.Insurance.Audit.InsuranceInitPool
 import Percolator.Insurance.Audit.InsuranceRequest
 import Percolator.Insurance.Audit.InsuranceWithdraw
+import Percolator.Insurance.Audit.ShareValue
 
 /-! All promises of the insurance program: one list for each operation, when a deposit starts to
-earn, and what holds over any history. -/
+earn, what holds over any history, and when the value of a share can fall. -/
 
 namespace Percolator.Insurance.Audit
 
 def InsurancePromises : Prop :=
   InitPoolCall.Promises ∧ Deposit.Promises ∧ Withdraw.Promises ∧ CloseReceipt.Promises ∧ Request.Promises ∧
-  Cancel.Promises ∧ Forfeit.Promises ∧ NobodyEarnsEarlier ∧ HistoryPromises
+  Cancel.Promises ∧ Forfeit.Promises ∧ NobodyEarnsEarlier ∧ HistoryPromises ∧ ShareValue.Promises
 
 end Percolator.Insurance.Audit

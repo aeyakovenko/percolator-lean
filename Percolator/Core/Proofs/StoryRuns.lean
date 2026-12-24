@@ -194,45 +194,75 @@ theorem takeover_step (small : Small w) (loser taker : Who) (units : UInt64)
       cases taker
       all_goals decide +kernel
 
-/-! ### Op 10: a refresh -/
+/-! ### Op 10, a refresh, and Op 12, which closes broke positions -/
+
+/-- Which of the two. -/
+inductive Settling where
+  | refresh | close
+
+def Settling.op : Settling → UInt8
+  | .refresh => IxOp.refreshLeg
+  | .close => IxOp.liquidate
+
+/-- Its handler. -/
+def Settling.walk : Settling → PassedWalk.Walk 2 1 Rec.Market.size.toNat Rec.Leg.size.toNat UInt64
+    Impl.PortfolioWalk.Seen Impl.PortfolioWalk.Place Impl.PortfolioWalk.Written
+  | .refresh => Impl.PortfolioWalk.refresh
+  | .close => Impl.PortfolioWalk.closeBroken
+
+theorem Settling.formed (k : Settling) : k.walk.WellFormed := by
+  cases k
+  · exact Impl.PortfolioProgram.refresh.wellFormed
+  · exact Impl.PortfolioProgram.closeBroken.wellFormed
 
 def refreshMetas (who : Who) : List TxAccMeta := [⟨dex, false⟩, ⟨who.place, true⟩, ⟨market, true⟩]
 
-def refreshData : ByteArray := ⟨⟨[IxOp.refreshLeg]⟩⟩
+def settleData (k : Settling) : ByteArray := ⟨⟨[k.op]⟩⟩
 
-/-- What the refresh writes, computed. -/
-def refreshOut (w : World) (who : Who) : Option (List (Pubkey × ByteArray)) :=
-  match Impl.PortfolioWalk.refresh.eval (trailingInputs (chain w) (refreshMetas who) [] refreshData program
+/-- What it writes, computed. -/
+def settleOut (k : Settling) (w : World) (who : Who) : Option (List (Pubkey × ByteArray)) :=
+  match k.walk.eval (trailingInputs (chain w) (refreshMetas who) [] (settleData k) program
     (prefixIndex 2 (show 2 ≤ (refreshMetas who).length from (show 2 ≤ 3 by decide))) 2) w.slot with
   | .error _ => none
   | .ok out => some (out.map fun p => (p.1, DslLifecycle.applyWordsBytes ((chain w).acctOrEmpty p.1).data p.2))
 
-/-- Anybody refreshes a portfolio with a position in the market. -/
-theorem refresh_step (small : Small w) (who : Who) (moves : List Move)
-    (computed : refreshOut w who = some (moves.map fun m => (m.key, m.new.data)))
+/-- Anybody settles a portfolio with a position in the market. -/
+theorem settle_step (k : Settling) (small : Small w) (who : Who) (moves : List Move)
+    (computed : settleOut k w who = some (moves.map fun m => (m.key, m.new.data)))
     (fine : ∀ m ∈ moves, m.Fine w) (slot : w'.slot = w.slot)
     (kept : ∀ a ∈ allAccounts w', a ∈ allAccounts w ∨ a ∈ moves.map fun m => m.new.at_ m.key)
     (new : ∀ a ∈ moves.map fun m => m.new.at_ m.key, a ∈ allAccounts w') :
-    Leads w (refreshMetas who) [] refreshData w' := by
+    Leads w (refreshMetas who) [] (settleData k) w' := by
   have once : ((refreshMetas who).map TxAccMeta.key).Nodup := by
     cases who
     all_goals decide +kernel
-  let t : Attempt Percolator.Core.program IxOp.refreshLeg 2 := call w (refreshMetas who) [] refreshData
+  let t : Attempt Percolator.Core.program k.op 2 := call w (refreshMetas who) [] (settleData k)
     (show 2 ≤ 3 by decide) ⟨show 0 < 1 by decide, rfl⟩
     (setup small (show 3 ≤ MAX_TX_ACCOUNTS by decide) (show 1 ≤ _ by decide) once)
-  unfold refreshOut at computed
+  unfold settleOut at computed
   split at computed
   · cases computed
   next out evaluated =>
-    obtain ⟨post, succeeds, -⟩ := PassedWalk.entry_runs Impl.PortfolioProgram.refresh.wellFormed t.fits
+    obtain ⟨post, succeeds, -⟩ := PassedWalk.entry_runs k.formed t.fits
       (show 2 ≤ 3 by decide) (few_first 2 once) (st := t.start) rfl rfl rfl evaluated
     have start : Percolator.Core.program ACC_MEM_LO t.start =
-        Impl.PortfolioWalk.refresh.entry getClockSlot ACC_MEM_LO t.start :=
-      (t.at_start PortfolioRan.refresh_routed).trans (by rw [Impl.PortfolioProgram.refresh.entry_eq])
+        k.walk.entry getClockSlot ACC_MEM_LO t.start := by
+      cases k
+      · exact (t.at_start PortfolioRan.refresh_routed).trans (by
+          rw [Impl.PortfolioProgram.refresh.entry_eq]
+          rfl)
+      · exact (t.at_start PortfolioRan.close_routed).trans (by
+          rw [Impl.PortfolioProgram.closeBroken.entry_eq]
+          rfl)
+    have ran {d : Attempt Percolator.Core.program k.op 2} (h : d.ok) : RanCalling (k.walk.entry getClockSlot) d.c
+        d.metas d.sg d.ix d.pid d.committed d.calls := by
+      cases k
+      · exact PortfolioRan.refresh_ran h
+      · exact PortfolioRan.close_ran h
     have ok : t.ok := ⟨post, start.trans succeeds⟩
-    obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := PortfolioRan.refresh_ran ok
-    obtain ⟨_, out', -, -, -, -, -, evaluated', wrote, -⟩ := Impl.PortfolioWalk.refresh.ran
-      Impl.PortfolioProgram.refresh.wellFormed t.fits ⟨st, post, same, stack, now, run, done⟩
+    obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := ran ok
+    obtain ⟨_, out', -, -, -, -, -, evaluated', wrote, -⟩ :=
+      k.walk.ran k.formed t.fits ⟨st, post, same, stack, now, run, done⟩
     cases Except.ok.inj (evaluated.symm.trans evaluated')
     have is := Option.some.inj computed
     have names : out.map Prod.fst = moves.map (·.key) := by

@@ -70,7 +70,23 @@ theorem priceData_new (new : UInt64) : byteArrayReadU64 (priceData new) 1 = new 
 def Leads (w : World) (metas : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (w' : World) : Prop :=
   ∃ calls, EntryStep dep (chain w) (.ours metas sg ix calls) (chain w')
 
-/-- A successful call that leaves exactly `changes` and touches nothing else. -/
+/-- A successful call that leaves exactly `changes` and touches nothing else leaves the next world. -/
+theorem committed_changes {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n)
+    (from_ : d.c = chain w) (ok : d.ok) (changes : List ChainAcct) (only : d.OnlyChanges (changes.map (·.key)))
+    (slot : w'.slot = w.slot) (known : ∀ m ∈ d.metas, m.isWritable = true → m.key ∈ keys)
+    (kept : ∀ a ∈ allAccounts w', a ∈ allAccounts w ∨ a ∈ changes)
+    (new : ∀ a ∈ changes, a ∈ allAccounts w' ∧ d.committed.acctOrEmpty a.key = a) : d.committed = chain w' :=
+  committed_is d from_ ok slot known fun a member => by
+    by_cases touched : a.key ∈ changes.map (·.key)
+    · obtain ⟨b, changed, same⟩ := List.mem_map.mp touched
+      obtain ⟨there, now⟩ := new b changed
+      obtain rfl : a = b := Option.some.inj ((accts_of member).symm.trans (same ▸ accts_of there))
+      exact now
+    · rcases kept a member with old | changed
+      · exact (only a.key touched).trans (from_ ▸ holds old)
+      · exact absurd (List.mem_map_of_mem changed) touched
+
+/-- The same as a step of Core. -/
 theorem leads {op : UInt8} {n : Nat} {metas : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
     {enough : n ≤ metas.length} {opcode : 0 < ix.size ∧ byteArrayRead ix 0 = op}
     {set : LocalTxSetup (chain w) metas sg ix program} (changes : List ChainAcct)
@@ -82,18 +98,11 @@ theorem leads {op : UInt8} {n : Nat} {metas : List TxAccMeta} {sg : List Pubkey}
     (new : ∀ a ∈ changes, a ∈ allAccounts w' ∧
       (call w metas sg ix enough opcode set).committed.acctOrEmpty a.key = a) :
     Leads w metas sg ix w' :=
-  ⟨_, step_of _ rfl rfl signers ok (committed_is _ rfl ok slot known fun a member => by
-    by_cases touched : a.key ∈ changes.map (·.key)
-    · obtain ⟨b, changed, same⟩ := List.mem_map.mp touched
-      obtain ⟨there, now⟩ := new b changed
-      obtain rfl : a = b := Option.some.inj ((accts_of member).symm.trans (same ▸ accts_of there))
-      exact now
-    · rcases kept a member with old | changed
-      · exact (only a.key touched).trans (holds old)
-      · exact absurd (List.mem_map_of_mem changed) touched)⟩
+  ⟨_, step_of _ rfl rfl signers ok (committed_changes _ rfl ok changes only slot known kept new)⟩
 
 /-- An account that the call leaves with some SOL is the same before the empty accounts are removed. -/
-theorem committed_of_new {op : UInt8} {n : Nat} (d : Attempt Percolator.Core.program op n) (ok : d.ok) (k : Pubkey)
+theorem committed_of_new {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n)
+    (ok : d.ok) (k : Pubkey)
     (rich : (d.after.acctOrEmpty k).lamports ≠ 0) : d.committed.acctOrEmpty k = d.after.acctOrEmpty k := by
   rw [d.after_eq ok] at rich ⊢
   cases get : d.committed.accts k with
@@ -107,7 +116,7 @@ theorem committed_of_new {op : UInt8} {n : Nat} (d : Attempt Percolator.Core.pro
       rw [ite_eq_right gone]
 
 /-- An account whose data alone changes, from the body `o` to the body `b`. -/
-theorem data_now {op : UInt8} {n : Nat} {d : Attempt Percolator.Core.program op n} (ok : d.ok) {k : Pubkey}
+theorem data_now {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : Attempt entry op n} (ok : d.ok) {k : Pubkey}
     {o b : Body} (old : d.c.acctOrEmpty k = o.at_ k)
     (only : d.after.acctOrEmpty k = { d.c.acctOrEmpty k with data := (d.after.acctOrEmpty k).data })
     (like : b.owner = o.owner ∧ b.lamports = o.lamports ∧ b.lamports ≠ 0)
@@ -146,7 +155,7 @@ theorem portfolio_is {a : ChainAcct} {b : Body}
 macro "others" : tactic => `(tactic| (
   intro a member
   simp only [allAccounts, List.mem_cons, List.not_mem_nil, or_false] at member ⊢
-  rcases member with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
+  rcases member with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
   all_goals simp only [h, true_or, or_true]))
 
 /-- A changed account stands in the list of the next world. -/
