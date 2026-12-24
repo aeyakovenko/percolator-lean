@@ -74,7 +74,8 @@ theorem still_there (dep : Deployment) (dex k : Pubkey) (c a c' : Chain) (es fs 
     (reached : Reached Percolator.Core.program dep c) (one : HistoryPath (EntryStep dep) c es a)
     (two : HistoryPath (EntryStep dep) a fs c') (at_ : MarketOf c dep.progId dex k)
     (end_ : MarketOf c' dep.progId dex k) (same : (marketAt c' k).marketId = (marketAt c k).marketId)
-    (open_yet : (marketAt c' k).status ≠ STATUS_RESOLVED) : MarketOf a dep.progId dex k ∧ (marketAt a k).marketId = (marketAt c k).marketId ∧
+    (open_yet : (marketAt c' k).status ≠ STATUS_RESOLVED) :
+    MarketOf a dep.progId dex k ∧ (marketAt a k).marketId = (marketAt c k).marketId ∧
     (marketAt a k).status ≠ STATUS_RESOLVED ∧ (marketAt a k).maxMoveBps = (marketAt c k).maxMoveBps ∧
     (marketAt a k).bufferAuth = (marketAt c k).bufferAuth := by
   sorry
@@ -290,7 +291,8 @@ theorem oneStepPerUpdate : OneStepPerUpdate := by
       exact ⟨entry, ne, c₀, _, fresh, path_append old before⟩
     have after : HistoryPath (EntryStep dep) c gone (reapZeroLamportAccounts a) := by
       simpa using path_append before (.reap (.nil _))
-    have thereA := still_there dep dex k c a c' gone _ reached before (plain (isEnd ▸ HistoryPath.reap rest)) market end_ sameId open_
+    have thereA := still_there dep dex k c a c' gone _ reached before (plain (isEnd ▸ HistoryPath.reap rest))
+      market end_ sameId open_
     have thereB := still_there dep dex k c _ c' gone _ reached after (plain (isEnd ▸ rest)) market end_ sameId open_
     exact ih isEnd gone after inside allowed
       (within_quiet dep dex k a _ _ _ reachedA thereA.1 (.inl rfl) thereB.1 within)
