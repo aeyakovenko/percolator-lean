@@ -23,7 +23,8 @@ open Percolator.Reward.Audit.SettleEpoch
 /-- What the checks read from an allowed call. -/
 def readOf (d : Call) : SettleRead :=
   { pot := d.epoch.before.pot, virtBids := d.epoch.before.virtBids, total := d.epoch.before.totalBids,
-    endSlot := d.epoch.before.endSlot, rate := d.config.before.rate, rollover := d.config.before.rollover,
+    endSlot := d.epoch.before.endSlot, rate := d.config.before.rate, minRate := d.config.before.minRate,
+    rollover := d.config.before.rollover,
     pending := d.config.before.pendingClaims, epochId := d.epoch.before.epochId }
 
 private theorem read_ok {d : Call} (A : d.Allowed) {x : Query.Inputs (Fin 6)} (saw : Saw x d.c d.metas d.sg d.ix d.pid)

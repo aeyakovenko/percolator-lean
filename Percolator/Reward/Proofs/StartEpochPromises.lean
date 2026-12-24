@@ -250,7 +250,7 @@ theorem Ran.written (r : Ran d x a b) {i : Fin 10} {spec : AccountSpec (Fin 10)}
   exact ⟨old, found, (r.saw.acct i).symm.trans same, after⟩
 
 theorem Ran.configAfter (r : Ran d x a b) :
-    d.cfgData d.committed = patched (d.cfgData d.c) (configWords a b) ∧ (d.cfgData d.c).size = 360 := by
+    d.cfgData d.committed = patched (d.cfgData d.c) (configWords a b) ∧ (d.cfgData d.c).size = 368 := by
   have words : (startConfigWrites a b).words = configWords a b := rfl
   obtain ⟨old, _, before, after⟩ := r.written r.configSat rfl
     (by
@@ -283,7 +283,7 @@ theorem Ran.epochAfter (r : Ran d x a b) : ∃ old : ByteArray, old.size = 96 �
   · unfold Call.epochData Chain.acctOrEmpty
     rw [after]
 
-theorem config_word (data : ByteArray) (size : data.size = 360) (a : StartRead) (b : StartPlan) :
+theorem config_word (data : ByteArray) (size : data.size = 368) (a : StartRead) (b : StartPlan) :
     ∀ word ∈ configWords a b, byteArrayReadU64 (patched data (configWords a b)) word.1.toNat = word.2 := by
   refine word_patched data _ ?_ fun word listed => ?_
   · simp only [configWords, List.pairwise_cons, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,

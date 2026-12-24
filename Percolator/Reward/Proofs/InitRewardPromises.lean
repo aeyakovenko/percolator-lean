@@ -58,13 +58,13 @@ structure Priced (a : SetupRead) : Prop where
   token : a.tokenKey = splTokenProgId
   target : isWrappedSol a.targetMintKey = false
   quote : a.quoteFreeze = 0 ∨ a.allowFreeze = 1
-  numbers : LimitsOk a.epochSlots a.minBatch a.rate
+  numbers : LimitsOk a.epochSlots a.minBatch a.rate a.minRate
 
 theorem priced {a : SetupRead} {slot : UInt64} (computed : (setupCheck a slot).eval = .ok ()) : Priced a := by
   dsl_unpack setupCheck at computed
   obtain ⟨token, target, quote, slots, batch, rate⟩ := computed
   simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.not_eq_true'] at *
-  exact ⟨eq_of_beq token, target, quote, slots.1, slots.2, batch.1, batch.2, rate.1, rate.2⟩
+  exact ⟨eq_of_beq token, target, quote, slots.1, slots.2, batch.1, batch.2, rate.1.1, rate.1.2, rate.2⟩
 
 theorem vaultsAreEmpty : VaultsAreEmpty := by
   intro d ok
@@ -170,7 +170,7 @@ theorem setup_laid (bump : UInt8) (a : SetupRead) : Laid 0 (setupWrites bump a).
   refine ⟨rfl, ?_⟩
   repeat' first | exact trivial | refine ⟨rfl, ?_⟩
 
-theorem setup_length (bump : UInt8) (a : SetupRead) : (setupWrites bump a).words.length = 45 := rfl
+theorem setup_length (bump : UInt8) (a : SetupRead) : (setupWrites bump a).words.length = 46 := rfl
 
 theorem bytes_of_word (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
     u64ToLeBytes (Writes.packU8s b0 b1 b2 b3 b4 b5 b6 b7) = [b0, b1, b2, b3, b4, b5, b6, b7] := by
@@ -188,7 +188,7 @@ theorem configRecords : ConfigRecords := by
   obtain ⟨a, r⟩ := ran d ok
   have facts := checked r.read
   have sat := r.sat _ (List.mem_cons_self ..)
-  have size : (d.c.acctOrEmpty d.config.key).data.size = 360 := size_of_exact d 0 (sat.exactSize _ rfl)
+  have size : (d.c.acctOrEmpty d.config.key).data.size = 368 := size_of_exact d 0 (sat.exactSize _ rfl)
   have live : (d.c.acctOrEmpty d.config.key).lamports ≠ 0 := sat.lamports rfl
   obtain ⟨found, has⟩ : ∃ found, d.c.accts d.config.key = some found := by
     cases h : d.c.accts d.config.key with
@@ -210,7 +210,7 @@ theorem configRecords : ConfigRecords := by
   refine ⟨_, canonical d r.address, ?_⟩
   rw [after, TypedRecord.afterWrites_eq, laid_toList _ _ 0 (setup_laid _ _) (by rw [setup_length, size]; decide),
     setup_length, List.take_zero, List.nil_append,
-    List.drop_of_length_le (by simp [show found.data.data.size = 360 from size]), List.append_nil]
+    List.drop_of_length_le (by simp [show found.data.data.size = 368 from size]), List.append_nil]
   rw [facts.read]
   have quoteData : (d.inputs.acct Setup.quoteMint).data = d.quoteMint.old.data := rfl
   have targetData : (d.inputs.acct Setup.targetMint).data = d.targetMint.old.data := rfl
@@ -272,7 +272,7 @@ theorem nothingLeftOut : NothingLeftOut := by
 /-- What the handler reads of a ready setup. -/
 def readOf (d : Call) : SetupRead :=
   { epochSlots := byteArrayReadU64 d.inputs.ix 1, minBatch := byteArrayReadU64 d.inputs.ix 9,
-    rate := byteArrayReadU64 d.inputs.ix 17,
+    rate := byteArrayReadU64 d.inputs.ix 17, minRate := byteArrayReadU64 d.inputs.ix 25,
     quoteDecimals := byteArrayRead (d.inputs.acct Setup.quoteMint).data 44,
     targetDecimals := byteArrayRead (d.inputs.acct Setup.targetMint).data 44,
     quoteFreeze := byteArrayReadU32 (d.inputs.acct Setup.quoteMint).data 46,
@@ -309,7 +309,7 @@ theorem count_ok {d : Call} (R : Ready d) : (setupCheck (readOf d) d.c.slot).eva
       simp [h]
     · have h : (readOf d).allowFreeze = 1 := allowed
       simp [h]
-  obtain ⟨a, b, c, e, f, g⟩ := R.numbers
+  obtain ⟨a, b, c, e, k, f, g⟩ := R.numbers
   have slots : (MIN_EPOCH_SLOTS ≤ (readOf d).epochSlots && (readOf d).epochSlots ≤ MAX_EPOCH_SLOTS) = true := by
     have x : (readOf d).epochSlots = d.epochSlots := congrArg (byteArrayReadU64 · 1) data
     rw [x]
@@ -318,10 +318,12 @@ theorem count_ok {d : Call} (R : Ready d) : (setupCheck (readOf d) d.c.slot).eva
     have x : (readOf d).minBatch = d.minBatch := congrArg (byteArrayReadU64 · 9) data
     rw [x]
     exact Bool.and_eq_true_iff.mpr ⟨decide_eq_true c, decide_eq_true e⟩
-  have rate : (MIN_RATE_E6 ≤ (readOf d).rate && (readOf d).rate ≤ MAX_RATE_E6) = true := by
+  have rate : (1 ≤ (readOf d).minRate && (readOf d).minRate ≤ (readOf d).rate && (readOf d).rate ≤ MAX_RATE_E6)
+      = true := by
     have x : (readOf d).rate = d.rate := congrArg (byteArrayReadU64 · 17) data
-    rw [x]
-    exact Bool.and_eq_true_iff.mpr ⟨decide_eq_true f, decide_eq_true g⟩
+    have y : (readOf d).minRate = d.minRate := congrArg (byteArrayReadU64 · 25) data
+    rw [x, y]
+    exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨decide_eq_true k, decide_eq_true f⟩, decide_eq_true g⟩
   unfold setupCheck
   simp only [Bind.bind, Query.Scalar.bind, Query.Scalar.require, Except.bind, target, Bool.not_false, quote, slots,
     batch, rate, ↓reduceIte,
@@ -437,7 +439,7 @@ theorem setUpWorks : SetUpWorks := by
   have read : setupRead.eval d.inputs = .ok (readOf d) := read_ok R
   have computed : (setupCheck (readOf d) d.c.slot).eval = .ok () := count_ok R
   exact d.meets_pda_routed initReward routed (fun _ => setup_safe _ _) (fun _ => setup_bounded _ _)
-    (fun _ _ _ _ => rfl) (fun _ _ no => nomatch no) (data ▸ (show (25 : UInt64).toNat ≤ d.ix.size from R.usual.2.2))
+    (fun _ _ _ _ => rfl) (fun _ _ no => nomatch no) (data ▸ (show (33 : UInt64).toNat ≤ d.ix.size from R.usual.2.2))
     ⟨R.usual.1, R.usual.2.1, sat, _, (), read, computed⟩ ⟨trivial, trivial, trivial, trivial⟩ address
 
 theorem promises : Promises :=

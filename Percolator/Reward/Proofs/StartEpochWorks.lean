@@ -319,7 +319,8 @@ private theorem only_config (d : Call) (ok : d.ok) :
     rfl,
     rfl,
     MemBytes.byteArrayReadU64_congr fun i hi => h (344 + i) (outside (by omega)),
-    MemBytes.byteArrayReadU64_congr fun i hi => h (352 + i) (outside (by omega))⟩
+    MemBytes.byteArrayReadU64_congr fun i hi => h (352 + i) (outside (by omega)),
+    MemBytes.byteArrayReadU64_congr fun i hi => h (360 + i) (outside (by omega))⟩
   · exact named
   · exact next
 

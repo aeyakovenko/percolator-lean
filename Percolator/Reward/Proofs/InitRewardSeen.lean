@@ -24,12 +24,12 @@ open Percolator.Reward.Audit.InitReward
 
 /-! ### The handler is safe, and its checks read inside the accounts -/
 
-/-- The 45 words of the record lie one after another from the start of the config. -/
+/-- The 46 words of the record lie one after another from the start of the config. -/
 theorem setup_offsets (bump : UInt8) (a : SetupRead) :
     (setupWrites bump a).words.map Prod.fst =
     [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152,
       160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 264, 272, 280, 288, 296, 304, 312,
-      320, 328, 336, 344, 352] := rfl
+      320, 328, 336, 344, 352, 360] := rfl
 
 theorem setup_safe (signer : PdaSigner (Fin 10)) (now : UInt64) : (initReward signer now).toUpdateN.Safe := by
   refine (initReward signer now).toVerifiedHandlerN.safe
@@ -37,7 +37,7 @@ theorem setup_safe (signer : PdaSigner (Fin 10)) (now : UInt64) : (initReward si
     (fun i j ne => absurd (Subsingleton.elim (α := Fin 1) i j) ne) (fun _ => List.Mem.head _) (fun _ => rfl)
     (fun _ => rfl) (fun _ a _ _ _ _ _ _ _ _ => ?_)
   intro f listed
-  have all : ((setupWrites signer.bump a).words.map Prod.fst).all (fun o => decide (o.toNat + 8 ≤ 360)) = true := by
+  have all : ((setupWrites signer.bump a).words.map Prod.fst).all (fun o => decide (o.toNat + 8 ≤ 368)) = true := by
     rw [setup_offsets]
     decide
   exact of_decide_eq_true (List.all_eq_true.mp all f.1 (List.mem_map_of_mem listed))
@@ -93,7 +93,7 @@ theorem routed : Attempt.Routes Handlers.dispatch 0 (CheckedDispatch.exactly 10
 structure Ran (d : Call) (a : SetupRead) : Prop where
   count : d.metas.length = 10
   distinct : d.Distinct
-  long : 25 ≤ d.ix.size
+  long : 33 ≤ d.ix.size
   sat : ∀ q ∈ (initReward (rewardAuthority.gate.signer d.inputs) d.c.slot).specs, q.2.Sat d.inputs q.1
   read : setupRead.eval d.inputs = .ok a
   computed : (setupCheck a d.c.slot).eval = .ok ()
@@ -104,7 +104,7 @@ structure Ran (d : Call) (a : SetupRead) : Prop where
 theorem ran (d : Call) (ok : d.ok) : ∃ a, Ran d a := by
   have run := d.ran_routed routed ok
   obtain ⟨count, run⟩ := RanCalling.exactly d.fits run (by decide)
-  have long : (25 : UInt64).toNat ≤ d.ix.size := by
+  have long : (33 : UInt64).toNat ≤ d.ix.size := by
     obtain ⟨st, post, same, stack, now, -, none, -, -, -, -, -, -, done, -, -⟩ := id run
     obtain ⟨_, _, _, _, _, _, long, _⟩ :=
       Handler.ran_pda_from initReward (fun _ => setup_safe _ _) (fun _ => setup_bounded _ _) d.fits same stack now
@@ -122,13 +122,13 @@ structure Checked (x : Query.Inputs (Fin 10)) (a : SetupRead) : Prop where
   quote : x.key Setup.quoteMint = byteArrayReadPubkey (x.acct Setup.dex).data Percolator.Rec.Dex.quoteMintOff.toNat
   recipient : x.key Setup.authority =
     byteArrayReadPubkey (x.acct Setup.market).data Percolator.Rec.Market.rewardRecipientOff.toNat
-  vault : (Query.requireLamports Setup.quoteVault RErr.vaultMismatch : Query (Fin 10) 25 Unit).eval x = .ok () ∧
+  vault : (Query.requireLamports Setup.quoteVault RErr.vaultMismatch : Query (Fin 10) 33 Unit).eval x = .ok () ∧
     byteArrayReadPubkey (x.acct Setup.quoteVault).data 0 = x.key Setup.quoteMint ∧
     byteArrayReadPubkey (x.acct Setup.quoteVault).data 32 = x.key Setup.authority ∧
     byteArrayReadU64 (x.acct Setup.quoteVault).data 64 = 0 ∧ byteArrayReadU32 (x.acct Setup.quoteVault).data 72 = 0 ∧
     byteArrayRead (x.acct Setup.quoteVault).data 108 = 1 ∧ byteArrayReadU32 (x.acct Setup.quoteVault).data 129 = 0 ∧
     byteArrayReadU32 (x.acct Setup.quoteVault).data 109 = 0
-  escrow : (Query.requireLamports Setup.targetEscrow RErr.vaultMismatch : Query (Fin 10) 25 Unit).eval x = .ok () ∧
+  escrow : (Query.requireLamports Setup.targetEscrow RErr.vaultMismatch : Query (Fin 10) 33 Unit).eval x = .ok () ∧
     byteArrayReadPubkey (x.acct Setup.targetEscrow).data 0 = x.key Setup.targetMint ∧
     byteArrayReadPubkey (x.acct Setup.targetEscrow).data 32 = x.key Setup.authority ∧
     byteArrayReadU64 (x.acct Setup.targetEscrow).data 64 = 0 ∧
@@ -139,7 +139,7 @@ structure Checked (x : Query.Inputs (Fin 10)) (a : SetupRead) : Prop where
   targetLive : byteArrayRead (x.acct Setup.targetMint).data 45 = 1
   noFreeze : byteArrayReadU32 (x.acct Setup.targetMint).data 46 = 0
   read : a = { epochSlots := byteArrayReadU64 x.ix 1, minBatch := byteArrayReadU64 x.ix 9,
-               rate := byteArrayReadU64 x.ix 17,
+               rate := byteArrayReadU64 x.ix 17, minRate := byteArrayReadU64 x.ix 25,
                quoteDecimals := byteArrayRead (x.acct Setup.quoteMint).data 44,
                targetDecimals := byteArrayRead (x.acct Setup.targetMint).data 44,
                quoteFreeze := byteArrayReadU32 (x.acct Setup.quoteMint).data 46,
@@ -151,12 +151,12 @@ structure Checked (x : Query.Inputs (Fin 10)) (a : SetupRead) : Prop where
                tokenKey := x.key Setup.token }
 
 theorem lamports_ok {x : Query.Inputs (Fin 10)} {i : Fin 10} {err : UInt64} (live : (x.acct i).lamports ≠ 0) :
-    (Query.requireLamports i err : Query (Fin 10) 25 Unit).eval x = .ok () := by
+    (Query.requireLamports i err : Query (Fin 10) 33 Unit).eval x = .ok () := by
   simp only [Query.query_bind, Query.requireLamports, Query.lamports, Query.check, Query.succeeds_test, bne_iff_ne]
   exact ⟨_, rfl, live, trivial⟩
 
 theorem has_lamports {x : Query.Inputs (Fin 10)} {i : Fin 10} {err : UInt64}
-    (passed : (Query.requireLamports i err : Query (Fin 10) 25 Unit).eval x = .ok ()) : (x.acct i).lamports ≠ 0 := by
+    (passed : (Query.requireLamports i err : Query (Fin 10) 33 Unit).eval x = .ok ()) : (x.acct i).lamports ≠ 0 := by
   simp only [Query.query_bind, Query.requireLamports, Query.lamports, Query.check, Query.succeeds_test,
     bne_iff_ne] at passed
   obtain ⟨_, is, live, -⟩ := passed

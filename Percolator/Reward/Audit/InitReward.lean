@@ -12,18 +12,22 @@ vault, a target token and its escrow, once. The config account is the reward. An
 market that names it.
 
 WHAT IS FIXED FOR EVER: the core program, dex, market, both mints, the quote vault, the target escrow, the token
-program, the length of an epoch and the smallest batch. Nobody can change them. The rate moves at each settlement.
+program, the length of an epoch, the smallest batch and the lowest rate. Nobody can change them. The rate moves at each
+settlement, never below the lowest rate.
 That they stay so is `RewardFixed` in `History.lean`; the sentences below speak of the setup alone.
 
 WHAT IS BOUGHT AND BURNT: bidders pay in the target token, and what is bid is burned at settlement. They get quote
 tokens: the fees that the market pays to the reward authority.
 
+THE LOWEST RATE, chosen by whoever sets the reward up: below it the reward never sells its fees. Too high and nobody
+buys; too low and a lone bidder after quiet epochs pays almost nothing.
+
 WHERE THE MONEY IS: the quote in the quote vault and the bids in the target escrow. Only the reward authority, an
 address of this program, can move them.
 
 Accounts, exactly ten: config (writable, signs), core program, dex, market, reward authority, quote mint, quote vault,
-target mint, target escrow, token program (SPL Token). Data: `[0]`, then the epoch length, the smallest batch and the
-starting rate (8 bytes each).
+target mint, target escrow, token program (SPL Token). Data: `[0]`, then the epoch length, the smallest batch, the
+starting rate and the lowest rate (8 bytes each).
 
 THE RISK OF A BIDDER: WHICH core program the reward trusts is the choice of whoever sets it up. It is recorded, not
 checked. A made-up core can promise a reward that does not exist. Read the recorded core program and market before you
@@ -48,19 +52,21 @@ variable (d : Call)
 def epochSlots : UInt64 := byteArrayReadU64 d.ix 1
 def minBatch : UInt64 := byteArrayReadU64 d.ix 9
 def rate : UInt64 := byteArrayReadU64 d.ix 17
+def minRate : UInt64 := byteArrayReadU64 d.ix 25
 /-- The seeds of the reward authority: `"rewm"` and the config's address. -/
 def seeds : List UInt8 := u32ToLeBytes TAG_REW_AUTH ++ pubkeyToBytes d.config.key
 end Call
 
-/-- The limits of the three numbers.
+/-- The limits of the four numbers.
     Epoch length: at least 32 slots, so that a bid can land at all (several leaders); at most 216000, about a day, so
     that bids are not locked for long.
     Smallest batch: at least one quote atom; at most 2^62 / 10^6, so that the reserve bid that the next instruction
     derives from it and the rate stays below 2^62.
-    Rate (target atoms per quote atom, times 10^6): 1 to 10^12, the range that settlement keeps it in. -/
-def LimitsOk (epochSlots minBatch rate : UInt64) : Prop :=
+    Rates (target atoms per quote atom, times 10^6): the lowest rate is at least 1, and the starting rate is from the
+    lowest rate to 10^12, the range that settlement keeps it in. -/
+def LimitsOk (epochSlots minBatch rate minRate : UInt64) : Prop :=
   32 ≤ epochSlots ∧ epochSlots ≤ 216000 ∧ 1 ≤ minBatch ∧ minBatch ≤ 4611686018427 ∧
-  1 ≤ rate ∧ rate ≤ 1000000000000
+  1 ≤ minRate ∧ minRate ≤ rate ∧ rate ≤ 1000000000000
 
 def decimals (a : ChainAcct) : UInt8 := byteArrayRead a.data 44
 
@@ -120,12 +126,13 @@ def MintsAreUsable : Prop := ∀ d : Call, d.ok →
   TargetAllowed d.targetMint.key ∧
   (NoFreeze d.quoteMint.old ∨ d.dex.before.allowFreeze = 1)
 
-/-- 5. The three numbers are within their limits. -/
-def NumbersInRange : Prop := ∀ d : Call, d.ok → LimitsOk d.epochSlots d.minBatch d.rate
+/-- 5. The four numbers are within their limits. -/
+def NumbersInRange : Prop := ∀ d : Call, d.ok → LimitsOk d.epochSlots d.minBatch d.rate d.minRate
 
-/-- The config record: 360 bytes, in order. Nothing else is in it. -/
+/-- The config record: 368 bytes, in order. Nothing else is in it. -/
 def record (bump quoteDecimals targetDecimals : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow
-    token : Pubkey) (epochSlots minBatch rate marketId : UInt64) : List UInt8 :=
+    token : Pubkey) (epochSlots minBatch rate marketId minRate : UInt64) :
+    List UInt8 :=
   u32ToLeBytes MAGIC_REWARD ++ [bump, 0 /- free -/, quoteDecimals, targetDecimals] ++
   pubkeyToBytes core ++ pubkeyToBytes dex ++ pubkeyToBytes market ++ pubkeyToBytes quoteMint ++
   pubkeyToBytes quoteVault ++ pubkeyToBytes targetMint ++ pubkeyToBytes targetEscrow ++ pubkeyToBytes token ++
@@ -133,14 +140,14 @@ def record (bump quoteDecimals targetDecimals : UInt8) (core dex market quoteMin
   u64ToLeBytes epochSlots ++ u64ToLeBytes minBatch ++ u64ToLeBytes rate ++
   u64ToLeBytes 0 /- epoch number -/ ++ u64ToLeBytes 0 /- quote of the open epoch -/ ++
   u64ToLeBytes 0 /- rolled over -/ ++ u64ToLeBytes 0 /- claims not yet paid -/ ++
-  u64ToLeBytes marketId
+  u64ToLeBytes marketId ++ u64ToLeBytes minRate
 
-/-- 6. The config holds exactly this record: what was checked, the three numbers, the canonical bump of the reward
+/-- 6. The config holds exactly this record: what was checked, the four numbers, the canonical bump of the reward
     authority, and zero everywhere else. -/
 def ConfigRecords : Prop := ∀ d : Call, d.ok → ∃ bump, CanonicalBump d.seeds d.pid d.authority.key bump ∧
   d.config.after.data.toList = record bump (decimals d.quoteMint.old) (decimals d.targetMint.old)
     d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key d.targetMint.key d.targetEscrow.key
-    d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId
+    d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId d.minRate
 
 /-- 7. Nothing else changes: of the config only the data, not its length, owner or lamports, and no other account. No
     other program is called, so no tokens and no lamports move. -/
@@ -148,12 +155,12 @@ def NothingElseChanges : Prop := ∀ d : Call, d.ok →
   d.config.committed = { d.config.old with data := d.config.committed.data } ∧
   d.OnlyChanges [d.config.key] ∧ d.calls = []
 
-/-- 8. A setup that works has exactly ten accounts, not fewer or more, and at least 25 bytes of data. -/
-def NothingLeftOut : Prop := (∀ d : Call, d.ok → d.metas.length = 10 ∧ 25 ≤ d.ix.size) ∧ Call.ExactlyThisManyAccounts
+/-- 8. A setup that works has exactly ten accounts, not fewer or more, and at least 33 bytes of data. -/
+def NothingLeftOut : Prop := (∀ d : Call, d.ok → d.metas.length = 10 ∧ 33 ≤ d.ix.size) ∧ Call.ExactlyThisManyAccounts
 
 /-- What a setup needs. NARROWER than what is accepted only in `usual`. -/
 structure Ready (d : Call) : Prop where
-  usual : d.metas.length = 10 ∧ d.Distinct ∧ 25 ≤ d.ix.size
+  usual : d.metas.length = 10 ∧ d.Distinct ∧ 33 ≤ d.ix.size
   /-- Every account that is read has lamports, as every account on the chain does. -/
   funded : ∀ a ∈ [d.dex.old, d.market.old, d.quoteMint.old, d.quoteVault.old, d.targetMint.old,
     d.targetEscrow.old], a.lamports ≠ 0
@@ -171,7 +178,7 @@ structure Ready (d : Call) : Prop where
   mints : IsMint d.quoteMint.old ∧ IsMint d.targetMint.old ∧ NoFreeze d.targetMint.old ∧
     TargetAllowed d.targetMint.key ∧
     (NoFreeze d.quoteMint.old ∨ d.dex.before.allowFreeze = 1)
-  numbers : LimitsOk d.epochSlots d.minBatch d.rate
+  numbers : LimitsOk d.epochSlots d.minBatch d.rate d.minRate
 
 /-- 9. A setup that is ready is never refused. -/
 def SetUpWorks : Prop := ∀ d : Call, Ready d → d.ok

@@ -129,7 +129,7 @@ theorem Ran.paidSome (r : Ran d x a b c₁) : (b.pay != 0) = true ↔ d.pay ≠ 
 def configWords (b : ClaimPlan) : Contract.Words := [(344, b.pending)]
 
 theorem Ran.configAfter (r : Ran d x a b c₁) :
-    d.cfgData d.committed = patched (d.cfgData d.c) (configWords b) ∧ (d.cfgData d.c).size = 360 := by
+    d.cfgData d.committed = patched (d.cfgData d.c) (configWords b) ∧ (d.cfgData d.c).size = 368 := by
   have words : (claimConfigWrites b).words = configWords b := rfl
   obtain ⟨old, _, before, after⟩ := r.written r.configSat rfl
     (by
@@ -230,7 +230,7 @@ private theorem owed (d : Call) (ok : d.ok) :
     · simp only [configWords, List.mem_cons, List.not_mem_nil, or_false] at listed
       subst listed
       rw [cfgSize]
-      change 344 + 8 ≤ 360
+      change 344 + 8 ≤ 368
       decide
   refine ⟨?_, r.configKept, by rw [cfgAfter, patched_size], fun i out => ?_⟩
   · rw [stored, ← r.pay, ← pending]
@@ -466,7 +466,8 @@ theorem owesLess : OwesLess := by
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
-      ?_, MemBytes.byteArrayReadU64_congr (outside (by decide))⟩
+      ?_, MemBytes.byteArrayReadU64_congr (outside (by decide)),
+      MemBytes.byteArrayReadU64_congr (outside (by decide))⟩
     change rewPending (d.cfgData d.committed) = rewPending (d.cfgData d.c) - UInt64.ofNat d.pay
     refine UInt64.toNat_inj.mp ?_
     have le : UInt64.ofNat d.pay ≤ rewPending (d.cfgData d.c) := UInt64.le_iff_toNat_le.mpr (by

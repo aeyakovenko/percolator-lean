@@ -41,7 +41,7 @@ theorem isReward_iff (c : Chain) (pid k : Pubkey) : IsReward c pid k ↔ (c.acct
   Iff.rfl
 
 /-- The reserve rate is within the range that `InitReward` accepts. -/
-def RateOk (r : Reward.Rec.Reward) : Prop := MIN_RATE_E6.toNat ≤ r.rate.toNat ∧ r.rate.toNat ≤ MAX_RATE_E6.toNat
+def RateOk (r : Reward.Rec.Reward) : Prop := r.minRate.toNat ≤ r.rate.toNat ∧ r.rate.toNat ≤ MAX_RATE_E6.toNat
 
 /-- What every config of this program holds: another program as its Core, a target escrow that is none of the
 accounts that `StartEpoch` hands to the Core, but for the one it takes unchecked, and a rate within its range. -/

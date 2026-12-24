@@ -35,6 +35,7 @@ svm_struct Reward marker "REWM" error Percolator.PErr.invalidMagic where
   | rollover          : u64    @ 336
   | pendingClaims     : u64    @ 344
   | marketId          : u64    @ 352
+  | minRate           : u64    @ 360
 
 /-- One auction epoch. -/
 svm_struct Epoch marker "EPCH" error Percolator.PErr.invalidMagic where

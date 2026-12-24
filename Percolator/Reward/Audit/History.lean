@@ -49,7 +49,7 @@ def Began (dep : Deployment) (c : Chain) : Prop :=
   ∃ c₀ history, (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) ∧ HistoryPath (EntryStep dep) c₀ history c
 
 /-- 1. A reward stays, and of its record only the current epoch, the rate, the open epoch's quote, the quote rolled
-    over and the claims not yet paid ever change. -/
+    over and the claims not yet paid ever change. So the lowest rate never changes. -/
 def RewardFixed : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (cfg : Pubkey),
   Began dep c → HistoryPath (EntryStep dep) c history c' → IsReward c dep.progId cfg →
   IsReward c' dep.progId cfg ∧
@@ -174,10 +174,10 @@ def ClaimsWithinPot : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : Lis
   (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) → InRow dep c₀ ds c' → (∀ d ∈ ds, d.ok ∧ d.epoch.key = e) →
   (ds.map ClaimQuote.Call.pay).sum ≤ (epochAt c' e).pot.toNat
 
-/-- 11. The reserve rate of every reward is always within 1 and 10^12, the range that `InitReward` accepts. -/
+/-- 11. The reserve rate of every reward is always within the reward's own lowest rate and 10^12. -/
 def RateStaysInBounds : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Began dep c →
   IsReward c dep.progId cfg →
-  MIN_RATE_E6.toNat ≤ (rewardAt c cfg).rate.toNat ∧ (rewardAt c cfg).rate.toNat ≤ MAX_RATE_E6.toNat
+  (rewardAt c cfg).minRate.toNat ≤ (rewardAt c cfg).rate.toNat ∧ (rewardAt c cfg).rate.toNat ≤ MAX_RATE_E6.toNat
 
 def Promises : Prop :=
   RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted ∧ SharesCovered ∧ VaultCoversDebts ∧ EscrowHoldsBids ∧ NeverStuck ∧

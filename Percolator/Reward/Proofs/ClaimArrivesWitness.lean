@@ -34,7 +34,7 @@ def configData : ByteArray :=
   ⟨⟨u32ToLeBytes MAGIC_REWARD ++ [253, 0, 6, 6] ++ pubkeyToBytes abiVaultPid ++ pubkeyToBytes abiDexKey ++
     pubkeyToBytes abiWMktKey ++ pubkeyToBytes abiWMintKey ++ pubkeyToBytes abiWDestKey ++ List.replicate 128 0 ++
     u64ToLeBytes 100 ++ u64ToLeBytes 1 ++ u64ToLeBytes 1000000 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++
-    u64ToLeBytes 500 ++ List.replicate 16 0⟩⟩
+    u64ToLeBytes 500 ++ List.replicate 16 0 ++ u64ToLeBytes 1⟩⟩
 
 /-- The market owes 500,000 to the reward authority. -/
 def market : ChainAcct :=

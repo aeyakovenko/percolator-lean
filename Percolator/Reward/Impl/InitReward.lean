@@ -28,6 +28,7 @@ structure SetupRead where
   epochSlots : UInt64
   minBatch : UInt64
   rate : UInt64
+  minRate : UInt64
   quoteDecimals : UInt8
   targetDecimals : UInt8
   quoteFreeze : UInt32
@@ -45,7 +46,7 @@ structure SetupRead where
 open Setup LeanSVM.Verify.Query in
 /-- An empty SPL Token account of `mint` that the reward authority alone controls, and not of wrapped SOL: anybody can
     change what a wrapped SOL account says it holds. It has lamports, so it stays: the record stores its address. -/
-@[inline] def emptyVault (vault mint : Fin 10) : Query (Fin 10) 25 Unit := do
+@[inline] def emptyVault (vault mint : Fin 10) : Query (Fin 10) 33 Unit := do
   requireLamports vault RErr.vaultMismatch
   check (← same (.field vault 0) (.account mint)) RErr.vaultMismatch
   check (← same (.field vault 32) (.account authority)) RErr.vaultMismatch
@@ -56,7 +57,7 @@ open Setup LeanSVM.Verify.Query in
   check ((← tag vault 109) == 0) RErr.vaultMismatch
 
 open Setup LeanSVM.Verify.Query in
-@[inline] def setupRead : Query (Fin 10) 25 SetupRead := do
+@[inline] def setupRead : Query (Fin 10) 33 SetupRead := do
   check (← same (.field market Percolator.Rec.Market.dexOff) (.account dex)) RErr.mktMismatch
   check (← same (.field dex Percolator.Rec.Dex.quoteMintOff) (.account quoteMint)) RErr.mintMismatch
   check (← same (.field market Percolator.Rec.Market.rewardRecipientOff) (.account authority)) RErr.recipientBad
@@ -65,7 +66,7 @@ open Setup LeanSVM.Verify.Query in
   check ((← byte quoteMint 45) == 1) RErr.mintMismatch
   check ((← byte targetMint 45) == 1) RErr.mintMismatch
   check ((← tag targetMint 46) == 0) RErr.mintMismatch
-  return { epochSlots := ← arg 1, minBatch := ← arg 9, rate := ← arg 17
+  return { epochSlots := ← arg 1, minBatch := ← arg 9, rate := ← arg 17, minRate := ← arg 25
            quoteDecimals := ← byte quoteMint 44
            targetDecimals := ← byte targetMint 44
            quoteFreeze := ← tag quoteMint 46
@@ -94,9 +95,9 @@ open LeanSVM.Verify.Query in
   Scalar.require (a.quoteFreeze == 0 || a.allowFreeze == 1) RErr.mintMismatch
   Scalar.require (MIN_EPOCH_SLOTS ≤ a.epochSlots && a.epochSlots ≤ MAX_EPOCH_SLOTS) PErr.invalidParams
   Scalar.require (1 ≤ a.minBatch && a.minBatch ≤ 4611686018427) PErr.invalidParams
-  Scalar.require (MIN_RATE_E6 ≤ a.rate && a.rate ≤ MAX_RATE_E6) PErr.invalidParams
+  Scalar.require (1 ≤ a.minRate && a.minRate ≤ a.rate && a.rate ≤ MAX_RATE_E6) PErr.invalidParams
 
-/-- The whole config record, all 360 bytes: what is not named here is written as zero. -/
+/-- The whole config record, all 368 bytes: what is not named here is written as zero. -/
 @[inline] def setupWrites (bump : UInt8) (a : SetupRead) : Writes :=
   Writes.putU8sInWord RewOff.magic 0x52 0x45 0x57 0x4D bump 0 a.quoteDecimals a.targetDecimals <|
   .putPubkey RewOff.percProg a.coreKey <| .putPubkey RewOff.dex a.dexKey <|
@@ -109,7 +110,8 @@ open LeanSVM.Verify.Query in
   .put RewOff.reserveRateE6 a.rate <|
   /- epoch number and the running sums -/
   .put 320 0 <| .put 328 0 <| .put 336 0 <| .put 344 0 <|
-  .put RewOff.marketId a.marketId .nil
+  .put RewOff.marketId a.marketId <|
+  .put RewOff.minRateE6 a.minRate .nil
 
 open Setup in
 /-- The reward authority: the canonical address for `["rewm", config]`. -/
@@ -121,8 +123,8 @@ def rewardAuthority : PdaCheck (Fin 10) where
 
 open Setup in
 /-- Op 0 (`InitReward`): set up the reward of an unused config account, once. The config signs.
-    Ix data: `[0, epochSlots:u64, minBatch:u64, rate:u64]`. -/
-@[inline] def initReward (signer : PdaSigner (Fin 10)) (_now : UInt64) : LeanSVM.Verify.Handler 1 (Fin 10) 25
+    Ix data: `[0, epochSlots:u64, minBatch:u64, rate:u64, minRate:u64]`. -/
+@[inline] def initReward (signer : PdaSigner (Fin 10)) (_now : UInt64) : LeanSVM.Verify.Handler 1 (Fin 10) 33
     SetupRead Unit where
   targets := fun _ => config
   specs := [

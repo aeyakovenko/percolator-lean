@@ -42,7 +42,7 @@ def vaultData (mint : Pubkey) : ByteArray :=
 
 def chain : Chain :=
   WitnessAuto.mkChain 60
-    [⟨wConfig, wPid, 1000, ⟨⟨List.replicate 360 0⟩⟩, false⟩, ⟨wCore, Pubkey.zero, 1, ByteArray.empty, true⟩,
+    [⟨wConfig, wPid, 1000, ⟨⟨List.replicate 368 0⟩⟩, false⟩, ⟨wCore, Pubkey.zero, 1, ByteArray.empty, true⟩,
      ⟨wDex, wCore, 1000, dexData, false⟩, ⟨wMarket, wCore, 1000, marketData, false⟩,
      ⟨wQuoteMint, splTokenProgId, 1000, mintData, false⟩,
      ⟨wQuoteVault, splTokenProgId, 1000, vaultData wQuoteMint, false⟩,
@@ -53,7 +53,8 @@ def metas : List TxAccMeta :=
   [⟨wConfig, true⟩, ⟨wCore, false⟩, ⟨wDex, false⟩, ⟨wMarket, false⟩, ⟨wAuthority, false⟩, ⟨wQuoteMint, false⟩,
     ⟨wQuoteVault, false⟩, ⟨wTargetMint, false⟩, ⟨wTargetEscrow, false⟩, ⟨splTokenProgId, false⟩]
 
-def initIx : ByteArray := ⟨⟨[0] ++ u64ToLeBytes 100 ++ u64ToLeBytes 1000 ++ u64ToLeBytes 1000000⟩⟩
+def initIx : ByteArray := ⟨⟨[0] ++ u64ToLeBytes 100 ++ u64ToLeBytes 1000 ++ u64ToLeBytes 1000000 ++
+  u64ToLeBytes 1⟩⟩
 
 theorem fits (sg : List Pubkey) (short : sg = [wConfig] ∨ sg = []) : AgaveTxBounds chain metas sg initIx := by
   unfold AgaveTxBounds

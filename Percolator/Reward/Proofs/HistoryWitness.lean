@@ -63,9 +63,9 @@ def withConfig (data : List UInt8) : Chain :=
     blankReceipt wReceipt2 :: others)
 
 def c₀ : Chain := WitnessAuto.mkChain 60 others
-def c₁ : Chain := withConfig (List.replicate 360 0)
+def c₁ : Chain := withConfig (List.replicate 368 0)
 def c₂ : Chain := withConfig (Audit.InitReward.record 253 6 6 abiVaultPid abiDexKey abiWMktKey abiWMintKey abiWDestKey
-  wTargetMint wTargetEscrow splTokenProgId 100 1000 1000000 0)
+  wTargetMint wTargetEscrow splTokenProgId 100 1000 1000000 0 1)
 
 def dep : Deployment :=
   { progId := wPid, entrypoint := dispatch,
@@ -104,7 +104,7 @@ theorem made : AgaveExternalIxStep systemProgId dep.isOffCurve dep.isProgPda dep
     · exact List.getElem_replicate ..
     · rfl
   rcases List.mem_cons.mp listed with rfl | listed
-  · exact zeros 360 i
+  · exact zeros 368 i
   rcases List.mem_cons.mp listed with rfl | listed
   · exact zeros 96 i
   rcases List.mem_cons.mp listed with rfl | listed
@@ -113,10 +113,10 @@ theorem made : AgaveExternalIxStep systemProgId dep.isOffCurve dep.isProgPda dep
   · exact zeros 120 i
   have was : c₀.accts k = some a' := by
     have key : a'.key = k := by
-      have at_ : (withConfig (List.replicate 360 0)).accts k = some a' := by
+      have at_ : (withConfig (List.replicate 368 0)).accts k = some a' := by
         rw [withConfig, WitnessAuto.mkChain_accts]
         exact now
-      exact (withConfig (List.replicate 360 0)).keysConsistent k a' at_
+      exact (withConfig (List.replicate 368 0)).keysConsistent k a' at_
     subst key
     simp only [others, List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -170,7 +170,8 @@ theorem leavesConfig (d : Audit.InitReward.Call) (ok : d.ok) (on : d.c = c₁) (
     (configKey : d.config.key = wConfig) (known : CanonicalBump d.seeds d.pid d.authority.key 253)
     (bytes : Audit.InitReward.record 253 (Audit.InitReward.decimals d.quoteMint.old)
       (Audit.InitReward.decimals d.targetMint.old) d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key
-      d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId =
+      d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots d.minBatch d.rate
+        d.market.before.marketId d.minRate =
       (c₂.acctOrEmpty wConfig).data.data.toList) : d.committed = c₂ := by
   obtain ⟨bump, canonical, data⟩ := Percolator.Reward.Proofs.InitReward.configRecords _ ok
   obtain ⟨shape, _, _⟩ := Percolator.Reward.Proofs.InitReward.nothingElseChanges _ ok

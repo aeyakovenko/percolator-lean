@@ -4,6 +4,8 @@ use crate::new_market::Terms;
 use crate::world::*;
 
 const SLOTS: u64 = 32;
+/// The lowest rate the reward of these stories is set up with: 0.3 target atoms per quote atom.
+const LOWEST: u64 = 300_000;
 
 struct Reward {
     w: World,
@@ -69,7 +71,7 @@ impl Reward {
                 read(w.mint), read(TOKEN_PROGRAM_ID)],
         };
         let numbers = match op {
-            0 => vec![SLOTS, 1_000, U],
+            0 => vec![SLOTS, 1_000, U, LOWEST],
             2 => vec![10 * U],
             _ => vec![],
         };
@@ -114,6 +116,21 @@ fn fees_are_sold_and_the_bid_is_burned() {
     assert_eq!((token_amount(&r.w.svm, &r.escrow), token_amount(&r.w.svm, &r.source)), (0, 90 * U));
     assert_eq!(read_u64(&r.w.svm, &r.target, 36), 90 * U, "the supply");
     assert_eq!(r.w.svm.get_account(&r.receipt.pubkey()).map_or(0, |a| a.lamports), 0);
+}
+
+/// Epochs without bids halve the rate, and it stops at the lowest rate that the reward was set up with.
+#[test]
+fn the_rate_stops_at_the_lowest() {
+    let mut r = Reward::new();
+    r.step(0);
+    let mut rates = vec![];
+    for _ in 0..3 {
+        r.epoch = create_prog_acc_kp(&mut r.w.svm, &r.program, EPOCH_SIZE);
+        r.step(1);
+        r.step(3);
+        rates.push(read_u64(&r.w.svm, &r.config.pubkey(), 312));
+    }
+    assert_eq!(rates, [U / 2, LOWEST, LOWEST]);
 }
 
 /// Each account of the reward, the Core or the token program is too short or too long, with the right bytes as far as

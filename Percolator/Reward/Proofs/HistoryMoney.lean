@@ -19,9 +19,9 @@ variable {cfg : Pubkey}
 /-! ### `InitReward` -/
 
 theorem record_rest (bump q t : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow token : Pubkey)
-    (epochSlots minBatch rate marketId : UInt64) :
+    (epochSlots minBatch rate marketId minRate : UInt64) :
     let r := Reward.Rec.Reward.readBytes ⟨(Audit.InitReward.record bump q t core dex market quoteMint quoteVault
-      targetMint targetEscrow token epochSlots minBatch rate marketId).toArray⟩
+      targetMint targetEscrow token epochSlots minBatch rate marketId minRate).toArray⟩
     r.pdaBump = bump ∧ r.targetMint = targetMint ∧ r.activeQuote = 0 ∧ r.rollover = 0 ∧ r.pendingClaims = 0 := by
   intro r
   have l32 : ∀ v : UInt32, (u32ToLeBytes v).length = 4 := fun _ => rfl
@@ -44,7 +44,7 @@ theorem record_rest (bump q t : UInt8) (core dex market quoteMint quoteVault tar
       show byteArrayRead ⟨l.toArray⟩ (o + 4 + 3) = 0 from at_ 7 (by omega)]
     rfl
   obtain ⟨bumpAt, mintAt, activeAt, rolledAt, pendingAt⟩ := each ⟨(Audit.InitReward.record bump q t core dex market
-    quoteMint quoteVault targetMint targetEscrow token epochSlots minBatch rate marketId).toArray⟩
+    quoteMint quoteVault targetMint targetEscrow token epochSlots minBatch rate marketId minRate).toArray⟩
   dsimp only [r]
   rw [bumpAt, mintAt, activeAt, rolledAt, pendingAt]
   unfold Audit.InitReward.record
@@ -103,14 +103,14 @@ theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid
   subst mine
   have fields := record_fields bump (Audit.InitReward.decimals d.quoteMint.old)
     (Audit.InitReward.decimals d.targetMint.old) d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key
-    d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId
+    d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId d.minRate
   have rest := record_rest bump (Audit.InitReward.decimals d.quoteMint.old)
     (Audit.InitReward.decimals d.targetMint.old) d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key
-    d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId
+    d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId d.minRate
   have record : rewardAt d.committed d.config.key = Reward.Rec.Reward.readBytes ⟨(Audit.InitReward.record bump
       (Audit.InitReward.decimals d.quoteMint.old) (Audit.InitReward.decimals d.targetMint.old) d.core.key d.dex.key
       d.market.key d.quoteMint.key d.quoteVault.key d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots
-      d.minBatch d.rate d.market.before.marketId).toArray⟩ := by
+      d.minBatch d.rate d.market.before.marketId d.minRate).toArray⟩ := by
     unfold rewardAt
     rw [new.2]
   rw [← record] at fields rest

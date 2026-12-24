@@ -23,6 +23,7 @@ abbrev rewActiveEpochId (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.ac
 abbrev rewActiveQuote (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.activeQuote.toNat
 abbrev rewRollover (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.rolloverQuote.toNat
 abbrev rewPending (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.pendingClaims.toNat
+abbrev rewMinRate (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.minRateE6.toNat
 abbrev rewMarketId (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.marketId.toNat
 abbrev rewTargetMint (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.targetMint.toNat
 abbrev rewTargetEscrow (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.targetEscrow.toNat

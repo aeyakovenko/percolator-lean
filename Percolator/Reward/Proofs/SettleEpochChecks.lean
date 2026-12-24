@@ -30,6 +30,7 @@ structure Checked (x : Query.Inputs (Fin 6)) (a : SettleRead) : Prop where
                total := epTotalBids (x.acct Settle.epoch).data,
                endSlot := epEndSlot (x.acct Settle.epoch).data,
                rate := rewRate (x.acct Settle.config).data,
+               minRate := rewMinRate (x.acct Settle.config).data,
                rollover := rewRollover (x.acct Settle.config).data,
                pending := rewPending (x.acct Settle.config).data,
                epochId := epEpochId (x.acct Settle.epoch).data }
@@ -44,17 +45,16 @@ theorem checked {x : Query.Inputs (Fin 6)} {a : SettleRead} (h : settleRead.eval
   exact live
 
 /-- The rate the handler computes is the one of the promises. -/
-def newRate (pot virtBids total rate : Nat) : Nat :=
+def newRate (pot virtBids total rate lowest : Nat) : Nat :=
   if virtBids ≤ total ∧ 0 < total ∧ 0 < pot then
-    Nat.min (Nat.min MAX_RATE_E6.toNat (2 * rate)) (Nat.max MIN_RATE_E6.toNat (total * 1000000 / pot))
+    Nat.min (Nat.min MAX_RATE_E6.toNat (2 * rate)) (Nat.max lowest (total * 1000000 / pot))
   else if 0 < total ∧ (virtBids + 3) / 4 ≤ total then
-    Nat.min MAX_RATE_E6.toNat (Nat.max MIN_RATE_E6.toNat rate)
-  else Nat.max MIN_RATE_E6.toNat (rate / 2)
+    if rate < lowest then lowest else Nat.min MAX_RATE_E6.toNat rate
+  else Nat.max lowest (rate / 2)
 
 theorem rate_ok {a : SettleRead} {r : UInt64} (h : (nextRate a).eval = .ok r) :
-    r.toNat = newRate a.pot.toNat a.virtBids.toNat a.total.toNat a.rate.toNat := by
+    r.toNat = newRate a.pot.toNat a.virtBids.toNat a.total.toNat a.rate.toNat a.minRate.toNat := by
   have most : MAX_RATE_E6.toNat = 1000000000000 := by decide
-  have least : MIN_RATE_E6.toNat = 1 := by decide
   have million : (1000000 : UInt64).toNat = 1000000 := rfl
   have two : (2 : UInt64).toNat = 2 := rfl
   have zero : (0 : UInt64).toNat = 0 := rfl
@@ -94,7 +94,7 @@ theorem rate_ok {a : SettleRead} {r : UInt64} (h : (nextRate a).eval = .ok r) :
           have step := Nat.mul_le_mul_right 1000000 times
           omega)
       rw [capNat, most]
-      have atLeast : 1000000000000 ≤ Nat.max MIN_RATE_E6.toNat (a.total.toNat * 1000000 / a.pot.toNat) :=
+      have atLeast : 1000000000000 ≤ Nat.max a.minRate.toNat (a.total.toNat * 1000000 / a.pot.toNat) :=
         Nat.le_trans over (Nat.le_max_right _ _)
       exact ((Nat.min_eq_left (Nat.le_trans (Nat.min_le_left _ _) atLeast))).symm
     · rw [Query.Scalar.eval_ok_bind] at h
@@ -103,14 +103,14 @@ theorem rate_ok {a : SettleRead} {r : UInt64} (h : (nextRate a).eval = .ok r) :
       rw [million] at c
       change Except.ok (if cap ≤ _ then cap else _) = .ok r at h
       cases h
-      have floor : (if cleared < MIN_RATE_E6 then MIN_RATE_E6 else cleared).toNat =
-          Nat.max MIN_RATE_E6.toNat cleared.toNat := by
+      have floor : (if cleared < a.minRate then a.minRate else cleared).toNat =
+          Nat.max a.minRate.toNat cleared.toNat := by
         split
         · next low => exact (Nat.max_eq_left (Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp low))).symm
         · next high =>
           exact (Nat.max_eq_right (Nat.le_of_not_lt fun lt => high (UInt64.lt_iff_toNat_lt.mpr lt))).symm
       rw [← capNat, ← c, ← floor]
-      by_cases le : cap ≤ (if cleared < MIN_RATE_E6 then MIN_RATE_E6 else cleared)
+      by_cases le : cap ≤ (if cleared < a.minRate then a.minRate else cleared)
       · rw [ite_eq_left le]
         exact (Nat.min_eq_left (UInt64.le_iff_toNat_le.mp le)).symm
       · rw [ite_eq_right le]
@@ -134,29 +134,23 @@ theorem rate_ok {a : SettleRead} {r : UInt64} (h : (nextRate a).eval = .ok r) :
         UInt64.lt_iff_toNat_lt, zero, q]
     by_cases part : (a.total > 0 && a.total ≥ a.virtBids / 4 + (a.virtBids % 4 + 3) / 4) = true
     · rw [ite_eq_left part, ite_eq_left (quarter.mp part)]
-      simp only [Nat.min_def, Nat.max_def]
-      by_cases low : a.rate < MIN_RATE_E6
-      · have lt := UInt64.lt_iff_toNat_lt.mp low
-        rw [ite_eq_left low]
-        split <;> split <;> omega
-      · have ge : MIN_RATE_E6.toNat ≤ a.rate.toNat := Nat.le_of_not_lt fun lt => low (UInt64.lt_iff_toNat_lt.mpr lt)
-        rw [ite_eq_right low]
+      by_cases low : a.rate < a.minRate
+      · rw [ite_eq_left low, ite_eq_left (UInt64.lt_iff_toNat_lt.mp low)]
+      · have ge : a.minRate.toNat ≤ a.rate.toNat := Nat.le_of_not_lt fun lt => low (UInt64.lt_iff_toNat_lt.mpr lt)
+        rw [ite_eq_right low, ite_eq_right (Nat.not_lt.mpr ge)]
         by_cases high : a.rate > MAX_RATE_E6
-        · have gt := UInt64.lt_iff_toNat_lt.mp high
-          rw [ite_eq_left high]
-          split <;> split <;> omega
-        · have le : a.rate.toNat ≤ MAX_RATE_E6.toNat :=
-            Nat.le_of_not_lt fun lt => high (UInt64.lt_iff_toNat_lt.mpr lt)
-          rw [ite_eq_right high]
-          split <;> split <;> omega
+        · rw [ite_eq_left high]
+          exact (Nat.min_eq_left (Nat.le_of_lt (UInt64.lt_iff_toNat_lt.mp high))).symm
+        · rw [ite_eq_right high]
+          exact (Nat.min_eq_right (Nat.le_of_not_lt fun lt => high (UInt64.lt_iff_toNat_lt.mpr lt))).symm
     · rw [ite_eq_right part, ite_eq_right (fun h => part (quarter.mpr h))]
       have halved : (a.rate / 2).toNat = a.rate.toNat / 2 := by rw [UInt64.toNat_div, two]
       simp only [Nat.max_def, ← halved]
-      by_cases low : a.rate / 2 < MIN_RATE_E6
+      by_cases low : a.rate / 2 < a.minRate
       · have lt := UInt64.lt_iff_toNat_lt.mp low
         rw [ite_eq_left low]
         split <;> omega
-      · have ge : MIN_RATE_E6.toNat ≤ (a.rate / 2).toNat :=
+      · have ge : a.minRate.toNat ≤ (a.rate / 2).toNat :=
           Nat.le_of_not_lt fun lt => low (UInt64.lt_iff_toNat_lt.mpr lt)
         rw [ite_eq_right low]
         split <;> omega

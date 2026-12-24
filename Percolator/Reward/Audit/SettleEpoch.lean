@@ -52,16 +52,18 @@ def Call.paid (d : Call) : Nat :=
     (d.epoch.before.totalBids.toNat + d.epoch.before.virtBids.toNat)
 
 /-- The rate for the next epoch. If the bids cover the reserve bid: what this epoch cleared at, in tokens per million
-    quote, never above twice the old rate. From a quarter of the reserve bid: the old rate. Below that: half. -/
+    quote, never above twice the old rate. From a quarter of the reserve bid: the old rate. Below that: half.
+    Never below the lowest rate of the reward. -/
 def Call.newRate (d : Call) : Nat :=
   let pot := d.epoch.before.pot.toNat
   let bids := d.epoch.before.totalBids.toNat
   let reserve := d.epoch.before.virtBids.toNat
   let rate := d.config.before.rate.toNat
+  let lowest := d.config.before.minRate.toNat
   if reserve ≤ bids ∧ 0 < bids ∧ 0 < pot then
-    Nat.min (Nat.min MAX_RATE_E6.toNat (2 * rate)) (Nat.max MIN_RATE_E6.toNat (bids * 1000000 / pot))
-  else if 0 < bids ∧ (reserve + 3) / 4 ≤ bids then Nat.min MAX_RATE_E6.toNat (Nat.max MIN_RATE_E6.toNat rate)
-  else Nat.max MIN_RATE_E6.toNat (rate / 2)
+    Nat.min (Nat.min MAX_RATE_E6.toNat (2 * rate)) (Nat.max lowest (bids * 1000000 / pot))
+  else if 0 < bids ∧ (reserve + 3) / 4 ≤ bids then (if rate < lowest then lowest else Nat.min MAX_RATE_E6.toNat rate)
+  else Nat.max lowest (rate / 2)
 
 /-! ### When it works -/
 
@@ -131,8 +133,9 @@ def SettlesTheEpoch : Prop := ∀ d : Call, d.ok →
     than doubles. -/
 def SetsTheNextRate : Prop := ∀ d : Call, d.ok →
   d.config.after.rate.toNat = d.newRate ∧
-  (MIN_RATE_E6.toNat ≤ d.config.before.rate.toNat → d.config.before.rate.toNat ≤ MAX_RATE_E6.toNat →
-    MIN_RATE_E6.toNat ≤ d.newRate ∧ d.newRate ≤ MAX_RATE_E6.toNat ∧ d.newRate ≤ 2 * d.config.before.rate.toNat)
+  (d.config.before.minRate.toNat ≤ d.config.before.rate.toNat → d.config.before.rate.toNat ≤ MAX_RATE_E6.toNat →
+    d.config.before.minRate.toNat ≤ d.newRate ∧ d.newRate ≤ MAX_RATE_E6.toNat ∧
+      d.newRate ≤ 2 * d.config.before.rate.toNat)
 
 /-- 8. Of the config only the rate, the open pot, the rollover and what is owed change. No account changes other than
     the config, the epoch and, when tokens were bid, the escrow and the mint. -/

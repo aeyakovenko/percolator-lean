@@ -357,18 +357,21 @@ theorem setsTheNextRate : SetsTheNextRate := by
   have cfg := configRead d ok
   obtain ⟨x, a, b, r, stored, _⟩ := numbers d ok
   obtain ⟨pot, total, virt, rate, _⟩ := r.fields
+  have lowest : a.minRate = rewMinRate (d.cfgData d.c) := by
+    rw [r.read.read]
+    dsimp only
+    rw [r.configData]
   have value : b.rate.toNat = d.newRate := by
-    rw [rate_ok r.priced.rate, pot, total, virt, rate]
+    rw [rate_ok r.priced.rate, pot, total, virt, rate, lowest]
     rfl
   rw [cfg]
   refine ⟨?_, fun low high => ?_⟩
   · change (rewRate (d.cfgData d.committed)).toNat = d.newRate
     rw [stored, value]
   · have most : MAX_RATE_E6.toNat = 1000000000000 := by decide
-    have least : MIN_RATE_E6.toNat = 1 := by decide
     unfold Call.newRate
     simp only [Nat.min_def, Nat.max_def]
-    simp only [most, least] at low high ⊢
+    simp only [most] at low high ⊢
     repeat' split
     all_goals omega
 
@@ -417,6 +420,7 @@ theorem nothingElseChanges : NothingElseChanges := by
       ?_,
       rfl,
       rfl,
+      MemBytes.byteArrayReadU64_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide))⟩
     exact closed
   · rw [new, cfgKept]

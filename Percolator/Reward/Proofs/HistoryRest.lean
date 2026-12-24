@@ -112,6 +112,8 @@ theorem settle_fine (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid �
       unfold RateOk at within ⊢
       rw [next.1]
       have kept := next.2 within.1 within.2
+      have same : d.config.after.minRate = d.config.before.minRate := by rw [changes.1]
+      rw [same]
       exact ⟨kept.1, kept.2.1⟩
   by_cases isEpoch : k = d.epoch.key
   · subst isEpoch

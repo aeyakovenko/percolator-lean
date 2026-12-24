@@ -29,6 +29,7 @@ structure SettleRead where
   total : UInt64
   endSlot : UInt64
   rate : UInt64
+  minRate : UInt64
   rollover : UInt64
   pending : UInt64
   epochId : UInt64
@@ -55,22 +56,23 @@ open Settle LeanSVM.Verify.Query in
            total
            endSlot := ← word epoch Rec.Epoch.endSlotOff
            rate := ← word config Rec.Reward.rateOff
+           minRate := ← word config Rec.Reward.minRateOff
            rollover := ← word config Rec.Reward.rolloverOff
            pending := ← word config Rec.Reward.pendingClaimsOff
            epochId := ← word epoch Rec.Epoch.epochIdOff }
 
 open LeanSVM.Verify.Query in
-/-- The rate for the next epoch: what this one cleared at, never more than twice the old rate. With too few bids the
-    old rate stays, and with less than a quarter of the reserve it is halved. -/
+/-- The rate for the next epoch: what this one cleared at, never more than twice the old rate, and never below the
+    lowest rate. With too few bids the old rate stays, and with less than a quarter of the reserve it is halved. -/
 @[inline] def nextRate (a : SettleRead) : Scalar UInt64 := do
   let cap := if a.rate ≥ MAX_RATE_E6 / 2 then MAX_RATE_E6 else a.rate * 2
   Scalar.ite (a.total ≥ a.virtBids && a.total > 0 && a.pot > 0)
     (Scalar.ite (a.total / a.pot ≥ 1000000) (Scalar.pure cap) (do
       let cleared ← Scalar.mulDiv a.total 1000000 a.pot
-      Scalar.min cap (if cleared < MIN_RATE_E6 then MIN_RATE_E6 else cleared)))
+      Scalar.min cap (if cleared < a.minRate then a.minRate else cleared)))
     (Scalar.pure (if a.total > 0 && a.total ≥ a.virtBids / 4 + (a.virtBids % 4 + 3) / 4 then
-        if a.rate < MIN_RATE_E6 then MIN_RATE_E6 else if a.rate > MAX_RATE_E6 then MAX_RATE_E6 else a.rate
-      else if a.rate / 2 < MIN_RATE_E6 then MIN_RATE_E6 else a.rate / 2))
+        if a.rate < a.minRate then a.minRate else if a.rate > MAX_RATE_E6 then MAX_RATE_E6 else a.rate
+      else if a.rate / 2 < a.minRate then a.minRate else a.rate / 2))
 
 open LeanSVM.Verify.Query in
 @[inline] def settlePlan (a : SettleRead) (slot : UInt64) : Scalar SettlePlan := do
