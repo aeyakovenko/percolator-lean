@@ -22,6 +22,8 @@ What these files promise to somebody, in plain words:
 
 Old theorem: what derives it here.
 - `typedChainTrace_preserves_globalInv`, `core_step_preserves_ledger_withCpi`: `staysInOrder`, `neverLessCovered`
+- `core_step_preserves_ledger`: the same two (a step without calls is one of the steps they speak of); an instruction
+  that lowers the vault is one that somebody signed: `outflowOnlySigned`
 - `dexBucketSum_eq_conserved`: `neverLessCovered`. Weaker: at most the vault (`≤`); the DEX stores no totals
 - `TypedChainStep.facts`, `CustodyFrame.preserve`: `neverLessCovered`, `outflowOnlySigned`, `rulesFrozen`
 - `withdrawCollateralIMReachable_proved`: `withdrawalKeepsMargin`

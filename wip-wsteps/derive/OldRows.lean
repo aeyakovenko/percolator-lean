@@ -1,0 +1,117 @@
+import Percolator.Core.Audit.OwnerOps
+import Percolator.Core.Audit.Headline
+import Percolator.Insurance.Audit.InsuranceAll
+import Percolator.Matchers.Proofs.PropAmmHistory
+import Percolator.Oracles.Proofs.AdapterOldPromises
+
+/-!
+# The open rows of the deleted Audit pages of w272 (insurance, matchers) and wrecord (adapter)
+
+Each row: the old theorem, then what says it now. The theorems and `#check`s below compile each name.
+
+## Insurance queue (`Audit/ExitStepQueueInstances`, `-Chains`, `-Readback`)
+
+* `insRequest_exitStep`: `Request.OnlyAndAlwaysIfAllowed` (success exactly when allowed; the old handler also refused
+  a second request), `Request.IsQueued`, `Request.NothingElse`.
+* `insCancel_exitStep`: `Cancel.OnlyAndAlwaysIfAllowed`, `Cancel.RequestIsGone`, `Cancel.NothingElse`.
+* `insClose_exitStep`: `CloseReceipt.OnlyAndAlwaysIfAllowed`, `CloseReceipt.ReceiptIsGone`.
+* `insRequest_receipt_ni`: `Request.OnlyAndAlwaysIfAllowed` (the owner signed, the receipt is theirs),
+  `Request.IsQueued` (the shares asked for are pending), `Request.NothingElse` (only the receipt changes).
+* `ins_cancel_effect`: `Cancel.OnlyAndAlwaysIfAllowed`, `Cancel.RequestIsGone`, `Cancel.NothingElse`.
+* `insRequeue_stage`: from a receipt with no request, `Request.OnlyAndAlwaysIfAllowed` gives the success (each old
+  premise is a clause of `Request.Allowed`) and `Request.IsQueued` what is written.
+* The slot of the request, which these four wrote or read back, is no longer stored (the field ended).
+
+## Custody (`Audit/CrossProgramCustody.InsuranceWithdrawLinkedCoreCpiPreservesC13AndClaim`)
+
+* The claim: `Withdraw.PoolHasFewer`, `Withdraw.ReceiptHasFewer`, `Withdraw.ThePayoutArrives` (exactly the payout
+  leaves the vault for your account).
+* The books (C13): `Withdraw.ThePayoutArrives` (a vault that covered what Core records still does).
+* Success: `Withdraw.OnlyAndAlwaysIfAllowed`, when Core accepts the payment. That the real Core does accept it is not a
+  sentence on this tree. THE ROW WAITS for `Withdraw.SucceedsWithTheRealCore` of w185-insall.
+* A least payout of 0 is now refused (`Allowed` asks `0 < least`); a client names 1.
+
+## Solvency (`Audit/ExitStepSolvency.withdrawInsurance_solventVC`, `-_solvent_targetStep`)
+
+The old sum was of five totals stored in the DEX, which are gone (accepted). What it said for them is said for what the
+accounts record: `payout_keeps_covers` in `OldSolvency.lean`, from `PotPayout.TheMoneyIsThere`. Over a history:
+`Headline.StaysSane`.
+
+## Matchers (`Audit/ProgramInstancesMatchers.prop_binding_trace`, `prop_cpi_binding_trace`)
+
+`PropAmm.Audit.OwnerStays`: over any history, calls from other programs included, a context keeps its owner, the count
+and all eight places of its list, and stays a context of the program. Entry by a call from another program is in
+these histories: a call tree is written as consecutive entries, ours among them (doc of `EntryStep` in
+`LeanSVM/Verify/Transaction.lean`).
+
+## Adapter (`Oracles/Audit/OracleAdapter`)
+
+* `AdapterInitAuthAndPin`: `AdapterInit.OnlyIf`, `AdapterInit.Effect`; in Lean in `Proofs/AdapterOldPromises`
+  (`init_pins_feed_and_market`, `init_rest`). One conclusion is dropped: that the market's status is not 3
+  (closed for good). No instruction of the new Core writes that status: closing a market empties its account
+  (`CloseMkt.Effect`), and an empty account is no market.
+* `AdapterInitRejectsBadAuthOrParams`: `init_rejects` below. A refused instruction commits nothing.
+* `OracleAdapterPromises`: WEAKER. No adapter page proves that a Record or a Crank instruction succeeds (the old bundle
+  had witnesses for the crank). `AdapterCrank.Possible` says when the price decision exists, not that the instruction
+  succeeds. Init has `AdapterInit.Works` (every allowed Init succeeds), no example either.
+-/
+set_option autoImplicit false
+
+namespace WstepsOldRows
+
+open LeanSVM LeanSVM.Verify Percolator Percolator.OracleAdapter
+open Percolator.Insurance.Audit
+
+/-- `ins_cancel_effect`. -/
+theorem cancel_effect (sentences : Cancel.Promises) (d : Cancel) (ok : d.ok) :
+    d.owner.signed ∧ d.receipt.before.owner = d.owner.key ∧
+    d.receipt.after = { d.receipt.before with
+      pendingWithdrawShares := 0, withdrawUnlockSlot := 0, exitCapPayout := 0
+      startSlot := d.c.slot } ∧
+    d.OnlyChanges [d.receipt.key] := by
+  obtain ⟨⟨_, iff⟩, gone, nothing, _⟩ := sentences
+  obtain ⟨_, _, _, _, owner, signed, _⟩ := (iff d).mp ok
+  exact ⟨signed, owner, gone d ok, (nothing d ok).1⟩
+
+/-- `insRequest_receipt_ni`. -/
+theorem request_receipt (sentences : Request.Promises) (d : Request) (ok : d.ok) :
+    d.owner.signed ∧ d.receipt.before.owner = d.owner.key ∧
+    d.receipt.after.pendingWithdrawShares = d.amount ∧ d.OnlyChanges [d.receipt.key] := by
+  obtain ⟨⟨_, iff⟩, queued, nothing, _⟩ := sentences
+  obtain ⟨⟨_, _, _, signed, _, _, _, owner, _⟩, _⟩ := (iff d).mp ok
+  refine ⟨signed, owner, ?_, (nothing d ok).1⟩
+  exact congrArg (·.pendingWithdrawShares) (queued d ok).1
+
+/-- `AdapterInitRejectsBadAuthOrParams`. -/
+theorem init_rejects (d : Percolator.Oracles.Audit.AdapterInit.Init)
+    (bad : ¬ d.adapter.signed ∨ byteArrayReadU32 d.adapter.old.data 0 ≠ 0 ∨ byteArrayReadU64 d.ix 4 = 0 ∨
+      MAX_ORACLE_STALENESS < byteArrayReadU64 d.ix 4 ∨ FEED_SWITCHBOARD < byteArrayRead d.ix 2) : ¬ d.ok := by
+  intro ok
+  obtain ⟨signed, fresh, _, _, _, _, feed, _⟩ := Percolator.Oracles.Proofs.AdapterOldPromises.init_rest d ok
+  have age := Percolator.Oracles.Proofs.AdapterOldPromises.init_maxFeedAge_capped d ok
+  rcases bad with h | h | h | h | h
+  · exact h signed
+  · exact h fresh.2.2.2
+  · rw [h] at age
+    exact absurd age.1 (by decide)
+  · exact absurd age.2 (UInt64.not_le.mpr h)
+  · exact absurd feed (UInt8.not_le.mpr h)
+
+#print axioms cancel_effect
+#print axioms request_receipt
+#print axioms init_rejects
+
+open Percolator.Insurance.Audit in
+#check (Request.OnlyAndAlwaysIfAllowed, Request.IsQueued, Request.NothingElse)
+open Percolator.Insurance.Audit in
+#check (Cancel.OnlyAndAlwaysIfAllowed, Cancel.RequestIsGone, Cancel.NothingElse)
+open Percolator.Insurance.Audit in
+#check (CloseReceipt.OnlyAndAlwaysIfAllowed, CloseReceipt.ReceiptIsGone)
+open Percolator.Insurance.Audit in
+#check (Withdraw.OnlyAndAlwaysIfAllowed, Withdraw.PoolHasFewer, Withdraw.ReceiptHasFewer, Withdraw.ThePayoutArrives)
+#check Percolator.Core.Audit.Headline.StaysSane
+#check Percolator.PropAmm.Proofs.ownerStays
+#check (Percolator.Oracles.Audit.AdapterInit.OnlyIf, Percolator.Oracles.Audit.AdapterInit.Effect,
+  Percolator.Oracles.Audit.AdapterInit.Works, Percolator.Core.Audit.OwnerOps.CloseMkt.Effect)
+
+end WstepsOldRows

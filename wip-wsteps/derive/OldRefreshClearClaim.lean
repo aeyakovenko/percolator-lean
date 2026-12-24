@@ -29,7 +29,7 @@ Changed or weaker than before:
 `refresh_resolved` is about the skipped market. It is not an old promise. It uses the program's proofs too
 (`PortfolioThen.refresh_table`), because no sentence of the page speaks of `entryK` and the margins of a flat position.
 That my free money does not change rests on a flat position having nothing locked. That is part of `Sane`, which every
-chain that Core has reached has (`flat_unlocked`). `clear_auth` and `claim_auth` also give that the dex which a market
+chain that Core has reached has (`Never.staysSane` of the proofs). `clear_auth` and `claim_auth` also give that the dex which a market
 or portfolio names is a real one, on such a chain.
 
 The sentences taken as hypotheses are proved in `Percolator/Core/Proofs` (`PortfolioRan`, `PortfolioMoney`,
@@ -145,14 +145,6 @@ theorem market_stays (stays : Never.AMarketStaysUntilItHasEnded) {dep : Deployme
   exact absurd (size.symm.trans gone) (market.2.1 ▸ full)
 
 /-! ### What holds on every chain that Core has reached -/
-
-/-- A flat position has nothing locked. No operation can leave such a lock: every DEX stays sane. -/
-theorem flat_unlocked {dep : Deployment} {c : Chain} (reached : Reached Percolator.Core.program dep c)
-    {dex k : Pubkey} (is : PortfolioOf c dep.progId dex k) : FlatUnlocked (c.acctOrEmpty k).data :=
-  fun j small side =>
-    let real := Percolator.Core.Proofs.Never.everyRecordNamesARealDex dep dex k c reached (.inr is)
-    let sane := (Percolator.Core.Proofs.Never.staysSane dep c dex reached real).1
-    ((sane.2.1 k is).1.2.2.2 j small (.inr side)).1
 
 /-! ### Op 10: refresh (`refreshLeg_both`, `refreshLeg_auth_spec`) -/
 
@@ -579,7 +571,6 @@ end Claim
 #print axioms refresh_money
 #print axioms clear_money
 #print axioms claim_money
-#print axioms flat_unlocked
 #print axioms clear_both
 #print axioms clear_auth
 #print axioms claim_both

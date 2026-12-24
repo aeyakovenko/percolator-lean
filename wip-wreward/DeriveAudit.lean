@@ -32,7 +32,7 @@ import Percolator.Reward.Proofs.SettleEpochPromises
 
 set_option autoImplicit false
 
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.RewardModule
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.Reward
 open Percolator.Reward.Records
 
 /-! `InitRewardBindsConfigAndPda`. -/
@@ -253,8 +253,8 @@ section
 open Percolator.Reward.Audit.History
 
 theorem old_RewardLedgerReachable : VaultCoversDebts ∧ BidsCounted ∧ SharesCovered ∧ EscrowHoldsBids :=
-  ⟨Percolator.Reward.Proofs.History.all.2.2.2.2.1, Percolator.Reward.Proofs.History.all.2.2.1,
-    Percolator.Reward.Proofs.History.all.2.2.2.1, Percolator.Reward.Proofs.History.all.2.2.2.2.2.1⟩
+  ⟨Percolator.Reward.Proofs.History.vaultCoversDebts, Percolator.Reward.Proofs.History.bidsCounted,
+    Percolator.Reward.Proofs.History.sharesCovered, Percolator.Reward.Proofs.History.escrowHoldsBids⟩
 
 /-! `ReachableClaimQuoteForwardLiveness`. -/
 theorem old_ReachableClaimQuoteForwardLiveness : ClaimNeverStuck := Percolator.Reward.Proofs.History.claimNeverStuck

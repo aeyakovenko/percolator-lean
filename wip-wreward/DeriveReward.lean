@@ -26,7 +26,7 @@ import Percolator.Reward.Proofs.SubmitBidPromises
 
 set_option autoImplicit false
 
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.RewardModule
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.Reward
 open Percolator.Reward.Records
 
 /-! `rewardModule_deposit_claim_conserved`, bid: signed by the bidder, a running, unsettled, current epoch. -/
