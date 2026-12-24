@@ -1,5 +1,7 @@
 # Percolator — Cross-margin perpetuals on Solana
 
+**Branch `derivations`:** a record, not kept green. The files last compiled against these commits of main: `wip-w185` and `wip-wdead` `add69491` (more in `wip-wdead/ROWS.md`), `wip-w272/derive/DeriveShorter.lean` `69c40ab6`.
+
 **Research software. No independent production audit is claimed.** Provided under the
 [Apache License 2.0](LICENSE), “AS IS”, without warranty.
 
