@@ -1,7 +1,7 @@
 /-!
 The 59 statements of the old `Core/Audit` pages that go at the switch, and where each one stands.
 
-`R` = `OldRejectRows.lean` here. `T` = `OldTradeRows.lean` here (NOT compiled yet: its imports do not build on
+`R` = `OldRejectRows.lean`, `O` = `OldOtherRows.lean` here, `H` = `OldHistoryRows.lean` (not compiled). `T` = `OldTradeRows.lean` here (NOT compiled yet: its imports do not build on
 core-386-wwalk-table 7bc6af9b). `w143/X` = `wip-w143/derive/X.lean` on origin/w143-derive 35c2ee96, `L` =
 `wip-wrip/derive/OldLiq.lean`; these compiled on 7bc6af9b and take the new pages' sentences as premises, which the
 page proofs give. `open` = no theorem yet.
@@ -31,9 +31,9 @@ InitPortfolioPromises: bundle of its sentences
 InitWorks: weaker: w143/Cranks `initWorks`; the portfolio account signs too; exactly three accounts and one byte
 NeverOverwrites: w143/Cranks `neverOverwritesOwnerSigned`
 OwnerSigned: w143/Cranks `neverOverwritesOwnerSigned`
-CoreBucketVaultLedger: open
-PflMarginHeaderLedger: open
-WithdrawCollateralIMReachable: open
+CoreBucketVaultLedger: weaker: H `vault_reached`, `vault_falls` (NOT compiled); no five sums in the DEX record
+PflMarginHeaderLedger: weaker: H `sums_reached` (NOT compiled); reached chains only
+WithdrawCollateralIMReachable: H `sums_reached` (NOT compiled) with w143/Op7Open `marks`
 LiquidateDslPromises: bundle of its sentences
 LiquidateKeepsOtherLegs: weaker: L `onlyTheTarget`, `otherLocks`; Op 12 settles the whole portfolio
 LiquidateMode0BankruptcySafety: weaker: L `onlyBankrupt`, `waterfall`, `sideCut`, `closingMoney`; no fee to anybody
@@ -54,8 +54,9 @@ RiskGatedLegOp.mpr_of_gate: frame: the same
 RiskGatedLegOp.ofExitStepIff: frame: the same
 RiskGatedLegOp.prefix_of_ok: frame: the same
 RiskGatedLegOp.toExitStepIff: frame: the same
-RefreshLegRejectsResolved: open (read, not derived: a refresh with a resolved market succeeds and leaves the claim)
-RefreshLegSafetyAndFrame: open
+RefreshLegRejectsResolved: weaker: no theorem; a resolved market no longer makes a refresh refuse (other data bytes are still
+  refused: O `refresh_old` gives the one byte)
+RefreshLegSafetyAndFrame: weaker: O `refresh_old`
 TradeAndLiqPromises: bundle of its sentences
 TradeAuthSolvencyAndFrame: weaker: T `op11_old`
 TradeRejectsUnsignedOrAliased: weaker: T `op11_refused`
@@ -64,7 +65,7 @@ TradeWithMatcherRejectsUnsignedOrBadMatcher: weaker: T `op23_refused`
 ClaimResolvedPayoutAndSolvency: weaker: w143/BackwardSafety `claim_exact`, `claim_once`; no sums in the DEX record
 ClaimResolvedRejectsNonResolved: R `claim_rejects`
 ClearDeadLegRejectsResolved: R `clear_rejects`
-ClearDeadLegSettlesAndClears: open (w143/Clear does not compile on 7bc6af9b)
+ClearDeadLegSettlesAndClears: weaker: O `clear_old`; said in a `Sane` DEX
 ResolveMarketRejectsInvalid: R `resolve_rejects`
 ResolveMarketTransitions: weaker: w143/End `resolveMarket_effect`, w143/Owner `sweep_same`; no sums in the DEX record
 WindDownPromises: bundle of its sentences
