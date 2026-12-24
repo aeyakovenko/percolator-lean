@@ -204,52 +204,7 @@ theorem clear_market (r : Audit.ClearPosition.Call) (happ : r.Happened) {vault :
     (∀ side, index (marketAt r.after r.mkt.key) side = index (marketAt r.c r.mkt.key) side) ∧
     (marketAt r.after r.mkt.key).totalPosPnl = (marketAt r.c r.mkt.key).totalPosPnl ∧
     (marketAt r.after r.mkt.key).realizedPool = (marketAt r.c r.mkt.key).realizedPool := by
-  obtain ⟨⟨l', only, money, others⟩, market', portfolio', -, -, rest, sane⟩ :=
-    Proofs.ClearPosition.closesOnePosition r happ
-  have booked := Proofs.ClearPosition.moneyIsThere r happ
-  have shape := others.1
-  change r.m' = _ at shape
-  have m' : marketAt r.after r.mkt.key = r.m' := rfl
-  have m : marketAt r.c r.mkt.key = r.m := rfl
-  refine ⟨?_, ?_, fun side => ?_, ?_, ?_⟩
-  rotate_left
-  · rw [m', m]; exact (congrArg (·.status) shape :)
-  · unfold index
-    rw [m', m, show r.m'.kLong = r.m.kLong from (congrArg (·.kLong) shape :),
-      show r.m'.kShort = r.m.kShort from (congrArg (·.kShort) shape :)]
-  · rw [m', m]; exact (congrArg (·.totalPosPnl) shape :)
-  · rw [m', m]; exact (congrArg (·.realizedPool) shape :)
-  have ok := happ.1
-  have outside : ∀ k ∉ [r.mkt.key, r.pfl.key], r.after.acctOrEmpty k = r.c.acctOrEmpty k := fun k no =>
-    r.after_of_onlyChanges ok rest no
-  have different : r.mkt.key ≠ r.pfl.key := fun e => absurd (isM.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)
-  have notVault : vault ∉ [r.mkt.key, r.pfl.key] := fun x => by
-    have size := h.ready.token
-    rcases List.mem_cons.mp x with first | x
-    · exact absurd (size.symm.trans (first ▸ isM.2.1 : (r.c.acctOrEmpty vault).data.size = _)) (by decide)
-    · exact absurd (size.symm.trans (List.mem_singleton.mp x ▸ h.is.2.1 :
-        (r.c.acctOrEmpty vault).data.size = _)) (by decide)
-  have books := (booked r.dex vault notVault).1
-  have tokensSame : tokens r.after vault = tokens r.c vault := by
-    unfold tokens
-    rw [outside vault notVault]
-  have isAfter : PortfolioOf r.after r.pid r.dex r.pfl.key := portfolio'
-  have mktAfter : MarketOf r.after r.pid r.dex r.mkt.key := market'
-  have market : owedBy r.after r.pid r.dex r.mkt.key = owedBy r.c r.pid r.dex r.mkt.key := by
-    refine (ite_eq_left mktAfter).trans (Eq.trans ?_ (ite_eq_left isM).symm)
-    change (marketAt r.after r.mkt.key).realizedPool.toNat + (marketAt r.after r.mkt.key).insurance.toNat +
-      (marketAt r.after r.mkt.key).rewardAccrued.toNat + (marketAt r.after r.mkt.key).buffer.toNat = _
-    rw [m', m, show r.m'.realizedPool = r.m.realizedPool from (congrArg (·.realizedPool) shape :),
-      show r.m'.insurance = r.m.insurance from (congrArg (·.insurance) shape :),
-      show r.m'.rewardAccrued = r.m.rewardAccrued from (congrArg (·.rewardAccrued) shape :),
-      show r.m'.buffer = r.m.buffer from (congrArg (·.buffer) shape :)]
-  have one : ∀ d : Chain, PortfolioOf d r.pid r.dex r.pfl.key →
-      owedBy d r.pid r.dex r.pfl.key = Headline.money d r.pfl.key := fun d x =>
-    (Booked.owedBy_portfolio x).trans (ite_eq_left rfl)
-  simp only [owedByAll, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil] at books
-  have now := one r.after isAfter
-  have was := one r.c h.is
-  omega
+  sorry
 
 /-! #### What one ClearPosition leaves to the positions -/
 

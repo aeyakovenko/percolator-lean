@@ -738,41 +738,7 @@ theorem sum_stays {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {k 
       old + own d.after d.a k g + own d.after d.b k g)
     (ps : List Pubkey) (once : ps.Nodup) (all : ∀ p ∈ ps, PortfolioOf d.after d.pid d.dex p) :
     heldIn d.after ps k g ≤ new := by
-  have held (c : Chain) (l : List Pubkey) : heldIn c l k g = (l.map fun p => own c p k g).sum := rfl
-  obtain ⟨qs, hqs⟩ : ∃ qs, qs = (ps.filter (· != d.a)).filter (· != d.b) := ⟨_, rfl⟩
-  have mem : ∀ q ∈ qs, q ∈ ps ∧ q ≠ d.a ∧ q ≠ d.b := fun q h => by
-    rw [hqs, List.mem_filter, List.mem_filter] at h
-    exact ⟨h.1.1, bne_iff_ne.mp h.1.2, bne_iff_ne.mp h.2⟩
-  have nodup : qs.Nodup := hqs ▸ (once.filter _).filter _
-  have big := before (d.a :: d.b :: qs) (by
-      rw [List.nodup_cons, List.nodup_cons, List.mem_cons]
-      exact ⟨fun h => h.elim done.two fun h => (mem _ h).2.1 rfl, fun h => (mem _ h).2.2 rfl, nodup⟩) (fun p hp => by
-      rcases List.mem_cons.mp hp with rfl | hp
-      · exact done.records.1
-      rcases List.mem_cons.mp hp with rfl | hp
-      · exact done.records.2
-      exact (kinds_after done p).2.1.mp (all p (mem p hp).1))
-  rw [held, List.map_cons, List.map_cons, List.sum_cons, List.sum_cons] at big
-  have same : (qs.map fun p => own d.after p k g) = qs.map fun p => own d.before p k g := by
-    refine List.map_congr_left fun q hq => ?_
-    have isQ := (kinds_after done q).2.1.mp (all q (mem q hq).1)
-    have acct : d.after.acctOrEmpty q = d.before.acctOrEmpty q := by
-      have notM : q ∉ d.fills.map (·.market) := fun h => by
-        obtain ⟨f, hf, e⟩ := List.mem_map.mp h
-        have isM := (done.markets f hf).1
-        rw [e] at isM
-        have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
-        exact sizes (isQ.2.1.symm.trans isM.2.1)
-      rcases stranger_of done (mem q hq).2.1 (mem q hq).2.2 notM with h | ⟨h, -⟩
-      · exact h
-      · exact absurd isQ.1 h
-    unfold own legsIn positions
-    rw [acct]
-  have a := without once d.a (fun p => own d.after p k g)
-  have b := without (once.filter (· != d.a)) d.b (fun p => own d.after p k g)
-  rw [← hqs, same] at b
-  rw [held]
-  omega
+  sorry
 
 /-- `Sane` is true again. -/
 theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :

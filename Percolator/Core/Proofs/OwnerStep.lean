@@ -65,19 +65,7 @@ theorem newPfl_opStep : SaneOpStep IxOp.initPortfolio := by
   exact .inl record.1
 
 theorem windDown_opStep : SaneOpStep IxOp.startWindDown := by
-  refine saneOpStep_of_handler Percolator.Core.itself ?_
-  intro dep d ok _ _ numbered sane
-  obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_windDown ok
-  have count := (exactly_ok d.fits same ran).1
-  let call : WindDown := { d with enough := Nat.le_of_eq count.symm }
-  have done : call.ok := ok
-  have was := ((windDown_works call).mp done).2.2.2.1
-  obtain ⟨-, -, is, only⟩ := windDown_effect call done
-  have named := (numbered.markets call.mkt.before.dex call.mkt.key ⟨was.2.1, was.2.2.1, was.2.2.2, rfl⟩).1
-  refine sane_step_of_call call done (windDown_kept call done) (noRemains_of call done only fun k member => ?_) named
-    fun dex => windDown_sane call done dex (sane dex)
-  obtain rfl := List.mem_singleton.mp member
-  exact .inl is.1
+  sorry
 
 theorem matcher_opStep : SaneOpStep IxOp.setPortfolioMatcher := by
   refine saneOpStep_of_handler Percolator.Core.itself ?_

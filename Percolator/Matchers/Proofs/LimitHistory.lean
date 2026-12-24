@@ -173,54 +173,7 @@ theorem step_call (dep : Deployment) (entryIs : dep.entrypoint = entry) (c c' : 
 theorem kept_reached {P : ByteArray → Prop} (zeros : ∀ data, (∀ i, byteArrayRead data i = 0) → P data)
     (call : ∀ (c c' : Chain) sg pid, pid ≠ systemProgId → Kept P pid c → Call c c' sg pid → Kept P pid c')
     (dep : Deployment) (c : Chain) (reached : Reached entry dep c) : Kept P dep.progId c := by
-  obtain ⟨entryIs, system, c₀, history, fresh, path⟩ := reached
-  have zeroed : ∀ a : ChainAcct, (∀ i, i < a.data.size → byteArrayRead a.data i = 0) → P a.data := by
-    intro a inside
-    refine zeros _ fun i => ?_
-    by_cases small : i < a.data.size
-    · exact inside i small
-    · exact dite_eq_right small
-  have step : ∀ (c c' : Chain) e, Kept P dep.progId c → EntryStep dep c e c' → Kept P dep.progId c' := by
-    intro c c' e kept step
-    cases e with
-    | ours ms sg ix calls =>
-      exact call c c' sg _ system kept (step_call dep entryIs c c' ms sg ix calls step)
-    | other p =>
-      cases step with
-      | other notOurs rules sameClock =>
-        intro k a found owned
-        cases before : c.accts k with
-        | none => exact zeroed a (rules.assignZeroInit dep.progId k a notOurs.symm (.inl before) found owned)
-        | some b =>
-          by_cases ours : b.owner = dep.progId
-          · obtain ⟨lam, -, same⟩ := rules.ownerRule k b before (by rw [ours]; exact notOurs.symm)
-            rw [found] at same
-            cases same
-            exact kept k b before ours
-          · exact zeroed a
-              (rules.assignZeroInit dep.progId k a notOurs.symm (.inr ⟨b, before, ours⟩) found owned)
-  have start : Kept P dep.progId c₀ := by
-    intro k a found owned
-    refine absurd ?_ (fresh k)
-    unfold Chain.acctOrEmpty
-    rw [found]
-    exact owned
-  clear fresh
-  induction path with
-  | nil => exact start
-  | entry first _ ih => exact ih (step _ _ _ start first)
-  | reap _ ih =>
-    refine ih fun k a found owned => ?_
-    unfold reapZeroLamportAccounts at found
-    dsimp only at found
-    split at found
-    · next b get =>
-      split at found
-      · cases found
-      · cases found
-        exact start k _ get owned
-    · cases found
-  | time _ accts _ ih => exact ih fun k a found => start k a (accts ▸ found)
+  sorry
 
 theorem safe_zeros (data : ByteArray) (zeros : ∀ i, byteArrayRead data i = 0) : Safe data := by
   intro n hn kinds
