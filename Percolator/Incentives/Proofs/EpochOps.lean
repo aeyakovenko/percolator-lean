@@ -255,7 +255,8 @@ theorem applyRate_epoch (d : ApplyRate) (program : d.pid ≠ systemProgId) (h : 
 theorem openPool_epoch (d : OpenPool) (program : d.pid ≠ systemProgId) (h : d.ok)
     (one : OnePool d.pid d.committed) (inv : EpochInv d.pid d.c) : EpochInv d.pid d.committed := by
   have allowed := openPool_onlyIf d h
-  obtain ⟨-, -, -, -, -, -, -, cfgRecord, targetRecord, mine, -, unused, len, -, epoch, -, rate, weight, -⟩ := allowed
+  obtain ⟨-, -, -, -, -, -, -, cfgRecord, targetRecord, mine, -, unused, len, started, epoch, -, rate, weight, -⟩ :=
+    allowed
   obtain ⟨new, survives, marker, cfg, target, at_, cap, -, minted, paid, only⟩ := openPool_effect d h
   have apart := unused_apart (c := d.c) (k := d.pool.key) program unused.1
   have made := rec_new h new survives marker
@@ -285,7 +286,9 @@ theorem openPool_epoch (d : OpenPool) (program : d.pid ≠ systemProgId) (h : d.
   refine keeps_pool (c := d.c) (p := d.pool.key) (committed_slot d) others ⟨apart.1, apart.2.1⟩ made.1 one (fun _ => ?_)
     (fun was => absurd was apart.2.2) (fun _ => ?_) inv
   · have poolCfg : (poolAt d.committed d.pool.key).cfg = d.cfg.key := by rw [now, cfg]
-    refine ⟨poolCfg ▸ cfgKept.1, ?_, ?_, fun _ _ => ?_⟩
+    refine ⟨poolCfg ▸ cfgKept.1, ?_, ?_, fun _ _ => ?_,
+      by rw [poolCfg, cfgSame, committed_slot]
+         exact started⟩
     · rw [epochNat, poolCfg]
       exact Nat.le_of_eq current
     · rw [now, minted]
@@ -314,13 +317,16 @@ theorem keeps_written {pid : Pubkey} {c c' : Chain} {p : Pubkey} (slot : c'.slot
   obtain ⟨cfg, target, epoch, cap⟩ := same
   refine keeps_pool slot others apart is one (fun _ => ?_) (fun _ => ⟨cfg, epoch, cap⟩)
     (fun none => absurd was none) inv
-  obtain ⟨config, past, -, backed⟩ := inv.pool p was
+  obtain ⟨config, past, -, backed, born⟩ := inv.pool p was
   have kept := (others _ fun eq => apart.1 (eq ▸ .inl config)).keep counted_config config
   have schedule : configAt c' (poolAt c p).cfg = configAt c (poolAt c p).cfg := (sameData kept.2.1).1
   have when_ : epochNow c' (poolAt c p).cfg = epochNow c (poolAt c p).cfg := by
     unfold epochNow
     rw [slot, schedule]
-  refine ⟨cfg ▸ kept.1, ?_, cap ▸ paid, ?_⟩
+  refine ⟨cfg ▸ kept.1, ?_, cap ▸ paid, ?_, ?born⟩
+  case born =>
+    rw [cfg, schedule, slot]
+    exact born
   · rw [cfg, epoch, when_]
     exact past
   intro current positive

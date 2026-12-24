@@ -625,7 +625,29 @@ theorem claimNeverShort : ClaimNeverShort := by
   simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at within'
   exact Nat.le_trans within' (Nat.min_le_left _ _)
 
+theorem unclaimedScoresFit : UnclaimedScoresFit := by
+  intro dep c q chks reached poolRecord nodup p listed scores
+  have pool : IsPool dep.progId c q := poolRecord.2
+  have open_of : chks.map (open_ dep.progId c q) = chks.map fun k => (checkpointAt c k).epochScore.toNat :=
+    List.map_congr_left fun k member => by
+      obtain ⟨record, cfg, target, epoch, unclaimed⟩ := listed k member
+      exact ite_eq_left ⟨record.2, ⟨cfg, target, epoch⟩, unclaimed⟩
+  have inv := (short_of_reached dep c reached).pool q pool
+  have within := inv.scores chks nodup
+  have left := inv.left chks nodup
+  rw [open_of] at within left
+  exact ⟨within, Nat.add_comm (p.totalMinted.toNat * p.totalScore.toNat) _ ▸ left⟩
+
+theorem poolNotEarly : PoolNotEarly := by
+  intro dep c q reached poolRecord
+  have pool : IsPool dep.progId c q := poolRecord.2
+  have fine := (epochInv_of_reached dep c reached).pool q pool
+  exact ⟨fine.born, fine.past,
+    ((short_of_reached dep c reached).pool q pool).early⟩
+
 #print axioms poolWithinCap
 #print axioms claimNeverShort
+#print axioms unclaimedScoresFit
+#print axioms poolNotEarly
 
 end Percolator.Incentives
