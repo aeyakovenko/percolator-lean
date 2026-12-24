@@ -551,7 +551,7 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
         have unpaid : r.paid l = 0 := by
           have closed_ : STATUS_RESOLVED ≠ STATUS_ACTIVE := by decide
           unfold Call.paid Positions.payable Call.m
-          exact if_pos fun p => closed_ (was.symm.trans p)
+          exact ite_eq_left fun p => closed_ (was.symm.trans p)
         have money := (marketMoney r which h l m).2.2.1
         unfold Call.m at money
         rw [unpaid, none_] at money

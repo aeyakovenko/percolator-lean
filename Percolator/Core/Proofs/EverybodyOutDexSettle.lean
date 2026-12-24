@@ -143,7 +143,7 @@ theorem resolved_paid {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefr
       unfold PortfolioText.Call.paid Positions.payable
       dsimp only
       rw [down]
-      exact if_pos (by decide)
+      exact ite_eq_left (by decide)
     have gain : gainKept r.after mkt r.portfolio.key = gainNow r.c mkt r.portfolio.key := by
       rw [now]
       refine Eq.trans ?_ (sum_here r.mine mkt fun l => (Headline.booked r.c l).toNat).symm

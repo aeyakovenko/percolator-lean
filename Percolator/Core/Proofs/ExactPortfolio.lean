@@ -190,7 +190,7 @@ private theorem portfolio_covered {op : UInt8} (r : PortfolioText.Call op) (whic
     have closed_ : STATUS_RESOLVED ≠ STATUS_ACTIVE := by decide
     have unpaid : r.paid l = 0 := by
       unfold Call.paid Positions.payable Call.m
-      exact if_pos fun p => closed_ (was_.symm.trans p)
+      exact ite_eq_left fun p => closed_ (was_.symm.trans p)
     have gain : r.gain l = l.posPnl.toNat := by
       unfold Call.gain
       rw [nothing]

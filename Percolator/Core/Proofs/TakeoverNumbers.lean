@@ -70,7 +70,7 @@ theorem numbers {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is :
     · right
       rw [TradeBook.backing_toNat]
       refine Nat.lt_of_not_le fun enough => some (UInt64.toNat_inj.mp ?_)
-      exact (if_neg (fun c => c active) |>.trans (ite_eq_left enough)).symm.trans gain
+      exact (ite_eq_right (fun c => c active) |>.trans (ite_eq_left enough)).symm.trans gain
     · exact .inl (beq_eq_false_iff_ne.mpr active)
   rcases flat with side | side | side
   · have raw := empty.mp side

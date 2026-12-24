@@ -254,20 +254,20 @@ theorem nothing_more {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Ha
   have status : (marketAt r.after l.market).status = (r.m l).status := by rw [moved]
   have front : (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps := by rw [moved]
   by_cases off : (r.m l).status ≠ STATUS_ACTIVE
-  · exact if_pos (status ▸ off)
+  · exact ite_eq_left (status ▸ off)
   have on : (r.m l).status = STATUS_ACTIVE := Classical.not_not.mp off
   have short : ¬ (r.m l).totalPosPnl.toNat - l.posPnl.toNat + r.gain l ≤ funds (r.m l) := by
     intro enough
     refine Nat.lt_irrefl (r.gain l) (Nat.lt_of_le_of_lt (Nat.le_of_eq ?_) waits)
-    exact (if_neg (fun c => c on) |>.trans (ite_eq_left enough)).symm
+    exact (ite_eq_right (fun c => c on) |>.trans (ite_eq_left enough)).symm
   have part : r.paid l = (r.m l).realizedPool.toNat - ((r.m l).totalPosPnl.toNat - l.posPnl.toNat + r.gain l - r.gain l) :=
-    (if_neg (fun c => c on) |>.trans (ite_eq_right short))
+    (ite_eq_right (fun c => c on) |>.trans (ite_eq_right short))
   have cashLe : (r.m l).realizedPool.toNat ≤ funds (r.m l) := by
     unfold funds
     omega
   dsimp only at money
   rw [loss, missing] at money
-  simp only [Nat.zero_min, Nat.zero_sub, Nat.add_zero, Nat.sub_zero] at money
+  simp only [Nat.zero_min, Nat.add_zero, Nat.sub_zero] at money
   obtain ⟨pool, insurance, lent, -, owed⟩ := money
   have low : r.paid l ≤ (r.m l).realizedPool.toNat := by omega
   have none : r.paid l - (r.m l).realizedPool.toNat = 0 := by omega
@@ -278,7 +278,7 @@ theorem nothing_more {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Ha
       show (marketAt r.after l.market).insFronted.toNat = (r.m l).insFronted.toNat by omega, front]
     omega
   unfold Positions.payable
-  rw [if_neg (fun c => c (status ▸ on)), if_neg (by omega)]
+  rw [ite_eq_right (fun c => c (status ▸ on)), ite_eq_right (by omega)]
   omega
 
 theorem upToDateAfterwards : UpToDateAfterwards := by

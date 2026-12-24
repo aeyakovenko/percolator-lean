@@ -355,7 +355,7 @@ theorem moved {op : UInt8} (keeps : KeepsCounts) {c : Chain} {pid dex vault p : 
       unfold Call.paid Positions.payable
       dsimp only
       rw [down]
-      exact if_pos (by decide)
+      exact ite_eq_left (by decide)
     have gain : gainKept r.after mkt r.portfolio.key = gainNow r.c mkt r.portfolio.key := by
       rw [now]
       refine Eq.trans ?_ (sum_here r.mine mkt fun l => (Headline.booked r.c l).toNat).symm
