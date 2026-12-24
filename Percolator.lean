@@ -1,5 +1,10 @@
 import Percolator.Layout
 import Percolator.Core.Dispatch
+import Percolator.Core.Proofs.TradeWithMatcherPage
+import Percolator.Core.Proofs.TradeWithMatcherAsked
+import Percolator.Core.Proofs.TradeRequestBytes
+import Percolator.Core.Proofs.TradeOthers
+import Percolator.Core.Proofs.PortfolioFresh
 import Percolator.Core.Proofs.Program
 import Percolator.EvilMatcher
 import Percolator.OracleAdapter
@@ -248,6 +253,7 @@ import Percolator.Core.Proofs.TradeOp11Example
 import Percolator.Core.Impl.DepositProgram
 import Percolator.Core.Proofs.PayInExample
 import Percolator.Core.Proofs.WithdrawExample
+import Percolator.Core.Proofs.WithdrawMargin
 import Percolator.Core.Proofs.CreateMarketExample
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.EndSane

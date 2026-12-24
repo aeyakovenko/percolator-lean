@@ -90,9 +90,7 @@ theorem coreRan (kind : PoolKind) : CalleeRan abiVaultPid Percolator.Core.progra
     unfold Attempt.committed
     rw [ran]
     rfl
-  have entry : Percolator.Core.program ACC_MEM_LO (coreCall kind).start = .ok () post :=
-    (Percolator.Core.routes (listed (potOf kind)) _ _ _ _ _ (coreCall kind).start (coreCall kind).fits rfl
-      (coreCall kind).opcode.1 (coreCall kind).opcode.2).trans ran
+  have entry : Percolator.Core.program ACC_MEM_LO (coreCall kind).start = .ok () post := ran
   refine ⟨defaultCpiHandler, [], fun _ _ => none, [(address kind false).1], (coreCall kind).ix, post,
     defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked_nil, rfl, fun k => ?_, (coreCall kind).fits, entry,
     committed⟩

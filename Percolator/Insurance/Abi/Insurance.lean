@@ -44,8 +44,8 @@ def closeReceiptIx : ByteArray := ⟨#[3]⟩
 /-! ### The layouts, in plain numbers -/
 
 #guard [Rec.Receipt.size, Rec.Receipt.sharesOff, Rec.Receipt.poolOff, Rec.Receipt.ownerOff,
-    Rec.Receipt.lastDepositSlotOff, Rec.Receipt.pendingWithdrawSharesOff, Rec.Receipt.withdrawUnlockSlotOff, Rec.Receipt.startSlotOff,
-    Rec.Receipt.exitCapPayoutOff, Rec.Receipt.minSharesOff] ==
+    Rec.Receipt.lastDepositSlotOff, Rec.Receipt.pendingWithdrawSharesOff, Rec.Receipt.withdrawUnlockSlotOff,
+    Rec.Receipt.startSlotOff, Rec.Receipt.exitCapPayoutOff, Rec.Receipt.minSharesOff] ==
   [128, 8, 16, 48, 80, 88, 96, 104, 112, 120]
 #guard [Rec.Pool.size, Rec.Pool.bumpOff, Rec.Pool.poolKindOff, Rec.Pool.cooldownSlotsOff, Rec.Pool.totalSharesOff,
     Rec.Pool.percolatorProgOff, Rec.Pool.dexOff, Rec.Pool.marketOff, Rec.Pool.quoteMintOff,

@@ -112,7 +112,8 @@ theorem incentives_applyGov_cpi_free_timelocked_and_schedule_immutable :
   ⟨applyRate_onlyIf, applyRate_rate, applyWeight_onlyIf, applyWeight_weight, addTarget_onlyIf, addTarget_effect,
     scheduleFixed, poolsKept⟩
 
-/-- A pending change that has not started can be cancelled by a veto, and what a veto writes. A vetoed added target is closed. -/
+/-- A pending change that has not started can be cancelled by a veto, and what a veto writes. A vetoed added
+target is closed. -/
 theorem incentives_vetoPendingActivation_spec :
     VetoRate.OnlyIf ∧ VetoRate.Effect ∧ VetoWeight.OnlyIf ∧ VetoWeight.Effect ∧ VetoAdd.OnlyIf ∧ VetoAdd.Effect :=
   ⟨vetoRate_onlyIf, vetoRate_effect, vetoWeight_onlyIf, vetoWeight_effect, vetoAdd_onlyIf, vetoAdd_effect⟩
@@ -300,7 +301,8 @@ theorem incentives_target_indexed_global_issuance (keys : List Nat) (nodup : key
 
 /-! ## User stories -/
 
-/-- Governance reaches future emissions only. An opened pool keeps its cap (`PoolsKept`, inside `gov_at_best_future_tail_emissions_only`). -/
+/-- Governance reaches future emissions only. An opened pool keeps its cap (`PoolsKept`, inside
+`gov_at_best_future_tail_emissions_only`). -/
 story_theorem story_gov_future_emissions_only := gov_at_best_future_tail_emissions_only ∧
   incentives_applyGov_before_deadline
 
