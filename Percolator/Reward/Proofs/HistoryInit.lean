@@ -151,6 +151,34 @@ theorem record_bump (bump q t : UInt8) (core dex market quoteMint quoteVault tar
   rw [split]
   exact read_middle (u32ToLeBytes MAGIC_REWARD) [bump] rest 0 Nat.one_pos
 
+/-- A new record holds the starting rate. -/
+theorem record_rate (bump q t : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow token : Pubkey)
+    (epochSlots minBatch rate marketId : UInt64) :
+    (Reward.Rec.Reward.readBytes ⟨(Audit.InitReward.record bump q t core dex market quoteMint quoteVault targetMint
+      targetEscrow token epochSlots minBatch rate marketId).toArray⟩).rate = rate := by
+  have l32 : ∀ v : UInt32, (u32ToLeBytes v).length = 4 := fun _ => rfl
+  have l64 : ∀ v : UInt64, (u64ToLeBytes v).length = 8 := fun _ => rfl
+  have lpk : ∀ p : Pubkey, (pubkeyToBytes p).length = 32 := fun _ => rfl
+  obtain ⟨pre, post, around, long⟩ : ∃ pre post, Audit.InitReward.record bump q t core dex market quoteMint quoteVault
+      targetMint targetEscrow token epochSlots minBatch rate marketId = pre ++ u64ToLeBytes rate ++ post ∧
+      pre.length = 344 := by
+    unfold Audit.InitReward.record
+    refine ⟨u32ToLeBytes MAGIC_REWARD ++ [bump, 0, q, t] ++
+      pubkeyToBytes core ++ pubkeyToBytes dex ++ pubkeyToBytes market ++ pubkeyToBytes quoteMint ++
+      pubkeyToBytes quoteVault ++ pubkeyToBytes targetMint ++ pubkeyToBytes targetEscrow ++ pubkeyToBytes token ++
+      pubkeyToBytes Pubkey.zero ++ pubkeyToBytes Pubkey.zero ++ u64ToLeBytes epochSlots ++ u64ToLeBytes minBatch,
+      u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++
+      u64ToLeBytes marketId, ?_, ?_⟩
+    · simp only [List.append_assoc]
+    · simp only [List.length_append, List.length_cons, List.length_nil, l32, l64, lpk]
+  have each : ∀ b : ByteArray, (Reward.Rec.Reward.readBytes b).rate = byteArrayReadU64 b 344 := fun _ => rfl
+  rw [each, around, ← long]
+  refine DslCalleeCompRouterInv.byteArrayReadU64_of_word fun k hk => ?_
+  rw [read_middle _ _ _ _ (show k < (u64ToLeBytes rate).length from hk)]
+  have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by omega
+  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  all_goals rfl
+
 /-- A new record burns the tokens bid and has no epoch running. -/
 theorem record_zeros (bump q t : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow token : Pubkey)
     (epochSlots minBatch rate marketId : UInt64) :
@@ -303,6 +331,14 @@ theorem init_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) : Fi
     rw [data]
     exact (record_zeros ..).1
   refine fine_new once.2.2.2.2 new ?_
+  have rateIs : (Reward.Rec.Reward.readBytes (d.committed.acctOrEmpty d.config.key).data).rate = d.rate := by
+    rw [data]
+    exact record_rate ..
+  have within : RateOk (Reward.Rec.Reward.readBytes (d.committed.acctOrEmpty d.config.key).data) := by
+    have limits := InitReward.numbersInRange d ok
+    unfold RateOk
+    rw [rateIs]
+    exact ⟨UInt64.le_iff_toNat_le.mp limits.2.2.2.2.1, UInt64.le_iff_toNat_le.mp limits.2.2.2.2.2⟩
   have vaults := InitReward.vaultsAreEmpty d ok
   have token : d.token.key = splTokenProgId := vaults.1
   have apart : ∀ i j : Fin 10, i ≠ j → d.inputs.key i ≠ d.inputs.key j := by
@@ -312,7 +348,7 @@ theorem init_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) : Fi
   have other_ : ∀ (i : Fin 10) (p : Pubkey), (8 : Fin 10) ≠ i → d.inputs.key i = p → d.targetEscrow.key ≠ p :=
     fun i p ne is same => apart _ _ ne (escrowIs.trans (same.trans is.symm))
   unfold rewardAt
-  refine ⟨?_, burn, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, burn, ?_, ?_, ?_, ?_, ?_, ?_, within⟩
   · rw [core]
     exact other
   · rw [escrow, dex]
