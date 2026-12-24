@@ -1,3 +1,4 @@
+import Percolator.Insurance.Proofs.PoolCalls
 import Percolator.Insurance.Proofs.ShareCore
 
 /-!
@@ -10,11 +11,14 @@ set_option autoImplicit false
 namespace Percolator.Insurance.Proofs.ShareBuffer
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.InsuranceModule.Rec
+open Percolator.InsuranceModule Percolator.Insurance.Audit Percolator.Core.Audit
+open Percolator.Insurance.Proofs.PoolCalls
 open Percolator.Core.Proofs.Never Percolator.Insurance.Audit.ShareValue Percolator.Insurance.Proofs.ShareCore
 
 variable {ins core : Deployment} {k : Pubkey} {a b c c' : Chain}
 
-/-- What the history of this program alone says about a pool that has shares. -/
+/-- What is still needed of a pool that has shares, from the history of this program and from the arrival of the money
+    that a deposit and a withdrawal move. -/
 structure PoolFacts : Prop where
   /-- No pool is at the address of the System program: `InitPool` takes both, as different accounts. -/
   real : ∀ {ins core : Deployment} {k c}, Pooled ins core c k → k ≠ Pubkey.zero
@@ -22,16 +26,13 @@ structure PoolFacts : Prop where
   stays : ∀ {ins core : Deployment} {k c es c'}, Pooled ins core c k → HistoryPath (EntryStep ins) c es c' →
     IsRecord (c'.acctOrEmpty k) ins.progId Pool.size Pool.marker ∧
     poolAt c' k = { poolAt c k with totalShares := (poolAt c' k).totalShares } ∧ 0 < shares c' k
-  /-- Only a deposit adds shares, and it calls the program that the pool names as Core. -/
-  noMore : ∀ {ins core : Deployment} {k c es c'}, Pooled ins core c k → HistoryPath (EntryStep ins) c es c' →
-    (∀ metas sg data calls, .ours metas sg data calls ∈ es → ∀ call ∈ calls, ¬ call.programIs core.progId) →
-    shares c' k ≤ shares c k
-  /-- A deposit and a withdrawal move the money that belongs to the shares. Every other call adds no share, and in none
-      of them the pool signs. -/
-  moves : ∀ {ins core : Deployment} {k c c' metas sg data calls}, Pooled ins core c k →
-    EntryStepWhere ins (Deployed core.progId core.entrypoint) c (.ours metas sg data calls) c' →
-    NoLess core c c' k ∨
-    (shares c' k ≤ shares c k ∧ ∀ call ∈ calls, ∀ writable, ¬ call.hasAccount k writable true)
+  /-- A deposit and a withdrawal move the money that belongs to the shares, if Core is the real one. -/
+  deposits : ∀ {ins core : Deployment} {runs} (e : Deposit), e.ok → Pooled ins core e.c e.pool.key →
+    Deployed core.progId core.entrypoint e.cpi e.linked → CoreRuns core e.c runs e.committed →
+    NoLess core e.c e.committed e.pool.key
+  withdrawals : ∀ {ins core : Deployment} {runs} {kind : PoolKind} (e : Withdraw kind), e.ok →
+    Pooled ins core e.c e.pool.key → Deployed core.progId core.entrypoint e.cpi e.linked →
+    CoreRuns core e.c runs e.committed → NoLess core e.c e.committed e.pool.key
 
 /-- What is behind a pool does not depend on the number of its shares. -/
 theorem behind_after (rules : poolAt c' k = { poolAt c k with totalShares := (poolAt c' k).totalShares }) :
@@ -87,23 +88,146 @@ theorem pooled_then (facts : PoolFacts) {es : List TxEntry} (was : Pooled ins co
   rw [rules]
   exact names
 
+/-- The pool signs no instruction from outside: only this program signs for it. -/
+theorem outside_unsigned {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray} {calls : List CpiCall}
+    (only : Percolator.Core.Audit.Headline.OnlyItSigns ins k) (run : EntryStep ins c (.ours metas sg data calls) c') : k ∉ sg := fun by_ => by
+  obtain ⟨off, -, outside⟩ := only
+  rcases run.signed k by_ with ⟨-, on⟩ | ⟨signs, -⟩
+  · exact on off
+  · exact outside signs
+
+theorem shares_of_data (same : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) : shares c' k = shares c k := by
+  unfold shares poolAt
+  rw [same]
+
+/-- Without a call of the pool's Core no share is added. -/
+theorem noMore (facts : PoolFacts) {es : List TxEntry} (was : Pooled ins core c k)
+    (path : HistoryPath (EntryStep ins) c es c')
+    (none : ∀ metas sg data calls, .ours metas sg data calls ∈ es → ∀ call ∈ calls, ¬ call.programIs core.progId) :
+    shares c' k ≤ shares c k := by
+  -- `Pooled` speaks of Core's history too, which this path does not follow
+  have one : ∀ {a b : Chain} {e : TxEntry}, Reached InsuranceModule.dispatch ins a →
+      IsRecord (a.acctOrEmpty k) ins.progId Pool.size Pool.marker → (poolAt a k).percolatorProg = core.progId →
+      (∀ metas sg data calls, .ours metas sg data calls = e → ∀ call ∈ calls, ¬ call.programIs core.progId) →
+      EntryStep ins a e b → shares b k ≤ shares a k := by
+    intro a b e reached record names silent run
+    cases e with
+    | other p =>
+      exact Nat.le_of_eq (shares_of_data (other_data reached.2.1 run k record.2.1).2.1)
+    | ours metas sg data calls =>
+      have unsigned := outside_unsigned was.2.2.2.2.2.1 run
+      obtain ⟨op, d, ok, -, rfl, pid, rfl, rfl, rfl⟩ := attempt_of reached.1 (entryStepWhere_true.mpr run)
+      rcases on_pool d ok (pid ▸ record) unsigned with ⟨x, done, same, rfl⟩ | ⟨x, done, same, rfl⟩ | ⟨fewer, -⟩ | same
+      · obtain ⟨-, made, calls, asked⟩ := DepositPromises.asks x done
+        have core_ : x.core.key = core.progId := by
+          rw [← names, ← same.chain]
+          exact (DepositPromises.did x done).1.1.2.2.2.2.2.2.1.2.2.2.2.1.symm
+        exact absurd (core_ ▸ asked.1) (silent _ _ _ _ rfl made (by rw [← same.calls, calls]; exact .head _))
+      · obtain ⟨-, fewer, -, now⟩ := WithdrawPromises.poolHasFewer x done
+        rw [← same.chain, ← same.committed]
+        have stays : x.committed.acctOrEmpty x.pool.key = x.after.acctOrEmpty x.pool.key :=
+          (x.after_survivor done now.1).symm
+        unfold shares poolAt
+        rw [stays]
+        exact Nat.le_of_add_right_le (Nat.le_of_eq fewer)
+      · exact fewer
+      · refine Nat.le_of_eq (shares_of_data (same k ?_).2)
+        rw [record.2.2.1]
+        decide
+  have all : ∀ {a b : Chain} {fs : List TxEntry}, HistoryPath (EntryStep ins) a fs b →
+      (∃ before, HistoryPath (EntryStep ins) c before a) →
+      (∀ metas sg data calls, .ours metas sg data calls ∈ fs → ∀ call ∈ calls, ¬ call.programIs core.progId) →
+      shares b k ≤ shares a k := by
+    intro a b fs path
+    have here : ∀ {a : Chain}, (∃ before, HistoryPath (EntryStep ins) c before a) →
+        Reached InsuranceModule.dispatch ins a ∧ IsRecord (a.acctOrEmpty k) ins.progId Pool.size Pool.marker ∧
+        (poolAt a k).percolatorProg = core.progId := by
+      rintro a ⟨before, first⟩
+      obtain ⟨record, rules, -⟩ := facts.stays was first
+      obtain ⟨⟨entry, ne, c₀, history, fresh, start⟩, -, -, -, names, -⟩ := was
+      refine ⟨⟨entry, ne, c₀, _, fresh, path_append start first⟩, record, ?_⟩
+      rw [rules]
+      exact names
+    induction path with
+    | nil => exact fun _ _ => Nat.le_refl _
+    | entry run _ ih =>
+      intro from_ silent
+      obtain ⟨reached, record, names⟩ := here from_
+      refine Nat.le_trans (ih ?_ fun _ _ _ _ m => silent _ _ _ _ (.tail _ m))
+        (one reached record names (fun _ _ _ _ eq => silent _ _ _ _ (by rw [eq]; exact .head _)) run)
+      obtain ⟨before, first⟩ := from_
+      exact ⟨_, path_append first (.entry run (.nil _))⟩
+    | reap _ ih =>
+      intro from_ silent
+      obtain ⟨reached, record, -⟩ := here from_
+      have next := path_append from_.choose_spec (.reap (.nil _))
+      refine Nat.le_trans (ih ⟨_, next⟩ silent) (Nat.le_of_eq (shares_of_data ?_))
+      exact ((quiet_reap reached.2.1).stays k record.2.1 record.1).2.1
+    | time slot accts _ ih =>
+      intro from_ silent
+      have next := path_append from_.choose_spec (.time slot accts (.nil _))
+      refine Nat.le_trans (ih ⟨_, next⟩ silent) (Nat.le_of_eq (shares_of_data ?_))
+      unfold Chain.acctOrEmpty
+      rw [accts]
+  exact all path ⟨_, .nil _⟩ none
+
+/-- If only empty accounts and lamports change, the money behind the pool stays. -/
+theorem noLess_data (was : Pooled ins core c k) (same : DataStays c c') : NoLess core c c' k := by
+  have pool := (same k (by rw [was.2.2.2.1.2.2.1]; decide)).2
+  have rules : poolAt c' k = poolAt c k := congrArg Pool.readBytes pool
+  have equal := shares_of_data pool
+  refine noLess_of (equal ▸ was.2.2.2.2.2.2) (Nat.le_of_eq equal) ?_
+  unfold behind
+  rw [rules]
+  by_cases is : PairedWith core (poolAt c k) k c
+  · obtain ⟨owner, data⟩ := same (poolAt c k).market (by rw [is.1.2.1]; decide)
+    have market : marketAt c' (poolAt c k).market = marketAt c (poolAt c k).market := congrArg Rec.Market.readBytes data
+    have still : PairedWith core (poolAt c k) k c' := by
+      unfold PairedWith MarketOf at is ⊢
+      rw [market, owner, data]
+      exact is
+    rw [backing_paired is, backing_paired still, market]
+    exact Nat.le_refl _
+  · rw [backing_unpaired is]
+    exact Nat.zero_le _
+
+/-- One instruction of this program: the value of a share does not fall, or no share is added and the pool signs no
+    call. -/
+theorem moves (facts : PoolFacts) {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray}
+    {calls : List CpiCall} {runs : List CoreRun} (was : Pooled ins core c k)
+    (run : EntryStepWhere ins (Deployed core.progId core.entrypoint) c (.ours metas sg data calls) c')
+    (forCore : CoreRuns core c runs c') : NoLess core c c' k ∨
+    (shares c' k ≤ shares c k ∧ ∀ call ∈ calls, ∀ writable, ¬ call.hasAccount k writable true) := by
+  have unsigned := outside_unsigned was.2.2.2.2.2.1 run.step
+  obtain ⟨op, d, ok, real, rfl, pid, rfl, rfl, rfl⟩ := attempt_of was.1.1 run
+  rcases on_pool d ok (pid ▸ was.2.2.2.1) unsigned with
+    ⟨x, done, same, rfl⟩ | ⟨x, done, same, rfl⟩ | ⟨fewer, silent⟩ | same
+  · rw [← same.chain] at was forCore ⊢
+    rw [← same.committed] at forCore ⊢
+    exact .inl (facts.deposits x done was (by rw [same.cpi, same.linked]; exact real) forCore)
+  · rw [← same.chain] at was forCore ⊢
+    rw [← same.committed] at forCore ⊢
+    exact .inl (facts.withdrawals x done was (by rw [same.cpi, same.linked]; exact real) forCore)
+  · exact .inr ⟨fewer, silent⟩
+  · exact .inl (noLess_data was same)
+
 /-- In every step the value of a share does not fall, or no share is added and no instruction of Core in it is signed
     by the pool. For both kinds of pool. -/
 theorem either (facts : PoolFacts) {e : TxEntry} {runs : List CoreRun} (was : Pooled ins core c k)
     (step : Step ins core c e runs c') :
     NoLess core c c' k ∨ (shares c' k ≤ shares c k ∧ ∀ r ∈ runs, k ∉ r.signers) := by
-  have only : ins.isProgPda k := was.2.2.2.2.2.1
+  have only : ins.isProgPda k := was.2.2.2.2.2.1.2.1
   cases step with
-  | insurance run _ signed =>
-    refine (facts.moves was run).imp id fun ⟨fewer, silent⟩ => ⟨fewer, fun r m by_ => ?_⟩
+  | insurance run path signed =>
+    refine (moves facts was run path).imp id fun ⟨fewer, silent⟩ => ⟨fewer, fun r m by_ => ?_⟩
     obtain ⟨call, made, w, has⟩ := signed r m k by_ only
     exact silent call made w has
   | core run unsigned path once =>
-    refine .inr ⟨facts.noMore was path once, fun r m by_ => ?_⟩
+    refine .inr ⟨noMore facts was path once, fun r m by_ => ?_⟩
     rw [List.mem_singleton.mp m] at by_
     exact unsigned k by_ only
   | third run =>
-    refine .inr ⟨facts.noMore was (.entry run (.nil _)) fun _ _ _ _ m => ?_, fun r m => nomatch m⟩
+    refine .inr ⟨noMore facts was (.entry run (.nil _)) fun _ _ _ _ m => ?_, fun r m => nomatch m⟩
     cases List.mem_singleton.mp m
 
 theorem bufferFallsOnlyByLosses (facts : PoolFacts) : BufferFallsOnlyByLosses := by
@@ -117,7 +241,7 @@ theorem bufferFallsOnlyByLosses (facts : PoolFacts) : BufferFallsOnlyByLosses :=
 theorem noLess_quiet (facts : PoolFacts) (was : Pooled ins core c k) (path : HistoryPath (EntryStep ins) c [] c')
     (quiet : Quiet core.progId c c') : NoLess core c c' k := by
   obtain ⟨-, rules, some_⟩ := facts.stays was path
-  refine noLess_of some_ (facts.noMore was path fun _ _ _ _ m => nomatch m) ?_
+  refine noLess_of some_ (noMore facts was path fun _ _ _ _ m => nomatch m) ?_
   rw [behind_after rules]
   exact backing_quiet was.2.1 quiet
 

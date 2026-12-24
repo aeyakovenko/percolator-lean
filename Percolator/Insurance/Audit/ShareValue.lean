@@ -107,7 +107,7 @@ noncomputable def behind (c : Chain) (k : Pubkey) : Nat := backing core (poolAt 
 def Pooled (c : Chain) (k : Pubkey) : Prop :=
   Reached InsuranceModule.dispatch ins c ∧ Reached Percolator.Core.program core c ∧ ins.progId ≠ core.progId ∧
   IsRecord (c.acctOrEmpty k) ins.progId Pool.size Pool.marker ∧ (poolAt c k).percolatorProg = core.progId ∧
-  ins.isProgPda k ∧ 0 < shares c k
+  OnlyItSigns ins k ∧ 0 < shares c k
 
 /-- One share has at least as much behind it in `c'` as in `c`. -/
 def NoLess (c c' : Chain) (k : Pubkey) : Prop :=
