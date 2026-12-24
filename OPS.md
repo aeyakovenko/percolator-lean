@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test programs are left out.
 
 <!-- totals -->
-**60 of 76 operations are done.**
+**76 of 76 operations are done.**
 0 more are declared from the input on, but in an older handler form.
 0 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -26,7 +26,7 @@ holds old and new code side by side, so it gets no number.
 | PropAmm, LimitMatcher | 9 of 9 | 1,947 | 753 |
 | **All finished** | | **11,248** | **9,780** |
 
-For comparison, their proofs, which nobody has to read: 139,558 lines.
+For comparison, their proofs, which nobody has to read: 139,633 lines.
 <!-- end lines -->
 
 ## The operations
@@ -71,7 +71,7 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Core 12 | Liquidate | yes | - | before | all; Works in the states of `OneOfThemWorks` |
 | Core 13 | ClearDeadLeg | yes | - | before | all |
 | Core 14 | StartWindDown | yes | - | before | all |
-| Core 15 | Takeover | yes, loop of calls | - | not yet | all |
+| Core 15 | Takeover | yes, loop of calls | - | 058f2d7b | all |
 | Core 16 | ResolveMarket | yes | - | before | all |
 | Core 17 | ClaimResolved | yes | - | before | all |
 | Core 19 | CloseAccount | yes | - | before | all |
@@ -80,24 +80,24 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Core 23 | TradeWithMatcher | yes, loop of calls | - | before | all; Works if the matcher answers well (`AnsweredTradesWork`) |
 | Core 24 | DepositBuffer | yes | - | before | all |
 | Core 25 | WithdrawBuffer | yes | - | before | all |
-| Core 26 | CloseMarket | yes | - | not yet | all |
+| Core 26 | CloseMarket | yes | - | 058f2d7b | all |
 | Insurance 0 | InitPool | yes | - | before | all |
-| Insurance 1 | Deposit | yes | - | not yet | all |
+| Insurance 1 | Deposit | yes | - | 058f2d7b | all |
 | Insurance 2 | Withdraw | yes | - | before | all |
 | Insurance 3 | CloseReceipt | yes | - | 3e858059 | all |
-| Insurance 4 | RequestWithdraw | yes | - | not yet | all |
-| Insurance 5 | CancelWithdraw | yes | - | not yet | all |
-| Insurance 6 | Forfeit | yes | - | not yet | all |
+| Insurance 4 | RequestWithdraw | yes | - | 058f2d7b | all |
+| Insurance 5 | CancelWithdraw | yes | - | 058f2d7b | all |
+| Insurance 6 | Forfeit | yes | - | 058f2d7b | all |
 | Insurance 7 | InitBufferPool | yes | - | before | all |
 | Insurance 8 | WithdrawBuffer | yes | - | before | all |
 | Governance 0 | InitGovRealm | yes | - | 6a6eb3ff | all |
 | Governance 1 | LockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 2 | UnlockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 3 | CreateProposal | yes | - | 56ffa7fc | all |
-| Governance 4 | CastVote | yes | - | not yet | all |
+| Governance 4 | CastVote | yes | - | 058f2d7b | all |
 | Governance 5 | FinalizeProposal | yes | - | 6a6eb3ff | all |
 | Governance 6 | CloseVoteEscrow | yes | - | 6a6eb3ff | all |
-| Governance 7 | CloseVoteRecord | yes | - | not yet | all |
+| Governance 7 | CloseVoteRecord | yes | - | 058f2d7b | all |
 | Governance 8 | CloseProposal | yes | - | 6a6eb3ff | all |
 | Governance 9 | VetoProposal | yes | - | 6a6eb3ff | all |
 | Incentives 0 | Init | yes | - | 3e858059 | all |
@@ -121,16 +121,16 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Reward 4 | ClaimQuote | yes | - | before | all |
 | OracleAdapter 0 | InitAdapter | yes | - | before | all |
 | OracleAdapter 1 | Crank | yes | - | before | no Works |
-| OracleAdapter 2 | Record | yes | - | not yet | no Works |
-| EwmaOracle 0 | Init | yes | - | not yet | all |
+| OracleAdapter 2 | Record | yes | - | 058f2d7b | no Works |
+| EwmaOracle 0 | Init | yes | - | 058f2d7b | all |
 | EwmaOracle 1 | Crank | yes | - | 6a6eb3ff | no Works |
 | EwmaOracle 2 | TriggerSettle | yes | - | 6a6eb3ff | all |
 | PropAmm 0 | Init | yes | - | 56ffa7fc | all |
 | PropAmm 1 | Update | yes | - | before | all |
 | PropAmm 2 | Quote | yes | - | before | all |
-| LimitMatcher 0 | InitBook | yes | - | not yet | all |
-| LimitMatcher 1 | PlaceOrder | yes | - | not yet | all |
-| LimitMatcher 2 | Quote | yes | - | not yet | all; Works only for a book that the program made |
-| LimitMatcher 3 | CancelOrder | yes | - | not yet | all |
-| LimitMatcher 4 | CancelAll | yes | - | not yet | all |
-| LimitMatcher 5 | CrankTrailing | yes | - | not yet | all |
+| LimitMatcher 0 | InitBook | yes | - | 058f2d7b | all |
+| LimitMatcher 1 | PlaceOrder | yes | - | 058f2d7b | all |
+| LimitMatcher 2 | Quote | yes | - | 058f2d7b | all; Works only for a book that the program made |
+| LimitMatcher 3 | CancelOrder | yes | - | 058f2d7b | all |
+| LimitMatcher 4 | CancelAll | yes | - | 058f2d7b | all |
+| LimitMatcher 5 | CrankTrailing | yes | - | 058f2d7b | all |
