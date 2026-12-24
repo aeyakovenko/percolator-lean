@@ -202,13 +202,6 @@ import Percolator.Matchers.Proofs.PropAmmQuote
 import Percolator.Matchers.Proofs.PropAmmHistory
 import Percolator.Matchers.Proofs.PropAmmSetup
 import Percolator.LimitBook.QuoteLoop
-import Percolator.Audit.ExitStep
-import Percolator.Audit.ExitStepShort
-import Percolator.Audit.ExitStepProofs
-import Percolator.Audit.ExitStepCorollaries
-import Percolator.Audit.ExitStepToken2022
-import Percolator.Audit.ExitStepChain
-import Percolator.Audit.Program
 import Percolator.Verify.InsFirstDeposit
 import Percolator.Verify.RewardResolvedDrain
 import Percolator.Verify.IgnoresBehind
@@ -447,3 +440,4 @@ import Percolator.Core.Proofs.TradeWithMatcherAfter
 import Percolator.Core.Proofs.TradeWithMatcherAsk
 import Percolator.Core.Proofs.TradeWithMatcherFill
 import Percolator.Core.Proofs.TradeWithMatcherStep
+import Percolator.Matchers.Proofs.LimitExternal

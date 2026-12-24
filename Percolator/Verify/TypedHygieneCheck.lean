@@ -1,3 +1,4 @@
+import Percolator.Verify.TypedRewardModuleSpecs
 import Percolator.Verify.PromiseCertifiedForward
 import Percolator.Verify.PromiseCompBackwardSafety
 import Percolator.Verify.PromiseGovIncRewardFwd
