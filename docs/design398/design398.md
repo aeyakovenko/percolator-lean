@@ -7,7 +7,7 @@
 
 It cuts risk in pieces where today nothing moves, needs no new field, no walk word, and leaves trades as they are. Its harm needs a market that fails: with all losers booked or closed, an active market owes nothing it cannot pay (Headline 4g), so otherwise S only changes who is paid sooner.
 
-**Moving price** (10 updates, Tom gains 100 at each from 10 losers, 3 refreshed per update; no insurance): today Tom gets **0**, S **880** of 1,000. If the market may lend at least the lag (120), today already pays all.
+**Moving price** (10 updates, Tom gains 100 at each from 10 losers, 3 refreshed per update; no insurance): during them today pays Tom **0**, S **880** of 1,000 (today pays once the price rests and all losers are booked). If the market may lend at least the lag (120), today already pays all.
 
 **The issue's case** (others are owed 1,000): S pays 0, as today. S does **not** close #398.
 
