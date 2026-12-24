@@ -147,6 +147,7 @@ theorem done (t : Call) (h : t.Happened) :
       byteArrayReadU64 t.ctx.new.data 0 = MAGIC_MRET.toUInt64 ∧
       byteArrayReadU64 t.ctx.new.data MatcherAnswerAt.number = TradeOp23.number t.c t.ctx.key ∧
       ∀ p ∈ t.orders.zipIdx, QuoteOk t.ctx.new.data p.1 p.2 := by
+  obtain ⟨ok, sane, -⟩ := h
   obtain ⟨count, b, c₂, out, before, other, -, after, size, sat, answer, written, replied⟩ := ran t ok
   have s := seen_of t sane count before
   have r := s.read
