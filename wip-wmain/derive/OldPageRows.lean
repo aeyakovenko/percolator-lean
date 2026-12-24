@@ -11,8 +11,8 @@ frame: a bundle of rows of this list, stands or falls with them: InitDex (derive
   CreateMarket, CloseAccount
 CloseAccountAuthAndRentReturn: weaker: w143/Owner `closePortfolio_effect`, `op19_closeAccount`, `closeMarket_effect`;
   the rent goes to the owner (accepted) or to the account the market names, not to a chosen account
-CloseAccountRejectsUnauthorizedOrNonEmpty: open: R `closePortfolio_rejects`, `closeMarket_rejects`; closing a market asks
-  no signature any more (with the user, protected-files.md)
+CloseAccountRejectsUnauthorizedOrNonEmpty: open: R `closePortfolio_rejects`, `closeMarket_rejects`;
+  closing a market asks no signature any more (with the user, protected-files.md)
 CreateMarketInitAndDexId: weaker: w143/Op2Open `initAndDexId`; no cut factors (decided) and no sums in the DEX record
 CreateMarketRejectsBadParams: w143/Op2Open `rejectsBadParams`
 UpdateOracleRejectsUnauthorizedOrSameSlot: R `updateOracle_rejects`
