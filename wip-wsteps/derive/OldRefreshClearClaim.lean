@@ -2,6 +2,7 @@ import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Audit.ClearPosition
 import Percolator.Core.Audit.Resolve
 import Percolator.Core.Audit.Never
+import Percolator.Core.Proofs.PortfolioThen
 
 /-!
 The old promises of `PromiseCoreWaveHandlersTrade` (refresh, clear a dead position, claim from a resolved market),
@@ -20,6 +21,9 @@ Changed or weaker than before (waiting for the lead and the user):
 - The sentences assume `Sane` (claim: `Limits`), where the old ones assumed the invariant of the old records.
 - "A market stays a market, with its rules and keys" is `market_stays`: for a step of a history (`Never.Next`), not
   for any chain.
+
+`refresh_resolved` is about the skipped market. It is not an old promise. It uses the program's proofs too
+(`PortfolioThen.refresh_table`), because no sentence of the page speaks of `entryK` and the margins of a flat position.
 
 The sentences taken as hypotheses are proved in `Percolator/Core/Proofs` (`PortfolioRan`, `PortfolioMoney`,
 `PortfolioThen`, `PortfolioSane`, `ClearPositionSane`, `ClearPositionFacts`, `Claim`, `ResolveStep`, `RowTables`).
@@ -252,6 +256,72 @@ theorem refresh_auth : DexOf r.c r.pid r.dex.key ∧ PortfolioOf r.c r.pid r.dex
   obtain ⟨l, mine, rfl⟩ := List.mem_map.mp (same.mem_iff.mp passed)
   exact ⟨(held P r h mine).1, (refreshed P r h mine).2.2.2⟩
 
+/-- What a refresh does with a resolved market: nothing. The market's record stays. The position stays, only the
+margins recorded for it are zero afterwards. And it gives nothing to my free money, owes nothing and takes nothing. -/
+theorem refresh_resolved (unlocked : FlatUnlocked (r.c.acctOrEmpty r.portfolio.key).data) {l : Rec.Leg}
+    (mine : l ∈ r.mine) (resolved : (r.m l).status = STATUS_RESOLVED) :
+    marketAt r.after l.market = r.m l ∧
+    (∃ l' ∈ r.mine', l' = { l with cachedMm := 0, cachedIm := 0 }) ∧
+    r.left l - r.kept l + r.paid l = 0 ∧ r.debt l = 0 ∧ r.lacks l = 0 := by
+  have flat : l.side = SIDE_FLAT := Decidable.byContradiction fun side => (held P r h mine).2 side resolved
+  have portfolio := (P.whole r (.inl rfl) h).2.1
+  have facts := (h.2.2.1 _ portfolio).2.2.2 l mine
+  have empty : l.rawBasis = 0 := facts.2.2.2.2.1.mp flat
+  have positive : 0 < l.posPnl := facts.2.2.1.resolve_left (not_not_intro flat)
+  have locked : l.lockedMm = 0 := by
+    obtain ⟨j, small, rfl⟩ := List.mem_map.mp (List.mem_filter.mp mine).1
+    exact unlocked j (List.mem_range.mp small) flat
+  have zero : r.result l = 0 := by simp only [PortfolioText.Call.result, resultOf, flat, ↓reduceIte]
+  have paid : r.paid l = 0 := by
+    have no : ¬ (r.m l).status = STATUS_ACTIVE := by
+      rw [resolved]
+      decide
+    simp only [PortfolioText.Call.paid, no, false_and, ↓reduceIte]
+  have gain : r.gain l = l.posPnl.toNat := by
+    unfold PortfolioText.Call.gain
+    omega
+  have loss : r.loss l = 0 := by
+    unfold PortfolioText.Call.loss
+    omega
+  have none : l.lockedMm.toNat = 0 := by
+    rw [locked]
+    rfl
+  have left : r.left l = 0 := by
+    unfold PortfolioText.Call.left
+    omega
+  have need : mm l (r.m l) = 0 := Percolator.Core.Proofs.PortfolioThen.flat_mm empty _
+  have openNeed : im l (r.m l) = 0 := Percolator.Core.Proofs.PortfolioThen.flat_mm empty _
+  have kept : r.kept l = 0 := by
+    unfold PortfolioText.Call.kept
+    omega
+  have lacks : r.lacks l = 0 := by
+    unfold PortfolioText.Call.lacks
+    omega
+  have debt : r.debt l = 0 := by
+    unfold PortfolioText.Call.debt
+    omega
+  refine ⟨(refreshed P r h mine).2.2.2 resolved, ?_, by omega, debt, lacks⟩
+  obtain ⟨L, A, table⟩ := Percolator.Core.Proofs.PortfolioThen.refresh_table h
+  have whole : ¬ r.Broke l := P.healthy r rfl h l mine
+  have remains : ¬ r.Done l := fun done => by
+    have positive := UInt64.lt_iff_toNat_lt.mp positive
+    have all := done.2
+    simp only [UInt64.toNat_zero] at positive
+    omega
+  obtain ⟨l', now, is⟩ := table.forth mine whole remains
+  refine ⟨l', now, ?_⟩
+  have index : l'.entryK = l.entryK := by
+    rw [is.index]
+    exact ite_eq_left flat
+  have unpaid : l'.posPnl = l.posPnl := UInt64.toNat_inj.mp (by rw [is.unpaid]; omega)
+  have lock : l'.lockedMm = l.lockedMm := UInt64.toNat_inj.mp (by
+    rw [is.lock]
+    unfold Percolator.Core.Proofs.PortfolioThen.lockOf
+    omega)
+  have margin : l'.cachedMm = 0 := UInt64.toNat_inj.mp (is.mm.trans need)
+  have opening : l'.cachedIm = 0 := UInt64.toNat_inj.mp (is.im.trans openNeed)
+  rw [is.same, index, unpaid, lock, margin, opening]
+
 theorem refresh_frame : Frame r.c r.after (r.portfolio.key :: r.markets.map (·.key)) ∧
     Sane r.after r.pid r.dex.key := by
   obtain ⟨only, mine, others⟩ := P.only r (.inl rfl) h.1
@@ -464,6 +534,7 @@ end Claim
 
 #print axioms refresh_both
 #print axioms refresh_auth
+#print axioms refresh_resolved
 #print axioms clear_both
 #print axioms clear_auth
 #print axioms claim_both
