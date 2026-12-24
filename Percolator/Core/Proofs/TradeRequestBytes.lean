@@ -136,7 +136,7 @@ theorem asks_bytes : ∀ (asks : List MatcherAsk), (∀ a ∈ asks, a.makerSide 
       ask_bytes a (sides a List.mem_cons_self), asks_bytes asks fun b hb => sides b (List.mem_cons_of_mem _ hb)]
 
 /-- The words of one offer, at its place. -/
-private theorem offer_words (a : MatcherAsk) (at_ : Nat) (small : at_ + 48 < 2 ^ 64) :
+private theorem offer_words (a : MatcherAsk) (at_ : Nat) (_small : at_ + 48 < 2 ^ 64) :
     (call.asks.offerWords (rowOf a)).words.map (fun p => (p.1 + UInt64.ofNat at_, p.2)) = run at_ (wordsOf a) := by
   have add (k : Nat) (lt : k < 48) : UInt64.ofNat k + UInt64.ofNat at_ = UInt64.ofNat (at_ + k) := by
     rw [Nat.add_comm, UInt64.ofNat_add]
