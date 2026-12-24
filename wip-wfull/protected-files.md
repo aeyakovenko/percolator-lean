@@ -196,6 +196,7 @@ statements: derivation-review.md). `wip-w272/derive/` is on w272-pool-scratch 21
 | Core/Proofs/LedgerC14 | yes, `wip-wrip/derive/OldHistory.lean` (branch wrip-takeover-run); closes with the full table |
 | Verify/PromiseCrossProgram6 | goes: not one of the 47, a hand-written model that says nothing about code (team lead) |
 | Verify/PromiseCoreWaveHandlersTradeCore, ...TradeMatcher | yes, `wip-wrip/derive/OldTrade.lean` (branch wrip-takeover-run 832bdabf), from the two trade pages; "matcher is executable" is not said |
+| Verify/PromiseCoreOutageWindDown (row 16, a model) | yes, header lines in `wip-wrip/derive/OldExit.lean` (branch wrip-takeover-run), successor `Core/Audit/Exit` (`NobodyStuck`, `OwnExit`, `KeepsTheirMoney`), proved. Weaker: up to 2 + 3*holders calls instead of own legs + 2 (own position: 3); floor takes off losses in every market of the holder; gain only if no gain is cut; no fee bound; no example yet. Not derived: the censorship window |
 
 ## Op 23, differences from the old promises, asked and DECIDED by the user 2026-12-24, see below
 1. Old: at least one market is traded. New: a call whose quantities are all 0 can succeed; it trades nothing, the matcher is called once. Recommended: accept.

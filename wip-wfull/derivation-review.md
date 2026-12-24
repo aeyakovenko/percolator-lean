@@ -12,7 +12,7 @@ open = already listed as not done; ok = accepted or harmless, listed so that nob
 | open | ins_lp_share_conservation_unconditional_core, buf_lp_share_conservation_noBadDebt_core, CompiledInsStep.combined (INVARIANTS row 18) | none | No proof that your share's value never falls over a history. wip-w272/ShareValue.lean is a draft, "NOT PROVED". At 3848a28d the author labels these "open" too. |
 | open | insPoolTrace_res_implies_f_zero, core_mktInsStepLaw_refines_insPoolTrace, core_dispatch_buf_drop_only_authed_or_badDebt, law_*, bufLaw_*, market_post, core_*_mktStepLaws | "helper" (DeriveExitOps) | Same gap. These are steps under the row-18 promises, not dead helpers (PROOFS.md names "buffer falls only by its key or bad debt"). "helper" is right only once row 18 is replaced; protected-files.md says "no" for the first two. At 3848a28d the author labels these "open" too. |
 | open | core_op_ and core_dispatch_mktInsStepLaw | insurance_law, resolved_stays (w143) | Holds only for markets with an insurance key. |
-| open | core_op_ and core_dispatch_mktBufStepLaw | resolved_stays (w143) | Over a Core call nothing is said any more about the buffer or the bad debt paid. |
+| ok (lead) | core_op_ and core_dispatch_mktBufStepLaw | Headline.BufferPaysOnlyPriceRisk (core-switch, proved) | Lead's decision, counter gone by the user. Still unsaid against the old law: what a call signed by the buffer key may do to the buffer (PotPayout covers WithdrawBuffer only); the buffer of a market without that key once it is resolved; that a call which takes buffer takes no insurance or lent insurance. |
 | closed 3848a28d | DispatchRejectsUnknownOpcode (AUDIT.md) | Program.OnlyListed (Insurance page, proved) | Nothing. |
 | closed 3848a28d | OwnerOnlyReceiptFrame | DeriveAudit.any_instruction, receipt_over_history | Nothing. One fact comes from InitPool's proof, not from its page (author says so). |
 | closed 3848a28d | InsExitStep.toLedgerTrace, InsExitTrace.toLedgerTrace (INVARIANTS.md) | DeriveExitOps.covered_in_every_history | The vault stays covered in every history of Core, calls from Insurance included. Rests on lean-svm writing a call as entries of a history. |
@@ -32,8 +32,7 @@ Rows without a difference: DeriveExitOps 16, DeriveExitTrace 2 (DeriveExitRow is
 DeriveInitPool 0, DeriveRealWithdraw 5 (but see the CoreAnswers line), DeriveAudit 5.
 Helper lines: none of the names is itself named in an AUDIT.md or INVARIANTS.md, and each has a user;
 exceptions are the two "open" rows above.
-Not judged yet (they point into w272's files): 7 rows of DeriveExitOps, plus WithdrawCashOnlyAndBounds and
-WithdrawRejectsInvalidCall.
+The 7 DeriveExitOps rows and WithdrawCashOnlyAndBounds, WithdrawRejectsInvalidCall are judged in the w272 section.
 
 ## w272-pool-scratch (commit 219b9719: wip-w272/derive)
 
@@ -249,7 +248,7 @@ tradeCore_openImChecks, tradeCore_handOffImCheck; the margin ones are stricter i
 | Governance | derived, run (`governance/Derive.lean`) | derived, run: branch gov-wmain-derive 4498eb47, `wip-wmain/governance/Derive.lean` (wmain; copy: `wfull-derive/governance/DeriveOldAudit.lean`). Two weaker points, see below |
 | Incentives | derived, run (`DeriveIncentives.lean`) | **Not derived:** `Audit/Incentives.lean` (Op0 to Op8, `GlobalIssuanceCap`, `EpochCapSumInv`, `PoolScoreLedger`, `UnknownOpcodeRejects`), deleted in 24d7cf01 |
 | LimitMatcher | derived, run (`limit/LimitProtected.lean`) | derived, run with the old files restored (`limit/LimitOldAudit.lean`). `paused` is not in it (accepted) |
-| PropAMM | Init is restated as `PropAmmInit.Created` | needs no derivation: the old promises are still on main and proved for the program that runs now |
+| PropAMM | Init is restated as `PropAmmInit.Created` | on main only; core-switch deletes the old pages, see the last section |
 | Insurance 1, 4, 5, 6 | the files stay and compile; what they say of the withdrawal is open until Op 2 switches | derived, run (`insurance/`); without the old `Deposit.Works` (no loss, lead) |
 | Insurance 3 | - | derived, run (`w272/DeriveClose.lean`) |
 
@@ -302,3 +301,40 @@ What the new program refuses and the old one did not say anything about: more ac
 pool for a target of weight 0, and a rate or weight proposal with a lower number than the last one applied. The last one
 is on the page (`NeverOlder`); I find no line in protected-files.md about it. An open withdrawal request no longer stops
 the count of the remaining shares: accepted (protected-files.md, Incentives b).
+
+## wwords-core-derive (commit 49a75090: wip-wwords/OldFromNewTrade.lean)
+
+Rows of promises.md still point here. The file is proved over the draft text (trade_promises_v10), not over the page on
+core-switch. Nothing compiled by me. Better proofs for six of the eight rows are in other sections.
+
+| tag | old name | derived name | what is lost for a user |
+|---|---|---|---|
+| ok | matcherHeader_valid, matcherLeg_valid, creditedLegPnl_le, fundedLegPnl_le, creditedLegPnl_stale | see wpin-old-trade above | Point the rows there. For stale: MoreNeedsAll asks Priced before opening, so an old price counts only for a closed position (accepted). |
+| ok | handleTrade_spec | wip-wrip/derive/OldTrade.signedByBoth (832bdabf, current pages) | Nothing: two different portfolios, both owners sign. Point the row there. |
+| open | reduce_only_never_increases_risk | buyer_only_reduces, seller_only_reduces (draft text only) | By reading it follows from OnlyWhatFits and PositionsMove of the current page, under "only reduce". No proof against the current page found. |
+| open | compiled_close_strictly_reduces_position | buyer_only_reduces (draft text only) | Same. Also not strict: in a cut market a close of 1 unit can leave the position as it was. That others do not lose is OthersKeepTheirs. |
+
+## wfull-notes (commit d4886d63: wip-wfull/limit/LimitProtected.lean)
+
+The file is over main's Limit page (fills by CPI). core-switch has the quote page. At 79f9ae3a its own Verify files
+proved the protected names from that page (840470bd deletes AbstractCompanionSuite and TypedCompanionFixes); judged
+against those statements. Nothing compiled by me.
+
+| tag | old name | derived name | what is lost for a user |
+|---|---|---|---|
+| ok | limitMatcher_place_requires_owner_signer, limitMatcher_cancelAll_requires_owner_signer, limitMatcher_crankTrailing_requires_active | same names on core-switch | Nothing. |
+| ok | limitMatcher_match_checks_lpPfl_and_caller | same name: IsBook and FromPercolator | CallerIs has the same five instruction facts. `paused` is gone (accepted). |
+| ok | limitMatcher_trigger_price_sound, limitMatcher_stop_trigger_direction, tryFillOrderSlot_untriggered_stop_requires_trigger | same names on core-switch | Nothing. The old mark, band and limit are now those of the request's row. |
+| ok | AccountCounts, Effects, LimitAndSize, MarketOrderPrice, NeverBeyondSize | same names on the quote page | Same sentences over quote rows. |
+| open | FillWorks, SomeFill | QuoteWorks, SomeQuote (wip-wrecord/OldFill.lean 9654e277 says what differs) | Not derived, replaced. A user's limit order behaves differently: one order answers a row, the best price first, so a big row can be part filled; no band exemption for a closing taker; "only reduce" goes by the maker's position. On the page; I find no line in protected-files.md (only "no pause"). |
+
+## Rows of the old pages with no branch in promises.md (checked against core-switch 79f9ae3a)
+
+| tag | old name | derived name | what is lost for a user |
+|---|---|---|---|
+| ok | RefusalChangesNothing (Deposit, InitPortfolio, Pots) | definition of Attempt.after and committed; Call.ExactlyThisManyAccounts | Nothing. The `NothingLeftOut` that promises.md names is another program's. |
+| ok | claimReward_exitStep_v1, claimReward_splV1_iff_of_exitStep, payout_exitStep_v1, withdrawBuffer_*, withdrawInsurance_* (7) | DeriveW271 claimExact, potExact; effects: OnlyThisPotPays, OnlyTheRewardPays, NothingElseChanges, TokensArrive | Success is exact only when the token accounts are ready (lead). The effect half is by reading. |
+| ok | ins_cancel_requeue_cap_growth | requestAfterCancel, limitNotLower, limitHigher | The two steps are not composed in Lean; that the new request succeeds is Request's "always" sentence. |
+| ok | prop_genesis_nonempty, prop_quote_nonempty | contextExists, quoteFills with QuoteWorks | Examples only. |
+| ok | MatcherPromises, Created (PropAmmInit) | wrecord/PropAmmOld.lean (backup folder only, no commit) | quote_promise does not restate "no old price"; QuoteExactlyWhenAllowed says it. The request's mode is gone with the request. |
+| ok | WithdrawCashOnlyAndBounds, RealCoreWithdrawLive, RealCoreDelayedExitLive, RealCoreExitPromises | w185 and w272 sections | Payouts above 0 only (decision 5). |
