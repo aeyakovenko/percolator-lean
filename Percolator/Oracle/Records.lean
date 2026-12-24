@@ -65,7 +65,7 @@ open LeanSVM
 /-! The account of an EWMA oracle: one market, its live feed and, in a terminal market, its settle
 feed. `pdaBump` is the canonical bump of `["ewma", this account's key]`, the market's oracle
 authority. `ewmaPrice`, `settledPrice`, `lastCrankSlot`, `lastLivePrice` and `state` change; the
-rest is chosen at Init. -/
+rest is chosen at Init. No program reads `ewmaPrice` or `lastCrankSlot`: they are for readers off chain. -/
 svm_struct Oracle marker "EWAO" error Percolator.PErr.invalidMagic where
   | state            : u8     @ 4
   | pdaBump          : u8     @ 5
