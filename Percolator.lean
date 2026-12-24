@@ -145,6 +145,10 @@ import Percolator.Reward.Proofs.HistoryStart
 import Percolator.Reward.Proofs.HistoryStep
 import Percolator.Reward.Proofs.HistoryVault
 import Percolator.Reward.Proofs.HistoryWitness
+import Percolator.Reward.Proofs.HistoryWitnessBid
+import Percolator.Reward.Proofs.HistoryWitnessClaim
+import Percolator.Reward.Proofs.HistoryWitnessSettle
+import Percolator.Reward.Proofs.HistoryWitnessState
 import Percolator.Reward.Proofs.InitRewardWitness
 import Percolator.Reward.Audit.Records
 import Percolator.Reward.Audit.SettleEpoch
