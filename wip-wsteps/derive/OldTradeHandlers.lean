@@ -10,16 +10,18 @@ calls of Ops 11 and 23 and proved from the new promises alone.
 The other theorems of those files are lemmas about the old records, the old serialized accounts and the steps of the
 old handlers. They go with that code.
 
-Changed or weaker than before (waiting for the lead and the user):
+Changed or weaker than before:
 - `MatcherAuth` also said that the matcher program is executable. No sentence of the page does.
 - A call may pass a resolved market that it only looks at; the old call took one market and refused a resolved one.
   Nothing of it changes.
 - The dex record has no bucket totals, so `DexBucketsRel` has no restatement. The dex account does not change
-  (`dex_same_*`); the money is `MoneyBooked` (sentence 9, `MoneyIsThere`).
-- The counter `cumBadDebtPaid` is gone from the market record.
+  (`dex_same_*`); the money is `MoneyBooked` (sentence 9, `MoneyIsThere`). Known to the user: no exchange-wide totals
+  are on chain; what counts is that the vault covers everything, which the money and headline pages say.
+- The counter `cumBadDebtPaid` is gone from the market record. Decided by the user: it is no longer stored.
 - The calls must also not be a token program's (`Happened` has `NotATokenProgram`).
 - The page does not say that the listed accounts keep their SOL, owner and size (`OldTrade.lean`, `AccountsStay`).
-- The sentences assume `Sane`, where the old ones assumed the invariant of the old records.
+- The sentences assume `Sane`, where the old ones assumed the invariant of the old records. Fine: every real state is
+  one of a history.
 - "A market stays a market" is `market_stays`: for a step of a history (`Never.Next`), not for any chain.
 
 The sentences taken as hypotheses are proved in `Percolator/Core/Proofs`: `TradeSignedDone` (Op 11) and

@@ -570,6 +570,8 @@ end Claim
 #print axioms refresh_both
 #print axioms refresh_auth
 #print axioms refresh_resolved
+#print axioms flat_unlocked
+#print axioms refresh_resolved_reached
 #print axioms clear_both
 #print axioms clear_auth
 #print axioms claim_both
