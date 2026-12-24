@@ -1,3 +1,4 @@
+import Lean.Elab.Command
 /-! The old exit game (row 16, `Verify/PromiseCoreOutageWindDown`, a model of one trader) and the new sentences.
 The new ones are about the program: `Audit/Exit.lean` (`NobodyStuck`, `OwnExit`, `KeepsTheirMoney`, and `...Ever`).
 - `outage_winddown_permissionless_progress`: `Exit.NobodyStuck`, `OwnExit` (the calls exist, nobody signs); that only the

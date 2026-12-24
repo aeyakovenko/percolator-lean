@@ -90,7 +90,7 @@ theorem onlyTheTarget : r.hit.qty ≤ r.hit.held ∧ 0 < r.hit.held ∧ r.hit.y'
     ∀ p ∈ [r.loser.key, r.taker.key], ∀ l, l.market ≠ r.hit.market →
       (l ∈ positions r.c p ↔ l ∈ positions r.after p) := by
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, held, -⟩ := P.onlyIf r h
-  obtain ⟨side, -, -, -, -, -, rest⟩ := P.moves r h
+  obtain ⟨side, -, -, -, -, -, rest, -⟩ := P.moves r h
   exact ⟨(P.takes r h).1, held, side, rest⟩
 
 /-- Old: open contracts, prices, rules and money of the market are unchanged. Raw units may only fall. -/
