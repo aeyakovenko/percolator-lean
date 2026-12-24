@@ -14,8 +14,8 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Per
 open Percolator.Core.Audit.TradeText
 open Percolator.Core.Proofs.TradeExamples
 
-theorem fit : ∀ f ∈ trade.fills, f.Uncut trade.c ∧ f.Fits trade.c := by
-  unfold Fill.Uncut Fill.Fits Young
+theorem fit : ∀ f ∈ trade.fills, f.Fits trade.c := by
+  unfold Fill.Fits Young
   decide +kernel
 
 theorem ready : ∀ p ∈ [key 20, key 21], Ready trade.c p trade.fills := by

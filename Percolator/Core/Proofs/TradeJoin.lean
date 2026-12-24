@@ -95,11 +95,12 @@ theorem Real.offer (r : Real c pid dex f) (who : Between a b f) : (offerOf c a b
 theorem Real.both_fees (r : Real c pid dex f) (who : Between a b f) :
     (offerOf c a b f).fees = f.fee c f.buyer + f.fee c f.seller := by
   have one (o : Offer) : o.fees =
-      TradeStep.feeOf o.terms ((Impl.TradeMoney.split o.order.qty o.buyer.short o.seller.long).charged true) +
-      TradeStep.feeOf o.terms ((Impl.TradeMoney.split o.order.qty o.buyer.short o.seller.long).charged false) := rfl
+      TradeStep.feeOf o.terms ((TradeAffords.splitOf o.order o.book o.buyer o.seller).charged true) +
+      TradeStep.feeOf o.terms ((TradeAffords.splitOf o.order o.book o.buyer o.seller).charged false) := rfl
   have terms : (offerOf c a b f).terms = termsOf (f.m c) := rfl
   have order : (offerOf c a b f).order = orderOf f := rfl
-  rw [one, terms, order, (r.offer who).1, (r.offer who).2.1, r.fees.1, r.fees.2]
+  have book : (offerOf c a b f).book = bookOf (f.m c) := rfl
+  rw [one, terms, order, book, (r.offer who).1, (r.offer who).2.1, r.fees.1, r.fees.2]
 
 /-! ### Sums over the traded markets and over the positions -/
 
@@ -275,10 +276,10 @@ structure Ground (c : Chain) (pid dex a b : Pubkey) (fills : List Fill) : Prop w
 theorem Ground.real (g : Ground c pid dex a b fills) (can : CanTrade c a b fills) (m : f ∈ fills) :
     Real c pid dex f := by
   obtain ⟨isM, who⟩ := g.markets f m
-  obtain ⟨uncut, fits⟩ := can.1 f m
+  have fits := can.1 f m
   rcases who with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-  · exact ⟨g.sane, g.first, g.second, g.two, isM, uncut, fits⟩
-  · exact ⟨g.sane, g.second, g.first, fun e => g.two e.symm, isM, uncut, fits⟩
+  · exact ⟨g.sane, g.first, g.second, g.two, isM, fits⟩
+  · exact ⟨g.sane, g.second, g.first, fun e => g.two e.symm, isM, fits⟩
 
 /-- At most 8 markets, because each of them needs a place in both portfolios. -/
 theorem few (g : Ground c pid dex a b fills) (can : CanTrade c a b fills) : fills.length ≤ 8 := by

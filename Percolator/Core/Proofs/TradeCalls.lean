@@ -175,7 +175,7 @@ theorem held_of_position {c : Chain} {p k : Pubkey} (some : position c p k ≠ 0
 theorem youngFor {c : Chain} {a b p : Pubkey} {fills : List Fill} (can : CanTrade c a b fills)
     (who : ∀ f ∈ fills, p = f.buyer ∨ p = f.seller) (priced : Priced c p) : YoungFor c p fills := by
   refine ⟨priced, fun f hf active => ?_⟩
-  obtain ⟨some, -, -, -, -, -, -, young, -⟩ := (can.1 f hf).2
+  obtain ⟨some, -, -, -, -, -, -, -, young, -⟩ := can.1 f hf
   by_cases h : f.bothClose c < f.qty
   · exact young h active
   have le : f.qty ≤ (-position c f.buyer f.market).toNat ∧ f.qty ≤ (position c f.seller f.market).toNat := by
@@ -284,7 +284,7 @@ theorem passes_of_canTrade {c : Chain} {pid dex a b vault : Pubkey} {fills : Lis
     ⟨sane, first, second, two, markets, once⟩
   obtain ⟨numbers, distinct⟩ := ids_of sane first second once listed
   have header (f : Fill) (hf : f ∈ fills) : Header c f := by
-    obtain ⟨-, price, priced, status, redA, redB, -, young, -⟩ := (can.1 f hf).2
+    obtain ⟨-, price, priced, status, redA, redB, -, -, young, -⟩ := can.1 f hf
     have small : f.qty < 2 ^ 64 := (g.real can hf).qty
     exact ⟨⟨small, price⟩, ⟨UInt64.pos_iff_ne_zero.mpr (by
       intro z

@@ -23,7 +23,7 @@ open Percolator.Core.Proofs.TradeReduces (asTrader)
 structure Share where
   /-- His position in this market before, and what he has lost there since it was last settled. -/
   (old : Position) (loss : Nat)
-  /-- The margins of the position that the fill leaves. -/
+  /-- What the margins of the position that the fill leaves are at most. -/
   (mm im : Nat)
   /-- What he gets for the price, and what the fill costs him in all: negative if he gets more than he pays. -/
   (gets : Nat) (cost : Int)
@@ -42,8 +42,8 @@ def Offer.lossOf (f : Offer) (x : Position) : Nat :=
 
 /-- The fill left this position and these numbers, as it was known before. -/
 structure AsKnown (w : Share) (y : Position) (n : Tally) : Prop where
-  mm : y.mm.toNat = w.mm ∧ w.mm ≤ 2 ^ 57
-  im : y.im.toNat = w.im ∧ w.im ≤ 2 ^ 57
+  mm : y.mm.toNat ≤ w.mm ∧ y.mm.toNat ≤ 2 ^ 57
+  im : y.im.toNat ≤ w.im ∧ y.im.toNat ≤ 2 ^ 57
   gets : n.gets.toNat = w.gets
   cost : (n.pays.toNat : Int) - n.gets.toNat = w.cost
   needs : n.needsInitial = w.needs
@@ -110,8 +110,8 @@ structure Sums (l : List Share) (rs : List Fill) : Prop where
   lock : total rs (·.old.lock) = sumOf l (·.old.lock.toNat)
   oldMm : total rs (·.old.mm) = sumOf l (·.old.mm.toNat)
   oldIm : total rs (·.old.im) = sumOf l (·.old.im.toNat)
-  mm : total rs (·.new.mm) = sumOf l (·.mm) ∧ sumOf l (·.mm) ≤ l.length * 2 ^ 57
-  im : total rs (·.new.im) = sumOf l (·.im) ∧ sumOf l (·.im) ≤ l.length * 2 ^ 57
+  mm : total rs (·.new.mm) ≤ sumOf l (·.mm) ∧ total rs (·.new.mm) ≤ l.length * 2 ^ 57
+  im : total rs (·.new.im) ≤ sumOf l (·.im) ∧ total rs (·.new.im) ≤ l.length * 2 ^ 57
   debt : total rs (·.tally.debt) = sumOf l (fun w => w.loss - w.old.lock.toNat)
   gets : total rs (·.tally.gets) = sumOf l (·.gets)
   cost : (total rs (·.tally.pays) : Int) - total rs (·.tally.gets) = (l.map (·.cost)).sum
@@ -124,7 +124,8 @@ theorem sums {α : Type} {f : α → Share} {g : α → Fill} {l : List α} (eac
     Sums (l.map f) (l.map g) := by
   induction l with
   | nil =>
-    refine ⟨rfl, rfl, rfl, ⟨rfl, Nat.zero_le _⟩, ⟨rfl, Nat.zero_le _⟩, rfl, rfl, rfl, Nat.le_refl _, ?_, ?_⟩
+    refine ⟨rfl, rfl, rfl, ⟨Nat.le_refl _, Nat.zero_le _⟩, ⟨Nat.le_refl _, Nat.zero_le _⟩, rfl, rfl, rfl,
+      Nat.le_refl _, ?_, ?_⟩
     · exact fun ⟨_, h, _⟩ => absurd h List.not_mem_nil
     · exact fun _ h => absurd h List.not_mem_nil
   | cons d l ih =>

@@ -473,9 +473,12 @@ theorem onlyWhatFits {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
       rw [ite_eq_right z, show (UInt64.ofNat f.price != 0) = true by simpa using this, ite_eq_left rfl, price]
   unfold Fill.Fits
   refine ⟨?_, header.sizes.2, header.market.1, header.market.2, header.reduces.1, header.reduces.2, active_,
-    header.young, fun priced more => ?_, fun more oi mem_ => ?_⟩
+    fun more => ?_, header.young, fun priced more => ?_, fun more oi mem_ => ?_⟩
   · rw [UInt64.lt_iff_toNat_lt, qty] at pos
     exact pos
+  · refine Proofs.TradeEffects.opens_alive fd.run hs hl fun z => ?_
+    have := noOpens.mp z
+    omega
   · have h := near.resolve_left fun z => by
       rw [all] at z
       omega

@@ -5,8 +5,7 @@ import Percolator.Core.Proofs.TradeManyWorks
 /-! # The numbers of a trade, read from the records
 
 The calculation (`Impl/TradeFill`) sees numbers, the promises speak about accounts (`Audit/TradeWords`). Here is how the
-numbers are read, and that every word of the promises means the same number. All of it is about a market in which no
-liquidation has cut a side. -/
+numbers are read, and that every word of the promises means the same number. -/
 namespace Percolator.Core.Proofs.TradeRead
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
@@ -128,29 +127,33 @@ theorem two_inside {a b : Pubkey} (sane : Sane c pid dex) (isA : PortfolioOf c p
   rw [(units_eq _).2, (units_eq _).2] at h2
   exact ⟨h1, h2, h3, h4⟩
 
-theorem position_eq (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p)
-    (uncut : (marketAt c k).oiLong = (marketAt c k).rawBasisLong ∧
-      (marketAt c k).oiShort = (marketAt c k).rawBasisShort) :
-    position c p k = (holding (legAt c p k)).long.toNat - ((holding (legAt c p k)).short.toNat : Int) := by
+/-- What a position is worth in contracts: the words and the calculation mean the same. -/
+theorem contracts_held (l : Rec.Leg) (m : Rec.Market) (side : l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) :
+    contracts l m = if l.side = SIDE_LONG then Proofs.TradeEffects.heldOf (bookOf m).long l.rawBasis
+      else Proofs.TradeEffects.heldOf (bookOf m).short l.rawBasis := by
+  unfold contracts sideUnits sideContracts Proofs.TradeEffects.heldOf Proofs.TradeSides.worth bookOf
+  rcases side with h | h
+  · simp only [h, beq_self_eq_true, ite_true, UInt64.le_iff_toNat_le]
+  · have ne : SIDE_SHORT ≠ SIDE_LONG := by decide
+    simp only [h, beq_eq_false_iff_ne.mpr ne, ne, Bool.false_eq_true, ite_false, UInt64.le_iff_toNat_le]
+
+theorem position_eq (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) :
+    position c p k = Proofs.TradeEffects.position (bookOf (marketAt c k)) (holding (legAt c p k)) := by
   unfold position
   rw [legs_int sane isP k _ (by rfl)]
   generalize legAt c p k = l
-  have whole : contracts l (marketAt c k) = l.rawBasis.toNat := by
-    refine ite_eq_left ?_
-    unfold sideUnits sideContracts
-    rw [uncut.1, uncut.2]
-    exact UInt64.le_refl _
-  rw [whole]
-  unfold holding
+  unfold Proofs.TradeEffects.position holding
   by_cases h : l.side = SIDE_LONG
   · have n : ¬ l.side = SIDE_SHORT := h ▸ by decide
     simp only [h, ite_true]
-    rw [ite_eq_right (by decide)]
-    simp
+    rw [ite_eq_right (by decide), Proofs.TradeEffects.heldOf_zero, contracts_held l _ (.inl h), ite_eq_left h]
+    omega
   · by_cases s : l.side = SIDE_SHORT
     · simp only [s, ite_true]
-      rw [ite_eq_right (by decide), ite_eq_right (by decide)]
-      simp
-    · simp [h, s]
+      rw [ite_eq_right (by decide), ite_eq_right (by decide), Proofs.TradeEffects.heldOf_zero,
+        contracts_held l _ (.inr s), ite_eq_right h]
+      omega
+    · simp only [h, s, ite_false, Proofs.TradeEffects.heldOf_zero]
+      rfl
 
 end Percolator.Core.Proofs.TradeRead

@@ -9,28 +9,28 @@ namespace Percolator.Core.Proofs.TradeBatch
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core.Impl.TradeFill
 open Percolator.Core.Impl.TradeStep (Terms)
-open Percolator.Core.Impl.TradeMoney (split Split.charged)
+open Percolator.Core.Impl.TradeMoney (Split.charged)
 open Percolator.Core.Proofs.TradeStep (feeOf priceDiff gap)
 open Percolator.Core.Proofs.TradeWorks (lossOf)
 open Percolator.Core.Proofs.TradeReduces (InLimits asTrader)
-open Percolator.Core.Proofs.TradeAffords (newMargin sizeA sizeB costA costB fill_works creditBefore buyerGain
-  sellerGain)
+open Percolator.Core.Proofs.TradeAffords (splitOf sizeA sizeB costA costB fill_works creditBefore buyerGain sellerGain)
+open Percolator.Core.Proofs.TradeSize (askedMargin)
 open Percolator.Core.Proofs.TradeCredit (fill_credit)
 open Percolator.Core.Proofs.TradeFill (Far)
 
 /-- What a fill means for the buyer `a`, and for the seller `b`. -/
 def buyerShare (t : Terms) (o : Order) (m : Book) (a b : Position) : Share :=
-  ⟨a, lossOf (pick a.long m.long.k m.short.k) m.pool (asTrader a), newMargin t (sizeA o a b) t.mmBps,
-    newMargin t (sizeA o a b) t.imBps, (-priceDiff t o.qty (pick o.price o.price t.mark)).toNat, costA t o a b,
+  ⟨a, lossOf (pick a.long m.long.k m.short.k) m.pool (asTrader a), askedMargin t m (sizeA o m a) t.mmBps,
+    askedMargin t m (sizeA o m a) t.imBps, (-priceDiff t o.qty (pick o.price o.price t.mark)).toNat, costA t o m a b,
     creditBefore t m a b (buyerGain m a),
-    (split o.qty a.short b.long).charged true != 0 ||
-      (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costA t o a b))⟩
+    (splitOf o m a b).charged true != 0 ||
+      (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costA t o m a b))⟩
 def sellerShare (t : Terms) (o : Order) (m : Book) (a b : Position) : Share :=
-  ⟨b, lossOf (pick b.long m.long.k m.short.k) m.pool (asTrader b), newMargin t (sizeB o a b) t.mmBps,
-    newMargin t (sizeB o a b) t.imBps, (priceDiff t o.qty (pick o.price o.price t.mark)).toNat, costB t o a b,
+  ⟨b, lossOf (pick b.long m.long.k m.short.k) m.pool (asTrader b), askedMargin t m (sizeB o m b) t.mmBps,
+    askedMargin t m (sizeB o m b) t.imBps, (priceDiff t o.qty (pick o.price o.price t.mark)).toNat, costB t o m a b,
     creditBefore t m a b (sellerGain m a b),
-    (split o.qty a.short b.long).charged false != 0 ||
-      (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costB t o a b))⟩
+    (splitOf o m a b).charged false != 0 ||
+      (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costB t o m a b))⟩
 
 namespace Offer
 variable (f : Offer)
@@ -45,7 +45,7 @@ def deal : Deal :=
 
 /-- Both fees. -/
 def fees : Nat :=
-  let s := split f.order.qty f.buyer.short f.seller.long
+  let s := splitOf f.order f.book f.buyer f.seller
   feeOf f.terms (s.charged true) + feeOf f.terms (s.charged false)
 
 /-- The market allows this fill, and its own numbers are sound. -/
@@ -93,10 +93,8 @@ theorem deal_works {f : Offer} (ok : f.Allowed)
     · simp only [Offer.run, TradeFill.fillTaker_eq, Bool.false_eq_true, ite_false, Scalar.eval_ok_bind,
         Scalar.eval_ok_pure]
       exact ⟨_, ⟨_, whole, rfl⟩, rfl⟩
-    · exact ⟨⟨redB.mm.1, Nat.le_trans (Nat.le_of_eq redB.mm.1.symm) redB.mm.2⟩,
-        ⟨redB.im.1, Nat.le_trans (Nat.le_of_eq redB.im.1.symm) redB.im.2⟩, eB, redB.money, redB.needs⟩
-    · exact ⟨⟨redA.mm.1, Nat.le_trans (Nat.le_of_eq redA.mm.1.symm) redA.mm.2⟩,
-        ⟨redA.im.1, Nat.le_trans (Nat.le_of_eq redA.im.1.symm) redA.im.2⟩, eA, redA.money, redA.needs⟩
+    · exact ⟨redB.mm, redB.im, eB, redB.money, redB.needs⟩
+    · exact ⟨redA.mm, redA.im, eA, redA.money, redA.needs⟩
   · simp only [Offer.buyer, Offer.seller, Offer.deal, Offer.fees, Offer.lossOf, ite_true]
       at limits allowed sums money moves ⊢
     dsimp only [buyerShare, sellerShare] at moves
@@ -110,10 +108,8 @@ theorem deal_works {f : Offer} (ok : f.Allowed)
     refine ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨m', a', b', ta, tb⟩, ca, cb, ?_, ?_, ?_, ⟨hca, cA⟩, ⟨hcb, cB⟩, low, low'⟩
     · simp only [Offer.run, TradeFill.fillTaker_eq, ite_true, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
       exact ⟨_, ⟨_, whole, rfl⟩, rfl⟩
-    · exact ⟨⟨redA.mm.1, Nat.le_trans (Nat.le_of_eq redA.mm.1.symm) redA.mm.2⟩,
-        ⟨redA.im.1, Nat.le_trans (Nat.le_of_eq redA.im.1.symm) redA.im.2⟩, eA, redA.money, redA.needs⟩
-    · exact ⟨⟨redB.mm.1, Nat.le_trans (Nat.le_of_eq redB.mm.1.symm) redB.mm.2⟩,
-        ⟨redB.im.1, Nat.le_trans (Nat.le_of_eq redB.im.1.symm) redB.im.2⟩, eB, redB.money, redB.needs⟩
+    · exact ⟨redA.mm, redA.im, eA, redA.money, redA.needs⟩
+    · exact ⟨redB.mm, redB.im, eB, redB.money, redB.needs⟩
 
 /-- **A trade over up to 8 markets is never refused** if every market allows its fill, both traders can pay for all
     fills together, and all money with the price differences and the fees fits in 64 bits. Unpaid gains count towards

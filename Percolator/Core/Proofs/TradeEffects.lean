@@ -51,13 +51,13 @@ structure Sound (m : Book) (a b : Position) : Prop where
 /-- No liquidation has cut a side. -/
 def Uncut (m : Book) : Prop := m.long.contracts = m.long.units ∧ m.short.contracts = m.short.units
 
-private theorem heldOf_zero (s : Side) : heldOf s 0 = 0 := by
+theorem heldOf_zero (s : Side) : heldOf s 0 = 0 := by
   unfold heldOf shareOf
   split
   · rfl
   · rw [show (0 : UInt64).toNat = 0 from rfl, Nat.zero_mul, Nat.zero_div]
 
-private theorem adds_nothing {s s' : Side} {had held removes taken added : UInt64}
+theorem adds_nothing {s s' : Side} {had held removes taken added : UInt64}
     (h : (move s had held removes 0).eval = .ok (s', taken, added)) : added = 0 := by
   simp only [move, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
   obtain ⟨added', h1, _, -, _, -, _, -, _, -, h⟩ := h
@@ -491,6 +491,40 @@ theorem fill_fits {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b
   obtain ⟨heldShort, heldLong, -, -, -, -, -, -, -, hs, hl, qty, near, active, -, -, -, -, -, -, -, limits, -⟩ :=
     (fill_ok h).parts
   exact ⟨heldShort, heldLong, hs, hl, qty, near.imp_right Nat.not_lt.mp, active, limits⟩
+
+/-- **What opens finds a contract** (1): contracts are added only on a side that has some, or that is empty. -/
+theorem opens_alive {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) {short long : UInt64}
+    (hs : short.toNat = heldOf m.short a.short) (hl : long.toNat = heldOf m.long b.long)
+    (some : (split o.qty short long).opens ≠ 0) :
+    (m.long.contracts = 0 → m.long.units = 0) ∧ (m.short.contracts = 0 → m.short.units = 0) := by
+  obtain ⟨heldShort, heldLong, _, _, _, _, _, _, _, hs', hl', -, -, -, -, -, mvL, mvS, -⟩ := (fill_ok h).parts
+  obtain rfl : heldShort = short := UInt64.toNat_inj.mp (hs'.trans hs.symm)
+  obtain rfl : heldLong = long := UInt64.toNat_inj.mp (hl'.trans hl.symm)
+  have each (buyer : Bool) : (split o.qty heldShort heldLong).charged buyer ≠ 0 := fun e => some <| by
+    obtain ⟨-, -, sum⟩ := split_ok o.qty heldShort heldLong
+    have q := o.qty.toNat_lt
+    have z : (0 : UInt64).toNat = 0 := rfl
+    refine UInt64.toNat_inj.mp ?_
+    replace e := congrArg UInt64.toNat e
+    unfold Split.charged at e
+    split at e
+    · rw [add_toNat (by omega)] at e
+      omega
+    · rw [UInt64.add_zero] at e
+      exact e
+  have adds {s s' : Side} {had held removes adds taken added : UInt64}
+      (h : (move s had held removes adds).eval = .ok (s', taken, added)) (n : adds ≠ 0) (none : s.contracts = 0) :
+      s.units = 0 := by
+    simp only [move, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
+    obtain ⟨added', h1, -⟩ := h
+    rw [Scalar.eval_ite] at h1
+    split at h1
+    · next same => exact ((of_decide_eq_true same).resolve_left n).trans none
+    · have pos := (LeanSVM.Verify.DslArith.mulDivFloor_exact h1).1
+      rw [none] at pos
+      exact absurd pos (Nat.lt_irrefl 0)
+  exact ⟨adds mvL (each true), adds mvS (each false)⟩
 
 /-- **More needs all** (4): a trade in which a trader needs initial margin or pays more than they get works only if the
     handler said their prices are young and every maintenance lock is full; and for who needs initial margin, free and
