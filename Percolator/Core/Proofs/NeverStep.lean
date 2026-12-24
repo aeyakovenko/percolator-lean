@@ -4,7 +4,6 @@ import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.Claim
 import Percolator.Core.Proofs.PayIn
 import Percolator.Core.Proofs.PotPayout
-import Percolator.Core.Proofs.ClaimReward
 import Percolator.Core.Proofs.Resolve
 import Percolator.Core.Proofs.OwnerOps
 import Percolator.Core.Proofs.PortfolioSane
@@ -202,7 +201,7 @@ theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d
     exact paid_token moved (.inr rfl) (fun same => absurd same source)
   exact .same (only k (by simp [goal, source, vault]))
 
-/-- Ops 9 and 25. -/
+/-- Ops 9, 25 and 21. -/
 theorem potPayout_kept {pot : Audit.PotPayout.Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok) :
     Kept d.pid d.dex.key d.sg d.c d.committed := by
   intro k
@@ -226,40 +225,12 @@ theorem potPayout_kept {pot : Audit.PotPayout.Pot} (d : Audit.PotPayout.Call pot
       have auth : d.mkt.before.insuranceAuth = d.auth.key := key
       have inside : d.auth.key ∈ d.sg := signed
       exact absurd (auth ▸ inside) stranger
-    | buffer =>
+    | _ =>
       have kept : d.mkt.after.insurance = d.mkt.before.insurance ∧
           d.mkt.after.insFronted = d.mkt.before.insFronted := by
         rw [moneyAfter]
         exact ⟨rfl, rfl⟩
       exact insurance_more (Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)) kept.2
-  by_cases vault : k = d.vault.key
-  · subst vault
-    exact paid_token moved (.inl rfl) (fun _ => .inl vaultIs)
-  by_cases dest : k = d.dest.key
-  · subst dest
-    exact paid_token moved (.inr rfl) (fun same => absurd same vault)
-  exact .same (only k (by simp [mkt, vault, dest]))
-
-/-- Op 21. -/
-theorem claimReward_kept (d : Audit.ClaimReward.Call) (ok : d.ok) :
-    Kept d.pid d.dex.key d.sg d.c d.committed := by
-  intro k
-  have allowed := Audit.ClaimReward.onlyIf.1 d ok
-  obtain ⟨-, distinct, -, -, -, -, isDex, isMkt, mine, -, -, -, vaultIs, -⟩ := allowed
-  obtain ⟨moneyAfter, data, after⟩ := Audit.ClaimReward.onlyTheRewardPays d ok
-  obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges d ok
-  have moved := (Audit.ClaimReward.tokensArrive d ok).2.2
-  by_cases mkt : k = d.mkt.key
-  · subst mkt
-    rw [← show d.after.acctOrEmpty d.mkt.key = d.committed.acctOrEmpty d.mkt.key from d.after_survivor ok after.1]
-    have same : OnlyMarketCounters d.mkt.before d.mkt.after := by
-      unfold OnlyMarketCounters
-      rw [moneyAfter]
-    refine .market isMkt after mine same ?_
-    have kept : d.mkt.after.insurance = d.mkt.before.insurance ∧ d.mkt.after.insFronted = d.mkt.before.insFronted := by
-      rw [moneyAfter]
-      exact ⟨rfl, rfl⟩
-    exact insurance_more (Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)) kept.2
   by_cases vault : k = d.vault.key
   · subst vault
     exact paid_token moved (.inl rfl) (fun _ => .inl vaultIs)

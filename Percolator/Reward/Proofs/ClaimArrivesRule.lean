@@ -49,11 +49,12 @@ theorem ofFn_memory (mem : UInt64 → UInt8) (n : Nat) (p : UInt64) :
     rfl
 
 /-- What a claim on this chain leaves of the quote vault. -/
-theorem destPaid (d : Percolator.Core.Audit.ClaimReward.Call) (ok : d.ok) (metas : d.metas = metasOf claimAccounts)
+theorem destPaid (d : Percolator.Core.Audit.PotPayout.Call .reward) (ok : d.ok)
+    (metas : d.metas = metasOf claimAccounts)
     (start : d.c = chain) :
     Percolator.Core.Audit.OnlyBalance (chain.acctOrEmpty abiWDestKey) (d.committed.acctOrEmpty abiWDestKey) ∧
     (chain.acctOrEmpty abiWDestKey).splAmount.toNat ≤ (d.committed.acctOrEmpty abiWDestKey).splAmount.toNat := by
-  have paid := (Percolator.Core.Audit.ClaimReward.tokensArrive d ok).2.2
+  have paid := (Percolator.Core.Audit.PotPayout.tokensArrive .reward d ok).2.2
   have seven : 7 ≤ d.metas.length := d.enough
   have destKey : d.dest.key = abiWDestKey := by
     have at_ : (d.metas[5]'(by omega)).key = ((metasOf claimAccounts)[5]'(by decide)).key := by simp only [metas]

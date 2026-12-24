@@ -1,11 +1,11 @@
-import Percolator.Core.Proofs.ClaimRewardRuns
+import Percolator.Core.Proofs.PotPayoutRuns
 import Percolator.Reward.Proofs.ClaimArrives
 import Percolator.Reward.Proofs.ClaimArrivesStart
 
 /-!
 # Percolator.Reward.Proofs.StartEpochRealCore
 
-`StartEpoch` with the real Core: its claim is one that Core would pay (`ClaimReward.runs`), so it is enough that
+`StartEpoch` with the real Core: its claim is one that Core would pay (`PotPayout.runs`), so it is enough that
 Solana runs a call that would succeed. And the premises hold together.
 -/
 set_option autoImplicit false
@@ -68,7 +68,7 @@ theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may grants re
   have few : (metasOf d.coreAccounts).length ≤ MAX_TX_ACCOUNTS := by
     change 7 ≤ MAX_TX_ACCOUNTS
     decide
-  let core : Percolator.Core.Audit.ClaimReward.Call :=
+  let core : Percolator.Core.Audit.PotPayout.Call .reward :=
     { c := c₁
       pid := d.core.key
       sg := [d.authority.key]
@@ -95,8 +95,7 @@ theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may grants re
     rw [mktOld]
   have asked_ : core.asked = d.claim := amount
   have paid : core.amount = d.claim := by
-    unfold Percolator.Core.Audit.ClaimReward.Call.amount
-    rw [asked_, ite_eq_right some_]
+    rw [Percolator.Core.Audit.PotPayout.amount_asked core (asked_ ▸ some_), asked_]
   have writes (k : Pubkey) (listed : (⟨k, true⟩ : TxAccMeta) ∈ metasOf d.coreAccounts) :
       metaIsWritable (metasOf d.coreAccounts) k = true :=
     List.any_eq_true.mpr ⟨_, listed, by simp⟩
@@ -105,7 +104,8 @@ theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may grants re
       ⟨mktLives, owner, size, marker⟩
     refine ⟨rfl, keys, Nat.le_of_eq long.symm, writes d.market.key ?_, writes d.quoteVault.key ?_,
       writes d.dexVault.key ?_, dexOld.symm ▸ dexRec, mktOld.symm ▸ record, mktRead ▸ sameDex, mktRead ▸ recipient,
-      List.mem_singleton_self _, mktRead ▸ recipient ▸ nonzero, dexRead ▸ atVault, dexRead ▸ atMint,
+      List.mem_singleton_self _, mktRead ▸ fun zero => nonzero (recipient.symm.trans zero), dexRead ▸ atVault,
+      dexRead ▸ atMint,
       may.accounts.2.2.2.2.2, destOld.symm ▸ may.vault.1, vaultOld.symm ▸ vaultLives, ?_, ?_⟩
     · exact .tail _ (.head _)
     · exact .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))
@@ -115,10 +115,10 @@ theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may grants re
     · rw [paid, mktRead, claimed]
       exact UInt64.le_refl _
   have tokens : core.TokensReady := by
-    unfold Percolator.Core.Audit.ClaimReward.Call.TokensReady
+    unfold Percolator.Core.Audit.PotPayout.Call.TokensReady
     rw [dexRead, paid, vaultOld, mintOld, destOld]
     exact ready
-  have run := Percolator.Core.Audit.ClaimReward.runs core allowed tokens ⟨small, few, packet, keys⟩
+  have run := Percolator.Core.Audit.PotPayout.runs core allowed tokens ⟨small, few, packet, keys⟩
     (caller := d.pid) (by exact other) (accounts := d.coreAccounts) rfl (fun key => by
       change key ∈ [d.authority.key] ↔ _
       simp [Call.coreAccounts])

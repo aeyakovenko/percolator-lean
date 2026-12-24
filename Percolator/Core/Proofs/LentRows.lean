@@ -337,22 +337,9 @@ theorem potPayout_owes {pot : Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok) (d
   have second : (d.c.acctOrEmpty d.vault.key).data.size = 165 ∧
       (d.committed.acctOrEmpty d.vault.key).data.size = 165 :=
     ⟨moves.source.2.1, moves.sourceBytes.2.1.trans moves.source.2.1⟩
-  cases pot with
-  | insurance =>
+  cases pot
+  all_goals
     exact payOut_owes ok owes (fun a not => d.after_of_onlyChanges ok only not) isMkt after.2.2.1 moved first second
-  | buffer =>
-    exact payOut_owes ok owes (fun a not => d.after_of_onlyChanges ok only not) isMkt after.2.2.1 moved first second
-
-open Percolator.Core.Audit.ClaimReward in
-theorem claimReward_owes (d : Audit.ClaimReward.Call) (ok : d.ok) (dex k : Pubkey)
-    (owes : Owes d.c d.pid dex k) : Owes d.after d.pid dex k := by
-  obtain ⟨-, -, -, -, -, -, -, isMkt, -⟩ := Audit.ClaimReward.onlyIf.1 d ok
-  obtain ⟨now, -, after⟩ := Audit.ClaimReward.onlyTheRewardPays d ok
-  obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges d ok
-  have moves := (Audit.ClaimReward.tokensArrive d ok).2.2
-  exact payOut_owes ok owes (fun a not => d.after_of_onlyChanges ok only not) isMkt after.2.2.1 now
-    ⟨moves.destination.2.1, moves.destinationBytes.2.1.trans moves.destination.2.1⟩
-    ⟨moves.source.2.1, moves.sourceBytes.2.1.trans moves.source.2.1⟩
 
 open Percolator.Core.Audit.Withdraw in
 theorem withdraw_owes (d : Audit.Withdraw.Call) (ok : d.ok) (dex k : Pubkey)

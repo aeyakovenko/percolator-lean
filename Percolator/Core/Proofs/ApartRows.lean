@@ -339,33 +339,7 @@ theorem potPayout (pot : Audit.PotPayout.Pot) :
     cases pot
     · exact .inl ⟨mayTake, Nat.le_of_eq (taken enough).symm⟩
     · exact .inr (.inl ⟨mayTake, Nat.le_of_eq (taken enough).symm⟩)
-
-theorem claimReward : ApartOpStep IxOp.claimReward :=
-  of_attempts Percolator.Core.itself fun dep d g => by
-    let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d g.ok).symm }
-    have done : call.ok := g.ok
-    obtain ⟨-, -, -, -, -, -, -, isMkt, mine, key, signs, -, vaultIs, -, -, -, -, -, enough⟩ :=
-      Audit.ClaimReward.onlyIf.1 call done
-    have moved := (Audit.ClaimReward.tokensArrive call done).2.2
-    have only := (Audit.ClaimReward.nothingElseChanges call done).1
-    obtain ⟨pays, -, is⟩ := Audit.ClaimReward.onlyTheRewardPays call done
-    have there : call.committed.acctOrEmpty call.mkt.key = call.after.acctOrEmpty call.mkt.key :=
-      (call.after_survivor done is.1).symm
-    have now : marketAt call.committed call.mkt.key =
-        { call.mkt.before with rewardAccrued := call.mkt.before.rewardAccrued - call.amount } := by
-      unfold marketAt
-      rw [there]
-      exact pays
-    have old : MarketOf call.c dep.progId call.dex.key call.mkt.key :=
-      ⟨isMkt.2.1.trans g.pid, isMkt.2.2.1, isMkt.2.2.2, mine⟩
-    have after : Home call.dex.key call.after call.mkt.key := .market is.2.2.1 ((congrArg (·.dex) pays).trans mine)
-    change RowStep dep call.metas call.sg call.c call.committed
-    refine row_of_payment (x := call.dex.key) (record := call.mkt.key) moved (fun k out => only k (by
-        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out ⊢
-        exact ⟨out.1, out.2.2, out.2.1⟩)) (.market isMkt.2.2.1 mine) (after.of_eq there)
-      (falls_by moved vaultIs (listed call _ _) (signed_market old ?_))
-    rw [now]
-    exact .inr (.inr ⟨key ▸ signs, Nat.le_of_eq (taken enough).symm⟩)
+    · exact .inr (.inr ⟨mayTake, Nat.le_of_eq (taken enough).symm⟩)
 
 theorem withdraw : ApartOpStep IxOp.withdrawCollateral :=
   of_attempts Percolator.Core.itself fun dep d g => by
@@ -440,7 +414,7 @@ theorem apartOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, ApartOpS
     | exact resolve
     | exact claim
     | exact closePortfolio
-    | exact claimReward
+    | exact potPayout .reward
     | exact matcher
     | exact TradeWithMatcherAttempts.laterRows.apart
     | exact deposit .buffer

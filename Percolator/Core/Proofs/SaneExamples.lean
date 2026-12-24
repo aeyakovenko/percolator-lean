@@ -1,4 +1,3 @@
-import Percolator.Core.Proofs.ClaimReward
 import Percolator.Core.Proofs.PotPayout
 import Percolator.Core.Proofs.OwnerExamples
 import Percolator.Core.Proofs.Claim
@@ -10,8 +9,8 @@ import Percolator.Core.Abi.Fixtures
 /-!
 # The payments out of a `Sane` DEX that has money
 
-What `StaysSane` of `ClaimReward` and `PotPayout` and `KeepsSane` of a claim on a resolved market assume, met together
-for the DEX of the call. The fees and the two pots are paid out of the history after Ann has taken out money. The
+What `StaysSane` of `PotPayout` and `KeepsSane` of a claim on a resolved market assume, met together
+for the DEX of the call. The three pots are paid out of the history after Ann has taken out money. The
 signature of a pot's key is given here by hand: it is an address of the Insurance program, which signs by calling.
 The claim is on a market made by hand, with a gain of 5 and a pool of 4.
 -/
@@ -26,18 +25,18 @@ theorem small_annOut : Small annOut := small_of (by decide +kernel)
 
 theorem sane_annOut : Sane (chain annOut) Story.program dex := sane_at way_annOut (by decide +kernel)
 
-/-! ### The fees for the reward recipient -/
+/-! ### All of the reward, with amount 0 -/
 
 def rewardMetas : List TxAccMeta :=
   [⟨dex, false⟩, ⟨market, true⟩, ⟨rewardKey, false⟩, ⟨mint, false⟩, ⟨vault, true⟩, ⟨annTokens, true⟩,
     ⟨splTokenProgId, false⟩]
 
-def reward : ClaimReward.Call :=
+def reward : PotPayout.Call .reward :=
   call annOut rewardMetas [rewardKey] (amountIx IxOp.claimReward 0) (Nat.le_refl 7) ⟨by decide, rfl⟩
     (setup small_annOut (by decide) (by decide) (by decide +kernel))
 
 theorem reward_allowed : reward.Allowed := by
-  unfold ClaimReward.Call.Allowed Attempt.Distinct IsRecord
+  unfold PotPayout.Call.Allowed Attempt.Distinct IsRecord
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_⟩
   all_goals
@@ -55,18 +54,20 @@ theorem reward_ready : reward.TokensReady := by
 /-- The fees of the first market are paid, out of the DEX of the history. -/
 theorem reward_paid : reward.ok ∧ Sane reward.c reward.pid reward.dex.key ∧ 0 < reward.amount := by
   have is : reward.dex.key = dex := by decide +kernel
-  refine ⟨ClaimReward.works reward reward_allowed reward_ready
+  refine ⟨PotPayout.works .reward reward reward_allowed reward_ready
     (setup small_annOut (by decide) (by decide) (by decide +kernel)), is ▸ sane_annOut, by decide +kernel⟩
 
-/-! ### The two pots -/
+/-! ### A part of each pot -/
 
 def potKey : PotPayout.Pot → Pubkey
   | .insurance => insuranceKey
   | .buffer => bufferKey
+  | .reward => rewardKey
 
-def payoutMetas (pot : PotPayout.Pot) : List TxAccMeta :=
-  [⟨dex, false⟩, ⟨market, true⟩, ⟨potKey pot, false⟩, ⟨annTokens, true⟩, ⟨mint, false⟩, ⟨vault, true⟩,
-    ⟨splTokenProgId, false⟩]
+def payoutMetas : PotPayout.Pot → List TxAccMeta
+  | .reward => rewardMetas
+  | pot => [⟨dex, false⟩, ⟨market, true⟩, ⟨potKey pot, false⟩, ⟨annTokens, true⟩, ⟨mint, false⟩, ⟨vault, true⟩,
+      ⟨splTokenProgId, false⟩]
 
 def payout (pot : PotPayout.Pot) : PotPayout.Call pot :=
   call annOut (payoutMetas pot) [potKey pot] (amountIx pot.op 40000) (by cases pot <;> exact Nat.le_refl 7)

@@ -1,7 +1,6 @@
 import Percolator.Core.Proofs.ExactSteps
 import Percolator.Core.Proofs.PayIn
 import Percolator.Core.Proofs.PotPayout
-import Percolator.Core.Proofs.ClaimReward
 import Percolator.Core.Proofs.WithdrawCollateral
 import Percolator.Core.Proofs.CreateMarket
 import Percolator.Core.Proofs.InitDex
@@ -96,24 +95,8 @@ theorem potPayout_keeps {pot : Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok) (
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m
   rcases m with rfl | rfl | rfl
   · have moved : marketAt d.after d.mkt.key = pot.take (marketAt d.c d.mkt.key) d.amount := now
-    cases pot with
-    | insurance => exact .money was isMkt after rfl moved
-    | buffer => exact .money was isMkt after rfl moved
-  · exact .token ok moves.destination.2.1 (moves.destinationBytes.2.1.trans moves.destination.2.1)
-  · exact .token ok moves.source.2.1 (moves.sourceBytes.2.1.trans moves.source.2.1)
-
-open Percolator.Core.Audit.ClaimReward in
-theorem claimReward_keeps (d : Audit.ClaimReward.Call) (ok : d.ok) (dex : Pubkey)
-    (sane : Sane d.c d.pid dex) (was : ExactCounts d.c d.pid dex) : ExactCounts d.after d.pid dex := by
-  obtain ⟨-, -, -, -, -, -, -, isMkt, -⟩ := Audit.ClaimReward.onlyIf.1 d ok
-  obtain ⟨now, -, after⟩ := Audit.ClaimReward.onlyTheRewardPays d ok
-  obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges d ok
-  have moves := (Audit.ClaimReward.tokensArrive d ok).2.2
-  refine of_accounts was sane [d.mkt.key, d.dest.key, d.vault.key]
-    (fun k out => d.after_of_onlyChanges ok only out) fun k m => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-  rcases m with rfl | rfl | rfl
-  · exact .money was isMkt after rfl now
+    cases pot
+    all_goals exact .money was isMkt after rfl moved
   · exact .token ok moves.destination.2.1 (moves.destinationBytes.2.1.trans moves.destination.2.1)
   · exact .token ok moves.source.2.1 (moves.sourceBytes.2.1.trans moves.source.2.1)
 

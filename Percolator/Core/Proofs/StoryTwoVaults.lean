@@ -1,15 +1,13 @@
-import Percolator.Core.Audit.ClaimReward
 import Percolator.Core.Audit.PotPayout
-import Percolator.Core.Proofs.ClaimReward
 import Percolator.Core.Proofs.PotPayout
 import Percolator.Core.Proofs.StoryShown
 
 /-!
 # A payment in one DEX, next to the vault of another
 
-The second half of `TheMoneyIsThere` on the pages `PayIn`, `Withdraw`, `PotPayout` and `ClaimReward` speaks of another
-DEX with its own vault. In the history there is one: `otherDex` with `otherVault`. Here are all its premises together,
-for every kind of payment, in one state: where Cleo has paid into the portfolio of Ann (`helped`).
+The second half of `TheMoneyIsThere` on the pages `PayIn`, `Withdraw` and `PotPayout` speaks of another DEX with its own
+vault. In the history there is one: `otherDex` with `otherVault`. Here are all its premises together, for every kind of
+payment, in one state: where Cleo has paid into the portfolio of Ann (`helped`).
 
 The keys of the insurance and of the buffer are addresses of the Insurance program. They sign when that program calls
 Core, so the two payouts from them are such calls.
@@ -73,25 +71,29 @@ theorem withdraw : ∃ d : Withdraw.Call, d.ok ∧ FundedTransfer d.vault.old d.
     otherDex, otherVault, another.1, another.2, ?_, ?_, locked ?_, ?_⟩
   all_goals decide +kernel
 
-/-! ### The insurance and the buffer -/
+/-! ### The three pots -/
 
 /-- The key of this pot. -/
 def keyOf : PotPayout.Pot → Pubkey
   | .insurance => insuranceKey
   | .buffer => bufferKey
+  | .reward => rewardKey
 
-def potMetas (pot : PotPayout.Pot) : List TxAccMeta :=
-  [⟨dex, false⟩, ⟨market, true⟩, ⟨keyOf pot, false⟩, ⟨poolTokens, true⟩, ⟨mint, false⟩, ⟨vault, true⟩,
-    ⟨splTokenProgId, false⟩]
+def potMetas : PotPayout.Pot → List TxAccMeta
+  | .reward => [⟨dex, false⟩, ⟨market, true⟩, ⟨rewardKey, false⟩, ⟨mint, false⟩, ⟨vault, true⟩, ⟨annTokens, true⟩,
+      ⟨splTokenProgId, false⟩]
+  | pot => [⟨dex, false⟩, ⟨market, true⟩, ⟨keyOf pot, false⟩, ⟨poolTokens, true⟩, ⟨mint, false⟩, ⟨vault, true⟩,
+      ⟨splTokenProgId, false⟩]
 
 theorem pot_setup (pot : PotPayout.Pot) :
     LocalTxSetup (chain helped) (potMetas pot) [keyOf pot] (amountData pot.op 1000000) Story.program :=
-  setup small_helped (show 7 ≤ MAX_TX_ACCOUNTS by decide) (show 9 ≤ _ by decide) (by
+  setup small_helped (by cases pot <;> decide) (show 9 ≤ _ by decide) (by
     cases pot
     all_goals decide +kernel)
 
 def potCall (pot : PotPayout.Pot) : PotPayout.Call pot :=
-  call helped (potMetas pot) [keyOf pot] (amountData pot.op 1000000) (Nat.le_refl 7) ⟨show 0 < 9 by decide, rfl⟩
+  call helped (potMetas pot) [keyOf pot] (amountData pot.op 1000000)
+    (by cases pot <;> exact Nat.le_refl 7) (by cases pot <;> exact ⟨show 0 < 9 by decide, rfl⟩)
     (pot_setup pot)
 
 /-- What the token program needs for a payment out of the vault. -/
@@ -104,17 +106,16 @@ theorem vault_ready {bump decimals : UInt8} {dest : ChainAcct} {amount : UInt64}
   ⟨facts, onlyItSigns.1.1, at_⟩
 
 theorem pot_ok (pot : PotPayout.Pot) : (potCall pot).ok := by
-  refine PotPayout.works pot (potCall pot) ?_ (vault_ready ?_ ?_) (pot_setup pot)
+  refine PotPayout.works pot (potCall pot) ?_ ?_ (pot_setup pot)
   · cases pot
     all_goals
       refine ⟨rfl, ?_, by decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, ?_, ?_, ?_, ?_⟩
       all_goals decided
   · cases pot
     all_goals
+      refine vault_ready ?_ (by decide +kernel)
       constructor
       all_goals decide +kernel
-  · cases pot
-    all_goals decide +kernel
 
 theorem potPayout (pot : PotPayout.Pot) : ∃ d : PotPayout.Call pot, d.ok ∧
     FundedTransfer d.vault.old d.dest.old d.amount ∧ NextToAnother d d.dex.key d.vault.key d.dest.key := by
@@ -124,34 +125,6 @@ theorem potPayout (pot : PotPayout.Pot) : ∃ d : PotPayout.Call pot, d.ok ∧
   all_goals
     cases pot
     all_goals decide +kernel
-
-/-! ### The fees -/
-
-def claimMetas : List TxAccMeta :=
-  [⟨dex, false⟩, ⟨market, true⟩, ⟨rewardKey, false⟩, ⟨mint, false⟩, ⟨vault, true⟩, ⟨annTokens, true⟩,
-    ⟨splTokenProgId, false⟩]
-
-theorem claim_setup : LocalTxSetup (chain helped) claimMetas [rewardKey] (amountData IxOp.claimReward 1000000)
-    Story.program :=
-  setup small_helped (show 7 ≤ MAX_TX_ACCOUNTS by decide) (show 9 ≤ _ by decide) (by decide +kernel)
-
-def claimCall : ClaimReward.Call :=
-  call helped claimMetas [rewardKey] (amountData IxOp.claimReward 1000000) (Nat.le_refl 7)
-    ⟨show 0 < 9 by decide, rfl⟩ claim_setup
-
-theorem claim_ok : claimCall.ok := by
-  refine ClaimReward.works claimCall ?_ (vault_ready ?_ ?_) claim_setup
-  · refine ⟨rfl, ?_, by decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, ?_, ?_, ?_, ?_⟩
-    all_goals decided
-  · constructor
-    all_goals decide +kernel
-  · decide +kernel
-
-theorem claimReward : ∃ d : ClaimReward.Call, d.ok ∧ FundedTransfer d.vault.old d.dest.old d.amount ∧
-    NextToAnother d d.dex.key d.vault.key d.dest.key := by
-  refine ⟨claimCall, claim_ok, ⟨by decide +kernel, by decide +kernel, fun no => absurd (by decide +kernel) no⟩,
-    otherDex, otherVault, another.1, another.2, ?_, ?_, locked ?_, ?_⟩
-  all_goals decide +kernel
 
 end Percolator.Core.Proofs.StoryTwoVaults
 

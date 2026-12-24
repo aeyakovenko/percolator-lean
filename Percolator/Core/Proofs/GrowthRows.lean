@@ -239,22 +239,6 @@ theorem potPayout_growth (pot : Audit.PotPayout.Pot) : GrowthOpStep pot.op :=
     · exact token done (moves.destinationBytes.2.1.trans moves.destination.2.1)
     · exact token done (moves.sourceBytes.2.1.trans moves.source.2.1)
 
-open Percolator.Core.Audit.ClaimReward in
-theorem claimReward_growth : GrowthOpStep IxOp.claimReward :=
-  of_each Percolator.Core.itself fun d ok _ => by
-    let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
-    have done : call.ok := ok
-    obtain ⟨-, -, after⟩ := Audit.ClaimReward.onlyTheRewardPays call done
-    obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges call done
-    have moves := (Audit.ClaimReward.tokensArrive call done).2.2
-    refine of_keys [call.mkt.key, call.dest.key, call.vault.key]
-      (fun k out => call.after_of_onlyChanges done only out) fun k m => ?_
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with rfl | rfl | rfl
-    · exact .none (not_portfolio (.inr (.inr (.inr after.2.2.1))))
-    · exact token done (moves.destinationBytes.2.1.trans moves.destination.2.1)
-    · exact token done (moves.sourceBytes.2.1.trans moves.source.2.1)
-
 /-! ### The refresh and mode 0: a position stays with its units, or goes -/
 
 theorem portfolio_shrinks {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (ok : r.ok)
@@ -458,7 +442,7 @@ theorem growthOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, GrowthOpSt
     | exact resolve_growth
     | exact claim_growth
     | exact closePortfolio_growth
-    | exact claimReward_growth
+    | exact potPayout_growth .reward
     | exact matcher_growth
     | exact TradeWithMatcherAttempts.laterRows.growth
     | exact deposit_growth .buffer

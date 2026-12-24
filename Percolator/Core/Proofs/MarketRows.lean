@@ -175,26 +175,8 @@ theorem potPayout_market (pot : Audit.PotPayout.Pot) : MarketOpStep pot.op :=
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl
     · have moved : marketAt call.after call.mkt.key = pot.take (marketAt call.c call.mkt.key) call.amount := now
-      cases pot with
-      | insurance => exact counters statuses (market_of isMkt) after.2.1 after.2.2.1 after.2.2.2 moved
-      | buffer => exact counters statuses (market_of isMkt) after.2.1 after.2.2.1 after.2.2.2 moved
-    · exact token_none done moves.destination.2.1 (moves.destinationBytes.2.1.trans moves.destination.2.1)
-    · exact token_none done moves.source.2.1 (moves.sourceBytes.2.1.trans moves.source.2.1)
-
-open Percolator.Core.Audit.ClaimReward in
-theorem claimReward_market : MarketOpStep IxOp.claimReward :=
-  of_each Percolator.Core.itself fun d ok _ statuses => by
-    let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
-    have done : call.ok := ok
-    obtain ⟨-, -, -, -, -, -, -, isMkt, -⟩ := Audit.ClaimReward.onlyIf.1 call done
-    obtain ⟨now, -, after⟩ := Audit.ClaimReward.onlyTheRewardPays call done
-    obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges call done
-    have moves := (Audit.ClaimReward.tokensArrive call done).2.2
-    refine of_keys statuses [call.mkt.key, call.dest.key, call.vault.key]
-      (fun k out => call.after_of_onlyChanges done only out) fun k m => ?_
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with rfl | rfl | rfl
-    · exact counters statuses (market_of isMkt) after.2.1 after.2.2.1 after.2.2.2 now
+      cases pot
+      all_goals exact counters statuses (market_of isMkt) after.2.1 after.2.2.1 after.2.2.2 moved
     · exact token_none done moves.destination.2.1 (moves.destinationBytes.2.1.trans moves.destination.2.1)
     · exact token_none done moves.source.2.1 (moves.sourceBytes.2.1.trans moves.source.2.1)
 

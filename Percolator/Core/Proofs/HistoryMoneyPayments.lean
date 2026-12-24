@@ -1,7 +1,6 @@
 import Percolator.Core.Proofs.HistoryMoneyOps
 import Percolator.Core.Proofs.PayIn
 import Percolator.Core.Proofs.PotPayout
-import Percolator.Core.Proofs.ClaimReward
 import Percolator.Core.Proofs.WithdrawMoney
 import Percolator.Core.Proofs.WithdrawCollateralKept
 
@@ -238,33 +237,6 @@ theorem potPayout (pot : Audit.PotPayout.Pot) : OpMoney pot.op := by
     ⟨dexIs.2.1, dexIs.2.2.1, dexIs.2.2.2⟩ vaultIs (.inr rfl) (isMkt.2.2.1 ▸ sizes.1)
     (there ▸ is.2.2.1 ▸ sizes.2.2.1) is.1 (fun x ne => ⟨owed_elsewhere (.inl old) ne, owed_elsewhere (.inl new) ne⟩)
     fun _ _ plain _ => (Audit.PotPayout.theMoneyIsThere pot call done
-      ⟨vaultHas, destHas, fun native => absurd plain native⟩).1
-
-theorem claimReward : OpMoney IxOp.claimReward := by
-  refine opMoney_of_handler (op := IxOp.claimReward) Percolator.Core.itself ?_
-  intro dep d ok pid _ numbered _ absent money step
-  let call : Audit.ClaimReward.Call :=
-    { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
-  have done : call.ok := ok
-  have allowed := Audit.ClaimReward.onlyIf.1 call done
-  obtain ⟨-, -, -, -, -, -, dexIs, isMkt, mine, -, -, -, vaultIs, -, -, destHas, vaultHas, -⟩ := allowed
-  have moved := (Audit.ClaimReward.tokensArrive call done).2.2
-  have only := (Audit.ClaimReward.nothingElseChanges call done).1
-  obtain ⟨pays, -, is⟩ := Audit.ClaimReward.onlyTheRewardPays call done
-  have dexNew : call.mkt.after.dex = call.dex.key := by
-    rw [pays]
-    exact mine
-  have old : MarketOf call.c call.pid call.dex.key call.mkt.key := ⟨isMkt.2.1, isMkt.2.2.1, isMkt.2.2.2, mine⟩
-  have new : MarketOf call.after call.pid call.dex.key call.mkt.key := ⟨is.2.1, is.2.2.1, is.2.2.2, dexNew⟩
-  have there : call.committed.acctOrEmpty call.mkt.key = call.after.acctOrEmpty call.mkt.key :=
-    (call.after_survivor done is.1).symm
-  refine pay_step call done step numbered money pid absent moved (record := call.mkt.key)
-    (fun k out => only k (by
-      simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out ⊢
-      exact ⟨out.1, out.2.2, out.2.1⟩))
-    ⟨dexIs.2.1, dexIs.2.2.1, dexIs.2.2.2⟩ vaultIs (.inr rfl) (isMkt.2.2.1 ▸ sizes.1)
-    (there ▸ is.2.2.1 ▸ sizes.2.2.1) is.1 (fun x ne => ⟨owed_elsewhere (.inl old) ne, owed_elsewhere (.inl new) ne⟩)
-    fun _ _ plain _ => (Audit.ClaimReward.theMoneyIsThere call done
       ⟨vaultHas, destHas, fun native => absurd plain native⟩).1
 
 theorem withdrawCollateral : OpMoney IxOp.withdrawCollateral := by

@@ -2,7 +2,7 @@ import Percolator.Core.Proofs.PaymentStep
 import Percolator.Core.Proofs.PotPayout
 import Percolator.Core.Proofs.SaneAfter
 
-/-! # Ops 9 and 25: a payout from a pot of a market changes only what the market counts, and keeps the DEX sane -/
+/-! # Ops 9, 25 and 21: a payout from a pot of a market changes only what the market counts, and keeps the DEX sane -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Proofs.PotPayout
@@ -41,6 +41,11 @@ theorem saneOpStep_withdrawInsurance : SaneOpStep IxOp.withdrawInsurance :=
 theorem saneOpStep_withdrawBuffer : SaneOpStep IxOp.withdrawBuffer :=
   saneOpStep_of_handler Percolator.Core.itself fun _ run ran _ _ _ sane =>
     let d : Call .buffer := { run with enough := Nat.le_of_eq (exactCount .buffer run ran).symm }
+    ⟨potPayout_step d ran, fun dex => potPayout_sane d ran dex (sane dex)⟩
+
+theorem saneOpStep_claimReward : SaneOpStep IxOp.claimReward :=
+  saneOpStep_of_handler Percolator.Core.itself fun _ run ran _ _ _ sane =>
+    let d : Call .reward := { run with enough := Nat.le_of_eq (exactCount .reward run ran).symm }
     ⟨potPayout_step d ran, fun dex => potPayout_sane d ran dex (sane dex)⟩
 
 end Percolator.Core.Proofs.PotPayout

@@ -49,7 +49,7 @@ theorem saneOpStep_all (op : UInt8) : SaneOpStep op := by
       | exact Proofs.Resolve.resolve_opStep
       | exact Proofs.Resolve.claim_opStep
       | exact Proofs.OwnerStep.closePortfolio_opStep
-      | exact saneOpStep_claimReward
+      | exact Proofs.PotPayout.saneOpStep_claimReward
       | exact Proofs.OwnerStep.matcher_opStep
       | exact TradeWithMatcherAttempts.firstRows.sane
       | exact saneOpStep_depositBuffer

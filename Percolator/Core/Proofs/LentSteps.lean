@@ -34,10 +34,6 @@ theorem potPayout_lent (pot : Audit.PotPayout.Pot) : LentOpStep pot.op :=
     potPayout_owes (pot := pot) { d with enough := Nat.le_of_eq (Audit.PotPayout.exactCount pot d ok).symm } ok dex k
       owes
 
-theorem claimReward_lent : LentOpStep IxOp.claimReward :=
-  of_handler Percolator.Core.itself fun d ok dex k _ _ _ owes =>
-    claimReward_owes { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm } ok dex k owes
-
 theorem withdraw_lent : LentOpStep IxOp.withdrawCollateral :=
   of_handler Percolator.Core.itself fun d ok dex k _ _ _ owes =>
     withdraw_owes { d with enough := Proofs.Withdraw.atLeast d ok } ok dex k owes
@@ -135,7 +131,7 @@ theorem lentOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep o
   · exact resolve_lent
   · exact claim_lent
   · exact closePortfolio_lent
-  · exact claimReward_lent
+  · exact potPayout_lent .reward
   · exact matcher_lent
   · exact TradeWithMatcherAttempts.laterRows.lent
   · exact deposit_lent .buffer

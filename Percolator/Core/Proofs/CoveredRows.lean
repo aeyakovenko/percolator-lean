@@ -137,22 +137,6 @@ theorem potPayout_covered (pot : Audit.PotPayout.Pot) : CoveredStep pot.op :=
     · exact absurd here (not_size is moves.destination.2.1 sizes.1)
     · exact absurd here (not_size is moves.source.2.1 sizes.1)⟩
 
-open Percolator.Core.Audit.ClaimReward in
-theorem claimReward_covered : CoveredStep IxOp.claimReward :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
-    let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
-    have done : call.ok := ok
-    have market := (Audit.ClaimReward.onlyIf.1 call done).2.2.2.2.2.2.2.1
-    obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges call done
-    have moves := (Audit.ClaimReward.tokensArrive call done).2.2
-    refine of_keys [call.mkt.key, call.dest.key, call.vault.key]
-      (fun k out => call.after_of_onlyChanges done only out) fun m => ?_
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with here | here | here
-    · exact absurd here (not_size is market.2.2.1 sizes.2.1)
-    · exact absurd here (not_size is moves.destination.2.1 sizes.1)
-    · exact absurd here (not_size is moves.source.2.1 sizes.1)⟩
-
 /-! ### A new portfolio, a matcher and the two closes -/
 
 open Percolator.Core.Audit.Cranks in
@@ -309,7 +293,7 @@ theorem coveredSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, CoveredStep
     | exact resolve_covered
     | exact claim_covered
     | exact closePortfolio_covered
-    | exact claimReward_covered
+    | exact potPayout_covered .reward
     | exact matcher_covered
     | exact ⟨_, Percolator.Core.itself, TradeWithMatcherAttempts.laterRows.covered⟩
     | exact deposit_covered .buffer

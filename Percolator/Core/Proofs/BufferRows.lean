@@ -212,33 +212,15 @@ theorem potPayout (pot : Audit.PotPayout.Pot) :
     rcases m with first | rfl | rfl
     · rw [first] at unsigned ⊢
       cases pot with
-      | insurance =>
+      | buffer =>
+        have named : (marketAt d.c call.mkt.key).bufferAuth = call.auth.key := key
+        exact absurd (named ▸ signed) unsigned
+      | _ =>
         have now : marketAt d.after call.mkt.key = call.mkt.after := rfl
         have before : marketAt d.c call.mkt.key = call.mkt.before := rfl
         refine .committed ok (.of_le (Nat.le_of_eq ?_))
         rw [now, before, moneyAfter]
         rfl
-      | buffer =>
-        have named : (marketAt d.c call.mkt.key).bufferAuth = call.auth.key := key
-        exact absurd (named ▸ signed) unsigned
-    · exact no_market is moves.destination.2.1 (by decide)
-    · exact no_market is moves.source.2.1 (by decide)
-
-theorem claimReward : BufferOpStep IxOp.claimReward :=
-  of_handler Percolator.Core.itself fun d ok dex k sane is _ => by
-    let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
-    have done : call.ok := ok
-    obtain ⟨moneyAfter, -, after⟩ := Audit.ClaimReward.onlyTheRewardPays call done
-    obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges call done
-    have moves := (Audit.ClaimReward.tokensArrive call done).2.2
-    refine .of_keys (d := d) [call.mkt.key, call.dest.key, call.vault.key] only fun m => ?_
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with first | rfl | rfl
-    · rw [first]
-      have now : marketAt d.after call.mkt.key = call.mkt.after := rfl
-      have before : marketAt d.c call.mkt.key = call.mkt.before := rfl
-      refine .committed ok (.of_le (Nat.le_of_eq ?_))
-      rw [now, before, moneyAfter]
     · exact no_market is moves.destination.2.1 (by decide)
     · exact no_market is moves.source.2.1 (by decide)
 
@@ -338,7 +320,7 @@ theorem bufferOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, BufferO
     | exact resolve
     | exact claim
     | exact closePortfolio
-    | exact claimReward
+    | exact potPayout .reward
     | exact matcher
     | exact TradeWithMatcherAttempts.laterRows.buffer
     | exact deposit .buffer

@@ -56,7 +56,7 @@ def claimData : List UInt8 := IxOp.claimReward :: u64ToLeBytes 500000
 
 /-! ### The claim, run by Core on this chain -/
 
-def coreCall : Percolator.Core.Audit.ClaimReward.Call where
+def coreCall : Percolator.Core.Audit.PotPayout.Call .reward where
   c := chain
   pid := abiVaultPid
   sg := [wAuthority]
@@ -72,7 +72,7 @@ def coreCall : Percolator.Core.Audit.ClaimReward.Call where
   unlinked := unlinked_nil
 
 private theorem coreAllowed : coreCall.Allowed := by
-  unfold Percolator.Core.Audit.ClaimReward.Call.Allowed Attempt.Distinct IsRecord
+  unfold Percolator.Core.Audit.PotPayout.Call.Allowed Attempt.Distinct IsRecord
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_⟩
   all_goals
@@ -88,18 +88,18 @@ private theorem coreReady : coreCall.TokensReady := by
   all_goals decide +kernel
 
 theorem coreOk : coreCall.ok :=
-  Percolator.Core.Audit.ClaimReward.works _ coreAllowed coreReady
+  Percolator.Core.Audit.PotPayout.works .reward _ coreAllowed coreReady
     ⟨by decide +kernel, by decide, by decide, by decide +kernel⟩
 
 /-- Every account of a claim on this chain keeps its owner, lamports and size. -/
-private theorem keptBy (d : Percolator.Core.Audit.ClaimReward.Call) (ok : d.ok)
+private theorem keptBy (d : Percolator.Core.Audit.PotPayout.Call .reward) (ok : d.ok)
     (metas : d.metas = metasOf claimAccounts) (start : d.c = chain) : ∀ a ∈ claimAccounts,
     (d.committed.acctOrEmpty a.1).owner = (chain.acctOrEmpty a.1).owner ∧
     (d.committed.acctOrEmpty a.1).lamports = (chain.acctOrEmpty a.1).lamports ∧
     (d.committed.acctOrEmpty a.1).data.size = (chain.acctOrEmpty a.1).data.size := by
-  have others := (Percolator.Core.Audit.ClaimReward.nothingElseChanges d ok).1
-  have mkt := Percolator.Core.Audit.ClaimReward.onlyTheRewardPays d ok
-  have paid := (Percolator.Core.Audit.ClaimReward.tokensArrive d ok).2.2
+  have others := (Percolator.Core.Audit.PotPayout.nothingElseChanges .reward d ok).1
+  have mkt := Percolator.Core.Audit.PotPayout.onlyThisPotPays .reward d ok
+  have paid := (Percolator.Core.Audit.PotPayout.tokensArrive .reward d ok).2.2
   have keyAt : ∀ (i : Nat) (inside : i < d.metas.length) (inner : i < (metasOf claimAccounts).length),
       (d.metas[i]'inside).key = ((metasOf claimAccounts)[i]'inner).key := fun i _ _ => by simp only [metas]
   have seven : 7 ≤ d.metas.length := d.enough
@@ -170,7 +170,7 @@ private theorem kept : ∀ a ∈ claimAccounts,
   keptBy coreCall coreOk rfl rfl
 
 /-- A successful claim is one successful instruction of Core. -/
-private theorem ranBy (d : Percolator.Core.Audit.ClaimReward.Call) (ok : d.ok) {data : List UInt8}
+private theorem ranBy (d : Percolator.Core.Audit.PotPayout.Call .reward) (ok : d.ok) {data : List UInt8}
     {accounts : List (Pubkey × Bool × Bool)} (metas : d.metas = metasOf accounts) (ix : d.ix.data.toList = data)
     (signers : ∀ k, k ∈ d.sg ↔ ∃ w, (k, w, true) ∈ accounts) :
     CalleeRan d.pid Percolator.Core.program data accounts d.c d.committed := by

@@ -47,7 +47,7 @@ theorem marketOpStep_all (op : UInt8) : MarketOpStep op := by
       | exact resolve_market
       | exact claim_market
       | exact closePortfolio_market
-      | exact claimReward_market
+      | exact potPayout_market .reward
       | exact matcher_market
       | exact TradeWithMatcherAttempts.laterRows.market
       | exact deposit_market .buffer
@@ -123,7 +123,7 @@ theorem paysOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, PaysOpStep o
     | exact resolve_pays
     | exact claim_pays
     | exact closePortfolio_pays
-    | exact claimReward_pays
+    | exact potPayout_pays .reward
     | exact matcher_pays
     | exact TradeWithMatcherAttempts.laterRows.pays
     | exact deposit_pays .buffer
@@ -166,7 +166,7 @@ theorem untouchedOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Untouch
     | exact resolve_same.untouched
     | exact claim_left
     | exact closePortfolio_left
-    | exact claimReward_same.untouched
+    | exact (potPayout_same .reward).untouched
     | exact matcher_left
     | exact TradeWithMatcherAttempts.laterRows.untouched
     | exact (deposit_same .buffer).untouched
@@ -209,7 +209,7 @@ theorem lockOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LockOpStep o
     | exact of_same Untouch.resolve_same
     | exact claim_lock
     | exact closePortfolio_lock
-    | exact of_same Untouch.claimReward_same
+    | exact of_same (Untouch.potPayout_same .reward)
     | exact matcher_lock
     | exact TradeWithMatcherAttempts.laterRows.lock
     | exact of_same (Untouch.deposit_same .buffer)
@@ -253,7 +253,7 @@ theorem lendSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LendStep op :=
     | exact resolve_lend
     | exact claim_lend
     | exact closePortfolio_lend
-    | exact claimReward_lend
+    | exact potPayout_lend .reward
     | exact matcher_lend
     | exact ⟨_, Percolator.Core.itself, TradeWithMatcherAttempts.laterRows.lend⟩
     | exact deposit_lend .buffer

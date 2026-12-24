@@ -49,7 +49,7 @@ ROWS = [
     ((5,), 'open a portfolio', 'Cranks', 'NewPortfolio'),
     ((6, 8, 24), 'pay in: collateral, insurance, buffer', 'PayIn', 'Deposit'),
     ((7,), 'withdraw collateral', 'WithdrawCollateral', 'WithdrawCollateral'),
-    ((9, 25), 'take out insurance or buffer', 'PotPayout', 'PotPayout'),
+    ((9, 25, 21), 'take out insurance, buffer or reward', 'PotPayout', 'PotPayout ClaimReward'),
     ((10, 12), 'refresh a portfolio, close broke positions', 'Portfolio', 'PortfolioWalk PortfolioProgram'),
     ((11, 23), 'trade: two signers, or a matcher', 'TradeOp11 TradeOp23', 'Trade TradeWithMatcher'),
     ((15,), 'take a position over', 'Takeover', 'TakeoverProgram'),
@@ -57,7 +57,6 @@ ROWS = [
     ((14,), "start a market's wind-down", 'Cranks', 'StartWindDown'),
     ((16, 17), 'resolve a market, claim from it', 'Resolve', 'Resolve Claim'),
     ((19,), 'close a portfolio', 'OwnerOps', 'ClosePortfolio'),
-    ((21,), 'claim a reward', 'ClaimReward', 'ClaimReward'),
     ((22,), 'name a matcher', 'OwnerOps', 'SetMatcher'),
     ((26,), 'close a market', 'OwnerOps', 'CloseMarket'),
 ]

@@ -1,5 +1,5 @@
 import LeanSVM.Verify.DslCalleeCompRouterInv
-import Percolator.Core.Proofs.ClaimReward
+import Percolator.Core.Proofs.PotPayout
 import Percolator.Core.Proofs.Program
 import Percolator.Reward.Audit.ClaimArrives
 import Percolator.Reward.Proofs.StartEpochPromises
@@ -50,7 +50,7 @@ private theorem corePays {core dex market authority mint vault dest token : Pubk
       (Percolator.Rec.Market.readBytes (c.acctOrEmpty market).data).rewardAccrued - amount := by
   obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, data, -, bounds, run, rfl⟩ := ran
   obtain ⟨askedIs, long, byte⟩ := claimAsked data
-  let d : Percolator.Core.Audit.ClaimReward.Call :=
+  let d : Percolator.Core.Audit.PotPayout.Call .reward :=
     ⟨c, core, signers, ix, metasOf [(dex, true, false), (market, true, false), (authority, false, true),
         (mint, false, false), (vault, true, false), (dest, true, false), (token, false, false)],
       inner, linked, returns, (by decide : 7 ≤ 7), bounds, ⟨long, byte⟩, policy, unlinked⟩
@@ -58,12 +58,11 @@ private theorem corePays {core dex market authority mint vault dest token : Pubk
   have committed : d.committed = commitIx c d.metas signers post := by
     unfold Attempt.committed
     rw [entry]
-  have paid := Percolator.Core.Audit.ClaimReward.tokensArrive d ⟨post, entry⟩
+  have paid := Percolator.Core.Audit.PotPayout.tokensArrive .reward d ⟨post, entry⟩
   have amountIs : d.amount = amount := by
     have same : d.asked = amount := askedIs
-    unfold Percolator.Core.Audit.ClaimReward.Call.amount
-    rw [same, ite_eq_right some_]
-  have books := Percolator.Core.Audit.ClaimReward.onlyTheRewardPays d ⟨post, entry⟩
+    rw [Percolator.Core.Audit.PotPayout.amount_asked d (same ▸ some_), same]
+  have books := Percolator.Core.Audit.PotPayout.onlyThisPotPays .reward d ⟨post, entry⟩
   have kept : d.committed.acctOrEmpty market = d.after.acctOrEmpty market :=
     (d.after_survivor ⟨post, entry⟩ (by
       have data : d.after.acctOrEmpty market =

@@ -127,19 +127,6 @@ theorem potPayout (pot : Audit.PotPayout.Pot) :
     · exact not_sized is same moves.destination.2.1 (by decide)
     · exact not_sized is same moves.source.2.1 (by decide)
 
-theorem claimReward : OwnerOnlyOpStep IxOp.claimReward :=
-  of_handler Percolator.Core.itself fun d ok dex p _ is _ => by
-    let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
-    have market := Audit.ClaimReward.onlyIf.1 call ok
-    obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges call ok
-    have moves := (Audit.ClaimReward.tokensArrive call ok).2.2
-    refine .of_keys is [call.mkt.key, call.dest.key, call.vault.key] only fun m => ?_
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with same | same | same
-    · exact not_sized is same market.2.2.2.2.2.2.2.1.2.2.1 (by decide)
-    · exact not_sized is same moves.destination.2.1 (by decide)
-    · exact not_sized is same moves.source.2.1 (by decide)
-
 /-! ### Rows that the owner signs -/
 
 theorem withdraw : OwnerOnlyOpStep IxOp.withdrawCollateral :=
@@ -348,7 +335,7 @@ theorem ownerOnlyOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Owne
     | exact resolve
     | exact claim
     | exact closePortfolio
-    | exact claimReward
+    | exact potPayout .reward
     | exact matcher
     | exact TradeWithMatcherAttempts.laterRows.ownerOnly
     | exact deposit .buffer

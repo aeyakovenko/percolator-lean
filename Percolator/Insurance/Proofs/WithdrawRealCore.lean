@@ -66,11 +66,14 @@ theorem ready_of (would : d.CoreWouldPay) : Ready d := by
     _⟩ := allowed
   have amount := (WithdrawArrives.askedIs (ix := ⟨d.request.toArray⟩)
     ((by simp : (⟨d.request.toArray⟩ : ByteArray).data.toList = d.request).trans (request_is d))).1
-  unfold Percolator.Core.Audit.PotPayout.Call.TokensReady Percolator.Core.Audit.PotPayout.Call.amount at ready
-  dsimp only at ready
-  rw [amount] at ready
-  exact ⟨dexRec, mktRec, sameDex, key, fun zero => nonzero (key.trans zero), atVault, atMint, destLives, vaultLives,
-    ready, plain, other, sizes⟩
+  cases kind
+  all_goals
+    unfold Percolator.Core.Audit.PotPayout.Call.TokensReady at ready
+    change Percolator.Core.Audit.Payment.VaultReady _ _ _ _ _ _ _ _ _
+      (byteArrayReadU64 ⟨d.request.toArray⟩ 1) at ready
+    rw [amount] at ready
+    exact ⟨dexRec, mktRec, sameDex, key, fun zero => nonzero (key.trans zero), atVault, atMint, destLives, vaultLives,
+      ready, plain, other, sizes⟩
 
 /-- Core's call for the payment, on a chain where the pool and the receipt have other data, obeys Core's rules. -/
 theorem still (may : d.Allowed) (would : Ready d) {c₁ : Chain}
@@ -82,7 +85,8 @@ theorem still (may : d.Allowed) (would : Ready d) {c₁ : Chain}
   have most := payout_le d may
   obtain ⟨⟨count, _, distinct, _, _, _, _, _, _, _, _, _, _, _, _, ⟨_, _, mktW, destW, vaultW⟩, token⟩, _, _, least,
     enough⟩ := may
-  obtain ⟨dexRec, mktRec, sameDex, named, nonzero, atVault, atMint, destLives, vaultLives, ready, _, _, sizes⟩ := would
+  obtain ⟨dexRec, mktRec, sameDex, named, nonzero, atVault, atMint, destLives, vaultLives, ready, _, _,
+    sizes⟩ := would
   have different (i j : Fin 10) (ne : i ≠ j) : d.key i ≠ d.key j := d.apart_of_distinct count distinct ne
   have kept (i : Fin 10) (ne : i ≠ 0 ∧ i ≠ 1) : c₁.acctOrEmpty (d.key i) = d.c.acctOrEmpty (d.key i) :=
     others _ (different _ _ ne.1) (different _ _ ne.2)
@@ -126,16 +130,24 @@ theorem still (may : d.Allowed) (would : Ready d) {c₁ : Chain}
       unlinked := unlinked_nil }
   have dexOld : core.dex.old = d.dex.old := kept 3 (by decide)
   have mktOld : core.mkt.old = d.mkt.old := kept 4 (by decide)
-  have destOld : core.dest.old = d.dest.old := kept 5 (by decide)
-  have mintOld : core.mint.old = d.mint.old := kept 6 (by decide)
-  have vaultOld : core.vault.old = d.vault.old := kept 7 (by decide)
+  have destOld : core.dest.old = d.dest.old := by
+    cases kind
+    all_goals exact kept 5 (by decide)
+  have mintOld : core.mint.old = d.mint.old := by
+    cases kind
+    all_goals exact kept 6 (by decide)
+  have vaultOld : core.vault.old = d.vault.old := by
+    cases kind
+    all_goals exact kept 7 (by decide)
   have dexRead : core.dex.before = Percolator.Rec.Dex.readBytes d.dex.old.data := by
     change Percolator.Rec.Dex.readBytes core.dex.old.data = _
     rw [dexOld]
   have mktRead : core.mkt.before = d.mkt.before := by
     change Percolator.Rec.Market.readBytes core.mkt.old.data = Percolator.Rec.Market.readBytes d.mkt.old.data
     rw [mktOld]
-  have paid : core.amount = UInt64.ofNat d.payout := amount
+  have paid : core.amount = UInt64.ofNat d.payout := by
+    cases kind
+    all_goals exact amount
   have cash : d.cash = ((potOf kind).held d.mkt.before).toNat := by
     cases kind
     all_goals rfl
@@ -145,22 +157,37 @@ theorem still (may : d.Allowed) (would : Ready d) {c₁ : Chain}
   have writes (k : Pubkey) (listed : (⟨k, true⟩ : TxAccMeta) ∈ metasOf d.asked) :
       metaIsWritable (metasOf d.asked) k = true :=
     List.any_eq_true.mpr ⟨_, listed, by simp⟩
+  have destWrites : core.dest.writable := by
+    have listed : metaIsWritable (metasOf d.asked) d.dest.key = true :=
+      writes d.dest.key (.tail _ (.tail _ (.tail _ (.head _))))
+    cases kind
+    all_goals exact listed
+  have vaultWrites : core.vault.writable := by
+    have listed : metaIsWritable (metasOf d.asked) d.vault.key = true :=
+      writes d.vault.key (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))
+    cases kind
+    all_goals exact listed
+  have mintKey : core.mint.key = d.mint.key := by
+    cases kind
+    all_goals rfl
+  have vaultKey : core.vault.key = d.vault.key := by
+    cases kind
+    all_goals rfl
   have allowed : core.Allowed := by
     have key := named
-    refine ⟨rfl, keys, Nat.le_of_eq long.symm, writes d.mkt.key ?_, writes d.dest.key ?_, writes d.vault.key ?_,
+    refine ⟨rfl, keys, Nat.le_of_eq long.symm, writes d.mkt.key ?_, destWrites, vaultWrites,
       dexOld.symm ▸ dexRec, mktOld.symm ▸ mktRec, mktRead ▸ sameDex, mktRead ▸ key, List.mem_singleton_self _,
-      mktRead ▸ key ▸ nonzero, dexRead ▸ atVault, dexRead ▸ atMint, token, destOld.symm ▸ destLives,
+      mktRead ▸ key ▸ nonzero, vaultKey.trans (dexRead ▸ atVault), mintKey.trans (dexRead ▸ atMint), token,
+      destOld.symm ▸ destLives,
       vaultOld.symm ▸ vaultLives, ?_, ?_⟩
     · exact .tail _ (.head _)
-    · exact .tail _ (.tail _ (.tail _ (.head _)))
-    · exact .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))
     · rw [paid, UInt64.lt_iff_toNat_lt, toNat]
       exact Nat.lt_of_lt_of_le least enough
     · rw [paid, mktRead, UInt64.le_iff_toNat_le, toNat, ← cash]
       exact most
   have tokens : core.TokensReady := by
     unfold Percolator.Core.Audit.PotPayout.Call.TokensReady
-    rw [dexRead, paid, vaultOld, mintOld, destOld]
+    rw [dexRead, paid, vaultOld, mintOld, destOld, vaultKey, mintKey]
     exact ready
   exact ⟨core, rfl, rfl, rfl, rfl, data, rfl, allowed, tokens, small, few, packet, keys⟩
 
@@ -271,15 +298,21 @@ theorem instruction (formed : d.WellFormed) (b : PoolData d)
     rw [List.getElem_of_eq isAsked]
     rfl
   have destKey : k.dest.key = d.dest.key := by
-    change (k.metas[3]'(by omega)).key = _
+    have at_ : k.dest.key = (k.metas[3]'(by omega)).key := by
+      cases kind
+      all_goals rfl
+    rw [at_]
     rw [List.getElem_of_eq isAsked]
     rfl
   have vaultKey : k.vault.key = d.vault.key := by
-    change (k.metas[5]'(by omega)).key = _
+    have at_ : k.vault.key = (k.metas[5]'(by omega)).key := by
+      cases kind
+      all_goals rfl
+    rw [at_]
     rw [List.getElem_of_eq isAsked]
     rfl
   rw [mktKey, destKey, vaultKey, onChain] at only
-  have paid := WithdrawArrives.corePays (potOf kind) (core := d.core.key) (dex := d.dex.key) (market := d.mkt.key)
+  have paid := WithdrawArrives.corePays kind (core := d.core.key) (dex := d.dex.key) (market := d.mkt.key)
     (pool := d.pool.key) (dest := d.dest.key) (mint := d.mint.key) (vault := d.vault.key) (token := d.token.key)
     (amount := UInt64.ofNat d.payout) (c := chainAt d b.val) (c' := k.committed) (by
       have code : d.request = (potOf kind).op :: u64ToLeBytes (UInt64.ofNat d.payout) := by

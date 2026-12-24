@@ -7,7 +7,6 @@ import Percolator.Core.Proofs.PayIn
 import Percolator.Core.Proofs.WithdrawCollateral
 import Percolator.Core.Proofs.WithdrawRead
 import Percolator.Core.Proofs.PotPayout
-import Percolator.Core.Proofs.ClaimReward
 import Percolator.Core.Proofs.ClearPosition
 import Percolator.Core.Proofs.Resolve
 import Percolator.Core.Proofs.Claim
@@ -90,7 +89,7 @@ theorem coreChecksInside : CoreChecksInside := by
   · exact row _ _ _ Core.Audit.Resolve.resolveEntry_eq Core.Audit.Resolve.resolve_bounded
   · exact row _ _ _ Core.Audit.Resolve.claimEntry_eq Core.Audit.Resolve.claim_bounded
   · exact row _ _ _ Core.Audit.OwnerOps.portfolioEntry_eq Core.Audit.OwnerOps.portfolio_bounded
-  · exact row _ _ _ (unrolled fun _ => DslEvent.verifiedBody_eq ..) Core.Audit.ClaimReward.bounded
+  · exact row _ _ _ Core.Audit.PotPayout.claimEntry_eq (Core.Audit.PotPayout.bounded .reward)
   · exact row _ _ _ Core.Audit.OwnerOps.matcherEntry_eq Core.Audit.OwnerOps.matcher_bounded
   · rw [TradeWithMatcher.entry_is]
     exact quoted _ TradeWithMatcher.compiled

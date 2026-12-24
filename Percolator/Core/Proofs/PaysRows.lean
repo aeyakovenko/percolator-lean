@@ -373,25 +373,11 @@ theorem potPayout_pays (pot : Audit.PotPayout.Pot) : PaysOpStep pot.op :=
         refine .inr (.inr (.inl ?_))
         rw [named]
         exact signed
-    · exact (no_market is moves.destination.2.1 (by decide)).elim
-    · exact (no_market is moves.source.2.1 (by decide)).elim
-
-open Percolator.Core.Audit.ClaimReward in
-theorem claimReward_pays : PaysOpStep IxOp.claimReward :=
-  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
-    let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
-    have done : call.ok := ok
-    obtain ⟨-, -, -, -, -, -, -, -, -, key, signed, -⟩ := Audit.ClaimReward.onlyIf.1 call done
-    obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges call done
-    have moves := (Audit.ClaimReward.tokensArrive call done).2.2
-    refine of_keys (d := d) [call.mkt.key, call.dest.key, call.vault.key] only falls fun m => ?_
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with first | rfl | rfl
-    · have named : (marketAt d.c call.mkt.key).rewardRecipient = call.auth.key := key
-      rw [first]
-      refine .inr (.inr (.inr (.inr ?_)))
-      rw [named]
-      exact signed
+      | reward =>
+        have named : (marketAt d.c call.mkt.key).rewardRecipient = call.auth.key := key
+        refine .inr (.inr (.inr ?_))
+        rw [named]
+        exact signed
     · exact (no_market is moves.destination.2.1 (by decide)).elim
     · exact (no_market is moves.source.2.1 (by decide)).elim
 

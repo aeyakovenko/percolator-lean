@@ -1,6 +1,5 @@
 import LeanSVM.Verify.HandlerReads
 import Percolator.Core.Proofs.Claim
-import Percolator.Core.Proofs.ClaimReward
 import Percolator.Core.Proofs.ClearPosition
 import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.CreateMarket
@@ -117,7 +116,7 @@ theorem coreOps : CoreOps where
   claimResolved := fun now => (Core.Impl.Claim.claim now).behind_ignored (Core.Audit.Resolve.claim_bounded now)
   closeAccount :=
     fun now => (Core.Impl.ClosePortfolio.closePortfolio now).behind_ignored (Core.Audit.OwnerOps.portfolio_bounded now)
-  claimReward := fun now => (Core.Impl.ClaimReward.claim now).behind_ignored (Core.Audit.ClaimReward.bounded now)
+  claimReward := fun now => (Core.Impl.ClaimReward.claim now).behind_ignored (Core.Audit.PotPayout.bounded .reward now)
   setPortfolioMatcher :=
     fun now => (Core.Impl.SetMatcher.setMatcher now).behind_ignored (Core.Audit.OwnerOps.matcher_bounded now)
   depositBuffer := fun now => (Core.Impl.Deposit.buffer now).behind_ignored (Core.Audit.PayIn.bounded .buffer now)

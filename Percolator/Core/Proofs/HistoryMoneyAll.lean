@@ -228,7 +228,7 @@ theorem opMoney_all (op : UInt8) : OpMoney op := by
       | exact HistoryMoneyOps.resolve
       | exact HistoryMoneyOps.claimResolved
       | exact HistoryMoneyOps.closeAccount
-      | exact HistoryMoneyPayments.claimReward
+      | exact HistoryMoneyPayments.potPayout .reward
       | exact HistoryMoneyOps.setPortfolioMatcher
       | exact TradeWithMatcherAttempts.firstRows.money
       | exact HistoryMoneyPayments.payIn .buffer

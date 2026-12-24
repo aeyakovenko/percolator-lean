@@ -7,7 +7,6 @@ import Percolator.Core.Proofs.PortfolioSteps
 import Percolator.Core.Proofs.InitDex
 import Percolator.Core.Proofs.PayIn
 import Percolator.Core.Proofs.PotPayout
-import Percolator.Core.Proofs.ClaimReward
 
 /-! # Each operation keeps the counts exact, in the form the histories take -/
 set_option autoImplicit false
@@ -35,11 +34,6 @@ theorem deposit_exact (kind : Audit.PayIn.Goal) :
 theorem potPayout_exact (pot : Audit.PotPayout.Pot) : ExactStep pot.op :=
   exactStep_of_handler Percolator.Core.itself fun d ok sane was dex =>
     potPayout_keeps (pot := pot) { d with enough := Nat.le_of_eq (Audit.PotPayout.exactCount pot d ok).symm } ok dex
-      (sane dex) (was dex)
-
-theorem claimReward_exact : ExactStep IxOp.claimReward :=
-  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex =>
-    claimReward_keeps { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm } ok dex
       (sane dex) (was dex)
 
 theorem withdraw_exact : ExactStep IxOp.withdrawCollateral :=
@@ -205,7 +199,7 @@ theorem reached_exact_of (ops : OpsStep)
   · exact resolve_exact
   · exact claim_exact
   · exact closePortfolio_exact
-  · exact claimReward_exact
+  · exact potPayout_exact .reward
   · exact matcher_exact
   · exact TradeWithMatcherAttempts.firstRows.exact_
   · exact deposit_exact .buffer

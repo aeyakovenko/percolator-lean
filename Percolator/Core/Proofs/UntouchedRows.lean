@@ -266,22 +266,6 @@ theorem potPayout_same (pot : Audit.PotPayout.Pot) : SameOpStep pot.op :=
     · exact (not_sized is same moves.destination.2.1 (by decide)).elim
     · exact (not_sized is same moves.source.2.1 (by decide)).elim
 
-open Percolator.Core.Audit.ClaimReward in
-theorem claimReward_same : SameOpStep IxOp.claimReward :=
-  same_of_handler Percolator.Core.itself fun d ok dex p sane is => by
-    let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
-    have done : call.ok := ok
-    have market := (Audit.ClaimReward.onlyIf.1 call done)
-    obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges call done
-    have moves := (Audit.ClaimReward.tokensArrive call done).2.2
-    refine of_keys (d := d) [call.mkt.key, call.dest.key, call.vault.key] only fun m => ?_
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with same | same | same
-    · have : (d.c.acctOrEmpty call.mkt.key).data.size = 424 := market.2.2.2.2.2.2.2.1.2.2.1
-      exact (not_sized is same this (by decide)).elim
-    · exact (not_sized is same moves.destination.2.1 (by decide)).elim
-    · exact (not_sized is same moves.source.2.1 (by decide)).elim
-
 /-! ### The refresh and mode 0 -/
 
 /-- With no position before or after, the walk leaves the portfolio's money. -/

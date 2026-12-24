@@ -291,23 +291,6 @@ theorem potPayout_lend (pot : Audit.PotPayout.Pot) : LendStep pot.op :=
     · exact absurd here (not_size is moves.destination.2.1 sizes.1)
     · exact absurd here (not_size is moves.source.2.1 sizes.1)
 
-open Percolator.Core.Audit.ClaimReward in
-theorem claimReward_lend : LendStep IxOp.claimReward :=
-  of_within Percolator.Core.itself fun d ok _ dex k is => by
-    let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
-    have done : call.ok := ok
-    obtain ⟨now, -⟩ := Audit.ClaimReward.onlyTheRewardPays call done
-    obtain ⟨only, -⟩ := Audit.ClaimReward.nothingElseChanges call done
-    have moves := (Audit.ClaimReward.tokensArrive call done).2.2
-    refine of_keys [call.mkt.key, call.dest.key, call.vault.key]
-      (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
-    rcases m with here | here | here
-    · refine of_record (a := marketAt call.c call.mkt.key) rfl (show marketAt call.after call.mkt.key = _ from now)
-        (Nat.le_refl _) ⟨rfl, rfl, rfl, rfl⟩ here
-    · exact absurd here (not_size is moves.destination.2.1 sizes.1)
-    · exact absurd here (not_size is moves.source.2.1 sizes.1)
-
 open Percolator.Core.Audit.OwnerOps in
 theorem closeMarket_lend : LendStep IxOp.closeMarket :=
   of_within Percolator.Core.itself fun d ok _ dex k is => by

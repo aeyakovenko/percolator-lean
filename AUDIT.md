@@ -47,7 +47,7 @@ failed transaction did, apart from the fee.
 | 5 open a portfolio | [Cranks](Percolator/Core/Audit/Cranks.lean) 157 | [NewPortfolio](Percolator/Core/Impl/NewPortfolio.lean) 54 |
 | 6, 8, 24 pay in: collateral, insurance, buffer | [PayIn](Percolator/Core/Audit/PayIn.lean) 145 | [Deposit](Percolator/Core/Impl/Deposit.lean) 99 |
 | 7 withdraw collateral | [WithdrawCollateral](Percolator/Core/Audit/WithdrawCollateral.lean) 149 | [WithdrawCollateral](Percolator/Core/Impl/WithdrawCollateral.lean) 70 |
-| 9, 25 take out insurance or buffer | [PotPayout](Percolator/Core/Audit/PotPayout.lean) 128 | [PotPayout](Percolator/Core/Impl/PotPayout.lean) 91 |
+| 9, 25, 21 take out insurance, buffer or reward | [PotPayout](Percolator/Core/Audit/PotPayout.lean) 128 | [PotPayout](Percolator/Core/Impl/PotPayout.lean) 91, [ClaimReward](Percolator/Core/Impl/ClaimReward.lean) 60 |
 | 10, 12 refresh a portfolio, close broke positions | [Portfolio](Percolator/Core/Audit/Portfolio.lean) 287 | [PortfolioWalk](Percolator/Core/Impl/PortfolioWalk.lean) 181, [PortfolioProgram](Percolator/Core/Impl/PortfolioProgram.lean) 12 |
 | 11, 23 trade: two signers, or a matcher | [TradeOp11](Percolator/Core/Audit/TradeOp11.lean) 111, [TradeOp23](Percolator/Core/Audit/TradeOp23.lean) 200 | [Trade](Percolator/Core/Impl/Trade.lean) 138, [TradeWithMatcher](Percolator/Core/Impl/TradeWithMatcher.lean) 217 |
 | 15 take a position over | [Takeover](Percolator/Core/Audit/Takeover.lean) 226 | [TakeoverProgram](Percolator/Core/Impl/TakeoverProgram.lean) 218 |
@@ -55,7 +55,6 @@ failed transaction did, apart from the fee.
 | 14 start a market's wind-down | [Cranks](Percolator/Core/Audit/Cranks.lean) 157 | [StartWindDown](Percolator/Core/Impl/StartWindDown.lean) 40 |
 | 16, 17 resolve a market, claim from it | [Resolve](Percolator/Core/Audit/Resolve.lean) 132 | [Resolve](Percolator/Core/Impl/Resolve.lean) 53, [Claim](Percolator/Core/Impl/Claim.lean) 72 |
 | 19 close a portfolio | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 79 | [ClosePortfolio](Percolator/Core/Impl/ClosePortfolio.lean) 52 |
-| 21 claim a reward | [ClaimReward](Percolator/Core/Audit/ClaimReward.lean) 113 | [ClaimReward](Percolator/Core/Impl/ClaimReward.lean) 60 |
 | 22 name a matcher | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 79 | [SetMatcher](Percolator/Core/Impl/SetMatcher.lean) 34 |
 | 26 close a market | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 79 | [CloseMarket](Percolator/Core/Impl/CloseMarket.lean) 45 |
 
