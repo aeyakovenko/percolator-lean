@@ -140,3 +140,5 @@ wgoal-next
 wwords-noterm2
 wcheck-steps
 wissues-440r
+w439-claims-437
+wgoal-443
