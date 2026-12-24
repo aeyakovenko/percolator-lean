@@ -8,7 +8,7 @@ import Percolator.Core.Audit.TradeOp23
 -/
 set_option autoImplicit false
 
-namespace Percolator.Core.Proofs.TradeMatcherRuns
+namespace Percolator.Core.Proofs.TradeOp23Runs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.HandlerContract LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.DslLifecycle LeanSVM.Verify.VerifiedCpiHandler
 open LeanSVM.Verify.OfferCall LeanSVM.Verify.OfferCall.OfferCall LeanSVM.Verify.OfferCall.Rep
@@ -76,4 +76,4 @@ theorem main_ok {ask step top : UInt64 → UInt64 → UInt64 → UInt64 → UInt
   obtain ⟨⟨⟩, last, ends, -⟩ := pass
   exact ⟨last, route.trans ((CheckedDispatch.bind_ok sent).trans ends)⟩
 
-end Percolator.Core.Proofs.TradeMatcherRuns
+end Percolator.Core.Proofs.TradeOp23Runs
