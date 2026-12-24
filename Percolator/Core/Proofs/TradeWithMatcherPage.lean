@@ -112,15 +112,15 @@ theorem good_answer (size : MatcherAnswerAt.size ≤ t.ctx.new.data.size)
   exact qMax
 
 theorem whatItDoes : WhatItDoes := fun t h => by
-  obtain ⟨d, -, -, -, quotes⟩ := done t h
+  obtain ⟨d, -, -, -, quotes⟩ := done t h.1 h.2.1
   exact ⟨TradePage.sentences d h.2.1 h.2.2, asked_ok h.2.1 h.2.2 d quotes, TradeWithMatcherRun.signed t h.1 h.2.1,
     d.maker (List.cons_ne_nil _ _)⟩
 
 theorem onlyGoodAnswers : OnlyGoodAnswers := fun t h => by
-  obtain ⟨-, size, first, number_, quotes⟩ := done t h
+  obtain ⟨-, size, first, number_, quotes⟩ := done t h.1 h.2.1
   exact good_answer size first number_ quotes
 
-theorem onlyIf : OnlyIf := fun t h => TradeWithMatcherRun.onlyIf t h (done t h).1
+theorem onlyIf : OnlyIf := fun t h => TradeWithMatcherRun.onlyIf t h (done t h.1 h.2.1).1
 
 end Percolator.Core.Proofs.TradeWithMatcherPage
 
