@@ -64,13 +64,13 @@ theorem numbers {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is :
   have settled := up.1 l mem
   rw [here] at gain settled
   have waits : l.posPnl = 0 ∨ Takeover.CannotPay (termsOf (marketAt c k)).toTerms (bookOf (marketAt c k)).pool := by
-    refine gain.imp_right fun no => ?_
+    refine Classical.or_iff_not_imp_left.mpr fun some => ?_
     unfold Takeover.CannotPay
     by_cases active : (marketAt c k).status = STATUS_ACTIVE
     · right
-      have no := Nat.lt_of_not_le fun h => no ⟨active, h⟩
       rw [TradeBook.backing_toNat]
-      exact no
+      refine Nat.lt_of_not_le fun enough => some (UInt64.toNat_inj.mp ?_)
+      exact (if_neg (fun c => c active) |>.trans (ite_eq_left enough)).symm.trans gain
     · exact .inl (beq_eq_false_iff_ne.mpr active)
   rcases flat with side | side | side
   · have raw := empty.mp side
