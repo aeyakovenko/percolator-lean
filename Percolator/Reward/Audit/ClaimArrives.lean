@@ -9,7 +9,7 @@ import Percolator.Reward.Audit.StartEpoch
 # The claim of `StartEpoch` arrives
 
 `StartEpoch` asks the reward's Core program for what the market has accrued. Here, with Percolator Core as that
-program: what the quote vault holds afterwards (8), and that the instruction succeeds (9).
+program: what the quote vault, the market and the DEX vault hold afterwards (8), and that the instruction succeeds (9).
 -/
 set_option autoImplicit false
 
@@ -25,6 +25,13 @@ def CoreIsDeployed (d : Call) : Prop := Deployed d.core.key Percolator.Core.prog
 def ClaimArrives : Prop := ∀ d : Call, d.ok → d.claim ≠ 0 → CoreIsDeployed d →
   Percolator.Core.Audit.OnlyBalance d.quoteVault.old d.quoteVault.committed ∧
   d.quoteVault.committed.splAmount.toNat = d.quoteVault.old.splAmount.toNat + d.claim.toNat
+
+/-- With the real Core the same `StartEpoch` also takes it out of Core: the market has then nothing accrued for the
+    reward, and exactly the claim has left the DEX vault. It goes to the reward's quote vault: that the amount arrives
+    there is sentence 8, `ClaimArrives`. -/
+def ClaimEmptiesTheMarket : Prop := ∀ d : Call, d.ok → d.claim ≠ 0 → CoreIsDeployed d →
+  (Percolator.Rec.Market.readBytes d.market.committed.data).rewardAccrued = 0 ∧
+  d.dexVault.committed.splAmount.toNat + d.claim.toNat = d.dexVault.old.splAmount.toNat
 
 /-! ### With the real Core, the claim need not be assumed -/
 
