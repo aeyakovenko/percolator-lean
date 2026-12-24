@@ -33,9 +33,10 @@ def cfgBytes (pendingBps pendingEpoch pendingProp targets reserve : UInt64) : Li
   u64 1000 ++ u64 0 ++ u64 1000 ++ u64 100 ++ u64 10 ++ u64 1 ++ u64 4 ++ u64 10000 ++ u64 pendingBps ++
   u64 pendingEpoch ++ u64 targets ++ u64 pendingProp ++ u64 reserve
 
-/-- A Governance proposal with number 7: `passed` 1 is passed, 2 vetoed. -/
-def propBytes (passed kind : UInt8) (value : UInt64) : List UInt8 :=
-  u32ToLeBytes PROPOSAL ++ [passed, kind, 0, 0] ++ pubkeyToBytes gov ++ u64 7 ++ pubkeyToBytes rewarded ++
+/-- A Governance proposal with number 7: `passed` 1 is passed, 2 vetoed. `named` is the target's address for a weight
+and the rewarded account for a new target. -/
+def propBytes (passed kind : UInt8) (named : Pubkey) (value : UInt64) : List UInt8 :=
+  u32ToLeBytes PROPOSAL ++ [passed, kind, 0, 0] ++ pubkeyToBytes gov ++ u64 7 ++ pubkeyToBytes named ++
   pubkeyToBytes receiptProg ++ u64 value ++ u64 10 ++ u64 0 ++ u64 0
 
 def targetBytes (active pending activate propId : UInt64) : List UInt8 :=
@@ -64,7 +65,7 @@ def rateMetas : List TxAccMeta :=
   [⟨cfgKey, true⟩, ⟨rateProp, false⟩, ⟨rateMark, true⟩, ⟨payerKey, true⟩, ⟨systemProgId, false⟩]
 
 def applyRateCall : ApplyRate where
-  c := WitnessAuto.mkChain 10 [ours cfgKey (cfgBytes 0 0 0 0 0), govs rateProp (propBytes 1 SET_RATE 5000),
+  c := WitnessAuto.mkChain 10 [ours cfgKey (cfgBytes 0 0 0 0 0), govs rateProp (propBytes 1 SET_RATE rewarded 5000),
     empty rateMark, payer]
   pid := pid
   sg := [payerKey]
@@ -92,11 +93,12 @@ theorem applyRate_ok : applyRateCall.ok := by
 
 def applyWeightMetas : List TxAccMeta :=
   [⟨cfgKey, true⟩, ⟨weightProp, false⟩, ⟨weightMark, true⟩, ⟨payerKey, true⟩, ⟨systemProgId, false⟩,
-    ⟨rewarded, true⟩]
+    ⟨targetKey, true⟩]
 
 def applyWeightCall : ApplyWeight where
-  c := WitnessAuto.mkChain 10 [ours cfgKey (cfgBytes 0 0 0 1 4000), govs weightProp (propBytes 1 SET_WEIGHT 6000),
-    empty weightMark, payer, ours rewarded (targetBytes 4000 0 0 0)]
+  c := WitnessAuto.mkChain 10 [ours cfgKey (cfgBytes 0 0 0 1 4000),
+    govs weightProp (propBytes 1 SET_WEIGHT targetKey 6000),
+    empty weightMark, payer, ours targetKey (targetBytes 4000 0 0 0)]
   pid := pid
   sg := [payerKey]
   ix := bytes [12]
@@ -126,7 +128,7 @@ def addTargetMetas : List TxAccMeta :=
     ⟨rewarded, false⟩]
 
 def addTargetCall : AddTarget where
-  c := WitnessAuto.mkChain 10 [ours cfgKey (cfgBytes 0 0 0 0 0), govs weightProp (propBytes 1 ADD_TARGET 6000),
+  c := WitnessAuto.mkChain 10 [ours cfgKey (cfgBytes 0 0 0 0 0), govs weightProp (propBytes 1 ADD_TARGET rewarded 6000),
     empty targetKey, payer]
   pid := pid
   sg := [payerKey]
@@ -155,7 +157,7 @@ theorem addTarget_ok : addTargetCall.ok := by
 /-! ### The vetoes -/
 
 def vetoRateCall : VetoRate where
-  c := WitnessAuto.mkChain 10 [ours cfgKey (cfgBytes 5000 1 7 0 0), govs rateProp (propBytes 2 SET_RATE 5000)]
+  c := WitnessAuto.mkChain 10 [ours cfgKey (cfgBytes 5000 1 7 0 0), govs rateProp (propBytes 2 SET_RATE rewarded 5000)]
   pid := pid
   sg := []
   ix := bytes [8]
@@ -178,15 +180,14 @@ theorem vetoRate_ok : vetoRateCall.ok := by
   refine ⟨?_, rfl, ?_, ⟨?_, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩
   all_goals first | decide +kernel | exact List.Mem.head _ | rfl
 
-def weightMetas : List TxAccMeta := [⟨cfgKey, true⟩, ⟨weightProp, false⟩, ⟨targetKey, true⟩]
-
 def vetoWeightCall : VetoWeight where
-  c := WitnessAuto.mkChain 10 [ours cfgKey (cfgBytes 0 0 0 1 6000), govs weightProp (propBytes 2 SET_WEIGHT 6000),
-    ours rewarded (targetBytes 4000 6000 1 7)]
+  c := WitnessAuto.mkChain 10 [ours cfgKey (cfgBytes 0 0 0 1 6000),
+    govs weightProp (propBytes 2 SET_WEIGHT targetKey 6000),
+    ours targetKey (targetBytes 4000 6000 1 7)]
   pid := pid
   sg := []
   ix := bytes [10]
-  metas := [⟨cfgKey, true⟩, ⟨weightProp, false⟩, ⟨rewarded, true⟩]
+  metas := [⟨cfgKey, true⟩, ⟨weightProp, false⟩, ⟨targetKey, true⟩]
   cpi := defaultCpiHandler
   linked := []
   returns := fun _ _ => none
@@ -207,7 +208,8 @@ theorem vetoWeight_ok : vetoWeightCall.ok := by
   all_goals first | decide +kernel | exact List.Mem.head _ | rfl
 
 def vetoAddCall : VetoAdd where
-  c := WitnessAuto.mkChain 10 [ours cfgKey (cfgBytes 0 0 0 1 6000), govs weightProp (propBytes 2 ADD_TARGET 6000),
+  c := WitnessAuto.mkChain 10 [ours cfgKey (cfgBytes 0 0 0 1 6000),
+    govs weightProp (propBytes 2 ADD_TARGET rewarded 6000),
     ours targetKey (targetBytes 0 6000 1 7), payer]
   pid := pid
   sg := []
@@ -239,11 +241,11 @@ def markerBytes : List UInt8 :=
   pubkeyToBytes payerKey
 
 def closeAppliedCall : CloseApplied where
-  c := { WitnessAuto.mkChain 10 [ours targetKey markerBytes, payer] with slot := 400 }
+  c := { WitnessAuto.mkChain 10 [ours rateMark markerBytes, payer] with slot := 400 }
   pid := pid
   sg := []
   ix := bytes [7]
-  metas := [⟨targetKey, true⟩, ⟨payerKey, true⟩]
+  metas := [⟨rateMark, true⟩, ⟨payerKey, true⟩]
   cpi := defaultCpiHandler
   linked := []
   returns := fun _ _ => none
