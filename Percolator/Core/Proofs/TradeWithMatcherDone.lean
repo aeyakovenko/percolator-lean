@@ -142,7 +142,7 @@ def QuoteOk (answer : ByteArray) (o : OrderLine) (j : Nat) : Prop :=
 
 /-- **An accepted call is `Done`**, and after the transaction the matcher's account holds an answer to this call, as
 the program read it. -/
-theorem done (t : Call) (h : t.Happened) :
+theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
     TradeDone.Done t.deal [t.ctx.key] ∧ MatcherAnswerAt.size ≤ t.ctx.new.data.size ∧
       byteArrayReadU64 t.ctx.new.data 0 = MAGIC_MRET.toUInt64 ∧
       byteArrayReadU64 t.ctx.new.data MatcherAnswerAt.number = TradeOp23.number t.c t.ctx.key ∧
