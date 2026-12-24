@@ -1,3 +1,4 @@
+import Percolator.Oracles.Proofs.EwmaExample
 import Percolator.Oracles.Audit.OraclesAll
 import Percolator.Oracles.Proofs.OracleAdapterNV
 import Percolator.Oracles.Proofs.EwmaInit

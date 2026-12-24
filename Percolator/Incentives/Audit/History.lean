@@ -195,6 +195,27 @@ def ClaimNeverShort : Prop := ∀ (dep : Deployment) (c : Chain) (pool chk : Pub
   (0 < k.epochScore.toNat → 0 < p.totalScore.toNat ∧ 0 < p.epochMintCap.toNat ∧
     p.epochMintCap.toNat ≤ (configAt c p.cfg).terminalEpochMint.toNat)
 
+/-- All unclaimed scores of one pool fit together: in its total, and their shares of its cap in what is left. -/
+def UnclaimedScoresFit : Prop := ∀ (dep : Deployment) (c : Chain) (pool : Pubkey) (chks : List Pubkey),
+  Reached entry dep c → PoolIn c dep.progId pool → chks.Nodup →
+  let p := poolAt c pool
+  (∀ k ∈ chks, IsRecord (c.acctOrEmpty k) dep.progId ReceiptCheckpoint.size CHECKPOINT ∧
+    (checkpointAt c k).cfg = p.cfg ∧ (checkpointAt c k).target = p.target ∧
+    (checkpointAt c k).lastEpoch = p.epoch ∧ (checkpointAt c k).hasClaimed = 0) →
+  let scores := (chks.map fun k => (checkpointAt c k).epochScore.toNat).sum
+  scores ≤ p.totalScore.toNat ∧
+  p.totalMinted.toNat * p.totalScore.toNat + scores * p.epochMintCap.toNat ≤
+    p.totalScore.toNat * p.epochMintCap.toNat
+
+/-- A pool exists only once the schedule has started, is never of an epoch that has not started, and has minted
+nothing before its claims open. -/
+def PoolNotEarly : Prop := ∀ (dep : Deployment) (c : Chain) (pool : Pubkey), Reached entry dep c →
+  PoolIn c dep.progId pool →
+  let p := poolAt c pool
+  let a := configAt c p.cfg
+  a.genesisSlot.toNat ≤ c.slot.toNat ∧ p.epoch.toNat ≤ epochAt a c.slot ∧
+    (c.slot.toNat < claimOpen a p.epoch.toNat → p.totalMinted.toNat = 0)
+
 /-- Empty data and every first byte from 14 up are refused, whatever the accounts. -/
 def UnknownRefused : Prop := ∀ (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
   (st post : SvmState), AgaveTxBounds c ms sg ix → st.mem = (serializeTx c ms sg ix pid).mem →

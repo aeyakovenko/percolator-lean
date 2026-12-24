@@ -56,6 +56,8 @@ transfers, which cannot write its accounts.
 | `RunningEpochAtItsRate` | the pools of the running epoch are within the voted rate |
 | `ClaimsWithinSchedule`, `ClaimsWithinPool` | claims together mint at most the schedule and the pool cap |
 | `PoolWithinCap`, `ClaimNeverShort` | a pool never mints past its cap, and what is left pays every unclaimed score |
+| `UnclaimedScoresFit` | all unclaimed scores of a pool fit together in its total and in what is left of its cap |
+| `PoolNotEarly` | no pool before its epoch, nothing minted before claims open |
 | `NoApplyTwice` | a proposal is applied once, also after its mark is closed |
 | `NoSlotTwice`, `NoClaimTwice` | no slot is rewarded twice, no checkpoint paid twice |
 | `IncWaitClaimLiveness` | a claim can still be made after waiting |

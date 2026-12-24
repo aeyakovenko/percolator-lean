@@ -98,6 +98,7 @@ structure PoolFine (pid : Pubkey) (c : Chain) (k : Pubkey) : Prop where
   paid : (poolAt c k).totalMinted.toNat ≤ (poolAt c k).epochMintCap.toNat
   backed : (poolAt c k).epoch.toNat = epochNow c (poolAt c k).cfg → 0 < (poolAt c k).epochMintCap.toNat →
     Backed pid c (poolAt c k)
+  born : (configAt c (poolAt c k).cfg).genesisSlot.toNat ≤ c.slot.toNat
 
 def RatesWithin (a : IncentiveConfig) : Prop := a.activeMintBps.toNat ≤ FULL ∧ a.pendingMintBps.toNat ≤ FULL
 
