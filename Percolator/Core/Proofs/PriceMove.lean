@@ -287,7 +287,7 @@ theorem charged_ok (d : Price) (lim : Limits d.mkt.before) (room : d.room < 2 ^ 
 
 /-- A stored word takes a size with its sign. -/
 theorem signed_word (o : Int) (w x : UInt64) (is : (w.toNat : Int) - PREM_ZERO.toNat = o)
-    (most : o.natAbs ≤ 4 * 10 ^ 17) (small : x.toNat ≤ 4 * 10 ^ 17) (zero : o = 0 → x.toNat = 0) :
+    (_most : o.natAbs ≤ 4 * 10 ^ 17) (small : x.toNat ≤ 4 * 10 ^ 17) (zero : o = 0 → x.toNat = 0) :
     Impl.Funding.signed w x = UInt64.ofNat (PREM_ZERO.toNat + o.sign * (x.toNat : Int)).toNat := by
   have z := zero_nat
   have le : (o.sign * (x.toNat : Int)).natAbs ≤ x.toNat := by

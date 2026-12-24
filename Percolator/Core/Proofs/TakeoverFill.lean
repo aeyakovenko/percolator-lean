@@ -171,8 +171,7 @@ theorem fill_free {t : Terms} {o : Order} {slot : UInt64} {m : Book} {a b : Posi
       t.feeBps != 0 then (1 : UInt64) else 0) = 0 := by
     rw [free, bne_self_eq_false (a := (0 : UInt64)), Bool.and_false]
     rfl
-  have kept (a b : UInt64) : pick 0 a b = b := rfl
-  simp only [fill, near_eq, dear_eq, atMark, Scalar.eval_ok_bind, Scalar.eval_ok_require, stays, kept]
+  simp only [fill, near_eq, dear_eq, atMark, Scalar.eval_ok_bind, Scalar.eval_ok_require]
   exact ⟨heldShort, h1, heldLong, h2, (), decide_eq_true some, maxGap, h12, (), near,
     (), by rw [decide_eq_true opens]; rfl, _, h3, _, h4, _, h5, v, h6, (), by rw [decide_eq_true opens]; rfl, _, h7,
     _, h8 _, _, h9 _, _, h10, _, h11, by dsimp only; rw [unpaid, unpaid, stays]; rfl⟩
