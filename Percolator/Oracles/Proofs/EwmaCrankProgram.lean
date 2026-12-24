@@ -108,7 +108,8 @@ theorem pyth_bounded (ts now : UInt64) : (crank (pythRead ts) now).toUpdateN.Bou
   have cfg := sat _ (List.Mem.head _)
   have mkt := sat _ (List.Mem.tail _ (List.Mem.head _))
   have feed : ∀ (pin : Bool) (now ts maxAge : UInt64),
-      (Percolator.EwmaOracle.pythQuote (l := 2) (2 : Fin 5) pin (.field 0 Rec.Oracle.liveFeedIdOff) now ts maxAge).bounded x :=
+      (Percolator.EwmaOracle.pythQuote (l := 2) (2 : Fin 5) pin (.field 0 Rec.Oracle.liveFeedIdOff) now ts
+        maxAge).bounded x :=
     fun _ _ _ _ => FeedBounds.pythQuote_bounded _ _ _ _ _ _ _
       (show (Query.Key.field (0 : Fin 5) Rec.Oracle.liveFeedIdOff).fits x from cfg.fits (by decide) (by decide))
   change (pythRead ts now).bounded x

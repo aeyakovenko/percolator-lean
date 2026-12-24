@@ -17,6 +17,8 @@ Named examples for the sentences of the `EwmaOracle` pages: their premises hold 
 
 - `CrankProgram`: a successful crank of a custom feed, of a Pyth feed and of a settling oracle.
 - `CrankPromises`: a usable quote, a feed that is down, a settling oracle, a market without a price.
+- The three outcomes of a feed (`EwmaCrankProgram.Quoted`): used `pyth_ran`, after hours
+  `afterHours_ran`, refused `refused_fails`.
 - `SettlePromises`: a successful settlement from a Pyth feed (a custom one is in `EwmaExample`).
 - `EwmaUnknownOpRejects`: an opcode of 3 in a transaction within the bounds.
 
@@ -92,14 +94,18 @@ private def mkEwoLoadedMarketAcct (markPrice lastSlot oiLong premEwma : UInt64) 
     , (Percolator.Rec.Market.fundingCfgOff.toNat,     u64ToLeBytes ewoFundingCfg) ]
   ⟨ewoMktKey, ewoPercKey, 1, data, false⟩
 
-private def ewoPythLoadedChain : Chain :=
+/-- A live Pyth oracle at slot 200, its feed saying `raw` at exponent -8, posted at slot `posted`; the market
+    has the premium `premium`. -/
+private def ewoPythChain (raw posted premium : UInt64) : Chain :=
   { WitnessAuto.mkChain 200
       [ mkEwoPythCfgAcct STATE_LIVE MODE_TERMINAL (FLAG_PIN_LIVE_FID ||| FLAG_PIN_SETTLE_FID) 500 0
-      , mkEwoLoadedMarketAcct 100_000_000 100 1_000_000 PREM_ZERO
-      , mkEwoPythFeedAcct ewoPythFid 10_200_000_000 10_000_000 (0 - 8 : UInt32) 1_700_000_090 190
+      , mkEwoLoadedMarketAcct 100_000_000 100 1_000_000 premium
+      , mkEwoPythFeedAcct ewoPythFid raw 10_000_000 (0 - 8 : UInt32) 1_700_000_090 posted
       , ⟨ewoPdaKey, Pubkey.zero, 1, ByteArray.empty, false⟩
       , ⟨ewoPercKey, Pubkey.zero, 1, ByteArray.empty, true⟩ ] with
     unixTimestamp := 1_700_000_100 }
+
+private def ewoPythLoadedChain : Chain := ewoPythChain 10_200_000_000 190 PREM_ZERO
 
 private def ewoSettlingChain : Chain :=
   { WitnessAuto.mkChain 600
@@ -166,6 +172,28 @@ theorem pyth_ran : Ran FEED_PYTH_V2 :=
 theorem settling_ran : Ran KIND_SETTLING :=
   ⟨_, _, _, _, _, _, _, settlingCall.fits, ran settlingCall (succeeded_ok _ (by decide +kernel)),
     settlingCall.opcode.2, by decide +kernel⟩
+
+private def afterHoursCall : Attempt EwmaOracle.dispatch 1 5 :=
+  crankCall (ewoPythChain 10_200_000_000 210 (PREM_ZERO + 10_000)) 1 (boundsOf _ _ (by decide +kernel) (by decide +kernel))
+    (by decide +kernel)
+
+/-- **A feed that goes after hours:** it is posted later than the chain's slot, and the crank
+succeeds all the same. (A feed that is used: `pyth_ran`.) -/
+theorem afterHours_ran : ∃ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
+    (calls : List CpiCall), AgaveTxBounds c ms sg ix ∧ RanCalling EwmaOracle.dispatch c ms sg ix pid c' calls ∧
+    c.slot < byteArrayReadU64 (c.acctOrEmpty ewoLiveKey).data PythOff.postedSlot.toNat :=
+  ⟨_, _, _, _, _, _, _, afterHoursCall.fits, ran afterHoursCall (succeeded_ok _ (by decide +kernel)),
+    by decide +kernel⟩
+
+/-- A fresh price of 10^14 in E6, above `MAX_PRICE`. -/
+private def refusedCall : Attempt EwmaOracle.dispatch 1 5 :=
+  crankCall (ewoPythChain 10_000_000_000_000_000 190 PREM_ZERO) 1
+    (boundsOf _ _ (by decide +kernel) (by decide +kernel)) (by decide +kernel)
+
+/-- **A feed that is refused:** the same crank with a fresh price that does not fit fails. -/
+theorem refused_fails :
+    HandlerContract.Contract.succeeded (EwmaOracle.dispatch ACC_MEM_LO refusedCall.start) = false := by
+  decide +kernel
 
 private def cfg (settled : UInt64) : CrankCfg :=
   ⟨settled, 100_000_000, 200, 1_000, 500, 100, 500, FEED_PYTH_V2, 0, 255⟩
