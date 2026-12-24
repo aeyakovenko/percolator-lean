@@ -3,6 +3,7 @@ import Percolator.Oracles.Abi.EwmaOracle
 import Percolator.Oracles.Proofs.AdapterExample
 import Percolator.Oracles.Proofs.EwmaCrankPlan
 import Percolator.Oracles.Proofs.EwmaCrankProgram
+import Percolator.Oracles.Proofs.EwmaExample
 import Percolator.Oracles.Proofs.EwmaInit
 import Percolator.Oracles.Proofs.EwmaLatch
 import Percolator.Oracles.Proofs.EwmaOracleCrank
@@ -221,18 +222,23 @@ theorem settling : ∃ i o, i.state = STATE_SETTLING ∧ (crankPlan i).eval = .o
 theorem firstPrice : ∃ i o, i.mkt.mark = 0 ∧ (crankPlan i).eval = .ok o :=
   ⟨⟨STATE_LIVE, cfg 0, market 0 true PREM_ZERO, 200, ⟨true, 102_000_000, 100_000⟩⟩, _, rfl, rfl⟩
 
-private def settleCall : Attempt EwmaOracle.dispatch 2 4 :=
-  { c := ewoSettlePythChain, pid := ewoPid, sg := [], ix := ⟨#[2, 1]⟩, metas := ewoSettleMetas, cpi := accept,
-    linked := [], returns := fun _ _ => none, enough := by decide,
-    fits := ⟨by decide, by decide +kernel, by decide +kernel⟩, opcode := by decide +kernel,
-    policy := accept_policy _, unlinked := unlinked_nil }
+theorem pyth_quoted : EwmaSettle.PythQuoted (EwmaExample.seen ewoSettlePythChain FEED_PYTH_V2)
+    ⟨ewoSettlePythChain.slot, ewoSettlePythChain.unixTimestamp⟩ ⟨true, 110_000_000, 100_000⟩ := by
+  refine ⟨?_,
+    ⟨⟨true, true, 1_700_000_095, 1_700_000_095, 110_000_000, 100_000⟩, by decide +kernel, ?_⟩, by decide +kernel⟩
+  · unfold EwmaSettle.Pinned
+    decide +kernel
+  · unfold EwmaCrankProgram.Quoted
+    decide +kernel
 
 /-- A successful settlement from a Pyth feed. -/
 theorem pyth_settled : ∃ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
     (calls : List CpiCall), AgaveTxBounds c ms sg ix ∧ RanCalling EwmaOracle.dispatch c ms sg ix pid c' calls ∧
-    byteArrayRead ix 0 = 2 ∧ byteArrayRead ix 1 = FEED_PYTH_V2 :=
-  ⟨_, _, _, _, _, _, _, settleCall.fits, ran settleCall (succeeded_ok _ (by decide +kernel)),
-    settleCall.opcode.2, by decide +kernel⟩
+    byteArrayRead ix 0 = 2 ∧ byteArrayRead ix 1 = FEED_PYTH_V2 := by
+  obtain ⟨settled, step⟩ := EwmaExample.settles EwmaSettle.pythWorks
+    ⟨by decide, by decide +kernel, by decide +kernel⟩ (fun _ => pyth_quoted)
+    (by constructor <;> first | exact True.intro | decide +kernel)
+  exact ⟨_, settled, _, _, _, _, _, step.ranCalling.1, step.ranCalling.2, rfl, rfl⟩
 
 /-- The premise of `EwmaUnknownOpRejects`. -/
 theorem unknownOp : ∃ (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
