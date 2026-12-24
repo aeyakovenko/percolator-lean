@@ -19,11 +19,11 @@ cancel_record: Cancel.RequestIsGone, Cancel.NothingElse
 ins_buf_cancel_exists: Cancel.OnlyAndAlwaysIfAllowed, Cancel.RequestIsGone
 request_record: Request.IsQueued, Request.NothingElse
 ins_buf_request_withdraw_exists: Request.OnlyAndAlwaysIfAllowed, Request.IsQueued
-alias_checked: weaker: the statement about the pinned ELF is left to the certification of the new program
-cancel_checked: weaker: as alias_checked
-request_checked: weaker: as alias_checked
-close_checked: weaker: as alias_checked
-withdraw_zero_checked: weaker: as alias_checked
+alias_checked: `bytes_refuse`, `bytes_succeed` (`wip-wdead/derive/OldQueueRows.lean`)
+cancel_checked: as alias_checked
+request_checked: as alias_checked
+close_checked: as alias_checked
+withdraw_zero_checked: as alias_checked
 handleWithdrawK_rejects_below_minPayout: never_below_least
 withdraw_reaped_zero: replaced by decision 5 (user, 2026-12-24): a withdrawal that pays nothing is refused
 withdraw_zero_refines: replaced by decision 5 (user, 2026-12-24): a withdrawal that pays nothing is refused

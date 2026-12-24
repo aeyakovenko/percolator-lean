@@ -3,13 +3,13 @@
 Every sentence of the pages and protected files as they were at `e2d03e89aff4`, before the switch
 (percolator-lean#415, percolator-lean#420), with the file that derives it from the sentences of today's pages.
 
-- Passed: main `6c7cb15c`, all 93 files, with `wip-w143/derive/run.sh` (every file alone, axioms checked). A page that is
-  renumbered later is no reason to run a row again, unless a sentence that it uses got weaker.
+- Passed: main `6c7cb15c`, with `wip-w143/derive/run.sh` (every file alone, axioms checked): all 93 files in one run,
+  then `OldExit` (rewritten), `OldQueueRows` (new) and three files with a new header again on the same main. A page that
+  is renumbered later is no reason to run a row again, unless a sentence that it uses got weaker.
 - "weaker" and "replaced by decision" are said where they hold; the file has the details.
 - A text without a theorem name is what the file's header says about the row.
-- "Left to the certification": the theorem about the bytes of the insurance program is
-  `certified_insuranceModule_withdraw_sound` in `Percolator/Verify/TypedCertifiedInsuranceModule.lean` on main.
-- No row is without a derivation or a decision.
+- "Left to the certification" (withdrawals): `certified_insuranceModule_withdraw_sound` on main.
+- Every row has a derivation or a decision that ended it. 32 rows are derived in a weaker form.
 
 ## Derived (438)
 
@@ -161,7 +161,7 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | `compiled_firewall_exhausts_equity_first` | wip-w143/derive/Losses: `own_money_first` |
 | `compiled_buffer_absorbs_shortfall` | wip-w143/derive/Losses: `buffer_pays` |
 | `adl_scale_monotone_and_bounded` | wip-w143/derive/Losses: `cut_shrinks` |
-| `dust_leg_keeps_exposure_and_deletion_inflates` | wip-w143/derive/Histories: a position worth less than one contract may be cleared by anybody, also |
+| `dust_leg_keeps_exposure_and_deletion_inflates` | ended by decision of the user, 2026-12-23: a position worth less than one contract may be cleared by anybody, also in an active market |
 | `reduce_only_never_increases_risk` | wip-w143/derive/Reduce: reduces (the numbers), move_reduces (the function), seller, buyer (every accepted trade) |
 | `compiled_close_strictly_reduces_position` | wip-w143/derive/Reduce: move_strict, Shares.move_keeps |
 
@@ -174,7 +174,7 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | `core_wave_handlers` | wip-wdead/derive/OldLastRows: OldHistory `staysInOrder` (wip-wrip/derive) |
 | `core_dispatch_oracle_field_frame_21` | wip-wrip/derive/OldLiq: `pricesStay` |
 | `core_dispatch_nonbankrupt_preserves_cumBadDebtPaid_21` | wip-wrip/derive/OldLiq: the field is gone; nothing counts lost money |
-| `core_dispatch_nonbankrupt_preserves_buffer_21` | wip-w143/derive/History: `solvent` |
+| `core_dispatch_nonbankrupt_preserves_buffer_21` | wip-w143/derive/History: `buffer_stays` |
 | `core_compiled_trace_preserves_globalInv` | wip-wmain/derive/Invariant: keeps_along_every_history |
 | `core_compiled_trace_pfl_margin_exact` | wip-w143/derive/Histories: `margin_exact` |
 | `core_compiled_trace_no_unauthorized_outflow` | wip-wrip/derive/OldLiq: `OldHistory.outflowOnlySigned` |
@@ -240,7 +240,7 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | `TypedChainStep.facts` | wip-wrip/derive/OldHistory: `neverLessCovered`, `outflowOnlySigned`, `rulesFrozen` |
 | `typedChainTrace_preserves_globalInv` | wip-wrip/derive/OldHistory: `staysInOrder`, `neverLessCovered` |
 | `typedChainTrace_vault_never_insolvent` | wip-w143/derive/Histories: `solvent` |
-| `typedChainTrace_no_unauthorized_outflow` | wip-w143/derive/Outflow: every OTHER row of the table does not lower the vault's tokens, from its own |
+| `typedChainTrace_no_unauthorized_outflow` | wip-w143/derive/Histories: `no_unauthorized_outflow`; no other operation lowers the vault: wip-w143/derive/Outflow |
 | `typedChainTrace_bounty_not_claimable` | wip-w143/derive/Histories: `surplus_stays` |
 | `typedChainTrace_late_depositor_ins_floor` | wip-wrip/derive/OldHistory: `lateDepositorFloor` |
 | `typedKDrift_noSatLoss` | sentence of the page: `SettledInTimeLosesInFull` (named in wip-w143/derive/Histories) |
@@ -269,16 +269,16 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | old statement | derived in |
 |---|---|
 | `insuranceModule_initPool_enforces_rent_floor_168` | wip-w185/DeriveExitOps: InitPoolCall.PayerPaysTheRent (the rent in force, not a fixed floor) |
-| `compiled_insWithdraw_refines_gen` | wip-w185/DeriveExitOps: DeriveWithdraw.cash_only_and_bounds |
-| `compiled_withdraw_timer_gate` | wip-w185/DeriveExitOps: DeriveWithdraw.cash_only_and_bounds |
-| `compiled_withdraw_consumes_pending` | wip-w185/DeriveExitOps: DeriveWithdraw.cash_only_and_bounds |
+| `compiled_insWithdraw_refines_gen` | wip-w185/DeriveExitOps: DeriveOldWithdraw.cash_only_and_bounds |
+| `compiled_withdraw_timer_gate` | wip-w185/DeriveExitOps: DeriveOldWithdraw.cash_only_and_bounds |
+| `compiled_withdraw_consumes_pending` | wip-w185/DeriveExitOps: DeriveOldWithdraw.cash_only_and_bounds |
 | `compiled_withdraw_exact_payout` | wip-w185/DeriveOldWithdraw: weaker: asks_for_the_payout; the market falls by the payout with the real Core only |
 | `withdraw_exact_payout_nonzero` | wip-w143/derive/Reduce: payout_nonzero |
-| `compiled_insWithdraw_refines_insPoolStep` | wip-w185/DeriveExitOps: DeriveWithdraw.is_a_pool_step |
+| `compiled_insWithdraw_refines_insPoolStep` | wip-w185/DeriveExitOps: DeriveOldWithdraw.is_a_pool_step |
 | `compiled_buffer_pool_withdraw_cpi_op25` | wip-w185/DeriveOldWithdraw: weaker: asks_for_the_payout (op 25), is_a_pool_step (real Core), cash_only_and_bounds (the timer gate), kinds_differ (the two tags) |
 | `insPoolTrace_res_implies_f_zero` | wip-wdead/derive/ShareValueOld: resolved_has_lent_nothing (on the chain), pool_trace_resolved (in the old model) |
 | `core_mktInsStepLaw_refines_insPoolTrace` | wip-wdead/derive/ShareValueOld: law_is_a_pool_trace, core_step_is_a_pool_trace |
-| `insuranceModule_withdrawK_payout_requires_live_matching_marketId` | wip-w185/DeriveExitOps: DeriveWithdraw.asks_for_the_payout |
+| `insuranceModule_withdrawK_payout_requires_live_matching_marketId` | wip-w185/DeriveExitOps: DeriveOldWithdraw.asks_for_the_payout |
 | `compiled_withdraw_live_binds_marketId` | wip-w185/DeriveOldWithdraw: `asks_for_the_payout` |
 
 ### `Verify/PromiseInsBufWithdrawCpi.lean`
@@ -300,19 +300,19 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 
 | old statement | derived in |
 |---|---|
-| `alias_error` | wip-w185/DeriveExitOps: Cancel.OnlyAndAlwaysIfAllowed, CloseReceipt.OnlyAndAlwaysIfAllowed, Request.OnlyAndAlwaysIfAllowed |
-| `extra_error` | wip-w185/DeriveExitOps: Cancel.ExactlyThisManyAccounts, CloseReceipt.ExactlyThisManyAccounts, Request.ExactlyThisManyAccounts |
-| `alias_rollback` | wip-w185/DeriveExitOps: Attempt.refused |
-| `alias_checked` | wip-w185/DeriveExitOps: weaker: the statement about the pinned ELF is left to the certification of the new program |
-| `cancel_record` | wip-w185/DeriveExitOps: Cancel.RequestIsGone, Cancel.NothingElse |
-| `cancel_checked` | wip-w185/DeriveExitOps: weaker: as alias_checked |
-| `ins_buf_cancel_exists` | wip-w185/DeriveExitOps: Cancel.OnlyAndAlwaysIfAllowed, Cancel.RequestIsGone |
-| `request_record` | wip-w185/DeriveExitOps: Request.IsQueued, Request.NothingElse |
-| `request_checked` | wip-w185/DeriveExitOps: weaker: as alias_checked |
-| `ins_buf_request_withdraw_exists` | wip-w185/DeriveExitOps: Request.OnlyAndAlwaysIfAllowed, Request.IsQueued |
-| `close_refines` | wip-w185/DeriveExitOps: CloseReceipt.OnlyAndAlwaysIfAllowed, CloseReceipt.ReceiptIsGone |
-| `close_alias` | wip-w185/DeriveExitOps: CloseReceipt.OnlyAndAlwaysIfAllowed |
-| `close_checked` | wip-w185/DeriveExitOps: weaker: as alias_checked |
+| `alias_error` | wip-wdead/derive/OldQueueRows: `alias_refused` |
+| `extra_error` | wip-wdead/derive/OldQueueRows: `extra_refused` |
+| `alias_rollback` | wip-wdead/derive/OldQueueRows: `refused_changes_nothing` |
+| `alias_checked` | wip-wdead/derive/OldQueueRows: `bytes_refuse` |
+| `cancel_record` | wip-wdead/derive/OldQueueRows: `cancel_does` |
+| `cancel_checked` | wip-wdead/derive/OldQueueRows: `bytes_succeed`, `bytes_refuse`, `cancel_does` |
+| `ins_buf_cancel_exists` | wip-wdead/derive/OldQueueRows: `cancel_works` |
+| `request_record` | wip-wdead/derive/OldQueueRows: `request_does` |
+| `request_checked` | wip-wdead/derive/OldQueueRows: `bytes_succeed`, `bytes_refuse`, `request_does` |
+| `ins_buf_request_withdraw_exists` | wip-wdead/derive/OldQueueRows: `request_works` |
+| `close_refines` | wip-wdead/derive/OldQueueRows: `close_does`, `close_works` |
+| `close_alias` | wip-wdead/derive/OldQueueRows: `alias_refused` |
+| `close_checked` | wip-wdead/derive/OldQueueRows: `bytes_succeed`, `bytes_refuse`, `close_does` |
 | `handleWithdrawK_rejects_below_minPayout` | wip-w185/DeriveExitOps: never_below_least |
 
 ### `Verify/PromiseInsuranceTxSpecs.lean`
@@ -321,12 +321,12 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 |---|---|
 | `tx_insDeposit_refines_gen` | wip-w185/DeriveExitOps: OldDepositRow.deposit_does, OldDepositRow.fair_price, OldDepositRow.nothing_lent |
 | `tx_withdraw_mktCallerWritable` | wip-w185/DeriveExitOps: market_writable |
-| `tx_withdraw_timer_gate` | wip-w185/DeriveExitOps: DeriveWithdraw.cash_only_and_bounds |
-| `tx_insWithdraw_refines_gen` | wip-w185/DeriveExitOps: DeriveWithdraw.cash_only_and_bounds |
-| `tx_withdraw_consumes_pending` | wip-w185/DeriveExitOps: DeriveWithdraw.cash_only_and_bounds |
+| `tx_withdraw_timer_gate` | wip-w185/DeriveExitOps: DeriveOldWithdraw.cash_only_and_bounds |
+| `tx_insWithdraw_refines_gen` | wip-w185/DeriveExitOps: DeriveOldWithdraw.cash_only_and_bounds |
+| `tx_withdraw_consumes_pending` | wip-w185/DeriveExitOps: DeriveOldWithdraw.cash_only_and_bounds |
 | `tx_withdraw_exact_payout` | wip-w185/DeriveOldWithdraw: weaker: as compiled_withdraw_exact_payout |
 | `tx_insWithdraw_refines_insPoolStep` | wip-w185/DeriveOldWithdraw: weaker: is_a_pool_step, with the real Core |
-| `tx_buffer_pool_withdraw_cpi_op25` | wip-w185/DeriveExitOps: DeriveWithdraw.asks_for_the_payout |
+| `tx_buffer_pool_withdraw_cpi_op25` | wip-w185/DeriveExitOps: DeriveOldWithdraw.asks_for_the_payout |
 
 ### `Verify/PromiseCompBackwardSafety.lean`
 
@@ -376,7 +376,7 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | `limitMatcher_stop_trigger_direction` | wip-wrecord/LimitProtected: answered_row |
 | `limitMatcher_trailing_trigger_direction` | wip-wmain/derive/RewardCompanions: trailing_row |
 | `tryFillOrderSlot_untriggered_stop_requires_trigger` | wip-wrecord/LimitProtected: answered_row |
-| `core_outflow_ops_exhaustive` | wip-w143/derive/Histories: `refused` |
+| `core_outflow_ops_exhaustive` | wip-w143/derive/Histories: `no_unauthorized_outflow`, `refused`; no other operation lowers the vault: wip-w143/derive/Outflow |
 
 ### `Verify/TypedCompanionFixes.lean`
 
@@ -450,16 +450,16 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 
 | old statement | derived in |
 |---|---|
-| `outage_winddown_permissionless_progress` | wip-wrip/derive/OldExit: `Exit.NobodyStuck`, `OwnExit` (the calls exist, nobody signs); that only the owner takes money out: `Never.VaultFallsOnlyForSigners`. weaker: a holder's other active markets must have a young price, or be wound down first. |
-| `winddown_bounded_exit_game` | wip-wrip/derive/OldExit: `Exit.NobodyStuck` (count), `KeepsTheirMoney` (floor), `OwnExit`. weaker: all of them at most `2 + 3 * holders` calls, not `legs + 2` (my own position: at most 3); one sequence from any state, not a game against turns in between; no fee bound; the gain only if no gain is cut. |
-| `exit_value_cases` | wip-wrip/derive/OldExit: `Exit.KeepsTheirMoney`. weaker: the loss is that of every market of the holder. |
-| `resolved_with_open_legs_excluded` | wip-wrip/derive/OldExit: `Resolve.ResolveCall.OnlyIf` (no open interest, no units) with `Positions.Sane`. |
-| `pro_rata_claims_fit_pool` | wip-wrip/derive/OldExit: `Resolve.PoolCoversEveryPay` with `ResolveCall.Covers`, `ClaimCall.KeepsCovered`. |
-| `resolve_freezes_ratio` | wip-wrip/derive/OldExit: `Resolve.ResolveCall.Effect`. |
-| `censorship_window_health_preservation` | wip-w143/derive/Censorship: `upTo200` |
-| `payout_matches_compiled_claim` | wip-wrip/derive/OldExit: `Resolve.ClaimCall.Effect` (`ClaimCall.pay`). |
-| `compiled_startWindDown_needs_stale_oracle` | wip-wrip/derive/OldExit: `Cranks.WindDown.Works` (it holds only if the price is old). |
-| `compiled_withdraw_needs_owner_signature` | wip-wrip/derive/OldExit: `Audit/WithdrawCollateral`, `OnlyIf`. |
+| `outage_winddown_permissionless_progress` | wip-wrip/derive/OldExit: `progress` (weaker, said there) |
+| `winddown_bounded_exit_game` | wip-wrip/derive/OldExit: `progress` with `own_way_out` (weaker, said there) |
+| `exit_value_cases` | wip-wrip/derive/OldExit: `value_kept` (weaker, said there) |
+| `resolved_with_open_legs_excluded` | wip-wrip/derive/OldExit: `resolved_without_units` |
+| `pro_rata_claims_fit_pool` | wip-wrip/derive/OldExit: `claims_fit` |
+| `resolve_freezes_ratio` | wip-wrip/derive/OldExit: `ratio_frozen` |
+| `censorship_window_health_preservation` | wip-wrip/derive/OldExit: `upTo200` of `wip-w143/derive/Censorship.lean` |
+| `payout_matches_compiled_claim` | wip-wrip/derive/OldExit: `claim_pays` |
+| `compiled_startWindDown_needs_stale_oracle` | wip-wrip/derive/OldExit: `needs_an_old_price` |
+| `compiled_withdraw_needs_owner_signature` | wip-wrip/derive/OldExit: `owner_signs` |
 
 ### `Verify/PromiseCoreFlatExit.lean`
 
@@ -494,24 +494,24 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | old statement | derived in |
 |---|---|
 | `insCancelRequeue_compose` | wip-w272/derive/DeriveRequeue: `requeue` |
-| `insCapGrows` | wip-wmain/derive/OldCapGrows: cap_grows (a request again is a second `Request`, after a `Cancel`; both caps are `worth`) -/ set_option autoImplicit false |
+| `insCapGrows` | wip-wmain/derive/OldCapGrows: cap_grows (a request again is a second `Request`, after a `Cancel`; both caps are `worth`) |
 | `insRequeue_stage` | wip-wsteps/derive/OldRows: from a receipt with no request, `Request.OnlyAndAlwaysIfAllowed` gives the success (each old premise is a clause of `Request.Allowed`) and `Request.IsQueued` what is written. |
-| `ins_cancel_requeue_cap_growth` | wip-w272/derive/DeriveRequeue: `requeue` |
+| `ins_cancel_requeue_cap_growth` | wip-w272/derive/DeriveRequeue: `limit_grows` |
 
 ### `Audit/ExitStepQueueInstances.lean`
 
 | old statement | derived in |
 |---|---|
-| `insCancel_exitStep` | wip-wsteps/derive/OldRows: `Cancel.OnlyAndAlwaysIfAllowed`, `Cancel.RequestIsGone`, `Cancel.NothingElse`. |
-| `insClose_exitStep` | wip-wsteps/derive/OldRows: `CloseReceipt.OnlyAndAlwaysIfAllowed`, `CloseReceipt.ReceiptIsGone`. |
-| `insRequest_exitStep` | wip-wsteps/derive/OldRows: `Request.OnlyAndAlwaysIfAllowed` (success exactly when allowed; the old handler also refused a second request), `Request.IsQueued`, `Request.NothingElse`. |
+| `insCancel_exitStep` | wip-wdead/derive/OldQueueRows: `cancel_does` |
+| `insClose_exitStep` | wip-wdead/derive/OldQueueRows: `close_does` |
+| `insRequest_exitStep` | wip-wdead/derive/OldQueueRows: `request_does` |
 
 ### `Audit/ExitStepReadback.lean`
 
 | old statement | derived in |
 |---|---|
-| `insRequest_receipt_ni` | wip-wsteps/derive/OldRows: `Request.OnlyAndAlwaysIfAllowed` (the owner signed, the receipt is theirs), `Request.IsQueued` (the shares asked for are pending), `Request.NothingElse` (only the receipt changes). |
-| `ins_cancel_effect` | wip-wsteps/derive/OldRows: `Cancel.OnlyAndAlwaysIfAllowed`, `Cancel.RequestIsGone`, `Cancel.NothingElse`. |
+| `insRequest_receipt_ni` | wip-wdead/derive/OldQueueRows: `request_does` |
+| `ins_cancel_effect` | wip-wdead/derive/OldQueueRows: `cancel_does` |
 
 ### `Audit/ExitStepSolvency.lean`
 
@@ -539,7 +539,7 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | `CreateMarketInitAndDexId` | wip-w143/derive/Op2Open: `initAndDexId` |
 | `CreateMarketRejectsBadParams` | wip-wmain/derive/OldSimpleSpecs: createMarket_refused |
 | `InitDexGenesisAndVault` | wip-w143/derive/InitDex: `old_success` |
-| `InitDexRejectsAlreadyInitOrUnsigned` | wip-w143/derive/InitDex: `old_success` |
+| `InitDexRejectsAlreadyInitOrUnsigned` | wip-w143/derive/InitDex: `old_rejects` |
 | `UpdateOracleAuthAndBudget` | wip-w143/derive/Cranks: `budget_old` |
 | `UpdateOracleRejectsUnauthorizedOrSameSlot` | wip-wmain/derive/OldRejectRows: `updateOracle_rejects` |
 
@@ -669,12 +669,12 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | old statement | derived in |
 |---|---|
 | `DelayedExitLive` | wip-w185/DeriveOldWithdraw: weaker: delayed_exit_live; the limit of the request is what `Request.IsQueued` says |
-| `DispatchRejectsUnknownOpcode` | wip-w185/DeriveAudit: Percolator.Insurance.Audit.Program.OnlyListed |
+| `DispatchRejectsUnknownOpcode` | wip-wdead/derive/OldQueueRows: `unknown_refused` |
 | `OwnerOnlyReceiptFrame` | wip-w185/DeriveAudit: any_instruction, receipt_over_history |
 | `ShareLedgerGenesis` | wip-w185/DeriveAudit: weaker: the step of each operation (receipt and pool totals), no statement over a list of receipts |
-| `WithdrawCashOnlyAndBounds` | wip-w185/DeriveAudit: weaker: payouts above 0 only, decision 5: DeriveWithdraw.cash_only_and_bounds; 9 bytes are refused |
+| `WithdrawCashOnlyAndBounds` | wip-w185/DeriveAudit: weaker: payouts above 0 only, decision 5: DeriveOldWithdraw.cash_only_and_bounds; 9 bytes are refused |
 | `WithdrawLive` | wip-w185/DeriveOldWithdraw: weaker: live |
-| `WithdrawRejectsInvalidCall` | wip-w185/DeriveAudit: DeriveWithdraw.rejects_invalid_call |
+| `WithdrawRejectsInvalidCall` | wip-w185/DeriveAudit: DeriveOldWithdraw.rejects_invalid_call |
 
 ### `Insurance/CrossAudit.lean`
 
@@ -689,12 +689,12 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 
 | old statement | derived in |
 |---|---|
-| `AccountCounts` | sentence of the page: `limitBook_complete` (named in wip-wwords/MatcherOldFromNew) |
+| `AccountCounts` | wip-wwords/MatcherOldFromNew: `limitBook_kept` |
 | `Effects` | wip-wwords/MatcherOldFromNew: `limitBook_kept` |
 | `FillWorks` | wip-wwords/MatcherOldFromNew: `limitBook_kept` |
-| `LimitAndSize` | sentence of the page: `limitBook_complete` (named in wip-wwords/MatcherOldFromNew) |
-| `MarketOrderPrice` | sentence of the page: `limitBook_complete` (named in wip-wwords/MatcherOldFromNew) |
-| `NeverBeyondSize` | sentence of the page: `limitBook_complete` (named in wip-wwords/MatcherOldFromNew) |
+| `LimitAndSize` | wip-wwords/MatcherOldFromNew: `limitBook_kept` |
+| `MarketOrderPrice` | wip-wwords/MatcherOldFromNew: `limitBook_kept` |
+| `NeverBeyondSize` | wip-wwords/MatcherOldFromNew: `limitBook_kept` |
 | `OnlyIf` | wip-wwords/MatcherOldFromNew: `limitBook_kept` |
 | `SomeFill` | wip-wwords/MatcherOldFromNew: `limitBook_kept` |
 
