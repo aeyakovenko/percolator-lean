@@ -14,7 +14,7 @@ handlers. They go with that code.
 
 Changed or weaker than before:
 - Refresh: a resolved market may be among the portfolio's markets; the old call refused it. Its record does not change.
-  Accepted by the user, on condition of `refresh_resolved_reached`.
+  Accepted by the user, on condition of `refresh_resolved`.
 - Clear and claim take no dex account. The market and the portfolio name the same dex.
 - The counter `cumBadDebtPaid` is gone from the market record, with the equation about it in `BufRel.live`. Decided
   by the user: it is no longer stored.
@@ -29,9 +29,9 @@ Changed or weaker than before:
 
 `refresh_resolved` is about the skipped market. It is not an old promise. It uses the program's proofs too
 (`PortfolioThen.refresh_table`), because no sentence of the page speaks of `entryK` and the margins of a flat position.
-That a flat position has nothing locked, which it assumes, holds on every chain that Core has reached
-(`flat_unlocked`: every DEX there is sane, after whatever operations), so `refresh_resolved_reached` assumes nothing of
-the kind. There the dex that a market or portfolio names is a real one (`clear_dex`, `claim_dex`).
+That my free money does not change rests on a flat position having nothing locked. That is part of `Sane`, which every
+chain that Core has reached has (`flat_unlocked`). `clear_auth` and `claim_auth` also give that the dex which a market
+or portfolio names is a real one, on such a chain.
 
 The sentences taken as hypotheses are proved in `Percolator/Core/Proofs` (`PortfolioRan`, `PortfolioMoney`,
 `PortfolioThen`, `PortfolioSane`, `ClearPositionSane`, `ClearPositionFacts`, `Claim`, `ResolveStep`, `RowTables`).
@@ -151,7 +151,8 @@ theorem market_stays (stays : Never.AMarketStaysUntilItHasEnded) {dep : Deployme
 theorem flat_unlocked {dep : Deployment} {c : Chain} (reached : Reached Percolator.Core.program dep c)
     {dex k : Pubkey} (is : PortfolioOf c dep.progId dex k) : FlatUnlocked (c.acctOrEmpty k).data :=
   fun j small side =>
-    let sane := (Percolator.Core.Proofs.Never.reached_sane Percolator.Core.Proofs.Never.opsStep reached).2 dex
+    let real := Percolator.Core.Proofs.Never.everyRecordNamesARealDex dep dex k c reached (.inr is)
+    let sane := (Percolator.Core.Proofs.Never.staysSane dep c dex reached real).1
     ((sane.2.1 k is).1.2.2.2 j small (.inr side)).1
 
 /-! ### Op 10: refresh (`refreshLeg_both`, `refreshLeg_auth_spec`) -/
@@ -275,7 +276,7 @@ theorem refresh_auth : DexOf r.c r.pid r.dex.key ∧ PortfolioOf r.c r.pid r.dex
 
 /-- What a refresh does with a resolved market: nothing. The market's record stays. The position stays, only the
 margins recorded for it are zero afterwards. And it gives nothing to my free money, owes nothing and takes nothing. -/
-theorem refresh_resolved (unlocked : FlatUnlocked (r.c.acctOrEmpty r.portfolio.key).data) {l : Rec.Leg}
+theorem refresh_resolved {l : Rec.Leg}
     (mine : l ∈ r.mine) (resolved : (r.m l).status = STATUS_RESOLVED) :
     marketAt r.after l.market = r.m l ∧
     (∃ l' ∈ r.mine', l' = { l with cachedMm := 0, cachedIm := 0 }) ∧
@@ -287,7 +288,7 @@ theorem refresh_resolved (unlocked : FlatUnlocked (r.c.acctOrEmpty r.portfolio.k
   have positive : 0 < l.posPnl := facts.2.2.1.resolve_left (not_not_intro flat)
   have locked : l.lockedMm = 0 := by
     obtain ⟨j, small, rfl⟩ := List.mem_map.mp (List.mem_filter.mp mine).1
-    exact unlocked j (List.mem_range.mp small) flat
+    exact ((h.2.2.1 _ portfolio).1.2.2.2 j (List.mem_range.mp small) (.inr flat)).1
   have zero : r.result l = 0 := by simp only [PortfolioText.Call.result, resultOf, flat, ↓reduceIte]
   have paid : r.paid l = 0 := by
     have no : ¬ (r.m l).status = STATUS_ACTIVE := by
@@ -338,16 +339,6 @@ theorem refresh_resolved (unlocked : FlatUnlocked (r.c.acctOrEmpty r.portfolio.k
   have margin : l'.cachedMm = 0 := UInt64.toNat_inj.mp (is.mm.trans need)
   have opening : l'.cachedIm = 0 := UInt64.toNat_inj.mp (is.im.trans openNeed)
   rw [is.same, index, unpaid, lock, margin, opening]
-
-/-- `refresh_resolved` on a chain that Core has reached: nothing is assumed about the portfolio. -/
-theorem refresh_resolved_reached {dep : Deployment} (reached : Reached Percolator.Core.program dep r.c)
-    (here : r.pid = dep.progId) {l : Rec.Leg} (mine : l ∈ r.mine) (resolved : (r.m l).status = STATUS_RESOLVED) :
-    marketAt r.after l.market = r.m l ∧
-    (∃ l' ∈ r.mine', l' = { l with cachedMm := 0, cachedIm := 0 }) ∧
-    r.left l - r.kept l + r.paid l = 0 ∧ r.debt l = 0 ∧ r.lacks l = 0 := by
-  have portfolio := (P.whole r (.inl rfl) h).2.1
-  rw [here] at portfolio
-  exact refresh_resolved P r h (flat_unlocked reached portfolio) mine resolved
 
 theorem refresh_frame : Frame r.c r.after (r.portfolio.key :: r.markets.map (·.key)) ∧
     Sane r.after r.pid r.dex.key := by
@@ -571,7 +562,6 @@ end Claim
 #print axioms refresh_auth
 #print axioms refresh_resolved
 #print axioms flat_unlocked
-#print axioms refresh_resolved_reached
 #print axioms clear_both
 #print axioms clear_auth
 #print axioms claim_both
