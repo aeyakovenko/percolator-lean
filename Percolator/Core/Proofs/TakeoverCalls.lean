@@ -4,6 +4,7 @@ import Percolator.Core.Proofs.TakeoverAllowed
 import Percolator.Core.Proofs.TakeoverKept
 import Percolator.Core.Proofs.TakeoverSigned
 import Percolator.Core.Proofs.TakeoverTable
+import Percolator.Core.Proofs.TakeoverTaker
 import Percolator.Core.Proofs.Program
 
 /-!
@@ -409,8 +410,12 @@ theorem piecesCostNoMore : PiecesCostNoMore := by
   dsimp only
   rw [a, b]
   exact e
-theorem onlyThisPositionMoves : OnlyThisPositionMoves :=
-  fun r h => TakeoverDone.onlyThisPositionMoves (does r h).done h.2
+theorem onlyThisPositionMoves : OnlyThisPositionMoves := fun r h => by
+  obtain ⟨side, units, most, least, loser, taker, others⟩ := TakeoverDone.onlyThisPositionMoves (does r h).done h.2
+  have settled := TakeoverDone.settled_after (does r h).done h.2
+  exact ⟨side, units, most, least, loser, taker, others, settled _ List.mem_cons_self,
+    settled _ (List.mem_cons_of_mem _ List.mem_cons_self)⟩
+
 theorem takerCanCarryIt : TakerCanCarryIt := by
   intro r h
   have e := TakeoverDone.takerCanCarryIt (does r h).done h.2
