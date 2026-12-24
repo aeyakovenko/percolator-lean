@@ -3,6 +3,7 @@ import LeanSVM.Verify.CheckedDispatch
 import Percolator.Core.Program
 import Percolator.Core.Proofs.ApartRows
 import Percolator.Core.Proofs.BufferRows
+import Percolator.Core.Proofs.CoveredByGains
 import Percolator.Core.Proofs.CoveredRows
 import Percolator.Core.Proofs.CrossMarginFull
 import Percolator.Core.Proofs.DeadSideEnds
@@ -73,6 +74,7 @@ structure HistorySentences : Prop where
   staysSane : Audit.Headline.StaysSane
   keepsSane : Audit.Headline.KeepsSane
   nobodyTakesWhatIsCovered : Audit.Headline.NobodyTakesWhatIsCovered
+  coveredByGains : Audit.Headline.CoveredByGains
   everyGainBecomesCash : Audit.Headline.EveryGainBecomesCash
   marketOpensAgain : Audit.Exit.MarketOpensAgain
   everybodyCanLeave : Audit.Exit.EverybodyCanLeave
@@ -101,6 +103,7 @@ theorem historySentences : HistorySentences :=
     staysSane := Proofs.Never.staysSane,
     keepsSane := Proofs.EveryDex.keepsSane,
     nobodyTakesWhatIsCovered := Proofs.Covered.nobodyTakesWhatIsCovered,
+    coveredByGains := Proofs.CoveredByGains.coveredByGains,
     everyGainBecomesCash := Proofs.CrossMarginFull.everyGainBecomesCash,
     marketOpensAgain := Proofs.DeadSideEnds.marketOpensAgain,
     everybodyCanLeave := Proofs.EverybodyOut.everybodyCanLeave,

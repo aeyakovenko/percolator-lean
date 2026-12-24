@@ -87,7 +87,7 @@ open Percolator.Core.Audit.PortfolioText Percolator.Core.Proofs.PortfolioSane
 open Percolator.Core.Audit.PortfolioText.Call (sum)
 
 /-- One summand is not among those that a filter which drops it keeps. -/
-private theorem with_one {α : Type} (f : α → Nat) (p : α → Bool) {x : α} (out : p x = false) :
+theorem with_one {α : Type} (f : α → Nat) (p : α → Bool) {x : α} (out : p x = false) :
     ∀ {L : List α}, x ∈ L → f x + ((L.filter p).map f).sum ≤ (L.map f).sum
   | a :: L, m => by
     have below : ∀ M : List α, ((M.filter p).map f).sum ≤ (M.map f).sum := fun M => by

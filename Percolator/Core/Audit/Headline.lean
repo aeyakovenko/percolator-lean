@@ -14,9 +14,11 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
 1. CAPITAL, cross margin. Paid money (free money and all locks) is shared by all my positions.
    a) Book every result at the current prices. If my paid money then covers all my maintenance margins, nobody takes
       over or closes a position of mine, whatever each single market did.
-   b) Unpaid gains count too: if my paid money and my unpaid gains in active markets with a young price cover all
-      margins, a position can be taken over only while my free money, its lock and its own unpaid gain cover less
-      than three fifths of its margin. (Proved in part, see **1b** below.)
+   b) Unpaid gains count too. Take my paid money and add the result of every position at the current prices: a loss
+      always, a gain only in an active market with a young price. While that covers all my maintenance margins, a
+      call that I did not sign can take or close a live position of mine only if the position's own money is below
+      three fifths of its margin. Its own money: my free money after my other losses, its lock and its own result
+      (`CoveredByGains`).
    c) A new position asks for the initial margins, nothing more: my money and my credit must cover them.
    d) If every position is in an active market and every trader's paid money covers that trader's losses, anybody
       can turn every gain into cash, over all markets together (`EveryGainBecomesCash`).
@@ -43,7 +45,7 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
    paid in and no winner has got yet, less what repaid the loan. Insurance that was not lent is not shared out.
 
 A PORTFOLIO WITH A MATCHER: only its own matcher can trade for it without its owner's signature, in Op 23. In every
-other call 1a and 2a hold for it too (`CallWithout`). 2b and 4 hold for every portfolio.
+other call 1a, 1b and 2a hold for it too (`CallWithout`). 2b and 4 hold for every portfolio.
 What Op 23 can cost a user of the PropAMM: `Matchers/Audit/PropAmmWithCore`.
 NOT OURS: whether settings, fees and capital are enough for a real asset, including a price that runs away faster than
 `maxMoveBps` lets the market follow.
@@ -164,9 +166,7 @@ def NobodyTakesWhatIsCovered : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (
   ∀ l ∈ sided c p, (marketAt c l.market).status = STATUS_ACTIVE → contracts l (marketAt c l.market) ≠ 0 →
     ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
 
-/-! **1a** is proved (`nobodyTakesWhatIsCovered` in `Proofs/CoveredRows.lean`). **1b** is proved
-so far about the accounts of an up to date portfolio and the takeover's rule (`covered_by_gains_up_to_date` in
-`Proofs/CrossMargin.lean`).
+/-! **1a** is proved (`nobodyTakesWhatIsCovered` in `Proofs/CoveredRows.lean`). **1b** is at the end of this page.
 
 **1c.** What a trade asks of a trader over all markets, unpaid gains included as credit, is the sentence
 `MoreNeedsAll` of the trade page (`Audit/Trade.lean`). -/
@@ -345,5 +345,30 @@ def AllUpToDateOwesNoGain : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c : C
   (∀ p, PortfolioOf c dep.progId dex p → UpToDate c p) →
   ∀ p, PortfolioOf c dep.progId dex p → ∀ l ∈ positions c p,
     (marketAt c l.market).status = STATUS_ACTIVE → l.posPnl = 0
+
+open Classical in
+/-- What the positions of `p` add to the money or take from it, with every result booked at the current prices. A gain
+counts only in an active market with a young price, a loss always. -/
+noncomputable def resultsThatCount (c : Chain) (p : Pubkey) : Int := ((positions c p).map fun l =>
+  if booked c l < 0 ∨ ((marketAt c l.market).status = STATUS_ACTIVE ∧ Young c (marketAt c l.market))
+  then booked c l else 0).sum
+
+/-- What pays for the position `l` of `p`: its lock, its own result, and the free money that the losses of the other
+positions leave. Negative if that is not enough for its loss. -/
+def ownMoney (c : Chain) (p : Pubkey) (l : Rec.Leg) : Int :=
+  (portfolioAt c p).capital.toNat - (((positions c p).map (shortBy c)).sum - shortBy c l : Nat) + l.lockedMm.toNat +
+    booked c l
+
+/-- **1b.** A call without me succeeds, and my paid money with the results that count covers all my maintenance
+    margins. Then each position of mine that holds contracts in an active market is still there
+    afterwards, or what paid for it before the call was less than three fifths of its margin. Proved: `coveredByGains`
+    in `Proofs/CoveredByGains.lean`;
+    example: `premises` in `Proofs/CoveredByGains.lean`; there paid money alone covers the margins. -/
+def CoveredByGains : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
+  CallWithout dep dex p c metas sg c' → PortfolioOf c dep.progId dex p →
+  (marginNow c p : Int) ≤ money c p + resultsThatCount c p →
+  ∀ l ∈ sided c p, (marketAt c l.market).status = STATUS_ACTIVE → contracts l (marketAt c l.market) ≠ 0 →
+    (∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis) ∨
+    ownMoney c p l * 5 < mm l (marketAt c l.market) * 3
 
 end Percolator.Core.Audit.Headline
