@@ -14,7 +14,8 @@ call of the program, `Allowed` what the program checks of it, and `Promises` eve
 never opens anything** (`Asked`).
 
 The sentences here are about one successful call, a `Deal`: the chain before, the chain after, the two portfolios and
-what they traded. It speaks of a DEX in which what is always true holds (`Sane`), and it is true again afterwards (11).
+what they traded. They assume a sane DEX (`Sane`). It stays sane, and its vault holds what it
+owes: `Headline` 0 and 0b.
 
 Accounts and data: both operations are passed the markets in ascending order of their numbers, up to 16, among them
 every market in which either portfolio holds a position. The data is the operation's number, then 18 bytes for each
@@ -167,14 +168,7 @@ def PremiumMoves (d : Deal) : Prop := ∀ f ∈ d.fills,
   let part := min (moved * 1000000 / max m'.oiLong.toNat m'.oiShort.toNat) 250000
   (m'.premiumEwma.toNat : Int) = if m.tradeFeeBps = 0 then old else old + ((own - old) * part).tdiv 1000000
 
-/-- 9. **The money is there.** A trade never lowers the balance of a token account, this DEX's vault or any other. Where
-the balance is as before, what the DEX owes stays covered, because the two portfolios and the traded markets record
-together what they recorded before, and nothing else that the program records changes. -/
-def MoneyIsThere (d : Deal) : Prop := ∀ dex vault, tokens d.before vault ≤ tokens d.after vault ∧
-  (tokens d.after vault = tokens d.before vault →
-    MoneyBooked d.pid dex vault (d.a :: d.b :: d.fills.map (·.market)) d.before d.after)
-
-/-- 9b. **Each market pays only its own winners.** In each traded market by itself, pool and insurance together get what
+/-- 9. **Each market pays only its own winners.** In each traded market by itself, pool and insurance together get what
 the two traders lost in it and pay the part of their gains in it that is paid now; nothing goes to or comes from another
 market. The price difference is between the two traders and the fees go to the reward account, so neither is in it. -/
 def MarketMoney (d : Deal) : Prop := ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after
@@ -198,12 +192,11 @@ def OthersKeepTheirs (d : Deal) : Prop := ∀ ps : List Pubkey, ps.Nodup →
     worth (f.m d.after) ≤ worth (f.m d.before) + 2
 
 /-- 11. **Nothing else changes.** Only the two portfolios, the traded markets and, in Op 23, the matcher's account
-(`written`). In a portfolio only money, margins and the positions in traded markets; in a market no price, rule, key,
-status or buffer. Insurance is only lent, up to the market's limit. The market's counts follow the two traders'
-positions exactly. What these sentences assume (`Sane`) is true again. -/
+(`written`), which is no token account (13): a trade moves no tokens. In a portfolio only money, margins and the
+positions in traded markets; in a market no price, rule, key, status or buffer. Insurance is only lent, up to the
+market's limit. The market's counts follow the two traders' positions exactly. -/
 def NothingElseChanges (d : Deal) (written : List Pubkey) : Prop :=
   (∀ k, k ∉ d.a :: d.b :: written ++ d.fills.map (·.market) → d.after.acctOrEmpty k = d.before.acctOrEmpty k) ∧
-  Sane d.after d.pid d.dex ∧
   (∀ p ∈ [d.a, d.b], OnlySums (portfolioAt d.before p) (portfolioAt d.after p) ∧
     ∀ l, l.market ∉ d.fills.map (·.market) → (l ∈ positions d.before p ↔ l ∈ positions d.after p)) ∧
   ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after
@@ -232,7 +225,7 @@ def TradesNothing (d : Deal) : Prop := d.fills = [] → ∀ p ∈ [d.a, d.b],
 that it may write. -/
 def Sentences (d : Deal) (written : List Pubkey) : Prop :=
   OnlyWhatFits d ∧ PositionsMove d ∧ ExactCost d ∧ MoreNeedsAll d ∧ NoHiddenLoss d ∧ BothGainsOrNone d ∧
-  OpenInterest d ∧ PremiumMoves d ∧ MoneyIsThere d ∧ MarketMoney d ∧ OthersKeepTheirs d ∧
+  OpenInterest d ∧ PremiumMoves d ∧ MarketMoney d ∧ OthersKeepTheirs d ∧
   NothingElseChanges d written ∧ AccountsStay d ∧ TradesNothing d
 
 /-! ### The credit that opening may count -/

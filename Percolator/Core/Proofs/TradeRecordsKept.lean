@@ -1,7 +1,7 @@
 import Percolator.Core.Proofs.TradeSentence11
 
 /-!
-# Sentence 9 of the trade, from `Done`: the money is there
+# What the two portfolios and the traded markets record together stays the same, from `Done`
 -/
 set_option autoImplicit false
 
@@ -300,91 +300,5 @@ theorem records_kept {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
   simp only [List.map_cons, List.sum_cons, List.map_map, Function.comp_def]
   rw [owed _ _ isA, owed _ _ isB, owed _ _ done.records.1, owed _ _ done.records.2]
   omega
-
-/-- 9. **The money is there.** -/
-theorem moneyIsThere {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
-    (notToken : NotATokenProgram d.pid) :
-    ∀ dex vault, tokens d.before vault ≤ tokens d.after vault ∧
-      (tokens d.after vault = tokens d.before vault →
-        MoneyBooked d.pid dex vault (d.a :: d.b :: d.fills.map (·.market)) d.before d.after) := by
-  intro dex vault
-  have matched : ∀ k ∈ matcher, tokens d.before k ≤ tokens d.after k := fun k hk => by
-    have zero : tokens d.before k = 0 := by
-      have p := done.plain k hk
-      unfold tokens
-      dsimp only
-      exact ite_eq_right (fun h => h.elim p.1 p.2)
-    rw [zero]
-    exact Nat.zero_le _
-  have none (c : Chain) (k : Pubkey) (own_ : (c.acctOrEmpty k).owner = d.pid) : tokens c k = 0 := by
-    unfold tokens
-    dsimp only
-    rw [ite_eq_right]
-    rw [own_]
-    exact fun h => h.elim notToken.1 notToken.2
-  have record (k : Pubkey) (is : MarketOf d.before d.pid d.dex k ∨ PortfolioOf d.before d.pid d.dex k) :
-      tokens d.before k = 0 := none _ _ (is.elim (·.1) (·.1))
-  have traded : ∀ k ∈ d.fills.map (·.market), MarketOf d.before d.pid d.dex k := fun k hk => by
-    obtain ⟨f, mem, rfl⟩ := List.mem_map.mp hk
-    exact (done.markets f mem).1
-  refine ⟨?_, fun same => ?_⟩
-  · by_cases a : vault = d.a ∨ vault = d.b
-    · rw [record vault (.inr (by rcases a with rfl | rfl; exact done.records.1; exact done.records.2))]
-      exact Nat.zero_le _
-    by_cases m : vault ∈ d.fills.map (·.market)
-    · rw [record vault (.inl (traded _ m))]
-      exact Nat.zero_le _
-    by_cases other : vault ∈ matcher
-    · exact matched _ other
-    obtain ⟨_, _, rs, pa, pb, -, -, -, written⟩ := done.calculation
-    have keep : d.after.acctOrEmpty vault = d.before.acctOrEmpty vault := by
-      refine written.only _ fun h => ?_
-      rcases List.mem_append.mp h with h | h
-      · rcases List.mem_cons.mp h with h | h
-        · exact a (.inl h)
-        rcases List.mem_cons.mp h with h | h
-        · exact a (.inr h)
-        exact other h
-      · exact m h
-    unfold tokens
-    rw [keep]
-    exact Nat.le_refl _
-  · have mine : owedByAll d.after d.pid dex (d.a :: d.b :: d.fills.map (·.market)) =
-        owedByAll d.before d.pid dex (d.a :: d.b :: d.fills.map (·.market)) := by
-      by_cases is : dex = d.dex
-      · rw [is]
-        exact records_kept done sane
-      have zero (c : Chain) (k : Pubkey) (rec_ : MarketOf c d.pid d.dex k ∨ PortfolioOf c d.pid d.dex k) :
-          owedBy c d.pid dex k = 0 := by
-        have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
-        have noM : ¬ MarketOf c d.pid dex k := fun h => rec_.elim
-          (fun m => is (h.2.2.2.symm.trans m.2.2.2)) (fun p => sizes (p.2.1.symm.trans h.2.1))
-        have noP : ¬ PortfolioOf c d.pid dex k := fun h => rec_.elim
-          (fun m => sizes (h.2.1.symm.trans m.2.1)) (fun p => is (h.2.2.2.symm.trans p.2.2.2))
-        unfold owedBy
-        dsimp only
-        rw [ite_eq_right noM, ite_eq_right noP]
-      refine congrArg List.sum (List.map_congr_left fun k hk => ?_)
-      have rec_ : MarketOf d.before d.pid d.dex k ∨ PortfolioOf d.before d.pid d.dex k := by
-        rcases List.mem_cons.mp hk with rfl | hk
-        · exact .inr done.records.1
-        rcases List.mem_cons.mp hk with rfl | hk
-        · exact .inr done.records.2
-        exact .inl (traded k hk)
-      rw [zero _ _ rec_, zero _ _ (rec_.imp (kinds_after done k).1.mpr (kinds_after done k).2.1.mpr)]
-    refine ⟨by rw [mine, same], fun k out => ?_⟩
-    have a : k ≠ d.a := fun h => out (h ▸ List.mem_cons_self)
-    have b : k ≠ d.b := fun h => out (h ▸ List.mem_cons_of_mem _ List.mem_cons_self)
-    have m : k ∉ d.fills.map (·.market) := fun h => out (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ h))
-    rcases stranger_of done a b m with keep | ⟨o1, o2⟩
-    · simp only [owedBy, MarketOf, PortfolioOf, marketAt, portfolioAt, keep]
-      rfl
-    · have zero (c : Chain) (o : ¬ MarketOf c d.pid dex k ∧ ¬ PortfolioOf c d.pid dex k) :
-          owedBy c d.pid dex k = 0 := by
-        unfold owedBy
-        dsimp only
-        rw [ite_eq_right o.1,
-          ite_eq_right o.2]
-      rw [zero _ (o2 dex), zero _ ⟨fun h => o1 h.1, fun h => o1 h.1⟩]
 
 end Percolator.Core.Proofs.TradeDone

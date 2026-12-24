@@ -1,8 +1,17 @@
 import Percolator.Core.Audit.Accounts
 
 /-! # Every balanced instruction keeps the vault backed, and what single accounts record -/
-namespace Percolator.Core.Proofs.Booked
+namespace Percolator.Core.Proofs
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core.Audit
+
+/-- **What one instruction books in its own accounts `mine`.** From `c` to `c'`, what they record changes by exactly the
+    tokens that moved in or out of the vault, and what any other account records stays. A trade or a refresh moves no
+    tokens, so there the sum stays. -/
+def MoneyBooked (pid dex vault : Pubkey) (mine : List Pubkey) (c c' : Chain) : Prop :=
+  owedByAll c' pid dex mine + tokens c vault = owedByAll c pid dex mine + tokens c' vault ∧
+  ∀ k ∉ mine, owedBy c' pid dex k = owedBy c pid dex k
+
+namespace Booked
 
 variable {c c' : Chain} {pid dex vault k : Pubkey}
 
@@ -79,4 +88,5 @@ theorem balanced_keeps {mine : List Pubkey} (hn : mine.Nodup) (h : MoneyBooked p
   rw [rest] at cut
   omega
 
-end Percolator.Core.Proofs.Booked
+end Booked
+end Percolator.Core.Proofs

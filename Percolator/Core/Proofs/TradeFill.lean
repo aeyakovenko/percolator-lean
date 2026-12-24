@@ -5,7 +5,7 @@ import Percolator.Core.Proofs.TradeSides
 
 /-! # What a whole fill does, proved for every fill that is accepted
 
-This joins the parts, and it is the arithmetic of the trade sentences 6, 7, 9b, 10 and 11, for one market. What all
+This joins the parts, and it is the arithmetic of the trade sentences 6, 7, 9, 10 and 11, for one market. What all
 fills of a trade mean for a trader's money is in `TradePurse`. -/
 namespace Percolator.Core.Impl.TradeFill
 open LeanSVM.Verify.Query Percolator
@@ -74,7 +74,7 @@ structure Placed (t : Terms) (b : Book) (lock money unpaid long short : UInt64) 
   unpaid : x.unpaid = unpaid
   mm : x.mm.toNat = marginNat t.toTerms (sideOf b long short) (long + short) t.mmBps
   im : x.im.toNat = marginNat t.toTerms (sideOf b long short) (long + short) t.imBps
-  /-- As much of the lock stays as the margin needs (9b). -/
+  /-- As much of the lock stays as the margin needs (9). -/
   lock : x.lock.toNat = min (min lock.toNat money.toNat) x.mm.toNat
   /-- All money that is not locked here is free. -/
   freed : freed.toNat + x.lock.toNat = money.toNat

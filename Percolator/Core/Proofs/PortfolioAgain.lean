@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.Booked
 import Percolator.Core.Proofs.PortfolioTotals
 
 /-! # Refresh and Op 12: a second refresh, and what up to date means -/

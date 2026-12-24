@@ -579,7 +579,7 @@ theorem only_reduce {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a'
     rw [pb.units.2, none, flat]
     rfl
 
-/-! ### Settled, gains both or none, and the money is there (5, 6, 9) -/
+/-! ### Settled, gains both or none, and each market pays only its own winners (5, 6, 9) -/
 
 /-- One booking: what is owed beyond the cash is the debt, and the market's money grows by what the trader's cash
     shrinks, and by the debt, which the trader pays from free money. -/

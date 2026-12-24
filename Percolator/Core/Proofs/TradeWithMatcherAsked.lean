@@ -344,7 +344,7 @@ theorem data_is (t : Call) (sane : Sane t.c t.pid t.dex.key) (count : 7 ≤ t.me
   rfl
 
 theorem askedOnce : TradeOp23.AskedOnce := by
-  intro t ⟨ok, sane, _⟩
+  intro t ⟨ok, sane⟩
   obtain ⟨count, b, c₂, out, before, -, ⟨made, calls, is⟩, -⟩ := ran t ok
   refine ⟨made, calls, ?_⟩
   rw [data_is t sane count before] at is

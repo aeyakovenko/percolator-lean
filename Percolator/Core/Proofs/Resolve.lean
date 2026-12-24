@@ -1,5 +1,6 @@
 import LeanSVM.Verify.HandlerMeets
 import Percolator.Core.Audit.Resolve
+import Percolator.Core.Proofs.Booked
 import Percolator.Core.Proofs.Records
 import Percolator.Core.Proofs.Program
 
@@ -11,6 +12,7 @@ Proofs of `Percolator.Core.Audit.Resolve`: Ops 16 and 17.
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.Resolve
+open Percolator.Core.Proofs (MoneyBooked)
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CheckedDispatch
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Impl

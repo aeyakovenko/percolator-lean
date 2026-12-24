@@ -20,6 +20,7 @@ Proofs of `Percolator.Core.Audit.PayIn`: Ops 6, 8 and 24.
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.PayIn
+open Percolator.Core.Proofs (MoneyBooked)
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CheckedDispatch
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslArith
 open LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract

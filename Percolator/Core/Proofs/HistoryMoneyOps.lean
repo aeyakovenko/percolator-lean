@@ -9,7 +9,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.HistoryMoneyOps
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core LeanSVM.Verify.CheckedDispatch
-open Percolator.Core.Audit (MarketOf PortfolioOf DexOf MoneyBooked owedBy owedByAll tokens)
+open Percolator.Core.Audit (MarketOf PortfolioOf DexOf owedBy owedByAll tokens)
 open Percolator.Core.Audit.Never Percolator.Core.Audit.Cranks Percolator.Core.Audit.OwnerOps
 open Percolator.Core.Audit.Resolve
 open Percolator.Core.Proofs.Never Percolator.Core.Proofs.Booked

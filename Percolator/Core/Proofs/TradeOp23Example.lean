@@ -99,7 +99,7 @@ theorem sane : Sane chain (key 1) (key 10) := by
     refine held k (List.mem_cons.mpr ?_)
     exact hk.imp (·.1) fun is => List.mem_append.mpr (is.imp isMarket isPortfolio)
 
-theorem happened : trade.Happened := ⟨ok, sane, by unfold NotATokenProgram; decide +kernel⟩
+theorem happened : trade.Happened := ⟨ok, sane⟩
 
 /-! ### The chain after -/
 

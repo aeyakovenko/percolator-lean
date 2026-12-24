@@ -1,10 +1,9 @@
-import Percolator.Core.Proofs.TradeSentence9
+import Percolator.Core.Proofs.TradeRecordsKept
 
 /-!
 # What a trade books, for the sentences over histories
 
-A trade moves no money: for every DEX, its records keep their sum and the vault is the account it was. So the vaults
-that covered the records cover them still.
+For every DEX, the records that a trade changes keep their sum, and no other record changes.
 -/
 set_option autoImplicit false
 
@@ -27,32 +26,6 @@ theorem changed_nodup {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
   unfold changed
   rw [List.nodup_cons, List.nodup_cons, List.mem_cons]
   exact ⟨fun h => h.elim done.two (notMarket _ done.records.1), notMarket _ done.records.2, done.apart⟩
-
-/-- A trade writes no token account. `plain`: the matcher's accounts belong to no token program. -/
-theorem token_account_kept {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
-    (notToken : NotATokenProgram d.pid)
-    (plain : ∀ k ∈ matcher, (d.before.acctOrEmpty k).owner ≠ splTokenProgId ∧
-      (d.before.acctOrEmpty k).owner ≠ splToken2022ProgId)
-    {v : Pubkey} (token : (d.before.acctOrEmpty v).owner = splTokenProgId ∨
-      (d.before.acctOrEmpty v).owner = splToken2022ProgId) : d.after.acctOrEmpty v = d.before.acctOrEmpty v := by
-  have ours : (d.before.acctOrEmpty v).owner ≠ d.pid := fun e => by
-    rw [e] at token
-    exact token.elim notToken.1 notToken.2
-  have a : v ≠ d.a := fun e => ours (e ▸ done.records.1.1)
-  have b : v ≠ d.b := fun e => ours (e ▸ done.records.2.1)
-  have m : v ∉ d.fills.map (·.market) := fun h => by
-    obtain ⟨f, mem, e⟩ := List.mem_map.mp h
-    exact ours (e ▸ (done.markets f mem).1.1)
-  have other : v ∉ matcher := fun h => token.elim (plain v h).1 (plain v h).2
-  obtain ⟨_, _, rs, pa, pb, -, -, -, written⟩ := done.calculation
-  refine written.only v fun h => ?_
-  rcases List.mem_append.mp h with h | h
-  · rcases List.mem_cons.mp h with h | h
-    · exact a h
-    rcases List.mem_cons.mp h with h | h
-    · exact b h
-    exact other h
-  · exact m h
 
 /-- For every DEX `dex`, the records of the changed accounts keep their sum, and no other account's record changes. -/
 theorem records_booked {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
@@ -95,20 +68,5 @@ theorem records_booked {d : Deal} {matcher : List Pubkey} (done : Done d matcher
         rw [ite_eq_right o.1,
           ite_eq_right o.2]
       rw [zero _ (o2 dex), zero _ ⟨fun h => o1 h.1, fun h => o1 h.1⟩]
-
-/-- **A trade books nothing**: what `MoneyStep` over histories asks of one call, for every DEX and every vault that is
-    a token account. -/
-theorem booked {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
-    (notToken : NotATokenProgram d.pid)
-    (plain : ∀ k ∈ matcher, (d.before.acctOrEmpty k).owner ≠ splTokenProgId ∧
-      (d.before.acctOrEmpty k).owner ≠ splToken2022ProgId)
-    (dex : Pubkey) {vault : Pubkey} (token : (d.before.acctOrEmpty vault).owner = splTokenProgId ∨
-      (d.before.acctOrEmpty vault).owner = splToken2022ProgId) :
-    (changed d).Nodup ∧ MoneyBooked d.pid dex vault (changed d) d.before d.after ∧
-      d.after.acctOrEmpty vault = d.before.acctOrEmpty vault := by
-  have keep := token_account_kept done notToken plain token
-  have money := records_booked done sane dex
-  have same : tokens d.after vault = tokens d.before vault := by unfold tokens; rw [keep]
-  exact ⟨changed_nodup done, ⟨by rw [money.1, same], money.2⟩, keep⟩
 
 end Percolator.Core.Proofs.TradeDone

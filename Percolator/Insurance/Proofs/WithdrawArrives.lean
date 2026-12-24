@@ -16,7 +16,7 @@ namespace Percolator.Insurance.Proofs.WithdrawArrives
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslBoundCpiExt
 open LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Audit
-open Percolator.Core.Audit (marketAt MarketOf VaultCovers MoneyBooked owedBy owedByAll tokens)
+open Percolator.Core.Audit (marketAt MarketOf VaultCovers owedBy owedByAll tokens)
 open Percolator.Core.Audit.PotPayout (Pot)
 open WithdrawAllowed WithdrawPromises
 

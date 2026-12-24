@@ -39,7 +39,7 @@ def fills : List Fill := (traded t.keys t.ix).map fun o =>
 /-- The successful call as one trade. -/
 def deal : Deal := ⟨t.c, t.after, t.pid, t.dex.key, t.buyer.key, t.seller.key, t.fills⟩
 
-def Happened : Prop := t.ok ∧ Sane t.c t.pid t.dex.key ∧ NotATokenProgram t.pid
+def Happened : Prop := t.ok ∧ Sane t.c t.pid t.dex.key
 
 /-- The accounts and the data: real accounts of one DEX, two different portfolios, each with its owner, the two owners
 two different keys, both signing. Every passed market has to be writable only because the framework asks it: traded

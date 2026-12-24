@@ -20,6 +20,7 @@ Proofs of `Percolator.Core.Audit.PotPayout`: Ops 9, 25 and 21.
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.PotPayout
+open Percolator.Core.Proofs (MoneyBooked)
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CheckedDispatch
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslArith
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Impl.PotPayout

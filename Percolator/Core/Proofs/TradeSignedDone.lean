@@ -1451,13 +1451,13 @@ theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
 /-- **What every accepted call did** (`Audit/TradeOp11.WhatItDoes`). -/
 theorem whatItDoes (t : Call) (h : t.Happened) :
     Sentences t.deal [] ∧ Signed t.deal (.ours t.metas t.sg t.ix t.calls) := by
-  obtain ⟨done_, signed, -⟩ := done t h.1 h.2.1
-  exact ⟨TradePage.sentences done_ h.2.1 h.2.2, signed⟩
+  obtain ⟨done_, signed, -⟩ := done t h.1 h.2
+  exact ⟨TradePage.sentences done_ h.2, signed⟩
 
 /-- **Every accepted call was allowed** (`Audit/TradeOp11.OnlyIf`). -/
 theorem onlyIf (t : Call) (h : t.Happened) : t.Allowed := by
-  obtain ⟨done_, -, accounts, places, -⟩ := done t h.1 h.2.1
-  have s := TradePage.sentences done_ h.2.1 h.2.2
+  obtain ⟨done_, -, accounts, places, -⟩ := done t h.1 h.2
+  have s := TradePage.sentences done_ h.2
   have fits : OnlyWhatFits t.deal := s.1
   have more : MoreNeedsAll t.deal := s.2.2.2.1
   have hidden : NoHiddenLoss t.deal := s.2.2.2.2.1

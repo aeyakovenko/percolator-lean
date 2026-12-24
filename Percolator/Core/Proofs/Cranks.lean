@@ -10,6 +10,7 @@ import Percolator.Core.Proofs.Program
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.Cranks
+open Percolator.Core.Proofs (MoneyBooked)
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CheckedDispatch
 open LeanSVM.Verify.HandlerContract Percolator.Core.Proofs Percolator.Core.Proofs.SaneStep
 open LeanSVM.Verify.VerifiedHandler

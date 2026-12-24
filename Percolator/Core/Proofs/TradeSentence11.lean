@@ -966,7 +966,6 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
 /-- 11, the part about one deal. The part about the changed accounts is `Written.only`. -/
 theorem nothingElseChanges {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
     (sane : Sane d.before d.pid d.dex) :
-    Sane d.after d.pid d.dex ∧
     (∀ p ∈ [d.a, d.b], OnlySums (portfolioAt d.before p) (portfolioAt d.after p) ∧
       ∀ l, l.market ∉ d.fills.map (·.market) → (l ∈ positions d.before p ↔ l ∈ positions d.after p)) ∧
     ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after; let k := f.market
@@ -984,7 +983,7 @@ theorem nothingElseChanges {d : Deal} {matcher : List Pubkey} (done : Done d mat
       m'.insurance.toNat + m'.insFronted.toNat = m.insurance.toNat + m.insFronted.toNat ∧
       m'.insFronted.toNat ≤ max m.insFronted.toNat
         ((m.insurance.toNat + m.insFronted.toNat) * m.maxFrontBps.toNat / BPS_DEN.toNat) := by
-  refine ⟨sane_after done sane, fun p hp => ?_, fun f mem => ?_⟩
+  refine ⟨fun p hp => ?_, fun f mem => ?_⟩
   · have two : p = d.a ∨ p = d.b := by simpa using hp
     obtain ⟨-, sums, others, -⟩ := trader_of done two
     refine ⟨sums, fun l no => ?_⟩

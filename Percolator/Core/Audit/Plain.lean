@@ -16,10 +16,6 @@ def tokens (c : Chain) (k : Pubkey) : Nat :=
   let a := c.acctOrEmpty k
   if a.owner = splTokenProgId ∨ a.owner = splToken2022ProgId then a.splAmount.toNat else 0
 
-/-- **Percolator is not itself a token program.** True of every real deployment: SPL Token and Token-2022 have their own
-    addresses. Without it, a record of the program would count as a token account. -/
-def NotATokenProgram (pid : Pubkey) : Prop := pid ≠ splTokenProgId ∧ pid ≠ splToken2022ProgId
-
 /-- From `a` to `b` only the data bytes `lo` to `hi - 1` change. The lamports change only for wrapped SOL. -/
 def OnlyBytes (lo hi : Nat) (a b : ChainAcct) : Prop :=
   b.owner = a.owner ∧ b.data.size = a.data.size ∧ (a.splIsNative = 0 → b.lamports = a.lamports) ∧

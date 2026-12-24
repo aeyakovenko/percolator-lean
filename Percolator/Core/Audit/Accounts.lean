@@ -7,8 +7,8 @@ import Percolator.Core.Audit.Plain
 
 Which account is a DEX, a market or a portfolio, what a portfolio holds, and the money that is owed.
 
-`VaultCovers` is the promise about money: sentence 0 of `Headline`, after any calls. `MoneyBooked` says it for one call
-and its accounts; pages where it follows from the other sentences leave it out.
+`VaultCovers` is the promise about money: sentence 0 of `Headline`, after any calls. The pages of the single operations
+do not repeat it.
 -/
 set_option autoImplicit false
 
@@ -103,12 +103,5 @@ def owedByAll (c : Chain) (pid dex : Pubkey) (ks : List Pubkey) : Nat := (ks.map
 /-- **The promise.** Whatever accounts you pick, each once: the money they record for this DEX is in its vault. -/
 def VaultCovers (c : Chain) (pid dex vault : Pubkey) : Prop :=
   ∀ ks : List Pubkey, ks.Nodup → owedByAll c pid dex ks ≤ tokens c vault
-
-/-- **What one instruction promises about its own accounts `mine`.** From `c` to `c'`, what they record changes by
-    exactly the tokens that moved in or out of the vault, and what any other account records stays. A trade or a refresh
-    moves no tokens, so there the sum stays. -/
-def MoneyBooked (pid dex vault : Pubkey) (mine : List Pubkey) (c c' : Chain) : Prop :=
-  owedByAll c' pid dex mine + tokens c vault = owedByAll c pid dex mine + tokens c' vault ∧
-  ∀ k ∉ mine, owedBy c' pid dex k = owedBy c pid dex k
 
 end Percolator.Core.Audit

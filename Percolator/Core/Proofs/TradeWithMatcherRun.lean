@@ -443,7 +443,7 @@ theorem places (t : Call) (sane : Sane t.c t.pid t.dex.key) (count : 7 ≤ t.met
 
 /-- `Audit/TradeOp23.OnlyIf`, from what the trade has been shown to be. -/
 theorem onlyIf (t : Call) (h : t.Happened) (done : TradeDone.Done t.deal [t.ctx.key]) : t.Allowed := by
-  obtain ⟨ok, sane, -⟩ := h
+  obtain ⟨ok, sane⟩ := h
   obtain ⟨count, b, c₂, out, before, other, -, -, -, -, -, after, -⟩ := ran t ok
   have s := seen_of t sane count before
   have traded := orders_are t count

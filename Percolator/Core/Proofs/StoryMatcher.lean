@@ -364,10 +364,7 @@ theorem named_reached : Reached Percolator.Core.program dep (chain named) :=
   reached (way_withMarket.trans way_named)
 
 /-- Everything that the page of Op 23 says holds of this trade. -/
-theorem happened : trade.Happened := by
-  refine ⟨trade_does.1, (always named_reached).2.2.1 dex, ?_⟩
-  unfold NotATokenProgram
-  decide +kernel
+theorem happened : trade.Happened := ⟨trade_does.1, (always named_reached).2.2.1 dex⟩
 
 theorem matched_bob : ∃ l ∈ positions (chain matched) bob, l.side ≠ SIDE_FLAT := by
   rw [show positions (chain matched) bob = _ from positions_of matched .two]

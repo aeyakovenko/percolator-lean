@@ -122,7 +122,7 @@ theorem atMark_allowed : atMark.Allowed := by
 
 theorem atMark_happened : atMark.Happened :=
   ⟨Proofs.TradeSignedWorks.reducingAtTheMarkWorks atMark (key 14) atMark_allowed sane covered atMark_setup only_reduces,
-    sane, happened.2.2⟩
+    sane⟩
 
 theorem _root_.Percolator.Core.Audit.TradeOp11.promisesNV : PromisesNV :=
   ⟨fun part hp => ⟨trade, happened, parts part hp⟩, ⟨trade, happened, onlyReduces⟩,

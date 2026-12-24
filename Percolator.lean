@@ -402,7 +402,7 @@ import Percolator.Core.Proofs.TradeLock
 import Percolator.Core.Proofs.TradeBooked
 import Percolator.Core.Proofs.TradeKeeps
 import Percolator.Core.Proofs.TradeSentence11
-import Percolator.Core.Proofs.TradeSentence9
+import Percolator.Core.Proofs.TradeRecordsKept
 import Percolator.Core.Proofs.TradeMarketMoney
 import Percolator.Core.Proofs.TradeStays
 import Percolator.Core.Proofs.TradeGainsPaid

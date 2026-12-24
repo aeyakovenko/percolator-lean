@@ -25,8 +25,7 @@ theorem few (d : TradeDone.Done t.deal [t.ctx.key]) : t.orders.length ≤ 8 := b
   rwa [List.length_map, List.length_zipIdx] at this
 
 /-- **No more than was asked.** -/
-theorem asked_ok (sane : Sane t.c t.pid t.dex.key) (token : NotATokenProgram t.pid)
-    (d : TradeDone.Done t.deal [t.ctx.key])
+theorem asked_ok (sane : Sane t.c t.pid t.dex.key) (d : TradeDone.Done t.deal [t.ctx.key])
     (quotes : ∀ p ∈ t.orders.zipIdx, QuoteOk t.ctx.new.data p.1 p.2) : Asked t.deal (asked t.orders) := by
   refine ⟨?_, fun f hf => ?_⟩
   · have apart := d.apart
@@ -35,7 +34,7 @@ theorem asked_ok (sane : Sane t.c t.pid t.dex.key) (token : NotATokenProgram t.p
     unfold asked
     rw [List.map_map]
     exact apart
-  · have fits := ((TradePage.sentences d sane token).1 f hf).1
+  · have fits := ((TradePage.sentences d sane).1 f hf).1
     change f ∈ fillsAt t.taker.key t.maker.key t.orders t.ctx.new.data at hf
     obtain ⟨⟨o, j⟩, ho, rfl⟩ := List.mem_map.mp hf
     obtain ⟨p0, pMax, q0, qMax, within⟩ := quotes _ ho
@@ -112,14 +111,14 @@ theorem good_answer (size : MatcherAnswerAt.size ≤ t.ctx.new.data.size)
   exact qMax
 
 theorem whatItDoes : WhatItDoes := fun t h => by
-  obtain ⟨d, -, -, -, quotes⟩ := done t h.1 h.2.1
-  exact ⟨TradePage.sentences d h.2.1 h.2.2, asked_ok h.2.1 h.2.2 d quotes, TradeWithMatcherRun.signed t h.1 h.2.1⟩
+  obtain ⟨d, -, -, -, quotes⟩ := done t h.1 h.2
+  exact ⟨TradePage.sentences d h.2, asked_ok h.2 d quotes, TradeWithMatcherRun.signed t h.1 h.2⟩
 
 theorem onlyGoodAnswers : OnlyGoodAnswers := fun t h => by
-  obtain ⟨-, size, first, number_, quotes⟩ := done t h.1 h.2.1
+  obtain ⟨-, size, first, number_, quotes⟩ := done t h.1 h.2
   exact good_answer size first number_ quotes
 
-theorem onlyIf : OnlyIf := fun t h => TradeWithMatcherRun.onlyIf t h (done t h.1 h.2.1).1
+theorem onlyIf : OnlyIf := fun t h => TradeWithMatcherRun.onlyIf t h (done t h.1 h.2).1
 
 end Percolator.Core.Proofs.TradeWithMatcherPage
 

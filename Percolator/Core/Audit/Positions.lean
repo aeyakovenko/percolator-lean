@@ -111,9 +111,9 @@ def Limits (m : Rec.Market) : Prop :=
   -- no market has the number 0: the DEX counts its markets from 1
   m.marketId ≠ 0 ∧ Lending m
 
-/-- **Sane**: true of everything the program made; every sentence here assumes it before a call and promises it after
-    (Headline 0: in every history). The sums are about ALL portfolios and markets of the DEX
-    together: if it were said only for mine, a call for somebody else could break it for me. -/
+/-- **Sane**: true of everything the program made. Every sentence about a call assumes it, and every call keeps it
+    (`Headline` 0 and 0b). The sums are about ALL portfolios and markets of the DEX together: if it were said only for
+    mine, a call for somebody else could break it for me. -/
 def Sane (c : Chain) (pid dex : Pubkey) : Prop :=
   -- a sum in a market is at least the sum of its parts
   (∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf c pid dex p) →

@@ -3,7 +3,7 @@ import Percolator.Core.Proofs.TakeoverTable
 /-!
 # What a takeover books, for the sentences over histories
 
-It moves no tokens: for every DEX, its records keep their sum and the vault is the account it was.
+For every DEX, the records that it changes keep their sum, and no other record changes.
 -/
 set_option autoImplicit false
 
@@ -107,25 +107,6 @@ theorem records_once {h : Hit} (done : Done h) : [h.market, h.loser, h.taker].No
   rw [List.nodup_cons, List.nodup_cons, List.mem_cons, List.mem_singleton, List.mem_singleton]
   exact ⟨fun x => x.elim (no _ done.records.1) (no _ done.records.2.1), done.two,
     List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩⟩
-
-/-- **A takeover books nothing**: what `MoneyStep` over histories asks of one call, for every DEX and every vault that
-    is a token account. -/
-theorem booksNothing {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) (notToken : NotATokenProgram h.pid)
-    (dex : Pubkey) {vault : Pubkey} (token : (h.before.acctOrEmpty vault).owner = splTokenProgId ∨
-      (h.before.acctOrEmpty vault).owner = splToken2022ProgId) :
-    [h.market, h.loser, h.taker].Nodup ∧ MoneyBooked h.pid dex vault [h.market, h.loser, h.taker] h.before h.after ∧
-      h.after.acctOrEmpty vault = h.before.acctOrEmpty vault := by
-  have ours : (h.before.acctOrEmpty vault).owner ≠ h.pid := fun e => by
-    rw [e] at token
-    exact token.elim notToken.1 notToken.2
-  have keep : h.after.acctOrEmpty vault = h.before.acctOrEmpty vault :=
-    stranger done (fun e => ours (e ▸ done.records.1.1)) (fun e => ours (e ▸ done.records.2.1.1))
-      (fun e => ours (e ▸ done.records.2.2.1))
-  have money := records_booked done sane dex
-  have same : tokens h.after vault = tokens h.before vault := by
-    unfold tokens
-    rw [keep]
-  exact ⟨records_once done, ⟨by rw [money.1, same], money.2⟩, keep⟩
 
 end Percolator.Core.Proofs.TakeoverDone
 

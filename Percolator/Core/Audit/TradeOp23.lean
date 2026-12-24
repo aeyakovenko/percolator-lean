@@ -126,7 +126,7 @@ def fills : List Fill := fillsAt t.taker.key t.maker.key t.orders t.ctx.new.data
 /-- The successful call as one trade. -/
 def deal : Deal := ⟨t.c, t.after, t.pid, t.dex.key, t.taker.key, t.maker.key, t.fills⟩
 
-def Happened : Prop := t.ok ∧ Sane t.c t.pid t.dex.key ∧ NotATokenProgram t.pid
+def Happened : Prop := t.ok ∧ Sane t.c t.pid t.dex.key
 
 /-- The accounts and the data. The taker's owner signs; the maker signs nothing: its portfolio names the matcher
 account, and the program that is asked is the one that owns that account. It is not a token program: Core never calls

@@ -1,7 +1,7 @@
 import Percolator.Core.Proofs.TradeSentence11
 
 /-!
-# The money of each traded market by itself (9b), and the accounts that stay (11b)
+# The money of each traded market by itself (9), and the accounts that stay (11b)
 
 `fill_conserves` counts everything that a fill moves: the market's money and fees, and both traders' money. Taking away
 what the traders' own results moved (`Kept`) and the price with the fees (`cost_in_words`) leaves the market's money.
@@ -98,7 +98,7 @@ theorem costs_are_fees (f : Fill) (c : Chain) (two : f.seller ≠ f.buyer) :
   rw [ite_eq_left rfl, ite_eq_right two]
   omega
 
-/-- 9b. In each traded market, pool and insurance together get the two traders' losses in it and pay the gains in it
+/-- 9. In each traded market, pool and insurance together get the two traders' losses in it and pay the gains in it
 that are paid now. -/
 theorem market_money {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
     {f : Fill} (mem : f ∈ d.fills) :

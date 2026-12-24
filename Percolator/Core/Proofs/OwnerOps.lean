@@ -13,6 +13,7 @@ Proofs of `Percolator.Core.Audit.OwnerOps`: Ops 22, 19 and 26.
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.OwnerOps
+open Percolator.Core.Proofs (MoneyBooked)
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CheckedDispatch
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite
 open Percolator Percolator.Core Percolator.Core.Audit

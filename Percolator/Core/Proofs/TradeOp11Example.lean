@@ -91,7 +91,7 @@ theorem covered : VaultCovers chain (key 1) (key 10) (key 14) := by
   rcases isPortfolio is with rfl | rfl
   all_goals decide
 
-theorem happened : trade.Happened := ⟨ok, sane, by unfold NotATokenProgram; decide +kernel⟩
+theorem happened : trade.Happened := ⟨ok, sane⟩
 
 /-! ### The chain after -/
 
