@@ -48,15 +48,19 @@ structure Spec where
   buffer : UInt64 := 0
   /-- The slot of the last price. The call is in slot 100, and a price may be 10 slots old. -/
   last : UInt64 := 100
+  /-- In a resolved market: a gain is paid at `num / den`. -/
+  num : UInt64 := 0
+  den : UInt64 := 0
+  bufferKey : UInt64 := 0
 
 def place (s : Spec) : Pubkey := key (100 + s.id)
 def flat (s : Spec) : Bool := s.side == SIDE_FLAT
 
 def marketWords (s : Spec) : List (Nat × UInt64) :=
-  [(0, MAGIC_MARKET.toUInt64 ||| (s.status.toUInt64 <<< 32)), (8, s.id), (16, 10), (112, 9), (256, 5), (264, 10),
-    (280, 1000000), (288, s.last), (296, PREM_ZERO), (304, 100000000), (312, 100000000), (320, s.units), (328, s.units),
-    (336, s.units), (344, s.units), (352, if flat s then 0 else 1), (360, s.pool),
-    (376, s.unpaid), (392, s.buffer)]
+  [(0, MAGIC_MARKET.toUInt64 ||| (s.status.toUInt64 <<< 32)), (8, s.id), (16, 10), (112, 9), (144, s.bufferKey),
+    (256, 5), (264, 10), (280, 1000000), (288, s.last), (296, PREM_ZERO), (304, 100000000), (312, 100000000),
+    (320, s.units), (328, s.units), (336, s.units), (344, s.units), (352, if flat s then 0 else 1), (360, s.pool),
+    (376, s.unpaid), (392, s.buffer), (408, s.num), (416, s.den)]
 
 def marketOf (s : Spec) : Rec.Market where
   status := s.status
@@ -84,8 +88,8 @@ def marketOf (s : Spec) : Rec.Market where
   rawBasisShort := s.units
   kLong := 100000000
   kShort := 100000000
-  resolvedNum := 0
-  resolvedDen := 0
+  resolvedNum := s.num
+  resolvedDen := s.den
   activeLegs := if flat s then 0 else 1
   minMm := 5
   rewardAccrued := 0
@@ -95,7 +99,7 @@ def marketOf (s : Spec) : Rec.Market where
   insFronted := 0
   insuranceAuth := key 9
   buffer := s.buffer
-  bufferAuth := Pubkey.zero
+  bufferAuth := key s.bufferKey
 
 def legOf (s : Spec) : Rec.Leg := ⟨1, s.side, 0, 0, s.id, place s, s.units, s.entryK, s.unpaid, 0, 0, s.lock⟩
 def legWords (o : Nat) (s : Spec) : List (Nat × UInt64) :=

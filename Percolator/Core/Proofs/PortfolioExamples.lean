@@ -190,6 +190,11 @@ def newerBroke : World := ⟨4, [lost 1 9, lost 2 9]⟩
 /-- A position that lost 9 and has 5, in a market whose buffer has 10. -/
 def short : Spec := { lost 1 9 with buffer := 10 }
 def bufferPays : World := ⟨0, [short]⟩
+/-- The same for who is short: once the buffer pays, once there is none. -/
+def shortSide : Spec := { short with side := SIDE_SHORT }
+def shortNoBuffer : Spec := { shortSide with buffer := 0 }
+/-- A gain of 4 in a resolved market that pays in full, and whose buffer has a key. -/
+def keyed : Spec := { claim 1 with pool := 4, num := 4, den := 4, buffer := 10, bufferKey := 8 }
 
 /-! Reading through a function is much faster for the kernel than walking the list of bytes each time. -/
 
@@ -229,6 +234,9 @@ theorem twoBroke_ : Holds twoBroke := holds!
 theorem ending_ : Holds ending := holds!
 theorem newerBroke_ : Holds newerBroke := holds!
 theorem bufferPays_ : Holds bufferPays := holds!
+theorem shortSide_ : Holds ⟨0, [shortSide]⟩ := holds!
+theorem shortNoBuffer_ : Holds ⟨0, [shortNoBuffer]⟩ := holds!
+theorem keyed_ : Holds ⟨0, [keyed]⟩ := holds!
 
 /-- The position of `s`, a member of the list. -/
 theorem in_mine (h : Holds w) {op : UInt8} {ix : ByteArray} {opcode : 0 < ix.size ∧ byteArrayRead ix 0 = op}

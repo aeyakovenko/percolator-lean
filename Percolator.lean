@@ -244,6 +244,7 @@ import Percolator.Core.Proofs.PortfolioSane
 import Percolator.Core.Proofs.PortfolioWorkable
 import Percolator.Core.Proofs.PortfolioWorlds
 import Percolator.Core.Proofs.PortfolioExamples
+import Percolator.Core.Proofs.PremisesHold
 import Percolator.Core.Proofs.PortfolioClosed
 import Percolator.Core.Proofs.PortfolioAmounts
 import Percolator.Core.Proofs.PortfolioLegs
