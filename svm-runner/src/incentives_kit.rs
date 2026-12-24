@@ -6,9 +6,6 @@ pub(crate) const SYS: Address = Address::new_from_array([0u8; 32]);
 
 pub(crate) const CFG_SIZE: usize = 208;
 pub(crate) const TARGET_SIZE: usize = 168;
-pub(crate) const POOL_SIZE: usize = 104;
-pub(crate) const CHECKPOINT_SIZE: usize = 160;
-pub(crate) const APPLIED_SIZE: usize = 120;
 
 pub(crate) const CFG_MAGIC: u32 = 0x47434E49;
 /// The tag of a config whose first targets are not all added yet.

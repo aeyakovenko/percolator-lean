@@ -306,6 +306,33 @@ fn out_through_a_resting_order() {
     assert_eq!(w.all_withdraw([&ann, &book.owner]), [20 * U, 55 * U]);
 }
 
+/// Lena's order rests while the price falls in another market. It is not filled as long as that loss is hidden, nor if
+/// what stays lacks its maintenance margin. An order that closes enough is filled.
+#[test]
+fn a_resting_order_of_an_owner_in_trouble() {
+    let mut w = World::new();
+    let (btc, eth) = (w.market(), w.market());
+    let program = Address::new_unique();
+    w.svm.add_program(program, &elf("limit_matcher.so")).unwrap();
+    let lena = limit_book(&mut w, program, 100 * U);
+    let (cat, sam) = (w.owner(1_000 * U), w.owner(1_000 * U));
+    w.trade(btc, &lena.owner, &cat, 2 * U).unwrap();
+    w.trade(eth, &lena.owner, &cat, 6 * U).unwrap();
+    rest(&mut w, &lena, btc, false, 2 * U, 96 * U);
+    w.prices_without_keeper(&[(eth, 88 * U)]);
+    let ix = fill_ix(&w, &lena, &sam, &[buy(btc, 2 * U)]);
+    w.refused(ix.clone(), &[&sam.kp], "she has lost $72, and it is not booked");
+    assert!(w.inner.is_empty(), "the book is not even asked");
+    w.refresh(lena.owner.pfl);
+    assert_eq!(w.money(&lena.owner), 28 * U);
+    let error = w.send(ix, &[&sam.kp]).expect_err("$20 would be left, and the other position needs $26.40");
+    assert!(error.contains("Custom(107)"), "{error}");
+    rest(&mut w, &lena, eth, false, 6 * U, 86 * U);
+    fill(&mut w, &lena, &sam, &[buy(eth, 6 * U)]).unwrap();
+    assert_eq!((w.money(&lena.owner), w.markets_of(lena.owner.pfl)), (16 * U, vec![btc]));
+    w.check();
+}
+
 /// A side is cut, so a position is not a whole number of contracts. The matcher is told it rounded down, the same as a
 /// fill counts it: a matcher that fills exactly the told contracts leaves its maker flat, and not on the other side.
 #[test]
@@ -330,7 +357,7 @@ fn a_fill_of_the_told_contracts_closes_a_cut_position() {
     w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap();
     w.keeper();
 
-    let mut send = |w: &mut World, status: u32, units: u64| {
+    let send = |w: &mut World, status: u32, units: u64| {
         let mut account = w.svm.get_account(&context).unwrap();
         account.data[..4].copy_from_slice(&MARKER.to_le_bytes());
         account.data[4..8].copy_from_slice(&status.to_le_bytes());

@@ -63,9 +63,5 @@ EOF
 echo "=== 2b. Verify compiled ELF sizes and SHA-256 digests against TypedCertifiedIndex ==="
 python3 -B scripts/check_certified_artifacts.py --check-build-dir build
 
-echo "=== 3. Execute all 17 LiteSVM verification, exchange, 8-leg CU stress, reward buy-and-burn, insurance module, adversarial matcher, flip, EwmaOracle & fuzz suites (sBPF v3 / Agave 4.x) ==="
-cargo run --manifest-path svm-runner/Cargo.toml --release -- \
-  build/percolator.so build/matcher.so build/oracle_adapter.so build/reward_module.so build/evil_matcher.so build/limit_matcher.so build/ewma_oracle.so build/insurance_module.so
-
-echo "=== 4. Execute standalone Rust/LiteSVM release tests (cargo test --release) ==="
+echo "=== 3. Stories on the real virtual machine (LiteSVM) ==="
 cargo test --manifest-path svm-runner/Cargo.toml --release

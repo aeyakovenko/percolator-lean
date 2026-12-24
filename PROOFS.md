@@ -1569,11 +1569,9 @@ Such shares can be given up with Op 6 ([`OwnerCanForfeit`](Percolator/Insurance/
 length before reading the market magic or identifier. If the market is missing or short, it uses zero
 without reading a market field. [RequestWithdraw](Percolator/Insurance/Impl/RequestDsl.lean#L69) refuses such a market. [`withdraw_bounded`](Percolator/Verify/InsuranceContract.lean#L687) proves the read bounds across all
 paths and [`withdraw_reaped_zero`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L658) proves zero
-payout for absent markets. The [runner](svm-runner/src/main.rs#L2142) installs all
+payout for absent markets. The [runner](svm-runner/src/lib.rs) installs all
 258 active mainnet gates known to Agave 4.3.2 at finalized slot 483181481 before loading builtins.
-[Test 75](svm-runner/src/boring_tests.rs#L15141) checks that a new request is refused after closure,
-that Op 6 gives the shares up and Op 3 recovers the rent, and that a request from before the closure still burns
-its shares for a payout of zero. It also checks short Core-owned markets. These executions do not
+These executions do not
 discharge the binary runtime obligations.
 
 [`request_bounded`](Percolator/Insurance/Proofs/RequestRun.lean#L29), [`closed_bounded`](Percolator/Insurance/Proofs/CloseRun.lean), and [`bounded`](Percolator/Verify/PromiseWindDown.lean#L66) prove

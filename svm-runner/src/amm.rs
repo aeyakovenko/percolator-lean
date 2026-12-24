@@ -24,7 +24,7 @@ pub(crate) fn prop_amm(w: &mut World, money: u64, markets: &[Address]) -> Amm {
 }
 
 /// Bytes of a limit book.
-const BOOK_SIZE: usize = 896;
+pub(crate) const BOOK_SIZE: usize = 896;
 
 /// An owner whose portfolio trades by a limit book. All books are of one program.
 pub(crate) fn limit_book(w: &mut World, program: Address, money: u64) -> Amm {

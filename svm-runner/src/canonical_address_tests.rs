@@ -10,9 +10,6 @@
 use super::*;
 use crate::incentives_kit::*;
 
-/// `GErr.pdaMismatch`, returned only by the canonical address check. Incentives uses the same helpers.
-const PDA_MISMATCH: u32 = 708;
-
 const REALM_SIZE: usize = 88;
 const ESCROW_SIZE: usize = 88;
 const PROPOSAL_SIZE: usize = 144;
@@ -27,7 +24,6 @@ const CHK_SCORE: usize = 152;
 
 const EPOCH_LEN: u64 = 1_000;
 const VOTES: u64 = 100;
-const RECORD_RENT: u64 = 10_000_000;
 
 fn load_elf(name: &str) -> Vec<u8> {
     std::fs::read(repo_root().join("build").join(name))
@@ -53,8 +49,6 @@ fn canonical_and_second(seeds: &[&[u8]], program: &Address) -> (Address, Address
 struct World {
     svm: LiteSVM,
     payer: Keypair,
-    /// Funds record allocations. Separate from the fee payer, so a rejection must leave it unchanged.
-    funder: Keypair,
     gov: Address,
     inc: Address,
     mint: Address,
@@ -71,9 +65,7 @@ impl World {
     fn new() -> Self {
         let mut svm = mainnet_svm();
         let payer = Keypair::new();
-        let funder = Keypair::new();
         svm.airdrop(&payer.pubkey(), 100_000_000_000).unwrap();
-        svm.airdrop(&funder.pubkey(), 100_000_000_000).unwrap();
         let gov = Keypair::new().pubkey();
         let inc = Keypair::new().pubkey();
         svm.add_program(gov, &load_elf("governance_module.so")).unwrap();
@@ -133,7 +125,7 @@ impl World {
         let target = target_of(inc, cfg.pubkey(), target_key);
 
         World {
-            svm, payer, funder, gov, inc, mint, realm: realm.pubkey(), voter, escrow: escrow.pubkey(),
+            svm, payer, gov, inc, mint, realm: realm.pubkey(), voter, escrow: escrow.pubkey(),
             cfg: cfg.pubkey(), target, target_key, receipt_program,
         }
     }
@@ -171,18 +163,6 @@ impl World {
         ])
     }
 
-    fn alloc_ix(&self, program: Address, head: &[u8], k1: Address, k2: Address, record: Address) -> Instruction {
-        let mut data = head.to_vec();
-        data.extend_from_slice(&RECORD_RENT.to_le_bytes());
-        data.extend_from_slice(k1.as_ref());
-        data.extend_from_slice(k2.as_ref());
-        Instruction::new_with_bytes(program, &data, vec![
-            AccountMeta::new(self.funder.pubkey(), true),
-            AccountMeta::new(record, false),
-            AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
-        ])
-    }
-
     /// `ix` fails with exactly `code` in this program, and none of its accounts changes.
     fn rejects(&mut self, ix: Instruction, signer: &Keypair, code: u32, label: &str) {
         let keys: Vec<Address> = ix.accounts.iter().map(|m| m.pubkey).collect();
@@ -209,23 +189,6 @@ impl World {
         send_ok(&mut self.svm, ix, &self.payer, &[&self.payer, signer]);
     }
 
-    /// Allocation is refused at `second` and works at `canonical`. Then place at `second` an exact copy of the
-    /// fresh canonical record, so that afterwards the two differ in nothing but their address.
-    fn alloc_then_copy(&mut self, program: Address, head: &[u8], k1: Address, k2: Address,
-        canonical: Address, second: Address, size: usize) {
-        let funder = self.funder.insecure_clone();
-        assert!(self.svm.get_account(&second).is_none());
-        let ix = self.alloc_ix(program, head, k1, k2, second);
-        self.rejects(ix, &funder, PDA_MISMATCH, "allocation at the second address");
-        let ix = self.alloc_ix(program, head, k1, k2, canonical);
-        self.accepts(ix, &funder);
-        let fresh = self.svm.get_account(&canonical).unwrap();
-        assert_eq!((fresh.owner, &fresh.data), (program, &vec![0u8; size]));
-        // Refused because of its address, not because the canonical record already exists.
-        let ix = self.alloc_ix(program, head, k1, k2, second);
-        self.rejects(ix, &funder, PDA_MISMATCH, "allocation at the second address, canonical record present");
-        self.svm.set_account(second, fresh).unwrap();
-    }
 }
 
 /// `(proposal, voter)` has one vote record, which CastVote (op 4) makes.

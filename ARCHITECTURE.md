@@ -223,7 +223,7 @@ All ten production companion programs live in `Percolator/*.lean`, compile to st
 | **Governance Module** (`governance_module.so`) | [`Percolator.GovernanceModule`](Percolator/GovernanceModule.lean) | `GovRealm` (`"GVRL"`, `88 B`), `VoteEscrow` (`"GVES"`, `88 B`), `GovProposal` (`"GVRP"`, `144 B`), `VoteRecord` (`"GVVT"`, `112 B`, canonical address of `["govr", proposal, voter]`) | Coin-weighted `50% + 1` voting with a non-custodial vote escrow. Holds no mint authority and no treasury. Its only token CPI is SPL `TransferChecked` between a voter and the realm's single escrow vault (`LockVoteCoins` / `UnlockVoteCoins`, the latter signed by PDA `["govv", realm, bump]`). `CastVote` calls the System program to make the `VoteRecord`, whose rent the voter pays. No other op makes a call. A vote is accepted only while `nowSlot < votingEndSlot` and extends the coin lock to the end of voting. Ops: `0 InitGovRealm`, `1 LockVoteCoins`, `2 UnlockVoteCoins`, `3 CreateProposal`, `4 CastVote`, `5 FinalizeProposal`, `7 CloseVoteEscrow`, `8 CloseVoteRecord`, `9 CloseProposal`, `10 VetoProposal`. |
 | **Incentives Module** (`incentives_module.so`) | [`Percolator.IncentivesModule`](Percolator/IncentivesModule.lean) | [`Records`](Percolator/Incentives/Records.lean): `IncentiveConfig` (`"INCG"`, `208 B`), `IncentiveTarget` (`"INCT"`, `168 B`), `EpochPool` (`"INCP"`, `104 B`), `ReceiptCheckpoint` (`"INCK"`, `160 B`), `AppliedProposal` (`"INCA"`, `120 B`) | Non-custodial emission distributor: a per-epoch schedule fixed at the start, and rate, weight and target changes by Governance that take force after a delay and can be vetoed. Its only token CPI is SPL `MintTo` in `Claim`, signed by PDA `["incm", cfg]` and bounded by the epoch pool cap. It reads a passed `GovProposal` and live vault or insurance receipts read-only and never calls into those programs. Ops: `0 Init`, `1 OpenPool`, `2 Submit`, `3 Claim`, `4 ApplyRate`, `5 AddFirst`, `6 CloseCheckpoint`, `7 CloseApplied`, `8 VetoRate`, `9 AddTarget`, `10 VetoWeight`, `11 VetoAdd`, `12 ApplyWeight`, `13 OpenCheckpoint`. |
 
-**Test target, not one of the ten production companions:** `Percolator.EvilMatcher` → `build/evil_matcher.so` is a test-only adversarial CPI program used exclusively by the LiteSVM test harness. Do not deploy it. (`noop.so`, from `Examples.Noop` in the pinned dependency, is the second test fixture.)
+**Test fixtures, not to be deployed:** `Percolator.TestMatcher` → `build/test_matcher.so` answers what a test wrote into its account, and `Examples.Noop` → `build/noop.so` does nothing.
 
 ---
 
@@ -233,12 +233,10 @@ All ten production companion programs live in `Percolator/*.lean`, compile to st
 
 ```bash
 # 1. Build the typed core, Lean 4 specs & TypedHygieneCheck, compile + --certify the
-#    9 production ELFs (plus the test-only evil_matcher.so and noop fixtures), run all 17
-#    LiteSVM verification/fuzz suites, and run the standalone Rust/LiteSVM release tests
-#    (`cargo test --release`; 94 `#[test]` functions in `boring_tests.rs`):
+#    programs and the two test fixtures, and run the stories of `svm-runner` on them:
 ./scripts/build-and-test.sh
 
-# 2. Or run the standalone Rust/LiteSVM release tests directly:
+# 2. Or run only the stories, with the programs in `build/`:
 cargo test --manifest-path svm-runner/Cargo.toml --release
 ```
 

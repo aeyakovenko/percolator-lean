@@ -418,5 +418,5 @@ models mirroring each `#235` site's exact `dataLen` check and read offset/width
 [`insurance_pool_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L368)) plus concrete 7B distinguishing
 witness [`simd0460_unguarded_faults_guarded_safe`](Percolator/Verify/Simd0460Safety.lean#L408).
 
-Tests are execution evidence, not theorems. `svm-runner/src/boring_tests.rs` holds 94 `#[test]` functions
-(counted from source, not re-run for this document), and `scripts/build-and-test.sh` runs the LiteSVM suites.
+Tests are execution evidence, not theorems. `scripts/build-and-test.sh` runs the stories of `svm-runner` on the
+compiled programs.

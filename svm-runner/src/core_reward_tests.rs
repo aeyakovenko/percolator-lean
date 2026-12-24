@@ -14,7 +14,7 @@ struct Reward {
     quote: Address,
     target: Address,
     escrow: Address,
-    epoch: Address,
+    epoch: Keypair,
     bidder: Keypair,
     source: Address,
     paid: Address,
@@ -44,7 +44,7 @@ impl Reward {
         let escrow = create_tok_acc(&mut w.svm, &target, &authority, 0);
         let source = create_tok_acc(&mut w.svm, &target, &bidder.pubkey(), 100 * U);
         let paid = create_tok_acc(&mut w.svm, &w.mint, &bidder.pubkey(), 0);
-        let epoch = create_prog_acc(&mut w.svm, &program, EPOCH_SIZE);
+        let epoch = create_prog_acc_kp(&mut w.svm, &program, EPOCH_SIZE);
         let receipt = create_prog_acc_kp(&mut w.svm, &program, BID_SIZE);
         Reward { w, program, config, authority, mkt, quote, target, escrow, epoch, bidder, source, paid, receipt }
     }
@@ -56,14 +56,14 @@ impl Reward {
         let accounts = match op {
             0 => vec![AccountMeta::new(config, true), read(w.core), read(w.dex), read(self.mkt), read(self.authority),
                 read(w.mint), read(self.quote), read(self.target), read(self.escrow), read(TOKEN_PROGRAM_ID)],
-            1 => vec![changed(config), changed(self.epoch), changed(w.dex), changed(self.mkt), read(self.authority),
+            1 => vec![changed(config), changed(self.epoch.pubkey()), changed(w.dex), changed(self.mkt), read(self.authority),
                 read(w.mint), changed(w.vault), changed(self.quote), read(TOKEN_PROGRAM_ID), read(w.core)],
-            2 => vec![read(config), changed(self.epoch), AccountMeta::new(self.receipt.pubkey(), true),
+            2 => vec![read(config), changed(self.epoch.pubkey()), AccountMeta::new(self.receipt.pubkey(), true),
                 AccountMeta::new_readonly(bidder, true), changed(self.source), changed(self.escrow),
                 changed(self.target), read(TOKEN_PROGRAM_ID)],
-            3 => vec![changed(config), changed(self.epoch), read(self.authority), changed(self.escrow),
+            3 => vec![changed(config), changed(self.epoch.pubkey()), read(self.authority), changed(self.escrow),
                 changed(self.target), read(TOKEN_PROGRAM_ID)],
-            _ => vec![changed(config), read(self.epoch), changed(self.receipt.pubkey()),
+            _ => vec![changed(config), read(self.epoch.pubkey()), changed(self.receipt.pubkey()),
                 AccountMeta::new(bidder, true), read(self.authority), changed(self.quote), changed(self.paid),
                 read(w.mint), read(TOKEN_PROGRAM_ID)],
         };
@@ -139,5 +139,22 @@ fn accounts_of_a_wrong_length() {
             r.w.svm.set_account(account, right).unwrap();
         }
         r.send(op).unwrap();
+    }
+}
+
+/// The setup, the epoch and the receipt of a bid each start in a new account. Without SOL it would be gone after the
+/// transaction.
+#[test]
+fn new_records_need_sol() {
+    let mut r = Reward::new();
+    for (op, size) in [(0, REW_SIZE), (1, EPOCH_SIZE), (2, BID_SIZE)] {
+        let (key, signers) = match op {
+            0 => (&r.config, vec![]),
+            1 => (&r.epoch, vec![]),
+            _ => (&r.receipt, vec![&r.bidder]),
+        };
+        let ix = r.ix(op);
+        r.w.svm.set_account(key.pubkey(), Account::default()).unwrap();
+        r.w.needs_sol(key, r.program, size, ix, &signers);
     }
 }

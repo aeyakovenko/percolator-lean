@@ -251,6 +251,26 @@ impl World {
         self.svm.set_account(account, right).unwrap();
     }
 
+    /// `key` becomes an account of `program` without SOL, and `ix` uses it in the same transaction: refused, and no
+    /// account changes. In an account with SOL the same instruction works.
+    pub fn needs_sol(&mut self, key: &Keypair, program: Address, size: usize, ix: Instruction, signers: &[&Keypair]) {
+        let system = |data: &[u8]| {
+            Instruction::new_with_bytes(SYSTEM_PROGRAM_ID, data, vec![AccountMeta::new(key.pubkey(), true)])
+        };
+        let allocate = system(&[&8u32.to_le_bytes()[..], &(size as u64).to_le_bytes()].concat());
+        let assign = system(&[&1u32.to_le_bytes()[..], program.as_ref()].concat());
+        let accounts = |w: &World| ix.accounts.iter().map(|a| w.svm.get_account(&a.pubkey)).collect::<Vec<_>>();
+        let before = accounts(self);
+        let with_key = [&[key], signers].concat();
+        let error = self.send_all(&[allocate, assign, ix.clone()], &with_key).expect_err("it has no SOL");
+        assert_eq!(error, "InstructionError(2, AccountNotRentExempt)");
+        assert!(accounts(self) == before, "a refused transaction changed an account");
+
+        create_prog_acc_at(&mut self.svm, key.pubkey(), &program, size);
+        let signs = ix.accounts.iter().any(|a| a.is_signer && a.pubkey == key.pubkey());
+        self.send(ix, if signs { &with_key } else { signers }).unwrap();
+    }
+
     // ---- reading ----
 
     pub fn data(&self, account: Address) -> Vec<u8> {
