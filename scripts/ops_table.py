@@ -27,7 +27,7 @@ FOLDERS = {
     'Matchers': ['PropAmm', 'LimitMatcher']}
 # programs whose opcode table is not in the program's module
 TABLES = {'Incentives': 'Incentives.Impl.Dispatch'}
-ENTRY = re.compile(r'\bdsl_entry\b|\.(?:entry(?:Timed|Pda)?|createEntry|signedEntry)\b')
+ENTRY = re.compile(r'\bdsl_entry\b|\.(?:entry(?:Timed|Pda)?|createEntry|createAccountEntry|signedEntry)\b')
 BY_HAND = re.compile(r'nextCursor|parseStrict|[uU]npack|Cursor\.fixed|requireNonDup|\bstoreU\d+|\.set_')
 OLD = re.compile(r':\s*(?:\w+\.)*(?:VerifiedHandler(?:Ev|NEv|2)?|Verified(?:Cpi|Close|Create|Tail|Realloc|PostStage)\w*'
                  r'|BranchHandler\w+|CpiUpdate2?)(?![\w.])')
@@ -45,7 +45,7 @@ ROWS = [
     ((5,), 'open a portfolio', 'Cranks', 'NewPortfolio'),
     ((6, 8, 24), 'pay in: collateral, insurance, buffer', 'PayIn', 'Deposit'),
     ((7,), 'withdraw collateral', 'WithdrawCollateral', 'WithdrawCollateral'),
-    ((9, 25), 'take out insurance or buffer', 'PotPayout', 'PotPayout PotPayoutProgram'),
+    ((9, 25), 'take out insurance or buffer', 'PotPayout', 'PotPayout'),
     ((10, 12), 'refresh a portfolio, close broke positions', 'Portfolio', 'PortfolioWalk PortfolioProgram'),
     ((11, 23), 'trade: two signers, or a matcher', 'TradeOp11 TradeOp23', 'Trade TradeWithMatcher'),
     ((15,), 'take a position over', 'Takeover', 'TakeoverProgram'),
@@ -116,7 +116,7 @@ def declared(name, defs, depth=0):
     if ENTRY.search(body):
         return True
     # a choice between entries: `(KIND, entry)` in a table, or a plain call
-    calls = re.findall(r'\(\w+, (\w+)\)', body) or re.findall(r'\bexactly \d+ (\w+)', body) or re.findall(r':=\s*(?:do\s+)?(?:\w+\.)*(\w+) input\s*$', body)
+    calls = re.findall(r'\(\w+, (\w+)\)', body) or re.findall(r'\bexactly (?:\d+|[\w.]+\.count) ([a-z]\w*)', body) or re.findall(r':=\s*(?:do\s+)?(?:\w+\.)*(\w+) input\s*$', body)
     return bool(calls) and all(c in defs and declared(c, defs, depth + 1) for c in calls)
 
 
@@ -149,6 +149,11 @@ def from_code():
             handler = '.'.join(parts[-2:]) if len(parts) > 1 and '.'.join(parts[-2:]) in defs else parts[-1]
             if len(parts) > 2 and parts[-1] == 'entry' and '.'.join(parts[-2:]) not in defs:
                 out[program, op] = 'yes'      # `name.entry`: the entry of a declared operation
+                continue
+            # ops with one declared `OfferCall`: a loop of calls with the same parts as a `Handler`
+            call = ROOT / f'Percolator/Core/Impl/{parts[0]}.lean'
+            if len(parts) == 2 and parts[1] == 'entry' and call.exists() and ': OfferCall ' in call.read_text():
+                out[program, op] = 'yes, loop of calls'
                 continue
             out[program, op] = declared(handler, defs) and ('yes, older form' if older(handler, defs) else 'yes')
     return out
@@ -229,6 +234,7 @@ def guide():
 def main():
     code, text = from_code(), DOC.read_text(encoding='utf-8')
     lines, seen, done, old, half, errors = text.split('\n'), set(), Counter(), 0, 0, []
+    declared_ops = Counter()
     for i, line in enumerate(lines):
         cells = [c.strip() for c in line.strip('|').split('|')]
         if not line.startswith('|') or not re.fullmatch(rf'({"|".join(PROGRAMS)}) \d+', cells[0]):
@@ -245,7 +251,8 @@ def main():
             cells[2] = now
             lines[i] = '| ' + ' | '.join(cells) + ' |'
         counts = cells[3] != 'in main' and not cells[4].startswith('not')  # green, and no second handler beside it
-        done[program] += now == 'yes' and counts
+        done[program] += now in ('yes', 'yes, loop of calls') and counts
+        declared_ops[program] += now in ('yes', 'yes, loop of calls')
         old += now == 'yes, older form' and counts
         half += now == 'accounts by hand' and counts
     full = sum(done.values())
@@ -253,7 +260,7 @@ def main():
     totals = (f'<!-- totals -->\n**{full} of {len(code)} operations are done.**\n'
               f'{old} more are declared from the input on, but in an older handler form.\n'
               f'{half} more run a declared handler that still gets its accounts from code by hand.\n<!-- end -->')
-    read = lines_table(done, Counter(p for p, _ in code))
+    read = lines_table(declared_ops, Counter(p for p, _ in code))
     new = READ.sub(lambda _: read, AUTO.sub(lambda _: totals, '\n'.join(lines)))
     table, wrong = guide()
     errors += wrong

@@ -24,7 +24,7 @@ byte is refused. For each row read the promises, then the code.
 | 5 open a portfolio | [Cranks](Percolator/Core/Audit/Cranks.lean) 157 | [NewPortfolio](Percolator/Core/Impl/NewPortfolio.lean) 54 |
 | 6, 8, 24 pay in: collateral, insurance, buffer | [PayIn](Percolator/Core/Audit/PayIn.lean) 145 | [Deposit](Percolator/Core/Impl/Deposit.lean) 99 |
 | 7 withdraw collateral | [WithdrawCollateral](Percolator/Core/Audit/WithdrawCollateral.lean) 149 | [WithdrawCollateral](Percolator/Core/Impl/WithdrawCollateral.lean) 70 |
-| 9, 25 take out insurance or buffer | [PotPayout](Percolator/Core/Audit/PotPayout.lean) 128 | [PotPayout](Percolator/Core/Impl/PotPayout.lean) 91, [PotPayoutProgram](Percolator/Core/Impl/PotPayoutProgram.lean) 18 |
+| 9, 25 take out insurance or buffer | [PotPayout](Percolator/Core/Audit/PotPayout.lean) 128 | [PotPayout](Percolator/Core/Impl/PotPayout.lean) 91 |
 | 10, 12 refresh a portfolio, close broke positions | [Portfolio](Percolator/Core/Audit/Portfolio.lean) 287 | [PortfolioWalk](Percolator/Core/Impl/PortfolioWalk.lean) 181, [PortfolioProgram](Percolator/Core/Impl/PortfolioProgram.lean) 12 |
 | 11, 23 trade: two signers, or a matcher | [TradeOp11](Percolator/Core/Audit/TradeOp11.lean) 104, [TradeOp23](Percolator/Core/Audit/TradeOp23.lean) 195 | [Trade](Percolator/Core/Impl/Trade.lean) 138, [TradeWithMatcher](Percolator/Core/Impl/TradeWithMatcher.lean) 217 |
 | 15 take a position over | [Takeover](Percolator/Core/Audit/Takeover.lean) 207 | [TakeoverProgram](Percolator/Core/Impl/TakeoverProgram.lean) 218 |
