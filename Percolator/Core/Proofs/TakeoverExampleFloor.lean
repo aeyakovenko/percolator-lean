@@ -91,9 +91,9 @@ theorem allowed : call_.Allowed := by
     by decide +kernel, ?_, ?_,
     by decide +kernel, ?_, ?_, ⟨by decide +kernel, by decide +kernel, .inr (by decide +kernel)⟩, by decide +kernel,
     by decide +kernel, .inl (by decide +kernel)⟩
-  · unfold UpToDate Settled Positions.CanPay funds
+  · unfold UpToDate Settled Positions.payable funds
     decide +kernel
-  · unfold UpToDate Settled Positions.CanPay funds
+  · unfold UpToDate Settled Positions.payable funds
     decide +kernel
   · unfold Young
     decide +kernel
