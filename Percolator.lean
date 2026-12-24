@@ -335,6 +335,12 @@ import Percolator.Core.Proofs.EverybodyOutOne
 import Percolator.Core.Proofs.EverybodyOut
 import Percolator.Core.Proofs.EverybodyOutDeadExample
 import Percolator.Core.Proofs.EverybodyOutDeadMarket
+import Percolator.Core.Proofs.EverybodyOutDexWind
+import Percolator.Core.Proofs.EverybodyOutDexSettle
+import Percolator.Core.Proofs.EverybodyOutDexClose
+import Percolator.Core.Proofs.EverybodyOutDexClaim
+import Percolator.Core.Proofs.EverybodyOutDex
+import Percolator.Core.Proofs.EverybodyOutDexExample
 import Percolator.Core.Proofs.VaultStays
 import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.Price

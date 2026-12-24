@@ -420,7 +420,8 @@ theorem claim {c : Chain} {pid dex vault mkt p : Pubkey} (r : Ready c pid dex va
       (marketAt d.after mkt).resolvedDen = (marketAt c mkt).resolvedDen ∧
       Headline.money d.after p = Headline.money c p +
         gainKept c mkt p * (marketAt c mkt).resolvedNum.toNat / (marketAt c mkt).resolvedDen.toNat ∧
-      Kept c d.after pid dex := by
+      Kept c d.after pid dex ∧ (∀ x ∈ positions d.after p, x ∈ positions c p) ∧
+      (∀ x ∈ positions c p, x.market ≠ mkt → x ∈ positions d.after p) := by
   obtain ⟨j, small, rfl, used⟩ : ∃ j < 8, l = positionIn (c.acctOrEmpty p).data j ∧
       (positionIn (c.acctOrEmpty p).data j).active ≠ 0 := by
     obtain ⟨mem, used⟩ := List.mem_filter.mp has
@@ -621,8 +622,14 @@ theorem claim {c : Chain} {pid dex vault mkt p : Pubkey} (r : Ready c pid dex va
     refine .inr ⟨isP, newP, ?_, fun x mx => ⟨x, (stay x mx).1, rfl⟩⟩
     exact congrArg (·.owner) (show portfolioAt d.after k = { portfolioAt c k with
       capital := (portfolioAt c k).capital + UInt64.ofNat d.pay } from pflNow)
-  exact ⟨d, rfl, rfl, rfl, ok, ready, newM, moved ▸ kept.1, newP, fun x mx => (stay x mx).2, out,
-    moved ▸ ratio.1, moved ▸ ratio.2, paid, stays⟩
+  refine ⟨d, rfl, rfl, rfl, ok, ready, newM, moved ▸ kept.1, newP, fun x mx => (stay x mx).2, out,
+    moved ▸ ratio.1, moved ▸ ratio.2, paid, stays, fun x mx => (stay x mx).1, fun x mx ne => ?_⟩
+  obtain ⟨mem, live⟩ := List.mem_filter.mp mx
+  obtain ⟨i, within, rfl⟩ := List.mem_map.mp mem
+  have mine : i ≠ j := fun e => ne (e ▸ here)
+  have same : positionIn (d.after.acctOrEmpty p).data i = positionIn (c.acctOrEmpty p).data i :=
+    others i (List.mem_range.mp within) (index ▸ mine)
+  exact List.mem_filter.mpr ⟨List.mem_map.mpr ⟨i, within, same⟩, live⟩
 
 /-- Every holder claims, one after the other. -/
 theorem claims {pid dex vault mkt : Pubkey} : ∀ (todo : List Pubkey) {c : Chain}, Ready c pid dex vault →
@@ -653,7 +660,7 @@ theorem claims {pid dex vault mkt : Pubkey} : ∀ (todo : List Pubkey) {c : Chai
     by_cases holds : PortfolioOf c pid dex p ∧ ∃ l ∈ positions c p, l.market = mkt
     · obtain ⟨isP, l, has, here⟩ := holds
       obtain ⟨flat, free⟩ := closed p isP l has here
-      obtain ⟨d, rfl, rfl, nobody, ok, ready, is', resolved', newP, gone, out, num, den, paid, stays⟩ :=
+      obtain ⟨d, rfl, rfl, nobody, ok, ready, is', resolved', newP, gone, out, num, den, paid, stays, -, -⟩ :=
         claim r is resolved isP has here flat free
       have other : ∀ q, q ≠ p → PortfolioOf d.after d.pid dex q →
           PortfolioOf d.c d.pid dex q ∧ positions d.after q = positions d.c q := by
