@@ -1,5 +1,5 @@
 import Percolator.Core.Audit.Cranks
-import Percolator.Core.Audit.AdminAndOracle
+import Percolator.Core.Audit.Positions
 
 /-! Scratch, not part of the build: the old sentences of Ops 4, 5 and 14, restated for the new calls, follow from the
 new text (`Works`, `Effect`, `Examples`). Each proof uses only the new text, never a handler.
@@ -32,6 +32,11 @@ set_option autoImplicit false
 
 namespace Percolator.Core.OldFromNew
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Cranks
+
+/-- Copied from the old page: the most funding that one price update may charge. -/
+def oracleFundingCap (price cfg elapsed : UInt64) : Nat :=
+  price.toNat * (((cfg >>> 32) &&& 0xFFFF).toNat * 100 * min elapsed.toNat (SLOTS_PER_8H.toNat * 10)) /
+    (POS_SCALE.toNat * SLOTS_PER_8H.toNat)
 
 /-- The size limits of Solana depend on the accounts' data only: not on who signs, nor on the slot. -/
 theorem offsets_signers (c c' : Chain) (same : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k) (all : List TxAccMeta)

@@ -1,9 +1,7 @@
 import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Audit.PayIn
 import Percolator.Core.Audit.ClaimReward
-import Percolator.Core.Audit.Deposit
-import Percolator.Core.Audit.Pots
-import Percolator.Core.Audit.Withdraw
+import Percolator.Core.Audit.PotPayout
 
 /-! The old sentences of Ops 6, 8, 24, 9, 25 and 21, restated over the new calls, from the new promises alone.
 wmain's file, adapted to `core-landing` 592cc254: the transfer is now said of the chain right after the instruction, so the
