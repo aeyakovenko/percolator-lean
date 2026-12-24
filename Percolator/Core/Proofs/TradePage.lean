@@ -1,6 +1,7 @@
 import Percolator.Core.Audit.TradeOp23
 import Percolator.Core.Proofs.TradeSentence9
 import Percolator.Core.Proofs.TradeSentence11
+import Percolator.Core.Proofs.TradeMarketMoney
 
 /-!
 # The sentences of the trade page (`Audit/Trade`), each from `Done`
@@ -42,11 +43,16 @@ theorem premiumMoves : PremiumMoves d := TradeDone.premiumMoves done sane
 theorem moneyIsThere (notToken : NotATokenProgram d.pid) : MoneyIsThere d :=
   TradeDone.moneyIsThere done sane notToken
 
+theorem marketMoney : MarketMoney d := fun _ mem => market_money done sane mem
+
 theorem othersKeepTheirs : OthersKeepTheirs d := TradeDone.othersKeepTheirs done sane
 
 theorem nothingElseChanges : NothingElseChanges d matcher := by
   obtain ⟨_, _, _, _, _, -, -, -, written⟩ := done.calculation
   exact ⟨written.only, TradeDone.nothingElseChanges done sane⟩
+
+omit sane in
+theorem accountsStay : AccountsStay d := accounts_stay done
 
 omit sane in
 theorem tradesNothing : TradesNothing d := by
@@ -85,7 +91,8 @@ theorem makerWasUpToDate (op23 : matcher ≠ []) : TradeOp23.MakerWasUpToDate d 
 theorem sentences (notToken : NotATokenProgram d.pid) : Sentences d matcher :=
   ⟨onlyWhatFits done sane, positionsMove done sane, exactCost done sane, moreNeedsAll done sane,
     noHiddenLoss done sane, bothGainsOrNone done sane, openInterest done sane, premiumMoves done sane,
-    moneyIsThere done sane notToken, othersKeepTheirs done sane, nothingElseChanges done sane, tradesNothing done⟩
+    moneyIsThere done sane notToken, marketMoney done sane, othersKeepTheirs done sane, nothingElseChanges done sane,
+    accountsStay done, tradesNothing done⟩
 
 omit done sane
 

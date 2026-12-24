@@ -171,6 +171,14 @@ def MoneyIsThere (d : Deal) : Prop := ∀ dex vault, tokens d.before vault ≤ t
   (tokens d.after vault = tokens d.before vault →
     MoneyBooked d.pid dex vault (d.a :: d.b :: d.fills.map (·.market)) d.before d.after)
 
+/-- 9b. **Each market pays only its own winners.** In each traded market by itself, pool and insurance together get what
+the two traders lost in it and pay the part of their gains in it that is paid now; nothing goes to or comes from another
+market. The price difference is between the two traders and the fees go to the reward account, so neither is in it. -/
+def MarketMoney (d : Deal) : Prop := ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after
+  let paid (p : Pubkey) : Int := f.gain d.before p - unpaid d.after p f.market
+  (m'.realizedPool.toNat + m'.insurance.toNat : Int) = m.realizedPool.toNat + m.insurance.toNat +
+    f.loss d.before f.buyer + f.loss d.before f.seller - paid f.buyer - paid f.seller
+
 /-- 10. **Nobody else loses a contract.** In a cut market a trade can make another's position grow, by at most 2 of the
 smallest units, never above its units; all others on a side together by at most 2.
 WARNING: this adds up, and can be done on purpose with two own accounts. It is worth nothing at the mark, but it needs
@@ -212,6 +220,11 @@ def NothingElseChanges (d : Deal) (written : List Pubkey) : Prop :=
     m'.insFronted.toNat ≤ max m.insFronted.toNat
       ((m.insurance.toNat + m.insFronted.toNat) * m.maxFrontBps.toNat / BPS_DEN.toNat)
 
+/-- 11b. **The accounts stay.** The two portfolios and the traded markets keep their owner, their size and their SOL. -/
+def AccountsStay (d : Deal) : Prop := ∀ k ∈ d.a :: d.b :: d.fills.map (·.market),
+  let old := d.before.acctOrEmpty k; let new := d.after.acctOrEmpty k
+  new.owner = old.owner ∧ new.data.size = old.data.size ∧ new.lamports = old.lamports
+
 /-- **A call that trades nothing changes no position and no money.** -/
 def TradesNothing (d : Deal) : Prop := d.fills = [] → ∀ p ∈ [d.a, d.b],
   (∀ k, legsIn d.after p k = legsIn d.before p k) ∧ portfolioAt d.after p = portfolioAt d.before p
@@ -220,8 +233,8 @@ def TradesNothing (d : Deal) : Prop := d.fills = [] → ∀ p ∈ [d.a, d.b],
 that it may write. -/
 def Sentences (d : Deal) (written : List Pubkey) : Prop :=
   OnlyWhatFits d ∧ PositionsMove d ∧ ExactCost d ∧ MoreNeedsAll d ∧ NoHiddenLoss d ∧ BothGainsOrNone d ∧
-  OpenInterest d ∧ PremiumMoves d ∧ MoneyIsThere d ∧ OthersKeepTheirs d ∧ NothingElseChanges d written ∧
-  TradesNothing d
+  OpenInterest d ∧ PremiumMoves d ∧ MoneyIsThere d ∧ MarketMoney d ∧ OthersKeepTheirs d ∧
+  NothingElseChanges d written ∧ AccountsStay d ∧ TradesNothing d
 
 /-! ### The credit that opening may count -/
 
