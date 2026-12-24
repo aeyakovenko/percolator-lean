@@ -95,8 +95,9 @@ def WithinLimits (os : List OrderLine) (answer : ByteArray) : Prop := ∀ o ∈ 
   let price := byteArrayReadU64 answer (MatcherAnswerAt.price o.2)
   if o.1.flag2 then price ≤ o.1.price else o.1.price ≤ price
 
-/-- **The matcher answers well**: it accepts the call, and whatever it leaves, its account still has lamports and holds a
-good answer within the limits that both can trade. -/
+/-- **The matcher answers well**: it accepts the call, and whatever it leaves, its account still has lamports and
+holds a good answer within the limits that both can trade. A matcher that changes the length of its account is not
+covered by 18. -/
 def MatcherAnswers (cpi : VerifyCpiHandler) (c : Chain) (matcher ctx taker maker instructions : Pubkey)
     (os : List OrderLine) : Prop :=
   (c.acctOrEmpty ctx).executable = false ∧

@@ -297,9 +297,11 @@ theorem row_is {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (sane 
 
 /-! ### The call -/
 
-theorem askedOnce : TradeOp23.AskedOnce := by
-  intro t ⟨ok, sane, _⟩
-  obtain ⟨count, b, c₂, out, before, -, ⟨made, calls, is⟩, -⟩ := ran t ok
+/-- The data of the call is the request. -/
+theorem data_is (t : Call) (sane : Sane t.c t.pid t.dex.key) (count : 7 ≤ t.metas.length)
+    {b : OfferCall.Asked Impl.TradeRecords.Read Impl.TradeRecords.St}
+    (before : call.before (seen t count) t.c.slot = .ok b) :
+    (call.callData b t.c.slot).data.toList = (TradeOp23.request t.c t.maker.key t.ctx.key t.orders).bytes := by
   have s := seen_of t sane count before
   have keys : (seen t count).key 1 = t.taker.key ∧ (seen t count).key 3 = t.maker.key := ⟨rfl, rfl⟩
   have good : Good ((seen t count).acct 3).data := by
@@ -338,8 +340,14 @@ theorem askedOnce : TradeOp23.AskedOnce := by
   have number : b.read.seq + 1 = TradeOp23.number t.c t.ctx.key := by
     rw [s.read.number, s.from_.acct 5]
     rfl
+  rw [data, number]
+  rfl
+
+theorem askedOnce : TradeOp23.AskedOnce := by
+  intro t ⟨ok, sane, _⟩
+  obtain ⟨count, b, c₂, out, before, -, ⟨made, calls, is⟩, -⟩ := ran t ok
   refine ⟨made, calls, ?_⟩
-  rw [data, number] at is
+  rw [data_is t sane count before] at is
   exact is
 
 end Percolator.Core.Proofs.TradeWithMatcherAsked
