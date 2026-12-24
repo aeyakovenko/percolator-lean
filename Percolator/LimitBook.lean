@@ -7,7 +7,7 @@ import Percolator.LimitBook.Words
 import Percolator.LimitBook.QuoteStep
 
 /-!
-# The Limit order book as declared handlers (`percolator-lean#277`)
+# The Limit order book as declared handlers
 
 Each op takes exactly its accounts.
 `Percolator.LimitBook.entry` is the entry point of the program.

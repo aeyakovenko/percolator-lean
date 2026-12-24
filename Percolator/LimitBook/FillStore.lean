@@ -3,7 +3,7 @@ import LeanSVM.Verify.StepHandler
 import LeanSVM.Verify.TxForward
 
 /-!
-# The stores of one fill (`percolator-lean#277`)
+# The stores of one fill
 
 What `fillAt` does after its checks: every read, then the stores.
 -/

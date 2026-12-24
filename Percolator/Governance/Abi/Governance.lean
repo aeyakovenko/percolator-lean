@@ -411,7 +411,7 @@ def recordClosed : Chain :=
 #guard runGovEntry (recordChain (openProposal 1) 100) closeVoteMs [] closeVoteRecordIx == Err.missingRequiredSignature
 -- While one can still vote, the record stays
 #guard runGovEntry (recordChain (openProposal 1) 99) closeVoteMs [abiOwnerKey] closeVoteRecordIx == GErr.badParams
--- Another proposal is at the address now, or somebody sent lamports to it after the proposal was closed (#373)
+-- Another proposal is at the address now, or somebody sent lamports to it after the proposal was closed
 #guard runGovEntry (recordChain (openProposal 2) 99) closeVoteMs [abiOwnerKey] closeVoteRecordIx == 0
 #guard runGovEntry (recordChain ⟨abiPropKey, systemProgId, 890_880, mkZeroBytes 0, false⟩ 99) closeVoteMs [abiOwnerKey]
   closeVoteRecordIx == 0

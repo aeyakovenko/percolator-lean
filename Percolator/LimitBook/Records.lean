@@ -2,7 +2,7 @@ import LeanSVM.Verify.TypedRecordForm
 import Percolator.Layout
 
 /-!
-# The Limit order book's accounts and instruction data (`percolator-lean#277`)
+# The Limit order book's accounts and instruction data
 
 A book is 896 bytes: a `Head`, eight `Quote` answers at `16 + 16 * j` and eight `Order`s at `256 + 80 * i`.
 -/

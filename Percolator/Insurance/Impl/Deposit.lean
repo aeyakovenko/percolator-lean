@@ -52,7 +52,7 @@ open Deposit LeanSVM.Verify.Query in
   check ((← Percolator.Rec.Market.q.status mkt) == STATUS_ACTIVE) PErr.invalidStatus
   check (← keyEqConst (.account token) poolTokenProg) PErr.invalidTokenProg
   let kind ← Pool.q.poolKind pool
-  -- An insurance pool takes no deposit while its cash is fronted: new shares would be diluted (#252).
+  -- An insurance pool takes no deposit while its cash is fronted: new shares would be diluted.
   check ((← Percolator.Rec.Market.q.insFronted mkt) == 0 || kind != 0) PErr.nonzeroState
   let nav ← word mkt (poolCashOff kind)
   check ((← size receipt) == Receipt.size) Err.invalidAccountData

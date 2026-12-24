@@ -2,7 +2,7 @@ import Percolator.LimitBook.QuoteStep
 import Percolator.LimitBook.FillStore
 
 /-!
-# The compiled loop does what `answer` says (`percolator-lean#277`)
+# The compiled loop does what `answer` says
 -/
 set_option autoImplicit false
 

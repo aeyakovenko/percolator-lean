@@ -14,7 +14,7 @@ namespace Percolator.Rec
 
 open LeanSVM
 
-/-- One DEX. No trade and no refresh changes it, so markets can run in parallel (#386). -/
+/-- One DEX. No trade and no refresh changes it, so markets can run in parallel. -/
 svm_struct Dex marker "PDEX" error Percolator.PErr.invalidMagic where
   | vaultBump       : u8     @ 4
   | decimals        : u8     @ 5

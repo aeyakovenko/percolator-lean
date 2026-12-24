@@ -155,7 +155,7 @@ def Crankable : Prop :=
     (a.mode = MODE_TERMINAL → hasHandler a.settleKind = true ∧
       BPS_DEN ≤ a.minSettle ∧ a.minSettle ≤ a.maxSettle ∧ a.maxSettle ≤ MAX_PRICE)
 
-/-- **The after-hours band** (#385) is not zero and satisfies
+/-- **The after-hours band** is not zero and satisfies
 `band * (1 + maintenance) ≤ initial - maintenance`, so that a price move by the band alone does not take a
 position opened with full initial margin at the last live price to liquidation.
 Not covered: a mark that was already outside the band when the feed stopped, positions opened at a mark
