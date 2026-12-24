@@ -56,8 +56,10 @@ structure Table (r : Call op) (L A : List Rec.Leg) : Prop where
     (r.after.acctOrEmpty r.portfolio.key).data = (r.c.acctOrEmpty r.portfolio.key).data
 
 theorem paid_le_gain (r : Call op) (l : Rec.Leg) : r.paid l ≤ r.gain l := by
-  unfold Call.paid
+  unfold Call.paid Positions.payable funds
   dsimp only
+  split
+  · omega
   split <;> omega
 
 theorem flat_mm {l : Rec.Leg} {m : Rec.Market} (empty : l.rawBasis = 0) (bps : UInt64) : marginNeeded l m bps = 0 := by

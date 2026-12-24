@@ -61,6 +61,7 @@ theorem payBoth_cases {t : Terms} {p p' : Pool} {a b a' b' : Trader}
   dsimp only at l3 c3 e3 c4 e4 ⊢
   rw [UInt64.zero_add] at *
   subst e3 e4
+  rw [payable_full] at l3
   split at l3
   · subst l3
     have toA : least a.unpaid paid = a.unpaid := UInt64.toNat_inj.mp (by rw [least_toNat]; omega)
@@ -179,7 +180,7 @@ theorem book_money {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
   omega
 
 /-- After paying, the pool's money can still be counted. -/
-theorem funds_after {t : Impl.Settle.Terms} {p p' : Pool} {x x' : Trader}
+theorem funds_after {inPart : Bool} {t : Impl.Settle.Terms} {p p' : Pool} {x x' : Trader}
     (h : (payGains inPart t p x).eval = .ok (p', x')) (small : p.insurance.toNat + p.cash.toNat < 2 ^ 64) :
     ∃ money, (poolFunds t p').eval = .ok money ∧ money.toNat = fundsNat t p' := by
   obtain ⟨limit, _, paid, hl, -, -, hi, -, -, e⟩ := (payGains_iff ..).mp h
@@ -256,7 +257,7 @@ theorem credit_after {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' : Tra
   obtain ⟨p1, p2, p3, a1, b1, h1, h2, h3, h4⟩ := bookBoth_ok h
   have m1 := book_money h1
   have m2 := book_money h2
-  have less (q q' : Pool) (x x' : Trader) (h : (payGains inPart t q x).eval = .ok (q', x')) :
+  have less (q q' : Pool) (x x' : Trader) (h : (payGains false t q x).eval = .ok (q', x')) :
       q'.insurance.toNat + q'.cash.toNat ≤ q.insurance.toNat + q.cash.toNat := by
     obtain ⟨_, _, paid, -, -, -, hi, -, -, e⟩ := (payGains_iff ..).mp h
     simp only [Prod.mk.injEq] at e
