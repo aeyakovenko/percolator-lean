@@ -1,3 +1,4 @@
+import LeanSVM.Svm.WitnessKit
 import Percolator.Governance.Proofs.History
 import Percolator.Incentives.Proofs.Schedule
 import Percolator.Incentives.Proofs.TargetsKept
@@ -17,6 +18,45 @@ set_option autoImplicit false
 namespace Percolator.Incentives
 
 open LeanSVM LeanSVM.Verify
+
+/-! ### What is needed of a governance program
+
+`OneTargetPerProposal` of the page is for Percolator's Governance. The argument needs only these two rules of the
+governance program (`oneTarget_of_keeps`); they are Governance's `OneProposalPerNumber` and `WhatPassedStays`. -/
+
+def IsGovProposal (c : Chain) (gov k : Pubkey) : Prop :=
+  IsRecord (c.acctOrEmpty k) gov GovProposal.size PROPOSAL
+
+def govProposalAt (c : Chain) (k : Pubkey) : GovProposal := GovProposal.readBytes (c.acctOrEmpty k).data
+
+/-- `b` is the proposal `a` at a later time. Only the votes and `passed` can differ: the votes only grow, and `passed`
+goes only from open (0) to passed (1) to vetoed (2). A veto is never vetoed. -/
+structure SameProposal (a b : GovProposal) : Prop where
+  same : b = { a with passed := b.passed, yesVotes := b.yesVotes, pad := b.pad }
+  votes : a.yesVotes ≤ b.yesVotes
+  passed : b.passed = a.passed ∨ (a.passed = 0 ∧ b.passed = 1) ∨
+    (a.passed ≤ 1 ∧ b.passed = 2 ∧ a.actionKind ≠ Percolator.GovernanceModule.VETO)
+
+/-- What the governance program `gov` keeps from `c` to the later `c'`. -/
+structure GovernanceKeeps (gov : Pubkey) (c c' : Chain) : Prop where
+  /-- A realm never gives a number twice. -/
+  oneProposalPerNumber : ∀ k k' : Pubkey, IsGovProposal c gov k → IsGovProposal c' gov k' →
+    (govProposalAt c k).realm = (govProposalAt c' k').realm →
+    (govProposalAt c k).proposalId = (govProposalAt c' k').proposalId →
+    k = k' ∧ SameProposal (govProposalAt c k) (govProposalAt c' k')
+  /-- A proposal that passed is there for ever, also after a veto. So a vetoed proposal is never passed again. -/
+  whatPassedStays : ∀ k : Pubkey, IsGovProposal c gov k → (govProposalAt c k).passed ≠ 0 →
+    (govProposalAt c k).actionKind ≠ Percolator.GovernanceModule.VETO →
+    IsGovProposal c' gov k ∧ SameProposal (govProposalAt c k) (govProposalAt c' k)
+
+/-- One instruction, or a row of strangers' ones, across which `gov` keeps its two rules from first to last. -/
+def GovernedStep (dep : Deployment) (gov : Pubkey) (c : Chain) (e : TxEntry) (c' : Chain) : Prop :=
+  (EntryStep dep c e c' ∨ Strangers dep c c') ∧ GovernanceKeeps gov c c'
+
+/-- Percolator's Governance keeps this over its own history. -/
+def PercolatorGovernanceKeeps : Prop := ∀ (dep : Deployment) (c c' : Chain),
+  Percolator.Governance.Audit.OnChain dep c → Percolator.Governance.Audit.Leads dep c c' →
+  GovernanceKeeps dep.progId c c'
 
 theorem percolatorGovernanceKeeps : PercolatorGovernanceKeeps := by
   intro dep c c' reached leads
@@ -338,14 +378,106 @@ theorem held_same (a : Added) (pid : Pubkey) (c c' : Chain)
     rw [same _ there.1]
     exact ⟨there, fits.1, fits.2.1, fits.2.2.imp_right (safe _)⟩
 
+theorem Strangers.path {dep : Deployment} {c c' : Chain} (run : Strangers dep c c') :
+    ∃ seen, HistoryPath (EntryStep dep) c seen c' := by
+  induction run with
+  | nil => exact ⟨_, .nil _⟩
+  | step run _ ih =>
+    obtain ⟨_, rest⟩ := ih
+    exact ⟨_, .entry run rest⟩
+
+/-- Strangers leave the program's accounts as they are, except that lamports can come in. -/
+theorem Strangers.keeps {dep : Deployment} {c c' : Chain} (run : Strangers dep c c') {k : Pubkey} {x : ChainAcct}
+    (had : c.accts k = some x) (owned : x.owner = dep.progId) :
+    ∃ more, x.lamports.toNat ≤ more.toNat ∧ c'.accts k = some { x with lamports := more } := by
+  induction run generalizing x with
+  | nil => exact ⟨x.lamports, Nat.le_refl _, had⟩
+  | step run _ ih =>
+    cases run with
+    | other notOurs rules _ =>
+      obtain ⟨m, le, has⟩ := rules.ownerRule k x had (by rw [owned]; exact notOurs.symm)
+      obtain ⟨m', le', has'⟩ := ih has owned
+      exact ⟨m', Nat.le_trans le le', has'⟩
+
+theorem Strangers.record {dep : Deployment} {c c' : Chain} (run : Strangers dep c c') {k : Pubkey} {size : UInt64}
+    {marker : UInt32} (is : IsRecord (c.acctOrEmpty k) dep.progId size marker) :
+    IsRecord (c'.acctOrEmpty k) dep.progId size marker ∧ (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data := by
+  obtain ⟨live, owned, sized, marked⟩ := is
+  cases had : c.accts k with
+  | none => exact absurd (by simp [Chain.acctOrEmpty, had]) live
+  | some x =>
+    have old : c.acctOrEmpty k = x := by simp only [Chain.acctOrEmpty, had]
+    rw [old] at live owned sized marked ⊢
+    obtain ⟨more, le, has⟩ := run.keeps had owned
+    have new : c'.acctOrEmpty k = { x with lamports := more } := by simp only [Chain.acctOrEmpty, has]
+    rw [new]
+    refine ⟨⟨fun zero => live (UInt64.toNat_inj.mp ?_), owned, sized, marked⟩, rfl⟩
+    change more = 0 at zero
+    rw [zero] at le
+    exact Nat.le_zero.mp le
+
+theorem held_strangers (a : Added) (dep : Deployment) (c c' : Chain) (run : Strangers dep c c')
+    (keeps : GovernanceKeeps a.gov c c') (held : Held a dep.progId c) : Held a dep.progId c' := by
+  have passed : (govProposalAt c a.prop).passed ≠ 0 := by
+    rcases held.decided with h | h <;> rw [h] <;> decide
+  have kind : (govProposalAt c a.prop).actionKind ≠ Percolator.GovernanceModule.VETO := by
+    rw [held.kind]
+    exact add_not_veto
+  obtain ⟨prop, same⟩ := keeps.whatPassedStays a.prop held.prop passed kind
+  have fields := same.same
+  have config := run.record held.config
+  have configs : configAt c' a.cfg = configAt c a.cfg := by unfold configAt; rw [config.2]
+  have later : (govProposalAt c' a.prop).passed = (govProposalAt c a.prop).passed ∨
+      (govProposalAt c' a.prop).passed = 2 := by
+    rcases same.passed with h | ⟨zero, -⟩ | ⟨-, two, -⟩
+    · exact .inl h
+    · exact absurd zero passed
+    · exact .inr two
+  refine ⟨config.1, ?_, ?_, prop, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [configs]
+    exact held.gov
+  · rw [configs]
+    exact held.realm
+  · rw [fields]
+    exact held.propRealm
+  · rw [fields]
+    exact held.number
+  · rw [fields]
+    exact held.named
+  · rw [fields]
+    exact held.kind
+  · rcases later with h | h
+    · rw [h]
+      exact held.decided
+    · exact .inr h
+  · intro k is realm number
+    refine (keeps.oneProposalPerNumber a.prop k held.prop is ?_ ?_).1.symm
+    · rw [realm]
+      exact held.propRealm
+    · rw [number]
+      exact held.number
+  · rcases held.decided with open_ | vetoed
+    · rcases later with h | h
+      · obtain ⟨there, fits⟩ := held.target.resolve_left (by rw [open_]; decide)
+        have target := run.record (k := a.target) there
+        refine .inr ⟨target.1, ?_⟩
+        have kept : a.Target c (c'.acctOrEmpty a.target).data := target.2 ▸ fits
+        exact kept.keep keeps
+      · exact .inl h
+    · rcases later with h | h
+      · exact .inl (h.trans vetoed)
+      · exact .inl h
+
 theorem held_history (a : Added) (dep : Deployment) (c c' : Chain) (history : List TxEntry)
     (path : HistoryPath (GovernedStep dep a.gov) c history c') (reached : Reached entry dep c)
     (held : Held a dep.progId c) : Held a dep.progId c' := by
   induction path with
   | nil => exact held
   | entry step _ ih =>
-    exact ih (reached_after reached (.entry step.1 (.nil _)))
-      (held_step a dep _ _ _ reached step.1 step.2 held)
+    rcases step with ⟨one | row, keeps⟩
+    · exact ih (reached_after reached (.entry one (.nil _))) (held_step a dep _ _ _ reached one keeps held)
+    · obtain ⟨_, way⟩ := row.path
+      exact ih (reached_after reached way) (held_strangers a dep _ _ row keeps held)
   | @reap b _ _ _ ih =>
     have kept : ∀ k, (b.acctOrEmpty k).lamports ≠ 0 →
         (reapZeroLamportAccounts b).acctOrEmpty k = b.acctOrEmpty k := by
@@ -368,7 +500,12 @@ theorem held_history (a : Added) (dep : Deployment) (c c' : Chain) (history : Li
     exact ih (reached_after reached (.time slot accts (.nil _)))
       (held_same a _ _ _ (fun k _ => same k) (fun k _ => same k) held)
 
-theorem oneTargetPerProposal : OneTargetPerProposal := by
+/-- With any governance program that keeps the two rules. -/
+theorem oneTarget_of_keeps : ∀ (dep : Deployment) (d₁ d₂ : AddTarget) (between : List TxEntry),
+    Reached entry dep d₁.c → Stepped dep d₁ → Stepped dep d₂ →
+    GovernanceKeeps d₁.cfg.before.govProgram d₁.c d₁.committed →
+    HistoryPath (GovernedStep dep d₁.cfg.before.govProgram) d₁.committed between d₂.c →
+    d₁.cfg.key = d₂.cfg.key → d₁.prop.before.proposalId = d₂.prop.before.proposalId → False := by
   intro dep d₁ d₂ between reached stepped₁ stepped₂ first path sameCfg sameNumber
   obtain ⟨cpi, linked, returns, policy, unlinked, ok₁, after, -⟩ := stepped_ran reached.1 stepped₁
   obtain ⟨cpi', linked', returns', policy', unlinked', ok₂, -, -⟩ := stepped_ran reached.1 stepped₂
@@ -477,7 +614,153 @@ theorem oneTargetPerProposal : OneTargetPerProposal := by
   have owner' : (d₂.c.acctOrEmpty d₂.target.key).owner = systemProgId := unused.1
   exact reached.2.1 (still.2.1.symm.trans owner')
 
+/-! ### With Percolator's Governance -/
+
+/-- Governance keeps its two rules across `path`, whose steps it sees. -/
+theorem keepsAlong (gov : Deployment) {c c' : Chain} (onChain : Percolator.Governance.Audit.OnChain gov c)
+    {seen : List TxEntry} (path : HistoryPath (EntryStep gov) c seen c') : GovernanceKeeps gov.progId c c' :=
+  percolatorGovernanceKeeps gov c c' onChain ⟨seen, path⟩
+
+theorem onChain_after {gov : Deployment} {c c' : Chain} (onChain : Percolator.Governance.Audit.OnChain gov c)
+    {seen : List TxEntry} (path : HistoryPath (EntryStep gov) c seen c') :
+    Percolator.Governance.Audit.OnChain gov c' := by
+  obtain ⟨⟨entry, ne, c₀, history, fresh, before⟩, other⟩ := onChain
+  exact ⟨⟨entry, ne, c₀, _, fresh, path_append before path⟩, other⟩
+
+theorem JoinedStep.governanceSees {inc gov : Deployment} {c c' : Chain} {e : TxEntry}
+    (step : JoinedStep inc gov c e c') : ∃ seen, HistoryPath (EntryStep gov) c seen c' := by
+  cases step with
+  | incentives _ forGov => exact forGov.path
+  | governance run _ => exact ⟨_, .entry run (.nil _)⟩
+  | third _ forGov => exact forGov.path
+
+/-- A joined history is a history of this program across whose steps Governance keeps its rules. -/
+theorem governed (inc gov : Deployment) {c c' : Chain} {between : List TxEntry}
+    (path : HistoryPath (JoinedStep inc gov) c between c') (onChain : Percolator.Governance.Audit.OnChain gov c) :
+    HistoryPath (GovernedStep inc gov.progId) c between c' := by
+  induction path with
+  | nil => exact .nil _
+  | entry step _ ih =>
+    obtain ⟨_, way⟩ := step.governanceSees
+    refine .entry ⟨?_, keepsAlong gov onChain way⟩ (ih (onChain_after onChain way))
+    cases step with
+    | incentives run _ => exact .inl run
+    | governance _ forInc => exact .inr forInc
+    | third forInc _ => exact .inr forInc
+  | reap _ ih => exact .reap (ih (onChain_after onChain (.reap (.nil _))))
+  | time slot accts _ ih => exact .time slot accts (ih (onChain_after onChain (.time slot accts (.nil _))))
+
+theorem oneTargetPerProposal : OneTargetPerProposal := by
+  intro inc gov d₁ d₂ between reached onChain names run₁ run₂ path sameCfg sameNumber
+  obtain ⟨pid₁, step₁⟩ := run₁
+  obtain ⟨pid₂, step₂⟩ := run₂
+  obtain ⟨_, way⟩ := step₁.governanceSees
+  cases step₁ with
+  | incentives one _ =>
+    cases step₂ with
+    | incentives two _ =>
+      have first := keepsAlong gov onChain way
+      rw [← names] at first
+      exact oneTarget_of_keeps inc d₁ d₂ between reached ⟨pid₁, one⟩ ⟨pid₂, two⟩ first
+        (names ▸ governed inc gov path (onChain_after onChain way)) sameCfg sameNumber
+
+/-! ### A step that pays or makes an account, as strangers see it -/
+
+/-- One instruction of `q` that spends System accounts and gives new ones to itself is, for another program, a
+System instruction and then one of `q`. -/
+theorem strangers_of_creation (dep : Deployment) (q : Pubkey) (c c' : Chain) (other : q ≠ dep.progId)
+    (notSystem : dep.progId ≠ systemProgId) (qSystem : q ≠ systemProgId) (qToken : q ≠ splTokenProgId)
+    (clock : c' = { c with accts := c'.accts, keysConsistent := c'.keysConsistent })
+    (changes : ∀ k, c'.accts k = c.accts k ∨
+      ((c.acctOrEmpty k).owner = q ∧ (c'.acctOrEmpty k).owner = q) ∨
+      ((c.acctOrEmpty k).owner = systemProgId ∧
+        ((c'.acctOrEmpty k).owner = systemProgId ∨ (c'.acctOrEmpty k).owner = q))) :
+    Strangers dep c c' := by
+  let blank : ChainAcct → ChainAcct := fun x => { x with data := LeanSVM.Svm.WitnessKit.mkZeroBytes x.data.size }
+  let accts : Pubkey → Option ChainAcct := fun k =>
+    if (c'.acctOrEmpty k).owner = q ∧ (c.acctOrEmpty k).owner ≠ q then (c'.accts k).map blank
+    else if (c.acctOrEmpty k).owner = q then c.accts k else c'.accts k
+  have keys : ∀ k a, accts k = some a → a.key = k := by
+    intro k a has
+    simp only [accts] at has
+    split at has
+    · obtain ⟨x, was, rfl⟩ := Option.map_eq_some_iff.mp has
+      exact c'.keysConsistent k x was
+    split at has
+    · exact c.keysConsistent k a has
+    · exact c'.keysConsistent k a has
+  let mid : Chain := { c with accts, keysConsistent := keys }
+  have of : ∀ (d : Chain) k a, d.accts k = some a → d.acctOrEmpty k = a := fun d k a h => by
+    simp only [Chain.acctOrEmpty, h]
+  have first : AgaveExternalIxStep systemProgId dep.isOffCurve dep.isProgPda dep.userSigns c mid := by
+    refine ⟨Nat.le_refl _, fun k a had foreign => ?_, fun target k b ne before has owned i inside => ?_,
+      fun token => absurd token (by decide)⟩
+    · refine ⟨a.lamports, Nat.le_refl _, ?_⟩
+      show accts k = some a
+      have was := of c k a had
+      by_cases mine : a.owner = q
+      · simp only [accts, was, mine, ne_eq, not_true_eq_false, and_false, ite_false, ite_true]
+        exact had
+      · rcases changes k with same | ⟨h, -⟩ | ⟨h, -⟩
+        · have new : c'.acctOrEmpty k = a := by rw [← was]; unfold Chain.acctOrEmpty; rw [same]
+          simp only [accts, was, new, mine, false_and, ite_false]
+          exact same.trans had
+        · exact absurd (was ▸ h) mine
+        · exact absurd (was ▸ h) foreign
+    · change accts k = some b at has
+      simp only [accts] at has
+      split at has
+      · obtain ⟨x, -, rfl⟩ := Option.map_eq_some_iff.mp has
+        exact LeanSVM.Svm.WitnessKit.byteArrayRead_mkZeroBytes _ _
+      rename_i notNew
+      split at has
+      · rcases before with none_ | ⟨y, was, not_⟩
+        · exact nomatch none_.symm.trans has
+        · exact absurd (Option.some.inj (was.symm.trans has) ▸ owned) not_
+      · rename_i notMine
+        have new := of c' k b has
+        rcases changes k with same | ⟨h, -⟩ | ⟨-, h | h⟩
+        · rw [same] at has
+          rcases before with none_ | ⟨y, was, not_⟩
+          · exact nomatch none_.symm.trans has
+          · exact absurd (Option.some.inj (was.symm.trans has) ▸ owned) not_
+        · exact absurd h notMine
+        · exact absurd (owned.symm.trans (new ▸ h)) ne
+        · exact absurd ⟨h, notMine⟩ notNew
+  have second : AgaveExternalIxStep q dep.isOffCurve dep.isProgPda dep.userSigns mid c' := by
+    refine ⟨Nat.le_of_eq (congrArg (fun x : Chain => x.slot.toNat) clock).symm, fun k a had foreign => ?_,
+      fun target k b ne before has owned i _ => ?_, fun token => absurd token qToken⟩
+    · refine ⟨a.lamports, Nat.le_refl _, ?_⟩
+      change accts k = some a at had
+      show c'.accts k = some a
+      simp only [accts] at had
+      split at had
+      · rename_i new
+        obtain ⟨x, was, rfl⟩ := Option.map_eq_some_iff.mp had
+        exact absurd (of c' k x was ▸ new.1) foreign
+      split at had
+      · rename_i mine
+        exact absurd (of c k a had ▸ mine) foreign
+      · exact had
+    · exfalso
+      have same : accts k = some b := by
+        have new := of c' k b has
+        simp only [accts, new, owned, ne, false_and, ite_false]
+        split
+        · rename_i mine
+          rcases changes k with same | ⟨-, h⟩ | ⟨h, -⟩
+          · exact same.symm.trans has
+          · exact absurd (owned.symm.trans (new ▸ h)) ne
+          · exact absurd (mine.symm.trans h) qSystem
+        · exact has
+      rcases before with none_ | ⟨y, was, not_⟩
+      · exact nomatch none_.symm.trans same
+      · exact not_ (Option.some.inj (was.symm.trans same) ▸ owned)
+  refine .step (c' := mid) (.other notSystem.symm first rfl) (.step (.other other second ?_) (.nil _))
+  exact clock
+
 #print axioms percolatorGovernanceKeeps
+#print axioms oneTarget_of_keeps
 #print axioms oneTargetPerProposal
 
 end Percolator.Incentives

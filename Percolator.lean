@@ -70,6 +70,7 @@ import Percolator.Incentives.Proofs.EpochInv
 import Percolator.Incentives.Proofs.EpochOps
 import Percolator.Incentives.Proofs.EpochStep
 import Percolator.Incentives.Proofs.Example
+import Percolator.Incentives.Proofs.ExampleJoined
 import Percolator.Incentives.Proofs.ExampleLong
 import Percolator.Incentives.Proofs.ExamplePast
 import Percolator.Incentives.Proofs.OpsExample
