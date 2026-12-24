@@ -63,7 +63,7 @@ theorem vetoRate_ok : vetoRateCall.ok := by
 def vetoWeightCall : VetoWeight where
   c := WitnessAuto.mkChain 10 [ours cfgKey (cfgBytes 0 0 0 1 6000),
     propAcct weightProp 2 SET_WEIGHT targetKey 6000,
-    ours targetKey (targetBytes 4000 6000 1 7)]
+    ours targetKey (targetBytes 4000 6000 1 8)]
   pid := pid
   sg := []
   ix := bytes [10]

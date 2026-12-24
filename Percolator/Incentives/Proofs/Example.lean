@@ -64,7 +64,7 @@ def destAcct : ChainAcct :=
     [1] ++ zeros 56), false⟩
 
 /-! What the longer histories of `ExampleLong` use as well: a second person with a receipt and a token account, and
-the Governance program's proposals, all with number 7. -/
+the Governance program's proposals. -/
 
 abbrev user2 : Pubkey := ⟨14, 0, 0, 0⟩
 abbrev receipt2 : Pubkey := ⟨15, 0, 0, 0⟩
@@ -72,7 +72,6 @@ abbrev dest2 : Pubkey := ⟨16, 0, 0, 0⟩
 abbrev rateProp : Pubkey := ⟨11, 0, 0, 0⟩
 abbrev weightProp : Pubkey := ⟨12, 0, 0, 0⟩
 abbrev addProp : Pubkey := ⟨17, 0, 0, 0⟩
-abbrev vetoProp : Pubkey := ⟨18, 0, 0, 0⟩
 /-- What a second target rewards. -/
 abbrev rewarded2 : Pubkey := ⟨19, 0, 0, 0⟩
 
@@ -84,19 +83,22 @@ def dest2Acct : ChainAcct :=
   ⟨dest2, splTokenProgId, 1, bytes (pubkeyToBytes mintKey ++ pubkeyToBytes user2 ++ u64ToLeBytes 0 ++ zeros 36 ++
     [1] ++ zeros 56), false⟩
 
-/-- A Governance proposal with number 7: `passed` 1 is passed, 2 vetoed. `named` is the target's address for a weight
-and the rewarded account for a new target. -/
-def propBytes (passed kind : UInt8) (named : Pubkey) (value : UInt64) : List UInt8 :=
-  u32ToLeBytes PROPOSAL ++ [passed, kind, 0, 0] ++ pubkeyToBytes gov ++ u64ToLeBytes 7 ++ pubkeyToBytes named ++
+/-- The realm gives every proposal another number. -/
+def numberOf (k : Pubkey) : UInt64 := if k = weightProp then 8 else if k = addProp then 9 else 7
+
+/-- A Governance proposal: `passed` 1 is passed, 2 vetoed. `named` is the target's address for a weight and the
+rewarded account for a new target. -/
+def propBytes (number : UInt64) (passed kind : UInt8) (named : Pubkey) (value : UInt64) : List UInt8 :=
+  u32ToLeBytes PROPOSAL ++ [passed, kind, 0, 0] ++ pubkeyToBytes gov ++ u64ToLeBytes number ++ pubkeyToBytes named ++
   pubkeyToBytes receiptProg ++ u64ToLeBytes value ++ u64ToLeBytes 10 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0
 
 def propAcct (k : Pubkey) (passed kind : UInt8) (named : Pubkey) (value : UInt64) : ChainAcct :=
-  ⟨k, gov, 10000000, bytes (propBytes passed kind named value), false⟩
+  ⟨k, gov, 10000000, bytes (propBytes (numberOf k) passed kind named value), false⟩
 
 def others : List ChainAcct :=
   [mintAcct, userAcct, receiptAcct, destAcct, user2Acct, receipt2Acct, dest2Acct,
     propAcct rateProp 1 SET_RATE rewarded 5000, propAcct weightProp 1 SET_WEIGHT targetKey 6000,
-    propAcct addProp 1 ADD_TARGET rewarded2 0, propAcct vetoProp 2 ADD_TARGET rewarded2 0]
+    propAcct addProp 1 ADD_TARGET rewarded2 0]
 
 def chain (who : Pubkey) : Chain := WitnessAuto.mkChain 10 (cfgAcct who :: others)
 

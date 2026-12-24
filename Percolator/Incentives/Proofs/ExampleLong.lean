@@ -16,7 +16,8 @@ Longer histories of one distributor, for what the sentences over histories ask f
 
 * A proposal is applied and then tried again, as the same kind and as the other: `NoApplyTwice`, up to the second call,
   which is refused.
-* A target is added, vetoed and added again from the same proposal: `OneTargetPerProposal`, with its `VetoAdd` between.
+* A target is added, its proposal is vetoed, `VetoAdd` closes it, and the same proposal cannot add it again:
+  `OneTargetPerProposal`, with its premise about the governance program.
 * Two submissions of one receipt (`NoSlotTwice`), and two claims from one pool by two people (`SameShares`).
 * After a claim: the same claim again (`NoClaimTwice`) and a submission (`NoSubmitAfterClaim`) are refused.
 -/
@@ -367,7 +368,7 @@ theorem target2At : AtCanonical (u32ToLeBytes seedTarget ++ pubkeyToBytes cfgKey
 abbrev targetMetas : List TxAccMeta :=
   [⟨cfgKey, true⟩, ⟨addProp, false⟩, ⟨user, true⟩, ⟨systemProgId, false⟩, ⟨target2, true⟩, ⟨rewarded2, false⟩]
 
-abbrev vetoMetas : List TxAccMeta := [⟨cfgKey, true⟩, ⟨vetoProp, false⟩, ⟨target2, true⟩, ⟨user, true⟩]
+abbrev vetoMetas : List TxAccMeta := [⟨cfgKey, true⟩, ⟨addProp, false⟩, ⟨target2, true⟩, ⟨user, true⟩]
 
 def targetCall (c : Chain) (fits : AgaveTxBounds c targetMetas [user] (bytes [9])) : AddTarget where
   c := c
@@ -404,9 +405,9 @@ theorem targetReads (c : Chain) (fits : AgaveTxBounds c targetMetas [user] (byte
     (targetCall c fits).target.key = target2 ∧
     (targetCall c fits).prop.before = GovProposal.readBytes (c.acctOrEmpty addProp).data := ⟨rfl, rfl, rfl, rfl⟩
 
-/-- What `AddTarget` of the second target asks of a chain: the config as after `AddFirst`, the proposal untouched, no
-account at the target, and a user who can pay. -/
-structure Addable (c : Chain) (money : UInt64) : Prop where
+/-- What `AddTarget` of the second target asks of a chain: the config as after `AddFirst`, the proposal, no account at
+the target, and a user who can pay. With `passed` 1 the call succeeds, with 2 it is refused. -/
+structure Addable (passed : UInt8) (c : Chain) (money : UInt64) : Prop where
   slot : c.slot = 10
   rent : c.rent = {}
   cfg : IsRecord (c.acctOrEmpty cfgKey) pid IncentiveConfig.size CONFIG
@@ -422,12 +423,12 @@ structure Addable (c : Chain) (money : UInt64) : Prop where
   enough : 90000000 ≤ money.toNat
   free : (c.acctOrEmpty target2).owner = systemProgId ∧ (c.acctOrEmpty target2).data.size = 0 ∧
     (c.acctOrEmpty target2).lamports = 0 ∧ (c.acctOrEmpty target2).executable = false
-  prop : c.acctOrEmpty addProp = propAcct addProp 1 ADD_TARGET rewarded2 0
-  veto : c.acctOrEmpty vetoProp = propAcct vetoProp 2 ADD_TARGET rewarded2 0
+  prop : c.acctOrEmpty addProp = propAcct addProp passed ADD_TARGET rewarded2 0
   sys : c.acctOrEmpty systemProgId = (chain pid).acctOrEmpty systemProgId
   rewarded : c.acctOrEmpty rewarded2 = (chain pid).acctOrEmpty rewarded2
 
-theorem Addable.fits {c : Chain} {money : UInt64} (h : Addable c money) :
+theorem Addable.fits {passed : UInt8} {c : Chain} {money : UInt64} (h : Addable passed c money)
+    (size : (propAcct addProp passed ADD_TARGET rewarded2 0).data.size ≤ 1000) :
     AgaveTxBounds c targetMetas [ExampleProof.user] (bytes [9]) := by
   refine small (show 6 ≤ 8 by decide) (fun m hm => ?_) (by decide +kernel)
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
@@ -435,7 +436,7 @@ theorem Addable.fits {c : Chain} {money : UInt64} (h : Addable c money) :
   · change (c.acctOrEmpty cfgKey).data.size ≤ 1000
     rw [h.cfg.2.2.1]; decide
   · change (c.acctOrEmpty addProp).data.size ≤ 1000
-    rw [h.prop]; decide +kernel
+    rw [h.prop]; exact size
   · change (c.acctOrEmpty ExampleProof.user).data.size ≤ 1000
     rw [h.user]; exact Nat.zero_le _
   · change (c.acctOrEmpty systemProgId).data.size ≤ 1000
@@ -445,7 +446,7 @@ theorem Addable.fits {c : Chain} {money : UInt64} (h : Addable c money) :
   · change (c.acctOrEmpty rewarded2).data.size ≤ 1000
     rw [h.rewarded]; decide +kernel
 
-theorem addOk {c : Chain} {money : UInt64} (h : Addable c money)
+theorem addOk {c : Chain} {money : UInt64} (h : Addable 1 c money)
     (fits : AgaveTxBounds c targetMetas [user] (bytes [9])) : (targetCall c fits).ok := by
   let d := targetCall c fits
   have propOld : d.prop.old = propAcct addProp 1 ADD_TARGET rewarded2 0 := h.prop
@@ -490,22 +491,185 @@ theorem addOk {c : Chain} {money : UInt64} (h : Addable c money)
       exact Nat.le_trans amount (Nat.le_trans (by decide) h.enough)
   exact addTarget_works d h.free.2.2.2 (by rw [userOld]; rfl) (usual h.rent) can allowed
 
-/-- A target is added, vetoed and added again from the same proposal. The veto is a second proposal of the realm with
-the same number and rewarded account, which is all `VetoAdd` asks of it. -/
+/-! What the premise about the governance program needs of the chains of this history. -/
+
+/-- The proposals of the realm, `addProp` with `passed`, and nothing else is the Governance program's. -/
+structure Proposals (passed : UInt8) (c : Chain) : Prop where
+  rate : c.acctOrEmpty rateProp = propAcct rateProp 1 SET_RATE rewarded 5000
+  weight : c.acctOrEmpty weightProp = propAcct weightProp 1 SET_WEIGHT targetKey 6000
+  add : c.acctOrEmpty addProp = propAcct addProp passed ADD_TARGET rewarded2 0
+  only : ∀ k, (c.acctOrEmpty k).owner = gov → k = rateProp ∨ k = weightProp ∨ k = addProp
+
+theorem unchanged (a : GovProposal) : SameProposal a a := ⟨by cases a; rfl, Nat.le_refl _, .inl rfl⟩
+
+/-- The Governance program keeps its two rules from a chain with `addProp` passed to a later one where it is as it was,
+or vetoed. -/
+theorem keeps {before after : UInt8} {c c' : Chain} (h : Proposals before c) (h' : Proposals after c')
+    (step : (before = 1 ∧ after = 1) ∨ (before = 1 ∧ after = 2) ∨ (before = 2 ∧ after = 2)) :
+    GovernanceKeeps gov c c' := by
+  have one : ∀ k, IsGovProposal c gov k → k = rateProp ∨ k = weightProp ∨ k = addProp :=
+    fun k is => h.only k is.2.1
+  have one' : ∀ k, IsGovProposal c' gov k → k = rateProp ∨ k = weightProp ∨ k = addProp :=
+    fun k is => h'.only k is.2.1
+  have same : ∀ k, k = rateProp ∨ k = weightProp ∨ k = addProp →
+      SameProposal (govProposalAt c k) (govProposalAt c' k) := by
+    intro k which
+    unfold govProposalAt
+    rcases which with rfl | rfl | rfl
+    · rw [h.rate, h'.rate]
+      exact unchanged _
+    · rw [h.weight, h'.weight]
+      exact unchanged _
+    · rw [h.add, h'.add]
+      rcases step with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+      · exact unchanged _
+      · exact ⟨by decide +kernel, by decide +kernel,
+          .inr (.inr ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩)⟩
+      · exact unchanged _
+  have numbers : ∀ (p : UInt8) (d : Chain), Proposals p d → (p = 1 ∨ p = 2) →
+      (govProposalAt d rateProp).proposalId = 7 ∧ (govProposalAt d weightProp).proposalId = 8 ∧
+      (govProposalAt d addProp).proposalId = 9 := by
+    intro p d hd which
+    unfold govProposalAt
+    rw [hd.rate, hd.weight, hd.add]
+    rcases which with rfl | rfl <;> exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+  obtain ⟨rate, weight, add⟩ := numbers before c h (by
+    rcases step with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> decide)
+  obtain ⟨rate', weight', add'⟩ := numbers after c' h' (by
+    rcases step with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> decide)
+  refine ⟨fun k k' is is' _ number => ?_, fun k is _ _ => ?_⟩
+  · have equal : k = k' := by
+      rcases one k is with rfl | rfl | rfl <;> rcases one' k' is' with rfl | rfl | rfl <;>
+        first
+        | rfl
+        | (simp only [rate, weight, add, rate', weight', add'] at number; exact absurd number (by decide))
+    subst equal
+    exact ⟨rfl, same k (one k is)⟩
+  · have which := one k is
+    have kept := same k which
+    have live : (c'.acctOrEmpty k).lamports ≠ 0 ∧ (c'.acctOrEmpty k).owner = gov ∧
+        (c'.acctOrEmpty k).data.size = GovProposal.size.toNat ∧
+        byteArrayReadU32 (c'.acctOrEmpty k).data 0 = PROPOSAL := by
+      have p : after = 1 ∨ after = 2 := by
+        rcases step with ⟨-, rfl⟩ | ⟨-, rfl⟩ | ⟨-, rfl⟩ <;> decide
+      rcases which with rfl | rfl | rfl
+      · rw [h'.rate]; decide +kernel
+      · rw [h'.weight]; decide +kernel
+      · rw [h'.add]
+        rcases p with rfl | rfl <;> decide +kernel
+    exact ⟨live, kept⟩
+
+/-- A step of the Governance program that marks `addProp` as vetoed. -/
+def vetoed (c : Chain) : Chain :=
+  { c with
+    accts := fun k => if k = addProp then some (propAcct addProp 2 ADD_TARGET rewarded2 0) else c.accts k
+    keysConsistent := fun k a found => by
+      by_cases is : k = addProp
+      · rw [if_pos is] at found
+        cases found
+        exact is.symm
+      · rw [if_neg is] at found
+        exact c.keysConsistent k a found }
+
+theorem vetoed_other (c : Chain) (k : Pubkey) (other : k ≠ addProp) : (vetoed c).acctOrEmpty k = c.acctOrEmpty k := by
+  unfold Chain.acctOrEmpty vetoed
+  simp only [if_neg other]
+
+theorem vetoed_prop (c : Chain) : (vetoed c).acctOrEmpty addProp = propAcct addProp 2 ADD_TARGET rewarded2 0 := by
+  unfold Chain.acctOrEmpty vetoed
+  simp only [if_pos]
+
+theorem vetoed_step (c : Chain) (passed : c.acctOrEmpty addProp = propAcct addProp 1 ADD_TARGET rewarded2 0) :
+    EntryStep dep c (.other gov) (vetoed c) := by
+  have there : ∀ a, c.accts addProp = some a → a.owner = gov := by
+    intro a found
+    unfold Chain.acctOrEmpty at passed
+    rw [found] at passed
+    exact congrArg ChainAcct.owner passed
+  refine EntryStep.other (by decide) ⟨Nat.le_refl _, fun k a found notGov => ?_,
+    fun target k a' notGov before found owned i _ => ?_, fun is => absurd is (by decide)⟩ rfl
+  · have other : k ≠ addProp := fun is => notGov (there a (is ▸ found))
+    exact ⟨a.lamports, Nat.le_refl _, (if_neg other).trans found⟩
+  · by_cases is : k = addProp
+    · change (if k = addProp then some _ else c.accts k) = some a' at found
+      rw [if_pos is] at found
+      cases found
+      exact absurd owned.symm notGov
+    · change (if k = addProp then some _ else c.accts k) = some a' at found
+      rw [if_neg is] at found
+      rcases before with none | ⟨a, was, other⟩
+      · rw [none] at found; cases found
+      · cases Option.some.inj (was.symm.trans found)
+        exact absurd owned other
+
+/-- At the start of the longer histories, only the proposals are the Governance program's. -/
+theorem Start.proposals {c : Chain} (h : Start c) : Proposals 1 c := by
+  refine ⟨h.atStart rateProp (by decide), h.atStart weightProp (by decide), h.atStart addProp (by decide),
+    fun k owned => ?_⟩
+  by_cases touched : k ∈ [cfgKey, targetKey, chkKey, poolKey, user]
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at touched
+    rcases touched with rfl | rfl | rfl | rfl | rfl
+    · rw [h.cfg.is.2.1] at owned
+      exact absurd owned (by decide)
+    · rw [h.target.is.2.1] at owned
+      exact absurd owned (by decide)
+    · rw [h.chk] at owned
+      exact absurd owned (by decide +kernel)
+    · rw [h.pool] at owned
+      exact absurd owned (by decide +kernel)
+    · obtain ⟨l, is, -⟩ := h.world.money
+      rw [is] at owned
+      exact absurd owned (show systemProgId ≠ gov by decide)
+  · rw [h.atStart k touched] at owned
+    unfold Chain.acctOrEmpty chain at owned
+    rw [WitnessAuto.mkChain_accts] at owned
+    cases found : (cfgAcct pid :: others).find? (fun a => a.key == k) with
+    | none =>
+      rw [found] at owned
+      exact absurd owned (show Pubkey.zero ≠ gov by decide)
+    | some a =>
+      rw [found] at owned
+      have member := List.mem_of_find?_eq_some found
+      have key : a.key = k := eq_of_beq (List.find?_some (p := fun a : ChainAcct => a.key == k) found)
+      simp only [others, List.mem_cons, List.not_mem_nil, or_false] at member
+      rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      all_goals
+        dsimp only at owned
+        first
+        | (subst key; first | exact .inl rfl | exact .inr (.inl rfl) | exact .inr (.inr rfl))
+        | exact absurd owned (by decide)
+
+/-- A step that changes only accounts which are not the Governance program's, before or after. -/
+theorem Proposals.same {passed : UInt8} {c c' : Chain} (h : Proposals passed c) (keys : List Pubkey)
+    (out : ∀ k, k ∉ keys → c'.acctOrEmpty k = c.acctOrEmpty k)
+    (free : ∀ k ∈ keys, (c'.acctOrEmpty k).owner ≠ gov)
+    (apart : rateProp ∉ keys ∧ weightProp ∉ keys ∧ addProp ∉ keys) : Proposals passed c' := by
+  refine ⟨(out _ apart.1).trans h.rate, (out _ apart.2.1).trans h.weight, (out _ apart.2.2).trans h.add,
+    fun k owned => ?_⟩
+  by_cases changed : k ∈ keys
+  · exact absurd owned (free k changed)
+  · rw [out k changed] at owned
+    exact h.only k owned
+
+/-- A target is added. The realm vetoes the proposal that added it, anyone sends `VetoAdd` with that same proposal, and
+the target is gone. The same proposal cannot add it again, although its address is free. The premise of
+`OneTargetPerProposal` holds in this history. -/
 theorem targetTwice : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reached entry dep d₁.c ∧ Stepped dep d₁ ∧
-    Stepped dep d₂ ∧ HistoryPath (EntryStep dep) d₁.committed between d₂.c ∧ d₁.cfg.key = d₂.cfg.key ∧
-    d₁.prop.key = d₂.prop.key ∧ d₂.prop.before.targetKey = d₁.prop.before.targetKey ∧
-    ∃ e ∈ between, VetoesTarget d₁.target.key e := by
+    GovernanceKeeps d₁.cfg.before.govProgram d₁.c d₁.committed ∧
+    HistoryPath (GovernedStep dep d₁.cfg.before.govProgram) d₁.committed between d₂.c ∧
+    d₁.cfg.key = d₂.cfg.key ∧ d₁.prop.before.proposalId = d₂.prop.before.proposalId ∧
+    (∃ e ∈ between, VetoesTarget d₁.target.key e) ∧ Unused d₂.target ∧ ¬d₂.ok := by
   obtain ⟨c, h, reach⟩ := started
   obtain ⟨money, isUser, rich⟩ := h.world.money
-  have first : Addable c money := by
+  have first : Addable 1 c money := by
     have at_ := h.atStart
     refine ⟨h.slot, h.world.rent, h.cfg.is, h.voting.program, h.voting.realm, h.voting.delay, h.cfg.len, h.cfg.gen,
       h.voting.count, h.voting.max, h.voting.reserve, isUser, rich, ?_, at_ addProp (by decide),
-      at_ vetoProp (by decide), at_ systemProgId (by decide), at_ rewarded2 (by decide)⟩
+      at_ systemProgId (by decide), at_ rewarded2 (by decide)⟩
     rw [at_ target2 (by decide)]
     decide +kernel
-  let d := targetCall c first.fits
+  have short : (propAcct addProp 1 ADD_TARGET rewarded2 0).data.size ≤ 1000 := by decide +kernel
+  let d := targetCall c (first.fits short)
   have ok : d.ok := addOk first _
   obtain ⟨new, live, tag, tcfg, tkey, -, -, active, pending, from_, propId, payer, countUp, reserveUp, whole, cdata,
     paid, only⟩ := addTarget_effect d ok
@@ -538,31 +702,35 @@ theorem targetTwice : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reac
   have count1 : d.cfg.after.targetCount = 2 := by
     apply UInt64.toNat.inj
     rw [countUp, before, h.voting.count]; decide
-  have vfits : AgaveTxBounds d.committed vetoMetas [] (bytes [11]) := by
+  let w := vetoed d.committed
+  have held2 : d.committed.acctOrEmpty addProp = propAcct addProp 1 ADD_TARGET rewarded2 0 :=
+    (out _ (by decide)).trans first.prop
+  have wsame : ∀ k, k ≠ addProp → w.acctOrEmpty k = d.committed.acctOrEmpty k := vetoed_other _
+  have wprop : w.acctOrEmpty addProp = propAcct addProp 2 ADD_TARGET rewarded2 0 := vetoed_prop _
+  have vfits : AgaveTxBounds w vetoMetas [] (bytes [11]) := by
     refine small (show 4 ≤ 8 by decide) (fun m hm => ?_) (by decide +kernel)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with rfl | rfl | rfl | rfl
-    · change (d.committed.acctOrEmpty cfgKey).data.size ≤ 1000
-      rw [cfg1, cdata.2.2, show d.cfg.old = c.acctOrEmpty cfgKey from rfl, h.cfg.is.2.2.1]; decide
-    · change (d.committed.acctOrEmpty vetoProp).data.size ≤ 1000
-      rw [out _ (by decide), first.veto]; decide +kernel
-    · change (d.committed.acctOrEmpty target2).data.size ≤ 1000
-      rw [show (d.committed.acctOrEmpty target2).data.size = _ from new.2.2.1]; decide
-    · change (d.committed.acctOrEmpty user).data.size ≤ 1000
-      rw [user1]; exact Nat.zero_le _
-  let v := vetoCall d.committed vfits
+    · change (w.acctOrEmpty cfgKey).data.size ≤ 1000
+      rw [wsame _ (by decide), cfg1, cdata.2.2, show d.cfg.old = c.acctOrEmpty cfgKey from rfl, h.cfg.is.2.2.1]; decide
+    · change (w.acctOrEmpty addProp).data.size ≤ 1000
+      rw [wprop]; decide +kernel
+    · change (w.acctOrEmpty target2).data.size ≤ 1000
+      rw [wsame _ (by decide), show (d.committed.acctOrEmpty target2).data.size = _ from new.2.2.1]; decide
+    · change (w.acctOrEmpty user).data.size ≤ 1000
+      rw [wsame _ (by decide), user1]; exact Nat.zero_le _
+  let v := vetoCall w vfits
   have vslot : v.c.slot = 10 := (clock d ok).1.trans h.slot
   have vcfg : v.cfg.before = d.cfg.after := by
-    change cfgOf (d.committed.acctOrEmpty cfgKey) = _
-    rw [cfg1]
+    change cfgOf (w.acctOrEmpty cfgKey) = _
+    rw [wsame _ (by decide), cfg1]
     rfl
   have vtarget : v.target.before = d.target.after := by
-    change targetOf (d.committed.acctOrEmpty target2) = _
-    rw [target1]
+    change targetOf (w.acctOrEmpty target2) = _
+    rw [wsame _ (by decide), target1]
     rfl
-  have vprop : v.prop.old = propAcct vetoProp 2 ADD_TARGET rewarded2 0 :=
-    (out vetoProp (by decide)).trans first.veto
-  have vpropRead : v.prop.before = GovProposal.readBytes (propAcct vetoProp 2 ADD_TARGET rewarded2 0).data := by
+  have vprop : v.prop.old = propAcct addProp 2 ADD_TARGET rewarded2 0 := wprop
+  have vpropRead : v.prop.before = GovProposal.readBytes (propAcct addProp 2 ADD_TARGET rewarded2 0).data := by
     rw [← vprop]; rfl
   have pendingAt : d.target.after.pendingActivateEpoch.toNat = 1 := by
     rw [from_]
@@ -580,11 +748,11 @@ theorem targetTwice : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reac
   have vallowed : v.Allowed := by
     have cfgFields : d.cfg.after = { cfgOf (c.acctOrEmpty cfgKey) with
         targetCount := d.cfg.after.targetCount, weightReserve := d.cfg.after.weightReserve } := whole
-    refine ⟨by change [cfgKey, vetoProp, target2, user].Nodup; decide, rfl,
+    refine ⟨by change [cfgKey, addProp, target2, user].Nodup; decide, rfl,
       by change (bytes [11]).size = 1; decide +kernel, ⟨by rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩,
       ⟨by rfl, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, by rfl, ?_⟩
-    · change IsRecord (d.committed.acctOrEmpty cfgKey) pid IncentiveConfig.size CONFIG
-      rw [cfg1]
+    · change IsRecord (w.acctOrEmpty cfgKey) pid IncentiveConfig.size CONFIG
+      rw [wsame _ (by decide), cfg1]
       exact ⟨alive _ cdata, (congrArg ChainAcct.owner cdata.2.1).trans h.cfg.is.2.1,
         cdata.2.2.trans h.cfg.is.2.2.1, addTarget_keeps d ok⟩
     · rw [vprop, vcfg, cfgFields]
@@ -604,8 +772,8 @@ theorem targetTwice : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reac
     · rw [vcfg, vslot, cfgFields]
       change (cfgOf (c.acctOrEmpty cfgKey)).genesisSlot.toNat ≤ _
       rw [h.cfg.gen]; decide
-    · change IsRecord (d.committed.acctOrEmpty target2) pid IncentiveTarget.size TARGET
-      rw [target1]
+    · change IsRecord (w.acctOrEmpty target2) pid IncentiveTarget.size TARGET
+      rw [wsame _ (by decide), target1]
       exact ⟨live, owner1, size1, tag⟩
     · rw [vtarget]; exact tcfg
     · unfold epochAt
@@ -626,28 +794,28 @@ theorem targetTwice : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reac
     · rw [vcfg, count1]; decide
     · rw [vtarget]
       exact payer.symm
-    · have u : v.payer.old = d.committed.acctOrEmpty user := rfl
-      have t : v.target.old = d.committed.acctOrEmpty target2 := rfl
+    · have u : v.payer.old = d.committed.acctOrEmpty user := wsame user (by decide)
+      have t : v.target.old = d.committed.acctOrEmpty target2 := wsame target2 (by decide)
       rw [u, t, held, sum]
       exact money.toNat_lt
   have vok : v.ok := vetoAdd_works v vallowed
   obtain ⟨closed, gets, payerSame, countDown, reserveDown, vwhole, vdata, vonly⟩ := vetoAdd_effect v vok
-  have vout : ∀ k, k ∉ [cfgKey, target2, user] → v.committed.acctOrEmpty k = d.committed.acctOrEmpty k := vonly
+  have vout : ∀ k, k ∉ [cfgKey, target2, user] → v.committed.acctOrEmpty k = w.acctOrEmpty k := vonly
   have cfg2 : v.committed.acctOrEmpty cfgKey = v.cfg.new := stays v vok (alive _ vdata)
   have back : v.payer.new.lamports = money := by
     apply UInt64.toNat.inj
-    rw [gets, show v.payer.old = d.committed.acctOrEmpty user from rfl,
-      show v.target.old = d.committed.acctOrEmpty target2 from rfl, held, sum]
+    rw [gets, show v.payer.old = d.committed.acctOrEmpty user from wsame user (by decide),
+      show v.target.old = d.committed.acctOrEmpty target2 from wsame target2 (by decide), held, sum]
   have userBack : v.committed.acctOrEmpty user = { userAcct with lamports := money } := by
     have new_ : v.payer.new = { userAcct with lamports := money } := by
-      rw [payerSame, back, show v.payer.old = d.committed.acctOrEmpty user from rfl, user1]
+      rw [payerSame, back, show v.payer.old = d.committed.acctOrEmpty user from wsame user (by decide), user1]
     have alive_ : v.payer.new.lamports ≠ 0 := by
       rw [back]
       intro zero
       rw [zero] at rich
       exact absurd rich (by decide)
     exact (stays v vok alive_).trans new_
-  have second : Addable v.committed money := by
+  have second : Addable 2 v.committed money := by
     have vafter : cfgOf v.cfg.new = v.cfg.after := rfl
     have fields : v.cfg.after = { cfgOf (c.acctOrEmpty cfgKey) with
         targetCount := v.cfg.after.targetCount, weightReserve := v.cfg.after.weightReserve } := by
@@ -663,14 +831,14 @@ theorem targetTwice : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reac
       rw [vcfg, vtarget, heldNone, reserve1] at reserveDown
       exact reserveDown
     refine ⟨(clock v vok).1.trans vslot, ((clock v vok).2.trans (clock d ok).2).trans h.world.rent, ?_, ?_, ?_, ?_,
-      ?_, ?_, ?_, ?_, ?_, userBack, rich, ?_, ?_, ?_, ?_, ?_⟩
+      ?_, ?_, ?_, ?_, ?_, userBack, rich, ?_, ?_, ?_, ?_⟩
     · rw [cfg2]
       refine ⟨alive _ vdata, (congrArg ChainAcct.owner vdata.2.1).trans ?_, vdata.2.2.trans ?_, vetoAdd_keeps v vok⟩
-      · change (d.committed.acctOrEmpty cfgKey).owner = pid
-        rw [cfg1]
+      · change (w.acctOrEmpty cfgKey).owner = pid
+        rw [wsame _ (by decide), cfg1]
         exact (congrArg ChainAcct.owner cdata.2.1).trans h.cfg.is.2.1
-      · change (d.committed.acctOrEmpty cfgKey).data.size = _
-        rw [cfg1]
+      · change (w.acctOrEmpty cfgKey).data.size = _
+        rw [wsame _ (by decide), cfg1]
         exact cdata.2.2.trans h.cfg.is.2.2.1
     all_goals try rw [cfg2, vafter]
     · rw [fields]; exact h.voting.program
@@ -683,25 +851,65 @@ theorem targetTwice : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reac
     · exact reserve2
     · have plain : (v.committed.acctOrEmpty target2).executable = false := by
         rw [keepsExecutable v vok]
-        change (d.committed.acctOrEmpty target2).executable = false
-        rw [keepsExecutable d ok]
+        change (w.acctOrEmpty target2).executable = false
+        rw [wsame _ (by decide), keepsExecutable d ok]
         exact first.free.2.2.2
       exact ⟨closed.2.2, closed.2.1, closed.1, plain⟩
-    · rw [vout _ (by decide), out _ (by decide)]; exact first.prop
-    · rw [vout _ (by decide), out _ (by decide)]; exact first.veto
-    · rw [vout _ (by decide), out _ (by decide)]; exact first.sys
-    · rw [vout _ (by decide), out _ (by decide)]; exact first.rewarded
-  let d₂ := targetCall v.committed second.fits
-  have ok₂ : d₂.ok := addOk second _
-  have between : HistoryPath (EntryStep dep) d.committed [.ours v.metas v.sg v.ix v.calls] d₂.c :=
-    .entry (stepped v rfl vok) (.nil _)
-  obtain ⟨cfgA, keyA, targetA, propA⟩ := targetReads c first.fits
-  obtain ⟨cfgB, keyB, -, propB⟩ := targetReads v.committed second.fits
-  have sameProp : v.committed.acctOrEmpty addProp = c.acctOrEmpty addProp := second.prop.trans first.prop.symm
-  rw [sameProp] at propB
-  refine ⟨d, d₂, _, reach (.nil _), ⟨rfl, stepped d rfl ok⟩, ⟨rfl, stepped d₂ rfl ok₂⟩, between,
-    cfgA.trans cfgB.symm, keyA.trans keyB.symm, congrArg GovProposal.targetKey (propB.trans propA.symm),
-    _, List.mem_cons_self, v.metas, v.sg, v.ix, v.calls, rfl, ?_, ?_⟩
+    · rw [vout _ (by decide)]; exact wprop
+    · rw [vout _ (by decide), wsame _ (by decide), out _ (by decide)]; exact first.sys
+    · rw [vout _ (by decide), wsame _ (by decide), out _ (by decide)]; exact first.rewarded
+  have long : (propAcct addProp 2 ADD_TARGET rewarded2 0).data.size ≤ 1000 := by decide +kernel
+  let d₂ := targetCall v.committed (second.fits long)
+  have unused : Unused d₂.target := ⟨second.free.1, second.free.2.1⟩
+  have refused : ¬d₂.ok := by
+    intro accepted
+    obtain ⟨-, -, -, -, -, -, -, -, -, ⟨-, -, -, -, -, passed, -⟩, -⟩ := addTarget_onlyIf d₂ accepted
+    change (GovProposal.readBytes (v.committed.acctOrEmpty addProp).data).passed = PASSED at passed
+    rw [second.prop] at passed
+    exact absurd passed (by decide +kernel)
+  have p1 : Proposals 1 c := h.proposals
+  have p2 : Proposals 1 d.committed := by
+    refine p1.same [cfgKey, user, target2] out (fun k changed => ?_) (by decide)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at changed
+    rcases changed with rfl | rfl | rfl
+    · rw [cfg1, show d.cfg.new.owner = pid from (congrArg ChainAcct.owner cdata.2.1).trans h.cfg.is.2.1]
+      decide
+    · rw [user1]
+      exact show systemProgId ≠ gov by decide
+    · rw [show (d.committed.acctOrEmpty target2).owner = pid from new.2.1]
+      decide
+  have p3 : Proposals 2 w := by
+    refine ⟨(wsame _ (by decide)).trans p2.rate, (wsame _ (by decide)).trans p2.weight, wprop, fun k owned => ?_⟩
+    by_cases is : k = addProp
+    · exact .inr (.inr is)
+    · rw [wsame k is] at owned
+      exact p2.only k owned
+  have p4 : Proposals 2 v.committed := by
+    refine p3.same [cfgKey, target2, user] vout (fun k changed => ?_) (by decide)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at changed
+    rcases changed with rfl | rfl | rfl
+    · rw [cfg2, show v.cfg.new.owner = pid from
+        (congrArg ChainAcct.owner vdata.2.1).trans (by
+          change (w.acctOrEmpty cfgKey).owner = pid
+          rw [wsame _ (by decide), cfg1]
+          exact (congrArg ChainAcct.owner cdata.2.1).trans h.cfg.is.2.1)]
+      decide
+    · rw [second.free.1]
+      decide
+    · rw [userBack]
+      exact show systemProgId ≠ gov by decide
+  have govern : d.cfg.before.govProgram = gov := h.voting.program
+  have between : HistoryPath (GovernedStep dep gov) d.committed [.other gov, .ours v.metas v.sg v.ix v.calls] d₂.c :=
+    .entry ⟨vetoed_step _ held2, keeps p2 p3 (.inr (.inl ⟨rfl, rfl⟩))⟩
+      (.entry ⟨stepped v rfl vok, keeps p3 p4 (.inr (.inr ⟨rfl, rfl⟩))⟩ (.nil _))
+  obtain ⟨cfgA, -, targetA, propA⟩ := targetReads c (first.fits short)
+  obtain ⟨cfgB, -, -, propB⟩ := targetReads v.committed (second.fits long)
+  have numbers : d.prop.before.proposalId = d₂.prop.before.proposalId := by
+    rw [propA, propB, first.prop, second.prop]
+    decide +kernel
+  refine ⟨d, d₂, _, reach (.nil _), ⟨rfl, stepped d rfl ok⟩, govern ▸ keeps p1 p2 (.inl ⟨rfl, rfl⟩),
+    govern ▸ between, cfgA.trans cfgB.symm, numbers,
+    ⟨_, .tail _ (.head _), v.metas, v.sg, v.ix, v.calls, rfl, ?_, ?_⟩, unused, refused⟩
   · change byteArrayRead (bytes [11]) 0 = 11
     decide +kernel
   · rw [targetA]; rfl
