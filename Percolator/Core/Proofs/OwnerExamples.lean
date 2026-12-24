@@ -111,4 +111,6 @@ theorem closeMarket_accepts : marketCall.ok := by
     | exact rfl
     | exact List.mem_cons_self
 
+theorem examples : Examples := ⟨⟨_, matcher_accepts⟩, ⟨_, close_accepts⟩, ⟨_, closeMarket_accepts⟩⟩
+
 end Percolator.Core.Proofs.OwnerExamples
