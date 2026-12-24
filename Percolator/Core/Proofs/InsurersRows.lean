@@ -1,4 +1,8 @@
+import Percolator.Core.Proofs.TakeoverRow
+import Percolator.Core.Proofs.TradeSignedRow
+import Percolator.Core.Proofs.TradeWithMatcherRow
 import Percolator.Core.Proofs.InsurersStep
+import Percolator.Core.Proofs.RowTables
 import Percolator.Core.Proofs.OwnerStep
 import Percolator.Core.Proofs.CreateMarketStep
 import Percolator.Core.Proofs.HistorySentences
@@ -11,10 +15,6 @@ namespace Percolator.Core.Proofs.Insurers
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Audit.Positions
 open Percolator.Core.Proofs.Never
-
-/-- The row of the table for `IxOp.op`. -/
-local macro "row " op:ident e:term : term =>
-  `(Percolator.Core.routes (by simp [Percolator.Core.rows] : ($op, $e) ∈ Percolator.Core.rows))
 
 private theorem no_market {c : Chain} {pid dex k : Pubkey} {P : Prop} (is : MarketOf c pid dex k) {n : Nat}
     (size : (c.acctOrEmpty k).data.size = n) (other : n ≠ Rec.Market.size.toNat) : P :=
@@ -211,7 +211,7 @@ theorem insurersOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Insur
   intro op listed
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first
     | exact initDex
     | exact createMarket
@@ -222,14 +222,17 @@ theorem insurersOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Insur
     | exact deposit .insurance
     | exact potPayout .insurance
     | exact refresh
+    | exact TradeSignedAttempts.laterRows.insurers
     | exact liquidate
     | exact clear
     | exact windDown
+    | exact TakeoverAttempts.laterRows.insurers
     | exact resolve
     | exact claim
     | exact closePortfolio
     | exact claimReward
     | exact matcher
+    | exact TradeWithMatcherAttempts.laterRows.insurers
     | exact deposit .buffer
     | exact potPayout .buffer
     | exact closeMarket

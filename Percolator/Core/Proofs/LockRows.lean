@@ -12,9 +12,6 @@ namespace Percolator.Core.Proofs.Lock
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
 
-local macro "row " op:ident e:term : term =>
-  `(Percolator.Core.routes (by simp [Percolator.Core.rows] : ($op, $e) ∈ Percolator.Core.rows))
-
 /-- An account that the instruction leaves with its data. -/
 private theorem positions_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : Attempt entry op n}
     (ok : d.ok) {dex p : Pubkey} (is : PortfolioOf d.c d.pid dex p)
@@ -259,39 +256,6 @@ theorem liquidate_lock : LockOpStep IxOp.liquidate :=
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio_lock r (.inr rfl) ok dex p sane is
 
-/-! ### Every row -/
-
-/-- A new row of the table makes this fail until it has its own. -/
-theorem lockOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LockOpStep op := by
-  intro op listed
-  obtain ⟨⟨_, run⟩, member, rfl⟩ := List.mem_map.mp listed
-  simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
-  rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
-  all_goals first
-    | exact of_same Untouch.initDex_same
-    | exact of_same Untouch.createMarket_same
-    | exact of_same Untouch.price_same
-    | exact of_same Untouch.newPfl_same
-    | exact of_same (Untouch.deposit_same .portfolio Percolator.Core.itself)
-    | exact withdraw_lock
-    | exact of_same (Untouch.deposit_same .insurance Percolator.Core.itself)
-    | exact of_same (Untouch.potPayout_same .insurance Percolator.Core.itself)
-    | exact refresh_lock
-    | exact liquidate_lock
-    | exact clear_lock
-    | exact of_same Untouch.windDown_same
-    | exact of_same Untouch.resolve_same
-    | exact claim_lock
-    | exact closePortfolio_lock
-    | exact of_same Untouch.claimReward_same
-    | exact matcher_lock
-    | exact of_same (Untouch.deposit_same .buffer Percolator.Core.itself)
-    | exact of_same (Untouch.potPayout_same .buffer Percolator.Core.itself)
-    | exact of_same Untouch.closeMarket_same
-
-/-- 4c of the headline page, for the table as it is. -/
-theorem lockStaysWithUnits_holds : LockStaysWithUnits := lockStaysWithUnits lockOpSteps
-
 end Percolator.Core.Proofs.Lock
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lock."

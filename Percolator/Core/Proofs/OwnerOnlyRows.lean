@@ -1,3 +1,6 @@
+import Percolator.Core.Proofs.TakeoverRow
+import Percolator.Core.Proofs.TradeSignedRow
+import Percolator.Core.Proofs.TradeWithMatcherRow
 import Percolator.Core.Proofs.OwnerOnlyStep
 import Percolator.Core.Proofs.HistorySentences
 
@@ -8,10 +11,6 @@ namespace Percolator.Core.Proofs.OwnerOnly
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Audit.Positions
-
-/-- The row of the table for `IxOp.op`. -/
-local macro "row " op:ident e:term : term =>
-  `(Percolator.Core.routes (by simp [Percolator.Core.rows] : ($op, $e) ∈ Percolator.Core.rows))
 
 /-- A portfolio is not an account of another size. -/
 private theorem not_sized {c : Chain} {pid dex p k : Pubkey} {P : Prop} (is : PortfolioOf c pid dex p) (same : p = k)
@@ -330,7 +329,7 @@ theorem ownerOnlyOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Owne
   intro op listed
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first
     | exact initDex
     | exact createMarket
@@ -341,14 +340,17 @@ theorem ownerOnlyOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Owne
     | exact deposit .insurance
     | exact potPayout .insurance
     | exact refresh
+    | exact TradeSignedAttempts.laterRows.ownerOnly
     | exact liquidate
     | exact clear
     | exact windDown
+    | exact TakeoverAttempts.laterRows.ownerOnly
     | exact resolve
     | exact claim
     | exact closePortfolio
     | exact claimReward
     | exact matcher
+    | exact TradeWithMatcherAttempts.laterRows.ownerOnly
     | exact deposit .buffer
     | exact potPayout .buffer
     | exact closeMarket

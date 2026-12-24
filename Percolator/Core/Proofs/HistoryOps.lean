@@ -1,3 +1,6 @@
+import Percolator.Core.Proofs.TakeoverAttempts
+import Percolator.Core.Proofs.TradeSignedAttempts
+import Percolator.Core.Proofs.TradeWithMatcherAttempts
 import Percolator.Core.Proofs.CreateMarketStep
 import Percolator.Core.Proofs.ExitRelease
 import Percolator.Core.Proofs.HistoryMoneyAll
@@ -27,7 +30,7 @@ theorem saneOpStep_all (op : UInt8) : SaneOpStep op := by
     simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
     rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
       ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
     all_goals first
       | exact Proofs.InitDex.saneOpStep_initDex
       | exact Proofs.CreateMarket.saneOpStep_createMarket
@@ -38,14 +41,17 @@ theorem saneOpStep_all (op : UInt8) : SaneOpStep op := by
       | exact saneOpStep_depositInsurance
       | exact Proofs.PotPayout.saneOpStep_withdrawInsurance
       | exact saneOpStep_refresh
+      | exact TradeSignedAttempts.firstRows.sane
       | exact saneOpStep_liquidate
       | exact saneOpStep_clearDeadLeg
       | exact Proofs.OwnerStep.windDown_opStep
+      | exact TakeoverAttempts.firstRows.sane
       | exact Proofs.Resolve.resolve_opStep
       | exact Proofs.Resolve.claim_opStep
       | exact Proofs.OwnerStep.closePortfolio_opStep
       | exact saneOpStep_claimReward
       | exact Proofs.OwnerStep.matcher_opStep
+      | exact TradeWithMatcherAttempts.firstRows.sane
       | exact saneOpStep_depositBuffer
       | exact Proofs.PotPayout.saneOpStep_withdrawBuffer
       | exact Proofs.OwnerStep.closeMarket_opStep

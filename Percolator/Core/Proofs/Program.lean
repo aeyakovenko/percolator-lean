@@ -14,6 +14,16 @@ theorem program_eq : program = dispatchRows rows Err.invalidInstructionData := r
 theorem routes {op : UInt8} {run : Ptr → SolanaM Unit} (member : (op, run) ∈ rows) : Attempt.Routes program op run :=
   Attempt.Routes.of_rows program_eq member (by decide)
 
+/-- Op 11 runs its handler. -/
+theorem routes_trade : Attempt.Routes program IxOp.trade Impl.Trade.entry := routes (by simp [rows])
+
+/-- Op 15 runs its handler. -/
+theorem routes_takeover : Attempt.Routes program IxOp.takeover Impl.TakeoverProgram.entry := routes (by simp [rows])
+
+/-- Op 23 runs its handler. -/
+theorem routes_tradeWithMatcher : Attempt.Routes program IxOp.tradeWithMatcher Impl.TradeWithMatcher.entry :=
+  routes (by simp [rows])
+
 /-- For what is shown of calls of the whole program, whatever the row. -/
 theorem itself {op : UInt8} : Attempt.Routes program op program := fun _ _ _ _ _ _ _ _ _ _ => rfl
 

@@ -105,7 +105,7 @@ theorem Ready.money {k : Pubkey} (is : MarketOf c pid ((inp c ms sg ix pid count
 
 /-! ### The first pass -/
 
-theorem Ready.quiet {f : TrailEntry} (mem : f ∈ (inp c ms sg ix pid count).rest) {p : Pubkey}
+theorem Ready.quiet {f : TrailEntry} {p : Pubkey}
     (is : PortfolioOf c pid ((inp c ms sg ix pid count).key 0) p) (up : UpToDate c p) :
     (TradeDone.read c p f.key).unpaid = 0 ∨ ¬ CanPay (marketAt c f.key) := by
   unfold TradeDone.read
@@ -121,8 +121,8 @@ theorem Ready.unpaid {f : TrailEntry} (mem : f ∈ (inp c ms sg ix pid count).re
       ((TradeDone.read c ((inp c ms sg ix pid count).key 2) f.key).unpaid |||
         (TradeDone.read c ((inp c ms sg ix pid count).key 1) f.key).unpaid)).eval = .ok () := by
   have isM := (R.markets f mem).1
-  have a := R.quiet count mem R.taker R.upToDate.2
-  have b := R.quiet count mem R.loser R.upToDate.1
+  have a := R.quiet count (f := f) R.taker R.upToDate.2
+  have b := R.quiet count (f := f) R.loser R.upToDate.1
   obtain ⟨funds, ok, value⟩ := TradeLooks.funds_works (d := (c.acctOrEmpty f.key).data) (R.sane.2.2.1 _ isM)
     (R.money count isM)
   have active := TradeViews.active_is (c.acctOrEmpty f.key).data

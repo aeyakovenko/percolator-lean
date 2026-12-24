@@ -1,10 +1,10 @@
-import Percolator.Core.Proofs.MarketHistory
+import Percolator.Core.Proofs.History
 
 /-!
 # Positions grow only with consent
 
-What each operation owes to sentence 6 of the never page (`GrowthOpStep`), and the sentence from it
-(`positionsGrowOnlyWithConsent`).
+What each operation owes to sentence 6 of the never page (`GrowthOpStep`). The sentence is proved from it in
+`GrowthRows.lean`: the table of the operations that keep `Sane` stands after the trades, which need this file.
 -/
 set_option autoImplicit false
 
@@ -35,21 +35,5 @@ theorem growth_other {dep : Deployment} {c c' : Chain} {prog : Pubkey} (ours : d
   refine absurd grew (not_grew ?_)
   unfold positions
   rw [data]
-
-/-- **Sentence 6 of the never page.** -/
-theorem positionsGrowOnlyWithConsent (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, GrowthOpStep op) :
-    PositionsGrowOnlyWithConsent := by
-  intro dep dex p c c' e next is grew
-  obtain ⟨reached, -, one⟩ := next
-  have ours : dep.progId ≠ Pubkey.zero := reached.2.1
-  cases e with
-  | other prog => exact growth_other ours one dex p is grew
-  | ours metas sg data calls =>
-    have entry : dep.entrypoint = Percolator.Core.program := reached.1
-    obtain ⟨bounds, ran⟩ := one.ran
-    rw [entry] at ran
-    have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
-    exact each _ listed dep c c' metas sg data calls reached (reached_numbered opsStep reached)
-      (reached_sane opsStep reached).2 rfl one dex p is grew
 
 end Percolator.Core.Proofs.Never

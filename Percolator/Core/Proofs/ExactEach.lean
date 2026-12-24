@@ -1,3 +1,6 @@
+import Percolator.Core.Proofs.TakeoverAttempts
+import Percolator.Core.Proofs.TradeSignedAttempts
+import Percolator.Core.Proofs.TradeWithMatcherAttempts
 import Percolator.Core.Proofs.ExactHistory
 import Percolator.Core.Proofs.ExactPortfolio
 import Percolator.Core.Proofs.PortfolioSteps
@@ -13,10 +16,6 @@ namespace Percolator.Core.Proofs.Exact
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Exact
 open Percolator.Core.Proofs.Never (OpsStep)
-
-/-- The row of the table for `IxOp.op`. -/
-local macro "row " op:ident e:term : term =>
-  `(Percolator.Core.routes (by simp [Percolator.Core.rows] : ($op, $e) ∈ Percolator.Core.rows))
 
 theorem initDex_exact : ExactStep IxOp.initDex :=
   exactStep_of_handler Percolator.Core.itself fun d ok sane was dex =>
@@ -188,7 +187,7 @@ theorem reached_exact_of (ops : OpsStep)
   refine reached_exact ops (fun op listed => ?_) reached
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact initDex_exact
   · exact createMarket_exact
   · exact price_exact
@@ -198,14 +197,17 @@ theorem reached_exact_of (ops : OpsStep)
   · exact deposit_exact .insurance
   · exact potPayout_exact .insurance
   · exact refresh_exact
+  · exact TradeSignedAttempts.firstRows.exact_
   · exact liquidate_exact
   · exact clear_exact
   · exact windDown_exact
+  · exact TakeoverAttempts.firstRows.exact_
   · exact resolve_exact
   · exact claim_exact
   · exact closePortfolio_exact
   · exact claimReward_exact
   · exact matcher_exact
+  · exact TradeWithMatcherAttempts.firstRows.exact_
   · exact deposit_exact .buffer
   · exact potPayout_exact .buffer
   · exact closeMarket_exact

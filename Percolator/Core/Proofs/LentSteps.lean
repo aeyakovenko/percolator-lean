@@ -1,3 +1,6 @@
+import Percolator.Core.Proofs.TakeoverRow
+import Percolator.Core.Proofs.TradeSignedRow
+import Percolator.Core.Proofs.TradeWithMatcherRow
 import Percolator.Core.Proofs.LentPrice
 import Percolator.Core.Proofs.LentPortfolio
 
@@ -11,10 +14,6 @@ namespace Percolator.Core.Proofs.Lent
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
 open Percolator.Core.Audit.Exact
-
-/-- The row of the table for `IxOp.op`. -/
-local macro "row " op:ident e:term : term =>
-  `(Percolator.Core.routes (by simp [Percolator.Core.rows] : ($op, $e) ∈ Percolator.Core.rows))
 
 theorem initDex_lent : LentOpStep IxOp.initDex :=
   of_handler Percolator.Core.itself fun d ok dex k _ _ _ owes =>
@@ -118,7 +117,7 @@ theorem lentOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep o
   intro op listed
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact initDex_lent
   · exact createMarket_lent
   · exact price_lent
@@ -128,14 +127,17 @@ theorem lentOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep o
   · exact deposit_lent .insurance
   · exact potPayout_lent .insurance
   · exact refresh_lent
+  · exact TradeSignedAttempts.laterRows.lent
   · exact liquidate_lent
   · exact clear_lent
   · exact windDown_lent
+  · exact TakeoverAttempts.laterRows.lent
   · exact resolve_lent
   · exact claim_lent
   · exact closePortfolio_lent
   · exact claimReward_lent
   · exact matcher_lent
+  · exact TradeWithMatcherAttempts.laterRows.lent
   · exact deposit_lent .buffer
   · exact potPayout_lent .buffer
   · exact closeMarket_lent

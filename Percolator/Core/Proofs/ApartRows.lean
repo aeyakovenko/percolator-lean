@@ -1,3 +1,6 @@
+import Percolator.Core.Proofs.TakeoverRow
+import Percolator.Core.Proofs.TradeSignedRow
+import Percolator.Core.Proofs.TradeWithMatcherRow
 import Percolator.Core.Proofs.ApartStep
 import Percolator.Core.Proofs.MarketRows
 
@@ -9,10 +12,6 @@ namespace Percolator.Core.Proofs.Apart
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Audit.Positions
 open Percolator.Core.Proofs.Never Percolator.Core.Proofs.Booked
-
-/-- The row of the table for `IxOp.op`. -/
-local macro "row " op:ident e:term : term =>
-  `(Percolator.Core.routes (by simp [Percolator.Core.rows] : ($op, $e) ∈ Percolator.Core.rows))
 
 private theorem sizes : Rec.Dex.size.toNat ≠ 165 ∧ Rec.Market.size.toNat ≠ 165 ∧
     Rec.Portfolio.accountSize.toNat ≠ 165 := by decide
@@ -422,7 +421,7 @@ theorem apartOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, ApartOpS
   intro op listed
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first
     | exact initDex
     | exact createMarket
@@ -433,14 +432,17 @@ theorem apartOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, ApartOpS
     | exact deposit .insurance
     | exact potPayout .insurance
     | exact refresh
+    | exact TradeSignedAttempts.laterRows.apart
     | exact liquidate
     | exact clear
     | exact windDown
+    | exact TakeoverAttempts.laterRows.apart
     | exact resolve
     | exact claim
     | exact closePortfolio
     | exact claimReward
     | exact matcher
+    | exact TradeWithMatcherAttempts.laterRows.apart
     | exact deposit .buffer
     | exact potPayout .buffer
     | exact closeMarket

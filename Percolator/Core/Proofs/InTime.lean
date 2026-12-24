@@ -1,4 +1,4 @@
-import Percolator.Core.Proofs.LendRows
+import Percolator.Core.Proofs.RowTables
 import Percolator.Core.Proofs.Price
 
 /-!

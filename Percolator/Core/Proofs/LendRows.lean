@@ -7,7 +7,7 @@ import Percolator.Core.Proofs.PaysStep
 
 Only the refresh and mode 0 lend: they pay a gain only when the market's funds, which count no more of the insurance
 than the limit leaves, cover all gains. Every other row leaves what is lent or repays it. Only the price row changes
-the price, its slot or an index (`PricesStay`). A new row makes `lendSteps` fail until it has its own.
+the price, its slot or an index (`PricesStay`). The table and the sentences are in `RowTables.lean`.
 -/
 set_option autoImplicit false
 
@@ -16,10 +16,6 @@ namespace Percolator.Core.Proofs.Lend
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl
 open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Audit.Positions
 open Percolator.Core.Proofs.Never
-
-/-- The row of the table for `IxOp.op`. -/
-local macro "row " op:ident e:term : term =>
-  `(Percolator.Core.routes (by simp [Percolator.Core.rows] : ($op, $e) ∈ Percolator.Core.rows))
 
 /-- What a market has lent. -/
 def lent (c : Chain) (k : Pubkey) : Nat := (marketNow c k).insFronted.toNat
@@ -417,81 +413,4 @@ theorem liquidate_lend : LendStep IxOp.liquidate :=
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio_within r (.inr rfl) ok sane is
 
-/-! ### Every row, and every history -/
-
-/-- A new row of the table makes this fail until it has its own. -/
-theorem lendSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LendStep op := by
-  intro op listed
-  obtain ⟨⟨_, run⟩, member, rfl⟩ := List.mem_map.mp listed
-  simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
-  rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
-  all_goals first
-    | exact initDex_lend
-    | exact createMarket_lend
-    | exact price_lend
-    | exact newPfl_lend
-    | exact deposit_lend .portfolio
-    | exact withdraw_lend
-    | exact deposit_lend .insurance
-    | exact potPayout_lend .insurance
-    | exact refresh_lend
-    | exact liquidate_lend
-    | exact clear_lend
-    | exact windDown_lend
-    | exact resolve_lend
-    | exact claim_lend
-    | exact closePortfolio_lend
-    | exact claimReward_lend
-    | exact matcher_lend
-    | exact deposit_lend .buffer
-    | exact potPayout_lend .buffer
-    | exact closeMarket_lend
-
-/-- Both sentences about one step. -/
-theorem step {dep : Deployment} {dex k : Pubkey} {c c' : Chain} {e : TxEntry} (next : Next dep dex c e c')
-    (is : MarketOf c dep.progId dex k) (now : MarketOf c' dep.progId dex k) :
-    Within c c' k ∨ (Lends c c' k ∧ ∃ metas sg data calls, e = .ours metas sg data calls ∧
-      Signed (byteArrayRead data 0) sg (marketNow c k)) := by
-  obtain ⟨reached, -, one⟩ := next
-  have sane := (reached_sane opsStep reached).2
-  have numbered := reached_numbered opsStep reached
-  cases e with
-  | other p => exact .inl (.data (other_data reached.2.1 one k is.1).2.1)
-  | ours metas sg data calls =>
-    have saneAfter := (opsStep dep c c' metas sg data calls reached numbered sane one).2 dex
-    have entry : dep.entrypoint = Percolator.Core.program := reached.1
-    obtain ⟨bounds, ran⟩ := one.ran
-    rw [entry] at ran
-    have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
-    obtain ⟨run, routed, each⟩ := lendSteps _ listed
-    have all := Pays.of_call routed (Q := fun b => b = c' → Within c b k ∨
-        (Lends c b k ∧ Signed (byteArrayRead data 0) sg (marketNow c k))) entry rfl one
-      (fun d ok pid start _ signers done => by
-        have within := each d ok (fun x => by rw [pid, start]; exact sane x) dex k (by rw [pid, start]; exact is)
-        -- a market keeps its SOL, so the end of the transaction keeps it
-        have eq : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := by
-          refine d.after_acct ok (.inl ?_)
-          rw [done]
-          exact saneAfter.2.2.2 k (.inl now)
-        unfold Within PricesStay Lends lent marketNow at within ⊢
-        rw [← eq, ← start, ← signers]
-        exact within) rfl
-    exact all.imp_right fun ⟨lends, signed⟩ => ⟨lends, metas, sg, data, calls, rfl, signed⟩
-
-/-- **Sentence 7 of the never page.** -/
-theorem lendsOnlyUpToTheLimit : LendsOnlyUpToTheLimit := by
-  intro dep dex k c c' e next is now grew
-  exact (step next is now).elim (fun h => h.1 grew) fun h => h.1 grew
-
-/-- **Sentence 8 of the never page.** -/
-theorem pricesMoveOnlyInAPriceUpdate : PricesMoveOnlyInAPriceUpdate := by
-  intro dep dex k c c' e next is now
-  exact (step next is now).imp (fun h => h.2 now.2.1) fun ⟨_, metas, sg, data, calls, eq, signed⟩ =>
-    ⟨metas, sg, data, calls, eq, signed⟩
-
 end Percolator.Core.Proofs.Lend
-
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lend.lendsOnlyUpToTheLimit"
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lend.pricesMoveOnlyInAPriceUpdate"

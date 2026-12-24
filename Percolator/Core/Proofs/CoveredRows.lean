@@ -1,3 +1,6 @@
+import Percolator.Core.Proofs.TakeoverRow
+import Percolator.Core.Proofs.TradeSignedRow
+import Percolator.Core.Proofs.TradeWithMatcherRow
 import Percolator.Core.Proofs.CoveredStays
 import Percolator.Core.Proofs.MarketRows
 import Percolator.Core.Proofs.GrowthRows
@@ -16,10 +19,6 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl
 open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Headline (booked sided NoGainWaits marginNow worthNow money result)
 open Percolator.Core.Proofs.Never
-
-/-- The row of the table for `IxOp.op`. -/
-local macro "row " op:ident e:term : term =>
-  `(Percolator.Core.routes (by simp [Percolator.Core.rows] : ($op, $e) ∈ Percolator.Core.rows))
 
 /-! ### Rows that change no portfolio -/
 
@@ -291,7 +290,7 @@ theorem coveredSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, CoveredStep
   simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
   rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
   all_goals first
     | exact initDex_covered
     | exact createMarket_covered
@@ -302,14 +301,17 @@ theorem coveredSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, CoveredStep
     | exact deposit_covered .insurance
     | exact potPayout_covered .insurance
     | exact refresh_covered
+    | exact ⟨_, Percolator.Core.itself, TradeSignedAttempts.laterRows.covered⟩
     | exact liquidate_covered
     | exact clear_covered
     | exact windDown_covered
+    | exact ⟨_, Percolator.Core.itself, TakeoverAttempts.laterRows.covered⟩
     | exact resolve_covered
     | exact claim_covered
     | exact closePortfolio_covered
     | exact claimReward_covered
     | exact matcher_covered
+    | exact ⟨_, Percolator.Core.itself, TradeWithMatcherAttempts.laterRows.covered⟩
     | exact deposit_covered .buffer
     | exact potPayout_covered .buffer
     | exact closeMarket_covered

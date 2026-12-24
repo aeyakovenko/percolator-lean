@@ -44,7 +44,8 @@ theorem trade {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (status
     exact of_fill statuses (done.markets f mem).1 account now
   by_cases theirs : k ∈ matcher
   · obtain ⟨before, after⟩ := written.stranger k theirs
-    exact ⟨fun _ is => absurd is.1 before, fun _ is => absurd is.1 after⟩
+    have mark : MAGIC_MRET ≠ Rec.Market.marker := by decide
+    exact ⟨fun _ is => absurd is.1 before, fun _ is => absurd (after.symm.trans is.2.2.1) mark⟩
   have same := written.only k (by simp_all)
   exact .same statuses (by rw [same]) (by rw [same])
 

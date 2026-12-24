@@ -101,7 +101,7 @@ theorem Listed.key {e : TrailEntry} (mem : e ∈ l) {j : Nat} (lt : j < 8) (used
   obtain ⟨f, at_, same, key⟩ := listed.there j lt used
   rcases List.mem_iff_getElem.mp at_ with ⟨i, hi, rfl⟩
   rcases List.mem_iff_getElem.mp mem with ⟨k, hk, rfl⟩
-  have : i = k := (List.getElem_inj (h₀ := by simpa using hi) (h₁ := by simpa using hk) listed.ids).mp (by
+  have : i = k := (listed.ids.getElem_inj (hi := by simpa using hi) (hj := by simpa using hk)).mp (by
     rw [List.getElem_map, List.getElem_map]
     exact same.symm.trans id)
   subst this
