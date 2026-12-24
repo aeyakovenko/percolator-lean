@@ -181,6 +181,8 @@ import Percolator.Oracles.Proofs.EwmaCrankExample
 import Percolator.Oracles.Proofs.EwmaExample
 import Percolator.Oracles.Proofs.AdapterCrank
 import Percolator.Oracles.Proofs.AdapterCrankProgram
+import Percolator.Oracles.Proofs.AdapterCrankWorks
+import Percolator.Oracles.Proofs.AdapterCrankReal
 import Percolator.Oracles.Proofs.AdapterInit
 import Percolator.Oracles.Proofs.AdapterOldPromises
 import Percolator.Oracles.Proofs.AdapterExample
@@ -189,6 +191,8 @@ import Percolator.Oracle.Impl.Adapter
 import Percolator.Oracles.Proofs.AdapterReadU128
 import Percolator.Oracles.Proofs.AdapterRecord
 import Percolator.Oracles.Proofs.AdapterRecordProgram
+import Percolator.Oracles.Proofs.AdapterRecordWorks
+import Percolator.Oracles.Proofs.AdapterRuns
 import Percolator.Oracles.Proofs.EwmaInit
 import Percolator.Matchers.Audit.MatchersAll
 import Percolator.Matchers.Abi.LimitBook

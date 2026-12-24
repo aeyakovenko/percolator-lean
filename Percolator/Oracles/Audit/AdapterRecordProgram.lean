@@ -1,6 +1,7 @@
 import LeanSVM.Verify.TransactionKept
 import LeanSVM.Verify.TransactionHandler
-import Percolator.Oracle.Impl.AdapterRecordDsl
+import LeanSVM.Verify.TransactionHandlerWorks
+import Percolator.Oracle.Impl.Adapter
 import Percolator.Oracles.Audit.AdapterRecord
 
 /-!
@@ -82,5 +83,38 @@ structure RecordProgram : Prop where
   chainlinkQuote   : Recorded recordChainlinkQuote true FEED_CHAINLINK (judged false (seeChainlink 1))
   switchboardBase  : Recorded recordSwitchboardBase false FEED_SWITCHBOARD (judged false (seeSwitchboard 1))
   switchboardQuote : Recorded recordSwitchboardQuote true FEED_SWITCHBOARD (judged false (seeSwitchboard 1))
+
+/-- **An allowed record succeeds,** for any signer set: the instruction `[2, format + 4 * side]` of the program,
+with an adapter that holds lamports and a different feed account that are `Allowed`, is a step of the chain and makes
+no call. `Allowed` asks nothing about the price or its age: any publication can be recorded, at any time and by
+anybody, and the crank decides about its age (`AdapterCrank`). That a large enough feed account can always be read is
+said by `AdapterRead`. -/
+def Works (quote : Bool) (format : UInt8) (read : Limits → Query (Fin 2) 2 Reading) : Prop :=
+  ∀ (d : Deployment), d.entrypoint = Oracle.Adapter.dispatch →
+  ∀ (cpi : VerifyCpiHandler) (linked : List (List UInt8)) (_returns : Handler.ReturnData),
+    CpiPolicyNested d.progId cpi → PinnedUnlinked linked →
+  ∀ (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
+    ExtendedSignerOk d.isOffCurve d.userSigns d.pdaSigns sg → AgaveTxBounds c ms sg ix →
+    byteArrayRead ix 0 = 2 → byteArrayRead ix 1 = format + (if quote then 4 else 0) → 2 ≤ ix.size →
+    2 ≤ ms.length → ((ms.take 2).map TxAccMeta.key).Nodup →
+    (∀ x : Query.Inputs (Fin 2), Saw x c ms sg ix d.progId →
+      (x.acct 0).lamports ≠ 0 ∧ ∃ r, Allowed quote format read x ⟨c.slot, c.unixTimestamp⟩ r) →
+    ∃ c', EntryStep d c (.ours ms sg ix []) c'
+
+structure RecordWorks : Prop where
+  customBase       : Works false FEED_CUSTOM customReading
+  customQuote      : Works true FEED_CUSTOM customReading
+  pythBase         : Works false FEED_PYTH_V2 (fun lim => pythReading lim false)
+  pythQuote        : Works true FEED_PYTH_V2 (fun lim => pythReading lim true)
+  chainlinkBase    : Works false FEED_CHAINLINK chainlinkReading
+  chainlinkQuote   : Works true FEED_CHAINLINK chainlinkReading
+  switchboardBase  : Works false FEED_SWITCHBOARD switchboardReading
+  switchboardQuote : Works true FEED_SWITCHBOARD switchboardReading
+
+/-- A Record succeeds, for every feed format. -/
+def Example : Prop := ∀ (quote : Bool) (format : UInt8), format ≤ FEED_SWITCHBOARD →
+  ∃ (d : Deployment) (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
+    d.entrypoint = Oracle.Adapter.dispatch ∧ byteArrayRead ix 0 = 2 ∧
+    byteArrayRead ix 1 = format + (if quote then 4 else 0) ∧ EntryStep d c (.ours ms sg ix []) c'
 
 end Percolator.Oracles.Audit.AdapterRecordProgram
