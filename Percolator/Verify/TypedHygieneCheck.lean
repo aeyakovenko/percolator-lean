@@ -1,8 +1,4 @@
 import Percolator.Verify.PromiseCertifiedForward
-import Percolator.Verify.InsPoolNav
-import Percolator.Verify.InsPoolRuns
-import Percolator.Verify.InsMinShares
-import Percolator.Verify.InsFirstDeposit
 import Percolator.Verify.IgnoresBehind
 import Percolator.Verify.HandlerExternalWrote
 import LeanSVM.Verify.Hygiene
