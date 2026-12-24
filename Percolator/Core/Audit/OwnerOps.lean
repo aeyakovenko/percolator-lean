@@ -1,9 +1,7 @@
 import LeanSVM.Verify.PromiseSyntax
 import Percolator.Records
 import Percolator.Core.Audit.Accounts
-import Percolator.Core.Impl.SetMatcher
-import Percolator.Core.Impl.ClosePortfolio
-import Percolator.Core.Impl.CloseMarket
+import Percolator.Core.Program
 
 /-!
 # Who may trade for a portfolio, and closing what is empty (Core Ops 22, 19 and 26)
@@ -19,9 +17,9 @@ open Percolator.Core.Impl.SetMatcher
 open Percolator.Core.Impl.ClosePortfolio
 open Percolator.Core.Impl.CloseMarket
 
-svm_call Matcher accounts SetMatcher entry setMatcherEntry opcode IxOp.setPortfolioMatcher records pfl : Rec.Portfolio
-svm_call ClosePfl accounts ClosePortfolio entry closePortfolioEntry opcode IxOp.closeAccount records pfl : Rec.Portfolio
-svm_call CloseMkt accounts CloseMarket entry closeMarketEntry opcode IxOp.closeMarket records mkt : Rec.Market
+svm_call Matcher accounts SetMatcher entry Core.program opcode IxOp.setPortfolioMatcher records pfl : Rec.Portfolio
+svm_call ClosePfl accounts ClosePortfolio entry Core.program opcode IxOp.closeAccount records pfl : Rec.Portfolio
+svm_call CloseMkt accounts CloseMarket entry Core.program opcode IxOp.closeMarket records mkt : Rec.Market
 
 /-- The amount fits a balance. -/
 def Fits (n : Nat) : Prop := n < 2 ^ 64
@@ -74,5 +72,8 @@ def CloseMkt.Effect : Prop := ∀ d : CloseMkt, d.ok →
   d.dest.new = { d.dest.old with lamports := d.dest.new.lamports } ∧ d.OnlyChanges [d.mkt.key, d.dest.key]
 def CloseMkt.TheMoneyIsThere : Prop := ∀ d : CloseMkt, d.ok →
   ∀ dex vault, vault ≠ d.mkt.key → MoneyBooked d.pid dex vault [d.mkt.key] d.c d.after
+
+/-- Each of the three really happens: the sentences above are about something. -/
+def Examples : Prop := (∃ d : Matcher, d.ok) ∧ (∃ d : ClosePfl, d.ok) ∧ ∃ d : CloseMkt, d.ok
 
 end Percolator.Core.Audit.OwnerOps

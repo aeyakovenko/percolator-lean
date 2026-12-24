@@ -188,7 +188,6 @@ def Withdraw.ReceiptHasFewer : Prop := ∀ {kind} (d : Withdraw kind), d.ok →
   (d.waits → new.pendingWithdrawShares.toNat + d.shares = d.requested ∧
     new = { rest with
       pendingWithdrawShares := new.pendingWithdrawShares, exitCapPayout := new.exitCapPayout
-      withdrawRequestSlot := if used then 0 else old.withdrawRequestSlot
       withdrawUnlockSlot := if used then 0 else old.withdrawUnlockSlot } ∧
     new.exitCapPayout.toNat = if used then 0 else
       old.exitCapPayout.toNat - d.shares * old.exitCapPayout.toNat / d.requested)

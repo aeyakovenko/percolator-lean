@@ -50,21 +50,21 @@ private theorem payIn_sane {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind)
     (Audit.PayIn.tokensArrive kind d ok).2.2.2 (Audit.PayIn.staysSane kind d dex ok sane)
 
 theorem saneOpStep_depositCollateral : SaneOpStep IxOp.depositCollateral :=
-  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.depositCollateral, Impl.Deposit.collateralEntry) ∈ rows))
+  saneOpStep_of_handler Percolator.Core.itself
     fun _ run ran _ _ _ sane =>
       let d : Audit.PayIn.Call .portfolio :=
         { run with enough := Nat.le_of_eq (Audit.PayIn.onlyIf.2 .portfolio run ran).symm }
       ⟨payIn_step d ran, fun dex => payIn_sane d ran dex (sane dex)⟩
 
 theorem saneOpStep_depositInsurance : SaneOpStep IxOp.depositInsurance :=
-  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.depositInsurance, Impl.Deposit.insuranceEntry) ∈ rows))
+  saneOpStep_of_handler Percolator.Core.itself
     fun _ run ran _ _ _ sane =>
       let d : Audit.PayIn.Call .insurance :=
         { run with enough := Nat.le_of_eq (Audit.PayIn.onlyIf.2 .insurance run ran).symm }
       ⟨payIn_step d ran, fun dex => payIn_sane d ran dex (sane dex)⟩
 
 theorem saneOpStep_depositBuffer : SaneOpStep IxOp.depositBuffer :=
-  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.depositBuffer, Impl.Deposit.bufferEntry) ∈ rows))
+  saneOpStep_of_handler Percolator.Core.itself
     fun _ run ran _ _ _ sane =>
       let d : Audit.PayIn.Call .buffer :=
         { run with enough := Nat.le_of_eq (Audit.PayIn.onlyIf.2 .buffer run ran).symm }
@@ -85,7 +85,7 @@ private theorem claimReward_step (d : Audit.ClaimReward.Call) (ok : d.ok) : Step
     exact ⟨out.1, out.2.2, out.2.1⟩
 
 theorem saneOpStep_claimReward : SaneOpStep IxOp.claimReward :=
-  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.claimReward, Impl.ClaimReward.claimEntry) ∈ rows))
+  saneOpStep_of_handler Percolator.Core.itself
     fun _ run ran _ _ _ sane =>
       let d : Audit.ClaimReward.Call :=
         { run with enough := Nat.le_of_eq (Audit.ClaimReward.onlyIf.2 run ran).symm }

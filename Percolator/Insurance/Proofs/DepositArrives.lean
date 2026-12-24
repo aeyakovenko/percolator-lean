@@ -17,7 +17,7 @@ namespace Percolator.Insurance.Proofs.DepositArrives
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslBoundCpiExt
 open LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Audit
-open Percolator.Core.Audit (marketAt)
+open Percolator.Core.Audit (marketAt MarketOf)
 open Percolator.Core.Audit.PayIn (Goal)
 open DepositAllowed DepositPromises WithdrawArrives
 
@@ -25,10 +25,6 @@ open DepositAllowed DepositPromises WithdrawArrives
 def goalOf : PoolKind → Goal
   | .insurance => .insurance
   | .buffer => .buffer
-
-theorem listed (kind : PoolKind) : ((goalOf kind).op, (goalOf kind).entry) ∈ Percolator.Core.rows := by
-  cases kind
-  all_goals simp [Percolator.Core.rows, goalOf, Goal.op, Goal.entry]
 
 /-- One instruction of Core with the accounts and data of the payment. -/
 theorem coreTakes (kind : PoolKind) {core dex market owner source mint vault token : Pubkey} {amount : UInt64}
@@ -43,15 +39,15 @@ theorem coreTakes (kind : PoolKind) {core dex market owner source mint vault tok
     (c'.acctOrEmpty market).data.size = (c.acctOrEmpty market).data.size ∧
     (c.acctOrEmpty market).data.size = Percolator.Rec.Market.size.toNat ∧
     (cashIn kind (marketAt c market)) + amount.toNat < 2 ^ 64 ∧
-    (goalOf kind).Got (c.acctOrEmpty market).data (c'.acctOrEmpty market).data amount := by
+    (goalOf kind).Got (c.acctOrEmpty market).data (c'.acctOrEmpty market).data amount ∧
+    MarketOf c' core dex market := by
   obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, data, -, bounds, run, rfl⟩ := ran
   obtain ⟨amountIs, long, byte⟩ := askedIs data
   let d : Percolator.Core.Audit.PayIn.Call (goalOf kind) :=
     ⟨c, core, signers, ix, metasOf [(dex, true, false), (market, true, false), (owner, false, true),
         (source, true, false), (mint, false, false), (vault, true, false), (token, false, false)],
       inner, linked, returns, (by decide : 7 ≤ 7), bounds, ⟨long, byte⟩, policy, unlinked⟩
-  have entry : (goalOf kind).entry ACC_MEM_LO d.start = .ok () post :=
-    (Percolator.Core.routes (listed kind) _ _ _ _ _ d.start d.fits rfl long byte).symm.trans run
+  have entry : Percolator.Core.program ACC_MEM_LO d.start = .ok () post := run
   have ok : d.ok := ⟨post, entry⟩
   have committed : d.committed = commitIx c d.metas signers post := by
     unfold Attempt.committed
@@ -62,15 +58,18 @@ theorem coreTakes (kind : PoolKind) {core dex market owner source mint vault tok
     cases kind
     all_goals exact takes.1.2.2.1
   have paid := (Percolator.Core.Audit.PayIn.tokensArrive (goalOf kind) d ok).2.2.2
-  obtain ⟨got, ⟨live, only, size⟩, _, _⟩ := Percolator.Core.Audit.PayIn.goalGetsIt (goalOf kind) d ok
+  obtain ⟨got, ⟨live, only, size⟩, still, _⟩ := Percolator.Core.Audit.PayIn.goalGetsIt (goalOf kind) d ok
   have stays : (d.after.acctOrEmpty market).lamports ≠ 0 := by
     intro none
     exact live ((congrArg (·.lamports) only).symm.trans none)
   have new : d.goal.new = d.committed.acctOrEmpty market := d.after_survivor ok stays
   rw [show d.amount = amount from amountIs] at paid room got
-  rw [new] at only size got
+  rw [new] at only size got still
   rw [← committed]
-  refine ⟨paid, mintIs, vaultIs, only, size, sized, ?_, got⟩
+  have market' : MarketOf d.committed core dex market := by
+    cases kind
+    all_goals exact ⟨still.1.2.1, still.1.2.2.1, still.1.2.2.2, still.2.1⟩
+  refine ⟨paid, mintIs, vaultIs, only, size, sized, ?_, got, market'⟩
   have held : cashIn kind (marketAt c market) = ((goalOf kind).holds d.goal.old.data).toNat := by
     cases kind
     all_goals rfl
@@ -131,6 +130,30 @@ theorem coreRan (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeployed) :
   · rw [untouched, ← size]
     exact Nat.le_trans small (by decide)
 
+/-- The market is still there afterwards, and still belongs to the same dex. -/
+theorem marketStays (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeployed) :
+    MarketOf d.committed d.core.key d.dex.key d.mkt.key := by
+  obtain ⟨c₀, after, run, holds⟩ := coreRan d ok deployed
+  have request : d.request = (goalOf d.kind).op :: u64ToLeBytes (byteArrayReadU64 d.ix 1) := by
+    unfold Audit.Deposit.request Audit.Deposit.kind
+    split
+    all_goals rfl
+  rw [request] at run
+  obtain ⟨-, -, -, -, size, sized, -, -, market⟩ := coreTakes d.kind run
+  have new := (holds d.mkt.key (.tail _ (.head _))).2 size (by
+    rw [sized]
+    decide)
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [new.1]
+    exact market.1
+  · rw [new.2.2]
+    exact market.2.1
+  · rw [new.2.2]
+    exact market.2.2.1
+  · unfold marketAt
+    rw [new.2.2]
+    exact market.2.2.2
+
 theorem moneyArrives : Deposit.TheMoneyArrives := fun d ok deployed => by
   obtain ⟨may, _⟩ := did d ok
   have mint : d.pool.before.quoteMint = d.mint.key := by
@@ -142,7 +165,7 @@ theorem moneyArrives : Deposit.TheMoneyArrives := fun d ok deployed => by
     split
     all_goals rfl
   rw [request] at run
-  obtain ⟨paid, mintIs, vaultKey, only, size, sized, room, got⟩ := coreTakes d.kind run
+  obtain ⟨paid, mintIs, vaultKey, only, size, sized, room, got, -⟩ := coreTakes d.kind run
   rw [← mintIs, ← mint] at paid
   have dexIs := holds d.dex.key (.head _)
   have mktIs := holds d.mkt.key (.tail _ (.head _))

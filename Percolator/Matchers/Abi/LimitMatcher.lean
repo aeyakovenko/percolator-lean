@@ -92,7 +92,7 @@ def mkLimitSysvarIxAcct : ChainAcct :=
   let b4 := patchBytes b3 (4 + 102) (pubkeyToBytes lPflKey)
   let b5 := patchBytes b4 (4 + 168) (pubkeyToBytes lCtxKey)
   let b6 := patchBytes b5 (4 + 2 + 264) (pubkeyToBytes lPercKey)
-  let b7 := patchBytes b6 (4 + 34 + 264) [20, 0, IxOp.tradeWithMatcher]
+  let b7 := patchBytes b6 (4 + 34 + 264) [19, 0, IxOp.tradeWithMatcher]
   ⟨instructionsAccount, ⟨0, 0, 0, 0⟩, 1, ⟨⟨b7⟩⟩, false⟩
 
 def placeOrderIx (slot otype makerIsBuy flags oco : UInt8)

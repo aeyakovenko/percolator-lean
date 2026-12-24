@@ -67,7 +67,7 @@ theorem runs {pot : Pot} (d : Call pot) (allowed : d.Allowed) (ready : d.TokensR
         refine ⟨post, ?_⟩
         rw [← listed]
         exact (exactly_ok d'.fits (show d'.start.mem = _ from rfl)
-          ((congrFun (congrFun pot.entry_eq ACC_MEM_LO) d'.start).symm.trans done) (show 7 < 2 ^ 64 by decide)).2)
+          ((pot.routed d'.c d'.metas d'.sg d'.ix d'.pid d'.start d'.fits rfl d'.opcode.1 d'.opcode.2).symm.trans done) (show 7 < 2 ^ 64 by decide)).2)
   obtain ⟨sg, ix, data, signs, keys, bounds, ran⟩ := whole
   refine ⟨sg, ix, data, signs, keys, bounds, fun inner linked returns policy unlinked => ?_⟩
   obtain ⟨post, run, rest⟩ := ran inner linked returns policy unlinked
@@ -78,18 +78,13 @@ theorem runs {pot : Pot} (d : Call pot) (allowed : d.Allowed) (ready : d.TokensR
     exact ByteArray.ext this
   have nonempty : 0 < ix.size := same ▸ d.opcode.1
   have byte : byteArrayRead ix 0 = pot.op := same ▸ d.opcode.2
-  have routed := Percolator.Core.routes (op := pot.op) (run := pot.entry)
-    (by
-      cases pot
-      all_goals simp [Percolator.Core.rows, Pot.entry, Pot.op])
   have count : (metasOf accounts).length = 7 := by
     rw [metasOf, List.length_map]
     exact seven'
-  refine (routed d.c (metasOf accounts) sg ix d.pid
+  refine (pot.routed d.c (metasOf accounts) sg ix d.pid
     { serializeTxWithCpi d.c (metasOf accounts) sg ix d.pid inner with
       linkedCalleeProgs := linked
       cpiReturnDataHandler := returns } bounds rfl nonempty byte).trans ?_
-  refine (congrFun (congrFun pot.entry_eq ACC_MEM_LO) _).trans ?_
   refine (exactly_run (n := 7) (pid := d.pid) bounds (by rfl) (by decide)).trans ?_
   rw [ite_eq_right (by omega), ite_eq_right (by omega)]
   exact run

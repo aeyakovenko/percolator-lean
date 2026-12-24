@@ -34,14 +34,12 @@ theorem potPayout_sane {pot : Pot} (d : Call pot) (ok : d.ok) (dex : Pubkey) (sa
     (tokensArrive pot d ok).2.2 (staysSane pot d dex ok sane)
 
 theorem saneOpStep_withdrawInsurance : SaneOpStep IxOp.withdrawInsurance :=
-  saneOpStep_of_handler (run := Impl.PotPayout.insuranceEntry)
-    (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ run ran _ _ _ sane =>
+  saneOpStep_of_handler Percolator.Core.itself fun _ run ran _ _ _ sane =>
     let d : Call .insurance := { run with enough := Nat.le_of_eq (exactCount .insurance run ran).symm }
     ⟨potPayout_step d ran, fun dex => potPayout_sane d ran dex (sane dex)⟩
 
 theorem saneOpStep_withdrawBuffer : SaneOpStep IxOp.withdrawBuffer :=
-  saneOpStep_of_handler (run := Impl.PotPayout.bufferEntry)
-    (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ run ran _ _ _ sane =>
+  saneOpStep_of_handler Percolator.Core.itself fun _ run ran _ _ _ sane =>
     let d : Call .buffer := { run with enough := Nat.le_of_eq (exactCount .buffer run ran).symm }
     ⟨potPayout_step d ran, fun dex => potPayout_sane d ran dex (sane dex)⟩
 

@@ -20,23 +20,22 @@ open Percolator.Insurance.Proofs
 def pool : Pubkey := (WithdrawExamples.address .insurance true).1
 
 /-- A receipt of 1,000 shares with this request, earning since `start`. -/
-def receipt (pending requested unlock cap start : UInt64) : ChainAcct :=
+def receipt (pending unlock cap start : UInt64) : ChainAcct :=
   ⟨insReceiptKey, insPid, 1_500_000, patchFieldList Receipt.size.toNat
     [(0, u32ToLeBytes Receipt.marker), (Receipt.sharesOff.toNat, u64ToLeBytes 1_000),
      (Receipt.poolOff.toNat, pubkeyToBytes pool), (Receipt.ownerOff.toNat, pubkeyToBytes insOwnerKey),
      (Receipt.lastDepositSlotOff.toNat, u64ToLeBytes 20),
      (Receipt.pendingWithdrawSharesOff.toNat, u64ToLeBytes pending),
      (Receipt.withdrawUnlockSlotOff.toNat, u64ToLeBytes unlock),
-     (Receipt.withdrawRequestSlotOff.toNat, u64ToLeBytes requested),
      (Receipt.exitCapPayoutOff.toNat, u64ToLeBytes cap), (Receipt.startSlotOff.toNat, u64ToLeBytes start)], false⟩
 
 def accounts (r : ChainAcct) : List ChainAcct :=
   [WithdrawExamples.poolAccount .insurance true 2_000, r, mkSysAcct insOwnerKey 500_000, exampleDex,
    WithdrawExamples.marketAccount pool 0, openDestAcct, abiMintAcct, openVaultAcct]
 
-def atStart : Chain := mkInsChain 80 (accounts (receipt 400 50 150 2_400 0))
-def atRequest : Chain := mkInsChain 80 (accounts (receipt 0 0 0 0 80))
-def atWithdraw : Chain := mkInsChain 200 (accounts (receipt 1_000 80 180 5_000 80))
+def atStart : Chain := mkInsChain 80 (accounts (receipt 400 150 2_400 0))
+def atRequest : Chain := mkInsChain 80 (accounts (receipt 0 0 0 80))
+def atWithdraw : Chain := mkInsChain 200 (accounts (receipt 1_000 180 5_000 80))
 
 def cancel : Audit.Cancel where
   c := atStart

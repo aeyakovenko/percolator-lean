@@ -1,10 +1,9 @@
 import LeanSVM.Verify.PromiseSyntax
 import Percolator.Core.Audit.Resolved
 import Percolator.Records
-import Percolator.Core.Impl.Resolve
-import Percolator.Core.Impl.Claim
 import Percolator.Core.Audit.Accounts
 import Percolator.Core.Audit.Positions
+import Percolator.Core.Program
 
 /-!
 # The end of a market (Core Ops 16 and 17)
@@ -21,8 +20,8 @@ namespace Percolator.Core.Audit.Resolve
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit
 open Percolator.Core.Impl.Resolve Percolator.Core.Impl.Claim
 
-svm_call ResolveCall accounts Resolve entry resolveEntry opcode IxOp.resolveMarket records mkt : Rec.Market
-svm_call ClaimCall accounts Claim entry claimEntry opcode IxOp.claimResolved records mkt : Rec.Market,
+svm_call ResolveCall accounts Resolve entry Core.program opcode IxOp.resolveMarket records mkt : Rec.Market
+svm_call ClaimCall accounts Claim entry Core.program opcode IxOp.claimResolved records mkt : Rec.Market,
   pfl : Rec.Portfolio
 
 def Fits (n : Nat) : Prop := n < 2 ^ 64
@@ -126,5 +125,9 @@ def ClaimCall.TheMoneyIsThere : Prop := ∀ d : ClaimCall, d.ok →
   ∀ vault, MoneyBooked d.pid d.mkt.before.dex vault [d.mkt.key, d.pfl.key] d.c d.after
 def ClaimCall.KeepsSane : Prop := ∀ d : ClaimCall, d.ok → ∀ dex, Positions.Sane d.c d.pid dex →
   Positions.Sane d.after d.pid dex
+
+/-- The sentences are about something: a market is resolved while gains are owed, and a gain is paid. Nobody signs. -/
+def Examples : Prop := (∃ d : ResolveCall, d.ok ∧ d.sg = [] ∧ d.mkt.after.totalPosPnl ≠ 0) ∧
+  ∃ d : ClaimCall, d.ok ∧ d.sg = [] ∧ 0 < d.pay
 
 end Percolator.Core.Audit.Resolve

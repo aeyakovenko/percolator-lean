@@ -108,7 +108,8 @@ theorem resolved_not_broke {op : UInt8} (r : PortfolioText.Call op) (which : r.i
   rcases which with isR | isC
   · cases isR
     exact ((refresh_each h).2 l member).1
-  · obtain ⟨rfl, -⟩ := id isC
+  · have here : op = IxOp.liquidate := isC
+    subst here
     obtain ⟨q, q', debt, b, last, -⟩ := (close_each h isC).2 l member
     obtain ⟨-, -, -, -, -, -, -, -, -, rest, -⟩ := b
     rcases last_cases last with ⟨none, rfl⟩ | ⟨-, closes⟩
@@ -129,7 +130,7 @@ theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
   obtain ⟨only, -, -⟩ := Proofs.PortfolioRan.onlyTheseAccounts r which ok
   have facts : PortfolioOf r.c r.pid r.dex.key r.portfolio.key ∧
       ∀ a ∈ r.markets, (marketAt r.c a.key).dex = r.dex.key := by
-    rcases which with h | ⟨h, -⟩
+    rcases which with h | h
     · cases h
       obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.refresh.wellFormed r
         (Proofs.PortfolioRan.refresh_ran ok)

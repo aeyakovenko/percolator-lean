@@ -103,7 +103,7 @@ fn forfeit_only_worthless_shares() {
     refused(&mut w, ix.clone(), "Custom(516)", "all insurance is lent out, and it is worth one unit");
     set_market(&mut w, MKT_INS_FRONTED, one_unit - 1);
     ok(&mut w, ix);
-    for offset in [INS_REC_SHARES, INS_REC_PENDING, INS_REC_UNLOCK, INS_REC_REQ_SLOT, INS_REC_EXIT_CAP] {
+    for offset in [INS_REC_SHARES, INS_REC_PENDING, INS_REC_UNLOCK, INS_REC_EXIT_CAP] {
         assert_eq!(field(&w, offset), 0);
     }
     assert_eq!(read_u64(&w.e.svm, &w.pool, INS_POOL_TOTAL_SHARES), total - shares);

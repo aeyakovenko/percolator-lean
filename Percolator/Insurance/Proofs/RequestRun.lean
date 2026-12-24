@@ -1,21 +1,19 @@
 import LeanSVM.Verify.TransactionHandler
 import LeanSVM.Verify.ExactAccounts
 import Percolator.Insurance.Audit.InsuranceRequest
-import Percolator.Insurance.Proofs.DepositRun
-import Percolator.Insurance.Proofs.RecordRun
 import Percolator.Insurance.Proofs.Records
 
 /-!
 # Percolator.Insurance.Proofs.RequestRun
 
-Op 4 `RequestWithdraw`: what a successful run of the declared handler saw and wrote.
+Op 4 `RequestWithdraw`: what the declared handler reads and calculates.
 -/
 set_option autoImplicit false
 
 namespace Percolator.Insurance.Proofs.RequestRun
 
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.HandlerContract
-open LeanSVM.Verify.DslMultiWrite Percolator.Insurance.Proofs.RecordRun
+open LeanSVM.Verify.DslMultiWrite
 open LeanSVM.Verify.ConstructiveChainAuto
 open scoped LeanSVM.Verify.Query
 open Percolator Percolator.InsuranceModule Percolator.Insurance.Audit
@@ -51,8 +49,8 @@ theorem request_bounded (now : UInt64) : (request now).toUpdateN.Bounded := by
 theorem request_safe (now : UInt64) : (request now).toUpdateN.Safe :=
   Rec.Receipt.one_safe _ rfl (.tail _ (.head _)) fun _ _ _ _ => Rec.Receipt.set_fits _ _ (by decide)
 
-abbrev poolOf (x : Query.Inputs (Fin 4)) : InsPoolView := InsPoolView.readBytes (x.acct 0).data
-abbrev receiptOf (x : Query.Inputs (Fin 4)) : InsReceiptView := InsReceiptView.readBytes (x.acct 1).data
+abbrev poolOf (x : Query.Inputs (Fin 4)) : Rec.Pool := Rec.Pool.readBytes (x.acct 0).data
+abbrev receiptOf (x : Query.Inputs (Fin 4)) : Rec.Receipt := Rec.Receipt.readBytes (x.acct 1).data
 abbrev marketOf (x : Query.Inputs (Fin 4)) : Percolator.Rec.Market := Percolator.Rec.Market.readBytes (x.acct 3).data
 
 /-- Everything that `requestRead` checks, and what it returns. -/
@@ -60,13 +58,13 @@ structure ReadOk (x : Query.Inputs (Fin 4)) (a : RequestRead) : Prop where
   pool : (receiptOf x).pool = x.key 0
   owner : (receiptOf x).owner = x.key 2
   market : (poolOf x).market = x.key 3
-  core : (x.acct 3).owner = (poolOf x).core
+  core : (x.acct 3).owner = (poolOf x).percolatorProg
   id : (marketOf x).marketId = (poolOf x).marketId
-  delay : 0 < (poolOf x).delay
-  pending : (receiptOf x).pending = 0
+  delay : 0 < (poolOf x).withdrawDelaySlots
+  pending : (receiptOf x).pendingWithdrawShares = 0
   positive : 0 < byteArrayReadU64 x.ix 1
   held : byteArrayReadU64 x.ix 1 ≤ (receiptOf x).shares
-  value : a = { amount := byteArrayReadU64 x.ix 1, delay := (poolOf x).delay, kind := (poolOf x).kind
+  value : a = { amount := byteArrayReadU64 x.ix 1, delay := (poolOf x).withdrawDelaySlots, kind := (poolOf x).poolKind
                 total := (poolOf x).totalShares, insurance := (marketOf x).insurance
                 lent := (marketOf x).insFronted, buffer := (marketOf x).buffer }
 
@@ -143,16 +141,5 @@ theorem plan_iff : (requestPlan a slot).eval = .ok b ↔ a.total ≠ 0 ∧
   · rintro ⟨some_, limit, positive, unlock⟩
     have money : (UInt64.ofNat (moneyOf a)).toNat = moneyOf a := UInt64.toNat_ofNat_of_lt' (money_small a)
     exact ⟨_, money_iff.mpr money, b.limit, (mul money).mpr ⟨some_, limit⟩, positive, b.unlock, add_iff.mpr unlock, rfl⟩
-
-theorem did (bounds : AgaveTxBounds c ms sg ix) (ran : Began requestEntry c ms sg ix pid c') :
-    ms.length = 4 ∧ ∃ x a b, Saw x c ms sg ix pid ∧ (∀ p ∈ (request 0).specs, p.2.Sat x p.1) ∧
-      ReadOk x a ∧ (requestPlan a c.slot).eval = .ok b ∧
-      Wrote c c' pid [(x.key 1, ((request 0).fields 0 a c.slot b).words)] := by
-  obtain ⟨st, post, same, stack, now, silent, run, rfl⟩ := ran
-  rw [requestEntry_eq] at run
-  obtain ⟨four, run⟩ := CheckedDispatch.exactly_ok bounds same run
-  obtain ⟨_, a, b, _, saw, sat, read, plan, _, wrote⟩ :=
-    Handler.ran_no_call request (request_safe _) (request_bounded _) (fun _ _ _ => rfl) bounds same stack now silent run
-  exact ⟨four, _, a, b, saw, sat, read_iff.mp read, plan, wrote⟩
 
 end Percolator.Insurance.Proofs.RequestRun

@@ -31,7 +31,6 @@ structure WithdrawV where
   delay : UInt64
   lastDeposit : UInt64
   requested : UInt64
-  requestSlot : UInt64
   unlockSlot : UInt64
   limit : UInt64
   oldMin : UInt64
@@ -40,7 +39,6 @@ structure WithdrawV where
 structure WithdrawOut where
   payout : UInt64
   requested : UInt64
-  requestSlot : UInt64
   unlockSlot : UInt64
   limit : UInt64
 
@@ -95,7 +93,6 @@ open Withdraw in
              cooldown := ← Pool.q.cooldownSlots pool, delay := ← Pool.q.withdrawDelaySlots pool
              lastDeposit := ← Receipt.q.lastDepositSlot receipt
              requested := ← Receipt.q.pendingWithdrawShares receipt
-             requestSlot := ← Receipt.q.withdrawRequestSlot receipt
              unlockSlot := ← Receipt.q.withdrawUnlockSlot receipt, limit := ← Receipt.q.exitCapPayout receipt
              oldMin := ← Receipt.q.minShares receipt }
   compute := fun a slot => do
@@ -116,14 +113,12 @@ open Withdraw in
     let left := if a.delay == 0 then a.requested else a.requested - a.shares
     let gone := a.delay != 0 && left == 0
     return { payout, requested := left
-             requestSlot := if gone then 0 else a.requestSlot
              unlockSlot := if gone then 0 else a.unlockSlot
              limit := if a.delay == 0 then a.limit else if gone then 0 else a.limit - most }
   fields := fun i a _ b => if i = 0 then Pool.set [.totalShares (a.total - a.shares)] else
     let left := a.held - a.shares
     Receipt.set [.shares left, .pendingWithdrawShares b.requested, .withdrawUnlockSlot b.unlockSlot,
-      .withdrawRequestSlot b.requestSlot, .exitCapPayout b.limit,
-      .minShares (if a.oldMin <= left then a.oldMin else left)]
+      .exitCapPayout b.limit, .minShares (if a.oldMin <= left then a.oldMin else left)]
   event := fun a _ b => ⟨EVT_INS_WITHDRAW, a.shares, b.payout, a.total - a.shares, a.cash⟩
 
 def withdrawInsuranceEntry (input : Ptr) : SolanaM Unit :=

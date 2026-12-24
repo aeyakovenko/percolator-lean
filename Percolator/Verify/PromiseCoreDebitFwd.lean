@@ -1,5 +1,6 @@
 import LeanSVM.Verify.CalleeEntry
 import Percolator.Verify.PromiseLinkedCoreCpi
+import Percolator.Insurance.Impl.Layout
 import LeanSVM.Verify.ConstructiveAuto
 import LeanSVM.Verify.ConstructivePdaTransferAuto
 import LeanSVM.Verify.CheckedDispatch

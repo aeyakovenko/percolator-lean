@@ -107,7 +107,9 @@ def Limits (m : Rec.Market) : Prop :=
   (m.status = STATUS_ACTIVE →
     ShareKept m.oiLong.toNat m.rawBasisLong.toNat ∧ ShareKept m.oiShort.toNat m.rawBasisShort.toNat) ∧
   -- the money of a market has somewhere to go when it resolves
-  (m.insuranceAuth ≠ Pubkey.zero ∨ m.rewardRecipient ≠ Pubkey.zero) ∧ Lending m
+  (m.insuranceAuth ≠ Pubkey.zero ∨ m.rewardRecipient ≠ Pubkey.zero) ∧
+  -- no market has the number 0: the DEX counts its markets from 1
+  m.marketId ≠ 0 ∧ Lending m
 
 /-- **Sane**: true of everything the program made; every sentence here assumes it before a call and promises it after.
     TO BE PROVED for the other instructions. The sums are about ALL portfolios and markets of the DEX together: if it
@@ -133,7 +135,8 @@ def Sane (c : Chain) (pid dex : Pubkey) : Prop :=
       l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57) ∧
   -- markets are within the program's limits
   (∀ k, MarketOf c pid dex k → Limits (marketAt c k)) ∧
-  -- each of these accounts holds SOL: Solana removes an account without any
-  ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k → (c.acctOrEmpty k).lamports ≠ 0
+  -- the DEX (if `dex` is one: `Sane` is also asked of other keys), each market and each portfolio holds SOL:
+  -- Solana removes an account without any
+  ∀ k, k = dex ∧ DexOf c pid k ∨ MarketOf c pid dex k ∨ PortfolioOf c pid dex k → (c.acctOrEmpty k).lamports ≠ 0
 
 end Percolator.Core.Audit.Positions

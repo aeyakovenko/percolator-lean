@@ -115,9 +115,7 @@ theorem paymentRan (kind : PoolKind) : CalleeRan abiVaultPid Percolator.Core.pro
     unfold Attempt.committed
     rw [run]
     rfl
-  have entry : Percolator.Core.program ACC_MEM_LO (payment kind).start = .ok () post :=
-    (Percolator.Core.routes (listed kind) _ _ _ _ _ (payment kind).start (payment kind).fits rfl (payment kind).opcode.1
-      (payment kind).opcode.2).trans run
+  have entry : Percolator.Core.program ACC_MEM_LO (payment kind).start = .ok () post := run
   rw [committed]
   refine ⟨defaultCpiHandler, [], fun _ _ => none, [insOwnerKey], (payment kind).ix, post,
     (payment kind).policy, (payment kind).unlinked, rfl, fun key => ?_, (payment kind).fits, entry,
