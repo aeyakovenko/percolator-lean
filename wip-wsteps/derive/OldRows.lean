@@ -51,9 +51,7 @@ these histories: a call tree is written as consecutive entries, ours among them 
   (closed for good). No instruction of the new Core writes that status: closing a market empties its account
   (`CloseMkt.Effect`), and an empty account is no market.
 * `AdapterInitRejectsBadAuthOrParams`: `init_rejects` below. A refused instruction commits nothing.
-* `OracleAdapterPromises`: WEAKER. No adapter page proves that a Record or a Crank instruction succeeds (the old bundle
-  had witnesses for the crank). `AdapterCrank.Possible` says when the price decision exists, not that the instruction
-  succeeds. Init has `AdapterInit.Works` (every allowed Init succeeds), no example either.
+* `OracleAdapterPromises`: `wip-wmain/derive/OldAdapterBundle.lean` (the examples, and that the instructions succeed).
 -/
 set_option autoImplicit false
 

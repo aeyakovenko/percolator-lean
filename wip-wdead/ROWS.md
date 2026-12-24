@@ -1,0 +1,884 @@
+# Old promises: where each one is derived from the new pages
+
+Every sentence of the pages and protected files as they were at `e2d03e89aff4`, before the switch
+(percolator-lean#415, percolator-lean#420), with the file that derives it from the sentences of today's pages.
+
+- Passed: main `6c7cb15c`, all 93 files, with `wip-w143/derive/run.sh` (every file alone, axioms checked). A page that is
+  renumbered later is no reason to run a row again, unless a sentence that it uses got weaker.
+- "weaker" and "replaced by decision" are said where they hold; the file has the details.
+- A text without a theorem name is what the file's header says about the row.
+- "Left to the certification": the theorem about the bytes of the insurance program is
+  `certified_insuranceModule_withdraw_sound` in `Percolator/Verify/TypedCertifiedInsuranceModule.lean` on main.
+- No row is without a derivation or a decision.
+
+## Derived (438)
+
+### `Verify/AbstractSimpleSpecs.lean`
+
+| old statement | derived in |
+|---|---|
+| `startWindDown_checked` | wip-wmain/derive/OldSimpleSpecs: Cranks.windDownPermissionless, Cranks.windDownRejectsFresh |
+| `startWindDown_effect` | wip-wmain/derive/OldSimpleSpecs: Cranks.windDownPermissionless, Cranks.windDownRejectsFresh |
+| `handleStartWindDown_spec` | wip-wmain/derive/OldSimpleSpecs: Cranks.windDownPermissionless, Cranks.windDownRejectsFresh |
+| `initPortfolio_record` | wip-wmain/derive/OldSimpleSpecs: Cranks.exactlyAnEmptyPortfolio, neverOverwritesOwnerSigned, genuineDex, nothingElseChanges |
+| `initPortfolio_effect` | wip-wmain/derive/OldSimpleSpecs: Cranks.exactlyAnEmptyPortfolio, neverOverwritesOwnerSigned, genuineDex, nothingElseChanges |
+| `handleInitPortfolio_spec` | wip-wmain/derive/OldSimpleSpecs: Cranks.exactlyAnEmptyPortfolio, neverOverwritesOwnerSigned, genuineDex, nothingElseChanges |
+| `setPortfolioMatcher_effect` | wip-wmain/derive/OldSimpleSpecs: as handleSetPortfolioMatcher_spec |
+| `handleSetPortfolioMatcher_spec` | wip-wmain/derive/OldSimpleSpecs: Owner.setPortfolioMatcher_effect |
+| `resolveMarket_effect` | wip-wmain/derive/OldSimpleSpecs: as handleResolveMarket_spec |
+| `handleResolveMarket_spec` | wip-wmain/derive/OldSimpleSpecs: End.resolveMarket_effect, Owner.sweep_same; resolve_noGain, resolve_pots (the DEX sums are gone) |
+| `oracle_effect` | wip-wmain/derive/OldSimpleSpecs: Cranks.updateOracleAuthAndBudget, updateOracleRejects, oracleAuthAndClamp, fundingCap |
+| `handleUpdateOracle_spec` | wip-wmain/derive/OldSimpleSpecs: Cranks.updateOracleAuthAndBudget, updateOracleRejects, oracleAuthAndClamp, fundingCap |
+| `closeAccount_effect` | wip-wmain/derive/OldSimpleSpecs: as handleCloseAccount_spec |
+| `handleCloseAccount_spec` | wip-wmain/derive/OldSimpleSpecs: Owner.closePortfolio_effect, Owner.closeMarket_effect; closePortfolio_empty, closeMarket_empty |
+| `initDex_effect` | wip-wmain/derive/OldSimpleSpecs: InitDex.old_success |
+| `handleInitDex_spec` | wip-wmain/derive/OldSimpleSpecs: InitDex.old_success |
+| `createMarket_effect` | wip-wmain/derive/OldSimpleSpecs: as handleCreateMarket_spec |
+| `handleCreateMarket_spec` | wip-wmain/derive/OldSimpleSpecs: Create.createMarket_effect (the DEX sums are gone) |
+| `handleInitDex_rejects_accounting_extensions` | wip-wmain/derive/OldSimpleSpecs: ended by the user's decision (Token-2022) |
+| `handleInitDex_rejects_permanentDelegate` | wip-wmain/derive/OldSimpleSpecs: ended by the user's decision (Token-2022) |
+| `handleInitDex_accepts_kyc_extension` | wip-wmain/derive/OldSimpleSpecs: ended by the user's decision (Token-2022) |
+| `test92KycMint_layout` | wip-wmain/derive/OldSimpleSpecs: ended by the user's decision (Token-2022) |
+| `test92PermDelMint_rejected` | wip-wmain/derive/OldSimpleSpecs: ended by the user's decision (Token-2022) |
+| `test92KycMint_accepted` | wip-wmain/derive/OldSimpleSpecs: ended by the user's decision (Token-2022) |
+| `test92_initializeAccount3_syscall_exists` | wip-wmain/derive/OldSimpleSpecs: ended by the user's decision (Token-2022) |
+| `initDex_genesis_effect` | wip-wmain/derive/OldSimpleSpecs: InitDex.old_genesis (the DEX sums are gone; `Sane` and `VaultCovers` take their place) |
+
+### `Verify/PromiseCoreCranksFwd.lean`
+
+| old statement | derived in |
+|---|---|
+| `closeLong` | wip-w143/derive/Clear: op13_clearDeadLeg (the case SIDE_LONG) |
+| `closeShort` | wip-w143/derive/Clear: op13_clearDeadLeg (the other case) |
+| `op13_clearDeadLeg_constructive` | wip-w143/derive/Clear: op13_clearDeadLeg |
+| `op10_refreshLeg_constructive` | wip-w143/derive/Clear: Refresh.op10_refresh (it succeeds), and in wip-wsteps (what it does) OldRefreshClearClaim.refreshed, OldRefreshClearClaim.refresh_frame |
+| `op17_claimResolved_constructive` | wip-w143/derive/Clear: End.op17_claimResolved |
+| `refresh_witness` | wip-w143/derive/Clear: Witnesses.refresh |
+| `clear_witness` | wip-w143/derive/Clear: Witnesses.clear |
+| `claim_witness` | wip-w143/derive/Clear: Witnesses.claim |
+
+### `Verify/PromiseCoreWindDownFwd.lean`
+
+| old statement | derived in |
+|---|---|
+| `op19_closeAccount_constructive` | wip-w143/derive/Cranks: Owner.op19_closeAccount |
+| `startWindDown_witness` | wip-w143/derive/Cranks: Witnesses.windDown |
+| `closeAccount_witness` | wip-w143/derive/Cranks: Witnesses.close |
+| `op16_resolveMarket_constructive` | wip-w143/derive/Cranks: End.op16_resolveMarket |
+| `resolveMarket_witness` | wip-w143/derive/Cranks: Witnesses.resolve |
+
+### `Verify/PromiseCoreFlatWithdrawFwd.lean`
+
+| old statement | derived in |
+|---|---|
+| `ledger` | a step about memory inside the old withdrawal, used only by withdraw_runs |
+| `withdraw_runs` | wip-w143/derive/Withdraw: helper: used only by op7_flat_withdraw_exists |
+| `op7_flat_withdraw_exists` | wip-w143/derive/Withdraw: op7_flat_withdraw |
+| `op7_flat_withdraw_witness` | wip-w143/derive/Withdraw: Witnesses.withdraw |
+
+### `Verify/PromiseCoreBackwardSafety.lean`
+
+| old statement | derived in |
+|---|---|
+| `tradeNettedCore_flip_bothIm` | wip-w143/derive/BackwardSafety: opened_both, handed_over |
+| `handleTrade_bothIm` | wip-w143/derive/BackwardSafety: opened_both, handed_over |
+| `handleLiquidate_partial_second_errors_of_post` | wip-w143/derive/BackwardSafety: not_twice, settled_refused |
+| `handleClaimResolved_exact_payout` | wip-w143/derive/BackwardSafety: claim_exact, claim_once |
+
+### `Verify/PromiseCoreCompiledBridge.lean`
+
+| old statement | derived in |
+|---|---|
+| `compiled_trace_abstract_solvency` | wip-w143/derive/Histories: solvent |
+| `close_reaped` | wip-w143/derive/Histories: Owner.closePortfolio_effect, Owner.closeMarket_effect |
+| `reaped_trace_safety` | wip-w143/derive/Histories: market_stays, market_frozen |
+| `LedgerTrace.handler` | wip-w143/derive/Histories: reached_next (any accepted call goes on from a reached chain, with no premise about funds) |
+| `LedgerTrace.safety` | wip-w143/derive/Histories: market_stays, solvent, surplus_stays |
+| `initDex_summary` | wip-w143/derive/Histories: InitDex.old_success |
+| `updateOracle_summary` | wip-w143/derive/Histories: Cranks.updateOracleAuthAndBudget |
+| `trade_summary` | wip-w143/derive/BackwardSafety: `both_signed` |
+| `depositCollateral_summary` | wip-w143/derive/Histories: Payments.dep_onlyWithPermission, Payments.dep_tokensArrive, Payments.dep_goalGetsIt |
+| `withdrawCollateral_summary` | wip-w143/derive/Histories: Op7Open.books |
+| `liquidate_summary` | wip-w143/derive/Histories: in wip-wrip OldLiq.healthyRefused, OldLiq.onlyActiveAndYoung, OldLiq.onlyBankrupt |
+| `initDex_rejects_token2022_accounting_extensions` | wip-w143/derive/Histories: ends by decision of the user (Token-2022 is not taken as money) |
+| `collateral_mint_freeze_guard` | wip-w143/derive/Histories: InitDex.freeze_guard |
+| `vault_owned_by_pda_no_delegate` | wip-w143/derive/Histories: vault_no_delegate |
+| `compiled_trace_vault_no_delegate` | wip-w143/derive/Histories: vault_no_delegate |
+| `globalInv_nonzero_cachedIm_witness` | wip-w143/derive/Histories: Witnesses.sane_with_positions |
+| `initDex_establishes_globalInv` | wip-w143/derive/Histories: InitDex.old_genesis |
+| `genesis_initDex_trace_globalInv` | wip-w143/derive/Histories: InitDex.old_genesis, solvent, margin_exact, surplus_stays, no_unauthorized_outflow (the old one also adds up what every step paid in and out; here it is said of each step) |
+| `genesis_initDex_concrete_witness` | wip-w143/derive/Histories: InitDex.one_is_made, InitDex.old_genesis |
+
+### `Verify/RefineWindDown.lean`
+
+| old statement | derived in |
+|---|---|
+| `op14_startWindDown_constructive` | wip-w143/derive/Cranks: windDownPermissionless |
+
+### `Verify/TypedAdlSafety.lean`
+
+| old statement | derived in |
+|---|---|
+| `effQtyCeil_covers_true_notional` | wip-w143/derive/CutSide: covers_true_notional |
+| `raw_le_thousand_oi_of_adl_min` | wip-w143/derive/CutSide: least_ratio |
+| `rawB_le_thousand_eff` | wip-w143/derive/CutSide: units_le |
+| `winnerGainK_toNat` | wip-w143/derive/CutSide: up_same |
+| `gain_le_loss_le_gain_add_one` | wip-w143/derive/CutSide: rounding |
+| `applySidePay_usd_roundtrip_bleed_bound` | wip-w143/derive/CutSide: rounding_cost |
+| `five_step_cumulative_move_bound` | wip-w143/derive/CutSide: five_updates |
+| `reduced_adl_five_move_keeper_firewall_unconditional` | wip-w143/derive/CutSide: five_updates |
+| `reduced_adl_five_move_keeper_firewall_zero_hHead` | wip-w143/derive/CutSide: five_updates |
+| `winnerGainK_core_refines` | wip-w143/derive/CutSide: up_same (the program's own formula, `Price.Effect`) |
+| `effQtyCeil_core_covers_true_notional` | wip-w143/derive/CutSide: contracts_same, covers_true_notional |
+
+### `Verify/AbstractCensorshipBounds.lean`
+
+| old statement | derived in |
+|---|---|
+| `window_survival` | wip-w143/derive/Censorship: old_of_covers (from `MarginCoversMoves`, for the margin and fee of every market) |
+| `censorship_schedule_m25_exact` | wip-w143/derive/Censorship: m25 |
+| `censorship_schedule_m20_exact` | wip-w143/derive/Censorship: m20 |
+| `censorship_schedule_m12_exact` | wip-w143/derive/Censorship: m12 |
+| `censorship_schedule_m8_exact` | wip-w143/derive/Censorship: m8 |
+| `censorship_schedule_m25_tight` | wip-w143/derive/Censorship: tight |
+| `censorship_schedule_m20_tight` | wip-w143/derive/Censorship: tight |
+| `censorship_schedule_m12_tight` | wip-w143/derive/Censorship: tight |
+| `censorship_schedule_m8_tight` | wip-w143/derive/Censorship: tight |
+| `compiled_handleUpdateOracle_effMaxMove_matches` | wip-w143/derive/Censorship: update_within |
+| `compiled_handleUpdateOracle_is_reach_step` | wip-w143/derive/Censorship: update_is_step |
+| `postAdl_open_preserves_adl_min` | wip-w143/derive/Censorship: Shares.op11, Shares.op23 and Shares.Kept.least |
+| `sideCapAndRedU64_spec` | wip-w143/derive/Censorship: Shares.op11, Shares.op23, Shares.op15 (for a pure close, Shares.Kept is its inequality) |
+| `postAdl_close_preserves_adl_min` | wip-w143/derive/Censorship: Shares.op11, Shares.op23, Shares.op15 and Shares.Kept.least |
+| `active_funding_overcharge_bounded` | wip-w143/derive/Censorship: CutSide.rounding, CutSide.small_in_proportion |
+
+### `Verify/PromiseCoreLiqAndAdl.lean`
+
+| old statement | derived in |
+|---|---|
+| `compiled_liquidate_passes_guard` | wip-wrip/derive/OldLiq: `healthyRefused`, `onlyBankrupt` |
+| `healthy_position_immune_to_liquidation` | wip-wrip/derive/OldLiq: `healthyRefused`, `onlyBankrupt` |
+| `liquidation_waterfall_conserves_value` | wip-wrip/derive/OldLiq: `waterfall`, `insuranceStays`. Weaker: insurance bears no loss for good; it is lent and comes back (a model of the old order of losses). |
+| `compiled_firewall_exhausts_equity_first` | wip-w143/derive/Losses: `own_money_first` |
+| `compiled_buffer_absorbs_shortfall` | wip-w143/derive/Losses: `buffer_pays` |
+| `adl_scale_monotone_and_bounded` | wip-w143/derive/Losses: `cut_shrinks` |
+| `dust_leg_keeps_exposure_and_deletion_inflates` | wip-w143/derive/Histories: a position worth less than one contract may be cleared by anybody, also |
+| `reduce_only_never_increases_risk` | wip-w143/derive/Reduce: reduces (the numbers), move_reduces (the function), seller, buyer (every accepted trade) |
+| `compiled_close_strictly_reduces_position` | wip-w143/derive/Reduce: move_strict, Shares.move_keeps |
+
+### `Verify/PromiseCoreWaveHandlersLiq.lean`
+
+| old statement | derived in |
+|---|---|
+| `liq_mode1_auth_spec` | wip-wrip/derive/OldLiq: `takerConsents` |
+| `core_handler_kept` | wip-wrip/derive/OldLiq: `OldHistory.staysInOrder` |
+| `core_wave_handlers` | wip-wdead/derive/OldLastRows: OldHistory `staysInOrder` (wip-wrip/derive) |
+| `core_dispatch_oracle_field_frame_21` | wip-wrip/derive/OldLiq: `pricesStay` |
+| `core_dispatch_nonbankrupt_preserves_cumBadDebtPaid_21` | wip-wrip/derive/OldLiq: the field is gone; nothing counts lost money |
+| `core_dispatch_nonbankrupt_preserves_buffer_21` | wip-w143/derive/History: `solvent` |
+| `core_compiled_trace_preserves_globalInv` | wip-wmain/derive/Invariant: keeps_along_every_history |
+| `core_compiled_trace_pfl_margin_exact` | wip-w143/derive/Histories: `margin_exact` |
+| `core_compiled_trace_no_unauthorized_outflow` | wip-wrip/derive/OldLiq: `OldHistory.outflowOnlySigned` |
+
+### `Verify/LiquidateDslMode1.lean`
+
+| old statement | derived in |
+|---|---|
+| `liquidateMode1TakeoverAndPartial_proved` | wip-wrip/derive/OldLiq: helper: the other theorems of  PromiseCoreWaveHandlersLiq  and  liquidateMode1Takeover |
+
+### `Verify/AbstractTradeAndLiqSpecs.lean`
+
+| old statement | derived in |
+|---|---|
+| `matcherHeader_valid` | wip-wpin/derive/OldTrade: `only_valid_quotes` |
+| `matcherLeg_valid` | wip-wpin/derive/OldTrade: `only_valid_quotes` |
+| `checkAllLegsFreshLoop_snapshot` | wip-wpin/derive/OldTrade: `opened` |
+| `creditedLegPnl_le` | wip-wpin/derive/OldTrade: `share_le_gain` |
+| `fundedLegPnl_le` | wip-wpin/derive/OldTrade: `share_le_gain` |
+| `fundedLegPnl_le_pool` | wip-wpin/derive/OldTrade: `share_le_funds` |
+| `creditedLegPnl_stale` | wip-wpin/derive/OldTrade: `share_stopped` |
+| `requireTradeIm_header` | wip-wpin/derive/OldTrade: `opened` |
+| `tradeCore_openImChecks` | wip-wpin/derive/OldTrade: `opened` |
+| `handleTrade_spec` | wip-wdead/derive/OldLastRows: BackwardSafety `both_signed` (wip-w143/derive), for Op 11; for Op 23 OldTradeHandlers `tradeWithMatcher_auth` |
+| `handleLiquidate_spec` | wip-wwords/AbstractOldFromNew: replaced by the takeover and close operations. `wip-wrip/derive/OldLiq.lean` derives `healthyRefused`, `fullLockStays` and `feeCapped` (a takeover's fee, paid by the loser to the taker). The old fee from the vault for closing a broke position is gone: the user decided that on 2026-12-23 (header of `OldLiq.lean`). |
+| `tradeCore_handOffImCheck` | wip-wpin/derive/OldTrade: `took_over` |
+| `tradeStage_qty` | wip-wpin/derive/OldTrade: `only_valid_quotes` |
+| `settleOffersLoopDsl_spec` | wip-wpin/derive/OldTrade: `only_valid_quotes` |
+| `tradeWithMatcherEntry_auth_spec` | wip-wpin/derive/OldTrade: `matcher_auth` |
+| `dispatch_tradeWithMatcher_auth_spec` | wip-wwords/AbstractOldFromNew: `matcher_auth` (and `t.Accounts`, from `OnlyIf`, for the accounts). Weaker: that the matcher account is executable is not said (the runtime requires it of any call), and not that at least one market is traded. |
+
+### `Verify/PromiseCoreTradeFwd.lean`
+
+| old statement | derived in |
+|---|---|
+| `core_dispatch_bilateral_reduce_close_exists` | wip-wpin/derive/OldTrade: `reduce_at_mark`, `reduce_works`, `payer_closes`; the state afterwards (`Reduced`, `bilatMkt`): `call_reduced`, with `Stays` added; both together: `at_mark_reduced`, `works_reduced`. |
+| `partial_witness` | wip-wpin/derive/OldTrade: `payer_witness` |
+
+### `Verify/PromiseCoreWaveHandlersTrade.lean`
+
+| old statement | derived in |
+|---|---|
+| `refreshLeg_both` | wip-wsteps/derive/OldRefreshClearClaim: `refresh_both` |
+| `refreshLeg_auth_spec` | wip-wsteps/derive/OldRefreshClearClaim: `refresh_auth` |
+| `claimResolved_both` | wip-wsteps/derive/OldRefreshClearClaim: `claim_both` |
+| `claimResolved_dex_auth_spec` | wip-wsteps/derive/OldRefreshClearClaim: `claim_auth` |
+| `clearDeadLeg_both` | wip-wsteps/derive/OldRefreshClearClaim: `clear_both` |
+| `clearDeadLeg_auth_spec` | wip-wsteps/derive/OldRefreshClearClaim: `clear_auth` |
+
+### `Verify/TypedChainComposition.lean`
+
+| old statement | derived in |
+|---|---|
+| `dispatch_invalid_opcodes_err` | wip-w143/derive/Histories: `refused` |
+| `entrypoint_invalid_opcodes_err` | wip-w143/derive/Reduce: unknown_refused, unknown (the error's number is not promised) |
+| `entrypoint_empty_ix_err` | wip-w143/derive/Reduce: unknown_refused (the same) |
+| `entrypoint_of_dispatch_ok` | wip-wrip/derive/OldHistory: about old code only (dispatch, the list of old operations, frames, Token-2022) |
+| `dispatch_cases` | wip-wrip/derive/OldHistory: about old code only (dispatch, the list of old operations, frames, Token-2022) |
+| `LiveOp.isOutflow_iff` | wip-wrip/derive/OldHistory: about old code only (dispatch, the list of old operations, frames, Token-2022) |
+| `AuthFrozen.trans` | wip-wrip/derive/OldHistory: about old code only (dispatch, the list of old operations, frames, Token-2022) |
+| `HandlerPost.map` | wip-wrip/derive/OldHistory: about old code only (dispatch, the list of old operations, frames, Token-2022) |
+| `CustodyFrame.preserve` | wip-wrip/derive/OldHistory: `neverLessCovered`, `outflowOnlySigned`, `rulesFrozen` |
+| `TypedChainStep.facts` | wip-wrip/derive/OldHistory: `neverLessCovered`, `outflowOnlySigned`, `rulesFrozen` |
+| `typedChainTrace_preserves_globalInv` | wip-wrip/derive/OldHistory: `staysInOrder`, `neverLessCovered` |
+| `typedChainTrace_vault_never_insolvent` | wip-w143/derive/Histories: `solvent` |
+| `typedChainTrace_no_unauthorized_outflow` | wip-w143/derive/Outflow: every OTHER row of the table does not lower the vault's tokens, from its own |
+| `typedChainTrace_bounty_not_claimable` | wip-w143/derive/Histories: `surplus_stays` |
+| `typedChainTrace_late_depositor_ins_floor` | wip-wrip/derive/OldHistory: `lateDepositorFloor` |
+| `typedKDrift_noSatLoss` | sentence of the page: `SettledInTimeLosesInFull` (named in wip-w143/derive/Histories) |
+| `keeper_rate_noSatLoss` | wip-wrip/derive/OldHistory: `nothingCutOff`, under another condition |
+| `typedChainTrace_noSatLoss_discharge` | wip-wrip/derive/OldHistory: `nothingCutOff`, under another condition |
+| `typedChainGlobalInvAt_v1_iff` | wip-wrip/derive/OldHistory: about old code only (dispatch, the list of old operations, frames, Token-2022) |
+
+### `Verify/LedgerC13.lean`
+
+| old statement | derived in |
+|---|---|
+| `dexBucketSum_eq_conserved` | wip-wrip/derive/OldHistory: `neverLessCovered`. Weaker: at most the vault (`≤`); the DEX stores no totals |
+| `core_step_preserves_ledger_withCpi` | wip-wrip/derive/OldHistory: `staysInOrder`, `neverLessCovered` |
+| `core_step_preserves_ledger` | wip-wrip/derive/OldHistory: the same two (a step without calls is one of the steps they speak of); an instruction that lowers the vault is one that somebody signed: `outflowOnlySigned`. weaker: the old sentence said that an instruction of another kind never lowers the vault; now it is who signed, not which instruction, that is said |
+| `coreBucketVaultLedger_proved` | wip-wdead/derive/OldLastRows: OldHistoryRows `vault_reached`, `vault_falls` (wip-wmain/derive) |
+
+### `Verify/LedgerC14.lean`
+
+| old statement | derived in |
+|---|---|
+| `pflMarginHeaderLedger_proved` | wip-wdead/derive/OldLastRows: OldHistoryRows `sums_reached` (wip-wmain/derive) |
+| `withdrawCollateralIMReachable_proved` | wip-wrip/derive/OldHistory: `withdrawalKeepsMargin` |
+
+### `Verify/AbstractInsuranceSpecs.lean`
+
+| old statement | derived in |
+|---|---|
+| `insuranceModule_initPool_enforces_rent_floor_168` | wip-w185/DeriveExitOps: InitPoolCall.PayerPaysTheRent (the rent in force, not a fixed floor) |
+| `compiled_insWithdraw_refines_gen` | wip-w185/DeriveExitOps: DeriveWithdraw.cash_only_and_bounds |
+| `compiled_withdraw_timer_gate` | wip-w185/DeriveExitOps: DeriveWithdraw.cash_only_and_bounds |
+| `compiled_withdraw_consumes_pending` | wip-w185/DeriveExitOps: DeriveWithdraw.cash_only_and_bounds |
+| `compiled_withdraw_exact_payout` | wip-w185/DeriveOldWithdraw: weaker: asks_for_the_payout; the market falls by the payout with the real Core only |
+| `withdraw_exact_payout_nonzero` | wip-w143/derive/Reduce: payout_nonzero |
+| `compiled_insWithdraw_refines_insPoolStep` | wip-w185/DeriveExitOps: DeriveWithdraw.is_a_pool_step |
+| `compiled_buffer_pool_withdraw_cpi_op25` | wip-w185/DeriveOldWithdraw: weaker: asks_for_the_payout (op 25), is_a_pool_step (real Core), cash_only_and_bounds (the timer gate), kinds_differ (the two tags) |
+| `insPoolTrace_res_implies_f_zero` | wip-wdead/derive/ShareValueOld: resolved_has_lent_nothing (on the chain), pool_trace_resolved (in the old model) |
+| `core_mktInsStepLaw_refines_insPoolTrace` | wip-wdead/derive/ShareValueOld: law_is_a_pool_trace, core_step_is_a_pool_trace |
+| `insuranceModule_withdrawK_payout_requires_live_matching_marketId` | wip-w185/DeriveExitOps: DeriveWithdraw.asks_for_the_payout |
+| `compiled_withdraw_live_binds_marketId` | wip-w185/DeriveOldWithdraw: `asks_for_the_payout` |
+
+### `Verify/PromiseInsBufWithdrawCpi.lean`
+
+| old statement | derived in |
+|---|---|
+| `withdraw_cpi_validates` | wip-w185/DeriveRealWithdraw: settles |
+| `withdraw_cpi_settled` | wip-w185/DeriveRealWithdraw: settles |
+| `instant_withdraw_cpi_settled` | wip-w185/DeriveRealWithdraw: settles |
+| `withdraw_cpi_checked` | wip-w185/DeriveRealWithdraw: weaker: the statement about the pinned ELF is left to the certification of the new program |
+| `withdraw_checked_settled` | wip-w185/DeriveRealWithdraw: weaker: settles; the statement about the pinned ELF is left to certification |
+| `delayed_settlement_of_ledger` | wip-w185/DeriveExitTrace: request_then_withdraw (what the withdrawal does: `DeriveRealWithdraw.settles`) |
+| `InsExitStep.toLedgerTrace` | wip-w185/DeriveExitOps: covered_in_every_history |
+| `InsExitTrace.toLedgerTrace` | wip-w185/DeriveExitOps: covered_in_every_history |
+| `cancel_request_withdraw_close_trace` | wip-w185/DeriveExitTrace: all_succeed |
+| `reaped_market_withdraw_close_trace` | wip-w185/DeriveExitOps: replaced by decision 5; its history part is covered_in_every_history |
+
+### `Verify/PromiseInsBufDelayedExitFwd.lean`
+
+| old statement | derived in |
+|---|---|
+| `alias_error` | wip-w185/DeriveExitOps: Cancel.OnlyAndAlwaysIfAllowed, CloseReceipt.OnlyAndAlwaysIfAllowed, Request.OnlyAndAlwaysIfAllowed |
+| `extra_error` | wip-w185/DeriveExitOps: Cancel.ExactlyThisManyAccounts, CloseReceipt.ExactlyThisManyAccounts, Request.ExactlyThisManyAccounts |
+| `alias_rollback` | wip-w185/DeriveExitOps: Attempt.refused |
+| `alias_checked` | wip-w185/DeriveExitOps: weaker: the statement about the pinned ELF is left to the certification of the new program |
+| `cancel_record` | wip-w185/DeriveExitOps: Cancel.RequestIsGone, Cancel.NothingElse |
+| `cancel_checked` | wip-w185/DeriveExitOps: weaker: as alias_checked |
+| `ins_buf_cancel_exists` | wip-w185/DeriveExitOps: Cancel.OnlyAndAlwaysIfAllowed, Cancel.RequestIsGone |
+| `request_record` | wip-w185/DeriveExitOps: Request.IsQueued, Request.NothingElse |
+| `request_checked` | wip-w185/DeriveExitOps: weaker: as alias_checked |
+| `ins_buf_request_withdraw_exists` | wip-w185/DeriveExitOps: Request.OnlyAndAlwaysIfAllowed, Request.IsQueued |
+| `close_refines` | wip-w185/DeriveExitOps: CloseReceipt.OnlyAndAlwaysIfAllowed, CloseReceipt.ReceiptIsGone |
+| `close_alias` | wip-w185/DeriveExitOps: CloseReceipt.OnlyAndAlwaysIfAllowed |
+| `close_checked` | wip-w185/DeriveExitOps: weaker: as alias_checked |
+| `handleWithdrawK_rejects_below_minPayout` | wip-w185/DeriveExitOps: never_below_least |
+
+### `Verify/PromiseInsuranceTxSpecs.lean`
+
+| old statement | derived in |
+|---|---|
+| `tx_insDeposit_refines_gen` | wip-w185/DeriveExitOps: OldDepositRow.deposit_does, OldDepositRow.fair_price, OldDepositRow.nothing_lent |
+| `tx_withdraw_mktCallerWritable` | wip-w185/DeriveExitOps: market_writable |
+| `tx_withdraw_timer_gate` | wip-w185/DeriveExitOps: DeriveWithdraw.cash_only_and_bounds |
+| `tx_insWithdraw_refines_gen` | wip-w185/DeriveExitOps: DeriveWithdraw.cash_only_and_bounds |
+| `tx_withdraw_consumes_pending` | wip-w185/DeriveExitOps: DeriveWithdraw.cash_only_and_bounds |
+| `tx_withdraw_exact_payout` | wip-w185/DeriveOldWithdraw: weaker: as compiled_withdraw_exact_payout |
+| `tx_insWithdraw_refines_insPoolStep` | wip-w185/DeriveOldWithdraw: weaker: is_a_pool_step, with the real Core |
+| `tx_buffer_pool_withdraw_cpi_op25` | wip-w185/DeriveExitOps: DeriveWithdraw.asks_for_the_payout |
+
+### `Verify/PromiseCompBackwardSafety.lean`
+
+| old statement | derived in |
+|---|---|
+| `handleWithdrawK_minPayout_enforced` | wip-w185/DeriveExitOps: never_below_least |
+| `limitMatcher_cancelAll_requires_owner_signer` | wip-wdead/derive/OldLimitBookAndEwma: `limitMatcher_cancelAll_requires_owner_signer` |
+
+### `Verify/PromiseCoreMktInsLaw.lean`
+
+| old statement | derived in |
+|---|---|
+| `law_of_insRel` | wip-wdead/derive/ShareValueOld: core_law (any instruction, resolving included) |
+| `law_of_resolveRel` | wip-wdead/derive/ShareValueOld: core_law (any instruction, resolving included) |
+| `law_kept` | wip-wdead/derive/ShareValueOld: wip-wmain: OldFromNewInsurance.insurance_by_row (`Stays`, Op 8, Op 9) |
+| `law_deposit` | wip-wdead/derive/ShareValueOld: wip-wmain: OldFromNewInsurance.insurance_by_row (`Stays`, Op 8, Op 9) |
+| `law_withdraw` | wip-wdead/derive/ShareValueOld: wip-wmain: OldFromNewInsurance.insurance_by_row (`Stays`, Op 8, Op 9) |
+| `bufLaw_kept` | wip-wdead/derive/BufferByRow: buffer_by_row (`Same`) |
+| `bufLaw_deposit` | wip-wdead/derive/BufferByRow: buffer_by_row (Op 24) |
+| `bufLaw_withdraw` | wip-wdead/derive/BufferByRow: buffer_by_row (Op 25) |
+| `market_post` | wip-wdead/derive/BufferByRow: buffer_by_row for the buffer; wip-wmain: OldFromNewInsurance.insurance_by_row for the insurance; Histories.insurance_law, Histories.resolved_stays |
+| `core_op_mktStepLaws` | wip-wdead/derive/BufferByRow: buffer_by_row for the buffer; wip-wmain: OldFromNewInsurance.insurance_by_row for the insurance; Histories.insurance_law, Histories.resolved_stays |
+| `core_dispatch_mktStepLaws` | wip-wdead/derive/BufferByRow: buffer_by_row for the buffer; wip-wmain: OldFromNewInsurance.insurance_by_row for the insurance; Histories.insurance_law, Histories.resolved_stays |
+| `core_op_mktInsStepLaw` | wip-w185/DeriveAudit: insurance_by_row (`wip-wmain/derive/InsuranceLaw.lean`, which says that nothing weaker is left), OldFromNewHistories.insurance_law and OldFromNewHistories.resolved_stays |
+| `core_op_mktBufStepLaw` | wip-w185/DeriveAudit: weaker: buffer_by_row, resolved_stays, Headline.BufferPaysOnlyPriceRisk; no bad debt counter |
+| `core_dispatch_mktInsStepLaw` | wip-wmain/derive/InsuranceLaw: Histories.insurance_law, Histories.resolved_stays; insurance_by_row (nothing weaker is left; replaces the line that asks for an insurance key) |
+| `core_dispatch_mktBufStepLaw` | wip-w185/DeriveAudit: weaker: as core_op_mktBufStepLaw |
+| `core_dispatch_buf_drop_only_authed_or_badDebt` | wip-wmain/derive/OldSimpleSpecs: History.buffer_stays, Histories.resolved_stays ("no bad debt" is now "no portfolio of the DEX is short there": the counter is gone by the user's decision) |
+| `CompiledInsStep.combined` | wip-w185/DeriveAudit: `OldDepositRow.pool_step` (a deposit), `ShareValueOld.core_law` (Core), `DeriveOldWithdraw.is_a_pool_step` |
+| `ins_lp_share_conservation_unconditional_core` | wip-w185/DeriveAudit: `insurance_share` (`wip-wdead/derive/ShareValueOld.lean`) |
+| `core_buf_trace_preserves` | wip-w185/DeriveAudit: `buffer_stays_over_a_history` (`wip-wdead/derive/ShareValueOld.lean`) |
+| `buf_lp_share_conservation_noBadDebt_core` | wip-w185/DeriveAudit: `buffer_share` (`wip-wdead/derive/ShareValueOld.lean`) |
+
+### `Verify/TypedCertifiedInsuranceModule.lean`
+
+| old statement | derived in |
+|---|---|
+| `certified_insuranceModule_withdraw_sound` | wip-w185/DeriveRealWithdraw: weaker: gated_and_exact; the pinned ELF is left to certification |
+
+### `Verify/AbstractCompanionSuite.lean`
+
+| old statement | derived in |
+|---|---|
+| `limitMatcher_place_requires_owner_signer` | wip-wrecord/LimitProtected: place_requires_owner_signer (the old sentence) |
+| `limitMatcher_match_checks_lpPfl_and_caller` | wip-wrecord/LimitProtected: match_checks_lpPfl_and_caller (the old sentence over today's `FromPercolator`: the portfolio record is today's, and `CallerIs` asks 1 byte of instruction data where it asked 20) |
+| `limitMatcher_trigger_price_sound` | wip-wrecord/LimitProtected: answered_row (`Price` of the answering order) |
+| `limitMatcher_stop_trigger_direction` | wip-wrecord/LimitProtected: answered_row |
+| `limitMatcher_trailing_trigger_direction` | wip-wmain/derive/RewardCompanions: trailing_row |
+| `tryFillOrderSlot_untriggered_stop_requires_trigger` | wip-wrecord/LimitProtected: answered_row |
+| `core_outflow_ops_exhaustive` | wip-w143/derive/Histories: `refused` |
+
+### `Verify/TypedCompanionFixes.lean`
+
+| old statement | derived in |
+|---|---|
+| `basePublicationId_pure` | wip-wmain/derive/RewardCompanions: helper: used only by prepareHybridBase_pure |
+| `prepareHybridBase_pure` | wip-wmain/derive/RewardCompanions: frame: a fact about an internal function of the old handler (it writes nothing while it reads the feed); of the declared handlers the pages say every write: `AdapterRecordProgram.Recorded` (only the words of `written`), `AdapterCrankProgram.Cranked` (no account outside the one call changes) |
+| `oracleAdapter_hybrid_ah_horizon_bounded` | wip-wdead/derive/OldAdapter: `hybrid_horizon_bounded`. |
+| `oracleAdapter_carry_preserves_base_clock` | wip-wdead/derive/OldAdapter: `carry_preserves_clock`. |
+| `commitBasePublication_preserves_config` | wip-wmain/derive/RewardCompanions: record_keeps_setup |
+| `rewardModule_virtBids_rejects_overcap` | wip-wreward/DeriveReward: old_virtBids_and_maxEpochPot |
+| `rewardModule_maxEpochPot_at_maxRate` | wip-wreward/DeriveReward: helper (old_virtBids_and_maxEpochPot bounds the same) |
+| `rewardModule_startEpoch_excess_rollover_conserved` | wip-wreward/DeriveReward: old_startEpoch_excess_rollover_and_never_belowMinBatch |
+| `rewardModule_startEpoch_never_belowMinBatch_at_maxRate` | wip-wreward/DeriveReward: old_startEpoch_excess_rollover_and_never_belowMinBatch |
+| `oracleAdapter_maxOracleStaleness_rejects_extremes` | wip-wreward/DerivePropAmm: oracleAdapter_maxOracleStaleness_rejects_extremes, said of |
+| `ewmaOracle_triggerSettle_requires_active_and_fresh_pyth` | wip-wsteps/derive/OldEwma: `triggerSettle_requires_active_and_fresh_pyth` |
+| `rewardModule_token2022_rejects_unsafe_extensions` | wip-wreward/DeriveReward: old_token2022_rejected (stronger) |
+| `limitMatcher_crankTrailing_requires_active` | wip-wrecord/LimitProtected: crankTrailing_requires_active |
+
+### `Verify/TypedRewardModuleSpecs.lean`
+
+| old statement | derived in |
+|---|---|
+| `rewardModule_deposit_claim_conserved` | wip-wreward/DeriveReward: old_deposit_conserved, old_claim_conserved; of the other clauses: only |
+| `rewardModule_init_pins_authorities` | wip-wreward/DeriveReward: old_init_pins_authorities |
+| `rewardModule_nextReserveRate_virtZero_ok` | wip-wreward/DeriveReward: old_nextReserveRate_virtZero |
+| `startEpochTail_terminal_dust_succeeds` | wip-wreward/DeriveReward: old_startEpoch_small_last_pot (a small last pot is taken, not refused) with old_startEpoch_recreated_succeeds startEpochTail_*_dust_succeeds, rewardModule_startEpoch_resolved_submin_clears: old_startEpoch_small_last_pot |
+| `rewardModule_startEpoch_resolved_submin_clears` | wip-wreward/DeriveReward: `old_startEpoch_small_last_pot` |
+| `rewardModule_startEpoch_requires_vault_owner` | wip-wreward/DeriveReward: old_startEpoch_requires_vault_owner |
+| `rewardModule_startEpoch_recreated_clears` | wip-wreward/DeriveReward: old_startEpoch_recreated_clears |
+| `rewardModule_startEpoch_recreated_submin_clears` | wip-wreward/DeriveReward: old_startEpoch_recreated_submin_clears, old_startEpoch_recreated_succeeds |
+
+### `Verify/PromiseRewardClaimFwd.lean`
+
+| old statement | derived in |
+|---|---|
+| `claim_reaches_transfer` | wip-wreward/DeriveReward: old_claim_reaches_transfer |
+| `paying_claim` | wip-wreward/DeriveReward: old_claim_reaches_transfer |
+
+### `Verify/TypedOracleAdapterSpecs.lean`
+
+| old statement | derived in |
+|---|---|
+| `core_op4_oracle_auth_and_clamp` | wip-w143/derive/Cranks: `oracleAuthAndClamp` |
+| `oracleAdapter_crank_respects_pin_and_auth` | wip-wdead/derive/OldAdapter: `crank_respects_accounts`, `pinned_pyth_id`. |
+| `oracleAdapter_init_pins_feed_and_market` | wip-wdead/derive/OldAdapter: `init_pins_feed_and_market`. |
+| `oracleAdapter_init_pythV2_rejects_zero_feedId` | wip-wdead/derive/OldAdapter: `init_pythV2_rejects_zero_feedId`. |
+| `oracleAdapter_init_maxFeedAge_capped` | wip-wdead/derive/OldAdapter: `init_maxFeedAge_capped`. |
+
+### `Verify/TypedCertifiedOracleAdapter.lean`
+
+| old statement | derived in |
+|---|---|
+| `certified_oracleAdapter_crank_sound` | wip-wsteps/derive/OldCertified: `crank_certified`. The pins of this run: the program and the market that the adapter names. The Pyth feed id is no longer checked by a crank, which reads no feed (decided split: Record reads, `pinned_pyth_id`). |
+| `certified_oracleAdapter_init_sound` | wip-wsteps/derive/OldCertified: `init_certified`. The pins of this run: marker, feed type, program, market and feed id (the old statement asked for the id only when the pin flag is set). |
+| `certified_oracleAdapter_unknown_opcode_rejects` | wip-wsteps/derive/OldCertified: the leaf of the same name, from opcode 3 (opcode 2 is Record). |
+
+### `Verify/TypedCertifiedCore.lean`
+
+| old statement | derived in |
+|---|---|
+| `certified_core_chain_step_preserves_globalInv` | wip-wdead/derive/OldLastRows: `step_of_the_elf`: a step of the checked ELF is a step of a history, and the chain after it is one that the program can be in; `Never` and `Headline` speak of every such chain |
+| `certified_core_full_cursor_replay_chain_step` | wip-wdead/derive/OldLastRows: `commit_of_the_elf`, then `step_of_the_elf` |
+| `certified_core_refines_dispatch_ok` | the theorem of the same name is on main (checked in wip-wdead/derive/OldLastRows) |
+| `certified_core_refines_dispatch_err` | the theorem of the same name is on main (checked in wip-wdead/derive/OldLastRows) |
+| `certified_core_unknown_opcode_rejects` | the theorem of the same name is on main (checked in wip-wdead/derive/OldLastRows) |
+| `certified_core_empty_ix_rejects` | the theorem of the same name is on main (checked in wip-wdead/derive/OldLastRows) |
+| `certified_core_chain_txn_commit` | wip-wdead/derive/OldLastRows: `commit_of_the_elf` |
+
+### `Verify/PromiseCoreOutageWindDown.lean`
+
+| old statement | derived in |
+|---|---|
+| `outage_winddown_permissionless_progress` | wip-wrip/derive/OldExit: `Exit.NobodyStuck`, `OwnExit` (the calls exist, nobody signs); that only the owner takes money out: `Never.VaultFallsOnlyForSigners`. weaker: a holder's other active markets must have a young price, or be wound down first. |
+| `winddown_bounded_exit_game` | wip-wrip/derive/OldExit: `Exit.NobodyStuck` (count), `KeepsTheirMoney` (floor), `OwnExit`. weaker: all of them at most `2 + 3 * holders` calls, not `legs + 2` (my own position: at most 3); one sequence from any state, not a game against turns in between; no fee bound; the gain only if no gain is cut. |
+| `exit_value_cases` | wip-wrip/derive/OldExit: `Exit.KeepsTheirMoney`. weaker: the loss is that of every market of the holder. |
+| `resolved_with_open_legs_excluded` | wip-wrip/derive/OldExit: `Resolve.ResolveCall.OnlyIf` (no open interest, no units) with `Positions.Sane`. |
+| `pro_rata_claims_fit_pool` | wip-wrip/derive/OldExit: `Resolve.PoolCoversEveryPay` with `ResolveCall.Covers`, `ClaimCall.KeepsCovered`. |
+| `resolve_freezes_ratio` | wip-wrip/derive/OldExit: `Resolve.ResolveCall.Effect`. |
+| `censorship_window_health_preservation` | wip-w143/derive/Censorship: `upTo200` |
+| `payout_matches_compiled_claim` | wip-wrip/derive/OldExit: `Resolve.ClaimCall.Effect` (`ClaimCall.pay`). |
+| `compiled_startWindDown_needs_stale_oracle` | wip-wrip/derive/OldExit: `Cranks.WindDown.Works` (it holds only if the price is old). |
+| `compiled_withdraw_needs_owner_signature` | wip-wrip/derive/OldExit: `Audit/WithdrawCollateral`, `OnlyIf`. |
+
+### `Verify/PromiseCoreFlatExit.lean`
+
+| old statement | derived in |
+|---|---|
+| `compiled_trace_backs_five_buckets` | wip-w143/derive/Histories: solvent |
+
+### `Audit/CrossProgramCustody.lean`
+
+| old statement | derived in |
+|---|---|
+| `InsuranceWithdrawLinkedCoreCpiPreservesC13AndClaim` | wip-wmain/derive/OldCustodyWithdraw: `old_withdraw` |
+
+### `Audit/ExitStepInstances.lean`
+
+| old statement | derived in |
+|---|---|
+| `claimReward_exitStep_v1` | wip-wdead/derive/OldLastRows: `claim_exact`, `claim_effect` |
+| `claimReward_splV1_iff_of_exitStep` | wip-wdead/derive/OldLastRows: `claim_exact`, `claim_effect` |
+| `payout_exitStep_v1` | wip-wdead/derive/OldLastRows: `pot_exact`, `pot_effect` |
+| `withdrawBuffer_exitStep_dyn2022` | wip-wdead/derive/OldLastRows: gone by decision: Token-2022 is refused |
+| `withdrawBuffer_exitStep_v1` | wip-wdead/derive/OldLastRows: `pot_exact`, `pot_effect` |
+| `withdrawBuffer_splDyn2022_iff_of_exitStep` | wip-wdead/derive/OldLastRows: gone by decision: Token-2022 is refused |
+| `withdrawBuffer_splV1_iff_of_exitStep` | wip-wdead/derive/OldLastRows: `pot_exact`, `pot_effect` |
+| `withdrawInsurance_exitStep_dyn2022` | wip-wdead/derive/OldLastRows: gone by decision: Token-2022 is refused |
+| `withdrawInsurance_exitStep_v1` | wip-wdead/derive/OldLastRows: `pot_exact`, `pot_effect` |
+| `withdrawInsurance_splDyn2022_iff_of_exitStep` | wip-wdead/derive/OldLastRows: gone by decision: Token-2022 is refused |
+| `withdrawInsurance_splV1_iff_of_exitStep` | wip-wdead/derive/OldLastRows: `pot_exact`, `pot_effect` |
+
+### `Audit/ExitStepQueueChains.lean`
+
+| old statement | derived in |
+|---|---|
+| `insCancelRequeue_compose` | wip-w272/derive/DeriveRequeue: `requeue` |
+| `insCapGrows` | wip-wmain/derive/OldCapGrows: cap_grows (a request again is a second `Request`, after a `Cancel`; both caps are `worth`) -/ set_option autoImplicit false |
+| `insRequeue_stage` | wip-wsteps/derive/OldRows: from a receipt with no request, `Request.OnlyAndAlwaysIfAllowed` gives the success (each old premise is a clause of `Request.Allowed`) and `Request.IsQueued` what is written. |
+| `ins_cancel_requeue_cap_growth` | wip-w272/derive/DeriveRequeue: `requeue` |
+
+### `Audit/ExitStepQueueInstances.lean`
+
+| old statement | derived in |
+|---|---|
+| `insCancel_exitStep` | wip-wsteps/derive/OldRows: `Cancel.OnlyAndAlwaysIfAllowed`, `Cancel.RequestIsGone`, `Cancel.NothingElse`. |
+| `insClose_exitStep` | wip-wsteps/derive/OldRows: `CloseReceipt.OnlyAndAlwaysIfAllowed`, `CloseReceipt.ReceiptIsGone`. |
+| `insRequest_exitStep` | wip-wsteps/derive/OldRows: `Request.OnlyAndAlwaysIfAllowed` (success exactly when allowed; the old handler also refused a second request), `Request.IsQueued`, `Request.NothingElse`. |
+
+### `Audit/ExitStepReadback.lean`
+
+| old statement | derived in |
+|---|---|
+| `insRequest_receipt_ni` | wip-wsteps/derive/OldRows: `Request.OnlyAndAlwaysIfAllowed` (the owner signed, the receipt is theirs), `Request.IsQueued` (the shares asked for are pending), `Request.NothingElse` (only the receipt changes). |
+| `ins_cancel_effect` | wip-wsteps/derive/OldRows: `Cancel.OnlyAndAlwaysIfAllowed`, `Cancel.RequestIsGone`, `Cancel.NothingElse`. |
+
+### `Audit/ExitStepSolvency.lean`
+
+| old statement | derived in |
+|---|---|
+| `withdrawInsurance_exitStep_toStage` | wip-wdead/derive/OldLastRows: `pot_exact` (a call that is allowed succeeds) with `pot_effect` |
+| `withdrawInsurance_solventVC` | wip-wdead/derive/OldLastRows: `pot_covered`. The transfer must leave both token accounts with lamports; the old one asked that both have some before |
+| `withdrawInsurance_solvent_targetStep` | wip-wdead/derive/OldLastRows: `pot_covered`. The transfer must leave both token accounts with lamports; the old one asked that both have some before |
+
+### `Audit/ProgramInstancesMatchers.lean`
+
+| old statement | derived in |
+|---|---|
+| `prop_binding_trace` | wip-w143/derive/PropAmmOwner: binding |
+| `prop_cpi_binding_trace` | wip-w143/derive/PropAmmOwner: binding (`EntryStep` also has the calls by other programs) |
+| `prop_genesis_nonempty` | wip-wdead/derive/OldLastRows: PropAmmOld `init_nv`; `prop_quote_nonempty`: `quote_nv`; `MatcherPromises`: `init_promise`, `update_promise`, `quote_promise`, `rejects` and their four `_nv` (wip-wrecord/derive) |
+| `prop_quote_nonempty` | wip-wrecord/derive/PropAmmOld: `quote_nv`, `init_promise`, `update_promise`, `quote_promise` |
+
+### `Core/Audit/AdminAndOracle.lean`
+
+| old statement | derived in |
+|---|---|
+| `CloseAccountAuthAndRentReturn` | wip-wmain/derive/OldSimpleSpecs: Owner.closePortfolio_effect, Owner.closeMarket_effect; closePortfolio_empty, closePortfolio_places, closeMarket_empty, closeMarket_counts |
+| `CloseAccountRejectsUnauthorizedOrNonEmpty` | wip-wmain/derive/OldRejectRows: `closePortfolio_rejects` (the market half: Op 26, `closeMarket_rejects`; anybody may close a resolved, completely empty market: accepted by the user, 2026-12-24) |
+| `CreateMarketInitAndDexId` | wip-w143/derive/Op2Open: `initAndDexId` |
+| `CreateMarketRejectsBadParams` | wip-wmain/derive/OldSimpleSpecs: createMarket_refused |
+| `InitDexGenesisAndVault` | wip-w143/derive/InitDex: `old_success` |
+| `InitDexRejectsAlreadyInitOrUnsigned` | wip-w143/derive/InitDex: `old_success` |
+| `UpdateOracleAuthAndBudget` | wip-w143/derive/Cranks: `budget_old` |
+| `UpdateOracleRejectsUnauthorizedOrSameSlot` | wip-wmain/derive/OldRejectRows: `updateOracle_rejects` |
+
+### `Core/Audit/BufferAndIns.lean`
+
+| old statement | derived in |
+|---|---|
+| `ClaimRewardBooksAndAuth` | wip-w143/derive/Payments: `claim_books` |
+| `ClaimRewardRejectsUnauthorized` | wip-w143/derive/Payments: `claim_rejects` |
+
+### `Core/Audit/Core.lean`
+
+| old statement | derived in |
+|---|---|
+| `SetMatcherOwnerOnly` | wip-wmain/derive/OldRejectRows: weaker: `matcher_owner_only`; lost: the call with two accounts that cleared the matcher is gone (name nobody by giving the System program as third account); exactly three distinct accounts and one byte |
+| `SetMatcherRejectsUnsigned` | wip-wmain/derive/OldRejectRows: `matcher_rejects_unsigned` |
+| `StartWindDownPermissionless` | wip-w143/derive/Cranks: `windDownPermissionless` |
+| `StartWindDownRejectsFresh` | wip-wmain/derive/OldRejectRows: `startWindDown_rejects` |
+
+### `Core/Audit/Deposit.lean`
+
+| old statement | derived in |
+|---|---|
+| `DepositWorks` | wip-w143/derive/Payments: `dep_works` |
+| `GoalGetsIt` | wip-w143/derive/Payments: `dep_goalGetsIt` |
+| `NothingElseChanges` | wip-w143/derive/Payments: `dep_nothingElse` |
+| `OnlyWithPermission` | wip-w143/derive/Payments: `dep_onlyWithPermission` |
+| `RefusalChangesNothing` | wip-wdead/derive/OldLastRows: `refused_changes_nothing`; with another number of accounts: `deposit_count`, `pot_count` |
+| `TheDexCounts` | wip-w143/derive/Payments: `dep_goalGetsIt` |
+| `TheMoneyIsThere` | wip-w143/derive/Payments: `dep_money` |
+| `TokensArrive` | wip-w143/derive/Payments: `dep_tokensArrive` |
+| `funded` | a word of the old sentences of this page, not a promise |
+| `ok` | a word of the old sentences of this page, not a promise |
+
+### `Core/Audit/InitPortfolio.lean`
+
+| old statement | derived in |
+|---|---|
+| `ExactlyAnEmptyPortfolio` | wip-w143/derive/Cranks: `exactlyAnEmptyPortfolio` |
+| `GenuineDex` | wip-w143/derive/Cranks: `genuineDex` |
+| `InitWorks` | wip-w143/derive/Cranks: `initWorks` |
+| `NeverOverwrites` | wip-w143/derive/Cranks: `neverOverwritesOwnerSigned` |
+| `NothingElseChanges` | wip-wdead/derive/OldLastRows: `initPortfolio_nothing_else` |
+| `OwnerSigned` | wip-w143/derive/Cranks: `neverOverwritesOwnerSigned` |
+| `RefusalChangesNothing` | wip-wdead/derive/OldLastRows: `refused_changes_nothing`; with another number of accounts: `deposit_count`, `pot_count` |
+| `funded` | a word of the old sentences of this page, not a promise |
+| `ok` | a word of the old sentences of this page, not a promise |
+
+### `Core/Audit/Ledger.lean`
+
+| old statement | derived in |
+|---|---|
+| `CoreBucketVaultLedger` | wip-wmain/derive/OldHistoryRows: weaker: `vault_reached`, `vault_falls`; lost: no five sums in the DEX record; the list of the instructions that pay out is replaced by "tokens leave only to who signs"; only while no outsider signs for the vault |
+| `PflMarginHeaderLedger` | wip-wmain/derive/OldHistoryRows: weaker: `sums_reached`; lost: said of chains reached from a chain without records of the program, not of every chain with the old invariant accepted: histories instead of any state, as everywhere |
+| `WithdrawCollateralIMReachable` | wip-wmain/derive/OldWithdrawRows: `withdraw_leaves_initial_margin` |
+
+### `Core/Audit/LiquidateDsl.lean`
+
+| old statement | derived in |
+|---|---|
+| `LiquidateKeepsOtherLegs` | wip-wrip/derive/OldLiq: `otherStays`, `otherLocks`, `worthKept` |
+| `LiquidateMode0BankruptcySafety` | wip-wrip/derive/OldLiq: `onlyBankrupt`, `waterfall`, `insuranceStays`, `sideCut`, `priceAge`, `closingMoney` |
+| `LiquidateMode1TakeoverAndPartial` | wip-wrip/derive/OldLiq: `takerConsents`, `onlyTheTarget`, `unitsMoved`, `feeCapped`, `marketKept`, `takerCovered`, `moneyAndFrame` |
+| `LiquidateRejectsHealthyOrStale` | wip-wrip/derive/OldLiq: `healthyRefused`, `fullLockStays`, `onlyActiveAndYoung` |
+| `LiquidateRejectsInvalid` | wip-wrip/derive/OldLiq: `onlyActiveAndYoung`, `takerConsents` |
+
+### `Core/Audit/Pots.lean`
+
+| old statement | derived in |
+|---|---|
+| `NoTraderPays` | wip-w143/derive/Payments: `pot_noTraderPays` |
+| `NothingElseChanges` | wip-w143/derive/Payments: `pot_nothingElse` |
+| `OnlyTheNamedKey` | wip-w143/derive/Payments: `pot_key` |
+| `OnlyThisPotPays` | wip-w143/derive/Payments: `pot_onlyThisPotPays` |
+| `PayoutWorks` | wip-w143/derive/Payments: `pot_works` |
+| `RefusalChangesNothing` | wip-wdead/derive/OldLastRows: `refused_changes_nothing`; with another number of accounts: `deposit_count`, `pot_count` |
+| `TokensArrive` | wip-w143/derive/Payments: `pot_tokensArrive` |
+| `funded` | a word of the old sentences of this page, not a promise |
+| `ok` | a word of the old sentences of this page, not a promise |
+
+### `Core/Audit/PotsExact.lean`
+
+| old statement | derived in |
+|---|---|
+| `ExactPayout` | wip-w143/derive/Payments: `pot_works`, `pot_tokensArrive`, `pot_money` |
+
+### `Core/Audit/TradeAndLiq.lean`
+
+| old statement | derived in |
+|---|---|
+| `RefreshLegRejectsResolved` | wip-wmain/derive/OldOtherRows: `refresh_old` |
+| `RefreshLegSafetyAndFrame` | wip-wmain/derive/OldOtherRows: weaker: `refresh_old`; lost: the refresh takes the whole portfolio, a resolved market no longer makes it refuse, the probe of a broke position is gone (one byte of data), no sums in the DEX record |
+| `TradeAuthSolvencyAndFrame` | wip-wmain/derive/OldTradeRows: weaker: `op11_old`; lost: a call that trades nothing was refused (old `0 < qty`), now it succeeds and changes nothing (accepted); the DEX record keeps no sums (`dexBucketSum`, `dexSolvent`, `dexIdentFrozen`); the conditions for opening are chosen by what the trade does, not by the mode byte |
+| `TradeRejectsUnsignedOrAliased` | wip-wmain/derive/OldRefusedRows: `op11_unsigned_refused`, `op11_price_refused` (weaker: a price above the maximum in a market with quantity 0 is ignored; a reached chain and a program id that is no token program) |
+| `TradeWithMatcherAuthSolvencyAndFrame` | wip-wmain/derive/OldTradeRows: weaker: `op23_old`; lost: the matcher program's `executable` flag is not said; a call that trades nothing is allowed; no sums in the DEX record |
+| `TradeWithMatcherRejectsUnsignedOrBadMatcher` | wip-wmain/derive/OldRefusedRows: `op23_refused` (weaker: `executable = false` is not a refusal) |
+
+### `Core/Audit/WindDown.lean`
+
+| old statement | derived in |
+|---|---|
+| `ClaimResolvedPayoutAndSolvency` | wip-wmain/derive/OldSimpleSpecs: End.op17_claimResolved; claim_last; claim_both, claim_keeps, claim_auth and claim_frame of the branch `wsteps-derive` |
+| `ClaimResolvedRejectsNonResolved` | wip-wmain/derive/OldRejectRows: `claim_rejects` |
+| `ClearDeadLegRejectsResolved` | wip-wmain/derive/OldRejectRows: `clear_rejects` |
+| `ClearDeadLegSettlesAndClears` | wip-wmain/derive/OldOtherRows: weaker: `clear_old`; lost: the other positions are said to stay as a set, not to stay in their places; said in a `Sane` DEX only; no sums in the DEX record |
+| `ResolveMarketRejectsInvalid` | wip-wmain/derive/OldRejectRows: `resolve_rejects` |
+| `ResolveMarketTransitions` | wip-wmain/derive/OldSimpleSpecs: End.resolveMarket_effect; resolve_noGain, resolve_pots |
+
+### `Core/Audit/Withdraw.lean`
+
+| old statement | derived in |
+|---|---|
+| `WithdrawCollateralBooksAndOwner` | wip-w143/derive/Op7Open: `books` |
+| `WithdrawCollateralIMAtCurrentMarks` | wip-w143/derive/Op7Open: `marks` |
+| `WithdrawCollateralRejectsUnsigned` | wip-w143/derive/Op7Open: `unsigned` |
+
+### `Insurance/Audit/Insurance.lean`
+
+| old statement | derived in |
+|---|---|
+| `InitPoolCreatesBoundPool` | wip-w185/DeriveInitPool: `created` |
+| `InitPoolRejectsBadSetup` | wip-w185/DeriveInitPool: `refused` |
+| `InsurancePromises` | wip-w185/DeriveAudit: DeriveInitPool.created, CloseReceipt.Promises |
+
+### `Insurance/Audit/InsuranceCpi.lean`
+
+| old statement | derived in |
+|---|---|
+| `DelayedExitLive` | wip-w185/DeriveOldWithdraw: weaker: delayed_exit_live; the limit of the request is what `Request.IsQueued` says |
+| `DispatchRejectsUnknownOpcode` | wip-w185/DeriveAudit: Percolator.Insurance.Audit.Program.OnlyListed |
+| `OwnerOnlyReceiptFrame` | wip-w185/DeriveAudit: any_instruction, receipt_over_history |
+| `ShareLedgerGenesis` | wip-w185/DeriveAudit: weaker: the step of each operation (receipt and pool totals), no statement over a list of receipts |
+| `WithdrawCashOnlyAndBounds` | wip-w185/DeriveAudit: weaker: payouts above 0 only, decision 5: DeriveWithdraw.cash_only_and_bounds; 9 bytes are refused |
+| `WithdrawLive` | wip-w185/DeriveOldWithdraw: weaker: live |
+| `WithdrawRejectsInvalidCall` | wip-w185/DeriveAudit: DeriveWithdraw.rejects_invalid_call |
+
+### `Insurance/CrossAudit.lean`
+
+| old statement | derived in |
+|---|---|
+| `RealCoreDelayedExitLive` | wip-w185/DeriveAudit: weaker: payouts above 0 only, decision 5: request_then_withdraw, then settles |
+| `RealCoreExitPromises` | wip-w185/DeriveAudit: weaker: payouts above 0 only, decision 5, as RealCoreWithdrawLive |
+| `RealCoreSatisfiesWithdrawContract` | wip-w185/DeriveAudit: Percolator.Core.Audit.PotPayout.Promises, DeriveRealWithdraw.settles |
+| `RealCoreWithdrawLive` | wip-w185/DeriveAudit: weaker: payouts above 0 only, decision 5: DeriveRealWithdraw.settles |
+
+### `Matchers/Audit/LimitBook.lean`
+
+| old statement | derived in |
+|---|---|
+| `AccountCounts` | sentence of the page: `limitBook_complete` (named in wip-wwords/MatcherOldFromNew) |
+| `Effects` | wip-wwords/MatcherOldFromNew: `limitBook_kept` |
+| `FillWorks` | wip-wwords/MatcherOldFromNew: `limitBook_kept` |
+| `LimitAndSize` | sentence of the page: `limitBook_complete` (named in wip-wwords/MatcherOldFromNew) |
+| `MarketOrderPrice` | sentence of the page: `limitBook_complete` (named in wip-wwords/MatcherOldFromNew) |
+| `NeverBeyondSize` | sentence of the page: `limitBook_complete` (named in wip-wwords/MatcherOldFromNew) |
+| `OnlyIf` | wip-wwords/MatcherOldFromNew: `limitBook_kept` |
+| `SomeFill` | wip-wwords/MatcherOldFromNew: `limitBook_kept` |
+
+### `Matchers/Audit/Matcher.lean`
+
+| old statement | derived in |
+|---|---|
+| `MatcherInitPinsAuthorityAndFrame` | wip-wwords/MatcherOldFromNew: replaced by decision (PropAMM rewritten): `V.matcher_init_pins_authorities`. New form: 92 bytes; markets in eight places, those past the count are zero. |
+| `MatcherPromises` | wip-wrecord/derive/PropAmmOld: `init_promise`, `update_promise`, `quote_promise` |
+| `MatcherQuoteBoundsReturnAndFrame` | wip-wwords/MatcherOldFromNew: replaced by decision (new request and price rule): `V.matcher_match_return_header_and_bounds`. The old per-leg price rule `PropQuoteLegBound` is now `P.Quote.price`, with a half-spread discount for asks on both sides. |
+| `MatcherRejectsBadAuthOrPausedOrUnknown` | wip-wwords/MatcherOldFromNew: `V.rejects` (with `V.refused_unchanged`). |
+| `MatcherUpdateAuthAndImmutableAllowlist` | wip-wwords/MatcherOldFromNew: `V.matcher_config_requires_authority`, and `update_apart` (context is not the owner's account). |
+
+### `Matchers/Audit/MatchersAll.lean`
+
+| old statement | derived in |
+|---|---|
+| `LimitBookPromises` | wip-wwords/MatcherOldFromNew: replaced by decision: fills by CPI became quotes (`FillWorks` -> `QuoteWorks`, `SomeFill` -> `SomeQuote`, `QuoteGoodAnswer` added). The other sentences have the same names and wording, with `Quoting` for `Fill`, and are in today's bundle: `limitBook_kept`. Words under them did change: `CanAnswer` (reduce-only means ... |
+| `MatchersAllPromises` | wip-wwords/MatcherOldFromNew: today's bundle of the same name, `Proofs.matchers_all_complete`. |
+
+### `Matchers/Audit/PropAmmInit.lean`
+
+| old statement | derived in |
+|---|---|
+| `Created` | wip-wrecord/derive/PropAmmOld: `init_promise` |
+| `InitPromises` | wip-wwords/MatcherOldFromNew: replaced by decision: `V.matcher_init_pins_authorities`. |
+
+### `Oracles/Audit/AdapterCrankProgram.lean`
+
+| old statement | derived in |
+|---|---|
+| `Cranked` | wip-wmain/derive/OldAdapterSigner: `oracle_account_signs` |
+
+### `Oracles/Audit/OracleAdapter.lean`
+
+| old statement | derived in |
+|---|---|
+| `AdapterCrankGuardAndClamp` | wip-wmain/derive/OldAdapterCrank: cranked_bounds (with `AdapterCrankProgram.Cranked`, `AdapterCrank.PriceSource`, `Steps`) |
+| `AdapterCrankRejectsStaleOrBadFeed` | wip-wmain/derive/OldAdapterCrank: cranked_good_base (and `AdapterCrankProgram.CrankUsesRecord`: a crank uses what a record stored; `bad_publication_is_not_good` of wip-wdead/derive/OldAdapter.lean: a bad publication leaves a side no crank may use) |
+| `AdapterInitAuthAndPin` | wip-wsteps/derive/OldRows: `AdapterInit.OnlyIf`, `AdapterInit.Effect`; in Lean in `wip-wdead/derive/OldAdapter` (`init_pins_feed_and_market`, `init_rest`). One conclusion is dropped: that the market's status is not 3 (closed for good). No instruction of the new Core writes that status: closing a market empties its account (`CloseMkt.Effect`), ... |
+| `AdapterInitRejectsBadAuthOrParams` | wip-wsteps/derive/OldRows: `init_rejects` below. A refused instruction commits nothing. |
+| `AdapterUnknownOpRejects` | wip-wmain/derive/OldAdapterBundle: `old_unknown_op` below. Op 2 is `Record` now, so the refused bytes start at 3. |
+| `OracleAdapterPromises` | wip-wmain/derive/OldAdapterBundle: `old_succeeds` |
+
+### `Reward/Audit/InitReward.lean`
+
+| old statement | derived in |
+|---|---|
+| `MarketPaysThisReward` | wip-wmain/derive/RewardCompanions: Percolator.Reward.Proofs.InitReward.marketPaysThisReward (the same sentence; only the names of the two Core records and of their markers changed) |
+| `NothingLeftOut` | wip-wdead/derive/OldLastRows: `reward_nothing_left_out`; the page's sentence also refuses every other number of accounts |
+
+### `Reward/Audit/Reward.lean`
+
+| old statement | derived in |
+|---|---|
+| `ClaimQuotePayoutAndReceiptClose` | wip-wreward/DeriveAudit: old_ClaimQuotePayoutAndReceiptClose; replaced by decision: the claimed-so-far counts and the dust carried over are gone (percolator-lean#409) |
+| `ClaimQuoteRejectsUnauthorizedOrUnsettled` | wip-wreward/DeriveAudit: old_ClaimQuoteRejectsUnauthorizedOrUnsettled |
+| `RewardPromises` | wip-wreward/DeriveAudit: the bundle of all the names above |
+| `SettleEpochClearingAndConservation` | wip-wreward/DeriveAudit: old_SettleEpochClearingAndConservation, old_settle_arithmetic_parts, old_settle_arithmetic_reserve |
+| `SettleEpochRejectsEarlyOrSettled` | wip-wreward/DeriveAudit: old_SettleEpochRejectsEarlyOrSettled |
+| `StartEpochConservesPotAndClearsTerminal` | wip-wreward/DeriveAudit: old_StartEpochConservesPotAndClearsTerminal (reserve bid of a small last |
+| `StartEpochRejectsActiveEpoch` | wip-wreward/DeriveAudit: old_StartEpochRejectsActiveEpoch |
+
+### `Reward/Audit/RewardInitBid.lean`
+
+| old statement | derived in |
+|---|---|
+| `InitRewardBindsConfigAndPda` | wip-wreward/DeriveAudit: old_InitRewardBindsConfigAndPda |
+| `InitRewardRejectsBadAuthPdaOrReinit` | wip-wreward/DeriveAudit: old_InitRewardRejectsBadAuthPdaOrReinit |
+| `RewardInitBidPromises` | wip-wreward/DeriveAudit: the bundle of the two above and the two SubmitBid ones |
+| `SubmitBidRejectsBadAuthClosedOrAliased` | wip-wreward/DeriveAudit: old_SubmitBidRejectsBadAuthClosedOrAliased |
+| `SubmitBidTransfersEscrowAndCreditsReceipt` | wip-wreward/DeriveAudit: old_SubmitBidTransfersEscrowAndCreditsReceipt |
+
+### `Reward/Audit/RewardLiveness.lean`
+
+| old statement | derived in |
+|---|---|
+| `ClaimQuoteForwardLiveness` | wip-wreward/DeriveAudit: old_ClaimQuoteForwardLiveness |
+| `ReachableClaimQuoteForwardLiveness` | wip-wmain/derive/OldClaimCovered: vault_holds_the_payment (with `History.ClaimNeverStuck`) |
+| `RewardLedgerReachable` | wip-wreward/DeriveAudit: old_RewardLedgerReachable |
+| `RewardLivenessPromises` | wip-wreward/DeriveAudit: the bundle of the four liveness and ledger names above |
+| `SettleEpochForwardLiveness` | wip-wreward/DeriveAudit: old_SettleEpochForwardLiveness |
+
+### `Reward/Audit/StartEpoch.lean`
+
+| old statement | derived in |
+|---|---|
+| `Promises` | wip-wdead/derive/OldLastRows: `startEpoch_old` |
+
+### `Reward/CrossAudit.lean`
+
+| old statement | derived in |
+|---|---|
+| `FeeFundedStartEpochViaCore` | wip-wreward/DeriveAudit: old_FeeFundedStartEpochViaCore (Reward's part; the other is about Core alone) |
+| `RewardCrossPromises` | wip-wreward/DeriveAudit: FeeFundedStartEpochViaCore (above) and two examples "A refused call changes nothing" is `Attempt.refused`. |
+
+## Not promises to users (434)
+
+### Steps of old proofs, used only by the statements above or by nothing (241)
+
+- `AbstractSimpleSpecs`: `clock`, `via`, `accountEq`, `acctFit`, `slotDirty`, `fieldWithin`, `dataKeyDisj`, `wSpan_inSpan`, `resolveMarket_bounded`, `clock_foot`, `wspan_field`, `updateOracle_safe`, `updateOracle_bounded`, `byteArrayReadU64_and_ff`, `updateOracle_backward`, `oracle_writes`, `CloseCommit.dest`, `closeTail`, `closeAccount_bounded_aux`
+- `PromiseCoreCranksFwd`: `wire`, `Post.ofCtx`, `Post.release`, `Post.exit`, `cap0_fwd`, `adl0_fwd`, `lockRebal_zero`, `wLive_wire`, `wDone_wire`, `wLive_fit`
+- `PromiseCoreWindDownFwd`: `witPfl_flat`, `witMkt_drained`
+- `PromiseCoreFlatWithdrawFwd`: `freshLoop_idle`, `cpi_at`, `wReady`
+- `PromiseCoreBackwardSafety`: `nettedOpen_bothIm`, `nettedHandOff_im`, `settle_noop`
+- `PromiseCoreCompiledBridge`: `absRel_refines_image`, `compiled_trace_lifts_inv`, `absSolvent_of_inv`, `coreTrace_of_typedChainTrace`, `coreStep_image_preserves_solvency`, `LedgerTrace.typed`, `witness_isDexAcct`
+- `RefineWindDown`: `dispatch_route_slots`, `dispatch_route`, `windDown_verified_slots`, `windDown_verified`, `windDown_refines_slots`, `windDown_refines`
+- `TypedAdlSafety`: `le_ceilDivN_mul`, `ceilDivN_le_of_le_mul`, `effQtyCeil_toNat`, `effQtyCeil_core_refines`
+- `AbstractCensorshipBounds`: `D_pos`, `effMove_dt1`, `effMove_ge2`, `ratio_preserved_close`, `surv_arith`, `reach_climb`, `window_of_climb`, `effU64_toNat`, `ratio_preserved_open`
+- `PromiseCoreLiqAndAdl`: `liqGuard_iff_not_healthy`, `marginReqN_mono`, `eff_le_raw`, `dust_leg_witness`
+- `PromiseCoreWaveHandlersLiq`: `debit_dm`, `stepRoom`, `ctx_locks`, `legMove_trans`, `feeLock_le`, `mode_byte`, `liq_entry`, `liq_body`, `liq_mode1_body_pres`, `slot_stride`, `next_clean`, `dirty_up`, `liq_takeover`, `liquidate_both_and_auth`, `liquidate_both`, `nonVault_handlerBoth`, `opKept_oracle`, `opKept_bad`, `opKept_buf`, `core_dispatch_market_fields_kept`
+- `AbstractTradeAndLiqSpecs`: `ifRun`, `nextIndex`, `findMktInArrLoop_pure`, `findMktInTrailLoop_readback`, `verifyLegMktFresh_spec`, `freshLoop_frame`, `requirePortfolioIm_header`, `resolveLegMkt_keeps_state`, `satAdd64_le`, `sumFundedPnlLoop_le`, `tradeTrailingCursor`, `requirePortfolioIm_keeps`, `sweepResolvedDust_preserves_pfl`, `realizeWinnerPnl_stack`, `conditionalRead`, `sumPortfolioMmLoop_pure`, `handleClaimResolved_spec`, `handleRefreshLeg_spec`, `bankruptProbe_readback`, `handleClearDeadLeg_spec`, `Pair.symm`, `Pair.hdr`, `im_after_check`, `im_after_free`, `tradeImOk_of_agree`, `ImOk.trade`, `tradeIm_after_check`, `tradeIm_after_tradeCheck`, `tradeIm_after_free`
+- `PromiseCoreTradeFwd`: `allocAt`, `so64`, `so8`, `soSp`, `unpack_ok`, `handleTrade_wire`, `redLeg_facts`, `tradeCore_close_fwd`, `wFit`
+- `PromiseCoreWaveHandlersTrade`: `fieldSum_move`, `fieldSum_congr`, `pflExact_move`, `pflExact_congr`, `legMove_of_fields`, `legMove_of_sync`, `free_tail`, `DM.refl`, `DM.mono`, `DM.trans`, `DM.ofRel`, `commit_quad_tail`, `hdr_keep`, `hdr_clean`, `mkt_rel`, `mkt_ok`, `not_sized`, `pfl_ok`, `TradeKey.portfolio`, `TradeKey.market`, `commit_slots`, `dmpStep`, `DmpEntry.finish`, `settle_dm`, `Keep.bufAuth`, `Keep.refl`, `Keep.trans`, `Keep.dm`, `sweep_keeps`, `dustSweepSpec_indep`, `dustSweepSpec_props`, `dustSweepSpec_buf`, `sweep_dust_spec`, `ClaimRel.refl`, `closeLong_rel`, `closeShort_rel`, `close_rel`
+- `TypedChainComposition`: `route_cases`, `dispatch_eq_route`, `dispatch_empty_ix_err`, `dispatch_ok_exists_op`, `TypedChainGlobalInvAt.toInv`, `AuthFrozen.refl`, `concreteTypedWorld_vault_ne_dex`, `vaultPdaTargetSeedUnique`, `vaultKey_not_mem_signers`, `frozen_snoc`, `concreteTypedWorld_vaultSeedScope`, `ext_backtrack`, `CustodyFrame.of_external`, `CustodyFrame.external_v1`, `stepFacts_of_accts_eq`, `stepFacts_of_external`, `routeOK`, `typed_of_exec`, `VaultScopedStep.typed`, `TypedChainTrace.of_programAgaveTrace`, `typedChainTrace_facts`, `TypedWorld.inv_ledger`, `programAgaveTrace_preserves_globalInv`, `typedChainTrace_steps`, `typedChainTrace_forall_steps`, `typedChainTrace_ledger_telescopes`, `late_floor_arith`, `lateDepositorFloor_of_shape`, `kUpdate64_move_le`, `kSeq_drift`, `noSatLoss_arith`, `typedKRate_kDrift`, `allLegs_of_accts_eq`, `allLegs_of_external`
+- `LedgerC13`: `sumActiveLegField_eq_legSum`, `pflTotalsExact_iff_mmMargin`, `coreChainLedgerInv_iff_custodyInv`, `auditLedgerFunds_iff_ledgerFunds`, `vaultLive_of_auditLedgerFunds`, `coreAuditReachable_ne22`, `coreAuditReachable_inv`
+- `AbstractInsuranceSpecs`: `Kit.withdrawPost`, `Kit.cappedPayout`, `Kit.withdrawLayoutAfterWrites`, `Kit.signedWithdrawal`, `Kit.withdrawComputeEval_ok`, `Kit.withdrawKPeel`, `Kit.withdrawalRun`
+- `PromiseInsBufWithdrawCpi`: `matching_of_pos_payout`, `distinct10_of_prefix`, `withdraw_cpi_writeback`, `InsExitStep.preserves_ledgerFunds`, `InsExitStep.slot_mono`, `InsExitTrace.preserves_ledgerFunds`, `InsExitTrace.slot_mono`
+- `PromiseInsBufDelayedExitFwd`: `clock_at`, `cancel_verified`, `cancel_refines`, `packet_of`, `request_dispatch`, `request_verified`, `request_refines`, `request_forward`, `ins_buf_request_matures_after_delay`, `ins_buf_cancel_and_rerequest_exists`, `close_at`, `close_verified`, `close_same`, `close_commits`, `close_step_reaped`, `close_rent_reclaimed`, `close_step_ledger`, `withdraw_route`, `withdraw_zero_verified`, `patch_u32_disjoint`, `patch_pk_disjoint`
+- `TypedRewardModuleSpecs`: `rewardModule_epoch_layout_valid`, `startEpochTail_terminal_succeeds`
+- `TypedCertifiedCore`: `commit_step_facts`
+
+### About things that no longer exist (63)
+
+- `PromiseCoreWindDownFwd`: `fieldIn`
+- `PromiseCoreFlatWithdrawFwd`: `fwd_freshLoop`
+- `PromiseCoreCompiledBridge`: `absRel_total_unique`, `default_cpi_no_token2022_owner_escalation`, `absRel_witness`
+- `AbstractCensorshipBounds`: `dp_eq_closed_form`
+- `PromiseCoreWaveHandlersTrade`: `lockSum_move`, `lockSum_congr`, `dmpEntry`
+- `LedgerC13`: `token2022CpiIsolated_iff`, `token2022CpiIsolated_default`
+- `PromiseCrossProgram6`: `fin6_cases`, `step_guar`, `step_inv`, `rely_inv`, `percolator6_pairwise_compatible`, `globalSafe_iff`, `percolator6_global_safety`, `percolator6_compiled_safety`, `percolator6_compiled_safety_star`, `percolator6_no_identity_step`, `genesis_safe`, `percolator6_trace_witness`
+- `AbstractInsuranceSpecs`: `insuranceModule_withdrawK_mismatched_marketId_zero_payout_no_cpi`
+- `PromiseInsBufDelayedExitFwd`: `withdraw_reaped_zero`, `withdraw_zero_refines`, `withdraw_zero_enabled_iff`, `withdraw_zero_ledger`, `withdraw_zero_checked`, `reaped_market_burn_and_close`
+- `TypedCertifiedOracleAdapter`: `entry_ok_iff`
+- `TypedCertifiedCore`: `entry_ok_iff`
+- `TypedCertifiedEvilMatcher`: `entry_ok_iff`, `certified_evilMatcher_refines_runEntry`, `certified_evilMatcher_unknown_attackMode_rejects`, `certified_evilMatcher_chain_txn_commit`, `certified_evilMatcher_full_replay_chain_commit`
+- `PromiseToken2022Trace`: `tick_preserves`, `foreign_preserves`, `issuer_preserves`, `collateral_mint_custody_safe`, `collateral_mint_kyc_rejects_permanentDelegate`, `exactDelta_of_post`, `exactDeltaAndTlv_of_post`, `tokenTransferChecked_token2022_exact_delta_and_tlv`, `tokenTransferChecked_token2022_exact_delta`, `tokenTransferCheckedSigned_token2022_exact_delta_and_tlv`, `tokenTransferCheckedSigned_token2022_exact_delta`, `Token2022Trace.toAgave`, `token2022_step_preserves_globalInv`, `token2022_trace_preserves_globalInv`, `inv22_custody`, `token2022_trace_custody`, `witness_inv22`, `witness_trace`, `ata170UserAcct_is_ata170`, `ata170Mint_admitted_and_permDel_rejected`, `ata170_deposit_cpi_witness`, `ata170_withdraw_cpi_witness`, `ata170_cpiguard_and_memotransfer_reverts`
+- `Audit/ExitStepInstances.lean`: `claimReward_exitStep_dyn2022`, `claimReward_splDyn2022_iff_of_exitStep`, `payout_exitStep_dyn2022`
+
+### Examples: that old premises can hold (90)
+
+- `Audit/CrossProgramCustody.lean`: `InsuranceWithdrawLinkedCoreCpiPreservesC13AndClaimNV`
+- `Audit/ExitStepWitnesses.lean`: `insLive_funded`, `insLive_ready`, `insLive_requeue`, `insLive_setup`, `ins_requestWithdraw_live_witness`
+- `Audit/ProgramInstancesMatchersCpiWitness.lean`: `prop_cpi_quote_trace`
+- `Audit/ProgramInstancesMatchersWitness.lean`: `prop_outside_quote_trace`
+- `Core/Audit/AdminAndOracle.lean`: `CloseAccountAuthAndRentReturnNV`, `CloseAccountRejectsUnauthorizedOrNonEmptyNV`, `CreateMarketInitAndDexIdNV`, `CreateMarketRejectsBadParamsNV`, `InitDexGenesisAndVaultNV`, `InitDexRejectsAlreadyInitOrUnsignedNV`, `UpdateOracleAuthAndBudgetNV`, `UpdateOracleRejectsUnauthorizedOrSameSlotNV`
+- `Core/Audit/BufferAndIns.lean`: `ClaimRewardBooksAndAuthNV`, `ClaimRewardRejectsUnauthorizedNV`
+- `Core/Audit/Core.lean`: `SetMatcherOwnerOnlyNV`, `SetMatcherRejectsUnsignedNV`, `StartWindDownPermissionlessNV`, `StartWindDownRejectsFreshNV`
+- `Core/Audit/Deposit.lean`: `DepositPromisesNV`
+- `Core/Audit/InitPortfolio.lean`: `InitPortfolioPromisesNV`
+- `Core/Audit/Ledger.lean`: `CoreBucketVaultLedgerNV`, `PflMarginHeaderLedgerNV`, `WithdrawCollateralIMReachableNV`
+- `Core/Audit/LiquidateDsl.lean`: `LiquidateKeepsOtherLegsNV`, `LiquidateMode0BankruptcySafetyNV`, `LiquidateMode1TakeoverAndPartialNV`, `LiquidateRejectsHealthyOrStaleNV`, `LiquidateRejectsInvalidNV`, `LiquidateZeroCreditSiblingPolicyNV`
+- `Core/Audit/Pots.lean`: `PotsPromisesNV`
+- `Core/Audit/PotsExact.lean`: `PotsExactNV`
+- `Core/Audit/TradeAndLiq.lean`: `RefreshLegRejectsResolvedNV`, `RefreshLegSafetyAndFrameNV`, `TradeAuthSolvencyAndFrameNV`, `TradeRejectsUnsignedOrAliasedNV`, `TradeWithMatcherAuthSolvencyAndFrameNV`, `TradeWithMatcherRejectsUnsignedOrBadMatcherNV`
+- `Core/Audit/WindDown.lean`: `ClaimResolvedPayoutAndSolvencyNV`, `ClaimResolvedRejectsNonResolvedNV`, `ClearDeadLegRejectsResolvedNV`, `ClearDeadLegSettlesAndClearsNV`, `ResolveMarketRejectsInvalidNV`, `ResolveMarketTransitionsNV`
+- `Core/Audit/Withdraw.lean`: `WithdrawCollateralBooksAndOwnerNV`, `WithdrawCollateralIMAtCurrentMarksNV`, `WithdrawCollateralRejectsUnsignedNV`
+- `Insurance/Audit/Insurance.lean`: `InitPoolCreatesBoundPoolNV`, `InitPoolRejectsBadSetupNV`
+- `Insurance/Audit/InsuranceCpi.lean`: `DelayedExitLiveNV`, `DispatchRejectsUnknownOpcodeNV`, `InsOwnedTypedGenesisNV`, `OwnerOnlyReceiptFrameNV`, `ShareLedgerGenesisNV`, `WithdrawCashOnlyAndBoundsNV`, `WithdrawLiveNV`, `WithdrawRejectsInvalidCallNV`
+- `Insurance/CrossAudit.lean`: `DelayedExitLiveRealCoreNV`
+- `Matchers/Audit/Matcher.lean`: `MatcherInitPinsAuthorityAndFrameNV`, `MatcherQuoteBoundsReturnAndFrameNV`, `MatcherRejectsBadAuthOrPausedOrUnknownNV`, `MatcherUpdateAuthAndImmutableAllowlistNV`
+- `Oracles/Audit/EwmaOracle.lean`: `EwmaCrankAfterHoursNV`, `EwmaCrankPythLoadedNV`, `EwmaCrankSettlingNV`
+- `Oracles/Audit/OracleAdapter.lean`: `AdapterCrankGuardAndClampNV`, `AdapterCrankHybridNV`, `AdapterCrankPythLoadedNV`, `AdapterCrankRejectsStaleOrBadFeedNV`, `AdapterInitAuthAndPinNV`, `AdapterInitRejectsBadAuthOrParamsNV`, `AdapterUnknownOpRejectsNV`
+- `Reward/Audit/Reward.lean`: `ClaimQuotePayoutAndReceiptCloseNV`, `ClaimQuoteRejectsUnauthorizedOrUnsettledNV`, `SettleEpochClearingAndConservationNV`, `SettleEpochRejectsEarlyOrSettledNV`, `StartEpochConservesPotAndClearsTerminalNV`, `StartEpochRejectsActiveEpochNV`
+- `Reward/Audit/RewardInitBid.lean`: `InitRewardBindsConfigAndPdaNV`, `InitRewardRejectsBadAuthPdaOrReinitNV`, `SubmitBidRejectsBadAuthClosedOrAliasedNV`, `SubmitBidTransfersEscrowAndCreditsReceiptNV`
+- `Reward/Audit/RewardLiveness.lean`: `ClaimQuoteForwardLivenessNV`, `RewardLedgerReachableNV`, `SettleEpochForwardLivenessNV`
+- `Reward/CrossAudit.lean`: `FeeFundedLifecycleViaCoreNV`, `FeeFundedStartEpochViaCoreNV`
+
+### Facts about the inside of the old code or its proofs (40)
+
+- `Audit/ExitStepQueueChains.lean`: `CancelThen.of`, `insRequeue_readback`, `requeue_cap_growth`
+- `Audit/ExitStepQueueInstances.lean`: `exitStep_of_queue`, `insCancel_eff`, `insCancel_eval`, `of_outcome`
+- `Audit/ExitStepReadback.lean`: `ExitStepIff.ok_exit`, `commit_apply`, `commit_frame`, `insCancel_rec`, `insReq_inv`, `insReq_rec`
+- `Audit/ProgramInstancesMatchers.lean`: `CtxOnly.frame`, `CtxPost.bound`, `acctOrEmpty_of_accts`, `accts_of_data`, `byte_ge_of_unassigned`, `calleeStep_inv`, `callee_trace`, `prop_post`
+- `Core/Audit/AdminAndOracle.lean`: `AdminAndOraclePromises`
+- `Core/Audit/BufferAndIns.lean`: `BufferAndInsPromises`
+- `Core/Audit/Core.lean`: `AllPromises`
+- `Core/Audit/Deposit.lean`: `DepositPromises`, `Genuine`
+- `Core/Audit/InitPortfolio.lean`: `InitPortfolioPromises`
+- `Core/Audit/LiquidateDsl.lean`: `LiquidateDslPromises`
+- `Core/Audit/Pots.lean`: `PotsPromises`
+- `Core/Audit/PotsExact.lean`: `PotsExact`
+- `Core/Audit/Risk.lean`: `RiskGatedLegOp.mp_of_ok`, `RiskGatedLegOp.mpr_of_gate`, `RiskGatedLegOp.ofExitStepIff`, `RiskGatedLegOp.prefix_of_ok`, `RiskGatedLegOp.toExitStepIff`
+- `Core/Audit/TradeAndLiq.lean`: `TradeAndLiqPromises`
+- `Core/Audit/WindDown.lean`: `WindDownPromises`
+- `Insurance/Audit/InsuranceCpi.lean`: `InsOwnedTypedGenesis`
+- `Insurance/CrossAudit.lean`: `RealCoreInsOwnedTypedPreserved`, `RealCoreNoForgePid`

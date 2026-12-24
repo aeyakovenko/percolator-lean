@@ -63,8 +63,10 @@ Kit.withdrawComputeEval_ok: helper: a step of handleWithdrawK_minPayout_enforced
 Kit.withdrawKPeel: helper: a step of handleWithdrawK_minPayout_enforced
 Kit.withdrawalRun: helper: a step of compiled_withdraw_live_binds_marketId and insuranceModule_withdrawK_payout_requires_live_matching_marketId
 compiled_withdraw_consumes_pending: DeriveWithdraw.cash_only_and_bounds
-insPoolTrace_res_implies_f_zero: open: used by ins_lp_share_conservation_unconditional_core (share value over a history, w272)
-core_mktInsStepLaw_refines_insPoolTrace: open: used by ins_lp_share_conservation_unconditional_core (share value over a history, w272)
+insPoolTrace_res_implies_f_zero:
+  helper of ins_lp_share_conservation_unconditional_core: `wip-wdead/derive/ShareValueOld.lean`
+core_mktInsStepLaw_refines_insPoolTrace:
+  helper of ins_lp_share_conservation_unconditional_core: `wip-wdead/derive/ShareValueOld.lean`
 matching_of_pos_payout: helper: a step of withdraw_cpi_settled
 distinct10_of_prefix: helper: a step of delayed_settlement_of_ledger
 withdraw_cpi_writeback: helper: a step of withdraw_cpi_validates
@@ -104,7 +106,7 @@ bufLaw_withdraw: helper: a step of core_op_mktInsStepLaw
 market_post: helper: a step of core_op_mktInsStepLaw
 core_op_mktStepLaws: helper: a step of core_op_mktInsStepLaw
 core_dispatch_mktStepLaws: helper: a step of core_op_mktInsStepLaw
-core_dispatch_buf_drop_only_authed_or_badDebt: open: used by core_buf_trace_preserves (w272)
+core_dispatch_buf_drop_only_authed_or_badDebt: helper of core_buf_trace_preserves: `wip-wdead/derive/ShareValueOld.lean`
 -/
 set_option autoImplicit false
 

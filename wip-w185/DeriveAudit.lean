@@ -43,10 +43,11 @@ core_op_mktInsStepLaw: insurance_by_row (`wip-wmain/derive/InsuranceLaw.lean`, w
 core_dispatch_mktInsStepLaw: as core_op_mktInsStepLaw
 core_op_mktBufStepLaw: weaker: buffer_by_row, resolved_stays, Headline.BufferPaysOnlyPriceRisk; no bad debt counter
 core_dispatch_mktBufStepLaw: weaker: as core_op_mktBufStepLaw
-CompiledInsStep.combined: open
-core_buf_trace_preserves: open
-ins_lp_share_conservation_unconditional_core: open
-buf_lp_share_conservation_noBadDebt_core: open
+CompiledInsStep.combined:
+  `OldDepositRow.pool_step` (a deposit), `ShareValueOld.core_law` (Core), `DeriveOldWithdraw.is_a_pool_step`
+core_buf_trace_preserves: `buffer_stays_over_a_history` (`wip-wdead/derive/ShareValueOld.lean`)
+ins_lp_share_conservation_unconditional_core: `insurance_share` (`wip-wdead/derive/ShareValueOld.lean`)
+buf_lp_share_conservation_noBadDebt_core: `buffer_share` (`wip-wdead/derive/ShareValueOld.lean`)
 -/
 set_option autoImplicit false
 
