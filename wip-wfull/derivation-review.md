@@ -253,4 +253,9 @@ tradeCore_openImChecks, tradeCore_handOffImCheck; the margin ones are stricter i
 | Insurance 3 | - | derived, run (`w272/DeriveClose.lean`) |
 
 Reward and OracleAdapter: new pages are on main, but the old programs still run and their old promises still stand.
-The two undone pages: no file with their names found in the notes or on any branch. Not compared by reading either.
+The two undone pages: found no derivation in the notes or in the `wip-*` folders of the branches.
+Governance, by reading: all three are on `Audit/History` (sentences 1 to 3: `EveryCallIsDescribed`,
+`OnlyTheOwnerChangesAnEscrow`, `TheVaultHoldsEveryStake`), with the `Effect` of each operation. The new sentences are about
+chains that the program can reach, the old ones about any state.
+Incentives: the old page is not compared, not even by reading.
+`DeriveClose.lean` does not print its axioms; the other files that print them show only the three standard ones.
