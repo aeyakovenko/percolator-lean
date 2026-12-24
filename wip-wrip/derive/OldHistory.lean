@@ -20,6 +20,17 @@ What these files promise to somebody, in plain words:
 6. A later insurance deposit does not dilute the depositor by lent insurance. (`TypedChainComposition`)
 7. While prices are updated often enough, no loss is cut off. (`TypedChainComposition`)
 
+Old theorem: what derives it here.
+- `typedChainTrace_preserves_globalInv`, `core_step_preserves_ledger_withCpi`: `staysInOrder`, `neverLessCovered`
+- `dexBucketSum_eq_conserved`: `neverLessCovered`. Weaker: at most the vault (`≤`); the DEX stores no totals
+- `TypedChainStep.facts`, `CustodyFrame.preserve`: `neverLessCovered`, `outflowOnlySigned`, `rulesFrozen`
+- `withdrawCollateralIMReachable_proved`: `withdrawalKeepsMargin`
+- `typedChainTrace_late_depositor_ins_floor`: `lateDepositorFloor`
+- `keeper_rate_noSatLoss`, `typedChainTrace_noSatLoss_discharge`: `nothingCutOff`, under another condition
+- `entrypoint_invalid_opcodes_err`: open. No page says that an unknown operation is refused
+- `entrypoint_of_dispatch_ok`, `dispatch_cases`, `LiveOp.isOutflow_iff`, `HandlerPost.map`, `AuthFrozen.trans`,
+  `typedChainGlobalInvAt_v1_iff`: about old code only (dispatch, the list of old operations, frames, Token-2022)
+
 Only about old code, nothing to derive: dispatch and routing lemmas, `AccountDb`, `WaveHandlers`, the trace inductives
 and frame lemmas; `CoreAuditReachable` and its ledger predicates (replaced by `Reached` and `Sane`).
 `PromiseCrossProgram6` is a hand-written model of six programs, with no code in it; its compiled form assumes a
