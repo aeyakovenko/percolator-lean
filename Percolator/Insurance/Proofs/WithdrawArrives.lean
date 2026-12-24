@@ -61,10 +61,6 @@ private theorem askedIs {ix : ByteArray} {op : UInt8} {v : UInt64} (data : ix.da
   rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals rfl
 
-theorem listed (pot : Pot) : (pot.op, pot.entry) ∈ Percolator.Core.rows := by
-  cases pot
-  all_goals simp [Percolator.Core.rows, Pot.op, Pot.entry]
-
 /-- One instruction of Core with the accounts and data of the payout. -/
 theorem corePays (pot : Pot) {core dex market pool dest mint vault token : Pubkey} {amount : UInt64} {c c' : Chain}
     (ran : CalleeRan core Percolator.Core.program (pot.op :: u64ToLeBytes amount)
@@ -82,8 +78,7 @@ theorem corePays (pot : Pot) {core dex market pool dest mint vault token : Pubke
     ⟨c, core, signers, ix, metasOf [(dex, false, false), (market, true, false), (pool, false, true),
         (dest, true, false), (mint, false, false), (vault, true, false), (token, false, false)],
       inner, linked, returns, (by decide : 7 ≤ 7), bounds, ⟨long, byte⟩, policy, unlinked⟩
-  have entry : pot.entry ACC_MEM_LO d.start = .ok () post :=
-    (Percolator.Core.routes (listed pot) _ _ _ _ _ d.start d.fits rfl long byte).symm.trans run
+  have entry : Percolator.Core.program ACC_MEM_LO d.start = .ok () post := run
   have ok : d.ok := ⟨post, entry⟩
   have committed : d.committed = commitIx c d.metas signers post := by
     unfold Attempt.committed
@@ -160,6 +155,30 @@ theorem coreRan {kind : PoolKind} (d : Audit.Withdraw kind) (ok : d.ok) (deploye
   · rw [untouched, unresized, size]
   · rw [untouched, ← size]
     exact Nat.le_trans small (by decide)
+
+/-- The market is still there afterwards, and still belongs to the same dex. -/
+theorem marketStays {kind : PoolKind} (d : Audit.Withdraw kind) (ok : d.ok) (deployed : d.CoreIsDeployed) :
+    MarketOf d.committed d.core.key d.dex.key d.mkt.key := by
+  obtain ⟨c₀, after, run, holds⟩ := coreRan d ok deployed
+  have request : d.request = (potOf kind).op :: u64ToLeBytes (UInt64.ofNat d.payout) := by
+    cases kind
+    all_goals rfl
+  rw [request] at run
+  obtain ⟨-, market, -, only, size, mark, took⟩ := corePays (potOf kind) run
+  have new := (holds d.mkt.key (.head _)).2 size (by
+    rw [market.2.1]
+    decide)
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [new.1, congrArg (·.owner) only]
+    exact market.1
+  · rw [new.2.2, size]
+    exact market.2.1
+  · rw [new.2.2]
+    exact mark
+  · unfold marketAt at took ⊢
+    rw [new.2.2, took]
+    cases kind
+    all_goals exact market.2.2.2
 
 theorem payoutArrives : Withdraw.ThePayoutArrives := fun {kind} d ok deployed => by
   obtain ⟨may, made⟩ := did d ok

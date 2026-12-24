@@ -1,6 +1,7 @@
 import Percolator.Insurance.Proofs.History
 import Percolator.Insurance.Proofs.PoolCalls
 import Percolator.Insurance.Proofs.ShareCore
+import Percolator.Insurance.Proofs.WithdrawArrives
 
 /-!
 # Sentences 4 and 5 of the share value page: a share of a buffer pool
@@ -17,16 +18,6 @@ open Percolator.Insurance.Proofs.PoolCalls
 open Percolator.Core.Proofs.Never Percolator.Insurance.Audit.ShareValue Percolator.Insurance.Proofs.ShareCore
 
 variable {ins core : Deployment} {k : Pubkey} {a b c c' : Chain}
-
-/-- What is still needed: the arrival of the money that a deposit and a withdrawal move. -/
-structure PoolFacts : Prop where
-  /-- A deposit and a withdrawal move the money that belongs to the shares, if Core is the real one. -/
-  deposits : ∀ {ins core : Deployment} {runs} (e : Deposit), e.ok → Pooled ins core e.c e.pool.key →
-    Deployed core.progId core.entrypoint e.cpi e.linked → CoreRuns core e.c runs e.committed →
-    NoLess core e.c e.committed e.pool.key
-  withdrawals : ∀ {ins core : Deployment} {runs} {kind : PoolKind} (e : Withdraw kind), e.ok →
-    Pooled ins core e.c e.pool.key → Deployed core.progId core.entrypoint e.cpi e.linked →
-    CoreRuns core e.c runs e.committed → NoLess core e.c e.committed e.pool.key
 
 /-- No pool is at the address of the System program: `InitPool` takes both, as different accounts. -/
 theorem real (was : Pooled ins core c k) : k ≠ Pubkey.zero := History.pool_real was.1 was.2.2.2.1
@@ -198,35 +189,190 @@ theorem noLess_data (was : Pooled ins core c k) (same : DataStays c c') : NoLess
   · rw [backing_unpaired is]
     exact Nat.zero_le _
 
+/-- What is still needed: that the money of a deposit arrives, and the market stays. -/
+structure Arrivals : Prop where
+  deposit : ∀ d : Deposit, d.ok → Deployed d.core.key Percolator.Core.program d.cpi d.linked →
+    let kind : PoolKind := if d.pool.before.poolKind = 0 then .insurance else .buffer
+    let new := marketAt d.committed d.mkt.key
+    MarketOf d.committed d.core.key d.dex.key d.mkt.key ∧ cashIn kind new = d.cash + d.amount ∧
+    OnlyCashChanges kind d.mkt.before new
+
+/-- What a market has lent of this kind of money. A buffer lends nothing. -/
+def lent (kind : PoolKind) (m : Rec.Market) : Nat :=
+  match kind with | .insurance => m.insFronted.toNat | .buffer => 0
+
+/-- The pool's market after a payment that changed only the cash: it is still the pool's, and what is behind the pool is
+    the cash and, for insurance, what was lent before. -/
+theorem backing_cash {p : Pool} {kind : PoolKind} (byte : p.poolKind = 0 ↔ kind = .insurance)
+    (is : PairedWith core p k c)
+    (still : MarketOf c' core.progId p.dex p.market)
+    (only : OnlyCashChanges kind (marketAt c p.market) (marketAt c' p.market)) :
+    backing core p k c = cashIn kind (marketAt c p.market) + lent kind (marketAt c p.market) ∧
+    backing core p k c' = cashIn kind (marketAt c' p.market) + lent kind (marketAt c p.market) := by
+  have paired : PairedWith core p k c' := by
+    refine ⟨still, ?_, ?_⟩
+    · cases kind
+      all_goals exact (congrArg Rec.Market.marketId only).trans is.2.1
+    · have key := is.2.2
+      cases kind
+      all_goals
+        rw [only]
+        exact key
+  rw [backing_paired is, backing_paired paired]
+  cases kind
+  · rw [ite_eq_left (byte.mpr rfl), ite_eq_left (byte.mpr rfl)]
+    have new : marketAt c' p.market =
+        { marketAt c p.market with insurance := (marketAt c' p.market).insurance } := only
+    have same : (marketAt c' p.market).insFronted = (marketAt c p.market).insFronted :=
+      (congrArg Rec.Market.insFronted new).trans rfl
+    exact ⟨rfl, congrArg (fun x : UInt64 => (marketAt c' p.market).insurance.toNat + x.toNat) same⟩
+  · have other : p.poolKind ≠ 0 := fun zero => PoolKind.noConfusion (byte.mp zero)
+    rw [ite_eq_right other, ite_eq_right other]
+    exact ⟨rfl, rfl⟩
+
+theorem noLess_unpaired (some_ : 0 < shares c' k) (not : ¬ PairedWith core (poolAt c k) k c) : NoLess core c c' k := by
+  refine ⟨some_, ?_⟩
+  unfold behind
+  rw [backing_unpaired not, Nat.zero_mul]
+  exact Nat.zero_le _
+
+theorem withdraw_noLess {kind : PoolKind} (e : Withdraw kind) (ok : e.ok)
+    (was : Pooled ins core e.c e.pool.key) (real : Deployed core.progId core.entrypoint e.cpi e.linked)
+    (rules : poolAt e.committed e.pool.key =
+      { poolAt e.c e.pool.key with totalShares := (poolAt e.committed e.pool.key).totalShares })
+    (some_ : 0 < shares e.committed e.pool.key) : NoLess core e.c e.committed e.pool.key := by
+  by_cases is : PairedWith core (poolAt e.c e.pool.key) e.pool.key e.c
+  · obtain ⟨-, -, -, -, -, -, -, -, market, dex, -, names, -, byte, -⟩ := (WithdrawPromises.did e ok).1.1
+    have core_ : e.core.key = core.progId := names.symm.trans was.2.2.2.2.1
+    have deployed : e.CoreIsDeployed := by
+      unfold Withdraw.CoreIsDeployed
+      rw [core_, ← was.2.1.1]
+      exact real
+    obtain ⟨-, cash, only, -⟩ := WithdrawArrives.payoutArrives e ok deployed
+    have still := WithdrawArrives.marketStays e ok deployed
+    have named : marketAt e.c e.pool.before.market = e.mkt.before := by
+      rw [market]
+      rfl
+    rw [← market] at cash only still
+    rw [← dex, core_] at still
+    obtain ⟨before, after⟩ := backing_cash (kind := kind) (by
+      change e.pool.before.poolKind = 0 ↔ _
+      rw [byte]
+      cases kind
+      all_goals simp [PoolKind.byte]) is still (by
+      rw [show marketAt e.c (poolAt e.c e.pool.key).market = e.mkt.before from named]
+      exact only)
+    have old : cashIn kind (marketAt e.c e.pool.before.market) = e.cash := by
+      rw [named]
+      rfl
+    obtain ⟨-, fewer, -, now⟩ := WithdrawPromises.poolHasFewer e ok
+    have shares_ : shares e.committed e.pool.key + e.shares = shares e.c e.pool.key := by
+      have stays : e.committed.acctOrEmpty e.pool.key = e.after.acctOrEmpty e.pool.key :=
+        (e.after_survivor ok now.1).symm
+      unfold shares poolAt
+      rw [stays]
+      exact fewer
+    obtain ⟨-, fair⟩ := WithdrawPromises.othersDoNotLose e ok
+    refine ⟨some_, ?_⟩
+    rw [behind_after rules]
+    unfold behind
+    have fair : e.cash * shares e.committed e.pool.key ≤
+        cashIn kind (marketAt e.committed e.pool.before.market) * shares e.c e.pool.key := by
+      have left : e.total - e.shares = shares e.committed e.pool.key := Nat.sub_eq_of_eq_add shares_.symm
+      have rest : e.cash - e.payout = cashIn kind (marketAt e.committed e.pool.before.market) :=
+        Nat.sub_eq_of_eq_add cash.symm
+      rw [left, rest] at fair
+      exact fair
+    have before : backing core (poolAt e.c e.pool.key) e.pool.key e.c = e.cash + _ := old ▸ before
+    have after : backing core (poolAt e.c e.pool.key) e.pool.key e.committed = _ := after
+    rw [before, after, Nat.add_mul, Nat.add_mul]
+    exact Nat.add_le_add fair (Nat.mul_le_mul_left _ (Nat.le_of_add_right_le (Nat.le_of_eq shares_)))
+  · exact noLess_unpaired some_ is
+
+theorem deposit_noLess (facts : Arrivals) (e : Deposit) (ok : e.ok)
+    (was : Pooled ins core e.c e.pool.key) (real : Deployed core.progId core.entrypoint e.cpi e.linked)
+    (rules : poolAt e.committed e.pool.key =
+      { poolAt e.c e.pool.key with totalShares := (poolAt e.committed e.pool.key).totalShares })
+    (some_ : 0 < shares e.committed e.pool.key) : NoLess core e.c e.committed e.pool.key := by
+  by_cases is : PairedWith core (poolAt e.c e.pool.key) e.pool.key e.c
+  · obtain ⟨⟨-, -, -, -, -, -, ⟨-, dex, market, -, names, -⟩, -⟩, ⟨-, -, -, unlent⟩, -⟩ :=
+      (DepositPromises.did e ok).1
+    have core_ : e.core.key = core.progId := names.symm.trans was.2.2.2.2.1
+    obtain ⟨still, cash, only⟩ := facts.deposit e ok (by
+      rw [core_, ← was.2.1.1]
+      exact real)
+    have named : marketAt e.c e.pool.before.market = e.mkt.before := by
+      rw [market]
+      rfl
+    rw [← market] at cash only still
+    rw [← dex, core_] at still
+    obtain ⟨before, after⟩ := backing_cash (kind := if e.pool.before.poolKind = 0 then .insurance else .buffer) (by
+      change e.pool.before.poolKind = 0 ↔ _
+      by_cases zero : e.pool.before.poolKind = 0
+      · simp only [zero, ite_true]
+      · simp only [zero, ite_false, reduceCtorEq]) is still (by
+        rw [show marketAt e.c (poolAt e.c e.pool.key).market = e.mkt.before from named]
+        exact only)
+    have none : lent (if e.pool.before.poolKind = 0 then .insurance else .buffer) e.mkt.before = 0 := by
+      by_cases zero : e.pool.before.poolKind = 0
+      · rw [ite_eq_left zero]
+        exact congrArg UInt64.toNat (unlent zero)
+      · rw [ite_eq_right zero]
+        rfl
+    have old : cashIn (if e.pool.before.poolKind = 0 then .insurance else .buffer) e.mkt.before = e.cash := by
+      unfold Deposit.cash
+      by_cases zero : e.pool.before.poolKind = 0
+      · simp only [zero, ite_true]
+        rfl
+      · simp only [zero, ite_false]
+        rfl
+    obtain ⟨-, total, -, now⟩ := DepositPromises.pool_has_more e ok
+    have shares_ : shares e.committed e.pool.key = e.newTotal := by
+      have stays : e.committed.acctOrEmpty e.pool.key = e.after.acctOrEmpty e.pool.key :=
+        (e.after_survivor ok now.1).symm
+      unfold shares poolAt
+      rw [stays]
+      exact total
+    have fair := ((DepositPromises.only_rounding e ok).2.2 (Nat.ne_of_gt was.2.2.2.2.2.2)).1
+    refine ⟨some_, ?_⟩
+    rw [behind_after rules]
+    unfold behind
+    rw [before, after, show marketAt e.c (poolAt e.c e.pool.key).market = e.mkt.before from named, none, old, shares_]
+    change e.cash * _ ≤ (cashIn _ (marketAt e.committed e.pool.before.market) + 0) * e.total
+    rw [cash]
+    exact fair
+  · exact noLess_unpaired some_ is
+
 /-- One instruction of this program: the value of a share does not fall, or no share is added and the pool signs no
     call. -/
-theorem moves (facts : PoolFacts) {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray}
-    {calls : List CpiCall} {runs : List CoreRun} (was : Pooled ins core c k)
-    (run : EntryStepWhere ins (Deployed core.progId core.entrypoint) c (.ours metas sg data calls) c')
-    (forCore : CoreRuns core c runs c') : NoLess core c c' k ∨
+theorem moves (facts : Arrivals) {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray}
+    {calls : List CpiCall} (was : Pooled ins core c k)
+    (run : EntryStepWhere ins (Deployed core.progId core.entrypoint) c (.ours metas sg data calls) c') :
+    NoLess core c c' k ∨
     (shares c' k ≤ shares c k ∧ ∀ call ∈ calls, ∀ writable, ¬ call.hasAccount k writable true) := by
   have unsigned := outside_unsigned was.2.2.2.2.2.1 run.step
+  have alive := stays was (.entry run.step (.nil _))
   obtain ⟨op, d, ok, real, rfl, pid, rfl, rfl, rfl⟩ := attempt_of was.1.1 run
   rcases on_pool d ok (pid ▸ was.2.2.2.1) unsigned with
     ⟨x, done, same, rfl⟩ | ⟨x, done, same, rfl⟩ | ⟨fewer, silent⟩ | same
-  · rw [← same.chain] at was forCore ⊢
-    rw [← same.committed] at forCore ⊢
-    exact .inl (facts.deposits x done was (by rw [same.cpi, same.linked]; exact real) forCore)
-  · rw [← same.chain] at was forCore ⊢
-    rw [← same.committed] at forCore ⊢
-    exact .inl (facts.withdrawals x done was (by rw [same.cpi, same.linked]; exact real) forCore)
+  · rw [← same.chain] at was alive ⊢
+    rw [← same.committed] at alive ⊢
+    exact .inl (deposit_noLess facts x done was (by rw [same.cpi, same.linked]; exact real) alive.2.1 alive.2.2)
+  · rw [← same.chain] at was alive ⊢
+    rw [← same.committed] at alive ⊢
+    exact .inl (withdraw_noLess x done was (by rw [same.cpi, same.linked]; exact real) alive.2.1 alive.2.2)
   · exact .inr ⟨fewer, silent⟩
   · exact .inl (noLess_data was same)
 
 /-- In every step the value of a share does not fall, or no share is added and no instruction of Core in it is signed
     by the pool. For both kinds of pool. -/
-theorem either (facts : PoolFacts) {e : TxEntry} {runs : List CoreRun} (was : Pooled ins core c k)
+theorem either (facts : Arrivals) {e : TxEntry} {runs : List CoreRun} (was : Pooled ins core c k)
     (step : Step ins core c e runs c') :
     NoLess core c c' k ∨ (shares c' k ≤ shares c k ∧ ∀ r ∈ runs, k ∉ r.signers) := by
   have only : ins.isProgPda k := was.2.2.2.2.2.1.2.1
   cases step with
-  | insurance run path signed =>
-    refine (moves facts was run path).imp id fun ⟨fewer, silent⟩ => ⟨fewer, fun r m by_ => ?_⟩
+  | insurance run _ signed =>
+    refine (moves facts was run).imp id fun ⟨fewer, silent⟩ => ⟨fewer, fun r m by_ => ?_⟩
     obtain ⟨call, made, w, has⟩ := signed r m k by_ only
     exact silent call made w has
   | core run unsigned path once =>
@@ -237,7 +383,7 @@ theorem either (facts : PoolFacts) {e : TxEntry} {runs : List CoreRun} (was : Po
     refine .inr ⟨noMore was (.entry run (.nil _)) fun _ _ _ _ m => ?_, fun r m => nomatch m⟩
     cases List.mem_singleton.mp m
 
-theorem bufferFallsOnlyByLosses (facts : PoolFacts) : BufferFallsOnlyByLosses := by
+theorem bufferFallsOnlyByLosses (facts : Arrivals) : BufferFallsOnlyByLosses := by
   intro ins core k c c' e runs was kind step
   refine (either facts was step).imp id fun ⟨fewer, unsigned⟩ => ⟨fewer, ?_⟩
   obtain ⟨es, path⟩ := forUs step
@@ -252,7 +398,7 @@ theorem noLess_quiet (was : Pooled ins core c k) (path : HistoryPath (EntryStep 
   rw [behind_after rules]
   exact backing_quiet was.2.1 quiet
 
-theorem bufferNeverFallsOtherwise (facts : PoolFacts) : BufferNeverFallsOtherwise := by
+theorem bufferNeverFallsOtherwise (facts : Arrivals) : BufferNeverFallsOtherwise := by
   intro ins core k c c' es was kind path
   induction path with
   | nil => exact noLess_refl was.2.2.2.2.2.2
