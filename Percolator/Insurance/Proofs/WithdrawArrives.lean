@@ -1,4 +1,4 @@
-import LeanSVM.Verify.DslCalleeCompRouterInv
+import LeanSVM.Verify.MemBytes
 import Percolator.Core.Proofs.PotPayout
 import Percolator.Core.Proofs.Program
 import Percolator.Insurance.Proofs.WithdrawPromises
@@ -51,7 +51,7 @@ theorem askedIs {ix : ByteArray} {op : UInt8} {v : UInt64} (data : ix.data.toLis
   obtain rfl : ix = ⟨(op :: u64ToLeBytes v).toArray⟩ := by
     apply ByteArray.ext
     rw [← data, Array.toArray_toList]
-  refine ⟨LeanSVM.Verify.DslCalleeCompRouterInv.byteArrayReadU64_of_word fun k hk => ?_, Nat.succ_pos _, rfl⟩
+  refine ⟨LeanSVM.Verify.MemBytes.byteArrayReadU64_of_word fun k hk => ?_, Nat.succ_pos _, rfl⟩
   have cases : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by omega
   rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals rfl

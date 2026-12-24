@@ -3,7 +3,7 @@ import LeanSVM.Verify.CpiPolicyNested
 
 /-! A vault that owns itself pays out SPL tokens: the signed call succeeds after the program wrote other accounts, for
 every behaviour of the called programs that agrees with SPL Token on SPL Token's own instructions. The library has this
-for the token program alone (`splCall_run_fwd_v1_selfAuth`). -/
+for the token program alone (`tokenTransferCheckedSigned_selfAuth_fwd_core`). -/
 namespace Percolator.Core.Proofs.VaultPays
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.SplTokenSpecs LeanSVM.Verify.SplTransferAuto
 open LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.CpiInvokeAuto.CpiMarshalForward LeanSVM.Verify.DslSplForward

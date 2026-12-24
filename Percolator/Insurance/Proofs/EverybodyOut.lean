@@ -112,7 +112,7 @@ theorem word2 (op : UInt8) (a b : UInt64) :
     byteArrayReadU64 ⟨(op :: (u64ToLeBytes a ++ u64ToLeBytes b)).toArray⟩ 9 = b := by
   constructor
   all_goals
-    refine LeanSVM.Verify.DslCalleeCompRouterInv.byteArrayReadU64_of_word fun k hk => ?_
+    refine LeanSVM.Verify.MemBytes.byteArrayReadU64_of_word fun k hk => ?_
     have cases : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by omega
     rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals rfl

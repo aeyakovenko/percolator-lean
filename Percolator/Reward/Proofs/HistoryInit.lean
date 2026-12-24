@@ -1,4 +1,4 @@
-import LeanSVM.Verify.DslCalleeCompRouterInv
+import LeanSVM.Verify.MemBytes
 import Percolator.Reward.Proofs.HistoryInv
 
 /-!
@@ -12,7 +12,7 @@ namespace Percolator.Reward.Proofs.History
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.Reward Percolator.Reward.Audit.History
-open Percolator.Reward.Audit.InitReward LeanSVM.Verify.DslCalleeCompRouterInv
+open Percolator.Reward.Audit.InitReward
 
 /-- No account of the program looks like a DEX of Core, and every config of it is `Sound`. -/
 def Inv (pid : Pubkey) (c : Chain) : Prop :=
@@ -41,7 +41,7 @@ theorem readPubkey_middle (pre post : List UInt8) (p : Pubkey) :
       (∀ k (hk : k < 8), (pubkeyToBytes p)[j + k]'(by omega) = u64Byte v k) →
       byteArrayReadU64 ⟨(pre ++ pubkeyToBytes p ++ post).toArray⟩ (pre.length + j) = v := by
     intro j v hj bytes
-    refine DslCalleeCompRouterInv.byteArrayReadU64_of_word fun k hk => ?_
+    refine MemBytes.byteArrayReadU64_of_word fun k hk => ?_
     rw [Nat.add_assoc, read_middle _ _ _ _ (by omega)]
     exact bytes k hk
   have each : ∀ k < 8, k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := fun k hk => by omega
@@ -176,7 +176,7 @@ theorem record_rate (bump q t : UInt8) (core dex market quoteMint quoteVault tar
     · simp only [List.length_append, List.length_cons, List.length_nil, l32, l64, lpk]
   have each : ∀ b : ByteArray, (Reward.Rec.Reward.readBytes b).rate = byteArrayReadU64 b 312 := fun _ => rfl
   rw [each, around, ← long]
-  refine DslCalleeCompRouterInv.byteArrayReadU64_of_word fun k hk => ?_
+  refine MemBytes.byteArrayReadU64_of_word fun k hk => ?_
   rw [read_middle _ _ _ _ (show k < (u64ToLeBytes rate).length from hk)]
   have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by omega
   rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -204,7 +204,7 @@ theorem record_minRate (bump q t : UInt8) (core dex market quoteMint quoteVault 
     · simp only [List.length_append, List.length_cons, List.length_nil, l32, l64, lpk]
   have each : ∀ b : ByteArray, (Reward.Rec.Reward.readBytes b).minRate = byteArrayReadU64 b 360 := fun _ => rfl
   rw [each, around, ← long]
-  refine DslCalleeCompRouterInv.byteArrayReadU64_of_word fun k hk => ?_
+  refine MemBytes.byteArrayReadU64_of_word fun k hk => ?_
   rw [read_middle _ _ _ _ (show k < (u64ToLeBytes minRate).length from hk)]
   have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by omega
   rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -235,7 +235,7 @@ theorem record_zeros (bump q t : UInt8) (core dex market quoteMint quoteVault ta
     · simp only [List.length_append, List.length_cons, List.length_nil, l32, l64, lpk]
   have each : ∀ b : ByteArray, (Reward.Rec.Reward.readBytes b).activeQuote = byteArrayReadU64 b 328 := fun _ => rfl
   rw [each, around, ← long]
-  refine DslCalleeCompRouterInv.byteArrayReadU64_of_word fun k hk => ?_
+  refine MemBytes.byteArrayReadU64_of_word fun k hk => ?_
   rw [read_middle _ _ _ _ (show k < (u64ToLeBytes 0).length from hk)]
   have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by omega
   rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
