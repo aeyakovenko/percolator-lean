@@ -2,7 +2,7 @@ import LeanSVM.Verify.PromiseSyntax
 import Percolator.Governance.Audit.Propose
 
 /-!
-# Ops 5 and 10: FinalizeProposal and VetoProposal
+# Ops 5 and 9: FinalizeProposal and VetoProposal
 
 The votes decide, and anyone can send the instruction that writes the decision down. `passed` is 0 for an open
 proposal, 1 for one that passed, and 2 for one that passed and was vetoed afterwards. Data of both: only the op.

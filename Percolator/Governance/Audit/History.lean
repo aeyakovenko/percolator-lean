@@ -151,22 +151,21 @@ def AVetoHitsItsTarget : Prop := ∀ (dep : Deployment) (c : Chain) (k : Pubkey)
 def KindsAreKnown : Prop := ∀ (dep : Deployment) (c : Chain) (k : Pubkey), OnChain dep c →
   IsProposal c dep.progId k → IsKind (proposalAt c k).actionKind
 
+/-- `d` succeeded and voted on the proposal `p` at `k`: it was cast at that address, on the same realm and number. -/
+def VoteOn (d : Vote) (k : Pubkey) (p : GovProposal) : Prop :=
+  d.ok ∧ d.proposal.key = k ∧ d.proposal.before.realm = p.realm ∧ d.proposal.before.proposalId = p.proposalId
+
 /-- 12. **The tally is exactly the votes.** Take any history that starts where the program owns no account, and any
-proposal at its end. No votes cast on it in such a history add up to more than its tally, and there are votes cast on
-it that add up to exactly its tally. A vote counts the coins of its escrow. A vote is on this proposal if it was cast
-at its address, on the same realm and number. Nobody is in such a list twice (`NoDoubleVote`). There is no tally of
-"no" votes: the program only counts "yes". -/
+proposal at its end. No votes cast on it in such a history add up to more than its tally, and some add up to exactly its
+tally. A vote counts the coins of its escrow. Nobody is in such a list twice (`NoDoubleVote`). There is no tally of "no"
+votes: the program only counts "yes". -/
 def TallyIsTheVotes : Prop := ∀ (dep : Deployment) (c₀ c : Chain) (history : List TxEntry) (k : Pubkey),
   OnChain dep c₀ → (∀ a, (c₀.acctOrEmpty a).owner ≠ dep.progId) → HistoryPath (EntryStep dep) c₀ history c →
   IsProposal c dep.progId k →
   let p := proposalAt c k
-  (∀ ds : List Vote, InRow dep c₀ ds c →
-    (∀ d ∈ ds, d.ok ∧ d.proposal.key = k ∧ d.proposal.before.realm = p.realm ∧
-      d.proposal.before.proposalId = p.proposalId) →
+  (∀ ds : List Vote, InRow dep c₀ ds c → (∀ d ∈ ds, VoteOn d k p) →
     (ds.map fun d => d.escrow.before.amount.toNat).sum ≤ p.yesVotes.toNat) ∧
-  ∃ ds : List Vote, InRow dep c₀ ds c ∧
-    (∀ d ∈ ds, d.ok ∧ d.proposal.key = k ∧ d.proposal.before.realm = p.realm ∧
-      d.proposal.before.proposalId = p.proposalId) ∧
+  ∃ ds : List Vote, InRow dep c₀ ds c ∧ (∀ d ∈ ds, VoteOn d k p) ∧
     (ds.map fun d => d.escrow.before.amount.toNat).sum = p.yesVotes.toNat
 
 def HistoryPromises : Prop :=

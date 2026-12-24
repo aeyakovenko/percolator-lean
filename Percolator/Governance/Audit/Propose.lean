@@ -39,9 +39,8 @@ def Propose.WhoCan : Prop := ∀ d : Propose, d.ok ↔ d.Allowed
 /-- 2. The new proposal holds exactly what the instruction says, has no votes, and has not passed. It can be voted on
 for the whole voting period of its realm, counted from now: the period comes from the realm, not from the instruction.
 Its number is the next one of the realm, so no two proposals of a realm have the same number. The recorded supply is the
-number of coins that exist now. Burning coins during the vote does not lower the majority that `FinalizeProposal` asks
-for, and minting coins raises it: it takes the larger of the recorded supply and the supply at that time. Nothing else
-changes, in particular no other proposal and nothing else in the realm, and no other program is called. -/
+number of coins that exist now; `coins` in `Decide.lean` says what a majority is counted of. Nothing else changes, in
+particular no other proposal and nothing else in the realm, and no other program is called. -/
 def Propose.Effect : Prop := ∀ d : Propose, d.ok →
   d.proposal.after =
     { magic := GOV_PROP_MAGIC, passed := 0, realm := d.realm.key, proposalId := d.realm.before.nextProposalId

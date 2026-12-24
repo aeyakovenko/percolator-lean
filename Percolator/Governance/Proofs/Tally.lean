@@ -1537,36 +1537,9 @@ theorem tally_attained (dep : Deployment) (c₀ c : Chain) (history : List TxEnt
   simp_all only [ne_eq, HasVotes, not_false_eq_true, p]
 
 theorem tallyIsTheVotes : TallyIsTheVotes := by
-  intro dep
-  intro c₀
-  intro c
-  intro history
-  intro k
-  intro _
-  intro _
-  intro _
-  intro _
-  intro p
-  rename_i a a_1 a_2 a_3
-  have fwd :
-    have p := proposalAt c k;
-    ∃ (ds : List Vote),
-      InRow dep c₀ ds c ∧
-        (∀ (d : Vote),
-            d ∈ ds →
-              Attempt.ok d ∧
-                d.proposal.key = k ∧
-                  d.proposal.before.realm = p.realm ∧ d.proposal.before.proposalId = p.proposalId) ∧
-          List.sum (List.map (fun (d : Vote) => d.escrow.before.amount.toNat) ds) =
-            p.yesVotes.toNat :=
-    tally_attained dep c₀ c history k a a_1 a_2 a_3
-  simp_all only [ne_eq, and_true, p]
-  intro ds a_4 a_5
-  have fwd_1 :
-    List.sum (List.map (fun (d : Vote) => d.escrow.before.amount.toNat) ds) ≤
-      (proposalAt c k).yesVotes.toNat :=
-    tally_upper dep c₀ c k ds a a_4 a_3 a_5
-  simp_all only
+  intro dep c₀ c history k onChain blank path proposal
+  exact ⟨fun ds row votes => tally_upper dep c₀ c k ds onChain row proposal votes,
+    tally_attained dep c₀ c history k onChain blank path proposal⟩
 
 end Percolator.Governance.Proofs.Tally
 

@@ -3,7 +3,7 @@ import Percolator.Governance.Audit.Close
 import Percolator.Governance.Audit.OpenRealm
 
 /-!
-# Ops 4 and 8: CastVote and CloseVoteRecord
+# Ops 4 and 7: CastVote and CloseVoteRecord
 
 All coins in an escrow vote yes on a proposal, once. The record of the vote prevents a second one; when the vote is
 over, the voter closes it and gets its rent back. Data of both: only the op.
