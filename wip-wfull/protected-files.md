@@ -198,3 +198,12 @@ compile, three allowed axioms). Sentence 8 of `Withdraw.Promises` is being prove
 | Core/Proofs/LedgerC13 | yes, `wip-wrip/derive/OldHistory.lean` and `OldHistoryEver.lean` (branch wrip-takeover-run); small difference for #409: no totals on chain (team lead); closes with the full table |
 | Core/Proofs/LedgerC14 | yes, `wip-wrip/derive/OldHistory.lean` (branch wrip-takeover-run); closes with the full table |
 | Verify/PromiseCrossProgram6 | goes: not one of the 47, a hand-written model that says nothing about code (team lead) |
+
+## Op 23, differences from the old promises, with the user (2026-12-24)
+1. Old: at least one market is traded. New: a call whose quantities are all 0 can succeed; it trades nothing, the matcher is called once. Recommended: accept.
+2. Old: the matcher program's account is marked executable. New: not checked and not promised; Solana decides what can be called. Recommended: accept, one plain line on the page.
+Not decided yet. The switch waits for the answer.
+
+## Op 10, difference from the old promise, with the user (2026-12-24)
+3. Old: an accepted refresh is of a market that is not resolved. New: a refresh takes the whole portfolio, a resolved market in it is passed over unchanged. Recommended: accept. Condition: "the resolved market's record stays unchanged" is derived.
+Ops 13, 17 (account 0 is a DEX of this program): not a loss if derived over a history: the market that both name was created with a real DEX, which is never closed.
