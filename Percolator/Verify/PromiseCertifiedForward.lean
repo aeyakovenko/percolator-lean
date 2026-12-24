@@ -19,10 +19,10 @@ open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedCertifiedIndex
 def dispatchOf : CertifiedTarget → Ptr → SolanaM Unit
   | .core => Percolator.Core.program
   | .insuranceModule => InsuranceModule.dispatch
-  | .rewardModule => RewardModule.dispatch
+  | .rewardModule => Reward.Handlers.dispatch
   | .governanceModule => GovernanceModule.dispatch
   | .incentivesModule => IncentivesModule.dispatch
-  | .oracleAdapter => OracleAdapter.dispatch
+  | .oracleAdapter => Oracle.Adapter.dispatch
   | .ewmaOracle => EwmaOracle.dispatch
   | .matcher => PropAmm.entry
   | .limitMatcher => LimitBook.entry
