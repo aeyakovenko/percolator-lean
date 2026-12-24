@@ -54,17 +54,58 @@ tx_withdraw_mktCallerWritable: market_writable
 tx_insDeposit_refines_gen: DeriveDeposit.fair_price, DeriveDeposit.nothing_else_changes, DeriveDeposit.right_market
 insuranceModule_initPool_enforces_rent_floor_168: InitPoolCall.PayerPaysTheRent (the rent in force, not a fixed floor)
 
-The market-and-insurance laws of Core (`PromiseCoreMktInsLaw`), as `wip-wwords/TABLE.md` rows 14, 15, 18, 19 record
-them. Nothing new is proved here.
+Proof steps of the old code, taken from the mechanical list (not checked one by one):
 
-core_op_mktInsStepLaw: weaker: see table rows 14, 15 (keyless markets, the lending cap, status over histories)
-core_op_mktBufStepLaw: weaker: see table row 15
-core_dispatch_mktInsStepLaw: weaker: as core_op_mktInsStepLaw
-core_dispatch_mktBufStepLaw: weaker: as core_op_mktBufStepLaw
-CompiledInsStep.combined: open
-ins_lp_share_conservation_unconditional_core: open
-buf_lp_share_conservation_noBadDebt_core: open
-core_buf_trace_preserves: open
+Kit.withdrawPost: helper: used only by withdrawalKRun
+Kit.cappedPayout: helper: used only by withdrawWritable and 1 more
+Kit.withdrawLayoutAfterWrites: helper: used only by Kit.signedWithdrawal and 1 more
+Kit.signedWithdrawal: helper: used only by withdrawalKRun
+Kit.withdrawComputeEval_ok: helper: used only by Kit.withdrawKPeel
+Kit.withdrawKPeel: helper: used only by handleWithdrawK_minPayout_enforced and 2 more
+Kit.withdrawalRun: helper: used only by compiled_buffer_pool_withdraw_cpi_op25 and 6 more
+compiled_withdraw_consumes_pending: helper: used only by certified_insuranceModule_withdraw_sound and 1 more
+insPoolTrace_res_implies_f_zero: helper: used only by combinedInsTrace_refines_insPoolTrace
+core_mktInsStepLaw_refines_insPoolTrace: helper: used only by combinedInsStep_refines_insPoolTrace
+matching_of_pos_payout: helper: used only by grants_and_body_enabled and 2 more
+distinct10_of_prefix: helper: used only by delayed_settlement_of_ledger and 8 more
+withdraw_cpi_writeback: helper: used only by withdraw_cpi_validates
+InsExitStep.preserves_ledgerFunds: helper: used only by InsExitStep.toLedgerTrace and 2 more
+InsExitStep.slot_mono: helper: used only by cancel_request_withdraw_close_trace
+InsExitTrace.preserves_ledgerFunds: helper: used only by InsExitStep.toLedgerTrace and 2 more
+InsExitTrace.slot_mono: helper: used only by cancel_request_withdraw_close_trace
+clock_at: helper: used only by cancel_record and 2 more
+cancel_verified: helper: used only by cancel_checked and 2 more
+cancel_refines: helper: used only by cancel_checked and 2 more
+packet_of: helper: used only by ins_buf_cancel_exists and 1 more
+request_dispatch: helper: used only by request_record
+request_verified: helper: used only by request_checked and 2 more
+request_refines: helper: used only by delayed_exit_live and 4 more
+request_forward: helper: used only by ins_buf_request_withdraw_exists
+ins_buf_request_matures_after_delay: helper: used only by delayed_settlement_of_ledger
+ins_buf_cancel_and_rerequest_exists: helper: used only by cancel_request_withdraw_close_trace and 1 more
+close_at: helper: used only by close_outcome and 1 more
+close_verified: helper: used only by close_checked and 1 more
+close_same: helper: used only by close_checked and 2 more
+close_commits: helper: used only by close_rent_reclaimed and 1 more
+close_step_reaped: helper: used only by paid_withdraw_and_close_step and 1 more
+close_rent_reclaimed: helper: used only by paid_withdraw_and_close_step and 1 more
+close_step_ledger: helper: used only by InsExitStep.preserves_ledgerFunds and 1 more
+withdraw_route: helper: used only by handleWithdrawK_rejects_below_minPayout and 2 more
+withdraw_zero_verified: helper: used only by withdraw_zero_checked and 2 more
+tx_withdraw_timer_gate: helper: used only by tx_buffer_pool_withdraw_cpi_op25
+tx_buffer_pool_withdraw_cpi_op25: helper: used only by moduleBufStep_conserves
+law_of_insRel: helper: used only by law_kept and 3 more
+law_of_resolveRel: helper: used only by stepLaws_of_opRel
+law_kept: helper: used only by market_post
+law_deposit: helper: used only by market_post
+law_withdraw: helper: used only by market_post
+bufLaw_kept: helper: used only by market_post and 1 more
+bufLaw_deposit: helper: used only by market_post
+bufLaw_withdraw: helper: used only by market_post
+market_post: helper: used only by coreOpContract and 1 more
+core_op_mktStepLaws: helper: used only by core_dispatch_mktStepLaws and 2 more
+core_dispatch_mktStepLaws: helper: used only by core_dispatch_mktBufStepLaw and 1 more
+core_dispatch_buf_drop_only_authed_or_badDebt: helper: used only by core_buf_trace_preserves
 -/
 set_option autoImplicit false
 
@@ -79,15 +120,15 @@ theorem market_writable (new : Withdraw.Promises) {kind : PoolKind} (d : Withdra
   obtain ⟨⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, writes, _⟩, _⟩ := (new.1.2 d).1 ok
   exact writes.2.2.1
 
-/-- A market that was closed: the owner forfeits, and closing the receipt then works. -/
+/-- A market that was closed: the owner forfeits, and closing the receipt then works and pays its lamports back. -/
 theorem forfeit_then_close (forfeits : Forfeit.Promises) (closes : CloseReceipt.Promises) (f : Forfeit)
     (e : CloseReceipt) (formed : f.WellFormed) (gone : f.c.accts f.mkt.key = none)
     (some : 0 < f.receipt.before.shares) (held : f.receipt.before.shares ≤ f.pool.before.totalShares)
-    (after : e.receipt.before = f.receipt.after)
-    (shut : e.metas.length = 2 ∧ e.Distinct ∧ e.receipt.writable ∧ e.owner.writable ∧
-      IsRecord e.receipt.old e.pid Rec.Receipt.size Rec.Receipt.marker ∧
-      e.receipt.before.owner = e.owner.key ∧ e.owner.signed ∧
-      e.owner.old.lamports.toNat + e.receipt.old.lamports.toNat < 2 ^ 64) : f.ok ∧ e.ok := by
+    (left_ : e.receipt.old = f.receipt.new) (program : e.pid = f.pid) (same_ : e.owner.key = f.owner.key)
+    (shut : e.metas.length = 2 ∧ e.Distinct ∧ e.receipt.writable ∧ e.owner.writable ∧ e.owner.signed ∧
+      e.owner.old.lamports.toNat + e.receipt.old.lamports.toNat < 2 ^ 64) :
+    f.ok ∧ e.ok ∧ e.receipt.Closed ∧
+      e.owner.committed = { e.owner.old with lamports := e.owner.old.lamports + e.receipt.old.lamports } := by
   have nothing : f.worth = 0 := by
     have size : f.mkt.old.data.size = 0 := by
       have empty : f.mkt.old = f.c.acctOrEmpty f.mkt.key := rfl
@@ -100,11 +141,19 @@ theorem forfeit_then_close (forfeits : Forfeit.Promises) (closes : CloseReceipt.
     have long := there.2.1
     rw [size] at long
     exact absurd long (by decide)
-  obtain ⟨may, emptied, _⟩ := forfeits
+  obtain ⟨may, emptied, _, unchanged, _⟩ := forfeits
   have first : f.ok := (may.2 f).mpr ⟨formed, some, held, nothing⟩
-  obtain ⟨two, apart, writes, pays, record, owns, signs, fits⟩ := shut
-  refine ⟨first, (closes.1.2 e).mpr ⟨two, apart, writes, pays, record, owns, signs, ?_, fits⟩⟩
-  rw [after, emptied f first]
+  obtain ⟨_, _, _, _, record, _⟩ := unchanged f first
+  have read : e.receipt.before = f.receipt.after :=
+    congrArg Rec.Receipt.readBytes (congrArg ChainAcct.data left_)
+  have now := emptied f first
+  obtain ⟨two, apart, writes, pays, signs, fits⟩ := shut
+  have owns : e.receipt.before.owner = e.owner.key := by
+    rw [read, now, same_]
+    exact formed.2.2.2.2.2.2.2.1
+  have second : e.ok := (closes.1.2 e).mpr ⟨two, apart, writes, pays, by rw [left_, program]; exact record, owns, signs,
+    by rw [read, now], fits⟩
+  exact ⟨first, second, (closes.2.1 e second).1, (closes.2.1 e second).2.1⟩
 
 /-- An instruction that only changes data of accounts that are not Core's, and lamports, keeps what the vault
     covers. Every account is one of the two kinds: unchanged, or in neither chain owned by Core. -/
