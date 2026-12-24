@@ -8,11 +8,11 @@ use crate::world::{elf, number, size, World, PRICE, U};
 // Bytes of a pool and of a receipt, and where their numbers are (`Percolator/Insurance/Impl/Records.lean`).
 const POOL_SIZE: usize = 168;
 const POOL_SHARES: usize = 16;
-const RECEIPT_SIZE: usize = 136;
+const RECEIPT_SIZE: usize = 128;
 const SHARES: usize = 8;
 const PENDING: usize = 88;
 const UNLOCK: usize = 96;
-const EXIT_CAP: usize = 120;
+const EXIT_CAP: usize = 112;
 
 const WAIT: u64 = 1_000;
 const MIN_PAYOUT_NOT_MET: &str = "Custom(515)";
