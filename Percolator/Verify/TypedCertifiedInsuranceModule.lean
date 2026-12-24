@@ -1,5 +1,8 @@
 import LeanSVM.Verify.CheckedDispatch
 import Percolator.InsuranceModule
+import Percolator.Insurance.Proofs.ClosePromises
+import Percolator.Insurance.Proofs.CancelPromises
+import Percolator.Insurance.Proofs.ExitExamples
 import Percolator.Insurance.Proofs.WithdrawRealCore
 
 /- Checked InsuranceModule handlers. Commit lifting is shared in PromiseCertifiedForward. -/
@@ -31,6 +34,39 @@ theorem certified_insuranceModule_withdraw_sound
       Percolator.Insurance.Audit.Withdraw.Promises :=
   (checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry)).elim fun a ⟨z, hW⟩ =>
     ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Insurance.Proofs.WithdrawRealCore.promises⟩
+
+/-- The same for `Request.Promises`. -/
+theorem certified_insuranceModule_request_sound
+    (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x s)
+    (hEntry : InsuranceModule.entrypoint x.ptr s = (0, post)) :
+    ∃ (a : LoadedArtifact) (z : Output),
+      CheckedElfWitness art x 0 post a z ∧
+      (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → (machineSvmState z).mem y = post.mem y) ∧
+      Percolator.Insurance.Audit.Request.Promises :=
+  (checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry)).elim fun a ⟨z, hW⟩ =>
+    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Insurance.Proofs.ExitExamples.request_promises⟩
+
+/-- The same for `Cancel.Promises`. -/
+theorem certified_insuranceModule_cancel_sound
+    (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x s)
+    (hEntry : InsuranceModule.entrypoint x.ptr s = (0, post)) :
+    ∃ (a : LoadedArtifact) (z : Output),
+      CheckedElfWitness art x 0 post a z ∧
+      (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → (machineSvmState z).mem y = post.mem y) ∧
+      Percolator.Insurance.Audit.Cancel.Promises :=
+  (checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry)).elim fun a ⟨z, hW⟩ =>
+    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Insurance.Proofs.CancelPromises.cancel_promises⟩
+
+/-- The same for `CloseReceipt.Promises`. -/
+theorem certified_insuranceModule_closeReceipt_sound
+    (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x s)
+    (hEntry : InsuranceModule.entrypoint x.ptr s = (0, post)) :
+    ∃ (a : LoadedArtifact) (z : Output),
+      CheckedElfWitness art x 0 post a z ∧
+      (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → (machineSvmState z).mem y = post.mem y) ∧
+      Percolator.Insurance.Audit.CloseReceipt.Promises :=
+  (checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry)).elim fun a ⟨z, hW⟩ =>
+    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Insurance.Proofs.ClosePromises.close_promises⟩
 
 end Percolator.Verify.TypedCertifiedInsuranceModule
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedInsuranceModule."
