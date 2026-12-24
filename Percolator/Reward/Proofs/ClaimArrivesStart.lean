@@ -84,6 +84,24 @@ theorem premisesHold : ∃ d : Call, d.ok ∧ d.claim ≠ 0 ∧ CoreIsDeployed d
   ⟨attempt, Percolator.Reward.Proofs.StartEpoch.works attempt allowed grants accepts,
     by rw [claims]; decide, deployed⟩
 
+/-- The premises of `SucceedsWithTheRealCore` hold together on this call, with something to claim. -/
+theorem realCorePremisesHold : ∃ d : Call, d.Allowed ∧ d.Grants ∧ d.claim ≠ 0 ∧ d.CoreWouldTake ∧ d.CoreAnswers := by
+  have some_ : attempt.claim ≠ 0 := by
+    rw [claims]
+    decide
+  refine ⟨attempt, allowed, grants, some_, ?_, fun c₁ others _ _ => accepts some_ c₁ others⟩
+  have ready : Percolator.Core.Audit.Payment.VaultReady attempt.core.key attempt.dex.key
+      (Percolator.Rec.Dex.readBytes attempt.dex.old.data).vaultBump
+      (Percolator.Rec.Dex.readBytes attempt.dex.old.data).decimals attempt.dexVault.old attempt.quoteMint.old
+      attempt.quoteVault.old attempt.dexVault.key attempt.quoteMint.key attempt.claim := by
+    refine ⟨?_, show ed25519IsOffCurve abiVaultKey = true by decide +kernel, by decide +kernel⟩
+    constructor
+    all_goals decide +kernel
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ready, ?_, ?_⟩
+  · unfold IsRecord
+    decide +kernel
+  all_goals decide +kernel
+
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.ClaimArrivesWitness."
 
 end Percolator.Reward.Proofs.ClaimArrivesWitness

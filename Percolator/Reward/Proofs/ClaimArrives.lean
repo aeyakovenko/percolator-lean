@@ -17,7 +17,7 @@ open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.StartEpoch
 
-private theorem asked {ix : ByteArray} {v : UInt64} (data : ix.data.toList = IxOp.claimReward :: u64ToLeBytes v) :
+theorem claimAsked {ix : ByteArray} {v : UInt64} (data : ix.data.toList = IxOp.claimReward :: u64ToLeBytes v) :
     byteArrayReadU64 ix 1 = v ∧ 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.claimReward := by
   obtain rfl : ix = ⟨(IxOp.claimReward :: u64ToLeBytes v).toArray⟩ := by
     apply ByteArray.ext
@@ -38,7 +38,7 @@ private theorem corePays {core dex market authority mint vault dest token : Pubk
     Percolator.Core.Audit.OnlyBalance (c.acctOrEmpty dest) (c'.acctOrEmpty dest) ∧
     (c'.acctOrEmpty dest).splAmount.toNat = (c.acctOrEmpty dest).splAmount.toNat + amount.toNat := by
   obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, data, -, bounds, run, rfl⟩ := ran
-  obtain ⟨askedIs, long, byte⟩ := asked data
+  obtain ⟨askedIs, long, byte⟩ := claimAsked data
   let d : Percolator.Core.Audit.ClaimReward.Call :=
     ⟨c, core, signers, ix, metasOf [(dex, true, false), (market, true, false), (authority, false, true),
         (mint, false, false), (vault, true, false), (dest, true, false), (token, false, false)],

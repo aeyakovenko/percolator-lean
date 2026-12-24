@@ -122,6 +122,7 @@ import Percolator.Reward.Proofs.StartEpochPromises
 import Percolator.Reward.Proofs.StartEpochWitness
 import Percolator.Reward.Proofs.StartEpochAllowed
 import Percolator.Reward.Proofs.StartEpochWorks
+import Percolator.Reward.Proofs.StartEpochRealCore
 import Percolator.Reward.Proofs.ClaimArrives
 import Percolator.Reward.Proofs.ClaimArrivesStart
 import Percolator.Reward.Proofs.ClaimArrivesWitness

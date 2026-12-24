@@ -91,7 +91,8 @@ def Call.Grants (d : Call) : Prop := d.claim ≠ 0 →
   d.quoteVault.old.executable = false
 
 /-- The core program accepts the claim, whatever the config and the epoch hold by then. This is a sentence about Core,
-    about its Op 21 `ClaimReward` with this reward's authority as receiver: it is assumed here, not proved. -/
+    about its Op 21 `ClaimReward` with this reward's authority as receiver: it is assumed here, not proved. With the
+    real Core it need not be (`ClaimArrives.lean`, sentence 9). -/
 def Call.CoreAccepts (d : Call) : Prop := d.claim ≠ 0 → ∀ c₁ : Chain,
   (∀ k, k ≠ d.config.key → k ≠ d.epoch.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k) →
   Accepts d.cpi d.core.key (IxOp.claimReward :: u64ToLeBytes d.claim)
