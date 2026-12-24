@@ -50,7 +50,8 @@ What Op 23 can cost a user of the PropAMM: `Matchers/Audit/PropAmmWithCore`.
 NOT OURS: whether settings, fees and capital are enough for a real asset, including a price that runs away faster than
 `maxMoveBps` lets the market follow.
 LEAVING: a market's settings never change. Its insurance and buffer keys may take out what is not lent, at any time.
-A trader reduces at the mark at any time if somebody takes the other side, or claims after the wind-down.
+A trader reduces at the mark at any time if somebody takes the other side, or claims after the wind-down, or,
+when every market is over, with everything at once (`Exit.EverybodyLeavesTheDex`).
 
 WHAT IS LEFT, and is not a bug:
 * Cross margin covers FREE money only. A loss larger than my free money, that position's own lock and its own unpaid

@@ -1,7 +1,7 @@
 import Percolator.Core.Proofs.ExitRelease
 import Percolator.Core.Proofs.EverybodyOut
 
-/-! # A whole DEX closes: the sentence, and every market winds down
+/-! # A whole DEX closes: every market winds down
 
 Step 1 of `EverybodyOutDex.lean` (percolator-lean#442). -/
 set_option autoImplicit false
@@ -13,41 +13,6 @@ open Percolator.Core.Audit.Never (vaultOf)
 open Percolator.Core.Proofs.Exit (writable)
 open Percolator.Core.Audit.Exact
 open ConstructiveChainAuto
-
-/-- `markets` are over: each is dead, or resolved already. -/
-def AllOver (dep : Deployment) (c : Chain) (dex : Pubkey) (markets : List Pubkey) : Prop :=
-  markets.Nodup ∧ ∀ m ∈ markets, DeadMarket dep c dex m ∨
-    (MarketOf c dep.progId dex m ∧ (marketAt c m).status = STATUS_RESOLVED)
-
-/-- `holders` are portfolios of the DEX, among them everybody with a position, and all their positions are in
-`markets`. -/
-def AllHolders (c : Chain) (pid dex : Pubkey) (markets holders : List Pubkey) : Prop :=
-  holders.Nodup ∧ (∀ p ∈ holders, PortfolioOf c pid dex p) ∧
-  (∀ p, PortfolioOf c pid dex p → positions c p ≠ [] → p ∈ holders) ∧
-  ∀ p ∈ holders, ∀ l ∈ positions c p, l.market ∈ markets
-
-/-- What `p` is paid for the gains in these markets, each at the ratio that its market has in `c'`. -/
-def gainsPaid (c c' : Chain) (markets : List Pubkey) (p : Pubkey) : Nat :=
-  (markets.map fun m => gainNow c m p * (marketAt c' m).resolvedNum.toNat / (marketAt c' m).resolvedDen.toNat).sum
-
-def EverybodyLeavesTheDex : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey) (markets holders : List Pubkey)
-    (into : Pubkey → Pubkey),
-  Reached Percolator.Core.program dep c → DexOf c dep.progId dex → OnlyItSigns dep (vaultOf c dex) →
-  tokens c (vaultOf c dex) < most → TokenInOrder c dex →
-  AllOver dep c dex markets → AllHolders c dep.progId dex markets holders →
-  (∀ p ∈ holders, CanReceive c dex p (into p) ∧
-    tokens c (into p) + tokens c (vaultOf c dex) < 2 ^ 64) →
-  let leavers := holders.map fun p => (p, into p)
-  ∃ calls c₁ c', calls ≤ 2 * markets.length + 18 * holders.length ∧ Unsigned dep.progId c calls c₁ ∧
-    (∀ m ∈ markets, Released c₁ dep.progId dex m) ∧
-    ((∀ m ∈ markets, NoGainCut c m holders) →
-      (∀ m ∈ markets, (marketAt c m).status ≠ STATUS_RESOLVED →
-        (marketAt c₁ m).resolvedDen.toNat = owedThen c m holders ∧
-        min (marketAt c m).realizedPool.toNat (owedThen c m holders) ≤ (marketAt c₁ m).resolvedNum.toNat) ∧
-      ∀ p ∈ holders, Headline.money c p + gainsPaid c c₁ markets p ≤ Headline.money c₁ p + lossNow c p) ∧
-    Leave dep.progId dex c₁ (asking c₁ leavers) c' ∧ c'.slot = c.slot ∧
-    ∀ p ∈ holders, positions c' p = [] ∧ Headline.money c' p = 0 ∧ free c₁ p = Headline.money c₁ p ∧
-      tokens c' (into p) = tokens c (into p) + paidTo c₁ leavers (into p)
 
 /-! ### What the calls keep -/
 
