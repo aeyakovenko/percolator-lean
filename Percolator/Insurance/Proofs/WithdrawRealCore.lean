@@ -217,9 +217,7 @@ theorem instruction (formed : d.WellFormed) (b : PoolData d)
     have committed : k.committed = commitIx k.c k.metas k.sg post := by
       unfold Attempt.committed
       rw [run]
-    have entry : Percolator.Core.program ACC_MEM_LO k.start = .ok () post :=
-      (Percolator.Core.routes (WithdrawArrives.listed (potOf kind)) _ _ _ _ _ k.start k.fits rfl k.opcode.1
-        k.opcode.2).trans run
+    have entry : Percolator.Core.program ACC_MEM_LO k.start = .ok () post := run
     rw [committed, onChain, isAsked]
     refine ⟨k.cpi, k.linked, k.returns, k.sg, k.ix, post, isCore ▸ k.policy, k.unlinked, data, fun key => ?_, ?_,
       ?_, ?_⟩

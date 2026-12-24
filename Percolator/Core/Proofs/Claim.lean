@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.Words
 import Percolator.Core.Proofs.Resolve
+import Percolator.Core.Proofs.Program
 
 /-!
 # Percolator.Core.Proofs.Claim
@@ -19,9 +20,9 @@ theorem claimEntry_eq : claimEntry =
   funext fun input => congrFun (congrArg (fun entry => exactly 2 entry Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
-theorem routes_claim : Attempt.Routes claimEntry IxOp.claimResolved
+theorem routes_claim : Attempt.Routes Percolator.Core.program IxOp.claimResolved
     (exactly Impl.Claim.Claim.count (Handler.entry claim LeanSVM.getClockSlot 1) Err.invalidArgument) :=
-  fun _ _ _ _ _ st _ _ _ _ => congrFun (congrFun claimEntry_eq ACC_MEM_LO) st
+  claimEntry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows])
 
 /-- What Op 17 reads for the place `j`. -/
 def claimSeen (x : Query.Inputs (Fin Claim.count)) (j : UInt8) : Claim.Seen :=

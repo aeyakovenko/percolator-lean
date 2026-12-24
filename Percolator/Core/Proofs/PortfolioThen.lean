@@ -1,7 +1,7 @@
 import Percolator.Core.Proofs.PortfolioMoney
 import Percolator.Core.Proofs.PortfolioKeeps
 
-/-! # Refresh and mode 0: each position afterwards (sentences 4, 5, 10, 12, 13) -/
+/-! # Refresh and Op 12: each position afterwards (sentences 4, 5, 10, 12, 13) -/
 namespace Percolator.Core.Proofs.PortfolioThen
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.PortfolioText

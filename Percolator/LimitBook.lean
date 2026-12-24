@@ -225,7 +225,7 @@ DEX, this portfolio as the maker's and this book. -/
   Query.check (← Query.same (.field 2 (start + 2 + n * 33)) (Head.q.percolatorProg 0))
     LErr.wrongCaller
   let length := (← queryU16 2 (start + 34 + n * 33)).toUInt64
-  Query.check (20 <= length) LErr.wrongCaller
+  Query.check (1 <= length) LErr.wrongCaller
   Query.check ((← Query.byte 2 (start + 36 + n * 33)) == Percolator.IxOp.tradeWithMatcher)
     LErr.wrongCaller
 

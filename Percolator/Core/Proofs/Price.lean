@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.Cranks
+import Percolator.Core.Proofs.Program
 
 /-! # Proofs of `Percolator.Core.Audit.Cranks`: Op 4 -/
 set_option autoImplicit false
@@ -615,9 +616,9 @@ theorem priceEntry_eq : priceEntry =
   funext fun input => congrFun (congrArg (fun entry => exactly 2 entry Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
-theorem routes_price : Attempt.Routes priceEntry IxOp.updateOracle
+theorem routes_price : Attempt.Routes Percolator.Core.program IxOp.updateOracle
     (exactly Impl.NewPrice.Oracle.count (Handler.entry newPrice LeanSVM.getClockSlot 1) Err.invalidArgument) :=
-  fun _ _ _ _ _ st _ _ _ _ => congrFun (congrFun priceEntry_eq ACC_MEM_LO) st
+  priceEntry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows])
 
 theorem price_safe (now : UInt64) : (newPrice now).toUpdateN.Safe := by
   refine (newPrice now).toVerifiedHandlerN.safe

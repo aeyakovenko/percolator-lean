@@ -28,7 +28,7 @@ def markets : List (List ChainAcct) := [[market 10_000 2_000], [], [market 0 0],
 
 /-- A receipt with 1,000 of the pool's 2,000 shares, at slot 50. -/
 def held (kind : UInt8) (i : Fin 4) : Chain := mkInsChain 50
-  ([withKind (mkInsPoolAcct 2_000 100 insMktId) kind, mkInsReceiptAcct insOwnerKey 1_000 0 0 0 0 10,
+  ([withKind (mkInsPoolAcct 2_000 100 insMktId) kind, mkInsReceiptAcct insOwnerKey 1_000 0 0 0 10,
     mkSysAcct insOwnerKey 500_000] ++ markets[i])
 
 def metas : List TxAccMeta := [⟨insPoolKey, true⟩, ⟨insReceiptKey, true⟩, ⟨insOwnerKey, false⟩, ⟨insMktKey, false⟩]

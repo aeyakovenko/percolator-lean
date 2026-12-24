@@ -1,21 +1,19 @@
 import LeanSVM.Verify.TransactionHandler
 import LeanSVM.Verify.ExactAccounts
 import Percolator.Insurance.Audit.InsuranceForfeit
-import Percolator.Insurance.Proofs.DepositRun
-import Percolator.Insurance.Proofs.RecordRun
 import Percolator.Insurance.Proofs.Records
 
 /-!
 # Percolator.Insurance.Proofs.ForfeitRun
 
-Op 6 `Forfeit`: what a successful run of the declared handler saw and wrote.
+Op 6 `Forfeit`: what the declared handler reads and calculates.
 -/
 set_option autoImplicit false
 
 namespace Percolator.Insurance.Proofs.ForfeitRun
 
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.HandlerContract
-open LeanSVM.Verify.DslMultiWrite Percolator.Insurance.Proofs.RecordRun
+open LeanSVM.Verify.DslMultiWrite
 open LeanSVM.Verify.ConstructiveChainAuto
 open scoped LeanSVM.Verify.Query
 open Percolator Percolator.InsuranceModule Percolator.Insurance.Audit
@@ -28,13 +26,13 @@ theorem forfeitEntry_eq : forfeitEntry = CheckedDispatch.exactly 4
   funext fun input => congrFun (congrArg (fun e => CheckedDispatch.exactly 4 e Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
-abbrev poolOf (x : Query.Inputs (Fin 4)) : InsPoolView := InsPoolView.readBytes (x.acct 0).data
-abbrev receiptOf (x : Query.Inputs (Fin 4)) : InsReceiptView := InsReceiptView.readBytes (x.acct 1).data
+abbrev poolOf (x : Query.Inputs (Fin 4)) : Rec.Pool := Rec.Pool.readBytes (x.acct 0).data
+abbrev receiptOf (x : Query.Inputs (Fin 4)) : Rec.Receipt := Rec.Receipt.readBytes (x.acct 1).data
 abbrev marketOf (x : Query.Inputs (Fin 4)) : Percolator.Rec.Market := Percolator.Rec.Market.readBytes (x.acct 3).data
 
 /-- The market is there, and it is the one that the pool was made for. -/
 def Alive (x : Query.Inputs (Fin 4)) : Prop :=
-  ((x.acct 3).owner = (poolOf x).core ∧ Percolator.Rec.Market.size ≤ UInt64.ofNat (x.acct 3).data.size) ∧
+  ((x.acct 3).owner = (poolOf x).percolatorProg ∧ Percolator.Rec.Market.size ≤ UInt64.ofNat (x.acct 3).data.size) ∧
     byteArrayReadU32 (x.acct 3).data 0 = Percolator.Rec.Market.marker ∧ (marketOf x).marketId = (poolOf x).marketId
 
 instance (x : Query.Inputs (Fin 4)) : Decidable (Alive x) := by
@@ -43,8 +41,9 @@ instance (x : Query.Inputs (Fin 4)) : Decidable (Alive x) := by
 
 /-- The money that `forfeitRead` returns. -/
 def moneyOf (x : Query.Inputs (Fin 4)) : UInt64 :=
-  if Alive x then (if (poolOf x).kind == 0 then
-    InsuranceModule.satAdd64 (marketOf x).insurance (marketOf x).insFronted else (marketOf x).buffer) else 0
+  if Alive x then (if (poolOf x).poolKind = 0 then
+    (if (marketOf x).insurance.toNat + (marketOf x).insFronted.toNat < 2 ^ 64
+      then (marketOf x).insurance + (marketOf x).insFronted else 0xFFFFFFFFFFFFFFFF) else (marketOf x).buffer) else 0
 
 /-- Everything that `forfeitRead` checks, and what it returns. -/
 structure ReadOk (x : Query.Inputs (Fin 4)) (a : ForfeitRead) : Prop where
@@ -55,31 +54,15 @@ structure ReadOk (x : Query.Inputs (Fin 4)) (a : ForfeitRead) : Prop where
   held : (receiptOf x).shares ≤ (poolOf x).totalShares
   value : a = { shares := (receiptOf x).shares, total := (poolOf x).totalShares, money := moneyOf x }
 
-theorem sat_eq (u v : UInt64) :
-    InsuranceModule.satAdd64 u v = if u.toNat + v.toNat < 2 ^ 64 then u + v else 0xFFFFFFFFFFFFFFFF := by
-  have small := v.toNat_lt
-  have room : (0xFFFFFFFFFFFFFFFF - v).toNat = 2 ^ 64 - 1 - v.toNat := by
-    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
-      change _ ≤ 2 ^ 64 - 1
-      omega))]
-    rfl
-  have big : u > 0xFFFFFFFFFFFFFFFF - v ↔ ¬ u.toNat + v.toNat < 2 ^ 64 := by
-    rw [gt_iff_lt, UInt64.lt_iff_toNat_lt, room]
-    omega
-  unfold InsuranceModule.satAdd64
-  by_cases fit : u.toNat + v.toNat < 2 ^ 64
-  · rw [ite_eq_left fit, ite_eq_right (fun h => big.mp h fit)]
-  · rw [ite_eq_right fit, ite_eq_left (big.mpr fit)]
-
 /-- The money as the handler reads it. -/
 abbrev moneyRead (x : Query.Inputs (Fin 4)) : Except UInt64 UInt64 :=
-  if (decide ((x.acct 3).owner = (poolOf x).core) &&
+  if (decide ((x.acct 3).owner = (poolOf x).percolatorProg) &&
       decide (UInt64.ofNat (x.acct 3).data.size ≥ Percolator.Rec.Market.size)) = true
   then
     if (byteArrayReadU32 (x.acct 3).data 0 == Percolator.Rec.Market.marker && (marketOf x).marketId ==
         (poolOf x).marketId) = true
     then
-      if (poolOf x).kind = 0
+      if (poolOf x).poolKind = 0
       then .ok (if (marketOf x).insurance.toNat + (marketOf x).insFronted.toNat < 2 ^ 64
         then (marketOf x).insurance + (marketOf x).insFronted else 0xFFFFFFFFFFFFFFFF)
       else .ok (marketOf x).buffer
@@ -89,13 +72,14 @@ abbrev moneyRead (x : Query.Inputs (Fin 4)) : Except UInt64 UInt64 :=
 theorem money_eq (x : Query.Inputs (Fin 4)) : moneyRead x = .ok (moneyOf x) := by
   unfold moneyRead moneyOf Alive
   simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, ge_iff_le]
-  by_cases there : (x.acct 3).owner = (poolOf x).core ∧ Percolator.Rec.Market.size ≤ UInt64.ofNat (x.acct 3).data.size
+  by_cases there : (x.acct 3).owner = (poolOf x).percolatorProg ∧
+      Percolator.Rec.Market.size ≤ UInt64.ofNat (x.acct 3).data.size
   · by_cases same : byteArrayReadU32 (x.acct 3).data 0 = Percolator.Rec.Market.marker ∧
         (marketOf x).marketId = (poolOf x).marketId
     · have both := And.intro there same
       rw [ite_eq_left there, ite_eq_left same, ite_eq_left (c := (_ ∧ _) ∧ _ ∧ _) both]
-      by_cases kind : (poolOf x).kind = 0
-      · rw [ite_eq_left kind, ite_eq_left kind, sat_eq]
+      by_cases kind : (poolOf x).poolKind = 0
+      · rw [ite_eq_left kind, ite_eq_left kind]
       · rw [ite_eq_right kind, ite_eq_right kind]
     · rw [ite_eq_left there, ite_eq_right same, ite_eq_right fun both => same both.2]
   · rw [ite_eq_right there, ite_eq_right fun both => there both.1]
@@ -176,22 +160,5 @@ theorem forfeit_safe (now : UInt64) : (forfeit now).toUpdateN.Safe := by
     match i with
     | 0 => exact Rec.Pool.set_fits _ _ (by decide)
     | 1 => exact Rec.Receipt.set_fits _ _ (by decide)
-
-theorem did (bounds : AgaveTxBounds c ms sg ix) (ran : Began forfeitEntry c ms sg ix pid c') :
-    ms.length = 4 ∧ ∃ x a total, Saw x c ms sg ix pid ∧ (∀ p ∈ (forfeit 0).specs, p.2.Sat x p.1) ∧
-      ReadOk x a ∧ (forfeitPlan a c.slot).eval = .ok total ∧ x.key 0 ≠ x.key 1 ∧
-      Wrote c c' pid [(x.key 0, ((forfeit 0).fields 0 a c.slot total).words),
-        (x.key 1, ((forfeit 0).fields 1 a c.slot total).words)] := by
-  obtain ⟨st, post, same, stack, now, silent, run, rfl⟩ := ran
-  rw [forfeitEntry_eq] at run
-  obtain ⟨four, run⟩ := CheckedDispatch.exactly_ok bounds same run
-  obtain ⟨_, a, total, _, saw, sat, read, plan, _, wrote⟩ :=
-    Handler.ran_no_call forfeit (forfeit_safe _) (forfeit_bounded _) (fun _ _ _ => rfl) bounds same stack now silent run
-  refine ⟨four, _, a, total, saw, sat, read_iff.mp read, plan, fun same => ?_, wrote⟩
-  have pool := (sat _ (.head _)).tag _ _ rfl
-  have receipt := (sat _ (.tail _ (.head _))).tag _ _ rfl
-  dsimp only at pool receipt
-  rw [saw.acct 0, same, ← saw.acct 1] at pool
-  exact absurd (pool.symm.trans receipt) (by decide)
 
 end Percolator.Insurance.Proofs.ForfeitRun

@@ -54,13 +54,13 @@ def openView (d : OpenCheckpoint) : OpenChkView := ⟨d.cfg.key, d.target.key, d
 
 /-- The check of the receipt account only asks for its length. -/
 theorem receipt_sat_iff {ι : Type} (x : Query.Inputs ι) (i : ι) (small : (x.acct i).data.size < 2 ^ 64) :
-    AccountSpec.Sat x i { minSize := 136 } ↔ 136 ≤ (x.acct i).data.size := by
-  have least : 136 ≤ UInt64.ofNat (x.acct i).data.size ↔ 136 ≤ (x.acct i).data.size := by
+    AccountSpec.Sat x i { minSize := 128 } ↔ 128 ≤ (x.acct i).data.size := by
+  have least : 128 ≤ UInt64.ofNat (x.acct i).data.size ↔ 128 ≤ (x.acct i).data.size := by
     rw [UInt64.le_iff_toNat_le, UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
     exact Iff.rfl
   constructor
   · intro sat
-    exact least.mp (sat.minSize (show (136 : UInt64) > 0 by decide))
+    exact least.mp (sat.minSize (show (128 : UInt64) > 0 by decide))
   · intro long
     exact {
       writable := nofun
@@ -80,7 +80,7 @@ theorem receipt_small (d : OpenCheckpoint) : d.receipt.old.data.size < 2 ^ 64 :=
 theorem open_specs_iff (d : OpenCheckpoint) : (∀ p ∈ (openCheckpoint d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
     IsRecord d.cfg.old d.pid IncentiveConfig.size IncentiveConfig.marker ∧
     IsRecord d.target.old d.pid IncentiveTarget.size IncentiveTarget.marker ∧ d.chk.writable ∧
-    136 ≤ d.receipt.old.data.size ∧ (d.owner.writable ∧ d.owner.signed) := by
+    128 ≤ d.receipt.old.data.size ∧ (d.owner.writable ∧ d.owner.signed) := by
   have long := receipt_sat_iff d.inputs OpenChkAcc.receipt (receipt_small d)
   spec_facts [openCheckpoint, IncentiveConfig.account, IncentiveConfig.accountOf, IncentiveTarget.account,
     IncentiveTarget.accountOf]
@@ -98,9 +98,9 @@ theorem open_bounded (now : UInt64) : (openCheckpoint now).toUpdateN.Bounded := 
     · exact ⟨trivial, trivial⟩
   · have targetSize : UInt64.ofNat (x.acct OpenChkAcc.target).data.size = 168 :=
       (sat _ (List.Mem.tail _ (List.Mem.head _))).exactSize 168 rfl
-    have receiptSize : 136 ≤ (UInt64.ofNat (x.acct OpenChkAcc.receipt).data.size).toNat :=
+    have receiptSize : 128 ≤ (UInt64.ofNat (x.acct OpenChkAcc.receipt).data.size).toNat :=
       (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))).minSize
-        (show (136 : UInt64) > 0 by decide)
+        (show (128 : UInt64) > 0 by decide)
     change 1 ≤ x.ix.size at long
     simp only [openCheckpoint, receiptFits]
     repeat' first
@@ -119,7 +119,7 @@ theorem open_reads_iff (d : OpenCheckpoint) (v : OpenChkView) :
     (openCheckpoint d.c.slot).read.eval d.inputs = .ok v ↔
     UInt64.ofNat d.ix.size = 1 ∧ d.target.before.cfg = d.cfg.key ∧ d.target.before.targetKind.toNat ≤ 2 ∧
     d.receipt.old.owner = d.target.before.receiptProgram ∧ d.receipt.old.lamports ≠ 0 ∧
-    d.receipt.old.data.size = (if d.target.before.targetKind = 0 then 152 else 136) ∧
+    d.receipt.old.data.size = (if d.target.before.targetKind = 0 then 152 else 128) ∧
     byteArrayReadU32 d.receipt.old.data 0 =
       (if d.target.before.targetKind = 0 then 0x524C5650 else 0x52534E49) ∧
     (receiptOf d.target.before.targetKind d.receipt.old.data).target = d.target.before.targetKey ∧
@@ -147,8 +147,8 @@ theorem open_reads_iff (d : OpenCheckpoint) (v : OpenChkView) :
       decide
   · constructor
     · rintro ⟨len, ⟨cfg, kind, owner, live, long, magic, target, signer⟩, out⟩
-      exact ⟨len, cfg, kindLe.mp kind, owner, live, (length 136).mp long, magic, target, signer.symm, out⟩
+      exact ⟨len, cfg, kindLe.mp kind, owner, live, (length 128).mp long, magic, target, signer.symm, out⟩
     · rintro ⟨len, cfg, kind, owner, live, long, magic, target, signer, out⟩
-      exact ⟨len, ⟨cfg, kindLe.mpr kind, owner, live, (length 136).mpr long, magic, target, signer.symm⟩, out⟩
+      exact ⟨len, ⟨cfg, kindLe.mpr kind, owner, live, (length 128).mpr long, magic, target, signer.symm⟩, out⟩
 
 end Percolator.Incentives

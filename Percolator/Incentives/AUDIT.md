@@ -3,7 +3,7 @@
 `Percolator.IncentivesModule` mints a reward token each epoch to the holders of receipts of vault or insurance
 positions, on a schedule fixed at the start, with targets, weights and the rate changed by Governance after a delay.
 The module runs one declared handler per opcode. The certified sBPF ELF is `66976` bytes, SHA-256
-`1b8cd6135ba5307225667648aa31163ebef8d40861992c5326fa0432d8f9e8a7`.
+`e5bf7b8dd4e43b9d4018998b9c69e0f84afd26666767453d265ff92cb866e88b`.
 
 ## What to read
 

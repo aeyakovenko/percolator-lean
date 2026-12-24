@@ -74,8 +74,8 @@ open Request in
   errAlias := PErr.aliasedAccounts
   read := requestRead
   compute := requestPlan
-  fields := fun _ a slot b => Receipt.set
-    [.pendingWithdrawShares a.amount, .withdrawRequestSlot slot, .withdrawUnlockSlot b.unlock, .exitCapPayout b.limit]
+  fields := fun _ a _ b => Receipt.set
+    [.pendingWithdrawShares a.amount, .withdrawUnlockSlot b.unlock, .exitCapPayout b.limit]
   event := fun a slot b => ⟨EVT_INS_REQ_WITHDRAW, a.amount, b.unlock, b.limit, slot⟩
 
 def requestEntry (input : Ptr) : SolanaM Unit :=

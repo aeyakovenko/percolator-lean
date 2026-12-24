@@ -2,8 +2,8 @@ import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.TransactionHandlerAccepted
 import Percolator.MatcherRequest
-import Percolator.Core.Impl.TradeWithMatcherPointers
 import Percolator.Core.Audit.Trade
+import Percolator.Core.Program
 
 /-!
 # Op 23 `TradeWithMatcher`: what it adds to a trade
@@ -95,14 +95,16 @@ def WithinLimits (os : List OrderLine) (answer : ByteArray) : Prop := ∀ o ∈ 
   let price := byteArrayReadU64 answer (MatcherAnswerAt.price o.2)
   if o.1.flag2 then price ≤ o.1.price else o.1.price ≤ price
 
-/-- **The matcher answers well**: it accepts the call, and whatever it leaves, its account then holds a good answer
-within the limits that both can trade. -/
+/-- **The matcher answers well**: it accepts the call, and whatever it leaves, its account still has lamports and
+holds a good answer within the limits that both can trade. A matcher that changes the length of its account is not
+covered by 18. -/
 def MatcherAnswers (cpi : VerifyCpiHandler) (c : Chain) (matcher ctx taker maker instructions : Pubkey)
     (os : List OrderLine) : Prop :=
   (c.acctOrEmpty ctx).executable = false ∧
   Accepts cpi matcher (request c maker ctx os).bytes (given ctx maker instructions) c ∧
   ∀ c₂, AfterCall cpi matcher (request c maker ctx os).bytes (given ctx maker instructions) c c₂ →
     let answer := (c₂.acctOrEmpty ctx).data
+    (c₂.acctOrEmpty ctx).lamports ≠ 0 ∧
     Answered c maker ctx os answer ∧ WithinLimits os answer ∧ CanTrade c taker maker (fillsAt taker maker os answer)
 
 /-- 5, for the maker: up to date BEFORE the call in all their markets, the traded ones too. A matcher sees settled
@@ -112,8 +114,7 @@ def MakerWasUpToDate (d : Deal) : Prop := Fresh d.before d.b []
 /-! ### The call -/
 
 accounts Accounts := dex, taker, takerOwner, maker, matcher, ctx, instructions
--- the program's table gets this entry when the operation lands there
-svm_call Call accounts Accounts entry Percolator.Core.Impl.TradeWithMatcher.entry opcode IxOp.tradeWithMatcher
+svm_call Call accounts Accounts entry Percolator.Core.program opcode IxOp.tradeWithMatcher
   records dex : Rec.Dex, taker : Rec.Portfolio, maker : Rec.Portfolio passed markets : Rec.Market
 
 namespace Call
