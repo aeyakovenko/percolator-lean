@@ -25,10 +25,6 @@ def OnlyBytes (lo hi : Nat) (a b : ChainAcct) : Prop :=
     from it. -/
 def OnlyBalance (a b : ChainAcct) : Prop := OnlyBytes 64 72 a b
 
-/-- An account of SPL Token that holds tokens of this mint. -/
-def IsTokenAccount (c : Chain) (mint k : Pubkey) : Prop :=
-  (c.acctOrEmpty k).owner = splTokenProgId ∧ (c.acctOrEmpty k).data.size = 165 ∧ (c.acctOrEmpty k).splMint = mint
-
 /-- **A vault is locked**: it does not belong to this program, it owns itself, gave no allowance, and does not sign. In
     practice every vault is: its owner is an address of the program, and the program signs only with the vault of the
     dex that it was called for. -/
