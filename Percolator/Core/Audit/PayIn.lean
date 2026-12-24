@@ -3,7 +3,7 @@ import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.TokenWords
 import Percolator.Core.Audit.Positions
 import Percolator.Core.Audit.Payment
-import Percolator.Core.Impl.Deposit
+import Percolator.Core.Program
 
 /-!
 # Core Ops 6, 8 and 24: DepositCollateral, DepositInsurance, DepositBuffer
@@ -38,11 +38,6 @@ def Goal.op : Goal → UInt8
   | .portfolio => IxOp.depositCollateral
   | .insurance => IxOp.depositInsurance
   | .buffer => IxOp.depositBuffer
-/-- The program's code for this goal. -/
-def Goal.entry : Goal → Ptr → SolanaM Unit
-  | .portfolio => collateralEntry
-  | .insurance => insuranceEntry
-  | .buffer => bufferEntry
 
 /-- The account `acct` is a portfolio of this dex, or a market of this dex that is not resolved. -/
 def Goal.Takes (kind : Goal) (acct : ChainAcct) (pid dex : Pubkey) : Prop :=
@@ -69,7 +64,7 @@ def Goal.Got (kind : Goal) (old new : ByteArray) (amount : UInt64) : Prop :=
   | .buffer => Rec.Market.readBytes new =
       { Rec.Market.readBytes old with buffer := (Rec.Market.readBytes old).buffer + amount }
 
-svm_call Call (kind : Goal) accounts Deposit entry kind.entry opcode kind.op records dex : Rec.Dex
+svm_call Call (kind : Goal) accounts Deposit entry Core.program opcode kind.op records dex : Rec.Dex
 
 def Call.amount {kind : Goal} (d : Call kind) : UInt64 := byteArrayReadU64 d.ix 1
 

@@ -1,7 +1,7 @@
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.TransactionHandlerTransfer
-import Percolator.Core.Impl.TradeWithMatcherPointers
 import Percolator.Core.Audit.Trade
+import Percolator.Core.Program
 
 /-!
 # Op 11 `Trade`: a trade between two signers
@@ -24,8 +24,7 @@ open Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.TradeText
 
 accounts Accounts := dex, buyer, seller, buyerOwner, sellerOwner
--- the program's table gets this entry when the operation lands there
-svm_call Call accounts Accounts entry Percolator.Core.Impl.Trade.entry opcode IxOp.trade
+svm_call Call accounts Accounts entry Percolator.Core.program opcode IxOp.trade
   records dex : Rec.Dex, buyer : Rec.Portfolio, seller : Rec.Portfolio passed markets : Rec.Market
 
 namespace Call

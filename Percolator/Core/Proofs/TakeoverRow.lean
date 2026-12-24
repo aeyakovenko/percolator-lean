@@ -8,10 +8,8 @@ namespace Percolator.Core.Proofs.TakeoverAttempts
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 
-theorem routed : Attempt.Routes Percolator.Core.program IxOp.takeover Impl.TakeoverProgram.entry :=
-  Percolator.Core.routes (by simp [Percolator.Core.rows])
-
-theorem laterRows : TradeAttempts.LaterRows Impl.TakeoverProgram.entry IxOp.takeover := .takes routed takes
+theorem laterRows : TradeAttempts.LaterRows Percolator.Core.program IxOp.takeover :=
+  .takes Percolator.Core.itself takes
 
 end Percolator.Core.Proofs.TakeoverAttempts
 

@@ -11,9 +11,9 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Per
 open Percolator.Core.Audit.TradeOp11
 open Percolator.Core.Impl.Trade (call)
 
-theorem trades (d : Attempt Percolator.Core.Impl.Trade.entry IxOp.trade 0) (ok : d.ok) : TradeAttempts.Trades d := by
+theorem trades (d : Attempt Percolator.Core.program IxOp.trade 0) (ok : d.ok) : TradeAttempts.Trades d := by
   have count : 5 ≤ d.metas.length := by
-    obtain ⟨st, post, ran⟩ := d.ran ok
+    obtain ⟨st, post, ran⟩ := d.ran_routed Percolator.Core.routes_trade ok
     exact (Percolator.Core.Impl.Trade.ran d.c d.committed d.metas d.sg d.ix d.pid d.calls st.cpiHandler d.fits
       (by decide) ⟨st, post, rfl, ran⟩).1
   let r : Call := { d with enough := count }
@@ -44,8 +44,7 @@ theorem trades (d : Attempt Percolator.Core.Impl.Trade.entry IxOp.trade 0) (ok :
 
 /-- **Op 11 in the first three tables.** -/
 theorem firstRows : TradeAttempts.FirstRows IxOp.trade :=
-  .trades (Percolator.Core.routes (by simp [Percolator.Core.rows] :
-    (IxOp.trade, Impl.Trade.entry) ∈ Percolator.Core.rows)) trades
+  .trades Percolator.Core.itself trades
 
 end Percolator.Core.Proofs.TradeSignedAttempts
 

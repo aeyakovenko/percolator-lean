@@ -7,6 +7,7 @@ import LeanSVM.Verify.ExactAccounts
 import Percolator.Core.Proofs.Committed
 import Percolator.Core.Proofs.Booked
 import Percolator.Core.Audit.ClaimReward
+import Percolator.Core.Proofs.Program
 import Percolator.Core.Proofs.Records
 import Percolator.Core.Proofs.VaultPays
 
@@ -24,10 +25,15 @@ open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Impl.PotPa
 open Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Payment
 
-theorem entry_eq : claimEntry =
+private theorem entry_eq : claimEntry =
     exactly Claim.count (Handler.entry claim LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument :=
   funext fun input => congrFun (congrArg (fun entry => exactly 7 entry Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
+
+/-- A call of this operation runs its handler. -/
+theorem routed : Attempt.Routes Percolator.Core.program IxOp.claimReward
+    (exactly Claim.count (Handler.entry claim LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument) :=
+  entry_eq ▸ routes (by simp [rows])
 
 theorem safe (now : UInt64) : (claim now).toUpdateN.Safe := by
     refine (claim now).toVerifiedHandlerN.safe
@@ -150,11 +156,10 @@ theorem did (d : Call) (ok : d.ok) : Did d d.inputs := by
   obtain ⟨post, run⟩ := success
   have mem : d.start.mem = (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
   obtain ⟨count, inner⟩ := exactly_ok d.fits mem
-    ((congrFun (congrFun entry_eq ACC_MEM_LO) d.start).symm.trans run) (by decide)
+    ((d.at_start routed).symm.trans run) (by decide)
   have long := (Handler.ran_from claim (safe _) (bounded _) d.fits mem rfl rfl rfl inner).choose_spec
   obtain ⟨_, _, _, _, _, long, -⟩ := long
-  have ran := (congrArg (fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls) entry_eq).mp
-    (d.ran ok)
+  have ran := d.ran_routed routed ok
   obtain ⟨n, v, new, saw, sat, read, computed, _, done⟩ := Handler.ran_transfer
     claim (safe _) (bounded _) (spl := claimPayment) (when_ := fun _ _ _ => true)
     (fun _ _ _ _ => rfl) d.fits (RanCalling.exactly d.fits ran (by decide)).2 (by decide)
@@ -217,8 +222,7 @@ private theorem records {d : Call} (p : Did d d.inputs) :
   exact ⟨all.2.2, all.2.1, all.1⟩
 
 theorem exactCount : Call.ExactlyThisManyAccounts := 
-  Attempt.exactlyOf (tooMany := Err.invalidArgument) (fun d ok =>
-    (congrArg (fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls) entry_eq).mp (d.ran ok))
+  Attempt.exactlyOf (tooMany := Err.invalidArgument) (fun d ok => d.ran_routed routed ok)
     (by decide)
 
 theorem allowedOfOk (d : Call) (ok : d.ok) : d.Allowed := by
@@ -628,8 +632,8 @@ theorem works : Works := by
         simp only [slot]
         exact sent
       exact run)
-  have entered : claimEntry ACC_MEM_LO d.start = .ok () post := by
-    refine (congrFun (congrFun entry_eq ACC_MEM_LO) d.start).trans ?_
+  have entered : Percolator.Core.program ACC_MEM_LO d.start = .ok () post := by
+    refine (d.at_start routed).trans ?_
     rw [exactly_run d.fits (show d.start.mem = _ from rfl) (show 7 < 2 ^ 64 by decide),
       ite_eq_right (by omega), ite_eq_right (by omega)]
     exact run

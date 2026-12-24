@@ -1,6 +1,7 @@
 import LeanSVM.Verify.HandlerMeets
 import Percolator.Core.Audit.CreateMarket
 import Percolator.Core.Proofs.Records
+import Percolator.Core.Proofs.Program
 
 /-! The promises of Core Op 2. -/
 set_option autoImplicit false
@@ -119,9 +120,9 @@ theorem entryIs : createEntry =
   funext fun input => congrFun (congrArg (fun entry => exactly 4 entry Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
-theorem routes : Attempt.Routes createEntry IxOp.createMarket
+theorem routes : Attempt.Routes Percolator.Core.program IxOp.createMarket
     (exactly Create.count (Handler.entry create LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument) :=
-  fun _ _ _ _ _ st _ _ _ _ => congrFun (congrFun entryIs ACC_MEM_LO) st
+  entryIs ▸ Percolator.Core.routes (by simp [Percolator.Core.rows])
 
 /-! ### The rules -/
 

@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.TradeSigned
 import Percolator.Core.Audit.TradeOp11
+import Percolator.Core.Proofs.Program
 
 /-!
 # Op 11 succeeds if its checks and its calculation do
@@ -71,7 +72,8 @@ theorem attempt_ok (t : Call) (count : 5 ≤ t.metas.length) (unique : ((t.metas
   obtain ⟨post, run⟩ := mainDirect_ok call Impl.Trade.direct () (fun _ => rfl) t.start.cpiHandler t.start.linkedCalleeProgs
     t.start.cpiReturnDataHandler t.fits count unique long before after
   refine ⟨post, ?_⟩
-  exact (congrFun (congrFun Impl.Trade.entry_is ACC_MEM_LO) t.start).trans run
+  exact (t.at_start Percolator.Core.routes_trade).trans
+    ((congrFun (congrFun Impl.Trade.entry_is ACC_MEM_LO) t.start).trans run)
 
 end Percolator.Core.Proofs.TradeRuns
 

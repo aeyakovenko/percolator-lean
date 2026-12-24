@@ -15,10 +15,6 @@ set_option autoImplicit false
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit
 
-/-- The row of the table for `IxOp.op`. -/
-local macro "row " op:ident e:term : term =>
-  `(Percolator.Core.routes (by simp [Percolator.Core.rows] : ($op, $e) ∈ Percolator.Core.rows))
-
 namespace Percolator.Core.Proofs.MarketEach
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
@@ -38,10 +34,10 @@ theorem marketOpStep_all (op : UInt8) : MarketOpStep op := by
       | exact createMarket_market
       | exact price_market
       | exact newPfl_market
-      | exact deposit_market .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry)
+      | exact deposit_market .portfolio
       | exact withdraw_market
-      | exact deposit_market .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
-      | exact potPayout_market .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
+      | exact deposit_market .insurance
+      | exact potPayout_market .insurance
       | exact refresh_market
       | exact TradeSignedAttempts.laterRows.market
       | exact liquidate_market
@@ -54,8 +50,8 @@ theorem marketOpStep_all (op : UInt8) : MarketOpStep op := by
       | exact claimReward_market
       | exact matcher_market
       | exact TradeWithMatcherAttempts.laterRows.market
-      | exact deposit_market .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
-      | exact potPayout_market .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
+      | exact deposit_market .buffer
+      | exact potPayout_market .buffer
       | exact closeMarket_market
   -- no call with another first byte succeeds
   · intro dep c c' metas sg data calls reached _ _ _ byte one
@@ -99,10 +95,10 @@ theorem paysOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, PaysOpStep o
     | exact createMarket_pays
     | exact price_pays
     | exact newPfl_pays
-    | exact deposit_pays .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry)
+    | exact deposit_pays .portfolio
     | exact withdraw_pays
-    | exact deposit_pays .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
-    | exact potPayout_pays .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
+    | exact deposit_pays .insurance
+    | exact potPayout_pays .insurance
     | exact refresh_pays
     | exact TradeSignedAttempts.laterRows.pays
     | exact liquidate_pays
@@ -115,8 +111,8 @@ theorem paysOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, PaysOpStep o
     | exact claimReward_pays
     | exact matcher_pays
     | exact TradeWithMatcherAttempts.laterRows.pays
-    | exact deposit_pays .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
-    | exact potPayout_pays .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
+    | exact deposit_pays .buffer
+    | exact potPayout_pays .buffer
     | exact closeMarket_pays
 
 /-- 2b of the headline page, for the table as it is. -/
@@ -142,10 +138,10 @@ theorem untouchedOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Untouch
     | exact createMarket_same.untouched
     | exact price_same.untouched
     | exact newPfl_same.untouched
-    | exact (deposit_same .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry)).untouched
+    | exact (deposit_same .portfolio).untouched
     | exact withdraw_left
-    | exact (deposit_same .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)).untouched
-    | exact (potPayout_same .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)).untouched
+    | exact (deposit_same .insurance).untouched
+    | exact (potPayout_same .insurance).untouched
     | exact refresh_left
     | exact TradeSignedAttempts.laterRows.untouched
     | exact liquidate_left
@@ -158,8 +154,8 @@ theorem untouchedOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Untouch
     | exact claimReward_same.untouched
     | exact matcher_left
     | exact TradeWithMatcherAttempts.laterRows.untouched
-    | exact (deposit_same .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)).untouched
-    | exact (potPayout_same .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)).untouched
+    | exact (deposit_same .buffer).untouched
+    | exact (potPayout_same .buffer).untouched
     | exact closeMarket_same.untouched
 
 /-- 2a of the headline page, for the table as it is. -/
@@ -185,10 +181,10 @@ theorem lockOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LockOpStep o
     | exact of_same Untouch.createMarket_same
     | exact of_same Untouch.price_same
     | exact of_same Untouch.newPfl_same
-    | exact of_same (Untouch.deposit_same .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry))
+    | exact of_same (Untouch.deposit_same .portfolio)
     | exact withdraw_lock
-    | exact of_same (Untouch.deposit_same .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry))
-    | exact of_same (Untouch.potPayout_same .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry))
+    | exact of_same (Untouch.deposit_same .insurance)
+    | exact of_same (Untouch.potPayout_same .insurance)
     | exact refresh_lock
     | exact TradeSignedAttempts.laterRows.lock
     | exact liquidate_lock
@@ -201,8 +197,8 @@ theorem lockOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LockOpStep o
     | exact of_same Untouch.claimReward_same
     | exact matcher_lock
     | exact TradeWithMatcherAttempts.laterRows.lock
-    | exact of_same (Untouch.deposit_same .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry))
-    | exact of_same (Untouch.potPayout_same .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry))
+    | exact of_same (Untouch.deposit_same .buffer)
+    | exact of_same (Untouch.potPayout_same .buffer)
     | exact of_same Untouch.closeMarket_same
 
 /-- 4c of the headline page, for the table as it is. -/
@@ -229,24 +225,24 @@ theorem lendSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LendStep op :=
     | exact createMarket_lend
     | exact price_lend
     | exact newPfl_lend
-    | exact deposit_lend .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry)
+    | exact deposit_lend .portfolio
     | exact withdraw_lend
-    | exact deposit_lend .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
-    | exact potPayout_lend .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
+    | exact deposit_lend .insurance
+    | exact potPayout_lend .insurance
     | exact refresh_lend
-    | exact ⟨_, TradeSignedAttempts.routed, TradeSignedAttempts.laterRows.lend⟩
+    | exact ⟨_, Percolator.Core.itself, TradeSignedAttempts.laterRows.lend⟩
     | exact liquidate_lend
     | exact clear_lend
     | exact windDown_lend
-    | exact ⟨_, TakeoverAttempts.routed, TakeoverAttempts.laterRows.lend⟩
+    | exact ⟨_, Percolator.Core.itself, TakeoverAttempts.laterRows.lend⟩
     | exact resolve_lend
     | exact claim_lend
     | exact closePortfolio_lend
     | exact claimReward_lend
     | exact matcher_lend
-    | exact ⟨_, TradeWithMatcherAttempts.routed, TradeWithMatcherAttempts.laterRows.lend⟩
-    | exact deposit_lend .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
-    | exact potPayout_lend .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
+    | exact ⟨_, Percolator.Core.itself, TradeWithMatcherAttempts.laterRows.lend⟩
+    | exact deposit_lend .buffer
+    | exact potPayout_lend .buffer
     | exact closeMarket_lend
 
 /-- Both sentences about one step. -/

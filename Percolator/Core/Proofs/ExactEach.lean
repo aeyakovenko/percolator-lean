@@ -17,92 +17,87 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Per
 open Percolator.Core.Audit.Exact
 open Percolator.Core.Proofs.Never (OpsStep)
 
-/-- The row of the table for `IxOp.op`. -/
-local macro "row " op:ident e:term : term =>
-  `(Percolator.Core.routes (by simp [Percolator.Core.rows] : ($op, $e) ∈ Percolator.Core.rows))
-
 theorem initDex_exact : ExactStep IxOp.initDex :=
-  exactStep_of_handler (row IxOp.initDex Impl.initDexEntry) fun d ok sane was dex =>
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex =>
     initDex_keeps { d with enough := Nat.le_of_eq (Proofs.InitDex.exact_count d ok).symm } ok dex (sane dex) (was dex)
 
 theorem createMarket_exact : ExactStep IxOp.createMarket :=
-  exactStep_of_handler (row IxOp.createMarket Impl.CreateMarket.createEntry) fun d ok sane was dex =>
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex =>
     createMarket_keeps { d with enough := Nat.le_of_eq (Proofs.CreateMarket.exactlyFour d ok).symm } ok dex
       (sane dex) (was dex)
 
-theorem deposit_exact (kind : Audit.PayIn.Goal) (routed : Attempt.Routes Percolator.Core.program kind.op kind.entry) :
+theorem deposit_exact (kind : Audit.PayIn.Goal) :
     ExactStep kind.op :=
-  exactStep_of_handler routed fun d ok sane was dex =>
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex =>
     payIn_keeps (kind := kind) { d with enough := Nat.le_of_eq (Audit.PayIn.exactCount kind d ok).symm } ok dex
       (sane dex) (was dex)
 
-theorem potPayout_exact (pot : Audit.PotPayout.Pot)
-    (routed : Attempt.Routes Percolator.Core.program pot.op pot.entry) : ExactStep pot.op :=
-  exactStep_of_handler routed fun d ok sane was dex =>
+theorem potPayout_exact (pot : Audit.PotPayout.Pot) : ExactStep pot.op :=
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex =>
     potPayout_keeps (pot := pot) { d with enough := Nat.le_of_eq (Audit.PotPayout.exactCount pot d ok).symm } ok dex
       (sane dex) (was dex)
 
 theorem claimReward_exact : ExactStep IxOp.claimReward :=
-  exactStep_of_handler (row IxOp.claimReward Impl.ClaimReward.claimEntry) fun d ok sane was dex =>
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex =>
     claimReward_keeps { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm } ok dex
       (sane dex) (was dex)
 
 theorem withdraw_exact : ExactStep IxOp.withdrawCollateral :=
-  exactStep_of_handler (row IxOp.withdrawCollateral Impl.Withdraw.withdrawEntry) fun d ok sane was dex =>
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex =>
     withdraw_keeps { d with enough := Proofs.Withdraw.atLeast d ok } ok dex (sane dex) (was dex)
 
 open Percolator.Core.Audit.Cranks Percolator.Core.Audit.OwnerOps Percolator.Core.Audit.Resolve in
 theorem price_exact : ExactStep IxOp.updateOracle :=
-  exactStep_of_handler (row IxOp.updateOracle Impl.NewPrice.priceEntry) fun d ok sane was dex => by
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_price ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     exact price_keeps { d with enough := Nat.le_of_eq count.symm } ok dex (sane dex) (was dex)
 
 open Percolator.Core.Audit.Cranks Percolator.Core.Audit.OwnerOps Percolator.Core.Audit.Resolve in
 theorem newPfl_exact : ExactStep IxOp.initPortfolio :=
-  exactStep_of_handler (row IxOp.initPortfolio Impl.NewPortfolio.initEntry) fun d ok sane was dex => by
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_init ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     exact newPfl_keeps { d with enough := Nat.le_of_eq count.symm } ok dex (sane dex) (was dex)
 
 open Percolator.Core.Audit.Cranks Percolator.Core.Audit.OwnerOps Percolator.Core.Audit.Resolve in
 theorem windDown_exact : ExactStep IxOp.startWindDown :=
-  exactStep_of_handler (row IxOp.startWindDown Impl.StartWindDown.windDownEntry) fun d ok sane was dex => by
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_windDown ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     exact windDown_keeps { d with enough := Nat.le_of_eq count.symm } ok dex (sane dex) (was dex)
 
 open Percolator.Core.Audit.Cranks Percolator.Core.Audit.OwnerOps Percolator.Core.Audit.Resolve in
 theorem matcher_exact : ExactStep IxOp.setPortfolioMatcher :=
-  exactStep_of_handler (row IxOp.setPortfolioMatcher Impl.SetMatcher.setMatcherEntry) fun d ok sane was dex => by
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     exact matcher_keeps { d with enough := Nat.le_of_eq count.symm } ok dex (sane dex) (was dex)
 
 open Percolator.Core.Audit.Cranks Percolator.Core.Audit.OwnerOps Percolator.Core.Audit.Resolve in
 theorem closePortfolio_exact : ExactStep IxOp.closeAccount :=
-  exactStep_of_handler (row IxOp.closeAccount Impl.ClosePortfolio.closePortfolioEntry) fun d ok sane was dex => by
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     exact closePortfolio_keeps { d with enough := Nat.le_of_eq count.symm } ok dex (sane dex) (was dex)
 
 open Percolator.Core.Audit.Cranks Percolator.Core.Audit.OwnerOps Percolator.Core.Audit.Resolve in
 theorem closeMarket_exact : ExactStep IxOp.closeMarket :=
-  exactStep_of_handler (row IxOp.closeMarket Impl.CloseMarket.closeMarketEntry) fun d ok sane was dex => by
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_market ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     exact closeMarket_keeps { d with enough := Nat.le_of_eq count.symm } ok dex (sane dex) (was dex)
 
 open Percolator.Core.Audit.Cranks Percolator.Core.Audit.OwnerOps Percolator.Core.Audit.Resolve in
 theorem resolve_exact : ExactStep IxOp.resolveMarket :=
-  exactStep_of_handler (row IxOp.resolveMarket Impl.Resolve.resolveEntry) fun d ok sane was dex => by
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_resolve ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     exact resolve_keeps { d with enough := Nat.le_of_eq count.symm } ok dex (sane dex) (was dex)
 
 open Percolator.Core.Audit.Cranks Percolator.Core.Audit.OwnerOps Percolator.Core.Audit.Resolve in
 theorem claim_exact : ExactStep IxOp.claimResolved :=
-  exactStep_of_handler (row IxOp.claimResolved Impl.Claim.claimEntry) fun d ok sane was dex => by
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_claim ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     exact claim_keeps { d with enough := Nat.le_of_eq count.symm } ok dex (sane dex) (was dex)
@@ -149,17 +144,17 @@ private theorem portfolio_every {op : UInt8} (r : PortfolioText.Call op) (which 
     fun _ out => r.after_of_onlyChanges ok (PortfolioRan.onlyTheseAccounts r which ok).1 out
 
 theorem refresh_exact : ExactStep IxOp.refreshLeg :=
-  exactStep_of_handler Proofs.PortfolioRan.refresh_row fun d ok sane was dex => by
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact portfolio_every r (.inl rfl) ok sane was dex
 
 theorem liquidate_exact : ExactStep IxOp.liquidate :=
-  exactStep_of_handler Proofs.PortfolioRan.close_row fun d ok sane was dex => by
+  exactStep_of_handler Percolator.Core.itself fun d ok sane was dex => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio_every r (.inr rfl) ok sane was dex
 
 theorem clear_exact : ExactStep IxOp.clearDeadLeg :=
-  exactStep_of_committed (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok sane was dex => by
+  exactStep_of_committed Percolator.Core.itself fun d ok sane was dex => by
     let r : Audit.ClearPosition.Call :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
     have happened : r.Happened := ⟨ok, sane _⟩
@@ -197,10 +192,10 @@ theorem reached_exact_of (ops : OpsStep)
   · exact createMarket_exact
   · exact price_exact
   · exact newPfl_exact
-  · exact deposit_exact .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry)
+  · exact deposit_exact .portfolio
   · exact withdraw_exact
-  · exact deposit_exact .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
-  · exact potPayout_exact .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
+  · exact deposit_exact .insurance
+  · exact potPayout_exact .insurance
   · exact refresh_exact
   · exact TradeSignedAttempts.firstRows.exact_
   · exact liquidate_exact
@@ -213,8 +208,8 @@ theorem reached_exact_of (ops : OpsStep)
   · exact claimReward_exact
   · exact matcher_exact
   · exact TradeWithMatcherAttempts.firstRows.exact_
-  · exact deposit_exact .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
-  · exact potPayout_exact .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
+  · exact deposit_exact .buffer
+  · exact potPayout_exact .buffer
   · exact closeMarket_exact
 
 end Percolator.Core.Proofs.Exact

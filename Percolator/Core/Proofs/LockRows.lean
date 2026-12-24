@@ -12,9 +12,6 @@ namespace Percolator.Core.Proofs.Lock
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
 
-local macro "row " op:ident e:term : term =>
-  `(Percolator.Core.routes (by simp [Percolator.Core.rows] : ($op, $e) ∈ Percolator.Core.rows))
-
 /-- An account that the instruction leaves with its data. -/
 private theorem positions_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : Attempt entry op n}
     (ok : d.ok) {dex p : Pubkey} (is : PortfolioOf d.c d.pid dex p)
@@ -25,7 +22,7 @@ private theorem positions_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n :
 
 open Percolator.Core.Audit.OwnerOps in
 theorem matcher_lock : LockOpStep IxOp.setPortfolioMatcher :=
-  of_handler (row IxOp.setPortfolioMatcher Impl.SetMatcher.setMatcherEntry) fun d ok dex p sane is => by
+  of_handler Percolator.Core.itself fun d ok dex p sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Matcher := { d with enough := Nat.le_of_eq count.symm }
@@ -49,7 +46,7 @@ theorem matcher_lock : LockOpStep IxOp.setPortfolioMatcher :=
 
 open Percolator.Core.Audit.Withdraw in
 theorem withdraw_lock : LockOpStep IxOp.withdrawCollateral :=
-  of_handler (row IxOp.withdrawCollateral Impl.Withdraw.withdrawEntry) fun d ok dex p sane is => by
+  of_handler Percolator.Core.itself fun d ok dex p sane is => by
     let call : Audit.Withdraw.Call := { d with enough := Proofs.Withdraw.atLeast d ok }
     have done : call.ok := ok
     have q := Proofs.Withdraw.did done
@@ -81,7 +78,7 @@ theorem withdraw_lock : LockOpStep IxOp.withdrawCollateral :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem closePortfolio_lock : LockOpStep IxOp.closeAccount :=
-  of_handler (row IxOp.closeAccount Impl.ClosePortfolio.closePortfolioEntry) fun d ok dex p sane is => by
+  of_handler Percolator.Core.itself fun d ok dex p sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClosePfl := { d with enough := Nat.le_of_eq count.symm }
@@ -116,7 +113,7 @@ theorem closePortfolio_lock : LockOpStep IxOp.closeAccount :=
 
 open Percolator.Core.Audit.Resolve in
 theorem claim_lock : LockOpStep IxOp.claimResolved :=
-  of_handler (row IxOp.claimResolved Impl.Claim.claimEntry) fun d ok dex p sane is => by
+  of_handler Percolator.Core.itself fun d ok dex p sane is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_claim ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClaimCall := { d with enough := Nat.le_of_eq count.symm }
@@ -153,7 +150,7 @@ theorem claim_lock : LockOpStep IxOp.claimResolved :=
       rwa [eq] at mem
 
 theorem clear_lock : LockOpStep IxOp.clearDeadLeg :=
-  of_handler (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok dex p sane is => by
+  of_handler Percolator.Core.itself fun d ok dex p sane is => by
     let r : Audit.ClearPosition.Call :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
     have isMkt := (Proofs.ClearPosition.onlyIf.1 r ok).2.2.2.1
@@ -250,12 +247,12 @@ theorem portfolio_lock {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   exact Nat.le_min.mpr ⟨Nat.le_trans (Nat.min_le_left _ _) scaled, Nat.min_le_right _ _⟩
 
 theorem refresh_lock : LockOpStep IxOp.refreshLeg :=
-  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex p sane is => by
+  of_handler Percolator.Core.itself fun d ok dex p sane is => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact portfolio_lock r (.inl rfl) ok dex p sane is
 
 theorem liquidate_lock : LockOpStep IxOp.liquidate :=
-  of_handler Proofs.PortfolioRan.close_row fun d ok dex p sane is => by
+  of_handler Percolator.Core.itself fun d ok dex p sane is => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio_lock r (.inr rfl) ok dex p sane is
 

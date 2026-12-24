@@ -6,6 +6,7 @@ import Percolator.Core.Proofs.TradeWithMatcherAfter
 import Percolator.Core.Proofs.TradeWithMatcherRead
 import Percolator.Core.Proofs.TradePage
 import Percolator.Core.Proofs.TradeCalls
+import Percolator.Core.Proofs.Program
 
 /-!
 # A successful Op 23: what the program saw and checked
@@ -58,7 +59,8 @@ theorem ran (t : Call) (ok : t.ok) : ∃ count : 7 ≤ t.metas.length, ∃ b c�
     rw [run]
   obtain ⟨count, b, c₂, g, out, before, other, made, after_, -, size, sat, answer, written, replied⟩ :=
     Percolator.Core.Impl.TradeWithMatcher.ran t.c t.committed t.metas t.sg t.ix t.pid t.calls t.start.cpiHandler t.fits
-      (by decide) ⟨t.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, t.policy, t.unlinked, run,
+      (by decide) ⟨t.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, t.policy, t.unlinked,
+        (t.at_start Percolator.Core.routes_tradeWithMatcher).symm.trans run,
         committed, calls.symm⟩
   cases g
   exact ⟨count, b, c₂, out, before, other, made, after_, size, sat, answer, written, replied⟩

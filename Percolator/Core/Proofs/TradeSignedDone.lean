@@ -11,6 +11,7 @@ import Percolator.Core.Proofs.TradePage
 import Percolator.Core.Proofs.TradeSignedAfter
 import Percolator.Core.Proofs.TradeSignedRead
 import Percolator.Core.Proofs.TradeViews
+import Percolator.Core.Proofs.Program
 
 /-!
 # An accepted Op 11 is `Done`
@@ -55,7 +56,8 @@ theorem ran (t : Call) (ok : t.ok) : ∃ count : 5 ≤ t.metas.length, ∃ b out
     unfold Attempt.calls
     rw [run]
   exact Percolator.Core.Impl.Trade.ran t.c t.committed t.metas t.sg t.ix t.pid t.calls t.start.cpiHandler t.fits
-    (by decide) ⟨t.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, t.policy, t.unlinked, run,
+    (by decide) ⟨t.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, t.policy, t.unlinked,
+        (t.at_start Percolator.Core.routes_trade).symm.trans run,
       committed, calls.symm⟩
 
 theorem before_read {x : Query.Inputs (Fin 5)} {slot : UInt64}

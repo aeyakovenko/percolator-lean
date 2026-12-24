@@ -8,10 +8,8 @@ namespace Percolator.Core.Proofs.TradeWithMatcherAttempts
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 
-theorem routed : Attempt.Routes Percolator.Core.program IxOp.tradeWithMatcher Impl.TradeWithMatcher.entry :=
-  Percolator.Core.routes (by simp [Percolator.Core.rows])
-
-theorem laterRows : TradeAttempts.LaterRows Impl.TradeWithMatcher.entry IxOp.tradeWithMatcher := .trades routed trades
+theorem laterRows : TradeAttempts.LaterRows Percolator.Core.program IxOp.tradeWithMatcher :=
+  .trades Percolator.Core.itself trades
 
 end Percolator.Core.Proofs.TradeWithMatcherAttempts
 

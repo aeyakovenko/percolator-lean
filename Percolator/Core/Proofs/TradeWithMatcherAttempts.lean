@@ -12,10 +12,10 @@ open Percolator.Core.Audit.TradeOp23
 open Percolator.Core.Impl.TradeWithMatcher (call)
 open Percolator.Core.Proofs.TradeWithMatcherRun (seen)
 
-theorem trades (d : Attempt Percolator.Core.Impl.TradeWithMatcher.entry IxOp.tradeWithMatcher 0) (ok : d.ok) :
+theorem trades (d : Attempt Percolator.Core.program IxOp.tradeWithMatcher 0) (ok : d.ok) :
     TradeAttempts.Trades d := by
   have count : 7 ≤ d.metas.length := by
-    obtain ⟨st, post, ran⟩ := d.ran ok
+    obtain ⟨st, post, ran⟩ := d.ran_routed Percolator.Core.routes_tradeWithMatcher ok
     exact (Percolator.Core.Impl.TradeWithMatcher.ran d.c d.committed d.metas d.sg d.ix d.pid d.calls st.cpiHandler
       d.fits (by decide) ⟨st, post, rfl, ran⟩).1
   let r : Call := { d with enough := count }
@@ -73,8 +73,7 @@ theorem trades (d : Attempt Percolator.Core.Impl.TradeWithMatcher.entry IxOp.tra
 
 /-- **Op 23 in the first three tables.** -/
 theorem firstRows : TradeAttempts.FirstRows IxOp.tradeWithMatcher :=
-  .trades (Percolator.Core.routes (by simp [Percolator.Core.rows] :
-    (IxOp.tradeWithMatcher, Impl.TradeWithMatcher.entry) ∈ Percolator.Core.rows)) trades
+  .trades Percolator.Core.itself trades
 
 end Percolator.Core.Proofs.TradeWithMatcherAttempts
 

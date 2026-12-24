@@ -108,7 +108,7 @@ theorem works : Works := by
       have named : accKey s (b.slotPtr (prefixIndex 7 d.enough token)) = splTokenProgId :=
         (DslSplForward.slot_key_mid b (full token) at_.memory).trans tokenIs
       exact ⟨done, payment.run_ok_iff.mpr ⟨beq_iff_eq.mpr named, sent⟩⟩)
-  exact ⟨post, (congrFun (entryIs ACC_MEM_LO) d.start).trans run⟩
+  exact ⟨post, (d.at_start routed).trans run⟩
 
 theorem worksWithoutPositions : WorksWithoutPositions := by
   intro d a tokens none zero

@@ -3,6 +3,7 @@ import Percolator.Core.Audit.Cranks
 import Percolator.Core.Proofs.Resolve
 import Percolator.Core.Proofs.SaneStep
 import Percolator.Core.Proofs.Words
+import Percolator.Core.Proofs.Program
 
 /-! # Proofs of `Percolator.Core.Audit.Cranks`: Ops 5 and 14 -/
 set_option autoImplicit false
@@ -227,9 +228,9 @@ theorem initEntry_eq : initEntry = exactly Impl.NewPortfolio.Init.count
   funext fun input => congrFun (congrArg (fun entry => exactly 3 entry Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
-theorem routes_init : Attempt.Routes initEntry IxOp.initPortfolio (exactly Impl.NewPortfolio.Init.count
+theorem routes_init : Attempt.Routes Percolator.Core.program IxOp.initPortfolio (exactly Impl.NewPortfolio.Init.count
     (Handler.entry init LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument) :=
-  fun _ _ _ _ _ st _ _ _ _ => congrFun (congrFun initEntry_eq ACC_MEM_LO) st
+  initEntry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows])
 
 theorem init_safe (now : UInt64) : (init now).toUpdateN.Safe := by
   refine (init now).toVerifiedHandlerN.safe (tSpecs := fun _ => unused)
@@ -552,9 +553,9 @@ theorem windDownEntry_eq : windDownEntry =
   funext fun input => congrFun (congrArg (fun entry => exactly 1 entry Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
-theorem routes_windDown : Attempt.Routes windDownEntry IxOp.startWindDown
+theorem routes_windDown : Attempt.Routes Percolator.Core.program IxOp.startWindDown
     (exactly Impl.StartWindDown.Down.count (Handler.entry windDown LeanSVM.getClockSlot 1) Err.invalidArgument) :=
-  fun _ _ _ _ _ st _ _ _ _ => congrFun (congrFun windDownEntry_eq ACC_MEM_LO) st
+  windDownEntry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows])
 
 theorem windDown_safe (now : UInt64) : (windDown now).toUpdateN.Safe := by
   refine (windDown now).toVerifiedHandlerN.safe

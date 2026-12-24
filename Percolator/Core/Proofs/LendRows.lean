@@ -17,10 +17,6 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl
 open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Audit.Positions
 open Percolator.Core.Proofs.Never
 
-/-- The row of the table for `IxOp.op`. -/
-local macro "row " op:ident e:term : term =>
-  `(Percolator.Core.routes (by simp [Percolator.Core.rows] : ($op, $e) ∈ Percolator.Core.rows))
-
 /-- What a market has lent. -/
 def lent (c : Chain) (k : Pubkey) : Nat := (marketNow c k).insFronted.toNat
 def limitOf (m : Rec.Market) : Nat :=
@@ -82,7 +78,7 @@ theorem of_within {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.Ro
 /-! ### Rows that change no market -/
 
 theorem initDex_lend : LendStep IxOp.initDex :=
-  of_within (row IxOp.initDex Impl.initDexEntry) fun d ok _ dex k is => by
+  of_within Percolator.Core.itself fun d ok _ dex k is => by
     let call : Audit.InitDex.Call := { d with enough := Nat.le_of_eq (Proofs.InitDex.exact_count d ok).symm }
     have done : call.ok := ok
     rcases Proofs.InitDex.untouched call done k with same | ⟨before, -⟩
@@ -91,7 +87,7 @@ theorem initDex_lend : LendStep IxOp.initDex :=
 
 open Percolator.Core.Audit.CreateMarket in
 theorem createMarket_lend : LendStep IxOp.createMarket :=
-  of_within (row IxOp.createMarket Impl.CreateMarket.createEntry) fun d ok _ dex k is => by
+  of_within Percolator.Core.itself fun d ok _ dex k is => by
     let call : Audit.CreateMarket.Call := { d with enough := Nat.le_of_eq (Proofs.CreateMarket.exactlyFour d ok).symm }
     have done : call.ok := ok
     obtain ⟨-, -, -, -, -, -, isDex, -, blank, -⟩ := (Proofs.CreateMarket.works call).mp done
@@ -107,7 +103,7 @@ theorem createMarket_lend : LendStep IxOp.createMarket :=
 
 open Percolator.Core.Audit.Cranks in
 theorem newPfl_lend : LendStep IxOp.initPortfolio :=
-  of_within (row IxOp.initPortfolio Impl.NewPortfolio.initEntry) fun d ok _ dex k is => by
+  of_within Percolator.Core.itself fun d ok _ dex k is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_init ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : NewPfl := { d with enough := Nat.le_of_eq count.symm }
@@ -119,7 +115,7 @@ theorem newPfl_lend : LendStep IxOp.initPortfolio :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem matcher_lend : LendStep IxOp.setPortfolioMatcher :=
-  of_within (row IxOp.setPortfolioMatcher Impl.SetMatcher.setMatcherEntry) fun d ok _ dex k is => by
+  of_within Percolator.Core.itself fun d ok _ dex k is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Matcher := { d with enough := Nat.le_of_eq count.symm }
@@ -131,7 +127,7 @@ theorem matcher_lend : LendStep IxOp.setPortfolioMatcher :=
 
 open Percolator.Core.Audit.Withdraw in
 theorem withdraw_lend : LendStep IxOp.withdrawCollateral :=
-  of_within (row IxOp.withdrawCollateral Impl.Withdraw.withdrawEntry) fun d ok _ dex k is => by
+  of_within Percolator.Core.itself fun d ok _ dex k is => by
     let call : Audit.Withdraw.Call := { d with enough := Proofs.Withdraw.atLeast d ok }
     have done : call.ok := ok
     have q := Proofs.Withdraw.did done
@@ -145,7 +141,7 @@ theorem withdraw_lend : LendStep IxOp.withdrawCollateral :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem closePortfolio_lend : LendStep IxOp.closeAccount :=
-  of_within (row IxOp.closeAccount Impl.ClosePortfolio.closePortfolioEntry) fun d ok _ dex k is => by
+  of_within Percolator.Core.itself fun d ok _ dex k is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClosePfl := { d with enough := Nat.le_of_eq count.symm }
@@ -174,7 +170,7 @@ theorem of_record {c c' : Chain} {k x : Pubkey} {a b : Rec.Market} (before : mar
 
 open Percolator.Core.Audit.Cranks in
 theorem price_lend : LendStep IxOp.updateOracle :=
-  ⟨_, row IxOp.updateOracle Impl.NewPrice.priceEntry, fun d ok _ dex k _ => by
+  ⟨_, Percolator.Core.itself, fun d ok _ dex k _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_price ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
@@ -196,7 +192,7 @@ theorem price_lend : LendStep IxOp.updateOracle :=
 
 open Percolator.Core.Audit.Cranks in
 theorem windDown_lend : LendStep IxOp.startWindDown :=
-  of_within (row IxOp.startWindDown Impl.StartWindDown.windDownEntry) fun d ok _ dex k _ => by
+  of_within Percolator.Core.itself fun d ok _ dex k _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_windDown ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : WindDown := { d with enough := Nat.le_of_eq count.symm }
@@ -218,7 +214,7 @@ theorem settled_lent (m : Rec.Market) : (settled m).insFronted = m.insFronted �
 
 open Percolator.Core.Audit.Resolve in
 theorem resolve_lend : LendStep IxOp.resolveMarket :=
-  of_within (row IxOp.resolveMarket Impl.Resolve.resolveEntry) fun d ok _ dex k _ => by
+  of_within Percolator.Core.itself fun d ok _ dex k _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_resolve ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ResolveCall := { d with enough := Nat.le_of_eq count.symm }
@@ -233,7 +229,7 @@ theorem resolve_lend : LendStep IxOp.resolveMarket :=
 
 open Percolator.Core.Audit.Resolve in
 theorem claim_lend : LendStep IxOp.claimResolved :=
-  of_within (row IxOp.claimResolved Impl.Claim.claimEntry) fun d ok _ dex k is => by
+  of_within Percolator.Core.itself fun d ok _ dex k is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_claim ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClaimCall := { d with enough := Nat.le_of_eq count.symm }
@@ -249,9 +245,9 @@ theorem claim_lend : LendStep IxOp.claimResolved :=
         exact (settled_lent call.paid).2
     · exact absurd (List.mem_singleton.mp m) (not_size is old.2.2.1 sizes.2.1)
 
-theorem deposit_lend (kind : Audit.PayIn.Goal) (routed : Attempt.Routes Percolator.Core.program kind.op kind.entry) :
+theorem deposit_lend (kind : Audit.PayIn.Goal) :
     LendStep kind.op :=
-  of_within routed fun d ok _ dex k is => by
+  of_within Percolator.Core.itself fun d ok _ dex k is => by
     let call : Audit.PayIn.Call kind := { d with enough := Nat.le_of_eq (Audit.PayIn.exactCount kind d ok).symm }
     have done : call.ok := ok
     obtain ⟨-, -, -, -, -, -, -, takes, -⟩ := Audit.PayIn.onlyIf.1 kind call done
@@ -276,9 +272,8 @@ theorem deposit_lend (kind : Audit.PayIn.Goal) (routed : Attempt.Routes Percolat
     · exact absurd here (not_size is moves.destination.2.1 sizes.1)
 
 open Percolator.Core.Audit.PotPayout in
-theorem potPayout_lend (pot : Audit.PotPayout.Pot)
-    (routed : Attempt.Routes Percolator.Core.program pot.op pot.entry) : LendStep pot.op :=
-  of_within routed fun d ok _ dex k is => by
+theorem potPayout_lend (pot : Audit.PotPayout.Pot) : LendStep pot.op :=
+  of_within Percolator.Core.itself fun d ok _ dex k is => by
     let call : Audit.PotPayout.Call pot :=
       { d with enough := Nat.le_of_eq (Audit.PotPayout.exactCount pot d ok).symm }
     have done : call.ok := ok
@@ -298,7 +293,7 @@ theorem potPayout_lend (pot : Audit.PotPayout.Pot)
 
 open Percolator.Core.Audit.ClaimReward in
 theorem claimReward_lend : LendStep IxOp.claimReward :=
-  of_within (row IxOp.claimReward Impl.ClaimReward.claimEntry) fun d ok _ dex k is => by
+  of_within Percolator.Core.itself fun d ok _ dex k is => by
     let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
     have done : call.ok := ok
     obtain ⟨now, -⟩ := Audit.ClaimReward.onlyTheRewardPays call done
@@ -315,7 +310,7 @@ theorem claimReward_lend : LendStep IxOp.claimReward :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem closeMarket_lend : LendStep IxOp.closeMarket :=
-  of_within (row IxOp.closeMarket Impl.CloseMarket.closeMarketEntry) fun d ok _ dex k is => by
+  of_within Percolator.Core.itself fun d ok _ dex k is => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_market ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : CloseMkt := { d with enough := Nat.le_of_eq count.symm }
@@ -343,7 +338,7 @@ theorem closeMarket_lend : LendStep IxOp.closeMarket :=
 /-! ### Clearing a dead position -/
 
 theorem clear_lend : LendStep IxOp.clearDeadLeg :=
-  of_within (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok sane dex k is => by
+  of_within Percolator.Core.itself fun d ok sane dex k is => by
     let r : Audit.ClearPosition.Call :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
     have happened : r.Happened := ⟨ok, sane _⟩
@@ -409,12 +404,12 @@ theorem portfolio_within {op : UInt8} (r : PortfolioText.Call op) (which : r.isR
   omega
 
 theorem refresh_lend : LendStep IxOp.refreshLeg :=
-  of_within Proofs.PortfolioRan.refresh_row fun d ok sane dex k is => by
+  of_within Percolator.Core.itself fun d ok sane dex k is => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact portfolio_within r (.inl rfl) ok sane is
 
 theorem liquidate_lend : LendStep IxOp.liquidate :=
-  of_within Proofs.PortfolioRan.close_row fun d ok sane dex k is => by
+  of_within Percolator.Core.itself fun d ok sane dex k is => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio_within r (.inr rfl) ok sane is
 
