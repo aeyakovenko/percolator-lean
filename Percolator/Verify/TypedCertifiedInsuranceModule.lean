@@ -11,7 +11,7 @@ open Percolator.Insurance.Audit (Withdraw)
 open Percolator.Insurance.Proofs.WithdrawPromises (onlyAndAlways)
 
 def expectedElfSize : Nat := 47160
-def expectedSha256Hex : String := "8eb2c9d617ddbcdb7c206edb472ceab3ae089f977b56547243a86e5851a10bb1"
+def expectedSha256Hex : String := "dcf52deae919008150547203676311ef3dfc5553c195c843ecd951e081cbc39b"
 
 /-- One row for each opcode, the program's own table. -/
 def rows : OpcodeRows := InsuranceModule.rows
