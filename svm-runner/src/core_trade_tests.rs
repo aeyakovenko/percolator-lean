@@ -250,6 +250,59 @@ fn a_part_of_a_gain_is_paid() {
     w.check();
 }
 
+/// A moving price, and a keeper who reaches three of ten losers after each move. The winner is paid all along, up to
+/// what is missing now, and not only when the price stands still.
+#[test]
+fn a_winner_is_paid_while_the_price_moves() {
+    let mut w = World::new();
+    let btc = w.market();
+    let tom = w.owner(2_000 * U);
+    let losers: Vec<Owner> = (0..10).map(|_| w.owner(200 * U)).collect();
+    for l in &losers {
+        w.trade(btc, l, &tom, U).unwrap();
+    }
+    let start = w.money(&tom);
+    for step in 0..10 {
+        w.prices_without_keeper(&[(btc, PRICE - (step + 1) * U)]);
+        for i in 0..3 {
+            w.refresh(losers[(step as usize * 3 + i) % 10].pfl);
+        }
+        w.refresh(tom.pfl);
+    }
+    assert_eq!(w.money(&tom) - start, 88 * U);
+    w.keeper();
+    assert_eq!(w.money(&tom) - start, 100 * U);
+    w.check();
+}
+
+/// Carol and Tom are each owed $100, and $160 have come in. Who is refreshed gets what is not missing.
+#[test]
+fn a_winner_who_is_refreshed_gets_a_part() {
+    for both in [true, false] {
+        let mut w = World::new();
+        let eth = w.market();
+        let (carol, tom) = (w.owner(200 * U), w.owner(200 * U));
+        let (paying, late) = (w.owner(500 * U), w.owner(500 * U));
+        w.trade(eth, &paying, &tom, 10 * U).unwrap();
+        w.trade(eth, &paying, &carol, 6 * U).unwrap();
+        w.trade(eth, &late, &carol, 4 * U).unwrap();
+        w.prices_without_keeper(&[(eth, 90 * U)]);
+        w.refresh(carol.pfl); // books both gains, $200 are owed
+        w.refresh(tom.pfl);
+        w.refresh(paying.pfl); // $160 come in, $40 are missing
+        w.refresh(tom.pfl);
+        if both {
+            w.refresh(carol.pfl);
+        }
+        let carols = if both { 260 * U } else { 200 * U };
+        assert_eq!((w.money(&tom), w.money(&carol)), (260 * U, carols));
+        let pool = w.data(eth);
+        w.refresh(tom.pfl);
+        assert!(w.data(eth) == pool, "a second refresh pays nothing");
+        w.check();
+    }
+}
+
 /// Two traders count the same paid money, one after the other. Both may open; both keep their maintenance margin
 /// locked, and the market that owes them does not change.
 #[test]
