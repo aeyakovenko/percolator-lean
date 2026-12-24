@@ -89,12 +89,27 @@ theorem onlyThreeInstructions : OnlyThreeInstructions := by
   · obtain ⟨two, found⟩ := record_row bounds row
     exact .inr (.inr ⟨e, two, found⟩)
 
-/-! ### Init does not touch an adapter -/
-
-theorem init_keeps {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+/-- A successful `[2, ..]` ran `record`. -/
+theorem ran_record {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
     {calls : List CpiCall} (bounds : AgaveTxBounds c ms sg ix)
-    (ran : RanCalling Adapter.init c ms sg ix pid c' calls) {k : Pubkey} {a : ChainAcct}
-    (get : c.accts k = some a) (marked : byteArrayReadU32 a.data 0 ≠ 0) : c'.accts k = some a := by
+    (ran : RanCalling Adapter.dispatch c ms sg ix pid c' calls) (two : byteArrayRead ix 0 = 2) :
+    RanCalling Adapter.record c ms sg ix pid c' calls := by
+  rw [dispatch_eq] at ran
+  obtain ⟨_, handler, listed, run⟩ := RanCalling.row bounds ran
+  rw [two] at listed
+  simp only [rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at listed
+  rcases listed with ⟨bad, _⟩ | ⟨bad, _⟩ | ⟨_, rfl⟩
+  · exact absurd bad (by decide)
+  · exact absurd bad (by decide)
+  · exact run
+
+/-! ### Init calls nothing and does not touch an adapter -/
+
+theorem init_quiet {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    {calls : List CpiCall} (bounds : AgaveTxBounds c ms sg ix)
+    (ran : RanCalling Adapter.init c ms sg ix pid c' calls) :
+    calls = [] ∧ ∀ (k : Pubkey) (a : ChainAcct), c.accts k = some a → byteArrayReadU32 a.data 0 ≠ 0 →
+      c'.accts k = some a := by
   have either : RanCalling initAdapterPlain c ms sg ix pid c' calls ∨
       RanCalling initAdapterQuote c ms sg ix pid c' calls := by
     obtain ⟨st, post, same, stack, now, time, none_, caller, privileges, lens, rent, policy, unlinked, done,
@@ -120,11 +135,13 @@ theorem init_keeps {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix :
       (_ : ∀ signer i, (h signer c.slot).targets i = adp)
       (_ : ∀ signer x, (∀ p ∈ (h signer c.slot).specs, p.2.Sat x p.1) → byteArrayReadU32 (x.acct adp).data 0 = 0)
       (_ : RanCalling (CheckedDispatch.exactly m (Handler.entryPda check h dupErr owned)) c ms sg ix pid c' calls)
-      (_ : m < 2 ^ 64), c'.accts k = some a := by
+      (_ : m < 2 ^ 64), calls = [] ∧ ∀ (k : Pubkey) (a : ChainAcct), c.accts k = some a →
+        byteArrayReadU32 a.data 0 ≠ 0 → c'.accts k = some a := by
     intro m check h dupErr owned safe bound quiet adp target fresh run fits
     obtain ⟨count, run⟩ := RanCalling.exactly bounds run fits
-    obtain ⟨_, s, _, saw, _, sat, _, _, _, _, wrote⟩ :=
+    obtain ⟨_, s, _, saw, _, sat, _, _, _, noCalls, wrote⟩ :=
       Handler.ran_pda_no_call h safe bound quiet bounds run fits
+    refine ⟨noCalls, fun k a get marked => ?_⟩
     refine wrote.kept k a get fun member => ?_
     simp only [List.map_ofFn, List.mem_ofFn, Function.comp] at member
     obtain ⟨i, is⟩ := member
@@ -146,6 +163,50 @@ theorem init_keeps {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix :
 
 /-! ### One instruction -/
 
+/-- One of the eight entries ran: it read the feed, wrote the adapter and called nothing. -/
+theorem record_says {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    {calls : List CpiCall} (bounds : AgaveTxBounds c ms sg ix)
+    (ran : RanCalling Adapter.record c ms sg ix pid c' calls) :
+    2 ≤ ix.size ∧ byteArrayRead ix 1 < 8 ∧ calls = [] ∧
+    ∃ x r, Saw x c ms sg ix pid ∧
+      FromFeed (decide (4 ≤ byteArrayRead ix 1)) x ⟨c.slot, c.unixTimestamp⟩ r ∧
+      Wrote c c' pid
+        [(x.key 0, (written (decide (4 ≤ byteArrayRead ix 1)) (x.acct 0).data r c.slot).words)] := by
+  obtain ⟨two, h, member, row⟩ := record_row bounds ran
+  have p := AdapterRecordProgram.recordProgram
+  have entry : ∀ (quote : Bool) (format : UInt8) (read : Limits → Query (Fin 2) 2 Reading),
+      Recorded h quote format read → (∀ x now r, Allowed quote format read x now r → FromFeed quote x now r) →
+      decide (4 ≤ byteArrayRead ix 1) = quote → byteArrayRead ix 1 < 8 →
+      2 ≤ ix.size ∧ byteArrayRead ix 1 < 8 ∧ calls = [] ∧
+      ∃ x r, Saw x c ms sg ix pid ∧
+        FromFeed (decide (4 ≤ byteArrayRead ix 1)) x ⟨c.slot, c.unixTimestamp⟩ r ∧
+        Wrote c c' pid
+          [(x.key 0, (written (decide (4 ≤ byteArrayRead ix 1)) (x.acct 0).data r c.slot).words)] := by
+    intro quote format read sentence from_ side small
+    obtain ⟨x, r, saw, allowed, noCalls, wrote⟩ := sentence c c' ms sg ix pid calls bounds row
+    rw [side]
+    exact ⟨two, small, noCalls, x, r, saw, from_ _ _ _ allowed, wrote⟩
+  simp only [recordEntries, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
+  rcases member with ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩
+  · exact entry _ _ _ p.customBase (fun _ _ _ h => .inl h) (by rw [e]; rfl) (by rw [e]; decide)
+  · exact entry _ _ _ p.pythBase (fun _ _ _ h => .inr (.inl h)) (by rw [e]; rfl) (by rw [e]; decide)
+  · exact entry _ _ _ p.chainlinkBase (fun _ _ _ h => .inr (.inr (.inl h))) (by rw [e]; rfl) (by rw [e]; decide)
+  · exact entry _ _ _ p.switchboardBase (fun _ _ _ h => .inr (.inr (.inr h))) (by rw [e]; rfl) (by rw [e]; decide)
+  · exact entry _ _ _ p.customQuote (fun _ _ _ h => .inl h) (by rw [e]; rfl) (by rw [e]; decide)
+  · exact entry _ _ _ p.pythQuote (fun _ _ _ h => .inr (.inl h)) (by rw [e]; rfl) (by rw [e]; decide)
+  · exact entry _ _ _ p.chainlinkQuote (fun _ _ _ h => .inr (.inr (.inl h))) (by rw [e]; rfl) (by rw [e]; decide)
+  · exact entry _ _ _ p.switchboardQuote (fun _ _ _ h => .inr (.inr (.inr h))) (by rw [e]; rfl) (by rw [e]; decide)
+
+theorem everyRecordReadsTheFeed : EveryRecordReadsTheFeed :=
+  fun _ _ _ _ _ _ _ bounds ran _ two => record_says bounds (ran_record bounds ran two)
+
+theorem callsOnlyInCrank : CallsOnlyInCrank := by
+  intro c c' ms sg ix pid calls bounds ran some_
+  rcases (onlyThreeInstructions c c' ms sg ix pid calls bounds ran).2 with ⟨_, run⟩ | ⟨one, run⟩ | ⟨two, _⟩
+  · exact absurd (init_quiet bounds run).1 some_
+  · exact ⟨one, run⟩
+  · exact absurd (record_says bounds (ran_record bounds ran two)).2.2.1 some_
+
 /-- A successful instruction of the program leaves an adapter as it was, or was a record of it. -/
 theorem one_instruction {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid key : Pubkey}
     {calls : List CpiCall} {a : ChainAcct} (bounds : AgaveTxBounds c ms sg ix)
@@ -159,8 +220,8 @@ theorem one_instruction {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} 
     rw [get]
   have marked : byteArrayReadU32 a.data 0 = MAGIC_ADAPTER := magic
   rcases (onlyThreeInstructions c c' ms sg ix pid calls bounds ran).2 with
-    ⟨_, run⟩ | ⟨_, run⟩ | ⟨_, _, h, member, row⟩
-  · refine .inl (init_keeps bounds run get ?_)
+    ⟨_, run⟩ | ⟨_, run⟩ | ⟨two, _⟩
+  · refine .inl ((init_quiet bounds run).2 key a get ?_)
     rw [marked]
     decide
   · obtain ⟨x, u, made, saw, _, _, _, _, _, _, _, _, mktMagic, _, _, _, wrote⟩ :=
@@ -170,34 +231,14 @@ theorem one_instruction {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} 
     have : x.acct 1 = a := by rw [saw.acct 1, ← m, found]
     rw [this, show (0 : UInt64).toNat = 0 from rfl, marked] at mktMagic
     exact absurd mktMagic (by decide)
-  · have entry : ∀ (h : Ptr → SolanaM Unit) (quote : Bool) (format : UInt8)
-        (read : Limits → Query (Fin 2) 2 Reading), Recorded h quote format read →
-        RanCalling h c ms sg ix pid c' calls →
-        (∀ x now r, Allowed quote format read x now r → FromFeed quote x now r) →
-        c'.accts key = some a ∨
-          ∃ quote x r, Saw x c ms sg ix pid ∧ x.key 0 = key ∧ FromFeed quote x ⟨c.slot, c.unixTimestamp⟩ r ∧
-            c'.accts key = some { a with data := afterWrites a (written quote a.data r c.slot).words } := by
-      intro h quote format read sentence run from_
-      obtain ⟨x, r, saw, allowed, _, wrote⟩ := sentence c c' ms sg ix pid calls bounds run
-      by_cases target : x.key 0 = key
-      · have acct : x.acct 0 = a := by rw [saw.acct 0, target, found]
-        rw [acct] at wrote
-        have after := wrote.written _ (List.mem_singleton.mpr rfl) a (target ▸ get)
-        rw [target] at after
-        exact .inr ⟨quote, x, r, saw, target, from_ _ _ _ allowed, after⟩
-      · exact .inl (wrote.kept key a get (by simpa using Ne.symm target))
-    simp only [recordEntries, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
-    have p := AdapterRecordProgram.recordProgram
-    rcases member with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ |
-      ⟨_, rfl⟩
-    · exact entry _ _ _ _ p.customBase row fun _ _ _ h => .inl h
-    · exact entry _ _ _ _ p.pythBase row fun _ _ _ h => .inr (.inl h)
-    · exact entry _ _ _ _ p.chainlinkBase row fun _ _ _ h => .inr (.inr (.inl h))
-    · exact entry _ _ _ _ p.switchboardBase row fun _ _ _ h => .inr (.inr (.inr h))
-    · exact entry _ _ _ _ p.customQuote row fun _ _ _ h => .inl h
-    · exact entry _ _ _ _ p.pythQuote row fun _ _ _ h => .inr (.inl h)
-    · exact entry _ _ _ _ p.chainlinkQuote row fun _ _ _ h => .inr (.inr (.inl h))
-    · exact entry _ _ _ _ p.switchboardQuote row fun _ _ _ h => .inr (.inr (.inr h))
+  · obtain ⟨_, _, _, x, r, saw, from_, wrote⟩ := record_says bounds (ran_record bounds ran two)
+    by_cases target : x.key 0 = key
+    · have acct : x.acct 0 = a := by rw [saw.acct 0, target, found]
+      rw [acct] at wrote
+      have after := wrote.written _ (List.mem_singleton.mpr rfl) a (target ▸ get)
+      rw [target] at after
+      exact .inr ⟨_, x, r, saw, target, from_, after⟩
+    · exact .inl (wrote.kept key a get (by simpa using Ne.symm target))
 
 /-! ### What the words of a record leave -/
 

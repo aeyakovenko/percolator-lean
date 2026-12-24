@@ -86,8 +86,9 @@ def NoQuote (_x : Query.Inputs (Fin 5)) (_now : Handler.ClockNow) (_cfg : CrankC
 /-- **One crank.** The accounts were the config of this program in state `state`, the market and the
 program that it names, and the market belongs to that program. `crankPlan` decided on what those
 accounts held. Then exactly one call was made: to that program, `UpdateOracle` with the decided
-price, the market writable and account 3 signing. Four words of the config hold the result, and no
-other account that was not passed to the call changed. -/
+price, the market writable and account 3 marked as signer. Four words of the config hold the result,
+and no other account that was not passed to the call changed. It does not say whose address account 3
+is, or who else could sign for it. -/
 def Cranked (state : UInt8)
     (quoted : Query.Inputs (Fin 5) → Handler.ClockNow → CrankCfg → Percolator.Oracle.Quote → Prop)
     (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)

@@ -37,6 +37,36 @@ def OnlyThreeInstructions : Prop :=
         (byteArrayRead ix 0 = 2 ∧ 2 ≤ ix.size ∧
           ∃ entry, (byteArrayRead ix 1, entry) ∈ recordEntries ∧ RanCalling entry c ms sg ix pid c' calls))
 
+/-- `r` is what an allowed record of this side reads from the feed of the adapter, in one of the four
+formats. `Allowed` says that the feed account and its owner are those fixed at Init. -/
+def FromFeed (quote : Bool) (x : Query.Inputs (Fin 2)) (now : Handler.ClockNow) (r : Reading) : Prop :=
+  Allowed quote FEED_CUSTOM customReading x now r ∨
+  Allowed quote FEED_PYTH_V2 (fun lim => pythReading lim quote) x now r ∨
+  Allowed quote FEED_CHAINLINK chainlinkReading x now r ∨
+  Allowed quote FEED_SWITCHBOARD switchboardReading x now r
+
+/-- **Every Record reads the adapter's own feed and writes the adapter.** The second byte is below 8;
+from 4 on it records the quote side. The side gets what the feed holds, no other account changes and
+no program is called. So there is no other kind of record. -/
+def EveryRecordReadsTheFeed : Prop :=
+  ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
+    (calls : List CpiCall), AgaveTxBounds c ms sg ix →
+    RanCalling Percolator.Oracle.Adapter.dispatch c ms sg ix pid c' calls →
+    0 < ix.size → byteArrayRead ix 0 = 2 →
+    2 ≤ ix.size ∧ byteArrayRead ix 1 < 8 ∧ calls = [] ∧
+    ∃ x r, Saw x c ms sg ix pid ∧
+      FromFeed (decide (4 ≤ byteArrayRead ix 1)) x ⟨c.slot, c.unixTimestamp⟩ r ∧
+      Wrote c c' pid
+        [(x.key 0, (written (decide (4 ≤ byteArrayRead ix 1)) (x.acct 0).data r c.slot).words)]
+
+/-- **The adapter calls a program, and signs for it, only in Crank.** Which call that is, with which
+price, is `AdapterCrankProgram.Cranked`. -/
+def CallsOnlyInCrank : Prop :=
+  ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
+    (calls : List CpiCall), AgaveTxBounds c ms sg ix →
+    RanCalling Percolator.Oracle.Adapter.dispatch c ms sg ix pid c' calls → calls ≠ [] →
+    byteArrayRead ix 0 = 1 ∧ RanCalling Percolator.Oracle.crankAdapter c ms sg ix pid c' calls
+
 /-- The offsets that Record and Crank read are those of the record. -/
 example :
     AdpOff.magic = 0 ∧ AdpOff.feedType = Rec.Adapter.feedTypeOff ∧
@@ -69,14 +99,6 @@ def SettingsFixed : Prop :=
   ∀ (c c' : Chain) (history : List TxEntry) (key : Pubkey),
     HistoryPath (EntryStep d) c history c' → IsAdapter d.progId key c →
     IsAdapter d.progId key c' ∧ settings (c'.acctOrEmpty key).data = settings (c.acctOrEmpty key).data
-
-/-- `r` is what an allowed record of this side reads from the feed of the adapter, in one of the four
-formats. `Allowed` says that the feed account and its owner are those fixed at Init. -/
-def FromFeed (quote : Bool) (x : Query.Inputs (Fin 2)) (now : Handler.ClockNow) (r : Reading) : Prop :=
-  Allowed quote FEED_CUSTOM customReading x now r ∨
-  Allowed quote FEED_PYTH_V2 (fun lim => pythReading lim quote) x now r ∨
-  Allowed quote FEED_CHAINLINK chainlinkReading x now r ∨
-  Allowed quote FEED_SWITCHBOARD switchboardReading x now r
 
 /-- The entry `e`, run on `s`, was a record of this side of the adapter at `key`, reading its feed,
 and `s'` holds the side that the record makes from the one in `s`. -/

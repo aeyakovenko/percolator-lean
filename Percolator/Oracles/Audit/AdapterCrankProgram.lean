@@ -37,7 +37,9 @@ def decision (adp mkt : ByteArray) (now : Now) : Query.Scalar Update :=
 
 /-- **What one accepted crank did:** the accounts were this adapter, the market it names and that
 market's program; the price is `decision` of the two accounts; exactly one `UpdateOracle` call
-was made with it, account 3 signing; no account outside the call changed. -/
+was made with it, to that program, with the market writable and account 2 marked as signer; no
+account outside the call changed. It does not say whose address account 2 is, or who else could
+sign for it. -/
 def Cranked : Prop :=
   ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
     (calls : List CpiCall), AgaveTxBounds c ms sg ix → RanCalling crankAdapter c ms sg ix pid c' calls →

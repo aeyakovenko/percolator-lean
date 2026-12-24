@@ -131,6 +131,42 @@ theorem no_price_without_good_base (base : Side) (basePyth hasQuote : Bool) (quo
   rw [ite_eq_right (by rw [ordinary]; decide)] at source
   exact source.1
 
+/-- `AdapterCrankRejectsStaleOrBadFeed`, a bad publication: whatever format read it, one that is broken, or new and
+not usable (old, too wide, out of range), leaves a side that no crank may take a price from. -/
+theorem bad_publication_is_not_good (s : Side) (r : Reading) (wellFormed good : Prop) (id time : UInt64)
+    (price conf : Nat) (says : Percolator.Oracles.Audit.AdapterRead.Says r wellFormed id time price conf good)
+    (bad : ¬ wellFormed ∨ (s.seen ≤ r.id ∧ ¬ good)) (slot : UInt64) (pyth : Bool) (lim : CrankLimits) (now : Now) :
+    ¬ Percolator.Oracles.Audit.AdapterCrank.Good (record s r slot) pyth lim now := by
+  intro fine
+  have live := fine.live
+  unfold record at live
+  cases ok : r.ok with
+  | false => simp [ok] at live
+  | true =>
+    have formed := says.ok.mp ok
+    rcases bad with broken | ⟨new, unusable⟩
+    · exact broken formed
+    have no : r.usable = false := Bool.eq_false_iff.mpr fun yes => unusable ((says.usable formed).mp yes)
+    have later : ¬ r.id < s.seen := UInt64.not_lt.mpr new
+    simp [ok, no, later] at live
+
+/-- `AdapterInitAuthAndPin` and `AdapterInitRejectsBadAuthOrParams`, the rest: an Init that succeeds was signed by an
+adapter never set up before, for a market of `core` that names the adapter's address, within the limits. It stores the
+feed account and its owner, changes no other account and calls nothing. -/
+theorem init_rest (d : Percolator.Oracles.Audit.AdapterInit.Init) (ok : d.ok) :
+    d.adapter.signed ∧ IsRecord d.adapter.old d.pid Percolator.Oracle.Rec.Adapter.size 0 ∧
+    IsRecord d.market.old d.core.key Percolator.Rec.Market.size Percolator.MAGIC_MARKET ∧
+    d.market.before.oracleAuth = d.authority.key ∧
+    byteArrayReadU64 d.ix 12 ≤ BPS_DEN ∧ byteArrayReadU64 d.ix 20 ≤ BPS_DEN ∧
+    byteArrayRead d.ix 2 ≤ FEED_SWITCHBOARD ∧
+    (∃ bump, d.adapter.after = d.record bump ∧ (d.record bump).feedAccount = d.feed.key ∧
+      (d.record bump).feedOwner = d.feed.old.owner) ∧
+    d.OnlyChanges [d.adapter.key] ∧ d.calls = [] := by
+  have allowed := AdapterInit.onlyIf d ok
+  obtain ⟨⟨bump, _, after⟩, _, _, only, calls⟩ := AdapterInit.effect d ok
+  exact ⟨allowed.signed.1, allowed.fresh, allowed.market, allowed.named, allowed.args.conf, allowed.args.funding,
+    allowed.args.feed, ⟨bump, after, rfl, rfl⟩, only, calls⟩
+
 end Percolator.Oracles.Proofs.AdapterOldPromises
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Oracles.Proofs.AdapterOldPromises."
