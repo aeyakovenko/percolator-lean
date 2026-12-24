@@ -23,7 +23,8 @@ theorem conserved (page : ShareValue.Promises) (was : Pooled ins core c k) (kind
     (live : (marketOf c' k).status ≠ STATUS_RESOLVED) :
     0 < shares c' k ∧ insurers (marketOf c k) * shares c' k ≤ insurers (marketOf c' k) * shares c k := by
   obtain ⟨some_, value⟩ := page.1 ins core k c c' es was kind path after live
-  have rules := (page.2.2.2.2.2 ins core k c c' was).1 ⟨es, path⟩
+  have rules := (Insurance.Proofs.History.poolRulesStay ins c c' _ k was.1
+    (Insurance.Proofs.ShareLoan.forUs_all path).choose_spec was.2.2.2.1).2.1
   have kind' : (poolAt c' k).poolKind = 0 := by
     rw [rules]
     exact kind

@@ -1,4 +1,4 @@
-import Percolator.Insurance.Audit.InsuranceAll
+import Percolator.Insurance.Proofs.EarningPromises
 
 /-! `EarningStartsNow` (Insurance/Audit/InsuranceStart at e5372d76) from `NobodyEarnsEarlier` alone, for every
 instruction, also a refused one. The old premises are gone: accounts listed twice, a pool that names this program as its
@@ -7,6 +7,7 @@ removes it. -/
 set_option autoImplicit false
 namespace DeriveEarning
 open LeanSVM LeanSVM.Verify Percolator.InsuranceModule Percolator.Insurance.Audit
+open Percolator.Insurance.Proofs.EarningPromises (NobodyEarnsEarlier HoldsReceipt earning)
 
 theorem earning_starts_now (all : NobodyEarnsEarlier) (op : UInt8) (d : Attempt Percolator.InsuranceModule.dispatch op 0)
     (k : Pubkey) (there : IsReceipt d.after d.pid k) :
