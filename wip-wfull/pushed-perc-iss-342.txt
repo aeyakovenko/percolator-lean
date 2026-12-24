@@ -126,3 +126,4 @@ w271-takeover-reuse
 wissues-430
 wpin-clear-money
 wwords-432
+w272-ewma-premium
