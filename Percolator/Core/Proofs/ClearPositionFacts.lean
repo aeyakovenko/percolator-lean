@@ -88,12 +88,12 @@ structure Facts (r : Call) (i : Nat) (l : Rec.Leg) (n' : Numbers) : Prop where
   apart : r.mkt.key ≠ r.pfl.key
   marketOwner : (r.c.acctOrEmpty r.mkt.key).owner = r.pid
   marketMarker : byteArrayReadU32 (r.c.acctOrEmpty r.mkt.key).data 0 = Rec.Market.marker
-  marketSize : (r.c.acctOrEmpty r.mkt.key).data.size = 424
+  marketSize : (r.c.acctOrEmpty r.mkt.key).data.size = 440
   portfolioSize : (r.c.acctOrEmpty r.pfl.key).data.size = 904
   closed : Closed (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 96)))
     (numbersOf l r.m r.h) n'
   /-- Only the data of the two accounts changes, not their lengths. -/
-  marketData : ∃ data, data.size = 424 ∧ byteArrayReadU32 data 0 = Rec.Market.marker ∧
+  marketData : ∃ data, data.size = 440 ∧ byteArrayReadU32 data 0 = Rec.Market.marker ∧
     r.after.acctOrEmpty r.mkt.key = { r.c.acctOrEmpty r.mkt.key with data := data }
   portfolioData : ∃ data, data.size = 904 ∧
     byteArrayReadU32 data 0 = byteArrayReadU32 (r.c.acctOrEmpty r.pfl.key).data 0 ∧
@@ -253,7 +253,7 @@ theorem market_after (r : Call) (ok : r.ok) : MarketOf r.after r.pid r.m.dex r.m
                       rawBasisShort := r.m'.rawBasisShort, activeLegs := r.m'.activeLegs } := by
   obtain ⟨-, -, -, isMkt, -⟩ := onlyIf.1 r ok
   obtain ⟨_, _, new, -, -, -, -, -, -, -, mkt, -⟩ := written r ok
-  have long : (r.c.acctOrEmpty r.mkt.key).data.size = 424 := isMkt.2.2.1
+  have long : (r.c.acctOrEmpty r.mkt.key).data.size = 440 := isMkt.2.2.1
   have now : r.m' = { r.m with
       oiLong := new.oiLong, oiShort := new.oiShort, rawBasisLong := new.rawLong,
       rawBasisShort := new.rawShort, activeLegs := new.activeLegs } := by
@@ -285,7 +285,7 @@ theorem facts (r : Call) (done : r.Happened) : ∃ i l n', Facts r i l n' := by
   rw [ea] at isa afterMkt mr
   rw [eb] at isb afterPfl h
   have owna : a.owner = r.pid := ea ▸ isMkt.2.1
-  have sa : a.data.size = 424 := ea ▸ isMkt.2.2.1
+  have sa : a.data.size = 440 := ea ▸ isMkt.2.2.1
   have sb : b.data.size = 904 := eb ▸ isPfl.2.2.1
   have marker : byteArrayReadU32 a.data 0 = Rec.Market.marker := ea ▸ isMkt.2.2.2
   have rs := read.status

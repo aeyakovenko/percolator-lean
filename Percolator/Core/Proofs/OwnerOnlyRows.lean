@@ -229,7 +229,7 @@ theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
     Mine r.pid dex p r.c r.committed := by
   obtain ⟨only, -, -⟩ := Proofs.PortfolioRan.onlyTheseAccounts r which ok
   have facts : PortfolioOf r.c r.pid r.dex.key r.portfolio.key ∧
-      ∀ a ∈ r.markets, (r.c.acctOrEmpty a.key).data.size = 424 := by
+      ∀ a ∈ r.markets, (r.c.acctOrEmpty a.key).data.size = 440 := by
     rcases which with h | h
     · cases h
       obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.refresh.wellFormed r

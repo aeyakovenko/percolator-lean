@@ -225,7 +225,8 @@ theorem price_step (small : Small w) (x : Which) (b : Body) (will : IsBody b Rec
     (result : let d := priceCall small x new
       { d.mkt.before with
         markPrice := d.new, lastOracleSlot := d.c.slot, premiumEwma := d.premium
-        kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat } =
+        kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat
+        remLong := UInt64.ofNat d.remLong.toNat, remShort := UInt64.ofNat d.remShort.toNat } =
       Rec.Market.readBytes b.data) :
     Leads w (priceMetas x) [priceKey] (priceData new) (w.setMkt x b) := by
   have ok := (price_works _).mpr allowed

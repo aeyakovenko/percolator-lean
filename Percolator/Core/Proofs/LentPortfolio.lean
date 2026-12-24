@@ -203,12 +203,13 @@ theorem portfolio_owes {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   have stays : ((marketAt r.after l.market).status = (r.m l).status ∨
         (marketAt r.after l.market).status = STATUS_WINDDOWN) ∧
       (marketAt r.after l.market).kLong = (r.m l).kLong ∧ (marketAt r.after l.market).kShort = (r.m l).kShort ∧
-      r.missing l ≤ (r.m l).buffer.toNat := by
+      r.missing l ≤ (r.m l).buffer.toNat ∧ (marketAt r.after l.market).remLong = (r.m l).remLong ∧
+      (marketAt r.after l.market).remShort = (r.m l).remShort := by
     by_cases broke : r.Broke l
     rotate_left
     · have kept := ((PortfolioThen.positionsStay r which h).1 l inside broke).1
       unfold OnlyMoneyMoved at kept
-      refine ⟨.inl (by rw [kept]), by rw [kept], by rw [kept], ?_⟩
+      refine ⟨.inl (by rw [kept]), by rw [kept], by rw [kept], ?_, by rw [kept], by rw [kept]⟩
       have none : r.missing l = 0 := Nat.eq_zero_of_not_pos broke
       omega
     have close : r.isClose := which.resolve_left fun refresh =>
@@ -217,7 +218,7 @@ theorem portfolio_owes {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
     dsimp only at others_
     obtain ⟨moved, -, status, down, -⟩ := others_
     unfold OnlyMoneyAndSides at moved
-    refine ⟨status, by rw [moved], by rw [moved], ?_⟩
+    refine ⟨status, by rw [moved], by rw [moved], ?_, by rw [moved], by rw [moved]⟩
     refine Nat.le_of_not_lt fun short => ?_
     have empty : (marketAt r.after l.market).buffer = 0 := UInt64.toNat_inj.mp (by
       change _ = 0
@@ -225,7 +226,7 @@ theorem portfolio_owes {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
     have wound := down.mpr (.inr (.inl empty))
     rw [wound] at active
     exact absurd active (by decide)
-  obtain ⟨status, long, short, covered⟩ := stays
+  obtain ⟨status, long, short, covered, leftLong, leftShort⟩ := stays
   have live : (marketAt r.c l.market).status = STATUS_ACTIVE := by
     rcases status with same | wound
     · exact same ▸ active
@@ -267,6 +268,7 @@ theorem portfolio_owes {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   have covered_ : r.missing l = min (r.missing l) (r.m l).buffer.toNat := by omega
   change room (r.m l) - due r.c r.portfolio.key l.market ≤ room (marketAt r.after l.market)
   unfold room
+  rw [leftLong, leftShort]
   generalize r.m l = m at cash front books covered_ ⊢
   generalize marketAt r.after l.market = m' at cash front books ⊢
   generalize due r.c r.portfolio.key l.market = d at rounded ⊢
@@ -275,8 +277,9 @@ theorem portfolio_owes {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   generalize r.loss l = loss at cash front within split_
   generalize r.missing l = missing at cash front within covered_
   generalize r.result l = result at split_ rounded
-  exact room_grows m.realizedPool.toNat m.insFronted.toNat m.totalPosPnl.toNat m'.realizedPool.toNat
+  have grown := room_grows m.realizedPool.toNat m.insFronted.toNat m.totalPosPnl.toNat m'.realizedPool.toNat
     m'.insFronted.toNat m'.totalPosPnl.toNat _ paid l.posPnl.toNat gain loss missing
     (min missing m.buffer.toNat) result d _ cash front books paidAll split_ rfl within covered_ rounded
+  omega
 
 end Percolator.Core.Proofs.Lent

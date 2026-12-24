@@ -29,10 +29,13 @@ holds a position it can set any price.
 WARNING: the gains and losses of a side are counted in an index of 64 bits. It starts in the middle, 2^62 above zero,
 and one unit of price is 10,000 units of index (`K_SCALE`). An update that would take an index out of its field is
 refused; if the price key cannot give any other price, the market goes stale and can only be wound down. Price moves up
-and down cancel, except on a side that was cut: there every update is rounded against the side, by less than one unit of
-index for each unit of a position, and that adds up (the Core Op 2 page says what it costs). Funding in one direction
-adds up too. At the highest price (1,000,000 dollars) and the highest funding (10% in eight hours), always in one
-direction, the room lasts about four years; at 100 dollars, tens of thousands. -/
+and down cancel in the index while no contract and no unit is opened, closed or taken over (`Price.DownAndUpCancel`);
+funding in one direction adds up. At the highest price (1,000,000 dollars) and the highest funding (10% in eight
+hours), always in one direction, the room lasts about four years; at 100 dollars, tens of thousands.
+
+On a side that was cut, one unit's share of a step is not a whole number of index. What is left over is kept for the
+side (`remLong`, `remShort`) and counts at the next price. It belongs to no position and stays in the pool: once the
+market winds down no price comes any more, and it goes with the rest of what the pool holds above what it owes. -/
 
 def Price.new (d : Price) : UInt64 := byteArrayReadU64 d.ix 1
 /-- 0: the longs pay the funding. 1: the shorts pay it. -/
@@ -64,17 +67,24 @@ def Price.gain (d : Price) : Int :=
     (if d.side = 0 then -(d.funding : Int) else d.funding)
 /-- The same without the sign. -/
 def Price.step (d : Price) : Nat := d.gain.natAbs
-/-- The winning side, `oi` contracts on `raw` units: rounded down, and never more than one full step per unit. -/
-def Price.up (d : Price) (oi raw : UInt64) : Nat :=
-  if raw = 0 ∨ raw ≤ oi then d.step else oi.toNat * d.step / raw.toNat
-/-- The paying side: rounded up. -/
-def Price.down (d : Price) (oi raw : UInt64) : Nat :=
-  if raw = 0 then d.step else (oi.toNat * d.step + raw.toNat - 1) / raw.toNat
-def Price.kLong (d : Price) : Int := let m := d.mkt.before
-  if 0 ≤ d.gain then m.kLong.toNat + d.up m.oiLong m.rawBasisLong else m.kLong.toNat - d.down m.oiLong m.rawBasisLong
-def Price.kShort (d : Price) : Int := let m := d.mkt.before
-  if 0 ≤ d.gain then m.kShort.toNat - d.down m.oiShort m.rawBasisShort
-  else m.kShort.toNat + d.up m.oiShort m.rawBasisShort
+/-- A side of the market after the price, as one number: `raw` times its index plus what is left over, in parts of
+`raw`. The side has `oi` contracts on `raw` units and had index `k` and left over `rem`. The number moves by exactly
+`oi` steps, up for the side that wins and down for the side that pays. A side that wins gets at most a full step per
+unit. A change of the units may have left `rem` at `raw` or more: then it counts as `raw - 1`, so the change takes less
+than one unit of index for each unit that the side had. Nobody holds the side: its index moves by the step. -/
+def Price.exact (d : Price) (wins : Bool) (oi raw k rem : UInt64) : Int :=
+  let units := max 1 raw.toNat
+  let contracts := if raw = 0 ∨ (wins ∧ raw < oi) then units else oi.toNat
+  (units * k.toNat + min rem.toNat (units - 1) : Nat) + (if wins then 1 else -1) * (contracts * d.step : Nat)
+def Price.long (d : Price) : Int := let m := d.mkt.before
+  d.exact (decide (0 ≤ d.gain)) m.oiLong m.rawBasisLong m.kLong m.remLong
+def Price.short (d : Price) : Int := let m := d.mkt.before
+  d.exact (decide (d.gain < 0)) m.oiShort m.rawBasisShort m.kShort m.remShort
+/-- The new index is that number divided by the units, rounded down, and what is left over is the rest. -/
+def Price.kLong (d : Price) : Int := d.long / (max 1 d.mkt.before.rawBasisLong.toNat : Nat)
+def Price.kShort (d : Price) : Int := d.short / (max 1 d.mkt.before.rawBasisShort.toNat : Nat)
+def Price.remLong (d : Price) : Int := d.long % (max 1 d.mkt.before.rawBasisLong.toNat : Nat)
+def Price.remShort (d : Price) : Int := d.short % (max 1 d.mkt.before.rawBasisShort.toNat : Nat)
 /-- The remembered premium goes back to neutral, in a straight line from the last update: many updates make it fade
 more slowly at the end (37% is left after `slots` of an update every slot). -/
 def Price.premium (d : Price) : UInt64 :=
@@ -108,12 +118,32 @@ def Price.Works : Prop := ∀ d : Price, d.ok ↔ d.Allowed
 def Price.Effect : Prop := ∀ d : Price, d.ok →
   d.mkt.after = { d.mkt.before with
     markPrice := d.new, lastOracleSlot := d.c.slot, premiumEwma := d.premium
-    kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat } ∧
+    kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat
+    remLong := UInt64.ofNat d.remLong.toNat, remShort := UInt64.ofNat d.remShort.toNat } ∧
   d.mkt.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧ d.OnlyChanges [d.mkt.key]
+
+/-- A move and the same move back give both indexes back, if no contract and no unit was opened, closed or taken over in
+between. What is left over is then what it was (cut to less than the units, as above). So rounding in the price updates
+does not add up, however often the price goes down and up. This is about the index: a position that is settled in
+between is rounded on its own, and funding is part of the step. That a side never has more contracts than units holds in
+every state that Core reaches (`Headline.StaysSane`). -/
+def Price.DownAndUpCancel : Prop := ∀ d e : Price, d.ok → e.ok → e.gain = -d.gain →
+  let m := d.mkt.before
+  let n := d.mkt.after
+  let a := e.mkt.before
+  m.oiLong ≤ m.rawBasisLong → m.oiShort ≤ m.rawBasisShort →
+  a.oiLong = n.oiLong ∧ a.oiShort = n.oiShort ∧ a.rawBasisLong = n.rawBasisLong ∧ a.rawBasisShort = n.rawBasisShort ∧
+    a.kLong = n.kLong ∧ a.kShort = n.kShort ∧ a.remLong = n.remLong ∧ a.remShort = n.remShort →
+  e.mkt.after.kLong = m.kLong ∧ e.mkt.after.kShort = m.kShort ∧
+  e.mkt.after.remLong.toNat = min m.remLong.toNat (max 1 m.rawBasisLong.toNat - 1) ∧
+  e.mkt.after.remShort.toNat = min m.remShort.toNat (max 1 m.rawBasisShort.toNat - 1)
 
 /-- A first price, and a move with positions and funding. -/
 def Price.Examples : Prop := (∃ d : Price, d.ok ∧ d.mkt.before.markPrice = 0) ∧
-  ∃ d : Price, d.ok ∧ ¬ d.empty ∧ d.funding ≠ 0
+  (∃ d : Price, d.ok ∧ ¬ d.empty ∧ d.funding ≠ 0) ∧
+  -- a move and the same move back on a side that was cut, where something is left over
+  ∃ d e : Price, d.ok ∧ e.ok ∧ e.gain = -d.gain ∧ e.mkt.before = d.mkt.after ∧
+    d.mkt.before.oiLong < d.mkt.before.rawBasisLong ∧ d.mkt.after.remLong ≠ d.mkt.before.remLong
 
 /-! ### Op 5: a trader makes an empty portfolio. Accounts: dex, portfolio (writable, signs), owner (signs).
 

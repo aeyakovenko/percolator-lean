@@ -322,3 +322,28 @@ fn fifteen_markets_in_a_takeover() {
         w.check();
     }
 }
+
+/// Two hundred moves down and back up on a side that was cut, where each move leaves something over (#440). Nobody
+/// settles in between. Both indexes come back to the unit.
+#[test]
+fn down_and_up_on_a_cut_side() {
+    let mut w = World::new();
+    let btc = w.market();
+    w.donate(DEPOSIT_BUFFER, btc, 50 * U);
+    let (ann, bob, dan) = (w.owner(100 * U), w.owner(1_000 * U), w.owner(1_000 * U));
+    w.trade(btc, &ann, &bob, 10 * U).unwrap();
+    w.trade(btc, &dan, &bob, 3 * U).unwrap();
+    w.prices_without_keeper(&[(btc, 88 * U)]);
+    w.send(close_broken(&w, &ann), &[]).unwrap();
+    assert_eq!(w.of_market(btc, "oiShort"), 3 * U);
+    assert_eq!(w.of_market(btc, "rawBasisShort"), 13 * U, "the short side is cut");
+    let before = (w.of_market(btc, "kLong"), w.of_market(btc, "kShort"));
+    for _ in 0..200 {
+        for price in [88 * U - 1_000, 88 * U] {
+            w.wait(1);
+            w.price(btc, price);
+        }
+    }
+    assert_eq!((w.of_market(btc, "kLong"), w.of_market(btc, "kShort")), before);
+    assert_eq!(w.of_market(btc, "remShort"), 0);
+}

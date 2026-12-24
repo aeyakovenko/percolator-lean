@@ -7,7 +7,7 @@ import Percolator.Core.Proofs.PaysStep
 # `LentInsuranceComesBack` (4b of the headline page) over the rows of the table
 
 In an active market `S * (pool - lent - owed)` is at least what the open positions have not booked:
-`units * (index - entryK)`, summed. Each operation owes that it keeps this (`Balanced`). With every position settled
+`units * (index - entryK)`, summed, plus the remainders of the price steps. Each operation owes that it keeps this (`Balanced`). With every position settled
 the sum is 0, so the pool is at least what is lent; lending only happens from an empty pool, so nothing is lent.
 -/
 set_option autoImplicit false
@@ -29,10 +29,12 @@ def due (c : Chain) (p k : Pubkey) : Int := ((held c p k).map (open_ (marketAt c
 
 def dues (c : Chain) (ps : List Pubkey) (k : Pubkey) : Int := (ps.map fun p => due c p k).sum
 
-/-- The market's money that no winner is owed and nobody has lent, scaled the same way. -/
+/-- The market's money that no winner is owed and nobody has lent, scaled the same way, less what the price steps
+have left over. -/
 def room (m : Rec.Market) : Int :=
   (POS_SCALE.toNat * K_SCALE.toNat : Nat) *
-    ((m.realizedPool.toNat : Int) - m.insFronted.toNat - m.totalPosPnl.toNat)
+    ((m.realizedPool.toNat : Int) - m.insFronted.toNat - m.totalPosPnl.toNat) -
+    ((m.remLong.toNat : Int) + m.remShort.toNat)
 
 /-- The invariant of one market. `ps` holds every portfolio that has something unbooked there. -/
 def Balanced (c : Chain) (pid dex k : Pubkey) : Prop :=

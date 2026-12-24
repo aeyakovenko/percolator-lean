@@ -37,11 +37,11 @@ structure Seen where
   price : UInt64
   side : UInt8
   (funding last old maxMove cfg : UInt64)
-  (oiLong oiShort rawLong rawShort kLong kShort premium : UInt64)
+  (oiLong oiShort rawLong rawShort kLong kShort remLong remShort premium : UInt64)
 
 /-- What Op 4 computes. -/
 structure Moved where
-  (kLong kShort premium : UInt64)
+  (kLong kShort remLong remShort premium : UInt64)
 
 /-- Nobody holds anything. -/
 @[inline] def Seen.empty (s : Seen) : Bool := s.oiLong == 0 && s.oiShort == 0 && s.rawLong == 0 && s.rawShort == 0
@@ -62,13 +62,25 @@ structure Moved where
         (POS_SCALE * SLOTS_PER_8H)
       Scalar.require (s.side <= 1 && s.funding <= (if cap < left then cap else left)) PErr.oracleClamp
 
-/-- The index of a side that wins: rounded down, and never more than one full step per unit. -/
-@[inline] def up (step oi raw : UInt64) : Query.Scalar UInt64 :=
-  condScalar (raw == 0 || oi >= raw) (Scalar.pure step) (Scalar.mulDiv oi step raw)
+/-- A choice as a call: several choices on one condition do not certify inline. -/
+@[noinline] def choose (c : Bool) (a b : UInt64) : UInt64 := if c then a else b
 
-/-- The index of a side that pays: rounded up. -/
-@[inline] def down (step oi raw : UInt64) : Query.Scalar UInt64 :=
-  condScalar (raw == 0) (Scalar.pure step) (mulDivCeil oi step raw)
+/-- The new index and remainder of one side. `rem` of `raw` parts of the next unit of index are owed to the side.
+Afterwards `raw * index + rem` is larger by `oi * step` if the side wins, smaller by it if it pays, and `rem < raw`.
+A side that nobody holds moves by `step` and keeps nothing. -/
+@[inline] def side (wins : Bool) (step oi raw k rem : UInt64) : Query.Scalar (UInt64 × UInt64) := do
+  let parts := choose (raw == 0) 1 raw
+  -- a winner gets at most a full step per unit
+  let contracts := choose (raw == 0 || (wins && raw < oi)) parts oi
+  let q ← Scalar.mulDiv contracts step parts
+  let m := contracts * step - q * parts
+  -- a change of the units may have left more than the side can be owed
+  let r := choose (rem < parts) rem (parts - 1)
+  let carry := if wins then parts - r <= m else r < m
+  let moved ← Scalar.add q (choose carry 1 0)
+  let left := choose wins (choose carry (m - (parts - r)) (m + r)) (choose carry (parts - (m - r)) (r - m))
+  Scalar.require (moved <= choose wins (0xFFFFFFFFFFFFFFFF - k) k) Err.arithmeticOverflow
+  return (choose wins (k + moved) (k - moved), left)
 
 /-- Op 4. `step` is what a long position of one coin wins or loses, in index units: the price change, and the
 funding. -/
@@ -86,15 +98,9 @@ funding. -/
   let step := if rises == shortsPay then moved + s.funding
     else if moved >= s.funding then moved - s.funding else s.funding - moved
   let premium := oraclePremiumPure s.empty s.cfg (now - s.last) s.premium
-  condScalar longsWin
-    (do
-      let kLong ← Scalar.add s.kLong (← up step s.oiLong s.rawLong)
-      let kShort ← Scalar.sub s.kShort (← down step s.oiShort s.rawShort)
-      return ⟨kLong, kShort, premium⟩)
-    (do
-      let kLong ← Scalar.sub s.kLong (← down step s.oiLong s.rawLong)
-      let kShort ← Scalar.add s.kShort (← up step s.oiShort s.rawShort)
-      return ⟨kLong, kShort, premium⟩)
+  let long ← side longsWin step s.oiLong s.rawLong s.kLong s.remLong
+  let short ← side (!longsWin) step s.oiShort s.rawShort s.kShort s.remShort
+  return ⟨long.1, short.1, long.2, short.2, premium⟩
 
 open Oracle in
 /-- Op 4. -/
@@ -112,10 +118,12 @@ open Oracle in
              oiLong := ← Market.q.oiLong mkt, oiShort := ← Market.q.oiShort mkt
              rawLong := ← Market.q.rawBasisLong mkt, rawShort := ← Market.q.rawBasisShort mkt
              kLong := ← Market.q.kLong mkt, kShort := ← Market.q.kShort mkt
+             remLong := ← Market.q.remLong mkt, remShort := ← Market.q.remShort mkt
              premium := ← Market.q.premiumEwma mkt }
   compute := move
   fields := fun _ s now m => Market.set
-    [.kLong m.kLong, .kShort m.kShort, .premiumEwma m.premium, .markPrice s.price, .lastOracleSlot now]
+    [.kLong m.kLong, .kShort m.kShort, .remLong m.remLong, .remShort m.remShort,
+      .premiumEwma m.premium, .markPrice s.price, .lastOracleSlot now]
   event := fun s now _ => ⟨4, now, s.price, 0, 0⟩
 
 def priceEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly newPrice LeanSVM.getClockSlot 1 input

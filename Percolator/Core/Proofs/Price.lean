@@ -16,7 +16,7 @@ open Percolator.Core.Impl.NewPrice
 def priceSeen (d : Price) : Impl.NewPrice.Seen :=
   let m := d.mkt.before
   ⟨d.new, d.side, byteArrayReadU64 d.ix 10, m.lastOracleSlot, m.markPrice, m.maxMoveBps, m.fundingCfg,
-    m.oiLong, m.oiShort, m.rawBasisLong, m.rawBasisShort, m.kLong, m.kShort, m.premiumEwma⟩
+    m.oiLong, m.oiShort, m.rawBasisLong, m.rawBasisShort, m.kLong, m.kShort, m.remLong, m.remShort, m.premiumEwma⟩
 
 /-- The arithmetic of `Allowed`. -/
 def Price.Calc (d : Price) : Prop :=
@@ -270,41 +270,273 @@ theorem budget_iff (d : Price) (later : d.mkt.before.lastOracleSlot < d.c.slot) 
     · rw [left]
       omega
 
-/-- The index of a side that wins, and of one that pays. -/
-theorem up_iff (d : Price) (fits : Fits d.step) (oi raw r : UInt64) :
-    (Impl.NewPrice.up (UInt64.ofNat d.step) oi raw).eval = .ok r ↔ r = UInt64.ofNat (d.up oi raw) := by
-  have value : (UInt64.ofNat d.step).toNat = d.step := ofNat_toNat' fits
-  unfold Impl.NewPrice.up Price.up
-  rw [cond_eval]
-  by_cases all : raw = 0 ∨ raw ≤ oi
-  · rw [ite_eq_left (by simpa only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, ge_iff_le] using all),
-      ite_eq_left all]
-    show Except.ok _ = .ok r ↔ _
-    rw [Except.ok.injEq, eq_comm]
-  rw [ite_eq_right (by simpa only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, ge_iff_le] using all),
-    ite_eq_right all, mulDiv_ok, value]
-  have nonzero : raw ≠ 0 := fun h => all (.inl h)
-  have less : oi.toNat < raw.toNat := by
-    have := mt UInt64.le_iff_toNat_le.mpr (fun h => all (.inr h))
-    omega
-  have small : oi.toNat * d.step / raw.toNat < 2 ^ 64 := by
-    refine Nat.lt_of_le_of_lt ?_ fits
-    exact Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ (Nat.le_of_lt less))
-  exact ⟨fun h => h.2.2, fun h => ⟨nonzero, small, h⟩⟩
+/-- The parts of a step: the whole units of index that each unit gets, and what is left of one. -/
+private theorem parts_nat (c u s : UInt64) (small : c.toNat * s.toNat / u.toNat < 2 ^ 64) (pos : 0 < u.toNat) :
+    (c * s - UInt64.ofNat (c.toNat * s.toNat / u.toNat) * u).toNat = c.toNat * s.toNat % u.toNat := by
+  have split := Nat.div_add_mod (c.toNat * s.toNat) u.toNat
+  have less : c.toNat * s.toNat % u.toNat < 2 ^ 64 := Nat.lt_trans (Nat.mod_lt _ pos) (UInt64.toNat_lt u)
+  have : c * s - UInt64.ofNat (c.toNat * s.toNat / u.toNat) * u = UInt64.ofNat (c.toNat * s.toNat % u.toNat) := by
+    have whole : c * s = UInt64.ofNat (c.toNat * s.toNat % u.toNat) +
+        UInt64.ofNat (c.toNat * s.toNat / u.toNat) * u := by
+      refine UInt64.toNat_inj.mp ?_
+      rw [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_mul, ofNat_toNat' less, ofNat_toNat' small,
+        Nat.add_mod_mod, Nat.mul_comm (c.toNat * s.toNat / u.toNat), Nat.add_comm, split]
+    rw [whole, UInt64.add_sub_cancel]
+  rw [this, ofNat_toNat' less]
 
-theorem down_iff (d : Price) (fits : Fits d.step) (oi raw r : UInt64) :
-    (Impl.NewPrice.down (UInt64.ofNat d.step) oi raw).eval = .ok r ↔
-      Fits (d.down oi raw) ∧ r = UInt64.ofNat (d.down oi raw) := by
+/-- The number of a side, divided by its units: index and left over. -/
+private theorem quotient {t : Int} {u : Nat} {q : Int} {r : Nat} (pos : 0 < u) (less : r < u)
+    (is : t = (u : Int) * q + r) : t / (u : Int) = q ∧ t % (u : Int) = r :=
+  (Int.ediv_emod_unique (by omega)).mpr ⟨by omega, by omega, by omega⟩
+
+/-- One side of the handler is one side of the text: it works when the new index fits its field. -/
+theorem side_iff (d : Price) (fits : Fits d.step) (wins : Bool) (oi raw k rem : UInt64) (r : UInt64 × UInt64)
+    (t u : Int) (tIs : t = d.exact wins oi raw k rem) (unitsIs : u = (max 1 raw.toNat : Nat)) :
+    (Impl.NewPrice.side wins (UInt64.ofNat d.step) oi raw k rem).eval = .ok r ↔
+      0 ≤ t / u ∧ Fits (t / u).toNat ∧ r = (UInt64.ofNat (t / u).toNat, UInt64.ofNat (t % u).toNat) := by
   have value : (UInt64.ofNat d.step).toNat = d.step := ofNat_toNat' fits
-  unfold Impl.NewPrice.down Price.down
-  rw [cond_eval]
-  by_cases none : raw = 0
-  · rw [ite_eq_left (by rw [beq_iff_eq]; exact none), ite_eq_left none]
-    show Except.ok _ = .ok r ↔ _
-    rw [Except.ok.injEq, eq_comm]
-    exact ⟨fun h => ⟨fits, h⟩, fun h => h.2⟩
-  rw [ite_eq_right (by rw [beq_iff_eq]; exact none), ite_eq_right none, ceil_ok, value]
-  exact ⟨fun h => h.2, fun h => ⟨none, h⟩⟩
+  have topRaw := UInt64.toNat_lt raw
+  have topK := UInt64.toNat_lt k
+  have topRem := UInt64.toNat_lt rem
+  -- the units, the contracts and what was left over, as words
+  have partsIs : (Impl.NewPrice.choose (raw == 0) 1 raw).toNat = max 1 raw.toNat := by
+    unfold Impl.NewPrice.choose
+    by_cases none : raw = 0
+    · subst none
+      rfl
+    · rw [ite_eq_right (by rw [beq_iff_eq]; exact none)]
+      have : raw.toNat ≠ 0 := fun z => none (UInt64.toNat_inj.mp z)
+      omega
+  generalize parts : Impl.NewPrice.choose (raw == 0) 1 raw = p at partsIs
+  have contractsIs : (Impl.NewPrice.choose (raw == 0 || (wins && decide (raw < oi))) p oi).toNat =
+      if raw = 0 ∨ (wins = true ∧ raw < oi) then max 1 raw.toNat else oi.toNat := by
+    unfold Impl.NewPrice.choose
+    by_cases full : raw = 0 ∨ (wins = true ∧ raw < oi)
+    · rw [ite_eq_left (by simpa only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] using full),
+        ite_eq_left full, partsIs]
+    · rw [ite_eq_right (by simpa only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] using full),
+        ite_eq_right full]
+  generalize contracts : Impl.NewPrice.choose (raw == 0 || (wins && decide (raw < oi))) p oi = c at contractsIs
+  have pos : 0 < p.toNat := by omega
+  have leftIs : (Impl.NewPrice.choose (decide (rem < p)) rem (p - 1)).toNat = min rem.toNat (max 1 raw.toNat - 1) := by
+    unfold Impl.NewPrice.choose
+    by_cases under : rem < p
+    · rw [ite_eq_left (decide_eq_true under)]
+      have := UInt64.lt_iff_toNat_lt.mp under
+      omega
+    · rw [ite_eq_right (by rw [decide_eq_true_eq]; exact under),
+        UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (show (1 : UInt64).toNat ≤ p.toNat from pos))]
+      have := mt UInt64.lt_iff_toNat_lt.mpr under
+      change p.toNat - 1 = _
+      omega
+  generalize carried : Impl.NewPrice.choose (decide (rem < p)) rem (p - 1) = o at leftIs
+  have under : o.toNat < p.toNat := by omega
+  -- the text's number
+  have number : t = ((p.toNat : Int) * k.toNat + o.toNat) +
+      (if wins = true then 1 else -1) * ((c.toNat : Int) * d.step) := by
+    rw [tIs]
+    change ((max 1 raw.toNat * k.toNat + min rem.toNat (max 1 raw.toNat - 1) : Nat) : Int) +
+      (if wins = true then 1 else -1) *
+        (((if raw = 0 ∨ (wins = true ∧ raw < oi) then max 1 raw.toNat else oi.toNat) * d.step : Nat) : Int) = _
+    rw [← contractsIs, ← leftIs, ← partsIs]
+    simp only [Int.natCast_add, Int.natCast_mul]
+  have uIs : u = (p.toNat : Int) := by rw [unitsIs, partsIs]
+  have winnerLess : wins = true → c.toNat ≤ p.toNat := fun won => by
+    rw [contractsIs, partsIs]
+    split
+    · exact Nat.le_refl _
+    · rename_i h
+      have := mt (fun l => Or.inr (a := raw = 0) (And.intro won (UInt64.lt_iff_toNat_lt.mpr l))) h
+      omega
+  -- unfold the handler
+  unfold Impl.NewPrice.side
+  simp only [parts, contracts, carried, Scalar.eval_ok_bind, mulDiv_ok, add_ok, require_ok, Scalar.eval_ok_pure,
+    decide_eq_true_eq, value]
+  have division := Nat.div_add_mod (c.toNat * d.step) p.toNat
+  have modLess := Nat.mod_lt (c.toNat * d.step) pos
+  generalize whole : c.toNat * d.step / p.toNat = q at division ⊢
+  generalize rest : c.toNat * d.step % p.toNat = m at division modLess
+  have product : (c.toNat : Int) * d.step = (p.toNat : Int) * q + m := by
+    have := congrArg Int.ofNat division
+    simp only [Int.ofNat_eq_natCast, Int.natCast_add, Int.natCast_mul] at this
+    omega
+  have one : ∀ b : Bool, (Impl.NewPrice.choose b 1 0).toNat = b.toNat := fun b => by cases b <;> rfl
+  have mIs : q < 2 ^ 64 → (c * UInt64.ofNat d.step - UInt64.ofNat q * p).toNat = m := fun small => by
+    have := parts_nat c p (UInt64.ofNat d.step) (by rw [value, whole]; exact small) pos
+    rwa [value, whole, rest] at this
+  cases wins
+  · -- the side that pays
+    simp only [Bool.false_eq_true, ↓reduceIte] at number ⊢
+    by_cases small : q < 2 ^ 64
+    rotate_left
+    · have negative : ¬ 0 ≤ t / u := by
+        rw [uIs]
+        intro nonneg
+        have low : 0 ≤ t := by
+          have := (Int.le_ediv_iff_mul_le (show (0 : Int) < p.toNat by omega)).mp nonneg
+          omega
+        rw [number, product] at low
+        have bigQ : (p.toNat : Int) * (k.toNat + 1) ≤ (p.toNat : Int) * q :=
+          Int.mul_le_mul_of_nonneg_left (by omega) (by omega)
+        rw [Int.mul_add, Int.mul_one] at bigQ
+        omega
+      exact ⟨fun ⟨_, h, _⟩ => absurd h.2.1 small, fun h => absurd h.1 negative⟩
+    have m_ := mIs small
+    generalize word : c * UInt64.ofNat d.step - UInt64.ofNat q * p = mw at m_
+    have borrow : decide (o < mw) = decide (o.toNat < m) := by
+      rw [decide_eq_decide, UInt64.lt_iff_toNat_lt, m_]
+    have leftValue : (Impl.NewPrice.choose (decide (o < mw)) (p - (mw - o)) (o - mw)).toNat =
+        if o.toNat < m then p.toNat - (m - o.toNat) else o.toNat - m := by
+      rw [borrow]
+      unfold Impl.NewPrice.choose
+      by_cases b : o.toNat < m
+      · have le : o ≤ mw := UInt64.le_iff_toNat_le.mpr (by omega)
+        have le' : mw - o ≤ p := UInt64.le_iff_toNat_le.mpr (by
+          rw [UInt64.toNat_sub_of_le _ _ le]
+          omega)
+        rw [ite_eq_left (decide_eq_true b), ite_eq_left b, UInt64.toNat_sub_of_le _ _ le',
+          UInt64.toNat_sub_of_le _ _ le, m_]
+      · have le : mw ≤ o := UInt64.le_iff_toNat_le.mpr (by omega)
+        rw [ite_eq_right (by rw [decide_eq_true_eq]; exact b), ite_eq_right b, UInt64.toNat_sub_of_le _ _ le, m_]
+    have leftLess : (if o.toNat < m then p.toNat - (m - o.toNat) else o.toNat - m) < p.toNat := by
+      split <;> omega
+    have result := quotient (t := t) (q := (k.toNat : Int) - (q + (decide (o.toNat < m)).toNat : Nat)) pos leftLess (by
+      rw [number, product, Int.mul_sub]
+      by_cases b : o.toNat < m
+      · rw [ite_eq_left b, decide_eq_true b]
+        simp only [Bool.toNat_true, Int.natCast_add, Int.mul_add, Int.natCast_one, Int.mul_one]
+        omega
+      · rw [ite_eq_right b, decide_eq_false b]
+        simp only [Bool.toNat_false, Nat.add_zero]
+        omega)
+    rw [uIs, result.1, result.2, ← leftValue]
+    have small_of : ∀ n : Nat, n ≤ k.toNat → ((k.toNat : Int) - n).toNat < 2 ^ 64 := fun n h => by omega
+    have index : ∀ n : Nat, n ≤ k.toNat → n < 2 ^ 64 →
+        UInt64.ofNat ((k.toNat : Int) - n).toNat = k - UInt64.ofNat n := fun n h fit => by
+      refine UInt64.toNat_inj.mp ?_
+      rw [ofNat_toNat' (small_of n h), UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
+        rw [ofNat_toNat' fit]; exact h)), ofNat_toNat' fit]
+      omega
+    have ofNatLeft : ∀ x : UInt64, UInt64.ofNat (x.toNat : Int).toNat = x := fun x => by
+      rw [Int.toNat_natCast, UInt64.ofNat_toNat]
+    have carryIs : decide (mw > o) = decide (o.toNat < m) := borrow
+    have moved : ∀ v : UInt64, v = UInt64.ofNat q + Impl.NewPrice.choose (decide (o < mw)) 1 0 →
+        (UInt64.ofNat q).toNat + (Impl.NewPrice.choose (decide (o < mw)) 1 0).toNat < 2 ^ 64 →
+        v.toNat = q + (decide (o.toNat < m)).toNat := fun v is sum => by
+      rw [is, UInt64.toNat_add, Nat.mod_eq_of_lt sum, ofNat_toNat' small, one, borrow]
+    simp only [Impl.NewPrice.choose, Bool.false_eq_true, ↓reduceIte] at moved ⊢
+    constructor
+    · rintro ⟨_, ⟨_, _, rfl⟩, v, ⟨sum, is⟩, u', below, rfl⟩
+      simp only [word] at sum is below ⊢
+      have vIs := moved v is sum
+      have below' := UInt64.le_iff_toNat_le.mp below
+      rw [vIs] at below'
+      have vWord : v = UInt64.ofNat (q + (decide (o.toNat < m)).toNat) :=
+        UInt64.toNat_inj.mp (by rw [vIs, ofNat_toNat' (by omega)])
+      refine ⟨by omega, small_of _ below', ?_⟩
+      rw [index _ below' (by omega), ← vWord]
+      exact congrArg _ (by rw [ofNatLeft])
+    · rintro ⟨low, -, rfl⟩
+      have below : q + (decide (o.toNat < m)).toNat ≤ k.toNat := by omega
+      have sum : (UInt64.ofNat q).toNat + (Impl.NewPrice.choose (decide (o < mw)) 1 0).toNat < 2 ^ 64 := by
+        rw [ofNat_toNat' small, one, borrow]
+        omega
+      simp only [Impl.NewPrice.choose] at sum
+      refine ⟨_, ⟨fun z => Nat.lt_irrefl 0 (by rw [z] at pos; exact pos), small, rfl⟩, _, ⟨by rw [word]; exact sum, rfl⟩, (), ?_, ?_⟩
+      all_goals simp only [word]
+      · rw [UInt64.le_iff_toNat_le, moved _ rfl sum]
+        exact below
+      · have vWord := UInt64.toNat_inj.mp ((moved _ rfl sum).trans (ofNat_toNat' (by omega)).symm)
+        rw [index _ below (by omega), ← vWord]
+        exact Prod.ext rfl (by rw [ofNatLeft])
+  · -- the side that wins
+    have less := winnerLess rfl
+    simp only [↓reduceIte, Int.one_mul] at number ⊢
+    have bound : q + (decide (p.toNat ≤ o.toNat + m)).toNat ≤ d.step := by
+      have most : c.toNat * d.step ≤ p.toNat * d.step := Nat.mul_le_mul_right _ less
+      have le : q ≤ d.step := by
+        rw [← whole]
+        exact Nat.div_le_of_le_mul most
+      by_cases carry : p.toNat ≤ o.toNat + m
+      · rw [decide_eq_true carry, Bool.toNat_true]
+        refine Nat.lt_of_le_of_ne le fun same => ?_
+        rw [same] at division
+        have : m = 0 := by omega
+        omega
+      · rw [decide_eq_false carry, Bool.toNat_false, Nat.add_zero]
+        exact le
+    have stepTop : d.step < 2 ^ 64 := fits
+    have small : q < 2 ^ 64 := by omega
+    have m_ := mIs small
+    generalize word : c * UInt64.ofNat d.step - UInt64.ofNat q * p = mw at m_
+    have gap : (p - o).toNat = p.toNat - o.toNat :=
+      UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt under))
+    have borrow : decide (p - o ≤ mw) = decide (p.toNat ≤ o.toNat + m) := by
+      rw [decide_eq_decide, UInt64.le_iff_toNat_le, gap, m_]
+      omega
+    have leftValue : (Impl.NewPrice.choose (decide (p - o ≤ mw)) (mw - (p - o)) (mw + o)).toNat =
+        if p.toNat ≤ o.toNat + m then m - (p.toNat - o.toNat) else m + o.toNat := by
+      rw [borrow]
+      unfold Impl.NewPrice.choose
+      by_cases b : p.toNat ≤ o.toNat + m
+      · have le : p - o ≤ mw := UInt64.le_iff_toNat_le.mpr (by omega)
+        rw [ite_eq_left (decide_eq_true b), ite_eq_left b, UInt64.toNat_sub_of_le _ _ le, gap, m_]
+      · have topP := UInt64.toNat_lt p
+        rw [ite_eq_right (by rw [decide_eq_true_eq]; exact b), ite_eq_right b, UInt64.toNat_add, m_,
+          Nat.mod_eq_of_lt (by omega)]
+    have leftLess : (if p.toNat ≤ o.toNat + m then m - (p.toNat - o.toNat) else m + o.toNat) < p.toNat := by
+      split <;> omega
+    have result := quotient (t := t) (q := (k.toNat : Int) + (q + (decide (p.toNat ≤ o.toNat + m)).toNat : Nat)) pos
+      leftLess (by
+      rw [number, product, Int.mul_add]
+      by_cases b : p.toNat ≤ o.toNat + m
+      · rw [ite_eq_left b, decide_eq_true b]
+        simp only [Bool.toNat_true, Int.natCast_add, Int.mul_add, Int.natCast_one, Int.mul_one]
+        omega
+      · rw [ite_eq_right b, decide_eq_false b]
+        simp only [Bool.toNat_false, Nat.add_zero]
+        omega)
+    rw [uIs, result.1, result.2, ← leftValue]
+    have index : ∀ n : Nat, k.toNat + n < 2 ^ 64 → n < 2 ^ 64 →
+        UInt64.ofNat ((k.toNat : Int) + n).toNat = k + UInt64.ofNat n := fun n h fit => by
+      refine UInt64.toNat_inj.mp ?_
+      rw [show ((k.toNat : Int) + n).toNat = k.toNat + n by omega, ofNat_toNat' h, UInt64.toNat_add, ofNat_toNat' fit,
+        Nat.mod_eq_of_lt h]
+    have ofNatLeft : ∀ x : UInt64, UInt64.ofNat (x.toNat : Int).toNat = x := fun x => by
+      rw [Int.toNat_natCast, UInt64.ofNat_toNat]
+    have room : (0xFFFFFFFFFFFFFFFF - k : UInt64).toNat = 2 ^ 64 - 1 - k.toNat :=
+      UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (show k.toNat ≤ 2 ^ 64 - 1 by omega))
+    have sum : (UInt64.ofNat q).toNat + (Impl.NewPrice.choose (decide (p - o ≤ mw)) 1 0).toNat < 2 ^ 64 := by
+      rw [ofNat_toNat' small, one, borrow]
+      omega
+    have moved : (UInt64.ofNat q + Impl.NewPrice.choose (decide (p - o ≤ mw)) 1 0).toNat =
+        q + (decide (p.toNat ≤ o.toNat + m)).toNat := by
+      rw [UInt64.toNat_add, Nat.mod_eq_of_lt sum, ofNat_toNat' small, one, borrow]
+    have vWord : UInt64.ofNat q + Impl.NewPrice.choose (decide (p - o ≤ mw)) 1 0 =
+        UInt64.ofNat (q + (decide (p.toNat ≤ o.toNat + m)).toNat) :=
+      UInt64.toNat_inj.mp (by rw [moved, ofNat_toNat' (by omega)])
+    have topQ : ((k.toNat : Int) + (q + (decide (p.toNat ≤ o.toNat + m)).toNat : Nat)).toNat =
+        k.toNat + (q + (decide (p.toNat ≤ o.toNat + m)).toNat) := by omega
+    unfold Fits
+    simp only [Impl.NewPrice.choose, ↓reduceIte] at moved vWord sum ⊢
+    constructor
+    · rintro ⟨_, ⟨_, _, rfl⟩, v, ⟨_, is⟩, u', below, rfl⟩
+      simp only [word] at is below ⊢
+      subst is
+      have below' := UInt64.le_iff_toNat_le.mp below
+      rw [moved, room] at below'
+      have fit : k.toNat + (q + (decide (p.toNat ≤ o.toNat + m)).toNat) < 2 ^ 64 := by omega
+      refine ⟨by omega, by rw [topQ]; exact fit, ?_⟩
+      rw [index _ fit (by omega), ← vWord]
+      exact Prod.ext rfl (by rw [ofNatLeft])
+    · rintro ⟨-, high, rfl⟩
+      rw [topQ] at high
+      refine ⟨_, ⟨fun z => Nat.lt_irrefl 0 (by rw [z] at pos; exact pos), small, rfl⟩, _, ⟨by rw [word]; exact sum, rfl⟩, (), ?_, ?_⟩
+      all_goals simp only [word]
+      · rw [UInt64.le_iff_toNat_le, moved, room]
+        omega
+      · rw [index _ high (by omega), ← vWord]
+        exact Prod.ext rfl (by rw [ofNatLeft])
 
 /-- Which branch the handler takes, and the size of the step. -/
 theorem gain_facts (d : Price) (small : d.diff * K_SCALE.toNat < 2 ^ 64)
@@ -350,49 +582,6 @@ theorem gain_facts (d : Price) (small : d.diff * K_SCALE.toNat < 2 ^ 64)
          rw [gain] <;> simp only [pays, ↓reduceIte] <;> omega
      · (try split) <;> rw [gain] <;> simp only [pays, ↓reduceIte] <;> omega)
 
-/-- The indices of the text, by the branch that the handler takes. -/
-theorem indices (d : Price) (wins : Bool) (sign : if wins = true then 0 ≤ d.gain else d.gain ≤ 0) :
-    let m := d.mkt.before
-    d.kLong = (if wins then (m.kLong.toNat : Int) + d.up m.oiLong m.rawBasisLong
-      else m.kLong.toNat - d.down m.oiLong m.rawBasisLong) ∧
-    d.kShort = (if wins then (m.kShort.toNat : Int) - d.down m.oiShort m.rawBasisShort
-      else m.kShort.toNat + d.up m.oiShort m.rawBasisShort) := by
-  have still : d.gain = 0 → ∀ oi raw : UInt64, d.up oi raw = 0 ∧ d.down oi raw = 0 := fun zero oi raw => by
-    have step : d.step = 0 := by
-      unfold Price.step
-      rw [zero]
-      rfl
-    unfold Price.up Price.down
-    rw [step]
-    refine ⟨by split <;> simp, ?_⟩
-    split
-    · rfl
-    · rename_i h
-      have : raw.toNat ≠ 0 := fun z => h (UInt64.toNat_inj.mp z)
-      rw [Nat.mul_zero, Nat.zero_add]
-      exact Nat.div_eq_of_lt (by omega)
-  cases wins
-  · simp only [Bool.false_eq_true, ↓reduceIte] at sign ⊢
-    unfold Price.kLong Price.kShort
-    by_cases h : 0 ≤ d.gain
-    · have zero : d.gain = 0 := by omega
-      simp only [h, ↓reduceIte, (still zero _ _).1, (still zero _ _).2, Int.natCast_zero, Int.add_zero,
-        Int.sub_zero, and_self]
-    · simp only [h, ↓reduceIte, and_self]
-  · simp only [↓reduceIte] at sign ⊢
-    unfold Price.kLong Price.kShort
-    simp only [sign, ↓reduceIte, and_self]
-
-theorem up_le (d : Price) (oi raw : UInt64) : d.up oi raw ≤ d.step := by
-  unfold Price.up
-  split
-  · exact Nat.le_refl _
-  · rename_i h
-    have less : oi.toNat < raw.toNat := by
-      have := mt UInt64.le_iff_toNat_le.mpr (fun l => h (.inr l))
-      omega
-    exact Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ (Nat.le_of_lt less))
-
 theorem premium_eq (d : Price) (later : d.mkt.before.lastOracleSlot < d.c.slot) :
     oraclePremiumPure (priceSeen d).empty d.mkt.before.fundingCfg (d.c.slot - d.mkt.before.lastOracleSlot)
       d.mkt.before.premiumEwma = d.premium := by
@@ -417,143 +606,62 @@ theorem premium_eq (d : Price) (later : d.mkt.before.lastOracleSlot < d.c.slot) 
   rw [passed, empty]
   simp only [decide_eq_true_eq, Bool.or_eq_true, beq_iff_eq, positive, or_false, ge_iff_le]
 
-/-- Both branches of the handler: the indices stay in their fields, and are those of the text. -/
-theorem branches (d : Price) (fits : Fits d.step) (wins : Bool) (sign : if wins = true then 0 ≤ d.gain else d.gain ≤ 0)
+/-- A step of 0 moves nothing, whoever wins. -/
+private theorem still (d : Price) (zero : d.gain = 0) (v w : Bool) (oi raw k rem : UInt64) :
+    d.exact v oi raw k rem = d.exact w oi raw k rem := by
+  have step : d.step = 0 := by
+    unfold Price.step
+    rw [zero]
+    rfl
+  unfold Price.exact
+  simp only [step, Nat.mul_zero, Int.natCast_zero, Int.mul_zero]
+
+/-- Both sides of the handler: the indices stay in their fields, and are those of the text. -/
+theorem sides (d : Price) (fits : Fits d.step) (wins : Bool) (sign : if wins = true then 0 ≤ d.gain else d.gain ≤ 0)
     (r : Impl.NewPrice.Moved) :
     let m := d.mkt.before
-    (condScalar wins
-      (do
-        let a ← Impl.NewPrice.up (UInt64.ofNat d.step) m.oiLong m.rawBasisLong
-        let kLong ← Scalar.add m.kLong a
-        let b ← Impl.NewPrice.down (UInt64.ofNat d.step) m.oiShort m.rawBasisShort
-        let kShort ← Scalar.sub m.kShort b
-        Pure.pure ⟨kLong, kShort, d.premium⟩)
-      (do
-        let a ← Impl.NewPrice.down (UInt64.ofNat d.step) m.oiLong m.rawBasisLong
-        let kLong ← Scalar.sub m.kLong a
-        let b ← Impl.NewPrice.up (UInt64.ofNat d.step) m.oiShort m.rawBasisShort
-        let kShort ← Scalar.add m.kShort b
-        Pure.pure (⟨kLong, kShort, d.premium⟩ : Impl.NewPrice.Moved))).eval = .ok r ↔
+    (do
+      let long ← Impl.NewPrice.side wins (UInt64.ofNat d.step) m.oiLong m.rawBasisLong m.kLong m.remLong
+      let short ← Impl.NewPrice.side (!wins) (UInt64.ofNat d.step) m.oiShort m.rawBasisShort m.kShort m.remShort
+      Pure.pure (⟨long.1, short.1, long.2, short.2, d.premium⟩ : Impl.NewPrice.Moved) : Scalar _).eval = .ok r ↔
     (0 ≤ d.kLong ∧ 0 ≤ d.kShort ∧ Fits d.kLong.toNat ∧ Fits d.kShort.toNat) ∧
-      r = ⟨UInt64.ofNat d.kLong.toNat, UInt64.ofNat d.kShort.toNat, d.premium⟩ := by
+      r = ⟨UInt64.ofNat d.kLong.toNat, UInt64.ofNat d.kShort.toNat, UInt64.ofNat d.remLong.toNat,
+        UInt64.ofNat d.remShort.toNat, d.premium⟩ := by
   intro m
-  have stepSmall : ∀ oi raw, d.up oi raw < 2 ^ 64 := fun oi raw => Nat.lt_of_le_of_lt (up_le d oi raw) fits
-  have index := indices d wins sign
-  have topL := UInt64.toNat_lt d.mkt.before.kLong
-  have topS := UInt64.toNat_lt d.mkt.before.kShort
-  rw [cond_eval]
-  cases wins <;> simp only [↓reduceIte, Bool.false_eq_true] at index ⊢ <;>
-    simp only [Scalar.eval_ok_bind, up_iff d fits, down_iff d fits, add_ok, sub_ok, Scalar.eval_ok_pure, m]
-  · constructor
-    · rintro ⟨_, ⟨downSmall, rfl⟩, _, ⟨long, rfl⟩, _, rfl, _, ⟨short, rfl⟩, rfl⟩
-      unfold Fits at downSmall
-      rw [ofNat_toNat' downSmall] at long
-      rw [ofNat_toNat' (stepSmall _ _)] at short
-      have a : d.kLong.toNat = d.mkt.before.kLong.toNat - d.down d.mkt.before.oiLong d.mkt.before.rawBasisLong := by
-        have := index.1
+  have long : d.exact wins m.oiLong m.rawBasisLong m.kLong m.remLong = d.long := by
+    unfold Price.long
+    cases wins
+    · by_cases h : 0 ≤ d.gain
+      · exact still d (by simp only [Bool.false_eq_true, ↓reduceIte] at sign; omega) _ _ _ _ _ _
+      · rw [decide_eq_false h]
+    · rw [decide_eq_true (show 0 ≤ d.gain by simpa only [↓reduceIte] using sign)]
+  have short : d.exact (!wins) m.oiShort m.rawBasisShort m.kShort m.remShort = d.short := by
+    unfold Price.short
+    cases wins
+    · by_cases h : d.gain < 0
+      · rw [decide_eq_true h]
+        rfl
+      · exact still d (by simp only [Bool.false_eq_true, ↓reduceIte] at sign; omega) _ _ _ _ _ _
+    · have h : ¬ d.gain < 0 := by
+        simp only [↓reduceIte] at sign
         omega
-      have b : d.kShort.toNat = d.mkt.before.kShort.toNat + d.up d.mkt.before.oiShort d.mkt.before.rawBasisShort := by
-        have := index.2
-        omega
-      have longIs : d.mkt.before.kLong - UInt64.ofNat (d.down d.mkt.before.oiLong d.mkt.before.rawBasisLong) =
-          UInt64.ofNat d.kLong.toNat := by
-        refine UInt64.toNat_inj.mp ?_
-        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [ofNat_toNat' downSmall]; exact long)),
-          ofNat_toNat' downSmall, ofNat_toNat' (show d.kLong.toNat < 2 ^ 64 by omega), a]
-      have shortIs : d.mkt.before.kShort + UInt64.ofNat (d.up d.mkt.before.oiShort d.mkt.before.rawBasisShort) =
-          UInt64.ofNat d.kShort.toNat := by
-        refine UInt64.toNat_inj.mp ?_
-        rw [UInt64.toNat_add, ofNat_toNat' (stepSmall _ _), Nat.mod_eq_of_lt short,
-          ofNat_toNat' (show d.kShort.toNat < 2 ^ 64 by omega), b]
-      refine ⟨⟨?_, ?_, ?_, ?_⟩, by rw [longIs, shortIs]⟩
-      · have := index.1
-        omega
-      · have := index.2
-        omega
-      · show d.kLong.toNat < 2 ^ 64
-        omega
-      · show d.kShort.toNat < 2 ^ 64
-        omega
-    · rintro ⟨⟨longLow, shortLow, longHigh, shortHigh⟩, rfl⟩
-      have longTop : d.kLong.toNat < 2 ^ 64 := longHigh
-      have shortTop : d.kShort.toNat < 2 ^ 64 := shortHigh
-      have long : d.down d.mkt.before.oiLong d.mkt.before.rawBasisLong ≤ d.mkt.before.kLong.toNat := by
-        have := index.1
-        omega
-      have short : d.mkt.before.kShort.toNat + d.up d.mkt.before.oiShort d.mkt.before.rawBasisShort < 2 ^ 64 := by
-        have := index.2
-        omega
-      have downSmall : d.down d.mkt.before.oiLong d.mkt.before.rawBasisLong < 2 ^ 64 :=
-        Nat.lt_of_le_of_lt long topL
-      refine ⟨_, ⟨downSmall, rfl⟩, _, ⟨by rw [ofNat_toNat' downSmall]; exact long, rfl⟩, _, rfl, _,
-        ⟨by rw [ofNat_toNat' (stepSmall _ _)]; exact short, rfl⟩, ?_⟩
-      congr 1
-      · refine (UInt64.toNat_inj.mp ?_)
-        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [ofNat_toNat' downSmall]; exact long)),
-          ofNat_toNat' downSmall, ofNat_toNat' longTop]
-        have := index.1
-        omega
-      · refine (UInt64.toNat_inj.mp ?_)
-        rw [UInt64.toNat_add, ofNat_toNat' (stepSmall _ _), Nat.mod_eq_of_lt short, ofNat_toNat' shortTop]
-        have := index.2
-        omega
-  · constructor
-    · rintro ⟨_, rfl, _, ⟨long, rfl⟩, _, ⟨downSmall, rfl⟩, _, ⟨short, rfl⟩, rfl⟩
-      rw [ofNat_toNat' (stepSmall _ _)] at long
-      unfold Fits at downSmall
-      rw [ofNat_toNat' downSmall] at short
-      have a : d.kLong.toNat = d.mkt.before.kLong.toNat + d.up d.mkt.before.oiLong d.mkt.before.rawBasisLong := by
-        have := index.1
-        omega
-      have b : d.kShort.toNat = d.mkt.before.kShort.toNat - d.down d.mkt.before.oiShort d.mkt.before.rawBasisShort := by
-        have := index.2
-        omega
-      have longIs : d.mkt.before.kLong + UInt64.ofNat (d.up d.mkt.before.oiLong d.mkt.before.rawBasisLong) =
-          UInt64.ofNat d.kLong.toNat := by
-        refine UInt64.toNat_inj.mp ?_
-        rw [UInt64.toNat_add, ofNat_toNat' (stepSmall _ _), Nat.mod_eq_of_lt long,
-          ofNat_toNat' (show d.kLong.toNat < 2 ^ 64 by omega), a]
-      have shortIs : d.mkt.before.kShort - UInt64.ofNat (d.down d.mkt.before.oiShort d.mkt.before.rawBasisShort) =
-          UInt64.ofNat d.kShort.toNat := by
-        refine UInt64.toNat_inj.mp ?_
-        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [ofNat_toNat' downSmall]; exact short)),
-          ofNat_toNat' downSmall, ofNat_toNat' (show d.kShort.toNat < 2 ^ 64 by omega), b]
-      refine ⟨⟨?_, ?_, ?_, ?_⟩, by rw [longIs, shortIs]⟩
-      · have := index.1
-        omega
-      · have := index.2
-        omega
-      · show d.kLong.toNat < 2 ^ 64
-        omega
-      · show d.kShort.toNat < 2 ^ 64
-        omega
-    · rintro ⟨⟨longLow, shortLow, longHigh, shortHigh⟩, rfl⟩
-      have longTop : d.kLong.toNat < 2 ^ 64 := longHigh
-      have shortTop : d.kShort.toNat < 2 ^ 64 := shortHigh
-      have long : d.mkt.before.kLong.toNat + d.up d.mkt.before.oiLong d.mkt.before.rawBasisLong < 2 ^ 64 := by
-        have := index.1
-        omega
-      have short : d.down d.mkt.before.oiShort d.mkt.before.rawBasisShort ≤ d.mkt.before.kShort.toNat := by
-        have := index.2
-        omega
-      have downSmall : d.down d.mkt.before.oiShort d.mkt.before.rawBasisShort < 2 ^ 64 :=
-        Nat.lt_of_le_of_lt short topS
-      refine ⟨_, rfl, _, ⟨by rw [ofNat_toNat' (stepSmall _ _)]; exact long, rfl⟩, _, ⟨downSmall, rfl⟩, _,
-        ⟨by rw [ofNat_toNat' downSmall]; exact short, rfl⟩, ?_⟩
-      congr 1
-      · refine (UInt64.toNat_inj.mp ?_)
-        rw [UInt64.toNat_add, ofNat_toNat' (stepSmall _ _), Nat.mod_eq_of_lt long, ofNat_toNat' longTop]
-        have := index.1
-        omega
-      · refine (UInt64.toNat_inj.mp ?_)
-        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [ofNat_toNat' downSmall]; exact short)),
-          ofNat_toNat' downSmall, ofNat_toNat' shortTop]
-        have := index.2
-        omega
+      rw [decide_eq_false h]
+      rfl
+  simp only [Scalar.eval_ok_bind, side_iff d fits _ _ _ _ _ _ _ _ rfl rfl, long, short, Scalar.eval_ok_pure]
+  change (∃ a, (0 ≤ d.kLong ∧ Fits d.kLong.toNat ∧
+      a = (UInt64.ofNat d.kLong.toNat, UInt64.ofNat d.remLong.toNat)) ∧ ∃ b, (0 ≤ d.kShort ∧ Fits d.kShort.toNat ∧
+      b = (UInt64.ofNat d.kShort.toNat, UInt64.ofNat d.remShort.toNat)) ∧
+      (⟨a.1, b.1, a.2, b.2, d.premium⟩ : Impl.NewPrice.Moved) = r) ↔ _
+  constructor
+  · rintro ⟨_, ⟨a, b, rfl⟩, _, ⟨c, e, rfl⟩, rfl⟩
+    exact ⟨⟨a, c, b, e⟩, rfl⟩
+  · rintro ⟨⟨a, c, b, e⟩, rfl⟩
+    exact ⟨_, ⟨a, b, rfl⟩, _, ⟨c, e, rfl⟩, rfl⟩
 
 theorem move_iff (d : Price) (r : Impl.NewPrice.Moved) :
     (Impl.NewPrice.move (priceSeen d) d.c.slot).eval = .ok r ↔
-      d.Calc ∧ r = ⟨UInt64.ofNat d.kLong.toNat, UInt64.ofNat d.kShort.toNat, d.premium⟩ := by
+      d.Calc ∧ r = ⟨UInt64.ofNat d.kLong.toNat, UInt64.ofNat d.kShort.toNat, UInt64.ofNat d.remLong.toNat,
+        UInt64.ofNat d.remShort.toNat, d.premium⟩ := by
   have diffIs : ∀ [Decidable (d.new ≥ d.mkt.before.markPrice)],
       (if d.new ≥ d.mkt.before.markPrice then d.new - d.mkt.before.markPrice
         else d.mkt.before.markPrice - d.new) = UInt64.ofNat d.diff := by
@@ -650,7 +758,8 @@ theorem move_iff (d : Price) (r : Impl.NewPrice.Moved) :
       rw [ofNat_toNat' fits, facts.1]
       rfl
     erw [stepIs, premium_eq d later] at branch
-    obtain ⟨⟨a, b, c, e⟩, rfl⟩ := (branches d fits _ facts.2 r).mp branch
+    obtain ⟨⟨a, b, c, e⟩, rfl⟩ := (sides d fits _ facts.2 r).mp
+      (by simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at branch ⊢; exact branch)
     exact ⟨⟨later, (price.mp priced).1, (price.mp priced).2, budget, notional, fits, a, b, c, e⟩, rfl⟩
   · rintro ⟨⟨later, positive, most, budget, notional, fits, longLow, shortLow, longHigh, shortHigh⟩, rfl⟩
     have moved := movedFits later fits budget
@@ -672,7 +781,9 @@ theorem move_iff (d : Price) (r : Impl.NewPrice.Moved) :
       rw [ofNat_toNat' fits, facts.1]
       rfl
     erw [stepIs, premium_eq d later]
-    exact (branches d fits _ facts.2 _).mpr ⟨⟨longLow, shortLow, longHigh, shortHigh⟩, rfl⟩
+    have done := (sides d fits _ facts.2 _).mpr ⟨⟨longLow, shortLow, longHigh, shortHigh⟩, rfl⟩
+    simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at done ⊢
+    exact done
 
 /-! ## Op 4: the call -/
 
@@ -719,7 +830,7 @@ private theorem price_reads (d : Price) (v : Impl.NewPrice.Seen)
   reads_ok [Rec.Market.q.status, Rec.Market.q.oracleAuth, Rec.Market.q.lastOracleSlot, Rec.Market.q.markPrice,
     Rec.Market.q.maxMoveBps, Rec.Market.q.fundingCfg, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
     Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.kLong, Rec.Market.q.kShort,
-    Rec.Market.q.premiumEwma, Query.arg] at read
+    Rec.Market.q.remLong, Rec.Market.q.remShort, Rec.Market.q.premiumEwma, Query.arg] at read
   obtain ⟨len, status, auth, _, _, _, value⟩ := read
   exact ⟨⟨len, status, auth⟩, value.symm⟩
 
@@ -730,7 +841,7 @@ private theorem price_reads_ok (d : Price) (len : UInt64.ofNat d.ix.size = 18)
   reads_ok [Rec.Market.q.status, Rec.Market.q.oracleAuth, Rec.Market.q.lastOracleSlot, Rec.Market.q.markPrice,
     Rec.Market.q.maxMoveBps, Rec.Market.q.fundingCfg, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
     Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.kLong, Rec.Market.q.kShort,
-    Rec.Market.q.premiumEwma, Query.arg]
+    Rec.Market.q.remLong, Rec.Market.q.remShort, Rec.Market.q.premiumEwma, Query.arg]
   exact ⟨len, status, auth, (), (), (), rfl⟩
 
 private theorem price_meets_iff (d : Price) : d.Meets (newPrice d.c.slot) ↔
@@ -782,7 +893,8 @@ theorem price_effect : Price.Effect := by
   obtain ⟨live, owned, size, marker⟩ := record
   have big : Rec.Market.size.toNat ≤ d.mkt.old.data.size := Nat.le_of_eq size.symm
   have listed : (d.key Impl.NewPrice.Oracle.mkt, (Rec.Market.set [.kLong w.kLong, .kShort w.kShort,
-      .premiumEwma w.premium, .markPrice d.new, .lastOracleSlot d.c.slot]).words) ∈
+      .remLong w.remLong, .remShort w.remShort, .premiumEwma w.premium, .markPrice d.new,
+      .lastOracleSlot d.c.slot]).words) ∈
       List.ofFn (fun i : Fin 1 =>
         ((trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 2 count) 2).key
           ((newPrice d.c.slot).targets i),
@@ -793,7 +905,8 @@ theorem price_effect : Price.Effect := by
   have newData := (congrArg ChainAcct.data data).trans (TypedRecord.afterWrites_eq _ _)
   have after : d.mkt.after = { d.mkt.before with
       markPrice := d.new, lastOracleSlot := d.c.slot, premiumEwma := d.premium,
-      kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat } := by
+      kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat,
+      remLong := UInt64.ofNat d.remLong.toNat, remShort := UInt64.ofNat d.remShort.toNat } := by
     change Rec.Market.readBytes d.mkt.new.data = _
     rw [show d.mkt.new.data = _ from newData, Rec.Market.readBytes_set d.mkt.old.data _ big, moved]
     rfl
@@ -813,13 +926,147 @@ theorem price_effect : Price.Effect := by
     rw [target]
     exact List.mem_singleton.mpr rfl
 
+/-- One side there and back: the second step takes off what the first one put on, from the same number. -/
+private theorem side_back (d e : Price) (w w' : Bool) (oi raw k rem : UInt64) (within : oi ≤ raw)
+    (opposite : (if w then 1 else -1) * (d.step : Int) + (if w' then 1 else -1) * (e.step : Int) = 0)
+    (same : e.step = d.step) :
+    let t := d.exact w oi raw k rem
+    let u : Int := (max 1 raw.toNat : Nat)
+    0 ≤ t / u → Fits (t / u).toNat →
+    let again := e.exact w' oi raw (UInt64.ofNat (t / u).toNat) (UInt64.ofNat (t % u).toNat)
+    again / u = k.toNat ∧ again % u = (min rem.toNat (max 1 raw.toNat - 1) : Nat) := by
+  intro t u nonneg fits again
+  have le := UInt64.le_iff_toNat_le.mp within
+  have top := UInt64.toNat_lt raw
+  have pos : 0 < max 1 raw.toNat := by omega
+  have uPos : (0 : Int) < u := Int.ofNat_lt.mpr pos
+  have low : 0 ≤ t % u := Int.emod_nonneg _ (by omega)
+  have high : t % u < u := Int.emod_lt_of_pos _ uPos
+  have uIs : u = ((max 1 raw.toNat : Nat) : Int) := rfl
+  -- the contracts do not depend on who wins, since a side never has more contracts than units
+  have contracts : ∀ b : Bool, (if raw = 0 ∨ (b = true ∧ raw < oi) then max 1 raw.toNat else oi.toNat) =
+      if raw = 0 then max 1 raw.toNat else oi.toNat := fun b => by
+    have never : ¬ raw < oi := fun h => by
+      have := UInt64.lt_iff_toNat_lt.mp h
+      omega
+    simp only [never, and_false, or_false]
+  generalize cIs : (if raw = 0 then max 1 raw.toNat else oi.toNat) = c at contracts
+  have first : t = ((max 1 raw.toNat * k.toNat + min rem.toNat (max 1 raw.toNat - 1) : Nat) : Int) +
+      (if w then 1 else -1) * ((c * d.step : Nat) : Int) := by
+    change ((_ : Nat) : Int) + (if w = true then 1 else -1) *
+      (((if raw = 0 ∨ (w = true ∧ raw < oi) then max 1 raw.toNat else oi.toNat) * d.step : Nat) : Int) = _
+    rw [contracts w]
+  have rest : (t % u).toNat < 2 ^ 64 := by omega
+  have second : again = u * (t / u) + t % u + (if w' then 1 else -1) * ((c * e.step : Nat) : Int) := by
+    change ((max 1 raw.toNat * (UInt64.ofNat (t / u).toNat).toNat +
+      min (UInt64.ofNat (t % u).toNat).toNat (max 1 raw.toNat - 1) : Nat) : Int) + (if w' = true then 1 else -1) *
+      (((if raw = 0 ∨ (w' = true ∧ raw < oi) then max 1 raw.toNat else oi.toNat) * e.step : Nat) : Int) = _
+    have small : min (t % u).toNat (max 1 raw.toNat - 1) = (t % u).toNat := by omega
+    rw [contracts w', UInt64.toNat_ofNat_of_lt' fits, UInt64.toNat_ofNat_of_lt' rest, small, Int.natCast_add,
+      Int.natCast_mul, Int.toNat_of_nonneg nonneg, Int.toNat_of_nonneg low, ← uIs]
+  have whole := Int.mul_ediv_add_emod t u
+  have cancel : (if w then 1 else -1) * ((c * d.step : Nat) : Int) +
+      (if w' then 1 else -1) * ((c * e.step : Nat) : Int) = 0 := by
+    rw [same] at opposite ⊢
+    rw [Int.natCast_mul, Int.mul_left_comm, Int.mul_left_comm (if w' then (1 : Int) else -1), ← Int.mul_add, opposite,
+      Int.mul_zero]
+  have back : again = u * k.toNat + (min rem.toNat (max 1 raw.toNat - 1) : Nat) := by
+    rw [second, whole, first]
+    rw [Int.natCast_add, Int.natCast_mul, ← uIs]
+    omega
+  refine quotient pos (by omega) ?_
+  rw [back]
+
+theorem price_down_up : Price.DownAndUpCancel := by
+  intro d e ok ok' opposite m n a long short ⟨oiL, oiS, rawL, rawS, kL, kS, remL, remS⟩
+  have allowed := (price_works d).mp ok
+  unfold Price.Allowed at allowed
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, nonneg, nonnegS, fitsL, fitsS⟩ := allowed
+  have now := (price_effect d ok).1
+  have now' := (price_effect e ok').1
+  have same : e.step = d.step := by
+    unfold Price.step
+    rw [opposite, Int.natAbs_neg]
+  have values : n.oiLong = m.oiLong ∧ n.oiShort = m.oiShort ∧ n.rawBasisLong = m.rawBasisLong ∧
+      n.rawBasisShort = m.rawBasisShort ∧ n.kLong = UInt64.ofNat d.kLong.toNat ∧
+      n.kShort = UInt64.ofNat d.kShort.toNat ∧ n.remLong = UInt64.ofNat d.remLong.toNat ∧
+      n.remShort = UInt64.ofNat d.remShort.toNat := by
+    simp only [n, m, now, and_self]
+  obtain ⟨v1, v2, v3, v4, v5, v6, v7, v8⟩ := values
+  -- the two signs take each other out
+  have signs : ∀ (p q : Prop) [Decidable p] [Decidable q], (d.gain ≠ 0 → (p ↔ ¬ q)) →
+      (if decide p then 1 else -1) * (d.step : Int) + (if decide q then 1 else -1) * (e.step : Int) = 0 := by
+    intro p q _ _ flips
+    rw [same]
+    by_cases zero : d.gain = 0
+    · have : d.step = 0 := by
+        unfold Price.step
+        rw [zero]
+        rfl
+      rw [this]
+      simp only [Int.natCast_zero, Int.mul_zero, Int.add_zero]
+    · have flip := flips zero
+      by_cases yes : q
+      · rw [decide_eq_true yes, decide_eq_false (show ¬ p from fun h => flip.mp h yes)]
+        simp only [↓reduceIte, Bool.false_eq_true]
+        omega
+      · rw [decide_eq_false yes, decide_eq_true (flip.mpr yes)]
+        simp only [↓reduceIte, Bool.false_eq_true]
+        omega
+  have longs := side_back d e _ (decide (0 ≤ e.gain)) m.oiLong m.rawBasisLong m.kLong m.remLong long
+    (signs (0 ≤ d.gain) (0 ≤ e.gain) (by omega)) same nonneg fitsL
+  have shorts := side_back d e _ (decide (e.gain < 0)) m.oiShort m.rawBasisShort m.kShort m.remShort short
+    (signs (d.gain < 0) (e.gain < 0) (by omega)) same nonnegS fitsS
+  have eLong : e.long = e.exact (decide (0 ≤ e.gain)) m.oiLong m.rawBasisLong (UInt64.ofNat d.kLong.toNat)
+      (UInt64.ofNat d.remLong.toNat) := by
+    unfold Price.long
+    change e.exact _ a.oiLong a.rawBasisLong a.kLong a.remLong = _
+    rw [oiL, rawL, kL, remL, v1, v3, v5, v7]
+  have eShort : e.short = e.exact (decide (e.gain < 0)) m.oiShort m.rawBasisShort (UInt64.ofNat d.kShort.toNat)
+      (UInt64.ofNat d.remShort.toNat) := by
+    unfold Price.short
+    change e.exact _ a.oiShort a.rawBasisShort a.kShort a.remShort = _
+    rw [oiS, rawS, kS, remS, v2, v4, v6, v8]
+  have eRawL : e.mkt.before.rawBasisLong = m.rawBasisLong := rawL.trans v3
+  have eRawS : e.mkt.before.rawBasisShort = m.rawBasisShort := rawS.trans v4
+  dsimp only at longs shorts
+  have kLongAfter : e.kLong = m.kLong.toNat := by
+    unfold Price.kLong
+    rw [eRawL, eLong]
+    exact longs.1
+  have kShortAfter : e.kShort = m.kShort.toNat := by
+    unfold Price.kShort
+    rw [eRawS, eShort]
+    exact shorts.1
+  have remLongAfter : e.remLong = (min m.remLong.toNat (max 1 m.rawBasisLong.toNat - 1) : Nat) := by
+    unfold Price.remLong
+    rw [eRawL, eLong]
+    exact longs.2
+  have remShortAfter : e.remShort = (min m.remShort.toNat (max 1 m.rawBasisShort.toNat - 1) : Nat) := by
+    unfold Price.remShort
+    rw [eRawS, eShort]
+    exact shorts.2
+  have topL := UInt64.toNat_lt m.remLong
+  have topS := UInt64.toNat_lt m.remShort
+  rw [now']
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · change UInt64.ofNat e.kLong.toNat = _
+    rw [kLongAfter, Int.toNat_natCast, UInt64.ofNat_toNat]
+  · change UInt64.ofNat e.kShort.toNat = _
+    rw [kShortAfter, Int.toNat_natCast, UInt64.ofNat_toNat]
+  · change (UInt64.ofNat e.remLong.toNat).toNat = _
+    rw [remLongAfter, Int.toNat_natCast, ofNat_toNat' (by omega)]
+  · change (UInt64.ofNat e.remShort.toNat).toNat = _
+    rw [remShortAfter, Int.toNat_natCast, ofNat_toNat' (by omega)]
+
 theorem price_money (d : Price) (ok : d.ok) (dex vault : Pubkey) :
     MoneyBooked d.pid dex vault [d.mkt.key] d.c d.after := by
   obtain ⟨after, _, record, only⟩ := price_effect d ok
   obtain ⟨_, _, ⟨⟨_, old⟩, _⟩, _, _⟩ := (price_meets_iff d).mp (price_met d ok)
   have changed : Rec.Market.readBytes (d.after.acctOrEmpty d.mkt.key).data = { d.mkt.before with
       markPrice := d.new, lastOracleSlot := d.c.slot, premiumEwma := d.premium,
-      kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat } := after
+      kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat,
+      remLong := UInt64.ofNat d.remLong.toNat, remShort := UInt64.ofNat d.remShort.toNat } := after
   obtain ⟨_, owned, size, marker⟩ := record
   obtain ⟨_, oldOwned, oldSize, oldMarker⟩ := old
   refine Resolve.balanced_market d only ok (owned.trans oldOwned.symm) (size.trans oldSize.symm)
@@ -897,14 +1144,16 @@ theorem price_sane (d : Price) (ok : d.ok) (dex : Pubkey) (sane : Positions.Sane
   have size' : (d.after.acctOrEmpty d.mkt.key).data.size = Rec.Market.size.toNat := record'.2.2.1
   have now : Rec.Market.readBytes (d.after.acctOrEmpty d.mkt.key).data = { d.mkt.before with
       markPrice := d.new, lastOracleSlot := d.c.slot, premiumEwma := d.premium,
-      kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat } := after
+      kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat,
+      remLong := UInt64.ofNat d.remLong.toNat, remShort := UInt64.ofNat d.remShort.toNat } := after
   have marker : byteArrayReadU32 (d.after.acctOrEmpty d.mkt.key).data 0 =
       byteArrayReadU32 (d.c.acctOrEmpty d.mkt.key).data 0 := record'.2.2.2.trans record.2.2.2.symm
   have owner : (d.after.acctOrEmpty d.mkt.key).owner = (d.c.acctOrEmpty d.mkt.key).owner :=
     record'.2.1.trans record.2.1.symm
   have new : marketAt d.after d.mkt.key = { marketAt d.c d.mkt.key with
       markPrice := d.new, lastOracleSlot := d.c.slot, premiumEwma := d.premium,
-      kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat } := by
+      kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat,
+      remLong := UInt64.ofNat d.remLong.toNat, remShort := UInt64.ofNat d.remShort.toNat } := by
     exact now
   have same : MarketOf d.after d.pid dex d.mkt.key ↔ MarketOf d.c d.pid dex d.mkt.key := by
     unfold MarketOf

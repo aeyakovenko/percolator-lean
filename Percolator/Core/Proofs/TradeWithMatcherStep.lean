@@ -509,7 +509,7 @@ theorem stepWork_works : Rep.Works call 944 stepWork := by
   obtain ⟨lHi, lFit⟩ := hl
   obtain ⟨aHi, aFit⟩ := hans
   change ans.toNat + 16 < 2 ^ 64 at aFit
-  change d.toNat + 424 < 2 ^ 64 at dFit
+  replace dFit : d.toNat + 424 < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) dFit
   change STACK_MEM_HI.toNat ≤ d.toNat at dHi
   -- what the views read
   have erow : row = ⟨s.readU64 (d + 304), s.readU64 (d + 320), s.readU64 (d + 336), s.readU64 (d + 312),

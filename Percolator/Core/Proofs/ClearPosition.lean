@@ -115,13 +115,13 @@ theorem bounded (now : UInt64) : (clear now).toUpdateN.Bounded := by
   refine (clear now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
   · simp only [clear, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
-    · exact ⟨trivial, show 0 + 4 ≤ 424 by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ 440 by decide⟩
     · exact ⟨trivial, show 0 + 4 ≤ 904 by decide⟩
-  have market : UInt64.ofNat (x.acct Clear.mkt).data.size = 424 :=
-    (sat _ (List.Mem.head _)).exactSize 424 rfl
+  have market : UInt64.ofNat (x.acct Clear.mkt).data.size = 440 :=
+    (sat _ (List.Mem.head _)).exactSize 440 rfl
   have portfolio : UInt64.ofNat (x.acct Clear.pfl).data.size = 904 :=
     (sat _ (List.Mem.tail _ (List.Mem.head _))).exactSize 904 rfl
-  have m (o : UInt64) (w : Nat) (h : o.toNat + w ≤ 424) : Query.Fits x Clear.mkt o w := by
+  have m (o : UInt64) (w : Nat) (h : o.toNat + w ≤ 440) : Query.Fits x Clear.mkt o w := by
     change _ ≤ (UInt64.ofNat (x.acct Clear.mkt).data.size).toNat
     rw [market]
     exact h

@@ -107,7 +107,7 @@ open Percolator.Core.Proofs.ClearPosition.Examples (key bytes fast)
 
 /-- Resolved: it owes a gain of 5 and has 4 for it. -/
 def resolved : ChainAcct :=
-  ⟨key 11, key 1, 1, bytes 424 [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, STATUS_RESOLVED), (8, 7), (16, 10),
+  ⟨key 11, key 1, 1, bytes 440 [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, STATUS_RESOLVED), (8, 7), (16, 10),
     (112, 9), (280, 100), (303, 0x40), (360, 4), (376, 5), (408, 4), (416, 5)], false⟩
 
 /-- A closed position in that market, with a gain of 5 that is not paid yet. -/
@@ -210,7 +210,7 @@ theorem sane_resolved : Sane resolvedChain (key 1) (key 10) := by
     exact limits
   · rcases hk with ⟨-, hk⟩ | hk | hk
     · exact rich (n := 79) hk.2.1
-    · exact rich (n := 423) hk.2.1
+    · exact rich (n := 439) hk.2.1
     · exact rich (n := 903) hk.2.1
 
 def claim : Resolve.ClaimCall where

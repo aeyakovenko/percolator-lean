@@ -120,7 +120,7 @@ theorem bounded (kind : Goal) (now : UInt64) : (kind.handler now).toUpdateN.Boun
       · exact ⟨trivial, show 0 + 4 ≤ 80 by decide⟩
       · first
           | exact ⟨trivial, show 0 + 4 ≤ Rec.Portfolio.accountSize.toNat by decide⟩
-          | exact ⟨trivial, show 0 + 4 ≤ 424 by decide⟩
+          | exact ⟨trivial, show 0 + 4 ≤ 440 by decide⟩
     · have dexSize : UInt64.ofNat (x.acct Deposit.dex).data.size = 80 :=
         (sat _ (.tail _ (.head _))).exactSize 80 rfl
       have goalSize := (sat _ (.tail _ (.tail _ (.head _)))).exactSize _ rfl

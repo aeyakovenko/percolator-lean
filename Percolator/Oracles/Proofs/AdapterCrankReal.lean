@@ -30,7 +30,7 @@ def data : ByteArray := setup FEED_CUSTOM 0 (recorded 1 100 100 100)
 
 /-- A market of Core with no price yet and nobody in it. Its price key is the adapter's address. -/
 def coreMarket : ChainAcct :=
-  ⟨market, core, 1_000_000, bytes 424 [(0, u32ToLeBytes MAGIC_MARKET), (8, u64 7),
+  ⟨market, core, 1_000_000, bytes 440 [(0, u32ToLeBytes MAGIC_MARKET), (8, u64 7),
     (16, key AdapterRuns.dex), (48, key authority),
     (Percolator.Rec.Market.maxStalenessOff.toNat, u64 1000), (Percolator.Rec.Market.maxMoveBpsOff.toNat, u64 100),
     (304, u64 K_ZERO), (312, u64 K_ZERO)], false⟩
@@ -82,7 +82,7 @@ theorem priceAllowed : priceCall.Allowed := by
     rw [old]
     exact ⟨show (1_000_000 : UInt64) ≠ 0 by decide, rfl, by decide +kernel, by decide +kernel⟩
   unfold Price.Allowed
-  simp only [Price.diff, Price.budget, Price.fundingCap, Price.gain, Price.step, Price.up, Price.down, Price.kLong,
+  simp only [Price.diff, Price.budget, Price.fundingCap, Price.gain, Price.step, Price.exact, Price.long, Price.short, Price.kLong,
     Price.kShort, Price.empty, Price.dt, before, new, side, funding, slot, oracle]
   unfold Percolator.Core.Audit.Fits
   refine ⟨rfl, distinct, size, writable, signed, record, ?_⟩

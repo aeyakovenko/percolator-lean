@@ -37,7 +37,7 @@ theorem small_climbed (now : UInt64) (slot price : Nat) : Small (climbed now slo
     simpa using all traded now _ a member
   rcases others_ with old | rfl
   · exact rest a old
-  · have long (l : List (Nat × Nat)) : (words 424 l).size = 424 := by
+  · have long (l : List (Nat × Nat)) : (words 440 l).size = 440 := by
       simp [words, ByteArray.size]
     exact Nat.le_trans (Nat.le_of_eq (long _)) (by decide)
 
@@ -50,16 +50,18 @@ theorem climb (now : UInt64) (slot price next : Nat) (new long short : UInt64)
     (up : UInt64.ofNat (priceCall (small_climbed now slot price) .one new).kLong.toNat = long)
     (down : UInt64.ofNat (priceCall (small_climbed now slot price) .one new).kShort.toNat = short)
     (is : (priceCall (small_climbed now slot price) .one new).new = new)
+    (leftUp : UInt64.ofNat (priceCall (small_climbed now slot price) .one new).remLong.toNat = 0)
+    (leftDown : UInt64.ofNat (priceCall (small_climbed now slot price) .one new).remShort.toNat = 0)
     (record : repriced now new 4611686018427387904 long short (Rec.Market.readBytes (pricedAt slot price).data) =
       Rec.Market.readBytes (pricedAt now.toNat next).data) :
     Leads (climbed now slot price) (priceMetas .one) [priceKey] (priceData new) (climbed now now.toNat next) :=
   price_step (small_climbed now slot price) .one (pricedAt now.toNat next) will
     ⟨rfl, rfl, show (10000000 : UInt64) ≠ 0 by decide⟩ new allowed
-    (price_numbers _ _ _ premium up down is record)
+    (price_numbers _ _ _ premium up down is leftUp leftDown record)
 
 macro "climbs" : tactic => `(tactic| (
   refine climb _ _ _ _ _ _ _ ⟨by decide +kernel, by decide +kernel⟩ ?_ (by decide +kernel) rfl rfl
-    (by decide +kernel) ?_
+    (by decide +kernel) (by decide +kernel) (by decide +kernel) ?_
   · refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     all_goals decided
   · unfold repriced

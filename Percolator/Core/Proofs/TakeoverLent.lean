@@ -149,11 +149,13 @@ theorem lentInsuranceComesBack {h : Hit} (done : Done h) (sane : Sane h.before h
   have first := read_due sane isBuyer.1 fits (bookOf h.m) rfl rfl (bookOf h.m).pool
   have second := read_due sane isBuyer.2 fits (bookOf h.m) rfl rfl p1
   have after : room (marketAt h.after h.market) = ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) *
-      ((o.m.pool.cash.toNat : Int) - o.m.pool.lent.toNat - o.m.pool.owed.toNat) := by
+      ((o.m.pool.cash.toNat : Int) - o.m.pool.lent.toNat - o.m.pool.owed.toNat) -
+      (((marketAt h.before h.market).remLong.toNat : Int) + (marketAt h.before h.market).remShort.toNat) := by
     rw [market]
     rfl
   have before : room (marketAt h.before h.market) = ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) *
-      (((bookOf h.m).pool.cash.toNat : Int) - (bookOf h.m).pool.lent.toNat - (bookOf h.m).pool.owed.toNat) := rfl
+      (((bookOf h.m).pool.cash.toNat : Int) - (bookOf h.m).pool.lent.toNat - (bookOf h.m).pool.owed.toNat) -
+      (((marketAt h.before h.market).remLong.toNat : Int) + (marketAt h.before h.market).remShort.toNat) := rfl
   have spread : ∀ S x y z : Int, S * (x - y - z) = S * x - S * y - S * z := fun S x y z => by
     rw [Int.mul_sub, Int.mul_sub]
   rw [after, before, order, change_, spread _ _ (Proofs.Settle.booked _ _ _)]

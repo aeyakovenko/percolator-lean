@@ -33,7 +33,7 @@ def dexData : ByteArray :=
 /-- A market of that dex, number 7, which pays the reward authority. -/
 def marketData : ByteArray :=
   ⟨⟨u32ToLeBytes MAGIC_MARKET ++ [0, 0, 0, 0] ++ u64ToLeBytes 7 ++ pubkeyToBytes wDex ++ List.replicate 32 0 ++
-    pubkeyToBytes wAuthority ++ List.replicate 312 0⟩⟩
+    pubkeyToBytes wAuthority ++ List.replicate 328 0⟩⟩
 
 def mintData : ByteArray := ⟨⟨List.replicate 44 0 ++ [6, 1] ++ List.replicate 36 0⟩⟩
 

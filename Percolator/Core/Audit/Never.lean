@@ -48,7 +48,8 @@ def OnlyMarketCounters (a b : Rec.Market) : Prop := b = { a with
   rawBasisLong := b.rawBasisLong, rawBasisShort := b.rawBasisShort,
   kLong := b.kLong, kShort := b.kShort, resolvedNum := b.resolvedNum, resolvedDen := b.resolvedDen,
   activeLegs := b.activeLegs, rewardAccrued := b.rewardAccrued, premiumEwma := b.premiumEwma,
-  insFronted := b.insFronted, buffer := b.buffer, reserved := b.reserved }
+  insFronted := b.insFronted, buffer := b.buffer, reserved := b.reserved,
+  remLong := b.remLong, remShort := b.remShort }
 
 /-- **2a. A market's rules never change**, from its creation until it is closed. -/
 def RulesNeverChange : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain),

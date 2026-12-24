@@ -14,7 +14,9 @@ theorem small_later : Small later := small_of (by decide +kernel)
 
 /-- The market with a new price, and what follows from it. -/
 def repriced (slot price premium long short : UInt64) (m : Rec.Market) : Rec.Market :=
-  { m with markPrice := price, lastOracleSlot := slot, premiumEwma := premium, kLong := long, kShort := short }
+  { m with
+    markPrice := price, lastOracleSlot := slot, premiumEwma := premium, kLong := long, kShort := short,
+    remLong := 0, remShort := 0 }
 
 theorem first_record : repriced 1001 1000000 4611686018427387904 4611686028427387904 4611686008427387904
     (Rec.Market.readBytes nextSlot.market.data) = Rec.Market.readBytes priced.market.data := by market_record
@@ -26,15 +28,19 @@ theorem price_numbers {w : World} (small : Small w) (x : Which) (new : UInt64) {
     (h1 : (priceCall small x new).premium = premium)
     (h2 : UInt64.ofNat (priceCall small x new).kLong.toNat = long)
     (h3 : UInt64.ofNat (priceCall small x new).kShort.toNat = short)
-    (h4 : (priceCall small x new).new = new) {b : Body}
+    (h4 : (priceCall small x new).new = new)
+    (h5 : UInt64.ofNat (priceCall small x new).remLong.toNat = 0)
+    (h6 : UInt64.ofNat (priceCall small x new).remShort.toNat = 0) {b : Body}
     (record : repriced w.slot new premium long short (Rec.Market.readBytes (w.mkt x).data) =
       Rec.Market.readBytes b.data) : let d := priceCall small x new
     { d.mkt.before with
       markPrice := d.new, lastOracleSlot := d.c.slot, premiumEwma := d.premium
-      kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat } = Rec.Market.readBytes b.data := by
+      kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat
+      remLong := UInt64.ofNat d.remLong.toNat, remShort := UInt64.ofNat d.remShort.toNat } =
+      Rec.Market.readBytes b.data := by
   subst h1 h2 h3
   dsimp only
-  rw [h4]
+  rw [h4, h5, h6]
   have was : (priceCall small x new).mkt.before = Rec.Market.readBytes (w.mkt x).data :=
     congrArg (fun a : ChainAcct => Rec.Market.readBytes a.data) (holds (mkt_in x))
   rw [was]
@@ -53,12 +59,12 @@ theorem second_allowed : (priceCall small_later .one 1080000).Allowed := by
 theorem to_priced : Leads nextSlot (priceMetas .one) [priceKey] (priceData 1000000) priced :=
   price_step small_nextSlot .one priced.market ⟨by decide +kernel, by decide +kernel⟩ ⟨rfl, rfl, by decide⟩ 1000000
     first_allowed (price_numbers _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      first_record)
+      (by decide +kernel) (by decide +kernel) first_record)
 
 theorem to_moved : Leads later (priceMetas .one) [priceKey] (priceData 1080000) moved :=
   price_step small_later .one moved.market ⟨by decide +kernel, by decide +kernel⟩ ⟨rfl, rfl, by decide⟩ 1080000
     second_allowed (price_numbers _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      second_record)
+      (by decide +kernel) (by decide +kernel) second_record)
 
 end Percolator.Core.Proofs.Story
 

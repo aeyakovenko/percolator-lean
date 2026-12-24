@@ -63,6 +63,8 @@ svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | rewardAccrued   : u64    @ 400
   | resolvedNum     : u64    @ 408
   | resolvedDen     : u64    @ 416
+  | remLong         : u64    @ 424
+  | remShort        : u64    @ 432
 
 /-- The header of a portfolio. The places for positions follow it. -/
 svm_struct Portfolio marker "PFLO" error Percolator.PErr.invalidMagic where

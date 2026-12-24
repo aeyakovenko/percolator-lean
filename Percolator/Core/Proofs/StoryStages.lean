@@ -37,7 +37,7 @@ def poolWords : List (Nat × Nat) := [(112, 2519544817045158905), (120, 75002806
 
 /-- A market, with its terms: the same for both. Initial margin 60%, maintenance margin 50%, at most 8% in one step,
 fee 0.1%. -/
-def marketWith (number status : Nat) (more : List (Nat × Nat)) : Body := ⟨program, 10000000, words 424 ([
+def marketWith (number status : Nat) (more : List (Nat × Nat)) : Body := ⟨program, 10000000, words 440 ([
   (0, 1407374884900981581 + status * 2 ^ 32), (8, number), (16, 10), (48, 24), (80, 27), (176, 28), (208, 6000),
   (216, 5000), (224, 50), (232, 10), (240, 800), (248, 1000000000000), (256, 1), (264, 100)] ++ poolWords ++ more)⟩
 /-- An active one. -/
@@ -78,8 +78,8 @@ def nothingYet : World where
 def blank : World := { nothingYet with
     dex := ⟨program, 10000000, words 80 []⟩
     otherDex := ⟨program, 10000000, words 80 []⟩
-    market := ⟨program, 10000000, words 424 []⟩
-    second := ⟨program, 10000000, words 424 []⟩
+    market := ⟨program, 10000000, words 440 []⟩
+    second := ⟨program, 10000000, words 440 []⟩
     ann := ⟨program, 10000000, words 904 []⟩
     bob := ⟨program, 10000000, words 904 []⟩
     cleo := ⟨program, 10000000, words 904 []⟩ }
@@ -331,10 +331,10 @@ def marketBy (r : Nat → UInt8) (w : Nat → UInt64) : Rec.Market :=
     oiLong := w 320, oiShort := w 328, rawBasisLong := w 336, rawBasisShort := w 344,
     activeLegs := w 352, realizedPool := w 360, insurance := w 368, totalPosPnl := w 376,
     insFronted := w 384, buffer := w 392, rewardAccrued := w 400, resolvedNum := w 408,
-    resolvedDen := w 416 }
+    resolvedDen := w 416, remLong := w 424, remShort := w 432 }
 
 theorem market_read (l : List (Nat × Nat)) :
-    Rec.Market.readBytes (words 424 l) = marketBy (readOf 424 l) (wordOf 424 l) := by
+    Rec.Market.readBytes (words 440 l) = marketBy (readOf 440 l) (wordOf 440 l) := by
   simp only [Rec.Market.readBytes, byteArrayReadPubkey, byteArrayReadU16, read_word, read_byte]
   rfl
 
@@ -353,7 +353,8 @@ def numbers (m : Rec.Market) : List Nat :=
     m.minMm.toNat, m.maxStaleness.toNat, m.fundingCfg.toNat, m.markPrice.toNat, m.lastOracleSlot.toNat,
     m.premiumEwma.toNat, m.kLong.toNat, m.kShort.toNat, m.oiLong.toNat, m.oiShort.toNat, m.rawBasisLong.toNat,
     m.rawBasisShort.toNat, m.activeLegs.toNat, m.realizedPool.toNat, m.insurance.toNat, m.totalPosPnl.toNat,
-    m.insFronted.toNat, m.buffer.toNat, m.rewardAccrued.toNat, m.resolvedNum.toNat, m.resolvedDen.toNat]
+    m.insFronted.toNat, m.buffer.toNat, m.rewardAccrued.toNat, m.resolvedNum.toNat, m.resolvedDen.toNat,
+    m.remLong.toNat, m.remShort.toNat]
 
 theorem of_numbers {a b : Rec.Market} (h : numbers a = numbers b) : a = b := by
   cases a

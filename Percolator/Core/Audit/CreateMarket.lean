@@ -134,12 +134,6 @@ These are choices of the creator, and the program does not judge them:
 - `maxMoveBps` against `mmBps`: the faster the price may move compared with the margin, the less time there is to take
   a position over before it is broke.
 - `minMm` is the smallest margin of a position. A large one keeps small traders and small liquidators out.
-- What the price key calls one coin. On a side that was cut, rounding (Op 4) costs a fixed amount for each coin,
-  whatever a coin is worth: in a day with a price update in every slot, at most the cut times $0.0000216, where the cut
-  is the units that stand for one open contract, at most 1,000. So at most $0.022 a day, which is more than a coin of
-  $0.02 is worth. For a cheap coin count in lots, for example 1,000 coins as one, so that one costs $1 or more. Core
-  takes any price. `EwmaOracle` and the adapter pass on the price of their feed as it is: a market in lots needs a price
-  key or a feed that quotes lots.
 -/
 def Promises : Prop := Works ∧ ExactlyAsAsked ∧ MarginCoversFiveMoves ∧ NothingElseChanges ∧
   Example

@@ -36,7 +36,7 @@ def exampleMarket : ChainAcct :=
     u64ToLeBytes 1_000_000 ++
     -- contracts and units, long and short, and two positions
     u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++
-    u64ToLeBytes 2 ++ List.replicate 64 0⟩⟩, false⟩
+    u64ToLeBytes 2 ++ List.replicate 80 0⟩⟩, false⟩
 
 /-- 300,000 of free money, alone or with an open position. -/
 def exampleChain (isOpen : Bool) : Chain :=

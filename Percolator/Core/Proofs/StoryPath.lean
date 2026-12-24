@@ -187,7 +187,7 @@ theorem given : EntryStep dep (chain nothingYet) (.other systemProgId) (chain bl
       May systemProgId (old.at_ k) ((⟨program, 10000000, words size []⟩ : Body).at_ k) :=
     ⟨rfl, .inl is, fun _ => .inr (all_zero size)⟩
   simp only [List.forall_mem_cons]
-  exact ⟨new 80 _ _ rfl, new 80 _ _ rfl, new 424 _ _ rfl, new 424 _ _ rfl, new 904 _ _ rfl, new 904 _ _ rfl,
+  exact ⟨new 80 _ _ rfl, new 80 _ _ rfl, new 440 _ _ rfl, new 440 _ _ rfl, new 904 _ _ rfl, new 904 _ _ rfl,
     new 904 _ _ rfl, fun _ no => absurd no List.not_mem_nil⟩
 
 theorem owns_nothing (k : Pubkey) : ((chain nothingYet).acctOrEmpty k).owner ≠ program := by

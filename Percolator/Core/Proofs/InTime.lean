@@ -86,31 +86,60 @@ theorem price_fall (d : Price) (ok : d.ok) (limits : Limits d.mkt.before) (side 
     refine ⟨_, ?_, rfl⟩
     split <;> omega
   rw [budget] at gain
-  have down : ∀ oi raw : UInt64, 0 < raw.toNat → units ≤ raw.toNat → raw ≤ MAX_RAW →
-      oi.toNat ≤ max d.mkt.before.oiLong.toNat d.mkt.before.oiShort.toNat → units * d.down oi raw ≤ MOST := by
-    intro oi raw pos part small le
-    unfold Price.down Price.step
-    rw [ite_eq_right fun zero => by rw [zero] at pos; exact absurd pos (by decide)]
-    exact down_most units _ _ _ step _ part (UInt64.le_iff_toNat_le.mp small)
-      (Nat.le_trans (Nat.mul_le_mul_right _ le) notional) limit gain
+  have down : ∀ (wins : Bool) (oi raw k rem : UInt64), 0 < raw.toNat → units ≤ raw.toNat → raw ≤ MAX_RAW →
+      oi.toNat ≤ max d.mkt.before.oiLong.toNat d.mkt.before.oiShort.toNat →
+      units * ((k.toNat : Int) - d.exact wins oi raw k rem / ((max 1 raw.toNat : Nat) : Int)).toNat ≤ MOST := by
+    intro wins oi raw k rem pos part small le
+    have most : units * ((oi.toNat * d.step + raw.toNat - 1) / raw.toNat) ≤ MOST := by
+      unfold Price.step
+      exact down_most units _ _ _ step _ part (UInt64.le_iff_toNat_le.mp small)
+        (Nat.le_trans (Nat.mul_le_mul_right _ le) notional) limit gain
+    refine Nat.le_trans (Nat.mul_le_mul_left _ ?_) most
+    have some : raw ≠ 0 := fun zero => by rw [zero] at pos; exact absurd pos (by decide)
+    have unit : max 1 raw.toNat = raw.toNat := by omega
+    have enough : oi.toNat * d.step ≤ raw.toNat * ((oi.toNat * d.step + raw.toNat - 1) / raw.toNat) := by
+      have split_ := Nat.div_add_mod (oi.toNat * d.step + raw.toNat - 1) raw.toNat
+      have less := Nat.mod_lt (oi.toNat * d.step + raw.toNat - 1) pos
+      omega
+    generalize (oi.toNat * d.step + raw.toNat - 1) / raw.toNat = fallen at enough ⊢
+    have least : (raw.toNat : Int) * ((k.toNat : Int) - fallen) ≤ d.exact wins oi raw k rem := by
+      have big : ((oi.toNat * d.step : Nat) : Int) ≤ (raw.toNat : Int) * fallen := by
+        rw [← Int.natCast_mul]
+        exact Int.ofNat_le.mpr enough
+      unfold Price.exact
+      dsimp only
+      rw [unit, Int.mul_sub]
+      cases wins
+      · rw [ite_eq_right (show ¬ (raw = 0 ∨ (false = true ∧ raw < oi)) from fun h => h.elim some fun h => by cases h.1)]
+        simp only [Bool.false_eq_true, ↓reduceIte, Int.natCast_add]
+        rw [Int.natCast_mul raw.toNat k.toNat]
+        omega
+      · simp only [↓reduceIte, Int.natCast_add, Int.one_mul]
+        rw [Int.natCast_mul raw.toNat k.toNat]
+        omega
+    have low := (Int.le_ediv_iff_mul_le (show (0 : Int) < raw.toNat by omega)).mpr (Int.mul_comm _ _ ▸ least)
+    rw [unit]
+    omega
   unfold index at *
   rw [now]
   unfold fall
   by_cases long : side = SIDE_LONG
   · simp only [long, ↓reduceIte] at part ⊢
     rw [UInt64.toNat_ofNat_of_lt' fitsL]
-    have one := down d.mkt.before.oiLong _ (Nat.lt_of_lt_of_le some part) part smallL (Nat.le_max_left _ _)
+    have one := down (decide (0 ≤ d.gain)) d.mkt.before.oiLong _ d.mkt.before.kLong d.mkt.before.remLong
+      (Nat.lt_of_lt_of_le some part) part smallL (Nat.le_max_left _ _)
     refine Nat.le_trans (Nat.mul_le_mul_left _ ?_) one
-    unfold Price.kLong at nonneg ⊢
+    unfold Price.kLong Price.long at nonneg ⊢
     dsimp only at nonneg ⊢
-    split <;> omega
+    omega
   · simp only [long, ↓reduceIte] at part ⊢
     rw [UInt64.toNat_ofNat_of_lt' fitsS]
-    have one := down d.mkt.before.oiShort _ (Nat.lt_of_lt_of_le some part) part smallS (Nat.le_max_right _ _)
+    have one := down (decide (d.gain < 0)) d.mkt.before.oiShort _ d.mkt.before.kShort d.mkt.before.remShort
+      (Nat.lt_of_lt_of_le some part) part smallS (Nat.le_max_right _ _)
     refine Nat.le_trans (Nat.mul_le_mul_left _ ?_) one
-    unfold Price.kShort at nonnegS ⊢
+    unfold Price.kShort Price.short at nonnegS ⊢
     dsimp only at nonnegS ⊢
-    split <;> omega
+    omega
 
 /-- The units of one position are part of what its market counts on that side. -/
 theorem part_of_side {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)

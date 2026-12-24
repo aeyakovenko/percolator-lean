@@ -24,7 +24,7 @@ open Percolator.Oracles.Proofs.EwmaRuns
 /-- A market of Core at the address that the oracle names, with nobody in it. Its price key is the oracle's
 address. -/
 def coreMarket (mark : UInt64) : ChainAcct :=
-  ⟨ewoMktKey, ewoPercKey, 1_000_000, ⟨⟨(List.range 424).map fun i =>
+  ⟨ewoMktKey, ewoPercKey, 1_000_000, ⟨⟨(List.range 440).map fun i =>
     ([(0, u32ToLeBytes MAGIC_MARKET), (48, pubkeyToBytes ewoPdaKey),
       (Percolator.Rec.Market.markPriceOff.toNat, u64ToLeBytes mark),
       (Percolator.Rec.Market.maxStalenessOff.toNat, u64ToLeBytes 1000),
@@ -94,7 +94,7 @@ theorem call_allowed : callHere.Allowed := by
     rw [old]
     exact ⟨show (1_000_000 : UInt64) ≠ 0 by decide, rfl, by decide +kernel, by decide +kernel⟩
   unfold Price.Allowed
-  simp only [Price.diff, Price.budget, Price.fundingCap, Price.gain, Price.step, Price.up, Price.down, Price.kLong,
+  simp only [Price.diff, Price.budget, Price.fundingCap, Price.gain, Price.step, Price.exact, Price.long, Price.short, Price.kLong,
     Price.kShort, Price.empty, Price.dt, before, new, side, funding, slot, oracle]
   unfold Percolator.Core.Audit.Fits
   refine ⟨rfl, distinct, size, writable, signed, record, ?_⟩

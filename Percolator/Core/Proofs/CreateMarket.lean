@@ -64,7 +64,7 @@ theorem bounded (now : UInt64) : (create now).toUpdateN.Bounded := by
   · simp only [create, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
     · exact ⟨trivial, show 0 + 4 ≤ 80 by decide⟩
-    · exact ⟨trivial, show 0 + 4 ≤ 424 by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ 440 by decide⟩
   · have size : UInt64.ofNat (x.acct Create.dex).data.size = Rec.Dex.size :=
       (sat _ (List.Mem.head _)).exactSize _ rfl
     simp only [create]
@@ -298,7 +298,7 @@ theorem effect (d : Call) (ok : d.ok) :
 
 /-- The new market is the record of the handler. -/
 theorem market_is (d : Call) (ok : d.ok) : d.market.after = marketOf (seen d) d.c.slot := by
-  have size : d.market.old.data.size = 424 := ((works d).mp ok).2.2.2.2.2.2.2.2.1.2.2.1
+  have size : d.market.old.data.size = 440 := ((works d).mp ok).2.2.2.2.2.2.2.2.1.2.2.1
   obtain ⟨_, _, _, _, _, new⟩ := effect d ok
   change Rec.Market.readBytes d.market.new.data = _
   rw [new]

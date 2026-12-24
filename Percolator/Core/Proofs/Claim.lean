@@ -115,10 +115,10 @@ theorem claim_bounded (now : UInt64) : (claim now).toUpdateN.Bounded := by
   refine (claim now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
   · simp only [claim, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
-    · exact ⟨trivial, show 0 + 4 ≤ 424 by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ 440 by decide⟩
     · exact ⟨trivial, show 0 + 4 ≤ 904 by decide⟩
-  · have market : UInt64.ofNat (x.acct Impl.Claim.Claim.mkt).data.size = 424 :=
-      (sat _ (List.Mem.head _)).exactSize 424 rfl
+  · have market : UInt64.ofNat (x.acct Impl.Claim.Claim.mkt).data.size = 440 :=
+      (sat _ (List.Mem.head _)).exactSize 440 rfl
     have portfolio : UInt64.ofNat (x.acct Impl.Claim.Claim.pfl).data.size = 904 :=
       (sat _ (List.Mem.tail _ (List.Mem.head _))).exactSize 904 rfl
     simp only [claim]
@@ -394,7 +394,7 @@ theorem claim_effect : ClaimCall.Effect := by
   subst home
   obtain ⟨liveM, ownedM, sizeM, markerM⟩ := rm
   obtain ⟨liveP, ownedP, sizeP, markerP⟩ := rp
-  have sizeM' : d.mkt.old.data.size = 424 := sizeM
+  have sizeM' : d.mkt.old.data.size = 440 := sizeM
   have sizeP' : d.pfl.old.data.size = 904 := sizeP
   have listed : ∀ i : Fin 2, (d.key ((claim d.c.slot).targets i),
       ((claim d.c.slot).fields i (claimSeen d.inputs (byteArrayRead d.ix 1)) d.c.slot (paidOut d)).words) ∈
@@ -428,7 +428,7 @@ theorem claim_effect : ClaimCall.Effect := by
   obtain ⟨psize, header, emptied, others, pmarker⟩ := claim_portfolio_written d.pfl.old.data sizeP'
     (Rec.Portfolio.size + Rec.Leg.size * UInt64.ofNat d.index) (d.pfl.before.capital + UInt64.ofNat d.pay)
     (by omega) (by omega)
-  have big : 424 ≤ d.mkt.old.data.size := by omega
+  have big : 440 ≤ d.mkt.old.data.size := by omega
   refine ⟨?_, ?_, ?_, fun j jsmall ne => ?_, d.onlyData ok wrote (listed 0) (List.not_mem_nil) liveM _,
     d.onlyData ok wrote (listed 1) (List.not_mem_nil) liveP _, ⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_⟩
   · change Rec.Portfolio.readBytes d.pfl.new.data = _

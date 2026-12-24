@@ -49,7 +49,7 @@ def u64 (v : UInt64) : List UInt8 := u64ToLeBytes v
 def key (k : Pubkey) : List UInt8 := pubkeyToBytes k
 
 def marketAccount : ChainAcct :=
-  ⟨market, core, 1_000_000, bytes 424 [(0, u32ToLeBytes MAGIC_MARKET), (8, u64 7), (16, key dex), (48, key authority),
+  ⟨market, core, 1_000_000, bytes 440 [(0, u32ToLeBytes MAGIC_MARKET), (8, u64 7), (16, key dex), (48, key authority),
     (Percolator.Rec.Market.maxStalenessOff.toNat, u64 1000), (Percolator.Rec.Market.maxMoveBpsOff.toNat, u64 100)],
     false⟩
 

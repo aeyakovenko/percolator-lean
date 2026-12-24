@@ -19,7 +19,7 @@ def portfolio : ChainAcct :=
 def owner : ChainAcct := ⟨key 12, systemProgId, 5, ByteArray.empty, false⟩
 /-- A resolved market that holds and owes nothing, and names `12` for its lamports. -/
 def market : ChainAcct :=
-  ⟨key 11, key 1, 7, bytes 424 [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, STATUS_RESOLVED), (176, 12)], false⟩
+  ⟨key 11, key 1, 7, bytes 440 [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, STATUS_RESOLVED), (176, 12)], false⟩
 
 def chain (accts : List ChainAcct) : Chain where
   slot := 77

@@ -301,13 +301,15 @@ theorem lentInsuranceComesBack {d : Deal} {matcher : List Pubkey} (done : Done d
     (bookOf (marketAt d.before f.market)).pool
   have second := read_due sane buyer.2.1 fits (bookOf (marketAt d.before f.market)) rfl rfl p1
   have after : room (marketAt d.after f.market) = ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) *
-      ((m'.pool.cash.toNat : Int) - m'.pool.lent.toNat - m'.pool.owed.toNat) := by
+      ((m'.pool.cash.toNat : Int) - m'.pool.lent.toNat - m'.pool.owed.toNat) -
+      (((marketAt d.before f.market).remLong.toNat : Int) + (marketAt d.before f.market).remShort.toNat) := by
     rw [market]
     rfl
   have before : room (marketAt d.before f.market) = ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) *
       (((bookOf (marketAt d.before f.market)).pool.cash.toNat : Int) -
         (bookOf (marketAt d.before f.market)).pool.lent.toNat -
-        (bookOf (marketAt d.before f.market)).pool.owed.toNat) := rfl
+        (bookOf (marketAt d.before f.market)).pool.owed.toNat) -
+      (((marketAt d.before f.market).remLong.toNat : Int) + (marketAt d.before f.market).remShort.toNat) := rfl
   have spread : ∀ S x y z : Int, S * (x - y - z) = S * x - S * y - S * z := fun S x y z => by
     rw [Int.mul_sub, Int.mul_sub]
   rw [after, before, buyer.2.2, change, spread _ _ (Proofs.Settle.booked _ _ _)]

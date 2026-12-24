@@ -922,7 +922,14 @@ theorem balanced_noGainCap_in {c : Chain} {pid dex vault k : Pubkey} {traders : 
                 (portfolioAt c q).capital.toNat + (portfolioAt c q).totalLockedMm.toNat).sum :
           Int) :=
     by
-    have h_use := balanced_room_combine scale_pos dl dues_le pnl_le
+    -- the two remainders only make the room smaller
+    have whole : Lent.dues c traders k ≤ ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) *
+        (((marketAt c k).realizedPool.toNat : Int) - (marketAt c k).insFronted.toNat -
+          (marketAt c k).totalPosPnl.toNat) := by
+      have := dues_le
+      unfold Lent.room at this
+      omega
+    have h_use := balanced_room_combine scale_pos dl whole pnl_le
     simp_all only [ne_eq, Lent.room, Int.natCast_mul]
   have le_pool_cap :
     heldIn c traders k (openResult c) ≤

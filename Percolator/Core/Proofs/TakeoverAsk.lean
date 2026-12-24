@@ -431,6 +431,6 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
 /-- **The first pass is what `look` says.** -/
 theorem askWork_is : Ask.AskWorks call 960 askWork :=
   fun run legPtr data pt pm o st a leg row p q s on low high legAbove dataAbove ptAt pmAt reads =>
-    askWork_works run legPtr data pt pm o st a leg row p q s on low high legAbove dataAbove ptAt pmAt reads
+    askWork_works run legPtr data pt pm o st a leg row p q s on low high legAbove ⟨dataAbove.1, Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) dataAbove.2⟩ ptAt pmAt reads
 
 end Percolator.Core.Impl.TakeoverProgram

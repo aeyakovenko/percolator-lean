@@ -100,6 +100,8 @@ def marketOf (s : Spec) : Rec.Market where
   insuranceAuth := key 9
   buffer := s.buffer
   bufferAuth := key s.bufferKey
+  remLong := 0
+  remShort := 0
 
 def legOf (s : Spec) : Rec.Leg := ⟨1, s.side, 0, 0, s.id, place s, s.units, s.entryK, s.unpaid, 0, 0, s.lock⟩
 def legWords (o : Nat) (s : Spec) : List (Nat × UInt64) :=
@@ -125,7 +127,7 @@ def dex : ChainAcct := ⟨key 10, key 1, 1, bytes 80 [(0, MAGIC_DEX.toUInt64)], 
 def portfolio : ChainAcct := ⟨key 12, key 1, 1, bytes 904 (portfolioWords w), false⟩
 /-- The DEX's vault with 1000 tokens. -/
 def vault : ChainAcct := ⟨key 13, splTokenProgId, 1, bytes 165 [(64, 1000)], false⟩
-def market (s : Spec) : ChainAcct := ⟨place s, key 1, 1, bytes 424 (marketWords s), false⟩
+def market (s : Spec) : ChainAcct := ⟨place s, key 1, 1, bytes 440 (marketWords s), false⟩
 def accounts : List ChainAcct := dex :: portfolio w :: vault :: w.specs.map market
 def chain : Chain := WitnessAuto.mkChain 100 (accounts w)
 
@@ -139,8 +141,8 @@ instance (s : Spec) : Decidable (positionHolds s) := by unfold positionHolds; in
 
 def marketHolds (s : Spec) : Prop :=
   let m := marketOf s
-  Rec.Market.readBytes (bytes 424 (marketWords s)) = m ∧
-  byteArrayReadU32 (bytes 424 (marketWords s)) 0 = Rec.Market.marker ∧ Limits m ∧ m.marketId ≠ 0 ∧ positionHolds s
+  Rec.Market.readBytes (bytes 440 (marketWords s)) = m ∧
+  byteArrayReadU32 (bytes 440 (marketWords s)) 0 = Rec.Market.marker ∧ Limits m ∧ m.marketId ≠ 0 ∧ positionHolds s
 
 /-- Everything about one world that is not true of all of them. -/
 structure Holds : Prop where

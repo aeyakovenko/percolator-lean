@@ -90,8 +90,8 @@ theorem core_runs {c c₁ : Chain} {caller core market oracle : Pubkey} {text_ :
         have metas : e.metas = d.metas := rfl
         have ixSame : e.ix = d.ix := rfl
         have pidSame : e.pid = d.pid := rfl
-        unfold Price.Allowed Price.empty Price.diff Price.budget Price.fundingCap Price.kLong Price.kShort Price.up
-          Price.down Price.step Price.gain Price.dt at may ⊢
+        unfold Price.Allowed Price.empty Price.diff Price.budget Price.fundingCap Price.kLong Price.kShort Price.long Price.short
+          Price.exact Price.step Price.gain Price.dt at may ⊢
         simp only [before, old, slot, new, side, funding, writable, signed, key, distinct, metas, ixSame, pidSame]
           at may ⊢
         exact may
