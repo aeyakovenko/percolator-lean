@@ -90,7 +90,7 @@ pub(crate) fn fill_ix(w: &World, amm: &Amm, taker: &Owner, asks: &[Ask]) -> Inst
     let ask = |m: &Address| asks.iter().find(|a| a.mkt == *m);
     let markets: Vec<Address> =
         w.markets.iter().copied().filter(|m| theirs.contains(m) || ask(m).is_some()).collect();
-    let mut data = vec![23, markets.len() as u8];
+    let mut data = vec![23];
     for m in &markets {
         let a = ask(m).copied().unwrap_or(Ask { limit: 0, ..sell(*m, 0) });
         data.extend([a.only_reduces as u8, a.buys as u8]);

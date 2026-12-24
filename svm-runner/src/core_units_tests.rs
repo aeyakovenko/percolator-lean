@@ -50,7 +50,7 @@ fn one_market(w: &mut World) {
     w.send(ix_set_portfolio_matcher(w.core, ann.pfl, ann.kp.pubkey(), Some(SYSTEM_PROGRAM_ID)), &[&ann.kp]).unwrap();
     w.trade(btc, &ann, &bob, U).unwrap();
     w.prices_without_keeper(&[(btc, 70 * U)]);
-    w.send(w.whole_portfolio_ix(vec![12, 0], ann.pfl), &[]).unwrap(); // $6 short, so the market ends
+    w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap(); // $6 short, so the market ends
     w.refresh(bob.pfl);
     w.send(w.clear_ix(btc, bob.pfl), &[]).unwrap();
     w.send(w.market_ix(RESOLVE, btc), &[]).unwrap();
@@ -136,7 +136,7 @@ fn broke_positions(w: &mut World, broke: usize, buffer: u64) {
         w.trade(*m, &ann, &bob, if i == 0 { 2 * U } else { U }).unwrap();
     }
     w.prices_without_keeper(&markets[..broke].iter().map(|m| (*m, 40 * U)).collect::<Vec<_>>());
-    let (units, bytes) = w.send(w.whole_portfolio_ix(vec![12, 0], ann.pfl), &[]).unwrap();
+    let (units, bytes) = w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap();
     println!("       [core] eight positions, broke and closed: {broke}, {units} CU, {bytes} bytes");
     assert_eq!(w.markets_of(ann.pfl).len(), 8 - broke);
     w.refresh(bob.pfl);

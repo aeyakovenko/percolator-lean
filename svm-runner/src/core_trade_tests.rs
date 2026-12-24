@@ -6,7 +6,7 @@ use crate::world::*;
 
 /// Closes what is broke in the portfolio. Anybody may call it.
 fn close_broken(w: &World, o: &Owner) -> Instruction {
-    w.whole_portfolio_ix(vec![12, 0], o.pfl)
+    w.whole_portfolio_ix(vec![12], o.pfl)
 }
 
 /// The winner gets exactly what the loser loses, and both leave with everything.

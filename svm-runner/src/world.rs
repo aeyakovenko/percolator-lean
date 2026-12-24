@@ -346,7 +346,7 @@ impl World {
         self.send(self.whole_portfolio_ix(vec![10], pfl), &[]).unwrap();
     }
 
-    /// Op 10 `[10]`, or Op 12 `[12, 0]`, which closes what is broke.
+    /// Op 10 `[10]`, or Op 12 `[12]`, which closes what is broke.
     pub fn whole_portfolio_ix(&self, data: Vec<u8>, pfl: Address) -> Instruction {
         let mut accounts = vec![AccountMeta::new_readonly(self.dex, false), AccountMeta::new(pfl, false)];
         accounts.extend(self.markets_of(pfl).into_iter().map(|m| AccountMeta::new(m, false)));

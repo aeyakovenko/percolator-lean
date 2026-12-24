@@ -77,7 +77,7 @@ fn insurance_lends_to_a_winner() {
     w.prices_without_keeper(&[(btc, 88 * U)]);
     w.refresh(bob.pfl);
     assert_eq!((w.money(&bob), pots(&w)), (236 * U, [44, 36, 50, 0]), "$12 more would be more than half");
-    w.send(w.whole_portfolio_ix(vec![12, 0], ann.pfl), &[]).unwrap(); // she owes $48 and has $40
+    w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap(); // she owes $48 and has $40
     assert_eq!((w.money(&ann), pots(&w)), (0, [80, 0, 42, 12]));
     w.refresh(bob.pfl);
     assert_eq!((w.money(&bob), pots(&w)), (248 * U, [80, 0, 42, 0]));
@@ -95,7 +95,7 @@ fn a_shortfall_is_shared() {
             w.trade(btc, o, &loser, 5 * U).unwrap();
         }
         w.prices_without_keeper(&[(btc, 130 * U)]);
-        w.send(w.whole_portfolio_ix(vec![12, 0], loser.pfl), &[]).unwrap();
+        w.send(w.whole_portfolio_ix(vec![12], loser.pfl), &[]).unwrap();
         assert_eq!((w.of_market(btc, "status"), w.of_market(btc, "realizedPool")), (WINDING_DOWN, 220 * U));
         let order = [&winners[first], &winners[1 - first]];
         for o in order {
@@ -125,7 +125,7 @@ fn shorts_against_nobody(cats: u64) -> (World, Address, Owner, Owner) {
     w.prices_without_keeper(&[(btc, 100 * U)]);
     w.trade(btc, &bob, &cat, U).unwrap();
     w.prices_without_keeper(&[(btc, 112 * U)]);
-    w.send(w.whole_portfolio_ix(vec![12, 0], ann.pfl), &[]).unwrap();
+    w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap();
     assert_eq!(["status", "buffer", "oiLong", "oiShort"].map(|p| w.of_market(btc, p)), [ACTIVE, 30 * U, 0, 0]);
     (w, btc, bob, cat)
 }
@@ -149,7 +149,7 @@ fn a_side_without_the_other() {
 #[test]
 fn a_broke_side_without_the_other() {
     let (mut w, btc, bob, cat) = shorts_against_nobody(10);
-    w.send(w.whole_portfolio_ix(vec![12, 0], cat.pfl), &[]).unwrap();
+    w.send(w.whole_portfolio_ix(vec![12], cat.pfl), &[]).unwrap();
     assert_eq!((w.of_market(btc, "status"), w.of_market(btc, "buffer")), (ACTIVE, 28 * U));
     w.refresh(bob.pfl);
     w.send(w.clear_ix(btc, bob.pfl), &[]).unwrap();
@@ -176,7 +176,7 @@ fn dust_keeps_its_margin() {
     w.trade(btc, &fay, &bob, 2).unwrap();
     // Ann is broke, and six of ten shorts are left
     w.prices_without_keeper(&[(btc, 88 * U)]);
-    w.send(w.whole_portfolio_ix(vec![12, 0], ann.pfl), &[]).unwrap();
+    w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap();
     w.keeper();
     w.trade(btc, &eve, &cat, 2).unwrap(); // two of the three contracts that Eve has left
     w.trade(btc, &bob, &fay, 2).unwrap(); // Fay closes everything
@@ -235,7 +235,7 @@ fn five_moves_without_a_keeper() {
             w.price(btc, price);
         }
         let owes = 10 * (price - PRICE);
-        let close = w.whole_portfolio_ix(vec![12, 0], ann.pfl);
+        let close = w.whole_portfolio_ix(vec![12], ann.pfl);
         if moves == 5 {
             w.refused(close, &[], "she can pay");
             w.refresh(ann.pfl);
@@ -259,7 +259,7 @@ fn two_losses_and_one_purse() {
     w.trade(btc, &bob, &ann, 10 * U).unwrap();
     w.trade(eth, &ann, &bob, 180 * U).unwrap();
     w.prices_without_keeper(&[(btc, 112 * U), (eth, 94 * U)]);
-    let close = w.whole_portfolio_ix(vec![12, 0], ann.pfl);
+    let close = w.whole_portfolio_ix(vec![12], ann.pfl);
     w.refused(close, &[], "she can pay both");
     w.refresh(ann.pfl);
     assert_eq!((w.money(&ann), w.of_market(btc, "buffer")), (800 * U, 1_000 * U));

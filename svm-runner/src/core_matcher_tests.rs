@@ -109,7 +109,7 @@ fn what_the_matcher_is_told() {
 
     // Ann owes $51.60 and has $46. The buffer pays the rest, and the side of the PropAmm is cut.
     w.prices_without_keeper(&[(btc, 88 * U)]);
-    w.send(w.whole_portfolio_ix(vec![12, 0], ann.pfl), &[]).unwrap();
+    w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap();
     assert_eq!(w.of_market(btc, "status"), ACTIVE);
     w.keeper();
     fill(&mut w, &amm, &dan, &[buy(btc, U)]).unwrap();
@@ -258,7 +258,7 @@ fn pay_in_buy_sell_and_take_out_at_once() {
     let mut w = World::new();
     let btc = w.market();
     let program = Address::new_unique();
-    w.svm.add_program(program, &elf("limit_book.so")).unwrap();
+    w.svm.add_program(program, &elf("limit_matcher.so")).unwrap();
     let (cheap, dear) = (limit_book(&mut w, program, 100 * U), limit_book(&mut w, program, 100 * U));
     rest(&mut w, &cheap, btc, false, 2 * U, 99_750_000);
     rest(&mut w, &dear, btc, true, 2 * U, 100_500_000);
@@ -292,7 +292,7 @@ fn out_through_a_resting_order() {
     let mut w = World::new();
     let btc = w.market();
     let program = Address::new_unique();
-    w.svm.add_program(program, &elf("limit_book.so")).unwrap();
+    w.svm.add_program(program, &elf("limit_matcher.so")).unwrap();
     let book = limit_book(&mut w, program, 50 * U);
     let ann = w.owner(25 * U);
     w.trade(btc, &ann, &book.owner, U).unwrap();
@@ -327,7 +327,7 @@ fn a_fill_of_the_told_contracts_closes_a_cut_position() {
     w.trade(btc, &eve, &dan, 3 * U).unwrap();
     // Ann owes more than she has: the short side is cut to 9 contracts for 13 units
     w.prices_without_keeper(&[(btc, 88 * U)]);
-    w.send(w.whole_portfolio_ix(vec![12, 0], ann.pfl), &[]).unwrap();
+    w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap();
     w.keeper();
 
     let mut send = |w: &mut World, status: u32, units: u64| {

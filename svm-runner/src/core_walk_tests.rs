@@ -96,7 +96,7 @@ impl Walk {
             10 => self.a_little(m, i % 4, j),
             11 if self.any(2) == 0 => self.w.keeper_if(),
             11 | 12 => {
-                let ix = self.w.whole_portfolio_ix(vec![12, 0], self.small[i].pfl);
+                let ix = self.w.whole_portfolio_ix(vec![12], self.small[i].pfl);
                 self.count.broke_closed += self.w.send(ix, &[]).is_ok() as u32;
             }
             13 => self.clear(m),
@@ -199,7 +199,7 @@ impl Walk {
             return;
         }
         for pfl in self.w.portfolios.clone() {
-            let _ = self.w.send(self.w.whole_portfolio_ix(vec![12, 0], pfl), &[]);
+            let _ = self.w.send(self.w.whole_portfolio_ix(vec![12], pfl), &[]);
         }
         self.clear(m);
         self.w.send(self.w.market_ix(RESOLVE, m), &[]).unwrap();

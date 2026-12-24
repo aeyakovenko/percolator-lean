@@ -172,7 +172,7 @@ fn a_wrong_length(op: u8) {
         ix_claim_reward(w.core, w.dex, btc, admin.pubkey(), w.mint, w.vault, tok, TOKEN_PROGRAM_ID, 0),
         ix_set_portfolio_matcher(w.core, ann.pfl, owner, Some(SYSTEM_PROGRAM_ID)),
         w.whole_portfolio_ix(vec![10], ann.pfl),
-        w.whole_portfolio_ix(vec![12, 0], ann.pfl),
+        w.whole_portfolio_ix(vec![12], ann.pfl),
         w.clear_ix(btc, ann.pfl),
         w.claim_ix(btc, ann.pfl),
         w.market_ix(START_WIND_DOWN, btc),
