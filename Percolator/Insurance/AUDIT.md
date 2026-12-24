@@ -20,7 +20,7 @@ the Core you mean.
 | `Forfeit` (op 6) | [`Audit/InsuranceForfeit.lean`](./Audit/InsuranceForfeit.lean) |
 | Since when shares earn, all operations | [`Audit/InsuranceEarning.lean`](./Audit/InsuranceEarning.lean) |
 | Over any history: shares are covered, my receipt stays mine, a pool's rules stay | [`Audit/InsuranceHistory.lean`](./Audit/InsuranceHistory.lean) |
-| When the value of a share can fall. Proved for buffer pools, a draft for insurance pools | [`Audit/ShareValue.lean`](./Audit/ShareValue.lean) |
+| When the value of a share can fall. For insurance pools, sentences 1 and 3 are still a draft | [`Audit/ShareValue.lean`](./Audit/ShareValue.lean) |
 | The two records | [`Impl/Records.lean`](./Impl/Records.lean) |
 | The handlers | [`Impl/`](./Impl) |
 | Account layouts and instruction bytes as plain numbers | [`Abi/Insurance.lean`](./Abi/Insurance.lean) |
@@ -45,9 +45,10 @@ lake build --wfail Percolator.Insurance.Abi.Insurance Percolator.Insurance.Proof
   condition. When a call succeeds with the real Core, the money arrives
   ([`Deposit.TheMoneyArrives`](./Audit/InsuranceDeposit.lean#L143),
   [`Withdraw.ThePayoutArrives`](./Audit/InsuranceWithdraw.lean#L194)).
-- What a share of an insurance pool is worth over a whole history of transactions. For a buffer pool it is proved: it
+- What a share of an insurance pool is worth over a whole history of transactions. Proved so far: the step that resolves
+  the market takes at most the loan ([`ResolvingLosesTheLoan`](./Audit/ShareValue.lean#L128)). For a buffer pool it is proved: it
   falls only by losses that the buffer pays
-  ([`BufferFallsOnlyByLosses`](./Audit/ShareValue.lean#L141)).
+  ([`BufferFallsOnlyByLosses`](./Audit/ShareValue.lean#L149)).
 
 ## What you must know
 

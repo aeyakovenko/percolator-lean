@@ -7,8 +7,9 @@ import Percolator.Insurance.Audit.InsuranceWithdraw
 /-!
 # When can the value of my share fall?
 
-4 and 5 are proved, in `Proofs/ShareBuffer.lean`. 1, 2, 3 and 6 are a DRAFT, NOT PROVED. Over any history of Core and
-this program together, with any other programs in between, for a pool whose `percolatorProg` is the real Core.
+2, 4, 5 and 6 are proved, in `Proofs/ShareLoan.lean` and `Proofs/ShareBuffer.lean`. 1 and 3 are a DRAFT, NOT PROVED.
+Over any history of Core and this program together, with any other programs in between, for a pool whose
+`percolatorProg` is the real Core.
 
 INSURANCE POOL. The value of a share is what is behind the pool, the market's insurance and what it has lent, divided
 by all shares.
@@ -31,6 +32,8 @@ BUFFER POOL. The value of a share is the buffer divided by all shares.
 BOTH.
 6. The market's key for this money is the pool the whole time, and the pool's rules stay. Nobody can change either. The
    market cannot be closed while anything is behind the pool.
+   WARNING: the first 1000 shares of a pool stay locked for ever, and what is behind them stays too. So a market whose
+   pool ever got a deposit can normally never be closed.
 
 My own request is separate: from the request on I am paid at most what my shares were worth then. So I share the
 losses after it and not the gains.
@@ -119,11 +122,16 @@ def InsuranceNeverFalls : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c'
   Pooled ins core c k → (poolAt c k).poolKind = 0 → HistoryPath (AnyStep ins core) c es c' → Paired core c' k →
   (marketOf c' k).status ≠ STATUS_RESOLVED → NoLess core c c' k
 
-/-- 2. Insurance: the step that resolves the market takes at most the loan. No share is added in it. -/
-def ResolvingLosesTheLoan : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain) (e : TxEntry),
-  Pooled ins core c k → (poolAt c k).poolKind = 0 → AnyStep ins core c e c' → Paired core c k →
+/-- 2. Insurance: if a step resolves the market, no share is added in it, and one instruction of Core in it did that.
+    The value falls at most by what was lent just before that instruction. (That is what was lent before the step, if
+    Core ran only once in it.) -/
+def ResolvingLosesTheLoan : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain) (e : TxEntry) runs,
+  Pooled ins core c k → (poolAt c k).poolKind = 0 → Step ins core c e runs c' → Paired core c k →
   (marketOf c k).status ≠ STATUS_RESOLVED → (marketOf c' k).status = STATUS_RESOLVED →
-  shares c' k ≤ shares c k ∧ behind core c k ≤ behind core c' k + (marketOf c k).insFronted.toNat
+  let m := (poolAt c k).market
+  shares c' k ≤ shares c k ∧ ∃ r ∈ runs,
+    (marketAt r.before m).status ≠ STATUS_RESOLVED ∧ (marketAt r.after m).status = STATUS_RESOLVED ∧
+    behind core c k ≤ behind core c' k + (marketAt r.before m).insFronted.toNat
 
 /-- 3. Insurance: after that. -/
 def ResolvedNeverFalls : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain) (es : List TxEntry),
@@ -150,12 +158,14 @@ def BufferNeverFallsOtherwise : Prop := ∀ (ins core : Deployment) (k : Pubkey)
     ∀ r ∈ runs, k ∉ r.signers → backing core (poolAt a k) k r.before ≤ backing core (poolAt a k) k r.after) c es c' →
   NoLess core c c' k
 
-/-- 6. The pool's rules stay, only its number of shares changes. In every step the market keeps the pool as its key,
-    unless nothing was behind the pool: only then can the market be closed. -/
+/-- 6. The pool's rules stay, only its number of shares changes. In every step the market keeps the pool as its key, or
+    an instruction of Core closed the market while nothing was behind the pool. -/
 def TheKeyStays : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain), Pooled ins core c k →
   ((∃ es, HistoryPath (AnyStep ins core) c es c') →
     poolAt c' k = { poolAt c k with totalShares := (poolAt c' k).totalShares }) ∧
-  ∀ e, AnyStep ins core c e c' → 0 < behind core c k → Paired core c' k
+  ∀ e runs, Step ins core c e runs c' → Paired core c k → Paired core c' k ∨ ∃ r ∈ runs,
+    PairedWith core (poolAt c k) k r.before ∧ backing core (poolAt c k) k r.before = 0 ∧
+    (r.after.acctOrEmpty (poolAt c k).market).data.size = 0
 
 def Promises : Prop :=
   InsuranceNeverFalls ∧ ResolvingLosesTheLoan ∧ ResolvedNeverFalls ∧ BufferFallsOnlyByLosses ∧

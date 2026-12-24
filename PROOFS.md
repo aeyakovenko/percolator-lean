@@ -302,7 +302,7 @@ under their own explicit premises. Those premises include the per-handler hypoth
 
 | Program | Representative backward specs |
 |---|---|
-| InsuranceModule | [`Deposit.OnlyAndAlwaysIfAllowed`](Percolator/Insurance/Audit/InsuranceDeposit.lean#L90), [`Withdraw.OnlyAndAlwaysIfAllowed`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L128), [`Withdraw.ThePayoutArrives`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L194), [`Request.IsQueued`](Percolator/Insurance/Audit/InsuranceRequest.lean#L56), [`NobodyEarnsEarlier`](Percolator/Insurance/Audit/InsuranceEarning.lean#L44) (all pages: §7.5) |
+| InsuranceModule | [`Deposit.OnlyAndAlwaysIfAllowed`](Percolator/Insurance/Audit/InsuranceDeposit.lean#L97), [`Withdraw.OnlyAndAlwaysIfAllowed`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L128), [`Withdraw.ThePayoutArrives`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L194), [`Request.IsQueued`](Percolator/Insurance/Audit/InsuranceRequest.lean#L56), [`NobodyEarnsEarlier`](Percolator/Insurance/Audit/InsuranceEarning.lean#L44) (all pages: §7.5) |
 | RewardModule | [`rewardModule_init_pins_authorities`](Percolator/Verify/TypedRewardModuleSpecs.lean#L156), [`rewardModule_startEpoch_requires_vault_owner`](Percolator/Verify/TypedRewardModuleSpecs.lean#L770), [`rewardModule_deposit_claim_conserved`](Percolator/Verify/TypedRewardModuleSpecs.lean#L50), [`rewardModule_token2022_rejects_unsafe_extensions`](Percolator/Verify/TypedCompanionFixes.lean#L147) |
 | GovernanceModule | [`LockCoins.Effect`](Percolator/Governance/Audit/Lock.lean), [`Vote.OnlyIf`, `Vote.Effect`](Percolator/Governance/Audit/Vote.lean), [`UnlockCoins.Effect`](Percolator/Governance/Audit/Lock.lean), [`UnlockCoins.Works`](Percolator/Governance/Audit/Lock.lean), [`gov_no_mint_authority_or_treasury`](Percolator/Verify/AbstractGovernanceSpecs.lean#L89), [`OpenRealm.WhoCan`, `OpenRealm.Effect`](Percolator/Governance/Audit/OpenRealm.lean) |
 | IncentivesModule | [`Claim.OnlyIf`, `Claim.Works`, `Claim.Effect`](Percolator/Incentives/Audit/Claim.lean), [`OpenPool.OnlyIf`, `OpenPool.Effect`](Percolator/Incentives/Audit/OpenPool.lean), [`PoolsKept`, `ClaimsWithinSchedule`, `NoApplyTwice`](Percolator/Incentives/Audit/History.lean), [`incentives_claimEpoch_strictly_bounded`](Percolator/Verify/AbstractIncentivesSpecs.lean#L39) |
@@ -1288,7 +1288,7 @@ and the four CPI-bearing modules `InsuranceModule`, `IncentivesModule`,
 ### 7.5 Insurance: every operation on its own page (`#272`)
 
 All nine opcodes of `InsuranceModule` are declared handlers. [`InsurancePromises`](Percolator/Insurance/Audit/InsuranceAll.lean#L16) is the list of their promises, one short page for
-each operation, and [`insurance_promises`](Percolator/Insurance/Proofs/InsuranceAll.lean#L10) proves it. The sentences are about one instruction or two
+each operation, and [`insurance_promises`](Percolator/Insurance/Proofs/InsuranceAll.lean#L11) proves it. The sentences are about one instruction or two
 of the program, on any chain, with any signers and data, and with any called program that obeys the runtime rules. Three are about
 any history: the receipts of a pool together never hold more than its shares
 ([`SharesAreCovered`](Percolator/Insurance/Audit/InsuranceHistory.lean#L24)), a receipt stays as it is as long as its owner signs nothing
@@ -1313,7 +1313,7 @@ any history: the receipts of a pool together never hold more than its shares
   answer as a condition. When a withdrawal succeeds with the real Core, the money arrives
   ([`Withdraw.ThePayoutArrives`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L194)).
 - What a share is worth over a whole history of transactions, with Core's own steps between them. One withdrawal and one
-  deposit: [`Withdraw.OthersDoNotLose`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L161), [`Deposit.OnlyRoundingIsLost`](Percolator/Insurance/Audit/InsuranceDeposit.lean#L121).
+  deposit: [`Withdraw.OthersDoNotLose`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L161), [`Deposit.OnlyRoundingIsLost`](Percolator/Insurance/Audit/InsuranceDeposit.lean#L128).
 - Cancel, request, wait, withdraw and close as one history. Request and withdraw together:
   [`Withdraw.ARequestLeadsOut`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L210).
 **Bytes behind an account's data decide nothing (`#235`).** [`IgnoresBehind`](Percolator/Verify/IgnoresBehind.lean) has

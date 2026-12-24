@@ -185,6 +185,7 @@ import Percolator.Governance.Proofs.Audit
 import Percolator.Insurance.Audit.InsuranceAll
 import Percolator.Insurance.Proofs.InsuranceAll
 import Percolator.Insurance.Proofs.ShareBuffer
+import Percolator.Insurance.Proofs.ShareLoan
 import Percolator.Insurance.Abi.Insurance
 import Percolator.Oracles.Audit.OraclesAll
 import Percolator.Oracles.Abi.OracleAdapter
