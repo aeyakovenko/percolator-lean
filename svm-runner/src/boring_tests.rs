@@ -1884,7 +1884,7 @@ pub fn test_security_revival_and_dirty_init_regressions(elf: &[u8], ins_mod_elf:
     let mut dirty_cases = vec![("all fields", all_dirty)];
     for (name, off) in [
         ("shares", INS_REC_SHARES), ("pending", INS_REC_PENDING), ("unlock", INS_REC_UNLOCK),
-        ("request slot", INS_REC_REQ_SLOT), ("exit cap", INS_REC_EXIT_CAP),
+        ("exit cap", INS_REC_EXIT_CAP),
     ] {
         // The lowest and the highest byte, so a check that reads only part of the field is found too.
         for byte in [off, off + 7] {
@@ -8994,7 +8994,6 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
     let a_first = read_u64(&e.svm, &a_rec.pubkey(), INS_REC_SHARES);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_MIN_SHARES), a_first, "fresh receipt minShares = first size");
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_START_SLOT), s_dep, "fresh receipt startSlot");
-    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), 0);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP), 0);
     send_ok(
         &mut e.svm,
@@ -9047,7 +9046,6 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
         &e.payer, &[&e.payer, &alice_lp]);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_PENDING), req);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_UNLOCK), t + DELAY);
-    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), t, "request slot recorded");
     {
         let nav = read_u64(&e.svm, &mkt, MKT_INSURANCE) + read_u64(&e.svm, &mkt, MKT_INS_FRONTED);
         let cap = (req as u128 * nav as u128 / tot_sh_pre as u128) as u64;
@@ -9081,7 +9079,6 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
         &e.payer, &[&e.payer, &alice_lp]);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_PENDING), 0);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_UNLOCK), 0);
-    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), 0, "cancel clears request slot");
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP), 0, "cancel clears exit cap");
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_START_SLOT), s_cancel, "cancel resets startSlot");
     assert!(s_cancel > s_dep);
@@ -9090,7 +9087,6 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
     send_ok(&mut e.svm, ix_ins_request_withdraw(ins_prog, pool, a_rec.pubkey(), alice_lp.pubkey(), mkt, req),
         &e.payer, &[&e.payer, &alice_lp]);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_UNLOCK), t2 + DELAY);
-    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), t2);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_START_SLOT), s_cancel, "re-request keeps startSlot");
     let cap_req = read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP);
     assert_eq!(cap_req, (req as u128 * (read_u64(&e.svm, &mkt, MKT_INSURANCE) as u128
@@ -9135,7 +9131,6 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
     assert!(paid < cap_req, "downside is 100% absorbed: payout is below the request-time cap");
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_PENDING), 0);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_UNLOCK), 0);
-    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), 0, "consumed request clears request slot");
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP), 0, "consumed request clears exit cap");
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_START_SLOT), s_cancel, "withdraw keeps startSlot");
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_SHARES), a_sh - req);
@@ -9157,7 +9152,6 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
         &e.payer, &[&e.payer, &alice_lp]);
     let exit_cap = read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP);
     assert_eq!(exit_cap, (rem as u128 * nav_req as u128 / tot_req as u128) as u64);
-    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), t3);
     send_ok(&mut e.svm, ix_update_oracle(e.prog_id, mkt, e.oracle.pubkey(), cur_p, 0, 0),
         &e.payer, &[&e.payer, &e.oracle]);
     send_ok(
@@ -9181,7 +9175,6 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
     assert_eq!(read_u64(&e.svm, &mkt, MKT_INSURANCE), i2 - cap1, "excess stays in the pool for staying LPs");
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_PENDING), rem - b1);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP), exit_cap - cap1, "remaining cap shrinks");
-    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), t3, "partial exit keeps request slot");
     // Final exit consumes the rest: total payout == exitCapPayout exactly, and the request is cleared.
     let i3 = read_u64(&e.svm, &mkt, MKT_INSURANCE);
     let tot3 = read_u64(&e.svm, &pool, INS_POOL_TOTAL_SHARES);
@@ -9193,7 +9186,6 @@ pub fn test_68_ins_min_shares_and_withdraw_timer(elf: &[u8], ins_mod_elf: &[u8])
     let paid2 = token_amount(&e.svm, &a_tok) - tok_b;
     assert_eq!(paid1 + paid2, exit_cap, "total payout is capped at exitCapPayout");
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_PENDING), 0);
-    assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_REQ_SLOT), 0);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_EXIT_CAP), 0);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_UNLOCK), 0);
     assert_eq!(read_u64(&e.svm, &a_rec.pubkey(), INS_REC_SHARES), 0);
@@ -16022,7 +16014,7 @@ mod tests {
         //    must fail cleanly (`InvalidAccountData`) before loading pool magic/fields.
         let ins_prog = Keypair::new().pubkey();
         e.svm.add_program(ins_prog, &load_elf("insurance_module.so")).unwrap();
-        let ins_rec = create_prog_acc(&mut e.svm, &ins_prog, 136);
+        let ins_rec = create_prog_acc(&mut e.svm, &ins_prog, INS_REC_SIZE);
         let ins_tok = create_tok_acc(&mut e.svm, &e.mint, &e.payer.pubkey(), 100 * POS_SCALE);
         for short_len in [1usize, 7, 8, 167] {
             let short_pool = create_prog_acc(&mut e.svm, &ins_prog, short_len);

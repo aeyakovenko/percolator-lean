@@ -11,7 +11,7 @@ open Percolator.IncentivesModule (dispatch)
 
 def expectedElfSize : Nat := 66976
 
-def expectedSha256Hex : String := "1b8cd6135ba5307225667648aa31163ebef8d40861992c5326fa0432d8f9e8a7"
+def expectedSha256Hex : String := "e5bf7b8dd4e43b9d4018998b9c69e0f84afd26666767453d265ff92cb866e88b"
 
 /-- The operations are those of `Percolator.Incentives.rows`: the numbers 9 to 13 are operations, and 5 is
 AddFirst. -/

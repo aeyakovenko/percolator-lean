@@ -57,7 +57,7 @@ theorem submit_meets_iff (d : Submit) : d.Meets (submit d.c.slot) ↔
   · rintro ⟨distinct, count, is, poolW, chkW, signed,
       ⟨⟨cfgRec, targetRec, tcfg, kind, program, live, sized, magic, target, signer⟩, poolRec, pc, pt⟩,
       ⟨chkRec, kc, kt, kr, last, same, older⟩, len', cap, fits, soon, total⟩
-    have long : 136 ≤ d.receipt.old.data.size := by
+    have long : 128 ≤ d.receipt.old.data.size := by
       rw [sized]
       split <;> decide
     have split : d.fresh ∨ d.chk.before.lastEpoch = d.pool.before.epoch := by

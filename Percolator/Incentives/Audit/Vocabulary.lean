@@ -66,7 +66,7 @@ def ReceiptFits (cfg : AttemptAccount IncentiveConfig) (target : AttemptAccount 
   let t := target.before
   IsRecord cfg.old pid IncentiveConfig.size CONFIG ∧ IsRecord target.old pid IncentiveTarget.size TARGET ∧
   t.cfg = cfg.key ∧ t.targetKind.toNat ≤ 2 ∧ receiptOwner = t.receiptProgram ∧ receiptLamports ≠ 0 ∧
-  receiptData.size = (if t.targetKind = 0 then 152 else 136) ∧
+  receiptData.size = (if t.targetKind = 0 then 152 else 128) ∧
   byteArrayReadU32 receiptData 0 = (if t.targetKind = 0 then 0x524C5650 else 0x52534E49) ∧
   (receiptOf t.targetKind receiptData).target = t.targetKey ∧
   signer = (receiptOf t.targetKind receiptData).owner

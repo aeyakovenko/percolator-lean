@@ -64,8 +64,7 @@ open Forfeit in
   read := forfeitRead
   compute := forfeitPlan
   fields := fun i _ _ total => if i = 0 then Pool.set [.totalShares total] else
-    Receipt.set [.shares 0, .minShares 0, .pendingWithdrawShares 0, .withdrawRequestSlot 0, .withdrawUnlockSlot 0,
-      .exitCapPayout 0]
+    Receipt.set [.shares 0, .minShares 0, .pendingWithdrawShares 0, .withdrawUnlockSlot 0, .exitCapPayout 0]
   event := fun a slot total => ⟨EVT_INS_FORFEIT, a.shares, total, slot, 0⟩
 
 def forfeitEntry (input : Ptr) : SolanaM Unit :=

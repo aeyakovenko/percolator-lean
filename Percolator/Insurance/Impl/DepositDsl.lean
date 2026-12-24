@@ -62,10 +62,9 @@ open Deposit LeanSVM.Verify.Query in
     (do -- First use: the receipt signs, and every balance and exit field is still zero.
       check (← signer receipt) Err.missingRequiredSignature
       check ((shares ||| (← Receipt.q.pendingWithdrawShares receipt) |||
-        (← Receipt.q.withdrawUnlockSlot receipt) ||| (← Receipt.q.withdrawRequestSlot receipt) |||
-        (← Receipt.q.exitCapPayout receipt)) == 0) Err.invalidAccountData)
+        (← Receipt.q.withdrawUnlockSlot receipt) ||| (← Receipt.q.exitCapPayout receipt)) == 0) Err.invalidAccountData)
     (do
-      check (magic == MAGIC_INS_RECPT) PErr.invalidMagic
+      check (magic == Receipt.marker) PErr.invalidMagic
       check (← same (Receipt.q.pool receipt) (.account pool)) IErr.poolMismatch
       check (← same (Receipt.q.owner receipt) (.account owner)) PErr.ownerMismatch)
   let amount ← arg 1
