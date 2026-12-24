@@ -14,7 +14,7 @@ is proofs, which a reader does not have to read.
 | Reward auction | [Module](Percolator/Reward/Impl/Module.lean) | [each instruction](Percolator/Reward/Audit/InitReward.lean) and its neighbours, [History](Percolator/Reward/Audit/History.lean), [EveryBidderPaid](Percolator/Reward/Audit/EveryBidderPaid.lean), [Program](Percolator/Reward/Audit/Program.lean) |
 | Governance | [GovernanceModule](Percolator/GovernanceModule.lean) | [the list](Percolator/Governance/Audit/Governance.lean) |
 | Incentives | [Dispatch](Percolator/Incentives/Impl/Dispatch.lean) | [Audit/](Percolator/Incentives/Audit), one file per operation, [History](Percolator/Incentives/Audit/History.lean) |
-| Oracle adapter | [Adapter](Percolator/Oracle/Impl/Adapter.lean) | [Init](Percolator/Oracles/Audit/AdapterInit.lean), [Record](Percolator/Oracles/Audit/AdapterRecord.lean), [Crank](Percolator/Oracles/Audit/AdapterCrank.lean), [History](Percolator/Oracles/Audit/AdapterHistory.lean) |
+| Oracle adapter | [Adapter](Percolator/Oracle/Impl/Adapter.lean) | [Init](Percolator/Oracles/Audit/AdapterInit.lean), [Record](Percolator/Oracles/Audit/AdapterRecord.lean), [Crank](Percolator/Oracles/Audit/AdapterCrank.lean), [History](Percolator/Oracles/Audit/AdapterHistory.lean), [Price from the feed](Percolator/Oracles/Audit/PriceFromTheFeed.lean) |
 | EWMA oracle | [EwmaOracle](Percolator/EwmaOracle.lean) | [Init](Percolator/Oracles/Audit/EwmaInit.lean), [Crank](Percolator/Oracles/Audit/EwmaCrank.lean), [History](Percolator/Oracles/Audit/EwmaOracle.lean) |
 
 For all of them but the two test programs: no instruction's checks read past the end of an account
@@ -81,6 +81,8 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   the pages of the other programs say what they ask).
 * No two rewards on the chain have the same authority address (that would be a SHA-256 collision). The promises about
   the money of one reward ([History](Percolator/Reward/Audit/History.lean), `OwnAuthority`) assume it.
+* No two oracle adapters sign with the same address (that would be a SHA-256 collision). The promises that a market's
+  price comes from its adapter only ([PriceFromTheFeed](Percolator/Oracles/Audit/PriceFromTheFeed.lean), `own`) assume it.
 * A call into Percolator Core that would succeed does succeed (`CoreAnswers`). The sentences that a call works with the
   real Core assume this: a pool's withdrawal ([InsuranceWithdraw](Percolator/Insurance/Audit/InsuranceWithdraw.lean)),
   the reward's `StartEpoch` ([ClaimArrives](Percolator/Reward/Audit/ClaimArrives.lean)) and the cranks of both oracles

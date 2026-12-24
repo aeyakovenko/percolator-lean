@@ -202,6 +202,13 @@ import Percolator.Oracle.Impl.Adapter
 import Percolator.Oracles.Proofs.AdapterReadU128
 import Percolator.Oracles.Proofs.AdapterRecord
 import Percolator.Oracles.Proofs.AdapterRecordHandler
+import Percolator.Oracles.Proofs.PriceFromTheFeed
+import Percolator.Oracles.Proofs.PriceFromTheFeedExampleBase
+import Percolator.Oracles.Proofs.PriceFromTheFeedExampleInit
+import Percolator.Oracles.Proofs.PriceFromTheFeedExampleRecord
+import Percolator.Oracles.Proofs.PriceFromTheFeedExample
+import Percolator.Oracles.Proofs.PriceFromTheFeedExampleCrank
+import Percolator.Oracles.Proofs.PriceFromTheFeedExamplePrice
 import Percolator.Oracles.Proofs.AdapterRuns
 import Percolator.Oracles.Proofs.EwmaInit
 import Percolator.Matchers.Audit.MatchersAll

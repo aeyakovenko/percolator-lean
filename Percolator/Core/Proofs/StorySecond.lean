@@ -17,8 +17,9 @@ theorem small_bothPriced : Small bothPriced := small_of (by decide +kernel)
 theorem small_idle : Small idle := small_of (by decide +kernel)
 theorem small_silent : Small silent := small_of (by decide +kernel)
 
-theorem to_withSecond : Leads annOut (createMetas .two) [second] (CreateMarket.dataOf terms) withSecond := by
-  refine create_step small_annOut .two terms withSecond.dex withSecond.second ?_ ⟨rfl, rfl, by decide⟩
+theorem to_withSecond : Leads annOut (createMetas .two priceKey) [second] (CreateMarket.dataOf terms) withSecond := by
+  refine create_step small_annOut .two priceKey terms withSecond.dex withSecond.second (by decide +kernel) ?_
+    ⟨rfl, rfl, by decide⟩
     ⟨rfl, rfl, by decide⟩ ⟨by decide +kernel, by decide +kernel⟩ ⟨by decide +kernel, by decide +kernel⟩
     (fun is => is.trans (by decide +kernel)) (by decide +kernel)
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩

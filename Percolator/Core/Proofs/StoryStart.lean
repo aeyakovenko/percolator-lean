@@ -92,26 +92,29 @@ theorem init_step (small : Small w) (dk v : Pubkey) (once : ((initMetas dk v).ma
 
 /-! ### Op 2: a market -/
 
-def createMetas (x : Which) : List TxAccMeta := [⟨dex, true⟩, ⟨x.place, true⟩, ⟨mint, false⟩, ⟨priceKey, false⟩]
+def createMetas (x : Which) (oracle : Pubkey) : List TxAccMeta :=
+  [⟨dex, true⟩, ⟨x.place, true⟩, ⟨mint, false⟩, ⟨oracle, false⟩]
 
 /-- The key of the account makes a market of it, with these terms. -/
-def createCall (small : Small w) (x : Which) (t : CreateMarket.Terms) : Audit.CreateMarket.Call :=
-  call w (createMetas x) [x.place] (CreateMarket.dataOf t) (Nat.le_refl 4) ⟨show 0 < 209 by decide, rfl⟩
-    (setup small (show 4 ≤ MAX_TX_ACCOUNTS by decide) (show 209 ≤ _ by decide) (by
-      cases x
-      all_goals decide +kernel))
+def createCall (small : Small w) (x : Which) (oracle : Pubkey) (t : CreateMarket.Terms)
+    (once : ((createMetas x oracle).map TxAccMeta.key).Nodup) : Audit.CreateMarket.Call :=
+  call w (createMetas x oracle) [x.place] (CreateMarket.dataOf t) (Nat.le_refl 4) ⟨show 0 < 209 by decide, rfl⟩
+    (setup small (show 4 ≤ MAX_TX_ACCOUNTS by decide) (show 209 ≤ _ by decide) once)
 
-theorem create_step (small : Small w) (x : Which) (t : CreateMarket.Terms) (b m : Body)
-    (allowed : (createCall small x t).Allowed)
+/-- `oracle` is the price key of the market. -/
+theorem create_step (small : Small w) (x : Which) (oracle : Pubkey) (t : CreateMarket.Terms) (b m : Body)
+    (once : ((createMetas x oracle).map TxAccMeta.key).Nodup)
+    (allowed : (createCall small x oracle t once).Allowed)
     (likeDex : b.owner = w.dex.owner ∧ b.lamports = w.dex.lamports ∧ b.lamports ≠ 0)
     (likeMarket : m.owner = (w.mkt x).owner ∧ m.lamports = (w.mkt x).lamports ∧ m.lamports ≠ 0)
     (willDex : IsBody b Rec.Dex.size Rec.Dex.marker) (willMarket : IsBody m Rec.Market.size Rec.Market.marker)
-    (dexRecord : (createCall small x t).dex.after = { (createCall small x t).dex.before with
-      nextMarketId := (createCall small x t).dex.before.nextMarketId + 1 } →
-        (createCall small x t).dex.after = Rec.Dex.readBytes b.data)
-    (record : CreateMarket.marketOf (CreateMarket.seen (createCall small x t)) w.slot = Rec.Market.readBytes m.data) :
-    Leads w (createMetas x) [x.place] (CreateMarket.dataOf t) { w.setMkt x m with dex := b } := by
-  let d := createCall small x t
+    (dexRecord : (createCall small x oracle t once).dex.after = { (createCall small x oracle t once).dex.before with
+      nextMarketId := (createCall small x oracle t once).dex.before.nextMarketId + 1 } →
+        (createCall small x oracle t once).dex.after = Rec.Dex.readBytes b.data)
+    (record : CreateMarket.marketOf (CreateMarket.seen (createCall small x oracle t once)) w.slot =
+      Rec.Market.readBytes m.data) :
+    Leads w (createMetas x oracle) [x.place] (CreateMarket.dataOf t) { w.setMkt x m with dex := b } := by
+  let d := createCall small x oracle t once
   have ok : d.ok := (CreateMarket.works d).mpr allowed
   obtain ⟨only, -, dexData, dexAfter⟩ := CreateMarket.nothingElseChanges d ok
   obtain ⟨marketData, isMarket, -⟩ := CreateMarket.exactlyAsAsked d ok
@@ -125,8 +128,14 @@ theorem create_step (small : Small w) (x : Which) (t : CreateMarket.Terms) (b m 
     · rw [(CreateMarket.effect d ok).2.2.2.2.1]
       exact Rec.Dex.set_marker _ _ (Nat.le_of_eq wasDex.2.2.1.symm) wasDex.2.2.2
   refine leads [b.at_ dex, m.at_ x.place] ok only (setMkt_slot x m) ?_ ?_ ?_ fun a member => ?_
-  · cases x
-    all_goals decide +kernel
+  · intro k member writable
+    simp only [createMetas, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl | rfl
+    · decide +kernel
+    · cases x
+      all_goals decide +kernel
+    · cases writable
+    · cases writable
   · cases x
     all_goals decide +kernel
   · cases x

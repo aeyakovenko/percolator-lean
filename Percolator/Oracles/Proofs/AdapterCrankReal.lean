@@ -90,8 +90,10 @@ theorem priceAllowed : priceCall.Allowed := by
 
 theorem payment : ∃ r : RealCall, r.program = core ∧ r.data = request update ∧
     r.accounts = asked market authority ∧ r.start = start ∧
-    r.entry = Percolator.Core.program :=
-  Percolator.Core.Proofs.PriceAnswers.payment priceCall rfl rfl rfl priceAllowed (by decide +kernel)
+    r.entry = Percolator.Core.program := by
+  obtain ⟨r, a, b, c, d, e, -⟩ :=
+    Percolator.Core.Proofs.PriceAnswers.payment priceCall rfl rfl rfl priceAllowed (by decide +kernel)
+  exact ⟨r, a, b, c, d, e⟩
 
 /-! ### In general: the crank succeeds with the real Core -/
 

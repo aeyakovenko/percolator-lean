@@ -56,8 +56,9 @@ def terms : Impl.CreateMarket.Terms where
   bufferAuth := bufferKey
   rentTo := payer
 
-theorem to_withMarket : Leads withBoth (createMetas .one) [market] (CreateMarket.dataOf terms) withMarket := by
-  refine create_step small_withBoth .one terms withMarket.dex withMarket.market ?_ ⟨rfl, rfl, by decide⟩
+theorem to_withMarket : Leads withBoth (createMetas .one priceKey) [market] (CreateMarket.dataOf terms) withMarket := by
+  refine create_step small_withBoth .one priceKey terms withMarket.dex withMarket.market (by decide +kernel) ?_
+    ⟨rfl, rfl, by decide⟩
     ⟨rfl, rfl, by decide⟩ ⟨by decide +kernel, by decide +kernel⟩ ⟨by decide +kernel, by decide +kernel⟩
     (fun is => is.trans (by decide +kernel)) (by decide +kernel)
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩

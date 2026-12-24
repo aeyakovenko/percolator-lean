@@ -150,7 +150,7 @@ theorem decides_one {d : Crank} {o o' : CrankOut} (one : d.Decides o) (two : d.D
 theorem realExample : ∃ d : Crank, d.kind = FEED_CUSTOM ∧ d.Allowed ∧
     CanonicalBump (EwmaInit.seeds d.oracle.key) d.pid d.authority.key d.oracle.before.pdaBump ∧
     d.TheRealCoreTakesIt ∧ Deployed d.core.key Percolator.Core.program d.cpi d.linked := by
-  obtain ⟨real, isCore, isData, isAccounts, isStart, isEntry⟩ :=
+  obtain ⟨real, isCore, isData, isAccounts, isStart, isEntry, isLeft⟩ :=
     Percolator.Core.Proofs.PriceAnswers.payment callHere (market := ewoMktKey) (oracle := ewoPdaKey)
       (data := request decision) rfl rfl rfl call_allowed (by decide +kernel)
   have isCore : real.program = ewoPercKey := isCore
