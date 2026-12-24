@@ -6,7 +6,7 @@ import Percolator.Insurance.Audit.Insurance
 Half 2 user-facing audit promises directly over REAL compiled `Percolator.InsuranceModule.dispatch`
 (`executeChainTxnWithCpi` / Agave `.committed` linked-callee mode `runInsCpiL`), plus one concrete
 outer-existential (`∃`) non-vacuity witness per promise.
-Zero cross-program `Percolator.Core` import in `Percolator/Insurance/Audit/` (the cross-program
+No Core code is imported in `Percolator/Insurance/Audit/`, only its record layouts (the cross-program
 bridge instantiating `CoreAccepts`, `CpiNoForgePid`, `WithdrawLive`, `DelayedExitLive`, and
 `DelayedExitLiveRealCoreNV` with REAL `Percolator.Core.dispatch` lives in `CrossAudit.lean`).
 -/
@@ -275,6 +275,7 @@ def DelayedExitLive : Prop :=
     LocalTxSetup c reqMs [owner] (requestWithdrawIx req) pid → InsLive c reqMs →
     LocalTxSetup c wdMs [owner] (withdrawIx req) pid → InsLive c wdMs →
     PoolBound c pid pool core dex mkt mint → RecBound c pid receipt pool owner →
+    (c.acctOrEmpty pool).data.size = InsPoolOff.size.toNat →
     0 < p0.delay → r0.pending = 0 → 0 < req → req ≤ r0.shares → r0.shares ≤ p0.totalShares →
     0 < floorMulDivNat req.toNat (insPoolNav c pool mkt).toNat p0.totalShares.toNat →
     floorMulDivNat req.toNat (insPoolNav c pool mkt).toNat p0.totalShares.toNat < 2 ^ 64 →

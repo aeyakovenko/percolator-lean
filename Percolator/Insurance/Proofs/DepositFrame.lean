@@ -11,7 +11,7 @@ set_option autoImplicit false
 
 namespace Percolator.Insurance.Proofs.DepositFrame
 
-open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler
+open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.MathSpecs LeanSVM.Verify.FrameAuto LeanSVM.Verify.TxCommitFrame
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslCpiBind
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Deposit
@@ -260,7 +260,7 @@ end Percolator.Insurance.Proofs.DepositFrame
 
 namespace Percolator.Insurance.Proofs
 
-open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler
+open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Deposit Percolator.Insurance.Audit
 open DepositRun DepositStages DepositPayment DepositBooks DepositFrame
@@ -299,16 +299,17 @@ theorem rest_kept {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pu
   have hR : InsRecOff.size.toNat ≤ ((named N).acct receipt).data.size :=
     AccountSpec.Sat.minSize_le (hSat _ (.tail _ (.head _)))
   have hOpA : a.op = IxOp.depositInsurance ∨ a.op = IxOp.depositBuffer := by
-    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rfl⟩ := DepositMeaning.read_ok hRead
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, rfl⟩ :=
+    DepositMeaning.read_ok hRead
     dsimp only
     unfold poolDepositOp
     split
     · exact Or.inl rfl
     · exact Or.inr rfl
   obtain ⟨u, call, A⟩ := at_call M hP hR (all_full N ten) hCall
-  obtain ⟨m, hm⟩ := writeWords_mem ((slots S.bounds pid).dataPtr 0) w (deposit.fields₁ a c.slot b).words
+  obtain ⟨m, hm⟩ := writeWords_mem ((slots S.bounds pid).dataPtr 0) w ((deposit 0).fields 0 a c.slot b).words
   obtain ⟨m', hm'⟩ := writeWords_mem ((slots S.bounds pid).dataPtr 1) { w with mem := m }
-    (deposit.fields₂ a c.slot b).words
+    ((deposit 0).fields 1 a c.slot b).words
   rw [hm, hm'] at hMid
   have others := others_same (cpi := cpi) (post := post) S M hP hR A (hMid ▸ W.linked) (hMid ▸ W.handler)
     (hMid ▸ W.privileges) hOpA hMem
@@ -349,12 +350,12 @@ def Deposited (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey
     let amount := (byteArrayReadU64 ix 1).toNat
     let p := InsPoolView.readBytes (c.acctOrEmpty pool.key).data
     let r := InsReceiptView.readBytes (c.acctOrEmpty receipt.key).data
-    let m := Market.readBytes (c.acctOrEmpty mkt.key).data
+    let m := Percolator.Rec.Market.readBytes (c.acctOrEmpty mkt.key).data
     let cash := (if p.kind = 0 then m.insurance else m.buffer).toNat
     let back := minted.toNat * (cash + amount) / newTotal.toNat
     let shares := r.shares + minted
     owner.key ∈ sg ∧ PoolBound c pid pool.key core.key dex.key mkt.key mint.key ∧
-    (tok.key = splTokenProgId ∨ tok.key = splToken2022ProgId) ∧
+    tok.key = splTokenProgId ∧
     insMktMatchesPool c pool.key mkt.key = true ∧ m.status = STATUS_ACTIVE ∧ (p.kind = 0 → m.insFronted = 0) ∧
     (c.acctOrEmpty receipt.key).owner = pid ∧ (c.acctOrEmpty receipt.key).data.size = InsRecOff.size.toNat ∧
     (if r.magic = 0 then receipt.key ∈ sg ∧ r.shares = 0 ∧ r.pending = 0 ∧ r.unlock = 0 ∧ r.requestSlot = 0 ∧
@@ -393,7 +394,8 @@ theorem deposited {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pu
   have hSizeR : InsRecOff.size.toNat ≤ ((named N).acct receipt).data.size := AccountSpec.Sat.minSize_le sRec
   have hRz : InsRecOff.size.toNat = 136 := rfl
   have hSz : InsPoolOff.size.toNat = 168 := rfl
-  obtain ⟨hSelf, hDex, hMkt, hMint, hId, hStatus, hTok, hFront, hSize, hRec, hAmt, hA⟩ := DepositMeaning.read_ok hRead
+  obtain ⟨hSelf, _, hDex, hMkt, hMint, hId, hStatus, hTok, hFront, hSize, hRec, hAmt, hA⟩ :=
+    DepositMeaning.read_ok hRead
   obtain ⟨hMinted, hMin, hSupply, hShares⟩ := DepositMeaning.price_ok hPrice
   have hKeep := core_kept M hCall
   have hCore := core_key M hSizeP hCall
@@ -406,7 +408,7 @@ theorem deposited {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pu
   subst hA
   have hTag := sPool.tag _ _ rfl
   have hMagic := sMkt.tag _ _ rfl
-  have hMktSize : Market.size.toNat ≤ ((named N).acct mkt).data.size := AccountSpec.Sat.minSize_le sMkt
+  have hMktSize : Percolator.Rec.Market.size.toNat ≤ ((named N).acct mkt).data.size := AccountSpec.Sat.minSize_le sMkt
   have hMktOwner : ((named N).acct mkt).owner = (named N).key core := sMkt.owner
   have hMatch : insMktMatchesPool c ((named N).key pool) ((named N).key mkt) = true := by
     simp only [insMktMatchesPool, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
