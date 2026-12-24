@@ -52,7 +52,9 @@ def PoolsKept : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List Tx
 
 def configAt (c : Chain) (k : Pubkey) : IncentiveConfig := IncentiveConfig.readBytes (c.acctOrEmpty k).data
 
-/-- What the targets hold of the reserve: each the larger of the weight in force and the weight that waits. -/
+/-- What the targets hold of the reserve: each the larger of the weight in force and the weight that waits. "In
+force" is the weight that the record has: after a cut has taken force the record still has the old weight until the
+next weight is applied to the target, so that much stays held. -/
 def heldBy (c : Chain) (targets : List Pubkey) : Nat :=
   (targets.map fun k =>
     let t := IncentiveTarget.readBytes (c.acctOrEmpty k).data
