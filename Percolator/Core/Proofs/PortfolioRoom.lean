@@ -184,7 +184,7 @@ theorem margins_small {q : Position} (room : Room q) : needOf q ≤ marginMost �
 
 /-! ### Paying gains -/
 
-theorem payGains_fits {t : Terms} {p : Pool} {x : Trader} (owed : x.unpaid.toNat ≤ p.owed.toNat)
+theorem payGains_fits {inPart : Bool} {t : Terms} {p : Pool} {x : Trader} (owed : x.unpaid.toNat ≤ p.owed.toNat)
     (lend : t.lendBps.toNat ≤ 10000) (money : x.cash.toNat + p.cash.toNat + p.insurance.toNat < 2 ^ 64) :
     ∃ r, (payGains inPart t p x).eval = .ok r := by
   have b := p.insurance.toNat_lt
@@ -204,13 +204,16 @@ theorem payGains_fits {t : Terms} {p : Pool} {x : Trader} (owed : x.unpaid.toNat
   have f := add_toNat (a := p.cash) (b := least p.insurance (excess limit p.lent)) (by omega)
   have h2 := add_ok (x := p.cash) (y := least p.insurance (excess limit p.lent)) (by omega)
   generalize p.cash + least p.insurance (excess limit p.lent) = funds at f h2
-  have paid : (if (t.active && decide (p.owed ≤ funds)) = true then x.unpaid else 0).toNat ≤
-      min p.owed.toNat funds.toNat := by
+  have paid : (payable inPart t.active p funds x.unpaid).toNat ≤ min p.owed.toNat funds.toNat := by
+    have cashLe : p.cash.toNat ≤ funds.toNat := by omega
+    rw [payable_toNat]
     split
-    · next h =>
-      rw [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le] at h
+    · omega
+    split
+    · rename_i no c
+      have : ¬ p.owed.toNat ≤ funds.toNat := fun h => no ⟨c.1, h⟩
       omega
-    · exact Nat.zero_le _
+    · omega
   have rest (paid : UInt64) (le : paid.toNat ≤ min p.owed.toNat funds.toNat) :
       (checkedSub p.insurance (paid - least paid p.cash)).eval = .ok (p.insurance - (paid - least paid p.cash)) ∧
       (checkedSub p.owed paid).eval = .ok (p.owed - paid) ∧ (checkedAdd x.cash paid).eval = .ok (x.cash + paid) := by
@@ -234,7 +237,7 @@ theorem settleOne_fits {w : Purse} {q : Position} (room : Room q) (free : w.free
   have f1 := flows.cash
   have f2 := flows.insurance
   have before := room.owed
-  obtain ⟨⟨p2, x3⟩, h3⟩ := payGains_fits (t := q.terms) (p := p1) (x := { x2 with cash := 0 })
+  obtain ⟨⟨p2, x3⟩, h3⟩ := payGains_fits (inPart := true) (t := q.terms) (p := p1) (x := { x2 with cash := 0 })
     (by
       change x2.unpaid.toNat ≤ _
       rw [sameUnpaid]
@@ -249,9 +252,7 @@ theorem settleOne_fits {w : Purse} {q : Position} (room : Room q) (free : w.free
     have b := add_ok (x := v.free + (x2.cash - least x2.cash x2.mm)) (y := x3.cash) (by omega)
     exact ⟨_, _, h1, _, h2, _, h3, _, add_ok (by omega), _, b, rfl⟩
   have gains := payGains_exact h3
-  dsimp only at gains
-  generalize (if q.terms.active = true ∧ p1.owed.toNat ≤ fundsOf q.terms p1 then x2.unpaid.toNat else 0) = pays
-    at gains
+  extract_lets pays at gains
   obtain ⟨-, got, -, flows', -⟩ := gains
   have g1 := flows'.cash
   have g2 := flows'.insurance
@@ -292,7 +293,7 @@ theorem freed_le {q : Position} (room : Room q) :
       have := room.owed
       unfold fundsOf at h
       omega
-    · exact Nat.zero_le _
+    · split <;> omega
   unfold freedOf
   omega
 

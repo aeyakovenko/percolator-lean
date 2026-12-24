@@ -55,10 +55,10 @@ theorem settle_quiet {t : Terms} {k : UInt64} {p p' : Pool} {x x' : Trader} {deb
   exact ⟨collect_zero c, by simp⟩
 
 theorem payGains_quiet {t : Terms} {p p' : Pool} {x x' : Trader} (waits : x.unpaid = 0 ∨ CannotPay t p)
-    (h : (payGains inPart t p x).eval = .ok (p', x')) : p' = p ∧ x' = x := by
+    (h : (payGains false t p x).eval = .ok (p', x')) : p' = p ∧ x' = x := by
   obtain ⟨limit, funds, paid, h1, h2, h3, -, -, -, h4⟩ := (payGains_iff ..).mp h
   have none : paid = 0 := by
-    rw [h3]
+    rw [h3, payable_full]
     rcases waits with z | off | short
     · rw [z]
       split <;> rfl
