@@ -382,7 +382,8 @@ def now (kind : PoolKind) : Call (potOf kind) :=
       all_goals exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩ }
 
 theorem wouldPay (kind : PoolKind) : CoreWouldPay (WithdrawExamples.attempt kind false false) := by
-  have data : (WithdrawRealCore.coreCall kind).ix.data.toList = (WithdrawExamples.attempt kind false false).request := by
+  have data : (WithdrawRealCore.coreCall kind).ix.data.toList =
+      (WithdrawExamples.attempt kind false false).request := by
     cases kind
     all_goals decide +kernel
   have allowed : (now kind).Allowed := by
