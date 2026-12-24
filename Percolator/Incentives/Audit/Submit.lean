@@ -62,8 +62,7 @@ def Submit.Allowed (d : Submit) : Prop :=
   d.c.slot.toNat < claimOpen d.cfg.before d.pool.before.epoch.toNat ∧
   d.pool.before.totalScore.toNat + d.added < 2 ^ 64
 
-def Submit.OnlyIf : Prop := ∀ d : Submit, d.ok → d.Allowed
-def Submit.Works : Prop := ∀ d : Submit, d.Allowed → d.ok
+def Submit.WhoCan : Prop := ∀ d : Submit, d.ok ↔ d.Allowed
 
 /-- The first submission for an epoch starts the checkpoint's score anew. -/
 def Submit.fresh (d : Submit) : Prop := d.chk.before.lastEpoch < d.pool.before.epoch
@@ -78,8 +77,5 @@ def Submit.Scores : Prop := ∀ d : Submit, d.ok →
   d.chk.after.epochScore.toNat = (if d.fresh then 0 else d.chk.before.epochScore.toNat) + d.added ∧
   d.chk.after.lastCountedSlot.toNat = (if 0 < d.added then d.to else d.seen) ∧
   d.chk.OnlyDataChanges ∧ d.OnlyChanges [d.pool.key, d.chk.key]
-
-/-- The pool stays a pool. -/
-def Submit.PoolStays : Prop := ∀ d : Submit, d.ok → byteArrayReadU32 d.pool.new.data 0 = POOL
 
 end Percolator.Incentives

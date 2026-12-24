@@ -233,20 +233,22 @@ theorem rate_full (d : VetoRate) (h : d.ok) :
 
 theorem rate_effect (d : VetoRate) (h : d.ok) : RateEffect d := (rate_full d h).1
 
-theorem vetoRate_onlyIf : VetoRate.OnlyIf := fun d h => by
+theorem vetoRate_onlyIf : ∀ d : VetoRate, d.ok → d.Allowed := fun d h => by
   obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16⟩ := rate_onlyIf d h
   exact ⟨a1, a2, a3, ⟨a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14⟩, a15, a16⟩
 
-theorem vetoRate_works : VetoRate.Works := fun d h => by
+theorem vetoRate_works : ∀ d : VetoRate, d.Allowed → d.ok := fun d h => by
   obtain ⟨a1, a2, a3, ⟨a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14⟩, a15, a16⟩ := h
   exact rate_works d ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16⟩
 
 theorem vetoRate_effect : VetoRate.Effect := fun d h => rate_effect d h
 
-#print axioms vetoRate_onlyIf
-#print axioms vetoRate_works
+theorem vetoRate_whoCan : VetoRate.WhoCan := fun d => ⟨vetoRate_onlyIf d, vetoRate_works d⟩
+
+#print axioms vetoRate_whoCan
 #print axioms vetoRate_effect
 
-theorem vetoRate_keeps : VetoRate.KeepsMarkers := fun d h => (rate_full d h).2
+theorem vetoRate_keeps : ∀ d : VetoRate, d.ok → byteArrayReadU32 d.cfg.new.data 0 = CONFIG :=
+  fun d h => (rate_full d h).2
 
 end Percolator.Incentives

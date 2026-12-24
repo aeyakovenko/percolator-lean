@@ -21,9 +21,7 @@ import Percolator.Incentives.Audit.Claim
 import Percolator.Incentives.Audit.CloseApplied
 import Percolator.Incentives.Audit.CloseCheckpoint
 import Percolator.Incentives.Audit.History
-import Percolator.Incentives.Audit.HistoryShares
 import Percolator.Incentives.Audit.Init
-import Percolator.Incentives.Audit.Kinds
 import Percolator.Incentives.Audit.OpenCheckpoint
 import Percolator.Incentives.Audit.OpenPool
 import Percolator.Incentives.Audit.Submit
@@ -79,7 +77,7 @@ import Percolator.Incentives.Proofs.History
 import Percolator.Incentives.Proofs.HistoryShares
 import Percolator.Incentives.Proofs.HistoryStep
 import Percolator.Incentives.Proofs.Init
-import Percolator.Incentives.Proofs.Kinds
+import Percolator.Incentives.Proofs.Follows
 import Percolator.Incentives.Proofs.Liveness
 import Percolator.Incentives.Proofs.Names
 import Percolator.Incentives.Proofs.OpenCheckpoint

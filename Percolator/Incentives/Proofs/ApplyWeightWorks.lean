@@ -227,20 +227,6 @@ theorem applyWeight_weight : ApplyWeight.Weight := fun d h => by
   rw [reserve]
   omega
 
-theorem applyWeight_neverOlder : ApplyWeight.NeverOlder := fun d h => by
-  obtain ⟨allowed, _, _, _, _, _, _, after, _⟩ := applyWeight_both d h
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, newer⟩ := allowed
-  rw [after]
-  exact newer
-
-theorem applyWeight_replaces : ApplyWeight.Replaces := fun d h pending => by
-  obtain ⟨_, _, _, _, _, _, _, after, _⟩ := applyWeight_both d h
-  rw [after]
-  refine ⟨?_, rfl⟩
-  change inForce _ _ _ _ = _
-  unfold inForce
-  rw [ite_eq_right (fun both => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le pending both.2))]
-
 theorem applyWeight_works : ApplyWeight.Works := fun d plain plainPayer usual pays allowed => by
   obtain ⟨distinct, six, size, sys, cfgW, appliedW, payerS, payerW, cfgRec,
     ⟨owner, propSize, live, magic, realm, passed, soon⟩, address, unused, delay, span, start, fits, next, kind, part,
@@ -291,13 +277,13 @@ theorem applyWeight_works : ApplyWeight.Works := fun d plain plainPayer usual pa
       exact ⟨need.1.1, need.1.2, plainPayer, Nat.sub_le_iff_le_add'.mp need.2⟩
     rent := usual }
 
-#print axioms applyWeight_neverOlder
 #print axioms applyWeight_onlyIf
 #print axioms applyWeight_works
 #print axioms applyWeight_marks
 #print axioms applyWeight_weight
-#print axioms applyWeight_replaces
 
-theorem applyWeight_keeps : ApplyWeight.KeepsMarkers := fun d h => (applyWeight_full d h).2
+theorem applyWeight_keeps : ∀ d : ApplyWeight, d.ok →
+    byteArrayReadU32 d.cfg.new.data 0 = CONFIG ∧ byteArrayReadU32 d.target.new.data 0 = TARGET :=
+  fun d h => (applyWeight_full d h).2
 
 end Percolator.Incentives

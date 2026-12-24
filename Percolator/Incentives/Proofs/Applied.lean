@@ -115,7 +115,8 @@ theorem submit_marked (d : Submit) (h : d.ok) (k : Pubkey) : Marked d.pid d.c d.
   exact marked_rest only (by simp [pool, chk])
 
 theorem claim_marked (d : Claim) (h : d.ok) (k : Pubkey) : Marked d.pid d.c d.committed k := by
-  obtain ⟨-, -, -, -, -, -, -, poolRecord, chkRecord, -⟩ := claim_onlyIf d h
+  obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, poolRecord, chkRecord, -, -, -, -, -, -, -, -⟩,
+      -, -, -, -, -⟩ := claim_onlyIf d h
   obtain ⟨-, -, -, -, -, -, only⟩ := claim_effect d h
   by_cases pool : k = d.pool.key
   · subst pool

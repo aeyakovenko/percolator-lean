@@ -163,22 +163,25 @@ theorem weight_full (d : VetoWeight) (h : d.ok) : WeightEffect d ∧
 
 theorem weight_effect (d : VetoWeight) (h : d.ok) : WeightEffect d := (weight_full d h).1
 
-theorem vetoWeight_onlyIf : VetoWeight.OnlyIf := fun d h => by
+theorem vetoWeight_onlyIf : ∀ d : VetoWeight, d.ok → d.Allowed := fun d h => by
   obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21⟩ :=
     weight_onlyIf d h
   exact ⟨a1, a2, a3, ⟨a4, a6, a8, a9, a10, a11, a12, a13, a14, a18, a19⟩, ⟨a5, a7, a15, a20, a17, a21⟩, a16⟩
 
-theorem vetoWeight_works : VetoWeight.Works := fun d h => by
+theorem vetoWeight_works : ∀ d : VetoWeight, d.Allowed → d.ok := fun d h => by
   obtain ⟨a1, a2, a3, ⟨a4, a6, a8, a9, a10, a11, a12, a13, a14, a18, a19⟩, ⟨a5, a7, a15, a20, a17, a21⟩, a16⟩ := h
   exact weight_works d
     ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21⟩
 
 theorem vetoWeight_effect : VetoWeight.Effect := fun d h => weight_effect d h
 
-#print axioms vetoWeight_onlyIf
-#print axioms vetoWeight_works
+theorem vetoWeight_whoCan : VetoWeight.WhoCan := fun d => ⟨vetoWeight_onlyIf d, vetoWeight_works d⟩
+
+#print axioms vetoWeight_whoCan
 #print axioms vetoWeight_effect
 
-theorem vetoWeight_keeps : VetoWeight.KeepsMarkers := fun d h => (weight_full d h).2
+theorem vetoWeight_keeps : ∀ d : VetoWeight, d.ok →
+    byteArrayReadU32 d.cfg.new.data 0 = CONFIG ∧ byteArrayReadU32 d.target.new.data 0 = TARGET :=
+  fun d h => (weight_full d h).2
 
 end Percolator.Incentives

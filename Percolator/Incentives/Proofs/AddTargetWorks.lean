@@ -199,6 +199,7 @@ theorem addTarget_works : AddTarget.Works := fun d plain plainPayer usual pays a
 #print axioms addTarget_works
 #print axioms addTarget_effect
 
-theorem addTarget_keeps : AddTarget.KeepsMarkers := fun d h => (addTarget_full d h).2
+theorem addTarget_keeps : ∀ d : AddTarget, d.ok → byteArrayReadU32 d.cfg.new.data 0 = CONFIG :=
+  fun d h => (addTarget_full d h).2
 
 end Percolator.Incentives

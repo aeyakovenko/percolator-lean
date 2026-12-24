@@ -70,7 +70,8 @@ theorem claim_counted {dep : Deployment} {d : Claim} (reached : Reached entry de
     (ok : d.ok) : PoolIn d.c dep.progId d.pool.key ∧ PoolIn d.committed dep.progId d.pool.key ∧
       mintedAt dep.progId d.c d.pool.key + d.payout ≤ mintedAt dep.progId d.committed d.pool.key := by
   obtain ⟨program, step⟩ := stepped
-  obtain ⟨-, -, -, -, -, -, -, poolRecord, -⟩ := claim_onlyIf d ok
+  obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, poolRecord, -, -, -, -, -, -, -, -, -⟩,
+      -, -, -, -, -⟩ := claim_onlyIf d ok
   have was : PoolIn d.c dep.progId d.pool.key := program ▸ poolRecord
   have path : HistoryPath (EntryStep dep) d.c [.ours d.metas d.sg d.ix d.calls] d.committed :=
     .entry step (.nil _)
@@ -136,7 +137,8 @@ theorem claimsWithinSchedule : ClaimsWithinSchedule := by
     subst key
     obtain ⟨ok, mine, when_⟩ := all d member
     obtain ⟨is, sameCfg, -, sameEpoch, -, -⟩ := pools d member
-    obtain ⟨-, -, -, -, -, -, -, -, -, poolCfg, -⟩ := claim_onlyIf d ok
+    obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, poolCfg, -, -, -, -, -, -, -⟩,
+      -, -, -, -, -⟩ := claim_onlyIf d ok
     exact ⟨is, sameCfg.trans (poolCfg.trans mine), sameEpoch.trans when_⟩
   have totals : (L.map (mintedAt dep.progId c')) = L.map fun k => (poolAt c' k).totalMinted.toNat :=
     List.map_congr_left fun k listed => by

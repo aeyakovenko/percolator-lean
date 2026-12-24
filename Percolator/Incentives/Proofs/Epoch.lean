@@ -192,6 +192,37 @@ theorem epochInv_of_reached (dep : Deployment) (c : Chain) (reached : Reached en
         exact ⟨rfl, rfl, inv.alive k is⟩
   exact carry path start (epochInv_start fresh)
 
+/-- No targets of a distributor hold more than its reserve. Part of `ReserveExact`. -/
+def WeightsWithinWhole : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey) (targets : List Pubkey),
+  Reached entry dep c → targets.Nodup → IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →
+  (∀ k ∈ targets, IsRecord (c.acctOrEmpty k) dep.progId IncentiveTarget.size TARGET ∧
+    (IncentiveTarget.readBytes (c.acctOrEmpty k).data).cfg = cfg) →
+  (targets.map fun k =>
+      let t := IncentiveTarget.readBytes (c.acctOrEmpty k).data
+      reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch).sum ≤ (configAt c cfg).weightReserve.toNat ∧
+    (configAt c cfg).weightReserve.toNat ≤ FULL
+
+/-- Some targets of a distributor hold exactly its reserve. Part of `ReserveExact`. -/
+def ReserveHeld : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Reached entry dep c →
+  IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →
+  ∃ targets : List Pubkey, targets.Nodup ∧
+    (∀ k ∈ targets, IsRecord (c.acctOrEmpty k) dep.progId IncentiveTarget.size TARGET ∧
+      (IncentiveTarget.readBytes (c.acctOrEmpty k).data).cfg = cfg) ∧
+    (targets.map fun k =>
+      let t := IncentiveTarget.readBytes (c.acctOrEmpty k).data
+      reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch).sum = (configAt c cfg).weightReserve.toNat
+
+/-- `PastEpochAtItsRate` while the epoch still runs, from which the rest of it is proved. -/
+def RunningEpochAtItsRate : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey) (epoch : UInt64)
+  (pools : List Pubkey), Reached entry dep c → pools.Nodup →
+  (∀ k ∈ pools, PoolIn c dep.progId k ∧ (poolAt c k).cfg = cfg ∧ (poolAt c k).epoch = epoch) →
+  epoch.toNat = epochAt (configAt c cfg) c.slot →
+  let a := configAt c cfg
+  let most := scheduled a epoch.toNat *
+    (inForce a.activeMintBps a.pendingMintBps a.pendingMintActivateEpoch epoch.toNat).toNat / FULL
+  (pools.map fun k => (poolAt c k).epochMintCap.toNat).sum ≤ most ∧
+  (pools.map fun k => (poolAt c k).totalMinted.toNat).sum ≤ most
+
 theorem weightsWithinWhole : WeightsWithinWhole := by
   intro dep c cfg targets reached nodup config here
   have inv := epochInv_of_reached dep c reached
@@ -251,6 +282,12 @@ theorem reserveHeld : ReserveHeld := by
         T.map (rsv dep.progId c cfg) from values, same]
     exact Nat.le_antisymm (most L nodup) whole
 
+theorem reserveExact : ReserveExact := by
+  intro dep c cfg reached config
+  obtain ⟨some_, nodup, mine, exact_⟩ := reserveHeld dep c cfg reached config
+  refine ⟨(weightsWithinWhole dep c cfg [] reached List.nodup_nil config fun k h => nomatch h).2,
+    fun targets is => (weightsWithinWhole dep c cfg targets reached is.1 config is.2).1, some_, ⟨nodup, mine⟩, exact_⟩
+
 theorem epochWithinSchedule : EpochWithinSchedule := by
   intro dep c cfg epoch pools reached nodup here
   have inv := epochInv_of_reached dep c reached
@@ -280,6 +317,7 @@ theorem runningEpochAtItsRate : RunningEpochAtItsRate := by
 #print axioms ratesWithinWhole
 #print axioms targetsWithinMax
 #print axioms reserveHeld
+#print axioms reserveExact
 #print axioms epochWithinSchedule
 #print axioms runningEpochAtItsRate
 

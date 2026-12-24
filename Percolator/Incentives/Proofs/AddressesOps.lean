@@ -159,7 +159,8 @@ theorem claim_token_sizes_before (d : Claim) (h : d.ok) :
   exact ⟨m, t⟩
 
 theorem claim_fine (d : Claim) (h : d.ok) (k : Pubkey) : Fine d.pid d.c d.committed k := by
-  obtain ⟨-, -, -, -, -, -, -, poolRecord, chkRecord, -⟩ := claim_onlyIf d h
+  obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, poolRecord, chkRecord, -, -, -, -, -, -, -, -⟩,
+      -, -, -, -, -⟩ := claim_onlyIf d h
   obtain ⟨chkEq, chkData, -, poolEq, poolData, -, only⟩ := claim_effect d h
   by_cases pool : k = d.pool.key
   · subst pool

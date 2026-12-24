@@ -393,8 +393,9 @@ theorem short_step {dep : Deployment} {c c' : Chain} (notSystem : dep.progId ≠
       rw [equal, same]
       exact matched
   | claim d ok program others =>
-    obtain ⟨-, -, -, -, -, -, -, poolRecord, chkRecord, poolCfg, chkCfg, sameTarget, -, -, -, opened, lastEpoch,
-      unclaimed, -⟩ := claim_onlyIf d ok
+    obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, poolRecord, chkRecord, poolCfg, chkCfg, sameTarget, -, lastEpoch,
+        unclaimed, -, opened⟩,
+      -, -, -, -, -⟩ := claim_onlyIf d ok
     obtain ⟨after, chkData, minted, poolEq, poolData, -⟩ := claim_effect d ok
     have was : Chk dep.progId d.c d.chk.key := program ▸ chkRecord.2
     have wasPool : IsPool dep.progId d.c d.pool.key := program ▸ poolRecord.2

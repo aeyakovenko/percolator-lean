@@ -52,16 +52,24 @@ def PoolsKept : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List Tx
 
 def configAt (c : Chain) (k : Pubkey) : IncentiveConfig := IncentiveConfig.readBytes (c.acctOrEmpty k).data
 
-/-- The weights held back for the targets of a distributor, each the larger of the weight in force and the weight that
-waits, together stay within the config's reserve, and the reserve within the whole. -/
-def WeightsWithinWhole : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey) (targets : List Pubkey),
-  Reached entry dep c → targets.Nodup → IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →
-  (∀ k ∈ targets, IsRecord (c.acctOrEmpty k) dep.progId IncentiveTarget.size TARGET ∧
-    (IncentiveTarget.readBytes (c.acctOrEmpty k).data).cfg = cfg) →
+/-- What the targets hold of the reserve: each the larger of the weight in force and the weight that waits. -/
+def heldBy (c : Chain) (targets : List Pubkey) : Nat :=
   (targets.map fun k =>
-      let t := IncentiveTarget.readBytes (c.acctOrEmpty k).data
-      reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch).sum ≤ (configAt c cfg).weightReserve.toNat ∧
-    (configAt c cfg).weightReserve.toNat ≤ FULL
+    let t := IncentiveTarget.readBytes (c.acctOrEmpty k).data
+    reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch).sum
+
+/-- Targets of the distributor `cfg`, none named twice. -/
+def TargetsOf (c : Chain) (pid cfg : Pubkey) (targets : List Pubkey) : Prop :=
+  targets.Nodup ∧ ∀ k ∈ targets, IsRecord (c.acctOrEmpty k) pid IncentiveTarget.size TARGET ∧
+    (IncentiveTarget.readBytes (c.acctOrEmpty k).data).cfg = cfg
+
+/-- A distributor's reserve is at most the whole, and it is exactly what its targets hold: no targets hold more
+together, and some hold all of it. So nothing is set aside for a target that is not there. -/
+def ReserveExact : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Reached entry dep c →
+  IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →
+  (configAt c cfg).weightReserve.toNat ≤ FULL ∧
+  (∀ targets, TargetsOf c dep.progId cfg targets → heldBy c targets ≤ (configAt c cfg).weightReserve.toNat) ∧
+  ∃ targets, TargetsOf c dep.progId cfg targets ∧ heldBy c targets = (configAt c cfg).weightReserve.toNat
 
 /-- A distributor's mint rate, the one in force and the one that waits, is never above the whole. -/
 def RatesWithinWhole : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Reached entry dep c →
@@ -73,20 +81,9 @@ def TargetsWithinMax : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey)
   IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →
   (configAt c cfg).targetCount.toNat ≤ (configAt c cfg).maxTargets.toNat ∧ (configAt c cfg).maxTargets.toNat ≤ 1024
 
-/-- The reserve is exactly what the targets hold: nothing is set aside for a target that is not there. Some targets of
-the distributor add up to it, and by `WeightsWithinWhole` none add up to more. -/
-def ReserveHeld : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Reached entry dep c →
-  IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →
-  ∃ targets : List Pubkey, targets.Nodup ∧
-    (∀ k ∈ targets, IsRecord (c.acctOrEmpty k) dep.progId IncentiveTarget.size TARGET ∧
-      (IncentiveTarget.readBytes (c.acctOrEmpty k).data).cfg = cfg) ∧
-    (targets.map fun k =>
-      let t := IncentiveTarget.readBytes (c.acctOrEmpty k).data
-      reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch).sum = (configAt c cfg).weightReserve.toNat
-
 /-- The pools of one epoch, over all targets of a distributor, may together mint, and have together minted, at most
 what the schedule gives that epoch. A voted rate lowers each pool's cap (`OpenPool.cap`); for the pools of the running
-epoch together see `RunningEpochAtItsRate`. With `PoolsKept` no minted amount leaves the sum. -/
+epoch together see `PastEpochAtItsRate`. With `PoolsKept` no minted amount leaves the sum. -/
 def EpochWithinSchedule : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey) (epoch : UInt64)
   (pools : List Pubkey), Reached entry dep c → pools.Nodup →
   (∀ k ∈ pools, PoolIn c dep.progId k ∧ (poolAt c k).cfg = cfg ∧ (poolAt c k).epoch = epoch) →
@@ -108,20 +105,9 @@ def ClaimsWithinPool : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : Li
   InRow dep c₀ ds c' → (∀ d ∈ ds, d.ok ∧ d.pool.key = pool) →
   (ds.map Claim.payout).sum ≤ (poolAt c' pool).totalMinted.toNat
 
-/-- The pools of the running epoch may together mint, and have minted, at most what the schedule gives it at the rate
-in force in it. No vote changes that rate any more, so this holds until the epoch ends. -/
-def RunningEpochAtItsRate : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey) (epoch : UInt64)
-  (pools : List Pubkey), Reached entry dep c → pools.Nodup →
-  (∀ k ∈ pools, PoolIn c dep.progId k ∧ (poolAt c k).cfg = cfg ∧ (poolAt c k).epoch = epoch) →
-  epoch.toNat = epochAt (configAt c cfg) c.slot →
-  let a := configAt c cfg
-  let most := scheduled a epoch.toNat *
-    (inForce a.activeMintBps a.pendingMintBps a.pendingMintActivateEpoch epoch.toNat).toNat / FULL
-  (pools.map fun k => (poolAt c k).epochMintCap.toNat).sum ≤ most ∧
-  (pools.map fun k => (poolAt c k).totalMinted.toNat).sum ≤ most
-
 /-- From a reached state in epoch `e` of an active distributor, in every later state the pools of epoch `e` together
-may mint, and have minted, at most what the schedule gives `e` at the rate in force in that earlier state. -/
+may mint, and have minted, at most what the schedule gives `e` at the rate in force in that earlier state. So no vote
+changes the rate of a running epoch: this holds also while `e` runs, for the history may be empty. -/
 def PastEpochAtItsRate : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (cfg : Pubkey)
   (epoch : UInt64) (pools : List Pubkey),
   Reached entry dep c → HistoryPath (EntryStep dep) c history c' →
@@ -161,9 +147,8 @@ def TargetClosedOnlyByVeto : Prop := ∀ (dep : Deployment) (c c' : Chain) (hist
 
 /-! ### A proposal is used once
 
-A proposal is an account of the governance program that the config names. This program cannot make another program keep
-a rule about its accounts, so this is said for Percolator's Governance. With another governance program nothing is
-promised here (`Proofs/TargetOnce.lean` says what such a program would have to keep). -/
+A proposal is an account of the governance program that the config names. This is said for Percolator's Governance; of
+another one nothing is promised. -/
 
 /-- What `dep` sees of an instruction that is not its own: instructions of strangers, one after another. More than one
 is needed because a single stranger takes no lamports from a System account and makes no account, unless it is the
@@ -221,6 +206,15 @@ def NoSlotTwice : Prop := ∀ (dep : Deployment) (d₁ d₂ : Submit), Later dep
 def NoClaimTwice : Prop := ∀ (dep : Deployment) (d₁ d₂ : Claim), Later dep d₁ d₂ →
   d₁.cfg.key = d₂.cfg.key → d₁.chk.key = d₂.chk.key → d₁.chk.before.lastEpoch = d₂.chk.before.lastEpoch → False
 
+/-- Nothing is submitted to a pool after a claim from it. -/
+def NoSubmitAfterClaim : Prop := ∀ (dep : Deployment) (d₁ : Claim) (d₂ : Submit), Later dep d₁ d₂ →
+  d₁.pool.key = d₂.pool.key → False
+
+/-- All claims from one pool divide the same cap by the same total. -/
+def SameShares : Prop := ∀ (dep : Deployment) (d₁ d₂ : Claim), Later dep d₁ d₂ → d₁.pool.key = d₂.pool.key →
+  d₂.pool.before.totalScore = d₁.pool.before.totalScore ∧
+  d₂.pool.before.epochMintCap = d₁.pool.before.epochMintCap
+
 /-- No pool has minted more than its cap. -/
 def PoolWithinCap : Prop := ∀ (dep : Deployment) (c : Chain) (k : Pubkey), Reached entry dep c →
   PoolIn c dep.progId k → (poolAt c k).totalMinted.toNat ≤ (poolAt c k).epochMintCap.toNat
@@ -266,19 +260,8 @@ def UnknownRefused : Prop := ∀ (c : Chain) (ms : List TxAccMeta) (sg : List Pu
   ix.size = 0 ∨ 14 ≤ (byteArrayRead ix 0).toNat → entry ACC_MEM_LO st ≠ .ok () post
 
 /-- Waiting never costs a claim: whoever has points in a pool whose epoch is over gets the payout, if the token
-program accepts the mint and the destination. The premises name the accounts and the records of the request; of the
-amounts, only that the owner has points. -/
+program accepts the mint and the destination. -/
 def IncWaitClaimLiveness : Prop := ∀ (dep : Deployment) (d : Claim), Reached entry dep d.c → d.pid = dep.progId →
-  let c := d.cfg.before
-  let p := d.pool.before
-  let k := d.chk.before
-  d.Distinct → d.metas.length = 8 → d.ix.size = 1 → d.owner.signed → d.pool.writable → d.chk.writable →
-  d.mint.writable → d.dest.writable → d.token.key = splTokenProgId → d.mint.key = c.mint →
-  AtCanonical (u32ToLeBytes seedMint ++ pubkeyToBytes d.cfg.key) d.pid d.auth.key →
-  IsRecord d.cfg.old d.pid IncentiveConfig.size CONFIG → IsRecord d.pool.old d.pid EpochPool.size POOL →
-  IsRecord d.chk.old d.pid ReceiptCheckpoint.size CHECKPOINT →
-  p.cfg = d.cfg.key → k.cfg = d.cfg.key → p.target = k.target → k.owner = d.owner.key → k.lastEpoch = p.epoch →
-  k.hasClaimed = 0 → 0 < k.epochScore.toNat → claimOpen c p.epoch.toNat ≤ d.c.slot.toNat →
-  d.mint.old.executable = false → d.dest.old.executable = false → d.TokensReady → d.ok
+  d.Requested → d.mint.old.executable = false → d.dest.old.executable = false → d.TokensReady → d.ok
 
 end Percolator.Incentives

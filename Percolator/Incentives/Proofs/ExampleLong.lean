@@ -7,7 +7,6 @@ import Percolator.Incentives.Proofs.VetoAddEffect
 import Percolator.Incentives.Proofs.Claim
 import Percolator.Incentives.Proofs.SubmitWorks
 import Percolator.Incentives.Proofs.OpenCheckpointWorks
-import Percolator.Incentives.Audit.HistoryShares
 import Percolator.Incentives.Audit.History
 
 /-!
@@ -1251,20 +1250,20 @@ theorem claimAt {c : Chain} {minted : UInt64} {counted : Nat} {p : Person} (who 
     unfold Claim.payout
     rw [chkBefore, poolBefore, k.score, pcap, ptotal]
   have allowed : d.Allowed := by
-    refine ⟨distinct, rfl, by change (bytes [3]).size = 1; decide +kernel,
-      by change p.owner ∈ [p.owner]; exact List.mem_cons_self, writes.1, writes.2.1, cf.is, pool, k.is, pcfg, k.cfg,
-      ptarget.trans k.target.symm, k.owner, authAt, ?_, ?_, ?_, k.claimed, ?_, ?_, ?_, ?_, ?_, rfl,
-      writes.2.2.1, writes.2.2.2, ?_⟩
-    · rw [cfgBefore, poolBefore, pepoch, show (0 : UInt64).toNat = 0 from rfl, open_]; decide
-    · rw [cfgBefore, poolBefore, pepoch, show (0 : UInt64).toNat = 0 from rfl, open_, now]; decide
+    refine ⟨⟨distinct, rfl, by change (bytes [3]).size = 1; decide +kernel,
+      by change p.owner ∈ [p.owner]; exact List.mem_cons_self, writes.1, writes.2.1, writes.2.2.1, writes.2.2.2, rfl,
+      ?_, authAt, cf.is, pool, k.is, pcfg, k.cfg, ptarget.trans k.target.symm, k.owner, ?_, k.claimed, ?_, ?_⟩,
+      ?_, ?_, ?_, ?_, ?_⟩
+    · rw [cfgBefore]
+      exact cf.mint.symm
     · rw [chkBefore, poolBefore, k.last, pepoch]
     · rw [chkBefore, k.score]; decide
+    · rw [cfgBefore, poolBefore, pepoch, show (0 : UInt64).toNat = 0 from rfl, open_, now]; decide
+    · rw [cfgBefore, poolBefore, pepoch, show (0 : UInt64).toNat = 0 from rfl, open_]; decide
     · rw [poolBefore, ptotal]; decide
     · rw [poolBefore, pcap]; decide
     · rw [poolBefore, cfgBefore, cf.term, UInt64.le_iff_toNat_le, pcap]; decide
     · rw [payout, poolBefore, pcap]; exact Nat.add_le_add_right pminted 500
-    · rw [cfgBefore]
-      exact cf.mint.symm
   have ready : d.TokensReady := by
     unfold Claim.TokensReady
     rw [oldMint, oldDest, payout]
@@ -1510,7 +1509,8 @@ theorem twoPeople :
   let k3 := claimOf k.committed chkKey user destKey cfits
   have claimed : (chkOf (k.committed.acctOrEmpty chkKey)).hasClaimed = 1 := by rw [chkIs, kchkAfter]
   have k3no : ¬k3.ok := fun ok => by
-    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, unclaimed, -⟩ := claim_onlyIf k3 ok
+    obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, unclaimed, -, -⟩,
+      -, -, -, -, -⟩ := claim_onlyIf k3 ok
     change (chkOf (k.committed.acctOrEmpty chkKey)).hasClaimed = 0 at unclaimed
     rw [claimed] at unclaimed
     exact absurd unclaimed (by decide)

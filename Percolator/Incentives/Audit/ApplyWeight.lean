@@ -15,13 +15,11 @@ open LeanSVM LeanSVM.Verify
 svm_call ApplyWeight accounts WeightApplyAcc entry entry opcode 12 records cfg : IncentiveConfig, prop : GovProposal,
   applied : AppliedProposal, target : IncentiveTarget
 
-/-- A passed proposal of this distributor's governance, not expired. -/
-def ApplyWeight.Passed (d : ApplyWeight) : Prop :=
-  let c := d.cfg.before
-  let p := d.prop.before
-  d.prop.old.owner = c.govProgram ∧ d.prop.old.data.size = GovProposal.size.toNat ∧ d.prop.old.lamports ≠ 0 ∧
-  p.magic = PROPOSAL ∧ p.realm = c.govRealm ∧ p.passed = PASSED ∧ d.c.slot.toNat < applyDeadline c p
-
+/-- A proposal never replaces one with a higher number (the last line of `Allowed`): the voters' later word stands. The
+number stays when the weight takes force. A veto sets it to 0 again, so an older passed proposal can be applied after
+the veto of a newer one. An equal number that is not 0 is the same proposal, which the mark stops; 0 stands both for
+nothing pending and for the realm's first proposal. A later passed proposal replaces one that is still pending, which
+then never takes force. -/
 def ApplyWeight.Allowed (d : ApplyWeight) : Prop :=
   let c := d.cfg.before
   let p := d.prop.before
@@ -31,7 +29,8 @@ def ApplyWeight.Allowed (d : ApplyWeight) : Prop :=
   let held' := reserved (inForce t.activeWeight t.pendingWeight t.pendingActivateEpoch now) p.newValue
     (UInt64.ofNat (now + c.activationDelayEpochs.toNat))
   d.Distinct ∧ d.metas.length = 6 ∧ d.ix.size = 1 ∧ d.sys.key = systemProgId ∧ d.cfg.writable ∧ d.applied.writable ∧
-  d.payer.signed ∧ d.payer.writable ∧ IsRecord d.cfg.old d.pid IncentiveConfig.size CONFIG ∧ d.Passed ∧
+  d.payer.signed ∧ d.payer.writable ∧ IsRecord d.cfg.old d.pid IncentiveConfig.size CONFIG ∧
+  Passed d.cfg d.prop d.c.slot ∧
   AtCanonical (u32ToLeBytes seedMarker ++ pubkeyToBytes d.cfg.key ++ pubkeyToBytes d.prop.key) d.pid d.applied.key ∧
   Unused d.applied ∧
   1 ≤ c.activationDelayEpochs.toNat ∧ 0 < c.epochLenSlots.toNat ∧ c.genesisSlot.toNat ≤ d.c.slot.toNat ∧
@@ -39,14 +38,6 @@ def ApplyWeight.Allowed (d : ApplyWeight) : Prop :=
   p.actionKind = SET_WEIGHT ∧ p.newValue.toNat ≤ FULL ∧ d.target.writable ∧
   IsRecord d.target.old d.pid IncentiveTarget.size TARGET ∧ t.cfg = d.cfg.key ∧ d.target.key = p.targetKey ∧
   held ≤ c.weightReserve.toNat ∧ c.weightReserve.toNat - held + held' ≤ FULL ∧ t.pendingPropId ≤ p.proposalId
-
-/-- A proposal never replaces one with a higher number: the voters' later word stands. The number stays when the weight
-takes force. A veto sets it to 0 again, so an older passed proposal can be applied after the veto of a newer one.
-
-An equal number that is not 0 is the same proposal, which the mark stops. 0 stands both for nothing pending and for the
-realm's first proposal. -/
-def ApplyWeight.NeverOlder : Prop := ∀ d : ApplyWeight, d.ok →
-  d.target.before.pendingPropId ≤ d.target.after.pendingPropId
 
 def ApplyWeight.OnlyIf : Prop := ∀ d : ApplyWeight, d.ok → d.Allowed
 /-- That the payer can pay the rent is asked here only: a success shows that they paid. -/
@@ -81,15 +72,5 @@ def ApplyWeight.Weight : Prop := ∀ d : ApplyWeight, d.ok →
   d.cfg.OnlyDataChanges ∧ d.target.OnlyDataChanges ∧
   Paid d.payer (missing d.c.rent d.applied AppliedProposal.size) ∧
   d.OnlyChanges [d.cfg.key, d.applied.key, d.payer.key, d.target.key]
-
-/-- A later passed proposal replaces a weight that is still pending; the replaced one never takes force. -/
-def ApplyWeight.Replaces : Prop := ∀ d : ApplyWeight, d.ok →
-  epochAt d.cfg.before d.c.slot < d.target.before.pendingActivateEpoch.toNat →
-  d.target.after.activeWeight = d.target.before.activeWeight ∧
-  d.target.after.pendingPropId = d.prop.before.proposalId
-
-/-- The config stays a config and the target a target. -/
-def ApplyWeight.KeepsMarkers : Prop := ∀ d : ApplyWeight, d.ok →
-  byteArrayReadU32 d.cfg.new.data 0 = CONFIG ∧ byteArrayReadU32 d.target.new.data 0 = TARGET
 
 end Percolator.Incentives

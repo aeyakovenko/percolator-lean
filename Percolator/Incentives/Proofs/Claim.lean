@@ -130,7 +130,8 @@ theorem claim_onlyIf : Claim.OnlyIf := fun d h =>
   (allowed_iff d).mpr ⟨(claim_both d h).1, (claim_both d h).2.1⟩
 
 theorem claim_effect : Claim.Effect := fun d h => (claim_both d h).2.2.1
-theorem claim_poolStays : Claim.PoolStays := fun d h => (claim_both d h).2.2.2.1
+theorem claim_poolStays : ∀ d : Claim, d.ok → byteArrayReadU32 d.pool.new.data 0 = POOL :=
+  fun d h => (claim_both d h).2.2.2.1
 
 theorem claim_chkMark (d : Claim) (h : d.ok) : byteArrayReadU32 d.chk.new.data 0 = CHECKPOINT :=
   (claim_both d h).2.2.2.2

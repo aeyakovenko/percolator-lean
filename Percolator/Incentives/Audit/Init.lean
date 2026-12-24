@@ -35,8 +35,7 @@ def Init.Allowed (d : Init) : Prop :=
   0 < initMint.toNat ∧ initMint ≤ byteArrayReadU64 d.ix 17 ∧ 2 ≤ (byteArrayReadU64 d.ix 25).toNat ∧
   1 ≤ (byteArrayReadU64 d.ix 33).toNat ∧ 1 ≤ maxTargets.toNat ∧ maxTargets.toNat ≤ 1024
 
-def Init.OnlyIf : Prop := ∀ d : Init, d.ok → d.Allowed
-def Init.Works : Prop := ∀ d : Init, d.Allowed → d.ok
+def Init.WhoCan : Prop := ∀ d : Init, d.ok ↔ d.Allowed
 
 def Init.Effect : Prop := ∀ d : Init, d.ok →
   let c := d.cfg.after

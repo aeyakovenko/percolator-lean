@@ -86,6 +86,13 @@ def seedMarker : UInt32 := 0x61636E69
 def applyDeadline (c : IncentiveConfig) (p : GovProposal) : Nat :=
   p.votingEndSlot.toNat + (c.activationDelayEpochs.toNat + 2) * c.epochLenSlots.toNat
 
+/-- A passed proposal of this distributor's governance, not expired. -/
+def Passed (cfg : AttemptAccount IncentiveConfig) (prop : AttemptAccount GovProposal) (slot : UInt64) : Prop :=
+  let c := cfg.before
+  let p := prop.before
+  prop.old.owner = c.govProgram ∧ prop.old.data.size = GovProposal.size.toNat ∧ prop.old.lamports ≠ 0 ∧
+  p.magic = PROPOSAL ∧ p.realm = c.govRealm ∧ p.passed = PASSED ∧ slot.toNat < applyDeadline c p
+
 /-- The seed of the mint authority, "incm". -/
 def seedMint : UInt32 := 0x6D636E69
 

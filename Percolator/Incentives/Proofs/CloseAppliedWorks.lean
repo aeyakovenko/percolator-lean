@@ -140,16 +140,17 @@ theorem applied_works (d : CloseApplied) (distinct : d.Distinct) (two : d.metas.
   rw [handler, counted]
   exact run'
 
-theorem closeApplied_onlyIf : CloseApplied.OnlyIf := fun d h => (applied_both d h).1
+theorem closeApplied_onlyIf : ∀ d : CloseApplied, d.ok → d.Allowed := fun d h => (applied_both d h).1
 
-theorem closeApplied_works : CloseApplied.Works := fun d h => by
+theorem closeApplied_works : ∀ d : CloseApplied, d.Allowed → d.ok := fun d h => by
   obtain ⟨distinct, two, one, wa, wp, record, late, payerIs, room⟩ := h
   exact applied_works d distinct two one wa wp record late payerIs room
 
 theorem closeApplied_effect : CloseApplied.Effect := fun d h => (applied_both d h).2
 
-#print axioms closeApplied_onlyIf
-#print axioms closeApplied_works
+theorem closeApplied_whoCan : CloseApplied.WhoCan := fun d => ⟨closeApplied_onlyIf d, closeApplied_works d⟩
+
+#print axioms closeApplied_whoCan
 #print axioms closeApplied_effect
 
 end Percolator.Incentives

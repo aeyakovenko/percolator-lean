@@ -176,14 +176,15 @@ theorem checkpoint_works (d : CloseCheckpoint) (allowed : CheckpointAllowed d) :
   rw [handler, counted]
   exact run'
 
-theorem closeCheckpoint_onlyIf : CloseCheckpoint.OnlyIf := fun d h => (checkpoint_both d h).1
+theorem closeCheckpoint_onlyIf : ∀ d : CloseCheckpoint, d.ok → d.Allowed := fun d h => (checkpoint_both d h).1
 
-theorem closeCheckpoint_works : CloseCheckpoint.Works := fun d h => checkpoint_works d h
+theorem closeCheckpoint_works : ∀ d : CloseCheckpoint, d.Allowed → d.ok := fun d h => checkpoint_works d h
 
 theorem closeCheckpoint_effect : CloseCheckpoint.Effect := fun d h => (checkpoint_both d h).2
 
-#print axioms closeCheckpoint_onlyIf
-#print axioms closeCheckpoint_works
+theorem closeCheckpoint_whoCan : CloseCheckpoint.WhoCan := fun d => ⟨closeCheckpoint_onlyIf d, closeCheckpoint_works d⟩
+
+#print axioms closeCheckpoint_whoCan
 #print axioms closeCheckpoint_effect
 
 end Percolator.Incentives

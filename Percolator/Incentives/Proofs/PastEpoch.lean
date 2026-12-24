@@ -372,8 +372,8 @@ theorem submit_newPool (d : Submit) (h : d.ok) (k : Pubkey) : NewPoolRunning d.p
 theorem claim_newPool (d : Claim) (h : d.ok) (k : Pubkey) : NewPoolRunning d.pid d.c d.committed k := by
   have h_use : ∀ {x_0 : Pubkey}, NewPoolRunning d.pid d.c (Attempt.committed d) x_0 :=
     dispatch4 (P := NewPoolRunning d.pid d.c d.committed)
-      (newPool_was_acc (claim_onlyIf d h).2.2.2.2.2.2.2.1)
-      (newPool_written_nonPool h (claim_onlyIf d h).2.2.2.2.2.2.2.2.1 (claim_effect d h).2.1
+      (newPool_was_acc (claim_onlyIf d h).1.2.2.2.2.2.2.2.2.2.2.2.2.1)
+      (newPool_written_nonPool h (claim_onlyIf d h).1.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (claim_effect d h).2.1
         (by decide))
       (newPool_size_after (claim_token_sizes d h).1 (by decide))
       (newPool_size_after (claim_token_sizes d h).2 (by decide))
@@ -725,8 +725,8 @@ theorem submit_rate (d : Submit) (h : d.ok) (k : Pubkey) : RateKept d.pid d.c d.
 theorem claim_rate (d : Claim) (h : d.ok) (k : Pubkey) : RateKept d.pid d.c d.committed k := by
   have h_use : ∀ {x_0 : Pubkey}, RateKept d.pid d.c (Attempt.committed d) x_0 :=
     dispatch4 (P := RateKept d.pid d.c d.committed) (a := d.pool.key) (b := d.chk.key) (c :=
-      d.mint.key) (d := d.dest.key) (rateKept_record (claim_onlyIf d h).2.2.2.2.2.2.2.1 (by decide))
-      (rateKept_record (claim_onlyIf d h).2.2.2.2.2.2.2.2.1 (by decide))
+      d.mint.key) (d := d.dest.key) (rateKept_record (claim_onlyIf d h).1.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide))
+      (rateKept_record (claim_onlyIf d h).1.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by decide))
       (rateKept_size (claim_token_sizes_before d h).1 (by decide))
       (rateKept_size (claim_token_sizes_before d h).2 (by decide))
       (fun h1 h2 h3 h4 => rateKept_rest (claim_effect d h).2.2.2.2.2.2 (by simp [h1, h2, h3, h4]))

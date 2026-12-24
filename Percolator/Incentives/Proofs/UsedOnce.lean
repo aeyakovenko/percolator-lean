@@ -1,6 +1,6 @@
 import Percolator.Incentives.Proofs.TargetOnce
+import Percolator.Incentives.Proofs.Follows
 import Percolator.Incentives.Proofs.Applied
-import Percolator.Incentives.Proofs.Kinds
 
 /-!
 # Percolator.Incentives.Proofs.UsedOnce

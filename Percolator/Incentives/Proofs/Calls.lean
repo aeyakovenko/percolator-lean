@@ -161,13 +161,9 @@ theorem openCheckpoint_calls (d : OpenCheckpoint) (h : d.ok) : ∀ call ∈ d.ca
   exact calls
 
 theorem onlyClaimCallsToken : OnlyClaimCallsToken := by
-  refine ⟨fun d h => ?_, openPool_calls, applyRate_calls, addFirst_calls, addTarget_calls, applyWeight_calls,
-    openCheckpoint_calls, init_calls, submit_calls, closeCheckpoint_calls, closeApplied_calls, vetoRate_calls,
-    vetoWeight_calls, vetoAdd_calls⟩
-  obtain ⟨-, -, -, -, -, made, -⟩ := claim_effect d h
-  obtain ⟨mint, only, is⟩ := made
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, cap, token, -⟩ := claim_onlyIf d h
-  exact ⟨mint, only, token ▸ is, cap⟩
+  exact ⟨openPool_calls, applyRate_calls, addFirst_calls, addTarget_calls, applyWeight_calls, openCheckpoint_calls,
+    init_calls, submit_calls, closeCheckpoint_calls, closeApplied_calls, vetoRate_calls, vetoWeight_calls,
+    vetoAdd_calls⟩
 
 end Percolator.Incentives
 

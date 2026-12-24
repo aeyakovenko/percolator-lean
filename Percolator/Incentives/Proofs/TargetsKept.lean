@@ -136,7 +136,8 @@ theorem submit_lives (d : Submit) (h : d.ok) (k : Pubkey) : Lives Q d.pid d.c d.
   exact lives_rest only (by simp [pool, chk])
 
 theorem claim_lives (d : Claim) (h : d.ok) (k : Pubkey) : Lives Q d.pid d.c d.committed k := by
-  obtain ⟨-, -, -, -, -, -, -, poolRecord, chkRecord, -⟩ := claim_onlyIf d h
+  obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, poolRecord, chkRecord, -, -, -, -, -, -, -, -⟩,
+      -, -, -, -, -⟩ := claim_onlyIf d h
   obtain ⟨-, -, minted, poolEq, poolData, -, only⟩ := claim_effect d h
   by_cases pool : k = d.pool.key
   · subst pool

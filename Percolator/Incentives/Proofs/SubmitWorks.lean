@@ -94,11 +94,11 @@ theorem submit_row : ((2 : UInt8), CheckedDispatch.exactly 6 (Handler.entry subm
   rw [← submitEntry_eq]
   simp [rows]
 
-theorem submit_onlyIf : Submit.OnlyIf := fun d h =>
+theorem submit_onlyIf : ∀ d : Submit, d.ok → d.Allowed := fun d h =>
   (submit_meets_iff d).mp (d.met submit (rows := rows) rfl
     submit_row (submit_safe _) (submit_bounded _) h)
 
-theorem submit_works : Submit.Works := fun d allowed => by
+theorem submit_works : ∀ d : Submit, d.Allowed → d.ok := fun d allowed => by
   have size : d.ix.size = 2 := allowed.2.2.1
   refine d.meets submit (rows := rows) rfl
     submit_row (submit_safe _) (submit_bounded _) (fun _ _ _ => rfl)
@@ -106,7 +106,7 @@ theorem submit_works : Submit.Works := fun d allowed => by
   rw [size]
   decide
 
-theorem submit_scores_stays : Submit.Scores ∧ Submit.PoolStays := by
+theorem submit_scores_stays : Submit.Scores ∧ ∀ d : Submit, d.ok → byteArrayReadU32 d.pool.new.data 0 = POOL := by
   refine forall_and.mp fun d => forall_and.mp fun h => ?_
   have allowed := submit_onlyIf d h
   obtain ⟨_, _, _, _, _, _, ⟨_, poolRec, _, _⟩, ⟨chkRec, kc, kt, kr, _, same, _⟩, len, _, fits, soon, total⟩ :=
@@ -205,10 +205,11 @@ theorem submit_scores_stays : Submit.Scores ∧ Submit.PoolStays := by
     | 1 => exact (keyOf 1).symm ▸ List.Mem.tail _ (List.Mem.head _)
 
 theorem submit_scores : Submit.Scores := submit_scores_stays.1
-theorem submit_poolStays : Submit.PoolStays := submit_scores_stays.2
+theorem submit_poolStays : ∀ d : Submit, d.ok → byteArrayReadU32 d.pool.new.data 0 = POOL := submit_scores_stays.2
 
-#print axioms submit_onlyIf
-#print axioms submit_works
+theorem submit_whoCan : Submit.WhoCan := fun d => ⟨submit_onlyIf d, submit_works d⟩
+
+#print axioms submit_whoCan
 #print axioms submit_scores
 
 end Percolator.Incentives

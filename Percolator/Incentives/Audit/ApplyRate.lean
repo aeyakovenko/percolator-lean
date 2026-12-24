@@ -15,31 +15,22 @@ open LeanSVM LeanSVM.Verify
 svm_call ApplyRate accounts RateApplyAcc entry entry opcode 4 records cfg : IncentiveConfig, prop : GovProposal,
   applied : AppliedProposal
 
-/-- A passed proposal of this distributor's governance, not expired. -/
-def ApplyRate.Passed (d : ApplyRate) : Prop :=
-  let c := d.cfg.before
-  let p := d.prop.before
-  d.prop.old.owner = c.govProgram ∧ d.prop.old.data.size = GovProposal.size.toNat ∧ d.prop.old.lamports ≠ 0 ∧
-  p.magic = PROPOSAL ∧ p.realm = c.govRealm ∧ p.passed = PASSED ∧ d.c.slot.toNat < applyDeadline c p
-
+/-- A proposal never replaces one with a higher number (the last line of `Allowed`): the voters' later word stands.
+The number stays when the value takes force. A veto sets it to 0 again, so an older passed proposal can be applied after
+the veto of a newer one. An equal number that is not 0 is the same proposal, which the mark stops; 0 stands both for
+nothing pending and for the realm's first proposal. A later passed proposal replaces one that is still pending, which
+then never takes force. -/
 def ApplyRate.Allowed (d : ApplyRate) : Prop :=
   let c := d.cfg.before
   let p := d.prop.before
   d.Distinct ∧ d.metas.length = 5 ∧ d.ix.size = 1 ∧ d.sys.key = systemProgId ∧ d.cfg.writable ∧ d.applied.writable ∧
-  d.payer.signed ∧ d.payer.writable ∧ IsRecord d.cfg.old d.pid IncentiveConfig.size CONFIG ∧ d.Passed ∧
+  d.payer.signed ∧ d.payer.writable ∧ IsRecord d.cfg.old d.pid IncentiveConfig.size CONFIG ∧
+  Passed d.cfg d.prop d.c.slot ∧
   AtCanonical (u32ToLeBytes seedMarker ++ pubkeyToBytes d.cfg.key ++ pubkeyToBytes d.prop.key) d.pid d.applied.key ∧
   Unused d.applied ∧
   1 ≤ c.activationDelayEpochs.toNat ∧ 0 < c.epochLenSlots.toNat ∧ c.genesisSlot.toNat ≤ d.c.slot.toNat ∧
   applyDeadline c p < 2 ^ 64 ∧ epochAt c d.c.slot + c.activationDelayEpochs.toNat < 2 ^ 64 ∧
   p.actionKind = SET_RATE ∧ p.newValue.toNat ≤ FULL ∧ c.pendingMintPropId ≤ p.proposalId
-
-/-- A proposal never replaces one with a higher number: the voters' later word stands. The number stays when the value
-takes force. A veto sets it to 0 again, so an older passed proposal can be applied after the veto of a newer one.
-
-An equal number that is not 0 is the same proposal, which the mark stops. 0 stands both for nothing pending and for the
-realm's first proposal. -/
-def ApplyRate.NeverOlder : Prop := ∀ d : ApplyRate, d.ok →
-  d.cfg.before.pendingMintPropId ≤ d.cfg.after.pendingMintPropId
 
 def ApplyRate.OnlyIf : Prop := ∀ d : ApplyRate, d.ok → d.Allowed
 /-- That the payer can pay the rent is asked here only: a success shows that they paid. -/
@@ -70,15 +61,5 @@ def ApplyRate.Rate : Prop := ∀ d : ApplyRate, d.ok →
                 pendingMintPropId := d.prop.before.proposalId } ∧
   d.cfg.OnlyDataChanges ∧ Paid d.payer (missing d.c.rent d.applied AppliedProposal.size) ∧
   d.OnlyChanges [d.cfg.key, d.applied.key, d.payer.key]
-
-/-- A later passed proposal replaces a rate that is still pending; the replaced one never takes force. -/
-def ApplyRate.Replaces : Prop := ∀ d : ApplyRate, d.ok →
-  epochAt d.cfg.before d.c.slot < d.cfg.before.pendingMintActivateEpoch.toNat →
-  d.cfg.after.activeMintBps = d.cfg.before.activeMintBps ∧
-  d.cfg.after.pendingMintPropId = d.prop.before.proposalId
-
-/-- The config stays a config. -/
-def ApplyRate.KeepsMarkers : Prop := ∀ d : ApplyRate, d.ok →
-  byteArrayReadU32 d.cfg.new.data 0 = CONFIG
 
 end Percolator.Incentives

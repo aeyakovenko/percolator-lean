@@ -365,8 +365,8 @@ theorem submit_epoch (d : Submit) (h : d.ok) (one : OnePool d.pid d.committed) (
 
 theorem claim_epoch (d : Claim) (h : d.ok) (one : OnePool d.pid d.committed) (inv : EpochInv d.pid d.c) :
     EpochInv d.pid d.committed := by
-  obtain ⟨-, -, -, -, -, -, -, poolRecord, chkRecord, -, -, -, -, -, -, -, -, -, -, -, -, -, within, -⟩ :=
-    claim_onlyIf d h
+  obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, poolRecord, chkRecord, -, -, -, -, -, -, -, -⟩,
+      -, -, -, -, within⟩ := claim_onlyIf d h
   obtain ⟨-, chkData, minted, poolEq, poolData, -, only⟩ := claim_effect d h
   have written := rec_written h poolRecord poolData (claim_poolStays d h)
   have now : poolAt d.committed d.pool.key = d.pool.after := by

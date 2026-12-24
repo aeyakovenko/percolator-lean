@@ -22,13 +22,10 @@ namespace Percolator.Incentives
 
 open LeanSVM LeanSVM.Verify
 
-/-- Of the fourteen instructions only the claim calls the token program: one call, a mint of the payout that stays
-within the pool's cap. The six that create a record call only the System program. The other seven call nobody. -/
+/-- Of the fourteen instructions only the claim calls the token program: it makes one call, a mint of the payout
+(`Claim.Effect`), which stays within the pool's cap (`Claim.Allowed`). Of the others, six create a record and call only
+the System program, and seven call nobody. -/
 def OnlyClaimCallsToken : Prop :=
-  (∀ d : Claim, d.ok → ∃ mint, d.calls = [mint] ∧
-    mint.Is splTokenProgId [(d.mint.key, true, false), (d.dest.key, true, false), (d.auth.key, false, true)]
-      (7 :: u64ToLeBytes (UInt64.ofNat d.payout)) ∧
-    d.pool.before.totalMinted.toNat + d.payout ≤ d.pool.before.epochMintCap.toNat) ∧
   (∀ d : OpenPool, d.ok → ∀ call ∈ d.calls, call.programIs systemProgId) ∧
   (∀ d : ApplyRate, d.ok → ∀ call ∈ d.calls, call.programIs systemProgId) ∧
   (∀ d : AddFirst, d.ok → ∀ call ∈ d.calls, call.programIs systemProgId) ∧

@@ -247,7 +247,7 @@ theorem init_both (d : Init) (h : d.ok) : d.Allowed ∧
     obtain ⟨_, rfl⟩ := List.mem_ofFn.mp member
     exact List.Mem.head _
 
-theorem init_onlyIf : Init.OnlyIf := fun d h => (init_both d h).1
+theorem init_onlyIf : ∀ d : Init, d.ok → d.Allowed := fun d h => (init_both d h).1
 
 theorem init_effect : Init.Effect := fun d h => by
   obtain ⟨_, only, mark, after, changes⟩ := init_both d h
@@ -256,7 +256,7 @@ theorem init_effect : Init.Effect := fun d h => by
   exact ⟨only, mark, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     changes⟩
 
-theorem init_works : Init.Works := fun d allowed => by
+theorem init_works : ∀ d : Init, d.Allowed → d.ok := fun d allowed => by
   obtain ⟨distinct, count, size, cfgS, cfgW, cfgRec, ⟨owner, mintSize, initialized, freeze, some_, authority⟩,
     address, pos, under, long, delay, one, most⟩ := allowed
   have len : UInt64.ofNat d.ix.size = 113 := by rw [size]; rfl
@@ -267,8 +267,9 @@ theorem init_works : Init.Works := fun d allowed => by
       (init_computed_iff d).mpr ⟨pos, under, long, delay, one, most⟩⟩
     ⟨trivial, trivial, trivial, trivial⟩ ((init_accepted_iff d.inputs).mpr address)
 
-#print axioms init_onlyIf
-#print axioms init_works
+theorem init_whoCan : Init.WhoCan := fun d => ⟨init_onlyIf d, init_works d⟩
+
+#print axioms init_whoCan
 #print axioms init_effect
 
 end Percolator.Incentives

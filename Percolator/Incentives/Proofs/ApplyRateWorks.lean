@@ -167,20 +167,6 @@ theorem applyRate_rate : ApplyRate.Rate := fun d h => by
   change (UInt64.ofNat (epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat)).toNat = _
   rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt next]
 
-theorem applyRate_neverOlder : ApplyRate.NeverOlder := fun d h => by
-  obtain ⟨allowed, _, _, _, _, after, _⟩ := applyRate_both d h
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, newer⟩ := allowed
-  rw [after]
-  exact newer
-
-theorem applyRate_replaces : ApplyRate.Replaces := fun d h pending => by
-  obtain ⟨_, _, _, _, _, after, _⟩ := applyRate_both d h
-  rw [after]
-  refine ⟨?_, rfl⟩
-  change inForce _ _ _ _ = _
-  unfold inForce
-  rw [ite_eq_right (fun both => Nat.lt_irrefl _ (Nat.lt_of_lt_of_le pending both.2))]
-
 theorem applyRate_works : ApplyRate.Works := fun d plain plainPayer usual pays allowed => by
   obtain ⟨distinct, five, size, sys, cfgW, appliedW, payerS, payerW, cfgRec,
     ⟨owner, propSize, live, magic, realm, passed, soon⟩, address, unused, delay, span, start, fits, next, kind, part,
@@ -223,13 +209,12 @@ theorem applyRate_works : ApplyRate.Works := fun d plain plainPayer usual pays a
       exact ⟨need.1.1, need.1.2, plainPayer, Nat.sub_le_iff_le_add'.mp need.2⟩
     rent := usual }
 
-#print axioms applyRate_neverOlder
 #print axioms applyRate_onlyIf
 #print axioms applyRate_works
 #print axioms applyRate_marks
 #print axioms applyRate_rate
-#print axioms applyRate_replaces
 
-theorem applyRate_keeps : ApplyRate.KeepsMarkers := fun d h => (applyRate_full d h).2
+theorem applyRate_keeps : ∀ d : ApplyRate, d.ok → byteArrayReadU32 d.cfg.new.data 0 = CONFIG :=
+  fun d h => (applyRate_full d h).2
 
 end Percolator.Incentives

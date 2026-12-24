@@ -22,8 +22,7 @@ def CloseApplied.Allowed (d : CloseApplied) : Prop :=
   m.closeSlot.toNat ≤ d.c.slot.toNat ∧ d.payer.key = m.payer ∧
   d.payer.old.lamports.toNat + d.applied.old.lamports.toNat < 2 ^ 64
 
-def CloseApplied.OnlyIf : Prop := ∀ d : CloseApplied, d.ok → d.Allowed
-def CloseApplied.Works : Prop := ∀ d : CloseApplied, d.Allowed → d.ok
+def CloseApplied.WhoCan : Prop := ∀ d : CloseApplied, d.ok ↔ d.Allowed
 
 def CloseApplied.Effect : Prop := ∀ d : CloseApplied, d.ok →
   d.applied.Closed ∧ d.payer.new.lamports.toNat = d.payer.old.lamports.toNat + d.applied.old.lamports.toNat ∧

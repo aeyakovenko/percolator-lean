@@ -116,24 +116,26 @@ theorem add_effect (d : VetoAdd) (h : d.ok) : AddEffect d := (add_full d h).1
 #print axioms add_works
 #print axioms add_effect
 
-theorem vetoAdd_onlyIf : VetoAdd.OnlyIf := fun d h => by
+theorem vetoAdd_onlyIf : ∀ d : VetoAdd, d.ok → d.Allowed := fun d h => by
   obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, ak, a17, a18, a19, a20, a21, a22,
     a23, a24⟩ := add_onlyIf d h
   exact ⟨a1, a2, a3, ⟨a4, a7, a9, a10, a11, a12, a13, a14, a15, a20, a21⟩, ⟨a5, a8, a16, a22, a17, a23⟩, ak, a18, a24.1,
     a19, a6, a24.2⟩
 
-theorem vetoAdd_works : VetoAdd.Works := fun d h => by
-  obtain ⟨a1, a2, a3, ⟨a4, a7, a9, a10, a11, a12, a13, a14, a15, a20, a21⟩, ⟨a5, a8, a16, a22, a17, a23⟩, ak, a18, count,
+theorem vetoAdd_works : ∀ d : VetoAdd, d.Allowed → d.ok := fun d h => by
+  obtain ⟨a1, a2, a3, ⟨a4, a7, a9, a10, a11, a12, a13, a14, a15, a20, a21⟩, ⟨a5, a8, a16, a22, a17, a23⟩, ak, a18,
+      count,
     a19, a6, room⟩ := h
   exact add_works d ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, ak, a17, a18, a19, a20,
     a21, a22, a23, count, room⟩
 
 theorem vetoAdd_effect : VetoAdd.Effect := fun d h => add_effect d h
 
-#print axioms vetoAdd_onlyIf
-#print axioms vetoAdd_works
+theorem vetoAdd_whoCan : VetoAdd.WhoCan := fun d => ⟨vetoAdd_onlyIf d, vetoAdd_works d⟩
+
+#print axioms vetoAdd_whoCan
 #print axioms vetoAdd_effect
 
-theorem vetoAdd_keeps : VetoAdd.KeepsMarkers := fun d h => (add_full d h).2
+theorem vetoAdd_keeps : ∀ d : VetoAdd, d.ok → byteArrayReadU32 d.cfg.new.data 0 = CONFIG := fun d h => (add_full d h).2
 
 end Percolator.Incentives

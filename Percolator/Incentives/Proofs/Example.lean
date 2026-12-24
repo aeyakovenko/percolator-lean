@@ -943,20 +943,20 @@ theorem theClaim (c : Chain) (slot : c.slot = 200) (w : World c 70000000) (cf : 
     unfold Claim.payout
     rw [chkBefore, poolBefore, k.score, p.cap, p.total]
   have allowed : d.Allowed := by
-    refine ⟨by change [cfgKey, poolKey, chkKey, user, mintKey, destKey, authKey, splTokenProgId].Nodup; decide, rfl,
-      by change (bytes [3]).size = 1; decide +kernel, by change user ∈ [user]; decide, by rfl, by rfl,
-      cf.is, p.is, k.is, p.cfg, k.cfg, p.target.trans k.target.symm, k.owner, authAt,
-      ?_, ?_, ?_, k.claimed, ?_, ?_, ?_, ?_, ?_, rfl, by rfl, by rfl, ?_⟩
-    · rw [cfgBefore, poolBefore, p.epoch, show (0 : UInt64).toNat = 0 from rfl, open_]; decide
-    · rw [cfgBefore, poolBefore, p.epoch, show (0 : UInt64).toNat = 0 from rfl, open_, now]; decide
+    refine ⟨⟨by change [cfgKey, poolKey, chkKey, user, mintKey, destKey, authKey, splTokenProgId].Nodup; decide, rfl,
+      by change (bytes [3]).size = 1; decide +kernel, by change user ∈ [user]; decide, by rfl, by rfl, by rfl, by rfl,
+      rfl, ?_, authAt, cf.is, p.is, k.is, p.cfg, k.cfg, p.target.trans k.target.symm, k.owner, ?_, k.claimed, ?_, ?_⟩,
+      ?_, ?_, ?_, ?_, ?_⟩
+    · rw [cfgBefore]
+      exact cf.mint.symm
     · rw [chkBefore, poolBefore, k.last, p.epoch]
     · rw [chkBefore, k.score]; decide
+    · rw [cfgBefore, poolBefore, p.epoch, show (0 : UInt64).toNat = 0 from rfl, open_, now]; decide
+    · rw [cfgBefore, poolBefore, p.epoch, show (0 : UInt64).toNat = 0 from rfl, open_]; decide
     · rw [poolBefore, p.total]; decide
     · rw [poolBefore, p.cap]; decide
     · rw [poolBefore, cfgBefore, cf.term, UInt64.le_iff_toNat_le, p.cap]; decide
     · rw [payout, poolBefore, p.minted, p.cap]; decide
-    · rw [cfgBefore]
-      exact cf.mint.symm
   have ready : d.TokensReady := by
     unfold Claim.TokensReady
     rw [oldMint, oldDest, payout]
@@ -980,8 +980,10 @@ theorem claimDue : ∃ (dep : Deployment) (s : Submit) (d : Claim), Later dep s 
   obtain ⟨c1, _, _, _, _, e1, s1, w1, built, free⟩ := afterInit
   obtain ⟨c2, _, _, _, _, e2, s2, w2, cf2, t2, chk2, pool2, -⟩ :=
     afterAdd c1 s1 w1 built (free _ (by decide))
-  obtain ⟨c3, _, _, _, _, e3, s3, w3, cf3, t3, k3, counted, pool3⟩ := afterChk c2 s2 w2 cf2 t2 (chk2.trans (free _ (by decide)))
-  obtain ⟨c4, _, _, _, _, e4, s4, w4, cf4, t4, chk4, p4⟩ := afterPool c3 s3 w3 cf3 t3 (pool3.trans (pool2.trans (free _ (by decide))))
+  obtain ⟨c3, _, _, _, _, e3, s3, w3, cf3, t3, k3, counted, pool3⟩ :=
+    afterChk c2 s2 w2 cf2 t2 (chk2.trans (free _ (by decide)))
+  obtain ⟨c4, _, _, _, _, e4, s4, w4, cf4, t4, chk4, p4⟩ :=
+    afterPool c3 s3 w3 cf3 t3 (pool3.trans (pool2.trans (free _ (by decide))))
   obtain ⟨s, sc, sp, sok, added, spool, schk, -, -, -, -, e5, s5, w5, cf5, k5, p5⟩ :=
     afterSubmit { c4 with slot := 60 } rfl ⟨w4.rent, w4.money, w4.rest⟩ cf4 t4 (chk4 ▸ k3) (chk4 ▸ counted) p4
   obtain ⟨d, dc, dp, allowed, ok, ready, mintLive, destLive, pays, dpool, dchk, mintPlain,

@@ -27,8 +27,7 @@ def CloseCheckpoint.Allowed (d : CloseCheckpoint) : Prop :=
   (k.hasClaimed = 1 ∨ k.epochScore = 0 ∨ byteArrayRead d.ix 1 = 1) ∧
   d.owner.old.lamports.toNat + d.chk.old.lamports.toNat < 2 ^ 64
 
-def CloseCheckpoint.OnlyIf : Prop := ∀ d : CloseCheckpoint, d.ok → d.Allowed
-def CloseCheckpoint.Works : Prop := ∀ d : CloseCheckpoint, d.Allowed → d.ok
+def CloseCheckpoint.WhoCan : Prop := ∀ d : CloseCheckpoint, d.ok ↔ d.Allowed
 
 def CloseCheckpoint.Effect : Prop := ∀ d : CloseCheckpoint, d.ok →
   d.chk.Closed ∧ d.owner.new.lamports.toNat = d.owner.old.lamports.toNat + d.chk.old.lamports.toNat ∧

@@ -1,11 +1,11 @@
-import Percolator.Incentives.Audit.HistoryShares
+import Percolator.Incentives.Audit.History
 import Percolator.Incentives.Proofs.Ran
 import Percolator.Incentives.Proofs.Twice
 
 /-!
 # Percolator.Incentives.Proofs.HistoryShares
 
-The sentences of `Audit.HistoryShares`: a claim succeeds only when the submissions to its pool are over.
+The sentences of `Audit.History`: a claim succeeds only when the submissions to its pool are over.
 -/
 set_option autoImplicit false
 
@@ -17,7 +17,8 @@ open LeanSVM LeanSVM.Verify
 theorem submit_refused {dep : Deployment} (a : Claim) (b : Submit) {history : List TxEntry}
     (reached : Reached entry dep a.c) (mine : a.pid = dep.progId) (ok₁ : a.ok) (ok₂ : b.ok)
     (path : HistoryPath (EntryStep dep) a.c history b.c) (pool : a.pool.key = b.pool.key) : False := by
-  obtain ⟨-, -, -, -, -, -, config₁, poolRecord₁, -, poolCfg₁, -, -, -, -, -, open₁, -⟩ := claim_onlyIf a ok₁
+  obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, config₁, poolRecord₁, -, poolCfg₁, -, -, -, -, -, -, open₁⟩,
+      -, -, -, -, -⟩ := claim_onlyIf a ok₁
   obtain ⟨-, -, -, -, -, -, matching₂, -, -, -, -, early, -⟩ := submit_onlyIf b ok₂
   have kept := (scheduleFixed dep a.c b.c _ a.cfg.key reached path (mine ▸ config₁)).2
   obtain ⟨-, cfg, -, epoch, -⟩ := poolsKept dep a.c b.c _ a.pool.key reached path (mine ▸ poolRecord₁)
@@ -79,7 +80,8 @@ theorem sameShares : SameShares := by
   obtain ⟨mine₁, step₁⟩ := stepped₁
   let a : Claim := withCallees d₁ cpi linked returns policy unlinked
   have whole : HistoryPath (EntryStep dep) d₁.c (_ :: between) d₂.c := .entry step₁ path
-  obtain ⟨-, -, -, -, -, -, -, record₁, -⟩ := claim_onlyIf a ok₁
+  obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, record₁, -, -, -, -, -, -, -, -, -⟩,
+      -, -, -, -, -⟩ := claim_onlyIf a ok₁
   obtain ⟨-, -, -, poolEq, poolData, -⟩ := claim_effect a ok₁
   have here : PoolIn d₁.c dep.progId d₁.pool.key := mine₁ ▸ record₁
   obtain ⟨-, -, -, -, cap, -⟩ := poolsKept dep d₁.c d₂.c _ d₁.pool.key reached whole here
@@ -105,7 +107,8 @@ theorem sameShares : SameShares := by
       obtain ⟨-, -, -, -, -, -, -, ready, -⟩ := submit_onlyIf d ok
       exact notChk (chk ▸ program ▸ rec_before ready.1)
     | claim d ok program others =>
-      obtain ⟨-, -, -, -, -, -, -, poolRecord, chkRecord, -⟩ := claim_onlyIf d ok
+      obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, poolRecord, chkRecord, -, -, -, -, -, -, -, -⟩,
+      -, -, -, -, -⟩ := claim_onlyIf d ok
       by_cases at_ : d₁.pool.key = d.pool.key
       · obtain ⟨-, -, -, eq, data, -⟩ := claim_effect d ok
         have now := now_data ok data

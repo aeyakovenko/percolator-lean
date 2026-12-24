@@ -30,20 +30,26 @@ def Claim.TokensReady (d : Claim) : Prop :=
   byteArrayReadPubkey t.data 0 = d.mint.key ∧
   m.splSupply.toNat + d.payout < 2 ^ 64 ∧ t.splAmount.toNat + d.payout < 2 ^ 64
 
-def Claim.Allowed (d : Claim) : Prop :=
+/-- What the owner of points can check: the accounts and the records of the request, that the epoch's claims are open,
+and that there are points. Of the amounts in the pool nothing is asked. -/
+def Claim.Requested (d : Claim) : Prop :=
   let c := d.cfg.before
   let p := d.pool.before
   let k := d.chk.before
   d.Distinct ∧ d.metas.length = 8 ∧ d.ix.size = 1 ∧ d.owner.signed ∧ d.pool.writable ∧ d.chk.writable ∧
+  d.mint.writable ∧ d.dest.writable ∧ d.token.key = splTokenProgId ∧ d.mint.key = c.mint ∧
+  AtCanonical (u32ToLeBytes seedMint ++ pubkeyToBytes d.cfg.key) d.pid d.auth.key ∧
   IsRecord d.cfg.old d.pid IncentiveConfig.size CONFIG ∧ IsRecord d.pool.old d.pid EpochPool.size POOL ∧
   IsRecord d.chk.old d.pid ReceiptCheckpoint.size CHECKPOINT ∧
-  p.cfg = d.cfg.key ∧ k.cfg = d.cfg.key ∧ p.target = k.target ∧ k.owner = d.owner.key ∧
-  AtCanonical (u32ToLeBytes seedMint ++ pubkeyToBytes d.cfg.key) d.pid d.auth.key ∧
-  claimOpen c p.epoch.toNat < 2 ^ 64 ∧ claimOpen c p.epoch.toNat ≤ d.c.slot.toNat ∧
-  k.lastEpoch = p.epoch ∧ k.hasClaimed = 0 ∧ 0 < k.epochScore.toNat ∧ 0 < p.totalScore.toNat ∧
-  0 < p.epochMintCap.toNat ∧ p.epochMintCap ≤ c.terminalEpochMint ∧
-  p.totalMinted.toNat + d.payout ≤ p.epochMintCap.toNat ∧
-  d.token.key = splTokenProgId ∧ d.mint.writable ∧ d.dest.writable ∧ d.mint.key = c.mint
+  p.cfg = d.cfg.key ∧ k.cfg = d.cfg.key ∧ p.target = k.target ∧ k.owner = d.owner.key ∧ k.lastEpoch = p.epoch ∧
+  k.hasClaimed = 0 ∧ 0 < k.epochScore.toNat ∧ claimOpen c p.epoch.toNat ≤ d.c.slot.toNat
+
+/-- The request, and what the pool has to be able to do: it can pay. -/
+def Claim.Allowed (d : Claim) : Prop :=
+  let c := d.cfg.before
+  let p := d.pool.before
+  d.Requested ∧ claimOpen c p.epoch.toNat < 2 ^ 64 ∧ 0 < p.totalScore.toNat ∧ 0 < p.epochMintCap.toNat ∧
+  p.epochMintCap ≤ c.terminalEpochMint ∧ p.totalMinted.toNat + d.payout ≤ p.epochMintCap.toNat
 
 def Claim.OnlyIf : Prop := ∀ d : Claim, d.ok → d.Allowed
 /-- Needs the token program to accept the mint and the destination. The two accounts are
@@ -70,8 +76,5 @@ def Claim.Effect : Prop := ∀ d : Claim, d.ok →
 every real mint and token account, which the model does not know. -/
 def Claim.Tokens : Prop := ∀ d : Claim, d.mint.old.lamports ≠ 0 → d.dest.old.lamports ≠ 0 → d.ok →
   Minted d.c d.after d.mint.key d.dest.key d.auth.key (UInt64.ofNat d.payout)
-
-/-- The pool stays a pool. -/
-def Claim.PoolStays : Prop := ∀ d : Claim, d.ok → byteArrayReadU32 d.pool.new.data 0 = POOL
 
 end Percolator.Incentives

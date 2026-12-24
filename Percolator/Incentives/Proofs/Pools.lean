@@ -139,7 +139,8 @@ theorem submit_stays (d : Submit) (h : d.ok) (k : Pubkey) : Stays d.pid d.c d.co
   exact stays_rest only (by simp [pool, chk])
 
 theorem claim_stays (d : Claim) (h : d.ok) (k : Pubkey) : Stays d.pid d.c d.committed k := by
-  obtain ⟨-, -, -, -, -, -, -, -, chkRecord, -⟩ := claim_onlyIf d h
+  obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, -, chkRecord, -, -, -, -, -, -, -, -⟩,
+      -, -, -, -, -⟩ := claim_onlyIf d h
   obtain ⟨-, -, minted, poolEq, poolData, -, only⟩ := claim_effect d h
   by_cases pool : k = d.pool.key
   · subst pool

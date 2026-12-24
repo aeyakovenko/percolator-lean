@@ -19,6 +19,8 @@ svm_call VetoAdd accounts VetoAddAcc entry entry opcode 11 records cfg : Incenti
 
 /-! ### Ops 8, 10, 11: a vetoed proposal cancels what is still pending
 
+Each kind of proposal that can be passed (rate, weight, new target) has one op that applies it and one that vetoes it.
+
 One op per kind of change. Matched by proposal id. That is enough because Governance uses an id once in a realm and
 never changes a proposal's kind (`OneProposalPerNumber`), and a passed one keeps its realm and id
 (`WhatPassedStays`). Of another governance program nothing of this is promised. -/
@@ -46,8 +48,7 @@ def VetoRate.Allowed (d : VetoRate) : Prop :=
   epochAt d.cfg.before d.c.slot < d.cfg.before.pendingMintActivateEpoch.toNat ∧
   d.cfg.before.pendingMintPropId = d.prop.before.proposalId
 
-def VetoRate.OnlyIf : Prop := ∀ d : VetoRate, d.ok → d.Allowed
-def VetoRate.Works : Prop := ∀ d : VetoRate, d.Allowed → d.ok
+def VetoRate.WhoCan : Prop := ∀ d : VetoRate, d.ok ↔ d.Allowed
 
 def VetoRate.Effect : Prop := ∀ d : VetoRate, d.ok →
   d.cfg.after = { d.cfg.before with pendingMintBps := 0, pendingMintActivateEpoch := 0, pendingMintPropId := 0 } ∧
@@ -57,8 +58,7 @@ def VetoWeight.Allowed (d : VetoWeight) : Prop :=
   d.Distinct ∧ d.metas.length = 3 ∧ d.ix.size = 1 ∧ Vetoed d.cfg d.prop d.pid d.c.slot SET_WEIGHT ∧
   StillPending d.cfg d.prop d.target d.pid d.c.slot ∧ d.target.key = d.prop.before.targetKey
 
-def VetoWeight.OnlyIf : Prop := ∀ d : VetoWeight, d.ok → d.Allowed
-def VetoWeight.Works : Prop := ∀ d : VetoWeight, d.Allowed → d.ok
+def VetoWeight.WhoCan : Prop := ∀ d : VetoWeight, d.ok ↔ d.Allowed
 
 def VetoWeight.Effect : Prop := ∀ d : VetoWeight, d.ok →
   let c := d.cfg.before
@@ -70,8 +70,8 @@ def VetoWeight.Effect : Prop := ∀ d : VetoWeight, d.ok →
   d.cfg.OnlyDataChanges ∧ d.target.OnlyDataChanges ∧ d.OnlyChanges [d.cfg.key, d.target.key]
 
 /-- The record of an added target is named by its fields: the config, the key the proposal names, the number of the
-proposal that added it, and that it has never had a weight in force. If a later passed proposal has already changed the target's weight, the target stays,
-with that later weight; that proposal has its own veto. -/
+proposal that added it, and that it has never had a weight in force. If a later passed proposal has already changed the
+target's weight, the target stays, with that later weight; that proposal has its own veto. -/
 def VetoAdd.Allowed (d : VetoAdd) : Prop :=
   let t := d.target.before
   d.Distinct ∧ d.metas.length = 4 ∧ d.ix.size = 1 ∧ Vetoed d.cfg d.prop d.pid d.c.slot ADD_TARGET ∧
@@ -79,8 +79,7 @@ def VetoAdd.Allowed (d : VetoAdd) : Prop :=
   t.activeWeight = 0 ∧ 0 < d.cfg.before.targetCount.toNat ∧ d.payer.key = t.payer ∧ d.payer.writable ∧
   d.payer.old.lamports.toNat + d.target.old.lamports.toNat < 2 ^ 64
 
-def VetoAdd.OnlyIf : Prop := ∀ d : VetoAdd, d.ok → d.Allowed
-def VetoAdd.Works : Prop := ∀ d : VetoAdd, d.Allowed → d.ok
+def VetoAdd.WhoCan : Prop := ∀ d : VetoAdd, d.ok ↔ d.Allowed
 
 def VetoAdd.Effect : Prop := ∀ d : VetoAdd, d.ok →
   let c := d.cfg.before
@@ -92,17 +91,5 @@ def VetoAdd.Effect : Prop := ∀ d : VetoAdd, d.ok →
   d.cfg.after.weightReserve.toNat + held = c.weightReserve.toNat ∧
   d.cfg.after = { c with targetCount := d.cfg.after.targetCount, weightReserve := d.cfg.after.weightReserve } ∧
   d.cfg.OnlyDataChanges ∧ d.OnlyChanges [d.cfg.key, d.target.key, d.payer.key]
-
-/-- The config stays a config. -/
-def VetoRate.KeepsMarkers : Prop := ∀ d : VetoRate, d.ok →
-  byteArrayReadU32 d.cfg.new.data 0 = CONFIG
-
-/-- The config stays a config and the target a target. -/
-def VetoWeight.KeepsMarkers : Prop := ∀ d : VetoWeight, d.ok →
-  byteArrayReadU32 d.cfg.new.data 0 = CONFIG ∧ byteArrayReadU32 d.target.new.data 0 = TARGET
-
-/-- The config stays a config. -/
-def VetoAdd.KeepsMarkers : Prop := ∀ d : VetoAdd, d.ok →
-  byteArrayReadU32 d.cfg.new.data 0 = CONFIG
 
 end Percolator.Incentives

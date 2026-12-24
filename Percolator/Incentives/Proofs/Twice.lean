@@ -138,7 +138,8 @@ theorem counted_step {dep : Deployment} {cfg receipt k : Pubkey} {e to : Nat} (c
       · exact seen
   | claim d ok program key =>
     subst key
-    obtain ⟨-, -, -, -, -, -, -, -, record, -⟩ := claim_onlyIf d ok
+    obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, -, record, -, -, -, -, -, -, -, -⟩,
+      -, -, -, -, -⟩ := claim_onlyIf d ok
     obtain ⟨after, data, -⟩ := claim_effect d ok
     have written := rec_written ok record data (claim_chkMark d ok)
     have now : chkAt d.committed d.chk.key = d.chk.after := by
@@ -321,8 +322,10 @@ private theorem noClaimTwice_ok : NoClaimTwiceOk := by
   obtain ⟨program₂, -⟩ := two
   have allowed₁ := claim_onlyIf d₁ ok₁
   have allowed₂ := claim_onlyIf d₂ ok₂
-  obtain ⟨-, -, -, -, -, -, cfgRecord, -, record₁, -, chkCfg₁, -, -, -, -, opened, last₁, -⟩ := allowed₁
-  obtain ⟨-, -, -, -, -, -, -, -, record₂, -, chkCfg₂, -, -, -, -, -, -, fresh, score, -⟩ := allowed₂
+  obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, cfgRecord, -, record₁, -, chkCfg₁, -, -, last₁, -, -, opened⟩,
+      -, -, -, -, -⟩ := allowed₁
+  obtain ⟨⟨-, -, -, -, -, -, -, -, -, -, -, -, -, record₂, -, chkCfg₂, -, -, -, fresh, score, -⟩,
+      -, -, -, -, -⟩ := allowed₂
   have active₁ : IsRecord (d₁.c.acctOrEmpty d₁.cfg.key) dep.progId IncentiveConfig.size CONFIG :=
     program₁ ▸ cfgRecord
   have one₁ : HistoryPath (EntryStep dep) d₁.c [.ours d₁.metas d₁.sg d₁.ix d₁.calls] d₁.committed :=
