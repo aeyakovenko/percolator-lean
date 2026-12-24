@@ -5,6 +5,7 @@ import Percolator.Verify.PromiseDelayedExitFwdKit
 import Percolator.Insurance.Proofs.CancelRun
 import Percolator.Insurance.Proofs.CloseRun
 import Percolator.Insurance.Proofs.RequestRun
+import Percolator.Insurance.Proofs.OneWrite
 
 /-! Insurance and buffer receipt contracts over the account database. -/
 namespace Percolator.Verify.PromiseInsBufDelayedExitFwd
@@ -127,12 +128,17 @@ theorem update_words {ι α β : Type} {len : UInt64} {u : LeanSVM.Verify.DslEve
 /-! ### Op 5 -/
 
 section Cancel
-open Percolator.Insurance.Proofs.CancelRun
+open Percolator.Insurance.Proofs Percolator.Insurance.Proofs.CancelRun
+
+/-- Op 5, seen as the contract of its one write. -/
+abbrev cancelAs : DslEvent.VerifiedHandlerEv (Fin 2) 1 Unit Unit := OneWrite.viewOf (cancel 0)
+
+theorem cancelAs_safe : cancelAs.toUpdateEv.Safe := OneWrite.view_safe (cancel_safe 0)
 
 /-- What Op 5 does to the accounts of any transaction with at least two. -/
 abbrev cancelModel (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
     (two : 2 ≤ ms.length) : Contract :=
-  exact 2 ms (cancel.model (Query.inputs c ms sg ix pid (VerifiedHandler.prefixIndex 2 two)) c.slot)
+  exact 2 ms (cancelAs.model (Query.inputs c ms sg ix pid (VerifiedHandler.prefixIndex 2 two)) c.slot)
 
 abbrev cancelContract (c : Chain) (pid receipt owner : Pubkey) (sg : List Pubkey) (ix : ByteArray)
     (q : QueueShape := {}) : Contract :=
@@ -140,11 +146,11 @@ abbrev cancelContract (c : Chain) (pid receipt owner : Pubkey) (sg : List Pubkey
 
 /-- When Op 5 computes its writes, and which. -/
 theorem cancel_eval {x : Query.Inputs (Fin 2)} {slot : UInt64} {r : Contract.Words × DslEvent.DeclEvent} :
-    cancel.toUpdateEv.eval x slot = .ok r ↔ 1 ≤ x.ix.size ∧ (∀ p ∈ cancel.specs, p.2.Sat x p.1) ∧
+    cancelAs.toUpdateEv.eval x slot = .ok r ↔ 1 ≤ x.ix.size ∧ (∀ p ∈ cancelAs.specs, p.2.Sat x p.1) ∧
       byteArrayReadPubkey (x.acct 0).data InsRecOff.owner.toNat = x.key 1 ∧
       byteArrayReadU64 (x.acct 0).data InsRecOff.pendingWithdrawShares.toNat ≠ 0 ∧
-      r = (cancelWords slot, cancel.event () slot ()) := by
-  refine (cancel.toUpdateEv.eval_ok_iff x slot r.1 r.2).trans ⟨?_, ?_⟩
+      r = (cancelWords slot, cancelAs.event () slot ()) := by
+  refine (cancelAs.toUpdateEv.eval_ok_iff x slot r.1 r.2).trans ⟨?_, ?_⟩
   · rintro ⟨long, a, read, b, _, words, event⟩
     obtain ⟨sat, _, read⟩ := (VerifiedHandler.guardedRead_eval_ok_iff ..).mp read
     have seen := read_iff.mp read
@@ -156,7 +162,7 @@ theorem cancel_eval {x : Query.Inputs (Fin 2)} {slot : UInt64} {r : Contract.Wor
 variable {pid receipt owner : Pubkey} {c : Chain} {sg : List Pubkey} {ix : ByteArray}
 
 theorem cancel_sat {x : Query.Inputs (Fin 2)} (small : (x.acct 0).data.size < 2 ^ 64) :
-    (∀ p ∈ cancel.specs, p.2.Sat x p.1) ↔ x.writable 0 = true ∧ x.signer 1 = true ∧ (x.acct 0).owner = x.pid ∧
+    (∀ p ∈ cancelAs.specs, p.2.Sat x p.1) ↔ x.writable 0 = true ∧ x.signer 1 = true ∧ (x.acct 0).owner = x.pid ∧
       (x.acct 0).data.size = InsReceipt.size.toNat ∧
       (InsReceipt.readBytes (x.acct 0).data).magic = MAGIC_INS_RECPT ∧ (x.acct 0).lamports ≠ 0 := by
   constructor
@@ -208,12 +214,12 @@ theorem cancel_enabled {q : QueueShape} (bounds : AgaveTxBounds c (cancelMetas r
   have small : (c.acctOrEmpty receipt).data.size < 2 ^ 64 :=
     Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (bounds.2.1 ⟨receipt, q.receipt⟩ (.head _))
   refine exact_enabled.trans ⟨fun ⟨two, on⟩ => ?_, fun ⟨alone, wr, signed, own, size, tag, named, asked, funded⟩ => ?_⟩
-  · obtain ⟨r, eval⟩ := (update_enabled cancel_safe).mp on
+  · obtain ⟨r, eval⟩ := (update_enabled cancelAs_safe).mp on
     obtain ⟨_, sat, named, asked, _⟩ := cancel_eval.mp eval
     obtain ⟨wr, signed, own, size, tag, funded⟩ := (cancel_sat small).mp sat
     exact ⟨List.length_eq_zero_iff.mp (Nat.add_right_cancel (m := 2) two), wr, of_decide_eq_true signed, own, size, tag,
       named, asked, funded⟩
-  · refine ⟨by simp [cancelMetas, alone], (update_enabled cancel_safe).mpr ⟨_, cancel_eval.mpr
+  · refine ⟨by simp [cancelMetas, alone], (update_enabled cancelAs_safe).mpr ⟨_, cancel_eval.mpr
       ⟨packet, (cancel_sat small).mpr ⟨wr, decide_eq_true signed, own, size, tag, funded⟩, named, asked, rfl⟩⟩⟩
 
 /-- An accepted Op 5 clears the request and sets the start slot, and that is all. -/
@@ -221,7 +227,7 @@ theorem cancel_words {ms : List TxAccMeta} {two : 2 ≤ ms.length} {s : Scope} (
     (on : (cancelModel c pid ms sg ix two).Enabled (fun _ _ => False) s c.acctOrEmpty) :
     cancelModel c pid ms sg ix two = exact 2 ms (.words (ms[0]'(by omega)).key (cancelWords c.slot)) := by
   subst same
-  obtain ⟨r, eval⟩ := (update_enabled cancel_safe).mp (exact_enabled.mp on).2
+  obtain ⟨r, eval⟩ := (update_enabled cancelAs_safe).mp (exact_enabled.mp on).2
   refine congrArg (exact 2 ms) ((update_words eval).trans ?_)
   rw [(cancel_eval.mp eval).2.2.2.2]
   rfl
@@ -291,7 +297,7 @@ structure RequestReady (c : Chain) (pid pool receipt owner mkt : Pubkey) (ix : B
   tag : byteArrayRead ix 0 = 4
   len : 9 ≤ ix.size
   poolOwn : (c.acctOrEmpty pool).owner = pid
-  poolSize : InsPool.size.toNat ≤ (c.acctOrEmpty pool).data.size
+  poolSize : (c.acctOrEmpty pool).data.size = InsPool.size.toNat
   poolMagic : (poolOf c pool).magic = MAGIC_INS_POOL
   market : (poolOf c pool).market = mkt
   delay : 0 < (poolOf c pool).delay
@@ -319,12 +325,17 @@ def requested (c : Chain) (pool mkt : Pubkey) (ix : ByteArray) (r : InsReceipt) 
 def requestFields (r : InsReceipt) := queueFields r.pending r.requestSlot r.unlock r.exitCap
 
 section Request
-open Percolator.Insurance.Proofs.RequestRun
+open Percolator.Insurance.Proofs Percolator.Insurance.Proofs.RequestRun
+
+/-- Op 4, seen as the contract of its one write. -/
+abbrev requestAs : DslEvent.VerifiedHandlerEv (Fin 4) 9 RequestRead RequestPlan := OneWrite.viewOf (request 0)
+
+theorem requestAs_safe : requestAs.toUpdateEv.Safe := OneWrite.view_safe (request_safe 0)
 
 /-- What Op 4 does to the accounts of any transaction with at least four. -/
 abbrev requestModel (c : Chain) (pid : Pubkey) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
     (four : 4 ≤ ms.length) : Contract :=
-  exact 4 ms (request.model (Query.inputs c ms sg ix pid (VerifiedHandler.prefixIndex 4 four)) c.slot)
+  exact 4 ms (requestAs.model (Query.inputs c ms sg ix pid (VerifiedHandler.prefixIndex 4 four)) c.slot)
 
 abbrev requestInput (c : Chain) (pid pool receipt owner mkt : Pubkey) (sg : List Pubkey) (ix : ByteArray)
     (q : QueueShape) : Query.Inputs (Fin 4) :=
@@ -337,10 +348,10 @@ abbrev requestContract (c : Chain) (pid pool receipt owner mkt : Pubkey) (sg : L
 
 /-- When Op 4 computes its writes, and which. -/
 theorem request_eval {x : Query.Inputs (Fin 4)} {slot : UInt64} {r : Contract.Words × DslEvent.DeclEvent} :
-    request.toUpdateEv.eval x slot = .ok r ↔ 9 ≤ x.ix.size ∧ (∀ p ∈ request.specs, p.2.Sat x p.1) ∧
+    requestAs.toUpdateEv.eval x slot = .ok r ↔ 9 ≤ x.ix.size ∧ (∀ p ∈ requestAs.specs, p.2.Sat x p.1) ∧
       ∃ a, ReadOk x a ∧ ∃ b, (requestPlan a slot).eval = .ok b ∧
-        r = (queueFields a.amount slot b.unlock b.limit, request.event a slot b) := by
-  refine (request.toUpdateEv.eval_ok_iff x slot r.1 r.2).trans ⟨?_, ?_⟩
+        r = (queueFields a.amount slot b.unlock b.limit, requestAs.event a slot b) := by
+  refine (requestAs.toUpdateEv.eval_ok_iff x slot r.1 r.2).trans ⟨?_, ?_⟩
   · rintro ⟨long, a, read, b, plan, words, event⟩
     obtain ⟨sat, _, read⟩ := (VerifiedHandler.guardedRead_eval_ok_iff ..).mp read
     exact ⟨long, sat, a, read_iff.mp read, b, plan, Prod.ext words.symm event.symm⟩
@@ -373,8 +384,8 @@ theorem nav_ok_overflow_saturates {a : RequestRead} (over : 2 ^ 64 ≤ a.insuran
   omega
 
 theorem request_sat (bounds : AgaveTxBounds c rm sg ix) :
-    (∀ p ∈ request.specs, p.2.Sat args p.1) ↔
-      ((c.acctOrEmpty pool).owner = pid ∧ InsPool.size.toNat ≤ (c.acctOrEmpty pool).data.size ∧
+    (∀ p ∈ requestAs.specs, p.2.Sat args p.1) ↔
+      ((c.acctOrEmpty pool).owner = pid ∧ (c.acctOrEmpty pool).data.size = InsPool.size.toNat ∧
         (poolOf c pool).magic = MAGIC_INS_POOL ∧ (c.acctOrEmpty pool).lamports ≠ 0) ∧
       (metaIsWritable rm receipt = true ∧ (c.acctOrEmpty receipt).owner = pid ∧
         (c.acctOrEmpty receipt).data.size = InsReceipt.size.toNat ∧ (recOf c receipt).magic = MAGIC_INS_RECPT ∧
@@ -393,7 +404,7 @@ theorem request_sat (bounds : AgaveTxBounds c rm sg ix) :
     have r := sat _ (.tail _ (.head _))
     have o := sat _ (.tail _ (.tail _ (.head _)))
     have m := sat _ (.tail _ (.tail _ (.tail _ (.head _))))
-    exact ⟨⟨p.owner, lenP ▸ UInt64.le_iff_toNat_le.mp (p.minSize (by decide)), p.tag _ _ rfl, p.lamports rfl⟩,
+    exact ⟨⟨p.owner, lenP ▸ congrArg UInt64.toNat (p.exactSize _ rfl), p.tag _ _ rfl, p.lamports rfl⟩,
       ⟨r.writable rfl, r.owner, lenR ▸ congrArg UInt64.toNat (r.exactSize _ rfl), r.tag _ _ rfl, r.lamports rfl⟩,
       of_decide_eq_true (o.signer rfl), lenM ▸ UInt64.le_iff_toNat_le.mp (m.minSize (by decide)), m.tag _ _ rfl⟩
   · rintro ⟨⟨pOwn, pSize, pTag, pFunded⟩, ⟨wr, rOwn, rSize, rTag, rFunded⟩, signed, mSize, mTag⟩ p member
@@ -403,12 +414,15 @@ theorem request_sat (bounds : AgaveTxBounds c rm sg ix) :
         writable := nofun
         signer := nofun
         owner := pOwn
-        minSize := fun _ => UInt64.le_iff_toNat_le.mpr (lenP.symm ▸ pSize)
+        minSize := fun _ => UInt64.le_iff_toNat_le.mpr (lenP.symm ▸ Nat.le_of_eq pSize.symm)
         magic := nofun
         tag := fun _ _ same => by
           cases same
           exact pTag
-        lamports := fun _ => pFunded }
+        lamports := fun _ => pFunded
+        exactSize := fun _ same => by
+          cases same
+          exact UInt64.toNat_inj.mp (lenP.trans pSize) }
     · exact {
         writable := fun _ => wr
         signer := nofun
@@ -444,7 +458,7 @@ theorem request_sat (bounds : AgaveTxBounds c rm sg ix) :
 /-- What Op 4 writes for a request that is ready. -/
 theorem price (bounds : AgaveTxBounds c rm sg ix) (R : RequestReady c pid pool receipt owner mkt ix)
     (auth : owner ∈ sg) (idle : (recOf c receipt).pending = 0) (wr : metaIsWritable rm receipt = true) :
-    ∃ ev, request.toUpdateEv.eval args c.slot =
+    ∃ ev, requestAs.toUpdateEv.eval args c.slot =
       .ok (requestFields (requested c pool mkt ix (recOf c receipt)), ev) := by
   have live := R.live
   unfold matching at live
@@ -463,7 +477,7 @@ theorem price (bounds : AgaveTxBounds c rm sg ix) (R : RequestReady c pid pool r
     · rw [limit, money_is (c := c) (pool := pool) (mkt := mkt) rfl rfl rfl rfl R.live]
       rfl
     · exact (UInt64.toNat_add ..).trans (Nat.mod_eq_of_lt R.slotFit)
-  exact ⟨request.event a c.slot b, request_eval.mpr ⟨R.len, (request_sat bounds).mpr
+  exact ⟨requestAs.event a c.slot b, request_eval.mpr ⟨R.len, (request_sat bounds).mpr
     ⟨⟨R.poolOwn, R.poolSize, R.poolMagic, R.poolFunded⟩, ⟨wr, R.recOwn, R.recSize, R.recMagic, R.recFunded⟩, auth,
       mSize, mTag⟩, a, read, b, plan, rfl⟩⟩
 
@@ -491,12 +505,12 @@ theorem request_enabled (bounds : AgaveTxBounds c rm sg ix) (R : RequestReady c 
     (requestContract c pid pool receipt owner mkt sg ix q).Enabled (fun _ _ => False) ⟨pid, rm, sg⟩ c.acctOrEmpty ↔
       q.extra = [] ∧ metaIsWritable rm receipt = true ∧ owner ∈ sg ∧ (recOf c receipt).pending = 0 := by
   refine exact_enabled.trans ⟨fun ⟨four, on⟩ => ?_, fun ⟨alone, wr, auth, idle⟩ => ?_⟩
-  · obtain ⟨r, eval⟩ := (update_enabled request_safe).mp on
+  · obtain ⟨r, eval⟩ := (update_enabled requestAs_safe).mp on
     obtain ⟨_, sat, a, read, _⟩ := request_eval.mp eval
     obtain ⟨_, ⟨wr, _⟩, auth, _⟩ := (request_sat bounds).mp sat
     exact ⟨List.length_eq_zero_iff.mp (Nat.add_right_cancel (m := 4) four), wr, auth, read.pending⟩
   · obtain ⟨ev, eval⟩ := price bounds R auth idle wr
-    exact ⟨by simp [requestMetas, alone], (update_enabled request_safe).mpr ⟨_, eval⟩⟩
+    exact ⟨by simp [requestMetas, alone], (update_enabled requestAs_safe).mpr ⟨_, eval⟩⟩
 
 /-- Everything that Op 4 asks for. -/
 theorem request_exactly (bounds : AgaveTxBounds c rm sg ix) (tag : byteArrayRead ix 0 = 4) :
@@ -504,7 +518,7 @@ theorem request_exactly (bounds : AgaveTxBounds c rm sg ix) (tag : byteArrayRead
       (q.extra = [] ∧ metaIsWritable rm receipt = true ∧ owner ∈ sg ∧ (recOf c receipt).pending = 0) ∧
         RequestReady c pid pool receipt owner mkt ix := by
   refine ⟨fun on => ?_, fun ⟨h, R⟩ => (request_enabled bounds R).mpr h⟩
-  obtain ⟨r, eval⟩ := (update_enabled request_safe).mp (exact_enabled.mp on).2
+  obtain ⟨r, eval⟩ := (update_enabled requestAs_safe).mp (exact_enabled.mp on).2
   obtain ⟨long, sat, a, read, b, plan, _⟩ := request_eval.mp eval
   obtain ⟨⟨pOwn, pSize, pTag, pFunded⟩, ⟨_, rOwn, rSize, rTag, rFunded⟩, _, mSize, mTag⟩ := (request_sat bounds).mp sat
   have live : matching c pool mkt = true := by
@@ -540,11 +554,11 @@ theorem unguardedMarketNav_unbounded (x : Query.Inputs (Fin 4))
 
 /-- With a market that is gone the unguarded read has no meaning, while Op 4 stays bounded. -/
 theorem reaped_market_bounded_gap (reaped : c.accts mkt = none) (len : 9 ≤ ix.size) :
-    ¬ unguardedMarketNav.bounded args ∧ request.toUpdateEv.read.bounded args :=
+    ¬ unguardedMarketNav.bounded args ∧ requestAs.toUpdateEv.read.bounded args :=
   ⟨unguardedMarketNav_unbounded args (by
       change (c.acctOrEmpty mkt).data.size = 0
       simp [Chain.acctOrEmpty, reaped]),
-    request_bounded args len⟩
+    request_bounded 0 args len⟩
 
 end Request
 

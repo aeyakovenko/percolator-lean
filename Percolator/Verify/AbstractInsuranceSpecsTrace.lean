@@ -22,7 +22,7 @@ inductive ModuleInsStep (percProgId poolKey : Pubkey) : (Nat × Nat × Nat × Bo
   | modDeposit {c : Chain} {metas : List TxAccMeta} {signers : List Pubkey} {txIx : ByteArray} {txPid : Pubkey}
       {cpi : VerifyCpiHandler} {s s' : SvmState} {a : InsLiquidityAccounts}
       (tx : s = serializeTxWithCpi c metas signers txIx txPid cpi) (bounds : AgaveTxBounds c metas signers txIx)
-      (kind : peekPoolKind ACC_MEM_LO s = .ok 0 s) (run : handleDeposit ACC_MEM_LO s = .ok () s')
+      (kind : peekPoolKind ACC_MEM_LO s = .ok 0 s) (run : depositEntry ACC_MEM_LO s = .ok () s')
       (parse : a.Parsed ACC_MEM_LO s) (pool : accKey s a.pool = poolKey) (core : accKey s a.core = percProgId)
       (init : 0 < (s.readU64 (a.pool.dataPtr + InsPoolOff.totalShares)).toNat)
       (layout : LiquidityLayout s a.pool a.receipt a.dex a.market a.core
