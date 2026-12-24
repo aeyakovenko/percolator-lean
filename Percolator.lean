@@ -178,6 +178,7 @@ import Percolator.Reward.Proofs.SubmitBidWrites
 import Percolator.Governance.Audit.Governance
 import Percolator.Governance.Abi.Governance
 import Percolator.Governance.Proofs.Audit
+import Percolator.Governance.Proofs.ExamplePremises
 import Percolator.Insurance.Audit.InsuranceAll
 import Percolator.Insurance.Proofs.InsuranceAll
 import Percolator.Insurance.Proofs.ExitRow
