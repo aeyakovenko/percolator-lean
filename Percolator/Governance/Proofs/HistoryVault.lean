@@ -1,4 +1,5 @@
 import Percolator.Governance.Proofs.History
+import Percolator.Governance.Proofs.Tally
 
 /-!
 # The vault of a realm holds every stake
@@ -531,6 +532,7 @@ theorem onlyTheOwnerChangesAnEscrow : OnlyTheOwnerChangesAnEscrow := by
 
 theorem historyPromises : HistoryPromises :=
   ⟨described, onlyTheOwnerChangesAnEscrow, theVaultHoldsEveryStake, noDoubleVote, votedCoinsStay, everyCoinCountsOnce,
-    votesAtTheirAddress, oneProposalPerNumber, whatPassedStays, aVetoHitsItsTarget, kindsAreKnown⟩
+    votesAtTheirAddress, oneProposalPerNumber, whatPassedStays, aVetoHitsItsTarget, kindsAreKnown,
+    Tally.tallyIsTheVotes⟩
 
 end Percolator.Governance.Proofs.History

@@ -1,5 +1,6 @@
 import Percolator.Governance.Proofs.Decide
 import Percolator.Governance.Proofs.Example
+import Percolator.Governance.Proofs.Tally
 
 /-!
 # The history, one step further: a second voter and a veto
@@ -180,6 +181,47 @@ theorem noDoubleVote_premises : ∃ d₁ d₂ : Vote, Reached dispatch dep d₁.
   exact ⟨vote1Call, againCall, reached, one, ok1, later,
     vote1_names.2.trans again_names.2.symm, vote1_names.1.trans again_names.1.symm, realm, number, again_not_ok⟩
 
+/-- `TallyIsTheVotes` on this history: the two votes, of 600 and 400 coins, are all of the tally of the veto. -/
+theorem tallyOfTwo : InRow dep (start systemProgId) [vote1Call, vote2Call] voted2 ∧
+    vote1Call.escrow.before.amount.toNat = 600 ∧ vote2Call.escrow.before.amount.toNat = 400 ∧
+    vote1Call.escrow.before.amount.toNat + vote2Call.escrow.before.amount.toNat ≤
+      (proposalAt voted2 vetoPropKey).yesVotes.toNat ∧
+    (proposalAt voted2 vetoPropKey).yesVotes.toNat = 1000 := by
+  obtain ⟨_, ended_⟩ := toEnded
+  obtain ⟨-, pass⟩ := move pass_ok pass_leaves rfl nofun
+  obtain ⟨-, lock2⟩ := move lock2_ok lock2_leaves rfl (by decide +kernel)
+  obtain ⟨-, veto_⟩ := move openVeto_ok openVeto_leaves rfl (by decide +kernel)
+  obtain ⟨first, toVoted1⟩ := move vote1_ok vote1_leaves rfl (by decide +kernel)
+  obtain ⟨second, toVoted2⟩ := move vote2_ok vote2_leaves rfl (by decide +kernel)
+  have toOpen : HistoryPath (EntryStep dep) (start systemProgId) _ vetoOpen :=
+    append (append ended_ (.entry pass (.nil _))) (.entry lock2 (.entry veto_ (.nil _)))
+  have whole : HistoryPath (EntryStep dep) (start systemProgId) _ voted2 :=
+    append toOpen (.entry toVoted1 (.entry toVoted2 (.nil _)))
+  have row : InRow dep (start systemProgId) [vote1Call, vote2Call] voted2 := by
+    refine ⟨⟨_, toOpen⟩, first, ?_, second, ?_⟩
+    · rw [vote1_leaves]
+      exact ⟨_, .nil _⟩
+    · change Leads dep vote2Call.committed voted2
+      rw [vote2_leaves]
+      exact ⟨_, .nil _⟩
+  have empty : OnChain dep (start systemProgId) := ⟨⟨rfl, by decide, _, _, unowned, .nil _⟩, by decide⟩
+  have isProposal : IsProposal voted2 dep.progId vetoPropKey := by
+    unfold IsProposal IsRecord
+    decide +kernel
+  have on1 : vote1Call.proposal.before.realm = (proposalAt voted2 vetoPropKey).realm ∧
+      vote1Call.proposal.before.proposalId = (proposalAt voted2 vetoPropKey).proposalId := by decide +kernel
+  have on2 : vote2Call.proposal.before.realm = (proposalAt voted2 vetoPropKey).realm ∧
+      vote2Call.proposal.before.proposalId = (proposalAt voted2 vetoPropKey).proposalId := by decide +kernel
+  have most := (Tally.tallyIsTheVotes dep _ voted2 _ vetoPropKey empty unowned whole isProposal).1
+    [vote1Call, vote2Call] row (by
+      simp only [List.mem_cons, List.not_mem_nil, or_false]
+      rintro d (rfl | rfl)
+      · exact ⟨vote1_ok, vote1_names.1, on1⟩
+      · exact ⟨vote2_ok, vote2_names.1, on2⟩)
+  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at most
+  exact ⟨row, by decide +kernel, by decide +kernel, most, by decide +kernel⟩
+
+#print axioms tallyOfTwo
 #print axioms vetoHits_premises
 #print axioms twoVotes
 #print axioms noDoubleVote_premises
