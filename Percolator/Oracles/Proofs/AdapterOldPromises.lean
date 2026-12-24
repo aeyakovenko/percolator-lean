@@ -67,7 +67,7 @@ theorem hybrid_horizon_bounded (base : Side) (basePyth hasQuote : Bool) (quote :
     now.slot - a.movedAt ≤ lim.horizon := by
   obtain ⟨_, _, source, _⟩ := AdapterCrank.source _ _ _ _ _ _ _ _ _ _ _ decided
   unfold Percolator.Oracles.Audit.AdapterCrank.Base at source
-  rw [if_pos hybrid] at source
+  rw [ite_eq_left hybrid] at source
   exact source.2.2.2.2
 
 /-- `oracleAdapter_carry_preserves_base_clock`: a publication stored before moves neither the average
@@ -75,6 +75,52 @@ nor the slot the horizon is counted from. -/
 theorem carry_preserves_clock (s : Side) (r : Reading) (a : Average) (alpha dev slot : UInt64)
     (carried : moves s r = false) : (average s r a alpha dev slot).movedAt = a.movedAt :=
   congrArg Average.movedAt (AdapterCrank.averageOnce s r a alpha dev slot carried)
+
+/-- The move bound of `AdapterCrankGuardAndClamp`: an accepted crank moves the mark and charges funding by at most
+`allowed` together, and charges none in an empty market. -/
+theorem move_and_funding_within_step (base : Side) (basePyth hasQuote : Bool) (quote : Side) (quotePyth : Bool)
+    (a : Average) (lim : CrankLimits) (m : CrankMarket) (fundBps : UInt64) (now : Now) (u : Update)
+    (decided : (adapterCrank base basePyth hasQuote quote quotePyth a lim m fundBps now).eval = .ok u) :
+    (m.empty = true → u.fund = 0) ∧
+    (m.empty = false →
+      u.mark.toNat - m.mark.toNat + (m.mark.toNat - u.mark.toNat) + u.fund.toNat ≤
+        Percolator.Oracles.Audit.AdapterCrank.allowed m now.slot) := by
+  obtain ⟨_, target, _, stepped, _⟩ := AdapterCrank.source _ _ _ _ _ _ _ _ _ _ _ decided
+  have says := AdapterCrank.crankPromises.steps _ _ _ _ _ stepped
+  constructor
+  · intro empty
+    rw [ite_eq_left empty] at says
+    rw [says]
+  · intro full
+    rw [ite_eq_right (by rw [full]; decide)] at says
+    obtain ⟨mark, fund, _⟩ := says
+    have moved_le : Percolator.Oracles.Audit.AdapterCrank.moved m target now.slot ≤
+        Percolator.Oracles.Audit.AdapterCrank.allowed m now.slot := Nat.min_le_right _ _
+    have fund_le : Percolator.Oracles.Audit.AdapterCrank.funding m target fundBps now.slot ≤
+        Percolator.Oracles.Audit.AdapterCrank.allowed m now.slot -
+          Percolator.Oracles.Audit.AdapterCrank.moved m target now.slot := by
+      unfold Percolator.Oracles.Audit.AdapterCrank.funding
+      split
+      · exact Nat.zero_le _
+      · exact Nat.min_le_right _ _
+    have distance : u.mark.toNat - m.mark.toNat + (m.mark.toNat - u.mark.toNat) ≤
+        Percolator.Oracles.Audit.AdapterCrank.moved m target now.slot := by
+      split at mark
+      · omega
+      · omega
+    omega
+
+/-- `AdapterCrankRejectsStaleOrBadFeed`, the price: outside after-hours, no price is decided unless the base side
+was looked at in this slot and is live, fresh, in range and narrow. -/
+theorem no_price_without_good_base (base : Side) (basePyth hasQuote : Bool) (quote : Side) (quotePyth : Bool)
+    (a : Average) (lim : CrankLimits) (m : CrankMarket) (fundBps : UInt64) (now : Now) (u : Update)
+    (ordinary : lim.hybrid = false)
+    (decided : (adapterCrank base basePyth hasQuote quote quotePyth a lim m fundBps now).eval = .ok u) :
+    Percolator.Oracles.Audit.AdapterCrank.Good base basePyth lim now := by
+  obtain ⟨_, _, source, _⟩ := AdapterCrank.source _ _ _ _ _ _ _ _ _ _ _ decided
+  unfold Percolator.Oracles.Audit.AdapterCrank.Base at source
+  rw [ite_eq_right (by rw [ordinary]; decide)] at source
+  exact source.1
 
 end Percolator.Oracles.Proofs.AdapterOldPromises
 
