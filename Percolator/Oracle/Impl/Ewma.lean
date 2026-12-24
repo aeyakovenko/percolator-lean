@@ -175,7 +175,12 @@ already past the edge in the direction of the push stays where it is. -/
     (usable || (!m.empty && i.cfg.lastLive != 0 && drift != m.mark && i.slot - i.cfg.liveSlot <= i.cfg.maxDrift))
       OErr.feedStale
   let next := if usable then stepTowardU64 m.mark target allowed m.empty else drift
-  return ⟨next, if usable then next else i.cfg.lastLive, if usable then i.slot else i.cfg.liveSlot⟩
+  -- The last good price goes only as far as it must to lie between the new mark and the feed: a mark on its way
+  -- back after a drift does not take the band along.
+  let lo := Min.min next target
+  let hi := Max.max next target
+  let near := Max.max lo (Min.min i.cfg.lastLive hi)
+  return ⟨next, if usable then near else i.cfg.lastLive, if usable then i.slot else i.cfg.liveSlot⟩
 
 /-- What the checks of one crank read. -/
 structure CrankView where

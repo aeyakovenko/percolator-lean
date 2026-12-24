@@ -55,8 +55,10 @@ structure Accepted (a : InitArgs) (m : InitMkt) : Prop where
   drifting : a.maxDrift ≤ MAX_STALENESS
   margins  : m.mmBps ≤ m.imBps ∧ m.imBps ≤ BPS_DEN
   /-- While the feed is down the mark leaves the last good price by no more than the band. That alone does not
-      liquidate a position that was opened with full initial margin at that price. Not covered: positions opened at
-      another mark, positions under the market's smallest margin, margin from unpaid gains, and rounding. -/
+      liquidate a position that was opened with full initial margin at that price. A feed that says the same price
+      between two outages does not move the band (`EwmaCrank`). Not covered: positions opened at another mark, such as
+      while the mark is still on its way back to the feed, positions under the market's smallest margin, margin from
+      unpaid gains, and rounding. -/
   band     : a.band ≠ 0 ∧ a.band.toNat * (10000 + m.mmBps.toNat) ≤ (m.imBps.toNat - m.mmBps.toNat) * 10000
   /-- The funding cap is at least `maxMove`: so the market's premium reaches as far as the mark moves
       (`Core/Audit/Funding.lean`). Its holders pay it as funding, and the mark drifts with it. -/

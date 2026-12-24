@@ -47,7 +47,7 @@ def targetOf : UInt64 := if x.feed.price < BPS_DEN then BPS_DEN else x.feed.pric
 def outOf (a limit raw band : UInt64) : CrankOut :=
   let next := if goodOf x limit then stepTowardU64 x.mkt.mark (targetOf x) a x.mkt.empty
     else driftOf x a raw band
-  ⟨next, if goodOf x limit then next else x.cfg.lastLive,
+  ⟨next, if goodOf x limit then Facts.nearest x.cfg.lastLive next (targetOf x) else x.cfg.lastLive,
     if goodOf x limit then x.slot else x.cfg.liveSlot⟩
 
 /-- What is due of `per`: the program counts up to now and up to the last crank. -/
@@ -461,6 +461,23 @@ theorem stepBounded (held : x.mkt.empty = false) :
     split
     all_goals omega
 end
+
+theorem nearest_same (p b : UInt64) : Facts.nearest p b p = p := by
+  change (if (if b ≤ p then b else p) ≤ (if p ≤ (if b ≤ p then p else b) then p else (if b ≤ p then p else b))
+    then (if p ≤ (if b ≤ p then p else b) then p else (if b ≤ p then p else b)) else (if b ≤ p then b else p)) = p
+  by_cases h : b ≤ p
+  · simp only [ite_eq_left h, ite_eq_left (UInt64.le_refl p)]
+  · have up : p ≤ b := UInt64.le_of_lt (UInt64.not_le.mp h)
+    simp only [ite_eq_right h, ite_eq_left up, ite_eq_left (UInt64.le_refl p)]
+
+theorem flatFeedStays : FlatFeedStays := by
+  intro x o h same
+  obtain ⟨a, limit, per, raw, band, _, _, rfl⟩ := (plan_iff x).mp h
+  unfold outOf
+  dsimp only
+  split
+  · rw [target_eq, ← same, nearest_same]
+  · rfl
 
 theorem neverStuck : NeverStuck := by
   intro x o decided held

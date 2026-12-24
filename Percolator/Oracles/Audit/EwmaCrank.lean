@@ -14,8 +14,9 @@ Gives the market its next price, with a call of Percolator Core. Anybody can do 
 cases:
 * The feed is good: the mark goes to the feed's price.
 * The feed is down, that is, its price is too old, from the future or too uncertain. Then the mark drifts with the
-  market's premium, which says how far people trade above or below the mark. It stays near the last good price, the
-  mark of the last crank with a good feed, or at first the market's mark at Init. That goes on for the slots that Init
+  market's premium, which says how far people trade above or below the mark. It stays near the last good price: at
+  first the market's mark at Init, and a crank with a good feed moves it only as far as it must to lie between the new
+  mark and the feed's price. That goes on for the slots that Init
   chose (`maxDrift`) after that crank, or after Init.
   Then every crank is refused until the feed is good again, so the market's price gets old, and anybody can start to
   wind the market down (Core Op 14).
@@ -111,11 +112,16 @@ def Takes : Prop :=
   (m.mark = 0 ∧ m.empty = true ∧ BPS_DEN ≤ x.feed.price ∨ BPS_DEN ≤ m.mark) ∧
   (x.Good ∨ m.empty = false ∧ x.cfg.lastLive ≠ 0 ∧ x.Recent ∧ x.drift ≠ m.mark.toNat)
 
-/-- What comes out, in the two cases. A good price below $0.01 counts as $0.01. The last good price is the mark
-    that the market gets, which after a jump of the feed is still on the way to it. -/
+/-- The price from `a` to `b`, in either order, that is nearest to `p`. -/
+def nearest (p a b : UInt64) : UInt64 := max (min a b) (min p (max a b))
+
+/-- What comes out, in the two cases. A good price below $0.01 counts as $0.01. With a good feed the new last good price
+    is the price between the new mark and the feed's that is nearest to the old one. So it goes along with the mark
+    after a real move. After a jump of the feed that the mark has not reached, it is still on the way there, like the
+    mark. And a mark on its way back to the feed after a drift does not take it along (`FlatFeedStays`). -/
 def Gives (o : CrankOut) : Prop :=
   let price := max x.feed.price BPS_DEN
-  (x.Good → x.GoesTo price o.mark ∧ o.lastLive = o.mark ∧ o.liveSlot = x.slot) ∧
+  (x.Good → x.GoesTo price o.mark ∧ o.lastLive = nearest x.cfg.lastLive o.mark price ∧ o.liveSlot = x.slot) ∧
   (¬ x.Good → o.mark.toNat = x.drift ∧ o.lastLive = x.cfg.lastLive ∧ o.liveSlot = x.cfg.liveSlot)
 
 /-- The settings are in the range that Init asks for, and the last good price is one that a crank or Init stored. -/
@@ -265,7 +271,12 @@ def SomeCallSucceeds : Prop :=
   ∃ d : Crank, d.kind = FEED_CUSTOM ∧ d.Allowed ∧ ownAddress d ∧
     d.TheRealCoreTakesIt ∧ Deployed d.core.key Percolator.Core.program d.cpi d.linked
 
+/-- 10. A feed that says the price that is already the last good price leaves it there, wherever the mark is. So outages
+    with a feed that says the same price between them keep the same band. -/
+def FlatFeedStays : Prop := ∀ (x : Facts) (o : CrankOut),
+  x.decides = .ok o → x.cfg.lastLive = max x.feed.price BPS_DEN → o.lastLive = x.cfg.lastLive
+
 def Promises : Prop :=
   ThePrice ∧ AlwaysWhenItCan ∧ NeverStuck ∧ CranksAddUp ∧ WhoCan ∧ SucceedsWithTheRealCore ∧ AsksCoreForThePrice ∧
-  NothingElse ∧ SomeCallSucceeds
+  NothingElse ∧ SomeCallSucceeds ∧ FlatFeedStays
 end Percolator.Oracles.Audit.EwmaCrank
