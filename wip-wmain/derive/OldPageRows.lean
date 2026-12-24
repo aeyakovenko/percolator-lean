@@ -54,8 +54,8 @@ RiskGatedLegOp.mpr_of_gate: frame: the same
 RiskGatedLegOp.ofExitStepIff: frame: the same
 RiskGatedLegOp.prefix_of_ok: frame: the same
 RiskGatedLegOp.toExitStepIff: frame: the same
-RefreshLegRejectsResolved: weaker: no theorem; a resolved market no longer makes a refresh refuse (other data bytes are still
-  refused: O `refresh_old` gives the one byte)
+RefreshLegRejectsResolved: weaker: no theorem; a resolved market no longer makes a refresh refuse
+  (other data bytes are still refused: O `refresh_old` gives the one byte)
 RefreshLegSafetyAndFrame: weaker: O `refresh_old`
 TradeAndLiqPromises: bundle of its sentences
 TradeAuthSolvencyAndFrame: weaker: T `op11_old`
