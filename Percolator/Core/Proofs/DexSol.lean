@@ -25,8 +25,8 @@ theorem dex_rich {c c' : Chain} {pid dex k : Pubkey} {P : Prop}
   exact rich (.inl ⟨e, by unfold DexOf at isDex ⊢; rwa [same] at isDex⟩)
 
 /-- No market has the number 0. -/
-theorem numbered {c : Chain} {pid dex k : Pubkey} (sane : Audit.Positions.Sane c pid dex)
-    (is : Audit.MarketOf c pid dex k) : (Audit.marketAt c k).marketId ≠ 0 :=
+theorem numbered {c : Chain} {pid dex k : Pubkey} (sane : Positions.Sane c pid dex)
+    (is : MarketOf c pid dex k) : (marketAt c k).marketId ≠ 0 :=
   (sane.2.2.1 k is).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 
 end Percolator.DexSol

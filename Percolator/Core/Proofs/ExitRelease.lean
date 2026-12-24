@@ -355,8 +355,8 @@ theorem settle (keeps : KeepsCounts) {c : Chain} {pid dex vault p : Pubkey} (h :
         (r.m l).status = STATUS_WINDDOWN ∨ ((r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l))) → r.ok) := by
     intro op ix small long byte r
     obtain ⟨up, each, keys⟩ := writableAll op ix small long byte
-    refine Proofs.PortfolioWorkable.oneOfThemWorks r vault h.ready.sane h.ready.backed h.ready.few h.there h.lives
-      h.is ?_ ?_ up each
+    refine Proofs.PortfolioWorkable.oneOfThemWorks r vault h.ready.sane h.ready.backed h.ready.few h.there
+      h.is ?_ ?_ up fun m mem => (each m mem).1
     · rw [keys]
       exact Holder.keys_perm c p
     · have rising := h.rising
