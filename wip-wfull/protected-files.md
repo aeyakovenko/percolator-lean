@@ -253,3 +253,8 @@ Accepted: 4 (anybody may close a resolved, completely empty market; its SOL goes
 
 ## Told to the user without objection (not an explicit yes)
 - Core stores no exchange-wide totals on chain any more (old: totalCapital, bucket sums in the DEX record). In their place: the vault covers everything that is recorded, over every history.
+- Core refuses to create a market that names neither an insurance key nor a reward recipient.
+- The fee of a takeover is credited to the taker's portfolio as cash (old: paid out as tokens from the vault). Told 2026-12-24.
+- Hedge gap (#338, taking over the healthy side of a hedge): decided 2026-12-23 in the user's answer to the eight open questions, "WARNING only"; on #409 for after the port.
+- Op 11 (signed trade) with all quantities 0 may succeed too and changes nothing, like Op 23 (decided for 23). Told 2026-12-24.
+- The refresh with data byte 2, which only marked a broke position, is gone: Op 12 closes broke positions in one call. Told 2026-12-24.

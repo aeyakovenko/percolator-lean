@@ -61,11 +61,11 @@ Read at 9c004a14; the four files changed since then were compared again. Old sta
 | tag | old name | derived name | what is lost for a user |
 |---|---|---|---|
 | open | outage_winddown_permissionless_progress, winddown_bounded_exit_game, exit_value_cases, resolved_with_open_legs_excluded, pro_rata_claims_fit_pool (PromiseCoreOutageWindDown, INVARIANTS row 16) | none (owner in old-core-users.md: wrip, "NOTHING") | Nothing says any more that strangers can bring a trader out of a dead market completely (flat, resolved, claimed) in at most legs + 2 calls, and what the trader gets at least. The new pages have only the single steps (WindDown, ClearPosition, ResolveCall, ClaimCall). The old proof was a model. The file has no row in promises.md; the header of Censorship.lean names the whole file but derives only the censorship window. |
-| open | condition of the user's decision 3 (Op 10 skips a resolved market: its record, the position in it and the cash stay unchanged) | partly: refresh_keepsResolved (Proofs/PortfolioKeeps) | Proved: such a market stays resolved, and its open positions and owed gains do not rise. Not derived: the whole record is unchanged, and the position and the cash. By reading: the record follows from Portfolio 8 and 10, because a flat position has no loss and nothing is paid in a resolved market; the position cannot disappear, because `Sane` gives it a gain above 0. Two holes: "adds nothing to the cash" needs that a flat position holds no lock (`FlatUnlocked`, not in `Sane`), and the page says nothing about the settled index and stored margins of a flat position. The cash can still change through the other positions. |
-| open | closeAccount_effect, market half | closeMarket_effect | "Nobody has to sign" (Op 26) is written as a fact. The user has not decided it (point 4). |
-| open | resolveDustSweepPure | sweep_same | The premise "insurance key or reward recipient" rests on the new rule of Core Op 2, which the user has not answered. |
+| ok | condition of the user's decision 3 (Op 10 skips a resolved market) | refresh_resolved_reached (wsteps-derive 12c6affe, wip-wsteps/derive/OldRefreshClearClaim.lean) | Nothing: record and position unchanged, it gives and takes no cash, on every reached chain. CORRECTION (wfull): the two holes named here before were wrong. `SumsExact`, part of `Sane`, already says that a flat position has no lock and no stored margins. |
+| ok | closeAccount_effect, market half | closeMarket_effect | Nobody has to sign (Op 26): decided by the user 2026-12-24. |
+| ok | resolveDustSweepPure | sweep_same | Premise "insurance key or reward recipient" (Op 2): told to the user, no objection. |
 | open | mktInsStepLaw, insurance part | insurance_law, insurance_stays | Only for markets with an insurance key. Half of the gap can be closed: that lying + lent insurance does not fall needs no key on the page (4e). |
-| NEW | core_dispatch_nonbankrupt_preserves_buffer_21 | buffer_stays | Old: outside Ops 13, 16, 17, 24, 25 and a bankruptcy the buffer is exactly unchanged. New: it does not fall, and only if no portfolio of the whole DEX has a shortfall in this market. The pages have more for each operation. promises.md names `solvent` for this row, which is another sentence. |
+| ok | core_dispatch_nonbankrupt_preserves_buffer_21 | buffer_stays | Old: exactly unchanged outside Ops 13, 16, 17, 24, 25 and a bankruptcy. New: does not fall, if no portfolio of the DEX has a shortfall there. Accepted by the lead: what it may pay is bounded by BufferPaysOnlyPriceRisk. promises.md names `solvent`, another sentence. |
 | NEW | op10_refreshLeg_constructive | op10_refresh | Says only that the call succeeds. Missing: dex and market unchanged, side and units stay, margins are the new ones. Page has it (Portfolio 7, 8, 10, 2a). |
 | NEW | op13_clearDeadLeg_constructive, ClearDeadLegSettlesAndClears | op13_clearDeadLeg | Missing: money, price, status and rules of the market stay; the other positions stay (it only says that no new one appears). Page has it (ClearPosition 2, 3). |
 | NEW | close_reaped, closeAccount_effect (portfolio) | closePortfolio_effect | For every successful close: the account is gone and all its SOL arrives. Derived only under the full list of premises (op19_closeAccount). Page has it (ClosePfl.Effect), one line to add. |
@@ -82,21 +82,52 @@ cumBadDebtPaid_21 (gone by decision), the Token-2022 names (gone by decision).
 
 Files without a difference for a user: BackwardSafety, Censorship (its own part), CutSide, Losses, Shares, InitDex,
 Create, End, Withdraw, Op2Open, Payments; Histories except insurance_stays.
-Not compared line by line: ClaimResolvedPayoutAndSolvency, ResolveMarketTransitions, and the audit rows of Ops 2 and 19.
+
+Old audit rows of Ops 2, 16, 17 and 19 (Core/Audit/AdminAndOracle and WindDown), compared 2026-12-24:
+
+| tag | old name | derived name | what is lost for a user |
+|---|---|---|---|
+| NEW | CloseAccountAuthAndRentReturn | closePortfolio_effect, closeMarket_effect | Neither says that only an EMPTY account is closed (portfolio: no money, margins or positions; market: nothing in any pot, no gain owed, no position). Page has it (ClosePfl.OnlyIf, CloseMkt.OnlyIf). The new market page does not list lent insurance, contracts and units = 0; with `Sane` nobody holds a position there. |
+| NEW | CloseAccountRejectsUnauthorizedOrNonEmpty | none | The refusal is not stated; it follows from the two OnlyIf in a few lines. |
+| NEW | ResolveMarketTransitions | resolveMarket_effect, op16_resolveMarket | The case "no gain is left" is missing: then the pool is 0 and what is left goes home (sweep_same is only about the function). Also missing: numerator <= denominator, and the DEX's money stays covered. Page has it (Effect, Covers, TheMoneyIsThere). |
+| NEW | ClaimResolvedPayoutAndSolvency | claim_exact, op17_claimResolved; claim_both, claim_keeps, claim_auth, claim_frame (wsteps) | Together almost all of it. Missing: the last claim leaves the pool empty, and the payout ratio stays the same. The second is in claim_keeps, the first follows from Effect. |
+| ok | CreateMarketInitAndDexId | createMarket_effect | Everything is there except "lent insurance is 0", which ExactlyAsAsked gives. ADL factors are gone, and no price is given at creation. |
+| ok | CreateMarketRejectsBadParams | none | Not derived; follows at once from Works (`d.ok` exactly when `Allowed`: 209 bytes, account never used). |
+| ok | ResolveMarketRejectsInvalid, ClaimResolvedRejectsNonResolved | none | Follow at once from OnlyIf. |
+
+## oracle-records (commit bfe4cf35: Percolator/Oracles/Proofs/AdapterOldPromises.lean) and Core Op 4, rows of wrecord
+
+The adapter changes its design: a separate Record instruction reads the feed, the crank uses what was recorded in the
+same slot. The file is on oracle-records only, not on main or core-landing.
+
+| tag | old name | derived name | what is lost for a user |
+|---|---|---|---|
+| NEW | AdapterCrankGuardAndClamp: the price comes from the pinned feed | crank_respects_accounts, pinned_pyth_id | Old: in one call, the price sent to Core is computed from the bytes of the pinned feed. New: the crank uses the adapter's own record. Only `CrankUsesRecord` joins the two, and only for a crank straight after a record. No sentence says over a history that what an adapter holds as live was recorded from its pinned feed. `StaysSound` is about the pure step. |
+| NEW | AdapterCrankGuardAndClamp: AdapterImmutableEq | none | No sentence over a history that the settings of an adapter (program, market, feed, limits) never change after Init. Per call it follows from `Recorded` and `Cranked`. EwmaOracle has such a sentence (`SettingsFixed`). |
+| NEW | AdapterUnknownOpRejects | none | Nothing says that the new dispatch refuses other instructions or empty data. Also, `Cranked` and `Recorded` speak of the single handlers; only Init is stated for the whole program. The two sentences above need this. |
+| NEW | AdapterCrankGuardAndClamp: move plus funding within the step, no funding in an empty market, price bounds | none | Not derived. Page has it (AdapterCrank `Steps`, `PriceSource`, `Age`). Core's own limit is derived (budget_old). |
+| NEW | AdapterCrankRejectsStaleOrBadFeed | none | Not derived. Page has it (AdapterCrank `Possible`, `Good`; AdapterRead). |
+| NEW | AdapterInitAuthAndPin, AdapterInitRejectsBadAuthOrParams | init_pins_feed_and_market, init_maxFeedAge_capped, init_pythV2_rejects_zero_feedId | Missing: the adapter signed and was never used, the feed account and its owner are stored, the market is genuine, limits on confidence and funding, no other account changes. Page has it (AdapterInit OnlyIf, Effect). |
+| ok | Cranked | same name | Only the names and places of the market fields changed. |
+| ok | core_op4_oracle_auth_and_clamp, core_dispatch_funding_cap, UpdateOracleAuthAndBudget, UpdateOracleRejectsUnauthorizedOrSameSlot | oracleAuthAndClamp, fundingCap, updateOracleAuthAndBudget, updateOracleRejects (w143 Cranks) | No difference. promises.md has the last one as open. |
+| ok | oracleAdapter_hybrid_ah_horizon_bounded, oracleAdapter_carry_preserves_base_clock, oracleAdapter_maxOracleStaleness_rejects_extremes | hybrid_horizon_bounded, carry_preserves_clock, init_maxFeedAge_capped | No difference. For the last one promises.md names wip-wreward/DerivePropAmm.lean, the wrong file. |
+| open | certified_oracleAdapter_crank_sound, _init_sound, _unknown_opcode_rejects | none | The new certified leaf has to say it. |
+
+Not compared: the EwmaOracle crank and settle rows.
 
 ## wrip-takeover-run (commit f85d50ad: wip-wrip/derive, OldLiq, OldHistory, OldHistoryEver)
 
 | tag | old name | derived name | what is lost for a user |
 |---|---|---|---|
 | ok | LiquidateRejectsHealthyOrStale (floor 1/2) | healthyRefused (floor 3/5) | A position can be taken from 3/5 of its own margin instead of 1/2, although the whole portfolio is covered. Settled with the user on 2026-12-23, floor included. |
-| open | LiquidateRejectsHealthyOrStale, #338 | fullLockStays | The healthy side of a hedge can be taken when the whole portfolio is not covered and this lock is not full (old: refused while another position was worse). The header says "accepted by the user"; I found only #336, which is about a hedge whose losers have not paid. Where is it recorded? |
-| open | LiquidateMode1TakeoverAndPartial, liqSplFlow | none | The liquidator's fee used to arrive as tokens from the vault, now it is credited in the taker's portfolio. old-core-users.md calls it deliberate; I found no user decision, and the header does not list it. |
+| ok | LiquidateRejectsHealthyOrStale, #338 | fullLockStays | The healthy side of a hedge can be taken when the whole portfolio is not covered. Decided by the user 2026-12-23: WARNING only. |
+| ok | LiquidateMode1TakeoverAndPartial, liqSplFlow | none | The fee is cash in the taker's portfolio instead of tokens from the vault. Told to the user 2026-12-24, not an explicit yes. |
 | NEW | LiquidateMode0BankruptcySafety | waterfall | "There are some lent and givenBack with ..." only fixes the sum of lying and lent insurance. Old: insurance does not fall in a bankruptcy. Follows from Portfolio 8 and 12 for the closed position (its gain is 0, so nothing is lent). |
 | NEW | LiquidateMode1TakeoverAndPartial | none | The cap of the liquidator's fee is in no theorem. Page has it (Takeover 6 `TheFee`); `Promises` in OldLiq lacks it. |
 | NEW | LiquidateMode1TakeoverAndPartial | onlyTheTarget | Not said: how many units leave the loser and arrive at the taker (old: exactly closeQty on both sides). Page has it (Takeover 3, 8). |
 | NEW | LiquidateMode1TakeoverAndPartial | marketKept | The comment says prices, rules and money stay; the statement has only contracts, status, insurance and buffer, and that units do not rise. `MarketStays` gives all of it. |
 | NEW | LiquidateMode0BankruptcySafety | sideCut | The comment says only the closed side loses raw units; the statement does not. Page has it (Portfolio 14). |
-| ok | LiquidateMode0BankruptcySafety | header "WAITS FOR THE USER: closing a broke position pays nobody" | Wrong label, no loss: the old promise already says `d1.vaultBalance = d0.vaultBalance`, so nothing was paid in this case (by reading, lead to confirm). |
+| ok | LiquidateMode0BankruptcySafety | header "WAITS FOR THE USER: closing a broke position pays nobody" | Wrong label, no loss: the old promise already says `d1.vaultBalance = d0.vaultBalance`, so nothing was paid in this case (lead agrees). |
 | ok | LiquidateKeepsOtherLegs | otherStays, otherLocks | The other positions are settled instead of untouched; no loss (lead). |
 | ok | partial takeover leaves the rest covered | none | Follows from the user's rule of 2026-12-22, "taken = min(requested, needed)"; not listed in the header. |
 | ok | noSatLoss | OldHistory | Another condition (number of price updates), disclosed by the author. |
@@ -140,11 +171,31 @@ BufRel are restated field for field; `oldSweep` matches main's `dustSweepSpec`.
 | tag | old name | derived name | what is lost for a user |
 |---|---|---|---|
 | open | trade_both, tradeWithMatcher_both | OldTradeHandlers.trade_both, .tradeWithMatcher_both | Old: the traded markets stay markets (and the accounts stay accounts). Not in these theorems and, as the header says, not on the Op 11/23 pages. `OldTrade.AccountsStay` (wpin) gets it from the program's proof, not from a sentence. So after the old files go, no promise about one trade says it. |
-| open | refreshLeg_auth_spec, claimResolved_both | refresh_auth, claim_both | "A resolved market may be among them" (refresh) is called accepted by the user; "Known to the user: no exchange-wide totals" likewise. protected-files.md has no line for either. The condition on the first is met (`refresh_resolved_reached`: record, position, money unchanged; only the two margins become 0). |
-| open | tradeWithMatcher_auth_spec | tradeWithMatcher_auth | "The matcher program is executable" is gone. The lead says the user accepted it (Op 23); protected-files.md has no line. |
+| ok | refreshLeg_auth_spec | refresh_auth | A resolved market may be among them: accepted (protected-files.md, question 3, condition met by `refresh_resolved_reached`). "No exchange-wide totals" is there as "told without objection", not an explicit yes. |
+| ok | tradeWithMatcher_auth_spec | tradeWithMatcher_auth | "The matcher program is executable" is gone: accepted (protected-files.md, question 2). |
 | ok | trade_both, tradeWithMatcher_both | same | A traded market's rules and keys: not in the conclusions (only price, status, buffer, buffer key, insurance key and limit). Page has all (NothingElseChanges). |
 | ok | refreshLeg_both, clearDeadLeg_both, claimResolved_both | *_frame | The money (vault against books) is named in the header but not concluded. Pages have it (MoneyIsThere, ClaimCall.TheMoneyIsThere). |
 | ok | claimResolved_dex_auth_spec | claim_auth, claim_both | "The pay goes from the pool to the portfolio's capital": the market side is in `Swept`, the capital rising is not stated. Page has it (ClaimCall.Effect). |
 
 Rows without a difference: refreshLeg_auth_spec apart from the note above, clearDeadLeg_auth_spec, trade_auth_spec.
 `cumBadDebtPaid`: decision is in protected-files.md.
+
+## core-386-wmain-derive (commit b67dae65: wip-wmain/derive/Old*Rows)
+
+Read: the index OldPageRows and the six files (18 old statements). Its rows that point to w143 and wrip files are
+reviewed in those sections. Old statements: origin/main. Nothing compiled.
+
+| tag | old name | derived name | what is lost for a user |
+|---|---|---|---|
+| NEW | TradeAuthSolvencyAndFrame | OldTradeRows.op11_old | Op 11 with all quantities 0 now succeeds (old: `0 < qty`). protected-files.md accepts that for Op 23 only (question 1). |
+| open | RefreshLegSafetyAndFrame | OldOtherRows.refresh_old | The refresh that only marks a broke position (data byte 2, `bankruptMark`) is gone. No line in protected-files.md. |
+| open | WithdrawCollateralIMReachable | OldHistoryRows.sums_reached + OldFromNew.marks | No theorem says it: "on every reached chain a withdrawal leaves the initial margin". The two halves are not put together. |
+| open | ClearDeadLegSettlesAndClears | OldOtherRows.clear_old, OldHistoryRows.clear_reached | `clear_reached` assumes account 0 names a real DEX. protected-files.md asks that this is derived over a history; wsteps `clear_auth` does it, this file does not use it. The file says `clear_reached` is not compiled. |
+| ok | TradeAuthSolvencyAndFrame, TradeWithMatcher... | op11_old, op23_old | "The DEX sums stay equal" (money of one trade) is not concluded. Pages have MoneyIsThere. |
+| ok | TradeRejectsUnsignedOrAliased | op11_unsigned_refused, op11_price_refused | Price limit only on reached chains, and a too high price in a market with quantity 0 is ignored (nothing trades). |
+| ok | SetMatcherOwnerOnly | matcher_owner_only | The two-account form that cleared the matcher is gone; naming the System program does it. |
+| ok | RefreshLegRejectsResolved | none | Accepted (question 3). The condition is derived on wsteps (`refresh_resolved_reached`), not here. |
+
+Rows without a difference: 10 (SetMatcherRejectsUnsigned, StartWindDown, UpdateOracle, CloseAccountRejects with
+question 4 accepted, ResolveMarket, ClaimResolved and ClearDeadLeg rejects, TradeWithMatcherRejects with question 2
+accepted, CoreBucketVaultLedger, PflMarginHeaderLedger with "reached chains").
