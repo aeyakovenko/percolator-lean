@@ -253,6 +253,7 @@ import Percolator.Core.Proofs.OwnerExamples
 import Percolator.Core.Proofs.PortfolioTable
 import Percolator.Core.Proofs.Resolve
 import Percolator.Core.Proofs.PotPayoutExample
+import Percolator.Core.Proofs.SaneExamples
 import Percolator.Core.Proofs.ClaimRewardExample
 import Percolator.Core.Proofs.TradeExamples
 import Percolator.Core.Proofs.TradeOp11Example
