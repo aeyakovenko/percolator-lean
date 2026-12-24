@@ -71,6 +71,10 @@ theorem opsStep : OpsStep := opsStep_of saneOpStep_all
 /-- **Headline 0.** -/
 theorem staysSane : Audit.Headline.StaysSane := HistoryMoneyAll.staysSane opsStep
 
+/-- **Sentence 9 of the never page.** -/
+theorem countsAreExact : Audit.Never.CountsAreExact := fun _ _ dex reached =>
+  Proofs.Exact.reached_exact_of opsStep reached dex
+
 /-- **Sentences 2a, 2b and 2c of the never page.** -/
 theorem rulesStay : Audit.Never.RulesNeverChange ∧ Audit.Never.ADexStays ∧ Audit.Never.NumbersAreNew :=
   ⟨rulesNeverChange opsStep, aDexStays opsStep, numbersAreNew opsStep⟩
