@@ -257,8 +257,8 @@ theorem weightOk {c : Chain} (h : Start c)
     (canPay d.payer h.world userOld (by change user ∈ [user]; decide) (by rfl) amount (by decide)) allowed
 
 /-- After a successful call that made the mark, paid by `user`, the sizes are still those of small accounts. -/
-theorem marked {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok) {c : Chain} {prop mark : Pubkey}
-    (start : d.c = c) (before : Sizes c prop mark)
+theorem marked {op : UInt8} {n : Nat} (d : Attempt entry op n) {c : Chain} {prop mark : Pubkey}
+    (before : Sizes c prop mark)
     (cfg : (d.committed.acctOrEmpty cfgKey).data.size ≤ 1000)
     (made : (d.committed.acctOrEmpty mark).data.size = AppliedProposal.size.toNat)
     (paid : (d.committed.acctOrEmpty user).data = (c.acctOrEmpty user).data)
@@ -294,7 +294,7 @@ theorem rateOnce : ∃ (d again : ApplyRate) (other : ApplyWeight), d.ok ∧ Ref
   have out : ∀ k, k ∉ [cfgKey, rateMark, user] → d.committed.acctOrEmpty k = c.acctOrEmpty k := only
   have made : (d.committed.acctOrEmpty rateMark).data.size = AppliedProposal.size.toNat := new.2.2.1
   have after : Sizes d.committed rateProp rateMark := by
-    refine marked d ok rfl sizes ?_ made ?_ (fun k hk => out k ?_) ?_
+    refine marked d sizes ?_ made ?_ (fun k hk => out k ?_) ?_
     · rw [show d.committed.acctOrEmpty cfgKey = d.cfg.new from stays d ok (alive _ cdata), cdata.2.2]
       exact sizes.cfg
     · have data := congrArg ChainAcct.data paid.2
@@ -332,7 +332,7 @@ theorem weightOnce : ∃ (d again : ApplyWeight) (other : ApplyRate), d.ok ∧ R
   have out : ∀ k, k ∉ [cfgKey, weightMark, user, targetKey] → d.committed.acctOrEmpty k = c.acctOrEmpty k := only
   have made : (d.committed.acctOrEmpty weightMark).data.size = AppliedProposal.size.toNat := new.2.2.1
   have after : Sizes d.committed weightProp weightMark := by
-    refine marked d ok rfl sizes ?_ made ?_ (fun k hk => out k ?_) ?_
+    refine marked d sizes ?_ made ?_ (fun k hk => out k ?_) ?_
     · rw [show d.committed.acctOrEmpty cfgKey = d.cfg.new from stays d ok (alive _ cdata), cdata.2.2]
       exact sizes.cfg
     · have data := congrArg ChainAcct.data paid.2
@@ -1348,7 +1348,8 @@ theorem twoPeople :
   -- the histories
   have toSubmit : ∀ {es : List TxEntry} {c' : Chain}, HistoryPath (EntryStep dep) { c4 with slot := 60 } es c' →
       ∃ es', HistoryPath (EntryStep dep) (chain systemProgId) es' c' := fun rest =>
-    ⟨_, .entry assigned (.entry e1 (.entry e2 (.entry e3 (.entry e4 (ExampleProof.later _ 60 (by rw [s4_]; decide) rest)))))⟩
+    ⟨_, .entry assigned (.entry e1 (.entry e2 (.entry e3 (.entry e4
+      (ExampleProof.later _ 60 (by rw [s4_]; decide) rest)))))⟩
   have reach : ∀ {es : List TxEntry} {c' : Chain}, HistoryPath (EntryStep dep) { c4 with slot := 60 } es c' →
       Reached entry dep c' := fun rest => by
     obtain ⟨es', path⟩ := toSubmit rest

@@ -764,7 +764,8 @@ theorem afterSubmit (c : Chain) (slot : c.slot = 60) (w : World c 70000000) (cf 
     (t : TargetOk (c.acctOrEmpty targetKey)) (k : ChkOk (c.acctOrEmpty chkKey) 0)
     (counted : (chkOf (c.acctOrEmpty chkKey)).lastCountedSlot = 0) (p : PoolOk (c.acctOrEmpty poolKey) 0) :
     ∃ d : Submit, d.c = c ∧ d.pid = pid ∧ d.ok ∧ 0 < d.added ∧ d.pool.key = poolKey ∧ d.chk.key = chkKey ∧
-    d.cfg.key = cfgKey ∧ d.receipt.key = receiptKey ∧ d.to = 60 ∧ (chkOf (d.committed.acctOrEmpty chkKey)).lastCountedSlot = 60 ∧
+    d.cfg.key = cfgKey ∧ d.receipt.key = receiptKey ∧ d.to = 60 ∧
+    (chkOf (d.committed.acctOrEmpty chkKey)).lastCountedSlot = 60 ∧
     EntryStep dep c (.ours d.metas d.sg d.ix d.calls) d.committed ∧ d.committed.slot = 60 ∧
     World d.committed 70000000 ∧ CfgOk (d.committed.acctOrEmpty cfgKey) ∧
     ChkOk (d.committed.acctOrEmpty chkKey) 500 ∧ PoolOk (d.committed.acctOrEmpty poolKey) 500 := by
