@@ -323,7 +323,7 @@ theorem lentInsuranceComesBack (each : ∀ op ∈ Percolator.Core.rows.map Prod.
     exact sum_zero _ _ each
   have lending := ((Never.reached_sane Never.opsStep reached).2 dex).2.2.1 k is
   have nothing : (marketAt c k).realizedPool = 0 ∨ (marketAt c k).insFronted = 0 :=
-    lending.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+    lending.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   rcases nothing with empty | done
   · rw [zero] at le
     unfold room at le
