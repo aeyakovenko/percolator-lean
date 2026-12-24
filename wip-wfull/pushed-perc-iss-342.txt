@@ -90,3 +90,10 @@ wrip-takeover
 core-386-wwalk-4a
 core-386-wwalk-rows-merge
 wwords-sane-margin
+w143-derive
+wrecord-trade-examples
+pin
+wpin-trade-example
+w140-rows
+core-386-w137-step
+core-386-wwalk-table
