@@ -134,3 +134,4 @@ w272-ewma
 w271-premium-land
 wpin-trade-money
 wissues-cut
+wpin-token-account
