@@ -57,7 +57,7 @@ Shared code: [HandOn](Percolator/Core/Impl/HandOn.lean) 39, [Keys](Percolator/Co
 
 Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 108, [ExactCounts](Percolator/Core/Audit/ExactCounts.lean) 31, [Payment](Percolator/Core/Audit/Payment.lean) 48, [Plain](Percolator/Core/Audit/Plain.lean) 51, [Positions](Percolator/Core/Audit/Positions.lean) 142, [TakeoverWords](Percolator/Core/Audit/TakeoverWords.lean) 67, [Trade](Percolator/Core/Audit/Trade.lean) 235, [TradeWords](Percolator/Core/Audit/TradeWords.lean) 172.
 
-**In all: promises 3,500 lines, code 4,220 lines, each file counted once.**
+**In all: promises 3,536 lines, code 4,220 lines, each file counted once.**
 <!-- end guide -->
 
 ## 4. What is assumed about Solana
