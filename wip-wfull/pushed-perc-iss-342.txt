@@ -97,3 +97,5 @@ wpin-trade-example
 w140-rows
 core-386-w137-step
 core-386-wwalk-table
+w272-withdraw
+wdead-takeover
