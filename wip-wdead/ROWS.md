@@ -5,13 +5,13 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 
 - Passed: `wip-w143/derive/run.sh` (every file alone, axioms checked). Main `6c7cb15c`: all 93 files of that time in one
   run, then `OldExit` (rewritten), `OldQueueRows` (new) and three files with a new header. Main `add69491`: `OldTrade`
-  (now from the page alone), `OldCoreModel`, `OldLinkedCore`, `OldKeptPages`. A page that is renumbered later is no
+  (now from the page alone), `OldCoreModel`, `OldLinkedCore`, `OldKeptPages`, `OldKernel`. A page that is renumbered later is no
   reason to run a row again, unless a sentence that it uses got weaker.
 - "weaker" and "replaced by decision" are said where they hold; the file has the details.
 - A text without a theorem name is what the file's header says about the row.
 - "Left to the certification" (withdrawals): `certified_insuranceModule_withdraw_sound` on main.
 - Every row has a derivation, a decision that ended it, or a reason why it is not a promise; "no successor" marks what
-  no sentence says today. 40 rows of this file say "weaker"; the section "Weaker
+  no sentence says today. 41 rows of this file say "weaker"; the section "Weaker
   points that stood only in the headers of the files" has the rest.
 - Pages that are still there: 342 of their 449 sentences and words are the same text today. The others are in the
   tables or in "Pages that are still there".
@@ -974,3 +974,14 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | `CoreGenesisTraceOp23Witness`: `twmStub_policy_and_zeroExit`, `corePostGenesisTrace_op23_matcher_witness`, inner `postGenesis_safety_proj`, `u64_or_eq_zero`, `pk_eq_of_fields`, `twmTrace_*` | the same |
 | `LedgerTraceOpAccounting`: `liquidate_accounting`, `tradeWithMatcher_accounting`, `coreLiveOp_nativeAccounting`, `ledgerTrace_handler_extended`, `tokenOp_slot6_valid`, inner `mem_ne_zero_of_readU32_eq_mret` | proof steps: they discharged `NativeAccounting` for `CorePostGenesisTrace.safety` |
 | `LedgerTraceOpAccounting`: `postGen_tok22_accounting`, `token2022_vaultOps_accounting` | ended by decision: Token-2022 (percolator-lean#409) |
+| `PromiseCoreKernelFwd`: `bilateralReduceCore_full_close_fwd` | wip-wpin/derive/OldKernel: `full_close`, each side by itself |
+| `PromiseCoreKernelFwd`: `bilateralReduceCore_full_close_sweeps_zero_cap`, `witness_236_adl_full_close` | wip-wpin/derive/OldKernel: `remainder_stays`, `remainder_clears` (weaker: units that are worth no contract went in the same trade; now they stay until somebody calls ClearPosition, which anybody can) |
+| `PromiseCoreKernelFwd`: all others | proof steps: runs of old functions |
+| `AbstractKernelSpecs`: `settleFirewallLoss_spec`, `writeOffShortfall_spec` | wip-w143/derive/Losses: `own_money_first`, `buffer_pays` |
+| `AbstractKernelSpecs`: `realizeFrontedPnl_spec`, `realizeWinnerPnl_spec` | the page itself: `GainsPaidOrKept`, `MarketMoney` (Core/Audit/Portfolio) |
+| `AbstractKernelSpecs`: `syncLegMargins_frame`; `AbstractKernelSpecsCtx`: `legSlotFrame` | wip-wdead/derive/OldCoreModel: `trade_other_markets`, `takeover_other_markets`; wip-wrip/derive/OldLiq: `otherStays` |
+| `AbstractKernelSpecs`: `syncLegMargins_sums` | `Sane` after every call: `Headline.StaysSane` |
+| `AbstractKernelSpecsCtx`: `creditMarketFromLoser_spec`, `postAdlRawAddU64_err_wipedOut` | wip-wpin/derive/OldKernel: `loser_pays_in`, `none_opens` |
+| `AbstractKernelSpecsCtx`: `postAdlRawAddU64_err_overfull` | `Sane` excludes the state (`Limits`) |
+| `AbstractKernelSpecs`, `AbstractKernelSpecsCtx`: all others | proof steps |
+| `TypedTradeDslBridge` | proof steps: they carried `handleTrade_spec`, which has a row, to the deployed text |
