@@ -3,7 +3,7 @@ import Percolator.Insurance.Proofs.DepositRealCore
 import Percolator.Insurance.Proofs.EarningPromises
 import Percolator.Insurance.Proofs.HistoryExample
 import Percolator.Insurance.Proofs.Program
-import Percolator.Insurance.Proofs.ShareInsurance
+import Percolator.Insurance.Proofs.ShareFloor
 import Percolator.Insurance.Proofs.WithdrawRealCore
 
 /-! Every promise of the insurance program is proved. -/
@@ -15,7 +15,8 @@ theorem insurance_promises : Audit.InsurancePromises :=
     ExitExamples.request_promises, CancelPromises.cancel_promises, ExitExamples.forfeit_promises,
     EarningPromises.nobody_earns_earlier, Program.onlyListed, HistoryExample.history_promises,
     ShareInsurance.insuranceNeverFalls, ShareLoan.resolvingLosesTheLoan, ShareInsurance.resolvedNeverFalls,
-    ShareBuffer.bufferFallsOnlyByLosses, ShareBuffer.bufferNeverFallsOtherwise, ShareLoan.theKeyStays⟩
+    ShareBuffer.bufferFallsOnlyByLosses, ShareBuffer.bufferNeverFallsOtherwise, ShareLoan.theKeyStays,
+    ShareFloor.cashStaysAboveTheLimit⟩
 
 end Percolator.Insurance.Proofs
 

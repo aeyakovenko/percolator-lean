@@ -15,11 +15,14 @@ by all shares.
 1. As long as the market is not resolved, it never falls, whoever deposits, leaves, forfeits or trades. Rounding goes
    to those who stay.
    WARNING: a loan counts here at its full amount, also when the losers who have to repay it are already broke.
-   What I can take out NOW is only my share of the cash. That falls whenever insurance is lent, and leaving then gives
-   up my part of the loan.
+   What I can take out NOW is only my share of the cash. That falls whenever insurance is lent, how far says 7, and
+   leaving then gives up my part of the loan.
 2. It falls at one moment only: when the market is resolved while money is still lent. The loan is written off. The
    fall is at most the loan, for those who are in the pool at that moment.
 3. After that it never falls again.
+
+7. The cash behind a share can fall, because the market may lend it, but only down to the part that the market may not
+   lend: `10000 - maxFrontBps` of 10000 of the share's value. If it was below that already, it does not fall further.
 
 BUFFER POOL. The value of a share is the buffer divided by all shares.
 4. It falls only when Core runs with a position in this market that lost more than its unpaid gain and its lock, and
@@ -42,7 +45,7 @@ WHAT THIS LEAVES OUT. The page is about the value of one share, not about what I
 * My own request: from the request on I am paid at most what my shares were worth then. So I share the losses after it
   and not the gains.
 
-The premises of all six hold in one history of the two real programs: `Proofs/ShareStoryEnd.lean`.
+The premises of all seven hold in one history of the two real programs: `Proofs/ShareStoryEnd.lean`.
 -/
 set_option autoImplicit false
 
@@ -173,7 +176,18 @@ def TheKeyStays : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain
     PairedWith core (poolAt c k) k r.before ∧ backing core (poolAt c k) k r.before = 0 ∧
     (r.after.acctOrEmpty (poolAt c k).market).data.size = 0
 
+/-- 7. Insurance: the cash behind one share does not fall, or it is still at least the part of the share's value at the
+    start that the market may not lend. This holds from any state to any later one, also when the market is
+    resolved. The limit is a rule of the market and never changes. -/
+def CashStaysAboveTheLimit : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain) (es : List TxEntry),
+  Pooled ins core c k → (poolAt c k).poolKind = 0 → HistoryPath (AnyStep ins core) c es c' →
+  Paired core c k → Paired core c' k →
+  let m := marketOf c k
+  let cash' := (marketOf c' k).insurance.toNat
+  m.insurance.toNat * shares c' k ≤ cash' * shares c k ∨
+  insurers m * (10000 - m.maxFrontBps.toNat) * shares c' k ≤ cash' * 10000 * shares c k
+
 def Promises : Prop :=
   InsuranceNeverFalls ∧ ResolvingLosesTheLoan ∧ ResolvedNeverFalls ∧ BufferFallsOnlyByLosses ∧
-  BufferNeverFallsOtherwise ∧ TheKeyStays
+  BufferNeverFallsOtherwise ∧ TheKeyStays ∧ CashStaysAboveTheLimit
 end Percolator.Insurance.Audit.ShareValue

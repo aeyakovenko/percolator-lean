@@ -165,11 +165,11 @@ theorem noLess_step {e : TxEntry} {runs : List CoreRun} (was : Pooled ins core c
   obtain ⟨-, rules, some_⟩ := stays was path
   by_cases is : PairedWith core (poolAt c k) k c
   · rcases either was step with done | ⟨fewer, unsigned⟩
-    · exact done
+    · exact done.1
     · refine noLess_of some_ fewer ?_
       rw [behind_after rules]
       exact insurance_runs was.2.1 (forCore step) is kind (ShareBuffer.real was) unsigned (open_ is)
-  · exact noLess_unpaired some_ is
+  · exact (keeps_unpaired some_ is).1
 
 /-- Core sees a history of both programs as a history of its own. -/
 theorem forCore_all {es : List TxEntry} (path : HistoryPath (AnyStep ins core) c es c') :
@@ -230,7 +230,7 @@ theorem carry (Fine : Chain → Prop) {es : List TxEntry} (path : HistoryPath (A
         (ih step now (rules.then more) next)
       rw [rules.market]
       exact open_.imp (fun ⟨there, notResolved⟩ => ⟨rules.paired' there, notResolved⟩) id
-    · exact noLess_unpaired (stays was (path_append first ours)).2.2 fun no => is (rules.paired no)
+    · exact (keeps_unpaired (stays was (path_append first ours)).2.2 fun no => is (rules.paired no)).1
   | @reap a _ _ tail ih =>
     intro was rules fine
     obtain ⟨_, ours⟩ := forUs_all tail
@@ -240,7 +240,7 @@ theorem carry (Fine : Chain → Prop) {es : List TxEntry} (path : HistoryPath (A
       obtain ⟨now, more⟩ := pooled_then was (.reap (.nil _)) (reached_then was.2.1 (.reap (.nil _)))
       exact noLess_trans (noLess_quiet was (.reap (.nil _)) quiet) (ih step now (rules.then more)
         (step a _ was.2.1 is (fine is) ⟨_, .reap (.nil _)⟩ ⟨_, theirs⟩).2)
-    · exact noLess_unpaired (stays was (.reap ours)).2.2 fun no => is (rules.paired no)
+    · exact (keeps_unpaired (stays was (.reap ours)).2.2 fun no => is (rules.paired no)).1
   | @time a b _ _ slot accts tail ih =>
     intro was rules fine
     obtain ⟨_, ours⟩ := forUs_all tail
@@ -250,7 +250,7 @@ theorem carry (Fine : Chain → Prop) {es : List TxEntry} (path : HistoryPath (A
         (reached_then was.2.1 (.time slot accts (.nil _)))
       exact noLess_trans (noLess_quiet was (.time slot accts (.nil _)) (quiet_time accts)) (ih step now
         (rules.then more) (step a b was.2.1 is (fine is) ⟨_, .time slot accts (.nil _)⟩ ⟨_, theirs⟩).2)
-    · exact noLess_unpaired (stays was (.time slot accts ours)).2.2 fun no => is (rules.paired no)
+    · exact (keeps_unpaired (stays was (.time slot accts ours)).2.2 fun no => is (rules.paired no)).1
 
 theorem insuranceNeverFalls : InsuranceNeverFalls := by
   intro ins core k c c' es was kind path paired notResolved

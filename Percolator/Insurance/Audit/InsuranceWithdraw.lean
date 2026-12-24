@@ -23,6 +23,13 @@ of it, also if it comes back later. So name the least that you accept: if it wou
 leave when the money is repaid. It is repaid when losing portfolios are refreshed. Anybody can do that, also in the same
 transaction before the withdrawal. What a loser can never repay is written off when the market is resolved.
 
+**WARNING.** A waiting payout can shrink until you are paid, and you cannot stop it. In an insurance pool: when a
+winner is paid and the losers have not paid yet, the market lends insurance. Anybody can cause that by refreshing the
+winner (Core's Op 10), and trades can too. The market's limit `maxFrontBps` says how much it may lend: with 5000 a
+loan leaves at least half of a share's value in cash, with 0 nothing is lent, with 10000 all of it can be lent
+(`ShareValue`, 7). The loan returns to the insurance when the losers pay, and who has cancelled the request keeps the
+share of it. In a buffer pool, broke positions can cost all of the buffer.
+
 Lent money does not lock you in, unless all of the insurance is lent, or so much that your part is less than one unit:
 otherwise you can always leave with your part of the rest (7).
 

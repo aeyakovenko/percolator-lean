@@ -1,5 +1,5 @@
 import Percolator.Core.Proofs.StoryCrashEnd
-import Percolator.Insurance.Proofs.ShareInsurance
+import Percolator.Insurance.Proofs.ShareFloor
 import Percolator.Insurance.Proofs.ShareStorySteps
 
 /-!
@@ -274,6 +274,15 @@ theorem shown6 : Pooled ins dep (chain insured) insuranceKey ∧ Paired dep (cha
   cases kind
   all_goals decide +kernel
 
+/-- 7: over the loan. The cash behind the shares falls. -/
+theorem shown7 : Pooled ins dep (chain insured) insuranceKey ∧ (poolAt (chain insured) insuranceKey).poolKind = 0 ∧
+    Both insured lent ∧ Paired dep (chain insured) insuranceKey ∧ Paired dep (chain lent) insuranceKey ∧
+    (marketOf (chain lent) insuranceKey).insurance.toNat * shares (chain insured) insuranceKey <
+      (marketOf (chain insured) insuranceKey).insurance.toNat * shares (chain lent) insuranceKey ∧
+    (marketOf (chain insured) insuranceKey).maxFrontBps < 10000 :=
+  ⟨pooled_insured, by decide +kernel, both_lent, show PairedWith dep _ _ _ by decide +kernel,
+    show PairedWith dep _ _ _ by decide +kernel, by decide +kernel, by decide +kernel⟩
+
 /-! ### Each sentence is used once
 
 This compiles only while the places above satisfy every premise of the sentence, as the page has it now. -/
@@ -314,6 +323,13 @@ example : poolAt (chain ended) insuranceKey = { poolAt (chain insured) insurance
     totalShares := (poolAt (chain ended) insuranceKey).totalShares } :=
   let ⟨pool, _, _, _, _, path, _⟩ := shown6
   (ShareLoan.theKeyStays _ _ _ _ _ pool).1 path
+
+/-- 7: the cash does fall, so the second case is the one that holds. -/
+example : let m := marketOf (chain insured) insuranceKey
+    insurers m * (10000 - m.maxFrontBps.toNat) * shares (chain lent) insuranceKey ≤
+      (marketOf (chain lent) insuranceKey).insurance.toNat * 10000 * shares (chain insured) insuranceKey :=
+  let ⟨pool, kind, ⟨_, path⟩, before, after, falls, _⟩ := shown7
+  (ShareFloor.cashStaysAboveTheLimit _ _ _ _ _ _ pool kind path before after).resolve_left (Nat.not_le_of_lt falls)
 
 end Percolator.Insurance.Proofs.ShareStory
 
