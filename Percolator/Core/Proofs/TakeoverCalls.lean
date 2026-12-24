@@ -4,6 +4,7 @@ import Percolator.Core.Proofs.TakeoverAllowed
 import Percolator.Core.Proofs.TakeoverKept
 import Percolator.Core.Proofs.TakeoverSigned
 import Percolator.Core.Proofs.TakeoverTable
+import Percolator.Core.Proofs.Program
 
 /-!
 # The sentences of the takeover, over the compiled program
@@ -23,6 +24,10 @@ open Percolator.Core.Impl.TakeoverProgram
 open Percolator.Core.Proofs.TakeoverRan (inp)
 
 /-! ### What the program read -/
+
+/-- A call of this operation runs its handler. -/
+theorem routed : Attempt.Routes Percolator.Core.program IxOp.takeover entry :=
+  Percolator.Core.routes (by simp [Percolator.Core.rows])
 
 variable {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
 
@@ -153,7 +158,7 @@ structure Does (r : Call) : Prop where
 
 theorem does (r : Call) (happened : r.Happened) : Does r := by
   obtain ⟨ok, sane⟩ := happened
-  have ran_ := r.ran ok
+  have ran_ := r.ran_routed routed ok
   obtain ⟨st, post, same, stack, now, time, calls_, caller, privileges, lens, rent, policy, unlinked, run, done_,
     made⟩ := ran_
   obtain ⟨count, b, out, did, -, after, replied⟩ :=

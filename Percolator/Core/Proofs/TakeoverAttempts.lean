@@ -149,8 +149,8 @@ theorem of_this_dex (count : 4 ≤ ms.length) {b : OfferCall.Asked Read St}
   · refine absurd ?_ sizes
     rw [← size, p.2.1, UInt64.ofNat_toNat]
 
-theorem takes (d : Attempt Percolator.Core.Impl.TakeoverProgram.entry 15 0) (ok : d.ok) : TradeAttempts.Takes d := by
-  have ran_ := d.ran ok
+theorem takes (d : Attempt Percolator.Core.program IxOp.takeover 0) (ok : d.ok) : TradeAttempts.Takes d := by
+  have ran_ := d.ran_routed TakeoverCalls.routed ok
   obtain ⟨st, post, same, stack, now, time, calls_, caller, privileges, lens, rent, policy, unlinked, run, done_,
     made⟩ := ran_
   obtain ⟨count, b, out, did, noCalls, after, replied⟩ := Percolator.Core.Impl.TakeoverProgram.ran d.c d.committed

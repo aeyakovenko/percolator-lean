@@ -1,7 +1,7 @@
-import Percolator.Core.Impl.TakeoverProgramPointers
 import Percolator.Core.Audit.TakeoverWords
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.TransactionHandlerTransfer
+import Percolator.Core.Program
 /-! # Takeover (Op 15)
 Whoever finds a position whose lock is not full may take over a part of it, or all of it, at the last price, and gets a
 fee out of that lock. A takeover settles nothing: both portfolios are up to date before, so the two refreshes and the
@@ -24,7 +24,7 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.TradeText (onSide openIn position)
 
 accounts Accounts := dex, loser, taker, owner
-svm_call Call accounts Accounts entry TakeoverProgram.entry opcode 15
+svm_call Call accounts Accounts entry Percolator.Core.program opcode IxOp.takeover
   records dex : Rec.Dex, loser : Rec.Portfolio, taker : Rec.Portfolio passed markets : Rec.Market
 
 namespace Call
