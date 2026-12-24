@@ -1,5 +1,5 @@
 import Percolator.Core.Audit.TradeOp11
-import LeanSVM.Verify.WitnessAuto
+import Percolator.Core.Proofs.TradeExamples
 import Percolator.Core.Proofs.TradeRunsOk
 import Percolator.Core.Proofs.KernelPut
 
@@ -20,44 +20,11 @@ set_option autoImplicit false
 
 namespace Percolator.Core.Audit.TradeOp11.Example
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
-
-def key (n : UInt64) : Pubkey := ⟨n, 0, 0, 0⟩
-def u64 (v : UInt64) : List UInt8 := u64ToLeBytes v
-def pk (n : UInt64) : List UInt8 := pubkeyToBytes (key n)
-def zeros (n : Nat) : List UInt8 := List.replicate n 0
-
-def dex : ChainAcct := ⟨key 10, key 1, 1, ⟨⟨[0x50, 0x44, 0x45, 0x58] ++ zeros (Rec.Dex.size.toNat - 4)⟩⟩, false⟩
-
-/-- A market at 100 with margins of 10% and 5% and a fee of 0.1%. -/
-def market (k id oi raw legs cash owed : UInt64) : ChainAcct :=
-  ⟨key k, key 1, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50, 0, 0, 0, 0] ++ u64 id ++ pk 10 ++ zeros 32 ++ pk 32 ++ zeros 96 ++
-    u64 1000 ++ u64 500 ++ u64 100 ++ u64 10 ++ u64 75 ++ u64 1000000000000 ++ u64 1 ++ u64 200 ++ u64 0 ++
-    u64 100000000 ++ u64 1 ++ u64 PREM_ZERO ++ u64 K_ZERO ++ u64 K_ZERO ++ u64 oi ++ u64 oi ++ u64 raw ++
-    u64 raw ++ u64 legs ++ u64 cash ++ u64 0 ++ u64 owed ++ zeros 40⟩⟩, false⟩
-
-/-- A record of a position. -/
-def leg (side : UInt8) (id market raw gain mm im lock : UInt64) : List UInt8 :=
-  [1, side, 0, 0, 0, 0, 0, 0] ++ u64 id ++ pk market ++ u64 raw ++ u64 K_ZERO ++ u64 gain ++ u64 mm ++ u64 im ++
-    u64 lock
-
-def portfolio (k owner capital locked mm im : UInt64) (legs : List UInt8) : ChainAcct :=
-  ⟨key k, key 1, 1, ⟨⟨[0x50, 0x46, 0x4C, 0x4F, 0, 0, 0, 0] ++ pk 10 ++ pk owner ++ zeros 32 ++ u64 capital ++
-    u64 locked ++ u64 mm ++ u64 im ++ legs ++ zeros (768 - legs.length)⟩⟩, false⟩
-
-/-- 8 of cash in two locks, and a gain of 20 in market C. -/
-def buyer : ChainAcct := portfolio 20 30 0 8000000 10000000 20000000
-  (leg SIDE_SHORT 1 11 1000000 0 5000000 10000000 5000000 ++
-   leg SIDE_SHORT 2 12 1000000 0 5000000 10000000 3000000 ++
-   leg SIDE_FLAT 3 13 0 20000000 0 0 0)
-
-def seller : ChainAcct := portfolio 21 31 100000000 5000000 5000000 10000000
-  (leg SIDE_LONG 1 11 1000000 0 5000000 10000000 5000000)
+open Percolator.Core.Proofs.TradeExamples
 
 def chain : Chain := WitnessAuto.mkChain 1
   [dex, buyer, seller, market 11 1 1000000 1000000 2 0 0, market 12 2 1000000 1000000 2 0 0,
     market 13 3 0 0 1 20000000 20000000]
-
-def order (only : UInt8) (qty price : UInt64) : List UInt8 := [only, 0] ++ u64 qty ++ u64 price
 
 def data : ByteArray := ⟨⟨[IxOp.trade] ++ order 0 2000000 101000000 ++ order 1 1000000 99000000 ++ order 0 0 0⟩⟩
 
