@@ -44,9 +44,9 @@ theorem isPortfolio {k : Pubkey} (h : PortfolioOf chain (key 1) (key 10) k) : k 
   case inr.inr.inl => exact .inr rfl
   all_goals exact absurd h (by decide +kernel)
 
-theorem both {k : Pubkey} (_mkt : k ∈ [key 11, key 12, key 13]) (f : Rec.Leg → Nat)
-    {bound : Nat} (all : heldIn chain [key 20, key 21] k f ≤ bound) (ps : List Pubkey) (once : ps.Nodup)
-    (are : ∀ p ∈ ps, p = key 20 ∨ p = key 21) : heldIn chain ps k f ≤ bound := by
+theorem both {c : Chain} {k : Pubkey} (f : Rec.Leg → Nat)
+    {bound : Nat} (all : heldIn c [key 20, key 21] k f ≤ bound) (ps : List Pubkey) (once : ps.Nodup)
+    (are : ∀ p ∈ ps, p = key 20 ∨ p = key 21) : heldIn c ps k f ≤ bound := by
   refine Nat.le_trans ?_ all
   match ps, once, are with
   | [], _, _ => exact Nat.zero_le _
@@ -98,22 +98,46 @@ theorem limits : ∀ k ∈ [key 11, key 12, key 13], Limits (marketAt chain k) :
   unfold Limits
   decide +kernel
 
-theorem sane : Sane chain (key 1) (key 10) := by
-  refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => ?_, fun k hk => ?_⟩
-  · have mkt := isMarket hk
-    have are := fun p h => isPortfolio (all p h)
-    obtain ⟨a, b, c, d⟩ := sums k mkt
-    exact ⟨both mkt _ a ps once are, both mkt _ b ps once are, both mkt _ c ps once are, both mkt _ d ps once are⟩
+/-- What is always true holds on any chain that has these two portfolios and three markets. -/
+theorem sane_of {c : Chain}
+    (isMarket : ∀ k, MarketOf c (key 1) (key 10) k → k ∈ [key 11, key 12, key 13])
+    (isPortfolio : ∀ k, PortfolioOf c (key 1) (key 10) k → k = key 20 ∨ k = key 21)
+    (sums : ∀ k ∈ [key 11, key 12, key 13], let m := marketAt c k
+      heldIn c [key 20, key 21] k (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
+      heldIn c [key 20, key 21] k (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+      heldIn c [key 20, key 21] k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
+      heldIn c [key 20, key 21] k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat)
+    (totals : ∀ p ∈ [key 20, key 21], SumsExact (c.acctOrEmpty p).data)
+    (free : ∀ p ∈ [key 20, key 21], ∀ j < 8, (positionIn (c.acctOrEmpty p).data j).active = 0 →
+      positionIn (c.acctOrEmpty p).data j = noPosition)
+    (once : ∀ p ∈ [key 20, key 21], ((positions c p).map (·.marketId)).Nodup)
+    (real : ∀ p ∈ [key 20, key 21], ∀ l ∈ positions c p,
+      MarketOf c (key 1) (key 10) l.market ∧ l.marketId = (marketAt c l.market).marketId ∧
+      (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧ (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧
+      (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
+      (l.side ≠ SIDE_FLAT → (marketAt c l.market).status ≠ STATUS_RESOLVED) ∧
+      l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57)
+    (limits : ∀ k ∈ [key 11, key 12, key 13], Limits (marketAt c k))
+    (held : ∀ k ∈ [key 11, key 12, key 13, key 20, key 21], (c.acctOrEmpty k).lamports ≠ 0) :
+    Sane c (key 1) (key 10) := by
+  refine ⟨fun ps once' all k hk => ?_, fun p hp => ?_, fun k hk => ?_, fun k hk => ?_⟩
+  · have are := fun p h => isPortfolio p (all p h)
+    obtain ⟨a, b, d, e⟩ := sums k (isMarket k hk)
+    exact ⟨both _ a ps once' are, both _ b ps once' are, both _ d ps once' are, both _ e ps once' are⟩
   · have mem : p ∈ [key 20, key 21] := by
-      rcases isPortfolio hp with rfl | rfl <;> decide
+      rcases isPortfolio p hp with rfl | rfl <;> decide
     exact ⟨totals p mem, free p mem, once p mem, real p mem⟩
-  · exact limits k (isMarket hk)
-  · have held : ∀ k ∈ [key 11, key 12, key 13, key 20, key 21], (chain.acctOrEmpty k).lamports ≠ 0 := by
-      decide +kernel
-    refine held k ?_
+  · exact limits k (isMarket k hk)
+  · refine held k ?_
     rcases hk with hk | hk
-    · exact List.mem_append_left [key 20, key 21] (isMarket hk)
-    · rcases isPortfolio hk with rfl | rfl <;> decide
+    · exact List.mem_append_left [key 20, key 21] (isMarket k hk)
+    · rcases isPortfolio k hk with rfl | rfl <;> decide
+
+theorem held : ∀ k ∈ [key 11, key 12, key 13, key 20, key 21], (chain.acctOrEmpty k).lamports ≠ 0 := by
+  decide +kernel
+
+theorem sane : Sane chain (key 1) (key 10) :=
+  sane_of (fun _ => isMarket) (fun _ => isPortfolio) sums totals free once real limits held
 
 theorem happened : trade.Happened := ⟨ok, sane, by unfold NotATokenProgram; decide +kernel⟩
 
