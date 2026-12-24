@@ -155,7 +155,7 @@ theorem ok : trade23.ok := by
     exact ⟨post, (congrFun (congrFun Impl.TradeWithMatcher.entry_is _) _).trans run⟩
   have program : (inputs23 chain23).key 4 = mm := by decide +kernel
   have given : call.callAccounts (inputs23 chain23) = given3 := by decide +kernel
-  refine Percolator.Core.Proofs.TradeMatcherRuns.main_ok call Impl.TradeWithMatcher.compiled (calleeModel mm quote) []
+  refine Percolator.Core.Proofs.TradeOp23Runs.main_ok call Impl.TradeWithMatcher.compiled (calleeModel mm quote) []
     (fun _ _ => none) unlinked_nil trade23.fits count23 (by decide +kernel) (by decide +kernel) (b := b) before
     ?_ (by decide +kernel) ?_ ?_
   · change (inputs23 chain23).key 4 ≠ key 1
