@@ -63,7 +63,7 @@ WHAT IS LEFT, and is not a bug:
   next call.
 * If a closed broke position held every contract of its side, the other side is out too: its units are worth nothing,
   and the market takes no new position until every one of them is cleared. Anybody may clear them, after a refresh.
-  Each clearing takes its units off; that the last one leaves none is not proved.
+  Each clearing takes its units off, and a side on which nobody holds a position has none left.
 * A market whose oracle stops blocks my new positions until someone starts its wind-down (its `maxStaleness`).
 * At most 8 positions. -/
 set_option autoImplicit false

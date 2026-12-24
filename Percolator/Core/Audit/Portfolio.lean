@@ -216,8 +216,8 @@ def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
     the market's rules stay.
     WARNING: if the closed position held every contract of its side, the holders of the other side are out too. Their
     units are worth nothing, and the market takes no new position until every one of them is cleared (`ClearPosition`,
-    anybody may; `Proofs/DeadSide.lean`). Each clearing takes its units off; that the last one leaves none is not
-    proved. -/
+    anybody may; `Proofs/DeadSide.lean`). Each clearing takes its units off, and a side on which nobody holds
+    a position has none left (`DeadSide.nobody_left`). -/
 def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened → ∀ l ∈ r.mine, r.Broke l →
   let m := r.m l; let m' := marketAt r.after l.market; let long := l.side = SIDE_LONG
   let own := if long then m'.rawBasisLong else m'.rawBasisShort

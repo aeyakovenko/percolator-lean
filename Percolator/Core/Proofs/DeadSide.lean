@@ -1,4 +1,5 @@
 import Percolator.Core.Audit.ClearPosition
+import Percolator.Core.Proofs.HistoryOps
 import Percolator.Core.Proofs.Share
 
 /-! # A side without contracts
@@ -7,12 +8,14 @@ When the closing of a broke position takes all contracts, the holders on the OTH
 nothing. It stays such a side, and the market active, also when one of them is broke and closed. `clearDeadLeg`
 closes them, for anybody (`ClearPosition.OnlyDeadOrWindingDown`, `ItWorks`: proved in `ClearPositionWorks`). While one
 unit is left, a fill cannot add on that side (`dead_side_takes_nothing`), so the market takes no new position: every
-new contract has two sides. When the units are gone, adding works again (`empty_side_opens`). -/
+new contract has two sides. The last clearing leaves
+none (`nobody_left`), and then adding works again (`empty_side_opens`). -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Proofs.DeadSide
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslArith
 open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit Percolator.Core.Audit.ClearPosition
+open Percolator.Core.Audit.Exact Percolator.Core.Audit.Positions
 open Percolator.Core.Impl.Settle (Side)
 open Percolator.Core.Impl.TradeSides (move)
 
@@ -61,5 +64,32 @@ theorem clearing_the_dead_side (r : Call) (l : Rec.Leg) (kept : OthersKeepTheirs
     exact ⟨(UInt64.toNat_inj.mp sides.1).trans none, sides.2.1, last _ _ sides.2.1⟩
   · simp only [units, contracts, long, s, ↓reduceIte, Nat.add_zero] at sides none ⊢
     exact ⟨(UInt64.toNat_inj.mp sides.1).trans none, sides.2.1, last _ _ sides.2.1⟩
+
+private theorem sum_zero : ∀ {l : List Nat}, (∀ n ∈ l, n = 0) → l.sum = 0
+  | [], _ => rfl
+  | a :: l, all => by
+    rw [List.sum_cons, all a (List.mem_cons_self ..), sum_zero fun n m => all n (List.mem_cons_of_mem _ m)]
+
+/-- **The last clearing leaves none**: a side that nobody holds a position on has no units. -/
+theorem nobody_left {dep : Deployment} {c : Chain} (reached : Reached Percolator.Core.program dep c) {dex k : Pubkey}
+    (is : MarketOf c dep.progId dex k) (side : UInt8)
+    (none : ∀ p, PortfolioOf c dep.progId dex p → ∀ l ∈ positions c p, l.market = k → l.side ≠ side) :
+    (side = SIDE_LONG → (marketAt c k).rawBasisLong = 0) ∧
+      (side = SIDE_SHORT → (marketAt c k).rawBasisShort = 0) := by
+  obtain ⟨⟨ps, -, are, -, counted⟩, -⟩ := Proofs.Exact.reached_exact_of Proofs.Never.opsStep reached dex
+  obtain ⟨long, short, -⟩ := counted k is
+  have zero : heldIn c ps k (units side) = 0 := by
+    unfold heldIn
+    refine sum_zero fun n m => ?_
+    obtain ⟨p, mem, rfl⟩ := List.mem_map.mp m
+    refine sum_zero fun n m => ?_
+    obtain ⟨l, has, rfl⟩ := List.mem_map.mp m
+    obtain ⟨l_, here⟩ := List.mem_filter.mp has
+    exact ite_eq_right (none p (are p mem) l l_ (by simpa using here))
+  constructor
+  · rintro rfl
+    exact UInt64.toNat_inj.mp (long.symm.trans zero)
+  · rintro rfl
+    exact UInt64.toNat_inj.mp (short.symm.trans zero)
 
 end Percolator.Core.Proofs.DeadSide
