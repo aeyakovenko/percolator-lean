@@ -2553,15 +2553,13 @@ theorem below {base far : Nat} (le : far ≤ base) : (base : Int) + -(far : Int)
 
 theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
     ∀ f ∈ d.fills,
-    let m := f.m d.before; let old : Int := m.premiumEwma.toNat
-    let new : Int := (f.m d.after).premiumEwma.toNat
+    let m := f.m d.before; let m' := f.m d.after; let old : Int := m.premiumEwma.toNat
     let far : Int := min (f.far d.before * 1000000 / f.mark d.before) (m.maxMoveBps.toNat * 100)
     let own : Int := PREM_ZERO.toNat + (if f.price = 0 then 0 else if f.mark d.before ≤ f.price then far else -far)
-    (m.tradeFeeBps = 0 ∨ f.bothClose d.before = f.qty → new = old) ∧
-    min old own ≤ new ∧ new ≤ max old own ∧ 4 * (new - old).natAbs ≤ (own - old).natAbs ∧
-    (new - old).natAbs * max (f.m d.after).oiLong.toNat (f.m d.after).oiShort.toNat ≤
-      (own - old).natAbs * (f.handedOver d.before + f.bothOpen d.before) := by
-  intro f mem m old new far own
+    let part := Nat.min ((f.handedOver d.before + f.bothOpen d.before) * 1000000 /
+      max m'.oiLong.toNat m'.oiShort.toNat) 250000
+    (m'.premiumEwma.toNat : Int) = if m.tradeFeeBps = 0 then old else old + ((own - old) * part).tdiv 1000000 := by
+  intro f mem m after old far own part
   obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
   have header := done.header f mem
   have so := sound done sane mem
@@ -2577,8 +2575,8 @@ theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     · exact done.records
     · exact done.records.symm
   have now : f.m d.after = marketWith m m' := fd.market
-  have newIs : new = (m'.premium.toNat : Int) := by
-    change (((f.m d.after).premiumEwma.toNat : Nat) : Int) = _
+  have newIs : after.premiumEwma = m'.premium := by
+    change (f.m d.after).premiumEwma = _
     rw [now]
     rfl
   have oiL : (f.m d.after).oiLong = m'.long.contracts := by rw [now]; rfl
@@ -2646,23 +2644,14 @@ theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
   have s_eq : split_ = Impl.TradeMoney.split (UInt64.ofNat f.qty) short long := by
     rw [isSplit, ← hs, ← hl, us, ul]
   rw [s_eq, over, opens] at none some
-  -- nothing moves: no fee, or both only close
-  have stays : f.handedOver d.before + f.bothOpen d.before = 0 → new = old := fun z => by
-    rw [newIs, none z]
-    rfl
-  have still : f.bothClose d.before = f.qty → f.handedOver d.before + f.bothOpen d.before = 0 := by
-    intro h
-    have := sp.2.2
-    rw [closes, over, opens, qty] at this
-    omega
+  rw [newIs]
   by_cases moved : f.handedOver d.before + f.bothOpen d.before = 0
-  · have same := stays moved
-    rw [same]
-    refine ⟨fun _ => rfl, Int.min_le_left _ _, Int.le_max_left _ _, ?_, ?_⟩
-    · rw [Int.sub_self]
-      exact Nat.zero_le _
-    · rw [Int.sub_self, Int.natAbs_zero, Nat.zero_mul]
-      exact Nat.zero_le _
+  · have still : part = 0 := by
+      change Nat.min ((f.handedOver d.before + f.bothOpen d.before) * 1000000 / _) 250000 = 0
+      rw [moved, Nat.zero_mul, Nat.zero_div]
+      rfl
+    rw [none moved, still, Int.natCast_zero, Int.mul_zero, Int.zero_tdiv, Int.add_zero, ite_self]
+    rfl
   have bound : f.handedOver d.before + f.bothOpen d.before ≤ 10 ^ 13 := by
     have top : MAX_OI.toNat = 10 ^ 13 := rfl
     have a := UInt64.le_iff_toNat_le.mp maxL
@@ -2715,7 +2704,6 @@ theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     change m.maxMoveBps.toNat ≤ 10000
     omega
   have pulled := some moveLe priceLe (by change m.markPrice.toNat ≤ _; omega) bound ⟨premLow, premHigh⟩ moved
-  have newNat : m'.premium.toNat = m'.premium.toNat := rfl
   have own_ : own = (Proofs.TradeStep.target (termsOf m)
       (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark) : Int) := by
     change (PREM_ZERO.toNat : Int) + _ = _
@@ -2766,22 +2754,11 @@ theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
   dsimp only at pulled
   have terms : termsOf (f.m d.before) = termsOf m := rfl
   rw [terms] at pulled
-  have oldIs : old = (m.premiumEwma.toNat : Int) := rfl
-  refine ⟨fun h => ?_, ?_, ?_, ?_, ?_⟩
-  · rcases h with h | h
-    · rw [newIs, pulled.free (.inl h), oldIs]
-    · exact absurd (still h) moved
-  · have := pulled.between
-    rw [newIs, own_, oldIs]
-    omega
-  · have := pulled.between
-    rw [newIs, own_, oldIs]
-    omega
-  · have := pulled.quarter
-    rw [newIs, own_, oldIs]
-    exact this
-  · have := pulled.share
-    rw [newIs, own_, oldIs, ← contracts, ← movedNat]
-    exact this
+  by_cases free : m.tradeFeeBps = 0
+  · rw [ite_eq_left free, pulled.free (.inl free)]
+  · have moves := pulled.exact_ free (by
+      change (m.tradeFeeBps != 0) = true
+      simpa using free)
+    rw [ite_eq_right free, moves, own_, movedNat, contracts]
 
 end Percolator.Core.Proofs.TradeDone

@@ -160,19 +160,17 @@ def OpenInterest (d : Deal) : Prop := ∀ f ∈ d.fills, let m := f.m d.before; 
   m'.oiShort.toNat + f.bothClose d.before = m.oiShort.toNat + f.bothOpen d.before ∧
   (f.Uncut d.before → f.Uncut d.after)
 
-/-- 8. **The premium average** (it moves the mark while the live feed is down) moves only towards this fill's own
-premium, only in a market with a fee, never when both only close; at most a quarter of the way, and at most the share
-of the contracts handed over or opened in the open contracts. These are limits: it may move less, or not at all.
-WARNING: a limit per fill, not per slot. Somebody who receives the fees can push it for free by self-trading. -/
+/-- 8. **The premium average** (it moves the mark while the live feed is down) moves towards this fill's own premium, by
+a share: the contracts handed over or opened, divided by the open contracts, a quarter at most, rounded down. In a
+market without a fee it stays.
+WARNING: a quarter per fill, not per slot. Somebody who receives the fees can push it for free by self-trading. -/
 def PremiumMoves (d : Deal) : Prop := ∀ f ∈ d.fills,
-  let m := f.m d.before; let old : Int := m.premiumEwma.toNat
-  let new : Int := (f.m d.after).premiumEwma.toNat
+  let m := f.m d.before; let m' := f.m d.after; let old : Int := m.premiumEwma.toNat
   let far : Int := min (f.far d.before * 1000000 / f.mark d.before) (m.maxMoveBps.toNat * 100)
   let own : Int := PREM_ZERO.toNat + (if f.price = 0 then 0 else if f.mark d.before ≤ f.price then far else -far)
-  (m.tradeFeeBps = 0 ∨ f.bothClose d.before = f.qty → new = old) ∧
-  min old own ≤ new ∧ new ≤ max old own ∧ 4 * (new - old).natAbs ≤ (own - old).natAbs ∧
-  (new - old).natAbs * max (f.m d.after).oiLong.toNat (f.m d.after).oiShort.toNat ≤
-    (own - old).natAbs * (f.handedOver d.before + f.bothOpen d.before)
+  let moved := f.handedOver d.before + f.bothOpen d.before
+  let part := min (moved * 1000000 / max m'.oiLong.toNat m'.oiShort.toNat) 250000
+  (m'.premiumEwma.toNat : Int) = if m.tradeFeeBps = 0 then old else old + ((own - old) * part).tdiv 1000000
 
 /-- 9. **The money is there.** A trade never lowers the balance of a token account, this DEX's vault or any other. Where
 the balance is as before, what the DEX owes stays covered, because the two portfolios and the traded markets record

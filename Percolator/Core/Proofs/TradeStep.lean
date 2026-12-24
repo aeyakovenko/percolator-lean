@@ -54,18 +54,6 @@ theorem scaled_toNat {a c : UInt64} (h : a.toNat ≤ 10 ^ 13) :
   have ps : POS_SCALE.toNat = 1000000 := by decide
   rw [UInt64.toNat_div, UInt64.toNat_mul, ps, Nat.mod_eq_of_lt (by omega)]
 
-/-- A share of at most a quarter, and at most `qty` of `contracts`. -/
-theorem part_ok {n w qty contracts : Nat} (hw : w ≤ 250000) (hs : w * contracts ≤ qty * 1000000) :
-    4 * (n * w / 1000000) ≤ n ∧ n * w / 1000000 * contracts ≤ n * qty := by
-  have a1 : n * w ≤ n * 250000 := Nat.mul_le_mul_left _ hw
-  refine ⟨by omega, Nat.le_of_mul_le_mul_right (c := 1000000) ?_ (by decide)⟩
-  calc n * w / 1000000 * contracts * 1000000
-      = n * w / 1000000 * 1000000 * contracts := Nat.mul_right_comm _ _ _
-    _ ≤ n * w * contracts := Nat.mul_le_mul_right _ (Nat.div_mul_le_self _ _)
-    _ = n * (w * contracts) := Nat.mul_assoc _ _ _
-    _ ≤ n * (qty * 1000000) := Nat.mul_le_mul_left _ hs
-    _ = n * qty * 1000000 := (Nat.mul_assoc _ _ _).symm
-
 theorem weighted_toNat {n w : UInt64} (hn : n.toNat ≤ 2 * 10 ^ 12) (hw : w.toNat ≤ 250000) :
     (n * w / POS_SCALE).toNat = n.toNat * w.toNat / 1000000 := by
   have ps : POS_SCALE.toNat = 1000000 := by decide
@@ -78,11 +66,9 @@ structure Pulled (t : Terms) (qty contracts price old new : UInt64) : Prop where
   free : t.feeBps = 0 ∨ t.premium = false → new = old
   /-- It moves towards the trade's own premium and never past it. -/
   between : min old.toNat (target t price) ≤ new.toNat ∧ new.toNat ≤ max old.toNat (target t price)
-  /-- At most a quarter of the way. -/
-  quarter : 4 * ((new.toNat : Int) - old.toNat).natAbs ≤ ((target t price : Int) - old.toNat).natAbs
-  /-- At most the trade's share of the open contracts of the way. -/
-  share : ((new.toNat : Int) - old.toNat).natAbs * contracts.toNat ≤
-    ((target t price : Int) - old.toNat).natAbs * qty.toNat
+  /-- It goes the trade's share of the open contracts of the way, a quarter at most. -/
+  exact_ : t.feeBps ≠ 0 → t.premium = true → (new.toNat : Int) = old.toNat +
+    (((target t price : Int) - old.toNat) * (Nat.min (qty.toNat * 1000000 / contracts.toNat) 250000 : Nat)).tdiv 1000000
 
 theorem movePremium_ok {t : Terms} {qty contracts price old : UInt64}
     (hMove : t.maxMoveBps.toNat ≤ 10000) (hPrice : price.toNat ≤ 10 ^ 12) (hMark : t.mark.toNat ≤ 10 ^ 12)
@@ -107,9 +93,6 @@ theorem movePremium_ok {t : Terms} {qty contracts price old : UInt64}
   dsimp only
   generalize least ((excess price t.mark + excess t.mark price) * POS_SCALE / t.mark) (t.maxMoveBps * 100) = d at *
   generalize least (qty * POS_SCALE / contracts) MAX_PREM_WEIGHT_E6 = w at *
-  have hShare : w.toNat * contracts.toNat ≤ qty.toNat * 1000000 := by
-    rw [hw]
-    exact Nat.le_trans (Nat.mul_le_mul_right _ (Nat.min_le_left _ _)) (Nat.div_mul_le_self _ _)
   have hQuarter : w.toNat ≤ 250000 := by
     rw [hw]
     exact Nat.min_le_right _ _
@@ -122,33 +105,38 @@ theorem movePremium_ok {t : Terms} {qty contracts price old : UInt64}
     unfold target
     split <;> omega
   generalize (if t.mark ≤ price then PREM_ZERO + d else PREM_ZERO - d) = goal at *
-  clear hw g hd hD hMove hPrice hMark hQty
+  clear g hd hD hMove hPrice hMark hQty
   by_cases hf : (t.feeBps = 0 || !t.premium) = true
   · rw [ite_eq_left hf]
-    exact ⟨fun _ => rfl, by omega, by omega, by simp⟩
+    exact ⟨fun _ => rfl, by omega, fun a b => absurd hf (by simp [a, b])⟩
   · rw [ite_eq_right hf]
+    have small (n : Nat) : n * w.toNat / 1000000 ≤ n := by
+      have : n * w.toNat ≤ n * 250000 := Nat.mul_le_mul_left _ hQuarter
+      omega
     by_cases hc : old ≤ goal
     · rw [ite_eq_left hc]
       rw [UInt64.le_iff_toNat_le] at hc
       have s1 := sub_toNat hc
       have e := weighted_toNat (n := goal - old) (w := w) (by omega) hQuarter
-      obtain ⟨p1, p2⟩ := part_ok (n := (goal - old).toNat) hQuarter hShare
-      rw [← e] at p1 p2
-      generalize (goal - old) * w / POS_SCALE = q at *
-      have a := add_toNat (a := old) (b := q) (by omega)
-      have n1 : (((old + q).toNat : Int) - old.toNat).natAbs = q.toNat := by omega
-      have n2 : ((target t price : Int) - old.toNat).natAbs = (goal - old).toNat := by omega
-      exact ⟨fun h => absurd (by rcases h with h | h <;> simp [h]) hf, by omega, by omega, by rw [n1, n2]; exact p2⟩
+      have p := small (goal - old).toNat
+      rw [← e] at p
+      have a := add_toNat (a := old) (b := (goal - old) * w / POS_SCALE) (by omega)
+      refine ⟨fun h => absurd (by rcases h with h | h <;> simp [h]) hf, by omega, fun _ _ => ?_⟩
+      have n : (target t price : Int) - old.toNat = ((goal - old).toNat : Nat) := by omega
+      rw [← hw, a, e, n, ← Int.natCast_mul, Int.natCast_add]
+      rfl
     · rw [ite_eq_right hc]
       rw [UInt64.le_iff_toNat_le] at hc
       have s1 := sub_toNat (a := old) (b := goal) (by omega)
       have e := weighted_toNat (n := old - goal) (w := w) (by omega) hQuarter
-      obtain ⟨p1, p2⟩ := part_ok (n := (old - goal).toNat) hQuarter hShare
-      rw [← e] at p1 p2
-      generalize (old - goal) * w / POS_SCALE = q at *
-      have a := sub_toNat (a := old) (b := q) (by omega)
-      have n1 : (((old - q).toNat : Int) - old.toNat).natAbs = q.toNat := by omega
-      have n2 : ((target t price : Int) - old.toNat).natAbs = (old - goal).toNat := by omega
-      exact ⟨fun h => absurd (by rcases h with h | h <;> simp [h]) hf, by omega, by omega, by rw [n1, n2]; exact p2⟩
+      have p := small (old - goal).toNat
+      rw [← e] at p
+      have a := sub_toNat (a := old) (b := (old - goal) * w / POS_SCALE) (by omega)
+      refine ⟨fun h => absurd (by rcases h with h | h <;> simp [h]) hf, by omega, fun _ _ => ?_⟩
+      have n : (target t price : Int) - old.toNat = -((old - goal).toNat : Nat) := by omega
+      rw [← hw, n, Int.neg_mul, Int.neg_tdiv, ← Int.natCast_mul]
+      change _ = _ + -(((old - goal).toNat * w.toNat / 1000000 : Nat) : Int)
+      rw [← e]
+      omega
 
 end Percolator.Core.Proofs.TradeStep
