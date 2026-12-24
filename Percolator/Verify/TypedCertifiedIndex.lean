@@ -55,7 +55,7 @@ def CertifiedTarget.entry : CertifiedTarget → String
 
 /-- Pinned ELF byte size (`expectedElfSize`) for each certified target. -/
 def CertifiedTarget.expectedSize : CertifiedTarget → Nat
-  | .core => 249248
+  | .core => 249216
   | .insuranceModule => 47160
   | .rewardModule => 36752
   | .governanceModule => 30688
@@ -67,15 +67,15 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
 
 /-- Pinned lowercase FIPS 180-4 SHA-256 hex digest (`expectedSha256Hex`) for each target. -/
 def CertifiedTarget.expectedDigest : CertifiedTarget → String
-  | .core => "490ed790ece4a8edd36231970545f09c0db3621ae87f8b831c0aca4273e73a83"
+  | .core => "02bb61d13cc7733360fe82621bdac7496223ec2d7de08b378e7ebd85c52d3934"
   | .insuranceModule => "8eb2c9d617ddbcdb7c206edb472ceab3ae089f977b56547243a86e5851a10bb1"
-  | .rewardModule => "93d033e7fd219c386f15534156644795fe4ffd83cf1fd1fdee65f585dfcc866c"
+  | .rewardModule => "2fa5e83472bf2f48ac662025c69013a8883b011c5e469f0e73dffdfd4e936cac"
   | .governanceModule => "4097d42bd8d71b609a0f368597d4e6897f5e482eca1c8d7e46f70fe5992b64ce"
   | .incentivesModule => "e5bf7b8dd4e43b9d4018998b9c69e0f84afd26666767453d265ff92cb866e88b"
   | .oracleAdapter => "c906304d53fc06116c49ca4543e076924c4cc1408bf7bc54525990672a1d3dba"
   | .ewmaOracle => "537f3cb3314126368dc3e49ee6711951b7488cc587ece5c9d1f26f0d57be1840"
   | .propAmm => "034f6545c924ad90d0b814487cdcbaf87975618d6d8ba8273e7c760cee81ca65"
-  | .limitBook => "4051cc8aa6bbbea6e0a295ba9d16bdc3d80a488a705d186256984d44eda71dc6"
+  | .limitBook => "13f8c6739940c18cb12ee00493c4212c8721d5ff6ffdbfc1935aa3f596801711"
 
 /-- Certified runtime admissibility ABI mode for each target. -/
 def CertifiedTarget.abiMode : CertifiedTarget → CertifiedAbiMode
