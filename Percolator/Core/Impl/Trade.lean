@@ -63,6 +63,8 @@ def reads : Reads 5 1 96 424 18 Read MarketAsk Position Order where
     return ⟨← Query.word 1 Rec.Portfolio.capitalOff, ← Query.word 2 Rec.Portfolio.capitalOff, 0⟩
   market := marketSpec
   backRefs := [(Rec.Market.dexOff, 0)]
+  takerAll := true
+  makerAll := true
   taker := holdings 1
   maker := holdings 2
   row := marketAsk

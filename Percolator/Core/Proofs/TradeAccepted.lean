@@ -2,6 +2,7 @@ import Percolator.Core.Proofs.TradeHeader
 import Percolator.Core.Proofs.TradeSide
 import Percolator.Core.Proofs.TradeCame
 import Percolator.Core.Proofs.TradeFine
+import Percolator.Core.Proofs.MarginBound
 
 /-!
 # An accepted trade is `Done`, for Op 11 and Op 23
@@ -65,6 +66,14 @@ structure Trades (h : Trade n len la L A Unit o) (dex a b : Fin n) (both : Bool)
   atEnd : h.atEnd = Impl.TradeRecords.atEnd
   all : h.reads.takerAll = true ∧ h.reads.makerAll = true
 
+/-- `after` is the chain `mid`, which the program left, without the accounts that it changed and left without
+lamports. -/
+structure Ended (before mid after : Chain) : Prop where
+  found : ∀ k a, mid.accts k = some a → a.lamports ≠ 0 → after.accts k = some a
+  same : ∀ k, (mid.acctOrEmpty k).lamports ≠ 0 ∨ mid.acctOrEmpty k = before.acctOrEmpty k →
+    after.acctOrEmpty k = mid.acctOrEmpty k
+  slot : after.slot = mid.slot
+
 /-- What an accepted call has shown of itself. `x` is what the program read before the call to the matcher, `y` what
 it read after it, `c₂` the chain that this call left. -/
 structure Accepted (h : Trade n len la L A Unit o) (dex a b : Fin n) (d : Deal) (matcher : List Pubkey)
@@ -76,49 +85,26 @@ structure Accepted (h : Trade n len la L A Unit o) (dex a b : Fin n) (d : Deal) 
   records : PortfolioOf d.before d.pid d.dex d.a ∧ PortfolioOf d.before d.pid d.dex d.b
   ran : ∃ asked out, h.before x d.before.slot = .ok asked ∧
     asked.read.capT = (portfolioAt d.before d.a).capital ∧ asked.read.capM = (portfolioAt d.before d.b).capital ∧
-    h.after x y asked () = .ok out ∧ Replied d.before c₂ d.after d.pid out
+    h.after x y asked () = .ok out ∧
+    ∃ mid, Replied d.before c₂ mid d.pid out ∧ Ended d.before mid d.after
   /-- The call to the matcher changes only the matcher's account. -/
   quiet : ∀ k, k ∉ matcher → c₂.acctOrEmpty k = d.before.acctOrEmpty k
   /-- That one is another program's, no token account, and no passed account; afterwards it holds an answer. -/
   matcher : ∀ k ∈ matcher, (d.before.acctOrEmpty k).owner ≠ d.pid ∧
     (d.before.acctOrEmpty k).owner ≠ splTokenProgId ∧ (d.before.acctOrEmpty k).owner ≠ splToken2022ProgId ∧
-    byteArrayReadU32 (d.after.acctOrEmpty k).data 0 = MAGIC_MRET
-
-/-- Every recorded margin is at most 2^57. -/
-def SmallMargins (c : Chain) (p : Pubkey) : Prop :=
-  ∀ l ∈ positions c p, l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57
+    byteArrayReadU32 (c₂.acctOrEmpty k).data 0 = MAGIC_MRET ∧ (c₂.acctOrEmpty k).lamports ≠ 0 ∧
+    (c₂.acctOrEmpty k).data.size ≤ (d.before.acctOrEmpty k).data.size + 10240
 
 /-! ### The purses before -/
 
-theorem sumRec_le {f : Rec.Leg → UInt64} {d : ByteArray} {k : Nat} (each : ∀ j < 8, (f (positionIn d j)).toNat ≤ k) :
-    sumRec f d ≤ 8 * k := by
-  have (m : Nat) (le : m ≤ 8) : ((List.range m).map fun j => (f (positionIn d j)).toNat).sum ≤ m * k := by
-    induction m with
-    | zero => exact Nat.zero_le _
-    | succ m ih =>
-      have := ih (by omega)
-      have := each m (by omega)
-      simp only [List.range_succ, List.map_append, List.map_cons, List.map_nil, List.sum_append, List.sum_cons,
-        List.sum_nil, Nat.succ_mul]
-      omega
-  exact this 8 (Nat.le_refl 8)
-
-theorem purse_ok {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)
-    (small : SmallMargins c p) : PurseOf (purseOf c p) (portfolioAt c p).capital (c.acctOrEmpty p).data := by
+theorem purse_ok {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p) :
+    PurseOf (purseOf c p) (portfolioAt c p).capital (c.acctOrEmpty p).data := by
   have good := TradeBridge.good_of sane is
   have sums := (sane.2.1 p is).1
-  have le (f : Rec.Leg → UInt64) (zero : f noPosition = 0) (each : ∀ l ∈ positions c p, (f l).toNat ≤ 2 ^ 57) :
-      sumRec f (c.acctOrEmpty p).data ≤ 2 ^ 62 := by
-    refine Nat.le_trans (sumRec_le (k := 2 ^ 57) fun j lt => ?_) (by decide)
-    by_cases used : (positionIn (c.acctOrEmpty p).data j).active = 0
-    · rw [good.free j lt used, zero]
-      exact Nat.zero_le _
-    · exact each _ (TradeBridge.mem_positions.mpr ⟨j, lt, rfl, used⟩)
-  have lock := sums.1.trans (TradeCame.sumOf_eq good rfl)
-  have mm := sums.2.1.trans (TradeCame.sumOf_eq good rfl)
-  have im := sums.2.2.1.trans (TradeCame.sumOf_eq good rfl)
-  exact ⟨rfl, rfl, lock, ⟨mm, mm ▸ le _ rfl fun l hl => (small l hl).1⟩,
-    ⟨im, im ▸ le _ rfl fun l hl => (small l hl).2⟩⟩
+  have small := MarginBound.header_small sane is
+  exact ⟨rfl, rfl, sums.1.trans (TradeCame.sumOf_eq good rfl),
+    ⟨sums.2.1.trans (TradeCame.sumOf_eq good rfl), small.1⟩,
+    ⟨sums.2.2.1.trans (TradeCame.sumOf_eq good rfl), small.2⟩⟩
 
 /-! ### The passed markets -/
 
@@ -267,13 +253,16 @@ theorem once_after {c' : Chain} {p : Pubkey} {T T' : ByteArray} {rows : List Tra
 
 open Classical in
 /-- **An accepted trade is `Done`.** `asks`: only the operation that calls a matcher has a matcher's account, and it
-looks at the maker in all markets. -/
+looks at the maker in all markets. After the transaction the matcher's account is as the matcher left it, and every
+answer was good. -/
 theorem done (sane : Sane d.before d.pid d.dex) (token : NotATokenProgram d.pid)
     (t : Trades h dex a b both Good offer) (means : Means Good offer d.a d.b fill)
     (acc : Accepted h dex a b d matcher x y c₂) (fills : d.fills = fillsOf h fill x y)
-    (small : SmallMargins d.before d.a ∧ SmallMargins d.before d.b) (asks : matcher ≠ [] → both = true) :
-    Done d matcher := by
-  obtain ⟨asked, out, before, capT, capM, after, replied⟩ := acc.ran
+    (asks : matcher ≠ [] → both = true) :
+    Done d matcher ∧ (∀ k ∈ matcher, d.after.acctOrEmpty k = c₂.acctOrEmpty k) ∧
+      ∀ p ∈ (x.rest.zipIdx.filter fun p => h.traded x p.2).zipIdx, ∃ w X Y v,
+        Good (h.legOf x p.1.2) (answerAt h y p.2) w X Y v := by
+  obtain ⟨asked, out, before, capT, capM, after, mid, left, ended⟩ := acc.ran
   have ata : x.acct a = d.before.acctOrEmpty d.a := by rw [acc.chain.acct, acc.keys.2.1]
   have atb : x.acct b = d.before.acctOrEmpty d.b := by rw [acc.chain.acct, acc.keys.2.2]
   have goodA := TradeBridge.good_of sane acc.records.1
@@ -299,10 +288,10 @@ theorem done (sane : Sane d.before d.pid d.dex) (token : NotATokenProgram d.pid)
       exact fun e he => fine_ok sane means acc.records acc.two sa sb he)
     (by
       rw [ata, capT]
-      exact purse_ok sane acc.records.1 small.1)
+      exact purse_ok sane acc.records.1)
     (by
       rw [atb, capM]
-      exact purse_ok sane acc.records.2 small.2)
+      exact purse_ok sane acc.records.2)
     (by
       rw [walked.state]
       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
@@ -348,6 +337,47 @@ theorem done (sane : Sane d.before d.pid d.dex) (token : NotATokenProgram d.pid)
       ∀ l ∈ positions d.before p, l.market ∈ x.rest.map (·.key) := fun l hl => by
     obtain ⟨q, hq, isKey, -⟩ := s.place hl
     exact isKey ▸ List.mem_map_of_mem (List.fst_mem_of_mem_zipIdx hq)
+  -- nothing that is written has lost its lamports, so it is still there when the transaction ends
+  have outs : ∀ w ∈ out, w.1 ∈ x.rest.map (·.key) ∨ w.1 = d.a ∨ w.1 = d.b := fun w mem => by
+    rw [came.out, acc.keys.2.1, acc.keys.2.2] at mem
+    rcases List.mem_append.mp mem with mem | mem
+    · obtain ⟨z, hz, rfl⟩ := List.mem_map.mp mem
+      exact .inl (List.mem_map_of_mem (member z hz))
+    · rcases List.mem_cons.mp mem with rfl | mem
+      · exact .inr (.inl rfl)
+      · rw [List.mem_singleton.mp mem]
+        exact .inr (.inr rfl)
+  have replied : Replied d.before c₂ d.after d.pid out := by
+    refine ⟨left.owned, fun w mem z found => ?_, fun k no long => ?_, ended.slot.trans left.slot⟩
+    · refine ended.found _ _ (left.written w mem z found) ?_
+      have is : MarketOf d.before d.pid d.dex w.1 ∨ PortfolioOf d.before d.pid d.dex w.1 := by
+        rcases outs w mem with h | h | h
+        · exact .inl (ms.of _ h)
+        · exact .inr (h ▸ acc.records.1)
+        · exact .inr (h ▸ acc.records.2)
+      have free : w.1 ∉ matcher := fun hk => by
+        obtain ⟨n1, n2, n3⟩ := quietM _ hk
+        rcases outs w mem with h | h | h
+        · exact n1 h
+        · exact n2 h
+        · exact n3 h
+      have alive := sane.2.2.2 w.1 (.inr is)
+      rw [← acc.quiet _ free] at alive
+      unfold Chain.acctOrEmpty at alive
+      rwa [found] at alive
+    · have same := left.others k no long
+      rw [ended.same k ?_, same]
+      by_cases hk : k ∈ matcher
+      · exact .inl (same ▸ (acc.matcher k hk).2.2.2.2.1)
+      · exact .inr (same.trans (acc.quiet k hk))
+  have answers : ∀ k ∈ matcher, d.after.acctOrEmpty k = c₂.acctOrEmpty k := fun k hk => by
+    refine replied.others k (fun mem => ?_) (acc.matcher k hk).2.2.2.2.2
+    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp mem
+    obtain ⟨n1, n2, n3⟩ := quietM _ hk
+    rcases outs w hw with h | h | h
+    · exact n1 h
+    · exact n2 h
+    · exact n3 h
   have wrote : TradeCame.Wrote d matcher ones c₂ out X.1 Y.1 TA TB := by
     refine ⟨replied, ?_, acc.quiet⟩
     rw [came.out, acc.keys.2.1, acc.keys.2.2]
@@ -360,12 +390,17 @@ theorem done (sane : Sane d.before d.pid d.dex) (token : NotATokenProgram d.pid)
     (by
       rw [List.map_map]
       exact map_zipIdx (fun z : One => z.v.book) ones 0)
-    quietM (fun k hk => ⟨(acc.matcher k hk).1, (acc.matcher k hk).2.2.2⟩) wrote
+    quietM (fun k hk => ⟨(acc.matcher k hk).1, answers k hk ▸ (acc.matcher k hk).2.2.2.1⟩) wrote
   have nowAt {p : Pubkey} {w : Purse} {T : ByteArray} (is : PortfolioOf d.before d.pid d.dex p)
       (mem : (p, OfferCall.put T 0 (TradeCamePut.headWords w)) ∈ out) (no : p ∉ matcher) :=
     TradeCame.wrote_at wrote mem no (by
       rw [is.2.1]
       decide)
+  refine ⟨?_, answers, fun p hp => ?_⟩
+  rotate_left
+  · rw [← came.which, List.zipIdx_map] at hp
+    obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hp
+    exact ⟨_, _, _, _, came.good z hz⟩
   refine ⟨acc.two, ?_, ?_, replied.slot, acc.records, fun f hf => ?_, fun p hp => ?_, token,
     fun k hk => ⟨(acc.matcher k hk).2.1, (acc.matcher k hk).2.2.1⟩, fun f hf => ?_, ⟨?_, ?_⟩, fun some => ?_,
     asked.state.credT, asked.state.credM, _, X, Y, ?_, ?_, whole, written⟩

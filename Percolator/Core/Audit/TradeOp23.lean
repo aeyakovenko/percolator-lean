@@ -95,14 +95,15 @@ def WithinLimits (os : List OrderLine) (answer : ByteArray) : Prop := ∀ o ∈ 
   let price := byteArrayReadU64 answer (MatcherAnswerAt.price o.2)
   if o.1.flag2 then price ≤ o.1.price else o.1.price ≤ price
 
-/-- **The matcher answers well**: it accepts the call, and whatever it leaves, its account then holds a good answer
-within the limits that both can trade. -/
+/-- **The matcher answers well**: it accepts the call, and whatever it leaves, its account still has lamports and holds a
+good answer within the limits that both can trade. -/
 def MatcherAnswers (cpi : VerifyCpiHandler) (c : Chain) (matcher ctx taker maker instructions : Pubkey)
     (os : List OrderLine) : Prop :=
   (c.acctOrEmpty ctx).executable = false ∧
   Accepts cpi matcher (request c maker ctx os).bytes (given ctx maker instructions) c ∧
   ∀ c₂, AfterCall cpi matcher (request c maker ctx os).bytes (given ctx maker instructions) c c₂ →
     let answer := (c₂.acctOrEmpty ctx).data
+    (c₂.acctOrEmpty ctx).lamports ≠ 0 ∧
     Answered c maker ctx os answer ∧ WithinLimits os answer ∧ CanTrade c taker maker (fillsAt taker maker os answer)
 
 /-- 5, for the maker: up to date BEFORE the call in all their markets, the traded ones too. A matcher sees settled
