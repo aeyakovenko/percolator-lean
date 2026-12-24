@@ -139,7 +139,8 @@ def NoHiddenLoss (d : Deal) : Prop := ∀ p ∈ [d.a, d.b], Ready d.before p d.f
 if it can: a market that can still pay all that it owes has paid both. A market that winds down pays no gain in a trade:
 Op 17 `ClaimResolved` pays its share once the market is resolved. What the market owes stays exactly what its traders
 have not been paid.
-WARNING: if it can pay only one, a refresh of that one right before the trade gets them paid and the other waits. -/
+WARNING: if it can pay only one, or only a part, a refresh right before the trade pays what it can and the rest
+waits (`Portfolio.GainsPaidOrKept`). -/
 def BothGainsOrNone (d : Deal) : Prop := ∀ f ∈ d.fills,
   ((unpaid d.after f.buyer f.market = 0 ∧ unpaid d.after f.seller f.market = 0) ∨
     (unpaid d.after f.buyer f.market = f.gain d.before f.buyer ∧

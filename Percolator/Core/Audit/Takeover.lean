@@ -66,8 +66,8 @@ def TheseAccounts : Prop :=
     takeover cannot be undone, and the gain is usually paid as soon as the losers are refreshed.
     WARNING: a gain in another market protects you down to three fifths of this margin, not further, and only while that
     market is active and has a young price. So a hedge can lose its losing side while your worth is positive. Anybody
-    may refresh the losers of the winning market first and then you. Once that market can pay, your gain is free money,
-    and free money counts in full. -/
+    may refresh the losers of the winning market first and then you. What that market can then pay of your gain
+    (`Positions.payable`) is free money, and free money counts in full. -/
 def CanBeTaken : Prop := let h := r.hit; let p := r.loser.before
   h.x.side ≠ SIDE_FLAT ∧ h.x.lockedMm < h.x.cachedMm ∧
   (cash p + h.gains r.loser.key < p.totalMm.toNat ∨

@@ -52,9 +52,9 @@ def left (l : Rec.Leg) : Nat := l.lockedMm.toNat - r.loss l
 def kept (l : Rec.Leg) : Nat := min (r.left l) (mm l (r.m l))
 /-- What the position needs from my free money. -/
 def debt (l : Rec.Leg) : Nat := r.loss l - l.lockedMm.toNat
-/-- The gain that is paid now: all of it if the market is active and can pay everything it owes, otherwise nothing. -/
+/-- The gain that is paid now (`Positions.payable`), with my result booked in what the market owes. -/
 def paid (l : Rec.Leg) : Nat := let m := r.m l
-  if m.status = STATUS_ACTIVE ∧ m.totalPosPnl.toNat - l.posPnl.toNat + r.gain l ≤ funds m then r.gain l else 0
+  payable m (m.totalPosPnl.toNat - l.posPnl.toNat + r.gain l) (r.gain l)
 def sum (f : Rec.Leg → Nat) (ls : List Rec.Leg) : Nat := (ls.map f).sum
 /-- All my free money: what was free, what no position needs any more, and the gains paid now. -/
 def free : Nat := r.h.capital.toNat + sum (fun l => r.left l - r.kept l + r.paid l) r.mine
@@ -90,7 +90,7 @@ def OnlyTheseCalls : Prop := ∀ {op : UInt8} (r : Call op), r.ok →
     same state have the same result.
     WARNING: a stranger can still choose the MOMENT. If you are already short, an extra refresh between two price moves
     can decide whether you are liquidated, either way. A loss paid during a dip comes back after the recovery only as an
-    unpaid gain. And what others do first counts: a gain is paid only when losers have paid in, no longer once the
+    unpaid gain. And what others do first counts: a gain is paid only as far as losers have paid in, no longer once the
     market winds down, and a payout from a resolved market may save another position. -/
 def OnlyTheStateDecides : Prop := ∀ {op : UInt8} (r s : Call op), r.isRefresh ∨ r.isClose → r.Happened → s.Happened →
   s.pid = r.pid → s.portfolio.key = r.portfolio.key → s.ix = r.ix → s.c = r.c → SameAccounts s.after r.after
@@ -132,8 +132,11 @@ def LocksAreSeparate : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r
     l'.lockedMm.toNat = r.kept l + min (r.lacks l) (r.spare - sum r.lacks (r.older l))) ∧
   r.h'.capital.toNat = r.spare - sum r.lacks r.mine
 
-/-- 5. A gain is paid at once and in full if the market is active and can pay everything that it owes. Otherwise all of
-    it stays booked for me. -/
+/-- 5. A gain is paid at once and in full if the market is active and can pay everything that it owes. If it is active
+    and cannot, I am paid what its pool holds beyond what it owes everybody else, and the rest stays booked for me
+    (`paid`). Insurance is lent only to pay in full.
+    WARNING: so who is refreshed first can be paid where a later winner is not. Anybody may refresh any winner.
+    `Headline`, "WHAT IS LEFT", says who can get less. -/
 def GainsPaidOrKept : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
   ∀ l' ∈ r.mine', ∃ l ∈ r.mine, l.marketId = l'.marketId ∧ l'.posPnl.toNat = r.gain l - r.paid l
 
@@ -261,6 +264,8 @@ def Examples : Prop :=
   -- eight positions; a gain that is paid; a gain that must wait
   refresh (fun r => r.mine.length = 8) ∧ refresh (fun r => ∃ l ∈ r.mine, 0 < r.paid l) ∧
   refresh (fun r => ∃ l ∈ r.mine, r.paid l < r.gain l) ∧
+  -- a gain paid in part, by a market that cannot pay all it owes
+  refresh (fun r => ∃ l ∈ r.mine, 0 < r.paid l ∧ r.paid l < r.gain l) ∧
   -- a gain in a newer market pays the loss in an older one, which my free money alone could not
   refresh (fun r => ∃ a ∈ r.mine, ∃ b ∈ r.mine, a.marketId < b.marketId ∧ r.h.capital.toNat < r.debt a ∧
     0 < r.paid b) ∧

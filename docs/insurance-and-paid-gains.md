@@ -1,7 +1,8 @@
 # How much insurance makes gains pay at once
 
-From a MODEL, not a promise. A market pays a gain only if it can pay all gains it owes, from its pool of losers'
-payments plus what its insurance may lend. A gain that is not paid yet still counts for opening, up to what its market
+From a MODEL, not a promise. A market pays a gain in full only if it can pay all gains it owes, from its pool of losers'
+payments plus what its insurance may lend. (It may pay a part from the pool before that. The model and its table count
+full payment only.) A gain that is not paid yet still counts for opening, up to what its market
 can pay now: `gain * min(funds, owed) / owed`. It never counts for a withdrawal.
 
 Assumed: price moves of about 1% between two refreshes of a portfolio, 200 traders, 3 markets, money at 1.05 times the
