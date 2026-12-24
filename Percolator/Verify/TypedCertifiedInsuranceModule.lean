@@ -1,40 +1,36 @@
 import LeanSVM.Verify.CheckedDispatch
-import Percolator.Verify.AbstractInsuranceSpecs
+import Percolator.InsuranceModule
+import Percolator.Insurance.Proofs.WithdrawRealCore
 
 /- Checked InsuranceModule handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedInsuranceModule
-open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.WireAuto
+open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
 open Percolator Percolator.InsuranceModule LeanSVM.Verify.CheckedDispatch
-open Percolator.Verify.AbstractInsuranceSpecs (compiled_withdraw_timer_gate compiled_withdraw_consumes_pending
-  compiled_withdraw_exact_payout
-  compiled_withdraw_live_binds_marketId)
 def expectedElfSize : Nat := 32296
 def expectedSha256Hex : String := "efd08690941d5004fc127eb96fd9619bd955611036a7cc36455b863cdc8ea434"
-def rows : OpcodeRows :=
-  [(0, handleInitPool), (1, depositEntry),
-    (2, handleWithdraw), (3, closeReceiptEntry),
-    (4, requestEntry), (5, cancelEntry), (6, forfeitEntry)]
+theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
+    InsuranceModule.entrypoint input s = (0, post) ↔ InsuranceModule.dispatch input s = .ok () post :=
+  runEntry_ok_iff
+def rows : OpcodeRows := InsuranceModule.rows
 checked_dispatch dispatch_eq_of_opcode for InsuranceModule.dispatch with rows else PErr.invalidInstruction
   cursor_replay certified_insuranceModule_full_cursor_replay_chain_commit
     at expectedElfSize expectedSha256Hex
-  reject_from 7 as certified_insuranceModule_unknown_opcode_rejects
+  reject_from 9 as certified_insuranceModule_unknown_opcode_rejects
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
-  {x : Input} {s post : SvmState} (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x s)
+  {x : Input} {s post : SvmState}
 
-/-- Certified-ELF `Withdraw` (Op 2, insurance and buffer pools): a succeeding withdrawal passes the timer
-    gate, consumes the pending request, pays the exact pro-rata payout and binds a paying market to the pool's
-    `marketId`. -/
-theorem certified_insuranceModule_withdraw_sound (hOp : OpcodeInput 2 x.ptr s)
-    (hLo : 888 < s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    {k : UInt8} (hK : peekPoolKind x.ptr s = .ok k s)
-    (hRun : handleWithdraw x.ptr s = .ok () post) :
-    HandlerGuarantee InsuranceModule.entrypoint obs post
-      (And.intro (compiled_withdraw_timer_gate hLo hHi hK hRun)
-        (And.intro (compiled_withdraw_consumes_pending hLo hHi hK hRun)
-          (And.intro (compiled_withdraw_exact_payout hLo hHi hK hRun)
-            (compiled_withdraw_live_binds_marketId hLo hHi hK hRun)))) :=
-  .of_dispatch ((dispatch_eq_of_opcode hOp).trans hRun)
+/-- The certified bytes did what the dispatch did, so the withdrawal promises (`Withdraw.Promises`, about runs of
+that program, for both kinds of pool) hold of them. -/
+theorem certified_insuranceModule_withdraw_sound
+    (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x s)
+    (hEntry : InsuranceModule.entrypoint x.ptr s = (0, post)) :
+    ∃ (a : LoadedArtifact) (z : Output),
+      CheckedElfWitness art x 0 post a z ∧
+      (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → (machineSvmState z).mem y = post.mem y) ∧
+      Percolator.Insurance.Audit.Withdraw.Promises :=
+  (checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry)).elim fun a ⟨z, hW⟩ =>
+    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Insurance.Proofs.WithdrawRealCore.promises⟩
 
 end Percolator.Verify.TypedCertifiedInsuranceModule
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedInsuranceModule."

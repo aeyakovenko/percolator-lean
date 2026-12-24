@@ -1,6 +1,6 @@
 import LeanSVM.Verify.CheckedDispatch
 import Percolator.Core.Program
-import Percolator.Core.Audit.Headline
+import Percolator.Core.Proofs.HistoryOps
 import LeanSVM.Verify.PromiseHistory
 
 /- Checked Core handlers. Commit lifting is shared in PromiseCertifiedForward. What a call does is said in
@@ -92,8 +92,7 @@ theorem certified_core_chain_step_stays_sane {lowerPriv : Input → Ptr → Prop
       rw [reapZeroLamportAccounts_commitIx_eq_commitTx c metas signers sPost live, ← committed]
       exact .nil _
     exact ⟨program, notSystem, c₀, _, fresh, path_snoc path step last⟩
-  have staysSane : Audit.Headline.StaysSane := by sorry
-  exact ⟨now, fun dex isDex => staysSane dep cZ dex now isDex⟩
+  exact ⟨now, fun dex isDex => Proofs.HistoryOps.staysSane dep cZ dex now isDex⟩
 
 /-- A call with no instruction data is refused by the checked ELF. -/
 theorem certified_core_empty_ix_rejects {lowerPriv : Input → Ptr → Prop} {t : SvmState} {n : UInt64}

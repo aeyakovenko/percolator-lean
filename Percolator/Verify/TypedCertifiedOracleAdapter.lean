@@ -1,52 +1,60 @@
 import LeanSVM.Verify.CheckedDispatch
-import Percolator.Verify.TypedOracleAdapterSpecs
+import Percolator.Oracle.Impl.Adapter
+import Percolator.Oracles.Proofs.AdapterInit
+import Percolator.Oracles.Proofs.AdapterCrank
+import Percolator.Oracles.Proofs.AdapterRecord
 
 /- Checked OracleAdapter handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedOracleAdapter
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
 open Percolator Percolator.OracleAdapter
-open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedOracleAdapterSpecs
+open LeanSVM.Verify.CheckedDispatch
 def expectedElfSize : Nat := 25216
 def expectedSha256Hex : String := "c86e8108f329b395f124828ca8a4887acbfb5085268b4c1a89dbef6a3eb256e9"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
-    OracleAdapter.entrypoint input s = (0, post) ↔ OracleAdapter.dispatch input s = .ok () post :=
+    Oracle.Adapter.entrypoint input s = (0, post) ↔ Oracle.Adapter.dispatch input s = .ok () post :=
   runEntry_ok_iff
 def rows : OpcodeRows :=
-  [(0, handleInitAdapter), (1, handleCrank)]
-checked_dispatch dispatch_eq_of_opcode for OracleAdapter.dispatch with rows else PErr.invalidInstruction
+  [(0, Oracle.Adapter.init), (1, Oracle.crankAdapter), (2, Oracle.Adapter.record)]
+checked_dispatch dispatch_eq_of_opcode for Oracle.Adapter.dispatch with rows else PErr.invalidInstruction
   cursor_replay certified_oracleAdapter_full_cursor_replay_chain_commit
     at expectedElfSize expectedSha256Hex
+  reject_from 3 as certified_oracleAdapter_unknown_opcode_rejects
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
-  {op : UInt8} {x : Input} {s post : SvmState}
+  {x : Input} {s post : SvmState}
 
-/-- Headline certified-ELF crank security theorem for `OracleAdapter.entrypoint` (Op 1). -/
-theorem certified_oracleAdapter_crank_sound
-    (obs : CheckedCursorRuntimeObligations art OracleAdapter.dispatch lowerPriv x s) (hOp : OpcodeInput 1 x.ptr s)
-    (hEntry : OracleAdapter.entrypoint x.ptr s = (0, post)) :
-    CheckedCursorMachineOutcome art x 0 post ∧
-      type_of% (oracleAdapter_crank_respects_pin_and_auth x.ptr s post
-        (handler_ok_of_entry (dispatch_eq_of_opcode hOp) hEntry)) :=
-  ⟨checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry),
-    oracleAdapter_crank_respects_pin_and_auth x.ptr s post
-      (handler_ok_of_entry (dispatch_eq_of_opcode hOp) hEntry)⟩
-/-- Headline certified-ELF init security theorem for `OracleAdapter.entrypoint` (Op 0). -/
+/-- Certified-ELF init. The certified bytes did what the dispatch did, so the init promises
+(`AdapterInit.Promises`, about runs of that dispatch) hold of them. -/
 theorem certified_oracleAdapter_init_sound
-    (obs : CheckedCursorRuntimeObligations art OracleAdapter.dispatch lowerPriv x s) (hOp : OpcodeInput 0 x.ptr s)
-    (hEntry : OracleAdapter.entrypoint x.ptr s = (0, post)) :
-    CheckedCursorMachineOutcome art x 0 post ∧
-      type_of% (oracleAdapter_init_pins_feed_and_market x.ptr s post
-        (handler_ok_of_entry (dispatch_eq_of_opcode hOp) hEntry)) :=
-  ⟨checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry),
-    oracleAdapter_init_pins_feed_and_market x.ptr s post
-      (handler_ok_of_entry (dispatch_eq_of_opcode hOp) hEntry)⟩
-/-- Unknown opcodes (`op ∉ {0, 1}`) halt with `PErr.invalidInstruction` (`≠ 0`) on the ELF. -/
-theorem certified_oracleAdapter_unknown_opcode_rejects
-    (obs : CheckedCursorRuntimeObligations art OracleAdapter.dispatch lowerPriv x s)
-    (hOp : OpcodeInput op x.ptr s) (hNe0 : op ≠ 0) (hNe1 : op ≠ 1) :
-    CheckedCursorMachineOutcome art x PErr.invalidInstruction s ∧ PErr.invalidInstruction ≠ 0 :=
-  checked_cursor_refines_err_nonzero art obs
-    (by simp [dispatch_eq_of_opcode hOp, selectOp, rows, hNe0, hNe1, SolanaM.fail]) (by decide)
+    (obs : CheckedCursorRuntimeObligations art Oracle.Adapter.dispatch lowerPriv x s)
+    (hEntry : Oracle.Adapter.entrypoint x.ptr s = (0, post)) :
+    ∃ (a : LoadedArtifact) (z : Output),
+      CheckedElfWitness art x 0 post a z ∧
+      (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → (machineSvmState z).mem y = post.mem y) ∧
+      Percolator.Oracles.Audit.AdapterInit.Promises :=
+  (checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry)).elim fun a ⟨z, hW⟩ =>
+    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Oracles.Proofs.AdapterInit.promises⟩
+/-- Certified-ELF crank, the same way for `AdapterCrank.CrankPromises`. -/
+theorem certified_oracleAdapter_crank_sound
+    (obs : CheckedCursorRuntimeObligations art Oracle.Adapter.dispatch lowerPriv x s)
+    (hEntry : Oracle.Adapter.entrypoint x.ptr s = (0, post)) :
+    ∃ (a : LoadedArtifact) (z : Output),
+      CheckedElfWitness art x 0 post a z ∧
+      (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → (machineSvmState z).mem y = post.mem y) ∧
+      Percolator.Oracles.Audit.AdapterCrank.CrankPromises :=
+  (checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry)).elim fun a ⟨z, hW⟩ =>
+    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Oracles.Proofs.AdapterCrank.crankPromises⟩
+/-- Certified-ELF record, the same way for `AdapterRecord.RecordPromises`. -/
+theorem certified_oracleAdapter_record_sound
+    (obs : CheckedCursorRuntimeObligations art Oracle.Adapter.dispatch lowerPriv x s)
+    (hEntry : Oracle.Adapter.entrypoint x.ptr s = (0, post)) :
+    ∃ (a : LoadedArtifact) (z : Output),
+      CheckedElfWitness art x 0 post a z ∧
+      (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → (machineSvmState z).mem y = post.mem y) ∧
+      Percolator.Oracles.Audit.AdapterRecord.RecordPromises :=
+  (checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry)).elim fun a ⟨z, hW⟩ =>
+    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Oracles.Proofs.AdapterRecord.recordPromises⟩
 
 end Percolator.Verify.TypedCertifiedOracleAdapter
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedOracleAdapter."

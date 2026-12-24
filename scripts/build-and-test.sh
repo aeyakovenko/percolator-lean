@@ -8,7 +8,7 @@ python3 -B scripts/check_new_core_imports.py
 python3 -B scripts/check_certified_artifacts.py --no-build-dir
 
 echo "=== 1. Build the typed core, companion programs, and companion proofs ==="
-lake build Percolator Percolator.Core.Program Percolator.PropAmm Percolator.OracleAdapter \
+lake build Percolator Percolator.Core.Program Percolator.PropAmm Percolator.Oracle.Impl.Adapter \
   Percolator.RewardModule Percolator.InsuranceModule \
   Percolator.TestMatcher Percolator.LimitBook \
   Percolator.EwmaOracle Percolator.GovernanceModule Percolator.IncentivesModule \
@@ -49,7 +49,7 @@ LEAN_PATH="${LEAN_SVM_LIB}:.lake/build/lib/lean" \
   ' _ <<'EOF'
 build Percolator.Core.Program Percolator.Core.program -o build/percolator.so --certify
 build Percolator.PropAmm Percolator.PropAmm.entry -o build/propamm.so --certify
-build Percolator.OracleAdapter Percolator.OracleAdapter.entrypoint -o build/oracle_adapter.so --certify
+build Percolator.Oracle.Impl.Adapter Percolator.Oracle.Adapter.entrypoint -o build/oracle_adapter.so --certify
 build Percolator.RewardModule Percolator.RewardModule.entrypoint -o build/reward_module.so --certify
 build Percolator.InsuranceModule Percolator.InsuranceModule.entrypoint -o build/insurance_module.so --certify
 build Percolator.TestMatcher Percolator.TestMatcher.entry -o build/test_matcher.so --certify

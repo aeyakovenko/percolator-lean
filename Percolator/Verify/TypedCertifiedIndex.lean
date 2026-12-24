@@ -48,7 +48,7 @@ def CertifiedTarget.entry : CertifiedTarget → String
   | .rewardModule => "Percolator.RewardModule.entrypoint"
   | .governanceModule => "Percolator.GovernanceModule.entrypoint"
   | .incentivesModule => "Percolator.IncentivesModule.entrypoint"
-  | .oracleAdapter => "Percolator.OracleAdapter.entrypoint"
+  | .oracleAdapter => "Percolator.Oracle.Adapter.entrypoint"
   | .ewmaOracle => "Percolator.EwmaOracle.entrypoint"
   | .matcher => "Percolator.PropAmm.entry"
   | .limitMatcher => "Percolator.LimitBook.entry"
