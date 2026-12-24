@@ -1,6 +1,6 @@
 import Percolator.Core.Proofs.PortfolioTotals
 
-/-! # Refresh and mode 0: a second refresh, and what up to date means -/
+/-! # Refresh and Op 12: a second refresh, and what up to date means -/
 namespace Percolator.Core.Proofs.PortfolioAgain
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.PortfolioText

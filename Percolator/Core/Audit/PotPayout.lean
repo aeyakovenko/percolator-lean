@@ -3,7 +3,7 @@ import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.TokenWords
 import Percolator.Core.Audit.Payment
 import Percolator.Core.Audit.Positions
-import Percolator.Core.Impl.PotPayout
+import Percolator.Core.Program
 
 /-!
 # Core Op 9 `WithdrawInsurance` and Op 25 `WithdrawBuffer`
@@ -34,10 +34,6 @@ inductive Pot where
 def Pot.op : Pot → UInt8
   | .insurance => IxOp.withdrawInsurance
   | .buffer => IxOp.withdrawBuffer
-/-- The program's code for this pot. -/
-def Pot.entry : Pot → Ptr → SolanaM Unit
-  | .insurance => insuranceEntry
-  | .buffer => bufferEntry
 /-- The key that was chosen when the market was created. -/
 def Pot.key : Pot → Rec.Market → Pubkey
   | .insurance, m => m.insuranceAuth
@@ -49,7 +45,7 @@ def Pot.take : Pot → Rec.Market → UInt64 → Rec.Market
   | .insurance, m, a => { m with insurance := m.insurance - a }
   | .buffer, m, a => { m with buffer := m.buffer - a }
 
-svm_call Call (pot : Pot) accounts PotPayout entry pot.entry opcode pot.op records dex : Rec.Dex, mkt : Rec.Market
+svm_call Call (pot : Pot) accounts PotPayout entry Core.program opcode pot.op records dex : Rec.Dex, mkt : Rec.Market
 
 def Call.amount {pot : Pot} (d : Call pot) : UInt64 := byteArrayReadU64 d.ix 1
 

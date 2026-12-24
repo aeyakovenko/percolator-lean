@@ -129,10 +129,9 @@ theorem priced {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : P
     omega
 
 /-- An account that is as before is the same market, portfolio, and holds the same. -/
-theorem same_account {c c' : Chain} {pid dex q : Pubkey} (h : c'.accts q = c.accts q) :
+theorem same_records {c c' : Chain} {pid dex q : Pubkey} (e : c'.acctOrEmpty q = c.acctOrEmpty q) :
     c'.acctOrEmpty q = c.acctOrEmpty q ∧ positions c' q = positions c q ∧ marketAt c' q = marketAt c q ∧
     (MarketOf c' pid dex q ↔ MarketOf c pid dex q) ∧ (PortfolioOf c' pid dex q ↔ PortfolioOf c pid dex q) := by
-  have e : c'.acctOrEmpty q = c.acctOrEmpty q := by simp only [Chain.acctOrEmpty, h]
   simp only [positions, marketAt, MarketOf, PortfolioOf, portfolioAt, e, and_self]
 
 /-- A side that loses a position's units and the contracts they stand for, rounded down, keeps at least as many units

@@ -146,7 +146,7 @@ theorem createMarket_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed :=
     rw [rest x dex market]
 
 theorem saneOpStep_createMarket : SaneOpStep IxOp.createMarket :=
-  saneOpStep_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ run ran _ _ _ sane =>
+  saneOpStep_of_handler Percolator.Core.itself fun _ run ran _ _ _ sane =>
     let d : Call := { run with enough := Nat.le_of_eq (exactlyFour run ran).symm }
     ⟨createMarket_step d ran, fun dex =>
       Withdraw.sane_records (keepsSane d ran dex (sane dex)) fun k _ => committed_is d ran k⟩

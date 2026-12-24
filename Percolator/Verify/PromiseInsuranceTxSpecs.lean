@@ -101,7 +101,7 @@ private theorem withdrawWritable {k : UInt8} {s s' : SvmState} (hB : AgaveTxBoun
   exact bne_iff_ne.mp (hR.wMktEq ▸ (hP.gatesOk hPos).2.1)
 /-- Issue #201, `Deposit` of either pool kind: the market is caller-writable, so `LiquidityLayout` alone suffices. -/
 theorem tx_insDeposit_refines_gen {k : UInt8} {s' : SvmState} (hB : AgaveTxBounds c metas signers txIx)
-    (hK : peekPoolKind ACC_MEM_LO txS = .ok k txS) (h : InsuranceModule.handleDeposit ACC_MEM_LO txS = .ok () s') :
+    (hK : peekPoolKind ACC_MEM_LO txS = .ok k txS) (h : InsuranceModule.depositEntry ACC_MEM_LO txS = .ok () s') :
     ∃ a : InsLiquidityAccounts, a.Parsed ACC_MEM_LO txS ∧ SplTokenSpecs.accCallerWritable txS a.market = true ∧
       (LiquidityLayout txS a.pool a.receipt a.dex a.market a.core
           [a.dex, a.market, a.owner, a.token, a.mint, a.vault, a.tokenProgram]

@@ -1,9 +1,9 @@
 import Percolator.Core.Proofs.PaysStep
 import Percolator.Core.Proofs.MarketRows
 import Percolator.Core.Proofs.PortfolioRan
-import Percolator.Core.Proofs.ClearPosition
+import Percolator.Core.Proofs.ClearPositionFacts
 import Percolator.Core.Proofs.HistoryOps
-import Percolator.Core.Proofs.PortfolioCalls
+import Percolator.Core.Proofs.PortfolioSteps
 
 /-! # Every row of the table pays only its own (`PaysOpStep`) -/
 set_option autoImplicit false
@@ -12,10 +12,6 @@ namespace Percolator.Core.Proofs.Pays
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
-
-/-- The row of the table for `IxOp.op`. -/
-local macro "row " op:ident e:term : term =>
-  `(Percolator.Core.routes (by simp [Percolator.Core.rows] : ($op, $e) ∈ Percolator.Core.rows))
 
 /-- What a market holds. -/
 def pots (m : Rec.Market) : Nat :=
@@ -94,7 +90,7 @@ private theorem of_keys {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d
 /-! ### Rows that move no market's money down -/
 
 theorem initDex_pays : PaysOpStep IxOp.initDex :=
-  of_handler (row IxOp.initDex Impl.initDexEntry) fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     let call : Audit.InitDex.Call := { d with enough := Nat.le_of_eq (Proofs.InitDex.exact_count d ok).symm }
     have done : call.ok := ok
     rcases Proofs.InitDex.untouched call done k with same | ⟨before, -⟩
@@ -108,7 +104,7 @@ theorem initDex_pays : PaysOpStep IxOp.initDex :=
 
 open Percolator.Core.Audit.CreateMarket in
 theorem createMarket_pays : PaysOpStep IxOp.createMarket :=
-  of_handler (row IxOp.createMarket Impl.CreateMarket.createEntry) fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     let call : Audit.CreateMarket.Call := { d with enough := Nat.le_of_eq (Proofs.CreateMarket.exactlyFour d ok).symm }
     have done : call.ok := ok
     obtain ⟨-, -, -, -, -, -, isDex, -, unused, -⟩ := (Proofs.CreateMarket.works call).mp done
@@ -122,7 +118,7 @@ theorem createMarket_pays : PaysOpStep IxOp.createMarket :=
 
 open Percolator.Core.Audit.Cranks in
 theorem price_pays : PaysOpStep IxOp.updateOracle :=
-  of_handler (row IxOp.updateOracle Impl.NewPrice.priceEntry) fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_price ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
@@ -137,7 +133,7 @@ theorem price_pays : PaysOpStep IxOp.updateOracle :=
 
 open Percolator.Core.Audit.Cranks in
 theorem windDown_pays : PaysOpStep IxOp.startWindDown :=
-  of_handler (row IxOp.startWindDown Impl.StartWindDown.windDownEntry) fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_windDown ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : WindDown := { d with enough := Nat.le_of_eq count.symm }
@@ -152,7 +148,7 @@ theorem windDown_pays : PaysOpStep IxOp.startWindDown :=
 
 open Percolator.Core.Audit.Resolve in
 theorem resolve_pays : PaysOpStep IxOp.resolveMarket :=
-  of_handler (row IxOp.resolveMarket Impl.Resolve.resolveEntry) fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_resolve ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ResolveCall := { d with enough := Nat.le_of_eq count.symm }
@@ -173,7 +169,7 @@ theorem resolve_pays : PaysOpStep IxOp.resolveMarket :=
 
 open Percolator.Core.Audit.Resolve in
 theorem claim_pays : PaysOpStep IxOp.claimResolved :=
-  of_handler (row IxOp.claimResolved Impl.Claim.claimEntry) fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_claim ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClaimCall := { d with enough := Nat.le_of_eq count.symm }
@@ -203,7 +199,7 @@ theorem claim_pays : PaysOpStep IxOp.claimResolved :=
 
 open Percolator.Core.Audit.Cranks in
 theorem newPfl_pays : PaysOpStep IxOp.initPortfolio :=
-  of_handler (row IxOp.initPortfolio Impl.NewPortfolio.initEntry) fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_init ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : NewPfl := { d with enough := Nat.le_of_eq count.symm }
@@ -217,7 +213,7 @@ theorem newPfl_pays : PaysOpStep IxOp.initPortfolio :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem matcher_pays : PaysOpStep IxOp.setPortfolioMatcher :=
-  of_handler (row IxOp.setPortfolioMatcher Impl.SetMatcher.setMatcherEntry) fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Matcher := { d with enough := Nat.le_of_eq count.symm }
@@ -230,7 +226,7 @@ theorem matcher_pays : PaysOpStep IxOp.setPortfolioMatcher :=
 
 open Percolator.Core.Audit.OwnerOps in
 theorem closePortfolio_pays : PaysOpStep IxOp.closeAccount :=
-  of_handler (row IxOp.closeAccount Impl.ClosePortfolio.closePortfolioEntry) fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClosePfl := { d with enough := Nat.le_of_eq count.symm }
@@ -252,7 +248,7 @@ theorem closePortfolio_pays : PaysOpStep IxOp.closeAccount :=
 open Percolator.Core.Audit.OwnerOps in
 /-- Only a market with nothing in it closes. -/
 theorem closeMarket_pays : PaysOpStep IxOp.closeMarket :=
-  of_handler (row IxOp.closeMarket Impl.CloseMarket.closeMarketEntry) fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_market ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : CloseMkt := { d with enough := Nat.le_of_eq count.symm }
@@ -281,61 +277,28 @@ theorem closeMarket_pays : PaysOpStep IxOp.closeMarket :=
 /-! ### Clearing a dead position -/
 
 theorem clear_pays : PaysOpStep IxOp.clearDeadLeg :=
-  of_handler (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok dex k sane is falls => by
-    have ran := d.ran ok
-    have allowed := Proofs.ClearPosition.ok_of_ran d.fits ran
-    obtain ⟨mkt, pfl, shape, -, ⟨dx, isPfl⟩, -⟩ :=
-      (Proofs.ClearPosition.refusedChangesNothing d.c d.pid d.metas d.sg d.ix d.fits).2 allowed
-    obtain ⟨mkt', pfl', x, j, new, ms, -, -, -, -, -, -, -, wrote⟩ := Proofs.ClearPosition.did d.fits ran
-    obtain ⟨rfl, rfl⟩ : mkt = mkt' ∧ pfl = pfl' := by simpa using shape.symm.trans ms
-    refine of_keys (d := d) [mkt.key, pfl.key] (fun q out => wrote.others q out (by simp)) falls fun m => .inl ?_
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
+    let r : Audit.ClearPosition.Call :=
+      { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
+    have isPfl := Proofs.ClearPosition.is_portfolio r ok
+    refine of_keys (d := d) [r.mkt.key, r.pfl.key] (Proofs.ClearPosition.only r ok) falls fun m => .inl ?_
     rcases List.mem_cons.mp m with first | m
     · rw [first] at is ⊢
-      -- the words written are not the market's money
-      have long : (d.c.acctOrEmpty mkt.key).data.size = 424 := is.2.1
-      cases get : d.c.accts mkt.key with
-      | none =>
-        simp only [Chain.acctOrEmpty, get] at long
-        exact absurd (show (0 : Nat) = 424 from long) (by decide)
-      | some a =>
-        have before : d.c.acctOrEmpty mkt.key = a := by simp only [Chain.acctOrEmpty, get]
-        have written := wrote.written _ List.mem_cons_self (by simp) a get
-        rw [TypedRecord.afterWrites_eq] at written
-        have after : d.committed.acctOrEmpty mkt.key = { a with
-            data := DslLifecycle.applyWordsBytes a.data (Proofs.ClearPosition.marketPuts new).words } := by
-          simp only [Chain.acctOrEmpty, written]
-        rw [before] at long
-        have size : (d.committed.acctOrEmpty mkt.key).data.size = Rec.Market.size.toNat := by
-          rw [after]
-          exact (DslLifecycle.applyWordsBytes_size _ _).trans long
-        have marker : byteArrayReadU32 (d.committed.acctOrEmpty mkt.key).data 0 = Rec.Market.marker := by
-          rw [after]
-          have old := is.2.2.1
-          rw [before] at old
-          exact Rec.Market.set_marker a.data _ (by omega) old
-        have owner : (d.committed.acctOrEmpty mkt.key).owner = d.pid := by
-          rw [after]
-          have old := is.1
-          rwa [before] at old
-        have now : marketAt d.committed mkt.key = { marketAt d.c mkt.key with
-            oiLong := new.oiLong, oiShort := new.oiShort, rawBasisLong := new.rawLong,
-            rawBasisShort := new.rawShort, activeLegs := new.activeLegs } := by
-          unfold marketAt
-          rw [after, before]
-          dsimp only
-          rw [Proofs.ClearPosition.marketPuts, Rec.Market.readBytes_set _ _ (by omega)]
-          rfl
-        refine owed_le is owner size marker (by rw [now]) (Nat.le_of_eq ?_)
-        rw [now]
-        rfl
+      have same : d.committed.acctOrEmpty r.mkt.key = r.after.acctOrEmpty r.mkt.key :=
+        Proofs.ClearPosition.committed_same r ok _
+      obtain ⟨market, counts⟩ := Proofs.ClearPosition.market_after r ok
+      rw [owed_same (c := r.after) (c' := d.committed) (congrArg (·.data) same) (congrArg (·.owner) same)]
+      refine owed_le is market.1 market.2.1 market.2.2.1 (market.2.2.2.trans rfl) (Nat.le_of_eq ?_)
+      change _ = pots r.m'
+      rw [counts]
+      rfl
     · rw [List.mem_singleton.mp m] at is
       exact (no_market is isPfl.2.1 (by decide)).elim
 
 /-! ### Payments -/
 
-theorem deposit_pays (kind : Audit.PayIn.Goal)
-    (routed : Attempt.Routes Percolator.Core.program kind.op kind.entry) : PaysOpStep kind.op :=
-  of_handler routed fun d ok dex k sane is falls => by
+theorem deposit_pays (kind : Audit.PayIn.Goal) : PaysOpStep kind.op :=
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     let call : Audit.PayIn.Call kind := { d with enough := Nat.le_of_eq (Audit.PayIn.exactCount kind d ok).symm }
     have done : call.ok := ok
     have allowed := Audit.PayIn.onlyIf.1 kind call done
@@ -374,7 +337,7 @@ theorem deposit_pays (kind : Audit.PayIn.Goal)
 
 open Percolator.Core.Audit.Withdraw in
 theorem withdraw_pays : PaysOpStep IxOp.withdrawCollateral :=
-  of_handler (row IxOp.withdrawCollateral Impl.Withdraw.withdrawEntry) fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     let call : Audit.Withdraw.Call := { d with enough := Proofs.Withdraw.atLeast d ok }
     have done : call.ok := ok
     have p := Proofs.Withdraw.did done
@@ -386,9 +349,8 @@ theorem withdraw_pays : PaysOpStep IxOp.withdrawCollateral :=
     · exact (no_market is p.paid.source.2.1 (by decide)).elim
 
 open Percolator.Core.Audit.PotPayout in
-theorem potPayout_pays (pot : Audit.PotPayout.Pot)
-    (routed : Attempt.Routes Percolator.Core.program pot.op pot.entry) : PaysOpStep pot.op :=
-  of_handler routed fun d ok dex k sane is falls => by
+theorem potPayout_pays (pot : Audit.PotPayout.Pot) : PaysOpStep pot.op :=
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     let call : Audit.PotPayout.Call pot :=
       { d with enough := Nat.le_of_eq (Audit.PotPayout.exactCount pot d ok).symm }
     have done : call.ok := ok
@@ -416,7 +378,7 @@ theorem potPayout_pays (pot : Audit.PotPayout.Pot)
 
 open Percolator.Core.Audit.ClaimReward in
 theorem claimReward_pays : PaysOpStep IxOp.claimReward :=
-  of_handler (row IxOp.claimReward Impl.ClaimReward.claimEntry) fun d ok dex k sane is falls => by
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
     let call : Audit.ClaimReward.Call := { d with enough := Nat.le_of_eq (Audit.ClaimReward.exactCount d ok).symm }
     have done : call.ok := ok
     obtain ⟨-, -, -, -, -, -, -, -, -, key, signed, -⟩ := Audit.ClaimReward.onlyIf.1 call done
@@ -467,54 +429,15 @@ theorem portfolio_payee {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
   exact .inl ⟨r.metas[1], List.getElem_mem long, same ▸ facts.1, held⟩
 
 theorem refresh_pays : PaysOpStep IxOp.refreshLeg :=
-  of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok dex k sane is falls => by
-    obtain ⟨r, fine, c, pid, metas, sg, committed⟩ := PortfolioCalls.refresh d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← pid, ← committed] at falls
-    rw [← c, ← pid, ← metas, ← sg]
-    exact portfolio_payee r (.inl rfl) fine dex k sane is falls
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_payee r (.inl rfl) ok dex k sane is falls
 
 theorem liquidate_pays : PaysOpStep IxOp.liquidate :=
-  of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok dex k sane is falls => by
-    obtain ⟨r, fine, c, pid, metas, sg, committed, close⟩ := PortfolioCalls.close d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← pid, ← committed] at falls
-    rw [← c, ← pid, ← metas, ← sg]
-    exact portfolio_payee r (.inr close) fine dex k sane is falls
-
-/-! ### Every row -/
-
-/-- A new row of the table makes this fail until it has its own. -/
-theorem paysOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, PaysOpStep op := by
-  intro op listed
-  obtain ⟨⟨_, run⟩, member, rfl⟩ := List.mem_map.mp listed
-  simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
-  rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
-  all_goals first
-    | exact initDex_pays
-    | exact createMarket_pays
-    | exact price_pays
-    | exact newPfl_pays
-    | exact deposit_pays .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry)
-    | exact withdraw_pays
-    | exact deposit_pays .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
-    | exact potPayout_pays .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
-    | exact refresh_pays
-    | exact liquidate_pays
-    | exact clear_pays
-    | exact windDown_pays
-    | exact resolve_pays
-    | exact claim_pays
-    | exact closePortfolio_pays
-    | exact claimReward_pays
-    | exact matcher_pays
-    | exact deposit_pays .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
-    | exact potPayout_pays .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
-    | exact closeMarket_pays
-
-/-- 2b of the headline page, for the table as it is. -/
-theorem paysOnlyItsOwn_holds : PaysOnlyItsOwn := paysOnlyItsOwn paysOpSteps
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_payee r (.inr rfl) ok dex k sane is falls
 
 end Percolator.Core.Proofs.Pays
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Pays."

@@ -223,11 +223,14 @@ theorem Rows.put {d₀ d d' : ByteArray} {rows : List Row} (h : Rows d₀ d rows
 structure Reads (f : Rec.Leg → UInt64) (g : Position → UInt64) : Prop where
   of : ∀ l, f l = g (positionOf l)
   new : ∀ k i y, f (recordOf k i y) = g y
-  zero : g ⟨0, 0, 0, 0, 0, 0, 0⟩ = 0
+  none : ∀ y, y.lock = 0 → y.mm = 0 → y.im = 0 → g y = 0
 
-theorem reads_lock : Reads (·.lockedMm) (·.lock) := ⟨fun _ => rfl, fun _ _ _ => rfl, rfl⟩
-theorem reads_mm : Reads (·.cachedMm) (·.mm) := ⟨fun _ => rfl, fun _ _ _ => rfl, rfl⟩
-theorem reads_im : Reads (·.cachedIm) (·.im) := ⟨fun _ => rfl, fun _ _ _ => rfl, rfl⟩
+theorem Reads.zero {f : Rec.Leg → UInt64} {g : Position → UInt64} (r : Reads f g) : g ⟨0, 0, 0, 0, 0, 0, 0⟩ = 0 :=
+  r.none _ rfl rfl rfl
+
+theorem reads_lock : Reads (·.lockedMm) (·.lock) := ⟨fun _ => rfl, fun _ _ _ => rfl, fun _ h _ _ => h⟩
+theorem reads_mm : Reads (·.cachedMm) (·.mm) := ⟨fun _ => rfl, fun _ _ _ => rfl, fun _ _ h _ => h⟩
+theorem reads_im : Reads (·.cachedIm) (·.im) := ⟨fun _ => rfl, fun _ _ _ => rfl, fun _ _ _ h => h⟩
 
 theorem empty_position : positionOf noPosition = ⟨0, 0, 0, 0, 0, 0, 0⟩ := opened_position 0 Pubkey.zero
 

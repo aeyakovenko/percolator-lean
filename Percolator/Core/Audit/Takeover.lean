@@ -1,7 +1,6 @@
-import Percolator.Core.Impl.TakeoverProgramPointers
 import Percolator.Core.Audit.TakeoverWords
 import LeanSVM.Verify.PromiseSyntax
-import LeanSVM.Verify.TransactionHandlerTransfer
+import Percolator.Core.Program
 /-! # Takeover (Op 15)
 Whoever finds a position whose lock is not full may take over a part of it, or all of it, at the last price, and gets a
 fee out of that lock. A takeover settles nothing: both portfolios are up to date before, so the two refreshes and the
@@ -24,7 +23,7 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.TradeText (onSide openIn position)
 
 accounts Accounts := dex, loser, taker, owner
-svm_call Call accounts Accounts entry TakeoverProgram.entry opcode 15
+svm_call Call accounts Accounts entry Percolator.Core.program opcode IxOp.takeover
   records dex : Rec.Dex, loser : Rec.Portfolio, taker : Rec.Portfolio passed markets : Rec.Market
 
 namespace Call
@@ -100,8 +99,7 @@ def OnlyIf : Prop := ∀ r : Call, r.Happened → r.Allowed
     size and whatever its owner does. The number of positions in the market has 64 bits: it never gets near 2^63,
     because each one needs an account that somebody pays for. -/
 def Works : Prop := ∀ (r : Call) (vault : Pubkey), Sane r.c r.pid r.dex.key → VaultCovers r.c r.pid r.dex.key vault →
-  r.Distinct → r.Allowed → r.TakerIsReady → r.hit.m.activeLegs.toNat < 2 ^ 63 →
-  LocalTxSetup r.c r.metas r.sg r.ix r.pid → r.ok
+  r.Distinct → r.Allowed → r.TakerIsReady → r.hit.m.activeLegs.toNat < 2 ^ 63 → r.ok
 
 /-! ## What it does to the one who is taken over -/
 
