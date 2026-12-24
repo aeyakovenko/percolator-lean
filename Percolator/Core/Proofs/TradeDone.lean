@@ -168,7 +168,6 @@ structure Done (d : Deal) (matcher : List Pubkey) : Prop where
   /-- Afterwards neither holds two positions with one market number: the passed markets are in strictly ascending
       number and include all that are held. -/
   once : ∀ p ∈ [d.a, d.b], ((positions d.after p).map (·.marketId)).Nodup
-  token : NotATokenProgram d.pid
   /-- The matcher's account is no token account. -/
   plain : ∀ k ∈ matcher, (d.before.acctOrEmpty k).owner ≠ splTokenProgId ∧
     (d.before.acctOrEmpty k).owner ≠ splToken2022ProgId

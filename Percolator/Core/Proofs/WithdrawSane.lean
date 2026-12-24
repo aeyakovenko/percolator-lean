@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Proofs.SaneStep
 import Percolator.Core.Proofs.WithdrawMoney
 
@@ -19,7 +20,8 @@ theorem sane_same {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid dex)
     (totals : ∀ p, PortfolioOf c pid dex p → SumsExact (c.acctOrEmpty p).data →
       SumsExact (c'.acctOrEmpty p).data)
     (rich : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k → (c.acctOrEmpty k).lamports ≠ 0 →
-      (c'.acctOrEmpty k).lamports ≠ 0) : Sane c' pid dex := by
+      (c'.acctOrEmpty k).lamports ≠ 0)
+    (dexSol : DexOf c' pid dex → (c'.acctOrEmpty dex).lamports ≠ 0) : Sane c' pid dex := by
   obtain ⟨sums, shapes, limits, live⟩ := sane
   have held : ∀ p, PortfolioOf c pid dex p → positions c' p = positions c p := fun p h => by
     unfold positions
@@ -46,8 +48,10 @@ theorem sane_same {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid dex)
   · have isM := (market k).mp isM
     rw [record k isM]
     exact limits k isM
-  · have is := is.imp (market k).mp (portfolio k).mp
-    exact rich k is (live k is)
+  · rcases is with ⟨rfl, isDex⟩ | is
+    · exact dexSol isDex
+    have is := is.imp (market k).mp (portfolio k).mp
+    exact rich k is (live k (.inr is))
 
 /-- The sums in the header are about the positions, and none of them is the free money. -/
 theorem totals_capital {a b : ByteArray} {v : UInt64}
@@ -64,15 +68,9 @@ theorem totals_capital {a b : ByteArray} {v : UInt64}
   rw [legs j hj]
   exact h.2.2.2 j hj
 
-/-- A token account has the size of a token account afterwards, or it is gone. So it is no record of this program. -/
-theorem Did.noRecord {d : Call} (p : Did d) (ok : d.ok) {k dex : Pubkey} (h : k = d.dest.key ∨ k = d.vault.key) :
-    (¬ MarketOf d.c d.pid dex k ∧ ¬ PortfolioOf d.c d.pid dex k) ∧
-    ¬ MarketOf d.after d.pid dex k ∧ ¬ PortfolioOf d.after d.pid dex k := by
-  have no {c : Chain} (s : (c.acctOrEmpty k).data.size = 165 ∨ (c.acctOrEmpty k).data.size = 0) :
-      ¬ MarketOf c d.pid dex k ∧ ¬ PortfolioOf c d.pid dex k :=
-    s.elim
-      (fun s => ⟨fun h => absurd (s.symm.trans h.2.1) (by decide), fun h => absurd (s.symm.trans h.2.1) (by decide)⟩)
-      fun s => ⟨fun h => absurd (s.symm.trans h.2.1) (by decide), fun h => absurd (s.symm.trans h.2.1) (by decide)⟩
+/-- A token account has the size of a token account afterwards, or it is gone. -/
+theorem Did.after_size {d : Call} (p : Did d) (ok : d.ok) {k : Pubkey} (h : k = d.dest.key ∨ k = d.vault.key) :
+    (d.after.acctOrEmpty k).data.size = 165 ∨ (d.after.acctOrEmpty k).data.size = 0 := by
   have before : (d.c.acctOrEmpty k).data.size = 165 := by
     rcases h with rfl | rfl
     · exact p.destSize
@@ -81,7 +79,6 @@ theorem Did.noRecord {d : Call} (p : Did d) (ok : d.ok) {k dex : Pubkey} (h : k 
     rcases h with rfl | rfl
     · exact p.paid.destinationBytes.2.1.trans before
     · exact p.paid.sourceBytes.2.1.trans before
-  refine ⟨no (.inl before), no ?_⟩
   rw [d.after_eq ok]
   unfold Chain.acctOrEmpty at now ⊢
   unfold removeEmptied
@@ -99,11 +96,27 @@ theorem Did.noRecord {d : Call} (p : Did d) (ok : d.ok) {k dex : Pubkey} (h : k 
     · rw [ite_eq_right gone]
       exact .inl now
 
-/-- `Sane` speaks only of the markets and portfolios of its DEX: if each of them, before or after, is the same account
-    in both chains, it stays. -/
-theorem sane_records {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid dex)
+/-- So it is no record of this program. -/
+theorem Did.noRecord {d : Call} (p : Did d) (ok : d.ok) {k dex : Pubkey} (h : k = d.dest.key ∨ k = d.vault.key) :
+    (¬ MarketOf d.c d.pid dex k ∧ ¬ PortfolioOf d.c d.pid dex k) ∧
+    ¬ MarketOf d.after d.pid dex k ∧ ¬ PortfolioOf d.after d.pid dex k := by
+  have no {c : Chain} (s : (c.acctOrEmpty k).data.size = 165 ∨ (c.acctOrEmpty k).data.size = 0) :
+      ¬ MarketOf c d.pid dex k ∧ ¬ PortfolioOf c d.pid dex k :=
+    s.elim
+      (fun s => ⟨fun h => absurd (s.symm.trans h.2.1) (by decide), fun h => absurd (s.symm.trans h.2.1) (by decide)⟩)
+      fun s => ⟨fun h => absurd (s.symm.trans h.2.1) (by decide), fun h => absurd (s.symm.trans h.2.1) (by decide)⟩
+  have before : (d.c.acctOrEmpty k).data.size = 165 := by
+    rcases h with rfl | rfl
+    · exact p.destSize
+    · exact p.vaultSize
+  exact ⟨no (.inl before), no (p.after_size ok h)⟩
+
+/-- `Sane` speaks only of the markets and portfolios of its DEX, and of the DEX's SOL: if each record, before or after,
+    is the same account in both chains, and the DEX holds SOL, it stays. -/
+theorem sane_records_dex {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid dex)
     (same : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k ∨ MarketOf c' pid dex k ∨ PortfolioOf c' pid dex k →
-      c'.acctOrEmpty k = c.acctOrEmpty k) : Sane c' pid dex := by
+      c'.acctOrEmpty k = c.acctOrEmpty k)
+    (dexSol : DexOf c' pid dex → (c'.acctOrEmpty dex).lamports ≠ 0) : Sane c' pid dex := by
   have market : ∀ k, MarketOf c' pid dex k ↔ MarketOf c pid dex k := fun k => by
     refine ⟨fun h => ?_, fun h => ?_⟩
     · have eq := same k (.inr (.inr (.inl h)))
@@ -121,12 +134,19 @@ theorem sane_records {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid dex)
       unfold PortfolioOf portfolioAt at h ⊢
       rwa [eq]
   refine sane_same sane market portfolio (fun k h => ?_) (fun p h j _ => ?_) (fun p h sums => ?_)
-    fun k h rich => ?_
+    (fun k h rich => ?_) dexSol
   · unfold marketAt
     rw [same k (.inl h)]
   · rw [same p (.inr (.inl h))]
   · rwa [same p (.inr (.inl h))]
   · rwa [same k (h.imp id .inl)]
+
+/-- The same, when the DEX account is the same too. -/
+theorem sane_records {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid dex)
+    (same : ∀ k, k = dex ∧ DexOf c' pid k ∨ MarketOf c pid dex k ∨ PortfolioOf c pid dex k ∨ MarketOf c' pid dex k ∨
+      PortfolioOf c' pid dex k → c'.acctOrEmpty k = c.acctOrEmpty k) : Sane c' pid dex :=
+  sane_records_dex sane (fun k is => same k (.inr is))
+    fun isDex => dex_rich (sane.2.2.2 dex) rfl isDex (same dex (.inl ⟨rfl, isDex⟩))
 
 theorem keepsSane : KeepsSane := by
   intro d ok dex sane
@@ -160,7 +180,8 @@ theorem keepsSane : KeepsSane := by
     · exact (yourFreeMoneyPays d ok).2.2 j hj
     · exact absurd is no.2
     · rw [same]
-  refine sane_same sane (fun k => ?_) (fun k => ?_) (fun k is => ?_) legs (fun k is exact_ => ?_) fun k is live => ?_
+  refine sane_same sane (fun k => ?_) (fun k => ?_) (fun k is => ?_) legs (fun k is exact_ => ?_) (fun k is live => ?_)
+    fun isDex => ?_
   · rcases cases_ k with rfl | ⟨no, no'⟩ | same
     · exact iff_of_false (pflNoMarket (size.trans pflSize)) (pflNoMarket pflSize)
     · exact iff_of_false no'.1 no.1
@@ -188,5 +209,13 @@ theorem keepsSane : KeepsSane := by
     · exact (is.elim no.1 no.2).elim
     · rw [same]
       exact live
+  · have ne : dex ≠ d.pfl.key := ne_dex_size isDex (size.trans pflSize) (by decide)
+    have out : ¬ (dex = d.dest.key ∨ dex = d.vault.key) := fun token =>
+      (p.after_size ok token).elim (fun z => ne_dex_size isDex z (by decide) rfl)
+        fun z => ne_dex_size isDex z (by decide) rfl
+    have kept : d.after.acctOrEmpty dex = d.c.acctOrEmpty dex := by
+      refine d.after_of_onlyChanges ok p.only ?_
+      simpa only [List.mem_cons, List.not_mem_nil, or_false, not_or] using ⟨ne, not_or.mp out⟩
+    exact dex_rich (sane.2.2.2 dex) rfl isDex kept
 
 end Percolator.Core.Proofs.Withdraw

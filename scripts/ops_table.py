@@ -47,8 +47,8 @@ ROWS = [
     ((7,), 'withdraw collateral', 'WithdrawCollateral', 'WithdrawCollateral'),
     ((9, 25), 'take out insurance or buffer', 'PotPayout', 'PotPayout PotPayoutProgram'),
     ((10, 12), 'refresh a portfolio, close broke positions', 'Portfolio', 'PortfolioWalk PortfolioProgram'),
-    ((11, 23), 'trade: two signers, or a matcher', None, None),
-    ((), '12: take a position over', None, None),
+    ((11, 23), 'trade: two signers, or a matcher', 'TradeOp11 TradeOp23', 'Trade TradeWithMatcher'),
+    ((15,), 'take a position over', 'Takeover', 'TakeoverProgram'),
     ((13,), 'clear a dead position', 'ClearPosition', 'ClearPositionDsl'),
     ((14,), "start a market's wind-down", 'Cranks', 'StartWindDown'),
     ((16, 17), 'resolve a market, claim from it', 'Resolve', 'Resolve Claim'),
@@ -188,20 +188,20 @@ def guide():
     program = (ROOT / 'Percolator/Core/Program.lean').read_text(encoding='utf-8')
     codes = dict(re.findall(r'def (\w+)\s*: UInt8 := (\d+)', (ROOT / 'Percolator/Layout.lean').read_text(encoding='utf-8')))
     deployed = {int(codes[n]) for n in re.findall(r'^\s*\[?\(IxOp\.(\w+),', program, re.M)}
-    listed = {op for ops, _, a, _ in ROWS if a for op in ops}
+    listed = {op for ops, *_ in ROWS for op in ops}
     errors = [f'AUDIT.md: no row for opcode {op}' for op in sorted(deployed - listed)]
     errors += [f'AUDIT.md: the program has no opcode {op}' for op in sorted(listed - deployed)]
     out = ['| Operation | Promises, lines | Code, lines |', '|---|---|---|']
     for ops, words, audit, code in ROWS:
         name = f'{", ".join(map(str, ops))} {words}'.strip()
-        cells = ['lands with the switch'] * 2
-        if audit:
-            cells = [linked('Core.Audit.' + audit), ', '.join(linked('Core.Impl.' + c) for c in code.split())]
+        cells = [', '.join(linked(folder + name) for name in names.split())
+                 for folder, names in (('Core.Audit.', audit), ('Core.Impl.', code))]
         out.append(f'| {name} | {cells[0]} | {cells[1]} |')
     code = {m for m in sources('Core.Program') if not re.search(r'\b(Audit|Proofs|Verify)\b', m)}
-    roots = PAGES + [a for _, _, a, _ in ROWS if a]
+    roots = PAGES + [a for _, _, names, _ in ROWS for a in names.split()]
     promises = {m for a in roots for m in sources('Core.Audit.' + a) if '.Audit.' in m}
-    in_rows = {'Core.Audit.' + a for _, _, a, _ in ROWS if a} | {'Core.Impl.' + c for _, _, _, cs in ROWS if cs for c in cs.split()}
+    in_rows = {'Core.Audit.' + a for _, _, names, _ in ROWS for a in names.split()}
+    in_rows |= {'Core.Impl.' + c for *_, names in ROWS for c in names.split()}
     pages = {'Core.Audit.' + a for a in PAGES}
     out += ['', 'The three pages of part 1: ' + ', '.join(linked(m) for m in sorted(pages)) + '.']
     in_rows |= pages

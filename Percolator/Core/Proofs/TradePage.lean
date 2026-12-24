@@ -39,7 +39,8 @@ theorem openInterest : OpenInterest d := fun _ mem => (contracts_moved done sane
 
 theorem premiumMoves : PremiumMoves d := TradeDone.premiumMoves done sane
 
-theorem moneyIsThere : MoneyIsThere d := TradeDone.moneyIsThere done sane
+theorem moneyIsThere (notToken : NotATokenProgram d.pid) : MoneyIsThere d :=
+  TradeDone.moneyIsThere done sane notToken
 
 theorem othersKeepTheirs : OthersKeepTheirs d := TradeDone.othersKeepTheirs done sane
 
@@ -81,10 +82,10 @@ omit sane in
 theorem makerWasUpToDate (op23 : matcher ≠ []) : TradeOp23.MakerWasUpToDate d := done.maker op23
 
 /-- All of them, as the two call pages ask for them. -/
-theorem sentences : Sentences d matcher :=
+theorem sentences (notToken : NotATokenProgram d.pid) : Sentences d matcher :=
   ⟨onlyWhatFits done sane, positionsMove done sane, exactCost done sane, moreNeedsAll done sane,
     noHiddenLoss done sane, bothGainsOrNone done sane, openInterest done sane, premiumMoves done sane,
-    moneyIsThere done sane, othersKeepTheirs done sane, nothingElseChanges done sane, tradesNothing done⟩
+    moneyIsThere done sane notToken, othersKeepTheirs done sane, nothingElseChanges done sane, tradesNothing done⟩
 
 omit done sane
 

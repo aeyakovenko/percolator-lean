@@ -3,7 +3,7 @@ import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.TokenWords
 import Percolator.Core.Audit.Payment
 import Percolator.Core.Audit.Positions
-import Percolator.Core.Impl.WithdrawCollateral
+import Percolator.Core.Program
 
 /-!
 # Core Op 7 `WithdrawCollateral`
@@ -22,7 +22,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Perc
 open Percolator.Core.Audit.Positions
 open Percolator.Core.Impl Percolator.Core.Impl.Withdraw
 
-svm_call Call accounts Withdraw entry withdrawEntry opcode IxOp.withdrawCollateral
+svm_call Call accounts Withdraw entry Core.program opcode IxOp.withdrawCollateral
   records dex : Rec.Dex, pfl : Rec.Portfolio passed markets : Rec.Market
 
 namespace Call

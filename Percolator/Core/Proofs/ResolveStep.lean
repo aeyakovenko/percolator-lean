@@ -17,7 +17,7 @@ theorem resolve_keepsSane : ResolveCall.KeepsSane := EndSane.resolve_sane
 theorem claim_keepsSane : ClaimCall.KeepsSane := EndSane.claim_sane
 
 theorem resolve_opStep : SaneOpStep IxOp.resolveMarket := by
-  refine saneOpStep_of_handler (routes (by simp [rows] : (IxOp.resolveMarket, Impl.Resolve.resolveEntry) ∈ rows)) ?_
+  refine saneOpStep_of_handler Percolator.Core.itself ?_
   intro dep d ok _ _ numbered sane
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_resolve ok
   have count : d.metas.length = 1 := (CheckedDispatch.exactly_ok d.fits same ran).1
@@ -32,7 +32,7 @@ theorem resolve_opStep : SaneOpStep IxOp.resolveMarket := by
   exact .inl is.1
 
 theorem claim_opStep : SaneOpStep IxOp.claimResolved := by
-  refine saneOpStep_of_handler (routes (by simp [rows] : (IxOp.claimResolved, Impl.Claim.claimEntry) ∈ rows)) ?_
+  refine saneOpStep_of_handler Percolator.Core.itself ?_
   intro dep d ok _ _ numbered sane
   obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_claim ok
   have count : d.metas.length = 2 := (CheckedDispatch.exactly_ok d.fits same ran).1

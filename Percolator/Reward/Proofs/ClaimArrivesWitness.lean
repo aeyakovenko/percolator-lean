@@ -176,12 +176,8 @@ private theorem coreRan : CalleeRan abiVaultPid Percolator.Core.program claimDat
     unfold left Attempt.committed
     rw [ran]
     rfl
-  have entry : Percolator.Core.program ACC_MEM_LO coreCall.start = .ok () post :=
-    (Percolator.Core.routes (by simp [Percolator.Core.rows] :
-      (IxOp.claimReward, Percolator.Core.Impl.ClaimReward.claimEntry) ∈ Percolator.Core.rows)
-      _ _ _ _ _ coreCall.start coreCall.fits rfl coreCall.opcode.1 coreCall.opcode.2).trans ran
   refine ⟨defaultCpiHandler, [], fun _ _ => none, [wAuthority], coreCall.ix, post,
-    defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked_nil, rfl, fun k => ?_, coreCall.fits, entry, committed⟩
+    defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked_nil, rfl, fun k => ?_, coreCall.fits, ran, committed⟩
   constructor
   · intro member
     rw [List.mem_singleton.mp member]

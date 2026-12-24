@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Proofs.Booked
 import Percolator.Core.Proofs.CreateMarket
 import Percolator.Core.Proofs.MarketWrites
@@ -16,6 +17,7 @@ open Percolator.Core.Audit.CreateMarket Percolator.Core.Impl.CreateMarket
 theorem sane_new {c c' : Chain} {pid dex new : Pubkey} (sane : Sane c pid dex)
     (fresh : ¬ MarketOf c pid dex new) (none_ : ¬ PortfolioOf c' pid dex new)
     (limits : Limits (marketAt c' new)) (live : (c'.acctOrEmpty new).lamports ≠ 0)
+    (dexSol : DexOf c' pid dex → (c'.acctOrEmpty dex).lamports ≠ 0)
     (rest : ∀ k, k ≠ new → c'.acctOrEmpty k = c.acctOrEmpty k ∨
       ¬ MarketOf c' pid dex k ∧ ¬ PortfolioOf c' pid dex k ∧ ¬ MarketOf c pid dex k) : Sane c' pid dex := by
   obtain ⟨sums, shapes, limited, alive⟩ := sane
@@ -72,16 +74,18 @@ theorem sane_new {c c' : Chain} {pid dex new : Pubkey} (sane : Sane c pid dex)
     · obtain ⟨was, record⟩ := market k e isM
       rw [record]
       exact limited k was
-  · by_cases e : k = new
+  · rcases is with ⟨rfl, isDex⟩ | is
+    · exact dexSol isDex
+    by_cases e : k = new
     · subst e
       exact live
     · rcases rest k e with same | no
       · simp only [MarketOf, PortfolioOf, marketAt, portfolioAt, same] at is ⊢
-        exact alive k is
+        exact alive k (.inr is)
       · exact (is.elim no.1 no.2.1).elim
 
 /-- The rules that Op 2 accepts are within the limits of the program. -/
-theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle : Pubkey) :
+theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle : Pubkey) (numbered : number ≠ 0) :
     Limits (marketOf ⟨t, number, dex, oracle⟩ now) := by
   have mm := gap s
   obtain ⟨-, one, im, -, move, -, -, -, minMm, -, -, fee, front, -, -, keys, -⟩ := s
@@ -90,7 +94,7 @@ theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle :
   have zero (x : UInt64) : (0 : UInt64) ≤ x := UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)
   refine ⟨fun _ => rfl, zero _, zero _, zero _, zero _, zero _, zero _, ?_, ?_, im, fee, ?_, minMm, move, zero _,
     Nat.le_add_right _ _, Nat.le_add_right _ _, fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
-    fun _ => rfl, fun _ => ⟨.inl rfl, .inl rfl⟩, keys, .inl rfl, fun _ => rfl, zero _⟩
+    fun _ => rfl, fun _ => ⟨.inl rfl, .inl rfl⟩, keys, numbered, .inl rfl, fun _ => rfl, zero _⟩
   · exact Nat.zero_le _
   · constructor <;> rw [UInt64.le_iff_toNat_le]
     · change t.liqFeeBps.toNat ≤ t.mmBps.toNat
@@ -126,9 +130,20 @@ theorem keepsSane : KeepsSane := by
   intro d ok dex sane
   have allowed := (works d).mp ok
   obtain ⟨fresh, -, none_, before, now⟩ := accounts d ok dex
-  refine sane_new sane fresh none_ ?_ (exactlyAsAsked d ok).2.1.1 fun k ne => ?_
+  refine sane_new sane fresh none_ ?_ (exactlyAsAsked d ok).2.1.1 (fun isDex => ?_) fun k ne => ?_
   · rw [show marketAt d.after d.market.key = _ from market_is d ok]
-    exact new_limits allowed.2.2.2.2.2.2.2.2.2.2.2 ..
+    exact new_limits allowed.2.2.2.2.2.2.2.2.2.2.2 _ _ _ _
+      (UInt64.pos_iff_ne_zero.mp allowed.2.2.2.2.2.2.2.2.2.1)
+  · by_cases e : dex = d.dex.key
+    · subst e
+      obtain ⟨-, -, only, -, -, -⟩ := effect d ok
+      change d.dex.new.lamports ≠ 0
+      rw [only.2.1]
+      exact only.1
+    have out : dex ≠ d.market.key := ne_dex_size isDex
+      (show (d.after.acctOrEmpty d.market.key).data.size = Rec.Market.size.toNat from
+        (exactlyAsAsked d ok).2.1.2.2.1) (by decide)
+    exact dex_rich (sane.2.2.2 dex) rfl isDex (other d ok e out)
   · by_cases e : k = d.dex.key
     · subst e
       exact .inr ⟨fun h => absurd (now.symm.trans h.2.1) (by decide),

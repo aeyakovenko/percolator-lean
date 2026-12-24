@@ -41,7 +41,8 @@ theorem of_records {c c' : Chain} {pid dex : Pubkey} (was : ExactCounts c pid de
 /-- A step without a call of this program. -/
 theorem exact_quiet {pid dex : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') (sane : Sane c pid dex)
     (was : ExactCounts c pid dex) : ExactCounts c' pid dex := by
-  have funded : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k → (c.acctOrEmpty k).lamports ≠ 0 := sane.2.2.2
+  have funded : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k → (c.acctOrEmpty k).lamports ≠ 0 :=
+    fun k is => sane.2.2.2 k (.inr is)
   have same : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k ∨ MarketOf c' pid dex k ∨ PortfolioOf c' pid dex k →
       (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner ∧ (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data := by
     intro k is
@@ -49,7 +50,7 @@ theorem exact_quiet {pid dex : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') (
         (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner ∧ (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data := by
       intro after
       have owned : (c'.acctOrEmpty k).owner = pid := after.elim (·.1) (·.1)
-      have owner := quiet.records dex k after
+      have owner := quiet.records dex k (after.imp id .inl)
       exact ⟨owner, quiet.data k (owner ▸ owned) owned⟩
     have old : MarketOf c pid dex k ∨ PortfolioOf c pid dex k →
         (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner ∧ (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data := by
@@ -103,8 +104,8 @@ theorem exact_committed {c c' : Chain} {pid dex : Pubkey} (sane : Sane c' pid de
     · exact eq.symm
     have none : ∀ n : Nat, ((removeEmptied c c').acctOrEmpty k).data.size = n → n = 0 := fun n h => h.symm.trans empty
     rcases is with h | h | h | h
-    · exact absurd broke (sane.2.2.2 k (.inl h))
-    · exact absurd broke (sane.2.2.2 k (.inr h))
+    · exact absurd broke (sane.2.2.2 k (.inr (.inl h)))
+    · exact absurd broke (sane.2.2.2 k (.inr (.inr h)))
     · exact absurd (none _ h.2.1) (by decide)
     · exact absurd (none _ h.2.1) (by decide)
   refine of_records was (fun k => ⟨fun h => ?_, fun h => ?_⟩) (fun k => ⟨fun h => ?_, fun h => ?_⟩)
