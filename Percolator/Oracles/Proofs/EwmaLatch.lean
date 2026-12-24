@@ -271,7 +271,7 @@ theorem ours_settings {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {i
         intro m
         rw [List.mem_singleton] at m
         have : x.acct 1 = a := by rw [saw.acct 1, ← m, found]
-        rw [this, show MktOff.magic.toNat = 0 from rfl] at mktMagic
+        rw [this, show Percolator.Rec.Market.magicOff.toNat = 0 from rfl] at mktMagic
         rw [show EwoOff.magic.toNat = 0 from rfl] at magic
         rw [magic] at mktMagic
         exact absurd mktMagic (by decide)
