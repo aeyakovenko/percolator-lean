@@ -1,8 +1,8 @@
 import LeanSVM.Verify.CheckedDispatch
 import Percolator.Oracle.Impl.Adapter
 import Percolator.Oracles.Proofs.AdapterInit
-import Percolator.Oracles.Proofs.AdapterCrank
-import Percolator.Oracles.Proofs.AdapterRecord
+import Percolator.Oracles.Proofs.AdapterCrankReal
+import Percolator.Oracles.Proofs.AdapterRecordPromises
 
 /- Checked OracleAdapter handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
@@ -35,26 +35,26 @@ theorem certified_oracleAdapter_init_sound
       Percolator.Oracles.Audit.AdapterInit.Promises :=
   (checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry)).elim fun a ⟨z, hW⟩ =>
     ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Oracles.Proofs.AdapterInit.promises⟩
-/-- Certified-ELF crank, the same way for `AdapterCrank.CrankPromises`. -/
+/-- Certified-ELF crank, the same way for `AdapterCrank.Promises`. -/
 theorem certified_oracleAdapter_crank_sound
     (obs : CheckedCursorRuntimeObligations art Oracle.Adapter.dispatch lowerPriv x s)
     (hEntry : Oracle.Adapter.entrypoint x.ptr s = (0, post)) :
     ∃ (a : LoadedArtifact) (z : Output),
       CheckedElfWitness art x 0 post a z ∧
       (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → (machineSvmState z).mem y = post.mem y) ∧
-      Percolator.Oracles.Audit.AdapterCrank.CrankPromises :=
+      Percolator.Oracles.Audit.AdapterCrank.Promises :=
   (checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry)).elim fun a ⟨z, hW⟩ =>
-    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Oracles.Proofs.AdapterCrank.crankPromises⟩
-/-- Certified-ELF record, the same way for `AdapterRecord.RecordPromises`. -/
+    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Oracles.Proofs.AdapterCrankReal.promises⟩
+/-- Certified-ELF record, the same way for `AdapterRecord.Promises`. -/
 theorem certified_oracleAdapter_record_sound
     (obs : CheckedCursorRuntimeObligations art Oracle.Adapter.dispatch lowerPriv x s)
     (hEntry : Oracle.Adapter.entrypoint x.ptr s = (0, post)) :
     ∃ (a : LoadedArtifact) (z : Output),
       CheckedElfWitness art x 0 post a z ∧
       (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → (machineSvmState z).mem y = post.mem y) ∧
-      Percolator.Oracles.Audit.AdapterRecord.RecordPromises :=
+      Percolator.Oracles.Audit.AdapterRecord.Promises :=
   (checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry)).elim fun a ⟨z, hW⟩ =>
-    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Oracles.Proofs.AdapterRecord.recordPromises⟩
+    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Oracles.Proofs.AdapterRecordPromises.promises⟩
 
 end Percolator.Verify.TypedCertifiedOracleAdapter
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedOracleAdapter."

@@ -1,7 +1,7 @@
 import LeanSVM.Verify.HandlerMeets
 import Percolator.Core.Proofs.PriceAnswers
 import Percolator.Oracles.Proofs.AdapterRuns
-import Percolator.Oracles.Proofs.AdapterCrankWorks
+import Percolator.Oracles.Proofs.AdapterCrankPromises
 
 /-!
 # Percolator.Oracles.Proofs.AdapterCrankReal
@@ -21,7 +21,7 @@ open Percolator.Core.Proofs (RealCall)
 open Percolator.Core.Audit.Cranks (Price)
 open Percolator.Core.Proofs.PriceAnswers (core_runs)
 open Percolator.Core.Audit.PriceAnswers
-open Percolator.Oracles.Audit.AdapterCrankProgram
+open Percolator.Oracles.Audit.AdapterCrank
 open Percolator.Oracles.Proofs.AdapterRuns
 
 def update : Oracle.Update := ⟨100_000_000, 0, 0⟩
@@ -45,7 +45,7 @@ def priceCall : Price where
   c := start
   pid := core
   sg := [authority]
-  ix := ⟨(callData update).toArray⟩
+  ix := ⟨(request update).toArray⟩
   metas := metasOf (asked market authority)
   cpi := defaultCpiHandler
   linked := []
@@ -60,11 +60,11 @@ theorem priceAllowed : priceCall.Allowed := by
   have old : priceCall.mkt.old = coreMarket := rfl
   have before : priceCall.mkt.before = Percolator.Rec.Market.readBytes coreMarket.data := rfl
   have new : priceCall.new = 100_000_000 := by
-    change byteArrayReadU64 ⟨(callData update).toArray⟩ 1 = _
+    change byteArrayReadU64 ⟨(request update).toArray⟩ 1 = _
     decide +kernel
   have side : priceCall.side = 0 := rfl
   have funding : priceCall.funding = 0 := by
-    change (byteArrayReadU64 ⟨(callData update).toArray⟩ 10).toNat = _
+    change (byteArrayReadU64 ⟨(request update).toArray⟩ 10).toNat = _
     decide +kernel
   have slot : priceCall.c.slot = 100 := rfl
   have oracle : priceCall.oracle.key = authority := rfl
@@ -76,7 +76,7 @@ theorem priceAllowed : priceCall.Allowed := by
     change ([market, authority] : List Pubkey).Nodup
     decide
   have size : priceCall.ix.size = 18 := by
-    change (callData update).toArray.size = 18
+    change (request update).toArray.size = 18
     decide +kernel
   have record : Percolator.Core.Audit.Cranks.MarketAt priceCall.mkt.old priceCall.pid := by
     rw [old]
@@ -88,118 +88,105 @@ theorem priceAllowed : priceCall.Allowed := by
   refine ⟨rfl, distinct, size, writable, signed, record, ?_⟩
   decide +kernel
 
-theorem payment : ∃ r : RealCall, r.program = core ∧ r.data = callData update ∧
+theorem payment : ∃ r : RealCall, r.program = core ∧ r.data = request update ∧
     r.accounts = asked market authority ∧ r.start = start ∧
     r.entry = Percolator.Core.program :=
   Percolator.Core.Proofs.PriceAnswers.payment priceCall rfl rfl rfl priceAllowed (by decide +kernel)
 
 /-! ### In general: the crank succeeds with the real Core -/
 
-theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := by
-  intro d at_ cpi linked returns policy unlinked c ms sg ix signed bounds op long count unique x u saw ok takes answers
-  exact Percolator.Oracles.Proofs.AdapterCrankProgram.works d at_ cpi linked returns policy unlinked c ms sg ix signed
-    bounds op long count unique x u saw ok (fun c₁ wrote => answers c₁ wrote takes.1
-      (core_runs takes wrote ⟨List.not_mem_nil, List.not_mem_nil⟩))
+theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may address real =>
+  AdapterCrankPromises.works d may address ⟨real.1, fun u decided => by
+    obtain ⟨takes, answers⟩ := real.2 u decided
+    have none_ : Wrote d.c d.c d.pid [] := ⟨nofun, nofun, fun _ _ get _ => get, fun _ _ => rfl, rfl⟩
+    exact answers d.c none_ takes.1 (core_runs takes none_ ⟨List.not_mem_nil, List.not_mem_nil⟩)⟩
 
 /-! ### A chain on which all of this holds -/
 
-set_option maxRecDepth 20000 in
-theorem realExample : RealExample := by
+theorem fits : AgaveTxBounds start crankMetas [] crankIx := ⟨by decide, by decide +kernel, by decide +kernel⟩
+
+theorem unlinked : PinnedUnlinked [pubkeyToBytes core] := by
+  unfold PinnedUnlinked
+  decide +kernel
+
+/-- The crank of this chain, with Core behaving as `cpi`. -/
+def crank (cpi : VerifyCpiHandler) (policy : CpiPolicyNested pid cpi) : Crank where
+  c := start
+  pid := pid
+  sg := []
+  ix := crankIx
+  metas := crankMetas
+  cpi := cpi
+  linked := [pubkeyToBytes core]
+  returns := fun _ _ => none
+  enough := Nat.le_refl 4
+  fits := fits
+  opcode := ⟨by decide, rfl⟩
+  policy := policy
+  unlinked := unlinked
+
+deriving instance DecidableEq for Except
+deriving instance DecidableEq for Oracle.Update
+
+theorem decided_here : (crank accepting accepting_allowed).facts.decides = .ok update := by decide +kernel
+
+theorem adapter_here : IsRecord (adapterAccount data) pid Rec.Adapter.size Rec.Adapter.marker :=
+  ⟨show (1_000_000 : UInt64) ≠ 0 by decide, rfl, by decide +kernel, by decide +kernel⟩
+
+theorem market_here : IsRecord coreMarket core Percolator.Rec.Market.size Percolator.Rec.Market.marker :=
+  ⟨show (1_000_000 : UInt64) ≠ 0 by decide, rfl, by decide +kernel, by decide +kernel⟩
+
+section
+variable {cpi : VerifyCpiHandler} (policy : CpiPolicyNested pid cpi)
+
+theorem decided : (crank cpi policy).facts.decides = .ok update := decided_here
+
+theorem allowed : (crank cpi policy).Allowed := by
+  have market : (crank cpi policy).market.writable := by
+    change metaIsWritable crankMetas market = true
+    decide +kernel
+  refine ⟨?_, adapter_here, market_here, market, ?_, update, decided policy⟩
+  · change ([adapter, AdapterRuns.market, authority, core] : List Pubkey).Nodup
+    decide
+  · change ((Rec.Adapter.readBytes data).percProg, (Rec.Adapter.readBytes data).market,
+        (Rec.Adapter.readBytes data).dex, (Rec.Adapter.readBytes data).marketId) =
+      (core, AdapterRuns.market, (Percolator.Rec.Market.readBytes coreMarket.data).dex,
+        (Percolator.Rec.Market.readBytes coreMarket.data).marketId)
+    decide +kernel
+
+theorem ownAddress : CanonicalBump (Audit.AdapterInit.seeds (crank cpi policy).adapter.key) (crank cpi policy).pid
+    (crank cpi policy).authority.key (crank cpi policy).adapter.before.pdaBump := by
+  change CanonicalBump (Audit.AdapterInit.seeds adapter) pid authority (Rec.Adapter.readBytes data).pdaBump
+  rw [show (Rec.Adapter.readBytes data).pdaBump = bump by decide +kernel]
+  exact authority_signs
+end
+
+theorem realExample : ∃ d : Crank, d.Allowed ∧
+    CanonicalBump (Audit.AdapterInit.seeds d.adapter.key) d.pid d.authority.key d.adapter.before.pdaBump ∧
+    d.TheRealCoreTakesIt ∧ Deployed d.core.key Percolator.Core.program d.cpi d.linked := by
   obtain ⟨real, isCore, isData, isAccounts, isStart, isEntry⟩ := payment
-  have policy : CpiPolicyNested dep.progId real.cpi := by
+  have policy : CpiPolicyNested pid real.cpi := by
     refine real.policy (isCore ▸ show core ≠ splTokenProgId by decide) (isCore ▸ show core ≠ systemProgId by decide) ?_
     rw [isAccounts, isStart]
     change ∀ a ∈ asked market authority, a.2.1 = true → (start.acctOrEmpty a.1).owner ≠ pid
     decide +kernel
-  have unlinked : PinnedUnlinked [pubkeyToBytes core] := by
-    unfold PinnedUnlinked
-    decide +kernel
-  obtain ⟨x, saw⟩ : ∃ x : Inputs (Fin 4), Saw x start crankMetas [] crankIx pid :=
-    ⟨_, Saw.of_inputs (n := 4) (show 4 ≤ crankMetas.length by decide)⟩
-  have crankable : ∀ x : Inputs (Fin 4), Saw x start crankMetas [] crankIx pid →
-      Crankable x ⟨start.slot, start.unixTimestamp⟩ update := fun x saw => by
-    have keys : [adapter, market, authority, core] = [x.key 0, x.key 1, x.key 2, x.key 3] := saw.keys
-    simp only [List.cons.injEq, and_true] at keys
-    obtain ⟨zero, one, two, three⟩ := keys
-    have adp : x.acct 0 = adapterAccount data := by
-      rw [saw.acct, ← zero]
-      rfl
-    have mkt : x.acct 1 = coreMarket := by
-      rw [saw.acct, ← one]
-      rfl
-    have pidIs : x.pid = pid := saw.program
-    exact
-      { funded := by
-          rw [adp]
-          exact (show (1_000_000 : UInt64) ≠ 0 by decide)
-        adapter := by
-          rw [adp, pidIs]
-          exact ⟨rfl, by decide +kernel, by decide +kernel⟩
-        core := by
-          change x.key 3 = byteArrayReadPubkey (x.acct 0).data Rec.Adapter.percProgOff.toNat
-          rw [adp, ← three]
-          decide +kernel
-        named := by
-          change x.key 1 = byteArrayReadPubkey (x.acct 0).data Rec.Adapter.marketOff.toNat
-          rw [adp, ← one]
-          decide +kernel
-        sameMarket := by
-          change byteArrayReadPubkey (x.acct 1).data Percolator.Rec.Market.dexOff.toNat =
-              byteArrayReadPubkey (x.acct 0).data Rec.Adapter.dexOff.toNat ∧ _
-          rw [adp, mkt]
-          exact ⟨by decide +kernel, by decide +kernel⟩
-        market := by
-          rw [mkt, ← three]
-          exact ⟨rfl, by decide +kernel, by decide +kernel⟩
-        held := by
-          rw [mkt]
-          decide +kernel
-        writable := by
-          rw [mkt, saw.writable, ← one]
-          exact ⟨by decide +kernel, rfl⟩
-        authority := by
-          rw [adp, pidIs, ← zero, ← two, show
-              byteArrayRead (adapterAccount data).data Rec.Adapter.pdaBumpOff.toNat = bump by
-            decide +kernel]
-          exact authority_signs
-        decided := by
-          rw [adp, mkt]
-          rfl }
-  have bounds : AgaveTxBounds start crankMetas [] crankIx := ⟨by decide, by decide +kernel, by decide +kernel⟩
-  have opcode : byteArrayRead crankIx 0 = 1 := by decide +kernel
-  have long : 1 ≤ crankIx.size := by decide
-  have count : 4 ≤ crankMetas.length := by decide
-  have unique : ((crankMetas.take 4).map TxAccMeta.key).Nodup := by
-    change ([adapter, market, authority, core] : List Pubkey).Nodup
-    decide
-  have takes : ∀ x : Inputs (Fin 4), Saw x start crankMetas [] crankIx pid →
-      CoreWouldTake start pid (x.key 3) (x.key 1) (x.key 2) (callData update) := fun x saw => by
-    have keys : [adapter, market, authority, core] = [x.key 0, x.key 1, x.key 2, x.key 3] := saw.keys
-    simp only [List.cons.injEq, and_true] at keys
-    obtain ⟨-, one, two, three⟩ := keys
-    rw [← one, ← two, ← three]
-    exact ⟨show core ≠ pid by decide, priceCall, rfl, rfl, rfl, rfl, rfl, priceAllowed⟩
-  have answers : ∀ x : Inputs (Fin 4), Saw x start crankMetas [] crankIx pid →
-      CoreAnswers real.cpi start pid (x.key 3) (x.key 1) (x.key 2) [] (callData update) := fun x saw c₁ wrote _ _ => by
-    have keys : [adapter, market, authority, core] = [x.key 0, x.key 1, x.key 2, x.key 3] := saw.keys
-    simp only [List.cons.injEq, and_true] at keys
-    obtain ⟨-, one, two, three⟩ := keys
-    rw [← one, ← two, ← three, ← isCore, ← isData, ← isAccounts]
+  refine ⟨crank real.cpi policy, allowed policy, ownAddress policy, ⟨rfl, fun u is => ?_⟩, ?_⟩
+  · obtain rfl : update = u := Except.ok.inj ((decided policy).symm.trans is)
+    refine ⟨⟨show core ≠ pid by decide, priceCall, rfl, rfl, rfl, rfl, rfl, priceAllowed⟩, fun c₁ wrote _ _ => ?_⟩
+    change Accepts real.cpi core (request update) (asked market authority) c₁
+    rw [← isCore, ← isData, ← isAccounts]
     exact real.accepts fun a _ => by
       rw [isStart]
       exact wrote.others a.1 List.not_mem_nil
-  have third : x.key 3 = core := by
-    have keys : [adapter, market, authority, core] = [x.key 0, x.key 1, x.key 2, x.key 3] := saw.keys
-    simp only [List.cons.injEq, and_true] at keys
-    exact keys.2.2.2.symm
-  have deployed : Deployed (x.key 3) Percolator.Core.program real.cpi [pubkeyToBytes core] := by
-    rw [third]
+  · change Deployed core Percolator.Core.program real.cpi [pubkeyToBytes core]
     exact isEntry ▸ isCore ▸ real.deployed
-  exact ⟨dep, real.cpi, [pubkeyToBytes core], start, crankMetas, [], crankIx, x, update, rfl, deployed, policy,
-    unlinked, (fun _ h => nomatch h), bounds, opcode, long, count, unique, saw, crankable x saw, takes x saw,
-    answers x saw⟩
 
-#print axioms succeedsWithTheRealCore
-#print axioms realExample
+theorem promises : Audit.AdapterCrank.Promises :=
+  ⟨AdapterCrank.thePrice, AdapterCrank.alwaysWhenThereIsOne, AdapterCrankPromises.whoCan, succeedsWithTheRealCore,
+    AdapterCrankPromises.asksCoreForThePrice, AdapterCrankPromises.nothingElse, crankExample, realExample⟩
+
+#print axioms promises
 
 end Percolator.Oracles.Proofs.AdapterCrankReal
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Oracles.Proofs.AdapterCrankReal."

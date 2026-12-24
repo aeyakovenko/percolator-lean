@@ -1,13 +1,13 @@
 import Percolator.Audit.ChecksInside
 import Percolator.Oracles.Proofs.AdapterInit
-import Percolator.Oracles.Proofs.AdapterRecordProgram
-import Percolator.Oracles.Proofs.AdapterCrankProgram
+import Percolator.Oracles.Proofs.AdapterRecordHandler
+import Percolator.Oracles.Proofs.AdapterCrankPromises
 
 set_option autoImplicit false
 
 namespace Percolator
 open LeanSVM LeanSVM.Input LeanSVM.Verify Percolator.Oracle Percolator.OracleAdapter
-  Percolator.Oracles.Proofs.AdapterRecordProgram
+  Percolator.Oracles.Proofs.AdapterRecordHandler
 
 private theorem adapterInit : ChecksInside Oracle.Adapter.init := by
   have shape : Oracle.Adapter.init = bySecondByte [((0 : UInt8), initAdapterPlain), (1, initAdapterQuote)]
@@ -26,7 +26,7 @@ private theorem adapterCrank : ChecksInside Oracle.crankAdapter := by
       Handler.getClockNow PErr.aliasedAccounts :=
     funext fun _ => DslEvent.verifiedBody_eq _ _
   rw [shape]
-  exact .timed _ _ fun now => Oracles.Proofs.AdapterCrankProgram.bounded now.unixTime
+  exact .timed _ _ fun now => Oracles.Proofs.AdapterCrankPromises.bounded now.unixTime
 
 private theorem record (quote : Bool) (format : UInt8) (read : Limits → Query (Fin 2) 2 Reading)
     (bounded : ∀ time now, (recordHandler quote format read time now).toUpdateN.Bounded)

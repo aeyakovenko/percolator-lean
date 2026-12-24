@@ -70,7 +70,7 @@ account, per format as `Percolator.Oracles.Audit.AdapterRead` says. There are th
 * **Used:** all the rest.
 
 Here: the refusals, and that fresh means not dated in the future and young enough by the feed's own
-time (`Percolator.Oracles.Audit.AdapterCrank.Age`). The confidence is judged by `crankPlan`
+time (`young` in `Proofs/AdapterCrank.lean`). The confidence is judged by `crankPlan`
 (`Percolator.Oracles.Audit.EwmaCrank`). -/
 def Quoted (pyth : Bool) (s : Seen) (now : Now) (maxAge : UInt64) (q : Quote) : Prop :=
   s.formed = true ∧

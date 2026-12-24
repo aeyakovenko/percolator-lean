@@ -1,31 +1,24 @@
-import LeanSVM.Verify.HandlerCpiWriteback
-import LeanSVM.Verify.DslSubWordAndSize
-import LeanSVM.Verify.TransactionHandlerPda
-import LeanSVM.Verify.LinkedCpiAuto
 import Percolator.Oracles.Audit.AdapterHistory
-import Percolator.Oracles.Proofs.AdapterInit
-import Percolator.Oracles.Proofs.AdapterRecordProgram
-import Percolator.Oracles.Proofs.AdapterCrankProgram
+import Percolator.Oracles.Proofs.AdapterCrankReal
+import Percolator.Oracles.Proofs.AdapterRecordPromises
 
 /-!
 # Percolator.Oracles.Proofs.AdapterHistory
 
-From the sentences about one record and one crank to every history.
+From the pages of the three instructions to every history.
 -/
 
 set_option autoImplicit false
 
 namespace Percolator.Oracles.Proofs.AdapterHistory
 
-open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Oracle
-  Percolator.OracleAdapter HandlerContract
-open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslPdaExt
-open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.TxForward LeanSVM.Verify.FrameAuto
-open Percolator.Oracles.Audit.AdapterHistory Percolator.Oracles.Audit.AdapterRecordProgram
-open LeanSVM.Verify.DslSubWordAndSize (byteArrayReadU16_congr byteArrayReadU32_congr
-  byteArrayReadU64_congr byteArrayReadPubkey_congr)
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Oracle Percolator.OracleAdapter HandlerContract
+open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.ConstructiveChainAuto
+open Percolator.Oracles.Audit.AdapterInit (Init)
+open Percolator.Oracles.Audit.AdapterRecord Percolator.Oracles.Audit.AdapterHistory
+open Percolator.Oracles.Audit.AdapterCrank (Crank)
 
-/-! ### Which handler ran -/
+/-! ### Which instruction it was -/
 
 def rows : CheckedDispatch.OpcodeRows :=
   [(0, Adapter.init), (1, crankAdapter), (2, Adapter.record)]
@@ -33,465 +26,269 @@ def rows : CheckedDispatch.OpcodeRows :=
 theorem dispatch_eq : Adapter.dispatch = CheckedDispatch.dispatchRows rows PErr.invalidInstruction :=
   funext fun _ => rfl
 
-/-- `Record` chooses by the second byte: the format and the side. -/
-theorem record_run {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    {st : SvmState} (bounds : AgaveTxBounds c ms sg ix) (same : st.mem = (serializeTx c ms sg ix pid).mem) :
-    Adapter.record ACC_MEM_LO st =
-      if 2 ≤ ix.size then
-        CheckedDispatch.selectOp recordEntries OErr.badFeedFormat (byteArrayRead ix 1) ACC_MEM_LO st
-      else .err Err.invalidInstructionData st := by
-  let b := CommitCoverage.fullBundle (progId := pid) bounds
-  have valid : ValidSerializedInput st ACC_MEM_LO (txAccSpecs c ms sg) (UInt64.ofNat ix.size) :=
-    LinkedCpiAuto.validSerializedInput_of_mem_eq (s0 := serializeTx c ms sg ix pid) same (bounds.valid_input pid)
-  have size : (UInt64.ofNat ix.size).toNat = ix.size := b.ixSlice_len_toNat
-  unfold Adapter.record
-  rw [CheckedDispatch.bind_ok valid.parseIxOnly_valid]
-  dsimp only
-  by_cases long : 2 ≤ ix.size
-  · have le : UInt64.ofNat ix.size ≥ 2 := UInt64.le_iff_toNat_le.mpr (by rw [size]; exact long)
-    have byte : st.readU8 (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + 1) = byteArrayRead ix 1 := by
-      have h : b.sPre.readU8 ((TxBuilderAuto.ixSlice b).ptr + 1) = byteArrayRead ix 1 :=
-        TxBuilderAuto.readIxByte b 1 long
-      exact (congrFun same _).trans h
-    simp only [ite_eq_left long, SolanaM.require, decide_eq_true le, ↓reduceIte, Bind.bind, SolanaM.bind,
-      SolanaM.pure, loadU8, rawLoadU8]
-    rw [byte]
-    rfl
-  · have short : ¬ UInt64.ofNat ix.size ≥ 2 := fun h => long (size ▸ UInt64.le_iff_toNat_le.mp h)
-    simp only [ite_eq_right long, SolanaM.require, decide_eq_false short, Bool.false_eq_true, ↓reduceIte,
-      Bind.bind, SolanaM.bind, SolanaM.fail]
-
-/-- One of the eight record entries ran. -/
-theorem record_row {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+/-- An Init has at least five accounts. -/
+theorem init_count {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
     {calls : List CpiCall} (bounds : AgaveTxBounds c ms sg ix)
-    (ran : RanCalling Adapter.record c ms sg ix pid c' calls) :
-    2 ≤ ix.size ∧ ∃ h, (byteArrayRead ix 1, h) ∈ recordEntries ∧ RanCalling h c ms sg ix pid c' calls := by
-  obtain ⟨st, post, same, stack, now, time, none_, caller, privileges, lens, rent, policy, unlinked, done,
-    after, recorded⟩ := ran
-  rw [record_run bounds same] at done
+    (ran : RanCalling Adapter.init c ms sg ix pid c' calls) : 5 ≤ ms.length := by
+  obtain ⟨st, post, same, stack, now, time, none_, caller, privileges, lens, rent, policy, unlinked, done, after,
+    recorded⟩ := ran
+  rw [AdapterInit.init_run bounds same] at done
   split at done
   rotate_left
   · exact nomatch done
-  rename_i long
-  obtain ⟨h, member, ok⟩ := (CheckedDispatch.selectOp_iff (by decide)).mp done
-  exact ⟨long, h, member, st, post, same, stack, now, time, none_, caller, privileges, lens, rent, policy,
-    unlinked, ok, after, recorded⟩
+  simp only [CheckedDispatch.selectOp] at done
+  split at done
+  · have run : RanCalling initAdapterPlain c ms sg ix pid c' calls :=
+      ⟨st, post, same, stack, now, time, none_, caller, privileges, lens, rent, policy, unlinked, done, after, recorded⟩
+    rw [AdapterInit.plain_eq] at run
+    exact Nat.le_of_eq (RanCalling.exactly bounds run (by decide)).1.symm
+  split at done
+  · have run : RanCalling initAdapterQuote c ms sg ix pid c' calls :=
+      ⟨st, post, same, stack, now, time, none_, caller, privileges, lens, rent, policy, unlinked, done, after, recorded⟩
+    rw [AdapterInit.quote_eq] at run
+    have := (RanCalling.exactly bounds run (by decide)).1
+    omega
+  · exact nomatch done
 
-theorem onlyThreeInstructions : OnlyThreeInstructions := by
-  intro c c' ms sg ix pid calls bounds ran
+theorem everyCallIsDescribed : EveryCallIsDescribed := by
+  intro dep c c' ms sg ix calls program entry step
+  obtain ⟨progId, start, offCurve, progPda, user, pda⟩ := dep
+  dsimp only at program
+  subst program
+  obtain ⟨bounds, ran⟩ := step.ranCalling
+  have ran : RanCalling Adapter.dispatch c ms sg ix progId c' calls := ran
+  have whole := ran
   rw [dispatch_eq] at ran
-  obtain ⟨long, h, member, row⟩ := RanCalling.row bounds ran
-  refine ⟨long, ?_⟩
+  obtain ⟨long, handler, member, run⟩ := RanCalling.row bounds ran
+  have go (op : UInt8) (n : Nat) (byte : byteArrayRead ix 0 = op) (enough : n ≤ ms.length) :
+      ∃ d : Attempt Adapter.dispatch op n,
+        Ran d ⟨progId, Adapter.dispatch, offCurve, progPda, user, pda⟩ c entry c' := by
+    obtain ⟨a, chain, pid, signers, data, metas, ok, committed, made⟩ := Attempt.ofStepAt step ⟨long, byte⟩ enough
+    exact ⟨a, ok, pid, chain, committed, by rw [metas, signers, data, made]⟩
   simp only [rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
-  rcases member with ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩
-  · exact .inl ⟨e, row⟩
-  · exact .inr (.inl ⟨e, row⟩)
-  · obtain ⟨two, found⟩ := record_row bounds row
-    exact .inr (.inr ⟨e, two, found⟩)
+  rcases member with ⟨byte, rfl⟩ | ⟨byte, rfl⟩ | ⟨byte, rfl⟩
+  · exact .inl (go 0 5 byte (init_count bounds run))
+  · obtain ⟨a, ok, _, _, _, same⟩ := go 1 0 byte (Nat.zero_le _)
+    have four := AdapterCrankPromises.whoCan.1 a ok
+    rw [← (TxEntry.ours.inj same).1] at four
+    exact .inr (.inl (go 1 4 byte four))
+  · obtain ⟨a, ok, _, _, _, same⟩ := go 2 0 byte (Nat.zero_le _)
+    have two := AdapterRecordPromises.whoCan.1 a ok
+    rw [← (TxEntry.ours.inj same).1] at two
+    exact .inr (.inr (go 2 2 byte two))
 
-/-- A successful `[2, ..]` ran `record`. -/
-theorem ran_record {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    {calls : List CpiCall} (bounds : AgaveTxBounds c ms sg ix)
-    (ran : RanCalling Adapter.dispatch c ms sg ix pid c' calls) (two : byteArrayRead ix 0 = 2) :
-    RanCalling Adapter.record c ms sg ix pid c' calls := by
-  rw [dispatch_eq] at ran
-  obtain ⟨_, handler, listed, run⟩ := RanCalling.row bounds ran
-  rw [two] at listed
-  simp only [rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at listed
-  rcases listed with ⟨bad, _⟩ | ⟨bad, _⟩ | ⟨_, rfl⟩
-  · exact absurd bad (by decide)
-  · exact absurd bad (by decide)
-  · exact run
+/-! ### One entry -/
 
-/-! ### Init calls nothing and does not touch an adapter -/
+/-- A record of a side: what it leaves in the adapter. -/
+theorem record_leaves (d : Record) (ok : d.ok) : ∃ r, d.Reads r ∧
+    side d.adapter.after d.quote = record (side d.adapter.before d.quote) r d.c.slot ∧
+    side d.adapter.after (!d.quote) = side d.adapter.before (!d.quote) ∧
+    (d.quote = true → d.adapter.after.average = d.adapter.before.average) ∧
+    settings d.adapter.after = settings d.adapter.before := by
+  obtain ⟨r, reads, after⟩ := AdapterRecordPromises.notes d ok
+  have flag : ∀ b : Bool, ((if b = true then (1 : UInt64) else 0) != 0) = b := by decide
+  refine ⟨r, reads, ?_⟩
+  dsimp only at after
+  rw [after]
+  generalize record (side d.adapter.before d.quote) r d.c.slot = s
+  cases d.quote
+  · refine ⟨?_, rfl, nofun, rfl⟩
+    unfold side withSide
+    simp only [Bool.false_eq_true, ↓reduceIte, flag]
+  · refine ⟨?_, rfl, fun _ => rfl, rfl⟩
+    unfold side withSide
+    simp only [↓reduceIte, flag]
 
-theorem init_quiet {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    {calls : List CpiCall} (bounds : AgaveTxBounds c ms sg ix)
-    (ran : RanCalling Adapter.init c ms sg ix pid c' calls) :
-    calls = [] ∧ ∀ (k : Pubkey) (a : ChainAcct), c.accts k = some a → byteArrayReadU32 a.data 0 ≠ 0 →
-      c'.accts k = some a := by
-  have either : RanCalling initAdapterPlain c ms sg ix pid c' calls ∨
-      RanCalling initAdapterQuote c ms sg ix pid c' calls := by
-    obtain ⟨st, post, same, stack, now, time, none_, caller, privileges, lens, rent, policy, unlinked, done,
-      after, recorded⟩ := ran
-    rw [AdapterInit.init_run bounds same] at done
-    split at done
-    rotate_left
-    · exact nomatch done
-    simp only [CheckedDispatch.selectOp] at done
-    split at done
-    · exact .inl ⟨st, post, same, stack, now, time, none_, caller, privileges, lens, rent, policy, unlinked, done,
-        after, recorded⟩
-    split at done
-    · exact .inr ⟨st, post, same, stack, now, time, none_, caller, privileges, lens, rent, policy, unlinked, done,
-        after, recorded⟩
-    · exact nomatch done
-  have kept : ∀ {m : Nat} (check : PdaGate (Fin m))
-      (h : PdaSigner (Fin m) → UInt64 → Handler 1 (Fin m) 109 AdapterSetup Unit)
-      {dupErr : UInt64} {owned : check.seeds.prog = .program}
-      (_ : ∀ signer, (h signer c.slot).toUpdateN.Safe) (_ : ∀ signer, (h signer c.slot).toUpdateN.Bounded)
-      (_ : ∀ signer v new p, (h signer c.slot).after v c.slot new p = Pure.pure ())
-      (adp : Fin m)
-      (_ : ∀ signer i, (h signer c.slot).targets i = adp)
-      (_ : ∀ signer x, (∀ p ∈ (h signer c.slot).specs, p.2.Sat x p.1) → byteArrayReadU32 (x.acct adp).data 0 = 0)
-      (_ : RanCalling (CheckedDispatch.exactly m (Handler.entryPda check h dupErr owned)) c ms sg ix pid c' calls)
-      (_ : m < 2 ^ 64), calls = [] ∧ ∀ (k : Pubkey) (a : ChainAcct), c.accts k = some a →
-        byteArrayReadU32 a.data 0 ≠ 0 → c'.accts k = some a := by
-    intro m check h dupErr owned safe bound quiet adp target fresh run fits
-    obtain ⟨count, run⟩ := RanCalling.exactly bounds run fits
-    obtain ⟨_, s, _, saw, _, sat, _, _, _, noCalls, wrote⟩ :=
-      Handler.ran_pda_no_call h safe bound quiet bounds run fits
-    refine ⟨noCalls, fun k a get marked => ?_⟩
-    refine wrote.kept k a get fun member => ?_
-    simp only [List.map_ofFn, List.mem_ofFn, Function.comp] at member
-    obtain ⟨i, is⟩ := member
-    rw [target] at is
-    refine marked ?_
-    have h0 := fresh _ _ sat
-    rw [saw.acct adp, is] at h0
-    unfold Chain.acctOrEmpty at h0
-    rwa [get] at h0
-  rcases either with run | run
-  · rw [AdapterInit.plain_eq] at run
-    exact kept plainAuthority.gate initPlain AdapterInit.plainSafe AdapterInit.plainBounded
-      (fun _ _ _ _ => rfl) 0 (fun _ i => by exact Fin.fin_one_eq_zero i ▸ rfl)
-      (fun _ x sat => (AdapterInit.accounts_of sat).tag) run (by decide)
-  · rw [AdapterInit.quote_eq] at run
-    exact kept quoteAuthority.gate initQuote AdapterInit.quoteSafe AdapterInit.quoteBounded
-      (fun _ _ _ _ => rfl) 0 (fun _ i => by exact Fin.fin_one_eq_zero i ▸ rfl)
-      (fun _ x sat => (AdapterInit.accounts_of sat).tag) run (by decide)
-
-/-! ### One instruction -/
-
-/-- One of the eight entries ran: it read the feed, wrote the adapter and called nothing. -/
-theorem record_says {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
-    {calls : List CpiCall} (bounds : AgaveTxBounds c ms sg ix)
-    (ran : RanCalling Adapter.record c ms sg ix pid c' calls) :
-    2 ≤ ix.size ∧ byteArrayRead ix 1 < 8 ∧ calls = [] ∧
-    ∃ x r, Saw x c ms sg ix pid ∧
-      FromFeed (decide (4 ≤ byteArrayRead ix 1)) x ⟨c.slot, c.unixTimestamp⟩ r ∧
-      Wrote c c' pid
-        [(x.key 0, (written (decide (4 ≤ byteArrayRead ix 1)) (x.acct 0).data r c.slot).words)] := by
-  obtain ⟨two, h, member, row⟩ := record_row bounds ran
-  have p := AdapterRecordProgram.recordProgram
-  have entry : ∀ (quote : Bool) (format : UInt8) (read : Limits → Query (Fin 2) 2 Reading),
-      Recorded h quote format read → (∀ x now r, Allowed quote format read x now r → FromFeed quote x now r) →
-      decide (4 ≤ byteArrayRead ix 1) = quote → byteArrayRead ix 1 < 8 →
-      2 ≤ ix.size ∧ byteArrayRead ix 1 < 8 ∧ calls = [] ∧
-      ∃ x r, Saw x c ms sg ix pid ∧
-        FromFeed (decide (4 ≤ byteArrayRead ix 1)) x ⟨c.slot, c.unixTimestamp⟩ r ∧
-        Wrote c c' pid
-          [(x.key 0, (written (decide (4 ≤ byteArrayRead ix 1)) (x.acct 0).data r c.slot).words)] := by
-    intro quote format read sentence from_ side small
-    obtain ⟨x, r, saw, allowed, noCalls, wrote⟩ := sentence c c' ms sg ix pid calls bounds row
-    rw [side]
-    exact ⟨two, small, noCalls, x, r, saw, from_ _ _ _ allowed, wrote⟩
-  simp only [recordEntries, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
-  rcases member with ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩ | ⟨e, rfl⟩
-  · exact entry _ _ _ p.customBase (fun _ _ _ h => .inl h) (by rw [e]; rfl) (by rw [e]; decide)
-  · exact entry _ _ _ p.pythBase (fun _ _ _ h => .inr (.inl h)) (by rw [e]; rfl) (by rw [e]; decide)
-  · exact entry _ _ _ p.chainlinkBase (fun _ _ _ h => .inr (.inr (.inl h))) (by rw [e]; rfl) (by rw [e]; decide)
-  · exact entry _ _ _ p.switchboardBase (fun _ _ _ h => .inr (.inr (.inr h))) (by rw [e]; rfl) (by rw [e]; decide)
-  · exact entry _ _ _ p.customQuote (fun _ _ _ h => .inl h) (by rw [e]; rfl) (by rw [e]; decide)
-  · exact entry _ _ _ p.pythQuote (fun _ _ _ h => .inr (.inl h)) (by rw [e]; rfl) (by rw [e]; decide)
-  · exact entry _ _ _ p.chainlinkQuote (fun _ _ _ h => .inr (.inr (.inl h))) (by rw [e]; rfl) (by rw [e]; decide)
-  · exact entry _ _ _ p.switchboardQuote (fun _ _ _ h => .inr (.inr (.inr h))) (by rw [e]; rfl) (by rw [e]; decide)
-
-theorem everyRecordReadsTheFeed : EveryRecordReadsTheFeed :=
-  fun _ _ _ _ _ _ _ bounds ran _ two => record_says bounds (ran_record bounds ran two)
-
-theorem callsOnlyInCrank : CallsOnlyInCrank := by
-  intro c c' ms sg ix pid calls bounds ran some_
-  rcases (onlyThreeInstructions c c' ms sg ix pid calls bounds ran).2 with ⟨_, run⟩ | ⟨one, run⟩ | ⟨two, _⟩
-  · exact absurd (init_quiet bounds run).1 some_
-  · exact ⟨one, run⟩
-  · exact absurd (record_says bounds (ran_record bounds ran two)).2.2.1 some_
-
-/-- A successful instruction of the program leaves an adapter as it was, or was a record of it. -/
-theorem one_instruction {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid key : Pubkey}
-    {calls : List CpiCall} {a : ChainAcct} (bounds : AgaveTxBounds c ms sg ix)
-    (ran : RanCalling Adapter.dispatch c ms sg ix pid c' calls) (get : c.accts key = some a)
-    (magic : byteArrayReadU32 a.data (0 : UInt64).toNat = MAGIC_ADAPTER) :
-    c'.accts key = some a ∨
-      ∃ quote x r, Saw x c ms sg ix pid ∧ x.key 0 = key ∧ FromFeed quote x ⟨c.slot, c.unixTimestamp⟩ r ∧
-        c'.accts key = some { a with data := afterWrites a (written quote a.data r c.slot).words } := by
-  have found : c.acctOrEmpty key = a := by
-    unfold Chain.acctOrEmpty
-    rw [get]
-  have marked : byteArrayReadU32 a.data 0 = MAGIC_ADAPTER := magic
-  rcases (onlyThreeInstructions c c' ms sg ix pid calls bounds ran).2 with
-    ⟨_, run⟩ | ⟨_, run⟩ | ⟨two, _⟩
-  · refine .inl ((init_quiet bounds run).2 key a get ?_)
-    rw [marked]
-    decide
-  · obtain ⟨x, u, made, saw, _, _, _, _, _, _, _, _, _, _, mktMagic, _, _, _, wrote⟩ :=
-      AdapterCrankProgram.cranked c c' ms sg ix pid calls bounds run
-    refine .inl (wrote.kept key a get (by simp) fun m => ?_)
-    rw [List.mem_singleton] at m
-    have : x.acct 1 = a := by rw [saw.acct 1, ← m, found]
-    rw [this, show (0 : UInt64).toNat = 0 from rfl, marked] at mktMagic
-    exact absurd mktMagic (by decide)
-  · obtain ⟨_, _, _, x, r, saw, from_, wrote⟩ := record_says bounds (ran_record bounds ran two)
-    by_cases target : x.key 0 = key
-    · have acct : x.acct 0 = a := by rw [saw.acct 0, target, found]
-      rw [acct] at wrote
-      have after := wrote.written _ (List.mem_singleton.mpr rfl) a (target ▸ get)
-      rw [target] at after
-      exact .inr ⟨_, x, r, saw, target, from_, after⟩
-    · exact .inl (wrote.kept key a get (by simpa using Ne.symm target))
-
-/-! ### What the words of a record leave -/
-
-/-- The bytes of an adapter that only Init writes. -/
-def Fixed (i : Nat) : Prop := i < 296 ∨ (304 ≤ i ∧ i < 312) ∨ (432 ≤ i ∧ i < 472)
-
-theorem settings_congr {a b : ByteArray} (h : ∀ i, Fixed i → byteArrayRead a i = byteArrayRead b i) :
-    settings a = settings b := by
-  have at_ : ∀ (o n : Nat), (o + n ≤ 296 ∨ (304 ≤ o ∧ o + n ≤ 312) ∨ (432 ≤ o ∧ o + n ≤ 472)) →
-      ∀ k < n, byteArrayRead a (o + k) = byteArrayRead b (o + k) :=
-    fun o n span k hk => h _ (by unfold Fixed; omega)
-  have one : ∀ o : Nat, (o + 1 ≤ 296 ∨ (304 ≤ o ∧ o + 1 ≤ 312) ∨ (432 ≤ o ∧ o + 1 ≤ 472)) →
-      byteArrayRead a o = byteArrayRead b o := fun o span => at_ o 1 span 0 (by decide)
-  dsimp only [settings, Percolator.Oracle.Rec.Adapter.readBytes]
-  congr 1 <;> first
-    | (refine one _ ?_; decide)
-    | (refine byteArrayReadU16_congr (at_ _ 2 ?_); decide)
-    | (refine byteArrayReadU32_congr (at_ _ 4 ?_); decide)
-    | (refine byteArrayReadU64_congr (at_ _ 8 ?_); decide)
-    | (refine byteArrayReadPubkey_congr (at_ _ 32 ?_); decide)
-
-theorem settings_word {d : ByteArray} {off : Nat} {v : UInt64} (long : d.size = 472)
-    (changing : off = 296 ∨ (312 ≤ off ∧ off + 8 ≤ 432)) :
-    settings (patch d off (u64ToLeBytes v)) = settings d := by
-  refine settings_congr fun i fixed => ?_
-  unfold Fixed at fixed
-  have inside : i < d.size := by omega
-  have old : byteArrayRead d i = d[i] := by simp [byteArrayRead, inside]
-  rw [HandlerContract.patch_byte inside, old]
-  split
-  · have eight : (u64ToLeBytes v).length = 8 := rfl
-    rw [List.getElem?_eq_none (by omega)]
-    rfl
-  · rfl
-
-/-- A record leaves the size, the magic number and the settings. -/
-theorem record_keeps {a : ChainAcct} {quote : Bool} {r : Reading} {slot : UInt64}
-    (size : a.data.size = Rec.Adapter.size.toNat) :
-    let data := afterWrites a (written quote a.data r slot).words
-    data.size = a.data.size ∧ byteArrayReadU32 data 0 = byteArrayReadU32 a.data 0 ∧
-      settings data = settings a.data := by
-  intro data
-  have size' : a.data.size = 472 := size
-  have word : ∀ (d : ByteArray) (off : Nat) (v : UInt64), d.size = 472 → 296 ≤ off → off + 8 ≤ 432 →
-      off = 296 ∨ 312 ≤ off →
-      (patch d off (u64ToLeBytes v)).size = 472 ∧
-      byteArrayReadU32 (patch d off (u64ToLeBytes v)) 0 = byteArrayReadU32 d 0 ∧
-      settings (patch d off (u64ToLeBytes v)) = settings d := by
-    intro d off v long low high which
-    refine ⟨by simp only [HandlerContract.patch_size]; exact long, ?_,
-      settings_word long (by omega)⟩
-    rw [byteArrayReadU32_eq_u64_toUInt32, byteArrayReadU32_eq_u64_toUInt32 d,
-      LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by omega) (by omega)]
-  have shape : ∀ (ws : Contract.Words) (db : AccountDb) (k : Pubkey),
-      (∀ w ∈ ws, w.1.toNat = 296 ∨ (312 ≤ w.1.toNat ∧ w.1.toNat + 8 ≤ 432)) → (db k).data.size = 472 →
-      (((Contract.words k ws).apply db k).data).size = 472 ∧
-      byteArrayReadU32 ((Contract.words k ws).apply db k).data 0 = byteArrayReadU32 (db k).data 0 ∧
-      settings ((Contract.words k ws).apply db k).data = settings (db k).data := by
-    intro ws db k all long
-    induction ws generalizing db with
-    | nil => exact ⟨long, rfl, rfl⟩
-    | cons w rest ih =>
-      have here := all w (List.mem_cons_self ..)
-      obtain ⟨s1, m1, k1⟩ := word (db k).data w.1.toNat w.2 long (by omega) (by omega) (by omega)
-      let db' : AccountDb := (Contract.store k w.1.toNat (u64ToLeBytes w.2)).apply db
-      have at_ : (db' k).data = patch (db k).data w.1.toNat (u64ToLeBytes w.2) := by
-        simp only [db', Contract.apply, ↓reduceIte]
-      obtain ⟨s2, m2, k2⟩ := ih db' (fun w' h => all w' (List.mem_cons_of_mem _ h)) (at_ ▸ s1)
-      rw [at_] at m2 k2
-      exact ⟨s2, m2.trans m1, k2.trans k1⟩
-  have all : ∀ w ∈ (written quote a.data r slot).words,
-      w.1.toNat = 296 ∨ (312 ≤ w.1.toNat ∧ w.1.toNat + 8 ≤ 432) := by
-    cases quote
-    all_goals
-      simp [written, Writes.put, Writes.nil, sideAt, Rec.Adapter.baseSeenOff, Rec.Adapter.quoteSeenOff,
-          Rec.Adapter.averageOff,
-        Rec.Adapter.movedAtOff, SideOff.seen, SideOff.live, SideOff.id, SideOff.price, SideOff.conf, SideOff.time,
-        SideOff.lookedAt, Rec.Adapter.averageOff]
-  obtain ⟨s, m, k⟩ := shape _ (fun _ => a) Pubkey.zero all size'
-  exact ⟨s.trans size'.symm, m, k⟩
+/-- An adapter stays one, and is as it was, or the entry was a record of it. -/
+theorem one_entry {dep : Deployment} (program : dep.entrypoint = Adapter.dispatch) {c c' : Chain} {e : TxEntry}
+    {k : Pubkey} (step : EntryStep dep c e c') (here : IsAdapter c dep.progId k) :
+    IsAdapter c' dep.progId k ∧ (adapterAt c' k = adapterAt c k ∨
+      ∃ d : Record, Ran d dep c e c' ∧ d.adapter.key = k ∧ adapterAt c' k = d.adapter.after) := by
+  have same (is : c'.acctOrEmpty k = c.acctOrEmpty k) : IsAdapter c' dep.progId k ∧
+      (adapterAt c' k = adapterAt c k ∨
+        ∃ d : Record, Ran d dep c e c' ∧ d.adapter.key = k ∧ adapterAt c' k = d.adapter.after) := by
+    unfold IsAdapter adapterAt
+    rw [is]
+    exact ⟨here, .inl rfl⟩
+  cases e with
+  | ours ms sg ix calls =>
+    rcases everyCallIsDescribed dep c c' ms sg ix calls program step with
+      ⟨d, ok, pid, start, stop, _⟩ | ⟨d, ok, pid, start, stop, _⟩ | ⟨d, ran⟩
+    · refine same ?_
+      rw [← stop, ← start]
+      refine (AdapterInit.effect d ok).2.2.2.1 k fun listed => ?_
+      have marker := (AdapterInit.onlyIf d ok).fresh.2.2.2
+      have mine := here.2.2.2
+      rw [← start, List.mem_singleton.mp listed] at mine
+      exact absurd (marker.symm.trans mine) (by decide)
+    · refine same ?_
+      rw [← stop, ← start]
+      refine AdapterCrankPromises.nothingElse d ok k fun listed => ?_
+      have marker := ((AdapterCrankPromises.whoCan.2 d).1 ok).1.2.2.1.2.2.2
+      have mine := here.2.2.2
+      rw [← start, List.mem_singleton.mp listed] at mine
+      exact absurd (marker.symm.trans mine) (by decide)
+    · obtain ⟨ok, pid, start, stop, _⟩ := id ran
+      obtain ⟨only, _, record_, _⟩ := AdapterRecordPromises.nothingElse d ok
+      by_cases target : d.adapter.key = k
+      · subst target
+        have left : c'.acctOrEmpty d.adapter.key = d.adapter.new := by
+          rw [← stop]
+          exact (d.after_survivor ok record_.1).symm
+        refine ⟨?_, .inr ⟨d, ran, rfl, ?_⟩⟩
+        · unfold IsAdapter
+          rw [left, ← pid]
+          exact record_
+        · unfold adapterAt
+          rw [left]
+          rfl
+      · refine same ?_
+        rw [← stop, ← start]
+        exact only k fun listed => target (List.mem_singleton.mp listed).symm
+  | other p =>
+    cases step with
+    | other notOurs rules _ =>
+      obtain ⟨live, own, size, marker⟩ := here
+      cases get : c.accts k with
+      | none =>
+        unfold Chain.acctOrEmpty at live
+        rw [get] at live
+        exact absurd rfl live
+      | some a =>
+        have old : c.acctOrEmpty k = a := by
+          unfold Chain.acctOrEmpty
+          rw [get]
+        rw [old] at live own size marker
+        obtain ⟨lam, more, get'⟩ := rules.ownerRule k a get (by
+          rw [own]
+          exact fun h => notOurs h.symm)
+        have now : c'.acctOrEmpty k = { a with lamports := lam } := by
+          unfold Chain.acctOrEmpty
+          rw [get']
+        unfold IsAdapter adapterAt
+        rw [now, old]
+        refine ⟨⟨fun z => live (UInt64.toNat_inj.mp ?_), own, size, marker⟩, .inl rfl⟩
+        change lam = 0 at z
+        rw [z] at more
+        exact Nat.le_zero.mp more
 
 /-! ### Every history -/
 
-/-- An adapter of `pid` at `key` whose settings are `s`. -/
-def Kept (pid key : Pubkey) (s : Percolator.Oracle.Rec.Adapter) (c : Chain) : Prop :=
-  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = Rec.Adapter.size.toNat ∧ a.lamports ≠ 0 ∧
-    byteArrayReadU32 a.data (0 : UInt64).toNat = MAGIC_ADAPTER ∧ settings a.data = s
-
-theorem acct_data {key : Pubkey} {c : Chain} {a : ChainAcct}
-    (get : c.accts key = some a) : (c.acctOrEmpty key).data = a.data := by
-  unfold Chain.acctOrEmpty
-  rw [get]
-
-theorem entry_kept {d : Deployment} (entry : d.entrypoint = Adapter.dispatch) {c c' : Chain} {e : TxEntry}
-    {key : Pubkey} {s : Percolator.Oracle.Rec.Adapter} (step : EntryStep d c e c') (before : Kept d.progId key s c) :
-    Kept d.progId key s c' := by
-  obtain ⟨a, get, own, size, lam, magic, same⟩ := before
-  cases e with
-  | ours ms sg ix calls =>
-    obtain ⟨bounds, ran⟩ := step.ranCalling
-    rw [entry] at ran
-    rcases one_instruction bounds ran get magic with h | ⟨quote, x, r, _, _, _, after⟩
-    · exact ⟨a, h, own, size, lam, magic, same⟩
-    · obtain ⟨sized, magic', settings'⟩ := record_keeps (quote := quote) (r := r) (slot := c.slot) size
-      exact ⟨_, after, own, sized.trans size, lam, magic'.trans magic, settings'.trans same⟩
-  | other p =>
-    cases step with
-    | other notOurs rules _ =>
-      obtain ⟨lam', more, get'⟩ := rules.ownerRule key a get (by
-        rw [own]
-        exact fun h => notOurs h.symm)
-      refine ⟨_, get', own, size, fun z => lam (UInt64.toNat_inj.mp ?_), magic, same⟩
-      change lam' = 0 at z
-      rw [z] at more
-      exact Nat.le_zero.mp more
-
-theorem history_kept {d : Deployment} (entry : d.entrypoint = Adapter.dispatch) {c c' : Chain}
-    {history : List TxEntry} {key : Pubkey} {s : Percolator.Oracle.Rec.Adapter}
-    (run : HistoryPath (EntryStep d) c history c') : Kept d.progId key s c → Kept d.progId key s c' := by
-  induction run with
-  | nil _ => exact id
-  | entry step _ ih => exact fun h => ih (entry_kept entry step h)
-  | reap _ ih =>
-    intro ⟨a, get, own, size, lam, rest⟩
-    exact ih ⟨a, reapZeroLamportAccounts_accts_some.mpr ⟨get, lam⟩, own, size, lam, rest⟩
-  | time _ accts _ ih =>
-    intro ⟨a, get, rest⟩
-    exact ih ⟨a, accts ▸ get, rest⟩
-
-theorem settingsFixed : SettingsFixed := by
-  intro d entry c c' history key run ⟨a, get, own, size, lam, magic⟩
-  obtain ⟨b, get', own', size', lam', magic', same⟩ :=
-    history_kept entry run ⟨a, get, own, size, lam, magic, rfl⟩
-  refine ⟨⟨b, get', own', size', lam', magic'⟩, ?_⟩
-  rw [acct_data get, acct_data get']
-  exact same
-
-/-- What holds of one entry and of the account lamport-free steps, holds of the history. -/
-theorem fromStartOr {α : Type} (held : ByteArray → α) (made : Chain → TxEntry → Chain → Prop)
-    {d : Deployment} (entry : d.entrypoint = Adapter.dispatch) {key : Pubkey}
-    (one : ∀ s e s', EntryStep d s e s' → IsAdapter d.progId key s →
-      held (s'.acctOrEmpty key).data = held (s.acctOrEmpty key).data ∨ made s e s')
-    {c c' : Chain} {history : List TxEntry} (run : HistoryPath (EntryStep d) c history c') :
-    IsAdapter d.progId key c → FromStartOr held made d key c history c' := by
-  induction run with
-  | nil _ => exact fun _ => .inl rfl
-  | @entry c m c'' e es step rest ih =>
-    intro start
-    obtain ⟨a, get, own, size, lam, magic⟩ := start
-    obtain ⟨b, get', own', size', lam', magic', _⟩ := entry_kept entry step ⟨a, get, own, size, lam, magic, rfl⟩
-    rcases ih ⟨b, get', own', size', lam', magic'⟩ with
-      same | ⟨before, e', after, s, s', is, first, at_, last, did, left⟩
-    · rcases one c e m step ⟨a, get, own, size, lam, magic⟩ with kept | did
-      · exact .inl (same.trans kept)
-      · exact .inr ⟨[], e, es, c, m, rfl, .nil c, step, rest, did, same⟩
-    · exact .inr ⟨e :: before, e', after, s, s', by rw [is]; rfl, .entry step first, at_, last, did, left⟩
-  | @reap c c'' es rest ih =>
-    intro ⟨a, get, own, size, lam, magic⟩
-    have get' : (reapZeroLamportAccounts c).accts key = some a :=
-      reapZeroLamportAccounts_accts_some.mpr ⟨get, lam⟩
-    have same : ((reapZeroLamportAccounts c).acctOrEmpty key).data = (c.acctOrEmpty key).data := by
+theorem reaped {c : Chain} {k : Pubkey} (live : (c.acctOrEmpty k).lamports ≠ 0) :
+    (reapZeroLamportAccounts c).acctOrEmpty k = c.acctOrEmpty k := by
+  cases get : c.accts k with
+  | none =>
+    unfold Chain.acctOrEmpty at live
+    rw [get] at live
+    exact absurd rfl live
+  | some a =>
+    have old : c.acctOrEmpty k = a := by
       unfold Chain.acctOrEmpty
-      rw [get, get']
-    rcases ih ⟨a, get', own, size, lam, magic⟩ with kept | ⟨before, e, after, s, s', is, first, at_, last, did, left⟩
-    · exact .inl (kept.trans (congrArg held same))
-    · exact .inr ⟨before, e, after, s, s', is, .reap first, at_, last, did, left⟩
-  | @time c m c'' es slot accts rest ih =>
-    intro ⟨a, get, own, size, lam, magic⟩
-    have same : (m.acctOrEmpty key).data = (c.acctOrEmpty key).data := by
+      rw [get]
+    rw [old] at live ⊢
+    unfold Chain.acctOrEmpty
+    rw [reapZeroLamportAccounts_accts_some.mpr ⟨get, live⟩]
+
+theorem settingsStay : SettingsStay := by
+  intro dep c c' history k program run
+  induction run with
+  | nil _ => exact fun here => ⟨here, rfl⟩
+  | entry step _ ih =>
+    intro here
+    obtain ⟨next, change_⟩ := one_entry program step here
+    obtain ⟨last, same⟩ := ih next
+    refine ⟨last, same.trans ?_⟩
+    rcases change_ with is | ⟨d, ⟨ok, _, start, _⟩, target, is⟩
+    · rw [is]
+    · obtain ⟨_, _, _, _, _, kept⟩ := record_leaves d ok
+      rw [is, kept, ← start, ← target]
+      rfl
+  | reap _ ih =>
+    intro here
+    have same := reaped here.1
+    unfold IsAdapter at here
+    unfold IsAdapter adapterAt at ih ⊢
+    rw [same] at ih
+    exact ih here
+  | @time c m _ _ _ accts _ ih =>
+    intro here
+    have same : m.acctOrEmpty k = c.acctOrEmpty k := by
       unfold Chain.acctOrEmpty
       rw [accts]
-    rcases ih ⟨a, accts ▸ get, own, size, lam, magic⟩ with kept |
-      ⟨before, e, after, s, s', is, first, at_, last, did, left⟩
-    · exact .inl (kept.trans (congrArg held same))
-    · exact .inr ⟨before, e, after, s, s', is, .time slot accts first, at_, last, did, left⟩
+    unfold IsAdapter at here
+    unfold IsAdapter adapterAt at ih ⊢
+    rw [same] at ih
+    exact ih here
 
-/-- One entry: what `held` reads stays, or the entry was a record of the feed of the side `quote`. -/
-theorem one_held {α : Type} (held : ByteArray → α) (quote : Bool)
-    (keeps : ∀ (a : ChainAcct) (r : Reading) (slot : UInt64) (q : Bool), a.data.size = Rec.Adapter.size.toNat →
-      q ≠ quote → held (afterWrites a (written q a.data r slot).words) = held a.data)
-    {d : Deployment} (entry : d.entrypoint = Adapter.dispatch) {key : Pubkey} (s : Chain) (e : TxEntry)
-    (s' : Chain) (step : EntryStep d s e s') (before : IsAdapter d.progId key s) :
-    held (s'.acctOrEmpty key).data = held (s.acctOrEmpty key).data ∨ RecordsTheFeed quote d key s e s' := by
-  obtain ⟨a, get, own, size, lam, magic⟩ := before
-  have old : (s.acctOrEmpty key).data = a.data := by
-    unfold Chain.acctOrEmpty
-    rw [get]
-  have read : ∀ b : ChainAcct, s'.accts key = some b → (s'.acctOrEmpty key).data = b.data := by
-    intro b h
-    unfold Chain.acctOrEmpty
-    rw [h]
-  cases e with
-  | ours ms sg ix calls =>
-    obtain ⟨bounds, ran⟩ := step.ranCalling
-    rw [entry] at ran
-    rcases one_instruction bounds ran get magic with h | ⟨q, x, r, saw, target, from_, after⟩
-    · exact .inl (by rw [old, read a h])
-    · by_cases side : q = quote
-      · subst side
-        refine .inr ⟨ms, sg, ix, calls, x, r, rfl, saw, target, from_, ?_⟩
-        rw [old, read _ after]
-        exact (AdapterCrankProgram.sidesStored q a r s.slot size).1
-      · exact .inl (by rw [old, read _ after]; exact keeps a r s.slot q size side)
-  | other p =>
-    cases step with
-    | other notOurs rules _ =>
-      obtain ⟨lam', _, get'⟩ := rules.ownerRule key a get (by
-        rw [own]
-        exact fun h => notOurs h.symm)
-      exact .inl (by rw [old, read _ get'])
+/-- What holds of the adapter at the end held at the start, or a record in the history made it so. -/
+theorem traced (Q : Rec.Adapter → Prop) (made : Record → Prop) (quote : Bool)
+    (one : ∀ d : Record, d.ok → Q d.adapter.after → Q d.adapter.before ∨ (d.quote = quote ∧ made d))
+    {dep : Deployment} (program : dep.entrypoint = Adapter.dispatch) {c c' : Chain} {history : List TxEntry}
+    {k : Pubkey} (run : HistoryPath (EntryStep dep) c history c') : IsAdapter c dep.progId k →
+    Q (adapterAt c' k) → Q (adapterAt c k) ∨ ∃ d, RecordedIn dep c history c' k quote d ∧ made d := by
+  induction run with
+  | nil _ => exact fun _ holds => .inl holds
+  | @entry c m c' e es step rest ih =>
+    intro here holds
+    obtain ⟨next, change_⟩ := one_entry program step here
+    rcases ih next holds with now | ⟨d, ⟨target, side_, before, e', after, s, is, first, more⟩, did⟩
+    · rcases change_ with is | ⟨d, ran, target, is⟩
+      · exact .inl (is ▸ now)
+      rw [is] at now
+      rcases one d ran.1 now with was | ⟨side_, did⟩
+      · refine .inl ?_
+        have old : d.adapter.before = adapterAt c k := by
+          rw [← ran.2.2.1, ← target]
+          rfl
+        exact old ▸ was
+      · have start := ran.2.2.1
+        exact .inr ⟨d, ⟨target, side_, [], e, es, m, rfl, start ▸ .nil _, start.symm ▸ step,
+          start.symm ▸ ran, rest⟩, did⟩
+    · exact .inr ⟨d, ⟨target, side_, e :: before, e', after, s, congrArg (e :: ·) is, .entry step first, more⟩, did⟩
+  | @reap c c' es rest ih =>
+    intro here holds
+    have same := reaped here.1
+    unfold IsAdapter at here
+    unfold adapterAt
+    unfold IsAdapter adapterAt at ih
+    rw [same] at ih
+    rcases ih here holds with was | ⟨d, ⟨target, side_, before, e, after, s, is, first, more⟩, did⟩
+    · exact .inl was
+    · exact .inr ⟨d, ⟨target, side_, before, e, after, s, is, .reap first, more⟩, did⟩
+  | @time c m c' es slot accts rest ih =>
+    intro here holds
+    have same : m.acctOrEmpty k = c.acctOrEmpty k := by
+      unfold Chain.acctOrEmpty
+      rw [accts]
+    unfold IsAdapter at here
+    unfold adapterAt
+    unfold IsAdapter adapterAt at ih
+    rw [same] at ih
+    rcases ih here holds with was | ⟨d, ⟨target, side_, before, e, after, s, is, first, more⟩, did⟩
+    · exact .inl was
+    · exact .inr ⟨d, ⟨target, side_, before, e, after, s, is, .time slot accts first, more⟩, did⟩
 
-theorem sidesComeFromTheFeed : SidesComeFromTheFeed := by
-  intro d entry c c' history key quote run start
-  refine fromStartOr _ _ entry (one_held _ quote (fun a r slot q size other => ?_) entry) run start
-  have flip : quote = !q := by cases q <;> cases quote <;> simp_all
-  rw [flip]
-  exact (AdapterCrankProgram.sidesStored q a r slot size).2
+theorem other_side {q quote : Bool} (ne : q ≠ quote) : quote = !q := by
+  revert q quote
+  decide
 
-/-- A quote record leaves the average. -/
-theorem quote_keeps_average {a : ChainAcct} {r : Reading} {slot : UInt64} (size : a.data.size =
-    Rec.Adapter.size.toNat) :
-    wordAt (afterWrites a (written true a.data r slot).words) Rec.Adapter.averageOff =
-        wordAt a.data Rec.Adapter.averageOff := by
-  have keep : ∀ (v : UInt64) (ws : Contract.Words) (db : AccountDb) (k : Pubkey),
-      (∀ w ∈ ws, (w.1.toNat = 296 ∧ w.2 = v) ∨ (312 ≤ w.1.toNat ∧ w.1.toNat + 8 ≤ 432)) →
-      (db k).data.size = 472 → byteArrayReadU64 (db k).data 296 = v →
-      byteArrayReadU64 ((Contract.words k ws).apply db k).data 296 = v := by
-    intro v ws db k all long is
-    induction ws generalizing db with
-    | nil => exact is
-    | cons w rest ih =>
-      let db' : AccountDb := (Contract.store k w.1.toNat (u64ToLeBytes w.2)).apply db
-      have at_ : (db' k).data = patch (db k).data w.1.toNat (u64ToLeBytes w.2) := by
-        simp only [db', Contract.apply, ↓reduceIte]
-      refine ih db' (fun w' h => all w' (List.mem_cons_of_mem _ h))
-        (by rw [at_]; simp only [HandlerContract.patch_size]; exact long) ?_
-      rw [at_]
-      rcases all w (List.mem_cons_self ..) with ⟨off, value⟩ | ⟨low, high⟩
-      · rw [off, value, Contract.byteArrayReadU64_patch_u64 (by omega)]
-      · rw [LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by omega) (by omega), is]
-  refine keep _ _ (fun _ => a) Pubkey.zero ?_ size rfl
-  simp [written, Writes.put, Writes.nil, sideAt, Rec.Adapter.quoteSeenOff, Rec.Adapter.averageOff,
-      Rec.Adapter.movedAtOff,
-    SideOff.seen, SideOff.live, SideOff.id, SideOff.price, SideOff.conf, SideOff.time, SideOff.lookedAt,
-        Rec.Adapter.averageOff,
-    wordAt]
-
-theorem averageComesFromTheFeed : AverageComesFromTheFeed := by
-  intro d entry c c' history key run start
-  refine fromStartOr _ _ entry (one_held _ false (fun a r slot q size other => ?_) entry) run start
-  cases q
-  · exact absurd rfl other
-  · exact quote_keeps_average size
+theorem onlyRecordsMoveThePrice : OnlyRecordsMoveThePrice := by
+  intro dep c c' history k program run here old new
+  constructor
+  · intro quote
+    refine traced (fun a => side new quote = side a quote) (fun d => side new quote = side d.adapter.after quote) quote
+      (fun d ok now => ?_) program run here rfl
+    by_cases is : d.quote = quote
+    · exact .inr ⟨is, now⟩
+    · obtain ⟨_, _, _, kept, _⟩ := record_leaves d ok
+      rw [← other_side is] at kept
+      exact .inl (now.trans kept)
+  · refine traced (fun a => new.average = a.average) (fun d => new.average = d.adapter.after.average) false
+      (fun d ok now => ?_) program run here rfl
+    cases is : d.quote
+    · exact .inr ⟨rfl, now⟩
+    · obtain ⟨_, _, _, _, kept, _⟩ := record_leaves d ok
+      exact .inl (now.trans (kept is))
 
 /-- A record leaves a side live only with the publication it had, or with the one just read. -/
 theorem record_live (old : Side) (r : Reading) (slot : UInt64) (live : (record old r slot).live = true) :
@@ -511,54 +308,71 @@ theorem record_live (old : Side) (r : Reading) (slot : UInt64) (live : (record o
   · exact nomatch live
 
 theorem livePriceWasRecorded : LivePriceWasRecorded := by
-  intro d entry c c' history key quote run
-  induction run with
-  | nil _ =>
-    intro _ _ _ live
-    exact .inl ⟨live, rfl⟩
-  | @entry c m c'' e es step rest ih =>
-    intro start old new live
-    obtain ⟨a, get, own, size, lam, magic⟩ := start
-    obtain ⟨b, get', own', size', lam', magic', _⟩ := entry_kept entry step ⟨a, get, own, size, lam, magic, rfl⟩
-    rcases ih ⟨b, get', own', size', lam', magic'⟩ live with
-      ⟨was, same⟩ | ⟨before, e', after, s, s', is, first, at_, last, did⟩
-    · rcases one_held (fun data => sideOf data (sideAt quote)) quote (fun a r slot q size other => by
-        have flip : quote = !q := by cases q <;> cases quote <;> simp_all
-        rw [flip]
-        exact (AdapterCrankProgram.sidesStored q a r slot size).2)
-        entry c e m step ⟨a, get, own, size, lam, magic⟩ with
-        kept | ⟨ms, sg, ix, calls, x, r, is, saw, target, from_, new_side⟩
-      · change sideOf (m.acctOrEmpty key).data (sideAt quote) = old at kept
-        exact .inl ⟨kept ▸ was, same.trans (congrArg publication kept)⟩
-      · rw [new_side] at was same
-        rcases record_live _ _ _ was with ⟨had, as_⟩ | ⟨usable, as_⟩
-        · exact .inl ⟨had, same.trans as_⟩
-        · exact .inr ⟨[], e, es, c, m, rfl, .nil c, step, rest,
-            ms, sg, ix, calls, x, r, is, saw, target, from_, usable, same.trans as_⟩
-    · exact .inr ⟨e :: before, e', after, s, s', by rw [is]; rfl, .entry step first, at_, last, did⟩
-  | @reap c c'' es rest ih =>
-    intro ⟨a, get, own, size, lam, magic⟩ old new live
-    have get' : (reapZeroLamportAccounts c).accts key = some a :=
-      reapZeroLamportAccounts_accts_some.mpr ⟨get, lam⟩
-    have same : (reapZeroLamportAccounts c).acctOrEmpty key = c.acctOrEmpty key := by
-      unfold Chain.acctOrEmpty
-      rw [get, get']
-    have at_ := ih ⟨a, get', own, size, lam, magic⟩
-    rw [same] at at_
-    rcases at_ live with kept | ⟨before, e, after, s, s', is, first, at_, last, did⟩
-    · exact .inl kept
-    · exact .inr ⟨before, e, after, s, s', is, .reap first, at_, last, did⟩
-  | @time c m c'' es slot accts rest ih =>
-    intro ⟨a, get, own, size, lam, magic⟩ old new live
-    have same : m.acctOrEmpty key = c.acctOrEmpty key := by
-      unfold Chain.acctOrEmpty
-      rw [accts]
-    have at_ := ih ⟨a, accts ▸ get, own, size, lam, magic⟩
-    rw [same] at at_
-    rcases at_ live with kept | ⟨before, e, after, s, s', is, first, at_, last, did⟩
-    · exact .inl kept
-    · exact .inr ⟨before, e, after, s, s', is, .time slot accts first, at_, last, did⟩
+  intro dep c c' history k quote program run here old new live
+  refine (traced (fun a => (side a quote).live = true ∧ publication new = publication (side a quote))
+    (fun d => ∃ r, d.Reads r ∧ r.usable = true ∧ publication new = (r.id, r.price, r.conf, r.time)) quote
+    (fun d ok ⟨now, same⟩ => ?_) program run here ⟨live, rfl⟩).imp id
+      fun ⟨d, recorded, r, reads⟩ => ⟨d, r, recorded, reads⟩
+  obtain ⟨r, reads, noted, kept, _⟩ := record_leaves d ok
+  by_cases is : d.quote = quote
+  · subst is
+    rw [noted] at now same
+    rcases record_live _ _ _ now with ⟨was, as_⟩ | ⟨usable, as_⟩
+    · exact .inl ⟨was, same.trans as_⟩
+    · exact .inr ⟨rfl, r, reads, usable, same.trans as_⟩
+  · rw [← other_side is] at kept
+    rw [kept] at now same
+    exact .inl ⟨now, same⟩
 
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Oracles.Proofs.AdapterHistory."
+/-! ### What follows from the pages -/
+
+section
+variable {dep : Deployment} (program : dep.entrypoint = Adapter.dispatch) {c c' : Chain} {accounts : List TxAccMeta}
+  {signers : List Pubkey} {data : ByteArray} {calls : List CpiCall}
+  (step : EntryStep dep c (.ours accounts signers data calls) c')
+include program step
+
+/-- **The adapter calls a program, and signs for it, only in Crank.** -/
+theorem callsOnlyInCrank (some_ : calls ≠ []) : ∃ d : Crank, Ran d dep c (.ours accounts signers data calls) c' := by
+  rcases everyCallIsDescribed dep c c' accounts signers data calls program step with
+    ⟨d, ok, _, _, _, same⟩ | crank | ⟨d, ok, _, _, _, same⟩
+  · exact absurd ((TxEntry.ours.inj same).2.2.2.trans (AdapterInit.effect d ok).2.2.2.2) some_
+  · exact crank
+  · exact absurd ((TxEntry.ours.inj same).2.2.2.trans (AdapterRecordPromises.nothingElse d ok).2.2.2) some_
+
+/-- **Every call whose first byte is 2 reads the adapter's own feed.** `Allowed` says that the feed account and its
+owner are those that Init fixed. -/
+theorem everyRecordReadsTheFeed (two : byteArrayRead data 0 = 2) : ∃ (d : Record) (r : Reading),
+    Ran d dep c (.ours accounts signers data calls) c' ∧ d.Allowed ∧ d.Reads r ∧
+    side d.adapter.after d.quote = record (side d.adapter.before d.quote) r d.c.slot := by
+  rcases everyCallIsDescribed dep c c' accounts signers data calls program step with
+    ⟨d, _, _, _, _, same⟩ | ⟨d, _, _, _, _, same⟩ | ⟨d, ran⟩
+  · rw [(TxEntry.ours.inj same).2.2.1] at two
+    exact absurd (d.opcode.2.symm.trans two) (by decide)
+  · rw [(TxEntry.ours.inj same).2.2.1] at two
+    exact absurd (d.opcode.2.symm.trans two) (by decide)
+  · obtain ⟨r, reads, noted, _⟩ := record_leaves d ran.1
+    exact ⟨d, r, ran, (AdapterRecordPromises.whoCan.2 d).mp ran.1, reads, noted⟩
+end
+
+/-- **A crank uses what the record stored.** If the adapter is as the record left it, the update that Core is asked for
+is decided from what that record read. -/
+theorem crankUsesRecord (d : Record) (e : Crank) (recorded : d.ok) (cranked : e.ok)
+    (same : e.adapter.before = d.adapter.after) : ∃ r u made, d.Reads r ∧
+    e.facts.side d.quote = record (side d.adapter.before d.quote) r d.c.slot ∧ e.facts.decides = .ok u ∧
+    e.calls = [made] ∧ made.Is e.core.key e.asked (Audit.AdapterCrank.request u) := by
+  obtain ⟨r, reads, noted, _⟩ := record_leaves d recorded
+  obtain ⟨u, made, decided, one, is⟩ := AdapterCrankPromises.asksCoreForThePrice e cranked
+  refine ⟨r, u, made, reads, ?_, decided, one, is⟩
+  change side e.adapter.before d.quote = _
+  rw [same]
+  exact noted
+
+theorem promises : Audit.AdapterHistory.Promises :=
+  ⟨everyCallIsDescribed, settingsStay, onlyRecordsMoveThePrice, livePriceWasRecorded⟩
+
+#print axioms promises
 
 end Percolator.Oracles.Proofs.AdapterHistory
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Oracles.Proofs.AdapterHistory."

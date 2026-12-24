@@ -1,173 +1,223 @@
-import Percolator.Oracle.Impl.AdapterCrankPlan
+import LeanSVM.Verify.CalleeDeployed
+import LeanSVM.Verify.DslPdaGate
+import Percolator.Core.Audit.PriceAnswers
+import Percolator.Oracles.Audit.AdapterInit
 import Percolator.Oracles.Audit.AdapterRecord
 
 /-!
-# Percolator.Oracles.Audit.AdapterCrank
+# Oracle adapter Op 1 `Crank`
 
-Which price one adapter crank hands to Core, about `adapterCrank`; and what recording does to the
-smoothed price, about `average`. In a ratio market base and quote may be from different moments,
-each within its own age limit.
+Takes the price that was recorded (`AdapterRecord`) and gives it to the market, with a call of Percolator Core. Anybody
+can do it. The feeds must have been recorded in the same slot, so put the records and the crank into one transaction.
+In a ratio market the price is the base price over the quote price. The two may be from different moments, each within
+the age limit.
+
+All prices are in millionths of a dollar. So `BPS_DEN ≤ p` (10,000) says that the price `p` is at least $0.01.
+
+Accounts: adapter, market (writable), the adapter's signing address, Percolator Core. Data: `[1]`.
 -/
-
 set_option autoImplicit false
 
 namespace Percolator.Oracles.Audit.AdapterCrank
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.DslPdaExt Percolator Percolator.Oracle Percolator.OracleAdapter
+open Percolator.Oracles.Audit.AdapterRecord Percolator.Core.Audit.PriceAnswers
 
-open LeanSVM.Verify Percolator Percolator.Oracle Percolator.Oracles.Audit.AdapterRecord
+accounts CrankAccounts := adapter, market, authority, core
 
-/-- **What "young enough" means,** by the feed's own time: seconds for Pyth, at most 30 ahead;
-slots for the other formats, never ahead. -/
-def Age : Prop :=
-  ∀ pyth (now : Now) time maxAge, freshAt pyth now time maxAge = true ↔
-    if pyth then time.toNat ≤ now.time.toNat + 30 ∧ now.time.toNat ≤ time.toNat + maxAge.toNat
-    else time.toNat ≤ now.slot.toNat ∧ now.slot.toNat - time.toNat ≤ maxAge.toNat
+svm_call Crank accounts CrankAccounts entry Percolator.Oracle.Adapter.dispatch opcode 1
+  records adapter : Rec.Adapter, market : Percolator.Rec.Market
 
-/-- A side's stored price may be used now. -/
-structure Good (s : Side) (pyth : Bool) (lim : CrankLimits) (now : Now) : Prop where
-  looked : s.lookedAt = now.slot
-  live   : s.live = true
-  fresh  : freshAt pyth now s.time lim.maxAge = true
-  priced : 0 < s.price.toNat ∧ s.price ≤ MAX_PRICE
-  narrow : s.conf.toNat ≤ s.price.toNat * lim.maxConf.toNat / 10000
+/-! ### The price -/
 
-/-- What the base price is, and when there is one. -/
-def Base (base : Side) (pyth : Bool) (a : Average) (lim : CrankLimits) (now : Now) (p : UInt64) :
-    Prop :=
-  if lim.hybrid then
-    base.lookedAt = now.slot ∧ p = a.value ∧ a.value ≠ 0 ∧ a.movedAt ≤ now.slot ∧
-      now.slot - a.movedAt ≤ lim.horizon
-  else Good base pyth lim now ∧ p = if lim.smoothed then a.value else base.price
+/-- All that decides the price. For the sides `false` is the base and `true` the quote. -/
+structure Facts where
+  side       : Bool → Side
+  /-- The feed is a Pyth feed. -/
+  pyth       : Bool → Bool
+  hasQuote   : Bool
+  average    : Average
+  limits     : CrankLimits
+  market     : CrankMarket
+  /-- The most funding of one crank, in basis points of the mark, however long ago the last crank was. -/
+  fundingBps : UInt64
+  now        : Now
 
-/-- **Where the price comes from.** An accepted crank took a base price as in `Base`, and in a ratio
-market divided it by a quote price that is good now. In every mode the price is above 0 and at
-most `MAX_PRICE`. -/
-def PriceSource : Prop :=
-  ∀ base basePyth hasQuote quote quotePyth a lim m fundBps now u,
-    (adapterCrank base basePyth hasQuote quote quotePyth a lim m fundBps now).eval = .ok u →
-    ∃ b target, Base base basePyth a lim now b ∧
-      (step m target fundBps now.slot).eval = .ok u ∧
-      0 < target.toNat ∧ target ≤ MAX_PRICE ∧
-      if hasQuote then Good quote quotePyth lim now ∧
-        target.toNat = b.toNat * 1000000 / quote.price.toNat
-      else target = b
+namespace Facts
+variable (x : Facts)
 
-/-- The most the mark moves in one crank. -/
-def allowed (m : CrankMarket) (slot : UInt64) : Nat :=
+/-- What the program decides: the new mark and the funding for the market, or an error. -/
+def decides : Except UInt64 Update :=
+  (adapterCrank (x.side false) (x.pyth false) x.hasQuote (x.side true) (x.pyth true) x.average x.limits x.market
+    x.fundingBps x.now).eval
+
+/-- A price of this time is young enough. A Pyth feed counts in seconds, and may be 30 ahead. The others count in
+    slots, and are never ahead. -/
+def Young (pyth : Bool) (time : UInt64) : Prop :=
+  let old := x.limits.maxAge.toNat
+  if pyth then time.toNat ≤ x.now.time.toNat + 30 ∧ x.now.time.toNat ≤ time.toNat + old
+  else time.toNat ≤ x.now.slot.toNat ∧ x.now.slot.toNat - time.toNat ≤ old
+
+/-- The recorded price of this side can be used now. It is live, so it is the newest one that was ever seen
+    (`liveIsNewest` in `Proofs/AdapterCrank.lean`). -/
+def Good (quote : Bool) : Prop :=
+  let s := x.side quote
+  s.lookedAt = x.now.slot ∧ s.live = true ∧ x.Young (x.pyth quote) s.time ∧ (0 < s.price.toNat ∧ s.price ≤ MAX_PRICE) ∧
+  s.conf.toNat ≤ s.price.toNat * x.limits.maxConf.toNat / 10000
+
+/-- `b` is the base price: the recorded one, or its average if the adapter smooths. After hours (`hybrid`) it is the
+    average, also when the feed has stopped, but not longer than the market's own limit for old prices. -/
+def Base (b : UInt64) : Prop :=
+  let a := x.average
+  if x.limits.hybrid then
+    (x.side false).lookedAt = x.now.slot ∧ b = a.value ∧ a.value ≠ 0 ∧ a.movedAt ≤ x.now.slot ∧
+      x.now.slot - a.movedAt ≤ x.limits.horizon
+  else x.Good false ∧ b = if x.limits.smoothed then a.value else (x.side false).price
+
+/-- `p` is the price now: the base price, in a ratio market over the quote price. -/
+def Price (p : UInt64) : Prop := ∃ b, x.Base b ∧ (0 < b.toNat ∧ b ≤ MAX_PRICE) ∧ (0 < p.toNat ∧ p ≤ MAX_PRICE) ∧
+  if x.hasQuote then x.Good true ∧ p.toNat = b.toNat * 1000000 / (x.side true).price.toNat else p = b
+
+/-- The most that the mark moves in one crank. In the very next slot it is half. -/
+def allowed : Nat :=
+  let m := x.market
   m.mark.toNat *
-    (if slot = m.lastSlot + 1 ∧ 1 < m.maxMove then m.maxMove.toNat / 2 else m.maxMove.toNat) / 10000
+    (if x.now.slot = m.lastSlot + 1 ∧ 1 < m.maxMove then m.maxMove.toNat / 2 else m.maxMove.toNat) / 10000
 
-/-- The funding rate per 8 hours the market allows, in millionths. -/
-def rateCap (m : CrankMarket) : Nat := m.fundCfg.toNat / 4294967296 % 65536 * 100
+/-- The market can take the price. Its first price is at least $0.01, and comes before the first position. With open
+    positions a price away from the mark is refused if `allowed` rounds to 0: a crank that cannot move does not keep the
+    old price looking new. -/
+def Takes (p : UInt64) : Prop :=
+  (x.market.mark = 0 → x.market.empty = true ∧ BPS_DEN ≤ p) ∧
+  (x.market.empty = true ∨ p = x.market.mark ∨ 0 < x.allowed)
 
-/-- How far the mark moves: the distance to the price, but no more than `allowed`. -/
-def moved (m : CrankMarket) (target : UInt64) (slot : UInt64) : Nat :=
-  min (target.toNat - m.mark.toNat + (m.mark.toNat - target.toNat)) (allowed m slot)
+/-- How far the mark moves: to the price, but no more than `allowed`. -/
+def moved (p : UInt64) : Nat :=
+  let mark := x.market.mark.toNat
+  min (p.toNat - mark + (mark - p.toNat)) x.allowed
 
-/-- The funding, in Core's index units (10,000 to a unit of price): nothing with the mark at the price. Otherwise the
-least of the adapter's rate of the mark, the market's rate over the slots since the last update (counted up to ten
-windows of 72,000), and what the move left of `allowed`. It is 0 when the market's funding setting or the adapter's
-rate is 0.
+/-- The funding rate per 8 hours that the market allows, in millionths. -/
+def rateCap : Nat := x.market.fundCfg.toNat / 4294967296 % 65536 * 100
 
-Funding is measured at each crank and charged for the whole time since the last one, so it is only as exact as the
-cranks are frequent. -/
-def funding (m : CrankMarket) (target fundBps slot : UInt64) : Nat :=
-  if target = m.mark then 0
-  else
-    min (min (m.mark.toNat * fundBps.toNat)
-        (m.mark.toNat * (rateCap m * min (slot.toNat - m.lastSlot.toNat) 720000 * 10000) / 72000000000))
-      ((allowed m slot - moved m target slot) * 10000)
+/-- The funding, in Core's index units (10,000 to a unit of price). With the mark at the price there is none. Otherwise
+    it is the least of the adapter's rate of the mark, the market's rate for the slots since the last update (at most
+    ten times 8 hours, 72,000 slots each), and what the move left of `allowed`.
 
-/-- **What the market gets for a price.** An empty market takes it at once, without funding.
-Otherwise the mark goes `moved` towards it and `funding` is charged: with the mark above the price
-longs pay shorts (sign 0), below it shorts pay longs (sign 1), and without funding the sign is 0. -/
-def Steps : Prop :=
-  ∀ m target fundBps slot u, (step m target fundBps slot).eval = .ok u →
-    if m.empty then u = ⟨target, 0, 0⟩
-    else
-      u.mark.toNat = (if m.mark ≤ target then m.mark.toNat + moved m target slot
-        else m.mark.toNat - moved m target slot) ∧
-      u.fund.toNat = funding m target fundBps slot ∧
-      u.fundSign = if funding m target fundBps slot = 0 then 0
-        else if target < m.mark then 0 else 1
+    Funding is measured at each crank and charged for the whole time since the last one, so it is only as exact as the
+    cranks are frequent. -/
+def funding (p : UInt64) : Nat :=
+  let mark := x.market.mark.toNat
+  let slots := min (x.now.slot.toNat - x.market.lastSlot.toNat) 720000
+  if p = x.market.mark then 0
+  else min (min (mark * x.fundingBps.toNat) (mark * (x.rateCap * slots * 10000) / 72000000000))
+    ((x.allowed - x.moved p) * 10000)
 
-/-- **The first price of a market is exactly the feed's price:** the base price (for a smoothed or
-after-hours adapter the average, which starts at the value given at Init), over the quote price in a
-ratio market. No move limit, no funding. A price below $0.01 is refused, and so is a market with
-open positions and no price. -/
-def FirstPrice : Prop :=
-  ∀ base basePyth hasQuote quote quotePyth a lim m fundBps now u, m.mark = 0 →
-    (adapterCrank base basePyth hasQuote quote quotePyth a lim m fundBps now).eval = .ok u →
-    ∃ b : UInt64, Base base basePyth a lim now b ∧ m.empty = true ∧ BPS_DEN ≤ u.mark ∧ u.fundSign = 0 ∧ u.fund = 0 ∧
-      if hasQuote then u.mark.toNat = b.toNat * 1000000 / quote.price.toNat else u.mark = b
+/-- What the market gets for the price `p`. An empty market takes it at once, without funding. Otherwise the mark goes
+    `moved` towards it. With the mark above the price longs pay the funding to shorts (0), below it shorts pay it to
+    longs (1). -/
+def Gets (p : UInt64) (u : Update) : Prop :=
+  let mark := x.market.mark
+  if x.market.empty then u = ⟨p, 0, 0⟩
+  else u.mark.toNat = (if mark ≤ p then mark.toNat + x.moved p else mark.toNat - x.moved p) ∧
+    u.fund.toNat = x.funding p ∧ u.fundSign = if x.funding p = 0 then 0 else if p < mark then 0 else 1
 
-/-- **No price before the feed's first publication:** with a smoothed or after-hours adapter there is
-none while the average is empty, otherwise none while nothing live has been stored for the feed. -/
-def NotBeforeFirstPublication : Prop :=
-  ∀ base basePyth hasQuote quote quotePyth a lim m fundBps now u,
-    (if lim.hybrid || lim.smoothed then a.value = 0 else base.live = false) →
-    (adapterCrank base basePyth hasQuote quote quotePyth a lim m fundBps now).eval ≠ .ok u
+/-- The settings are in the range that Init and Core's CreateMarket ask for, and the mark is one that Core sets. -/
+def InRange : Prop := x.limits.maxConf ≤ BPS_DEN ∧ x.market.mark ≤ MAX_PRICE ∧ x.market.maxMove.toNat ≤ 10000 ∧
+  x.fundingBps.toNat ≤ 10000
+end Facts
 
-/-- The publication's price, at most `dev` basis points (rounded up) from the average `a`. No limit
-with `dev = 0` or before the first average. -/
-def capped (a p dev : Nat) : Nat :=
-  if dev = 0 ∨ a = 0 then p
-  else max (a - (a * dev + 9999) / 10000) (min p (a + (a * dev + 9999) / 10000))
+/-- 1. The market gets nothing but the price now, moved and with funding as above. So a market's first mark is exactly
+    the price of the feed (or its average), and before the feed's first publication there is no price (`firstPrice` and
+    `notBeforeFirstPublication` in `Proofs/AdapterCrank.lean`). -/
+def ThePrice : Prop := ∀ (x : Facts) (u : Update), x.decides = .ok u → ∃ p, x.Price p ∧ x.Takes p ∧ x.Gets p u
 
-/-- The average moved from `a` towards `c` by `alpha` basis points of the gap, rounded up. It takes
-`c` itself for the first publication, and with `alpha = 0` (an after-hours market without smoothing:
-the carried price is the last publication's, limited by `dev`) or `alpha` at 100% or more. -/
-def blended (a c alpha : Nat) : Nat :=
-  if a = 0 ∨ alpha = 0 ∨ 10000 ≤ alpha then c
-  else if a ≤ c then a + ((c - a) * alpha + 9999) / 10000
-  else a - ((a - c) * alpha + 9999) / 10000
+/-- 2. And whenever there is a price and the market can take it, it gets it. -/
+def AlwaysWhenThereIsOne : Prop := ∀ (x : Facts) (p : UInt64),
+  x.InRange → x.Price p → x.Takes p → ∃ u, x.decides = .ok u
 
-/-- **A live price is the newest publication the pinned feed was ever seen to hold.** -/
-def LiveIsNewest : Prop :=
-  ∀ s pyth lim now, Sound s → Good s pyth lim now → s.id = s.seen
+/-! ### The program -/
 
-/-- **Only a publication not stored before moves the average.** -/
-def AverageOnlyMovesOnce : Prop :=
-  ∀ s r a alpha dev slot, moves s r = false → average s r a alpha dev slot = a
+/-- The data of Core's Op 4. -/
+def request (u : Update) : List UInt8 := IxOp.updateOracle :: (u64ToLeBytes u.mark ++ u.fundSign :: u64ToLeBytes u.fund)
 
-/-- **The average after a publication not stored before**, and the slot is noted. -/
-def AverageRule : Prop :=
-  ∀ s r a alpha dev slot, moves s r = true → a.value ≤ MAX_PRICE → r.price ≤ MAX_PRICE →
-    dev ≤ BPS_DEN →
-    (average s r a alpha dev slot).value.toNat =
-      blended a.value.toNat (capped a.value.toNat r.price.toNat dev.toNat) alpha.toNat ∧
-    (average s r a alpha dev slot).movedAt = slot
+namespace Crank
+variable (d : Crank)
 
-/-- **The newest publication seen only grows.** -/
-def SeenGrows : Prop := ∀ s r slot, s.seen ≤ (record s r slot).seen
+/-- What it reads in its two accounts. -/
+def facts : Facts :=
+  let a := d.adapter.before
+  let m := d.market.before
+  let afterHours := a.flags &&& FLAG_HYBRID_AH != 0
+  { side := side a, pyth := fun quote => (feedOf a quote).1 == FEED_PYTH_V2, hasQuote := a.flags &&& FLAG_HAS_QUOTE != 0
+    average := ⟨a.average, a.movedAt⟩, fundingBps := a.fundingBps, now := ⟨d.c.slot, d.c.unixTimestamp⟩
+    limits := {
+      maxAge := a.maxFeedAge, maxConf := a.maxConfBps, smoothed := a.ewmaAlphaBps != 0 || afterHours
+      hybrid := afterHours, horizon := m.maxStaleness }
+    market := {
+      mark := m.markPrice, maxMove := m.maxMoveBps, fundCfg := m.fundingCfg, lastSlot := m.lastOracleSlot
+      empty := m.oiLong == 0 && m.oiShort == 0 && m.rawBasisLong == 0 && m.rawBasisShort == 0 } }
 
-/-- **When a price exists (the pure decision, both directions).** With the confidence limit, mark, move limit and
-funding rate in range: the crank decides an update exactly when there is a good base price
-(`Base`: looked at in this slot and `Good`, or for after-hours a look in this slot and an average moved
-within the horizon), in a ratio market also a good quote price, and the result is in 1..MAX_PRICE (at
-least $0.01 for a market's first price, which only a market without open positions gets).
-So it is refused when the side was not looked at in this slot, is not live, is too old, has too wide a
-confidence, or the after-hours horizon is over. With open positions it is also refused when the price is away from the
-mark and `allowed` rounds to 0: a crank that cannot move does not keep the old price looking new. -/
-def Possible : Prop :=
-  ∀ base basePyth hasQuote quote quotePyth a lim m fundBps now,
-    lim.maxConf ≤ BPS_DEN → m.mark ≤ MAX_PRICE → m.maxMove.toNat ≤ 10000 → fundBps.toNat ≤ 10000 →
-    ((∃ u, (adapterCrank base basePyth hasQuote quote quotePyth a lim m fundBps now).eval = .ok u) ↔
-      ∃ b target : UInt64, Base base basePyth a lim now b ∧ 0 < b.toNat ∧ b ≤ MAX_PRICE ∧
-        0 < target.toNat ∧ target ≤ MAX_PRICE ∧ (m.mark = 0 → m.empty = true ∧ BPS_DEN ≤ target) ∧
-        (m.empty = true ∨ target = m.mark ∨ 0 < allowed m now.slot) ∧
-        if hasQuote then Good quote quotePyth lim now ∧ target.toNat = b.toNat * 1000000 / quote.price.toNat
-        else target = b)
+/-- Four different accounts: an adapter, and the market that it was set up for, not only by its address but also by its
+    DEX and its number. The market belongs to the Core that the adapter names. And there is a price for it. -/
+def Allowed : Prop :=
+  let a := d.adapter.before
+  let m := d.market.before
+  [d.adapter.key, d.market.key, d.authority.key, d.core.key].Nodup ∧
+  IsRecord d.adapter.old d.pid Rec.Adapter.size Rec.Adapter.marker ∧
+  IsRecord d.market.old d.core.key Percolator.Rec.Market.size Percolator.Rec.Market.marker ∧ d.market.writable ∧
+  (a.percProg, a.market, a.dex, a.marketId) = (d.core.key, d.market.key, m.dex, m.marketId) ∧
+  ∃ u, d.facts.decides = .ok u
 
-structure CrankPromises : Prop where
-  age           : Age
-  source        : PriceSource
-  steps         : Steps
-  liveIsNewest  : LiveIsNewest
-  averageOnce   : AverageOnlyMovesOnce
-  averageRule   : AverageRule
-  seenGrows     : SeenGrows
-  possible : Possible
-  firstPrice    : FirstPrice
-  notBefore     : NotBeforeFirstPublication
+/-- The third account is the adapter's own address, made with the bump that Init stored. -/
+def SignsAsItself : Prop :=
+  IsProgramAddress (AdapterInit.seeds d.adapter.key) d.adapter.before.pdaBump d.pid d.authority.key
 
+/-- What Core is asked: its Op 4, with the market (writable) and the signer. -/
+def asked : List (Pubkey × Bool × Bool) := [(d.market.key, true, false), (d.authority.key, false, true)]
+
+/-- Core accepts the call, whatever program it is. The market's account is not a program. -/
+def CoreAccepts : Prop := d.market.old.executable = false ∧
+  ∀ u, d.facts.decides = .ok u → Accepts d.cpi d.core.key (request u) d.asked d.c
+
+/-- The real Core would take the price (`CoreWouldTake`: its own `Allowed` of Op 4). ASSUMED about Solana: a call of the
+    real Core that would succeed does succeed (`CoreAnswers`). -/
+def TheRealCoreTakesIt : Prop := d.market.old.executable = false ∧ ∀ u, d.facts.decides = .ok u →
+  CoreWouldTake d.c d.pid d.core.key d.market.key d.authority.key (request u) ∧
+  CoreAnswers d.cpi d.c d.pid d.core.key d.market.key d.authority.key [] (request u)
+end Crank
+
+/-- 3. Anybody can crank, and only when it is allowed. The signer for Core is the adapter itself, or somebody who has
+    signed this transaction, so nobody else can be made to sign. When it is allowed and Core accepts, it succeeds. That
+    is promised only for the adapter's own address as the signer: with somebody else's signature it may work, and
+    nothing is said about it. -/
+def WhoCan : Prop := Crank.AtLeastThisManyAccounts ∧ ∀ d : Crank,
+  (d.ok → d.Allowed ∧ (d.SignsAsItself ∨ d.authority.signed)) ∧
+  (d.Allowed → d.SignsAsItself → d.CoreAccepts → d.ok)
+
+/-- 4. If Core is the real one, it is enough that Core's own conditions hold. -/
+def SucceedsWithTheRealCore : Prop := ∀ d : Crank, d.Allowed → d.SignsAsItself → d.TheRealCoreTakesIt → d.ok
+
+/-- 5. Core is asked once, for exactly the update that was decided. Right after a record that is what the record stored
+    (`crankUsesRecord` in `Proofs/AdapterHistory.lean`). -/
+def AsksCoreForThePrice : Prop := ∀ d : Crank, d.ok → ∃ u made, d.facts.decides = .ok u ∧ d.calls = [made] ∧
+  made.Is d.core.key d.asked (request u)
+
+/-- 6. Only the market changes, by Core's hand. The adapter does not. -/
+def NothingElse : Prop := ∀ d : Crank, d.ok → d.OnlyChanges [d.market.key]
+
+/-- 7. There are examples that work: with a custom feed, with a Pyth feed, and after hours with a price that is too old
+    otherwise. And one with the real Core that meets all that 4 asks. In all of them the adapter's address is the one
+    that Init asks for (`CanonicalBump`). It meets `SignsAsItself` (`of_canonical` in
+    `Proofs/AdapterCrankPromises.lean`). -/
+def SomeCallSucceeds : Prop :=
+  let ownAddress (d : Crank) :=
+    CanonicalBump (AdapterInit.seeds d.adapter.key) d.pid d.authority.key d.adapter.before.pdaBump
+  (∀ k ∈ [(FEED_CUSTOM, false), (FEED_PYTH_V2, false), (FEED_CUSTOM, true)], ∃ d : Crank, d.ok ∧ ownAddress d ∧
+    d.adapter.before.feedType = k.1 ∧ d.facts.limits.hybrid = k.2 ∧
+    (d.facts.Young (d.facts.pyth false) (d.facts.side false).time ↔ k.2 = false)) ∧
+  ∃ d : Crank, d.Allowed ∧ ownAddress d ∧ d.TheRealCoreTakesIt ∧
+    Deployed d.core.key Percolator.Core.program d.cpi d.linked
+
+def Promises : Prop :=
+  ThePrice ∧ AlwaysWhenThereIsOne ∧ WhoCan ∧ SucceedsWithTheRealCore ∧ AsksCoreForThePrice ∧ NothingElse ∧
+  SomeCallSucceeds
 end Percolator.Oracles.Audit.AdapterCrank

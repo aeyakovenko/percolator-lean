@@ -1,150 +1,78 @@
 import LeanSVM.Verify.PromiseHistory
-import Percolator.Oracle.Impl.Adapter
-import Percolator.Oracles.Audit.AdapterRecordProgram
-import Percolator.Oracle.Records
+import Percolator.Oracles.Audit.AdapterCrank
 
 /-!
-# Percolator.Oracles.Audit.AdapterHistory
+# Oracle adapter: over any history
 
-What holds of an `OracleAdapter` account over every history: all instructions of the program (Init
-included), other programs, the passing of time, and accounts without lamports vanishing. What one
-record and one crank do is in `AdapterRecordProgram` and `AdapterCrankProgram`.
+Any sequence of whole transactions, of this and of other programs, and the passing of time.
 -/
-
 set_option autoImplicit false
 
 namespace Percolator.Oracles.Audit.AdapterHistory
+open LeanSVM LeanSVM.Verify Percolator Percolator.Oracle
+open Percolator.Oracles.Audit.AdapterInit Percolator.Oracles.Audit.AdapterRecord Percolator.Oracles.Audit.AdapterCrank
 
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Oracle Percolator.OracleAdapter
-  Percolator.Oracles.Audit.AdapterRecordProgram
+def IsAdapter (c : Chain) (pid k : Pubkey) : Prop := IsRecord (c.acctOrEmpty k) pid Rec.Adapter.size Rec.Adapter.marker
+def adapterAt (c : Chain) (k : Pubkey) : Rec.Adapter := Rec.Adapter.readBytes (c.acctOrEmpty k).data
 
-/-- The entries of `Record`, by the second byte: the format of the feed and the side. What each does is in
-`AdapterRecordProgram.RecordProgram`. -/
-def recordEntries : List (UInt8 × (Ptr → SolanaM Unit)) :=
-  [(0, recordCustomBase), (1, recordPythBase), (2, recordChainlinkBase), (3, recordSwitchboardBase),
-   (4, recordCustomQuote), (5, recordPythQuote), (6, recordChainlinkQuote), (7, recordSwitchboardQuote)]
+/-- The instruction `d` is the entry of a history that led from `c` to `c'`. -/
+def Ran {op : UInt8} {n : Nat} (d : Attempt Percolator.Oracle.Adapter.dispatch op n) (dep : Deployment) (c : Chain)
+    (entry : TxEntry) (c' : Chain) : Prop :=
+  d.ok ∧ d.pid = dep.progId ∧ d.c = c ∧ d.committed = c' ∧ entry = .ours d.metas d.sg d.ix d.calls
 
-/-- **There are three instructions.** A successful run of the program is one of Init, Crank and
-Record, chosen by the first byte; a Record is one of `recordEntries`, chosen by the second. Anything
-else, empty data included, is refused. -/
-def OnlyThreeInstructions : Prop :=
-  ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
-    (calls : List CpiCall), AgaveTxBounds c ms sg ix →
-    RanCalling Percolator.Oracle.Adapter.dispatch c ms sg ix pid c' calls →
-    0 < ix.size ∧
-      ((byteArrayRead ix 0 = 0 ∧ RanCalling Percolator.Oracle.Adapter.init c ms sg ix pid c' calls) ∨
-        (byteArrayRead ix 0 = 1 ∧ RanCalling Percolator.Oracle.crankAdapter c ms sg ix pid c' calls) ∨
-        (byteArrayRead ix 0 = 2 ∧ 2 ≤ ix.size ∧
-          ∃ entry, (byteArrayRead ix 1, entry) ∈ recordEntries ∧ RanCalling entry c ms sg ix pid c' calls))
+/-- 1. Every call of the program that succeeds is one of these three. Everything else is refused. So the adapter calls
+    a program, and signs for it, only in Crank (`callsOnlyInCrank` in `Proofs/AdapterHistory.lean`), and every record
+    reads the feed that Init fixed (`everyRecordReadsTheFeed`). -/
+def EveryCallIsDescribed : Prop := ∀ (dep : Deployment) (c c' : Chain) (accounts : List TxAccMeta)
+  (signers : List Pubkey) (data : ByteArray) (calls : List CpiCall),
+  dep.entrypoint = Percolator.Oracle.Adapter.dispatch →
+  let entry : TxEntry := .ours accounts signers data calls
+  EntryStep dep c entry c' →
+  (∃ d : Init, Ran d dep c entry c') ∨ (∃ d : Crank, Ran d dep c entry c') ∨ ∃ d : Record, Ran d dep c entry c'
 
-/-- `r` is what an allowed record of this side reads from the feed of the adapter, in one of the four
-formats. `Allowed` says that the feed account and its owner are those fixed at Init. -/
-def FromFeed (quote : Bool) (x : Query.Inputs (Fin 2)) (now : Handler.ClockNow) (r : Reading) : Prop :=
-  Allowed quote FEED_CUSTOM (judged false (seeCustom 1)) x now r ∨
-  Allowed quote FEED_PYTH_V2 (fun lim => pythReading lim quote) x now r ∨
-  Allowed quote FEED_CHAINLINK (judged false (seeChainlink 1)) x now r ∨
-  Allowed quote FEED_SWITCHBOARD (judged false (seeSwitchboard 1)) x now r
+/-- What Init chose: the record without its two sides and without the average. -/
+def settings (a : Rec.Adapter) : Rec.Adapter :=
+  { withSide (withSide a false empty) true empty with average := 0, movedAt := 0 }
 
-/-- **Every Record reads the adapter's own feed and writes the adapter.** The second byte is below 8;
-from 4 on it records the quote side. The side gets what the feed holds, no other account changes and
-no program is called. So there is no other kind of record. -/
-def EveryRecordReadsTheFeed : Prop :=
-  ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
-    (calls : List CpiCall), AgaveTxBounds c ms sg ix →
-    RanCalling Percolator.Oracle.Adapter.dispatch c ms sg ix pid c' calls →
-    0 < ix.size → byteArrayRead ix 0 = 2 →
-    2 ≤ ix.size ∧ byteArrayRead ix 1 < 8 ∧ calls = [] ∧
-    ∃ x r, Saw x c ms sg ix pid ∧
-      FromFeed (decide (4 ≤ byteArrayRead ix 1)) x ⟨c.slot, c.unixTimestamp⟩ r ∧
-      Wrote c c' pid
-        [(x.key 0, (written (decide (4 ≤ byteArrayRead ix 1)) (x.acct 0).data r c.slot).words)]
+/-- 2. An adapter is never closed, and its settings never change: the market and its program, the feeds, their owners
+    and formats, all limits, and the bump of the address that signs. -/
+def SettingsStay : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (k : Pubkey),
+  dep.entrypoint = Percolator.Oracle.Adapter.dispatch → HistoryPath (EntryStep dep) c history c' →
+  IsAdapter c dep.progId k →
+  IsAdapter c' dep.progId k ∧ settings (adapterAt c' k) = settings (adapterAt c k)
 
-/-- **The adapter calls a program, and signs for it, only in Crank.** Which call that is, with which
-price, is `AdapterCrankProgram.Cranked`. -/
-def CallsOnlyInCrank : Prop :=
-  ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
-    (calls : List CpiCall), AgaveTxBounds c ms sg ix →
-    RanCalling Percolator.Oracle.Adapter.dispatch c ms sg ix pid c' calls → calls ≠ [] →
-    byteArrayRead ix 0 = 1 ∧ RanCalling Percolator.Oracle.crankAdapter c ms sg ix pid c' calls
+/-- `d` was a record of this side of the adapter `k`, and one of the entries of the `history` from `c` to `c'`. -/
+def RecordedIn (dep : Deployment) (c : Chain) (history : List TxEntry) (c' : Chain) (k : Pubkey) (quote : Bool)
+    (d : Record) : Prop :=
+  d.adapter.key = k ∧ d.quote = quote ∧ ∃ before entry after s, history = before ++ entry :: after ∧
+    HistoryPath (EntryStep dep) c before d.c ∧ EntryStep dep d.c entry s ∧ Ran d dep d.c entry s ∧
+    HistoryPath (EntryStep dep) s after c'
 
-/-- The account at `key` is an adapter of the program `pid`. -/
-def IsAdapter (pid key : Pubkey) (c : Chain) : Prop :=
-  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = Rec.Adapter.size.toNat ∧ a.lamports ≠ 0 ∧
-    byteArrayReadU32 a.data (0 : UInt64).toNat = MAGIC_ADAPTER
+/-- 3. Only records move the price. A side is what it was, or what some record of its feed left there. The average is
+    what it was, or what some record of the base feed left there. What a record leaves is in `AdapterRecord`. -/
+def OnlyRecordsMoveThePrice : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (k : Pubkey),
+  dep.entrypoint = Percolator.Oracle.Adapter.dispatch → HistoryPath (EntryStep dep) c history c' →
+  IsAdapter c dep.progId k →
+  let old := adapterAt c k
+  let new := adapterAt c' k
+  (∀ quote, side new quote = side old quote ∨
+    ∃ d, RecordedIn dep c history c' k quote d ∧ side new quote = side d.adapter.after quote) ∧
+  (new.average = old.average ∨ ∃ d, RecordedIn dep c history c' k false d ∧ new.average = d.adapter.after.average)
 
-/-- What Init chose: the adapter's record without the average and the two recorded sides. -/
-def settings (data : ByteArray) : Percolator.Oracle.Rec.Adapter :=
-  { Percolator.Oracle.Rec.Adapter.readBytes data with
-    average := 0, movedAt := 0,
-    baseSeen := 0, baseLive := 0, baseId := 0, basePrice := 0, baseConf := 0, baseTime := 0,
-    baseLookedAt := 0, quoteSeen := 0, quoteLive := 0, quoteId := 0, quotePrice := 0,
-    quoteConf := 0, quoteTime := 0, quoteLookedAt := 0 }
-
-/-- **An adapter stays, and its settings never change:** market (address, DEX and number) and its program,
-feeds, their owners and formats, limits, average weight and limit, funding, and the bump of its oracle authority. -/
-def SettingsFixed : Prop :=
-  ∀ (d : Deployment), d.entrypoint = Percolator.Oracle.Adapter.dispatch →
-  ∀ (c c' : Chain) (history : List TxEntry) (key : Pubkey),
-    HistoryPath (EntryStep d) c history c' → IsAdapter d.progId key c →
-    IsAdapter d.progId key c' ∧ settings (c'.acctOrEmpty key).data = settings (c.acctOrEmpty key).data
-
-/-- The entry `e`, run on `s`, was a record of this side of the adapter at `key`, reading its feed,
-and `s'` holds the side that the record makes from the one in `s`. -/
-def RecordsTheFeed (quote : Bool) (dep : Deployment) (key : Pubkey) (s : Chain) (e : TxEntry) (s' : Chain) :
-    Prop :=
-  ∃ ms sg ix calls x r, e = .ours ms sg ix calls ∧ Saw x s ms sg ix dep.progId ∧ x.key 0 = key ∧
-    FromFeed quote x ⟨s.slot, s.unixTimestamp⟩ r ∧
-    sideOf (s'.acctOrEmpty key).data (sideAt quote) =
-      record (sideOf (s.acctOrEmpty key).data (sideAt quote)) r s.slot
-
-/-- What `held` reads from the adapter is at the end what it was at the start, or what some entry of
-the history that satisfies `made` left there. -/
-def FromStartOr {α : Type} (held : ByteArray → α) (made : Chain → TxEntry → Chain → Prop)
-    (dep : Deployment) (key : Pubkey) (c : Chain) (history : List TxEntry) (c' : Chain) : Prop :=
-  held (c'.acctOrEmpty key).data = held (c.acctOrEmpty key).data ∨
-  ∃ before e after s s', history = before ++ e :: after ∧ HistoryPath (EntryStep dep) c before s ∧
-    EntryStep dep s e s' ∧ HistoryPath (EntryStep dep) s' after c' ∧ made s e s' ∧
-    held (c'.acctOrEmpty key).data = held (s'.acctOrEmpty key).data
-
-/-- **Only a record of the pinned feed moves a side.** Over any history, a side of an adapter is what it
-was, or what a record of that side that read the adapter's own feed left there. -/
-def SidesComeFromTheFeed : Prop :=
-  ∀ (d : Deployment), d.entrypoint = Percolator.Oracle.Adapter.dispatch →
-  ∀ (c c' : Chain) (history : List TxEntry) (key : Pubkey) (quote : Bool),
-    HistoryPath (EntryStep d) c history c' → IsAdapter d.progId key c →
-    FromStartOr (fun data => sideOf data (sideAt quote)) (RecordsTheFeed quote d key) d key c history c'
-
-/-- **So does the average:** only a record of the base feed changes it. -/
-def AverageComesFromTheFeed : Prop :=
-  ∀ (d : Deployment), d.entrypoint = Percolator.Oracle.Adapter.dispatch →
-  ∀ (c c' : Chain) (history : List TxEntry) (key : Pubkey),
-    HistoryPath (EntryStep d) c history c' → IsAdapter d.progId key c →
-    FromStartOr (fun data => wordAt data Rec.Adapter.averageOff) (RecordsTheFeed false d key) d key c history c'
-
-/-- What a side says was published: the number, price, confidence and time. -/
+/-- What a side says was published. -/
 def publication (s : Side) : UInt64 × UInt64 × UInt64 × UInt64 := (s.id, s.price, s.conf, s.time)
 
-/-- The entry `e`, run on `s`, was a record of this side of the adapter at `key` that read the usable
-publication `p` from its feed. -/
-def ReadTheFeed (quote : Bool) (dep : Deployment) (key : Pubkey) (p : UInt64 × UInt64 × UInt64 × UInt64)
-    (s : Chain) (e : TxEntry) : Prop :=
-  ∃ ms sg ix calls x r, e = .ours ms sg ix calls ∧ Saw x s ms sg ix dep.progId ∧ x.key 0 = key ∧
-    FromFeed quote x ⟨s.slot, s.unixTimestamp⟩ r ∧ r.usable = true ∧ p = (r.id, r.price, r.conf, r.time)
+/-- 4. A live price was recorded from the feed that Init fixed: if a side is live after a history, it was live with the
+    same publication before, or a record in this history read that publication from the feed. Init leaves both sides
+    empty (`AdapterInit`), so every live price was read from the feed. -/
+def LivePriceWasRecorded : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (k : Pubkey)
+  (quote : Bool), dep.entrypoint = Percolator.Oracle.Adapter.dispatch → HistoryPath (EntryStep dep) c history c' →
+  IsAdapter c dep.progId k →
+  let old := side (adapterAt c k) quote
+  let new := side (adapterAt c' k) quote
+  new.live = true →
+  (old.live = true ∧ publication new = publication old) ∨ ∃ d r, RecordedIn dep c history c' k quote d ∧
+    d.Reads r ∧ r.usable = true ∧ publication new = (r.id, r.price, r.conf, r.time)
 
-/-- **A live price was recorded from the pinned feed.** If a side is live after a history, its
-publication was live there before the history, or an entry of the history read it from the adapter's
-own feed. Init leaves both sides empty (`AdapterInit.Effect`), so every live price was read from the
-feed. -/
-def LivePriceWasRecorded : Prop :=
-  ∀ (d : Deployment), d.entrypoint = Percolator.Oracle.Adapter.dispatch →
-  ∀ (c c' : Chain) (history : List TxEntry) (key : Pubkey) (quote : Bool),
-    HistoryPath (EntryStep d) c history c' → IsAdapter d.progId key c →
-    let old := sideOf (c.acctOrEmpty key).data (sideAt quote)
-    let new := sideOf (c'.acctOrEmpty key).data (sideAt quote)
-    new.live = true →
-      (old.live = true ∧ publication new = publication old) ∨
-      ∃ before e after s s', history = before ++ e :: after ∧ HistoryPath (EntryStep d) c before s ∧
-        EntryStep d s e s' ∧ HistoryPath (EntryStep d) s' after c' ∧
-        ReadTheFeed quote d key (publication new) s e
-
+def Promises : Prop := EveryCallIsDescribed ∧ SettingsStay ∧ OnlyRecordsMoveThePrice ∧ LivePriceWasRecorded
 end Percolator.Oracles.Audit.AdapterHistory
