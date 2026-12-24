@@ -79,7 +79,9 @@ theorem runs {pot : Pot} (d : Call pot) (allowed : d.Allowed) (ready : d.TokensR
   have nonempty : 0 < ix.size := same ▸ d.opcode.1
   have byte : byteArrayRead ix 0 = pot.op := same ▸ d.opcode.2
   have routed := Percolator.Core.routes (op := pot.op) (run := pot.entry)
-    (by cases pot <;> simp [Percolator.Core.rows, Pot.entry, Pot.op])
+    (by
+      cases pot
+      all_goals simp [Percolator.Core.rows, Pot.entry, Pot.op])
   have count : (metasOf accounts).length = 7 := by
     rw [metasOf, List.length_map]
     exact seven'
