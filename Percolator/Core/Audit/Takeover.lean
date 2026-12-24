@@ -144,12 +144,14 @@ def PiecesCostNoMore : Prop := ∀ r s : Call, r.Happened → s.Happened →
 
 /-- 8. The taker gets the contracts that you lose, on your side, up to one contract of rounding on a side that was cut,
     and never more units than you lose. What you both held in other markets stays, to the last byte. Neither of you
-    gets an unpaid gain or a loss from the takeover. -/
+    gets an unpaid gain or a loss from the takeover. Afterwards both are settled at the market's current value: nobody
+    has a hidden gain or loss from it, which the next refresh would book. -/
 def OnlyThisPositionMoves : Prop := ∀ r : Call, r.Happened → let h := r.hit
   h.y'.side = h.x.side ∧ h.y'.rawBasis.toNat ≤ h.y.rawBasis.toNat + h.gone ∧
   contracts h.y' h.m' ≤ contracts h.y h.m + h.qty + 1 ∧ contracts h.y h.m + h.qty ≤ contracts h.y' h.m' + 1 ∧
   h.x'.posPnl = h.x.posPnl ∧ h.y'.posPnl = h.y.posPnl ∧
-  ∀ p ∈ [r.loser.key, r.taker.key], ∀ l, l.market ≠ r.hit.market → (l ∈ positions r.c p ↔ l ∈ positions r.after p)
+  (∀ p ∈ [r.loser.key, r.taker.key], ∀ l, l.market ≠ r.hit.market → (l ∈ positions r.c p ↔ l ∈ positions r.after p)) ∧
+  Settled r.after r.loser.key ∧ Settled r.after r.taker.key
 
 /-- 9. The market keeps its contracts, prices, rules and money. Only the units of your side can fall, by the rounding.
     Its count of open positions and its units change by exactly what your two positions change; otherwise it could never
@@ -190,5 +192,16 @@ def OnlyTheseAccounts : Prop := ∀ r : Call, r.Happened →
   OnlySums r.loser.before r.loser.after ∧ OnlySums r.taker.before r.taker.after ∧ Sane r.after r.pid r.dex.key ∧
   ∀ dex vault, vault ∉ [r.hit.market, r.loser.key, r.taker.key] →
     MoneyBooked r.pid dex vault [r.hit.market, r.loser.key, r.taker.key] r.c r.after
+
+def Promises : Prop := OnlyIf ∧ Works ∧ TakesWhatIsNeeded ∧ EveryPieceHelps ∧ NoTinyPieces ∧ TheFee ∧
+  PiecesCostNoMore ∧ OnlyThisPositionMoves ∧ MarketStays ∧ OthersKeepTheirs ∧ TakerCanCarryIt ∧ OnlyTheseAccounts
+
+/-- The sentences are about something: a piece, with a fee, that leaves a full lock; a whole position; and a takeover
+    that only the rule of three fifths allows. -/
+def PromisesNV : Prop :=
+  (∃ r : Call, r.Happened ∧ r.hit.x'.side ≠ SIDE_FLAT ∧ r.hit.x'.lockedMm = r.hit.x'.cachedMm ∧
+    cash r.taker.before < cash r.taker.after) ∧
+  (∃ r : Call, r.Happened ∧ r.hit.x'.side = SIDE_FLAT) ∧
+  ∃ r : Call, r.Happened ∧ r.loser.before.totalMm.toNat ≤ cash r.loser.before + r.hit.gains r.loser.key
 
 end Percolator.Core.Audit.TakeoverText

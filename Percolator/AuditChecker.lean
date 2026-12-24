@@ -56,7 +56,16 @@ private def auditedSdkImportMods : List Name :=
   [ `LeanSVM.Svm.Spec
   , `LeanSVM.Svm.Decl
   , `LeanSVM.Svm.DeclExt
-  , `LeanSVM.Svm.Chain ]
+  , `LeanSVM.Svm.Chain
+  , `LeanSVM.CPI
+  , `LeanSVM.Svm.AccountsMacro
+  , `LeanSVM.Verify.DispatchRows
+  , `LeanSVM.Verify.DslArith
+  , `LeanSVM.Verify.DslBranch
+  , `LeanSVM.Verify.DslGenericEntry
+  , `LeanSVM.Verify.DslMultiWrite
+  , `LeanSVM.Verify.DslPubkeyQuery
+  , `LeanSVM.Verify.HandlerForm ]
 
 /-- Exact whitelist of audited LeanSVM runtime/spec modules reachable from `Impl/` or `Audit/`
     (strictly excludes `LeanSVM.Verify.Hygiene`, `LeanSVM.Compiler.*`, and `Percolator.Verify.*`). -/
@@ -152,7 +161,10 @@ private def auditedSdkReachMods : List Name :=
   , `LeanSVM.Verify.TypedTrail
   , `LeanSVM.Verify.VerifiedHandler
   , `LeanSVM.Verify.VerifiedCpiHandler
-  , `LeanSVM.Verify.World ]
+  , `LeanSVM.Verify.World
+  , `LeanSVM.Svm.AccountsMacro
+  , `LeanSVM.Verify.DispatchRows
+  , `LeanSVM.Verify.HandlerForm ]
 
 /-- Read-only compiled program & layout modules importable by `Impl/` & `Audit/`. -/
 private def allowedProgImportMods : List Name :=
