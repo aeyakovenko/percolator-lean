@@ -1196,7 +1196,7 @@ theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
     exact this ▸ checked.few
   -- what is written, and what stays
   have alive (k : Pubkey) (is : MarketOf t.c t.pid t.dex.key k ∨ PortfolioOf t.c t.pid t.dex.key k) :
-      (t.c.acctOrEmpty k).lamports ≠ 0 := sane.2.2.2 k is
+      (t.c.acctOrEmpty k).lamports ≠ 0 := sane.2.2.2 k (.inr is)
   have outAlive : ∀ w ∈ out, (t.c.acctOrEmpty w.1).lamports ≠ 0 := by
     intro w mem
     rw [came.out] at mem
