@@ -1,4 +1,5 @@
 import Percolator.Core.Audit.Headline
+import Percolator.Core.Audit.Cranks
 /-! The old censorship theorems (AbstractCensorshipBounds, PromiseCoreOutageWindDown) from the new 4d alone.
 wfull's file, with the exact windows (`_tight`) added. -/
 set_option autoImplicit false
@@ -204,4 +205,41 @@ theorem tight (new : MarginCoversMoves) (z : Rec.Market) :
 #print axioms upTo200
 #print axioms one
 #print axioms tight
+/-! ### One accepted Op 4 is one step of the window -/
+section
+open Percolator.Core.Audit.Cranks
+
+/-- `compiled_handleUpdateOracle_effMaxMove_matches`. -/
+theorem update_within (works : Price.Works) (effect : Price.Effect) (d : Price) (ok : d.ok) :
+    d.mkt.before.lastOracleSlot.toNat < d.c.slot.toNat ∧ d.mkt.after.lastOracleSlot = d.c.slot ∧
+    (¬ d.empty → Within d.mkt.before.markPrice.toNat d.mkt.after.markPrice.toNat
+      (effMove d.mkt.before.maxMoveBps.toNat d.c.slot.toNat d.mkt.before.lastOracleSlot.toNat)) := by
+  obtain ⟨-, -, -, -, -, -, -, -, later, -, -, budget, -⟩ := (works d).mp ok
+  have late := UInt64.lt_iff_toNat_lt.mp later
+  rw [(effect d ok).1]
+  refine ⟨late, rfl, fun some => ?_⟩
+  rw [ite_eq_right some] at budget
+  have near := budget.2.1
+  have next : (d.dt = 1) ↔ d.c.slot.toNat = d.mkt.before.lastOracleSlot.toNat + 1 := by
+    unfold Price.dt
+    omega
+  have one : (1 < d.mkt.before.maxMoveBps) ↔ 1 < d.mkt.before.maxMoveBps.toNat := UInt64.lt_iff_toNat_lt
+  unfold Price.budget Price.diff at near
+  simp only [next, one] at near
+  unfold Within effMove D
+  rw [absd_eq]
+  exact near
+
+/-- `compiled_handleUpdateOracle_is_reach_step`. -/
+theorem update_is_step (works : Price.Works) (effect : Price.Effect) (d : Price) (ok : d.ok) (some : ¬ d.empty)
+    (E q : Nat) (inside : d.c.slot.toNat ≤ E)
+    (rest : Reach d.mkt.before.maxMoveBps.toNat E d.c.slot.toNat d.mkt.after.markPrice.toNat q) :
+    Reach d.mkt.before.maxMoveBps.toNat E d.mkt.before.lastOracleSlot.toNat d.mkt.before.markPrice.toNat q :=
+  let step := update_within works effect d ok
+  .step _ _ _ _ _ step.1 inside (step.2.2 some) rest
+
+end
+
 end DeriveCensorship
+#print axioms DeriveCensorship.update_within
+#print axioms DeriveCensorship.update_is_step

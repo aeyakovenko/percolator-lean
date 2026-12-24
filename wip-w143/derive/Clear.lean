@@ -51,7 +51,10 @@ theorem op13_clearDeadLeg (works : ItWorks) (closes : ClosesOnePosition) (r : Ca
     (settled : l.posPnl = 0 ∧ l.entryK = index r.m l.side)
     (dead : sideContracts l r.m = 0) (raw : l.rawBasis ≤ sideUnits l r.m) :
     r.ok ∧ r.h'.capital.toNat = r.h.capital.toNat + l.lockedMm.toNat ∧
-      (∀ x ∈ positions r.after r.pfl.key, x ∈ positions r.c r.pfl.key ∧ x.marketId ≠ l.marketId) ∧
+      (∀ x, x ∈ positions r.after r.pfl.key ↔ x ∈ positions r.c r.pfl.key ∧ x.marketId ≠ l.marketId) ∧
+      -- all money, the price, the rules and the status of the market stay
+      r.m' = { r.m with oiLong := r.m'.oiLong, oiShort := r.m'.oiShort, rawBasisLong := r.m'.rawBasisLong,
+                        rawBasisShort := r.m'.rawBasisShort, activeLegs := r.m'.activeLegs } ∧
       r.m'.activeLegs.toNat + 1 = r.m.activeLegs.toNat ∧ r.m'.oiLong = r.m.oiLong ∧ r.m'.oiShort = r.m.oiShort ∧
       (if l.side = SIDE_LONG then r.m'.rawBasisLong.toNat + l.rawBasis.toNat = r.m.rawBasisLong.toNat ∧
           r.m'.rawBasisShort = r.m.rawBasisShort
@@ -66,8 +69,9 @@ theorem op13_clearDeadLeg (works : ItWorks) (closes : ClosesOnePosition) (r : Ca
   -- the sentence names one position of this market; there is only one, mine
   obtain rfl : x = l := once r.c r.pid r.dex r.pfl.key x l sane portfolio xMine mine.1 (xMarket.trans mine.2.symm)
   obtain ⟨capital, -, places⟩ := free
-  refine ⟨capital, ?_, ?_⟩
-  · intro y hy
+  refine ⟨capital, ?_, others.1, ?_⟩
+  · intro y
+    refine ⟨fun hy => ?_, fun hy => (places y).mpr (.inl hy)⟩
     rcases (places y).mp hy with h | ⟨-, gain⟩
     · exact h
     · rw [settled.1] at gain

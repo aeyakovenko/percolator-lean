@@ -49,14 +49,14 @@ theorem resolve_keeps_keyed_buffer (m : Rec.Market) (keyed : m.bufferAuth ≠ Pu
   unfold Resolve.handOn
   split <;> simp [none]
 
-/-- Old insurance law, markets with an insurance key: without its signature, a call that does not resolve the market
+/-- Old insurance law, for every market: without the signature of its insurance key, if it has one, a call that does not resolve the market
 does not lower lying and lent insurance together. -/
 theorem insurance_stays (keeps : InsuranceFallsOnlyByItsKey) (dep : Deployment) (dex k : Pubkey) (c c' : Chain)
     (metas : List TxAccMeta) (sg : List Pubkey) (call : Call dep dex c metas sg c')
-    (market : MarketOf c dep.progId dex k) (keyed : (marketAt c k).insuranceAuth ≠ Pubkey.zero)
-    (unsigned : (marketAt c k).insuranceAuth ∉ sg) (open_ : (marketAt c' k).status ≠ STATUS_RESOLVED) :
+    (market : MarketOf c dep.progId dex k)
+    (unsigned : (marketAt c k).insuranceAuth ≠ Pubkey.zero → (marketAt c k).insuranceAuth ∉ sg) (open_ : (marketAt c' k).status ≠ STATUS_RESOLVED) :
     insurers (marketAt c k) ≤ insurers (marketAt c' k) :=
-  (keeps dep dex k c c' metas sg call market fun _ => unsigned).1 fun h => absurd h open_
+  (keeps dep dex k c c' metas sg call market unsigned).1 open_
 
 /-- The same for the two operations that end a market: a buffer that has a key stays to the last unit, from their own
 pages. -/

@@ -59,3 +59,10 @@ theorem old_genesis (starts : StartsBacked) (vault : ExactlyAnEmptyVault) (locke
 #print axioms old_genesis
 #print axioms old_success
 #print axioms old_rejects
+
+/-- `collateral_mint_freeze_guard`: without `allowFreeze` the program takes only a mint that nobody can freeze. -/
+theorem freeze_guard (works : Works) (d : Call) (ok : d.ok) (no : d.allowFreeze = 0) :
+    byteArrayReadU32 d.mint.old.data 46 = 0 := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, freeze, -⟩ := (works d).1 ok
+  exact (freeze no).2.2.2
+#print axioms freeze_guard

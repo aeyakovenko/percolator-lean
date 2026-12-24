@@ -125,6 +125,15 @@ theorem solvent (stays : StaysSane) {dep : Deployment} {c : Chain} {dex : Pubkey
       owedByAll c dep.progId dex ks ≤ tokens c (dexAt c dex).vaultPda :=
   (stays dep c dex reached is).2 own
 
+/-- `compiled_trace_vault_no_delegate`: after any history the vault owns itself and nobody has an allowance. -/
+theorem vault_no_delegate (stays : StaysSane) {dep : Deployment} {c : Chain} {dex : Pubkey}
+    (reached : Reached Percolator.Core.program dep c) (is : DexOf c dep.progId dex)
+    (own : OnlyItSigns dep (dexAt c dex).vaultPda) :
+    (c.acctOrEmpty (dexAt c dex).vaultPda).splOwner = (dexAt c dex).vaultPda ∧
+    (c.acctOrEmpty (dexAt c dex).vaultPda).splDelegateOpt = 0 :=
+  let usable := (solvent stays reached is own).1
+  ⟨usable.2.2.1, usable.2.2.2.1⟩
+
 /-- Portfolio sums are exact, and a flat or empty place holds no margin (`core_compiled_trace_pfl_margin_exact`). -/
 theorem margin_exact (stays : StaysSane) {dep : Deployment} {c : Chain} {dex p : Pubkey}
     (reached : Reached Percolator.Core.program dep c) (is : DexOf c dep.progId dex)
@@ -359,7 +368,8 @@ theorem market_frozen {a b : Rec.Market} (kept : OnlyMarketCounters a b) :
 
 /-! ### Insurance and buffer in one step (`MktInsStepLaw`, `MktBufStepLaw`) -/
 
-/-- The insurance half without the insurance key's signature, in a market that has such a key, clause by clause:
+/-- The insurance half without the insurance key's signature, clause by clause. A market without a key is included,
+except in the last clause (an insurance that is nobody's goes to the rewards after the last claim):
 resolved means nothing lent; before that lying and lent insurance do not fall, and either nothing new is lent and what
 lies there does not fall, or the lent part is within the limit; with the resolving the lying insurance does not fall.
 Two differences to the old law. (1) NOT here: "a resolved market stays resolved": `Never` 2d says only that the status
@@ -369,26 +379,26 @@ theorem insurance_law (sane : StaysSane) (falls : InsuranceFallsOnlyByItsKey) (l
     {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray} {calls : List CpiCall}
     (next : Next dep dex c (.ours metas sg data calls) c')
     (was : MarketOf c dep.progId dex k) (is : MarketOf c' dep.progId dex k)
-    (keyed : (marketAt c k).insuranceAuth ≠ Pubkey.zero) (unsigned : (marketAt c k).insuranceAuth ∉ sg) :
+    (unsigned : (marketAt c k).insuranceAuth ≠ Pubkey.zero → (marketAt c k).insuranceAuth ∉ sg) :
     let m := marketAt c k; let m' := marketAt c' k
     (m'.status = STATUS_RESOLVED → m'.insFronted = 0) ∧
     (m'.status ≠ STATUS_RESOLVED → m.insurance.toNat + m.insFronted.toNat ≤ m'.insurance.toNat + m'.insFronted.toNat ∧
       ((m.insurance.toNat ≤ m'.insurance.toNat ∧ m'.insFronted.toNat ≤ m.insFronted.toNat) ∨
         m'.insFronted.toNat * BPS_DEN.toNat ≤ (m'.insurance.toNat + m'.insFronted.toNat) * m.maxFrontBps.toNat)) ∧
-    (m'.status = STATUS_RESOLVED → m.insurance.toNat ≤ m'.insurance.toNat) := by
+    (m'.status = STATUS_RESOLVED → m.insuranceAuth ≠ Pubkey.zero → m.insurance.toNat ≤ m'.insurance.toNat) := by
   obtain ⟨reached, isDex, step⟩ := next
   have reached' := reached_next reached ⟨_, .entry step (.nil _)⟩
   have isDex' := (stays dep dex c c' _ ⟨reached, isDex, step⟩).1
   have books := market_books sane reached isDex was
   have books' := market_books sane reached' isDex' is
   have money := falls dep dex k c c' metas sg
-    ⟨reached.1, (sane dep c dex reached isDex).1, data, calls, step⟩ was fun _ => unsigned
+    ⟨reached.1, (sane dep c dex reached isDex).1, data, calls, step⟩ was unsigned
   have cap : (marketNow c' k).maxFrontBps = (marketNow c k).maxFrontBps := by
     rcases rules dep dex k c c' _ ⟨reached, isDex, step⟩ was with ⟨-, kept, -⟩ | ⟨-, gone⟩
     · exact congrArg (·.2.2.2.2.2.2.2.2.2) (market_frozen kept).2
     · exact absurd (gone.symm.trans is.2.1) (by decide)
-  refine ⟨books'.2.2.2.2, fun open_ => ?_, fun resolved => ?_⟩
-  · have sum := money.1 fun h => absurd h open_
+  refine ⟨books'.2.2.2.2, fun open_ => ?_, fun resolved => money.2 resolved⟩
+  · have sum := money.1 open_
     unfold insurers at sum
     refine ⟨sum, ?_⟩
     by_cases more : (marketNow c k).insFronted.toNat < (marketNow c' k).insFronted.toNat
@@ -401,7 +411,6 @@ theorem insurance_law (sane : StaysSane) (falls : InsuranceFallsOnlyByItsKey) (l
     · refine .inl ?_
       change ¬ (marketAt c k).insFronted.toNat < (marketAt c' k).insFronted.toNat at more
       omega
-  · exact money.2 resolved keyed
 
 /-- A resolved market stays resolved (`Never` 2d: a status only rises, and never past resolved). -/
 theorem resolved_stays (rules : AMarketStaysUntilItHasEnded) {dep : Deployment} {dex k : Pubkey} {c c' : Chain}
@@ -457,6 +466,9 @@ def OldFromNewHistories.dex_keys_frozen_proved :=
 def OldFromNewHistories.solvent_proved :=
   @OldFromNewHistories.solvent Percolator.Core.Proofs.Never.staysSane
 #print axioms OldFromNewHistories.solvent_proved
+def OldFromNewHistories.vault_no_delegate_proved :=
+  @OldFromNewHistories.vault_no_delegate Percolator.Core.Proofs.Never.staysSane
+#print axioms OldFromNewHistories.vault_no_delegate_proved
 def OldFromNewHistories.margin_exact_proved :=
   @OldFromNewHistories.margin_exact Percolator.Core.Proofs.Never.staysSane
 #print axioms OldFromNewHistories.margin_exact_proved
