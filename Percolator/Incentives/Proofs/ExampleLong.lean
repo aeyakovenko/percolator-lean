@@ -1285,7 +1285,10 @@ theorem twoPeople :
     (∃ d₁ d₂ : Claim, Later dep d₁ d₂ ∧ d₁.ok ∧ d₂.ok ∧ d₁.pool.key = d₂.pool.key ∧ d₁.chk.key ≠ d₂.chk.key) ∧
     (∃ d₁ d₂ : Claim, Refused d₁ d₂ ∧ d₁.cfg.key = d₂.cfg.key ∧ d₁.chk.key = d₂.chk.key ∧
       d₁.chk.before.lastEpoch = d₂.chk.before.lastEpoch) ∧
-    (∃ (d₁ : Claim) (d₂ : Submit), Refused d₁ d₂ ∧ d₁.pool.key = d₂.pool.key) := by
+    (∃ (d₁ : Claim) (d₂ : Submit), Refused d₁ d₂ ∧ d₁.pool.key = d₂.pool.key) ∧
+    -- what `ClaimsWithinPool` and `ClaimsWithinSchedule` assume, with two claims
+    (∃ d₁ d₂ : Claim, InRow dep (chain systemProgId) [d₁, d₂] d₂.committed ∧
+      ∀ d ∈ [d₁, d₂], d.ok ∧ d.cfg.key = cfgKey ∧ d.pool.key = poolKey ∧ d.pool.before.epoch = 0) := by
   obtain ⟨c1, _, _, _, _, e1, s1, w1, built, free⟩ := afterInit
   obtain ⟨c2, _, _, _, _, e2, s2, w2, cf2, t2, chk0, pool0, -⟩ :=
     afterAdd c1 s1 w1 built (free _ (by decide))
@@ -1547,7 +1550,7 @@ theorem twoPeople :
   -- the second claim
   have chkTwo' : ChkAt (k.committed.acctOrEmpty chk2) two 700 80 := by rw [chk2After]; exact chkT
   have dest2' : k.committed.acctOrEmpty dest2 = dest2Acct := (kout dest2 (by decide)).trans dest2At
-  obtain ⟨m, mc, mp, mok, -, mpool, mchk, -⟩ :=
+  obtain ⟨m, mc, mp, mok, mcfg, mpool, mchk, -, -, -, mbefore, -⟩ :=
     claimAt (c := k.committed) (minted := 500) (p := two) (.inr rfl) twoTokens slot1 cfg1 poolRec
       (by rw [poolIs, poolFields]; exact run3.pool.cfg) (by rw [poolIs, poolFields]; exact run3.pool.target)
       (by rw [poolIs, poolFields]; exact run3.pool.epoch) (by rw [poolIs, poolFields]; exact run3.pool.cap)
@@ -1581,7 +1584,22 @@ theorem twoPeople :
     ⟨k, m, ⟨reachK, ⟨kp, stepK⟩, ⟨mp, stepped m mp mok⟩, [], mc ▸ .nil _⟩, kok, mok,
       kpool.trans mpool.symm, by rw [kchk, mchk]; decide⟩,
     ⟨k, k3, ⟨reachK, ⟨kp, stepK⟩, ⟨[], .nil _⟩, k3no⟩, kcfg.trans rfl, kchk.trans rfl, lastSame⟩,
-    ⟨k, s4, ⟨reachK, ⟨kp, stepK⟩, ⟨[], .nil _⟩, s4no⟩, kpool.trans rfl⟩⟩
+    ⟨k, s4, ⟨reachK, ⟨kp, stepK⟩, ⟨[], .nil _⟩, s4no⟩, kpool.trans rfl⟩, ?_⟩
+  obtain ⟨es, path⟩ : ∃ es, HistoryPath (EntryStep dep) (chain systemProgId) es k.c := by
+    rw [bc] at stepB
+    rw [tc] at stepT
+    rw [kc]
+    exact toSubmit (.entry stepA (ExampleProof.later _ 80 (by rw [a5]; decide) (.entry stepB (.entry stepO (.entry stepT
+      (ExampleProof.later _ 200 (by rw [run3.slot]; decide) (.nil _)))))))
+  have kepoch : k.pool.before.epoch = 0 := by rw [kpoolBefore]; exact run3.pool.epoch
+  have mepoch : m.pool.before.epoch = 0 := by
+    rw [mbefore, poolIs, poolFields]; exact run3.pool.epoch
+  have next : HistoryPath (EntryStep dep) k.committed [] m.c := mc ▸ .nil _
+  refine ⟨k, m, ⟨⟨es, path⟩, ⟨kp, stepK⟩, ⟨[], next⟩, ⟨mp, stepped m mp mok⟩, [], .nil _⟩, fun d member => ?_⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl
+  · exact ⟨kok, kcfg, kpool, kepoch⟩
+  · exact ⟨mok, mcfg, mpool, mepoch⟩
 
 end Percolator.Incentives.ExampleLong
 
