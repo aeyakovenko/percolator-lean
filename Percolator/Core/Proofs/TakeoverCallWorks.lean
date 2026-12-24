@@ -191,6 +191,18 @@ theorem works (r : Call) (vault : Pubkey) (sane : Sane r.c r.pid r.dex.key)
   refine CheckedCall.call_ok Impl.TakeoverProgram.works r (r.at_start Percolator.Core.routes_takeover) ?_ r.opcode.1 before after
   exact (List.Nodup.sublist ((List.take_sublist 4 r.metas).map _) distinct)
 
+/-- Sentence 2 as the page has it: both extra premises of `works` follow from `Sane`. -/
+theorem worksSentence : TakeoverText.Works := by
+  intro r vault sane covers distinct allowed ready legs
+  have dex : DexOf r.c r.pid r.dex.key := allowed.1.2.2.2.2.2.2.1
+  refine works r vault sane covers distinct allowed ready legs (sane.2.2.2 _ (.inl ⟨rfl, dex⟩)) fun m mem => ?_
+  have market : MarketOf r.c r.pid r.dex.key m.key :=
+    allowed.1.2.2.2.2.2.2.2.2.2.1 m.key (List.mem_map_of_mem mem)
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, numbered, -⟩ := sane.2.2.1 _ market
+  obtain ⟨t, -, rfl⟩ := List.mem_map.mp mem
+  unfold marketAt at numbered
+  exact numbered
+
 end Percolator.Core.Proofs.TakeoverCalls
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.TakeoverCalls."
