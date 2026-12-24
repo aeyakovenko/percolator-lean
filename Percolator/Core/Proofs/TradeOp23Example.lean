@@ -6,8 +6,8 @@ import Percolator.Core.Proofs.SaneStep
 /-!
 # Op 23: the sentences are about something
 
-The one call of `TradeOp23Chain` succeeds, on a chain where what is always true holds, and shows each sentence of
-`PromisesNV`.
+The one call of `TradeOp23Chain` succeeds, on a chain where what is always true holds. `TradeOp23Answered` puts
+`PromisesNV` together.
 -/
 set_option autoImplicit false
 
@@ -249,19 +249,20 @@ theorem short : cash trade.after (key 50) < TradeText.initialMargins trade.after
 /-- The two fills. -/
 def fills : List Fill := fillsAt (key 50) (key 51) trade.orders ⟨⟨quotes⟩⟩
 
-theorem fills_are : trade.fills = fills := by
+theorem ctx_after : trade.ctx.new.data = ⟨⟨quotes⟩⟩ := by
   obtain ⟨o, b, before, number, last, keys, -⟩ := checked
   have kept : o.lookup (key 41) = none := by
     refine List.lookup_eq_none_iff.mpr fun p mem => bne_iff_ne.mpr fun is => ?_
     have listed : p.1 ∈ o.map Prod.fst := List.mem_map_of_mem (f := Prod.fst) mem
     rw [keys, ← is] at listed
     exact absurd listed (by decide)
-  have holds : trade.ctx.new.data = ⟨⟨quotes⟩⟩ := by
-    change (trade.after.acctOrEmpty (key 41)).data = _
-    rw [after_data before number last keys, kept]
-    exact ctx_answered
+  change (trade.after.acctOrEmpty (key 41)).data = _
+  rw [after_data before number last keys, kept]
+  exact ctx_answered
+
+theorem fills_are : trade.fills = fills := by
   unfold Call.fills
-  rw [holds]
+  rw [ctx_after]
   rfl
 
 theorem closes : (∃ f ∈ fills, 0 < f.bothClose chain) ∧ ∃ f ∈ fills, 0 < f.bothOpen chain := by
@@ -271,10 +272,6 @@ theorem onlyReduces : ∃ o ∈ trade.orders, o.flag1 := by decide +kernel
 
 theorem opens : ∃ f ∈ fills, 0 < f.adds chain (key 50) := by
   kernel_facts [Fill.adds, Fill.bothClose, Fill.bothOpen, Fill.handedOver, position, legsIn]
-
-theorem promisesNV : PromisesNV :=
-  ⟨⟨trade, happened, fills_are.symm ▸ closes⟩, ⟨trade, happened, onlyReduces⟩,
-    trade, happened, fills_are.symm ▸ opens, short⟩
 
 end Percolator.Core.Audit.TradeOp23.Example
 
