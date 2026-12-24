@@ -1,16 +1,26 @@
 #!/usr/bin/env bash
-# Gate before a push: rebase, then build what you changed and every file that imports it directly.
+# Gate before a push: rebase, then build what you changed and every file that imports it directly. If a definition or
+# the statement of a theorem changed, and not only comments, proofs or examples, also every file that imports it
+# indirectly.
 #   scripts/gate.sh          rebase on origin/main and build; if main moved, one small second pass; it never pushes
-#   scripts/gate.sh --many   also when more than 40 modules are to be built
+#   scripts/gate.sh --many   also when more than 40 modules are changed or import a change directly
+#   scripts/gate.sh --same-bytes   you compiled the programs that the gate names with --certify: their hashes are right
 #   scripts/gate.sh --list [base]   only print the list for the changes since base (default: origin/main)
-# The list is made from the files on disk after the rebase. Users two imports away are not in it.
+# The list is made from the files on disk after the rebase.
 # The second pass builds only the modules that use both the branch and what main got meanwhile. There is never a third:
 # the last line names the commits of main that were not built with the branch, and the full build checks them.
 set -euo pipefail
-help=$(sed -n 2,9p "$0")
+help=$(sed -n 2,11p "$0")
 cd "$(git rev-parse --show-toplevel)"
-many=0 list=0 base=origin/main
-case "${1:-}" in --many) many=1 ;; --list) list=1 base=${2:-origin/main} ;; "") ;; *) echo "$help"; exit 2 ;; esac
+many=0 list=0 same=0 base=origin/main far=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --many) many=1 ;; --same-bytes) same=1 ;;
+    --list) list=1 base=${2:-origin/main}; break ;;
+    *) echo "$help"; exit 2 ;;
+  esac
+  shift
+done
 is_root() { [[ $1 =~ ^(Main|Tests|Examples|LeanSVM|LeanSVM\.Verify|Percolator|(.*\.)?(PromiseMasterIndex|Check))$ ]]; }
 modules() { grep '\.lean$' | grep -v '^scripts/' | sed 's/\.lean$//; s|/|.|g' || true; }
 
@@ -32,13 +42,17 @@ collect() {
     for r in "$m" $imports; do if is_root "$r"; then hit=2; fi; done
     if [ $hit = 2 ]; then left+=("$m"); else build+=("$m"); fi
   done
+  far=()
+  [ ! -f scripts/gate_scope.py ] || for m in $(python3 -B scripts/gate_scope.py importers "$base"); do
+    [[ " ${build[*]} " = *" $m "* ]] || far+=("$m")
+  done
 }
 
 # Second pass. $1: modules the branch changed, $2: modules main changed meanwhile (both with the deleted ones).
 # A module is built if it is, or imports, one of each.
 collect_both() {
   local m imports r a b root
-  build=() left=()
+  build=() left=() far=()
   for m in $(git ls-files -co --exclude-standard | sort -u | modules); do
     f=${m//.//}.lean; [ -f "$f" ] || continue
     imports=$(sed -nE 's/^(public )?(meta )?import (all )?([A-Za-z0-9_.]+).*/\4/p' "$f")
@@ -94,6 +108,10 @@ checks() {
       echo "$f: the size of the program changed, its hash did not"; exit 1
     fi
   done
+  if [ $same = 0 ] && [ -f scripts/gate_scope.py ]; then
+    python3 -B scripts/gate_scope.py programs origin/main ||
+      { echo "if a program has the same bytes with --certify: scripts/gate.sh --same-bytes"; exit 1; }
+  fi
   ! git log --format='%h %s' origin/main..HEAD | grep -iE '^[0-9a-f]+ wip\b' ||
     { echo "main takes no wip commits: reword the titles above"; exit 1; }
 }
@@ -101,7 +119,8 @@ checks() {
 report() {
   local deleted
   [ ${#build[@]} = 0 ] || printf '%s\n' "${build[@]}"
-  echo "${#build[@]} modules to build; left to the full build: ${left[*]:-none}"
+  echo "${#build[@]} modules to build, and ${#far[@]} that import a changed definition indirectly;" \
+    "left to the full build: ${left[*]:-none}"
   deleted=$(git diff --name-status --no-renames --diff-filter=D "$base" -- | cut -f2)
   [ -z "$deleted" ] || printf '%s\n' "NOTE your push deletes these files. Did you mean to?" "$deleted"
   if git diff --name-only "$base" -- | grep -qE '^LeanSVM/(Compiler/|Svm/Checker)|^lakefile|^lake-manifest'; then
@@ -112,7 +131,7 @@ report() {
 
 run_build() {
   if [ ${#build[@]} -gt 40 ] && [ $many = 0 ]; then echo "more than 40 modules: go on with --many"; exit 3; fi
-  [ ${#build[@]} = 0 ] || nice -n 10 lake build --wfail "${build[@]}"
+  [ $((${#build[@]} + ${#far[@]})) = 0 ] || nice -n 10 lake build --wfail "${build[@]}" "${far[@]}"
   audit
   if [[ " ${build[*]} " = *" Percolator.Verify.TypedCertifiedIndex "* ]] && [ -f scripts/DispatchStatements.lean ]; then
     nice -n 10 lake env lean -DwarningAsError=true scripts/DispatchStatements.lean >/dev/null ||
