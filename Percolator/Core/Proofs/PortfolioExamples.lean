@@ -179,7 +179,7 @@ def claim (id : UInt64) : Spec :=
 def eight : World := ⟨10, [lost 1 0, lost 2 0, lost 3 0, lost 4 0, lost 5 0, lost 6 0, lost 7 0, lost 8 0]⟩
 def isPaid : World := ⟨0, [won 1 7 10]⟩
 def waits : World := ⟨0, [won 1 7 0]⟩
-def inPart : World := ⟨0, [won 1 7 5]⟩
+def inPart : World := ⟨0, [{ won 1 7 3 with lock := 0 }]⟩
 def nets : World := ⟨2, [lost 1 9, won 2 7 10]⟩
 def oldPrice : World := ⟨5, [lost 1 3, { lost 2 0 with last := 50 }]⟩
 def nextToClaim : World := ⟨5, [claim 1, lost 2 3]⟩
@@ -255,7 +255,7 @@ local macro "closed " h:term : term => `(close_happens $h (by decide +kernel) (b
 theorem examples : Examples := by
   refine ⟨⟨_, refreshed eight_, rfl, ?_⟩, ⟨_, refreshed isPaid_, rfl, _, in_mine isPaid_ (s := won 1 7 10) here, ?_⟩,
     ⟨_, refreshed waits_, rfl, _, in_mine waits_ (s := won 1 7 0) here, ?_⟩,
-    ⟨_, refreshed inPart_, rfl, _, in_mine inPart_ (s := won 1 7 5) here, ?_⟩,
+    ⟨_, refreshed inPart_, rfl, _, in_mine inPart_ (s := { won 1 7 3 with lock := 0 }) here, ?_⟩,
     ⟨_, refreshed nets_, rfl, _, in_mine nets_ (s := lost 1 9) here, _, in_mine nets_ (s := won 2 7 10) here, ?_⟩,
     ⟨_, refreshed oldPrice_, rfl, ⟨_, in_mine oldPrice_ (s := lost 1 3) here, ?_⟩,
       ⟨_, in_mine oldPrice_ (s := { lost 2 0 with last := 50 }) here, ?_⟩⟩,
@@ -274,7 +274,11 @@ theorem examples : Examples := by
     decide +kernel
   · rw [paid_eq waits_ here, gain_eq waits_ here]
     decide +kernel
-  · rw [paid_eq inPart_ here, gain_eq inPart_ here]
+  · have only : inPart.specs = [{ won 1 7 3 with lock := 0 }] := rfl
+    unfold Call.spare Call.sum
+    rw [paid_eq inPart_ here, gain_eq inPart_ here, free_eq inPart_, mine_eq inPart_, only]
+    simp only [List.map_cons, List.map_nil, Call.lacks]
+    rw [debt_eq inPart_ here, m_eq inPart_ here, kept_eq inPart_ here]
     decide +kernel
   · rw [debt_eq nets_ here, paid_eq nets_ here, h_eq nets_]
     decide +kernel

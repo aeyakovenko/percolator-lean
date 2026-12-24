@@ -58,8 +58,8 @@ when every market is over, with everything at once (`Exit.EverybodyLeavesTheDex`
 
 WHAT IS LEFT, and is not a bug:
 * A market that cannot pay everybody pays in the order of the refreshes, and anybody may refresh any winner. Who is
-  refreshed early and is owed more than what is missing is paid a part at once. A winner who is owed less than what
-  is missing is paid nothing for now. A winner whose gain is not booked yet is not counted at all: who is refreshed
+  refreshed early is paid a part at once if they are owed more than what is missing; who is owed less is paid
+  nothing for now. A winner whose gain is not booked yet is not counted at all: who is refreshed
   first can take the whole pool. All of them can get less for it if the market is resolved without having collected
   enough for everybody. If it collects enough, everybody is paid in full.
 * Cross margin covers FREE money only. A loss larger than my free money, that position's own lock and its own unpaid

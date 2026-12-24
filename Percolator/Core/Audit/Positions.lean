@@ -33,22 +33,23 @@ def funds (m : Rec.Market) : Nat := m.realizedPool.toNat + min m.insurance.toNat
   (min (m.insurance.toNat + m.insFronted.toNat) most * m.maxFrontBps.toNat / BPS_DEN.toNat - m.insFronted.toNat)
 /-- The market can pay all gains that it owes now. -/
 def CanPay (m : Rec.Market) : Prop := m.status = STATUS_ACTIVE ∧ m.totalPosPnl.toNat ≤ funds m
-/-- What a refresh pays of a booked `gain`, when the market owes `owed` in all. All of it, if the market can pay
-    everything it owes. Otherwise what its pool holds beyond what it owes everybody else; no insurance is lent for a
-    part. A market that is not active pays nothing. -/
+/-- What a refresh pays of a booked `gain`, when the market owes `owed` in all (`owed` includes this gain). All of
+    it, if the market can pay everything it owes. Otherwise what its pool holds beyond what it owes everybody else; no
+    insurance is lent for a part. A market that is not active pays nothing. -/
 def payable (m : Rec.Market) (owed gain : Nat) : Nat :=
   if m.status ≠ STATUS_ACTIVE then 0
   else if owed ≤ funds m then gain
   else m.realizedPool.toNat - (owed - gain)
 
 /-- **Up to date: a refresh now would change nothing** (sentence 1a). As a comparison: every position is settled; a gain
-    is still unpaid only if its market can pay nothing of it now (`payable`); every lock is full, or no free money is left. This is the only
-    definition, for every handler that needs it.
+    is still unpaid only if its market can pay nothing of it now (`payable`); every lock is full, or no free money
+    is left. This is the only definition, for every handler that needs it.
     So a deposit makes a portfolio with a short lock not up to date, until the next refresh fills the lock.
     And so does somebody else's loss, if it lets the market pay my gain.
     WARNING: it says nothing about the AGE of the price. Each handler that needs a young price asks for it itself. -/
 def UpToDate (c : Chain) (p : Pubkey) : Prop := Settled c p ∧
-  (∀ l ∈ positions c p, payable (marketAt c l.market) (marketAt c l.market).totalPosPnl.toNat l.posPnl.toNat = 0 ∧ l.lockedMm ≤ l.cachedMm) ∧
+  (∀ l ∈ positions c p, payable (marketAt c l.market) (marketAt c l.market).totalPosPnl.toNat l.posPnl.toNat = 0 ∧
+    l.lockedMm ≤ l.cachedMm) ∧
   ((portfolioAt c p).capital = 0 ∨ ∀ l ∈ positions c p, l.lockedMm = l.cachedMm)
 /-- `m'` is `m`, except for the money that settling moves. -/
 def OnlyMoneyMoved (m m' : Rec.Market) : Prop :=

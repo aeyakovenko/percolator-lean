@@ -264,8 +264,10 @@ def Examples : Prop :=
   -- eight positions; a gain that is paid; a gain that must wait
   refresh (fun r => r.mine.length = 8) ∧ refresh (fun r => ∃ l ∈ r.mine, 0 < r.paid l) ∧
   refresh (fun r => ∃ l ∈ r.mine, r.paid l < r.gain l) ∧
-  -- a gain paid in part, by a market that cannot pay all it owes
-  refresh (fun r => ∃ l ∈ r.mine, 0 < r.paid l ∧ r.paid l < r.gain l) ∧
+  -- a gain paid in part, by a market that cannot pay all it owes: the money does not cover the margins that the
+  -- locks lack, with the unpaid rest of the gain it does
+  refresh (fun r => ∃ l ∈ r.mine, 0 < r.paid l ∧ r.paid l < r.gain l ∧
+    r.spare < sum r.lacks r.mine ∧ sum r.lacks r.mine ≤ r.spare + (r.gain l - r.paid l)) ∧
   -- a gain in a newer market pays the loss in an older one, which my free money alone could not
   refresh (fun r => ∃ a ∈ r.mine, ∃ b ∈ r.mine, a.marketId < b.marketId ∧ r.h.capital.toNat < r.debt a ∧
     0 < r.paid b) ∧
