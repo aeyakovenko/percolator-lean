@@ -94,23 +94,11 @@ market gets its credit after the fill. -/
   else return (counts, credT, credM)
 
 /-- Nothing is asked and no one is called. -/
-def asks : Asks 5 1 0 Read MarketAsk Position Order Unit Unit St Unit where
-  start _ slot := ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, slot, 0, 0⟩
-  look s a o m p q := do
-    let (counts, credT, credM) ← lookCalc a.capT a.capM o.qty s.slot s.counts s.credT s.credM m p q
-    return { s with counts, credT, credM }
-  offer _ _ _ _ _ _ := Scalar.pure ()
-  offerWords _ := .nil
-  headSize := 0
-  offerSize := 0
-  head _ _ _ := .nil
-  program := 0
-  accounts := []
-  answerSpecs := []
-  answer _ := Pure.pure ()
-  answers := 0
-  answerFirst := 0
-  record := Pure.pure ()
+def asks : Asks 5 1 0 Read MarketAsk Position Order Unit Unit St Unit :=
+  .nobody (fun _ slot => ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, slot, 0, 0⟩)
+    fun s a o m p q => do
+      let (counts, credT, credM) ← lookCalc a.capT a.capM o.qty s.slot s.counts s.credT s.credM m p q
+      return { s with counts, credT, credM }
 
 /-! ### The second pass: one traded market -/
 
