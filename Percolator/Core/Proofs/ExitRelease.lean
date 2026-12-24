@@ -609,8 +609,9 @@ theorem release (keeps : KeepsCounts) {pid dex vault mkt : Pubkey} : ∀ (todo :
 
 /-- **Nobody's money gets stuck**, once the refresh and mode 0 are shown to keep the counts exact. -/
 theorem nobodyStuck_of (keeps : KeepsCounts) : NobodyStuck := by
-  intro c pid dex mkt vault holders sane exact_ backed _ token few there lives numbers sizes is state once each covered
-    others
+  intro c pid dex mkt vault holders sane exact_ backed _ token few there sizes is state once each covered others
+  have lives := sane.2.2.2 dex (.inl ⟨rfl, there⟩)
+  have numbers : Numbers c pid dex := fun _ is => numbered sane is
   have ready : Ready c pid dex vault := ⟨sane, exact_, backed, token, few, sizes⟩
   have canC : ∀ p ∈ holders, (marketAt c mkt).status = STATUS_WINDDOWN → Settles c p :=
     fun p member winding l inside => by
@@ -747,10 +748,8 @@ theorem nobodyStuckEver (ops : Proofs.Never.OpsStep)
   intro dep c dex mkt holders reached there vault only few sizes is state once each covered others
   obtain ⟨sane, usable⟩ := Proofs.HistoryMoneyAll.staysSane ops dep c dex reached there
   obtain ⟨ready, backed⟩ := usable only
-  have numbered := (Proofs.Never.reached_sane ops reached).1
   exact nobodyStuck c dep.progId dex mkt vault holders sane (Proofs.Exact.reached_exact_of ops reached dex) backed rfl
-    ready.1.2.1 few there (numbered.dexes dex there).1 (fun k x => (numbered.markets dex k x).2.2) sizes is state once
-    each covered fun p held l inside elsewhere => by
+    ready.1.2.1 few there sizes is state once each covered fun p held l inside elsewhere => by
       have was : MarketOf c dep.progId dex l.market := ((sane.2.1 p (each p held)).2.2.2 l inside).1
       have three : ∀ x : UInt8, x ≤ STATUS_RESOLVED →
           x = STATUS_WINDDOWN ∨ x = STATUS_RESOLVED ∨ x = STATUS_ACTIVE := fun x small => by

@@ -37,13 +37,11 @@ inductive Unsigned (pid : Pubkey) : Chain → Nat → Chain → Prop where
     down, is resolved, or is active with a young price.
 
     ASSUMED: the vault holds what the DEX's records say (`VaultCovers`) and fewer than 2^64 - 1 tokens, the chain is
-    one the program made (`Sane`, `ExactCounts`, no market has the number 0, the DEX account holds SOL), and no account
-    is larger than Solana allows. -/
+    one the program made (`Sane`, `ExactCounts`), and no account is larger than Solana allows. -/
 def NobodyStuck : Prop := ∀ (c : Chain) (pid dex mkt vault : Pubkey) (holders : List Pubkey),
   Sane c pid dex → ExactCounts c pid dex → VaultCovers c pid dex vault → vault = (Rec.Dex.readBytes
     (c.acctOrEmpty dex).data).vaultPda → (c.acctOrEmpty vault).data.size = 165 → tokens c vault < most →
-  DexOf c pid dex → (c.acctOrEmpty dex).lamports ≠ 0 →
-  (∀ k, MarketOf c pid dex k → (marketAt c k).marketId ≠ 0) →
+  DexOf c pid dex →
   (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
   MarketOf c pid dex mkt →
   ((marketAt c mkt).status = STATUS_WINDDOWN ∨ ((marketAt c mkt).status = STATUS_ACTIVE ∧

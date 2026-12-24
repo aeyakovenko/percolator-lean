@@ -254,14 +254,13 @@ def ClosedAtAYoungPrice : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
     in resolved markets and several broke positions do not block. Both calls need all my markets writable in one
     transaction.
     What it needs from the accounts is all listed here. `Sane` and `VaultCovers` are meant to be true of everything the
-    program made. So is the rest: the DEX account holds SOL, and no market has the number 0 (`Numbered`, Proofs/History.lean).
-    The vault may hold any number of tokens but the very largest, 2^64 - 1. -/
+    program made. The vault may hold any number of tokens but the very largest, 2^64 - 1. -/
 def OneOfThemWorks : Prop := ∀ {op : UInt8} (r : Call op) (vault : Pubkey), Sane r.c r.pid r.dex.key →
   VaultCovers r.c r.pid r.dex.key vault → tokens r.c vault < most →
-  DexOf r.c r.pid r.dex.key → (r.c.acctOrEmpty r.dex.key).lamports ≠ 0 →
+  DexOf r.c r.pid r.dex.key →
   PortfolioOf r.c r.pid r.dex.key r.portfolio.key → (r.markets.map (·.key)).Perm (r.mine.map (·.market)) →
   (r.markets.map fun k => (marketAt r.c k.key).marketId.toNat).Pairwise (· < ·) →
-  r.portfolio.writable → (∀ m ∈ r.markets, m.writable ∧ (marketAt r.c m.key).marketId ≠ 0) →
+  r.portfolio.writable → (∀ m ∈ r.markets, m.writable) →
   (r.ix = ⟨#[IxOp.refreshLeg]⟩ → (∀ l ∈ r.mine, ¬ r.Broke l) → r.ok) ∧
   (r.ix = ⟨#[IxOp.liquidate]⟩ → (∃ l ∈ r.mine, r.Broke l) → (∀ l ∈ r.mine, r.Broke l →
     (r.m l).status = STATUS_WINDDOWN ∨ ((r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l))) → r.ok)
