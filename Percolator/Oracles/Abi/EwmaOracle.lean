@@ -1,4 +1,5 @@
-import Percolator.Oracles.Audit.EwmaOracle
+import LeanSVM.Verify.HandlerContract
+import Percolator.EwmaOracle
 
 /-!
 # Percolator.Oracles.Abi.EwmaOracle
@@ -16,7 +17,7 @@ compiled `Percolator.EwmaOracle.entrypoint` (and `serializeTx` / `commitTx`):
 namespace Percolator.Oracles.Abi
 
 open LeanSVM LeanSVM.Verify LeanSVM.Svm.Decl
-open Percolator Percolator.OracleAdapter Percolator.EwmaOracle Percolator.Oracles.Audit
+open Percolator Percolator.OracleAdapter Percolator.EwmaOracle
 
 /-! ### Canonical Keys & Account Fixtures -/
 
@@ -39,7 +40,7 @@ def acceptOracleCpi : VerifyCpiHandler :=
 def u16ToLeBytes (v : UInt16) : List UInt8 :=
   [v.toUInt8, (v >>> 8).toUInt8]
 
-/-- Build an initialized 376-byte `EwmaOracleCfg` account (`Rec.Oracle`). -/
+/-- Build an initialized 416-byte oracle account (`Rec.Oracle`). -/
 def mkInitEwmaAcct (state mode : UInt8) (expirySlot settledPrice : UInt64)
     (maxAge maxConf settleMaxAge settleMaxConf : UInt64 := 100)
     (minSettle maxSettle : UInt64 := 50_000) (ewmaPrice : UInt64 := 100_000) : ChainAcct :=
@@ -165,7 +166,7 @@ def ewoSettleChain (slot state mode : UInt8) (expiry feedPrice pubSlot : UInt64)
     ewoSettleMetas [] ewoSettleIx ewoPid)).1 == 0
 #guard
   let c0 := ewoSettleChain 220 STATE_LIVE MODE_TERMINAL 200 110_000 210
-  let post := runEwma c0 ewoPid ewoSettleMetas [] ewoSettleIx
+  let post := executeChainTxn c0 ewoPid Percolator.EwmaOracle.dispatch ewoSettleMetas [] ewoSettleIx
   match post.accts ewoCfgKey with
   | some a =>
     byteArrayRead a.data Rec.Oracle.stateOff.toNat == STATE_SETTLING &&

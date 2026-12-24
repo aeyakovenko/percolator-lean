@@ -25,6 +25,7 @@ open LeanSVM.Verify.WitnessAuto
 open Percolator Percolator.Oracle Percolator.OracleAdapter
 open Percolator.Oracles.Audit.AdapterRecord (Record)
 open Percolator.Oracles.Audit.AdapterCrank (Crank)
+open Percolator.Oracles.Audit.AdapterRead (Young)
 
 abbrev pid : Pubkey := ⟨1, 2, 3, 4⟩
 abbrev adapter : Pubkey := ⟨10, 11, 12, 13⟩
@@ -249,12 +250,13 @@ theorem runs {feed : UInt8} {afterHours : Bool} (data : ByteArray) (slot : UInt6
       freshAt (x.pyth false) x.now (x.side false).time x.limits.maxAge = !afterHours) :
     ∃ d : Crank, d.ok ∧ CanonicalBump (Audit.AdapterInit.seeds d.adapter.key) d.pid d.authority.key
       d.adapter.before.pdaBump ∧ d.adapter.before.feedType = feed ∧ d.facts.limits.hybrid = afterHours ∧
-      (d.facts.Young (d.facts.pyth false) (d.facts.side false).time ↔ afterHours = false) := by
+      (Young (d.facts.pyth false) d.facts.now d.facts.limits.maxAge (d.facts.side false).time ↔
+        afterHours = false) := by
   refine ⟨crankCall data slot fits, ok_of_run _ good, ?_, format, hybrid, ?_⟩
   · change CanonicalBump _ pid authority (Rec.Adapter.readBytes data).pdaBump
     rw [stored]
     exact authority_signs
-  · refine (AdapterCrank.young _ _ _).symm.trans ?_
+  · refine (AdapterRead.young _ _ _ _).symm.trans ?_
     dsimp only at old
     rw [old]
     cases afterHours
@@ -274,7 +276,7 @@ theorem hours_run :
 theorem crankExample : ∀ k ∈ [(FEED_CUSTOM, false), (FEED_PYTH_V2, false), (FEED_CUSTOM, true)], ∃ d : Crank,
     d.ok ∧ CanonicalBump (Audit.AdapterInit.seeds d.adapter.key) d.pid d.authority.key d.adapter.before.pdaBump ∧
     d.adapter.before.feedType = k.1 ∧ d.facts.limits.hybrid = k.2 ∧
-    (d.facts.Young (d.facts.pyth false) (d.facts.side false).time ↔ k.2 = false) := by
+    (Young (d.facts.pyth false) d.facts.now d.facts.limits.maxAge (d.facts.side false).time ↔ k.2 = false) := by
   intro k listed
   simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl

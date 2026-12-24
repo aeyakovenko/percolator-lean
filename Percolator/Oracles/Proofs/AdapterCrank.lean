@@ -1,4 +1,5 @@
 import Percolator.Oracles.Audit.AdapterCrank
+import Percolator.Oracles.Proofs.AdapterRead
 import Percolator.Oracles.Proofs.AdapterRecord
 
 /-!
@@ -13,6 +14,7 @@ namespace Percolator.Oracles.Proofs.AdapterCrank
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Oracle
 open Percolator.Oracles.Audit.AdapterRecord Percolator.Oracles.Audit.AdapterCrank
+open Percolator.Oracles.Proofs.AdapterRead (young)
 open Percolator.Oracles.Proofs.AdapterRecord (bps maxp)
 
 theorem mulDiv_ok {a b d r : UInt64} (h : (Scalar.mulDiv a b d).eval = .ok r) :
@@ -28,38 +30,6 @@ theorem mulDiv_ok {a b d r : UInt64} (h : (Scalar.mulDiv a b d).eval = .ok r) :
 
 theorem pos : POS_SCALE.toNat = 1000000 := by decide
 
-/-- The program's test of an age is what the page says. -/
-theorem young (x : Facts) (pyth : Bool) (time : UInt64) :
-    freshAt pyth x.now time x.limits.maxAge = true ↔ x.Young pyth time := by
-  have past : ∀ a b m : UInt64, (decide (a ≥ b) && decide (a - b ≤ m)) = true ↔
-      b.toNat ≤ a.toNat ∧ a.toNat - b.toNat ≤ m.toNat := by
-    intro a b m
-    rw [Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq]
-    constructor
-    · rintro ⟨h, k⟩
-      rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h] at k
-      exact ⟨UInt64.le_iff_toNat_le.mp h, k⟩
-    · rintro ⟨h, k⟩
-      have h' : b ≤ a := UInt64.le_iff_toNat_le.mpr h
-      exact ⟨h', by rwa [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h']⟩
-  obtain ⟨-, -, -, -, ⟨maxAge, -, -, -, -⟩, -, -, now⟩ := x
-  unfold freshAt Facts.Young
-  cases pyth
-  · simpa using past now.slot time maxAge
-  · simp only [↓reduceIte, Bool.and_eq_true, decide_eq_true_eq]
-    have t30 : (30 : UInt64).toNat = 30 := by decide
-    by_cases h : time > now.time
-    · have h' := UInt64.lt_iff_toNat_lt.mp h
-      rw [ite_eq_left h, ite_eq_left h, UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le,
-        UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt h), t30, UInt64.toNat_zero]
-      omega
-    · rw [ite_eq_right h, ite_eq_right h]
-      rw [gt_iff_lt, UInt64.not_lt] at h
-      have h' := UInt64.le_iff_toNat_le.mp h
-      rw [UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h, t30,
-        UInt64.toNat_zero]
-      omega
-
 theorem good_of {x : Facts} {quote : Bool}
     (h : liveNow (x.side quote) (x.pyth quote) x.limits x.now = true) : x.Good quote := by
   simp only [liveNow, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq] at h
@@ -71,7 +41,7 @@ theorem good_of {x : Facts} {quote : Bool}
   rw [bps] at conf'
   have prod : (x.side quote).price.toNat * x.limits.maxConf.toNat < 2 ^ 64 :=
     Nat.lt_of_le_of_lt (Nat.mul_le_mul le' conf') (by decide)
-  refine ⟨looked, live, (young x _ _).mp fresh, ⟨by omega, le⟩, ?_⟩
+  refine ⟨looked, live, (young _ _ _ _).mp fresh, ⟨by omega, le⟩, ?_⟩
   have h := UInt64.le_iff_toNat_le.mp narrow
   rwa [UInt64.toNat_div, UInt64.toNat_mul, Nat.mod_eq_of_lt prod, bps] at h
 
@@ -399,7 +369,7 @@ theorem live_of {x : Facts} {quote : Bool} (conf : x.limits.maxConf ≤ BPS_DEN)
     rw [UInt64.le_iff_toNat_le, UInt64.toNat_div, UInt64.toNat_mul, Nat.mod_eq_of_lt prod, bps]
     exact narrow
   simp only [liveNow, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq]
-  exact ⟨⟨⟨⟨⟨⟨looked, live⟩, (young x _ _).mpr fresh⟩, nz⟩, le⟩, conf⟩, n⟩
+  exact ⟨⟨⟨⟨⟨⟨looked, live⟩, (young _ _ _ _).mpr fresh⟩, nz⟩, le⟩, conf⟩, n⟩
 
 theorem step_fits (x : Facts) (target : UInt64) (mark : x.market.mark ≤ MAX_PRICE)
     (move : x.market.maxMove.toNat ≤ 10000) (rate : x.fundingBps.toNat ≤ 10000)

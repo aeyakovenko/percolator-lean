@@ -37,8 +37,8 @@ import Percolator.Matchers.Proofs.LimitQuote
 import Percolator.Matchers.Proofs.PropAmmQuoteLoop
 import Percolator.Matchers.Proofs.PropAmmSetup
 import Percolator.Matchers.Proofs.PropAmmUpdate
-import Percolator.Oracles.Proofs.EwmaCrankProgram
-import Percolator.Oracles.Proofs.EwmaSettle
+import Percolator.Oracles.Proofs.EwmaCrankHandler
+import Percolator.Oracles.Proofs.EwmaSettleHandler
 
 /-!
 # No operation depends on bytes behind an account's data
@@ -275,31 +275,31 @@ structure EwmaOps : Prop where
 theorem ewmaOps : EwmaOps where
   crankCustom :=
     fun now => (EwmaOracle.crank EwmaOracle.customRead now).behind_ignored
-      (Oracles.Proofs.EwmaCrankProgram.custom_bounded now)
+      (Oracles.Proofs.EwmaCrankHandler.custom_bounded now)
   crankPyth :=
     fun ts now => (EwmaOracle.crank (EwmaOracle.pythRead ts) now).behind_ignored
-      (Oracles.Proofs.EwmaCrankProgram.pyth_bounded ts now)
+      (Oracles.Proofs.EwmaCrankHandler.pyth_bounded ts now)
   crankChainlink :=
     fun now => (EwmaOracle.crank EwmaOracle.chainlinkRead now).behind_ignored
-      (Oracles.Proofs.EwmaCrankProgram.chainlink_bounded now)
+      (Oracles.Proofs.EwmaCrankHandler.chainlink_bounded now)
   crankSwitchboard :=
     fun now => (EwmaOracle.crank EwmaOracle.switchboardRead now).behind_ignored
-      (Oracles.Proofs.EwmaCrankProgram.switchboard_bounded now)
+      (Oracles.Proofs.EwmaCrankHandler.switchboard_bounded now)
   crankSettling :=
     fun now => (EwmaOracle.crank EwmaOracle.settlingRead now).behind_ignored
-      (Oracles.Proofs.EwmaCrankProgram.settling_bounded now)
+      (Oracles.Proofs.EwmaCrankHandler.settling_bounded now)
   settleCustom :=
     fun now => (EwmaOracle.settle EwmaOracle.settleCustomRead now).behind_ignored
-      (Oracles.Proofs.EwmaSettle.custom_bounded now)
+      (Oracles.Proofs.EwmaSettleHandler.custom_bounded now)
   settlePyth :=
     fun ts now => (EwmaOracle.settle (EwmaOracle.settlePythRead ts) now).behind_ignored
-      (Oracles.Proofs.EwmaSettle.pyth_bounded ts now)
+      (Oracles.Proofs.EwmaSettleHandler.pyth_bounded ts now)
   settleChainlink :=
     fun now => (EwmaOracle.settle EwmaOracle.settleChainlinkRead now).behind_ignored
-      (Oracles.Proofs.EwmaSettle.chainlink_bounded now)
+      (Oracles.Proofs.EwmaSettleHandler.chainlink_bounded now)
   settleSwitchboard :=
     fun now => (EwmaOracle.settle EwmaOracle.settleSwitchboardRead now).behind_ignored
-      (Oracles.Proofs.EwmaSettle.switchboard_bounded now)
+      (Oracles.Proofs.EwmaSettleHandler.switchboard_bounded now)
 
 /-- PropAmm -/
 structure PropAmmOps : Prop where

@@ -185,10 +185,8 @@ import Percolator.Insurance.Proofs.ExitRow
 import Percolator.Insurance.Proofs.ShareStoryEnd
 import Percolator.Insurance.Abi.Insurance
 import Percolator.Oracles.Abi.EwmaOracle
-import Percolator.Oracles.Proofs.EwmaCrankExample
-import Percolator.Oracles.Proofs.EwmaCrankWorks
 import Percolator.Oracles.Proofs.EwmaCrankReal
-import Percolator.Oracles.Proofs.EwmaExample
+import Percolator.Oracles.Proofs.EwmaHistory
 import Percolator.Oracles.Proofs.AdapterCrank
 import Percolator.Oracles.Proofs.AdapterCrankPromises
 import Percolator.Oracles.Proofs.AdapterCrankReal

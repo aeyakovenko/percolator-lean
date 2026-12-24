@@ -2,6 +2,7 @@ import LeanSVM.Verify.CalleeDeployed
 import LeanSVM.Verify.DslPdaGate
 import Percolator.Core.Audit.PriceAnswers
 import Percolator.Oracles.Audit.AdapterInit
+import Percolator.Oracles.Audit.AdapterRead
 import Percolator.Oracles.Audit.AdapterRecord
 
 /-!
@@ -21,6 +22,7 @@ set_option autoImplicit false
 namespace Percolator.Oracles.Audit.AdapterCrank
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.DslPdaExt Percolator Percolator.Oracle Percolator.OracleAdapter
 open Percolator.Oracles.Audit.AdapterRecord Percolator.Core.Audit.PriceAnswers
+open Percolator.Oracles.Audit.AdapterRead (Young)
 
 accounts CrankAccounts := adapter, market, authority, core
 
@@ -50,18 +52,12 @@ def decides : Except UInt64 Update :=
   (adapterCrank (x.side false) (x.pyth false) x.hasQuote (x.side true) (x.pyth true) x.average x.limits x.market
     x.fundingBps x.now).eval
 
-/-- A price of this time is young enough. A Pyth feed counts in seconds, and may be 30 ahead. The others count in
-    slots, and are never ahead. -/
-def Young (pyth : Bool) (time : UInt64) : Prop :=
-  let old := x.limits.maxAge.toNat
-  if pyth then time.toNat ≤ x.now.time.toNat + 30 ∧ x.now.time.toNat ≤ time.toNat + old
-  else time.toNat ≤ x.now.slot.toNat ∧ x.now.slot.toNat - time.toNat ≤ old
-
 /-- The recorded price of this side can be used now. It is live, so it is the newest one that was ever seen
     (`liveIsNewest` in `Proofs/AdapterCrank.lean`). -/
 def Good (quote : Bool) : Prop :=
   let s := x.side quote
-  s.lookedAt = x.now.slot ∧ s.live = true ∧ x.Young (x.pyth quote) s.time ∧ (0 < s.price.toNat ∧ s.price ≤ MAX_PRICE) ∧
+  s.lookedAt = x.now.slot ∧ s.live = true ∧ Young (x.pyth quote) x.now x.limits.maxAge s.time ∧
+  (0 < s.price.toNat ∧ s.price ≤ MAX_PRICE) ∧
   s.conf.toNat ≤ s.price.toNat * x.limits.maxConf.toNat / 10000
 
 /-- `b` is the base price: the recorded one, or its average if the adapter smooths. After hours (`hybrid`) it is the
@@ -213,7 +209,7 @@ def SomeCallSucceeds : Prop :=
     CanonicalBump (AdapterInit.seeds d.adapter.key) d.pid d.authority.key d.adapter.before.pdaBump
   (∀ k ∈ [(FEED_CUSTOM, false), (FEED_PYTH_V2, false), (FEED_CUSTOM, true)], ∃ d : Crank, d.ok ∧ ownAddress d ∧
     d.adapter.before.feedType = k.1 ∧ d.facts.limits.hybrid = k.2 ∧
-    (d.facts.Young (d.facts.pyth false) (d.facts.side false).time ↔ k.2 = false)) ∧
+    (Young (d.facts.pyth false) d.facts.now d.facts.limits.maxAge (d.facts.side false).time ↔ k.2 = false)) ∧
   ∃ d : Crank, d.Allowed ∧ ownAddress d ∧ d.TheRealCoreTakesIt ∧
     Deployed d.core.key Percolator.Core.program d.cpi d.linked
 

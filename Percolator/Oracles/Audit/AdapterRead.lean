@@ -105,9 +105,15 @@ def Switchboard : Prop :=
         (slot ≤ now.slot) slot slot ((hi.toNat * 2 ^ 64 + lo.toNat) / 10 ^ 12)
         ((stdHi.toNat * 2 ^ 64 + stdLo.toNat + 10 ^ 12 - 1) / 10 ^ 12)
 
+/-- A price of this time is at most `maxAge` old. A Pyth feed counts in seconds, and may be 30 ahead. The others count
+in slots, and are never ahead. -/
+def Young (pyth : Bool) (now : Now) (maxAge time : UInt64) : Prop :=
+  if pyth then time.toNat ≤ now.time.toNat + 30 ∧ now.time.toNat ≤ time.toNat + maxAge.toNat
+  else time.toNat ≤ now.slot.toNat ∧ now.slot.toNat ≤ time.toNat + maxAge.toNat
+
 /-- Usable by the adapter: a usable price, young enough by the feed's own time, narrow enough. -/
 def Usable (pyth : Bool) (lim : Limits) (time : UInt64) (price conf : Nat) : Prop :=
-  Priced price ∧ freshAt pyth lim.now time lim.maxAge = true ∧
+  Priced price ∧ Young pyth lim.now lim.maxAge time ∧
     lim.maxConf ≤ 10000 ∧ conf ≤ price * lim.maxConf.toNat / 10000
 
 /-- How the adapter judges what it saw: the reading is `ok` if formed and in time, and an `ok` one

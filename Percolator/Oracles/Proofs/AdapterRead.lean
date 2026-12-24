@@ -7,6 +7,37 @@ namespace Percolator.Oracles.Proofs.AdapterRead
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.OracleAdapter Percolator.Oracle
 open Percolator.Oracles.Audit.AdapterRead
 
+/-- The program's test of an age is what the page says. -/
+theorem young (pyth : Bool) (now : Now) (maxAge time : UInt64) :
+    freshAt pyth now time maxAge = true ↔ Young pyth now maxAge time := by
+  have past : ∀ a b m : UInt64, (decide (a ≥ b) && decide (a - b ≤ m)) = true ↔
+      b.toNat ≤ a.toNat ∧ a.toNat - b.toNat ≤ m.toNat := by
+    intro a b m
+    rw [Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq]
+    constructor
+    · rintro ⟨h, k⟩
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h] at k
+      exact ⟨UInt64.le_iff_toNat_le.mp h, k⟩
+    · rintro ⟨h, k⟩
+      have h' : b ≤ a := UInt64.le_iff_toNat_le.mpr h
+      exact ⟨h', by rwa [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h']⟩
+  unfold freshAt Young
+  cases pyth
+  · simpa [Nat.add_comm] using past now.slot time maxAge
+  · simp only [↓reduceIte, Bool.and_eq_true, decide_eq_true_eq]
+    have t30 : (30 : UInt64).toNat = 30 := by decide
+    by_cases h : time > now.time
+    · have h' := UInt64.lt_iff_toNat_lt.mp h
+      rw [ite_eq_left h, ite_eq_left h, UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le,
+        UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt h), t30, UInt64.toNat_zero]
+      omega
+    · rw [ite_eq_right h, ite_eq_right h]
+      rw [gt_iff_lt, UInt64.not_lt] at h
+      have h' := UInt64.le_iff_toNat_le.mp h
+      rw [UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h, t30,
+        UInt64.toNat_zero]
+      omega
+
 theorem usable_iff (pyth : Bool) (lim : Limits) (time price conf : UInt64) :
     (freshAt pyth lim.now time lim.maxAge && price != 0 && price <= MAX_PRICE &&
       lim.maxConf <= BPS_DEN && conf <= price * lim.maxConf / BPS_DEN) = true ↔
@@ -16,6 +47,7 @@ theorem usable_iff (pyth : Bool) (lim : Limits) (time price conf : UInt64) :
   have maxp : MAX_PRICE.toNat = 1000000000000 := by decide
   have bps : BPS_DEN.toNat = 10000 := by decide
   unfold Usable Priced
+  rw [← young]
   simp only [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq, eq0]
   rw [UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le,
     UInt64.le_iff_toNat_le, maxp, bps, show (10000 : UInt64).toNat = 10000 by decide]

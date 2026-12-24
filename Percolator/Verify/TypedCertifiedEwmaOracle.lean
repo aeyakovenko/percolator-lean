@@ -1,7 +1,6 @@
 import LeanSVM.Verify.CheckedDispatch
 import Percolator.EwmaOracle
-import Percolator.Oracles.Proofs.EwmaCrankPlan
-import Percolator.Oracles.Proofs.EwmaCrankProgram
+import Percolator.Oracles.Proofs.EwmaCrankReal
 import Percolator.Oracles.Proofs.EwmaInit
 
 /- Checked EwmaOracle handlers. Commit lifting is shared in PromiseCertifiedForward. -/
@@ -26,28 +25,27 @@ variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : 
   {op : UInt8} {x : Input} {s post : SvmState}
 
 /-- **Certified-ELF Init** (Op 0). The certified bytes did what the dispatch did, so the Init
-sentences (`EwmaInit.InitPromises`, about runs of that dispatch) hold of them. -/
+sentences (`EwmaInit.Promises`, about runs of that dispatch) hold of them. -/
 theorem certified_ewmaOracle_init_sound
     (obs : CheckedCursorRuntimeObligations art EwmaOracle.dispatch lowerPriv x s)
     (hEntry : EwmaOracle.entrypoint x.ptr s = (0, post)) :
     ∃ (a : LoadedArtifact) (z : Output),
       CheckedElfWitness art x 0 post a z ∧
       (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → (machineSvmState z).mem y = post.mem y) ∧
-      Percolator.Oracles.Audit.EwmaInit.InitPromises :=
+      Percolator.Oracles.Audit.EwmaInit.Promises :=
   (checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry)).elim fun a ⟨z, hW⟩ =>
-    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Oracles.Proofs.EwmaInit.initPromises⟩
+    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, Percolator.Oracles.Proofs.EwmaInit.promises⟩
 /-- **Certified-ELF crank** (Op 1). The certified bytes did what the dispatch did, so the crank
-sentences (`EwmaCrankProgram.CrankProgram`, about runs of that dispatch) and the step bound hold of
-them. -/
+sentences (`EwmaCrank.Promises`, about runs of that dispatch) hold of them. -/
 theorem certified_ewmaOracle_crank_sound
     (obs : CheckedCursorRuntimeObligations art EwmaOracle.dispatch lowerPriv x s)
     (hEntry : EwmaOracle.entrypoint x.ptr s = (0, post)) :
     ∃ (a : LoadedArtifact) (z : Output),
       CheckedElfWitness art x 0 post a z ∧
       (∀ y, ACC_MEM_LO.toNat ≤ y.toNat → (machineSvmState z).mem y = post.mem y) ∧
-      EwmaCrankProgram.CrankProgram ∧ EwmaCrankPlan.CrankStepBounded :=
+      Percolator.Oracles.Audit.EwmaCrank.Promises :=
   (checked_cursor_refines_dispatch_ok art obs (entry_ok_iff.mp hEntry)).elim fun a ⟨z, hW⟩ =>
-    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, EwmaCrankProgram.crankProgram, EwmaCrankPlan.crankStepBounded⟩
+    ⟨a, z, hW, hW.2.2.2.2.2.2.2.1, EwmaCrankReal.promises⟩
 
 end Percolator.Verify.TypedCertifiedEwmaOracle
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedEwmaOracle."

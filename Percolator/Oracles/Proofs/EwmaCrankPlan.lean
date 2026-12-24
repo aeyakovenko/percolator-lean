@@ -1,503 +1,479 @@
-import Percolator.Oracles.Audit.EwmaCrank
+import Percolator.Oracles.Proofs.EwmaCrankSteps
 
-/-! Proofs of the price sentences of `Percolator.Oracles.Audit.EwmaCrank`. -/
+/-!
+# Percolator.Oracles.Proofs.EwmaCrankPlan
 
+The price that a crank decides (`Facts`), and what follows from the page: how far one crank can move the mark, that the
+mark stays in the range of prices, and that a first mark is exactly the price.
+-/
 set_option autoImplicit false
 
 namespace Percolator.Oracles.Proofs.EwmaCrankPlan
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.EwmaOracle
 open Percolator.Oracles.Audit.EwmaCrank
-
-theorem mulDiv_ok {a b d r : UInt64} (h : (Scalar.mulDiv a b d).eval = .ok r) :
-    r.toNat = a.toNat * b.toNat / d.toNat := by
-  change (if d ≠ 0 ∧ a.toNat * b.toNat / d.toNat < 2 ^ 64 then
-      Except.ok (UInt64.ofNat (a.toNat * b.toNat / d.toNat))
-    else .error Err.arithmeticOverflow) = .ok r at h
-  split at h
-  · rename_i hc
-    cases h
-    exact UInt64.toNat_ofNat_of_lt' hc.2
-  · cases h
-
-theorem max_price_small : MAX_PRICE.toNat < 2 ^ 63 := by decide
-theorem bps_nat : BPS_DEN.toNat = 10000 := by decide
-theorem live_ne_settling : STATE_LIVE ≠ STATE_SETTLING := by decide
-
-/-! ### Small pieces -/
-
-theorem ite_min (x y : UInt64) : (if x < y then x else y).toNat = min x.toNat y.toNat := by
-  split <;> rename_i h
-  · have := UInt64.lt_iff_toNat_lt.mp h; omega
-  · have := mt UInt64.lt_iff_toNat_lt.mpr h; omega
-
-theorem step_toNat (m t a : UInt64) (empty : Bool) :
-    (computeSettleStepU64 m t a empty).toNat =
-      if empty then t.toNat else toward m.toNat t.toNat a.toNat := by
-  unfold computeSettleStepU64 toward
-  cases empty
-  case true => simp
-  simp only [Bool.false_eq_true, ite_false, ge_iff_le]
-  by_cases h : m ≤ t
-  · have h' := UInt64.le_iff_toNat_le.mp h
-    have hs : (if t - m < a then t - m else a).toNat = min a.toNat (t.toNat - m.toNat) := by
-      rw [ite_min, UInt64.toNat_sub_of_le _ _ h, Nat.min_comm]
-    simp only [h, h', ite_true]
-    have := t.toNat_lt
-    rw [UInt64.toNat_add, hs]
-    omega
-  · have h' := mt UInt64.le_iff_toNat_le.mpr h
-    have hle : t ≤ m := UInt64.le_iff_toNat_le.mpr (by omega)
-    have hs : (if m - t < a then m - t else a).toNat = min a.toNat (m.toNat - t.toNat) := by
-      rw [ite_min, UInt64.toNat_sub_of_le _ _ hle, Nat.min_comm]
-    simp only [h, h', ite_false]
-    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), hs]
-
-theorem upCand_toNat {m n : UInt64} (hm : m ≤ MAX_PRICE) :
-    (if n <= MAX_PRICE - m then m + n else MAX_PRICE).toNat
-      = min (m.toNat + n.toNat) MAX_PRICE.toNat := by
-  have hm' := UInt64.le_iff_toNat_le.mp hm
-  have hM := max_price_small
-  split <;> rename_i h
-  · have h' := UInt64.le_iff_toNat_le.mp h
-    rw [UInt64.toNat_sub_of_le _ _ hm] at h'
-    rw [UInt64.toNat_add]
-    omega
-  · have h' := mt UInt64.le_iff_toNat_le.mpr h
-    rw [UInt64.toNat_sub_of_le _ _ hm] at h'
-    omega
-
-theorem downCand_toNat (m n : UInt64) :
-    (if m > n && m - n > BPS_DEN then m - n else BPS_DEN).toNat
-      = max (m.toNat - n.toNat) BPS_DEN.toNat := by
-  have hB := bps_nat
-  split <;> rename_i h
-  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    have h1 := UInt64.le_of_lt h.1
-    have h2 := UInt64.lt_iff_toNat_lt.mp h.2
-    rw [UInt64.toNat_sub_of_le _ _ h1] at h2 ⊢
-    omega
-  · simp only [Bool.and_eq_true, decide_eq_true_eq, not_and] at h
-    by_cases h1 : n < m
-    · have h2 := mt UInt64.lt_iff_toNat_lt.mpr (h h1)
-      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt h1)] at h2
-      omega
-    · have h2 := mt UInt64.lt_iff_toNat_lt.mpr h1
-      omega
-
-theorem clamp_up (m cand L d : UInt64) (hc : m ≤ MAX_PRICE → m ≤ cand) (hm : m ≤ MAX_PRICE) :
-    (clampToBand m cand L d true).toNat
-      = max m.toNat (min cand.toNat (min (L.toNat + d.toNat) MAX_PRICE.toNat)) := by
-  have hM := max_price_small
-  have hmc := UInt64.le_iff_toNat_le.mp (hc hm)
-  unfold clampToBand
-  simp only [ite_true]
-  have hhi : (if (decide (d ≤ MAX_PRICE) && decide (L ≤ MAX_PRICE - d)) = true then L + d
-      else MAX_PRICE).toNat = min (L.toNat + d.toNat) MAX_PRICE.toNat := by
-    split <;> rename_i h
-    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      have h2 := UInt64.le_iff_toNat_le.mp h.2
-      rw [UInt64.toNat_sub_of_le _ _ h.1] at h2
-      have h1 := UInt64.le_iff_toNat_le.mp h.1
-      rw [UInt64.toNat_add]; omega
-    · simp only [Bool.and_eq_true, decide_eq_true_eq, not_and] at h
-      by_cases h1 : d ≤ MAX_PRICE
-      · have h2 := mt UInt64.le_iff_toNat_le.mpr (h h1)
-        rw [UInt64.toNat_sub_of_le _ _ h1] at h2
-        have := UInt64.le_iff_toNat_le.mp h1
-        omega
-      · have h2 := mt UInt64.le_iff_toNat_le.mpr h1
-        omega
-  generalize (if (decide (d ≤ MAX_PRICE) && decide (L ≤ MAX_PRICE - d)) = true then L + d
-      else MAX_PRICE) = hi at hhi ⊢
-  rw [← hhi]
-  have hm' := UInt64.le_iff_toNat_le.mp hm
-  split <;> rename_i h1
-  · have := UInt64.le_iff_toNat_le.mp h1; omega
-  · have := mt UInt64.le_iff_toNat_le.mpr h1
-    split <;> rename_i h2
-    · have := UInt64.le_iff_toNat_le.mp h2; omega
-    · have := mt UInt64.le_iff_toNat_le.mpr h2; omega
-
-theorem clamp_down (m cand L d : UInt64) (hc : cand.toNat ≤ m.toNat ∨ m.toNat < BPS_DEN.toNat)
-    (hm : BPS_DEN ≤ m) :
-    (clampToBand m cand L d false).toNat
-      = min m.toNat (max cand.toNat (max (L.toNat - d.toNat) BPS_DEN.toNat)) := by
-  have hB := bps_nat
-  have hm' := UInt64.le_iff_toNat_le.mp hm
-  unfold clampToBand
-  simp only [Bool.false_eq_true, ite_false]
-  have hlo : (if (decide (L > d) && decide (L - d > BPS_DEN)) = true then L - d
-      else BPS_DEN).toNat = max (L.toNat - d.toNat) BPS_DEN.toNat := by
-    split <;> rename_i h
-    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-      have h2 := UInt64.lt_iff_toNat_lt.mp h.2
-      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt h.1)] at h2 ⊢
-      omega
-    · simp only [Bool.and_eq_true, decide_eq_true_eq, not_and] at h
-      by_cases h1 : d < L
-      · have h2 := mt UInt64.lt_iff_toNat_lt.mpr (h h1)
-        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt h1)] at h2
-        omega
-      · have h2 := mt UInt64.lt_iff_toNat_lt.mpr h1
-        omega
-  generalize (if (decide (L > d) && decide (L - d > BPS_DEN)) = true then L - d
-      else BPS_DEN) = lo at hlo ⊢
-  rw [← hlo]
-  split <;> rename_i h1
-  · have := UInt64.le_iff_toNat_le.mp h1; omega
-  · have := mt UInt64.le_iff_toNat_le.mpr h1
-    split <;> rename_i h2
-    · have := UInt64.le_iff_toNat_le.mp h2; omega
-    · have := mt UInt64.le_iff_toNat_le.mpr h2; omega
+open Percolator.Oracles.Proofs.AdapterCrank (mulDiv_ok)
+open Percolator.Oracles.Proofs.EwmaCrankSteps
+open Percolator.Oracles.Proofs.EwmaHandler (ite_min)
 
 /-! ### The whole decision -/
 
-/-- Everything an accepted price decision computed. -/
-theorem plan_ok {i : CrankIn} {o : CrankOut} (h : (crankPlan i).eval = .ok o) :
-    ((i.mkt.mark = 0 ∧ i.mkt.empty = true ∨ BPS_DEN ≤ i.mkt.mark) ∧ i.mkt.mark ≤ MAX_PRICE ∧ 2 ≤ i.mkt.maxMove ∧
-      i.mkt.maxMove ≤ BPS_DEN ∧ i.mkt.lastSlot < i.slot) ∧
-    ∃ a per raw d : UInt64,
-      let m := i.mkt
-      let up := decide (m.premium > PREM_ZERO)
-      let mag := if m.premium == 0 then 0 else
-        if m.premium > PREM_ZERO then m.premium - PREM_ZERO else PREM_ZERO - m.premium
-      let prem := if mag < m.maxMove * 100 then mag else m.maxMove * 100
-      let dt := if i.slot - m.lastSlot < i.cfg.decay then i.slot - m.lastSlot else i.cfg.decay
-      let n := if raw < a then raw else a
-      let cand := if m.premium > PREM_ZERO then
-          (if n <= MAX_PRICE - m.mark then m.mark + n else MAX_PRICE)
-        else (if m.mark > n && m.mark - n > BPS_DEN then m.mark - n else BPS_DEN)
-      let drift := clampToBand m.mark cand i.cfg.lastLive d up
-      a.toNat = allowedNat i ∧
-      per.toNat = m.mark.toNat * prem.toNat / 1000000 ∧
-      raw.toNat = per.toNat * dt.toNat / i.cfg.horizon.toNat ∧
-      d.toNat = halfBand i ∧
-      ((i.state = STATE_SETTLING ∧
-          o = ⟨computeSettleStepU64 m.mark i.cfg.settled a m.empty, false, i.cfg.lastLive,
-            computeSettleStepU64 m.mark i.cfg.settled a m.empty == i.cfg.settled⟩) ∨
-       (i.state ≠ STATE_SETTLING ∧ Usable i ∧
-          o = ⟨computeSettleStepU64 m.mark (max i.feed.price BPS_DEN) a m.empty, true,
-            max i.feed.price BPS_DEN, false⟩) ∨
-       (i.state ≠ STATE_SETTLING ∧ ¬ Usable i ∧ m.empty = false ∧ i.cfg.lastLive ≠ 0 ∧
-          drift ≠ m.mark ∧ o = ⟨drift, false, i.cfg.lastLive, false⟩)) := by
-  unfold crankPlan at h
-  obtain ⟨_, hr, h⟩ := Scalar.eval_ok_bind.mp h
-  have hr := Scalar.eval_ok_require.mp hr
-  obtain ⟨_, hf, h⟩ := Scalar.eval_ok_bind.mp h
-  have hf := Scalar.eval_ok_require.mp hf
-  simp only [Bool.or_eq_true, Bool.and_eq_true, bne_iff_ne] at hf
-  obtain ⟨_, hs, h⟩ := Scalar.eval_ok_bind.mp h
-  have hs := Scalar.eval_ok_require.mp hs
-  obtain ⟨a, ha, h⟩ := Scalar.eval_ok_bind.mp h
-  obtain ⟨limit, hl, h⟩ := Scalar.eval_ok_bind.mp h
-  obtain ⟨per, h1, h⟩ := Scalar.eval_ok_bind.mp h
-  obtain ⟨raw, h2, h⟩ := Scalar.eval_ok_bind.mp h
-  obtain ⟨d, h3, h⟩ := Scalar.eval_ok_bind.mp h
-  obtain ⟨_, hq, h⟩ := Scalar.eval_ok_bind.mp h
-  have hq := Scalar.eval_ok_require.mp hq
-  have h := Scalar.eval_ok_pure.mp h
-  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, ge_iff_le] at hr
-  obtain ⟨⟨⟨r1, r2⟩, r3⟩, r4⟩ := hr
-  have r1 : i.mkt.mark = 0 ∧ i.mkt.empty = true ∨ BPS_DEN ≤ i.mkt.mark := by
-    rcases r1 with z | big
-    · exact .inl ⟨z, (hf.resolve_left fun n => n z).1⟩
-    · exact .inr big
-  refine ⟨⟨r1, r2, r3, r4, by simpa using hs⟩, a, per, raw, d, ?_⟩
-  have e0 : a.toNat = allowedNat i := by
-    rw [mulDiv_ok ha, bps_nat]
-    unfold allowedNat
-    simp only [beq_iff_eq]
+section
+variable (x : Facts)
+
+def moveOf : UInt64 := if x.slot == x.mkt.lastSlot + 1 then x.mkt.maxMove >>> 1 else x.mkt.maxMove
+
+/-- The premium that counts, and the slots that count. -/
+def premiumOf : UInt64 :=
+  let m := x.mkt
+  let mag := if m.premium == 0 then 0
+    else if m.premium > PREM_ZERO then m.premium - PREM_ZERO else PREM_ZERO - m.premium
+  if mag < m.maxMove * 100 then mag else m.maxMove * 100
+
+def slotsOf : UInt64 :=
+  if x.slot - x.mkt.lastSlot < x.cfg.decay then x.slot - x.mkt.lastSlot else x.cfg.decay
+
+def driftOf (a raw band : UInt64) : UInt64 :=
+  let m := x.mkt
+  let push := if raw < a then raw else a
+  let next := if m.premium > PREM_ZERO then (if push <= MAX_PRICE - m.mark then m.mark + push else MAX_PRICE)
+    else (if m.mark > push && m.mark - push > BPS_DEN then m.mark - push else BPS_DEN)
+  clampToBand m.mark next x.cfg.lastLive band (m.premium > PREM_ZERO)
+
+def goodOf (limit : UInt64) : Bool :=
+  !(x.state == STATE_SETTLING) && x.feed.fresh && x.feed.price > 0 && x.feed.conf <= limit
+
+def straightOf (limit : UInt64) : Bool := x.state == STATE_SETTLING || goodOf x limit
+
+def targetOf : UInt64 :=
+  if x.state == STATE_SETTLING then x.cfg.settled else if x.feed.price < BPS_DEN then BPS_DEN else x.feed.price
+
+def outOf (a limit raw band : UInt64) : CrankOut :=
+  let next := if straightOf x limit then computeSettleStepU64 x.mkt.mark (targetOf x) a x.mkt.empty
+    else driftOf x a raw band
+  ⟨next, goodOf x limit, if goodOf x limit then targetOf x else x.cfg.lastLive,
+    x.state == STATE_SETTLING && next == x.cfg.settled⟩
+
+/-- The five products of the decision. -/
+structure Products (a limit per raw band : UInt64) : Prop where
+  isAllowed : (Scalar.mulDiv x.mkt.mark (moveOf x) BPS_DEN).eval = .ok a
+  isLimit : (Scalar.mulDiv x.feed.price x.cfg.maxConf BPS_DEN).eval = .ok limit
+  isPer : (Scalar.mulDiv x.mkt.mark (premiumOf x) POS_SCALE).eval = .ok per
+  isRaw : (Scalar.mulDiv per (slotsOf x) x.cfg.horizon).eval = .ok raw
+  isBand : (Scalar.mulDiv x.cfg.lastLive x.cfg.band.toUInt64 BPS_DEN).eval = .ok band
+
+/-- The four checks of the decision. -/
+structure Checks (a limit raw band : UInt64) : Prop where
+  market : ((x.mkt.mark == 0 || x.mkt.mark >= BPS_DEN) && x.mkt.mark <= MAX_PRICE &&
+    x.mkt.maxMove >= 2 && x.mkt.maxMove <= BPS_DEN) = true
+  first  : (x.mkt.mark != 0 || (x.mkt.empty && (x.state == STATE_SETTLING || x.feed.price >= BPS_DEN))) = true
+  once   : decide (x.slot > x.mkt.lastSlot) = true
+  moves  : (straightOf x limit ||
+    (!x.mkt.empty && x.cfg.lastLive != 0 && driftOf x a raw band != x.mkt.mark)) = true
+
+theorem plan_iff {o : CrankOut} : x.decides = .ok o ↔
+    ∃ a limit per raw band, Products x a limit per raw band ∧ Checks x a limit raw band ∧
+      outOf x a limit raw band = o := by
+  unfold Facts.decides crankPlan
+  constructor
+  · intro h
+    obtain ⟨_, market, h⟩ := Scalar.eval_ok_bind.mp h
+    obtain ⟨_, first, h⟩ := Scalar.eval_ok_bind.mp h
+    obtain ⟨_, once, h⟩ := Scalar.eval_ok_bind.mp h
+    obtain ⟨a, h1, h⟩ := Scalar.eval_ok_bind.mp h
+    obtain ⟨limit, h2, h⟩ := Scalar.eval_ok_bind.mp h
+    obtain ⟨per, h3, h⟩ := Scalar.eval_ok_bind.mp h
+    obtain ⟨raw, h4, h⟩ := Scalar.eval_ok_bind.mp h
+    obtain ⟨band, h5, h⟩ := Scalar.eval_ok_bind.mp h
+    obtain ⟨_, moves, h⟩ := Scalar.eval_ok_bind.mp h
+    exact ⟨a, limit, per, raw, band, ⟨h1, h2, h3, h4, h5⟩, ⟨Scalar.eval_ok_require.mp market,
+      Scalar.eval_ok_require.mp first, Scalar.eval_ok_require.mp once, Scalar.eval_ok_require.mp moves⟩,
+      Scalar.eval_ok_pure.mp h⟩
+  · rintro ⟨a, limit, per, raw, band, ⟨h1, h2, h3, h4, h5⟩, ⟨market, first, once, moves⟩, is⟩
+    refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr market, ?_⟩
+    refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr first, ?_⟩
+    refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr once, ?_⟩
+    refine Scalar.eval_ok_bind.mpr ⟨a, h1, ?_⟩
+    refine Scalar.eval_ok_bind.mpr ⟨limit, h2, ?_⟩
+    refine Scalar.eval_ok_bind.mpr ⟨per, h3, ?_⟩
+    refine Scalar.eval_ok_bind.mpr ⟨raw, h4, ?_⟩
+    refine Scalar.eval_ok_bind.mpr ⟨band, h5, ?_⟩
+    refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr moves, ?_⟩
+    exact Scalar.eval_ok_pure.mpr is
+
+variable {x}
+
+theorem allowed_eq {a limit per raw band : UInt64} (p : Products x a limit per raw band) : a.toNat = x.allowed := by
+  rw [mulDiv_ok p.isAllowed, bps_nat]
+  unfold Facts.allowed moveOf
+  simp only [beq_iff_eq]
+  split
+  · rw [UInt64.toNat_shiftRight]
+    simp [Nat.shiftRight_eq_div_pow]
+  · rfl
+
+theorem good_iff {a limit per raw band : UInt64} (p : Products x a limit per raw band) :
+    goodOf x limit = true ↔ ¬ x.Settling ∧ x.Good := by
+  have limit_ : limit.toNat = x.feed.price.toNat * x.cfg.maxConf.toNat / 10000 := mulDiv_ok p.isLimit
+  unfold goodOf Facts.Good Facts.Settling
+  simp [Bool.and_eq_true, UInt64.le_iff_toNat_le, limit_, and_assoc]
+
+theorem target_live (live : ¬ x.Settling) : targetOf x = max x.feed.price BPS_DEN := by
+  unfold targetOf
+  rw [ite_eq_right (by simpa [Facts.Settling] using live)]
+  change _ = if x.feed.price ≤ BPS_DEN then BPS_DEN else x.feed.price
+  by_cases h1 : x.feed.price < BPS_DEN
+  · rw [ite_eq_left h1, ite_eq_left (UInt64.le_of_lt h1)]
+  · rw [ite_eq_right h1]
     split
-    · rw [UInt64.toNat_shiftRight]; simp [Nat.shiftRight_eq_div_pow]
+    · rename_i h2
+      exact UInt64.le_antisymm h2 (UInt64.not_lt.mp h1)
     · rfl
-  have el : limit.toNat = i.feed.price.toNat * i.cfg.maxConf.toNat / 10000 := mulDiv_ok hl
-  have e1 := mulDiv_ok h1
-  have e3 := mulDiv_ok h3
-  have e4 : i.cfg.band.toUInt64.toNat = i.cfg.band.toNat := UInt16.toNat_toUInt64 _
-  rw [e4, bps_nat] at e3
-  refine ⟨e0, by simpa [POS_SCALE] using e1, mulDiv_ok h2, e3, ?_⟩
-  have hu : (i.feed.fresh && i.feed.price > 0 && i.feed.conf <= limit) = true ↔ Usable i := by
-    unfold Usable
-    simp [Bool.and_eq_true, UInt64.le_iff_toNat_le, el, and_assoc]
-  have hmax : (if i.feed.price < BPS_DEN then BPS_DEN else i.feed.price)
-      = max i.feed.price BPS_DEN := by
-    show _ = if i.feed.price ≤ BPS_DEN then BPS_DEN else i.feed.price
-    by_cases h1 : i.feed.price < BPS_DEN
-    · rw [ite_eq_left h1, ite_eq_left (UInt64.le_of_lt h1)]
-    · rw [ite_eq_right h1]
-      split
-      · rename_i h2
-        exact UInt64.le_antisymm (UInt64.not_lt.mp h1) h2 ▸ rfl
-      · rfl
-  by_cases hst : i.state = STATE_SETTLING
-  · have hs' : (i.state == STATE_SETTLING) = true := by simp [hst]
-    simp only [hs', Bool.not_true, Bool.false_and, Bool.true_or, ite_true,
-      Bool.false_eq_true, ite_false] at h
-    exact .inl ⟨hst, h.symm⟩
-  · have hs' : (i.state == STATE_SETTLING) = false := by simp [hst]
-    simp only [hs', Bool.not_false, Bool.true_and, Bool.false_or, Bool.false_eq_true,
-      ite_false] at h hq
-    by_cases hc : (i.feed.fresh && i.feed.price > 0 && i.feed.conf <= limit) = true
-    · simp only [hc, ite_true] at h
-      rw [hmax] at h
-      exact .inr (.inl ⟨hst, hu.mp hc, h.symm⟩)
-    · have hc' := Bool.eq_false_of_ne_true hc
-      simp only [hc', Bool.false_eq_true, ite_false, Bool.false_or] at h hq
-      simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne] at hq
-      exact .inr (.inr ⟨hst, fun hU => hc (hu.mpr hU), hq.1.1, hq.1.2, by simpa using hq.2, h.symm⟩)
+
+theorem target_settling (settling : x.Settling) : targetOf x = x.cfg.settled := by
+  unfold targetOf
+  rw [ite_eq_left (beq_iff_eq.mpr settling)]
+
+theorem hundred {m : UInt64} (small : m ≤ BPS_DEN) : (m * 100).toNat = m.toNat * 100 := by
+  have := UInt64.le_iff_toNat_le.mp small
+  rw [bps_nat] at this
+  rw [UInt64.toNat_mul, show (100 : UInt64).toNat = 100 from rfl]
+  omega
+
+theorem premium_eq (small : x.mkt.maxMove ≤ BPS_DEN) (some_ : x.mkt.premium ≠ 0) : (premiumOf x).toNat =
+    min ((x.mkt.premium.toNat - PREM_ZERO.toNat) + (PREM_ZERO.toNat - x.mkt.premium.toNat))
+      (x.mkt.maxMove.toNat * 100) := by
+  have most : (x.mkt.maxMove * 100).toNat = x.mkt.maxMove.toNat * 100 := hundred small
+  unfold premiumOf
+  dsimp only
+  rw [ite_min, most, ite_eq_right (by simpa using some_)]
+  congr 1
+  split
+  · rename_i h
+    have := UInt64.lt_iff_toNat_lt.mp h
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt h)]
+    omega
+  · rename_i h
+    have := mt UInt64.lt_iff_toNat_lt.mpr h
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))]
+    omega
+
+theorem slots_eq (later : x.mkt.lastSlot < x.slot) : (slotsOf x).toNat =
+    min (x.slot.toNat - x.mkt.lastSlot.toNat) x.cfg.decay.toNat := by
+  unfold slotsOf
+  rw [ite_min, UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt later)]
+
+/-- The program's drift is the one of the page. -/
+theorem drift_eq {a limit per raw band : UInt64} (p : Products x a limit per raw band)
+    (low : BPS_DEN ≤ x.mkt.mark) (high : x.mkt.mark ≤ MAX_PRICE) (small : x.mkt.maxMove ≤ BPS_DEN)
+    (later : x.mkt.lastSlot < x.slot) : (driftOf x a raw band).toNat = x.drift := by
+  have hB := bps_nat
+  have low' := UInt64.le_iff_toNat_le.mp low
+  have band_ : band.toNat = x.cfg.lastLive.toNat * x.cfg.band.toNat / 10000 := by
+    rw [mulDiv_ok p.isBand, bps_nat, UInt16.toNat_toUInt64]
+  have per_ : per.toNat = x.mkt.mark.toNat * (premiumOf x).toNat / 1000000 := mulDiv_ok p.isPer
+  have raw_ := mulDiv_ok p.isRaw
+  unfold driftOf Facts.drift
+  dsimp only
+  generalize pushed : (if raw < a then raw else a) = push
+  by_cases none_ : x.mkt.premium = 0
+  · have zero : push.toNat = 0 := by
+      have : (premiumOf x).toNat = 0 := by
+        unfold premiumOf
+        dsimp only
+        rw [none_]
+        rw [ite_min]
+        simp
+      rw [this] at per_
+      rw [per_] at raw_
+      rw [← pushed, ite_min, raw_]
+      simp
+    have up : ¬ x.mkt.premium > PREM_ZERO := by
+      rw [none_]
+      decide
+    simp only [up, decide_false, ite_false, ite_eq_left none_]
+    have next := downCand_toNat x.mkt.mark push
+    rw [clamp_down _ _ _ _ (.inl (by omega)) low, next]
+    omega
+  · rw [ite_eq_right none_]
+    have push_ : push.toNat = x.push := by
+      unfold Facts.push
+      rw [← pushed, ite_min, raw_, per_, premium_eq small none_, slots_eq later, allowed_eq p]
+      exact Nat.min_comm _ _
+    by_cases up : PREM_ZERO < x.mkt.premium
+    · simp only [gt_iff_lt, up, decide_true, ite_true]
+      have next := upCand_toNat (n := push) high
+      have above : x.mkt.mark ≤ MAX_PRICE → x.mkt.mark ≤
+          (if push <= MAX_PRICE - x.mkt.mark then x.mkt.mark + push else MAX_PRICE) := fun high =>
+        UInt64.le_iff_toNat_le.mpr (by
+          have := UInt64.le_iff_toNat_le.mp high
+          rw [next]
+          omega)
+      rw [clamp_up _ _ _ _ above high, next, push_, band_]
+      omega
+    · simp only [gt_iff_lt, up, decide_false, ite_false]
+      have next := downCand_toNat x.mkt.mark push
+      rw [clamp_down _ _ _ _ (.inl (Nat.le_trans (Nat.le_of_eq next) (by omega))) low, next, push_, band_]
+      omega
+
+theorem checks_iff {a limit per raw band : UInt64} (p : Products x a limit per raw band) :
+    Checks x a limit raw band ↔ x.Takes := by
+  have good := good_iff p
+  have straight : straightOf x limit = true ↔ x.Settling ∨ x.Good := by
+    unfold straightOf
+    rw [Bool.or_eq_true, good, beq_iff_eq]
+    change x.Settling ∨ _ ↔ _
+    by_cases s : x.Settling
+    · simp [s]
+    · simp [s]
+  have moves (market : x.mkt.mark ≤ MAX_PRICE ∧ x.mkt.maxMove ≤ BPS_DEN ∧ x.mkt.lastSlot < x.slot)
+      (mark : x.mkt.empty = false → BPS_DEN ≤ x.mkt.mark) :
+      (straightOf x limit || (!x.mkt.empty && x.cfg.lastLive != 0 && driftOf x a raw band != x.mkt.mark)) = true ↔
+      x.Settling ∨ x.Good ∨ x.mkt.empty = false ∧ x.cfg.lastLive ≠ 0 ∧ x.drift ≠ x.mkt.mark.toNat := by
+    rw [Bool.or_eq_true, straight, or_assoc]
+    refine or_congr_right (or_congr_right ?_)
+    simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, and_assoc]
+    refine and_congr_right fun held => and_congr_right fun _ => not_congr ?_
+    rw [← drift_eq p (mark held) market.1 market.2.1 market.2.2, UInt64.toNat_inj]
+  constructor
+  · rintro ⟨market, first, once, last⟩
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq, ge_iff_le,
+      gt_iff_lt] at market first once
+    obtain ⟨⟨⟨known, high⟩, two⟩, small⟩ := market
+    have mark : x.mkt.mark = 0 ∧ x.mkt.empty = true ∧ (x.Settling ∨ BPS_DEN ≤ x.feed.price) ∨
+        BPS_DEN ≤ x.mkt.mark := by
+      rcases known with zero | big
+      · exact .inl ⟨zero, first.resolve_left fun n => n zero⟩
+      · exact .inr big
+    refine ⟨once, high, two, small, mark, (moves ⟨high, small, once⟩ fun held => ?_).mp last⟩
+    exact mark.resolve_left fun z => Bool.noConfusion (held.symm.trans z.2.1)
+  · rintro ⟨once, high, two, small, mark, last⟩
+    refine ⟨?_, ?_, decide_eq_true once, (moves ⟨high, small, once⟩ fun held => ?_).mpr last⟩
+    · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, ge_iff_le]
+      exact ⟨⟨⟨mark.imp And.left id, high⟩, two⟩, small⟩
+    · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq, ge_iff_le]
+      rcases mark with zero | big
+      · exact .inr zero.2
+      · refine .inl fun zero => ?_
+        rw [zero] at big
+        exact absurd big (by decide)
+    · exact mark.resolve_left fun z => Bool.noConfusion (held.symm.trans z.2.1)
+end
 
 /-! ### The sentences -/
 
-theorem refusals : Refusals := fun _ _ h => (plan_ok h).1
+theorem thePrice : ThePrice := by
+  intro x o h
+  obtain ⟨a, limit, per, raw, band, p, checks, rfl⟩ := (plan_iff x).mp h
+  have takes := (checks_iff p).mp checks
+  have good := good_iff p
+  refine ⟨takes, fun s => ?_, fun s g => ?_, fun s g => ?_⟩
+  · have no : goodOf x limit = false := Bool.eq_false_iff.mpr fun h => (good.mp h).1 s
+    have yes : (x.state == STATE_SETTLING) = true := beq_iff_eq.mpr s
+    unfold outOf straightOf
+    simp only [no, yes, Bool.or_false, ite_true, Bool.false_eq_true, ite_false, target_settling s, Bool.true_and,
+      beq_iff_eq, iff_self, and_true]
+    exact goesTo x _ a (allowed_eq p)
+  · have yes : goodOf x limit = true := good.mpr ⟨s, g⟩
+    have no : (x.state == STATE_SETTLING) = false := beq_eq_false_iff_ne.mpr s
+    unfold outOf straightOf
+    simp only [no, yes, Bool.or_true, ite_true, target_live s, Bool.false_and, and_true]
+    exact goesTo x _ a (allowed_eq p)
+  · have no : goodOf x limit = false := Bool.eq_false_iff.mpr fun h => g (good.mp h).2
+    have live : (x.state == STATE_SETTLING) = false := beq_eq_false_iff_ne.mpr s
+    unfold outOf straightOf
+    simp only [no, live, Bool.or_false, Bool.false_eq_true, ite_false, Bool.false_and, and_true]
+    obtain ⟨once, high, _, small, mark, last⟩ := takes
+    have held := ((last.resolve_left s).resolve_left g).1
+    exact drift_eq p (mark.resolve_left fun z => Bool.noConfusion (held.symm.trans z.2.1)) high small once
 
-theorem settling : SettlingStepsToSettledPrice := by
-  intro i o hs h
-  obtain ⟨_, a, _, _, _, ha, _, _, _, h | h | h⟩ := plan_ok h
-  · obtain ⟨_, rfl⟩ := h
-    refine ⟨?_, by simp, rfl, rfl⟩
-    unfold Steps
-    rw [step_toNat, ha]
-  · exact absurd hs h.1
-  · exact absurd hs h.1
+/-- What the program calls `fresh` in its result: it used the price of the feed. -/
+theorem fresh_iff {x : Facts} {o : CrankOut} (decided : x.decides = .ok o) :
+    o.fresh = true ↔ ¬ x.Settling ∧ x.Good := by
+  obtain ⟨_, _, _, _, _, p, _, rfl⟩ := (plan_iff x).mp decided
+  exact good_iff p
 
-theorem usable : UsableQuoteStepsToFeed := by
-  intro i o hs hu h
-  have hne : i.state ≠ STATE_SETTLING := hs ▸ live_ne_settling
-  obtain ⟨_, a, _, _, _, ha, _, _, _, h | h | h⟩ := plan_ok h
-  · exact absurd h.1 hne
-  · obtain ⟨_, _, rfl⟩ := h
-    refine ⟨rfl, rfl, rfl, ?_⟩
-    unfold Steps
-    rw [step_toNat, ha]
-  · exact absurd hu h.2.1
+/-- A product that fits. -/
+theorem mulDiv_some {a b d : UInt64} (some_ : d ≠ 0) (fits : a.toNat * b.toNat / d.toNat < 2 ^ 64) :
+    ∃ r, (Scalar.mulDiv a b d).eval = .ok r := by
+  refine ⟨UInt64.ofNat (a.toNat * b.toNat / d.toNat), ?_⟩
+  change (if d ≠ 0 ∧ a.toNat * b.toNat / d.toNat < 2 ^ 64 then
+    Except.ok (UInt64.ofNat (a.toNat * b.toNat / d.toNat)) else .error Err.arithmeticOverflow) = _
+  rw [ite_eq_left ⟨some_, fits⟩]
 
-theorem allowed_pos {i : CrankIn} (h1 : BPS_DEN ≤ i.mkt.mark) (h2 : 2 ≤ i.mkt.maxMove) :
-    1 ≤ allowedNat i := by
-  have hm := UInt64.le_iff_toNat_le.mp h1
-  rw [bps_nat] at hm
-  have hv : 2 ≤ i.mkt.maxMove.toNat := UInt64.le_iff_toNat_le.mp h2
-  have : 1 ≤ (if i.slot = i.mkt.lastSlot + 1 then i.mkt.maxMove.toNat / 2
-      else i.mkt.maxMove.toNat) := by split <;> omega
-  unfold allowedNat
-  have := Nat.mul_le_mul hm this
-  exact (Nat.le_div_iff_mul_le (by decide)).mpr (by omega)
+theorem share_le {a b d : Nat} (le : b ≤ d) : a * b / d ≤ a :=
+  Nat.div_le_of_le_mul (Nat.mul_comm d a ▸ Nat.mul_le_mul_left a le)
 
-theorem neverStuck : NeverStuck := by
-  intro i o h hne
-  have hr := (plan_ok h).1
-  have priced : BPS_DEN ≤ i.mkt.mark := hr.1.resolve_left fun z =>
-    Bool.noConfusion (hne.symm.trans z.2)
-  have hp := allowed_pos priced hr.2.2.1
-  have moves : ∀ t next : UInt64, Steps i t next → i.mkt.mark ≠ t → next ≠ i.mkt.mark := by
-    intro t next hs hmt heq
-    unfold Steps at hs
-    rw [hne, heq] at hs
-    simp only [Bool.false_eq_true, ite_false] at hs
-    have : i.mkt.mark.toNat ≠ t.toNat := fun c => hmt (UInt64.toNat_inj.mp c)
-    unfold toward at hs
-    split at hs <;> omega
-  exact ⟨fun hs hm => moves _ _ (settling i o hs h).1 hm,
-    fun hs hu hm => by
-      obtain ⟨hl, _, _, hst⟩ := usable i o hs hu h
-      rw [hl] at hst
-      exact moves _ _ hst hm⟩
-
-theorem noRepeat : FeedDownNeverRepeatsThePrice := by
-  intro i o hd h
-  have hne : i.state ≠ STATE_SETTLING := hd.1 ▸ live_ne_settling
-  obtain ⟨_, _, _, _, _, _, _, _, _, h | h | h⟩ := plan_ok h
-  · exact absurd h.1 hne
-  · exact absurd h.2.1 hd.2
-  · obtain ⟨_, _, he, hl, hm, rfl⟩ := h
-    exact ⟨he, hl, hm, rfl, rfl, rfl⟩
-
-theorem drift : FeedDownDriftsWithPremium := by
-  intro i o hd h
-  have hne : i.state ≠ STATE_SETTLING := hd.1 ▸ live_ne_settling
-  obtain ⟨⟨hlo, hhi, _, hmv, hsl⟩, a, per, raw, d, ha, hper, hraw, hdd, h | h | h⟩ := plan_ok h
-  · exact absurd h.1 hne
-  · exact absurd h.2.1 hd.2
-  obtain ⟨_, _, held, _, hm, rfl⟩ := h
-  have hB := bps_nat
-  replace hlo : BPS_DEN ≤ i.mkt.mark := hlo.resolve_left fun z => Bool.noConfusion (held.symm.trans z.2)
-  have hmk := UInt64.le_iff_toNat_le.mp hlo
-  have hmk' := UInt64.le_iff_toNat_le.mp hhi
-  -- a premium of zero gives a nudge of zero, which the repeat check refuses
-  have hsome : i.mkt.premium ≠ 0 ∧ i.mkt.premium ≠ PREM_ZERO := by
-    have none : i.mkt.premium = 0 ∨ i.mkt.premium = PREM_ZERO → False := by
-      intro hz
-      have hup : ¬ i.mkt.premium > PREM_ZERO := by
-        rcases hz with hz | hz <;> rw [hz] <;> decide
-      have hmag : (if i.mkt.premium == 0 then 0 else
-          if i.mkt.premium > PREM_ZERO then i.mkt.premium - PREM_ZERO
-          else PREM_ZERO - i.mkt.premium) = 0 := by
-        rcases hz with hz | hz <;> rw [hz] <;> decide
-      rw [hmag] at hper
-      have h0 : (if (0 : UInt64) < i.mkt.maxMove * 100 then 0 else i.mkt.maxMove * 100) = 0 := by
-        split <;> rename_i h'
-        · rfl
-        · exact UInt64.le_antisymm (UInt64.not_lt.mp h') (UInt64.le_iff_toNat_le.mpr (Nat.zero_le _))
-      rw [h0] at hper
-      have hper0 : per.toNat = 0 := by rw [hper]; simp
-      have hraw0 : raw.toNat = 0 := by rw [hraw, hper0]; simp
-      have hn : (if raw < a then raw else a).toNat = 0 := by rw [ite_min, hraw0]; omega
-      apply hm
-      apply UInt64.toNat_inj.mp
-      simp only [hup, decide_false, ite_false]
-      have hcand := downCand_toNat i.mkt.mark (if raw < a then raw else a)
-      rw [hn] at hcand
-      rw [clamp_down _ _ _ _ (.inl (by omega)) hlo, hcand]
-      omega
-    exact ⟨fun c => none (.inl c), fun c => none (.inr c)⟩
-  have hnudge : (if raw < a then raw else a).toNat = nudge i := by
+theorem products {x : Facts} (range : x.InRange) (takes : x.Takes) :
+    ∃ a limit per raw band, Products x a limit per raw band := by
+  obtain ⟨conf, horizon, decay, last⟩ := range
+  obtain ⟨_, high, _, small, _⟩ := takes
+  have conf := UInt64.le_iff_toNat_le.mp conf
+  have last := UInt64.le_iff_toNat_le.mp last
+  have high := UInt64.le_iff_toNat_le.mp high
+  have most := hundred small
+  have small := UInt64.le_iff_toNat_le.mp small
+  rw [show MAX_PRICE.toNat = 1000000000000 by decide] at last high
+  have bps := bps_nat
+  have move : (moveOf x).toNat ≤ x.mkt.maxMove.toNat := by
+    unfold moveOf
+    split
+    · rw [UInt64.toNat_shiftRight]
+      exact Nat.shiftRight_le _ _
+    · exact Nat.le_refl _
+  have premium : (premiumOf x).toNat ≤ 1000000 := by
+    unfold premiumOf
+    dsimp only
+    rw [ite_min, most]
+    omega
+  have slots : (slotsOf x).toNat < 65536 := by
+    unfold slotsOf
     rw [ite_min]
-    have h100 : (i.mkt.maxMove * 100).toNat = i.mkt.maxMove.toNat * 100 := by
-      have := UInt64.le_iff_toNat_le.mp hmv
-      have h' : (100 : UInt64).toNat = 100 := rfl
-      have hB' : BPS_DEN.toNat = 10000 := bps_nat
-      rw [UInt64.toNat_mul, h']
-      omega
-    have hmag : (if i.mkt.premium == 0 then 0 else
-        if i.mkt.premium > PREM_ZERO then i.mkt.premium - PREM_ZERO
-        else PREM_ZERO - i.mkt.premium).toNat
-        = (i.mkt.premium.toNat - PREM_ZERO.toNat) + (PREM_ZERO.toNat - i.mkt.premium.toNat) := by
-      have h0 : (i.mkt.premium == 0) = false := by simpa using hsome.1
-      rw [h0]
-      simp only [Bool.false_eq_true, ite_false]
-      split <;> rename_i h'
-      · have := UInt64.lt_iff_toNat_lt.mp h'
-        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt h')]; omega
-      · have h'' := mt UInt64.lt_iff_toNat_lt.mpr h'
-        rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))]; omega
-    have hdt : (if i.slot - i.mkt.lastSlot < i.cfg.decay then i.slot - i.mkt.lastSlot
-        else i.cfg.decay).toNat
-        = min (i.slot.toNat - i.mkt.lastSlot.toNat) i.cfg.decay.toNat := by
-      rw [ite_min, UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt hsl)]
-    unfold nudge
-    rw [← ha, hraw, hper, ite_min, hmag, h100, hdt]
-    exact Nat.min_comm _ _
-  refine ⟨hsome.1, hsome.2, fun hp => ?_, fun hp => ?_⟩
-  · have hp' : i.mkt.premium > PREM_ZERO := hp
-    simp only [hp', decide_true, ite_true]
-    have hcand := upCand_toNat (n := if raw < a then raw else a) hhi
-    have hc : i.mkt.mark ≤ MAX_PRICE → i.mkt.mark ≤
-        (if (if raw < a then raw else a) <= MAX_PRICE - i.mkt.mark
-          then i.mkt.mark + (if raw < a then raw else a) else MAX_PRICE) := fun _ =>
-      UInt64.le_iff_toNat_le.mpr (by rw [hcand]; omega)
-    rw [clamp_up _ _ _ _ hc hhi, hcand, hnudge, hdd]
     omega
-  · have hp' : ¬ i.mkt.premium > PREM_ZERO := UInt64.lt_asymm hp
-    simp only [hp', decide_false, ite_false]
-    have hcand := downCand_toNat i.mkt.mark (if raw < a then raw else a)
-    rw [clamp_down _ _ _ _ (.inl (by rw [hcand]; omega)) hlo, hcand, hnudge, hdd]
-    omega
+  obtain ⟨a, ha⟩ := mulDiv_some (a := x.mkt.mark) (b := moveOf x) (d := BPS_DEN) (by decide)
+    (Nat.lt_of_le_of_lt (share_le (by omega)) x.mkt.mark.toNat_lt)
+  obtain ⟨limit, hl⟩ := mulDiv_some (a := x.feed.price) (b := x.cfg.maxConf) (d := BPS_DEN) (by decide)
+    (Nat.lt_of_le_of_lt (share_le conf) x.feed.price.toNat_lt)
+  obtain ⟨per, hp⟩ := mulDiv_some (a := x.mkt.mark) (b := premiumOf x) (d := POS_SCALE) (by decide)
+    (Nat.lt_of_le_of_lt (share_le premium) x.mkt.mark.toNat_lt)
+  have per_ : per.toNat ≤ 1000000000000 := by
+    rw [mulDiv_ok hp]
+    exact Nat.le_trans (share_le premium) high
+  obtain ⟨raw, hr⟩ := mulDiv_some (a := per) (b := slotsOf x) (d := x.cfg.horizon) horizon
+    (Nat.lt_of_le_of_lt (Nat.div_le_self _ _)
+      (Nat.lt_of_le_of_lt (Nat.mul_le_mul per_ (Nat.le_of_lt slots)) (by decide)))
+  obtain ⟨band, hb⟩ := mulDiv_some (a := x.cfg.lastLive) (b := x.cfg.band.toUInt64) (d := BPS_DEN) (by decide)
+    (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) (by
+      rw [UInt16.toNat_toUInt64]
+      exact Nat.lt_of_le_of_lt (Nat.mul_le_mul last (Nat.le_of_lt x.cfg.band.toNat_lt)) (by decide)))
+  exact ⟨a, limit, per, raw, band, ha, hl, hp, hr, hb⟩
 
-theorem inRange : MarkStaysInRange := by
-  intro i o hs hset hfeed h
-  have hr := (plan_ok h).1
-  have hlo : i.mkt.empty = false → BPS_DEN.toNat ≤ i.mkt.mark.toNat := fun held =>
-    UInt64.le_iff_toNat_le.mp (hr.1.resolve_left fun z => Bool.noConfusion (held.symm.trans z.2))
-  have hhi := UInt64.le_iff_toNat_le.mp hr.2.1
-  have hBM : BPS_DEN.toNat ≤ MAX_PRICE.toNat := by decide
+theorem alwaysWhenItCan : AlwaysWhenItCan := fun x range takes => by
+  obtain ⟨a, limit, per, raw, band, p⟩ := products range takes
+  exact ⟨_, (plan_iff x).mpr ⟨a, limit, per, raw, band, p, (checks_iff p).mpr takes, rfl⟩⟩
+
+section
+variable {x : Facts} {o : CrankOut} (decided : x.decides = .ok o)
+include decided
+
+theorem mark_of_held (held : x.mkt.empty = false) : BPS_DEN ≤ x.mkt.mark :=
+  (thePrice x o decided).1.2.2.2.2.1.resolve_left fun z => Bool.noConfusion (held.symm.trans z.2.1)
+
+theorem allowed_pos (held : x.mkt.empty = false) : 1 ≤ x.allowed := by
+  have low := UInt64.le_iff_toNat_le.mp (mark_of_held decided held)
+  have two : 2 ≤ x.mkt.maxMove.toNat := UInt64.le_iff_toNat_le.mp (thePrice x o decided).1.2.2.1
+  rw [bps_nat] at low
+  have some_ : 1 ≤ (if x.slot = x.mkt.lastSlot + 1 then x.mkt.maxMove.toNat / 2 else x.mkt.maxMove.toNat) := by
+    split
+    all_goals omega
+  unfold Facts.allowed
+  exact (Nat.le_div_iff_mul_le (by decide)).mpr (Nat.le_trans (by decide) (Nat.mul_le_mul low some_))
+
+/-- **The mark stays between $0.01 and `MAX_PRICE`,** as long as the settled price and the feed's price do. -/
+theorem inRange (settled : x.Settling → BPS_DEN ≤ x.cfg.settled ∧ x.cfg.settled ≤ MAX_PRICE)
+    (feed : x.feed.fresh = true → x.feed.price ≤ MAX_PRICE) : BPS_DEN ≤ o.mark ∧ o.mark ≤ MAX_PRICE := by
+  obtain ⟨⟨_, high, _, _, _, moves⟩, settling, good, down⟩ := thePrice x o decided
+  have held := mark_of_held decided
+  have high := UInt64.le_iff_toNat_le.mp high
+  have order : BPS_DEN.toNat ≤ MAX_PRICE.toNat := by decide
   suffices BPS_DEN.toNat ≤ o.mark.toNat ∧ o.mark.toNat ≤ MAX_PRICE.toNat from
     ⟨UInt64.le_iff_toNat_le.mpr this.1, UInt64.le_iff_toNat_le.mpr this.2⟩
-  have steps : ∀ t : UInt64, Steps i t o.mark → BPS_DEN.toNat ≤ t.toNat → t.toNat ≤ MAX_PRICE.toNat →
+  have steps : ∀ t : UInt64, x.GoesTo t o.mark → BPS_DEN.toNat ≤ t.toNat → t.toNat ≤ MAX_PRICE.toNat →
       BPS_DEN.toNat ≤ o.mark.toNat ∧ o.mark.toNat ≤ MAX_PRICE.toNat := by
-    intro t ht h1 h2
-    unfold Steps toward at ht
-    split at ht
+    intro t goes h1 h2
+    unfold Facts.GoesTo at goes
+    dsimp only at goes
+    split at goes
     · omega
-    · rename_i held
-      have := hlo (Bool.eq_false_iff.mpr held)
-      split at ht <;> omega
-  by_cases hst : i.state = STATE_SETTLING
-  · have hb := hset hst
-    exact steps _ (settling i o hst h).1 (UInt64.le_iff_toNat_le.mp hb.1)
-      (UInt64.le_iff_toNat_le.mp hb.2)
-  have hlive : i.state = STATE_LIVE := hs.resolve_right hst
-  by_cases hu : Usable i
-  · obtain ⟨hl, _, _, ht⟩ := usable i o hlive hu h
-    have hp := UInt64.le_iff_toNat_le.mp (hfeed hu.1)
-    have hmax : (max i.feed.price BPS_DEN).toNat = max i.feed.price.toNat BPS_DEN.toNat := by
-      show (if i.feed.price ≤ BPS_DEN then BPS_DEN else i.feed.price).toNat = _
-      split <;> rename_i h1
-      · have := UInt64.le_iff_toNat_le.mp h1; omega
-      · have := mt UInt64.le_iff_toNat_le.mpr h1; omega
-    rw [hl] at ht
-    exact steps _ ht (by omega) (by omega)
-  have := hlo (noRepeat i o ⟨hlive, hu⟩ h).1
-  obtain ⟨h0, h1, hup, hdown⟩ := drift i o ⟨hlive, hu⟩ h
-  by_cases hp : PREM_ZERO < i.mkt.premium
-  · rw [hup hp]; omega
-  · have hp' : i.mkt.premium < PREM_ZERO :=
-      UInt64.lt_of_le_of_ne (UInt64.not_lt.mp hp) h1
-    rw [hdown hp']; omega
-
-theorem firstPrice : FirstPrice := by
-  intro i o z h
-  have empty : i.mkt.empty = true :=
-    ((plan_ok h).1.1.resolve_right fun c => by rw [z] at c; exact absurd c (by decide)).2
-  have floor : i.state ≠ STATE_SETTLING → BPS_DEN ≤ i.feed.price := fun hs => by
-    unfold crankPlan at h
-    obtain ⟨_, _, h0⟩ := Scalar.eval_ok_bind.mp h
-    obtain ⟨_, hf, _⟩ := Scalar.eval_ok_bind.mp h0
-    have := Scalar.eval_ok_require.mp hf
-    simpa [z, hs, empty] using this
-  obtain ⟨_, a, _, _, _, _, _, _, _, h' | h' | h'⟩ := plan_ok h
-  · obtain ⟨hs, rfl⟩ := h'
-    refine .inl ⟨hs, UInt64.toNat_inj.mp ?_⟩
-    rw [step_toNat, ite_eq_left empty]
-  · obtain ⟨hs, hu, rfl⟩ := h'
-    have big := floor hs
-    have top : max i.feed.price BPS_DEN = i.feed.price := by
-      show (if i.feed.price ≤ BPS_DEN then BPS_DEN else i.feed.price) = i.feed.price
-      split <;> rename_i le
-      · exact UInt64.le_antisymm big le
-      · rfl
-    refine .inr ⟨hs, hu, big, UInt64.toNat_inj.mp ?_⟩
-    rw [step_toNat, ite_eq_left empty, top]
-  · exact Bool.noConfusion (empty.symm.trans h'.2.2.1)
-
-theorem crankPromises : CrankPromises :=
-  { refusals, settling, usable, neverStuck, noRepeat, drift, inRange, firstPrice }
-
-/-- One accepted price decision, in a market with open positions, moves the mark by at most
-`allowed`. -/
-def CrankStepBounded : Prop :=
-  ∀ i o, i.state = STATE_LIVE ∨ i.state = STATE_SETTLING → i.mkt.empty = false →
-    (crankPlan i).eval = .ok o →
-    o.mark.toNat ≤ i.mkt.mark.toNat + allowedNat i ∧
-      i.mkt.mark.toNat ≤ o.mark.toNat + allowedNat i
-
-private theorem toward_near (mark target a : Nat) :
-    toward mark target a ≤ mark + a ∧ mark ≤ toward mark target a + a := by
-  unfold toward
-  split <;> omega
-
-theorem crankStepBounded : CrankStepBounded := by
-  intro i o state open_ accepted
-  have promises := crankPromises
-  have stepped : ∀ target, Steps i target o.mark →
-      o.mark.toNat ≤ i.mkt.mark.toNat + allowedNat i ∧
-        i.mkt.mark.toNat ≤ o.mark.toNat + allowedNat i := by
-    intro target steps
-    unfold Steps at steps
-    rw [open_] at steps
-    simp only [Bool.false_eq_true, ↓reduceIte] at steps
-    rw [steps]
-    exact toward_near _ _ _
-  rcases state with live | settling
-  · by_cases usable : Usable i
-    · exact stepped _ (promises.usable i o live usable accepted).2.2.2
-    · have down : FeedDown i := ⟨live, usable⟩
-      obtain ⟨set_, unset, up, dn⟩ := promises.drift i o down accepted
-      have near : nudge i ≤ allowedNat i := Nat.min_le_left _ _
-      rcases UInt64.lt_or_lt_of_ne unset with below | above
-      · rw [dn below]
+    · rename_i some_
+      have := UInt64.le_iff_toNat_le.mp (held (Bool.eq_false_iff.mpr some_))
+      split at goes
+      all_goals omega
+  by_cases s : x.Settling
+  · exact steps _ (settling s).1 (UInt64.le_iff_toNat_le.mp (settled s).1) (UInt64.le_iff_toNat_le.mp (settled s).2)
+  by_cases g : x.Good
+  · have top := UInt64.le_iff_toNat_le.mp (feed g.1)
+    have larger : (max x.feed.price BPS_DEN).toNat = max x.feed.price.toNat BPS_DEN.toNat := by
+      change (if x.feed.price ≤ BPS_DEN then BPS_DEN else x.feed.price).toNat = _
+      split
+      · rename_i h
+        have := UInt64.le_iff_toNat_le.mp h
         omega
-      · rw [up above]
+      · rename_i h
+        have := mt UInt64.le_iff_toNat_le.mpr h
         omega
-  · exact stepped _ (promises.settling i o settling accepted).1
+    exact steps _ (good s g).1 (by omega) (by omega)
+  · have low := UInt64.le_iff_toNat_le.mp (held ((moves.resolve_left s).resolve_left g).1)
+    rw [(down s g).1]
+    unfold Facts.drift
+    dsimp only
+    split
+    · omega
+    split
+    all_goals omega
+
+/-- **A market without a price gets exactly the price of the feed, or the settled price.** -/
+theorem firstPrice (none_ : x.mkt.mark = 0) :
+    (x.Settling ∧ o.mark = x.cfg.settled) ∨
+      (¬ x.Settling ∧ x.Good ∧ BPS_DEN ≤ x.feed.price ∧ o.mark = x.feed.price) := by
+  obtain ⟨⟨_, _, _, _, mark, moves⟩, settling, good, _⟩ := thePrice x o decided
+  obtain ⟨_, empty, priced⟩ := mark.resolve_right fun low => by
+    rw [none_] at low
+    exact absurd low (by decide)
+  have at_ {t : UInt64} (goes : x.GoesTo t o.mark) : o.mark = t := by
+    unfold Facts.GoesTo at goes
+    dsimp only at goes
+    rw [ite_eq_left empty] at goes
+    exact UInt64.toNat_inj.mp goes
+  by_cases s : x.Settling
+  · exact .inl ⟨s, at_ (settling s).1⟩
+  · have g := (moves.resolve_left s).resolve_right fun d => Bool.noConfusion (empty.symm.trans d.1)
+    have low := priced.resolve_left s
+    refine .inr ⟨s, g, low, (at_ (good s g).1).trans ?_⟩
+    change (if x.feed.price ≤ BPS_DEN then BPS_DEN else x.feed.price) = x.feed.price
+    split
+    · exact UInt64.le_antisymm low (by assumption)
+    · rfl
+
+/-- **One crank moves the mark by at most `allowed`,** in a market with open positions. -/
+theorem stepBounded (held : x.mkt.empty = false) :
+    o.mark.toNat ≤ x.mkt.mark.toNat + x.allowed ∧ x.mkt.mark.toNat ≤ o.mark.toNat + x.allowed := by
+  obtain ⟨_, settling, good, down⟩ := thePrice x o decided
+  have steps {t : UInt64} (goes : x.GoesTo t o.mark) :
+      o.mark.toNat ≤ x.mkt.mark.toNat + x.allowed ∧ x.mkt.mark.toNat ≤ o.mark.toNat + x.allowed := by
+    unfold Facts.GoesTo at goes
+    dsimp only at goes
+    rw [ite_eq_right (Bool.eq_false_iff.mp held)] at goes
+    split at goes
+    all_goals omega
+  by_cases s : x.Settling
+  · exact steps (settling s).1
+  by_cases g : x.Good
+  · exact steps (good s g).1
+  · have near : x.push ≤ x.allowed := Nat.min_le_left _ _
+    rw [(down s g).1]
+    unfold Facts.drift
+    dsimp only
+    split
+    · omega
+    split
+    all_goals omega
+end
+
+theorem neverStuck : NeverStuck := by
+  intro x o decided held
+  obtain ⟨_, settling, good, _⟩ := thePrice x o decided
+  have some_ := allowed_pos decided held
+  have low := UInt64.le_iff_toNat_le.mp (mark_of_held decided held)
+  have moves {t : UInt64} (goes : x.GoesTo t o.mark) (away : x.mkt.mark ≠ t) : o.mark ≠ x.mkt.mark := by
+    intro same
+    have : x.mkt.mark.toNat ≠ t.toNat := fun c => away (UInt64.toNat_inj.mp c)
+    rw [bps_nat] at low
+    unfold Facts.GoesTo at goes
+    dsimp only at goes
+    rw [ite_eq_right (Bool.eq_false_iff.mp held), same] at goes
+    split at goes
+    all_goals omega
+  exact ⟨fun s => moves (settling s).1, fun s g => moves (good s g).1⟩
 
 end Percolator.Oracles.Proofs.EwmaCrankPlan

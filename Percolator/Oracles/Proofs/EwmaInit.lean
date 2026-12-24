@@ -80,52 +80,122 @@ theorem plan_ok {a : InitArgs} {m : InitMkt} {d : UInt64} (h : (initPlan a m).ev
     rw [← h]
     exact ⟨f1, f2, f3, rfl, f5, h11⟩
 
-theorem crankable : Crankable := by
-  intro a m d h
-  obtain ⟨⟨h1, h2, h3, h4⟩, _, _, hm, hk, ⟨_, _, _, hz, _⟩, _, ht, hd, _⟩ := plan_ok h
-  refine ⟨h1, h2, h3, h4, hk, hz, hd, hm, fun t => ?_⟩
-  obtain ⟨a1, a2, a3, a4, _⟩ := ht t
-  exact ⟨a1, a2, a3, a4⟩
+private theorem bps : BPS_DEN.toNat = 10000 := by decide
 
-theorem feeBudget : FeeBudget := by
-  intro a m d h
-  obtain ⟨_, _, _, _, _, _, _, _, _, fee⟩ := plan_ok h
-  exact fee
+theorem handled (kind : UInt8) : hasHandler kind = true ↔ kind ≤ FEED_SWITCHBOARD := by
+  revert kind
+  decide
 
-theorem limits : Limits := by
-  intro a m d h
-  obtain ⟨_, _, _, _, _, ⟨_, _, conf, _, horizon⟩, _, ht, _⟩ := plan_ok h
-  refine ⟨conf, horizon, fun t => ?_⟩
-  obtain ⟨_, _, _, _, age, settleConf⟩ := ht t
-  exact ⟨age, settleConf⟩
-
-theorem band : Band := by
-  intro a m d h
-  obtain ⟨_, ⟨hm, hi⟩, ⟨hb, hw⟩, _⟩ := plan_ok h
-  refine ⟨hm, hi, hb, ?_⟩
+theorem band_iff {a : InitArgs} {m : InitMkt} (margins : m.mmBps ≤ m.imBps ∧ m.imBps ≤ BPS_DEN) :
+    a.band.toUInt64 * (BPS_DEN + m.mmBps) ≤ (m.imBps - m.mmBps) * BPS_DEN ↔
+      a.band.toNat * (10000 + m.mmBps.toNat) ≤ (m.imBps.toNat - m.mmBps.toNat) * 10000 := by
+  obtain ⟨hm, hi⟩ := margins
   have i := UInt64.le_iff_toNat_le.mp hi
   have mm := UInt64.le_iff_toNat_le.mp hm
-  have bps : BPS_DEN.toNat = 10000 := by decide
-  have w := UInt64.le_iff_toNat_le.mp hw
+  rw [bps] at i
   have e : a.band.toUInt64.toNat = a.band.toNat := UInt16.toNat_toUInt64 _
   have small : a.band.toNat < 65536 := a.band.toNat_lt
   have sum : (BPS_DEN + m.mmBps).toNat = 10000 + m.mmBps.toNat := by
-    rw [UInt64.toNat_add, bps]; omega
+    rw [UInt64.toNat_add, bps]
+    omega
   have left : a.band.toNat * (10000 + m.mmBps.toNat) < 2 ^ 64 :=
     Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_of_lt small) (by omega : 10000 + m.mmBps.toNat ≤ 20000))
       (by decide)
   have right : (m.imBps.toNat - m.mmBps.toNat) * 10000 < 2 ^ 64 :=
-    Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (by omega : m.imBps.toNat - m.mmBps.toNat ≤ 10000))
-      (by decide)
-  rw [UInt64.toNat_mul, UInt64.toNat_mul, UInt64.toNat_sub_of_le _ _ hm, sum, e, bps,
-    Nat.mod_eq_of_lt left, Nat.mod_eq_of_lt right] at w
-  exact w
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ (by omega : m.imBps.toNat - m.mmBps.toNat ≤ 10000)) (by decide)
+  rw [UInt64.le_iff_toNat_le, UInt64.toNat_mul, UInt64.toNat_mul, UInt64.toNat_sub_of_le _ _ hm, sum, e, bps,
+    Nat.mod_eq_of_lt left, Nat.mod_eq_of_lt right]
 
-theorem ages : Ages := by
-  intro a m d h
-  obtain ⟨_, _, _, _, _, ⟨g1, g2, _⟩, hs, _⟩ := plan_ok h
-  exact ⟨g1, g2, hs⟩
+theorem low_half (x : UInt64) : (x &&& 0xFFFF).toNat < 65536 := by
+  rw [UInt64.toNat_and]
+  exact Nat.lt_of_le_of_lt Nat.and_le_right (by decide)
 
+/-- The program's test of the fee does not overflow, so it is the one on the page. -/
+theorem fee_iff {move fund decay fee horizon : UInt64} (moves : move ≤ BPS_DEN) (funds : fund ≤ MAX_FUND_8H_BPS)
+    (decays : decay.toNat < 65536) (fees : fee ≤ BPS_DEN) (far : horizon ≤ MAX_MARK_HORIZON_SLOTS) :
+    evBudgetOkU64 move fund decay fee horizon = true ↔
+      2 * max fund.toNat move.toNat * decay.toNat * (horizon.toNat + 72000) ≤ fee.toNat * 72000 * horizon.toNat := by
+  have hours : SLOTS_PER_8H.toNat = 72000 := by decide
+  have most : MAX_FUND_8H_BPS.toNat ≤ 10000 := by decide
+  have m := UInt64.le_iff_toNat_le.mp moves
+  have f := UInt64.le_iff_toNat_le.mp funds
+  have t := UInt64.le_iff_toNat_le.mp fees
+  have h := UInt64.le_iff_toNat_le.mp far
+  rw [bps] at m t
+  rw [show MAX_MARK_HORIZON_SLOTS.toNat = 10000000 by decide] at h
+  unfold evBudgetOkU64
+  dsimp only
+  rw [show (if fund > move then fund else move) = (if fund > move then fund else move) from rfl]
+  have rate : (if fund > move then fund else move).toNat = max fund.toNat move.toNat := by
+    split
+    · rename_i g
+      have := UInt64.lt_iff_toNat_lt.mp g
+      omega
+    · rename_i g
+      have : ¬ move.toNat < fund.toNat := fun x => g (UInt64.lt_iff_toNat_lt.mpr x)
+      omega
+  generalize (if fund > move then fund else move) = r at rate
+  rw [← rate]
+  have small : r.toNat ≤ 10000 := by omega
+  have p1 : 2 * r.toNat ≤ 20000 := by omega
+  have p2 : 2 * r.toNat * decay.toNat ≤ 20000 * 65536 := Nat.mul_le_mul p1 (Nat.le_of_lt decays)
+  have p3 : 2 * r.toNat * decay.toNat * (horizon.toNat + 72000) ≤ 20000 * 65536 * 10072000 :=
+    Nat.mul_le_mul p2 (by omega)
+  have q1 : fee.toNat * 72000 ≤ 10000 * 72000 := Nat.mul_le_mul_right _ t
+  have q2 : fee.toNat * 72000 * horizon.toNat ≤ 10000 * 72000 * 10000000 := Nat.mul_le_mul q1 h
+  rw [decide_eq_true_iff, UInt64.le_iff_toNat_le]
+  simp only [UInt64.toNat_mul, UInt64.toNat_add, hours, show (2 : UInt64).toNat = 2 by decide]
+  rw [Nat.mod_eq_of_lt (show 2 * r.toNat < 2 ^ 64 by omega),
+    Nat.mod_eq_of_lt (show 2 * r.toNat * decay.toNat < 2 ^ 64 by omega),
+    Nat.mod_eq_of_lt (show horizon.toNat + 72000 < 2 ^ 64 by omega),
+    Nat.mod_eq_of_lt (show 2 * r.toNat * decay.toNat * (horizon.toNat + 72000) < 2 ^ 64 by omega),
+    Nat.mod_eq_of_lt (show fee.toNat * 72000 < 2 ^ 64 by omega),
+    Nat.mod_eq_of_lt (show fee.toNat * 72000 * horizon.toNat < 2 ^ 64 by omega)]
+
+theorem accepted {a : InitArgs} {m : InitMkt} {d : UInt64} (h : (initPlan a m).eval = .ok d) :
+    Accepted a m ∧ d = decayOf m := by
+  obtain ⟨market, margins, ⟨some_, wide⟩, mode, feed, ⟨young, old, conf, near, far⟩, age, terminal, lasts,
+    funded, paid, most, is, fund, fee⟩ := plan_ok h
+  subst is
+  exact ⟨{ market, mode, feed := (handled _).mp feed, ages := ⟨young, old, age⟩, conf, horizon := ⟨near, far⟩
+           terminal := fun t =>
+            have ⟨kind, low, order, high, one, narrow⟩ := terminal t
+            ⟨(handled _).mp kind, one, narrow, low, order, high⟩
+           margins, band := ⟨some_, (band_iff margins).mp wide⟩, funding := ⟨funded, lasts, fund⟩
+           fee := ⟨paid, most, (fee_iff market.2.2.2 fund (low_half _) most far).mp fee⟩ }, rfl⟩
+
+theorem planned {a : InitArgs} {m : InitMkt} (h : Accepted a m) : (initPlan a m).eval = .ok (decayOf m) := by
+  have fee := (fee_iff h.market.2.2.2 h.funding.2.2 (low_half _) h.fee.2.1 h.horizon.2).mpr h.fee.2.2
+  have wide := (band_iff h.margins).mpr h.band.2
+  unfold initPlan
+  refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ?_, ?_⟩
+  · simpa [and_assoc] using h.market
+  refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ?_, ?_⟩
+  · simpa using h.margins
+  refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ?_, ?_⟩
+  · simpa using And.intro h.band.1 wide
+  refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ?_, ?_⟩
+  · simpa using h.mode
+  refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ((handled _).mpr h.feed), ?_⟩
+  refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ?_, ?_⟩
+  · simpa [and_assoc] using And.intro h.ages.1 (And.intro h.ages.2.1 (And.intro h.conf h.horizon))
+  refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr (decide_eq_true h.ages.2.2), ?_⟩
+  refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ?_, ?_⟩
+  · by_cases t : a.mode = MODE_TERMINAL
+    · rw [(handled _).mpr (h.terminal t).1, Bool.or_true]
+    · rw [bne_iff_ne.mpr t, Bool.true_or]
+  refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ?_, ?_⟩
+  · by_cases t : a.mode = MODE_TERMINAL
+    · rw [Bool.or_eq_true_iff]
+      right
+      simpa [and_assoc] using (h.terminal t).2
+    · rw [bne_iff_ne.mpr t, Bool.true_or]
+  refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ?_, ?_⟩
+  · have := And.intro h.funding.1 (And.intro h.fee.1 (And.intro h.fee.2.1 h.funding.2))
+    unfold decayOf maxFundOf at this
+    simpa [and_assoc] using this
+  refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr fee, ?_⟩
+  exact Scalar.eval_ok_pure.mpr rfl
 
 /-! ### The handler -/
 
@@ -473,13 +543,12 @@ theorem chosen (d : Init) (ok : d.ok) :
   · exact nomatch done
 
 /-- Everything a successful Init established, for either number of accounts. -/
-structure Ran (d : Init) (s : Setup) (bump : UInt8) (decay : UInt64) : Prop where
+structure Ran (d : Init) (s : Setup) (bump : UInt8) : Prop where
   allowed : d.Allowed
   canonical : CanonicalBump (seeds d.oracle.key) d.pid d.authority.key bump
-  planned : (initPlan d.args d.mkt).eval = .ok decay
-  record : newOracle s bump d.c.slot decay = d.record bump decay
+  record : newOracle s bump d.c.slot (decayOf d.mkt) = d.record bump
   wrote : Wrote d.c d.committed d.pid
-    [(d.oracle.key, (Percolator.EwmaOracle.Rec.Oracle.init (newOracle s bump d.c.slot decay)).words)]
+    [(d.oracle.key, (Percolator.EwmaOracle.Rec.Oracle.init (newOracle s bump d.c.slot (decayOf d.mkt))).words)]
   calls : d.calls = []
 
 /-- The settle feed, as the handler sees it at account `i`. -/
@@ -487,14 +556,14 @@ def SettleSide {n : Nat} (d : Init) (x : Query.Inputs (Fin n)) (settle : Fin n) 
   x.key settle = d.settle.key ∧ (x.acct settle).owner = d.settle.old.owner ∧
     (x.acct settle).lamports = d.settle.old.lamports
 
-theorem expected_record (d : Init) (bump : UInt8) (decay : UInt64) {n : Nat}
+theorem expected_record (d : Init) (bump : UInt8) {n : Nat}
     (x : Query.Inputs (Fin n)) (core mkt feed settle : Fin n) (data : x.ix = d.ix)
     (hcore : x.key core = d.core.key) (hmkt : x.key mkt = d.market.key)
     (market : (x.acct mkt).data = (d.c.acctOrEmpty d.market.key).data)
     (before : d.market.before = Percolator.Rec.Market.readBytes (d.c.acctOrEmpty d.market.key).data)
     (hfeed : x.key feed = d.feed.key) (howner : (x.acct feed).owner = d.feed.old.owner)
     (side : SettleSide d x settle) :
-    newOracle (expected x core mkt feed settle) bump d.c.slot decay = d.record bump decay ∧
+    newOracle (expected x core mkt feed settle) bump d.c.slot (decayOf d.mkt) = d.record bump ∧
       (expected x core mkt feed settle).args = d.args ∧ (expected x core mkt feed settle).mkt = d.mkt := by
   have args : (expected x core mkt feed settle).args = d.args := by
     change argsOf x.ix = argsOf d.ix
@@ -505,9 +574,10 @@ theorem expected_record (d : Init) (bump : UInt8) (decay : UInt64) {n : Nat}
     rw [market, before]
     rfl
   refine ⟨?_, args, mkts⟩
-  have flags : (expected x core mkt feed settle).flags = flagsOf d := by
+  have flags : (expected x core mkt feed settle).flags = (if d.feedId ≠ default then FLAG_PIN_LIVE_FID else 0) |||
+      (if d.settleFeedId ≠ default then FLAG_PIN_SETTLE_FID else 0) := by
     change (_ ||| _ : UInt8) = _
-    unfold flagsOf Init.feedId Init.settleFeedId
+    unfold Init.feedId Init.settleFeedId
     rw [data]
     simp only [nonZero_iff]
   unfold newOracle Init.record
@@ -520,7 +590,7 @@ theorem expected_record (d : Init) (bump : UInt8) (decay : UInt64) {n : Nat}
 theorem allowed_of (d : Init) {n : Nat} (x : Query.Inputs (Fin n)) (auth core mkt feed settle : Fin n)
     (data : x.ix = d.ix) (checked : Conds x auth core mkt feed settle)
     (byte : d.hasSettle ≤ 1) (count : d.metas.length = 5 + (if d.hasSettle = 1 then 1 else 0))
-    (distinct : d.Distinct) (decay : UInt64) (planned : (initPlan d.args d.mkt).eval = .ok decay)
+    (distinct : d.Distinct) (choices : Accepted d.args d.mkt)
     (signed : d.oracle.signed ∧ d.oracle.writable)
     (fresh : IsRecord d.oracle.old d.pid Percolator.EwmaOracle.Rec.Oracle.size 0)
     (market : IsRecord d.market.old d.core.key Percolator.Rec.Market.size Percolator.MAGIC_MARKET)
@@ -536,7 +606,7 @@ theorem allowed_of (d : Init) {n : Nat} (x : Query.Inputs (Fin n)) (auth core mk
     exact (CommitCoverage.fullBundle (progId := d.pid) d.fits).ixSlice_len_toNat.symm.trans h
   refine
     { accounts := ⟨count, distinct⟩, length := len, settleByte := byte, band := data ▸ checked.band,
-      plan := ⟨decay, planned⟩, signed, fresh, authority, market,
+      choices, signed, fresh, authority, market,
       core := fun e => checked.core ((hcore.trans e).trans pid.symm), active := ?_, named := ?_,
       pinned := by have h := checked.pinned; rw [data] at h; exact h,
       settlePinned := by have h := checked.settlePinned; rw [data] at h; exact h,
@@ -547,7 +617,7 @@ theorem allowed_of (d : Init) {n : Nat} (x : Query.Inputs (Fin n)) (auth core mk
     exact (congrArg (fun b => (Percolator.Rec.Market.readBytes b).oracleAuth) mdata).symm.trans
       (checked.named.trans hauth)
 
-theorem ran (d : Init) (ok : d.ok) : ∃ s bump decay, Ran d s bump decay := by
+theorem ran (d : Init) (ok : d.ok) : ∃ s bump, Ran d s bump := by
   rcases chosen d ok with ⟨byte, run⟩ | ⟨byte, run⟩
   · rw [plain_eq] at run
     obtain ⟨count, s, decay, saw, address, sat, read, computed, distinct, calls, wrote⟩ :=
@@ -568,15 +638,16 @@ theorem ran (d : Init) (ok : d.ok) : ∃ s bump decay, Ran d s bump decay := by
       exact ⟨rfl, rfl, rfl⟩
     obtain ⟨record, args, mkts⟩ := expected_record d
       (plainAuthority.bump (trailingInputs d.c d.metas d.sg d.ix d.pid
-        (prefixIndex 5 (Nat.le_of_eq count.symm)) 5)) decay
+        (prefixIndex 5 (Nat.le_of_eq count.symm)) 5))
       (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 5 (Nat.le_of_eq count.symm)) 5) 2 3 4 4
       saw.data rfl rfl rfl rfl rfl rfl side
-    have planned : (initPlan d.args d.mkt).eval = .ok decay := by
+    obtain ⟨choices, rfl⟩ : Accepted d.args d.mkt ∧ decay = decayOf d.mkt := by
+      refine accepted ?_
       rw [← args, ← mkts]
       exact computed
-    refine ⟨_, _, _, ?_, found, planned, record, wrote, calls⟩
+    refine ⟨_, _, ?_, found, record, wrote, calls⟩
     refine allowed_of d _ 1 2 3 4 4 saw.data checked (by rw [byte]; decide) (by rw [byte]; exact count)
-      distinct decay planned ⟨?_, ?_⟩ ?_ ?_ ⟨_, found⟩ rfl saw.program rfl rfl rfl rfl side
+      distinct choices ⟨?_, ?_⟩ ?_ ?_ ⟨_, found⟩ rfl saw.program rfl rfl rfl rfl side
     · change d.oracle.key ∈ d.sg
       exact of_decide_eq_true ((saw.signer 0).symm.trans acc.signed)
     · exact (saw.writable 0).symm.trans acc.writable
@@ -602,15 +673,16 @@ theorem ran (d : Init) (ok : d.ok) : ∃ s bump decay, Ran d s bump decay := by
       exact ⟨rfl, rfl, rfl⟩
     obtain ⟨record, args, mkts⟩ := expected_record d
       (settleAuthority.bump (trailingInputs d.c d.metas d.sg d.ix d.pid
-        (prefixIndex 6 (Nat.le_of_eq count.symm)) 6)) decay
+        (prefixIndex 6 (Nat.le_of_eq count.symm)) 6))
       (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 6 (Nat.le_of_eq count.symm)) 6) 2 3 4 5
       saw.data rfl rfl rfl rfl rfl rfl side
-    have planned : (initPlan d.args d.mkt).eval = .ok decay := by
+    obtain ⟨choices, rfl⟩ : Accepted d.args d.mkt ∧ decay = decayOf d.mkt := by
+      refine accepted ?_
       rw [← args, ← mkts]
       exact computed
-    refine ⟨_, _, _, ?_, found, planned, record, wrote, calls⟩
+    refine ⟨_, _, ?_, found, record, wrote, calls⟩
     refine allowed_of d _ 1 2 3 4 5 saw.data checked (by rw [byte]; decide) (by rw [byte]; exact count)
-      distinct decay planned ⟨?_, ?_⟩ ?_ ?_ ⟨_, found⟩ rfl saw.program rfl rfl rfl rfl side
+      distinct choices ⟨?_, ?_⟩ ?_ ?_ ⟨_, found⟩ rfl saw.program rfl rfl rfl rfl side
     · change d.oracle.key ∈ d.sg
       exact of_decide_eq_true ((saw.signer 0).symm.trans acc.signed)
     · exact (saw.writable 0).symm.trans acc.writable
@@ -674,12 +746,12 @@ theorem keeps_marked {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix
 /-! ### The promises -/
 
 theorem onlyIf : ∀ d : Init, d.ok → d.Allowed := fun d ok =>
-  have ⟨_, _, _, r⟩ := ran d ok
+  have ⟨_, _, r⟩ := ran d ok
   r.allowed
 
 theorem effect : Effect := by
   intro d ok
-  obtain ⟨s, bump, decay, r⟩ := ran d ok
+  obtain ⟨s, bump, r⟩ := ran d ok
   have fresh := r.allowed.fresh
   obtain ⟨found, has⟩ : ∃ found, d.c.accts d.oracle.key = some found := by
     cases h : d.c.accts d.oracle.key with
@@ -695,7 +767,7 @@ theorem effect : Effect := by
   have new := r.wrote.written _ (List.mem_singleton.mpr rfl) found has
   have committed : d.oracle.committed =
       { found with data := afterWrites found (Percolator.EwmaOracle.Rec.Oracle.init (newOracle s bump d.c.slot
-          decay)).words } := by
+          (decayOf d.mkt))).words } := by
     change d.committed.acctOrEmpty d.oracle.key = _
     simp only [Chain.acctOrEmpty, new]
   have now : d.oracle.new = d.oracle.committed := by
@@ -711,9 +783,9 @@ theorem effect : Effect := by
   have fit : Percolator.EwmaOracle.Rec.Oracle.size.toNat ≤ found.data.size := by
     rw [show found.data.size = Percolator.EwmaOracle.Rec.Oracle.size.toNat from fresh.2.2.1]
     exact Nat.le_refl _
-  refine ⟨⟨bump, decay, r.canonical, r.planned, ?_⟩, ?_, ?_, fun k out => r.wrote.others k (by simpa using out),
+  refine ⟨⟨bump, r.canonical, ?_⟩, ?_, ?_, fun k out => r.wrote.others k (by simpa using out),
       r.calls⟩
-  · change Percolator.EwmaOracle.Rec.Oracle.readBytes d.oracle.new.data = d.record bump decay
+  · change Percolator.EwmaOracle.Rec.Oracle.readBytes d.oracle.new.data = d.record bump
     rw [now, committed, ← r.record, TypedRecord.afterWrites_eq]
     exact Percolator.EwmaOracle.Rec.Oracle.readBytes_init _ _ fit
   · rw [now, committed, TypedRecord.afterWrites_eq]
@@ -782,7 +854,7 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
   have feed : (d.c.acctOrEmpty (d.metas[4]).key).lamports ≠ 0 := a.feeds.1
   have signed := a.signed
   obtain ⟨bump, found⟩ := a.authority
-  obtain ⟨decay, planned⟩ := a.plan
+  have planned := planned a.choices
   have byte := a.settleByte
   have which : d.hasSettle = 0 ∨ d.hasSettle = 1 := by
     have h := UInt8.le_iff_toNat_le.mp byte
@@ -815,14 +887,14 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
         band := (congrArg (fun y => byteArrayReadU64 y 5) s.data).symm ▸ a.band,
         pinned := s.data ▸ a.pinned, settlePinned := s.data ▸ a.settlePinned }
     have read := setup_run conds
-    obtain ⟨_, args, mkts⟩ := expected_record d bump decay
+    obtain ⟨_, args, mkts⟩ := expected_record d bump
       (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 5 (Nat.le_of_eq width.symm)) 5) 2 3 4 4
       s.data rfl rfl rfl rfl rfl rfl side
     refine works_of d plainAuthority.gate initPlain plainSafe plainBounded (fun _ _ _ _ => rfl) start width
         a.accounts.2 long'
-      (by decide) (decay := decay) ⟨trivial, trivial, trivial, trivial⟩ ?_ ?_ (fun _ h => nomatch h) read
+      (by decide) (decay := decayOf d.mkt) ⟨trivial, trivial, trivial, trivial⟩ ?_ ?_ (fun _ h => nomatch h) read
       (by
-        change (initPlan _ _).eval = .ok decay
+        change (initPlan _ _).eval = .ok (decayOf d.mkt)
         rw [args, mkts]
         exact planned)
     · refine (plainAuthority.matchesPda_iff _).mpr ?_
@@ -903,14 +975,14 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
         band := (congrArg (fun y => byteArrayReadU64 y 5) s.data).symm ▸ a.band,
         pinned := s.data ▸ a.pinned, settlePinned := s.data ▸ a.settlePinned }
     have read := setup_run conds
-    obtain ⟨_, args, mkts⟩ := expected_record d bump decay
+    obtain ⟨_, args, mkts⟩ := expected_record d bump
       (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 6 (Nat.le_of_eq width.symm)) 6) 2 3 4 5
       s.data rfl rfl rfl rfl rfl rfl side
     refine works_of d settleAuthority.gate initSettle settleSafe settleBounded (fun _ _ _ _ => rfl) start width
         a.accounts.2 long'
-      (by decide) (decay := decay) ⟨trivial, trivial, trivial, trivial⟩ ?_ ?_ (fun _ h => nomatch h) read
+      (by decide) (decay := decayOf d.mkt) ⟨trivial, trivial, trivial, trivial⟩ ?_ ?_ (fun _ h => nomatch h) read
       (by
-        change (initPlan _ _).eval = .ok decay
+        change (initPlan _ _).eval = .ok (decayOf d.mkt)
         rw [args, mkts]
         exact planned)
     · refine (settleAuthority.matchesPda_iff _).mpr ?_
@@ -965,9 +1037,11 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
             exact mfull },
         fun _ h => (nomatch h)⟩⟩
 
-theorem whoCan : Init.WhoCan := fun d => ⟨onlyIf d, works d⟩
+theorem whoCan : WhoCan := fun d => ⟨onlyIf d, works d⟩
 
-theorem initPromises : InitPromises := { feeBudget, limits, crankable, band, ages, whoCan, effect }
+theorem promises : Promises := ⟨whoCan, effect⟩
+
+#print axioms promises
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Oracles.Proofs.EwmaInit."
 
