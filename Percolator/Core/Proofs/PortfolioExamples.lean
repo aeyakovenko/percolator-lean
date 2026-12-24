@@ -46,8 +46,7 @@ def left (s : Spec) : Nat := s.lock.toNat - loss s
 def kept (s : Spec) : Nat := min (left s) (mm (legOf s) (marketOf s))
 def debt (s : Spec) : Nat := loss s - s.lock.toNat
 def paid (s : Spec) : Nat :=
-  if (marketOf s).status = STATUS_ACTIVE ∧ (marketOf s).totalPosPnl.toNat - s.unpaid.toNat + gain s ≤
-    funds (marketOf s) then gain s else 0
+  payable (marketOf s) ((marketOf s).totalPosPnl.toNat - s.unpaid.toNat + gain s) (gain s)
 end
 variable (w) in
 def free : Nat := w.capital.toNat + (w.specs.map fun s => left s - kept s + paid s).sum
@@ -180,6 +179,7 @@ def claim (id : UInt64) : Spec :=
 def eight : World := ⟨10, [lost 1 0, lost 2 0, lost 3 0, lost 4 0, lost 5 0, lost 6 0, lost 7 0, lost 8 0]⟩
 def isPaid : World := ⟨0, [won 1 7 10]⟩
 def waits : World := ⟨0, [won 1 7 0]⟩
+def inPart : World := ⟨0, [won 1 7 5]⟩
 def nets : World := ⟨2, [lost 1 9, won 2 7 10]⟩
 def oldPrice : World := ⟨5, [lost 1 3, { lost 2 0 with last := 50 }]⟩
 def nextToClaim : World := ⟨5, [claim 1, lost 2 3]⟩
@@ -226,6 +226,7 @@ local macro "holds!" : term => `(⟨by decide +kernel, by
 theorem eight_ : Holds eight := holds!
 theorem isPaid_ : Holds isPaid := holds!
 theorem waits_ : Holds waits := holds!
+theorem inPart_ : Holds inPart := holds!
 theorem nets_ : Holds nets := holds!
 theorem oldPrice_ : Holds oldPrice := holds!
 theorem nextToClaim_ : Holds nextToClaim := holds!
@@ -245,7 +246,7 @@ theorem in_mine (h : Holds w) {op : UInt8} {ix : ByteArray} {opcode : 0 < ix.siz
   rw [mine_eq h]
   exact List.mem_map.mpr ⟨s, m, rfl⟩
 
-local macro "here" : term => `(by simp [eight, isPaid, waits, nets, oldPrice, nextToClaim, oneBroke, twoBroke,
+local macro "here" : term => `(by simp [eight, isPaid, waits, inPart, nets, oldPrice, nextToClaim, oneBroke, twoBroke,
   ending, newerBroke])
 local macro "refreshed " h:term : term => `(refresh_happens $h (by decide +kernel) (by decide +kernel))
 local macro "closed " h:term : term => `(close_happens $h (by decide +kernel) (by decide +kernel) (by decide +kernel))
@@ -254,6 +255,7 @@ local macro "closed " h:term : term => `(close_happens $h (by decide +kernel) (b
 theorem examples : Examples := by
   refine ⟨⟨_, refreshed eight_, rfl, ?_⟩, ⟨_, refreshed isPaid_, rfl, _, in_mine isPaid_ (s := won 1 7 10) here, ?_⟩,
     ⟨_, refreshed waits_, rfl, _, in_mine waits_ (s := won 1 7 0) here, ?_⟩,
+    ⟨_, refreshed inPart_, rfl, _, in_mine inPart_ (s := won 1 7 5) here, ?_⟩,
     ⟨_, refreshed nets_, rfl, _, in_mine nets_ (s := lost 1 9) here, _, in_mine nets_ (s := won 2 7 10) here, ?_⟩,
     ⟨_, refreshed oldPrice_, rfl, ⟨_, in_mine oldPrice_ (s := lost 1 3) here, ?_⟩,
       ⟨_, in_mine oldPrice_ (s := { lost 2 0 with last := 50 }) here, ?_⟩⟩,
@@ -271,6 +273,8 @@ theorem examples : Examples := by
   · rw [paid_eq isPaid_ here]
     decide +kernel
   · rw [paid_eq waits_ here, gain_eq waits_ here]
+    decide +kernel
+  · rw [paid_eq inPart_ here, gain_eq inPart_ here]
     decide +kernel
   · rw [debt_eq nets_ here, paid_eq nets_ here, h_eq nets_]
     decide +kernel
