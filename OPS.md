@@ -77,7 +77,7 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Core 19 | CloseAccount | yes | - | before | all |
 | Core 21 | ClaimReward | yes | - | before | all |
 | Core 22 | SetPortfolioMatcher | yes | - | before | all |
-| Core 23 | TradeWithMatcher | yes, loop of calls | - | before | no Works |
+| Core 23 | TradeWithMatcher | yes, loop of calls | - | before | all; Works if the matcher answers well (`AnsweredTradesWork`) |
 | Core 24 | DepositBuffer | yes | - | before | all |
 | Core 25 | WithdrawBuffer | yes | - | before | all |
 | Core 26 | CloseMarket | yes | - | not yet | all |
@@ -125,9 +125,9 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | EwmaOracle 0 | Init | yes | - | not yet | all |
 | EwmaOracle 1 | Crank | yes | - | 6a6eb3ff | no Works |
 | EwmaOracle 2 | TriggerSettle | yes | - | 6a6eb3ff | all |
-| PropAmm 0 | Init | yes | - | 56ffa7fc | no Works |
-| PropAmm 1 | Update | yes | - | before | no Works |
-| PropAmm 2 | Quote | yes | - | before | no Works |
+| PropAmm 0 | Init | yes | - | 56ffa7fc | all |
+| PropAmm 1 | Update | yes | - | before | all |
+| PropAmm 2 | Quote | yes | - | before | all |
 | LimitMatcher 0 | InitBook | yes | - | not yet | all |
 | LimitMatcher 1 | PlaceOrder | yes | - | not yet | all |
 | LimitMatcher 2 | Quote | yes | - | not yet | all; Works only for a book that the program made |
