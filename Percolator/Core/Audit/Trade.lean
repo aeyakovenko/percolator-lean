@@ -140,8 +140,9 @@ def NoHiddenLoss (d : Deal) : Prop := ∀ p ∈ [d.a, d.b], Ready d.before p d.f
     l.lockedMm ≤ l.cachedMm ∧ ((portfolioAt d.after p).capital = 0 ∨ l.lockedMm = l.cachedMm)
 
 /-- 6. **Gains: both or none.** After the booking the market pays both traders' gains in it in full, or neither. It pays
-if it can: a market that can still pay all that it owes has paid both. A market that winds down pays no gain in a trade.
-What it owes stays exactly what its traders have not been paid.
+if it can: a market that can still pay all that it owes has paid both. A market that winds down pays no gain in a trade:
+Op 17 `ClaimResolved` pays its share once the market is resolved. What the market owes stays exactly what its traders
+have not been paid.
 WARNING: if it can pay only one, a refresh of that one right before the trade gets them paid and the other waits. -/
 def BothGainsOrNone (d : Deal) : Prop := ∀ f ∈ d.fills,
   ((unpaid d.after f.buyer f.market = 0 ∧ unpaid d.after f.seller f.market = 0) ∨
