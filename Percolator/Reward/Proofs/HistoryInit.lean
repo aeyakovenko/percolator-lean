@@ -312,7 +312,7 @@ theorem init_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) : Fi
   have other_ : ∀ (i : Fin 10) (p : Pubkey), (8 : Fin 10) ≠ i → d.inputs.key i = p → d.targetEscrow.key ≠ p :=
     fun i p ne is same => apart _ _ ne (escrowIs.trans (same.trans is.symm))
   unfold rewardAt
-  refine ⟨?_, burn, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, burn, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [core]
     exact other
   · rw [escrow, dex]

@@ -72,6 +72,8 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
 * Only the program can sign for an address that it derives: nobody has a private key for it, and no other program
   passes it on as a signer (`OnlyItSigns` of [Core](Percolator/Core/Audit/Headline.lean) and of
   [Governance](Percolator/Governance/Audit/History.lean); the pages of the other programs say what they ask).
+* No two rewards on the chain have the same authority address (that would be a SHA-256 collision). The promises about
+  the money of one reward ([History](Percolator/Reward/Audit/History.lean), `OwnAuthority`) assume it.
 * The deployed bytes are the compiled Lean program. The build runs a validator on each compiled program; the Lean
   theorem that carries a promise over to the bytes is in `Percolator/Verify/TypedCertified*.lean`, with the pinned sizes
   and hashes in [TypedCertifiedIndex](Percolator/Verify/TypedCertifiedIndex.lean). It takes the checked program file as a

@@ -62,14 +62,16 @@ theorem start_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) (ow
       unfold IsReward
       rw [config]
       exact changes.2.2.1
-    refine fine_config allowed.config.1 new ?_
-    have after : rewardAt d.committed d.config.key = d.config.after := by
-      unfold rewardAt
-      rw [config]
-      rfl
-    have before : rewardAt d.c d.config.key = d.config.before := rfl
-    rw [after, before, changes.1]
-    rfl
+    refine fine_config allowed.config.1 new ?_ ?_
+    all_goals
+      have after : rewardAt d.committed d.config.key = d.config.after := by
+        unfold rewardAt
+        rw [config]
+        rfl
+      have before : rewardAt d.c d.config.key = d.config.before := rfl
+      rw [after, before, changes.1]
+    · rfl
+    · exact id
   by_cases isEpoch : k = d.epoch.key
   · subst isEpoch
     have new := opened.2

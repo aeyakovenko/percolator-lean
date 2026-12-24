@@ -115,7 +115,7 @@ def ProgramAddresses (dep : Deployment) : Prop := ∀ (seeds : List ByteArray) (
 def IsAuthority (c : Chain) (pid g k : Pubkey) : Prop := LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes
   [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes g⟩⟩, ⟨⟨[(rewardAt c g).pdaBump]⟩⟩] pid k = true
 
-/-- No other reward has the authority of the reward `cfg`. Two that do would be a SHA-256 collision. -/
+/-- ASSUMED: no two rewards on the chain have the same authority address (that would be a SHA-256 collision). -/
 def OwnAuthority (c : Chain) (pid cfg : Pubkey) : Prop := ∀ g k, IsReward c pid g → IsAuthority c pid g k →
   IsAuthority c pid cfg k → g = cfg
 
@@ -173,8 +173,13 @@ def ClaimsWithinPot : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : Lis
   (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) → InRow dep c₀ ds c' → (∀ d ∈ ds, d.ok ∧ d.epoch.key = e) →
   (ds.map ClaimQuote.Call.pay).sum ≤ (epochAt c' e).pot.toNat
 
+/-- 11. The reserve rate of every reward is always within 10^3 and 10^12, the range that `InitReward` accepts. -/
+def RateStaysInBounds : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Began dep c →
+  IsReward c dep.progId cfg →
+  MIN_RATE_E6.toNat ≤ (rewardAt c cfg).rate.toNat ∧ (rewardAt c cfg).rate.toNat ≤ MAX_RATE_E6.toNat
+
 def Promises : Prop :=
   RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted ∧ SharesCovered ∧ VaultCoversDebts ∧ EscrowHoldsBids ∧ NeverStuck ∧
-    ClaimNeverStuck ∧ SettledEpochStays ∧ ClaimsWithinPot
+    ClaimNeverStuck ∧ SettledEpochStays ∧ ClaimsWithinPot ∧ RateStaysInBounds
 
 end Percolator.Reward.Audit.History

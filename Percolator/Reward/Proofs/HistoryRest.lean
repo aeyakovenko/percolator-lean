@@ -97,14 +97,22 @@ theorem settle_fine (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid �
     refine fine_config allowed.config.1 (by
       unfold IsReward
       rw [now]
-      exact new) ?_
-    have after : rewardAt d.committed d.config.key = d.config.after := by
-      unfold rewardAt
-      rw [now]
+      exact new) ?_ ?_
+    all_goals
+      have after : rewardAt d.committed d.config.key = d.config.after := by
+        unfold rewardAt
+        rw [now]
+        rfl
+      have before : rewardAt d.c d.config.key = d.config.before := rfl
+      rw [after, before]
+    · rw [changes.1]
       rfl
-    have before : rewardAt d.c d.config.key = d.config.before := rfl
-    rw [after, before, changes.1]
-    rfl
+    · intro within
+      have next := SettleEpoch.setsTheNextRate d ok
+      unfold RateOk at within ⊢
+      rw [next.1]
+      have kept := next.2 within.1 within.2
+      exact ⟨kept.1, kept.2.1⟩
   by_cases isEpoch : k = d.epoch.key
   · subst isEpoch
     have new := settles.2.2
@@ -165,14 +173,16 @@ theorem claim_fine (d : Audit.ClaimQuote.Call) (ok : d.ok) (program : d.pid ≠ 
     refine fine_config allowed.config (by
       unfold IsReward
       rw [now]
-      exact new) ?_
-    have after : rewardAt d.committed d.config.key = d.config.after := by
-      unfold rewardAt
-      rw [now]
-      rfl
-    have before : rewardAt d.c d.config.key = d.config.before := rfl
-    rw [after, before, owes.1]
-    rfl
+      exact new) ?_ ?_
+    all_goals
+      have after : rewardAt d.committed d.config.key = d.config.after := by
+        unfold rewardAt
+        rw [now]
+        rfl
+      have before : rewardAt d.c d.config.key = d.config.before := rfl
+      rw [after, before, owes.1]
+    · rfl
+    · exact id
   by_cases isReceipt : k = d.receipt.key
   · subst isReceipt
     have closed := closes.1
