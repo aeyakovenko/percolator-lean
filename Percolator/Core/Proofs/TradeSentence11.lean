@@ -489,9 +489,12 @@ theorem dex_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {k 
   · obtain ⟨same, -, -, -, -, isP⟩ := trader_of done two
     exact (no (same.2.2.1.trans isP.2.1) (by decide)).elim
   have ne : k ≠ d.a ∧ k ≠ d.b := ⟨fun h => two (.inl h), fun h => two (.inr h)⟩
-  rcases stranger_of done ne.1 ne.2 traded with same | ⟨-, o2⟩
-  · exact same
-  · exact absurd isDex.1 o2
+  obtain ⟨_, _, _, _, _, -, -, -, written⟩ := done.calculation
+  by_cases answers : k ∈ matcher
+  · exact absurd ((written.stranger k answers).2.symm.trans isDex.2.2) (by decide)
+  · refine written.only k fun h => ?_
+    simp only [List.cons_append, List.mem_cons, List.mem_append] at h
+    exact h.elim ne.1 (·.elim ne.2 (·.elim answers traded))
 
 /-! ### What the two hold in one market -/
 
