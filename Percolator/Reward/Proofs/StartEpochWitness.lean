@@ -15,7 +15,8 @@ open Percolator Percolator.Reward Percolator.Reward.Records Percolator.Reward.Au
 
 abbrev wPid : Pubkey := ⟨1, 2, 3, 4⟩
 abbrev wConfig : Pubkey := ⟨10, 11, 12, 13⟩
-abbrev wEpoch : Pubkey := ⟨20, 21, 22, 23⟩
+/-- A key on the curve: the new record signs. -/
+abbrev wEpoch : Pubkey := ⟨22, 21, 22, 23⟩
 abbrev wDex : Pubkey := ⟨30, 31, 32, 33⟩
 abbrev wMarket : Pubkey := ⟨40, 41, 42, 43⟩
 /-- The reward authority of `wConfig`: the address of `["rewm", wConfig]` at bump 253, the first off the curve. -/
@@ -52,12 +53,12 @@ def metas : List TxAccMeta :=
 
 def startIx : ByteArray := ⟨⟨[1]⟩⟩
 
-theorem fits : AgaveTxBounds chain metas [] startIx := by
+theorem fits : AgaveTxBounds chain metas [wEpoch] startIx := by
   unfold AgaveTxBounds
   decide +kernel
 
 def attempt : Call :=
-  { c := chain, pid := wPid, sg := [], ix := startIx, metas := metas, cpi := defaultCpiHandler, linked := []
+  { c := chain, pid := wPid, sg := [wEpoch], ix := startIx, metas := metas, cpi := defaultCpiHandler, linked := []
     returns := fun _ _ => none, enough := by decide +kernel, fits, opcode := by decide +kernel
     policy := defaultCpiHandler_satisfies_cpiPolicyNested wPid, unlinked := unlinked_nil }
 

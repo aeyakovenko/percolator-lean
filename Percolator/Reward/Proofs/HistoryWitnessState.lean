@@ -128,9 +128,9 @@ theorem survives (d : Attempt Handlers.dispatch op n) (ok : d.ok) {k : Pubkey}
 
 /-! ### A step of the history -/
 
-theorem signs (k : Pubkey) (listed : k ∈ [wConfig, wBidder, wReceipt, wReceipt2]) :
+theorem signs (k : Pubkey) (listed : k ∈ [wConfig, wEpoch, wBidder, wReceipt, wReceipt2]) :
     dep.userSigns k ∧ ¬ dep.isOffCurve k := by
-  have each : ∀ k ∈ [wConfig, wBidder, wReceipt, wReceipt2],
+  have each : ∀ k ∈ [wConfig, wEpoch, wBidder, wReceipt, wReceipt2],
       ¬ Ed25519.isOffCurveBytes (pubkeyToBytes k) = true := by decide +kernel
   exact ⟨trivial, each k listed⟩
 
@@ -139,7 +139,7 @@ theorem signs (k : Pubkey) (listed : k ∈ [wConfig, wBidder, wReceipt, wReceipt
 theorem step_of (d : Attempt Handlers.dispatch op n) (ok : d.ok)
     (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVaultKey ≠ true) (ours : d.pid = wPid)
     (handler : d.cpi = cpi) (linked : d.linked = [pubkeyToBytes abiVaultPid])
-    (signed : ∀ k ∈ d.sg, k ∈ [wConfig, wBidder, wReceipt, wReceipt2])
+    (signed : ∀ k ∈ d.sg, k ∈ [wConfig, wEpoch, wBidder, wReceipt, wReceipt2])
     (core : (rewardAt d.c wConfig).percProg = abiVaultPid) :
     MoneyStep dep wConfig d.c (.ours d.metas d.sg d.ix d.calls) d.committed := by
   have rule : CalleeKeepsTokenRule dep d.cpi := by
@@ -211,7 +211,7 @@ theorem advance {t v e s q : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} (d : Attem
     (state : State d.c t cfg ep v e s q) (ok : d.ok)
     (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVaultKey ≠ true) (ours : d.pid = wPid)
     (handler : d.cpi = cpi) (linked : d.linked = [pubkeyToBytes abiVaultPid])
-    (signed : ∀ k ∈ d.sg, k ∈ [wConfig, wBidder, wReceipt, wReceipt2]) (core : cfg.percProg = abiVaultPid)
+    (signed : ∀ k ∈ d.sg, k ∈ [wConfig, wEpoch, wBidder, wReceipt, wReceipt2]) (core : cfg.percProg = abiVaultPid)
     (keys : List Pubkey) (rest : ∀ g ∉ keys, d.committed.acctOrEmpty g = d.c.acctOrEmpty g)
     (mine : ∀ k ∈ keys, k ∈ ourKeys ∨ (d.c.acctOrEmpty k).owner ≠ wPid) :
     MoneyStep dep wConfig d.c (.ours d.metas d.sg d.ix d.calls) d.committed ∧

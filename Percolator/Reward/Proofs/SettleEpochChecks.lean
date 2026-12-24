@@ -54,7 +54,7 @@ def newRate (pot virtBids total rate : Nat) : Nat :=
 theorem rate_ok {a : SettleRead} {r : UInt64} (h : (nextRate a).eval = .ok r) :
     r.toNat = newRate a.pot.toNat a.virtBids.toNat a.total.toNat a.rate.toNat := by
   have most : MAX_RATE_E6.toNat = 1000000000000 := by decide
-  have least : MIN_RATE_E6.toNat = 1000 := by decide
+  have least : MIN_RATE_E6.toNat = 1 := by decide
   have million : (1000000 : UInt64).toNat = 1000000 := rfl
   have two : (2 : UInt64).toNat = 2 := rfl
   have zero : (0 : UInt64).toNat = 0 := rfl

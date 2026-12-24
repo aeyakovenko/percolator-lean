@@ -29,8 +29,8 @@ theorem start_safe (now : UInt64) : (startEpoch now).toUpdateN.Safe := by
       { writable := true, owner := .program, minSize := Rec.Reward.size, exactSize := some Rec.Reward.size,
         tag := some (0, MAGIC_REWARD), errTag := PErr.invalidMagic }
     else
-      { writable := true, owner := .program, minSize := Rec.Epoch.size, exactSize := some Rec.Epoch.size,
-        tag := some (0, 0), errTag := Err.accountAlreadyInitialized })
+      { signer := true, writable := true, owner := .program, minSize := Rec.Epoch.size,
+        exactSize := some Rec.Epoch.size, tag := some (0, 0), errTag := Err.accountAlreadyInitialized })
     (fun i j ne => ?_) (fun i => ?_) (fun i => ?_) (fun i => ?_) (fun _ _ _ _ _ _ _ _ _ i => ?_)
   · match i, j, ne with
     | 0, 0, ne => exact absurd rfl ne

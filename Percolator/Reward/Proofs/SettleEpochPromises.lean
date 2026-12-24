@@ -365,7 +365,7 @@ theorem setsTheNextRate : SetsTheNextRate := by
   · change (rewRate (d.cfgData d.committed)).toNat = d.newRate
     rw [stored, value]
   · have most : MAX_RATE_E6.toNat = 1000000000000 := by decide
-    have least : MIN_RATE_E6.toNat = 1000 := by decide
+    have least : MIN_RATE_E6.toNat = 1 := by decide
     unfold Call.newRate
     simp only [Nat.min_def, Nat.max_def]
     simp only [most, least] at low high ⊢

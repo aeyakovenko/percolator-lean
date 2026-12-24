@@ -63,6 +63,7 @@ theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
     { count := r.ten
       distinct := ?_
       writable := ⟨?_, ?_, ?_⟩
+      signed := ?_
       config := ⟨record _ _ r.configSat rfl _ r.named.config _ _ own cfgSize magic, idle⟩
       blank := record _ _ r.epochSat rfl _ r.named.epoch _ _ epochOwner epochSize blank
       accounts := ⟨core, dex, market, mint, vault, token⟩
@@ -81,6 +82,8 @@ theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
     exact r.named.epoch ▸ writable _ _ r.epochSat rfl
   · change metaIsWritable d.metas d.quoteVault.key = true
     exact r.named.quoteVault ▸ writable _ _ r.vaultSat rfl
+  · change d.epoch.key ∈ d.sg
+    exact r.named.epoch ▸ r.saw.signed r.epochSat rfl
   · change (d.c.acctOrEmpty d.quoteVault.key).lamports ≠ 0
     exact r.named.quoteVault ▸ funded _ _ r.vaultSat rfl
   · have size := UInt64.le_iff_toNat_le.mp (r.vaultSat.minSize (by decide))

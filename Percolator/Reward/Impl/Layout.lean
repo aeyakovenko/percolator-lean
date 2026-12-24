@@ -15,7 +15,7 @@ def MAGIC_REWARD    : UInt32 := 0x4D574552 -- "REWM"
 def MAGIC_EPOCH     : UInt32 := 0x48435045 -- "EPCH"
 def MAGIC_BID       : UInt32 := 0x52444942 -- "BIDR"
 def TAG_REW_AUTH    : UInt32 := 0x6D776572 -- "rewm"
-def MIN_RATE_E6     : UInt64 := 1_000             -- min 0.001 target-atoms per 1 quote-atom (blocks floor-1 collapse!)
+def MIN_RATE_E6     : UInt64 := 1                 -- one target-atom per 10^6 quote-atoms: any price and decimals
 def MAX_RATE_E6     : UInt64 := 1_000_000_000_000 -- 10^6 target-atoms per 1 quote-atom (at E6 scale)
 def MAX_VIRT_BIDS   : UInt64 := 0x3FFFFFFFFFFFFFFF -- 2^62 - 1 (virtBids + totalBids never bricks StartEpoch)
 def MIN_EPOCH_SLOTS : UInt64 := 32                -- >= 8x Solana K=4 leader window

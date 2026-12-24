@@ -22,7 +22,7 @@ def metas : List TxAccMeta :=
     ⟨abiWMintKey, false⟩, ⟨abiVaultKey, true⟩, ⟨abiWDestKey, true⟩, ⟨splTokenProgId, false⟩, ⟨abiVaultPid, false⟩]
 
 noncomputable def attempt : Call :=
-  { c := chain, pid := wPid, sg := [], ix := ⟨⟨[1]⟩⟩, metas := metas, cpi := cpi,
+  { c := chain, pid := wPid, sg := [wEpoch], ix := ⟨⟨[1]⟩⟩, metas := metas, cpi := cpi,
     linked := [pubkeyToBytes abiVaultPid], returns := fun _ _ => none, enough := by decide +kernel,
     fits := ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, opcode := by decide +kernel
     policy := policy, unlinked := by unfold PinnedUnlinked; decide +kernel }
@@ -30,7 +30,7 @@ noncomputable def attempt : Call :=
 private theorem claims : attempt.claim = 500000 := by decide +kernel
 
 private theorem allowed : attempt.Allowed := by
-  refine ⟨?_, ?_, ⟨?_, ?_, ?_⟩, ⟨?_, ?_⟩, ?_, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_,
+  refine ⟨?_, ?_, ⟨?_, ?_, ?_⟩, ?_, ⟨?_, ?_⟩, ?_, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_,
     ⟨?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_⟩⟩
   all_goals
     first
@@ -41,6 +41,7 @@ private theorem allowed : attempt.Allowed := by
          decide +kernel)
       | (change metaIsWritable _ _ = true
          decide +kernel)
+      | exact List.mem_cons_self ..
 
 private theorem grants : attempt.Grants := by
   intro _

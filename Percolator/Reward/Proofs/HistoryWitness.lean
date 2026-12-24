@@ -209,7 +209,7 @@ theorem initLeaves : init.committed = c₂ :=
 /-! ### `StartEpoch` -/
 
 noncomputable def start : Audit.StartEpoch.Call :=
-  { c := c₂, pid := wPid, sg := [], ix := ⟨⟨[1]⟩⟩, metas := Percolator.Reward.Proofs.ClaimArrivesWitness.metas,
+  { c := c₂, pid := wPid, sg := [wEpoch], ix := ⟨⟨[1]⟩⟩, metas := Percolator.Reward.Proofs.ClaimArrivesWitness.metas,
     cpi := cpi, linked := [pubkeyToBytes abiVaultPid], returns := fun _ _ => none, enough := by decide +kernel,
     fits := ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, opcode := by decide +kernel,
     policy := Percolator.Reward.Proofs.ClaimArrivesWitness.policy,
@@ -219,7 +219,7 @@ theorem claims : start.claim = 500000 := by decide +kernel
 
 theorem startOk : start.ok := by
   refine Percolator.Reward.Proofs.StartEpoch.works start ?_ (fun _ => ?_) ?_
-  · refine ⟨?_, ?_, ⟨?_, ?_, ?_⟩, ⟨?_, ?_⟩, ?_, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_,
+  · refine ⟨?_, ?_, ⟨?_, ?_, ?_⟩, ?_, ⟨?_, ?_⟩, ?_, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_,
       ⟨?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_⟩⟩
     all_goals
       first
@@ -230,6 +230,7 @@ theorem startOk : start.ok := by
            decide +kernel)
         | (change metaIsWritable _ _ = true
            decide +kernel)
+        | exact List.mem_cons_self ..
   · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     all_goals
       first

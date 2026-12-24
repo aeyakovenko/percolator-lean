@@ -137,8 +137,8 @@ open Start in
   specs := [
     (config, { writable := true, owner := .program, minSize := Rec.Reward.size, exactSize := some Rec.Reward.size,
                tag := some (0, MAGIC_REWARD), errTag := PErr.invalidMagic }),
-    (epoch, { writable := true, owner := .program, minSize := Rec.Epoch.size, exactSize := some Rec.Epoch.size,
-              tag := some (0, 0), errTag := Err.accountAlreadyInitialized }),
+    (epoch, { signer := true, writable := true, owner := .program, minSize := Rec.Epoch.size,
+              exactSize := some Rec.Epoch.size, tag := some (0, 0), errTag := Err.accountAlreadyInitialized }),
     (quoteVault, { writable := true, owner := .account token, minSize := 165 })]
   distinct := [(config, epoch)]
   errAlias := PErr.aliasedAccounts

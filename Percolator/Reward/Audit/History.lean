@@ -174,7 +174,7 @@ def ClaimsWithinPot : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : Lis
   (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) → InRow dep c₀ ds c' → (∀ d ∈ ds, d.ok ∧ d.epoch.key = e) →
   (ds.map ClaimQuote.Call.pay).sum ≤ (epochAt c' e).pot.toNat
 
-/-- 11. The reserve rate of every reward is always within 10^3 and 10^12, the range that `InitReward` accepts. -/
+/-- 11. The reserve rate of every reward is always within 1 and 10^12, the range that `InitReward` accepts. -/
 def RateStaysInBounds : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Began dep c →
   IsReward c dep.progId cfg →
   MIN_RATE_E6.toNat ≤ (rewardAt c cfg).rate.toNat ∧ (rewardAt c cfg).rate.toNat ≤ MAX_RATE_E6.toNat

@@ -56,8 +56,9 @@ impl Reward {
         let accounts = match op {
             0 => vec![AccountMeta::new(config, true), read(w.core), read(w.dex), read(self.mkt), read(self.authority),
                 read(w.mint), read(self.quote), read(self.target), read(self.escrow), read(TOKEN_PROGRAM_ID)],
-            1 => vec![changed(config), changed(self.epoch.pubkey()), changed(w.dex), changed(self.mkt), read(self.authority),
-                read(w.mint), changed(w.vault), changed(self.quote), read(TOKEN_PROGRAM_ID), read(w.core)],
+            1 => vec![changed(config), AccountMeta::new(self.epoch.pubkey(), true), changed(w.dex), changed(self.mkt),
+                read(self.authority), read(w.mint), changed(w.vault), changed(self.quote), read(TOKEN_PROGRAM_ID),
+                read(w.core)],
             2 => vec![read(config), changed(self.epoch.pubkey()), AccountMeta::new(self.receipt.pubkey(), true),
                 AccountMeta::new_readonly(bidder, true), changed(self.source), changed(self.escrow),
                 changed(self.target), read(TOKEN_PROGRAM_ID)],
@@ -78,7 +79,7 @@ impl Reward {
 
     fn send(&mut self, op: u8) -> Sent {
         let ix = self.ix(op);
-        let signers: Vec<&Keypair> = [&self.config, &self.receipt, &self.bidder].into_iter()
+        let signers: Vec<&Keypair> = [&self.config, &self.epoch, &self.receipt, &self.bidder].into_iter()
             .filter(|k| ix.accounts.iter().any(|a| a.is_signer && a.pubkey == k.pubkey())).collect();
         self.w.send(ix, &signers)
     }

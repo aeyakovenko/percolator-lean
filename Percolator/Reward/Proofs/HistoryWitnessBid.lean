@@ -137,7 +137,9 @@ theorem opened (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVau
   have bidderQuote := quoteAt₂.same (same wBidderQuote (by decide +kernel))
   have percProg : cfg₀.percProg = abiVaultPid := by decide +kernel
   have old : (rewardAt c₂ wConfig).percProg = abiVaultPid := percProg
-  have step := step_of start startOk vault rfl rfl rfl (fun _ listed => absurd listed List.not_mem_nil) old
+  have step := step_of start startOk vault rfl rfl rfl (fun k listed => by
+    obtain rfl := List.mem_singleton.mp (show k ∈ [wEpoch] from listed)
+    exact List.mem_cons_of_mem _ List.mem_cons_self) old
   obtain ⟨es, path⟩ := toSetUp vault
   have began : Began dep c₂ := ⟨rfl, notSystem, notToken, c₀, es, nobody, forget path⟩
   have blank := Percolator.Reward.Proofs.History.step_blank rfl notSystem (EntryStepWhere.step step)
@@ -360,8 +362,8 @@ theorem bidding (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVa
       change k ∈ [wBidder, r] at listed
       simp only [List.mem_cons, List.not_mem_nil, or_false] at listed ⊢
       rcases listed with rfl | rfl
-      · exact .inr (.inl rfl)
-      · exact .inr (.inr which))
+      · exact .inr (.inr (.inl rfl))
+      · exact .inr (.inr (.inr which)))
     facts.2.2.2.2.2.2.1 [wEpoch, r, wSource, wTargetEscrow] frame mine
   have still (k : Pubkey) (out : k ∉ [wEpoch, wSource, wTargetEscrow]) (other : k ≠ r) :
       bid.committed.acctOrEmpty k = c.acctOrEmpty k := by

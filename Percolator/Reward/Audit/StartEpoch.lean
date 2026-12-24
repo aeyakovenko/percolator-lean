@@ -8,9 +8,10 @@ import LeanSVM.Verify.DslPdaQueryCore
 /-!
 # Percolator.Reward.Audit.StartEpoch
 
-Op 1 `StartEpoch`: open the next auction epoch. Anyone may call it, and whoever does picks the moment and so the last
-slot. The pot is what was rolled over plus what the market has accrued for this reward, which the instruction claims
-from Percolator with one call. That number is booked from the call's own data, so these sentences rest on two things:
+Op 1 `StartEpoch`: open the next auction epoch. Anyone may call it with a blank record that signs, and whoever does
+picks the moment and so the last slot. The pot is what was rolled over plus what the market has accrued for this reward,
+which the instruction claims from Percolator with one call.
+That number is booked from the call's own data, so these sentences rest on two things:
 the quote token is SPL Token, and the config's core program is Percolator, whose `ClaimReward` moves exactly the amount.
 The blank record of this program that the caller passes becomes the epoch.
 Accounts, exactly these: config, blank epoch, dex, market, reward authority, quote mint, dex vault, quote vault, token
@@ -64,6 +65,8 @@ structure Call.Allowed (d : Call) : Prop where
   count : d.metas.length = Start.count
   distinct : d.Distinct
   writable : d.config.writable ∧ d.epoch.writable ∧ d.quoteVault.writable
+  /-- The new record signs, so nobody else can take a record that was made for another reward. -/
+  signed : d.epoch.signed
   config : IsRecord d.config.old d.pid Rec.Reward.size Rec.Reward.marker ∧ d.config.before.activeQuote = 0
   blank : IsRecord d.epoch.old d.pid Rec.Epoch.size 0
   accounts : d.core.key = d.config.before.percProg ∧ d.dex.key = d.config.before.dex ∧

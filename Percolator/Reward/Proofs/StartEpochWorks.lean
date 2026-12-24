@@ -91,7 +91,8 @@ theorem works : Works := by
           cases h
           exact configSize },
       List.forall_mem_cons.2 ⟨
-      { signer := fun h => (nomatch h), magic := fun _ _ h => (nomatch h)
+      { signer := fun _ => (saw.signer _).trans (decide_eq_true (named.epoch ▸ A.signed)),
+        magic := fun _ _ h => (nomatch h)
         writable := fun _ => writable _ (named.epoch ▸ List.mem_cons_of_mem _ (List.mem_cons_self ..))
         owner := by
           change (x.acct Start.epoch).owner = x.pid

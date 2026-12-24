@@ -57,10 +57,10 @@ end Call
     that bids are not locked for long.
     Smallest batch: at least one quote atom; at most 2^62 / 10^6, so that the reserve bid that the next instruction
     derives from it and the rate stays below 2^62.
-    Rate (target atoms per quote atom, times 10^6): 10^3 to 10^12, the range that settlement keeps it in. -/
+    Rate (target atoms per quote atom, times 10^6): 1 to 10^12, the range that settlement keeps it in. -/
 def LimitsOk (epochSlots minBatch rate : UInt64) : Prop :=
   32 ≤ epochSlots ∧ epochSlots ≤ 216000 ∧ 1 ≤ minBatch ∧ minBatch ≤ 4611686018427 ∧
-  1000 ≤ rate ∧ rate ≤ 1000000000000
+  1 ≤ rate ∧ rate ≤ 1000000000000
 
 def decimals (a : ChainAcct) : UInt8 := byteArrayRead a.data 44
 
