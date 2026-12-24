@@ -1,8 +1,10 @@
 import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.PromiseSyntax
+import LeanSVM.Verify.PromiseHistory
 import LeanSVM.Verify.TokenWords
 import Percolator.Core.Audit.Payment
 import Percolator.Core.Audit.Positions
+import Percolator.Core.Audit.TradeWords
 import Percolator.Core.Program
 
 /-!
@@ -124,15 +126,24 @@ def TheMoneyIsThere : Prop := ∀ d : Call, d.ok → FundedTransfer d.vault.old 
 /-- 8. What is always true in a dex (`Sane`) stays true, in this dex and in every other. -/
 def KeepsSane : Prop := ∀ d : Call, d.ok → ∀ dex, Sane d.c d.pid dex → Sane d.after d.pid dex
 
-/-- 9. Examples that must exist: a call without open positions that works, and one with an open position. -/
+/-- 9. After a withdrawal my free and locked money together still cover the initial margin of all my open positions, at
+    the price that each market has now. Unpaid gains do not count here: they help to open, not to take money out.
+    How old that price may be: in an active market it is young (`Priced`, part of sentence 1), no older than the
+    market's `maxStaleness`. A market that winds down takes no new price, so there it is the last one, however old.
+    This holds on every chain that Core has reached, whatever anybody did before. -/
+def LeavesTheInitialMargin : Prop := ∀ (dep : Deployment) (d : Call),
+  Reached Percolator.Core.program dep d.c → d.pid = dep.progId → d.ok →
+  TradeText.initialMargins d.after d.pfl.key ≤ d.pfl.after.capital.toNat + d.pfl.after.totalLockedMm.toNat
+
+/-- 10. Examples that must exist: a call without open positions that works, and one with an open position. -/
 def Examples : Prop :=
   (∃ d : Call, d.Basic ∧ d.TokensReady ∧ FundedTransfer d.vault.old d.dest.old d.amount ∧
     d.positions = [] ∧ d.pfl.before.totalIm = 0 ∧ d.ok) ∧
   (∃ d : Call, d.Allowed ∧ d.TokensReady ∧ FundedTransfer d.vault.old d.dest.old d.amount ∧
     d.positions ≠ [] ∧ 0 < d.pfl.before.totalIm ∧ d.ok)
 
-/-- All nine sentences. -/
+/-- All ten sentences. -/
 def Promises : Prop := OnlyIf ∧ Works ∧ WorksWithoutPositions ∧ YourFreeMoneyPays ∧ TokensArrive ∧
-  NothingElseChanges ∧ TheMoneyIsThere ∧ KeepsSane ∧ Examples
+  NothingElseChanges ∧ TheMoneyIsThere ∧ KeepsSane ∧ LeavesTheInitialMargin ∧ Examples
 
 end Percolator.Core.Audit.Withdraw
