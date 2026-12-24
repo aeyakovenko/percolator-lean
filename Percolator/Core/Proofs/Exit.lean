@@ -11,6 +11,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.Exit
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Exact Percolator.Core.Audit.Exit ConstructiveChainAuto
+open Percolator.Core.Audit.PortfolioText (resultOf)
 open Percolator.Core.Audit.Resolve (Fits Covered Room settled handOn looseBuffer looseToInsurance ResolveCall ClaimCall)
 open Percolator.Core.Audit.Cranks (WindDown)
 
@@ -111,6 +112,85 @@ theorem room {m : Rec.Market}
   unfold Room Fits
   split <;> omega
 
+/-! ### The money of one holder -/
+
+/-- A portfolio has at most one position in a market. -/
+theorem one_here {c : Chain} {pid dex mkt p : Pubkey} (sane : Sane c pid dex) (is : MarketOf c pid dex mkt)
+    (isP : PortfolioOf c pid dex p) {l : Rec.Leg} (inside : l ∈ positions c p) (here : l.market = mkt) :
+    (positions c p).filter (·.market = mkt) = [l] := by
+  have shape := sane.2.1 p isP
+  have number : ∀ x ∈ (positions c p).filter (·.market = mkt), x.marketId = (marketAt c mkt).marketId := fun x m => by
+    obtain ⟨has, its⟩ := List.mem_filter.mp m
+    have its : x.market = mkt := by simpa using its
+    rw [(shape.2.2.2 x has).2.1, its]
+  have once : (((positions c p).filter (·.market = mkt)).map (·.marketId)).Nodup :=
+    List.Nodup.sublist (List.Sublist.map _ List.filter_sublist) shape.2.2.1
+  have mine : l ∈ (positions c p).filter (·.market = mkt) := List.mem_filter.mpr ⟨inside, by simpa using here⟩
+  revert number once mine
+  generalize (positions c p).filter (·.market = mkt) = found
+  intro number once mine
+  match found, number, once, mine with
+  | [], _, _, mine => exact absurd mine List.not_mem_nil
+  | [a], _, _, mine => rw [List.mem_singleton.mp mine]
+  | a :: b :: _, number, once, _ =>
+    simp only [List.map_cons, List.nodup_cons, List.mem_cons, not_or] at once
+    exact absurd ((number a (by simp)).trans (number b (by simp)).symm) once.1.1
+
+/-- What a portfolio has as an unpaid gain in a market is part of what the market owes. -/
+theorem gainKept_le {c : Chain} {pid dex mkt p : Pubkey} (sane : Sane c pid dex) (is : MarketOf c pid dex mkt)
+    (isP : PortfolioOf c pid dex p) : gainKept c mkt p ≤ (marketAt c mkt).totalPosPnl.toNat := by
+  have sum := (sane.1 [p] (by simp) (fun q m => List.mem_singleton.mp m ▸ isP) mkt is).2.2.1
+  simpa [heldIn, gainKept] using sum
+
+/-- A loss does not depend on what the market owes. -/
+theorem loss_of_price (m m' : Rec.Market) (owed owed' : Nat) (l : Rec.Leg) (same : index m' l.side = index m l.side) :
+    (-(l.posPnl.toNat + resultOf m' owed' l)).toNat = (-(l.posPnl.toNat + resultOf m owed l)).toNat := by
+  unfold resultOf
+  rw [same]
+  split
+  · rfl
+  dsimp only
+  generalize (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+    (POS_SCALE.toNat * K_SCALE.toNat) = x
+  omega
+
+theorem lossNow_same {c c' : Chain} {p : Pubkey} (same : positions c' p = positions c p)
+    (price : ∀ l ∈ positions c p, index (marketAt c' l.market) l.side = index (marketAt c l.market) l.side) :
+    lossNow c' p = lossNow c p := by
+  unfold lossNow
+  rw [same]
+  refine congrArg List.sum (List.map_congr_left fun l m => ?_)
+  unfold Headline.booked Headline.result
+  exact loss_of_price _ _ _ _ l (price l m)
+
+/-- A result that is not cut is the raw result, down to the largest loss. -/
+theorem uncut (m : Rec.Market) (owed : Nat) (l : Rec.Leg) (room : owed + (rawResult m l).toNat ≤ most)
+    (mine : l.posPnl.toNat ≤ owed) :
+    resultOf m owed l = max (-(most : Int)) (rawResult m l) ∨
+      (l.side = SIDE_FLAT ∧ resultOf m owed l = 0) := by
+  unfold resultOf rawResult at *
+  split
+  · next flat => exact .inr ⟨flat, rfl⟩
+  next open_ =>
+    rw [ite_eq_right open_] at room
+    refine .inl ?_
+    dsimp only
+    revert room
+    generalize (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+      (POS_SCALE.toNat * K_SCALE.toNat) = x
+    intro room
+    omega
+
+theorem result_le_raw (m : Rec.Market) (owed : Nat) (l : Rec.Leg) :
+    (resultOf m owed l).toNat ≤ (rawResult m l).toNat := by
+  unfold resultOf rawResult
+  split
+  · exact Nat.le_refl _
+  dsimp only
+  generalize (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+    (POS_SCALE.toNat * K_SCALE.toNat) = x
+  omega
+
 /-! ### Op 14: wind down -/
 
 theorem windDown {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex vault) (is : MarketOf c pid dex mkt)
@@ -174,6 +254,7 @@ theorem resolve {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex va
     (flat : ∀ p, PortfolioOf c pid dex p → ∀ l ∈ positions c p, l.market = mkt → l.side = SIDE_FLAT) :
     ∃ d : ResolveCall, d.c = c ∧ d.pid = pid ∧ d.sg = [] ∧ d.ok ∧ Ready d.after pid dex vault ∧
       MarketOf d.after pid dex mkt ∧ (marketAt d.after mkt).status = STATUS_RESOLVED ∧
+      (marketAt d.after mkt).resolvedNum ≤ (marketAt d.after mkt).resolvedDen ∧
       ∀ k, k ≠ mkt → d.after.acctOrEmpty k = c.acctOrEmpty k := by
   have fits : AgaveTxBounds c [writable mkt] [] (ByteArray.mk #[IxOp.resolveMarket]) :=
     setup (pid := pid) r.sizes (by simp) (by decide) (by simp)
@@ -234,7 +315,15 @@ theorem resolve {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex va
   have kept : (settled d.resolved).status = STATUS_RESOLVED ∧ (settled d.resolved).dex = (marketAt c mkt).dex := by
     unfold settled handOn ResolveCall.resolved
     split <;> (try split) <;> exact ⟨rfl, rfl⟩
-  refine ⟨d, rfl, rfl, rfl, ok, ready, ⟨after.2.1, after.2.2.1, after.2.2.2, ?_⟩, moved ▸ kept.1, out⟩
+  have ratio : (settled d.resolved).resolvedNum ≤ (settled d.resolved).resolvedDen := by
+    have least : min (marketAt c mkt).realizedPool (marketAt c mkt).totalPosPnl ≤ (marketAt c mkt).totalPosPnl := by
+      rw [UInt64.min_def]
+      split
+      · assumption
+      · exact UInt64.le_refl _
+    unfold settled handOn ResolveCall.resolved
+    split <;> (try split) <;> exact least
+  refine ⟨d, rfl, rfl, rfl, ok, ready, ⟨after.2.1, after.2.2.1, after.2.2.2, ?_⟩, moved ▸ kept.1, moved ▸ ratio, out⟩
   rw [moved, kept.2]
   exact is.2.2.2
 
@@ -247,7 +336,11 @@ theorem claim {c : Chain} {pid dex vault mkt p : Pubkey} (r : Ready c pid dex va
     ∃ d : ClaimCall, d.c = c ∧ d.pid = pid ∧ d.sg = [] ∧ d.ok ∧ Ready d.after pid dex vault ∧
       MarketOf d.after pid dex mkt ∧ (marketAt d.after mkt).status = STATUS_RESOLVED ∧
       PortfolioOf d.after pid dex p ∧ (∀ x ∈ positions d.after p, x.market ≠ mkt) ∧
-      ∀ k, k ≠ mkt → k ≠ p → d.after.acctOrEmpty k = c.acctOrEmpty k := by
+      (∀ k, k ≠ mkt → k ≠ p → d.after.acctOrEmpty k = c.acctOrEmpty k) ∧
+      (marketAt d.after mkt).resolvedNum = (marketAt c mkt).resolvedNum ∧
+      (marketAt d.after mkt).resolvedDen = (marketAt c mkt).resolvedDen ∧
+      Headline.money d.after p = Headline.money c p +
+        gainKept c mkt p * (marketAt c mkt).resolvedNum.toNat / (marketAt c mkt).resolvedDen.toNat := by
   obtain ⟨j, small, rfl, used⟩ : ∃ j < 8, l = positionIn (c.acctOrEmpty p).data j ∧
       (positionIn (c.acctOrEmpty p).data j).active ≠ 0 := by
     obtain ⟨mem, used⟩ := List.mem_filter.mp has
@@ -386,7 +479,36 @@ theorem claim {c : Chain} {pid dex vault mkt p : Pubkey} (r : Ready c pid dex va
     change d.pfl.after.dex = dex
     rw [pflNow]
     exact isP.2.2.2
-  refine ⟨d, rfl, rfl, rfl, ok, ready, ⟨mktRec.2.1, mktRec.2.2.1, mktRec.2.2.2, ?_⟩, moved ▸ kept.1, newP, ?_, out⟩
+  have ratio : (settled d.paid).resolvedNum = (marketAt c mkt).resolvedNum ∧
+      (settled d.paid).resolvedDen = (marketAt c mkt).resolvedDen := by
+    unfold settled handOn ClaimCall.paid
+    split <;> (try split) <;> exact ⟨rfl, rfl⟩
+  have paid : Headline.money d.after p = Headline.money c p +
+      gainKept c mkt p * (marketAt c mkt).resolvedNum.toNat / (marketAt c mkt).resolvedDen.toNat := by
+    have one : gainKept c mkt p = (positionIn (c.acctOrEmpty p).data j).posPnl.toNat := by
+      unfold gainKept
+      rw [one_here r.sane is isP has here]
+      simp
+    have pay : d.pay = gainKept c mkt p * (marketAt c mkt).resolvedNum.toNat /
+        (marketAt c mkt).resolvedDen.toNat := by
+      rw [one, ← leg]
+      change (if (marketAt c mkt).resolvedDen = 0 then 0 else _) = _
+      split
+      · next none => simp [none]
+      · rfl
+    have now : portfolioAt d.after p = { portfolioAt c p with
+        capital := (portfolioAt c p).capital + UInt64.ofNat d.pay } := pflNow
+    have fits : (portfolioAt c p).capital.toNat + d.pay < 2 ^ 64 := capital
+    have added : ((portfolioAt c p).capital + UInt64.ofNat d.pay).toNat = (portfolioAt c p).capital.toNat + d.pay := by
+      rw [UInt64.toNat_add, UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt (Nat.le_add_left ..) fits),
+        Nat.mod_eq_of_lt fits]
+    unfold Headline.money
+    rw [now, ← pay]
+    dsimp only
+    rw [added]
+    omega
+  refine ⟨d, rfl, rfl, rfl, ok, ready, ⟨mktRec.2.1, mktRec.2.2.1, mktRec.2.2.2, ?_⟩, moved ▸ kept.1, newP, ?_, out,
+    moved ▸ ratio.1, moved ▸ ratio.2, paid⟩
   · rw [moved, kept.2]
     exact is.2.2.2
   intro x mx eq
@@ -411,21 +533,30 @@ theorem claims {pid dex vault mkt : Pubkey} : ∀ (todo : List Pubkey) {c : Chai
     MarketOf c pid dex mkt → (marketAt c mkt).status = STATUS_RESOLVED →
     (∀ p, PortfolioOf c pid dex p → (∃ l ∈ positions c p, l.market = mkt) → p ∈ todo) →
     (∀ p, PortfolioOf c pid dex p → ∀ l ∈ positions c p, l.market = mkt → l.side = SIDE_FLAT ∧ l.lockedMm = 0) →
+    todo.Nodup → (∀ p ∈ todo, PortfolioOf c pid dex p) →
     ∃ n c', n ≤ todo.length ∧ Unsigned pid c n c' ∧ MarketOf c' pid dex mkt ∧
       (marketAt c' mkt).status = STATUS_RESOLVED ∧
-      ∀ p, PortfolioOf c' pid dex p → ∀ l ∈ positions c' p, l.market ≠ mkt := by
+      (∀ p, PortfolioOf c' pid dex p → ∀ l ∈ positions c' p, l.market ≠ mkt) ∧
+      (marketAt c' mkt).resolvedNum = (marketAt c mkt).resolvedNum ∧
+      (marketAt c' mkt).resolvedDen = (marketAt c mkt).resolvedDen ∧
+      (∀ p ∈ todo, Headline.money c' p = Headline.money c p +
+        gainKept c mkt p * (marketAt c mkt).resolvedNum.toNat / (marketAt c mkt).resolvedDen.toNat) ∧
+      (∀ q, q ∉ todo → PortfolioOf c pid dex q → c'.acctOrEmpty q = c.acctOrEmpty q) := by
   intro todo
   induction todo with
   | nil =>
-    intro c _ is resolved covered _
+    intro c _ is resolved covered _ _ _
     exact ⟨0, c, Nat.le_refl _, .done c, is, resolved, fun p isP l has here =>
-      absurd (covered p isP ⟨l, has, here⟩) List.not_mem_nil⟩
+      absurd (covered p isP ⟨l, has, here⟩) List.not_mem_nil, rfl, rfl, fun p x => absurd x List.not_mem_nil,
+      fun _ _ _ => rfl⟩
   | cons p rest ih =>
-    intro c r is resolved covered closed
+    intro c r is resolved covered closed once all
+    have apart := List.nodup_cons.mp once
+    have isHead := all p (List.mem_cons_self ..)
     by_cases holds : PortfolioOf c pid dex p ∧ ∃ l ∈ positions c p, l.market = mkt
     · obtain ⟨isP, l, has, here⟩ := holds
       obtain ⟨flat, free⟩ := closed p isP l has here
-      obtain ⟨d, rfl, rfl, nobody, ok, ready, is', resolved', newP, gone, out⟩ :=
+      obtain ⟨d, rfl, rfl, nobody, ok, ready, is', resolved', newP, gone, out, num, den, paid⟩ :=
         claim r is resolved isP has here flat free
       have other : ∀ q, q ≠ p → PortfolioOf d.after d.pid dex q →
           PortfolioOf d.c d.pid dex q ∧ positions d.after q = positions d.c q := by
@@ -437,7 +568,17 @@ theorem claims {pid dex vault mkt : Pubkey} : ∀ (todo : List Pubkey) {c : Chai
         refine ⟨?_, by unfold positions; rw [same]⟩
         unfold PortfolioOf portfolioAt at isQ ⊢
         rwa [same] at isQ
-      obtain ⟨n, c', le, run, done⟩ := ih ready is' resolved' (fun q isQ ⟨x, hx, ex⟩ => by
+      have kept : ∀ q ∈ rest, d.after.acctOrEmpty q = d.c.acctOrEmpty q := fun q member => by
+        have ne : q ≠ p := fun e => apart.1 (e ▸ member)
+        have isQ := all q (List.mem_cons_of_mem _ member)
+        refine out q (fun e => ?_) ne
+        exact absurd (is.2.1.symm.trans (e ▸ isQ.2.1)) (by decide)
+      have still : ∀ q ∈ rest, PortfolioOf d.after d.pid dex q := fun q member => by
+        have isQ := all q (List.mem_cons_of_mem _ member)
+        unfold PortfolioOf portfolioAt at isQ ⊢
+        rwa [kept q member]
+      obtain ⟨n, c', le, run, is'', resolved'', done, num', den', money, untouched⟩ :=
+        ih ready is' resolved' (fun q isQ ⟨x, hx, ex⟩ => by
           by_cases e : q = p
           · exact absurd ex (gone x (e ▸ hx))
           obtain ⟨old, same⟩ := other q e isQ
@@ -446,13 +587,51 @@ theorem claims {pid dex vault mkt : Pubkey} : ∀ (todo : List Pubkey) {c : Chai
           by_cases e : q = p
           · exact absurd ex (gone x (e ▸ hx))
           obtain ⟨old, same⟩ := other q e isQ
-          exact closed q old x (same ▸ hx) ex)
-      exact ⟨n + 1, c', Nat.succ_le_succ le,
+          exact closed q old x (same ▸ hx) ex) apart.2 still
+      refine ⟨n + 1, c', Nat.succ_le_succ le,
         of_call Percolator.Core.itself d
-          nobody ok run, done⟩
-    · obtain ⟨n, c', le, run, done⟩ := ih r is resolved (fun q isQ some => by
+          nobody ok run, is'', resolved'', done, num'.trans num, den'.trans den, fun q member => ?_,
+        fun q no isQ => ?_⟩
+      · rcases List.mem_cons.mp member with first | member
+        · subst first
+          have eq : c'.acctOrEmpty q = d.after.acctOrEmpty q := untouched q apart.1 newP
+          have same : Headline.money c' q = Headline.money d.after q := by
+            unfold Headline.money portfolioAt
+            rw [eq]
+          rw [same, paid]
+        · have before : Headline.money d.after q = Headline.money d.c q := by
+            unfold Headline.money portfolioAt
+            rw [kept q member]
+          have gains : gainKept d.after mkt q = gainKept d.c mkt q := by
+            unfold gainKept positions
+            rw [kept q member]
+          rw [money q member, before, gains, num, den]
+      · have ne : q ≠ p := fun e => no (e ▸ List.mem_cons_self ..)
+        have same : d.after.acctOrEmpty q = d.c.acctOrEmpty q :=
+          out q (fun e => absurd (is.2.1.symm.trans (e ▸ isQ.2.1)) (by decide)) ne
+        refine (untouched q (fun m => no (List.mem_cons_of_mem _ m)) ?_).trans same
+        unfold PortfolioOf portfolioAt at isQ ⊢
+        rwa [same]
+    · obtain ⟨n, c', le, run, is'', resolved'', done, num, den, money, untouched⟩ :=
+        ih r is resolved (fun q isQ some => by
           refine (List.mem_cons.mp (covered q isQ some)).resolve_left fun e => ?_
-          exact holds ⟨e ▸ isQ, e ▸ some⟩) closed
-      exact ⟨n, c', Nat.le_succ_of_le le, run, done⟩
+          exact holds ⟨e ▸ isQ, e ▸ some⟩) closed apart.2 (fun q m => all q (List.mem_cons_of_mem _ m))
+      refine ⟨n, c', Nat.le_succ_of_le le, run, is'', resolved'', done, num, den, fun q member => ?_,
+        fun q no isQ => untouched q (fun m => no (List.mem_cons_of_mem _ m)) isQ⟩
+      rcases List.mem_cons.mp member with first | member
+      · subst first
+        have none : gainKept c mkt q = 0 := by
+          unfold gainKept
+          have empty : (positions c q).filter (·.market = mkt) = [] := by
+            refine List.filter_eq_nil_iff.mpr fun x m => ?_
+            simp only [decide_eq_true_eq]
+            exact fun here => holds ⟨isHead, x, m, here⟩
+          rw [empty]
+          rfl
+        have same : Headline.money c' q = Headline.money c q := by
+          unfold Headline.money portfolioAt
+          rw [untouched q apart.1 isHead]
+        rw [same, none, Nat.zero_mul, Nat.zero_div, Nat.add_zero]
+      · exact money q member
 
 end Percolator.Core.Proofs.Exit

@@ -71,6 +71,14 @@ theorem marketOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, MarketOpSt
 theorem nobodyStuckEver : Audit.Exit.NobodyStuckEver :=
   Proofs.Exit.nobodyStuckEver opsStep fun _ _ reached => reached_statuses marketOpSteps reached
 
+/-- My own way out, in every history. -/
+theorem ownExitEver : Audit.Exit.OwnExitEver :=
+  Proofs.Exit.ownExitEver opsStep fun _ _ reached => reached_statuses marketOpSteps reached
+
+/-- What each holder keeps, in every history. -/
+theorem keepsTheirMoneyEver : Audit.Exit.KeepsTheirMoneyEver :=
+  Proofs.Exit.keepsTheirMoneyEver opsStep fun _ _ reached => reached_statuses marketOpSteps reached
+
 /-- **Sentence 2d of the never page.** -/
 theorem aMarketStaysUntilItHasEnded : Audit.Never.AMarketStaysUntilItHasEnded :=
   Never.aMarketStaysUntilItHasEnded marketOpSteps
@@ -270,7 +278,7 @@ theorem step {dep : Deployment} {dex k : Pubkey} {c c' : Chain} {e : TxEntry} (n
         have eq : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := by
           refine d.after_acct ok (.inl ?_)
           rw [done]
-          exact saneAfter.2.2.2 k (.inl now)
+          exact saneAfter.2.2.2 k (.inr (.inl now))
         unfold Within PricesStay Lends lent marketNow at within ⊢
         rw [← eq, ← start, ← signers]
         exact within) rfl
@@ -293,6 +301,8 @@ end Percolator.Core.Proofs.Lend
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lend.pricesMoveOnlyInAPriceUpdate"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.MarketEach.marketOpSteps"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.MarketEach.nobodyStuckEver"
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.MarketEach.ownExitEver"
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.MarketEach.keepsTheirMoneyEver"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.MarketEach.aMarketStaysUntilItHasEnded"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Pays.paysOnlyItsOwn_holds"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Untouch.untouched_holds"

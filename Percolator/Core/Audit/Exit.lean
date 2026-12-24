@@ -5,7 +5,7 @@ import Percolator.Core.Program
 
 /-! # Nobody's money gets stuck
 
-PROVED: `Proofs.Exit.nobodyStuck` in `Proofs/ExitRelease.lean`. -/
+PROVED: `Proofs.Exit.nobodyStuck` in `Proofs/ExitRelease.lean`. What each holder keeps: the end of this file. -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.Exit
@@ -76,5 +76,119 @@ def NobodyStuckEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubk
   ∃ calls c', calls ≤ 2 + 3 * holders.length ∧ Unsigned dep.progId c calls c' ∧
     MarketOf c' dep.progId dex mkt ∧ (marketAt c' mkt).status = STATUS_RESOLVED ∧
     ∀ p, PortfolioOf c' dep.progId dex p → ∀ l ∈ positions c' p, l.market ≠ mkt
+
+/-! ### What it costs: the floor under each holder's money
+
+PROVED: `ownExit` and `keepsTheirMoney` in `Proofs/ExitRelease.lean`, their `...Ever` forms in `Proofs/RowTables.lean`.
+Money is a portfolio's free and locked money (`Headline.money`). The last price of a market is the one that it has now:
+winding down stops it. -/
+
+/-- What `p`'s positions lose at the last price of each market, beyond their own unpaid gains. It is paid from the lock
+    of that position and then from free money. The refresh settles every market, so losses in other markets are in it;
+    money locked for one position never pays for another (`Portfolio.LocksAreSeparate`). -/
+def lossNow (c : Chain) (p : Pubkey) : Nat := ((positions c p).map fun l => (-(Headline.booked c l)).toNat).sum
+/-- What `p` gains in this market: the unpaid gain with the result at the last price booked. -/
+def gainNow (c : Chain) (mkt p : Pubkey) : Nat :=
+  (((positions c p).filter (·.market = mkt)).map fun l => (Headline.booked c l).toNat).sum
+/-- The unpaid gain of `p` in this market. -/
+def gainKept (c : Chain) (mkt p : Pubkey) : Nat :=
+  (((positions c p).filter (·.market = mkt)).map (·.posPnl.toNat)).sum
+
+/-- A result before it is cut (`Portfolio.resultOf`). -/
+def rawResult (m : Rec.Market) (l : Rec.Leg) : Int := if l.side = SIDE_FLAT then 0 else
+  (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
+/-- No gain of these holders in this market is cut: what it owes, with all their gains booked, stays below 18 trillion
+    dollars. Above that the program drops what does not fit. -/
+def NoGainCut (c : Chain) (mkt : Pubkey) (holders : List Pubkey) : Prop :=
+  (marketAt c mkt).totalPosPnl.toNat + (holders.map fun p =>
+    (((positions c p).filter (·.market = mkt)).map fun l => (rawResult (marketAt c mkt) l).toNat).sum).sum
+    ≤ most
+
+/-- **My own way out** does not depend on anybody else: at most 3 calls that nobody signs close my position in the dead
+    market and free its lock (wind down, then refresh, or Op 12 if I am broke, then close). My money falls by no more
+    than `lossNow`, and my gain there stays booked for me, to be claimed once the market is resolved.
+    WARNING: each of my other markets that is active with an old price needs one more wind-down first.
+    WARNING: if I am broke, the middle call is Op 12. It closes every broke position, in other markets too, and leaves
+    me no free money. -/
+def OwnExit : Prop := ∀ (c : Chain) (pid dex mkt vault p : Pubkey),
+  Sane c pid dex → ExactCounts c pid dex → VaultCovers c pid dex vault → vault = (Rec.Dex.readBytes
+    (c.acctOrEmpty dex).data).vaultPda → (c.acctOrEmpty vault).data.size = 165 → tokens c vault < most →
+  DexOf c pid dex →
+  (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
+  MarketOf c pid dex mkt →
+  ((marketAt c mkt).status = STATUS_WINDDOWN ∨ ((marketAt c mkt).status = STATUS_ACTIVE ∧
+    (marketAt c mkt).lastOracleSlot.toNat + (marketAt c mkt).maxStaleness.toNat < c.slot.toNat)) →
+  PortfolioOf c pid dex p →
+  (∀ l ∈ positions c p, l.market ≠ mkt →
+    (marketAt c l.market).status = STATUS_WINDDOWN ∨ (marketAt c l.market).status = STATUS_RESOLVED ∨
+    ((marketAt c l.market).status = STATUS_ACTIVE ∧ Young c (marketAt c l.market))) →
+  ∃ calls c', calls ≤ 3 ∧ Unsigned pid c calls c' ∧
+    (∀ l ∈ positions c' p, l.market = mkt → l.side = SIDE_FLAT ∧ l.lockedMm = 0) ∧
+    Headline.money c p ≤ Headline.money c' p + lossNow c p ∧
+    (NoGainCut c mkt [p] → gainKept c' mkt p = gainNow c mkt p)
+
+/-- **Nobody's money gets stuck, and this much of it is theirs**: after the calls of `NobodyStuck`, each holder has at
+    least what they had, less `lossNow`, plus their gain in this market at the market's payout ratio. The ratio is fixed
+    when the market is resolved: what it has left then over all gains that it owes, at most 1. -/
+def KeepsTheirMoney : Prop := ∀ (c : Chain) (pid dex mkt vault : Pubkey) (holders : List Pubkey),
+  Sane c pid dex → ExactCounts c pid dex → VaultCovers c pid dex vault → vault = (Rec.Dex.readBytes
+    (c.acctOrEmpty dex).data).vaultPda → (c.acctOrEmpty vault).data.size = 165 → tokens c vault < most →
+  DexOf c pid dex →
+  (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
+  MarketOf c pid dex mkt →
+  ((marketAt c mkt).status = STATUS_WINDDOWN ∨ ((marketAt c mkt).status = STATUS_ACTIVE ∧
+    (marketAt c mkt).lastOracleSlot.toNat + (marketAt c mkt).maxStaleness.toNat < c.slot.toNat)) →
+  holders.Nodup → (∀ p ∈ holders, PortfolioOf c pid dex p) →
+  (∀ p, PortfolioOf c pid dex p → (∃ l ∈ positions c p, l.market = mkt) → p ∈ holders) →
+  (∀ p ∈ holders, ∀ l ∈ positions c p, l.market ≠ mkt →
+    (marketAt c l.market).status = STATUS_WINDDOWN ∨ (marketAt c l.market).status = STATUS_RESOLVED ∨
+    ((marketAt c l.market).status = STATUS_ACTIVE ∧ Young c (marketAt c l.market))) →
+  NoGainCut c mkt holders →
+  ∃ calls c', calls ≤ 2 + 3 * holders.length ∧ Unsigned pid c calls c' ∧
+    MarketOf c' pid dex mkt ∧ (marketAt c' mkt).status = STATUS_RESOLVED ∧
+    (∀ p, PortfolioOf c' pid dex p → ∀ l ∈ positions c' p, l.market ≠ mkt) ∧
+    let m := marketAt c' mkt
+    m.resolvedNum ≤ m.resolvedDen ∧ ∀ p ∈ holders,
+      Headline.money c p + gainNow c mkt p * m.resolvedNum.toNat / m.resolvedDen.toNat ≤
+        Headline.money c' p + lossNow c p
+
+/-- `OwnExit` in every history, with the assumptions of `NobodyStuckEver`. -/
+def OwnExitEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt p : Pubkey),
+  Reached Percolator.Core.program dep c → DexOf c dep.progId dex →
+  let vault := (dexAt c dex).vaultPda
+  Headline.OnlyItSigns dep vault → tokens c vault < most →
+  (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
+  MarketOf c dep.progId dex mkt →
+  ((marketAt c mkt).status = STATUS_WINDDOWN ∨ ((marketAt c mkt).status = STATUS_ACTIVE ∧
+    (marketAt c mkt).lastOracleSlot.toNat + (marketAt c mkt).maxStaleness.toNat < c.slot.toNat)) →
+  PortfolioOf c dep.progId dex p →
+  (∀ l ∈ positions c p, l.market ≠ mkt →
+    (marketAt c l.market).status = STATUS_ACTIVE → Young c (marketAt c l.market)) →
+  ∃ calls c', calls ≤ 3 ∧ Unsigned dep.progId c calls c' ∧
+    (∀ l ∈ positions c' p, l.market = mkt → l.side = SIDE_FLAT ∧ l.lockedMm = 0) ∧
+    Headline.money c p ≤ Headline.money c' p + lossNow c p ∧
+    (NoGainCut c mkt [p] → gainKept c' mkt p = gainNow c mkt p)
+
+/-- `KeepsTheirMoney` in every history. -/
+def KeepsTheirMoneyEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubkey) (holders : List Pubkey),
+  Reached Percolator.Core.program dep c → DexOf c dep.progId dex →
+  let vault := (dexAt c dex).vaultPda
+  Headline.OnlyItSigns dep vault → tokens c vault < most →
+  (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
+  MarketOf c dep.progId dex mkt →
+  ((marketAt c mkt).status = STATUS_WINDDOWN ∨ ((marketAt c mkt).status = STATUS_ACTIVE ∧
+    (marketAt c mkt).lastOracleSlot.toNat + (marketAt c mkt).maxStaleness.toNat < c.slot.toNat)) →
+  holders.Nodup → (∀ p ∈ holders, PortfolioOf c dep.progId dex p) →
+  (∀ p, PortfolioOf c dep.progId dex p → (∃ l ∈ positions c p, l.market = mkt) → p ∈ holders) →
+  (∀ p ∈ holders, ∀ l ∈ positions c p, l.market ≠ mkt →
+    (marketAt c l.market).status = STATUS_ACTIVE → Young c (marketAt c l.market)) →
+  NoGainCut c mkt holders →
+  ∃ calls c', calls ≤ 2 + 3 * holders.length ∧ Unsigned dep.progId c calls c' ∧
+    MarketOf c' dep.progId dex mkt ∧ (marketAt c' mkt).status = STATUS_RESOLVED ∧
+    (∀ p, PortfolioOf c' dep.progId dex p → ∀ l ∈ positions c' p, l.market ≠ mkt) ∧
+    let m := marketAt c' mkt
+    m.resolvedNum ≤ m.resolvedDen ∧ ∀ p ∈ holders,
+      Headline.money c p + gainNow c mkt p * m.resolvedNum.toNat / m.resolvedDen.toNat ≤
+        Headline.money c' p + lossNow c p
 
 end Percolator.Core.Audit.Exit
