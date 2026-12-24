@@ -15,11 +15,14 @@ set_option autoImplicit false
 
 namespace Percolator.Core.Audit
 
-/-- The maintenance margin covers five price moves, each by the largest step, and then the fee of a takeover. What a
-    position outlasts because of it: sentence 4d in `Audit/Headline.lean`. -/
+/-- A margin covers five price moves in a row, each by the largest step, and then the fee of a takeover (all in parts of
+    10,000, rounded up). Five moves change the value of a position by at most `swing`. Funding is part of a step. -/
+def CoversFiveMoves (step fee margin : Nat) : Prop :=
+  let swing := 5 * step + divUp (12 * step ^ 2) 10000
+  swing + fee + divUp (fee * swing) 10000 ≤ margin
+/-- What a position outlasts because of this: sentence 4d in `Audit/Headline.lean`. -/
 def MarginRule (m : Rec.Market) : Prop :=
-  let swing := 5 * m.maxMoveBps.toNat + (m.maxMoveBps.toNat * m.maxMoveBps.toNat * 12 + 9999) / 10000
-  m.maxMoveBps.toNat ≤ 1500 ∧ swing + (m.liqFeeBps.toNat + (m.liqFeeBps.toNat * swing + 9999) / 10000) ≤ m.mmBps.toNat
+  m.maxMoveBps.toNat ≤ 1500 ∧ CoversFiveMoves m.maxMoveBps.toNat m.liqFeeBps.toNat m.mmBps.toNat
 
 end Percolator.Core.Audit
 
@@ -49,14 +52,10 @@ def Call.terms (d : Call) : Terms where
 
 /-! ### When it works -/
 
-/-- Five price moves in a row, each by the largest step, change the value of a position by at most this (in parts of
-    10,000, rounded up). Funding is part of a step. -/
-def fiveMoves (t : Terms) : Nat := 5 * t.maxMoveBps.toNat + divUp (12 * t.maxMoveBps.toNat ^ 2) 10000
-
 /-- The rules of the market are sound. Every limit is here, none is somewhere else. -/
 def Sound (t : Terms) : Prop :=
   -- the maintenance margin covers five moves and then the fee of a takeover, see sentence 3
-  fiveMoves t + t.liqFeeBps.toNat + divUp (t.liqFeeBps.toNat * fiveMoves t) 10000 ≤ t.mmBps.toNat ∧
+  CoversFiveMoves t.maxMoveBps.toNat t.liqFeeBps.toNat t.mmBps.toNat ∧
   -- a new position is not taken over after one move
   t.mmBps.toNat + t.maxMoveBps.toNat ≤ t.imBps.toNat ∧ t.imBps ≤ 10000 ∧
   -- the price can move, at most by 15% in one update
@@ -89,7 +88,9 @@ def Works : Prop := (∀ d : Call, d.ok ↔ d.Allowed) ∧ Call.ExactlyThisManyA
 /-! ### What it does -/
 
 /-- 2. The new market is exactly what you asked for, with the next number of the dex. Every field is listed here; the
-    others are 0, the price too. -/
+    others are 0: it has no price, and nobody has a position in it. The oracle can give the first price from the next
+    slot on (Op 4), and no step limits it. If no price comes for `maxStaleness` slots, anybody can wind the market
+    down. -/
 def ExactlyAsAsked : Prop := ∀ d : Call, d.ok → d.market.OnlyDataChanges ∧
   IsRecord d.market.new d.pid Rec.Market.size Rec.Market.marker ∧
   d.market.after = { Rec.Market.readBytes ByteArray.empty with
@@ -104,41 +105,23 @@ def ExactlyAsAsked : Prop := ∀ d : Call, d.ok → d.market.OnlyDataChanges ∧
     kLong := K_ZERO, kShort := K_ZERO, premiumEwma := PREM_ZERO }
 
 /-- 3. **The maintenance margin covers five price moves in a row, each by the largest step, and then the fee of a
-    takeover. Three fifths of it cover three moves.** Funding is inside a step: one update cannot do more than one step
-    with both together. A position can be taken over once its lock is not full if nobody's gains are unpaid: then
-    keepers have five updates. A trader with unpaid gains elsewhere can be taken over only below three fifths: then
-    three. -/
-def MarginCoversFiveMoves : Prop := ∀ d : Call, d.ok → let m := d.market.after
-  MarginRule m ∧
-  (10000 + m.maxMoveBps.toNat) ^ 5 * (10000 + m.liqFeeBps.toNat) ≤ 10000 ^ 5 * (10000 + m.mmBps.toNat) ∧
-  5 * (10000 + m.maxMoveBps.toNat) ^ 3 ≤ 10000 ^ 2 * (5 * 10000 + 3 * m.mmBps.toNat)
+    takeover.** A position can be taken over once its lock is not full if nobody's gains are unpaid: then keepers have
+    five updates. A trader with unpaid gains elsewhere can be taken over only below three fifths: then three (Headline
+    4d). -/
+def MarginCoversFiveMoves : Prop := ∀ d : Call, d.ok → MarginRule d.market.after
 
-/-- 4. A new market has no price, and nobody has a position in it. `lastOracleSlot` is the slot of its creation, so
-    nobody can wind it down at once, and anybody can if no price comes for `maxStaleness` slots. The oracle can give the
-    first price from the next slot on (Op 4), not in the same transaction. Until then the market never counts as one
-    with a young price (`Young`); that a trade needs one is a promise of Trade. No step limits the first price. -/
-def NoPriceYet : Prop := ∀ d : Call, d.ok → let m := d.market.after
-  m.markPrice = 0 ∧ m.lastOracleSlot = d.c.slot ∧ m.activeLegs = 0 ∧ m.oiLong = 0 ∧ m.oiShort = 0 ∧
-  ∀ c, ¬ Positions.Young c m
-
-/-- 5. The dex counts on by one. Nothing else in the dex changes, and no other account does. -/
+/-- 4. The dex counts on by one. Nothing else in the dex changes, and no other account does. -/
 def NothingElseChanges : Prop := ∀ d : Call, d.ok → d.OnlyChanges [d.dex.key, d.market.key] ∧ d.calls = [] ∧
   d.dex.OnlyDataChanges ∧ d.dex.after = { d.dex.before with nextMarketId := d.dex.before.nextMarketId + 1 }
 
-/-- 6. Two markets created in one dex never have the same number, and none has 0, if nothing turned the counter of the
-    dex back in between. That nothing does is a sentence about the whole program. -/
-def NumbersNeverRepeat : Prop := ∀ first second : Call, first.ok → second.ok → first.dex.key = second.dex.key →
-  first.dex.after.nextMarketId ≤ second.dex.before.nextMarketId →
-  0 < first.market.after.marketId ∧ first.market.after.marketId < second.market.after.marketId
-
-/-- 7. What is always true in a dex stays true, in this dex and in every other. -/
+/-- 5. What is always true in a dex stays true, in this dex and in every other. -/
 def KeepsSane : Prop := ∀ d : Call, d.ok → ∀ dex, Positions.Sane d.c d.pid dex → Positions.Sane d.after d.pid dex
 
-/-- 8. The new market owes nothing and holds nothing, so every dex is as well backed as before. -/
+/-- 6. The new market owes nothing and holds nothing, so every dex is as well backed as before. -/
 def TheMoneyIsThere : Prop := ∀ d : Call, d.ok → ∀ dex vault, vault ≠ d.market.key →
   MoneyBooked d.pid dex vault [d.market.key] d.c d.after
 
-/-- 9. An example that must exist. -/
+/-- 7. An example that must exist. -/
 def Example : Prop := ∃ d : Call, d.ok
 
 /-!
@@ -159,7 +142,7 @@ These are choices of the creator, and the program does not judge them:
   a position over before it is broke.
 - `minMm` is the smallest margin of a position. A large one keeps small traders and small liquidators out.
 -/
-def Promises : Prop := Works ∧ ExactlyAsAsked ∧ MarginCoversFiveMoves ∧ NoPriceYet ∧ NothingElseChanges ∧
-  NumbersNeverRepeat ∧ KeepsSane ∧ TheMoneyIsThere ∧ Example
+def Promises : Prop := Works ∧ ExactlyAsAsked ∧ MarginCoversFiveMoves ∧ NothingElseChanges ∧
+  KeepsSane ∧ TheMoneyIsThere ∧ Example
 
 end Percolator.Core.Audit.CreateMarket

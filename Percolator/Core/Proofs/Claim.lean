@@ -308,7 +308,9 @@ theorem claim_works : ClaimCall.Works := by
   · exact (claim_meets_iff d).mpr ⟨count, distinct, ⟨⟨wm, rm⟩, wp, rp⟩, (d.ix_size_iff 2 (by decide)).mpr two,
       (claim_checks d).mpr ⟨index, status, dex, active, market, side, basis, locked⟩, a, b, c, room⟩
 
-theorem claim_poolCovers : PoolCoversEveryPay := by
+/-- Whoever has a gain gets it: in a covered market the pool holds every pay. -/
+theorem claim_poolCovers : ∀ (m : Rec.Market) (gain : UInt64), Covered m → gain ≤ m.totalPosPnl →
+    m.resolvedDen ≠ 0 → gain.toNat * m.resolvedNum.toNat / m.resolvedDen.toNat ≤ m.realizedPool.toNat := by
   intro m gain ⟨covered, _⟩ le den
   have zero : m.resolvedDen.toNat ≠ 0 := fun h => den (UInt64.toNat_inj.mp h)
   refine Nat.div_le_of_le_mul ?_
@@ -472,19 +474,7 @@ theorem claim_effect : ClaimCall.Effect := by
       rw [target Impl.Claim.Claim.pfl]
       exact List.mem_cons_of_mem _ (List.mem_singleton.mpr rfl)
 
-theorem claim_paidOnce : ClaimCall.PaidOnce := by
-  intro d e ok again samePfl sameIndex okAgain
-  have active := (claim_onlyIf e okAgain).2.2.2.2.2.2.2.2.2.2.1
-  have gone := (claim_effect d ok).2.2.1
-  have data : e.pfl.old.data = d.pfl.new.data := by
-    change (e.c.acctOrEmpty e.pfl.key).data = (d.after.acctOrEmpty d.pfl.key).data
-    rw [again, samePfl]
-  apply active
-  unfold ClaimCall.leg
-  rw [data, sameIndex, gone]
-  rfl
-
-theorem claim_keepsCovered : ClaimCall.KeepsCovered := by
+theorem claim_keepsCovered : ∀ d : ClaimCall, d.ok → Covered d.mkt.before → Covered d.mkt.after := by
   intro d ok ⟨covered, ratio⟩
   rw [(claim_effect d ok).2.1]
   have allowed := claim_onlyIf d ok

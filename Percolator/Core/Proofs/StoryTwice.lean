@@ -5,7 +5,7 @@ import Percolator.Core.Proofs.StoryShown
 /-!
 # Two refreshes, one right after the other
 
-The premises of `SecondRefreshDoesNothing` hold together: anybody refreshes the portfolio of Ann, which has an open
+`UpToDateMeansNothingToDo` is about something: anybody refreshes the portfolio of Ann, which has an open
 position with a gain, and then again. The first refresh changes something, the second one succeeds too.
 -/
 set_option autoImplicit false

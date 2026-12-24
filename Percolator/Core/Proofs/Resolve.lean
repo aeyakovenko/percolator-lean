@@ -441,7 +441,7 @@ theorem resolve_after (d : ResolveCall) (ok : d.ok) :
 
 theorem resolve_effect : ResolveCall.Effect := fun d ok => resolve_after d ok
 
-theorem resolve_covers : ResolveCall.Covers := by
+theorem resolve_covers : ∀ d : ResolveCall, d.ok → Covered d.mkt.after := by
   intro d ok
   rw [(resolve_after d ok).1]
   unfold Covered settled

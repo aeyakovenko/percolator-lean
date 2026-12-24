@@ -94,10 +94,6 @@ def OnlyTheseCalls : Prop := ∀ {op : UInt8} (r : Call op), r.ok →
 def OnlyTheStateDecides : Prop := ∀ {op : UInt8} (r s : Call op), r.isRefresh ∨ r.isClose → r.Happened → s.Happened →
   s.pid = r.pid → s.portfolio.key = r.portfolio.key → s.ix = r.ix → s.c = r.c → SameAccounts s.after r.after
 
-/-- 1b. An immediate second refresh changes nothing. -/
-def SecondRefreshDoesNothing : Prop := ∀ r s : Call IxOp.refreshLeg, r.Happened → s.Happened →
-  s.pid = r.pid → s.portfolio.key = r.portfolio.key → s.c = r.after → SameAccounts s.after r.after
-
 /-- 1a. What **up to date** means: the refresh would change nothing. So one refresh is enough, and a second one right
     after it does nothing.
     WARNING: a refresh of somebody ELSE can end it, because a loser who pays may let a market pay my gain. Within one

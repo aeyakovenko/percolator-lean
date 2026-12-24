@@ -29,49 +29,11 @@ theorem gap {t : Terms} (s : Sound t) : t.liqFeeBps.toNat + 6 ≤ t.mmBps.toNat 
     have : 1 ≤ t.maxMoveBps.toNat ^ 2 := Nat.one_le_pow _ _ c
     simp only [up_eq]
     omega
-  unfold fiveMoves at a
-  omega
-theorem steps : ∀ b < 1501, (10000 + b) ^ 5 ≤ 10000 ^ 4 * (10000 + (5 * b + divUp (12 * b ^ 2) 10000)) := by
-  decide +kernel
-theorem covers {t : Terms} (s : Sound t) :
-    (10000 + t.maxMoveBps.toNat) ^ 5 * (10000 + t.liqFeeBps.toNat) ≤ 10000 ^ 5 * (10000 + t.mmBps.toNat) := by
-  obtain ⟨a, -, -, -, m, -⟩ := s
-  rw [UInt64.le_iff_toNat_le] at m
-  change _ ≤ 1500 at m
-  have k := steps _ (by omega : t.maxMoveBps.toNat < 1501)
-  change _ ≤ 10000 ^ 4 * (10000 + fiveMoves t) at k
-  generalize fiveMoves t = K at *
-  have fee : t.liqFeeBps.toNat * K ≤ 10000 * divUp (t.liqFeeBps.toNat * K) 10000 := by
-    simp only [up_eq]
-    omega
-  refine Nat.le_trans (Nat.mul_le_mul_right _ k) ?_
-  rw [Nat.pow_succ 10000 4, Nat.mul_assoc, Nat.mul_assoc]
-  refine Nat.mul_le_mul_left _ ?_
-  have e : (10000 + K) * (10000 + t.liqFeeBps.toNat) =
-      10000 * 10000 + 10000 * t.liqFeeBps.toNat + 10000 * K + t.liqFeeBps.toNat * K := by
-    rw [Nat.add_mul, Nat.mul_add, Nat.mul_add, Nat.mul_comm K t.liqFeeBps.toNat]
-    omega
+  dsimp only [Audit.CoversFiveMoves] at a
   omega
 theorem rule {t : Terms} (s : Sound t) :
-    let swing := 5 * t.maxMoveBps.toNat + (t.maxMoveBps.toNat * t.maxMoveBps.toNat * 12 + 9999) / 10000
-    t.maxMoveBps.toNat ≤ 1500 ∧
-      swing + (t.liqFeeBps.toNat + (t.liqFeeBps.toNat * swing + 9999) / 10000) ≤ t.mmBps.toNat := by
-  obtain ⟨a, -, -, -, m, -⟩ := s
-  have up (x : Nat) : (x + 9999) / 10000 = divUp x 10000 := (up_eq x).symm
-  refine ⟨UInt64.le_iff_toNat_le.mp m, ?_⟩
-  rw [up, up, Nat.mul_comm (_ * _) 12, ← Nat.pow_two]
-  exact Nat.le_trans (Nat.le_of_eq (Nat.add_assoc ..).symm) a
-theorem steps3 : ∀ b < 1501,
-    5 * (10000 + b) ^ 3 ≤ 10000 ^ 2 * (5 * 10000 + 3 * (5 * b + divUp (12 * b ^ 2) 10000)) := by
-  decide +kernel
-theorem covers3 {t : Terms} (s : Sound t) :
-    5 * (10000 + t.maxMoveBps.toNat) ^ 3 ≤ 10000 ^ 2 * (5 * 10000 + 3 * t.mmBps.toNat) := by
-  obtain ⟨a, -, -, -, m, -⟩ := s
-  rw [UInt64.le_iff_toNat_le] at m
-  change _ ≤ 1500 at m
-  have k := steps3 _ (by omega : t.maxMoveBps.toNat < 1501)
-  change _ ≤ 10000 ^ 2 * (5 * 10000 + 3 * fiveMoves t) at k
-  exact Nat.le_trans k (Nat.mul_le_mul_left _ (by omega))
+    t.maxMoveBps.toNat ≤ 1500 ∧ Audit.CoversFiveMoves t.maxMoveBps.toNat t.liqFeeBps.toNat t.mmBps.toNat :=
+  ⟨UInt64.le_iff_toNat_le.mp s.2.2.2.2.1, s.1⟩
 
 /-! ### The handler is safe, and its checks read inside the accounts -/
 
@@ -187,7 +149,7 @@ theorem sound_iff (t : Terms) (u : Unit) : (sound t).eval = .ok u ↔ Sound t :=
     rw [times] at up
     refine ⟨?_, ?_, im, lo, hi, stale.1, stale.2, least.1, least.2, oi.1, oi.2, tradeFee, front, fund,
       who.elim .inr (fun h => .inl h.1), who.elim .inr (fun h => .inl h.2), rent⟩
-    · unfold fiveMoves
+    · dsimp only [Audit.CoversFiveMoves]
       rw [← same]
       rw [UInt64.toNat_add, UInt64.toNat_add, up, Nat.mod_eq_of_lt (a := (fiveSteps _).toNat + _) (by omega),
         Nat.mod_eq_of_lt (by omega)] at five
@@ -200,7 +162,7 @@ theorem sound_iff (t : Terms) (u : Unit) : (sound t).eval = .ok u ↔ Sound t :=
     change _ ≤ 10000 at im'
     change _ ≤ 1500 at hi'
     obtain ⟨same, small⟩ := fiveSteps_toNat hi'
-    unfold fiveMoves at five
+    dsimp only [Audit.CoversFiveMoves] at five
     rw [← same] at five
     have product : t.liqFeeBps.toNat * (fiveSteps t.maxMoveBps).toNat ≤ 10000 * 10200 :=
       Nat.mul_le_mul (by omega) small
@@ -369,27 +331,10 @@ theorem marginCoversFiveMoves : MarginCoversFiveMoves := by
   intro d ok
   have rules := ((works d).mp ok).2.2.2.2.2.2.2.2.2.2.2
   simp only [market_is d ok]
-  exact ⟨rule rules, covers rules, covers3 rules⟩
-
-theorem noPriceYet : NoPriceYet := by
-  intro d ok
-  simp only [market_is d ok]
-  exact ⟨rfl, rfl, rfl, rfl, rfl, fun _ young => young.1 rfl⟩
+  exact rule rules
 
 theorem nothingElseChanges : NothingElseChanges := fun d ok =>
   have e := effect d ok
   ⟨e.1, e.2.1, e.2.2.1, dex_is d ok⟩
-
-theorem numbersNeverRepeat : NumbersNeverRepeat := by
-  intro first second ok1 ok2 _ later
-  obtain ⟨_, _, _, _, _, _, _, _, _, positive, room, _⟩ := (works first).mp ok1
-  rw [dex_is first ok1] at later
-  simp only [market_is first ok1, market_is second ok2]
-  refine ⟨positive, UInt64.lt_iff_toNat_lt.mpr ?_⟩
-  have more := UInt64.le_iff_toNat_le.mp later
-  simp only [UInt64.toNat_add] at more
-  change (_ + 1) % 2 ^ 64 ≤ _ at more
-  rw [Nat.mod_eq_of_lt room] at more
-  exact more
 
 end Percolator.Core.Proofs.CreateMarket

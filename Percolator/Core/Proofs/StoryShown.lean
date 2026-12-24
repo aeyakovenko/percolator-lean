@@ -173,7 +173,7 @@ theorem shown4c : Call dep dex (chain bobFresh) (takeoverMetas .two .three) [cle
 
 theorem shown4d : MarginRule (marketAt (chain withMarket) market) ∧
     0 < (marketAt (chain withMarket) market).maxMoveBps := by
-  unfold MarginRule
+  unfold MarginRule CoversFiveMoves
   decide +kernel
 
 /-! ### 4f: the price changes while Ann's position is not settled again -/

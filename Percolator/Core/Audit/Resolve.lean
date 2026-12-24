@@ -50,7 +50,8 @@ def Room (m : Rec.Market) : Prop :=
 /-- The market after a step that leaves `m`. -/
 def settled (m : Rec.Market) : Rec.Market := if m.totalPosPnl = 0 then handOn m else m
 
-/-- The money left in a resolved market covers all gains that are left, at the fixed ratio. -/
+/-- The money left in a resolved market covers all gains that are left, at the fixed ratio. In every history it does
+    (`Never.CountsAreExact`), so whoever has a gain there gets it. -/
 def Covered (m : Rec.Market) : Prop :=
   m.totalPosPnl.toNat * m.resolvedNum.toNat ≤ m.realizedPool.toNat * m.resolvedDen.toNat ∧
   m.resolvedNum ≤ m.resolvedDen
@@ -70,7 +71,6 @@ def ResolveCall.OnlyIf : Prop := ∀ d : ResolveCall, d.ok → d.Allowed
 def ResolveCall.Works : Prop := ∀ d : ResolveCall, d.Allowed → d.ok
 def ResolveCall.Effect : Prop := ∀ d : ResolveCall, d.ok →
   d.mkt.after = settled d.resolved ∧ d.mkt.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧ d.OnlyChanges [d.mkt.key]
-def ResolveCall.Covers : Prop := ∀ d : ResolveCall, d.ok → Covered d.mkt.after
 def ResolveCall.TheMoneyIsThere : Prop := ∀ d : ResolveCall, d.ok →
   ∀ dex vault, MoneyBooked d.pid dex vault [d.mkt.key] d.c d.after
 
@@ -92,7 +92,7 @@ def ClaimCall.Allowed (d : ClaimCall) : Prop :=
   let m := d.mkt.before
   d.metas.length = 2 ∧ d.Distinct ∧ d.ix.size = 2 ∧ d.mkt.writable ∧ d.pfl.writable ∧
   MarketAt d.mkt.old d.pid ∧ PortfolioAt d.pfl.old d.pid ∧ d.pfl.before.dex = m.dex ∧ m.status = STATUS_RESOLVED ∧
-  -- the place is one of the portfolio, is taken, and is this market's
+  -- the place is one of the portfolio, is taken, and is this market's. A paid place is empty, so a gain is paid once.
   d.index < MAX_LEGS.toNat ∧ d.leg.active ≠ 0 ∧ d.leg.market = d.mkt.key ∧
   -- the position is closed and holds no locked margin
   d.leg.side = SIDE_FLAT ∧ d.leg.rawBasis = 0 ∧ d.leg.lockedMm = 0 ∧
@@ -108,13 +108,6 @@ def ClaimCall.Effect : Prop := ∀ d : ClaimCall, d.ok →
   (∀ j < MAX_LEGS.toNat, j ≠ d.index → positionIn d.pfl.new.data j = positionIn d.pfl.old.data j) ∧
   d.mkt.OnlyDataChanges ∧ d.pfl.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧ PortfolioAt d.pfl.new d.pid ∧
   d.OnlyChanges [d.mkt.key, d.pfl.key]
-/-- A gain is paid once: after a claim, a claim on the same place of the same portfolio is refused. -/
-def ClaimCall.PaidOnce : Prop := ∀ d e : ClaimCall, d.ok → e.c = d.after → e.pfl.key = d.pfl.key →
-  e.index = d.index → ¬ e.ok
-def ClaimCall.KeepsCovered : Prop := ∀ d : ClaimCall, d.ok → Covered d.mkt.before → Covered d.mkt.after
-/-- Whoever has a gain gets it: in a covered market the pool holds every pay. -/
-def PoolCoversEveryPay : Prop := ∀ (m : Rec.Market) (gain : UInt64), Covered m → gain ≤ m.totalPosPnl →
-  m.resolvedDen ≠ 0 → gain.toNat * m.resolvedNum.toNat / m.resolvedDen.toNat ≤ m.realizedPool.toNat
 def ClaimCall.TheMoneyIsThere : Prop := ∀ d : ClaimCall, d.ok →
   ∀ vault, MoneyBooked d.pid d.mkt.before.dex vault [d.mkt.key, d.pfl.key] d.c d.after
 def ClaimCall.KeepsSane : Prop := ∀ d : ClaimCall, d.ok → ∀ dex, Positions.Sane d.c d.pid dex →

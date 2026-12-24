@@ -223,12 +223,6 @@ theorem upToDateMeansNothingToDo : UpToDateMeansNothingToDo := by
   cases which
   exact ⟨nothing_to_do h, fun same => upToDate_same same (upToDateAfterwards r (.inl rfl) h)⟩
 
-theorem secondRefreshDoesNothing : SecondRefreshDoesNothing := by
-  intro r s hr hs _ pfl chain
-  have up := upToDateAfterwards r (.inl rfl) hr
-  have again := nothing_to_do hs (by rw [chain, pfl]; exact up)
-  rwa [chain] at again
-
 /-! ### Sentence 9 -/
 
 theorem only_sides {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg}

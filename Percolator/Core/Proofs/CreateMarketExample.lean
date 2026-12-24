@@ -61,7 +61,7 @@ def exampleOf (t : Terms) : Call where
   unlinked := unlinked_nil
 
 instance (t : Terms) : Decidable (Sound t) := by
-  unfold Sound
+  unfold Sound Audit.CoversFiveMoves
   infer_instance
 
 theorem example_allowed : (exampleOf exampleTerms).Allowed := by
@@ -87,7 +87,7 @@ theorem least_margin : Sound { exampleTerms with mmBps := 461 } ∧
 
 theorem exists_ : Example := ⟨_, (works _).mpr example_allowed⟩
 
-theorem promises : Promises := ⟨⟨works, exactlyFour⟩, exactlyAsAsked, marginCoversFiveMoves, noPriceYet,
-  nothingElseChanges, numbersNeverRepeat, keepsSane, theMoneyIsThere, exists_⟩
+theorem promises : Promises := ⟨⟨works, exactlyFour⟩, exactlyAsAsked, marginCoversFiveMoves,
+  nothingElseChanges, keepsSane, theMoneyIsThere, exists_⟩
 
 end Percolator.Core.Proofs.CreateMarket
