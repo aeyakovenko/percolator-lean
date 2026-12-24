@@ -13,7 +13,8 @@ SetMatcherOwnerOnly: weaker: `matcher_owner_only`; lost: the call with two accou
   (name nobody by giving the System program as third account); exactly three distinct accounts and one byte
 StartWindDownRejectsFresh: `startWindDown_rejects`
 UpdateOracleRejectsUnauthorizedOrSameSlot: `updateOracle_rejects`
-CloseAccountRejectsUnauthorizedOrNonEmpty: `closePortfolio_rejects` (the market half: Op 26, `closeMarket_rejects`)
+CloseAccountRejectsUnauthorizedOrNonEmpty: `closePortfolio_rejects` (the market half: Op 26, `closeMarket_rejects`;
+  weaker there: no signature is asked for any more)
 ResolveMarketRejectsInvalid: `resolve_rejects`
 ClaimResolvedRejectsNonResolved: `claim_rejects`
 ClearDeadLegRejectsResolved: `clear_rejects`
