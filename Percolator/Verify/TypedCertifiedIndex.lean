@@ -79,7 +79,7 @@ def CertifiedTarget.expectedDigest : CertifiedTarget → String
   | .oracleAdapter => "c86e8108f329b395f124828ca8a4887acbfb5085268b4c1a89dbef6a3eb256e9"
   | .ewmaOracle => "a612eac0541ae75c7373ba09306450d1c27ef390cd93cd7d63983d63dc0377ac"
   | .matcher => "034f6545c924ad90d0b814487cdcbaf87975618d6d8ba8273e7c760cee81ca65"
-  | .limitMatcher => "95c01f34276d82bc1a37eef747ff85284e5e5e1f6dd8cea7877dc19b26f2d862"
+  | .limitMatcher => "d32855367165074759799b33c2ae433c7eb13bb31ae6da772a94a2535982da30"
   | .evilMatcher => "eb1d09e5c2952fee6efdcf7cb5dfe5c937464148d4311fa5566f36c38469d3c1"
 
 /-- Certified runtime admissibility ABI mode for each target. -/
