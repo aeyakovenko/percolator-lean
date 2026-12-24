@@ -102,8 +102,9 @@ noncomputable def backing (p : Pool) (k : Pubkey) (c : Chain) : Nat :=
 def Paired (c : Chain) (k : Pubkey) : Prop := PairedWith core (poolAt c k) k c
 noncomputable def behind (c : Chain) (k : Pubkey) : Nat := backing core (poolAt c k) k c
 
-/-- Two deployed programs, and in `c` a pool at `k` with shares, whose Core is the real one. Only this program signs for
-    the pool. -/
+/-- Two deployed programs, and in `c` a pool at `k` with shares, whose Core is the real one.
+    Only this program can sign for the pool's address: nobody has a private key for it, and no other program passes it
+    on as a signer. On Solana this is so for every address that a program derives. -/
 def Pooled (c : Chain) (k : Pubkey) : Prop :=
   Reached InsuranceModule.dispatch ins c ∧ Reached Percolator.Core.program core c ∧ ins.progId ≠ core.progId ∧
   IsRecord (c.acctOrEmpty k) ins.progId Pool.size Pool.marker ∧ (poolAt c k).percolatorProg = core.progId ∧
