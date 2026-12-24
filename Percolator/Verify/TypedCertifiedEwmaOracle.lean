@@ -9,18 +9,17 @@ namespace Percolator.Verify.TypedCertifiedEwmaOracle
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView LeanSVM.Math
 open Percolator Percolator.EwmaOracle
 open LeanSVM.Verify.CheckedDispatch Percolator.Oracles.Audit Percolator.Oracles.Proofs
-def expectedElfSize : Nat := 81008
-def expectedSha256Hex : String := "92448357ee076f591f6eed8dbc5c39eace448d300b571d6bb1258d102c654837"
+def expectedElfSize : Nat := 50816
+def expectedSha256Hex : String := "537f3cb3314126368dc3e49ee6711951b7488cc587ece5c9d1f26f0d57be1840"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     EwmaOracle.entrypoint input s = (0, post) ↔ EwmaOracle.dispatch input s = .ok () post :=
   runEntry_ok_iff
 def rows : OpcodeRows :=
-  [(0, Percolator.EwmaOracle.init), (1, handleCrank),
-    (2, handleTriggerSettle)]
+  [(0, initOracle), (1, handleCrank)]
 checked_dispatch dispatch_eq_of_opcode for EwmaOracle.dispatch with rows else PErr.invalidInstruction
   cursor_replay certified_ewmaOracle_full_cursor_replay_chain_commit
     at expectedElfSize expectedSha256Hex
-  reject_from 3 as certified_ewmaOracle_unknown_opcode_rejects
+  reject_from 2 as certified_ewmaOracle_unknown_opcode_rejects
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {op : UInt8} {x : Input} {s post : SvmState}
 

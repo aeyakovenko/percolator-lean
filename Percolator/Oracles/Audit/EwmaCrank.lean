@@ -9,18 +9,21 @@ import Percolator.Oracles.Audit.EwmaInit
 /-!
 # EWMA oracle Op 1 `Crank`
 
-Gives the market its next price, with a call of Percolator Core. Anybody can do it, once in a slot. There are three
+Gives the market its next price, with a call of Percolator Core. Anybody can do it, once in a slot. There are two
 cases:
 * The feed is good: the mark goes to the feed's price.
 * The feed is down, that is, its price is too old, from the future or too uncertain. Then the mark drifts with the
-  market's premium, which says how far people trade above or below the mark. It stays near the last good price.
-* The oracle is settling (`EwmaSettle`): the mark goes to the settled price. The feed is not read.
+  market's premium, which says how far people trade above or below the mark. It stays near the last good price, the
+  mark of the last crank with a good feed, or at first the market's mark at Init. That goes on for the slots that Init
+  chose (`maxDrift`) after that crank, or after Init.
+  Then every crank is refused until the feed is good again, so the market's price gets old, and anybody can start to
+  wind the market down (Core Op 14).
 
 In a market with open positions the mark goes there in steps. All prices are in millionths of a dollar. So
 `BPS_DEN ≤ p` (10,000) says that the price `p` is at least $0.01.
 
 Accounts: oracle (writable), market (writable), feed, the oracle's signing address, Percolator Core.
-Data: `[1, format of the feed]`, or `[1, 4]` for a settling oracle.
+Data: `[1, format of the feed]`.
 -/
 set_option autoImplicit false
 
@@ -43,10 +46,9 @@ abbrev Facts := CrankIn
 namespace Facts
 variable (x : Facts)
 
-/-- What the program decides: the new mark, the new last good price, and if the oracle is then done. Or an error. -/
+/-- What the program decides: the new mark, the new last good price, and the slot of the last good crank. Or an
+    error. -/
 def decides : Except UInt64 CrankOut := (crankPlan x).eval
-
-def Settling : Prop := x.state = STATE_SETTLING
 
 /-- The feed is good: its price is fresh, and certain enough. The oracle's `maxConf` is the widest confidence that it
     takes, in basis points of the price. -/
@@ -94,23 +96,25 @@ def drift : Nat :=
   else if PREM_ZERO < x.mkt.premium then max mark (min (mark + x.push) (min (last + band) MAX_PRICE.toNat))
   else min mark (max (mark - x.push) (max (last - band) BPS_DEN.toNat))
 
+/-- A crank with a good feed, or Init, was at most `maxDrift` slots ago. -/
+def Recent : Prop := x.slot - x.cfg.liveSlot ≤ x.cfg.maxDrift
+
 /-- The market can take a price. There is one crank in a slot. A market without a price (mark 0) must be empty, and its
-    first price is at least $0.01. While the feed is down there must be open positions and a last good price, and the
-    mark must move: a crank that repeats the mark does not keep an old price looking new. -/
+    first price is at least $0.01. While the feed is down there must be open positions and a last good price, the
+    drift must be `Recent`, and the mark must move: a crank that repeats the mark does not keep an old price
+    looking new. -/
 def Takes : Prop :=
   let m := x.mkt
   m.lastSlot < x.slot ∧ m.mark ≤ MAX_PRICE ∧ 2 ≤ m.maxMove ∧ m.maxMove ≤ BPS_DEN ∧
-  (m.mark = 0 ∧ m.empty = true ∧ (x.Settling ∨ BPS_DEN ≤ x.feed.price) ∨ BPS_DEN ≤ m.mark) ∧
-  (x.Settling ∨ x.Good ∨ m.empty = false ∧ x.cfg.lastLive ≠ 0 ∧ x.drift ≠ m.mark.toNat)
+  (m.mark = 0 ∧ m.empty = true ∧ BPS_DEN ≤ x.feed.price ∨ BPS_DEN ≤ m.mark) ∧
+  (x.Good ∨ m.empty = false ∧ x.cfg.lastLive ≠ 0 ∧ x.Recent ∧ x.drift ≠ m.mark.toNat)
 
-/-- What comes out, in the three cases. A good price below $0.01 counts as $0.01. The oracle is done when the market is
-    at the settled price. -/
+/-- What comes out, in the two cases. A good price below $0.01 counts as $0.01. The last good price is the mark
+    that the market gets, which after a jump of the feed is still on the way to it. -/
 def Gives (o : CrankOut) : Prop :=
   let price := max x.feed.price BPS_DEN
-  (x.Settling → x.GoesTo x.cfg.settled o.mark ∧ o.lastLive = x.cfg.lastLive ∧
-    (o.done = true ↔ o.mark = x.cfg.settled)) ∧
-  (¬ x.Settling → x.Good → x.GoesTo price o.mark ∧ o.lastLive = price ∧ o.done = false) ∧
-  (¬ x.Settling → ¬ x.Good → o.mark.toNat = x.drift ∧ o.lastLive = x.cfg.lastLive ∧ o.done = false)
+  (x.Good → x.GoesTo price o.mark ∧ o.lastLive = o.mark ∧ o.liveSlot = x.slot) ∧
+  (¬ x.Good → o.mark.toNat = x.drift ∧ o.lastLive = x.cfg.lastLive ∧ o.liveSlot = x.cfg.liveSlot)
 
 /-- The settings are in the range that Init asks for, and the last good price is one that a crank or Init stored. -/
 def InRange : Prop := x.cfg.maxConf ≤ BPS_DEN ∧ x.cfg.horizon ≠ 0 ∧ x.cfg.horizon ≤ MAX_MARK_HORIZON_SLOTS ∧
@@ -120,19 +124,18 @@ def InRange : Prop := x.cfg.maxConf ≤ BPS_DEN ∧ x.cfg.horizon ≠ 0 ∧ x.cf
 def between (last now : UInt64) : Facts := { x with mkt := { x.mkt with lastSlot := last }, slot := now }
 end Facts
 
-/-- 1. The market gets nothing but the price above. So its first mark is exactly the price of the feed, or the settled
-    price (`firstPrice` in `Proofs/EwmaCrankPlan.lean`). And the mark stays between $0.01 and `MAX_PRICE`, as long as
-    the settled price and the feed's price do (`inRange`): Init and the settlement see to that. -/
+/-- 1. The market gets nothing but the price above. So its first mark is exactly the price of the feed (`firstPrice`
+    in `Proofs/EwmaCrankPlan.lean`). And the mark stays between $0.01 and `MAX_PRICE`, as long as the feed's price
+    does (`inRange`). -/
 def ThePrice : Prop := ∀ (x : Facts) (o : CrankOut), x.decides = .ok o → x.Takes ∧ x.Gives o
 
 /-- 2. And whenever the market can take a price, it gets it. -/
 def AlwaysWhenItCan : Prop := ∀ x : Facts, x.InRange → x.Takes → ∃ o, x.decides = .ok o
 
 /-- 3. The mark does not stand still short of its target. In a market with open positions every crank moves it, until it
-    is at the settled price, or at the price of a good feed. -/
+    is at the price of a good feed. -/
 def NeverStuck : Prop := ∀ (x : Facts) (o : CrankOut), x.decides = .ok o → x.mkt.empty = false →
-  (x.Settling → x.mkt.mark ≠ x.cfg.settled → o.mark ≠ x.mkt.mark) ∧
-  (¬ x.Settling → x.Good → x.mkt.mark ≠ max x.feed.price BPS_DEN → o.mark ≠ x.mkt.mark)
+  x.Good → x.mkt.mark ≠ max x.feed.price BPS_DEN → o.mark ≠ x.mkt.mark
 
 /-- 4. Rounding loses nothing when the oracle is cranked more often. At the same mark and premium, two cranks one after
     the other have as much due as one crank over both waits, if the waits together are at most `decay`. But `allowed`
@@ -144,10 +147,10 @@ def CranksAddUp : Prop := ∀ (x : Facts) (first second third : UInt64), first �
 /-! ### The feed -/
 
 /-- How a feed account is read, by its format: 0 custom, 1 Pyth, 2 Chainlink, 3 Switchboard. What the bytes mean is on
-    the page `AdapterRead`. If `pinned`, a Pyth account must be of the feed `id`. -/
-def reader {n : Nat} (format : UInt8) (feed : Fin n) (pinned : Bool) (id : Query.Key (Fin n)) (now : Now) :
+    the page `AdapterRead`. A Pyth account must be of the feed `id`. -/
+def reader {n : Nat} (format : UInt8) (feed : Fin n) (id : Query.Key (Fin n)) (now : Now) :
     Query (Fin n) 2 Seen :=
-  if format = FEED_PYTH_V2 then seePyth feed now pinned id
+  if format = FEED_PYTH_V2 then seePyth feed now true id
   else if format = FEED_CHAINLINK then seeChainlink feed now
   else if format = FEED_SWITCHBOARD then seeSwitchboard feed now
   else seeCustom feed now
@@ -167,28 +170,26 @@ def request (o : CrankOut) : List UInt8 := IxOp.updateOracle :: (u64ToLeBytes o.
 namespace Crank
 variable (d : Crank)
 
-/-- The second byte of the data: the format of the feed, or 4 (`KIND_SETTLING`) for a settling oracle. -/
+/-- The second byte of the data: the format of the feed. -/
 def kind : UInt8 := byteArrayRead d.ix 1
 
-/-- The feed says `q` now. It is the account that Init fixed, with the same owner and format. A settling oracle reads
-    none. -/
+/-- The feed says `q` now. It is the account that Init fixed, with the same owner and format. -/
 def Reads (q : Quote) : Prop :=
   let o := d.oracle.before
   let now : Now := ⟨d.c.slot, d.c.unixTimestamp⟩
-  if d.kind = KIND_SETTLING then q = ⟨false, 0, 0⟩
-  else (o.feedKind, o.liveFeed, o.liveFeedOwner) = (d.kind, d.feed.key, d.feed.old.owner) ∧
-    ∃ s, (reader d.kind 2 (o.flags &&& FLAG_PIN_LIVE_FID != 0) (.field 0 Rec.Oracle.liveFeedIdOff) now).eval d.inputs =
-      .ok s ∧ Judged (d.kind == FEED_PYTH_V2) now o.maxFeedAge s q
+  (o.feedKind, o.liveFeed, o.liveFeedOwner) = (d.kind, d.feed.key, d.feed.old.owner) ∧
+    ∃ s, (reader d.kind 2 (.field 0 Rec.Oracle.liveFeedIdOff) now).eval d.inputs = .ok s ∧
+      Judged (d.kind == FEED_PYTH_V2) now o.maxFeedAge s q
 
 /-- What it reads in the oracle and in the market, with what the feed says. -/
 def facts (q : Quote) : Facts :=
   let o := d.oracle.before
   let m := d.market.before
-  { state := o.state, slot := d.c.slot, feed := q
+  { slot := d.c.slot, feed := q
     cfg := {
-      settled := o.settledPrice, lastLive := o.lastLivePrice, decay := o.decaySlots, horizon := o.markHorizonSlots
-      maxConf := o.maxConfBps, maxAge := o.maxFeedAge, band := o.ahBandBps, feedKind := o.feedKind, flags := o.flags
-      bump := o.pdaBump }
+      lastLive := o.lastLivePrice, liveSlot := o.lastLiveSlot, maxDrift := o.maxDriftSlots, decay := o.decaySlots
+      horizon := o.markHorizonSlots, maxConf := o.maxConfBps, maxAge := o.maxFeedAge, band := o.ahBandBps
+      feedKind := o.feedKind, bump := o.pdaBump }
     mkt := {
       mark := m.markPrice, lastSlot := m.lastOracleSlot, maxMove := m.maxMoveBps, premium := m.premiumEwma
       empty := m.oiLong == 0 && m.oiShort == 0 && m.rawBasisLong == 0 && m.rawBasisShort == 0 } }
@@ -196,18 +197,18 @@ def facts (q : Quote) : Facts :=
 /-- The feed says something, and from that the program decides `o`. -/
 def Decides (o : CrankOut) : Prop := ∃ q, d.Reads q ∧ (d.facts q).decides = .ok o
 
-/-- Five different accounts: an oracle that is live, or settling for the kind 4, and the market that it was set up for,
-    not only by its address but also by its DEX and its number. The market belongs to the Core that the oracle names.
+/-- Five different accounts: an oracle and the market that it was set up for, not only by its address but also by its
+    DEX and its number. The market belongs to the Core that the oracle names.
     And there is a price for it. -/
 def Allowed : Prop :=
   let o := d.oracle.before
   let m := d.market.before
-  2 ≤ d.ix.size ∧ d.kind ≤ KIND_SETTLING ∧
+  2 ≤ d.ix.size ∧ d.kind ≤ FEED_SWITCHBOARD ∧
   [d.oracle.key, d.market.key, d.feed.key, d.authority.key, d.core.key].Nodup ∧
   IsRecord d.oracle.old d.pid Rec.Oracle.size Rec.Oracle.marker ∧ d.oracle.writable ∧
   IsRecord d.market.old d.core.key Percolator.Rec.Market.size Percolator.Rec.Market.marker ∧
   (o.percProg, o.market, o.dex, o.marketId) = (d.core.key, d.market.key, m.dex, m.marketId) ∧
-  o.state = (if d.kind = KIND_SETTLING then STATE_SETTLING else STATE_LIVE) ∧ ∃ u, d.Decides u
+  ∃ u, d.Decides u
 
 /-- The fourth account is the oracle's own address, made with the bump that Init stored. -/
 def SignsAsItself : Prop :=
@@ -238,28 +239,26 @@ def WhoCan : Prop := Crank.AtLeastThisManyAccounts ∧ ∀ d : Crank,
 /-- 6. If Core is the real one, it is enough that Core's own conditions hold. -/
 def SucceedsWithTheRealCore : Prop := ∀ d : Crank, d.Allowed → d.SignsAsItself → d.TheRealCoreTakesIt → d.ok
 
-/-- 7. Core is asked once, for exactly the mark that was decided. The oracle notes the slot, the mark, the last good
-    price, and that it is done, if it is. -/
+/-- 7. Core is asked once, for exactly the mark that was decided. The oracle notes the last good price and the slot of
+    the last good crank. -/
 def AsksCoreForThePrice : Prop := ∀ d : Crank, d.ok → ∃ o made, d.Decides o ∧ d.calls = [made] ∧
   made.Is d.core.key d.asked (request o) ∧
   let old := d.oracle.before
-  d.oracle.after = { old with
-    lastCrankSlot := d.c.slot, ewmaPrice := o.mark, lastLivePrice := o.lastLive
-    state := if o.done then STATE_TERMINATED else old.state }
+  d.oracle.after = { old with lastLiveSlot := o.liveSlot, lastLivePrice := o.lastLive }
 
 /-- 8. Nothing else changes: only the market, by Core's hand, and the data of the oracle. -/
 def NothingElse : Prop := ∀ d : Crank, d.ok → d.OnlyChanges [d.oracle.key, d.market.key] ∧
   d.oracle.OnlyDataChanges ∧ IsRecord d.oracle.new d.pid Rec.Oracle.size Rec.Oracle.marker
 
-/-- 9. There are examples that work: with a custom feed, with a Pyth feed that is good and with one that is down, and
-    settling. And two with the real Core that meet all that 6 asks: with a custom feed and settling. In all of them
-    the oracle's address is the one that Init asks for (`CanonicalBump`), and it meets `SignsAsItself`. -/
+/-- 9. There are examples that work: with a custom feed, with a Pyth feed that is good and with one that is down. And
+    one with the real Core that meets all that 6 asks, with a custom feed. In all of them the oracle's address is the
+    one that Init asks for (`CanonicalBump`), and it meets `SignsAsItself`. -/
 def SomeCallSucceeds : Prop :=
   let ownAddress (d : Crank) :=
     CanonicalBump (EwmaInit.seeds d.oracle.key) d.pid d.authority.key d.oracle.before.pdaBump
-  (∀ k ∈ [(FEED_CUSTOM, true), (FEED_PYTH_V2, true), (FEED_PYTH_V2, false), (KIND_SETTLING, false)],
+  (∀ k ∈ [(FEED_CUSTOM, true), (FEED_PYTH_V2, true), (FEED_PYTH_V2, false)],
     ∃ d q, d.ok ∧ ownAddress d ∧ d.kind = k.1 ∧ d.Reads q ∧ q.fresh = k.2) ∧
-  ∀ kind ∈ [FEED_CUSTOM, KIND_SETTLING], ∃ d : Crank, d.kind = kind ∧ d.Allowed ∧ ownAddress d ∧
+  ∃ d : Crank, d.kind = FEED_CUSTOM ∧ d.Allowed ∧ ownAddress d ∧
     d.TheRealCoreTakesIt ∧ Deployed d.core.key Percolator.Core.program d.cpi d.linked
 
 def Promises : Prop :=

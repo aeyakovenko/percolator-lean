@@ -15,7 +15,7 @@ is proofs, which a reader does not have to read.
 | Governance | [GovernanceModule](Percolator/GovernanceModule.lean) | [the list](Percolator/Governance/Audit/Governance.lean) |
 | Incentives | [Dispatch](Percolator/Incentives/Impl/Dispatch.lean) | [Audit/](Percolator/Incentives/Audit), one file per operation, [History](Percolator/Incentives/Audit/History.lean) |
 | Oracle adapter | [Adapter](Percolator/Oracle/Impl/Adapter.lean) | [Init](Percolator/Oracles/Audit/AdapterInit.lean), [Record](Percolator/Oracles/Audit/AdapterRecord.lean), [Crank](Percolator/Oracles/Audit/AdapterCrank.lean), [History](Percolator/Oracles/Audit/AdapterHistory.lean) |
-| EWMA oracle | [EwmaOracle](Percolator/EwmaOracle.lean) | [Init](Percolator/Oracles/Audit/EwmaInit.lean), [Crank](Percolator/Oracles/Audit/EwmaCrank.lean), [Settle](Percolator/Oracles/Audit/EwmaSettle.lean), [History](Percolator/Oracles/Audit/EwmaOracle.lean) |
+| EWMA oracle | [EwmaOracle](Percolator/EwmaOracle.lean) | [Init](Percolator/Oracles/Audit/EwmaInit.lean), [Crank](Percolator/Oracles/Audit/EwmaCrank.lean), [History](Percolator/Oracles/Audit/EwmaOracle.lean) |
 
 For all of them but the two test programs: no instruction's checks read past the end of an account
 ([ChecksInside](Percolator/Audit/ChecksInside.lean)).
@@ -107,7 +107,7 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   ([`allowFreeze`](Percolator/Core/Audit/InitDex.lean)).
 * **Other tokens.** Core, Insurance, Reward and Governance refuse Token-2022. Core also refuses wrapped SOL.
 * **Honest outsiders.** Nothing promises that a price feed or a matcher's quote is good, that somebody will trade
-  with you, or what a token is worth. Who sends prices to an oracle chooses which publications count ([record](Percolator/Oracles/Audit/AdapterRecord.lean), [settle](Percolator/Oracles/Audit/EwmaSettle.lean)).
+  with you, or what a token is worth. Who sends prices to an oracle chooses which publications count ([record](Percolator/Oracles/Audit/AdapterRecord.lean), [EWMA](Percolator/Oracles/Audit/EwmaInit.lean)).
 * **Which Core.** An insurance pool ([`InitPool`](Percolator/Insurance/Audit/InsuranceInitPool.lean)) and a reward accept
   any program as their Core: read it in the account before you deposit or bid.
   The pool's pages take Core's acceptance of a deposit or payout as a condition. What a share is worth over time

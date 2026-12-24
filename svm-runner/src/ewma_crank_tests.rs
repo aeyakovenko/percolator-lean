@@ -1,14 +1,12 @@
-//! The EwmaOracle cranks `[1, kind]` for a Custom feed, a Pyth feed and a settling oracle.
+//! The EwmaOracle cranks `[1, kind]` for a Custom feed and a Pyth feed.
 use super::*;
 use crate::new_market::{market_without_price, Terms};
 use crate::world::*;
 
-pub(crate) const EWO_SIZE: usize = 416;
+pub(crate) const EWO_SIZE: usize = 264;
 const CUSTOM: u8 = 0;
 const PYTH: u8 = 1;
 const SWITCHBOARD: u8 = 3;
-const SETTLING: u8 = 4;
-const CFG_STATE: usize = 4;
 
 fn feed(price: u64, slot: u64) -> Vec<u8> {
     let mut d = vec![0u8; 32];
@@ -31,13 +29,12 @@ fn pyth(price: i64, published: i64, posted: u64) -> Vec<u8> {
     d
 }
 
-/// The data of `InitEwmaOracle`. `numbers`: after-hours band, feed age, feed confidence, horizon, expiry slot, lowest
-/// and highest settle price, settle age, settle confidence. An id of zeros pins nothing.
-pub(crate) fn init_data(mode: u8, feed: u8, settle: u8, numbers: [u64; 9], id: [u8; 32]) -> Vec<u8> {
-    let mut data = vec![0, (mode == 1) as u8, mode, feed, settle];
+/// The data of `InitEwmaOracle`. `numbers`: after-hours band, feed age, feed confidence, horizon, and how many slots
+/// the price may drift without a usable quote. An id of zeros pins nothing.
+pub(crate) fn init_data(feed: u8, numbers: [u64; 5], id: [u8; 32]) -> Vec<u8> {
+    let mut data = vec![0, feed];
     data.extend(numbers.iter().flat_map(|n| n.to_le_bytes()));
     data.extend(id);
-    data.extend([0; 32]);
     data
 }
 
@@ -50,7 +47,7 @@ fn publish(w: &mut World, at: Address, owner: Address, price: u64) {
 }
 
 #[test]
-fn ewma_custom_and_settling_cranks() {
+fn ewma_custom_and_pyth_cranks() {
     let mut w = World::new();
     let ewo = Address::new_unique();
     w.svm.add_program(ewo, &elf("ewma_oracle.so")).unwrap();
@@ -60,11 +57,8 @@ fn ewma_custom_and_settling_cranks() {
     let custom = create_prog_acc(&mut w.svm, &publisher, 32);
     publish(&mut w, custom, publisher, 100 * U);
 
-    let settle = create_prog_acc(&mut w.svm, &publisher, 32);
-    publish(&mut w, settle, publisher, 100 * U);
-
     // one market and one oracle on it
-    let oracle = |w: &mut World, mode: u8, expiry: u64, kind: u8, live: Address, pin: Option<u8>|
+    let oracle = |w: &mut World, kind: u8, live: Address, pin: Option<u8>|
         -> (Address, Address, Address) {
         let kp = create_prog_acc_kp(&mut w.svm, &ewo, EWO_SIZE);
         let cfg = kp.pubkey();
@@ -73,16 +67,14 @@ fn ewma_custom_and_settling_cranks() {
         let terms = Terms { trade_fee_bps: 10, max_move_bps: 80, funding_cfg, ..w.terms() };
         let m = market_without_price(&mut w.svm, &w.payer, perc, w.dex, w.mint, pda, &terms);
         w.markets.push(m);
-        let numbers = [300, 60, 500, 72_000, expiry, U, 200 * U, 60, 500];
-        let data = init_data(mode, kind, CUSTOM, numbers, [pin.unwrap_or(0); 32]);
-        let mut accounts = vec![
+        let data = init_data(kind, [300, 60, 500, 72_000, 10_000], [pin.unwrap_or(0); 32]);
+        let accounts = vec![
             AccountMeta::new(cfg, true),
             AccountMeta::new_readonly(pda, false),
             AccountMeta::new_readonly(perc, false),
             AccountMeta::new_readonly(m, false),
             AccountMeta::new_readonly(live, false),
         ];
-        if mode == 1 { accounts.push(AccountMeta::new_readonly(settle, false)); }
         w.send(Instruction { program_id: ewo, accounts, data }, &[&kp]).unwrap();
         (cfg, m, pda)
     };
@@ -103,7 +95,7 @@ fn ewma_custom_and_settling_cranks() {
         assert_eq!(w.data(mkt), before, "{why}: nothing changes");
     };
 
-    let (cfg, m, pda) = oracle(&mut w, 0, 0, CUSTOM, custom, None);
+    let (cfg, m, pda) = oracle(&mut w, CUSTOM, custom, None);
 
     // the first price, and an open position, so that the next steps are limited
     w.wait(1);
@@ -124,7 +116,8 @@ fn ewma_custom_and_settling_cranks() {
     w.wait(1);
     publish(&mut w, custom, publisher, 200 * U);
     refused(&mut w, crank(cfg, m, custom, pda, vec![1, SWITCHBOARD]), m, "the config says Custom");
-    refused(&mut w, crank(cfg, m, custom, pda, vec![1, SETTLING]), m, "the oracle is live");
+    refused(&mut w, crank(cfg, m, custom, pda, vec![1, 4]), m, "there is no kind 4");
+    refused(&mut w, crank(cfg, m, custom, pda, vec![2, CUSTOM]), m, "there is no op 2");
     refused(&mut w, crank(cfg, m, custom, pda, vec![1, 1]), m, "the config says Custom, not Pyth");
     refused(&mut w, crank(cfg, m, custom, pda, vec![1]), m, "no kind");
     let other = create_prog_acc(&mut w.svm, &publisher, 32);
@@ -136,35 +129,6 @@ fn ewma_custom_and_settling_cranks() {
     // a stale quote in an empty market
     w.wait(100);
     refused(&mut w, crank(cfg, m, custom, pda, vec![1, CUSTOM]), m, "stale feed, empty market");
-
-    // settlement: TriggerSettle latches 102, the settling crank goes there and terminates
-    let expiry = w.svm.get_sysvar::<Clock>().slot + 10;
-    publish(&mut w, custom, publisher, 100 * U);
-    let (cfg, m, pda) = oracle(&mut w, 1, expiry, CUSTOM, custom, None);
-    let trigger = |data: Vec<u8>| Instruction {
-        program_id: ewo,
-        accounts: vec![
-            AccountMeta::new(cfg, false),
-            AccountMeta::new_readonly(m, false),
-            AccountMeta::new_readonly(settle, false),
-            AccountMeta::new_readonly(perc, false),
-        ],
-        data,
-    };
-    publish(&mut w, settle, publisher, 102 * U);
-    refused(&mut w, trigger(vec![2, CUSTOM]), cfg, "before expiry");
-    w.wait(20);
-    refused(&mut w, trigger(vec![2, CUSTOM]), cfg, "a quote from before expiry, within the age limit");
-    publish(&mut w, settle, publisher, 201 * U);
-    refused(&mut w, trigger(vec![2, CUSTOM]), cfg, "above the highest settle price");
-    publish(&mut w, settle, publisher, 102 * U);
-    refused(&mut w, trigger(vec![2, PYTH]), cfg, "the config says Custom");
-    w.send(trigger(vec![2, CUSTOM]), &[]).unwrap();
-    assert_eq!(read_u8(&w.svm, &cfg, CFG_STATE), 1, "settling");
-    refused(&mut w, crank(cfg, m, custom, pda, vec![1, CUSTOM]), m, "a settling oracle reads no feed");
-    w.send(crank(cfg, m, custom, pda, vec![1, SETTLING]), &[]).unwrap();
-    assert_eq!(w.of_market(m, "markPrice"), 102 * U, "empty market: straight there");
-    assert_eq!(read_u8(&w.svm, &cfg, CFG_STATE), 2, "terminated");
 
     // Pyth: the age is in seconds of unix time, and a pinned feed id must match
     let mut clock = w.svm.get_sysvar::<Clock>();
@@ -178,8 +142,8 @@ fn ewma_custom_and_settling_cranks() {
             executable: false, rent_epoch: 0 }).unwrap();
     };
     post(&mut w, 10_000_000_000, 0);
-    let (cfg, m, pda) = oracle(&mut w, 0, 0, PYTH, live, Some(0x99));
-    let (pinned, pm, ppda) = oracle(&mut w, 0, 0, PYTH, live, Some(0x11));
+    let (cfg, m, pda) = oracle(&mut w, PYTH, live, Some(0x99));
+    let (pinned, pm, ppda) = oracle(&mut w, PYTH, live, Some(0x11));
     w.wait(2);
     post(&mut w, 10_200_000_000, 61);
     refused(&mut w, crank(cfg, m, live, pda, vec![1, PYTH]), m, "61 seconds old, limit 60");

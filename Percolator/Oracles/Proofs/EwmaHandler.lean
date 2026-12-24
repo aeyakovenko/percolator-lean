@@ -1,7 +1,6 @@
-import LeanSVM.Verify.DslSubWordAndSize
 import LeanSVM.Verify.HandlerMeets
 import LeanSVM.Verify.LinkedCpiAuto
-import Percolator.Oracles.Audit.EwmaSettle
+import Percolator.Oracles.Audit.EwmaCrank
 import Percolator.Oracles.Proofs.AdapterCrankPromises
 import Percolator.Oracles.Proofs.AdapterRead
 import Percolator.Oracles.Proofs.EwmaInit
@@ -9,16 +8,14 @@ import Percolator.Oracles.Proofs.EwmaInit
 /-!
 # Percolator.Oracles.Proofs.EwmaHandler
 
-What the crank and the settlement of the EWMA oracle share: how the second byte of the data chooses the handler, what a
-feed's reading is worth, and what a store of the oracle's state leaves.
+What the proofs of the crank of the EWMA oracle start from: how the second byte of the data chooses the handler, and
+what a feed's reading is worth.
 -/
 set_option autoImplicit false
 
 namespace Percolator.Oracles.Proofs.EwmaHandler
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.TxForward LeanSVM.Verify.FrameAuto
-open LeanSVM.Verify.DslSubWordAndSize (patchWordU8 putU8_read_other_byte byteArrayReadU16_congr byteArrayReadU32_congr
-  byteArrayReadU64_congr byteArrayReadPubkey_congr)
 open Percolator Percolator.Oracle Percolator.OracleAdapter Percolator.EwmaOracle
 open Percolator.Oracles.Audit.EwmaCrank (Judged)
 
@@ -81,7 +78,7 @@ theorem kind_ran {run : Ptr → SolanaM Unit} {kinds : CheckedDispatch.OpcodeRow
 
 /-- How the first byte of the data chooses the instruction. -/
 theorem first_byte {op : UInt8} {run : Ptr → SolanaM Unit}
-    (is : ∀ st, CheckedDispatch.selectOp [(0, EwmaOracle.init), (1, handleCrank), (2, handleTriggerSettle)]
+    (is : ∀ st, CheckedDispatch.selectOp [(0, initOracle), (1, handleCrank)]
       PErr.invalidInstruction op ACC_MEM_LO st = run ACC_MEM_LO st) :
     Attempt.Routes EwmaOracle.dispatch op run := by
   intro c ms sg ix pid st bounds same nonEmpty byte
@@ -97,7 +94,7 @@ theorem first_byte {op : UInt8} {run : Ptr → SolanaM Unit}
     rw [byte] at h
     exact (congrFun same _).trans h
   rw [show EwmaOracle.dispatch ACC_MEM_LO st = CheckedDispatch.dispatchRows
-      [(0, EwmaOracle.init), (1, handleCrank), (2, handleTriggerSettle)] PErr.invalidInstruction ACC_MEM_LO st from
+      [(0, initOracle), (1, handleCrank)] PErr.invalidInstruction ACC_MEM_LO st from
     congrFun (DslEvent.verifiedBody_eq _ _ : EwmaOracle.dispatch ACC_MEM_LO = _) st]
   unfold CheckedDispatch.dispatchRows
   rw [CheckedDispatch.bind_ok valid.parseIxOnly_valid]
@@ -108,7 +105,6 @@ theorem first_byte {op : UInt8} {run : Ptr → SolanaM Unit}
   exact is st
 
 theorem routedCrank : Attempt.Routes EwmaOracle.dispatch 1 handleCrank := first_byte fun _ => rfl
-theorem routedSettle : Attempt.Routes EwmaOracle.dispatch 2 handleTriggerSettle := first_byte fun _ => rfl
 
 /-- `entry` runs the handler `h` of the time and the slot. Only the one of Pyth reads the time. -/
 def Runs {k n : Nat} {S O : Type} (h : UInt64 → UInt64 → Handler k (Fin n) 2 S O) (entry : Ptr → SolanaM Unit) : Prop :=
@@ -191,72 +187,5 @@ theorem ite_min (x y : UInt64) : (if x < y then x else y).toNat = min x.toNat y.
   · rename_i h
     have := mt UInt64.lt_iff_toNat_lt.mpr h
     omega
-
-/-! ### A store of the oracle's state -/
-
-theorem patched_state (w : UInt64) (st : UInt8) : (patchStateWord0 w st >>> 32).toUInt8 = st := by
-  have mask : ∀ i < 8, (0xFFFFFF00FFFFFFFF : UInt64).toBitVec.getLsbD (32 + i) = false := by decide
-  apply UInt8.toBitVec_inj.mp
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  have h1 : 32 + i < 64 := by omega
-  unfold patchStateWord0
-  have zero : (18446742978492891135#64 : BitVec 64)[32 + i] = false := by
-    simpa [BitVec.getLsbD_eq_getElem h1] using mask i hi
-  simp [UInt64.toBitVec_shiftLeft, UInt64.toBitVec_shiftRight, hi, h1, zero]
-
-/-- The program stores the state with the word that it is in. The other seven bytes stay. -/
-def stateWord (data : ByteArray) (st : UInt8) : ByteArray :=
-  patch data 0 (u64ToLeBytes (patchStateWord0 (byteArrayReadU64 data 0) st))
-
-theorem state_other {data : ByteArray} (st : UInt8) (long : data.size = Rec.Oracle.size.toNat) {i : Nat} (ne : i ≠ 4) :
-    byteArrayRead (stateWord data st) i = byteArrayRead data i := by
-  have size : data.size = 416 := long
-  have same : patchStateWord0 (byteArrayReadU64 data 0) st =
-      patchWordU8 (byteArrayReadU64 data 0) (UInt64.ofNat 4) st := rfl
-  unfold stateWord
-  rw [same]
-  exact putU8_read_other_byte data 0 4 st (by omega) (by decide) (by simpa using ne)
-
-theorem state_set {data : ByteArray} (st : UInt8) (long : data.size = Rec.Oracle.size.toNat) :
-    Rec.Oracle.readBytes (stateWord data st) = { Rec.Oracle.readBytes data with state := st } ∧
-    (stateWord data st).size = data.size ∧ byteArrayReadU32 (stateWord data st) 0 = byteArrayReadU32 data 0 := by
-  have size : data.size = 416 := long
-  have at_ : ∀ (o n : Nat), (o + n ≤ 4 ∨ 5 ≤ o) →
-      ∀ k < n, byteArrayRead (stateWord data st) (o + k) = byteArrayRead data (o + k) :=
-    fun o n span k hk => state_other st long (by omega)
-  have one : ∀ o : Nat, (o + 1 ≤ 4 ∨ 5 ≤ o) → byteArrayRead (stateWord data st) o = byteArrayRead data o :=
-    fun o span => at_ o 1 span 0 (by decide)
-  have state : byteArrayRead (stateWord data st) 4 = st := by
-    unfold stateWord
-    rw [HandlerContract.patch_byte (by omega), ite_eq_left (by omega)]
-    exact patched_state _ _
-  have kept : (stateWord data st).size = data.size := by
-    unfold stateWord
-    simp only [HandlerContract.patch_size]
-  refine ⟨?_, kept, byteArrayReadU32_congr (at_ 0 4 (by decide))⟩
-  dsimp only [Rec.Oracle.readBytes]
-  congr 1
-  all_goals first
-    | exact state
-    | exact one _ (by decide)
-    | exact byteArrayReadU16_congr (at_ _ 2 (by decide))
-    | exact byteArrayReadU32_congr (at_ _ 4 (by decide))
-    | exact byteArrayReadU64_congr (at_ _ 8 (by decide))
-    | exact byteArrayReadPubkey_congr (at_ _ 32 (by decide))
-
-/-- After the store of the state and of the fields `ps`. -/
-theorem state_then_set (data : ByteArray) (st : UInt8) (ps : List Rec.Oracle.Put)
-    (long : data.size = Rec.Oracle.size.toNat) (marker : byteArrayReadU32 data 0 = Rec.Oracle.marker) :
-    let new := DslLifecycle.applyWordsBytes data
-      ((0, patchStateWord0 (byteArrayReadU64 data 0) st) :: (Rec.Oracle.set ps).words)
-    Rec.Oracle.readBytes new = ps.foldl (fun r q => q.apply r) { Rec.Oracle.readBytes data with state := st } ∧
-    byteArrayReadU32 new 0 = Rec.Oracle.marker := by
-  obtain ⟨read, size, kept⟩ := state_set st long
-  have fits : 416 ≤ (stateWord data st).size := Nat.le_of_eq (size.trans long).symm
-  change Rec.Oracle.readBytes (DslLifecycle.applyWordsBytes (stateWord data st) _) = _ ∧
-    byteArrayReadU32 (DslLifecycle.applyWordsBytes (stateWord data st) _) 0 = _
-  refine ⟨?_, Rec.Oracle.set_marker _ _ fits (kept.trans marker)⟩
-  rw [Rec.Oracle.readBytes_set _ _ fits, read]
 
 end Percolator.Oracles.Proofs.EwmaHandler

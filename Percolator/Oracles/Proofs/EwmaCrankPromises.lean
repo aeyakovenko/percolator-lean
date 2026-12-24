@@ -4,7 +4,7 @@ import Percolator.Oracles.Proofs.EwmaCrankHandler
 /-!
 # Percolator.Oracles.Proofs.EwmaCrankPromises
 
-Op 1 of the EWMA oracle: what a successful crank did, and when it succeeds, on the deployed dispatcher. The five
+Op 1 of the EWMA oracle: what a successful crank did, and when it succeeds, on the deployed dispatcher. The four
 entries, one for each kind, are one handler with a parameter, so there is one proof.
 -/
 set_option autoImplicit false
@@ -26,7 +26,7 @@ theorem crank_run {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : Byt
 
 /-- A successful crank ran the handler of its kind. -/
 theorem ran_kind {n : Nat} (d : Attempt EwmaOracle.dispatch 1 n) (ok : d.ok) :
-    2 ≤ d.ix.size ∧ byteArrayRead d.ix 1 ≤ KIND_SETTLING ∧ RanCalling (Handler.entry
+    2 ≤ d.ix.size ∧ byteArrayRead d.ix 1 ≤ FEED_SWITCHBOARD ∧ RanCalling (Handler.entry
       (handler (byteArrayRead d.ix 1) d.c.unixTimestamp) getClockSlot PErr.aliasedAccounts)
       d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
   obtain ⟨long, entry, member, ran⟩ := kind_ran (by decide) (crank_run d.fits) (d.ran_routed routedCrank ok)
@@ -77,17 +77,15 @@ theorem specs_iff (time slot : UInt64) : (∀ p ∈ (handler d.kind time slot).s
     · exact oracle.mpr ⟨fun _ => writes, nofun, record⟩
     · exact market.mpr ⟨nofun, nofun, other⟩
 
-/-- The four words that a crank stores. -/
+/-- The two words that a crank stores. -/
 def words (o : CrankOut) : HandlerContract.Contract.Words :=
-  (0, patchStateWord0 (byteArrayReadU64 d.oracle.old.data 0)
-    (if o.done then STATE_TERMINATED else d.oracle.before.state)) ::
-    (Rec.Oracle.set [.lastLivePrice o.lastLive, .ewmaPrice o.mark, .lastCrankSlot d.c.slot]).words
+  (Rec.Oracle.set [.lastLivePrice o.lastLive, .lastLiveSlot o.liveSlot]).words
 end
 
 /-- All that a successful crank says of itself. -/
 theorem did (d : Crank) (ok : d.ok) : ∃ o made, d.Decides o ∧ d.Allowed ∧
     (d.SignsAsItself ∨ d.authority.signed) ∧ d.calls = [made] ∧ made.Is d.core.key d.asked (request o) ∧
-    WroteBut d.c d.committed d.pid [(d.oracle.key, words d o)] [d.market.key] := by
+    WroteBut d.c d.committed d.pid [(d.oracle.key, words o)] [d.market.key] := by
   obtain ⟨long, less, ran⟩ := ran_kind d ok
   obtain ⟨_, _, _, b, _, _, _, _, _, _, _, slots, _⟩ :=
     Handler.ran (handler d.kind d.c.unixTimestamp) (safe _ _) (bounded _ _ _) d.fits ran
@@ -101,10 +99,10 @@ theorem did (d : Crank) (ok : d.ok) : ∃ o made, d.Decides o ∧ d.Allowed ∧
   obtain rfl : v = v' := Except.ok.inj (read.symm.trans read')
   obtain ⟨made, one, is⟩ := called
   obtain ⟨⟨writable, record⟩, market⟩ := (specs_iff d _ _).mp sat
-  obtain ⟨same, state, q, reads, rfl⟩ := (read_iff d less).mp read
+  obtain ⟨same, q, reads, rfl⟩ := (read_iff d less).mp read
   have decides : d.Decides o := ⟨q, reads, computed⟩
   have is : made.Is d.core.key d.asked (request o) := is
-  refine ⟨o, made, decides, ⟨long, less, ?_, record, writable, market, same, state, o, decides⟩, ?_, one, is, wrote⟩
+  refine ⟨o, made, decides, ⟨long, less, ?_, record, writable, market, same, o, decides⟩, ?_, one, is, wrote⟩
   · have ne := apart d b slots
     change [d.key 0, d.key 1, d.key 2, d.key 3, d.key 4].Nodup
     simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or, not_false_eq_true, List.nodup_nil,
@@ -126,12 +124,12 @@ theorem core_apart {d : Crank} (unique : [d.oracle.key, d.market.key, d.feed.key
   exact ⟨fun h => unique.1.1 h.symm, fun h => unique.1.2.2.1 h.symm, unique.2.1.2.1⟩
 
 theorem works (d : Crank) (may : d.Allowed) (address : d.SignsAsItself) (accepts : d.CoreAccepts) : d.ok := by
-  obtain ⟨long, less, unique, record, writable, market, same, state, o, q, reads, decided⟩ := may
+  obtain ⟨long, less, unique, record, writable, market, same, o, q, reads, decided⟩ := may
   obtain ⟨market_, authority_, different⟩ := core_apart unique
   have distinct : ((d.metas.take 5).map TxAccMeta.key).Nodup := by
     rw [five_keys]
     exact unique
-  have read := (read_iff d less).mpr ⟨same, state, q, reads, rfl⟩
+  have read := (read_iff d less).mpr ⟨same, q, reads, rfl⟩
   have entries : (updateOracleCall.entries (viewOf d q) d.c.slot o).list = [(1, true, false), (3, false, true)] := rfl
   have target : updateOracleCall.target.eval (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 5 d.enough) 5) =
       d.core.key := congrArg (·.1) same
@@ -197,15 +195,27 @@ theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may address r
 
 section
 variable (d : Crank) (ok : d.ok) {o : CrankOut} (may : d.Allowed)
-  (wrote : WroteBut d.c d.committed d.pid [(d.oracle.key, words d o)] [d.market.key])
+  (wrote : WroteBut d.c d.committed d.pid [(d.oracle.key, words o)] [d.market.key])
 include ok may wrote
 
 /-- The oracle after a crank. -/
 theorem oracle_new : d.oracle.new =
-    { d.oracle.old with data := DslLifecycle.applyWordsBytes d.oracle.old.data (words d o) } := by
+    { d.oracle.old with data := DslLifecycle.applyWordsBytes d.oracle.old.data (words o) } := by
   have out : d.oracle.key ∉ [d.market.key] := fun h => (core_apart may.2.2.1).1 (List.mem_singleton.mp h).symm
   have new := d.newData ok wrote (i := CrankAccounts.oracle) (.head _) out may.2.2.2.1.1 Rec.Oracle.readBytes
   rwa [show afterWrites _ _ = _ from DslLifecycle.contract_words_apply_data ..] at new
+
+theorem oracle_read : Rec.Oracle.readBytes d.oracle.new.data = { d.oracle.before with
+      lastLiveSlot := o.liveSlot, lastLivePrice := o.lastLive } ∧
+    byteArrayReadU32 d.oracle.new.data 0 = Rec.Oracle.marker := by
+  have fits : 264 ≤ d.oracle.old.data.size := Nat.le_of_eq may.2.2.2.1.2.2.1.symm
+  rw [oracle_new d ok may wrote]
+  change Rec.Oracle.readBytes (DslLifecycle.applyWordsBytes d.oracle.old.data (words o)) = _ ∧
+    byteArrayReadU32 (DslLifecycle.applyWordsBytes d.oracle.old.data (words o)) 0 = _
+  refine ⟨?_, Rec.Oracle.set_marker _ _ fits may.2.2.2.1.2.2.2⟩
+  unfold words
+  rw [Rec.Oracle.readBytes_set _ _ fits]
+  rfl
 
 theorem oracle_only : d.oracle.OnlyDataChanges :=
   d.onlyData ok wrote (i := CrankAccounts.oracle) (.head _)
@@ -214,11 +224,7 @@ end
 
 theorem asksCoreForThePrice : AsksCoreForThePrice := fun d ok => by
   obtain ⟨o, made, decided, may, _, one, is, wrote⟩ := did d ok
-  have record := may.2.2.2.1
-  refine ⟨o, made, decided, one, is, ?_⟩
-  change Rec.Oracle.readBytes d.oracle.new.data = _
-  rw [oracle_new d ok may wrote]
-  exact (state_then_set _ _ _ record.2.2.1 record.2.2.2).1
+  exact ⟨o, made, decided, one, is, (oracle_read d ok may wrote).1⟩
 
 theorem nothingElse : NothingElse := fun d ok => by
   obtain ⟨o, _, _, may, _, _, _, wrote⟩ := did d ok
@@ -232,7 +238,6 @@ theorem nothingElse : NothingElse := fun d ok => by
     exact record.1
   · rw [new]
     exact record.2.1
-  · rw [new]
-    exact (state_then_set _ _ _ record.2.2.1 record.2.2.2).2
+  · exact (oracle_read d ok may wrote).2
 
 end Percolator.Oracles.Proofs.EwmaCrankPromises

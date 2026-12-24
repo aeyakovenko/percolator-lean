@@ -19,8 +19,8 @@ theorem max_price_small : MAX_PRICE.toNat < 2 ^ 63 := by decide
 theorem bps_nat : BPS_DEN.toNat = 10000 := by decide
 
 theorem goesTo (x : Facts) (t a : UInt64) (near : a.toNat = x.allowed) :
-    x.GoesTo t (computeSettleStepU64 x.mkt.mark t a x.mkt.empty) := by
-  unfold Facts.GoesTo computeSettleStepU64
+    x.GoesTo t (stepTowardU64 x.mkt.mark t a x.mkt.empty) := by
+  unfold Facts.GoesTo stepTowardU64
   rw [← near]
   generalize x.mkt.mark = m
   cases x.mkt.empty

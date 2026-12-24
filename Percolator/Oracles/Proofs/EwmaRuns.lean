@@ -5,12 +5,11 @@ import Percolator.HistoryKit
 import Percolator.Oracles.Abi.EwmaOracle
 import Percolator.Oracles.Proofs.EwmaCrankPlan
 import Percolator.Oracles.Proofs.EwmaCrankPromises
-import Percolator.Oracles.Proofs.EwmaSettlePromises
 
 /-!
 # Percolator.Oracles.Proofs.EwmaRuns
 
-Cranks and settlements of the EWMA oracle that work. That they succeed follows from the pages (`works`), so the kernel
+Cranks of the EWMA oracle that work. That they succeed follows from the pages (`works`), so the kernel
 only reads the accounts, and does not run the program. The Core that the cranks call is a stand-in that accepts every
 call.
 -/
@@ -20,7 +19,6 @@ namespace Percolator.Oracles.Proofs.EwmaRuns
 open LeanSVM LeanSVM.Verify LeanSVM.Svm.WitnessKit Percolator Percolator.Oracle Percolator.OracleAdapter
 open LeanSVM.Verify.DslPdaExt
 open Percolator.EwmaOracle Percolator.Oracles.Audit Percolator.Oracles.Audit.EwmaCrank
-open Percolator.Oracles.Audit.EwmaSettle (Settle)
 open Percolator.Oracles.Audit.AdapterRead (Young)
 open Percolator.Oracles.Abi Percolator.HistoryKit
 
@@ -45,38 +43,24 @@ def mkEwoPythFeedAcct (feedId : Pubkey) (rawPrice rawConf : UInt64) (rawExpo : U
     , (PythOff.postedSlot.toNat,  u64ToLeBytes postSlot) ]
   ⟨ewoLiveKey, ewoFeedOwn, 1, data, false⟩
 
-def mkEwoPythCfgAcct (state mode : UInt8) (flags : UInt8) (expirySlot settledPrice : UInt64)
-    (markHorizon : UInt64 := 1_000) (ewmaPrice : UInt64 := 100_000_000) : ChainAcct :=
+def mkEwoPythCfgAcct : ChainAcct :=
   let data := patchFieldList Rec.Oracle.size.toNat
     [ ((0 : UInt64).toNat,            u32ToLeBytes MAGIC_EWMA_ORACLE)
-    , (Rec.Oracle.stateOff.toNat,            [state])
     , (Rec.Oracle.pdaBumpOff.toNat,          [ewoPdaBump])
     , (Rec.Oracle.feedKindOff.toNat,         [FEED_PYTH_V2])
-    , (Rec.Oracle.settleFeedKindOff.toNat,   [FEED_PYTH_V2])
-    , (Rec.Oracle.flagsOff.toNat,            [flags])
-    , (Rec.Oracle.modeOff.toNat,             [mode])
     , (Rec.Oracle.ahBandBpsOff.toNat,        Abi.u16ToLeBytes 500)
     , (Rec.Oracle.percProgOff.toNat,         pubkeyToBytes ewoPercKey)
     , (Rec.Oracle.marketOff.toNat,           pubkeyToBytes ewoMktKey)
     , (Rec.Oracle.liveFeedOff.toNat,         pubkeyToBytes ewoLiveKey)
     , (Rec.Oracle.liveFeedOwnerOff.toNat,    pubkeyToBytes ewoFeedOwn)
     , (Rec.Oracle.liveFeedIdOff.toNat,       pubkeyToBytes ewoPythFid)
-    , (Rec.Oracle.settleFeedOff.toNat,       pubkeyToBytes ewoLiveKey)
-    , (Rec.Oracle.settleFeedOwnerOff.toNat,  pubkeyToBytes ewoFeedOwn)
-    , (Rec.Oracle.settleFeedIdOff.toNat,     pubkeyToBytes ewoPythFid)
     , (Rec.Oracle.maxFeedAgeOff.toNat,       u64ToLeBytes 100)
     , (Rec.Oracle.maxConfBpsOff.toNat,       u64ToLeBytes 500)
-    , (Rec.Oracle.markHorizonSlotsOff.toNat, u64ToLeBytes markHorizon)
-    , (Rec.Oracle.expirySlotOff.toNat,       u64ToLeBytes expirySlot)
-    , (Rec.Oracle.minSettlePriceOff.toNat,   u64ToLeBytes 50_000_000)
-    , (Rec.Oracle.maxSettlePriceOff.toNat,   u64ToLeBytes 200_000_000)
-    , (Rec.Oracle.settleMaxAgeOff.toNat,     u64ToLeBytes 100)
-    , (Rec.Oracle.settleMaxConfBpsOff.toNat, u64ToLeBytes 500)
-    , (Rec.Oracle.ewmaPriceOff.toNat,        u64ToLeBytes ewmaPrice)
-    , (Rec.Oracle.settledPriceOff.toNat,     u64ToLeBytes settledPrice)
-    , (Rec.Oracle.lastCrankSlotOff.toNat,    u64ToLeBytes 100)
+    , (Rec.Oracle.markHorizonSlotsOff.toNat, u64ToLeBytes 1_000)
+    , (Rec.Oracle.maxDriftSlotsOff.toNat,    u64ToLeBytes 1_000)
+    , (Rec.Oracle.lastLiveSlotOff.toNat,     u64ToLeBytes 100)
     , (Rec.Oracle.decaySlotsOff.toNat,       u64ToLeBytes 200)
-    , (Rec.Oracle.lastLivePriceOff.toNat,    u64ToLeBytes ewmaPrice) ]
+    , (Rec.Oracle.lastLivePriceOff.toNat,    u64ToLeBytes 100_000_000) ]
   ⟨ewoCfgKey, ewoPid, 1, data, false⟩
 
 def mkEwoLoadedMarketAcct (markPrice lastSlot oiLong premEwma : UInt64) : ChainAcct :=
@@ -97,7 +81,7 @@ def mkEwoLoadedMarketAcct (markPrice lastSlot oiLong premEwma : UInt64) : ChainA
     has the premium `premium`. -/
 def ewoPythChain (raw posted premium : UInt64) : Chain :=
   { WitnessAuto.mkChain 200
-      [ mkEwoPythCfgAcct STATE_LIVE MODE_TERMINAL (FLAG_PIN_LIVE_FID ||| FLAG_PIN_SETTLE_FID) 500 0
+      [ mkEwoPythCfgAcct
       , mkEwoLoadedMarketAcct 100_000_000 100 1_000_000 premium
       , mkEwoPythFeedAcct ewoPythFid raw 10_000_000 (0 - 8 : UInt32) 1_700_000_090 posted
       , ⟨ewoPdaKey, Pubkey.zero, 1, ByteArray.empty, false⟩
@@ -106,25 +90,7 @@ def ewoPythChain (raw posted premium : UInt64) : Chain :=
 
 def ewoPythLoadedChain : Chain := ewoPythChain 10_200_000_000 190 PREM_ZERO
 
-def ewoSettlingChain : Chain :=
-  { WitnessAuto.mkChain 600
-      [ mkEwoPythCfgAcct STATE_SETTLING MODE_TERMINAL (FLAG_PIN_LIVE_FID ||| FLAG_PIN_SETTLE_FID)
-          500 110_000_000
-      , mkEwoLoadedMarketAcct 100_000_000 100 1_000_000 PREM_ZERO
-      , mkEwoPythFeedAcct ewoPythFid 10_200_000_000 10_000_000 (0 - 8 : UInt32) 1_700_000_090 590
-      , ⟨ewoPdaKey, Pubkey.zero, 1, ByteArray.empty, false⟩
-      , ⟨ewoPercKey, Pubkey.zero, 1, ByteArray.empty, true⟩ ] with
-    unixTimestamp := 1_700_000_100 }
-
-def ewoSettlePythChain : Chain :=
-  { WitnessAuto.mkChain 230
-      [ mkEwoPythCfgAcct STATE_LIVE MODE_TERMINAL (FLAG_PIN_LIVE_FID ||| FLAG_PIN_SETTLE_FID) 200 0
-      , mkEwoLoadedMarketAcct 100_000_000 100 1_000_000 PREM_ZERO
-      , mkEwoPythFeedAcct ewoPythFid 11_000_000_000 10_000_000 (0 - 8 : UInt32) 1_700_000_095 210
-      , ⟨ewoPercKey, Pubkey.zero, 1, ByteArray.empty, true⟩ ] with
-    unixTimestamp := 1_700_000_100 }
-
-def customChain : Chain := ewoCrankChain 200 0 MODE_TERMINAL 500 0 100_000 100_500
+def customChain : Chain := ewoCrankChain 200 100_000 100_500
 
 /-! ### Cranks -/
 
@@ -146,14 +112,13 @@ def crankOn (c : Chain) (kind : UInt8) (cpi : VerifyCpiHandler) (linked : List (
   policy := policy
   unlinked := unlinked
 
-/-- An oracle and a market that belong together, in the state `state`. -/
-structure Ready (c : Chain) (state : UInt8) : Prop where
+/-- An oracle and a market that belong together. -/
+structure Ready (c : Chain) : Prop where
   oracle : IsRecord (c.acctOrEmpty ewoCfgKey) ewoPid Rec.Oracle.size Rec.Oracle.marker
   market : IsRecord (c.acctOrEmpty ewoMktKey) ewoPercKey Percolator.Rec.Market.size Percolator.Rec.Market.marker
   same   : let o := Rec.Oracle.readBytes (c.acctOrEmpty ewoCfgKey).data
     let m := Percolator.Rec.Market.readBytes (c.acctOrEmpty ewoMktKey).data
     (o.percProg, o.market, o.dex, o.marketId) = (ewoPercKey, ewoMktKey, m.dex, m.marketId)
-  state  : (Rec.Oracle.readBytes (c.acctOrEmpty ewoCfgKey).data).state = state
 
 /-- What the kernel reads off for `Ready`. -/
 macro "ready!" : tactic => `(tactic| (
@@ -177,11 +142,11 @@ theorem ownAddress {c : Chain} {kind : UInt8} {cpi : VerifyCpiHandler} {linked :
 
 theorem crank_allowed {c : Chain} {kind : UInt8} {cpi : VerifyCpiHandler} {linked : List (List UInt8)}
     {policy : CpiPolicyNested ewoPid cpi} {unlinked : PinnedUnlinked linked}
-    {fits : AgaveTxBounds c ewoCrankMetas [] ⟨#[1, kind]⟩} (less : kind ≤ KIND_SETTLING)
-    (ready : Ready c (if kind = KIND_SETTLING then STATE_SETTLING else STATE_LIVE)) {o : CrankOut}
+    {fits : AgaveTxBounds c ewoCrankMetas [] ⟨#[1, kind]⟩} (less : kind ≤ FEED_SWITCHBOARD)
+    (ready : Ready c) {o : CrankOut}
     (decides : (crankOn c kind cpi linked policy unlinked fits).Decides o) :
     (crankOn c kind cpi linked policy unlinked fits).Allowed := by
-  refine ⟨Nat.le_refl 2, less, ?_, ready.oracle, ?_, ready.market, ready.same, ready.state, o, decides⟩
+  refine ⟨Nat.le_refl 2, less, ?_, ready.oracle, ?_, ready.market, ready.same, o, decides⟩
   · change ([ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPdaKey, ewoPercKey] : List Pubkey).Nodup
     decide +kernel
   · change metaIsWritable ewoCrankMetas ewoCfgKey = true
@@ -203,8 +168,8 @@ abbrev crankCall (c : Chain) (kind : UInt8) (fits : AgaveTxBounds c ewoCrankMeta
 
 /-- An allowed crank of the stand-in's market works. -/
 theorem cranks {c : Chain} {kind : UInt8} (fits : AgaveTxBounds c ewoCrankMetas [] ⟨#[1, kind]⟩)
-    (less : kind ≤ KIND_SETTLING)
-    (ready : Ready c (if kind = KIND_SETTLING then STATE_SETTLING else STATE_LIVE))
+    (less : kind ≤ FEED_SWITCHBOARD)
+    (ready : Ready c)
     (bump : (Rec.Oracle.readBytes (c.acctOrEmpty ewoCfgKey).data).pdaBump = ewoPdaBump)
     (open_ : (c.acctOrEmpty ewoMktKey).executable = false)
     (small : ∀ k ∈ [ewoMktKey, ewoPdaKey], (c.acctOrEmpty k).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat)
@@ -225,7 +190,6 @@ theorem cranks {c : Chain} {kind : UInt8} (fits : AgaveTxBounds c ewoCrankMetas 
 /-- What the feed gives, once it is known what the reader finds in it. -/
 macro "feeds! " s:term : tactic => `(tactic| (
   unfold Crank.Reads
-  rw [ite_eq_right (by decide +kernel)]
   refine ⟨by decide +kernel, $s, by decide +kernel, ?_⟩
   unfold Judged Young
   decide +kernel))
@@ -233,14 +197,14 @@ macro "feeds! " s:term : tactic => `(tactic| (
 theorem custom : ∃ (d : Crank) (q : Quote), d.ok ∧
     CanonicalBump (EwmaInit.seeds d.oracle.key) d.pid d.authority.key d.oracle.before.pdaBump ∧
     d.kind = FEED_CUSTOM ∧ d.Reads q ∧ q.fresh = true :=
-  cranks (c := customChain) (q := ⟨true, 100_500, 10⟩) (o := ⟨100_500, true, 100_500, false⟩)
+  cranks (c := customChain) (q := ⟨true, 100_500, 10⟩) (o := ⟨100_500, 100_500, 200⟩)
     ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide) (by ready!) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by feeds! ⟨true, true, 190, 190, 100_500, 10⟩) (by decide +kernel)
 
 theorem pyth : ∃ (d : Crank) (q : Quote), d.ok ∧
     CanonicalBump (EwmaInit.seeds d.oracle.key) d.pid d.authority.key d.oracle.before.pdaBump ∧
     d.kind = FEED_PYTH_V2 ∧ d.Reads q ∧ q.fresh = true :=
-  cranks (c := ewoPythLoadedChain) (q := ⟨true, 102_000_000, 100_000⟩) (o := ⟨102_000_000, true, 102_000_000, false⟩)
+  cranks (c := ewoPythLoadedChain) (q := ⟨true, 102_000_000, 100_000⟩) (o := ⟨102_000_000, 102_000_000, 200⟩)
     ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide) (by ready!) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by feeds! ⟨true, true, 1_700_000_090, 1_700_000_090, 102_000_000, 100_000⟩)
     (by decide +kernel)
@@ -250,20 +214,9 @@ theorem afterHours : ∃ (d : Crank) (q : Quote), d.ok ∧
     CanonicalBump (EwmaInit.seeds d.oracle.key) d.pid d.authority.key d.oracle.before.pdaBump ∧
     d.kind = FEED_PYTH_V2 ∧ d.Reads q ∧ q.fresh = false :=
   cranks (c := ewoPythChain 10_200_000_000 210 (PREM_ZERO + 10_000_000_000)) (q := ⟨false, 102_000_000, 100_000⟩)
-    (o := ⟨100_100_000, false, 100_000_000, false⟩) ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide)
+    (o := ⟨100_100_000, 100_000_000, 100⟩) ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide)
     (by ready!) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by feeds! ⟨true, false, 1_700_000_090, 1_700_000_090, 102_000_000, 100_000⟩) (by decide +kernel)
-
-theorem settling : ∃ (d : Crank) (q : Quote), d.ok ∧
-    CanonicalBump (EwmaInit.seeds d.oracle.key) d.pid d.authority.key d.oracle.before.pdaBump ∧
-    d.kind = KIND_SETTLING ∧ d.Reads q ∧ q.fresh = false :=
-  cranks (c := ewoSettlingChain) (kind := KIND_SETTLING) (q := ⟨false, 0, 0⟩)
-    (o := ⟨105_000_000, false, 100_000_000, false⟩)
-    ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide) (by ready!) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by
-      unfold Crank.Reads
-      rw [ite_eq_left (by decide +kernel)])
-    (by decide +kernel)
 
 /-- A fresh price of 10^14 in E6, above `MAX_PRICE`. -/
 def refusedCall : Crank :=
@@ -275,73 +228,13 @@ theorem refused_fails :
   decide +kernel
 
 /-- **A market drifts down too:** the feed is down, the premium is below zero, and the mark falls. -/
-theorem feedDownBelow : ∃ (x : Facts) (o : CrankOut), ¬ x.Settling ∧ ¬ x.Good ∧ x.mkt.premium < PREM_ZERO ∧
+theorem feedDownBelow : ∃ (x : Facts) (o : CrankOut), ¬ x.Good ∧ x.mkt.premium < PREM_ZERO ∧
     x.decides = .ok o ∧ o.mark < x.mkt.mark := by
-  refine ⟨⟨STATE_LIVE, ⟨0, 100_000_000, 200, 1_000, 500, 100, 500, FEED_PYTH_V2, 0, 255⟩,
-    ⟨100_000_000, 100, 500, false, PREM_ZERO - 10_000_000_000⟩, 200, ⟨false, 0, 0⟩⟩, ⟨99_900_000, false, 100_000_000, false⟩,
-    ?_, ?_, by decide +kernel, by decide +kernel, by decide +kernel⟩
-  · unfold Facts.Settling
-    decide +kernel
-  · unfold Facts.Good
-    decide +kernel
-
-/-! ### Settlements -/
-
-/-- One settlement on `c` with the data `[2, format]`. -/
-def settleOn (c : Chain) (format : UInt8) (fits : AgaveTxBounds c ewoSettleMetas [] ⟨#[2, format]⟩) : Settle where
-  c := c
-  pid := ewoPid
-  sg := []
-  ix := ⟨#[2, format]⟩
-  metas := ewoSettleMetas
-  cpi := defaultCpiHandler
-  linked := []
-  returns := fun _ _ => none
-  enough := Nat.le_refl 4
-  fits := fits
-  opcode := ⟨Nat.succ_pos _, rfl⟩
-  policy := defaultCpiHandler_satisfies_cpiPolicyNested _
-  unlinked := unlinked_nil
-
-theorem settles {c : Chain} {format : UInt8} (fits : AgaveTxBounds c ewoSettleMetas [] ⟨#[2, format]⟩)
-    (less : format < 4) (ready : Ready c STATE_LIVE)
-    (now : let o := Rec.Oracle.readBytes (c.acctOrEmpty ewoCfgKey).data
-      o.mode = MODE_TERMINAL ∧ o.expirySlot ≤ c.slot ∧
-      (Percolator.Rec.Market.readBytes (c.acctOrEmpty ewoMktKey).data).status = STATUS_ACTIVE)
-    {s : Seen} (reads : (settleOn c format fits).Reads s) (fine : (settleOn c format fits).Settles s) :
-    (settleOn c format fits).ok := by
-  refine EwmaSettlePromises.works _ (s := s) ⟨Nat.le_refl 2, less, ?_, ready.oracle, ?_, ready.market, ready.same,
-    now.1, ready.state, now.2.1, now.2.2, reads, fine⟩
-  · change ([ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPercKey] : List Pubkey).Nodup
-    decide +kernel
-  · change metaIsWritable ewoSettleMetas ewoCfgKey = true
-    decide +kernel
-
-/-- What the publication is, and that it can settle. -/
-macro "settles!" : tactic => `(tactic| (
-  first
-    | unfold Settle.Reads
-      exact ⟨by decide +kernel, by decide +kernel⟩
-    | unfold Settle.Settles Settle.AfterExpiry Young
-      decide +kernel))
-
-theorem customSettles : ∃ d : Settle, d.format = FEED_CUSTOM ∧ d.ok :=
-  ⟨settleOn (ewoSettleChain 220 STATE_LIVE MODE_TERMINAL 200 110_000 210) FEED_CUSTOM
-    ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl,
-    settles _ (by decide) (by ready!) (by decide +kernel) (s := ⟨true, true, 210, 210, 110_000, 10⟩) (by settles!)
-      (by settles!)⟩
-
-theorem pythSettles : ∃ d : Settle, d.format = FEED_PYTH_V2 ∧ d.ok :=
-  ⟨settleOn ewoSettlePythChain FEED_PYTH_V2 ⟨by decide, by decide +kernel, by decide +kernel⟩, rfl,
-    settles _ (by decide) (by ready!) (by decide +kernel)
-      (s := ⟨true, true, 1_700_000_095, 1_700_000_095, 110_000_000, 100_000⟩) (by settles!) (by settles!)⟩
-
-theorem settlePromises : Audit.EwmaSettle.Promises := by
-  refine ⟨EwmaSettlePromises.whoCan, EwmaSettlePromises.storesThePrice, EwmaSettlePromises.nothingElse,
-    fun format listed => ?_⟩
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
-  rcases listed with rfl | rfl
-  · exact customSettles
-  · exact pythSettles
+  refine ⟨⟨⟨100_000_000, 100, 1_000, 200, 1_000, 500, 100, 500, FEED_PYTH_V2, 255⟩,
+    ⟨100_000_000, 100, 500, false, PREM_ZERO - 10_000_000_000⟩, 200,
+    ⟨false, 0, 0⟩⟩, ⟨99_900_000, 100_000_000, 100⟩,
+    ?_, by decide +kernel, by decide +kernel, by decide +kernel⟩
+  unfold Facts.Good
+  decide +kernel
 
 end Percolator.Oracles.Proofs.EwmaRuns

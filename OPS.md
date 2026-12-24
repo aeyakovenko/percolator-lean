@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test programs are left out.
 
 <!-- totals -->
-**76 of 76 operations are done.**
+**75 of 75 operations are done.**
 0 more are declared from the input on, but in an older handler form.
 0 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -22,7 +22,7 @@ holds old and new code side by side, so it gets no number.
 | Governance | 10 of 10 | 813 | 693 |
 | Incentives | 14 of 14 | 1,716 | 1,165 |
 | Reward | 5 of 5 | 1,100 | 1,001 |
-| OracleAdapter, EwmaOracle | 6 of 6 | 2,140 | 1,351 |
+| OracleAdapter, EwmaOracle | 5 of 5 | 2,140 | 1,351 |
 | PropAmm, LimitBook | 9 of 9 | 1,929 | 755 |
 | **All finished** | | **11,265** | **9,518** |
 
@@ -125,7 +125,6 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | OracleAdapter 2 | Record | yes | - | 058f2d7b | all |
 | EwmaOracle 0 | Init | yes | - | 058f2d7b | all |
 | EwmaOracle 1 | Crank | yes | - | 6a6eb3ff | all; Works if Core accepts the call |
-| EwmaOracle 2 | TriggerSettle | yes | - | 6a6eb3ff | all |
 | PropAmm 0 | Init | yes | - | 56ffa7fc | all |
 | PropAmm 1 | Update | yes | - | 058f2d7b | all |
 | PropAmm 2 | Quote | yes | - | 058f2d7b | all |

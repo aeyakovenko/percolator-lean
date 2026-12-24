@@ -14,18 +14,12 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.OracleAda
 
 /-- What the creator chooses. -/
 structure InitArgs where
-  mode : UInt8
   feedKind : UInt8
-  settleKind : UInt8
   band : UInt16
   maxAge : UInt64
   maxConf : UInt64
   horizon : UInt64
-  expiry : UInt64
-  minSettle : UInt64
-  maxSettle : UInt64
-  settleAge : UInt64
-  settleConf : UInt64
+  maxDrift : UInt64
 
 /-- What the market says. -/
 structure InitMkt where
@@ -36,7 +30,7 @@ structure InitMkt where
   tradeFee : UInt64
   funding : UInt64
 
-/-- A feed format that a crank and a settlement can read. -/
+/-- A feed format that a crank can read. -/
 @[inline] def hasHandler (kind : UInt8) : Bool :=
   kind == FEED_CUSTOM || kind == FEED_PYTH_V2 || kind == FEED_CHAINLINK || kind == FEED_SWITCHBOARD
 
@@ -49,17 +43,10 @@ structure InitMkt where
   Query.Scalar.require (m.mmBps <= m.imBps && m.imBps <= BPS_DEN) PErr.invalidParams
   Query.Scalar.require (a.band != 0 &&
     a.band.toUInt64 * (BPS_DEN + m.mmBps) <= (m.imBps - m.mmBps) * BPS_DEN) PErr.invalidParams
-  -- the mode and the live feed
-  Query.Scalar.require (a.mode == MODE_AFTER_HOURS || a.mode == MODE_TERMINAL) PErr.invalidParams
+  -- the live feed
   Query.Scalar.require (hasHandler a.feedKind) OErr.badFeedFormat
   Query.Scalar.require (a.maxAge >= 1 && a.maxAge <= 9000 && a.maxConf <= BPS_DEN &&
-    a.horizon >= 1 && a.horizon <= MAX_MARK_HORIZON_SLOTS) PErr.invalidParams
-  -- settlement, for a terminal market
-  Query.Scalar.require (a.settleAge <= 9000) PErr.invalidParams
-  Query.Scalar.require (a.mode != MODE_TERMINAL || hasHandler a.settleKind) OErr.badFeedFormat
-  Query.Scalar.require (a.mode != MODE_TERMINAL ||
-    (a.settleAge >= 1 && a.settleConf <= BPS_DEN && a.minSettle >= BPS_DEN &&
-     a.minSettle <= a.maxSettle && a.maxSettle <= MAX_PRICE)) PErr.invalidParams
+    a.horizon >= 1 && a.horizon <= MAX_MARK_HORIZON_SLOTS && a.maxDrift <= MAX_STALENESS) PErr.invalidParams
   -- moving the price with the feed down must not pay, after fees
   let maxFund := (m.funding >>> 32) &&& 0xFFFF
   let decay := (m.funding >>> 48) &&& 0xFFFF

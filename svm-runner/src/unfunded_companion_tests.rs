@@ -89,7 +89,7 @@ fn ewma_oracle() {
     let program = add(&mut w, "ewma_oracle.so");
     let config = Keypair::new();
     let accounts = oracle_accounts(&mut w, program, b"ewma", config.pubkey());
-    let data = init_data(0, 1, 1, [300, 60, 500, 500_000, 0, 50 * U, 200 * U, 60, 500], FEED_ID);
+    let data = init_data(1, [300, 60, 500, 500_000, 1_000], FEED_ID);
     let init = Instruction { program_id: program, accounts, data };
     w.needs_sol(&config, program, EWO_SIZE, init, &[]);
 }

@@ -64,43 +64,28 @@ namespace Percolator.EwmaOracle.Rec
 
 open LeanSVM
 
-/-! The account of an EWMA oracle: one market, its live feed and, in a terminal market, its settle
-feed. `pdaBump` is the canonical bump of `["ewma", this account's key]`, the market's oracle
-authority. `ewmaPrice`, `settledPrice`, `lastCrankSlot`, `lastLivePrice` and `state` change; the
-rest is chosen at Init. No program reads `ewmaPrice` or `lastCrankSlot`: they are for readers off chain. -/
+/-! The account of an EWMA oracle: one market and its live feed. `pdaBump` is the canonical bump of
+`["ewma", this account's key]`, the market's oracle authority. `lastLiveSlot` and `lastLivePrice` change; the rest
+is chosen at Init. -/
 svm_struct Oracle marker "EWAO" error Percolator.PErr.invalidMagic where
-  | state            : u8     @ 4
-  | pdaBump          : u8     @ 5
-  | feedKind         : u8     @ 6
-  | settleFeedKind   : u8     @ 7
-  | flags            : u8     @ 8
-  | mode             : u8     @ 9
-  | ahBandBps        : u16    @ 10
-  | reserved         : u32    @ 12
-  | percProg         : pubkey @ 16
-  | market           : pubkey @ 48
-  | liveFeed         : pubkey @ 80
-  | liveFeedOwner    : pubkey @ 112
-  | liveFeedId       : pubkey @ 144
-  | settleFeed       : pubkey @ 176
-  | settleFeedOwner  : pubkey @ 208
-  | settleFeedId     : pubkey @ 240
-  | maxFeedAge       : u64    @ 272
-  | maxConfBps       : u64    @ 280
-  | markHorizonSlots : u64    @ 288
-  | expirySlot       : u64    @ 296
-  | minSettlePrice   : u64    @ 304
-  | maxSettlePrice   : u64    @ 312
-  | settleMaxAge     : u64    @ 320
-  | settleMaxConfBps : u64    @ 328
-  | ewmaPrice        : u64    @ 336
-  | settledPrice     : u64    @ 344
-  | lastCrankSlot    : u64    @ 352
-  | decaySlots       : u64    @ 360
-  | lastLivePrice    : u64    @ 368
-  | dex              : pubkey @ 376
-  | marketId         : u64    @ 408
+  | pdaBump          : u8     @ 4
+  | feedKind         : u8     @ 5
+  | ahBandBps        : u16    @ 6
+  | percProg         : pubkey @ 8
+  | market           : pubkey @ 40
+  | liveFeed         : pubkey @ 72
+  | liveFeedOwner    : pubkey @ 104
+  | liveFeedId       : pubkey @ 136
+  | maxFeedAge       : u64    @ 168
+  | maxConfBps       : u64    @ 176
+  | markHorizonSlots : u64    @ 184
+  | maxDriftSlots    : u64    @ 192
+  | lastLiveSlot     : u64    @ 200
+  | decaySlots       : u64    @ 208
+  | lastLivePrice    : u64    @ 216
+  | dex              : pubkey @ 224
+  | marketId         : u64    @ 256
 
-example : Oracle.size = 416 := by decide
+example : Oracle.size = 264 := by decide
 
 end Percolator.EwmaOracle.Rec

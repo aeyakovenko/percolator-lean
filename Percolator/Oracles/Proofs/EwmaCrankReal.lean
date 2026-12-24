@@ -19,7 +19,7 @@ open Percolator.Oracles.Audit Percolator.Oracles.Audit.EwmaCrank
 open Percolator.Oracles.Audit.AdapterRead (Young)
 open Percolator.Oracles.Proofs.EwmaRuns
 
-/-! ### Chains on which all of this holds: one with a feed, one settling -/
+/-! ### A chain on which all of this holds -/
 
 /-- A market of Core at the address that the oracle names, with nobody in it. Its price key is the oracle's
 address. -/
@@ -41,11 +41,8 @@ def chainOf (oracle market : ChainAcct) : Chain :=
       (ewoPercKey, ⟨ewoPercKey, Pubkey.zero, 1, ByteArray.empty, true⟩) ]
     220
 
-/-- A live oracle with a Custom feed that was published ten slots ago. -/
-def liveOracle : ChainAcct := mkInitEwmaAcct STATE_LIVE MODE_TERMINAL 1000 0
-
-/-- An oracle that is settling its market at 105000. -/
-def settlingOracle : ChainAcct := mkInitEwmaAcct STATE_SETTLING MODE_TERMINAL 200 105_000
+/-- An oracle with a Custom feed that was published ten slots ago. -/
+def liveOracle : ChainAcct := mkInitEwmaAcct 100 500 0
 
 def priceCall (c : Chain) (o : CrankOut)
     (fits : AgaveTxBounds c (metasOf (asked ewoMktKey ewoPdaKey)) [ewoPdaKey] ⟨(request o).toArray⟩)
@@ -64,105 +61,73 @@ def priceCall (c : Chain) (o : CrankOut)
   policy := defaultCpiHandler_satisfies_cpiPolicyNested _
   unlinked := unlinked_nil
 
-/-- The two chains: a live oracle that takes its feed's price, and a settling one. -/
-def decisionOf (settling : Bool) : CrankOut :=
-  if settling then ⟨105_000, false, 100_000, true⟩ else ⟨110_000, true, 110_000, false⟩
+/-- The oracle takes its feed's price. -/
+def decision : CrankOut := ⟨110_000, 110_000, 220⟩
 
-def marketOf (settling : Bool) : ChainAcct := coreMarket (if settling then 100_000 else 0)
+def callHere : Price :=
+  priceCall (chainOf liveOracle (coreMarket 0)) decision ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+    ⟨by decide +kernel, by decide +kernel⟩
 
-def oracleOf (settling : Bool) : ChainAcct := if settling then settlingOracle else liveOracle
-
-def callOf (settling : Bool) : Price :=
-  priceCall (chainOf (oracleOf settling) (marketOf settling)) (decisionOf settling)
-    (by cases settling
-        all_goals exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩)
-    (by cases settling
-        all_goals exact ⟨by decide +kernel, by decide +kernel⟩)
-
-theorem call_allowed (settling : Bool) : (callOf settling).Allowed := by
-  have old : (callOf settling).mkt.old = marketOf settling := by
-    cases settling
-    all_goals rfl
-  have before : (callOf settling).mkt.before = Percolator.Rec.Market.readBytes (marketOf settling).data := by
-    cases settling
-    all_goals rfl
-  have new : (callOf settling).new = (decisionOf settling).mark := by
-    change byteArrayReadU64 ⟨(request (decisionOf settling)).toArray⟩ 1 = _
-    cases settling
-    all_goals decide +kernel
-  have side : (callOf settling).side = 0 := rfl
-  have funding : (callOf settling).funding = 0 := by
-    change (byteArrayReadU64 ⟨(request (decisionOf settling)).toArray⟩ 10).toNat = _
-    cases settling
-    all_goals decide +kernel
-  have slot : (callOf settling).c.slot = 220 := rfl
-  have oracle : (callOf settling).oracle.key = ewoPdaKey := rfl
-  have signed : (callOf settling).oracle.signed := List.mem_singleton_self ewoPdaKey
-  have writable : (callOf settling).mkt.writable := by
+theorem call_allowed : callHere.Allowed := by
+  have old : callHere.mkt.old = coreMarket 0 := rfl
+  have before : callHere.mkt.before = Percolator.Rec.Market.readBytes (coreMarket 0).data := rfl
+  have new : callHere.new = decision.mark := by
+    change byteArrayReadU64 ⟨(request decision).toArray⟩ 1 = _
+    decide +kernel
+  have side : callHere.side = 0 := rfl
+  have funding : callHere.funding = 0 := by
+    change (byteArrayReadU64 ⟨(request decision).toArray⟩ 10).toNat = _
+    decide +kernel
+  have slot : callHere.c.slot = 220 := rfl
+  have oracle : callHere.oracle.key = ewoPdaKey := rfl
+  have signed : callHere.oracle.signed := List.mem_singleton_self ewoPdaKey
+  have writable : callHere.mkt.writable := by
     change metaIsWritable (metasOf (asked ewoMktKey ewoPdaKey)) ewoMktKey = true
     decide +kernel
-  have distinct : (callOf settling).Distinct := by
+  have distinct : callHere.Distinct := by
     change ([ewoMktKey, ewoPdaKey] : List Pubkey).Nodup
     decide
-  have size : (callOf settling).ix.size = 18 := by
-    change (request (decisionOf settling)).toArray.size = 18
-    cases settling
-    all_goals decide +kernel
-  have record : Percolator.Core.Audit.MarketAt (callOf settling).mkt.old (callOf settling).pid := by
+  have size : callHere.ix.size = 18 := by
+    change (request decision).toArray.size = 18
+    decide +kernel
+  have record : Percolator.Core.Audit.MarketAt callHere.mkt.old callHere.pid := by
     rw [old]
-    cases settling
-    all_goals exact ⟨show (1_000_000 : UInt64) ≠ 0 by decide, rfl, by decide +kernel, by decide +kernel⟩
+    exact ⟨show (1_000_000 : UInt64) ≠ 0 by decide, rfl, by decide +kernel, by decide +kernel⟩
   unfold Price.Allowed
   simp only [Price.diff, Price.budget, Price.fundingCap, Price.gain, Price.step, Price.up, Price.down, Price.kLong,
     Price.kShort, Price.empty, Price.dt, before, new, side, funding, slot, oracle]
   unfold Percolator.Core.Audit.Fits
   refine ⟨rfl, distinct, size, writable, signed, record, ?_⟩
-  cases settling
-  all_goals decide +kernel
+  decide +kernel
 
-/-! ### The crank of either chain -/
+/-! ### The crank of this chain -/
 
-def startOf (settling : Bool) : Chain := chainOf (oracleOf settling) (marketOf settling)
+def startHere : Chain := chainOf liveOracle (coreMarket 0)
 
-def kindOf (settling : Bool) : UInt8 := if settling then KIND_SETTLING else FEED_CUSTOM
-
-def quoteOf (settling : Bool) : Quote := if settling then ⟨false, 0, 0⟩ else ⟨true, 110_000, 10⟩
-
-theorem fits (settling : Bool) : AgaveTxBounds (startOf settling) ewoCrankMetas [] ⟨#[1, kindOf settling]⟩ := by
-  cases settling
-  all_goals exact ⟨by decide, by decide +kernel, by decide +kernel⟩
+theorem fits : AgaveTxBounds startHere ewoCrankMetas [] ⟨#[1, FEED_CUSTOM]⟩ :=
+  ⟨by decide, by decide +kernel, by decide +kernel⟩
 
 theorem unlinked : PinnedUnlinked [pubkeyToBytes ewoPercKey] := by
   unfold PinnedUnlinked
   decide +kernel
 
 /-- The crank of this chain, with Core behaving as `cpi`. -/
-abbrev crank (settling : Bool) (cpi : VerifyCpiHandler) (policy : CpiPolicyNested ewoPid cpi) : Crank :=
-  crankOn (startOf settling) (kindOf settling) cpi [pubkeyToBytes ewoPercKey] policy unlinked (fits settling)
+abbrev crank (cpi : VerifyCpiHandler) (policy : CpiPolicyNested ewoPid cpi) : Crank :=
+  crankOn startHere FEED_CUSTOM cpi [pubkeyToBytes ewoPercKey] policy unlinked fits
 
-theorem decides_here (settling : Bool) : (crank settling core core_policy).Decides (decisionOf settling) := by
-  refine ⟨quoteOf settling, ?_, ?_⟩
-  · cases settling
-    · feeds! ⟨true, true, 210, 210, 110_000, 10⟩
-    · unfold Crank.Reads
-      rw [ite_eq_left (by decide +kernel)]
-      rfl
-  · cases settling
-    all_goals decide +kernel
+theorem decides_here : (crank core core_policy).Decides decision := by
+  refine ⟨⟨true, 110_000, 10⟩, ?_, ?_⟩
+  · feeds! ⟨true, true, 210, 210, 110_000, 10⟩
+  · decide +kernel
 
-theorem ready (settling : Bool) :
-    Ready (startOf settling) (if kindOf settling = KIND_SETTLING then STATE_SETTLING else STATE_LIVE) := by
-  cases settling
-  all_goals ready!
+theorem ready : Ready startHere := by ready!
 
 section
 variable {cpi : VerifyCpiHandler} (policy : CpiPolicyNested ewoPid cpi)
 
-theorem decides (settling : Bool) : (crank settling cpi policy).Decides (decisionOf settling) := decides_here settling
+theorem decides : (crank cpi policy).Decides decision := decides_here
 
-theorem allowed (settling : Bool) : (crank settling cpi policy).Allowed :=
-  crank_allowed (by cases settling
-                    all_goals decide) (ready settling) (decides policy settling)
+theorem allowed : (crank cpi policy).Allowed := crank_allowed (by decide) ready (decides policy)
 end
 
 /-- The program decides one thing. -/
@@ -174,48 +139,37 @@ theorem decides_one {d : Crank} {o o' : CrankOut} (one : d.Decides o) (two : d.D
     exact Except.ok.inj (is.symm.trans is')
   unfold Crank.Reads at reads reads'
   dsimp only at reads reads'
-  split at reads
-  · rename_i settling
-    rw [ite_eq_left settling] at reads'
-    exact reads.trans reads'.symm
-  · rename_i live
-    rw [ite_eq_right live] at reads'
-    obtain ⟨-, s, says, -, price, conf, fresh, -⟩ := reads
-    obtain ⟨-, s', says', -, price', conf', fresh', -⟩ := reads'
-    obtain rfl : s = s' := Except.ok.inj (says.symm.trans says')
-    obtain ⟨f, p, c⟩ := q
-    obtain ⟨f', p', c'⟩ := q'
-    exact Quote.mk.injEq .. ▸ ⟨Bool.eq_iff_iff.mpr (fresh.trans fresh'.symm), price.trans price'.symm,
-      conf.trans conf'.symm⟩
+  obtain ⟨-, s, says, -, price, conf, fresh, -⟩ := reads
+  obtain ⟨-, s', says', -, price', conf', fresh', -⟩ := reads'
+  obtain rfl : s = s' := Except.ok.inj (says.symm.trans says')
+  obtain ⟨f, p, c⟩ := q
+  obtain ⟨f', p', c'⟩ := q'
+  exact Quote.mk.injEq .. ▸ ⟨Bool.eq_iff_iff.mpr (fresh.trans fresh'.symm), price.trans price'.symm,
+    conf.trans conf'.symm⟩
 
-theorem realExample (settling : Bool) : ∃ d : Crank, d.kind = kindOf settling ∧ d.Allowed ∧
+theorem realExample : ∃ d : Crank, d.kind = FEED_CUSTOM ∧ d.Allowed ∧
     CanonicalBump (EwmaInit.seeds d.oracle.key) d.pid d.authority.key d.oracle.before.pdaBump ∧
     d.TheRealCoreTakesIt ∧ Deployed d.core.key Percolator.Core.program d.cpi d.linked := by
   obtain ⟨real, isCore, isData, isAccounts, isStart, isEntry⟩ :=
-    Percolator.Core.Proofs.PriceAnswers.payment (callOf settling) (market := ewoMktKey) (oracle := ewoPdaKey)
-      (data := request (decisionOf settling)) rfl rfl rfl (call_allowed settling)
-      (by cases settling
-          all_goals decide +kernel)
+    Percolator.Core.Proofs.PriceAnswers.payment callHere (market := ewoMktKey) (oracle := ewoPdaKey)
+      (data := request decision) rfl rfl rfl call_allowed (by decide +kernel)
   have isCore : real.program = ewoPercKey := isCore
-  have isStart : real.start = startOf settling := isStart
+  have isStart : real.start = startHere := isStart
   have policy : CpiPolicyNested ewoPid real.cpi := by
     refine real.policy (isCore ▸ show ewoPercKey ≠ splTokenProgId by decide)
       (isCore ▸ show ewoPercKey ≠ systemProgId by decide) ?_
     rw [isAccounts, isStart]
-    cases settling
-    all_goals decide +kernel
-  refine ⟨crank settling real.cpi policy, rfl, allowed policy settling, ownAddress ?_, ⟨?_, ?_, fun o is => ?_⟩, ?_⟩
-  · cases settling
-    all_goals decide +kernel
+    decide +kernel
+  refine ⟨crank real.cpi policy, rfl, allowed policy, ownAddress ?_, ⟨?_, ?_, fun o is => ?_⟩, ?_⟩
+  · decide +kernel
   · change metaIsWritable ewoCrankMetas ewoMktKey = true
     decide +kernel
-  · change ((startOf settling).acctOrEmpty ewoMktKey).executable = false
-    cases settling
-    all_goals decide +kernel
-  · obtain rfl := decides_one (decides policy settling) is
-    refine ⟨⟨show ewoPercKey ≠ ewoPid by decide, callOf settling, rfl, rfl, rfl, rfl, rfl, call_allowed settling⟩,
+  · change (startHere.acctOrEmpty ewoMktKey).executable = false
+    decide +kernel
+  · obtain rfl := decides_one (decides policy) is
+    refine ⟨⟨show ewoPercKey ≠ ewoPid by decide, callHere, rfl, rfl, rfl, rfl, rfl, call_allowed⟩,
       fun c₁ wrote _ _ => ?_⟩
-    change Accepts real.cpi ewoPercKey (request (decisionOf settling)) (asked ewoMktKey ewoPdaKey) c₁
+    change Accepts real.cpi ewoPercKey (request decision) (asked ewoMktKey ewoPdaKey) c₁
     rw [← isCore, ← isData, ← isAccounts]
     exact real.accepts fun a _ => by
       rw [isStart]
@@ -224,21 +178,17 @@ theorem realExample (settling : Bool) : ∃ d : Crank, d.kind = kindOf settling 
     exact isEntry ▸ isCore ▸ real.deployed
 
 theorem someCallSucceeds : SomeCallSucceeds := by
-  refine ⟨fun k listed => ?_, fun kind listed => ?_⟩
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
-    rcases listed with rfl | rfl | rfl | rfl
-    · exact custom
-    · exact pyth
-    · exact afterHours
-    · exact settling
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
-    rcases listed with rfl | rfl
-    · exact realExample false
-    · exact realExample true
+  refine ⟨fun k listed => ?_, realExample⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+  rcases listed with rfl | rfl | rfl
+  · exact custom
+  · exact pyth
+  · exact afterHours
 
 theorem promises : Audit.EwmaCrank.Promises :=
-  ⟨EwmaCrankPlan.thePrice, EwmaCrankPlan.alwaysWhenItCan, EwmaCrankPlan.neverStuck, EwmaCrankPlan.cranksAddUp, EwmaCrankPromises.whoCan,
-    EwmaCrankPromises.succeedsWithTheRealCore, EwmaCrankPromises.asksCoreForThePrice, EwmaCrankPromises.nothingElse,
+  ⟨EwmaCrankPlan.thePrice, EwmaCrankPlan.alwaysWhenItCan, EwmaCrankPlan.neverStuck, EwmaCrankPlan.cranksAddUp,
+    EwmaCrankPromises.whoCan, EwmaCrankPromises.succeedsWithTheRealCore, EwmaCrankPromises.asksCoreForThePrice,
+    EwmaCrankPromises.nothingElse,
     someCallSucceeds⟩
 
 #print axioms promises

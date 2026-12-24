@@ -40,19 +40,15 @@ def driftOf (a raw band : UInt64) : UInt64 :=
     else (if m.mark > push && m.mark - push > BPS_DEN then m.mark - push else BPS_DEN)
   clampToBand m.mark next x.cfg.lastLive band (m.premium > PREM_ZERO)
 
-def goodOf (limit : UInt64) : Bool :=
-  !(x.state == STATE_SETTLING) && x.feed.fresh && x.feed.price > 0 && x.feed.conf <= limit
+def goodOf (limit : UInt64) : Bool := x.feed.fresh && x.feed.price > 0 && x.feed.conf <= limit
 
-def straightOf (limit : UInt64) : Bool := x.state == STATE_SETTLING || goodOf x limit
-
-def targetOf : UInt64 :=
-  if x.state == STATE_SETTLING then x.cfg.settled else if x.feed.price < BPS_DEN then BPS_DEN else x.feed.price
+def targetOf : UInt64 := if x.feed.price < BPS_DEN then BPS_DEN else x.feed.price
 
 def outOf (a limit raw band : UInt64) : CrankOut :=
-  let next := if straightOf x limit then computeSettleStepU64 x.mkt.mark (targetOf x) a x.mkt.empty
+  let next := if goodOf x limit then stepTowardU64 x.mkt.mark (targetOf x) a x.mkt.empty
     else driftOf x a raw band
-  ⟨next, goodOf x limit, if goodOf x limit then targetOf x else x.cfg.lastLive,
-    x.state == STATE_SETTLING && next == x.cfg.settled⟩
+  ⟨next, if goodOf x limit then next else x.cfg.lastLive,
+    if goodOf x limit then x.slot else x.cfg.liveSlot⟩
 
 /-- What is due of `per`: the program counts up to now and up to the last crank. -/
 def Due (per raw : UInt64) : Prop := ∃ stop upTo before,
@@ -72,10 +68,10 @@ structure Products (a limit per raw band : UInt64) : Prop where
 structure Checks (a limit raw band : UInt64) : Prop where
   market : ((x.mkt.mark == 0 || x.mkt.mark >= BPS_DEN) && x.mkt.mark <= MAX_PRICE &&
     x.mkt.maxMove >= 2 && x.mkt.maxMove <= BPS_DEN) = true
-  first  : (x.mkt.mark != 0 || (x.mkt.empty && (x.state == STATE_SETTLING || x.feed.price >= BPS_DEN))) = true
+  first  : (x.mkt.mark != 0 || (x.mkt.empty && x.feed.price >= BPS_DEN)) = true
   once   : decide (x.slot > x.mkt.lastSlot) = true
-  moves  : (straightOf x limit ||
-    (!x.mkt.empty && x.cfg.lastLive != 0 && driftOf x a raw band != x.mkt.mark)) = true
+  moves  : (goodOf x limit || (!x.mkt.empty && x.cfg.lastLive != 0 && driftOf x a raw band != x.mkt.mark &&
+    decide (x.slot - x.cfg.liveSlot <= x.cfg.maxDrift))) = true
 
 theorem plan_iff {o : CrankOut} : x.decides = .ok o ↔
     ∃ a limit per raw band, Products x a limit per raw band ∧ Checks x a limit raw band ∧
@@ -125,14 +121,13 @@ theorem allowed_eq {a limit per raw band : UInt64} (p : Products x a limit per r
   · rfl
 
 theorem good_iff {a limit per raw band : UInt64} (p : Products x a limit per raw band) :
-    goodOf x limit = true ↔ ¬ x.Settling ∧ x.Good := by
+    goodOf x limit = true ↔ x.Good := by
   have limit_ : limit.toNat = x.feed.price.toNat * x.cfg.maxConf.toNat / 10000 := mulDiv_ok p.isLimit
-  unfold goodOf Facts.Good Facts.Settling
+  unfold goodOf Facts.Good
   simp [Bool.and_eq_true, UInt64.le_iff_toNat_le, limit_, and_assoc]
 
-theorem target_live (live : ¬ x.Settling) : targetOf x = max x.feed.price BPS_DEN := by
+theorem target_eq : targetOf x = max x.feed.price BPS_DEN := by
   unfold targetOf
-  rw [ite_eq_right (by simpa [Facts.Settling] using live)]
   change _ = if x.feed.price ≤ BPS_DEN then BPS_DEN else x.feed.price
   by_cases h1 : x.feed.price < BPS_DEN
   · rw [ite_eq_left h1, ite_eq_left (UInt64.le_of_lt h1)]
@@ -141,10 +136,6 @@ theorem target_live (live : ¬ x.Settling) : targetOf x = max x.feed.price BPS_D
     · rename_i h2
       exact UInt64.le_antisymm h2 (UInt64.not_lt.mp h1)
     · rfl
-
-theorem target_settling (settling : x.Settling) : targetOf x = x.cfg.settled := by
-  unfold targetOf
-  rw [ite_eq_left (beq_iff_eq.mpr settling)]
 
 /-- The cap on the premium, in parts of `PREM_FULL`. -/
 theorem cap {m : UInt64} (small : m ≤ BPS_DEN) :
@@ -249,28 +240,23 @@ theorem drift_eq {a limit per raw band : UInt64} (p : Products x a limit per raw
 theorem checks_iff {a limit per raw band : UInt64} (p : Products x a limit per raw band) :
     Checks x a limit raw band ↔ x.Takes := by
   have good := good_iff p
-  have straight : straightOf x limit = true ↔ x.Settling ∨ x.Good := by
-    unfold straightOf
-    rw [Bool.or_eq_true, good, beq_iff_eq]
-    change x.Settling ∨ _ ↔ _
-    by_cases s : x.Settling
-    · simp [s]
-    · simp [s]
   have moves (market : x.mkt.mark ≤ MAX_PRICE ∧ x.mkt.maxMove ≤ BPS_DEN ∧ x.mkt.lastSlot < x.slot)
       (mark : x.mkt.empty = false → BPS_DEN ≤ x.mkt.mark) :
-      (straightOf x limit || (!x.mkt.empty && x.cfg.lastLive != 0 && driftOf x a raw band != x.mkt.mark)) = true ↔
-      x.Settling ∨ x.Good ∨ x.mkt.empty = false ∧ x.cfg.lastLive ≠ 0 ∧ x.drift ≠ x.mkt.mark.toNat := by
-    rw [Bool.or_eq_true, straight, or_assoc]
-    refine or_congr_right (or_congr_right ?_)
-    simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, and_assoc]
-    refine and_congr_right fun held => and_congr_right fun _ => not_congr ?_
+      (goodOf x limit || (!x.mkt.empty && x.cfg.lastLive != 0 && driftOf x a raw band != x.mkt.mark &&
+        decide (x.slot - x.cfg.liveSlot <= x.cfg.maxDrift))) = true ↔
+      x.Good ∨ x.mkt.empty = false ∧ x.cfg.lastLive ≠ 0 ∧ x.Recent ∧ x.drift ≠ x.mkt.mark.toNat := by
+    rw [Bool.or_eq_true, good]
+    refine or_congr_right ?_
+    simp only [Bool.and_eq_true, Bool.not_eq_true', bne_iff_ne, decide_eq_true_eq, and_assoc]
+    refine and_congr_right fun held => and_congr_right fun _ => Iff.trans ?_ and_comm
+    refine and_congr_left' (not_congr ?_)
     rw [← drift_eq p (mark held) market.1 market.2.1 market.2.2, UInt64.toNat_inj]
   constructor
   · rintro ⟨market, first, once, last⟩
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq, ge_iff_le,
       gt_iff_lt] at market first once
     obtain ⟨⟨⟨known, high⟩, two⟩, small⟩ := market
-    have mark : x.mkt.mark = 0 ∧ x.mkt.empty = true ∧ (x.Settling ∨ BPS_DEN ≤ x.feed.price) ∨
+    have mark : x.mkt.mark = 0 ∧ x.mkt.empty = true ∧ BPS_DEN ≤ x.feed.price ∨
         BPS_DEN ≤ x.mkt.mark := by
       rcases known with zero | big
       · exact .inl ⟨zero, first.resolve_left fun n => n zero⟩
@@ -281,7 +267,7 @@ theorem checks_iff {a limit per raw band : UInt64} (p : Products x a limit per r
     refine ⟨?_, ?_, decide_eq_true once, (moves ⟨high, small, once⟩ fun held => ?_).mpr last⟩
     · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, ge_iff_le]
       exact ⟨⟨⟨mark.imp And.left id, high⟩, two⟩, small⟩
-    · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq, ge_iff_le]
+    · simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, ge_iff_le]
       rcases mark with zero | big
       · exact .inr zero.2
       · refine .inl fun zero => ?_
@@ -297,31 +283,17 @@ theorem thePrice : ThePrice := by
   obtain ⟨a, limit, per, raw, band, p, checks, rfl⟩ := (plan_iff x).mp h
   have takes := (checks_iff p).mp checks
   have good := good_iff p
-  refine ⟨takes, fun s => ?_, fun s g => ?_, fun s g => ?_⟩
-  · have no : goodOf x limit = false := Bool.eq_false_iff.mpr fun h => (good.mp h).1 s
-    have yes : (x.state == STATE_SETTLING) = true := beq_iff_eq.mpr s
-    unfold outOf straightOf
-    simp only [no, yes, Bool.or_false, ite_true, Bool.false_eq_true, ite_false, target_settling s, Bool.true_and,
-      beq_iff_eq, iff_self, and_true]
+  refine ⟨takes, fun g => ?_, fun g => ?_⟩
+  · have yes : goodOf x limit = true := good.mpr g
+    unfold outOf
+    simp only [yes, ite_true, target_eq, and_true]
     exact goesTo x _ a (allowed_eq p)
-  · have yes : goodOf x limit = true := good.mpr ⟨s, g⟩
-    have no : (x.state == STATE_SETTLING) = false := beq_eq_false_iff_ne.mpr s
-    unfold outOf straightOf
-    simp only [no, yes, Bool.or_true, ite_true, target_live s, Bool.false_and, and_true]
-    exact goesTo x _ a (allowed_eq p)
-  · have no : goodOf x limit = false := Bool.eq_false_iff.mpr fun h => g (good.mp h).2
-    have live : (x.state == STATE_SETTLING) = false := beq_eq_false_iff_ne.mpr s
-    unfold outOf straightOf
-    simp only [no, live, Bool.or_false, Bool.false_eq_true, ite_false, Bool.false_and, and_true]
+  · have no : goodOf x limit = false := Bool.eq_false_iff.mpr fun h => g (good.mp h)
+    unfold outOf
+    simp only [no, Bool.false_eq_true, ite_false, and_true]
     obtain ⟨once, high, _, small, mark, last⟩ := takes
-    have held := ((last.resolve_left s).resolve_left g).1
+    have held := (last.resolve_left g).1
     exact drift_eq p (mark.resolve_left fun z => Bool.noConfusion (held.symm.trans z.2.1)) high small once
-
-/-- What the program calls `fresh` in its result: it used the price of the feed. -/
-theorem fresh_iff {x : Facts} {o : CrankOut} (decided : x.decides = .ok o) :
-    o.fresh = true ↔ ¬ x.Settling ∧ x.Good := by
-  obtain ⟨_, _, _, _, _, p, _, rfl⟩ := (plan_iff x).mp decided
-  exact good_iff p
 
 /-- A product that fits. -/
 theorem mulDiv_some {a b d : UInt64} (some_ : d ≠ 0) (fits : a.toNat * b.toNat / d.toNat < 2 ^ 64) :
@@ -410,10 +382,9 @@ theorem allowed_pos (held : x.mkt.empty = false) : 1 ≤ x.allowed := by
   unfold Facts.allowed
   exact (Nat.le_div_iff_mul_le (by decide)).mpr (Nat.le_trans (by decide) (Nat.mul_le_mul low some_))
 
-/-- **The mark stays between $0.01 and `MAX_PRICE`,** as long as the settled price and the feed's price do. -/
-theorem inRange (settled : x.Settling → BPS_DEN ≤ x.cfg.settled ∧ x.cfg.settled ≤ MAX_PRICE)
-    (feed : x.feed.fresh = true → x.feed.price ≤ MAX_PRICE) : BPS_DEN ≤ o.mark ∧ o.mark ≤ MAX_PRICE := by
-  obtain ⟨⟨_, high, _, _, _, moves⟩, settling, good, down⟩ := thePrice x o decided
+/-- **The mark stays between $0.01 and `MAX_PRICE`,** as long as the feed's price does. -/
+theorem inRange (feed : x.feed.fresh = true → x.feed.price ≤ MAX_PRICE) : BPS_DEN ≤ o.mark ∧ o.mark ≤ MAX_PRICE := by
+  obtain ⟨⟨_, high, _, _, _, moves⟩, good, down⟩ := thePrice x o decided
   have held := mark_of_held decided
   have high := UInt64.le_iff_toNat_le.mp high
   have order : BPS_DEN.toNat ≤ MAX_PRICE.toNat := by decide
@@ -430,8 +401,6 @@ theorem inRange (settled : x.Settling → BPS_DEN ≤ x.cfg.settled ∧ x.cfg.se
       have := UInt64.le_iff_toNat_le.mp (held (Bool.eq_false_iff.mpr some_))
       split at goes
       all_goals omega
-  by_cases s : x.Settling
-  · exact steps _ (settling s).1 (UInt64.le_iff_toNat_le.mp (settled s).1) (UInt64.le_iff_toNat_le.mp (settled s).2)
   by_cases g : x.Good
   · have top := UInt64.le_iff_toNat_le.mp (feed g.1)
     have larger : (max x.feed.price BPS_DEN).toNat = max x.feed.price.toNat BPS_DEN.toNat := by
@@ -443,9 +412,9 @@ theorem inRange (settled : x.Settling → BPS_DEN ≤ x.cfg.settled ∧ x.cfg.se
       · rename_i h
         have := mt UInt64.le_iff_toNat_le.mpr h
         omega
-    exact steps _ (good s g).1 (by omega) (by omega)
-  · have low := UInt64.le_iff_toNat_le.mp (held ((moves.resolve_left s).resolve_left g).1)
-    rw [(down s g).1]
+    exact steps _ (good g).1 (by omega) (by omega)
+  · have low := UInt64.le_iff_toNat_le.mp (held (moves.resolve_left g).1)
+    rw [(down g).1]
     unfold Facts.drift
     dsimp only
     split
@@ -453,33 +422,27 @@ theorem inRange (settled : x.Settling → BPS_DEN ≤ x.cfg.settled ∧ x.cfg.se
     split
     all_goals omega
 
-/-- **A market without a price gets exactly the price of the feed, or the settled price.** -/
-theorem firstPrice (none_ : x.mkt.mark = 0) :
-    (x.Settling ∧ o.mark = x.cfg.settled) ∨
-      (¬ x.Settling ∧ x.Good ∧ BPS_DEN ≤ x.feed.price ∧ o.mark = x.feed.price) := by
-  obtain ⟨⟨_, _, _, _, mark, moves⟩, settling, good, _⟩ := thePrice x o decided
-  obtain ⟨_, empty, priced⟩ := mark.resolve_right fun low => by
+/-- **A market without a price gets exactly the price of the feed.** -/
+theorem firstPrice (none_ : x.mkt.mark = 0) : x.Good ∧ BPS_DEN ≤ x.feed.price ∧ o.mark = x.feed.price := by
+  obtain ⟨⟨_, _, _, _, mark, moves⟩, good, _⟩ := thePrice x o decided
+  obtain ⟨_, empty, low⟩ := mark.resolve_right fun low => by
     rw [none_] at low
     exact absurd low (by decide)
-  have at_ {t : UInt64} (goes : x.GoesTo t o.mark) : o.mark = t := by
-    unfold Facts.GoesTo at goes
-    dsimp only at goes
-    rw [ite_eq_left empty] at goes
-    exact UInt64.toNat_inj.mp goes
-  by_cases s : x.Settling
-  · exact .inl ⟨s, at_ (settling s).1⟩
-  · have g := (moves.resolve_left s).resolve_right fun d => Bool.noConfusion (empty.symm.trans d.1)
-    have low := priced.resolve_left s
-    refine .inr ⟨s, g, low, (at_ (good s g).1).trans ?_⟩
-    change (if x.feed.price ≤ BPS_DEN then BPS_DEN else x.feed.price) = x.feed.price
-    split
-    · exact UInt64.le_antisymm low (by assumption)
-    · rfl
+  have g := moves.resolve_right fun d => Bool.noConfusion (empty.symm.trans d.1)
+  have at_ := (good g).1
+  unfold Facts.GoesTo at at_
+  dsimp only at at_
+  rw [ite_eq_left empty] at at_
+  refine ⟨g, low, (UInt64.toNat_inj.mp at_).trans ?_⟩
+  change (if x.feed.price ≤ BPS_DEN then BPS_DEN else x.feed.price) = x.feed.price
+  split
+  · exact UInt64.le_antisymm low (by assumption)
+  · rfl
 
 /-- **One crank moves the mark by at most `allowed`,** in a market with open positions. -/
 theorem stepBounded (held : x.mkt.empty = false) :
     o.mark.toNat ≤ x.mkt.mark.toNat + x.allowed ∧ x.mkt.mark.toNat ≤ o.mark.toNat + x.allowed := by
-  obtain ⟨_, settling, good, down⟩ := thePrice x o decided
+  obtain ⟨_, good, down⟩ := thePrice x o decided
   have steps {t : UInt64} (goes : x.GoesTo t o.mark) :
       o.mark.toNat ≤ x.mkt.mark.toNat + x.allowed ∧ x.mkt.mark.toNat ≤ o.mark.toNat + x.allowed := by
     unfold Facts.GoesTo at goes
@@ -487,12 +450,10 @@ theorem stepBounded (held : x.mkt.empty = false) :
     rw [ite_eq_right (Bool.eq_false_iff.mp held)] at goes
     split at goes
     all_goals omega
-  by_cases s : x.Settling
-  · exact steps (settling s).1
   by_cases g : x.Good
-  · exact steps (good s g).1
+  · exact steps (good g).1
   · have near : x.push ≤ x.allowed := Nat.min_le_left _ _
-    rw [(down s g).1]
+    rw [(down g).1]
     unfold Facts.drift
     dsimp only
     split
@@ -503,7 +464,7 @@ end
 
 theorem neverStuck : NeverStuck := by
   intro x o decided held
-  obtain ⟨_, settling, good, _⟩ := thePrice x o decided
+  obtain ⟨_, good, _⟩ := thePrice x o decided
   have some_ := allowed_pos decided held
   have low := UInt64.le_iff_toNat_le.mp (mark_of_held decided held)
   have moves {t : UInt64} (goes : x.GoesTo t o.mark) (away : x.mkt.mark ≠ t) : o.mark ≠ x.mkt.mark := by
@@ -515,7 +476,7 @@ theorem neverStuck : NeverStuck := by
     rw [ite_eq_right (Bool.eq_false_iff.mp held), same] at goes
     split at goes
     all_goals omega
-  exact ⟨fun s => moves (settling s).1, fun s g => moves (good s g).1⟩
+  exact fun g => moves (good g).1
 
 /-- The second wait starts where the first one ended in its stretch, and whole stretches give whole `p`. -/
 theorem phase_add (p h a d1 d2 : Nat) :
