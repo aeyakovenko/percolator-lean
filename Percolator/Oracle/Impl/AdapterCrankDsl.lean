@@ -1,5 +1,6 @@
 import LeanSVM.Verify.DslBoundCpiExt
 import LeanSVM.Verify.TransactionHandler
+import Percolator.Records
 import Percolator.Oracle.Impl.AdapterCrankPlan
 import Percolator.Oracle.Records
 
@@ -85,15 +86,15 @@ structure CrankState where
   let maxConf ← Query.word 0 AdpOff.maxConfBps
   let alpha ← Query.word 0 AdpOff.ewmaAlphaBps
   let fundBps ← Query.word 0 AdpOff.fundingBpsPerStep
-  let horizon ← Query.word 1 MktOff.maxStaleness
-  let mark ← Query.word 1 MktOff.markPrice
-  let lastSlot ← Query.word 1 MktOff.lastOracleSlot
-  let maxMove ← Query.word 1 MktOff.maxMoveBps
-  let fundCfg ← Query.word 1 MktOff.fundingCfg
-  let oiL ← Query.word 1 MktOff.oiLong
-  let oiS ← Query.word 1 MktOff.oiShort
-  let rL ← Query.word 1 MktOff.rawBasisLong
-  let rS ← Query.word 1 MktOff.rawBasisShort
+  let horizon ← Query.word 1 Percolator.Rec.Market.maxStalenessOff
+  let mark ← Query.word 1 Percolator.Rec.Market.markPriceOff
+  let lastSlot ← Query.word 1 Percolator.Rec.Market.lastOracleSlotOff
+  let maxMove ← Query.word 1 Percolator.Rec.Market.maxMoveBpsOff
+  let fundCfg ← Query.word 1 Percolator.Rec.Market.fundingCfgOff
+  let oiL ← Query.word 1 Percolator.Rec.Market.oiLongOff
+  let oiS ← Query.word 1 Percolator.Rec.Market.oiShortOff
+  let rL ← Query.word 1 Percolator.Rec.Market.rawBasisLongOff
+  let rS ← Query.word 1 Percolator.Rec.Market.rawBasisShortOff
   return ⟨flags, feedType == FEED_PYTH_V2, quoteType == FEED_PYTH_V2, base, quote,
     ⟨value, movedAt⟩, maxAge, maxConf, alpha, fundBps, horizon,
     ⟨mark, maxMove, fundCfg, lastSlot, oiL == 0 && oiS == 0 && rL == 0 && rS == 0⟩, bump⟩
@@ -133,8 +134,8 @@ structure CrankState where
   specs :=
     [(0, { owner := .program, minSize := AdrOff.size, exactSize := some AdrOff.size,
            tag := some (AdpOff.magic, MAGIC_ADAPTER) }),
-     (1, { writable := true, owner := .account 3, minSize := MktOff.size,
-           exactSize := some MktOff.size, tag := some (MktOff.magic, MAGIC_MARKET) })]
+     (1, { writable := true, owner := .account 3, minSize := Percolator.Rec.Market.size,
+           exactSize := some Percolator.Rec.Market.size, tag := some ((0 : UInt64), MAGIC_MARKET) })]
   errAlias := PErr.aliasedAccounts
   read := crankStateRead
   compute := fun s slot => s.plan ⟨slot, time⟩

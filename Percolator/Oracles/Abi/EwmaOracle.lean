@@ -75,18 +75,18 @@ def ewoFundingCfg : UInt64 := ((200 : UInt64) <<< 48) ||| ((50 : UInt64) <<< 32)
 
 /-- Build an active Percolator `Market` bound to `ewoPdaKey`. -/
 def mkEwoMarketAcct (markPrice lastSlot : UInt64) : ChainAcct :=
-  let data := patchFieldList MktOff.size.toNat
-    [ (MktOff.magic.toNat,          u32ToLeBytes MAGIC_MARKET)
-    , (MktOff.status.toNat,         [STATUS_ACTIVE])
-    , (MktOff.oracleAuth.toNat,     pubkeyToBytes ewoPdaKey)
-    , (MktOff.markPrice.toNat,      u64ToLeBytes markPrice)
-    , (MktOff.lastOracleSlot.toNat, u64ToLeBytes lastSlot)
-    , (MktOff.tradeFeeBps.toNat,    u64ToLeBytes 50)
-    , (MktOff.maxMoveBps.toNat,     u64ToLeBytes 100)
-    , (MktOff.maxStaleness.toNat,   u64ToLeBytes 500)
-    , (MktOff.fundingCfg.toNat,     u64ToLeBytes ewoFundingCfg)
-    , (MktOff.imBps.toNat,          u64ToLeBytes 2000)
-    , (MktOff.mmBps.toNat,          u64ToLeBytes 500) ]
+  let data := patchFieldList Percolator.Rec.Market.size.toNat
+    [ (0,          u32ToLeBytes MAGIC_MARKET)
+    , (Percolator.Rec.Market.statusOff.toNat,         [STATUS_ACTIVE])
+    , (Percolator.Rec.Market.oracleAuthOff.toNat,     pubkeyToBytes ewoPdaKey)
+    , (Percolator.Rec.Market.markPriceOff.toNat,      u64ToLeBytes markPrice)
+    , (Percolator.Rec.Market.lastOracleSlotOff.toNat, u64ToLeBytes lastSlot)
+    , (Percolator.Rec.Market.tradeFeeBpsOff.toNat,    u64ToLeBytes 50)
+    , (Percolator.Rec.Market.maxMoveBpsOff.toNat,     u64ToLeBytes 100)
+    , (Percolator.Rec.Market.maxStalenessOff.toNat,   u64ToLeBytes 500)
+    , (Percolator.Rec.Market.fundingCfgOff.toNat,     u64ToLeBytes ewoFundingCfg)
+    , (Percolator.Rec.Market.imBpsOff.toNat,          u64ToLeBytes 2000)
+    , (Percolator.Rec.Market.mmBpsOff.toNat,          u64ToLeBytes 500) ]
   ⟨ewoMktKey, ewoPercKey, 1, data, false⟩
 
 /-- Build a 32-byte `FEED` custom oracle account for `EwmaOracle`. -/

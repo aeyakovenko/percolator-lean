@@ -197,9 +197,9 @@ theorem ours {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteA
         intro m
         rw [List.mem_singleton] at m
         have : x.acct 1 = a := by rw [saw.acct 1, ← m, found]
-        rw [this, show MktOff.magic.toNat = 0 from rfl] at mktMagic
+        rw [this] at mktMagic
         rw [show EwoOff.magic.toNat = 0 from rfl] at magic
-        rw [magic] at mktMagic
+        rw [show (0 : UInt64).toNat = 0 from rfl, magic] at mktMagic
         exact absurd mktMagic (by decide)
       by_cases target : x.key 0 = key
       · have acct : x.acct 0 = a := by rw [saw.acct 0, target, found]

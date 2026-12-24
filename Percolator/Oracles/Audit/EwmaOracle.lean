@@ -207,10 +207,10 @@ def EwmaCrankPythLoadedNV : Prop :=
     (e0.flags &&& FLAG_PIN_LIVE_FID) ≠ 0 ∧
     p0.feedId = e0.liveFeedId ∧
     p0.rawExpo = (0 - 8 : UInt32) ∧
-    byteArrayReadU64 mData MktOff.oiLong.toNat ≠ 0 ∧
+    byteArrayReadU64 mData Percolator.Rec.Market.oiLongOff.toNat ≠ 0 ∧
     ewmaDispatchWith c pid ms [] ix cpiH = .ok () post ∧
     post.cpiTrace = [inv] ∧
-    post.readU64 (inv.dataPtr + 1) ≠ byteArrayReadU64 mData MktOff.markPrice.toNat
+    post.readU64 (inv.dataPtr + 1) ≠ byteArrayReadU64 mData Percolator.Rec.Market.markPriceOff.toNat
 
 def EwmaCrankSettlingNV : Prop :=
   ∃ (c : Chain) (pid cfg mkt liveFeed ewoPda percProg : Pubkey)
@@ -219,7 +219,7 @@ def EwmaCrankSettlingNV : Prop :=
     let ix : ByteArray := ⟨#[1, 4]⟩
     AgaveTxBounds c ms [] ix ∧ EwmaLive c ms ∧
     (readEwma (c.acctOrEmpty cfg).data).state = STATE_SETTLING ∧
-    byteArrayReadU64 (c.acctOrEmpty mkt).data MktOff.oiLong.toNat ≠ 0 ∧
+    byteArrayReadU64 (c.acctOrEmpty mkt).data Percolator.Rec.Market.oiLongOff.toNat ≠ 0 ∧
     ewmaDispatchWith c pid ms [] ix cpiH = .ok () post ∧
     post.cpiTrace = [inv] ∧
     (commitTx c ms [] post).accts cfg = some a' ∧
@@ -237,11 +237,11 @@ def EwmaCrankAfterHoursNV : Prop :=
     AgaveTxBounds c ms [] ix ∧ EwmaLive c ms ∧
     e0.mode = MODE_AFTER_HOURS ∧ e0.state = STATE_LIVE ∧ e0.feedKind = FEED_PYTH_V2 ∧
     ¬ pythFreshOk (readPythV2 (c.acctOrEmpty liveFeed).data) c.slot c.unixTimestamp e0.maxFeedAge ∧
-    byteArrayReadU64 mData MktOff.oiLong.toNat ≠ 0 ∧
-    byteArrayReadU64 mData MktOff.premiumEwma.toNat ≠ PREM_ZERO ∧
+    byteArrayReadU64 mData Percolator.Rec.Market.oiLongOff.toNat ≠ 0 ∧
+    byteArrayReadU64 mData Percolator.Rec.Market.premiumEwmaOff.toNat ≠ PREM_ZERO ∧
     ewmaDispatchWith c pid ms [] ix cpiH = .ok () post ∧
     post.cpiTrace = [inv] ∧
-    post.readU64 (inv.dataPtr + 1) ≠ byteArrayReadU64 mData MktOff.markPrice.toNat
+    post.readU64 (inv.dataPtr + 1) ≠ byteArrayReadU64 mData Percolator.Rec.Market.markPriceOff.toNat
 
 def EwmaTriggerSettlePythNV : Prop :=
   ∃ (c : Chain) (pid cfg mkt settleFeed percProg : Pubkey) (a' : ChainAcct),

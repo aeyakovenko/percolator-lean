@@ -40,12 +40,12 @@ def cfgOf (d : ByteArray) : CrankCfg where
 /-- The words of the market that the price decision reads. -/
 def mktOf (d : ByteArray) : CrankMkt :=
   let word := fun (off : UInt64) => byteArrayReadU64 d off.toNat
-  { mark := word MktOff.markPrice
-    lastSlot := word MktOff.lastOracleSlot
-    maxMove := word MktOff.maxMoveBps
-    empty := word MktOff.oiLong == 0 && word MktOff.oiShort == 0 &&
-      word MktOff.rawBasisLong == 0 && word MktOff.rawBasisShort == 0
-    premium := word MktOff.premiumEwma }
+  { mark := word Percolator.Rec.Market.markPriceOff
+    lastSlot := word Percolator.Rec.Market.lastOracleSlotOff
+    maxMove := word Percolator.Rec.Market.maxMoveBpsOff
+    empty := word Percolator.Rec.Market.oiLongOff == 0 && word Percolator.Rec.Market.oiShortOff == 0 &&
+      word Percolator.Rec.Market.rawBasisLongOff == 0 && word Percolator.Rec.Market.rawBasisShortOff == 0
+    premium := word Percolator.Rec.Market.premiumEwmaOff }
 
 /-- The live feed is the account fixed at Init, held by the owner fixed at Init. -/
 def Pinned (x : Query.Inputs (Fin 5)) (kind : UInt8) : Prop :=
@@ -100,8 +100,8 @@ def Cranked (state : UInt8)
     byteArrayRead cfg EwoOff.state.toNat = state ∧
     x.key 4 = (Key.field 0 EwoOff.percProg).get x ∧
     x.key 1 = (Key.field 0 EwoOff.market).get x ∧
-    (x.acct 1).owner = x.key 4 ∧ UInt64.ofNat mkt.size = MktOff.size ∧
-    byteArrayReadU32 mkt MktOff.magic.toNat = MAGIC_MARKET ∧
+    (x.acct 1).owner = x.key 4 ∧ UInt64.ofNat mkt.size = Percolator.Rec.Market.size ∧
+    byteArrayReadU32 mkt (0 : UInt64).toNat = MAGIC_MARKET ∧
     ∃ (q : Percolator.Oracle.Quote) (o : CrankOut) (made : CpiCall),
       quoted x ⟨c.slot, c.unixTimestamp⟩ (cfgOf cfg) q ∧
       (crankPlan ⟨state, cfgOf cfg, mktOf mkt, c.slot, q⟩).eval = .ok o ∧

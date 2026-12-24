@@ -252,7 +252,7 @@ theorem state_ok {x : Inputs (Fin 4)} {slot expiry : UInt64}
     byteArrayRead (x.acct 0).data EwoOff.state.toNat = STATE_LIVE ∧
     x.key 3 = (Key.field 0 EwoOff.percProg).get x ∧
     x.key 1 = (Key.field 0 EwoOff.market).get x ∧
-    byteArrayRead (x.acct 1).data MktOff.status.toNat = STATUS_ACTIVE ∧
+    byteArrayRead (x.acct 1).data Percolator.Rec.Market.statusOff.toNat = STATUS_ACTIVE ∧
     expiry = cfgWord x EwoOff.expirySlot ∧ expiry ≤ slot := by
   unfold settleStateQ at h
   svm_query_ok [LeanSVM.Verify.DslIxSysvar.queryU16] at h
@@ -271,7 +271,7 @@ theorem tail_ok {x : Inputs (Fin 4)} {word0 : UInt64} {q : Percolator.Oracle.Quo
     (h : (settleTailQ (l := 2) word0 q).eval x = .ok v) :
     q.fresh = true ∧ v.word0 = word0 ∧ v.quote = q ∧ v.maxConf = cfgWord x EwoOff.settleMaxConfBps ∧
       v.minP = cfgWord x EwoOff.minSettlePrice ∧ v.maxP = cfgWord x EwoOff.maxSettlePrice ∧
-      v.mark = byteArrayReadU64 (x.acct 1).data MktOff.markPrice.toNat := by
+      v.mark = byteArrayReadU64 (x.acct 1).data Percolator.Rec.Market.markPriceOff.toNat := by
   unfold settleTailQ at h
   svm_query_ok [LeanSVM.Verify.DslIxSysvar.queryU16] at h
   obtain ⟨h1, rfl⟩ := h
