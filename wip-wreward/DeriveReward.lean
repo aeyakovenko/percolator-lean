@@ -1,4 +1,23 @@
 -- Old protected Reward promises, derived from the new texts. Scratch: run with `lake env lean`.
+-- Old protected name: deriving theorem (in this file).
+-- rewardModule_deposit_claim_conserved: old_deposit_conserved, old_claim_conserved
+-- rewardModule_startEpoch_requires_vault_owner: old_startEpoch_requires_vault_owner
+-- startEpochTail_terminal_dust_succeeds: old_startEpoch_small_last_pot (a small last pot is taken, not refused) with
+--   old_startEpoch_recreated_succeeds
+-- startEpochTail_*_dust_succeeds, rewardModule_startEpoch_resolved_submin_clears: old_startEpoch_small_last_pot
+-- rewardModule_startEpoch_recreated_clears: old_startEpoch_recreated_clears
+-- rewardModule_startEpoch_recreated_submin_clears: old_startEpoch_recreated_submin_clears,
+--   old_startEpoch_recreated_succeeds
+-- rewardModule_virtBids_rejects_overcap: old_virtBids_and_maxEpochPot
+-- rewardModule_maxEpochPot_at_maxRate: helper (old_virtBids_and_maxEpochPot bounds the same)
+-- rewardModule_nextReserveRate_virtZero_ok: old_nextReserveRate_virtZero
+-- reward_resolved_submin_zero_virt_clears: old_resolved_submin_zero_virt_clears
+-- rewardModule_init_pins_authorities: old_init_pins_authorities
+-- rewardModule_token2022_rejects_unsafe_extensions: old_token2022_rejected (stronger)
+-- rewardModule_startEpoch_excess_rollover_conserved, rewardModule_startEpoch_never_belowMinBatch_at_maxRate:
+--   old_startEpoch_excess_rollover_and_never_belowMinBatch
+-- claim_reaches_transfer, paying_claim (PromiseRewardClaimFwd): old_claim_reaches_transfer
+-- RewardResolvedDrain: old_resolved_drain
 import Percolator.Reward.Proofs.SettleEpochWorks
 import Percolator.Reward.Proofs.ClaimQuoteWorks
 import Percolator.Reward.Proofs.StartEpochWorks
@@ -14,7 +33,7 @@ open Percolator.Reward.Records
 section
 open Percolator.Reward.Audit.SubmitBid Percolator.Reward.Proofs.SubmitBid
 
-example (d : Call) (ok : d.ok) : d.bidder.signed ∧ 0 < d.config.before.activeQuote.toNat ∧
+theorem old_deposit_conserved (d : Call) (ok : d.ok) : d.bidder.signed ∧ 0 < d.config.before.activeQuote.toNat ∧
     d.epoch.before.settled = 0 ∧ d.config.before.activeEpochAcc = d.epoch.key := by
   have A := onlyIf.1 d ok
   exact ⟨A.signed, A.config.2.1, A.epoch.2.2.1, A.config.2.2⟩
@@ -24,7 +43,8 @@ end
 section
 open Percolator.Reward.Audit.ClaimQuote Percolator.Reward.Proofs.ClaimQuote
 
-example (d : Call) (ok : d.ok) : d.bidder.signed ∧ d.epoch.before.settled = 1 ∧ d.receipt.old.owner = d.pid ∧
+theorem old_claim_conserved (d : Call) (ok : d.ok) : d.bidder.signed ∧ d.epoch.before.settled = 1 ∧
+    d.receipt.old.owner = d.pid ∧
     d.receipt.before.cfg = d.config.key ∧ d.receipt.before.epochAcc = d.epoch.key ∧
     d.receipt.before.bidder = d.bidder.key ∧ d.receipt.before.epochId = d.epoch.before.epochId ∧
     d.vault.key = d.config.before.quoteVault := by
@@ -37,13 +57,15 @@ end
 section
 open Percolator.Reward.Audit.StartEpoch Percolator.Reward.Proofs.StartEpoch
 
-example (d : Call) (ok : d.ok) : 165 ≤ d.quoteVault.old.data.size ∧ d.quoteVault.old.splOwner = d.authority.key := by
+theorem old_startEpoch_requires_vault_owner (d : Call) (ok : d.ok) : 165 ≤ d.quoteVault.old.data.size ∧
+    d.quoteVault.old.splOwner = d.authority.key := by
   have A := onlyIf.1 d ok
   exact ⟨A.vault.2.2.1, A.vault.2.2.2⟩
 
 /-! `startEpochTail_*_dust_succeeds` and `rewardModule_startEpoch_resolved_submin_clears`: a small last pot is taken
     whole, with no reserve bid and nothing rolled over. -/
-example (d : Call) (ok : d.ok) (dust : d.dust) : d.epoch.after.virtBids = 0 ∧ d.epoch.after.pot.toNat = d.total ∧
+theorem old_startEpoch_small_last_pot (d : Call) (ok : d.ok) (dust : d.dust) : d.epoch.after.virtBids = 0 ∧
+    d.epoch.after.pot.toNat = d.total ∧
     d.config.after.activeQuote.toNat = d.total ∧ d.config.after.rollover.toNat = 0 := by
   have A := onlyIf.1 d ok
   have pot : d.pot = d.total := by
@@ -65,7 +87,7 @@ example (d : Call) (ok : d.ok) (dust : d.dust) : d.epoch.after.virtBids = 0 ∧ 
     omega
 
 /-! `rewardModule_startEpoch_recreated_clears`: a market that was replaced is not claimed from. -/
-example (d : Call) (ok : d.ok) (replaced : ¬ d.live) : d.calls = [] := by
+theorem old_startEpoch_recreated_clears (d : Call) (ok : d.ok) (replaced : ¬ d.live) : d.calls = [] := by
   have claim : d.claim = 0 := by
     unfold Call.claim
     exact ite_eq_right replaced
@@ -75,7 +97,7 @@ example (d : Call) (ok : d.ok) (replaced : ¬ d.live) : d.calls = [] := by
 
 /-! `rewardModule_startEpoch_recreated_submin_clears`: the market was replaced and less than a batch is rolled over:
     nothing is claimed, the call succeeds, and the next epoch takes all of it with no reserve bid. -/
-example (d : Call) (ok : d.ok) (replaced : ¬ d.live)
+theorem old_startEpoch_recreated_submin_clears (d : Call) (ok : d.ok) (replaced : ¬ d.live)
     (small : d.config.before.rollover.toNat < d.config.before.minBatch.toNat) :
     d.calls = [] ∧ d.epoch.after.virtBids = 0 ∧ d.epoch.after.pot.toNat = d.config.before.rollover.toNat ∧
     d.config.after.activeQuote.toNat = d.config.before.rollover.toNat ∧ d.config.after.rollover.toNat = 0 := by
@@ -102,11 +124,13 @@ example (d : Call) (ok : d.ok) (replaced : ¬ d.live)
   change (UInt64.ofNat d.pot).toNat = _
   rw [pot, UInt64.toNat_ofNat', Nat.mod_eq_of_lt A.pot.1, total]
 
-example (d : Call) (allowed : d.Allowed) (grants : d.Grants) (core : d.CoreAccepts) : d.ok :=
+theorem old_startEpoch_recreated_succeeds (d : Call) (allowed : d.Allowed) (grants : d.Grants) (core : d.CoreAccepts)
+    : d.ok :=
   works d allowed grants core
 
-/-! `rewardModule_virtBids_rejects_overcap` and `rewardModule_maxEpochPot_at_maxRate`: the reserve bid stays below `2^62`. -/
-example (d : Call) (ok : d.ok) : d.virtBids ≤ MAX_VIRT_BIDS.toNat := by
+/-! `rewardModule_virtBids_rejects_overcap` and `rewardModule_maxEpochPot_at_maxRate`: the reserve bid stays below
+    `2^62`. -/
+theorem old_virtBids_and_maxEpochPot (d : Call) (ok : d.ok) : d.virtBids ≤ MAX_VIRT_BIDS.toNat := by
   have A := onlyIf.1 d ok
   have small := A.pot.1
   have most : MAX_VIRT_BIDS.toNat = 4611686018427387903 := by decide
@@ -135,7 +159,7 @@ end
 section
 open Percolator.Reward.Audit.SettleEpoch Percolator.Reward.Proofs.SettleEpoch
 
-example (d : Call) (ok : d.ok) (low : MIN_RATE_E6.toNat ≤ d.config.before.rate.toNat)
+theorem old_nextReserveRate_virtZero (d : Call) (ok : d.ok) (low : MIN_RATE_E6.toNat ≤ d.config.before.rate.toNat)
     (high : d.config.before.rate.toNat ≤ MAX_RATE_E6.toNat) :
     MIN_RATE_E6.toNat ≤ d.config.after.rate.toNat ∧ d.config.after.rate.toNat ≤ MAX_RATE_E6.toNat := by
   have next := setsTheNextRate d ok
@@ -143,7 +167,8 @@ example (d : Call) (ok : d.ok) (low : MIN_RATE_E6.toNat ≤ d.config.before.rate
   exact ⟨(next.2 low high).1, (next.2 low high).2.1⟩
 
 /-! `reward_resolved_submin_zero_virt_clears`: with no reserve bid, any bid takes the whole pot. -/
-example (d : Call) (ok : d.ok) (bid : d.epoch.before.totalBids ≠ 0) (none : d.epoch.before.virtBids = 0) :
+theorem old_resolved_submin_zero_virt_clears (d : Call) (ok : d.ok) (bid : d.epoch.before.totalBids ≠ 0) (none :
+    d.epoch.before.virtBids = 0) :
     d.paid = d.epoch.before.pot.toNat ∧ d.config.after.rollover = d.config.before.rollover := by
   have positive : 0 < d.epoch.before.totalBids.toNat := Nat.pos_of_ne_zero fun h => bid (UInt64.toNat_inj.mp h)
   have paid : d.paid = d.epoch.before.pot.toNat := by
@@ -159,7 +184,8 @@ end
 section
 open Percolator.Reward.Audit.InitReward Percolator.Reward.Proofs.InitReward
 
-example (d : Call) (ok : d.ok) : d.config.signed ∧ d.config.old.owner = d.pid ∧ rewMagic d.config.before = 0 ∧
+theorem old_init_pins_authorities (d : Call) (ok : d.ok) : d.config.signed ∧ d.config.old.owner = d.pid ∧ rewMagic
+    d.config.before = 0 ∧
     (∃ bump, CanonicalBump d.seeds d.pid d.authority.key bump ∧
       d.config.after.data.toList = record bump (decimals d.quoteMint.old) (decimals d.targetMint.old)
         d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key d.targetMint.key d.targetEscrow.key
@@ -168,19 +194,22 @@ example (d : Call) (ok : d.ok) : d.config.signed ∧ d.config.old.owner = d.pid 
   exact ⟨once.1, once.2.2.1, once.2.2.2.2, configRecords d ok⟩
 
 /-! `rewardModule_token2022_rejects_unsafe_extensions`: stronger. No Token-2022 mint or account is accepted at all. -/
-example (d : Call) (ok : d.ok) : d.token.key = splTokenProgId ∧ d.quoteMint.old.owner = splTokenProgId ∧
+theorem old_token2022_rejected (d : Call) (ok : d.ok) : d.token.key = splTokenProgId ∧ d.quoteMint.old.owner =
+    splTokenProgId ∧
     d.targetMint.old.owner = splTokenProgId := by
   have vaults := vaultsAreEmpty d ok
   have mints := mintsAreUsable d ok
   exact ⟨vaults.1, mints.1.1, mints.2.1.1⟩
 end
 
-/-! `rewardModule_startEpoch_excess_rollover_conserved` and `rewardModule_startEpoch_never_belowMinBatch_at_maxRate`: at the highest rate
+/-! `rewardModule_startEpoch_excess_rollover_conserved` and `rewardModule_startEpoch_never_belowMinBatch_at_maxRate`:
+    at the highest rate
     the pot is capped, the rest rolls over, and a batch that setup allows still fits in the pot. -/
 section
 open Percolator.Reward.Audit.StartEpoch Percolator.Reward.Proofs.StartEpoch
 
-example (d : Call) (ok : d.ok) (rate : d.config.before.rate = 1000000000000) (usual : ¬ d.dust) :
+theorem old_startEpoch_excess_rollover_and_never_belowMinBatch (d : Call) (ok : d.ok) (rate : d.config.before.rate =
+    1000000000000) (usual : ¬ d.dust) :
     d.config.after.activeQuote.toNat = min d.total 4611686018427 ∧
     d.config.after.rollover.toNat + min d.total 4611686018427 = d.total ∧
     (d.config.before.minBatch.toNat ≤ 4611686018427 → d.config.before.minBatch.toNat ≤ d.total →
@@ -203,12 +232,13 @@ end
 
 /-! `PromiseRewardClaimFwd` (`claim_reaches_transfer`, `paying_claim`): a ready claim goes through, transfer included.
     The internal state at the transfer is a helper of the old proof. -/
-example (d : Percolator.Reward.Audit.ClaimQuote.Call) (allowed : d.Allowed) (grants : d.Grants)
+theorem old_claim_reaches_transfer (d : Percolator.Reward.Audit.ClaimQuote.Call) (allowed : d.Allowed) (grants :
+    d.Grants)
     (ready : d.TokensReady) : d.ok :=
   Percolator.Reward.Proofs.ClaimQuote.works d allowed grants ready
 
 /-! `RewardResolvedDrain`: with no reserve bid a positive bid takes all of the pot. -/
-example (d : Percolator.Reward.Audit.SettleEpoch.Call) (bid : d.epoch.before.totalBids ≠ 0)
+theorem old_resolved_drain (d : Percolator.Reward.Audit.SettleEpoch.Call) (bid : d.epoch.before.totalBids ≠ 0)
     (none : d.epoch.before.virtBids = 0) : d.paid = d.epoch.before.pot.toNat := by
   have positive : 0 < d.epoch.before.totalBids.toNat := Nat.pos_of_ne_zero fun h => bid (UInt64.toNat_inj.mp h)
   unfold Percolator.Reward.Audit.SettleEpoch.Call.paid

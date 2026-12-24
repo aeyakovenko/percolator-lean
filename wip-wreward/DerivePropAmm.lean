@@ -1,3 +1,7 @@
+-- Old name: deriving theorem (in this file).
+-- matcher_notional_weighted_discount_bound: old_matcher_notional_weighted_discount_bound
+-- matcher_one_atom_opposite: old_matcher_one_atom_opposite
+-- oracleAdapter_maxOracleStaleness_rejects_extremes: old_maxOracleStaleness
 import Percolator.Matchers.Audit.PropAmm
 import Percolator.OracleAdapter
 
@@ -8,7 +12,8 @@ open Percolator.PropAmm.Audit
 
 /-- `matcher_notional_weighted_discount_bound`: the discount on the half-spread is at most half of it, is half when both
     sides are worth the same, and is no bigger than the other side's share of half of it. -/
-example (d : Quote) (a : Percolator.MatcherRow) (mine other : Nat) (isMine : mine = d.value (· == a.takerBuys))
+theorem old_matcher_notional_weighted_discount_bound (d : Quote) (a : Percolator.MatcherRow) (mine other : Nat)
+    (isMine : mine = d.value (· == a.takerBuys))
     (isOther : other = d.value (fun s => !(s == a.takerBuys))) :
     let h := d.settings.halfSpreadBps.toNat
     let discount := h - d.half a
@@ -52,7 +57,8 @@ example (d : Quote) (a : Percolator.MatcherRow) (mine other : Nat) (isMine : min
       exact Nat.div_mul_le_self ..
 
 /-- `matcher_one_atom_opposite`: one atom on the other side earns no discount. -/
-example (d : Quote) (a : Percolator.MatcherRow) (mine : d.value (· == a.takerBuys) = 1000000)
+theorem old_matcher_one_atom_opposite (d : Quote) (a : Percolator.MatcherRow) (mine : d.value (· == a.takerBuys) =
+    1000000)
     (other : d.value (fun s => !(s == a.takerBuys)) = 1) (small : d.settings.halfSpreadBps.toNat ≤ 10000) :
     d.half a = d.settings.halfSpreadBps.toNat := by
   unfold Quote.half
@@ -61,5 +67,5 @@ example (d : Quote) (a : Percolator.MatcherRow) (mine : d.value (· == a.takerBu
   omega
 
 /-! `oracleAdapter_maxOracleStaleness_rejects_extremes`. -/
-example : ¬ 200_000 ≤ Percolator.OracleAdapter.MAX_ORACLE_STALENESS ∧
+theorem old_maxOracleStaleness : ¬ 200_000 ≤ Percolator.OracleAdapter.MAX_ORACLE_STALENESS ∧
     ¬ 0xFFFFFFFFFFFFFFFF ≤ Percolator.OracleAdapter.MAX_ORACLE_STALENESS := by decide

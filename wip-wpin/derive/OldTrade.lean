@@ -1,12 +1,15 @@
 import Percolator.Core.Audit.TradeOp11
 import Percolator.Core.Audit.TradeOp23
-import Percolator.Core.Proofs.TradeCounts
+import Percolator.Core.Proofs.TradeStays
+import Percolator.Core.Proofs.TradeOp11Example
+import Percolator.Core.Proofs.TradeSignedDone
 
 /-! The old promises about trades, from the sentences of the pages of Ops 11 and 23 alone. Every sentence that is used
-is a hypothesis.
+is a hypothesis. One group of sentences is not on the page yet: `Stays`, proved in `Proofs/TradeStays`.
 
 * `PromiseCoreTradeFwd.core_dispatch_bilateral_reduce_close_exists`: `reduce_at_mark`, `reduce_works`,
-  `payer_closes`; the state afterwards (`Reduced`, `bilatMkt`): `call_reduced`, with `AccountsStay` added.
+  `payer_closes`; the state afterwards (`Reduced`, `bilatMkt`): `call_reduced`, with `Stays` added;
+  both together: `at_mark_reduced`, `works_reduced`.
 * `AbstractTradeAndLiqSpecs`, the trade half: who may ask, the quotes, the margins and the credit.
 
 Not repeated: `both_signed`, `opened_both` and `handed_over` for Op 11 are in `wip-w143/derive/BackwardSafety.lean`. -/
@@ -21,8 +24,8 @@ open Percolator.Core.Audit.PortfolioText (resultOf)
 section Matcher
 open Percolator.Core.Audit.TradeOp23
 
-/-- `tradeWithMatcherEntry_auth_spec`: the taker signed for their own portfolio; the maker's portfolio names this matcher
-account, the matcher program owns it and is not Core; and that program was called once, about these orders.
+/-- `tradeWithMatcherEntry_auth_spec`: the taker signed for their own portfolio; the maker's portfolio names this
+matcher account, the matcher program owns it and is not Core; and that program was called once, about these orders.
 Two parts of the old sentence do not follow: that the matcher is executable, and that at least one market is traded. -/
 theorem matcher_auth (onlyIf : OnlyIf) (once : AskedOnce) (t : Call) (h : t.Happened) :
     t.takerOwner.signed ∧ t.taker.before.owner = t.takerOwner.key ∧ PortfolioOf t.c t.pid t.dex.key t.taker.key ∧
@@ -51,7 +54,9 @@ theorem opened (d : Deal) (more : MoreNeedsAll d) (hidden : NoHiddenLoss d) (f :
     (opens : 0 < f.bothOpen d.before) : ∀ p ∈ [d.a, d.b],
     (initialMargins d.after p : Int) ≤ cash d.after p + credit d.after p ∧ Priced d.after p ∧ Settled d.after p := by
   intro p mine
-  have needs : NeedsInitial d.before p d.fills := ⟨f, mem, .inl (by unfold Fill.adds; omega)⟩
+  have needs : NeedsInitial d.before p d.fills := ⟨f, mem, .inl (by
+    unfold Fill.adds
+    omega)⟩
   exact ⟨(more p mine).2 needs, ((more p mine).1 (.inl needs)).2.1, (hidden p mine).2⟩
 
 /-- `tradeCore_handOffImCheck`: whoever takes contracts over from the other has the initial margin afterwards. -/
@@ -108,9 +113,15 @@ theorem share_stopped (m : Rec.Market) (gain owed : Nat) (stopped : m.status ≠
 theorem closes_all {f : Fill} {c : Chain} (long : (f.qty : Int) ≤ -position c f.buyer f.market)
     (short : (f.qty : Int) ≤ position c f.seller f.market) :
     f.bothClose c = f.qty ∧ f.handedOver c = 0 ∧ f.bothOpen c = 0 ∧ ∀ p, f.adds c p = 0 := by
-  have all : f.bothClose c = f.qty := by unfold Fill.bothClose; omega
-  have over : f.handedOver c = 0 := by unfold Fill.handedOver; omega
-  have opened : f.bothOpen c = 0 := by unfold Fill.bothOpen; omega
+  have all : f.bothClose c = f.qty := by
+    unfold Fill.bothClose
+    omega
+  have over : f.handedOver c = 0 := by
+    unfold Fill.handedOver
+    omega
+  have opened : f.bothOpen c = 0 := by
+    unfold Fill.bothOpen
+    omega
   refine ⟨all, over, opened, fun p => ?_⟩
   unfold Fill.adds
   rw [over, opened]
@@ -294,7 +305,7 @@ theorem reduce_allowed {t : Call} {f : Fill} (r : Reduces t f) (sane : Sane t.c 
   · rw [r.one]
     exact r.others p mine
   · rw [r.one]
-    simp [(no_loss here p (by rw [buyer, seller]; exact mine)).2.2]
+    simp [(no_loss here p (by rwa [buyer, seller])).2.2]
   · rw [r.one]
     refine eight_places (k := f.market) ?_
     rcases List.mem_cons.mp mine with rfl | mine
@@ -431,26 +442,56 @@ theorem payer_closes {t : Call} {f : Fill} (r : Reduces t f) (sane : Sane t.c t.
 end Signed
 /-! ### The state after two owners reduced -/
 
-/-- **Missing on the page.** The two portfolios and the traded markets stay accounts of this DEX and keep their SOL. -/
-def AccountsStay (d : Deal) : Prop :=
-  (∀ p ∈ [d.a, d.b], PortfolioOf d.after d.pid d.dex p ∧
-    (d.after.acctOrEmpty p).lamports = (d.before.acctOrEmpty p).lamports) ∧
-  ∀ f ∈ d.fills, MarketOf d.after d.pid d.dex f.market ∧
+/-- **Missing on the page**, proposed for sentences 11, 5 and 7: the two portfolios and the traded markets stay accounts
+of this DEX and keep their SOL; the locks in the traded markets are full, or no free money is left; and a market that no
+liquidation has cut is not cut by a trade. -/
+structure Stays (d : Deal) : Prop where
+  portfolios : ∀ p ∈ [d.a, d.b], PortfolioOf d.after d.pid d.dex p ∧
+    (d.after.acctOrEmpty p).lamports = (d.before.acctOrEmpty p).lamports
+  markets : ∀ f ∈ d.fills, MarketOf d.after d.pid d.dex f.market ∧
     (d.after.acctOrEmpty f.market).lamports = (d.before.acctOrEmpty f.market).lamports
+  locks : ∀ p ∈ [d.a, d.b], ∀ l ∈ positions d.after p, l.market ∈ d.fills.map (·.market) →
+    l.lockedMm ≤ l.cachedMm ∧ ((portfolioAt d.after p).capital = 0 ∨ l.lockedMm = l.cachedMm)
+  uncut : ∀ f ∈ d.fills, f.Uncut d.before → f.Uncut d.after
 
-/-- The program does it: it follows from what its proof shows of every accepted trade. -/
-theorem accounts_stay {d : Deal} {matcher : List Pubkey} (done : Proofs.TradeDone.Done d matcher) :
-    AccountsStay d := by
-  refine ⟨fun p mine => ?_, fun f mem => ?_⟩
-  · have one : p = d.a ∨ p = d.b := by simpa using mine
-    obtain ⟨_, _, _, _, _, -, -, -, written⟩ := done.calculation
-    rcases one with rfl | rfl
-    · exact ⟨(Proofs.TradeDone.trader done (.inl rfl)).2.1, written.first.account.2.1⟩
-    · exact ⟨(Proofs.TradeDone.trader done (.inr rfl)).2.1, written.second.account.2.1⟩
-  · obtain ⟨same, m, record⟩ := Proofs.TradeDone.market_after done mem
-    have was := (done.markets f mem).1
-    exact ⟨⟨same.1.trans was.1, same.2.2.1.trans was.2.1, same.2.2.2.trans was.2.2.1,
-      by rw [record]; exact was.2.2.2⟩, same.2.1⟩
+/-- The program does all of it: it follows from what its proof shows of every accepted trade (`Proofs/TradeStays`). -/
+theorem stays {d : Deal} {matcher : List Pubkey} (done : Proofs.TradeDone.Done d matcher)
+    (sane : Sane d.before d.pid d.dex) : Stays d :=
+  ⟨(Proofs.TradeDone.accounts_stay done).1, (Proofs.TradeDone.accounts_stay done).2,
+    Proofs.TradeDone.locks_filled done, Proofs.TradeDone.stays_uncut done sane⟩
+
+/-- Who has no contracts and no unpaid gain in an uncut market has a free place there. -/
+theorem place_free {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (real : PortfolioOf c pid dex p)
+    (uncut : (marketAt c k).oiLong = (marketAt c k).rawBasisLong ∧
+      (marketAt c k).oiShort = (marketAt c k).rawBasisShort)
+    (none : position c p k = 0) (paid : unpaid c p k = 0) : legsIn c p k = [] := by
+  rcases Proofs.TradeDone.one_record (k := k) sane real with empty | ⟨l, one, mem, at_⟩
+  · exact empty
+  · exfalso
+    obtain ⟨-, -, some, side, flat, -⟩ := (sane.2.1 p real).2.2.2 l mem
+    unfold unpaid at paid
+    unfold position at none
+    rw [one] at paid none
+    simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil] at paid none
+    have all : contracts l (marketAt c k) = l.rawBasis.toNat := by
+      unfold contracts sideUnits sideContracts
+      rw [uncut.1, uncut.2]
+      exact ite_eq_left (UInt64.le_iff_toNat_le.mpr (Nat.le_refl _))
+    have zero : l.rawBasis = 0 → False := fun h => by
+      rcases some with s | gain
+      · exact s (flat.mpr h)
+      · have := UInt64.lt_iff_toNat_lt.mp gain
+        rw [UInt64.toNat_zero] at this
+        omega
+    have more : l.rawBasis.toNat ≠ 0 := fun h => zero (UInt64.toNat_inj.mp h)
+    rw [all] at none
+    have ne : SIDE_SHORT ≠ SIDE_LONG := by decide
+    rcases side with h | h | h
+    · exact zero (flat.mp h)
+    · rw [ite_eq_left h] at none
+      omega
+    · rw [h, ite_eq_right ne, ite_eq_left rfl] at none
+      omega
 
 /-! ### Money of one account -/
 
@@ -524,11 +565,14 @@ structure BothReduce (d : Deal) (f : Fill) : Prop where
   sane : Sane d.before d.pid d.dex
 
 /-- `Reduced`. Each position is smaller by exactly the quantity; the price difference goes from one's cash to the
-other's and nothing else is paid; the market keeps every other number: pool, insurance, what is lent, fees, buffer, the
-premium average, what it owes, its price and its rules. -/
+other's and nothing else is paid; the market keeps every other number: pool, insurance, what is lent, fees, buffer,
+the premium average, what it owes, its price and its rules. Its units and its count of positions change by what the
+two traders' change. The
+lock in the market is full, or no free money is left, so the margin that became free is free money; and a position that
+is closed in full leaves its place free. -/
 theorem reduced {d : Deal} {f : Fill} (r : BothReduce d f) (moves : PositionsMove d) (cost : ExactCost d)
     (gains : BothGainsOrNone d) (interest : OpenInterest d) (premium : PremiumMoves d) (money : MoneyIsThere d)
-    (nothing : NothingElseChanges d []) (stay : AccountsStay d) :
+    (nothing : NothingElseChanges d []) (stay : Stays d) :
     let m := marketAt d.before f.market
     let m' := marketAt d.after f.market
     position d.after d.a f.market = position d.before d.a f.market + f.qty ∧
@@ -537,8 +581,17 @@ theorem reduced {d : Deal} {f : Fill} (r : BothReduce d f) (moves : PositionsMov
     cash d.after d.b = cash d.before d.b + f.priceDiff d.before ∧
     unpaid d.after d.a f.market = 0 ∧ unpaid d.after d.b f.market = 0 ∧
     m'.oiLong.toNat + f.qty = m.oiLong.toNat ∧ m'.oiShort.toNat + f.qty = m.oiShort.toNat ∧
+    m'.rawBasisLong.toNat + onSide d.before SIDE_LONG f.market d.a + onSide d.before SIDE_LONG f.market d.b =
+      m.rawBasisLong.toNat + onSide d.after SIDE_LONG f.market d.a + onSide d.after SIDE_LONG f.market d.b ∧
+    m'.rawBasisShort.toNat + onSide d.before SIDE_SHORT f.market d.a + onSide d.before SIDE_SHORT f.market d.b =
+      m.rawBasisShort.toNat + onSide d.after SIDE_SHORT f.market d.a + onSide d.after SIDE_SHORT f.market d.b ∧
+    m'.activeLegs.toNat + openIn d.before d.a f.market + openIn d.before d.b f.market =
+      m.activeLegs.toNat + openIn d.after d.a f.market + openIn d.after d.b f.market ∧
     m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
                   rawBasisShort := m'.rawBasisShort, activeLegs := m'.activeLegs } ∧
+    (∀ p ∈ [d.a, d.b], ∀ l ∈ legsIn d.after p f.market,
+      l.lockedMm ≤ l.cachedMm ∧ ((portfolioAt d.after p).capital = 0 ∨ l.lockedMm = l.cachedMm)) ∧
+    (∀ p ∈ [d.a, d.b], position d.after p f.market = 0 → legsIn d.after p f.market = []) ∧
     ∀ k, k ∉ [d.a, d.b, f.market] → d.after.acctOrEmpty k = d.before.acctOrEmpty k := by
   have mem : f ∈ d.fills := r.one ▸ List.mem_cons_self
   obtain ⟨buyer, seller, two⟩ := r.who
@@ -563,11 +616,11 @@ theorem reduced {d : Deal} {f : Fill} (r : BothReduce d f) (moves : PositionsMov
   rw [buyer, seller, unpaidA, unpaidB, afterA, afterB] at owes
   -- the other markets
   obtain ⟨untouched, sane', only, market⟩ := nothing
-  obtain ⟨-, -, -, sameRecord, insured, -⟩ := market f mem
+  obtain ⟨open_, unitsL, unitsS, sameRecord, insured, -⟩ := market f mem
   have elsewhere (p : Pubkey) (mine : p ∈ [d.a, d.b]) (was : PortfolioOf d.before d.pid d.dex p) :
       (((positions d.before p).filter (·.market ≠ f.market)).map (·.posPnl.toNat)).sum =
         (((positions d.after p).filter (·.market ≠ f.market)).map (·.posPnl.toNat)).sum :=
-    others_same (r.sane.2.1 p was).2.2.1 (sane'.2.1 p (stay.1 p mine).1).2.2.1
+    others_same (r.sane.2.1 p was).2.2.1 (sane'.2.1 p (stay.portfolios p mine).1).2.2.1
       (fun l out => (only p mine).2 l (by simpa [r.one] using out)) _
   have elseA := elsewhere d.a List.mem_cons_self portA
   have elseB := elsewhere d.b (List.mem_cons_of_mem _ List.mem_cons_self) portB
@@ -605,11 +658,11 @@ theorem reduced {d : Deal} {f : Fill} (r : BothReduce d f) (moves : PositionsMov
   rw [still, r.one] at booked
   unfold owedByAll at booked
   simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil] at booked
-  have isMarket' := (stay.2 f mem).1
+  have isMarket' := (stay.markets f mem).1
   have oweA := portfolio_owes portA
   have oweB := portfolio_owes portB
-  have oweA' := portfolio_owes (stay.1 d.a List.mem_cons_self).1
-  have oweB' := portfolio_owes (stay.1 d.b (List.mem_cons_of_mem _ List.mem_cons_self)).1
+  have oweA' := portfolio_owes (stay.portfolios d.a List.mem_cons_self).1
+  have oweB' := portfolio_owes (stay.portfolios d.b (List.mem_cons_of_mem _ List.mem_cons_self)).1
   rw [market_owes isMarket, market_owes isMarket'] at booked
   have buffer : (f.m d.after).buffer = (f.m d.before).buffer := by rw [sameRecord]
   have premiumSame : (f.m d.after).premiumEwma = (f.m d.before).premiumEwma := by
@@ -641,9 +694,19 @@ theorem reduced {d : Deal} {f : Fill} (r : BothReduce d f) (moves : PositionsMov
   obtain ⟨interestL, interestS⟩ := interest f mem
   unfold Fill.m at interestL interestS
   rw [all, opened, Nat.add_zero] at interestL interestS
-  refine ⟨by omega, by omega, cashA, cashB, afterA, afterB, interestL, interestS, ?_, fun k out => ?_⟩
+  refine ⟨by omega, by omega, cashA, cashB, afterA, afterB, interestL, interestS, unitsL, unitsS, open_, ?_,
+    fun p mine l here => ?_, fun p mine none => ?_, fun k out => ?_⟩
   · rw [premiumSame, pool, insurance, lent, rewardSame, owed] at sameRecord
     exact sameRecord
+  · obtain ⟨held, at_⟩ := List.mem_filter.mp here
+    exact stay.locks p mine l held (by
+      rw [r.one, of_decide_eq_true at_]
+      exact List.mem_cons_self)
+  · refine place_free sane' (stay.portfolios p mine).1 (stay.uncut f mem r.uncut) none ?_
+    rcases List.mem_cons.mp mine with rfl | mine
+    · exact afterA
+    · obtain rfl := List.mem_singleton.mp mine
+      exact afterB
   · refine untouched k ?_
     rw [r.one]
     simpa using out
@@ -651,21 +714,34 @@ theorem reduced {d : Deal} {f : Fill} (r : BothReduce d f) (moves : PositionsMov
 section Signed
 open Percolator.Core.Audit.TradeOp11
 
-/-- The whole old promise about the state, for a call: `Reduced` follows from what the page says every successful call
-did, and `AccountsStay`. -/
+/-- The whole old promise about the state, for a call that reduces in market `f.market`. -/
+def ReducedState (t : Call) (f : Fill) : Prop :=
+  let m := marketAt t.c f.market
+  let m' := marketAt t.after f.market
+  position t.after t.buyer.key f.market = position t.c t.buyer.key f.market + f.qty ∧
+  position t.after t.seller.key f.market = position t.c t.seller.key f.market - f.qty ∧
+  cash t.after t.buyer.key = cash t.c t.buyer.key - f.priceDiff t.c ∧
+  cash t.after t.seller.key = cash t.c t.seller.key + f.priceDiff t.c ∧
+  unpaid t.after t.buyer.key f.market = 0 ∧ unpaid t.after t.seller.key f.market = 0 ∧
+  m'.oiLong.toNat + f.qty = m.oiLong.toNat ∧ m'.oiShort.toNat + f.qty = m.oiShort.toNat ∧
+  m'.rawBasisLong.toNat + onSide t.c SIDE_LONG f.market t.buyer.key + onSide t.c SIDE_LONG f.market t.seller.key =
+    m.rawBasisLong.toNat + onSide t.after SIDE_LONG f.market t.buyer.key +
+      onSide t.after SIDE_LONG f.market t.seller.key ∧
+  m'.rawBasisShort.toNat + onSide t.c SIDE_SHORT f.market t.buyer.key + onSide t.c SIDE_SHORT f.market t.seller.key =
+    m.rawBasisShort.toNat + onSide t.after SIDE_SHORT f.market t.buyer.key +
+      onSide t.after SIDE_SHORT f.market t.seller.key ∧
+  m'.activeLegs.toNat + openIn t.c t.buyer.key f.market + openIn t.c t.seller.key f.market =
+    m.activeLegs.toNat + openIn t.after t.buyer.key f.market + openIn t.after t.seller.key f.market ∧
+  m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
+                rawBasisShort := m'.rawBasisShort, activeLegs := m'.activeLegs } ∧
+  (∀ p ∈ [t.buyer.key, t.seller.key], ∀ l ∈ legsIn t.after p f.market,
+    l.lockedMm ≤ l.cachedMm ∧ ((portfolioAt t.after p).capital = 0 ∨ l.lockedMm = l.cachedMm)) ∧
+  (∀ p ∈ [t.buyer.key, t.seller.key], position t.after p f.market = 0 → legsIn t.after p f.market = []) ∧
+  ∀ k, k ∉ [t.buyer.key, t.seller.key, f.market] → t.after.acctOrEmpty k = t.c.acctOrEmpty k
+
+/-- `Reduced` follows from what the page says every successful call did, and `Stays`. -/
 theorem call_reduced (does : WhatItDoes) {t : Call} {f : Fill} (h : t.Happened) (r : Reduces t f)
-    (uncut : f.Uncut t.c) (stay : AccountsStay t.deal) :
-    let m := marketAt t.c f.market
-    let m' := marketAt t.after f.market
-    position t.after t.buyer.key f.market = position t.c t.buyer.key f.market + f.qty ∧
-    position t.after t.seller.key f.market = position t.c t.seller.key f.market - f.qty ∧
-    cash t.after t.buyer.key = cash t.c t.buyer.key - f.priceDiff t.c ∧
-    cash t.after t.seller.key = cash t.c t.seller.key + f.priceDiff t.c ∧
-    unpaid t.after t.buyer.key f.market = 0 ∧ unpaid t.after t.seller.key f.market = 0 ∧
-    m'.oiLong.toNat + f.qty = m.oiLong.toNat ∧ m'.oiShort.toNat + f.qty = m.oiShort.toNat ∧
-    m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
-                  rawBasisShort := m'.rawBasisShort, activeLegs := m'.activeLegs } ∧
-    ∀ k, k ∉ [t.buyer.key, t.seller.key, f.market] → t.after.acctOrEmpty k = t.c.acctOrEmpty k := by
+    (uncut : f.Uncut t.c) (stay : Stays t.deal) : ReducedState t f := by
   obtain ⟨buyer, seller⟩ := sides r.one
   obtain ⟨⟨-, moves, cost, -, -, gains, interest, premium, money, -, nothing, -⟩, -⟩ := does t h
   obtain ⟨all, -, opened, adds⟩ := closes_all (buyer.symm ▸ r.long) (seller.symm ▸ r.short)
@@ -688,6 +764,145 @@ theorem call_reduced (does : WhatItDoes) {t : Call} {f : Fill} (h : t.Happened) 
 
 end Signed
 
+section Joined
+open Percolator.Core.Audit.TradeOp11
+
+/-- After a reduce that succeeds, the state is the promised one. `Stays` comes from the program's proof. -/
+theorem then_reduced (does : WhatItDoes) {t : Call} {f : Fill} (r : Reduces t f) (sane : Sane t.c t.pid t.dex.key)
+    (notToken : NotATokenProgram t.pid) (uncut : f.Uncut t.c) (ok : t.ok) : ReducedState t f :=
+  call_reduced does ⟨ok, sane, notToken⟩ r uncut (stays (Proofs.TradeSignedDone.done t ok sane).1 sane)
+
+/-- **The old promise in one sentence, at the mark**: the reduce succeeds, and this is the state after it. -/
+theorem at_mark_reduced (works : ReducingAtTheMarkWorks) (does : WhatItDoes) {t : Call} {f : Fill} (r : Reduces t f)
+    (vault : Pubkey) (sane : Sane t.c t.pid t.dex.key) (backed : VaultCovers t.c t.pid t.dex.key vault)
+    (notToken : NotATokenProgram t.pid) (usual : ConstructiveChainAuto.LocalTxSetup t.c t.metas t.sg t.ix t.pid)
+    (uncut : f.Uncut t.c) (mark : f.price = 0) : t.ok ∧ ReducedState t f :=
+  have ok := reduce_at_mark works r vault sane backed usual mark
+  ⟨ok, then_reduced does r sane notToken uncut ok⟩
+
+/-- **The old promise in one sentence, at any price**: who pays can afford it, by `payer_closes` if they close in
+full. -/
+theorem works_reduced (works : TradingWorks) (does : WhatItDoes) {t : Call} {f : Fill} (r : Reduces t f)
+    (vault : Pubkey) (sane : Sane t.c t.pid t.dex.key) (backed : VaultCovers t.c t.pid t.dex.key vault)
+    (notToken : NotATokenProgram t.pid) (usual : ConstructiveChainAuto.LocalTxSetup t.c t.metas t.sg t.ix t.pid)
+    (uncut : f.Uncut t.c)
+    (fits : cash t.c t.buyer.key + cash t.c t.seller.key + ((f.m t.c).realizedPool.toNat + (f.m t.c).insurance.toNat +
+      (f.m t.c).rewardAccrued.toNat + (f.priceDiff t.c).natAbs : Int) < 2 ^ 64)
+    (count : (f.m t.c).activeLegs.toNat ≤ 2 ^ 62)
+    (pays : ∀ p ∈ [t.buyer.key, t.seller.key], 0 < f.cost t.c p →
+      Priced t.c p ∧ Affords t.c t.buyer.key t.seller.key p [f]) : t.ok ∧ ReducedState t f :=
+  have ok := reduce_works works r vault sane backed usual uncut fits count pays
+  ⟨ok, then_reduced does r sane notToken uncut ok⟩
+
+end Joined
+
+/-! ### The premises hold of real calls (`partial_witness`) -/
+
+section Witness
+open Percolator.Core.Audit.TradeOp11 Percolator.Core.Audit.TradeOp11.Example
+
+/-- On the chain of the Op 11 example the buyer, who is short 1 in market A, buys 1 from the seller, who is long 1. -/
+def onlyA (price : UInt64) : ByteArray := ⟨⟨[IxOp.trade] ++ order 0 1000000 price ++ order 0 0 0 ++ order 0 0 0⟩⟩
+
+/-- At the mark. -/
+def atMark : Call where
+  c := chain
+  pid := key 1
+  sg := signers
+  ix := onlyA 0
+  metas := metas
+  cpi := defaultCpiHandler
+  linked := []
+  returns := fun _ _ => none
+  enough := by decide
+  fits := ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+  opcode := by decide +kernel
+  policy := defaultCpiHandler_satisfies_cpiPolicyNested _
+  unlinked := unlinked_nil
+
+/-- At 99, one dollar below the mark: the seller pays, and has no other position. -/
+def offMark : Call where
+  c := chain
+  pid := key 1
+  sg := signers
+  ix := onlyA 99000000
+  metas := metas
+  cpi := defaultCpiHandler
+  linked := []
+  returns := fun _ _ => none
+  enough := by decide
+  fits := ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+  opcode := by decide +kernel
+  policy := defaultCpiHandler_satisfies_cpiPolicyNested _
+  unlinked := unlinked_nil
+
+def closed (price : Nat) : Fill := ⟨key 11, key 20, key 21, 1000000, price, false, false⟩
+
+theorem here : ∀ p ∈ [key 20, key 21], SettledHere chain p (key 11) := by
+  unfold SettledHere
+  decide +kernel
+
+theorem elsewhere : ∀ p ∈ [key 20, key 21], Fresh chain p [key 11] := by
+  unfold Fresh
+  decide +kernel
+
+deriving instance DecidableEq for Fill
+
+theorem keys_are (t : Call) : t.keys = (t.metas.drop 5).map (·.key) := List.map_map
+
+/-- A call with the accounts of another call, and data that is long enough, meets `Accounts` as that one does. -/
+theorem same_accounts {u : Call} (is : u.Accounts) (t : Call) (chain_ : t.c = u.c) (program : t.pid = u.pid)
+    (signs : t.sg = u.sg) (passed : t.metas = u.metas) (size : 1 + 18 * t.markets.length ≤ t.ix.size) :
+    t.Accounts := by
+  obtain ⟨a, b, c, d, e, f, -, real, first, second, s1, o1, s2, o2, listed⟩ := is
+  rw [keys_are] at c listed
+  change (portfolioAt u.c u.buyer.key).owner = _ at o1
+  change (portfolioAt u.c u.seller.key).owner = _ at o2
+  have writes : ∀ m ∈ u.metas.drop 5, metaIsWritable u.metas m.key = true := fun m mem =>
+    f _ (List.mem_map_of_mem mem)
+  cases t
+  cases u
+  dsimp only at chain_ program signs passed
+  subst chain_ program signs passed
+  refine ⟨a, b, (keys_are _).symm ▸ c, d, e, fun m mem => ?_, size, real, first, second, s1, ?_, s2, ?_,
+    (keys_are _).symm ▸ listed⟩
+  rotate_left
+  · change (portfolioAt _ _).owner = _
+    exact o1
+  · change (portfolioAt _ _).owner = _
+    exact o2
+  obtain ⟨x, held, rfl⟩ := List.mem_map.mp mem
+  exact writes x held
+
+theorem at_mark : Reduces atMark (closed 0) :=
+  ⟨same_accounts (Proofs.TradeSignedDone.onlyIf trade happened).1 atMark rfl rfl rfl rfl (by decide +kernel),
+    by decide +kernel, by decide, by decide, .inl (by decide +kernel), by decide +kernel, by decide +kernel, here,
+    elsewhere⟩
+
+theorem off_mark : Reduces offMark (closed 99000000) :=
+  ⟨same_accounts (Proofs.TradeSignedDone.onlyIf trade happened).1 offMark rfl rfl rfl rfl (by decide +kernel),
+    by decide +kernel, by decide, by decide, .inl (by decide +kernel), by decide +kernel, by decide +kernel, here,
+    elsewhere⟩
+
+/-- Every premise of `at_mark_reduced` holds of `atMark`. -/
+theorem mark_witness (works : ReducingAtTheMarkWorks) (does : WhatItDoes) :
+    atMark.ok ∧ ReducedState atMark (closed 0) :=
+  at_mark_reduced works does at_mark (key 14) sane covered happened.2.2
+    ⟨by decide +kernel, by decide, by decide +kernel, by decide +kernel⟩ (by
+      unfold Fill.Uncut
+      decide +kernel) rfl
+
+/-- Every premise of `payer_closes` holds of the seller in `offMark`, who pays a dollar. -/
+theorem payer_witness : 0 < (closed 99000000).cost chain (key 21) ∧ Priced chain (key 21) ∧
+    Affords chain (key 20) (key 21) (key 21) [closed 99000000] :=
+  ⟨by decide +kernel, payer_closes off_mark sane (key 21) (List.mem_cons_of_mem _ List.mem_cons_self)
+    (Proofs.TradeSignedDone.onlyIf trade happened).1.2.2.2.2.2.2.2.2.2.1 (by decide +kernel) (by decide +kernel)
+    (fun _ => by
+      unfold Young
+      decide +kernel) (by decide +kernel)⟩
+
+end Witness
+
 end OldFromNewTrade
 
 #print axioms OldFromNewTrade.matcher_auth
@@ -701,5 +916,9 @@ end OldFromNewTrade
 #print axioms OldFromNewTrade.reduce_at_mark
 #print axioms OldFromNewTrade.reduce_works
 #print axioms OldFromNewTrade.payer_closes
-#print axioms OldFromNewTrade.accounts_stay
+#print axioms OldFromNewTrade.stays
 #print axioms OldFromNewTrade.call_reduced
+#print axioms OldFromNewTrade.at_mark_reduced
+#print axioms OldFromNewTrade.works_reduced
+#print axioms OldFromNewTrade.mark_witness
+#print axioms OldFromNewTrade.payer_witness

@@ -1,5 +1,30 @@
 -- The statements of the old `Reward/Audit/{Reward,RewardInitBid,RewardLiveness}` and `CrossAudit`, from the new
 -- texts. One block per old name. Scratch: run with `lake env lean`.
+-- Old name: deriving theorem (in this file, `old_<name>`, from the new promise theorems named).
+-- MarketPaysThisReward: InitReward.marketPaysThisReward (the same sentence; records renamed)
+-- InitRewardBindsConfigAndPda: old_InitRewardBindsConfigAndPda
+-- InitRewardRejectsBadAuthPdaOrReinit: old_InitRewardRejectsBadAuthPdaOrReinit
+-- RewardInitBidPromises: the bundle of the two above and the two SubmitBid ones
+-- SubmitBidTransfersEscrowAndCreditsReceipt: old_SubmitBidTransfersEscrowAndCreditsReceipt
+-- SubmitBidRejectsBadAuthClosedOrAliased: old_SubmitBidRejectsBadAuthClosedOrAliased
+-- StartEpochConservesPotAndClearsTerminal: old_StartEpochConservesPotAndClearsTerminal (reserve bid of a small last
+--   pot: DeriveReward)
+-- StartEpochRejectsActiveEpoch: old_StartEpochRejectsActiveEpoch
+-- SettleEpochClearingAndConservation: old_SettleEpochClearingAndConservation, old_settle_arithmetic_parts,
+--   old_settle_arithmetic_reserve
+-- SettleEpochRejectsEarlyOrSettled: old_SettleEpochRejectsEarlyOrSettled
+-- ClaimQuotePayoutAndReceiptClose: old_ClaimQuotePayoutAndReceiptClose; replaced by decision: the claimed-so-far
+--   counts and the dust carried over are gone (percolator-lean#409)
+-- ClaimQuoteRejectsUnauthorizedOrUnsettled: old_ClaimQuoteRejectsUnauthorizedOrUnsettled
+-- SettleEpochForwardLiveness: old_SettleEpochForwardLiveness
+-- ClaimQuoteForwardLiveness: old_ClaimQuoteForwardLiveness
+-- RewardLedgerReachable: old_RewardLedgerReachable
+-- ReachableClaimQuoteForwardLiveness: old_ReachableClaimQuoteForwardLiveness
+-- RewardLivenessPromises: the bundle of the four liveness and ledger names above
+-- FeeFundedStartEpochViaCore: old_FeeFundedStartEpochViaCore (Reward's part; the other is about Core alone)
+-- RewardPromises: the bundle of all the names above
+-- RewardCrossPromises: FeeFundedStartEpochViaCore (above) and two examples
+-- "A refused call changes nothing" is `Attempt.refused`.
 import Percolator.Reward.Proofs.HistoryVault
 import Percolator.Reward.Proofs.ClaimArrives
 import Percolator.Reward.Proofs.SubmitBidWorks
@@ -14,7 +39,7 @@ open Percolator.Reward.Records
 section
 open Percolator.Reward.Audit.InitReward Percolator.Reward.Proofs.InitReward
 
-example (d : Call) (ok : d.ok) :
+theorem old_InitRewardBindsConfigAndPda (d : Call) (ok : d.ok) :
     25 ≤ d.ix.size ∧ d.config.signed ∧ rewMagic d.config.before = 0 ∧ d.config.old.owner = d.pid ∧
     d.dex.old.owner = d.core.key ∧ d.market.old.owner = d.core.key ∧
     d.market.before.dex = d.dex.key ∧ d.dex.before.quoteMint = d.quoteMint.key ∧
@@ -35,7 +60,7 @@ example (d : Call) (ok : d.ok) :
 
 /-! `InitRewardRejectsBadAuthPdaOrReinit`: without the signature, on a used config, with another authority than the
     program's address, short data or numbers out of range, it is refused; a refused call changes nothing. -/
-example (d : Call)
+theorem old_InitRewardRejectsBadAuthPdaOrReinit (d : Call)
     (bad : ¬ d.config.signed ∨ rewMagic d.config.before ≠ 0 ∨ ¬ AtCanonical d.seeds d.pid d.authority.key ∨
       d.ix.size < 25 ∨ ¬ LimitsOk d.epochSlots d.minBatch d.rate) : ¬ d.ok ∧ d.committed = d.c := by
   have refused : ¬ d.ok := fun ok => by
@@ -57,7 +82,7 @@ end
 section
 open Percolator.Reward.Audit.StartEpoch Percolator.Reward.Proofs.StartEpoch
 
-example (d : Call) (ok : d.ok) :
+theorem old_StartEpochConservesPotAndClearsTerminal (d : Call) (ok : d.ok) :
     d.config.before.activeQuote = 0 ∧ d.core.key = d.config.before.percProg ∧ d.dex.key = d.config.before.dex ∧
     d.market.key = d.config.before.market ∧ d.quoteMint.key = d.config.before.quoteMint ∧
     d.quoteVault.key = d.config.before.quoteVault ∧ d.quoteVault.old.splOwner = d.authority.key ∧
@@ -71,7 +96,7 @@ example (d : Call) (ok : d.ok) :
     A.vault.2.2.2, A.pot.2.2.1, A.pot.2.1, shared.1, shared.2, by rw [opened]⟩
 
 /-! `StartEpochRejectsActiveEpoch`. -/
-example (d : Call) (active : d.config.before.activeQuote ≠ 0) : ¬ d.ok :=
+theorem old_StartEpochRejectsActiveEpoch (d : Call) (active : d.config.before.activeQuote ≠ 0) : ¬ d.ok :=
   fun ok => active (onlyIf.1 d ok).config.2
 end
 
@@ -79,7 +104,7 @@ end
 section
 open Percolator.Reward.Audit.SubmitBid Percolator.Reward.Proofs.SubmitBid
 
-example (d : Call) (ok : d.ok) :
+theorem old_SubmitBidTransfersEscrowAndCreditsReceipt (d : Call) (ok : d.ok) :
     9 ≤ d.ix.size ∧ 0 < d.amount ∧ d.bidder.signed ∧ d.epoch.before.settled = 0 ∧
     d.c.slot.toNat < d.epoch.before.endSlot.toNat ∧ d.OwnReceipt ∧
     d.escrow.key = d.config.before.targetEscrow ∧ d.mint.key = d.config.before.targetMint ∧
@@ -92,7 +117,7 @@ example (d : Call) (ok : d.ok) :
     A.accounts.2.2.2, tokensArrive d ok, (countsTheBid d ok).2.2.2.1, nothingElseChanges d ok⟩
 
 /-! `SubmitBidRejectsBadAuthClosedOrAliased`: the source is never the escrow, since no account is passed twice. -/
-example (d : Call)
+theorem old_SubmitBidRejectsBadAuthClosedOrAliased (d : Call)
     (bad : d.ix.size < 9 ∨ d.amount = 0 ∨ ¬ d.bidder.signed ∨ d.epoch.before.settled ≠ 0 ∨
       d.epoch.before.endSlot.toNat ≤ d.c.slot.toNat ∨ ¬ d.OwnReceipt ∨ ¬ d.Distinct) : ¬ d.ok := fun ok => by
   have A := onlyIf.1 d ok
@@ -110,7 +135,7 @@ end
 section
 open Percolator.Reward.Audit.SettleEpoch Percolator.Reward.Proofs.SettleEpoch
 
-example (d : Call) (ok : d.ok) :
+theorem old_SettleEpochClearingAndConservation (d : Call) (ok : d.ok) :
     d.epoch.after.settled = 1 ∧ d.config.after.activeQuote = 0 ∧
     d.epoch.after.quotePaid.toNat = d.paid ∧ d.paid ≤ d.epoch.before.pot.toNat ∧
     d.config.after.pendingClaims.toNat = d.config.before.pendingClaims.toNat + d.paid ∧
@@ -141,7 +166,7 @@ example (d : Call) (ok : d.ok) :
   · rw [rate.1]
     exact ⟨(rate.2 low high).1, (rate.2 low high).2.1⟩
 
-example (d : Call)
+theorem old_SettleEpochRejectsEarlyOrSettled (d : Call)
     (bad : d.config.before.activeQuote = 0 ∨ d.epoch.before.settled ≠ 0 ∨
       d.c.slot.toNat < d.epoch.before.endSlot.toNat) : ¬ d.ok := fun ok => by
   have A := onlyIf d ok
@@ -152,7 +177,7 @@ example (d : Call)
 
 /-! The same, its two sentences of arithmetic: the bidders' parts add up to no more than what is owed them, which is no
     more than the pot; and the reserve bid keeps its part of the pot. -/
-example (pot virtual : Nat) (bids : List Nat) :
+theorem old_settle_arithmetic_parts (pot virtual : Nat) (bids : List Nat) :
     (bids.map fun b => pot * b / (bids.sum + virtual)).sum ≤ pot * bids.sum / (bids.sum + virtual) ∧
     pot * bids.sum / (bids.sum + virtual) ≤ pot := by
   have parts (total : Nat) : ∀ l : List Nat, (l.map fun b => pot * b / total).sum ≤ pot * l.sum / total := by
@@ -171,7 +196,7 @@ example (pot virtual : Nat) (bids : List Nat) :
   rw [Nat.mul_comm (_ + _)]
   exact Nat.mul_le_mul_left _ (Nat.le_add_right ..)
 
-example (pot bids virtual : Nat) :
+theorem old_settle_arithmetic_reserve (pot bids virtual : Nat) :
     virtual * pot ≤ (virtual + bids) * (pot - pot * bids / (bids + virtual)) := by
   have most : pot * bids / (bids + virtual) ≤ pot := by
     refine Nat.div_le_of_le_mul ?_
@@ -189,7 +214,7 @@ end
 section
 open Percolator.Reward.Audit.ClaimQuote Percolator.Reward.Proofs.ClaimQuote
 
-example (d : Call) (ok : d.ok) :
+theorem old_ClaimQuotePayoutAndReceiptClose (d : Call) (ok : d.ok) :
     d.receipt.Closed ∧
     d.bidder.new.lamports.toNat = d.bidder.old.lamports.toNat + d.receipt.old.lamports.toNat ∧
     d.config.after = { d.config.before with pendingClaims := d.config.before.pendingClaims - UInt64.ofNat d.pay } ∧
@@ -200,9 +225,10 @@ example (d : Call) (ok : d.ok) :
   ⟨(closesTheReceipt d ok).1, (closesTheReceipt d ok).2.1, (owesLess d ok).1, tokensArrive d ok,
     nothingElseChanges d ok⟩
 
-example (d : Call)
+theorem old_ClaimQuoteRejectsUnauthorizedOrUnsettled (d : Call)
     (bad : ¬ d.bidder.signed ∨ d.epoch.before.settled ≠ 1 ∨
-      byteArrayReadU32 d.receipt.old.data 0 ≠ Percolator.Reward.Rec.Bid.marker ∨ d.receipt.before.bidder ≠ d.bidder.key ∨
+      byteArrayReadU32 d.receipt.old.data 0 ≠ Percolator.Reward.Rec.Bid.marker ∨
+      d.receipt.before.bidder ≠ d.bidder.key ∨
       ¬ d.Distinct) : ¬ d.ok := fun ok => by
   have A := onlyIf.1 d ok
   rcases bad with h | h | h | h | h
@@ -214,24 +240,27 @@ example (d : Call)
 end
 
 /-! `SettleEpochForwardLiveness` and `ClaimQuoteForwardLiveness`: in burn mode, which is the only one. -/
-example (d : Percolator.Reward.Audit.SettleEpoch.Call) (allowed : d.Allowed) (grants : d.Grants)
-    (ready : d.TokensReady) : d.ok := Percolator.Reward.Proofs.SettleEpoch.works d allowed grants ready
+theorem old_SettleEpochForwardLiveness (d : Percolator.Reward.Audit.SettleEpoch.Call) (allowed : d.Allowed)
+    (grants : d.Grants) (ready : d.TokensReady) : d.ok :=
+  Percolator.Reward.Proofs.SettleEpoch.works d allowed grants ready
 
-example (d : Percolator.Reward.Audit.ClaimQuote.Call) (allowed : d.Allowed) (grants : d.Grants)
-    (ready : d.TokensReady) : d.ok := Percolator.Reward.Proofs.ClaimQuote.works d allowed grants ready
+theorem old_ClaimQuoteForwardLiveness (d : Percolator.Reward.Audit.ClaimQuote.Call) (allowed : d.Allowed)
+    (grants : d.Grants) (ready : d.TokensReady) : d.ok :=
+  Percolator.Reward.Proofs.ClaimQuote.works d allowed grants ready
 
 /-! `RewardLedgerReachable`: the invariant over histories. -/
 section
 open Percolator.Reward.Audit.History
 
-example : VaultCoversDebts ∧ BidsCounted ∧ SharesCovered ∧ EscrowHoldsBids :=
+theorem old_RewardLedgerReachable : VaultCoversDebts ∧ BidsCounted ∧ SharesCovered ∧ EscrowHoldsBids :=
   ⟨Percolator.Reward.Proofs.History.all.2.2.2.2.1, Percolator.Reward.Proofs.History.all.2.2.1,
     Percolator.Reward.Proofs.History.all.2.2.2.1, Percolator.Reward.Proofs.History.all.2.2.2.2.2.1⟩
 
 /-! `ReachableClaimQuoteForwardLiveness`. -/
-example : ClaimNeverStuck := Percolator.Reward.Proofs.History.claimNeverStuck
+theorem old_ReachableClaimQuoteForwardLiveness : ClaimNeverStuck := Percolator.Reward.Proofs.History.claimNeverStuck
 end
 
 /-! `FeeFundedStartEpochViaCore`, part 2, as far as Reward goes: what the claim brings into the quote vault. Part 1 is
     a sentence about Core's `ClaimReward` alone. -/
-example : Percolator.Reward.Audit.StartEpoch.ClaimArrives := Percolator.Reward.Proofs.StartEpoch.claimArrives
+theorem old_FeeFundedStartEpochViaCore : Percolator.Reward.Audit.StartEpoch.ClaimArrives :=
+  Percolator.Reward.Proofs.StartEpoch.claimArrives
