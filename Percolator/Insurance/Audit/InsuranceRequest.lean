@@ -52,7 +52,9 @@ def Request.OnlyAndAlwaysIfAllowed : Prop := Request.ExactlyThisManyAccounts ∧
 
 /-- 2. The receipt holds the request, the slot at which the waiting time ends, and as a limit what the shares
     are worth now. The withdrawal pays at most the limit: gains after the request go to the others, while losses until
-    the withdrawal are still yours. Everything else in the receipt stays, also the shares. -/
+    the withdrawal are still yours. Everything else in the receipt stays, also the shares.
+    WARNING: "the others" are whoever holds shares when you withdraw, also somebody who deposits just before and so
+    takes part of what you leave. -/
 def Request.IsQueued : Prop := ∀ d : Request, d.ok →
   let new := d.receipt.after
   new = { d.receipt.before with
