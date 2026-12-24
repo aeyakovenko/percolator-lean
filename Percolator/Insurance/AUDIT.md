@@ -101,6 +101,7 @@ A zero exit code confirms that all 34 conjuncts (`5` in `InsurancePromises`, the
 - That a successful deposit moves exactly `amount` into the vault and raises the market's cash by it is not proved with the real Core.
 - That Core never changes which pool a market names (`insuranceAuth`, `bufferAuth`) while the market exists was read in the code, not proved. It holds only for a pool that names the real Core: `InitPool` accepts any program.
 - That the real Core accepts every allowed deposit is not proved: `Deposit.OnlyAndAlwaysIfAllowed` takes its acceptance as a condition.
+- `Withdraw.SucceedsWithTheRealCore` (1b) assumes about Solana that a call of the real Core that would succeed does succeed (`CoreAnswers`, that is `AnswersIfRuns` of lean-svm; the compute budget and the depth of calls are taken to suffice). No other sentence assumes it.
 
 ---
 
