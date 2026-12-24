@@ -3,6 +3,7 @@ import Percolator.HistoryEffect
 import Percolator.Oracles.Proofs.AdapterCrankWorks
 import Percolator.Oracles.Proofs.AdapterHistory
 import Percolator.Oracles.Proofs.AdapterRuns
+import Percolator.Oracles.Audit.AdapterCrank
 
 /-!
 # A record, then a crank of the same adapter
@@ -137,6 +138,13 @@ theorem premises : Recorded recordCustomBase false FEED_CUSTOM (judged false (se
   exact ⟨AdapterRecordProgram.recordProgram.customBase, chainWith empty, c', chainWith full, d', _, _, _, _, _, _, pid,
     calls, calls', (fits empty (.inl rfl)).1, record, (fits full (.inr rfl)).2, crank, ⟨adapter, true⟩, ⟨feed, false⟩,
     ⟨market, true⟩, ⟨authority, false⟩, ⟨core, false⟩, [], [], rfl, rfl, left.symm⟩
+
+/-- What `LiveIsNewest` assumes holds together: a side that the program accepts as live now. -/
+theorem liveSide : ∃ (s : Percolator.Oracle.Side) (pyth : Bool) (lim : Percolator.Oracle.CrankLimits)
+    (now : Percolator.Oracle.Now), Audit.AdapterRecord.Sound s ∧ Audit.AdapterCrank.Good s pyth lim now ∧ s.id ≠ 0 := by
+  refine ⟨⟨7, true, 7, 100, 1, 1000, 50⟩, true, ⟨60, 100, false, false, 100⟩, ⟨50, 1000⟩, ?_, ?_, by decide⟩
+  · exact ⟨by decide, fun _ => ⟨rfl, by decide⟩⟩
+  · exact ⟨rfl, rfl, by decide, ⟨by decide, by decide⟩, by decide⟩
 
 #print axioms premises
 

@@ -110,6 +110,12 @@ theorem claim_accepts : claimCall.ok := by
     unfold Resolve.Room Resolve.Fits
     decide +kernel)
 
+/-- What `KeepsCovered` assumes: the accepted claim is on a market whose pool covers the gains that are left. -/
+theorem claim_covered : claimCall.ok ∧ Resolve.Covered claimCall.mkt.before := by
+  refine ⟨claim_accepts, ?_⟩
+  unfold Resolve.Covered
+  decide +kernel
+
 theorem examples : Resolve.Examples := by
   have after := (Resolve.resolve_effect resolveCall resolve_accepts).1
   have owed : (Resolve.settled resolveCall.resolved).totalPosPnl ≠ 0 := by decide +kernel
