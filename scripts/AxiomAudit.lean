@@ -46,9 +46,8 @@ partial def visit (env : Environment) (start : Name) : StateM (NameSet × NameSe
 
 /-! ## The sentences of the Audit pages -/
 
-/-- `false`: sentences without a proof are listed. `true`: they are an error. It becomes `true` with the switch to the
-new Core. -/
-def refuseOpenSentences : Bool := false
+/-- `true`: a sentence without a proof is an error. `false`: it is only listed. -/
+def refuseOpenSentences : Bool := true
 
 /-- `svm_call` writes these two for every call. They are promises only where a page puts them into one. -/
 def offered : List Name := [`AtLeastThisManyAccounts, `ExactlyThisManyAccounts]
