@@ -63,8 +63,42 @@ def destAcct : ChainAcct :=
   ⟨destKey, splTokenProgId, 1, bytes (pubkeyToBytes mintKey ++ pubkeyToBytes user ++ u64ToLeBytes 0 ++ zeros 36 ++
     [1] ++ zeros 56), false⟩
 
-def chain (who : Pubkey) : Chain :=
-  WitnessAuto.mkChain 10 [cfgAcct who, mintAcct, userAcct, receiptAcct, destAcct]
+/-! What the longer histories of `ExampleLong` use as well: a second person with a receipt and a token account, and
+the Governance program's proposals, all with number 7. -/
+
+abbrev user2 : Pubkey := ⟨14, 0, 0, 0⟩
+abbrev receipt2 : Pubkey := ⟨15, 0, 0, 0⟩
+abbrev dest2 : Pubkey := ⟨16, 0, 0, 0⟩
+abbrev rateProp : Pubkey := ⟨11, 0, 0, 0⟩
+abbrev weightProp : Pubkey := ⟨12, 0, 0, 0⟩
+abbrev addProp : Pubkey := ⟨17, 0, 0, 0⟩
+abbrev vetoProp : Pubkey := ⟨18, 0, 0, 0⟩
+/-- What a second target rewards. -/
+abbrev rewarded2 : Pubkey := ⟨19, 0, 0, 0⟩
+
+def user2Acct : ChainAcct := ⟨user2, systemProgId, 1000000000000, ByteArray.empty, false⟩
+def receipt2Acct : ChainAcct :=
+  ⟨receipt2, receiptProg, 1, bytes (u32ToLeBytes 0x524C5650 ++ zeros 4 ++ pubkeyToBytes rewarded ++
+    pubkeyToBytes user2 ++ u64ToLeBytes 1000 ++ zeros 72), false⟩
+def dest2Acct : ChainAcct :=
+  ⟨dest2, splTokenProgId, 1, bytes (pubkeyToBytes mintKey ++ pubkeyToBytes user2 ++ u64ToLeBytes 0 ++ zeros 36 ++
+    [1] ++ zeros 56), false⟩
+
+/-- A Governance proposal with number 7: `passed` 1 is passed, 2 vetoed. `named` is the target's address for a weight
+and the rewarded account for a new target. -/
+def propBytes (passed kind : UInt8) (named : Pubkey) (value : UInt64) : List UInt8 :=
+  u32ToLeBytes PROPOSAL ++ [passed, kind, 0, 0] ++ pubkeyToBytes gov ++ u64ToLeBytes 7 ++ pubkeyToBytes named ++
+  pubkeyToBytes receiptProg ++ u64ToLeBytes value ++ u64ToLeBytes 10 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0
+
+def propAcct (k : Pubkey) (passed kind : UInt8) (named : Pubkey) (value : UInt64) : ChainAcct :=
+  ⟨k, gov, 10000000, bytes (propBytes passed kind named value), false⟩
+
+def others : List ChainAcct :=
+  [mintAcct, userAcct, receiptAcct, destAcct, user2Acct, receipt2Acct, dest2Acct,
+    propAcct rateProp 1 SET_RATE rewarded 5000, propAcct weightProp 1 SET_WEIGHT targetKey 6000,
+    propAcct addProp 1 ADD_TARGET rewarded2 0, propAcct vetoProp 2 ADD_TARGET rewarded2 0]
+
+def chain (who : Pubkey) : Chain := WitnessAuto.mkChain 10 (cfgAcct who :: others)
 
 def dep : Deployment := Deployment.anyone pid entry (fun _ => False) (fun _ => False)
 
@@ -176,12 +210,14 @@ theorem assigned : EntryStep dep (chain systemProgId) (.other systemProgId) (cha
 theorem fresh (k : Pubkey) : ((chain systemProgId).acctOrEmpty k).owner ≠ dep.progId := by
   unfold Chain.acctOrEmpty chain
   rw [WitnessAuto.mkChain_accts]
-  cases found : [cfgAcct systemProgId, mintAcct, userAcct, receiptAcct, destAcct].find? (fun a => a.key == k) with
+  cases found : (cfgAcct systemProgId :: others).find? (fun a => a.key == k) with
   | none => show systemProgId ≠ pid; decide
   | some a =>
     have member := List.mem_of_find?_eq_some found
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl | rfl | rfl | rfl <;> (dsimp only; decide +kernel)
+    simp only [others, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      (dsimp only [cfgAcct, mintAcct, userAcct, receiptAcct, destAcct, user2Acct, receipt2Acct, dest2Acct,
+        propAcct]; decide +kernel)
 
 theorem alive {R : Type} (a : AttemptAccount R) (h : a.OnlyDataChanges) : a.new.lamports ≠ 0 := by
   rw [h.2.1]; exact h.1
@@ -321,13 +357,30 @@ structure Built (a : ChainAcct) : Prop where
   count : (cfgOf a).targetCount = 0
   reserve : (cfgOf a).weightReserve = 0
   rate : inForce (cfgOf a).activeMintBps (cfgOf a).pendingMintBps (cfgOf a).pendingMintActivateEpoch 0 = 10000
+  program : (cfgOf a).govProgram = gov
+  realm : (cfgOf a).govRealm = gov
+  delay : (cfgOf a).activationDelayEpochs = 1
+  nothing : (cfgOf a).pendingMintPropId = 0
+
+/-- What a vote finds after `AddFirst`, in the config and in the first target. -/
+structure Voting (cfg target : ChainAcct) : Prop where
+  program : (cfgOf cfg).govProgram = gov
+  realm : (cfgOf cfg).govRealm = gov
+  delay : (cfgOf cfg).activationDelayEpochs = 1
+  nothing : (cfgOf cfg).pendingMintPropId = 0
+  count : (cfgOf cfg).targetCount = 1
+  max : (cfgOf cfg).maxTargets = 4
+  reserve : (cfgOf cfg).weightReserve = 10000
+  active : (targetOf target).activeWeight = 10000
+  still : (targetOf target).pendingActivateEpoch = 0
+  none : (targetOf target).pendingPropId = 0
 
 theorem afterInit : ∃ (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (calls : List CpiCall),
     EntryStep dep (chain pid) (.ours ms sg ix calls) c ∧ c.slot = 10 ∧ World c 100000000 ∧
     Built (c.acctOrEmpty cfgKey) ∧ ∀ k, k ≠ cfgKey → c.acctOrEmpty k = (chain pid).acctOrEmpty k := by
   have ok : initCall.ok := init_works _ init_allowed
-  obtain ⟨data, tag, -, -, -, mint, -, -, init, ramp, term, len, -, max, -, bps, pend, from_, count, -, reserve,
-    only⟩ := init_effect _ ok
+  obtain ⟨data, tag, -, -, -, mint, program, realm, init, ramp, term, len, delay, max, -, bps, pend, from_, count,
+    propId, reserve, only⟩ := init_effect _ ok
   have cfg : initCall.committed.acctOrEmpty cfgKey = initCall.cfg.new := stays initCall ok (alive _ data)
   have rest : ∀ k, k ≠ cfgKey → initCall.committed.acctOrEmpty k = (chain pid).acctOrEmpty k := fun k h =>
     only k (fun m => h (List.mem_singleton.1 m))
@@ -340,7 +393,10 @@ theorem afterInit : ∃ (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix
     term.trans (show byteArrayReadU64 initData 17 = 1000 by decide +kernel),
     ramp.trans (show byteArrayReadU64 initData 9 = 0 by decide +kernel),
     len.trans (show byteArrayReadU64 initData 25 = 100 by decide +kernel),
-    max.trans (show byteArrayReadU64 initData 41 = 4 by decide +kernel), count, reserve, ?_⟩
+    max.trans (show byteArrayReadU64 initData 41 = 4 by decide +kernel), count, reserve, ?_,
+    program.trans (show byteArrayReadPubkey initData 49 = gov by decide +kernel),
+    realm.trans (show byteArrayReadPubkey initData 81 = gov by decide +kernel),
+    delay.trans (show byteArrayReadU64 initData 33 = 1 by decide +kernel), propId⟩
   change inForce initCall.cfg.after.activeMintBps initCall.cfg.after.pendingMintBps
     initCall.cfg.after.pendingMintActivateEpoch 0 = 10000
   rw [bps, pend, from_]
@@ -371,7 +427,8 @@ theorem afterAdd (c : Chain) (slot : c.slot = 10) (w : World c 100000000) (b : B
     ∃ (c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (calls : List CpiCall),
     EntryStep dep c (.ours ms sg ix calls) c' ∧ c'.slot = 10 ∧ World c' 90000000 ∧
     CfgOk (c'.acctOrEmpty cfgKey) ∧ TargetOk (c'.acctOrEmpty targetKey) ∧
-    c'.acctOrEmpty chkKey = c.acctOrEmpty chkKey ∧ c'.acctOrEmpty poolKey = c.acctOrEmpty poolKey := by
+    c'.acctOrEmpty chkKey = c.acctOrEmpty chkKey ∧ c'.acctOrEmpty poolKey = c.acctOrEmpty poolKey ∧
+    Voting (c'.acctOrEmpty cfgKey) (c'.acctOrEmpty targetKey) := by
   have fits : AgaveTxBounds c addMetas [cfgKey, user] addData := by
     refine small (by decide) (fun m hm => ?_) (by decide +kernel)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
@@ -417,13 +474,32 @@ theorem afterAdd (c : Chain) (slot : c.slot = 10) (w : World c 100000000) (b : B
       obtain ⟨l, is, -⟩ := w.money
       rw [oldUser, is]; rfl) (usual rent)
       (canPay d.payer w oldUser (by change user ∈ [cfgKey, user]; decide) (by rfl) amount (by decide)) allowed
-  obtain ⟨new, live, ttag, tcfg, kind, tkey, prog, weight, pw, pf, -, -, -, -, ctag, gen, whole, cdata, paid,
-    only⟩ := addFirst_effect _ ok
+  obtain ⟨new, live, ttag, tcfg, kind, tkey, prog, weight, pw, pf, propNone, -, countUp, reserveUp, ctag, gen,
+    whole, cdata, paid, only⟩ := addFirst_effect _ ok
   have cfg : d.committed.acctOrEmpty cfgKey = d.cfg.new := stays d ok (alive _ cdata)
   have target : d.committed.acctOrEmpty targetKey = d.target.new := stays d ok live
   have out : ∀ k, k ∉ [cfgKey, targetKey, user] → d.committed.acctOrEmpty k = c.acctOrEmpty k := only
+  have voting : Voting (d.committed.acctOrEmpty cfgKey) (d.committed.acctOrEmpty targetKey) := by
+    have added : d.weight = 10000 := by change byteArrayReadU64 addData 34 = 10000; decide +kernel
+    rw [cfg, target]
+    have same : cfgOf d.cfg.new = d.cfg.after := rfl
+    have same' : targetOf d.target.new = d.target.after := rfl
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    all_goals first | rw [same] | rw [same']
+    · rw [whole]; exact b.program
+    · rw [whole]; exact b.realm
+    · rw [whole]; exact b.delay
+    · rw [whole]; exact b.nothing
+    · apply UInt64.toNat.inj
+      rw [countUp, before, b.count]; decide
+    · rw [whole]; exact b.max
+    · apply UInt64.toNat.inj
+      rw [reserveUp, before, b.reserve, added]; decide
+    · exact weight.trans added
+    · exact pf
+    · exact propNone
   refine ⟨d.committed, _, _, _, _, stepped d rfl ok, (clock d ok).1.trans slot, ?_, ?_, ?_, out _ (by decide),
-    out _ (by decide)⟩
+    out _ (by decide), voting⟩
   · refine paidWorld d.payer w oldUser rfl paid amount ((clock d ok).2.trans w.rent) fun k h => out k fun m => h ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
     rcases m with m | m | m
@@ -688,6 +764,7 @@ theorem afterSubmit (c : Chain) (slot : c.slot = 60) (w : World c 70000000) (cf 
     (t : TargetOk (c.acctOrEmpty targetKey)) (k : ChkOk (c.acctOrEmpty chkKey) 0)
     (counted : (chkOf (c.acctOrEmpty chkKey)).lastCountedSlot = 0) (p : PoolOk (c.acctOrEmpty poolKey) 0) :
     ∃ d : Submit, d.c = c ∧ d.pid = pid ∧ d.ok ∧ 0 < d.added ∧ d.pool.key = poolKey ∧ d.chk.key = chkKey ∧
+    d.receipt.key = receiptKey ∧ d.to = 60 ∧ (chkOf (d.committed.acctOrEmpty chkKey)).lastCountedSlot = 60 ∧
     EntryStep dep c (.ours d.metas d.sg d.ix d.calls) d.committed ∧ d.committed.slot = 60 ∧
     World d.committed 70000000 ∧ CfgOk (d.committed.acctOrEmpty cfgKey) ∧
     ChkOk (d.committed.acctOrEmpty chkKey) 500 ∧ PoolOk (d.committed.acctOrEmpty poolKey) 500 := by
@@ -753,8 +830,13 @@ theorem afterSubmit (c : Chain) (slot : c.slot = 60) (w : World c 70000000) (cf 
     · rw [cfgBefore, poolBefore, p.epoch, show (0 : UInt64).toNat = 0 from rfl, open_, now]; decide
     · rw [poolBefore, p.total, added]; decide
   have ok : d.ok := submit_works _ allowed
-  obtain ⟨total, psame, pdata, ktag, kcfg, ktarget, kreceipt, kowner, klast, kclaimed, kscore, -, kdata, only⟩ :=
+  obtain ⟨total, psame, pdata, ktag, kcfg, ktarget, kreceipt, kowner, klast, kclaimed, kscore, kslot, kdata, only⟩ :=
     submit_scores _ ok
+  have until_ : d.to = 60 := by
+    unfold Submit.to
+    rw [cfgBefore, poolBefore, p.epoch, now, show (0 : UInt64).toNat = 0 from rfl, show (0 : Nat) + 1 = 1 from rfl,
+      stop]
+    decide
   have pool : d.committed.acctOrEmpty poolKey = d.pool.new := stays d ok (alive _ pdata)
   have chk : d.committed.acctOrEmpty chkKey = d.chk.new := stays d ok (alive _ kdata)
   have out : ∀ a, a ∉ [poolKey, chkKey] → d.committed.acctOrEmpty a = c.acctOrEmpty a := only
@@ -763,7 +845,14 @@ theorem afterSubmit (c : Chain) (slot : c.slot = 60) (w : World c 70000000) (cf 
       unfold Submit.fresh
       rw [chkBefore, poolBefore, k.last, p.epoch]; decide), chkBefore, k.score]
   have samePool : d.pool.after = { poolOf (c.acctOrEmpty poolKey) with totalScore := d.pool.after.totalScore } := psame
-  refine ⟨d, rfl, rfl, ok, by rw [added]; decide, rfl, rfl, stepped d rfl ok, (clock d ok).1.trans slot,
+  have counted' : (chkOf (d.committed.acctOrEmpty chkKey)).lastCountedSlot = 60 := by
+    rw [chk]
+    change d.chk.after.lastCountedSlot = 60
+    apply UInt64.toNat.inj
+    rw [kslot, added, until_]
+    rfl
+  refine ⟨d, rfl, rfl, ok, by rw [added]; decide, rfl, rfl, rfl, until_, counted', stepped d rfl ok,
+    (clock d ok).1.trans slot,
     ⟨(clock d ok).2.trans w.rent, ?_, fun a h => ?_⟩, by rw [out _ (by decide)]; exact cf, ?_, ?_⟩
   · rw [out _ (by decide)]; exact w.money
   · refine (out a fun m => h ?_).trans (w.rest a h)
@@ -881,11 +970,11 @@ theorem theClaim (c : Chain) (slot : c.slot = 200) (w : World c 70000000) (cf : 
 
 theorem someClaim : SomeClaim := by
   obtain ⟨c1, _, _, _, _, e1, s1, w1, built, free⟩ := afterInit
-  obtain ⟨c2, _, _, _, _, e2, s2, w2, cf2, t2, chk2, pool2⟩ :=
+  obtain ⟨c2, _, _, _, _, e2, s2, w2, cf2, t2, chk2, pool2, -⟩ :=
     afterAdd c1 s1 w1 built (free _ (by decide))
   obtain ⟨c3, _, _, _, _, e3, s3, w3, cf3, t3, k3, counted, pool3⟩ := afterChk c2 s2 w2 cf2 t2 (chk2.trans (free _ (by decide)))
   obtain ⟨c4, _, _, _, _, e4, s4, w4, cf4, t4, chk4, p4⟩ := afterPool c3 s3 w3 cf3 t3 (pool3.trans (pool2.trans (free _ (by decide))))
-  obtain ⟨s, sc, sp, sok, added, spool, schk, e5, s5, w5, cf5, k5, p5⟩ :=
+  obtain ⟨s, sc, sp, sok, added, spool, schk, -, -, -, e5, s5, w5, cf5, k5, p5⟩ :=
     afterSubmit { c4 with slot := 60 } rfl ⟨w4.rent, w4.money, w4.rest⟩ cf4 t4 (chk4 ▸ k3) (chk4 ▸ counted) p4
   obtain ⟨d, dc, dp, allowed, ok, ready, mintLive, destLive, pays, dpool, dchk, e6⟩ :=
     theClaim { s.committed with slot := 200 } rfl ⟨w5.rent, w5.money, w5.rest⟩ cf5 k5 p5
