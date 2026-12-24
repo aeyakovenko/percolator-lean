@@ -57,6 +57,16 @@ The old audit rows of Ops 2, 16, 17 and 19 that said more than the theorems abov
   claim_frame of the branch `wsteps-derive`
 - ClaimResolvedRejectsNonResolved: claim_refused
 - CreateMarketRejectsBadParams: createMarket_refused
+
+Three rows of `PromiseCoreMktInsLaw` and `AbstractInsuranceSpecs` that had no derivation (the other step lemmas under
+`core_op_mktInsStepLaw` have `helper:` lines in w185's files):
+
+- core_dispatch_buf_drop_only_authed_or_badDebt: w143: History.buffer_stays, Histories.resolved_stays ("no bad debt"
+  is now "no portfolio of the DEX is short there": the counter is gone by the user's decision)
+- insPoolTrace_res_implies_f_zero: helper: used only by the share-value theorems over the old model of a pool (on the
+  chain, a resolved market has lent nothing: w143: Histories.insurance_law, first clause)
+- core_mktInsStepLaw_refines_insPoolTrace: helper: used only by the share-value theorems over the old model of a pool
+  (INVARIANTS row 18 is replaced by `Percolator/Insurance/Audit/ShareValue.lean` of `wdead-share-value`, in work)
 -/
 set_option autoImplicit false
 
