@@ -284,6 +284,11 @@ theorem feedDown : ∃ i o, FeedDown i ∧ (crankPlan i).eval = .ok o :=
   ⟨⟨STATE_LIVE, cfg 0, market 100_000_000 false (PREM_ZERO + 10_000), 200, ⟨false, 0, 0⟩⟩, _,
     by unfold FeedDown Usable; decide +kernel, rfl⟩
 
+/-- The same with a negative premium: the other direction of `FeedDownDriftsWithPremium`. -/
+theorem feedDownBelow : ∃ i o, FeedDown i ∧ i.mkt.premium < PREM_ZERO ∧ (crankPlan i).eval = .ok o :=
+  ⟨⟨STATE_LIVE, cfg 0, market 100_000_000 false (PREM_ZERO - 10_000), 200, ⟨false, 0, 0⟩⟩, _,
+    by unfold FeedDown Usable; decide +kernel, by decide +kernel, rfl⟩
+
 /-- A settling oracle: the premise of `SettlingStepsToSettledPrice`. -/
 theorem settling : ∃ i o, i.state = STATE_SETTLING ∧ (crankPlan i).eval = .ok o :=
   ⟨⟨STATE_SETTLING, cfg 110_000_000, market 100_000_000 false PREM_ZERO, 200, ⟨false, 0, 0⟩⟩, _, rfl, rfl⟩
