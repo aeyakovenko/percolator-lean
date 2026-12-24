@@ -36,6 +36,23 @@ InsExitStep.toLedgerTrace: keeps_vault_covers
 InsExitTrace.toLedgerTrace: keeps_vault_covers (one step; a history is its repetition)
 patch_u32_disjoint: helper: a fact about bytes, used only in proofs
 patch_pk_disjoint: helper: a fact about bytes, used only in proofs
+
+The handler-level statements about `Withdraw`, `Deposit` and `InitPool` (`AbstractInsuranceSpecs`,
+`PromiseInsuranceTxSpecs`, `PromiseCompBackwardSafety`). `DeriveWithdraw.*` and `DeriveDeposit.*` are w272's, on branch
+w272-pool-scratch, `wip-w272/derive/`.
+
+compiled_insWithdraw_refines_gen: DeriveWithdraw.cash_only_and_bounds
+tx_insWithdraw_refines_gen: DeriveWithdraw.cash_only_and_bounds
+compiled_withdraw_timer_gate: DeriveWithdraw.cash_only_and_bounds
+tx_withdraw_consumes_pending: DeriveWithdraw.cash_only_and_bounds
+insuranceModule_withdrawK_payout_requires_live_matching_marketId: DeriveWithdraw.asks_for_the_payout
+compiled_insWithdraw_refines_insPoolStep: DeriveWithdraw.is_a_pool_step
+handleWithdrawK_minPayout_enforced: never_below_least
+insuranceModule_withdrawK_mismatched_marketId_zero_payout_no_cpi: weaker: as withdraw_reaped_zero
+withdraw_exact_payout_nonzero: helper: arithmetic about the old payout formula, no program in it
+tx_withdraw_mktCallerWritable: market_writable
+tx_insDeposit_refines_gen: DeriveDeposit.fair_price, DeriveDeposit.nothing_else_changes, DeriveDeposit.right_market
+insuranceModule_initPool_enforces_rent_floor_168: InitPoolCall.PayerPaysTheRent (the rent in force, not a fixed floor)
 -/
 set_option autoImplicit false
 
@@ -44,6 +61,11 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.InsuranceModule Percolator.Ins
 
 theorem never_below_least (new : Withdraw.Promises) {kind : PoolKind} (d : Withdraw kind) (ok : d.ok) :
     0 < d.least ∧ d.least ≤ d.payout := ((new.1.2 d).1 ok).2.2.2
+
+theorem market_writable (new : Withdraw.Promises) {kind : PoolKind} (d : Withdraw kind) (ok : d.ok) :
+    d.mkt.writable := by
+  obtain ⟨⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, writes, _⟩, _⟩ := (new.1.2 d).1 ok
+  exact writes.2.2.1
 
 /-- A market that was closed: the owner forfeits, and closing the receipt then works. -/
 theorem forfeit_then_close (forfeits : Forfeit.Promises) (closes : CloseReceipt.Promises) (f : Forfeit)
