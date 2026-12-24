@@ -86,7 +86,7 @@ theorem of_attempts {op : UInt8} {run : Ptr → SolanaM Unit}
         rw [← pid] at saneAfter ⊢
         have shrunk := each d ok (fun x => by rw [pid, same]; exact sane x) saneAfter
         refine allowed_of fun k x is l' mem side => ?_
-        have lives : (d.committed.acctOrEmpty k).lamports ≠ 0 := (saneAfter x).2.2.2 k (.inr is)
+        have lives : (d.committed.acctOrEmpty k).lamports ≠ 0 := (saneAfter x).2.2.2 k (.inr (.inr is))
         have eq : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := d.after_acct ok (.inl lives)
         have is' : PortfolioOf d.after d.pid x k := by
           unfold PortfolioOf portfolioAt at is ⊢

@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Proofs.History
 import Percolator.Core.Proofs.WithdrawSane
 
@@ -19,14 +20,16 @@ theorem sane_committed {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d 
     {pid dex : Pubkey} (clean : ∀ k, (d.committed.acctOrEmpty k).lamports = 0 →
       SameAcct (d.committed.acctOrEmpty k) (d.c.acctOrEmpty k) ∨
       (d.committed.acctOrEmpty k).data.size ≠ Rec.Market.size.toNat ∧
-        (d.committed.acctOrEmpty k).data.size ≠ Rec.Portfolio.accountSize.toNat)
+        (d.committed.acctOrEmpty k).data.size ≠ Rec.Portfolio.accountSize.toNat ∧
+        (d.committed.acctOrEmpty k).data.size ≠ Rec.Dex.size.toNat)
     (sane : Sane d.after pid dex) : Sane d.committed pid dex := by
   rw [d.after_eq ok] at sane
   refine Withdraw.sane_records sane fun k is => ?_
   rcases removed d.c d.committed k with same | ⟨-, old, empty, changed⟩
   · exact same.symm
-  obtain ⟨noMarket, noPortfolio⟩ := (clean k empty).resolve_left changed
-  rcases is with h | h | h | h
+  obtain ⟨noMarket, noPortfolio, noDex⟩ := (clean k empty).resolve_left changed
+  rcases is with ⟨-, h⟩ | h | h | h | h
+  · exact absurd h.2.1 noDex
   · exact absurd (old.symm.trans h.2.1) (by decide)
   · exact absurd (old.symm.trans h.2.1) (by decide)
   · exact absurd h.2.1 noMarket

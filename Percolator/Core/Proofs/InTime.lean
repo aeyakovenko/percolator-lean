@@ -164,7 +164,7 @@ theorem step_fall {dep : Deployment} {dex p : Pubkey} {a b : Chain} {e : TxEntry
   have sol : (d.committed.acctOrEmpty l.market).lamports ≠ 0 := by
     rw [done]
     exact ((opsStep dep a b metas sg data calls reached (reached_numbered opsStep reached)
-      (reached_sane opsStep reached).2 one).2 dex).2.2.2 _ (.inl now)
+      (reached_sane opsStep reached).2 one).2 dex).2.2.2 _ (.inr (.inl now))
   have after : marketAt d.committed l.market = marketAt d.after l.market := by
     unfold marketAt
     rw [d.after_acct ok (.inl sol)]
@@ -251,10 +251,10 @@ theorem path_fall {dep : Deployment} {dex p : Pubkey} {l : Rec.Leg} {a c : Chain
         have : acct.lamports ≠ 0 := by simpa [get] using lives
         simp [get, this]
     have lives := ((reached_sane opsStep reached).2 dex).2.2.2
-    have rest := ih next (unsettled_same (same p (lives p (.inr is.1))) is)
+    have rest := ih next (unsettled_same (same p (lives p (.inr (.inr is.1)))) is)
     have eq : marketAt (reapZeroLamportAccounts a) l.market = marketAt a l.market := by
       unfold marketAt
-      rw [same _ (lives _ (.inl (market reached is)))]
+      rw [same _ (lives _ (.inr (.inl (market reached is))))]
     rwa [eq] at rest
   | @time a b c es slot accts _ ih =>
     have next := reached_next reached (.time slot accts (.nil _))
