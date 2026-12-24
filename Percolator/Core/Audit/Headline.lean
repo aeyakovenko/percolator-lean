@@ -34,12 +34,12 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
 3. PERMISSIONLESS. Anybody can create a market, whatever markets exist already (`CreateMarket.Works`: the call succeeds
    exactly when allowed, and what is allowed asks nothing about any other market or any admin's key).
 4. SAFE POOLS. Only price risk costs a market's capital, no trader's trick. The buffer pays only the part of a loss
-   that is larger than the position's unpaid gain and locked money, and a lock shrinks only by its own loss or with its
-   units. Lent insurance is back once every position is settled, while the market is active (with one exception,
-   4b). And when every portfolio is up to date, no active market owes a gain (4g). However late anybody is, one
-   price update costs a market's buffer at most one step of its larger side (4h). With a keeper that refreshes and
-   takes over everything at least every 3 price updates, the buffer pays nothing. (5 updates, if nobody holds an unpaid
-   gain. An update moves price and funding together at most `maxMoveBps`, half of it in the slot after the last one.)
+   that is larger than the position's unpaid gain and locked money, and a lock shrinks only by its own loss or with
+   its units. Lent insurance is back once every position is settled, while the market is active (with one exception,
+   4b). And when every portfolio is up to date, no active market owes a gain (4g). The loser's own money pays first.
+   The buffer pays only for the price moves after that money is gone, and each price update adds at most one step of
+   the market's larger side (4a, 4h). So the later the keeper, the more it can cost. (An update moves price and
+   funding together at most `maxMoveBps`, half of it in the slot after the last one.)
    Insurance is lent against the limit above only, whoever owes the money. It is lost only if the market winds down
    with debts beyond its buffer.
    WARNING: a market's losers may not be able to pay its winners in full. What a loser cannot pay from their own

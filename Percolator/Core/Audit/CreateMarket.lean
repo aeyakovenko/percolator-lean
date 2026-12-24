@@ -105,9 +105,8 @@ def ExactlyAsAsked : Prop := ∀ d : Call, d.ok → d.market.OnlyDataChanges ∧
     kLong := K_ZERO, kShort := K_ZERO, premiumEwma := PREM_ZERO }
 
 /-- 3. **The maintenance margin covers five price moves in a row, each by the largest step, and then the fee of a
-    takeover.** A position can be taken over once its lock is not full if nobody's gains are unpaid: then keepers have
-    five updates. A trader with unpaid gains elsewhere can be taken over only below three fifths: then three (Headline
-    4d). -/
+    takeover.** This counts one full margin. It does not say how many updates a keeper has: a lock can be short of the
+    margin already (Headline 4d, 4h). -/
 def MarginCoversFiveMoves : Prop := ∀ d : Call, d.ok → MarginRule d.market.after
 
 /-- 4. The dex counts on by one. Nothing else in the dex changes, and no other account does. -/
