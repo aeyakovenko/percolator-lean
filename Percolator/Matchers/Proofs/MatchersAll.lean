@@ -9,6 +9,7 @@ import Percolator.Matchers.Proofs.LimitSentences
 import Percolator.Matchers.Proofs.LimitOwner
 import Percolator.Matchers.Proofs.LimitLinks
 import Percolator.Matchers.Proofs.LimitExample
+import Percolator.Matchers.Proofs.LimitExampleCancel
 
 /-!
 # Percolator.Matchers.Proofs.MatchersAll
