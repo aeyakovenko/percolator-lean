@@ -1265,7 +1265,7 @@ theorem g3_missing {op : UInt8} (r : PortfolioText.Call op) (l : Rec.Leg) (broke
 that portfolio owes nothing. -/
 theorem closing_pays (dep : Deployment) (dex k : Pubkey) (a b : Chain) (metas : List TxAccMeta)
     (sg : List Pubkey) (data : ByteArray) (calls : List CpiCall)
-    (s : Step dep dex k a (.ours metas sg data calls) b) (key : (marketAt a k).bufferAuth ∉ sg)
+    (s : Step dep dex k a (.ours metas sg data calls) b) (_key : (marketAt a k).bufferAuth ∉ sg)
     (op : byteArrayRead data 0 = IxOp.liquidate) : (marketAt a k).buffer ≤ (marketAt b k).buffer ∨
     ∃ p, PortfolioOf a dep.progId dex p ∧ PortfolioOf b dep.progId dex p ∧ short b k p = 0 ∧
       (((marketAt a k).buffer.toNat : Int) - (marketAt b k).buffer.toNat) * scale ≤ short a k p + scale := by
@@ -1405,7 +1405,7 @@ theorem settled_owes_nothing (m : Rec.Market) (l : Rec.Leg) (settled : l.entryK 
 
 /-- At the start: nothing beyond own money, rounded up to whole units, is nothing at all. -/
 theorem short_at_start (dep : Deployment) (dex k p : Pubkey) (c : Chain)
-    (reached : Reached Percolator.Core.program dep c) (there : PortfolioOf c dep.progId dex p)
+    (_reached : Reached Percolator.Core.program dep c) (_there : PortfolioOf c dep.progId dex p)
     (none : shortIn c k p = 0) : short c k p = 0 := by
   unfold short
   apply Proofs.Lent.sum_zero
