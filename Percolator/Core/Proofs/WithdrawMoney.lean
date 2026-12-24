@@ -1,13 +1,17 @@
 import Percolator.Core.Proofs.WithdrawWorks
 import Percolator.Core.Proofs.Booked
 
-/-! Sentence 7 of `Audit/WithdrawCollateral.lean`. -/
+/-! A withdrawal keeps the money of every dex complete. -/
 namespace Percolator.Core.Proofs.Withdraw
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Withdraw
 open Percolator.Core.Impl Percolator.Core.Impl.Withdraw
 
-theorem theMoneyIsThere : TheMoneyIsThere := by
+theorem theMoneyIsThere :
+    ∀ d : Call, d.ok → FundedTransfer d.vault.old d.dest.old d.amount →
+    MoneyBooked d.pid d.dex.key d.vault.key [d.pfl.key] d.c d.after ∧
+    ∀ dex vault, dex ≠ d.dex.key → vault ≠ d.vault.key → Locked d.c d.pid d.sg vault → vault ≠ d.dest.key →
+      MoneyBooked d.pid dex vault [] d.c d.after := by
   intro d ok wrapped
   have p := did ok
   have moved := tokensArrive d ok wrapped

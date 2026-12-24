@@ -433,7 +433,7 @@ private theorem unchanged {kind : Goal} {d : Call kind} (ok : d.ok) {k : Pubkey}
     (out : k ∉ [d.goal.key, d.source.key, d.vault.key]) : d.after.acctOrEmpty k = d.c.acctOrEmpty k :=
   d.after_of_onlyChanges ok (nothingElseChanges kind d ok).1 out
 
-/-- What `TheMoneyIsThere` says, if the vault is still there after the transaction. The paying account may be gone. -/
+/-- The money stays complete, if the vault is still there after the transaction. The paying account may be gone. -/
 theorem books (kind : Goal) (d : Call kind) (ok : d.ok)
     (stays : d.committed.acctOrEmpty d.vault.key = d.after.acctOrEmpty d.vault.key) :
     MoneyBooked d.pid d.dex.key d.vault.key [d.goal.key] d.c d.after ∧
@@ -600,7 +600,12 @@ theorem books (kind : Goal) (d : Call kind) (ok : d.ok)
       rw [zero d.after d.goal.new goalNow now newDex, zero d.c d.goal.old goalOld record dexIs]
     · exact others dex k here
 
-theorem theMoneyIsThere : TheMoneyIsThere := by
+theorem theMoneyIsThere :
+    ∀ (kind : Goal) (d : Call kind), d.ok →
+    FundedTransfer d.source.old d.vault.old d.amount →
+    MoneyBooked d.pid d.dex.key d.vault.key [d.goal.key] d.c d.after ∧
+    ∀ dex vault, dex ≠ d.dex.key → vault ≠ d.vault.key → Locked d.c d.pid d.sg vault →
+      MoneyBooked d.pid dex vault [] d.c d.after := by
   intro kind d ok funded
   have moved := (tokensArrive kind d ok).2.2.2
   refine books kind d ok (d.after_acct ok (.inl ?_)).symm
@@ -848,6 +853,6 @@ theorem works : Works := by
   exact ⟨post, entered⟩
 
 theorem promises : Promises :=
-  ⟨onlyIf, works, goalGetsIt, nothingElseChanges, tokensArrive, theMoneyIsThere, staysSane⟩
+  ⟨onlyIf, works, goalGetsIt, nothingElseChanges, tokensArrive, staysSane⟩
 
 end Percolator.Core.Audit.PayIn

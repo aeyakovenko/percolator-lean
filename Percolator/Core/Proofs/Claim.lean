@@ -521,7 +521,9 @@ theorem claim_keepsCovered : ∀ d : ClaimCall, d.ok → Covered d.mkt.before �
       exact ratio
   · exact paid
 
-theorem claim_money : ClaimCall.TheMoneyIsThere := by
+theorem claim_money :
+    ∀ d : ClaimCall, d.ok →
+    ∀ vault, MoneyBooked d.pid d.mkt.before.dex vault [d.mkt.key, d.pfl.key] d.c d.after := by
   intro d ok vault
   obtain ⟨pflAfter, mktAfter, _, _, mktData, pflData, mktRec, pflRec, only⟩ := claim_effect d ok
   obtain ⟨_, distinct, _, _, _, rm, rp, dex, _, _, _, _, _, _, _, enough, _, room, homeRoom⟩ := claim_onlyIf d ok

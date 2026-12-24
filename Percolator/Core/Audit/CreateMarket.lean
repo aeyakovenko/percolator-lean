@@ -117,11 +117,7 @@ def NothingElseChanges : Prop := ∀ d : Call, d.ok → d.OnlyChanges [d.dex.key
 /-- 5. What is always true in a dex stays true, in this dex and in every other. -/
 def KeepsSane : Prop := ∀ d : Call, d.ok → ∀ dex, Positions.Sane d.c d.pid dex → Positions.Sane d.after d.pid dex
 
-/-- 6. The new market owes nothing and holds nothing, so every dex is as well backed as before. -/
-def TheMoneyIsThere : Prop := ∀ d : Call, d.ok → ∀ dex vault, vault ≠ d.market.key →
-  MoneyBooked d.pid dex vault [d.market.key] d.c d.after
-
-/-- 7. An example that must exist. -/
+/-- 6. An example that must exist. -/
 def Example : Prop := ∃ d : Call, d.ok
 
 /-!
@@ -143,6 +139,6 @@ These are choices of the creator, and the program does not judge them:
 - `minMm` is the smallest margin of a position. A large one keeps small traders and small liquidators out.
 -/
 def Promises : Prop := Works ∧ ExactlyAsAsked ∧ MarginCoversFiveMoves ∧ NothingElseChanges ∧
-  KeepsSane ∧ TheMoneyIsThere ∧ Example
+  KeepsSane ∧ Example
 
 end Percolator.Core.Audit.CreateMarket

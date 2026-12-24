@@ -229,7 +229,7 @@ theorem withdraw_step (small : Small w) (who : Who) (to owner : Pubkey) (n : UIn
     Leads w (withdrawMetas who to) [who.key] (amountData IxOp.withdrawCollateral n) w' := by
   let d := withdrawCall small who to n once
   have ok : d.ok := Withdraw.works d allowed ready
-  obtain ⟨after, onlyData, samePlaces⟩ := Withdraw.yourFreeMoneyPays d ok
+  obtain ⟨after, onlyData, samePlaces, -⟩ := Withdraw.yourFreeMoneyPays d ok
   have before : d.pfl.old = (w.of who).at_ who.place := holds (of_in who)
   have amount : d.amount = n := amount_reads _ _
   have newRecord : Rec.Portfolio.readBytes d.pfl.new.data = Rec.Portfolio.readBytes b.data := by

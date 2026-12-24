@@ -5,8 +5,8 @@ import Percolator.Core.Proofs.StoryShown
 /-!
 # A payment in one DEX, next to the vault of another
 
-The second half of `TheMoneyIsThere` on the pages `PayIn`, `Withdraw` and `PotPayout` speaks of another DEX with its own
-vault. In the history there is one: `otherDex` with `otherVault`. Here are all its premises together, for every kind of
+`theMoneyIsThere` in the proofs of `PayIn`, `Withdraw` and `PotPayout` also speaks of another DEX with its own vault.
+In the history there is one: `otherDex` with `otherVault`. Here are all its premises together, for every kind of
 payment, in one state: where Cleo has paid into the portfolio of Ann (`helped`).
 
 The keys of the insurance and of the buffer are addresses of the Insurance program. They sign when that program calls

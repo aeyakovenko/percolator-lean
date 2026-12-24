@@ -7,8 +7,8 @@ import Percolator.Core.Audit.Plain
 
 Which account is a DEX, a market or a portfolio, what a portfolio holds, and the money that is owed.
 
-`VaultCovers` is the promise about money. `MoneyBooked` is what the text of each instruction says about its own
-accounts, and it is enough for `VaultCovers`.
+`VaultCovers` is the promise about money: sentence 0 of `Headline`, after any calls. `MoneyBooked` says it for one call
+and its accounts; pages where it follows from the other sentences leave it out.
 -/
 set_option autoImplicit false
 

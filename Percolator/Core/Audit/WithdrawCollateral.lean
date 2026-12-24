@@ -96,10 +96,12 @@ def WorksWithoutPositions : Prop := ∀ d : Call, d.Basic → d.TokensReady → 
 
 /-! ### What it does -/
 
-/-- 4. Your free money goes down by exactly the amount. Nothing else in the portfolio changes, and no position does. -/
+/-- 4. Your free money goes down by exactly the amount. Nothing else in the portfolio changes, and no position does. It
+    is still a portfolio of this program. -/
 def YourFreeMoneyPays : Prop := ∀ d : Call, d.ok →
   d.pfl.after = { d.pfl.before with capital := d.pfl.before.capital - d.amount } ∧ d.pfl.OnlyDataChanges ∧
-  ∀ j < MAX_LEGS.toNat, positionIn d.pfl.new.data j = positionIn d.pfl.old.data j
+  (∀ j < MAX_LEGS.toNat, positionIn d.pfl.new.data j = positionIn d.pfl.old.data j) ∧
+  IsRecord d.pfl.new d.pid Rec.Portfolio.accountSize Rec.Portfolio.marker
 
 /-- 5. Exactly the amount leaves the vault and arrives, in the token of the dex. `Transferred` also says what stays the
     same in both token accounts. `FundedTransfer` matters only for wrapped SOL: the vault has more lamports than the
@@ -113,18 +115,10 @@ def NothingElseChanges : Prop := ∀ d : Call, d.ok →
   d.OnlyChanges [d.pfl.key, d.dest.key, d.vault.key] ∧
   Payment.PaysOut d.calls d.vault.key d.mint.key d.dest.key d.amount d.dex.before.decimals
 
-/-- 7. The money stays complete. What the portfolio records goes down by exactly the tokens that leave the vault, and
-    nothing else that this program records changes. For every other dex nothing changes, if its own vault is locked and
-    is not the receiving account (then it only gets more tokens). -/
-def TheMoneyIsThere : Prop := ∀ d : Call, d.ok → FundedTransfer d.vault.old d.dest.old d.amount →
-  MoneyBooked d.pid d.dex.key d.vault.key [d.pfl.key] d.c d.after ∧
-  ∀ dex vault, dex ≠ d.dex.key → vault ≠ d.vault.key → Locked d.c d.pid d.sg vault → vault ≠ d.dest.key →
-    MoneyBooked d.pid dex vault [] d.c d.after
-
-/-- 8. What is always true in a dex (`Sane`) stays true, in this dex and in every other. -/
+/-- 7. What is always true in a dex (`Sane`) stays true, in this dex and in every other. -/
 def KeepsSane : Prop := ∀ d : Call, d.ok → ∀ dex, Sane d.c d.pid dex → Sane d.after d.pid dex
 
-/-- 9. After a withdrawal my free and locked money together still cover the initial margin of all my open positions, at
+/-- 8. After a withdrawal my free and locked money together still cover the initial margin of all my open positions, at
     the price that each market has now. Unpaid gains do not count here: they help to open, not to take money out.
     How old that price may be: in an active market it is young (`Priced`, part of sentence 1), no older than the
     market's `maxStaleness`. A market that winds down takes no new price, so there it is the last one, however old.
@@ -133,7 +127,7 @@ def LeavesTheInitialMargin : Prop := ∀ (dep : Deployment) (d : Call),
   Reached Percolator.Core.program dep d.c → d.pid = dep.progId → d.ok →
   TradeText.initialMargins d.after d.pfl.key ≤ d.pfl.after.capital.toNat + d.pfl.after.totalLockedMm.toNat
 
-/-- 10. Examples that must exist: a call without open positions that works, and one with an open position. -/
+/-- 9. Examples that must exist: a call without open positions that works, and one with an open position. -/
 def Examples : Prop :=
   (∃ d : Call, d.Basic ∧ d.TokensReady ∧ FundedTransfer d.vault.old d.dest.old d.amount ∧
     d.positions = [] ∧ d.pfl.before.totalIm = 0 ∧ d.ok) ∧
@@ -141,6 +135,6 @@ def Examples : Prop :=
     d.positions ≠ [] ∧ 0 < d.pfl.before.totalIm ∧ d.ok)
 
 def Promises : Prop := OnlyIf ∧ Works ∧ WorksWithoutPositions ∧ YourFreeMoneyPays ∧ TokensArrive ∧
-  NothingElseChanges ∧ TheMoneyIsThere ∧ KeepsSane ∧ LeavesTheInitialMargin ∧ Examples
+  NothingElseChanges ∧ KeepsSane ∧ LeavesTheInitialMargin ∧ Examples
 
 end Percolator.Core.Audit.Withdraw

@@ -177,7 +177,7 @@ theorem keepsSane : KeepsSane := by
   have legs : ∀ k, PortfolioOf d.c d.pid dex k → ∀ j < 8,
       positionIn (d.after.acctOrEmpty k).data j = positionIn (d.c.acctOrEmpty k).data j := fun k is j hj => by
     rcases cases_ k with rfl | ⟨no, -⟩ | same
-    · exact (yourFreeMoneyPays d ok).2.2 j hj
+    · exact (yourFreeMoneyPays d ok).2.2.1 j hj
     · exact absurd is no.2
     · rw [same]
   refine sane_same sane (fun k => ?_) (fun k => ?_) (fun k is => ?_) legs (fun k is exact_ => ?_) (fun k is live => ?_)

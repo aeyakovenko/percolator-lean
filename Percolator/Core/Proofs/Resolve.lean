@@ -528,7 +528,9 @@ theorem balanced_market {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d
     unfold owedBy
     simp only [marketAt, portfolioAt, h, m, p]
 
-theorem resolve_money : ResolveCall.TheMoneyIsThere := by
+theorem resolve_money :
+    ∀ d : ResolveCall, d.ok →
+    ∀ dex vault, MoneyBooked d.pid dex vault [d.mkt.key] d.c d.after := by
   intro d ok dex vault
   obtain ⟨after, data, record, only⟩ := resolve_after d ok
   obtain ⟨_, _, ⟨_, old⟩, _, _, _, room⟩ := (resolve_meets_iff d).mp (resolve_met d ok)

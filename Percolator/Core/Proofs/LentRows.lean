@@ -347,7 +347,7 @@ theorem withdraw_owes (d : Audit.Withdraw.Call) (ok : d.ok) (dex k : Pubkey)
   have p := Withdraw.did ok
   have old := p.isPortfolio
   have new := p.pflAfter ok
-  obtain ⟨now, -, legs⟩ := Withdraw.yourFreeMoneyPays d ok
+  obtain ⟨now, -, legs, -⟩ := Withdraw.yourFreeMoneyPays d ok
   have rest : ∀ a ∉ [d.pfl.key, d.dest.key, d.vault.key], d.after.acctOrEmpty a = d.c.acctOrEmpty a :=
     fun a not => d.after_of_onlyChanges ok p.only not
   have owner : d.pfl.new.owner = d.pid := by

@@ -110,7 +110,7 @@ theorem withdraw_covered : CoveredStep IxOp.withdrawCollateral :=
     let call : Audit.Withdraw.Call := { d with enough := Proofs.Withdraw.atLeast d ok }
     have done : call.ok := ok
     have q := Proofs.Withdraw.did done
-    obtain ⟨-, -, legs⟩ := Proofs.Withdraw.yourFreeMoneyPays call done
+    obtain ⟨-, -, legs, -⟩ := Proofs.Withdraw.yourFreeMoneyPays call done
     refine of_keys [call.pfl.key, call.dest.key, call.vault.key]
       (fun k out => call.after_of_onlyChanges done q.only out) fun m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m

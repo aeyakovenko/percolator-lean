@@ -424,7 +424,12 @@ private theorem marketAfter {pot : Pot} {d : Call pot} (ok : d.ok) :
     rw [before]
     exact ⟨market.2.1, market.2.2.1, market.2.2.2, dexIs⟩
 
-theorem theMoneyIsThere : TheMoneyIsThere := by
+theorem theMoneyIsThere :
+    ∀ (pot : Pot) (d : Call pot), d.ok →
+    FundedTransfer d.vault.old d.dest.old d.amount →
+    MoneyBooked d.pid d.dex.key d.vault.key [d.mkt.key] d.c d.after ∧
+    ∀ dex vault, dex ≠ d.dex.key → vault ≠ d.vault.key → Locked d.c d.pid d.sg vault → vault ≠ d.dest.key →
+      MoneyBooked d.pid dex vault [] d.c d.after := by
   intro pot d ok funded
   have moved := d.transferredFunded ok (tokensArrive pot d ok).2.2 funded
   obtain ⟨vaultNow, destNow, vaultOld, destOld⟩ := tokenSizesAfter ok funded
@@ -724,6 +729,6 @@ theorem works : Works := by
   exact ⟨post, entered⟩
 
 theorem promises : Promises :=
-  ⟨onlyIf, works, onlyThisPotPays, nothingElseChanges, tokensArrive, theMoneyIsThere, staysSane⟩
+  ⟨onlyIf, works, onlyThisPotPays, nothingElseChanges, tokensArrive, staysSane⟩
 
 end Percolator.Core.Audit.PotPayout

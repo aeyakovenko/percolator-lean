@@ -389,7 +389,9 @@ theorem portfolio_effect : ClosePfl.Effect := by
   obtain ⟨closed, paid, sum, only⟩ := portfolio_closed d ok
   exact ⟨closed, sum, paid, only⟩
 
-theorem portfolio_money : ClosePfl.TheMoneyIsThere := by
+theorem portfolio_money :
+    ∀ d : ClosePfl, d.ok →
+    ∀ dex vault, vault ≠ d.pfl.key → MoneyBooked d.pid dex vault [d.pfl.key] d.c d.after := by
   intro d ok dex vault apart
   obtain ⟨closed, paid, _, only⟩ := portfolio_closed d ok
   obtain ⟨_, _, ⟨_, record, _⟩, _, _, ⟨capital, locked, _⟩, _⟩ :=
@@ -510,7 +512,9 @@ theorem market_effect : CloseMkt.Effect := by
   obtain ⟨closed, paid, sum, only⟩ := market_closed d ok
   exact ⟨closed, sum, paid, only⟩
 
-theorem market_money : CloseMkt.TheMoneyIsThere := by
+theorem market_money :
+    ∀ d : CloseMkt, d.ok →
+    ∀ dex vault, vault ≠ d.mkt.key → MoneyBooked d.pid dex vault [d.mkt.key] d.c d.after := by
   intro d ok dex vault apart
   obtain ⟨closed, paid, _, only⟩ := market_closed d ok
   obtain ⟨_, _, ⟨_, record, _⟩, _, _, _, _, _, pool, ins, buffer, rewards⟩ :=

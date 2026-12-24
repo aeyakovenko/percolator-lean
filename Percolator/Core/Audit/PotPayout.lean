@@ -92,7 +92,7 @@ def Call.Allowed {pot : Pot} (d : Call pot) : Prop :=
   d.dest.old.lamports ≠ 0 ∧ d.vault.old.lamports ≠ 0 ∧
   0 < d.amount ∧ d.amount ≤ pot.held m
 
-/-- `Payment.VaultReady`. That the vault holds enough is sentence 6, kept by every instruction. -/
+/-- `Payment.VaultReady`. That the vault holds enough is sentence 0 of `Headline`. -/
 def Call.TokensReady {pot : Pot} (d : Call pot) : Prop :=
   VaultReady d.pid d.dex.key d.dex.before.vaultBump d.dex.before.decimals d.vault.old d.mint.old d.dest.old
     d.vault.key d.mint.key d.amount
@@ -127,21 +127,11 @@ def TokensArrive : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
   IsTokenAccount d.c d.dex.before.quoteMint d.vault.key ∧ IsTokenAccount d.c d.dex.before.quoteMint d.dest.key ∧
   Transferred d.c d.committed d.dex.before.quoteMint d.vault.key d.dest.key d.vault.key d.amount
 
-/-- 6. The money stays complete. What the market records goes down by exactly the tokens that leave the vault, and
-    nothing else that this program records changes. For every other dex nothing changes, if its own vault is locked and
-    is not the receiving account (then it only gets more tokens). -/
-def TheMoneyIsThere : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
-  FundedTransfer d.vault.old d.dest.old d.amount →
-  MoneyBooked d.pid d.dex.key d.vault.key [d.mkt.key] d.c d.after ∧
-  ∀ dex vault, dex ≠ d.dex.key → vault ≠ d.vault.key → Locked d.c d.pid d.sg vault → vault ≠ d.dest.key →
-    MoneyBooked d.pid dex vault [] d.c d.after
-
-/-- 7. What is always true in a dex (`Sane`) stays true. -/
+/-- 6. What is always true in a dex (`Sane`) stays true. -/
 def StaysSane : Prop := ∀ (pot : Pot) (d : Call pot) (dex : Pubkey), d.ok → Sane d.c d.pid dex →
   Sane d.after d.pid dex
 
-def Promises : Prop := OnlyIf ∧ Works ∧ OnlyThisPotPays ∧ NothingElseChanges ∧ TokensArrive ∧ TheMoneyIsThere ∧
-  StaysSane
+def Promises : Prop := OnlyIf ∧ Works ∧ OnlyThisPotPays ∧ NothingElseChanges ∧ TokensArrive ∧ StaysSane
 
 /-- `signed` succeeds and nothing stops the payment. `unsigned`, the same call without the signature, is refused. -/
 def Shown {pot : Pot} (signed unsigned : Call pot) : Prop :=

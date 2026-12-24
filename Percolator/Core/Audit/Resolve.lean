@@ -71,8 +71,6 @@ def ResolveCall.OnlyIf : Prop := ∀ d : ResolveCall, d.ok → d.Allowed
 def ResolveCall.Works : Prop := ∀ d : ResolveCall, d.Allowed → d.ok
 def ResolveCall.Effect : Prop := ∀ d : ResolveCall, d.ok →
   d.mkt.after = settled d.resolved ∧ d.mkt.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧ d.OnlyChanges [d.mkt.key]
-def ResolveCall.TheMoneyIsThere : Prop := ∀ d : ResolveCall, d.ok →
-  ∀ dex vault, MoneyBooked d.pid dex vault [d.mkt.key] d.c d.after
 
 def ResolveCall.KeepsSane : Prop := ∀ d : ResolveCall, d.ok → ∀ dex, Positions.Sane d.c d.pid dex →
   Positions.Sane d.after d.pid dex
@@ -108,8 +106,6 @@ def ClaimCall.Effect : Prop := ∀ d : ClaimCall, d.ok →
   (∀ j < MAX_LEGS.toNat, j ≠ d.index → positionIn d.pfl.new.data j = positionIn d.pfl.old.data j) ∧
   d.mkt.OnlyDataChanges ∧ d.pfl.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧ PortfolioAt d.pfl.new d.pid ∧
   d.OnlyChanges [d.mkt.key, d.pfl.key]
-def ClaimCall.TheMoneyIsThere : Prop := ∀ d : ClaimCall, d.ok →
-  ∀ vault, MoneyBooked d.pid d.mkt.before.dex vault [d.mkt.key, d.pfl.key] d.c d.after
 def ClaimCall.KeepsSane : Prop := ∀ d : ClaimCall, d.ok → ∀ dex, Positions.Sane d.c d.pid dex →
   Positions.Sane d.after d.pid dex
 

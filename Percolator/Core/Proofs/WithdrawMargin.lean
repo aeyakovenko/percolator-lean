@@ -52,7 +52,7 @@ private theorem untouched {old new : Chain} {k : Pubkey} (same : new.acctOrEmpty
     simp only [Chain.acctOrEmpty, removeEmptied, get] at kept ⊢
     rw [ite_eq_right kept]
 
-/-- **Sentence 9:** what stays covers the initial margin of the open positions. -/
+/-- **Sentence 8:** what stays covers the initial margin of the open positions. -/
 theorem leavesTheInitialMargin : LeavesTheInitialMargin := by
   intro dep d reached pid ok
   obtain ⟨basic, covers, settled, -, -⟩ := allowed_of_ok d ok
@@ -64,7 +64,7 @@ theorem leavesTheInitialMargin : LeavesTheInitialMargin := by
     rwa [← pid] at this
   have places := (sane.2.1 d.pfl.key mine).2.2.2
   have sums : SumsExact d.pfl.old.data := (sane.2.1 d.pfl.key mine).1
-  obtain ⟨paid, -, legs⟩ := yourFreeMoneyPays d ok
+  obtain ⟨paid, -, legs, -⟩ := yourFreeMoneyPays d ok
   have only := (nothingElseChanges d ok).1
   -- neither the portfolio nor any market of its positions moved
   have same : positions d.after d.pfl.key = positions d.c d.pfl.key := by
@@ -107,6 +107,6 @@ theorem leavesTheInitialMargin : LeavesTheInitialMargin := by
 
 theorem promises : Promises :=
   ⟨⟨allowed_of_ok, atLeast⟩, works, worksWithoutPositions, yourFreeMoneyPays, tokensArrive, nothingElseChanges,
-    theMoneyIsThere, keepsSane, leavesTheInitialMargin, examples⟩
+    keepsSane, leavesTheInitialMargin, examples⟩
 
 end Percolator.Core.Proofs.Withdraw

@@ -113,19 +113,11 @@ def TokensArrive : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
     d.amount.toNat ≤ d.source.old.splAllowance.toNat)) ∧
   Transferred d.c d.committed d.dex.before.quoteMint d.source.key d.vault.key d.payer.key d.amount
 
-/-- 6. The money stays complete. What the goal records grows by exactly the tokens that arrive in the vault, and nothing
-    else that this program records changes. For every other dex nothing changes, if its own vault is locked. -/
-def TheMoneyIsThere : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
-  FundedTransfer d.source.old d.vault.old d.amount →
-  MoneyBooked d.pid d.dex.key d.vault.key [d.goal.key] d.c d.after ∧
-  ∀ dex vault, dex ≠ d.dex.key → vault ≠ d.vault.key → Locked d.c d.pid d.sg vault →
-    MoneyBooked d.pid dex vault [] d.c d.after
-
-/-- 7. What is always true in a dex (`Sane`) stays true. -/
+/-- 6. What is always true in a dex (`Sane`) stays true. -/
 def StaysSane : Prop := ∀ (kind : Goal) (d : Call kind) (dex : Pubkey), d.ok → Sane d.c d.pid dex →
   Sane d.after d.pid dex
 
-def Promises : Prop := OnlyIf ∧ Works ∧ GoalGetsIt ∧ NothingElseChanges ∧ TokensArrive ∧ TheMoneyIsThere ∧ StaysSane
+def Promises : Prop := OnlyIf ∧ Works ∧ GoalGetsIt ∧ NothingElseChanges ∧ TokensArrive ∧ StaysSane
 
 /-- `signed` succeeds and nothing stops the payment. `unsigned`, the same call without the signature, is refused. -/
 def Shown {kind : Goal} (signed unsigned : Call kind) : Prop :=

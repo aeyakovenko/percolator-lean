@@ -150,7 +150,9 @@ theorem keepsSane : KeepsSane := by
         fun h => absurd (now.symm.trans h.2.1) (by decide), fun h => absurd (before.symm.trans h.2.1) (by decide)⟩
     · exact .inl (other d ok e ne)
 
-theorem theMoneyIsThere : TheMoneyIsThere := by
+theorem theMoneyIsThere :
+    ∀ d : Call, d.ok → ∀ dex vault, vault ≠ d.market.key →
+    MoneyBooked d.pid dex vault [d.market.key] d.c d.after := by
   intro d ok dex vault ne
   obtain ⟨noMarket, noPortfolio, none_, before, now⟩ := accounts d ok dex
   have was : owedBy d.c d.pid dex d.market.key = 0 := (ite_eq_right noMarket).trans (ite_eq_right noPortfolio)

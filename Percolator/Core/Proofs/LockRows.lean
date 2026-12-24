@@ -50,7 +50,7 @@ theorem withdraw_lock : LockOpStep IxOp.withdrawCollateral :=
     let call : Audit.Withdraw.Call := { d with enough := Proofs.Withdraw.atLeast d ok }
     have done : call.ok := ok
     have q := Proofs.Withdraw.did done
-    obtain ⟨-, data, legs⟩ := Proofs.Withdraw.yourFreeMoneyPays call done
+    obtain ⟨-, data, legs, -⟩ := Proofs.Withdraw.yourFreeMoneyPays call done
     refine of_positions sane is ?_
     by_cases mine : p = call.pfl.key
     · subst mine

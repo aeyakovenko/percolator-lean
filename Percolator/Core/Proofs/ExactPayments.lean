@@ -106,7 +106,7 @@ theorem withdraw_keeps (d : Audit.Withdraw.Call) (ok : d.ok) (dex : Pubkey)
   have p := Withdraw.did ok
   have old := p.isPortfolio
   have new := p.pflAfter ok
-  obtain ⟨now, -, legs⟩ := Withdraw.yourFreeMoneyPays d ok
+  obtain ⟨now, -, legs, -⟩ := Withdraw.yourFreeMoneyPays d ok
   refine of_accounts was sane [d.pfl.key, d.dest.key, d.vault.key]
     (fun k out => d.after_of_onlyChanges ok p.only out) fun k m => ?_
   simp only [List.mem_cons, List.not_mem_nil, or_false] at m

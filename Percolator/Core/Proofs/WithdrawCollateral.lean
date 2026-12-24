@@ -196,14 +196,20 @@ theorem yourFreeMoneyPays : YourFreeMoneyPays := by
   intro d ok
   have p := did ok
   have new := p.pflAfter ok
-  refine ⟨?_, ⟨p.isPortfolio.1, by rw [new], ?_⟩, fun j _ => ?_⟩
+  have size : d.pfl.new.data.size = d.pfl.old.data.size := by
+    rw [new]
+    exact Words.put_size ..
+  refine ⟨?_, ⟨p.isPortfolio.1, by rw [new], size⟩, fun j _ => ?_, ?_, ?_, size.trans p.isPortfolio.2.2.1,
+    capital_marker new p.isPortfolio.2.2.2⟩
   · change Rec.Portfolio.readBytes d.pfl.new.data = _
     rw [new]
     exact capital_written p.isPortfolio.2.2.1
   · rw [new]
-    exact Words.put_size ..
-  · rw [new]
     exact capital_legs j
+  · rw [new]
+    exact p.isPortfolio.1
+  · rw [new]
+    exact p.isPortfolio.2.1
 
 theorem tokensArrive : TokensArrive := by
   intro d ok funded

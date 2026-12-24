@@ -47,10 +47,6 @@ def ClosePfl.Works : Prop := ∀ d : ClosePfl, d.Allowed → d.ok
 def ClosePfl.Effect : Prop := ∀ d : ClosePfl, d.ok →
   d.pfl.Closed ∧ d.owner.new.lamports.toNat = d.owner.old.lamports.toNat + d.pfl.old.lamports.toNat ∧
   d.owner.new = { d.owner.old with lamports := d.owner.new.lamports } ∧ d.OnlyChanges [d.pfl.key, d.owner.key]
-/-- No record of the DEX loses money. `vault ≠ d.pfl.key` always holds in practice: the vault is a token account and
-the closed account is a record of this program. The same is true of the market that Op 26 closes. -/
-def ClosePfl.TheMoneyIsThere : Prop := ∀ d : ClosePfl, d.ok →
-  ∀ dex vault, vault ≠ d.pfl.key → MoneyBooked d.pid dex vault [d.pfl.key] d.c d.after
 
 /-! ### Op 26: anybody closes a resolved, empty market; its rent goes to the account the market names -/
 
@@ -65,8 +61,6 @@ def CloseMkt.Works : Prop := ∀ d : CloseMkt, d.Allowed → d.ok
 def CloseMkt.Effect : Prop := ∀ d : CloseMkt, d.ok →
   d.mkt.Closed ∧ d.dest.new.lamports.toNat = d.dest.old.lamports.toNat + d.mkt.old.lamports.toNat ∧
   d.dest.new = { d.dest.old with lamports := d.dest.new.lamports } ∧ d.OnlyChanges [d.mkt.key, d.dest.key]
-def CloseMkt.TheMoneyIsThere : Prop := ∀ d : CloseMkt, d.ok →
-  ∀ dex vault, vault ≠ d.mkt.key → MoneyBooked d.pid dex vault [d.mkt.key] d.c d.after
 
 /-- Each of the three really happens: the sentences above are about something. -/
 def Examples : Prop := (∃ d : Matcher, d.ok) ∧ (∃ d : ClosePfl, d.ok) ∧ ∃ d : CloseMkt, d.ok
