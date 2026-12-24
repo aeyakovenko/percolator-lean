@@ -15,7 +15,7 @@ def MAGIC_ADAPTER : UInt32 := 0x5044414F -- "OADP"
 def MAGIC_FEED    : UInt32 := 0x44454546 -- "FEED"
 def TAG_ORAC_AUTH : UInt32 := 0x6361726F -- "orac"
 
-/-- F3: upper bound on adapter `maxFeedAge` (slots/seconds). `Market.maxStaleness` has its own, larger bound. -/
+/-- Upper bound on adapter `maxFeedAge` (slots/seconds). `Market.maxStaleness` has its own, larger bound. -/
 def MAX_ORACLE_STALENESS : UInt64 := 9_000
 
 /-- Supported on-chain oracle account formats. -/
@@ -45,7 +45,7 @@ namespace OErr
 end OErr
 
 namespace AdpOff
-  def size              : UInt64 := 312 -- original layout, still supported for non-hybrid adapters
+  def size              : UInt64 := 312
   def magic             : UInt64 := 0   -- u32 ("OADP")
   def pdaBump           : UInt64 := 4   -- u8
   def feedType          : UInt64 := 5   -- u8 (0=Custom, 1=PythV2, 2=Chainlink, 3=Switchboard)
