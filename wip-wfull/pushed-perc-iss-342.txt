@@ -118,3 +118,5 @@ wwords-onlyitsigns
 w272-cash-floor
 wmain-once
 wdead-read-bounds
+w271-oracle-issues
+wpin-shorter-pages
