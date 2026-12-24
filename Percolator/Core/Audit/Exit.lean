@@ -109,7 +109,7 @@ def OwnExitEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt p : Pubkey
 /-- An active market in which nobody has a contract. Holders can still have units there. -/
 def NoContracts (m : Rec.Market) : Prop := m.status = STATUS_ACTIVE ∧ m.oiLong = 0 ∧ m.oiShort = 0
 
-/-- `holders` are the portfolios with units in `mkt`. -/
+/-- `holders` are all portfolios with units in `mkt`. -/
 def UnitHolders (c : Chain) (pid dex mkt : Pubkey) (holders : List Pubkey) : Prop :=
   holders.Nodup ∧ (∀ p ∈ holders, PortfolioOf c pid dex p) ∧
   ∀ p, PortfolioOf c pid dex p → (∃ l ∈ positions c p, l.market = mkt ∧ l.side ≠ SIDE_FLAT) → p ∈ holders
@@ -124,7 +124,7 @@ def WindsDown (c : Chain) (mkt : Pubkey) : Prop :=
   (marketAt c mkt).status = STATUS_WINDDOWN ∧ (marketAt c mkt).buffer = 0
 
 /-- **A market without contracts opens again.** While units are left with no contract behind them, no trade can open a
-position there. At most two calls per holder, in one slot, signed by nobody, clear the holders, and positions can be
+position there. At most two calls per holder, in one slot, signed by nobody, clear these units, and positions can be
 opened again; or a loss on the way empties the buffer and the market winds down. No holder's money falls by more than
 `lossNow`; unpaid gains are not spoken of here.
 ASSUMED: nobody but the program can sign for the vault, it holds fewer than 2^64 - 1 tokens, no account is larger than
