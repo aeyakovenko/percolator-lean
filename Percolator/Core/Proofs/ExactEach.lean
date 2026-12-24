@@ -106,10 +106,10 @@ theorem of_elsewhere {c c' : Chain} {pid dex other : Pubkey} {keys : List Pubkey
       c'.acctOrEmpty k = c.acctOrEmpty k := fun k is => rest k fun member => not (by
     obtain ⟨before, after⟩ := theirs k member
     rcases is with h | h | h | h
-    · exact Never.one_dex (.inl h) before
-    · exact Never.one_dex (.inr h) before
-    · exact Never.one_dex (.inl h) after
-    · exact Never.one_dex (.inr h) after)
+    · exact OtherDexes.one_dex (.inl h) before
+    · exact OtherDexes.one_dex (.inr h) before
+    · exact OtherDexes.one_dex (.inl h) after
+    · exact OtherDexes.one_dex (.inr h) after)
   refine of_records was (fun k => ⟨fun h => ?_, fun h => ?_⟩) (fun k => ⟨fun h => ?_, fun h => ?_⟩)
     fun k is => by rw [out k (is.imp id .inl)]
   · have eq := out k (.inr (.inr (.inl h)))

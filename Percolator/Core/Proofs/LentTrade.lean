@@ -186,7 +186,7 @@ theorem lentInsuranceComesBack {d : Deal} {matcher : List Pubkey} (done : Done d
         ¬ PortfolioOf d.before d.pid dex p ∧ ¬ PortfolioOf d.after d.pid dex p := by
       intro p one ne
       obtain ⟨before, after, -⟩ := trader done one
-      exact ⟨fun h => ne (Never.one_dex (.inr h) (.inr before)), fun h => ne (Never.one_dex (.inr h) (.inr after))⟩
+      exact ⟨fun h => ne (OtherDexes.one_dex (.inr h) (.inr before)), fun h => ne (OtherDexes.one_dex (.inr h) (.inr after))⟩
     by_cases mine : q = d.a ∨ q = d.b
     · have ne : dex ≠ d.dex := which.resolve_right fun h => mine.elim h.1 h.2
       obtain ⟨before, after⟩ := notOne q mine ne
@@ -223,7 +223,7 @@ theorem lentInsuranceComesBack {d : Deal} {matcher : List Pubkey} (done : Done d
   rotate_left
   · have no : k ∉ d.fills.map (·.market) := fun traded => by
       obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
-      exact here (Never.one_dex (.inl was) (.inl (done.markets f mem).1))
+      exact here (OtherDexes.one_dex (.inl was) (.inl (done.markets f mem).1))
     have market := untraded no
     refine (owes was (market ▸ active)).booked [] List.nodup_nil (fun _ m => absurd m List.not_mem_nil)
       (fun _ m => absurd m List.not_mem_nil) (fun _ m => absurd m List.not_mem_nil) ?_

@@ -112,6 +112,12 @@ def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reach
   let vault := (dexAt c dex).vaultPda
   Sane c dep.progId dex ∧ (OnlyItSigns dep vault → VaultUsable c dex ∧ VaultCovers c dep.progId dex vault)
 
+/-- 0b. One call at a time, on any chain: no operation spoils a sane DEX, not even with records of a DEX that is not
+    sane. Op 13 needs more: it takes the market that the position names, and does not look which DEX that market is of.
+    So here every DEX must be sane before, as sentence 0 says. -/
+def KeepsSane : Prop := ∀ (op : UInt8) (d : Attempt Percolator.Core.program op 0) (dex : Pubkey), d.ok →
+  (op = IxOp.clearDeadLeg → ∀ other, Sane d.c d.pid other) → Sane d.c d.pid dex → Sane d.after d.pid dex
+
 /-! ## 1. Capital -/
 
 def money (c : Chain) (p : Pubkey) : Nat :=

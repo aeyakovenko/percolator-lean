@@ -45,7 +45,7 @@ theorem untouched {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sane h.befo
     Untouch.Left h.before h.after p := by
   have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
   have loser : p ≠ h.loser := fun e => by
-    have here : dex = h.dex := Never.one_dex (.inr is) (.inr (e ▸ done.records.1))
+    have here : dex = h.dex := OtherDexes.one_dex (.inr is) (.inr (e ▸ done.records.1))
     rw [here] at sane
     obtain ⟨gains, other, o, b, f⟩ := filled done sane
     refine out (e ▸ ?_)
@@ -179,7 +179,7 @@ theorem lockStaysWithUnits {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sa
     unfold positions at inAfter ⊢
     rwa [acct] at inAfter
   obtain ⟨-, -, others, -, -, was⟩ := party done party_
-  have here : dex = h.dex := Never.one_dex (.inr is) (.inr was)
+  have here : dex = h.dex := OtherDexes.one_dex (.inr is) (.inr was)
   rw [here] at sane
   by_cases traded : l.market = h.market
   rotate_left

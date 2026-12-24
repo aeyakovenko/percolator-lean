@@ -120,8 +120,8 @@ theorem portfolio_owes {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
         ¬ MarketOf r.after r.pid dex a ∧ ¬ PortfolioOf r.after r.pid dex a ∧ ¬ PortfolioOf r.c r.pid dex a := by
       intro a mine
       obtain ⟨before, after⟩ := records a mine
-      exact ⟨fun is => here (Never.one_dex (.inl is) after), fun is => here (Never.one_dex (.inr is) after),
-        fun is => here (Never.one_dex (.inr is) before)⟩
+      exact ⟨fun is => here (OtherDexes.one_dex (.inl is) after), fun is => here (OtherDexes.one_dex (.inr is) after),
+        fun is => here (OtherDexes.one_dex (.inr is) before)⟩
     refine of_accounts owes _ rest ?_ fun _ a mine => ?_
     · by_cases mine : k ∈ r.portfolio.key :: r.markets.map (·.key)
       · exact fun is => absurd is (other k mine).1

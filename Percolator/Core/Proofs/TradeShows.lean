@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.ExactHistory
 import Percolator.Core.Proofs.HistoryMoney
+import Percolator.Core.Proofs.OtherDexes
 import Percolator.Core.Proofs.SaneAfter
 import Percolator.Core.Proofs.TakeoverBooked
 import Percolator.Core.Proofs.TakeoverSigned
@@ -26,15 +27,12 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit
 open Percolator.Core.Audit.Never (vaultOf)
 open Percolator.Core.Audit.Never (OnlyMarketCounters)
 open Percolator.Core.Proofs.Never (LiveDex SaneOpStep Step)
+open Percolator.Core.Proofs.OtherDexes (OthersStay)
 
 variable {run : Ptr → SolanaM Unit} {op : UInt8}
 
 /-- The entry of the history that `d` makes. -/
 def entryOf (d : Attempt run op 0) : TxEntry := .ours d.metas d.sg d.ix d.calls
-
-/-- The records of every other DEX stay as they are. -/
-def OthersStay (d : Attempt run op 0) (dex : Pubkey) : Prop := ∀ x k, x ≠ dex →
-  MarketOf d.c d.pid x k ∨ PortfolioOf d.c d.pid x k → d.after.acctOrEmpty k = d.c.acctOrEmpty k
 
 /-- `d` is the trade `t`, and `matcher` is the matcher's account in Op 23. -/
 structure IsTrade (d : Attempt run op 0) (t : TradeText.Deal) (matcher : List Pubkey) : Prop where
@@ -57,11 +55,11 @@ structure IsTakeover (d : Attempt run op 0) (h : TakeoverText.Hit) : Prop where
   only : d.OnlyChanges [h.market, h.loser, h.taker]
 
 /-- **What the handlers of Op 11 and Op 23 show.** -/
-def Trades (d : Attempt run op 0) : Prop := ∃ dex, OthersStay d dex ∧
+def Trades (d : Attempt run op 0) : Prop := ∃ dex, OthersStay d.c d.after d.pid dex ∧
   (Sane d.c d.pid dex → ∃ t matcher, t.dex = dex ∧ IsTrade d t matcher)
 
 /-- **What the handler of Op 15 shows.** -/
-def Takes (d : Attempt run op 0) : Prop := ∃ dex, OthersStay d dex ∧
+def Takes (d : Attempt run op 0) : Prop := ∃ dex, OthersStay d.c d.after d.pid dex ∧
   (Sane d.c d.pid dex → ∃ h : TakeoverText.Hit, h.dex = dex ∧ IsTakeover d h)
 
 /-! ### No account is removed at the end of the transaction -/

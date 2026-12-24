@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.NeverStep
+import Percolator.Core.Proofs.OtherDexes
 import Percolator.Core.Proofs.Program
 import Percolator.Core.Proofs.WithdrawSane
 import Percolator.Core.Proofs.ClearPositionWorks
@@ -19,32 +20,6 @@ open Percolator.Core.Impl
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.VerifiedHandler
 
 /-! ### `Sane` of a chain after a call -/
-
-/-- A market or portfolio belongs to one DEX. -/
-theorem one_dex {c : Chain} {pid a b k : Pubkey} (first : MarketOf c pid a k ∨ PortfolioOf c pid a k)
-    (second : MarketOf c pid b k ∨ PortfolioOf c pid b k) : a = b := by
-  have sizes : Rec.Market.size.toNat ≠ Rec.Portfolio.accountSize.toNat := by decide
-  rcases first with m | p
-  all_goals rcases second with m' | p'
-  · exact m.2.2.2.symm.trans m'.2.2.2
-  · exact absurd (m.2.1.symm.trans p'.2.1) sizes
-  · exact absurd (m'.2.1.symm.trans p.2.1) sizes
-  · exact p.2.2.2.symm.trans p'.2.2.2
-
-/-- A call that changes only records of one DEX, which stay records of it, keeps every other DEX sane. -/
-private theorem sane_elsewhere {c c' : Chain} {pid dex other : Pubkey} {keys : List Pubkey}
-    (sane : Sane c pid other) (ne : other ≠ dex)
-    (changed : ∀ k ∈ keys, (MarketOf c pid dex k ∨ PortfolioOf c pid dex k) ∧
-      (MarketOf c' pid dex k ∨ PortfolioOf c' pid dex k))
-    (only : ∀ k ∉ keys, c'.acctOrEmpty k = c.acctOrEmpty k) : Sane c' pid other := by
-  refine Withdraw.sane_records sane fun k is => only k fun member => ne ?_
-  obtain ⟨before, after⟩ := changed k member
-  rcases is with ⟨-, h⟩ | h | h | h | h
-  · rcases after with a | a <;> exact absurd (h.2.1.symm.trans a.2.1) (by decide)
-  · exact one_dex (.inl h) before
-  · exact one_dex (.inr h) before
-  · exact one_dex (.inl h) after
-  · exact one_dex (.inr h) after
 
 /-- Accounts that keep their SOL are not removed when the transaction ends. -/
 theorem committed_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n)
@@ -74,6 +49,40 @@ theorem committed_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d
         exact ⟨rfl, rfl, rfl, rfl, rfl⟩
     simp [Chain.acctOrEmpty, get, stays]
 
+/-! ### Every other DEX -/
+
+open LeanSVM.Verify.Query Percolator.Core.Proofs.OtherDexes Percolator.Core.Proofs.PortfolioAttempt in
+/-- A walk over the markets of a portfolio, if what it writes into a market leaves the name of the DEX alone. -/
+theorem walk_others {len : UInt64} {chk : Query (Fin 2) len.toNat Unit}
+    {dec : PassedWalk.State → Scalar PassedWalk.State}
+    {comp : PassedWalk.State → PortfolioWalk.Seen → PortfolioWalk.Place → Scalar PortfolioWalk.Written}
+    {words : PortfolioWalk.Written → LeanSVM.Writes} {entry : Ptr → SolanaM Unit} {op : UInt8}
+    (wf : (PortfolioWalk.walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
+    (ran : RanCalling ((PortfolioWalk.walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid
+      d.committed d.calls) (ok : d.ok) (clear : ∀ v, Words.Clear (words v).words 8 96) :
+    OthersStay d.c d.after d.pid (d.key 0) := by
+  obtain ⟨facts, -⟩ := facts wf d ran
+  obtain ⟨only, -, -⟩ := only_these wf d ran ok
+  obtain ⟨_, _, _, -, -, now⟩ := PortfolioTable.table_after wf d ran ok
+  obtain ⟨_, _, _, header, -⟩ := now.header
+  refine others_of fun k => ?_
+  by_cases listed : k ∈ d.key 1 :: (d.passed Rec.Market.readBytes).map (·.key)
+  rotate_left
+  · exact .inl (d.after_of_onlyChanges ok only listed)
+  right
+  left
+  rcases List.mem_cons.mp listed with rfl | market
+  · exact ⟨.inr facts.pfl, .inr ⟨now.size.trans facts.pfl.2.1.symm,
+      fun long => absurd (long.symm.trans facts.pfl.2.1) (by decide), fun _ => (congrArg Rec.Portfolio.dex header :)⟩⟩
+  · obtain ⟨a, member, rfl⟩ := List.mem_map.mp market
+    obtain ⟨v, new, -⟩ := (PortfolioWalk.walk len chk dec comp words).attempt_passed wf d ran ok _ member
+    obtain ⟨_, -, -, is⟩ := mem_passed member
+    have old : d.c.acctOrEmpty a.key = a.old := by rw [is]; rfl
+    have after : d.after.acctOrEmpty a.key = a.new := by rw [is]; rfl
+    refine ⟨.inl (facts.market a member).1, .inr ?_⟩
+    rw [old, after, new, Words.afterWrites_eq]
+    exact names_put (clear v)
+
 /-! ### Ops 10 and 12 -/
 
 open Percolator.Core.Audit.PortfolioText Percolator.Core.Proofs.PortfolioSane in
@@ -92,6 +101,33 @@ theorem portfolio_records {op : UInt8} (r : PortfolioText.Call op) (which : r.is
   rcases List.mem_cons.mp member with rfl | listed
   · exact ⟨.inr isP, .inr ((portfolio_iff which h _).mpr isP)⟩
   · exact ⟨.inl (market k listed), .inl ((market_iff which h k).mpr (market k listed))⟩
+
+/-- What Op 10 and 12 write into a market does not touch the name of its DEX. -/
+private theorem market_clear (w : PortfolioWalk.Written) :
+    Words.Clear (PortfolioWalk.poolWords w .nil).words 8 96 ∧
+    Words.Clear (PortfolioWalk.poolWords w (PortfolioWalk.sideWords w)).words 8 96 := by
+  constructor
+  · exact ClearPosition.clear_of (offs := [360, 368, 376, 384]) rfl (by decide)
+  · by_cases long : (w.side == SIDE_LONG) = true
+    · refine ClearPosition.clear_of (offs := [360, 368, 376, 384, 0, 392, 352, 320, 336, 328]) ?_ (by decide)
+      unfold PortfolioWalk.sideWords
+      simp only [ite_eq_left long]
+      rfl
+    · refine ClearPosition.clear_of (offs := [360, 368, 376, 384, 0, 392, 352, 328, 344, 320]) ?_ (by decide)
+      unfold PortfolioWalk.sideWords
+      simp only [ite_eq_right long]
+      rfl
+
+open Percolator.Core.Audit.PortfolioText Percolator.Core.Proofs.PortfolioSane in
+/-- A successful portfolio call writes only records of its DEX. -/
+theorem portfolio_others {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (ok : r.ok) :
+    OtherDexes.OthersStay r.c r.after r.pid r.dex.key := by
+  rcases which with is | is
+  all_goals cases is
+  · exact walk_others PortfolioProgram.refresh.wellFormed r (PortfolioRan.refresh_ran ok) ok
+      fun v => (market_clear v).1
+  · exact walk_others PortfolioProgram.closeBroken.wellFormed r (PortfolioRan.close_ran ok) ok
+      fun v => (market_clear v).2
 
 open Percolator.Core.Audit.PortfolioText Percolator.Core.Proofs.PortfolioSane in
 /-- A successful portfolio call in a sane DEX: a step, and every DEX is sane afterwards. -/
@@ -122,15 +158,10 @@ theorem portfolio_step {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
       rw [old]
       exact funded _ member
   have same := committed_after r ok only rich
-  refine ⟨step_of_call r ok (portfolio_kept r which h funded)
-    (noRemains_of r ok only fun k member => .inl (rich k member)) (numbered.portfolios _ _ isP), fun dex => ?_⟩
-  by_cases here : dex = r.dex.key
-  · subst here
-    exact Withdraw.sane_records (sane_after which h) fun k _ => same k
-  refine sane_elsewhere (sane dex) here (fun k member => ⟨(records k member).1, ?_⟩) only
-  unfold MarketOf PortfolioOf marketAt portfolioAt
-  rw [same k]
-  exact (records k member).2
+  exact ⟨step_of_call r ok (portfolio_kept r which h funded)
+    (noRemains_of r ok only fun k member => .inl (rich k member)) (numbered.portfolios _ _ isP), fun dex =>
+      Withdraw.sane_records (OtherDexes.sane_all (portfolio_others r which ok) (fun _ => sane_after which h) dex
+        (sane dex)) fun k _ => same k⟩
 
 /-- Op 10, over a history. -/
 theorem refresh_step (d : Attempt Percolator.Core.program IxOp.refreshLeg 0) (ok : d.ok)
@@ -146,6 +177,25 @@ theorem closeBroken_step (d : Attempt Percolator.Core.program IxOp.liquidate 0) 
   portfolio_step r (.inr rfl) ok numbered sane
 
 /-! ### Op 13 -/
+
+/-- A successful call writes only records of the DEX of its portfolio. This needs that DEX to be sane: the program
+    compares the market with the one that the position names, and does not look which DEX the market is of. -/
+theorem clear_others (r : Audit.ClearPosition.Call) (happened : r.Happened) :
+    OtherDexes.OthersStay r.c r.after r.pid r.dex := by
+  have isPfl := Proofs.ClearPosition.is_portfolio r happened.1
+  obtain ⟨⟨l, only, -⟩, -, market, portfolio, -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
+  refine OtherDexes.others_of fun k => ?_
+  by_cases mine : k ∈ [r.mkt.key, r.pfl.key]
+  rotate_left
+  · exact .inl (r.after_of_onlyChanges happened.1 rest mine)
+  right
+  left
+  rcases List.mem_cons.mp mine with rfl | mine
+  · exact ⟨.inl only.2.1, .inr ⟨market.2.1.trans only.2.1.2.1.symm, fun _ => market.2.2.2.trans only.2.1.2.2.2.symm,
+      fun long => absurd (long.symm.trans only.2.1.2.1) (by decide)⟩⟩
+  obtain rfl := List.mem_singleton.mp mine
+  exact ⟨.inr isPfl, .inr ⟨portfolio.2.1.trans isPfl.2.1.symm,
+    fun long => absurd (long.symm.trans isPfl.2.1) (by decide), fun _ => portfolio.2.2.2.trans isPfl.2.2.2.symm⟩⟩
 
 /-- Op 13, over a history. -/
 theorem clear_step (d : Attempt Percolator.Core.program IxOp.clearDeadLeg 0) (ok : d.ok)
@@ -167,15 +217,9 @@ theorem clear_step (d : Attempt Percolator.Core.program IxOp.clearDeadLeg 0) (ok
     exact ⟨.inr isPfl, .inr portfolio⟩
   have rich : ∀ k ∈ [r.mkt.key, r.pfl.key], (r.after.acctOrEmpty k).lamports ≠ 0 := fun k mine =>
     after.2.2.2 k (.inr (records k mine).2)
-  refine ⟨step_of_call r ok (clear_kept r happened) (noRemains_of r ok rest fun k mine => .inl (rich k mine))
-    (numbered.portfolios _ _ isPfl), fun dex => ?_⟩
-  by_cases here : dex = r.dex
-  · rw [here]
-    exact Withdraw.sane_records after fun k _ => same k
-  refine sane_elsewhere (sane dex) here (fun k mine => ⟨(records k mine).1, ?_⟩) rest
-  unfold MarketOf PortfolioOf marketAt portfolioAt
-  rw [same]
-  exact (records k mine).2
+  exact ⟨step_of_call r ok (clear_kept r happened) (noRemains_of r ok rest fun k mine => .inl (rich k mine))
+    (numbered.portfolios _ _ isPfl), fun dex =>
+      Withdraw.sane_records (OtherDexes.sane_all (clear_others r happened) (fun _ => after) dex (sane dex)) fun k _ => same k⟩
 
 /-! ### The three, as the induction over histories takes them -/
 

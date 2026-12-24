@@ -26,6 +26,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Headline (LossesFit)
 open Percolator.Core.Proofs.Never (GrowthAllowed GrowthOpStep Statuses)
+open Percolator.Core.Proofs.OtherDexes (OthersStay)
 
 variable {run : Ptr → SolanaM Unit} {op : UInt8}
 
@@ -50,11 +51,11 @@ structure Inside (d : Attempt run op 0) (dex : Pubkey) : Prop where
   left : ∀ p, PortfolioOf d.c d.pid dex p → Untouch.Stranger d.c p d.metas d.sg → Untouch.Left d.c d.committed p
 
 /-- In every other DEX nothing changes. -/
-private theorem other {d : Attempt run op 0} (ok : d.ok) {home dex : Pubkey} (others : OthersStay d home)
+private theorem other {d : Attempt run op 0} (ok : d.ok) {home dex : Pubkey} (others : OthersStay d.c d.after d.pid home)
     (ne : dex ≠ home) (sane : Sane d.c d.pid dex) : Inside d dex := by
   have same : ∀ k, MarketOf d.c d.pid dex k ∨ PortfolioOf d.c d.pid dex k →
       d.committed.acctOrEmpty k = d.c.acctOrEmpty k := fun k is => by
-    have eq := others dex k ne is
+    have eq := others dex k ne (.inl (is.imp id .inl))
     refine (Pays.committed_after ok ?_).trans eq
     rw [eq]
     rcases is with h | h
@@ -178,7 +179,7 @@ theorem trade_covered (shows : ∀ d : Attempt run op 0, d.ok → Trades d) (d :
       rw [← is.pid] at isP
       rw [← is.after]
       exact Covered.trade is.done both isP alone.1 alone.2
-    · exact .account (others dex p here (.inr isP))
+    · exact .account (others dex p here (.inl (.inr (.inl isP))))
 
 /-- **Op 15.** -/
 theorem takeover_covered (shows : ∀ d : Attempt run op 0, d.ok → Takes d) (d : Attempt run op 0) (ok : d.ok) :
@@ -196,7 +197,7 @@ theorem takeover_covered (shows : ∀ d : Attempt run op 0, d.ok → Takes d) (d
       rw [← is.pid] at sane isP
       rw [← is.after]
       exact Covered.takeover is.done signed sane isP alone.1 free covered
-    · exact .account (others dex p here (.inr isP))
+    · exact .account (others dex p here (.inl (.inr (.inl isP))))
 
 /-! ### All rows -/
 

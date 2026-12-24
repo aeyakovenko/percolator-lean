@@ -68,8 +68,8 @@ theorem lentInsuranceComesBack {h : Hit} (done : Done h) (sane : Sane h.before h
     by_cases party_ : q = h.loser ∨ q = h.taker
     · have before : PortfolioOf h.before h.pid h.dex q := (party done party_).2.2.2.2.2
       have after := (kinds_after done sane q).2.1.mpr before
-      exact ⟨fun x => (Never.one_dex (.inr x) (.inr before)) ▸ after,
-        fun x => (Never.one_dex (.inr x) (.inr after)) ▸ before⟩
+      exact ⟨fun x => (OtherDexes.one_dex (.inr x) (.inr before)) ▸ after,
+        fun x => (OtherDexes.one_dex (.inr x) (.inr after)) ▸ before⟩
     by_cases isM : q = h.market
     · subst isM
       have market := (kinds_after done sane h.market).1.mpr done.records.2.2
