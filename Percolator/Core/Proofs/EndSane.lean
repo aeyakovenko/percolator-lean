@@ -132,7 +132,15 @@ theorem resolve_sane (d : ResolveCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d
       exact c4.1 notFlat
   · by_cases e : k = d.mkt.key
     · subst e
-      have old := limits d.mkt.key ((markets _).mp hk)
+      have old := (limits d.mkt.key ((markets _).mp hk)).1
+      have started : (marketAt d.after d.mkt.key).premiumSlot.toNat ≤ d.after.slot.toNat := by
+        have s := (limits d.mkt.key ((markets _).mp hk)).2
+        rw [show marketAt d.after d.mkt.key = _ from now]
+        unfold settled Percolator.Core.Audit.Resolve.handOn
+        split
+        · split <;> exact Nat.le_trans s (Percolator.DexSol.later d ok)
+        · exact Nat.le_trans s (Percolator.DexSol.later d ok)
+      refine ⟨?_, started⟩
       rw [show marketAt d.after d.mkt.key = _ from now]
       have was : marketAt d.c d.mkt.key = d.mkt.before := rfl
       rw [was] at old
@@ -155,7 +163,8 @@ theorem resolve_sane (d : ResolveCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d
           c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, fun _ => rfl,
           fun h => absurd h idle, keys.1, keys.2.1, .inr rfl, fun _ => rfl, ratio⟩
     · rw [other k e]
-      exact limits k ((markets k).mp hk)
+      exact ⟨(limits k ((markets k).mp hk)).1, Nat.le_trans (limits k ((markets k).mp hk)).2
+          (Percolator.DexSol.later d ok)⟩
   · rcases hk with ⟨eDex, isDex⟩ | hk
     · exact dex_rich (rich k) eDex isDex (same k (ne_dex_size isDex size' (by decide)))
     have before := rich k (.inr (hk.imp (markets k).mp (portfolios k).mp))
@@ -421,9 +430,17 @@ theorem claim_sane (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
     · rw [others_ p e hp', otherPositions p e hp']
       exact ⟨exact_, free, once, old⟩
   · have hk' := (markets k).mp hk
-    have old := limits k hk'
+    have old := (limits k hk').1
+    have s := (limits k hk').2
     by_cases e : k = d.mkt.key
     · subst e
+      have started : (marketAt d.after d.mkt.key).premiumSlot.toNat ≤ d.after.slot.toNat := by
+        rw [show marketAt d.after d.mkt.key = _ from now]
+        unfold settled Percolator.Core.Audit.Resolve.handOn
+        split
+        · split <;> exact Nat.le_trans s (Percolator.DexSol.later d ok)
+        · exact Nat.le_trans s (Percolator.DexSol.later d ok)
+      refine ⟨?_, started⟩
       rw [show marketAt d.after d.mkt.key = _ from now]
       rw [show marketAt d.c d.mkt.key = d.mkt.before from was] at old
       have resolved : d.mkt.before.status = STATUS_RESOLVED := (claim_onlyIf d ok).2.2.2.2.2.2.2.2.1
@@ -452,7 +469,7 @@ theorem claim_sane (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
     · have e' : k ≠ d.pfl.key := fun h => not_market pSize (h ▸ hk')
       have r : marketAt d.after k = marketAt d.c k := by simp only [marketAt, same k e e']
       rw [r]
-      exact old
+      exact ⟨old, Nat.le_trans s (Percolator.DexSol.later d ok)⟩
   · rcases hk with ⟨eDex, isDex⟩ | hk
     · exact dex_rich (rich k) eDex isDex
         (same k (ne_dex_size isDex mSize' (by decide)) (ne_dex_size isDex pSize' (by decide)))

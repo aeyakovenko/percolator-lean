@@ -669,7 +669,7 @@ theorem clear_owes (r : Call) (h : r.Happened) (dex k : Pubkey) (owes : Owes r.c
           r.m'.kShort = r.m.kShort ∧ r.m'.remLong = r.m.remLong ∧ r.m'.remShort = r.m.remShort := by
         rw [f.newMarket]
         split <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-      exact .kept f.marketOwner (by rw [f.marketSize]; decide) f.marketMarker all.1 all.2.1 all.2.2.1 all.2.2.2.1
+      exact .kept f.marketOwner (by rw [f.marketSize]) f.marketMarker all.1 all.2.1 all.2.2.1 all.2.2.2.1
         all.2.2.2.2.1 all.2.2.2.2.2.1 all.2.2.2.2.2.2.1 all.2.2.2.2.2.2.2.1
         all.2.2.2.2.2.2.2.2
     · obtain ⟨data, size, marker, eq⟩ := f.portfolioData
@@ -680,11 +680,10 @@ theorem clear_owes (r : Call) (h : r.Happened) (dex k : Pubkey) (owes : Owes r.c
       decide
   rcases List.mem_cons.mp m with rfl | m
   · obtain ⟨data, size, -, eq⟩ := f.marketData
-    refine .market (by rw [f.marketSize]; decide) ?_
+    refine .market (by rw [f.marketSize]) ?_
     rw [eq]
     change data.size = _
     rw [size]
-    decide
   obtain rfl := List.mem_singleton.mp m
   have same : due r.after r.pfl.key k = due r.c r.pfl.key k := by
     refine due_of_worth index_ fun j within => ?_

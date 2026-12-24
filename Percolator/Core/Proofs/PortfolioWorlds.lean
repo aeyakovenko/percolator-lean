@@ -60,7 +60,7 @@ def marketWords (s : Spec) : List (Nat × UInt64) :=
   [(0, MAGIC_MARKET.toUInt64 ||| (s.status.toUInt64 <<< 32)), (8, s.id), (16, 10), (112, 9), (144, s.bufferKey),
     (256, 5), (264, 10), (280, 1000000), (288, s.last), (296, PREM_ZERO), (304, 100000000), (312, 100000000),
     (320, s.units), (328, s.units), (336, s.units), (344, s.units), (352, if flat s then 0 else 1), (360, s.pool),
-    (376, s.unpaid), (392, s.buffer), (408, s.num), (416, s.den)]
+    (376, s.unpaid), (392, s.buffer), (408, s.num), (416, s.den), (448, PREM_ZERO)]
 
 def marketOf (s : Spec) : Rec.Market where
   status := s.status
@@ -102,6 +102,8 @@ def marketOf (s : Spec) : Rec.Market where
   bufferAuth := key s.bufferKey
   remLong := 0
   remShort := 0
+  premiumSlot := 0
+  fundingOwed := PREM_ZERO
 
 def legOf (s : Spec) : Rec.Leg := ⟨1, s.side, 0, 0, s.id, place s, s.units, s.entryK, s.unpaid, 0, 0, s.lock⟩
 def legWords (o : Nat) (s : Spec) : List (Nat × UInt64) :=
@@ -127,7 +129,7 @@ def dex : ChainAcct := ⟨key 10, key 1, 1, bytes 80 [(0, MAGIC_DEX.toUInt64)], 
 def portfolio : ChainAcct := ⟨key 12, key 1, 1, bytes 904 (portfolioWords w), false⟩
 /-- The DEX's vault with 1000 tokens. -/
 def vault : ChainAcct := ⟨key 13, splTokenProgId, 1, bytes 165 [(64, 1000)], false⟩
-def market (s : Spec) : ChainAcct := ⟨place s, key 1, 1, bytes 440 (marketWords s), false⟩
+def market (s : Spec) : ChainAcct := ⟨place s, key 1, 1, bytes Rec.Market.size.toNat (marketWords s), false⟩
 def accounts : List ChainAcct := dex :: portfolio w :: vault :: w.specs.map market
 def chain : Chain := WitnessAuto.mkChain 100 (accounts w)
 
@@ -141,8 +143,9 @@ instance (s : Spec) : Decidable (positionHolds s) := by unfold positionHolds; in
 
 def marketHolds (s : Spec) : Prop :=
   let m := marketOf s
-  Rec.Market.readBytes (bytes 440 (marketWords s)) = m ∧
-  byteArrayReadU32 (bytes 440 (marketWords s)) 0 = Rec.Market.marker ∧ Limits m ∧ m.marketId ≠ 0 ∧ positionHolds s
+  Rec.Market.readBytes (bytes Rec.Market.size.toNat (marketWords s)) = m ∧
+  byteArrayReadU32 (bytes Rec.Market.size.toNat (marketWords s)) 0 = Rec.Market.marker ∧ Limits m ∧ m.marketId ≠ 0 ∧
+      positionHolds s
 
 /-- Everything about one world that is not true of all of them. -/
 structure Holds : Prop where
@@ -385,7 +388,7 @@ theorem sane : Sane (chain w) (key 1) (key 10) := by
       exact ⟨is_market h m', rfl, some, sides, empty, live, Nat.zero_le _, Nat.zero_le _⟩
   · obtain ⟨s, m, rfl⟩ := only_market hk
     rw [market_rec h m]
-    exact (h.each s m).2.2.1
+    exact ⟨(h.each s m).2.2.1, Nat.zero_le _⟩
   · rcases hk with ⟨e, -⟩ | hk | hk
     · rw [e, dex_acct h]
       exact (by decide : (1 : UInt64) ≠ 0)

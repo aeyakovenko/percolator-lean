@@ -284,7 +284,8 @@ structure Fine (l : List ChainAcct) (markets : List Pubkey) : Prop where
     (q.side = SIDE_FLAT ↔ q.rawBasis = 0) ∧
     (q.side ≠ SIDE_FLAT → (marketAt (chainOf l) q.market).status ≠ STATUS_RESOLVED) ∧
     q.cachedMm.toNat ≤ 2 ^ 57 ∧ q.cachedIm.toNat ≤ 2 ^ 57
-  limits : ∀ k ∈ markets, Limits (marketAt (chainOf l) k)
+  limits : ∀ k ∈ markets,
+    Limits (marketAt (chainOf l) k) ∧ (marketAt (chainOf l) k).premiumSlot.toNat ≤ (chainOf l).slot.toNat
   held : ∀ k ∈ markets ++ portfolios ++ [key 10], ((chainOf l).acctOrEmpty k).lamports ≠ 0
 
 theorem Fine.market_of {l markets} (f : Fine l markets) {k : Pubkey} (h : MarketOf (chainOf l) (key 1) (key 10) k) :

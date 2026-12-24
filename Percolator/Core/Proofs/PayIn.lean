@@ -120,7 +120,7 @@ theorem bounded (kind : Goal) (now : UInt64) : (kind.handler now).toUpdateN.Boun
       · exact ⟨trivial, show 0 + 4 ≤ 80 by decide⟩
       · first
           | exact ⟨trivial, show 0 + 4 ≤ Rec.Portfolio.accountSize.toNat by decide⟩
-          | exact ⟨trivial, show 0 + 4 ≤ 440 by decide⟩
+          | exact ⟨trivial, show 0 + 4 ≤ Rec.Market.size.toNat by decide⟩
     · have dexSize : UInt64.ofNat (x.acct Deposit.dex).data.size = 80 :=
         (sat _ (.tail _ (.head _))).exactSize 80 rfl
       have goalSize := (sat _ (.tail _ (.tail _ (.head _)))).exactSize _ rfl
@@ -783,7 +783,7 @@ theorem staysSane (kind : Goal) (d : Call kind) (dex : Pubkey) (ok : d.ok) (sane
   · have old := (isMarket k).mp isK
     obtain ⟨i, b, eq⟩ := recs k old
     rw [eq]
-    exact limits k old
+    exact ⟨(limits k old).1, Nat.le_trans (limits k old).2 (Percolator.DexSol.later d ok)⟩
   · rcases is with ⟨eDex, isDex⟩ | is
     · have ne : k ≠ d.goal.key := ne_dex_size isDex goalSizeNow (by cases kind <;> decide)
       have out : k ∉ [d.source.key, d.vault.key] := fun token =>

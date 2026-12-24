@@ -35,7 +35,8 @@ theorem plan_ok {a : InitArgs} {m : InitMkt} {d : UInt64} (h : (initPlan a m).ev
       a.horizon ≤ MAX_MARK_HORIZON_SLOTS ∧ a.maxDrift ≤ MAX_STALENESS) ∧
     1 ≤ d ∧
     (m.funding ≠ 0 ∧ 0 < m.tradeFee ∧ m.tradeFee ≤ BPS_DEN ∧
-      d = (m.funding >>> 48) &&& 0xFFFF ∧ (m.funding >>> 32) &&& 0xFFFF ≤ MAX_FUND_8H_BPS ∧
+      d = (m.funding >>> 48) &&& 0xFFFF ∧ m.maxMove ≤ (m.funding >>> 32) &&& 0xFFFF ∧
+      (m.funding >>> 32) &&& 0xFFFF ≤ MAX_FUND_8H_BPS ∧
       evBudgetOkU64 m.maxMove ((m.funding >>> 32) &&& 0xFFFF) d m.tradeFee a.horizon = true) := by
   unfold initPlan at h
   obtain ⟨_, h1, h⟩ := Scalar.eval_ok_bind.mp h
@@ -57,12 +58,12 @@ theorem plan_ok {a : InitArgs} {m : InitMkt} {d : UInt64} (h : (initPlan a m).ev
     ge_iff_le, gt_iff_lt] at h1 h2 h3 h5 h6
   obtain ⟨⟨⟨r1, r2⟩, r3⟩, r4⟩ := h1
   obtain ⟨⟨⟨⟨⟨g1, g2⟩, g3⟩, g4⟩, g5⟩, g6⟩ := h5
-  obtain ⟨⟨⟨⟨f1, f2⟩, f3⟩, f4⟩, f5⟩ := h6
+  obtain ⟨⟨⟨⟨⟨f1, f2⟩, f3⟩, f4⟩, reach⟩, f5⟩ := h6
   refine ⟨⟨r1, r2, r3, r4⟩, h2, h3, h4, ⟨g1, g2, g3, g4, g5, g6⟩, ?_, ?_⟩
   · rw [← h]
     exact f4
   · rw [← h]
-    exact ⟨f1, f2, f3, rfl, f5, h7⟩
+    exact ⟨f1, f2, f3, rfl, reach, f5, h7⟩
 
 private theorem bps : BPS_DEN.toNat = 10000 := by decide
 
@@ -139,14 +140,19 @@ theorem fee_iff {move fund decay fee horizon : UInt64} (moves : move ≤ BPS_DEN
 theorem accepted {a : InitArgs} {m : InitMkt} {d : UInt64} (h : (initPlan a m).eval = .ok d) :
     Accepted a m ∧ d = decayOf m := by
   obtain ⟨market, margins, ⟨some_, wide⟩, feed, ⟨young, old, conf, near, far, drift⟩, lasts,
-    funded, paid, most, is, fund, fee⟩ := plan_ok h
+    funded, paid, most, is, reach, fund, fee⟩ := plan_ok h
   subst is
+  have paid_ := (fee_iff market.2.2.2 fund (low_half _) most far).mp fee
+  rw [Nat.max_eq_left (UInt64.le_iff_toNat_le.mp reach)] at paid_
   exact ⟨{ market, feed := (handled _).mp feed, ages := ⟨young, old⟩, conf, horizon := ⟨near, far⟩
-           drifting := drift, margins, band := ⟨some_, (band_iff margins).mp wide⟩, funding := ⟨funded, lasts, fund⟩
-           fee := ⟨paid, most, (fee_iff market.2.2.2 fund (low_half _) most far).mp fee⟩ }, rfl⟩
+           drifting := drift, margins, band := ⟨some_, (band_iff margins).mp wide⟩, reach
+           funding := ⟨funded, lasts, fund⟩, fee := ⟨paid, most, paid_⟩ }, rfl⟩
 
 theorem planned {a : InitArgs} {m : InitMkt} (h : Accepted a m) : (initPlan a m).eval = .ok (decayOf m) := by
-  have fee := (fee_iff h.market.2.2.2 h.funding.2.2 (low_half _) h.fee.2.1 h.horizon.2).mpr h.fee.2.2
+  have fee : evBudgetOkU64 m.maxMove (maxFundOf m) (decayOf m) m.tradeFee a.horizon = true := by
+    refine (fee_iff h.market.2.2.2 h.funding.2.2 (low_half _) h.fee.2.1 h.horizon.2).mpr ?_
+    rw [Nat.max_eq_left (UInt64.le_iff_toNat_le.mp h.reach)]
+    exact h.fee.2.2
   have wide := (band_iff h.margins).mpr h.band.2
   unfold initPlan
   refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ?_, ?_⟩
@@ -160,7 +166,8 @@ theorem planned {a : InitArgs} {m : InitMkt} (h : Accepted a m) : (initPlan a m)
   · simpa [and_assoc] using And.intro h.ages.1 (And.intro h.ages.2 (And.intro h.conf
       (And.intro h.horizon.1 (And.intro h.horizon.2 h.drifting))))
   refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ?_, ?_⟩
-  · have := And.intro h.funding.1 (And.intro h.fee.1 (And.intro h.fee.2.1 h.funding.2))
+  · have := And.intro h.funding.1 (And.intro h.fee.1 (And.intro h.fee.2.1
+      (And.intro h.funding.2.1 (And.intro h.reach h.funding.2.2))))
     unfold decayOf maxFundOf at this
     simpa [and_assoc] using this
   refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr fee, ?_⟩

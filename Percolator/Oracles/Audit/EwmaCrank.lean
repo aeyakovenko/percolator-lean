@@ -1,6 +1,7 @@
 import LeanSVM.Verify.CalleeDeployed
 import LeanSVM.Verify.DslPdaGate
 import LeanSVM.Verify.HandlerMeets
+import Percolator.Core.Audit.Funding
 import Percolator.Core.Audit.PriceAnswers
 import Percolator.EwmaOracle
 import Percolator.Oracles.Audit.AdapterRead
@@ -21,6 +22,7 @@ cases:
 
 In a market with open positions the mark goes there in steps. All prices are in millionths of a dollar. So
 `BPS_DEN ≤ p` (10,000) says that the price `p` is at least $0.01.
+The oracle takes the feed's price as it is: it has no ratio.
 
 Accounts: oracle (writable), market (writable), feed, the oracle's signing address, Percolator Core.
 Data: `[1, format of the feed]`.
@@ -29,7 +31,7 @@ set_option autoImplicit false
 
 namespace Percolator.Oracles.Audit.EwmaCrank
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.DslPdaExt Percolator Percolator.Oracle Percolator.OracleAdapter
-open Percolator.EwmaOracle Percolator.Core.Audit.PriceAnswers
+open Percolator.EwmaOracle Percolator.Core.Audit Percolator.Core.Audit.PriceAnswers
 open Percolator.Oracles.Audit.AdapterRead (Young)
 
 accounts CrankAccounts := oracle, market, feed, authority, core
@@ -139,7 +141,7 @@ def NeverStuck : Prop := ∀ (x : Facts) (o : CrankOut), x.decides = .ok o → x
 
 /-- 4. Rounding loses nothing when the oracle is cranked more often. At the same mark and premium, two cranks one after
     the other have as much due as one crank over both waits, if the waits together are at most `decay`. But `allowed`
-    cuts each crank on its own, and Core lets the premium fade between them. -/
+    cuts each crank on its own, and the premium fades between them. -/
 def CranksAddUp : Prop := ∀ (x : Facts) (first second third : UInt64), first ≤ second → second ≤ third →
   third.toNat - first.toNat ≤ x.cfg.decay.toNat →
   (x.between first second).due + (x.between second third).due = (x.between first third).due
@@ -164,8 +166,8 @@ def Judged (pyth : Bool) (now : Now) (maxAge : UInt64) (s : Seen) (q : Quote) : 
 
 /-! ### The program -/
 
-/-- The data of Core's Op 4: the mark, and no funding. -/
-def request (o : CrankOut) : List UInt8 := IxOp.updateOracle :: (u64ToLeBytes o.mark ++ 0 :: u64ToLeBytes 0)
+/-- The data of Core's Op 4: the mark. -/
+def request (o : CrankOut) : List UInt8 := IxOp.updateOracle :: u64ToLeBytes o.mark
 
 namespace Crank
 variable (d : Crank)
@@ -181,7 +183,8 @@ def Reads (q : Quote) : Prop :=
     ∃ s, (reader d.kind 2 (.field 0 Rec.Oracle.liveFeedIdOff) now).eval d.inputs = .ok s ∧
       Judged (d.kind == FEED_PYTH_V2) now o.maxFeedAge s q
 
-/-- What it reads in the oracle and in the market, with what the feed says. -/
+/-- What it reads in the oracle and in the market, with what the feed says. The premium is what is left of it at this
+    slot after the market's fade. -/
 def facts (q : Quote) : Facts :=
   let o := d.oracle.before
   let m := d.market.before
@@ -191,7 +194,8 @@ def facts (q : Quote) : Facts :=
       horizon := o.markHorizonSlots, maxConf := o.maxConfBps, maxAge := o.maxFeedAge, band := o.ahBandBps
       feedKind := o.feedKind, bump := o.pdaBump }
     mkt := {
-      mark := m.markPrice, lastSlot := m.lastOracleSlot, maxMove := m.maxMoveBps, premium := m.premiumEwma
+      mark := m.markPrice, lastSlot := m.lastOracleSlot, maxMove := m.maxMoveBps
+      premium := UInt64.ofNat (PREM_ZERO.toNat + Funding.premiumAt m d.c.slot.toNat).toNat
       empty := m.oiLong == 0 && m.oiShort == 0 && m.rawBasisLong == 0 && m.rawBasisShort == 0 } }
 
 /-- The feed says something, and from that the program decides `o`. -/

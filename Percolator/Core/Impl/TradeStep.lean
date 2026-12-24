@@ -10,7 +10,9 @@ open Percolator.Core.Impl.Settle (least excess)
 
 /-- Numbers of the market that a trade only reads. -/
 structure Terms extends Settle.Terms where
-  (feeBps maxContracts maxMoveBps : UInt64)
+  (feeBps maxContracts : UInt64)
+  /-- The largest premium, what it loses in a slot, and the slot of the last price update (`Core/Audit/Funding.lean`). -/
+  (premTop premSpeed lastSlot : UInt64)
   /-- The market keeps a premium average. -/
   premium : Bool
 
@@ -21,7 +23,7 @@ structure Terms extends Settle.Terms where
     Without a fee, or in a market that does not keep it, it does not move. -/
 @[inline] def movePremium (t : Terms) (qty contracts price old : UInt64) : UInt64 :=
   let gap := excess price t.mark + excess t.mark price
-  let distance := least (gap * POS_SCALE / t.mark) (t.maxMoveBps * 100) * POS_SCALE
+  let distance := least (gap * POS_SCALE / t.mark) (t.premTop / POS_SCALE) * POS_SCALE
   let target := if t.mark ≤ price then PREM_ZERO + distance else PREM_ZERO - distance
   let weight := least (qty * POS_SCALE / contracts) MAX_PREM_WEIGHT_E6
   if t.feeBps = 0 || !t.premium then old

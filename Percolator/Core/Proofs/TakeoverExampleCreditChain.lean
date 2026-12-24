@@ -46,7 +46,8 @@ theorem real : ∀ p ∈ portfolios, ∀ q ∈ positions chain p,
     (q.side ≠ SIDE_FLAT → (marketAt chain q.market).status ≠ STATUS_RESOLVED) ∧
     q.cachedMm.toNat ≤ 2 ^ 57 ∧ q.cachedIm.toNat ≤ 2 ^ 57 := by
   kernel_facts
-theorem limits : ∀ k ∈ passed, Limits (marketAt chain k) := by
+theorem limits : ∀ k ∈ passed,
+    Limits (marketAt chain k) ∧ (marketAt chain k).premiumSlot.toNat ≤ chain.slot.toNat := by
   kernel_facts [Limits]
 theorem held : ∀ k ∈ passed ++ portfolios ++ [key 10], (chain.acctOrEmpty k).lamports ≠ 0 := by
   decide +kernel

@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.TradeJoin
 import Percolator.Core.Proofs.TradeDone
 import Percolator.Core.Proofs.TradeReducing
@@ -418,7 +419,7 @@ theorem reducing_passes {c : Chain} {pid dex a b vault : Pubkey} {fills : List F
     have le := (buys f hf).2
     have : TradeSides.worth (f.m c).rawBasisShort.toNat (f.m c).oiShort.toNat
         (Proofs.TradeRead.legAt c f.buyer f.market).rawBasis.toNat < 2 ^ 64 := by
-      have cut := (sane.2.2.1 _ (markets f hf).1).2.2.2.2.1
+      have cut := (sane.limits _ (markets f hf).1).2.2.2.2.1
       have raw := (Proofs.TradeRead.legAt c f.buyer f.market).rawBasis.toNat_lt
       unfold TradeSides.worth
       split
@@ -447,7 +448,7 @@ theorem reducing_passes {c : Chain} {pid dex a b vault : Pubkey} {fills : List F
     obtain ⟨sideB, holdB⟩ := sells f hf
     obtain ⟨longs, shorts, owed, legs⟩ := inside f hf
     have q : (Proofs.TradeRead.orderOf f).qty.toNat = f.qty := Proofs.TradeWorks.ofNat_toNat (small f hf)
-    have limits := Proofs.TradeRead.inLimits_of (sane.2.2.1 _ (markets f hf).1)
+    have limits := Proofs.TradeRead.inLimits_of (sane.limits _ (markets f hf).1)
     have pos : (0 : UInt64) < (Proofs.TradeRead.orderOf f).qty := by
       rw [UInt64.lt_iff_toNat_lt, q]
       exact some
@@ -476,6 +477,7 @@ theorem reducing_passes {c : Chain} {pid dex a b vault : Pubkey} {fills : List F
       exact ⟨ite_eq_right (show ¬ SIDE_LONG = SIDE_SHORT by decide), ite_eq_left rfl⟩
     rcases (markets f hf).2 with ⟨x, y⟩ | ⟨x, y⟩
     · have is : Proofs.TradeRead.offerOf c a b f = ⟨Proofs.TradeRead.termsOf (f.m c), Proofs.TradeRead.orderOf f,
+        c.slot,
           Proofs.TradeRead.bookOf (f.m c), true, Proofs.TradeRead.holding (Proofs.TradeRead.legAt c a f.market),
           Proofs.TradeRead.holding (Proofs.TradeRead.legAt c b f.market)⟩ := by
         unfold Proofs.TradeRead.offerOf
@@ -494,6 +496,7 @@ theorem reducing_passes {c : Chain} {pid dex a b vault : Pubkey} {fills : List F
       · exact two_legs _ _ (sideA ▸ nonflat.1) (sideB ▸ nonflat.2) legs
     · have no : ¬ f.buyer = a := fun e => two (e.symm.trans x)
       have is : Proofs.TradeRead.offerOf c a b f = ⟨Proofs.TradeRead.termsOf (f.m c), Proofs.TradeRead.orderOf f,
+          c.slot,
           Proofs.TradeRead.bookOf (f.m c), false, Proofs.TradeRead.holding (Proofs.TradeRead.legAt c a f.market),
           Proofs.TradeRead.holding (Proofs.TradeRead.legAt c b f.market)⟩ := by
         unfold Proofs.TradeRead.offerOf

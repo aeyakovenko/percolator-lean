@@ -65,8 +65,8 @@ theorem price : OpMoney IxOp.updateOracle := by
   have count := (exactly_ok d.fits same ran).1
   let call : Price := { d with enough := Nat.le_of_eq count.symm }
   have done : call.ok := ok
-  have was := ((price_works call).mp done).2.2.2.2.2.1
-  obtain ⟨-, -, is, only⟩ := price_effect call done
+  have was := (price_checks call done).2.2.2.2.2.1
+  obtain ⟨_, -, -, -, is, only⟩ := price_written call done
   refine records_step call done step numbered pid only (fun k member => ?_) fun x vault _ out =>
     booked_out call done (one _) only out (price_money call done x vault)
   obtain rfl := List.mem_singleton.mp member

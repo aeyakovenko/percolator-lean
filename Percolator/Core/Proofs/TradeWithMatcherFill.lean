@@ -40,23 +40,23 @@ theorem accept_ok {buys onlyReduce most limit price size had : UInt64}
     simp [worse] at h3
 
 /-- The fill as the calculation takes it: `x` is the taker's position, `y` the maker's. -/
-def offerOf (buys price size : UInt64) (w : TradeRecords.Market) (x y : Position) : Offer :=
-  ⟨termsOf w, ⟨size, price⟩, bookOf w, buys != 0, x, y⟩
+def offerOf (buys price size slot : UInt64) (w : TradeRecords.Market) (x y : Position) : Offer :=
+  ⟨termsOf w, ⟨size, price⟩, slot, bookOf w, buys != 0, x, y⟩
 
-structure FilledWell (buys onlyReduce most limit price size : UInt64) (w : TradeRecords.Market) (x y : Position)
+structure FilledWell (buys onlyReduce most limit price size slot : UInt64) (w : TradeRecords.Market) (x y : Position)
     (v : Filled) : Prop where
   /-- The market has a price, and it is active (0) or winds down (1). -/
   market : w.mark ≠ 0 ∧ (w.word0 >>> 32) &&& 0xFF ≤ 1
   order : ∃ had, (worth ⟨pick buys w.kS w.kL, pick buys w.cS w.cL, pick buys w.uS w.uL⟩
     (pick buys x.short x.long)).eval = .ok had ∧ Accepted buys onlyReduce most limit price size had
-  run : (offerOf buys price size w x y).run.eval = .ok (resultOf v)
-  creditA : ((resultOf v).credit (offerOf buys price size w x y) v.a).eval = .ok v.creditA
-  creditB : ((resultOf v).credit (offerOf buys price size w x y) v.b).eval = .ok v.creditB
+  run : (offerOf buys price size slot w x y).run.eval = .ok (resultOf v)
+  creditA : ((resultOf v).credit (offerOf buys price size slot w x y) v.a).eval = .ok v.creditA
+  creditB : ((resultOf v).credit (offerOf buys price size slot w x y) v.b).eval = .ok v.creditB
 
-theorem fillCalc_ok {buys onlyReduce most limit price size : UInt64} {w : TradeRecords.Market} {x y : Position}
+theorem fillCalc_ok {buys onlyReduce most limit price size slot : UInt64} {w : TradeRecords.Market} {x y : Position}
     {v : Filled}
-    (h : (fillCalc buys onlyReduce most limit price size w x y).eval = .ok v) :
-    FilledWell buys onlyReduce most limit price size w x y v := by
+    (h : (fillCalc buys onlyReduce most limit price size slot w x y).eval = .ok v) :
+    FilledWell buys onlyReduce most limit price size slot w x y v := by
   simp only [fillCalc, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Scalar.eval_ok_require, Bool.and_eq_true, bne_iff_ne,
     decide_eq_true_eq] at h
   obtain ⟨_, h1, had, h2, _, h3, ⟨m, ⟨a, n⟩, b, k⟩, h4, cA, h5, cB, h6, rfl⟩ := h
@@ -67,7 +67,8 @@ theorem fillCalc_ok {buys onlyReduce most limit price size : UInt64} {w : TradeR
 /-- **One traded market**: the fill is good, and its tallies are added to the sums. -/
 theorem step_ok {s : St} {o : Order} {q : Quote} {w : TradeRecords.Market} {x y : Position} {r : Stepped}
     (h : (stepCalc s o q w x y).eval = .ok r) :
-    FilledWell o.buys.toUInt64 o.onlyReduce.toUInt64 o.qty o.limit q.price q.size w x y r.filled ∧
+    FilledWell o.buys.toUInt64 o.onlyReduce.toUInt64 o.qty o.limit q.price q.size s.slot w x y
+      r.filled ∧
       Added s r.next [r.filled] := by
   simp only [stepCalc, Scalar.eval_ok_bind] at h
   obtain ⟨v, h1, h2⟩ := h

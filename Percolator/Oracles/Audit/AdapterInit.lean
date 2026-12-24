@@ -32,7 +32,7 @@ accounts InitAcc := adapter, authority, core, market, feed
 svm_call Init accounts InitAcc entry Percolator.Oracle.Adapter.dispatch opcode 0
   records adapter : Percolator.Oracle.Rec.Adapter, market : Percolator.Rec.Market
 
-/-! ### The instruction data: 109 bytes -/
+/-! ### The instruction data: 101 bytes -/
 
 structure Args where
   /-- 0 or 1. With 1, account 5 is the quote feed: the price is feed over quote feed. -/
@@ -41,7 +41,6 @@ structure Args where
   quoteFeedType : UInt8
   maxFeedAge    : UInt64
   maxConfBps    : UInt64
-  fundingBps    : UInt64
   /-- Zeros pin no id, which a Pyth feed does not allow. -/
   feedId        : Pubkey
   quoteFeedId   : Pubkey
@@ -53,8 +52,8 @@ structure Args where
 
 def argsOf (ix : ByteArray) : Args :=
   ⟨byteArrayRead ix 1, byteArrayRead ix 2, byteArrayRead ix 3, byteArrayReadU64 ix 4,
-   byteArrayReadU64 ix 12, byteArrayReadU64 ix 20, byteArrayReadPubkey ix 28,
-   byteArrayReadPubkey ix 60, byteArrayRead ix 92, byteArrayReadU64 ix 93, byteArrayReadU64 ix 101⟩
+   byteArrayReadU64 ix 12, byteArrayReadPubkey ix 20,
+   byteArrayReadPubkey ix 52, byteArrayRead ix 84, byteArrayReadU64 ix 85, byteArrayReadU64 ix 93⟩
 
 /-- The limits on the arguments. -/
 structure Args.Allowed (a : Args) : Prop where
@@ -63,7 +62,6 @@ structure Args.Allowed (a : Args) : Prop where
   quoteFeed  : if a.hasQuote = 1 then a.quoteFeedType ≤ FEED_SWITCHBOARD else a.quoteFeedType = 0
   age        : 1 ≤ a.maxFeedAge ∧ a.maxFeedAge ≤ MAX_ORACLE_STALENESS
   conf       : a.maxConfBps ≤ BPS_DEN
-  funding    : a.fundingBps ≤ BPS_DEN
   hybridByte : a.hybrid ≤ 1
   alpha      : a.alphaBps ≤ BPS_DEN
   deviation  : a.maxDevBps ≤ BPS_DEN
@@ -91,7 +89,7 @@ def seeds (adapter : Pubkey) : List UInt8 := u32ToLeBytes TAG_ORAC_AUTH ++ pubke
 structure Init.Allowed (d : Init) : Prop where
   /-- Five accounts, six with a quote feed, all different. -/
   accounts  : d.metas.length = 5 + (if d.args.hasQuote = 1 then 1 else 0) ∧ d.Distinct
-  length    : d.ix.size = 109
+  length    : d.ix.size = 101
   args      : d.args.Allowed
   /-- The adapter signs, and is an account of this program of the record's size that was never
   written: its marker is 0. So an adapter is set up once. -/
@@ -121,7 +119,7 @@ def Init.record (d : Init) (bump : UInt8) : Percolator.Oracle.Rec.Adapter :=
   let a := d.args
   { pdaBump := bump, feedType := a.feedType, quoteFeedType := a.quoteFeedType, flags := flagsOf a,
     percProg := d.core.key, market := d.market.key, feedAccount := d.feed.key,
-    maxFeedAge := a.maxFeedAge, maxConfBps := a.maxConfBps, fundingBps := a.fundingBps,
+    maxFeedAge := a.maxFeedAge, maxConfBps := a.maxConfBps,
     feedOwner := d.feed.old.owner, feedId := a.feedId,
     quoteFeed := (d.quote.map (·.key)).getD default,
     quoteFeedOwner := (d.quote.map (·.old.owner)).getD default,

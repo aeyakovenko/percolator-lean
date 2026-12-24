@@ -491,7 +491,7 @@ impl World {
     /// The same, where the market may refuse it, because it winds down.
     pub fn price_if(&mut self, mkt: Address, price: u64) -> Sent {
         let admin = self.admin.insecure_clone();
-        self.send(ix_update_oracle(self.core, mkt, admin.pubkey(), price, 0, 0), &[&admin])
+        self.send(ix_update_oracle(self.core, mkt, admin.pubkey(), price), &[&admin])
     }
 
     /// Prices go to these targets, all other active markets keep theirs, and nobody settles anything. Every market

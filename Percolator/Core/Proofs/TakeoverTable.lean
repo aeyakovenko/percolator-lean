@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Audit.ExactCounts
 import Percolator.Core.Proofs.ExactCounts
@@ -86,12 +87,14 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
     rw [m]
     exact ⟨Nat.le_trans (same _) b.1, Nat.le_trans (same _) b.2.1, Nat.le_trans (same _) b.2.2.1,
       Nat.le_trans (same _) b.2.2.2⟩
-  have limited : ∀ k, MarketOf h.after h.pid h.dex k → Limits (marketAt h.after k) := by
+  have limited : ∀ k, MarketOf h.after h.pid h.dex k →
+      Limits (marketAt h.after k) ∧ (marketAt h.after k).premiumSlot.toNat ≤ h.after.slot.toNat := by
     intro k isM
+    rw [done.slot]
     have isM0 := (kinds_after done sane k).1.mp isM
     by_cases traded : k = h.market
     · subst traded
-      exact limits_after done sane
+      exact ⟨limits_after done sane, by rw [premiumSlot_after done sane]; exact sane.premiumPast _ isM0⟩
     have two : ¬ (k = h.loser ∨ k = h.taker) := fun x => by
       have isP := (party done x).2.2.2.2.2
       exact sizes (isP.2.1.symm.trans isM0.2.1)
@@ -100,7 +103,7 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
       unfold marketAt
       rw [acct]
     rw [m]
-    exact sane.2.2.1 k isM0
+    exact ⟨sane.limits k isM0, sane.premiumPast k isM0⟩
   refine ⟨summed, fun p isP => ?_, limited, fun k is => ?_⟩
   · have isP0 := (kinds_after done sane p).2.1.mp isP
     have shape := sane.2.1 p isP0
@@ -181,7 +184,7 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
             have own_ : h.market = l.market := holds.place.2.1.symm
             rw [own_] at held inAfter
             have inside := MarginBound.inside hl side3 flatIff held.1 held.2.1
-            have bound := MarginBound.margins_le l _ (limited _ inAfter) inside
+            have bound := MarginBound.margins_le l _ (limited _ inAfter).1 inside
             have now_ := settled_after done sane p (by simpa using two) l hl flat
             rw [now_.2.1, now_.2.2]
             exact bound
@@ -285,8 +288,8 @@ theorem sane_other {h : Hit} (done : Done h) (sane0 : Sane h.before h.pid h.dex)
     obtain ⟨m, rest⟩ := shape.2.2.2 l hl
     exact ⟨(market _).mpr m, by rw [marketSame _ m]; exact rest⟩
   · have isM0 := (market k).mp isM
-    rw [marketSame k isM0]
-    exact sane.2.2.1 k isM0
+    rw [marketSame k isM0, done.slot]
+    exact ⟨sane.limits k isM0, sane.premiumPast k isM0⟩
   · rcases is with ⟨eDex, isDex⟩ | is
     · exact dex_rich (sane.2.2.2 k) eDex isDex (dex_after done sane0 isDex)
     have is0 : MarketOf h.before h.pid dex k ∨ PortfolioOf h.before h.pid dex k :=

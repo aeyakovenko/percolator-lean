@@ -96,10 +96,10 @@ def live (price slot long short legs insurance lent : UInt64) : Rec.Market :=
     status := STATUS_ACTIVE, maxFrontBps := 5000, marketId := 1, dex := dex, oracleAuth := priceKey
     rewardRecipient := rewardKey, insuranceAuth := insuranceKey, bufferAuth := bufferKey, rentTo := payer
     imBps := 6000, mmBps := 5000, liqFeeBps := 50, tradeFeeBps := 10, maxMoveBps := 800, maxOi := 1000000000000
-    minMm := 1, maxStaleness := 100, markPrice := price, lastOracleSlot := slot, premiumEwma := 4611686018427387904
+    minMm := 1, maxStaleness := 100, markPrice := price, lastOracleSlot := slot, premiumEwma := 4611686018427387904, fundingOwed := 4611686018427387904
     kLong := long, kShort := short, oiLong := 1000000000, oiShort := 1000000000, rawBasisLong := 1000000000
     rawBasisShort := 1000000000, activeLegs := legs, insurance := insurance, insFronted := lent
-    buffer := 100000000, rewardAccrued := 2000000 }
+    buffer := 100000000, rewardAccrued := 2000000, premiumSlot := 1001 }
 
 theorem market_of (w : World) : marketAt (chain w) market = Rec.Market.readBytes w.market.data :=
   congrArg (fun a : ChainAcct => Rec.Market.readBytes a.data) (holds market_in)

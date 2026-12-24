@@ -24,16 +24,19 @@ open Percolator.Core.Audit.PriceAnswers
 open Percolator.Oracles.Audit.AdapterCrank
 open Percolator.Oracles.Proofs.AdapterRuns
 
-def update : Oracle.Update := ⟨100_000_000, 0, 0⟩
+def update : UInt64 := 100_000_000
 
 def data : ByteArray := setup FEED_CUSTOM 0 (recorded 1 100 100 100)
 
 /-- A market of Core with no price yet and nobody in it. Its price key is the adapter's address. -/
 def coreMarket : ChainAcct :=
-  ⟨market, core, 1_000_000, bytes 440 [(0, u32ToLeBytes MAGIC_MARKET), (8, u64 7),
+  ⟨market, core, 1_000_000, bytes Percolator.Rec.Market.size.toNat [(0, u32ToLeBytes MAGIC_MARKET), (8, u64 7),
     (16, key AdapterRuns.dex), (48, key authority),
     (Percolator.Rec.Market.maxStalenessOff.toNat, u64 1000), (Percolator.Rec.Market.maxMoveBpsOff.toNat, u64 100),
-    (304, u64 K_ZERO), (312, u64 K_ZERO)], false⟩
+    (Percolator.Rec.Market.kLongOff.toNat, u64 K_ZERO), (Percolator.Rec.Market.kShortOff.toNat, u64 K_ZERO),
+    (Percolator.Rec.Market.insuranceAuthOff.toNat, key authority),
+    (Percolator.Rec.Market.premiumEwmaOff.toNat, u64 PREM_ZERO),
+    (Percolator.Rec.Market.fundingOwedOff.toNat, u64 PREM_ZERO)], false⟩
 
 def start : Chain :=
   { chain [adapterAccount data, coreMarket, ⟨core, systemProgId, 1, ⟨⟨[]⟩⟩, true⟩,
@@ -56,15 +59,16 @@ def priceCall : Price where
   policy := defaultCpiHandler_satisfies_cpiPolicyNested _
   unlinked := unlinked_nil
 
+theorem marketLimits : Percolator.Core.Audit.Positions.Limits priceCall.mkt.before := by
+  change Percolator.Core.Audit.Positions.Limits (Percolator.Rec.Market.readBytes coreMarket.data)
+  unfold Percolator.Core.Audit.Positions.Limits Percolator.Core.Audit.Positions.Lending
+  decide +kernel
+
 theorem priceAllowed : priceCall.Allowed := by
   have old : priceCall.mkt.old = coreMarket := rfl
   have before : priceCall.mkt.before = Percolator.Rec.Market.readBytes coreMarket.data := rfl
   have new : priceCall.new = 100_000_000 := by
     change byteArrayReadU64 ⟨(request update).toArray⟩ 1 = _
-    decide +kernel
-  have side : priceCall.side = 0 := rfl
-  have funding : priceCall.funding = 0 := by
-    change (byteArrayReadU64 ⟨(request update).toArray⟩ 10).toNat = _
     decide +kernel
   have slot : priceCall.c.slot = 100 := rfl
   have oracle : priceCall.oracle.key = authority := rfl
@@ -75,15 +79,15 @@ theorem priceAllowed : priceCall.Allowed := by
   have distinct : priceCall.Distinct := by
     change ([market, authority] : List Pubkey).Nodup
     decide
-  have size : priceCall.ix.size = 18 := by
-    change (request update).toArray.size = 18
+  have size : priceCall.ix.size = 9 := by
+    change (request update).toArray.size = 9
     decide +kernel
   have record : Percolator.Core.Audit.MarketAt priceCall.mkt.old priceCall.pid := by
     rw [old]
     exact ⟨show (1_000_000 : UInt64) ≠ 0 by decide, rfl, by decide +kernel, by decide +kernel⟩
   unfold Price.Allowed
-  simp only [Price.diff, Price.budget, Price.fundingCap, Price.gain, Price.step, Price.exact, Price.long, Price.short, Price.kLong,
-    Price.kShort, Price.empty, Price.dt, before, new, side, funding, slot, oracle]
+  simp only [Price.diff, Price.budget, Price.gain, Price.step, Price.exact, Price.long, Price.short, Price.kLong,
+    Price.kShort, Price.empty, Price.dt, before, new, slot, oracle]
   unfold Percolator.Core.Audit.Fits
   refine ⟨rfl, distinct, size, writable, signed, record, ?_⟩
   decide +kernel
@@ -92,7 +96,8 @@ theorem payment : ∃ r : RealCall, r.program = core ∧ r.data = request update
     r.accounts = asked market authority ∧ r.start = start ∧
     r.entry = Percolator.Core.program := by
   obtain ⟨r, a, b, c, d, e, -⟩ :=
-    Percolator.Core.Proofs.PriceAnswers.payment priceCall rfl rfl rfl priceAllowed (by decide +kernel)
+    Percolator.Core.Proofs.PriceAnswers.payment priceCall rfl rfl rfl priceAllowed marketLimits
+      (by decide +kernel)
   exact ⟨r, a, b, c, d, e⟩
 
 /-! ### In general: the crank succeeds with the real Core -/
@@ -128,7 +133,6 @@ def crank (cpi : VerifyCpiHandler) (policy : CpiPolicyNested pid cpi) : Crank wh
   unlinked := unlinked
 
 deriving instance DecidableEq for Except
-deriving instance DecidableEq for Oracle.Update
 
 theorem decided_here : (crank accepting accepting_allowed).facts.decides = .ok update := by decide +kernel
 
@@ -174,7 +178,7 @@ theorem realExample : ∃ d : Crank, d.Allowed ∧
     decide +kernel
   refine ⟨crank real.cpi policy, allowed policy, ownAddress policy, ⟨rfl, fun u is => ?_⟩, ?_⟩
   · obtain rfl : update = u := Except.ok.inj ((decided policy).symm.trans is)
-    refine ⟨⟨show core ≠ pid by decide, priceCall, rfl, rfl, rfl, rfl, rfl, priceAllowed⟩, fun c₁ wrote _ _ => ?_⟩
+    refine ⟨⟨show core ≠ pid by decide, priceCall, rfl, rfl, rfl, rfl, rfl, marketLimits, priceAllowed⟩, fun c₁ wrote _ _ => ?_⟩
     change Accepts real.cpi core (request update) (asked market authority) c₁
     rw [← isCore, ← isData, ← isAccounts]
     exact real.accepts fun a _ => by

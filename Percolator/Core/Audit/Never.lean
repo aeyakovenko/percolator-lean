@@ -49,6 +49,7 @@ def OnlyMarketCounters (a b : Rec.Market) : Prop := b = { a with
   kLong := b.kLong, kShort := b.kShort, resolvedNum := b.resolvedNum, resolvedDen := b.resolvedDen,
   activeLegs := b.activeLegs, rewardAccrued := b.rewardAccrued, premiumEwma := b.premiumEwma,
   insFronted := b.insFronted, buffer := b.buffer, reserved := b.reserved,
+  premiumSlot := b.premiumSlot, fundingOwed := b.fundingOwed,
   remLong := b.remLong, remShort := b.remShort }
 
 /-- **2a. A market's rules never change**, from its creation until it is closed. -/
@@ -149,7 +150,8 @@ def LendsOnlyUpToTheLimit : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c
 
 /-- **8. Prices move only in a price update.** A market's price, the slot of that price, and the two indices that count
     the gains, losses and funding of its sides change only in Op 4, while the market is active, and only if its price
-    key signs. No trade, takeover, refresh or closing moves them. (The premium average can move in a trade.) -/
+    key signs. No trade, takeover, refresh or closing moves them. (The premium and what is owed
+    in funding can move in a trade: `Trade` sentence 8.) -/
 def PricesMoveOnlyInAPriceUpdate : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
   Next dep dex c e c' → MarketOf c dep.progId dex k → MarketOf c' dep.progId dex k →
   let m := marketAt c k; let m' := marketAt c' k

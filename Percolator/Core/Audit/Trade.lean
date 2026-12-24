@@ -1,3 +1,4 @@
+import Percolator.Core.Audit.Funding
 import Percolator.Core.Audit.Never
 import Percolator.Core.Audit.Plain
 import Percolator.Core.Audit.TradeWords
@@ -157,18 +158,26 @@ def OpenInterest (d : Deal) : Prop := ∀ f ∈ d.fills, let m := f.m d.before; 
   m'.oiShort.toNat + f.bothClose d.before = m.oiShort.toNat + f.bothOpen d.before ∧
   (f.Uncut d.before → f.Uncut d.after)
 
-/-- 8. **The premium average** (it moves the mark while the live feed is down) moves towards this fill's own premium, by
-a share: the contracts handed over or opened, divided by the open contracts, a quarter at most, rounded down. In a
-market without a fee it stays. The average is in parts of `PREM_FULL`; a fill's own premium is cut to millionths.
-WARNING: a quarter per fill, not per slot. Somebody who receives the fees can push it for free by self-trading. -/
+/-- 8. **The premium** (`Audit/Funding.lean`; it also moves the mark while the live feed is down) moves towards this
+fill's own premium, by a share: the contracts handed over or opened, divided by the open contracts, a quarter at most,
+rounded down. It starts from what is left of it after the fade. The premium is in parts of `PREM_FULL`; a fill's own
+premium is cut to millionths, and to the market's largest premium. What the old premium added up to until now is
+written down, so the new one counts only from this slot on. Into a market where nobody held a unit, nothing is owed. A
+fill that only closes, and every fill of a market without a fee, changes none of this.
+WARNING: a quarter per fill, not per slot. Somebody who receives the fees can push it for free by self-trading, and so
+decide who pays funding and how much, up to the cap. -/
 def PremiumMoves (d : Deal) : Prop := ∀ f ∈ d.fills,
-  let m := f.m d.before; let m' := f.m d.after; let old : Int := m.premiumEwma.toNat
-  let far : Int := min (f.far d.before * 1000000 / f.mark d.before) (m.maxMoveBps.toNat * 100)
-  let own : Int := PREM_ZERO.toNat +
-      (if f.price = 0 then 0 else if f.mark d.before ≤ f.price then far else -far) * 1000000
+  let m := f.m d.before; let m' := f.m d.after; let slot := d.before.slot.toNat
+  let old : Int := Funding.premiumAt m slot
+  let far : Int := min (f.far d.before * 1000000 / f.mark d.before) (Funding.top m / 1000000)
+  let own : Int := (if f.price = 0 then 0 else if f.mark d.before ≤ f.price then far else -far) * 1000000
   let moved := f.handedOver d.before + f.bothOpen d.before
   let part := min (moved * 1000000 / max m'.oiLong.toNat m'.oiShort.toNat) 250000
-  (m'.premiumEwma.toNat : Int) = if m.tradeFeeBps = 0 then old else old + ((own - old) * part).tdiv 1000000
+  if m.tradeFeeBps = 0 ∨ moved = 0 then
+    m'.premiumEwma = m.premiumEwma ∧ m'.premiumSlot = m.premiumSlot ∧ m'.fundingOwed = m.fundingOwed
+  else
+    Funding.premium m' = old + ((own - old) * part).tdiv 1000000 ∧ m'.premiumSlot = d.before.slot ∧
+    Funding.owed m' = if m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 then 0 else Funding.owedAt m slot
 
 /-- 9. **Each market pays only its own winners.** In each traded market by itself, pool and insurance together get what
 the two traders lost in it and pay the part of their gains in it that is paid now; nothing goes to or comes from another
@@ -206,6 +215,7 @@ def NothingElseChanges (d : Deal) (written : List Pubkey) : Prop :=
     m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
                   rawBasisShort := m'.rawBasisShort,
                   activeLegs := m'.activeLegs, rewardAccrued := m'.rewardAccrued, premiumEwma := m'.premiumEwma,
+                  premiumSlot := m'.premiumSlot, fundingOwed := m'.fundingOwed,
                   realizedPool := m'.realizedPool, totalPosPnl := m'.totalPosPnl, insurance := m'.insurance,
                   insFronted := m'.insFronted } ∧
     m'.insurance.toNat + m'.insFronted.toNat = m.insurance.toNat + m.insFronted.toNat ∧

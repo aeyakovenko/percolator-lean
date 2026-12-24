@@ -58,13 +58,13 @@ fn ewma_custom_and_pyth_cranks() {
     publish(&mut w, custom, publisher, 100 * U);
 
     // one market and one oracle on it
-    let oracle = |w: &mut World, kind: u8, live: Address, pin: Option<u8>|
-        -> (Address, Address, Address) {
+    let set_up = |w: &mut World, kind: u8, live: Address, pin: Option<u8>, max_move_bps: u64|
+        -> (Address, Address, Address, Sent) {
         let kp = create_prog_acc_kp(&mut w.svm, &ewo, EWO_SIZE);
         let cfg = kp.pubkey();
         let (pda, _) = Address::find_program_address(&[b"ewma", cfg.as_ref()], &ewo);
-        let funding_cfg = pack_funding_cfg(100, 500, 50, 1800);
-        let terms = Terms { trade_fee_bps: 10, max_move_bps: 80, funding_cfg, ..w.terms() };
+        let funding_cfg = pack_funding_cfg(100, 500, 80, 1800);
+        let terms = Terms { trade_fee_bps: 10, max_move_bps, funding_cfg, ..w.terms() };
         let m = market_without_price(&mut w.svm, &w.payer, perc, w.dex, w.mint, pda, &terms);
         w.markets.push(m);
         let data = init_data(kind, [300, 60, 500, 72_000, 10_000], [pin.unwrap_or(0); 32]);
@@ -75,7 +75,12 @@ fn ewma_custom_and_pyth_cranks() {
             AccountMeta::new_readonly(m, false),
             AccountMeta::new_readonly(live, false),
         ];
-        w.send(Instruction { program_id: ewo, accounts, data }, &[&kp]).unwrap();
+        let sent = w.send(Instruction { program_id: ewo, accounts, data }, &[&kp]);
+        (cfg, m, pda, sent)
+    };
+    let oracle = |w: &mut World, kind: u8, live: Address, pin: Option<u8>| -> (Address, Address, Address) {
+        let (cfg, m, pda, sent) = set_up(w, kind, live, pin, 80);
+        sent.unwrap();
         (cfg, m, pda)
     };
     let crank = |cfg: Address, m: Address, live: Address, pda: Address, data: Vec<u8>| Instruction {
@@ -94,6 +99,10 @@ fn ewma_custom_and_pyth_cranks() {
         w.send(ix, &[]).expect_err(why);
         assert_eq!(w.data(mkt), before, "{why}: nothing changes");
     };
+
+    let (_, m, _, sent) = set_up(&mut w, CUSTOM, custom, None, 81);
+    sent.expect_err("a step above the funding cap of 80 bps");
+    w.markets.retain(|k| *k != m);
 
     let (cfg, m, pda) = oracle(&mut w, CUSTOM, custom, None);
 

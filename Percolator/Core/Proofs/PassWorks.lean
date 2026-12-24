@@ -164,14 +164,16 @@ theorem Fits.next {s s' : St} {v : Filled} {vs : List Filled} (fits : Fits s (v 
 
 /-! ### The fills -/
 
-variable {Good : L → A → Impl.TradeRecords.Market → Position → Position → Filled → Prop}
-  {offer : L → A → Impl.TradeRecords.Market → Position → Position → TradeBatch.Offer}
+variable {Good : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position → Filled → Prop}
+  {offer : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position → TradeBatch.Offer}
 
 /-- There is only one good fill. -/
-theorem fill_same (runs : Runs Good offer) {l : L} {q : A} {w : Impl.TradeRecords.Market} {x y : Position}
-    {v v' : Filled} (one : Good l q w x y v) (two : Good l q w x y v') : v = v' := by
-  obtain ⟨r, c, k⟩ := runs.run _ _ _ _ _ _ one
-  obtain ⟨r', c', k'⟩ := runs.run _ _ _ _ _ _ two
+theorem fill_same (runs : ∀ slot, Runs (Good slot) (offer slot)) {slot : UInt64} {l : L} {q : A}
+    {w : Impl.TradeRecords.Market} {x y : Position}
+    {v v' : Filled} (one : Good slot l q w x y v)
+    (two : Good slot l q w x y v') : v = v' := by
+  obtain ⟨r, c, k⟩ := (runs slot).run _ _ _ _ _ _ one
+  obtain ⟨r', c', k'⟩ := (runs slot).run _ _ _ _ _ _ two
   have same := Except.ok.inj (r.symm.trans r')
   obtain ⟨m, a, b, n, i, ca, cb⟩ := v
   obtain ⟨m', a', b', n', i', ca', cb'⟩ := v'
@@ -182,15 +184,17 @@ theorem fill_same (runs : Runs Good offer) {l : L} {q : A} {w : Impl.TradeRecord
   rfl
 
 /-- **Every fill is written.** `T` and `M` are the two portfolios before the call. -/
-theorem steps_work (is : IsTrade h a b Good) (runs : Runs Good offer)
-    (step : ∀ s g l q w x y v, Good l q w x y v → Fits s [v] → ∃ r, (h.perAnswer.step s g l q w x y).eval = .ok r)
+theorem steps_work (is : IsTrade h a b Good) (runs : ∀ slot, Runs (Good slot) (offer slot))
+    (step : ∀ s g l q w x y v, Good s.slot l q w x y v → Fits s [v] → ∃ r, (h.perAnswer.step s g l q w x y).eval =
+        .ok r)
     {T M : ByteArray} (goodT : TradeRows.Good T) (goodM : TradeRows.Good M) {x y : Query.Inputs (Fin n)} {g : γ} :
     ∀ {l : List (TrailEntry × Nat)} {done : List One} {d : OfferCall.Done St} {rowsA rowsB : List Row},
     (done.map fun z => (z.e, z.i)) = l.filter (fun p => h.traded x p.2) →
     Rows T d.taker rowsA → Rows M d.maker rowsB → (done.map (idAt ·.e)).Nodup →
     (∀ z ∈ done, idAt z.e ∉ rowsA.map (·.id) ∧ idAt z.e ∉ rowsB.map (·.id)) →
     (∀ z ∈ done, Named T (idAt z.e) z.e.key ∧ Named M (idAt z.e) z.e.key) →
-    (∀ p ∈ done.zipIdx d.used, Good (h.legOf x p.1.i) (h.asks.record.eval ((y.acct h.asks.answers).data.extract
+    (∀ p ∈ done.zipIdx d.used, Good d.state.slot (h.legOf x p.1.i)
+        (h.asks.record.eval ((y.acct h.asks.answers).data.extract
       (h.asks.answerFirst + p.2 * la) (h.asks.answerFirst + p.2 * la + la)))
       (Impl.TradeRecords.market.eval p.1.e.acct.data) (held T (idAt p.1.e)) (held M (idAt p.1.e)) p.1.v) →
     Fits d.state (done.map (·.v)) → usedIn d.taker + (done.map fun z => takes T (idAt z.e)).sum ≤ 8 →
@@ -234,7 +238,7 @@ theorem steps_work (is : IsTrade h a b Good) (runs : Runs Good offer)
       rw [run]
       refine ih (rowsA := rowsA ++ [rowA ⟨z.e, z.i, z.v⟩]) (rowsB := rowsB ++ [rowB ⟨z.e, z.i, z.v⟩]) tail_
         af.taker af.maker nodup.2 (fun w hw => ?_) (fun w hw => named w (List.mem_cons_of_mem _ hw))
-        (fun w hw => good w (List.mem_cons_of_mem _ hw)) (fits.next af.added) ?_ ?_
+        (fun w hw => af.added.slot.symm ▸ good w (List.mem_cons_of_mem _ hw)) (fits.next af.added) ?_ ?_
       · have old := new w (List.mem_cons_of_mem _ hw)
         have apart : idAt w.e ≠ idAt z.e := fun same => nodup.1 (List.mem_map.mpr ⟨w, hw, same⟩)
         simp only [List.map_append, List.map_cons, List.map_nil, List.mem_append, List.mem_singleton, rowA, rowB]

@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.TakeoverAllowed
 import Percolator.Core.Proofs.MoneyFits
 
@@ -55,7 +56,7 @@ theorem small_sums {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is 
       · rw [e, List.mem_singleton] at here
         rw [e, here]
         rfl
-    have n := small_margins (limits_of (sane.2.2.1 _ isM)) (numbers sane is isM up)
+    have n := small_margins (limits_of (sane.limits _ isM)) (numbers sane is isM up)
     rw [read_is, e] at n
     exact n
   obtain ⟨a, b⟩ := purse_sums (sane.2.1 p is).1
@@ -186,7 +187,7 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
   have ex : read h.before h.loser h.market = positionOf h.x := read_is _ _ _
   have ey : read h.before h.taker h.market = ⟨0, 0, 0, 0, 0, 0, 0⟩ :=
     (read_is _ _ _).trans ((congrArg positionOf ready.1).trans empty_read)
-  have limits := limits_of (sane.2.2.1 _ isM)
+  have limits := limits_of (sane.limits _ isM)
   have n := numbers sane is1 isM up1
   have holds := holds_of sane is1 up1 h.market
   have sum1 := small_sums sane is1 up1
@@ -202,7 +203,7 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
     unfold TradeDone.purseOf
     rfl
   have rate : h.m.liqFeeBps.toNat ≤ 10 ^ 4 := by
-    obtain ⟨-, -, -, -, -, -, -, -, ⟨fee, order⟩, top, -⟩ := sane.2.2.1 _ isM
+    obtain ⟨-, -, -, -, -, -, -, -, ⟨fee, order⟩, top, -⟩ := sane.limits _ isM
     exact UInt64.le_iff_toNat_le.mp (UInt64.le_trans fee (UInt64.le_trans order top))
   have mark : 0 < (termsOf h.m).mark := UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun e =>
     priced (UInt64.toNat_inj.mp e))

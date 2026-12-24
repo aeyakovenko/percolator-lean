@@ -1,5 +1,6 @@
 import Percolator.Core.Audit.Positions
 import LeanSVM.Verify.Hygiene
+import LeanSVM.Verify.PromiseHandler
 
 /-!
 # The DEX keeps its SOL, and no market has the number 0
@@ -27,7 +28,28 @@ theorem dex_rich {c c' : Chain} {pid dex k : Pubkey} {P : Prop}
 /-- No market has the number 0. -/
 theorem numbered {c : Chain} {pid dex k : Pubkey} (sane : Positions.Sane c pid dex)
     (is : MarketOf c pid dex k) : (marketAt c k).marketId ≠ 0 :=
-  (sane.2.2.1 k is).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  (sane.2.2.1 k is).1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+
+/-- A call does not turn back the clock: so no premium is set in the future after it either. -/
+theorem later {entry : LeanSVM.Ptr → LeanSVM.SolanaM Unit} {op : UInt8} {n : Nat}
+    (d : LeanSVM.Verify.Attempt entry op n) (ok : d.ok) : d.c.slot.toNat ≤ d.after.slot.toNat := by
+  rw [d.after_eq ok]
+  unfold LeanSVM.Verify.Attempt.committed
+  obtain ⟨post, run⟩ := ok
+  rw [run]
+  exact Nat.le_refl _
+
+theorem committed_later {entry : LeanSVM.Ptr → LeanSVM.SolanaM Unit} {op : UInt8} {n : Nat}
+    (d : LeanSVM.Verify.Attempt entry op n) (ok : d.ok) : d.c.slot.toNat ≤ d.committed.slot.toNat := by
+  unfold LeanSVM.Verify.Attempt.committed
+  obtain ⟨post, run⟩ := ok
+  rw [run]
+  exact Nat.le_refl _
+
+theorem after_committed {entry : LeanSVM.Ptr → LeanSVM.SolanaM Unit} {op : UInt8} {n : Nat}
+    (d : LeanSVM.Verify.Attempt entry op n) (ok : d.ok) : d.after.slot.toNat ≤ d.committed.slot.toNat := by
+  rw [d.after_eq ok]
+  exact Nat.le_refl _
 
 end Percolator.DexSol
 

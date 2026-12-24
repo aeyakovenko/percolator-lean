@@ -210,7 +210,7 @@ theorem handed_over {t : Terms} {qty : UInt64} {m m' : Book} {x y x' y' : Positi
     (same : (x.long = 0 ∨ y.short = 0) ∧ (x.short = 0 ∨ y.long = 0))
     (whole : ∀ held : UInt64, held.toNat = TradeSides.worth (sideAt m x).units.toNat (sideAt m x).contracts.toNat
       (x.long + x.short).toNat → qty ≤ held)
-    (h : (fillTaker (x.long != 0) t ⟨qty, 0⟩ m y x).eval = .ok (m', (y', ty), (x', tx))) :
+    (h : (fillTaker (x.long != 0) t ⟨qty, 0⟩ 0 m y x).eval = .ok (m', (y', ty), (x', tx))) :
     HandedOver t m x x' qty tx := by
   have index (z : Position) : pick z.long m.long.k m.short.k = (sideAt m z).k := by
     rw [pick_eq]

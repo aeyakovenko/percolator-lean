@@ -141,7 +141,8 @@ theorem claim_lock : LockOpStep IxOp.claimResolved :=
         exact absurd active (by decide)
       · exact (others j (List.mem_range.mp within) claimed).symm
     · have other : p ≠ call.mkt.key := fun same => by
-        have size : (d.c.acctOrEmpty call.mkt.key).data.size = 440 := (claim_onlyIf call done).2.2.2.2.2.1.2.2.1
+        have size : (d.c.acctOrEmpty call.mkt.key).data.size = Rec.Market.size.toNat :=
+            (claim_onlyIf call done).2.2.2.2.2.1.2.2.1
         rw [← same, is.2.1] at size
         exact absurd size (by decide)
       have eq : d.committed.acctOrEmpty p = d.c.acctOrEmpty p :=
@@ -158,7 +159,7 @@ theorem clear_lock : LockOpStep IxOp.clearDeadLeg :=
     by_cases mine : p = r.pfl.key
     rotate_left
     · have other : p ≠ r.mkt.key := fun same => by
-        have size : (d.c.acctOrEmpty r.mkt.key).data.size = 440 := isMkt.2.2.1
+        have size : (d.c.acctOrEmpty r.mkt.key).data.size = Rec.Market.size.toNat := isMkt.2.2.1
         rw [← same, is.2.1] at size
         exact absurd size (by decide)
       have eq : d.committed.acctOrEmpty p = d.c.acctOrEmpty p :=
@@ -197,7 +198,7 @@ theorem portfolio_lock {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
     Holds r.c r.committed p := by
   obtain ⟨only, data, -⟩ := Proofs.PortfolioRan.onlyTheseAccounts r which ok
   have facts : PortfolioOf r.c r.pid r.dex.key r.portfolio.key ∧
-      ∀ a ∈ r.markets, (r.c.acctOrEmpty a.key).data.size = 440 := by
+      ∀ a ∈ r.markets, (r.c.acctOrEmpty a.key).data.size = Rec.Market.size.toNat := by
     rcases which with h | h
     · cases h
       obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.refresh.wellFormed r

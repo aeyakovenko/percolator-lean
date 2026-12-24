@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.TradeSentence11
 
 /-!
@@ -92,8 +93,8 @@ theorem sane_other {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {d
     obtain ⟨m, rest⟩ := shape.2.2.2 l hl
     exact ⟨(market _).mpr m, by rw [marketSame _ m]; exact rest⟩
   · have isM0 := (market k).mp isM
-    rw [marketSame k isM0]
-    exact sane.2.2.1 k isM0
+    rw [marketSame k isM0, done.slot]
+    exact ⟨sane.limits k isM0, sane.premiumPast k isM0⟩
   · rcases is with ⟨eDex, isDex⟩ | is
     · exact dex_rich (sane.2.2.2 k) eDex isDex (dex_after done isDex)
     have is0 : MarketOf d.before d.pid dex k ∨ PortfolioOf d.before d.pid dex k :=

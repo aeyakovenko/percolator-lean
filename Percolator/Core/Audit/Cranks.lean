@@ -1,5 +1,6 @@
 import LeanSVM.Verify.PromiseSyntax
 import Percolator.Records
+import Percolator.Core.Audit.Funding
 import Percolator.Core.Audit.Positions
 import Percolator.Core.Program
 
@@ -21,7 +22,11 @@ svm_call Price accounts Oracle entry Core.program opcode IxOp.updateOracle recor
 
 svm_call NewPfl accounts Init entry Core.program opcode IxOp.initPortfolio records dex : Rec.Dex, pfl : Rec.Portfolio
 
-/-! ### Op 4: the market's price key gives the price. Data: `[4, price : u64, side : u8, funding : u64]`.
+/-! ### Op 4: the market's price key gives the price. Data: `[4, price : u64]`. The funding is Core's own
+(`Audit/Funding.lean`).
+
+Below, the market's numbers are within their limits (`Positions.Limits`), as in every state that the program can reach
+(`Sane`).
 
 WARNING: the price key decides the price. In one update it moves the price by at most the budget, and while nobody
 holds a position it can set any price.
@@ -29,19 +34,15 @@ holds a position it can set any price.
 WARNING: the gains and losses of a side are counted in an index of 64 bits. It starts in the middle, 2^62 above zero,
 and one unit of price is 10,000 units of index (`K_SCALE`). An update that would take an index out of its field is
 refused; if the price key cannot give any other price, the market goes stale and can only be wound down. Price moves up
-and down cancel in the index while no contract and no unit is opened, closed or taken over (`Price.DownAndUpCancel`);
-funding in one direction adds up. At the highest price (1,000,000 dollars) and the highest funding (10% in eight
-hours), always in one direction, the room lasts about four years; at 100 dollars, tens of thousands.
+and down cancel in the index while no contract and no unit is opened, closed or taken over (`Price.DownAndUpCancel`,
+without funding); funding in one direction adds up. At the highest price (1,000,000 dollars) and the highest funding
+(10% in eight hours), always in one direction, the room lasts about four years; at 100 dollars, tens of thousands.
 
 On a side that was cut, one unit's share of a step is not a whole number of index. What is left over is kept for the
 side (`remLong`, `remShort`) and counts at the next price. It belongs to no position and stays in the pool: once the
 market winds down no price comes any more, and it goes with the rest of what the pool holds above what it owes. -/
 
 def Price.new (d : Price) : UInt64 := byteArrayReadU64 d.ix 1
-/-- 0: the longs pay the funding. 1: the shorts pay it. -/
-def Price.side (d : Price) : UInt8 := byteArrayRead d.ix 9
-/-- Funding per coin (`POS_SCALE` contracts), in index units: 10,000 of them (`K_SCALE`) are one unit of price. -/
-def Price.funding (d : Price) : Nat := (byteArrayReadU64 d.ix 10).toNat
 /-- Slots since the last price. -/
 def Price.dt (d : Price) : Nat := d.c.slot.toNat - d.mkt.before.lastOracleSlot.toNat
 /-- Nobody holds anything. -/
@@ -55,16 +56,23 @@ def Price.budget (d : Price) : Nat :=
   let m := d.mkt.before
   let step := if d.dt = 1 ∧ 1 < m.maxMoveBps then m.maxMoveBps.toNat / 2 else m.maxMoveBps.toNat
   m.markPrice.toNat * step / 10000
-/-- The most funding for the time that passed (at most ten times eight hours), at the market's rate, in index units. -/
-def Price.fundingCap (d : Price) : Nat :=
-  let rate := ((d.mkt.before.fundingCfg >>> 32) &&& 0xFFFF).toNat
-  d.mkt.before.markPrice.toNat * (rate * 100 * min d.dt (SLOTS_PER_8H.toNat * 10) * K_SCALE.toNat) /
-    (POS_SCALE.toNat * SLOTS_PER_8H.toNat)
-
+/-- Owed now, in premium-slots. Above 0 the longs pay. -/
+def Price.owed (d : Price) : Int := Funding.owedAt d.mkt.before d.c.slot.toNat
+/-- Premium-slots for one index unit, times the mark: 10,000 index units are a price unit, 72,000 slots eight hours. -/
+def Price.perUnit : Nat := PREM_FULL.toNat * SLOTS_PER_8H.toNat / K_SCALE.toNat
+/-- The funding that this update charges a long of one coin, in index units: all that is owed, but no more than the
+    price move leaves of the step. Nobody holds anything: none. -/
+def Price.funding (d : Price) : Nat := if d.empty then 0 else
+  min (d.owed.natAbs * d.mkt.before.markPrice.toNat / Price.perUnit) ((d.budget - d.diff) * K_SCALE.toNat)
+/-- Its premium-slots, rounded up. -/
+def Price.charged (d : Price) : Nat := let mark := d.mkt.before.markPrice.toNat
+  (d.funding * Price.perUnit + mark - 1) / mark
+/-- What is owed afterwards: the rest, at most 80 hours of the largest premium. Nobody holds anything: nothing. -/
+def Price.left (d : Price) : Int := if d.empty then 0 else
+  d.owed.sign * min (d.owed.natAbs - d.charged) (Funding.top d.mkt.before * (SLOTS_PER_8H.toNat * 10))
 /-- What a long position of one coin wins (negative: loses), in index units: the price change, and the funding. -/
 def Price.gain (d : Price) : Int :=
-  ((d.new.toNat : Int) - d.mkt.before.markPrice.toNat) * K_SCALE.toNat +
-    (if d.side = 0 then -(d.funding : Int) else d.funding)
+  ((d.new.toNat : Int) - d.mkt.before.markPrice.toNat) * K_SCALE.toNat - d.owed.sign * d.funding
 /-- The same without the sign. -/
 def Price.step (d : Price) : Nat := d.gain.natAbs
 /-- A side of the market after the price, as one number: `raw` times its index plus what is left over, in parts of
@@ -85,39 +93,25 @@ def Price.kLong (d : Price) : Int := d.long / (max 1 d.mkt.before.rawBasisLong.t
 def Price.kShort (d : Price) : Int := d.short / (max 1 d.mkt.before.rawBasisShort.toNat : Nat)
 def Price.remLong (d : Price) : Int := d.long % (max 1 d.mkt.before.rawBasisLong.toNat : Nat)
 def Price.remShort (d : Price) : Int := d.short % (max 1 d.mkt.before.rawBasisShort.toNat : Nat)
-/-- The remembered premium goes back to neutral, in a straight line from the last update: many updates make it fade
-more slowly at the end (37% is left after `slots` of an update every slot). -/
-def Price.premium (d : Price) : UInt64 :=
-  let m := d.mkt.before
-  let slots := (m.fundingCfg >>> 48) &&& 0xFFFF
-  let dt := UInt64.ofNat d.dt
-  if d.empty then PREM_ZERO
-  else if slots = 0 then m.premiumEwma
-  else if slots ≤ dt ∨ m.premiumEwma = 0 then PREM_ZERO
-  else if PREM_ZERO ≤ m.premiumEwma then PREM_ZERO + (m.premiumEwma - PREM_ZERO) * (slots - dt) / slots
-  else PREM_ZERO - (PREM_ZERO - m.premiumEwma) * (slots - dt) / slots
-
 def Price.Allowed (d : Price) : Prop :=
   let m := d.mkt.before
-  d.metas.length = 2 ∧ d.Distinct ∧ d.ix.size = 18 ∧ d.mkt.writable ∧ d.oracle.signed ∧
+  d.metas.length = 2 ∧ d.Distinct ∧ d.ix.size = 9 ∧ d.mkt.writable ∧ d.oracle.signed ∧
   MarketAt d.mkt.old d.pid ∧ m.status = STATUS_ACTIVE ∧ m.oracleAuth = d.oracle.key ∧
   -- one price per slot, never 0
   m.lastOracleSlot < d.c.slot ∧ 0 < d.new ∧ d.new ≤ MAX_PRICE ∧
-  -- with positions the price moves at most by the budget, and the funding takes from what is left of it
-  (if d.empty then d.side = 0 ∧ d.funding = 0
-   else Fits d.budget ∧ d.diff ≤ d.budget ∧
-     (if m.fundingCfg = 0 then d.side = 0 ∧ d.funding = 0
-      else d.side.toNat ≤ 1 ∧ Fits (d.budget * K_SCALE.toNat) ∧ Fits d.fundingCap ∧
-        d.funding ≤ min d.fundingCap ((d.budget - d.diff) * K_SCALE.toNat))) ∧
+  -- with positions the price moves at most by the budget
+  (d.empty ∨ Fits d.budget ∧ d.diff ≤ d.budget ∧ Fits (d.budget * K_SCALE.toNat)) ∧
   -- the market does not grow past its size limit by the price alone
   (max m.oiLong.toNat m.oiShort.toNat * d.new.toNat + POS_SCALE.toNat - 1) / POS_SCALE.toNat ≤
     MAX_MKT_NOTIONAL.toNat ∧
   -- the numbers stay in their fields
   Fits d.step ∧ 0 ≤ d.kLong ∧ 0 ≤ d.kShort ∧ Fits d.kLong.toNat ∧ Fits d.kShort.toNat
-def Price.Works : Prop := ∀ d : Price, d.ok ↔ d.Allowed
-def Price.Effect : Prop := ∀ d : Price, d.ok →
+def Price.Works : Prop := ∀ d : Price, Positions.Limits d.mkt.before → (d.ok ↔ d.Allowed)
+/-- The premium stays as it is: only trades write it. -/
+def Price.Effect : Prop := ∀ d : Price, Positions.Limits d.mkt.before → d.ok →
   d.mkt.after = { d.mkt.before with
-    markPrice := d.new, lastOracleSlot := d.c.slot, premiumEwma := d.premium
+    markPrice := d.new, lastOracleSlot := d.c.slot
+    fundingOwed := UInt64.ofNat (PREM_ZERO.toNat + d.left).toNat
     kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat
     remLong := UInt64.ofNat d.remLong.toNat, remShort := UInt64.ofNat d.remShort.toNat } ∧
   d.mkt.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧ d.OnlyChanges [d.mkt.key]
@@ -125,9 +119,10 @@ def Price.Effect : Prop := ∀ d : Price, d.ok →
 /-- A move and the same move back give both indexes back, if no contract and no unit was opened, closed or taken over in
 between. What is left over is then what it was (cut to less than the units, as above). So rounding in the price updates
 does not add up, however often the price goes down and up. This is about the index: a position that is settled in
-between is rounded on its own, and funding is part of the step. That a side never has more contracts than units holds in
-every state that Core reaches (`Headline.StaysSane`). -/
-def Price.DownAndUpCancel : Prop := ∀ d e : Price, d.ok → e.ok → e.gain = -d.gain →
+between is rounded on its own, and funding is part of the step: `gain` counts it. That a side never has more contracts
+than units holds in every state that Core reaches (`Headline.StaysSane`). -/
+def Price.DownAndUpCancel : Prop := ∀ d e : Price,
+  Positions.Limits d.mkt.before → Positions.Limits e.mkt.before → d.ok → e.ok → e.gain = -d.gain →
   let m := d.mkt.before
   let n := d.mkt.after
   let a := e.mkt.before
@@ -137,6 +132,21 @@ def Price.DownAndUpCancel : Prop := ∀ d e : Price, d.ok → e.ok → e.gain = 
   e.mkt.after.kLong = m.kLong ∧ e.mkt.after.kShort = m.kShort ∧
   e.mkt.after.remLong.toNat = min m.remLong.toNat (max 1 m.rawBasisLong.toNat - 1) ∧
   e.mkt.after.remShort.toNat = min m.remShort.toNat (max 1 m.rawBasisShort.toNat - 1)
+
+/-- Signed premium-slots that an update charged. -/
+def Price.took (d : Price) : Int := if d.empty then 0 else d.owed.sign * d.charged
+/-- **Who sends price updates, and how often, does not change what is owed.** One update `f`, or first `d`, which leaves
+the price, and then `e`: what is charged and what stays owed add up to the same. This holds however far the
+price moves in the last one: what does not fit beside a move stays owed. No trade in between, and the wait is at most
+80 hours, in time and in what is owed. -/
+def Price.UpdatesAddUp : Prop := ∀ d e f : Price,
+  Positions.Limits d.mkt.before → d.ok → e.ok → f.ok → ¬ d.empty →
+  f.mkt.before = d.mkt.before → d.new = d.mkt.before.markPrice → e.mkt.before = d.mkt.after →
+  e.c.slot = f.c.slot → e.new = f.new →
+  f.c.slot.toNat ≤ d.mkt.before.lastOracleSlot.toNat + SLOTS_PER_8H.toNat * 10 →
+  d.owed.natAbs ≤ Funding.top d.mkt.before * (SLOTS_PER_8H.toNat * 10) →
+  f.owed.natAbs ≤ Funding.top d.mkt.before * (SLOTS_PER_8H.toNat * 10) →
+  d.took + e.took + e.left = f.took + f.left
 
 /-- A first price, and a move with positions and funding. -/
 def Price.Examples : Prop := (∃ d : Price, d.ok ∧ d.mkt.before.markPrice = 0) ∧

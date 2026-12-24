@@ -14,10 +14,10 @@ open Percolator.Core.Impl.Settle (plus)
 
 /-- One fill and then both checks, without accounts. No program runs it: it is the one-market case that the theorems
 about "who can trade" are stated on. `otherA` and `otherB` are the credit of the two in all other markets. -/
-def single (t : Terms) (youngA youngB : Bool) (otherA otherB : UInt64) (o : Order) (m : Book)
+def single (t : Terms) (youngA youngB : Bool) (otherA otherB : UInt64) (o : Order) (slot : UInt64) (m : Book)
     (a b : Position) (p q : Purse) :
     Scalar (Book × (Position × Purse) × (Position × Purse)) := do
-  let (m, (x, n), (y, k)) ← fill t o m a b
+  let (m, (x, n), (y, k)) ← fill t o slot m a b
   let p ← p.add a x n
   let q ← q.add b y k
   let p ← p.settled
@@ -128,8 +128,30 @@ theorem dear_eq (far : Bool) (pays gets : UInt64) :
   rw [Bool.not_or, Bool.not_not, ← decide_not]
   exact congrArg _ (decide_eq_decide.mpr UInt64.not_le)
 
+/-- The fill writes the premium, its slot and what is owed: it opens or hands over contracts, and there is a fee. -/
+def Moves (t : Terms) (s : Impl.TradeMoney.Split) : Prop := s.over + s.opens ≠ 0 ∧ t.feeBps ≠ 0
+
+instance (t : Terms) (s : Impl.TradeMoney.Split) : Decidable (Moves t s) := by unfold Moves; infer_instance
+
+/-- The premium as it is at `slot`, which is what the fill starts from. -/
+def faded (t : Terms) (slot : UInt64) (m : Book) : UInt64 :=
+  Impl.Funding.premiumAt t.premSpeed m.premium m.premiumSlot slot
+
+/-- What the old premium added up to until `slot`; nothing in a market where nobody held a unit. -/
+def owedNow (t : Terms) (slot : UInt64) (m : Book) : UInt64 :=
+  if m.long.units = 0 ∧ m.short.units = 0 then PREM_ZERO
+  else Impl.Funding.owedAt t.premSpeed m.premium m.premiumSlot m.fundingOwed t.lastSlot slot
+
+/-- The three words that a fill writes of the premium. -/
+structure Premium (t : Terms) (s : Impl.TradeMoney.Split) (slot : UInt64) (m m' : Book)
+    (z : Impl.TradeMoney.Money) : Prop where
+  premium : m'.premium = if Moves t s then z.premium else m.premium
+  since : m'.premiumSlot = if Moves t s then slot else m.premiumSlot
+  owed : m'.fundingOwed = if Moves t s then owedNow t slot m else m.fundingOwed
+
 /-- Everything that an accepted fill did, part by part. -/
-structure Filled (t : Terms) (o : Order) (m m' : Book) (a b a' b' : Position) (ta tb : Tally) : Prop where
+structure Filled (t : Terms) (o : Order) (slot : UInt64) (m m' : Book) (a b a' b' : Position) (ta tb : Tally) :
+    Prop where
   /-- In contracts: what the buyer was short and the seller long. -/
   parts : ∃ heldShort heldLong : UInt64, ∃ x y z, ∃ sold bought covered shorted : UInt64,
     let price := pick o.price o.price t.mark
@@ -148,8 +170,8 @@ structure Filled (t : Terms) (o : Order) (m m' : Book) (a b a' b' : Position) (t
       ⟨b.lock, b.long + b.short, b.entryK, b.unpaid, 0, 0⟩).eval = .ok (m'.pool, x, y, ta.debt, tb.debt) ∧
     (move m.long b.long heldLong (s.takenOff false) (s.charged true)).eval = .ok (m'.long, sold, bought) ∧
     (move m.short a.short heldShort (s.takenOff true) (s.charged false)).eval = .ok (m'.short, covered, shorted) ∧
-    Paid t s o.qty price (Impl.Settle.greatest m'.long.contracts m'.short.contracts) m.fees m.premium z ∧
-    m'.fees = z.fees ∧ m'.premium = z.premium ∧
+    Paid t s o.qty price (Impl.Settle.greatest m'.long.contracts m'.short.contracts) m.fees (faded t slot m) z ∧
+    m'.fees = z.fees ∧ Premium t s slot m m' z ∧
     -- 10: the limits hold if somebody opened
     (s.opens = 0 ∨ (m'.long.contracts ≤ t.maxContracts ∧ m'.short.contracts ≤ t.maxContracts ∧
       m'.long.contracts ≤ MAX_OI ∧ m'.short.contracts ≤ MAX_OI ∧
@@ -163,8 +185,33 @@ structure Filled (t : Terms) (o : Order) (m m' : Book) (a b a' b' : Position) (t
     tb.gets = z.sellerGets ∧ tb.pays = z.sellerPays ∧
     tb.needsInitial = (s.charged false != 0 || (decide (Far t price) && decide (z.sellerGets < z.sellerPays)))
 
-theorem fill_ok {t : Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
-    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) : Filled t o m m' a b a' b' ta tb := by
+/-- The word that says whether the fill writes the premium. -/
+theorem change_iff (t : Terms) (s : Impl.TradeMoney.Split) :
+    (if s.over + s.opens != 0 && t.feeBps != 0 then (1 : UInt64) else 0) = 0 ↔ ¬ Moves t s := by
+  unfold Moves
+  by_cases a : s.over + s.opens = 0 <;> by_cases b : t.feeBps = 0 <;> simp [a, b]
+
+theorem premium_ok (t : Terms) (s : Impl.TradeMoney.Split) (slot : UInt64) (m : Book) (new : UInt64) :
+    pick (if s.over + s.opens != 0 && t.feeBps != 0 then 1 else 0) new m.premium =
+      (if Moves t s then new else m.premium) ∧
+    pick (if s.over + s.opens != 0 && t.feeBps != 0 then 1 else 0) slot m.premiumSlot =
+      (if Moves t s then slot else m.premiumSlot) ∧
+    pick (if s.over + s.opens != 0 && t.feeBps != 0 then 1 else 0)
+      (pick (m.long.units ||| m.short.units)
+        (Impl.Funding.owedAt t.premSpeed m.premium m.premiumSlot m.fundingOwed t.lastSlot slot) PREM_ZERO)
+      m.fundingOwed = (if Moves t s then owedNow t slot m else m.fundingOwed) := by
+  have owed : pick (m.long.units ||| m.short.units)
+      (Impl.Funding.owedAt t.premSpeed m.premium m.premiumSlot m.fundingOwed t.lastSlot slot) PREM_ZERO =
+      owedNow t slot m := by
+    rw [pick_eq]
+    unfold owedNow
+    exact ite_congr (propext UInt64.or_eq_zero_iff) (fun _ => rfl) (fun _ => rfl)
+  rw [owed]
+  simp only [pick_eq, change_iff, ite_not]
+  exact ⟨trivial, trivial, trivial⟩
+
+theorem fill_ok {t : Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) : Filled t o slot m m' a b a' b' ta tb := by
   simp only [fill, near_eq, dear_eq, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
   obtain ⟨heldShort, h1, heldLong, h2, _, h3, maxGap, h4, _, h5, _, h6, ⟨pool, x, y, debtA, debtB⟩, h10,
     ⟨long, sold, bought⟩, h11, ⟨short, covered, shorted⟩, h12, value, h13, _, h14, z, h15, fewer, h16, openLegs, h17,
@@ -180,10 +227,12 @@ theorem fill_ok {t : Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta
     rfl
   rw [far] at h5
   refine ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, worth_ok h1, worth_ok h2, h3,
-    ?_, h6, ?_, h10, h11, h12, pay_ok whole h15, rfl, rfl, ?_, place_ok h18, place_ok h19, rfl, rfl, ?_, rfl, rfl, ?_⟩
+    ?_, h6, ?_, h10, h11, h12, pay_ok whole h15, rfl, ?_, ?_, place_ok h18, place_ok h19, rfl, rfl, ?_, rfl, rfl, ?_⟩
   · exact h5.imp_right fun near => of_decide_eq_false (by simpa using near)
   · refine Classical.byCases .inl fun open_ => .inr ?_
     refine (somebody_adds open_).imp (fun h => ?_) (fun h => ?_) <;> simp [h]
+  · have words := premium_ok t (split o.qty heldShort heldLong) slot m z.premium
+    exact ⟨words.1, words.2.1, words.2.2⟩
   · refine h14.imp_right fun ⟨⟨l1, l2⟩, l3⟩ => ?_
     have e := (mulDivCeil_exact h13).2.2.1
     rw [greatest_toNat] at e
@@ -197,19 +246,19 @@ theorem fill_ok {t : Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta
     rw [far]
 
 /-- `fillTaker` chooses number by number, which is the choice between the two traders. -/
-theorem fillTaker_eq (buys : Bool) (t : Terms) (o : Order) (m : Book) (x y : Position) :
-    fillTaker buys t o m x y = (do
-      let (m, a, b) ← fill t o m (if buys then x else y) (if buys then y else x)
+theorem fillTaker_eq (buys : Bool) (t : Terms) (o : Order) (slot : UInt64) (m : Book) (x y : Position) :
+    fillTaker buys t o slot m x y = (do
+      let (m, a, b) ← fill t o slot m (if buys then x else y) (if buys then y else x)
       return (m, if buys then a else b, if buys then b else a)) := by
   have first (a b : Tally) : pickTally 1 a b = a := by simp [pickTally, pick]
   have second (a b : Tally) : pickTally 0 a b = b := by simp [pickTally, pick]
   cases buys
-  · change (fill t o m y x >>= fun r => _) = (fill t o m y x >>= fun r => _)
+  · change (fill t o slot m y x >>= fun r => _) = (fill t o slot m y x >>= fun r => _)
     refine congrArg _ (funext fun ⟨m, ⟨a, n⟩, ⟨b, k⟩⟩ => ?_)
     change Pure.pure (m, (b, pickTally 0 n k), (a, pickTally 0 k n)) = _
     rw [second, second]
     rfl
-  · change (fill t o m x y >>= fun r => _) = (fill t o m x y >>= fun r => _)
+  · change (fill t o slot m x y >>= fun r => _) = (fill t o slot m x y >>= fun r => _)
     refine congrArg _ (funext fun ⟨m, ⟨a, n⟩, ⟨b, k⟩⟩ => ?_)
     change Pure.pure (m, (a, pickTally 1 n k), (b, pickTally 1 k n)) = _
     rw [first, first]

@@ -22,7 +22,7 @@ open Percolator.Core.Impl.TradeFill (Position)
 open Percolator.Core.Proofs.TradeTable Percolator.Core.Proofs.TradeRows Percolator.Core.Proofs.TradeViews
 open Percolator.Core.Proofs.TradeSums (Added)
 
-abbrev Trade (n : Nat) (len : UInt64) (la : Nat) (L A γ o : Type) := OfferCall n len la 96 424 18 TradeRecords.Read
+abbrev Trade (n : Nat) (len : UInt64) (la : Nat) (L A γ o : Type) := OfferCall n len la 96 456 18 TradeRecords.Read
   TradeRecords.MarketAsk Position L A γ TradeRecords.St o TradeRecords.Stepped (TradeRecords.Top TradeRecords.St) TradeRecords.Sums
   TradeRecords.Held TradeRecords.Market Position
 
@@ -31,12 +31,12 @@ variable {n : Nat} {len : UInt64} {la : Nat} {L A γ o : Type}
 /-- What Op 11 and Op 23 have in common. `Good` is what each of them knows of a fill: the leg, the answer, the market
 and both positions, and the result. -/
 structure IsTrade (h : Trade n len la L A γ o) (a b : Fin n)
-    (Good : L → A → TradeRecords.Market → Position → Position → TradeRecords.Filled → Prop) : Prop where
+    (Good : UInt64 → L → A → TradeRecords.Market → Position → Position → TradeRecords.Filled → Prop) : Prop where
   taker : h.reads.taker = holdings a
   maker : h.reads.maker = holdings b
   position : h.perAnswer.position = Impl.TradeRecords.position
   row : h.perAnswer.row = Impl.TradeRecords.market
-  step : ∀ s g l q w x y r, (h.perAnswer.step s g l q w x y).eval = .ok r → Good l q w x y r.filled ∧
+  step : ∀ s g l q w x y r, (h.perAnswer.step s g l q w x y).eval = .ok r → Good s.slot l q w x y r.filled ∧
     Added s (h.perAnswer.next r) [r.filled]
   marketWords : ∀ r, h.perAnswer.marketWords r = bookWords r.filled.book
   takerWords : ∀ r, h.perAnswer.takerWords r = positionWords r.filled.a
@@ -67,7 +67,7 @@ structure After (T M : ByteArray) (d₀ d : OfferCall.Done TradeRecords.St) (row
     sumRec f d₀.maker + (done.map fun z => (g z.v.b).toNat).sum
 
 variable {h : Trade n len la L A γ o} {a b : Fin n}
-  {Good : L → A → TradeRecords.Market → Position → Position → TradeRecords.Filled → Prop}
+  {Good : UInt64 → L → A → TradeRecords.Market → Position → Position → TradeRecords.Filled → Prop}
 
 theorem ok_bind {α β : Type} {x : Except UInt64 α} {f : α → Except UInt64 β} {r : β} (ok : (x >>= f) = .ok r) :
     ∃ v, x = .ok v ∧ f v = .ok r := by
@@ -86,7 +86,7 @@ theorem step_one (is : IsTrade h a b Good) {T M : ByteArray} (goodT : TradeRows.
     (ra : Rows T d.taker rowsA) (rb : Rows M d.maker rowsB) {e : TrailEntry} {i : Nat} (traded : h.traded x i = true)
     (newA : idAt e ∉ rowsA.map (·.id)) (newB : idAt e ∉ rowsB.map (·.id))
     (run : h.stepOne x y g d (e, i) = .ok d') :
-    ∃ v, Good (h.legOf x i) (h.asks.record.eval ((y.acct h.asks.answers).data.extract
+    ∃ v, Good d.state.slot (h.legOf x i) (h.asks.record.eval ((y.acct h.asks.answers).data.extract
         (h.asks.answerFirst + d.used * la) (h.asks.answerFirst + d.used * la + la)))
         (Impl.TradeRecords.market.eval e.acct.data) (held T (idAt e)) (held M (idAt e)) v ∧
       After T M d d' rowsA rowsB [⟨e, i, v⟩] := by
@@ -124,7 +124,8 @@ theorem steps_ok (is : IsTrade h a b Good) {T M : ByteArray} (goodT : TradeRows.
     (l.map fun p => idAt p.1).Nodup → (∀ p ∈ l, idAt p.1 ∉ rowsA.map (·.id) ∧ idAt p.1 ∉ rowsB.map (·.id)) →
     l.foldlM (h.stepOne x y g) d = .ok d' →
     ∃ done : List One, (done.map fun z => (z.e, z.i)) = l.filter (fun p => h.traded x p.2) ∧
-      (∀ p ∈ done.zipIdx d.used, Good (h.legOf x p.1.i) (h.asks.record.eval ((y.acct h.asks.answers).data.extract
+      (∀ p ∈ done.zipIdx d.used, Good d.state.slot (h.legOf x p.1.i)
+          (h.asks.record.eval ((y.acct h.asks.answers).data.extract
         (h.asks.answerFirst + p.2 * la) (h.asks.answerFirst + p.2 * la + la)))
         (Impl.TradeRecords.market.eval p.1.e.acct.data) (held T (idAt p.1.e)) (held M (idAt p.1.e)) p.1.v) ∧
       After T M d d' rowsA rowsB done := by
@@ -162,7 +163,8 @@ theorem steps_ok (is : IsTrade h a b Good) {T M : ByteArray} (goodT : TradeRows.
         rcases hp with rfl | hp
         · exact well
         · have used := af.used
-          exact each p (by rwa [used])
+          have slot := af.added.slot
+          exact slot ▸ each p (by rwa [used])
       · obtain ⟨t1, m1, u1, k1, s1, sa1, sb1⟩ := af
         obtain ⟨t2, m2, u2, k2, s2, sa2, sb2⟩ := all
         refine ⟨?_, ?_, ?_, ?_, s1.trans s2, fun f g' rd => ?_, fun f g' rd => ?_⟩

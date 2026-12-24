@@ -21,14 +21,14 @@ open Percolator.Oracles.Audit.AdapterCrank
 /-! ### The handler -/
 
 /-- The call of `callAdapterUpdate`, as a declaration. -/
-def updateCall : BoundCpiSpecExt (Fin 4) CrankState Update :=
+def updateCall : BoundCpiSpecExt (Fin 4) CrankState UInt64 :=
   .signed (.field 0 Rec.Adapter.percProgOff) 3 184 24
     (fun _ _ u => IxBytes.u8 IxOp.updateOracle
-      (IxBytes.u64 u.mark (IxBytes.u8 u.fundSign (IxBytes.u64 u.fund IxBytes.nil))))
+      (IxBytes.u64 u IxBytes.nil))
     (fun _ _ _ => BoundEntries.cons 1 true false (BoundEntries.cons 2 false true BoundEntries.nil))
     (fun s _ _ => { tag := TAG_ORAC_AUTH, seed1 := some (.account 0), bump := s.bump })
 
-theorem after_eq (time _now : UInt64) (s : CrankState) (slot : UInt64) (u : Update) (p : Query.Cursor (Fin 4)) :
+theorem after_eq (time _now : UInt64) (s : CrankState) (slot : UInt64) (u : UInt64) (p : Query.Cursor (Fin 4)) :
     (adapterCrankHandler time).after s slot u p = updateCall.toAfter s slot u p := rfl
 
 theorem safe (time : UInt64) : (adapterCrankHandler time).toUpdateN.Safe := by
@@ -53,7 +53,7 @@ theorem bounded (time : UInt64) : (adapterCrankHandler time).toUpdateN.Bounded :
 theorem sized : Handler.WellSized updateCall := by
   refine ⟨by decide, fun a slot b => ?_, by decide, fun a slot b => ?_, fun a slot b => ?_,
     fun _ h => by cases h⟩
-  · change 18 ≤ 24
+  · change 9 ≤ 24
     decide
   · change 40 + 72 * 2 ≤ 184
     decide

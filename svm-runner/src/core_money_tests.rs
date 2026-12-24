@@ -46,7 +46,7 @@ fn an_empty_market_ends() {
     w.refused(resolve.clone(), &[], "it is still active");
     w.send(start, &[]).unwrap();
     assert_eq!(w.of_market(mkt, "status"), WINDING_DOWN);
-    let price = ix_update_oracle(w.core, mkt, admin.pubkey(), PRICE, 0, 0);
+    let price = ix_update_oracle(w.core, mkt, admin.pubkey(), PRICE);
     w.refused(price, &[&admin], "no price after the end");
     w.send(resolve, &[]).unwrap();
     assert_eq!(w.of_market(mkt, "status"), RESOLVED);

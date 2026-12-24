@@ -7,6 +7,7 @@ import Percolator.Oracle.Records
 import Percolator.Records
 import Percolator.Oracle.Impl.Feed
 import Percolator.Layout
+import Percolator.Core.Impl.Funding
 import Percolator.Oracle.Impl.Formats
 
 /-!
@@ -197,7 +198,8 @@ variable {ι : Type} {l : Nat}
   let bump ← Query.byte 0 Rec.Oracle.pdaBumpOff
   return { lastLive, liveSlot, maxDrift, decay, horizon, maxConf, maxAge, band, feedKind, bump }
 
-@[inline] def crankMktQ : Query (Fin 5) l CrankMkt := do
+/-- The premium is what is left of the market's premium at `now` (`Core/Audit/Funding.lean`). -/
+@[inline] def crankMktQ (now : UInt64) : Query (Fin 5) l CrankMkt := do
   let mark ← Query.word 1 Percolator.Rec.Market.markPriceOff
   let lastSlot ← Query.word 1 Percolator.Rec.Market.lastOracleSlotOff
   let maxMove ← Query.word 1 Percolator.Rec.Market.maxMoveBpsOff
@@ -205,8 +207,12 @@ variable {ι : Type} {l : Nat}
   let oiS ← Query.word 1 Percolator.Rec.Market.oiShortOff
   let rL ← Query.word 1 Percolator.Rec.Market.rawBasisLongOff
   let rS ← Query.word 1 Percolator.Rec.Market.rawBasisShortOff
-  let premium ← Query.word 1 Percolator.Rec.Market.premiumEwmaOff
-  return { mark, lastSlot, maxMove, empty := oiL == 0 && oiS == 0 && rL == 0 && rS == 0, premium }
+  let stored ← Query.word 1 Percolator.Rec.Market.premiumEwmaOff
+  let since ← Query.word 1 Percolator.Rec.Market.premiumSlotOff
+  let cfg ← Query.word 1 Percolator.Rec.Market.fundingCfgOff
+  let speed := Percolator.Core.Impl.Funding.speed cfg (Percolator.Core.Impl.Funding.top cfg maxMove)
+  return { mark, lastSlot, maxMove, empty := oiL == 0 && oiS == 0 && rL == 0 && rS == 0,
+           premium := Percolator.Core.Impl.Funding.premiumAt speed stored since now }
 
 /-- The config's program and market. -/
 @[inline] def crankMarketQ : Query (Fin 5) l Unit := do
@@ -224,11 +230,11 @@ variable {ι : Type} {l : Nat}
   Query.check (← Query.same (.account 2) (.field 0 Rec.Oracle.liveFeedOff)) OErr.feedMismatch
   Query.check (← Query.same (.owner 2) (.field 0 Rec.Oracle.liveFeedOwnerOff)) Err.illegalOwner
 
-@[inline] def crankViewQ (quote : CrankCfg → Query (Fin 5) 2 Quote) :
+@[inline] def crankViewQ (now : UInt64) (quote : CrankCfg → Query (Fin 5) 2 Quote) :
     Query (Fin 5) 2 CrankView := do
   crankMarketQ
   let cfg ← crankCfgQ
-  let mkt ← crankMktQ
+  let mkt ← crankMktQ now
   let feed ← quote cfg
   return ⟨cfg, mkt, feed⟩
 
@@ -244,31 +250,31 @@ price is positive and at most `MAX_PRICE`. -/
   return ⟨fresh, s.price, s.conf⟩
 
 @[inline] def customRead (now : UInt64) : Query (Fin 5) 2 CrankView :=
-  crankViewQ fun c => do
+  crankViewQ now fun c => do
     liveFeedQ FEED_CUSTOM
     quoteOf false ⟨now, 0⟩ c.maxAge (seeCustom (2 : Fin 5))
 
 @[inline] def chainlinkRead (now : UInt64) : Query (Fin 5) 2 CrankView :=
-  crankViewQ fun c => do
+  crankViewQ now fun c => do
     liveFeedQ FEED_CHAINLINK
     quoteOf false ⟨now, 0⟩ c.maxAge (seeChainlink (2 : Fin 5))
 
 @[inline] def switchboardRead (now : UInt64) : Query (Fin 5) 2 CrankView :=
-  crankViewQ fun c => do
+  crankViewQ now fun c => do
     liveFeedQ FEED_SWITCHBOARD
     quoteOf false ⟨now, 0⟩ c.maxAge (seeSwitchboard (2 : Fin 5))
 
 /-- Pyth ages are in seconds, so the read takes the unix time. The feed id given at Init must match. -/
 @[inline] def pythRead (ts now : UInt64) : Query (Fin 5) 2 CrankView :=
-  crankViewQ fun c => do
+  crankViewQ now fun c => do
     liveFeedQ FEED_PYTH_V2
     quoteOf true ⟨now, ts⟩ c.maxAge (seePyth (2 : Fin 5) · true (.field 0 Rec.Oracle.liveFeedIdOff))
 
-/-- `percolator::UpdateOracle(mkt, ewoPda, price, 0, 0)`, signed by `["ewma", cfg, bump]`. -/
+/-- `percolator::UpdateOracle(mkt, ewoPda, price)`, signed by `["ewma", cfg, bump]`. -/
 @[inline] def updateOracleCall : BoundCpiSpecExt (Fin 5) CrankView CrankOut :=
   .signed (.field 0 Rec.Oracle.percProgOff) 4 184 24
     (fun _ _ o => IxBytes.u8 IxOp.updateOracle
-      (IxBytes.u64 o.mark (IxBytes.u8 0 (IxBytes.u64 0 IxBytes.nil))))
+      (IxBytes.u64 o.mark IxBytes.nil))
     (fun _ _ _ => BoundEntries.cons 1 true false (BoundEntries.cons 3 false true BoundEntries.nil))
     (fun a _ _ => { tag := TAG_EWMA_AUTH, seed1 := some (.account 0), bump := a.cfg.bump })
 
@@ -280,7 +286,7 @@ price is positive and at most `MAX_PRICE`. -/
   unroll_handler [invokeBoundExt, CallSigner.write, PdaSpecN.write, keyPtrExt, slot5]
     (invokeBoundExt (.field (0 : Fin 5) Rec.Oracle.percProgOff) 184 24 (p.slot 4)
       (IxBytes.u8 IxOp.updateOracle
-        (IxBytes.u64 price (IxBytes.u8 0 (IxBytes.u64 0 IxBytes.nil))))
+        (IxBytes.u64 price IxBytes.nil))
       (BoundEntries.cons 1 true false (BoundEntries.cons 3 false true BoundEntries.nil))
       (some (.seeds { tag := TAG_EWMA_AUTH, seed1 := some (.account 0), bump })) p Err.incorrectProgramId)
 

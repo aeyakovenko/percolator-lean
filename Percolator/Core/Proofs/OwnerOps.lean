@@ -426,10 +426,10 @@ theorem market_bounded (now : UInt64) : (closeMarketBase now).toUpdateN.Bounded 
   refine (closeMarketBase now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
   · simp only [closeMarketBase, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
-    · exact ⟨trivial, show 0 + 4 ≤ 440 by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ Rec.Market.size.toNat by decide⟩
     · exact ⟨trivial, trivial⟩
-  · have held : UInt64.ofNat (x.acct CloseMarket.mkt).data.size = 440 :=
-      (sat _ (List.Mem.head _)).exactSize 440 rfl
+  · have held : UInt64.ofNat (x.acct CloseMarket.mkt).data.size = Rec.Market.size :=
+      (sat _ (List.Mem.head _)).exactSize _ rfl
     simp only [closeMarketBase]
     repeat' first
       | exact trivial
@@ -521,7 +521,7 @@ theorem market_money :
   obtain ⟨_, _, ⟨_, record, _⟩, _, _, _, _, _, pool, ins, buffer, rewards⟩ :=
     (market_meets_iff d).mp (market_met d ok).1
   obtain ⟨_, _, size, _⟩ := record
-  have size' : (d.c.acctOrEmpty d.mkt.key).data.size = 440 := size
+  have size' : (d.c.acctOrEmpty d.mkt.key).data.size = Rec.Market.size.toNat := size
   refine balanced_close d ok only paid closed.2.1 closed.2.2 (fun dex => ?_) dex vault apart
   have p : ¬ PortfolioOf d.c d.pid dex d.mkt.key := fun h => by
     have := h.2.1

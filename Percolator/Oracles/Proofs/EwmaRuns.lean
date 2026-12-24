@@ -74,6 +74,8 @@ def mkEwoLoadedMarketAcct (markPrice lastSlot oiLong premEwma : UInt64) : ChainA
     , (Percolator.Rec.Market.maxStalenessOff.toNat,   u64ToLeBytes 500)
     , (Percolator.Rec.Market.oiLongOff.toNat,         u64ToLeBytes oiLong)
     , (Percolator.Rec.Market.premiumEwmaOff.toNat,    u64ToLeBytes premEwma)
+    -- set in the crank's slot, so none of it has faded
+    , (Percolator.Rec.Market.premiumSlotOff.toNat,    u64ToLeBytes 200)
     , (Percolator.Rec.Market.fundingCfgOff.toNat,     u64ToLeBytes ewoFundingCfg) ]
   ⟨ewoMktKey, ewoPercKey, 1, data, false⟩
 

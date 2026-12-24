@@ -215,11 +215,11 @@ theorem limits_pass {t : Terms} {opens long' short' value : UInt64} {nl ns : Nat
   exact Bool.or_true _
 
 /-- A new position stands on one side, which holds it and is within the program's limits. -/
-theorem new_side {t : Terms} {long' short' : Side} {openLegs fees premium long short : UInt64} {pool : Pool}
+theorem new_side {t : Terms} {long' short' : Side} {openLegs fees premium since owed long short : UInt64} {pool : Pool}
     (one : long = 0 ∨ short = 0) (inL : long.toNat ≤ long'.units.toNat) (inS : short.toNat ≤ short'.units.toNat)
     (nL : long'.contracts.toNat ≤ 10 ^ 13) (vL : long'.contracts.toNat * t.mark.toNat ≤ 10 ^ 23)
     (nS : short'.contracts.toNat ≤ 10 ^ 13) (vS : short'.contracts.toNat * t.mark.toNat ≤ 10 ^ 23) :
-    let sd := sideOf ⟨long', short', pool, openLegs, fees, premium⟩ long short
+    let sd := sideOf ⟨long', short', pool, openLegs, fees, premium, since, owed⟩ long short
     sd.contracts.toNat ≤ 10 ^ 13 ∧ sd.contracts.toNat * t.mark.toNat ≤ 10 ^ 23 ∧
       (long + short).toNat ≤ sd.units.toNat := by
   dsimp only
@@ -252,8 +252,18 @@ theorem count_works {openLegs a b c d : UInt64} (legs : (if a = 0 then 0 else 1)
   have := le1 d
   omega
 
+/-- The market after a fill, from its parts. -/
+def booked (t : Terms) (s : Split) (slot : UInt64) (m : Book) (long short : Side) (pool : Pool) (openLegs : UInt64)
+    (z : Money) : Book :=
+  let change : UInt64 := if s.over + s.opens != 0 && t.feeBps != 0 then 1 else 0
+  ⟨long, short, pool, openLegs, z.fees, pick change z.premium m.premium, pick change slot m.premiumSlot,
+    pick change (pick (m.long.units ||| m.short.units)
+      (Impl.Funding.owedAt t.premSpeed m.premium m.premiumSlot m.fundingOwed t.lastSlot slot) PREM_ZERO)
+      m.fundingOwed⟩
+
 /-- A fill succeeds if each of its steps does. -/
-theorem fill_of_parts {t : Terms} {o : Order} {m : Book} {a b : Position} {heldShort heldLong maxGap : UInt64}
+theorem fill_of_parts {t : Terms} {o : Order} {slot : UInt64} {m : Book} {a b : Position}
+    {heldShort heldLong maxGap : UInt64}
     {pool : Pool} {x y : Impl.Settle.Trader} {debtA debtB : UInt64} {long short : Side}
     {sold bought covered shorted value fewer openLegs : UInt64} {z : Money} {a' b' : Position}
     {freedA freedB : UInt64} (s : Split) (hs : split o.qty heldShort heldLong = s) (price : UInt64)
@@ -273,16 +283,17 @@ theorem fill_of_parts {t : Terms} {o : Order} {m : Book} {a b : Position} {heldS
     (c4 : (decide (s.opens = 0) || (decide (Impl.Settle.greatest long.contracts short.contracts ≤ t.maxContracts) &&
       decide (Impl.Settle.greatest long.contracts short.contracts ≤ MAX_OI) &&
       decide (value ≤ MAX_MKT_NOTIONAL))) = true)
-    (hm : (pay t s o.qty price (Impl.Settle.greatest long.contracts short.contracts) m.fees m.premium).eval = .ok z)
+    (hm : (pay t s o.qty price (Impl.Settle.greatest long.contracts short.contracts) m.fees
+        (Proofs.TradeFill.faded t slot m)).eval = .ok z)
     (hf : (checkedSub m.openLegs ((if a.long + a.short = 0 then 0 else 1) +
       if b.long + b.short = 0 then 0 else 1)).eval = .ok fewer)
     (ho : (checkedAdd fewer ((if a.long + bought + (a.short - covered) = 0 then 0 else 1) +
       if b.long - sold + (b.short + shorted) = 0 then 0 else 1)).eval = .ok openLegs)
-    (pa : (place t ⟨long, short, pool, openLegs, z.fees, z.premium⟩ a.lock x.cash x.unpaid (a.long + bought)
+    (pa : (place t (booked t s slot m long short pool openLegs z) a.lock x.cash x.unpaid (a.long + bought)
       (a.short - covered)).eval = .ok (a', freedA))
-    (pb : (place t ⟨long, short, pool, openLegs, z.fees, z.premium⟩ b.lock y.cash y.unpaid (b.long - sold)
+    (pb : (place t (booked t s slot m long short pool openLegs z) b.lock y.cash y.unpaid (b.long - sold)
       (b.short + shorted)).eval = .ok (b', freedB)) :
-    (fill t o m a b).eval = .ok (⟨long, short, pool, openLegs, z.fees, z.premium⟩,
+    (fill t o slot m a b).eval = .ok (booked t s slot m long short pool openLegs z,
       (a', ⟨debtA, freedA, z.buyerGets, z.buyerPays, s.charged true != 0 ||
         (decide (maxGap < excess price t.mark + excess t.mark price) && decide (z.buyerGets < z.buyerPays))⟩),
       (b', ⟨debtB, freedB, z.sellerGets, z.sellerPays, s.charged false != 0 ||
@@ -427,7 +438,7 @@ theorem sides_run {t : Terms} {o : Order} {m : Book} {a b : Position} (limits : 
     by omega, by omega⟩
 
 /-- The fill runs, whatever the margins of the new positions are. -/
-theorem fill_runs {t : Terms} {o : Order} {m : Book} {a b : Position} (limits : InLimits t m)
+theorem fill_runs {t : Terms} {o : Order} {slot : UInt64} {m : Book} {a b : Position} (limits : InLimits t m)
     (ok : Allowed t o m a b) (sums : Sums t o m a b) (lossA lossB : Nat)
     (hA : lossA = lossOf (pick a.long m.long.k m.short.k) m.pool (asTrader a))
     (hB : lossB = lossOf (pick b.long m.long.k m.short.k) m.pool (asTrader b))
@@ -436,7 +447,7 @@ theorem fill_runs {t : Terms} {o : Order} {m : Book} {a b : Position} (limits : 
     (buyer : (costA t o m a b).toNat < 2 ^ 64) (seller : (costB t o m a b).toNat < 2 ^ 64)
     (small : gap t o.qty (pick o.price o.price t.mark) < 2 ^ 64) :
     ∃ (m' : Book) (a' : Position) (ta : Tally) (b' : Position) (tb : Tally),
-      (fill t o m a b).eval = .ok (m', (a', ta), (b', tb)) ∧
+      (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb)) ∧
       After (pick a.long m.long.k m.short.k) m.pool a a' ta
         a'.mm.toNat a'.im.toNat (costA t o m a b)
         ((splitOf o m a b).charged true != 0 ||
@@ -469,7 +480,7 @@ theorem fill_runs {t : Terms} {o : Order} {m : Book} {a b : Position} (limits : 
   -- the money
   obtain ⟨money'', h7, gB, gS⟩ := pay_all_works (t := t) (s := s) (qty := o.qty) (price := pick o.price o.price t.mark)
     (contracts := Impl.Settle.greatest long'.contracts short'.contracts) (fees := m.fees)
-    (premium := m.premium) sums.feeBps
+    (premium := Proofs.TradeFill.faded t slot m) sums.feeBps
     (Nat.le_trans (Nat.mul_le_mul_right _ r.charged.1) r.small.1.2)
     (Nat.le_trans (Nat.mul_le_mul_right _ r.charged.2) r.small.2.2)
     (parts_fit buyer (by omega)) (parts_fit seller (by omega)) small fees
@@ -479,17 +490,23 @@ theorem fill_runs {t : Terms} {o : Order} {m : Book} {a b : Position} (limits : 
     (c := a.long + bought + (a.short - covered)) (d := b.long - sold + (b.short + shorted)) sums.legs.1 sums.legs.2
   -- the two new positions
   have sdA := new_side (t := t) (long' := long') (short' := short') (openLegs := openCount) (fees := money''.fees)
-    (premium := money''.premium) (pool := pool) r.oneA r.unitsA.1 r.unitsA.2 r.small.1.1 r.small.1.2 r.small.2.1
+    (premium := (booked t s slot m long' short' pool openCount money'').premium)
+    (since := (booked t s slot m long' short' pool openCount money'').premiumSlot)
+    (owed := (booked t s slot m long' short' pool openCount money'').fundingOwed) (pool :=
+        pool) r.oneA r.unitsA.1 r.unitsA.2 r.small.1.1 r.small.1.2 r.small.2.1
     r.small.2.2
   have sdB := new_side (t := t) (long' := long') (short' := short') (openLegs := openCount) (fees := money''.fees)
-    (premium := money''.premium) (pool := pool) r.oneB r.unitsB.1 r.unitsB.2 r.small.1.1 r.small.1.2 r.small.2.1
+    (premium := (booked t s slot m long' short' pool openCount money'').premium)
+    (since := (booked t s slot m long' short' pool openCount money'').premiumSlot)
+    (owed := (booked t s slot m long' short' pool openCount money'').fundingOwed) (pool :=
+        pool) r.oneB r.unitsB.1 r.unitsB.2 r.small.1.1 r.small.1.2 r.small.2.1
     r.small.2.2
   obtain ⟨a', freedA, h10, pA, mA, iA⟩ := place_works (t := t)
-    (m := ⟨long', short', pool, openCount, money''.fees, money''.premium⟩)
+    (m := booked t s slot m long' short' pool openCount money'')
     (lock := a.lock) (money := x.cash) (unpaid := x.unpaid) (long := a.long + bought)
     (short := a.short - covered) ⟨bps.1, bps.2.1⟩ minimum sdA
   obtain ⟨b', freedB, h11, pB, mB, iB⟩ := place_works (t := t)
-    (m := ⟨long', short', pool, openCount, money''.fees, money''.premium⟩)
+    (m := booked t s slot m long' short' pool openCount money'')
     (lock := b.lock) (money := y.cash) (unpaid := y.unpaid) (long := b.long - sold)
     (short := b.short + shorted) ⟨bps.1, bps.2.1⟩ minimum sdB
   have lockA := pA.lock
@@ -540,7 +557,7 @@ theorem fill_runs {t : Terms} {o : Order} {m : Book} {a b : Position} (limits : 
     omega
 
 /-- **The fill works** if the market allows it, all money fits, and whoever pays the price difference can hold it. -/
-theorem fill_works {t : Terms} {o : Order} {m : Book} {a b : Position} (limits : InLimits t m)
+theorem fill_works {t : Terms} {o : Order} {slot : UInt64} {m : Book} {a b : Position} (limits : InLimits t m)
     (ok : Allowed t o m a b) (sums : Sums t o m a b) (lossA lossB : Nat)
     (hA : lossA = lossOf (pick a.long m.long.k m.short.k) m.pool (asTrader a))
     (hB : lossB = lossOf (pick b.long m.long.k m.short.k) m.pool (asTrader b))
@@ -549,7 +566,7 @@ theorem fill_works {t : Terms} {o : Order} {m : Book} {a b : Position} (limits :
     (buyer : (costA t o m a b).toNat < 2 ^ 64) (seller : (costB t o m a b).toNat < 2 ^ 64)
     (small : gap t o.qty (pick o.price o.price t.mark) < 2 ^ 64) :
     ∃ (m' : Book) (a' : Position) (ta : Tally) (b' : Position) (tb : Tally),
-      (fill t o m a b).eval = .ok (m', (a', ta), (b', tb)) ∧
+      (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb)) ∧
       After (pick a.long m.long.k m.short.k) m.pool a a' ta
         (askedMargin t m (sizeA o m a) t.mmBps) (askedMargin t m (sizeA o m a) t.imBps) (costA t o m a b)
         ((splitOf o m a b).charged true != 0 ||
@@ -683,7 +700,7 @@ theorem purse_pays {k : UInt64} {m : Pool} {p : Purse} {x y : Position} {n : Tal
 /-- **Every order that the market allows and both can afford works** (17): the fill and both checks succeed. Whoever
     takes on no contracts and pays nothing needs nothing but the money for their loss; who only reduces and pays inside
     the band needs maintenance margins, not initial ones. -/
-theorem single_works {t : Terms} {youngA youngB : Bool} {otherA otherB : UInt64} {o : Order} {m : Book}
+theorem single_works {t : Terms} {youngA youngB : Bool} {otherA otherB : UInt64} {o : Order} {slot : UInt64} {m : Book}
     {a b : Position} {p q : Purse} (limits : InLimits t m) (ok : Allowed t o m a b) (sums : Sums t o m a b)
     (owed : a.unpaid.toNat + b.unpaid.toNat ≤ m.pool.owed.toNat)
     -- the sums of both portfolios contain these positions, and all money is in one vault
@@ -706,7 +723,7 @@ theorem single_works {t : Terms} {youngA youngB : Bool} {otherA otherB : UInt64}
         (otherB.toNat + creditBefore t m a b (sellerGain m a b))
         ((splitOf o m a b).charged false ≠ 0 ∨
           Far t (pick o.price o.price t.mark) ∧ 0 < costB t o m a b)) :
-    ∃ r, (single t youngA youngB otherA otherB o m a b p q).eval = .ok r := by
+    ∃ r, (single t youngA youngB otherA otherB o slot m a b p q).eval = .ok r := by
   have lA := partsA.parts.1
   have lB := partsB.parts.1
   -- whoever gets the price difference gets no more than the other one has after his loss

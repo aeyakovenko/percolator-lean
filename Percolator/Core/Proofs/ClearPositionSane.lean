@@ -400,8 +400,8 @@ theorem limits_after (f : Facts r i l n') (q : Pubkey) (hq : MarketOf r.after r.
   have hq := (market_same f _ _).mp hq
   by_cases e : q = r.mkt.key
   · subst e
-    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, b10, b11, keys⟩ := f.sane.2.2.1
-      r.mkt.key hq
+    obtain ⟨a1, a2, a3, a4, a5, a6, a7, a12, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, b10, b11, keys⟩ := (f.sane.2.2.1
+      r.mkt.key hq).1
     change r.m.status = _ → r.m.oiLong = r.m.oiShort at a1
     change r.m.oiLong ≤ _ at a2
     change r.m.oiShort ≤ _ at a3
@@ -471,7 +471,16 @@ theorem limits_after (f : Facts r i l n') (q : Pubkey) (hq : MarketOf r.after r.
         UInt64.le_trans fewer a7, Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, b1, b2, b3,
         b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, b10, kept, keys⟩
   · rw [other_market f hq e]
-    exact f.sane.2.2.1 q hq
+    exact (f.sane.2.2.1 q hq).1
+
+/-- No trade, so the premium is as old as before. -/
+theorem started_after (f : Facts r i l n') (q : Pubkey) (hq : MarketOf r.after r.pid r.dex q) :
+    (marketAt r.after q).premiumSlot = (marketAt r.c q).premiumSlot := by
+  by_cases e : q = r.mkt.key
+  · subst e
+    rw [show marketAt r.after r.mkt.key = r.m' from rfl, market_eq f]
+    split <;> rfl
+  · rw [other_market f ((market_same f _ _).mp hq) e]
 
 theorem same_sol (f : Facts r i l n') : ∀ q ∈ [r.mkt.key, r.pfl.key],
     (r.after.acctOrEmpty q).lamports = (r.c.acctOrEmpty q).lamports := by
@@ -515,6 +524,9 @@ theorem closesOnePosition : ClosesOnePosition := fun r done => by
   have data := only_data r done.1
   exact ⟨⟨l, only_dead f, money_free f, others_keep f⟩, (market_same f _ _).mpr f.isMarket,
     (portfolio_same f _ _).mpr f.ours, data.1, data.2, only r done.1, sums_after f, portfolios_after f,
-    limits_after f, sol_after f⟩
+    fun q hq => ⟨limits_after f q hq, by
+      rw [started_after f q hq]
+      exact Nat.le_trans (f.sane.2.2.1 q ((market_same f _ _).mp hq)).2 (Percolator.DexSol.later r done.1)⟩,
+    sol_after f⟩
 
 end Percolator.Core.Proofs.ClearPosition

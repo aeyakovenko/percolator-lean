@@ -16,14 +16,14 @@ open Percolator.Core.Proofs.TradeFill (Filled fill_ok fillTaker_eq)
 
 /-- A fill before it happens, in its own market. The taker has the position `x` there, the LP `y`. -/
 structure Offer where
-  (terms : Terms) (order : Order) (book : Book) (buys : Bool) (x y : Position)
+  (terms : Terms) (order : Order) (slot : UInt64) (book : Book) (buys : Bool) (x y : Position)
 
 /-- The same fill afterwards. -/
 structure Result where
   (book : Book) (x y : Position) (taker lp : Tally)
 
 def Offer.run (f : Offer) : Scalar Result := do
-  let (m, (x, n), (y, k)) ← fillTaker f.buys f.terms f.order f.book f.x f.y
+  let (m, (x, n), (y, k)) ← fillTaker f.buys f.terms f.order f.slot f.book f.x f.y
   return ⟨m, x, y, n, k⟩
 
 /-- All fills, one after the other. Both purses add them up. -/
@@ -198,8 +198,8 @@ theorem order_free {yT yL : Bool} {cT cL : UInt64} {p q : Purse} {l l' : List Of
 
 /-- What one fill of the list did: the taker is the buyer or the seller. -/
 theorem run_ok {f : Offer} {r : Result} (h : f.run.eval = .ok r) :
-    if f.buys then Filled f.terms f.order f.book r.book f.x f.y r.x r.y r.taker r.lp
-    else Filled f.terms f.order f.book r.book f.y f.x r.y r.x r.lp r.taker := by
+    if f.buys then Filled f.terms f.order f.slot f.book r.book f.x f.y r.x r.y r.taker r.lp
+    else Filled f.terms f.order f.slot f.book r.book f.y f.x r.y r.x r.lp r.taker := by
   simp only [Offer.run, fillTaker_eq, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
   obtain ⟨_, ⟨⟨m, a, b⟩, h, rfl⟩, rfl⟩ := h
   cases e : f.buys <;> simp only [e, ite_true, ite_false, Bool.false_eq_true] at h ⊢ <;> exact fill_ok h

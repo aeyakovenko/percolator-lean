@@ -116,7 +116,7 @@ theorem units_inside (g : Good r vault) {l : Rec.Leg} (m : l ∈ r.mine) :
 theorem Good.room (g : Good r vault) {l : Rec.Leg} (m : l ∈ r.mine) (slot : UInt64) :
     Room (positionOf l (r.m l) slot) := by
   obtain ⟨-, oiL, oiS, wholeL, wholeS, -, -, value, mm, im, -, lend, floor, -⟩ :=
-    g.sane.2.2.1 _ (g.ready.each m).1
+    (g.sane.2.2.1 _ (g.ready.each m).1).1
   have most_ := g.few
   have le := Nat.le_trans (Nat.le_trans (le_sum (f := part r) m) (Nat.le_add_left ..)) g.all
   unfold part at le
@@ -349,7 +349,7 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
     have open_ := broke_open broke
     obtain ⟨terms, side, rst, units⟩ := b2.same
     have room := g.room m r.c.slot
-    have limits := g.sane.2.2.1 _ (g.ready.each m).1
+    have limits := (g.sane.2.2.1 _ (g.ready.each m).1).1
     refine close_fits ?_ ?_ ?_ ?_ ?_
     · rw [show q2.rest = (at_ r l).rest from rst]
       change ((r.m l).status == STATUS_WINDDOWN || ((r.m l).status == STATUS_ACTIVE &&

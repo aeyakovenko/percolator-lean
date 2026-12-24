@@ -49,7 +49,7 @@ def u64 (v : UInt64) : List UInt8 := u64ToLeBytes v
 def key (k : Pubkey) : List UInt8 := pubkeyToBytes k
 
 def marketAccount : ChainAcct :=
-  ⟨market, core, 1_000_000, bytes 440 [(0, u32ToLeBytes MAGIC_MARKET), (8, u64 7), (16, key dex), (48, key authority),
+  ⟨market, core, 1_000_000, bytes Percolator.Rec.Market.size.toNat [(0, u32ToLeBytes MAGIC_MARKET), (8, u64 7), (16, key dex), (48, key authority),
     (Percolator.Rec.Market.maxStalenessOff.toNat, u64 1000), (Percolator.Rec.Market.maxMoveBpsOff.toNat, u64 100)],
     false⟩
 
@@ -75,10 +75,14 @@ def feedAccount (k : Pubkey) (data : ByteArray) : ChainAcct := ⟨k, source, 1_0
 
 /-- The setup words of an adapter for `feed` in `format`, and no publication yet. -/
 def setup (format flags : UInt8) (extra : List (Nat × List UInt8)) : ByteArray :=
-  bytes 472 ([(432, key dex), (464, u64 7), (0, u32ToLeBytes Percolator.Oracle.Rec.Adapter.marker), (4, [bump]), (5,
-    [format]), (7, [flags]),
-    (8, key core), (40, key market), (72, key feed), (104, u64 50), (112, u64 100), (128, key source),
-    (160, key pythId)] ++ extra)
+  bytes Rec.Adapter.size.toNat
+    ([(Rec.Adapter.dexOff.toNat, key dex), (Rec.Adapter.marketIdOff.toNat, u64 7),
+    (0, u32ToLeBytes Percolator.Oracle.Rec.Adapter.marker), (Rec.Adapter.pdaBumpOff.toNat, [bump]),
+    (Rec.Adapter.feedTypeOff.toNat, [format]), (Rec.Adapter.flagsOff.toNat, [flags]),
+    (Rec.Adapter.percProgOff.toNat, key core), (Rec.Adapter.marketOff.toNat, key market),
+    (Rec.Adapter.feedAccountOff.toNat, key feed), (Rec.Adapter.maxFeedAgeOff.toNat, u64 50),
+    (Rec.Adapter.maxConfBpsOff.toNat, u64 100), (Rec.Adapter.feedOwnerOff.toNat, key source),
+    (Rec.Adapter.feedIdOff.toNat, key pythId)] ++ extra)
 
 def adapterAccount (data : ByteArray) : ChainAcct := ⟨adapter, pid, 1_000_000, data, false⟩
 
@@ -96,10 +100,10 @@ theorem ok_of_run {op : UInt8} {n : Nat} (d : Attempt Adapter.dispatch op n)
     exact Bool.noConfusion good
 
 def initData (hasQuote : UInt8) : ByteArray :=
-  ⟨⟨[0, hasQuote, FEED_CUSTOM, if hasQuote = 1 then FEED_CUSTOM else 0] ++ u64 50 ++ u64 100 ++ u64 0 ++
+  ⟨⟨[0, hasQuote, FEED_CUSTOM, if hasQuote = 1 then FEED_CUSTOM else 0] ++ u64 50 ++ u64 100 ++
     List.replicate 64 0 ++ [0] ++ u64 0 ++ u64 0⟩⟩
 
-def fresh : ByteArray := bytes 472 []
+def fresh : ByteArray := bytes Rec.Adapter.size.toNat []
 
 def initChain : Chain :=
   chain [adapterAccount fresh, ⟨authority, systemProgId, 0, ⟨⟨[]⟩⟩, false⟩, ⟨core, systemProgId, 1, ⟨⟨[]⟩⟩, true⟩,
@@ -146,7 +150,8 @@ def sideKey (quote : Bool) : Pubkey := if quote then quoteFeed else feed
 
 /-- An adapter that reads both its feeds in `format`. -/
 def recordData (format : UInt8) : ByteArray :=
-  setup format FLAG_HAS_QUOTE [(6, [format]), (192, key quoteFeed), (224, key source)]
+  setup format FLAG_HAS_QUOTE [(Rec.Adapter.quoteFeedTypeOff.toNat, [format]),
+    (Rec.Adapter.quoteFeedOff.toNat, key quoteFeed), (Rec.Adapter.quoteFeedOwnerOff.toNat, key source)]
 
 /-- A feed account of each format. -/
 def feedData (format : UInt8) : ByteArray :=
@@ -209,7 +214,9 @@ theorem accepting_allowed : CpiPolicyNested pid accepting := by
 
 /-- A base side, live or not, with the publication `id` of the price 100, from `time` and looked at in slot `looked`. -/
 def recorded (live id time looked : UInt64) : List (Nat × List UInt8) :=
-  [(320, u64 id), (328, u64 live), (336, u64 id), (344, u64 100_000_000), (360, u64 time), (368, u64 looked)]
+  [(Rec.Adapter.baseSeenOff.toNat, u64 id), (Rec.Adapter.baseLiveOff.toNat, u64 live),
+    (Rec.Adapter.baseIdOff.toNat, u64 id), (Rec.Adapter.basePriceOff.toNat, u64 100_000_000),
+    (Rec.Adapter.baseTimeOff.toNat, u64 time), (Rec.Adapter.baseLookedAtOff.toNat, u64 looked)]
 
 def crankChain (data : ByteArray) (slot : UInt64) : Chain :=
   { chain [adapterAccount data, ⟨market, core, 1_000_000, marketAccount.data, false⟩,
@@ -264,7 +271,7 @@ theorem runs {feed : UInt8} {afterHours : Bool} (data : ByteArray) (slot : UInt6
 
 /-- The average 100, moved in slot 100, and a look in slot 200 at the publication of slot 100. -/
 def hoursData : ByteArray :=
-  setup FEED_CUSTOM FLAG_HYBRID_AH ([(296, u64 100_000_000), (312, u64 100)] ++ recorded 0 100 100 200)
+  setup FEED_CUSTOM FLAG_HYBRID_AH ([(Rec.Adapter.averageOff.toNat, u64 100_000_000), (Rec.Adapter.movedAtOff.toNat, u64 100)] ++ recorded 0 100 100 200)
 
 theorem hours_fits : AgaveTxBounds (crankChain hoursData 200) crankMetas [] crankIx :=
   ⟨by decide, by decide +kernel, by decide +kernel⟩

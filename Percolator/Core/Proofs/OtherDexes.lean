@@ -97,11 +97,12 @@ theorem others_of {c c' : Chain} {pid home : Pubkey} (each : ∀ k, c'.acctOrEmp
   · exact absurd is (not_or.mpr (none_ x))
 
 /-- **Every other DEX stays sane.** So a call that keeps `home` sane keeps every sane DEX sane. -/
-theorem sane_all {c c' : Chain} {pid home : Pubkey} (others : OthersStay c c' pid home)
+theorem sane_all {c c' : Chain} {pid home : Pubkey} (later : c.slot.toNat ≤ c'.slot.toNat)
+    (others : OthersStay c c' pid home)
     (mine : Sane c pid home → Sane c' pid home) (x : Pubkey) (sane : Sane c pid x) : Sane c' pid x := by
   by_cases here : x = home
   · exact here ▸ mine (here ▸ sane)
-  · refine Withdraw.sane_records sane fun k is => others x k here ?_
+  · refine Withdraw.sane_records (later := later) sane fun k is => others x k here ?_
     rcases is with h | h | h | h | h
     · exact .inr (.inr (.inr h))
     · exact .inl (.inl h)

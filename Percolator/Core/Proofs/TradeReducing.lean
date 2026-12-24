@@ -42,7 +42,7 @@ theorem deal_works {f : Offer} (r : Reducing f)
     ∃ d : Deal, d.offer = f ∧ d.Works ∧
       ∀ w ∈ [(d.taker, f.x), (d.lp, f.y)], w.1.old = w.2 ∧ w.1.loss = f.lossOf w.2 ∧
         w.1.needs = false ∧ w.1.cost = 0 ∧ w.1.gets = 0 := by
-  obtain ⟨t, o, m, buys, x, y⟩ := f
+  obtain ⟨t, o, slot, m, buys, x, y⟩ := f
   obtain ⟨limits, some, atMark, sides, units, holdA, holdB, owed, legs⟩ := r
   dsimp only [Offer.buyer, Offer.seller] at limits some atMark sides units holdA holdB owed legs money
   have price : pick o.price o.price t.mark = t.mark := by
@@ -59,7 +59,7 @@ theorem deal_works {f : Offer} (r : Reducing f)
         (TradeWorks.lossOf m.short.k m.pool (asTrader a) - a.lock.toNat) + b.lock.toNat +
         (TradeWorks.lossOf m.long.k m.pool (asTrader b) - b.lock.toNat) < 2 ^ 64) :
       ∃ (m' : Book) (a' : Position) (ta : Tally) (b' : Position) (tb : Tally) (ca cb : UInt64),
-        (fill t o m a b).eval = .ok (m', (a', ta), (b', tb)) ∧
+        (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb)) ∧
         (Impl.Settle.credit t.toTerms m'.pool a'.unpaid).eval = .ok ca ∧
         (Impl.Settle.credit t.toTerms m'.pool b'.unpaid).eval = .ok cb ∧
         ca.toNat ≤ m'.pool.cash.toNat + m'.pool.insurance.toNat ∧
@@ -71,7 +71,7 @@ theorem deal_works {f : Offer} (r : Reducing f)
           b.lock.toNat + tb.debt.toNat ≤
             tb.freed.toNat + b'.lock.toNat + TradeWorks.lossOf m.long.k m.pool (asTrader b)) := by
     obtain ⟨m', a', ta, b', tb, whole, redA, redB, room⟩ :=
-      fill_reduces limits some high la un ha hb ow legs mo
+      fill_reduces (slot := slot) limits some high la un ha hb ow legs mo
     rw [price, diff_mark] at redA redB
     rw [Int.neg_zero] at redB
     obtain ⟨_, _, _, _, _, _, _, _, _, -, -, -, -, -, -, book, -⟩ := (Proofs.TradeFill.fill_ok whole).parts
@@ -118,7 +118,7 @@ theorem deal_works {f : Offer} (r : Reducing f)
       both y x sides units holdA holdB (by omega) (by omega)
     obtain ⟨kA, cA⟩ := known y a' _ ta redA
     obtain ⟨kB, cB⟩ := known x b' _ tb redB
-    refine ⟨⟨⟨t, o, m, false, x, y⟩, share x (TradeWorks.lossOf m.long.k m.pool (asTrader x)) b',
+    refine ⟨⟨⟨t, o, slot, m, false, x, y⟩, share x (TradeWorks.lossOf m.long.k m.pool (asTrader x)) b',
       share y (TradeWorks.lossOf m.short.k m.pool (asTrader y)) a'⟩, rfl, ⟨⟨rfl, ?_⟩, ⟨rfl, ?_⟩,
       ⟨m', b', a', tb, ta⟩, cb, ca, ?_, kB, kA, ⟨hcb, cB cb⟩, ⟨hca, cA ca⟩,
         lowB, lowA⟩, ?_⟩
@@ -148,7 +148,7 @@ theorem deal_works {f : Offer} (r : Reducing f)
       both x y sides units holdA holdB owed (by omega)
     obtain ⟨kA, cA⟩ := known x a' _ ta redA
     obtain ⟨kB, cB⟩ := known y b' _ tb redB
-    refine ⟨⟨⟨t, o, m, true, x, y⟩, share x (TradeWorks.lossOf m.short.k m.pool (asTrader x)) a',
+    refine ⟨⟨⟨t, o, slot, m, true, x, y⟩, share x (TradeWorks.lossOf m.short.k m.pool (asTrader x)) a',
       share y (TradeWorks.lossOf m.long.k m.pool (asTrader y)) b'⟩, rfl, ⟨⟨rfl, ?_⟩, ⟨rfl, ?_⟩,
       ⟨m', a', b', ta, tb⟩, ca, cb, ?_, kA, kB, ⟨hca, cA ca⟩, ⟨hcb, cB cb⟩,
         lowA, lowB⟩, ?_⟩

@@ -339,7 +339,7 @@ theorem lentInsuranceComesBack (each : ∀ op ∈ Percolator.Core.rows.map Prod.
   intro dep dex k c way is active settled
   obtain ⟨reached, owes⟩ := owes_reached each way
   have held := (owes is active).covers fun p isP => due_settled (settled p isP)
-  have lending := ((Never.reached_sane Never.opsStep reached).2 dex).2.2.1 k is
+  have lending := (((Never.reached_sane Never.opsStep reached).2 dex).2.2.1 k is).1
   have nothing : (marketAt c k).realizedPool = 0 ∨ (marketAt c k).insFronted = 0 :=
     lending.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   rcases nothing with empty | done

@@ -35,9 +35,10 @@ theorem accept_works {buys onlyReduce most limit price size had : UInt64}
   · rw [ite_eq_left b] at within
     simp [b, within]
 
-theorem fillCalc_works {buys onlyReduce most limit price size : UInt64} {w : Impl.TradeRecords.Market} {x y : Position}
-    {v : Filled} (h : FilledWell buys onlyReduce most limit price size w x y v) :
-    (fillCalc buys onlyReduce most limit price size w x y).eval = .ok v := by
+theorem fillCalc_works {buys onlyReduce most limit price size slot : UInt64} {w : Impl.TradeRecords.Market}
+    {x y : Position}
+    {v : Filled} (h : FilledWell buys onlyReduce most limit price size slot w x y v) :
+    (fillCalc buys onlyReduce most limit price size slot w x y).eval = .ok v := by
   obtain ⟨market, ⟨had, worth_, accepted⟩, run, creditA, creditB⟩ := h
   simp only [Offer.run, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at run
   obtain ⟨⟨m, ⟨a, n⟩, b, k⟩, filled, is⟩ := run
@@ -50,7 +51,7 @@ theorem fillCalc_works {buys onlyReduce most limit price size : UInt64} {w : Imp
 
 /-- A good fill whose sums fit is done. -/
 theorem step (s : St) (g : Unit) (o : Order) (q : Quote) (w : Impl.TradeRecords.Market) (x y : Position) (v : Filled)
-    (good : Good o q w x y v) (fits : Fits s [v]) :
+    (good : Good s.slot o q w x y v) (fits : Fits s [v]) :
     ∃ r, (Impl.TradeWithMatcher.call.perAnswer.step s g o q w x y).eval = .ok r := by
   obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11⟩ := fits
   simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at a1 a2 a3 a4 a5 a6 a7

@@ -29,24 +29,20 @@ structure Calm (x x' : Position) (n : Tally) : Prop where
   lock : x'.lock.toNat = min x.lock.toNat x'.mm.toNat
   freed : n.freed.toNat + x'.lock.toNat = x.lock.toNat
 
-theorem fill_calm {t : Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally} (free : t.feeBps = 0)
-    (atMark : o.price = 0) (qa : Quiet t.toTerms (sideAt m a).k m.pool (asTrader a))
+theorem fill_calm {t : Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (free : t.feeBps = 0) (atMark : o.price = 0) (qa : Quiet t.toTerms (sideAt m a).k m.pool (asTrader a))
     (qb : Quiet t.toTerms (sideAt m b).k m.pool (asTrader b))
-    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :
-    m'.pool = m.pool ∧ m'.fees = m.fees ∧ m'.premium = m.premium ∧ Calm a a' ta ∧ Calm b b' tb := by
+    (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) :
+    m'.pool = m.pool ∧ m'.fees = m.fees ∧
+    (m'.premium = m.premium ∧ m'.premiumSlot = m.premiumSlot ∧ m'.fundingOwed = m.fundingOwed) ∧
+    Calm a a' ta ∧ Calm b b' tb := by
   have index (z : Position) : pick z.long m.long.k m.short.k = (sideAt m z).k := by
     rw [pick_eq]
     unfold sideAt
     by_cases c : z.long = 0 <;> simp [c]
-  have premium : m'.premium = m.premium := by
-    have h := h
-    simp only [fill, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
-    obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, _, -, _, -, _, -, _, -, _, -, z, paid, _, -, _, -, _, -, _, -, h⟩ := h
-    simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
-    obtain ⟨rfl, -⟩ := h
-    simp only [Impl.TradeMoney.pay, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at paid
-    obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, _, -, rfl⟩ := paid
-    simp [Impl.TradeStep.movePremium, free]
+  have premium : m'.premium = m.premium ∧ m'.premiumSlot = m.premiumSlot ∧ m'.fundingOwed = m.fundingOwed := by
+    obtain ⟨s, -, still, -⟩ := Proofs.TradeEffects.fill_premium h
+    exact still fun moves => moves.2 free
   obtain ⟨_, _, x, y, z, _, _, _, _, -, -, -, -, -, -, booked, -, -, paid, fees, -, -, pa, pb, ga, sa, -, gb, sb, -⟩ :=
     (fill_ok h).parts
   rw [index, index] at booked
@@ -110,7 +106,8 @@ structure Handed (t : Terms) (m m' : Book) (x y x' y' : Position) (tx ty : Tally
         y'.long = y.long + added ∧ y'.short = 0
     else m'.short = s' ∧ m'.long = m.long ∧ x'.short = x.short - took ∧ x'.long = 0 ∧
         y'.short = y.short + added ∧ y'.long = 0
-  pool : m'.pool = m.pool ∧ m'.fees = m.fees ∧ m'.premium = m.premium
+  pool : m'.pool = m.pool ∧ m'.fees = m.fees ∧
+    (m'.premium = m.premium ∧ m'.premiumSlot = m.premiumSlot ∧ m'.fundingOwed = m.fundingOwed)
   loser : Calm x x' tx
   taker : Calm y y' ty
   /-- The taker is asked for initial margin. -/
@@ -127,7 +124,7 @@ theorem hand {t : Terms} {qty held : UInt64} {m m' : Book} {x y x' y' : Position
     (same : (x.long = 0 ∨ y.short = 0) ∧ (x.short = 0 ∨ y.long = 0))
     (worth_ : held.toNat = TradeSides.worth (sideAt m x).units.toNat (sideAt m x).contracts.toNat
       (x.long + x.short).toNat) (le : qty ≤ held)
-    (h : (fillTaker (x.long != 0) t ⟨qty, 0⟩ m y x).eval = .ok (m', (y', ty), (x', tx))) :
+    (h : (fillTaker (x.long != 0) t ⟨qty, 0⟩ 0 m y x).eval = .ok (m', (y', ty), (x', tx))) :
     ∃ s' took added, Handed t m m' x y x' y' tx ty qty held s' took added := by
   simp only [fillTaker_eq, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨⟨m1, a, b⟩, h, rfl, h2, h3⟩ := h

@@ -101,8 +101,8 @@ theorem fits : Rep.Fits call 944 where
   offer := fun _ => inside_of [0, 8, 16, 24, 32, 40] rfl rfl
   head := fun _ _ _ => inside_of [0, 8] rfl rfl
   marketWords := fun v =>
-    ⟨inside_of [320, 336, 328, 344, 360, 368, 376, 384, 352, 400, 296] rfl rfl,
-      spares_of [320, 336, 328, 344, 360, 368, 376, 384, 352, 400, 296] rfl rfl⟩
+    ⟨inside_of [320, 336, 328, 344, 360, 368, 376, 384, 352, 400, 296, 440, 448] rfl rfl,
+      spares_of [320, 336, 328, 344, 360, 368, 376, 384, 352, 400, 296, 440, 448] rfl rfl⟩
   takerWords := fun v => inside_of [0, 48, 56, 64, 72, 80, 88] rfl rfl
   makerWords := fun v => inside_of [0, 48, 56, 64, 72, 80, 88] rfl rfl
   topWords := fun u is v => by

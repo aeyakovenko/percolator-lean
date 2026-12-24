@@ -369,7 +369,7 @@ theorem othersInTheMarket : OthersInTheMarket := by
   have age := closedAtAYoungPrice r isC h l member broke
   obtain ⟨rfl, -⟩ := id isC
   have isP := (facts Impl.PortfolioProgram.closeBroken.wellFormed r (PortfolioRan.close_ran h.1)).1.pfl
-  have limits := h.2.2.2.1 _ ((h.2.2.1 _ isP).2.2.2 l member).1
+  have limits := (h.2.2.2.1 _ ((h.2.2.1 _ isP).2.2.2 l member).1).1
   obtain ⟨equal, oiL, oiS, -⟩ := limits
   obtain ⟨q, q', debt, b, last, leaves⟩ := (close_each h isC).2 l member
   have some : q.debt ≠ 0 := fun z => by

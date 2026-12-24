@@ -130,7 +130,7 @@ theorem recorded {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP :
   obtain ⟨-, -, -, each⟩ := sane.2.1 p isP
   obtain ⟨isM, -, -, sides, flat, -⟩ := each l mine
   have sums := sane.1 [p] (by simp) (fun q hq => (List.mem_singleton.mp hq) ▸ isP) l.market isM
-  exact margins_le l _ (sane.2.2.1 l.market isM) (inside mine sides flat sums.1 sums.2.1)
+  exact margins_le l _ (sane.2.2.1 l.market isM).1 (inside mine sides flat sums.1 sums.2.1)
 
 /-- A flat position records no margin. -/
 theorem flat_none {c : Chain} {p : Pubkey} {l : Rec.Leg} (sums : SumsExact (c.acctOrEmpty p).data)

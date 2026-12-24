@@ -255,7 +255,7 @@ theorem purse_works {t : Terms} {wide : Bool} {s : Side} {m : Pool} {p : Purse} 
     omega
 
 /-- A fill in which both only close always works, whatever the traders have in other markets. -/
-theorem fill_reduces {t : Terms} {o : Order} {m : Book} {a b : Position} (limits : InLimits t m)
+theorem fill_reduces {t : Terms} {o : Order} {slot : UInt64} {m : Book} {a b : Position} (limits : InLimits t m)
     (some : 0 < o.qty) (high : o.price.toNat ≤ 10 ^ 12)
     (sides : a.long = 0 ∧ b.short = 0) (units : a.short ≤ m.short.units ∧ b.long ≤ m.long.units)
     (holdA : o.qty.toNat ≤ TradeSides.worth m.short.units.toNat m.short.contracts.toNat a.short.toNat)
@@ -264,7 +264,7 @@ theorem fill_reduces {t : Terms} {o : Order} {m : Book} {a b : Position} (limits
     (money : m.pool.insurance.toNat + m.pool.cash.toNat + a.lock.toNat +
       (lossOf m.short.k m.pool (asTrader a) - a.lock.toNat) + b.lock.toNat +
       (lossOf m.long.k m.pool (asTrader b) - b.lock.toNat) < 2 ^ 64) :
-    ∃ m' a' ta b' tb, (fill t o m a b).eval = .ok (m', (a', ta), (b', tb)) ∧
+    ∃ m' a' ta b' tb, (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb)) ∧
       Reduced t (decide (Proofs.TradeFill.Far t (pick o.price o.price t.mark))) m.short m.pool a a' ta
         (priceDiff t o.qty (pick o.price o.price t.mark)) ∧
       Reduced t (decide (Proofs.TradeFill.Far t (pick o.price o.price t.mark))) m.long m.pool b b' tb
@@ -335,8 +335,15 @@ theorem fill_reduces {t : Terms} {o : Order} {m : Book} {a b : Position} (limits
   generalize hD : priceDiff t o.qty price' = d at *
   obtain ⟨money', h7, zA, zA', zB, zB'⟩ := pay_works (t := t) (s := split o.qty heldShort heldLong) (qty := o.qty)
     (price := price') (contracts := Impl.Settle.greatest long.contracts short.contracts) (fees := m.fees)
-    (premium := m.premium) (split_ok ..).2.2 ⟨(both true).1, (both false).1⟩ small
+    (premium := Proofs.TradeFill.faded t slot m) (split_ok ..).2.2 ⟨(both true).1, (both false).1⟩ small
   rw [hD] at zA zA' zB zB'
+  -- the three words of the premium
+  let change : UInt64 := if (split o.qty heldShort heldLong).over + (split o.qty heldShort heldLong).opens != 0 &&
+    t.feeBps != 0 then 1 else 0
+  let premium : UInt64 := pick change money'.premium m.premium
+  let since : UInt64 := pick change slot m.premiumSlot
+  let owed' : UInt64 := pick change (pick (m.long.units ||| m.short.units)
+    (Impl.Funding.owedAt t.premSpeed m.premium m.premiumSlot m.fundingOwed t.lastSlot slot) PREM_ZERO) m.fundingOwed
   have rA := sub_toNat nS
   have rB := sub_toNat nL
   -- the count of positions
@@ -370,13 +377,13 @@ theorem fill_reduces {t : Terms} {o : Order} {m : Book} {a b : Position} (limits
   have fallS (bps : UInt64) := margin_falls (t := t.toTerms) (bps := bps) s1 unitsA q0 h5 mS
   have fallL (bps : UInt64) := margin_falls (t := t.toTerms) (bps := bps) l1 unitsB q0 h4 mL
   obtain ⟨a', freedA, h10, pA, mA, iA⟩ := place_works (t := t)
-    (m := ⟨long, short, pool, openCount, money'.fees, money'.premium⟩) (lock := a.lock) (money := x.cash)
+    (m := ⟨long, short, pool, openCount, money'.fees, premium, since, owed'⟩) (lock := a.lock) (money := x.cash)
     (unpaid := x.unpaid) (long := a.long + 0) (short := a.short - covered) ⟨bps.1, bps.2.1⟩ minimum (by
       rw [sideA, UInt64.add_zero]
       simp only [sideOf, pick_eq, ite_true, UInt64.zero_add, rA]
       omega)
   obtain ⟨b', freedB, h11, pB, mB, iB⟩ := place_works (t := t)
-    (m := ⟨long, short, pool, openCount, money'.fees, money'.premium⟩) (lock := b.lock) (money := y.cash)
+    (m := ⟨long, short, pool, openCount, money'.fees, premium, since, owed'⟩) (lock := b.lock) (money := y.cash)
     (unpaid := y.unpaid) (long := b.long - sold) (short := b.short + 0) ⟨bps.1, bps.2.1⟩ minimum (by
       rw [sideB, UInt64.add_zero]
       simp only [sideOf, pick_eq, UInt64.add_zero]
@@ -386,12 +393,14 @@ theorem fill_reduces {t : Terms} {o : Order} {m : Book} {a b : Position} (limits
         omega
       · rw [rB]
         omega)
-  have eA (bps : UInt64) : marginNat t.toTerms (sideOf ⟨long, short, pool, openCount, money'.fees, money'.premium⟩
+  have eA (bps : UInt64) : marginNat t.toTerms (sideOf ⟨long, short, pool, openCount, money'.fees, premium, since,
+      owed'⟩
       (a.long + 0) (a.short - covered)) (a.long + 0 + (a.short - covered)) bps =
       marginNat t.toTerms short (a.short - covered) bps := by
     rw [sideA, UInt64.add_zero, UInt64.zero_add]
     rfl
-  have eB (bps : UInt64) : marginNat t.toTerms (sideOf ⟨long, short, pool, openCount, money'.fees, money'.premium⟩
+  have eB (bps : UInt64) : marginNat t.toTerms (sideOf ⟨long, short, pool, openCount, money'.fees, premium, since,
+      owed'⟩
       (b.long - sold) (b.short + 0)) (b.long - sold + (b.short + 0)) bps =
       marginNat t.toTerms long (b.long - sold) bps := by
     rw [sideB, UInt64.add_zero, UInt64.add_zero]
@@ -475,7 +484,7 @@ theorem fill_reduces {t : Terms} {o : Order} {m : Book} {a b : Position} (limits
     rw [ite_eq_right posA, ite_eq_right posB]
     exact h8 e
   have c1 : decide (0 < o.qty) = true := decide_eq_true some
-  refine ⟨⟨long, short, pool, openCount, money'.fees, money'.premium⟩, a',
+  refine ⟨⟨long, short, pool, openCount, money'.fees, premium, since, owed'⟩, a',
     ⟨debtA, freedA, money'.buyerGets, money'.buyerPays, (decide (maxGap < Impl.Settle.excess (price') t.mark +
       Impl.Settle.excess t.mark (price')) && decide (money'.buyerGets < money'.buyerPays))⟩, b',
     ⟨debtB, freedB, money'.sellerGets, money'.sellerPays, (decide (maxGap < Impl.Settle.excess (price') t.mark +
@@ -491,7 +500,8 @@ theorem fill_reduces {t : Terms} {o : Order} {m : Book} {a b : Position} (limits
 /-- **Reducing works** (23b). At the mark always: the ages of the prices and the margins do not matter. At any other
     price if all prices of the one who pays are young and he can afford it: maintenance margins, and initial margins
     only outside the band. -/
-theorem reduces {t : Terms} {youngA youngB : Bool} {otherA otherB : UInt64} {o : Order} {m : Book} {a b : Position}
+theorem reduces {t : Terms} {youngA youngB : Bool} {otherA otherB : UInt64} {o : Order} {slot : UInt64} {m : Book}
+    {a b : Position}
     {p q : Purse}
     (limits : InLimits t m) (some : 0 < o.qty) (high : o.price.toNat ≤ 10 ^ 12)
     -- both hold the quantity, on the right side
@@ -513,7 +523,7 @@ theorem reduces {t : Terms} {youngA youngB : Bool} {otherA otherB : UInt64} {o :
     (payB : let d := priceDiff t o.qty (pick o.price o.price t.mark)
       0 < -d → youngB = true ∧
         Affords t (decide (Proofs.TradeFill.Far t (pick o.price o.price t.mark))) m.long m.pool q b (-d).toNat) :
-    ∃ r, (single t youngA youngB otherA otherB o m a b p q).eval = .ok r := by
+    ∃ r, (single t youngA youngB otherA otherB o slot m a b p q).eval = .ok r := by
   have lA := partsA.parts.1
   have lB := partsB.parts.1
   dsimp only at payA payB
@@ -532,7 +542,8 @@ theorem reduces {t : Terms} {youngA youngB : Bool} {otherA otherB : UInt64} {o :
         omega
       · omega
   dsimp only at most
-  obtain ⟨m', a', ta, b', tb, whole, redA, redB, room⟩ := fill_reduces limits some high sides units holdA holdB
+  obtain ⟨m', a', ta, b', tb, whole, redA, redB, room⟩ := fill_reduces (slot :=
+      slot) limits some high sides units holdA holdB
     owed legs (by omega)
   have dA := redA.debt
   have dB := redB.debt

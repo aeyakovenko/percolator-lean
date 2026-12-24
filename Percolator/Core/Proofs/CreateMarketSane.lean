@@ -16,10 +16,13 @@ open Percolator.Core.Audit.CreateMarket Percolator.Core.Impl.CreateMarket
     market and no portfolio, and is none now. -/
 theorem sane_new {c c' : Chain} {pid dex new : Pubkey} (sane : Sane c pid dex)
     (fresh : ¬ MarketOf c pid dex new) (none_ : ¬ PortfolioOf c' pid dex new)
-    (limits : Limits (marketAt c' new)) (live : (c'.acctOrEmpty new).lamports ≠ 0)
+    (limits : Limits (marketAt c' new) ∧ (marketAt c' new).premiumSlot.toNat ≤ c'.slot.toNat)
+    (live : (c'.acctOrEmpty new).lamports ≠ 0)
     (dexSol : DexOf c' pid dex → (c'.acctOrEmpty dex).lamports ≠ 0)
     (rest : ∀ k, k ≠ new → c'.acctOrEmpty k = c.acctOrEmpty k ∨
-      ¬ MarketOf c' pid dex k ∧ ¬ PortfolioOf c' pid dex k ∧ ¬ MarketOf c pid dex k) : Sane c' pid dex := by
+      ¬ MarketOf c' pid dex k ∧ ¬ PortfolioOf c' pid dex k ∧ ¬ MarketOf c pid dex k)
+    (later : c.slot.toNat ≤ c'.slot.toNat := by exact Nat.le_refl _) :
+    Sane c' pid dex := by
   obtain ⟨sums, shapes, limited, alive⟩ := sane
   have market : ∀ k, k ≠ new → MarketOf c' pid dex k → MarketOf c pid dex k ∧ marketAt c' k = marketAt c k :=
     fun k ne is => (rest k ne).elim
@@ -73,7 +76,7 @@ theorem sane_new {c c' : Chain} {pid dex new : Pubkey} (sane : Sane c pid dex)
       exact limits
     · obtain ⟨was, record⟩ := market k e isM
       rw [record]
-      exact limited k was
+      exact ⟨(limited k was).1, Nat.le_trans (limited k was).2 later⟩
   · rcases is with ⟨rfl, isDex⟩ | is
     · exact dexSol isDex
     by_cases e : k = new
@@ -92,8 +95,11 @@ theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle :
   have front' := UInt64.le_iff_toNat_le.mp front
   change _ ≤ 10000 at front'
   have zero (x : UInt64) : (0 : UInt64) ≤ x := UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)
+  have premium (n : Nat) : ((PREM_ZERO.toNat : Int) - PREM_ZERO.toNat).natAbs ≤ n := by
+    rw [Int.sub_self]
+    exact Nat.zero_le _
   refine ⟨fun _ => rfl, zero _, zero _, zero _, zero _, zero _, zero _, ?_, ?_, im, fee, ?_, minMm, move, zero _,
-    Nat.le_add_right _ _, Nat.le_add_right _ _, fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
+    premium _, premium _, fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
     fun _ => rfl, fun _ => ⟨.inl rfl, .inl rfl⟩, keys, numbered, .inl rfl, fun _ => rfl, zero _⟩
   · exact Nat.zero_le _
   · constructor <;> rw [UInt64.le_iff_toNat_le]
@@ -130,10 +136,11 @@ theorem keepsSane (d : Call) (ok : d.ok) (dex : Pubkey) (sane : Positions.Sane d
     Positions.Sane d.after d.pid dex := by
   have allowed := (works d).mp ok
   obtain ⟨fresh, -, none_, before, now⟩ := accounts d ok dex
-  refine sane_new sane fresh none_ ?_ (exactlyAsAsked d ok).2.1.1 (fun isDex => ?_) fun k ne => ?_
+  refine sane_new sane fresh none_ ?_ (exactlyAsAsked d ok).2.1.1 (fun isDex => ?_) (fun k ne => ?_)
+      (Percolator.DexSol.later d ok)
   · rw [show marketAt d.after d.market.key = _ from market_is d ok]
-    exact new_limits allowed.2.2.2.2.2.2.2.2.2.2.2 _ _ _ _
-      (UInt64.pos_iff_ne_zero.mp allowed.2.2.2.2.2.2.2.2.2.1)
+    exact ⟨new_limits allowed.2.2.2.2.2.2.2.2.2.2.2 _ _ _ _
+      (UInt64.pos_iff_ne_zero.mp allowed.2.2.2.2.2.2.2.2.2.1), Nat.zero_le _⟩
   · by_cases e : dex = d.dex.key
     · subst e
       obtain ⟨-, -, only, -, -, -⟩ := effect d ok

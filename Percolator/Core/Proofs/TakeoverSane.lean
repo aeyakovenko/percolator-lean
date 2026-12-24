@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.TakeoverKeeps
 
 /-!
@@ -287,7 +288,7 @@ theorem limits_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex
   obtain ⟨gains, other, o, b, f⟩ := filled done sane
   have so := sound done sane b.fee
   have kept := market_kept done sane f
-  have limits := sane.2.2.1 h.market done.records.2.2
+  have limits := sane.limits h.market done.records.2.2
   change Limits h.m at limits
   obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, -, mvL, mvS, -⟩ :=
     (Proofs.TradeFill.fill_ok f.run).parts
@@ -320,6 +321,13 @@ theorem limits_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex
   · change h.m.status = STATUS_RESOLVED at resolved
     rw [active] at resolved
     exact absurd resolved (by decide)
+
+/-- The takeover does not touch the premium's slot. -/
+theorem premiumSlot_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
+    (marketAt h.after h.market).premiumSlot = (marketAt h.before h.market).premiumSlot := by
+  obtain ⟨gains, other, o, b, f⟩ := filled done sane
+  rw [f.market.2, marketWith_kept (market_kept done sane f)]
+  rfl
 
 /-- Lent insurance: the takeover moves no money of the market. -/
 theorem lending_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) (old : Lending h.m) :

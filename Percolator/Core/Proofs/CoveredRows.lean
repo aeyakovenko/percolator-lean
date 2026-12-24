@@ -52,8 +52,8 @@ theorem price_quiet : QuietStep IxOp.updateOracle :=
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
     have done : call.ok := ok
-    have market := ((price_works call).mp done).2.2.2.2.2.1
-    obtain ⟨-, -, -, only⟩ := price_effect call done
+    have market := (price_checks call done).2.2.2.2.2.1
+    obtain ⟨_, -, -, -, -, only⟩ := price_written call done
     refine of_keys [call.mkt.key] (fun k out => call.after_of_onlyChanges done only out) fun m => ?_
     exact absurd (List.mem_singleton.mp m) (not_size is market.2.2.1 sizes.2.1)⟩
 

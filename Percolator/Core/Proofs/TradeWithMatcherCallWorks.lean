@@ -103,13 +103,13 @@ theorem well {count : 7 ≤ t.metas.length} {asked : OfferCall.Asked Impl.TradeR
     (quotes : ∀ p ∈ t.orders.zipIdx, TradeWithMatcherDone.QuoteOk (y.acct 5).data p.1 p.2)
     (headers : ∀ f ∈ fillsOf call (fill t.taker.key t.maker.key) (seen t count) y, TradeDone.Header t.c f) :
     ∀ z ∈ (AfterWorks.tradedOf call (seen t count)).zipIdx, ∀ v,
-      (AfterWorks.offerFor call TradeWithMatcherAfter.offer (seen t count) y ((seen t count).acct 1).data
+      (AfterWorks.offerFor call (TradeWithMatcherAfter.offer t.c.slot) (seen t count) y ((seen t count).acct 1).data
         ((seen t count).acct 3).data z).run.eval = .ok (TradeSums.resultOf v) →
-      ((TradeSums.resultOf v).credit (AfterWorks.offerFor call TradeWithMatcherAfter.offer (seen t count) y
+      ((TradeSums.resultOf v).credit (AfterWorks.offerFor call (TradeWithMatcherAfter.offer t.c.slot) (seen t count) y
         ((seen t count).acct 1).data ((seen t count).acct 3).data z) v.a).eval = .ok v.creditA →
-      ((TradeSums.resultOf v).credit (AfterWorks.offerFor call TradeWithMatcherAfter.offer (seen t count) y
+      ((TradeSums.resultOf v).credit (AfterWorks.offerFor call (TradeWithMatcherAfter.offer t.c.slot) (seen t count) y
         ((seen t count).acct 1).data ((seen t count).acct 3).data z) v.b).eval = .ok v.creditB →
-      TradeWithMatcherAfter.Good (call.legOf (seen t count) z.1.2) (TradeAfter.answerAt call y z.2)
+      TradeWithMatcherAfter.Good t.c.slot (call.legOf (seen t count) z.1.2) (TradeAfter.answerAt call y z.2)
         (Impl.TradeRecords.market.eval z.1.1.acct.data)
         (TradeRows.held ((seen t count).acct 1).data (TradeFolds.idAt z.1.1))
         (TradeRows.held ((seen t count).acct 3).data (TradeFolds.idAt z.1.1)) v := by

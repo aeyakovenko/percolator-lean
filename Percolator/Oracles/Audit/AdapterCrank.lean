@@ -14,6 +14,9 @@ In a ratio market the price is the base price over the quote price. The two may 
 the age limit.
 
 All prices are in millionths of a dollar. So `BPS_DEN ≤ p` (10,000) says that the price `p` is at least $0.01.
+Core knows no dollars: it counts in the DEX's token. A market on a USDC DEX with one USD feed counts 1 USDC as
+1 dollar, also when USDC trades below that. A market that wants the price in USDC uses a ratio: base BTC/USD, quote
+USDC/USD.
 
 Accounts: adapter, market (writable), the adapter's signing address, Percolator Core. Data: `[1]`.
 -/
@@ -40,17 +43,15 @@ structure Facts where
   average    : Average
   limits     : CrankLimits
   market     : CrankMarket
-  /-- The most funding of one crank, in basis points of the mark, however long ago the last crank was. -/
-  fundingBps : UInt64
   now        : Now
 
 namespace Facts
 variable (x : Facts)
 
-/-- What the program decides: the new mark and the funding for the market, or an error. -/
-def decides : Except UInt64 Update :=
+/-- What the program decides: the new mark for the market, or an error. -/
+def decides : Except UInt64 UInt64 :=
   (adapterCrank (x.side false) (x.pyth false) x.hasQuote (x.side true) (x.pyth true) x.average x.limits x.market
-    x.fundingBps x.now).eval
+    x.now).eval
 
 /-- The recorded price of this side can be used now. It is live, so it is the newest one that was ever seen
     (`liveIsNewest` in `Proofs/AdapterCrank.lean`). -/
@@ -91,40 +92,21 @@ def moved (p : UInt64) : Nat :=
   let mark := x.market.mark.toNat
   min (p.toNat - mark + (mark - p.toNat)) x.allowed
 
-/-- The funding rate per 8 hours that the market allows, in millionths. -/
-def rateCap : Nat := x.market.fundCfg.toNat / 4294967296 % 65536 * 100
-
-/-- The funding, in Core's index units (10,000 to a unit of price). With the mark at the price there is none. Otherwise
-    it is the least of the adapter's rate of the mark, the market's rate for the slots since the last update (at most
-    ten times 8 hours, 72,000 slots each), and what the move left of `allowed`.
-
-    Funding is measured at each crank and charged for the whole time since the last one, so it is only as exact as the
-    cranks are frequent. -/
-def funding (p : UInt64) : Nat :=
-  let mark := x.market.mark.toNat
-  let slots := min (x.now.slot.toNat - x.market.lastSlot.toNat) 720000
-  if p = x.market.mark then 0
-  else min (min (mark * x.fundingBps.toNat) (mark * (x.rateCap * slots * 10000) / 72000000000))
-    ((x.allowed - x.moved p) * 10000)
-
-/-- What the market gets for the price `p`. An empty market takes it at once, without funding. Otherwise the mark goes
-    `moved` towards it. With the mark above the price longs pay the funding to shorts (0), below it shorts pay it to
-    longs (1). -/
-def Gets (p : UInt64) (u : Update) : Prop :=
+/-- What the market gets for the price `p`. An empty market takes it at once. Otherwise the mark goes `moved` towards
+    it. The funding is Core's own (`Core/Audit/Funding.lean`): the crank sends none. -/
+def Gets (p u : UInt64) : Prop :=
   let mark := x.market.mark
-  if x.market.empty then u = ⟨p, 0, 0⟩
-  else u.mark.toNat = (if mark ≤ p then mark.toNat + x.moved p else mark.toNat - x.moved p) ∧
-    u.fund.toNat = x.funding p ∧ u.fundSign = if x.funding p = 0 then 0 else if p < mark then 0 else 1
+  if x.market.empty then u = p
+  else u.toNat = if mark ≤ p then mark.toNat + x.moved p else mark.toNat - x.moved p
 
 /-- The settings are in the range that Init and Core's CreateMarket ask for, and the mark is one that Core sets. -/
-def InRange : Prop := x.limits.maxConf ≤ BPS_DEN ∧ x.market.mark ≤ MAX_PRICE ∧ x.market.maxMove.toNat ≤ 10000 ∧
-  x.fundingBps.toNat ≤ 10000
+def InRange : Prop := x.limits.maxConf ≤ BPS_DEN ∧ x.market.mark ≤ MAX_PRICE ∧ x.market.maxMove.toNat ≤ 10000
 end Facts
 
-/-- 1. The market gets nothing but the price now, moved and with funding as above. So a market's first mark is exactly
+/-- 1. The market gets nothing but the price now, moved as above. So a market's first mark is exactly
     the price of the feed (or its average), and before the feed's first publication there is no price (`firstPrice` and
     `notBeforeFirstPublication` in `Proofs/AdapterCrank.lean`). -/
-def ThePrice : Prop := ∀ (x : Facts) (u : Update), x.decides = .ok u → ∃ p, x.Price p ∧ x.Takes p ∧ x.Gets p u
+def ThePrice : Prop := ∀ (x : Facts) (u : UInt64), x.decides = .ok u → ∃ p, x.Price p ∧ x.Takes p ∧ x.Gets p u
 
 /-- 2. And whenever there is a price and the market can take it, it gets it. -/
 def AlwaysWhenThereIsOne : Prop := ∀ (x : Facts) (p : UInt64),
@@ -133,7 +115,7 @@ def AlwaysWhenThereIsOne : Prop := ∀ (x : Facts) (p : UInt64),
 /-! ### The program -/
 
 /-- The data of Core's Op 4. -/
-def request (u : Update) : List UInt8 := IxOp.updateOracle :: (u64ToLeBytes u.mark ++ u.fundSign :: u64ToLeBytes u.fund)
+def request (u : UInt64) : List UInt8 := IxOp.updateOracle :: u64ToLeBytes u
 
 namespace Crank
 variable (d : Crank)
@@ -144,12 +126,12 @@ def facts : Facts :=
   let m := d.market.before
   let afterHours := a.flags &&& FLAG_HYBRID_AH != 0
   { side := side a, pyth := fun quote => (feedOf a quote).1 == FEED_PYTH_V2, hasQuote := a.flags &&& FLAG_HAS_QUOTE != 0
-    average := ⟨a.average, a.movedAt⟩, fundingBps := a.fundingBps, now := ⟨d.c.slot, d.c.unixTimestamp⟩
+    average := ⟨a.average, a.movedAt⟩, now := ⟨d.c.slot, d.c.unixTimestamp⟩
     limits := {
       maxAge := a.maxFeedAge, maxConf := a.maxConfBps, smoothed := a.ewmaAlphaBps != 0 || afterHours
       hybrid := afterHours, horizon := m.maxStaleness }
     market := {
-      mark := m.markPrice, maxMove := m.maxMoveBps, fundCfg := m.fundingCfg, lastSlot := m.lastOracleSlot
+      mark := m.markPrice, maxMove := m.maxMoveBps, lastSlot := m.lastOracleSlot
       empty := m.oiLong == 0 && m.oiShort == 0 && m.rawBasisLong == 0 && m.rawBasisShort == 0 } }
 
 /-- Four different accounts: an adapter, and the market that it was set up for, not only by its address but also by its

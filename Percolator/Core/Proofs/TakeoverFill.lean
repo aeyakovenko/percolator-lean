@@ -62,7 +62,8 @@ theorem pay_free {t : Terms} {s : Split} {qty contracts fees premium : UInt64} (
   · simp [movePremium, free]
 
 /-- A fill at the mark, without a fee, in which nobody opens. Every part works if booking and both sides do. -/
-theorem fill_free {t : Terms} {o : Order} {m : Book} {a b : Position} (free : t.feeBps = 0) (price : o.price = 0)
+theorem fill_free {t : Terms} {o : Order} {slot : UInt64} {m : Book} {a b : Position} (free : t.feeBps = 0)
+    (price : o.price = 0)
     (bps : t.mmBps.toNat ≤ 10000 ∧ t.imBps.toNat ≤ 10000) (order : t.mmBps ≤ t.imBps)
     (minimum : t.minMargin.toNat ≤ 10 ^ 17) (mark : t.mark.toNat ≤ 10 ^ 12)
     {heldShort heldLong : UInt64} (h1 : (Impl.TradeFill.worth m.short a.short).eval = .ok heldShort)
@@ -85,7 +86,7 @@ theorem fill_free {t : Terms} {o : Order} {m : Book} {a b : Position} (free : t.
       (if a.long + bought ≠ 0 then long else short).units.toNat)
     (uB : (b.long - sold + (b.short + shorted)).toNat ≤
       (if b.long - sold ≠ 0 then long else short).units.toNat) :
-    ∃ m' a' fa b' fb, m'.long = long ∧ m'.short = short ∧ (fill t o m a b).eval = .ok (m',
+    ∃ m' a' fa b' fb, m'.long = long ∧ m'.short = short ∧ (fill t o slot m a b).eval = .ok (m',
         (a', ⟨dA, fa, 0, 0, (split o.qty heldShort heldLong).charged true != 0⟩),
         (b', ⟨dB, fb, 0, 0, (split o.qty heldShort heldLong).charged false != 0⟩)) ∧
       Placed t m' a.lock x.cash x.unpaid (a.long + bought) (a.short - covered) a' fa ∧
@@ -114,7 +115,7 @@ theorem fill_free {t : Terms} {o : Order} {m : Book} {a b : Position} (free : t.
       simp only [Proofs.Settle.ceilDiv_eq]
       omega)
   have h7 := pay_free (qty := o.qty) (contracts := greatest long.contracts short.contracts) (fees := m.fees)
-    (premium := m.premium) free small
+    (premium := Proofs.TradeFill.faded t slot m) free small
   have two (u v : UInt64) : ((if u = 0 then (0 : UInt64) else 1) + if v = 0 then 0 else 1).toNat ≤ 2 := by
     split <;> split <;> decide
   have h8 := sub_works legs
@@ -127,7 +128,9 @@ theorem fill_free {t : Terms} {o : Order} {m : Book} {a b : Position} (free : t.
   generalize hN : m.openLegs - ((if a.long + a.short = 0 then (0 : UInt64) else 1) +
       if b.long + b.short = 0 then 0 else 1) + ((if a.long + bought + (a.short - covered) = 0 then 0 else 1) +
       if b.long - sold + (b.short + shorted) = 0 then 0 else 1) = openCount at h9
-  have side (l s : UInt64) : let q := sideOf ⟨long, short, pool, openCount, m.fees, m.premium⟩ l s
+  have side (l s : UInt64) :
+      let q := sideOf
+        ⟨long, short, pool, openCount, m.fees, m.premium, m.premiumSlot, m.fundingOwed⟩ l s
       q.contracts.toNat ≤ 10 ^ 13 ∧ q.contracts.toNat * t.mark.toNat ≤ 10 ^ 23 ∧
       q.units = (if l ≠ 0 then long else short).units := by
     unfold sideOf
@@ -137,10 +140,12 @@ theorem fill_free {t : Terms} {o : Order} {m : Book} {a b : Position} (free : t.
       exact ⟨sS.1, sS.2, trivial⟩
     · simp only [c, ne_eq, not_false_eq_true, ↓reduceIte]
       exact ⟨sL.1, sL.2, trivial⟩
-  obtain ⟨a', fa, h10, pA, mA, iA⟩ := place_works (t := t) (m := ⟨long, short, pool, openCount, m.fees, m.premium⟩)
+  obtain ⟨a', fa, h10, pA, mA, iA⟩ := place_works (t := t) (m :=
+      ⟨long, short, pool, openCount, m.fees, m.premium, m.premiumSlot, m.fundingOwed⟩)
     (lock := a.lock) (money := x.cash) (unpaid := x.unpaid) (long := a.long + bought) (short := a.short - covered)
     bps minimum ⟨(side _ _).1, (side _ _).2.1, by rw [(side _ _).2.2]; exact uA⟩
-  obtain ⟨b', fb, h11, pB, mB, iB⟩ := place_works (t := t) (m := ⟨long, short, pool, openCount, m.fees, m.premium⟩)
+  obtain ⟨b', fb, h11, pB, mB, iB⟩ := place_works (t := t) (m :=
+      ⟨long, short, pool, openCount, m.fees, m.premium, m.premiumSlot, m.fundingOwed⟩)
     (lock := b.lock) (money := y.cash) (unpaid := y.unpaid) (long := b.long - sold) (short := b.short + shorted)
     bps minimum ⟨(side _ _).1, (side _ _).2.1, by rw [(side _ _).2.2]; exact uB⟩
   obtain ⟨maxGap, h12⟩ : ∃ g, (bpsFloor t.mark (t.imBps - t.mmBps)).eval = .ok g := by
@@ -159,10 +164,17 @@ theorem fill_free {t : Terms} {o : Order} {m : Book} {a b : Position} (free : t.
     simp
   -- nobody pays, so nobody needs initial margin for the price
   have unpaid (c : UInt64) (far : Bool) : (c != 0 || (far && decide ((0 : UInt64) < 0))) = (c != 0) := by simp
-  refine ⟨⟨long, short, pool, openCount, m.fees, m.premium⟩, a', fa, b', fb, rfl, rfl, ?_, pA, pB, ⟨mA, iA⟩, mB, iB⟩
-  simp only [fill, near_eq, dear_eq, atMark, Scalar.eval_ok_bind, Scalar.eval_ok_require]
+  refine ⟨⟨long, short, pool, openCount, m.fees, m.premium, m.premiumSlot, m.fundingOwed⟩, a', fa, b', fb, rfl, rfl,
+      ?_, pA, pB, ⟨mA, iA⟩, mB, iB⟩
+  -- without a fee the premium's three words stay
+  have stays : (if (split o.qty heldShort heldLong).over + (split o.qty heldShort heldLong).opens != 0 &&
+      t.feeBps != 0 then (1 : UInt64) else 0) = 0 := by
+    rw [free, bne_self_eq_false (a := (0 : UInt64)), Bool.and_false]
+    rfl
+  have kept (a b : UInt64) : pick 0 a b = b := rfl
+  simp only [fill, near_eq, dear_eq, atMark, Scalar.eval_ok_bind, Scalar.eval_ok_require, stays, kept]
   exact ⟨heldShort, h1, heldLong, h2, (), decide_eq_true some, maxGap, h12, (), near,
     (), by rw [decide_eq_true opens]; rfl, _, h3, _, h4, _, h5, v, h6, (), by rw [decide_eq_true opens]; rfl, _, h7,
-    _, h8 _, _, h9 _, _, h10, _, h11, by dsimp only; rw [unpaid, unpaid]; rfl⟩
+    _, h8 _, _, h9 _, _, h10, _, h11, by dsimp only; rw [unpaid, unpaid, stays]; rfl⟩
 
 end Percolator.Core.Proofs.TakeoverFill

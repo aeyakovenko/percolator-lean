@@ -18,10 +18,15 @@ open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Posi
 open Percolator.Core.Impl.NewPortfolio Percolator.Core.Impl.StartWindDown
 open LeanSVM.Verify.DslPubkeyQuery
 
+/-- A call leaves the slot of the chain as it is. -/
+theorem slot_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) : d.after.slot = d.c.slot := by
+  unfold Attempt.after Attempt.committed
+  split <;> rfl
+
 /-! ## A step that changes one market and nothing that is counted -/
 
 /-- The account that changes is a market, or nothing that is counted. All the others keep what they had. -/
-theorem sane_market {c c' : Chain} {pid dex m : Pubkey} (sane : Sane c pid dex)
+theorem sane_market {c c' : Chain} {pid dex m : Pubkey} (sane : Sane c pid dex) (slot : c'.slot = c.slot)
     (size : (c.acctOrEmpty m).data.size = Rec.Market.size.toNat)
     (size' : (c'.acctOrEmpty m).data.size = Rec.Market.size.toNat ∨ (c'.acctOrEmpty m).data.size = 0)
     (others : ∀ k, k ≠ m → c'.acctOrEmpty k = c.acctOrEmpty k ∨
@@ -34,7 +39,7 @@ theorem sane_market {c c' : Chain} {pid dex m : Pubkey} (sane : Sane c pid dex)
       (marketAt c' m).totalPosPnl = (marketAt c m).totalPosPnl ∧
       (marketAt c' m).activeLegs = (marketAt c m).activeLegs ∧
       ((marketAt c m).status ≠ STATUS_RESOLVED → (marketAt c' m).status ≠ STATUS_RESOLVED) ∧
-      Limits (marketAt c' m)) : Sane c' pid dex := by
+      (marketAt c' m).premiumSlot = (marketAt c m).premiumSlot ∧ Limits (marketAt c' m)) : Sane c' pid dex := by
   obtain ⟨sums, shapes, limits, rich⟩ := sane
   have small : ∀ {c : Chain} {k}, (c.acctOrEmpty k).data.size = Rec.Market.size.toNat → ¬ PortfolioOf c pid dex k :=
     fun s h => absurd (s.symm.trans h.2.1) (by decide)
@@ -65,22 +70,23 @@ theorem sane_market {c c' : Chain} {pid dex m : Pubkey} (sane : Sane c pid dex)
       (marketAt c' k).rawBasisLong = (marketAt c k).rawBasisLong ∧
       (marketAt c' k).rawBasisShort = (marketAt c k).rawBasisShort ∧
       (marketAt c' k).totalPosPnl = (marketAt c k).totalPosPnl ∧
-      (marketAt c' k).activeLegs = (marketAt c k).activeLegs ∧ Limits (marketAt c' k) := fun k h => by
+      (marketAt c' k).activeLegs = (marketAt c k).activeLegs ∧
+      (Limits (marketAt c' k) ∧ (marketAt c' k).premiumSlot.toNat ≤ c'.slot.toNat) := fun k h => by
     by_cases e : k = m
     · subst e
       have old := fwd h
-      obtain ⟨_, _, a, b, c1, d, e1, _, lim⟩ := new old
-      exact ⟨old, a, b, c1, d, e1, lim⟩
+      obtain ⟨_, _, a, b, c1, d, e1, _, ps, lim⟩ := new old
+      exact ⟨old, a, b, c1, d, e1, lim, by rw [ps, slot]; exact (limits k old).2⟩
     have same := kept k e (.inr (.inl h))
     have old := (records k same).2.1.mp h
     rw [(records k same).1]
-    exact ⟨old, rfl, rfl, rfl, rfl, rfl, limits k old⟩
+    exact ⟨old, rfl, rfl, rfl, rfl, rfl, by rw [slot]; exact limits k old⟩
   have forward : ∀ k, MarketOf c pid dex k → MarketOf c' pid dex k ∧
       (marketAt c' k).marketId = (marketAt c k).marketId ∧
       ((marketAt c k).status ≠ STATUS_RESOLVED → (marketAt c' k).status ≠ STATUS_RESOLVED) := fun k h => by
     by_cases e : k = m
     · subst e
-      obtain ⟨a, _, b, _, _, _, _, s, _⟩ := new h
+      obtain ⟨a, _, b, _, _, _, _, s, _, _⟩ := new h
       exact ⟨a, b, s⟩
     have same := kept k e (.inl (.inl h))
     rw [(records k same).1]
@@ -509,7 +515,7 @@ theorem init_sane (d : NewPfl) (ok : d.ok) (dex : Pubkey) (sane : Positions.Sane
       exact ⟨(market _).mpr a, rest⟩
   · have old := (market k).mp hk
     have ne : k ≠ d.pfl.key := fun e => notMkt _ size (e ▸ old)
-    rw [(same k ne).1]
+    rw [(same k ne).1, slot_after]
     exact limits k old
   · rcases hk with ⟨eDex, isDex⟩ | hk
     · exact dex_rich (rich k) eDex isDex (same k (ne_dex_size isDex size' (by decide))).2.2.2.2
@@ -748,10 +754,10 @@ theorem windDown_sane (d : WindDown) (ok : d.ok) (dex : Pubkey) (sane : Position
   have same : MarketOf d.after d.pid dex d.mkt.key ↔ MarketOf d.c d.pid dex d.mkt.key := by
     unfold MarketOf
     rw [new, owner, size', size, marker]
-  refine sane_market (m := d.mkt.key) sane size (.inl size')
+  refine sane_market (m := d.mkt.key) sane (slot_after d) size (.inl size')
     (fun k ne => .inl (d.after_of_onlyChanges ok only (by simpa using ne))) same.mp (fun h => ?_)
-  have limits := sane.2.2.1 _ h
-  refine ⟨same.mpr h, ?_, ?_, ?_, ?_, ?_, ?_, fun _ => ?_, ?_⟩
+  have limits := (sane.2.2.1 _ h).1
+  refine ⟨same.mpr h, ?_, ?_, ?_, ?_, ?_, ?_, fun _ => ?_, ?_, ?_⟩
   · exact record'.1
   all_goals rw [new]
   · show STATUS_WINDDOWN ≠ STATUS_RESOLVED

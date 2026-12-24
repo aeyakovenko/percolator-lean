@@ -78,11 +78,11 @@ theorem bounded (pot : Pot) (now : UInt64) : (pot.handler now).toUpdateN.Bounded
       rcases hp with rfl | rfl | rfl
       · exact ⟨trivial, trivial⟩
       · exact ⟨trivial, show 0 + 4 ≤ 80 by decide⟩
-      · exact ⟨trivial, show 0 + 4 ≤ 440 by decide⟩
+      · exact ⟨trivial, show 0 + 4 ≤ Rec.Market.size.toNat by decide⟩
     · have dexSize : UInt64.ofNat (x.acct PotPayout.dex).data.size = 80 :=
         (sat _ (.tail _ (.head _))).exactSize 80 rfl
-      have mktSize : UInt64.ofNat (x.acct PotPayout.mkt).data.size = 440 :=
-        (sat _ (.tail _ (.tail _ (.head _)))).exactSize 440 rfl
+      have mktSize : UInt64.ofNat (x.acct PotPayout.mkt).data.size = Rec.Market.size :=
+        (sat _ (.tail _ (.tail _ (.head _)))).exactSize _ rfl
       simp only [Pot.handler, Impl.PotPayout.insurance, Impl.PotPayout.buffer, claim, withdraw]
       repeat' first
         | exact trivial
@@ -316,7 +316,7 @@ private theorem tokenSizes {pot : Pot} {d : Call pot} (p : Did pot d d.inputs) :
 
 private theorem mktFree {pot : Pot} {d : Call pot} (p : Did pot d d.inputs) :
     d.key PotPayout.mkt ∉ [d.inputs.key PotPayout.vault, d.inputs.key PotPayout.dest] := by
-  have size : (d.c.acctOrEmpty (d.key PotPayout.mkt)).data.size = 440 := (records p).1.2.2.2.1
+  have size : (d.c.acctOrEmpty (d.key PotPayout.mkt)).data.size = Rec.Market.size.toNat := (records p).1.2.2.2.1
   obtain ⟨v, t⟩ := tokenSizes p
   rw [← p.same, ← p.same]
   simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
@@ -475,8 +475,8 @@ theorem staysSane (pot : Pot) (d : Call pot) (dex : Pubkey) (ok : d.ok) (sane : 
   obtain ⟨sums, legs, limits, live⟩ := sane
   obtain ⟨_, now, before, same, market⟩ := marketAfter ok
   have record := (onlyThisPotPays pot d ok)
-  have mktSize : (d.c.acctOrEmpty d.mkt.key).data.size = 440 := market.2.1
-  have mktSizeNow : (d.after.acctOrEmpty d.mkt.key).data.size = 440 := record.2.2.2.2.1
+  have mktSize : (d.c.acctOrEmpty d.mkt.key).data.size = Rec.Market.size.toNat := market.2.1
+  have mktSizeNow : (d.after.acctOrEmpty d.mkt.key).data.size = Rec.Market.size.toNat := record.2.2.2.2.1
   -- The token accounts are no market and no portfolio, before or after.
   have tokenSize : ∀ k ∈ [d.dest.key, d.vault.key], (d.c.acctOrEmpty k).data.size = 165 ∧
       ((d.after.acctOrEmpty k).data.size = 165 ∨ (d.after.acctOrEmpty k).data.size = 0) := by
@@ -589,7 +589,7 @@ theorem staysSane (pot : Pot) (d : Call pot) (dex : Pubkey) (ok : d.ok) (sane : 
   · have old := (isMarket k).mp isK
     obtain ⟨_, _, _, eq⟩ := recs k old
     rw [eq]
-    exact limits k old
+    exact ⟨(limits k old).1, Nat.le_trans (limits k old).2 (Percolator.DexSol.later d ok)⟩
   · rcases is with ⟨eDex, isDex⟩ | m | p
     · have ne : k ≠ d.mkt.key := ne_dex_size isDex mktSizeNow (by decide)
       have out : k ∉ [d.dest.key, d.vault.key] := fun token =>

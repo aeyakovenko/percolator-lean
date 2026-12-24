@@ -14,8 +14,8 @@ import Percolator.Records
 `5: quoteFeed`. `oracAuth` is the one address of `["orac", adapter]`, which the market names as its
 oracle authority.
 
-Data, 109 bytes: `[0, hasQuote, feedType, quoteFeedType, maxFeedAge@4, maxConfBps@12,
-fundingBps@20, feedId@28, quoteFeedId@60, hybrid@92, alphaBps@93, maxDevBps@101]`.
+Data, 101 bytes: `[0, hasQuote, feedType, quoteFeedType, maxFeedAge@4, maxConfBps@12,
+feedId@20, quoteFeedId@52, hybrid@84, alphaBps@85, maxDevBps@93]`.
 An id of zeros pins nothing, which a Pyth feed does not allow; `alphaBps = 0` without `hybrid` means no average.
 -/
 
@@ -54,7 +54,6 @@ structure AdapterSetup where
   feedAccount    : Pubkey
   maxFeedAge     : UInt64
   maxConfBps     : UInt64
-  fundingBps     : UInt64
   feedOwner      : Pubkey
   feedId         : Pubkey
   quoteFeed      : Pubkey
@@ -74,8 +73,8 @@ structure QuotePins where
 
 /-- The checks on everything but the address. `hasQuote` and `quote` are fixed per handler. -/
 @[inline] def adapterSetup {ι : Type} (auth percProg mkt feed : ι) (hasQuote : Bool)
-    (quote : Query ι 109 QuotePins) : Query ι 109 AdapterSetup := do
-  Query.check ((← Query.ixLen) == 109) Err.invalidInstructionData
+    (quote : Query ι 101 QuotePins) : Query ι 101 AdapterSetup := do
+  Query.check ((← Query.ixLen) == 101) Err.invalidInstructionData
   Query.check ((← Query.lamports feed) != 0) Err.accountNotRentExempt
   -- the market takes its prices from this adapter; a market never changes its oracle authority
   Query.check (← Query.same (.field mkt Percolator.Rec.Market.oracleAuthOff) (.account auth)) PErr.unauthorized
@@ -83,18 +82,16 @@ structure QuotePins where
   let quoteFeedType ← Query.argByteAt 3
   let maxFeedAge ← Query.arg 4
   let maxConfBps ← Query.arg 12
-  let fundingBps ← Query.arg 20
   Query.check (feedType <= FEED_SWITCHBOARD) OErr.badFeedFormat
   Query.check (if hasQuote then quoteFeedType <= FEED_SWITCHBOARD else quoteFeedType == 0)
     OErr.badFeedFormat
-  Query.check (maxFeedAge >= 1 && maxFeedAge <= MAX_ORACLE_STALENESS && maxConfBps <= BPS_DEN &&
-    fundingBps <= BPS_DEN) PErr.invalidParams
-  let feedId ← argPubkey 28
+  Query.check (maxFeedAge >= 1 && maxFeedAge <= MAX_ORACLE_STALENESS && maxConfBps <= BPS_DEN) PErr.invalidParams
+  let feedId ← argPubkey 20
   -- a Pyth price account can be rewritten to hold another feed: the id is what names the price
   Query.check (feedType != FEED_PYTH_V2 || nonZero feedId) OErr.badFeedId
-  let hybrid ← Query.argByteAt 92
-  let alpha ← Query.arg 93
-  let maxDev ← Query.arg 101
+  let hybrid ← Query.argByteAt 84
+  let alpha ← Query.arg 85
+  let maxDev ← Query.arg 93
   Query.check (hybrid <= 1 && alpha <= BPS_DEN && maxDev <= BPS_DEN &&
     (alpha > 0 || hybrid != 0 || maxDev == 0)) PErr.invalidParams
   let q ← quote
@@ -106,19 +103,19 @@ structure QuotePins where
   return { feedType, quoteFeedType, flags, percProg := ← readKey percProg,
            market := ← readKey mkt, feedAccount := ← readKey feed, maxFeedAge, maxConfBps,
            dex := ← readDex mkt, marketId := ← Percolator.Rec.Market.q.marketId mkt,
-           fundingBps, feedOwner := ← readOwner feed, feedId, quoteFeed := q.account,
+           feedOwner := ← readOwner feed, feedId, quoteFeed := q.account,
            quoteFeedOwner := q.owner, quoteFeedId := q.id, alpha, maxDev }
 
 /-- The quote side's feed. -/
-@[inline] def quotePins {ι : Type} (quote : ι) : Query ι 109 QuotePins := do
+@[inline] def quotePins {ι : Type} (quote : ι) : Query ι 101 QuotePins := do
   Query.check ((← Query.lamports quote) != 0) Err.accountNotRentExempt
-  return ⟨← readKey quote, ← readOwner quote, ← argPubkey 60⟩
+  return ⟨← readKey quote, ← readOwner quote, ← argPubkey 52⟩
 
 /-- The new account: every field, with both sides empty. -/
 @[inline] def newAdapter (s : AdapterSetup) (bump : UInt8) : Rec.Adapter :=
   { pdaBump := bump, feedType := s.feedType, quoteFeedType := s.quoteFeedType, flags := s.flags,
     percProg := s.percProg, market := s.market, feedAccount := s.feedAccount,
-    maxFeedAge := s.maxFeedAge, maxConfBps := s.maxConfBps, fundingBps := s.fundingBps,
+    maxFeedAge := s.maxFeedAge, maxConfBps := s.maxConfBps,
     feedOwner := s.feedOwner, feedId := s.feedId, quoteFeed := s.quoteFeed,
     quoteFeedOwner := s.quoteFeedOwner, quoteFeedId := s.quoteFeedId, ewmaAlphaBps := s.alpha,
     average := 0, ewmaMaxDevBps := s.maxDev, movedAt := 0,
@@ -131,8 +128,8 @@ structure QuotePins where
   { writable := true, signer := true, owner := .program, minSize := Rec.Adapter.size,
     exactSize := some Rec.Adapter.size, tag := some (0, 0) }
 
-@[inline] def initHandler {n : Nat} (adp percProg mkt : Fin n) (read : Query (Fin n) 109 AdapterSetup)
-    (signer : PdaSigner (Fin n)) : LeanSVM.Verify.Handler 1 (Fin n) 109 AdapterSetup Unit where
+@[inline] def initHandler {n : Nat} (adp percProg mkt : Fin n) (read : Query (Fin n) 101 AdapterSetup)
+    (signer : PdaSigner (Fin n)) : LeanSVM.Verify.Handler 1 (Fin n) 101 AdapterSetup Unit where
   targets := fun _ => adp
   specs :=
     [(adp, freshAdapter),

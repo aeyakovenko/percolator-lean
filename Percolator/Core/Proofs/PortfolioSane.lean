@@ -424,7 +424,7 @@ theorem lending_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : 
 theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : Pubkey)
     (isM : MarketOf r.after r.pid r.dex.key k) : Limits (marketAt r.after k) := by
   have isM := (market_iff which h k).mp isM
-  have old := h.2.2.2.1 k isM
+  have old := (h.2.2.2.1 k isM).1
   rcases kinds which h k with rfl | ⟨l, m, rfl⟩ | same
   · exact absurd (isM.2.1.symm.trans (is_portfolio which h).2.1) (by decide)
   · have hasPrice : (marketAt r.c l.market).markPrice ≠ 0 :=
@@ -568,10 +568,26 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
     rw [same]
     exact old
 
+/-- No trade, so the premium is as old as before. -/
+theorem started_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : Pubkey)
+    (isM : MarketOf r.after r.pid r.dex.key k) :
+    (marketAt r.after k).premiumSlot.toNat ≤ r.after.slot.toNat := by
+  refine Nat.le_trans ?_ (Percolator.DexSol.later r h.1)
+  have was := (h.2.2.2.1 k ((market_iff which h k).mp isM)).2
+  rcases kinds which h k with rfl | ⟨l, m, rfl⟩ | same
+  · exact absurd (((market_iff which h _).mp isM).2.1.symm.trans (is_portfolio which h).2.1) (by decide)
+  · rw [only_sides which h m]
+    exact was
+  · unfold marketAt at was ⊢
+    rw [same]
+    exact was
+
 /-! ### Sentence 6 -/
 
 theorem sane_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) : Sane r.after r.pid r.dex.key := by
-  refine ⟨sums_after which h, portfolios_after which h, limits_after which h, fun k is => ?_⟩
+  refine ⟨sums_after which h, portfolios_after which h, fun k isM => ⟨limits_after which h k isM,
+      started_after which h k isM⟩,
+    fun k is => ?_⟩
   rcases is with ⟨eDex, isDex⟩ | is
   · have isP := is_portfolio which h
     rcases kinds which h k with rfl | ⟨l, m, rfl⟩ | same

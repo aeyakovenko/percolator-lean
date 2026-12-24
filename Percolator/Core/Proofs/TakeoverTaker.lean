@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.TakeoverSentences
 
 /-! # After a takeover: both portfolios are settled, and the taker can carry the position -/
@@ -25,7 +26,7 @@ attribute [local irreducible] TradeDone.read TradeDone.purseOf marketAt portfoli
 theorem sound_of {c : Chain} {pid dex a b k : Pubkey} (sane : Sane c pid dex) (isA : PortfolioOf c pid dex a)
     (isB : PortfolioOf c pid dex b) (ne : a ≠ b) (isM : MarketOf c pid dex k) :
     Sound (bookOf (marketAt c k)) (read c a k) (read c b k) := by
-  obtain ⟨-, -, -, longCut, shortCut, -⟩ := sane.2.2.1 k isM
+  obtain ⟨-, -, -, longCut, shortCut, -⟩ := sane.limits k isM
   have d : SIDE_LONG ≠ SIDE_SHORT := by decide
   have one (p : Pubkey) : (read c p k).long = 0 ∨ (read c p k).short = 0 := by
     rw [read_is]
@@ -65,7 +66,7 @@ theorem sound_of {c : Chain} {pid dex a b k : Pubkey} (sane : Sane c pid dex) (i
 theorem as_fill {h : Hit} {gains other : UInt64} {o : Output} {b : Between} (done : Done h)
     (sane : Sane h.before h.pid h.dex) (op : Opened h gains other o b) :
     ∃ (u v u' v' : Position) (tu tv : Tally),
-      (fill { termsOf h.m with feeBps := 0 } ⟨b.qty, 0⟩ (bookOf h.m) u v).eval = .ok (o.m, (u', tu), (v', tv)) ∧
+      (fill { termsOf h.m with feeBps := 0 } ⟨b.qty, 0⟩ 0 (bookOf h.m) u v).eval = .ok (o.m, (u', tu), (v', tv)) ∧
       Sound (bookOf h.m) u v ∧ (u' = b.x ∧ v' = b.y ∨ u' = b.y ∧ v' = b.x) := by
   have run := op.steps.fill
   have so : Sound (bookOf h.m) (inputOf h gains other).x (inputOf h gains other).y :=

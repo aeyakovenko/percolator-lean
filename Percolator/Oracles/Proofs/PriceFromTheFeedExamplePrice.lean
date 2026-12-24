@@ -22,7 +22,7 @@ open Percolator.Core.Proofs.Story (dex market vault otherVault)
 open Percolator.Oracles.Proofs.AdapterRuns (pid adapter authority)
 open Percolator.Oracles.Proofs.AdapterCrankReal (update)
 
-theorem priceOk : priceCall.ok := (Percolator.Core.Audit.Cranks.price_works _).mpr priceAllowed
+theorem priceOk : priceCall.ok := (Percolator.Core.Audit.Cranks.price_works _ marketLimits).mpr priceAllowed
 
 /-- The market is the only account that the price instruction writes. -/
 theorem onlyMarket (k : Pubkey) (other : k ≠ market) : priceCall.committed.accts k = ready.accts k := by
@@ -58,8 +58,8 @@ theorem priceLeaves : (priceCall.committed.acctOrEmpty market).lamports ≠ 0 �
     (marketAt priceCall.committed market).marketId = (marketAt ready market).marketId ∧
     (marketAt priceCall.committed market).dex = dex ∧
     (marketAt priceCall.committed market).lastOracleSlot = 1001 ∧
-    (marketAt priceCall.committed market).markPrice = update.mark := by
-  obtain ⟨effect, only, record, -⟩ := Percolator.Core.Audit.Cranks.price_effect _ priceOk
+    (marketAt priceCall.committed market).markPrice = update := by
+  obtain ⟨effect, only, record, -⟩ := Percolator.Core.Audit.Cranks.price_effect _ marketLimits priceOk
   have lamports : priceCall.mkt.new.lamports = priceCall.mkt.old.lamports := congrArg (·.lamports) only.2.1
   have after : priceCall.after = removeEmptied priceCall.c priceCall.committed := by
     obtain ⟨post, done⟩ := priceOk
@@ -101,7 +101,7 @@ theorem priceLeaves : (priceCall.committed.acctOrEmpty market).lamports ≠ 0 �
   · rw [is, effect]
     exact slot
   · rw [is, effect]
-    change byteArrayReadU64 priceCall.ix 1 = update.mark
+    change byteArrayReadU64 priceCall.ix 1 = update
     decide +kernel
 
 theorem priceStep : EntryStep core ready (.ours priceCall.metas [authority] priceCall.ix priceCall.calls)
@@ -144,7 +144,7 @@ theorem priceMoves (own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bum
     MarketOf d.committed core.progId dex market ∧
     (marketAt d.committed market).marketId = (marketAt ready market).marketId ∧
     (marketAt d.committed market).lastOracleSlot = 1001 ∧ (marketAt ready market).lastOracleSlot = 1000 ∧
-    (marketAt d.committed market).markPrice = update.mark ∧ (marketAt ready market).markPrice ≠ update.mark := by
+    (marketAt d.committed market).markPrice = update ∧ (marketAt ready market).markPrice ≠ update := by
   refine ⟨fed own, ?_⟩
   obtain ⟨d, was, by_, adapterIs, marketIs, decided_, ok, deployed, coreIs, metas, sg, back⟩ := crank
   obtain ⟨post, done⟩ := id ok

@@ -100,8 +100,8 @@ theorem price : ApartOpStep IxOp.updateOracle :=
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
     have done : call.ok := ok
-    have old := ((price_works call).mp done).2.2.2.2.2.1
-    obtain ⟨now, -, is, only⟩ := price_effect call done
+    have old := (price_checks call done).2.2.2.2.2.1
+    obtain ⟨_, -, now, -, is, only⟩ := price_written call done
     refine of_kinds (x := call.mkt.before.dex) (kinds [call.mkt.key]
       (fun k out => call.after_of_onlyChanges done only out) fun k m => ?_)
     obtain rfl := List.mem_singleton.mp m

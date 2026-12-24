@@ -72,7 +72,7 @@ structure MarketAsk where
   (long short : Settle.Side)
   (cash insurance owed lent mark imBps mmBps minMargin word0 lastSlot maxStale : UInt64)
 
-def marketAsk : View 424 MarketAsk := do
+def marketAsk : View 456 MarketAsk := do
   let long : Settle.Side := ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff,
     ← View.u64 Rec.Market.rawBasisLongOff⟩
   let short : Settle.Side := ⟨← View.u64 Rec.Market.kShortOff, ← View.u64 Rec.Market.oiShortOff,
@@ -87,9 +87,9 @@ def marketAsk : View 424 MarketAsk := do
 structure Market where
   (kL cL uL kS cS uS : UInt64)
   (cash insurance owed lent openLegs fees premium : UInt64)
-  (mark imBps mmBps minMargin word0 feeBps maxContracts maxMoveBps : UInt64)
+  (mark imBps mmBps minMargin word0 feeBps maxContracts maxMoveBps fundingCfg lastSlot premiumSlot fundingOwed : UInt64)
 
-def market : View 424 Market := do
+def market : View 456 Market := do
   return ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff, ← View.u64 Rec.Market.rawBasisLongOff,
     ← View.u64 Rec.Market.kShortOff, ← View.u64 Rec.Market.oiShortOff, ← View.u64 Rec.Market.rawBasisShortOff,
     ← View.u64 Rec.Market.realizedPoolOff, ← View.u64 Rec.Market.insuranceOff,
@@ -99,7 +99,8 @@ def market : View 424 Market := do
     ← View.u64 Rec.Market.markPriceOff, ← View.u64 Rec.Market.imBpsOff, ← View.u64 Rec.Market.mmBpsOff,
     ← View.u64 Rec.Market.minMmOff, ← View.u64 MARKET_HEAD, ← View.u64 Rec.Market.tradeFeeBpsOff,
     ← View.u64 Rec.Market.maxOiOff,
-    ← View.u64 Rec.Market.maxMoveBpsOff⟩
+    ← View.u64 Rec.Market.maxMoveBpsOff, ← View.u64 Rec.Market.fundingCfgOff, ← View.u64 Rec.Market.lastOracleSlotOff,
+    ← View.u64 Rec.Market.premiumSlotOff, ← View.u64 Rec.Market.fundingOwedOff⟩
 
 /-- A position record. The second byte of its first word is the side (1 long, 2 short), the units are one number. -/
 @[inline] def positionOf (word0 units entryK unpaid mm im lock : UInt64) : Position :=
@@ -168,12 +169,15 @@ record with a gain that is still to be paid must not stop the trader from tradin
 /-- The numbers of a market that decide a fill. -/
 @[inline] def termsOf (w : Market) : TradeStep.Terms :=
   { mark := w.mark, imBps := w.imBps, mmBps := w.mmBps, minMargin := w.minMargin, lendBps := w.word0 >>> 48
-    active := isActive w.word0, feeBps := w.feeBps, maxContracts := w.maxContracts, maxMoveBps := w.maxMoveBps
+    active := isActive w.word0, feeBps := w.feeBps, maxContracts := w.maxContracts, lastSlot := w.lastSlot
+    premTop := Funding.top w.fundingCfg w.maxMoveBps
+    premSpeed := Funding.speed w.fundingCfg (Funding.top w.fundingCfg w.maxMoveBps)
     premium := w.feeBps != 0 }
 
 /-- The numbers of a market that a fill changes. -/
 @[inline] def bookOf (w : Market) : Book :=
-  ⟨⟨w.kL, w.cL, w.uL⟩, ⟨w.kS, w.cS, w.uS⟩, ⟨w.cash, w.insurance, w.owed, w.lent⟩, w.openLegs, w.fees, w.premium⟩
+  ⟨⟨w.kL, w.cL, w.uL⟩, ⟨w.kS, w.cS, w.uS⟩, ⟨w.cash, w.insurance, w.owed, w.lent⟩, w.openLegs, w.fees, w.premium,
+    w.premiumSlot, w.fundingOwed⟩
 
 /-- What a fill gives: the market, both positions, both tallies and the two credits. -/
 structure Filled where
@@ -213,7 +217,8 @@ def tally (s : St) (v : Filled) : Scalar Stepped := do
   .put Rec.Market.realizedPoolOff m.pool.cash <| .put Rec.Market.insuranceOff m.pool.insurance <|
     .put Rec.Market.totalPosPnlOff m.pool.owed <| .put Rec.Market.insFrontedOff m.pool.lent <|
   .put Rec.Market.activeLegsOff m.openLegs <| .put Rec.Market.rewardAccruedOff m.fees <|
-    .put Rec.Market.premiumEwmaOff m.premium .nil
+    .put Rec.Market.premiumEwmaOff m.premium <| .put Rec.Market.premiumSlotOff m.premiumSlot <|
+    .put Rec.Market.fundingOwedOff m.fundingOwed .nil
 
 /-! ### The end -/
 

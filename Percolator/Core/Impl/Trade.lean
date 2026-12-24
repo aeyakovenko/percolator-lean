@@ -47,7 +47,7 @@ def order : View 18 Order := do
 
 /-! ### The checks on the accounts -/
 
-def reads : Reads 5 1 96 424 18 Read MarketAsk Position Order where
+def reads : Reads 5 1 96 456 18 Read MarketAsk Position Order where
   max := MAX_PASSED_MARKETS
   takerAll := true
   makerAll := true
@@ -103,7 +103,7 @@ def asks : Asks 5 1 0 Read MarketAsk Position Order Unit Unit St Unit :=
 /-- The checks of one order and the fill. `x` is the buyer's position, `y` the seller's. "Only reduces": that side holds
 the whole quantity on the other side. That an active market needs a young price, unless both only close, is checked at
 the end: who opens or takes over contracts needs initial margin, and then every market of theirs needs a young price. -/
-@[inline] def fillCalc (buyerOnly sellerOnly size price : UInt64) (w : TradeRecords.Market) (x y : Position) :
+@[inline] def fillCalc (buyerOnly sellerOnly size price slot : UInt64) (w : TradeRecords.Market) (x y : Position) :
     Scalar Filled := do
   let t := termsOf w
   let m := bookOf w
@@ -113,15 +113,15 @@ the end: who opens or takes over contracts needs initial margin, and then every 
   let heldLong ← TradeFill.worth m.long y.long
   Scalar.require (buyerOnly == 0 || size ≤ heldShort) Err.invalidArgument
   Scalar.require (sellerOnly == 0 || size ≤ heldLong) Err.invalidArgument
-  let (m, (a, n), (b, k)) ← TradeFill.fill t ⟨size, price⟩ m x y
+  let (m, (a, n), (b, k)) ← TradeFill.fill t ⟨size, price⟩ slot m x y
   let creditA ← Settle.credit t.toTerms m.pool a.unpaid
   let creditB ← Settle.credit t.toTerms m.pool b.unpaid
   return ⟨m, a, b, n, k, creditA, creditB⟩
 
 def stepCalc (s : St) (o : Order) (w : TradeRecords.Market) (x y : Position) : Scalar Stepped := do
-  tally s (← fillCalc o.buyerOnly.toUInt64 o.sellerOnly.toUInt64 o.qty o.price w x y)
+  tally s (← fillCalc o.buyerOnly.toUInt64 o.sellerOnly.toUInt64 o.qty o.price s.slot w x y)
 
-def perAnswer : PerAnswer 96 424 TradeRecords.Market Position Order Unit Unit St Stepped where
+def perAnswer : PerAnswer 96 456 TradeRecords.Market Position Order Unit Unit St Stepped where
   row := TradeRecords.market
   position := position
   step s _ o _ w x y := stepCalc s o w x y
@@ -131,7 +131,7 @@ def perAnswer : PerAnswer 96 424 TradeRecords.Market Position Order Unit Unit St
   makerWords v := positionWords v.filled.b
 
 /-- The whole operation. -/
-def call : OfferCall 5 1 0 96 424 18 Read MarketAsk Position Order Unit Unit St Unit Stepped (Top St) Sums Held
+def call : OfferCall 5 1 0 96 456 18 Read MarketAsk Position Order Unit Unit St Unit Stepped (Top St) Sums Held
     TradeRecords.Market Position :=
   ⟨reads, asks, perAnswer, atEnd⟩
 

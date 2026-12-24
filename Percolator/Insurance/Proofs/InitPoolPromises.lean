@@ -47,7 +47,7 @@ theorem bounded (kind : PoolKind) (now : UInt64) : (initPool kind now).toUpdateN
     rcases hp with rfl | rfl | rfl | rfl | rfl
     · exact ⟨trivial, trivial⟩
     · exact ⟨trivial, trivial⟩
-    · exact ⟨trivial, show 0 + 4 ≤ 440 by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ Percolator.Rec.Market.size.toNat by decide⟩
     · exact ⟨trivial, show 0 + 4 ≤ 80 by decide⟩
     · exact ⟨trivial, trivial⟩
   · have mktSize : UInt64.ofNat (x.acct InitPool.mkt).data.size = Percolator.Rec.Market.size :=

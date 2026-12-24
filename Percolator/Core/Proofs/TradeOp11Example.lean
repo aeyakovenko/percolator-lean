@@ -54,7 +54,8 @@ theorem real : ∀ p ∈ [key 20, key 21], ∀ l ∈ positions chain p,
     (l.side ≠ SIDE_FLAT → (marketAt chain l.market).status ≠ STATUS_RESOLVED) ∧
     l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by kernel_facts
 
-theorem limits : ∀ k ∈ [key 11, key 12, key 13], Limits (marketAt chain k) := by
+theorem limits : ∀ k ∈ [key 11, key 12, key 13],
+    Limits (marketAt chain k) ∧ (marketAt chain k).premiumSlot.toNat ≤ chain.slot.toNat := by
   kernel_facts [Limits]
 
 theorem held : ∀ k ∈ [key 10, key 11, key 12, key 13, key 20, key 21], (chain.acctOrEmpty k).lamports ≠ 0 := by
@@ -122,7 +123,7 @@ theorem after_data (t : Call) (hc : t.c = chain) (hm : t.metas = metas) (hs : t.
 /-! ### The sentences are about something -/
 
 theorem short : cash trade.after (key 20) < TradeText.initialMargins trade.after (key 20) := by
-  obtain ⟨o, b, before, after, keys, less⟩ := checked
+  obtain ⟨o, b, before, after, keys, less, -⟩ := checked
   have same : ∀ k, (trade.after.acctOrEmpty k).data = ((afterOf o).acctOrEmpty k).data := fun k => by
     rw [after_data trade rfl rfl rfl rfl rfl ok before after keys]
   have money : cash trade.after (key 20) = cash (afterOf o) (key 20) := by
@@ -131,6 +132,26 @@ theorem short : cash trade.after (key 20) < TradeText.initialMargins trade.after
     simp only [TradeText.initialMargins, Positions.positions, marketAt, same]
   rw [money, margins]
   exact less
+
+/-- Sentence 8 is about something: market A has funding and a fee, the trade hands over or opens contracts in it,
+    and its premium goes from nothing to a quarter of 0.75%. -/
+theorem premiumMoved : ∃ f ∈ trade.fills, f.market = key 11 ∧ (f.m trade.c).tradeFeeBps ≠ 0 ∧
+    f.handedOver trade.c + f.bothOpen trade.c ≠ 0 ∧ Funding.premium (f.m trade.c) = 0 ∧
+    Funding.premium (f.m trade.after) = 1875000000 := by
+  have met : ∃ f ∈ trade.fills, f.market = key 11 ∧ (f.m trade.c).tradeFeeBps ≠ 0 ∧
+      f.handedOver trade.c + f.bothOpen trade.c ≠ 0 ∧ Funding.premium (f.m trade.c) = 0 := by
+    kernel_facts [Fill.bothClose, Fill.bothOpen, Fill.handedOver, Fill.m, position, legsIn, Funding.premium]
+  obtain ⟨f, mem, isA, fee, moved, was⟩ := met
+  refine ⟨f, mem, isA, fee, moved, was, ?_⟩
+  obtain ⟨o, b, before, after, keys, -, premium⟩ := checked
+  have same := after_data trade rfl rfl rfl rfl rfl ok before after keys (key 11)
+  have now : f.m trade.after = marketAt (afterOf o) (key 11) := by
+    unfold Fill.m marketAt
+    rw [isA, same]
+  rw [now]
+  unfold Funding.premium
+  rw [premium]
+  decide
 
 theorem parts : ∀ part ∈ [Fill.bothOpen, Fill.bothClose, Fill.handedOver], ∃ f ∈ trade.fills,
     0 < part f trade.c ∧ f.price ≠ 0 ∧ f.price ≠ f.mark trade.c ∧ 0 < (f.m trade.c).tradeFeeBps := by

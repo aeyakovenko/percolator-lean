@@ -47,7 +47,7 @@ theorem compute_ok {maker : Bool} {s : Impl.TradeRecords.St} {p : Impl.TradeReco
   cases maker <;> rfl
 
 variable {n : Nat} {len : UInt64} {la : Nat} {L A γ o : Type} {h : Trade n len la L A γ o} {a b : Fin n}
-  {Good : L → A → Impl.TradeRecords.Market → Position → Position → Impl.TradeRecords.Filled → Prop}
+  {Good : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position → Impl.TradeRecords.Filled → Prop}
 
 /-- **One traded position gets its lock filled up.** -/
 theorem top_one {maker : Bool} {d₀ d d' : ByteArray} {s s' : Impl.TradeRecords.St} {A' B' : List Row} {key : Pubkey}

@@ -39,9 +39,9 @@ open Percolator.Core.Proofs.PassWorks (Fits)
 
 /-! ### One traded market -/
 
-theorem fillCalc_works {buyerOnly sellerOnly size price : UInt64} {w : Impl.TradeRecords.Market} {x y : Position}
-    {v : Filled} (h : FilledWell buyerOnly sellerOnly size price w x y v) :
-    (fillCalc buyerOnly sellerOnly size price w x y).eval = .ok v := by
+theorem fillCalc_works {buyerOnly sellerOnly size price slot : UInt64} {w : Impl.TradeRecords.Market} {x y : Position}
+    {v : Filled} (h : FilledWell buyerOnly sellerOnly size price slot w x y v) :
+    (fillCalc buyerOnly sellerOnly size price slot w x y).eval = .ok v := by
   obtain ⟨market, price_le, ⟨short, worthShort, onlyBuyer⟩, ⟨long, worthLong, onlySeller⟩, run, creditA, creditB⟩ := h
   simp only [offerOf, Offer.run, TradeFill.fillTaker_eq, ite_true, Scalar.eval_ok_bind,
     Scalar.eval_ok_pure] at run
@@ -56,7 +56,8 @@ theorem fillCalc_works {buyerOnly sellerOnly size price : UInt64} {w : Impl.Trad
 
 /-- A good fill whose sums fit is done. -/
 theorem step (s : St) (g : Unit) (o : Order) (q : Unit) (w : Impl.TradeRecords.Market) (x y : Position) (v : Filled)
-    (good : Good o q w x y v) (fits : Fits s [v]) : ∃ r, (call.perAnswer.step s g o q w x y).eval = .ok r := by
+    (good : Good s.slot o q w x y v)
+    (fits : Fits s [v]) : ∃ r, (call.perAnswer.step s g o q w x y).eval = .ok r := by
   obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11⟩ := fits
   simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at a1 a2 a3 a4 a5 a6 a7
   simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at a8 a9 a10 a11
@@ -80,11 +81,11 @@ def fill (a b : Pubkey) (o : Order) (_ : Unit) (k : Pubkey) : Fill :=
 theorem means (a b : Pubkey) : Means Good offer a b (fill a b) where
   market _ _ _ := rfl
   sides _ _ _ := .inl ⟨rfl, rfl⟩
-  offer o _ _ w x y := by
+  offer _ o _ _ w x y := by
     unfold TradeSignedAfter.offer TradeSignedFill.offerOf fill
     dsimp only
     rw [UInt64.ofNat_toNat, UInt64.ofNat_toNat, decide_eq_true rfl]
-  good o q k d x y v good := by
+  good _ o q k d x y v good := by
     obtain ⟨⟨mark, status⟩, price_le, ⟨short, worthShort, onlyBuyer⟩, ⟨long, worthLong, onlySeller⟩, -, -, -⟩ := good
     have book := TradeViews.book_eval d
     have status : (Rec.Market.readBytes d).status = STATUS_ACTIVE ∨
@@ -115,14 +116,14 @@ theorem fills_are_read (t : Call) (count : 5 ≤ t.metas.length) :
 theorem good_fill {c : Chain} {pid dex p q k : Pubkey} (sane : Sane c pid dex)
     (records : PortfolioOf c pid dex p ∧ PortfolioOf c pid dex q) (two : p ≠ q) (isM : MarketOf c pid dex k)
     {o : Order} {a : Unit} {d : ByteArray} (market : Rec.Market.readBytes d = marketAt c k)
-    (header : Header c (fill p q o a k)) {v : Filled}
-    (run : (offer o a (Impl.TradeRecords.market.eval d) (read c p k) (read c q k)).run.eval =
+    (header : Header c (fill p q o a k)) {v : Filled} {slot : UInt64}
+    (run : (offer slot o a (Impl.TradeRecords.market.eval d) (read c p k) (read c q k)).run.eval =
       .ok (TradeSums.resultOf v))
-    (creditA : ((TradeSums.resultOf v).credit (offer o a (Impl.TradeRecords.market.eval d) (read c p k)
+    (creditA : ((TradeSums.resultOf v).credit (offer slot o a (Impl.TradeRecords.market.eval d) (read c p k)
       (read c q k)) v.a).eval = .ok v.creditA)
-    (creditB : ((TradeSums.resultOf v).credit (offer o a (Impl.TradeRecords.market.eval d) (read c p k)
+    (creditB : ((TradeSums.resultOf v).credit (offer slot o a (Impl.TradeRecords.market.eval d) (read c p k)
       (read c q k)) v.b).eval = .ok v.creditB) :
-    Good o a (Impl.TradeRecords.market.eval d) (read c p k) (read c q k) v := by
+    Good slot o a (Impl.TradeRecords.market.eval d) (read c p k) (read c q k) v := by
   have sound := TradeDone.sound_of sane records.1 records.2 two isM
   have mineA := TradeDone.position_before (k := k) sane records.1
   have mineB := TradeDone.position_before (k := k) sane records.2

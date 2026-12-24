@@ -15,8 +15,9 @@ def bytes (size : Nat) (at_ : List (Nat × UInt8)) : ByteArray :=
 
 /-- A market with one contract on each side. The long side has `units` units and owes `gain`. -/
 def market (status units gain : UInt8) : ChainAcct :=
-  ⟨key 11, key 1, 1, bytes 440 [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, status), (8, 7), (16, 10), (112, 9), (280, 100),
-    (303, 0x40), (320, 1), (328, 1), (336, units), (344, 1), (352, 1), (376, gain)], false⟩
+  ⟨key 11, key 1, 1, bytes Rec.Market.size.toNat [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, status), (8, 7),
+      (16, 10), (112, 9), (280, 100),
+    (303, 0x40), (455, 0x40), (320, 1), (328, 1), (336, units), (344, 1), (352, 1), (376, gain)], false⟩
 
 /-- A portfolio with 3 free, and one long position of 1 unit in that market with 5 locked and `gain` unpaid. -/
 def portfolio (gain : UInt8) : ChainAcct :=
@@ -101,6 +102,7 @@ structure Good (status units gain : UInt8) : Prop where
   small : let l := positionIn ((chain status units gain).acctOrEmpty (key 12)).data 0
     l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57
   limits : Limits (marketAt (chain status units gain) (key 11))
+  started : (marketAt (chain status units gain) (key 11)).premiumSlot.toNat ≤ (chain status units gain).slot.toNat
   owed : owedBy (chain status units gain) (key 1) (key 10) (key 11) = 0 ∧
     owedBy (chain status units gain) (key 1) (key 10) (key 12) = 8 ∧ tokens (chain status units gain) (key 13) = 8
   bounds : AgaveTxBounds (chain status units gain) [mkt, pfl] [] data
@@ -165,10 +167,10 @@ theorem Good.sane (g : Good status units gain) : Sane (chain status units gain) 
     exact ⟨g.isMarket, rfl, .inl open_, .inr (.inl rfl), ⟨fun h => absurd h open_, fun h => absurd h (by decide)⟩,
       fun _ => l5, g.small.1, g.small.2⟩
   · obtain rfl := g.only_market hk
-    exact g.limits
+    exact ⟨g.limits, g.started⟩
   · rcases hk with ⟨-, hk⟩ | hk | hk
     · exact rich_of (n := 79) hk.2.1
-    · exact rich_of (n := 439) hk.2.1
+    · exact rich_of (n := Rec.Market.size.toNat - 1) hk.2.1
     · exact rich_of (n := 903) hk.2.1
 
 theorem Good.backed (g : Good status units gain) : VaultCovers (chain status units gain) (key 1) (key 10) (key 13) := by
@@ -236,7 +238,7 @@ local macro "fast!" : tactic => `(tactic| (
 
 local macro "good!" : term => `(⟨by unfold MarketOf; decide +kernel, by unfold PortfolioOf; decide +kernel,
   by decide +kernel, by decide +kernel, by fast!, by fast!, by fast!, by fast!, by fast!, by fast!,
-  by unfold Limits; decide +kernel,
+  by unfold Limits; decide +kernel, by fast!,
   by unfold owedBy MarketOf PortfolioOf tokens; decide +kernel,
   by unfold AgaveTxBounds; decide +kernel⟩)
 

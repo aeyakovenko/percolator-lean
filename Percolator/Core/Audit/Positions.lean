@@ -1,4 +1,5 @@
 import Percolator.Core.Audit.Accounts
+import Percolator.Core.Audit.Funding
 
 /-! # Words for the promises about positions
 
@@ -95,8 +96,8 @@ def Lending (m : Rec.Market) : Prop :=
   (m.realizedPool = 0 ∨ m.insFronted = 0) ∧ (m.maxFrontBps = 0 → m.insFronted = 0) ∧ m.resolvedNum ≤ m.resolvedDen
 instance (m : Rec.Market) : Decidable (Lending m) := by unfold Lending; infer_instance
 
-/-- The limits of the program for one market: its two sides, its rules, its price, and its premium average, which is
-    at most `PREM_FULL`, a premium of 100%, either way. -/
+/-- The limits of the program for one market: its two sides, its rules, its price, its premium, which is at most the
+    market's largest, and the funding owed (`Funding.lean`). -/
 def Limits (m : Rec.Market) : Prop :=
   (m.status = STATUS_ACTIVE → m.oiLong = m.oiShort) ∧ m.oiLong ≤ MAX_OI ∧ m.oiShort ≤ MAX_OI ∧
   m.oiLong ≤ m.rawBasisLong ∧ m.oiShort ≤ m.rawBasisShort ∧ m.rawBasisLong ≤ MAX_RAW ∧ m.rawBasisShort ≤ MAX_RAW ∧
@@ -104,7 +105,10 @@ def Limits (m : Rec.Market) : Prop :=
   (m.liqFeeBps ≤ m.mmBps ∧ m.mmBps ≤ m.imBps) ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧
   m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
   m.minMm ≤ MAX_MKT_NOTIONAL ∧ m.maxMoveBps ≤ 1500 ∧ m.markPrice ≤ MAX_PRICE ∧
-  PREM_ZERO.toNat ≤ m.premiumEwma.toNat + PREM_FULL.toNat ∧ m.premiumEwma.toNat ≤ PREM_ZERO.toNat + PREM_FULL.toNat ∧
+  (Funding.premium m).natAbs ≤ Funding.top m ∧
+  -- owed: at most what the last price update left (80 hours), and the time from it to the last trade
+  (Funding.owed m).natAbs ≤ Funding.top m * (SLOTS_PER_8H.toNat * 10 +
+    min (SLOTS_PER_8H.toNat * 10) (m.premiumSlot.toNat - m.lastOracleSlot.toNat)) ∧
   -- while a market has no price, nobody has a position there, and it owes no gains
   (m.markPrice = 0 → m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 ∧ m.activeLegs = 0 ∧
     m.totalPosPnl = 0) ∧
@@ -141,8 +145,8 @@ def Sane (c : Chain) (pid dex : Pubkey) : Prop :=
       (l.side ≠ SIDE_FLAT → (marketAt c l.market).status ≠ STATUS_RESOLVED) ∧
       -- recorded margins are those of a value within the limits, so their sums cannot overflow
       l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57) ∧
-  -- markets are within the program's limits
-  (∀ k, MarketOf c pid dex k → Limits (marketAt c k)) ∧
+  -- markets are within the program's limits, and no premium was set in the future
+  (∀ k, MarketOf c pid dex k → Limits (marketAt c k) ∧ (marketAt c k).premiumSlot.toNat ≤ c.slot.toNat) ∧
   -- the DEX (if `dex` is one: `Sane` is also asked of other keys), each market and each portfolio holds SOL:
   -- Solana removes an account without any
   ∀ k, k = dex ∧ DexOf c pid k ∨ MarketOf c pid dex k ∨ PortfolioOf c pid dex k → (c.acctOrEmpty k).lamports ≠ 0

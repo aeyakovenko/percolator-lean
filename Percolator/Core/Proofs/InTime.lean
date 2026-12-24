@@ -53,32 +53,40 @@ theorem price_fall (d : Price) (ok : d.ok) (limits : Limits d.mkt.before) (side 
     (some : 0 < units)
     (part : units ≤ (if side = SIDE_LONG then d.mkt.before.rawBasisLong else d.mkt.before.rawBasisShort).toNat) :
     fall units (index d.mkt.before side) (index d.mkt.after side) ≤ MOST := by
-  have allowed := (price_works d).mp ok
+  have allowed := (price_works d limits).mp ok
   unfold Price.Allowed at allowed
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, move, -, -, nonneg, nonnegS, fitsL, fitsS⟩ := allowed
-  obtain ⟨now, -⟩ := price_effect d ok
+  obtain ⟨now, -⟩ := price_effect d limits ok
   obtain ⟨-, -, -, -, -, smallL, smallS, notional, -, -, -, -, -, maxMove, -⟩ := limits
   have open_ : ¬ d.empty := fun none => by
     unfold Price.empty at none
     obtain ⟨-, -, long, short⟩ := none
     rw [long, short, ite_self] at part
     exact absurd part (Nat.not_le.mpr some)
-  rw [ite_eq_right open_] at move
-  obtain ⟨-, near, funding⟩ := move
+  obtain ⟨-, near, -⟩ := move.resolve_left open_
+  have funding : d.funding ≤ (d.budget - d.diff) * K_SCALE.toNat := by
+    unfold Price.funding
+    rw [ite_eq_right open_]
+    exact Nat.min_le_right _ _
   have ten : K_SCALE.toNat = 10000 := rfl
   have pays : d.diff * 10000 + d.funding ≤ d.budget * 10000 := by
     rw [ten] at funding
-    split at funding
-    · have := funding.2
-      omega
-    · have := Nat.le_trans funding.2.2.2 (Nat.min_le_right _ _)
-      omega
+    omega
+  have paid : (d.owed.sign * (d.funding : Int)).natAbs ≤ d.funding := by
+    rw [Int.natAbs_mul, Int.natAbs_natCast]
+    refine Nat.le_trans (Nat.mul_le_mul_right _ ?_) (Nat.le_of_eq (Nat.one_mul _))
+    rcases Int.lt_trichotomy d.owed 0 with h | h | h
+    · rw [Int.sign_eq_neg_one_of_neg h]
+      decide
+    · simp [h]
+    · rw [Int.sign_eq_one_of_pos h]
+      decide
   have gain : d.gain.natAbs ≤ d.budget * K_SCALE.toNat := by
     rw [ten]
     refine Nat.le_trans ?_ pays
     unfold Price.gain Price.diff
     rw [ten]
-    split <;> omega
+    omega
   obtain ⟨step, limit, budget⟩ : ∃ step, step ≤ 1500 ∧ d.budget = d.mkt.before.markPrice.toNat * step / 10000 := by
     have most : d.mkt.before.maxMoveBps.toNat ≤ 1500 := UInt64.le_iff_toNat_le.mp maxMove
     unfold Price.budget
@@ -173,7 +181,7 @@ theorem step_fall {dep : Deployment} {dex p : Pubkey} {a b : Chain} {e : TxEntry
       if UpdatesPrice l.market e then MOST else 0 := by
   have sane := (reached_sane opsStep reached).2 dex
   obtain ⟨market, some, part⟩ := part_of_side sane is mem
-  have limits := sane.2.2.1 _ market
+  have limits := (sane.2.2.1 _ market).1
   have still : (marketAt b l.market).kLong = (marketAt a l.market).kLong ∧
       (marketAt b l.market).kShort = (marketAt a l.market).kShort →
       fall l.rawBasis.toNat (index (marketAt a l.market) l.side) (index (marketAt b l.market) l.side) = 0 := by
@@ -194,7 +202,7 @@ theorem step_fall {dep : Deployment} {dex p : Pubkey} {a b : Chain} {e : TxEntry
   have count := (CheckedDispatch.exactly_ok d.fits ran_ ran).1
   let call : Cranks.Price := { d with enough := Nat.le_of_eq count.symm }
   have fine : call.ok := ok
-  obtain ⟨-, -, -, only⟩ := Cranks.price_effect call fine
+  obtain ⟨_, -, -, -, -, only⟩ := Cranks.price_written call fine
   have sol : (d.committed.acctOrEmpty l.market).lamports ≠ 0 := by
     rw [done]
     exact ((opsStep dep a b metas sg data calls reached (reached_numbered opsStep reached)

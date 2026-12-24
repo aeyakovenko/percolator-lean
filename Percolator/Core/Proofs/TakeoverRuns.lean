@@ -81,7 +81,7 @@ theorem hand_over_works {t : Terms} {qty held k : UInt64} {m : Book} {x : Positi
     (h1 : (Impl.TradeFill.worth (sideAt m x) (x.long + x.short)).eval = .ok held) (some : 0 < qty) (le : qty ≤ held)
     (money : m.pool.insurance.toNat + m.pool.cash.toNat + x.lock.toNat < 2 ^ 64)
     (legs : 1 ≤ m.openLegs.toNat ∧ m.openLegs.toNat < 2 ^ 63) :
-    ∃ m' y' fy x' fx, (fillTaker (x.long != 0) t ⟨qty, 0⟩ m ⟨0, 0, k, 0, 0, 0, 0⟩
+    ∃ m' y' fy x' fx, (fillTaker (x.long != 0) t ⟨qty, 0⟩ 0 m ⟨0, 0, k, 0, 0, 0, 0⟩
       x).eval = .ok (m', (y', ⟨0, fy, 0, 0, true⟩), (x', ⟨0, fx, 0, 0, false⟩)) ∧
       Hands t (sideAt m x) x x' y' fx fy := by
   have z : (0 : UInt64).toNat = 0 := rfl
@@ -277,9 +277,9 @@ theorem smallest_some {t : Terms} {feeBps smallest : UInt64} {s : Side}
     exact Nat.le_max_left _ _
 
 /-- After a fill that books no debt, the credit of any gain can be computed. -/
-theorem credit_runs {t : Terms} {o : Order} {buys : Bool} {m m' : Book} {x y x' y' : Position}
+theorem credit_runs {t : Terms} {o : Order} {slot : UInt64} {buys : Bool} {m m' : Book} {x y x' y' : Position}
     {fx fy gx px gy py : UInt64} {ax ay : Bool}
-    (h : (fillTaker buys t o m x y).eval = .ok (m', (x', ⟨0, fx, gx, px, ax⟩), (y', ⟨0, fy, gy, py, ay⟩)))
+    (h : (fillTaker buys t o slot m x y).eval = .ok (m', (x', ⟨0, fx, gx, px, ax⟩), (y', ⟨0, fy, gy, py, ay⟩)))
     (money : m.pool.insurance.toNat + m.pool.cash.toNat + x.lock.toNat + y.lock.toNat < 2 ^ 64) (u : UInt64) :
     ∃ credit, (Impl.Settle.credit t.toTerms m'.pool u).eval = .ok credit := by
   have z : (0 : UInt64).toNat = 0 := rfl

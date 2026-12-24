@@ -17,8 +17,9 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Proofs.ClearPosition.Examples (key bytes portfolio fast)
 
 def market : ChainAcct :=
-  ⟨key 11, key 1, 1, bytes 440 [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, STATUS_WINDDOWN), (8, 7), (16, 10), (112, 9),
-    (280, 100), (303, 0x40), (320, 1), (328, 1), (336, 1), (344, 1), (352, 1),
+  ⟨key 11, key 1, 1, bytes Rec.Market.size.toNat [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, STATUS_WINDDOWN),
+      (8, 7), (16, 10), (112, 9),
+    (280, 100), (303, 0x40), (455, 0x40), (320, 1), (328, 1), (336, 1), (344, 1), (352, 1),
     (360, 1), (368, 1), (392, 1), (400, 1)], false⟩
 
 def vault (tokens : UInt8) : ChainAcct := ⟨key 13, splTokenProgId, 1, bytes 165 [(64, tokens)], false⟩
@@ -112,6 +113,8 @@ theorem sane (t : UInt8) (t12 : t = 12 ∨ t = 11) : Sane (chain t) (key 1) (key
       l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by fast!
   have limits : Limits (marketAt (chain t) (key 11)) := by
     rcases t12 with rfl | rfl <;> (unfold Limits; decide +kernel)
+  have started : (marketAt (chain t) (key 11)).premiumSlot.toNat ≤ (chain t).slot.toNat := by
+    rcases t12 with rfl | rfl <;> fast!
   refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => ?_, fun k hk => ?_⟩
   · obtain rfl := only_market t12 hk
     match ps, once, all with
@@ -133,10 +136,10 @@ theorem sane (t : UInt8) (t12 : t = 12 ∨ t = 11) : Sane (chain t) (key 1) (key
     exact ⟨isMarket t t12, rfl, .inl open_, .inr (.inl rfl), ⟨fun h => absurd h open_, fun h => absurd h (by decide)⟩,
       fun _ => l5, small.1, small.2⟩
   · obtain rfl := only_market t12 hk
-    exact limits
+    exact ⟨limits, started⟩
   · rcases hk with ⟨-, hk⟩ | hk | hk
     · exact rich_of (n := 79) hk.2.1
-    · exact rich_of (n := 439) hk.2.1
+    · exact rich_of (n := Rec.Market.size.toNat - 1) hk.2.1
     · exact rich_of (n := 903) hk.2.1
 
 /-- With 12 tokens the vault covers all that is recorded. -/

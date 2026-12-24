@@ -55,7 +55,7 @@ def call {op : UInt8} {n : Nat} (w : World) (metas : List TxAccMeta) (sg : List 
 
 /-! ### Op 4: a price -/
 
-def priceData (new : UInt64) : ByteArray := ⟨⟨IxOp.updateOracle :: (u64ToLeBytes new ++ 0 :: u64ToLeBytes 0)⟩⟩
+def priceData (new : UInt64) : ByteArray := ⟨⟨IxOp.updateOracle :: u64ToLeBytes new⟩⟩
 
 theorem word_in {ba : ByteArray} {off : Nat} {v : UInt64}
     (bytes : ∀ i < 8, (u64ToLeBytes v)[i]? = some (byteArrayRead ba (off + i))) : byteArrayReadU64 ba off = v :=
@@ -213,24 +213,26 @@ def priceMetas (x : Which) : List TxAccMeta := [⟨x.place, true⟩, ⟨priceKey
 open Percolator.Core.Audit.Cranks in
 /-- The price key gives the price `new`, without funding. -/
 def priceCall (small : Small w) (x : Which) (new : UInt64) : Price :=
-  call w (priceMetas x) [priceKey] (priceData new) (Nat.le_refl 2) ⟨show 0 < 18 by decide, rfl⟩
-    (setup small (show 2 ≤ MAX_TX_ACCOUNTS by decide) (show 18 ≤ _ by decide) (by
+  call w (priceMetas x) [priceKey] (priceData new) (Nat.le_refl 2) ⟨show 0 < 9 by decide, rfl⟩
+    (setup small (show 2 ≤ MAX_TX_ACCOUNTS by decide) (show 9 ≤ _ by decide) (by
       cases x
       all_goals decide +kernel))
 
 open Percolator.Core.Audit.Cranks in
 theorem price_step (small : Small w) (x : Which) (b : Body) (will : IsBody b Rec.Market.size Rec.Market.marker)
     (like : b.owner = (w.mkt x).owner ∧ b.lamports = (w.mkt x).lamports ∧ b.lamports ≠ 0) (new : UInt64)
+    (lim : Audit.Positions.Limits (priceCall small x new).mkt.before)
     (allowed : (priceCall small x new).Allowed)
     (result : let d := priceCall small x new
       { d.mkt.before with
-        markPrice := d.new, lastOracleSlot := d.c.slot, premiumEwma := d.premium
+        markPrice := d.new, lastOracleSlot := d.c.slot
+        fundingOwed := UInt64.ofNat (PREM_ZERO.toNat + d.left).toNat
         kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat
         remLong := UInt64.ofNat d.remLong.toNat, remShort := UInt64.ofNat d.remShort.toNat } =
       Rec.Market.readBytes b.data) :
     Leads w (priceMetas x) [priceKey] (priceData new) (w.setMkt x b) := by
-  have ok := (price_works _).mpr allowed
-  obtain ⟨record, data, isM, others_⟩ := price_effect _ ok
+  have ok := (price_works _ lim).mpr allowed
+  obtain ⟨record, data, isM, others_⟩ := price_effect _ lim ok
   refine leads [b.at_ x.place] ok others_ (setMkt_slot x b) ?_ (by decide +kernel) (setMkt_others x b)
     fun a member => ?_
   · cases x

@@ -128,13 +128,10 @@ private theorem side_money (d : Price) (wins : Bool) (oi raw k rem : UInt64) (wi
 
 theorem price_owes (d : Price) (ok : d.ok) (dex k : Pubkey) (sane : Sane d.c d.pid dex)
     (exact_ : ExactCounts d.c d.pid dex) (owes : Owes d.c d.pid dex k) : Owes d.after d.pid dex k := by
-  have allowed := (price_works d).mp ok
-  have old : Audit.MarketAt d.mkt.old d.pid := allowed.2.2.2.2.2.1
-  have live : d.mkt.before.status = STATUS_ACTIVE := allowed.2.2.2.2.2.2.1
-  have fits := allowed
-  unfold Price.Allowed at fits
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, nonneg, nonnegS, fitsL, fitsS⟩ := fits
-  obtain ⟨now, -, is, only⟩ := price_effect d ok
+  have checks := price_checks d ok
+  have old : Audit.MarketAt d.mkt.old d.pid := checks.2.2.2.2.2.1
+  have live : d.mkt.before.status = STATUS_ACTIVE := checks.2.2.2.2.2.2.1
+  obtain ⟨_, -, written, -, is, only⟩ := price_written d ok
   have rest : ∀ a ∉ [d.mkt.key], d.after.acctOrEmpty a = d.c.acctOrEmpty a :=
     fun a out => d.after_of_onlyChanges ok only out
   by_cases here : k = d.mkt.key
@@ -149,8 +146,13 @@ theorem price_owes (d : Price) (ok : d.ok) (dex k : Pubkey) (sane : Sane d.c d.p
   have was : MarketOf d.c d.pid dex d.mkt.key := by
     refine ⟨old.2.1, old.2.2.1, old.2.2.2, ?_⟩
     have dex' := after.2.2.2
-    rw [eq, now] at dex'
+    rw [eq, written] at dex'
     exact dex'
+  have lim := sane.limits _ was
+  have fits := (price_works d lim).mp ok
+  unfold Price.Allowed at fits
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, nonneg, nonnegS, fitsL, fitsS⟩ := fits
+  have now := (price_effect d lim ok).1
   obtain ⟨ps, nodup, all, complete, le⟩ := owes was (before ▸ live)
   obtain ⟨⟨qs, once, are, has, counted⟩, -⟩ := exact_
   have pos : ∀ p, PortfolioOf d.c d.pid dex p → positions d.after p = positions d.c p := fun p is_ => by
@@ -192,7 +194,7 @@ theorem price_owes (d : Price) (ok : d.ok) (dex k : Pubkey) (sane : Sane d.c d.p
   have same : dues d.c ps d.mkt.key = dues d.c qs d.mkt.key :=
     sums_agree nodup once (fun p m some => listed p (all p m) some) fun p m some => complete p (are p m) some
   obtain ⟨long, short, -⟩ := counted d.mkt.key was
-  have limits := sane.2.2.1 d.mkt.key was
+  have limits := (sane.2.2.1 d.mkt.key was).1
   rw [before] at limits long short shift
   have sides : d.mkt.before.oiLong = d.mkt.before.oiShort := limits.1 live
   have within := limits.2.2.2.1

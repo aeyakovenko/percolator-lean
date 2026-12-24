@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.TradeHeader
 import Percolator.Core.Proofs.TradeSide
 import Percolator.Core.Proofs.TradeCame
@@ -35,16 +36,16 @@ open Percolator.Core.Proofs.TradeHeader (Checks header_ok young_for_one)
 
 /-- How an operation reads its fills: `fill l q k` is the fill of the order `l` with the answer `q` in market `k`. `A`
 and `B` are the two portfolios. -/
-structure Means {L A : Type} (Good : L → A → Impl.TradeRecords.Market → Position → Position →
+structure Means {L A : Type} (Good : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position →
       Impl.TradeRecords.Filled → Prop)
-    (offer : L → A → Impl.TradeRecords.Market → Position → Position → Offer) (a b : Pubkey)
+    (offer : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position → Offer) (a b : Pubkey)
     (fill : L → A → Pubkey → Fill) : Prop where
   market : ∀ l q k, (fill l q k).market = k
   sides : ∀ l q k, (fill l q k).buyer = a ∧ (fill l q k).seller = b ∨ (fill l q k).buyer = b ∧ (fill l q k).seller = a
-  offer : ∀ l q k w x y, offer l q w x y = ⟨Impl.TradeRecords.termsOf w,
-    ⟨UInt64.ofNat (fill l q k).qty, UInt64.ofNat (fill l q k).price⟩, Impl.TradeRecords.bookOf w,
+  offer : ∀ sl l q k w x y, offer sl l q w x y = ⟨Impl.TradeRecords.termsOf w,
+    ⟨UInt64.ofNat (fill l q k).qty, UInt64.ofNat (fill l q k).price⟩, sl, Impl.TradeRecords.bookOf w,
     decide ((fill l q k).buyer = a), x, y⟩
-  good : ∀ l q k d x y v, Good l q (Impl.TradeRecords.market.eval d) x y v →
+  good : ∀ sl l q k d x y v, Good sl l q (Impl.TradeRecords.market.eval d) x y v →
     Checks (fill l q k) (Rec.Market.readBytes d) (if (fill l q k).buyer = a then x else y)
       (if (fill l q k).buyer = a then y else x)
 
@@ -57,11 +58,11 @@ def fillsOf (h : Trade n len la L A Unit o) (fill : L → A → Pubkey → Fill)
 
 /-- How the program of an operation is built. Account `dex` is the DEX, `a` and `b` the two portfolios. -/
 structure Trades (h : Trade n len la L A Unit o) (dex a b : Fin n) (both : Bool)
-    (Good : L → A → Impl.TradeRecords.Market → Position → Position → Impl.TradeRecords.Filled → Prop)
-    (offer : L → A → Impl.TradeRecords.Market → Position → Position → Offer) : Prop where
+    (Good : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position → Impl.TradeRecords.Filled → Prop)
+    (offer : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position → Offer) : Prop where
   trade : IsTrade h a b Good
   look : IsLook h a b both
-  runs : Runs Good offer
+  runs : ∀ slot, Runs (Good slot) (offer slot)
   markets : Markets h dex
   atEnd : h.atEnd = Impl.TradeRecords.atEnd
   all : h.reads.takerAll = true ∧ h.reads.makerAll = true
@@ -110,7 +111,7 @@ theorem purse_ok {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : 
 
 theorem within_of {c : Chain} {pid dex k : Pubkey} (sane : Sane c pid dex) (isM : MarketOf c pid dex k) :
     TradeFine.Within (TradeDone.termsOf (marketAt c k)) (TradeDone.bookOf (marketAt c k)) := by
-  obtain ⟨-, oiL, oiS, -, -, -, -, notional, mmim, imb, -, -, minm, -⟩ := sane.2.2.1 k isM
+  obtain ⟨-, oiL, oiS, -, -, -, -, notional, mmim, imb, -, -, minm, -⟩ := sane.limits k isM
   have maxOi : MAX_OI.toNat = 10 ^ 13 := by decide
   have most : MAX_MKT_NOTIONAL.toNat = 10 ^ 17 := by decide
   have pos : POS_SCALE.toNat = 1000000 := by decide
@@ -130,8 +131,8 @@ theorem within_of {c : Chain} {pid dex k : Pubkey} (sane : Sane c pid dex) (isM 
 
 section
 variable {h : Trade n len la L A Unit o} {dex a b : Fin n} {both : Bool}
-  {Good : L → A → Impl.TradeRecords.Market → Position → Position → Impl.TradeRecords.Filled → Prop}
-  {offer : L → A → Impl.TradeRecords.Market → Position → Position → Offer} {fill : L → A → Pubkey → Fill}
+  {Good : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position → Impl.TradeRecords.Filled → Prop}
+  {offer : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position → Offer} {fill : L → A → Pubkey → Fill}
   {d : Deal} {matcher : List Pubkey} {x y : Query.Inputs (Fin n)} {c₂ : Chain}
   {slot : UInt64} {asked : OfferCall.Asked Impl.TradeRecords.Read Impl.TradeRecords.St}
 
@@ -169,12 +170,12 @@ theorem side_b (sane : Sane d.before d.pid d.dex) (t : Trades h dex a b both Goo
 theorem offer_is (means : Means Good offer d.a d.b fill) {must must' : Nat → Bool}
     (sa : Side d.before d.pid d.dex d.a x.rest must) (sb : Side d.before d.pid d.dex d.b x.rest must')
     {e : TrailEntry} (he : e ∈ x.rest) (l : L) (q : A) :
-    offer l q (Impl.TradeRecords.market.eval e.acct.data) (held (d.before.acctOrEmpty d.a).data (idAt e))
+    offer d.before.slot l q (Impl.TradeRecords.market.eval e.acct.data) (held (d.before.acctOrEmpty d.a).data (idAt e))
       (held (d.before.acctOrEmpty d.b).data (idAt e)) = offerOf d (fill l q e.key) := by
   have m : Rec.Market.readBytes e.acct.data = (fill l q e.key).m d.before := by
     unfold Fill.m marketAt
     rw [means.market, sa.passed.acct e he]
-  rw [means.offer l q e.key, TradeViews.terms_eval, TradeViews.book_eval, m, sa.held_is he, sb.held_is he]
+  rw [means.offer d.before.slot l q e.key, TradeViews.terms_eval, TradeViews.book_eval, m, sa.held_is he, sb.held_is he]
   unfold offerOf
   rw [means.market]
 
@@ -183,7 +184,7 @@ theorem fine_ok (sane : Sane d.before d.pid d.dex) (means : Means Good offer d.a
     (records : PortfolioOf d.before d.pid d.dex d.a ∧ PortfolioOf d.before d.pid d.dex d.b) (two : d.a ≠ d.b)
     {must must' : Nat → Bool} (sa : Side d.before d.pid d.dex d.a x.rest must)
     (sb : Side d.before d.pid d.dex d.b x.rest must') {e : TrailEntry} (he : e ∈ x.rest) :
-    MarketFine offer (d.before.acctOrEmpty d.a).data (d.before.acctOrEmpty d.b).data e := by
+    MarketFine (offer d.before.slot) (d.before.acctOrEmpty d.a).data (d.before.acctOrEmpty d.b).data e := by
   have isM := sa.passed.market e he
   have m (l : L) (q : A) : (fill l q e.key).m d.before = marketAt d.before e.key := by
     unfold Fill.m
@@ -261,7 +262,7 @@ theorem done (sane : Sane d.before d.pid d.dex)
     (asks : matcher ≠ [] → both = true) :
     Done d matcher ∧ (∀ k ∈ matcher, d.after.acctOrEmpty k = c₂.acctOrEmpty k) ∧
       ∀ p ∈ (x.rest.zipIdx.filter fun p => h.traded x p.2).zipIdx, ∃ w X Y v,
-        Good (h.legOf x p.1.2) (answerAt h y p.2) w X Y v := by
+        Good d.before.slot (h.legOf x p.1.2) (answerAt h y p.2) w X Y v := by
   obtain ⟨asked, out, before, capT, capM, after, mid, left, ended⟩ := acc.ran
   have ata : x.acct a = d.before.acctOrEmpty d.a := by rw [acc.chain.acct, acc.keys.2.1]
   have atb : x.acct b = d.before.acctOrEmpty d.b := by rw [acc.chain.acct, acc.keys.2.2]
@@ -281,10 +282,11 @@ theorem done (sane : Sane d.before d.pid d.dex)
   rw [Bool.false_or, Bool.false_or] at counts
   have flagA := sa.young names
   have flagB := sb.young names
+  have atSlot : asked.state.slot = d.before.slot := by rw [walked.state]
   have ran := after_ok (p := purseOf d.before d.a) (q := purseOf d.before d.b) t.trade t.atEnd t.runs (ata ▸ goodA)
     (atb ▸ goodB) checked.nodup checked.few
     (by
-      rw [ata, atb]
+      rw [ata, atb, atSlot]
       exact fun e he => fine_ok sane means acc.records acc.two sa sb he)
     (by
       rw [ata, capT]
@@ -296,7 +298,7 @@ theorem done (sane : Sane d.before d.pid d.dex)
       rw [walked.state]
       exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
     counts after
-  rw [ata, atb] at ran
+  rw [ata, atb, atSlot] at ran
   obtain ⟨ones, X, Y, TA, TB, came⟩ := ran
   have member : ∀ z ∈ ones, z.e ∈ x.rest := fun z hz =>
     List.fst_mem_of_mem_zipIdx
@@ -305,10 +307,10 @@ theorem done (sane : Sane d.before d.pid d.dex)
       fill (h.legOf x p.1.i) (answerAt h y p.2) p.1.e.key := by
     rw [fills, fillsOf, ← came.which, List.zipIdx_map, List.map_map]
     rfl
-  have offerIs : ∀ p ∈ ones.zipIdx, offerAt h offer x y (d.before.acctOrEmpty d.a).data
+  have offerIs : ∀ p ∈ ones.zipIdx, offerAt h (offer d.before.slot) x y (d.before.acctOrEmpty d.a).data
       (d.before.acctOrEmpty d.b).data p = offerOf d (fill (h.legOf x p.1.i) (answerAt h y p.2) p.1.e.key) :=
     fun p hp => offer_is means sa sb (member _ (List.fst_mem_of_mem_zipIdx hp)) _ _
-  have offers : ones.zipIdx.map (offerAt h offer x y (d.before.acctOrEmpty d.a).data
+  have offers : ones.zipIdx.map (offerAt h (offer d.before.slot) x y (d.before.acctOrEmpty d.a).data
       (d.before.acctOrEmpty d.b).data) = d.fills.map (offerOf d) := by
     rw [fillsAre, List.map_map]
     exact List.map_congr_left offerIs
@@ -385,7 +387,7 @@ theorem done (sane : Sane d.before d.pid d.dex)
   have written := TradeCame.written sane ms acc.two
     ⟨acc.records.1, came.lengths.1, came.rowsA, came.sumsA, came.fine.1⟩
     ⟨acc.records.2, came.lengths.2, came.rowsB, came.sumsB, came.fine.2⟩ (all sa) (all sb)
-    (rs := ones.zipIdx.map fun p => (offerAt h offer x y (d.before.acctOrEmpty d.a).data
+    (rs := ones.zipIdx.map fun p => (offerAt h (offer d.before.slot) x y (d.before.acctOrEmpty d.a).data
       (d.before.acctOrEmpty d.b).data p, TradeSums.resultOf p.1.v))
     (by
       rw [List.map_map]
@@ -427,11 +429,11 @@ theorem done (sane : Sane d.before d.pid d.dex)
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hf
     have he := member _ (List.fst_mem_of_mem_zipIdx hp)
     have good := came.good p hp
-    have run := (t.runs.run _ _ _ _ _ _ good).1
+    have run := ((t.runs d.before.slot).run _ _ _ _ _ _ good).1
     have isOffer := offerIs p hp
     unfold offerAt at isOffer
     rw [isOffer] at run
-    have checks := means.good _ _ p.1.e.key _ _ _ _ good
+    have checks := means.good _ _ _ p.1.e.key _ _ _ _ good
     have m : Rec.Market.readBytes p.1.e.acct.data =
         (fill (h.legOf x p.1.i) (answerAt h y p.2) p.1.e.key).m d.before := by
       unfold Fill.m marketAt

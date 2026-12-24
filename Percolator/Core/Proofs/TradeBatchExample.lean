@@ -15,12 +15,12 @@ def dollars (n : UInt64) : UInt64 := n * 1000000
 /-- A market in which the price fell so far that 1000 contracts lost `n` dollars. -/
 def fell (n : UInt64) : Book :=
   ⟨⟨1000000000000 - n * 10000000, dollars 1000, dollars 1000⟩, ⟨1000000000000, dollars 1000, dollars 1000⟩,
-    ⟨dollars 1000, 0, 0, 0⟩, 2, 0, 0⟩
-def terms : Impl.TradeStep.Terms := ⟨⟨1000000, 1000, 500, 0, 0, true⟩, 0, 10000000000000, 100, false⟩
+    ⟨dollars 1000, 0, 0, 0⟩, 2, 0, 0, 0, 0⟩
+def terms : Impl.TradeStep.Terms := ⟨⟨1000000, 1000, 500, 0, 0, true⟩, 0, 10000000000000, 10000000000, 0, 0, false⟩
 def held (long short : UInt64) : Position :=
   ⟨dollars long, dollars short, 1000000000000, 0, dollars 50, dollars 100, dollars 50⟩
 /-- The trader sells 1000 contracts at the mark. The LP is short and buys them. -/
-def close (n : UInt64) : Offer := ⟨terms, ⟨dollars 1000, 0⟩, fell n, false, held 1000 0, held 0 1000⟩
+def close (n : UInt64) : Offer := ⟨terms, ⟨dollars 1000, 0⟩, 0, fell n, false, held 1000 0, held 0 1000⟩
 def purse (free : UInt64) : Purse := ⟨dollars free, dollars 100, dollars 100, dollars 200, ⟨0, 0, 0, 0, false⟩⟩
 
 /-- A loss of 55 is paid: 50 come from the lock and 5 from the free money. All that `trade_works` asks for holds. -/
@@ -39,7 +39,7 @@ theorem small_loss : ∃ r, (whole false false 0 0 (purse 10) (purse 1000) [clos
 
 /-- A market without positions, and an order that opens 100 contracts there, 1% above the mark. -/
 def opening : Offer :=
-  ⟨terms, ⟨dollars 100, 1010000⟩, ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0, 0⟩, 0, 0, 0⟩, true, ⟨0, 0, 0, 0, 0, 0, 0⟩,
+  ⟨terms, ⟨dollars 100, 1010000⟩, 0, ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, ⟨0, 0, 0, 0⟩, 0, 0, 0, 0, 0⟩, true, ⟨0, 0, 0, 0, 0, 0, 0⟩,
     ⟨0, 0, 0, 0, 0, 0, 0⟩⟩
 
 /-- Two newcomers with 100 dollars each open positions in two markets with one call. -/
@@ -62,7 +62,7 @@ theorem both_open : ∃ r, (whole true true 0 0 ⟨dollars 100, 0, 0, 0, ⟨0, 0
 def owes (cash : UInt64) : Book := { fell 0 with pool := ⟨dollars cash, 0, dollars 100, 0⟩ }
 /-- With 10 dollars free and 50 locked he buys 100 contracts more. All 1100 then need 110 dollars of initial margin. -/
 def more (cash : UInt64) : Offer :=
-  ⟨terms, ⟨dollars 100, 0⟩, owes cash, true, { held 1000 0 with unpaid := dollars 100 }, held 0 1000⟩
+  ⟨terms, ⟨dollars 100, 0⟩, 0, owes cash, true, { held 1000 0 with unpaid := dollars 100 }, held 0 1000⟩
 def holder : Purse := ⟨dollars 10, dollars 50, dollars 50, dollars 100, ⟨0, 0, 0, 0, false⟩⟩
 
 /-- If the market has 50 of the 100 dollars, half of his gain counts: 60 dollars and 50 of credit are enough. -/
@@ -86,7 +86,7 @@ theorem gain_too_small :
   rfl
 
 /-- A trader who only reduces: they sell 100 of 1000 contracts at `price`, which is below the mark. -/
-def reduce (price : UInt64) : Offer := ⟨terms, ⟨dollars 100, price⟩, fell 0, false, held 1000 0, held 0 1000⟩
+def reduce (price : UInt64) : Offer := ⟨terms, ⟨dollars 100, price⟩, 0, fell 0, false, held 1000 0, held 0 1000⟩
 /-- All locks are full, but 6 dollars free are far less than the initial margins need. -/
 def short : Purse := ⟨dollars 6, dollars 100, dollars 100, dollars 200, ⟨0, 0, 0, 0, false⟩⟩
 

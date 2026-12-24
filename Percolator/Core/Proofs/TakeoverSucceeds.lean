@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.TakeoverPasses
 
 /-!
@@ -272,7 +273,7 @@ theorem after_works (bounds : AgaveTxBounds c ms sg ix) (R : Ready c ms ix pid v
   have fine : TakeoverMoney.Fine ⟨TradeDone.termsOf (marketAt c e.key), (marketAt c e.key).liqFeeBps,
       call.legOf x i, b.state.gains, true, b.state.other, TradeDone.bookOf (marketAt c e.key),
       TradeDone.read c q e.key, TradeDone.read c p e.key, TradeDone.purseOf c q, TradeDone.purseOf c p⟩ :=
-    ⟨TakeoverDone.limits_of (sane.2.2.1 _ isM),
+    ⟨TakeoverDone.limits_of (sane.limits _ isM),
       TakeoverDone.mark_of (marketAt c e.key) ▸ UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun z =>
         young.1 (UInt64.toNat_inj.mp z)),
       TakeoverDone.numbers sane B.loser isM up.1, TakeoverDone.numbers sane B.taker isM up.2,

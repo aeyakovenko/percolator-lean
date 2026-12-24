@@ -67,8 +67,9 @@ structure Within (t : Impl.TradeStep.Terms) (m : Book) : Prop where
   minimum : t.minMargin.toNat ≤ 10 ^ 17
   rates : t.mmBps.toNat ≤ 10000 ∧ t.imBps.toNat ≤ 10000
 
-theorem contracts_after {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
-    (run : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (so : Sound m a b) (w : Within t m) :
+theorem contracts_after {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
+    {ta tb : Tally}
+    (run : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) (so : Sound m a b) (w : Within t m) :
     m'.long.contracts.toNat ≤ 10 ^ 13 ∧ m'.short.contracts.toNat ≤ 10 ^ 13 ∧
       max m'.long.contracts.toNat m'.short.contracts.toNat * t.mark.toNat ≤ 10 ^ 23 := by
   have filled := Proofs.TradeFill.fill_ok run
@@ -98,8 +99,9 @@ theorem contracts_after {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a 
     omega
 
 /-- **A fill in a market within its limits leaves margins of at most 2^57.** -/
-theorem small {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
-    (run : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (so : Sound m a b) (w : Within t m) :
+theorem small {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
+    {ta tb : Tally}
+    (run : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) (so : Sound m a b) (w : Within t m) :
     (a'.mm.toNat ≤ 2 ^ 57 ∧ a'.im.toNat ≤ 2 ^ 57) ∧ b'.mm.toNat ≤ 2 ^ 57 ∧ b'.im.toNat ≤ 2 ^ 57 := by
   have filled := Proofs.TradeFill.fill_ok run
   obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, -, -, -, -, -, -, -,

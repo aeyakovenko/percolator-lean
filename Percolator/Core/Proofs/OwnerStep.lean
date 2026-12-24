@@ -20,13 +20,14 @@ open Percolator.Core.Proofs.Never
 /-- What Op 4 keeps. -/
 theorem price_kept (d : Price) (ok : d.ok) : Kept d.pid d.mkt.before.dex d.sg d.c d.after := by
   intro k
-  obtain ⟨-, -, -, -, -, was, active, -⟩ := (price_works d).mp ok
-  obtain ⟨now, -, is, only⟩ := price_effect d ok
+  obtain ⟨-, -, -, -, -, was, active, -⟩ := price_checks d ok
+  obtain ⟨_, -, now, -, is, only⟩ := price_written d ok
   by_cases mine : k = d.mkt.key
   · subst mine
     have rules : OnlyMarketCounters d.mkt.before d.mkt.after := by
       unfold OnlyMarketCounters
       rw [now]
+      rfl
     have kept : d.mkt.after.insurance = d.mkt.before.insurance ∧
         d.mkt.after.insFronted = d.mkt.before.insFronted := by
       rw [now]
@@ -41,8 +42,8 @@ theorem price_opStep : SaneOpStep IxOp.updateOracle := by
   have count := (exactly_ok d.fits same ran).1
   let call : Price := { d with enough := Nat.le_of_eq count.symm }
   have done : call.ok := ok
-  have was := ((price_works call).mp done).2.2.2.2.2.1
-  obtain ⟨-, -, is, only⟩ := price_effect call done
+  have was := (price_checks call done).2.2.2.2.2.1
+  obtain ⟨_, -, -, -, is, only⟩ := price_written call done
   have named := (numbered.markets call.mkt.before.dex call.mkt.key ⟨was.2.1, was.2.2.1, was.2.2.2, rfl⟩).1
   refine sane_step_of_call call done (price_kept call done) (noRemains_of call done only fun k member => ?_) named
     fun dex => price_sane call done dex (sane dex)
@@ -117,7 +118,7 @@ theorem closeMarket_opStep : SaneOpStep IxOp.closeMarket := by
   have allowed := market_onlyIf call done
   have was := allowed.2.2.2.2.2.1
   have is : MarketOf call.c call.pid call.mkt.before.dex call.mkt.key := ⟨was.2.1, was.2.2.1, was.2.2.2, rfl⟩
-  have limits := (sane call.mkt.before.dex).2.2.1 _ is
+  have limits := ((sane call.mkt.before.dex).2.2.1 _ is).1
   have lent : call.mkt.before.insFronted = 0 := limits.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 allowed.2.2.2.2.2.2.1
   have named := (numbered.markets _ _ is).1
   exact sane_step_of_call call done (closeMarket_kept call done lent) (closeMarket_noRemains call done) named

@@ -212,8 +212,8 @@ theorem size_of {m : Book} {long short : UInt64} (one : long = 0 ∨ short = 0) 
     omega
 
 /-- Nothing is left of a position whose whole size was taken off. -/
-theorem all_gone {t : Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
-    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :
+theorem all_gone {t : Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :
     (position m a + o.qty.toNat = 0 → a'.long = 0 ∧ a'.short = 0) ∧
     (position m b - o.qty.toNat = 0 → b'.long = 0 ∧ b'.short = 0) := by
   obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, some, -, -, -, -, mvL, mvS, -, -, -, -,
@@ -259,8 +259,8 @@ theorem all_gone {t : Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {t
     exact ⟨UInt64.sub_self _, rfl⟩
 
 /-- **What the margins are at most after a fill, told before it**: those of the agreed size with the cushion. -/
-theorem fill_margins {t : Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
-    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :
+theorem fill_margins {t : Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
+    (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :
     (a'.mm.toNat ≤ askedMargin t m (position m a + o.qty.toNat).natAbs t.mmBps ∧
       a'.im.toNat ≤ askedMargin t m (position m a + o.qty.toNat).natAbs t.imBps) ∧
     (b'.mm.toNat ≤ askedMargin t m (position m b - o.qty.toNat).natAbs t.mmBps ∧

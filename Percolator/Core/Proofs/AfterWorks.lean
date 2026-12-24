@@ -101,8 +101,8 @@ theorem bind_works {α β : Type} {x : Except UInt64 α} {f : α → Except UInt
 
 section After
 variable {n : Nat} {len : UInt64} {la : Nat} {L A o : Type} {h : Trade n len la L A Unit o} {a b : Fin n}
-  {Good : L → A → Impl.TradeRecords.Market → Position → Position → Filled → Prop}
-  {offer : L → A → Impl.TradeRecords.Market → Position → Position → Offer}
+  {Good : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position → Filled → Prop}
+  {offer : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position → Offer}
 
 /-! ### One table at the end -/
 
@@ -189,12 +189,14 @@ def tradedOf (h : Trade n len la L A Unit o) (x : Query.Inputs (Fin n)) : List (
 
 /-- **Everything after the call succeeds**, if the calculation does. `well` is what the operation asks of a fill beyond
 the calculation, `room` says that eight places are enough, and `money` that all of it is in one vault. -/
-theorem after_works (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecords.atEnd) (runs : Runs Good offer)
-    (step : ∀ s g l q w x y v, Good l q w x y v → Fits s [v] → ∃ r, (h.perAnswer.step s g l q w x y).eval = .ok r)
+theorem after_works (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecords.atEnd)
+    (runs : ∀ slot, Runs (Good slot) (offer slot))
+    (step : ∀ s g l q w x y v, Good s.slot l q w x y v → Fits s [v] → ∃ r, (h.perAnswer.step s g l q w x y).eval =
+        .ok r)
     {x y : Query.Inputs (Fin n)} {asked : OfferCall.Asked Impl.TradeRecords.Read St} {p q : Purse} {oldT oldM : Bool}
     (goodT : TradeRows.Good (x.acct a).data) (goodM : TradeRows.Good (x.acct b).data)
     (nodup : (x.rest.map idAt).Nodup) (few : (tradedOf h x).length ≤ 8)
-    (markets : ∀ e ∈ x.rest, MarketFine offer (x.acct a).data (x.acct b).data e)
+    (markets : ∀ e ∈ x.rest, MarketFine (offer asked.state.slot) (x.acct a).data (x.acct b).data e)
     (named : ∀ e ∈ x.rest, Named (x.acct a).data (idAt e) e.key ∧ Named (x.acct b).data (idAt e) e.key)
     (room : usedIn (x.acct a).data + ((tradedOf h x).map fun p => takes (x.acct a).data (idAt p.1)).sum ≤ 8 ∧
       usedIn (x.acct b).data + ((tradedOf h x).map fun p => takes (x.acct b).data (idAt p.1)).sum ≤ 8)
@@ -203,22 +205,26 @@ theorem after_works (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecor
       asked.state.fM = 0 ∧ asked.state.gM = 0 ∧ asked.state.pM = 0)
     (counts : asked.state.counts.toNat = 2 ^ 32 * ofBool oldT + 2 ^ 33 * ofBool oldM)
     (well : ∀ z ∈ (tradedOf h x).zipIdx, ∀ v,
-      (offerFor h offer x y (x.acct a).data (x.acct b).data z).run.eval = .ok (resultOf v) →
-      ((resultOf v).credit (offerFor h offer x y (x.acct a).data (x.acct b).data z) v.a).eval = .ok v.creditA →
-      ((resultOf v).credit (offerFor h offer x y (x.acct a).data (x.acct b).data z) v.b).eval = .ok v.creditB →
-      Good (h.legOf x z.1.2) (answerAt h y z.2) (Impl.TradeRecords.market.eval z.1.1.acct.data)
+      (offerFor h (offer asked.state.slot) x y (x.acct a).data (x.acct b).data z).run.eval = .ok (resultOf v) →
+      ((resultOf v).credit (offerFor h (offer asked.state.slot) x y (x.acct a).data (x.acct b).data z) v.a).eval =
+          .ok v.creditA →
+      ((resultOf v).credit (offerFor h (offer asked.state.slot) x y (x.acct a).data (x.acct b).data z) v.b).eval =
+          .ok v.creditB →
+      Good asked.state.slot (h.legOf x z.1.2) (answerAt h y z.2) (Impl.TradeRecords.market.eval z.1.1.acct.data)
         (held (x.acct a).data (idAt z.1.1)) (held (x.acct b).data (idAt z.1.1)) v)
-    (money : (((tradedOf h x).zipIdx.map (offerFor h offer x y (x.acct a).data (x.acct b).data)).map fun f =>
+    (money : (((tradedOf h x).zipIdx.map (offerFor h (offer asked.state.slot) x y (x.acct a).data
+        (x.acct b).data)).map fun f =>
       f.book.pool.cash.toNat + f.book.pool.insurance.toNat + f.book.fees.toNat).sum +
       p.free.toNat + p.locked.toNat + q.free.toNat + q.locked.toNat < 2 ^ 64)
     (calculation : ∃ r, (whole (!oldT) (!oldM) asked.state.credT asked.state.credM p q
-      ((tradedOf h x).zipIdx.map (offerFor h offer x y (x.acct a).data (x.acct b).data))).eval = .ok r) :
+      ((tradedOf h x).zipIdx.map (offerFor h (offer asked.state.slot) x y (x.acct a).data (x.acct b).data))).eval =
+          .ok r) :
     ∃ out, h.after x y asked () = .ok out := by
   obtain ⟨⟨rs, X, Y⟩, calc_⟩ := calculation
   generalize hT : (x.acct a).data = T at *
   generalize hM : (x.acct b).data = M at *
-  generalize hO : offerFor h offer x y T M = O at *
-  have sides : ∀ z, (O z).x = held T (idAt z.1.1) ∧ (O z).y = held M (idAt z.1.1) := fun z => hO ▸ runs.sides ..
+  generalize hO : offerFor h (offer asked.state.slot) x y T M = O at *
+  have sides : ∀ z, (O z).x = held T (idAt z.1.1) ∧ (O z).y = held M (idAt z.1.1) := fun z => hO ▸ (runs _).sides ..
   obtain ⟨names, ran⟩ := whole_runs calc_
   have member : ∀ z ∈ tradedOf h x, z.1 ∈ x.rest := fun z hz =>
     List.fst_mem_of_mem_zipIdx (List.mem_filter.mp hz).1
@@ -280,7 +286,7 @@ theorem after_works (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecor
   have only : done.map (·.v) = vs.map (·.2) := by
     refine List.ext_getElem (by rw [List.length_map, List.length_map, size, same]) fun i _ _ => ?_
     simp only [done, List.getElem_map, List.getElem_zipWith]
-  have good : ∀ z ∈ done.zipIdx, Good (h.legOf x z.1.i) (answerAt h y z.2)
+  have good : ∀ z ∈ done.zipIdx, Good asked.state.slot (h.legOf x z.1.i) (answerAt h y z.2)
       (Impl.TradeRecords.market.eval z.1.e.acct.data) (held T (idAt z.1.e)) (held M (idAt z.1.e)) z.1.v := by
     rintro ⟨z, i⟩ hz
     obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp (List.mk_mem_zipIdx_iff_getElem?.mp hz)
@@ -377,7 +383,7 @@ theorem after_works (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecor
   have fine : ∀ z ∈ done, Fine z.v.a ∧ Fine z.v.b := fun z hz => by
     obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hz
     have mem : (done[i], i) ∈ done.zipIdx := List.mk_mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem hi)
-    exact run_fine (runs.run _ _ _ _ _ _ (good _ mem)).1 ((markets _ (inRest _ hz)).sound _ _)
+    exact run_fine ((runs _).run _ _ _ _ _ _ (good _ mem)).1 ((markets _ (inRest _ hz)).sound _ _)
   have rowIds (f : One → Row) (id_ : ∀ z, (f z).id = idAt z.e) :
       ((([] : List Row) ++ done.map f).map (·.id)).Nodup := by
     rw [List.nil_append, List.map_map]

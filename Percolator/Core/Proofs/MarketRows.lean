@@ -84,8 +84,8 @@ theorem price_market : MarketOpStep IxOp.updateOracle :=
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
     have done : call.ok := ok
-    have old := ((price_works call).mp done).2.2.2.2.2.1
-    obtain ⟨now, -, is, only⟩ := price_effect call done
+    have old := (price_checks call done).2.2.2.2.2.1
+    obtain ⟨_, -, now, -, is, only⟩ := price_written call done
     refine of_keys statuses [call.mkt.key] (fun k out => call.after_of_onlyChanges done only out) fun k m => ?_
     obtain rfl := List.mem_singleton.mp m
     have eq : marketAt call.after call.mkt.key = call.mkt.after := rfl
@@ -97,6 +97,7 @@ theorem price_market : MarketOpStep IxOp.updateOracle :=
       rfl
     · change (marketAt call.after call.mkt.key).status = (marketAt call.c call.mkt.key).status
       rw [eq, before, now]
+      rfl
 
 open Percolator.Core.Audit.Cranks in
 theorem newPfl_market : MarketOpStep IxOp.initPortfolio :=

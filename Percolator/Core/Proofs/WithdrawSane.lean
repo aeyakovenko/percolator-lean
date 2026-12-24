@@ -21,7 +21,9 @@ theorem sane_same {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid dex)
       SumsExact (c'.acctOrEmpty p).data)
     (rich : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k → (c.acctOrEmpty k).lamports ≠ 0 →
       (c'.acctOrEmpty k).lamports ≠ 0)
-    (dexSol : DexOf c' pid dex → (c'.acctOrEmpty dex).lamports ≠ 0) : Sane c' pid dex := by
+    (dexSol : DexOf c' pid dex → (c'.acctOrEmpty dex).lamports ≠ 0)
+    (later : c.slot.toNat ≤ c'.slot.toNat := by exact Nat.le_refl _) :
+    Sane c' pid dex := by
   obtain ⟨sums, shapes, limits, live⟩ := sane
   have held : ∀ p, PortfolioOf c pid dex p → positions c' p = positions c p := fun p h => by
     unfold positions
@@ -47,7 +49,7 @@ theorem sane_same {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid dex)
       exact this
   · have isM := (market k).mp isM
     rw [record k isM]
-    exact limits k isM
+    exact ⟨(limits k isM).1, Nat.le_trans (limits k isM).2 later⟩
   · rcases is with ⟨rfl, isDex⟩ | is
     · exact dexSol isDex
     have is := is.imp (market k).mp (portfolio k).mp
@@ -116,7 +118,9 @@ theorem Did.noRecord {d : Call} (p : Did d) (ok : d.ok) {k dex : Pubkey} (h : k 
 theorem sane_records_dex {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid dex)
     (same : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k ∨ MarketOf c' pid dex k ∨ PortfolioOf c' pid dex k →
       c'.acctOrEmpty k = c.acctOrEmpty k)
-    (dexSol : DexOf c' pid dex → (c'.acctOrEmpty dex).lamports ≠ 0) : Sane c' pid dex := by
+    (dexSol : DexOf c' pid dex → (c'.acctOrEmpty dex).lamports ≠ 0)
+    (later : c.slot.toNat ≤ c'.slot.toNat := by exact Nat.le_refl _) :
+    Sane c' pid dex := by
   have market : ∀ k, MarketOf c' pid dex k ↔ MarketOf c pid dex k := fun k => by
     refine ⟨fun h => ?_, fun h => ?_⟩
     · have eq := same k (.inr (.inr (.inl h)))
@@ -134,7 +138,7 @@ theorem sane_records_dex {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid de
       unfold PortfolioOf portfolioAt at h ⊢
       rwa [eq]
   refine sane_same sane market portfolio (fun k h => ?_) (fun p h j _ => ?_) (fun p h sums => ?_)
-    (fun k h rich => ?_) dexSol
+    (fun k h rich => ?_) dexSol later
   · unfold marketAt
     rw [same k (.inl h)]
   · rw [same p (.inr (.inl h))]
@@ -144,9 +148,11 @@ theorem sane_records_dex {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid de
 /-- The same, when the DEX account is the same too. -/
 theorem sane_records {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid dex)
     (same : ∀ k, k = dex ∧ DexOf c' pid k ∨ MarketOf c pid dex k ∨ PortfolioOf c pid dex k ∨ MarketOf c' pid dex k ∨
-      PortfolioOf c' pid dex k → c'.acctOrEmpty k = c.acctOrEmpty k) : Sane c' pid dex :=
+      PortfolioOf c' pid dex k → c'.acctOrEmpty k = c.acctOrEmpty k)
+    (later : c.slot.toNat ≤ c'.slot.toNat := by exact Nat.le_refl _) :
+    Sane c' pid dex :=
   sane_records_dex sane (fun k is => same k (.inr is))
-    fun isDex => dex_rich (sane.2.2.2 dex) rfl isDex (same dex (.inl ⟨rfl, isDex⟩))
+    (fun isDex => dex_rich (sane.2.2.2 dex) rfl isDex (same dex (.inl ⟨rfl, isDex⟩))) later
 
 theorem keepsSane (d : Call) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d.pid dex) :
     Sane d.after d.pid dex := by
@@ -180,7 +186,8 @@ theorem keepsSane (d : Call) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d.pid d
     · exact (yourFreeMoneyPays d ok).2.2.1 j hj
     · exact absurd is no.2
     · rw [same]
-  refine sane_same sane (fun k => ?_) (fun k => ?_) (fun k is => ?_) legs (fun k is exact_ => ?_) (fun k is live => ?_)
+  refine sane_same (later := Percolator.DexSol.later d ok) sane (fun k => ?_) (fun k => ?_) (fun k is => ?_) legs
+      (fun k is exact_ => ?_) (fun k is live => ?_)
     fun isDex => ?_
   · rcases cases_ k with rfl | ⟨no, no'⟩ | same
     · exact iff_of_false (pflNoMarket (size.trans pflSize)) (pflNoMarket pflSize)

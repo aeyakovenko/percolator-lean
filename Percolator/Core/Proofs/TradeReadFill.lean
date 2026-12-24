@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.TradeRead
 
 /-! # One fill: the calculation and the promises mean the same numbers
@@ -84,7 +85,7 @@ theorem Real.held (r : Real c pid dex f) :
     · rw [e, zero]
       omega
 
-theorem Real.limits (r : Real c pid dex f) : Limits (f.m c) := r.sane.2.2.1 _ r.market
+theorem Real.limits (r : Real c pid dex f) : Limits (f.m c) := r.sane.limits _ r.market
 
 /-- Neither trader holds more contracts than a market may have. -/
 theorem Real.small (r : Real c pid dex f) : longHeld c f ≤ 10 ^ 13 ∧ shortHeld c f ≤ 10 ^ 13 := by
@@ -193,7 +194,7 @@ theorem Real.cost (r : Real c pid dex f) :
   exact ⟨rfl, rfl⟩
 
 theorem Real.outside (r : Real c pid dex f) : Far (termsOf (f.m c)) (priceOf c f) ↔ f.Outside c := by
-  have limits := r.sane.2.2.1 _ r.market
+  have limits := r.sane.limits _ r.market
   have order := UInt64.le_iff_toNat_le.mp limits.2.2.2.2.2.2.2.2.1.2
   have d : ((termsOf (f.m c)).imBps - (termsOf (f.m c)).mmBps).toNat = (f.m c).imBps.toNat - (f.m c).mmBps.toNat :=
     sub_toNat order

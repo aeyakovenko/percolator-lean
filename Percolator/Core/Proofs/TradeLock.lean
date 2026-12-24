@@ -29,8 +29,9 @@ private theorem nothing_added {s s' : Impl.Settle.Side} {had held removes adds t
   obtain ⟨x, hx, -, -, -, -, -, -, -, -, -, -, rfl⟩ := h
   simpa [Scalar.eval_ite, Scalar.pure] using hx.symm
 
-theorem fill_lock {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
-    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Proofs.TradeEffects.Sound m a b) :
+theorem fill_lock {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
+    {ta tb : Tally}
+    (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Proofs.TradeEffects.Sound m a b) :
     LockKept (Proofs.TradeEffects.indexOf m a) m.pool a a' ta ∧
     LockKept (Proofs.TradeEffects.indexOf m b) m.pool b b' tb := by
   obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, h10, mvL, mvS, -, -,

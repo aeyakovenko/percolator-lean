@@ -359,7 +359,7 @@ theorem resolve {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex va
   have countZ : (marketAt c mkt).activeLegs = 0 := by
     refine UInt64.toNat_inj.mp (count.symm.trans (zero _ fun l side _ => ?_))
     simp [side]
-  have limits := r.sane.2.2.1 mkt is
+  have limits := (r.sane.2.2.1 mkt is).1
   have oiL : (marketAt c mkt).oiLong = 0 := by
     have le := UInt64.le_iff_toNat_le.mp limits.2.2.2.1
     rw [longZ] at le

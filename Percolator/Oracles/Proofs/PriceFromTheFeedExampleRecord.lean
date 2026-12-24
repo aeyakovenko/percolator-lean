@@ -45,12 +45,12 @@ theorem recordOk : recordCall.ok := Percolator.Oracles.Proofs.AdapterRuns.ok_of_
 
 /-- The adapter's account after Record. -/
 def afterRecord : ChainAcct :=
-  Percolator.Oracles.Proofs.AdapterRuns.adapterAccount (Percolator.Oracles.Proofs.AdapterRuns.bytes 472
+  Percolator.Oracles.Proofs.AdapterRuns.adapterAccount (Percolator.Oracles.Proofs.AdapterRuns.bytes Rec.Adapter.size.toNat
     [(0, [79, 65, 68, 80]), (4, [254]), (8, [1]), (40, [18]), (72, [40]), (80, [41]), (88, [42]), (96, [43]),
       (104, [50]),
-    (112, [100]), (128, [50]), (136, [51]), (144, [52]), (152, [53]), (297, [225, 245, 5]), (312, [233, 3]),
-    (320, [232, 3]), (328, [1]), (336, [232, 3]), (345, [225, 245, 5]), (360, [232, 3]), (368, [233, 3]), (432, [10]),
-    (464, [1])])
+    (112, [100]), (120, [50]), (128, [51]), (136, [52]), (144, [53]), (289, [225, 245, 5]), (304, [233, 3]),
+    (312, [232, 3]), (320, [1]), (328, [232, 3]), (337, [225, 245, 5]), (352, [232, 3]), (360, [233, 3]), (424, [10]),
+    (456, [1])])
 
 /-- The chain after InitDex, CreateMarket, Init and Record. -/
 def ready : Chain := put later afterRecord

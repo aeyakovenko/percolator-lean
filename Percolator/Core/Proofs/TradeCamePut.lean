@@ -49,14 +49,14 @@ theorem half (o : Nat) (h : ∀ x ∈ offs, o + 4 ≤ x ∨ x + 8 ≤ o) :
 end Other
 
 theorem bookOffs (b : Impl.TradeFill.Book) : (bookWords b).words.map (fun w => w.1.toNat) =
-    [320, 336, 328, 344, 360, 368, 376, 384, 352, 400, 296] := rfl
+    [320, 336, 328, 344, 360, 368, 376, 384, 352, 400, 296, 440, 448] := rfl
 
 theorem headOffs (p : Purse) : (headWords p).words.map (fun w => w.1.toNat) = [104, 112, 120, 128] := rfl
 
 theorem market_put (d : ByteArray) (size : d.size = Rec.Market.size.toNat) (b : Impl.TradeFill.Book) :
     Rec.Market.readBytes (OfferCall.OfferCall.put d 0 (bookWords b)) =
       TradeDone.marketWith (Rec.Market.readBytes d) b := by
-  have s : d.size = 440 := size
+  have s : d.size = 456 := size
   rw [put_zero]
   unfold Rec.Market.readBytes TradeDone.marketWith byteArrayReadU16
   simp only [Rec.Market.mk.injEq]

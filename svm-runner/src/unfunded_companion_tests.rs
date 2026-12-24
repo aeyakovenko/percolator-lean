@@ -35,7 +35,7 @@ fn matchers() {
     w.needs_sol(&book, program, crate::amm::BOOK_SIZE, init, &[&owner]);
 }
 
-const ADAPTER_SIZE: usize = 472;
+const ADAPTER_SIZE: usize = 464;
 const FEED_ID: [u8; 32] = [0x28; 32];
 
 /// A Pyth price of 100 in this slot.
@@ -59,7 +59,7 @@ fn pyth_feed(w: &mut World) -> Address {
 /// A market whose oracle is the address of `tag` and `record`, and the accounts that a new oracle takes.
 fn oracle_accounts(w: &mut World, program: Address, tag: &[u8], record: Address) -> Vec<AccountMeta> {
     let authority = Address::find_program_address(&[tag, record.as_ref()], &program).0;
-    let funding_cfg = pack_funding_cfg(0, 500, 50, 1000);
+    let funding_cfg = pack_funding_cfg(0, 500, 80, 1000);
     let terms = Terms { trade_fee_bps: 25, funding_cfg, ..w.terms() };
     let mkt = market_without_price(&mut w.svm, &w.payer, w.core, w.dex, w.mint, authority, &terms);
     let feed = pyth_feed(w);
@@ -73,12 +73,12 @@ fn oracle_adapter() {
     let program = add(&mut w, "oracle_adapter.so");
     let adapter = Keypair::new();
     let accounts = oracle_accounts(&mut w, program, b"orac", adapter.pubkey());
-    // [0, quote, feed type, quote feed type, age, confidence, funding, feed, quote feed, hybrid, average, deviation]
-    let mut data = vec![0u8; 109];
+    // [0, quote, feed type, quote feed type, age, confidence, feed, quote feed, hybrid, average, deviation]
+    let mut data = vec![0u8; 101];
     data[2] = 1; // Pyth
     data[4..12].copy_from_slice(&60u64.to_le_bytes());
     data[12..20].copy_from_slice(&100u64.to_le_bytes());
-    data[28..60].copy_from_slice(&FEED_ID);
+    data[20..52].copy_from_slice(&FEED_ID);
     let init = Instruction { program_id: program, accounts, data };
     w.needs_sol(&adapter, program, ADAPTER_SIZE, init, &[]);
 }

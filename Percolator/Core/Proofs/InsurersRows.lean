@@ -139,7 +139,7 @@ theorem closeMarket : InsurersOpStep IxOp.closeMarket :=
     by_cases here : k = call.mkt.key
     · subst here
       have lent : call.mkt.before.insFronted = 0 :=
-        (sane.2.2.1 _ is).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 allowed.2.2.2.2.2.2.1
+        (sane.2.2.1 _ is).1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 allowed.2.2.2.2.2.2.1
       exact .of_kept (closeMarket_kept call ok lent) sane is
     by_cases dest : k = call.dest.key
     · subst dest

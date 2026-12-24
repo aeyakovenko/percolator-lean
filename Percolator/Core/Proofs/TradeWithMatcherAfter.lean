@@ -18,13 +18,14 @@ open Percolator.Core.Impl.TradeWithMatcher (call Quote)
 open Percolator.Core.Proofs.TradeWithMatcherFill (FilledWell offerOf step_ok)
 
 /-- What Op 23 knows of a fill: it is within the taker's order. -/
-def Good (o : Impl.TradeWithMatcher.Order) (q : Quote) (w : Impl.TradeRecords.Market) (x y : Position)
+def Good (slot : UInt64) (o : Impl.TradeWithMatcher.Order) (q : Quote) (w : Impl.TradeRecords.Market) (x y : Position)
     (v : Impl.TradeRecords.Filled) : Prop :=
-  FilledWell o.buys.toUInt64 o.onlyReduce.toUInt64 o.qty o.limit q.price q.size w x y v
+  FilledWell o.buys.toUInt64 o.onlyReduce.toUInt64 o.qty o.limit q.price q.size slot w x y v
 
 /-- The fill as the calculation takes it. -/
-def offer (o : Impl.TradeWithMatcher.Order) (q : Quote) (w : Impl.TradeRecords.Market) (x y : Position) :
-    TradeBatch.Offer := offerOf o.buys.toUInt64 q.price q.size w x y
+def offer (slot : UInt64) (o : Impl.TradeWithMatcher.Order) (q : Quote) (w : Impl.TradeRecords.Market)
+    (x y : Position) :
+    TradeBatch.Offer := offerOf o.buys.toUInt64 q.price q.size slot w x y
 
 theorem isTrade : TradeFolds.IsTrade call 1 3 Good where
   taker := rfl
@@ -38,7 +39,7 @@ theorem isTrade : TradeFolds.IsTrade call 1 3 Good where
 
 theorem atEnd : call.atEnd = Impl.TradeRecords.atEnd := rfl
 
-theorem runs : TradeAfter.Runs Good offer where
+theorem runs (slot : UInt64) : TradeAfter.Runs (Good slot) (offer slot) where
   sides _ _ _ _ _ := ⟨rfl, rfl⟩
   run _ _ _ _ _ _ good := ⟨good.run, good.creditA, good.creditB⟩
 

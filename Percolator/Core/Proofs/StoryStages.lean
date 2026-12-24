@@ -37,9 +37,11 @@ def poolWords : List (Nat × Nat) := [(112, 2519544817045158905), (120, 75002806
 
 /-- A market, with its terms: the same for both. Initial margin 60%, maintenance margin 50%, at most 8% in one step,
 fee 0.1%. -/
-def marketWith (number status : Nat) (more : List (Nat × Nat)) : Body := ⟨program, 10000000, words 440 ([
+def marketWith (number status : Nat) (more : List (Nat × Nat)) : Body :=
+    ⟨program, 10000000, words Rec.Market.size.toNat ([
   (0, 1407374884900981581 + status * 2 ^ 32), (8, number), (16, 10), (48, 24), (80, 27), (176, 28), (208, 6000),
-  (216, 5000), (224, 50), (232, 10), (240, 800), (248, 1000000000000), (256, 1), (264, 100)] ++ poolWords ++ more)⟩
+  (216, 5000), (224, 50), (232, 10), (240, 800), (248, 1000000000000), (256, 1), (264, 100),
+    (448, 2 ^ 62)] ++ poolWords ++ more)⟩
 /-- An active one. -/
 def marketOf (number : Nat) : List (Nat × Nat) → Body := marketWith number 0
 
@@ -78,8 +80,8 @@ def nothingYet : World where
 def blank : World := { nothingYet with
     dex := ⟨program, 10000000, words 80 []⟩
     otherDex := ⟨program, 10000000, words 80 []⟩
-    market := ⟨program, 10000000, words 440 []⟩
-    second := ⟨program, 10000000, words 440 []⟩
+    market := ⟨program, 10000000, words Rec.Market.size.toNat []⟩
+    second := ⟨program, 10000000, words Rec.Market.size.toNat []⟩
     ann := ⟨program, 10000000, words 904 []⟩
     bob := ⟨program, 10000000, words 904 []⟩
     cleo := ⟨program, 10000000, words 904 []⟩ }
@@ -202,7 +204,7 @@ def priced : World := { nextSlot with
 def traded : World := { priced with
     market := marketOf 1 [(280, 1000000), (288, 1001), (296, 4611686018427387904), (304, 4611686028427387904),
       (312, 4611686008427387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 2), (368, 1600000000), (392, 100000000), (400, 2000000)]
+      (352, 2), (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)]
     ann := portfolioOf 21 [
       (104, 499000000), (112, 500000000), (120, 500000000), (128, 600000000), (136, 257), (144, 1), (152, 18),
       (184, 1000000000), (192, 4611686028427387904), (208, 500000000), (216, 600000000), (224, 500000000)]
@@ -217,13 +219,13 @@ def later : World := { traded with slot := 1010 }
 def moved : World := { later with
     market := marketOf 1 [(280, 1080000), (288, 1010), (296, 4611686018427387904), (304, 4611686029227387904),
       (312, 4611686007627387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 2), (368, 1600000000), (392, 100000000), (400, 2000000)] }
+      (352, 2), (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)] }
 
 /-- Op 10: Ann has won 80. Bob has not paid yet, so the insurance lends it. -/
 def annFresh : World := { moved with
     market := marketOf 1 [(280, 1080000), (288, 1010), (296, 4611686018427387904), (304, 4611686029227387904),
       (312, 4611686007627387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 2), (368, 1520000000), (384, 80000000), (392, 100000000), (400, 2000000)]
+      (352, 2), (368, 1520000000), (384, 80000000), (392, 100000000), (400, 2000000), (440, 1001)]
     ann := portfolioOf 21 [
       (104, 539000000), (112, 540000000), (120, 540000000), (128, 648000000), (136, 257), (144, 1), (152, 18),
       (184, 1000000000), (192, 4611686029227387904), (208, 540000000), (216, 648000000), (224, 540000000)] }
@@ -232,7 +234,7 @@ def annFresh : World := { moved with
 def bobFresh : World := { annFresh with
     market := marketOf 1 [(280, 1080000), (288, 1010), (296, 4611686018427387904), (304, 4611686029227387904),
       (312, 4611686007627387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 2), (368, 1600000000), (392, 100000000), (400, 2000000)]
+      (352, 2), (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)]
     bob := portfolioOf 29 [
       (112, 529000000), (120, 540000000), (128, 648000000), (136, 513), (144, 1), (152, 18), (184, 1000000000),
       (192, 4611686007627387904), (208, 540000000), (216, 648000000), (224, 529000000)] }
@@ -241,7 +243,7 @@ def bobFresh : World := { annFresh with
 def taken : World := { bobFresh with
     market := marketOf 1 [(280, 1080000), (288, 1010), (296, 4611686018427387904), (304, 4611686029227387904),
       (312, 4611686007627387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 3), (368, 1600000000), (392, 100000000), (400, 2000000)]
+      (352, 3), (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)]
     bob := portfolioOf 29 [
       (104, 6), (112, 528888883), (120, 528888883), (128, 634666659), (136, 513), (144, 1), (152, 18),
       (184, 979423856), (192, 4611686007627387904), (208, 528888883), (216, 634666659), (224, 528888883)]
@@ -283,7 +285,7 @@ def bothPriced : World := { soon with
 def crossed : World := { bothPriced with
     second := marketOf 2 [(280, 1000000), (288, 1011), (296, 4611686018427387904), (304, 4611686028427387904),
       (312, 4611686008427387904), (320, 10000000), (328, 10000000), (336, 10000000), (344, 10000000), (352, 2),
-      (400, 20000)]
+      (400, 20000), (440, 1011)]
     ann := portfolioOf 21 [
       (104, 438990000), (112, 545000000), (120, 545000000), (128, 654000000), (136, 257), (144, 1), (152, 18),
       (184, 1000000000), (192, 4611686029227387904), (208, 540000000), (216, 648000000), (224, 540000000),
@@ -302,7 +304,7 @@ def idle : World := { crossed with slot := 1020 }
 def risen : World := { idle with
     market := marketOf 1 [(280, 1100000), (288, 1020), (296, 4611686018427387904), (304, 4611686029427387904),
       (312, 4611686007427387904), (320, 1000000000), (328, 1000000000), (336, 1000000000), (344, 1000000000),
-      (352, 3), (368, 1600000000), (392, 100000000), (400, 2000000)] }
+      (352, 3), (368, 1600000000), (392, 100000000), (400, 2000000), (440, 1001)] }
 
 /-- Time passes, and nobody gives a price: both prices are older than the markets allow. -/
 def silent : World := { risen with slot := 1200 }
@@ -311,7 +313,7 @@ def silent : World := { risen with slot := 1200 }
 def old : World := { silent with
     second := marketOf 2 [(280, 1000000), (288, 1200), (296, 4611686018427387904), (304, 4611686028427387904),
       (312, 4611686008427387904), (320, 10000000), (328, 10000000), (336, 10000000), (344, 10000000), (352, 2),
-      (400, 20000)] }
+      (400, 20000), (440, 1011)] }
 
 /-! ### Reading a stage -/
 
@@ -331,10 +333,12 @@ def marketBy (r : Nat → UInt8) (w : Nat → UInt64) : Rec.Market :=
     oiLong := w 320, oiShort := w 328, rawBasisLong := w 336, rawBasisShort := w 344,
     activeLegs := w 352, realizedPool := w 360, insurance := w 368, totalPosPnl := w 376,
     insFronted := w 384, buffer := w 392, rewardAccrued := w 400, resolvedNum := w 408,
-    resolvedDen := w 416, remLong := w 424, remShort := w 432 }
+    resolvedDen := w 416, remLong := w 424, remShort := w 432,
+    premiumSlot := w 440, fundingOwed := w 448 }
 
 theorem market_read (l : List (Nat × Nat)) :
-    Rec.Market.readBytes (words 440 l) = marketBy (readOf 440 l) (wordOf 440 l) := by
+    Rec.Market.readBytes (words Rec.Market.size.toNat l) = marketBy (readOf Rec.Market.size.toNat l)
+        (wordOf Rec.Market.size.toNat l) := by
   simp only [Rec.Market.readBytes, byteArrayReadPubkey, byteArrayReadU16, read_word, read_byte]
   rfl
 
@@ -354,7 +358,7 @@ def numbers (m : Rec.Market) : List Nat :=
     m.premiumEwma.toNat, m.kLong.toNat, m.kShort.toNat, m.oiLong.toNat, m.oiShort.toNat, m.rawBasisLong.toNat,
     m.rawBasisShort.toNat, m.activeLegs.toNat, m.realizedPool.toNat, m.insurance.toNat, m.totalPosPnl.toNat,
     m.insFronted.toNat, m.buffer.toNat, m.rewardAccrued.toNat, m.resolvedNum.toNat, m.resolvedDen.toNat,
-    m.remLong.toNat, m.remShort.toNat]
+    m.remLong.toNat, m.remShort.toNat, m.premiumSlot.toNat, m.fundingOwed.toNat]
 
 theorem of_numbers {a b : Rec.Market} (h : numbers a = numbers b) : a = b := by
   cases a

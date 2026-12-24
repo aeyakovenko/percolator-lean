@@ -34,7 +34,9 @@ theorem sane_without {c c' : Chain} {pid dex t : Pubkey} (sane : Sane c pid dex)
     (same : ∀ k, k ≠ t → (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data ∧
       (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner)
     (rich : ∀ k, k ≠ t → (c.acctOrEmpty k).lamports ≠ 0 → (c'.acctOrEmpty k).lamports ≠ 0)
-    (unnamed : ∀ p, PortfolioOf c pid dex p → ∀ x ∈ positions c p, x.market ≠ t) : Sane c' pid dex := by
+    (unnamed : ∀ p, PortfolioOf c pid dex p → ∀ x ∈ positions c p, x.market ≠ t)
+    (later : c.slot.toNat ≤ c'.slot.toNat := by exact Nat.le_refl _) :
+    Sane c' pid dex := by
   obtain ⟨sums, shapes, limits, sol⟩ := sane
   have gone := no_record (pid := pid) (dex := dex) empty
   have neM : ∀ k, MarketOf c' pid dex k → k ≠ t := fun k h e => gone.1 (e ▸ h)
@@ -59,7 +61,8 @@ theorem sane_without {c c' : Chain} {pid dex t : Pubkey} (sane : Sane c pid dex)
     rw [r.1]
     exact ⟨r.2.1.mpr a, b, rest⟩
   · rw [(market k hk).2]
-    exact limits k (market k hk).1
+    have old := limits k (market k hk).1
+    exact ⟨old.1, Nat.le_trans old.2 later⟩
   · rcases hk with ⟨eDex, isDex⟩ | hk
     · have ne : k ≠ t := fun e => absurd (empty.symm.trans (e ▸ isDex.2.1)) (by decide)
       refine rich k ne (sol k (.inl ⟨eDex, ?_⟩))
@@ -170,7 +173,7 @@ theorem matcher_sane (d : Matcher) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
       exact ⟨(markets _).mpr a, b, rest⟩
   · have hk' := (markets k).mp hk
     rw [marketSame k hk']
-    exact limits k hk'
+    exact ⟨(limits k hk').1, Nat.le_trans (limits k hk').2 (Percolator.DexSol.later d ok)⟩
   · rcases hk with ⟨eDex, isDex⟩ | hk
     · exact dex_rich (sol k) eDex isDex (same k (ne_dex_size isDex size' (by decide)))
     have before := sol k (.inr (hk.imp (markets k).mp (portfolios k).mp))
@@ -206,7 +209,8 @@ theorem portfolio_sane (d : ClosePfl) (ok : d.ok) (dex : Pubkey) (sane : Sane d.
   have record : PortfolioAt d.pfl.old d.pid := (portfolio_onlyIf d ok).2.2.2.2.2.2.1
   obtain ⟨closed, paid, more, only⟩ := portfolio_closed d ok
   have rest := beside_close d ok only paid more
-  refine sane_without sane (gone d ok d.pfl.key closed.2.1 closed.2.2).1 (fun k ne => ⟨(rest k ne).1, (rest k ne).2.1⟩)
+  refine sane_without (later := Percolator.DexSol.later d ok) sane (gone d ok d.pfl.key closed.2.1 closed.2.2).1
+      (fun k ne => ⟨(rest k ne).1, (rest k ne).2.1⟩)
     (fun k ne => (rest k ne).2.2) fun p hp x hx e => ?_
   have market := ((sane.2.1 p hp).2.2.2 x hx).1
   rw [e] at market
@@ -218,7 +222,8 @@ theorem market_sane (d : CloseMkt) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
   obtain ⟨_, _, _, _, _, _, _, _, noLegs, noGains, _⟩ := market_onlyIf d ok
   obtain ⟨closed, paid, more, only⟩ := market_closed d ok
   have rest := beside_close d ok only paid more
-  refine sane_without sane (gone d ok d.mkt.key closed.2.1 closed.2.2).1 (fun k ne => ⟨(rest k ne).1, (rest k ne).2.1⟩)
+  refine sane_without (later := Percolator.DexSol.later d ok) sane (gone d ok d.mkt.key closed.2.1 closed.2.2).1
+      (fun k ne => ⟨(rest k ne).1, (rest k ne).2.1⟩)
     (fun k ne => (rest k ne).2.2) fun p hp x hx e => ?_
   -- a position of a market with no open position and no gain would be empty
   obtain ⟨market, _, holds, _⟩ := (sane.2.1 p hp).2.2.2 x hx

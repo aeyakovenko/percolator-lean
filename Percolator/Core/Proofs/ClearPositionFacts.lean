@@ -88,12 +88,12 @@ structure Facts (r : Call) (i : Nat) (l : Rec.Leg) (n' : Numbers) : Prop where
   apart : r.mkt.key ≠ r.pfl.key
   marketOwner : (r.c.acctOrEmpty r.mkt.key).owner = r.pid
   marketMarker : byteArrayReadU32 (r.c.acctOrEmpty r.mkt.key).data 0 = Rec.Market.marker
-  marketSize : (r.c.acctOrEmpty r.mkt.key).data.size = 440
+  marketSize : (r.c.acctOrEmpty r.mkt.key).data.size = Rec.Market.size.toNat
   portfolioSize : (r.c.acctOrEmpty r.pfl.key).data.size = 904
   closed : Closed (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 96)))
     (numbersOf l r.m r.h) n'
   /-- Only the data of the two accounts changes, not their lengths. -/
-  marketData : ∃ data, data.size = 440 ∧ byteArrayReadU32 data 0 = Rec.Market.marker ∧
+  marketData : ∃ data, data.size = Rec.Market.size.toNat ∧ byteArrayReadU32 data 0 = Rec.Market.marker ∧
     r.after.acctOrEmpty r.mkt.key = { r.c.acctOrEmpty r.mkt.key with data := data }
   portfolioData : ∃ data, data.size = 904 ∧
     byteArrayReadU32 data 0 = byteArrayReadU32 (r.c.acctOrEmpty r.pfl.key).data 0 ∧
@@ -253,14 +253,14 @@ theorem market_after (r : Call) (ok : r.ok) : MarketOf r.after r.pid r.m.dex r.m
                       rawBasisShort := r.m'.rawBasisShort, activeLegs := r.m'.activeLegs } := by
   obtain ⟨-, -, -, isMkt, -⟩ := onlyIf.1 r ok
   obtain ⟨_, _, new, -, -, -, -, -, -, -, mkt, -⟩ := written r ok
-  have long : (r.c.acctOrEmpty r.mkt.key).data.size = 440 := isMkt.2.2.1
+  have long : (r.c.acctOrEmpty r.mkt.key).data.size = Rec.Market.size.toNat := isMkt.2.2.1
   have now : r.m' = { r.m with
       oiLong := new.oiLong, oiShort := new.oiShort, rawBasisLong := new.rawLong,
       rawBasisShort := new.rawShort, activeLegs := new.activeLegs } := by
     change Rec.Market.readBytes (r.after.acctOrEmpty r.mkt.key).data = _
     rw [mkt]
     dsimp only
-    rw [marketPuts, Rec.Market.readBytes_set _ _ (by omega)]
+    rw [marketPuts, Rec.Market.readBytes_set _ _ (Nat.le_of_eq long.symm)]
     rfl
   refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩
   · rw [mkt]
@@ -268,7 +268,7 @@ theorem market_after (r : Call) (ok : r.ok) : MarketOf r.after r.pid r.m.dex r.m
   · rw [mkt]
     exact (DslLifecycle.applyWordsBytes_size _ _).trans long
   · rw [mkt]
-    exact Rec.Market.set_marker _ _ (by omega) isMkt.2.2.2
+    exact Rec.Market.set_marker _ _ (Nat.le_of_eq long.symm) isMkt.2.2.2
   · change r.m'.dex = r.m.dex
     rw [now]
   · rw [now]
@@ -285,7 +285,7 @@ theorem facts (r : Call) (done : r.Happened) : ∃ i l n', Facts r i l n' := by
   rw [ea] at isa afterMkt mr
   rw [eb] at isb afterPfl h
   have owna : a.owner = r.pid := ea ▸ isMkt.2.1
-  have sa : a.data.size = 440 := ea ▸ isMkt.2.2.1
+  have sa : a.data.size = Rec.Market.size.toNat := ea ▸ isMkt.2.2.1
   have sb : b.data.size = 904 := eb ▸ isPfl.2.2.1
   have marker : byteArrayReadU32 a.data 0 = Rec.Market.marker := ea ▸ isMkt.2.2.2
   have rs := read.status
@@ -423,17 +423,17 @@ theorem facts (r : Call) (done : r.Happened) : ∃ i l n', Facts r i l n' := by
   case marketData =>
     exact ⟨DslLifecycle.applyWordsBytes a.data (marketPuts new).words,
       (DslLifecycle.applyWordsBytes_size _ _).trans sa,
-      Rec.Market.set_marker a.data _ (by omega) marker, ea ▸ afterMkt⟩
+      Rec.Market.set_marker a.data _ (Nat.le_of_eq sa.symm) marker, ea ▸ afterMkt⟩
   case portfolioData =>
     exact ⟨DslLifecycle.applyWordsBytes b.data (portfolioPuts (seenOf x j) new).words,
       (DslLifecycle.applyWordsBytes_size _ _).trans sb, by rw [newData, eb]; exact markerAfter, eb ▸ afterPfl⟩
   case newMarket =>
     change marketAt r.after r.mkt.key = _
     have kept : byteArrayReadU32 (DslLifecycle.applyWordsBytes a.data (marketPuts new).words) 0 =
-        Rec.Market.marker := Rec.Market.set_marker a.data _ (by omega) marker
+        Rec.Market.marker := Rec.Market.set_marker a.data _ (Nat.le_of_eq sa.symm) marker
     rw [marketAt, afterMkt]
     dsimp only
-    rw [marketPuts, Rec.Market.readBytes_set _ _ (by omega), here]
+    rw [marketPuts, Rec.Market.readBytes_set _ _ (Nat.le_of_eq sa.symm), here]
     unfold numbersOut
     unfold OtherSide at other
     rw [mr, mine]

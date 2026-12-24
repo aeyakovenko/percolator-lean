@@ -64,7 +64,7 @@ def order : View 18 Order := do
 
 /-! ### The checks on the accounts -/
 
-def reads : Reads 7 1 96 424 18 Read MarketAsk Position Order where
+def reads : Reads 7 1 96 456 18 Read MarketAsk Position Order where
   max := MAX_PASSED_MARKETS
   takerAll := true
   makerAll := true
@@ -179,7 +179,7 @@ what the taker has on the other side. -/
   Scalar.require (onlyReduce == 0 || size ≤ had) Err.invalidArgument
 
 /-- The quote `price`, `size` is checked and filled. `x` is the taker's position, `y` the maker's. -/
-@[inline] def fillCalc (buys onlyReduce most limit price size : UInt64) (w : Market) (x y : Position) :
+@[inline] def fillCalc (buys onlyReduce most limit price size slot : UInt64) (w : Market) (x y : Position) :
     Scalar Filled := do
   let t := termsOf w
   let m := bookOf w
@@ -189,16 +189,16 @@ what the taker has on the other side. -/
       pick buys m.short.units m.long.units⟩
   let had ← TradeFill.worth other (pick buys x.short x.long)
   accept buys onlyReduce most limit price size had
-  let (m, (a, n), (b, k)) ← TradeFill.fillTaker (buys != 0) t ⟨size, price⟩ m x y
+  let (m, (a, n), (b, k)) ← TradeFill.fillTaker (buys != 0) t ⟨size, price⟩ slot m x y
   let creditA ← Settle.credit t.toTerms m.pool a.unpaid
   let creditB ← Settle.credit t.toTerms m.pool b.unpaid
   return ⟨m, a, b, n, k, creditA, creditB⟩
 
 /-- One traded market: the fill, then `tally`. -/
 def stepCalc (s : St) (o : Order) (q : Quote) (w : Market) (x y : Position) : Scalar Stepped := do
-  tally s (← fillCalc o.buys.toUInt64 o.onlyReduce.toUInt64 o.qty o.limit q.price q.size w x y)
+  tally s (← fillCalc o.buys.toUInt64 o.onlyReduce.toUInt64 o.qty o.limit q.price q.size s.slot w x y)
 
-def perAnswer : PerAnswer 96 424 Market Position Order Quote Unit St Stepped where
+def perAnswer : PerAnswer 96 456 Market Position Order Quote Unit St Stepped where
   row := market
   position := position
   step s _ o q w x y := stepCalc s o q w x y
@@ -209,7 +209,7 @@ def perAnswer : PerAnswer 96 424 Market Position Order Quote Unit St Stepped whe
 
 
 /-- The whole operation. -/
-def call : OfferCall 7 1 16 96 424 18 Read MarketAsk Position Order Quote Unit St Row Stepped (Top St) Sums Held Market
+def call : OfferCall 7 1 16 96 456 18 Read MarketAsk Position Order Quote Unit St Row Stepped (Top St) Sums Held Market
     Position :=
   ⟨reads, asks, perAnswer, atEnd⟩
 

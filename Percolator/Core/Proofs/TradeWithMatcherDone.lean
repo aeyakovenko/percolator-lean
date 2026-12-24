@@ -46,7 +46,7 @@ theorem means {a b : Pubkey} (two : a ≠ b) : Means Good offer a b (fill a b) w
     by_cases buys : o.buys = 0
     · exact .inr ⟨ite_eq_right fun h => h buys, ite_eq_right fun h => h buys⟩
     · exact .inl ⟨ite_eq_left buys, ite_eq_left buys⟩
-  offer o q k w x y := by
+  offer sl o q k w x y := by
     have side : (o.buys.toUInt64 != 0) = decide ((if o.buys ≠ 0 then a else b) = a) := by
       by_cases buys : o.buys = 0
       · rw [ite_eq_right fun h => h buys, wide.mpr buys, decide_eq_false two.symm]
@@ -56,7 +56,7 @@ theorem means {a b : Pubkey} (two : a ≠ b) : Means Good offer a b (fill a b) w
     unfold offer TradeWithMatcherFill.offerOf fill
     dsimp only
     rw [UInt64.ofNat_toNat, UInt64.ofNat_toNat, side]
-  good o q k d x y v good := by
+  good sl o q k d x y v good := by
     obtain ⟨⟨mark, status⟩, ⟨had, worth, accepted⟩, -, -, -⟩ := good
     have book := TradeViews.book_eval d
     have status : (Rec.Market.readBytes d).status = STATUS_ACTIVE ∨

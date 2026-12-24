@@ -70,7 +70,7 @@ theorem deal_works {f : Offer} (ok : f.Allowed)
     (money : f.book.pool.insurance.toNat + f.book.pool.cash.toNat + f.x.lock.toNat + (f.lossOf f.x - f.x.lock.toNat) +
       f.y.lock.toNat + (f.lossOf f.y - f.y.lock.toNat) < 2 ^ 64)
     (moves : f.deal.taker.gets + f.deal.lp.gets + f.fees < 2 ^ 64) : f.deal.Works := by
-  obtain ⟨t, o, m, buys, x, y⟩ := f
+  obtain ⟨t, o, slot, m, buys, x, y⟩ := f
   obtain ⟨limits, allowed, sums⟩ := ok
   have cases_ : priceDiff t o.qty (pick o.price o.price t.mark) = gap t o.qty (pick o.price o.price t.mark) ∨
       priceDiff t o.qty (pick o.price o.price t.mark) = -(gap t o.qty (pick o.price o.price t.mark) : Int) := by
@@ -152,7 +152,7 @@ theorem trade_works {youngTaker youngLp : Bool} {otherTaker otherLp : UInt64} {p
     have a8 := fits_one (fun f : Offer => f.fees) hf
     have old : f.deal.taker.old = f.x ∧ f.deal.taker.loss = f.lossOf f.x ∧ f.deal.lp.old = f.y ∧
         f.deal.lp.loss = f.lossOf f.y := by
-      obtain ⟨t, o, m, buys, x, y⟩ := f
+      obtain ⟨t, o, slot, m, buys, x, y⟩ := f
       cases buys
       · exact ⟨rfl, rfl, rfl, rfl⟩
       · exact ⟨rfl, rfl, rfl, rfl⟩

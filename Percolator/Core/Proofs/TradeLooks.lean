@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.TakeoverAlways
 import Percolator.Core.Proofs.TradeViews
 import Percolator.Core.Proofs.CreditSafe
@@ -179,7 +180,7 @@ theorem upToDate_works {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex
     · rw [e]
     · rw [e]
       exact (up.2.2.resolve_left (free ▸ some)) l mem
-  have limits := sane.2.2.1 _ isM
+  have limits := sane.limits _ isM
   generalize read c p k = y at n full ⊢
   change Numbers (termsOf (Rec.Market.readBytes (c.acctOrEmpty k).data))
     (bookOf (Rec.Market.readBytes (c.acctOrEmpty k).data)) y at n

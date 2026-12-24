@@ -25,6 +25,8 @@ structure MarketKept (m m' : Book) : Prop where
   short : m'.short.contracts = m.short.contracts
   pool : m'.pool = m.pool
   premium : m'.premium = m.premium
+  since : m'.premiumSlot = m.premiumSlot
+  owed : m'.fundingOwed = m.fundingOwed
   fees : m'.fees = m.fees
   /-- Each side keeps at least as many units as contracts, and no more than a side may have. -/
   cut : m'.long.contracts ≤ m'.long.units ∧ m'.short.contracts ≤ m'.short.units
@@ -58,7 +60,8 @@ theorem kept_of {i : Input} {o : Output} {b : Between} (limits : Proofs.TradeRed
     rw [ite_eq_right (show ¬ ({ i.x with lock := i.x.lock - b.fee } : Position).long ≠ 0 from fun ne => ne c)] at sides
     obtain ⟨es, el, -⟩ := sides
     rw [at_] at same
-    refine ⟨by rw [el], by rw [es, same], hand.pool.1, hand.pool.2.2, hand.pool.2.1,
+    refine ⟨by rw [el], by rw [es, same], hand.pool.1, hand.pool.2.2.1, hand.pool.2.2.2.1,
+      hand.pool.2.2.2.2, hand.pool.2.1,
       ⟨by rw [el]; exact long.1, by rw [es]; exact moved.less⟩,
       ⟨by rw [el]; exact long.2, by rw [es]; exact moved.small⟩⟩
   · have at_ : TakeoverPiece.sideAt i.m i.x = i.m.long := by
@@ -67,7 +70,8 @@ theorem kept_of {i : Input} {o : Output} {b : Between} (limits : Proofs.TradeRed
     rw [ite_eq_left (show ({ i.x with lock := i.x.lock - b.fee } : Position).long ≠ 0 from c)] at sides
     obtain ⟨el, es, -⟩ := sides
     rw [at_] at same
-    refine ⟨by rw [el, same], by rw [es], hand.pool.1, hand.pool.2.2, hand.pool.2.1,
+    refine ⟨by rw [el, same], by rw [es], hand.pool.1, hand.pool.2.2.1, hand.pool.2.2.2.1,
+      hand.pool.2.2.2.2, hand.pool.2.1,
       ⟨by rw [el]; exact moved.less, by rw [es]; exact short.1⟩,
       ⟨by rw [el]; exact moved.small, by rw [es]; exact short.2⟩⟩
 
@@ -85,7 +89,7 @@ theorem marketWith_kept {r : Rec.Market} {b : Book} (kept : MarketKept (bookOf r
         rawBasisShort := b.short.units
         activeLegs := b.openLegs } := by
   unfold marketWith
-  rw [kept.long, kept.short, kept.pool, kept.premium, kept.fees]
+  rw [kept.long, kept.short, kept.pool, kept.premium, kept.since, kept.owed, kept.fees]
   rfl
 
 end Percolator.Core.Proofs.TakeoverDone

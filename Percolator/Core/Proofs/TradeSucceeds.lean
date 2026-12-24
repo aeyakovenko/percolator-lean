@@ -42,8 +42,8 @@ theorem named_of {c : Chain} {pid dex p : Pubkey} {rest : List TrailEntry} {must
   rw [key, same]
 
 variable {n : Nat} {len : UInt64} {la : Nat} {L A o : Type} {h : Trade n len la L A Unit o} {dx a b : Fin n}
-  {both : Bool} {Good : L → A → Impl.TradeRecords.Market → Position → Position → Filled → Prop}
-  {offer : L → A → Impl.TradeRecords.Market → Position → Position → Offer} {fill : L → A → Pubkey → Fill}
+  {both : Bool} {Good : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position → Filled → Prop}
+  {offer : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position → Offer} {fill : L → A → Pubkey → Fill}
 
 /-- What the first pass has shown of both portfolios. -/
 theorem sides_of {c : Chain} {pid dex p q : Pubkey} (sane : Sane c pid dex)
@@ -69,7 +69,8 @@ theorem sides_of {c : Chain} {pid dex p q : Pubkey} (sane : Sane c pid dex)
 /-- **Everything after the call succeeds.** `x` is what the program read before the call, `y` what it reads after it. -/
 theorem after_passes {c : Chain} {pid dex p q vault : Pubkey} {maker : Bool} (sane : Sane c pid dex)
     (backed : VaultCovers c pid dex vault) (t : Trades h dx a b both Good offer) (means : Means Good offer p q fill)
-    (step : ∀ s g l r w x y v, Good l r w x y v → Fits s [v] → ∃ z, (h.perAnswer.step s g l r w x y).eval = .ok z)
+    (step : ∀ s g l r w x y v, Good s.slot l r w x y v → Fits s [v] → ∃ z, (h.perAnswer.step s g l r w x y).eval =
+        .ok z)
     {x y : Query.Inputs (Fin n)} (chain : FromChain c x) (pidIs : x.pid = pid)
     (keys : x.key dx = dex ∧ x.key a = p ∧ x.key b = q)
     {asked : OfferCall.Asked Impl.TradeRecords.Read St} (before : h.before x c.slot = .ok asked)
@@ -78,10 +79,10 @@ theorem after_passes {c : Chain} {pid dex p q vault : Pubkey} {maker : Bool} (sa
     (eight : EightPlaces c p ((fillsOf h fill x y).map (·.market)) ∧
       EightPlaces c q ((fillsOf h fill x y).map (·.market)))
     (well : ∀ z ∈ (tradedOf h x).zipIdx, ∀ v,
-      (offerFor h offer x y (x.acct a).data (x.acct b).data z).run.eval = .ok (resultOf v) →
-      ((resultOf v).credit (offerFor h offer x y (x.acct a).data (x.acct b).data z) v.a).eval = .ok v.creditA →
-      ((resultOf v).credit (offerFor h offer x y (x.acct a).data (x.acct b).data z) v.b).eval = .ok v.creditB →
-      Good (h.legOf x z.1.2) (answerAt h y z.2) (Impl.TradeRecords.market.eval z.1.1.acct.data)
+      (offerFor h (offer c.slot) x y (x.acct a).data (x.acct b).data z).run.eval = .ok (resultOf v) →
+      ((resultOf v).credit (offerFor h (offer c.slot) x y (x.acct a).data (x.acct b).data z) v.a).eval = .ok v.creditA →
+      ((resultOf v).credit (offerFor h (offer c.slot) x y (x.acct a).data (x.acct b).data z) v.b).eval = .ok v.creditB →
+      Good c.slot (h.legOf x z.1.2) (answerAt h y z.2) (Impl.TradeRecords.market.eval z.1.1.acct.data)
         (held (x.acct a).data (idAt z.1.1)) (held (x.acct b).data (idAt z.1.1)) v) :
     ∃ out, h.after x y asked () = .ok out := by
   have ata : x.acct a = c.acctOrEmpty p := by rw [chain.acct, keys.2.1]
@@ -98,12 +99,13 @@ theorem after_passes {c : Chain} {pid dex p q vault : Pubkey} {maker : Bool} (sa
   have member : ∀ z ∈ tradedOf h x, z.1 ∈ x.rest := fun z hz =>
     List.fst_mem_of_mem_zipIdx (List.mem_filter.mp hz).1
   let d : Deal := ⟨c, c, pid, dex, p, q, fills⟩
-  have offers : (tradedOf h x).zipIdx.map (offerFor h offer x y (x.acct a).data (x.acct b).data) =
+  have offers : (tradedOf h x).zipIdx.map (offerFor h (offer c.slot) x y (x.acct a).data (x.acct b).data) =
       fills.map (offerOf d) := by
     rw [← hf, fillsOf, List.map_map, ata, atb]
     exact List.map_congr_left fun z hz =>
       offer_is (d := d) means sa sb (member _ (List.fst_mem_of_mem_zipIdx hz)) _ _
   have walked := checked.walked
+  have atSlot : asked.state.slot = c.slot := by rw [walked.state]
   rw [ata, atb] at walked
   have counts := (congrArg UInt64.toNat (walked.counts false false rfl)).trans (flags_nat ..)
   rw [Bool.false_or, Bool.false_or] at counts
@@ -131,8 +133,8 @@ theorem after_passes {c : Chain} {pid dex p q vault : Pubkey} {maker : Bool} (sa
   have money := TradeCalls.room sane backed passes.records.1 passes.records.1 passes.records.2 passes.two
     (fun f hf => (passes.markets f hf).1) passes.apart
   refine after_works (p := purseOf c p) (q := purseOf c q) t.trade t.atEnd t.runs step (ata ▸ goodA) (atb ▸ goodB)
-    checked.nodup checked.few ?_ ?_ ⟨?_, ?_⟩ ?_ ?_ ?_ counts well ?_ ⟨r, ?_⟩
-  · rw [ata, atb]
+    checked.nodup checked.few ?_ ?_ ⟨?_, ?_⟩ ?_ ?_ ?_ counts (atSlot.symm ▸ well) ?_ ⟨r, ?_⟩
+  · rw [ata, atb, atSlot]
     exact fun e he => fine_ok (d := d) sane means passes.records passes.two sa sb he
   · rw [ata, atb]
     exact fun e he => ⟨named_of sa he, named_of sb he⟩
@@ -146,12 +148,12 @@ theorem after_passes {c : Chain} {pid dex p q vault : Pubkey} {maker : Bool} (sa
     exact purse_ok sane passes.records.2
   · rw [walked.state]
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-  · rw [offers, List.map_map]
+  · rw [atSlot, offers, List.map_map]
     change (fills.map fun f => (f.m c).realizedPool.toNat + (f.m c).insurance.toNat +
       (f.m c).rewardAccrued.toNat).sum + (portfolioAt c p).capital.toNat + (portfolioAt c p).totalLockedMm.toNat +
       (portfolioAt c q).capital.toNat + (portfolioAt c q).totalLockedMm.toNat < _
     omega
-  · rw [offers, sa.young names, sb.young names, Bool.not_not, Bool.not_not, ← eqA, ← eqB]
+  · rw [atSlot, offers, sa.young names, sb.young names, Bool.not_not, Bool.not_not, ← eqA, ← eqB]
     exact run
 
 end Percolator.Core.Proofs.TradeSucceeds

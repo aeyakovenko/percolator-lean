@@ -1,3 +1,5 @@
+import Percolator.Core.Proofs.SaneLimits
+import Percolator.Core.Proofs.FundingArith
 import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Proofs.TradeSentences
 import Percolator.Core.Proofs.MarginBound
@@ -222,9 +224,10 @@ theorem held_le_contracts {U C u : Nat} (cut : C ≤ U) (le : u ≤ U) : Proofs.
 /-- A fill keeps the limits of its market. -/
 theorem limits_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex)
     {f : Fill} (mem : f ∈ d.fills) {m' : Book} {a' b' : Position} {ta tb : Tally}
-    (run : (fill (termsOf (f.m d.before)) ⟨UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ (bookOf (f.m d.before))
-      (read d.before f.buyer f.market) (read d.before f.seller f.market)).eval = .ok (m', (a', ta), (b', tb))) :
-    Limits (marketWith (f.m d.before) m') ∧
+    (run : (fill (termsOf (f.m d.before)) ⟨UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ d.before.slot
+      (bookOf (f.m d.before)) (read d.before f.buyer f.market) (read d.before f.seller f.market)).eval =
+          .ok (m', (a', ta), (b', tb))) :
+    (Limits (marketWith (f.m d.before) m') ∧ m'.premiumSlot.toNat ≤ d.before.slot.toNat) ∧
     (marketWith (f.m d.before) m').insurance.toNat + (marketWith (f.m d.before) m').insFronted.toNat =
       (f.m d.before).insurance.toNat + (f.m d.before).insFronted.toNat ∧
     (marketWith (f.m d.before) m').insFronted.toNat ≤ max (f.m d.before).insFronted.toNat
@@ -233,10 +236,12 @@ theorem limits_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
   have so := sound done sane mem
   have header := done.header f mem
   have isM := (done.markets f mem).1
-  have limits := sane.2.2.1 f.market isM
+  have limits := sane.limits f.market isM
   have market : marketAt d.before f.market = f.m d.before := rfl
-  rw [market] at limits
-  obtain ⟨balanced, oiL, oiS, cutL, cutS, -, -, notional, mmim, imb, fee, front, minm, move_, price_, prem1, prem2,
+  have past := sane.premiumPast f.market isM
+  rw [market] at limits past
+  obtain ⟨balanced, oiL, oiS, cutL, cutS, -, -, notional, mmim, imb, fee, front, minm, move_, price_, premiumTop,
+      owedTop,
     -, -, share, auth, numbered, lend1, lend2, ratio⟩ := limits
   have filled := Proofs.TradeFill.fill_ok run
   obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, book, mvL, mvS,
@@ -302,15 +307,30 @@ theorem limits_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     change (marketAt d.before f.market).markPrice = 0 at z
     rw [z] at h0
     exact absurd h0 (by decide)
-  have premium : PREM_ZERO.toNat ≤ m'.premium.toNat + PREM_FULL.toNat ∧
-      m'.premium.toNat ≤ PREM_ZERO.toNat + PREM_FULL.toNat := by
-    rw [prem]
-    by_cases none : (Impl.TradeMoney.split (UInt64.ofNat f.qty) heldShort heldLong).over.toNat +
-        (Impl.TradeMoney.split (UInt64.ofNat f.qty) heldShort heldLong).opens.toNat = 0
-    · rw [paid.onlyClose none]
-      exact ⟨prem1, prem2⟩
+  have within : FundingArith.Bounded (marketWith (f.m d.before) m') ∧
+      m'.premiumSlot.toNat ≤ d.before.slot.toNat := by
+    by_cases still : ¬ Proofs.TradeFill.Moves (termsOf (f.m d.before))
+        (Impl.TradeMoney.split (UInt64.ofNat f.qty) heldShort heldLong)
+    · have a1 := prem.premium
+      have a2 := prem.since
+      have a3 := prem.owed
+      rw [ite_eq_right still] at a1 a2 a3
+      have kept : marketWith (f.m d.before) m' = { marketWith (f.m d.before) m' with
+          premiumEwma := (f.m d.before).premiumEwma, premiumSlot := (f.m d.before).premiumSlot
+          fundingOwed := (f.m d.before).fundingOwed } := by
+        change _ = { marketWith (f.m d.before) m' with
+          premiumEwma := (bookOf (f.m d.before)).premium, premiumSlot := (bookOf (f.m d.before)).premiumSlot
+          fundingOwed := (bookOf (f.m d.before)).fundingOwed }
+        rw [← a1, ← a2, ← a3]
+        rfl
+      refine ⟨?_, by rw [a2]; exact past⟩
+      rw [kept]
+      exact ⟨premiumTop, owedTop⟩
+    have moves := Decidable.not_not.mp still
     have maxPrice : MAX_PRICE.toNat = 10 ^ 12 := by decide
-    have mv : (termsOf (f.m d.before)).maxMoveBps.toNat ≤ 1500 := UInt64.le_iff_toNat_le.mp move_
+    have mv : (f.m d.before).maxMoveBps.toNat ≤ 1500 := UInt64.le_iff_toNat_le.mp move_
+    have largest := FundingArith.top_le (f.m d.before) mv
+    have topIs : (termsOf (f.m d.before)).premTop.toNat = Funding.top (f.m d.before) := FundingArith.top_toNat ..
     have mk : (termsOf (f.m d.before)).mark.toNat ≤ 10 ^ 12 := by
       have := UInt64.le_iff_toNat_le.mp price_
       rw [maxPrice] at this
@@ -323,18 +343,47 @@ theorem limits_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
         rw [maxPrice] at this
         rw [UInt64.toNat_ofNat']
         exact Nat.le_trans (Nat.mod_le _ _) this
-    have moved := paid.moves (by omega) pr mk (by omega) ⟨prem1, prem2⟩ none
-    have between := moved.between
-    have near : Proofs.TradeStep.distance (termsOf (f.m d.before))
-        (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf (f.m d.before)).mark) ≤ 150000000000 :=
-      Nat.mul_le_mul_right 1000000 (Nat.le_trans (Nat.min_le_right _ _)
-        (show (termsOf (f.m d.before)).maxMoveBps.toNat * 100 ≤ 150000 by omega))
+    have some : (Impl.TradeMoney.split (UInt64.ofNat f.qty) heldShort heldLong).over.toNat +
+        (Impl.TradeMoney.split (UInt64.ofNat f.qty) heldShort heldLong).opens.toNat ≠ 0 := fun none =>
+      moves.1 (UInt64.toNat_inj.mp (by rw [Settle.add_toNat (by omega), none]; rfl))
+    have faded := FundingArith.stored_int (f.m d.before) d.before.slot
+    have small := Nat.le_trans (FundingArith.premiumAt_abs (f.m d.before) d.before.slot.toNat) premiumTop
+    change ((Proofs.TradeFill.faded (termsOf (f.m d.before)) d.before.slot (bookOf (f.m d.before))).toNat : Int) -
+      PREM_ZERO.toNat = _ at faded
     have zero : PREM_ZERO.toNat = 4611686018427387904 := by decide
     have full : PREM_FULL.toNat = 1000000000000 := rfl
-    have old : (bookOf (f.m d.before)).premium = (f.m d.before).premiumEwma := rfl
+    have moved := paid.moves (by omega) pr mk (by omega) (by omega) some
+    have between := moved.between
+    have near : Proofs.TradeStep.distance (termsOf (f.m d.before))
+        (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf (f.m d.before)).mark) ≤
+        Funding.top (f.m d.before) := by
+      have cut : (termsOf (f.m d.before)).premTop.toNat / 1000000 * 1000000 ≤
+          (termsOf (f.m d.before)).premTop.toNat := Nat.div_mul_le_self _ _
+      unfold Proofs.TradeStep.distance
+      exact Nat.le_trans (Nat.mul_le_mul_right 1000000 (Nat.min_le_right _ _)) (by omega)
     unfold Proofs.TradeStep.target at between
-    rw [old] at between
-    split at between <;> omega
+    have a1 := prem.premium
+    have a2 := prem.since
+    have a3 := prem.owed
+    rw [ite_eq_left moves] at a1 a2 a3
+    refine ⟨⟨?_, ?_⟩, by rw [a2]; exact Nat.le_refl _⟩
+    · change ((m'.premium.toNat : Int) - PREM_ZERO.toNat).natAbs ≤ Funding.top (f.m d.before)
+      rw [a1]
+      split at between <;> omega
+    · change ((m'.fundingOwed.toNat : Int) - PREM_ZERO.toNat).natAbs ≤ Funding.top (f.m d.before) *
+        (SLOTS_PER_8H.toNat * 10 + min (SLOTS_PER_8H.toNat * 10)
+          (m'.premiumSlot.toNat - (f.m d.before).lastOracleSlot.toNat))
+      rw [a3, a2]
+      unfold Proofs.TradeFill.owedNow
+      split
+      · rw [Int.sub_self]
+        exact Nat.zero_le _
+      have last := FundingArith.owedAt_int (f.m d.before) d.before.slot mv ⟨premiumTop, owedTop⟩
+      change (((Impl.Funding.owedAt (termsOf (f.m d.before)).premSpeed (bookOf (f.m d.before)).premium
+        (bookOf (f.m d.before)).premiumSlot (bookOf (f.m d.before)).fundingOwed (termsOf (f.m d.before)).lastSlot
+        d.before.slot).toNat : Int) - PREM_ZERO.toNat) = _ at last
+      rw [last]
+      exact FundingArith.owedAt_bound (f.m d.before) _ ⟨premiumTop, owedTop⟩ past
   have shareAfter : (f.m d.before).status = STATUS_ACTIVE →
       ShareKept m'.long.contracts.toNat m'.long.units.toNat ∧
         ShareKept m'.short.contracts.toNat m'.short.units.toNat := fun active =>
@@ -363,10 +412,11 @@ theorem limits_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     have l1 : (f.m d.before).insFronted.toNat = 0 := by rw [l0]; rfl
     rw [l1, b0, Nat.mul_zero, Nat.zero_div] at most
     exact UInt64.toNat_inj.mp (show m'.pool.lent.toNat = 0 by omega)
-  refine ⟨⟨fun active => ?_, UInt64.le_iff_toNat_le.mpr (show m'.long.contracts.toNat ≤ MAX_OI.toNat by omega),
+  refine ⟨⟨⟨fun active => ?_, UInt64.le_iff_toNat_le.mpr (show m'.long.contracts.toNat ≤ MAX_OI.toNat by omega),
     UInt64.le_iff_toNat_le.mpr (show m'.short.contracts.toNat ≤ MAX_OI.toNat by omega), movedL.less, movedS.less,
-    movedL.small, movedS.small, after.2.2, mmim, imb, fee, front, minm, move_, price_, premium.1, premium.2,
-    fun z0 => absurd z0 notZero, fun resolved => ?_, shareAfter, auth, numbered, lendingAfter⟩, total, most⟩
+    movedL.small, movedS.small, after.2.2, mmim, imb, fee, front, minm, move_, price_, within.1.1, within.1.2,
+    fun z0 => absurd z0 notZero, fun resolved => ?_, shareAfter, auth, numbered, lendingAfter⟩, within.2⟩,
+    total, most⟩
   · have e := balanced active
     refine UInt64.toNat_inj.mp (show m'.long.contracts.toNat = m'.short.contracts.toNat from ?_)
     have := congrArg UInt64.toNat e
@@ -815,8 +865,10 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
     rw [acct]
     exact ⟨keep _ _ fun ps n a => (before ps n a).1, keep _ _ fun ps n a => (before ps n a).2.1,
       keep _ _ fun ps n a => (before ps n a).2.2.1, keep _ _ fun ps n a => (before ps n a).2.2.2⟩
-  have limited : ∀ k, MarketOf d.after d.pid d.dex k → Limits (marketAt d.after k) := by
+  have limited : ∀ k, MarketOf d.after d.pid d.dex k →
+      Limits (marketAt d.after k) ∧ (marketAt d.after k).premiumSlot.toNat ≤ d.after.slot.toNat := by
     intro k isM
+    rw [done.slot]
     have isM0 := (kinds_after done k).1.mp isM
     by_cases traded : k ∈ d.fills.map (·.market)
     · obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
@@ -833,7 +885,7 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
         rw [h]
       · exact absurd isM0.1 h
     rw [acct]
-    exact sane.2.2.1 k isM0
+    exact ⟨sane.limits k isM0, sane.premiumPast k isM0⟩
   refine ⟨summed, fun p isP => ?_, limited, fun k is => ?_⟩
   · have isP0 := (kinds_after done p).2.1.mp isP
     have shape := sane.2.1 p isP0
@@ -929,7 +981,7 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
             have own_ : f.market = l.market := holds.place.2.1.symm
             rw [own_] at held inAfter
             have inside := MarginBound.inside hl side3 flatIff held.1 held.2.1
-            have bound := MarginBound.margins_le l _ (limited _ inAfter) inside
+            have bound := MarginBound.margins_le l _ (limited _ inAfter).1 inside
             have now_ := settled_after done sane p (by simpa using two) l hl flat
             rw [now_.2.1, now_.2.2]
             exact bound
@@ -982,6 +1034,7 @@ theorem nothingElseChanges {d : Deal} {matcher : List Pubkey} (done : Done d mat
       m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
                     rawBasisShort := m'.rawBasisShort,
                     activeLegs := m'.activeLegs, rewardAccrued := m'.rewardAccrued, premiumEwma := m'.premiumEwma,
+                    premiumSlot := m'.premiumSlot, fundingOwed := m'.fundingOwed,
                     realizedPool := m'.realizedPool, totalPosPnl := m'.totalPosPnl, insurance := m'.insurance,
                     insFronted := m'.insFronted } ∧
       m'.insurance.toNat + m'.insFronted.toNat = m.insurance.toNat + m.insFronted.toNat ∧

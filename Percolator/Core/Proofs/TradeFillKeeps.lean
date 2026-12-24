@@ -69,8 +69,9 @@ theorem payGains_ok {t : Impl.Settle.Terms} {p p' : Pool} {x x' : Trader}
   omega
 
 /-- **Every accepted fill keeps the money** of the buyer `a` and of the seller `b`. -/
-theorem fill_keeps {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
-    (h : Filled t o m m' a b a' b' ta tb) :
+theorem fill_keeps {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
+    {ta tb : Tally}
+    (h : Filled t o slot m m' a b a' b' ta tb) :
     Kept (lossOf (pick a.long m.long.k m.short.k) m.pool (asTrader a)) a a' ta ∧
     Kept (lossOf (pick b.long m.long.k m.short.k) m.pool (asTrader b)) b b' tb ∧
     -- no money appears from nowhere

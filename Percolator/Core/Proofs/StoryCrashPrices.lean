@@ -37,7 +37,7 @@ theorem small_climbed (now : UInt64) (slot price : Nat) : Small (climbed now slo
     simpa using all traded now _ a member
   rcases others_ with old | rfl
   · exact rest a old
-  · have long (l : List (Nat × Nat)) : (words 440 l).size = 440 := by
+  · have long (l : List (Nat × Nat)) : (words Rec.Market.size.toNat l).size = Rec.Market.size.toNat := by
       simp [words, ByteArray.size]
     exact Nat.le_trans (Nat.le_of_eq (long _)) (by decide)
 
@@ -45,8 +45,10 @@ open Percolator.Core.Audit.Cranks in
 /-- One price, from its numbers. -/
 theorem climb (now : UInt64) (slot price next : Nat) (new long short : UInt64)
     (will : IsBody (pricedAt now.toNat next) Rec.Market.size Rec.Market.marker)
+    (lim : Positions.Limits (priceCall (small_climbed now slot price) .one new).mkt.before)
     (allowed : (priceCall (small_climbed now slot price) .one new).Allowed)
-    (premium : (priceCall (small_climbed now slot price) .one new).premium = 4611686018427387904)
+    (owed : UInt64.ofNat (PREM_ZERO.toNat + (priceCall (small_climbed now slot price) .one new).left).toNat =
+      4611686018427387904)
     (up : UInt64.ofNat (priceCall (small_climbed now slot price) .one new).kLong.toNat = long)
     (down : UInt64.ofNat (priceCall (small_climbed now slot price) .one new).kShort.toNat = short)
     (is : (priceCall (small_climbed now slot price) .one new).new = new)
@@ -56,12 +58,13 @@ theorem climb (now : UInt64) (slot price next : Nat) (new long short : UInt64)
       Rec.Market.readBytes (pricedAt now.toNat next).data) :
     Leads (climbed now slot price) (priceMetas .one) [priceKey] (priceData new) (climbed now now.toNat next) :=
   price_step (small_climbed now slot price) .one (pricedAt now.toNat next) will
-    ⟨rfl, rfl, show (10000000 : UInt64) ≠ 0 by decide⟩ new allowed
-    (price_numbers _ _ _ premium up down is leftUp leftDown record)
+    ⟨rfl, rfl, show (10000000 : UInt64) ≠ 0 by decide⟩ new lim allowed
+    (price_numbers _ _ _ owed up down is leftUp leftDown record)
 
 macro "climbs" : tactic => `(tactic| (
-  refine climb _ _ _ _ _ _ _ ⟨by decide +kernel, by decide +kernel⟩ ?_ (by decide +kernel) rfl rfl
+  refine climb _ _ _ _ _ _ _ ⟨by decide +kernel, by decide +kernel⟩ ?_ ?_ (by decide +kernel) rfl rfl
     (by decide +kernel) (by decide +kernel) (by decide +kernel) ?_
+  · limits
   · refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     all_goals decided
   · unfold repriced

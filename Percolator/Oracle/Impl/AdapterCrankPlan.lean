@@ -74,53 +74,28 @@ within `horizon` of the last publication that moved it. -/
 structure CrankMarket where
   mark     : UInt64
   maxMove  : UInt64
-  fundCfg  : UInt64
   lastSlot : UInt64
   /-- No open and no dead position. -/
   empty    : Bool
 
-/-- The arguments of `UpdateOracle`. -/
-structure Update where
-  mark     : UInt64
-  fundSign : UInt8
-  fund     : UInt64
-
-/-- From the mark towards `target`: straight there in an empty market. Otherwise at most `maxMove`
-of the mark (half of it in the next slot), and funding inside what the step leaves of that. Refused: a price away from
-the mark when that share of the mark rounds to 0. -/
-@[inline] def step (m : CrankMarket) (target fundBps slot : UInt64) : Query.Scalar Update :=
-  Query.Scalar.ite m.empty (Query.Scalar.pure ⟨target, 0, 0⟩) do
+/-- From the mark towards `target`: straight there in an empty market. Otherwise at most `maxMove` of the mark (half
+of it in the next slot). Refused: a price away from the mark when that share of the mark rounds to 0. -/
+@[inline] def step (m : CrankMarket) (target slot : UInt64) : Query.Scalar UInt64 :=
+  Query.Scalar.ite m.empty (Query.Scalar.pure target) do
     let eff := if slot == m.lastSlot + 1 && m.maxMove > 1 then m.maxMove >>> 1 else m.maxMove
     let allowed ← Query.Scalar.mulDiv m.mark eff BPS_DEN
     let gap := if target >= m.mark then target - m.mark else m.mark - target
     -- a crank that cannot move would only keep the old price looking new
     Query.Scalar.require (gap == 0 || allowed != 0) PErr.oracleClamp
     let s := if gap < allowed then gap else allowed
-    let mark := if target >= m.mark then m.mark + s else m.mark - s
-    let left := allowed - s
-    Query.Scalar.ite (m.fundCfg != 0 && fundBps > 0 && target != m.mark && left > 0)
-      (do
-        let most := ((m.fundCfg >>> 32) &&& 0xFFFF) * 100
-        let dt := if slot > m.lastSlot then slot - m.lastSlot else 0
-        let capped := if dt < SLOTS_PER_8H * 10 then dt else SLOTS_PER_8H * 10
-        let delta ← Query.Scalar.ite (capped == 0) (Query.Scalar.pure 0)
-          (Query.Scalar.mulDiv m.mark (most * capped * K_SCALE) (POS_SCALE * SLOTS_PER_8H))
-        -- funding goes to Core in index units, `K_SCALE` of them to a price unit
-        let room ← checkedMul left K_SCALE Err.arithmeticOverflow
-        let cap := if delta < room then delta else room
-        -- `fundBps` of the mark: basis points of a price unit are index units
-        let raw ← checkedMul m.mark fundBps Err.arithmeticOverflow
-        let f := if raw < cap then raw else cap
-        return ⟨mark, if f == 0 then 0 else if m.mark > target then 0 else 1, f⟩)
-      (Query.Scalar.pure ⟨mark, 0, 0⟩)
+    return (if target >= m.mark then m.mark + s else m.mark - s)
 
 /-- One crank. -/
 @[inline] def adapterCrank (base : Side) (basePyth hasQuote : Bool) (quote : Side) (quotePyth : Bool)
-    (a : Average) (lim : CrankLimits) (m : CrankMarket) (fundBps : UInt64) (now : Now) :
-    Query.Scalar Update := do
+    (a : Average) (lim : CrankLimits) (m : CrankMarket) (now : Now) : Query.Scalar UInt64 := do
   let target ← targetPrice base basePyth hasQuote quote quotePyth a lim now
   -- without a price yet: only an empty market, and never a first price below $0.01
   Query.Scalar.require (m.mark != 0 || (m.empty && target >= BPS_DEN)) PErr.invalidParams
-  step m target fundBps now.slot
+  step m target now.slot
 
 end Percolator.Oracle

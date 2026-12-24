@@ -99,7 +99,8 @@ theorem header_ok (sane : Sane d.before d.pid d.dex)
   have sound := sound_of sane isB.1 isB.2.1 isB.2.2 isM
   -- the fill, with the buyer first
   obtain ⟨m', a', b', ta, tb, filled, needs⟩ : ∃ m' a' b' ta tb, TradeFill.Filled (termsOf (f.m d.before))
-      ⟨UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ (bookOf (f.m d.before)) m' (read d.before f.buyer f.market)
+      ⟨UInt64.ofNat f.qty, UInt64.ofNat f.price⟩ d.before.slot (bookOf (f.m d.before)) m'
+          (read d.before f.buyer f.market)
       (read d.before f.seller f.market) a' b' ta tb ∧ (ta.needsInitial = true ∨ tb.needsInitial = true →
         r.taker.needsInitial = true ∨ r.lp.needsInitial = true) := by
     have ok := run_ok run

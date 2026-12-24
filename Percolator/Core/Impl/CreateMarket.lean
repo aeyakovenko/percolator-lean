@@ -63,7 +63,7 @@ structure Seen where
     rewardRecipient := t.rewardRecipient, insuranceAuth := t.insuranceAuth, bufferAuth := t.bufferAuth
     fundingCfg := t.fundingCfg
     -- nothing has moved yet
-    kLong := K_ZERO, kShort := K_ZERO, premiumEwma := PREM_ZERO
+    kLong := K_ZERO, kShort := K_ZERO, premiumEwma := PREM_ZERO, premiumSlot := 0, fundingOwed := PREM_ZERO
     -- no money and no positions
     realizedPool := 0, insurance := 0, totalPosPnl := 0, oiLong := 0, oiShort := 0
     rawBasisLong := 0, rawBasisShort := 0, resolvedNum := 0, resolvedDen := 0, activeLegs := 0, remLong := 0

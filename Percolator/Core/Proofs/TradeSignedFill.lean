@@ -21,23 +21,23 @@ open Percolator.Core.Proofs.TradeBatch (Offer Result)
 open Percolator.Core.Proofs.TradeSums (resultOf Added tally_ok)
 
 /-- The fill as the calculation takes it: `x` is the buyer's position, `y` the seller's. -/
-def offerOf (price size : UInt64) (w : TradeRecords.Market) (x y : Position) : Offer :=
-  ⟨termsOf w, ⟨size, price⟩, bookOf w, true, x, y⟩
+def offerOf (price size slot : UInt64) (w : TradeRecords.Market) (x y : Position) : Offer :=
+  ⟨termsOf w, ⟨size, price⟩, slot, bookOf w, true, x, y⟩
 
-structure FilledWell (buyerOnly sellerOnly size price : UInt64) (w : TradeRecords.Market) (x y : Position)
+structure FilledWell (buyerOnly sellerOnly size price slot : UInt64) (w : TradeRecords.Market) (x y : Position)
     (v : Filled) : Prop where
   /-- The market has a price, and it is active (0) or winds down (1). -/
   market : w.mark ≠ 0 ∧ (w.word0 >>> 32) &&& 0xFF ≤ 1
   price_le : price ≤ MAX_PRICE
   buyer : ∃ held, (worth (bookOf w).short x.short).eval = .ok held ∧ (buyerOnly = 0 ∨ size ≤ held)
   seller : ∃ held, (worth (bookOf w).long y.long).eval = .ok held ∧ (sellerOnly = 0 ∨ size ≤ held)
-  run : (offerOf price size w x y).run.eval = .ok (resultOf v)
-  creditA : ((resultOf v).credit (offerOf price size w x y) v.a).eval = .ok v.creditA
-  creditB : ((resultOf v).credit (offerOf price size w x y) v.b).eval = .ok v.creditB
+  run : (offerOf price size slot w x y).run.eval = .ok (resultOf v)
+  creditA : ((resultOf v).credit (offerOf price size slot w x y) v.a).eval = .ok v.creditA
+  creditB : ((resultOf v).credit (offerOf price size slot w x y) v.b).eval = .ok v.creditB
 
-theorem fillCalc_ok {buyerOnly sellerOnly size price : UInt64} {w : TradeRecords.Market} {x y : Position}
-    {v : Filled} (h : (fillCalc buyerOnly sellerOnly size price w x y).eval = .ok v) :
-    FilledWell buyerOnly sellerOnly size price w x y v := by
+theorem fillCalc_ok {buyerOnly sellerOnly size price slot : UInt64} {w : TradeRecords.Market} {x y : Position}
+    {v : Filled} (h : (fillCalc buyerOnly sellerOnly size price slot w x y).eval = .ok v) :
+    FilledWell buyerOnly sellerOnly size price slot w x y v := by
   simp only [fillCalc, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Scalar.eval_ok_require, Bool.and_eq_true,
     Bool.or_eq_true, bne_iff_ne, beq_iff_eq, decide_eq_true_eq] at h
   obtain ⟨_, h1, _, h2, short, h3, long, h4, _, h5, _, h6, ⟨m, ⟨a, n⟩, b, k⟩, h7, cA, h8, cB, h9, rfl⟩ := h
@@ -48,7 +48,7 @@ theorem fillCalc_ok {buyerOnly sellerOnly size price : UInt64} {w : TradeRecords
 /-- **One traded market**: the fill is good, and its tallies are added to the sums. -/
 theorem step_ok {s : St} {o : Order} {w : TradeRecords.Market} {x y : Position} {r : Stepped}
     (h : (stepCalc s o w x y).eval = .ok r) :
-    FilledWell o.buyerOnly.toUInt64 o.sellerOnly.toUInt64 o.qty o.price w x y r.filled ∧
+    FilledWell o.buyerOnly.toUInt64 o.sellerOnly.toUInt64 o.qty o.price s.slot w x y r.filled ∧
       Added s r.next [r.filled] := by
   simp only [stepCalc, Scalar.eval_ok_bind] at h
   obtain ⟨v, h1, h2⟩ := h

@@ -249,8 +249,10 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions in
 theorem sane_of_same {c c' : Chain} {pid dex : Pubkey}
     (same : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k ∨
       Small (c.acctOrEmpty k).data.size ∧ Small (c'.acctOrEmpty k).data.size)
-    (sane : Sane c pid dex) (dexSol : DexOf c' pid dex → (c'.acctOrEmpty dex).lamports ≠ 0) : Sane c' pid dex := by
-  refine Proofs.Withdraw.sane_records_dex sane (fun k is => (same k).elim id fun ⟨old, new⟩ => ?_) dexSol
+    (sane : Sane c pid dex) (dexSol : DexOf c' pid dex → (c'.acctOrEmpty dex).lamports ≠ 0)
+    (later : c.slot.toNat ≤ c'.slot.toNat := by exact Nat.le_refl _) : Sane c' pid dex := by
+  refine Proofs.Withdraw.sane_records_dex (later := later) sane (fun k is => (same k).elim id fun ⟨old,
+      new⟩ => ?_) dexSol
   rcases is with h | h | h | h
   · exact absurd h.2.1 old.not_record.1
   · exact absurd h.2.1 old.not_record.2
@@ -395,7 +397,7 @@ theorem dex_committed (d : Call) (ok : d.ok) {dex : Pubkey}
 
 theorem keepsSane (d : Call) (ok : d.ok) (dex : Pubkey) (sane : Audit.Positions.Sane d.c d.pid dex) :
     Audit.Positions.Sane d.after d.pid dex := by
-  refine sane_of_same (untouched d ok) sane fun isDex => ?_
+  refine sane_of_same (later := Percolator.DexSol.later d ok) (untouched d ok) sane fun isDex => ?_
   have same : d.after.acctOrEmpty dex = d.committed.acctOrEmpty dex := by
     have size := isDex.2.1
     rw [d.after_eq ok] at size ⊢
@@ -1069,7 +1071,8 @@ theorem saneOpStep_initDex : SaneOpStep IxOp.initDex :=
     of_handler Percolator.Core.itself
       (Q := fun _ b => ∀ dex, Percolator.Core.Audit.Positions.Sane b dep.progId dex) reached byte step fun run ran pid same dex => by
         let d : Call := { run with enough := Nat.le_of_eq (exact_count run ran).symm }
-        refine sane_of_same (fun k => (changed d ran k).imp id fun h => ⟨h.1, h.2.1⟩) ?_
+        refine sane_of_same (later := Percolator.DexSol.committed_later d ran)
+            (fun k => (changed d ran k).imp id fun h => ⟨h.1, h.2.1⟩) ?_
           (by
             rw [← pid]
             refine dex_committed d ran fun was => ?_

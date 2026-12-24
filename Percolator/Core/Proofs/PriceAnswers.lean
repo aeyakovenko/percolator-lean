@@ -16,16 +16,15 @@ namespace Percolator.Core.Proofs.PriceAnswers
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.CheckedDispatch
-open Percolator Percolator.Core.Audit.Cranks Percolator.Core.Audit.PriceAnswers
+open Percolator Percolator.Core.Audit Percolator.Core.Audit.Cranks Percolator.Core.Audit.PriceAnswers
 open Percolator.Core.Proofs (RealCall)
 
-set_option maxRecDepth 20000 in
 /-- A price that Core takes is one that its instruction runs on. -/
 theorem core_runs {c c₁ : Chain} {caller core market oracle : Pubkey} {text_ : List UInt8}
     {written : List (Pubkey × Contract.Words)} (takes : CoreWouldTake c caller core market oracle text_)
     (wrote : Wrote c c₁ caller written) (apart : market ∉ written.map Prod.fst ∧ oracle ∉ written.map Prod.fst) :
     Runs caller core Percolator.Core.program text_ (asked market oracle) c₁ := by
-  obtain ⟨-, d, chain, program, signs, data, listed, may⟩ := takes
+  obtain ⟨-, d, chain, program, signs, data, listed, lim, may⟩ := takes
   subst chain
   have same : ∀ m ∈ d.metas, c₁.acctOrEmpty m.key = d.c.acctOrEmpty m.key := fun m member => by
     refine wrote.others _ ?_
@@ -81,8 +80,6 @@ theorem core_runs {c c₁ : Chain} {caller core market oracle : Pubkey} {text_ :
           rw [old]
         have slot : e.c.slot = d.c.slot := wrote.slot
         have new : e.new = d.new := rfl
-        have side : e.side = d.side := rfl
-        have funding : e.funding = d.funding := rfl
         have writable : e.mkt.writable = d.mkt.writable := rfl
         have signed : e.oracle.signed = d.oracle.signed := rfl
         have key : e.oracle.key = d.oracle.key := rfl
@@ -90,12 +87,19 @@ theorem core_runs {c c₁ : Chain} {caller core market oracle : Pubkey} {text_ :
         have metas : e.metas = d.metas := rfl
         have ixSame : e.ix = d.ix := rfl
         have pidSame : e.pid = d.pid := rfl
-        unfold Price.Allowed Price.empty Price.diff Price.budget Price.fundingCap Price.kLong Price.kShort Price.long Price.short
-          Price.exact Price.step Price.gain Price.dt at may ⊢
-        simp only [before, old, slot, new, side, funding, writable, signed, key, distinct, metas, ixSame, pidSame]
-          at may ⊢
+        unfold Price.Allowed Price.kLong Price.kShort Price.long Price.short Price.exact Price.step Price.gain
+          Price.funding Price.owed Price.empty Price.diff Price.budget Price.dt at may ⊢
+        simp only [before, old, slot, new, writable, signed, key, distinct, metas, ixSame, pidSame] at may ⊢
         exact may
-      obtain ⟨post, done⟩ := (Percolator.Core.Audit.Cranks.price_works e).mpr allowed
+      have held : Positions.Limits e.mkt.before := by
+        have old : e.mkt.old = d.mkt.old := by
+          refine same _ ?_
+          change d.metas[0]'_ ∈ d.metas
+          exact List.getElem_mem _
+        change Positions.Limits (Percolator.Rec.Market.readBytes e.mkt.old.data)
+        rw [old]
+        exact lim
+      obtain ⟨post, done⟩ := (Percolator.Core.Audit.Cranks.price_works e held).mpr allowed
       refine ⟨post, ?_⟩
       rw [← listed]
       exact (exactly_ok e.fits (show e.start.mem = _ from rfl)
@@ -143,10 +147,11 @@ theorem of_lives {old new : Chain} {k : Pubkey} (lives : ((removeEmptied old new
 sizes: what a `cpi` that answers this call is made of (`RealCall.accepts`). -/
 theorem payment (p : Price) {market oracle : Pubkey} {data : List UInt8} (sg : p.sg = [oracle])
     (ix : p.ix = ⟨data.toArray⟩) (metas : p.metas = metasOf (asked market oracle)) (allowed : p.Allowed)
+    (lim : Positions.Limits p.mkt.before)
     (small : ∀ a ∈ asked market oracle, (p.c.acctOrEmpty a.1).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat) :
     ∃ r : RealCall, r.program = p.pid ∧ r.data = data ∧ r.accounts = asked market oracle ∧ r.start = p.c ∧
       r.entry = Percolator.Core.program ∧ r.left = p.committed := by
-  have okay : p.ok := (price_works _).mpr allowed
+  have okay : p.ok := (price_works _ lim).mpr allowed
   have key : p.mkt.key = market := by
     change (p.metas[0]'_).key = market
     simp only [metas]
@@ -182,7 +187,7 @@ theorem payment (p : Price) {market oracle : Pubkey} {data : List UInt8} (sg : p
       (p.committed.acctOrEmpty a.1).owner = (p.c.acctOrEmpty a.1).owner ∧
       (p.committed.acctOrEmpty a.1).lamports = (p.c.acctOrEmpty a.1).lamports ∧
       (p.committed.acctOrEmpty a.1).data.size = (p.c.acctOrEmpty a.1).data.size := by
-    obtain ⟨-, only, -, others⟩ := price_effect _ okay
+    obtain ⟨_, -, -, only, -, others⟩ := price_written _ okay
     intro a member
     simp only [asked, List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl

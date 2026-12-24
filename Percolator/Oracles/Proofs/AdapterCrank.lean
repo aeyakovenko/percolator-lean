@@ -65,86 +65,6 @@ theorem base_of {x : Facts} {b : UInt64}
     obtain ⟨⟨⟨looked, nz⟩, past⟩, near⟩ := hr
     exact ⟨looked, (Scalar.eval_ok_pure.mp h).symm, nz, past, near⟩
 
-/-- A product that fits its word. -/
-theorem mul_fits {a b e : UInt64} (small : a.toNat * b.toNat < 2 ^ 64) : (checkedMul a b e).eval = .ok (a * b) := by
-  show (if _ then _ else _ : Except UInt64 UInt64) = _
-  rw [ite_eq_left small]
-
-theorem mul_nat {a b e r : UInt64} (h : (checkedMul a b e).eval = .ok r) : r.toNat = a.toNat * b.toNat := by
-  change (if _ then _ else _ : Except UInt64 UInt64) = _ at h
-  split at h
-  · rename_i small
-    rw [← Except.ok.inj h, UInt64.toNat_mul]
-    exact Nat.mod_eq_of_lt small
-  · exact nomatch h
-
-/-- What the market's rate allows since the last update. -/
-theorem marketCap {x : Facts} {delta : UInt64}
-    (hd : (Scalar.ite
-        ((if (if x.now.slot > x.market.lastSlot then x.now.slot - x.market.lastSlot else 0) < SLOTS_PER_8H * 10
-          then (if x.now.slot > x.market.lastSlot then x.now.slot - x.market.lastSlot else 0)
-          else SLOTS_PER_8H * 10) == 0)
-        (Scalar.pure 0)
-        (Scalar.mulDiv x.market.mark ((((x.market.fundCfg >>> 32) &&& 0xFFFF) * 100) *
-          (if (if x.now.slot > x.market.lastSlot then x.now.slot - x.market.lastSlot else 0) < SLOTS_PER_8H * 10
-            then (if x.now.slot > x.market.lastSlot then x.now.slot - x.market.lastSlot else 0)
-            else SLOTS_PER_8H * 10) * K_SCALE)
-          (POS_SCALE * SLOTS_PER_8H))).eval = .ok delta) :
-    delta.toNat = x.market.mark.toNat * (x.rateCap * min (x.now.slot.toNat - x.market.lastSlot.toNat) 720000 * 10000) /
-      72000000000 := by
-  have most : (((x.market.fundCfg >>> 32) &&& 0xFFFF) * 100).toNat = x.rateCap := by
-    rw [UInt64.toNat_mul, UInt64.toNat_and, show (0xFFFF : UInt64).toNat = 2 ^ 16 - 1 by decide,
-      Nat.and_two_pow_sub_one_eq_mod, UInt64.toNat_shiftRight,
-      show (100 : UInt64).toNat = 100 by decide]
-    unfold Facts.rateCap
-    rw [show (32 : UInt64).toNat % 64 = 32 by decide, Nat.shiftRight_eq_div_pow]
-    exact Nat.mod_eq_of_lt (by omega)
-  have window : (SLOTS_PER_8H * 10).toNat = 720000 := by decide
-  have span : (if (if x.now.slot > x.market.lastSlot then x.now.slot - x.market.lastSlot else 0) < SLOTS_PER_8H * 10
-        then (if x.now.slot > x.market.lastSlot then x.now.slot - x.market.lastSlot else 0)
-        else SLOTS_PER_8H * 10).toNat = min (x.now.slot.toNat - x.market.lastSlot.toNat) 720000 := by
-    have dt : (if x.now.slot > x.market.lastSlot then x.now.slot - x.market.lastSlot else 0).toNat =
-        x.now.slot.toNat - x.market.lastSlot.toNat := by
-      split
-      · rename_i gt
-        exact UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt gt)
-      · rename_i ng
-        rw [gt_iff_lt, UInt64.not_lt, UInt64.le_iff_toNat_le] at ng
-        rw [UInt64.toNat_zero]
-        omega
-    generalize (if x.now.slot > x.market.lastSlot then x.now.slot - x.market.lastSlot else 0) = d at dt ⊢
-    split
-    · rename_i lt
-      have := UInt64.lt_iff_toNat_lt.mp lt
-      omega
-    · rename_i ge
-      rw [UInt64.not_lt, UInt64.le_iff_toNat_le] at ge
-      omega
-  generalize (((x.market.fundCfg >>> 32) &&& 0xFFFF) * 100) = rate at most hd
-  generalize (if (if x.now.slot > x.market.lastSlot then x.now.slot - x.market.lastSlot else 0) < SLOTS_PER_8H * 10
-        then (if x.now.slot > x.market.lastSlot then x.now.slot - x.market.lastSlot else 0)
-        else SLOTS_PER_8H * 10) = capped at span hd
-  cases z : (capped == 0)
-  · rw [z] at hd
-    have := mulDiv_ok hd
-    have rateSmall : rate.toNat ≤ 6553500 := by
-      rw [most]
-      unfold Facts.rateCap
-      omega
-    have prod : rate.toNat * capped.toNat ≤ 6553500 * 720000 :=
-      Nat.mul_le_mul rateSmall (by omega)
-    rw [UInt64.toNat_mul, UInt64.toNat_mul, show K_SCALE.toNat = 10000 from rfl,
-      Nat.mod_eq_of_lt (show rate.toNat * capped.toNat < 2 ^ 64 by omega),
-      Nat.mod_eq_of_lt (show rate.toNat * capped.toNat * 10000 < 2 ^ 64 by omega), most, span,
-      show (POS_SCALE * SLOTS_PER_8H).toNat = 72000000000 by decide] at this
-    exact this
-  · rw [z] at hd
-    have zero : delta = 0 := (Except.ok.inj hd).symm
-    have c0 : capped = 0 := by simpa using z
-    rw [c0, UInt64.toNat_zero] at span
-    rw [zero, ← span]
-    simp
-
 theorem allowed_nat {x : Facts} {al : UInt64} (ha : (Scalar.mulDiv x.market.mark
     (if x.now.slot == x.market.lastSlot + 1 && x.market.maxMove > 1 then x.market.maxMove >>> 1
       else x.market.maxMove) BPS_DEN).eval = .ok al) :
@@ -182,8 +102,8 @@ theorem goes {x : Facts} {target al : UInt64} (hal : al.toNat = x.allowed) :
   · rw [Ne, ← UInt64.toNat_inj, UInt64.toNat_zero]
     omega
 
-theorem step_goes {x : Facts} {target : UInt64} {u : Update}
-    (h : (step x.market target x.fundingBps x.now.slot).eval = .ok u) :
+theorem step_goes {x : Facts} {target u : UInt64}
+    (h : (step x.market target x.now.slot).eval = .ok u) :
     x.market.empty = true ∨ target = x.market.mark ∨ 0 < x.allowed := by
   unfold step at h
   cases e : x.market.empty
@@ -197,8 +117,8 @@ theorem step_goes {x : Facts} {target : UInt64} {u : Update}
   exact .inr ((goes (allowed_nat ha)).mp (Scalar.eval_ok_require.mp hr))
 
 /-- What the market gets, from the step that the program computes. -/
-theorem steps {x : Facts} {target : UInt64} {u : Update}
-    (h : (step x.market target x.fundingBps x.now.slot).eval = .ok u) : x.Gets target u := by
+theorem steps {x : Facts} {target u : UInt64}
+    (h : (step x.market target x.now.slot).eval = .ok u) : x.Gets target u := by
   unfold step at h
   unfold Facts.Gets
   dsimp only
@@ -228,9 +148,6 @@ theorem steps {x : Facts} {target : UInt64} {u : Update}
       rw [UInt64.not_lt, UInt64.le_iff_toNat_le] at ge
       omega
   generalize (if g < al then g else al) = s at s_nat h
-  have sal : s.toNat ≤ al.toNat := by
-    rw [s_nat, al_nat]
-    exact Nat.min_le_right _ _
   have sgap : s.toNat ≤ target.toNat - x.market.mark.toNat + (x.market.mark.toNat - target.toNat) := by
     rw [s_nat]
     exact Nat.min_le_left _ _
@@ -246,66 +163,8 @@ theorem steps {x : Facts} {target : UInt64} {u : Update}
     · rw [ite_eq_right (show ¬ target ≥ x.market.mark from up), ite_eq_right up]
       rw [UInt64.le_iff_toNat_le] at up
       rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))]
-  generalize (if target ≥ x.market.mark then x.market.mark + s else x.market.mark - s) = nm at next h
-  have left : (al - s).toNat = x.allowed - x.moved target := by
-    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr sal), al_nat, s_nat]
-  generalize al - s = rest at left h
-  cases c : (x.market.fundCfg != 0 && decide (x.fundingBps > 0) && target != x.market.mark && decide (rest > 0))
-  · rw [c] at h
-    cases h
-    have none : x.funding target = 0 := by
-      unfold Facts.funding
-      split
-      · rfl
-      rename_i ne
-      by_cases cfg : x.market.fundCfg = 0
-      · simp [Facts.rateCap, cfg]
-      by_cases rate : x.fundingBps = 0
-      · simp [rate]
-      have r0 : rest = 0 := by
-        have pos : x.fundingBps > 0 := by
-          refine UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun z => rate (UInt64.toNat_inj.mp z))
-        rcases Nat.eq_zero_or_pos rest.toNat with z | z
-        · exact UInt64.toNat_inj.mp z
-        · have : rest > 0 := UInt64.lt_iff_toNat_lt.mpr z
-          simp [cfg, pos, ne, this] at c
-      rw [← left, r0]
-      simp
-    exact ⟨next, none.symm ▸ rfl, by rw [ite_eq_left none]⟩
-  · rw [c] at h
-    change (Scalar.bind _ _).eval = .ok u at h
-    simp only [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq] at c
-    obtain ⟨⟨⟨_, _⟩, ne⟩, _⟩ := c
-    obtain ⟨delta, hd, h⟩ := Scalar.eval_ok_bind.mp h
-    obtain ⟨room, hroom, h⟩ := Scalar.eval_ok_bind.mp h
-    obtain ⟨raw, hr, h⟩ := Scalar.eval_ok_bind.mp h
-    have h := Scalar.eval_ok_pure.mp h
-    subst h
-    have least : ∀ x y : UInt64, (if x < y then x else y).toNat = min x.toNat y.toNat := by
-      intro x y
-      split
-      · rename_i lt
-        have := UInt64.lt_iff_toNat_lt.mp lt
-        omega
-      · rename_i ge
-        rw [UInt64.not_lt, UInt64.le_iff_toNat_le] at ge
-        omega
-    have amount : (if raw < (if delta < room then delta else room) then raw
-        else (if delta < room then delta else room)).toNat = x.funding target := by
-      rw [least, least, mul_nat hr, marketCap hd, mul_nat hroom, left, show K_SCALE.toNat = 10000 from rfl]
-      unfold Facts.funding
-      rw [ite_eq_right ne]
-      omega
-    dsimp only
-    generalize (if raw < (if delta < room then delta else room) then raw
-        else (if delta < room then delta else room)) = f at amount ⊢
-    refine ⟨next, amount, ?_⟩
-    rw [← amount]
-    by_cases z : f = 0
-    · subst z
-      rfl
-    · have nz : f.toNat ≠ 0 := fun e => z (UInt64.toNat_inj.mp e)
-      rw [ite_eq_right nz, ite_eq_right (show ¬ (f == 0) = true by simpa using z)]
+  rw [← Scalar.eval_ok_pure.mp h]
+  exact next
 
 theorem thePrice : ThePrice := by
   intro x u h
@@ -372,9 +231,9 @@ theorem live_of {x : Facts} {quote : Bool} (conf : x.limits.maxConf ≤ BPS_DEN)
   exact ⟨⟨⟨⟨⟨⟨looked, live⟩, (young _ _ _ _).mpr fresh⟩, nz⟩, le⟩, conf⟩, n⟩
 
 theorem step_fits (x : Facts) (target : UInt64) (mark : x.market.mark ≤ MAX_PRICE)
-    (move : x.market.maxMove.toNat ≤ 10000) (rate : x.fundingBps.toNat ≤ 10000)
+    (move : x.market.maxMove.toNat ≤ 10000)
     (go : x.market.empty = true ∨ target = x.market.mark ∨ 0 < x.allowed) :
-    ∃ u, (step x.market target x.fundingBps x.now.slot).eval = .ok u := by
+    ∃ u, (step x.market target x.now.slot).eval = .ok u := by
   have mk := UInt64.le_iff_toNat_le.mp mark
   rw [maxp] at mk
   unfold step
@@ -402,66 +261,6 @@ theorem step_fits (x : Facts) (target : UInt64) (mark : x.market.mark ≤ MAX_PR
   dsimp only
   refine Exists.imp (fun u h => Scalar.eval_ok_bind.mpr
     ⟨(), Scalar.eval_ok_require.mpr ((goes (allowed_nat ha)).mpr go), h⟩) ?_
-  generalize (if target ≥ x.market.mark then target - x.market.mark else x.market.mark - target) = gap
-  generalize (if target ≥ x.market.mark then x.market.mark + (if gap < al then gap else al)
-    else x.market.mark - (if gap < al then gap else al)) = next
-  have leftSmall : (al - (if gap < al then gap else al)).toNat ≤ 1000000000000 := by
-    have under : (if gap < al then gap else al) ≤ al := by
-      split
-      · exact UInt64.le_of_lt ‹_›
-      · exact UInt64.le_refl _
-    have most : al.toNat ≤ 1000000000000 := by
-      rw [hav, bps]
-      exact Nat.div_le_of_le_mul (Nat.le_trans (Nat.mul_le_mul mk eff) (by decide))
-    rw [UInt64.toNat_sub_of_le _ _ under]
-    omega
-  generalize al - (if gap < al then gap else al) = left at leftSmall ⊢
-  cases (x.market.fundCfg != 0 && x.fundingBps > 0 && target != x.market.mark && left > 0)
-  · exact ⟨_, rfl⟩
-  have most : (((x.market.fundCfg >>> 32) &&& 0xFFFF) * 100).toNat ≤ 6553500 := by
-    rw [UInt64.toNat_mul, UInt64.toNat_and, show (0xFFFF : UInt64).toNat = 2 ^ 16 - 1 by decide,
-      Nat.and_two_pow_sub_one_eq_mod, show (100 : UInt64).toNat = 100 by decide]
-    exact Nat.le_trans (Nat.mod_le _ _) (by omega)
-  have window : (SLOTS_PER_8H * 10).toNat = 720000 := by decide
-  have span : ∀ d : UInt64, (if d < SLOTS_PER_8H * 10 then d else SLOTS_PER_8H * 10).toNat ≤ 720000 := by
-    intro d
-    split
-    · rename_i lt
-      have := UInt64.lt_iff_toNat_lt.mp lt
-      omega
-    · omega
-  generalize (((x.market.fundCfg >>> 32) &&& 0xFFFF) * 100) = most' at most ⊢
-  have capped := span (if x.now.slot > x.market.lastSlot then x.now.slot - x.market.lastSlot else 0)
-  generalize (if (if x.now.slot > x.market.lastSlot then x.now.slot - x.market.lastSlot else 0) < SLOTS_PER_8H * 10
-    then (if x.now.slot > x.market.lastSlot then x.now.slot - x.market.lastSlot else 0)
-    else SLOTS_PER_8H * 10) = capped' at capped ⊢
-  have delta : ∃ delta, (Scalar.ite (capped' == 0) (Scalar.pure 0)
-      (Scalar.mulDiv x.market.mark (most' * capped' * K_SCALE) (POS_SCALE * SLOTS_PER_8H))).eval = .ok delta := by
-    cases (capped' == 0)
-    rotate_left
-    · exact ⟨0, rfl⟩
-    have prod : (most' * capped' * K_SCALE).toNat ≤ 6553500 * 720000 * 10000 := by
-      rw [UInt64.toNat_mul, UInt64.toNat_mul]
-      exact Nat.le_trans (Nat.mod_le _ _)
-        (Nat.mul_le_mul (Nat.le_trans (Nat.mod_le _ _) (Nat.mul_le_mul most capped)) (Nat.le_refl 10000))
-    obtain ⟨r, hr, _⟩ := mulDiv_fits (a := x.market.mark) (b := most' * capped' * K_SCALE)
-      (d := POS_SCALE * SLOTS_PER_8H)
-      (by decide) (by
-        rw [show (POS_SCALE * SLOTS_PER_8H).toNat = 72000000000 by decide]
-        have := Nat.mul_le_mul mk prod
-        omega)
-    exact ⟨r, hr⟩
-  obtain ⟨delta, hd⟩ := delta
-  have room : (checkedMul left K_SCALE Err.arithmeticOverflow).eval = .ok (left * K_SCALE) :=
-    mul_fits (Nat.lt_of_le_of_lt (Nat.mul_le_mul leftSmall (Nat.le_refl 10000)) (by decide))
-  have raw : (checkedMul x.market.mark x.fundingBps Err.arithmeticOverflow).eval = .ok (x.market.mark * x.fundingBps) :=
-    mul_fits (Nat.lt_of_le_of_lt (Nat.mul_le_mul mk rate) (by decide))
-  change ∃ u, (Scalar.bind _ _).eval = .ok u
-  refine Exists.imp (fun u h => Scalar.eval_ok_bind.mpr ⟨_, hd, h⟩) ?_
-  change ∃ u, (Scalar.bind _ _).eval = .ok u
-  refine Exists.imp (fun u h => Scalar.eval_ok_bind.mpr ⟨_, room, h⟩) ?_
-  change ∃ u, (Scalar.bind _ _).eval = .ok u
-  refine Exists.imp (fun u h => Scalar.eval_ok_bind.mpr ⟨_, raw, h⟩) ?_
   exact ⟨_, rfl⟩
 
 theorem base_ok {x : Facts} {b : UInt64} (conf : x.limits.maxConf ≤ BPS_DEN) (h : x.Base b) :
@@ -484,8 +283,8 @@ theorem base_ok {x : Facts} {b : UInt64} (conf : x.limits.maxConf ≤ BPS_DEN) (
     exact ⟨⟨⟨looked, nz⟩, past⟩, near⟩
 
 theorem alwaysWhenThereIsOne : AlwaysWhenThereIsOne := by
-  intro x target ⟨conf, mark, move, rate⟩ ⟨b, hb, ⟨b0, bm⟩, ⟨t0, tm⟩, hq⟩ ⟨fl, go⟩
-  obtain ⟨u, hu⟩ := step_fits x target mark move rate go
+  intro x target ⟨conf, mark, move⟩ ⟨b, hb, ⟨b0, bm⟩, ⟨t0, tm⟩, hq⟩ ⟨fl, go⟩
+  obtain ⟨u, hu⟩ := step_fits x target mark move go
   refine ⟨u, ?_⟩
   unfold Facts.decides adapterCrank
   have floor : (x.market.mark != 0 || (x.market.empty && decide (target >= BPS_DEN))) = true := by
@@ -527,7 +326,7 @@ theorem alwaysWhenThereIsOne : AlwaysWhenThereIsOne := by
 
 /-- **No price before the feed's first publication:** with a smoothed or after-hours adapter there is none while the
 average is empty, otherwise none while nothing live has been recorded. -/
-theorem notBeforeFirstPublication (x : Facts) (u : Update)
+theorem notBeforeFirstPublication (x : Facts) (u : UInt64)
     (none_ : if x.limits.hybrid || x.limits.smoothed then x.average.value = 0 else (x.side false).live = false) :
     x.decides ≠ .ok u := by
   intro h
@@ -546,17 +345,17 @@ theorem notBeforeFirstPublication (x : Facts) (u : Update)
   · rw [hy] at base none_
     exact base.2.2.1 none_
 
-/-- **The first price of a market is exactly the price of the feed,** without a limit on the move and without funding.
+/-- **The first price of a market is exactly the price of the feed,** without a limit on the move.
 Below $0.01 it is refused, and so is a market with open positions and no price. -/
-theorem firstPrice (x : Facts) (u : Update) (first : x.market.mark = 0) (h : x.decides = .ok u) :
-    x.market.empty = true ∧ x.Price u.mark ∧ BPS_DEN ≤ u.mark ∧ u.fundSign = 0 ∧ u.fund = 0 := by
+theorem firstPrice (x : Facts) (u : UInt64) (first : x.market.mark = 0) (h : x.decides = .ok u) :
+    x.market.empty = true ∧ x.Price u ∧ BPS_DEN ≤ u := by
   obtain ⟨p, price, ⟨takes, _⟩, gets⟩ := thePrice x u h
   obtain ⟨empty, big⟩ := takes first
   unfold Facts.Gets at gets
   dsimp only at gets
   rw [ite_eq_left empty] at gets
   subst gets
-  exact ⟨empty, price, big, rfl, rfl⟩
+  exact ⟨empty, price, big⟩
 
 /-- **A live price is the newest publication that the feed was ever seen to hold.** -/
 theorem liveIsNewest (x : Facts) (quote : Bool) (sound : Sound (x.side quote)) (good : x.Good quote) :

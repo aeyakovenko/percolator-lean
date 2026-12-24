@@ -123,13 +123,13 @@ theorem price_pays : PaysOpStep IxOp.updateOracle :=
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
     have done : call.ok := ok
-    obtain ⟨now, -, after, only⟩ := price_effect call done
+    obtain ⟨_, -, now, -, after, only⟩ := price_written call done
     refine of_keys (d := d) [call.mkt.key] only falls fun m => .inl ?_
     obtain rfl := List.mem_singleton.mp m
     have eq : marketAt d.after call.mkt.key = call.mkt.after := rfl
     have before : marketAt d.c call.mkt.key = call.mkt.before := rfl
     refine kept_le ok is after.2.1 after.2.2.1 after.2.2.2 ?_ (Nat.le_of_eq ?_) <;> rw [eq, before, now]
-    rfl
+    all_goals rfl
 
 open Percolator.Core.Audit.Cranks in
 theorem windDown_pays : PaysOpStep IxOp.startWindDown :=

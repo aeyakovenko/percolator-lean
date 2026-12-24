@@ -160,8 +160,9 @@ theorem portfolio_step {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   have same := committed_after r ok only rich
   exact ⟨step_of_call r ok (portfolio_kept r which h funded)
     (noRemains_of r ok only fun k member => .inl (rich k member)) (numbered.portfolios _ _ isP), fun dex =>
-      Withdraw.sane_records (OtherDexes.sane_all (portfolio_others r which ok) (fun _ => sane_after which h) dex
-        (sane dex)) fun k _ => same k⟩
+      Withdraw.sane_records (later := Percolator.DexSol.after_committed r ok)
+        (OtherDexes.sane_all (Percolator.DexSol.later r ok) (portfolio_others r which ok)
+          (fun _ => sane_after which h) dex (sane dex)) fun k _ => same k⟩
 
 /-- Op 10, over a history. -/
 theorem refresh_step (d : Attempt Percolator.Core.program IxOp.refreshLeg 0) (ok : d.ok)
@@ -219,7 +220,9 @@ theorem clear_step (d : Attempt Percolator.Core.program IxOp.clearDeadLeg 0) (ok
     after.2.2.2 k (.inr (records k mine).2)
   exact ⟨step_of_call r ok (clear_kept r happened) (noRemains_of r ok rest fun k mine => .inl (rich k mine))
     (numbered.portfolios _ _ isPfl), fun dex =>
-      Withdraw.sane_records (OtherDexes.sane_all (clear_others r happened) (fun _ => after) dex (sane dex)) fun k _ => same k⟩
+      Withdraw.sane_records (later := Percolator.DexSol.after_committed r happened.1)
+        (OtherDexes.sane_all (Percolator.DexSol.later r happened.1) (clear_others r happened) (fun _ => after) dex
+          (sane dex)) fun k _ => same k⟩
 
 /-! ### The three, as the induction over histories takes them -/
 

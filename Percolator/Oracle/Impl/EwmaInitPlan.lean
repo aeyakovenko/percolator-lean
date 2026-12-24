@@ -51,7 +51,7 @@ structure InitMkt where
   let maxFund := (m.funding >>> 32) &&& 0xFFFF
   let decay := (m.funding >>> 48) &&& 0xFFFF
   Query.Scalar.require (m.funding != 0 && m.tradeFee > 0 && m.tradeFee <= BPS_DEN && decay >= 1 &&
-    maxFund <= MAX_FUND_8H_BPS) EErr.badFeeBudget
+    m.maxMove <= maxFund && maxFund <= MAX_FUND_8H_BPS) EErr.badFeeBudget
   Query.Scalar.require (evBudgetOkU64 m.maxMove maxFund decay m.tradeFee a.horizon) EErr.badFeeBudget
   return decay
 

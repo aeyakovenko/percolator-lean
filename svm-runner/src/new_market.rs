@@ -3,7 +3,7 @@
 use super::*;
 
 /// The size of a market account.
-pub(crate) const MARKET_SIZE: usize = 440;
+pub(crate) const MARKET_SIZE: usize = 456;
 /// No key: "nobody".
 pub(crate) const NOBODY: Address = Address::new_from_array([0; 32]);
 
@@ -85,6 +85,6 @@ pub(crate) fn market_at(
 ) -> Address {
     let market = market_without_price(svm, payer, prog, dex, mint, oracle.pubkey(), terms);
     set_slot(svm, get_slot(svm) + 1);
-    send_ok(svm, ix_update_oracle(prog, market, oracle.pubkey(), price, 0, 0), payer, &[payer, oracle]);
+    send_ok(svm, ix_update_oracle(prog, market, oracle.pubkey(), price), payer, &[payer, oracle]);
     market
 }

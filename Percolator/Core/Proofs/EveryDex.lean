@@ -23,7 +23,7 @@ theorem trades {op : UInt8} (shows : ∀ d : Attempt Percolator.Core.program op 
     Keeps op := by
   intro d ok
   obtain ⟨home, others, there⟩ := shows d ok
-  refine sane_all others fun mine => ?_
+  refine sane_all (Percolator.DexSol.later d ok) others fun mine => ?_
   obtain ⟨t, matcher, rfl, is⟩ := there mine
   have was : Sane t.before t.pid t.dex := by rwa [is.before, is.pid]
   have now := (TradeDone.keepsSane is.done was).1 _ was
@@ -33,7 +33,7 @@ theorem takes {op : UInt8} (shows : ∀ d : Attempt Percolator.Core.program op 0
     Keeps op := by
   intro d ok
   obtain ⟨home, others, there⟩ := shows d ok
-  refine sane_all others fun mine => ?_
+  refine sane_all (Percolator.DexSol.later d ok) others fun mine => ?_
   obtain ⟨h, rfl, is⟩ := there mine
   have was : Sane h.before h.pid h.dex := by rwa [is.before, is.pid]
   have now := (TakeoverDone.keepsSane is.done was (TakeoverDone.once_after is.done was is.signed)).1 _ was
@@ -42,7 +42,8 @@ theorem takes {op : UInt8} (shows : ∀ d : Attempt Percolator.Core.program op 0
 /-- Ops 10 and 12. -/
 theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (ok : r.ok) :
     ∀ dex, Sane r.c r.pid dex → Sane r.after r.pid dex :=
-  sane_all (Never.portfolio_others r which ok) fun mine => PortfolioSane.sane_after which ⟨ok, mine⟩
+  sane_all (Percolator.DexSol.later r ok) (Never.portfolio_others r which ok) fun mine => PortfolioSane.sane_after
+      which ⟨ok, mine⟩
 
 theorem refresh : Keeps IxOp.refreshLeg := fun d ok =>
   portfolio { d with enough := PortfolioRan.refresh_count ok } (.inl rfl) ok
@@ -56,7 +57,7 @@ theorem clear (d : Attempt Percolator.Core.program IxOp.clearDeadLeg 0) (ok : d.
   let r : Audit.ClearPosition.Call :=
     { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
   have happened : r.Happened := ⟨ok, all _⟩
-  exact sane_all (Never.clear_others r happened)
+  exact sane_all (Percolator.DexSol.later r ok) (Never.clear_others r happened)
     (fun _ => (Proofs.ClearPosition.closesOnePosition r happened).2.2.2.2.2.2) dex (all dex)
 
 /-- The number of accounts of a handler that takes exactly so many. -/

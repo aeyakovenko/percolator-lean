@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.TakeoverMoney
 import Percolator.Core.Proofs.TradeSentences
 
@@ -96,7 +97,7 @@ theorem fine_of {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) (pr
     (gains other : UInt64) : Fine (inputOf h gains other) := by
   obtain ⟨is1, is2, isM⟩ := done.records
   obtain ⟨up1, up2⟩ := done.upToDate
-  have a1 := limits_of (sane.2.2.1 _ isM)
+  have a1 := limits_of (sane.limits _ isM)
   have a2 : 0 < (termsOf h.m).mark := mark_of h.m ▸ UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun e =>
     priced (UInt64.toNat_inj.mp e))
   have a3 := numbers sane is1 isM up1

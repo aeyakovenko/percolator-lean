@@ -1,3 +1,4 @@
+import Percolator.Core.Impl.Funding
 import Percolator.Core.Impl.TradeBook
 import Percolator.Core.Impl.TradeMoney
 import Percolator.Core.Impl.TradeSides
@@ -31,7 +32,7 @@ structure Order where
 structure Book where
   (long short : Side)
   pool : Pool
-  (openLegs fees premium : UInt64)
+  (openLegs fees premium premiumSlot fundingOwed : UInt64)
 
 /-- A trader's position in this market. -/
 structure Position where
@@ -73,7 +74,7 @@ structure Purse where
   return ({ long, short, entryK := side.k, unpaid, mm := y.mm, im := y.im, lock }, money - lock)
 
 /-- The buyer `a` buys from the seller `b`, in one market. -/
-@[inline] def fill (t : Terms) (o : Order) (m : Book) (a b : Position) :
+@[inline] def fill (t : Terms) (o : Order) (slot : UInt64) (m : Book) (a b : Position) :
     Scalar (Book × (Position × Tally) × (Position × Tally)) := do
   let price := pick o.price o.price t.mark
   let heldShort ← worth m.short a.short
@@ -93,12 +94,19 @@ structure Purse where
   let value ← mulDivCeil contracts t.mark POS_SCALE
   Scalar.require (s.opens = 0 || (contracts ≤ t.maxContracts && contracts ≤ MAX_OI && value ≤ MAX_MKT_NOTIONAL))
     PErr.oiLimitExceeded
-  let z ← pay t s o.qty price contracts m.fees m.premium
+  let z ← pay t s o.qty price contracts m.fees (Funding.premiumAt t.premSpeed m.premium m.premiumSlot slot)
+  -- only a fill that opens or hands over moves the premium, and only where there is a fee. What the old premium added
+  -- up to is written down first; a market where nobody held a unit owes nothing.
+  let change : UInt64 := if s.over + s.opens != 0 && t.feeBps != 0 then 1 else 0
+  let owed := pick (m.long.units ||| m.short.units)
+    (Funding.owedAt t.premSpeed m.premium m.premiumSlot m.fundingOwed t.lastSlot slot) PREM_ZERO
   let count (n : UInt64) : UInt64 := if n = 0 then 0 else 1
   let fewer ← checkedSub m.openLegs (count (a.long + a.short) + count (b.long + b.short))
   let openLegs ← checkedAdd fewer
     (count (a.long + bought + (a.short - covered)) + count (b.long - sold + (b.short + shorted)))
-  let m : Book := { long, short, pool, openLegs, fees := z.fees, premium := z.premium }
+  let m : Book :=
+    { long, short, pool, openLegs, fees := z.fees, premium := pick change z.premium m.premium
+      premiumSlot := pick change slot m.premiumSlot, fundingOwed := pick change owed m.fundingOwed }
   let (a, freedA) ← place t m a.lock x.cash x.unpaid (a.long + bought) (a.short - covered)
   let (b, freedB) ← place t m b.lock y.cash y.unpaid (b.long - sold) (b.short + shorted)
   let needsA := s.charged true != 0 || !(near || z.buyerPays ≤ z.buyerGets)
@@ -117,10 +125,10 @@ structure Purse where
     (b != 0 && x.needsInitial) || (b == 0 && y.needsInitial)⟩
 
 /-- Op 23: the same fill seen from the taker `x` and the LP `y`. The taker buys if `buys`. -/
-@[inline] def fillTaker (buys : Bool) (t : Terms) (o : Order) (m : Book) (x y : Position) :
+@[inline] def fillTaker (buys : Bool) (t : Terms) (o : Order) (slot : UInt64) (m : Book) (x y : Position) :
     Scalar (Book × (Position × Tally) × (Position × Tally)) := do
   let taker : UInt64 := if buys then 1 else 0
-  let (m, (a, n), (b, k)) ← fill t o m (pickPosition taker x y) (pickPosition taker y x)
+  let (m, (a, n), (b, k)) ← fill t o slot m (pickPosition taker x y) (pickPosition taker y x)
   return (m, (pickPosition taker a b, pickTally taker n k), (pickPosition taker b a, pickTally taker k n))
 
 /-- Add one fill to the purse. The position was `x` and is now `y`. -/

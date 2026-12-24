@@ -40,7 +40,7 @@ def configData : ByteArray :=
 def market : ChainAcct :=
   ⟨abiWMktKey, abiVaultPid, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50] ++ List.replicate 12 0 ++ pubkeyToBytes abiDexKey ++
     List.replicate 32 0 ++ pubkeyToBytes wAuthority ++ List.replicate 288 0 ++ u64ToLeBytes 500000 ++
-    List.replicate 32 0⟩⟩, false⟩
+    List.replicate 32 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes PREM_ZERO⟩⟩, false⟩
 
 def chain : Chain :=
   WitnessAuto.mkChain 60

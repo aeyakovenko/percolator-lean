@@ -126,16 +126,16 @@ theorem quotes_ok {c : Chain} {maker ctx : Pubkey} {os : List OrderLine} {answer
 /-- **A quote that is allowed is a good fill**, if the calculation accepts it. -/
 theorem good_fill {c : Chain} {pid dex p q k : Pubkey} (sane : Sane c pid dex)
     (records : PortfolioOf c pid dex p ∧ PortfolioOf c pid dex q) (two : p ≠ q) (isM : MarketOf c pid dex k)
-    {o : Order} {a : Quote} {d : ByteArray} (market : Rec.Market.readBytes d = marketAt c k)
+    {o : Order} {a : Quote} {d : ByteArray} {slot : UInt64} (market : Rec.Market.readBytes d = marketAt c k)
     (header : Header c (fill p q o a k)) (some : 0 < a.size ∧ a.size ≤ o.qty) (real : 0 < a.price ∧ a.price ≤ MAX_PRICE)
     (within : if o.buys ≠ 0 then a.price ≤ o.limit else o.limit ≤ a.price) {v : Impl.TradeRecords.Filled}
-    (run : (TradeWithMatcherAfter.offer o a (Impl.TradeRecords.market.eval d) (read c p k) (read c q k)).run.eval =
+    (run : (TradeWithMatcherAfter.offer slot o a (Impl.TradeRecords.market.eval d) (read c p k) (read c q k)).run.eval =
       .ok (TradeSums.resultOf v))
-    (creditA : ((TradeSums.resultOf v).credit (TradeWithMatcherAfter.offer o a (Impl.TradeRecords.market.eval d)
+    (creditA : ((TradeSums.resultOf v).credit (TradeWithMatcherAfter.offer slot o a (Impl.TradeRecords.market.eval d)
       (read c p k) (read c q k)) v.a).eval = .ok v.creditA)
-    (creditB : ((TradeSums.resultOf v).credit (TradeWithMatcherAfter.offer o a (Impl.TradeRecords.market.eval d)
+    (creditB : ((TradeSums.resultOf v).credit (TradeWithMatcherAfter.offer slot o a (Impl.TradeRecords.market.eval d)
       (read c p k) (read c q k)) v.b).eval = .ok v.creditB) :
-    TradeWithMatcherAfter.Good o a (Impl.TradeRecords.market.eval d) (read c p k) (read c q k) v := by
+    TradeWithMatcherAfter.Good slot o a (Impl.TradeRecords.market.eval d) (read c p k) (read c q k) v := by
   have sound := TradeDone.sound_of sane records.1 records.2 two isM
   have mine := TradeDone.position_before (k := k) sane records.1
   unfold TradeEffects.position at mine

@@ -37,7 +37,7 @@ def exampleDex : ChainAcct :=
     pubkeyToBytes abiVaultKey ++ u64ToLeBytes 7⟩⟩, false⟩
 
 /-- An account that the creator made for the market. -/
-def exampleMarket : ChainAcct := ⟨abiWMktKey, abiVaultPid, 1, ⟨⟨List.replicate 440 0⟩⟩, false⟩
+def exampleMarket : ChainAcct := ⟨abiWMktKey, abiVaultPid, 1, ⟨⟨List.replicate Rec.Market.size.toNat 0⟩⟩, false⟩
 
 /-- Somebody creates a market with these rules. -/
 def exampleOf (t : Terms) : Call where

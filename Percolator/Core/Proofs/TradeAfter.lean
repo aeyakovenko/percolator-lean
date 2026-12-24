@@ -221,8 +221,8 @@ theorem top_fine : ∀ {l : List Position} {p : Purse}, (∀ x ∈ l, Fine x) �
 
 section After
 variable {n : Nat} {len : UInt64} {la : Nat} {L A o : Type} {h : Trade n len la L A Unit o} {a b : Fin n}
-  {Good : L → A → Impl.TradeRecords.Market → Position → Position → Impl.TradeRecords.Filled → Prop}
-  {offer : L → A → Impl.TradeRecords.Market → Position → Position → Offer}
+  {Good : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position → Impl.TradeRecords.Filled → Prop}
+  {offer : UInt64 → L → A → Impl.TradeRecords.Market → Position → Position → Offer}
 
 /-- What each operation knows of its fills: `offer` is the fill as the calculation takes it. -/
 structure Runs (Good : L → A → Impl.TradeRecords.Market → Position → Position → Impl.TradeRecords.Filled → Prop)
@@ -319,18 +319,20 @@ theorem within_ok {p : Purse} {free : UInt64} {T : ByteArray} {l : List TradePur
 
 /-- **Everything after the call.** `s` is the state after the first pass, with the credits of the markets that are not
 traded, and the two flags of a market without a young price. -/
-theorem after_ok (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecords.atEnd) (runs : Runs Good offer)
+theorem after_ok (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecords.atEnd)
+    (runs : ∀ slot, Runs (Good slot) (offer slot))
     {x y : Query.Inputs (Fin n)} {asked : OfferCall.Asked Impl.TradeRecords.Read Impl.TradeRecords.St} {g : Unit}
     {out : List (Pubkey × ByteArray)} {p q : Purse} {oldT oldM : Bool} (goodT : TradeRows.Good (x.acct a).data)
     (goodM : TradeRows.Good (x.acct b).data) (nodup : (x.rest.map idAt).Nodup)
     (few : (x.rest.zipIdx.filter fun p => h.traded x p.2).length ≤ 8)
-    (markets : ∀ e ∈ x.rest, MarketFine offer (x.acct a).data (x.acct b).data e)
+    (markets : ∀ e ∈ x.rest, MarketFine (offer asked.state.slot) (x.acct a).data (x.acct b).data e)
     (purseT : PurseOf p asked.read.capT (x.acct a).data) (purseM : PurseOf q asked.read.capM (x.acct b).data)
     (zero : asked.state.dT = 0 ∧ asked.state.fT = 0 ∧ asked.state.gT = 0 ∧ asked.state.pT = 0 ∧ asked.state.dM = 0 ∧
       asked.state.fM = 0 ∧ asked.state.gM = 0 ∧ asked.state.pM = 0)
     (counts : asked.state.counts.toNat = 2 ^ 32 * ofBool oldT + 2 ^ 33 * ofBool oldM)
     (ok : h.after x y asked g = .ok out) :
-    ∃ done X Y T' M', Came h offer Good a b x y asked.state oldT oldM (x.acct a).data (x.acct b).data p q out done X Y
+    ∃ done X Y T' M', Came h (offer asked.state.slot) (Good asked.state.slot) a b x y asked.state oldT oldM
+        (x.acct a).data (x.acct b).data p q out done X Y
       T' M' := by
   unfold OfferCall.after at ok
   simp only [is.taker, is.maker, atEnd] at ok
@@ -356,20 +358,22 @@ theorem after_ok (is : IsTrade h a b Good) (atEnd : h.atEnd = Impl.TradeRecords.
       rw [ids, ← which, List.map_map] at this
       exact this
     exact nodup.sublist sub
-  have fills : ∀ p ∈ done.zipIdx, (offerAt h offer x y (x.acct a).data (x.acct b).data p).run.eval =
+  have fills : ∀ p ∈ done.zipIdx, (offerAt h (offer asked.state.slot) x y (x.acct a).data (x.acct b).data p).run.eval =
       .ok (resultOf p.1.v) ∧
-      ((resultOf p.1.v).credit (offerAt h offer x y (x.acct a).data (x.acct b).data p) p.1.v.a).eval =
+      ((resultOf p.1.v).credit (offerAt h (offer asked.state.slot) x y (x.acct a).data (x.acct b).data p)
+          p.1.v.a).eval =
         .ok p.1.v.creditA ∧
-      ((resultOf p.1.v).credit (offerAt h offer x y (x.acct a).data (x.acct b).data p) p.1.v.b).eval =
-        .ok p.1.v.creditB := fun p hp => runs.run _ _ _ _ _ _ (good p hp)
+      ((resultOf p.1.v).credit (offerAt h (offer asked.state.slot) x y (x.acct a).data (x.acct b).data p)
+          p.1.v.b).eval =
+        .ok p.1.v.creditB := fun p hp => (runs _).run _ _ _ _ _ _ (good p hp)
   have fine : ∀ z ∈ done, Fine z.v.a ∧ Fine z.v.b := fun z hz => by
     obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hz
     have hp : (done[i], i) ∈ done.zipIdx := List.mk_mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem hi)
     exact run_fine (fills _ hp).1 ((markets _ (member _ hz)).sound _ _)
   -- the fills as the calculation has them
-  generalize hO : offerAt h offer x y (x.acct a).data (x.acct b).data = O at fills
+  generalize hO : offerAt h (offer asked.state.slot) x y (x.acct a).data (x.acct b).data = O at fills
   have sides : ∀ p, (O p).x = held (x.acct a).data (idAt p.1.e) ∧ (O p).y = held (x.acct b).data (idAt p.1.e) :=
-    fun p => hO ▸ runs.sides ..
+    fun p => hO ▸ (runs _).sides ..
   generalize hv : (done.zipIdx.map fun p => (O p, p.1.v)) = vs'
   have res : results vs' = done.zipIdx.map fun p => (O p, resultOf p.1.v) := by
     rw [← hv, results, List.map_map]

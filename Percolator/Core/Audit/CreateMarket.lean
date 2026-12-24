@@ -64,7 +64,7 @@ def Sound (t : Terms) : Prop :=
   0 < t.minMm ∧ t.minMm ≤ MAX_MKT_NOTIONAL ∧
   0 < t.maxOi ∧ t.maxOi ≤ MAX_OI ∧
   t.tradeFeeBps ≤ 1000 ∧ t.maxFrontBps ≤ 10000 ∧
-  -- no funding, or between 0.01% and 10% in eight hours
+  -- no funding, or a cap between 0.01% and 10% in eight hours, and a fade in slots (`Audit/Funding.lean`)
   (t.fundingCfg = 0 ∨ (let most := (t.fundingCfg >>> 32) &&& 0xFFFF; 1 ≤ most ∧ most ≤ MAX_FUND_8H_BPS)) ∧
   -- somebody receives the trading fees, and somebody receives what is left when the market ends
   (t.tradeFeeBps = 0 ∨ t.rewardRecipient ≠ Pubkey.zero) ∧
@@ -102,7 +102,7 @@ def ExactlyAsAsked : Prop := ∀ d : Call, d.ok → d.market.OnlyDataChanges ∧
     rewardRecipient := d.terms.rewardRecipient, insuranceAuth := d.terms.insuranceAuth
     bufferAuth := d.terms.bufferAuth
     -- nothing has moved yet
-    kLong := K_ZERO, kShort := K_ZERO, premiumEwma := PREM_ZERO }
+    kLong := K_ZERO, kShort := K_ZERO, premiumEwma := PREM_ZERO, premiumSlot := 0, fundingOwed := PREM_ZERO }
 
 /-- 3. **The maintenance margin covers five price moves in a row, each by the largest step, and then the fee of a
     takeover.** This counts one full margin. It does not say how many updates a keeper has: a lock can be short of the
@@ -132,6 +132,12 @@ These are choices of the creator, and the program does not judge them:
   happen at a price that is behind the real one. Funding is charged for at most 80 hours of a silence.
 - `maxMoveBps` against `mmBps`: the faster the price may move compared with the margin, the less time there is to take
   a position over before it is broke.
+- `fundingCfg`, the funding cap and the fade (`Audit/Funding.lean`): the trading fee is all that deters moving the
+  premium by trading with oneself. As a rule of thumb it pays only if `min(cap, maxMoveBps) × fade` is above `144,000 ×
+  tradeFeeBps` (basis points and slots); a fade of 0 never ends, so there it always pays for somebody patient enough.
+  Example: $100,000 open on each side, a fee of 0.1%. Moving the premium to nine tenths of a cap of 5 bps costs about
+  $500 in fees and then earns at most $45 per eight hours, less as it fades. With a cap and a `maxMoveBps` of 10% it
+  earns $9,000 per eight hours. Nothing in the program checks this rule. Whoever receives the fees pays nothing.
 - `minMm` is the smallest margin of a position. A large one keeps small traders and small liquidators out.
 -/
 def Promises : Prop := Works ∧ ExactlyAsAsked ∧ MarginCoversFiveMoves ∧ NothingElseChanges ∧

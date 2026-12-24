@@ -57,7 +57,8 @@ private theorem along_sane (ops : OpsStep) {dep : Deployment} {Inv : Chain → P
     have both : Step dep.progId a b ∧ ∀ dex, Positions.Sane b dep.progId dex := by
       cases e with
       | ours metas sg data calls => exact ops dep a b metas sg data calls reached numbered sane one
-      | other p => exact ⟨other_step ours one, fun dex => sane_quiet (quiet_other ours one) (sane dex)⟩
+      | other p => exact ⟨other_step ours one, fun dex => sane_quiet (quiet_other ours one) (sane dex)
+        (Nat.le_of_eq (congrArg UInt64.toNat one.slot_eq).symm)⟩
     have step := both.1
     have what : Quiet dep.progId a b ∨ ∃ metas sg data calls,
         TxEntry.ours metas sg data calls ∈ e :: rest ∧ EntryStep dep a (.ours metas sg data calls) b := by
@@ -74,13 +75,13 @@ private theorem along_sane (ops : OpsStep) {dep : Deployment} {Inv : Chain → P
     have now := keeps _ _ reached numbered step (.inl (quiet_reap ours)) start
     obtain ⟨entry, ne, c₀, history, fresh, before⟩ := reached
     exact ih ⟨entry, ne, c₀, _, fresh, path_append before (.reap (.nil _))⟩ (next _ _ numbered step)
-      (fun dex => sane_quiet (quiet_reap ours) (sane dex)) now keeps
+      (fun dex => sane_quiet (quiet_reap ours) (sane dex) (Nat.le_refl _)) now keeps
   | @time a b _ _ slot accts _ ih =>
     have step : Step dep.progId a b := step_time accts
     have now := keeps _ _ reached numbered step (.inl (quiet_time accts)) start
     obtain ⟨entry, ne, c₀, history, fresh, before⟩ := reached
     exact ih ⟨entry, ne, c₀, _, fresh, path_append before (.time slot accts (.nil _))⟩ (next _ _ numbered step)
-      (fun dex => sane_quiet (quiet_time accts) (sane dex)) now keeps
+      (fun dex => sane_quiet (quiet_time accts) (sane dex) slot) now keeps
 
 /-- Every market of a reached chain is numbered, and every DEX is sane. -/
 theorem reached_sane (ops : OpsStep) {dep : Deployment} {c : Chain}

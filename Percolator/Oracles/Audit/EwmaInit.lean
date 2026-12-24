@@ -35,7 +35,7 @@ svm_call Init accounts InitAcc entry Percolator.EwmaOracle.dispatch opcode 0
 
 /-! ### Which choices are accepted -/
 
-/-- How long the market's premium lasts, in slots, and its limit on funding, in basis points per 8 hours. -/
+/-- The fade of the market's premium, in slots, and its funding cap, in basis points per 8 hours. -/
 def decayOf (m : InitMkt) : UInt64 := m.funding >>> 48 &&& 0xFFFF
 def maxFundOf (m : InitMkt) : UInt64 := m.funding >>> 32 &&& 0xFFFF
 
@@ -58,11 +58,14 @@ structure Accepted (a : InitArgs) (m : InitMkt) : Prop where
       liquidate a position that was opened with full initial margin at that price. Not covered: positions opened at
       another mark, positions under the market's smallest margin, margin from unpaid gains, and rounding. -/
   band     : a.band ≠ 0 ∧ a.band.toNat * (10000 + m.mmBps.toNat) ≤ (m.imBps.toNat - m.mmBps.toNat) * 10000
+  /-- The funding cap is at least `maxMove`: so the market's premium reaches as far as the mark moves
+      (`Core/Audit/Funding.lean`). Its holders pay it as funding, and the mark drifts with it. -/
+  reach    : m.maxMove ≤ maxFundOf m
   funding  : m.funding ≠ 0 ∧ 1 ≤ decayOf m ∧ maxFundOf m ≤ MAX_FUND_8H_BPS
-  /-- Moving the price while the feed is down must not pay. The trading fee covers what the larger of the funding limit
-      and `maxMove` can move while a premium lasts. (72,000 slots are 8 hours.) -/
+  /-- Moving the price while the feed is down must not pay. The trading fee covers what the funding cap, which is at
+      least `maxMove`, can move while a premium lasts. (72,000 slots are 8 hours.) -/
   fee      : 0 < m.tradeFee ∧ m.tradeFee ≤ BPS_DEN ∧
-    2 * max (maxFundOf m).toNat m.maxMove.toNat * (decayOf m).toNat * (a.horizon.toNat + 72000) ≤
+    2 * (maxFundOf m).toNat * (decayOf m).toNat * (a.horizon.toNat + 72000) ≤
       m.tradeFee.toNat * 72000 * a.horizon.toNat
 
 /-! ### The instruction -/

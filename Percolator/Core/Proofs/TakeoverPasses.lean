@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Proofs.TakeoverAccepted
 import Percolator.Core.Proofs.CheckedCall
@@ -124,7 +125,7 @@ theorem Ready.unpaid {f : TrailEntry} (mem : f ∈ (inp c ms sg ix pid count).re
   have isM := (R.markets f mem).1
   have a := R.quiet count (f := f) R.taker R.upToDate.2
   have b := R.quiet count (f := f) R.loser R.upToDate.1
-  obtain ⟨funds, ok, value⟩ := TradeLooks.funds_works (d := (c.acctOrEmpty f.key).data) (R.sane.2.2.1 _ isM)
+  obtain ⟨funds, ok, value⟩ := TradeLooks.funds_works (d := (c.acctOrEmpty f.key).data) (R.sane.limits _ isM)
     (R.money count isM)
   unfold noPayableGain
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require]
@@ -156,7 +157,7 @@ theorem Ready.looks {f : TrailEntry} {k : Nat} (mem : (f, k) ∈ (inp c ms sg ix
   have Q := (read_is R.sane R.loser acct 1 foundQ).1
   have upP := TradeLooks.upToDate_works R.sane R.taker isM R.upToDate.2 capT
   have upQ := TradeLooks.upToDate_works R.sane R.loser isM R.upToDate.1 capL
-  obtain ⟨credit, creditIs⟩ := TradeLooks.credit_ok (R.sane.2.2.1 _ isM) (R.money count isM)
+  obtain ⟨credit, creditIs⟩ := TradeLooks.credit_ok (R.sane.limits _ isM) (R.money count isM)
     (TradeDone.read c ((inp c ms sg ix pid count).key 2) f.key).unpaid
   have looks : ∃ s, (asks.look b.state b.read (call.legOf (inp c ms sg ix pid count) k)
       (Impl.TradeRecords.marketAsk.eval f.acct.data)

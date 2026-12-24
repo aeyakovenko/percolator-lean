@@ -4,7 +4,7 @@ import Percolator.Layout
 /-!
 # Percolator.Oracle.Records
 
-The account of an adapter, as a record of 432 bytes, which Init writes whole.
+The account of an adapter, as a record of 464 bytes, which Init writes whole.
 
 The adapter's oracle authority is the canonical program address of `["orac", this account's key]` under the adapter
 program. Init checks it and writes its bump, `pdaBump`. A market is served by this adapter when its `oracleAuth` equals
@@ -29,34 +29,33 @@ svm_struct Adapter marker "OADP" error Percolator.PErr.invalidMagic where
   | feedAccount    : pubkey @ 72
   | maxFeedAge     : u64    @ 104
   | maxConfBps     : u64    @ 112
-  | fundingBps     : u64    @ 120
-  | feedOwner      : pubkey @ 128
-  | feedId         : pubkey @ 160
-  | quoteFeed      : pubkey @ 192
-  | quoteFeedOwner : pubkey @ 224
-  | quoteFeedId    : pubkey @ 256
-  | ewmaAlphaBps   : u64    @ 288
-  | average        : u64    @ 296
-  | ewmaMaxDevBps  : u64    @ 304
-  | movedAt        : u64    @ 312
-  | baseSeen       : u64    @ 320
-  | baseLive       : u64    @ 328
-  | baseId         : u64    @ 336
-  | basePrice      : u64    @ 344
-  | baseConf       : u64    @ 352
-  | baseTime       : u64    @ 360
-  | baseLookedAt   : u64    @ 368
-  | quoteSeen      : u64    @ 376
-  | quoteLive      : u64    @ 384
-  | quoteId        : u64    @ 392
-  | quotePrice     : u64    @ 400
-  | quoteConf      : u64    @ 408
-  | quoteTime      : u64    @ 416
-  | quoteLookedAt  : u64    @ 424
-  | dex              : pubkey @ 432
-  | marketId         : u64    @ 464
+  | feedOwner      : pubkey @ 120
+  | feedId         : pubkey @ 152
+  | quoteFeed      : pubkey @ 184
+  | quoteFeedOwner : pubkey @ 216
+  | quoteFeedId    : pubkey @ 248
+  | ewmaAlphaBps   : u64    @ 280
+  | average        : u64    @ 288
+  | ewmaMaxDevBps  : u64    @ 296
+  | movedAt        : u64    @ 304
+  | baseSeen       : u64    @ 312
+  | baseLive       : u64    @ 320
+  | baseId         : u64    @ 328
+  | basePrice      : u64    @ 336
+  | baseConf       : u64    @ 344
+  | baseTime       : u64    @ 352
+  | baseLookedAt   : u64    @ 360
+  | quoteSeen      : u64    @ 368
+  | quoteLive      : u64    @ 376
+  | quoteId        : u64    @ 384
+  | quotePrice     : u64    @ 392
+  | quoteConf      : u64    @ 400
+  | quoteTime      : u64    @ 408
+  | quoteLookedAt  : u64    @ 416
+  | dex              : pubkey @ 424
+  | marketId         : u64    @ 456
 
-example : Adapter.size = 472 := by decide
+example : Adapter.size = 464 := by decide
 
 end Percolator.Oracle.Rec
 

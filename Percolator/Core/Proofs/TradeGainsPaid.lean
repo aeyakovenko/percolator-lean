@@ -35,8 +35,9 @@ theorem still_cannot {t : Terms} {p p' : Pool} {x x' : Impl.Settle.Trader} (h : 
   exact cannot
 
 /-- After a fill in a market that can pay all that it owes, neither trader waits for a gain. -/
-theorem fill_paid {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
-    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) (can : Portfolio.CanPay t.toTerms m'.pool) :
+theorem fill_paid {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
+    {ta tb : Tally}
+    (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) (can : Portfolio.CanPay t.toTerms m'.pool) :
     a'.unpaid = 0 ∧ b'.unpaid = 0 := by
   obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, both, -, -, -, -, -, -,
     pa, pb, -⟩ := (Proofs.TradeFill.fill_ok h).parts

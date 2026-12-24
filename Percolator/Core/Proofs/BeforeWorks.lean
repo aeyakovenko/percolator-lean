@@ -166,7 +166,7 @@ theorem fresh_held {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP
     (fresh : ∀ l ∈ positions c p, l.market = e.key → FreshAt c p l)
     {cap : UInt64} (free : cap = (portfolioAt c p).capital) :
     (upToDate (marketAsk.eval e.acct.data) (held (c.acctOrEmpty p).data (idAt e)) cap).eval = .ok () := by
-  have limits := sane.2.2.1 _ isM
+  have limits := (sane.2.2.1 _ isM).1
   rw [acct]
   change Limits (Rec.Market.readBytes (c.acctOrEmpty e.key).data) at limits
   have found : TradeLooks.Fine (marketAt c e.key) (held (c.acctOrEmpty p).data (idAt e)) ∧
@@ -198,7 +198,7 @@ theorem look_credit {c : Chain} {pid dex : Pubkey} (sane : Sane c pid dex) {e : 
     (money : (marketAt c e.key).insurance.toNat + (marketAt c e.key).realizedPool.toNat < 2 ^ 64) (d : ByteArray) :
     ∃ t, (creditOf (marketAsk.eval e.acct.data) (held d (idAt e)).unpaid).eval = .ok t ∧
       t.toNat = creditIn d e := by
-  have limits := sane.2.2.1 _ isM
+  have limits := (sane.2.2.1 _ isM).1
   have m : marketAt c e.key = Rec.Market.readBytes e.acct.data := by rw [acct]; rfl
   rw [m] at limits money
   obtain ⟨t, ok⟩ := TradeLooks.credit_ok limits money (held d (idAt e)).unpaid

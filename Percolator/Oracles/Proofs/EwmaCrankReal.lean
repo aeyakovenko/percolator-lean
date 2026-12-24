@@ -24,12 +24,17 @@ open Percolator.Oracles.Proofs.EwmaRuns
 /-- A market of Core at the address that the oracle names, with nobody in it. Its price key is the oracle's
 address. -/
 def coreMarket (mark : UInt64) : ChainAcct :=
-  ⟨ewoMktKey, ewoPercKey, 1_000_000, ⟨⟨(List.range 440).map fun i =>
+  ⟨ewoMktKey, ewoPercKey, 1_000_000, ⟨⟨(List.range Percolator.Rec.Market.size.toNat).map fun i =>
     ([(0, u32ToLeBytes MAGIC_MARKET), (48, pubkeyToBytes ewoPdaKey),
       (Percolator.Rec.Market.markPriceOff.toNat, u64ToLeBytes mark),
       (Percolator.Rec.Market.maxStalenessOff.toNat, u64ToLeBytes 1000),
       (Percolator.Rec.Market.maxMoveBpsOff.toNat, u64ToLeBytes 100),
-      (304, u64ToLeBytes K_ZERO), (312, u64ToLeBytes K_ZERO)].findSome?
+      (Percolator.Rec.Market.kLongOff.toNat, u64ToLeBytes K_ZERO),
+      (Percolator.Rec.Market.kShortOff.toNat, u64ToLeBytes K_ZERO),
+      (Percolator.Rec.Market.marketIdOff.toNat, u64ToLeBytes 1),
+      (Percolator.Rec.Market.insuranceAuthOff.toNat, pubkeyToBytes ewoPdaKey),
+      (Percolator.Rec.Market.premiumEwmaOff.toNat, u64ToLeBytes PREM_ZERO),
+      (Percolator.Rec.Market.fundingOwedOff.toNat, u64ToLeBytes PREM_ZERO)].findSome?
         fun f => if f.1 ≤ i then f.2[i - f.1]? else none).getD 0⟩⟩, false⟩
 
 def chainOf (oracle market : ChainAcct) : Chain :=
@@ -42,7 +47,9 @@ def chainOf (oracle market : ChainAcct) : Chain :=
     220
 
 /-- An oracle with a Custom feed that was published ten slots ago. -/
-def liveOracle : ChainAcct := mkInitEwmaAcct 100 500 0
+def liveOracle : ChainAcct :=
+  let made := mkInitEwmaAcct 100 500 0
+  { made with data := patchBytes made.data Rec.Oracle.marketIdOff.toNat (u64ToLeBytes 1) }
 
 def priceCall (c : Chain) (o : CrankOut)
     (fits : AgaveTxBounds c (metasOf (asked ewoMktKey ewoPdaKey)) [ewoPdaKey] ⟨(request o).toArray⟩)
@@ -68,15 +75,16 @@ def callHere : Price :=
   priceCall (chainOf liveOracle (coreMarket 0)) decision ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
     ⟨by decide +kernel, by decide +kernel⟩
 
+theorem marketLimits : Percolator.Core.Audit.Positions.Limits callHere.mkt.before := by
+  change Percolator.Core.Audit.Positions.Limits (Percolator.Rec.Market.readBytes (coreMarket 0).data)
+  unfold Percolator.Core.Audit.Positions.Limits Percolator.Core.Audit.Positions.Lending
+  decide +kernel
+
 theorem call_allowed : callHere.Allowed := by
   have old : callHere.mkt.old = coreMarket 0 := rfl
   have before : callHere.mkt.before = Percolator.Rec.Market.readBytes (coreMarket 0).data := rfl
   have new : callHere.new = decision.mark := by
     change byteArrayReadU64 ⟨(request decision).toArray⟩ 1 = _
-    decide +kernel
-  have side : callHere.side = 0 := rfl
-  have funding : callHere.funding = 0 := by
-    change (byteArrayReadU64 ⟨(request decision).toArray⟩ 10).toNat = _
     decide +kernel
   have slot : callHere.c.slot = 220 := rfl
   have oracle : callHere.oracle.key = ewoPdaKey := rfl
@@ -87,15 +95,15 @@ theorem call_allowed : callHere.Allowed := by
   have distinct : callHere.Distinct := by
     change ([ewoMktKey, ewoPdaKey] : List Pubkey).Nodup
     decide
-  have size : callHere.ix.size = 18 := by
-    change (request decision).toArray.size = 18
+  have size : callHere.ix.size = 9 := by
+    change (request decision).toArray.size = 9
     decide +kernel
   have record : Percolator.Core.Audit.MarketAt callHere.mkt.old callHere.pid := by
     rw [old]
     exact ⟨show (1_000_000 : UInt64) ≠ 0 by decide, rfl, by decide +kernel, by decide +kernel⟩
   unfold Price.Allowed
-  simp only [Price.diff, Price.budget, Price.fundingCap, Price.gain, Price.step, Price.exact, Price.long, Price.short, Price.kLong,
-    Price.kShort, Price.empty, Price.dt, before, new, side, funding, slot, oracle]
+  simp only [Price.diff, Price.budget, Price.gain, Price.step, Price.exact, Price.long, Price.short, Price.kLong,
+    Price.kShort, Price.empty, Price.dt, before, new, slot, oracle]
   unfold Percolator.Core.Audit.Fits
   refine ⟨rfl, distinct, size, writable, signed, record, ?_⟩
   decide +kernel
@@ -152,7 +160,7 @@ theorem realExample : ∃ d : Crank, d.kind = FEED_CUSTOM ∧ d.Allowed ∧
     d.TheRealCoreTakesIt ∧ Deployed d.core.key Percolator.Core.program d.cpi d.linked := by
   obtain ⟨real, isCore, isData, isAccounts, isStart, isEntry, isLeft⟩ :=
     Percolator.Core.Proofs.PriceAnswers.payment callHere (market := ewoMktKey) (oracle := ewoPdaKey)
-      (data := request decision) rfl rfl rfl call_allowed (by decide +kernel)
+      (data := request decision) rfl rfl rfl call_allowed marketLimits (by decide +kernel)
   have isCore : real.program = ewoPercKey := isCore
   have isStart : real.start = startHere := isStart
   have policy : CpiPolicyNested ewoPid real.cpi := by
@@ -167,7 +175,7 @@ theorem realExample : ∃ d : Crank, d.kind = FEED_CUSTOM ∧ d.Allowed ∧
   · change (startHere.acctOrEmpty ewoMktKey).executable = false
     decide +kernel
   · obtain rfl := decides_one (decides policy) is
-    refine ⟨⟨show ewoPercKey ≠ ewoPid by decide, callHere, rfl, rfl, rfl, rfl, rfl, call_allowed⟩,
+    refine ⟨⟨show ewoPercKey ≠ ewoPid by decide, callHere, rfl, rfl, rfl, rfl, rfl, marketLimits, call_allowed⟩,
       fun c₁ wrote _ _ => ?_⟩
     change Accepts real.cpi ewoPercKey (request decision) (asked ewoMktKey ewoPdaKey) c₁
     rw [← isCore, ← isData, ← isAccounts]

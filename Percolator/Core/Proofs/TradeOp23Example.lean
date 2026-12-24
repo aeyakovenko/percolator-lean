@@ -83,7 +83,8 @@ theorem real : ∀ p ∈ [key 50, key 51], ∀ l ∈ positions chain p,
     (l.side ≠ SIDE_FLAT → (marketAt chain l.market).status ≠ STATUS_RESOLVED) ∧
     l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by kernel_facts
 
-theorem limits : ∀ k ∈ marketKeys, Limits (marketAt chain k) := by
+theorem limits : ∀ k ∈ marketKeys,
+    Limits (marketAt chain k) ∧ (marketAt chain k).premiumSlot.toNat ≤ chain.slot.toNat := by
   kernel_facts [Limits]
 
 theorem sane : Sane chain (key 1) (key 10) := by

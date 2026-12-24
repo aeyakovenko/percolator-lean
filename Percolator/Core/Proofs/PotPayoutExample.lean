@@ -13,7 +13,8 @@ def exampleMarket : ChainAcct :=
   ⟨abiWMktKey, abiVaultPid, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50] ++ List.replicate 12 0 ++ pubkeyToBytes abiDexKey ++
     List.replicate 32 0 ++ pubkeyToBytes abiWOwnerKey ++ pubkeyToBytes abiWOwnerKey ++ pubkeyToBytes abiWOwnerKey ++
     List.replicate 192 0 ++ u64ToLeBytes 500_000 ++ List.replicate 16 0 ++ u64ToLeBytes 500_000 ++
-    u64ToLeBytes 500_000 ++ List.replicate 32 0⟩⟩, false⟩
+    u64ToLeBytes 500_000 ++ List.replicate 32 0 ++
+    u64ToLeBytes 0 ++ u64ToLeBytes PREM_ZERO⟩⟩, false⟩
 
 /-- A dex in the form without sums. -/
 def exampleDex : ChainAcct :=

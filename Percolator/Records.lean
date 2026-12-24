@@ -24,7 +24,8 @@ svm_struct Dex marker "PDEX" error Percolator.PErr.invalidMagic where
   | vaultPda        : pubkey @ 40
   | nextMarketId    : u64    @ 72
 
-/-- One market: who may do what, the rules, the price, both sides, the money. -/
+/-- One market: who may do what, the rules, the price, both sides, the money. The last two words are the slot of the
+trade that set the premium, and the funding owed and not yet charged (`Core/Audit/Funding.lean`). -/
 svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | status          : u8     @ 4
   | reserved        : u8     @ 5
@@ -65,6 +66,8 @@ svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | resolvedDen     : u64    @ 416
   | remLong         : u64    @ 424
   | remShort        : u64    @ 432
+  | premiumSlot     : u64    @ 440
+  | fundingOwed     : u64    @ 448
 
 /-- The header of a portfolio. The places for positions follow it. -/
 svm_struct Portfolio marker "PFLO" error Percolator.PErr.invalidMagic where

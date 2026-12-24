@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.BeforeWorks
 import Percolator.Core.Proofs.TradeWithMatcherRun
 
@@ -383,7 +384,7 @@ theorem before_ok (g : Ready23 t vault) (count : 7 ≤ t.metas.length) :
       (call.legOf (seen t count) i).qty (call.legOf (seen t count) i).limit s.slot (marketAsk.eval e.acct.data)
       (held (t.c.acctOrEmpty t.maker.key).data (idAt e))).eval = .ok w := by
     refine row_works ?_ ?_ upB
-    · have limits := g.sane.2.2.1 _ f.market
+    · have limits := g.sane.limits _ f.market
       unfold marketAt at limits
       rwa [← f.acct] at limits
     · refine g.limits (lineOf (seen t count) (e, i)) ?_

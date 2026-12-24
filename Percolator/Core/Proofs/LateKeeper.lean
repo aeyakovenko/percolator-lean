@@ -46,6 +46,21 @@ structure Step (dep : Deployment) (dex k : Pubkey) (a : Chain) (e : TxEntry) (b 
 
 /-! ## Lemmas -/
 
+/-- The market that a successful price update names is within the program's limits. -/
+theorem call_limits (dep : Deployment) {a : Chain} (reached : Reached Percolator.Core.program dep a)
+    (d : Audit.Cranks.Price) (at_ : d.c = a) (pid : d.pid = dep.progId) (ok : d.ok) :
+    Positions.Limits d.mkt.before := by
+  have r : Audit.MarketAt d.mkt.old d.pid := (Cranks.price_checks d ok).2.2.2.2.2.1
+  have same : marketAt a d.mkt.key = d.mkt.before := by
+    rw [← at_]
+    rfl
+  have market : MarketOf a dep.progId d.mkt.before.dex d.mkt.key := by
+    rw [← at_, ← pid]
+    exact ⟨r.2.1, r.2.2.1, r.2.2.2, rfl⟩
+  have sane := (Proofs.Never.reached_sane Proofs.Never.opsStep reached).2 d.mkt.before.dex
+  have limits := (sane.2.2.1 d.mkt.key market).1
+  rwa [same] at limits
+
 /-- What is at `k` has a number above `n`, or has the number `n` and `P`. A history keeps this. -/
 theorem g1_along (dep : Deployment) (dex k : Pubkey) (n : UInt64) (P : Rec.Market → Prop)
     (hP : ∀ m m', Audit.Never.OnlyMarketCounters m m' → m.status ≤ m'.status → m'.status ≤ STATUS_RESOLVED → P m → P m')
@@ -176,7 +191,8 @@ theorem price_leaves (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEn
         have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
         let call : Audit.Cranks.Price := { d with enough := Nat.le_of_eq count.symm }
         have works : call.ok := ok
-        obtain ⟨now, -, is, only⟩ := Audit.Cranks.price_effect call works
+        have lim := call_limits dep s.reached call start pid works
+        obtain ⟨now, -, is, only⟩ := Audit.Cranks.price_effect call lim works
         have kept : ∀ x, (b.acctOrEmpty x).lamports ≠ 0 → call.after.acctOrEmpty x = b.acctOrEmpty x := by
           intro x funded
           rw [← done] at funded ⊢
@@ -229,19 +245,20 @@ theorem g2_price_call (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxE
       rw [same, pid]
       exact (Proofs.Never.reached_sane Proofs.Never.opsStep s.reached).2 dex
     have sane' := price_sane call done dex sane
-    obtain ⟨-, -, is, only⟩ := price_effect call done
+    have lim := call_limits dep s.reached call same pid done
+    obtain ⟨-, -, is, only⟩ := price_effect call lim done
     have rich : ∀ x ∈ [call.mkt.key], (d.after.acctOrEmpty x).lamports ≠ 0 := by
       intro x m
       obtain rfl := List.mem_singleton.mp m
       change (call.after.acctOrEmpty call.mkt.key).lamports ≠ 0
       have eq : call.after.acctOrEmpty call.mkt.key = call.mkt.new := rfl
       have old : Audit.MarketAt call.mkt.old call.pid := by
-        have allowed := (price_works call).mp done
+        have allowed := (price_works call lim).mp done
         exact allowed.2.2.2.2.2.1
       have was : (call.c.acctOrEmpty call.mkt.key).lamports ≠ 0 := by
         have := old.1
         exact this
-      have keeps : call.mkt.OnlyDataChanges := (price_effect call done).2.1
+      have keeps : call.mkt.OnlyDataChanges := (price_effect call lim done).2.1
       rw [eq, keeps.2.1]
       exact was
     have after : d.committed.acctOrEmpty k = d.after.acctOrEmpty k :=
@@ -289,11 +306,11 @@ theorem g2_fall (d : Price) (wins : Bool) (oi raw k rem : UInt64) (within : oi �
     omega
 
 open Percolator.Core.Audit.Cranks in
-theorem g2_step (d : Price) (ok : d.ok) (side : UInt8) (units : Nat)
+theorem g2_step (d : Price) (lim : Positions.Limits d.mkt.before) (ok : d.ok) (side : UInt8) (units : Nat)
     (le : units ≤ (if side = SIDE_LONG then d.mkt.before.rawBasisLong else d.mkt.before.rawBasisShort).toNat)
     (pos : units ≠ 0) :
     d.step ≤ d.mkt.before.markPrice.toNat * d.mkt.before.maxMoveBps.toNat / 10000 * K_SCALE.toNat := by
-  have allowed := (price_works d).mp ok
+  have allowed := (price_works d lim).mp ok
   unfold Price.Allowed at allowed
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, moves, -⟩ := allowed
   have full : ¬ d.empty := by
@@ -301,24 +318,30 @@ theorem g2_step (d : Price) (ok : d.ok) (side : UInt8) (units : Nat)
     rw [long, short] at le
     simp only [UInt64.toNat_zero, ite_self] at le
     omega
-  rw [ite_eq_right full] at moves
-  obtain ⟨-, within, funds⟩ := moves
+  obtain ⟨-, within, -⟩ := moves.resolve_left full
   have budget : d.budget ≤ d.mkt.before.markPrice.toNat * d.mkt.before.maxMoveBps.toNat / 10000 := by
     unfold Price.budget
     refine Nat.div_le_div_right (Nat.mul_le_mul_left _ ?_)
     split <;> omega
   refine Nat.le_trans ?_ (Nat.mul_le_mul_right _ budget)
   have fund : d.funding ≤ (d.budget - d.diff) * K_SCALE.toNat := by
-    by_cases none : d.mkt.before.fundingCfg = 0
-    · rw [ite_eq_left none] at funds
-      omega
-    · rw [ite_eq_right none] at funds
-      exact Nat.le_trans funds.2.2.2 (Nat.min_le_right _ _)
+    unfold Price.funding
+    rw [ite_eq_right full]
+    exact Nat.min_le_right _ _
+  have signed : (d.owed.sign * d.funding).natAbs ≤ d.funding := by
+    rw [Int.natAbs_mul, Int.natAbs_natCast]
+    refine Nat.le_trans (Nat.mul_le_mul_right _ ?_) (Nat.le_of_eq (Nat.one_mul _))
+    rcases Int.lt_trichotomy d.owed 0 with h | h | h
+    · rw [Int.sign_eq_neg_one_of_neg h]
+      decide
+    · simp [h]
+    · rw [Int.sign_eq_one_of_pos h]
+      decide
   have scale : K_SCALE.toNat = 10000 := rfl
   unfold Price.step Price.gain
   unfold Price.diff at within fund
   rw [scale] at fund ⊢
-  split <;> omega
+  omega
 
 /-- In one price update a unit of either side loses at most the full step, cut side or not. A side that nobody holds
 is left out: its price may jump. -/
@@ -337,19 +360,19 @@ theorem price_index (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEnt
   by_cases zero : units = 0
   · subst zero
     simp
-  have bound := g2_step d ok side units some zero
-  have allowed := (Audit.Cranks.price_works d).mp ok
+  have sane := (Proofs.Never.reached_sane Proofs.Never.opsStep s.reached).2 dex
+  have limits := (sane.2.2.1 k s.before).1
+  rw [← before] at limits
+  have bound := g2_step d limits ok side units some zero
+  have allowed := (Audit.Cranks.price_works d limits).mp ok
   unfold Audit.Cranks.Price.Allowed at allowed
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, nonneg, nonnegS, fitsL, fitsS⟩ := allowed
-  have sane := (Proofs.Never.reached_sane Proofs.Never.opsStep s.reached).2 dex
-  have limits := sane.2.2.1 k s.before
-  rw [← before] at limits
   have withinL := limits.2.2.2.1
   have withinS := limits.2.2.2.2.1
   refine Int.mul_le_mul_of_nonneg_left ?_ (Int.natCast_nonneg _)
   have new : index (marketAt b k) side =
       if side = SIDE_LONG then UInt64.ofNat d.kLong.toNat else UInt64.ofNat d.kShort.toNat := by
-    rw [now, (Audit.Cranks.price_effect d ok).1]
+    rw [now, (Audit.Cranks.price_effect d limits ok).1]
     rfl
   rw [new]
   unfold index
@@ -511,14 +534,15 @@ theorem one_side_falls (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : Tx
     rw [← at_, ← key]
     rfl
   rw [← before]
-  have allowed := (Audit.Cranks.price_works d).mp ok
+  have limits := call_limits dep s.reached d at_ pid ok
+  have allowed := (Audit.Cranks.price_works d limits).mp ok
   unfold Audit.Cranks.Price.Allowed at allowed
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, nonneg, nonnegS, fitsL, fitsS⟩ := allowed
   have newL : index (marketAt b k) SIDE_LONG = UInt64.ofNat d.kLong.toNat := by
-    rw [now, (Audit.Cranks.price_effect d ok).1]
+    rw [now, (Audit.Cranks.price_effect d limits ok).1]
     rfl
   have newS : index (marketAt b k) SIDE_SHORT = UInt64.ofNat d.kShort.toNat := by
-    rw [now, (Audit.Cranks.price_effect d ok).1]
+    rw [now, (Audit.Cranks.price_effect d limits ok).1]
     rfl
   rw [newL, newS, UInt64.toNat_ofNat_of_lt' fitsL, UInt64.toNat_ofNat_of_lt' fitsS]
   by_cases up : 0 ≤ d.gain
@@ -1119,7 +1143,6 @@ theorem g5_clear : g5_Row IxOp.clearDeadLeg :=
       rw [eq]
       change data.size = _
       rw [size]
-      decide
     intro is
     have old := (portfolio_same f dex r.pfl.key).mp is
     refine .inr ⟨old, fun x m => ?_⟩
@@ -1530,7 +1553,8 @@ theorem g6_other_price (dep : Deployment) (dex k : Pubkey) (a b : Chain) (metas 
   have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
   let call : Cranks.Price := { d with enough := Nat.le_of_eq count.symm }
   have done : call.ok := ok
-  obtain ⟨-, -, record, only⟩ := Cranks.price_effect call done
+  have lim := call_limits dep s.reached call same pid done
+  obtain ⟨-, -, record, only⟩ := Cranks.price_effect call lim done
   have named : ∃ m ∈ metas, m.key = call.mkt.key := by
     rw [← ms]
     exact ⟨_, List.getElem_mem _, rfl⟩
@@ -1706,7 +1730,8 @@ theorem g6_price_buffer (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : T
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Cranks.Price := { d with enough := Nat.le_of_eq count.symm }
     have done : call.ok := ok
-    obtain ⟨now, -, record, only⟩ := Cranks.price_effect call done
+    have lim := call_limits dep s.reached call same pid done
+    obtain ⟨now, -, record, only⟩ := Cranks.price_effect call lim done
     rw [← same]
     by_cases named : k = call.mkt.key
     · have size : (d.after.acctOrEmpty call.mkt.key).data.size = Rec.Market.size.toNat := record.2.2.1

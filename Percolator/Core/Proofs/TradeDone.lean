@@ -36,7 +36,9 @@ def termsOf (m : Rec.Market) : TradeStep.Terms where
   active := m.status == STATUS_ACTIVE
   feeBps := m.tradeFeeBps
   maxContracts := m.maxOi
-  maxMoveBps := m.maxMoveBps
+  premTop := Impl.Funding.top m.fundingCfg m.maxMoveBps
+  premSpeed := Impl.Funding.speed m.fundingCfg (Impl.Funding.top m.fundingCfg m.maxMoveBps)
+  lastSlot := m.lastOracleSlot
   premium := m.tradeFeeBps != 0
 
 /-- The numbers of a market that a fill changes. -/
@@ -47,6 +49,8 @@ def bookOf (m : Rec.Market) : Book where
   openLegs := m.activeLegs
   fees := m.rewardAccrued
   premium := m.premiumEwma
+  premiumSlot := m.premiumSlot
+  fundingOwed := m.fundingOwed
 
 /-- The market with these numbers. Nothing else of it changes. -/
 def marketWith (m : Rec.Market) (b : Book) : Rec.Market :=
@@ -54,7 +58,7 @@ def marketWith (m : Rec.Market) (b : Book) : Rec.Market :=
     oiLong := b.long.contracts, rawBasisLong := b.long.units, oiShort := b.short.contracts
     rawBasisShort := b.short.units, realizedPool := b.pool.cash, insurance := b.pool.insurance
     totalPosPnl := b.pool.owed, insFronted := b.pool.lent, activeLegs := b.openLegs, rewardAccrued := b.fees
-    premiumEwma := b.premium }
+    premiumEwma := b.premium, premiumSlot := b.premiumSlot, fundingOwed := b.fundingOwed }
 
 /-- The position that a record holds. -/
 def positionOf (l : Rec.Leg) : Position where
@@ -79,7 +83,8 @@ def purseOf (c : Chain) (p : Pubkey) : Purse :=
 
 /-- One fill as the calculation takes it. `d.a` is the taker. "Only reduce" is checked in the header. -/
 def offerOf (d : Deal) (f : Fill) : Offer :=
-  ⟨termsOf (f.m d.before), ⟨UInt64.ofNat f.qty, UInt64.ofNat f.price⟩, bookOf (f.m d.before), f.buyer = d.a,
+  ⟨termsOf (f.m d.before), ⟨UInt64.ofNat f.qty, UInt64.ofNat f.price⟩, d.before.slot, bookOf (f.m d.before),
+    f.buyer = d.a,
     read d.before d.a f.market, read d.before d.b f.market⟩
 
 /-! ### The header checks -/

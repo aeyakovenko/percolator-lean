@@ -326,6 +326,8 @@ import Percolator.Core.Proofs.TradeBatchExample
 import Percolator.Core.Proofs.CreditSafe
 import Percolator.Core.Proofs.TradeCredit
 import Percolator.Core.Proofs.TradeEffects
+import Percolator.Core.Proofs.FundingArith
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.TradeStep
 import Percolator.Core.Audit.Headline
 import Percolator.Core.Proofs.Headline
@@ -356,6 +358,7 @@ import Percolator.Core.Proofs.NeverStep
 import Percolator.Core.Proofs.PayStep
 import Percolator.Core.Proofs.TradeDone
 import Percolator.Core.Proofs.TradeSentences
+import Percolator.Core.Proofs.TradeSentence8
 import Percolator.Core.Audit.TradeWords
 import Percolator.Core.Audit.Trade
 import Percolator.Core.Audit.TradeOp11
@@ -488,6 +491,7 @@ import Percolator.Core.Proofs.TradeWithMatcherAfter
 import Percolator.Core.Proofs.TradeWithMatcherAsk
 import Percolator.Core.Proofs.TradeWithMatcherFill
 import Percolator.Core.Proofs.TradeWithMatcherStep
+import Percolator.Core.Proofs.TradeWithMatcherWords
 import Percolator.Matchers.Proofs.LimitExternal
 import Percolator.Core.Proofs.StoryBothWays
 import Percolator.Core.Proofs.StoryTwice

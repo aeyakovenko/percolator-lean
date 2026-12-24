@@ -52,7 +52,7 @@ open Percolator.Core.Proofs.TradeDone (termsOf bookOf marketWith read purseOf St
 /-- **`Opened`, and the hand-over as a fill** between the buyer and the seller. -/
 structure Filled (h : Hit) (gains other : UInt64) (o : Output) (b : Between) : Prop
     extends Opened h gains other o b where
-  run : (fill h.fillTerms ⟨b.qty, 0⟩ (bookOf h.m) (h.start b.fee h.buyer) (h.start b.fee h.seller)).eval =
+  run : (fill h.fillTerms ⟨b.qty, 0⟩ 0 (bookOf h.m) (h.start b.fee h.buyer) (h.start b.fee h.seller)).eval =
     .ok (o.m, (if h.pos.long = 0 then b.x else b.y, if h.pos.long = 0 then b.tx else b.ty),
       (if h.pos.long = 0 then b.y else b.x, if h.pos.long = 0 then b.ty else b.tx))
 

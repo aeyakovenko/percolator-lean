@@ -50,8 +50,8 @@ def request : MatcherRequest := TradeOp23.request chain (key 51) (key 41) orders
 
 /-- `Sane` does not read an account that the program does not own, before or after. -/
 theorem sane_frame {c c' : Chain} {pid dex x : Pubkey} (same : ∀ k, k ≠ x → c'.acctOrEmpty k = c.acctOrEmpty k)
-    (was : (c.acctOrEmpty x).owner ≠ pid) (now : (c'.acctOrEmpty x).owner ≠ pid) (sane : Sane c pid dex) :
-    Sane c' pid dex := by
+    (was : (c.acctOrEmpty x).owner ≠ pid) (now : (c'.acctOrEmpty x).owner ≠ pid) (later : c.slot ≤ c'.slot)
+    (sane : Sane c pid dex) : Sane c' pid dex := by
   have at_ : ∀ {k : Pubkey}, (c'.acctOrEmpty k).owner = pid → c'.acctOrEmpty k = c.acctOrEmpty k := fun h =>
     same _ fun is => now (is ▸ h)
   have market : ∀ {k}, MarketOf c' pid dex k → MarketOf c pid dex k ∧ marketAt c' k = marketAt c k := by
@@ -90,7 +90,7 @@ theorem sane_frame {c c' : Chain} {pid dex x : Pubkey} (same : ∀ k, k ≠ x �
     rw [there.2]
     exact ⟨there.1, rest⟩
   · rw [(market isM).2]
-    exact limits k (market isM).1
+    exact ⟨(limits k (market isM).1).1, UInt64.le_trans (limits k (market isM).1).2 later⟩
   · have e : c'.acctOrEmpty k = c.acctOrEmpty k := by
       rcases is with ⟨-, h⟩ | h | h
       · exact at_ h.1
@@ -124,7 +124,7 @@ theorem ctx_is : (chain.acctOrEmpty (key 41)).owner = key 40 ∧ (chain.acctOrEm
 
 theorem sane : Sane chain (key 1) (key 10) :=
   sane_frame (fun _ => same_accounts) (by rw [TradeOp23.Example.ctx_before.1]; decide)
-    (by rw [ctx_is.1]; decide) TradeOp23.Example.sane
+    (by rw [ctx_is.1]; decide) (UInt64.le_refl _) TradeOp23.Example.sane
 
 /-! ### The PropAMM accepts the request of this call -/
 

@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import LeanSVM.Verify.OfferCallWorks
 import Percolator.Core.Proofs.TakeoverRan
 import Percolator.Core.Proofs.TradeRows
@@ -412,16 +413,16 @@ theorem side_done (h : TakeoverText.Hit) {p : Pubkey} (sane : Positions.Sane h.b
 
 /-! ### The market -/
 
-theorem market_written {d : ByteArray} (size : d.size = 440) (marker : byteArrayReadU32 d 0 = Rec.Market.marker)
+theorem market_written {d : ByteArray} (size : d.size = 456) (marker : byteArrayReadU32 d 0 = Rec.Market.marker)
     (b : Impl.TradeFill.Book) :
     let d' := OfferCall.put d 0 (Impl.TradeRecords.bookWords b)
-    Rec.Market.readBytes d' = TradeDone.marketWith (Rec.Market.readBytes d) b ∧ d'.size = 440 ∧
+    Rec.Market.readBytes d' = TradeDone.marketWith (Rec.Market.readBytes d) b ∧ d'.size = 456 ∧
       byteArrayReadU32 d' 0 = Rec.Market.marker := by
   intro d'
   let ps : List Rec.Market.Put := [.oiLong b.long.contracts, .rawBasisLong b.long.units, .oiShort b.short.contracts,
     .rawBasisShort b.short.units, .realizedPool b.pool.cash, .insurance b.pool.insurance,
     .totalPosPnl b.pool.owed, .insFronted b.pool.lent, .activeLegs b.openLegs, .rewardAccrued b.fees,
-    .premiumEwma b.premium]
+    .premiumEwma b.premium, .premiumSlot b.premiumSlot, .fundingOwed b.fundingOwed]
   have is : d' = Words.put d (Rec.Market.set ps).words := by
     change OfferCall.put d 0 (Impl.TradeRecords.bookWords b) = _
     rw [put_is]
@@ -720,7 +721,7 @@ theorem accepted (bounds : AgaveTxBounds c ms sg ix) {b : OfferCall.Asked Read S
       call.legOf x i, gains, decide (Positions.Young c (marketAt c e.key) ∧ Positions.Priced c p), other,
       TradeDone.bookOf (marketAt c e.key), TradeDone.read c q e.key, TradeDone.read c p e.key, TradeDone.purseOf c q,
       TradeDone.purseOf c p⟩ :=
-    ⟨TakeoverDone.limits_of (sane.2.2.1 _ isM),
+    ⟨TakeoverDone.limits_of (sane.limits _ isM),
       TakeoverDone.mark_of (marketAt c e.key) ▸ UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun z =>
         priced (UInt64.toNat_inj.mp z)),
       TakeoverDone.numbers sane B.loser isM upQ, TakeoverDone.numbers sane B.taker isM upP,
@@ -869,7 +870,7 @@ theorem accepted (bounds : AgaveTxBounds c ms sg ix) {b : OfferCall.Asked Read S
     rw [d3maker, put_is, freeL, eqQ.1, eqQ.2.1, eqQ.2.2]
     rfl
   rw [markets, headP, headQ] at outIs
-  have mSize : (c.acctOrEmpty e.key).data.size = 440 := isM.2.1
+  have mSize : (c.acctOrEmpty e.key).data.size = 456 := isM.2.1
   have nowP := written p (headed T2 q') (by
     rw [outIs, hp]
     exact List.mem_cons_of_mem _ List.mem_cons_self) (by rw [goodP.size]; omega)

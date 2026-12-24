@@ -45,7 +45,7 @@ structure Steps (i : Input) (o : Output) (b : Between) : Prop where
   qty : (taken b.held i.asks b.need b.smallest).eval = .ok b.qty
   fee : (feeFor i.t i.feeBps i.side (i.x.long + i.x.short) b.held i.x.lock b.qty).eval = .ok b.fee
   /-- The hand-over at the mark, free, after the fee has left the lock. -/
-  fill : (fillTaker (i.x.long != 0) { i.t with feeBps := 0 } ⟨b.qty, 0⟩ i.m i.y
+  fill : (fillTaker (i.x.long != 0) { i.t with feeBps := 0 } ⟨b.qty, 0⟩ 0 i.m i.y
     { i.x with lock := i.x.lock - b.fee }).eval = .ok (o.m, (b.y, b.ty), (b.x, b.tx))
   gets : (checkedAdd b.ty.gets b.fee).eval = .ok b.gets
   loser : (i.p.add i.x b.x b.tx).eval = .ok b.p1 ∧ b.p1.settled.eval = .ok b.p2 ∧ (o.p, o.x) = topUp b.p2 b.x

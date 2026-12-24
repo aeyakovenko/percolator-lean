@@ -18,11 +18,11 @@ open Percolator Percolator.Core.Audit.Cranks
 /-- The accounts of a price update, with their writable and signer flags: the market, and the key that signs. -/
 def asked (market oracle : Pubkey) : List (Pubkey × Bool × Bool) := [(market, true, false), (oracle, false, true)]
 
-/-- Core would take the price: its own `Allowed` of Op 4 holds for the call on the chain `c`, and the calling program
-is not Core itself. -/
+/-- Core would take the price: the market is within Core's limits, as every market is that Core made, and Core's own
+`Allowed` of Op 4 holds for the call on the chain `c`. The calling program is not Core itself. -/
 def CoreWouldTake (c : Chain) (caller core market oracle : Pubkey) (data : List UInt8) : Prop :=
   core ≠ caller ∧ ∃ d : Price, d.c = c ∧ d.pid = core ∧ d.sg = [oracle] ∧ d.ix = ⟨data.toArray⟩ ∧
-    d.metas = metasOf (asked market oracle) ∧ d.Allowed
+    d.metas = metasOf (asked market oracle) ∧ Positions.Limits d.mkt.before ∧ d.Allowed
 
 /-- ASSUMED about Solana: a call of the real Core that would succeed does succeed (`AnswersIfRuns`), on the accounts as
 they are when the caller has written `written`. -/

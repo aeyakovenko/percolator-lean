@@ -22,10 +22,12 @@ open Percolator.Core.Proofs.PortfolioLegs (ceil_same)
 
 def termsOf (m : Rec.Market) : Impl.TradeStep.Terms :=
   ⟨⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩, m.tradeFeeBps, m.maxOi,
-    m.maxMoveBps, m.tradeFeeBps != 0⟩
+    Impl.Funding.top m.fundingCfg m.maxMoveBps,
+    Impl.Funding.speed m.fundingCfg (Impl.Funding.top m.fundingCfg m.maxMoveBps), m.lastOracleSlot, m.tradeFeeBps != 0⟩
 def bookOf (m : Rec.Market) : Book :=
   ⟨⟨m.kLong, m.oiLong, m.rawBasisLong⟩, ⟨m.kShort, m.oiShort, m.rawBasisShort⟩,
-    ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted⟩, m.activeLegs, m.rewardAccrued, m.premiumEwma⟩
+    ⟨m.realizedPool, m.insurance, m.totalPosPnl, m.insFronted⟩, m.activeLegs, m.rewardAccrued, m.premiumEwma,
+    m.premiumSlot, m.fundingOwed⟩
 def holding (l : Rec.Leg) : Position :=
   ⟨if l.side = SIDE_LONG then l.rawBasis else 0, if l.side = SIDE_SHORT then l.rawBasis else 0, l.entryK, l.posPnl,
     l.cachedMm, l.cachedIm, l.lockedMm⟩

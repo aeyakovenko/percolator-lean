@@ -175,8 +175,8 @@ theorem price_lend : LendStep IxOp.updateOracle :=
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
     have done : call.ok := ok
-    obtain ⟨-, -, -, -, signs, -, active, key, -⟩ := (price_works call).mp done
-    obtain ⟨now, -, -, only⟩ := price_effect call done
+    obtain ⟨-, -, -, -, signs, -, active, key⟩ := price_checks call done
+    obtain ⟨_, -, now, -, -, only⟩ := price_written call done
     by_cases here : k = call.mkt.key
     · refine .inr ⟨.le (Nat.le_of_eq ?_), rfl, ?_, ?_⟩
       · change (marketAt call.after k).insFronted.toNat = (marketAt call.c k).insFronted.toNat

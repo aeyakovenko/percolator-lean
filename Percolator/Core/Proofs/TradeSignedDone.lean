@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Audit.TradeOp11
 import Percolator.Core.Proofs.TradeBefore
 import Percolator.Core.Proofs.PortfolioLegs
@@ -162,7 +163,7 @@ theorem kind_of {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : P
 
 theorem within_of {c : Chain} {pid dex k : Pubkey} (sane : Sane c pid dex) (isM : MarketOf c pid dex k) :
     TradeFine.Within (termsOf (marketAt c k)) (bookOf (marketAt c k)) := by
-  obtain ⟨-, oiL, oiS, -, -, -, -, notional, ⟨-, mmim⟩, imb, -, -, minm, -⟩ := sane.2.2.1 k isM
+  obtain ⟨-, oiL, oiS, -, -, -, -, notional, ⟨-, mmim⟩, imb, -, -, minm, -⟩ := sane.limits k isM
   have maxOi : MAX_OI.toNat = 10 ^ 13 := by decide
   have most : MAX_MKT_NOTIONAL.toNat = 10 ^ 17 := by decide
   have pos : POS_SCALE.toNat = 1000000 := by decide
@@ -413,15 +414,16 @@ theorem market_fine {T M : ByteArray} {e : TrailEntry} {t : Impl.TradeStep.Terms
     {p q : Position} (terms : Impl.TradeRecords.termsOf (Impl.TradeRecords.market.eval e.acct.data) = t)
     (books : Impl.TradeRecords.bookOf (Impl.TradeRecords.market.eval e.acct.data) = book)
     (mine : held T (idAt e) = p) (theirs : held M (idAt e) = q) (sound : TradeEffects.Sound book p q)
-    (within : TradeFine.Within t book) : TradeAfter.MarketFine TradeSignedAfter.offer T M e := by
-  have is (o : Order) : TradeSignedAfter.offer o () (Impl.TradeRecords.market.eval e.acct.data) (held T (idAt e))
-      (held M (idAt e)) = ⟨t, ⟨o.qty, o.price⟩, book, true, p, q⟩ := by
+    (within : TradeFine.Within t book) (slot : UInt64) :
+    TradeAfter.MarketFine (TradeSignedAfter.offer slot) T M e := by
+  have is (o : Order) : TradeSignedAfter.offer slot o () (Impl.TradeRecords.market.eval e.acct.data) (held T (idAt e))
+      (held M (idAt e)) = ⟨t, ⟨o.qty, o.price⟩, slot, book, true, p, q⟩ := by
     unfold TradeSignedAfter.offer TradeSignedFill.offerOf
     rw [terms, books, mine, theirs]
   refine ⟨fun o u => ?_, fun o u res run => ?_⟩
   · have := is o
     cases u
-    exact this ▸ (sound : TradeAfter.SoundFor ⟨t, ⟨o.qty, o.price⟩, book, true, p, q⟩)
+    exact this ▸ (sound : TradeAfter.SoundFor ⟨t, ⟨o.qty, o.price⟩, slot, book, true, p, q⟩)
   · cases u
     rw [is o] at run
     simp only [TradeBatch.Offer.run, TradeFill.fillTaker_eq, ite_true, Scalar.eval_ok_bind,
@@ -710,9 +712,10 @@ open Classical in
 /-- The header checks of one traded market. `quiet`: with old prices nobody adds. -/
 theorem header_of (P : Passing t x done_) {A B : Pubkey} (OA : Owner t x A 1) (OB : Owner t x B 2) (two : A ≠ B)
     (isA : x.key 1 = A) (isB : x.key 2 = B) (z : One) (hz : z ∈ done_) (i : Nat)
-    (well : TradeSignedAfter.Good (call.legOf x z.i) () (Impl.TradeRecords.market.eval z.e.acct.data)
+    (well : TradeSignedAfter.Good t.c.slot (call.legOf x z.i) () (Impl.TradeRecords.market.eval z.e.acct.data)
       (held (x.acct 1).data (idAt z.e)) (held (x.acct 2).data (idAt z.e)) z.v)
-    (run : (TradeAfter.offerAt call TradeSignedAfter.offer x x (x.acct 1).data (x.acct 2).data (z, i)).run.eval =
+    (run : (TradeAfter.offerAt call (TradeSignedAfter.offer t.c.slot) x x (x.acct 1).data (x.acct 2).data (z,
+        i)).run.eval =
       .ok (TradeSums.resultOf z.v))
     (quiet : ¬ YoungFor t.c A t.fills → ¬ YoungFor t.c B t.fills →
       ¬ (TradeSums.resultOf z.v).taker.needsInitial = true ∧ ¬ (TradeSums.resultOf z.v).lp.needsInitial = true) :
@@ -802,7 +805,8 @@ theorem header_of (P : Passing t x done_) {A B : Pubkey} (OA : Owner t x A 1) (O
       exact notYoung (this active)
     have noAdd := quiet (notFor A) (notFor B)
     have filled := TradeBatch.run_ok run
-    have buys : (TradeAfter.offerAt call TradeSignedAfter.offer x x (x.acct 1).data (x.acct 2).data (z, i)).buys =
+    have buys : (TradeAfter.offerAt call (TradeSignedAfter.offer t.c.slot) x x (x.acct 1).data (x.acct 2).data (z,
+        i)).buys =
         true := rfl
     rw [buys, ite_eq_left rfl] at filled
     have terms := (P.viewIs _ he).1
@@ -1131,9 +1135,10 @@ theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
       unfold marketAt
       rw [← (marketAll e mem).1]
       exact ⟨TradeViews.terms_eval _, TradeViews.book_eval _⟩
-  have fine : ∀ e ∈ x.rest, TradeAfter.MarketFine TradeSignedAfter.offer (x.acct 1).data (x.acct 2).data e :=
+  have fine : ∀ e ∈ x.rest,
+      TradeAfter.MarketFine (TradeSignedAfter.offer t.c.slot) (x.acct 1).data (x.acct 2).data e :=
     fun e mem => market_fine (viewIs e mem).1 (viewIs e mem).2 (acctA ▸ heldIs A pa allA e mem)
-      (acctB ▸ heldIs B pb allB e mem) (sound e mem) (within_of sane (marketAll e mem).2)
+      (acctB ▸ heldIs B pb allB e mem) (sound e mem) (within_of sane (marketAll e mem).2) t.c.slot
   have purse (p : Pubkey) (is : PortfolioOf t.c t.pid t.dex.key p) (good : Good (t.c.acctOrEmpty p).data)
       (room : (portfolioAt t.c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt t.c p).totalIm.toNat ≤ 2 ^ 62) :
       TradeAfter.PurseOf (purseOf t.c p) (portfolioAt t.c p).capital (t.c.acctOrEmpty p).data := by
@@ -1164,8 +1169,13 @@ theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
   have countsNat := congrArg UInt64.toNat counts
   rw [TradeFirstPass.flags_nat] at countsNat
   dsimp only at countsNat
+  have atSlot := congrArg Impl.TradeRecords.St.slot checked.walked.state
+  dsimp only at atSlot
   obtain ⟨done_, X, Y, T', M', came⟩ := TradeAfter.after_ok TradeSignedAfter.isTrade TradeSignedAfter.atEnd
-    TradeSignedAfter.runs goodT goodM checked.nodup checked.few fine purseT purseM zero countsNat after
+    TradeSignedAfter.runs goodT goodM checked.nodup checked.few (by
+        rw [atSlot]; exact fine) purseT purseM zero countsNat
+    after
+  rw [atSlot] at came
   have member : ∀ z ∈ done_, (z.e, z.i) ∈ x.rest.zipIdx ∧ call.traded x z.i = true := fun z hz => by
     have : (z.e, z.i) ∈ done_.map fun z => (z.e, z.i) := List.mem_map_of_mem hz
     rw [came.which] at this
@@ -1234,9 +1244,9 @@ theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
     rfl
   -- the fills of the calculation
   have runOf : ∀ p ∈ done_.zipIdx,
-      (TradeAfter.offerAt call TradeSignedAfter.offer x x (x.acct 1).data (x.acct 2).data p).run.eval =
+      (TradeAfter.offerAt call (TradeSignedAfter.offer t.c.slot) x x (x.acct 1).data (x.acct 2).data p).run.eval =
         .ok (TradeSums.resultOf p.1.v) := fun p hp =>
-    (TradeSignedAfter.runs.run _ _ _ _ _ _ (came.good p hp)).1
+    ((TradeSignedAfter.runs t.c.slot).run _ _ _ _ _ _ (came.good p hp)).1
   have whole_ := came.whole
   have calculated := came.whole
   simp only [TradeBatch.whole, Scalar.eval_ok_bind] at calculated
@@ -1244,7 +1254,7 @@ theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
   obtain ⟨-, -, ⟨p1, p2, addT, settledT, topT, checkT⟩, q1, q2, addM, settledM, topM, checkM⟩ :=
     TradeBatch.batch_iff.mp batched
   have runsFine : ∀ r ∈ done_.zipIdx.map (fun p =>
-      (TradeAfter.offerAt call TradeSignedAfter.offer x x (x.acct 1).data (x.acct 2).data p,
+      (TradeAfter.offerAt call (TradeSignedAfter.offer t.c.slot) x x (x.acct 1).data (x.acct 2).data p,
         TradeSums.resultOf p.1.v)), TradeTops.Fine r.2.x ∧ TradeTops.Fine r.2.y := by
     intro r mem
     obtain ⟨p, hp, rfl⟩ := List.mem_map.mp mem
@@ -1261,7 +1271,7 @@ theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
     obtain ⟨r, hr, rfl⟩ := List.mem_map.mp mem
     exact (runsFine r hr).2
   have written : Written t.deal [] (done_.zipIdx.map (fun p =>
-      (TradeAfter.offerAt call TradeSignedAfter.offer x x (x.acct 1).data (x.acct 2).data p,
+      (TradeAfter.offerAt call (TradeSignedAfter.offer t.c.slot) x x (x.acct 1).data (x.acct 2).data p,
         TradeSums.resultOf p.1.v))) X Y := by
     have ms : TradeCame.Markets t.deal (x.rest.map (·.key)) done_ :=
       ⟨markets, fun z hz => ⟨List.mem_map_of_mem (inRest z hz), (marketAll _ (inRest z hz)).1,
@@ -1291,10 +1301,10 @@ theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
         rfl
       exact this
   have offers : done_.zipIdx.map
-      (TradeAfter.offerAt call TradeSignedAfter.offer x x (x.acct 1).data (x.acct 2).data) =
+      (TradeAfter.offerAt call (TradeSignedAfter.offer t.c.slot) x x (x.acct 1).data (x.acct 2).data) =
       t.fills.map (TradeDone.offerOf t.deal) := by
     have each : ∀ z ∈ done_, ∀ i : Nat,
-        TradeAfter.offerAt call TradeSignedAfter.offer x x (x.acct 1).data (x.acct 2).data (z, i) =
+        TradeAfter.offerAt call (TradeSignedAfter.offer t.c.slot) x x (x.acct 1).data (x.acct 2).data (z, i) =
           TradeDone.offerOf t.deal (fillOf x (z.e, z.i)) := by
       intro z hz i
       have mem := inRest z hz
@@ -1306,7 +1316,7 @@ theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
       unfold fillOf
       dsimp only [TradeText.Fill.m]
       rw [UInt64.ofNat_toNat, UInt64.ofNat_toNat]
-      change _ = Offer.mk _ _ _ true (TradeDone.read t.c t.buyer.key z.e.key)
+      change _ = Offer.mk _ _ _ _ true (TradeDone.read t.c t.buyer.key z.e.key)
         (TradeDone.read t.c t.seller.key z.e.key)
       rw [← key1, ← key2]
       exact rfl

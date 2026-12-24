@@ -48,8 +48,8 @@ def ThePriceIsTheFeeds : Prop := ∀ (ada core : Deployment) (c c' : Chain) (dex
   (marketAt c' mkt).marketId = (marketAt c mkt).marketId →
   let m := marketAt c mkt; let m' := marketAt c' mkt
   (m'.markPrice = m.markPrice ∧ m'.lastOracleSlot = m.lastOracleSlot ∧ m'.kLong = m.kLong ∧ m'.kShort = m.kShort) ∨
-  ∃ (d : Crank) (u : Percolator.Oracle.Update), Ran d ada c e c' ∧ d.adapter.key = a ∧ d.market.key = mkt ∧
-    d.facts.decides = .ok u ∧ m'.markPrice = u.mark ∧ m'.lastOracleSlot = c.slot
+  ∃ (d : Crank) (u : UInt64), Ran d ada c e c' ∧ d.adapter.key = a ∧ d.market.key = mkt ∧
+    d.facts.decides = .ok u ∧ m'.markPrice = u ∧ m'.lastOracleSlot = c.slot
 
 /-- After any step the market still gets its price from the adapter. -/
 def ItStaysFed : Prop := ∀ (ada core : Deployment) (c c' : Chain) (dex mkt a : Pubkey) (e : TxEntry) runs,

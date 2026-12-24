@@ -179,7 +179,7 @@ fn a_wrong_length(op: u8) {
         w.market_ix(RESOLVE, btc),
         w.close_portfolio_ix(ann.pfl, owner),
         w.close_market_ix(btc, admin.pubkey()),
-        ix_update_oracle(w.core, btc, admin.pubkey(), PRICE, 0, 0),
+        ix_update_oracle(w.core, btc, admin.pubkey(), PRICE),
         w.trade_ix(btc, &ann, &bob, U, 0),
     ];
     let keys = [&ann.kp, &bob.kp, &admin, &new_dex, &new_market, &new_portfolio];

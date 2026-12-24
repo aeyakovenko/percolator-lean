@@ -29,8 +29,8 @@ private theorem nothing (k : UInt64) (p : Impl.Settle.Pool) :
   omega
 
 /-- A fill between two traders with nothing in the market takes no money out of it. -/
-private theorem fill_adds {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position}
-    {ta tb : Tally} (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb)))
+private theorem fill_adds {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
+    {ta tb : Tally} (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb)))
     (za : a = ⟨0, 0, 0, 0, 0, 0, 0⟩) (zb : b = ⟨0, 0, 0, 0, 0, 0, 0⟩) :
     m.pool.cash.toNat + m.pool.insurance.toNat + m.fees.toNat ≤
       m'.pool.cash.toNat + m'.pool.insurance.toNat + m'.fees.toNat := by

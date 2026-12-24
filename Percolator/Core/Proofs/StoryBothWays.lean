@@ -19,7 +19,7 @@ open Percolator.Core.Proofs.Story
 def apart : World := { risen with
     second := marketOf 2 [(280, 950000), (288, 1020), (296, 4611686018427387904), (304, 4611686027927387904),
       (312, 4611686008927387904), (320, 10000000), (328, 10000000), (336, 10000000), (344, 10000000), (352, 2),
-      (400, 20000)] }
+      (400, 20000), (440, 1011)] }
 
 theorem small_risen : Small risen := small_of (by decide +kernel)
 
@@ -35,6 +35,7 @@ theorem apart_allowed : (priceCall small_risen .two 950000).Allowed := by
 
 theorem to_apart : Leads risen (priceMetas .two) [priceKey] (priceData 950000) apart :=
   price_step small_risen .two apart.second ⟨by decide +kernel, by decide +kernel⟩ ⟨rfl, rfl, by decide⟩ 950000
+    (by limits)
     apart_allowed (price_numbers _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel)
       (by decide +kernel) (by decide +kernel) (by decide +kernel) apart_record)
 

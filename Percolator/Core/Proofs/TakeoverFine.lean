@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.SaneLimits
 import Percolator.Core.Proofs.TakeoverFilled
 
 /-!
@@ -65,7 +66,7 @@ theorem numbers_of {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) 
 theorem sound {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) (fee : UInt64) :
     Sound (bookOf h.m) (h.start fee h.buyer) (h.start fee h.seller) := by
   have isM := done.records.2.2
-  have limits := sane.2.2.1 h.market isM
+  have limits := sane.limits h.market isM
   obtain ⟨-, -, -, longCut, shortCut, -⟩ := limits
   have b := buyer_is h
   have s := seller_is h

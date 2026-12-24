@@ -72,7 +72,8 @@ def request (c : Chain) (maker ctx : Pubkey) (os : List OrderLine) : MatcherRequ
   ⟨number c ctx, os.map (row c maker)⟩
 
 /-- What the matcher is given: its own account to write, the maker's portfolio and the instructions sysvar to read.
-Nobody's signature. -/
+Nobody's signature. It is not given the market: a matcher that wants the premium reads it in an instruction of its
+own. -/
 def given (ctx maker instructions : Pubkey) : List (Pubkey × Bool × Bool) :=
   [(ctx, true, false), (maker, false, false), (instructions, false, false)]
 

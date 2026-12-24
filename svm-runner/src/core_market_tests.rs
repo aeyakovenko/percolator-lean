@@ -32,58 +32,95 @@ fn fees_handovers_and_a_flip() {
     w.check();
 }
 
-/// The oracle can let one side pay the other, but only as fast as the market allows.
-#[test]
-fn funding_goes_both_ways() {
-    let mut w = World::new();
-    // at most 1% in eight hours
-    let btc = w.market_with(&Terms { funding_cfg: 100 << 32, ..w.terms() });
-    let without = w.market();
-    let (ann, bob) = (w.owner(100 * U), w.owner(100 * U));
-    w.trade(btc, &ann, &bob, 2 * U).unwrap();
-    w.trade(without, &ann, &bob, U).unwrap();
-    let admin = w.admin.insecure_clone();
-    w.prices(&[]);
-    let most = 27_777_777; // for 200 slots, for one coin, in index units (10,000 to a unit of price)
-    // what is paid rounds up and what is received rounds down, so both ways leave each one unit short
-    for (side, money) in [(0, (100 * U - 5_556, 100 * U + 5_555)), (1, (100 * U - 1, 100 * U - 1))] {
-        w.wait(200);
-        let price = |w: &World, mkt: Address, funding: u64| {
-            ix_update_oracle(w.core, mkt, admin.pubkey(), PRICE, side, funding)
-        };
-        w.refused(price(&w, btc, most + 1), &[&admin], "too much for 200 slots");
-        w.refused(price(&w, without, 1), &[&admin], "a market without funding");
-        w.send(price(&w, btc, most), &[&admin]).unwrap();
-        w.price(without, PRICE);
-        w.keeper();
-        assert_eq!((w.money(&ann), w.money(&bob)), money);
-        w.check();
-    }
+/// A market with funding, a premium that does not fade, and a fee, so that trades move the premium.
+fn funding_terms(w: &World, cap_bps: u64) -> Terms {
+    Terms { funding_cfg: cap_bps << 32, trade_fee_bps: 10, max_staleness: 100_000, ..w.terms() }
 }
 
-/// The smallest rate, on $100: the payer cranks every slot for 100 slots, and the receiver gets what one crank after
-/// 100 slots gives. A slot's funding is a small part of one unit of price.
+/// `buyer` buys a coin from `seller` above the mark: this moves the premium up.
+fn buy_dear(w: &mut World, mkt: Address, buyer: &Owner, seller: &Owner, price: u64) {
+    w.send(w.trade_ix(mkt, buyer, seller, U, price), &[&buyer.kp, &seller.kp]).unwrap();
+}
+
+/// A premium of 0.1% for eight hours on $10,000: the long pays the short $10.
 #[test]
-fn funding_cranked_every_slot() {
+fn eight_hours_of_premium() {
     let mut w = World::new();
-    let terms = Terms { funding_cfg: 1 << 32, ..w.terms() };
+    let btc = w.market_with(&funding_terms(&w, 100));
+    let (ann, bob) = (w.owner(2_000 * U), w.owner(2_000 * U));
+    // 100 coins at 0.4% above the mark of $100: the premium moves a quarter of the way there, to 0.1%
+    w.send(w.trade_ix(btc, &ann, &bob, 100 * U, 100_400_000), &[&ann.kp, &bob.kp]).unwrap();
+    w.keeper();
+    let start = (w.money(&ann), w.money(&bob));
+    w.wait(72_000);
+    w.price(btc, PRICE);
+    w.keeper();
+    assert_eq!((start.0 - w.money(&ann), w.money(&bob) - start.1), (10 * U, 10 * U));
+    w.check();
+}
+
+/// Ten updates charge what one update over the same slots charges.
+#[test]
+fn funding_does_not_depend_on_who_cranks() {
+    let mut w = World::new();
+    let terms = funding_terms(&w, 100);
     let (often, once) = (w.market_with(&terms), w.market_with(&terms));
     let (ann, bob) = (w.owner(100 * U), w.owner(100 * U));
     let (cat, dan) = (w.owner(100 * U), w.owner(100 * U));
-    w.trade(often, &ann, &bob, 5 * U).unwrap();
-    w.trade(once, &cat, &dan, 5 * U).unwrap();
-    let admin = w.admin.insecure_clone();
-    w.prices(&[]);
-    let price = |w: &World, mkt: Address, funding: u64| ix_update_oracle(w.core, mkt, admin.pubkey(), PRICE, 0, funding);
-    let start = (w.money(&bob), w.money(&dan));
-    for _ in 0..100 {
-        w.wait(1);
-        w.send(price(&w, often, 1_388), &[&admin]).unwrap(); // all that one slot allows
-    }
-    w.send(price(&w, once, 138_888), &[&admin]).unwrap();
+    buy_dear(&mut w, often, &ann, &bob, 102 * U);
+    buy_dear(&mut w, once, &cat, &dan, 102 * U);
     w.keeper();
-    // $0.0000139 a coin, 5 coins
-    assert_eq!((w.money(&bob) - start.0, w.money(&dan) - start.1), (69, 69));
+    let start = (w.money(&ann), w.money(&bob), w.money(&cat), w.money(&dan));
+    for _ in 0..10 {
+        w.wait(720);
+        w.price(often, PRICE);
+    }
+    w.price(once, PRICE);
+    w.keeper();
+    let paid = (start.0 - w.money(&ann), w.money(&bob) - start.1);
+    assert_eq!(paid, (start.2 - w.money(&cat), w.money(&dan) - start.3));
+    // the largest premium is the market's step, 0.75%: a quarter of it for eight hours, on $100, for a tenth of that
+    assert_eq!(paid, (18_750, 18_750));
+    w.check();
+}
+
+/// A premium counts from its trade on: who moves it just before an update earns nothing.
+#[test]
+fn a_trade_before_the_update_earns_nothing() {
+    let mut w = World::new();
+    let btc = w.market_with(&funding_terms(&w, 100));
+    let (ann, bob) = (w.owner(100 * U), w.owner(100 * U));
+    let (eve, other) = (w.owner(100 * U), w.owner(100 * U));
+    w.trade(btc, &ann, &bob, U).unwrap();
+    w.keeper();
+    let start = (w.money(&ann), w.money(&bob));
+    w.wait(7_200);
+    buy_dear(&mut w, btc, &eve, &other, 102 * U);
+    w.price(btc, PRICE);
+    w.keeper();
+    assert_eq!((w.money(&ann), w.money(&bob)), start);
+    w.check();
+}
+
+/// What does not fit into the price step of a late update stays owed, and the next update charges it.
+#[test]
+fn a_late_update_carries_the_rest() {
+    let mut w = World::new();
+    let btc = w.market_with(&funding_terms(&w, 1_000));
+    let (ann, bob) = (w.owner(100 * U), w.owner(100 * U));
+    buy_dear(&mut w, btc, &ann, &bob, 104_900_000);
+    w.keeper();
+    let start = w.money(&ann);
+    w.wait(432_000);
+    w.price(btc, PRICE);
+    w.keeper();
+    // the largest step is 0.75%
+    assert_eq!(start - w.money(&ann), 750_000);
+    w.wait(2);
+    w.price(btc, PRICE);
+    w.keeper();
+    // 0.1875% per eight hours, on $100, for 48 hours and two more slots
+    assert_eq!(start - w.money(&ann), 1_125_006);
     w.check();
 }
 
@@ -233,7 +270,7 @@ fn out_at_the_real_price() {
     w.trade(btc, &ann, &bob, U).unwrap();
     w.wait(2);
     let admin = w.admin.insecure_clone();
-    let real = ix_update_oracle(w.core, btc, admin.pubkey(), 80 * U, 0, 0);
+    let real = ix_update_oracle(w.core, btc, admin.pubkey(), 80 * U);
     w.refused(real, &[&admin], "too far for a market with positions");
     let open = w.trade_ix(btc, &cat, &bob, U, 82 * U);
     w.refused(open, &[&cat.kp, &bob.kp], "to open so far from the mark");

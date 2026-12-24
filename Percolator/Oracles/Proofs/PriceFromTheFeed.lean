@@ -5,6 +5,7 @@ import Percolator.Core.Proofs.RowTables
 import Percolator.Core.Proofs.Price
 import Percolator.Core.Proofs.HistoryOps
 import Percolator.Insurance.Proofs.ShareCore
+import Percolator.Insurance.Proofs.WithdrawArrives
 
 /-! # A market with the oracle adapter gets its price from the feed only
 
@@ -53,7 +54,7 @@ private theorem one_price {core : Deployment} {a b : Chain} {metas : List TxAccM
   have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
   let call : Core.Audit.Cranks.Price := { d with enough := Nat.le_of_eq count.symm }
   have fine : call.ok := ok
-  obtain ⟨now, -, -, only⟩ := Core.Audit.Cranks.price_effect call fine
+  obtain ⟨_, -, now, -, -, only⟩ := Core.Audit.Cranks.price_written call fine
   have after : marketAt d.committed mkt = marketAt d.after mkt := by
     unfold marketAt
     rw [d.after_acct ok (.inl (by rw [done]; exact holds))]
@@ -62,6 +63,7 @@ private theorem one_price {core : Deployment} {a b : Chain} {metas : List TxAccM
   by_cases here : mkt = call.mkt.key
   · refine .inr ⟨?_, signed⟩
     rw [show marketAt d.after mkt = call.mkt.after from by rw [here]; rfl, now, ← start]
+    rfl
   · have untouched : d.after.acctOrEmpty mkt = d.c.acctOrEmpty mkt :=
       call.after_of_onlyChanges fine only fun m => here (List.mem_singleton.mp m)
     have eq : marketAt d.after mkt = marketAt a mkt := by
@@ -297,29 +299,16 @@ theorem crank_runs_core (d : Crank) (ok : d.ok)
   · exact (held a member).trans (by rw [untouched])
   · exact holds d.market.key false listed (by rw [untouched]; exact size) (by rw [untouched]; exact small)
 
-/-- The price in the data of an update, whatever follows it. `askedIs` (`WithdrawArrives`) does once #412 cuts the
-request to `[4, price]`. -/
-private theorem price_asked {ix : ByteArray} {op : UInt8} {v : UInt64} {rest : List UInt8}
-    (data : ix.data.toList = op :: (u64ToLeBytes v ++ rest)) :
-    byteArrayReadU64 ix 1 = v ∧ 0 < ix.size ∧ byteArrayRead ix 0 = op := by
-  obtain rfl : ix = ⟨(op :: (u64ToLeBytes v ++ rest)).toArray⟩ := by
-    apply ByteArray.ext
-    rw [← data, Array.toArray_toList]
-  refine ⟨LeanSVM.Verify.MemBytes.byteArrayReadU64_of_word fun k hk => ?_, Nat.succ_pos _, rfl⟩
-  have cases : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by omega
-  rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  all_goals rfl
-
 /-! ### Step 5: what Core does with that call
 
 The clock of `c₀` is not the clock of the caller: `Deployed` does not say so. So nothing about the slot here
 (step 1 gives it).
 -/
-theorem core_takes_price {core mkt authority : Pubkey} {u : Percolator.Oracle.Update} {c c' : Chain}
+theorem core_takes_price {core mkt authority : Pubkey} {u : UInt64} {c c' : Chain}
     (ran : CalleeRan core Percolator.Core.program (request u) [(mkt, true, false), (authority, false, true)] c c') :
-    (marketAt c' mkt).markPrice = u.mark ∧ (c'.acctOrEmpty mkt).data.size = (c.acctOrEmpty mkt).data.size := by
+    (marketAt c' mkt).markPrice = u ∧ (c'.acctOrEmpty mkt).data.size = (c.acctOrEmpty mkt).data.size := by
   obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, data, -, bounds, run, rfl⟩ := ran
-  obtain ⟨priceIs, long, byte⟩ := price_asked data
+  obtain ⟨priceIs, long, byte⟩ := Insurance.Proofs.WithdrawArrives.askedIs data
   let d : Core.Audit.Cranks.Price :=
     ⟨c, core, signers, ix, metasOf [(mkt, true, false), (authority, false, true)], inner, linked, returns,
       (by decide : 2 ≤ 2), bounds, ⟨long, byte⟩, policy, unlinked⟩
@@ -328,7 +317,7 @@ theorem core_takes_price {core mkt authority : Pubkey} {u : Percolator.Oracle.Up
   have committed : d.committed = commitIx c d.metas signers post := by
     unfold Attempt.committed
     rw [entry]
-  obtain ⟨effect, ⟨live, only, size⟩, -⟩ := Core.Audit.Cranks.price_effect d ok
+  obtain ⟨_, -, effect, ⟨live, only, size⟩, -⟩ := Core.Audit.Cranks.price_written d ok
   have stays : (d.after.acctOrEmpty mkt).lamports ≠ 0 := fun none =>
     live ((congrArg (·.lamports) only).symm.trans none)
   have new : d.mkt.new = d.committed.acctOrEmpty mkt := d.after_survivor ok stays

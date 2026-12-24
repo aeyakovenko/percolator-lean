@@ -55,27 +55,27 @@ def CertifiedTarget.entry : CertifiedTarget → String
 
 /-- Pinned ELF byte size (`expectedElfSize`) for each certified target. -/
 def CertifiedTarget.expectedSize : CertifiedTarget → Nat
-  | .core => 249776
+  | .core => 265896
   | .insuranceModule => 47160
   | .rewardModule => 36752
   | .governanceModule => 30688
   | .incentivesModule => 66976
-  | .oracleAdapter => 69448
-  | .ewmaOracle => 50816
+  | .oracleAdapter => 67768
+  | .ewmaOracle => 53184
   | .propAmm => 13656
   | .limitBook => 25896
 
 /-- Pinned lowercase FIPS 180-4 SHA-256 hex digest (`expectedSha256Hex`) for each target. -/
 def CertifiedTarget.expectedDigest : CertifiedTarget → String
-  | .core => "e3e1f07402d47fcb50ac84af86d7a3abbf658f9f3921fb04fd8e5f4aaf6be6ed"
-  | .insuranceModule => "dcf52deae919008150547203676311ef3dfc5553c195c843ecd951e081cbc39b"
-  | .rewardModule => "1985d5bc76a09065111ac7c63ee9eb1f6ad52b61b816f4bc7f5284ede77200e3"
+  | .core => "33383467d2eac36c7f6853cd63abca2e926d249479d668eb85faf1e5058fdcf9"
+  | .insuranceModule => "c6ecb9d0f9c31bd3c69146a7e0e39c1c6e47f2a044c013ca5901531385fe18ec"
+  | .rewardModule => "c77eec54ac0dcab04bf337a2f08cfb0cac6e34c25ae08ebb0a7612c49ef8fb3f"
   | .governanceModule => "4097d42bd8d71b609a0f368597d4e6897f5e482eca1c8d7e46f70fe5992b64ce"
   | .incentivesModule => "e5bf7b8dd4e43b9d4018998b9c69e0f84afd26666767453d265ff92cb866e88b"
-  | .oracleAdapter => "c6070b3303ef1ba2519066b7891b4230cd3b9cdcc3b89529650c013f0a1c4c45"
-  | .ewmaOracle => "de19208316e881cdd3dee1ef7d563cb48b88509ae65515511288321233909f47"
+  | .oracleAdapter => "3f994036401631fdd16bc3a902e9695a0c6bfd80c0ce1c9192dffa961fd8e1a5"
+  | .ewmaOracle => "2f2b652e85150b361146bd1df033236daebc51039ad9ac25aa7efa1152e0c724"
   | .propAmm => "034f6545c924ad90d0b814487cdcbaf87975618d6d8ba8273e7c760cee81ca65"
-  | .limitBook => "49ab54acae5b0c7481684bfb39587bb9f126a46572af58bf595d56a8c37e6b55"
+  | .limitBook => "e5bb52d564e0b2e843dcf5808c16314d461be157070a6571a5dc0d44e93dcc8f"
 
 /-- Certified runtime admissibility ABI mode for each target. -/
 def CertifiedTarget.abiMode : CertifiedTarget → CertifiedAbiMode

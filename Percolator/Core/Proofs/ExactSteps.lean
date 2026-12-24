@@ -114,8 +114,8 @@ theorem Keeps.samePositions {c c' : Chain} {pid dex k : Pubkey}
 open Percolator.Core.Audit.Cranks in
 theorem price_keeps (d : Price) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d.pid dex)
     (was : ExactCounts d.c d.pid dex) : ExactCounts d.after d.pid dex := by
-  have old := ((price_works d).mp ok).2.2.2.2.2.1
-  obtain ⟨now, -, is, only⟩ := price_effect d ok
+  have old := (price_checks d ok).2.2.2.2.2.1
+  obtain ⟨_, -, now, -, is, only⟩ := price_written d ok
   have eq : marketAt d.after d.mkt.key = d.mkt.after := rfl
   have before : marketAt d.c d.mkt.key = d.mkt.before := rfl
   refine of_accounts was sane [d.mkt.key] (fun k out => d.after_of_onlyChanges ok only out) fun k m => ?_

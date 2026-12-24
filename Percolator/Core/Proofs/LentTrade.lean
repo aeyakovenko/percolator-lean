@@ -51,8 +51,8 @@ private theorem pay_pots {inPart : Bool} {t : Impl.Settle.Terms} {p p' : Pool} {
   omega
 
 /-- Lent insurance only moves between the two pots that it names. -/
-private theorem pots_kept {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position}
-    {ta tb : Tally} (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :
+private theorem pots_kept {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
+    {ta tb : Tally} (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) :
     m'.pool.insurance.toNat + m'.pool.lent.toNat = m.pool.insurance.toNat + m.pool.lent.toNat := by
   obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, -, -, -, -, -, -, h10, -⟩ :=
     (Proofs.TradeFill.fill_ok h).parts
@@ -62,8 +62,8 @@ private theorem pots_kept {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {
   rw [pay_pots h4, pay_pots h3, book_pots h2, book_pots h1]
 
 /-- What a fill's two bookings book is at most what had accrued, and the market's room changes by exactly that. -/
-theorem fill_room {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position}
-    {ta tb : Tally} (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb))) :
+theorem fill_room {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
+    {ta tb : Tally} (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) :
     ∃ p1 : Pool,
       ((m'.pool.cash.toNat : Int) - m'.pool.lent.toNat - m'.pool.owed.toNat) =
         (m.pool.cash.toNat : Int) - m.pool.lent.toNat - m.pool.owed.toNat -

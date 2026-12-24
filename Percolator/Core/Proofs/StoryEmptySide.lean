@@ -22,7 +22,7 @@ def halted : World := climbed 1022 1022 1650000
 def emptied : World := { halted with
     market := marketOf 1 [(280, 1650000), (288, 1022), (296, 2 ^ 62), (304, 2 ^ 62 + 16500000000),
       (312, 2 ^ 62 - 16500000000), (336, 1000000000), (352, 1), (360, 650000000), (368, 1600000000), (392, 59000000),
-      (400, 2000000)]
+      (400, 2000000), (440, 1001)]
     bob := portfolioOf 29 [] }
 
 theorem to_halted : Leads (climbed 1022 1020 1586873) (priceMetas .one) [priceKey] (priceData 1650000)

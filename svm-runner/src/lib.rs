@@ -312,12 +312,9 @@ fn ix_init_prop_amm(
     }
 }
 
-fn ix_update_oracle(prog: Address, mkt: Address, oracle_auth: Address, new_price: u64, fund_sign: u8, fund_e6: u64) -> Instruction {
-    let mut data = vec![0u8; 18];
-    data[0] = 4;
-    data[1..9].copy_from_slice(&new_price.to_le_bytes());
-    data[9] = fund_sign;
-    data[10..18].copy_from_slice(&fund_e6.to_le_bytes());
+fn ix_update_oracle(prog: Address, mkt: Address, oracle_auth: Address, new_price: u64) -> Instruction {
+    let mut data = vec![4];
+    data.extend(new_price.to_le_bytes());
     Instruction {
         program_id: prog,
         accounts: vec![AccountMeta::new(mkt, false), AccountMeta::new_readonly(oracle_auth, true)],

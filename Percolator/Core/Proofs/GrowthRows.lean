@@ -148,7 +148,7 @@ theorem price_growth : GrowthOpStep IxOp.updateOracle :=
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
     have done : call.ok := ok
-    obtain ⟨-, -, is, only⟩ := price_effect call done
+    obtain ⟨_, -, -, -, is, only⟩ := price_written call done
     refine of_keys [call.mkt.key] (fun k out => call.after_of_onlyChanges done only out) fun k m => ?_
     obtain rfl := List.mem_singleton.mp m
     exact .none (not_portfolio (.inr (.inr (.inr is.2.2.1))))

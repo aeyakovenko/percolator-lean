@@ -9,6 +9,8 @@ import Percolator.Core.Proofs.KernelRecords
 A buyer and a seller trade in two markets and look at a third, at prices off the mark, with a trading fee.
 
 - Market A (key 11): the buyer is short 1, the seller long 1; the buyer buys 2. Both close 1, both open 1.
+  It has funding, capped at 1% in eight hours; its price band of 0.75% is less, so the premium is at most 0.75%. The
+  trade is 1% above the mark, which counts as 0.75%, and moves the premium by a quarter of that.
 - Market B (key 12): the buyer is short 1, the seller has nothing; the buyer buys 1 and only reduces. It is handed over.
 - Market C (key 13): the buyer has an unpaid gain of 20 that the market can pay. It is only passed.
 
@@ -25,8 +27,11 @@ open Percolator.Core.Proofs.TradeExamples
 /-- The dex's token account. It holds what the records owe: 8 of the buyer, 105 of the seller, 20 of market C. -/
 def vault : ChainAcct := ⟨key 14, splTokenProgId, 1, ⟨⟨blank 64 ++ u64 133000000 ++ blank 93⟩⟩, false⟩
 
+/-- A funding cap of 100 basis points and no fade. -/
+def funding : UInt64 := (100 : UInt64) <<< 32
+
 def chain : Chain := WitnessAuto.mkChain 1
-  [dex, vault, buyer, seller, market 11 1 1000000 1000000 2 0 0, market 12 2 1000000 1000000 2 0 0,
+  [dex, vault, buyer, seller, market 11 1 1000000 1000000 2 0 0 funding, market 12 2 1000000 1000000 2 0 0,
     market 13 3 0 0 1 20000000 20000000]
 
 def data : ByteArray := ⟨⟨[IxOp.trade] ++ order 0 2000000 101000000 ++ order 1 1000000 99000000 ++ order 0 0 0⟩⟩
@@ -86,22 +91,28 @@ def written : Option (List (Pubkey × ByteArray)) :=
   | .ok b => (afterFast.1 inputs inputs b).toOption
 
 def accounts : List ChainAcct :=
-  [dex, vault, buyer, seller, market 11 1 1000000 1000000 2 0 0, market 12 2 1000000 1000000 2 0 0,
+  [dex, vault, buyer, seller, market 11 1 1000000 1000000 2 0 0 funding, market 12 2 1000000 1000000 2 0 0,
     market 13 3 0 0 1 20000000 20000000]
 
 /-- The chain with the new data. -/
 def afterOf (o : List (Pubkey × ByteArray)) : Chain :=
   WitnessAuto.mkChain 1 (accounts.map fun a => { a with data := (o.lookup a.key).getD a.data })
 
+/-- A quarter of 0.75%. -/
+def premiumAfter : UInt64 := PREM_ZERO + 1875000000
+
 def good (o : List (Pubkey × ByteArray)) : Bool :=
-  o.map Prod.fst = [key 11, key 12, key 20, key 21] && shortFast.1 (afterOf o) (key 20)
+  o.map Prod.fst = [key 11, key 12, key 20, key 21] && shortFast.1 (afterOf o) (key 20) &&
+    decide ((marketAt (afterOf o) (key 11)).premiumEwma = premiumAfter)
 
 theorem checkedB : written.any good = true := by decide +kernel
 
-/-- The call succeeds as a calculation, writes these four accounts, and leaves the buyer short of initial margin. -/
+/-- The call succeeds as a calculation, writes these four accounts, leaves the buyer short of initial margin and the
+    premium of market A above the mark. -/
 theorem checked : ∃ o b, OfferCall.before call inputs chain.slot = .ok b ∧
     OfferCall.after call inputs inputs b () = .ok o ∧ o.map Prod.fst = [key 11, key 12, key 20, key 21] ∧
-    cash (afterOf o) (key 20) < TradeText.initialMargins (afterOf o) (key 20) := by
+    cash (afterOf o) (key 20) < TradeText.initialMargins (afterOf o) (key 20) ∧
+    (marketAt (afterOf o) (key 11)).premiumEwma = premiumAfter := by
   obtain ⟨o, some, is⟩ : ∃ o, written = some o ∧ good o = true := by
     cases e : written with
     | none =>
@@ -112,8 +123,10 @@ theorem checked : ∃ o b, OfferCall.before call inputs chain.slot = .ok b ∧
       have := checkedB
       rw [e] at this
       exact ⟨o, rfl, this⟩
-  obtain ⟨keys, less⟩ := Bool.and_eq_true_iff.mp is
-  have is := And.intro (of_decide_eq_true keys) (of_decide_eq_true ((shortFast.2 ..).trans less))
+  obtain ⟨first_two, premium⟩ := Bool.and_eq_true_iff.mp is
+  obtain ⟨keys, less⟩ := Bool.and_eq_true_iff.mp first_two
+  have is := And.intro (of_decide_eq_true keys)
+    (And.intro (of_decide_eq_true ((shortFast.2 ..).trans less)) (of_decide_eq_true premium))
   unfold written at some
   cases first : beforeFast.1 inputs chain.slot with
   | error _ => rw [first] at some; cases some

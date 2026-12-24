@@ -63,9 +63,9 @@ theorem price : OwnerOnlyOpStep IxOp.updateOracle :=
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_price ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
-    obtain ⟨-, -, -, only⟩ := price_effect call ok
+    obtain ⟨_, -, -, -, -, only⟩ := price_written call ok
     exact .of_keys is [call.mkt.key] only fun m =>
-      not_sized is (List.mem_singleton.mp m) ((price_works call).mp ok).2.2.2.2.2.1.2.2.1 (by decide)
+      not_sized is (List.mem_singleton.mp m) (price_checks call ok).2.2.2.2.2.1.2.2.1 (by decide)
 
 open Percolator.Core.Audit.Cranks in
 theorem windDown : OwnerOnlyOpStep IxOp.startWindDown :=
@@ -229,7 +229,7 @@ theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
     Mine r.pid dex p r.c r.committed := by
   obtain ⟨only, -, -⟩ := Proofs.PortfolioRan.onlyTheseAccounts r which ok
   have facts : PortfolioOf r.c r.pid r.dex.key r.portfolio.key ∧
-      ∀ a ∈ r.markets, (r.c.acctOrEmpty a.key).data.size = 440 := by
+      ∀ a ∈ r.markets, (r.c.acctOrEmpty a.key).data.size = Rec.Market.size.toNat := by
     rcases which with h | h
     · cases h
       obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.refresh.wellFormed r

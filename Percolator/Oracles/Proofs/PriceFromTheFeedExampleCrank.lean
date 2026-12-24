@@ -39,13 +39,14 @@ def priceCall : Price where
   policy := defaultCpiHandler_satisfies_cpiPolicyNested _
   unlinked := unlinked_nil
 
+theorem marketLimits : Percolator.Core.Audit.Positions.Limits priceCall.mkt.before := by
+  rw [show priceCall.mkt.before = Percolator.Rec.Market.readBytes body.data from marketBytes]
+  unfold Percolator.Core.Audit.Positions.Limits Percolator.Core.Audit.Positions.Lending
+  decide +kernel
+
 theorem priceAllowed : priceCall.Allowed := by
   have new : priceCall.new = 100_000_000 := by
     change byteArrayReadU64 ⟨(Percolator.Oracles.Audit.AdapterCrank.request update).toArray⟩ 1 = _
-    decide +kernel
-  have side : priceCall.side = 0 := rfl
-  have funding : priceCall.funding = 0 := by
-    change (byteArrayReadU64 ⟨(Percolator.Oracles.Audit.AdapterCrank.request update).toArray⟩ 10).toNat = _
     decide +kernel
   have slot : priceCall.c.slot = 1001 := by
     change ready.slot = 1001
@@ -58,8 +59,8 @@ theorem priceAllowed : priceCall.Allowed := by
   have distinct : priceCall.Distinct := by
     change ([market, authority] : List Pubkey).Nodup
     decide
-  have size : priceCall.ix.size = 18 := by
-    change (Percolator.Oracles.Audit.AdapterCrank.request update).toArray.size = 18
+  have size : priceCall.ix.size = 9 := by
+    change (Percolator.Oracles.Audit.AdapterCrank.request update).toArray.size = 9
     decide +kernel
   have old : priceCall.mkt.old = body.at_ market := marketReady
   have record : Percolator.Core.Audit.MarketAt priceCall.mkt.old priceCall.pid := by
@@ -68,8 +69,8 @@ theorem priceAllowed : priceCall.Allowed := by
     all_goals decide +kernel
   have before : priceCall.mkt.before = Percolator.Rec.Market.readBytes body.data := marketBytes
   unfold Price.Allowed
-  simp only [Price.diff, Price.budget, Price.fundingCap, Price.gain, Price.step, Price.exact, Price.long, Price.short,
-    Price.kLong, Price.kShort, Price.empty, Price.dt, before, new, side, funding, slot, oracle]
+  simp only [Price.diff, Price.budget, Price.gain, Price.step, Price.exact, Price.long, Price.short,
+    Price.kLong, Price.kShort, Price.empty, Price.dt, before, new, slot, oracle]
   unfold Percolator.Core.Audit.Fits
   refine ⟨rfl, distinct, size, writable, signed, record, ?_⟩
   decide +kernel
@@ -149,7 +150,8 @@ theorem crank : ∃ d : Crank, d.c = ready ∧ d.pid = ada.progId ∧ d.adapter.
       CpiAccountSnapshot.of (c₂.acctOrEmpty market) =
         CpiAccountSnapshot.of (priceCall.committed.acctOrEmpty market)) := by
   obtain ⟨real, isCore, isData, isAccounts, isStart, isEntry, isLeft⟩ :=
-    Percolator.Core.Proofs.PriceAnswers.payment priceCall rfl rfl rfl priceAllowed (by decide +kernel)
+    Percolator.Core.Proofs.PriceAnswers.payment priceCall rfl rfl rfl priceAllowed marketLimits
+      (by decide +kernel)
   replace isCore : real.program = coreId := isCore
   have policy : CpiPolicyNested pid real.cpi := by
     refine real.policy (isCore ▸ show coreId ≠ splTokenProgId by decide)
@@ -179,7 +181,7 @@ theorem crank : ∃ d : Crank, d.c = ready ∧ d.pid = ada.progId ∧ d.adapter.
   refine AdapterCrankReal.succeedsWithTheRealCore _ (allowed policy) (address policy)
     ⟨marketPlain policy, fun u is => ?_⟩
   obtain rfl : update = u := Except.ok.inj ((decided policy).symm.trans is)
-  refine ⟨⟨show coreId ≠ pid by decide, priceCall, rfl, rfl, rfl, rfl, rfl, priceAllowed⟩, fun c₁ wrote _ _ => ?_⟩
+  refine ⟨⟨show coreId ≠ pid by decide, priceCall, rfl, rfl, rfl, rfl, rfl, marketLimits, priceAllowed⟩, fun c₁ wrote _ _ => ?_⟩
   change Accepts real.cpi coreId (Percolator.Oracles.Audit.AdapterCrank.request update)
     (Percolator.Core.Audit.PriceAnswers.asked market authority) c₁
   rw [← isCore, ← isData, ← isAccounts]

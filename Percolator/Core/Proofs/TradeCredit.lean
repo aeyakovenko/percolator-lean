@@ -44,8 +44,9 @@ theorem book_trader {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
 /-- **The credit after a fill.** The fill's last step computes it from the pool after the fill. Each trader has then, in
     credit and in the money of this position, at least what he had there and had to pay, plus the share of his booked
     gain by the money that the market had BEFORE the fill. -/
-theorem fill_credit {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
-    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb)))
+theorem fill_credit {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
+    {ta tb : Tally}
+    (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb)))
     (owed : a.unpaid.toNat + b.unpaid.toNat ≤ m.pool.owed.toNat)
     (money : m.pool.insurance.toNat + m.pool.cash.toNat + a.lock.toNat + ta.debt.toNat + b.lock.toNat +
       tb.debt.toNat < 2 ^ 64) : ∃ gainA gainB ca cb,
@@ -108,8 +109,9 @@ theorem fill_credit {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a'
 
 /-- **Each credit is at most what its market holds**: a trader's unpaid gain after a fill is part of what the market
     owes, so the share of it is at most the market's money. -/
-theorem credit_le {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta tb : Tally}
-    (h : (fill t o m a b).eval = .ok (m', (a', ta), (b', tb)))
+theorem credit_le {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
+    {ta tb : Tally}
+    (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb)))
     (owed : a.unpaid.toNat + b.unpaid.toNat ≤ m.pool.owed.toNat)
     (money : m.pool.insurance.toNat + m.pool.cash.toNat + a.lock.toNat + ta.debt.toNat + b.lock.toNat +
       tb.debt.toNat < 2 ^ 64) {u c : UInt64} (of_ : u = a'.unpaid ∨ u = b'.unpaid)

@@ -21,7 +21,7 @@ variable {c : Chain} {pid dex a b p : Pubkey} {f : Fill} {fills : List Fill}
 
 /-- The fill between `a` and `b`, as the calculation gets it. -/
 def offerOf (c : Chain) (a b : Pubkey) (f : Fill) : Offer :=
-  ⟨termsOf (f.m c), orderOf f, bookOf (f.m c), decide (f.buyer = a), holding (legAt c a f.market),
+  ⟨termsOf (f.m c), orderOf f, c.slot, bookOf (f.m c), decide (f.buyer = a), holding (legAt c a f.market),
     holding (legAt c b f.market)⟩
 
 /-- The gain of `p` in this market counts so much towards the initial margins. -/

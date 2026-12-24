@@ -65,9 +65,9 @@ theorem price_same : SameOpStep IxOp.updateOracle :=
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
     have done : call.ok := ok
-    obtain ⟨-, -, after, only⟩ := price_effect call done
+    obtain ⟨_, -, -, -, after, only⟩ := price_written call done
     refine of_keys (d := d) [call.mkt.key] only fun m => ?_
-    exact (not_sized is (List.mem_singleton.mp m) ((price_works call).mp done).2.2.2.2.2.1.2.2.1 (by decide)).elim
+    exact (not_sized is (List.mem_singleton.mp m) (price_checks call done).2.2.2.2.2.1.2.2.1 (by decide)).elim
 
 open Percolator.Core.Audit.Cranks in
 theorem windDown_same : SameOpStep IxOp.startWindDown :=
@@ -102,7 +102,8 @@ theorem claim_left : UntouchedOpStep IxOp.claimResolved :=
     obtain ⟨-, -, -, -, -, -, -, -, only⟩ := claim_effect call done
     refine of_keys (d := d) [call.mkt.key, call.pfl.key] only fun m => ?_
     rcases List.mem_cons.mp m with same | m
-    · have : (d.c.acctOrEmpty call.mkt.key).data.size = 440 := (claim_onlyIf call done).2.2.2.2.2.1.2.2.1
+    · have : (d.c.acctOrEmpty call.mkt.key).data.size = Rec.Market.size.toNat :=
+        (claim_onlyIf call done).2.2.2.2.2.1.2.2.1
       exact (not_sized is same this (by decide)).elim
     · -- the call names the market of a position of `p`
       rw [List.mem_singleton.mp m] at stranger
@@ -170,7 +171,8 @@ theorem closeMarket_same : SameOpStep IxOp.closeMarket :=
     obtain ⟨-, paid, -, only⟩ := market_closed call done
     refine of_keys (d := d) [call.mkt.key, call.dest.key] only fun m => ?_
     rcases List.mem_cons.mp m with same | m
-    · have : (d.c.acctOrEmpty call.mkt.key).data.size = 440 := (market_onlyIf call done).2.2.2.2.2.1.2.2.1
+    · have : (d.c.acctOrEmpty call.mkt.key).data.size = Rec.Market.size.toNat :=
+        (market_onlyIf call done).2.2.2.2.2.1.2.2.1
       exact (not_sized is same this (by decide)).elim
     · rw [List.mem_singleton.mp m] at is ⊢
       exact after_same ok is (congrArg (·.data) paid)
@@ -261,7 +263,7 @@ theorem potPayout_same (pot : Audit.PotPayout.Pot) : SameOpStep pot.op :=
     refine of_keys (d := d) [call.mkt.key, call.dest.key, call.vault.key] only fun m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with same | same | same
-    · have : (d.c.acctOrEmpty call.mkt.key).data.size = 440 := market.2.2.2.2.2.2.2.1.2.2.1
+    · have : (d.c.acctOrEmpty call.mkt.key).data.size = Rec.Market.size.toNat := market.2.2.2.2.2.2.2.1.2.2.1
       exact (not_sized is same this (by decide)).elim
     · exact (not_sized is same moves.destination.2.1 (by decide)).elim
     · exact (not_sized is same moves.source.2.1 (by decide)).elim
@@ -291,7 +293,7 @@ theorem portfolio_left {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
     Left r.c r.committed p := by
   obtain ⟨only, data, -⟩ := Proofs.PortfolioRan.onlyTheseAccounts r which ok
   have facts : PortfolioOf r.c r.pid r.dex.key r.portfolio.key ∧
-      ∀ a ∈ r.markets, (r.c.acctOrEmpty a.key).data.size = 440 := by
+      ∀ a ∈ r.markets, (r.c.acctOrEmpty a.key).data.size = Rec.Market.size.toNat := by
     rcases which with h | h
     · cases h
       obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.refresh.wellFormed r

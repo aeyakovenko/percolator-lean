@@ -100,7 +100,7 @@ open Percolator.Core.Impl.TradeFill
   let fee ← feeFor t feeBps side (x.long + x.short) held x.lock qty
   -- The fee leaves the lock first. The hand-over itself is at the mark and free.
   let paid := { x with lock := x.lock - fee }
-  let (m, taker, loser) ← fillTaker long { t with feeBps := 0 } ⟨qty, 0⟩ m y paid
+  let (m, taker, loser) ← fillTaker long { t with feeBps := 0 } ⟨qty, 0⟩ 0 m y paid
   let gets ← checkedAdd taker.2.gets fee
   let p ← (← p.add x loser.1 loser.2).settled
   let q ← (← q.add y taker.1 { taker.2 with gets }).settled

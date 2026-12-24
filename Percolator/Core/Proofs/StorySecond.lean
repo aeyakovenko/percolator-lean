@@ -41,12 +41,14 @@ theorem fourth_allowed : (priceCall small_silent .two 1000000).Allowed := by
 
 theorem to_bothPriced : Leads soon (priceMetas .two) [priceKey] (priceData 1000000) bothPriced :=
   price_step small_soon .two bothPriced.second ⟨by decide +kernel, by decide +kernel⟩ ⟨rfl, rfl, by decide⟩ 1000000
+    (by limits)
     third_allowed (price_numbers _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel)
       (by decide +kernel) (by decide +kernel) (by decide +kernel)
       third_record)
 
 theorem to_old : Leads silent (priceMetas .two) [priceKey] (priceData 1000000) old :=
   price_step small_silent .two old.second ⟨by decide +kernel, by decide +kernel⟩ ⟨rfl, rfl, by decide⟩ 1000000
+    (by limits)
     fourth_allowed (price_numbers _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel)
       (by decide +kernel) (by decide +kernel) (by decide +kernel)
       fourth_record)
@@ -60,6 +62,7 @@ theorem last_allowed : (priceCall small_idle .one 1100000).Allowed := by
 
 theorem to_risen : Leads idle (priceMetas .one) [priceKey] (priceData 1100000) risen :=
   price_step small_idle .one risen.market ⟨by decide +kernel, by decide +kernel⟩ ⟨rfl, rfl, by decide⟩ 1100000
+    (by limits)
     last_allowed (price_numbers _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel)
       (by decide +kernel) (by decide +kernel) (by decide +kernel)
       last_record)

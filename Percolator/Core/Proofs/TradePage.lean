@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.TradeSentence8
 import Percolator.Core.Audit.TradeOp23
 import Percolator.Core.Proofs.TradeRecordsKept
 import Percolator.Core.Proofs.TradeSentence11

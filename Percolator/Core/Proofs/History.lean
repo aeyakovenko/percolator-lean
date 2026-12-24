@@ -351,8 +351,8 @@ theorem quiet_reap {pid : Pubkey} {c : Chain} (ours : pid ≠ Pubkey.zero) :
     · exact absurd ((is.elim (·.1) (·.elim (·.1) (·.1))).symm.trans gone) ours
 
 /-- `Sane` holds after a step without a call of this program. -/
-theorem sane_quiet {pid dex : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') (sane : Positions.Sane c pid dex) :
-    Positions.Sane c' pid dex := by
+theorem sane_quiet {pid dex : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') (sane : Positions.Sane c pid dex)
+    (later : c.slot.toNat ≤ c'.slot.toNat) : Positions.Sane c' pid dex := by
   have funded : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k → (c.acctOrEmpty k).lamports ≠ 0 :=
     fun k is => sane.2.2.2 k (.inr is)
   have same : ∀ k, MarketOf c pid dex k ∨ PortfolioOf c pid dex k ∨ MarketOf c' pid dex k ∨ PortfolioOf c' pid dex k →
@@ -396,7 +396,8 @@ theorem sane_quiet {pid dex : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') (s
     · obtain ⟨owner, data, -⟩ := same k (.inr (.inl h))
       unfold PortfolioOf portfolioAt at h ⊢
       rwa [owner, data]
-  refine Proofs.Withdraw.sane_same sane market portfolio (fun k h => ?_) (fun p h j _ => ?_) (fun p h sums => ?_)
+  refine Proofs.Withdraw.sane_same (later := later) sane market portfolio (fun k h => ?_) (fun p h j _ => ?_)
+      (fun p h sums => ?_)
     (fun k h _ => (same k (h.imp id .inl)).2.2) fun isDex => ?_
   · unfold marketAt
     rw [(same k (.inl h)).2.1]
