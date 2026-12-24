@@ -39,7 +39,7 @@ NOT COVERED: a setup that another program makes for you, and what the rest of th
 -/
 namespace Percolator.Reward.Audit.InitReward
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Records Percolator.Reward.Handlers
+open Percolator Percolator.Reward Percolator.Reward.Records Percolator.Reward.Handlers
 
 svm_call Call accounts Setup entry dispatch opcode 0 records dex : Percolator.Rec.Dex, market : Percolator.Rec.Market
 

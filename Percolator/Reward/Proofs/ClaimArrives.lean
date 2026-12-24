@@ -15,7 +15,7 @@ namespace Percolator.Reward.Proofs.StartEpoch
 
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.StartEpoch
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.StartEpoch
 
 private theorem asked {ix : ByteArray} {v : UInt64} (data : ix.data.toList = IxOp.claimReward :: u64ToLeBytes v) :
     byteArrayReadU64 ix 1 = v ∧ 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.claimReward := by

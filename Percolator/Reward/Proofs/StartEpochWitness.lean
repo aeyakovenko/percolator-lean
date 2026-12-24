@@ -11,7 +11,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.StartEpoch
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
-open Percolator Percolator.RewardModule Percolator.Reward.Records Percolator.Reward.Audit.StartEpoch
+open Percolator Percolator.Reward Percolator.Reward.Records Percolator.Reward.Audit.StartEpoch
 
 abbrev wPid : Pubkey := ⟨1, 2, 3, 4⟩
 abbrev wConfig : Pubkey := ⟨10, 11, 12, 13⟩

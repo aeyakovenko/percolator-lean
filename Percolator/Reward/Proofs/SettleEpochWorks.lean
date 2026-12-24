@@ -17,7 +17,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.Verifi
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open LeanSVM.Verify.DslBoundCpiExt
 open scoped LeanSVM.Verify LeanSVM.Verify.Query
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Records
 open Percolator.Reward.Audit.SettleEpoch
 
 /-- What the checks read from an allowed call. -/

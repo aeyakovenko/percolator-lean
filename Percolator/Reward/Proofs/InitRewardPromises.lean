@@ -20,7 +20,7 @@ open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract LeanSVM.Verify.DslPubkeyQuery
 open scoped LeanSVM.Verify.Query
 open LeanSVM.Verify.TxForward LeanSVM.Verify.FrameAuto LeanSVM.Verify.CallRecord
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Records
 open Percolator.Reward.Audit.InitReward
 
 /-! ### The promises -/

@@ -18,7 +18,7 @@ Op 1 `StartEpoch`, as one declared handler. The market's accrued rewards are boo
 
 namespace Percolator.Reward.Handlers
 
-open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.RewardModule
+open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.Reward
 open LeanSVM.Verify (Query Pubkey splTokenProgId)
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPubkeyQuery
 open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslMultiWrite

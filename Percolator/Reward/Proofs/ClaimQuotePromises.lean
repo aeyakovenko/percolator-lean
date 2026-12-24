@@ -14,7 +14,7 @@ namespace Percolator.Reward.Proofs.ClaimQuote
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.CallRecord
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.HandlerContract.Contract
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerCpiWriteback
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Records
 open Percolator.Reward.Audit.ClaimQuote
 open Percolator.Reward.Proofs.SubmitBid (patched afterWrites_eq patched_size byte_patched_outside word_patched
   byte_of_word)

@@ -11,7 +11,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.History
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
+open Percolator Percolator.Reward Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
 
 /-- A classic token account of `mint` that only `auth` can take from. -/
 structure Held (a : ChainAcct) (mint auth : Pubkey) : Prop where

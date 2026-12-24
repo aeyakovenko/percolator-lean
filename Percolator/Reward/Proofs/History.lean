@@ -15,7 +15,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.History
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.History
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
 
 /-- No instruction of a history hands the program a record. -/
 theorem step_blank {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.Handlers.dispatch)

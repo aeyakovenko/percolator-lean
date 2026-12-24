@@ -21,7 +21,7 @@ instruction grants what the claim writes and the core program accepts the claim 
 -/
 namespace Percolator.Reward.Audit.StartEpoch
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers
+open Percolator Percolator.Reward Percolator.Reward.Handlers
 
 svm_call Call accounts Start entry dispatch opcode 1 records config : Rec.Reward, epoch : Rec.Epoch,
   market : Percolator.Rec.Market
