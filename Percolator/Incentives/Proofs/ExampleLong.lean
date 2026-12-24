@@ -565,19 +565,19 @@ def vetoed (c : Chain) : Chain :=
     accts := fun k => if k = addProp then some (propAcct addProp 2 ADD_TARGET rewarded2 0) else c.accts k
     keysConsistent := fun k a found => by
       by_cases is : k = addProp
-      · rw [if_pos is] at found
+      · rw [ite_eq_left is] at found
         cases found
         exact is.symm
-      · rw [if_neg is] at found
+      · rw [ite_eq_right is] at found
         exact c.keysConsistent k a found }
 
 theorem vetoed_other (c : Chain) (k : Pubkey) (other : k ≠ addProp) : (vetoed c).acctOrEmpty k = c.acctOrEmpty k := by
   unfold Chain.acctOrEmpty vetoed
-  simp only [if_neg other]
+  simp only [ite_eq_right other]
 
 theorem vetoed_prop (c : Chain) : (vetoed c).acctOrEmpty addProp = propAcct addProp 2 ADD_TARGET rewarded2 0 := by
   unfold Chain.acctOrEmpty vetoed
-  simp only [if_pos]
+  simp only [ite_eq_left]
 
 theorem vetoed_step (c : Chain) (passed : c.acctOrEmpty addProp = propAcct addProp 1 ADD_TARGET rewarded2 0) :
     EntryStep dep c (.other gov) (vetoed c) := by
@@ -589,14 +589,14 @@ theorem vetoed_step (c : Chain) (passed : c.acctOrEmpty addProp = propAcct addPr
   refine EntryStep.other (by decide) ⟨Nat.le_refl _, fun k a found notGov => ?_,
     fun target k a' notGov before found owned i _ => ?_, fun is => absurd is (by decide)⟩ rfl
   · have other : k ≠ addProp := fun is => notGov (there a (is ▸ found))
-    exact ⟨a.lamports, Nat.le_refl _, (if_neg other).trans found⟩
+    exact ⟨a.lamports, Nat.le_refl _, (ite_eq_right other).trans found⟩
   · by_cases is : k = addProp
     · change (if k = addProp then some _ else c.accts k) = some a' at found
-      rw [if_pos is] at found
+      rw [ite_eq_left is] at found
       cases found
       exact absurd owned.symm notGov
     · change (if k = addProp then some _ else c.accts k) = some a' at found
-      rw [if_neg is] at found
+      rw [ite_eq_right is] at found
       rcases before with none | ⟨a, was, other⟩
       · rw [none] at found; cases found
       · cases Option.some.inj (was.symm.trans found)
@@ -654,7 +654,7 @@ theorem Proposals.same {passed : UInt8} {c c' : Chain} (h : Proposals passed c) 
 /-- A target is added. The realm vetoes the proposal that added it, anyone sends `VetoAdd` with that same proposal, and
 the target is gone. The same proposal cannot add it again, although its address is free. The premise of
 `OneTargetPerProposal` holds in this history. -/
-theorem targetTwice : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reached entry dep d₁.c ∧ Stepped dep d₁ ∧
+theorem targetOnce : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reached entry dep d₁.c ∧ Stepped dep d₁ ∧
     GovernanceKeeps d₁.cfg.before.govProgram d₁.c d₁.committed ∧
     HistoryPath (GovernedStep dep d₁.cfg.before.govProgram) d₁.committed between d₂.c ∧
     d₁.cfg.key = d₂.cfg.key ∧ d₁.prop.before.proposalId = d₂.prop.before.proposalId ∧

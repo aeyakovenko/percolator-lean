@@ -195,14 +195,15 @@ structure GovernanceKeeps (gov : Pubkey) (c c' : Chain) : Prop where
 def GovernedStep (dep : Deployment) (gov : Pubkey) (c : Chain) (e : TxEntry) (c' : Chain) : Prop :=
   EntryStep dep c e c' ∧ GovernanceKeeps gov c c'
 
-/-- The premise of `OneTargetPerProposal` holds for Percolator's Governance, between any two moments of its history.
-Its history allows every instruction of every other program, so also those of the distributor. -/
+/-- Percolator's Governance keeps the two rules between any two moments of its own history. That the steps of a history
+of this program are steps of such a history too is not proved. -/
 def PercolatorGovernanceKeeps : Prop := ∀ (dep : Deployment) (c c' : Chain),
   Percolator.Governance.Audit.OnChain dep c → Percolator.Governance.Audit.Leads dep c c' →
   GovernanceKeeps dep.progId c c'
 
 /-- One proposal adds a target of a distributor at most once, ever, also after the target is closed. ASSUMED of the
-governance program, in the first call and in every step from there to the second: `GovernanceKeeps`.
+governance program: `GovernanceKeeps` across the first call and across every step from there to the second, whoever
+runs it.
 
 A target that was added is taken back like this. While its weight has not started, the realm vetoes the proposal that
 added it (Governance's `VetoProposal` marks that same proposal as vetoed). Then anyone sends `VetoAdd` with that
