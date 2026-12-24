@@ -1,3 +1,4 @@
+import LeanSVM.Verify.DslCreateRecordSlots
 import LeanSVM.Verify.TransactionHandlerTransfer
 
 /-! `commitIx` keeps an account that is not passed writable. -/
@@ -46,5 +47,30 @@ theorem readOnly (no : metaIsWritable ms k ≠ true) : (commitIx c ms sg t).acct
   rcases either c ms sg t k with ⟨-, ix⟩ | ⟨w, -⟩
   · exact ix
   · exact absurd w no
+
+/-- A call keeps the address of an account and whether it is a program. -/
+theorem shell {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (k : Pubkey) :
+    (d.committed.acctOrEmpty k).key = (d.c.acctOrEmpty k).key ∧
+    (d.committed.acctOrEmpty k).executable = (d.c.acctOrEmpty k).executable := by
+  have key_of (c : Chain) : (c.acctOrEmpty k).key = k := by
+    unfold Chain.acctOrEmpty
+    split
+    · exact c.keysConsistent _ _ ‹_›
+    · rfl
+  refine ⟨(key_of _).trans (key_of _).symm, ?_⟩
+  unfold Attempt.committed
+  split
+  · next post _ =>
+    by_cases writable : metaIsWritable d.metas k = true
+    · obtain ⟨_, _, _, _, now⟩ := DslCreateRecord.commitIx_writable_slot d.c d.metas d.sg post writable
+      rw [show (commitIx d.c d.metas d.sg post).acctOrEmpty k = _ from by
+        unfold Chain.acctOrEmpty
+        rw [now]]
+      rfl
+    · have kept := (commitIx_accts_cases d.c d.metas d.sg post k).resolve_right
+        fun ⟨_, _, _, yes, _⟩ => writable yes
+      unfold Chain.acctOrEmpty
+      rw [kept]
+  · rfl
 
 end Percolator.Core.Proofs.Committed

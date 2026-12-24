@@ -322,6 +322,8 @@ import Percolator.Core.Proofs.CrossMarginRoundTwo
 import Percolator.Core.Proofs.CrossMarginWorth
 import Percolator.Core.Proofs.DeadSideEnds
 import Percolator.Core.Proofs.DeadSide
+import Percolator.Core.Proofs.EverybodyOutOne
+import Percolator.Core.Proofs.EverybodyOut
 import Percolator.Core.Proofs.VaultStays
 import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.Price

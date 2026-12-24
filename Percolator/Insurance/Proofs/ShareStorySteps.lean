@@ -110,7 +110,7 @@ theorem market_now (kind : PoolKind) :
           decide +kernel
         exact (rest.trans (congrArg (fun n => { Percolator.Rec.Market.readBytes (unpaid .buffer).market.data with
           buffer := n }) more)).trans buffered_record
-  have same := shell (pay kind) market
+  have same := Core.Proofs.Committed.shell (pay kind) market
   have was : (pay kind).c.acctOrEmpty market = (unpaid kind).market.at_ market := old
   rw [was] at same
   refine accounts_eq (show _ = market from same.1) (owner.trans ?_) (lamports.trans ?_) data

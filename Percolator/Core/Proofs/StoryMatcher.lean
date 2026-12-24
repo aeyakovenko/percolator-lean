@@ -276,7 +276,7 @@ theorem matched_step (small : Small w) (long : answer.length = 144) (taker maker
       exact same
     · exact known taker maker
     · rcases List.mem_cons.mp member with rfl | moved
-      · have kept_ := shell t quotes
+      · have kept_ := Committed.shell t quotes
         rw [show t.c.acctOrEmpty quotes = w.quotes.at_ quotes from was] at kept_
         refine same_account kept_.1 ?_ ?_ ?_ kept_.2
         · exact (congrArg ChainAcct.owner quoted).trans owner

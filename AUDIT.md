@@ -26,7 +26,7 @@ A matcher is a program that a portfolio's owner may name. `TestMatcher` and `noo
 
 * [Headline](Percolator/Core/Audit/Headline.lean): what holds for capital, isolation, new markets and the pools.
 * [Never](Percolator/Core/Audit/Never.lean): what never happens.
-* [Exit](Percolator/Core/Audit/Exit.lean): nobody's money gets stuck.
+* [Exit](Percolator/Core/Audit/Exit.lean): nobody's money gets stuck, and everybody can take theirs out at the same time.
 
 ## 3. Core, one operation at a time
 

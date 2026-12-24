@@ -221,7 +221,7 @@ theorem core_accounts (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeploy
   have now' := marketAt size (by
     rw [sized]
     decide)
-  have same := shell d d.dex.key
+  have same := Core.Proofs.Committed.shell d d.dex.key
   rw [still] at now
   rw [only] at now'
   exact ⟨accounts_eq same.1 (now.1.trans dexWas.1.symm) (now.2.1.trans dexWas.2.1.symm) (now.2.2.trans dexWas.2.2.symm)

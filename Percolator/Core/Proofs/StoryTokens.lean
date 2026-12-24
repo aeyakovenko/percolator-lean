@@ -11,6 +11,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.Story
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.Core Percolator.Core.Audit
+open Percolator.Core.Proofs.Committed (shell)
 
 variable {w w' : World}
 
@@ -66,31 +67,6 @@ theorem token_plain (owner : Pubkey) (n : UInt64) (k : Pubkey) : ((tokensOf owne
       | 0, _ | 1, _ | 2, _ | 3, _ => rfl,
     token_half owner n 72 fun i small => match i, small with
       | 0, _ | 1, _ | 2, _ | 3, _ => rfl⟩
-
-/-- A call keeps the address of an account and whether it is a program. -/
-theorem shell {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (k : Pubkey) :
-    (d.committed.acctOrEmpty k).key = (d.c.acctOrEmpty k).key ∧
-    (d.committed.acctOrEmpty k).executable = (d.c.acctOrEmpty k).executable := by
-  have key_of (c : Chain) : (c.acctOrEmpty k).key = k := by
-    unfold Chain.acctOrEmpty
-    split
-    · exact c.keysConsistent _ _ ‹_›
-    · rfl
-  refine ⟨(key_of _).trans (key_of _).symm, ?_⟩
-  unfold Attempt.committed
-  split
-  · next post _ =>
-    by_cases writable : metaIsWritable d.metas k = true
-    · obtain ⟨_, _, _, _, now⟩ := DslCreateRecord.commitIx_writable_slot d.c d.metas d.sg post writable
-      rw [show (commitIx d.c d.metas d.sg post).acctOrEmpty k = _ from by
-        unfold Chain.acctOrEmpty
-        rw [now]]
-      rfl
-    · have kept := (commitIx_accts_cases d.c d.metas d.sg post k).resolve_right
-        fun ⟨_, _, _, yes, _⟩ => writable yes
-      unfold Chain.acctOrEmpty
-      rw [kept]
-  · rfl
 
 theorem same_account {a b : ChainAcct} (key : a.key = b.key) (owner : a.owner = b.owner)
     (lamports : a.lamports = b.lamports) (data : a.data = b.data) (program_ : a.executable = b.executable) : a = b := by

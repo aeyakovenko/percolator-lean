@@ -131,7 +131,7 @@ theorem put_closed (w : World) (b p : Body) : Puts w { w with second := b, payer
 
 theorem gone : closeCall.committed.acctOrEmpty second = closed.second.at_ second := by
   obtain ⟨⟨lamports, size, owner⟩, -⟩ := market_closed _ close_ok
-  have same := shell closeCall second
+  have same := Committed.shell closeCall second
   rw [show closeCall.c.acctOrEmpty second = resolved.second.at_ second from holds (mkt_in .two)] at same
   exact same_account same.1 owner lamports (ByteArray.size_eq_zero_iff.mp size) same.2
 

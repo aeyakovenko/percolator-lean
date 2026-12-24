@@ -1,5 +1,7 @@
 import Percolator.Core.Audit.ExactCounts
 import Percolator.Core.Audit.Headline
+import Percolator.Core.Audit.Never
+import Percolator.Core.Audit.WithdrawCollateral
 import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Program
 
@@ -12,6 +14,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Audit.Exit
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Exact
+open Percolator.Core.Audit.Never (vaultOf)
 
 /-! ### The premises -/
 
@@ -140,5 +143,70 @@ def MarketOpensAgain : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pub
   ∃ calls c', calls ≤ 2 * holders.length ∧ Unsigned dep.progId c calls c' ∧
     (Reopened c' mkt ∨ WindsDown c' mkt) ∧
     ∀ p ∈ holders, Headline.money c p ≤ Headline.money c' p + lossNow c p
+
+/-! ### Everybody takes their money out -/
+
+/-- The free money of a portfolio. -/
+def free (c : Chain) (p : Pubkey) : Nat := (portfolioAt c p).capital.toNat
+/-- No position is open. An unpaid gain of a closed one may be left; it stays booked. -/
+def NoOpenPosition (c : Chain) (p : Pubkey) : Prop := ∀ l ∈ positions c p, l.side = SIDE_FLAT
+
+/-- Portfolios, each with the token account that its owner names for the money. -/
+abbrev Leavers := List (Pubkey × Pubkey)
+/-- Those who have free money. The program refuses to pay out 0. -/
+def asking (c : Chain) (leavers : Leavers) : Leavers := leavers.filter fun l => decide (free c l.1 ≠ 0)
+/-- The free money of all those of them who name the account `k`. -/
+def paidTo (c : Chain) (leavers : Leavers) (k : Pubkey) : Nat :=
+  ((leavers.filter fun l => decide (l.2 = k)).map fun l => free c l.1).sum
+
+/-- One successful withdrawal after the other, in one slot, each the only instruction of its transaction: for each
+portfolio of the list its owner, and nobody else, signs for all of its free money, to the account next to it. -/
+inductive Leave (pid dex : Pubkey) : Chain → Leavers → Chain → Prop where
+  | done (c : Chain) : Leave pid dex c [] c
+  | step {p to : Pubkey} {rest : Leavers} {c' : Chain} (d : Withdraw.Call) (mine : d.pid = pid) (here : d.dex.key = dex)
+      (whose : d.pfl.key = p) (into : d.dest.key = to) (signs : d.sg = [(portfolioAt d.c p).owner])
+      (all : d.amount = (portfolioAt d.c p).capital) (ok : d.ok) (more : Leave pid dex d.after rest c') :
+      Leave pid dex d.c ((p, to) :: rest) c'
+
+/-- ASSUMED of the token of the DEX, as it is on Solana: the mint is a mint with the decimals that the DEX noted when
+it was made, the vault is no program, and no account is larger than Solana allows. -/
+structure TokenInOrder (c : Chain) (dex : Pubkey) : Prop where
+  mint : let m := c.acctOrEmpty (dexAt c dex).quoteMint
+    m.owner = splTokenProgId ∧ m.data.size = 82 ∧ byteArrayRead m.data 45 = 1 ∧
+    byteArrayRead m.data 44 = (dexAt c dex).decimals
+  vault : (c.acctOrEmpty (vaultOf c dex)).executable = false
+  sizes : ∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH
+
+/-- The account `to` can receive the money of the portfolio `p`: a token account of the DEX's mint that is not frozen,
+not the vault and no wrapped SOL account. It need not belong to the owner, and several owners can name the same one.
+The withdrawal names seven accounts, and they must differ.
+WARNING: so a withdrawal is always refused for a portfolio whose owner is the key of the mint itself. -/
+structure CanReceive (c : Chain) (dex p to : Pubkey) : Prop where
+  token : (c.acctOrEmpty to).isInitSplTokenV1 ∧ (c.acctOrEmpty to).splMint = (dexAt c dex).quoteMint ∧
+    (c.acctOrEmpty to).splIsNative = 0
+  lives : (c.acctOrEmpty to).lamports ≠ 0 ∧ (c.acctOrEmpty to).executable = false
+  differ : [dex, p, (portfolioAt c p).owner, to, (dexAt c dex).quoteMint, vaultOf c dex, splTokenProgId].Nodup
+
+/-- **Everybody can take their money out at the same time.** Whatever anybody did before: take any portfolios of one
+DEX without an open position, in any order. If each owner signs one withdrawal of all their free money, every one of
+them succeeds, also the last. Each account gets exactly the free money of those who named it, the vault pays exactly
+that, no free and no locked money is left in these portfolios, and no other account changes.
+Who has no free money needs no call, and nothing is asked of the account that they name.
+ASSUMED: only the program signs for the vault; `TokenInOrder`; `CanReceive`; and each account has room for the sum that
+it gets. (On Solana it always has: all tokens of a mint together are a 64 bit number.)
+WARNING: if the DEX was made with `allowFreeze`, the issuer of the token can freeze the vault, and then nobody is paid.
+The histories of `Reached` have no freezing. -/
+def EverybodyCanLeave : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey) (leavers : Leavers),
+  Reached Percolator.Core.program dep c → DexOf c dep.progId dex → OnlyItSigns dep (vaultOf c dex) →
+  TokenInOrder c dex → (leavers.map (·.1)).Nodup →
+  (∀ l ∈ leavers, PortfolioOf c dep.progId dex l.1 ∧ NoOpenPosition c l.1) →
+  (∀ l ∈ asking c leavers, CanReceive c dex l.1 l.2 ∧ tokens c l.2 + paidTo c (asking c leavers) l.2 < 2 ^ 64) →
+  ∃ c', Leave dep.progId dex c (asking c leavers) c' ∧ c'.slot = c.slot ∧
+    (∀ l ∈ asking c leavers, tokens c' l.2 = tokens c l.2 + paidTo c (asking c leavers) l.2) ∧
+    tokens c' (vaultOf c dex) + (leavers.map fun l => free c l.1).sum = tokens c (vaultOf c dex) ∧
+    (∀ l ∈ leavers, Headline.money c' l.1 = 0 ∧ positions c' l.1 = positions c l.1 ∧
+      portfolioAt c' l.1 = { portfolioAt c l.1 with capital := 0 }) ∧
+    ∀ k, k ∉ leavers.map (·.1) → k ∉ (asking c leavers).map (·.2) → k ≠ vaultOf c dex →
+      c'.acctOrEmpty k = c.acctOrEmpty k
 
 end Percolator.Core.Audit.Exit

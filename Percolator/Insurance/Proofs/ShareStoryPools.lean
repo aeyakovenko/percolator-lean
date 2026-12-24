@@ -213,7 +213,7 @@ theorem pool_made (kind : PoolKind) :
     cases kind
     all_goals rfl) wanted.symm))
   rw [there] at data
-  have same := shell (make kind) (poolKey kind)
+  have same := Core.Proofs.Committed.shell (make kind) (poolKey kind)
   have lamports : ((make kind).committed.acctOrEmpty (poolKey kind)).lamports = poolRent := by
     refine UInt64.toNat_inj.mp (new.2.2.2.trans ?_)
     unfold missing
