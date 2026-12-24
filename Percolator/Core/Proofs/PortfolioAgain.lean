@@ -63,17 +63,11 @@ theorem quiet {op : UInt8} {r : Call op} (h : Sane r.c r.pid r.dex.key)
     rw [result]
     omega
   refine ⟨loss, gain, ?_, mm_, im_, ?_, index_⟩
-  · rcases waits with none | cannot
-    · have := paid_le_gain r l
-      rw [gain, none] at this
-      exact Nat.le_zero.mp this
-    · unfold Call.paid
-      dsimp only
-      refine ite_eq_right fun ⟨active, enough⟩ => cannot ⟨active, ?_⟩
-      rw [gain] at enough
-      change _ ≤ (r.m l).totalPosPnl.toNat at owes
-      change (r.m l).totalPosPnl.toNat ≤ funds (r.m l)
-      omega
+  · unfold Call.paid
+    dsimp only
+    change _ ≤ (r.m l).totalPosPnl.toNat at owes
+    rw [gain, Nat.sub_add_cancel owes]
+    exact waits
   · unfold Call.kept Call.left
     rw [loss, mm_]
     omega

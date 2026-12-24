@@ -46,9 +46,10 @@ theorem full_of_covered {l : List Position} (h : ∀ q ∈ l, q.trader.cash.toNa
 
 /-- **After a refresh of a covered portfolio every lock is full.** -/
 theorem covered_fills_every_lock {free free' : UInt64} {l r : List Position}
+    (owed : ∀ q ∈ l, q.trader.unpaid.toNat ≤ q.pool.owed.toNat)
     (h : (refreshAll free l).eval = .ok (free', r)) (c : margins r ≤ free'.toNat + locked r) :
     ∀ q ∈ r, q.trader.cash = q.trader.mm := by
-  obtain ⟨current, none | full⟩ := refreshAll_upToDate h
+  obtain ⟨current, none | full⟩ := refreshAll_upToDate owed h
   · subst none
     exact full_of_covered (fun q hq => (current q hq).lock) (by simpa using c)
   · exact full
@@ -56,6 +57,7 @@ theorem covered_fills_every_lock {free free' : UInt64} {l r : List Position}
 /-- **No position of a covered portfolio is closed as broke.** `s` are the positions with their results booked and
     `w` the free money and the losses that no lock paid. -/
 theorem covered_closes_nothing {free : UInt64} {l s : List Position} {w : Purse}
+    (owed : ∀ q ∈ l, q.trader.unpaid.toNat ≤ q.pool.owed.toNat)
     (booked : (settleAll ⟨free, 0⟩ l).eval = .ok (w, s))
     (c : margins s + debts s ≤ w.free.toNat + locked s) (r : UInt64 × List Position) :
     (closeAll free l).eval ≠ .ok r := by
@@ -64,7 +66,7 @@ theorem covered_closes_nothing {free : UInt64} {l s : List Position} {w : Purse}
   obtain ⟨⟨w', s'⟩, h1, _, broke, -⟩ := h
   rw [booked] at h1
   cases h1
-  have few := locked_le_margins fun q hq => (settleAll_settled booked q hq).lock
+  have few := locked_le_margins fun q hq => (settleAll_settled owed booked q hq).lock
   have sum := settleAll_debts booked
   have z := zero_toNat
   replace broke := of_decide_eq_true broke
