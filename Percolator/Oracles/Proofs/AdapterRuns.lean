@@ -74,9 +74,9 @@ def feedAccount (k : Pubkey) (data : ByteArray) : ChainAcct := ⟨k, source, 1_0
 
 /-- The setup words of an adapter for `feed` in `format`, and no publication yet. -/
 def setup (format flags : UInt8) (extra : List (Nat × List UInt8)) : ByteArray :=
-  bytes 464 ([(0, u32ToLeBytes Percolator.Oracle.Rec.Adapter.marker), (4, [bump]), (5, [format]), (7, [flags]),
+  bytes 432 ([(0, u32ToLeBytes Percolator.Oracle.Rec.Adapter.marker), (4, [bump]), (5, [format]), (7, [flags]),
     (8, key core), (40, key market), (72, key feed), (104, u64 50), (112, u64 100), (128, key source),
-    (160, key pythId), (432, key authority)] ++ extra)
+    (160, key pythId)] ++ extra)
 
 def adapterAccount (data : ByteArray) : ChainAcct := ⟨adapter, pid, 1_000_000, data, false⟩
 
@@ -88,7 +88,7 @@ def initData (hasQuote : UInt8) : ByteArray :=
   ⟨⟨[0, hasQuote, FEED_CUSTOM, if hasQuote = 1 then FEED_CUSTOM else 0] ++ u64 50 ++ u64 100 ++ u64 0 ++
     List.replicate 64 0 ++ [0] ++ u64 0 ++ u64 0⟩⟩
 
-def fresh : ByteArray := bytes 464 []
+def fresh : ByteArray := bytes 432 []
 
 def initChain : Chain :=
   chain [adapterAccount fresh, ⟨authority, systemProgId, 0, ⟨⟨[]⟩⟩, false⟩, ⟨core, systemProgId, 1, ⟨⟨[]⟩⟩, true⟩,

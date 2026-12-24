@@ -120,7 +120,7 @@ def Init.record (d : Init) (bump : UInt8) : Percolator.Oracle.Rec.Adapter :=
     movedAt := 0,
     baseSeen := 0, baseLive := 0, baseId := 0, basePrice := 0, baseConf := 0, baseTime := 0,
     baseLookedAt := 0, quoteSeen := 0, quoteLive := 0, quoteId := 0, quotePrice := 0,
-    quoteConf := 0, quoteTime := 0, quoteLookedAt := 0, authority := d.authority.key }
+    quoteConf := 0, quoteTime := 0, quoteLookedAt := 0 }
 
 /-! ### The sentences -/
 
