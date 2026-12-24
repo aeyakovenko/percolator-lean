@@ -1,3 +1,4 @@
+import Percolator.Insurance.Proofs.History
 import Percolator.Insurance.Proofs.PoolCalls
 import Percolator.Insurance.Proofs.ShareCore
 
@@ -17,15 +18,8 @@ open Percolator.Core.Proofs.Never Percolator.Insurance.Audit.ShareValue Percolat
 
 variable {ins core : Deployment} {k : Pubkey} {a b c c' : Chain}
 
-/-- What is still needed of a pool that has shares, from the history of this program and from the arrival of the money
-    that a deposit and a withdrawal move. -/
+/-- What is still needed: the arrival of the money that a deposit and a withdrawal move. -/
 structure PoolFacts : Prop where
-  /-- No pool is at the address of the System program: `InitPool` takes both, as different accounts. -/
-  real : ∀ {ins core : Deployment} {k c}, Pooled ins core c k → k ≠ Pubkey.zero
-  /-- A pool stays a pool, with its rules, and never loses its last share. -/
-  stays : ∀ {ins core : Deployment} {k c es c'}, Pooled ins core c k → HistoryPath (EntryStep ins) c es c' →
-    IsRecord (c'.acctOrEmpty k) ins.progId Pool.size Pool.marker ∧
-    poolAt c' k = { poolAt c k with totalShares := (poolAt c' k).totalShares } ∧ 0 < shares c' k
   /-- A deposit and a withdrawal move the money that belongs to the shares, if Core is the real one. -/
   deposits : ∀ {ins core : Deployment} {runs} (e : Deposit), e.ok → Pooled ins core e.c e.pool.key →
     Deployed core.progId core.entrypoint e.cpi e.linked → CoreRuns core e.c runs e.committed →
@@ -33,6 +27,18 @@ structure PoolFacts : Prop where
   withdrawals : ∀ {ins core : Deployment} {runs} {kind : PoolKind} (e : Withdraw kind), e.ok →
     Pooled ins core e.c e.pool.key → Deployed core.progId core.entrypoint e.cpi e.linked →
     CoreRuns core e.c runs e.committed → NoLess core e.c e.committed e.pool.key
+
+/-- No pool is at the address of the System program: `InitPool` takes both, as different accounts. -/
+theorem real (was : Pooled ins core c k) : k ≠ Pubkey.zero := History.pool_real was.1 was.2.2.2.1
+
+/-- A pool stays a pool, with its rules, and never loses its last share. -/
+theorem stays {es : List TxEntry} (was : Pooled ins core c k) (path : HistoryPath (EntryStep ins) c es c') :
+    IsRecord (c'.acctOrEmpty k) ins.progId Pool.size Pool.marker ∧
+    poolAt c' k = { poolAt c k with totalShares := (poolAt c' k).totalShares } ∧ 0 < shares c' k := by
+  obtain ⟨is, rules, many⟩ := History.poolRulesStay ins c c' es k was.1 path was.2.2.2.1
+  have some_ : (poolAt c k).totalShares ≠ 0 := fun zero =>
+    absurd was.2.2.2.2.2.2 (by unfold shares; rw [zero]; decide)
+  exact ⟨is, rules, Nat.lt_of_lt_of_le (by decide) (UInt64.le_iff_toNat_le.mp (many some_))⟩
 
 /-- What is behind a pool does not depend on the number of its shares. -/
 theorem behind_after (rules : poolAt c' k = { poolAt c k with totalShares := (poolAt c' k).totalShares }) :
@@ -79,10 +85,10 @@ theorem forCore {e : TxEntry} {runs : List CoreRun} (step : Step ins core c e ru
   | core run => exact .core run (.nil _)
   | third _ run => exact .other run (.nil _)
 
-theorem pooled_then (facts : PoolFacts) {es : List TxEntry} (was : Pooled ins core c k)
+theorem pooled_then {es : List TxEntry} (was : Pooled ins core c k)
     (path : HistoryPath (EntryStep ins) c es c') (reached : Reached Percolator.Core.program core c') :
     Pooled ins core c' k ∧ poolAt c' k = { poolAt c k with totalShares := (poolAt c' k).totalShares } := by
-  obtain ⟨record, rules, some_⟩ := facts.stays was path
+  obtain ⟨record, rules, some_⟩ := stays was path
   obtain ⟨⟨entry, ne, c₀, history, fresh, before⟩, -, apart, -, names, only, -⟩ := was
   refine ⟨⟨⟨entry, ne, c₀, _, fresh, path_append before path⟩, reached, apart, record, ?_, only, some_⟩, rules⟩
   rw [rules]
@@ -101,7 +107,7 @@ theorem shares_of_data (same : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data)
   rw [same]
 
 /-- Without a call of the pool's Core no share is added. -/
-theorem noMore (facts : PoolFacts) {es : List TxEntry} (was : Pooled ins core c k)
+theorem noMore {es : List TxEntry} (was : Pooled ins core c k)
     (path : HistoryPath (EntryStep ins) c es c')
     (none : ∀ metas sg data calls, .ours metas sg data calls ∈ es → ∀ call ∈ calls, ¬ call.programIs core.progId) :
     shares c' k ≤ shares c k := by
@@ -143,7 +149,7 @@ theorem noMore (facts : PoolFacts) {es : List TxEntry} (was : Pooled ins core c 
         Reached InsuranceModule.dispatch ins a ∧ IsRecord (a.acctOrEmpty k) ins.progId Pool.size Pool.marker ∧
         (poolAt a k).percolatorProg = core.progId := by
       rintro a ⟨before, first⟩
-      obtain ⟨record, rules, -⟩ := facts.stays was first
+      obtain ⟨record, rules, -⟩ := stays was first
       obtain ⟨⟨entry, ne, c₀, history, fresh, start⟩, -, -, -, names, -⟩ := was
       refine ⟨⟨entry, ne, c₀, _, fresh, path_append start first⟩, record, ?_⟩
       rw [rules]
@@ -223,25 +229,25 @@ theorem either (facts : PoolFacts) {e : TxEntry} {runs : List CoreRun} (was : Po
     obtain ⟨call, made, w, has⟩ := signed r m k by_ only
     exact silent call made w has
   | core run unsigned path once =>
-    refine .inr ⟨noMore facts was path once, fun r m by_ => ?_⟩
+    refine .inr ⟨noMore was path once, fun r m by_ => ?_⟩
     rw [List.mem_singleton.mp m] at by_
     exact unsigned k by_ only
   | third run =>
-    refine .inr ⟨noMore facts was (.entry run (.nil _)) fun _ _ _ _ m => ?_, fun r m => nomatch m⟩
+    refine .inr ⟨noMore was (.entry run (.nil _)) fun _ _ _ _ m => ?_, fun r m => nomatch m⟩
     cases List.mem_singleton.mp m
 
 theorem bufferFallsOnlyByLosses (facts : PoolFacts) : BufferFallsOnlyByLosses := by
   intro ins core k c c' e runs was kind step
   refine (either facts was step).imp id fun ⟨fewer, unsigned⟩ => ⟨fewer, ?_⟩
   obtain ⟨es, path⟩ := forUs step
-  rw [behind_after (facts.stays was path).2.1]
-  exact buffer_runs was.2.1 (forCore step) kind (facts.real was) unsigned
+  rw [behind_after (stays was path).2.1]
+  exact buffer_runs was.2.1 (forCore step) kind (real was) unsigned
 
 /-- Time and the removal of empty accounts. -/
-theorem noLess_quiet (facts : PoolFacts) (was : Pooled ins core c k) (path : HistoryPath (EntryStep ins) c [] c')
+theorem noLess_quiet (was : Pooled ins core c k) (path : HistoryPath (EntryStep ins) c [] c')
     (quiet : Quiet core.progId c c') : NoLess core c c' k := by
-  obtain ⟨-, rules, some_⟩ := facts.stays was path
-  refine noLess_of some_ (noMore facts was path fun _ _ _ _ m => nomatch m) ?_
+  obtain ⟨-, rules, some_⟩ := stays was path
+  refine noLess_of some_ (noMore was path fun _ _ _ _ m => nomatch m) ?_
   rw [behind_after rules]
   exact backing_quiet was.2.1 quiet
 
@@ -252,7 +258,7 @@ theorem bufferNeverFallsOtherwise (facts : PoolFacts) : BufferNeverFallsOtherwis
   | entry step _ ih =>
     obtain ⟨runs, step, keeps⟩ := step
     obtain ⟨es, ours⟩ := forUs step
-    obtain ⟨now, rules⟩ := pooled_then facts was ours (core_reached was.2.1 (forCore step))
+    obtain ⟨now, rules⟩ := pooled_then was ours (core_reached was.2.1 (forCore step))
     refine noLess_trans ?_ (ih now (by rw [rules]; exact kind))
     rcases either facts was step with done | ⟨fewer, unsigned⟩
     · exact done
@@ -260,13 +266,13 @@ theorem bufferNeverFallsOtherwise (facts : PoolFacts) : BufferNeverFallsOtherwis
       rw [behind_after rules]
       exact keeps_runs was.2.1 (forCore step) fun r m => keeps r m (unsigned r m)
   | reap _ ih =>
-    obtain ⟨now, rules⟩ := pooled_then facts was (.reap (.nil _)) (reached_then was.2.1 (.reap (.nil _)))
-    exact noLess_trans (noLess_quiet facts was (.reap (.nil _)) (quiet_reap was.2.1.2.1))
+    obtain ⟨now, rules⟩ := pooled_then was (.reap (.nil _)) (reached_then was.2.1 (.reap (.nil _)))
+    exact noLess_trans (noLess_quiet was (.reap (.nil _)) (quiet_reap was.2.1.2.1))
       (ih now (by rw [rules]; exact kind))
   | time slot accts _ ih =>
-    obtain ⟨now, rules⟩ := pooled_then facts was (.time slot accts (.nil _))
+    obtain ⟨now, rules⟩ := pooled_then was (.time slot accts (.nil _))
       (reached_then was.2.1 (.time slot accts (.nil _)))
-    exact noLess_trans (noLess_quiet facts was (.time slot accts (.nil _)) (quiet_time accts))
+    exact noLess_trans (noLess_quiet was (.time slot accts (.nil _)) (quiet_time accts))
       (ih now (by rw [rules]; exact kind))
 
 end Percolator.Insurance.Proofs.ShareBuffer

@@ -1,6 +1,7 @@
 import LeanSVM.Verify.TransactionStepWhere
 import Percolator.Core.Audit.Never
 import Percolator.Insurance.Audit.InsuranceDeposit
+import Percolator.Insurance.Audit.InsuranceHistory
 import Percolator.Insurance.Audit.InsuranceWithdraw
 
 /-!
@@ -81,7 +82,6 @@ inductive Step : Chain → TxEntry → List CoreRun → Chain → Prop where
 /-- Any step, whatever Core does in it. -/
 def AnyStep (c : Chain) (e : TxEntry) (c' : Chain) : Prop := ∃ runs, Step ins core c e runs c'
 
-def poolAt (c : Chain) (k : Pubkey) : Pool := Pool.readBytes (c.acctOrEmpty k).data
 def shares (c : Chain) (k : Pubkey) : Nat := (poolAt c k).totalShares.toNat
 def marketOf (c : Chain) (k : Pubkey) : Rec.Market := marketAt c (poolAt c k).market
 
