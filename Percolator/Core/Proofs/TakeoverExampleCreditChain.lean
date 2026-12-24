@@ -16,7 +16,7 @@ def accounts : List ChainAcct :=
     portfolio 21 31 15000000 0 0 0 (leg SIDE_FLAT 3 13 0 20000000 0 0 0),
     portfolio 22 32 100000000 50000000 50000000 100000000
       (leg SIDE_SHORT 1 11 10000000 0 50000000 100000000 50000000),
-    market 11 1 10000000 10000000 2 0 0, market 13 3 0 0 1 10000000 20000000]
+    market 11 1 10000000 10000000 2 0 0, market 13 3 0 0 1 20000000 40000000]
 
 abbrev chain : Chain := chainOf accounts
 def passed : List Pubkey := [key 11, key 13]

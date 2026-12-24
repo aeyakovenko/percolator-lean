@@ -20,9 +20,13 @@ theorem allUpToDateOwesNoGain : AllUpToDateOwesNoGain := by
   have held := bal.covers fun q isQ => Proofs.Lent.due_settled fun x inside here => by
     obtain ⟨position, side⟩ := List.mem_filter.mp inside
     exact here ▸ ((fresh q isQ).1 x position (of_decide_eq_true side)).1
-  refine ((fresh p isP).2.1 l mine).1.resolve_right fun cannot => cannot ⟨active, ?_⟩
-  unfold funds
-  omega
+  have none := ((fresh p isP).2.1 l mine).1
+  have full : (marketAt c l.market).totalPosPnl.toNat ≤ funds (marketAt c l.market) := by
+    unfold funds
+    omega
+  unfold payable at none
+  rw [ite_eq_right (not_not_intro active), ite_eq_left full] at none
+  exact UInt64.toNat_inj.mp none
 
 end Percolator.Core.Proofs.KeeperKeepsUp
 

@@ -4,7 +4,8 @@ import Percolator.Core.Proofs.TakeoverExampleCreditRun
 # Takeover example: the taker needs an unpaid gain
 
 The loser is long 10 contracts in market A with a lock of 40 where 50 are needed. The taker has 15 of money and an
-unpaid gain of 20 in market C, of which the market can pay half. They take everything that is needed. Afterwards
+unpaid gain of 20 in market C, which owes 40 and has 20: what it has beyond what it owes others is nothing, so a
+refresh pays them none of it. They take everything that is needed. Afterwards
 their money is less than their initial margins, and the position that is left has a full lock.
 -/
 set_option autoImplicit false
