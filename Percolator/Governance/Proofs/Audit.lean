@@ -30,27 +30,23 @@ theorem unlock_ok : unlockCall.ok := by
   rotate_right
   · constructor
     all_goals decide +kernel
-  all_goals try unfold CanonicalBump
-  all_goals facts!
+  all_goals reads!
 
 theorem veto_ok : vetoCall.ok := by
   refine (Decide.veto_whoCan _).mpr ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals try unfold InTime
-  all_goals try unfold coins
-  all_goals facts!
+  all_goals reads!
 
 theorem closeEscrow_ok : closeEscrowCall.ok := by
   refine (Close.escrow_whoCan _).mpr ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals facts!
+  all_goals reads!
 
 theorem closeRecord_ok : closeRecordCall.ok := by
   refine (Vote.record_whoCan _).mpr ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals try unfold CloseRecord.StillOpen
-  all_goals facts!
+  all_goals reads!
 
 theorem closeProposal_ok : closeProposalCall.ok := by
   refine (Close.proposal_whoCan _).mpr ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals facts!
+  all_goals reads!
 
 theorem lockPromisesNV : LockPromisesNV := ⟨⟨lockCall, lock_ok⟩, unlockCall, unlock_ok⟩
 

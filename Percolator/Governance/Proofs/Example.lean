@@ -28,18 +28,11 @@ abbrev call (op : UInt8) (n : Nat) (c : Chain) (ms : List TxAccMeta) (sg : List 
     Attempt dispatch op n :=
   HistoryKit.call dispatch abiGovPid op n c ms sg ix enough fits opcode
 
-/-- Facts about the accounts of an example, each read off by the kernel. -/
-macro "facts!" : tactic => `(tactic| (
+/-- `facts!` with what the pages of this program define. -/
+macro "reads!" : tactic => `(tactic| (
   try unfold LockCoins.IsNew
-  try dsimp only [IsRecord, Unused, InRealm, NobodyCanFreeze, OnlyFor, ChainAcct.isInitSplTokenV1, UsualRent, CanPay,
-    Attempt.Distinct]
-  and_intros
-  all_goals first
-    | decide +kernel
-    | (change metaIsWritable _ _ = true
-       decide)
-    | (change _ ∈ (_ : List Pubkey)
-       decide)))
+  facts! [InRealm, NobodyCanFreeze, OnlyFor, IsKind, InTime, coins, Vote.price, missing, CloseRecord.StillOpen,
+    CanonicalBump]))
 
 /-! ### The history -/
 
@@ -222,11 +215,11 @@ theorem canonical {seeds : List UInt8} {pid k : Pubkey}
   exact ⟨bump, is⟩
 
 theorem open_ok : openCall.ok := (Percolator.Governance.Proofs.OpenRealm.whoCan _).mpr {
-  accounts := by facts!
-  data := by facts!
-  realm := by facts!
-  mint := by facts!
-  vault := by facts!
+  accounts := by reads!
+  data := by reads!
+  realm := by reads!
+  mint := by reads!
+  vault := by reads!
   authority := canonical (by decide +kernel) }
 
 theorem open_leaves : openCall.committed = opened := by
@@ -241,7 +234,7 @@ macro "locks!" : tactic => `(tactic| (
   rotate_right
   · constructor
     all_goals decide +kernel
-  all_goals facts!))
+  all_goals reads!))
 
 /-- What a concrete lock leaves: the escrow and the two token accounts. -/
 macro "lock_leaves! " ok:term : tactic => `(tactic| (
@@ -259,8 +252,7 @@ theorem lock_leaves : lockCall.committed = locked := by lock_leaves! lock_ok
 /-- A concrete proposal is opened. -/
 macro "proposes!" : tactic => `(tactic| (
   refine (Propose.whoCan _).mpr ⟨?_, ⟨?_, ?_⟩, ?_, ?_, ?_, ?_⟩
-  all_goals try unfold IsKind
-  all_goals facts!))
+  all_goals reads!))
 
 /-- What a concrete call leaves that wrote two records. -/
 macro "two_records! " ok:term ", " wrote:term : tactic => `(tactic| (
@@ -278,8 +270,7 @@ theorem propose_leaves : proposeCall.committed = proposed := by
 /-- A concrete vote succeeds. -/
 macro "votes!" : tactic => `(tactic| (
   refine Vote.vote_works _ ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, canonical ?_, ?_⟩ ?_ ⟨?_, ?_, fun _ => ?_⟩ ?_ ?_ ?_
-  all_goals try unfold Vote.price missing
-  all_goals facts!))
+  all_goals reads!))
 
 /-- What a concrete vote leaves: the proposal, the escrow, the new record and its payer. -/
 macro "vote_leaves! " ok:term : tactic => `(tactic| (
@@ -299,17 +290,15 @@ theorem vote_ok : voteCall.ok := by votes!
 theorem vote_leaves : voteCall.committed = voted := by vote_leaves! vote_ok
 
 theorem pass_ok : passCall.ok := (Decide.finalize_whoCan _).mpr {
-  accounts := by facts!
-  proposal := by facts!
-  realm := by facts!
-  mint := by facts!
-  undecided := by facts!
+  accounts := by reads!
+  proposal := by reads!
+  realm := by reads!
+  mint := by reads!
+  undecided := by reads!
   time := by
-    unfold InTime
-    facts!
+    reads!
   majority := by
-    unfold coins
-    facts! }
+    reads! }
 
 theorem openRealmPromisesNV : OpenRealmPromisesNV := ⟨openCall, open_ok⟩
 

@@ -18,6 +18,20 @@ namespace Percolator.HistoryKit
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract LeanSVM.Verify.DslCreateRecord
 open Percolator.Core.Proofs.KernelPut (applyFast apply_fast)
 
+/-- Facts about the accounts of an example, each read off by the kernel, with the definitions `defs` unfolded. -/
+syntax "facts!" (" [" ident,* "]")? : tactic
+macro_rules
+  | `(tactic| facts!) => `(tactic| facts! [])
+  | `(tactic| facts! [$defs,*]) => `(tactic| (
+      try dsimp only [IsRecord, Unused, ChainAcct.isInitSplTokenV1, UsualRent, CanPay, Attempt.Distinct, $[$defs:ident],*]
+      and_intros
+      all_goals first
+        | decide +kernel
+        | (change metaIsWritable _ _ = true
+           decide +kernel)
+        | (change _ ∈ (_ : List Pubkey)
+           decide +kernel)))
+
 /-! ### The chain after a call -/
 
 theorem accts_of {c : Chain} {k : Pubkey} (live : (c.acctOrEmpty k).lamports ≠ 0) :

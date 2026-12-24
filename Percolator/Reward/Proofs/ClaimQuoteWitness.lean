@@ -1,5 +1,6 @@
 import LeanSVM.Verify.WitnessAuto
 import LeanSVM.Verify.CryptoPda
+import Percolator.HistoryEffect
 import Percolator.Reward.Proofs.ClaimQuoteWorks
 
 /-!
@@ -12,7 +13,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.ClaimQuote
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
-open Percolator Percolator.Reward Percolator.Reward.Records Percolator.Reward.Audit.ClaimQuote
+open Percolator Percolator.HistoryKit Percolator.Reward Percolator.Reward.Records Percolator.Reward.Audit.ClaimQuote
 
 abbrev wPid : Pubkey := ⟨1, 2, 3, 4⟩
 abbrev wConfig : Pubkey := ⟨10, 11, 12, 13⟩
@@ -69,30 +70,27 @@ def attempt : Call :=
     returns := fun _ _ => none, enough := by decide +kernel, fits, opcode := by decide +kernel
     policy := defaultCpiHandler_satisfies_cpiPolicyNested wPid, unlinked := unlinked_nil }
 
-/-- The bidder is paid 50, in one call. -/
-theorem pays : attempt.ok ∧ attempt.pay = 50 ∧ attempt.calls.length = 1 := by
-  have run : Contract.succeeded (Percolator.Reward.Handlers.dispatch ACC_MEM_LO attempt.start) = true ∧
-      (match Percolator.Reward.Handlers.dispatch ACC_MEM_LO attempt.start with
-        | .ok _ post => post.cpiCalls.length
-        | .err _ _ => 0) = 1 := by
-    decide +kernel
-  have amount : attempt.pay = 50 := by decide +kernel
-  unfold Attempt.ok Attempt.calls
-  cases result : Percolator.Reward.Handlers.dispatch ACC_MEM_LO attempt.start with
-  | ok u post =>
-    rw [result] at run
-    exact ⟨⟨post, rfl⟩, amount, run.2⟩
-  | err e post =>
-    rw [result] at run
-    cases run.1
+theorem amount : attempt.pay = 50 := by decide +kernel
 
-/-- That call meets the premises of `Works` beside `Allowed`, which it meets because it succeeds. -/
 theorem ready : attempt.Grants ∧ attempt.TokensReady := by
-  refine ⟨fun _ => ?_, fun _ => ?_⟩
-  · refine ⟨?_, by decide +kernel, by decide +kernel⟩
-    change metaIsWritable metas wBidderTok = true
-    decide +kernel
-  · constructor
-    all_goals decide +kernel
+  refine ⟨fun _ => by facts!, fun _ => ?_⟩
+  constructor
+  all_goals decide +kernel
+
+theorem allowed : attempt.Allowed := by
+  constructor
+  all_goals facts! [TokenProgramAllowed]
+
+theorem one_call (d : Call) (ok : d.ok) (some_ : d.pay ≠ 0) : d.calls.length = 1 := by
+  have calls := paysTheShare d ok
+  rw [ite_eq_right some_] at calls
+  obtain ⟨_, is, -⟩ := calls
+  rw [is]
+  rfl
+
+/-- The bidder is paid 50, in one call. -/
+theorem pays : attempt.ok ∧ attempt.pay = 50 ∧ attempt.calls.length = 1 :=
+  have ok : attempt.ok := works _ allowed ready.1 ready.2
+  ⟨ok, amount, one_call _ ok (by rw [amount]; decide)⟩
 
 end Percolator.Reward.Proofs.ClaimQuote

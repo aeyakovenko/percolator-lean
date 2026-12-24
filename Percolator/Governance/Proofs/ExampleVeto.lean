@@ -104,9 +104,7 @@ theorem vote2_leaves : vote2Call.committed = voted2 := by vote_leaves! vote2_ok
 
 theorem veto_ok : vetoCall.ok := by
   refine (Decide.veto_whoCan _).mpr ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals try unfold InTime
-  all_goals try unfold coins
-  all_goals facts!
+  all_goals reads!
 theorem veto_leaves : vetoCall.committed = cancelled := by two_records! veto_ok, (Decide.veto_wrote _ veto_ok).1
 
 /-- The record of the first vote is there, so its address is not unused. -/
