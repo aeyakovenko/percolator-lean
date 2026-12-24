@@ -207,7 +207,7 @@ theorem windDown {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex v
     cpi := defaultCpiHandler, linked := [], returns := fun _ _ => none, enough := Nat.le_refl _, fits := fits,
     opcode := by decide, policy := defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked := unlinked_nil }
   have lives := r.sane.2.2.2 mkt (.inr (.inl is))
-  have record : Audit.Cranks.MarketAt d.mkt.old d.pid := ⟨lives, is.1, is.2.1, is.2.2.1⟩
+  have record : Audit.MarketAt d.mkt.old d.pid := ⟨lives, is.1, is.2.1, is.2.2.1⟩
   have up : d.mkt.writable := by
     change metaIsWritable [writable mkt] mkt = true
     simp [metaIsWritable, writable]

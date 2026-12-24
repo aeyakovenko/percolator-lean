@@ -39,7 +39,7 @@ def PortfolioOf (c : Chain) (pid dex k : Pubkey) : Prop :=
 instance {c : Chain} {pid dex k : Pubkey} : Decidable (MarketOf c pid dex k) := by unfold MarketOf; infer_instance
 instance {c : Chain} {pid dex k : Pubkey} : Decidable (PortfolioOf c pid dex k) := by unfold PortfolioOf; infer_instance
 
-/-- The amount fits a balance. -/
+/-- The number fits in 64 bits, like every amount in a record. -/
 def Fits (n : Nat) : Prop := n < 2 ^ 64
 def PortfolioAt (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid Rec.Portfolio.accountSize Rec.Portfolio.marker
 def MarketAt (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid Rec.Market.size Rec.Market.marker

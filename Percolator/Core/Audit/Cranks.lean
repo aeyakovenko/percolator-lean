@@ -19,9 +19,6 @@ svm_call WindDown accounts Down entry Core.program opcode IxOp.startWindDown rec
 
 svm_call Price accounts Oracle entry Core.program opcode IxOp.updateOracle records mkt : Rec.Market
 
-def Fits (n : Nat) : Prop := n < 2 ^ 64
-def MarketAt (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid Rec.Market.size Rec.Market.marker
-
 svm_call NewPfl accounts Init entry Core.program opcode IxOp.initPortfolio records dex : Rec.Dex, pfl : Rec.Portfolio
 
 /-! ### Op 4: the market's price key gives the price. Data: `[4, price : u64, side : u8, funding : u64]`.
@@ -131,7 +128,7 @@ before. Header and places are the whole account. -/
 def NewPfl.Effect : Prop := ∀ d : NewPfl, d.ok →
   d.pfl.after = { Rec.Portfolio.readBytes ByteArray.empty with dex := d.dex.key, owner := d.owner.key } ∧
   (∀ j < MAX_LEGS.toNat, positionIn d.pfl.new.data j = noPosition) ∧
-  IsRecord d.pfl.new d.pid Rec.Portfolio.accountSize Rec.Portfolio.marker ∧
+  PortfolioAt d.pfl.new d.pid ∧
   d.pfl.OnlyDataChanges ∧ d.OnlyChanges [d.pfl.key]
 
 def NewPfl.Example : Prop := ∃ d : NewPfl, d.ok

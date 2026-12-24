@@ -78,13 +78,13 @@ theorem priceAllowed : priceCall.Allowed := by
   have size : priceCall.ix.size = 18 := by
     change (request update).toArray.size = 18
     decide +kernel
-  have record : Percolator.Core.Audit.Cranks.MarketAt priceCall.mkt.old priceCall.pid := by
+  have record : Percolator.Core.Audit.MarketAt priceCall.mkt.old priceCall.pid := by
     rw [old]
     exact ⟨show (1_000_000 : UInt64) ≠ 0 by decide, rfl, by decide +kernel, by decide +kernel⟩
   unfold Price.Allowed
   simp only [Price.diff, Price.budget, Price.fundingCap, Price.gain, Price.step, Price.up, Price.down, Price.kLong,
     Price.kShort, Price.empty, Price.dt, before, new, side, funding, slot, oracle]
-  unfold Percolator.Core.Audit.Cranks.Fits
+  unfold Percolator.Core.Audit.Fits
   refine ⟨rfl, distinct, size, writable, signed, record, ?_⟩
   decide +kernel
 

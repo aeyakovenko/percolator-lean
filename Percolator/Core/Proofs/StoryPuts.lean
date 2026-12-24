@@ -74,8 +74,8 @@ instance : Decidable (InitDex.Money a key) := by
 instance {R : Type} (a : AttemptAccount R) : Decidable (Unused a) := by
   unfold Unused
   infer_instance
-instance : Decidable (Cranks.MarketAt a pid) := by
-  unfold Cranks.MarketAt
+instance : Decidable (Audit.MarketAt a pid) := by
+  unfold Audit.MarketAt
   infer_instance
 instance {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) : Decidable d.Distinct := by
   unfold Attempt.Distinct

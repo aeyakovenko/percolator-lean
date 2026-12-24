@@ -40,7 +40,7 @@ theorem price_numbers {w : World} (small : Small w) (x : Which) (new : UInt64) {
   rw [was]
   exact record
 
-instance (n : Nat) : Decidable (Cranks.Fits n) := inferInstanceAs (Decidable (n < 2 ^ 64))
+instance (n : Nat) : Decidable (Audit.Fits n) := inferInstanceAs (Decidable (n < 2 ^ 64))
 
 theorem first_allowed : (priceCall small_nextSlot .one 1000000).Allowed := by
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
