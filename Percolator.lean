@@ -325,6 +325,11 @@ import Percolator.Core.Proofs.CrossMarginRefresh
 import Percolator.Core.Proofs.CrossMarginRoundOne
 import Percolator.Core.Proofs.CrossMarginRoundTwo
 import Percolator.Core.Proofs.CrossMarginWorth
+import Percolator.Core.Proofs.DeadSideStays
+import Percolator.Core.Proofs.DeadSideClear
+import Percolator.Core.Proofs.DeadSideOne
+import Percolator.Core.Proofs.DeadSideRelease
+import Percolator.Core.Proofs.DeadSideEnds
 import Percolator.Core.Proofs.DeadSide
 import Percolator.Core.Proofs.VaultStays
 import Percolator.Core.Proofs.Cranks

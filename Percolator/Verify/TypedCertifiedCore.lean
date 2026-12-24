@@ -4,6 +4,7 @@ import Percolator.Core.Proofs.ApartRows
 import Percolator.Core.Proofs.BufferRows
 import Percolator.Core.Proofs.CoveredRows
 import Percolator.Core.Proofs.CrossMarginFull
+import Percolator.Core.Proofs.DeadSideEnds
 import Percolator.Core.Proofs.GrowthRows
 import Percolator.Core.Proofs.HistoryOps
 import Percolator.Core.Proofs.InTime
@@ -69,6 +70,7 @@ structure HistorySentences : Prop where
   staysSane : Audit.Headline.StaysSane
   nobodyTakesWhatIsCovered : Audit.Headline.NobodyTakesWhatIsCovered
   everyGainBecomesCash : Audit.Headline.EveryGainBecomesCash
+  marketOpensAgain : Audit.Exit.MarketOpensAgain
   untouched : Audit.Headline.Untouched
   paysOnlyItsOwn : Audit.Headline.PaysOnlyItsOwn
   bufferPaysOnlyPriceRisk : Audit.Headline.BufferPaysOnlyPriceRisk
@@ -93,6 +95,7 @@ theorem historySentences : HistorySentences :=
     staysSane := Proofs.Never.staysSane,
     nobodyTakesWhatIsCovered := Proofs.Covered.nobodyTakesWhatIsCovered,
     everyGainBecomesCash := Proofs.CrossMarginFull.everyGainBecomesCash,
+    marketOpensAgain := Proofs.DeadSideEnds.marketOpensAgain,
     untouched := Proofs.Untouch.untouched_holds,
     paysOnlyItsOwn := Proofs.Pays.paysOnlyItsOwn_holds,
     bufferPaysOnlyPriceRisk := Proofs.Buffer.bufferPaysOnlyPriceRisk_holds,

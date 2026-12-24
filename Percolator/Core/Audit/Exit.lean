@@ -104,4 +104,41 @@ def OwnExitEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt p : Pubkey
     Headline.money c p ≤ Headline.money c' p + lossNow c p ∧
     (NoGainCut c mkt [p] → gainKept c' mkt p = gainNow c mkt p)
 
+/-! ### A market that ran out of contracts -/
+
+/-- An active market in which nobody has a contract. Holders can still have units there. -/
+def NoContracts (m : Rec.Market) : Prop := m.status = STATUS_ACTIVE ∧ m.oiLong = 0 ∧ m.oiShort = 0
+
+/-- `holders` are the portfolios with units in `mkt`. -/
+def UnitHolders (c : Chain) (pid dex mkt : Pubkey) (holders : List Pubkey) : Prop :=
+  holders.Nodup ∧ (∀ p ∈ holders, PortfolioOf c pid dex p) ∧
+  ∀ p, PortfolioOf c pid dex p → (∃ l ∈ positions c p, l.market = mkt ∧ l.side ≠ SIDE_FLAT) → p ∈ holders
+
+/-- Positions can be opened in `mkt` again: it is active, its price is young and neither side has units. -/
+def Reopened (c : Chain) (mkt : Pubkey) : Prop :=
+  let m := marketAt c mkt
+  m.status = STATUS_ACTIVE ∧ Young c m ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0
+
+/-- `mkt` winds down because its buffer is empty. -/
+def WindsDown (c : Chain) (mkt : Pubkey) : Prop :=
+  (marketAt c mkt).status = STATUS_WINDDOWN ∧ (marketAt c mkt).buffer = 0
+
+/-- **A market without contracts opens again.** While units are left with no contract behind them, no trade can open a
+position there. At most two calls per holder, in one slot, signed by nobody, clear the holders, and positions can be
+opened again; or a loss on the way empties the buffer and the market winds down. No holder's money falls by more than
+`lossNow`; unpaid gains are not spoken of here.
+ASSUMED: nobody but the program can sign for the vault, it holds fewer than 2^64 - 1 tokens, no account is larger than
+Solana allows, and the price of this market and of the holders' other active markets is young.
+WARNING: a holder who is broke is closed by Op 12, in other markets too, and that can wind those down. -/
+def MarketOpensAgain : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubkey) (holders : List Pubkey),
+  Reached Percolator.Core.program dep c → DexOf c dep.progId dex →
+  let vault := (dexAt c dex).vaultPda
+  OnlyItSigns dep vault → tokens c vault < most →
+  (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
+  MarketOf c dep.progId dex mkt → NoContracts (marketAt c mkt) → Young c (marketAt c mkt) →
+  UnitHolders c dep.progId dex mkt holders → (∀ p ∈ holders, OthersAreYoung c mkt p) →
+  ∃ calls c', calls ≤ 2 * holders.length ∧ Unsigned dep.progId c calls c' ∧
+    (Reopened c' mkt ∨ WindsDown c' mkt) ∧
+    ∀ p ∈ holders, Headline.money c p ≤ Headline.money c' p + lossNow c p
+
 end Percolator.Core.Audit.Exit
