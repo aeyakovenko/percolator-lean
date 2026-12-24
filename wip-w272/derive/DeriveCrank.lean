@@ -7,7 +7,8 @@ import Percolator.Oracles.Proofs.AdapterHistory
 - About the price: all of them with their old text. `Age` and `Steps` speak of two inner functions of the program, which
   the page does not name. They are `young` and `steps` in `Proofs/AdapterCrank.lean`.
 - About the program: `CrankedNow` and `SignsNow` are `Cranked` and `SignsOnlyAsItself` with one thing changed: they speak
-  of a call of the deployed program whose first byte is 1, in place of its inner function `crankAdapter`. -/
+  of a call of the deployed program whose first byte is 1, in place of its inner function `crankAdapter`. `someCrank` is
+  the old `Example`, the same way. -/
 set_option autoImplicit false
 
 namespace DeriveCrank
