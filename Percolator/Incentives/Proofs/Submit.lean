@@ -60,9 +60,9 @@ theorem submit_bounded (now : UInt64) : (submit now).toUpdateN.Bounded := by
       (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))).exactSize 104 rfl
     have chkSize : UInt64.ofNat (x.acct SubmitAcc.chk).data.size = 160 :=
       (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))).exactSize 160 rfl
-    have receiptSize : 136 ≤ (UInt64.ofNat (x.acct SubmitAcc.receipt).data.size).toNat :=
+    have receiptSize : 128 ≤ (UInt64.ofNat (x.acct SubmitAcc.receipt).data.size).toNat :=
       (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))).minSize
-        (show (136 : UInt64) > 0 by decide)
+        (show (128 : UInt64) > 0 by decide)
     change 2 ≤ x.ix.size at long
     simp only [submit, receiptFits]
     repeat' first
@@ -96,7 +96,7 @@ theorem submit_specs_iff (d : Submit) : (∀ p ∈ (submit d.c.slot).specs, p.2.
     IsRecord d.target.old d.pid IncentiveTarget.size IncentiveTarget.marker ∧
     (d.pool.writable ∧ IsRecord d.pool.old d.pid EpochPool.size EpochPool.marker) ∧
     (d.chk.writable ∧ IsRecord d.chk.old d.pid ReceiptCheckpoint.size ReceiptCheckpoint.marker) ∧
-    136 ≤ d.receipt.old.data.size ∧ d.owner.signed := by
+    128 ≤ d.receipt.old.data.size ∧ d.owner.signed := by
   have long := receipt_sat_iff d.inputs SubmitAcc.receipt (submit_receipt_small d)
   spec_facts [submit, IncentiveConfig.account, IncentiveConfig.accountOf, IncentiveTarget.account,
     IncentiveTarget.accountOf, EpochPool.account, EpochPool.accountOf, ReceiptCheckpoint.account,
@@ -116,7 +116,7 @@ def submitView (d : Submit) : SubmitView :=
 theorem submit_reads_iff (d : Submit) (v : SubmitView) : (submit d.c.slot).read.eval d.inputs = .ok v ↔
     UInt64.ofNat d.ix.size = 2 ∧ d.target.before.cfg = d.cfg.key ∧ d.target.before.targetKind.toNat ≤ 2 ∧
     d.receipt.old.owner = d.target.before.receiptProgram ∧ d.receipt.old.lamports ≠ 0 ∧
-    d.receipt.old.data.size = (if d.target.before.targetKind = 0 then 152 else 136) ∧
+    d.receipt.old.data.size = (if d.target.before.targetKind = 0 then 152 else 128) ∧
     byteArrayReadU32 d.receipt.old.data 0 =
       (if d.target.before.targetKind = 0 then 0x524C5650 else 0x52534E49) ∧
     d.paper.target = d.target.before.targetKey ∧ d.owner.key = d.paper.owner ∧
@@ -153,10 +153,10 @@ theorem submit_reads_iff (d : Submit) (v : SubmitView) : (submit d.c.slot).read.
       decide
   · constructor
     · rintro ⟨len, ⟨cfg, kind, owner, live, long, magic, target, signer⟩, pc, pt, kc, kt, kr, out⟩
-      exact ⟨len, cfg, kindLe.mp kind, owner, live, (length 136).mp long, magic, target, signer.symm, pc, pt, kc, kt,
+      exact ⟨len, cfg, kindLe.mp kind, owner, live, (length 128).mp long, magic, target, signer.symm, pc, pt, kc, kt,
         kr, out⟩
     · rintro ⟨len, cfg, kind, owner, live, long, magic, target, signer, pc, pt, kc, kt, kr, out⟩
-      exact ⟨len, ⟨cfg, kindLe.mpr kind, owner, live, (length 136).mpr long, magic, target, signer.symm⟩, pc, pt, kc,
+      exact ⟨len, ⟨cfg, kindLe.mpr kind, owner, live, (length 128).mpr long, magic, target, signer.symm⟩, pc, pt, kc,
         kt, kr, out⟩
 
 /-! ### The calculation -/

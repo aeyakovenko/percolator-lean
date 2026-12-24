@@ -38,7 +38,7 @@ def worth : Nat := d.minted * (d.cash + d.amount) / d.newTotal
 def FirstUse : Prop :=
   let r := d.receipt.before
   byteArrayReadU32 d.receipt.old.data 0 = 0 ∧ d.receipt.signed ∧ r.shares = 0 ∧ r.pendingWithdrawShares = 0 ∧
-  r.withdrawUnlockSlot = 0 ∧ r.withdrawRequestSlot = 0 ∧ r.exitCapPayout = 0
+  r.withdrawUnlockSlot = 0 ∧ r.exitCapPayout = 0
 
 /-- The receipt is in use, for this pool and this owner. -/
 def InUse : Prop :=

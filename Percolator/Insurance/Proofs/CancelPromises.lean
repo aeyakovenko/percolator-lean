@@ -48,7 +48,7 @@ theorem only_and_always : Cancel.OnlyAndAlwaysIfAllowed :=
 
 /-- The five fields that a cancellation writes. -/
 def fields (slot : UInt64) : List Receipt.Put :=
-  [.pendingWithdrawShares 0, .withdrawRequestSlot 0, .withdrawUnlockSlot 0, .exitCapPayout 0, .startSlot slot]
+  [.pendingWithdrawShares 0, .withdrawUnlockSlot 0, .exitCapPayout 0, .startSlot slot]
 
 theorem wrote (d : Cancel) (ok : d.ok) :
     WroteBut d.c d.committed d.pid [(d.receipt.key, (Receipt.set (fields d.c.slot)).words)] [] ∧ d.calls = [] := by

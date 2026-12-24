@@ -148,7 +148,7 @@ theorem incentives_receipt_layout_parity (data : ByteArray) :
         queued := (byteArrayReadU64 data InsuranceModule.Rec.Receipt.pendingWithdrawSharesOff.toNat).toNat
         start := (byteArrayReadU64 data InsuranceModule.Rec.Receipt.startSlotOff.toNat).toNat } ∧
     VaultReceipt.size = 152 ∧ VaultReceipt.marker = 0x524C5650 ∧
-    InsuranceModule.Rec.Receipt.size = 136 ∧ InsuranceModule.Rec.Receipt.marker = 0x52534E49 ∧
+    InsuranceModule.Rec.Receipt.size = 128 ∧ InsuranceModule.Rec.Receipt.marker = 0x52534E49 ∧
     VaultReceipt.marker ≠ 0 ∧ VaultReceipt.marker ≠ MAGIC_CLOSED ∧
     InsuranceModule.Rec.Receipt.marker ≠ 0 ∧ InsuranceModule.Rec.Receipt.marker ≠ MAGIC_CLOSED := by
   refine ⟨rfl, rfl, ?_⟩

@@ -33,10 +33,10 @@ theorem close_bounded (now : UInt64) : (emptyReceipt now).toUpdateN.Bounded := b
   refine (emptyReceipt now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
   · simp only [emptyReceipt, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
-    · exact ⟨trivial, show 0 + 4 ≤ 136 by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ 128 by decide⟩
     · exact ⟨trivial, trivial⟩
-  · have held : UInt64.ofNat (x.acct CloseReceipt.receipt).data.size = 136 :=
-      (sat _ (List.Mem.head _)).exactSize 136 rfl
+  · have held : UInt64.ofNat (x.acct CloseReceipt.receipt).data.size = 128 :=
+      (sat _ (List.Mem.head _)).exactSize 128 rfl
     simp only [emptyReceipt]
     repeat' first
       | exact trivial

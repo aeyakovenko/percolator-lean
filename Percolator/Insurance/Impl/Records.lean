@@ -23,7 +23,6 @@ svm_struct Receipt marker "INSR" error Percolator.PErr.invalidMagic where
   | pendingWithdrawShares : u64
   | withdrawUnlockSlot    : u64
   | startSlot             : u64
-  | withdrawRequestSlot   : u64
   | exitCapPayout         : u64
   | minShares             : u64
 

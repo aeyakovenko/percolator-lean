@@ -55,7 +55,7 @@ theorem nav_eq (d : Deposit) : byteArrayReadU64 d.mkt.old.data (poolCashOff d.po
   · rw [ite_eq_right (fun h => zero (beq_iff_eq.mp h)), ite_eq_right zero]
     rfl
 
-theorem zeros {a b c d e : UInt64} : (a ||| b ||| c ||| d ||| e) = 0 ↔ a = 0 ∧ b = 0 ∧ c = 0 ∧ d = 0 ∧ e = 0 := by
+theorem zeros {a b c d : UInt64} : (a ||| b ||| c ||| d) = 0 ↔ a = 0 ∧ b = 0 ∧ c = 0 ∧ d = 0 := by
   simp only [UInt64.or_eq_zero_iff, and_assoc]
 
 theorem reads_iff (d : Deposit) (v : DepositRead) : (deposit d.c.slot).read.eval d.inputs = .ok v ↔
@@ -86,14 +86,14 @@ theorem reads_iff (d : Deposit) (v : DepositRead) : (deposit d.c.slot).read.eval
     Pool.eval_q.marketId, Pool.eval_q.totalShares, Percolator.Rec.Market.eval_q.marketId,
         Percolator.Rec.Market.eval_q.status, Percolator.Rec.Market.eval_q.insFronted, Receipt.q.pool,
     Receipt.q.owner, Receipt.eval_q.shares, Receipt.eval_q.minShares, Receipt.eval_q.pendingWithdrawShares,
-    Receipt.eval_q.withdrawUnlockSlot, Receipt.eval_q.withdrawRequestSlot, Receipt.eval_q.exitCapPayout,
+    Receipt.eval_q.withdrawUnlockSlot, Receipt.eval_q.exitCapPayout,
     Query.branch, Query.arg, keyEqConst, Bool.not_eq_true', decide_eq_false_iff_not, DslPubkeyQuery.readKey,
     Query.size]
   by_cases first : byteArrayReadU32 d.receipt.old.data 0 = 0
   · rw [ite_eq_left (show byteArrayReadU32 (d.inputs.acct InsuranceModule.Deposit.receipt).data (UInt64.toNat 0) = 0
       from first)]
     query_ok [Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawUnlockSlot, Query.signer,
-      Receipt.eval_q.withdrawRequestSlot, Receipt.eval_q.exitCapPayout, zeros]
+      Receipt.eval_q.exitCapPayout, zeros]
     refine (and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr eq_comm <| and_congr eq_comm <|
       and_congr eq_comm <| and_congr eq_comm <|
       and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr front <| and_congr Iff.rfl <| and_congr ?_ <|

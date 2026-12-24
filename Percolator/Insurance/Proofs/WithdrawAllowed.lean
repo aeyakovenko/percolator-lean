@@ -37,7 +37,7 @@ def outOf (v : WithdrawV) : WithdrawOut :=
   let left := if v.delay = 0 then v.requested else v.requested - v.shares
   let gone := v.delay ≠ 0 ∧ left = 0
   { payout := UInt64.ofNat (pay v), requested := left
-    requestSlot := if gone then 0 else v.requestSlot, unlockSlot := if gone then 0 else v.unlockSlot
+    unlockSlot := if gone then 0 else v.unlockSlot
     limit := if v.delay = 0 then v.limit else if gone then 0 else v.limit - UInt64.ofNat (most v) }
 
 theorem share_le {a b k : Nat} (le : a ≤ k) : a * b / k ≤ b := by
@@ -252,7 +252,6 @@ def view {kind : PoolKind} (d : Audit.Withdraw kind) : WithdrawV where
   delay := d.pool.before.withdrawDelaySlots
   lastDeposit := d.receipt.before.lastDepositSlot
   requested := d.receipt.before.pendingWithdrawShares
-  requestSlot := d.receipt.before.withdrawRequestSlot
   unlockSlot := d.receipt.before.withdrawUnlockSlot
   limit := d.receipt.before.exitCapPayout
   oldMin := d.receipt.before.minShares
@@ -269,7 +268,7 @@ theorem reads_iff {kind : PoolKind} (d : Audit.Withdraw kind) (v : WithdrawV) :
     Pool.eval_q.marketId, Percolator.Rec.Market.eval_q.marketId, Receipt.q.pool, Receipt.q.owner,
     Query.arg, Receipt.eval_q.shares, Pool.eval_q.totalShares, Pool.eval_q.cooldownSlots,
     Pool.eval_q.withdrawDelaySlots, Receipt.eval_q.lastDepositSlot,
-    Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawRequestSlot, Receipt.eval_q.withdrawUnlockSlot,
+    Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawUnlockSlot,
     Receipt.eval_q.exitCapPayout, Receipt.eval_q.minShares, keyEqConst, Bool.not_eq_true', decide_eq_false_iff_not]
   exact Iff.rfl
 

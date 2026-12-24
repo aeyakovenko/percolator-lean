@@ -109,7 +109,7 @@ theorem only_and_always : Forfeit.OnlyAndAlwaysIfAllowed :=
 
 /-- The fields of the receipt that a Forfeit writes. -/
 def fields : List Receipt.Put :=
-  [.shares 0, .minShares 0, .pendingWithdrawShares 0, .withdrawRequestSlot 0, .withdrawUnlockSlot 0, .exitCapPayout 0]
+  [.shares 0, .minShares 0, .pendingWithdrawShares 0, .withdrawUnlockSlot 0, .exitCapPayout 0]
 
 /-- What a Forfeit did: the new data of the two accounts, and nothing else. -/
 theorem did (d : Forfeit) (ok : d.ok) : ∃ total : UInt64,

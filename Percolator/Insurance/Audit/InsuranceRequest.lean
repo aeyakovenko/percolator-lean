@@ -50,13 +50,13 @@ end Request
 /-- 1. A request succeeds exactly when it is allowed. So only the owner can request, and nothing else can stop them. -/
 def Request.OnlyAndAlwaysIfAllowed : Prop := Request.ExactlyThisManyAccounts ∧ ∀ d : Request, d.ok ↔ d.Allowed
 
-/-- 2. The receipt holds the request, its slot, the slot at which the waiting time ends, and as a limit what the shares
+/-- 2. The receipt holds the request, the slot at which the waiting time ends, and as a limit what the shares
     are worth now. The withdrawal pays at most the limit: gains after the request go to the others, while losses until
     the withdrawal are still yours. Everything else in the receipt stays, also the shares. -/
 def Request.IsQueued : Prop := ∀ d : Request, d.ok →
   let new := d.receipt.after
   new = { d.receipt.before with
-    pendingWithdrawShares := d.amount, withdrawRequestSlot := d.c.slot
+    pendingWithdrawShares := d.amount
     withdrawUnlockSlot := new.withdrawUnlockSlot, exitCapPayout := new.exitCapPayout } ∧
   new.withdrawUnlockSlot.toNat = d.c.slot.toNat + d.pool.before.withdrawDelaySlots.toNat ∧
   new.exitCapPayout.toNat = d.worth

@@ -35,7 +35,7 @@ A call that does not succeed changes nothing: Solana undoes it. An opcode that i
 lake build --wfail Percolator.Insurance.Abi.Insurance Percolator.Insurance.Proofs.InsuranceAll
 ```
 
-- **Certified ELF:** `build/insurance_module.so` (`46,864` B, SHA-256 `af3a8c8143128a311a89009c5f970b6d40c71d5a79ec0c754314b67a08aa4180`)
+- **Certified ELF:** `build/insurance_module.so` (`46,640` B, SHA-256 `9c4d01fa3585b64f334c6bffa59105fbedf78e4e9278c44e01e4fc8e405a7cdb`)
 
 ## Not proved
 

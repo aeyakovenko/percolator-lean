@@ -45,8 +45,8 @@ def closeReceiptIx : ByteArray := ⟨#[3]⟩
 
 #guard [Rec.Receipt.size, Rec.Receipt.sharesOff, Rec.Receipt.poolOff, Rec.Receipt.ownerOff,
     Rec.Receipt.lastDepositSlotOff, Rec.Receipt.pendingWithdrawSharesOff, Rec.Receipt.withdrawUnlockSlotOff, Rec.Receipt.startSlotOff,
-    Rec.Receipt.withdrawRequestSlotOff, Rec.Receipt.exitCapPayoutOff, Rec.Receipt.minSharesOff] ==
-  [136, 8, 16, 48, 80, 88, 96, 104, 112, 120, 128]
+    Rec.Receipt.exitCapPayoutOff, Rec.Receipt.minSharesOff] ==
+  [128, 8, 16, 48, 80, 88, 96, 104, 112, 120]
 #guard [Rec.Pool.size, Rec.Pool.bumpOff, Rec.Pool.poolKindOff, Rec.Pool.cooldownSlotsOff, Rec.Pool.totalSharesOff,
     Rec.Pool.percolatorProgOff, Rec.Pool.dexOff, Rec.Pool.marketOff, Rec.Pool.quoteMintOff,
     Rec.Pool.withdrawDelaySlotsOff, Rec.Pool.marketIdOff] ==
@@ -111,7 +111,7 @@ def mkInsPoolAcct (totShares delay mktId : UInt64) : ChainAcct :=
       , (Rec.Pool.withdrawDelaySlotsOff.toNat, u64ToLeBytes delay)
       , (Rec.Pool.marketIdOff.toNat, u64ToLeBytes mktId) ], false⟩
 
-def mkInsReceiptAcct (owner : Pubkey) (shares pending unlock reqSlot exitCap startSlot : UInt64)
+def mkInsReceiptAcct (owner : Pubkey) (shares pending unlock exitCap startSlot : UInt64)
     (lamports : UInt64 := 1_500_000) : ChainAcct :=
   ⟨insReceiptKey, insPid, lamports,
     patchFieldList Rec.Receipt.size.toNat
@@ -122,7 +122,6 @@ def mkInsReceiptAcct (owner : Pubkey) (shares pending unlock reqSlot exitCap sta
       , (Rec.Receipt.pendingWithdrawSharesOff.toNat, u64ToLeBytes pending)
       , (Rec.Receipt.withdrawUnlockSlotOff.toNat, u64ToLeBytes unlock)
       , (Rec.Receipt.startSlotOff.toNat, u64ToLeBytes startSlot)
-      , (Rec.Receipt.withdrawRequestSlotOff.toNat, u64ToLeBytes reqSlot)
       , (Rec.Receipt.exitCapPayoutOff.toNat, u64ToLeBytes exitCap) ], false⟩
 
 def mkCoreProgAcct : ChainAcct :=
@@ -158,17 +157,17 @@ abbrev initPoolPreFundedAccts : List ChainAcct := initPoolAccts insPoolRent
 abbrev initPoolTransferAccts : List ChainAcct := initPoolAccts 1_000_000
 
 abbrev closeReceiptAccts : List ChainAcct :=
-  [ mkInsReceiptAcct insOwnerKey 0 0 0 0 0 10 1_500_000
+  [ mkInsReceiptAcct insOwnerKey 0 0 0 0 10 1_500_000
   , mkSysAcct insOwnerKey 500_000 ]
 
 abbrev requestWithdrawAccts : List ChainAcct :=
   [ mkInsPoolAcct 2_000 insPoolDelay insMktId
-  , mkInsReceiptAcct insOwnerKey 1_000 0 0 0 0 10
+  , mkInsReceiptAcct insOwnerKey 1_000 0 0 0 10
   , mkSysAcct insOwnerKey 500_000
   , mkInsMktAcct insMktId 10_000 2_000 ]
 
 abbrev cancelWithdrawAccts : List ChainAcct :=
-  [ mkInsReceiptAcct insOwnerKey 1_000 400 150 50 2_400 10
+  [ mkInsReceiptAcct insOwnerKey 1_000 400 150 2_400 10
   , mkSysAcct insOwnerKey 500_000 ]
 
 def mkInsChain (slot : UInt64) (accts : List ChainAcct) : Chain :=
@@ -247,7 +246,7 @@ private def closeMs : List TxAccMeta := closeReceiptMetas insReceiptKey insOwner
 
 -- Non-zero shares rejected with `IErr.sharesNonzero`
 #guard
-  let c := mkInsChain 20 [mkInsReceiptAcct insOwnerKey 50 0 0 0 0 10, mkSysAcct insOwnerKey 500_000]
+  let c := mkInsChain 20 [mkInsReceiptAcct insOwnerKey 50 0 0 0 10, mkSysAcct insOwnerKey 500_000]
   (runEntry c closeMs [insOwnerKey] closeReceiptIx).1 == IErr.sharesNonzero
 
 /-! ### Op 4 (`RequestWithdraw`) Real Entrypoint `#guard`s -/
@@ -262,7 +261,7 @@ private def reqMs : List TxAccMeta :=
   match c'.accts insReceiptKey with
   | some r =>
     let rv := Rec.Receipt.readBytes r.data
-    rc == 0 && rv.pendingWithdrawShares == 400 && rv.withdrawRequestSlot == 50 && rv.withdrawUnlockSlot == 150 &&
+    rc == 0 && rv.pendingWithdrawShares == 400 && rv.withdrawUnlockSlot == 150 &&
       rv.exitCapPayout == 2_400 && rv.shares == 1_000
   | none => false
 
@@ -270,7 +269,7 @@ private def reqMs : List TxAccMeta :=
 #guard
   let accts :=
     [ mkInsPoolAcct 2_000 insPoolDelay insMktId
-    , mkInsReceiptAcct insOwnerKey 1_000 0 0 0 0 10
+    , mkInsReceiptAcct insOwnerKey 1_000 0 0 0 10
     , mkSysAcct insOwnerKey 500_000
     , mkInsMktAcct (insMktId + 1) 10_000 2_000 ]
   let c := mkInsChain 50 accts
@@ -285,7 +284,7 @@ private def reqMs : List TxAccMeta :=
 #guard
   let accts :=
     [ mkInsPoolAcct 2_000 insPoolDelay insMktId
-    , mkInsReceiptAcct insOwnerKey 1_000 100 150 50 600 10
+    , mkInsReceiptAcct insOwnerKey 1_000 100 150 600 10
     , mkSysAcct insOwnerKey 500_000
     , mkInsMktAcct insMktId 10_000 2_000 ]
   let c := mkInsChain 50 accts
@@ -300,14 +299,14 @@ private def reqMs : List TxAccMeta :=
 
 private def cancelMs : List TxAccMeta := cancelWithdrawMetas insReceiptKey insOwnerKey
 
--- Happy Op 5 clears all 4 queue fields, resets `startSlot = 77`, preserves `shares = 1000`
+-- Happy Op 5 clears the three queue fields, resets `startSlot = 77`, preserves `shares = 1000`
 #guard
   let c := mkInsChain 77 cancelWithdrawAccts
   let (rc, c') := runEntry c cancelMs [insOwnerKey] cancelWithdrawIx
   match c'.accts insReceiptKey with
   | some r =>
     let rv := Rec.Receipt.readBytes r.data
-    rc == 0 && rv.pendingWithdrawShares == 0 && rv.withdrawUnlockSlot == 0 && rv.withdrawRequestSlot == 0 &&
+    rc == 0 && rv.pendingWithdrawShares == 0 && rv.withdrawUnlockSlot == 0 &&
       rv.exitCapPayout == 0 && rv.startSlot == 77 && rv.shares == 1_000
   | none => false
 
@@ -336,7 +335,7 @@ private def depositIxMin (amount minShares : UInt64) : ByteArray :=
 
 private def depositTestAccts (ins fronted : UInt64) : List ChainAcct :=
   [ mkInsPoolAcct 2_000 insPoolDelay insMktId
-  , mkInsReceiptAcct insOwnerKey 1_000 0 0 0 0 10
+  , mkInsReceiptAcct insOwnerKey 1_000 0 0 0 10
   , mkSysAcct insOwnerKey 500_000
   , mkInsDexAcct
   , mkInsMktAcct insMktId ins fronted

@@ -196,7 +196,7 @@ def receiptFields : List Receipt.Put :=
   let left := d.receipt.before.shares - byteArrayReadU64 d.ix 1
   let out := outOf (view d)
   [.shares left, .pendingWithdrawShares out.requested, .withdrawUnlockSlot out.unlockSlot,
-    .withdrawRequestSlot out.requestSlot, .exitCapPayout out.limit,
+    .exitCapPayout out.limit,
     .minShares (if d.receipt.before.minShares ≤ left then d.receipt.before.minShares else left)]
 
 /-- The two accounts of the program, after the call: only the written fields are new. -/
@@ -264,7 +264,7 @@ theorem receiptHasFewer : Withdraw.ReceiptHasFewer := fun {kind} d ok => by
     exact Nat.sub_add_cancel held
   have after : d.receipt.after = { d.receipt.before with
       shares := left, pendingWithdrawShares := (outOf (view d)).requested
-      withdrawUnlockSlot := (outOf (view d)).unlockSlot, withdrawRequestSlot := (outOf (view d)).requestSlot
+      withdrawUnlockSlot := (outOf (view d)).unlockSlot
       exitCapPayout := (outOf (view d)).limit
       minShares := if d.receipt.before.minShares ≤ left then d.receipt.before.minShares else left } := by
     change Receipt.readBytes d.receipt.new.data = _
@@ -286,8 +286,6 @@ theorem receiptHasFewer : Withdraw.ReceiptHasFewer := fun {kind} d ok => by
     have some_ : (view d).delay ≠ 0 := waits
     have out : outOf (view d) =
         { payout := UInt64.ofNat (pay (view d)), requested := d.receipt.before.pendingWithdrawShares - burnt
-          requestSlot := if d.receipt.before.pendingWithdrawShares - burnt = 0 then 0 else
-            d.receipt.before.withdrawRequestSlot
           unlockSlot := if d.receipt.before.pendingWithdrawShares - burnt = 0 then 0 else
             d.receipt.before.withdrawUnlockSlot
           limit := if d.receipt.before.pendingWithdrawShares - burnt = 0 then 0 else
