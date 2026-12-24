@@ -8,7 +8,7 @@ Old theorems of PromiseCoreFlatWithdrawFwd. A name without a file is in this one
 - op7_flat_withdraw_exists: op7_flat_withdraw
 - op7_flat_withdraw_witness: Witnesses.withdraw
 - freshLoop_idle: helper: used only by fwd_freshLoop, withdraw_runs
-- fwd_freshLoop: open: only the svm_fwd tactic uses it (for withdraw_runs); it is about a loop of the old handler
+- fwd_freshLoop: gone: internal, approved; only the svm_fwd tactic uses it (for withdraw_runs); it is about a loop of the old handler
 - cpi_at: helper: used only by withdraw_runs
 - withdraw_runs: helper: used only by op7_flat_withdraw_exists
 - wReady: helper: used only by op7_flat_withdraw_witness, compiled_6prog_refinement_witness

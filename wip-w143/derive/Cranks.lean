@@ -18,7 +18,7 @@ Old theorems of PromiseCoreWindDownFwd and RefineWindDown. A name without a file
 - op19_closeAccount_constructive: Owner.op19_closeAccount
 - witPfl_flat: helper: used only by closeAccount_witness
 - closeAccount_witness: Witnesses.close
-- fieldIn: open: nobody uses it; address arithmetic of the old memory proofs, nothing about the program
+- fieldIn: gone: internal, approved; nobody uses it; address arithmetic of the old memory proofs, nothing about the program
 - witMkt_drained: helper: used only by resolveMarket_witness
 - resolveMarket_witness: Witnesses.resolve
 - dispatch_route_slots: helper: used only by the old dispatch proofs

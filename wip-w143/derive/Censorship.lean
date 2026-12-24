@@ -14,7 +14,7 @@ Old theorems of AbstractCensorshipBounds. A name without a file is in this one, 
 - censorship_schedule_m12_tight: tight
 - censorship_schedule_m8_tight: tight
 - window_survival: old_of_covers (from `MarginCoversMoves`, for the margin and fee of every market)
-- dp_eq_closed_form: open: nobody uses it; five equations between numbers of the old table
+- dp_eq_closed_form: gone: internal, approved; nobody uses it; five equations between numbers of the old table
 - compiled_handleUpdateOracle_effMaxMove_matches: update_within
 - compiled_handleUpdateOracle_is_reach_step: update_is_step
 - postAdl_open_preserves_adl_min: Shares.op11, Shares.op23 and Shares.Kept.least
