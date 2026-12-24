@@ -209,4 +209,28 @@ def EverybodyCanLeave : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey
     ∀ k, k ∉ leavers.map (·.1) → k ∉ (asking c leavers).map (·.2) → k ≠ vaultOf c dex →
       c'.acctOrEmpty k = c.acctOrEmpty k
 
+/-- **Everybody gets out of a dead market.** If the holders of a dead market hold no positions in other markets, then
+after calls that nobody has to sign (`NobodyStuckEver`) all of them can take out all their money, each with one
+withdrawal, in any order, in the same slot.
+If no gain is cut (`NoGainCut`), all their money is then at least what they had, less `lossNow`, plus their gain here at
+the market's fixed ratio, rounded down (`PaidOut`). A gain that the market cannot pay in full is paid only at that
+ratio: the rest of it does not stay booked. `into` is the token account that each holder names.
+ASSUMED: as at `NobodyStuckEver` and `EverybodyCanLeave`, with `CanReceive` asked of every holder, also of one who has
+no money to take out; each account has room for all that is in the vault (on Solana it always has).
+WARNING: who has an open position in another market too keeps money there as its margin: they can take out what
+`Withdraw.Works` allows.
+`Proofs/EverybodyOutDeadExample.lean` meets the premises on a chain that the program reached, with two holders. -/
+def EverybodyLeavesADeadMarket : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubkey) (holders : List Pubkey)
+    (into : Pubkey → Pubkey),
+  DeadMarket dep c dex mkt → Holders c dep.progId dex mkt holders →
+  (∀ p ∈ holders, ∀ l ∈ positions c p, l.market = mkt) →
+  TokenInOrder c dex → (∀ p ∈ holders, CanReceive c dex p (into p) ∧
+    tokens c (into p) + tokens c (vaultOf c dex) < 2 ^ 64) →
+  let leavers := holders.map fun p => (p, into p)
+  ∃ calls c₁ c', calls ≤ 2 + 3 * holders.length ∧ Unsigned dep.progId c calls c₁ ∧ Released c₁ dep.progId dex mkt ∧
+    (NoGainCut c mkt holders → PaidOut c c₁ mkt holders) ∧
+    Leave dep.progId dex c₁ (asking c₁ leavers) c' ∧ c'.slot = c.slot ∧
+    ∀ p ∈ holders, positions c' p = [] ∧ Headline.money c' p = 0 ∧ free c₁ p = Headline.money c₁ p ∧
+      tokens c' (into p) = tokens c (into p) + paidTo c₁ leavers (into p)
+
 end Percolator.Core.Audit.Exit
