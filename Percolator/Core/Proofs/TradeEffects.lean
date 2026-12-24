@@ -608,18 +608,13 @@ theorem book_pool {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
   dsimp only at q1 q2 q3 q4 kept ⊢
   refine ⟨by omega, by omega⟩
 
-private theorem pay_pool {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains inPart t p x).eval = .ok (p', x')) :
+private theorem pay_pool {inPart : Bool} {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains inPart t p x).eval = .ok (p', x')) :
     x'.cash.toNat + p'.cash.toNat + p'.insurance.toNat = x.cash.toNat + p.cash.toNat + p.insurance.toNat ∧
     p'.owed.toNat + x.unpaid.toNat = p.owed.toNat + x'.unpaid.toNat := by
-  have e := payGains_exact h
-  dsimp only at e
-  obtain ⟨-, cash, unpaid, flows, owed⟩ := e
-  have c := flows.cash
-  have ins := flows.insurance
-  have paid : (if t.active = true ∧ p.owed.toNat ≤ Portfolio.fundsOf t p then x.unpaid.toNat else 0) ≤
-      x.unpaid.toNat := by
-    split <;> omega
-  exact ⟨by omega, by omega⟩
+  have m := (Proofs.Settle.payGains_ok h).1
+  have money := m.money
+  exact ⟨by omega, m.owed⟩
+
 /-- One booking and both payments, for both traders. -/
 private theorem book_both {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' : Trader} {debtA debtB : UInt64}
     (h : (Impl.TradeBook.bookBoth t kA kB p a b).eval = .ok (p', a', b', debtA, debtB)) :
@@ -663,7 +658,7 @@ private theorem collect_lent {bps : Nat} {p p' : Pool} {money : UInt64} (h : (co
   simp only [zero_iff] at one ⊢
   omega
 
-private theorem pay_lent {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains inPart t p x).eval = .ok (p', x')) :
+private theorem pay_lent {inPart : Bool} {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains inPart t p x).eval = .ok (p', x')) :
     Lent t.lendBps.toNat p p' := by
   obtain ⟨limit, funds, paid, l1, l2, l3, l4, l5, -, l7⟩ :=
     (Percolator.Core.Proofs.TradeBook.payGains_iff ..).mp h
@@ -678,13 +673,12 @@ private theorem pay_lent {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGain
   have f := funds.toNat_lt
   have c0 := p.cash.toNat_lt
   have only : paid.toNat ≤ funds.toNat := by
-    rw [l3]
-    split
+    have pays := Proofs.Settle.payable_toNat inPart t.active p funds x.unpaid
+    rw [← l3] at pays
+    split at pays
     · rename_i can
-      rw [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le] at can
-      rw [l3, ite_eq_left (by rw [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]; exact can)] at l5
       omega
-    · exact Nat.zero_le _
+    split at pays <;> omega
   have scaled : limit.toNat ≤ min (p.insurance.toNat + p.lent.toNat) (2 ^ 64 - 1) * t.lendBps.toNat / 10000 := by
     rw [cap]
     exact Nat.div_le_div_right (Nat.mul_le_mul_right _ (by omega))
