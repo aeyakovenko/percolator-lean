@@ -205,6 +205,7 @@ theorem ours {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteA
       intro kind st quoted sentence is which
       obtain ⟨x, saw, rest⟩ := sentence c c' ms sg ix pid calls bounds ran one is
       obtain ⟨_, _, _, _, state, _, _, _, _, mktMagic, q, o, made, _, computed, _, _, wrote⟩ := rest
+      unfold Audit.EwmaCrankProgram.written at wrote
       have notPassed : key ∉ [x.key 1] := by
         intro m
         rw [List.mem_singleton] at m
@@ -280,6 +281,7 @@ theorem ours_settings {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {i
       intro kind st quoted sentence is
       obtain ⟨x, saw, rest⟩ := sentence c c' ms sg ix pid calls bounds ran one is
       obtain ⟨_, _, _, _, _, _, _, _, _, mktMagic, q, o, made, _, _, _, _, wrote⟩ := rest
+      unfold Audit.EwmaCrankProgram.written at wrote
       have notPassed : key ∉ [x.key 1] := by
         intro m
         rw [List.mem_singleton] at m

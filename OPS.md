@@ -22,11 +22,11 @@ holds old and new code side by side, so it gets no number.
 | Governance | 10 of 10 | 813 | 676 |
 | Incentives | 14 of 14 | 1,731 | 1,313 |
 | Reward | 5 of 5 | 1,126 | 1,018 |
-| OracleAdapter, EwmaOracle | 6 of 6 | 2,117 | 1,772 |
+| OracleAdapter, EwmaOracle | 6 of 6 | 2,117 | 1,886 |
 | PropAmm, LimitBook | 9 of 9 | 1,947 | 753 |
-| **All finished** | | **11,248** | **9,941** |
+| **All finished** | | **11,248** | **10,055** |
 
-For comparison, their proofs, which nobody has to read: 145,039 lines.
+For comparison, their proofs, which nobody has to read: 145,634 lines.
 <!-- end lines -->
 
 ## The operations

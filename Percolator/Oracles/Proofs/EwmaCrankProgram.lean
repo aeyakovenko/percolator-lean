@@ -295,7 +295,8 @@ theorem cranked {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : By
     exact h6 ▸ means _ _ (h6 ▸ h8)
   · rw [h4, h6, h7] at computed
     exact computed
-  · rw [← h5, ← h4]
+  · unfold written
+    rw [← h5, ← h4]
     exact wrote
 
 /-- What `quoteOf` accepts is what the page's `Quoted` says, about the reading it was given. -/

@@ -178,6 +178,8 @@ import Percolator.Insurance.Proofs.InsuranceAll
 import Percolator.Insurance.Abi.Insurance
 import Percolator.Oracles.Abi.EwmaOracle
 import Percolator.Oracles.Proofs.EwmaCrankExample
+import Percolator.Oracles.Proofs.EwmaCrankWorks
+import Percolator.Oracles.Proofs.EwmaCrankReal
 import Percolator.Oracles.Proofs.EwmaExample
 import Percolator.Oracles.Proofs.AdapterCrank
 import Percolator.Oracles.Proofs.AdapterCrankProgram
