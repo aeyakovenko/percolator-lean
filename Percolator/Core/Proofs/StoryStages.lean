@@ -361,6 +361,41 @@ theorem of_numbers {a b : Rec.Market} (h : numbers a = numbers b) : a = b := by
   simp only [numbers, ofKey, List.cons_append, List.nil_append, List.cons.injEq, UInt8.toNat_inj, UInt16.toNat_inj,
     UInt64.toNat_inj] at h
   simp only [Rec.Market.mk.injEq, of_key, h, and_self]
+def ofLeg (l : Rec.Leg) : List Nat :=
+  [l.active.toNat, l.side.toNat, l.reserved.toNat, l.reserved2.toNat, l.marketId.toNat] ++ ofKey l.market ++
+  [l.rawBasis.toNat, l.entryK.toNat, l.posPnl.toNat, l.cachedMm.toNat, l.cachedIm.toNat, l.lockedMm.toNat]
+
+theorem of_leg {a b : Rec.Leg} (h : ofLeg a = ofLeg b) : a = b := by
+  cases a
+  cases b
+  simp only [ofLeg, ofKey, List.cons_append, List.nil_append, List.cons.injEq, UInt8.toNat_inj, UInt16.toNat_inj,
+    UInt32.toNat_inj, UInt64.toNat_inj] at h
+  simp only [Rec.Leg.mk.injEq, of_key, h, and_self]
+
+/-- Two lists of positions are the same if their numbers are. -/
+theorem of_legs : ∀ {l m : List Rec.Leg}, l.map ofLeg = m.map ofLeg → l = m
+  | [], [], _ => rfl
+  | a :: l, b :: m, h => by
+    rw [List.map_cons, List.map_cons, List.cons.injEq] at h
+    rw [of_leg h.1, of_legs h.2]
+  | [], _ :: _, h => by cases h
+  | _ :: _, [], h => by cases h
+
+/-- The eight places are the same if their numbers are. -/
+theorem of_places {f g : Nat → Rec.Leg} (h : ((List.range 8).map f).map ofLeg = ((List.range 8).map g).map ofLeg) :
+    ∀ j < 8, f j = g j := fun _ low =>
+  List.map_inj_left.mp (of_legs h) _ (List.mem_range.mpr low)
+
+def ofPortfolio (p : Rec.Portfolio) : List Nat :=
+  [p.reserved.toNat] ++ ofKey p.dex ++ ofKey p.owner ++ ofKey p.matcherCtx ++
+  [p.capital.toNat, p.totalLockedMm.toNat, p.totalMm.toNat, p.totalIm.toNat]
+
+theorem of_portfolio {a b : Rec.Portfolio} (h : ofPortfolio a = ofPortfolio b) : a = b := by
+  cases a
+  cases b
+  simp only [ofPortfolio, ofKey, List.cons_append, List.nil_append, List.cons.injEq, UInt32.toNat_inj,
+    UInt64.toNat_inj] at h
+  simp only [Rec.Portfolio.mk.injEq, of_key, h, and_self]
 end Read
 
 /-- The bytes of a market as a record: each word is looked up in the list of its account. -/
@@ -382,7 +417,11 @@ macro "looked_up" : tactic => `(tactic| (
     dexOf, marketOf, marketWith, poolWords, portfolioOf, Rec.Dex.readBytes, Rec.Market.readBytes,
     Rec.Portfolio.readBytes,
     byteArrayReadPubkey, byteArrayReadU16, read_place, read_half, read_word, read_byte]
-  decide +kernel))
+  first
+    | exact of_legs (by decide +kernel)
+    | exact of_places (by decide +kernel)
+    | exact of_portfolio (by decide +kernel)
+    | decide +kernel))
 
 end Percolator.Core.Proofs.Story
 

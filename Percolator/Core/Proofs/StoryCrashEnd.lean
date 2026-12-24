@@ -310,7 +310,9 @@ theorem end_record : Resolve.settled endCall.resolved = Rec.Market.readBytes end
     exact congrArg Rec.Market.readBytes (at_data _ _)
   unfold Resolve.ResolveCall.resolved
   rw [before_]
-  decide +kernel
+  simp only [cleared, ended, marketWith, poolWords]
+  rw [market_read, market_read]
+  exact of_numbers (by decide +kernel)
 
 theorem put_end (w : World) (b : Body) : ∀ a ∈ allAccounts { w with market := b },
     a ∈ allAccounts w ∨ a ∈ [b.at_ market] := by others

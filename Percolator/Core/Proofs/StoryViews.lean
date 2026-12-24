@@ -27,6 +27,11 @@ theorem same_positions {w w' : World} (who : Who) (same : w.of who = w'.of who) 
     positions (chain w) who.place = positions (chain w') who.place := by
   rw [positions_of, positions_of, same]
 
+/-- The positions of a stage, from the list of the account. -/
+macro "positions_seen" : tactic => `(tactic| (
+  simp only [World.of]
+  looked_up))
+
 def annHeld : Rec.Leg := held SIDE_LONG 1000000000 4611686028427387904 500000000 600000000 500000000
 def bobHeld : Rec.Leg := held SIDE_SHORT 1000000000 4611686008427387904 500000000 600000000 500000000
 def annSettled : Rec.Leg := held SIDE_LONG 1000000000 4611686029227387904 540000000 648000000 540000000
@@ -35,35 +40,35 @@ def bobLess : Rec.Leg := held SIDE_SHORT 979423856 4611686007627387904 528888883
 def cleoHeld : Rec.Leg := held SIDE_SHORT 20576144 4611686007627387904 11111118 13333342 11111118
 
 theorem traded_ann : positions (chain traded) ann = [annHeld] :=
-  (positions_of traded .one).trans (by looked_up)
+  (positions_of traded .one).trans (by positions_seen)
 theorem traded_bob : positions (chain traded) bob = [bobHeld] :=
-  (positions_of traded .two).trans (by looked_up)
+  (positions_of traded .two).trans (by positions_seen)
 theorem moved_ann : positions (chain moved) ann = [annHeld] :=
   (same_positions (w := moved) (w' := traded) .one (show moved.ann = traded.ann from rfl)).trans traded_ann
 theorem moved_bob : positions (chain moved) bob = [bobHeld] :=
   (same_positions (w := moved) (w' := traded) .two (show moved.bob = traded.bob from rfl)).trans traded_bob
 theorem annFresh_ann : positions (chain annFresh) ann = [annSettled] :=
-  (positions_of annFresh .one).trans (by looked_up)
+  (positions_of annFresh .one).trans (by positions_seen)
 theorem annFresh_bob : positions (chain annFresh) bob = [bobHeld] :=
   (same_positions (w := annFresh) (w' := traded) .two (show annFresh.bob = traded.bob from rfl)).trans traded_bob
 theorem bobFresh_ann : positions (chain bobFresh) ann = [annSettled] :=
   (same_positions (w := bobFresh) (w' := annFresh) .one (show bobFresh.ann = annFresh.ann from rfl)).trans annFresh_ann
 theorem bobFresh_bob : positions (chain bobFresh) bob = [bobSettled] :=
-  (positions_of bobFresh .two).trans (by looked_up)
+  (positions_of bobFresh .two).trans (by positions_seen)
 theorem taken_ann : positions (chain taken) ann = [annSettled] :=
   (same_positions (w := taken) (w' := annFresh) .one (show taken.ann = annFresh.ann from rfl)).trans annFresh_ann
 theorem taken_bob : positions (chain taken) bob = [bobLess] :=
-  (positions_of taken .two).trans (by looked_up)
+  (positions_of taken .two).trans (by positions_seen)
 theorem taken_cleo : positions (chain taken) cleo = [cleoHeld] :=
-  (positions_of taken .three).trans (by looked_up)
+  (positions_of taken .three).trans (by positions_seen)
 theorem helped_ann : positions (chain helped) ann = [annSettled] :=
-  (positions_of helped .one).trans (by looked_up)
+  (positions_of helped .one).trans (by positions_seen)
 theorem helped_bob : positions (chain helped) bob = [bobLess] :=
   (same_positions (w := helped) (w' := taken) .two (show helped.bob = taken.bob from rfl)).trans taken_bob
 theorem helped_cleo : positions (chain helped) cleo = [cleoHeld] :=
   (same_positions (w := helped) (w' := taken) .three (show helped.cleo = taken.cleo from rfl)).trans taken_cleo
 theorem annOut_ann : positions (chain annOut) ann = [annSettled] :=
-  (positions_of annOut .one).trans (by looked_up)
+  (positions_of annOut .one).trans (by positions_seen)
 theorem annOut_bob : positions (chain annOut) bob = [bobLess] :=
   (same_positions (w := annOut) (w' := taken) .two (show annOut.bob = taken.bob from rfl)).trans taken_bob
 theorem annOut_cleo : positions (chain annOut) cleo = [cleoHeld] :=
@@ -75,13 +80,13 @@ def cleoSecond : Rec.Leg :=
   { held SIDE_SHORT 10000000 4611686008427387904 5000000 6000000 5000000 with marketId := 2, market := second }
 
 theorem crossed_ann : positions (chain crossed) ann = [annSettled, annSecond] :=
-  (positions_of crossed .one).trans (by looked_up)
+  (positions_of crossed .one).trans (by positions_seen)
 theorem crossed_cleo : positions (chain crossed) cleo = [cleoHeld, cleoSecond] :=
-  (positions_of crossed .three).trans (by looked_up)
+  (positions_of crossed .three).trans (by positions_seen)
 theorem crossed_bob : positions (chain crossed) bob = [bobLess] :=
   (same_positions (w := crossed) (w' := taken) .two (show crossed.bob = taken.bob from rfl)).trans taken_bob
 theorem priced_cleo : positions (chain priced) cleo = [] :=
-  (positions_of priced .three).trans (by looked_up)
+  (positions_of priced .three).trans (by positions_seen)
 
 /-! ### The market -/
 

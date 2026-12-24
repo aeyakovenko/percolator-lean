@@ -241,7 +241,9 @@ def legAt (o : Nat) : Rec.Leg :=
     ⟨w (o + 16), w (o + 24), w (o + 32), w (o + 40)⟩, w (o + 48), w (o + 56), w (o + 64), w (o + 72), w (o + 80),
     w (o + 88)⟩
 
-theorem read_place (j : Nat) : positionIn (words size at_) j = legAt size at_ (136 + j * 96) := by
+/-- About the function: the stages read `(List.range 8).map (positionIn _)`. -/
+theorem read_place : positionIn (words size at_) = fun j => legAt size at_ (136 + j * 96) := by
+  funext j
   rw [Words.positionIn_eq]
   simp only [Words.legFrom, legAt, byteArrayReadPubkey, byteArrayReadU16, read_half, read_word, read_byte,
     Nat.add_assoc]
