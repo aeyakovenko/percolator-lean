@@ -360,7 +360,7 @@ theorem marketOpensAgain_proved (dep : Deployment) (c : Chain) (dex mkt : Pubkey
     intro _
     have h_use :
       ∀ {x_0 : Deployment} {x_1 : Chain}, Reached program x_0 x_1 → Never.Statuses x_1 x_0.progId :=
-      Never.reached_statuses marketOpSteps
+      Never.reached_statuses MarketEach.marketOpSteps
     rename_i dep_1 c_1 dex_1 a a_1
     have fwd : Never.Statuses c_1 dep_1.progId := h_use reached
     have fwd_1 : Never.Statuses c dep.progId := h_use a
