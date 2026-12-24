@@ -1,16 +1,17 @@
 import Percolator.Oracles.Proofs.AdapterCrankProgram
-import Percolator.Oracles.Proofs.AdapterOldPromises
+import Percolator.Oracles.Proofs.AdapterCrank
 
 /-! The two crank rows of the deleted `Oracles/Audit/OracleAdapter`, joined to a successful run.
 
 - AdapterCrankGuardAndClamp: cranked_bounds (with `AdapterCrankProgram.Cranked`, `AdapterCrank.PriceSource`,
   `Steps`)
 - AdapterCrankRejectsStaleOrBadFeed: cranked_good_base (and `AdapterCrankProgram.CrankUsesRecord`: a crank uses what a
-  record stored; `AdapterOldPromises.bad_publication_is_not_good`: a bad publication leaves a side no crank may use)
+  record stored; `bad_publication_is_not_good` of wip-wdead/derive/OldAdapter.lean: a bad publication leaves a side
+  no crank may use)
 
 Differences:
 moved: a crank reads no feed and leaves the adapter as it was. The feed account, its owner and the pinned feed id are
-  checked by the record (`AdapterRecordProgram.Allowed`, `AdapterOldPromises.pinned_pyth_id`), and the average is
+  checked by the record (`AdapterRecordProgram.Allowed`, `pinned_pyth_id` of that file), and the average is
   moved by the record (`AdapterCrank.AverageRule`).
 weaker: the old sentence said that the oracle account of the call is this adapter's program address. No page says it
   now: `Cranked` says that account 2 is marked as signer. Core accepts only the market's oracle authority.
@@ -22,6 +23,20 @@ namespace WmainOldAdapterCrank
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslBoundCpiExt Percolator
   Percolator.Oracle Percolator.OracleAdapter Percolator.Oracles.Audit.AdapterCrank
   Percolator.Oracles.Audit.AdapterCrankProgram Percolator.Oracles.Audit.AdapterRecordProgram
+open Percolator.Oracles.Proofs
+
+/- Copied from wip-wdead/derive/OldAdapter.lean (a derivation file cannot import another). -/
+/-- `AdapterCrankRejectsStaleOrBadFeed`, the price: outside after-hours, no price is decided unless the base side
+was looked at in this slot and is live, fresh, in range and narrow. -/
+theorem no_price_without_good_base (base : Side) (basePyth hasQuote : Bool) (quote : Side) (quotePyth : Bool)
+    (a : Average) (lim : CrankLimits) (m : CrankMarket) (fundBps : UInt64) (now : Now) (u : Update)
+    (ordinary : lim.hybrid = false)
+    (decided : (adapterCrank base basePyth hasQuote quote quotePyth a lim m fundBps now).eval = .ok u) :
+    Percolator.Oracles.Audit.AdapterCrank.Good base basePyth lim now := by
+  obtain ⟨_, _, source, _⟩ := AdapterCrank.source _ _ _ _ _ _ _ _ _ _ _ decided
+  unfold Percolator.Oracles.Audit.AdapterCrank.Base at source
+  rw [ite_eq_right (by rw [ordinary]; decide)] at source
+  exact source.1
 
 /-- The market words that `decision` reads. -/
 def market (mkt : ByteArray) : CrankMarket :=
@@ -110,7 +125,7 @@ theorem cranked_good_base (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey
   refine ⟨x, saw, fun ordinary => ?_⟩
   unfold decision at decided
   simp only [ordinary, bne_self_eq_false] at decided
-  exact Percolator.Oracles.Proofs.AdapterOldPromises.no_price_without_good_base
+  exact no_price_without_good_base
     _ _ _ _ _ _ _ _ _ _ _ rfl decided
 
 #print axioms cranked_bounds
