@@ -385,6 +385,7 @@ import Percolator.Core.Proofs.TradeKeeps
 import Percolator.Core.Proofs.TradeSentence11
 import Percolator.Core.Proofs.TradeSentence9
 import Percolator.Core.Proofs.TradePage
+import Percolator.Core.Proofs.TradeSignedWorks
 import Percolator.Verify.HygieneCheck
 import Percolator.Core.Proofs.TakeoverAllowed
 import Percolator.Core.Proofs.TakeoverAlways
