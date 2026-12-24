@@ -39,10 +39,10 @@ The market-and-insurance laws of Core (`PromiseCoreMktInsLaw`). `OldFromNewHisto
 
 tx_insDeposit_refines_gen: Percolator.Insurance.Audit.Deposit.TheMoneyArrives with PoolHasMore and ReceiptHasMore
   (in the new page's words, not derived from the old statement: the premise is now CoreIsDeployed)
-core_op_mktInsStepLaw: w143: Histories.insurance_law, resolved_stays; wmain: insurance_by_row (core-landing-wmain-derive eb4dd929,
-  wip-wmain/derive/InsuranceLaw.lean)
-core_dispatch_mktInsStepLaw: w143: Histories.insurance_law, resolved_stays; wmain: insurance_by_row (core-landing-wmain-derive eb4dd929,
-  wip-wmain/derive/InsuranceLaw.lean)
+core_op_mktInsStepLaw: w143: Histories.insurance_law, resolved_stays; wmain: insurance_by_row
+  (core-landing-wmain-derive eb4dd929, wip-wmain/derive/InsuranceLaw.lean)
+core_dispatch_mktInsStepLaw: w143: Histories.insurance_law, resolved_stays; wmain: insurance_by_row
+  (core-landing-wmain-derive eb4dd929, wip-wmain/derive/InsuranceLaw.lean)
 core_op_mktBufStepLaw: weaker: resolved_stays; per call Headline.BufferPaysOnlyPriceRisk; nothing on bad debt paid
 core_dispatch_mktBufStepLaw: weaker: as core_op_mktBufStepLaw
 CompiledInsStep.combined: open

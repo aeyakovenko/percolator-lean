@@ -10,7 +10,7 @@ the Core you mean.
 
 | What | Where |
 |---|---|
-| The list of all promises, [`InsurancePromises`](./Audit/InsuranceAll.lean#L14) | [`Audit/InsuranceAll.lean`](./Audit/InsuranceAll.lean) |
+| The list of all promises, [`InsurancePromises`](./Audit/InsuranceAll.lean#L16) | [`Audit/InsuranceAll.lean`](./Audit/InsuranceAll.lean) |
 | `InitPool` (op 0 insurance, op 7 buffer) | [`Audit/InsuranceInitPool.lean`](./Audit/InsuranceInitPool.lean) |
 | `Deposit` (op 1) | [`Audit/InsuranceDeposit.lean`](./Audit/InsuranceDeposit.lean) |
 | `Withdraw` (op 2 insurance, op 8 buffer) | [`Audit/InsuranceWithdraw.lean`](./Audit/InsuranceWithdraw.lean) |
@@ -26,7 +26,7 @@ the Core you mean.
 
 Each page says who may do what, exactly when the call succeeds, what changes, and that nothing else changes. Each ends
 with examples that work, so no promise is empty. The proofs need no reading: Lean checks them.
-[`insurance_promises`](./Proofs/InsuranceAll.lean#L9) proves the whole list.
+[`insurance_promises`](./Proofs/InsuranceAll.lean#L11) proves the whole list.
 
 A call that does not succeed changes nothing: Solana undoes it. An opcode that is not in the table is refused
 (`certified_insuranceModule_unknown_opcode_rejects` in
@@ -40,12 +40,13 @@ lake build --wfail Percolator.Insurance.Abi.Insurance Percolator.Insurance.Proof
 
 ## Not proved
 
-- That the real Core accepts every deposit and every payout that is allowed. The pages take its acceptance as a
-  condition. When a withdrawal succeeds with the real Core, the money arrives and Core stays solvent
-  ([`Withdraw.ThePayoutArrives`](./Audit/InsuranceWithdraw.lean#L195)).
+- That the real Core accepts every allowed deposit. The page takes its acceptance as a condition. A successful one
+  moves the money ([`Deposit.TheMoneyArrives`](./Audit/InsuranceDeposit.lean#L143)). For withdrawals both are proved:
+  [`Withdraw.SucceedsWithTheRealCore`](./Audit/InsuranceWithdraw.lean#L164) and
+  [`Withdraw.ThePayoutArrives`](./Audit/InsuranceWithdraw.lean#L230).
 - What a share is worth over a whole history of transactions. One deposit and one withdrawal are proved
-  ([`Deposit.OnlyRoundingIsLost`](./Audit/InsuranceDeposit.lean#L121),
-  [`Withdraw.OthersDoNotLose`](./Audit/InsuranceWithdraw.lean#L162)).
+  ([`Deposit.OnlyRoundingIsLost`](./Audit/InsuranceDeposit.lean#L128),
+  [`Withdraw.OthersDoNotLose`](./Audit/InsuranceWithdraw.lean#L197)).
 - That over a whole history the total of a pool covers the shares of all its receipts, that the first 1000 shares stay
   locked, and that a receipt never changes when its owner did not sign.
 
