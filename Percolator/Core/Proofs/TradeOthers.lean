@@ -233,7 +233,7 @@ theorem withMatcher {op : UInt8} (d : Attempt Impl.TradeWithMatcher.entry op 0) 
     d.metas.head?.map TxAccMeta.key = some dex ∧ ∀ x k, x ≠ dex →
     MarketOf d.c d.pid x k ∨ PortfolioOf d.c d.pid x k → d.after.acctOrEmpty k = d.c.acctOrEmpty k := by
   obtain ⟨cpi, ran⟩ := withCpi d ok
-  obtain ⟨count, b, c₂, g, out, before, other, -, -, kept, -, -, after, replied⟩ :=
+  obtain ⟨count, b, c₂, g, out, before, other, -, -, kept, -, -, -, after, replied⟩ :=
     Impl.TradeWithMatcher.ran d.c d.committed d.metas d.sg d.ix d.pid d.calls cpi d.fits (by decide) ran
   obtain ⟨x, isX⟩ : ∃ x, x = trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 7 count) 7 := ⟨_, rfl⟩
   have first : d.metas.head?.map TxAccMeta.key = some (x.key 0) := by
