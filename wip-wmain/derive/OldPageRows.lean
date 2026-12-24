@@ -11,8 +11,8 @@ frame: a bundle of rows of this list, stands or falls with them: InitDex (derive
   CreateMarket, CloseAccount
 CloseAccountAuthAndRentReturn: weaker: w143/Owner `closePortfolio_effect`, `op19_closeAccount`, `closeMarket_effect`;
   the rent goes to the owner (accepted) or to the account the market names, not to a chosen account
-CloseAccountRejectsUnauthorizedOrNonEmpty: weaker: R `closePortfolio_rejects`, `closeMarket_rejects`; closing a market
-  asks no signature any more
+CloseAccountRejectsUnauthorizedOrNonEmpty: open: R `closePortfolio_rejects`, `closeMarket_rejects`; closing a market asks
+  no signature any more (with the user, protected-files.md)
 CreateMarketInitAndDexId: weaker: w143/Op2Open `initAndDexId`; no cut factors (decided) and no sums in the DEX record
 CreateMarketRejectsBadParams: w143/Op2Open `rejectsBadParams`
 UpdateOracleRejectsUnauthorizedOrSameSlot: R `updateOracle_rejects`
@@ -28,8 +28,8 @@ Genuine: frame: a word of the other sentences, said by w143/Payments `dep_goalGe
 OnlyWithPermission: w143/Payments `dep_onlyWithPermission`
 TheDexCounts: weaker: w143/Payments `dep_goalGetsIt`; the DEX record holds no sums any more, so nothing counts there
 TheMoneyIsThere: w143/Payments `dep_money`
-ExactlyAnEmptyPortfolio: weaker: w143/Cranks `exactlyAnEmptyPortfolio` with `NewPfl.Effect` (all 8 places empty); the
-  bytes that no field covers (4 to 7 of the header, 2 to 7 of a place) are not said to be zero
+ExactlyAnEmptyPortfolio: weaker: w143/Cranks `exactlyAnEmptyPortfolio` with `NewPfl.Effect`: every field is zero (all 8
+  places empty); only the unused bytes (4 to 7 of the header, 2 to 7 of a place) are not spoken of
 GenuineDex: w143/Cranks `genuineDex`
 frame: a bundle of rows of this list, stands or falls with them: the InitPortfolio rows
 InitWorks: weaker: w143/Cranks `initWorks`; the portfolio account signs too; exactly three accounts and one byte
