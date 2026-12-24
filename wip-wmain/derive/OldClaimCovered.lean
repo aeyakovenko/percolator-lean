@@ -3,7 +3,11 @@ import Percolator.Reward.Proofs.HistoryVault
 /-! `ReachableClaimQuoteForwardLiveness` did not ask that the vault holds the payment; `History.ClaimNeverStuck` asks
 it as part of `TokensReady`. It holds by itself, from the history sentences `SharesCovered` and `VaultCoversDebts`.
 
-- ReachableClaimQuoteForwardLiveness: vault_holds_the_payment (with `History.ClaimNeverStuck`) -/
+- ReachableClaimQuoteForwardLiveness: vault_holds_the_payment (with `History.ClaimNeverStuck`)
+
+weaker: `ClaimNeverStuck` assumes more than the old sentence: the premises of `Backed` (the reward's Core runs
+Percolator Core, called programs keep the token rule), `ProgramAddresses`, `OwnAuthority`, and the rest of
+`TokensReady` (no frozen account). -/
 set_option autoImplicit false
 
 namespace WmainOldClaim

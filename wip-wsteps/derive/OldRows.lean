@@ -101,6 +101,40 @@ theorem init_rejects (d : Percolator.Oracles.Audit.AdapterInit.Init)
 #print axioms request_receipt
 #print axioms init_rejects
 
+/-- `insRequest_exitStep`: success exactly when allowed, the request is queued, only the receipt changes. -/
+theorem request_step (sentences : Request.Promises) (d : Request) :
+    (d.ok ↔ d.Allowed) ∧ (d.ok → d.receipt.after.pendingWithdrawShares = d.amount ∧ d.OnlyChanges [d.receipt.key]) := by
+  obtain ⟨⟨_, iff⟩, queued, nothing, _⟩ := sentences
+  exact ⟨iff d, fun ok => ⟨congrArg (·.pendingWithdrawShares) (queued d ok).1, (nothing d ok).1⟩⟩
+
+/-- `insCancel_exitStep`. -/
+theorem cancel_step (sentences : Cancel.Promises) (d : Cancel) :
+    (d.ok ↔ d.Allowed) ∧ (d.ok → d.receipt.after.pendingWithdrawShares = 0 ∧ d.OnlyChanges [d.receipt.key]) := by
+  obtain ⟨⟨_, iff⟩, gone, nothing, _⟩ := sentences
+  exact ⟨iff d, fun ok => ⟨congrArg (·.pendingWithdrawShares) (gone d ok), (nothing d ok).1⟩⟩
+
+/-- `insClose_exitStep`. -/
+theorem close_step (sentences : CloseReceipt.Promises) (d : CloseReceipt) :
+    (d.ok ↔ d.Allowed) ∧ (d.ok → d.receipt.Closed ∧ d.owner.committed =
+      { d.owner.old with lamports := d.owner.old.lamports + d.receipt.old.lamports } ∧
+      d.OnlyChanges [d.receipt.key, d.owner.key]) := by
+  obtain ⟨⟨_, iff⟩, gone, _⟩ := sentences
+  refine ⟨iff d, fun ok => ?_⟩
+  obtain ⟨closed, paid, only, _⟩ := gone d ok
+  exact ⟨closed, paid, only⟩
+
+/-- `insRequeue_stage`: an allowed request of a receipt with none open succeeds and is queued. -/
+theorem requeue (sentences : Request.Promises) (d : Request) (allowed : d.Allowed) :
+    d.ok ∧ d.receipt.after.pendingWithdrawShares = d.amount ∧ d.receipt.after.exitCapPayout.toNat = d.worth := by
+  obtain ⟨⟨_, iff⟩, queued, _, _⟩ := sentences
+  have ok := (iff d).mpr allowed
+  exact ⟨ok, congrArg (·.pendingWithdrawShares) (queued d ok).1, (queued d ok).2.2⟩
+
+#print axioms request_step
+#print axioms cancel_step
+#print axioms close_step
+#print axioms requeue
+
 open Percolator.Insurance.Audit in
 #check (Request.OnlyAndAlwaysIfAllowed, Request.IsQueued, Request.NothingElse)
 open Percolator.Insurance.Audit in

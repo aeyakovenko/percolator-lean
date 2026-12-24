@@ -1,6 +1,10 @@
 -- Old protected Reward promises, derived from the new texts. Scratch: run with `lake env lean`.
 -- Old protected name: deriving theorem (in this file).
--- rewardModule_deposit_claim_conserved: old_deposit_conserved, old_claim_conserved
+-- rewardModule_deposit_claim_conserved: old_deposit_conserved, old_claim_conserved; of the other clauses: only
+--   instructions 0 to 4 are accepted: `certified_rewardModule_unknown_opcode_rejects` (from 5, of the certified
+--   program); the pot is split without loss: `SettleEpoch.PotIsShared`; the claims of an epoch stay within its pot:
+--   `History.ClaimsWithinPot`; the rest was about the old record layout
+-- the recreated rows also: old_startEpoch_recreated_works, old_startEpoch_recreated_epoch
 -- rewardModule_startEpoch_requires_vault_owner: old_startEpoch_requires_vault_owner
 -- startEpochTail_terminal_dust_succeeds: old_startEpoch_small_last_pot (a small last pot is taken, not refused) with
 --   old_startEpoch_recreated_succeeds
@@ -243,3 +247,30 @@ theorem old_resolved_drain (d : Percolator.Reward.Audit.SettleEpoch.Call) (bid :
   have positive : 0 < d.epoch.before.totalBids.toNat := Nat.pos_of_ne_zero fun h => bid (UInt64.toNat_inj.mp h)
   unfold Percolator.Reward.Audit.SettleEpoch.Call.paid
   rw [none, UInt64.toNat_zero, Nat.add_zero, Nat.mul_div_cancel _ positive]
+
+/-! The two "recreated market" rows, the success half without any assumption about the Core: nothing is claimed. -/
+section
+open Percolator.Reward.Audit.StartEpoch Percolator.Reward.Proofs.StartEpoch
+
+theorem old_startEpoch_recreated_works (d : Call) (allowed : d.Allowed) (replaced : ¬ d.live) : d.ok := by
+  have claim : d.claim = 0 := by
+    unfold Call.claim
+    exact ite_eq_right replaced
+  exact works d allowed (fun some => absurd claim some) (fun some => absurd claim some)
+
+/-- What the next epoch holds: the pot and the reserve bid of the page, of the rolled over amount alone. -/
+theorem old_startEpoch_recreated_epoch (d : Call) (ok : d.ok) (replaced : ¬ d.live) :
+    d.total = d.config.before.rollover.toNat ∧ d.config.after.activeQuote.toNat = d.pot ∧
+    d.config.after.rollover.toNat + d.pot = d.config.before.rollover.toNat ∧
+    d.epoch.after.pot = UInt64.ofNat d.pot ∧ d.epoch.after.virtBids = UInt64.ofNat d.virtBids := by
+  have claim : d.claim = 0 := by
+    unfold Call.claim
+    exact ite_eq_right replaced
+  have total : d.total = d.config.before.rollover.toNat := by
+    unfold Call.total
+    rw [claim, UInt64.toNat_zero, Nat.add_zero]
+  have kept := potIsConserved d ok
+  refine ⟨total, kept.1, by omega, ?_⟩
+  rw [(opensTheNextEpoch d ok).1]
+  exact ⟨rfl, rfl⟩
+end

@@ -23,13 +23,14 @@ What these files promise to somebody, in plain words:
 Old theorem: what derives it here.
 - `typedChainTrace_preserves_globalInv`, `core_step_preserves_ledger_withCpi`: `staysInOrder`, `neverLessCovered`
 - `core_step_preserves_ledger`: the same two (a step without calls is one of the steps they speak of); an instruction
-  that lowers the vault is one that somebody signed: `outflowOnlySigned`
+  that lowers the vault is one that somebody signed: `outflowOnlySigned`. weaker: the old sentence said that an
+  instruction of another kind never lowers the vault; now it is who signed, not which instruction, that is said
 - `dexBucketSum_eq_conserved`: `neverLessCovered`. Weaker: at most the vault (`≤`); the DEX stores no totals
 - `TypedChainStep.facts`, `CustodyFrame.preserve`: `neverLessCovered`, `outflowOnlySigned`, `rulesFrozen`
 - `withdrawCollateralIMReachable_proved`: `withdrawalKeepsMargin`
 - `typedChainTrace_late_depositor_ins_floor`: `lateDepositorFloor`
 - `keeper_rate_noSatLoss`, `typedChainTrace_noSatLoss_discharge`: `nothingCutOff`, under another condition
-- `entrypoint_invalid_opcodes_err`: open. No page says that an unknown operation is refused
+- `entrypoint_invalid_opcodes_err`: `Core.Audit.Program.OnlyListed` (the number of the error is not promised)
 - `entrypoint_of_dispatch_ok`, `dispatch_cases`, `LiveOp.isOutflow_iff`, `HandlerPost.map`, `AuthFrozen.trans`,
   `typedChainGlobalInvAt_v1_iff`: about old code only (dispatch, the list of old operations, frames, Token-2022)
 
