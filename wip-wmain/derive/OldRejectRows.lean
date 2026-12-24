@@ -5,7 +5,7 @@ import Percolator.Core.Proofs.Price
 import Percolator.Core.Proofs.ClearPositionFacts
 
 /-!
-The old `Rejects` statements of `Core/Audit` and the two statements about the matcher of a portfolio, over the new calls,
+The old `Rejects` statements of `Core/Audit` and the two statements about a portfolio's matcher, over the new calls,
 from the proved new pages.
 
 SetMatcherRejectsUnsigned: `matcher_rejects_unsigned`
