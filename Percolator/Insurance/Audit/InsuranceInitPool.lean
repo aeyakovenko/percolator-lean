@@ -93,5 +93,6 @@ def InitPoolCall.Works : Prop := ∀ kind,
   (∃ d : InitPoolCall kind, d.OnChain ∧ d.ok ∧ d.pool.old.lamports = 0) ∧
   ∃ d : InitPoolCall kind, d.OnChain ∧ d.ok ∧ d.pool.old.lamports ≠ 0
 
-def InitPoolCall.Promises : Prop := OnlyAndAlwaysIfAllowed ∧ ExactlyThisPool ∧ PayerPaysTheRent ∧ TakesNothingFromData ∧ Works
+def InitPoolCall.Promises : Prop :=
+  OnlyAndAlwaysIfAllowed ∧ ExactlyThisPool ∧ PayerPaysTheRent ∧ TakesNothingFromData ∧ Works
 end Percolator.Insurance.Audit
