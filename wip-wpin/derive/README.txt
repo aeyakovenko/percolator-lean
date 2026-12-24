@@ -2,3 +2,4 @@ OldAuditPages.lean: the sentences that left Core's CreateMarket, Resolve and Por
 WithdrawBooked.lean: a trial, the page is unchanged. WithdrawCollateral 7 (TheMoneyIsThere) from 1, 4, 5, 6 and one clause that 4 would have to say too.
 OldPayoutPages.lean: the whole old pages PotPayout (Ops 9, 25) and ClaimReward (Op 21), with their old text, from the one page PotPayout that main has since f47ef30a.
 OldMoneyIsThere.lean: on a258b087. TheMoneyIsThere of Withdraw, PayIn, PotPayout, OwnerOps (2), CreateMarket, Resolve (2), old text, each only from the sentences that stay on its page. Audit passed (24 theorems). Replaces WithdrawBooked.lean.
+OldKeepsSane.lean: on 87438493. The ten sentences KeepsSane/StaysSane of Cranks (3), Resolve (2), CreateMarket, InitDex, PayIn, PotPayout and Withdraw, old text, each only from Headline.KeepsSane (0b). Audit passed (11 theorems).
