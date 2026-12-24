@@ -124,6 +124,12 @@ structure CrankMkt where
   empty    : Bool
   premium  : UInt64
 
+/-- A feed reading. `price` and `conf` count only when `fresh`. -/
+structure Quote where
+  fresh : Bool
+  price : UInt64
+  conf  : UInt64
+
 /-- Everything the price decision of a crank depends on. -/
 structure CrankIn where
   state : UInt8
@@ -201,7 +207,7 @@ structure CrankView where
   mkt   : CrankMkt
   feed  : Quote
 
-variable {l : Nat}
+variable {ι : Type} {l : Nat}
 
 @[inline] def crankCfgQ : Query (Fin 5) l CrankCfg := do
   let settled ← Query.word 0 Rec.Oracle.settledPriceOff
@@ -247,6 +253,30 @@ variable {l : Nat}
   let mkt ← crankMktQ
   let feed ← quote cfg
   return ⟨word0, st, cfg, mkt, feed⟩
+
+/-- What a feed says, against an age limit: the account must be a publication of its format, and it
+is fresh if it is not dated in the future and young enough. A fresh price is positive and at most
+`MAX_PRICE`. -/
+@[inline] def quoteOf (pyth : Bool) (now : Now) (maxAge : UInt64) (s : Seen) : Query ι l Quote := do
+  Query.check s.formed OErr.badFeedFormat
+  let fresh := s.dated && freshAt pyth now s.time maxAge
+  Query.check (!fresh || (s.price > 0 && s.price <= MAX_PRICE)) PErr.invalidParams
+  return ⟨fresh, s.price, s.conf⟩
+
+@[inline] def customQuote (i : ι) (now maxAge : UInt64) : Query ι l Quote := do
+  quoteOf false ⟨now, 0⟩ maxAge (← seeCustom i ⟨now, 0⟩)
+
+@[inline] def chainlinkQuote (i : ι) (now maxAge : UInt64) : Query ι l Quote := do
+  quoteOf false ⟨now, 0⟩ maxAge (← seeChainlink i ⟨now, 0⟩)
+
+@[inline] def switchboardQuote (i : ι) (now maxAge : UInt64) : Query ι l Quote := do
+  quoteOf false ⟨now, 0⟩ maxAge (← seeSwitchboard i ⟨now, 0⟩)
+
+/-- `pin` requires the account's feed id to equal the 32 bytes at `fid`. -/
+@[inline] def pythQuote (i : ι) (pin : Bool) (fid : Query.Key ι) (now ts maxAge : UInt64) :
+    Query ι l Quote := do
+  let sameId ← Query.same (.field i PythOff.feedId) fid
+  quoteOf true ⟨now, ts⟩ maxAge (← seePyth i ⟨now, ts⟩ (sameId || !pin))
 
 @[inline] def customRead (now : UInt64) : Query (Fin 5) 2 CrankView :=
   crankViewQ STATE_LIVE fun c => do
