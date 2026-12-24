@@ -1,3 +1,4 @@
+import Percolator.Insurance.Proofs.DepositArrives
 import Percolator.Insurance.Proofs.History
 import Percolator.Insurance.Proofs.PoolCalls
 import Percolator.Insurance.Proofs.ShareCore
@@ -189,14 +190,6 @@ theorem noLess_data (was : Pooled ins core c k) (same : DataStays c c') : NoLess
   · rw [backing_unpaired is]
     exact Nat.zero_le _
 
-/-- What is still needed: that the money of a deposit arrives, and the market stays. -/
-structure Arrivals : Prop where
-  deposit : ∀ d : Deposit, d.ok → Deployed d.core.key Percolator.Core.program d.cpi d.linked →
-    let kind : PoolKind := if d.pool.before.poolKind = 0 then .insurance else .buffer
-    let new := marketAt d.committed d.mkt.key
-    MarketOf d.committed d.core.key d.dex.key d.mkt.key ∧ cashIn kind new = d.cash + d.amount ∧
-    OnlyCashChanges kind d.mkt.before new
-
 /-- What a market has lent of this kind of money. A buffer lends nothing. -/
 def lent (kind : PoolKind) (m : Rec.Market) : Nat :=
   match kind with | .insurance => m.insFronted.toNat | .buffer => 0
@@ -289,7 +282,7 @@ theorem withdraw_noLess {kind : PoolKind} (e : Withdraw kind) (ok : e.ok)
     exact Nat.add_le_add fair (Nat.mul_le_mul_left _ (Nat.le_of_add_right_le (Nat.le_of_eq shares_)))
   · exact noLess_unpaired some_ is
 
-theorem deposit_noLess (facts : Arrivals) (e : Deposit) (ok : e.ok)
+theorem deposit_noLess (e : Deposit) (ok : e.ok)
     (was : Pooled ins core e.c e.pool.key) (real : Deployed core.progId core.entrypoint e.cpi e.linked)
     (rules : poolAt e.committed e.pool.key =
       { poolAt e.c e.pool.key with totalShares := (poolAt e.committed e.pool.key).totalShares })
@@ -298,9 +291,13 @@ theorem deposit_noLess (facts : Arrivals) (e : Deposit) (ok : e.ok)
   · obtain ⟨⟨-, -, -, -, -, -, ⟨-, dex, market, -, names, -⟩, -⟩, ⟨-, -, -, unlent⟩, -⟩ :=
       (DepositPromises.did e ok).1
     have core_ : e.core.key = core.progId := names.symm.trans was.2.2.2.2.1
-    obtain ⟨still, cash, only⟩ := facts.deposit e ok (by
+    have deployed : e.CoreIsDeployed := by
+      unfold Deposit.CoreIsDeployed
       rw [core_, ← was.2.1.1]
-      exact real)
+      exact real
+    have still := DepositArrives.marketStays e ok deployed
+    obtain ⟨-, -, cash, only⟩ := DepositArrives.moneyArrives e ok deployed
+    unfold Deposit.kind at cash only
     have named : marketAt e.c e.pool.before.market = e.mkt.before := by
       rw [market]
       rfl
@@ -345,7 +342,7 @@ theorem deposit_noLess (facts : Arrivals) (e : Deposit) (ok : e.ok)
 
 /-- One instruction of this program: the value of a share does not fall, or no share is added and the pool signs no
     call. -/
-theorem moves (facts : Arrivals) {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray}
+theorem moves {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray}
     {calls : List CpiCall} (was : Pooled ins core c k)
     (run : EntryStepWhere ins (Deployed core.progId core.entrypoint) c (.ours metas sg data calls) c') :
     NoLess core c c' k ∨
@@ -357,7 +354,7 @@ theorem moves (facts : Arrivals) {metas : List TxAccMeta} {sg : List Pubkey} {da
     ⟨x, done, same, rfl⟩ | ⟨x, done, same, rfl⟩ | ⟨fewer, silent⟩ | same
   · rw [← same.chain] at was alive ⊢
     rw [← same.committed] at alive ⊢
-    exact .inl (deposit_noLess facts x done was (by rw [same.cpi, same.linked]; exact real) alive.2.1 alive.2.2)
+    exact .inl (deposit_noLess x done was (by rw [same.cpi, same.linked]; exact real) alive.2.1 alive.2.2)
   · rw [← same.chain] at was alive ⊢
     rw [← same.committed] at alive ⊢
     exact .inl (withdraw_noLess x done was (by rw [same.cpi, same.linked]; exact real) alive.2.1 alive.2.2)
@@ -366,13 +363,13 @@ theorem moves (facts : Arrivals) {metas : List TxAccMeta} {sg : List Pubkey} {da
 
 /-- In every step the value of a share does not fall, or no share is added and no instruction of Core in it is signed
     by the pool. For both kinds of pool. -/
-theorem either (facts : Arrivals) {e : TxEntry} {runs : List CoreRun} (was : Pooled ins core c k)
+theorem either {e : TxEntry} {runs : List CoreRun} (was : Pooled ins core c k)
     (step : Step ins core c e runs c') :
     NoLess core c c' k ∨ (shares c' k ≤ shares c k ∧ ∀ r ∈ runs, k ∉ r.signers) := by
   have only : ins.isProgPda k := was.2.2.2.2.2.1.2.1
   cases step with
   | insurance run _ signed =>
-    refine (moves facts was run).imp id fun ⟨fewer, silent⟩ => ⟨fewer, fun r m by_ => ?_⟩
+    refine (moves was run).imp id fun ⟨fewer, silent⟩ => ⟨fewer, fun r m by_ => ?_⟩
     obtain ⟨call, made, w, has⟩ := signed r m k by_ only
     exact silent call made w has
   | core run unsigned path once =>
@@ -383,9 +380,9 @@ theorem either (facts : Arrivals) {e : TxEntry} {runs : List CoreRun} (was : Poo
     refine .inr ⟨noMore was (.entry run (.nil _)) fun _ _ _ _ m => ?_, fun r m => nomatch m⟩
     cases List.mem_singleton.mp m
 
-theorem bufferFallsOnlyByLosses (facts : Arrivals) : BufferFallsOnlyByLosses := by
+theorem bufferFallsOnlyByLosses : BufferFallsOnlyByLosses := by
   intro ins core k c c' e runs was kind step
-  refine (either facts was step).imp id fun ⟨fewer, unsigned⟩ => ⟨fewer, ?_⟩
+  refine (either was step).imp id fun ⟨fewer, unsigned⟩ => ⟨fewer, ?_⟩
   obtain ⟨es, path⟩ := forUs step
   rw [behind_after (stays was path).2.1]
   exact buffer_runs was.2.1 (forCore step) kind (real was) unsigned
@@ -398,7 +395,7 @@ theorem noLess_quiet (was : Pooled ins core c k) (path : HistoryPath (EntryStep 
   rw [behind_after rules]
   exact backing_quiet was.2.1 quiet
 
-theorem bufferNeverFallsOtherwise (facts : Arrivals) : BufferNeverFallsOtherwise := by
+theorem bufferNeverFallsOtherwise : BufferNeverFallsOtherwise := by
   intro ins core k c c' es was kind path
   induction path with
   | nil => exact noLess_refl was.2.2.2.2.2.2
@@ -407,7 +404,7 @@ theorem bufferNeverFallsOtherwise (facts : Arrivals) : BufferNeverFallsOtherwise
     obtain ⟨es, ours⟩ := forUs step
     obtain ⟨now, rules⟩ := pooled_then was ours (core_reached was.2.1 (forCore step))
     refine noLess_trans ?_ (ih now (by rw [rules]; exact kind))
-    rcases either facts was step with done | ⟨fewer, unsigned⟩
+    rcases either was step with done | ⟨fewer, unsigned⟩
     · exact done
     · refine noLess_of now.2.2.2.2.2.2 fewer ?_
       rw [behind_after rules]

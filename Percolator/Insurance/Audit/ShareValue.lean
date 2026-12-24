@@ -7,8 +7,8 @@ import Percolator.Insurance.Audit.InsuranceWithdraw
 /-!
 # When can the value of my share fall?
 
-DRAFT, NOT PROVED. Over any history of Core and this program together, with any other programs in between, for a pool
-whose `percolatorProg` is the real Core.
+4 and 5 are proved, in `Proofs/ShareBuffer.lean`. 1, 2, 3 and 6 are a DRAFT, NOT PROVED. Over any history of Core and
+this program together, with any other programs in between, for a pool whose `percolatorProg` is the real Core.
 
 INSURANCE POOL. The value of a share is what is behind the pool, the market's insurance and what it has lent, divided
 by all shares.

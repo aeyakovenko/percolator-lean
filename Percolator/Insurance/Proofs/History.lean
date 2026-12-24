@@ -61,7 +61,7 @@ theorem sharesOf_other {p q r : Pubkey} (own : NoneOrOf p (at_ pid c r)) (other 
 
 theorem Good.after (good : Good pid c) (change : Change pid signers c c') : Good pid c' := by
   cases change with
-  | @newPool p P free now empty live rest =>
+  | @newPool p P _ free now empty live rest =>
     have before {k : Pubkey} {r : Rec} (seen : at_ pid c' k = r) (other : k ≠ p) : at_ pid c k = r :=
       (rest k other).look.symm.trans seen
     refine ⟨fun k there => ?_, fun k R seen => ?_, fun q Q seen keys distinct => ?_⟩
@@ -328,7 +328,7 @@ theorem myReceiptStaysMine : MyReceiptStaysMine := by
       cases now.symm.trans none_
     have kept : Kept dep.progId a b k := by
       cases change with
-      | newPool free _ _ _ rest =>
+      | newPool _ free _ _ _ rest =>
         exact rest k fun is => there (is ▸ free)
       | receipt pool _ _ _ signed _ _ _ rest =>
         refine rest k (fun is => ?_) fun is => ?_
@@ -363,7 +363,7 @@ theorem poolRulesStay : PoolRulesStay := by
       exact UInt64.le_iff_toNat_le.mpr (many some_)
   · obtain ⟨total, now, many⟩ := so
     cases change with
-    | @newPool p P free _ _ _ rest =>
+    | @newPool p P _ free _ _ _ rest =>
       refine ⟨total, (rest k fun is => ?_).look.trans now, many⟩
       subst is
       cases free.symm.trans now
@@ -391,6 +391,34 @@ theorem poolRulesStay : PoolRulesStay := by
         · cases seen.symm.trans now
   · obtain ⟨total, now, many⟩ := so
     exact ⟨total, (quiet k).look.trans now, many⟩
+
+/-- No pool is at the address of the System program. -/
+theorem pool_real {dep : Deployment} {k : Pubkey} (reached : Reached dispatch dep c) (isPool : IsPool c dep.progId k) :
+    k ≠ Pubkey.zero := by
+  obtain ⟨program, notSystem, c₀, _, fresh, path⟩ := reached
+  have nothing (k : Pubkey) : at_ dep.progId c₀ k = .none := look_foreign (fresh k)
+  have good : Good dep.progId c₀ := by
+    refine ⟨fun k there => absurd (nothing k) there, fun k R seen => ?_, fun k P seen => ?_⟩
+    · cases (nothing k).symm.trans seen
+    · cases (nothing k).symm.trans seen
+  refine (carry program notSystem (fun x => ∀ k P, at_ dep.progId x k = .pool P → k ≠ Pubkey.zero) (fun _ => True)
+    (fun a b _ _ _ _ _ _ change so k P seen => ?_) (fun a b quiet so k P seen => so k P ((quiet k).look ▸ seen)) path
+    (fun _ _ => trivial) good fun k P seen => ?_).2 k _ (look_pool isPool.2)
+  · cases change with
+    | @newPool p _ real _ _ _ _ rest =>
+      by_cases here : k = p
+      · exact here ▸ real
+      · exact so k P ((rest k here).look ▸ seen)
+    | @receipt p r _ _ pool _ _ new _ _ _ _ rest =>
+      by_cases here : k = p
+      · exact here ▸ so p _ pool
+      by_cases isReceipt : k = r
+      · subst isReceipt
+        rcases new with none_ | ⟨_, there, -⟩
+        · cases none_.symm.trans seen
+        · cases there.symm.trans seen
+      · exact so k P ((rest k here isReceipt).look ▸ seen)
+  · cases (nothing k).symm.trans seen
 
 end Percolator.Insurance.Proofs.History
 
