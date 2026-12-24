@@ -98,6 +98,7 @@ import Percolator.Incentives.Proofs.Short
 import Percolator.Incentives.Proofs.Submit
 import Percolator.Incentives.Proofs.SubmitWorks
 import Percolator.Incentives.Proofs.TargetOnce
+import Percolator.Incentives.Proofs.UsedOnce
 import Percolator.Incentives.Proofs.Twice
 import Percolator.Incentives.Proofs.Unknown
 import Percolator.Incentives.Proofs.VetoAdd

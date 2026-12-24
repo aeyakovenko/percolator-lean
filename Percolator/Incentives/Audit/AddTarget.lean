@@ -11,7 +11,7 @@ while that address is unused. To add it a second time from the same proposal, th
 `VetoAdd` closes it, with a vetoed proposal that names the record's key and has the number the record stores. That is
 the proposal that was applied, because Governance uses a number once in a realm, or a proposal of another kind, which
 `VetoAdd` refuses; and a vetoed proposal is never passed again. These are rules of the governance program.
-Percolator's keeps them (`OneTargetPerProposal` in `History`). A new proposal can add the same key after a veto.
+Percolator's keeps them (`ProposalUsedOnce` in `History`). A new proposal can add the same key after a veto.
 -/
 set_option autoImplicit false
 

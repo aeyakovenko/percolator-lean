@@ -159,7 +159,7 @@ def TargetClosedOnlyByVeto : Prop := ∀ (dep : Deployment) (c c' : Chain) (hist
   Reached entry dep c → HistoryPath (EntryStep dep) c history c' → TargetIn c dep.progId k →
   (∀ e ∈ history, ¬VetoesTarget k e) → TargetIn c' dep.progId k
 
-/-! ### One target per proposal
+/-! ### A proposal is used once
 
 A proposal is an account of the governance program that the config names. This program cannot make another program keep
 a rule about its accounts, so this is said for Percolator's Governance. With another governance program nothing is
@@ -182,33 +182,35 @@ inductive JoinedStep (inc gov : Deployment) : Chain → TxEntry → Chain → Pr
   | third {c c' p} (forInc : Strangers inc c c') (forGov : Strangers gov c c') : JoinedStep inc gov c (.other p) c'
 
 /-- `d` is an instruction of this program that succeeded, as a step of such a history. -/
-def JoinedRun (inc gov : Deployment) (d : AddTarget) : Prop :=
+def JoinedRun {op : UInt8} {n : Nat} (inc gov : Deployment) (d : Attempt entry op n) : Prop :=
   d.pid = inc.progId ∧ JoinedStep inc gov d.c (.ours d.metas d.sg d.ix d.calls) d.committed
 
-/-- One proposal adds a target of a distributor at most once, ever, also after the target is closed, over any history
-of both programs and any others.
+/-- From `c` to `c'`, an instruction puts the proposal with number `number` into force for the distributor `cfg`: a new
+rate, a new weight or a new target. -/
+inductive Uses (inc gov : Deployment) (cfg : Pubkey) (number : UInt64) : Chain → Chain → Prop where
+  | rate (d : ApplyRate) (run : JoinedRun inc gov d) (of : d.cfg.key = cfg)
+      (names : d.cfg.before.govProgram = gov.progId) (is : d.prop.before.proposalId = number) :
+      Uses inc gov cfg number d.c d.committed
+  | weight (d : ApplyWeight) (run : JoinedRun inc gov d) (of : d.cfg.key = cfg)
+      (names : d.cfg.before.govProgram = gov.progId) (is : d.prop.before.proposalId = number) :
+      Uses inc gov cfg number d.c d.committed
+  | target (d : AddTarget) (run : JoinedRun inc gov d) (of : d.cfg.key = cfg)
+      (names : d.cfg.before.govProgram = gov.progId) (is : d.prop.before.proposalId = number) :
+      Uses inc gov cfg number d.c d.committed
+
+/-- A distributor puts a proposal into force at most once, ever: not twice by one op or by two, also after the mark or
+the target is closed, over any history of both programs and any others.
+
+The number is enough to name a proposal: the config names one realm, and Governance gives a number only once in a realm
+(`OneProposalPerNumber` in Percolator/Governance/Audit/History.lean).
 
 A target that was added is taken back like this. While its weight has not started, the realm vetoes the proposal that
 added it (Governance's `VetoProposal` marks that same proposal as vetoed). Then anyone sends `VetoAdd` with that
 proposal: the target account closes and its rent goes back to who paid. A new proposal can add the same key again. -/
-def OneTargetPerProposal : Prop := ∀ (inc gov : Deployment) (d₁ d₂ : AddTarget) (between : List TxEntry),
-  Reached entry inc d₁.c → Percolator.Governance.Audit.OnChain gov d₁.c → d₁.cfg.before.govProgram = gov.progId →
-  JoinedRun inc gov d₁ → JoinedRun inc gov d₂ → HistoryPath (JoinedStep inc gov) d₁.committed between d₂.c →
-  d₁.cfg.key = d₂.cfg.key → d₁.prop.before.proposalId = d₂.prop.before.proposalId → False
-
-/-- A distributor applies a proposal for a rate or a weight once, also after the mark is closed. `votingEndSlot` is a
-premise because the proposal belongs to the Governance program: this program cannot promise that another one never
-changes a proposal. -/
-def NoApplyTwice : Prop :=
-  (∀ (dep : Deployment) (d₁ : ApplyRate) (d₂ : ApplyRate), Later dep d₁ d₂ → d₁.cfg.key = d₂.cfg.key →
-    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
-  (∀ (dep : Deployment) (d₁ : ApplyRate) (d₂ : ApplyWeight), Later dep d₁ d₂ → d₁.cfg.key = d₂.cfg.key →
-    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
-  (∀ (dep : Deployment) (d₁ : ApplyWeight) (d₂ : ApplyRate), Later dep d₁ d₂ → d₁.cfg.key = d₂.cfg.key →
-    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False) ∧
-  (∀ (dep : Deployment) (d₁ : ApplyWeight) (d₂ : ApplyWeight), Later dep d₁ d₂ →
-    d₁.cfg.key = d₂.cfg.key →
-    d₁.prop.key = d₂.prop.key → d₂.prop.before.votingEndSlot = d₁.prop.before.votingEndSlot → False)
+def ProposalUsedOnce : Prop := ∀ (inc gov : Deployment) (cfg : Pubkey) (number : UInt64) (c₁ c₁' c₂ c₂' : Chain)
+  (between : List TxEntry), Reached entry inc c₁ → Percolator.Governance.Audit.OnChain gov c₁ →
+  Uses inc gov cfg number c₁ c₁' → Uses inc gov cfg number c₂ c₂' →
+  HistoryPath (JoinedStep inc gov) c₁' between c₂ → False
 
 /-- No slot of a receipt is rewarded twice by a distributor, also after the checkpoint is closed and opened again:
 the slots that a later submission counts begin where an earlier one ended, or later. -/

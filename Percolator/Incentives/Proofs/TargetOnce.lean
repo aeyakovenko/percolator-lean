@@ -21,7 +21,7 @@ open LeanSVM LeanSVM.Verify
 
 /-! ### What is needed of a governance program
 
-`OneTargetPerProposal` of the page is for Percolator's Governance. The argument needs only these two rules of the
+The page's `ProposalUsedOnce` is for Percolator's Governance. The argument needs only these two rules of the
 governance program (`oneTarget_of_keeps`); they are Governance's `OneProposalPerNumber` and `WhatPassedStays`. -/
 
 def IsGovProposal (c : Chain) (gov k : Pubkey) : Prop :=
@@ -650,19 +650,30 @@ theorem governed (inc gov : Deployment) {c c' : Chain} {between : List TxEntry}
   | reap _ ih => exact .reap (ih (onChain_after onChain (.reap (.nil _))))
   | time slot accts _ ih => exact .time slot accts (ih (onChain_after onChain (.time slot accts (.nil _))))
 
-theorem oneTargetPerProposal : OneTargetPerProposal := by
-  intro inc gov d₁ d₂ between reached onChain names run₁ run₂ path sameCfg sameNumber
-  obtain ⟨pid₁, step₁⟩ := run₁
-  obtain ⟨pid₂, step₂⟩ := run₂
-  obtain ⟨_, way⟩ := step₁.governanceSees
-  cases step₁ with
-  | incentives one _ =>
-    cases step₂ with
-    | incentives two _ =>
-      have first := keepsAlong gov onChain way
-      rw [← names] at first
-      exact oneTarget_of_keeps inc d₁ d₂ between reached ⟨pid₁, one⟩ ⟨pid₂, two⟩ first
-        (names ▸ governed inc gov path (onChain_after onChain way)) sameCfg sameNumber
+/-- A path of both programs is a path of each. -/
+theorem joinedSees {inc gov : Deployment} {c c' : Chain} {es : List TxEntry}
+    (path : HistoryPath (JoinedStep inc gov) c es c') :
+    (∃ seen, HistoryPath (EntryStep inc) c seen c') ∧ ∃ seen, HistoryPath (EntryStep gov) c seen c' := by
+  induction path with
+  | nil => exact ⟨⟨_, .nil _⟩, ⟨_, .nil _⟩⟩
+  | entry step _ ih =>
+    obtain ⟨⟨_, i⟩, ⟨_, g⟩⟩ := ih
+    obtain ⟨_, gs⟩ := step.governanceSees
+    refine ⟨?_, ⟨_, path_append gs g⟩⟩
+    cases step with
+    | incentives run _ => exact ⟨_, .entry run i⟩
+    | governance _ forInc =>
+      obtain ⟨_, p⟩ := forInc.path
+      exact ⟨_, path_append p i⟩
+    | third forInc _ =>
+      obtain ⟨_, p⟩ := forInc.path
+      exact ⟨_, path_append p i⟩
+  | reap _ ih =>
+    obtain ⟨⟨_, i⟩, ⟨_, g⟩⟩ := ih
+    exact ⟨⟨_, .reap i⟩, ⟨_, .reap g⟩⟩
+  | time slot accts _ ih =>
+    obtain ⟨⟨_, i⟩, ⟨_, g⟩⟩ := ih
+    exact ⟨⟨_, .time slot accts i⟩, ⟨_, .time slot accts g⟩⟩
 
 /-! ### A step that pays or makes an account, as strangers see it -/
 
@@ -761,6 +772,5 @@ theorem strangers_of_creation (dep : Deployment) (q : Pubkey) (c c' : Chain) (ot
 
 #print axioms percolatorGovernanceKeeps
 #print axioms oneTarget_of_keeps
-#print axioms oneTargetPerProposal
 
 end Percolator.Incentives

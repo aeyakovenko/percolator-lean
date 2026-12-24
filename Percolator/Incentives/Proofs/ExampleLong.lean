@@ -15,8 +15,8 @@ import Percolator.Incentives.Audit.History
 
 Longer histories of one distributor, for what the sentences over histories ask for. Each begins like `Example`'s.
 
-* A proposal is applied and then tried again, as the same kind and as the other: `NoApplyTwice`, up to the second call,
-  which is refused.
+* A proposal is applied and then tried again, as the same kind and as the other: `noApplyTwice` (a lemma of
+  `Applied`), up to the second call, which is refused.
 * A target is added, its proposal is vetoed, `VetoAdd` closes it, and the same proposal cannot add it again:
   the premises of `oneTarget_of_keeps`, with its premise about the governance program.
 * Two submissions of one receipt (`NoSlotTwice`), and two claims from one pool by two people (`SameShares`).
