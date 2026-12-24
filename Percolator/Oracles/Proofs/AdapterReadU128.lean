@@ -107,38 +107,38 @@ theorem chain_facts {dec : UInt8} {hi lo : UInt64} (h : dec ≤ 18) :
 /-! One read at a time: unfolding a whole reader at once is too deep for the kernel. -/
 
 section Steps
-variable {l : Nat} {β : Type} (x : Inputs (Fin 2))
+variable {n l : Nat} {β : Type} (x : Inputs (Fin n))
 
-theorem size_step (i : Fin 2) (f : UInt64 → Query (Fin 2) l β) :
+theorem size_step (i : Fin n) (f : UInt64 → Query (Fin n) l β) :
     (Query.size i >>= f).eval x = (f (UInt64.ofNat (x.acct i).data.size)).eval x := rfl
-theorem word_step (i : Fin 2) (o : UInt64) (f : UInt64 → Query (Fin 2) l β) :
+theorem word_step (i : Fin n) (o : UInt64) (f : UInt64 → Query (Fin n) l β) :
     (Query.word i o >>= f).eval x = (f (byteArrayReadU64 (x.acct i).data o.toNat)).eval x := rfl
-theorem tag_step (i : Fin 2) (o : UInt64) (f : UInt32 → Query (Fin 2) l β) :
+theorem tag_step (i : Fin n) (o : UInt64) (f : UInt32 → Query (Fin n) l β) :
     (Query.tag i o >>= f).eval x = (f (byteArrayReadU32 (x.acct i).data o.toNat)).eval x := rfl
-theorem byte_step (i : Fin 2) (o : UInt64) (f : UInt8 → Query (Fin 2) l β) :
+theorem byte_step (i : Fin n) (o : UInt64) (f : UInt8 → Query (Fin n) l β) :
     (Query.byte i o >>= f).eval x = (f (byteArrayRead (x.acct i).data o.toNat)).eval x := rfl
-theorem check_step {b : Bool} (h : b = true) (e : UInt64) (f : Unit → Query (Fin 2) l β) :
+theorem check_step {b : Bool} (h : b = true) (e : UInt64) (f : Unit → Query (Fin n) l β) :
     (Query.check b e >>= f).eval x = (f ()).eval x := by subst h; rfl
 theorem scalar_step (v : Query.Scalar UInt64) {a : UInt64} (h : v.eval = .ok a)
-    (f : UInt64 → Query (Fin 2) l β) :
-    ((v.query : Query (Fin 2) l UInt64) >>= f).eval x = (f a).eval x := by
+    (f : UInt64 → Query (Fin n) l β) :
+    ((v.query : Query (Fin n) l UInt64) >>= f).eval x = (f a).eval x := by
   change (v.eval >>= fun r => (f r).eval x) = _
   rw [h]
   rfl
-theorem pure_step (b : β) : (Pure.pure b : Query (Fin 2) l β).eval x = .ok b := rfl
+theorem pure_step (b : β) : (Pure.pure b : Query (Fin n) l β).eval x = .ok b := rfl
 
 end Steps
 
 set_option maxHeartbeats 1000000 in
 theorem chainlink : Chainlink := by
-  intro l lim x
+  intro n l i now x
   dsimp only
   intro size fits'
-  have size' : decide (UInt64.ofNat (x.acct 1).data.size ≥
+  have size' : decide (UInt64.ofNat (x.acct i).data.size ≥
       ChainlinkOff.headerTotal + ChainlinkOff.entrySize) = true := by
     rw [show ChainlinkOff.headerTotal + ChainlinkOff.entrySize = 248 by decide]
     exact decide_eq_true size
-  unfold chainlinkReading
+  unfold seeChainlink
   rw [size_step, check_step x size', word_step, byte_step, byte_step, tag_step, tag_step, tag_step]
   dsimp only
   rw [show ChainlinkOff.version.toNat = 8 by decide, show ChainlinkOff.decimals.toNat = 138 by decide,
@@ -146,8 +146,8 @@ theorem chainlink : Chainlink := by
     show ChainlinkOff.liveLength.toNat = 148 by decide,
     show ChainlinkOff.liveCursor.toNat = 152 by decide, show (0 : UInt64).toNat = 0 by decide]
   rw [show ChainlinkOff.headerTotal = 200 by decide, show ChainlinkOff.entrySize = 48 by decide]
-  generalize byteArrayReadU32 (x.acct 1).data 152 = cur at fits' ⊢
-  generalize byteArrayReadU32 (x.acct 1).data 148 = len at fits' ⊢
+  generalize byteArrayReadU32 (x.acct i).data 152 = cur at fits' ⊢
+  generalize byteArrayReadU32 (x.acct i).data 148 = len at fits' ⊢
   have index : (if (len == 0) = true then (0 : UInt64)
         else (cur.toUInt64 + len.toUInt64 - 1) % len.toUInt64) =
       (if len.toUInt64 = 0 then 0 else (cur.toUInt64 + len.toUInt64 - 1) % len.toUInt64) := by
@@ -167,17 +167,17 @@ theorem chainlink : Chainlink := by
   rw [check_step x (decide_eq_true fits'), word_step, word_step, word_step]
   rw [show ChainlinkOff.entrySlot = 0 by decide, show ChainlinkOff.entryAnswerLo = 16 by decide,
     show ChainlinkOff.entryAnswerHi = 24 by decide, show entry + 0 = entry from UInt64.add_zero entry]
-  generalize byteArrayReadU64 (x.acct 1).data entry.toNat = slot
-  generalize byteArrayReadU64 (x.acct 1).data (entry + 16).toNat = lo
-  generalize byteArrayReadU64 (x.acct 1).data (entry + 24).toNat = hi
-  generalize byteArrayReadU64 (x.acct 1).data 0 = disc
-  generalize byteArrayRead (x.acct 1).data 8 = version
-  generalize byteArrayRead (x.acct 1).data 138 = dec
-  generalize byteArrayReadU32 (x.acct 1).data 143 = round
+  generalize byteArrayReadU64 (x.acct i).data entry.toNat = slot
+  generalize byteArrayReadU64 (x.acct i).data (entry + 16).toNat = lo
+  generalize byteArrayReadU64 (x.acct i).data (entry + 24).toNat = hi
+  generalize byteArrayReadU64 (x.acct i).data 0 = disc
+  generalize byteArrayRead (x.acct i).data 8 = version
+  generalize byteArrayRead (x.acct i).data 138 = dec
+  generalize byteArrayReadU32 (x.acct i).data 143 = round
   generalize hok : (disc == DISC_CHAINLINK && version == 2 && round != 0 && len != 0 && _ && _ &&
-    _ && _) = ok
+    _) = ok
   have okIff : ok = true ↔ (disc = DISC_CHAINLINK ∧ version = 2 ∧ round ≠ 0 ∧ len.toUInt64 ≠ 0 ∧
-      hi.toNat < 2 ^ 63 ∧ (hi ≠ 0 ∨ lo ≠ 0) ∧ dec ≤ 18 ∧ slot ≤ lim.now.slot) := by
+      hi.toNat < 2 ^ 63 ∧ (hi ≠ 0 ∨ lo ≠ 0) ∧ dec ≤ 18) := by
     have l : len.toUInt64 ≠ 0 ↔ len ≠ 0 := by
       refine not_congr ⟨fun h => ?_, fun h => by simp [h]⟩
       have := congrArg UInt64.toNat h
@@ -194,7 +194,7 @@ theorem chainlink : Chainlink := by
       (fit = true → scaleE6SpecNat (hi.toNat * 2 ^ 64 + lo.toNat) (0 - dec.toUInt32) false <
         2 ^ 64) := by
     intro o
-    have f := chain_facts (hi := hi) (lo := lo) (okIff.mp o).2.2.2.2.2.2.1
+    have f := chain_facts (hi := hi) (lo := lo) (okIff.mp o).2.2.2.2.2.2
     dsimp only at f
     rw [o, Bool.true_and] at hfit
     rw [hfit] at f
@@ -210,20 +210,17 @@ theorem chainlink : Chainlink := by
     · simp [spec_zero]
     · exact (facts (noFit h)).2 h
   rw [scalar_step x _ ((scaleU128Shared_eval _ _ _ _).trans (scaleU128_eval pv)), pure_step]
-  refine ⟨_, rfl, ?_⟩
-  cases o : ok
-  · rw [ite_eq_right (by simp)]
-    exact says_broken (fun w => by rw [okIff.mpr w] at o; cases o)
-  · rw [ite_eq_left rfl]
-    refine says_reading (okIff.mp o) ?_ ?_
-    · cases h : fit
-      · refine ⟨fun t => absurd t.1 (by simp), fun u => ?_⟩
-        rw [(facts o).1 u.2.1] at h
-        cases h
-      · simp only [↓reduceIte, toNat_ofNat_lt ((facts o).2 h), UInt64.toNat_zero, true_and]
-    · intro u
-      have h := (facts o).1 u.2.1
-      simp only [h, ↓reduceIte, toNat_ofNat_lt ((facts o).2 h), UInt64.toNat_zero, and_self]
+  refine ⟨_, rfl, ⟨okIff, fun _ => decide_eq_true_iff, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_⟩⟩
+  · have o := okIff.mpr w
+    cases h : fit
+    · simp only [Bool.false_eq_true, ↓reduceIte, UInt64.toNat_zero, Nat.zero_mul, Nat.add_zero, spec_zero]
+      refine ⟨fun p => absurd p.1 (Nat.lt_irrefl 0), fun p => ?_⟩
+      rw [(facts o).1 p.2] at h
+      cases h
+    · simp only [↓reduceIte, toNat_ofNat_lt ((facts o).2 h)]
+  · have h := (facts (okIff.mpr w)).1 u.2
+    simp only [h, ↓reduceIte, toNat_ofNat_lt ((facts (okIff.mpr w)).2 h), UInt64.toNat_zero, true_and]
+    exact ⟨fun _ => trivial, fun no => absurd no (Nat.not_lt_zero _)⟩
 
 theorem spec18 (n : Nat) (ceil : Bool) : scaleE6SpecNat n (0 - 18) ceil =
     if ceil = true then (n + 10 ^ 12 - 1) / 10 ^ 12 else n / 10 ^ 12 := by
@@ -236,11 +233,11 @@ theorem spec18 (n : Nat) (ceil : Bool) : scaleE6SpecNat n (0 - 18) ceil =
 
 set_option maxHeartbeats 1000000 in
 theorem switchboard : Switchboard := by
-  intro l lim x size
+  intro n l i now x size
   dsimp only
-  have size' : decide (UInt64.ofNat (x.acct 1).data.size ≥ SwitchboardOff.minSize) = true :=
+  have size' : decide (UInt64.ofNat (x.acct i).data.size ≥ SwitchboardOff.minSize) = true :=
     decide_eq_true size
-  unfold switchboardReading
+  unfold seeSwitchboard
   rw [size_step, check_step x size', word_step, word_step, word_step, word_step, word_step,
     byte_step, word_step]
   dsimp only
@@ -250,99 +247,106 @@ theorem switchboard : Switchboard := by
     show SwitchboardOff.resStdHi.toNat = 2288 by decide,
     show SwitchboardOff.numSamples.toNat = 2360 by decide,
     show SwitchboardOff.resSlot.toNat = 2368 by decide, show (0 : UInt64).toNat = 0 by decide]
-  generalize byteArrayReadU64 (x.acct 1).data 2264 = lo
-  generalize byteArrayReadU64 (x.acct 1).data 2272 = hi
-  generalize byteArrayReadU64 (x.acct 1).data 2280 = stdLo
-  generalize byteArrayReadU64 (x.acct 1).data 2288 = stdHi
-  generalize byteArrayReadU64 (x.acct 1).data 2368 = slot
-  generalize byteArrayReadU64 (x.acct 1).data 0 = disc
-  generalize byteArrayRead (x.acct 1).data 2360 = samples
-  generalize hok : (disc == DISC_SWITCHBOARD && samples != 0 && slot != 0 && _ && _ && _ && _) = ok
+  generalize byteArrayReadU64 (x.acct i).data 2264 = lo
+  generalize byteArrayReadU64 (x.acct i).data 2272 = hi
+  generalize byteArrayReadU64 (x.acct i).data 2280 = stdLo
+  generalize byteArrayReadU64 (x.acct i).data 2288 = stdHi
+  generalize byteArrayReadU64 (x.acct i).data 2368 = slot
+  generalize byteArrayReadU64 (x.acct i).data 0 = disc
+  generalize byteArrayRead (x.acct i).data 2360 = samples
+  generalize hok : (disc == DISC_SWITCHBOARD && samples != 0 && slot != 0 && _ && _ && _) = ok
   have okIff : ok = true ↔ (disc = DISC_SWITCHBOARD ∧ samples ≠ 0 ∧ slot ≠ 0 ∧ hi.toNat < 2 ^ 63 ∧
-      (hi ≠ 0 ∨ lo ≠ 0) ∧ stdHi.toNat < 2 ^ 63 ∧ slot ≤ lim.now.slot) := by
+      (hi ≠ 0 ∨ lo ≠ 0) ∧ stdHi.toNat < 2 ^ 63) := by
     rw [← hok]
     simp only [Bool.and_eq_true, top]
     simp only [Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq, and_assoc]
-  generalize hfit : (ok && decide (hi < 999999999999) && _) = fit
-  have shape : ∀ (a b : UInt64) (ceil : Bool),
-      scaleE6SpecNat (a.toNat * 2 ^ 64 + b.toNat) (0 - 18) ceil =
-        if ceil then (a.toNat * 2 ^ 64 + b.toNat + 10 ^ 12 - 1) / 10 ^ 12
-        else (a.toNat * 2 ^ 64 + b.toNat) / 10 ^ 12 := by
-    intro a b ceil
-    exact spec18 _ ceil
-  have los := lo.toNat_lt
-  have sls := stdLo.toNat_lt
-  have facts : ok = true →
-      (scaleE6SpecNat (hi.toNat * 2 ^ 64 + lo.toNat) (0 - 18) false ≤ 1000000000000 →
-        scaleE6SpecNat (stdHi.toNat * 2 ^ 64 + stdLo.toNat) (0 - 18) true ≤
-          scaleE6SpecNat (hi.toNat * 2 ^ 64 + lo.toNat) (0 - 18) false → fit = true) ∧
-      (fit = true →
-        scaleE6SpecNat (hi.toNat * 2 ^ 64 + lo.toNat) (0 - 18) false < 2 ^ 64 ∧
-        scaleE6SpecNat (stdHi.toNat * 2 ^ 64 + stdLo.toNat) (0 - 18) true < 2 ^ 64) := by
-    intro o
+  generalize hfit : (ok && decide (hi < 999999999999)) = fit
+  generalize hnarrow : (decide (stdHi < hi) || (stdHi == hi && decide (stdLo ≤ lo))) = narrow
+  have order : narrow = true ↔
+      stdHi.toNat * 2 ^ 64 + stdLo.toNat ≤ hi.toNat * 2 ^ 64 + lo.toNat := by
     have shl := stdHi.toNat_lt
-    have under : hi < 999999999999 ↔ hi.toNat < 999999999999 := by
-      rw [UInt64.lt_iff_toNat_lt, show (999999999999 : UInt64).toNat = 999999999999 by decide]
-    have order : (decide (stdHi < hi) || (stdHi == hi && decide (stdLo ≤ lo))) = true ↔
-        stdHi.toNat * 2 ^ 64 + stdLo.toNat ≤ hi.toNat * 2 ^ 64 + lo.toNat := by
-      rw [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq, beq_iff_eq,
-        UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le, ← UInt64.toNat_inj]
-      omega
-    rw [shape, shape]
-    simp only [Bool.false_eq_true, ↓reduceIte]
+    have los := lo.toNat_lt
+    have sls := stdLo.toNat_lt
+    rw [← hnarrow, Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq, beq_iff_eq,
+      UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le, ← UInt64.toNat_inj]
+    omega
+  have p6 : ∀ n : Nat, scaleE6SpecNat n (0 - 18) false = n / 10 ^ 12 := fun n => by
+    rw [spec18, ite_eq_right (by simp)]
+  have c6 : ∀ n : Nat, scaleE6SpecNat n (0 - 18) true = (n + 10 ^ 12 - 1) / 10 ^ 12 := fun n => by
+    rw [spec18, ite_eq_left rfl]
+  have under : hi < 999999999999 ↔ hi.toNat < 999999999999 := by
+    rw [UInt64.lt_iff_toNat_lt, show (999999999999 : UInt64).toNat = 999999999999 by decide]
+  have facts : ok = true →
+      ((hi.toNat * 2 ^ 64 + lo.toNat) / 10 ^ 12 ≤ 1000000000000 → fit = true) ∧
+      (fit = true → (hi.toNat * 2 ^ 64 + lo.toNat) / 10 ^ 12 < 2 ^ 64) := by
+    intro o
+    have los := lo.toNat_lt
     constructor
-    · intro m c
-      have le : stdHi.toNat * 2 ^ 64 + stdLo.toNat ≤ hi.toNat * 2 ^ 64 + lo.toNat :=
-        le_of_ceil_le_floor (by decide) c
+    · intro m
       have u : hi < 999999999999 := under.mpr (by omega)
-      rw [← hfit, o, decide_eq_true u, order.mpr le]
+      rw [← hfit, o, decide_eq_true u]
       rfl
     · intro t
       rw [← hfit] at t
       simp only [Bool.and_eq_true, decide_eq_true_eq] at t
-      have u := under.mp t.1.2
-      have le := order.mp t.2
+      have u := under.mp t.2
       omega
   have noFit : fit = true → ok = true := by
     intro t
     rw [← hfit] at t
     simp only [Bool.and_eq_true] at t
-    exact t.1.1
+    exact t.1
+  have small : (fit && narrow) = true → (stdHi.toNat * 2 ^ 64 + stdLo.toNat + 10 ^ 12 - 1) / 10 ^ 12 < 2 ^ 64 := by
+    intro t
+    rw [Bool.and_eq_true] at t
+    have pe := (facts (noFit t.1)).2 t.1
+    have le := order.mp t.2
+    rw [← hfit] at t
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at t
+    have u := under.mp t.1.2
+    have los := lo.toNat_lt
+    omega
   have pv : scaleE6SpecNat ((if fit = true then hi else 0).toNat * 2 ^ 64 +
       (if fit = true then lo else 0).toNat) (0 - 18) false < 2 ^ 64 := by
     cases h : fit
     · simp [spec_zero]
-    · exact ((facts (noFit h)).2 h).1
-  have cv : scaleE6SpecNat ((if fit = true then stdHi else 0).toNat * 2 ^ 64 +
-      (if fit = true then stdLo else 0).toNat) (0 - 18) true < 2 ^ 64 := by
-    cases h : fit
+    · rw [ite_eq_left rfl, ite_eq_left rfl, p6]
+      exact (facts (noFit h)).2 h
+  have cv : scaleE6SpecNat ((if (fit && narrow) = true then stdHi else 0).toNat * 2 ^ 64 +
+      (if (fit && narrow) = true then stdLo else 0).toNat) (0 - 18) true < 2 ^ 64 := by
+    cases h : (fit && narrow)
     · simp [spec_zero]
-    · exact ((facts (noFit h)).2 h).2
-  rw [scalar_step x _ ((scaleU128Shared_eval _ _ _ _).trans (scaleU128_eval pv)), scalar_step x _ ((scaleU128Shared_eval _ _ _ _).trans (scaleU128_eval cv)), pure_step]
-  refine ⟨_, rfl, ?_⟩
-  have p6 : ∀ n : Nat, n / 10 ^ 12 = scaleE6SpecNat n (0 - 18) false := fun n => by
-    rw [spec18, ite_eq_right (by simp)]
-  have c6 : ∀ n : Nat, (n + 10 ^ 12 - 1) / 10 ^ 12 = scaleE6SpecNat n (0 - 18) true := fun n => by
-    rw [spec18, ite_eq_left rfl]
-  rw [p6, c6]
-  cases o : ok
-  · rw [ite_eq_right (by simp)]
-    exact says_broken (fun w => by rw [okIff.mpr w] at o; cases o)
-  · rw [ite_eq_left rfl]
-    refine says_reading (okIff.mp o) ?_ ?_
-    · cases h : fit
-      · refine ⟨fun t => absurd t.1 (by simp), fun u => ?_⟩
-        obtain ⟨_, m, _, c, n⟩ := u
-        rw [(facts o).1 m (narrow_le (UInt64.le_iff_toNat_le.mp c) n)] at h
-        cases h
-      · simp only [↓reduceIte, toNat_ofNat_lt ((facts o).2 h).1, toNat_ofNat_lt ((facts o).2 h).2,
-          true_and]
-    · intro u
-      obtain ⟨_, m, _, c, n⟩ := u
-      have h := (facts o).1 m (narrow_le (UInt64.le_iff_toNat_le.mp c) n)
-      simp only [h, ↓reduceIte, toNat_ofNat_lt ((facts o).2 h).1, toNat_ofNat_lt ((facts o).2 h).2,
-        and_self]
+    · rw [ite_eq_left rfl, ite_eq_left rfl, c6]
+      exact small h
+  rw [scalar_step x _ ((scaleU128Shared_eval _ _ _ _).trans (scaleU128_eval pv)),
+    scalar_step x _ ((scaleU128Shared_eval _ _ _ _).trans (scaleU128_eval cv)), pure_step]
+  refine ⟨_, rfl, ⟨okIff, fun _ => decide_eq_true_iff, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_⟩⟩
+  · have o := okIff.mpr w
+    cases h : fit
+    · simp only [Bool.false_eq_true, ↓reduceIte, UInt64.toNat_zero, Nat.zero_mul, Nat.add_zero, spec_zero]
+      refine ⟨fun p => absurd p.1 (Nat.lt_irrefl 0), fun p => ?_⟩
+      rw [(facts o).1 p.2] at h
+      cases h
+    · simp only [↓reduceIte, p6, toNat_ofNat_lt ((facts o).2 h)]
+  · have o := okIff.mpr w
+    have h := (facts o).1 u.2
+    have pe := toNat_ofNat_lt ((facts o).2 h)
+    cases n : narrow
+    · have wide : (hi.toNat * 2 ^ 64 + lo.toNat) / 10 ^ 12 <
+          (stdHi.toNat * 2 ^ 64 + stdLo.toNat + 10 ^ 12 - 1) / 10 ^ 12 := by
+        refine Nat.lt_of_not_le fun le => ?_
+        rw [order.mpr (le_of_ceil_le_floor (by decide) le)] at n
+        cases n
+      simp only [h, Bool.false_eq_true, ↓reduceIte, p6, pe, true_and]
+      refine ⟨fun le => absurd le (Nat.not_le_of_lt wide), fun _ => ?_⟩
+      have := u.2
+      rw [show WIDE.toNat = 2 ^ 64 - 1 by decide]
+      omega
+    · have both : (fit && narrow) = true := by rw [h, n]; rfl
+      have ce := toNat_ofNat_lt (small both)
+      simp only [h, Bool.and_self, ↓reduceIte, p6, c6, pe, ce, true_and]
+      exact ⟨fun _ => trivial, id⟩
 
-theorem readPromises : ReadPromises := { custom, pyth, chainlink, switchboard }
+theorem readPromises : ReadPromises := { custom, pyth, chainlink, switchboard, judged, reads }
 
 end Percolator.Oracles.Proofs.AdapterRead

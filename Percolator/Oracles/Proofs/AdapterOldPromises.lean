@@ -45,9 +45,14 @@ theorem pinned_pyth_id {l : Nat} (lim : Limits) (quote : Bool) (x : Query.Inputs
     (Key.field 1 PythOff.feedId).get x =
       (if quote then (Key.field 0 Rec.Adapter.quoteFeedIdOff).get x else (Key.field 0 Rec.Adapter.feedIdOff).get x) :=
           by
-  obtain ⟨r', read', says⟩ := AdapterRead.pyth l lim quote x size
-  obtain rfl : r = r' := Except.ok.inj (read.symm.trans read')
-  exact (says.ok.mp ok).2.2.1 pinned
+  obtain ⟨seen, see, says⟩ := AdapterRead.pyth 2 l 1 lim.now
+    ((byteArrayRead (x.acct 0).data 7 &&& (if quote then FLAG_PIN_QFID else FLAG_PIN_FID)) != 0)
+    (.field 0 (if quote then Rec.Adapter.quoteFeedIdOff else Rec.Adapter.feedIdOff)) x size
+  rw [(AdapterRead.reads l lim x).2.2.2 quote, see] at read
+  obtain rfl : judge true lim seen = r := Except.ok.inj read
+  have formed := says.formed.mp ((AdapterRead.judged true lim seen).1.mp ok).1
+  have same := formed.2.2.1 (by simpa only [bne_iff_ne] using pinned)
+  cases quote <;> exact same
 
 /-- `oracleAdapter_init_pins_feed_and_market`. -/
 theorem init_pins_feed_and_market (d : Percolator.Oracles.Audit.AdapterInit.Init) (ok : d.ok) :
@@ -132,23 +137,31 @@ theorem no_price_without_good_base (base : Side) (basePyth hasQuote : Bool) (quo
   rw [ite_eq_right (by rw [ordinary]; decide)] at source
   exact source.1
 
-/-- `AdapterCrankRejectsStaleOrBadFeed`, a bad publication: whatever format read it, one that is broken, or new and
-not usable (old, too wide, out of range), leaves a side that no crank may take a price from. -/
-theorem bad_publication_is_not_good (s : Side) (r : Reading) (wellFormed good : Prop) (id time : UInt64)
-    (price conf : Nat) (says : Percolator.Oracles.Audit.AdapterRead.Says r wellFormed id time price conf good)
-    (bad : ¬ wellFormed ∨ (s.seen ≤ r.id ∧ ¬ good)) (slot : UInt64) (pyth : Bool) (lim : CrankLimits) (now : Now) :
-    ¬ Percolator.Oracles.Audit.AdapterCrank.Good (record s r slot) pyth lim now := by
+/-- `AdapterCrankRejectsStaleOrBadFeed`, a bad publication: whatever format saw it, one that is not formed or in the
+future, or new and not usable (old, too wide, out of range), leaves a side that no crank may take a price from. -/
+theorem bad_publication_is_not_good (s : Side) (seen : Seen) (feedPyth : Bool) (lim : Limits)
+    (bad : ¬ (seen.formed = true ∧ seen.dated = true) ∨
+      (s.seen ≤ seen.id ∧ ¬ Percolator.Oracles.Audit.AdapterRead.Usable feedPyth lim seen.time seen.price.toNat
+        seen.conf.toNat))
+    (slot : UInt64) (pyth : Bool) (crank : CrankLimits) (now : Now) :
+    ¬ Percolator.Oracles.Audit.AdapterCrank.Good (record s (judge feedPyth lim seen) slot) pyth crank now := by
   intro fine
   have live := fine.live
+  have judged := AdapterRead.judged feedPyth lim seen
+  dsimp only at judged
   unfold record at live
-  cases ok : r.ok with
+  cases ok : (judge feedPyth lim seen).ok with
   | false => simp [ok] at live
   | true =>
-    have formed := says.ok.mp ok
+    have formed := judged.1.mp ok
     rcases bad with broken | ⟨new, unusable⟩
     · exact broken formed
-    have no : r.usable = false := Bool.eq_false_iff.mpr fun yes => unusable ((says.usable formed).mp yes)
-    have later : ¬ r.id < s.seen := UInt64.not_lt.mpr new
+    have values := judged.2 ok
+    have no : (judge feedPyth lim seen).usable = false :=
+      Bool.eq_false_iff.mpr fun yes => unusable (values.2.2.2.2.mp yes)
+    have later : ¬ (judge feedPyth lim seen).id < s.seen := by
+      rw [values.1]
+      exact UInt64.not_lt.mpr new
     simp [ok, no, later] at live
 
 /-- `AdapterInitAuthAndPin` and `AdapterInitRejectsBadAuthOrParams`, the rest: an Init that succeeds was signed by an
