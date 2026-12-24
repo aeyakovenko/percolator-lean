@@ -138,8 +138,8 @@ def Deposit.NothingElseOfOurs : Prop := ∀ (d : Deposit) k, d.ok → k ≠ d.po
   old.owner = d.pid → new = { old with lamports := new.lamports } ∧ old.lamports ≤ new.lamports
 
 /-- 7. If Core is the real one, the money arrives: exactly `amount` leaves your token account for the vault of the
-    dex, the market's insurance or buffer, by the kind of the pool, is that much larger, and the rest of the market is the same,
-    also what is lent out. `committed` is the chain right after the instruction. -/
+    dex, the market's insurance or buffer, by the kind of the pool, is that much larger, and the rest of the market is
+    the same, also what is lent out. `committed` is the chain right after the instruction. -/
 def Deposit.TheMoneyArrives : Prop := ∀ d : Deposit, d.ok → d.CoreIsDeployed →
   d.vault.key = (Percolator.Rec.Dex.readBytes d.dex.old.data).vaultPda ∧
   Transferred d.c d.committed d.pool.before.quoteMint d.src.key d.vault.key d.owner.key (UInt64.ofNat d.amount) ∧
