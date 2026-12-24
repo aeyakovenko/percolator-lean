@@ -187,6 +187,7 @@ import Percolator.Governance.Proofs.ExamplePremises
 import Percolator.Insurance.Audit.InsuranceAll
 import Percolator.Insurance.Proofs.InsuranceAll
 import Percolator.Insurance.Proofs.ExitRow
+import Percolator.Insurance.Proofs.EverybodyOutExample
 import Percolator.Insurance.Proofs.ShareStoryEnd
 import Percolator.Insurance.Abi.Insurance
 import Percolator.Oracles.Abi.EwmaOracle

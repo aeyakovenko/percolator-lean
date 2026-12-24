@@ -145,10 +145,18 @@ def Asked (P : Pool) (R : Receipt) : Prop :=
 /-- A receipt of the pool `p`, or none. -/
 def NoneOrOf (p : Pubkey) (r : Rec) : Prop := r = .none ∨ ∃ R, r = .receipt R ∧ R.pool = p
 
+/-- A pool can sign with its own address, made of its kind, its market and its two waiting times. -/
+def Signs (pid k : Pubkey) (P : Pool) : Prop := ∀ kind : PoolKind, P.poolKind = kind.byte →
+  DslPdaExt.IsProgramAddress (u32ToLeBytes kind.tag ++ pubkeyToBytes P.market ++ u64ToLeBytes P.cooldownSlots ++
+    u64ToLeBytes P.withdrawDelaySlots) P.bump pid k
+
+theorem byte_inj {a b : PoolKind} (same : a.byte = b.byte) : a = b := by
+  cases a <;> cases b <;> first | rfl | exact absurd same (by decide)
+
 inductive Change (pid : Pubkey) (signers : List Pubkey) (c c' : Chain) : Prop where
   | newPool {p : Pubkey} {P : Pool} (real : p ≠ Pubkey.zero) (free : at_ pid c p = .none)
       (now : at_ pid c' p = .pool P) (empty : P.totalShares = 0) (live : (c'.acctOrEmpty p).lamports ≠ 0)
-      (rest : ∀ k, k ≠ p → Kept pid c c' k)
+      (rest : ∀ k, k ≠ p → Kept pid c c' k) (signs : Signs pid p P)
   /-- The receipt `r` of the pool `p` is made, changed or closed, and the number of shares follows. -/
   | receipt {p r : Pubkey} {P : Pool} {total : UInt64} (pool : at_ pid c p = .pool P)
       (now : at_ pid c' p = .pool { P with totalShares := total })
@@ -230,12 +238,26 @@ theorem initPool_real {kind : PoolKind} (d : InitPoolCall kind) (ok : d.ok) : d.
 
 theorem initPool_step {kind : PoolKind} (d : InitPoolCall kind) (ok : d.ok) (notSystem : d.pid ≠ systemProgId) :
     Change d.pid d.sg d.c d.committed := by
-  obtain ⟨_, is, bump, _, new⟩ := InitPoolPromises.promises.2.1 kind d ok
+  obtain ⟨_, is, bump, canon, new⟩ := InitPoolPromises.promises.2.1 kind d ok
   obtain ⟨only, made, paid⟩ := InitPoolPromises.promises.2.2.1 kind d ok
   have now := pool_now (k := d.pool.key) d ok is
   refine .newPool (p := d.pool.key) (initPool_real d ok)
     (look_foreign fun mine => notSystem (mine.symm.trans made.1.1)) now.1 (congrArg Pool.totalShares new) now.2
-    fun k other => ?_
+    (fun k other => ?_) fun other isKind => ?_
+  rotate_left
+  · change (d.pool.after).poolKind = other.byte at isKind
+    change DslPdaExt.IsProgramAddress (u32ToLeBytes other.tag ++ pubkeyToBytes (d.pool.after).market ++
+      u64ToLeBytes (d.pool.after).cooldownSlots ++ u64ToLeBytes (d.pool.after).withdrawDelaySlots)
+      (d.pool.after).bump _ _
+    rw [new] at isKind ⊢
+    have same : other = kind := byte_inj (isKind.symm.trans (by cases kind <;> rfl))
+    have spec := tryFindPda_some_spec _ _ (show tryFindPda d.seeds (pubkeyToBytes d.pid) = _ from canon)
+    have seeds : d.seeds = u32ToLeBytes kind.tag ++ pubkeyToBytes d.mkt.key ++ u64ToLeBytes d.cooldown ++
+        u64ToLeBytes d.delay := by
+      cases kind
+      all_goals rfl
+    rw [same, ← seeds]
+    exact ⟨spec.2.2.1.symm, spec.2.2.2.2.1⟩
   by_cases payer : k = d.payer.key
   · subst payer
     by_cases need : 0 < missing d.c.rent d.pool Pool.size

@@ -1,4 +1,5 @@
 import LeanSVM.Verify.TransactionStepWhere
+import Percolator.Core.Audit.Exit
 import Percolator.Core.Audit.Never
 import Percolator.Insurance.Audit.InsuranceDeposit
 import Percolator.Insurance.Audit.InsuranceHistory
@@ -50,6 +51,23 @@ WARNING: 8 and 9 do not say that your withdrawal goes through (for one withdrawa
 And between the withdrawals nothing else happens: a trade or a refresh can lend insurance, and then who comes later
 gets less.
 
+CAN EVERYBODY GET OUT? Yes, both kinds, whether the market trades, winds down or is resolved.
+10. Take any receipts whose waiting time is over (in a pool with a waiting time for withdrawals, after a request for
+    all their shares), with something owed for each, in any order. One directly after the other, there is for each a
+    withdrawal of all its shares, signed by its owner alone and naming a fitting least amount, that succeeds, also the
+    last. No token account gets less than what was due to it had its receipts left first, and the vault pays out what
+    the market's cash falls by.
+    ASSUMED: only the programs sign for the vault and for the pool; the token's mint is in order and no account is
+    larger than Solana allows; each withdrawal names ten different accounts, and a token account that can receive the
+    money. And three things that hold on Solana:
+    - the pool's mint is its DEX's mint: `InitPool` requires the DEX's mint, and no DEX changes its mint
+      (`Core.Audit.Never`, 2b). It is asked only because here the two programs have separate histories;
+    - the market account is not executable: only a loader makes an account executable, and only one of its own;
+    - this program is not the token program: that address is taken.
+WARNING: your part of the CASH only. Who leaves while insurance is lent out gives up their part of the loan. If their
+part of the cash is less than one unit, they are not among those above: see `InsuranceWithdraw`, 6.
+WARNING: nothing else happens between the withdrawals: a trade or a refresh can lend insurance.
+
 WHAT THIS LEAVES OUT. 1 to 7 are about the value of one share, 8 and 9 compare what you get with what you would have
 got first. None of them says what you get back for what you paid.
 * Rounding: a deposit gives whole shares and a payout is in whole units, both rounded down. What I lose by that goes to
@@ -59,7 +77,8 @@ got first. None of them says what you get back for what you paid.
   and not the gains.
 
 The premises of 1 to 7 hold in one history of the two real programs: `Proofs/ShareStoryEnd.lean`. Those of 8 and 9 hold
-in the same history, where one receipt withdraws twice with the real Core: `Proofs/ShareRunExample.lean`.
+in the same history, where one receipt withdraws twice with the real Core: `Proofs/ShareRunExample.lean`. Those of 10
+hold in that history with a second depositor: `Proofs/EverybodyOutExample.lean`.
 -/
 set_option autoImplicit false
 
@@ -226,8 +245,68 @@ def WaitingGainsOnlyRounding : Prop := ∀ (kind : PoolKind) (pid pool : Pubkey)
     (before rest : List (Withdraw kind)) (d : Withdraw kind), Run pid pool c (before ++ d :: rest) c' →
   (poolAt c pool).withdrawDelaySlots = 0 → d.payout ≤ atStart c d + before.length
 
+/-! ### Everybody leaves -/
+
+/-- Receipts, each with the token account in which its owner wants the money. -/
+abbrev Leavers := List (Pubkey × Pubkey)
+
+/-- All shares of the receipt `r`. -/
+def held (c : Chain) (r : Pubkey) : Nat := (receiptAt c r).shares.toNat
+/-- What the shares of `r` are paid if `r` leaves first: their part of the cash, and after a request at most its
+    limit. -/
+def due (kind : InsuranceModule.PoolKind) (c : Chain) (pool r : Pubkey) : Nat :=
+  let part := held c r * cashIn kind (marketOf c pool) / shares c pool
+  if (poolAt c pool).withdrawDelaySlots = 0 then part else min part (receiptAt c r).exitCapPayout.toNat
+/-- What is due to all receipts that name the token account `k`. -/
+def dueTo (kind : InsuranceModule.PoolKind) (c : Chain) (pool : Pubkey) (all : Leavers) (k : Pubkey) : Nat :=
+  ((all.filter fun b => decide (b.2 = k)).map fun b => due kind c pool b.1).sum
+
+/-- One successful withdrawal after the other, in one slot: for each receipt of the list its owner, and nobody else,
+    signs for all of its shares. The program that is asked for the money is the real Core. -/
+inductive Leave (kind : InsuranceModule.PoolKind) (pid core pool : Pubkey) : Chain → Leavers → Chain → Prop where
+  | done (c : Chain) : Leave kind pid core pool c [] c
+  | step {r to : Pubkey} {rest : Leavers} {c' : Chain} (w : Withdraw kind) (mine : w.pid = pid)
+      (real : w.core.key = core ∧ w.CoreIsDeployed) (here : w.pool.key = pool) (which : w.receipt.key = r)
+      (into : w.dest.key = to) (signs : w.sg = [(receiptAt w.c r).owner]) (all : w.shares = held w.c r) (ok : w.ok)
+      (more : Leave kind pid core pool w.after rest c') : Leave kind pid core pool w.c ((r, to) :: rest) c'
+
+/-- The waiting times of `r` are over: after the deposit, and, in a pool that has one, after a request for all its
+    shares. And the shares are worth at least one unit. (Who has less forfeits: `Forfeit`.) -/
+structure MayLeave (kind : InsuranceModule.PoolKind) (c : Chain) (pid pool r : Pubkey) : Prop where
+  receipt : IsReceipt c pid r ∧ (receiptAt c r).pool = pool
+  worth : 0 < due kind c pool r
+  deposit : (poolAt c pool).cooldownSlots ≠ 0 →
+    (receiptAt c r).lastDepositSlot.toNat + (poolAt c pool).cooldownSlots.toNat ≤ c.slot.toNat
+  request : (poolAt c pool).withdrawDelaySlots ≠ 0 →
+    (receiptAt c r).pendingWithdrawShares = (receiptAt c r).shares ∧ (receiptAt c r).withdrawUnlockSlot ≤ c.slot
+
+/-- ASSUMED of the accounts, as they are on Solana: the ten accounts of each withdrawal differ, and each token account
+    can receive the money and has room for it. -/
+structure InOrder (c : Chain) (core pool : Pubkey) (all : Leavers) : Prop where
+  once : (all.map (·.1)).Nodup
+  differ : ∀ b ∈ all, let p := poolAt c pool
+    [pool, b.1, (receiptAt c b.1).owner, p.dex, p.market, b.2, p.quoteMint, Never.vaultOf c p.dex, splTokenProgId,
+      core].Nodup
+  receive : ∀ b ∈ all, let to := c.acctOrEmpty b.2
+    to.isInitSplTokenV1 ∧ to.splMint = (poolAt c pool).quoteMint ∧ to.splIsNative = 0 ∧ to.lamports ≠ 0 ∧
+      to.executable = false ∧ tokens c b.2 + tokens c (Never.vaultOf c (poolAt c pool).dex) < 2 ^ 64
+
+/-- 10. Everybody can leave a pool one after the other, and the last one is still paid. -/
+def EverybodyLeavesThePool : Prop := ∀ (kind : InsuranceModule.PoolKind) (ins core : Deployment) (c : Chain)
+    (pool : Pubkey) (all : Leavers),
+  Pooled ins core c pool → Paired core c pool → (poolAt c pool).poolKind = kind.byte →
+  let dex := (poolAt c pool).dex
+  (dexAt c dex).quoteMint = (poolAt c pool).quoteMint →
+  (c.acctOrEmpty (poolAt c pool).market).executable = false → ins.progId ≠ splTokenProgId →
+  OnlyItSigns core (Never.vaultOf c dex) → Exit.TokenInOrder c dex → InOrder c core.progId pool all →
+  (∀ b ∈ all, MayLeave kind c ins.progId pool b.1) →
+  ∃ c', Leave kind ins.progId core.progId pool c all c' ∧ c'.slot = c.slot ∧
+    (∀ b ∈ all, held c' b.1 = 0 ∧ tokens c b.2 + dueTo kind c pool all b.2 ≤ tokens c' b.2) ∧
+    tokens c' (Never.vaultOf c dex) + (cashIn kind (marketOf c pool) - cashIn kind (marketOf c' pool)) =
+      tokens c (Never.vaultOf c dex)
+
 def Promises : Prop :=
   InsuranceNeverFalls ∧ ResolvingLosesTheLoan ∧ ResolvedNeverFalls ∧ BufferFallsOnlyByLosses ∧
   BufferNeverFallsOtherwise ∧ TheKeyStays ∧ CashStaysAboveTheLimit ∧ NobodyGetsLessByWaiting ∧
-  WaitingGainsOnlyRounding
+  WaitingGainsOnlyRounding ∧ EverybodyLeavesThePool
 end Percolator.Insurance.Audit.ShareValue

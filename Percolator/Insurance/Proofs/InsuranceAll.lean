@@ -1,3 +1,4 @@
+import Percolator.Insurance.Proofs.EverybodyOutPool
 import Percolator.Insurance.Audit.InsuranceAll
 import Percolator.Insurance.Proofs.DepositRealCore
 import Percolator.Insurance.Proofs.EarningPromises
@@ -18,7 +19,8 @@ theorem insurance_promises : Audit.InsurancePromises :=
     Program.onlyListed, HistoryExample.history_promises,
     ShareInsurance.insuranceNeverFalls, ShareLoan.resolvingLosesTheLoan, ShareInsurance.resolvedNeverFalls,
     ShareBuffer.bufferFallsOnlyByLosses, ShareBuffer.bufferNeverFallsOtherwise, ShareLoan.theKeyStays,
-    ShareFloor.cashStaysAboveTheLimit, ShareRun.nobodyGetsLessByWaiting, ShareRun.waitingGainsOnlyRounding⟩
+    ShareFloor.cashStaysAboveTheLimit, ShareRun.nobodyGetsLessByWaiting, ShareRun.waitingGainsOnlyRounding,
+    EverybodyOutPool.everybodyLeavesThePool⟩
 
 end Percolator.Insurance.Proofs
 
