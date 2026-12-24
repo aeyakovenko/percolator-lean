@@ -117,10 +117,6 @@ theorem works :
           Young (chain w) ((call ix opcode fits).m l))) → (call ix opcode fits).ok) :=
   @oneOfThemWorks op (call ix opcode fits) (key 13) (sane h) (backed h)
   (by rw [show (call ix opcode fits).c = chain w from rfl, few_tokens h]; decide) (is_dex h)
-  (by
-    change ((chain w).acctOrEmpty (key 10)).lamports ≠ 0
-    rw [dex_acct h]
-    exact (by decide : (1 : UInt64) ≠ 0))
   (is_portfolio h)
   (by
     rw [passed_eq, mine_eq h, List.map_map]
@@ -143,13 +139,9 @@ theorem works :
   (fun k m => by
     obtain ⟨t, mt, rfl⟩ := List.mem_map.mp m
     obtain ⟨s, ms, rfl⟩ := List.mem_map.mp (show t ∈ w.specs.map _ from mt)
-    refine ⟨?_, ?_⟩
-    · change metaIsWritable (metas w) (place s) = true
-      unfold metaIsWritable
-      exact List.any_eq_true.mpr ⟨_, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ mt), by simp⟩
-    · change (marketAt (chain w) (place s)).marketId ≠ 0
-      rw [market_rec h ms]
-      exact (h.each s ms).2.2.2.1)
+    change metaIsWritable (metas w) (place s) = true
+    unfold metaIsWritable
+    exact List.any_eq_true.mpr ⟨_, List.mem_cons_of_mem _ (List.mem_cons_of_mem _ mt), by simp⟩)
 end
 
 theorem refresh_happens (h : Holds w) (fits : AgaveTxBounds (chain w) (metas w) [] ⟨#[IxOp.refreshLeg]⟩)
