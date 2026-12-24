@@ -1,7 +1,8 @@
 /-!
 The 59 statements of the old `Core/Audit` pages that go at the switch, and where each one stands.
 
-`F` = `OldRefusedRows.lean`, `refresh_reached` = `OldReachedRows.lean`, `H` = `OldHistoryRows.lean` (these three compiled
+`F` = `OldRefusedRows.lean`, `refresh_reached` = `OldReachedRows.lean`, `H` = `OldHistoryRows.lean` (these three
+compiled
 on core-386-wmain; `H` `clear_reached` not yet), `R` = `OldRejectRows.lean`, `O` = `OldOtherRows.lean`, `T` =
 `OldTradeRows.lean` (these three compiled on core-386-wwalk-table 2a28a21c). `w143/X` = `wip-w143/derive/X.lean` on
 origin/w143-derive 35c2ee96, `L` = `wip-wrip/derive/OldLiq.lean`; these two compiled on 7bc6af9b and take the new pages'
@@ -11,7 +12,8 @@ In place of the old `dexSolvent` and DEX sums (no exchange-wide totals on chain 
 history, `Audit.Headline.StaysSane`, proved as `Proofs.Never.staysSane` (`H` `vault_reached`), where no outsider signs
 for the vault.
 
-AdminAndOraclePromises: frame: a bundle of rows of this list, stands or falls with them: InitDex (derived by w185), UpdateOracle,
+AdminAndOraclePromises: frame: a bundle of rows of this list, stands or falls with them: InitDex (derived by w185),
+  UpdateOracle,
   CreateMarket, CloseAccount
 CloseAccountAuthAndRentReturn: weaker: w143/Owner `closePortfolio_effect`, `op19_closeAccount`, `closeMarket_effect`;
   the rent goes to the owner (accepted) or to the account the market names, not to a chosen account

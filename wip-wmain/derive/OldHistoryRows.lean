@@ -3,7 +3,8 @@ import Percolator.Core.Proofs.ApartRows
 import Percolator.Core.Proofs.ClearPositionSane
 
 /-!
-The old `Ledger` statements, from the history pages. All but `clear_reached` compiled on core-386-wmain; `HistoryOps` does not build on
+The old `Ledger` statements, from the history pages. All but `clear_reached` compiled on core-386-wmain;
+`HistoryOps` does not build on
 core-386-wwalk-table 2a28a21c yet.
 
 PflMarginHeaderLedger: weaker: `sums_reached`; lost: said of chains reached from a chain without records of the
