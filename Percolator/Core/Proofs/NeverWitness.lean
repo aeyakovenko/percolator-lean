@@ -126,7 +126,7 @@ theorem onlyItSigns_holds : ∃ (dep : Deployment) (dex : Pubkey) (c : Chain),
     rw [dexNow_]
     exact ⟨record.2.1, record.2.2.1, record.2.2.2⟩
   · have at_ : vaultOf d.committed exampleDex = exampleVault := by
-      unfold vaultOf Audit.Never.dexNow
+      unfold vaultOf Percolator.Core.Audit.dexAt
       rw [dexNow_]
       have read : Rec.Dex.readBytes d.dex.new.data = d.dex.after := rfl
       rw [read, data, ← vaultIs]

@@ -1,3 +1,4 @@
+import LeanSVM.Verify.PromiseWords
 import Percolator.Records
 import Percolator.Core.Audit.Plain
 
@@ -7,7 +8,7 @@ import Percolator.Core.Audit.Plain
 Which account is a DEX, a market or a portfolio, what a portfolio holds, and the money that is owed.
 
 `VaultCovers` is the promise about money. `MoneyBooked` is what the text of each instruction says about its own
-accounts, and it is enough: `Proofs/Booked.lean` proves that every such instruction keeps the promise.
+accounts, and it is enough for `VaultCovers`.
 -/
 set_option autoImplicit false
 
@@ -37,6 +38,11 @@ def PortfolioOf (c : Chain) (pid dex k : Pubkey) : Prop :=
 
 instance {c : Chain} {pid dex k : Pubkey} : Decidable (MarketOf c pid dex k) := by unfold MarketOf; infer_instance
 instance {c : Chain} {pid dex k : Pubkey} : Decidable (PortfolioOf c pid dex k) := by unfold PortfolioOf; infer_instance
+
+/-- The amount fits a balance. -/
+def Fits (n : Nat) : Prop := n < 2 ^ 64
+def PortfolioAt (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid Rec.Portfolio.accountSize Rec.Portfolio.marker
+def MarketAt (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid Rec.Market.size Rec.Market.marker
 
 /-! ### Positions -/
 

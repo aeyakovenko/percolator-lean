@@ -13,7 +13,6 @@ namespace Percolator.Core.Proofs.Lend
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
-open Percolator.Core.Audit.Never (marketNow)
 open Percolator.Core.Impl.TradeFill
 open Percolator.Core.Proofs.TradeDone
 
@@ -21,7 +20,7 @@ open Percolator.Core.Proofs.TradeDone
 private theorem of_fill {c c' : Chain} {k : Pubkey} {b : Book}
     (lends : Proofs.TradeEffects.Lent (marketAt c k).maxFrontBps.toNat (bookOf (marketAt c k)).pool b.pool)
     (now : marketAt c' k = marketWith (marketAt c k) b) : Within c c' k := by
-  have view : marketNow c' k = marketWith (marketAt c k) b := now
+  have view : marketAt c' k = marketWith (marketAt c k) b := now
   have total := lends.total
   have most := lends.most
   refine ⟨fun grew => ?_, fun _ => view ▸ ⟨rfl, rfl, rfl, rfl⟩⟩

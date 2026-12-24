@@ -1007,14 +1007,14 @@ theorem opStep_initDex : OpStep IxOp.initDex :=
         rcases blank with zero | none_
         · exact absurd (live.1.2.2.symm.trans zero) (by decide)
         · exact absurd (long.symm.trans none_) (by decide)
-      unfold LiveDex DexOf dexNow
+      unfold LiveDex DexOf dexAt
       rw [same]
       exact ⟨live, UInt64.le_refl _⟩
     · have same := big k (.inl is.2.1)
       refine .inl ⟨?_, ?_⟩
       · unfold MarketOf marketAt at is ⊢
         rwa [same] at is
-      · unfold marketNow
+      · unfold marketAt
         rw [same]
         exact counters_refl _
     · have same := big k (.inr is.2.1)
@@ -1032,7 +1032,7 @@ theorem opStep_initDex : OpStep IxOp.initDex :=
         have next : (dexAt d.after d.dex.key).nextMarketId = 1 := by
           change d.dex.after.nextMarketId = 1
           rw [asked]
-        unfold dexNow
+        unfold dexAt
         rw [same]
         change (dexAt d.after d.dex.key).nextMarketId ≠ 0
         rw [next]
@@ -1060,7 +1060,7 @@ theorem opStep_initDex : OpStep IxOp.initDex :=
         rcases blank with zero | none_
         · exact absurd (live.1.2.2.symm.trans zero) (by decide)
         · exact absurd (long.symm.trans none_) (by decide)
-      unfold dexNow
+      unfold dexAt
       rw [same]
 
 /-- Op 0 over a history: it keeps every DEX sane, for it only makes accounts too small to be a record. -/

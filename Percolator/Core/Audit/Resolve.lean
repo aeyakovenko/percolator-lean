@@ -7,9 +7,7 @@ import Percolator.Core.Program
 /-!
 # The end of a market (Core Ops 16 and 17)
 
-Each operation has one predicate `Allowed`, necessary and sufficient, and then its effect. A refused call changes
-nothing: the runtime ensures it.
-
+How to read `Allowed`: AUDIT.md, part 3.
 A position that is flat holds no locked margin: that is part of `Positions.Sane`, which every operation keeps. Op 17
 refuses one that does.
 -/
@@ -23,13 +21,10 @@ svm_call ResolveCall accounts Resolve entry Core.program opcode IxOp.resolveMark
 svm_call ClaimCall accounts Claim entry Core.program opcode IxOp.claimResolved records mkt : Rec.Market,
   pfl : Rec.Portfolio
 
-def Fits (n : Nat) : Prop := n < 2 ^ 64
-def PortfolioAt (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid Rec.Portfolio.accountSize Rec.Portfolio.marker
-def MarketAt (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid Rec.Market.size Rec.Market.marker
 /-! ### Shared by ops 16 and 17: when no gain is left, what is left in the market goes home
 
 Home is the insurance if the market has an insurance key, else the rewards. What goes: the pool, a buffer that has no
-key, and an insurance that has no key. (Op 2 will refuse a market with neither an insurance key nor a reward
+key, and an insurance that has no key. (Op 2 refuses a market with neither an insurance key nor a reward
 recipient.) -/
 def looseBuffer (m : Rec.Market) : UInt64 := if m.bufferAuth = Pubkey.zero then m.buffer else 0
 

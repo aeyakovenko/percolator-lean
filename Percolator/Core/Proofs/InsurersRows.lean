@@ -250,7 +250,7 @@ theorem opsInsurance : OpsInsurance := by
     ⟨reached.1, (reached_sane opsStep reached).2 d, data, calls, one⟩ was, fun resolved => ?_⟩
   rcases (marketsLast_entry MarketEach.marketOpSteps reached statuses one).stays d k was with
     ⟨-, -, up, most⟩ | ⟨-, gone⟩
-  · have before : (marketNow c k).status = STATUS_RESOLVED := resolved
+  · have before : (marketAt c k).status = STATUS_RESOLVED := resolved
     rw [before] at up
     exact UInt8.le_antisymm most up
   · exact absurd (gone.symm.trans still.2.1) (by decide)
@@ -261,7 +261,7 @@ theorem insuranceStays_ever {dep : Deployment} {dex k : Pubkey} {c c' : Chain} {
     (path : HistoryPath (EntryStep dep) c es c')
     (unsigned : (marketAt c k).insuranceAuth ≠ Pubkey.zero →
       ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (marketAt c k).insuranceAuth ∉ sg)
-    (still : MarketOf c' dep.progId dex k) (same : (marketNow c' k).marketId = (marketNow c k).marketId) :
+    (still : MarketOf c' dep.progId dex k) (same : (marketAt c' k).marketId = (marketAt c k).marketId) :
     ((marketAt c' k).status ≠ STATUS_RESOLVED →
       Headline.insurers (marketAt c k) ≤ Headline.insurers (marketAt c' k)) ∧
     ((marketAt c k).status = STATUS_RESOLVED → (marketAt c k).insuranceAuth ≠ Pubkey.zero →

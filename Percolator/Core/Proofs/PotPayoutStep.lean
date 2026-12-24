@@ -19,7 +19,7 @@ theorem potPayout_step {pot : Pot} (d : Call pot) (ok : d.ok) : Step d.pid d.c d
     fun k out => (nothingElseChanges pot d ok).1 k ?_
   · rw [there]
     exact is.2.2.1
-  · unfold marketNow
+  · unfold marketAt
     rw [there]
     change OnlyMarketCounters d.mkt.before d.mkt.after
     unfold OnlyMarketCounters

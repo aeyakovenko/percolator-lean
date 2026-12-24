@@ -288,12 +288,12 @@ private theorem taken {a b : UInt64} (enough : b ≤ a) : a.toNat - (a - b).toNa
 
 private theorem signed_market {c c' : Chain} {pid x k : Pubkey} {sg : List Pubkey} (is : MarketOf c pid x k)
     {amount : UInt64}
-    (paid : ((marketNow c k).insuranceAuth ∈ sg ∧
-        amount.toNat ≤ (marketNow c k).insurance.toNat - (marketNow c' k).insurance.toNat) ∨
-      ((marketNow c k).bufferAuth ∈ sg ∧
-        amount.toNat ≤ (marketNow c k).buffer.toNat - (marketNow c' k).buffer.toNat) ∨
-      ((marketNow c k).rewardRecipient ∈ sg ∧
-        amount.toNat ≤ (marketNow c k).rewardAccrued.toNat - (marketNow c' k).rewardAccrued.toNat)) :
+    (paid : ((marketAt c k).insuranceAuth ∈ sg ∧
+        amount.toNat ≤ (marketAt c k).insurance.toNat - (marketAt c' k).insurance.toNat) ∨
+      ((marketAt c k).bufferAuth ∈ sg ∧
+        amount.toNat ≤ (marketAt c k).buffer.toNat - (marketAt c' k).buffer.toNat) ∨
+      ((marketAt c k).rewardRecipient ∈ sg ∧
+        amount.toNat ≤ (marketAt c k).rewardAccrued.toNat - (marketAt c' k).rewardAccrued.toNat)) :
     amount.toNat ≤ signedAway c c' pid x sg k := by
   have no : ¬ PortfolioOf c pid x k := fun p => absurd (is.2.1.symm.trans p.2.1) (by decide)
   unfold signedAway
@@ -320,8 +320,8 @@ theorem potPayout (pot : Audit.PotPayout.Pot) :
       rw [pays]
       cases pot
       all_goals exact mine
-    have now : marketNow call.committed call.mkt.key = pot.take call.mkt.before call.amount := by
-      unfold marketNow
+    have now : marketAt call.committed call.mkt.key = pot.take call.mkt.before call.amount := by
+      unfold marketAt
       rw [there]
       exact pays
     have old : MarketOf call.c dep.progId call.dex.key call.mkt.key :=
@@ -351,9 +351,9 @@ theorem claimReward : ApartOpStep IxOp.claimReward :=
     obtain ⟨pays, -, is⟩ := Audit.ClaimReward.onlyTheRewardPays call done
     have there : call.committed.acctOrEmpty call.mkt.key = call.after.acctOrEmpty call.mkt.key :=
       (call.after_survivor done is.1).symm
-    have now : marketNow call.committed call.mkt.key =
+    have now : marketAt call.committed call.mkt.key =
         { call.mkt.before with rewardAccrued := call.mkt.before.rewardAccrued - call.amount } := by
-      unfold marketNow
+      unfold marketAt
       rw [there]
       exact pays
     have old : MarketOf call.c dep.progId call.dex.key call.mkt.key :=
@@ -397,8 +397,8 @@ theorem withdraw : ApartOpStep IxOp.withdrawCollateral :=
       rw [there]
       exact ⟨owner.trans g.pid, stays.2.2.trans was.2.2.1,
         Proofs.Withdraw.capital_marker (p.pflAfter done) was.2.2.2, dexNew⟩
-    have signs : (portfolioNow call.c call.pfl.key).owner ∈ call.sg := by
-      have owner : (portfolioNow call.c call.pfl.key).owner = call.owner.key := p.linked.ownerIs
+    have signs : (portfolioAt call.c call.pfl.key).owner ∈ call.sg := by
+      have owner : (portfolioAt call.c call.pfl.key).owner = call.owner.key := p.linked.ownerIs
       exact owner ▸ p.signed
     have less : portfolioAt call.committed call.pfl.key =
         { call.pfl.before with capital := call.pfl.before.capital - call.amount } := by

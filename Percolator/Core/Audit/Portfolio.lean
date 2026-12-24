@@ -99,7 +99,7 @@ def SecondRefreshDoesNothing : Prop := ∀ r s : Call IxOp.refreshLeg, r.Happene
   s.pid = r.pid → s.portfolio.key = r.portfolio.key → s.c = r.after → SameAccounts s.after r.after
 
 /-- 1a. What **up to date** means: the refresh would change nothing. So one refresh is enough, and a second one right
-    after it does nothing. For the pure step this is PROVED (`upToDate_iff`, `refreshAll_twice`).
+    after it does nothing.
     WARNING: a refresh of somebody ELSE can end it, because a loser who pays may let a market pay my gain. Within one
     transaction only that transaction's own calls count, no stranger can come between them. To have two portfolios up to
     date at once, refresh A, B, and A again. If the first one is refused, start with B. -/
@@ -216,8 +216,7 @@ def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
     the market's rules stay.
     WARNING: if the closed position held every contract of its side, the holders of the other side are out too. Their
     units are worth nothing, and the market takes no new position until every one of them is cleared (`ClearPosition`,
-    anybody may; `Proofs/DeadSide.lean`). Each clearing takes its units off, and a side on which nobody holds
-    a position has none left (`DeadSide.nobody_left`). -/
+    anybody may). -/
 def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened → ∀ l ∈ r.mine, r.Broke l →
   let m := r.m l; let m' := marketAt r.after l.market; let long := l.side = SIDE_LONG
   let own := if long then m'.rawBasisLong else m'.rawBasisShort

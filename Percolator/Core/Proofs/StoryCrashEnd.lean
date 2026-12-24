@@ -288,7 +288,7 @@ theorem to_cleared : Leads broken clearMetas [] clearData cleared := by
 
 /-! ### The end -/
 
-instance resolvedFits (n : Nat) : Decidable (Resolve.Fits n) := inferInstanceAs (Decidable (n < 2 ^ 64))
+instance resolvedFits (n : Nat) : Decidable (Audit.Fits n) := inferInstanceAs (Decidable (n < 2 ^ 64))
 instance (m : Rec.Market) : Decidable (Resolve.Room m) := by
   unfold Resolve.Room
   infer_instance

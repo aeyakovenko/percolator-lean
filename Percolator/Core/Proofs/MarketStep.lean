@@ -16,15 +16,15 @@ open Percolator.Core.Audit Percolator.Core.Audit.Never
 
 structure MarketsLast (pid : Pubkey) (c c' : Chain) : Prop where
   stays : ∀ dex k, MarketOf c pid dex k →
-    (MarketOf c' pid dex k ∧ OnlyMarketCounters (marketNow c k) (marketNow c' k) ∧
-      (marketNow c k).status ≤ (marketNow c' k).status ∧ (marketNow c' k).status ≤ STATUS_RESOLVED) ∨
-    (Ended (marketNow c k) ∧ (c'.acctOrEmpty k).data.size = 0)
+    (MarketOf c' pid dex k ∧ OnlyMarketCounters (marketAt c k) (marketAt c' k) ∧
+      (marketAt c k).status ≤ (marketAt c' k).status ∧ (marketAt c' k).status ≤ STATUS_RESOLVED) ∨
+    (Ended (marketAt c k) ∧ (c'.acctOrEmpty k).data.size = 0)
   /-- A new market is active. -/
-  opens : ∀ dex k, MarketOf c' pid dex k → MarketOf c pid dex k ∨ (marketNow c' k).status = STATUS_ACTIVE
+  opens : ∀ dex k, MarketOf c' pid dex k → MarketOf c pid dex k ∨ (marketAt c' k).status = STATUS_ACTIVE
 
 /-- Every market has one of the three statuses. -/
 def Statuses (c : Chain) (pid : Pubkey) : Prop :=
-  ∀ dex k, MarketOf c pid dex k → (marketNow c k).status ≤ STATUS_RESOLVED
+  ∀ dex k, MarketOf c pid dex k → (marketAt c k).status ≤ STATUS_RESOLVED
 
 /-- One for each `IxOp`. -/
 def MarketOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,

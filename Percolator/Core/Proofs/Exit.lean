@@ -12,7 +12,7 @@ namespace Percolator.Core.Proofs.Exit
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Exact Percolator.Core.Audit.Exit ConstructiveChainAuto
 open Percolator.Core.Audit.PortfolioText (resultOf)
-open Percolator.Core.Audit.Resolve (Fits Covered Room settled handOn looseBuffer looseToInsurance ResolveCall ClaimCall)
+open Percolator.Core.Audit.Resolve (Covered Room settled handOn looseBuffer looseToInsurance ResolveCall ClaimCall)
 open Percolator.Core.Audit.Cranks (WindDown)
 
 /-- A call of one entry that succeeds is a call of the program. -/
@@ -297,7 +297,7 @@ theorem resolve {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex va
     rw [shortZ] at le
     exact UInt64.toNat_inj.mp (Nat.le_zero.mp le)
   have lives := r.sane.2.2.2 mkt (.inr (.inl is))
-  have record : Audit.Resolve.MarketAt d.mkt.old d.pid := ⟨lives, is.1, is.2.1, is.2.2.1⟩
+  have record : Audit.MarketAt d.mkt.old d.pid := ⟨lives, is.1, is.2.1, is.2.2.1⟩
   have up : d.mkt.writable := by
     change metaIsWritable [writable mkt] mkt = true
     simp [metaIsWritable, writable]
@@ -409,8 +409,8 @@ theorem claim {c : Chain} {pid dex vault mkt p : Pubkey} (r : Ready c pid dex va
     omega
   have livesM := r.sane.2.2.2 mkt (.inr (.inl is))
   have livesP := r.sane.2.2.2 p (.inr (.inr isP))
-  have record : Audit.Resolve.MarketAt d.mkt.old d.pid := ⟨livesM, is.1, is.2.1, is.2.2.1⟩
-  have pRecord : Audit.Resolve.PortfolioAt d.pfl.old d.pid := ⟨livesP, isP.1, isP.2.1, isP.2.2.1⟩
+  have record : Audit.MarketAt d.mkt.old d.pid := ⟨livesM, is.1, is.2.1, is.2.2.1⟩
+  have pRecord : Audit.PortfolioAt d.pfl.old d.pid := ⟨livesP, isP.1, isP.2.1, isP.2.2.1⟩
   have up : d.mkt.writable ∧ d.pfl.writable := by
     change metaIsWritable [writable mkt, writable p] mkt = true ∧ metaIsWritable [writable mkt, writable p] p = true
     simp [metaIsWritable, writable]

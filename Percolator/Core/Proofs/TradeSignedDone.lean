@@ -1432,7 +1432,7 @@ theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
         (owner : byteArrayReadPubkey (x.acct acct).data Rec.Portfolio.ownerOff.toNat = x.key i)
         (yes : x.signer i = true) : Never.Consented t.c p (.ours t.metas t.sg t.ix t.calls) := by
       refine ⟨t.metas, t.sg, t.ix, t.calls, rfl, .inl ?_⟩
-      have is : (Never.portfolioNow t.c p).owner = x.key i := by
+      have is : (Percolator.Core.Audit.portfolioAt t.c p).owner = x.key i := by
         rw [← owner, at_]
         rfl
       rw [is]

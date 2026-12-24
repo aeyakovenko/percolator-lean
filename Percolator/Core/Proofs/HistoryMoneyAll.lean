@@ -139,10 +139,10 @@ theorem initDex : OpMoney IxOp.initDex := by
   rw [← pid] at is new ⊢
   have isDex : x = d.dex.key := Decidable.byContradiction fun ne => new (news x is ne)
   subst isDex
-  have keys : (dexNow d.committed d.dex.key).vaultPda = d.vault.key ∧
-      (dexNow d.committed d.dex.key).quoteMint = d.mint.key := by
-    have view : dexNow d.committed d.dex.key = d.dex.after := by
-      unfold dexNow
+  have keys : (dexAt d.committed d.dex.key).vaultPda = d.vault.key ∧
+      (dexAt d.committed d.dex.key).quoteMint = d.mint.key := by
+    have view : dexAt d.committed d.dex.key = d.dex.after := by
+      unfold dexAt
       rw [dexThere]
       rfl
     rw [view, asked]
@@ -151,7 +151,7 @@ theorem initDex : OpMoney IxOp.initDex := by
   have usable : VaultUsable d.committed d.dex.key := by
     change (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).isInitSplTokenV1 ∧
       (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splMint =
-        (dexNow d.committed d.dex.key).quoteMint ∧
+        (dexAt d.committed d.dex.key).quoteMint ∧
       (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splOwner = vaultOf d.committed d.dex.key ∧
       (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splDelegateOpt = 0 ∧
       (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splCloseAuthOpt = 0 ∧
@@ -186,9 +186,9 @@ theorem initDex : OpMoney IxOp.initDex := by
     have was := news e isE ne
     have live : LiveDex d.c d.pid e := ⟨was, (numbered.dexes e was).1⟩
     have before : vaultOf d.committed e = vaultOf d.c e := by
-      have kept : (dexNow d.committed e).vaultPda = (dexNow d.c e).vaultPda := by
-        have keys : dexNow d.committed e =
-            { dexNow d.c e with nextMarketId := (dexNow d.committed e).nextMarketId } := step.keys e live
+      have kept : (dexAt d.committed e).vaultPda = (dexAt d.c e).vaultPda := by
+        have keys : dexAt d.committed e =
+            { dexAt d.c e with nextMarketId := (dexAt d.committed e).nextMarketId } := step.keys e live
         rw [keys]
       exact kept
     have eVault : vaultOf d.c e = d.vault.key := before.symm.trans (same.trans vaultIs)

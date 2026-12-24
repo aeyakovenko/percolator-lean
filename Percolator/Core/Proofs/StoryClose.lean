@@ -17,7 +17,7 @@ namespace Percolator.Core.Proofs.StoryClose
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit
 open Percolator.Core.Audit.Positions Percolator.Core.Audit.Cranks Percolator.Core.Audit.Resolve
 open Percolator.Core.Audit.OwnerOps Percolator.Core.Proofs.Story
-open Percolator.Core.Audit.Never (Next Ended marketNow)
+open Percolator.Core.Audit.Never (Next Ended)
 
 /-! ### The stages -/
 
@@ -48,8 +48,8 @@ macro "record_of" : tactic => `(tactic| (
   rw [market_read, market_read]
   exact of_numbers (by decide +kernel)))
 
-instance fits (n : Nat) : Decidable (Resolve.Fits n) := inferInstanceAs (Decidable (n < 2 ^ 64))
-instance fitsToo (n : Nat) : Decidable (OwnerOps.Fits n) := inferInstanceAs (Decidable (n < 2 ^ 64))
+instance fits (n : Nat) : Decidable (Audit.Fits n) := inferInstanceAs (Decidable (n < 2 ^ 64))
+instance fitsToo (n : Nat) : Decidable (Audit.Fits n) := inferInstanceAs (Decidable (n < 2 ^ 64))
 instance room (m : Rec.Market) : Decidable (Room m) := by
   unfold Room
   infer_instance
@@ -172,7 +172,7 @@ theorem way_resolved : Way withMarket resolved :=
 
 /-- **2d**, where the market has ended and goes. -/
 theorem shown2d : ∃ e, Next dep dex (chain resolved) e (chain closed) ∧
-    MarketOf (chain resolved) Story.program dex second ∧ Ended (marketNow (chain resolved) second) ∧
+    MarketOf (chain resolved) Story.program dex second ∧ Ended (marketAt (chain resolved) second) ∧
     ((chain closed).acctOrEmpty second).data.size = 0 ∧ ¬ MarketOf (chain closed) Story.program dex second := by
   obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_resolved) (by decide +kernel) to_closed
   refine ⟨_, next, by decide +kernel, ?_, by decide +kernel, by decide +kernel⟩

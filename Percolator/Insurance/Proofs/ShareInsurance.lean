@@ -23,17 +23,17 @@ variable {ins core : Deployment} {p : Pool} {k : Pubkey} {a b c c' : Chain}
 
 /-- The number of the pool's market has been given: the next market gets a larger one. -/
 def Given (core : Deployment) (p : Pool) (c : Chain) : Prop :=
-  LiveDex c core.progId p.dex ∧ p.marketId < (dexNow c p.dex).nextMarketId
+  LiveDex c core.progId p.dex ∧ p.marketId < (dexAt c p.dex).nextMarketId
 
 theorem given_of (reached : Reached Percolator.Core.program core c) (is : PairedWith core p k c) : Given core p c := by
   obtain ⟨live, below, -⟩ := (reached_sane opsStep reached).1.markets _ _ is.1
-  have number : (marketNow c p.market).marketId = p.marketId := is.2.1
+  have number : (marketAt c p.market).marketId = p.marketId := is.2.1
   exact ⟨live, number ▸ below⟩
 
 /-- One step back: what is the pool's market now was it before, and its status only moved forward. -/
 theorem back (step : Core.Proofs.Never.Step core.progId a b)
     (forward : ∀ d q, MarketOf a core.progId d q → MarketOf b core.progId d q →
-      (marketNow a q).status ≤ (marketNow b q).status) (given : Given core p a) :
+      (marketAt a q).status ≤ (marketAt b q).status) (given : Given core p a) :
     Given core p b ∧ (PairedWith core p k b → PairedWith core p k a ∧
       (marketAt a p.market).status ≤ (marketAt b p.market).status) := by
   obtain ⟨live, below⟩ := given
@@ -45,15 +45,15 @@ theorem back (step : Core.Proofs.Never.Step core.progId a b)
     have rest := is.2
     rw [same] at rest
     exact rest
-  · have number : (marketNow b p.market).marketId = p.marketId := is.2.1
+  · have number : (marketAt b p.market).marketId = p.marketId := is.2.1
     rw [number] at fresh
     exact absurd (UInt64.lt_of_lt_of_le below fresh) (UInt64.lt_irrefl _)
 
 theorem forward_quiet (reached : Reached Percolator.Core.program core a) (quiet : Quiet core.progId a b) (d q : Pubkey)
     (was : MarketOf a core.progId d q) (_ : MarketOf b core.progId d q) :
-    (marketNow a q).status ≤ (marketNow b q).status := by
+    (marketAt a q).status ≤ (marketAt b q).status := by
   have holds := ((reached_sane opsStep reached).2 d).2.2.2 _ (.inr (.inl was))
-  have same : marketNow b q = marketNow a q := congrArg Rec.Market.readBytes (quiet.stays _ was.1 holds).2.1
+  have same : marketAt b q = marketAt a q := congrArg Rec.Market.readBytes (quiet.stays _ was.1 holds).2.1
   rw [same]
   exact UInt8.le_refl _
 

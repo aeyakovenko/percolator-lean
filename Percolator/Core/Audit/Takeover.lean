@@ -20,7 +20,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Audit.TakeoverText
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.Core Percolator.Core.Impl
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
-open Percolator.Core.Audit.TradeText (onSide openIn position)
+open Percolator.Core.Audit.TradeText (onSide CountsFollow position)
 
 accounts Accounts := dex, loser, taker, owner
 svm_call Call accounts Accounts entry Percolator.Core.program opcode IxOp.takeover
@@ -154,19 +154,12 @@ def OnlyThisPositionMoves : Prop := ∀ r : Call, r.Happened → let h := r.hit
   Settled r.after r.loser.key ∧ Settled r.after r.taker.key
 
 /-- 9. The market keeps its contracts, prices, rules and money. Only the units of your side can fall, by the rounding.
-    Its count of open positions and its units change by exactly what your two positions change; otherwise it could never
-    be closed. -/
+    Its counts follow your two positions exactly. -/
 def MarketStays : Prop := ∀ r : Call, r.Happened → let h := r.hit
-  let k := r.hit.market; let a := r.loser.key; let b := r.taker.key
   h.m' = { h.m with rawBasisLong := h.m'.rawBasisLong, rawBasisShort := h.m'.rawBasisShort
                     activeLegs := h.m'.activeLegs } ∧
   h.m'.rawBasisLong ≤ h.m.rawBasisLong ∧ h.m'.rawBasisShort ≤ h.m.rawBasisShort ∧
-  h.m'.activeLegs.toNat + openIn r.c a k + openIn r.c b k =
-    h.m.activeLegs.toNat + openIn r.after a k + openIn r.after b k ∧
-  h.m'.rawBasisLong.toNat + onSide r.c SIDE_LONG k a + onSide r.c SIDE_LONG k b =
-    h.m.rawBasisLong.toNat + onSide r.after SIDE_LONG k a + onSide r.after SIDE_LONG k b ∧
-  h.m'.rawBasisShort.toNat + onSide r.c SIDE_SHORT k a + onSide r.c SIDE_SHORT k b =
-    h.m.rawBasisShort.toNat + onSide r.after SIDE_SHORT k a + onSide r.after SIDE_SHORT k b
+  CountsFollow r.c r.after r.loser.key r.taker.key r.hit.market
 
 /-- 10. Nobody else loses a contract: on a side that was cut, the position of anybody else can grow by the rounding, at
     most 2 of the smallest units, and never above its units. -/

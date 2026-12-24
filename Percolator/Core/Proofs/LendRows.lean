@@ -18,18 +18,18 @@ open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Audit.Pos
 open Percolator.Core.Proofs.Never
 
 /-- What a market has lent. -/
-def lent (c : Chain) (k : Pubkey) : Nat := (marketNow c k).insFronted.toNat
+def lent (c : Chain) (k : Pubkey) : Nat := (marketAt c k).insFronted.toNat
 def limitOf (m : Rec.Market) : Nat :=
   min (m.insurance.toNat + m.insFronted.toNat) Positions.most * m.maxFrontBps.toNat / BPS_DEN.toNat
 /-- What is lent did not grow, or is within the limit. -/
-def Lends (c c' : Chain) (k : Pubkey) : Prop := lent c k < lent c' k → lent c' k ≤ limitOf (marketNow c' k)
+def Lends (c c' : Chain) (k : Pubkey) : Prop := lent c k < lent c' k → lent c' k ≤ limitOf (marketAt c' k)
 
 /-- The price, its slot and both indices are the same. -/
 def SamePrices (m m' : Rec.Market) : Prop :=
   m'.markPrice = m.markPrice ∧ m'.lastOracleSlot = m.lastOracleSlot ∧ m'.kLong = m.kLong ∧ m'.kShort = m.kShort
 /-- A market that is still there has the same prices. -/
 def PricesStay (c c' : Chain) (k : Pubkey) : Prop :=
-  (c'.acctOrEmpty k).data.size = Rec.Market.size.toNat → SamePrices (marketNow c k) (marketNow c' k)
+  (c'.acctOrEmpty k).data.size = Rec.Market.size.toNat → SamePrices (marketAt c k) (marketAt c' k)
 def Within (c c' : Chain) (k : Pubkey) : Prop := Lends c c' k ∧ PricesStay c c' k
 /-- What only a price update may do. -/
 def Signed (op : UInt8) (sg : List Pubkey) (m : Rec.Market) : Prop :=
@@ -38,7 +38,7 @@ def Signed (op : UInt8) (sg : List Pubkey) (m : Rec.Market) : Prop :=
 /-- What one attempt shows about every market. -/
 def Keeps {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) : Prop :=
   (∀ dex, Sane d.c d.pid dex) → ∀ dex k, MarketOf d.c d.pid dex k →
-    Within d.c d.after k ∨ (Lends d.c d.after k ∧ Signed op d.sg (marketNow d.c k))
+    Within d.c d.after k ∨ (Lends d.c d.after k ∧ Signed op d.sg (marketAt d.c k))
 
 def LendStep (op : UInt8) : Prop := ∃ run : Ptr → SolanaM Unit,
   Attempt.Routes Percolator.Core.program op run ∧ ∀ d : Attempt run op 0, d.ok → Keeps d
@@ -48,8 +48,8 @@ theorem Lends.le {c c' : Chain} {k : Pubkey} (le : lent c' k ≤ lent c k) : Len
 
 theorem Within.data {c c' : Chain} {k : Pubkey} (same : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) :
     Within c c' k := by
-  have view : marketNow c' k = marketNow c k := by
-    unfold marketNow
+  have view : marketAt c' k = marketAt c k := by
+    unfold marketAt
     rw [same]
   exact ⟨.le (Nat.le_of_eq (by unfold lent; rw [view])), fun _ => view ▸ ⟨rfl, rfl, rfl, rfl⟩⟩
 
@@ -158,8 +158,8 @@ theorem closePortfolio_lend : LendStep IxOp.closeAccount :=
 /-! ### Rows that change one market -/
 
 /-- The market's record afterwards lends no more. -/
-theorem of_record {c c' : Chain} {k x : Pubkey} {a b : Rec.Market} (before : marketNow c x = a)
-    (after : marketNow c' x = b) (le : b.insFronted.toNat ≤ a.insFronted.toNat) (prices : SamePrices a b)
+theorem of_record {c c' : Chain} {k x : Pubkey} {a b : Rec.Market} (before : marketAt c x = a)
+    (after : marketAt c' x = b) (le : b.insFronted.toNat ≤ a.insFronted.toNat) (prices : SamePrices a b)
     (here : k = x) : Within c c' k := by
   refine ⟨.le ?_, fun _ => ?_⟩
   · unfold lent
@@ -179,13 +179,13 @@ theorem price_lend : LendStep IxOp.updateOracle :=
     obtain ⟨now, -, -, only⟩ := price_effect call done
     by_cases here : k = call.mkt.key
     · refine .inr ⟨.le (Nat.le_of_eq ?_), rfl, ?_, ?_⟩
-      · change (marketNow call.after k).insFronted.toNat = (marketNow call.c k).insFronted.toNat
-        rw [here, show marketNow call.after call.mkt.key = call.mkt.after from rfl, now]
+      · change (marketAt call.after k).insFronted.toNat = (marketAt call.c k).insFronted.toNat
+        rw [here, show marketAt call.after call.mkt.key = call.mkt.after from rfl, now]
         rfl
-      · change (marketNow call.c k).oracleAuth ∈ call.sg
-        rw [here, show marketNow call.c call.mkt.key = call.mkt.before from rfl, key]
+      · change (marketAt call.c k).oracleAuth ∈ call.sg
+        rw [here, show marketAt call.c call.mkt.key = call.mkt.before from rfl, key]
         exact signs
-      · change (marketNow call.c k).status = STATUS_ACTIVE
+      · change (marketAt call.c k).status = STATUS_ACTIVE
         rw [here]
         exact active
     · exact .inl (.account (call.after_of_onlyChanges done only fun m => here (List.mem_singleton.mp m)))⟩
@@ -261,12 +261,12 @@ theorem deposit_lend (kind : Audit.PayIn.Goal) :
     · cases kind with
       | portfolio => exact absurd here (not_size is takes.1.2.2.1 sizes.2.1)
       | insurance =>
-        have gained : marketNow call.after call.goal.key = { marketNow call.c call.goal.key with
-            insurance := (marketNow call.c call.goal.key).insurance + call.amount } := got
+        have gained : marketAt call.after call.goal.key = { marketAt call.c call.goal.key with
+            insurance := (marketAt call.c call.goal.key).insurance + call.amount } := got
         exact of_record rfl gained (Nat.le_refl _) ⟨rfl, rfl, rfl, rfl⟩ here
       | buffer =>
-        have gained : marketNow call.after call.goal.key = { marketNow call.c call.goal.key with
-            buffer := (marketNow call.c call.goal.key).buffer + call.amount } := got
+        have gained : marketAt call.after call.goal.key = { marketAt call.c call.goal.key with
+            buffer := (marketAt call.c call.goal.key).buffer + call.amount } := got
         exact of_record rfl gained (Nat.le_refl _) ⟨rfl, rfl, rfl, rfl⟩ here
     · exact absurd here (not_size is moves.source.2.1 sizes.1)
     · exact absurd here (not_size is moves.destination.2.1 sizes.1)
@@ -284,7 +284,7 @@ theorem potPayout_lend (pot : Audit.PotPayout.Pot) : LendStep pot.op :=
       (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with here | here | here
-    · have moved : marketNow call.after call.mkt.key = pot.take (marketNow call.c call.mkt.key) call.amount := now
+    · have moved : marketAt call.after call.mkt.key = pot.take (marketAt call.c call.mkt.key) call.amount := now
       refine of_record rfl moved ?_ ?_ here
       · cases pot <;> exact Nat.le_refl _
       · cases pot <;> exact ⟨rfl, rfl, rfl, rfl⟩
@@ -303,7 +303,7 @@ theorem claimReward_lend : LendStep IxOp.claimReward :=
       (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with here | here | here
-    · refine of_record (a := marketNow call.c call.mkt.key) rfl (show marketNow call.after call.mkt.key = _ from now)
+    · refine of_record (a := marketAt call.c call.mkt.key) rfl (show marketAt call.after call.mkt.key = _ from now)
         (Nat.le_refl _) ⟨rfl, rfl, rfl, rfl⟩ here
     · exact absurd here (not_size is moves.destination.2.1 sizes.1)
     · exact absurd here (not_size is moves.source.2.1 sizes.1)
@@ -326,7 +326,7 @@ theorem closeMarket_lend : LendStep IxOp.closeMarket :=
         exact absurd (size.symm.trans still) (by decide)
       have empty : (call.after.acctOrEmpty call.mkt.key).data = ByteArray.empty := ByteArray.size_eq_zero_iff.mp size
       have zero : lent call.after call.mkt.key = 0 := by
-        unfold lent marketNow
+        unfold lent marketAt
         rw [empty]
         rfl
       change lent call.after k ≤ lent call.c k
@@ -385,7 +385,7 @@ theorem portfolio_within {op : UInt8} (r : PortfolioText.Call op) (which : r.isR
   refine ⟨fun grew => ?_, fun _ => shape.2⟩
   have before : lent r.c l.market = (r.m l).insFronted.toNat := rfl
   have after : lent r.after l.market = (marketAt r.after l.market).insFronted.toNat := rfl
-  have view : marketNow r.after l.market = marketAt r.after l.market := rfl
+  have view : marketAt r.after l.market = marketAt r.after l.market := rfl
   rw [before, after] at grew
   rw [after, view]
   -- a gain is paid only when the funds cover every gain

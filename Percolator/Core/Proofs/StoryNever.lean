@@ -36,7 +36,7 @@ theorem shown1 : ∃ e, Next dep dex (chain helped) e (chain annOut) ∧ OnlyItS
     decide +kernel
 
 theorem shown3 : ∃ e, Next dep dex (chain helped) e (chain annOut) ∧ PortfolioOf (chain helped) program dex cleo ∧
-    (∀ metas sg data calls, e = .ours metas sg data calls → (portfolioNow (chain helped) cleo).owner ∉ sg) ∧
+    (∀ metas sg data calls, e = .ours metas sg data calls → (portfolioAt (chain helped) cleo).owner ∉ sg) ∧
     tokens (chain annOut) (vaultOf (chain helped) dex) < tokens (chain helped) (vaultOf (chain helped) dex) ∧
     0 < owedBy (chain helped) program dex cleo := by
   obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_helped) (by decide +kernel) to_annOut
@@ -56,8 +56,8 @@ theorem shown2a_never : Reached Percolator.Core.program dep (chain withMarket) �
     MarketOf (chain withMarket) program dex market ∧
     (∃ between, HistoryPath (EntryStep dep) (chain withMarket) between (chain old)) ∧
     MarketOf (chain old) program dex market ∧
-    (marketNow (chain old) market).marketId = (marketNow (chain withMarket) market).marketId ∧
-    (marketNow (chain old) market).activeLegs ≠ (marketNow (chain withMarket) market).activeLegs :=
+    (marketAt (chain old) market).marketId = (marketAt (chain withMarket) market).marketId ∧
+    (marketAt (chain old) market).activeLegs ≠ (marketAt (chain withMarket) market).activeLegs :=
   let ⟨es, path⟩ := way_old
   ⟨reached way_withMarket, by decide +kernel, ⟨es, path_mono (fun _ _ _ good => good.2) path⟩, by decide +kernel,
     by decide +kernel, by decide +kernel⟩
@@ -65,14 +65,14 @@ theorem shown2a_never : Reached Percolator.Core.program dep (chain withMarket) �
 /-- 2b and 2c: the call that makes the market. -/
 theorem shown2c : ∃ e, Next dep dex (chain withBoth) e (chain withMarket) ∧
     ¬ MarketOf (chain withBoth) program dex market ∧ MarketOf (chain withMarket) program dex market ∧
-    (dexNow (chain withBoth) dex).nextMarketId < (dexNow (chain withMarket) dex).nextMarketId := by
+    (dexAt (chain withBoth) dex).nextMarketId < (dexAt (chain withMarket) dex).nextMarketId := by
   obtain ⟨calls, next⟩ := next_at way_withBoth (by decide +kernel) to_withMarket
   exact ⟨_, next, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-- 2d and 7: the refresh of Ann, for which the market lends. -/
 theorem shown7 : ∃ e, Next dep dex (chain moved) e (chain annFresh) ∧ MarketOf (chain moved) program dex market ∧
     MarketOf (chain annFresh) program dex market ∧
-    (marketNow (chain moved) market).insFronted.toNat < (marketNow (chain annFresh) market).insFronted.toNat := by
+    (marketAt (chain moved) market).insFronted.toNat < (marketAt (chain annFresh) market).insFronted.toNat := by
   obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_moved) (by decide +kernel) to_annFresh
   exact ⟨_, next, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
@@ -124,7 +124,7 @@ theorem shown6 : ∃ e, Next dep dex (chain priced) e (chain traded) ∧ Portfol
 
 theorem shown8 : ∃ e, Next dep dex (chain later) e (chain moved) ∧ MarketOf (chain later) program dex market ∧
     MarketOf (chain moved) program dex market ∧
-    (marketNow (chain moved) market).markPrice ≠ (marketNow (chain later) market).markPrice := by
+    (marketAt (chain moved) market).markPrice ≠ (marketAt (chain later) market).markPrice := by
   obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_later) (by decide +kernel) to_moved
   exact ⟨_, next, by decide +kernel, by decide +kernel, by decide +kernel⟩
 

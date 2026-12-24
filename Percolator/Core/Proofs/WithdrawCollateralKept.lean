@@ -49,7 +49,7 @@ theorem withdraw_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed := by
   refine step_of_payment d.pfl.key (sameRecord_portfolio p.isPortfolio ?_ ?_) p.paid fun k out => p.only k ?_
   · rw [there]
     exact stays.2.2.trans p.isPortfolio.2.2.1
-  · unfold Audit.Never.portfolioNow
+  · unfold Percolator.Core.Audit.portfolioAt
     rw [there]
     change d.pfl.after.dex = d.pfl.before.dex
     rw [pays]

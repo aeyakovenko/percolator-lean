@@ -10,11 +10,7 @@ was created takes it out, alone and at any time; it is a program in the usual ca
 Accounts, exactly these: dex, market, reward recipient (signs), mint, vault, receiving token account, token program.
 Data: `[21, amount : u64]`, where amount 0 means all that is there. What is taken is `d.amount`: with 0, what the pot
 held before the call. The dex is only read, so it need not be writable.
-
-There is one predicate `Allowed`: every successful call meets it (1), and a call that meets it succeeds if the token
-program accepts the payment (2). Then what the call does. A refused call changes nothing: the runtime ensures it.
-
-Token-2022 is refused (`TokenProgramAllowed`).
+How to read `Allowed`: AUDIT.md, part 3.
 -/
 set_option autoImplicit false
 
@@ -95,7 +91,6 @@ def TheMoneyIsThere : Prop := ∀ d : Call, d.ok →
 def StaysSane : Prop := ∀ (d : Call) (dex : Pubkey), d.ok → Sane d.c d.pid dex →
   Sane d.after d.pid dex
 
-/-- All seven sentences. -/
 def Promises : Prop := OnlyIf ∧ Works ∧ OnlyTheRewardPays ∧ NothingElseChanges ∧ TokensArrive ∧ TheMoneyIsThere ∧
   StaysSane
 

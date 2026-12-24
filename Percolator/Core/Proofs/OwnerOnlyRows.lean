@@ -25,10 +25,10 @@ private theorem not_blank {c : Chain} {pid dex p k : Pubkey} {P : Prop} (is : Po
 /-- More free money, and nothing else. -/
 private theorem gains {pid dex p : Pubkey} {c c' : Chain} {amount : UInt64} (was : PortfolioOf c pid dex p)
     (is : PortfolioOf c' pid dex p)
-    (now : portfolioNow c' p = { portfolioNow c p with capital := (portfolioNow c p).capital + amount })
-    (fits : (portfolioNow c p).capital.toNat + amount.toNat < 2 ^ 64) : Mine pid dex p c c' := by
+    (now : portfolioAt c' p = { portfolioAt c p with capital := (portfolioAt c p).capital + amount })
+    (fits : (portfolioAt c p).capital.toNat + amount.toNat < 2 ^ 64) : Mine pid dex p c c' := by
   refine ⟨is, ?_, .inr ?_⟩
-  · unfold OnlyMoneyAndMargins
+  · unfold OnlySums
     rw [now]
   · rw [owed_portfolio was, owed_portfolio is, now]
     dsimp only
@@ -150,7 +150,7 @@ theorem withdraw : OwnerOnlyOpStep IxOp.withdrawCollateral :=
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with same | same | same
     · subst same
-      have named : (portfolioNow d.c call.pfl.key).owner = call.owner.key := q.linked.ownerIs
+      have named : (portfolioAt d.c call.pfl.key).owner = call.owner.key := q.linked.ownerIs
       exact absurd (named ▸ q.signed) unsigned
     · exact not_sized is same q.paid.destination.2.1 (by decide)
     · exact not_sized is same q.paid.source.2.1 (by decide)
@@ -166,7 +166,7 @@ theorem matcher : OwnerOnlyOpStep IxOp.setPortfolioMatcher :=
     obtain ⟨-, -, -, -, only⟩ := matcher_effect call ok
     refine .of_keys is [call.pfl.key] only fun m => ?_
     obtain rfl := List.mem_singleton.mp m
-    have named : (portfolioNow d.c call.pfl.key).owner = call.owner.key := owner
+    have named : (portfolioAt d.c call.pfl.key).owner = call.owner.key := owner
     exact absurd (named ▸ signed) unsigned
 
 open Percolator.Core.Audit.OwnerOps in
@@ -181,7 +181,7 @@ theorem closePortfolio : OwnerOnlyOpStep IxOp.closeAccount :=
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with same | same
     · subst same
-      have named : (portfolioNow d.c call.pfl.key).owner = call.owner.key := owner
+      have named : (portfolioAt d.c call.pfl.key).owner = call.owner.key := owner
       exact absurd (named ▸ signed) unsigned
     · subst same
       exact .committed ok (.same is (congrArg (·.data) paid) (congrArg (·.owner) paid))
@@ -204,10 +204,10 @@ theorem deposit (kind : Audit.PayIn.Goal) :
       | buffer => exact not_sized is same takes.1.2.2.1 (by decide)
       | portfolio =>
         subst same
-        have now : portfolioNow d.after call.goal.key = { portfolioNow d.c call.goal.key with
-            capital := (portfolioNow d.c call.goal.key).capital + call.amount } := got
+        have now : portfolioAt d.after call.goal.key = { portfolioAt d.c call.goal.key with
+            capital := (portfolioAt d.c call.goal.key).capital + call.amount } := got
         refine .committed ok (gains is ⟨after.1.2.1, after.1.2.2.1, after.1.2.2.2, ?_⟩ now fits)
-        change (portfolioNow d.after call.goal.key).dex = dex
+        change (portfolioAt d.after call.goal.key).dex = dex
         rw [now]
         exact is.2.2.2
     · exact not_sized is same moves.source.2.1 (by decide)
@@ -226,11 +226,11 @@ theorem claim : OwnerOnlyOpStep IxOp.claimResolved :=
     rcases m with same | same
     · exact not_sized is same market.2.2.1 (by decide)
     · subst same
-      have now : portfolioNow d.after call.pfl.key = { portfolioNow d.c call.pfl.key with
-          capital := (portfolioNow d.c call.pfl.key).capital + UInt64.ofNat call.pay } := got
-      have fits : (portfolioNow d.c call.pfl.key).capital.toNat + call.pay < 2 ^ 64 := fits
+      have now : portfolioAt d.after call.pfl.key = { portfolioAt d.c call.pfl.key with
+          capital := (portfolioAt d.c call.pfl.key).capital + UInt64.ofNat call.pay } := got
+      have fits : (portfolioAt d.c call.pfl.key).capital.toNat + call.pay < 2 ^ 64 := fits
       refine .committed ok (gains is ⟨after.2.1, after.2.2.1, after.2.2.2, ?_⟩ now ?_)
-      · change (portfolioNow d.after call.pfl.key).dex = dex
+      · change (portfolioAt d.after call.pfl.key).dex = dex
         rw [now]
         exact is.2.2.2
       · rwa [UInt64.toNat_ofNat_of_lt' (show call.pay < 2 ^ 64 by omega)]
@@ -261,7 +261,7 @@ theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
   obtain rfl : r.dex.key = dex := facts.1.2.2.2.symm.trans is.2.2.2
   have happ : r.Happened := ⟨ok, sane⟩
   have now := (Proofs.PortfolioSane.portfolio_iff which happ r.portfolio.key).mpr is
-  have header : OnlyMoneyAndMargins (portfolioNow r.c r.portfolio.key) (portfolioNow r.after r.portfolio.key) :=
+  have header : OnlySums (portfolioAt r.c r.portfolio.key) (portfolioAt r.after r.portfolio.key) :=
     (Proofs.PortfolioSane.headerStays r which happ).1
   refine .committed ok ⟨now, header, .inl fun v => ?_⟩
   rcases Proofs.PortfolioSane.kinds which happ v with same | ⟨l, inside, rfl⟩ | same
@@ -303,7 +303,7 @@ theorem clear : OwnerOnlyOpStep IxOp.clearDeadLeg :=
     obtain ⟨⟨l, dead, mine, theirs⟩, -, market, portfolio, -, -, rest, -⟩ :=
       Proofs.ClearPosition.closesOnePosition r happened
     rw [sameDex] at portfolio
-    have header : OnlyMoneyAndMargins (portfolioNow d.c r.pfl.key) (portfolioNow r.after r.pfl.key) := mine.2.1
+    have header : OnlySums (portfolioAt d.c r.pfl.key) (portfolioAt r.after r.pfl.key) := mine.2.1
     have none_ : NoFall d.c r.after := by
       intro v
       by_cases m : v = r.mkt.key
@@ -319,7 +319,7 @@ theorem clear : OwnerOnlyOpStep IxOp.clearDeadLeg :=
       exact fall_account (r.after_of_onlyChanges ok rest (by simp [m, p]))
     refine ⟨portfolio_same portfolio (congrArg (·.data) (same _)) (congrArg (·.owner) (same _)), ?_,
       .inl fun v => Nat.le_trans (none_ v) (fall_account (same v))⟩
-    unfold portfolioNow at header ⊢
+    unfold portfolioAt at header ⊢
     rwa [same]
 
 /-! ### Every row -/
@@ -380,8 +380,8 @@ theorem opsPortfolio : OpsPortfolio := by
 theorem portfolioStays_ever {dep : Deployment} {dex p : Pubkey} {c c' : Chain} {es : List TxEntry}
     (reached : Reached Percolator.Core.program dep c) (is : PortfolioOf c dep.progId dex p)
     (path : HistoryPath (EntryStep dep) c es c')
-    (unsigned : ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (portfolioNow c p).owner ∉ sg) :
-    PortfolioOf c' dep.progId dex p ∧ OnlyMoneyAndMargins (portfolioNow c p) (portfolioNow c' p) :=
+    (unsigned : ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (portfolioAt c p).owner ∉ sg) :
+    PortfolioOf c' dep.progId dex p ∧ Audit.Positions.OnlySums (portfolioAt c p) (portfolioAt c' p) :=
   portfolio_stays_over_history opsStep opsPortfolio reached is
     (((reached_sane opsStep reached).2 dex).2.2.2 p (.inr (.inr is))) path unsigned
 

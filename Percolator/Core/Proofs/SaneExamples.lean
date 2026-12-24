@@ -240,20 +240,20 @@ theorem claim_paid : claim.ok ∧ Sane claim.c claim.pid claim.mkt.before.dex �
     unfold Attempt.Distinct
     decide +kernel
   have writable : claim.mkt.writable ∧ claim.pfl.writable := ⟨by exact rfl, by exact rfl⟩
-  have records : Resolve.MarketAt claim.mkt.old claim.pid ∧ Resolve.PortfolioAt claim.pfl.old claim.pid := by
-    unfold Resolve.MarketAt Resolve.PortfolioAt IsRecord
+  have records : Audit.MarketAt claim.mkt.old claim.pid ∧ Audit.PortfolioAt claim.pfl.old claim.pid := by
+    unfold Audit.MarketAt Audit.PortfolioAt IsRecord
     decide +kernel
   have rest : claim.pfl.before.dex = claim.mkt.before.dex ∧ claim.mkt.before.status = STATUS_RESOLVED ∧
       claim.index < MAX_LEGS.toNat ∧ claim.leg.active ≠ 0 ∧ claim.leg.market = claim.mkt.key ∧
       claim.leg.side = SIDE_FLAT ∧ claim.leg.rawBasis = 0 ∧ claim.leg.lockedMm = 0 ∧
       claim.pay ≤ claim.mkt.before.realizedPool.toNat ∧ claim.leg.posPnl ≤ claim.mkt.before.totalPosPnl := by
     decide +kernel
-  have fits : Resolve.Fits (claim.pfl.before.capital.toNat + claim.pay) := by
-    unfold Resolve.Fits
+  have fits : Audit.Fits (claim.pfl.before.capital.toNat + claim.pay) := by
+    unfold Audit.Fits
     decide +kernel
   have is : claim.mkt.before.dex = key 10 := by decide +kernel
   refine ⟨canClaim claim (by decide) apart (by decide) writable records rest fits (by
-    unfold Resolve.Room Resolve.Fits
+    unfold Resolve.Room Audit.Fits
     decide +kernel), is ▸ sane_resolved, by decide +kernel⟩
 
 end Resolved

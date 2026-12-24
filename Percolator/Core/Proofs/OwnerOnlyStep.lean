@@ -25,13 +25,13 @@ def NoFall (c c' : Chain) : Prop := ∀ v, tokens c v ≤ tokens c' v
 /-- What a step leaves of the portfolio `p` when its owner did not sign. -/
 structure Mine (pid dex p : Pubkey) (c c' : Chain) : Prop where
   still : PortfolioOf c' pid dex p
-  only : OnlyMoneyAndMargins (portfolioNow c p) (portfolioNow c' p)
+  only : OnlySums (portfolioAt c p) (portfolioAt c' p)
   money : NoFall c c' ∨ owedBy c pid dex p ≤ owedBy c' pid dex p
 
 /-- One for each `IxOp`. -/
 def OwnerOnlyOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg data calls,
   dep.entrypoint = Percolator.Core.program → Sane c dep.progId dex → byteArrayRead data 0 = op →
-  EntryStep dep c (.ours metas sg data calls) c' → PortfolioOf c dep.progId dex p → (portfolioNow c p).owner ∉ sg →
+  EntryStep dep c (.ours metas sg data calls) c' → PortfolioOf c dep.progId dex p → (portfolioAt c p).owner ∉ sg →
   Mine dep.progId dex p c c'
 
 theorem portfolio_same {pid dex p : Pubkey} {c c' : Chain} (is : PortfolioOf c pid dex p)
@@ -46,7 +46,7 @@ theorem Mine.same {pid dex p : Pubkey} {c c' : Chain} (is : PortfolioOf c pid de
     (owner : (c'.acctOrEmpty p).owner = (c.acctOrEmpty p).owner) : Mine pid dex p c c' where
   still := portfolio_same is data owner
   only := by
-    unfold portfolioNow
+    unfold portfolioAt
     rw [data]
     rfl
   money := .inr (Nat.le_of_eq (Pays.owed_same data owner).symm)
@@ -57,7 +57,7 @@ theorem Mine.account {pid dex p : Pubkey} {c c' : Chain} (is : PortfolioOf c pid
 
 /-- What a portfolio records. -/
 theorem owed_portfolio {pid dex p : Pubkey} {c : Chain} (is : PortfolioOf c pid dex p) :
-    owedBy c pid dex p = (portfolioNow c p).capital.toNat + (portfolioNow c p).totalLockedMm.toNat := by
+    owedBy c pid dex p = (portfolioAt c p).capital.toNat + (portfolioAt c p).totalLockedMm.toNat := by
   have noMarket : ¬ MarketOf c pid dex p := fun m => absurd (is.2.1.symm.trans m.2.1) (by decide)
   exact (ite_eq_right noMarket).trans (ite_eq_left is)
 
@@ -76,10 +76,10 @@ theorem fall_account {c c' : Chain} {v : Pubkey} (same : c'.acctOrEmpty v = c.ac
     tokens c v ≤ tokens c' v := fall_none (congrArg (·.owner) same) (congrArg (·.splAmount) same)
 
 theorem fall_portfolio {c c' : Chain} {pid x v : Pubkey} (was : PortfolioOf c pid x v) (is : PortfolioOf c' pid x v)
-    (only : OnlyMoneyAndMargins (portfolioNow c v) (portfolioNow c' v)) : tokens c v ≤ tokens c' v := by
+    (only : OnlySums (portfolioAt c v) (portfolioAt c' v)) : tokens c v ≤ tokens c' v := by
   refine fall_none (is.1.trans was.1.symm) ?_
-  have owner : (portfolioNow c' v).owner = (portfolioNow c v).owner := by
-    unfold OnlyMoneyAndMargins at only
+  have owner : (portfolioAt c' v).owner = (portfolioAt c v).owner := by
+    unfold OnlySums at only
     rw [only]
   exact congrArg Pubkey.w3 owner
 
@@ -113,7 +113,7 @@ theorem Mine.committed {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d 
   have eq := Pays.committed_after ok long
   refine ⟨portfolio_same mine.still (by rw [eq]) (by rw [eq]), ?_, mine.money.imp (·.committed ok) fun more => ?_⟩
   · have only := mine.only
-    unfold portfolioNow at only ⊢
+    unfold portfolioAt at only ⊢
     rwa [eq]
   · exact Nat.le_trans more (Nat.le_of_eq (Pays.owed_same (by rw [eq]) (by rw [eq])))
 
@@ -128,7 +128,7 @@ theorem Mine.of_keys {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : 
 theorem of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
     (routed : Attempt.Routes Percolator.Core.program op run)
     (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex p, Sane d.c d.pid dex → PortfolioOf d.c d.pid dex p →
-      (portfolioNow d.c p).owner ∉ d.sg → Mine d.pid dex p d.c d.committed) :
+      (portfolioAt d.c p).owner ∉ d.sg → Mine d.pid dex p d.c d.committed) :
     OwnerOnlyOpStep op := by
   intro dep dex p c c' metas sg data calls entry sane byte step is unsigned
   refine Pays.of_call routed (Q := fun b => Mine dep.progId dex p c b) entry byte step (fun d ok pid same _ sgs => ?_)
@@ -192,13 +192,12 @@ theorem takeover {h : TakeoverText.Hit} (done : Done h) {dex p : Pubkey} (is : P
     Mine h.pid dex p h.before h.after := by
   obtain ⟨_, _, _, _, _, _, _, -, -, -, account, market, loser, taker, rest⟩ := done.calculation
   have one : ∀ {q w y}, Side h q w y → PortfolioOf h.before h.pid h.dex q →
-      PortfolioOf h.after h.pid h.dex q ∧ OnlyMoneyAndMargins (portfolioNow h.before q) (portfolioNow h.after q) := by
+      PortfolioOf h.after h.pid h.dex q ∧ OnlySums (portfolioAt h.before q) (portfolioAt h.after q) := by
     intro q w y side was
-    have only : OnlyMoneyAndMargins (portfolioNow h.before q) (portfolioNow h.after q) := by
-      have header : portfolioNow h.after q = _ := side.header
-      unfold OnlyMoneyAndMargins
+    have only : OnlySums (portfolioAt h.before q) (portfolioAt h.after q) := by
+      have header : portfolioAt h.after q = _ := side.header
+      unfold OnlySums
       rw [header]
-      rfl
     refine ⟨⟨side.account.1.trans was.1, side.account.2.2.1.trans was.2.1, side.account.2.2.2.trans was.2.2.1, ?_⟩,
       only⟩
     rw [side.header]

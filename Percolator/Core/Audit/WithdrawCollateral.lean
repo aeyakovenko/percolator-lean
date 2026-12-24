@@ -13,9 +13,7 @@ import Percolator.Core.Program
 The owner takes free money out of a portfolio.
 Accounts: dex, portfolio, owner (signs), receiving token account, mint, vault, token program, then the markets of the
 open positions, in any order. Data: `[7, amount : u64]`.
-
-There is one predicate `Allowed`: every successful call meets it (1), and a call that meets it succeeds if the token
-program accepts the payment (2). Then what the call does. A refused call changes nothing: the runtime ensures it.
+How to read `Allowed`: AUDIT.md, part 3.
 -/
 set_option autoImplicit false
 
@@ -142,7 +140,6 @@ def Examples : Prop :=
   (∃ d : Call, d.Allowed ∧ d.TokensReady ∧ FundedTransfer d.vault.old d.dest.old d.amount ∧
     d.positions ≠ [] ∧ 0 < d.pfl.before.totalIm ∧ d.ok)
 
-/-- All ten sentences. -/
 def Promises : Prop := OnlyIf ∧ Works ∧ WorksWithoutPositions ∧ YourFreeMoneyPays ∧ TokensArrive ∧
   NothingElseChanges ∧ TheMoneyIsThere ∧ KeepsSane ∧ LeavesTheInitialMargin ∧ Examples
 

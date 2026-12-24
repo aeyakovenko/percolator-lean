@@ -14,11 +14,7 @@ Data: `[9 or 25, amount : u64]`. The dex is only read, so it need not be writabl
 
 THE KEY HOLDER CAN TAKE THE WHOLE POT AT ANY TIME, also while positions are open and in every state of the market. A
 trader must not count on a pot that has a key.
-
-There is one predicate `Allowed`: every successful call meets it (1), and a call that meets it succeeds if the token
-program accepts the payment (2). Then what the call does. A refused call changes nothing: the runtime ensures it.
-
-Token-2022 is refused (`TokenProgramAllowed`).
+How to read `Allowed`: AUDIT.md, part 3.
 -/
 set_option autoImplicit false
 
@@ -111,7 +107,6 @@ def TheMoneyIsThere : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
 def StaysSane : Prop := ∀ (pot : Pot) (d : Call pot) (dex : Pubkey), d.ok → Sane d.c d.pid dex →
   Sane d.after d.pid dex
 
-/-- All seven sentences. -/
 def Promises : Prop := OnlyIf ∧ Works ∧ OnlyThisPotPays ∧ NothingElseChanges ∧ TokensArrive ∧ TheMoneyIsThere ∧
   StaysSane
 

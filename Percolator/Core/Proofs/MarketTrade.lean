@@ -23,7 +23,7 @@ private theorem size : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat
 private theorem of_fill {c c' : Chain} {pid dex k : Pubkey} {b : Impl.TradeFill.Book} (statuses : Statuses c pid)
     (was : MarketOf c pid dex k) (account : SameAccount c c' k) (now : marketAt c' k = marketWith (marketAt c k) b) :
     Last c c' pid k := by
-  have view : marketNow c' k = marketWith (marketNow c k) b := now
+  have view : marketAt c' k = marketWith (marketAt c k) b := now
   refine .market statuses was (account.1.trans was.1) (account.2.2.1.trans was.2.1) (account.2.2.2.trans was.2.2.1)
     ?_ (.inl ?_)
   · rw [view]

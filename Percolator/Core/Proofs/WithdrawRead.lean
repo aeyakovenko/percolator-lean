@@ -59,14 +59,14 @@ theorem bounded (now : UInt64) : (withdraw now).toUpdateN.Bounded := by
 
 /-- The records that the handler reads. -/
 abbrev portfolio (x : Inputs (Fin 7)) : Rec.Portfolio := Rec.Portfolio.readBytes (x.acct pfl).data
-abbrev dexNow (x : Inputs (Fin 7)) : Rec.Dex := Rec.Dex.readBytes (x.acct dex).data
+abbrev dexAt (x : Inputs (Fin 7)) : Rec.Dex := Rec.Dex.readBytes (x.acct dex).data
 
 /-- What the program checks about the accounts, apart from the open positions. -/
 structure Linked (x : Inputs (Fin 7)) : Prop where
   dexIs : (portfolio x).dex = x.key dex
   ownerIs : (portfolio x).owner = x.key owner
-  mintIs : (dexNow x).quoteMint = x.key mint
-  vaultIs : (dexNow x).vaultPda = x.key vault
+  mintIs : (dexAt x).quoteMint = x.key mint
+  vaultIs : (dexAt x).vaultPda = x.key vault
   destLives : (x.acct dest).lamports ≠ 0
   vaultLives : (x.acct vault).lamports ≠ 0
   amount : 0 < byteArrayReadU64 x.ix 1
@@ -77,8 +77,8 @@ def seen (x : Inputs (Fin 7)) : Seen where
   free := (portfolio x).capital
   locked := (portfolio x).totalLockedMm
   margin := (portfolio x).totalIm
-  decimals := (dexNow x).decimals
-  bump := (dexNow x).vaultBump
+  decimals := (dexAt x).decimals
+  bump := (dexAt x).vaultBump
 
 /-- The read succeeds exactly when the accounts belong together and every open position is ready. -/
 theorem read_iff {x : Inputs (Fin 7)} {now : UInt64} {r : Seen} :

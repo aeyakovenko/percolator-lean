@@ -26,25 +26,25 @@ open Percolator.Core.Audit Percolator.Core.Audit.Never
 def LiveDex (c : Chain) (pid d : Pubkey) : Prop := DexOf c pid d ∧ (c.acctOrEmpty d).lamports ≠ 0
 
 structure Step (pid : Pubkey) (c c' : Chain) : Prop where
-  dexes : ∀ d, LiveDex c pid d → LiveDex c' pid d ∧ (dexNow c d).nextMarketId ≤ (dexNow c' d).nextMarketId
+  dexes : ∀ d, LiveDex c pid d → LiveDex c' pid d ∧ (dexAt c d).nextMarketId ≤ (dexAt c' d).nextMarketId
   /-- A market afterwards is the one from before with its rules, or it got a new number. -/
   markets : ∀ d k, MarketOf c' pid d k →
-    (MarketOf c pid d k ∧ OnlyMarketCounters (marketNow c k) (marketNow c' k)) ∨
-    (LiveDex c pid d ∧ (dexNow c d).nextMarketId ≤ (marketNow c' k).marketId ∧
-      (marketNow c' k).marketId < (dexNow c' d).nextMarketId)
+    (MarketOf c pid d k ∧ OnlyMarketCounters (marketAt c k) (marketAt c' k)) ∨
+    (LiveDex c pid d ∧ (dexAt c d).nextMarketId ≤ (marketAt c' k).marketId ∧
+      (marketAt c' k).marketId < (dexAt c' d).nextMarketId)
   /-- A portfolio afterwards named the same DEX before, or it names one that is there. -/
   portfolios : ∀ d k, PortfolioOf c' pid d k → PortfolioOf c pid d k ∨ LiveDex c pid d
   /-- A new DEX holds SOL, and its first market gets a number that is not 0. -/
-  fresh : ∀ d, DexOf c' pid d → DexOf c pid d ∨ ((c'.acctOrEmpty d).lamports ≠ 0 ∧ (dexNow c' d).nextMarketId ≠ 0)
+  fresh : ∀ d, DexOf c' pid d → DexOf c pid d ∨ ((c'.acctOrEmpty d).lamports ≠ 0 ∧ (dexAt c' d).nextMarketId ≠ 0)
   /-- A DEX keeps all but the number of its next market, so also its mint and its vault. -/
-  keys : ∀ d, LiveDex c pid d → dexNow c' d = { dexNow c d with nextMarketId := (dexNow c' d).nextMarketId }
+  keys : ∀ d, LiveDex c pid d → dexAt c' d = { dexAt c d with nextMarketId := (dexAt c' d).nextMarketId }
 
 /-- Every market and portfolio belongs to a DEX, and a market's number is below the DEX's next one. -/
 structure Numbered (c : Chain) (pid : Pubkey) : Prop where
   /-- Every DEX holds SOL, and no market will get the number 0. -/
-  dexes : ∀ d, DexOf c pid d → (c.acctOrEmpty d).lamports ≠ 0 ∧ (dexNow c d).nextMarketId ≠ 0
-  markets : ∀ d k, MarketOf c pid d k → LiveDex c pid d ∧ (marketNow c k).marketId < (dexNow c d).nextMarketId ∧
-    (marketNow c k).marketId ≠ 0
+  dexes : ∀ d, DexOf c pid d → (c.acctOrEmpty d).lamports ≠ 0 ∧ (dexAt c d).nextMarketId ≠ 0
+  markets : ∀ d k, MarketOf c pid d k → LiveDex c pid d ∧ (marketAt c k).marketId < (dexAt c d).nextMarketId ∧
+    (marketAt c k).marketId ≠ 0
   portfolios : ∀ d k, PortfolioOf c pid d k → LiveDex c pid d
 
 /-- What every call of this program does; `HistoryOps.opsStep` proves it. -/
@@ -155,9 +155,9 @@ theorem counters_number {a b : Rec.Market} (h : OnlyMarketCounters a b) : b.mark
 private theorem kept_data {c c' : Chain} {k : Pubkey} (owner : (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner)
     (data : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data) (pid d : Pubkey) :
     (MarketOf c' pid d k ↔ MarketOf c pid d k) ∧ (DexOf c' pid k ↔ DexOf c pid k) ∧
-    marketNow c' k = marketNow c k ∧ dexNow c' k = dexNow c k ∧
+    marketAt c' k = marketAt c k ∧ dexAt c' k = dexAt c k ∧
     (PortfolioOf c' pid d k ↔ PortfolioOf c pid d k) := by
-  unfold MarketOf DexOf PortfolioOf marketAt portfolioAt marketNow dexNow
+  unfold MarketOf DexOf PortfolioOf marketAt portfolioAt dexAt
   rw [owner, data]
   exact ⟨Iff.rfl, Iff.rfl, rfl, rfl, Iff.rfl⟩
 
@@ -188,7 +188,7 @@ private theorem step_of_data {pid : Pubkey} {c c' : Chain}
     obtain ⟨-, dex, -⟩ := kept_data owner data pid d
     exact .inl (dex.mp is)
   · intro d live
-    unfold dexNow
+    unfold dexAt
     rw [(dexes d live).2.1]
 
 theorem step_time {pid : Pubkey} {c c' : Chain} (accts : c'.accts = c.accts) : Step pid c c' := by
@@ -476,7 +476,7 @@ theorem step_of_kept {pid dex : Pubkey} {sg : List Pubkey} {c c' : Chain}
     rw [there] at owner' long' funded' same marker'
     refine ⟨⟨⟨owner', long', ?_⟩, funded'⟩, ?_⟩
     · exact marker'.trans magic
-    · unfold dexNow
+    · unfold dexAt
       rw [same]
       exact UInt64.le_refl _
   · intro d k is
@@ -489,7 +489,7 @@ theorem step_of_kept {pid dex : Pubkey} {sg : List Pubkey} {c c' : Chain}
       · exact none (long.symm.trans empty)
     have unchanged : (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner →
         (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data →
-        MarketOf c pid d k ∧ OnlyMarketCounters (marketNow c k) (marketNow c' k) := fun owner data => by
+        MarketOf c pid d k ∧ OnlyMarketCounters (marketAt c k) (marketAt c' k) := fun owner data => by
       obtain ⟨market, -, same, -⟩ := kept_data owner data pid d
       exact ⟨market.mp is, by rw [same]; exact counters_refl _⟩
     have h := kept k
@@ -504,9 +504,9 @@ theorem step_of_kept {pid dex : Pubkey} {sg : List Pubkey} {c c' : Chain}
     | market was _ _ rules _ =>
       refine ⟨⟨was.2.1, was.2.2.1, ?_, ?_⟩, rules⟩
       · exact was.2.2.2
-      · have dex_ : ∀ x : Chain, (marketAt x k).dex = (marketNow x k).dex := fun _ => rfl
-        have same : (marketNow c' k).dex = (marketNow c k).dex := by
-          have rules : OnlyMarketCounters (marketNow c k) (marketNow c' k) := rules
+      · have dex_ : ∀ x : Chain, (marketAt x k).dex = (marketAt x k).dex := fun _ => rfl
+        have same : (marketAt c' k).dex = (marketAt c k).dex := by
+          have rules : OnlyMarketCounters (marketAt c k) (marketAt c' k) := rules
           unfold OnlyMarketCounters at rules
           rw [rules]
         rw [dex_] at mine ⊢
@@ -593,7 +593,7 @@ theorem step_of_kept {pid dex : Pubkey} {sg : List Pubkey} {c c' : Chain}
       · have zero : ((removeEmptied c c').acctOrEmpty d).data.size = 0 := gone.2.1
         exact nonempty (eq.2.symm.trans zero)
     rw [there] at eq
-    unfold dexNow
+    unfold dexAt
     rw [eq.1]
 
 /-! ### From the chain after a call to the chain of the history

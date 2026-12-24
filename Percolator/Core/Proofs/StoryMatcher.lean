@@ -379,7 +379,7 @@ theorem matched_bob : ∃ l ∈ positions (chain matched) bob, l.side ≠ SIDE_F
 matcher's account, and the matcher was called. -/
 theorem shown6 : let e := TxEntry.ours trade.metas [annKey] trade.ix trade.calls
     Next dep dex (chain named) e (chain matched) ∧ PortfolioOf (chain matched) Story.program dex bob ∧
-    Grew (chain named) (chain matched) bob ∧ (portfolioNow (chain named) bob).owner ∉ [annKey] ∧
+    Grew (chain named) (chain matched) bob ∧ (portfolioAt (chain named) bob).owner ∉ [annKey] ∧
     Consented (chain named) bob e := by
   refine ⟨⟨named_reached, by decide +kernel, step_of trade rfl rfl (by decide +kernel) trade_does.1 trade_does.2⟩,
     by decide +kernel, ?_, by decide +kernel, (TradeWithMatcherPage.whatItDoes trade happened).2.2.1.consent.2⟩

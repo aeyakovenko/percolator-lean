@@ -14,10 +14,7 @@ namespace Percolator.Core.Audit.Never
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
 
-def dexNow (c : Chain) (k : Pubkey) : Rec.Dex := Rec.Dex.readBytes (c.acctOrEmpty k).data
-def marketNow (c : Chain) (k : Pubkey) : Rec.Market := Rec.Market.readBytes (c.acctOrEmpty k).data
-def portfolioNow (c : Chain) (k : Pubkey) : Rec.Portfolio := Rec.Portfolio.readBytes (c.acctOrEmpty k).data
-def vaultOf (c : Chain) (dex : Pubkey) : Pubkey := (dexNow c dex).vaultPda
+def vaultOf (c : Chain) (dex : Pubkey) : Pubkey := (dexAt c dex).vaultPda
 /-- Core is in `c` with a DEX at `dex`, and takes the step `e` to `c'`. -/
 def Next (dep : Deployment) (dex : Pubkey) (c : Chain) (e : TxEntry) (c' : Chain) : Prop :=
   Reached Percolator.Core.program dep c ∧ DexOf c dep.progId dex ∧ EntryStep dep c e c'
@@ -26,10 +23,10 @@ def Next (dep : Deployment) (dex : Pubkey) (c : Chain) (e : TxEntry) (c' : Chain
     buffer and reward key what their own pot of a market gives up. -/
 def signedAway (c c' : Chain) (pid dex : Pubkey) (sg : List Pubkey) (k : Pubkey) : Nat :=
   if PortfolioOf c pid dex k then
-    if (portfolioNow c k).owner ∈ sg then owedBy c pid dex k - owedBy c' pid dex k else 0
+    if (portfolioAt c k).owner ∈ sg then owedBy c pid dex k - owedBy c' pid dex k else 0
   else if MarketOf c pid dex k then
-    let m := marketNow c k
-    let m' := marketNow c' k
+    let m := marketAt c k
+    let m' := marketAt c' k
     (if m.insuranceAuth ∈ sg then m.insurance.toNat - m'.insurance.toNat else 0) +
     (if m.bufferAuth ∈ sg then m.buffer.toNat - m'.buffer.toNat else 0) +
     (if m.rewardRecipient ∈ sg then m.rewardAccrued.toNat - m'.rewardAccrued.toNat else 0)
@@ -57,20 +54,20 @@ def OnlyMarketCounters (a b : Rec.Market) : Prop := b = { a with
 def RulesNeverChange : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain),
   Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k →
   (∃ between, HistoryPath (EntryStep dep) c between c') → MarketOf c' dep.progId dex k →
-  (marketNow c' k).marketId = (marketNow c k).marketId → OnlyMarketCounters (marketNow c k) (marketNow c' k)
+  (marketAt c' k).marketId = (marketAt c k).marketId → OnlyMarketCounters (marketAt c k) (marketAt c' k)
 
 /-- **2b. A DEX stays what it is.** Its vault and its mint never change. Only the number for the next market does, and
     it never goes down. The account keeps its SOL, so it stays alive. -/
 def ADexStays : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c c' : Chain) (e : TxEntry), Next dep dex c e c' →
   DexOf c' dep.progId dex ∧ (c'.acctOrEmpty dex).lamports ≠ 0 ∧
-  dexNow c' dex = { dexNow c dex with nextMarketId := (dexNow c' dex).nextMarketId } ∧
-  (dexNow c dex).nextMarketId ≤ (dexNow c' dex).nextMarketId
+  dexAt c' dex = { dexAt c dex with nextMarketId := (dexAt c' dex).nextMarketId } ∧
+  (dexAt c dex).nextMarketId ≤ (dexAt c' dex).nextMarketId
 
 /-- **2c. A new market has a new number.** So a later market at the same address is not the earlier one. -/
 def NumbersAreNew : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
   Next dep dex c e c' → ¬ MarketOf c dep.progId dex k → MarketOf c' dep.progId dex k →
-  (dexNow c dex).nextMarketId ≤ (marketNow c' k).marketId ∧
-  (marketNow c' k).marketId < (dexNow c' dex).nextMarketId
+  (dexAt c dex).nextMarketId ≤ (marketAt c' k).marketId ∧
+  (marketAt c' k).marketId < (dexAt c' dex).nextMarketId
 
 /-- Resolved, with no open position and nothing left in any pot. -/
 def Ended (m : Rec.Market) : Prop :=
@@ -82,13 +79,9 @@ def Ended (m : Rec.Market) : Prop :=
     nothing is left. -/
 def AMarketStaysUntilItHasEnded : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
   Next dep dex c e c' → MarketOf c dep.progId dex k →
-  (MarketOf c' dep.progId dex k ∧ OnlyMarketCounters (marketNow c k) (marketNow c' k) ∧
-    (marketNow c k).status ≤ (marketNow c' k).status ∧ (marketNow c' k).status ≤ STATUS_RESOLVED) ∨
-  (Ended (marketNow c k) ∧ (c'.acctOrEmpty k).data.size = 0)
-
-/-- `b` is `a`, except for the money and the margins. So the owner, the matcher, the DEX and the number are the same. -/
-def OnlyMoneyAndMargins (a b : Rec.Portfolio) : Prop := b = { a with
-  capital := b.capital, totalLockedMm := b.totalLockedMm, totalMm := b.totalMm, totalIm := b.totalIm }
+  (MarketOf c' dep.progId dex k ∧ OnlyMarketCounters (marketAt c k) (marketAt c' k) ∧
+    (marketAt c k).status ≤ (marketAt c' k).status ∧ (marketAt c' k).status ≤ STATUS_RESOLVED) ∨
+  (Ended (marketAt c k) ∧ (c'.acctOrEmpty k).data.size = 0)
 
 /-- **3. Only I take my money out, and only I name who may trade for me.** Without my signature my portfolio stays,
     with its owner and its matcher, and no token leaves the vault for what it records. A matcher that I named trades
@@ -98,8 +91,8 @@ def OnlyMoneyAndMargins (a b : Rec.Portfolio) : Prop := b = { a with
     `Headline.NobodyTakesWhatIsCovered`. -/
 def OnlyMeTakesOutAndNamesAMatcher : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (e : TxEntry),
   Next dep dex c e c' → PortfolioOf c dep.progId dex p →
-  (∀ metas sg data calls, e = .ours metas sg data calls → (portfolioNow c p).owner ∉ sg) →
-  PortfolioOf c' dep.progId dex p ∧ OnlyMoneyAndMargins (portfolioNow c p) (portfolioNow c' p) ∧
+  (∀ metas sg data calls, e = .ours metas sg data calls → (portfolioAt c p).owner ∉ sg) →
+  PortfolioOf c' dep.progId dex p ∧ OnlySums (portfolioAt c p) (portfolioAt c' p) ∧
   (tokens c' (vaultOf c dex) < tokens c (vaultOf c dex) → owedBy c dep.progId dex p ≤ owedBy c' dep.progId dex p)
 
 /-- A record of this DEX: the DEX account, a market or a portfolio. -/
@@ -130,8 +123,8 @@ def Grew (c c' : Chain) (p : Pubkey) : Prop := ∃ l' ∈ positions c' p, l'.sid
 
 /-- The owner of `p` signed the step, or the matcher that `p` names was called in it (both as recorded before). -/
 def Consented (c : Chain) (p : Pubkey) (e : TxEntry) : Prop := ∃ metas sg data calls, e = .ours metas sg data calls ∧
-  ((portfolioNow c p).owner ∈ sg ∨
-   let ctx := (portfolioNow c p).matcherCtx
+  ((portfolioAt c p).owner ∈ sg ∨
+   let ctx := (portfolioAt c p).matcherCtx
    ctx ≠ Pubkey.zero ∧ ∃ call ∈ calls, (∃ writable signer, call.hasAccount ctx writable signer) ∧
      call.programIs (c.acctOrEmpty ctx).owner)
 
@@ -148,8 +141,8 @@ def PositionsGrowOnlyWithConsent : Prop := ∀ (dep : Deployment) (dex p : Pubke
     most `maxFrontBps` of what lies there and what is lent. Also in a market without an insurance key. -/
 def LendsOnlyUpToTheLimit : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
   Next dep dex c e c' → MarketOf c dep.progId dex k → MarketOf c' dep.progId dex k →
-  (marketNow c k).insFronted.toNat < (marketNow c' k).insFronted.toNat →
-  let m := marketNow c' k
+  (marketAt c k).insFronted.toNat < (marketAt c' k).insFronted.toNat →
+  let m := marketAt c' k
   m.insFronted.toNat ≤
     min (m.insurance.toNat + m.insFronted.toNat) Positions.most * m.maxFrontBps.toNat / BPS_DEN.toNat
 
@@ -158,7 +151,7 @@ def LendsOnlyUpToTheLimit : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c
     key signs. No trade, takeover, refresh or closing moves them. (The premium average can move in a trade.) -/
 def PricesMoveOnlyInAPriceUpdate : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
   Next dep dex c e c' → MarketOf c dep.progId dex k → MarketOf c' dep.progId dex k →
-  let m := marketNow c k; let m' := marketNow c' k
+  let m := marketAt c k; let m' := marketAt c' k
   (m'.markPrice = m.markPrice ∧ m'.lastOracleSlot = m.lastOracleSlot ∧ m'.kLong = m.kLong ∧ m'.kShort = m.kShort) ∨
   ∃ metas sg data calls, e = .ours metas sg data calls ∧ byteArrayRead data 0 = IxOp.updateOracle ∧
     m.oracleAuth ∈ sg ∧ m.status = STATUS_ACTIVE

@@ -32,9 +32,9 @@ theorem createMarket_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed :=
   obtain ⟨-, -, -, -, -, -, isDex, -, isNew, -, room, -⟩ := (works d).mp ok
   obtain ⟨-, -, dexIs, -, dexData, -⟩ := effect d ok
   have was : LiveDex d.c d.pid d.dex.key := ⟨isDex.2, isDex.1⟩
-  have counted : dexNow d.committed d.dex.key =
+  have counted : dexAt d.committed d.dex.key =
       { d.dex.before with nextMarketId := d.dex.before.nextMarketId + 1 } := by
-    unfold dexNow
+    unfold dexAt
     rw [committed_is d ok]
     exact dex_is d ok
   have up : (d.dex.before.nextMarketId + 1).toNat = d.dex.before.nextMarketId.toNat + 1 := by
@@ -71,7 +71,7 @@ theorem createMarket_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed :=
         have size := live.1.2.1
         rw [e] at size
         exact absurd (isNew.2.2.1.symm.trans size) (by decide)
-      unfold LiveDex DexOf dexNow at *
+      unfold LiveDex DexOf dexAt at *
       rw [rest x dex market]
       exact ⟨live, UInt64.le_refl _⟩
   · intro x k is
@@ -100,7 +100,7 @@ theorem createMarket_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed :=
         have size := is.2.1
         rw [e, committed_is d ok] at size
         exact absurd (dexSize.symm.trans size) (by decide)
-      unfold MarketOf marketAt marketNow at *
+      unfold MarketOf marketAt at *
       rw [rest k dex market] at is ⊢
       exact .inl ⟨is, counters_refl _⟩
   · intro x k is
@@ -136,13 +136,13 @@ theorem createMarket_step (d : Call) (ok : d.ok) : Step d.pid d.c d.committed :=
   · intro x live
     by_cases dex : x = d.dex.key
     · subst dex
-      have before : dexNow d.c d.dex.key = d.dex.before := rfl
+      have before : dexAt d.c d.dex.key = d.dex.before := rfl
       rw [counted, before]
     have market : x ≠ d.market.key := fun e => by
       have size := live.1.2.1
       rw [e] at size
       exact absurd (isNew.2.2.1.symm.trans size) (by decide)
-    unfold dexNow
+    unfold dexAt
     rw [rest x dex market]
 
 theorem saneOpStep_createMarket : SaneOpStep IxOp.createMarket :=

@@ -33,6 +33,11 @@ A matcher is a program that a portfolio's owner may name. `TestMatcher` and `noo
 The table of operations is [`Core/Program.lean`](Percolator/Core/Program.lean): the first data byte picks a row, any other
 byte is refused. For each row read the promises, then the code.
 
+How to read `Allowed`: it lists everything that a call must meet. Every successful call meets it. A call that meets it
+succeeds; where tokens move, the token program must also accept the payment (`TokensReady`). After that, a page says
+what the call does. A refused call changes nothing: the runtime ensures it, because Solana takes back everything that a
+failed transaction did, apart from the fee.
+
 <!-- guide -->
 | Operation | Promises, lines | Code, lines |
 |---|---|---|

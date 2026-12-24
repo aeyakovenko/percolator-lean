@@ -2,6 +2,14 @@ import Percolator.Core.Audit.Plain
 import Percolator.Core.Impl.Settle
 
 /-! # What settling does, proved for every input that it accepts -/
+namespace Percolator.Core.Impl
+
+/-- Exact ceiling division `⌈a / d⌉` matching `mulDiv64Ceil` (0 when `a = 0` or `d = 0`). -/
+def ceilDiv (a d : Nat) : Nat :=
+  if a = 0 ∨ d = 0 then 0 else (a + d - 1) / d
+
+end Percolator.Core.Impl
+
 namespace Percolator.Core.Proofs.Settle
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith LeanSVM.Verify.DslArithU128

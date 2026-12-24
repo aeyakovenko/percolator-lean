@@ -6,8 +6,7 @@ import Percolator.Core.Program
 /-!
 # Who may trade for a portfolio, and closing what is empty (Core Ops 22, 19 and 26)
 
-Each operation has one predicate `Allowed`, necessary and sufficient, and then its effect. A refused call changes
-nothing: the runtime ensures it.
+How to read `Allowed`: AUDIT.md, part 3.
 -/
 set_option autoImplicit false
 
@@ -21,10 +20,6 @@ svm_call Matcher accounts SetMatcher entry Core.program opcode IxOp.setPortfolio
 svm_call ClosePfl accounts ClosePortfolio entry Core.program opcode IxOp.closeAccount records pfl : Rec.Portfolio
 svm_call CloseMkt accounts CloseMarket entry Core.program opcode IxOp.closeMarket records mkt : Rec.Market
 
-/-- The amount fits a balance. -/
-def Fits (n : Nat) : Prop := n < 2 ^ 64
-def PortfolioAt (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid Rec.Portfolio.accountSize Rec.Portfolio.marker
-def MarketAt (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid Rec.Market.size Rec.Market.marker
 /-! ### Op 22: the owner names the matcher that may trade for a portfolio, or nobody -/
 
 def Matcher.Allowed (d : Matcher) : Prop :=

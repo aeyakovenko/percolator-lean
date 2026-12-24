@@ -16,7 +16,7 @@ open Percolator.Core.Audit Percolator.Core.Audit.Never
 structure SameRecord (pid : Pubkey) (c c' : Chain) (k : Pubkey) : Prop where
   noDex : ¬ DexOf c pid k
   noNewDex : ¬ DexOf c' pid k
-  market : ∀ d, MarketOf c' pid d k → MarketOf c pid d k ∧ OnlyMarketCounters (marketNow c k) (marketNow c' k)
+  market : ∀ d, MarketOf c' pid d k → MarketOf c pid d k ∧ OnlyMarketCounters (marketAt c k) (marketAt c' k)
   portfolio : ∀ d, PortfolioOf c' pid d k → PortfolioOf c pid d k
 
 theorem step_of_payment {pid src dst mint auth : Pubkey} {amount : UInt64} {c c' : Chain} (record : Pubkey)
@@ -41,14 +41,14 @@ theorem step_of_payment {pid src dst mint auth : Pubkey} {amount : UInt64} {c c'
     rcases cases_ d with rfl | paid | eq
     · exact absurd live.1 same.noDex
     · exact absurd ((token d paid).1.symm.trans live.1.2.1) (by decide)
-    · unfold LiveDex DexOf dexNow at *
+    · unfold LiveDex DexOf dexAt at *
       rw [eq]
       exact ⟨live, UInt64.le_refl _⟩
   · intro d k is
     rcases cases_ k with rfl | paid | eq
     · exact .inl (same.market d is)
     · exact absurd ((token k paid).2.symm.trans is.2.1) (by decide)
-    · unfold MarketOf marketAt marketNow at *
+    · unfold MarketOf marketAt at *
       rw [eq] at is ⊢
       exact .inl ⟨is, counters_refl _⟩
   · intro d k is
@@ -69,19 +69,19 @@ theorem step_of_payment {pid src dst mint auth : Pubkey} {amount : UInt64} {c c'
     rcases cases_ d with rfl | paid | eq
     · exact absurd live.1 same.noDex
     · exact absurd ((token d paid).1.symm.trans live.1.2.1) (by decide)
-    · unfold dexNow
+    · unfold dexAt
       rw [eq]
 
 /-- A market whose counters moved, for `step_of_payment`. -/
 theorem sameRecord_market {pid k : Pubkey} {c c' : Chain}
     (was : IsRecord (c.acctOrEmpty k) pid Rec.Market.size Rec.Market.marker)
     (is : (c'.acctOrEmpty k).data.size = Rec.Market.size.toNat)
-    (rules : OnlyMarketCounters (marketNow c k) (marketNow c' k)) : SameRecord pid c c' k where
+    (rules : OnlyMarketCounters (marketAt c k) (marketAt c' k)) : SameRecord pid c c' k where
   noDex dex := absurd (was.2.2.1.symm.trans dex.2.1) (by decide)
   noNewDex dex := absurd (is.symm.trans dex.2.1) (by decide)
   market d now := by
     refine ⟨⟨was.2.1, was.2.2.1, was.2.2.2, ?_⟩, rules⟩
-    have dex : (marketNow c' k).dex = (marketNow c k).dex := by
+    have dex : (marketAt c' k).dex = (marketAt c k).dex := by
       unfold OnlyMarketCounters at rules
       rw [rules]
     exact dex.symm.trans now.2.2.2
@@ -91,7 +91,7 @@ theorem sameRecord_market {pid k : Pubkey} {c c' : Chain}
 theorem sameRecord_portfolio {pid k : Pubkey} {c c' : Chain}
     (was : IsRecord (c.acctOrEmpty k) pid Rec.Portfolio.accountSize Rec.Portfolio.marker)
     (is : (c'.acctOrEmpty k).data.size = Rec.Portfolio.accountSize.toNat)
-    (dex : (portfolioNow c' k).dex = (portfolioNow c k).dex) : SameRecord pid c c' k where
+    (dex : (portfolioAt c' k).dex = (portfolioAt c k).dex) : SameRecord pid c c' k where
   noDex d := absurd (was.2.2.1.symm.trans d.2.1) (by decide)
   noNewDex d := absurd (is.symm.trans d.2.1) (by decide)
   market d now := absurd (is.symm.trans now.2.1) (by decide)

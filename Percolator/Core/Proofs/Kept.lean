@@ -15,7 +15,7 @@ namespace Percolator.Core.Proofs.Never
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit.Never Percolator.Core.Audit.Resolve
-open Percolator.Core.Audit (MarketOf)
+open Percolator.Core.Audit (MarketOf Fits PortfolioAt MarketAt dexAt marketAt portfolioAt)
 
 /-- `s` owns the token account, or its owner gave `s` an allowance. -/
 def MaySpend (a : ChainAcct) (s : Pubkey) : Prop := a.splOwner = s ∨ (a.splDelegateOpt = 1 ∧ a.splDelegateKey = s)
@@ -64,7 +64,7 @@ inductive Changed (pid dex : Pubkey) (sg : List Pubkey) (vault k : Pubkey) (a a'
       (spent : a'.splAmount.toNat < a.splAmount.toNat → k = vault ∨ ∃ s ∈ sg, MaySpend a s)
 
 def Kept (pid dex : Pubkey) (sg : List Pubkey) (c c' : Chain) : Prop :=
-  ∀ k, Changed pid dex sg (dexNow c dex).vaultPda k (c.acctOrEmpty k) (c'.acctOrEmpty k)
+  ∀ k, Changed pid dex sg (dexAt c dex).vaultPda k (c.acctOrEmpty k) (c'.acctOrEmpty k)
 
 /-! ### What follows for any such operation -/
 
@@ -155,7 +155,7 @@ theorem Kept.other_dex (h : Kept pid dex sg c c') (size : (c.acctOrEmpty k).data
 theorem Kept.spent (h : Kept pid dex sg c c') (token : (c.acctOrEmpty k).data.size = 165)
     (funded : (c.acctOrEmpty k).lamports ≠ 0)
     (fell : (c'.acctOrEmpty k).splAmount.toNat < (c.acctOrEmpty k).splAmount.toNat) :
-    k = (dexNow c dex).vaultPda ∨ ∃ s ∈ sg, MaySpend (c.acctOrEmpty k) s := by
+    k = (dexAt c dex).vaultPda ∨ ∃ s ∈ sg, MaySpend (c.acctOrEmpty k) s := by
   cases h k with
   | same eq =>
     rw [eq] at fell

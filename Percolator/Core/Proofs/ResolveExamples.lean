@@ -35,7 +35,7 @@ def resolveCall : Resolve.ResolveCall where
 
 /-- For any call, so that Lean compares no concrete account. -/
 theorem canResolve (d : Resolve.ResolveCall) (one : d.metas.length = 1) (size : d.ix.size = 1) (w : d.mkt.writable)
-    (is : Resolve.MarketAt d.mkt.old d.pid) (owed : d.mkt.before.totalPosPnl ≠ 0)
+    (is : Audit.MarketAt d.mkt.old d.pid) (owed : d.mkt.before.totalPosPnl ≠ 0)
     (rest : d.mkt.before.status = STATUS_WINDDOWN ∧ d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧
       d.mkt.before.rawBasisLong = 0 ∧ d.mkt.before.rawBasisShort = 0 ∧ d.mkt.before.activeLegs = 0) : d.ok :=
   Resolve.resolve_works d ⟨one, size, w, is, rest.1, rest.2.1, rest.2.2.1, rest.2.2.2.1, rest.2.2.2.2.1,
@@ -44,8 +44,8 @@ theorem canResolve (d : Resolve.ResolveCall) (one : d.metas.length = 1) (size : 
 theorem resolve_accepts : resolveCall.ok := by
   have owed : resolveCall.mkt.before.totalPosPnl ≠ 0 := by decide +kernel
   have writable : resolveCall.mkt.writable := by exact rfl
-  have isMarket : Resolve.MarketAt resolveCall.mkt.old resolveCall.pid := by
-    unfold Resolve.MarketAt IsRecord
+  have isMarket : Audit.MarketAt resolveCall.mkt.old resolveCall.pid := by
+    unfold Audit.MarketAt IsRecord
     decide +kernel
   have rest : resolveCall.mkt.before.status = STATUS_WINDDOWN ∧ resolveCall.mkt.before.oiLong = 0 ∧
       resolveCall.mkt.before.oiShort = 0 ∧ resolveCall.mkt.before.rawBasisLong = 0 ∧
@@ -79,11 +79,11 @@ def claimCall : Resolve.ClaimCall where
   unlinked := unlinked_nil
 
 theorem canClaim (d : Resolve.ClaimCall) (two : d.metas.length = 2) (apart : d.Distinct) (size : d.ix.size = 2)
-    (w : d.mkt.writable ∧ d.pfl.writable) (is : Resolve.MarketAt d.mkt.old d.pid ∧ Resolve.PortfolioAt d.pfl.old d.pid)
+    (w : d.mkt.writable ∧ d.pfl.writable) (is : Audit.MarketAt d.mkt.old d.pid ∧ Audit.PortfolioAt d.pfl.old d.pid)
     (rest : d.pfl.before.dex = d.mkt.before.dex ∧ d.mkt.before.status = STATUS_RESOLVED ∧ d.index < MAX_LEGS.toNat ∧
       d.leg.active ≠ 0 ∧ d.leg.market = d.mkt.key ∧ d.leg.side = SIDE_FLAT ∧ d.leg.rawBasis = 0 ∧
       d.leg.lockedMm = 0 ∧ d.pay ≤ d.mkt.before.realizedPool.toNat ∧ d.leg.posPnl ≤ d.mkt.before.totalPosPnl)
-    (fits : Resolve.Fits (d.pfl.before.capital.toNat + d.pay)) (room : Resolve.Room d.paid) : d.ok := by
+    (fits : Audit.Fits (d.pfl.before.capital.toNat + d.pay)) (room : Resolve.Room d.paid) : d.ok := by
   obtain ⟨a, b, c, e, f, g, h, i, j, k⟩ := rest
   exact Resolve.claim_works d ⟨two, apart, size, w.1, w.2, is.1, is.2, a, b, c, e, f, g, h, i, j, k, fits,
     fun _ => room⟩
@@ -94,20 +94,20 @@ theorem claim_accepts : claimCall.ok := by
     decide +kernel
   have writable : claimCall.mkt.writable ∧ claimCall.pfl.writable :=
     ⟨by exact rfl, by exact rfl⟩
-  have records : Resolve.MarketAt claimCall.mkt.old claimCall.pid ∧
-      Resolve.PortfolioAt claimCall.pfl.old claimCall.pid := by
-    unfold Resolve.MarketAt Resolve.PortfolioAt IsRecord
+  have records : Audit.MarketAt claimCall.mkt.old claimCall.pid ∧
+      Audit.PortfolioAt claimCall.pfl.old claimCall.pid := by
+    unfold Audit.MarketAt Audit.PortfolioAt IsRecord
     decide +kernel
   have rest : claimCall.pfl.before.dex = claimCall.mkt.before.dex ∧
       claimCall.mkt.before.status = STATUS_RESOLVED ∧ claimCall.index < MAX_LEGS.toNat ∧ claimCall.leg.active ≠ 0 ∧
       claimCall.leg.market = claimCall.mkt.key ∧ claimCall.leg.side = SIDE_FLAT ∧ claimCall.leg.rawBasis = 0 ∧
       claimCall.leg.lockedMm = 0 ∧ claimCall.pay ≤ claimCall.mkt.before.realizedPool.toNat ∧
       claimCall.leg.posPnl ≤ claimCall.mkt.before.totalPosPnl := by decide +kernel
-  have fits : Resolve.Fits (claimCall.pfl.before.capital.toNat + claimCall.pay) := by
-    unfold Resolve.Fits
+  have fits : Audit.Fits (claimCall.pfl.before.capital.toNat + claimCall.pay) := by
+    unfold Audit.Fits
     decide +kernel
   exact canClaim claimCall (by decide) apart (by decide) writable records rest fits (by
-    unfold Resolve.Room Resolve.Fits
+    unfold Resolve.Room Audit.Fits
     decide +kernel)
 
 /-- What `KeepsCovered` assumes: the accepted claim is on a market whose pool covers the gains that are left. -/

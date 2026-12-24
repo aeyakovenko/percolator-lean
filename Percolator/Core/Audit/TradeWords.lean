@@ -44,6 +44,15 @@ def initialMargins (c : Chain) (p : Pubkey) : Nat :=
   (((positions c p).filter (·.side ≠ SIDE_FLAT)).map fun l => im l (marketAt c l.market)).sum
 /-- How many positions with units `p` has in market `k`. -/
 def openIn (c : Chain) (p k : Pubkey) : Nat := ((legsIn c p k).filter (·.side ≠ SIDE_FLAT)).length
+/-- From `c` to `c'`, market `k` counts what the positions of `a` and `b` in it changed: open positions and units. If it
+    did not, it could never be resolved and closed. -/
+def CountsFollow (c c' : Chain) (a b k : Pubkey) : Prop :=
+  let m := marketAt c k; let m' := marketAt c' k
+  m'.activeLegs.toNat + openIn c a k + openIn c b k = m.activeLegs.toNat + openIn c' a k + openIn c' b k ∧
+  m'.rawBasisLong.toNat + onSide c SIDE_LONG k a + onSide c SIDE_LONG k b =
+    m.rawBasisLong.toNat + onSide c' SIDE_LONG k a + onSide c' SIDE_LONG k b ∧
+  m'.rawBasisShort.toNat + onSide c SIDE_SHORT k a + onSide c SIDE_SHORT k b =
+    m.rawBasisShort.toNat + onSide c' SIDE_SHORT k a + onSide c' SIDE_SHORT k b
 
 /-- One agreed trade in one market. Price 0 means the mark. -/
 structure Fill where

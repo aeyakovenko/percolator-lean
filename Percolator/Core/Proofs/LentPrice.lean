@@ -118,7 +118,7 @@ private theorem step_down (d : Price) (oi rawLong rawShort : UInt64) (long : oi 
 theorem price_owes (d : Price) (ok : d.ok) (dex k : Pubkey) (sane : Sane d.c d.pid dex)
     (exact_ : ExactCounts d.c d.pid dex) (owes : Owes d.c d.pid dex k) : Owes d.after d.pid dex k := by
   have allowed := (price_works d).mp ok
-  have old : MarketAt d.mkt.old d.pid := allowed.2.2.2.2.2.1
+  have old : Cranks.MarketAt d.mkt.old d.pid := allowed.2.2.2.2.2.1
   have live : d.mkt.before.status = STATUS_ACTIVE := allowed.2.2.2.2.2.2.1
   have fits := allowed
   unfold Price.Allowed at fits

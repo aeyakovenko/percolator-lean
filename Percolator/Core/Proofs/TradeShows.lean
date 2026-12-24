@@ -24,7 +24,7 @@ namespace Percolator.Core.Proofs.TradeAttempts
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Exact
 open Percolator.Core.Audit.Never (vaultOf)
-open Percolator.Core.Audit.Never (OnlyMarketCounters dexNow marketNow)
+open Percolator.Core.Audit.Never (OnlyMarketCounters)
 open Percolator.Core.Proofs.Never (LiveDex SaneOpStep Step)
 
 variable {run : Ptr → SolanaM Unit} {op : UInt8}
@@ -178,7 +178,7 @@ structure Quiet (d : Attempt run op 0) : Prop where
   clean : Clean d
   dexes : ∀ k, DexOf d.c d.pid k ∨ DexOf d.committed d.pid k → d.committed.acctOrEmpty k = d.c.acctOrEmpty k
   markets : ∀ x k, MarketOf d.committed d.pid x k → MarketOf d.c d.pid x k ∧
-    OnlyMarketCounters (marketNow d.c k) (marketNow d.committed k)
+    OnlyMarketCounters (marketAt d.c k) (marketAt d.committed k)
   portfolios : ∀ x k, PortfolioOf d.committed d.pid x k → PortfolioOf d.c d.pid x k
   sane : ∀ x, Sane d.c d.pid x → Sane d.committed d.pid x
   exact_ : ∀ x, ExactCounts d.c d.pid x → ExactCounts d.committed d.pid x
@@ -187,8 +187,8 @@ structure Quiet (d : Attempt run op 0) : Prop where
       d.committed.acctOrEmpty v = d.c.acctOrEmpty v
 
 theorem Quiet.step {d : Attempt run op 0} (quiet : Quiet d) : Step d.pid d.c d.committed := by
-  have same : ∀ k, DexOf d.c d.pid k → dexNow d.committed k = dexNow d.c k := fun k is => by
-    unfold dexNow
+  have same : ∀ k, DexOf d.c d.pid k → dexAt d.committed k = dexAt d.c k := fun k is => by
+    unfold dexAt
     rw [quiet.dexes k (.inl is)]
   refine ⟨fun k live => ⟨⟨?_, ?_⟩, ?_⟩, fun x k is => .inl (quiet.markets x k is),
     fun x k is => .inl (quiet.portfolios x k is), fun k is => .inl ?_, fun k live => ?_⟩
@@ -259,11 +259,11 @@ theorem Trades.quiet {d : Attempt run op 0} (shows : Trades d) (ok : d.ok) (sane
         (.inr ⟨is.1, no_answer (.inr (.inl is.2.2.1))⟩) with traded | same
     · obtain ⟨f, mem, rfl⟩ := List.mem_map.mp traded
       obtain ⟨-, m, now⟩ := TradeDone.market_after done mem
-      have now : marketNow d.committed f.market = TradeDone.marketWith (marketNow d.c f.market) m := now
+      have now : marketAt d.committed f.market = TradeDone.marketWith (marketAt d.c f.market) m := now
       rw [now]
       rfl
     · have same : d.committed.acctOrEmpty k = d.c.acctOrEmpty k := same
-      unfold marketNow
+      unfold marketAt
       rw [same]
       rfl
   · by_cases one : k = t.a ∨ k = t.b
@@ -306,8 +306,8 @@ theorem Takes.quiet {d : Attempt run op 0} (shows : Takes d) (ok : d.ok) (sane :
   have here : Sane d.c d.pid h.dex := sane h.dex
   have kinds := TakeoverDone.kinds_after done here
   obtain ⟨account, long, short, legs, now⟩ := TakeoverDone.market_after done here
-  have now : marketNow d.committed h.market =
-      { marketNow d.c h.market with rawBasisLong := long, rawBasisShort := short, activeLegs := legs } := now
+  have now : marketAt d.committed h.market =
+      { marketAt d.c h.market with rawBasisLong := long, rawBasisShort := short, activeLegs := legs } := now
   refine ⟨still.1, still.2, fun k is => ?_, fun x k is => ⟨TakeoverDone.was_market done here is, ?_⟩, fun x k is => ?_,
     fun x s => ?_, fun x was => ?_, fun x v owner size => ?_⟩
   · have size : (d.c.acctOrEmpty k).data.size = Rec.Dex.size.toNat ∨
@@ -324,11 +324,11 @@ theorem Takes.quiet {d : Attempt run op 0} (shows : Takes d) (ok : d.ok) (sane :
     · exact sizes.2.2.1 (z.symm.trans was)
     · exact sizes.2.2.1 (z.symm.trans (account.2.2.1.trans was))
   · rcases TakeoverDone.traded_or_kept done (.inr is.2.1) with rfl | same
-    · change OnlyMarketCounters (marketNow d.c h.market) (marketNow d.committed h.market)
+    · change OnlyMarketCounters (marketAt d.c h.market) (marketAt d.committed h.market)
       rw [now]
       rfl
     · have same : d.committed.acctOrEmpty k = d.c.acctOrEmpty k := same
-      unfold marketNow
+      unfold marketAt
       rw [same]
       rfl
   · by_cases one : k = h.loser ∨ k = h.taker

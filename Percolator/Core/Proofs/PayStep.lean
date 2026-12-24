@@ -23,20 +23,20 @@ private theorem payIn_step {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind)
   cases kind with
   | portfolio =>
     refine sameRecord_portfolio takes.1 (there ▸ after.1.2.2.1) ?_
-    unfold portfolioNow
+    unfold portfolioAt
     rw [there]
     change (Rec.Portfolio.readBytes d.goal.new.data).dex = (Rec.Portfolio.readBytes d.goal.old.data).dex
     rw [show Rec.Portfolio.readBytes d.goal.new.data = _ from got]
   | insurance =>
     refine sameRecord_market takes.1 (there ▸ after.1.2.2.1) ?_
-    unfold marketNow
+    unfold marketAt
     rw [there]
     change OnlyMarketCounters (Rec.Market.readBytes d.goal.old.data) _
     rw [show Rec.Market.readBytes d.goal.new.data = _ from got]
     rfl
   | buffer =>
     refine sameRecord_market takes.1 (there ▸ after.1.2.2.1) ?_
-    unfold marketNow
+    unfold marketAt
     rw [there]
     change OnlyMarketCounters (Rec.Market.readBytes d.goal.old.data) _
     rw [show Rec.Market.readBytes d.goal.new.data = _ from got]
@@ -76,7 +76,7 @@ private theorem claimReward_step (d : Audit.ClaimReward.Call) (ok : d.ok) : Step
   have there : d.committed.acctOrEmpty d.mkt.key = d.mkt.new := (d.after_survivor ok is.1).symm
   refine step_of_payment d.mkt.key (sameRecord_market isMkt (there ▸ is.2.2.1) ?_)
     (Audit.ClaimReward.tokensArrive d ok).2.2 fun k out => (Audit.ClaimReward.nothingElseChanges d ok).1 k ?_
-  · unfold marketNow
+  · unfold marketAt
     rw [there]
     change OnlyMarketCounters d.mkt.before d.mkt.after
     rw [pays]

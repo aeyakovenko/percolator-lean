@@ -32,7 +32,7 @@ private theorem along_sane (ops : OpsStep) {dep : Deployment} {Inv : Chain → P
     Numbered c' dep.progId ∧ Inv c' ∧ ∀ dex, Positions.Sane c' dep.progId dex := by
   have next : ∀ a b, Numbered a dep.progId → Step dep.progId a b → Numbered b dep.progId := by
     intro a b numbered step
-    have dex : ∀ d, DexOf b dep.progId d → (b.acctOrEmpty d).lamports ≠ 0 ∧ (dexNow b d).nextMarketId ≠ 0 := by
+    have dex : ∀ d, DexOf b dep.progId d → (b.acctOrEmpty d).lamports ≠ 0 ∧ (dexAt b d).nextMarketId ≠ 0 := by
       intro d is
       refine (step.fresh d is).elim (fun was => ?_) id
       have old := numbered.dexes d was
@@ -118,10 +118,10 @@ theorem rulesNeverChange (ops : OpsStep) : RulesNeverChange := by
   intro dep d k c c' reached was ⟨between, path⟩ is same
   have numbered := reached_numbered ops reached
   obtain ⟨live, below, -⟩ := numbered.markets d k was
-  let first := marketNow c k
-  have end_ := along ops (Inv := fun x => LiveDex x dep.progId d ∧ first.marketId < (dexNow x d).nextMarketId ∧
-      (MarketOf x dep.progId d k → OnlyMarketCounters first (marketNow x k) ∨
-        first.marketId < (marketNow x k).marketId))
+  let first := marketAt c k
+  have end_ := along ops (Inv := fun x => LiveDex x dep.progId d ∧ first.marketId < (dexAt x d).nextMarketId ∧
+      (MarketOf x dep.progId d k → OnlyMarketCounters first (marketAt x k) ∨
+        first.marketId < (marketAt x k).marketId))
     path reached numbered ⟨live, below, fun _ => .inl (counters_refl _)⟩ (by
       intro a b _ numbered step _ ⟨live, below, market⟩
       obtain ⟨now, up⟩ := step.dexes d live

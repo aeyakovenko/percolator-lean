@@ -213,12 +213,12 @@ theorem core_accounts (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeploy
     all_goals rfl
   rw [request] at run
   obtain ⟨-, -, -, only, size, sized, -, -, -, still⟩ := DepositArrives.coreTakes d.kind run
-  obtain ⟨dexWas, dexNow⟩ := holds d.dex.key (.head _)
-  obtain ⟨marketWas, marketNow⟩ := holds d.mkt.key (.tail _ (.head _))
-  have now := dexNow (congrArg (·.data.size) still) (by
+  obtain ⟨dexWas, dexAt⟩ := holds d.dex.key (.head _)
+  obtain ⟨marketWas, marketAt⟩ := holds d.mkt.key (.tail _ (.head _))
+  have now := dexAt (congrArg (·.data.size) still) (by
     rw [← dexWas.2.2]
     exact dexSmall)
-  have now' := marketNow size (by
+  have now' := marketAt size (by
     rw [sized]
     decide)
   have same := shell d d.dex.key

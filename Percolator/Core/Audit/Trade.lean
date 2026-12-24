@@ -16,10 +16,6 @@ never opens anything** (`Asked`).
 The sentences here are about one successful call, a `Deal`: the chain before, the chain after, the two portfolios and
 what they traded. It speaks of a DEX in which what is always true holds (`Sane`), and it is true again afterwards (11).
 
-**Proofs.** 1 to 11b and `TradesNothing` are proved in `Proofs/TradePage` from what the program's proof shows of every
-accepted call (`Proofs/TradeDone.Done`); 19 is proved outright, and so are the statements about a `Call` on the two
-other pages.
-
 Accounts and data: both operations are passed the markets in ascending order of their numbers, up to 16, among them
 every market in which either portfolio holds a position. The data is the operation's number, then 18 bytes for each
 passed market (`orders`); it may be longer. Quantity 0: the market is only looked at. At most 8 markets are traded: a
@@ -29,8 +25,6 @@ call that trades a ninth is refused. A call that trades nothing is allowed and c
 A spread (buy one market, sell another) is two calls in one transaction, the second with the portfolios swapped; if one
 fails, both fail. Margins are checked after each call, so a spread that only works as a whole does not go through.
 One call takes it as two fills in Op 23, where the taker chooses each side.
-
-Not repeated here, but they have to follow: the headline page's 1b (what opening asks), 2 (isolation) and 4a, 4c.
 -/
 set_option autoImplicit false
 
@@ -154,8 +148,8 @@ def BothGainsOrNone (d : Deal) : Prop := ∀ f ∈ d.fills,
     (f.m d.before).totalPosPnl.toNat + unpaid d.after f.buyer f.market + unpaid d.after f.seller f.market
 
 /-- 7. **Open interest** changes by what was opened minus what both sides closed. A trade cuts nobody: a market that no
-liquidation has cut stays so. There a position that is closed in full and has no unpaid gain leaves its place free
-(`Proofs.TradeDone.place_free`). -/
+liquidation has cut stays so. There a position that is closed in full and has no unpaid gain leaves its place
+free. -/
 def OpenInterest (d : Deal) : Prop := ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after
   m'.oiLong.toNat + f.bothClose d.before = m.oiLong.toNat + f.bothOpen d.before ∧
   m'.oiShort.toNat + f.bothClose d.before = m.oiShort.toNat + f.bothOpen d.before ∧
@@ -205,21 +199,15 @@ def OthersKeepTheirs (d : Deal) : Prop := ∀ ps : List Pubkey, ps.Nodup →
 
 /-- 11. **Nothing else changes.** Only the two portfolios, the traded markets and, in Op 23, the matcher's account
 (`written`). In a portfolio only money, margins and the positions in traded markets; in a market no price, rule, key,
-status or buffer. Insurance is only lent, up to the market's limit. The market's count of open positions and its unit
-totals of both sides change by exactly what the two traders' positions change (otherwise a market could never be
-resolved). What these sentences assume (`Sane`) is true again. -/
+status or buffer. Insurance is only lent, up to the market's limit. The market's counts follow the two traders'
+positions exactly. What these sentences assume (`Sane`) is true again. -/
 def NothingElseChanges (d : Deal) (written : List Pubkey) : Prop :=
   (∀ k, k ∉ d.a :: d.b :: written ++ d.fills.map (·.market) → d.after.acctOrEmpty k = d.before.acctOrEmpty k) ∧
   Sane d.after d.pid d.dex ∧
   (∀ p ∈ [d.a, d.b], OnlySums (portfolioAt d.before p) (portfolioAt d.after p) ∧
     ∀ l, l.market ∉ d.fills.map (·.market) → (l ∈ positions d.before p ↔ l ∈ positions d.after p)) ∧
-  ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after; let k := f.market
-    m'.activeLegs.toNat + openIn d.before d.a k + openIn d.before d.b k =
-      m.activeLegs.toNat + openIn d.after d.a k + openIn d.after d.b k ∧
-    m'.rawBasisLong.toNat + onSide d.before SIDE_LONG k d.a + onSide d.before SIDE_LONG k d.b =
-      m.rawBasisLong.toNat + onSide d.after SIDE_LONG k d.a + onSide d.after SIDE_LONG k d.b ∧
-    m'.rawBasisShort.toNat + onSide d.before SIDE_SHORT k d.a + onSide d.before SIDE_SHORT k d.b =
-      m.rawBasisShort.toNat + onSide d.after SIDE_SHORT k d.a + onSide d.after SIDE_SHORT k d.b ∧
+  ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after
+    CountsFollow d.before d.after d.a d.b f.market ∧
     m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
                   rawBasisShort := m'.rawBasisShort,
                   activeLegs := m'.activeLegs, rewardAccrued := m'.rewardAccrued, premiumEwma := m'.premiumEwma,

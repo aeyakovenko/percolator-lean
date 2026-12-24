@@ -85,8 +85,7 @@ def ReducingAtTheMarkWorks : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed 
 /-- 17. **Every other trade works too**, with the same credit (`CanTrade`). In a market that a liquidation has cut,
 rounding can make a position slightly larger, so a small cushion on the margin is asked there (`cushion`). While one
 side has units and no contract left, nothing can be opened: `ClearPosition` ends that, and anybody may call it
-(`Portfolio`, 14). Who is not `Fresh` refreshes first: after UpdatePortfolio a portfolio is
-(`Proofs.Portfolio.refreshed_is_fresh`), so a refresh and the trade can go in one transaction. -/
+(`Portfolio`, 14). Who is not `Fresh` refreshes first, in the same transaction if they like. -/
 def TradingWorks : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
   VaultCovers t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →
   CanTrade t.c t.buyer.key t.seller.key t.fills → t.ok

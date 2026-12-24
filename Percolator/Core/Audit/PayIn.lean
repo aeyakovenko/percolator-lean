@@ -16,11 +16,7 @@ Anybody may pay into any portfolio and any market. The program does not check th
 before you sign: what you pay into a portfolio belongs to its owner, and only they can take it out. What you pay into
 the insurance or the buffer is not yours any more: the key that the market names can take it out, and if it names
 none, the money goes to another pot when the market is resolved (Op 16).
-
-There is one predicate `Allowed`: every successful call meets it (1), and a call that meets it succeeds if the token
-program accepts the payment (2). Then what the call does. A refused call changes nothing: the runtime ensures it.
-
-Token-2022 is refused (`TokenProgramAllowed`).
+How to read `Allowed`: AUDIT.md, part 3.
 -/
 set_option autoImplicit false
 
@@ -129,7 +125,6 @@ def TheMoneyIsThere : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
 def StaysSane : Prop := ∀ (kind : Goal) (d : Call kind) (dex : Pubkey), d.ok → Sane d.c d.pid dex →
   Sane d.after d.pid dex
 
-/-- All seven sentences. -/
 def Promises : Prop := OnlyIf ∧ Works ∧ GoalGetsIt ∧ NothingElseChanges ∧ TokensArrive ∧ TheMoneyIsThere ∧ StaysSane
 
 /-- `signed` succeeds and nothing stops the payment. `unsigned`, the same call without the signature, is refused. -/

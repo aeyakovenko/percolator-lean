@@ -56,7 +56,10 @@ theorem othersKeepTheirs : OthersKeepTheirs d := TradeDone.othersKeepTheirs done
 
 theorem nothingElseChanges : NothingElseChanges d matcher := by
   obtain ⟨_, _, _, _, _, -, -, -, written⟩ := done.calculation
-  exact ⟨written.only, TradeDone.nothingElseChanges done sane⟩
+  have ⟨sane', rest, markets⟩ := TradeDone.nothingElseChanges done sane
+  exact ⟨written.only, sane', rest, fun f mem =>
+    have ⟨legs, long, short, more⟩ := markets f mem
+    ⟨⟨legs, long, short⟩, more⟩⟩
 
 omit sane in
 theorem accountsStay : AccountsStay d := by

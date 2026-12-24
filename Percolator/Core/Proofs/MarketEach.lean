@@ -12,13 +12,13 @@ open Percolator.Core.Proofs.Never
 
 /-- What a market of before must be afterwards. -/
 def Good (c c' : Chain) (k : Pubkey) : Prop :=
-  OnlyMarketCounters (marketNow c k) (marketNow c' k) ∧ (marketNow c k).status ≤ (marketNow c' k).status ∧
-  (marketNow c' k).status ≤ STATUS_RESOLVED
+  OnlyMarketCounters (marketAt c k) (marketAt c' k) ∧ (marketAt c k).status ≤ (marketAt c' k).status ∧
+  (marketAt c' k).status ≤ STATUS_RESOLVED
 
 /-- One account: a market stays one, and a new one is active. -/
 def Last (c c' : Chain) (pid k : Pubkey) : Prop :=
   (∀ dex, MarketOf c pid dex k → MarketOf c' pid dex k ∧ Good c c' k) ∧
-  (∀ dex, MarketOf c' pid dex k → MarketOf c pid dex k ∨ (marketNow c' k).status = STATUS_ACTIVE)
+  (∀ dex, MarketOf c' pid dex k → MarketOf c pid dex k ∨ (marketAt c' k).status = STATUS_ACTIVE)
 
 theorem markets_of {c c' : Chain} {pid : Pubkey} (each : ∀ k, Last c c' pid k) : MarketsLast pid c c' :=
   ⟨fun dex k is => .inl ((each k).1 dex is), fun dex k is => (each k).2 dex is⟩
@@ -29,8 +29,8 @@ theorem markets_of {c c' : Chain} {pid : Pubkey} (each : ∀ k, Last c c' pid k)
 theorem Last.same {c c' : Chain} {pid k : Pubkey} (statuses : Statuses c pid)
     (data : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data)
     (owner : (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner) : Last c c' pid k := by
-  have market : marketNow c' k = marketNow c k := by
-    unfold marketNow
+  have market : marketAt c' k = marketAt c k := by
+    unfold marketAt
     rw [data]
   have is : ∀ dex, MarketOf c' pid dex k ↔ MarketOf c pid dex k := fun dex => by
     unfold MarketOf marketAt
@@ -49,12 +49,12 @@ theorem Last.none {c c' : Chain} {pid k : Pubkey} (before : (c.acctOrEmpty k).da
 theorem Last.market {c c' : Chain} {pid dex k : Pubkey} (statuses : Statuses c pid) (was : MarketOf c pid dex k)
     (owner : (c'.acctOrEmpty k).owner = pid) (size : (c'.acctOrEmpty k).data.size = Rec.Market.size.toNat)
     (marker : byteArrayReadU32 (c'.acctOrEmpty k).data 0 = Rec.Market.marker)
-    (rules : OnlyMarketCounters (marketNow c k) (marketNow c' k))
-    (status : (marketNow c' k).status = (marketNow c k).status ∨
-      ((marketNow c k).status ≤ (marketNow c' k).status ∧ (marketNow c' k).status ≤ STATUS_RESOLVED)) :
+    (rules : OnlyMarketCounters (marketAt c k) (marketAt c' k))
+    (status : (marketAt c' k).status = (marketAt c k).status ∨
+      ((marketAt c k).status ≤ (marketAt c' k).status ∧ (marketAt c' k).status ≤ STATUS_RESOLVED)) :
     Last c c' pid k := by
   have dexSame : (marketAt c' k).dex = (marketAt c k).dex := by
-    change (marketNow c' k).dex = (marketNow c k).dex
+    change (marketAt c' k).dex = (marketAt c k).dex
     rw [rules]
   have new : ∀ x, MarketOf c pid x k → MarketOf c' pid x k := fun x is =>
     ⟨owner, size, marker, dexSame.trans is.2.2.2⟩
@@ -65,7 +65,7 @@ theorem Last.market {c c' : Chain} {pid dex k : Pubkey} (statuses : Statuses c p
 
 /-- No market before; afterwards it is active, if it is one. -/
 theorem Last.new {c c' : Chain} {pid k : Pubkey} (none : ∀ dex, ¬ MarketOf c pid dex k)
-    (active : (marketNow c' k).status = STATUS_ACTIVE) : Last c c' pid k :=
+    (active : (marketAt c' k).status = STATUS_ACTIVE) : Last c c' pid k :=
   ⟨fun dex is => absurd is (none dex), fun _ _ => .inr active⟩
 
 /-- Only the accounts in `keys` change. -/
@@ -98,7 +98,7 @@ theorem of_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Atte
   refine ⟨fun dex k is => .inl ?_, fun dex k is => ?_⟩
   · obtain ⟨now, good⟩ := (each k).1 dex is
     have eq := there k now.2.1
-    unfold Good marketNow MarketOf marketAt at *
+    unfold Good MarketOf marketAt at *
     rw [eq]
     exact ⟨now, good⟩
   · have lives : (d.committed.acctOrEmpty k).lamports ≠ 0 := (sane dex).2.2.2 k (.inr (.inl is))
@@ -109,7 +109,7 @@ theorem of_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Atte
       exact is
     rcases (each k).2 dex new with old | active
     · exact .inl old
-    · unfold marketNow at active ⊢
+    · unfold marketAt at active ⊢
       rw [eq] at active
       exact .inr active
 

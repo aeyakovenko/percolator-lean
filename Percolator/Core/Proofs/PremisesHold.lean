@@ -116,9 +116,9 @@ theorem claimed_ok : claimed.ok ∧ claimed.pay = 4 := by
   · rw [m, p, l, pays]
     decide +kernel
   · rw [p, pays]
-    unfold Resolve.Fits
+    unfold Audit.Fits
     decide +kernel
-  · unfold Resolve.ClaimCall.paid Resolve.Room Resolve.Fits
+  · unfold Resolve.ClaimCall.paid Resolve.Room Audit.Fits
     rw [m, l, pays]
     decide +kernel
 

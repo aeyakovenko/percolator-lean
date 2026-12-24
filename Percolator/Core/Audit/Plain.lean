@@ -7,14 +7,6 @@ About token accounts, vaults and plain numbers. A page over the new records can 
 -/
 set_option autoImplicit false
 
-namespace Percolator.Core.Impl
-
-/-- Exact ceiling division `⌈a / d⌉` matching `mulDiv64Ceil` (0 when `a = 0` or `d = 0`). -/
-def ceilDiv (a d : Nat) : Nat :=
-  if a = 0 ∨ d = 0 then 0 else (a + d - 1) / d
-
-end Percolator.Core.Impl
-
 namespace Percolator.Core.Audit
 open LeanSVM LeanSVM.Verify
 

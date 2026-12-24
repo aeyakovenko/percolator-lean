@@ -25,7 +25,6 @@ namespace Percolator.Core.Proofs.TradeAttempts
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Headline (LossesFit)
-open Percolator.Core.Audit.Never (portfolioNow)
 open Percolator.Core.Proofs.Never (GrowthAllowed GrowthOpStep Statuses)
 
 variable {run : Ptr → SolanaM Unit} {op : UInt8}

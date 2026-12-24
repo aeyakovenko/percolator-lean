@@ -57,7 +57,7 @@ structure MoneyStep (dep : Deployment) (c c' : Chain) : Prop where
 
 theorem vault_step {pid d : Pubkey} {c c' : Chain} (step : Step pid c c') (numbered : Numbered c pid)
     (was : DexOf c pid d) : DexOf c' pid d ∧ vaultOf c' d = vaultOf c d ∧
-    (dexNow c' d).quoteMint = (dexNow c d).quoteMint := by
+    (dexAt c' d).quoteMint = (dexAt c d).quoteMint := by
   have live : LiveDex c pid d := ⟨was, (numbered.dexes d was).1⟩
   have keys := step.keys d live
   refine ⟨(step.dexes d live).1.1, ?_, ?_⟩
@@ -97,7 +97,7 @@ theorem safe_of {pid d : Pubkey} {c c' : Chain} (step : Step pid c c') (numbered
   obtain ⟨init, mintIs, owner, delegate, close, native⟩ := usable
   refine ⟨?_, ?_, ?_⟩
   · change (c'.acctOrEmpty (vaultOf c' d)).isInitSplTokenV1 ∧
-      (c'.acctOrEmpty (vaultOf c' d)).splMint = (dexNow c' d).quoteMint ∧
+      (c'.acctOrEmpty (vaultOf c' d)).splMint = (dexAt c' d).quoteMint ∧
       (c'.acctOrEmpty (vaultOf c' d)).splOwner = vaultOf c' d ∧
       (c'.acctOrEmpty (vaultOf c' d)).splDelegateOpt = 0 ∧
       (c'.acctOrEmpty (vaultOf c' d)).splCloseAuthOpt = 0 ∧ (c'.acctOrEmpty (vaultOf c' d)).splIsNative = 0

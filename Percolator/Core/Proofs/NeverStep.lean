@@ -21,7 +21,7 @@ namespace Percolator.Core.Proofs.Never
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit.Never Percolator.Core.Audit.Resolve
-open Percolator.Core.Audit (MarketOf)
+open Percolator.Core.Audit (MarketOf Fits PortfolioAt MarketAt dexAt marketAt portfolioAt)
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.VerifiedHandler
 
 /-! ### One lemma per operation -/

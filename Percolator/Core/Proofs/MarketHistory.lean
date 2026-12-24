@@ -19,8 +19,8 @@ theorem marketsLast_other {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours :
     (statuses : Statuses c dep.progId) (step : EntryStep dep c (.other p) c') : MarketsLast dep.progId c c' := by
   refine ⟨fun dex k is => .inl ?_, fun dex k is => .inl ?_⟩
   · obtain ⟨owner, data, -⟩ := other_data ours step k is.1
-    have same : marketNow c' k = marketNow c k := by
-      unfold marketNow
+    have same : marketAt c' k = marketAt c k := by
+      unfold marketAt
       rw [data]
     refine ⟨?_, same ▸ rfl, same ▸ UInt8.le_refl _, same ▸ statuses dex k is⟩
     unfold MarketOf Audit.marketAt at is ⊢
@@ -86,8 +86,8 @@ theorem reached_statuses (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, M
       have was : MarketOf a dep.progId d k := by
         unfold MarketOf Audit.marketAt at is ⊢
         rwa [same] at is
-      have view : marketNow (reapZeroLamportAccounts a) k = marketNow a k := by
-        unfold marketNow
+      have view : marketAt (reapZeroLamportAccounts a) k = marketAt a k := by
+        unfold marketAt
         rw [same]
       exact view ▸ statuses d k was
     refine ih ?_ kept
@@ -102,8 +102,8 @@ theorem reached_statuses (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, M
       have was : MarketOf a dep.progId d k := by
         unfold MarketOf Audit.marketAt at is ⊢
         rwa [same] at is
-      have view : marketNow b k = marketNow a k := by
-        unfold marketNow
+      have view : marketAt b k = marketAt a k := by
+        unfold marketAt
         rw [same]
       exact view ▸ statuses d k was
     refine ih ?_ kept

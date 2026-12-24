@@ -95,8 +95,7 @@ def NothingElseChanges : Prop := ∀ d : Call, d.ok → d.OnlyChanges [d.dex.key
 /-- 5. What is true in a dex stays true, in every dex. -/
 def KeepsSane : Prop := ∀ d : Call, d.ok → ∀ dex, Positions.Sane d.c d.pid dex → Positions.Sane d.after d.pid dex
 
-/-- A dex that no market or portfolio names yet is sane, and its vault covers it: it owes nothing.
-    That over every history nothing names a dex before it exists is to be proved in History. -/
+/-- A dex that no market or portfolio names yet is sane, and its vault covers it: it owes nothing. -/
 def StartsBacked : Prop := ∀ d : Call, d.ok →
   (∀ k, ¬ MarketOf d.c d.pid d.dex.key k ∧ ¬ PortfolioOf d.c d.pid d.dex.key k) →
   Positions.Sane d.after d.pid d.dex.key ∧ VaultCovers d.after d.pid d.dex.key d.vault.key

@@ -264,7 +264,7 @@ theorem lendSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LendStep op :=
 theorem step {dep : Deployment} {dex k : Pubkey} {c c' : Chain} {e : TxEntry} (next : Next dep dex c e c')
     (is : MarketOf c dep.progId dex k) (now : MarketOf c' dep.progId dex k) :
     Within c c' k ∨ (Lends c c' k ∧ ∃ metas sg data calls, e = .ours metas sg data calls ∧
-      Signed (byteArrayRead data 0) sg (marketNow c k)) := by
+      Signed (byteArrayRead data 0) sg (marketAt c k)) := by
   obtain ⟨reached, -, one⟩ := next
   have sane := (reached_sane opsStep reached).2
   have numbered := reached_numbered opsStep reached
@@ -278,7 +278,7 @@ theorem step {dep : Deployment} {dex k : Pubkey} {c c' : Chain} {e : TxEntry} (n
     have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
     obtain ⟨run, routed, each⟩ := lendSteps _ listed
     have all := Pays.of_call routed (Q := fun b => b = c' → Within c b k ∨
-        (Lends c b k ∧ Signed (byteArrayRead data 0) sg (marketNow c k))) entry rfl one
+        (Lends c b k ∧ Signed (byteArrayRead data 0) sg (marketAt c k))) entry rfl one
       (fun d ok pid start _ signers done => by
         have within := each d ok (fun x => pid ▸ start ▸ sane x) dex k (pid ▸ start ▸ is)
         -- a market keeps its SOL, so the end of the transaction keeps it
@@ -286,7 +286,7 @@ theorem step {dep : Deployment} {dex k : Pubkey} {c c' : Chain} {e : TxEntry} (n
           refine d.after_acct ok (.inl ?_)
           rw [done]
           exact saneAfter.2.2.2 k (.inr (.inl now))
-        unfold Within PricesStay Lends lent marketNow at within ⊢
+        unfold Within PricesStay Lends lent marketAt at within ⊢
         rw [← eq, ← start, ← signers]
         exact within) rfl
     exact all.imp_right fun ⟨lends, signed⟩ => ⟨lends, metas, sg, data, calls, rfl, signed⟩

@@ -6,8 +6,7 @@ import Percolator.Core.Program
 /-! # Nobody's money gets stuck
 
 A market is dead if it winds down or its price is older than it allows. Its money can still be released, whatever
-anybody did before, without anybody's signature, and nobody loses to the release itself. Proofs: the end of
-`Proofs/RowTables.lean`. -/
+anybody did before, without anybody's signature, and nobody loses to the release itself. -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Audit.Exit
@@ -37,8 +36,6 @@ def OthersAreYoung (c : Chain) (mkt p : Pubkey) : Prop :=
   ∀ l ∈ positions c p, l.market ≠ mkt → (marketAt c l.market).status = STATUS_ACTIVE → Young c (marketAt c l.market)
 
 /-! ### The calls and the money -/
-
-/-! `Unsigned` (calls in one slot that nobody signs) is defined on `Headline.lean`. -/
 
 /-! Money is a portfolio's free and locked money (`Headline.money`). The last price of a market is the one that it
 has now: winding down stops it. -/

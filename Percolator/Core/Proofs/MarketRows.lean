@@ -43,7 +43,7 @@ private theorem market_of {c : Chain} {pid k : Pubkey}
 private theorem counters {c c' : Chain} {pid dex k : Pubkey} (statuses : Statuses c pid) (was : MarketOf c pid dex k)
     (owner : (c'.acctOrEmpty k).owner = pid) (size : (c'.acctOrEmpty k).data.size = Rec.Market.size.toNat)
     (marker : byteArrayReadU32 (c'.acctOrEmpty k).data 0 = Rec.Market.marker) {p i r : UInt64}
-    (now : marketNow c' k = { marketNow c k with buffer := p, insurance := i, rewardAccrued := r }) :
+    (now : marketAt c' k = { marketAt c k with buffer := p, insurance := i, rewardAccrued := r }) :
     Last c c' pid k :=
   .market statuses was owner size marker (by rw [now]; rfl) (.inl (by rw [now]))
 
@@ -88,14 +88,14 @@ theorem price_market : MarketOpStep IxOp.updateOracle :=
     obtain ⟨now, -, is, only⟩ := price_effect call done
     refine of_keys statuses [call.mkt.key] (fun k out => call.after_of_onlyChanges done only out) fun k m => ?_
     obtain rfl := List.mem_singleton.mp m
-    have eq : marketNow call.after call.mkt.key = call.mkt.after := rfl
-    have before : marketNow call.c call.mkt.key = call.mkt.before := rfl
+    have eq : marketAt call.after call.mkt.key = call.mkt.after := rfl
+    have before : marketAt call.c call.mkt.key = call.mkt.before := rfl
     refine .market (dex := call.mkt.before.dex) statuses ⟨old.2.1, old.2.2.1, old.2.2.2, rfl⟩ is.2.1 is.2.2.1 is.2.2.2
       ?_ (.inl ?_)
-    · change OnlyMarketCounters (marketNow call.c call.mkt.key) (marketNow call.after call.mkt.key)
+    · change OnlyMarketCounters (marketAt call.c call.mkt.key) (marketAt call.after call.mkt.key)
       rw [eq, before, now]
       rfl
-    · change (marketNow call.after call.mkt.key).status = (marketNow call.c call.mkt.key).status
+    · change (marketAt call.after call.mkt.key).status = (marketAt call.c call.mkt.key).status
       rw [eq, before, now]
 
 open Percolator.Core.Audit.Cranks in
@@ -131,12 +131,12 @@ theorem deposit_market (kind : Audit.PayIn.Goal) :
         exact .none (not_market (.inr (.inr (.inl takes.1.2.2.1))))
           (not_market (.inr (.inr (.inl after.1.2.2.1))))
       | insurance =>
-        have gained : marketNow call.after call.goal.key = { marketNow call.c call.goal.key with
-            insurance := (marketNow call.c call.goal.key).insurance + call.amount } := got
+        have gained : marketAt call.after call.goal.key = { marketAt call.c call.goal.key with
+            insurance := (marketAt call.c call.goal.key).insurance + call.amount } := got
         exact counters statuses (market_of takes.1) after.1.2.1 after.1.2.2.1 after.1.2.2.2 gained
       | buffer =>
-        have gained : marketNow call.after call.goal.key = { marketNow call.c call.goal.key with
-            buffer := (marketNow call.c call.goal.key).buffer + call.amount } := got
+        have gained : marketAt call.after call.goal.key = { marketAt call.c call.goal.key with
+            buffer := (marketAt call.c call.goal.key).buffer + call.amount } := got
         exact counters statuses (market_of takes.1) after.1.2.1 after.1.2.2.1 after.1.2.2.2 gained
     · exact token_none done moves.source.2.1 (moves.sourceBytes.2.1.trans moves.source.2.1)
     · exact token_none done moves.destination.2.1 (moves.destinationBytes.2.1.trans moves.destination.2.1)
@@ -174,7 +174,7 @@ theorem potPayout_market (pot : Audit.PotPayout.Pot) : MarketOpStep pot.op :=
       (fun k out => call.after_of_onlyChanges done only out) fun k m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with rfl | rfl | rfl
-    · have moved : marketNow call.after call.mkt.key = pot.take (marketNow call.c call.mkt.key) call.amount := now
+    · have moved : marketAt call.after call.mkt.key = pot.take (marketAt call.c call.mkt.key) call.amount := now
       cases pot with
       | insurance => exact counters statuses (market_of isMkt) after.2.1 after.2.2.1 after.2.2.2 moved
       | buffer => exact counters statuses (market_of isMkt) after.2.1 after.2.2.1 after.2.2.2 moved
@@ -226,7 +226,7 @@ theorem portfolio_last {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   obtain ⟨l, inside, rfl⟩ := List.mem_map.mp (whole.2.2.1.mem_iff.mp listed)
   have was : MarketOf r.c r.pid r.dex.key l.market := ((happ.2.2.1 _ isP).2.2.2 l inside).1
   have now := (Proofs.PortfolioSane.market_iff which happ l.market).mpr was
-  have before : marketNow r.c l.market = r.m l := rfl
+  have before : marketAt r.c l.market = r.m l := rfl
   by_cases broke : r.Broke l
   · have close : r.isClose := which.resolve_left fun refresh =>
       Proofs.PortfolioMoney.brokeIsRefused r refresh happ l inside broke
@@ -273,7 +273,7 @@ theorem clear_market : MarketOpStep IxOp.clearDeadLeg :=
     obtain ⟨A, made⟩ : ∃ A, A = r.after := ⟨_, rfl⟩
     have market' : MarketOf A d.pid r.dex r.mkt.key := made ▸ market
     have portfolio' : PortfolioOf A d.pid r.dex r.pfl.key := made ▸ portfolio
-    have shape' : marketNow A r.mkt.key = r.m' := by
+    have shape' : marketAt A r.mkt.key = r.m' := by
       rw [made]
       rfl
     have each : ∀ k, Last d.c A d.pid k := by
@@ -283,7 +283,7 @@ theorem clear_market : MarketOpStep IxOp.clearDeadLeg :=
       rcases List.mem_cons.mp m with first | m
       · rw [first]
         have rules := others.1
-        have before : marketNow d.c r.mkt.key = r.m := rfl
+        have before : marketAt d.c r.mkt.key = r.m := rfl
         refine .market statuses only.2.1 market'.1 market'.2.1 market'.2.2.1 ?_ (.inl ?_)
         · unfold OnlyMarketCounters
           rw [shape', before, rules]
@@ -295,7 +295,7 @@ theorem clear_market : MarketOpStep IxOp.clearDeadLeg :=
     have eq : ∀ k, d.committed.acctOrEmpty k = A.acctOrEmpty k := fun k => made ▸ same k
     refine ⟨fun x k is => ?_, fun x k is => ?_⟩
     · have res := both.stays x k is
-      unfold MarketOf marketAt marketNow at res ⊢
+      unfold MarketOf marketAt at res ⊢
       rw [eq k]
       exact res
     · have new : MarketOf A d.pid x k := by
@@ -303,7 +303,7 @@ theorem clear_market : MarketOpStep IxOp.clearDeadLeg :=
         rw [← eq k]
         exact is
       have res := both.opens x k new
-      unfold marketNow at res ⊢
+      unfold marketAt at res ⊢
       rw [eq k]
       exact res
 
@@ -322,15 +322,15 @@ theorem windDown_market : MarketOpStep IxOp.startWindDown :=
     obtain ⟨now, -, is, only⟩ := windDown_effect call done
     refine of_keys statuses [call.mkt.key] (fun k out => call.after_of_onlyChanges done only out) fun k m => ?_
     obtain rfl := List.mem_singleton.mp m
-    have eq : marketNow call.after call.mkt.key = call.mkt.after := rfl
-    have before : marketNow call.c call.mkt.key = call.mkt.before := rfl
+    have eq : marketAt call.after call.mkt.key = call.mkt.after := rfl
+    have before : marketAt call.c call.mkt.key = call.mkt.before := rfl
     refine .market (dex := call.mkt.before.dex) statuses ⟨old.2.1, old.2.2.1, old.2.2.2, rfl⟩ is.2.1 is.2.2.1 is.2.2.2
       ?_ (.inr ?_)
-    · change OnlyMarketCounters (marketNow call.c call.mkt.key) (marketNow call.after call.mkt.key)
+    · change OnlyMarketCounters (marketAt call.c call.mkt.key) (marketAt call.after call.mkt.key)
       rw [eq, before, now]
       rfl
-    · change (marketNow call.c call.mkt.key).status ≤ (marketNow call.after call.mkt.key).status ∧
-        (marketNow call.after call.mkt.key).status ≤ STATUS_RESOLVED
+    · change (marketAt call.c call.mkt.key).status ≤ (marketAt call.after call.mkt.key).status ∧
+        (marketAt call.after call.mkt.key).status ≤ STATUS_RESOLVED
       rw [eq, before, now, active]
       change STATUS_ACTIVE ≤ STATUS_WINDDOWN ∧ STATUS_WINDDOWN ≤ STATUS_RESOLVED
       decide
@@ -346,8 +346,8 @@ theorem resolve_market : MarketOpStep IxOp.resolveMarket :=
     obtain ⟨now, -, is, only⟩ := resolve_effect call done
     refine of_keys statuses [call.mkt.key] (fun k out => call.after_of_onlyChanges done only out) fun k m => ?_
     obtain rfl := List.mem_singleton.mp m
-    have eq : marketNow call.after call.mkt.key = call.mkt.after := rfl
-    have before : marketNow call.c call.mkt.key = call.mkt.before := rfl
+    have eq : marketAt call.after call.mkt.key = call.mkt.after := rfl
+    have before : marketAt call.c call.mkt.key = call.mkt.before := rfl
     have moved : OnlyMarketCounters call.mkt.before call.mkt.after ∧ call.mkt.after.status = STATUS_RESOLVED := by
       rw [now]
       unfold settled handOn ResolveCall.resolved
@@ -355,8 +355,8 @@ theorem resolve_market : MarketOpStep IxOp.resolveMarket :=
     have was : MarketOf call.c call.pid call.mkt.before.dex call.mkt.key := ⟨old.2.1, old.2.2.1, old.2.2.2, rfl⟩
     refine .market statuses was is.2.1 is.2.2.1 is.2.2.2
       (show OnlyMarketCounters call.mkt.before call.mkt.after from moved.1) (.inr ?_)
-    have low : (marketNow call.c call.mkt.key).status ≤ STATUS_RESOLVED := statuses _ _ was
-    change (marketNow call.c call.mkt.key).status ≤ call.mkt.after.status ∧ call.mkt.after.status ≤ STATUS_RESOLVED
+    have low : (marketAt call.c call.mkt.key).status ≤ STATUS_RESOLVED := statuses _ _ was
+    change (marketAt call.c call.mkt.key).status ≤ call.mkt.after.status ∧ call.mkt.after.status ≤ STATUS_RESOLVED
     rw [moved.2]
     exact ⟨low, by decide⟩
 
@@ -373,8 +373,8 @@ theorem claim_market : MarketOpStep IxOp.claimResolved :=
       (fun k out => call.after_of_onlyChanges done only out) fun k m => ?_
     rcases List.mem_cons.mp m with first | m
     · rw [first]
-      have eq : marketNow call.after call.mkt.key = call.mkt.after := rfl
-      have before : marketNow call.c call.mkt.key = call.mkt.before := rfl
+      have eq : marketAt call.after call.mkt.key = call.mkt.after := rfl
+      have before : marketAt call.c call.mkt.key = call.mkt.before := rfl
       have moved : OnlyMarketCounters call.mkt.before call.mkt.after ∧
           call.mkt.after.status = call.mkt.before.status := by
         rw [mktNow]

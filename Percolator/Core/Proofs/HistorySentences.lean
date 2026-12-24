@@ -13,6 +13,7 @@ namespace Percolator.Core.Proofs.Never
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Never
+open Percolator.Core.Audit.Positions (OnlySums)
 open Percolator.Core.Audit.Headline (InsuranceStays insurers)
 
 /-! ### A market's insurance -/
@@ -21,7 +22,7 @@ open Percolator.Core.Audit.Headline (InsuranceStays insurers)
 def OpsInsurance : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
   Reached Percolator.Core.program dep c → Numbered c dep.progId →
   EntryStep dep c (.ours metas sg data calls) c' → ∀ d k, MarketOf c dep.progId d k → MarketOf c' dep.progId d k →
-  (marketNow c' k).marketId = (marketNow c k).marketId →
+  (marketAt c' k).marketId = (marketAt c k).marketId →
   InsuranceStays sg (marketAt c k) (marketAt c' k) ∧
   ((marketAt c k).status = STATUS_RESOLVED → (marketAt c' k).status = STATUS_RESOLVED)
 
@@ -34,21 +35,21 @@ theorem insuranceStays_over_history (ops : OpsStep) (insured : OpsInsurance) {de
     (is : MarketOf c dep.progId dex k) (path : HistoryPath (EntryStep dep) c es c')
     (unsigned : (marketAt c k).insuranceAuth ≠ Pubkey.zero →
       ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (marketAt c k).insuranceAuth ∉ sg)
-    (still : MarketOf c' dep.progId dex k) (same : (marketNow c' k).marketId = (marketNow c k).marketId) :
+    (still : MarketOf c' dep.progId dex k) (same : (marketAt c' k).marketId = (marketAt c k).marketId) :
     ((marketAt c' k).status ≠ STATUS_RESOLVED → insurers (marketAt c k) ≤ insurers (marketAt c' k)) ∧
     ((marketAt c k).status = STATUS_RESOLVED → (marketAt c k).insuranceAuth ≠ Pubkey.zero →
       (marketAt c k).insurance.toNat ≤ (marketAt c' k).insurance.toNat) := by
   have numbered := reached_numbered ops reached
   obtain ⟨live, below, -⟩ := numbered.markets dex k is
-  have auth : ∀ x : Chain, (marketAt x k).insuranceAuth = (marketNow x k).insuranceAuth := fun _ => rfl
+  have auth : ∀ x : Chain, (marketAt x k).insuranceAuth = (marketAt x k).insuranceAuth := fun _ => rfl
   have held := along ops (Inv := fun x => LiveDex x dep.progId dex ∧
-      (marketNow c k).marketId < (dexNow x dex).nextMarketId ∧
-      (MarketOf x dep.progId dex k → (OnlyMarketCounters (marketNow c k) (marketNow x k) ∧
+      (marketAt c k).marketId < (dexAt x dex).nextMarketId ∧
+      (MarketOf x dep.progId dex k → (OnlyMarketCounters (marketAt c k) (marketAt x k) ∧
           ((marketAt c k).status = STATUS_RESOLVED → (marketAt x k).status = STATUS_RESOLVED) ∧
           ((marketAt x k).status ≠ STATUS_RESOLVED → insurers (marketAt c k) ≤ insurers (marketAt x k)) ∧
           ((marketAt c k).status = STATUS_RESOLVED → (marketAt c k).insuranceAuth ≠ Pubkey.zero →
             (marketAt c k).insurance.toNat ≤ (marketAt x k).insurance.toNat)) ∨
-        (marketNow c k).marketId < (marketNow x k).marketId))
+        (marketAt c k).marketId < (marketAt x k).marketId))
     path reached numbered ⟨live, below, fun _ => .inl ⟨rfl, id, fun _ => Nat.le_refl _, fun _ _ => Nat.le_refl _⟩⟩ (by
       intro a b reachedA numbered step what ⟨live, below, market⟩
       obtain ⟨now, up⟩ := step.dexes dex live
@@ -69,7 +70,7 @@ theorem insuranceStays_over_history (ops : OpsStep) (insured : OpsInsurance) {de
         (counters_number rules)
       have sameKey : (marketAt a k).insuranceAuth = (marketAt c k).insuranceAuth := by
         rw [auth, auth]
-        have kept : OnlyMarketCounters (marketNow c k) (marketNow a k) := kept
+        have kept : OnlyMarketCounters (marketAt c k) (marketAt a k) := kept
         unfold OnlyMarketCounters at kept
         rw [kept]
       obtain ⟨open_, lying⟩ := money fun key => sameKey ▸ unsigned (sameKey ▸ key) _ _ _ _ inside
@@ -86,29 +87,29 @@ theorem insuranceStays_over_history (ops : OpsStep) (insured : OpsInsurance) {de
 def OpsPortfolio : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
   Reached Percolator.Core.program dep c → Numbered c dep.progId →
   EntryStep dep c (.ours metas sg data calls) c' → ∀ d p, PortfolioOf c dep.progId d p →
-  (c.acctOrEmpty p).lamports ≠ 0 → (portfolioNow c p).owner ∉ sg →
+  (c.acctOrEmpty p).lamports ≠ 0 → (portfolioAt c p).owner ∉ sg →
   PortfolioOf c' dep.progId d p ∧ (c'.acctOrEmpty p).lamports ≠ 0 ∧
-  OnlyMoneyAndMargins (portfolioNow c p) (portfolioNow c' p)
+  OnlySums (portfolioAt c p) (portfolioAt c' p)
 
 /-- **My portfolio stays mine**, over any history that I sign nothing in: the same owner, matcher and DEX. -/
 theorem portfolio_stays_over_history (ops : OpsStep) (mine : OpsPortfolio) {dep : Deployment} {dex p : Pubkey}
     {c c' : Chain} {es : List TxEntry} (reached : Reached Percolator.Core.program dep c)
     (is : PortfolioOf c dep.progId dex p) (funded : (c.acctOrEmpty p).lamports ≠ 0)
     (path : HistoryPath (EntryStep dep) c es c')
-    (unsigned : ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (portfolioNow c p).owner ∉ sg) :
-    PortfolioOf c' dep.progId dex p ∧ OnlyMoneyAndMargins (portfolioNow c p) (portfolioNow c' p) := by
+    (unsigned : ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (portfolioAt c p).owner ∉ sg) :
+    PortfolioOf c' dep.progId dex p ∧ OnlySums (portfolioAt c p) (portfolioAt c' p) := by
   have held := along ops (Inv := fun x => PortfolioOf x dep.progId dex p ∧ (x.acctOrEmpty p).lamports ≠ 0 ∧
-      OnlyMoneyAndMargins (portfolioNow c p) (portfolioNow x p))
+      OnlySums (portfolioAt c p) (portfolioAt x p))
     path reached (reached_numbered ops reached) ⟨is, funded, rfl⟩ (by
       intro a b reachedA numbered _ what ⟨was, lives, kept⟩
-      have trans : OnlyMoneyAndMargins (portfolioNow a p) (portfolioNow b p) →
-          OnlyMoneyAndMargins (portfolioNow c p) (portfolioNow b p) := by
+      have trans : OnlySums (portfolioAt a p) (portfolioAt b p) →
+          OnlySums (portfolioAt c p) (portfolioAt b p) := by
         intro more
-        unfold OnlyMoneyAndMargins at kept more ⊢
+        unfold OnlySums at kept more ⊢
         revert kept more
-        generalize portfolioNow a p = x
-        generalize portfolioNow b p = y
-        generalize portfolioNow c p = z
+        generalize portfolioAt a p = x
+        generalize portfolioAt b p = y
+        generalize portfolioAt c p = z
         intro kept more
         cases x
         cases y
@@ -119,8 +120,8 @@ theorem portfolio_stays_over_history (ops : OpsStep) (mine : OpsPortfolio) {dep 
         have record : portfolioAt b p = portfolioAt a p := by
           unfold portfolioAt
           rw [same]
-        have now : portfolioNow b p = portfolioNow a p := by
-          unfold portfolioNow
+        have now : portfolioAt b p = portfolioAt a p := by
+          unfold portfolioAt
           rw [same]
         refine ⟨⟨owner, ?_, ?_, ?_⟩, alive, trans (now ▸ rfl)⟩
         · rw [same]
@@ -129,8 +130,8 @@ theorem portfolio_stays_over_history (ops : OpsStep) (mine : OpsPortfolio) {dep 
           exact was.2.2.1
         · rw [record]
           exact was.2.2.2
-      have owner : (portfolioNow a p).owner = (portfolioNow c p).owner := by
-        unfold OnlyMoneyAndMargins at kept
+      have owner : (portfolioAt a p).owner = (portfolioAt c p).owner := by
+        unfold OnlySums at kept
         rw [kept]
       obtain ⟨now, alive, more⟩ := mine dep a b metas sg data calls reachedA numbered one dex p was lives
         (owner ▸ unsigned _ _ _ _ inside)
