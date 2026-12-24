@@ -152,7 +152,7 @@ theorem seenGrows : SeenGrows := by
 /-- A product that fits its word. -/
 theorem mul_fits {a b e : UInt64} (small : a.toNat * b.toNat < 2 ^ 64) : (checkedMul a b e).eval = .ok (a * b) := by
   show (if _ then _ else _ : Except UInt64 UInt64) = _
-  rw [if_pos small]
+  rw [ite_eq_left small]
 
 theorem mul_nat {a b e r : UInt64} (h : (checkedMul a b e).eval = .ok r) : r.toNat = a.toNat * b.toNat := by
   change (if _ then _ else _ : Except UInt64 UInt64) = _ at h
