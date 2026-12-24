@@ -7,12 +7,6 @@ import Percolator.Verify.LedgerTraceNonNative
 import Percolator.Verify.LedgerTraceOpAccounting
 import Percolator.Verify.LedgerTraceSplTransferWitness
 import Percolator.Verify.Promise6ProgCompanionKit
-import Percolator.Verify.Promise6ProgCompanionSteps
-import Percolator.Verify.Promise6ProgCompanionCpi
-import Percolator.Verify.Promise6ProgLinkedCpi
-import Percolator.Verify.Promise6ProgCompiledRefinement
-import Percolator.Verify.PromiseCrossProgramAudit
-import Percolator.Verify.Promise6ProgLinkedWitness
 import Percolator.Verify.PromiseCertifiedForward
 import Percolator.Verify.PromiseCompBackwardSafety
 import Percolator.Verify.PromiseCoreBackwardSafety
@@ -22,12 +16,11 @@ import Percolator.Verify.PromiseCoreFlatExit
 import Percolator.Verify.PromiseCoreMultiDex
 import Percolator.Verify.PromiseCoreOutageWindDown
 import Percolator.Verify.PromiseCoreTradeFwd
+import Percolator.Verify.PromiseCrossProgram6
 import Percolator.Verify.PromiseGovIncRewardFwd
 import Percolator.Verify.PromiseGovernanceAndIncentives
-import Percolator.Verify.PromiseInsBufDelayedExitFwd
-import Percolator.Verify.PromiseInsBufWithdrawCpi
-import Percolator.Verify.PromiseInsBufWithdrawFwd
 import Percolator.Verify.PromiseLinkedCoreCpi
+import Percolator.Verify.PromiseLpExitGame
 import Percolator.Verify.PromiseRewardAndOracles
 import Percolator.Verify.PromiseRewardClaimFwd
 import Percolator.Verify.Simd0460Safety
@@ -44,21 +37,10 @@ The numbered claims, theorem links, assumptions and remaining gaps are in `INVAR
   `PromiseCoreCompiledBridge.reaped_trace_safety` tracks market lifetimes across zero-lamport deletion.
 * `PromiseCoreWaveHandlersSimple.core_dispatch_funding_cap` checks the serialized oracle update.
   The adapter and matcher claims are grouped in `PromiseRewardAndOracles`.
-* For exit liveness see `PromiseCoreFlatWithdrawFwd` and the delayed-exit queue module.
-  `PromiseInsBufWithdrawCpi.delayed_settlement_of_ledger` links the request and wait to the 4-effect
-  Core + classic SPL withdrawal settlement directly from pre-state ledger facts (`withdraw_cpi_settled`).
+* For exit liveness see `PromiseCoreFlatWithdrawFwd`. The insurance program's promises are listed in
+  `Percolator/Insurance/Audit/InsuranceAll.lean`: a request, its withdrawal with the real Core, and closing.
   `Claim.Works` with `Claim.Tokens` (`Percolator/Incentives/Audit/Claim.lean`) and `PromiseRewardClaimFwd` prove mint
   and transfer under SPL checks.
-  See `PromiseLpExitGame` for model strategies.
-* `Promise6ProgCompiledRefinement` maps Core operations to ledger changes with arbitrary
-  `0 ≤ s.vNav ≤ s.userCash` (via `CoreStep.vaultTradePnl`), discharging `CoreRely` directly from
-  compiled handler footprints on covered non-Core-CPI companion ops (`Promise6ProgCompanionCpi`)
-  and lifting real 2-level linked `InsuranceModule` Op 2 → `Core.dispatch` → SPL v1 steps from
-  purely pre-state `LinkedInsWithdrawPre` (`Promise6ProgLinkedCpi`, ZERO `CoreRely` and ZERO
-  existential post-state decomposition). Insurance reserves remain pinned at `s.iReserved = 0`
-  matching the on-chain cap-only queue. `PromiseCrossProgramAudit` proves the cross-program
-  `Percolator.Audit.CrossProgramCustody` C13 + depositor-claim promise, its concrete numerical
-  witness, and the concrete linked `MultiProgTxStep` witness `insurance_linked_multiProg_witness`.
 * `PromiseCertifiedForward` transfers successful runs to machine executions under certificate and
   runtime hypotheses. The witness below concerns model histories only.
 -/

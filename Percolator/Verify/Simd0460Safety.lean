@@ -6,7 +6,9 @@ import Percolator.Core.Proofs.SimpleOpsDsl
 import Percolator.Governance.Proofs.Decide
 import Percolator.Verify.AbstractVaultSpecsCollateral
 import Percolator.Verify.ClaimResolvedDslSpec
-import Percolator.Verify.InsuranceContract
+import Percolator.Insurance.Proofs.CloseRun
+import Percolator.Insurance.Proofs.RequestRun
+import Percolator.Insurance.Proofs.WithdrawAllowed
 import Percolator.Verify.PromiseWindDown
 import Percolator.RewardModule
 
@@ -22,7 +24,7 @@ read safety and growth-reserve poisoning invariance across Percolator (imports
    (`Withdraw`, `CloseReceipt`, `RequestWithdraw`).
 2. Standalone `Simd0460.StrictM` guard-pattern models mirroring each `#235` guarded site's exact
    `dataLen` check and read offset/width (Core Op 19 magic, Reward Op 2 `targetEscrow`,
-   Insurance `pool` `>= InsPoolOff.size`) — proving `StrictDataReadSafe` and clean error rejection
+   Insurance `pool` `>= Pool.size`) — proving `StrictDataReadSafe` and clean error rejection
    on short accounts (guard-pattern models, not direct `SolanaM → StrictM` compiler refinement).
 3. Concrete distinguishing witness (`simd0460_unguarded_faults_guarded_safe`) proving unguarded
    reads past `data_len` (including straddling a 7-byte short account) fault with
@@ -250,15 +252,15 @@ theorem vetoProposal_growthReserve_invariant (now : UInt64) {c : Chain} {ms : Li
   growthReserve_poison_invariant (Percolator.GovernanceModule.vetoHandler now).toUpdateN.read b index full hLen
     (Percolator.Governance.Proofs.Decide.veto_bounded now _ hLen) k hkNd noise
 
-theorem insuranceWithdraw_growthReserve_invariant (kind : UInt8) {c : Chain} {ms : List TxAccMeta}
-    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+theorem insuranceWithdraw_growthReserve_invariant (kind : Percolator.InsuranceModule.PoolKind) {c : Chain}
+    {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
     (b : TxSlotBundle c ms sg ix pid ms.length)
-    (index : Percolator.InsuranceModule.WithdrawPos → Fin ms.length)
-    (full : ∀ j, b.nonDup (index j) = true) (hLen : 9 ≤ ix.size)
+    (index : Fin Percolator.InsuranceModule.Withdraw.count → Fin ms.length)
+    (full : ∀ j, b.nonDup (index j) = true) (hLen : 17 ≤ ix.size)
     (k : Fin ms.length) (hkNd : b.nonDup k = true) (noise : Ptr → UInt8) :
-    TxPoisonInvariant (Percolator.InsuranceModule.withdrawAction kind).read b index k noise :=
-  growthReserve_poison_invariant (Percolator.InsuranceModule.withdrawAction kind).read b index full
-    hLen (Percolator.Verify.PromiseInsBufDelayedExitFwd.withdraw_bounded kind _ hLen) k hkNd noise
+    TxPoisonInvariant (Percolator.InsuranceModule.withdraw kind c.slot).toUpdateN.read b index k noise :=
+  growthReserve_poison_invariant (Percolator.InsuranceModule.withdraw kind c.slot).toUpdateN.read b index full
+    hLen (Percolator.Insurance.Proofs.WithdrawAllowed.bounded kind _ _ hLen) k hkNd noise
 
 theorem insuranceRequest_growthReserve_invariant {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
@@ -363,22 +365,22 @@ theorem reward_op2_submitBid_targetEscrow_strictDataReadSafe {c : Chain} {ms : L
         .err (.programError Percolator.RewardModule.RErr.vaultMismatch) st) :=
   strictSizeGeWord_safe b k hkNd 165 64 Percolator.RewardModule.RErr.vaultMismatch (by decide) delta
 
-/-- Insurance `checkInsPool` guard-pattern model (`Insurance/Impl/Helpers.lean:36`, `InsuranceDsl.lean:175`): `pool`
-    (`dataLen >= InsPoolOff.size`) before `InsPoolOff.totalShares` load. -/
+/-- Insurance pool guard-pattern model: `pool`
+    (`dataLen >= Pool.size`) before `Pool.totalSharesOff` load. -/
 theorem insurance_pool_strictDataReadSafe {c : Chain} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
     (b : TxSlotBundle c ms sg ix pid ms.length) (kPool : Fin ms.length)
     (hkPool : b.nonDup kPool = true) (delta : Int := 0) :
     let st := StrictState.ofSerializeTx c ms sg ix pid delta
     StrictDataReadSafe
-      (strictSizeGeWord (b.slotPtr kPool) Percolator.InsuranceModule.InsPoolOff.size
-        Percolator.InsuranceModule.InsPoolOff.totalShares Err.invalidAccountData) st ∧
-    ((b.acct kPool).data.size < Percolator.InsuranceModule.InsPoolOff.size.toNat →
-      strictSizeGeWord (b.slotPtr kPool) Percolator.InsuranceModule.InsPoolOff.size
-        Percolator.InsuranceModule.InsPoolOff.totalShares Err.invalidAccountData st =
+      (strictSizeGeWord (b.slotPtr kPool) Percolator.InsuranceModule.Rec.Pool.size
+        Percolator.InsuranceModule.Rec.Pool.totalSharesOff Err.invalidAccountData) st ∧
+    ((b.acct kPool).data.size < Percolator.InsuranceModule.Rec.Pool.size.toNat →
+      strictSizeGeWord (b.slotPtr kPool) Percolator.InsuranceModule.Rec.Pool.size
+        Percolator.InsuranceModule.Rec.Pool.totalSharesOff Err.invalidAccountData st =
         .err (.programError Err.invalidAccountData) st) :=
-  strictSizeGeWord_safe b kPool hkPool Percolator.InsuranceModule.InsPoolOff.size
-    Percolator.InsuranceModule.InsPoolOff.totalShares Err.invalidAccountData (by decide) delta
+  strictSizeGeWord_safe b kPool hkPool Percolator.InsuranceModule.Rec.Pool.size
+    Percolator.InsuranceModule.Rec.Pool.totalSharesOff Err.invalidAccountData (by decide) delta
 
 /-! ### 4. Distinguishing Unguarded-vs-Guarded Witness Under `Simd0460.StrictM` -/
 

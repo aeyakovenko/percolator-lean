@@ -4,9 +4,9 @@ import Percolator.Insurance.Impl.Layout
 /-!
 # Percolator.Insurance.Impl.Records
 
-The insurance receipt and pool as records (`lean-svm#213`), at the offsets of `InsRecOff` and `InsPoolOff` (proved in
-`Percolator.Insurance.Proofs.Records`). Bytes 4 to 7 of a receipt are unused. `reserved` names bytes 6 and 7 of a
-pool: they are stored together with `bump` and `poolKind`.
+The insurance receipt and pool as records (`lean-svm#213`). `Percolator.Insurance.Abi.Insurance` pins their offsets. Bytes 4
+to 7 of a receipt are unused. `reserved` names bytes 6 and 7 of a pool: they are stored together with `bump` and
+`poolKind`.
 -/
 set_option autoImplicit false
 
@@ -23,7 +23,6 @@ svm_struct Receipt marker "INSR" error Percolator.PErr.invalidMagic where
   | pendingWithdrawShares : u64
   | withdrawUnlockSlot    : u64
   | startSlot             : u64
-  | withdrawRequestSlot   : u64
   | exitCapPayout         : u64
   | minShares             : u64
 

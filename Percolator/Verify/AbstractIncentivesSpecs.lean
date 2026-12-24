@@ -142,15 +142,15 @@ theorem incentives_receipt_layout_parity (data : ByteArray) :
         queued := (byteArrayReadU64 data VaultReceipt.pendingWithdrawSharesOff.toNat).toNat
         start := (byteArrayReadU64 data VaultReceipt.startSlotOff.toNat).toNat } ∧
     receiptOf 1 data =
-      { target := byteArrayReadPubkey data InsuranceModule.InsRecOff.pool.toNat
-        owner := byteArrayReadPubkey data InsuranceModule.InsRecOff.owner.toNat
-        shares := (byteArrayReadU64 data InsuranceModule.InsRecOff.shares.toNat).toNat
-        queued := (byteArrayReadU64 data InsuranceModule.InsRecOff.pendingWithdrawShares.toNat).toNat
-        start := (byteArrayReadU64 data InsuranceModule.InsRecOff.startSlot.toNat).toNat } ∧
+      { target := byteArrayReadPubkey data InsuranceModule.Rec.Receipt.poolOff.toNat
+        owner := byteArrayReadPubkey data InsuranceModule.Rec.Receipt.ownerOff.toNat
+        shares := (byteArrayReadU64 data InsuranceModule.Rec.Receipt.sharesOff.toNat).toNat
+        queued := (byteArrayReadU64 data InsuranceModule.Rec.Receipt.pendingWithdrawSharesOff.toNat).toNat
+        start := (byteArrayReadU64 data InsuranceModule.Rec.Receipt.startSlotOff.toNat).toNat } ∧
     VaultReceipt.size = 152 ∧ VaultReceipt.marker = 0x524C5650 ∧
-    InsuranceModule.InsRecOff.size = 136 ∧ InsuranceModule.MAGIC_INS_RECPT = 0x52534E49 ∧
+    InsuranceModule.Rec.Receipt.size = 128 ∧ InsuranceModule.Rec.Receipt.marker = 0x52534E49 ∧
     VaultReceipt.marker ≠ 0 ∧ VaultReceipt.marker ≠ MAGIC_CLOSED ∧
-    InsuranceModule.MAGIC_INS_RECPT ≠ 0 ∧ InsuranceModule.MAGIC_INS_RECPT ≠ MAGIC_CLOSED := by
+    InsuranceModule.Rec.Receipt.marker ≠ 0 ∧ InsuranceModule.Rec.Receipt.marker ≠ MAGIC_CLOSED := by
   refine ⟨rfl, rfl, ?_⟩
   decide
 

@@ -3,7 +3,8 @@ import LeanSVM.Verify.CalleeLinkDepth
 import LeanSVM.Verify.CpiSlotEffect
 import LeanSVM.Verify.CpiCommitAuto
 import Percolator.Verify.AbstractCompanionSuite
-import Percolator.Verify.AbstractInsuranceSpecsModel
+import Percolator.Verify.TypedToken2022Guard
+import Percolator.Verify.ClosedAccount
 import Percolator.Verify.AbstractVaultSpecsCollateral
 
 /-!
@@ -18,7 +19,7 @@ With funded accounts, distinct keys, geometry and a nested token handler satisfy
 fronted insurance and status. `linked_core_cash_writeback` carries this through the signed invocation
 for a writable Core-owned market. `CashEffect.commit` lifts the result when the caller frames the market
 and preserves its owner and length. `debit_headers` proves the market and classic SPL destination survive
-writeback. `PromiseInsBufWithdrawCpi.withdraw_cpi_settled` proves the caller frame and commits all four effects.
+writeback.
 These implications do not guarantee a call can succeed. At nested depth zero the token CPI fails.
 -/
 
@@ -27,7 +28,17 @@ namespace Percolator.Verify.PromiseLinkedCoreCpi
 open LeanSVM.Verify.CpiReadback
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.CalleeLinkDepth
 open Percolator Percolator.Core.VaultOps Percolator.Verify.TypedChainComposition
-open Percolator.Verify.AbstractCompanionSuite Percolator.Verify.AbstractInsuranceSpecs
+open Percolator.Verify.AbstractCompanionSuite
+
+/-- Account `i` of a call. -/
+def cpiMetaInfo (mem : UInt64 → UInt8) (inv : CpiInvocation) (i : Nat) : Option CpiAccountInfo :=
+  ((decodeCpiMetas mem inv.metasPtr inv.metasLen.toNat)[i]?).bind fun m => resolveCpiInfo mem inv m.pubkeyPtr
+
+/-- How an amount changes a sum: when it is allowed, and what it leaves. -/
+structure CashChange where
+  (allowed : UInt64 → UInt64 → Prop) (update : UInt64 → UInt64 → UInt64)
+def credit : CashChange := ⟨fun c a => c.toNat + a.toNat < 2 ^ 64, (· + ·)⟩
+def debit : CashChange := ⟨fun c a => a.toNat ≤ c.toNat, (· - ·)⟩
 
 /-- Callee instruction-data pointer of a marshalled CPI. -/
 abbrev calleeIx (mem : UInt64 → UInt8) (inv : CpiInvocation) : Ptr :=
@@ -154,14 +165,14 @@ theorem callee_words {cs cs' : SvmState} {o : LiveOp} (run : CoreCpiRun pid inne
 
 /-- `WithdrawInsurance` (9) and `WithdrawBuffer` (25) through the linked handler: the compiled Core guard
     `amount <= cash` holds on the caller's own instruction and market words. This is the `allowed` conjunct
-    of `CoreWithdrawCpiContract` for the real handler, with that contract's premises and nothing else. -/
+    of `CoreWithdrawCpiContract` for the real handler, with its premises and nothing else. -/
 theorem linked_core_withdraw_allowed {op : UInt8} {off : UInt64} (hW : WithdrawOp op off)
     (hReg : reg pid = some Core.dispatch)
     (hOk : linkedCore reg d fb stack linked mem inv = (0, proposed))
     (hProg : isProgInv pid mem inv) (hLen : inv.dataLen = 9) (hOp : mem inv.dataPtr = op)
     {info : CpiAccountInfo} (hInfo : cpiMetaInfo mem inv 1 = some info)
     (hSz : MktOff.size.toNat ≤ info.dataLen.toNat) :
-    Kit.debit.allowed (memReadU64 mem (info.dataPtr + off)) (memReadU64 mem (inv.dataPtr + 1)) := by
+    debit.allowed (memReadU64 mem (info.dataPtr + off)) (memReadU64 mem (inv.dataPtr + 1)) := by
   rcases hW with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · obtain ⟨_, _, run⟩ := linked_core_cpi_handler hReg hProg hOk .withdrawInsurance hOp
     obtain ⟨_, _, _, _, _, _, _, _, _, hU, -, -, -, -, hLe, -⟩ := run.insurance rfl
@@ -209,11 +220,11 @@ theorem linked_core_cpi_frame (hReg : reg pid = some Core.dispatch) (hProg : isP
 open LeanSVM.Verify.LinkedCpiAuto Percolator.Verify.AbstractVaultSpecs
 
 /-- Each market cash instruction determines both the balance it touches and the checked arithmetic. -/
-inductive CashOp : LiveOp → UInt64 → Kit.CashChange → Prop
-  | fund : CashOp .depositInsurance MktOff.insurance Kit.credit
-  | draw : CashOp .withdrawInsurance MktOff.insurance Kit.debit
-  | add : CashOp .depositBuffer MktOff.buffer Kit.credit
-  | take : CashOp .withdrawBuffer MktOff.buffer Kit.debit
+inductive CashOp : LiveOp → UInt64 → CashChange → Prop
+  | fund : CashOp .depositInsurance MktOff.insurance credit
+  | draw : CashOp .withdrawInsurance MktOff.insurance debit
+  | add : CashOp .depositBuffer MktOff.buffer credit
+  | take : CashOp .withdrawBuffer MktOff.buffer debit
 
 /-- Existing writable accounts are funded and each native token account retains a reserve. -/
 abbrev CalleeFunds (mem : Ptr → UInt8) (inv : CpiInvocation) : Prop :=
@@ -241,7 +252,7 @@ private theorem calleePtr {resolved : List CpiAccountInfo} (res : resolveCpiInfo
   unfold calleeData
   rw [← canonSpec_accPtr, ← calleeView_canon res, canonSpec_accPtr]
 
-private theorem market_change {cs t : SvmState} {o : LiveOp} {off : UInt64} {ch : Kit.CashChange}
+private theorem market_change {cs t : SvmState} {o : LiveOp} {off : UInt64} {ch : CashChange}
     (run : CoreCpiRun pid inner linked mem proposed inv cs t o) (which : CashOp o off ch)
     (funds : CalleeFunds mem inv)
     (policy : CpiPolicyAgave pid (fun m i => (inner m i).1)) (ne : pid ≠ splToken2022ProgId)
@@ -281,14 +292,14 @@ private theorem market_change {cs t : SvmState} {o : LiveOp} {off : UInt64} {ch 
   case add | take => exact congrArg Market.buffer m
 
 /-- Cash changes, fronted insurance and status measured at the same market address. -/
-def CashEffect (ch : Kit.CashChange) (off p amt : UInt64) (mem proposed : Ptr → UInt8) : Prop :=
+def CashEffect (ch : CashChange) (off p amt : UInt64) (mem proposed : Ptr → UInt8) : Prop :=
     0 < amt ∧ ch.allowed (memReadU64 mem (p + off)) amt ∧
       memReadU64 proposed (p + off) = ch.update (memReadU64 mem (p + off)) amt ∧
       memReadU64 proposed (p + MktOff.insFronted) = memReadU64 mem (p + MktOff.insFronted) ∧
       proposed (p + MktOff.status) = mem (p + MktOff.status)
 
 /-- The proposed market writeback before the runtime applies CPI privileges. -/
-theorem linked_core_cash {op : LiveOp} {off : UInt64} {ch : Kit.CashChange} (which : CashOp op off ch)
+theorem linked_core_cash {op : LiveOp} {off : UInt64} {ch : CashChange} (which : CashOp op off ch)
     (hReg : reg pid = some Core.dispatch) (hProg : isProgInv pid mem inv)
     (hOk : linkedCore reg d fb stack linked mem inv = (0, proposed))
     (ne : pid ≠ splToken2022ProgId) (funds : CalleeFunds mem inv)
@@ -365,7 +376,7 @@ open LeanSVM.Verify.CpiInvokeAuto LeanSVM.Verify.CpiSlotEffect
 
 /-- Read the committed headers for a linked insurance or buffer debit. The market belongs
 to Core. The SPL destination is written back under the committed CPI mode. -/
-theorem debit_headers {op : LiveOp} {off : UInt64} {ch : Kit.CashChange} (which : CashOp op off ch)
+theorem debit_headers {op : LiveOp} {off : UInt64} {ch : CashChange} (which : CashOp op off ch)
     (pay : Payout op)
     {call : CpiCallArgs} {s t : SvmState} (step : SignedCpiCallSpec call s t)
     (handler : s.cpiHandler = linkedCore reg d fb stack linked)
@@ -445,7 +456,7 @@ theorem linked_core_credit {op : LiveOp} (pay : Payout op)
     CpiHeader.writeback callOk run.writeback res nd geom hi passed wr (.inr mode) credit.2.2⟩
 
 /-- Every successful linked market transfer reaches the caller's actual post-CPI state. -/
-theorem linked_core_cash_writeback {op : LiveOp} {off : UInt64} {ch : Kit.CashChange}
+theorem linked_core_cash_writeback {op : LiveOp} {off : UInt64} {ch : CashChange}
     (which : CashOp op off ch) {call : CpiCallArgs} {s t : SvmState} (step : CpiStep call 0 s t)
     (handler : s.cpiHandler = linkedCore reg d fb stack linked)
     (hReg : reg pid = some Core.dispatch) (hProg : isProgInv pid s.mem (call.inv s))
@@ -476,7 +487,7 @@ theorem linked_core_cash_writeback {op : LiveOp} {off : UInt64} {ch : Kit.CashCh
 open LeanSVM.Verify.TxCommitFrame
 
 /-- A committed transfer changes the selected balance by exactly the instruction amount. -/
-def MarketEffect (ch : Kit.CashChange) (off amt : UInt64) (a b : Market) : Prop :=
+def MarketEffect (ch : CashChange) (off amt : UInt64) (a b : Market) : Prop :=
   let cash (m : Market) := if off = MktOff.insurance then m.insurance else m.buffer
   0 < amt ∧ ch.allowed (cash a) amt ∧ cash b = ch.update (cash a) amt ∧
     b.insFronted = a.insFronted ∧ b.status = a.status

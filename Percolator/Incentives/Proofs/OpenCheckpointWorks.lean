@@ -85,7 +85,7 @@ theorem openCheckpoint_works : OpenCheckpoint.Works := fun d plain plainOwner us
     ⟨cfgRec, targetRec, tcfg, kind, program, live, sized, magic, target, signer⟩, address, unused⟩ := allowed
   have long : UInt64.toNat 1 ≤ d.ix.size := by rw [size]; decide
   have len : UInt64.ofNat d.ix.size = 1 := by rw [size]; rfl
-  have data : 136 ≤ d.receipt.old.data.size := by
+  have data : 128 ≤ d.receipt.old.data.size := by
     rw [sized]
     split <;> decide
   have different : d.owner.key ≠ d.chk.key := by

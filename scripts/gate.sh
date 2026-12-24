@@ -68,6 +68,12 @@ while :; do
     if [ -f scripts/ops_table.py ]; then
       python3 -B scripts/ops_table.py || { echo "OPS.md does not fit the code: scripts/ops_table.py --write"; exit 1; }
     fi
+    for f in $(git diff --name-only --diff-filter=M origin/main -- 'Percolator/Verify/TypedCertified*.lean'); do
+      if git diff origin/main -- "$f" | grep -q '^+def expectedElfSize' &&
+          ! git diff origin/main -- "$f" | grep -q '^+def expectedSha256Hex'; then
+        echo "$f: the size of the program changed, its hash did not"; exit 1
+      fi
+    done
     ! git log --format='%h %s' origin/main..HEAD | grep -iE '^[0-9a-f]+ wip\b' ||
       { echo "main takes no wip commits: reword the titles above"; exit 1; }
   fi

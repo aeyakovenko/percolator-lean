@@ -60,7 +60,7 @@ open SubmitAcc in
   targets := fun i => if i = 0 then pool else chk
   specs := [(cfg, IncentiveConfig.account {}), (target, IncentiveTarget.account {}),
     (pool, EpochPool.account { writable := true }), (chk, ReceiptCheckpoint.account { writable := true }),
-    (receipt, { minSize := 136 }), (owner, { signer := true })]
+    (receipt, { minSize := 128 }), (owner, { signer := true })]
   distinct := [(pool, chk)]
   errAlias := Err.invalidAccountData
   read := do
