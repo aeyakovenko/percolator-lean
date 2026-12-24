@@ -73,7 +73,7 @@ theorem record_as_core : EntryStep core later (.other pid) ready :=
 
 theorem coreReached : Reached Percolator.Core.program core ready := by
   obtain ⟨_, initDex⟩ := Percolator.Core.Proofs.Story.to_withDex
-  obtain ⟨_, createMarket⟩ := create_step
+  obtain ⟨_, createMarket⟩ := marketMade
   have program_free : (chain created).accts coreProgram.key = none :=
     Percolator.Core.Proofs.Story.nothing (by decide +kernel)
   have feed_free : (put (chain created) coreProgram).accts feedAccount.key = none := by

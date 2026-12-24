@@ -44,56 +44,12 @@ def body : Percolator.Core.Proofs.Story.Body :=
 def created : World :=
   { withDex with dex := Percolator.Core.Proofs.Story.dexOf Percolator.Core.Proofs.Story.vaultWords 2, market := body }
 
-def createMetas : List TxAccMeta := [⟨dex, true⟩, ⟨market, true⟩, ⟨mint, false⟩, ⟨authority, false⟩]
-
-def marketCall (t : Percolator.Core.Impl.CreateMarket.Terms) : Percolator.Core.Audit.CreateMarket.Call :=
-  Percolator.Core.Proofs.Story.call withDex createMetas [market] (Percolator.Core.Proofs.CreateMarket.dataOf t)
-    (Nat.le_refl 4) ⟨show 0 < 209 by decide, rfl⟩
-    (Percolator.Core.Proofs.Story.setup Percolator.Core.Proofs.Story.small_withDex
-      (show 4 ≤ MAX_TX_ACCOUNTS by decide) (show 209 ≤ _ by decide) (by decide +kernel))
-
 open Percolator.Core.Proofs.Story in
-theorem create_step_of (t : Percolator.Core.Impl.CreateMarket.Terms) (allowed : (marketCall t).Allowed)
-    (dexRecord : (marketCall t).dex.after = { (marketCall t).dex.before with
-      nextMarketId := (marketCall t).dex.before.nextMarketId + 1 } →
-        (marketCall t).dex.after = Percolator.Rec.Dex.readBytes created.dex.data)
-    (record : Percolator.Core.Impl.CreateMarket.marketOf (Percolator.Core.Proofs.CreateMarket.seen (marketCall t))
-      withDex.slot = Percolator.Rec.Market.readBytes body.data) :
-    Leads withDex createMetas [market] (Percolator.Core.Proofs.CreateMarket.dataOf t) created := by
-  have ok : (marketCall t).ok := (Percolator.Core.Proofs.CreateMarket.works (marketCall t)).mpr allowed
-  obtain ⟨only, -, dexData, dexAfter⟩ := Percolator.Core.Proofs.CreateMarket.nothingElseChanges (marketCall t) ok
-  obtain ⟨marketData, isMarket, -⟩ := Percolator.Core.Proofs.CreateMarket.exactlyAsAsked (marketCall t) ok
-  have wasDex : IsRecord (marketCall t).dex.old (marketCall t).pid Percolator.Rec.Dex.size Percolator.Rec.Dex.marker :=
-    allowed.2.2.2.2.2.2.1
-  have isDex :
-      IsRecord (marketCall t).dex.new (marketCall t).pid Percolator.Rec.Dex.size Percolator.Rec.Dex.marker := by
-    refine ⟨?_, ?_, dexData.2.2.trans wasDex.2.2.1, ?_⟩
-    · rw [dexData.2.1]
-      exact wasDex.1
-    · rw [dexData.2.1]
-      exact wasDex.2.1
-    · rw [(Percolator.Core.Proofs.CreateMarket.effect (marketCall t) ok).2.2.2.2.1]
-      exact Percolator.Rec.Dex.set_marker _ _ (Nat.le_of_eq wasDex.2.2.1.symm) wasDex.2.2.2
-  refine leads [created.dex.at_ dex, body.at_ market] ok only rfl (by decide +kernel) (by decide +kernel)
-    (by
-      unfold created
-      others) fun a member => ?_
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl
-  · exact ⟨by
-      unfold created
-      stands, data_now (o := withDex.dex) ok (holds dex_in) dexData.2.1 ⟨rfl, rfl, by decide⟩
-      (dex_is isDex ⟨by decide +kernel, by decide +kernel⟩ (dexRecord dexAfter))⟩
-  · exact ⟨by
-      unfold created
-      stands, data_now (o := withDex.market) ok (holds (mkt_in .one)) marketData.2.1 ⟨rfl, rfl, by decide⟩
-      (market_is isMarket ⟨by decide +kernel, by decide +kernel⟩
-        ((Percolator.Core.Proofs.CreateMarket.market_is (marketCall t) ok).trans record))⟩
-
-open Percolator.Core.Proofs.Story in
-theorem create_step : Leads withDex createMetas [market]
+theorem marketMade : Leads withDex (createMetas .one authority) [market]
     (Percolator.Core.Proofs.CreateMarket.dataOf Percolator.Core.Proofs.Story.terms) created := by
-  refine create_step_of _ ?_ (fun is => is.trans (by decide +kernel)) (by decide +kernel)
+  refine Percolator.Core.Proofs.Story.create_step small_withDex .one authority terms created.dex body
+    (by decide +kernel) ?_ ⟨rfl, rfl, by decide⟩ ⟨rfl, rfl, by decide⟩ ⟨by decide +kernel, by decide +kernel⟩
+    ⟨by decide +kernel, by decide +kernel⟩ (fun is => is.trans (by decide +kernel)) (by decide +kernel)
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   all_goals decided
 
