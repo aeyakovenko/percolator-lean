@@ -136,8 +136,7 @@ theorem after_data (t : Call) (hc : t.c = chain) (hm : t.metas = metas) (hs : t.
     (before : OfferCall.before call inputs chain.slot = .ok b) (after : OfferCall.after call inputs inputs b () = .ok o)
     (keys : o.map Prod.fst = [key 11, key 12, key 20, key 21]) (k : Pubkey) :
     (t.after.acctOrEmpty k).data = (o.lookup k).getD (chain.acctOrEmpty k).data := by
-  obtain ⟨st, post, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, run, committed, calls⟩ := t.ran ok
-  have run := (Percolator.Core.routes_trade _ _ _ _ _ st t.fits p1 t.opcode.1 t.opcode.2).symm.trans run
+  obtain ⟨st, post, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, run, committed, calls⟩ := Attempt.ran_routed (d := t) Percolator.Core.routes_trade ok
   obtain ⟨_, b', out, before', _, after', replied⟩ := Percolator.Core.Impl.Trade.ran chain t.committed metas
     signers data (key 1) t.calls st.cpiHandler (by rw [← hc, ← hm, ← hs, ← hi]; exact t.fits) (by decide)
     (by rw [← hc, ← hm, ← hs, ← hi, ← hp]

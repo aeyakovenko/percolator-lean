@@ -1,4 +1,10 @@
 import Percolator.Layout
+import Percolator.Core.Dispatch
+import Percolator.Core.Proofs.TradeWithMatcherPage
+import Percolator.Core.Proofs.TradeWithMatcherAsked
+import Percolator.Core.Proofs.TradeRequestBytes
+import Percolator.Core.Proofs.TradeOthers
+import Percolator.Core.Proofs.PortfolioFresh
 import Percolator.Core.Proofs.Program
 import Percolator.TestMatcher
 import Percolator.OracleAdapter
