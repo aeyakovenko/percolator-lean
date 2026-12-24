@@ -104,6 +104,7 @@ same slot. The file is on oracle-records only, not on main or core-landing.
 |---|---|---|---|
 | NEW | AdapterCrankGuardAndClamp: the price comes from the pinned feed | crank_respects_accounts, pinned_pyth_id | Old: in one call, the price sent to Core is computed from the bytes of the pinned feed. New: the crank uses the adapter's own record. Only `CrankUsesRecord` joins the two, and only for a crank straight after a record. No sentence says over a history that what an adapter holds as live was recorded from its pinned feed. `StaysSound` is about the pure step. |
 | NEW | AdapterCrankGuardAndClamp: AdapterImmutableEq | none | No sentence over a history that the settings of an adapter (program, market, feed, limits) never change after Init. Per call it follows from `Recorded` and `Cranked`. EwmaOracle has such a sentence (`SettingsFixed`). |
+| NEW | AdapterCrankGuardAndClamp: `UpdateOracleCpiBound` | none | Old: the crank signs with the seeds of its own adapter. New (`Cranked`): account 2 signs, but nothing says that it is this adapter's address. Same as for EwmaOracle below; Core accepts only the market's oracle authority. |
 | NEW | AdapterUnknownOpRejects | none | Nothing says that the new dispatch refuses other instructions or empty data. Also, `Cranked` and `Recorded` speak of the single handlers; only Init is stated for the whole program. The two sentences above need this. |
 | NEW | AdapterCrankGuardAndClamp: move plus funding within the step, no funding in an empty market, price bounds | none | Not derived. Page has it (AdapterCrank `Steps`, `PriceSource`, `Age`). Core's own limit is derived (budget_old). |
 | NEW | AdapterCrankRejectsStaleOrBadFeed | none | Not derived. Page has it (AdapterCrank `Possible`, `Good`; AdapterRead). |
@@ -113,7 +114,22 @@ same slot. The file is on oracle-records only, not on main or core-landing.
 | ok | oracleAdapter_hybrid_ah_horizon_bounded, oracleAdapter_carry_preserves_base_clock, oracleAdapter_maxOracleStaleness_rejects_extremes | hybrid_horizon_bounded, carry_preserves_clock, init_maxFeedAge_capped | No difference. For the last one promises.md names wip-wreward/DerivePropAmm.lean, the wrong file. |
 | open | certified_oracleAdapter_crank_sound, _init_sound, _unknown_opcode_rejects | none | The new certified leaf has to say it. |
 
-Not compared: the EwmaOracle crank and settle rows.
+## EwmaOracle crank and settle (on main since c1c03bd2)
+
+Old statements: c1c03bd2^ (`Audit/EwmaOracle` promises 3 to 7, TypedEwmaAndOcoSpecs, TypedCompanionFixes, the certified
+leaf). New: main 0f07fd4f. Compared by reading. **No derivation of these rows exists**, so none is compiled.
+
+| tag | old name | derived name | what is lost for a user |
+|---|---|---|---|
+| NEW | EwmaCrankGuardAndBounds: `UpdateOracleCpiBound` | none | Old: the crank signs the call with the seeds of its own config and the stored bump. New (`Cranked`): account 3 signs, but nothing says that account 3 is this oracle's address. Init says it for the authority of that time (`Allowed.authority`, `named`). No money is known to depend on it, because Core accepts only the market's oracle authority. One clause in `Cranked` is enough. |
+| open | EwmaCrankGuardAndBounds (the rest), EwmaCrankRejectsTerminatedOrSpoofed | none | Not derived. Pages have it (`Cranked`, `Refusals`, `SettlingStepsToSettledPrice`, `UsableQuoteStepsToFeed`, `FeedDownDriftsWithPremium`, `FeedDownNeverRepeatsThePrice`; unchanged settings: `SettingsFixed`). |
+| open | EwmaTriggerSettleMonotonicAndFrame, EwmaTriggerSettleRejectsAfterHoursOrPremature | none | Not derived. Page has it (`Settled`, `Allowed`), and `SettleWorks` is more than before. |
+| open | ewmaOracle_crank_price_clamp_and_horizon, ewmaOracle_terminal_monotonic, ewmaOracle_triggerSettle_requires_active_and_fresh_pyth, certified_ewmaOracle_crank_sound | same names, restated on main | The names stay and now state the new pages. The old statements are not derived. promises.md row 518 names a wrong file for the third. |
+| ok | clampAfterHoursBandU64_zero | none | Old: a band of 0 means no band. Init now refuses a band of 0 (`EwmaInit.Band`). |
+| ok | "refused before any call" (promise 4) | none | The new pages speak of successful runs. A refused instruction changes nothing and its calls are undone, so nothing is lost. |
+
+Rows without a difference: EwmaUnknownOpRejects (kept word for word). The crank and settle witnesses are kept, with
+the new instruction bytes.
 
 ## wrip-takeover-run (commit f85d50ad: wip-wrip/derive, OldLiq, OldHistory, OldHistoryEver)
 
