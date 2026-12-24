@@ -101,29 +101,9 @@ theorem madeOracle : IsOracle dep.progId ewoCfgKey later :=
 theorem settle_fits : AgaveTxBounds later ewoSettleMetas [] ewoSettleIx :=
   ⟨by decide, by decide +kernel, by decide +kernel⟩
 
-/-- What the program sees when an oracle settles by a feed of this `kind` on the chain `c`. The trailing accounts,
-`rest`, are not read. -/
+/-- What the program sees when an oracle settles by a feed of this `kind` on the chain `c`. -/
 def seen (c : Chain) (kind : UInt8) : Query.Inputs (Fin 4) :=
-  let key : Fin 4 → Pubkey := fun i => [ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPercKey][i]
-  { key, acct := fun i => c.acctOrEmpty (key i), writable := fun i => metaIsWritable ewoSettleMetas (key i),
-    signer := fun _ => false, ix := ⟨#[2, kind]⟩, pid := ewoPid }
-
-theorem sees {c : Chain} {kind : UInt8} {x : Query.Inputs (Fin 4)}
-    (saw : Saw x c ewoSettleMetas [] ⟨#[2, kind]⟩ ewoPid) : x = { seen c kind with rest := x.rest } := by
-  have keys : x.key = (seen c kind).key := by
-    have same : List.ofFn x.key = List.ofFn (seen c kind).key := saw.keys.symm.trans rfl
-    funext i
-    have at_ := congrArg (·[i.val]?) same
-    simp only [List.getElem?_ofFn, i.isLt, ↓reduceDIte, Option.some.injEq] at at_
-    exact at_
-  obtain ⟨key, acct, writable, signer, ix, pid, rest⟩ := x
-  obtain rfl : key = (seen c kind).key := keys
-  obtain rfl : acct = (seen c kind).acct := funext saw.acct
-  obtain rfl : writable = (seen c kind).writable := funext saw.writable
-  obtain rfl : signer = fun _ => false := funext fun i => (saw.signer i).trans (by simp)
-  obtain rfl : ix = (seen c kind).ix := saw.data
-  obtain rfl : pid = (seen c kind).pid := saw.program
-  rfl
+  seenBy c ewoSettleMetas [] ⟨#[2, kind]⟩ ewoPid fun i => [ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPercKey][i]
 
 /-- A settlement that is allowed by what the program sees is a step of the chain. -/
 theorem settles {c : Chain} {kind : UInt8} {quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Quote → Prop} {q : Quote}
@@ -133,7 +113,7 @@ theorem settles {c : Chain} {kind : UInt8} {quoted : Query.Inputs (Fin 4) → Ha
     ∃ c', EntryStep dep c (.ours ewoSettleMetas [] ⟨#[2, kind]⟩ []) c' := by
   refine works dep rfl defaultCpiHandler [] (fun _ _ => none) (defaultCpiHandler_satisfies_cpiPolicyNested _)
     unlinked_nil c ewoSettleMetas [] _ (fun _ listed => absurd listed List.not_mem_nil) fits rfl rfl (Nat.le_refl 2)
-    (by decide) (by decide) fun x saw => ⟨q, (sees saw).symm ▸ ?_⟩
+    (by decide) (by decide) fun x saw => ⟨q, (sees saw (rfl : _ = List.ofFn (seen c kind).key)).symm ▸ ?_⟩
   exact ⟨all.writable, all.owned, all.funded, all.size, all.magic, all.terminal, all.live, all.program, all.market,
     all.marketOwner, all.marketFunded, all.marketSize, all.marketMagic, all.marketActive, all.expired, feed _,
     all.fresh, all.inRange, all.narrow, all.low, all.high⟩
@@ -169,7 +149,7 @@ theorem latched : ∃ settled history, HistoryPath (EntryStep dep) start history
   refine ⟨settled, _, append path (.entry step (.nil _)), ?_⟩
   obtain ⟨x, q, saw, allowed, -, wrote⟩ := EwmaSettle.custom _ _ _ _ _ _ _ settle_fits step.ranCalling.2 (by decide)
     (by decide)
-  rw [sees saw] at allowed wrote
+  rw [sees saw (rfl : _ = List.ofFn (seen later FEED_CUSTOM).key)] at allowed wrote
   obtain ⟨-, s, says, -, -, -, price, -⟩ := allowed.feed
   obtain rfl := Except.ok.inj (feed_says.symm.trans says)
   rw [price] at wrote

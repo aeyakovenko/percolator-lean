@@ -39,6 +39,32 @@ theorem canonical {seeds : List UInt8} {pid k : Pubkey}
   obtain ⟨⟨_, bump⟩, is, rfl⟩ := Option.map_eq_some_iff.mp found
   exact ⟨bump, is⟩
 
+/-! ### What the program sees -/
+
+/-- What a program sees of a call whose first `n` accounts are `key`. The accounts after them, `rest`, are left out. -/
+def seenBy {n : Nat} (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
+    (key : Fin n → Pubkey) : Query.Inputs (Fin n) :=
+  { key, acct := fun i => c.acctOrEmpty (key i), writable := fun i => metaIsWritable ms (key i),
+    signer := fun i => decide (key i ∈ sg), ix, pid }
+
+theorem sees {n : Nat} {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    {x : Query.Inputs (Fin n)} (saw : Saw x c ms sg ix pid) {key : Fin n → Pubkey}
+    (keys : (ms.take n).map TxAccMeta.key = List.ofFn key) :
+    x = { seenBy c ms sg ix pid key with rest := x.rest } := by
+  have same : x.key = key := by
+    funext i
+    have at_ := congrArg (·[i.val]?) (saw.keys.symm.trans keys)
+    simp only [List.getElem?_ofFn, i.isLt, ↓reduceDIte, Option.some.injEq] at at_
+    exact at_
+  obtain ⟨key', acct, writable, signer, ix', pid', rest⟩ := x
+  obtain rfl : key' = key := same
+  obtain rfl : acct = (seenBy c ms sg ix pid key').acct := funext saw.acct
+  obtain rfl : writable = (seenBy c ms sg ix pid key').writable := funext saw.writable
+  obtain rfl : signer = (seenBy c ms sg ix pid key').signer := funext saw.signer
+  obtain rfl : ix' = ix := saw.data
+  obtain rfl : pid' = pid := saw.program
+  rfl
+
 /-! ### The chain after a call -/
 
 theorem accts_of {c : Chain} {k : Pubkey} (live : (c.acctOrEmpty k).lamports ≠ 0) :
