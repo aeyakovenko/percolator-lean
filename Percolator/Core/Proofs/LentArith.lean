@@ -30,7 +30,7 @@ theorem down_shares (oi step raw : Nat) (within : oi ≤ raw) :
     rw [none, Nat.zero_mul]
     exact Nat.zero_le _
   · next h =>
-    unfold Proofs.Settle.ceilDiv
+    simp only [Proofs.Settle.ceilDiv_eq]
     have pos : 0 < raw := Nat.pos_of_ne_zero h
     have split_ := Nat.div_add_mod (oi * step + raw - 1) raw
     have rest := Nat.mod_lt (oi * step + raw - 1) pos

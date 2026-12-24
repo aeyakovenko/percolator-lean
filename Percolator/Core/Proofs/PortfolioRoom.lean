@@ -100,7 +100,7 @@ theorem settle_fits {k : UInt64} {p : Pool} {x : Trader} (owed : x.unpaid.toNat 
 abbrev marginMost : Nat := 10 ^ 17 + 10 ^ 8
 
 theorem ceil_le {a b d : Nat} (hd : 0 < d) (h : a ≤ b * d) : ceilDiv a d ≤ b := by
-  unfold ceilDiv
+  simp only [Proofs.Settle.ceilDiv_eq]
   refine Nat.lt_succ_iff.mp ((Nat.div_lt_iff_lt_mul hd).mpr ?_)
   rw [Nat.succ_mul]
   omega
@@ -108,7 +108,7 @@ theorem ceil_le {a b d : Nat} (hd : 0 < d) (h : a ≤ b * d) : ceilDiv a d ≤ b
 theorem ceil_fits {a b d : UInt64} {n : Nat} (hd : 0 < d.toNat) (h : a.toNat * b.toNat ≤ n * d.toNat)
     (small : n < 2 ^ 64) : ∃ v, (mulDivCeil a b d).eval = .ok v ∧ v.toNat ≤ n := by
   have le := ceil_le hd h
-  unfold ceilDiv at le
+  simp only [Proofs.Settle.ceilDiv_eq] at le
   have lt := Nat.lt_of_le_of_lt le small
   exact ⟨_, (mulDivCeil_eval_ok_iff ..).mpr ⟨hd, lt, rfl, UInt64.toNat_ofNat_of_lt' lt⟩,
     (UInt64.toNat_ofNat_of_lt' lt).symm ▸ le⟩

@@ -161,7 +161,7 @@ theorem taker_margin {t : Impl.Settle.Terms} {s s' : Side} {had gone added bps :
     · rename_i c
       rw [UInt64.le_iff_toNat_le] at c
       rw [show q.contracts.toNat = q.units.toNat by omega]
-      unfold ceilDiv
+      simp only [Proofs.Settle.ceilDiv_eq]
       rw [Nat.add_sub_assoc h0, Nat.mul_comm, Nat.mul_add_div h0, Nat.div_eq_of_lt (by omega), Nat.add_zero]
     · rfl
   have contracts : contractsNat s' added ≤ contractsNat s had := by

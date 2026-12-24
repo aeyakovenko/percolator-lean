@@ -27,7 +27,7 @@ theorem margin_le {t : Impl.Settle.Terms} {s : Impl.Settle.Side} {units bps : UI
     · next cut_ =>
       have c : ¬ s.units.toNat ≤ s.contracts.toNat := mt UInt64.le_iff_toNat_le.mpr cut_
       have : units.toNat * s.contracts.toNat ≤ s.units.toNat * s.contracts.toNat := Nat.mul_le_mul_right _ within
-      unfold Proofs.Settle.ceilDiv
+      simp only [Proofs.Settle.ceilDiv_eq]
       refine Nat.le_of_lt_succ (Nat.div_lt_of_lt_mul ?_)
       rw [Nat.mul_succ]
       omega
@@ -44,17 +44,17 @@ theorem margin_le {t : Impl.Settle.Terms} {s : Impl.Settle.Side} {units bps : UI
   refine Nat.max_le.mpr ⟨by omega, ?_⟩
   have v : Proofs.Settle.ceilDiv (n * t.mark.toNat) POS_SCALE.toNat ≤ 10 ^ 17 := by
     rw [pos]
-    unfold Proofs.Settle.ceilDiv
+    simp only [Proofs.Settle.ceilDiv_eq]
     omega
   have r : Proofs.Settle.ceilDiv (Proofs.Settle.ceilDiv (n * t.mark.toNat) POS_SCALE.toNat * bps.toNat)
       BPS_DEN.toNat ≤ 10 ^ 17 := by
     have := Nat.mul_le_mul v rate
     generalize Proofs.Settle.ceilDiv (n * t.mark.toNat) POS_SCALE.toNat * bps.toNat = w at this ⊢
     rw [bpsDen]
-    unfold Proofs.Settle.ceilDiv
+    simp only [Proofs.Settle.ceilDiv_eq]
     omega
   have extra : (if s.units ≤ s.contracts then 0 else Proofs.Settle.ceilDiv n 2000000) ≤ 10 ^ 8 := by
-    unfold Proofs.Settle.ceilDiv
+    simp only [Proofs.Settle.ceilDiv_eq]
     split
     · omega
     · omega
@@ -93,7 +93,7 @@ theorem contracts_after {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a 
     have c2' := UInt64.le_iff_toNat_le.mp c2
     refine ⟨by omega, by omega, ?_⟩
     generalize max m'.long.contracts.toNat m'.short.contracts.toNat * t.mark.toNat = v at value ⊢
-    unfold Proofs.Settle.ceilDiv at value
+    simp only [Proofs.Settle.ceilDiv_eq] at value
     rw [pos, most] at value
     omega
 

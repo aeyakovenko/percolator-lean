@@ -17,7 +17,7 @@ def valueUp (mark n : Nat) : Nat := ceilDiv (n * mark) (10 ^ 6)
 def share (mark bps n : Nat) : Nat := ceilDiv (valueUp mark n * bps) (10 ^ 4)
 
 theorem ceil_bounds (a : Nat) {d : Nat} (pos : 0 < d) : a ≤ ceilDiv a d * d ∧ ceilDiv a d * d < a + d := by
-  unfold ceilDiv
+  simp only [Proofs.Settle.ceilDiv_eq]
   have h1 := Nat.div_add_mod (a + d - 1) d
   have h2 := Nat.mod_lt (a + d - 1) pos
   rw [Nat.mul_comm] at h1
@@ -79,7 +79,7 @@ theorem contractsNat_worth (q : Side) (x : UInt64) :
     contractsNat q x ≤ TradeSides.worth q.units.toNat q.contracts.toNat x.toNat + 1 ∧
       TradeSides.worth q.units.toNat q.contracts.toNat x.toNat ≤ contractsNat q x := by
   have up (U C u : Nat) (h : ¬ U ≤ C) : ceilDiv (u * C) U ≤ u * C / U + 1 ∧ u * C / U ≤ ceilDiv (u * C) U := by
-    unfold ceilDiv
+    simp only [Proofs.Settle.ceilDiv_eq]
     have pos : 0 < U := by omega
     constructor
     · refine Nat.le_trans (Nat.div_le_div_right (show u * C + U - 1 ≤ u * C + U by omega)) ?_
@@ -146,7 +146,7 @@ theorem piece_helps {t : Terms} {feeBps : UInt64} {short : Nat} {s s' : Side} {h
       have : (if s.contracts < s.units then 2 else 0) ≤ 2 := by split <;> decide
       split
       · exact Nat.zero_le _
-      · unfold ceilDiv
+      · simp only [Proofs.Settle.ceilDiv_eq]
         omega
   have scale : POS_SCALE.toNat = 10 ^ 6 ∧ BPS_DEN.toNat = 10 ^ 4 := ⟨rfl, rfl⟩
   unfold marginNat

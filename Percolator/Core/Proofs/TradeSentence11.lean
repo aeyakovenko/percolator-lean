@@ -292,7 +292,7 @@ theorem limits_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
       have e : (termsOf (f.m d.before)).mark = (f.m d.before).markPrice := rfl
       rw [e] at value
       generalize max m'.long.contracts.toNat m'.short.contracts.toNat * (f.m d.before).markPrice.toNat = v at value ⊢
-      unfold Proofs.Settle.ceilDiv at value
+      simp only [Proofs.Settle.ceilDiv_eq] at value
       rw [pos] at value ⊢
       omega
   have notZero : (f.m d.before).markPrice ≠ 0 := fun z => by
@@ -305,7 +305,7 @@ theorem limits_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     rw [prem]
     by_cases none : (Impl.TradeMoney.split (UInt64.ofNat f.qty) heldShort heldLong).over.toNat +
         (Impl.TradeMoney.split (UInt64.ofNat f.qty) heldShort heldLong).opens.toNat = 0
-    · rw [paid.closing none]
+    · rw [paid.onlyClose none]
       exact ⟨prem1, prem2⟩
     have maxPrice : MAX_PRICE.toNat = 10 ^ 12 := by decide
     have mv : (termsOf (f.m d.before)).maxMoveBps.toNat ≤ 1500 := UInt64.le_iff_toNat_le.mp move_

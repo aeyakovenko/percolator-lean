@@ -893,7 +893,7 @@ theorem fill_premium {t : Impl.TradeStep.Terms} {o : Order} {m m' : Book} {a b a
     exact UInt64.ofNat_toNat
   refine ⟨_, by rw [es, el], fun none => ?_, fun a1 a2 a3 a4 a5 a6 => ?_⟩
   · rw [prem]
-    exact paid.closing none
+    exact paid.onlyClose none
   · rw [prem]
     exact paid.moves a1 a2 a3 a4 a5 a6
 

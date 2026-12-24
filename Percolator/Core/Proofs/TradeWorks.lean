@@ -28,8 +28,9 @@ theorem floor_works {a b d : UInt64} (hd : 0 < d.toNat) (h : a.toNat * b.toNat /
   ⟨_, (mulDivFloor_eval_ok_iff ..).mpr ⟨hd, h, rfl, ofNat_toNat h⟩⟩
 
 theorem ceil_works {a b d : UInt64} (hd : 0 < d.toNat) (h : ceilDiv (a.toNat * b.toNat) d.toNat < 2 ^ 64) :
-    ∃ q, (mulDivCeil a b d).eval = .ok q :=
-  ⟨_, (mulDivCeil_eval_ok_iff ..).mpr ⟨hd, h, rfl, ofNat_toNat h⟩⟩
+    ∃ q, (mulDivCeil a b d).eval = .ok q := by
+  rw [Proofs.Settle.ceilDiv_eq] at h
+  exact ⟨_, (mulDivCeil_eval_ok_iff ..).mpr ⟨hd, h, rfl, ofNat_toNat h⟩⟩
 
 theorem shareDown_works (a b : UInt64) {d : UInt64} (hd : 0 < d.toNat) : ∃ q, (shareDown a b d).eval = .ok q := by
   rw [shareDown, Scalar.eval_ite]
@@ -175,7 +176,8 @@ theorem setMargins_works {t : Terms} {s : Side} {x : Trader} (bps : t.mmBps.toNa
   have e6 : POS_SCALE.toNat = 1000000 := rfl
   have e4 : BPS_DEN.toNat = 10000 := rfl
   have small : contractsNat s x.units ≤ s.contracts.toNat := by
-    unfold contractsNat ceilDiv
+    unfold contractsNat
+    simp only [Proofs.Settle.ceilDiv_eq]
     split
     · rename_i c
       exact Nat.le_trans hx (UInt64.le_iff_toNat_le.mp c)
@@ -198,20 +200,20 @@ theorem setMargins_works {t : Terms} {s : Side} {x : Trader} (bps : t.mmBps.toNa
   have en := contractsOf_ok hn
   have v : ceilDiv (n.toNat * t.mark.toNat) 1000000 ≤ 10 ^ 17 := by
     have := Nat.mul_le_mul_right t.mark.toNat (Nat.le_trans (Nat.le_of_eq en) small)
-    unfold ceilDiv
+    simp only [Proofs.Settle.ceilDiv_eq]
     omega
   have margin (bps : UInt64) (hb : bps.toNat ≤ 10000) : ∃ m, (marginFor t s x.units n bps).eval = .ok m ∧
       m.toNat ≤ 2 ^ 57 := by
     have sh : ceilDiv (ceilDiv (n.toNat * t.mark.toNat) 1000000 * bps.toNat) 10000 ≤ 10 ^ 17 := by
       have := Nat.mul_le_mul v hb
       generalize ceilDiv (n.toNat * t.mark.toNat) 1000000 * bps.toNat = w at *
-      unfold ceilDiv
+      simp only [Proofs.Settle.ceilDiv_eq]
       omega
     obtain ⟨w, h1⟩ := ceil_works (a := n) (b := t.mark) (d := POS_SCALE) (by decide) (by rw [e6]; omega)
     have ew := (mulDivCeil_exact h1).2.2.1
     rw [e6] at ew
     obtain ⟨r, h2⟩ := ceil_works (a := w) (b := bps) (d := LeanSVM.Verify.BPS_SCALE) (by decide) (by
-      rw [scale, e4, ew]
+      rw [scale, e4, ew, ← Proofs.Settle.ceilDiv_eq]
       exact Nat.lt_of_le_of_lt sh (by decide))
     have h3 : (shareOfValue t.mark n bps).eval = .ok r := by
       simp only [shareOfValue, Scalar.eval_ok_bind]
@@ -281,12 +283,13 @@ theorem move_works {s : Side} {had held removes : UInt64} (hC : s.contracts.toNa
       have hc : 0 < s.contracts.toNat := by omega
       have up : ceilDiv (removes.toNat * s.units.toNat) s.contracts.toNat ≤ had.toNat := by
         have := Nat.mul_le_mul_right s.units.toNat hr
+        rw [Proofs.Settle.ceilDiv_eq]
         refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul hc).mpr ?_)
         rw [Nat.succ_mul]
         omega
       obtain ⟨q, h⟩ := ceil_works (a := removes) (b := s.units) (d := s.contracts) hc
         (Nat.lt_of_le_of_lt up had.toNat_lt)
-      exact ⟨q, h, by rw [(mulDivCeil_exact h).2.2.1]; exact up⟩
+      exact ⟨q, h, by rw [(mulDivCeil_exact h).2.2.1, ← Proofs.Settle.ceilDiv_eq]; exact up⟩
   have s1 := sub_toNat (a := s.contracts) (b := removes) (by omega)
   have s2 := sub_toNat (a := s.units) (b := taken) (by omega)
   have b1 := s.contracts.toNat_lt
@@ -300,7 +303,7 @@ theorem move_works {s : Side} {had held removes : UInt64} (hC : s.contracts.toNa
 
 /-- More to divide, or a larger share of it, never makes the rounded quotient smaller. -/
 theorem ceilDiv_le {a b d e : Nat} (hd : 0 < d) (he : 0 < e) (h : a * e ≤ b * d) : ceilDiv a d ≤ ceilDiv b e := by
-  unfold ceilDiv
+  simp only [Proofs.Settle.ceilDiv_eq]
   refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul hd).mpr ?_)
   have f := Nat.lt_div_mul_add (a := b + e - 1) he
   generalize (b + e - 1) / e = q at *
@@ -371,7 +374,7 @@ theorem margin_falls {t : Terms} {s s' : Side} {had held removes taken added bps
     · rename_i c
       rw [UInt64.le_iff_toNat_le] at c
       rw [show q.contracts.toNat = q.units.toNat by omega]
-      unfold ceilDiv
+      simp only [Proofs.Settle.ceilDiv_eq]
       rw [Nat.add_sub_assoc h0, Nat.mul_comm, Nat.mul_add_div h0, Nat.div_eq_of_lt (by omega), Nat.add_zero]
     · rfl
   have fewer : contractsNat s' (had - taken) ≤ contractsNat s had := by

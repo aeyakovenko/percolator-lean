@@ -400,7 +400,8 @@ theorem contracts_moved {d : Deal} {matcher : List Pubkey} (done : Done d matche
 /-! ### Sentence 1, whole -/
 
 theorem divUp_eq (a b : Nat) (hb : 0 < b) : divUp a b = Proofs.Settle.ceilDiv a b := by
-  unfold divUp Proofs.Settle.ceilDiv
+  unfold divUp
+  simp only [Proofs.Settle.ceilDiv_eq]
   split
   · rename_i h
     rcases h with h | h
@@ -510,7 +511,7 @@ theorem onlyWhatFits {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
         divUp (n * f.mark d.before) POS_SCALE.toNat ≤ MAX_MKT_NOTIONAL.toNat := by
       rw [divUp_eq _ _ scale, priced]
       refine Nat.le_trans ?_ value
-      unfold Proofs.Settle.ceilDiv
+      simp only [Proofs.Settle.ceilDiv_eq]
       exact Nat.div_le_div_right (Nat.sub_le_sub_right (Nat.add_le_add_right (Nat.mul_le_mul_right _ h) _) _)
     rcases List.mem_cons.mp mem_ with rfl | mem_
     · have e : (f.m d.before).oiLong.toNat + f.bothOpen d.before - f.bothClose d.before =

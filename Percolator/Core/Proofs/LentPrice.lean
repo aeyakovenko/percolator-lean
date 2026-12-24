@@ -99,7 +99,8 @@ private theorem step_down (d : Price) (oi rawLong rawShort : UInt64) (long : oi 
     simp only [← UInt64.toNat_inj, UInt64.le_iff_toNat_le, UInt64.toNat_zero]
   have down : ∀ raw : UInt64, d.down oi raw =
       if raw.toNat = 0 then d.step else Proofs.Settle.ceilDiv (oi.toNat * d.step) raw.toNat := fun raw => by
-    unfold Price.down Proofs.Settle.ceilDiv
+    unfold Price.down
+    simp only [Proofs.Settle.ceilDiv_eq]
     simp only [← UInt64.toNat_inj, UInt64.toNat_zero]
   have l := UInt64.le_iff_toNat_le.mp long
   have s := UInt64.le_iff_toNat_le.mp short

@@ -34,18 +34,18 @@ theorem fee_works {mark n bps : UInt64} (value : n.toNat * mark.toNat ≤ 10 ^ 2
   have e6 : POS_SCALE.toNat = 1000000 := rfl
   have e4 : BPS_DEN.toNat = 10000 := rfl
   have v : ceilDiv (n.toNat * mark.toNat) 1000000 ≤ 10 ^ 17 := by
-    unfold ceilDiv
+    simp only [Proofs.Settle.ceilDiv_eq]
     omega
   have sh : ceilDiv (ceilDiv (n.toNat * mark.toNat) 1000000 * bps.toNat) 10000 ≤ 10 ^ 17 := by
     have := Nat.mul_le_mul v hb
     generalize ceilDiv (n.toNat * mark.toNat) 1000000 * bps.toNat = w at *
-    unfold ceilDiv
+    simp only [Proofs.Settle.ceilDiv_eq]
     omega
   obtain ⟨w, h1⟩ := ceil_works (a := n) (b := mark) (d := POS_SCALE) (by decide) (by rw [e6]; omega)
   have ew := (mulDivCeil_exact h1).2.2.1
   rw [e6] at ew
   obtain ⟨r, h2⟩ := ceil_works (a := w) (b := bps) (d := LeanSVM.Verify.BPS_SCALE) (by decide) (by
-    rw [scale, e4, ew]
+    rw [scale, e4, ew, ← Proofs.Settle.ceilDiv_eq]
     exact Nat.lt_of_le_of_lt sh (by decide))
   have h3 : (Impl.Settle.shareOfValue mark n bps).eval = .ok r := by
     simp only [Impl.Settle.shareOfValue, Scalar.eval_ok_bind]
@@ -69,7 +69,7 @@ theorem pay_all_works {t : Terms} {s : Split} {qty price contracts fees premium 
     (by decide) (by rw [gap_eq]; exact small)
   have e1 := (mulDivCeil_exact h1).2.2.1
   rw [gap_eq] at e1
-  have eD : diff.toNat = gap t qty price := by rw [e1, gap, ceilDiv]
+  have eD : diff.toNat = gap t qty price := by rw [e1, gap, Proofs.Settle.ceilDiv_eq]
   obtain ⟨bf, h2, -⟩ := fee_works valueB feeBps
   obtain ⟨sf, h3, -⟩ := fee_works valueS feeBps
   have eB : bf.toNat = feeOf t (s.charged true) := shareOfValue_ok h2
@@ -176,7 +176,7 @@ theorem room_after {t : Terms} {oi opens closes : UInt64} (small : oi.toNat ≤ 
     rw [e6, eN] at r3
     refine ⟨r2, ?_, fun _ => ⟨r1, r3⟩⟩
     generalize (oi.toNat + opens.toNat - closes.toNat) * t.mark.toNat = w at r3 ⊢
-    unfold ceilDiv at r3
+    simp only [Proofs.Settle.ceilDiv_eq] at r3
     omega
 
 /-- The check of the program's limits on the open contracts passes. -/
@@ -192,6 +192,7 @@ theorem limits_pass {t : Terms} {opens long' short' value : UInt64} {nl ns : Nat
   · rw [decide_eq_true none_, Bool.true_or]
   obtain ⟨r1, r2⟩ := rl none_
   obtain ⟨q1, q2⟩ := rs none_
+  rw [Proofs.Settle.ceilDiv_eq] at r2 q2
   have gC := greatest_toNat long' short'
   rw [hl, hs] at gC
   have eOI : MAX_OI.toNat = 10 ^ 13 := rfl
@@ -386,7 +387,7 @@ theorem sides_run {t : Terms} {o : Order} {m : Book} {a b : Position} (limits : 
         · rw [Nat.max_eq_right h, nS']; exact vS
         · rw [Nat.max_eq_left h, nL']; exact vL
       rw [gC, e6]
-      unfold ceilDiv
+      simp only [Proofs.Settle.ceilDiv_eq]
       omega)
   have limit := limits_pass (t := t) (opens := s.opens) nL' nS' rL rS nL nS h6
   -- the new positions
@@ -861,7 +862,7 @@ theorem close_in_band {t : Terms} {size qty price : UInt64} (part : qty ≤ size
   · have zero : qty.toNat = 0 := by rw [some] at le; simpa using le
     have z : size - qty = 0 := UInt64.toNat_inj.mp (by rw [left, some, zero]; rfl)
     rw [z, some, zero]
-    simp [ceilDiv]
+    simp [Proofs.Settle.ceilDiv_eq]
   rw [ite_eq_right some]
   generalize hF : qty.toNat * t.mark.toNat / 1000000 = F
   -- the value of the rest is at least `F` below the value of everything
@@ -869,7 +870,7 @@ theorem close_in_band {t : Terms} {size qty price : UInt64} (part : qty ≤ size
       ceilDiv (size.toNat * t.mark.toNat) 1000000 := by
     have split : size.toNat * t.mark.toNat = (size - qty).toNat * t.mark.toNat + qty.toNat * t.mark.toNat := by
       rw [← Nat.add_mul, left, Nat.sub_add_cancel le]
-    unfold ceilDiv
+    simp only [Proofs.Settle.ceilDiv_eq]
     omega
   -- what the price costs, is at most the initial margin of `F`
   have price_ : ceilDiv (qty.toNat * ((price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat))) 1000000 ≤
@@ -885,7 +886,7 @@ theorem close_in_band {t : Terms} {size qty price : UInt64} (part : qty ≤ size
     have d := Nat.mul_le_mul_right (t.imBps.toNat - t.mmBps.toNat) c
     have e : F * t.mmBps.toNat ≤ F * t.imBps.toNat := Nat.mul_le_mul_left F mi
     rw [Nat.add_mul, Nat.mul_right_comm F 1000000, Nat.mul_sub F] at d
-    unfold ceilDiv
+    simp only [Proofs.Settle.ceilDiv_eq]
     exact ⟨by omega, fun _ => by omega⟩
   generalize ceilDiv (qty.toNat * ((price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat))) 1000000 = cost
     at price_ ⊢
@@ -893,7 +894,7 @@ theorem close_in_band {t : Terms} {size qty price : UInt64} (part : qty ≤ size
       F * t.imBps.toNat / 10000 ≤ ceilDiv (ceilDiv (size.toNat * t.mark.toNat) 1000000 * t.imBps.toNat) 10000 := by
     have h := Nat.mul_le_mul_right t.imBps.toNat value
     rw [Nat.add_mul] at h
-    unfold ceilDiv at h ⊢
+    simp only [Proofs.Settle.ceilDiv_eq] at h ⊢
     omega
   split
   · rename_i gone

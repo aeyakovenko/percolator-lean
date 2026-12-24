@@ -1,3 +1,4 @@
+import Percolator.Core.Audit.Plain
 import Percolator.Core.Impl.Settle
 
 /-! # What settling does, proved for every input that it accepts -/
@@ -16,7 +17,18 @@ def accrued (k : UInt64) (x : Trader) : Int :=
 def booked (k : UInt64) (p : Pool) (x : Trader) : Int :=
   max (-(2 ^ 64 - 1)) (min (accrued k x) (2 ^ 64 - 1 - max p.owed.toNat x.unpaid.toNat))
 def worth (x : Trader) : Int := x.cash.toNat + x.unpaid.toNat
-def ceilDiv (a d : Nat) : Nat := (a + d - 1) / d
+export Percolator.Core.Impl (ceilDiv)
+/-- The page's `ceilDiv` needs no case for 0. -/
+theorem ceilDiv_eq (a d : Nat) : ceilDiv a d = (a + d - 1) / d := by
+  unfold Percolator.Core.Impl.ceilDiv
+  split
+  · next h =>
+    rcases h with rfl | rfl
+    · rcases Nat.eq_zero_or_pos d with rfl | pos
+      · rfl
+      · exact (Nat.div_eq_of_lt (by omega)).symm
+    · exact (Nat.div_zero _).symm
+  · rfl
 /-- Contracts that `units` of a side stand for, rounded up: fewer than the units after a cut. -/
 def contractsNat (s : Side) (units : UInt64) : Nat :=
   if s.units ≤ s.contracts then units.toNat else ceilDiv (units.toNat * s.contracts.toNat) s.units.toNat
@@ -76,7 +88,7 @@ theorem shareUp_ok {a b d q : UInt64} (hd : 0 < d.toNat) (h : (shareUp a b d).ev
   have hMod := Nat.mod_lt (a.toNat * b.toNat) hd
   have hCeil : ceilDiv (a.toNat * b.toNat) d.toNat =
       a.toNat * b.toNat / d.toNat + if a.toNat * b.toNat % d.toNat = 0 then 0 else 1 := by
-    unfold ceilDiv
+    simp only [ceilDiv_eq]
     generalize a.toNat * b.toNat = n at *
     generalize hq : n / d.toNat = m at *
     generalize n % d.toNat = r at *
@@ -120,7 +132,8 @@ theorem accrued_eq (k : UInt64) (x : Trader) :
     (k.toNat - x.entryK.toNat = 0 ∨ x.entryK.toNat - k.toNat = 0) := by
   have hd : (POS_SCALE * K_SCALE).toNat = 10000000000 := by decide
   have he : ((POS_SCALE.toNat : Int) * K_SCALE.toNat) = 10000000000 := by decide
-  unfold accrued ceilDiv
+  unfold accrued
+  simp only [ceilDiv_eq]
   rw [hd, he]
   rcases Nat.le_total x.entryK.toNat k.toNat with h | h
   · obtain ⟨n, hn⟩ := Nat.exists_eq_add_of_le h
@@ -317,7 +330,7 @@ theorem shareOfValue_ok {mark n bps r : UInt64} (h : (shareOfValue mark n bps).e
     r.toNat = ceilDiv (ceilDiv (n.toNat * mark.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat := by
   simp only [shareOfValue, Scalar.eval_ok_bind] at h
   obtain ⟨v, h1, h2⟩ := h
-  rw [(mulDivCeil_exact h2).2.2.1, (mulDivCeil_exact h1).2.2.1, scale, ceilDiv, ceilDiv]
+  rw [(mulDivCeil_exact h2).2.2.1, (mulDivCeil_exact h1).2.2.1, scale, ceilDiv_eq, ceilDiv_eq]
 
 theorem contractsOf_ok {s : Side} {units r : UInt64} (h : (contractsOf s units).eval = .ok r) :
     r.toNat = contractsNat s units := by
@@ -327,7 +340,7 @@ theorem contractsOf_ok {s : Side} {units r : UInt64} (h : (contractsOf s units).
   · simp only [hc, decide_true, ↓reduceIte] at h ⊢
     exact congrArg UInt64.toNat (Except.ok.inj h).symm
   · simp only [hc, decide_false, Bool.false_eq_true, ↓reduceIte] at h ⊢
-    exact (mulDivCeil_exact h).2.2.1
+    exact (mulDivCeil_exact h).2.2.1.trans (ceilDiv_eq _ _).symm
 
 theorem marginFor_ok {t : Terms} {s : Side} {units n bps r : UInt64} (hn : n.toNat = contractsNat s units)
     (h : (marginFor t s units n bps).eval = .ok r) : r.toNat = marginNat t s units bps := by
@@ -342,7 +355,7 @@ theorem marginFor_ok {t : Terms} {s : Side} {units n bps r : UInt64} (hn : n.toN
     by_cases hc : s.units ≤ s.contracts
     · simp [hc]
     · by_cases hz : n = 0
-      · simp [hc, hz, ceilDiv]
+      · simp [hc, hz, ceilDiv_eq]
       · have : n.toNat ≠ 0 := fun hh => hz (UInt64.toNat_inj.mp hh)
         have hlt := n.toNat_lt
         have d := sub_toNat (a := n) (b := 1) (by omega)
@@ -351,7 +364,7 @@ theorem marginFor_ok {t : Terms} {s : Side} {units n bps r : UInt64} (hn : n.toN
           rfl
         simp only [hc, hz, decide_false, Bool.or_self, Bool.false_eq_true, ↓reduceIte]
         rw [add_toNat (by omega), q]
-        unfold ceilDiv
+        simp only [ceilDiv_eq]
         omega
   rw [hExtra, e1, hn] at e2
   unfold marginNat

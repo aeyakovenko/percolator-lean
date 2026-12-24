@@ -88,7 +88,7 @@ theorem pay_works {t : Terms} {s : Split} {qty price contracts fees premium : UI
     (by decide) (by rw [gap_eq]; exact small)
   have e1 := (mulDivCeil_exact h1).2.2.1
   rw [gap_eq] at e1
-  have eD : diff.toNat = gap t qty price := by rw [e1, gap, ceilDiv]
+  have eD : diff.toNat = gap t qty price := by rw [e1, gap, Proofs.Settle.ceilDiv_eq]
   have h2 : (Impl.Settle.shareOfValue t.mark 0 t.feeBps).eval = .ok 0 := by
     simp only [Impl.Settle.shareOfValue, Scalar.eval_ok_bind]
     refine ⟨0, (mulDivCeil_eval_ok_iff ..).mpr ⟨by decide, ?_, ?_, ?_⟩,
@@ -318,7 +318,7 @@ theorem fill_reduces {t : Terms} {o : Order} {m : Book} {a b : Position} (limits
         · rw [Nat.max_eq_right h]; omega
         · rw [Nat.max_eq_left h]; omega
       rw [gC, e6]
-      unfold ceilDiv
+      simp only [Proofs.Settle.ceilDiv_eq]
       omega)
   -- the money: at most the price difference is paid
   have small : gap t o.qty price' < 2 ^ 64 := by
@@ -328,7 +328,8 @@ theorem fill_reduces {t : Terms} {o : Order} {m : Book} {a b : Position} (limits
       have := move_few l1 unitsB eL
       omega
     have := Nat.mul_le_mul q1 (show price'.toNat - t.mark.toNat + (t.mark.toNat - price'.toNat) ≤ 10 ^ 12 by omega)
-    unfold gap ceilDiv
+    unfold gap
+    simp only [Proofs.Settle.ceilDiv_eq]
     rw [e6]
     omega
   generalize hD : priceDiff t o.qty price' = d at *

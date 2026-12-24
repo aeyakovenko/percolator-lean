@@ -189,7 +189,7 @@ theorem fill_ok {t : Terms} {o : Order} {m m' : Book} {a b a' b' : Position} {ta
     rw [greatest_toNat] at e
     rw [UInt64.le_iff_toNat_le, greatest_toNat] at l1 l2
     rw [UInt64.le_iff_toNat_le, e] at l3
-    simp only [UInt64.le_iff_toNat_le]
+    simp only [UInt64.le_iff_toNat_le, Proofs.Settle.ceilDiv_eq]
     exact ⟨by omega, by omega, by omega, by omega, l3⟩
   · dsimp only
     rw [far]

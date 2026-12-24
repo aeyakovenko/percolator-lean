@@ -123,7 +123,7 @@ def askedMargin (t : Terms) (m : Book) (size : Nat) (bps : UInt64) : Nat :=
       cushionOf t m size bps
 
 theorem ceil_add (a b d : Nat) : ceilDiv (a + b) d ≤ ceilDiv a d + ceilDiv b d := by
-  unfold ceilDiv
+  simp only [Proofs.Settle.ceilDiv_eq]
   rcases Nat.eq_zero_or_pos d with rfl | pos
   · simp
   refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul pos).mpr ?_)
@@ -132,8 +132,9 @@ theorem ceil_add (a b d : Nat) : ceilDiv (a + b) d ≤ ceilDiv a d + ceilDiv b d
   rw [Nat.succ_mul, Nat.add_mul]
   omega
 
-theorem ceil_mono {a b : Nat} (d : Nat) (h : a ≤ b) : ceilDiv a d ≤ ceilDiv b d :=
-  Nat.div_le_div_right (Nat.sub_le_sub_right (Nat.add_le_add_right h _) _)
+theorem ceil_mono {a b : Nat} (d : Nat) (h : a ≤ b) : ceilDiv a d ≤ ceilDiv b d := by
+  simp only [Proofs.Settle.ceilDiv_eq]
+  exact Nat.div_le_div_right (Nat.sub_le_sub_right (Nat.add_le_add_right h _) _)
 
 /-- Units stand for at most one contract more, rounded up, than rounded down. -/
 theorem up_down (s : Side) (u : UInt64) : contractsNat s u ≤ heldOf s u + 1 ∧
@@ -145,7 +146,7 @@ theorem up_down (s : Side) (u : UInt64) : contractsNat s u ≤ heldOf s u + 1 �
   · rename_i c
     refine ⟨?_, fun e => absurd (Nat.le_of_eq (congrArg UInt64.toNat e.symm)) c⟩
     have pos : 0 < s.units.toNat := by omega
-    unfold ceilDiv
+    simp only [Proofs.Settle.ceilDiv_eq]
     refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul pos).mpr ?_)
     have := Nat.lt_div_mul_add (a := u.toNat * s.contracts.toNat) pos
     rw [Nat.succ_mul, Nat.succ_mul]

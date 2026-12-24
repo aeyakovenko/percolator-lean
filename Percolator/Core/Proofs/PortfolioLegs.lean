@@ -106,7 +106,8 @@ theorem positionAt_eq {t : ByteArray} {slot : UInt64} {k : Pubkey} {a : ChainAcc
 /-! ### The same amounts -/
 
 theorem ceil_same {a d : Nat} (h : 0 < d) : divUp a d = Proofs.Settle.ceilDiv a d := by
-  unfold divUp Proofs.Settle.ceilDiv
+  unfold divUp
+  simp only [Proofs.Settle.ceilDiv_eq]
   split
   · next none =>
     have : a = 0 := by omega

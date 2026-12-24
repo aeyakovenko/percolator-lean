@@ -38,7 +38,7 @@ theorem free_share {mark n : UInt64} (value : n.toNat * mark.toNat ≤ 10 ^ 23) 
     (shareOfValue mark n 0).eval = .ok 0 := by
   obtain ⟨w, h1⟩ := ceil_works (a := n) (b := mark) (d := POS_SCALE) (by decide) (by
     rw [show POS_SCALE.toNat = 1000000 from rfl]
-    unfold ceilDiv
+    simp only [Proofs.Settle.ceilDiv_eq]
     omega)
   simp only [shareOfValue, Scalar.eval_ok_bind]
   refine ⟨w, h1, (mulDivCeil_eval_ok_iff ..).mpr ⟨by decide, ?_, ?_, ?_⟩⟩ <;>
@@ -111,7 +111,7 @@ theorem fill_free {t : Terms} {o : Order} {m : Book} {a b : Position} (free : t.
         · rw [Nat.max_eq_left h]
           exact sL.2
       rw [gC, e6]
-      unfold ceilDiv
+      simp only [Proofs.Settle.ceilDiv_eq]
       omega)
   have h7 := pay_free (qty := o.qty) (contracts := greatest long.contracts short.contracts) (fees := m.fees)
     (premium := m.premium) free small

@@ -98,7 +98,7 @@ structure Paid (t : Terms) (s : Split) (qty price contracts fees premium : UInt6
   /-- However the fill is split, nobody pays more than one fee on the whole quantity (5). -/
   oneFee : ∀ buyer, feeOf t (s.charged buyer) ≤ feeOf t qty
   /-- If both only close, the premium average stays (13b). -/
-  closing : s.over.toNat + s.opens.toNat = 0 → m.premium = premium
+  onlyClose : s.over.toNat + s.opens.toNat = 0 → m.premium = premium
   /-- Otherwise it moves once (13b): towards the fill's own premium, by a quarter of the way at most. -/
   moves : t.maxMoveBps.toNat ≤ 10000 → price.toNat ≤ 10 ^ 12 → t.mark.toNat ≤ 10 ^ 12 →
     s.over.toNat + s.opens.toNat ≤ 10 ^ 13 →
@@ -114,7 +114,7 @@ theorem pay_ok {t : Terms} {s : Split} {qty price contracts fees premium : UInt6
   subst h
   have e1 := (mulDivCeil_exact h1).2.2.1
   rw [gap_eq] at e1
-  have eD : diff.toNat = gap t qty price := by rw [e1, gap, ceilDiv]
+  have eD : diff.toNat = gap t qty price := by rw [e1, gap, Proofs.Settle.ceilDiv_eq]
   have e2 : bFee.toNat = feeOf t (s.charged true) := shareOfValue_ok h2
   have e3 : sFee.toNat = feeOf t (s.charged false) := shareOfValue_ok h3
   have e4 := (checkedAdd_exact h4).2.2
