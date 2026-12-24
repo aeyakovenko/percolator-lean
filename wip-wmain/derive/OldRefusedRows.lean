@@ -3,7 +3,8 @@ import Percolator.Core.Proofs.TradeSignedDone
 import Percolator.Core.Proofs.TradeWithMatcherRun
 
 /-!
-The old refusals of the two trade calls. Compiled against core-386-wmain e8d8f3d8 (core-386-wwalk-table does not build).
+The old refusals of the two trade calls, and that an accepted call on a reached chain is one the trade sentences speak
+of (`op11_reached`, `op23_reached`). Compiled against core-386-wmain e8d8f3d8 (core-386-wwalk-table does not build).
 
 No condition on the chain: an unsigned or aliased Op 11, and every old refusal of Op 23. No `Sane`, no
 `NotATokenProgram`, on every chain. A price above the maximum needs the trade sentences, so it is said of every chain
@@ -44,16 +45,32 @@ theorem op11_unsigned_refused (t : TradeOp11.Call)
     · exact r.apart h
   exact ⟨no, t.refused no⟩
 
+/-- On a reached chain an accepted call is one that `OldTradeRows.op11_old` speaks of: no `Sane` to trust. -/
+theorem op11_reached (dep : Deployment) (t : TradeOp11.Call) (reached : Reached Percolator.Core.program dep t.c)
+    (pid : t.pid = dep.progId) (token : NotATokenProgram t.pid) (ok : t.ok) : t.Happened := by
+  obtain ⟨count, a, r⟩ := op11_read t ok
+  have dex : DexOf t.c t.pid t.dex.key := TradeSignedDone.dex_ok t count r
+  refine ⟨ok, ?_, token⟩
+  rw [pid] at dex ⊢
+  exact (Never.staysSane dep t.c t.dex.key reached dex).1
+
+theorem op23_reached (dep : Deployment) (t : TradeOp23.Call) (reached : Reached Percolator.Core.program dep t.c)
+    (pid : t.pid = dep.progId) (token : NotATokenProgram t.pid) (ok : t.ok) : t.Happened := by
+  obtain ⟨count, b, c₂, out, before, -⟩ := TradeWithMatcherRun.ran t ok
+  obtain ⟨_, pre, -⟩ := (OfferCall.Join.before_iff ..).mp before
+  obtain ⟨-, read⟩ := OfferCall.Join.preEval_ok _ pre
+  have r := TradeWithMatcherRead.read_ok read
+  have dex : DexOf t.c t.pid t.dex.key :=
+    TradeWithMatcherRun.dex_ok (TradeChain.from_inputs t.pid t.fits count) rfl r
+  refine ⟨ok, ?_, token⟩
+  rw [pid] at dex ⊢
+  exact (Never.staysSane dep t.c t.dex.key reached dex).1
+
 theorem op11_price_refused (dep : Deployment) (t : TradeOp11.Call)
     (reached : Reached Percolator.Core.program dep t.c) (pid : t.pid = dep.progId) (token : NotATokenProgram t.pid)
     (bad : ∃ f ∈ t.fills, MAX_PRICE.toNat < f.price) : ¬ t.ok ∧ t.after = t.c := by
   have no : ¬ t.ok := fun ok => by
-    obtain ⟨count, a, r⟩ := op11_read t ok
-    have dex : DexOf t.c t.pid t.dex.key := TradeSignedDone.dex_ok t count r
-    have sane : Sane t.c t.pid t.dex.key := by
-      rw [pid] at dex ⊢
-      exact (Never.staysSane dep t.c t.dex.key reached dex).1
-    obtain ⟨-, -, fits, -⟩ := TradeSignedDone.onlyIf t ⟨ok, sane, token⟩
+    obtain ⟨-, -, fits, -⟩ := TradeSignedDone.onlyIf t (op11_reached dep t reached pid token ok)
     obtain ⟨f, mem, big⟩ := bad
     exact Nat.not_lt.mpr (fits f mem).2.1 big
   exact ⟨no, t.refused no⟩
@@ -88,3 +105,5 @@ end OldRefusedRows
 #print axioms OldRefusedRows.op11_unsigned_refused
 #print axioms OldRefusedRows.op11_price_refused
 #print axioms OldRefusedRows.op23_refused
+#print axioms OldRefusedRows.op11_reached
+#print axioms OldRefusedRows.op23_reached

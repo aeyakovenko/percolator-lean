@@ -62,10 +62,10 @@ RefreshLegRejectsResolved: weaker: no theorem; a resolved market no longer makes
   (other data bytes are still refused: O `refresh_old` gives the one byte)
 RefreshLegSafetyAndFrame: weaker: O `refresh_old` with `refresh_reached`
 frame: a bundle of rows of this list, stands or falls with them: the Trade and Refresh rows
-TradeAuthSolvencyAndFrame: weaker: T `op11_old`
+TradeAuthSolvencyAndFrame: weaker: T `op11_old`, premise from F `op11_reached`
 TradeRejectsUnsignedOrAliased: weaker: F `op11_unsigned_refused` (every chain), `op11_price_refused` (reached chains);
   a price above the maximum in a market with quantity 0 is ignored
-TradeWithMatcherAuthSolvencyAndFrame: weaker: T `op23_old`
+TradeWithMatcherAuthSolvencyAndFrame: weaker: T `op23_old`, premise from F `op23_reached`
 TradeWithMatcherRejectsUnsignedOrBadMatcher: weaker: F `op23_refused` (every chain); `executable = false` is no
   refusal
 ClaimResolvedPayoutAndSolvency: weaker: w143/BackwardSafety `claim_exact`, `claim_once`; no sums in the DEX record
