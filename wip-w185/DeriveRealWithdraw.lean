@@ -14,6 +14,8 @@ withdraw_cpi_validates: settles
 withdraw_cpi_writeback: helper: used only by withdraw_cpi_validates
 withdraw_cpi_checked: weaker: the statement about the pinned ELF is left to the certification of the new program
 withdraw_checked_settled: settles (the pinned ELF as for withdraw_cpi_checked)
+certified_insuranceModule_withdraw_sound (TypedCertifiedInsuranceModule.lean): gated_and_exact (the pinned ELF as for
+  withdraw_cpi_checked)
 -/
 set_option autoImplicit false
 
@@ -46,6 +48,16 @@ theorem settles (new : Withdraw.Promises) {kind : PoolKind} (d : Withdraw kind) 
   · exact notCore market.2.1
   · exact notToken ready.1.dstOwner
   · exact notToken ready.1.srcOwner
+
+/-- A successful withdrawal, whatever program is Core: the waiting times are over, the request is used up by exactly
+    the shares, Core is asked for exactly the payout, and the market is the one the pool was made for. -/
+theorem gated_and_exact (new : Withdraw.Promises) {kind : PoolKind} (d : Withdraw kind) (ok : d.ok) :
+    d.Due ∧ d.MarketLives ∧
+    (d.waits → d.receipt.after.pendingWithdrawShares.toNat + d.shares = d.requested) ∧
+    ∃ made, d.calls = [made] ∧ made.Is d.core.key d.asked d.request := by
+  obtain ⟨only, _, asks, _, receipt, _⟩ := new
+  have may := (only.2 d).1 ok
+  exact ⟨may.2.2.1, may.2.1, fun waits => ((receipt d ok).2.2.2.2 waits).1, asks d ok⟩
 
 end Percolator.Insurance.Derive.RealWithdraw
 
