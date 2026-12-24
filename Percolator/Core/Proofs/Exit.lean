@@ -115,7 +115,7 @@ theorem room {m : Rec.Market}
 /-! ### The money of one holder -/
 
 /-- A portfolio has at most one position in a market. -/
-theorem one_here {c : Chain} {pid dex mkt p : Pubkey} (sane : Sane c pid dex) (is : MarketOf c pid dex mkt)
+theorem one_here {c : Chain} {pid dex mkt p : Pubkey} (sane : Sane c pid dex) (_is : MarketOf c pid dex mkt)
     (isP : PortfolioOf c pid dex p) {l : Rec.Leg} (inside : l ∈ positions c p) (here : l.market = mkt) :
     (positions c p).filter (·.market = mkt) = [l] := by
   have shape := sane.2.1 p isP
