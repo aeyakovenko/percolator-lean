@@ -228,9 +228,11 @@ def NothingElseChanges (d : Deal) (written : List Pubkey) : Prop :=
     m'.insFronted.toNat ≤ max m.insFronted.toNat
       ((m.insurance.toNat + m.insFronted.toNat) * m.maxFrontBps.toNat / BPS_DEN.toNat)
 
-/-- 11b. **The accounts stay.** The two portfolios and the traded markets keep their owner, their size and their SOL. -/
-def AccountsStay (d : Deal) : Prop := ∀ k ∈ d.a :: d.b :: d.fills.map (·.market),
-  let old := d.before.acctOrEmpty k; let new := d.after.acctOrEmpty k
+/-- 11b. **The accounts stay.** Both stay portfolios of this DEX, and the traded markets stay its markets. All of them
+keep their owner, their size and their SOL. -/
+def AccountsStay (d : Deal) : Prop :=
+  (∀ p ∈ [d.a, d.b], PortfolioOf d.after d.pid d.dex p) ∧ (∀ f ∈ d.fills, MarketOf d.after d.pid d.dex f.market) ∧
+  ∀ k ∈ d.a :: d.b :: d.fills.map (·.market), let old := d.before.acctOrEmpty k; let new := d.after.acctOrEmpty k
   new.owner = old.owner ∧ new.data.size = old.data.size ∧ new.lamports = old.lamports
 
 /-- **A call that trades nothing changes no position and no money.** -/

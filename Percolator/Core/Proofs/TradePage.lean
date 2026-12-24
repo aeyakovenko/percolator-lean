@@ -59,7 +59,13 @@ theorem nothingElseChanges : NothingElseChanges d matcher := by
   exact ⟨written.only, TradeDone.nothingElseChanges done sane⟩
 
 omit sane in
-theorem accountsStay : AccountsStay d := accounts_stay done
+theorem accountsStay : AccountsStay d := by
+  refine ⟨fun p mine => (kinds_after done p).2.1.mpr ?_, fun f mem =>
+    (kinds_after done f.market).1.mpr (done.markets f mem).1, accounts_stay done⟩
+  rcases List.mem_cons.mp mine with rfl | mine
+  · exact done.records.1
+  · rw [List.mem_singleton.mp mine]
+    exact done.records.2
 
 omit sane in
 theorem tradesNothing : TradesNothing d := by
