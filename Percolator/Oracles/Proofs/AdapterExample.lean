@@ -21,9 +21,19 @@ def adapter : ChainAcct :=
   let a := mkInitAdapterAcct FEED_CUSTOM 0 100 500 50 0 100_000_000
   { a with data := a.data ++ mkZeroBytes (AdrOff.size.toNat - a.data.size) }
 
+/-- A market with a price of 100, set at slot 40, that moves at most 5% and takes a price up to 200 slots old. -/
+def market : ChainAcct :=
+  ⟨oaMktKey, oaPercKey, 1,
+    patchFieldList Percolator.Rec.Market.size.toNat
+      [ (0, u32ToLeBytes MAGIC_MARKET),
+        (Percolator.Rec.Market.markPriceOff.toNat, u64ToLeBytes 100_000_000),
+        (Percolator.Rec.Market.lastOracleSlotOff.toNat, u64ToLeBytes 40),
+        (Percolator.Rec.Market.maxMoveBpsOff.toNat, u64ToLeBytes 500),
+        (Percolator.Rec.Market.maxStalenessOff.toNat, u64ToLeBytes 200) ], false⟩
+
 def start : Chain :=
   WitnessAuto.mkChain 100
-    [ adapter, mkOracleMarketAcct 100_000_000 40 500 200, mkCustomFeedAcct 102_000_000 10 98,
+    [ adapter, market, mkCustomFeedAcct 102_000_000 10 98,
       ⟨oaOracPda, Pubkey.zero, 1, ByteArray.empty, false⟩, ⟨oaPercKey, Pubkey.zero, 1, ByteArray.empty, true⟩ ]
 
 def recordMetas : List TxAccMeta := [⟨oaAdpKey, true⟩, ⟨oaFeedKey, false⟩]
@@ -58,7 +68,7 @@ theorem accept_policy (pid : Pubkey) : CpiPolicyNested pid accept := by
   subst kept
   and_intros
   all_goals intros
-  all_goals first | exact Nat.le_refl _ | rfl
+  all_goals first | exact Nat.le_refl _ | rfl | contradiction
 
 def crankCall : Attempt crankAdapter 1 4 :=
   { c := recordCall.committed, pid := oaPid, sg := [], ix := crankIx, metas := crankMetas, cpi := accept,
