@@ -297,14 +297,21 @@ theorem setup_bounded (x : Query.Inputs (Fin n)) (long : 74 ≤ x.ix.size)
 
 /-! ### How the program reaches the two handlers -/
 
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 4000000 in
+/-- Closes `verifiedBody compiled h = spec` with `verifiedBody_eq`, and leaves the check to the kernel. `exact` would
+first have the elaborator compare the unrolled handler with itself, which takes minutes. -/
+local elab "kernel_verified_body_eq" : tactic => do
+  let goal ← Lean.Elab.Tactic.getMainGoal
+  let some (_, body, _) := (← goal.getType').eq? | Lean.throwError "not an equation"
+  unless body.isAppOfArity ``DslEvent.verifiedBody 4 do Lean.throwError "not a verifiedBody"
+  goal.assign (Lean.mkAppN (Lean.mkConst ``DslEvent.verifiedBody_eq) body.getAppArgs)
+  Lean.Elab.Tactic.replaceMainGoal []
+
 theorem init_eq : initOracle = CheckedDispatch.exactly 5 (Handler.entryPda authority init) := by
   funext input
   unfold initOracle
   refine congrArg (fun e => CheckedDispatch.exactly 5 e Err.invalidArgument input) ?_
   funext i
-  exact DslEvent.verifiedBody_eq _ _
+  kernel_verified_body_eq
 
 theorem dispatch_eq : Percolator.EwmaOracle.dispatch = CheckedDispatch.dispatchRows
     [(0, initOracle), (1, Percolator.EwmaOracle.handleCrank)] PErr.invalidInstruction :=
