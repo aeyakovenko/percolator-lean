@@ -30,13 +30,21 @@ open Percolator.Core.Proofs.OtherDexes (OthersStay)
 
 variable {run : Ptr → SolanaM Unit} {op : UInt8}
 
-/-- Whoever consented signed, or had chosen a matcher. -/
-private theorem signed_or_matched {d : Attempt run op 0} {q : Pubkey}
-    (consent : Audit.Never.Consented d.c q (entryOf d)) :
-    (portfolioAt d.c q).owner ∈ d.sg ∨ (portfolioAt d.c q).matcherCtx ≠ Pubkey.zero := by
+/-- A trader consented, so is not `p`: `p`'s owner did not sign, and no matcher speaks for `p`. Op 11 calls no
+program, so there a matcher cannot consent. -/
+private theorem not_trader {d : Attempt run op 0} {p q : Pubkey} (unsigned : (portfolioAt d.c p).owner ∉ d.sg)
+    (alone : op = IxOp.tradeWithMatcher → (portfolioAt d.c p).matcherCtx = Pubkey.zero)
+    (silent : op ≠ IxOp.tradeWithMatcher → d.calls = [])
+    (consent : Audit.Never.Consented d.c q (entryOf d)) : p ≠ q := by
+  rintro rfl
   obtain ⟨metas, sg, data, calls, same, who⟩ := consent
   cases same
-  exact who.imp id fun has => has.1
+  rcases who with signed | ⟨has, call, made, -⟩
+  · exact unsigned signed
+  · by_cases matched : op = IxOp.tradeWithMatcher
+    · exact has (alone matched)
+    · rw [silent matched] at made
+      cases made
 
 /-! ### Rows that know a sane DEX only of the records they speak of -/
 
@@ -48,7 +56,7 @@ structure Inside (d : Attempt run op 0) (dex : Pubkey) : Prop where
     Pays.Payee d.c d.pid dex k d.metas d.sg
   mine : ∀ p, PortfolioOf d.c d.pid dex p → OwnerOnly.Mine d.pid dex p d.c d.committed
   lock : ∀ p, PortfolioOf d.c d.pid dex p → Lock.Holds d.c d.committed p
-  left : ∀ p, PortfolioOf d.c d.pid dex p → Untouch.Stranger d.c p d.metas d.sg → Untouch.Left d.c d.committed p
+  left : ∀ p, PortfolioOf d.c d.pid dex p → Untouch.Stranger op d.c p d.metas d.sg → Untouch.Left d.c d.committed p
 
 /-- In every other DEX nothing changes. -/
 private theorem other {d : Attempt run op 0} (ok : d.ok) {home dex : Pubkey} (others : OthersStay d.c d.after d.pid home)
@@ -75,7 +83,8 @@ private theorem other {d : Attempt run op 0} (ok : d.ok) {home dex : Pubkey} (ot
     rw [same p (.inr is)]
   · exact Untouch.same_data (congrArg (·.data) (same p (.inr is)))
 
-theorem Trades.inside {d : Attempt run op 0} (shows : Trades d) (ok : d.ok) (dex : Pubkey)
+theorem Trades.inside {d : Attempt run op 0} (shows : Trades d) (ok : d.ok)
+    (silent : op ≠ IxOp.tradeWithMatcher → d.calls = []) (dex : Pubkey)
     (sane : Sane d.c d.pid dex) : Inside d dex := by
   obtain ⟨home, others, there⟩ := shows
   by_cases here : dex = home
@@ -85,10 +94,9 @@ theorem Trades.inside {d : Attempt run op 0} (shows : Trades d) (ok : d.ok) (dex
   obtain ⟨t, matcher, same, is⟩ := there sane
   subst same
   obtain ⟨-, done, signed⟩ := is.over ok
-  have strange : ∀ p, Untouch.Stranger d.c p d.metas d.sg → p ≠ t.a ∧ p ≠ t.b := fun p stranger => by
-    have no : ∀ q, Audit.Never.Consented d.c q (entryOf d) → p ≠ q := fun q consent e =>
-      (signed_or_matched consent).elim (fun s => stranger.1 (e ▸ s)) fun m => m (e ▸ stranger.2.1)
-    exact ⟨no _ signed.consent.1, no _ signed.consent.2⟩
+  have strange : ∀ p, Untouch.Stranger op d.c p d.metas d.sg → p ≠ t.a ∧ p ≠ t.b := fun p stranger =>
+    ⟨not_trader stranger.1 stranger.2.1 silent signed.consent.1,
+      not_trader stranger.1 stranger.2.1 silent signed.consent.2⟩
   refine ⟨fun k _ is => Buffer.trade done is, fun k is => Insurers.trade done is, fun k is falls => ?_,
     fun p is => OwnerOnly.trade done is, fun p is => ?_, fun p is stranger => ?_⟩
   · obtain ⟨p, one, isP, held⟩ := TradeDone.paysOnlyItsOwn done is falls
@@ -157,29 +165,25 @@ theorem Takes.whole {d : Attempt run op 0} (shows : Takes d) (ok : d.ok) (sane :
 
 /-! ### Headline 1a: nobody takes what is covered -/
 
-/-- **Op 11 and 23.** -/
-theorem trade_covered (shows : ∀ d : Attempt run op 0, d.ok → Trades d) (d : Attempt run op 0) (ok : d.ok) :
-    Covered.Keeps d :=
-  fun dex p sane isP alone _ _ => by
-    obtain ⟨home, others, there⟩ := shows d ok
-    by_cases here : dex = home
-    · subst here
-      obtain ⟨t, matcher, -, is⟩ := there sane
-      have consent := is.signed.consent
-      rw [is.before] at consent
-      have both : ∀ q ∈ [t.a, t.b],
-          (portfolioAt t.before q).owner ∈ d.sg ∨ (portfolioAt t.before q).matcherCtx ≠ Pubkey.zero := by
-        rw [is.before]
-        intro q mem
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
-        rcases mem with rfl | rfl
-        · exact signed_or_matched consent.1
-        · exact signed_or_matched consent.2
-      rw [← is.before] at isP alone ⊢
-      rw [← is.pid] at isP
-      rw [← is.after]
-      exact Covered.trade is.done both isP alone.1 alone.2
-    · exact .account (others dex p here (.inl (.inr (.inl isP))))
+/-- **Op 11 and 23**, whatever is covered. -/
+theorem trade_quiet (shows : ∀ d : Attempt run op 0, d.ok → Trades d) (d : Attempt run op 0) (ok : d.ok)
+    (dex p : Pubkey) (sane : Sane d.c d.pid dex) (isP : PortfolioOf d.c d.pid dex p)
+    (unsigned : (portfolioAt d.c p).owner ∉ d.sg)
+    (alone : op = IxOp.tradeWithMatcher → (portfolioAt d.c p).matcherCtx = Pubkey.zero)
+    (silent : op ≠ IxOp.tradeWithMatcher → d.calls = []) : Covered.Stays d.c d.after p := by
+  obtain ⟨home, others, there⟩ := shows d ok
+  by_cases here : dex = home
+  · subst here
+    obtain ⟨t, matcher, -, is⟩ := there sane
+    have consent := is.signed.consent
+    rw [is.before] at consent
+    have notA := not_trader unsigned alone silent consent.1
+    have notB := not_trader unsigned alone silent consent.2
+    rw [← is.before] at isP ⊢
+    rw [← is.pid] at isP
+    rw [← is.after]
+    exact Covered.trade is.done isP notA notB
+  · exact .account (others dex p here (.inl (.inr (.inl isP))))
 
 /-- **Op 15.** -/
 theorem takeover_covered (shows : ∀ d : Attempt run op 0, d.ok → Takes d) (d : Attempt run op 0) (ok : d.ok) :
@@ -243,8 +247,10 @@ private theorem later (routed : Attempt.Routes Percolator.Core.program op run)
 
 /-- **Op 11 and 23.** -/
 theorem LaterRows.trades (routed : Attempt.Routes Percolator.Core.program op run)
-    (shows : ∀ d : Attempt run op 0, d.ok → Trades d) : LaterRows run op :=
-  later routed (fun d ok => (shows d ok).inside ok) (fun d ok => (shows d ok).whole ok) (trade_covered shows)
+    (shows : ∀ d : Attempt run op 0, d.ok → Trades d)
+    (silent : ∀ d : Attempt run op 0, d.ok → op ≠ IxOp.tradeWithMatcher → d.calls = []) : LaterRows run op :=
+  later routed (fun d ok => (shows d ok).inside ok (silent d ok)) (fun d ok => (shows d ok).whole ok)
+    fun d ok dex p sane isP alone _ _ => trade_quiet shows d ok dex p sane isP alone.1 alone.2 (silent d ok)
 
 /-- **Op 15.** -/
 theorem LaterRows.takes (routed : Attempt.Routes Percolator.Core.program op run)

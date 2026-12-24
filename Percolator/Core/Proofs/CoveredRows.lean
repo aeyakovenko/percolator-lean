@@ -22,8 +22,8 @@ open Percolator.Core.Proofs.Never
 
 /-! ### Rows that change no portfolio -/
 
-theorem initDex_covered : CoveredStep IxOp.initDex :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
+theorem initDex_quiet : QuietStep IxOp.initDex :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ => by
     let call : Audit.InitDex.Call := { d with enough := Nat.le_of_eq (Proofs.InitDex.exact_count d ok).symm }
     have done : call.ok := ok
     rcases Proofs.InitDex.untouched call done p with same | ⟨before, -⟩
@@ -31,8 +31,8 @@ theorem initDex_covered : CoveredStep IxOp.initDex :=
     · exact absurd is.2.1 before.not_record.2⟩
 
 open Percolator.Core.Audit.CreateMarket in
-theorem createMarket_covered : CoveredStep IxOp.createMarket :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
+theorem createMarket_quiet : QuietStep IxOp.createMarket :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ => by
     let call : Audit.CreateMarket.Call := { d with enough := Nat.le_of_eq (Proofs.CreateMarket.exactlyFour d ok).symm }
     have done : call.ok := ok
     have allowed := (Proofs.CreateMarket.works call).mp done
@@ -46,8 +46,8 @@ theorem createMarket_covered : CoveredStep IxOp.createMarket :=
       exact absurd (marker.symm.trans blank.2.2.2) (by decide)⟩
 
 open Percolator.Core.Audit.Cranks in
-theorem price_covered : CoveredStep IxOp.updateOracle :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
+theorem price_quiet : QuietStep IxOp.updateOracle :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_price ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Price := { d with enough := Nat.le_of_eq count.symm }
@@ -58,8 +58,8 @@ theorem price_covered : CoveredStep IxOp.updateOracle :=
     exact absurd (List.mem_singleton.mp m) (not_size is market.2.2.1 sizes.2.1)⟩
 
 open Percolator.Core.Audit.Cranks in
-theorem windDown_covered : CoveredStep IxOp.startWindDown :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
+theorem windDown_quiet : QuietStep IxOp.startWindDown :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_windDown ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : WindDown := { d with enough := Nat.le_of_eq count.symm }
@@ -70,8 +70,8 @@ theorem windDown_covered : CoveredStep IxOp.startWindDown :=
     exact absurd (List.mem_singleton.mp m) (not_size is market.2.2.1 sizes.2.1)⟩
 
 open Percolator.Core.Audit.Resolve in
-theorem resolve_covered : CoveredStep IxOp.resolveMarket :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
+theorem resolve_quiet : QuietStep IxOp.resolveMarket :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_resolve ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ResolveCall := { d with enough := Nat.le_of_eq count.symm }
@@ -83,8 +83,8 @@ theorem resolve_covered : CoveredStep IxOp.resolveMarket :=
 
 /-! ### Payments -/
 
-theorem deposit_covered (kind : Audit.PayIn.Goal) : CoveredStep kind.op :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
+theorem deposit_quiet (kind : Audit.PayIn.Goal) : QuietStep kind.op :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ => by
     let call : Audit.PayIn.Call kind := { d with enough := Nat.le_of_eq (Audit.PayIn.exactCount kind d ok).symm }
     have done : call.ok := ok
     obtain ⟨-, -, -, -, -, -, -, takes, -⟩ := Audit.PayIn.onlyIf.1 kind call done
@@ -105,8 +105,8 @@ theorem deposit_covered (kind : Audit.PayIn.Goal) : CoveredStep kind.op :=
     · exact absurd here (not_size is moves.destination.2.1 sizes.1)⟩
 
 open Percolator.Core.Audit.Withdraw in
-theorem withdraw_covered : CoveredStep IxOp.withdrawCollateral :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
+theorem withdraw_quiet : QuietStep IxOp.withdrawCollateral :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ => by
     let call : Audit.Withdraw.Call := { d with enough := Proofs.Withdraw.atLeast d ok }
     have done : call.ok := ok
     have q := Proofs.Withdraw.did done
@@ -121,8 +121,8 @@ theorem withdraw_covered : CoveredStep IxOp.withdrawCollateral :=
     · exact absurd here (not_size is q.paid.source.2.1 sizes.1)⟩
 
 open Percolator.Core.Audit.PotPayout in
-theorem potPayout_covered (pot : Audit.PotPayout.Pot) : CoveredStep pot.op :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
+theorem potPayout_quiet (pot : Audit.PotPayout.Pot) : QuietStep pot.op :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ => by
     let call : Audit.PotPayout.Call pot :=
       { d with enough := Nat.le_of_eq (Audit.PotPayout.exactCount pot d ok).symm }
     have done : call.ok := ok
@@ -140,8 +140,8 @@ theorem potPayout_covered (pot : Audit.PotPayout.Pot) : CoveredStep pot.op :=
 /-! ### A new portfolio, a matcher and the two closes -/
 
 open Percolator.Core.Audit.Cranks in
-theorem newPfl_covered : CoveredStep IxOp.initPortfolio :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
+theorem newPfl_quiet : QuietStep IxOp.initPortfolio :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_init ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : NewPfl := { d with enough := Nat.le_of_eq count.symm }
@@ -154,8 +154,8 @@ theorem newPfl_covered : CoveredStep IxOp.initPortfolio :=
     exact fun marker => absurd (marker.symm.trans blank) (by decide)⟩
 
 open Percolator.Core.Audit.OwnerOps in
-theorem matcher_covered : CoveredStep IxOp.setPortfolioMatcher :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
+theorem matcher_quiet : QuietStep IxOp.setPortfolioMatcher :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_matcher ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : Matcher := { d with enough := Nat.le_of_eq count.symm }
@@ -166,8 +166,8 @@ theorem matcher_covered : CoveredStep IxOp.setPortfolioMatcher :=
     exact .places fun j within => places j within⟩
 
 open Percolator.Core.Audit.OwnerOps in
-theorem closePortfolio_covered : CoveredStep IxOp.closeAccount :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p _ is ⟨unsigned, _⟩ _ _ => by
+theorem closePortfolio_quiet : QuietStep IxOp.closeAccount :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is unsigned => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_portfolio ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClosePfl := { d with enough := Nat.le_of_eq count.symm }
@@ -187,8 +187,8 @@ theorem closePortfolio_covered : CoveredStep IxOp.closeAccount :=
       exact .data (congrArg (·.data) paid)⟩
 
 open Percolator.Core.Audit.OwnerOps in
-theorem closeMarket_covered : CoveredStep IxOp.closeMarket :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
+theorem closeMarket_quiet : QuietStep IxOp.closeMarket :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_market ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : CloseMkt := { d with enough := Nat.le_of_eq count.symm }
@@ -202,20 +202,10 @@ theorem closeMarket_covered : CoveredStep IxOp.closeMarket :=
     · rw [List.mem_singleton.mp m]
       exact .data (congrArg (·.data) paid)⟩
 
-theorem refresh_covered : CoveredStep IxOp.refreshLeg :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p sane is _ free covered => by
-    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
-    exact portfolio_stays r (.inl rfl) ok sane is free covered⟩
-
-theorem liquidate_covered : CoveredStep IxOp.liquidate :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p sane is _ free covered => by
-    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
-    exact portfolio_stays r (.inr rfl) ok sane is free covered⟩
-
 /-! ### Clearing a dead position, and a claim -/
 
-theorem clear_covered : CoveredStep IxOp.clearDeadLeg :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p sane is _ _ _ => by
+theorem clear_quiet : QuietStep IxOp.clearDeadLeg :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p sane is _ => by
     let r : Audit.ClearPosition.Call :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
     have isMkt := (Proofs.ClearPosition.onlyIf.1 r ok).2.2.2.1
@@ -240,8 +230,8 @@ theorem clear_covered : CoveredStep IxOp.clearDeadLeg :=
     · exact live none_⟩
 
 open Percolator.Core.Audit.Resolve in
-theorem claim_covered : CoveredStep IxOp.claimResolved :=
-  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ _ _ => by
+theorem claim_quiet : QuietStep IxOp.claimResolved :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ => by
     obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed routes_claim ok
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     let call : ClaimCall := { d with enough := Nat.le_of_eq count.symm }
@@ -265,45 +255,77 @@ theorem claim_covered : CoveredStep IxOp.claimResolved :=
     rw [here] at active
     exact absurd (active.symm.trans resolved) (by decide)⟩
 
+/-! ### Refresh and mode 0 -/
+
+theorem refresh_covered : CoveredStep IxOp.refreshLeg :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p sane is _ free covered => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_stays r (.inl rfl) ok sane is free covered⟩
+
+theorem liquidate_covered : CoveredStep IxOp.liquidate :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p sane is _ free covered => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_stays r (.inr rfl) ok sane is free covered⟩
+
 /-! ### Every row -/
 
-/-- A new row of the table makes this fail until it has its own. -/
-theorem coveredSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, CoveredStep op := by
-  intro op listed
+/-- All rows but the refresh, mode 0, the trades and the takeover. -/
+theorem quietSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, op ≠ IxOp.refreshLeg → op ≠ IxOp.liquidate →
+    op ≠ IxOp.trade → op ≠ IxOp.tradeWithMatcher → op ≠ IxOp.takeover → QuietStep op := by
+  intro op listed a b c d e
   obtain ⟨⟨_, run⟩, member, rfl⟩ := List.mem_map.mp listed
   simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
   rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
   all_goals first
-    | exact initDex_covered
-    | exact createMarket_covered
-    | exact price_covered
-    | exact newPfl_covered
-    | exact deposit_covered .portfolio
-    | exact withdraw_covered
-    | exact deposit_covered .insurance
-    | exact potPayout_covered .insurance
-    | exact refresh_covered
-    | exact ⟨_, Percolator.Core.itself, TradeSignedAttempts.laterRows.covered⟩
-    | exact liquidate_covered
-    | exact clear_covered
-    | exact windDown_covered
-    | exact ⟨_, Percolator.Core.itself, TakeoverAttempts.laterRows.covered⟩
-    | exact resolve_covered
-    | exact claim_covered
-    | exact closePortfolio_covered
-    | exact potPayout_covered .reward
-    | exact matcher_covered
-    | exact ⟨_, Percolator.Core.itself, TradeWithMatcherAttempts.laterRows.covered⟩
-    | exact deposit_covered .buffer
-    | exact potPayout_covered .buffer
-    | exact closeMarket_covered
+    | exact absurd rfl a
+    | exact absurd rfl b
+    | exact absurd rfl c
+    | exact absurd rfl d
+    | exact absurd rfl e
+    | exact initDex_quiet
+    | exact createMarket_quiet
+    | exact price_quiet
+    | exact newPfl_quiet
+    | exact deposit_quiet .portfolio
+    | exact withdraw_quiet
+    | exact deposit_quiet .insurance
+    | exact potPayout_quiet .insurance
+    | exact clear_quiet
+    | exact windDown_quiet
+    | exact resolve_quiet
+    | exact claim_quiet
+    | exact closePortfolio_quiet
+    | exact potPayout_quiet .reward
+    | exact matcher_quiet
+    | exact deposit_quiet .buffer
+    | exact potPayout_quiet .buffer
+    | exact closeMarket_quiet
 
-/-- **Headline 1a**, for the table as it is. -/
-theorem nobodyTakesWhatIsCovered : Audit.Headline.NobodyTakesWhatIsCovered := by
-  intro dep dex p c c' metas sg call is unsigned alone free covered
-  obtain ⟨entry, sane, data, calls, step⟩ := call
+/-- A new row of the table makes this fail until it has its own. -/
+theorem coveredSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, CoveredStep op := by
+  intro op listed
+  by_cases refresh : op = IxOp.refreshLeg
+  · exact refresh ▸ refresh_covered
+  by_cases close : op = IxOp.liquidate
+  · exact close ▸ liquidate_covered
+  by_cases trade : op = IxOp.trade
+  · exact trade ▸ ⟨_, Percolator.Core.itself, TradeSignedAttempts.laterRows.covered⟩
+  by_cases matched : op = IxOp.tradeWithMatcher
+  · exact matched ▸ ⟨_, Percolator.Core.itself, TradeWithMatcherAttempts.laterRows.covered⟩
+  by_cases takeover : op = IxOp.takeover
+  · exact takeover ▸ ⟨_, Percolator.Core.itself, TakeoverAttempts.laterRows.covered⟩
+  obtain ⟨run, routed, each⟩ := quietSteps op listed refresh close trade matched takeover
+  exact ⟨run, routed, fun d ok dex p sane is stranger _ _ => each d ok dex p sane is stranger.1⟩
+
+/-- 1a for one step of the chain. The portfolio may have a matcher, unless the step is Op 23. -/
+theorem covered_step (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (metas : List TxAccMeta) (sg : List Pubkey)
+    (data : ByteArray) (calls : List CpiCall) (entry : dep.entrypoint = Percolator.Core.program)
+    (sane : Sane c dep.progId dex) (step : EntryStep dep c (.ours metas sg data calls) c')
+    (is : PortfolioOf c dep.progId dex p) (unsigned : (portfolioAt c p).owner ∉ sg)
+    (alone : byteArrayRead data 0 = IxOp.tradeWithMatcher → (portfolioAt c p).matcherCtx = Pubkey.zero)
+    (free : NoGainWaits c p) (covered : (marginNow c p : Int) ≤ worthNow c p) : Stays c c' p := by
   obtain ⟨bounds, ran⟩ := step.ran
   rw [entry] at ran
   obtain ⟨long, listed⟩ := Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran
@@ -333,5 +355,11 @@ theorem nobodyTakesWhatIsCovered : Audit.Headline.NobodyTakesWhatIsCovered := by
     unfold positions at now ⊢
     rw [← eq]
     exact now
+
+/-- **Headline 1a**, for the table as it is. -/
+theorem nobodyTakesWhatIsCovered : Audit.Headline.NobodyTakesWhatIsCovered := by
+  intro dep dex p c c' metas sg call is unsigned alone free covered
+  obtain ⟨entry, sane, data, calls, step⟩ := call
+  exact covered_step dep dex p c c' metas sg data calls entry sane step is unsigned (fun _ => alone) free covered
 
 end Percolator.Core.Proofs.Covered

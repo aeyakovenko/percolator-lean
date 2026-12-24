@@ -286,7 +286,7 @@ private theorem of_after {c mid c' : Chain} {p : Pubkey} (eq : c'.acctOrEmpty p 
   exact ⟨same.1.trans held, Nat.le_trans paid same.2⟩
 
 theorem portfolio_left {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (ok : r.ok)
-    (dex p : Pubkey) (sane : Sane r.c r.pid dex) (is : PortfolioOf r.c r.pid dex p) (stranger : Stranger r.c p
+    (dex p : Pubkey) (sane : Sane r.c r.pid dex) (is : PortfolioOf r.c r.pid dex p) (stranger : Stranger op r.c p
     r.metas r.sg) :
     Left r.c r.committed p := by
   obtain ⟨only, data, -⟩ := Proofs.PortfolioRan.onlyTheseAccounts r which ok

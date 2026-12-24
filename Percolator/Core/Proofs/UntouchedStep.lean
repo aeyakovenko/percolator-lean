@@ -16,21 +16,22 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit
 /-- The positions of `p` stay, and it has no less money. -/
 def Left (c c' : Chain) (p : Pubkey) : Prop := positions c' p = positions c p ∧ money c p ≤ money c' p
 
-/-- What the call may not contain: the owner's signature, and a market of the portfolio. -/
-def Stranger (c : Chain) (p : Pubkey) (metas : List TxAccMeta) (sg : List Pubkey) : Prop :=
-  (portfolioAt c p).owner ∉ sg ∧ (portfolioAt c p).matcherCtx = Pubkey.zero ∧
+/-- What the call may not contain: the owner's signature, and a market of the portfolio. Only Op 23 asks that the
+portfolio has no matcher. -/
+def Stranger (op : UInt8) (c : Chain) (p : Pubkey) (metas : List TxAccMeta) (sg : List Pubkey) : Prop :=
+  (portfolioAt c p).owner ∉ sg ∧ (op = IxOp.tradeWithMatcher → (portfolioAt c p).matcherCtx = Pubkey.zero) ∧
   ∀ k ∈ marketKeys c p, ∀ m ∈ metas, m.key ≠ k
 
 /-- One for each `IxOp`. -/
 def UntouchedOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg data calls,
   dep.entrypoint = Percolator.Core.program → Sane c dep.progId dex → byteArrayRead data 0 = op →
-  EntryStep dep c (.ours metas sg data calls) c' → PortfolioOf c dep.progId dex p → Stranger c p metas sg →
+  EntryStep dep c (.ours metas sg data calls) c' → PortfolioOf c dep.progId dex p → Stranger op c p metas sg →
   Left c c' p
 
 theorem of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
     (routed : Attempt.Routes Percolator.Core.program op run)
     (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex p, Sane d.c d.pid dex → PortfolioOf d.c d.pid dex p →
-      Stranger d.c p d.metas d.sg → Left d.c d.committed p) :
+      Stranger op d.c p d.metas d.sg → Left d.c d.committed p) :
     UntouchedOpStep op := by
   intro dep dex p c c' metas sg data calls entry sane byte step is stranger
   refine Pays.of_call routed (Q := fun b => Left c b p) entry byte step (fun d ok pid same ms sgs => ?_)
@@ -63,7 +64,7 @@ theorem untouched (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Untouche
   obtain ⟨bounds, ran⟩ := step.ran
   rw [entry] at ran
   have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
-  exact each _ listed dep dex p c c' metas sg data calls entry sane rfl step is ⟨unsigned, none, apart⟩
+  exact each _ listed dep dex p c c' metas sg data calls entry sane rfl step is ⟨unsigned, fun _ => none, apart⟩
 
 /-- The data of an account decides its positions and its money. -/
 theorem same_data {c c' : Chain} {p : Pubkey} (data : (c'.acctOrEmpty p).data = (c.acctOrEmpty p).data) :

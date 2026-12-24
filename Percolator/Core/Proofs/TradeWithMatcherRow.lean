@@ -9,7 +9,7 @@ namespace Percolator.Core.Proofs.TradeWithMatcherAttempts
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 
 theorem laterRows : TradeAttempts.LaterRows Percolator.Core.program IxOp.tradeWithMatcher :=
-  .trades Percolator.Core.itself trades
+  .trades Percolator.Core.itself trades fun _ _ other => absurd rfl other
 
 end Percolator.Core.Proofs.TradeWithMatcherAttempts
 

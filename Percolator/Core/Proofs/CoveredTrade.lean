@@ -18,15 +18,10 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Headline (NoGainWaits marginNow worthNow money booked result)
 
-/-- **Ops 11 and 23.** `consent`: each trader's owner signed, or had chosen a matcher. -/
-theorem trade {d : TradeText.Deal} {matcher sg : List Pubkey} (done : TradeDone.Done d matcher) {dex p : Pubkey}
-    (consent : ∀ q ∈ [d.a, d.b],
-      (portfolioAt d.before q).owner ∈ sg ∨ (portfolioAt d.before q).matcherCtx ≠ Pubkey.zero)
-    (is : PortfolioOf d.before d.pid dex p) (unsigned : (portfolioAt d.before p).owner ∉ sg)
-    (alone : (portfolioAt d.before p).matcherCtx = Pubkey.zero) : Stays d.before d.after p := by
-  have other : ∀ q ∈ [d.a, d.b], p ≠ q := fun q mem same =>
-    (consent q mem).elim (fun signed => unsigned (same ▸ signed)) fun has => has (same ▸ alone)
-  refine .account (TradeDone.kept done (.inl is.1) (other _ (by simp)) (other _ (by simp)) fun traded => ?_)
+/-- **Ops 11 and 23.** A trade keeps the positions of everybody but the two traders. -/
+theorem trade {d : TradeText.Deal} {matcher : List Pubkey} (done : TradeDone.Done d matcher) {dex p : Pubkey}
+    (is : PortfolioOf d.before d.pid dex p) (notA : p ≠ d.a) (notB : p ≠ d.b) : Stays d.before d.after p := by
+  refine .account (TradeDone.kept done (.inl is.1) notA notB fun traded => ?_)
   obtain ⟨f, mem, here⟩ := List.mem_map.mp traded
   exact absurd here.symm (not_size is (done.markets f mem).1.2.1 sizes.2.1)
 

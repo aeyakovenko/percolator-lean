@@ -25,14 +25,19 @@ def Stays (c c' : Chain) (p : Pubkey) : Prop :=
   ∀ l ∈ sided c p, (marketAt c l.market).status = STATUS_ACTIVE → contracts l (marketAt c l.market) ≠ 0 →
     ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
 
-/-- What one attempt shows about every portfolio without a matcher whose owner did not sign. -/
+/-- What one attempt shows about every portfolio whose owner did not sign. Only Op 23 asks that it has no matcher. -/
 def Keeps {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) : Prop :=
   ∀ dex p, Sane d.c d.pid dex → PortfolioOf d.c d.pid dex p →
-    (portfolioAt d.c p).owner ∉ d.sg ∧ (portfolioAt d.c p).matcherCtx = Pubkey.zero →
+    (portfolioAt d.c p).owner ∉ d.sg ∧ (op = IxOp.tradeWithMatcher → (portfolioAt d.c p).matcherCtx = Pubkey.zero) →
     NoGainWaits d.c p → (marginNow d.c p : Int) ≤ worthNow d.c p → Stays d.c d.after p
 
 def CoveredStep (op : UInt8) : Prop := ∃ run : Ptr → SolanaM Unit,
   Attempt.Routes Percolator.Core.program op run ∧ ∀ d : Attempt run op 0, d.ok → Keeps d
+
+/-- A row that keeps them whatever is covered, matcher or not. -/
+def QuietStep (op : UInt8) : Prop := ∃ run : Ptr → SolanaM Unit,
+  Attempt.Routes Percolator.Core.program op run ∧ ∀ d : Attempt run op 0, d.ok →
+    ∀ dex p, Sane d.c d.pid dex → PortfolioOf d.c d.pid dex p → (portfolioAt d.c p).owner ∉ d.sg → Stays d.c d.after p
 
 theorem Stays.same {c c' : Chain} {p : Pubkey} (same : positions c' p = positions c p) : Stays c c' p :=
   fun l mem _ _ => ⟨l, by rw [same]; exact (List.mem_filter.mp mem).1, rfl, rfl, rfl⟩

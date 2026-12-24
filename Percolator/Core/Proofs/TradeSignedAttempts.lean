@@ -23,11 +23,18 @@ theorem plain : TradeKeys.Plain call 1 2 where
   head v := ⟨⟨⟨v.capT, v.lockT, v.mmT, v.imT, ⟨0, 0, 0, 0, false⟩⟩, rfl⟩,
     ⟨v.capM, v.lockM, v.mmM, v.imM, ⟨0, 0, 0, 0, false⟩⟩, rfl⟩
 
+private theorem five (d : Attempt Percolator.Core.program IxOp.trade 0) (ok : d.ok) : 5 ≤ d.metas.length := by
+  obtain ⟨st, post, ran⟩ := d.ran_routed Percolator.Core.routes_trade ok
+  exact (Percolator.Core.Impl.Trade.ran d.c d.committed d.metas d.sg d.ix d.pid d.calls st.cpiHandler d.fits
+    (by decide) ⟨st, post, rfl, ran⟩).1
+
+/-- Op 11 calls no program. -/
+theorem silent (d : Attempt Percolator.Core.program IxOp.trade 0) (ok : d.ok) : d.calls = [] := by
+  obtain ⟨_, _, _, _, noCalls, -⟩ := TradeSignedDone.ran { d with enough := five d ok } ok
+  exact noCalls
+
 theorem trades (d : Attempt Percolator.Core.program IxOp.trade 0) (ok : d.ok) : TradeAttempts.Trades d := by
-  have count : 5 ≤ d.metas.length := by
-    obtain ⟨st, post, ran⟩ := d.ran_routed Percolator.Core.routes_trade ok
-    exact (Percolator.Core.Impl.Trade.ran d.c d.committed d.metas d.sg d.ix d.pid d.calls st.cpiHandler d.fits
-      (by decide) ⟨st, post, rfl, ran⟩).1
+  have count := five d ok
   let r : Call := { d with enough := count }
   obtain ⟨_, b, out, did, noCalls, after, replied⟩ := TradeSignedDone.ran r ok
   obtain ⟨a0, read0⟩ := TradeSignedDone.before_read did
