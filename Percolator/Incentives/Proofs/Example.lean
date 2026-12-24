@@ -764,7 +764,7 @@ theorem afterSubmit (c : Chain) (slot : c.slot = 60) (w : World c 70000000) (cf 
     (t : TargetOk (c.acctOrEmpty targetKey)) (k : ChkOk (c.acctOrEmpty chkKey) 0)
     (counted : (chkOf (c.acctOrEmpty chkKey)).lastCountedSlot = 0) (p : PoolOk (c.acctOrEmpty poolKey) 0) :
     ∃ d : Submit, d.c = c ∧ d.pid = pid ∧ d.ok ∧ 0 < d.added ∧ d.pool.key = poolKey ∧ d.chk.key = chkKey ∧
-    d.receipt.key = receiptKey ∧ d.to = 60 ∧ (chkOf (d.committed.acctOrEmpty chkKey)).lastCountedSlot = 60 ∧
+    d.cfg.key = cfgKey ∧ d.receipt.key = receiptKey ∧ d.to = 60 ∧ (chkOf (d.committed.acctOrEmpty chkKey)).lastCountedSlot = 60 ∧
     EntryStep dep c (.ours d.metas d.sg d.ix d.calls) d.committed ∧ d.committed.slot = 60 ∧
     World d.committed 70000000 ∧ CfgOk (d.committed.acctOrEmpty cfgKey) ∧
     ChkOk (d.committed.acctOrEmpty chkKey) 500 ∧ PoolOk (d.committed.acctOrEmpty poolKey) 500 := by
@@ -851,7 +851,7 @@ theorem afterSubmit (c : Chain) (slot : c.slot = 60) (w : World c 70000000) (cf 
     apply UInt64.toNat.inj
     rw [kslot, added, until_]
     rfl
-  refine ⟨d, rfl, rfl, ok, by rw [added]; decide, rfl, rfl, rfl, until_, counted', stepped d rfl ok,
+  refine ⟨d, rfl, rfl, ok, by rw [added]; decide, rfl, rfl, rfl, rfl, until_, counted', stepped d rfl ok,
     (clock d ok).1.trans slot,
     ⟨(clock d ok).2.trans w.rent, ?_, fun a h => ?_⟩, by rw [out _ (by decide)]; exact cf, ?_, ?_⟩
   · rw [out _ (by decide)]; exact w.money
@@ -974,7 +974,7 @@ theorem someClaim : SomeClaim := by
     afterAdd c1 s1 w1 built (free _ (by decide))
   obtain ⟨c3, _, _, _, _, e3, s3, w3, cf3, t3, k3, counted, pool3⟩ := afterChk c2 s2 w2 cf2 t2 (chk2.trans (free _ (by decide)))
   obtain ⟨c4, _, _, _, _, e4, s4, w4, cf4, t4, chk4, p4⟩ := afterPool c3 s3 w3 cf3 t3 (pool3.trans (pool2.trans (free _ (by decide))))
-  obtain ⟨s, sc, sp, sok, added, spool, schk, -, -, -, e5, s5, w5, cf5, k5, p5⟩ :=
+  obtain ⟨s, sc, sp, sok, added, spool, schk, -, -, -, -, e5, s5, w5, cf5, k5, p5⟩ :=
     afterSubmit { c4 with slot := 60 } rfl ⟨w4.rent, w4.money, w4.rest⟩ cf4 t4 (chk4 ▸ k3) (chk4 ▸ counted) p4
   obtain ⟨d, dc, dp, allowed, ok, ready, mintLive, destLive, pays, dpool, dchk, e6⟩ :=
     theClaim { s.committed with slot := 200 } rfl ⟨w5.rent, w5.money, w5.rest⟩ cf5 k5 p5

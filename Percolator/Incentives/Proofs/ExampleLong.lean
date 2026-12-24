@@ -3,6 +3,10 @@ import Percolator.Incentives.Proofs.AddTargetWorks
 import Percolator.Incentives.Proofs.ApplyRateWorks
 import Percolator.Incentives.Proofs.ApplyWeightWorks
 import Percolator.Incentives.Proofs.VetoAddEffect
+import Percolator.Incentives.Proofs.Claim
+import Percolator.Incentives.Proofs.SubmitWorks
+import Percolator.Incentives.Proofs.OpenCheckpointWorks
+import Percolator.Incentives.Audit.HistoryShares
 import Percolator.Incentives.Audit.History
 
 /-!
@@ -702,4 +706,673 @@ theorem targetTwice : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reac
     decide +kernel
   · rw [targetA]; rfl
 
+/-! ### Two submissions of one receipt, and two claims from one pool -/
+
+abbrev chk2 : Pubkey :=
+  ⟨6109881714460948142, 15191915481002865326, 7646164192618473963, 10785987033963755968⟩
+
+theorem chk2At : AtCanonical (u32ToLeBytes seedCheckpoint ++ pubkeyToBytes cfgKey ++ pubkeyToBytes receipt2) pid
+    chk2 := ⟨254, by unfold CanonicalBump; decide +kernel⟩
+
+abbrev submitMetasOf (chk receipt owner : Pubkey) : List TxAccMeta :=
+  [⟨cfgKey, false⟩, ⟨targetKey, false⟩, ⟨poolKey, true⟩, ⟨chk, true⟩, ⟨receipt, false⟩, ⟨owner, false⟩]
+
+abbrev openMetas : List TxAccMeta :=
+  [⟨cfgKey, false⟩, ⟨targetKey, false⟩, ⟨chk2, true⟩, ⟨receipt2, false⟩, ⟨user2, true⟩, ⟨systemProgId, false⟩]
+
+abbrev claimMetasOf (chk owner dest : Pubkey) : List TxAccMeta :=
+  [⟨cfgKey, false⟩, ⟨poolKey, true⟩, ⟨chk, true⟩, ⟨owner, false⟩, ⟨mintKey, true⟩, ⟨dest, true⟩,
+    ⟨authKey, false⟩, ⟨splTokenProgId, false⟩]
+
+def submitOf (c : Chain) (chk receipt owner : Pubkey)
+    (fits : AgaveTxBounds c (submitMetasOf chk receipt owner) [owner] (bytes [2, 0])) : Submit where
+  c := c
+  pid := pid
+  sg := [owner]
+  ix := bytes [2, 0]
+  metas := submitMetasOf chk receipt owner
+  cpi := defaultCpiHandler
+  linked := []
+  returns := fun _ _ => none
+  enough := Nat.le_refl 6
+  fits := fits
+  opcode := by decide +kernel
+  policy := defaultCpiHandler_satisfies_cpiPolicyNested _
+  unlinked := unlinked_nil
+
+def openCall (c : Chain) (fits : AgaveTxBounds c openMetas [user2] (bytes [13])) : OpenCheckpoint where
+  c := c
+  pid := pid
+  sg := [user2]
+  ix := bytes [13]
+  metas := openMetas
+  cpi := defaultCpiHandler
+  linked := []
+  returns := fun _ _ => none
+  enough := Nat.le_refl 6
+  fits := fits
+  opcode := by decide +kernel
+  policy := defaultCpiHandler_satisfies_cpiPolicyNested _
+  unlinked := unlinked_nil
+
+def claimOf (c : Chain) (chk owner dest : Pubkey)
+    (fits : AgaveTxBounds c (claimMetasOf chk owner dest) [owner] (bytes [3])) : Claim where
+  c := c
+  pid := pid
+  sg := [owner]
+  ix := bytes [3]
+  metas := claimMetasOf chk owner dest
+  cpi := defaultCpiHandler
+  linked := []
+  returns := fun _ _ => none
+  enough := Nat.le_refl 8
+  fits := fits
+  opcode := by decide +kernel
+  policy := defaultCpiHandler_satisfies_cpiPolicyNested _
+  unlinked := unlinked_nil
+
+/-- One person's receipt, checkpoint and accounts. -/
+structure Person where
+  chk : Pubkey
+  receipt : Pubkey
+  owner : Pubkey
+  dest : Pubkey
+  paper : ChainAcct
+  tokens : ChainAcct
+
+def one : Person := ⟨chkKey, receiptKey, user, destKey, receiptAcct, destAcct⟩
+def two : Person := ⟨chk2, receipt2, user2, dest2, receipt2Acct, dest2Acct⟩
+
+/-- The two people of the history. -/
+def Known (p : Person) : Prop := p = one ∨ p = two
+
+/-- What a person brings: a vault receipt of 1000 shares of the rewarded vault, none queued. -/
+structure Good (p : Person) : Prop where
+  program : p.paper.owner = receiptProg
+  live : p.paper.lamports ≠ 0
+  size : p.paper.data.size = 152
+  magic : byteArrayReadU32 p.paper.data 0 = 0x524C5650
+  vault : byteArrayReadPubkey p.paper.data 8 = rewarded
+  holder : byteArrayReadPubkey p.paper.data 40 = p.owner
+  shares : (receiptOf 0 p.paper.data).shares = 1000
+  queued : (receiptOf 0 p.paper.data).queued = 0
+  start : (receiptOf 0 p.paper.data).start = 0
+
+theorem oneGood : Good one := by
+  constructor <;> first | decide +kernel | rfl
+theorem twoGood : Good two := by
+  constructor <;> first | decide +kernel | rfl
+
+/-- What a person's checkpoint of epoch 0 says. -/
+structure ChkAt (a : ChainAcct) (p : Person) (score : Nat) (counted : Nat) : Prop where
+  is : IsRecord a pid ReceiptCheckpoint.size CHECKPOINT
+  cfg : (chkOf a).cfg = cfgKey
+  target : (chkOf a).target = targetKey
+  receipt : (chkOf a).receiptKey = p.receipt
+  owner : (chkOf a).owner = p.owner
+  last : (chkOf a).lastEpoch = 0
+  claimed : (chkOf a).hasClaimed = 0
+  score : (chkOf a).epochScore.toNat = score
+  counted : (chkOf a).lastCountedSlot.toNat = counted
+
+/-- The config, the target and the pool, at `slot`. -/
+structure Running (c : Chain) (slot : UInt64) (total : Nat) : Prop where
+  slot : c.slot = slot
+  rent : c.rent = {}
+  cfg : CfgOk (c.acctOrEmpty cfgKey)
+  target : TargetOk (c.acctOrEmpty targetKey)
+  pool : PoolOk (c.acctOrEmpty poolKey) total
+
+theorem fitsReceipt {p : Person} (good : Good p) {cfg : AttemptAccount IncentiveConfig}
+    {target : AttemptAccount IncentiveTarget} (keyCfg : cfg.key = cfgKey) (c : CfgOk cfg.old)
+    (t : TargetOk target.old) (before : target.before = targetOf target.old) :
+    ReceiptFits cfg target p.paper.owner p.paper.lamports p.paper.data p.owner pid := by
+  unfold ReceiptFits
+  rw [before, keyCfg]
+  refine ⟨c.is, t.is, t.cfg, by rw [t.kind]; decide, good.program.trans t.prog.symm, good.live, ?_, ?_, ?_, ?_⟩
+  · rw [t.kind]; exact good.size
+  · rw [t.kind]; exact good.magic
+  · rw [t.kind, t.key]; exact good.vault
+  · rw [t.kind]; exact good.holder.symm
+
+/-- A submission at slot 80 of epoch 0 counts from `lo`, the later of the epoch's start and the slot counted last. -/
+theorem submitAt {c : Chain} {total score counted lo add : Nat} {p : Person} (who : Known p) (good : Good p)
+    (r : Running c 80 total) (k : ChkAt (c.acctOrEmpty p.chk) p score counted)
+    (paper : c.acctOrEmpty p.receipt = p.paper) (small_ : (c.acctOrEmpty p.owner).data.size = 0)
+    (from_ : max (max 0 10) counted = lo) (amount : (1000 - 0) * (80 - lo) / 100 = add) (positive : 0 < add)
+    (bounded : total + add < 2 ^ 64) (bounded' : score + add < 2 ^ 64) :
+    ∃ d : Submit, d.c = c ∧ d.pid = pid ∧ d.ok ∧ d.added = add ∧ d.from = lo ∧ d.to = 80 ∧
+      d.cfg.key = cfgKey ∧ d.receipt.key = p.receipt ∧ d.pool.key = poolKey ∧
+      Running d.committed 80 (total + add) ∧ ChkAt (d.committed.acctOrEmpty p.chk) p (score + add) 80 ∧
+      ∀ a, a ∉ [poolKey, p.chk] → d.committed.acctOrEmpty a = c.acctOrEmpty a := by
+  have fits : AgaveTxBounds c (submitMetasOf p.chk p.receipt p.owner) [p.owner] (bytes [2, 0]) := by
+    refine small (show 6 ≤ 8 by decide) (fun m hm => ?_) (by decide +kernel)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl | rfl | rfl | rfl | rfl
+    · change (c.acctOrEmpty cfgKey).data.size ≤ 1000
+      rw [r.cfg.is.2.2.1]; decide
+    · change (c.acctOrEmpty targetKey).data.size ≤ 1000
+      rw [r.target.is.2.2.1]; decide
+    · change (c.acctOrEmpty poolKey).data.size ≤ 1000
+      rw [r.pool.is.2.2.1]; decide
+    · change (c.acctOrEmpty p.chk).data.size ≤ 1000
+      rw [k.is.2.2.1]; decide
+    · change (c.acctOrEmpty p.receipt).data.size ≤ 1000
+      rw [paper, good.size]; decide
+    · change (c.acctOrEmpty p.owner).data.size ≤ 1000
+      rw [small_]; exact Nat.zero_le _
+  let d := submitOf c p.chk p.receipt p.owner fits
+  have distinct : (submitMetasOf p.chk p.receipt p.owner |>.map (·.key)).Nodup := by
+    rcases who with rfl | rfl <;> decide +kernel
+  have writes : d.pool.writable ∧ d.chk.writable := by
+    rcases who with rfl | rfl <;> exact ⟨rfl, rfl⟩
+  have cfgBefore : d.cfg.before = cfgOf (c.acctOrEmpty cfgKey) := rfl
+  have targetBefore : d.target.before = targetOf (c.acctOrEmpty targetKey) := rfl
+  have poolBefore : d.pool.before = poolOf (c.acctOrEmpty poolKey) := rfl
+  have chkBefore : d.chk.before = chkOf (c.acctOrEmpty p.chk) := rfl
+  have oldReceipt : d.receipt.old = p.paper := paper
+  have now : d.c.slot = 80 := r.slot
+  have start : epochStart (cfgOf (c.acctOrEmpty cfgKey)) 0 = 10 := by
+    unfold epochStart; rw [r.cfg.gen, r.cfg.len]; decide
+  have stop : epochStart (cfgOf (c.acctOrEmpty cfgKey)) 1 = 110 := by
+    unfold epochStart; rw [r.cfg.gen, r.cfg.len]; decide
+  have open_ : claimOpen (cfgOf (c.acctOrEmpty cfgKey)) 0 = 160 := by
+    unfold claimOpen
+    rw [show (0 : Nat) + 1 = 1 from rfl, stop, r.cfg.len]; decide
+  have paper_ : d.paper = receiptOf 0 p.paper.data := by
+    unfold Submit.paper
+    rw [targetBefore, r.target.kind, oldReceipt]
+  have fromIs : d.from = lo := by
+    unfold Submit.from Submit.seen
+    rw [paper_, cfgBefore, poolBefore, chkBefore, r.pool.epoch, show (0 : UInt64).toNat = 0 from rfl, start,
+      good.start, k.counted]
+    exact from_
+  have toIs : d.to = 80 := by
+    unfold Submit.to
+    rw [cfgBefore, poolBefore, r.pool.epoch, now, show (0 : UInt64).toNat = 0 from rfl,
+      show (0 : Nat) + 1 = 1 from rfl, stop]
+    decide
+  have added : d.added = add := by
+    unfold Submit.added
+    rw [fromIs, toIs, paper_, cfgBefore, r.cfg.len, good.shares, good.queued]
+    exact amount
+  have allowed : d.Allowed := by
+    refine ⟨distinct, rfl, by change (bytes [2, 0]).size = 2; decide +kernel,
+      writes.1, writes.2,
+      by change p.owner ∈ [p.owner]; exact List.mem_cons_self,
+      ⟨?_, r.pool.is, r.pool.cfg, r.pool.target⟩, ⟨k.is, k.cfg, k.target, k.receipt, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_⟩
+    · rw [oldReceipt]
+      exact fitsReceipt good rfl r.cfg r.target rfl
+    · rw [chkBefore, poolBefore, k.last, r.pool.epoch]; decide
+    · intro _
+      rw [chkBefore]
+      exact ⟨k.claimed, k.owner, by rw [k.score, added]; exact bounded'⟩
+    · intro h
+      rw [chkBefore, poolBefore, k.last, r.pool.epoch] at h
+      exact absurd h (by decide)
+    · rw [cfgBefore, r.cfg.len]; decide
+    · rw [poolBefore, r.pool.cap]; decide
+    · rw [cfgBefore, poolBefore, r.pool.epoch, show (0 : UInt64).toNat = 0 from rfl, open_]; decide
+    · rw [cfgBefore, poolBefore, r.pool.epoch, show (0 : UInt64).toNat = 0 from rfl, open_, now]; decide
+    · rw [poolBefore, r.pool.total, added]; exact bounded
+  have ok : d.ok := submit_works _ allowed
+  obtain ⟨totalUp, psame, pdata, ktag, kcfg, ktarget, kreceipt, kowner, klast, kclaimed, kscore, kslot, kdata,
+    only⟩ := submit_scores _ ok
+  have pool : d.committed.acctOrEmpty poolKey = d.pool.new := stays d ok (alive _ pdata)
+  have chk : d.committed.acctOrEmpty p.chk = d.chk.new := stays d ok (alive _ kdata)
+  have out : ∀ a, a ∉ [poolKey, p.chk] → d.committed.acctOrEmpty a = c.acctOrEmpty a := only
+  have notFresh : ¬d.fresh := by
+    unfold Submit.fresh
+    rw [chkBefore, poolBefore, k.last, r.pool.epoch]; decide
+  have samePool : d.pool.after = { poolOf (c.acctOrEmpty poolKey) with totalScore := d.pool.after.totalScore } := psame
+  have others : ∀ a ∈ [cfgKey, targetKey], a ∉ [poolKey, p.chk] := by
+    intro a ha hm
+    have inChk : a = p.chk := by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at ha hm
+      rcases hm with rfl | h
+      · rcases ha with h | h <;> exact absurd h (by decide)
+      · exact h
+    subst inChk
+    simp only [List.map_cons, List.map_nil, List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false,
+      not_or] at distinct ha
+    rcases ha with h | h
+    · exact distinct.1.2.2.1 h.symm
+    · exact distinct.2.1.2.1 h.symm
+  refine ⟨d, rfl, rfl, ok, added, fromIs, toIs, rfl, rfl, rfl,
+    ⟨(clock d ok).1.trans r.slot, (clock d ok).2.trans r.rent, ?_, ?_, ?_⟩, ?_, out⟩
+  · rw [out _ (others _ List.mem_cons_self)]; exact r.cfg
+  · rw [out _ (others _ (List.mem_cons_of_mem _ List.mem_cons_self))]; exact r.target
+  · rw [pool]
+    have same : poolOf d.pool.new = d.pool.after := rfl
+    refine ⟨⟨alive _ pdata, (congrArg ChainAcct.owner pdata.2.1).trans r.pool.is.2.1,
+      pdata.2.2.trans r.pool.is.2.2.1, submit_poolStays _ ok⟩, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    all_goals rw [same]
+    · rw [samePool]; exact r.pool.cfg
+    · rw [samePool]; exact r.pool.target
+    · rw [samePool]; exact r.pool.epoch
+    · rw [samePool]; exact r.pool.cap
+    · rw [totalUp, poolBefore, r.pool.total, added]
+    · rw [samePool]; exact r.pool.minted
+  · rw [chk]
+    have same : chkOf d.chk.new = d.chk.after := rfl
+    refine ⟨⟨alive _ kdata, (congrArg ChainAcct.owner kdata.2.1).trans k.is.2.1, kdata.2.2.trans k.is.2.2.1, ktag⟩,
+      kcfg, ktarget, kreceipt, kowner, klast.trans r.pool.epoch, kclaimed, ?_, ?_⟩
+    all_goals rw [same]
+    · rw [kscore, added, ite_eq_right notFresh, chkBefore, k.score]
+    · rw [kslot, added, ite_eq_left positive, toIs]
+
+/-- The mint and a token account of it, as the token program leaves them. -/
+structure MintAt (a : ChainAcct) (supply : Nat) : Prop where
+  owner : a.owner = splTokenProgId
+  size : a.data.size = 82
+  init : byteArrayRead a.data 45 = 1
+  tag : byteArrayReadU32 a.data 0 = 1
+  auth : byteArrayReadPubkey a.data 4 = authKey
+  supply : a.splSupply.toNat = supply
+  plain : a.executable = false
+  live : a.lamports ≠ 0
+
+structure Tokens (p : Person) : Prop where
+  owner : p.tokens.owner = splTokenProgId
+  size : p.tokens.data.size = 165
+  init : byteArrayRead p.tokens.data 108 = 1
+  mint : byteArrayReadPubkey p.tokens.data 0 = mintKey
+  empty : p.tokens.splAmount.toNat = 0
+  plain : p.tokens.executable = false
+  live : p.tokens.lamports ≠ 0
+
+theorem oneTokens : Tokens one := by
+  constructor <;> first | decide +kernel | rfl
+theorem twoTokens : Tokens two := by
+  constructor <;> first | decide +kernel | rfl
+
+/-- A claim of 700 points of 1400 at slot 200: half of the pool's cap of 1000. -/
+theorem claimAt {c : Chain} {minted : UInt64} {counted : Nat} {p : Person} (who : Known p) (tokens : Tokens p)
+    (slot : c.slot = 200) (cf : CfgOk (c.acctOrEmpty cfgKey))
+    (pool : IsRecord (c.acctOrEmpty poolKey) pid EpochPool.size POOL)
+    (pcfg : (poolOf (c.acctOrEmpty poolKey)).cfg = cfgKey)
+    (ptarget : (poolOf (c.acctOrEmpty poolKey)).target = targetKey)
+    (pepoch : (poolOf (c.acctOrEmpty poolKey)).epoch = 0)
+    (pcap : (poolOf (c.acctOrEmpty poolKey)).epochMintCap.toNat = 1000)
+    (ptotal : (poolOf (c.acctOrEmpty poolKey)).totalScore.toNat = 1400)
+    (pminted : (poolOf (c.acctOrEmpty poolKey)).totalMinted.toNat ≤ 500)
+    (k : ChkAt (c.acctOrEmpty p.chk) p 700 counted) (mint : MintAt (c.acctOrEmpty mintKey) minted.toNat)
+    (low : minted.toNat ≤ 500) (dest : c.acctOrEmpty p.dest = p.tokens)
+    (small_ : (c.acctOrEmpty p.owner).data.size = 0)
+    (auth : (c.acctOrEmpty authKey).data.size ≤ 1000) (tok : (c.acctOrEmpty splTokenProgId).data.size ≤ 1000) :
+    ∃ d : Claim, d.c = c ∧ d.pid = pid ∧ d.ok ∧ d.cfg.key = cfgKey ∧ d.pool.key = poolKey ∧ d.chk.key = p.chk ∧
+      d.mint.key = mintKey ∧ d.dest.key = p.dest ∧ d.auth.key = authKey ∧
+      d.pool.before = poolOf (c.acctOrEmpty poolKey) ∧ d.chk.before = chkOf (c.acctOrEmpty p.chk) ∧
+      d.payout = 500 ∧ d.mint.old.lamports ≠ 0 ∧ d.dest.old.lamports ≠ 0 := by
+  have fits : AgaveTxBounds c (claimMetasOf p.chk p.owner p.dest) [p.owner] (bytes [3]) := by
+    refine small (show 8 ≤ 8 by decide) (fun m hm => ?_) (by decide +kernel)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · change (c.acctOrEmpty cfgKey).data.size ≤ 1000
+      rw [cf.is.2.2.1]; decide
+    · change (c.acctOrEmpty poolKey).data.size ≤ 1000
+      rw [pool.2.2.1]; decide
+    · change (c.acctOrEmpty p.chk).data.size ≤ 1000
+      rw [k.is.2.2.1]; decide
+    · change (c.acctOrEmpty p.owner).data.size ≤ 1000
+      rw [small_]; exact Nat.zero_le _
+    · change (c.acctOrEmpty mintKey).data.size ≤ 1000
+      rw [mint.size]; decide
+    · change (c.acctOrEmpty p.dest).data.size ≤ 1000
+      rw [dest, tokens.size]; decide
+    · exact auth
+    · exact tok
+  let d := claimOf c p.chk p.owner p.dest fits
+  have distinct : (claimMetasOf p.chk p.owner p.dest |>.map (·.key)).Nodup := by
+    rcases who with rfl | rfl <;> decide +kernel
+  have writes : d.pool.writable ∧ d.chk.writable ∧ d.mint.writable ∧ d.dest.writable := by
+    rcases who with rfl | rfl <;> exact ⟨rfl, rfl, rfl, rfl⟩
+  have cfgBefore : d.cfg.before = cfgOf (c.acctOrEmpty cfgKey) := rfl
+  have poolBefore : d.pool.before = poolOf (c.acctOrEmpty poolKey) := rfl
+  have chkBefore : d.chk.before = chkOf (c.acctOrEmpty p.chk) := rfl
+  have oldMint : d.mint.old = c.acctOrEmpty mintKey := rfl
+  have oldDest : d.dest.old = p.tokens := dest
+  have now : d.c.slot = 200 := slot
+  have stop : epochStart (cfgOf (c.acctOrEmpty cfgKey)) 1 = 110 := by
+    unfold epochStart; rw [cf.gen, cf.len]; decide
+  have open_ : claimOpen (cfgOf (c.acctOrEmpty cfgKey)) 0 = 160 := by
+    unfold claimOpen
+    rw [show (0 : Nat) + 1 = 1 from rfl, stop, cf.len]; decide
+  have payout : d.payout = 500 := by
+    unfold Claim.payout
+    rw [chkBefore, poolBefore, k.score, pcap, ptotal]
+  have allowed : d.Allowed := by
+    refine ⟨distinct, rfl, by change (bytes [3]).size = 1; decide +kernel,
+      by change p.owner ∈ [p.owner]; exact List.mem_cons_self, writes.1, writes.2.1, cf.is, pool, k.is, pcfg, k.cfg,
+      ptarget.trans k.target.symm, k.owner, authAt, ?_, ?_, ?_, k.claimed, ?_, ?_, ?_, ?_, ?_, rfl,
+      writes.2.2.1, writes.2.2.2, ?_⟩
+    · rw [cfgBefore, poolBefore, pepoch, show (0 : UInt64).toNat = 0 from rfl, open_]; decide
+    · rw [cfgBefore, poolBefore, pepoch, show (0 : UInt64).toNat = 0 from rfl, open_, now]; decide
+    · rw [chkBefore, poolBefore, k.last, pepoch]
+    · rw [chkBefore, k.score]; decide
+    · rw [poolBefore, ptotal]; decide
+    · rw [poolBefore, pcap]; decide
+    · rw [poolBefore, cfgBefore, cf.term, UInt64.le_iff_toNat_le, pcap]; decide
+    · rw [payout, poolBefore, pcap]; exact Nat.add_le_add_right pminted 500
+    · rw [cfgBefore]
+      exact cf.mint.symm
+  have ready : d.TokensReady := by
+    unfold Claim.TokensReady
+    rw [oldMint, oldDest, payout]
+    refine ⟨mint.owner, mint.size, mint.init, mint.tag, mint.auth, tokens.owner, tokens.size, tokens.init,
+      tokens.mint, ?_, ?_⟩
+    · rw [mint.supply]; omega
+    · rw [tokens.empty]; decide
+  have ok : d.ok :=
+    claim_works_holds _ (by rw [oldMint]; exact mint.plain) (by rw [oldDest]; exact tokens.plain) allowed ready
+  exact ⟨d, rfl, rfl, ok, rfl, rfl, rfl, rfl, rfl, rfl, poolBefore, chkBefore, payout, by rw [oldMint]; exact mint.live,
+    by rw [oldDest]; exact tokens.live⟩
+
+/-- The history of the two people: `one` submits at slot 60 (`Example`) and again at 80, `two` opens a checkpoint and
+submits at 80; after the epoch both claim. -/
+theorem twoPeople :
+    (∃ d₁ d₂ : Submit, Later dep d₁ d₂ ∧ d₁.ok ∧ d₂.ok ∧ d₁.cfg.key = d₂.cfg.key ∧
+      d₁.receipt.key = d₂.receipt.key ∧ 0 < d₁.added ∧ 0 < d₂.added) ∧
+    (∃ d₁ d₂ : Claim, Later dep d₁ d₂ ∧ d₁.ok ∧ d₂.ok ∧ d₁.pool.key = d₂.pool.key ∧ d₁.chk.key ≠ d₂.chk.key) ∧
+    (∃ d₁ d₂ : Claim, Refused d₁ d₂ ∧ d₁.cfg.key = d₂.cfg.key ∧ d₁.chk.key = d₂.chk.key ∧
+      d₁.chk.before.lastEpoch = d₂.chk.before.lastEpoch) ∧
+    (∃ (d₁ : Claim) (d₂ : Submit), Refused d₁ d₂ ∧ d₁.pool.key = d₂.pool.key) := by
+  obtain ⟨c1, _, _, _, _, e1, s1, w1, built, free⟩ := afterInit
+  obtain ⟨c2, _, _, _, _, e2, s2, w2, cf2, t2, chk0, pool0, -⟩ :=
+    afterAdd c1 s1 w1 built (free _ (by decide))
+  obtain ⟨c3, _, _, _, _, e3, s3, w3, cf3, t3, k3, counted, pool3⟩ :=
+    afterChk c2 s2 w2 cf2 t2 (chk0.trans (free _ (by decide)))
+  obtain ⟨c4, _, _, _, _, e4, s4_, w4, cf4, t4, chk4, p4⟩ :=
+    afterPool c3 s3 w3 cf3 t3 (pool3.trans (pool0.trans (free _ (by decide))))
+  obtain ⟨a, ac, ap, aok, apos, apool, achk, acfg, areceipt, ato, acounted, e5, a5, w5, cf5, k5, p5⟩ :=
+    afterSubmit { c4 with slot := 60 } rfl ⟨w4.rent, w4.money, w4.rest⟩ cf4 t4 (chk4 ▸ k3) (chk4 ▸ counted) p4
+  have t5 : TargetOk (a.committed.acctOrEmpty targetKey) := by
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, only⟩ := submit_scores _ aok
+    rw [show a.committed.acctOrEmpty targetKey = a.c.acctOrEmpty targetKey from
+      only targetKey (by rw [apool, achk]; decide), ac]
+    exact t4
+  have rest5 : ∀ k, k ∉ [cfgKey, targetKey, chkKey, poolKey, user] →
+      a.committed.acctOrEmpty k = (chain pid).acctOrEmpty k := w5.rest
+  -- the same receipt again, at slot 80
+  have chk5 : ChkAt (a.committed.acctOrEmpty chkKey) one 500 60 :=
+    ⟨k5.is, k5.cfg, k5.target, k5.receipt, k5.owner, k5.last, k5.claimed, k5.score,
+      congrArg UInt64.toNat acounted⟩
+  obtain ⟨b, bc, bp, bok, badded, -, -, bcfg, breceipt, bpool, run2, chkB, bout⟩ :=
+    submitAt (c := { a.committed with slot := 80 }) (p := one) (lo := 60) (add := 200) (.inl rfl) oneGood
+      ⟨rfl, w5.rent, cf5, t5, p5⟩ chk5 (rest5 receiptKey (by decide)) w5.userData (by decide) (by decide)
+      (by decide) (by decide) (by decide)
+  change ChkAt (b.committed.acctOrEmpty chkKey) one 700 80 at chkB
+  -- the second person opens a checkpoint
+  have kept : ∀ k, k ∉ [cfgKey, targetKey, chkKey, poolKey, user] →
+      b.committed.acctOrEmpty k = (chain pid).acctOrEmpty k := fun k h => by
+    refine (bout k fun m => h ?_).trans (rest5 k h)
+    simp only [one, List.mem_cons, List.not_mem_nil, or_false] at m ⊢
+    rcases m with m | m
+    · exact .inr (.inr (.inr (.inl m)))
+    · exact .inr (.inr (.inl m))
+  have user2At : b.committed.acctOrEmpty user2 = user2Acct := kept user2 (by decide)
+  have paper2 : b.committed.acctOrEmpty receipt2 = receipt2Acct := kept receipt2 (by decide)
+  have free2 : b.committed.acctOrEmpty chk2 = (chain pid).acctOrEmpty chk2 := kept chk2 (by decide)
+  have ofits : AgaveTxBounds b.committed openMetas [user2] (bytes [13]) := by
+    refine small (show 6 ≤ 8 by decide) (fun m hm => ?_) (by decide +kernel)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl | rfl | rfl | rfl | rfl
+    · change (b.committed.acctOrEmpty cfgKey).data.size ≤ 1000
+      rw [run2.cfg.is.2.2.1]; decide
+    · change (b.committed.acctOrEmpty targetKey).data.size ≤ 1000
+      rw [run2.target.is.2.2.1]; decide
+    · change (b.committed.acctOrEmpty chk2).data.size ≤ 1000
+      rw [free2]; decide +kernel
+    · change (b.committed.acctOrEmpty receipt2).data.size ≤ 1000
+      rw [paper2]; decide +kernel
+    · change (b.committed.acctOrEmpty user2).data.size ≤ 1000
+      rw [user2At]; decide
+    · change (b.committed.acctOrEmpty systemProgId).data.size ≤ 1000
+      rw [kept systemProgId (by decide)]; decide +kernel
+  let o := openCall b.committed ofits
+  have oOldChk : o.chk.old = (chain pid).acctOrEmpty chk2 := free2
+  have oOldUser : o.owner.old = user2Acct := user2At
+  have oOldPaper : o.receipt.old = receipt2Acct := paper2
+  have oallowed : o.Allowed := by
+    refine ⟨by change [cfgKey, targetKey, chk2, receipt2, user2, systemProgId].Nodup; decide, rfl,
+      by change (bytes [13]).size = 1; decide +kernel, rfl, by rfl, by change user2 ∈ [user2]; decide, by rfl, ?_,
+      chk2At, ?_⟩
+    · rw [oOldPaper]
+      exact fitsReceipt (p := two) twoGood rfl run2.cfg run2.target rfl
+    · unfold Unused
+      rw [oOldChk]
+      exact ⟨by decide +kernel, by decide +kernel⟩
+  have orent : o.c.rent = {} := run2.rent
+  have amount : missing o.c.rent o.chk ReceiptCheckpoint.size ≤ 10000000 := cheap orent _ _ (by decide +kernel)
+  have can : CanPay o.owner (missing o.c.rent o.chk ReceiptCheckpoint.size) := by
+    refine ⟨by change user2 ∈ [user2]; decide, by rfl, fun _ => ⟨?_, ?_⟩⟩
+    · unfold Unused; rw [oOldUser]; exact ⟨rfl, rfl⟩
+    · rw [oOldUser]
+      exact Nat.le_trans amount (by decide)
+  have ook : o.ok :=
+    openCheckpoint_works o (by rw [oOldChk]; decide +kernel) (by rw [oOldUser]; rfl) (usual orent) can oallowed
+  obtain ⟨onew, olive, otag, ocfg, otarget, oreceipt, oowner, olast, oclaimed, oscore, ocounted, opaid, oonly⟩ :=
+    openCheckpoint_effect o ook
+  have oout : ∀ k, k ∉ [chk2, user2] → o.committed.acctOrEmpty k = b.committed.acctOrEmpty k := oonly
+  have chkO : o.committed.acctOrEmpty chk2 = o.chk.new := stays o ook olive
+  have chkTwo : ChkAt (o.committed.acctOrEmpty chk2) two 0 0 := by
+    have size : o.chk.new.data.size = ReceiptCheckpoint.size.toNat := by rw [← chkO]; exact onew.2.2.1
+    have owner : o.chk.new.owner = pid := by rw [← chkO]; exact onew.2.1
+    rw [chkO]
+    exact ⟨⟨olive, owner, size, otag⟩, ocfg, otarget, oreceipt, oowner, olast, oclaimed,
+      congrArg UInt64.toNat oscore, congrArg UInt64.toNat ocounted⟩
+  have user2Data : (o.committed.acctOrEmpty user2).data.size = 0 := by
+    have data := congrArg ChainAcct.data opaid.2
+    have same : (o.committed.acctOrEmpty user2).data = o.owner.old.data := data
+    rw [same, oOldUser]
+    rfl
+  have runO : Running o.committed 80 700 := by
+    refine ⟨(clock o ook).1.trans run2.slot, (clock o ook).2.trans run2.rent, ?_, ?_, ?_⟩
+    all_goals rw [oout _ (by decide)]
+    · exact run2.cfg
+    · exact run2.target
+    · exact run2.pool
+  -- the second person submits
+  obtain ⟨t, tc, tp, tok, -, -, -, -, -, tpool, run3, chkT, tout⟩ :=
+    submitAt (c := o.committed) (p := two) (lo := 10) (add := 700) (.inr rfl) twoGood runO chkTwo
+      ((oout receipt2 (by decide)).trans paper2) user2Data (by decide) (by decide) (by decide) (by decide)
+      (by decide)
+  change ChkAt (t.committed.acctOrEmpty chk2) two 700 80 at chkT
+  -- after the epoch
+  have low : ∀ k, k ∉ [cfgKey, targetKey, chkKey, poolKey, user] → k ∉ [chk2, user2] →
+      t.committed.acctOrEmpty k = (chain pid).acctOrEmpty k := fun k h h2 => by
+    refine (tout k fun m => ?_).trans ((oout k h2).trans (kept k h))
+    simp only [two, List.mem_cons, List.not_mem_nil, or_false] at m h h2
+    rcases m with m | m
+    · exact h (.inr (.inr (.inr (.inl m))))
+    · exact h2 (.inl m)
+  have chkOne : ChkAt (t.committed.acctOrEmpty chkKey) one 700 80 := by
+    rw [tout chkKey (by decide), oout chkKey (by decide)]; exact chkB
+  have user1Data : (t.committed.acctOrEmpty user).data.size = 0 := by
+    rw [tout user (by decide), oout user (by decide), bout user (by decide)]; exact w5.userData
+  have user2Data' : (t.committed.acctOrEmpty user2).data.size = 0 := by
+    rw [tout user2 (by decide)]; exact user2Data
+  have mint0 : t.committed.acctOrEmpty mintKey = mintAcct := low mintKey (by decide) (by decide)
+  have dest1 : t.committed.acctOrEmpty destKey = destAcct := low destKey (by decide) (by decide)
+  have dest2At : t.committed.acctOrEmpty dest2 = dest2Acct := low dest2 (by decide) (by decide)
+  have authSmall : (t.committed.acctOrEmpty authKey).data.size ≤ 1000 := by
+    rw [low authKey (by decide) (by decide)]; decide +kernel
+  have tokSmall : (t.committed.acctOrEmpty splTokenProgId).data.size ≤ 1000 := by
+    rw [low splTokenProgId (by decide) (by decide)]; decide +kernel
+  have minted0 : (poolOf (t.committed.acctOrEmpty poolKey)).totalMinted.toNat ≤ 500 := by
+    rw [run3.pool.minted]; decide
+  have mintOk : MintAt (t.committed.acctOrEmpty mintKey) (0 : UInt64).toNat := by
+    rw [mint0]; constructor <;> first | decide +kernel | rfl
+  obtain ⟨k, kc, kp, kok, kcfg, kpool, kchk, kmint, kdest, kauth, kpoolBefore, kchkBefore, kpays, kmintLive,
+    kdestLive⟩ :=
+    claimAt (c := { t.committed with slot := 200 }) (minted := 0) (p := one) (.inl rfl) oneTokens rfl run3.cfg
+      run3.pool.is run3.pool.cfg run3.pool.target run3.pool.epoch run3.pool.cap run3.pool.total minted0 chkOne
+      mintOk (by decide) dest1 user1Data authSmall tokSmall
+  change k.chk.key = chkKey at kchk
+  change k.dest.key = destKey at kdest
+  -- what the first claim leaves
+  obtain ⟨kchkAfter, kchkData, kpoolUp, kpoolAfter, kpoolData, -, konly⟩ := claim_effect k kok
+  have kout : ∀ a, a ∉ [poolKey, chkKey, mintKey, destKey] → k.committed.acctOrEmpty a = t.committed.acctOrEmpty a := by
+    intro a h
+    have := konly a (by rw [kpool, kchk, kmint, kdest]; exact h)
+    rw [kc] at this
+    exact this
+  have moved := claim_tokens_holds k kmintLive kdestLive kok
+  rw [kmint, kdest, kauth, kc] at moved
+  have mintAfter : k.committed.acctOrEmpty mintKey = k.after.acctOrEmpty mintKey := by
+    refine stays k kok ?_
+    rw [moved.lamports.2]
+    exact mintOk.live
+  have destAfter : k.committed.acctOrEmpty destKey = k.after.acctOrEmpty destKey := by
+    refine stays k kok ?_
+    rw [moved.lamports.1]
+    change (t.committed.acctOrEmpty destKey).lamports ≠ 0
+    rw [dest1]; decide
+  have same : ∀ i, i < 36 ∨ 44 ≤ i → byteArrayRead (k.after.acctOrEmpty mintKey).data i =
+      byteArrayRead (t.committed.acctOrEmpty mintKey).data i := moved.mintBytes.2.2.2
+  have mint1 : MintAt (k.committed.acctOrEmpty mintKey) (500 : UInt64).toNat := by
+    have plain : (k.committed.acctOrEmpty mintKey).executable = false := by
+      rw [keepsExecutable k kok, kc]; exact mintOk.plain
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, plain, ?_⟩
+    all_goals rw [mintAfter]
+    · exact moved.mintBytes.1.trans mintOk.owner
+    · exact moved.mintBytes.2.1.trans mintOk.size
+    · exact (same 45 (.inr (by decide))).trans mintOk.init
+    · refine (DslSubWordAndSize.byteArrayReadU32_congr fun i hi => same (0 + i) (.inl (by omega))).trans mintOk.tag
+    · refine (DslSubWordAndSize.byteArrayReadPubkey_congr fun i hi => same (4 + i) (.inl (by omega))).trans mintOk.auth
+    · refine moved.supply.trans ?_
+      change (t.committed.acctOrEmpty mintKey).splSupply.toNat + _ = _
+      rw [mintOk.supply, kpays]; decide
+    · rw [moved.lamports.2]; exact mintOk.live
+  have pool1 : k.committed.acctOrEmpty poolKey = k.pool.new := by
+    rw [← kpool]; exact stays k kok (alive _ kpoolData)
+  have chk1 : k.committed.acctOrEmpty chkKey = k.chk.new := by
+    rw [← show k.chk.key = chkKey from kchk]; exact stays k kok (alive _ kchkData)
+  have poolRec : IsRecord (k.committed.acctOrEmpty poolKey) pid EpochPool.size POOL := by
+    rw [pool1]
+    have old : k.pool.old = t.committed.acctOrEmpty poolKey := by
+      change k.c.acctOrEmpty k.pool.key = _
+      rw [kc, kpool]; rfl
+    refine ⟨alive _ kpoolData, (congrArg ChainAcct.owner kpoolData.2.1).trans ?_, kpoolData.2.2.trans ?_,
+      claim_poolStays k kok⟩
+    · rw [old]; exact run3.pool.is.2.1
+    · rw [old]; exact run3.pool.is.2.2.1
+  have poolIs : poolOf (k.committed.acctOrEmpty poolKey) = k.pool.after := by rw [pool1]; rfl
+  have chkIs : chkOf (k.committed.acctOrEmpty chkKey) = k.chk.after := by rw [chk1]; rfl
+  have poolFields : k.pool.after = { poolOf (t.committed.acctOrEmpty poolKey) with
+      totalMinted := k.pool.after.totalMinted } := by
+    refine kpoolAfter.trans ?_
+    rw [kpoolBefore]
+    rfl
+  have minted1 : k.pool.after.totalMinted.toNat = 500 := by
+    rw [kpoolUp, kpoolBefore, kpays]
+    change (poolOf (t.committed.acctOrEmpty poolKey)).totalMinted.toNat + 500 = 500
+    rw [run3.pool.minted]; decide
+  have cfg1 : CfgOk (k.committed.acctOrEmpty cfgKey) := by rw [kout cfgKey (by decide)]; exact run3.cfg
+  have slot1 : k.committed.slot = 200 := (clock k kok).1.trans (by rw [kc])
+  -- the same claim again
+  have cfits : AgaveTxBounds k.committed (claimMetasOf chkKey user destKey) [user] (bytes [3]) := by
+    refine small (show 8 ≤ 8 by decide) (fun m hm => ?_) (by decide +kernel)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · change (k.committed.acctOrEmpty cfgKey).data.size ≤ 1000
+      rw [cfg1.is.2.2.1]; decide
+    · change (k.committed.acctOrEmpty poolKey).data.size ≤ 1000
+      rw [poolRec.2.2.1]; decide
+    · change (k.committed.acctOrEmpty chkKey).data.size ≤ 1000
+      rw [chk1, kchkData.2.2, show k.chk.old = t.committed.acctOrEmpty chkKey by
+        change k.c.acctOrEmpty k.chk.key = _
+        rw [kc, kchk]; rfl, chkOne.is.2.2.1]; decide
+    · change (k.committed.acctOrEmpty user).data.size ≤ 1000
+      rw [kout user (by decide), user1Data]; decide
+    · change (k.committed.acctOrEmpty mintKey).data.size ≤ 1000
+      rw [mint1.size]; decide
+    · change (k.committed.acctOrEmpty destKey).data.size ≤ 1000
+      rw [destAfter, moved.destinationBytes.2.1]
+      change (t.committed.acctOrEmpty destKey).data.size ≤ 1000
+      rw [dest1]; decide +kernel
+    · change (k.committed.acctOrEmpty authKey).data.size ≤ 1000
+      rw [kout authKey (by decide)]; exact authSmall
+    · change (k.committed.acctOrEmpty splTokenProgId).data.size ≤ 1000
+      rw [kout splTokenProgId (by decide)]; exact tokSmall
+  let k3 := claimOf k.committed chkKey user destKey cfits
+  have claimed : (chkOf (k.committed.acctOrEmpty chkKey)).hasClaimed = 1 := by rw [chkIs, kchkAfter]
+  have k3no : ¬k3.ok := fun ok => by
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, unclaimed, -⟩ := claim_onlyIf k3 ok
+    change (chkOf (k.committed.acctOrEmpty chkKey)).hasClaimed = 0 at unclaimed
+    rw [claimed] at unclaimed
+    exact absurd unclaimed (by decide)
+  have lastSame : k.chk.before.lastEpoch = k3.chk.before.lastEpoch := by
+    change _ = (chkOf (k.committed.acctOrEmpty chkKey)).lastEpoch
+    rw [chkIs, kchkAfter]
+  -- a submission after the claim
+  have chk2After : k.committed.acctOrEmpty chk2 = t.committed.acctOrEmpty chk2 := kout chk2 (by decide)
+  have sfits : AgaveTxBounds k.committed (submitMetasOf chk2 receipt2 user2) [user2] (bytes [2, 0]) := by
+    refine small (show 6 ≤ 8 by decide) (fun m hm => ?_) (by decide +kernel)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl | rfl | rfl | rfl | rfl
+    · change (k.committed.acctOrEmpty cfgKey).data.size ≤ 1000
+      rw [cfg1.is.2.2.1]; decide
+    · change (k.committed.acctOrEmpty targetKey).data.size ≤ 1000
+      rw [kout targetKey (by decide), run3.target.is.2.2.1]; decide
+    · change (k.committed.acctOrEmpty poolKey).data.size ≤ 1000
+      rw [poolRec.2.2.1]; decide
+    · change (k.committed.acctOrEmpty chk2).data.size ≤ 1000
+      rw [chk2After, chkT.is.2.2.1]; decide
+    · change (k.committed.acctOrEmpty receipt2).data.size ≤ 1000
+      rw [kout receipt2 (by decide), low receipt2 (by decide) (by decide)]; decide +kernel
+    · change (k.committed.acctOrEmpty user2).data.size ≤ 1000
+      rw [kout user2 (by decide), user2Data']; decide
+  let s4 := submitOf k.committed chk2 receipt2 user2 sfits
+  have s4no : ¬s4.ok := fun ok => by
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, early, -⟩ := submit_onlyIf s4 ok
+    have pepoch : s4.pool.before.epoch = 0 := by
+      change (poolOf (k.committed.acctOrEmpty poolKey)).epoch = 0
+      rw [poolIs, poolFields]; exact run3.pool.epoch
+    have open_ : claimOpen s4.cfg.before 0 = 160 := by
+      change claimOpen (cfgOf (k.committed.acctOrEmpty cfgKey)) 0 = 160
+      unfold claimOpen epochStart
+      rw [cfg1.gen, cfg1.len]; decide
+    rw [pepoch, show (0 : UInt64).toNat = 0 from rfl, open_, show s4.c.slot = 200 from slot1] at early
+    exact absurd early (by decide)
+  -- the second claim
+  have chkTwo' : ChkAt (k.committed.acctOrEmpty chk2) two 700 80 := by rw [chk2After]; exact chkT
+  have dest2' : k.committed.acctOrEmpty dest2 = dest2Acct := (kout dest2 (by decide)).trans dest2At
+  obtain ⟨m, mc, mp, mok, -, mpool, mchk, -⟩ :=
+    claimAt (c := k.committed) (minted := 500) (p := two) (.inr rfl) twoTokens slot1 cfg1 poolRec
+      (by rw [poolIs, poolFields]; exact run3.pool.cfg) (by rw [poolIs, poolFields]; exact run3.pool.target)
+      (by rw [poolIs, poolFields]; exact run3.pool.epoch) (by rw [poolIs, poolFields]; exact run3.pool.cap)
+      (by rw [poolIs, poolFields]; exact run3.pool.total) (by rw [poolIs, minted1]; decide) chkTwo' mint1 (by decide)
+      dest2' ((congrArg (fun a => a.data.size) (kout user2 (by decide))).trans user2Data')
+      (by rw [kout authKey (by decide)]; exact authSmall) (by rw [kout splTokenProgId (by decide)]; exact tokSmall)
+  -- the histories
+  have toSubmit : ∀ {es : List TxEntry} {c' : Chain}, HistoryPath (EntryStep dep) { c4 with slot := 60 } es c' →
+      ∃ es', HistoryPath (EntryStep dep) (chain systemProgId) es' c' := fun rest =>
+    ⟨_, .entry assigned (.entry e1 (.entry e2 (.entry e3 (.entry e4 (ExampleProof.later _ 60 (by rw [s4_]; decide) rest)))))⟩
+  have reach : ∀ {es : List TxEntry} {c' : Chain}, HistoryPath (EntryStep dep) { c4 with slot := 60 } es c' →
+      Reached entry dep c' := fun rest => by
+    obtain ⟨es', path⟩ := toSubmit rest
+    exact ⟨rfl, by decide, chain systemProgId, es', fresh, path⟩
+  have stepA : EntryStep dep { c4 with slot := 60 } (.ours a.metas a.sg a.ix a.calls) a.committed := ac ▸ e5
+  have stepB := stepped b bp bok
+  have stepO := stepped o rfl ook
+  have stepT := stepped t tp tok
+  have stepK := stepped k kp kok
+  have toB : HistoryPath (EntryStep dep) a.committed [] b.c := by
+    rw [bc]; exact ExampleProof.later _ 80 (by rw [a5]; decide) (.nil _)
+  have reachK : Reached entry dep k.c := by
+    rw [bc] at stepB
+    rw [tc] at stepT
+    rw [kc]
+    exact reach (.entry stepA (ExampleProof.later _ 80 (by rw [a5]; decide) (.entry stepB (.entry stepO (.entry stepT
+      (ExampleProof.later _ 200 (by rw [run3.slot]; decide) (.nil _)))))))
+  refine ⟨⟨a, b, ⟨ac ▸ reach (.nil _), ⟨ap, ac ▸ stepA⟩, ⟨bp, stepB⟩, _, toB⟩, aok, bok,
+      acfg.trans bcfg.symm, areceipt.trans breceipt.symm, apos, by rw [badded]; decide⟩,
+    ⟨k, m, ⟨reachK, ⟨kp, stepK⟩, ⟨mp, stepped m mp mok⟩, [], mc ▸ .nil _⟩, kok, mok,
+      kpool.trans mpool.symm, by rw [kchk, mchk]; decide⟩,
+    ⟨k, k3, ⟨reachK, ⟨kp, stepK⟩, ⟨[], .nil _⟩, k3no⟩, kcfg.trans rfl, kchk.trans rfl, lastSame⟩,
+    ⟨k, s4, ⟨reachK, ⟨kp, stepK⟩, ⟨[], .nil _⟩, s4no⟩, kpool.trans rfl⟩⟩
+
 end Percolator.Incentives.ExampleLong
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Incentives.ExampleLong."
