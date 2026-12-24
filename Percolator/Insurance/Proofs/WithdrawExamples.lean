@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.PotPayoutExample
 import Percolator.Insurance.Proofs.DepositExamples
 import Percolator.Insurance.Proofs.WithdrawPromises
 
@@ -5,6 +6,7 @@ import Percolator.Insurance.Proofs.WithdrawPromises
 # Percolator.Insurance.Proofs.WithdrawExamples
 
 Op 2 and Op 8 `Withdraw`: withdrawals that work, for both kinds of pool. Core is a stand-in that accepts every call.
+The dex, its vault, the mint and the receiving account are those of Core's own examples.
 -/
 set_option autoImplicit false
 
@@ -12,8 +14,8 @@ namespace Percolator.Insurance.Proofs.WithdrawExamples
 
 open LeanSVM LeanSVM.Verify LeanSVM.Svm.WitnessKit LeanSVM.Verify.CallRecordTest
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Audit
-open Percolator.Insurance.Abi
-open Percolator.Rec (Market)
+open Percolator.Insurance.Abi Percolator.Core.Abi
+open Percolator.Core.Audit.PotPayout (exampleDex)
 
 /-- The two waiting times of the examples. -/
 def cooldown : UInt64 := 10
@@ -21,19 +23,23 @@ def delay (waits : Bool) : UInt64 := if waits then 100 else 0
 
 /-- The address of each example pool, and its bump. -/
 def address : PoolKind → Bool → Pubkey × UInt8
-  | .insurance, false => (⟨4371050752081068525, 8741437889350600561, 12910342074769967519, 2031295530860778585⟩, 255)
-  | .insurance, true => (⟨102450211262624129, 5263888861900541052, 3948636862663157932, 16042204420370253610⟩, 254)
-  | .buffer, false => (⟨10489483778451591626, 15868182942432725761, 4599163588507691274, 4188188925572836668⟩, 254)
-  | .buffer, true => (⟨52968884161113072, 3518128573577271365, 5435465002120199239, 11633183634826033570⟩, 254)
+  | .insurance, false =>
+    (⟨6609837764921907361, 823174401425045154, 8416949057547999802, 10867304857663444881⟩, 255)
+  | .insurance, true =>
+    (⟨3702700204078218362, 6957180918215752452, 5305988891110933069, 13287313313396704693⟩, 255)
+  | .buffer, false =>
+    (⟨11395613901324534504, 2208469084412339038, 14223664414320146292, 15804201770562233705⟩, 251)
+  | .buffer, true =>
+    (⟨1362485630088123178, 3225072247079974941, 9027595566334733860, 2385878649622430701⟩, 253)
 
-/-- A pool with 2,000 shares. -/
-def poolAccount (kind : PoolKind) (waits : Bool) : ChainAcct :=
+/-- A pool with this many shares. -/
+def poolAccount (kind : PoolKind) (waits : Bool) (shares : UInt64) : ChainAcct :=
   ⟨(address kind waits).1, insPid, insPoolRent, patchFieldList Pool.size.toNat
     [(0, u32ToLeBytes Pool.marker), (Pool.bumpOff.toNat, [(address kind waits).2]),
      (Pool.poolKindOff.toNat, [kind.byte]), (Pool.cooldownSlotsOff.toNat, u64ToLeBytes cooldown),
-     (Pool.totalSharesOff.toNat, u64ToLeBytes 2_000), (Pool.percolatorProgOff.toNat, pubkeyToBytes insCoreProgKey),
-     (Pool.dexOff.toNat, pubkeyToBytes insDexKey), (Pool.marketOff.toNat, pubkeyToBytes insMktKey),
-     (Pool.quoteMintOff.toNat, pubkeyToBytes insMintKey),
+     (Pool.totalSharesOff.toNat, u64ToLeBytes shares), (Pool.percolatorProgOff.toNat, pubkeyToBytes abiVaultPid),
+     (Pool.dexOff.toNat, pubkeyToBytes abiDexKey), (Pool.marketOff.toNat, pubkeyToBytes abiWMktKey),
+     (Pool.quoteMintOff.toNat, pubkeyToBytes abiWMintKey),
      (Pool.withdrawDelaySlotsOff.toNat, u64ToLeBytes (delay waits)),
      (Pool.marketIdOff.toNat, u64ToLeBytes insMktId)], false⟩
 
@@ -49,23 +55,23 @@ def receiptAccount (kind : PoolKind) (waits : Bool) : ChainAcct :=
 
 /-- The market has 10,000 of each kind of money. It has also lent `lent` to winners. -/
 def marketAccount (authority : Pubkey) (lent : UInt64) : ChainAcct :=
-  ⟨insMktKey, insCoreProgKey, 1_000_000, patchFieldList Market.size.toNat
-    [(0, u32ToLeBytes Market.marker), (Market.dexOff.toNat, pubkeyToBytes insDexKey),
-     (Market.marketIdOff.toNat, u64ToLeBytes insMktId), (Market.insuranceOff.toNat, u64ToLeBytes 10_000),
-     (Market.bufferOff.toNat, u64ToLeBytes 10_000), (Market.insFrontedOff.toNat, u64ToLeBytes lent),
-     (Market.insuranceAuthOff.toNat, pubkeyToBytes authority),
-     (Market.bufferAuthOff.toNat, pubkeyToBytes authority)], false⟩
-
-def destination : Pubkey := ⟨41, 42, 43, 44⟩
-def vault : Pubkey := ⟨45, 46, 47, 48⟩
+  let put (field : UInt64) (bytes : List UInt8) := (field.toNat, bytes)
+  ⟨abiWMktKey, abiVaultPid, 1_000_000, patchFieldList Percolator.Rec.Market.size.toNat
+    [(0, u32ToLeBytes Percolator.Rec.Market.marker), put Percolator.Rec.Market.dexOff (pubkeyToBytes abiDexKey),
+     put Percolator.Rec.Market.marketIdOff (u64ToLeBytes insMktId),
+     put Percolator.Rec.Market.insuranceOff (u64ToLeBytes 10_000),
+     put Percolator.Rec.Market.bufferOff (u64ToLeBytes 10_000),
+     put Percolator.Rec.Market.insFrontedOff (u64ToLeBytes lent),
+     put Percolator.Rec.Market.insuranceAuthOff (pubkeyToBytes authority),
+     put Percolator.Rec.Market.bufferAuthOff (pubkeyToBytes authority)], false⟩
 
 def accounts (kind : PoolKind) (waits : Bool) (lent : UInt64) : List ChainAcct :=
-  [poolAccount kind waits, receiptAccount kind waits, mkSysAcct insOwnerKey 500_000, mkInsDexAcct,
-   marketAccount (address kind waits).1 lent, mkSysAcct destination 1, mkMintAcct, mkSysAcct vault 1, mkCoreProgAcct]
+  [poolAccount kind waits 2_000, receiptAccount kind waits, mkSysAcct insOwnerKey 500_000, exampleDex,
+   marketAccount (address kind waits).1 lent, openDestAcct, abiMintAcct, openVaultAcct]
 
 def metas (kind : PoolKind) (waits : Bool) : List TxAccMeta :=
-  [⟨(address kind waits).1, true⟩, ⟨insReceiptKey, true⟩, ⟨insOwnerKey, false⟩, ⟨insDexKey, false⟩, ⟨insMktKey, true⟩,
-   ⟨destination, true⟩, ⟨insMintKey, false⟩, ⟨vault, true⟩, ⟨splTokenProgId, false⟩, ⟨insCoreProgKey, false⟩]
+  [⟨(address kind waits).1, true⟩, ⟨insReceiptKey, true⟩, ⟨insOwnerKey, false⟩, ⟨abiDexKey, false⟩, ⟨abiWMktKey, true⟩,
+   ⟨abiWDestKey, true⟩, ⟨abiWMintKey, false⟩, ⟨abiVaultKey, true⟩, ⟨splTokenProgId, false⟩, ⟨abiVaultPid, false⟩]
 
 /-- The owner gives up 400 shares and accepts nothing less than all that they are worth. -/
 def packet (kind : PoolKind) : ByteArray := ⟨(kind.withdrawOp :: (u64ToLeBytes 400 ++ u64ToLeBytes 2_000)).toArray⟩
@@ -146,7 +152,7 @@ theorem due (kind : PoolKind) (waits lends : Bool) : (attempt kind waits lends).
 
 theorem accepts (kind : PoolKind) (waits lends : Bool) : (attempt kind waits lends).CoreAccepts := by
   refine ⟨?_, fun c₁ _ same =>
-    DepositExamples.takes (show insCoreProgKey ≠ _ by decide) (show insCoreProgKey ≠ _ by decide) fun a listed => ?_⟩
+    DepositExamples.takes (show abiVaultPid ≠ _ by decide) (show abiVaultPid ≠ _ by decide) fun a listed => ?_⟩
   · cases kind
     all_goals
       cases waits
@@ -155,8 +161,9 @@ theorem accepts (kind : PoolKind) (waits lends : Bool) : (attempt kind waits len
         all_goals decide +kernel
   · rw [(same a.1).2]
     have passed : a.1 ∈ (metas kind waits).map TxAccMeta.key := by
-      change a ∈ [(insDexKey, false, false), (insMktKey, true, false), ((address kind waits).1, false, true),
-        (destination, true, false), (insMintKey, false, false), (vault, true, false), (splTokenProgId, false, false)]
+      change a ∈ [(abiDexKey, false, false), (abiWMktKey, true, false), ((address kind waits).1, false, true),
+        (abiWDestKey, true, false), (abiWMintKey, false, false), (abiVaultKey, true, false),
+        (splTokenProgId, false, false)]
         at listed
       simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
       unfold metas

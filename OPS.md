@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**32 of 73 operations are done.**
+**37 of 73 operations are done.**
 1 more are declared from the input on, but in an older handler form.
 11 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -18,7 +18,7 @@ holds old and new code side by side, so it gets no number.
 | Programs | Done | Code | Promises |
 |---|---:|---:|---:|
 | Core | 0 of 21 | in transition | in transition |
-| Insurance | 5 of 9 | in transition | in transition |
+| Insurance | 9 of 9 | 1,373 | 1,450 |
 | Governance | 8 of 10 | in transition | in transition |
 | Incentives | 14 of 14 | 2,103 | 1,231 |
 | Reward | 0 of 5 | in transition | in transition |

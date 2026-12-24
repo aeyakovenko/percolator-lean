@@ -140,4 +140,34 @@ theorem flat_none {c : Chain} {p : Pubkey} {l : Rec.Leg} (sums : SumsExact (c.ac
   have h := sums.2.2.2 j (List.mem_range.mp small) (.inr flat)
   exact ⟨h.2.1, h.2.2⟩
 
+private theorem sum_le_each (g : Nat → Nat) (b : Nat) : ∀ js : List Nat, (∀ j ∈ js, g j ≤ b) →
+    (js.map g).sum ≤ js.length * b
+  | [], _ => Nat.zero_le _
+  | j :: js, h => by
+    rw [List.map_cons, List.sum_cons, List.length_cons, Nat.succ_mul]
+    have first := h j List.mem_cons_self
+    have rest := sum_le_each g b js fun k hk => h k (List.mem_cons_of_mem _ hk)
+    omega
+
+/-- The margin sums in a portfolio's header are at most `8 · 2 ^ 57`, so they are far below `2 ^ 64`. -/
+theorem header_small {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) :
+    (portfolioAt c p).totalMm.toNat ≤ 2 ^ 62 ∧ (portfolioAt c p).totalIm.toNat ≤ 2 ^ 62 := by
+  obtain ⟨sums, -, -, each⟩ := sane.2.1 p isP
+  unfold portfolioAt
+  have all (g : Rec.Leg → UInt64) (small : ∀ l ∈ positions c p, (g l).toNat ≤ 2 ^ 57) :
+      sumOf g (c.acctOrEmpty p).data ≤ 2 ^ 62 := by
+    refine Nat.le_trans (sum_le_each _ (2 ^ 57) _ fun j hj => ?_) ?_
+    · dsimp only
+      split
+      · exact Nat.zero_le _
+      · rename_i taken
+        exact small _ (List.mem_filter.mpr ⟨List.mem_map.mpr ⟨j, hj, rfl⟩, decide_eq_true taken⟩)
+    · rw [List.length_range]
+      decide
+  refine ⟨?_, ?_⟩
+  · rw [sums.2.1]
+    exact all _ fun l hl => (each l hl).2.2.2.2.2.2.1
+  · rw [sums.2.2.1]
+    exact all _ fun l hl => (each l hl).2.2.2.2.2.2.2
+
 end Percolator.Core.Proofs.MarginBound

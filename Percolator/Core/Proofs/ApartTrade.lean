@@ -18,13 +18,20 @@ open Percolator.Core.Proofs.TradeDone (Done trader market_after)
 
 private theorem sizes : Rec.Market.size.toNat ≠ 165 ∧ Rec.Portfolio.accountSize.toNat ≠ 165 := by decide
 
-/-- An account of another program is no record, and its own program is not the token program. -/
-private theorem stranger {pid x k : Pubkey} {c c' : Chain} (before : (c.acctOrEmpty k).owner ≠ pid)
-    (after : (c'.acctOrEmpty k).owner ≠ pid) : Only pid x c c' k := by
-  have none_ : ∀ {s : Chain} {y : Pubkey}, (s.acctOrEmpty k).owner ≠ pid → ¬ OfDex s pid y k := by
-    rintro s y no (⟨rfl, is⟩ | is | is)
-    all_goals exact no is.1
-  exact fun y moves => absurd moves.1 (not_or.mpr ⟨none_ before, none_ after⟩)
+/-- An account that holds a matcher's answer after the step, and was not the program's before, is no record. -/
+private theorem answered {pid x k : Pubkey} {c c' : Chain} (before : (c.acctOrEmpty k).owner ≠ pid)
+    (after : byteArrayReadU32 (c'.acctOrEmpty k).data 0 = MAGIC_MRET) : Only pid x c c' k := by
+  have was : ∀ y, ¬ OfDex c pid y k := by
+    rintro y (⟨rfl, is⟩ | is | is)
+    all_goals exact before is.1
+  have now : ∀ y, ¬ OfDex c' pid y k := by
+    have marks : MAGIC_MRET ≠ Rec.Dex.marker ∧ MAGIC_MRET ≠ Rec.Market.marker ∧ MAGIC_MRET ≠ Rec.Portfolio.marker := by
+      decide
+    rintro y (⟨rfl, is⟩ | is | is)
+    · exact marks.1 (after.symm.trans is.2.2)
+    · exact marks.2.1 (after.symm.trans is.2.2.1)
+    · exact marks.2.2 (after.symm.trans is.2.2.1)
+  exact fun y moves => absurd moves.1 (not_or.mpr ⟨was y, now y⟩)
 
 /-- **Ops 11 and 23.** -/
 theorem trade {d : Deal} {matcher : List Pubkey} (done : Done d matcher) :
@@ -49,7 +56,7 @@ theorem trade {d : Deal} {matcher : List Pubkey} (done : Done d matcher) :
   refine ⟨Only.one (x := d.dex) fun k => ?_, fun k owner long => ?_⟩
   · rcases each k with kind | theirs
     · exact kind.only
-    · exact stranger (written.stranger k theirs).1 (written.stranger k theirs).2
+    · exact answered (written.stranger k theirs).1 (written.stranger k theirs).2
   · rcases each k with kind | theirs
     · exact kind.resolve_right fun other => other.1 long
     · exact absurd owner (done.plain k theirs).1

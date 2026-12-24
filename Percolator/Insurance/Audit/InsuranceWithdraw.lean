@@ -5,6 +5,7 @@ import Percolator.Core.Program
 import Percolator.Insurance.Audit.InsuranceClose
 import Percolator.Insurance.Audit.InsuranceForfeit
 import Percolator.Insurance.Audit.InsuranceInitPool
+import Percolator.Insurance.Audit.InsuranceRequest
 
 /-!
 # Insurance Op 2 and Op 8 `Withdraw`
@@ -40,6 +41,12 @@ svm_call Withdraw (kind : PoolKind) accounts InsuranceModule.Withdraw entry Insu
 def cashIn (kind : PoolKind) (m : Percolator.Rec.Market) : Nat :=
   match kind with | .insurance => m.insurance.toNat | .buffer => m.buffer.toNat
 
+/-- Of the market only this cash is different. -/
+def OnlyCashChanges (kind : PoolKind) (old new : Percolator.Rec.Market) : Prop :=
+  match kind with
+  | .insurance => new = { old with insurance := new.insurance }
+  | .buffer => new = { old with buffer := new.buffer }
+
 namespace Withdraw
 variable {kind : PoolKind} (d : Withdraw kind)
 /-- The shares that you give up, and the least that you accept for them. -/
@@ -49,11 +56,11 @@ def total : Nat := d.pool.before.totalShares.toNat
 def requested : Nat := d.receipt.before.pendingWithdrawShares.toNat
 /-- A pool with a waiting time for withdrawals pays only requested shares. -/
 def waits : Prop := d.pool.before.withdrawDelaySlots ≠ 0
+instance : Decidable d.waits := inferInstanceAs (Decidable (_ ≠ _))
 def cash : Nat := cashIn kind d.mkt.before
-open Classical in
 /-- Your shares' part of the cash, rounded down. After a request: never more than the same part of the limit that the
     request fixed. -/
-noncomputable def payout : Nat :=
+def payout : Nat :=
   let part := d.shares * d.cash / d.total
   if d.waits then min part (d.shares * d.receipt.before.exitCapPayout.toNat / d.requested) else part
 
@@ -95,10 +102,14 @@ def Allowed : Prop := d.WellFormed ∧ d.MarketLives ∧ d.Due ∧ 0 < d.least �
 def asked : List (Pubkey × Bool × Bool) :=
   [(d.dex.key, false, false), (d.mkt.key, true, false), (d.pool.key, false, true), (d.dest.key, true, false),
    (d.mint.key, false, false), (d.vault.key, true, false), (d.token.key, false, false)]
-noncomputable def request : List UInt8 :=
+def request : List UInt8 :=
   (match kind with | .insurance => 9 | .buffer => 25) :: u64ToLeBytes (UInt64.ofNat d.payout)
 
-/-- Core accepts this payment. When it asks, the pool and the receipt have their new data, of the same length, and
+/-- Core accepts this payment. The real Core (`Core/Audit/PotPayout.lean`) does when the market names this pool as the
+    key of its insurance or buffer, the mint and the vault are those of the dex, the receiving account is one for that
+    mint, neither of the two is frozen, and the vault holds enough. It asks nothing about the state of the market. (That
+    page leaves out wrapped SOL, which `InitPool` refuses.)
+    Here for any program: when it is asked, the pool and the receipt have their new data, of the same length, and
     everything else is as it was. The accounts that Core may write to are not programs. -/
 def CoreAccepts : Prop :=
   (∀ a ∈ [d.mkt.old, d.dest.old, d.vault.old], a.executable = false) ∧
@@ -151,12 +162,15 @@ def Withdraw.ReceiptHasFewer : Prop := ∀ {kind} (d : Withdraw kind), d.ok →
 def Withdraw.OthersDoNotLose : Prop := ∀ {kind} (d : Withdraw kind), d.ok →
   d.payout ≤ d.cash ∧ d.cash * (d.total - d.shares) ≤ (d.cash - d.payout) * d.total
 
-/-- 6. No other account of this program loses anything: its data and owner stay, and it has no fewer lamports. (A called
-    program may give lamports to an account that you pass to it.) -/
-def Withdraw.NothingElseOfOurs : Prop := ∀ {kind} (d : Withdraw kind) k, d.ok → k ≠ d.pool.key → k ≠ d.receipt.key →
-  let old := d.c.acctOrEmpty k
-  let new := d.committed.acctOrEmpty k
-  old.owner = d.pid → new = { old with lamports := new.lamports } ∧ old.lamports ≤ new.lamports
+/-- 6. Only five accounts change: the pool and the receipt, and the three that Core may write to, so the market, the
+    receiving account and the vault. If one of those three belonged to this program, its data and owner would stay, and
+    it would have no fewer lamports. This holds whatever program is in Core's place. -/
+def Withdraw.NothingElse : Prop := ∀ {kind} (d : Withdraw kind), d.ok →
+  d.OnlyChanges [d.pool.key, d.receipt.key, d.mkt.key, d.dest.key, d.vault.key] ∧
+  ∀ k, k ≠ d.pool.key → k ≠ d.receipt.key →
+    let old := d.c.acctOrEmpty k
+    let new := d.committed.acctOrEmpty k
+    old.owner = d.pid → new = { old with lamports := new.lamports } ∧ old.lamports ≤ new.lamports
 
 /-- The two attempts are by the same owner, on the same accounts, at the same moment. -/
 def Withdraw.SameAs {kind} (w : Withdraw kind) (f : Forfeit) : Prop :=
@@ -175,22 +189,42 @@ def Withdraw.NobodyIsStuck : Prop := ∀ {kind} (w : Withdraw kind) (f : Forfeit
   w.ok ∨ f.ok ∨ w.MarketLives ∧ w.payout = 0 ∧ kind = .insurance ∧ w.mkt.before.insFronted ≠ 0
 
 /-- 8. If Core is the real one, the payout arrives: exactly it leaves the vault for the account that you named, the
-    market has exactly that much less for this kind of pool, and Core stays solvent: if its vault covered all the money
-    that Core records for this dex, it still does. -/
+    market has exactly that much less for this kind of pool and is otherwise the same, also what is lent out, and Core
+    stays solvent: if its vault covered all the money that Core records for this dex, it still does. `committed` is the
+    chain right after the instruction. -/
 def Withdraw.ThePayoutArrives : Prop := ∀ {kind} (d : Withdraw kind), d.ok → d.CoreIsDeployed →
   Transferred d.c d.committed d.pool.before.quoteMint d.vault.key d.dest.key d.vault.key (UInt64.ofNat d.payout) ∧
-  cashIn kind d.mkt.after + d.payout = d.cash ∧
+  cashIn kind (Percolator.Core.Audit.marketAt d.committed d.mkt.key) + d.payout = d.cash ∧
+  OnlyCashChanges kind d.mkt.before (Percolator.Core.Audit.marketAt d.committed d.mkt.key) ∧
   (Percolator.Core.Audit.VaultCovers d.c d.core.key d.dex.key d.vault.key →
-    Percolator.Core.Audit.VaultCovers d.after d.core.key d.dex.key d.vault.key)
+    Percolator.Core.Audit.VaultCovers d.committed d.core.key d.dex.key d.vault.key)
 
-/-- 9. There are examples that work, for both kinds, with a waiting time and without, and while money is lent out. (Core
-    is a stand-in there, that accepts and moves no money.) And one with the real Core, for 8. -/
+/-- `w` comes after the request `r`: the same receipt, as `r` left it, and the waiting time of the pool is over. -/
+def Withdraw.Follows {kind} (w : Withdraw kind) (r : Request) : Prop :=
+  let wait := r.pool.before.withdrawDelaySlots
+  (w.pid, w.pool.key, w.receipt.key) = (r.pid, r.pool.key, r.receipt.key) ∧ w.receipt.before = r.receipt.after ∧
+  w.pool.before.withdrawDelaySlots = wait ∧ r.c.slot.toNat + wait.toNat ≤ w.c.slot.toNat
+
+/-- 9. A request leads out. Whoever requested shares can withdraw them, all or a part, when the waiting time is over
+    (and the time after the last deposit, if that is longer), for any least up to the payout. If the market is gone by
+    then, they can be forfeited (`Forfeit`). -/
+def Withdraw.ARequestLeadsOut : Prop := ∀ {kind} (r : Request) (w : Withdraw kind), r.ok → w.Follows r →
+  w.WellFormed → w.MarketLives → w.CoreAccepts → 0 < w.shares → w.shares ≤ r.amount.toNat →
+  w.receipt.before.shares.toNat ≤ w.total →
+  (w.pool.before.cooldownSlots ≠ 0 →
+    w.receipt.before.lastDepositSlot.toNat + w.pool.before.cooldownSlots.toNat ≤ w.c.slot.toNat) →
+  0 < w.least → w.least ≤ w.payout → w.ok
+
+/-- 10. There are examples that work, for both kinds, with a waiting time and without, while money is lent out, and one
+    that follows a request. (Core is a stand-in there, that accepts and moves no money.) And one with the real Core, for
+    8. -/
 def Withdraw.Works : Prop :=
   (∀ kind, (∃ d : Withdraw kind, d.ok ∧ d.waits) ∧ ∃ d : Withdraw kind, d.ok ∧ ¬ d.waits) ∧
   (∃ d : Withdraw .insurance, d.ok ∧ d.mkt.before.insFronted ≠ 0) ∧
+  (∃ (r : Request) (w : Withdraw .insurance), r.ok ∧ w.Follows r ∧ w.ok) ∧
   ∀ kind, ∃ d : Withdraw kind, d.ok ∧ d.CoreIsDeployed
 
 def Withdraw.Promises : Prop :=
   OnlyAndAlwaysIfAllowed ∧ AsksCoreForThePayout ∧ PoolHasFewer ∧ ReceiptHasFewer ∧ OthersDoNotLose ∧
-  NothingElseOfOurs ∧ NobodyIsStuck ∧ ThePayoutArrives ∧ Works
+  NothingElse ∧ NobodyIsStuck ∧ ThePayoutArrives ∧ ARequestLeadsOut ∧ Works
 end Percolator.Insurance.Audit

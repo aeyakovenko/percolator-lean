@@ -87,7 +87,9 @@ theorem deal_works {f : Offer} (ok : f.Allowed)
     have dA := redA.debt
     have dB := redB.debt
     obtain ⟨_, _, ca, cb, rfl, rfl, hca, hcb, cA, cB⟩ := fill_credit whole sums.owed (by omega)
-    refine ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨m', b', a', tb, ta⟩, cb, ca, ?_, ?_, ?_, ⟨hcb, cB⟩, hca, cA⟩
+    have low := Proofs.TradeCredit.credit_le whole sums.owed (by omega) (.inr rfl) hcb
+    have low' := Proofs.TradeCredit.credit_le whole sums.owed (by omega) (.inl rfl) hca
+    refine ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨m', b', a', tb, ta⟩, cb, ca, ?_, ?_, ?_, ⟨hcb, cB⟩, ⟨hca, cA⟩, low, low'⟩
     · simp only [Offer.run, TradeFill.fillTaker_eq, Bool.false_eq_true, ite_false, Scalar.eval_ok_bind,
         Scalar.eval_ok_pure]
       exact ⟨_, ⟨_, whole, rfl⟩, rfl⟩
@@ -103,7 +105,9 @@ theorem deal_works {f : Offer} (ok : f.Allowed)
     have dA := redA.debt
     have dB := redB.debt
     obtain ⟨_, _, ca, cb, rfl, rfl, hca, hcb, cA, cB⟩ := fill_credit whole sums.owed (by omega)
-    refine ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨m', a', b', ta, tb⟩, ca, cb, ?_, ?_, ?_, ⟨hca, cA⟩, hcb, cB⟩
+    have low := Proofs.TradeCredit.credit_le whole sums.owed (by omega) (.inl rfl) hca
+    have low' := Proofs.TradeCredit.credit_le whole sums.owed (by omega) (.inr rfl) hcb
+    refine ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨m', a', b', ta, tb⟩, ca, cb, ?_, ?_, ?_, ⟨hca, cA⟩, ⟨hcb, cB⟩, low, low'⟩
     · simp only [Offer.run, TradeFill.fillTaker_eq, ite_true, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
       exact ⟨_, ⟨_, whole, rfl⟩, rfl⟩
     · exact ⟨⟨redA.mm.1, Nat.le_trans (Nat.le_of_eq redA.mm.1.symm) redA.mm.2⟩,
@@ -118,7 +122,10 @@ theorem trade_works {youngTaker youngLp : Bool} {otherTaker otherLp : UInt64} {p
     (few : l.length ≤ 8) (allowed : ∀ f ∈ l, f.Allowed)
     (taker : CanPay p (l.map (·.deal.taker)) youngTaker otherTaker)
     (lp : CanPay q (l.map (·.deal.lp)) youngLp otherLp)
-    (fits : allMoney p q (l.map (·.deal)) + (l.map (·.fees)).sum < 2 ^ 64) :
+    (fits : allMoney p q (l.map (·.deal)) + (l.map (·.fees)).sum < 2 ^ 64)
+    -- the credit of the other markets and the money of this call are together in the vault
+    (roomT : otherTaker.toNat + held p q (l.map (·.deal)) < 2 ^ 64)
+    (roomL : otherLp.toNat + held p q (l.map (·.deal)) < 2 ^ 64) :
     ∃ r, (whole youngTaker youngLp otherTaker otherLp p q l).eval = .ok r := by
   have eT : (l.map (·.deal)).map (·.taker) = l.map (·.deal.taker) := List.map_map
   have eL : (l.map (·.deal)).map (·.lp) = l.map (·.deal.lp) := List.map_map
@@ -161,7 +168,12 @@ theorem trade_works {youngTaker youngLp : Bool} {otherTaker otherLp : UInt64} {p
     rw [o4] at a4
     have a5 : f.book.pool.insurance.toNat + f.book.pool.cash.toNat ≤ _ := a5
     exact deal_works (allowed f hf) (by omega) (by omega)
-  have := batch_works (l := l.map (·.deal)) (by rw [List.length_map]; exact few) each (eT ▸ taker) (eL ▸ lp) (by omega)
-  rwa [eO] at this
+  have money : allMoney p q (l.map (·.deal)) < 2 ^ 64 := by omega
+  have count : (l.map (·.deal)).length ≤ 8 := by rwa [List.length_map]
+  rw [← eT] at taker
+  rw [← eL] at lp
+  generalize l.map (·.deal) = ds at count each taker lp money roomT roomL eO
+  subst eO
+  exact batch_works count each taker lp money roomT roomL
 
 end Percolator.Core.Proofs.TradeBatch
