@@ -20,13 +20,13 @@ holds old and new code side by side, so it gets no number.
 | Core | 0 of 21 | in transition | in transition |
 | Insurance | 5 of 7 | in transition | in transition |
 | Governance | 10 of 10 | 813 | 676 |
-| Incentives | 14 of 14 | 2,001 | 1,231 |
+| Incentives | 14 of 14 | 2,001 | 1,252 |
 | Reward | 0 of 5 | in transition | in transition |
 | OracleAdapter, EwmaOracle | 3 of 5 | in transition | in transition |
 | PropAmm, LimitMatcher | 7 of 9 | in transition | in transition |
-| **All finished** | | **2,709** | **1,907** |
+| **All finished** | | **2,709** | **1,928** |
 
-For comparison, their proofs, which nobody has to read: 20,070 lines.
+For comparison, their proofs, which nobody has to read: 20,113 lines.
 <!-- end lines -->
 
 ## The operations
