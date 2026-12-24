@@ -163,7 +163,7 @@ theorem payBoth_works {t : Terms} {p : Pool} {a b : Trader} (bps : t.lendBps.toN
   rw [UInt64.zero_add] at m1
   have s1 := sub_toNat (a := q) (b := least a.unpaid q) (by omega)
   have g := (payGains_iff t p ⟨0, 0, 0, a.unpaid + b.unpaid, 0, 0⟩ _).mpr
-    ⟨limit, funds, q, hl, hf, hq.symm, by omega, l2, by dsimp only; omega, rfl⟩
+    ⟨limit, funds, q, hl, hf, by rw [payable_full]; exact hq.symm, by omega, l2, by dsimp only; omega, rfl⟩
   have e1 := add_works (a := a.cash) (b := least a.unpaid (0 + q)) (by rw [UInt64.zero_add]; omega)
   have e2 := add_works (a := b.cash) (b := 0 + q - least a.unpaid (0 + q)) (by rw [UInt64.zero_add]; omega)
   exact ⟨_, _, add_works (a := a.unpaid) (b := b.unpaid) (by omega) _, _, g, _, e1 _, _, e2 _, rfl⟩

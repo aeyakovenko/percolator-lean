@@ -80,7 +80,7 @@ theorem same (h : Sane r.c r.pid r.dex.key) (isP : PortfolioOf r.c r.pid r.dex.k
     rw [need, loss_eq]
     rfl
   have paid : paidOf (at_ r l) = r.paid l := by
-    unfold paidOf Call.paid
+    unfold paidOf Call.paid Positions.payable
     rw [gain_eq, funds_same]
     have amount : (at_ r l).pool.owed.toNat + r.gain l - (at_ r l).trader.unpaid.toNat =
         (r.m l).totalPosPnl.toNat - l.posPnl.toNat + r.gain l := by
@@ -88,7 +88,11 @@ theorem same (h : Sane r.c r.pid r.dex.key) (isP : PortfolioOf r.c r.pid r.dex.k
       change _ ≤ (r.m l).totalPosPnl.toNat at owed
       omega
     have active : (at_ r l).terms.active = true ↔ (r.m l).status = STATUS_ACTIVE := beq_iff_eq
-    simp only [amount, active]
+    have pool : (at_ r l).pool.cash.toNat = (r.m l).realizedPool.toNat := rfl
+    simp only [amount, active, pool, ne_eq]
+    by_cases on : (r.m l).status = STATUS_ACTIVE
+    · simp only [on, true_and, not_true_eq_false, ↓reduceIte]
+    · simp only [on, false_and, not_false_eq_true, ↓reduceIte]
   refine ⟨need, margin_same some, kept, paid, ?_, ?_⟩
   · unfold lacksOf
     rw [need, kept]
