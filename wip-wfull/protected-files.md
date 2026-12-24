@@ -250,3 +250,6 @@ Accepted: 4 (anybody may close a resolved, completely empty market; its SOL goes
 
 6, 2026-12-24: the user answered with "its obvios from the immutable state that its wired up via introspection?". Checked: yes, the core program, dex and market are stored in the reward and never change (InitReward page, RewardFixed). Read by the lead as acceptance of the simple form with the warning, and told to the user so; not an explicit yes.
 6 is now DECIDED: the user said "accept it" (2026-12-24). Rewards' money promises hold for a reward that names the real Core; the program does not measure what arrives.
+
+## Told to the user without objection (not an explicit yes)
+- Core stores no exchange-wide totals on chain any more (old: totalCapital, bucket sums in the DEX record). In their place: the vault covers everything that is recorded, over every history.

@@ -1,0 +1,150 @@
+# Do the derivations say what the old promises said?
+
+Read only; nothing was built. "Derived" below compares statements, it does not check that a file compiles.
+Old statements: percolator-lean origin/main (20b68f11). Tags: NEW = a loss or gap I found no user decision for;
+open = already listed as not done; ok = accepted or harmless, listed so that nobody finds it again.
+
+## w185-insall (commit 05836a37: wip-w185/Derive*.lean)
+
+| tag | old name | derived name | what is lost for a user |
+|---|---|---|---|
+| NEW | ShareLedgerGenesis | deposit_totals, withdraw_totals, forfeit_totals, others_totals | No statement any more that in every history all receipts of a pool together hold at most the pool's total shares, so that the pool can serve everybody. Only one call at a time is said (author: weaker). |
+| open | ins_lp_share_conservation_unconditional_core, buf_lp_share_conservation_noBadDebt_core, CompiledInsStep.combined (INVARIANTS row 18) | none | No proof that your share's value never falls over a history. wip-w272/ShareValue.lean is a draft, "NOT PROVED". |
+| open | insPoolTrace_res_implies_f_zero, core_mktInsStepLaw_refines_insPoolTrace, core_dispatch_buf_drop_only_authed_or_badDebt, law_*, bufLaw_*, market_post, core_*_mktStepLaws | "helper" (DeriveExitOps) | Same gap. These are steps under the row-18 promises, not dead helpers (PROOFS.md names "buffer falls only by its key or bad debt"). "helper" is right only once row 18 is replaced; protected-files.md says "no" for the first two. |
+| open | core_op_ and core_dispatch_mktInsStepLaw | insurance_law, resolved_stays (w143) | Holds only for markets with an insurance key. |
+| open | core_op_ and core_dispatch_mktBufStepLaw | resolved_stays (w143) | Over a Core call nothing is said any more about the buffer or the bad debt paid. |
+| NEW | DispatchRejectsUnknownOpcode (AUDIT.md) | none | Nothing says that an unknown opcode or empty data is refused, so that there is no hidden operation. |
+| NEW | OwnerOnlyReceiptFrame | cancel_, request_, forfeit_, close_, withdraw_, deposit_, init_receipts | Every listed operation keeps a stranger's receipt; missing only the unknown opcodes (the line above). |
+| NEW | InsExitStep.toLedgerTrace, InsExitTrace.toLedgerTrace (INVARIANTS.md) | keeps_vault_covers | Old: exit steps are part of Core's history, so the vault stays covered over any sequence. New: one call, one vault, and the caller still has to show which accounts changed; no operation is named and nothing is said over a history. |
+| NEW? | withdraw_reaped_zero, withdraw_zero_refines, withdraw_zero_enabled_iff, reaped_market_*, insuranceModule_withdrawK_mismatched_marketId_zero_payout_no_cpi | Forfeit + CloseReceipt | Zero payout is refused. Forfeit counts lent money as worth, so in a pool without waiting time with all insurance lent you can neither leave nor forfeit nor get the receipt's SOL back until repayment (old: burn for 0 and close). protected-files.md says "approved" only in the author's own table; I found no user decision there or in #409. |
+| ok | withdraw_cpi_settled, instant_, withdraw_checked_settled, delayed_settlement_of_ledger, cancel_request_withdraw_close_trace | settles, request_then_withdraw, all_succeed | New premise in place of the old linked-program model: CoreAnswers ("Solana runs a call that would succeed", assumed). Also CoreIsDeployed for the effects. Dex totals are gone (accepted). |
+| ok | alias_checked, cancel_checked, request_checked, close_checked, withdraw_zero_checked, withdraw_cpi_checked, withdraw_checked_settled, certified_insuranceModule_withdraw_sound | left to the InsuranceModule leaf | The clause "the pinned binary does this" is in no derivation. The new leaf has to say it; check at the switch. |
+| ok | rows that named an error code (alias_*, handleWithdrawK_rejects_*, DispatchRejects) | Attempt refused | Which error you get is no longer promised. |
+| ok | InitPoolCreatesBoundPool | DeriveInitPool.created | Adds premise OnChain (payer and pool are not programs, usual rent). The stored bump is not restated (ExactlyThisPool has it). |
+| ok | InitPoolRejectsBadSetup | DeriveInitPool.refused | "A signing pool address is refused" is gone; a program address cannot sign from outside. |
+| ok | tx_withdraw_timer_gate, compiled_withdraw_consumes_pending | "helper" | Label only: gated_and_exact says both. |
+
+Table error: protected-files.md (w185 section) cites wip-w185/DeriveWithdraw.lean with `settled`, `consumed`,
+`timer_gate`, `exact_payout`, `owner_market_minimum`. No such file or name is on w185-insall or w272-pool-scratch.
+
+Rows without a difference: DeriveExitOps 16, DeriveExitTrace 2 (DeriveExitRow is their concrete example),
+DeriveInitPool 0, DeriveRealWithdraw 5 (but see the CoreAnswers line), DeriveAudit 5.
+Helper lines: none of the names is itself named in an AUDIT.md or INVARIANTS.md, and each has a user;
+exceptions are the two "open" rows above.
+Not judged yet (they point into w272's files): 7 rows of DeriveExitOps, plus WithdrawCashOnlyAndBounds and
+WithdrawRejectsInvalidCall.
+
+## w272-pool-scratch (commit 219b9719: wip-w272/derive)
+
+The copies of the old pages (OldCancel, OldDeposit, OldForfeit, OldRequest) are identical, comments aside, to the
+pages before ab09741e (only the bundle of all old names is left out). OldWithdraw was compared with
+Audit/InsuranceCpi.lean on main by reading.
+
+| tag | old name | derived name | what is lost for a user |
+|---|---|---|---|
+| NEW | tx_insDeposit_refines_gen (PromiseInsuranceTxSpecs) | fair_price, nothing_else_changes, right_market (named by w185) | Old: if Core does its part, the market's insurance or buffer rises by exactly your amount and lent money and status stay. None of the three says it, and neither does the new Deposit page ("Core's promise"). A deposit joined with the real Core is missing. promises.md row 470 points to never_below_least, which says nothing about deposits. |
+| ok | Deposit.Works, and the "there is a working example" half of Deposit.Refused | refused | No example that an ordinary deposit works (lead accepted this for Works; Refused is the same case). |
+| ok | WithdrawLive, DelayedExitLive | live, delayed_exit_live | That the tokens and the market moved is now said only when Core is the real one (old: for any Core assumed to do it). A least amount above 0 must be named; the pool must be exactly a pool in size and address. |
+| ok | Cancel, Request and Forfeit sentences; CashOnlyAndBounds, RejectsInvalidCall | DeriveCancel, DeriveExit, DeriveWithdraw | New premises: the called program obeys Solana's rules and no program is linked; OwnerCanRequest, OwnerCanForfeit, RequestOrForfeit also need a pool of exact size. |
+| ok | WithdrawCashOnlyAndBounds, WithdrawRejectsInvalidCall | cash_only_and_bounds, rejects_invalid_call | Calls with 9 bytes of data or extra accounts are refused now; zero payout is refused (see w185). |
+| ok | compiled_insWithdraw_refines_gen, tx_insWithdraw_refines_gen | cash_only_and_bounds (named by w185) | It does not say that lent money and status stay. is_a_pool_step and the page's sentence 8 do (real Core). |
+
+Rows without a difference: DeriveCancel 7, DeriveExit and DeriveRest (Request 8, Forfeit 11), DeriveDeposit 9
+(old 1 to 9), DeriveWithdraw 6 (asks_for_the_payout for 5 old names, is_a_pool_step 1).
+The rows of w185 that were waiting for these files are judged in the table above.
+
+## w143-derive (commit a7a5b52a: wip-w143/derive)
+
+Read at 9c004a14; the four files changed since then were compared again. Old statements: origin/main 0f07fd4f.
+"Page has it" = the new Audit page states it, so the user loses nothing, but the derivation does not show it.
+
+| tag | old name | derived name | what is lost for a user |
+|---|---|---|---|
+| open | outage_winddown_permissionless_progress, winddown_bounded_exit_game, exit_value_cases, resolved_with_open_legs_excluded, pro_rata_claims_fit_pool (PromiseCoreOutageWindDown, INVARIANTS row 16) | none (owner in old-core-users.md: wrip, "NOTHING") | Nothing says any more that strangers can bring a trader out of a dead market completely (flat, resolved, claimed) in at most legs + 2 calls, and what the trader gets at least. The new pages have only the single steps (WindDown, ClearPosition, ResolveCall, ClaimCall). The old proof was a model. The file has no row in promises.md; the header of Censorship.lean names the whole file but derives only the censorship window. |
+| open | condition of the user's decision 3 (Op 10 skips a resolved market: its record, the position in it and the cash stay unchanged) | partly: refresh_keepsResolved (Proofs/PortfolioKeeps) | Proved: such a market stays resolved, and its open positions and owed gains do not rise. Not derived: the whole record is unchanged, and the position and the cash. By reading: the record follows from Portfolio 8 and 10, because a flat position has no loss and nothing is paid in a resolved market; the position cannot disappear, because `Sane` gives it a gain above 0. Two holes: "adds nothing to the cash" needs that a flat position holds no lock (`FlatUnlocked`, not in `Sane`), and the page says nothing about the settled index and stored margins of a flat position. The cash can still change through the other positions. |
+| open | closeAccount_effect, market half | closeMarket_effect | "Nobody has to sign" (Op 26) is written as a fact. The user has not decided it (point 4). |
+| open | resolveDustSweepPure | sweep_same | The premise "insurance key or reward recipient" rests on the new rule of Core Op 2, which the user has not answered. |
+| open | mktInsStepLaw, insurance part | insurance_law, insurance_stays | Only for markets with an insurance key. Half of the gap can be closed: that lying + lent insurance does not fall needs no key on the page (4e). |
+| NEW | core_dispatch_nonbankrupt_preserves_buffer_21 | buffer_stays | Old: outside Ops 13, 16, 17, 24, 25 and a bankruptcy the buffer is exactly unchanged. New: it does not fall, and only if no portfolio of the whole DEX has a shortfall in this market. The pages have more for each operation. promises.md names `solvent` for this row, which is another sentence. |
+| NEW | op10_refreshLeg_constructive | op10_refresh | Says only that the call succeeds. Missing: dex and market unchanged, side and units stay, margins are the new ones. Page has it (Portfolio 7, 8, 10, 2a). |
+| NEW | op13_clearDeadLeg_constructive, ClearDeadLegSettlesAndClears | op13_clearDeadLeg | Missing: money, price, status and rules of the market stay; the other positions stay (it only says that no new one appears). Page has it (ClearPosition 2, 3). |
+| NEW | close_reaped, closeAccount_effect (portfolio) | closePortfolio_effect | For every successful close: the account is gone and all its SOL arrives. Derived only under the full list of premises (op19_closeAccount). Page has it (ClosePfl.Effect), one line to add. |
+| ok | core_dispatch_oracle_field_frame_21 (INVARIANTS) | none | Never 8 `PricesMoveOnlyInAPriceUpdate` says it; no derivation names it. |
+| ok | dex totals, exact error codes, exact data length and account counts, receiver of a portfolio's SOL, place in Op 17, `Sane` in Ops 13 and 17 | several | Accepted or harmless. |
+
+INVARIANTS.md names these, but promises.md calls them helper, unclear, file-only or gone. Each needs its new name there
+at the switch: handleUpdateOracle_spec, op14_startWindDown_constructive (now windDownPermissionless),
+typedChainTrace_preserves_globalInv, LiveOp.isOutflow_iff, core_step_preserves_ledger_withCpi,
+core_compiled_trace_no_unauthorized_outflow, updateOracle_summary, withdrawCollateral_summary, liquidate_summary,
+five_step_cumulative_move_bound, window_survival, effMaxMove_matches, liquidation_waterfall_conserves_value,
+healthy_position_immune_to_liquidation (now healthyRefused, wrip), the five names of PromiseCrossProgram6,
+cumBadDebtPaid_21 (gone by decision), the Token-2022 names (gone by decision).
+
+Files without a difference for a user: BackwardSafety, Censorship (its own part), CutSide, Losses, Shares, InitDex,
+Create, End, Withdraw, Op2Open, Payments; Histories except insurance_stays.
+Not compared line by line: ClaimResolvedPayoutAndSolvency, ResolveMarketTransitions, and the audit rows of Ops 2 and 19.
+
+## wrip-takeover-run (commit f85d50ad: wip-wrip/derive, OldLiq, OldHistory, OldHistoryEver)
+
+| tag | old name | derived name | what is lost for a user |
+|---|---|---|---|
+| ok | LiquidateRejectsHealthyOrStale (floor 1/2) | healthyRefused (floor 3/5) | A position can be taken from 3/5 of its own margin instead of 1/2, although the whole portfolio is covered. Settled with the user on 2026-12-23, floor included. |
+| open | LiquidateRejectsHealthyOrStale, #338 | fullLockStays | The healthy side of a hedge can be taken when the whole portfolio is not covered and this lock is not full (old: refused while another position was worse). The header says "accepted by the user"; I found only #336, which is about a hedge whose losers have not paid. Where is it recorded? |
+| open | LiquidateMode1TakeoverAndPartial, liqSplFlow | none | The liquidator's fee used to arrive as tokens from the vault, now it is credited in the taker's portfolio. old-core-users.md calls it deliberate; I found no user decision, and the header does not list it. |
+| NEW | LiquidateMode0BankruptcySafety | waterfall | "There are some lent and givenBack with ..." only fixes the sum of lying and lent insurance. Old: insurance does not fall in a bankruptcy. Follows from Portfolio 8 and 12 for the closed position (its gain is 0, so nothing is lent). |
+| NEW | LiquidateMode1TakeoverAndPartial | none | The cap of the liquidator's fee is in no theorem. Page has it (Takeover 6 `TheFee`); `Promises` in OldLiq lacks it. |
+| NEW | LiquidateMode1TakeoverAndPartial | onlyTheTarget | Not said: how many units leave the loser and arrive at the taker (old: exactly closeQty on both sides). Page has it (Takeover 3, 8). |
+| NEW | LiquidateMode1TakeoverAndPartial | marketKept | The comment says prices, rules and money stay; the statement has only contracts, status, insurance and buffer, and that units do not rise. `MarketStays` gives all of it. |
+| NEW | LiquidateMode0BankruptcySafety | sideCut | The comment says only the closed side loses raw units; the statement does not. Page has it (Portfolio 14). |
+| ok | LiquidateMode0BankruptcySafety | header "WAITS FOR THE USER: closing a broke position pays nobody" | Wrong label, no loss: the old promise already says `d1.vaultBalance = d0.vaultBalance`, so nothing was paid in this case (by reading, lead to confirm). |
+| ok | LiquidateKeepsOtherLegs | otherStays, otherLocks | The other positions are settled instead of untouched; no loss (lead). |
+| ok | partial takeover leaves the rest covered | none | Follows from the user's rule of 2026-12-22, "taken = min(requested, needed)"; not listed in the header. |
+| ok | noSatLoss | OldHistory | Another condition (number of price updates), disclosed by the author. |
+
+Rows without a difference: takerConsents, onlyActiveAndYoung, fullLockStays, takerCovered, moneyAndFrame, onlyBankrupt,
+priceAge, closingMoney, worthKept; withdrawalKeepsMargin, lateDepositorFloor, staysInOrder, neverLessCovered(Ever),
+outflowOnlySigned.
+promises.md: the five `Liquidate*` rows are "open" under wmain although OldLiq is meant for them.
+
+## reward-history (commit ed9b2235: wip-wreward/DeriveAudit, DeriveReward, DerivePropAmm)
+
+The files are `example` blocks without names. Old statements: origin/main. Nothing compiled.
+"Page has it" = the new Audit page states it, so the user loses nothing, but the derivation does not show it.
+
+| tag | old name | derived name | what is lost for a user |
+|---|---|---|---|
+| NEW | ReachableClaimQuoteForwardLiveness | History.ClaimNeverStuck | "A bidder can always collect" now assumes the vault holds the payment (`TokensReady` includes the balance). The old one did not ask that: it got it from the reachable state. It should follow from SharesCovered + VaultCoversDebts, but nobody shows it. |
+| NEW | RewardLedgerReachable, ReachableClaimQuoteForwardLiveness | VaultCoversDebts, EscrowHoldsBids, ClaimNeverStuck | New premises: the Core named in the reward runs Percolator Core; every called program keeps the token rule; no other reward has the same authority; nobody outside signs for program addresses. The old ledger held whatever program StartEpoch called, because it measured what arrived. The new code books the number in the call. AUDIT.md says so; I found no user decision. |
+| NEW | FeeFundedStartEpochViaCore (part 2) | StartEpoch.ClaimArrives | Only the quote vault is shown (+claim). Not derived: the market's unclaimed reward goes to zero, the DEX vault goes down by that amount, and the call succeeds with the real Core. Part 1: the books are on Core's ClaimReward page, the ledger is kept by the History sentences. |
+| NEW | rewardModule_startEpoch_recreated_clears, _recreated_submin_clears | DeriveReward blocks | Old: with a replaced market the call SUCCEEDS and drains the rollover. Derived: only what holds if it succeeds (a comment says "succeeds"; the statement assumes it). `StartEpoch.Works` is there, but `Allowed` is not shown from the old conditions. Same for the success half of `startEpochTail_terminal_dust_succeeds` (already "open"). |
+| NEW | rewardModule_deposit_claim_conserved | none | "The program accepts only instruction numbers 0 to 4" is in no block and in no new page. Same gap as w185. |
+| NEW | RewardLedgerReachable | none | The reserve rate stays between its bounds in every reachable state: only shown for one settle. |
+| ok | SettleEpochForwardLiveness | SettleEpoch.works | `Allowed` asks for the escrow and the authority also when there are no bids. The token movements are on the page (TokensAreBurned), not in the block. |
+| ok | SubmitBidTransfersEscrowAndCreditsReceipt | SubmitBid block | The receipt's new amount and owner ("credits the receipt") are not in the block. Page has it (CountsTheBid). |
+| ok | SettleEpochClearingAndConservation | Settle block | Not in the block: which epoch and which accounts are allowed; with no bids nothing else changes. Page has it. |
+| ok | InitRewardBindsConfigAndPda / ...Rejects... | Init blocks | "The authority did not sign" is gone; it is a program address and cannot sign. |
+| ok | SubmitBidRejects..., StartEpochRejects..., Settle..., Claim... | refusal blocks | They say "refused", not "nothing changes" (a failed transaction changes nothing). The bid block omits "no open epoch"; `Allowed` has it. |
+| ok | oracleAdapter_maxOracleStaleness_rejects_extremes | DerivePropAmm | "Adapter cap equals MAX_STALENESS" is dropped: on this branch Core's MAX_STALENESS is 1,512,000 and the adapter's cap 9,000. |
+| open | basePublicationId_pure, prepareHybridBase_pure, commitBasePublication_preserves_config, limitMatcher_trailing_trigger_direction | none | promises.md names a file that does not contain them. |
+
+Rows without a difference: Reward.lean 2, RewardInitBid.lean 0, RewardLiveness.lean 1, TypedRewardModuleSpecs 4,
+PromiseRewardClaimFwd 2, TypedCompanionFixes 5 (and two matcher sentences not in the table), RewardResolvedDrain 1. New InitReward and StartEpoch pages against
+main: nothing weaker (StartEpoch gains NothingFromAnotherMarket).
+
+## wsteps-derive (commit d27997ef: wip-wsteps/derive/OldRefreshClearClaim, OldTradeHandlers)
+
+Old statements: origin/main. Nothing compiled. Both files prove named theorems from the page sentences, taken as
+hypotheses (`refresh_resolved` also uses a program proof; it is not an old promise). The old relations InsRel and
+BufRel are restated field for field; `oldSweep` matches main's `dustSweepSpec`.
+
+| tag | old name | derived name | what is lost for a user |
+|---|---|---|---|
+| open | trade_both, tradeWithMatcher_both | OldTradeHandlers.trade_both, .tradeWithMatcher_both | Old: the traded markets stay markets (and the accounts stay accounts). Not in these theorems and, as the header says, not on the Op 11/23 pages. `OldTrade.AccountsStay` (wpin) gets it from the program's proof, not from a sentence. So after the old files go, no promise about one trade says it. |
+| open | refreshLeg_auth_spec, claimResolved_both | refresh_auth, claim_both | "A resolved market may be among them" (refresh) is called accepted by the user; "Known to the user: no exchange-wide totals" likewise. protected-files.md has no line for either. The condition on the first is met (`refresh_resolved_reached`: record, position, money unchanged; only the two margins become 0). |
+| open | tradeWithMatcher_auth_spec | tradeWithMatcher_auth | "The matcher program is executable" is gone. The lead says the user accepted it (Op 23); protected-files.md has no line. |
+| ok | trade_both, tradeWithMatcher_both | same | A traded market's rules and keys: not in the conclusions (only price, status, buffer, buffer key, insurance key and limit). Page has all (NothingElseChanges). |
+| ok | refreshLeg_both, clearDeadLeg_both, claimResolved_both | *_frame | The money (vault against books) is named in the header but not concluded. Pages have it (MoneyIsThere, ClaimCall.TheMoneyIsThere). |
+| ok | claimResolved_dex_auth_spec | claim_auth, claim_both | "The pay goes from the pool to the portfolio's capital": the market side is in `Swept`, the capital rising is not stated. Page has it (ClaimCall.Effect). |
+
+Rows without a difference: refreshLeg_auth_spec apart from the note above, clearDeadLeg_auth_spec, trade_auth_spec.
+`cumBadDebtPaid`: decision is in protected-files.md.
