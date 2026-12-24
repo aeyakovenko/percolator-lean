@@ -130,3 +130,7 @@ w272-ewma-premium
 wissues-431
 w143-everybody-out
 pin-0e4ba40
+w272-ewma
+w271-premium-land
+wpin-trade-money
+wissues-cut
