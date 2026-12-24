@@ -7,7 +7,8 @@ import Percolator.Core.Audit.Never
 The old promises of `PromiseCoreWaveHandlersTrade` (refresh, clear a dead position, claim from a resolved market),
 restated over the new calls and proved from the new promises alone.
 
-The other theorems of that file are helpers about the old code and go with it.
+The other theorems of that file are lemmas about the old records, the old serialized accounts and the steps of the old
+handlers. They go with that code.
 
 Changed or weaker than before (waiting for the lead and the user):
 - Refresh: a resolved market may be among the portfolio's markets; the old call refused it. Its record does not change.
