@@ -77,6 +77,15 @@ def Untouched (c c' : Chain) (pid k : Pubkey) : Prop :=
   if old.owner = pid then new = { old with lamports := new.lamports } ∧ old.lamports ≤ new.lamports
   else new.owner = pid → byteArrayReadU32 new.data 0 = 0
 
+/-- The payout, from what a withdrawal reads: your shares' part of the cash, rounded down. In a pool with a waiting
+    time, after a request: never more than the same part of the limit that the request fixed. A function of its own, so
+    that `ShareValue` can read it on an earlier chain. -/
+def payoutOf (kind : PoolKind) (pool : Pool) (mkt : Percolator.Rec.Market) (receipt : Receipt) (shares : Nat) : Nat :=
+  let part := shares * cashIn kind mkt / pool.totalShares.toNat
+  if pool.withdrawDelaySlots ≠ 0 then
+    min part (shares * receipt.exitCapPayout.toNat / receipt.pendingWithdrawShares.toNat)
+  else part
+
 namespace Withdraw
 variable {kind : PoolKind} (d : Withdraw kind)
 /-- The shares that you give up, and the least that you accept for them. -/
@@ -91,9 +100,7 @@ def cash : Nat := cashIn kind d.mkt.before
 /-- Your shares' part of the cash, rounded down. After a request: never more than the same part of the limit that the
     request fixed. So the cash for each share of the others does not fall when this is taken from it
     (`othersDoNotLose` in `Proofs/WithdrawPromises.lean`). That it is taken from it holds with the real Core (7). -/
-def payout : Nat :=
-  let part := d.shares * d.cash / d.total
-  if d.waits then min part (d.shares * d.receipt.before.exitCapPayout.toNat / d.requested) else part
+def payout : Nat := payoutOf kind d.pool.before d.mkt.before d.receipt.before d.shares
 
 /-- The pool signs with its own address, made of its kind, its market and its two waiting times. -/
 def PoolCanSign : Prop :=

@@ -63,8 +63,7 @@ theorem nobody_is_stuck : Withdraw.NobodyIsStuck := by
         exact pays
     have zero : w.payout = 0 := Nat.eq_zero_of_not_pos pays
     have part_ : w.shares * w.cash / w.total = 0 := by
-      unfold Audit.Withdraw.payout at zero
-      dsimp only at zero
+      rw [WithdrawPromises.payout_eq] at zero
       split at zero
       · next waits =>
         obtain ⟨same, limit⟩ := requested waits

@@ -28,8 +28,15 @@ theorem cash_eq : (view d).cash.toNat = d.cash := by
   cases kind
   all_goals rfl
 
+/-- `payout` in the call's own words. -/
+theorem payout_eq : d.payout =
+    if d.waits then min (d.shares * d.cash / d.total)
+      (d.shares * d.receipt.before.exitCapPayout.toNat / d.requested)
+    else d.shares * d.cash / d.total := rfl
+
 theorem pay_eq : pay (view d) = d.payout := by
-  unfold pay part most Audit.Withdraw.payout
+  rw [payout_eq]
+  unfold pay part most
   rw [cash_eq]
   by_cases none : d.pool.before.withdrawDelaySlots = 0
   · rw [ite_eq_left (show (view d).delay = 0 from none), ite_eq_right (fun waits => waits none)]
@@ -315,8 +322,7 @@ theorem othersDoNotLose (ok : d.ok) : d.payout ≤ d.cash ∧
   obtain ⟨_, _, ⟨_, held, total, _⟩, _⟩ := (onlyAndAlways.2 d).1 ok
   have le := Nat.le_trans held total
   have part_ : d.payout ≤ d.shares * d.cash / d.total := by
-    unfold Audit.Withdraw.payout
-    dsimp only
+    rw [payout_eq]
     split
     · exact Nat.min_le_left _ _
     · exact Nat.le_refl _

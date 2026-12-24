@@ -38,19 +38,34 @@ BOTH.
    WARNING: the first 1000 shares of a pool stay locked for ever, and what is behind them stays too. So a market whose
    pool ever got a deposit can normally never be closed.
 
-WHAT THIS LEAVES OUT. The page is about the value of one share, not about what I get for mine.
+LEAVING ONE AFTER THE OTHER, both kinds. Several withdrawals from one pool that go through, one after the other, with
+nothing else in between.
+8. Everybody gets at least what they would have got as the first. So it does not pay to run first.
+9. In a pool without a waiting time for withdrawals, nobody gets more than that by more than one unit for each
+   withdrawal before theirs. So the order moves at most that much.
+   With a waiting time this is false: what a request's limit keeps back goes to those who leave later. For example
+   (arithmetic only, not a pool that was run): 3000 shares and a cash of 6000, two people who have requested 1000 shares
+   each, with limits of 1000 and 2666. The second gets 2000 if they leave first, and 2500 if they leave after the other.
+WARNING: 8 and 9 do not say that your withdrawal goes through (for one withdrawal see `InsuranceWithdraw`, 1b and 6).
+And between the withdrawals nothing else happens: a trade or a refresh can lend insurance, and then who comes later
+gets less.
+
+WHAT THIS LEAVES OUT. 1 to 7 are about the value of one share, 8 and 9 compare what you get with what you would have
+got first. None of them says what you get back for what you paid.
 * Rounding: a deposit gives whole shares and a payout is in whole units, both rounded down. What I lose by that goes to
   the other shares.
 * Locked shares: who makes the first deposit gives 1000 units for shares that belong to nobody.
 * My own request: from the request on I am paid at most what my shares were worth then. So I share the losses after it
   and not the gains.
 
-The premises of all seven hold in one history of the two real programs: `Proofs/ShareStoryEnd.lean`.
+The premises of 1 to 7 hold in one history of the two real programs: `Proofs/ShareStoryEnd.lean`. Those of 8 and 9 hold
+in the same history, where one receipt withdraws twice with the real Core: `Proofs/ShareRunExample.lean`.
 -/
 set_option autoImplicit false
 
 namespace Percolator.Insurance.Audit.ShareValue
 open LeanSVM LeanSVM.Verify Percolator Percolator.InsuranceModule.Rec
+open Percolator.InsuranceModule (PoolKind)
 open Percolator.Core.Audit Percolator.Core.Audit.Headline
 
 variable (ins core : Deployment)
@@ -185,7 +200,34 @@ def CashStaysAboveTheLimit : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c
   m.insurance.toNat * shares c' k ≤ cash' * shares c k ∨
   insurers m * (10000 - m.maxFrontBps.toNat) * shares c' k ≤ cash' * 10000 * shares c k
 
+/-- Successful withdrawals from the pool `pool`, one after the other. Each sees the chain that the one before left, at
+any slot (`wait`). Who withdraws, how many shares, to which account and in which order is free: the same person can
+come several times. Core is the real one. Nothing else happens in between: no other instruction of either program. A
+step of a history leaves `committed`, so this is how the calls follow each other there. -/
+inductive Run (pid pool : Pubkey) {kind : PoolKind} : Chain → List (Withdraw kind) → Chain → Prop where
+  | done (c : Chain) : Run pid pool c [] c
+  | wait {c c' : Chain} {ds : List (Withdraw kind)} (slot : UInt64)
+      (more : Run pid pool { c with slot := slot } ds c') : Run pid pool c ds c'
+  | step {rest : List (Withdraw kind)} {c' : Chain} (d : Withdraw kind) (mine : d.pid = pid) (here : d.pool.key = pool)
+      (ok : d.ok) (deployed : d.CoreIsDeployed) (more : Run pid pool d.committed rest c') :
+      Run pid pool d.c (d :: rest) c'
+
+/-- What the withdrawal `d` would have got at the chain `c`, before anybody left: the formula of its payout, read there.
+    For the first withdrawal of a run it is what it gets. -/
+def atStart {kind : PoolKind} (c : Chain) (d : Withdraw kind) : Nat :=
+  payoutOf kind (poolAt c d.pool.key) (marketAt c (poolAt c d.pool.key).market) (receiptAt c d.receipt.key) d.shares
+
+/-- 8. -/
+def NobodyGetsLessByWaiting : Prop := ∀ (kind : PoolKind) (pid pool : Pubkey) (c c' : Chain)
+    (ds : List (Withdraw kind)), Run pid pool c ds c' → ∀ d ∈ ds, atStart c d ≤ d.payout
+
+/-- 9. `before` are the withdrawals before `d`. -/
+def WaitingGainsOnlyRounding : Prop := ∀ (kind : PoolKind) (pid pool : Pubkey) (c c' : Chain)
+    (before rest : List (Withdraw kind)) (d : Withdraw kind), Run pid pool c (before ++ d :: rest) c' →
+  (poolAt c pool).withdrawDelaySlots = 0 → d.payout ≤ atStart c d + before.length
+
 def Promises : Prop :=
   InsuranceNeverFalls ∧ ResolvingLosesTheLoan ∧ ResolvedNeverFalls ∧ BufferFallsOnlyByLosses ∧
-  BufferNeverFallsOtherwise ∧ TheKeyStays ∧ CashStaysAboveTheLimit
+  BufferNeverFallsOtherwise ∧ TheKeyStays ∧ CashStaysAboveTheLimit ∧ NobodyGetsLessByWaiting ∧
+  WaitingGainsOnlyRounding
 end Percolator.Insurance.Audit.ShareValue

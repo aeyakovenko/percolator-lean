@@ -34,8 +34,7 @@ theorem payout_le (may : d.Allowed) : d.payout ≤ d.cash := by
   obtain ⟨_, _, ⟨_, held, total, _⟩, _⟩ := may
   have part : d.shares * d.cash / d.total ≤ d.cash :=
     Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ (Nat.le_trans held total))
-  unfold Audit.Withdraw.payout
-  dsimp only
+  rw [WithdrawPromises.payout_eq]
   split
   · exact Nat.le_trans (Nat.min_le_left ..) part
   · exact part
