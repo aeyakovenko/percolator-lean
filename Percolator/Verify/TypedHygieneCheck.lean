@@ -3,7 +3,6 @@ import Percolator.Verify.PromiseCertifiedForward
 import Percolator.Verify.PromiseCompBackwardSafety
 import Percolator.Verify.PromiseGovIncRewardFwd
 import Percolator.Verify.PromiseGovernanceAndIncentives
-import Percolator.Verify.PromiseRewardClaimFwd
 import Percolator.Verify.TypedCertifiedElfNonVacuity
 import Percolator.Verify.InsPoolNav
 import Percolator.Verify.InsPoolRuns
