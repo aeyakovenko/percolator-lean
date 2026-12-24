@@ -47,6 +47,23 @@ theorem committed_eq {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : 
   unfold Attempt.committed
   rw [run]
 
+private theorem commit_eq {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {post : SvmState}
+    (others : c = { c' with accts := c.accts, keysConsistent := c.keysConsistent })
+    (accts : (commitIx c ms sg post).accts = c'.accts) : commitIx c ms sg post = c' := by
+  obtain ⟨⟩ := c
+  obtain ⟨⟩ := c'
+  simp only [commitIx, Chain.mk.injEq] at others accts ⊢
+  exact ⟨accts, others.2⟩
+
+/-- The call leaves `c'` if `c'` differs from the chain before in its accounts only, and the accounts are those of
+the call. -/
+theorem committed_accts {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : Attempt entry op n} (ok : d.ok)
+    {c' : Chain} (others : d.c = { c' with accts := d.c.accts, keysConsistent := d.c.keysConsistent })
+    (accts : d.committed.accts = c'.accts) : d.committed = c' := by
+  obtain ⟨post, is⟩ := committed_eq ok
+  rw [is] at accts ⊢
+  exact commit_eq others accts
+
 /-- The call leaves `update c new` if it leaves the accounts `new` and changes no others. -/
 theorem committed_update {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : Attempt entry op n} (ok : d.ok)
     {new : List ChainAcct} (there : ∀ a ∈ new, d.committed.acctOrEmpty a.key = a)
@@ -79,9 +96,20 @@ theorem committed_update {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {
         rw [accts_of (only m.key out ▸ old), accts_of old, only m.key out]
       · rw [is]
         exact Handler.commitIx_untouched post k (by simpa using passed)
-  rw [is] at accts ⊢
-  simp only [commitIx, update] at accts ⊢
-  congr 1
+  exact committed_accts ok rfl accts
+
+theorem append {step : Chain → TxEntry → Chain → Prop} {a b c : Chain} {es fs : List TxEntry}
+    (first : HistoryPath step a es b) (second : HistoryPath step b fs c) : HistoryPath step a (es ++ fs) c := by
+  induction first with
+  | nil => exact second
+  | entry step _ ih => exact .entry step (ih second)
+  | reap _ ih => exact .reap (ih second)
+  | time slot accts _ ih => exact .time slot accts (ih second)
+
+/-- Time passes until `slot`. Said of any chain: on a concrete one the kernel would run the program to compare. -/
+theorem waited {step : Chain → TxEntry → Chain → Prop} (c : Chain) {slot : UInt64} (later : c.slot.toNat ≤ slot.toNat)
+    {c' : Chain} {es : List TxEntry} (path : HistoryPath step { c with slot } es c') : HistoryPath step c es c' :=
+  .time (c' := { c with slot }) later rfl path
 
 /-! ### One account after a call -/
 

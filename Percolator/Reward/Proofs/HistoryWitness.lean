@@ -1,4 +1,5 @@
 import LeanSVM.Verify.CallLamports
+import Percolator.HistoryEffect
 import Percolator.Reward.Proofs.HistoryVault
 import Percolator.Reward.Proofs.ClaimArrivesRule
 import Percolator.Reward.Proofs.ClaimArrivesStart
@@ -98,18 +99,6 @@ private theorem made : AgaveExternalIxStep systemProgId dep.isOffCurve dep.isPro
   obtain rfl : a = a' := Option.some.inj (is.symm.trans was)
   exact absurd owned other
 
-/-- A chain that differs from another in its accounts only, and not there either. -/
-private theorem same_chain {a b : Chain}
-    (only : a =
-      { b with
-        accts := a.accts
-        keysConsistent := a.keysConsistent })
-    (accts : a.accts = b.accts) : a = b := by
-  obtain ⟨⟩ := a
-  obtain ⟨⟩ := b
-  simp only [Chain.mk.injEq] at only accts ⊢
-  exact ⟨accts, only.2⟩
-
 private theorem madeStep : EntryStep dep c₀ (.other systemProgId) c₁ :=
   .other (by change systemProgId ≠ wPid; decide) made rfl
 
@@ -149,67 +138,45 @@ private theorem initReady : Percolator.Reward.Audit.InitReward.Ready init := by
 
 private theorem initOk : init.ok := Percolator.Reward.Proofs.InitReward.setUpWorks _ initReady
 
-/-- What `InitReward` leaves is the chain with the record in the config. -/
-private theorem initLeaves : init.committed = c₂ := by
-  obtain ⟨bump, canonical, data⟩ := Percolator.Reward.Proofs.InitReward.configRecords _ initOk
-  obtain ⟨shape, _, _⟩ := Percolator.Reward.Proofs.InitReward.nothingElseChanges _ initOk
-  have is253 : bump = 253 := by
-    have known : CanonicalBump init.seeds init.pid init.authority.key 253 := by
-      unfold CanonicalBump
-      decide +kernel
-    exact (Prod.mk.inj (Option.some.inj (canonical.symm.trans known))).2
-  have lives : (init.committed.acctOrEmpty wConfig).lamports ≠ 0 := by
-    have shape' := congrArg (·.lamports) shape
-    change (init.committed.acctOrEmpty wConfig).lamports = (c₁.acctOrEmpty wConfig).lamports at shape'
-    rw [shape']
+/-- Said of any such call, because the kernel would run the program to compare the one above. -/
+private theorem leavesConfig (d : Audit.InitReward.Call) (ok : d.ok) (on : d.c = c₁) (metas : d.metas = initMetas)
+    (configKey : d.config.key = wConfig) (known : CanonicalBump d.seeds d.pid d.authority.key 253)
+    (bytes : Audit.InitReward.record 253 (Audit.InitReward.decimals d.quoteMint.old)
+      (Audit.InitReward.decimals d.targetMint.old) d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key
+      d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId =
+      (c₂.acctOrEmpty wConfig).data.data.toList) : d.committed = c₂ := by
+  obtain ⟨bump, canonical, data⟩ := Percolator.Reward.Proofs.InitReward.configRecords _ ok
+  obtain ⟨shape, _, _⟩ := Percolator.Reward.Proofs.InitReward.nothingElseChanges _ ok
+  obtain rfl : bump = 253 := (Prod.mk.inj (Option.some.inj (canonical.symm.trans known))).2
+  change d.committed.acctOrEmpty d.config.key =
+    { d.c.acctOrEmpty d.config.key with data := (d.committed.acctOrEmpty d.config.key).data } at shape
+  have lives : (d.committed.acctOrEmpty d.config.key).lamports ≠ 0 := by
+    rw [shape, on, configKey]
+    change (c₁.acctOrEmpty wConfig).lamports ≠ 0
     decide +kernel
-  have config : init.committed.acctOrEmpty wConfig = c₂.acctOrEmpty wConfig := by
-    have after : init.config.after = (init.committed.acctOrEmpty wConfig).data :=
-      congrArg (·.data) (Attempt.after_acct initOk (.inl lives))
-    rw [after] at data
-    refine shape.trans ?_
-    have bytes : (init.committed.acctOrEmpty wConfig).data = (c₂.acctOrEmpty wConfig).data := by
-      refine ByteArray.ext (Array.toList_inj.mp (data.trans ?_))
-      rw [is253]
-      decide +kernel
-    change { c₁.acctOrEmpty wConfig with data := (init.committed.acctOrEmpty wConfig).data } = _
-    rw [bytes]
+  have after : d.config.after = (d.committed.acctOrEmpty d.config.key).data :=
+    congrArg (·.data) (Attempt.after_acct ok (.inl lives))
+  rw [after, bytes] at data
+  rw [ByteArray.ext (Array.toList_inj.mp data), on, configKey] at shape
+  rw [configKey] at lives
+  refine HistoryKit.committed_accts ok (by rw [on]; rfl) (funext fun k => ?_)
+  by_cases is : k = wConfig
+  · subst is
+    rw [HistoryKit.accts_of lives, shape]
     rfl
-  have accts : init.committed.accts = c₂.accts := by
-    funext k
-    by_cases is : k = wConfig
-    · subst is
-      have there : c₂.accts wConfig = some (c₂.acctOrEmpty wConfig) := rfl
-      cases now : init.committed.accts wConfig with
-      | none =>
-        exact absurd (show (init.committed.acctOrEmpty wConfig).lamports = 0 by simp [Chain.acctOrEmpty, now]) lives
-      | some a =>
-        have : init.committed.acctOrEmpty wConfig = a := by simp [Chain.acctOrEmpty, now]
-        rw [there, ← config, this]
-    have readonly : metaIsWritable initMetas k = false := by
-      simp [metaIsWritable, initMetas, Ne.symm is]
-    have same : init.committed.accts k = c₁.accts k := by
-      obtain ⟨post, ran⟩ := initOk
-      unfold Attempt.committed
-      rw [ran]
-      exact Handler.commitIx_untouched post k readonly
-    rw [same]
-    have skip (data : List UInt8) : (withConfig data).accts k = (blankEpoch :: others).find? (fun a => a.key == k) := by
-      rw [withConfig, WitnessAuto.mkChain_accts,
-        List.find?_cons_of_neg (by simpa only [beq_iff_eq] using Ne.symm is)]
-    rw [c₁, c₂, skip, skip]
-  obtain ⟨post, ran⟩ := initOk
-  have committed : init.committed = commitIx c₁ init.metas init.sg post := by
-    unfold Attempt.committed
-    rw [ran]
-    rfl
-  have only : init.committed =
-      { c₂ with
-        accts := init.committed.accts
-        keysConsistent := init.committed.keysConsistent } := by
-    rw [committed]
-    rfl
-  exact same_chain only accts
+  have readonly : metaIsWritable d.metas k = false := by
+    simp [metas, metaIsWritable, initMetas, Ne.symm is]
+  have same : d.committed.accts k = c₁.accts k := by
+    obtain ⟨post, left⟩ := HistoryKit.committed_eq ok
+    rw [left, Handler.commitIx_untouched post k readonly, on]
+  have skip (data : List UInt8) : (withConfig data).accts k = (blankEpoch :: others).find? (fun a => a.key == k) := by
+    rw [withConfig, WitnessAuto.mkChain_accts,
+      List.find?_cons_of_neg (by simpa only [beq_iff_eq] using Ne.symm is)]
+  rw [same, c₁, c₂, skip, skip]
+
+/-- What `InitReward` leaves is the chain with the record in the config. -/
+private theorem initLeaves : init.committed = c₂ :=
+  leavesConfig init initOk rfl rfl rfl (by unfold CanonicalBump; decide +kernel) (by decide +kernel)
 
 /-! ### `StartEpoch` -/
 
@@ -247,9 +214,112 @@ private theorem startOk : start.ok := by
         rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
         all_goals rfl) (by decide +kernel)
 
-private noncomputable def c₄ : Chain := { start.committed with slot := 200 }
-
 /-! ### The history -/
+
+/-- A successful call of the program is a step, if what the sentences assume about other programs holds for it. -/
+private theorem stepOf {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (ok : d.ok) (ours : d.pid = wPid)
+    (good : CalleeKeepsTokenRule dep d.cpi ∧
+      CoreRuns dep wConfig d.c (.ours d.metas d.sg d.ix d.calls) d.cpi d.linked)
+    (signers : ExtendedSignerOk dep.isOffCurve dep.userSigns dep.pdaSigns d.sg) :
+    MoneyStep dep wConfig d.c (.ours d.metas d.sg d.ix d.calls) d.committed ∧ d.committed.slot = d.c.slot := by
+  obtain ⟨post, ran⟩ := ok
+  have committed : d.committed = commitIx d.c d.metas d.sg post := by
+    unfold Attempt.committed
+    rw [ran]
+  have calls : post.cpiCalls = d.calls := by
+    unfold Attempt.calls
+    rw [ran]
+  have policy := d.policy
+  have start : d.start = { serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi with
+      linkedCalleeProgs := d.linked, cpiReturnDataHandler := d.returns } := rfl
+  rw [start] at ran
+  rw [ours] at ran policy
+  exact ⟨⟨d.cpi, d.linked, d.returns, post, good, policy, signers, d.fits, d.unlinked, ran, calls, committed⟩,
+    by rw [committed]; rfl⟩
+
+private theorem nobody : ∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId := fun k => by
+  have each : ∀ a ∈ others, a.owner ≠ wPid := by decide +kernel
+  unfold Chain.acctOrEmpty
+  cases found : c₀.accts k with
+  | none => exact (by decide : (Pubkey.zero : Pubkey) ≠ wPid)
+  | some a =>
+    rw [c₀, WitnessAuto.mkChain_accts] at found
+    exact each a (List.mem_of_find?_eq_some found)
+
+/-- The premises after any `StartEpoch` on this chain. The kernel would run the program for the one below. -/
+private theorem afterStart (d : Audit.StartEpoch.Call) (ok : d.ok) (on : d.c = c₂) (ours : d.pid = wPid)
+    (configKey : d.config.key = wConfig) (epochKey : d.epoch.key = wEpoch) (pot : d.pot = 500000)
+    (ends : (d.c.slot + d.config.before.epochSlots).toNat ≤ 200)
+    {es : List TxEntry} (path : HistoryPath (MoneyStep dep wConfig) c₀ es c₂) (before : Began dep c₂)
+    (step : MoneyStep dep wConfig c₂ (.ours d.metas d.sg d.ix d.calls) d.committed)
+    (slot : d.committed.slot = d.c.slot) :
+    ∃ dep c cfg e, Backed dep cfg c ∧ ProgramAddresses dep ∧ IsReward c dep.progId cfg ∧
+      OwnAuthority c dep.progId cfg ∧ IsEpochOf c dep.progId cfg e ∧ (epochAt c e).settled = 0 ∧
+      (rewardAt c cfg).activeEpochAcc = e ∧ (rewardAt c cfg).activeQuote ≠ 0 ∧
+      (epochAt c e).endSlot.toNat ≤ c.slot.toNat := by
+  have notSystem : dep.progId ≠ systemProgId := by change wPid ≠ systemProgId; decide
+  have notToken : dep.progId ≠ splTokenProgId := by change wPid ≠ splTokenProgId; decide
+  have inv := Percolator.Reward.Proofs.History.inv_of_began before
+  have blank := Percolator.Reward.Proofs.History.step_blank rfl notSystem (EntryStepWhere.step step) inv
+  have config := Percolator.Reward.Proofs.StartEpoch.nothingElseChanges _ ok
+  have opened := Percolator.Reward.Proofs.StartEpoch.opensTheNextEpoch _ ok
+  have shared := Percolator.Reward.Proofs.StartEpoch.potIsConserved _ ok
+  have kept (k : Pubkey) (old : (d.c.acctOrEmpty k).lamports ≠ 0)
+      (data : d.after.acctOrEmpty k = { d.c.acctOrEmpty k with data := (d.after.acctOrEmpty k).data }) :
+      d.after.acctOrEmpty k = d.committed.acctOrEmpty k :=
+    Attempt.after_survivor ok (by rw [data]; exact old)
+  have configKept := kept d.config.key (by rw [on, configKey]; decide +kernel) config.2.1.2.1
+  have epochKept := kept d.epoch.key (by rw [on, epochKey]; decide +kernel) config.2.2.2.1.2.1
+  have rewardNow : rewardAt { d.committed with slot := 200 } wConfig = d.config.after := by
+    rw [← configKey]
+    exact (congrArg (fun a => Rec.Reward.readBytes a.data) configKept).symm
+  have record : epochAt { d.committed with slot := 200 } wEpoch = d.epoch.after := by
+    rw [← epochKey]
+    exact (congrArg (fun a => Rec.Epoch.readBytes a.data) epochKept).symm
+  have reward : IsReward { d.committed with slot := 200 } wPid wConfig := by
+    have now : IsRecord (d.after.acctOrEmpty d.config.key) d.pid Rec.Reward.size Rec.Reward.marker := config.2.2.1
+    rw [configKept, configKey, ours] at now
+    exact now
+  have epoch : IsRecord (d.committed.acctOrEmpty wEpoch) wPid Rec.Epoch.size Rec.Epoch.marker := by
+    have now : IsRecord (d.after.acctOrEmpty d.epoch.key) d.pid Rec.Epoch.size Rec.Epoch.marker := opened.2
+    rw [epochKept, epochKey, ours] at now
+    exact now
+  have whole : HistoryPath (MoneyStep dep wConfig) c₀ _ { d.committed with slot := 200 } :=
+    HistoryKit.append path (.entry step (HistoryKit.waited _ (by rw [slot, on]; decide) (.nil _)))
+  refine ⟨dep, { d.committed with slot := 200 }, wConfig, wEpoch,
+    ⟨rfl, notSystem, notToken, c₀, _, nobody, whole⟩, addresses, reward, ?_, ⟨epoch, ?_⟩, ?_, ?_, ?_, ?_⟩
+  · intro g _ isReward _ _
+    have is : IsReward { d.committed with slot := 200 } wPid g := isReward
+    by_cases owned : (c₂.acctOrEmpty g).owner = wPid
+    rotate_left
+    · exact absurd ((blank g owned is.2.1).symm.trans is.2.2.2) (by decide)
+    have each : ∀ a ∈ (⟨wConfig, wPid, 1000, ByteArray.empty, false⟩ : ChainAcct) :: blankEpoch :: others,
+        a.owner = wPid → a.key = wConfig ∨ a.key = wEpoch := by decide +kernel
+    have which : g = wConfig ∨ g = wEpoch := by
+      by_cases config : g = wConfig
+      · exact .inl config
+      by_cases isEpoch : g = wEpoch
+      · exact .inr isEpoch
+      have same : c₂.accts g = c₀.accts g := by
+        rw [c₂, c₀, withConfig, WitnessAuto.mkChain_accts, WitnessAuto.mkChain_accts,
+          List.find?_cons_of_neg (by simpa only [beq_iff_eq] using Ne.symm config),
+          List.find?_cons_of_neg (by simpa only [beq_iff_eq, blankEpoch] using Ne.symm isEpoch)]
+      have : (c₂.acctOrEmpty g).owner = (c₀.acctOrEmpty g).owner := by unfold Chain.acctOrEmpty; rw [same]
+      exact absurd (this.symm.trans owned) (nobody g)
+    rcases which with rfl | rfl
+    · rfl
+    exact absurd (is.2.2.2.symm.trans epoch.2.2.2) (by decide)
+  · rw [record, opened.1]
+    exact configKey
+  · rw [record, opened.1]
+  · rw [rewardNow, config.1]
+    exact epochKey
+  · intro zero
+    have value := shared.1
+    rw [← rewardNow, zero, pot] at value
+    exact absurd value (by decide)
+  · rw [record, opened.1]
+    exact ends
 
 theorem premisesTogether
     (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVaultKey ≠ true) :
@@ -265,121 +335,22 @@ theorem premisesTogether
   have signers : ExtendedSignerOk dep.isOffCurve dep.userSigns dep.pdaSigns [wConfig] := fun k listed => by
     obtain rfl := List.mem_singleton.mp listed
     exact .inl ⟨trivial, show ¬ Ed25519.isOffCurveBytes (pubkeyToBytes wConfig) = true by decide +kernel⟩
-  have nobody : ∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId := fun k => by
-    have each : ∀ a ∈ others, a.owner ≠ wPid := by decide +kernel
-    unfold Chain.acctOrEmpty
-    cases found : c₀.accts k with
-    | none => exact (by decide : (Pubkey.zero : Pubkey) ≠ wPid)
-    | some a =>
-      rw [c₀, WitnessAuto.mkChain_accts] at found
-      exact each a (List.mem_of_find?_eq_some found)
   have blankConfig : ¬ IsReward c₁ wPid wConfig := by
     unfold IsReward IsRecord
     decide +kernel
   have initStep : MoneyStep dep wConfig c₁ (.ours init.metas init.sg init.ix init.calls) c₂ := by
-    obtain ⟨post, ran⟩ := initOk
-    have committed : init.committed = commitIx c₁ init.metas init.sg post := by
-      unfold Attempt.committed
-      rw [ran]
-      rfl
-    have calls : post.cpiCalls = init.calls := by
-      unfold Attempt.calls
-      rw [ran]
-    refine ⟨cpi, [], fun _ _ => none, post, ⟨rule, fun _ _ _ _ _ _ isReward => absurd isReward blankConfig⟩,
-      init.policy, signers, init.fits, unlinked_nil, ran, calls, initLeaves.symm.trans committed⟩
+    have step := (stepOf init initOk rfl
+      ⟨rule, fun _ _ _ _ _ _ isReward => absurd isReward blankConfig⟩ signers).1
+    rwa [initLeaves] at step
   have isReward₂ : (rewardAt c₂ wConfig).percProg = abiVaultPid := by decide +kernel
-  have startStep : MoneyStep dep wConfig c₂ (.ours start.metas start.sg start.ix start.calls) start.committed := by
-    obtain ⟨post, ran⟩ := startOk
-    have committed : start.committed = commitIx c₂ start.metas start.sg post := by
-      unfold Attempt.committed
-      rw [ran]
-      rfl
-    have calls : post.cpiCalls = start.calls := by
-      unfold Attempt.calls
-      rw [ran]
-    refine ⟨cpi, _, fun _ _ => none, post, ⟨rule, fun _ _ _ _ _ _ _ => ?_⟩, start.policy,
-      fun _ listed => absurd listed List.not_mem_nil, start.fits, start.unlinked, ran, calls, committed⟩
-    rw [isReward₂]
-    exact Percolator.Reward.Proofs.ClaimArrivesWitness.deployed
-  have slot : start.committed.slot = 60 := by
-    obtain ⟨post, ran⟩ := startOk
-    unfold Attempt.committed
-    rw [ran]
-    rfl
-  have path : HistoryPath (MoneyStep dep wConfig) c₀
-      [.other systemProgId, .ours init.metas init.sg init.ix init.calls,
-        .ours start.metas start.sg start.ix start.calls] c₄ :=
-    .entry (show MoneyStep dep wConfig c₀ (.other systemProgId) c₁ from madeStep) <|
-      .entry initStep <| .entry startStep <|
-      .time (c' := c₄) (by rw [slot]; decide) rfl (.nil _)
-  have notSystem : dep.progId ≠ systemProgId := by change wPid ≠ systemProgId; decide
-  have notToken : dep.progId ≠ splTokenProgId := by change wPid ≠ splTokenProgId; decide
+  obtain ⟨startStep, slot⟩ := stepOf start startOk rfl ⟨rule, fun _ _ _ _ _ _ _ => by
+    rw [show (rewardAt start.c wConfig).percProg = abiVaultPid from isReward₂]
+    exact Percolator.Reward.Proofs.ClaimArrivesWitness.deployed⟩ fun _ listed => absurd listed List.not_mem_nil
+  have made : MoneyStep dep wConfig c₀ (.other systemProgId) c₁ := madeStep
   have before : Began dep c₂ :=
-    ⟨rfl, notSystem, notToken, c₀, _, nobody,
-      .entry madeStep <| .entry (EntryStepWhere.step initStep) (.nil _)⟩
-  have inv := Percolator.Reward.Proofs.History.inv_of_began before
-  have blank := Percolator.Reward.Proofs.History.step_blank rfl notSystem (EntryStepWhere.step startStep) inv
-  have config := Percolator.Reward.Proofs.StartEpoch.nothingElseChanges _ startOk
-  have opened := Percolator.Reward.Proofs.StartEpoch.opensTheNextEpoch _ startOk
-  have shared := Percolator.Reward.Proofs.StartEpoch.potIsConserved _ startOk
-  have pot : start.pot = 500000 := by decide +kernel
-  have kept (k : Pubkey) (old : (c₂.acctOrEmpty k).lamports ≠ 0)
-      (data : start.after.acctOrEmpty k = { c₂.acctOrEmpty k with data := (start.after.acctOrEmpty k).data }) :
-      start.after.acctOrEmpty k = start.committed.acctOrEmpty k :=
-    Attempt.after_survivor startOk (by rw [data]; exact old)
-  have configKept := kept wConfig (by decide +kernel) config.2.1.2.1
-  have epochKept := kept wEpoch (by decide +kernel) config.2.2.2.1.2.1
-  have configAfter : start.config.after = Rec.Reward.readBytes (start.committed.acctOrEmpty wConfig).data :=
-    by
-      change Rec.Reward.readBytes (start.after.acctOrEmpty wConfig).data = _
-      rw [configKept]
-  have epochAfter : start.epoch.after = Rec.Epoch.readBytes (start.committed.acctOrEmpty wEpoch).data := by
-    exact congrArg (fun a => Rec.Epoch.readBytes a.data) epochKept
-  have reward : IsReward c₄ wPid wConfig := by
-    have now : IsRecord (start.after.acctOrEmpty wConfig) wPid Rec.Reward.size Rec.Reward.marker := config.2.2.1
-    rw [configKept] at now
-    exact now
-  have epoch : IsRecord (c₄.acctOrEmpty wEpoch) wPid Rec.Epoch.size Rec.Epoch.marker := by
-    have now : IsRecord (start.after.acctOrEmpty wEpoch) wPid Rec.Epoch.size Rec.Epoch.marker := opened.2
-    rw [epochKept] at now
-    exact now
-  have record : epochAt c₄ wEpoch = start.epoch.after := epochAfter.symm
-  have rewardNow : rewardAt c₄ wConfig = start.config.after := configAfter.symm
-  refine ⟨dep, c₄, wConfig, wEpoch, ⟨rfl, notSystem, notToken, c₀, _, nobody, path⟩, addresses, reward, ?_,
-    ⟨epoch, ?_⟩, ?_, ?_, ?_, ?_⟩
-  · intro g _ isReward _ _
-    have is : IsReward c₄ wPid g := isReward
-    by_cases owned : (c₂.acctOrEmpty g).owner = wPid
-    rotate_left
-    · exact absurd ((blank g owned is.2.1).symm.trans is.2.2.2) (by decide)
-    have each : ∀ a ∈ (⟨wConfig, wPid, 1000, ByteArray.empty, false⟩ : ChainAcct) :: blankEpoch :: others,
-        a.owner = wPid → a.key = wConfig ∨ a.key = wEpoch := by decide +kernel
-    have which : g = wConfig ∨ g = wEpoch := by
-      by_cases config : g = wConfig
-      · exact .inl config
-      by_cases epochKey : g = wEpoch
-      · exact .inr epochKey
-      have same : c₂.accts g = c₀.accts g := by
-        rw [c₂, c₀, withConfig, WitnessAuto.mkChain_accts, WitnessAuto.mkChain_accts,
-          List.find?_cons_of_neg (by simpa only [beq_iff_eq] using Ne.symm config),
-          List.find?_cons_of_neg (by simpa only [beq_iff_eq, blankEpoch] using Ne.symm epochKey)]
-      have : (c₂.acctOrEmpty g).owner = (c₀.acctOrEmpty g).owner := by unfold Chain.acctOrEmpty; rw [same]
-      exact absurd (this.symm.trans owned) (nobody g)
-    rcases which with rfl | rfl
-    · rfl
-    exact absurd (is.2.2.2.symm.trans epoch.2.2.2) (by decide)
-  · rw [record, opened.1]
-    rfl
-  · rw [record, opened.1]
-  · rw [rewardNow, config.1]
-    rfl
-  · intro zero
-    have value := shared.1
-    rw [← rewardNow, zero, pot] at value
-    exact absurd value (by decide)
-  · rw [record, opened.1]
-    show (start.c.slot + start.config.before.epochSlots).toNat ≤ 200
-    decide +kernel
+    ⟨rfl, by decide, by decide, c₀, _, nobody, .entry madeStep <| .entry (EntryStepWhere.step initStep) (.nil _)⟩
+  exact afterStart start startOk rfl rfl rfl rfl (by decide +kernel) (by decide +kernel)
+    (.entry made (.entry initStep (.nil _))) before startStep slot
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.HistoryWitness."
 

@@ -124,14 +124,6 @@ theorem toEnded : ∃ es, HistoryPath (EntryStep dep) (start systemProgId) es en
   exact ⟨_, .entry given (.entry one (.entry two (.entry three (.entry four
     (.time (c' := ended) (by decide) rfl (.nil _))))))⟩
 
-theorem append {a b c : Chain} {es fs : List TxEntry} (first : HistoryPath (EntryStep dep) a es b)
-    (second : HistoryPath (EntryStep dep) b fs c) : HistoryPath (EntryStep dep) a (es ++ fs) c := by
-  induction first with
-  | nil => exact second
-  | entry step _ ih => exact .entry step (ih second)
-  | reap _ ih => exact .reap (ih second)
-  | time slot accts _ ih => exact .time slot accts (ih second)
-
 theorem votes : Reached dispatch dep vetoOpen ∧ Stepped dep vote1Call ∧ Stepped dep vote2Call ∧
     Stepped dep vetoCall ∧ Leads dep passedChain vetoCall.c ∧ Reached dispatch dep passedChain ∧
     Leads dep vote1Call.committed vote2Call.c ∧ Leads dep vote1Call.committed againCall.c ∧
