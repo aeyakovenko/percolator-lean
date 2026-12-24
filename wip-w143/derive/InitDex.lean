@@ -1,4 +1,5 @@
 import Percolator.Core.Audit.InitDex
+import Percolator.Core.Proofs.InitDex
 import LeanSVM.Verify.PromiseHandler
 
 /-! The promises of the old Core Op 0 (`InitDexGenesisAndVault`, `InitDexRejectsAlreadyInitOrUnsigned`) derived from
@@ -66,3 +67,11 @@ theorem freeze_guard (works : Works) (d : Call) (ok : d.ok) (no : d.allowFreeze 
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, freeze, -⟩ := (works d).1 ok
   exact (freeze no).2.2.2
 #print axioms freeze_guard
+
+/-- `genesis_initDex_concrete_witness`: a DEX really can be made. The address of the vault is computed here. -/
+def exampleVault : Pubkey := ⟨0x5cfb42bad7871f6f, 0x3c3672460f88466c, 0x8f4f18881e9132c7, 0xabc7e4e5ac04c6e7⟩
+theorem exampleVault_canonical : AtCanonical (vaultSeeds exampleDex) exampleProgram exampleVault :=
+  ⟨254, show tryFindPda _ _ = _ by decide +kernel⟩
+theorem one_is_made : ∃ d : Call, d.OnChain ∧ d.ok ∧ d.vault.key = exampleVault :=
+  Percolator.Core.Proofs.InitDex.exampleExists exampleVault exampleVault_canonical (by decide +kernel)
+#print axioms one_is_made

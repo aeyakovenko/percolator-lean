@@ -7,7 +7,40 @@ import Percolator.Core.Audit.Program
 
 /-! Old promises over whole histories (`TypedChainComposition`, `PromiseCoreCompiledBridge`,
 `PromiseCoreWaveHandlersLiq`, `PromiseCoreMktInsLaw`), from `Headline`, `Never` and `Program` alone. Every new
-sentence is a hypothesis; nothing of `Core/Proofs` is used. New premises are named at each theorem. -/
+sentence is a hypothesis; nothing of `Core/Proofs` is used. New premises are named at each theorem.
+
+Old theorems of PromiseCoreCompiledBridge. A name without a file is in this one, `X.y` is in `X.lean`.
+- compiled_trace_abstract_solvency: solvent
+- close_reaped: Owner.closePortfolio_effect, Owner.closeMarket_effect
+- reaped_trace_safety: market_stays, market_frozen
+- LedgerTrace.typed: helper: used only by the theorems about LedgerTrace
+- LedgerTrace.handler: reached_next (any accepted call goes on from a reached chain, with no premise about funds)
+- LedgerTrace.safety: market_stays, solvent, surplus_stays
+- initDex_summary: InitDex.old_success
+- updateOracle_summary: Cranks.updateOracleAuthAndBudget
+- depositCollateral_summary: Payments.dep_onlyWithPermission, Payments.dep_tokensArrive, Payments.dep_goalGetsIt
+- withdrawCollateral_summary: Op7Open.books
+- liquidate_summary: in wip-wrip OldLiq.healthyRefused, OldLiq.onlyActiveAndYoung, OldLiq.onlyBankrupt
+- initDex_rejects_token2022_accounting_extensions: ends by decision of the user (Token-2022 is not taken as money)
+- collateral_mint_freeze_guard: InitDex.freeze_guard
+- default_cpi_no_token2022_owner_escalation: open: nobody uses it; it repeats a theorem of lean-svm
+  (`defaultCpiHandler_token2022NoOwnerEscalation`), which stays there
+- vault_owned_by_pda_no_delegate: vault_no_delegate
+- compiled_trace_vault_no_delegate: vault_no_delegate
+- initDex_establishes_globalInv: InitDex.old_genesis
+- genesis_initDex_trace_globalInv: InitDex.old_genesis, solvent, margin_exact, surplus_stays, no_unauthorized_outflow
+  (the old one also adds up what every step paid in and out; here it is said of each step)
+- genesis_initDex_concrete_witness: InitDex.one_is_made, InitDex.old_genesis
+- absRel_total_unique: open: nobody uses it; it says that the old abstract world is a function of the chain
+- absRel_refines_image: helper: about the old abstract world, which no new sentence needs
+- compiled_trace_lifts_inv: helper: about the old abstract world, which no new sentence needs
+- absSolvent_of_inv: helper: about the old abstract world, which no new sentence needs
+- coreTrace_of_typedChainTrace: helper: used only by compiled_trace_abstract_solvency
+- coreStep_image_preserves_solvency: helper: used only by compiled_trace_abstract_solvency
+- witness_isDexAcct: helper: used only by absRel_witness
+- absRel_witness: open: nobody uses it; an example of the old abstract world
+- globalInv_nonzero_cachedIm_witness: Witnesses.sane_with_positions
+-/
 set_option autoImplicit false
 
 namespace OldFromNewHistories

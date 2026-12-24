@@ -9,7 +9,25 @@ Intended differences to the old sentences:
   old ones let more accounts follow. The accounts are distinct.
 * Op 4 and 14: `RefinesEv` (that the handler is the model) has no counterpart: the handler is the declaration itself.
 * Op 5: the portfolio account signs too. The dex has the size of the new record (88 bytes, was 136). The old claim
-  "every other byte is zero" is now "header and places read as empty", which is the whole account. -/
+  "every other byte is zero" is now "header and places read as empty", which is the whole account.
+
+Old theorems of PromiseCoreWindDownFwd and RefineWindDown. A name without a file is in this one, `X.y` is in `X.lean`.
+- op14_startWindDown_constructive: windDownPermissionless
+- startWindDown_witness: Witnesses.windDown
+- op16_resolveMarket_constructive: End.op16_resolveMarket
+- op19_closeAccount_constructive: Owner.op19_closeAccount
+- witPfl_flat: helper: used only by closeAccount_witness
+- closeAccount_witness: Witnesses.close
+- fieldIn: open: nobody uses it; address arithmetic of the old memory proofs, nothing about the program
+- witMkt_drained: helper: used only by resolveMarket_witness
+- resolveMarket_witness: Witnesses.resolve
+- dispatch_route_slots: helper: used only by the old dispatch proofs
+- dispatch_route: helper: used only by the old dispatch proofs
+- windDown_verified_slots: helper: used only by windDown_verified, windDown_refines_slots
+- windDown_verified: helper: used only by op14_startWindDown_constructive
+- windDown_refines_slots: helper: used only by windDown_refines, startWindDown_opOutcome
+- windDown_refines: helper: used only by startWindDown_handler_refines_dispatch
+-/
 set_option autoImplicit false
 
 namespace Percolator.Core.OldFromNew

@@ -2,7 +2,23 @@ import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Audit.ClearPosition
 
 /-! Old sentence of Op 13 (`PromiseCoreCranksFwd.op13_clearDeadLeg_constructive`), restated over the new call, from the
-new promises alone. New premises: `Sane`, `VaultCovers`. -/
+new promises alone. New premises: `Sane`, `VaultCovers`.
+
+Old theorems of PromiseCoreCranksFwd. A name without a file is in this one, `X.y` is in `X.lean`.
+- op10_refreshLeg_constructive: Refresh.op10_refresh (it succeeds), and in wip-wsteps (what it does)
+  OldRefreshClearClaim.refreshed, OldRefreshClearClaim.refresh_frame
+- op13_clearDeadLeg_constructive: op13_clearDeadLeg
+- op17_claimResolved_constructive: End.op17_claimResolved
+- closeLong: op13_clearDeadLeg (the case SIDE_LONG)
+- closeShort: op13_clearDeadLeg (the other case)
+- lockRebal_zero: helper: used only by op13_close_and_sync, syncFlatZero
+- wLive_wire: helper: used only by refresh_witness, clear_witness
+- wDone_wire: helper: used only by claim_witness
+- wLive_fit: helper: used only by refresh_witness, clear_witness
+- refresh_witness: Witnesses.refresh
+- clear_witness: Witnesses.clear
+- claim_witness: Witnesses.claim
+-/
 set_option autoImplicit false
 
 namespace OldFromNewClear

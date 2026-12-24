@@ -10,7 +10,17 @@ import Percolator.Core.Audit.TradeOp11
    (`handleLiquidate_partial_second_errors_of_post`).
 3. A claim pays exactly the gain at the fixed ratio, once (`handleClaimResolved_exact_payout`).
 
-Every sentence that is used is a hypothesis. -/
+Every sentence that is used is a hypothesis.
+
+Old theorems of PromiseCoreBackwardSafety. A name without a file is in this one, `X.y` is in `X.lean`.
+- handleTrade_bothIm: opened_both, handed_over
+- handleLiquidate_partial_second_errors_of_post: not_twice, settled_refused
+- handleClaimResolved_exact_payout: claim_exact, claim_once
+- nettedOpen_bothIm: helper: used only by tradeNettedCore_flip_bothIm
+- nettedHandOff_im: helper: used only by tradeNettedCore_flip_bothIm
+- tradeNettedCore_flip_bothIm: opened_both, handed_over
+- settle_noop: helper: used only by handleLiquidate_partial_second_errors_of_post
+-/
 set_option autoImplicit false
 
 namespace OldFromNewBackward

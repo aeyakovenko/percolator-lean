@@ -1,7 +1,36 @@
 import Percolator.Core.Audit.Headline
 import Percolator.Core.Audit.Cranks
-/-! The old censorship theorems (AbstractCensorshipBounds, PromiseCoreOutageWindDown) from the new 4d alone.
-wfull's file, with the exact windows (`_tight`) added. -/
+/-! The old censorship theorems (AbstractCensorshipBounds, and the censorship window of PromiseCoreOutageWindDown; its exit game is
+not here) from the new 4d alone.
+wfull's file, with the exact windows (`_tight`) added.
+
+Old theorems of AbstractCensorshipBounds. A name without a file is in this one, `X.y` is in `X.lean`.
+- censorship_schedule_m25_exact: m25
+- censorship_schedule_m20_exact: m20
+- censorship_schedule_m12_exact: m12
+- censorship_schedule_m8_exact: m8
+- censorship_schedule_m25_tight: tight
+- censorship_schedule_m20_tight: tight
+- censorship_schedule_m12_tight: tight
+- censorship_schedule_m8_tight: tight
+- window_survival: old_of_covers (from `MarginCoversMoves`, for the margin and fee of every market)
+- dp_eq_closed_form: open: nobody uses it; five equations between numbers of the old table
+- compiled_handleUpdateOracle_effMaxMove_matches: update_within
+- compiled_handleUpdateOracle_is_reach_step: update_is_step
+- postAdl_open_preserves_adl_min: Shares.op11, Shares.op23 and Shares.Kept.least
+- postAdl_close_preserves_adl_min: Shares.op11, Shares.op23, Shares.op15 and Shares.Kept.least
+- active_funding_overcharge_bounded: CutSide.rounding, CutSide.small_in_proportion
+- D_pos: helper: used only by stepRatio, surv_arith, window_survival
+- effMove_dt1: helper: used only by reachBand
+- effMove_ge2: helper: used only by reachBand, windowBand
+- ratio_preserved_close: helper: used only by the two postAdl theorems, ratio_preserved_open, surv_arith
+- ratio_preserved_open: helper: used only by postAdl_open_preserves_adl_min
+- surv_arith: helper: used only by window_survival
+- reach_climb: helper: used only by window_of_climb
+- window_of_climb: helper: used only by brk, for the tight theorems
+- effU64_toNat: helper: used only by compiled_handleUpdateOracle_effMaxMove_matches
+- sideCapAndRedU64_spec: Shares.op11, Shares.op23, Shares.op15 (for a pure close, Shares.Kept is its inequality)
+-/
 set_option autoImplicit false
 open Percolator Percolator.Core.Audit.Headline
 namespace DeriveCensorship

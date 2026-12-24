@@ -2,7 +2,22 @@ import Percolator.Core.Audit.Headline
 import Percolator.Core.Audit.Cranks
 import Percolator.Core.Proofs.HistoryOps
 /-! The cut side: the old theorems of TypedAdlSafety, and those of AbstractCensorshipBounds about a cut side, from the
-sentences of the new pages: 4d, `Price.Works`, `Price.Effect`, the margin `marginNeeded` and `Limits` in `Sane`. -/
+sentences of the new pages: 4d, `Price.Works`, `Price.Effect`, the margin `marginNeeded` and `Limits` in `Sane`.
+
+Old theorems of TypedAdlSafety. A name without a file is in this one, `X.y` is in `X.lean`.
+- winnerGainK_toNat: up_same
+- winnerGainK_core_refines: up_same (the program's own formula, `Price.Effect`)
+- five_step_cumulative_move_bound: five_updates
+- reduced_adl_five_move_keeper_firewall_unconditional: five_updates
+- reduced_adl_five_move_keeper_firewall_zero_hHead: five_updates
+- effQtyCeil_covers_true_notional: covers_true_notional
+- effQtyCeil_core_refines: helper: used only by effQtyCeil_core_covers_true_notional
+- effQtyCeil_core_covers_true_notional: contracts_same, covers_true_notional
+- raw_le_thousand_oi_of_adl_min: least_ratio
+- rawB_le_thousand_eff: units_le
+- gain_le_loss_le_gain_add_one: rounding
+- applySidePay_usd_roundtrip_bleed_bound: rounding_cost
+-/
 set_option autoImplicit false
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Headline
 open Percolator.Core.Audit.Positions Percolator.Core.Audit.Cranks
