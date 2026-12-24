@@ -197,7 +197,7 @@ def Promises : Prop := OnlyIf ∧ Works ∧ TakesWhatIsNeeded ∧ EveryPieceHelp
   PiecesCostNoMore ∧ OnlyThisPositionMoves ∧ MarketStays ∧ OthersKeepTheirs ∧ TakerCanCarryIt ∧ OnlyTheseAccounts
 
 /-- The sentences are about something: a piece, with a fee, that leaves a full lock; a whole position; and a takeover
-    that only the rule of three fifths allows. -/
+    that only the rule of three fifths allows. Being proved. -/
 def PromisesNV : Prop :=
   (∃ r : Call, r.Happened ∧ r.hit.x'.side ≠ SIDE_FLAT ∧ r.hit.x'.lockedMm = r.hit.x'.cachedMm ∧
     cash r.taker.before < cash r.taker.after) ∧

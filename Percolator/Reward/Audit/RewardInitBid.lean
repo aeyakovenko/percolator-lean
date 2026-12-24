@@ -283,12 +283,4 @@ def SubmitBidRejectsBadAuthClosedOrAliasedNV : Prop :=
     (runReward c pid ms [] ix).accts = c.accts ∧
     rewardOk c pid ms [bidder] ix = true
 
-/-! ### Half 2 Audit Bundle -/
-
-def RewardInitBidPromises : Prop :=
-  InitRewardBindsConfigAndPda ∧ InitRewardRejectsBadAuthPdaOrReinit ∧
-  SubmitBidTransfersEscrowAndCreditsReceipt ∧ SubmitBidRejectsBadAuthClosedOrAliased ∧
-  InitRewardBindsConfigAndPdaNV ∧ InitRewardRejectsBadAuthPdaOrReinitNV ∧
-  SubmitBidTransfersEscrowAndCreditsReceiptNV ∧ SubmitBidRejectsBadAuthClosedOrAliasedNV
-
 end Percolator.Reward.Audit

@@ -21,7 +21,7 @@ The other programs have their own guides: [Matchers](Percolator/Matchers/AUDIT.m
 its validators on what it emits: the 9 programs below, the test program `TestMatcher` and `noop.so`.
 [`TypedCertifiedIndex`](Percolator/Verify/TypedCertifiedIndex.lean) pins the byte size and SHA-256 digest of the 9:
 `Core`, `InsuranceModule`, `RewardModule`, `GovernanceModule`, `IncentivesModule`, `OracleAdapter`, `EwmaOracle`,
-`Matcher`, `LimitMatcher`.
+`Matcher` (the program PropAmm), `LimitMatcher`.
 
 - **What the theorems say:** each program has a file `Percolator/Verify/TypedCertified*.lean`. There, with a
   `CheckedArtifact` of the pinned size and digest and the runtime obligations of the input, what the Lean program does

@@ -10,7 +10,7 @@ the Core you mean.
 
 | What | Where |
 |---|---|
-| The list of all promises, [`InsurancePromises`](./Audit/InsuranceAll.lean#L14) | [`Audit/InsuranceAll.lean`](./Audit/InsuranceAll.lean) |
+| The list of all promises, [`InsurancePromises`](./Audit/InsuranceAll.lean#L16) | [`Audit/InsuranceAll.lean`](./Audit/InsuranceAll.lean) |
 | `InitPool` (op 0 insurance, op 7 buffer) | [`Audit/InsuranceInitPool.lean`](./Audit/InsuranceInitPool.lean) |
 | `Deposit` (op 1) | [`Audit/InsuranceDeposit.lean`](./Audit/InsuranceDeposit.lean) |
 | `Withdraw` (op 2 insurance, op 8 buffer) | [`Audit/InsuranceWithdraw.lean`](./Audit/InsuranceWithdraw.lean) |
@@ -19,13 +19,14 @@ the Core you mean.
 | `CancelWithdraw` (op 5) | [`Audit/InsuranceCancel.lean`](./Audit/InsuranceCancel.lean) |
 | `Forfeit` (op 6) | [`Audit/InsuranceForfeit.lean`](./Audit/InsuranceForfeit.lean) |
 | Since when shares earn, all operations | [`Audit/InsuranceEarning.lean`](./Audit/InsuranceEarning.lean) |
+| Over any history: shares are covered, my receipt stays mine, a pool's rules stay | [`Audit/InsuranceHistory.lean`](./Audit/InsuranceHistory.lean) |
 | The two records | [`Impl/Records.lean`](./Impl/Records.lean) |
 | The handlers | [`Impl/`](./Impl) |
 | Account layouts and instruction bytes as plain numbers | [`Abi/Insurance.lean`](./Abi/Insurance.lean) |
 
 Each page says who may do what, exactly when the call succeeds, what changes, and that nothing else changes. Each ends
 with examples that work, so no promise is empty. The proofs need no reading: Lean checks them.
-[`insurance_promises`](./Proofs/InsuranceAll.lean#L9) proves the whole list.
+[`insurance_promises`](./Proofs/InsuranceAll.lean#L10) proves the whole list.
 
 A call that does not succeed changes nothing: Solana undoes it. An opcode that is not in the table is refused
 (`certified_insuranceModule_unknown_opcode_rejects` in
@@ -41,11 +42,11 @@ lake build --wfail Percolator.Insurance.Abi.Insurance Percolator.Insurance.Proof
 
 - That the real Core accepts every deposit and every payout that is allowed. The pages take its acceptance as a
   condition. When a withdrawal succeeds with the real Core, the money arrives and Core stays solvent
-  ([`Withdraw.ThePayoutArrives`](./Audit/InsuranceWithdraw.lean#L195)).
+  ([`Withdraw.ThePayoutArrives`](./Audit/InsuranceWithdraw.lean#L194)).
 - That a successful deposit moves exactly `amount` into the vault and raises the market's cash by it, with the real Core.
 - What a share is worth over a whole history of transactions. One deposit and one withdrawal are proved
   ([`Deposit.OnlyRoundingIsLost`](./Audit/InsuranceDeposit.lean#L121),
-  [`Withdraw.OthersDoNotLose`](./Audit/InsuranceWithdraw.lean#L162)).
+  [`Withdraw.OthersDoNotLose`](./Audit/InsuranceWithdraw.lean#L161)).
 - That over a whole history the total of a pool covers the shares of all its receipts, that the first 1000 shares stay
   locked, and that a receipt never changes when its owner did not sign.
 
