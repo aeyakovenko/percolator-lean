@@ -164,7 +164,7 @@ theorem seen_of (t : Call) (sane : Sane t.c t.pid t.dex.key) (count : 7 ≤ t.me
   exact congrArg TrailEntry.key (TradeSignedDone.same_entry once he hf same)
 
 /-- Every market that `p` holds is passed. -/
-theorem held_passed {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (sane : Sane t.c t.pid t.dex.key)
+theorem held_passed {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (_sane : Sane t.c t.pid t.dex.key)
     {p : Pubkey} {i : Fin 7} (is : p = t.taker.key ∧ i = 1 ∨ p = t.maker.key ∧ i = 3)
     (keys : x.key 1 = t.taker.key ∧ x.key 3 = t.maker.key) :
     ∀ l ∈ positions t.c p, l.market ∈ x.rest.map (·.key) := by

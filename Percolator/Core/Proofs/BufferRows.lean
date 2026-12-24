@@ -330,7 +330,7 @@ theorem trades {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.Route
     · subst here
       obtain ⟨t, matcher, tdex, done⟩ := there sane
       rw [← done.before, ← done.after, ← done.pid]
-      exact trade done.done (by rwa [done.before, done.pid, tdex])
+      exact trade done.done (by rw [done.before, done.pid]; exact is)
     · exact .data (by rw [others dex k here (.inl is)])
 
 open TradeAttempts in
@@ -344,7 +344,7 @@ theorem takeovers {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.Ro
     · subst here
       obtain ⟨h, hdex, done⟩ := there sane
       rw [← done.before, ← done.after, ← done.pid]
-      exact takeover done.done (by rwa [done.before, done.pid, hdex])
+      exact takeover done.done (by rw [done.before, done.pid]; exact is)
     · exact .data (by rw [others dex k here (.inl is)])
 
 /-! ### Every row -/
