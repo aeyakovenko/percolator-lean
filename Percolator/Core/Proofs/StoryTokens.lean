@@ -92,6 +92,17 @@ theorem shell {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt
       rw [kept]
   · rfl
 
+theorem same_account {a b : ChainAcct} (key : a.key = b.key) (owner : a.owner = b.owner)
+    (lamports : a.lamports = b.lamports) (data : a.data = b.data) (program_ : a.executable = b.executable) : a = b := by
+  cases a
+  cases b
+  cases key
+  cases owner
+  cases lamports
+  cases data
+  cases program_
+  rfl
+
 /-- A token account of which only the balance changes, from `n` to `m`. -/
 theorem token_now {entry : Ptr → SolanaM Unit} {op : UInt8} {len : Nat} {d : Attempt entry op len}
     {k owner : Pubkey} {n m : UInt64} (old : d.c.acctOrEmpty k = (tokensOf owner n).at_ k)
@@ -104,18 +115,7 @@ theorem token_now {entry : Ptr → SolanaM Unit} {op : UInt8} {len : Nat} {d : A
     ⟨rfl, (token_size owner m).trans (token_size owner n).symm, fun _ => rfl,
       fun i outside => token_bytes owner m n i outside⟩
   have data := same_token only like (amount.trans (token_amount owner m).symm)
-  have ext : ∀ {a b : ChainAcct}, a.key = b.key → a.owner = b.owner → a.lamports = b.lamports → a.data = b.data →
-      a.executable = b.executable → a = b := by
-    intro a b h1 h2 h3 h4 h5
-    cases a
-    cases b
-    cases h1
-    cases h2
-    cases h3
-    cases h4
-    cases h5
-    rfl
-  exact ext same.1 only.1 (only.2.2.1 (token_plain owner n k).1) data same.2
+  exact same_account same.1 only.1 (only.2.2.1 (token_plain owner n k).1) data same.2
 
 /-! ### Ops 6, 8 and 24: a payment in -/
 

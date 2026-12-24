@@ -49,7 +49,8 @@ def portfolioOf (owner : Nat) (more : List (Nat × Nat)) : Body :=
 
 /-! ### The stages -/
 
-/-- Nothing of Core is there: accounts with some SOL that belong to the System program. -/
+/-- Nothing of Core is there: accounts with some SOL that belong to the System program, and the empty account of a
+matcher. -/
 def nothingYet : World where
   slot := 1000
   dex := ⟨systemProgId, 10000000, ByteArray.empty⟩
@@ -67,6 +68,7 @@ def nothingYet : World where
   bufferPool := ⟨systemProgId, 1, ByteArray.empty⟩
   insuranceReceipt := ⟨systemProgId, 10000000, ByteArray.empty⟩
   bufferReceipt := ⟨systemProgId, 10000000, ByteArray.empty⟩
+  quotes := ⟨matcher, 10000000, words 144 []⟩
   annHas := 5000000000
   bobHas := 5000000000
   cleoHas := 5000000000

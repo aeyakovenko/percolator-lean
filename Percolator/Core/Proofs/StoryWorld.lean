@@ -10,8 +10,8 @@ A `World` is what all accounts of the history hold at one moment, and `chain w` 
 operation of the history leads from `chain w` to `chain w'`, both given. So nothing has to be run twice, and
 whatever is asked of a moment is asked of accounts that are written down.
 
-Two DEXes of one token. The first has two markets and three traders, Ann, Bob and Cleo. The addresses of the two vaults
-are the ones that the program derives, computed here.
+Two DEXes of one token. The first has two markets and three traders, Ann, Bob and Cleo. A matcher has an account that
+is used only in `StoryMatcher`. The addresses of the two vaults are the ones that the program derives, computed here.
 -/
 set_option autoImplicit false
 
@@ -41,6 +41,9 @@ def insuranceShares := key 35
 def bufferShares := key 37
 /-- Who pays into both pools. -/
 def saver := key 39
+/-- A matcher, and its account for the portfolio of Bob. -/
+def matcher := key 40
+def quotes := key 41
 def rewardKey := key 27
 def payer := key 28
 def bobKey := key 29
@@ -84,12 +87,15 @@ def wallet : Body := ⟨systemProgId, 1000000000, ByteArray.empty⟩
 
 def mintBody : Body := ⟨splTokenProgId, 10000000, ⟨⟨List.replicate 44 0 ++ [6, 1] ++ List.replicate 36 0⟩⟩⟩
 
+/-- The program of the matcher. -/
+def matcherProgram : ChainAcct := ⟨matcher, key 3, 1000000, ByteArray.empty, true⟩
+
 /-- What changes in the history. -/
 structure World where
   slot : UInt64
   (dex otherDex market second ann bob cleo : Body)
   (vault otherVault payer : Body)
-  (insurancePool bufferPool insuranceReceipt bufferReceipt : Body)
+  (insurancePool bufferPool insuranceReceipt bufferReceipt quotes : Body)
   (annHas bobHas cleoHas poolHas : UInt64)
 
 def allAccounts (w : World) : List ChainAcct := [
@@ -99,11 +105,12 @@ def allAccounts (w : World) : List ChainAcct := [
   (tokensOf cleoKey w.cleoHas).at_ cleoTokens, (tokensOf saver w.poolHas).at_ poolTokens,
   wallet.at_ annKey, wallet.at_ bobKey, wallet.at_ cleoKey, wallet.at_ priceKey,
   w.insurancePool.at_ insuranceKey, w.bufferPool.at_ bufferKey, wallet.at_ rewardKey,
-  w.insuranceReceipt.at_ insuranceShares, w.bufferReceipt.at_ bufferShares, wallet.at_ saver]
+  w.insuranceReceipt.at_ insuranceShares, w.bufferReceipt.at_ bufferShares, wallet.at_ saver,
+  matcherProgram, w.quotes.at_ quotes]
 
 def keys : List Pubkey := [dex, otherDex, market, second, ann, bob, cleo, vault, otherVault, payer, mint, annTokens,
   bobTokens, cleoTokens, poolTokens, annKey, bobKey, cleoKey, priceKey, insuranceKey, bufferKey, rewardKey,
-  insuranceShares, bufferShares, saver]
+  insuranceShares, bufferShares, saver, matcher, quotes]
 
 def chain (w : World) : Chain := WitnessAuto.mkChain w.slot (allAccounts w)
 

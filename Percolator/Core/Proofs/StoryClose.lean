@@ -129,17 +129,6 @@ theorem close_ok : closeCall.ok := by
 theorem put_closed (w : World) (b p : Body) : Puts w { w with second := b, payer := p }
     [b.at_ second, p.at_ payer] := by puts2
 
-theorem same_account {a b : ChainAcct} (key : a.key = b.key) (owner : a.owner = b.owner)
-    (lamports : a.lamports = b.lamports) (data : a.data = b.data) (program_ : a.executable = b.executable) : a = b := by
-  cases a
-  cases b
-  cases key
-  cases owner
-  cases lamports
-  cases data
-  cases program_
-  rfl
-
 theorem gone : closeCall.committed.acctOrEmpty second = closed.second.at_ second := by
   obtain ⟨⟨lamports, size, owner⟩, -⟩ := market_closed _ close_ok
   have same := shell closeCall second

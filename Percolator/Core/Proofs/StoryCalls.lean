@@ -156,6 +156,7 @@ macro "others" : tactic => `(tactic| (
   intro a member
   simp only [allAccounts, List.mem_cons, List.not_mem_nil, or_false] at member ⊢
   rcases member with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h
+    | h | h
   all_goals simp only [h, true_or, or_true]))
 
 /-- A changed account stands in the list of the next world. -/
