@@ -1,5 +1,6 @@
 import LeanSVM.Verify.Hygiene
 import Percolator.Governance.Audit.Governance
+import Percolator.Governance.Proofs.Close
 import Percolator.Governance.Proofs.Example
 import Percolator.Governance.Proofs.ExampleVeto
 import Percolator.Governance.Proofs.HistoryVault
@@ -24,16 +25,41 @@ def closeRecordCall : CloseRecord := call 7 3 (recordChain (openProposal 1) 100)
 def closeProposalCall : CloseProposal := call 8 3 (endedProposalChain 0 1 150) closePropMs [] closeProposalIx
   (by decide) ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 
-theorem lockPromisesNV : LockPromisesNV :=
-  ⟨⟨lockCall, (call_leaves lock_leaves).1⟩, unlockCall, call_ok (by decide +kernel)⟩
+theorem unlock_ok : unlockCall.ok := by
+  refine Lock.unlock_works _ ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ ?_ ?_ ?_ ?_ ?_
+  rotate_right
+  · constructor
+    all_goals decide +kernel
+  all_goals try unfold CanonicalBump
+  all_goals facts!
 
-theorem decidePromisesNV : DecidePromisesNV := ⟨⟨passCall, call_ok pass_ok⟩, vetoCall, call_ok (by decide +kernel)⟩
+theorem veto_ok : vetoCall.ok := by
+  refine (Decide.veto_whoCan _).mpr ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals try unfold InTime
+  all_goals try unfold coins
+  all_goals facts!
 
-theorem votePromisesNV : VotePromisesNV :=
-  ⟨⟨voteCall, (call_leaves vote_leaves).1⟩, closeRecordCall, call_ok (by decide +kernel)⟩
+theorem closeEscrow_ok : closeEscrowCall.ok := by
+  refine (Close.escrow_whoCan _).mpr ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals facts!
+
+theorem closeRecord_ok : closeRecordCall.ok := by
+  refine (Vote.record_whoCan _).mpr ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals try unfold CloseRecord.StillOpen
+  all_goals facts!
+
+theorem closeProposal_ok : closeProposalCall.ok := by
+  refine (Close.proposal_whoCan _).mpr ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals facts!
+
+theorem lockPromisesNV : LockPromisesNV := ⟨⟨lockCall, lock_ok⟩, unlockCall, unlock_ok⟩
+
+theorem decidePromisesNV : DecidePromisesNV := ⟨⟨passCall, pass_ok⟩, vetoCall, veto_ok⟩
+
+theorem votePromisesNV : VotePromisesNV := ⟨⟨voteCall, vote_ok⟩, closeRecordCall, closeRecord_ok⟩
 
 theorem closePromisesNV : ClosePromisesNV :=
-  ⟨⟨closeEscrowCall, call_ok (by decide +kernel)⟩, closeProposalCall, call_ok (by decide +kernel)⟩
+  ⟨⟨closeEscrowCall, closeEscrow_ok⟩, closeProposalCall, closeProposal_ok⟩
 
 theorem audit_complete : AllPromises := by
   unfold AllPromises

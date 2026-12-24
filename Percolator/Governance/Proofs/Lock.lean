@@ -279,6 +279,20 @@ theorem lock_effect : LockCoins.Effect := by
       simp only [no, Bool.false_eq_true, ite_false] at sum ⊢
       rw [ite_eq_right fresh, ite_eq_right fresh, sum]
 
+/-- The words of the escrow, and that only the two token accounts were passed to SPL Token. -/
+theorem lock_wrote (ok : d.ok) : WroteBut d.c d.committed d.pid
+    [(d.escrow.key, escrowWords d.realm.key d.voter.key
+      ((if d.escrow.before.magic == 0 then 0 else d.escrow.before.amount) + d.amount)
+      (if d.escrow.before.magic == 0 then 0 else d.escrow.before.unlockSlot))] [d.coins.key, d.vault.key] := by
+  obtain ⟨-, v, new, did⟩ := d.met_transfer lockHandler (spl := lockTransfer) dispatch_eq lock_member (lock_safe _)
+    (lock_bounded _) (fun _ _ _ _ => rfl) rfl (by decide)
+    (fun _ => ⟨(by decide : (1 : Fin 7) ≠ 3), (by decide : (1 : Fin 7) ≠ 5)⟩) ok
+  obtain ⟨-, -, rfl⟩ := (lock_read_iff d v).mp did.read
+  obtain ⟨sum, -⟩ : new = (if d.escrow.before.magic == 0 then 0 else d.escrow.before.amount) + d.amount ∧
+      new.toNat = (if d.escrow.before.magic == 0 then 0 else d.escrow.before.amount).toNat + d.amount.toNat :=
+    add_ok did.computed
+  exact sum ▸ did.wrote
+
 theorem lock_works : LockCoins.Works := by
   intro d allowed coins vault voterSize transfer
   obtain ⟨⟨count, distinct⟩, ⟨long, positive⟩, ⟨isRealm, mint, sameVault⟩, signed, ⟨writable, theirs⟩, token⟩ := allowed

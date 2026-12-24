@@ -2,105 +2,44 @@ import LeanSVM.Verify.CallLamports
 import LeanSVM.Verify.RecordAddress
 import Percolator.Governance.Abi.Governance
 import Percolator.Governance.Audit.History
+import Percolator.Governance.Proofs.OpenRealm
+import Percolator.Governance.Proofs.Vote
+import Percolator.HistoryEffect
 
 /-!
 # Example calls and an example history
 
 A realm opens, a voter locks 600 of 1000 coins, somebody opens a proposal, the voter votes, and the proposal passes.
-The kernel runs each instruction on the accounts that the one before it left.
+The kernel does not run the program. The page of each instruction says that the call succeeds, and what is proved about
+its writes says what the accounts are afterwards.
 -/
 set_option autoImplicit false
 
 namespace Percolator.Governance.Proofs.Example
 open LeanSVM LeanSVM.Svm.WitnessKit LeanSVM.Verify LeanSVM.Verify.HandlerContract
 open Percolator.GovernanceModule Percolator.Governance.Abi Percolator.Governance.Audit
-
-deriving instance DecidableEq for ChainAcct
+open Percolator.HistoryKit hiding call
 
 /-! ### One call -/
 
 /-- A call of the program, with the runtime's own handler for the calls that it makes. -/
-def call (op : UInt8) (n : Nat) (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
+abbrev call (op : UInt8) (n : Nat) (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
     (enough : n ≤ ms.length) (fits : AgaveTxBounds c ms sg ix) (opcode : 0 < ix.size ∧ byteArrayRead ix 0 = op) :
     Attempt dispatch op n :=
-  { c, pid := abiGovPid, sg, ix, metas := ms, cpi := defaultCpiHandler, linked := [], returns := fun _ _ => none,
-    enough, fits, opcode, policy := defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked := unlinked_nil }
+  HistoryKit.call dispatch abiGovPid op n c ms sg ix enough fits opcode
 
-section Call
-variable {op : UInt8} {n : Nat} {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-  {enough : n ≤ ms.length} {fits : AgaveTxBounds c ms sg ix} {opcode : 0 < ix.size ∧ byteArrayRead ix 0 = op}
-
-theorem call_start : (call op n c ms sg ix enough fits opcode).start = serializeTx c ms sg ix abiGovPid :=
-  serializeTxWithCpi_default ..
-
-theorem call_ok (good : Contract.succeeded (dispatch ACC_MEM_LO (serializeTx c ms sg ix abiGovPid)) = true) :
-    (call op n c ms sg ix enough fits opcode).ok := by
-  cases run : dispatch ACC_MEM_LO (serializeTx c ms sg ix abiGovPid) with
-  | ok _ post => exact ⟨post, by rw [call_start, run]⟩
-  | err _ _ =>
-    rw [run] at good
-    exact Bool.noConfusion good
-
-end Call
-
-/-! ### A chain with some accounts replaced -/
-
-/-- `c` with the accounts `new`. -/
-def update (c : Chain) (new : List ChainAcct) : Chain :=
-  { c with
-    accts := fun k => (new.find? fun a => a.key == k).or (c.accts k)
-    keysConsistent := fun k a h => by
-      cases found : new.find? fun a => a.key == k with
-      | none =>
-        rw [found] at h
-        exact c.keysConsistent k a h
-      | some b =>
-        rw [found] at h
-        obtain rfl := Option.some.inj h
-        simpa using List.find?_some found }
-
-/-- The instruction succeeds and leaves exactly `update c new`. -/
-def leaves (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (new : List ChainAcct) : Bool :=
-  match dispatch ACC_MEM_LO (serializeTx c ms sg ix abiGovPid) with
-  | .ok _ post => new.all (fun a => metaIsWritable ms a.key) && ms.all fun m => !metaIsWritable ms m.key ||
-      decide ((commitIx c ms sg post).accts m.key = (update c new).accts m.key)
-  | .err _ _ => false
-
-theorem call_leaves {op : UInt8} {n : Nat} {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-    {enough : n ≤ ms.length} {fits : AgaveTxBounds c ms sg ix} {opcode : 0 < ix.size ∧ byteArrayRead ix 0 = op}
-    {new : List ChainAcct} (good : leaves c ms sg ix new = true) :
-    (call op n c ms sg ix enough fits opcode).ok ∧
-      (call op n c ms sg ix enough fits opcode).committed = update c new := by
-  unfold leaves at good
-  cases run : dispatch ACC_MEM_LO (serializeTx c ms sg ix abiGovPid) with
-  | err _ _ =>
-    rw [run] at good
-    exact Bool.noConfusion good
-  | ok _ post =>
-    rw [run] at good
-    have run' : dispatch ACC_MEM_LO (call op n c ms sg ix enough fits opcode).start = .ok () post := by
-      rw [call_start, run]
-    refine ⟨⟨post, run'⟩, ?_⟩
-    have committed : (call op n c ms sg ix enough fits opcode).committed = commitIx c ms sg post := by
-      unfold Attempt.committed
-      rw [run']
-      rfl
-    rw [committed]
-    simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq] at good
-    obtain ⟨written, same⟩ := good
-    have accts : (commitIx c ms sg post).accts = (update c new).accts := by
-      funext k
-      by_cases writable : metaIsWritable ms k = true
-      · obtain ⟨m, listed, is⟩ := List.any_eq_true.mp writable
-        obtain rfl : m.key = k := by simpa using (Bool.and_eq_true_iff.mp is).1
-        exact (same m listed).resolve_left (by simp [writable])
-      · rw [Handler.commitIx_untouched post k (by simpa using writable)]
-        have none_ : new.find? (fun a => a.key == k) = none := List.find?_eq_none.mpr fun a listed is => by
-          obtain rfl : a.key = k := by simpa using is
-          exact writable (written a listed)
-        simp only [update, none_, Option.none_or]
-    simp only [commitIx, update] at accts ⊢
-    congr 1
+/-- Facts about the accounts of an example, each read off by the kernel. -/
+macro "facts!" : tactic => `(tactic| (
+  try unfold LockCoins.IsNew
+  try dsimp only [IsRecord, Unused, InRealm, NobodyCanFreeze, OnlyFor, ChainAcct.isInitSplTokenV1, UsualRent, CanPay,
+    Attempt.Distinct]
+  and_intros
+  all_goals first
+    | decide +kernel
+    | (change metaIsWritable _ _ = true
+       decide)
+    | (change _ ∈ (_ : List Pubkey)
+       decide)))
 
 /-! ### The history -/
 
@@ -160,18 +99,6 @@ def lockAccounts : List TxAccMeta :=
 def voteAccounts : List TxAccMeta := castVoteMetas abiPropKey escrowKey abiVoteRecKey abiOwnerKey
 def proposeData : ByteArray := createProposalIx SET_RATE 0 77 abiOtherKey Pubkey.zero
 
-theorem open_leaves : leaves (start abiGovPid) initRealmMs [abiRealmKey] initRealmIx50 newRealm = true := by
-  decide +kernel
-theorem lock_leaves : leaves opened lockAccounts [abiOwnerKey, escrowKey] (lockVoteIx 600) newLock = true := by
-  decide +kernel
-theorem propose_leaves : leaves locked proposeMs [abiPropKey] proposeData newProposal = true := by
-  decide +kernel
-theorem vote_leaves : leaves proposed voteAccounts [abiOwnerKey] castVoteIx newVote = true := by
-  decide +kernel
-theorem pass_ok : Contract.succeeded (dispatch ACC_MEM_LO (serializeTx ended finMs [] finalizeProposalIx abiGovPid)) =
-    true := by
-  decide +kernel
-
 /-- Everybody can sign, except for the owners of the vaults: only the program signs for those. -/
 def dep : Deployment := Deployment.anyone abiGovPid dispatch
   (fun k => Ed25519.isOffCurveBytes (pubkeyToBytes k) = true)
@@ -184,27 +111,15 @@ theorem onlyItSigns : OnlyItSigns dep := by
 
 /-- A successful call that keys on the curve sign is a step of a history. -/
 theorem step {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (ours : d.pid = abiGovPid) (ok : d.ok)
-    (keys : ∀ k ∈ d.sg, Ed25519.isOffCurveBytes (pubkeyToBytes k) = false) : Stepped dep d := by
-  obtain ⟨post, run⟩ := ok
-  have committed : d.committed = commitIx d.c d.metas d.sg post := by
-    unfold Attempt.committed
-    rw [run]
-  have calls : d.calls = post.cpiCalls := by
-    unfold Attempt.calls
-    rw [run]
-  have policy : CpiPolicyNested dep.progId d.cpi := by
-    have := d.policy
-    rwa [ours] at this
-  refine ⟨ours, ?_⟩
-  rw [committed, calls]
-  refine .ours (cpi := d.cpi) (linked := d.linked) (returns := d.returns) policy
-    (fun k listed => .inl ⟨trivial, fun off => ?_⟩) d.fits d.unlinked ?_ rfl
-  · exact Bool.noConfusion ((keys k listed).symm.trans off)
-  · have start : d.start = { serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi with
-        linkedCalleeProgs := d.linked, cpiReturnDataHandler := d.returns } := rfl
-    rw [ours] at start
-    rw [← run, start]
-    rfl
+    (keys : ∀ k ∈ d.sg, Ed25519.isOffCurveBytes (pubkeyToBytes k) = false) : Stepped dep d :=
+  stepped d ours ok rfl fun k listed => .inl ⟨trivial, fun off => Bool.noConfusion ((keys k listed).symm.trans off)⟩
+
+/-- A call that leaves `c'`, signed by keys on the curve, is a step of a history. -/
+theorem move {op : UInt8} {n : Nat} {d : Attempt dispatch op n} {c' : Chain} (ok : d.ok) (leaves : d.committed = c')
+    (ours : d.pid = abiGovPid) (keys : ∀ k ∈ d.sg, Ed25519.isOffCurveBytes (pubkeyToBytes k) = false) :
+    Stepped dep d ∧ EntryStep dep d.c (.ours d.metas d.sg d.ix d.calls) c' :=
+  have stepped := step d ours ok keys
+  ⟨stepped, leaves ▸ stepped.2⟩
 
 /-- The accounts that the System program gives to the program. -/
 def programKeys : List Pubkey := [abiRealmKey, escrowKey, abiPropKey, escrow2Key, vetoPropKey]
@@ -298,41 +213,126 @@ def voteCall : Vote := call 4 5 proposed voteAccounts [abiOwnerKey] castVoteIx (
 def passCall : Finalize := call 5 3 ended finMs [] finalizeProposalIx (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 
-theorem openRealmPromisesNV : OpenRealmPromisesNV := ⟨openCall, (call_leaves open_leaves).1⟩
+/-! ### They succeed, and what they leave -/
 
-theorem proposePromisesNV : ProposePromisesNV := ⟨proposeCall, (call_leaves propose_leaves).1⟩
+/-- An address, without the bump, that the kernel finds. -/
+theorem canonical {seeds : List UInt8} {pid k : Pubkey}
+    (found : (tryFindPda seeds (pubkeyToBytes pid)).map (·.1) = some (pubkeyToBytes k)) : AtCanonical seeds pid k := by
+  obtain ⟨⟨_, bump⟩, is, rfl⟩ := Option.map_eq_some_iff.mp found
+  exact ⟨bump, is⟩
+
+theorem open_ok : openCall.ok := (Percolator.Governance.Proofs.OpenRealm.whoCan _).mpr {
+  accounts := by facts!
+  data := by facts!
+  realm := by facts!
+  mint := by facts!
+  vault := by facts!
+  authority := canonical (by decide +kernel) }
+
+theorem open_leaves : openCall.committed = opened := by
+  have wrote := (Percolator.Governance.Proofs.OpenRealm.wrote _ open_ok).1
+  refine committed_update open_ok (new := newRealm) ?_ (openCall.onlyChanges wrote (by decide) (by decide)) (by decide)
+  refine List.forall_mem_cons.mpr ⟨?_, nofun⟩
+  exact (wrote_at wrote (List.Mem.head _) (by decide) (by decide +kernel)).trans (by decide +kernel)
+
+/-- A concrete lock succeeds. -/
+macro "locks!" : tactic => `(tactic| (
+  refine Lock.lock_works _ ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ ?_ ?_ ?_ ?_
+  rotate_right
+  · constructor
+    all_goals decide +kernel
+  all_goals facts!))
+
+/-- What a concrete lock leaves: the escrow and the two token accounts. -/
+macro "lock_leaves! " ok:term : tactic => `(tactic| (
+  have wrote := Lock.lock_wrote _ $ok
+  have sent := (Lock.lock_effect _ $ok).2.1
+  refine committed_update $ok ?_ (Attempt.onlyChanges wrote (by decide) (by decide)) (by decide)
+  refine List.forall_mem_cons.mpr ⟨?_, List.forall_mem_cons.mpr ⟨?_, List.forall_mem_cons.mpr ⟨?_, nofun⟩⟩⟩
+  · exact (wrote_at wrote (List.Mem.head _) (by decide) (by decide +kernel)).trans (by decide +kernel)
+  · exact spent_at $ok sent rfl (by decide +kernel)
+  · exact received_at $ok sent rfl (by decide +kernel)))
+
+theorem lock_ok : lockCall.ok := by locks!
+theorem lock_leaves : lockCall.committed = locked := by lock_leaves! lock_ok
+
+/-- A concrete proposal is opened. -/
+macro "proposes!" : tactic => `(tactic| (
+  refine (Propose.whoCan _).mpr ⟨?_, ⟨?_, ?_⟩, ?_, ?_, ?_, ?_⟩
+  all_goals try unfold IsKind
+  all_goals facts!))
+
+/-- What a concrete call leaves that wrote two records. -/
+macro "two_records! " ok:term ", " wrote:term : tactic => `(tactic| (
+  have wrote := $wrote
+  refine committed_update $ok ?_ (Attempt.onlyChanges wrote (by decide) (by decide)) (by decide)
+  refine List.forall_mem_cons.mpr ⟨?_, List.forall_mem_cons.mpr ⟨?_, nofun⟩⟩
+  · exact (wrote_at wrote (List.Mem.head _) (by decide) (by decide +kernel)).trans (by decide +kernel)
+  · exact (wrote_at wrote (List.Mem.tail _ (List.Mem.head _)) (by decide) (by decide +kernel)).trans
+      (by decide +kernel)))
+
+theorem propose_ok : proposeCall.ok := by proposes!
+theorem propose_leaves : proposeCall.committed = proposed := by
+  two_records! propose_ok, (Propose.wrote _ propose_ok).2.1
+
+/-- A concrete vote succeeds. -/
+macro "votes!" : tactic => `(tactic| (
+  refine Vote.vote_works _ ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, canonical ?_, ?_⟩ ?_ ⟨?_, ?_, fun _ => ?_⟩ ?_ ?_ ?_
+  all_goals try unfold Vote.price missing
+  all_goals facts!))
+
+/-- What a concrete vote leaves: the proposal, the escrow, the new record and its payer. -/
+macro "vote_leaves! " ok:term : tactic => `(tactic| (
+  have made := (Vote.vote_made _ $ok).2
+  have wrote := made.wrote
+  have new := created_at made.created
+  refine committed_update $ok ?_ (Attempt.onlyChanges wrote (by decide) (by decide)) (by decide)
+  refine List.forall_mem_cons.mpr ⟨?_, List.forall_mem_cons.mpr ⟨?_, List.forall_mem_cons.mpr ⟨?_,
+    List.forall_mem_cons.mpr ⟨?_, nofun⟩⟩⟩⟩
+  · exact (wrote_at wrote (List.Mem.head _) (by decide) (by decide +kernel)).trans (by decide +kernel)
+  · exact (wrote_at wrote (List.Mem.tail _ (List.Mem.head _)) (by decide) (by decide +kernel)).trans
+      (by decide +kernel)
+  · exact new.1.trans (by decide +kernel)
+  · exact new.2.trans (by decide +kernel)))
+
+theorem vote_ok : voteCall.ok := by votes!
+theorem vote_leaves : voteCall.committed = voted := by vote_leaves! vote_ok
+
+theorem pass_ok : passCall.ok := (Decide.finalize_whoCan _).mpr {
+  accounts := by facts!
+  proposal := by facts!
+  realm := by facts!
+  mint := by facts!
+  undecided := by facts!
+  time := by
+    unfold InTime
+    facts!
+  majority := by
+    unfold coins
+    facts! }
+
+theorem openRealmPromisesNV : OpenRealmPromisesNV := ⟨openCall, open_ok⟩
+
+theorem proposePromisesNV : ProposePromisesNV := ⟨proposeCall, propose_ok⟩
 
 theorem historyPromisesNV : HistoryPromisesNV := by
-  have one := call_leaves (op := 0) (n := 4) (enough := openCall.enough) (fits := openCall.fits)
-    (opcode := openCall.opcode) open_leaves
-  have two := call_leaves (op := 1) (n := 7) (enough := lockCall.enough) (fits := lockCall.fits)
-    (opcode := lockCall.opcode) lock_leaves
-  have three := call_leaves (op := 3) (n := 3) (enough := proposeCall.enough) (fits := proposeCall.fits)
-    (opcode := proposeCall.opcode) propose_leaves
-  have four := call_leaves (op := 4) (n := 5) (enough := voteCall.enough) (fits := voteCall.fits)
-    (opcode := voteCall.opcode) vote_leaves
-  have pass : passCall.ok := call_ok pass_ok
-  have openStep : Stepped dep openCall := step _ rfl one.1 (by decide +kernel)
-  have lockStep : Stepped dep lockCall := step _ rfl two.1 (by decide +kernel)
-  have proposeStep : Stepped dep proposeCall := step _ rfl three.1 (by decide +kernel)
-  have voteStep : Stepped dep voteCall := step _ rfl four.1 (by decide +kernel)
-  have passStep : Stepped dep passCall := step _ rfl pass nofun
-  have toOpened : EntryStep dep (start abiGovPid) _ opened := one.2 ▸ openStep.2
-  have toLocked : EntryStep dep opened _ locked := two.2 ▸ lockStep.2
-  have toProposed : EntryStep dep locked _ proposed := three.2 ▸ proposeStep.2
-  have toVoted : EntryStep dep proposed _ voted := four.2 ▸ voteStep.2
+  obtain ⟨-, toOpened⟩ := move open_ok open_leaves rfl (by decide +kernel)
+  obtain ⟨lockStep, toLocked⟩ := move lock_ok lock_leaves rfl (by decide +kernel)
+  obtain ⟨-, toProposed⟩ := move propose_ok propose_leaves rfl (by decide +kernel)
+  obtain ⟨voteStep, toVoted⟩ := move vote_ok vote_leaves rfl (by decide +kernel)
+  have passStep : Stepped dep passCall := step _ rfl pass_ok nofun
   have reached : Reached dispatch dep opened :=
     ⟨rfl, by decide, start systemProgId, _, unowned, .entry given (.entry toOpened (.nil _))⟩
   have reachedVote : Reached dispatch dep proposed :=
     ⟨rfl, by decide, start systemProgId, _, unowned,
       .entry given (.entry toOpened (.entry toLocked (.entry toProposed (.nil _))))⟩
   have toVote : ∃ between, HistoryPath (EntryStep dep) lockCall.committed between proposed := by
-    rw [show lockCall.committed = locked from two.2]
+    rw [lock_leaves]
     exact ⟨_, .entry toProposed (.nil _)⟩
   have toPass : ∃ between, HistoryPath (EntryStep dep) voteCall.committed between ended := by
-    rw [show voteCall.committed = voted from four.2]
+    rw [vote_leaves]
     exact ⟨_, .time (c' := ended) (by decide) rfl (.nil _)⟩
   exact ⟨dep, lockCall, voteCall, passCall, by decide, onlyItSigns, ⟨reached, lockStep, voteStep, toVote⟩,
-    ⟨reachedVote, voteStep, passStep, toPass⟩, two.1, four.1, pass, rfl, rfl⟩
+    ⟨reachedVote, voteStep, passStep, toPass⟩, lock_ok, vote_ok, pass_ok, rfl, rfl⟩
 
 end Percolator.Governance.Proofs.Example
