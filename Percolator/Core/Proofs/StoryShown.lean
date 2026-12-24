@@ -192,7 +192,7 @@ theorem shown4g : Reached Percolator.Core.program dep (chain bobFresh) ∧
       revert l member
       cases who <;> decide +kernel
     · rw [at_ l member, bobFresh_market]
-      unfold Positions.CanPay
+      unfold Positions.payable funds
       revert l member
       cases who <;> decide +kernel
     · cases who <;> decide +kernel

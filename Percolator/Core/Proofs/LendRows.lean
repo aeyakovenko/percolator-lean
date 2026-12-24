@@ -373,12 +373,13 @@ theorem portfolio_within {op : UInt8} (r : PortfolioText.Call op) (which : r.isR
   rw [after, view]
   -- a gain is paid only when the funds cover every gain
   have paid : r.paid l = 0 ∨ r.paid l ≤ funds (r.m l) := by
-    unfold PortfolioText.Call.paid
+    unfold PortfolioText.Call.paid Positions.payable funds
     dsimp only
     split
-    · rename_i can
-      exact .inr (by omega)
     · exact .inl rfl
+    split
+    · exact .inr (by omega)
+    · exact .inr (by omega)
   have insured : (marketAt r.after l.market).insurance.toNat + (marketAt r.after l.market).insFronted.toNat =
       (r.m l).insurance.toNat + (r.m l).insFronted.toNat := by omega
   unfold funds at paid

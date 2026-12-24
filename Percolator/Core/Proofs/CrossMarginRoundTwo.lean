@@ -96,45 +96,21 @@ theorem upToDate_of_onlyMoneyMoved {c c' : Chain} {pid dex p : Pubkey}
     (om : ∀ k, MarketOf c pid dex k → OnlyMoneyMoved (marketAt c k) (marketAt c' k))
     (up : UpToDate c p) (zero : ∀ l ∈ positions c p, l.posPnl = 0) :
     UpToDate c' p := by
-  have pos_eq : positions c' p = positions c p :=
-    by
-    have fwd : positions c' p = positions c p := positions_eq_of_acct same
-    simp_all only [UpToDate, Settled, ne_eq, true_or, true_and]
-  have port_eq : portfolioAt c' p = portfolioAt c p :=
-    by
-    have fwd : portfolioAt c' p = portfolioAt c p := portfolioAt_eq_of_acct same
-    simp_all only [UpToDate, Settled, ne_eq, true_or, true_and]
-  have mkt_all : ∀ l ∈ positions c p, MarketOf c pid dex l.market :=
-    by
-    intro l
-    intro _
-    rename_i a
-    have fwd : l.posPnl = 0 := zero l a
-    have fwd_1 : MarketOf c pid dex l.market := sane_leg_market sane isP a
-    have fwd_2 : OnlyMoneyMoved (marketAt c l.market) (marketAt c' l.market) := om l.market fwd_1
-    simp_all only [UpToDate, Settled, ne_eq, true_or, true_and]
-  have mm_im :
-    ∀ l ∈ positions c p,
-      index (marketAt c' l.market) l.side = index (marketAt c l.market) l.side ∧
-        mm l (marketAt c' l.market) = mm l (marketAt c l.market) ∧
-          im l (marketAt c' l.market) = im l (marketAt c l.market) :=
-    by
-    intro l
-    intro _
-    rename_i a
-    have fwd : MarketOf c pid dex l.market := mkt_all l a
-    have fwd_1 : OnlyMoneyMoved (marketAt c l.market) (marketAt c' l.market) := om l.market fwd
-    have fwd_2 : l.posPnl = 0 := zero l a
-    simp_all only [UpToDate, Settled, ne_eq, true_or, true_and]
-    have fwd : MarketOf c pid dex l.market := mkt_all l a
-    have fwd_1 : OnlyMoneyMoved (marketAt c l.market) (marketAt c' l.market) := om l.market fwd
-    have fwd_2 : l.posPnl = 0 := zero l a
-    simp_all only
-    obtain ⟨left, right⟩ := up
-    obtain ⟨left_1, right⟩ := right
-    (grind [onlyMoneyMoved_mm_im, UpToDate, Settled])
-  simp_all only [UpToDate, Settled, ne_eq, true_or, true_and, not_false_eq_true, and_self,
-    implies_true]
+  have pos_eq : positions c' p = positions c p := positions_eq_of_acct same
+  have port_eq : portfolioAt c' p = portfolioAt c p := portfolioAt_eq_of_acct same
+  obtain ⟨settled, locks, full⟩ := up
+  refine ⟨fun l mem flat => ?_, fun l mem => ?_, ?_⟩
+  · rw [pos_eq] at mem
+    obtain ⟨i, m, initial⟩ :=
+      onlyMoneyMoved_mm_im (om l.market (sane_leg_market sane isP mem)) l l.side
+    dsimp only
+    rw [i, m, initial]
+    exact settled l mem flat
+  · rw [pos_eq] at mem
+    rw [zero l mem]
+    exact ⟨Proofs.PortfolioThen.payable_zero _ _, (locks l mem).2⟩
+  · rw [pos_eq, port_eq]
+    exact full
 
 theorem refresh_settled_full {c : Chain} {pid dex vault p : Pubkey} (h : Exit.Holder c pid dex vault p)
     (settled : ∀ l ∈ sided c p, l.entryK = index (marketAt c l.market) l.side)
