@@ -72,9 +72,8 @@ def perHorizon : Nat :=
   m.mark.toNat * min premium (m.maxMove.toNat * PREM_FULL.toNat / 10000) / PREM_FULL.toNat
 
 /-- The share of `perHorizon` for the slots since the last crank, but for no more than `decay` of them, the slots in
-    which the market's premium fades. Time is cut into stretches of `horizon` slots, and in each the price units fall
-    due one by one. Those that fall due in these slots count. So what one crank leaves of a unit, the next one counts
-    (`CranksAddUp`). -/
+    which the market's premium fades. The mark moves in whole price units. A unit counts in the
+    crank whose slots it falls due in, so none is lost to rounding, however often somebody cranks (`CranksAddUp`). -/
 def due : Nat :=
   let horizon := x.cfg.horizon.toNat
   let start := x.mkt.lastSlot.toNat % horizon
@@ -135,9 +134,9 @@ def NeverStuck : Prop := ∀ (x : Facts) (o : CrankOut), x.decides = .ok o → x
   (x.Settling → x.mkt.mark ≠ x.cfg.settled → o.mark ≠ x.mkt.mark) ∧
   (¬ x.Settling → x.Good → x.mkt.mark ≠ max x.feed.price BPS_DEN → o.mark ≠ x.mkt.mark)
 
-/-- 4. Cranking more often loses nothing. At the same mark and premium, two cranks one after the other have as much due
-    as one crank over both waits, if the waits together are at most `decay`. But `allowed` cuts each crank on its own,
-    and Core lets the premium fade between them. -/
+/-- 4. Rounding loses nothing when the oracle is cranked more often. At the same mark and premium, two cranks one after
+    the other have as much due as one crank over both waits, if the waits together are at most `decay`. But `allowed`
+    cuts each crank on its own, and Core lets the premium fade between them. -/
 def CranksAddUp : Prop := ∀ (x : Facts) (first second third : UInt64), first ≤ second → second ≤ third →
   third.toNat - first.toNat ≤ x.cfg.decay.toNat →
   (x.between first second).due + (x.between second third).due = (x.between first third).due
