@@ -26,3 +26,5 @@ w272-withdraw
 w272-withdraw-landing
 w272-withdraw-next
 w272-old-pool-rows
+w272-cash-floor
+w272-queue-warning
