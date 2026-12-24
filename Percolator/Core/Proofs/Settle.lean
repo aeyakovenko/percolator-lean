@@ -270,7 +270,29 @@ theorem cash_le {k : UInt64} {p p' : Pool} {x x' : Trader} {unpayable : UInt64}
   have s2 := sub_toNat (a := p.lent) (b := least (least a x.cash) p.lent) (by omega)
   omega
 
-theorem payGains_ok {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains t p x).eval = .ok (p', x')) :
+/-- `Impl.Settle.payable` in plain numbers. -/
+theorem payable_toNat (inPart a : Bool) (p : Pool) (m u : UInt64) : (payable inPart a p m u).toNat =
+    if a = true ∧ p.owed.toNat ≤ m.toNat then u.toNat
+    else if a = true ∧ inPart = true then p.cash.toNat - (p.owed.toNat - u.toNat) else 0 := by
+  have part : (excess p.cash (excess p.owed u)).toNat = p.cash.toNat - (p.owed.toNat - u.toNat) := by
+    rw [excess_toNat, excess_toNat]
+  have z : (0 : UInt64).toNat = 0 := rfl
+  unfold payable
+  cases a
+  · simp
+  by_cases h : p.owed ≤ m
+  · simp [h, UInt64.le_iff_toNat_le.mp h]
+  · have h' : ¬ p.owed.toNat ≤ m.toNat := fun x => h (UInt64.le_iff_toNat_le.mpr x)
+    cases inPart <;> simp [h, h', part]
+
+/-- A trade pays in full or not at all. -/
+theorem payable_full (a : Bool) (p : Pool) (m u : UInt64) :
+    payable false a p m u = if (a && decide (p.owed ≤ m)) = true then u else 0 := by
+  unfold payable
+  cases a <;> simp
+
+theorem payGains_ok {inPart : Bool} {t : Terms} {p p' : Pool} {x x' : Trader}
+    (h : (payGains inPart t p x).eval = .ok (p', x')) :
     Moves t.lendBps p p' x x' 0 ∧ x'.entryK = x.entryK ∧ (t.active = false ∨ x.unpaid = 0 → p' = p ∧ x' = x) := by
   simp only [payGains, Impl.Settle.poolFunds, Scalar.eval_ok_bind] at h
   obtain ⟨funds, ⟨limit, h2, h3⟩, ins, h4, owed, h5, cash, h6, h⟩ := h
@@ -293,21 +315,40 @@ theorem payGains_ok {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains t p
   have e6 := (checkedAdd_exact h6).2.2
   have m1 := least_toNat p.insurance (excess limit p.lent)
   rw [excess_toNat] at m1
-  have hNone : t.active = false ∨ x.unpaid = 0 →
-      (if (t.active && decide (p.owed ≤ funds)) = true then x.unpaid else 0) = 0 := by
-    rintro (h | h) <;> simp [h]
-  generalize hp : (if (t.active && decide (p.owed ≤ funds)) = true then x.unpaid else 0) = paid at *
-  have hPaid : paid.toNat = 0 ∨ (paid = x.unpaid ∧ p.owed.toNat ≤ funds.toNat) := by
-    split at hp
+  have hf : p.cash.toNat ≤ funds.toNat := by omega
+  have part : (excess p.cash (excess p.owed x.unpaid)).toNat = p.cash.toNat - (p.owed.toNat - x.unpaid.toNat) := by
+    rw [excess_toNat, excess_toNat]
+  have hNone : t.active = false ∨ x.unpaid = 0 → payable inPart t.active p funds x.unpaid = 0 := by
+    rintro (h | h)
+    · simp [payable, h]
+    · unfold payable
+      split
+      · rfl
+      split
+      · exact h
+      split
+      · rename_i hc _
+        refine UInt64.toNat_inj.mp ?_
+        rw [part, h, show (0 : UInt64).toNat = 0 from rfl]
+        rw [UInt64.le_iff_toNat_le] at hc
+        omega
+      · rfl
+  have hPaid : (payable inPart t.active p funds x.unpaid).toNat ≤ x.unpaid.toNat ∧
+      ((payable inPart t.active p funds x.unpaid).toNat ≤ p.cash.toNat ∨ p.owed.toNat ≤ funds.toNat) := by
+    unfold payable
+    split
+    · simp
+    split
     · rename_i hc
-      rw [Bool.and_eq_true, decide_eq_true_eq] at hc
-      exact .inr ⟨hp.symm, UInt64.le_iff_toNat_le.mp hc.2⟩
-    · exact .inl (hp ▸ rfl)
-  have hLe : paid.toNat ≤ x.unpaid.toNat := by
-    rcases hPaid with h0 | ⟨h0, -⟩
-    · omega
-    · rw [h0]
-      exact Nat.le_refl _
+      exact ⟨Nat.le_refl _, .inr (UInt64.le_iff_toNat_le.mp hc)⟩
+    split
+    · rename_i hc _
+      rw [UInt64.le_iff_toNat_le] at hc
+      rw [part]
+      omega
+    · simp
+  generalize payable inPart t.active p funds x.unpaid = paid at *
+  obtain ⟨hLe, hPaid⟩ := hPaid
   have m2 := least_toNat paid p.cash
   have s1 := sub_toNat (a := paid) (b := least paid p.cash) (by omega)
   have s2 := sub_toNat (a := p.cash) (b := least paid p.cash) (by omega)

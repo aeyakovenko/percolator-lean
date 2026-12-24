@@ -608,7 +608,7 @@ theorem book_pool {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
   dsimp only at q1 q2 q3 q4 kept ⊢
   refine ⟨by omega, by omega⟩
 
-private theorem pay_pool {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains t p x).eval = .ok (p', x')) :
+private theorem pay_pool {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains inPart t p x).eval = .ok (p', x')) :
     x'.cash.toNat + p'.cash.toNat + p'.insurance.toNat = x.cash.toNat + p.cash.toNat + p.insurance.toNat ∧
     p'.owed.toNat + x.unpaid.toNat = p.owed.toNat + x'.unpaid.toNat := by
   have e := payGains_exact h
@@ -663,7 +663,7 @@ private theorem collect_lent {bps : Nat} {p p' : Pool} {money : UInt64} (h : (co
   simp only [zero_iff] at one ⊢
   omega
 
-private theorem pay_lent {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains t p x).eval = .ok (p', x')) :
+private theorem pay_lent {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains inPart t p x).eval = .ok (p', x')) :
     Lent t.lendBps.toNat p p' := by
   obtain ⟨limit, funds, paid, l1, l2, l3, l4, l5, -, l7⟩ :=
     (Percolator.Core.Proofs.TradeBook.payGains_iff ..).mp h

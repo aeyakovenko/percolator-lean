@@ -77,9 +77,10 @@ theorem settle_exact {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
 def fundsOf (t : Terms) (p : Pool) : Nat := p.cash.toNat +
   min p.insurance.toNat (min (p.insurance.toNat + p.lent.toNat) (2 ^ 64 - 1) * t.lendBps.toNat / 10000 - p.lent.toNat)
 
-/-- Paying gains: all of the gain, or nothing. -/
-theorem payGains_exact {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains t p x).eval = .ok (p', x')) :
-    let paid := if t.active = true ∧ p.owed.toNat ≤ fundsOf t p then x.unpaid.toNat else 0
+/-- Paying gains: all of the gain, a part of it, or nothing. -/
+theorem payGains_exact {inPart : Bool} {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains inPart t p x).eval = .ok (p', x')) :
+    let paid := if t.active = true ∧ p.owed.toNat ≤ fundsOf t p then x.unpaid.toNat
+      else if t.active = true ∧ inPart = true then p.cash.toNat - (p.owed.toNat - x.unpaid.toNat) else 0
     x' = { x with cash := x'.cash, unpaid := x'.unpaid } ∧ x'.cash.toNat = x.cash.toNat + paid ∧
     x'.unpaid.toNat = x.unpaid.toNat - paid ∧ Flows p p' 0 paid ∧ p'.owed.toNat + paid = p.owed.toNat := by
   intro paid
@@ -96,22 +97,35 @@ theorem payGains_exact {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains 
   rw [full] at e1
   have e2 := (checkedAdd_exact h2).2.2
   rw [least_toNat, excess_toNat, e1] at e2
-  have same : (if (t.active && decide (p.owed ≤ funds)) = true then x.unpaid else 0).toNat = paid ∧
-      (0 < paid → p.owed.toNat ≤ funds.toNat) := by
-    have same : (t.active && decide (p.owed ≤ funds)) = true ↔ t.active = true ∧ p.owed.toNat ≤ fundsOf t p := by
-      rw [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le, e2]
-      rfl
-    simp only [paid]
-    by_cases c : t.active = true ∧ p.owed.toNat ≤ fundsOf t p
-    · rw [ite_eq_left c, ite_eq_left (same.mpr c)]
-      exact ⟨rfl, fun _ => e2 ▸ c.2⟩
-    · rw [ite_eq_right c, ite_eq_right (mt same.mp c)]
-      exact ⟨rfl, fun h => absurd h (Nat.lt_irrefl 0)⟩
-  obtain ⟨same, enough⟩ := same
+  have isFunds : funds.toNat = fundsOf t p := by
+    rw [e2]
+    rfl
+  have same : (payable inPart t.active p funds x.unpaid).toNat = paid := by
+    rw [payable_toNat, isFunds]
+  have cashLe : p.cash.toNat ≤ fundsOf t p := by
+    unfold fundsOf
+    omega
   have le : paid ≤ x.unpaid.toNat := by
     simp only [paid]
-    split <;> omega
-  generalize (if (t.active && decide (p.owed ≤ funds)) = true then x.unpaid else 0) = pays at *
+    split
+    · omega
+    split
+    · rename_i no a
+      have : ¬ p.owed.toNat ≤ fundsOf t p := fun h => no ⟨a.1, h⟩
+      omega
+    · omega
+  have enough : 0 < paid → p.owed.toNat ≤ funds.toNat ∨ paid ≤ p.cash.toNat := by
+    intro _
+    by_cases c : t.active = true ∧ p.owed.toNat ≤ fundsOf t p
+    · exact .inl (isFunds ▸ c.2)
+    · refine .inr ?_
+      simp only [paid, ite_eq_right c]
+      split
+      · rename_i a
+        have : ¬ p.owed.toNat ≤ fundsOf t p := fun h => c ⟨a.1, h⟩
+        omega
+      · omega
+  generalize payable inPart t.active p funds x.unpaid = pays at *
   clear_value paid
   subst same
   have e3 := (checkedSub_exact h3)
@@ -126,8 +140,7 @@ theorem payGains_exact {t : Terms} {p p' : Pool} {x x' : Trader} (h : (payGains 
     have := limit.toNat_lt
     by_cases none : pays.toNat = 0
     · omega
-    · have := enough (Nat.pos_of_ne_zero none)
-      omega
+    · rcases enough (Nat.pos_of_ne_zero none) with h | h <;> omega
   have s4 := add_toNat (a := p.lent) (b := pays - least pays p.cash) (by omega)
   refine ⟨rfl, e5, s3, ⟨?_, ?_, ?_⟩, ?_⟩ <;> dsimp only
   all_goals omega
@@ -152,6 +165,8 @@ def debtOf (q : Position) : Nat := lossOf q - q.trader.cash.toNat
 /-- The gain that is paid now. -/
 def paidOf (q : Position) : Nat :=
   if q.terms.active = true ∧ q.pool.owed.toNat + gainOf q - q.trader.unpaid.toNat ≤ fundsOf q.terms q.pool then gainOf q
+  else if q.terms.active = true then
+    q.pool.cash.toNat - (q.pool.owed.toNat + gainOf q - q.trader.unpaid.toNat - gainOf q)
   else 0
 def freedOf (q : Position) : Nat := q.trader.cash.toNat - lossOf q - keptOf q + paidOf q
 /-- What the lock lacks up to the maintenance margin. -/
@@ -174,7 +189,16 @@ theorem gain_or_loss (q : Position) : gainOf q = 0 ∨ lossOf q = 0 := by
 
 theorem paid_le (q : Position) : paidOf q ≤ gainOf q := by
   unfold paidOf
-  split <;> omega
+  split
+  · omega
+  split
+  · rename_i no a
+    have : q.pool.cash.toNat ≤ fundsOf q.terms q.pool := by
+      unfold fundsOf
+      omega
+    have : ¬ q.pool.owed.toNat + gainOf q - q.trader.unpaid.toNat ≤ fundsOf q.terms q.pool := fun h => no ⟨a, h⟩
+    omega
+  · omega
 
 theorem settleOne_exact {w w' : Purse} {q q' : Position} (h : (settleOne w q).eval = .ok (w', q')) :
     w'.free.toNat = w.free.toNat + freedOf q ∧ q'.debt.toNat = debtOf q ∧
@@ -187,27 +211,42 @@ theorem settleOne_exact {w w' : Purse} {q q' : Position} (h : (settleOne w q).ev
   obtain ⟨x3Is, got, left, flows', owed'⟩ := payGains_exact h3
   have sameCash : x2.cash = x1.cash := by rw [x2Is]
   have sameUnpaid : x2.unpaid = x1.unpaid := by rw [x2Is]
-  have paid : (if q.terms.active = true ∧ p1.owed.toNat ≤ fundsOf q.terms p1 then x2.unpaid.toNat else 0) =
+  have paid : (if q.terms.active = true ∧ p1.owed.toNat ≤ fundsOf q.terms p1 then x2.unpaid.toNat
+      else if q.terms.active = true ∧ true = true then p1.cash.toNat - (p1.owed.toNat - x2.unpaid.toNat) else 0) =
       paidOf q := by
     rw [sameUnpaid, unpaid]
-    unfold paidOf
-    change (if _ then gainOf q else 0) = _
+    change (if _ then gainOf q else if _ then p1.cash.toNat - (p1.owed.toNat - gainOf q) else 0) = _
+    simp only [and_true]
+    have cashLe (p : Pool) : p.cash.toNat ≤ fundsOf q.terms p := by
+      unfold fundsOf
+      omega
     rcases gain_or_loss q with none | none
-    · rw [none, ite_self, ite_self]
-    · have still : fundsOf q.terms p1 = fundsOf q.terms q.pool := by
-        obtain ⟨c1, i1, l1⟩ := flows
-        change lossOf q = 0 at none
-        change p1.cash.toNat = q.pool.cash.toNat + (min (lossOf q) _ - _) - 0 at c1
-        change _ = _ + min (min (lossOf q) _) _ at i1
-        change _ + min (min (lossOf q) _) _ = _ at l1
-        rw [none] at c1 i1 l1
+    · have z : paidOf q = 0 := by have := paid_le q; omega
+      rw [z, none]
+      split
+      · rfl
+      split
+      · rename_i no a
+        have : ¬ p1.owed.toNat ≤ fundsOf q.terms p1 := fun h => no ⟨a, h⟩
+        have := cashLe p1
+        exact Nat.sub_eq_zero_of_le (by omega)
+      · rfl
+    · obtain ⟨c1, i1, l1⟩ := flows
+      change lossOf q = 0 at none
+      change p1.cash.toNat = q.pool.cash.toNat + (min (lossOf q) _ - _) - 0 at c1
+      change _ = _ + min (min (lossOf q) _) _ at i1
+      change _ + min (min (lossOf q) _) _ = _ at l1
+      rw [none] at c1 i1 l1
+      have pool : p1.cash.toNat = q.pool.cash.toNat := by omega
+      have still : fundsOf q.terms p1 = fundsOf q.terms q.pool := by
         unfold fundsOf
-        rw [show p1.cash.toNat = q.pool.cash.toNat by omega, show p1.insurance.toNat = q.pool.insurance.toNat by omega,
+        rw [pool, show p1.insurance.toNat = q.pool.insurance.toNat by omega,
           show p1.lent.toNat = q.pool.lent.toNat by omega]
       have here : p1.owed.toNat = q.pool.owed.toNat + gainOf q - q.trader.unpaid.toNat := by
         change _ = _ + gainOf q at owed
         omega
-      rw [still, here]
+      rw [still, here, pool]
+      rfl
   dsimp only at got left flows' owed'
   rw [paid] at got left flows' owed'
   have need : x2.mm.toNat = needOf q := mm.trans (by rw [units]; rfl)
