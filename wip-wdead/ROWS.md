@@ -3,16 +3,17 @@
 Every sentence of the pages and protected files as they were at `e2d03e89aff4`, before the switch
 (percolator-lean#415, percolator-lean#420), with the file that derives it from the sentences of today's pages.
 
-- Passed: main `6c7cb15c`, with `wip-w143/derive/run.sh` (every file alone, axioms checked): all 93 files in one run,
-  then `OldExit` (rewritten), `OldQueueRows` (new) and three files with a new header again on the same main. A page that
-  is renumbered later is no reason to run a row again, unless a sentence that it uses got weaker.
+- Passed: `wip-w143/derive/run.sh` (every file alone, axioms checked). Main `6c7cb15c`: all 93 files of that time in one
+  run, then `OldExit` (rewritten), `OldQueueRows` (new) and three files with a new header. Main `add69491`: `OldTrade`
+  (now from the page alone), `OldCoreModel`, `OldLinkedCore`, `OldKeptPages`. A page that is renumbered later is no
+  reason to run a row again, unless a sentence that it uses got weaker.
 - "weaker" and "replaced by decision" are said where they hold; the file has the details.
 - A text without a theorem name is what the file's header says about the row.
 - "Left to the certification" (withdrawals): `certified_insuranceModule_withdraw_sound` on main.
-- Every row has a derivation or a decision that ended it. At least 35 rows are weaker than the old text; the header of a
-  file can name more differences (new premises, fields that are gone), which this table does not repeat.
-- Scope: the pages and the protected files. Other deleted files are not in this table. These had statements of their own,
-  not only proof steps, and nobody has compared them here: `AbstractKernelSpecs`, `AbstractKernelSpecsCtx`, `AbstractRelyGuarantee`, `AbstractVaultSpecsCollateral`, `AbstractWorld`, `AdlDustBoundary`, `CoreGenesisLedgerTrace`, `CoreGenesisTraceExtraWitness`, `CoreGenesisTraceOp23Witness`, `CoreGenesisTraceWitness`, `LedgerTraceOpAccounting`, `Promise6ProgCompanionCpi`, `Promise6ProgLinkedCpi`, `Promise6ProgLinkedWitness`, `PromiseCoreConservation`, `PromiseCoreCustodyNi`, `PromiseCoreDebitFwd`, `PromiseCoreKernelFwd`, `PromiseCoreMultiDex`, `PromiseCoreWaveHandlersSimple`, `PromiseCoreWorld`, `PromiseInsBufWithdrawFwd`, `PromiseLinkedCoreCpi`, `PromiseRewardAndOracles`, `Simd0460DslSafety`, `Simd0460Safety`, `TypedMatcherSpecs`, `TypedTradeDslBridge`.
+- Every row has a derivation or a decision that ended it. 37 rows of this file say "weaker"; the section "Weaker
+  points that stood only in the headers of the files" has the rest.
+- Pages that are still there: 342 of their 449 sentences and words are the same text today. The others are in the
+  tables or in "Pages that are still there".
 
 ## Derived (438)
 
@@ -213,7 +214,7 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 
 | old statement | derived in |
 |---|---|
-| `core_dispatch_bilateral_reduce_close_exists` | wip-wpin/derive/OldTrade: `reduce_at_mark`, `reduce_works`, `payer_closes`; the state afterwards (`Reduced`, `bilatMkt`): `call_reduced`; both together: `at_mark_reduced`, `works_reduced`. NOT from the page alone: that the two portfolios and the market keep their record marker comes from the program's proof (`Proofs/TradeStays`); sentence 11b names owner, size and SOL only |
+| `core_dispatch_bilateral_reduce_close_exists` | wip-wpin/derive/OldTrade: `reduce_at_mark`, `reduce_works`, `payer_closes`; the state afterwards (`Reduced`, `bilatMkt`): `call_reduced`; both together: `at_mark_reduced`, `works_reduced`. |
 | `partial_witness` | wip-wpin/derive/OldTrade: `payer_witness` |
 
 ### `Verify/PromiseCoreWaveHandlersTrade.lean`
@@ -674,7 +675,7 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | `DelayedExitLive` | wip-w185/DeriveOldWithdraw: weaker: delayed_exit_live; the limit of the request is what `Request.IsQueued` says |
 | `DispatchRejectsUnknownOpcode` | wip-wdead/derive/OldQueueRows: `unknown_refused` |
 | `OwnerOnlyReceiptFrame` | wip-w185/DeriveAudit: any_instruction, receipt_over_history |
-| `ShareLedgerGenesis` | wip-w185/DeriveAudit: weaker: the step of each operation (receipt and pool totals), no statement over a list of receipts |
+| `ShareLedgerGenesis` | wip-wdead/derive/OldKeptPages: `receipts_fit`, over every history; the step of each operation: wip-w185/DeriveAudit |
 | `WithdrawCashOnlyAndBounds` | wip-w185/DeriveAudit: weaker: payouts above 0 only, decision 5: DeriveOldWithdraw.cash_only_and_bounds; 9 bytes are refused |
 | `WithdrawLive` | wip-w185/DeriveOldWithdraw: weaker: live |
 | `WithdrawRejectsInvalidCall` | wip-w185/DeriveAudit: DeriveOldWithdraw.rejects_invalid_call |
@@ -885,3 +886,67 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 - `Core/Audit/WindDown.lean`: `WindDownPromises`
 - `Insurance/Audit/InsuranceCpi.lean`: `InsOwnedTypedGenesis`
 - `Insurance/CrossAudit.lean`: `RealCoreInsOwnedTypedPreserved`, `RealCoreNoForgePid`
+
+## Weaker points that stood only in the headers of the files
+
+| old statement | what today's sentence says less, or asks more |
+|---|---|
+| `ReachableClaimQuoteForwardLiveness` | `ClaimNeverStuck` asks more: the Core of the reward is Percolator's, called programs keep the token rules, the addresses belong to the program, no account is frozen |
+| `commitBasePublication_preserves_config` | recording a price also moves the word of the smoothed price, which the old handler wrote in another step; no loss |
+| `AdapterCrankGuardAndClamp`, `oracleAdapter_crank_respects_pin_and_auth`, `OracleAdapterPromises` | account 2 of the call to Core is the adapter's address, or it signed the transaction itself |
+| `certified_oracleAdapter_crank_sound` | the feed id is checked when the price is recorded, not by the crank |
+| `AdapterInitAuthAndPin` | "the market's status is not 3" is not said; no instruction writes that status any more |
+| `InitPoolCreatesBoundPool` | that the address of the pool did not sign is not said again; the instruction data changed |
+| `StartEpochConservesPotAndClearsTerminal` | without the fields that the record no longer has |
+| `refreshLeg_both`, `refreshLeg_auth_spec`, `clearDeadLeg_*`, `claimResolved_*`, `op13_*`, `op17_*` | ask for `Sane`, `VaultCovers` and `Limits`, which every reached chain has; no sums in the DEX record, no `cumBadDebtPaid`; that a market stays one is said of histories |
+| `EwmaCrankGuardAndBounds`, `EwmaCrankRejectsTerminatedOrSpoofed`, `EwmaTriggerSettleMonotonicAndFrame`, `EwmaTriggerSettleRejectsAfterHoursOrPremature` | what is said of the scaled quote asks a confidence limit of at most 100%, which is all that Init accepts; a confidence above the price is only "wider", not the exact number; the oracle's address signs the call, or who signed the transaction itself |
+| `LiquidateMode0BankruptcySafety`, `LiquidateMode1TakeoverAndPartial`, `LiquidateRejectsHealthyOrStale`, `healthy_position_immune_to_liquidation`, `compiled_liquidate_passes_guard`, `liquidate_summary` | replaced by the takeover (decided): closing a broke position pays nobody; a position under 3/5 of its margin can be taken though the portfolio is covered; unpaid gains protect only down to that floor; the healthy side of a hedge can be taken; a broke position in a market that winds down is closed at the last price; the fee is cash in the taker's portfolio |
+| `core_compiled_trace_preserves_globalInv` | no equality of the DEX's sums, which are gone; said of histories, not of any state |
+| `core_dispatch_nonbankrupt_preserves_buffer_21` | the buffer "does not fall if nobody is short there", no longer "is unchanged" |
+| `keeper_rate_noSatLoss`, `typedChainTrace_noSatLoss_discharge` | under another condition than the old one |
+| `LimitBookPromises` | no `paused` field; `CallerIs` reads one byte, no longer 20; extra accounts are refused |
+| `insCapGrows`, `insCancelRequeue_compose`, `insRequeue_stage`, `ins_cancel_requeue_cap_growth` | the slot of the request is no longer stored; to request again is to cancel and to request |
+
+## Pages that are still there
+
+| old statement | where it is today |
+|---|---|
+| `EwmaCrankGuardAndBounds` | wip-wsteps/derive/OldEwma: `crank_accepted`; who signs: `SignsOnlyAsItself` (EwmaCrankProgram) |
+| `EwmaCrankRejectsTerminatedOrSpoofed` | wip-wsteps/derive/OldEwma: `crank_rejects` |
+| `EwmaTriggerSettleMonotonicAndFrame` | wip-wsteps/derive/OldEwma: `settle_accepted` |
+| `EwmaTriggerSettleRejectsAfterHoursOrPremature` | wip-wsteps/derive/OldEwma: `settle_rejects` |
+| `PythFreshness`, `CustomQuoted`, `ChainlinkQuoted`, `SwitchboardQuoted`, `PythQuoted` | one reader for both programs: `FeedQuoted`, `Quoted` (EwmaCrankProgram, EwmaSettle) with `Custom`, `Pyth`, `Chainlink`, `Switchboard` (AdapterRead) |
+| `OneTargetPerProposal` | for any governance program, as it was: `oneTargetUnlessVetoAdd` (Incentives/Proofs/TargetsKept); the page now says more, for Percolator's Governance |
+| `TheVaultHoldsEveryStake`, `HistoryPromises` (Governance) | the same, with the SDK's `OnlyItSigns`; one sentence more (`TallyIsTheVotes`) |
+| `EarningStartsNow` | wip-w272/derive/DeriveEarning: `earning_starts_now` |
+| `FailedCallChangesNothing` | no sentence of a page: `Attempt.refused` in the SDK, for every program: a refused call changes nothing |
+| `Deposit.Works`, `Request.Works`, `Cancel.Works`, `Forfeit.Works`, `CloseReceipt.Works` | examples of a success; today `SomeCallSucceeds` |
+| `Fill.Allowed`, `Fill.Effect`, `Fill.FromPercolator`, `Eligible` | wip-wwords/MatcherOldFromNew: replaced by decision: fills by a call became quotes; words today: `Quoting`, `Answer`, `CanAnswer` |
+
+## Files that were deleted before the table was made
+
+| old statement | derived in |
+|---|---|
+| `PromiseCoreConservation`: `core_five_bucket_conservation`, `core_solvency_from_genesis` | wip-wdead/derive/OldCoreModel: `users_covered` (weaker: at most the vault, no exact sum) |
+| `PromiseCoreConservation`: `core_vault_debits_restricted` | wip-wdead/derive/OldCoreModel: `only_signers_lower_the_vault` (weaker: who signed; the list of the operations that pay is in wip-w143/derive/Outflow) |
+| `PromiseCoreConservation`: `core_vault_monotone_without_outflow` | wip-wdead/derive/OldCoreModel: `vault_never_falls` |
+| `PromiseCoreConservation`: `core_rules_and_authorities_frozen` | wip-w143/derive/Histories: `market_stays`, `market_frozen` |
+| `PromiseCoreConservation`: `genesis_deposit_trade_withdraw` | an example |
+| `PromiseCoreCustodyNi`: `hostile_counterparty_cannot_unilaterally_modify_flat`, `other_users_cannot_reduce_flat_cash` | wip-wdead/derive/OldCoreModel: `flat_step`, `flat_ever` |
+| `PromiseCoreCustodyNi`: `trade_requires_signature_or_opt_in` | wip-wdead/derive/OldCoreModel: `trade_needs_signature`, `matcher_trade_needs_consent` |
+| `PromiseCoreCustodyNi`: `withdrawal_requires_owner_signature`, `third_party_cannot_withdraw` | wip-wdead/derive/OldCoreModel: `withdrawal_needs_owner` |
+| `PromiseCoreCustodyNi`: `hostile_sibling_cannot_touch_locked_mm` | wip-wdead/derive/OldCoreModel: `other_market_keeps_lock` (weaker: by the owner's free money the lock of another market can grow, and it can shrink to the maintenance margin of today); to the last byte in a trade and a takeover: `trade_other_markets`, `takeover_other_markets` |
+| `PromiseCoreMultiDex`: `multi_dex_disjoint_isolation`, `multi_dex_ledger_isolated`, `multi_dex_market_rules_isolated` | wip-wdead/derive/OldCoreModel: `apart`, `apart_ever` (weaker: for portfolios over one step, for the DEX and its markets over any history) |
+| `PromiseCoreMultiDex`: `multi_dex_parallel_compose`, `two_dex_solvency_compose` | wip-wdead/derive/OldCoreModel: `both_covered` |
+| `PromiseCoreMultiDex`: `frozen_upgrade_authority_preserved` | not a promise of these programs: a rule of Solana's loader. AUDIT.md names what is assumed |
+| `PromiseCoreWorld` | the model of the two files above; its statements are theirs |
+| `AdlDustBoundary`: `adlDust_jump_boundary` | wip-wdead/derive/OldCoreModel: `cut_side_margin` |
+| `PromiseLinkedCoreCpi`: `linked_core_withdraw_allowed` | wip-wdead/derive/OldLinkedCore: `draw_is_allowed` |
+| `PromiseLinkedCoreCpi`: `linked_core_cash`, `linked_core_cash_writeback`, `CashEffect.commit`, `linked_core_credit`, `debit_headers` | wip-wdead/derive/OldLinkedCore: `draw_arrives`, `payment_arrives` |
+| `PromiseLinkedCoreCpi`: `linked_core_cpi_frame` | wip-wdead/derive/OldLinkedCore: `draw_frame` |
+| `PromiseLinkedCoreCpi`: `Payout.collateral` | ended: the Vault is out (percolator-lean#409) |
+| `PromiseCoreDebitFwd`: `dispatch_paid`, `linked_paid_exact`, `linked_core_debit_realizes_contract`, `coreDebitContract_enabled_iff_splTransfer`, `coreDebitContract_apply_effects` | wip-wdead/derive/OldLinkedCore: `pot_pays`; through a pool: `settles` in wip-w185/DeriveRealWithdraw |
+| `PromiseCoreDebitFwd`: `collat_*`, `coreCollatContract_*` | the call by the Vault ended (percolator-lean#409); Op 7 itself: wip-w143/derive/Withdraw |
+| `AbstractWorld`, `AbstractRelyGuarantee` | rules for composing steps, used by the files above; nothing about a program |
+| `PromiseRewardAndOracles`: `core_dispatch_funding_cap` | wip-w143/derive/Cranks |
+| `PromiseRewardAndOracles`: the bundles | lists of statements that have rows of their own. `ewmaOracle_init_pins_authorities` was only a name there: the sentence is `Init.WhoCan` and `Effect` (EwmaInit), the same today |

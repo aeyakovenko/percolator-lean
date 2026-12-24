@@ -25,8 +25,8 @@ Changed or weaker than before:
   in 64 bits, which agrees unless it wraps.
 - `settle_accepted` does not state the age limit for Chainlink and Switchboard feeds. The page does:
   `SettlePromises.chainlink` and `.switchboard`.
-- Open, "wwords: signer theorem": the old call bound (`UpdateOracleCpiBound`) also said that account 3 is the address
-  of the config's seeds. The page says only that account 3 is marked as signer.
+- The old call bound (`UpdateOracleCpiBound`) also said that account 3 is the address of the config's seeds. The page
+  says it in `SignsOnlyAsItself`: whoever signs the call has signed the transaction or has that address.
 
 `ewmaOracle_triggerSettle_requires_active_and_fresh_pyth` of `Verify/TypedCompanionFixes` is
 `triggerSettle_requires_active_and_fresh_pyth` below, from `settle_accepted`: the market is active and the Pyth
