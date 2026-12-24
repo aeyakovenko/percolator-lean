@@ -62,7 +62,6 @@ def row (c : Chain) (maker : Pubkey) (o : OrderLine) : MatcherAsk :=
   let m := marketAt c o.market
   { takerBuys := o.flag2
     oldPrice := decide ¬(m.status = STATUS_ACTIVE ∧ Young c m)
-    cut := decide ¬(m.oiLong = m.rawBasisLong ∧ m.oiShort = m.rawBasisShort)
     makerSide := match legsIn c maker o.market with
       | l :: _ => l.side
       | [] => SIDE_FLAT

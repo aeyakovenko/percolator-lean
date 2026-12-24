@@ -157,25 +157,6 @@ theorem row_is {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (sane 
         rw [Bool.and_eq_true, beq_iff_eq] at both
         exact h ⟨both.1, young.mp both.2⟩), decide_eq_true h]
       rfl
-  have cut : (if (((marketAsk.eval e.acct.data).long.units ^^^ (marketAsk.eval e.acct.data).long.contracts) |||
-        ((marketAsk.eval e.acct.data).short.units ^^^ (marketAsk.eval e.acct.data).short.contracts) == 0) = true
-        then (0 : UInt64) else 1) =
-      (if decide ¬((marketAt t.c e.key).oiLong = (marketAt t.c e.key).rawBasisLong ∧
-        (marketAt t.c e.key).oiShort = (marketAt t.c e.key).rawBasisShort) then (1 : UInt8) else 0).toUInt64 := by
-    have xor (a b : UInt64) : a ^^^ b = 0 ↔ a = b := UInt64.xor_eq_zero_iff
-    have or_ (a b : UInt64) : a ||| b = 0 ↔ a = 0 ∧ b = 0 := TradeFirstPass.or_zero a b
-    rw [TradeLook.ask_eval]
-    dsimp only
-    rw [market]
-    by_cases h : (Rec.Market.readBytes e.acct.data).oiLong = (Rec.Market.readBytes e.acct.data).rawBasisLong ∧
-        (Rec.Market.readBytes e.acct.data).oiShort = (Rec.Market.readBytes e.acct.data).rawBasisShort
-    · rw [ite_eq_left (by rw [beq_iff_eq, or_, xor, xor]; exact ⟨h.1.symm, h.2.symm⟩),
-        decide_eq_false (not_not_intro h)]
-      rfl
-    · rw [ite_eq_right (fun zero => by
-        rw [beq_iff_eq, or_, xor, xor] at zero
-        exact h ⟨zero.1.symm, zero.2.symm⟩), decide_eq_true h]
-      rfl
   have rest : (marketAsk.eval e.acct.data).id = (marketAt t.c e.key).marketId ∧
       (marketAsk.eval e.acct.data).mark = (marketAt t.c e.key).markPrice ∧
       band = (marketAt t.c e.key).imBps - (marketAt t.c e.key).mmBps := by
@@ -293,7 +274,7 @@ theorem row_is {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (sane 
   dsimp only
   rw [Row.mk.injEq]
   refine ⟨?_, rest.1, rfl, rest.2.1, rest.2.2, told⟩
-  rw [buys, old, cut, picked]
+  rw [buys, old, picked]
 
 /-! ### The call -/
 

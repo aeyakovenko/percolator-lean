@@ -268,7 +268,7 @@ theorem row_eq (ix : ByteArray) (j : Nat) (at_ : UInt64) (place : at_.toNat = 16
     rw [u64_add_toNat_noWrap (by omega), place]
   unfold MatcherRequest.row rowAt
   simp only [MatcherHead.size, MatcherAt.size, off MatcherAt.takerBuys (by decide), off MatcherAt.oldPrice (by decide),
-    off MatcherAt.cut (by decide), off MatcherAt.makerSide (by decide), off MatcherAt.marketId (by decide),
+    off MatcherAt.makerSide (by decide), off MatcherAt.marketId (by decide),
     off MatcherAt.qty (by decide), off MatcherAt.mark (by decide), off MatcherAt.bandBps (by decide),
     off MatcherAt.makerContracts (by decide)]
   rfl

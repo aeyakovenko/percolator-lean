@@ -121,12 +121,12 @@ def reads : Reads 7 1 96 424 18 Read MarketAsk Position Order where
   else return (counts, credT, credM)
 
 /-- One traded market of the request: the six words of a `MatcherAsk` (`Percolator.MatcherRequest`), which is what
-matchers read. `flags` holds its `takerBuys`, `oldPrice`, `cut` and `makerSide`, a byte each. -/
+matchers read. `flags` holds its `takerBuys`, `oldPrice` and `makerSide`, a byte each. -/
 structure Row where
   (flags marketId qty mark bandBps makerContracts : UInt64)
 
 /-- The row for a market in which the taker asks for `qty`, `q` the maker's position: `takerBuys`, `oldPrice` (the
-market is not active or its price not young), `cut` (a liquidation has cut a side), the maker's side and contracts, the
+market is not active or its price not young), the maker's side and contracts, the
 market's number and mark, and the band around it. The limit is not told. -/
 @[inline] def offerCalc (buys : UInt8) (qty limit slot : UInt64) (m : MarketAsk) (q : Position) : Scalar Row := do
   Scalar.require (limit != 0) Err.invalidInstructionData
@@ -135,10 +135,9 @@ market's number and mark, and the band around it. The limit is not told. -/
   -- rounded down, as the fill counts them
   let contracts ← TradeFill.worth side had
   let old : UInt64 := if isActive m.word0 && Portfolio.young m.mark slot m.lastSlot m.maxStale then 0 else 1
-  let cut := if ((m.long.units ^^^ m.long.contracts) ||| (m.short.units ^^^ m.short.contracts)) == 0 then 0 else 1
   let makerSide := pick q.long SIDE_LONG.toUInt64 (pick q.short SIDE_SHORT.toUInt64 SIDE_FLAT.toUInt64)
   let band ← checkedSub m.imBps m.mmBps
-  return ⟨MatcherRequest.flagsWord (pick buys.toUInt64 1 0) old cut makerSide, m.id, qty, m.mark, band, contracts⟩
+  return ⟨MatcherRequest.flagsWord (pick buys.toUInt64 1 0) old makerSide, m.id, qty, m.mark, band, contracts⟩
 
 /-- The request to the matcher is a `MatcherRequest` (`Percolator.MatcherRequest`): the head, with the number of rows
 and the request's number, then one `Row` per traded market. The matcher answers in its own account: `MRET`, status 0,

@@ -14,7 +14,7 @@ open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.PassedWalk LeanSVM.Verif
 /-- The row whose bytes start at `at_`. -/
 def rowAt (ix : ByteArray) (at_ : UInt64) : MatcherRow :=
   ⟨byteArrayRead ix (at_ + MatcherAt.takerBuys).toNat, byteArrayRead ix (at_ + MatcherAt.oldPrice).toNat,
-    byteArrayRead ix (at_ + MatcherAt.cut).toNat, byteArrayRead ix (at_ + MatcherAt.makerSide).toNat,
+    byteArrayRead ix (at_ + MatcherAt.makerSide).toNat,
     byteArrayReadU64 ix (at_ + MatcherAt.marketId).toNat, byteArrayReadU64 ix (at_ + MatcherAt.qty).toNat,
     byteArrayReadU64 ix (at_ + MatcherAt.mark).toNat, byteArrayReadU64 ix (at_ + MatcherAt.bandBps).toNat,
     byteArrayReadU64 ix (at_ + MatcherAt.makerContracts).toNat⟩

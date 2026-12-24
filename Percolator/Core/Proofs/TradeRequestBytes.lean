@@ -115,7 +115,7 @@ theorem all_toList (vs : List UInt64) (n : Nat) (is : n = 8 * vs.length) (small 
 /-- The six words of a row of the request. -/
 def rowOf (a : MatcherAsk) : Row :=
   let flag (b : Bool) : UInt8 := if b then 1 else 0
-  ⟨MatcherRequest.flagsWord (flag a.takerBuys).toUInt64 (flag a.oldPrice).toUInt64 (flag a.cut).toUInt64
+  ⟨MatcherRequest.flagsWord (flag a.takerBuys).toUInt64 (flag a.oldPrice).toUInt64
     a.makerSide.toUInt64, a.marketId, a.qty, a.mark, a.bandBps, a.makerContracts⟩
 
 def wordsOf (a : MatcherAsk) : List UInt64 :=
@@ -123,7 +123,7 @@ def wordsOf (a : MatcherAsk) : List UInt64 :=
   [r.flags, r.marketId, r.qty, r.mark, r.bandBps, r.makerContracts]
 
 theorem ask_bytes (a : MatcherAsk) (side : a.makerSide ≤ 2) : le (wordsOf a) = a.bytes := by
-  have flags := MatcherRequest.flagsWord_bytes a.takerBuys a.oldPrice a.cut a.makerSide side
+  have flags := MatcherRequest.flagsWord_bytes a.takerBuys a.oldPrice a.makerSide side
   dsimp only at flags
   unfold le wordsOf rowOf MatcherAsk.bytes
   simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, flags, List.append_assoc]

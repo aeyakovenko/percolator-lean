@@ -8,8 +8,8 @@ use crate::world::*;
 /// One market of the request, as in `Percolator/MatcherRequest.lean`.
 #[derive(Debug, PartialEq)]
 struct Told {
-    /// The taker buys, the price is old, a side is cut, and the side of the maker: 1 is long, 2 is short.
-    flags: [u8; 4],
+    /// The taker buys, the price is old, and the side of the maker: 1 is long, 2 is short.
+    flags: [u8; 3],
     market: u64,
     units: u64,
     mark: u64,
@@ -22,7 +22,7 @@ fn told(w: &World) -> Vec<Told> {
     let [request] = &w.inner[..] else { panic!("{} calls", w.inner.len()) };
     let number = |row: &[u8], at: usize| u64::from_le_bytes(row[at..at + 8].try_into().unwrap());
     let rows = request[16..].chunks(48).map(|r| Told {
-        flags: r[..4].try_into().unwrap(),
+        flags: r[..3].try_into().unwrap(),
         market: number(r, 8),
         units: number(r, 16),
         mark: number(r, 24),
@@ -100,11 +100,11 @@ fn what_the_matcher_is_told() {
     let amm = prop_amm(&mut w, 1_000 * U, &[btc]);
     let (ann, cat, dan) = (w.owner(46 * U), w.owner(300 * U), w.owner(300 * U));
     fill(&mut w, &amm, &ann, &[buy(btc, 4 * U)]).unwrap(); // at 100.9
-    let first = Told { flags: [1, 0, 0, 0], market: id, units: 4 * U, mark: PRICE, band_bps: 550, maker_contracts: 0 };
+    let first = Told { flags: [1, 0, 0], market: id, units: 4 * U, mark: PRICE, band_bps: 550, maker_contracts: 0 };
     assert_eq!(told(&w), [first]);
     fill(&mut w, &amm, &cat, &[buy(btc, 6 * U)]).unwrap();
     let next =
-        Told { flags: [1, 0, 0, 2], market: id, units: 6 * U, mark: PRICE, band_bps: 550, maker_contracts: 4 * U };
+        Told { flags: [1, 0, 2], market: id, units: 6 * U, mark: PRICE, band_bps: 550, maker_contracts: 4 * U };
     assert_eq!(told(&w), [next]);
 
     // Ann owes $51.60 and has $46. The buffer pays the rest, and the side of the PropAmm is cut.
@@ -114,13 +114,13 @@ fn what_the_matcher_is_told() {
     w.keeper();
     fill(&mut w, &amm, &dan, &[buy(btc, U)]).unwrap();
     let [row] = &told(&w)[..] else { panic!() };
-    assert_eq!((row.flags, row.mark), ([1, 0, 1, 2], 88 * U));
+    assert_eq!((row.flags, row.mark), ([1, 0, 2], 88 * U));
     w.check();
 
     w.wait(MAX_STALENESS + 1);
     let error = fill(&mut w, &amm, &dan, &[sell(btc, U)]).unwrap_err();
     assert!(error.contains("Custom(106)"), "{error}");
-    assert_eq!(told(&w)[0].flags, [0, 1, 1, 2]);
+    assert_eq!(told(&w)[0].flags, [0, 1, 2]);
 }
 
 /// Eight markets in one call. The taker's margin is checked once, after all of them.
