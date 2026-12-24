@@ -116,31 +116,4 @@ theorem close_marker (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
   obtain ⟨_, word⟩ := word
   exact Words.set_marker size tag _ (words_eq tag word)
 
-/-! ### The `i`-th passed market and its position -/
-
-section
-variable {len : UInt64} {chk : Query (Fin 2) len.toNat Unit} {dec : State → Scalar State}
-  {comp : State → Seen → Place → Scalar Written} {words : Written → LeanSVM.Writes}
-
-theorem leg_of (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
-    (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
-      d.calls) (sane : Sane d.c d.pid (d.key 0)) (i : Nat) (hi : i < (d.passed Rec.Market.readBytes).length) :
-    let l := positionIn (tableOf d) (recordOf (tableOf d) (d.passed Rec.Market.readBytes)[i].key)
-    l ∈ positions d.c (d.key 1) ∧ l.market = (d.passed Rec.Market.readBytes)[i].key ∧
-    ∃ hm : i < (mine d).length, (mine d)[i] = positionOf l (marketAt d.c l.market) d.c.slot := by
-  obtain ⟨list, perm, -, markets⟩ := mine_legs wf d ran sane
-  have hl : i < (legs d).length := by
-    unfold legs
-    rwa [List.length_map]
-  have at_ : (legs d)[i] = positionIn (tableOf d) (recordOf (tableOf d) (d.passed Rec.Market.readBytes)[i].key) := by
-    simp only [legs, List.getElem_map]
-  have key : (legs d)[i].market = (d.passed Rec.Market.readBytes)[i].key := by
-    have := congrArg (fun l => l[i]?) markets
-    simpa [hi, hl] using this
-  rw [at_] at key
-  refine ⟨at_ ▸ perm.mem_iff.mp (List.getElem_mem hl), key, by rw [list, List.length_map]; exact hl, ?_⟩
-  simp only [list, List.getElem_map, at_]
-
-end
-
 end Percolator.Core.Proofs.PortfolioKeeps
