@@ -302,6 +302,19 @@ theorem payerPays : InitPoolCall.PayerPaysTheRent := by
   refine d.onlyChanges writes (fun p member => (List.not_mem_nil member).elim) (fun k member => ?_)
   exact member
 
+theorem takesNothingFromData : InitPoolCall.TakesNothingFromData := by
+  intro kind d ok holds
+  obtain ⟨_, paid, _, _⟩ := made d ok
+  have none : missing d.c.rent d.pool Pool.size = 0 := by
+    refine Nat.eq_zero_of_not_pos fun need => ?_
+    have less : (d.c.acctOrEmpty (d.key InitPool.pool)).lamports.toNat <
+        rentExemptMinBalance d.c.rent Pool.size.toNat := Nat.lt_of_sub_pos need
+    exact holds ((success d ok).2.created.payerEmpty less ▸ rfl)
+  have total := paid.1
+  rw [none] at total
+  have same : d.payer.committed.lamports = d.payer.old.lamports := UInt64.toNat_inj.mp total
+  rw [paid.2, same]
+
 /-! ### Examples -/
 
 open Percolator.Insurance.Abi
@@ -416,7 +429,7 @@ theorem works : InitPoolCall.Works := by
   rw [some_]
   decide
 
-theorem promises : InitPoolCall.Promises := ⟨onlyAndAlways, exactlyThisPool, payerPays, works⟩
+theorem promises : InitPoolCall.Promises := ⟨onlyAndAlways, exactlyThisPool, payerPays, takesNothingFromData, works⟩
 
 end Percolator.Insurance.Proofs.InitPoolPromises
 

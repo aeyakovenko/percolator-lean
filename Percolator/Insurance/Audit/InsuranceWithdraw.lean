@@ -1,6 +1,8 @@
+import LeanSVM.Verify.CalleeAnswers
 import LeanSVM.Verify.CalleeDeployed
 import LeanSVM.Verify.TokenWords
 import Percolator.Core.Audit.Accounts
+import Percolator.Core.Audit.Payment
 import Percolator.Core.Program
 import Percolator.Insurance.Audit.InsuranceClose
 import Percolator.Insurance.Audit.InsuranceForfeit
@@ -24,8 +26,8 @@ transaction before the withdrawal. What a loser can never repay is written off w
 Lent money does not lock you in, unless all of the insurance is lent, or so much that your part is less than one unit:
 otherwise you can always leave with your part of the rest (7).
 
-**WARNING.** The pool accepts any program as Core. Only 8 is about the real one. And the receiving account need not be
-yours: check it before you sign.
+**WARNING.** The pool accepts any program as Core. Only 1b and 8 are about the real one. And the receiving account
+need not be yours: check it before you sign.
 -/
 set_option autoImplicit false
 
@@ -40,6 +42,10 @@ svm_call Withdraw (kind : PoolKind) accounts InsuranceModule.Withdraw entry Insu
 /-- The cash that a market holds for this kind of pool. -/
 def cashIn (kind : PoolKind) (m : Percolator.Rec.Market) : Nat :=
   match kind with | .insurance => m.insurance.toNat | .buffer => m.buffer.toNat
+
+/-- The key that a market names for this kind of pool. -/
+def keyIn (kind : PoolKind) (m : Percolator.Rec.Market) : Pubkey :=
+  match kind with | .insurance => m.insuranceAuth | .buffer => m.bufferAuth
 
 /-- Of the market only this cash is different. -/
 def OnlyCashChanges (kind : PoolKind) (old new : Percolator.Rec.Market) : Prop :=
@@ -121,12 +127,42 @@ def CoreAccepts : Prop :=
 /-- The program that the pool names as Core runs Percolator Core, and what it writes comes back. This is about what is
     deployed, so it is assumed. -/
 def CoreIsDeployed : Prop := Deployed d.core.key Percolator.Core.program d.cpi d.linked
+
+/-- What the real Core asks of this payment and `Allowed` does not say. The market and the dex are live records of
+    Core, and the market names this pool. The mint and the vault are those of the dex, the receiving account exists, the
+    token accounts are in order and the vault holds the payout. None of the three accounts that Core may write to is a
+    program, this program is not the token program, and no account is larger than Solana allows. -/
+def CoreWouldPay : Prop :=
+  let m := d.mkt.before
+  let dex := Percolator.Rec.Dex.readBytes d.dex.old.data
+  IsRecord d.dex.old d.core.key Percolator.Rec.Dex.size Percolator.Rec.Dex.marker ∧
+  IsRecord d.mkt.old d.core.key Percolator.Rec.Market.size Percolator.Rec.Market.marker ∧
+  m.dex = d.dex.key ∧ keyIn kind m = d.pool.key ∧ d.pool.key ≠ Pubkey.zero ∧
+  d.vault.key = dex.vaultPda ∧ d.mint.key = dex.quoteMint ∧ d.dest.old.lamports ≠ 0 ∧ d.vault.old.lamports ≠ 0 ∧
+  Percolator.Core.Audit.Payment.VaultReady d.core.key d.dex.key dex.vaultBump dex.decimals d.vault.old d.mint.old
+    d.dest.old d.vault.key d.mint.key (UInt64.ofNat d.payout) ∧
+  (∀ a ∈ [d.mkt.old, d.dest.old, d.vault.old], a.executable = false) ∧ d.pid ≠ splTokenProgId ∧
+  ∀ a ∈ d.asked, (d.c.acctOrEmpty a.1).data.size ≤ MAX_PERMITTED_DATA_LENGTH
+
+/-- ASSUMED about Solana, and only for 1b: a call of the real Core that would succeed does succeed
+    (`AnswersIfRuns`), on every chain that Core may be shown: the pool and the receipt have other data. -/
+def CoreAnswers : Prop :=
+  ∀ c₁ : Chain, (∀ k, k ≠ d.pool.key → k ≠ d.receipt.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k) →
+    (∀ k, c₁.acctOrEmpty k = { d.c.acctOrEmpty k with data := (c₁.acctOrEmpty k).data } ∧
+      (c₁.acctOrEmpty k).data.size = (d.c.acctOrEmpty k).data.size) →
+    AnswersIfRuns d.cpi d.pid d.core.key Percolator.Core.program d.request d.asked c₁
 end Withdraw
 
 /-- 1. Only the owner can withdraw, and only when it is allowed. So shares are never given up for nothing. When it is
     allowed and Core accepts, it succeeds. -/
 def Withdraw.OnlyAndAlwaysIfAllowed : Prop := Withdraw.ExactlyThisManyAccounts ∧
   ∀ {kind} (d : Withdraw kind), (d.ok → d.Allowed) ∧ (d.Allowed → d.CoreAccepts → d.ok)
+
+/-- 1b. If Core is the real one, its own visible conditions are enough: it is a live market that names this pool,
+    there is enough in it, the token accounts are in order. Then an allowed withdrawal succeeds. Nothing is assumed
+    about what Core answers, only that Solana runs a call that would succeed. -/
+def Withdraw.SucceedsWithTheRealCore : Prop := ∀ {kind} (d : Withdraw kind),
+  d.Allowed → d.CoreWouldPay → d.CoreAnswers → d.ok
 
 /-- 2. Core is asked once, for exactly the payout, to the account that you named, and accepted it. Only the pool
     signs. -/
@@ -215,15 +251,16 @@ def Withdraw.ARequestLeadsOut : Prop := ∀ {kind} (r : Request) (w : Withdraw k
   0 < w.least → w.least ≤ w.payout → w.ok
 
 /-- 10. There are examples that work, for both kinds, with a waiting time and without, while money is lent out, and one
-    that follows a request. (Core is a stand-in there, that accepts and moves no money.) And one with the real Core, for
-    8. -/
+    that follows a request. (Core is a stand-in there, that accepts and moves no money.) And for both kinds one with
+    the real Core, that meets all that 1b and 8 ask. -/
 def Withdraw.Works : Prop :=
   (∀ kind, (∃ d : Withdraw kind, d.ok ∧ d.waits) ∧ ∃ d : Withdraw kind, d.ok ∧ ¬ d.waits) ∧
   (∃ d : Withdraw .insurance, d.ok ∧ d.mkt.before.insFronted ≠ 0) ∧
   (∃ (r : Request) (w : Withdraw .insurance), r.ok ∧ w.Follows r ∧ w.ok) ∧
-  ∀ kind, ∃ d : Withdraw kind, d.ok ∧ d.CoreIsDeployed
+  ∀ kind, ∃ d : Withdraw kind,
+    d.ok ∧ d.Allowed ∧ d.CoreWouldPay ∧ d.CoreAnswers ∧ d.CoreIsDeployed
 
 def Withdraw.Promises : Prop :=
-  OnlyAndAlwaysIfAllowed ∧ AsksCoreForThePayout ∧ PoolHasFewer ∧ ReceiptHasFewer ∧ OthersDoNotLose ∧
-  NothingElse ∧ NobodyIsStuck ∧ ThePayoutArrives ∧ ARequestLeadsOut ∧ Works
+  OnlyAndAlwaysIfAllowed ∧ SucceedsWithTheRealCore ∧ AsksCoreForThePayout ∧ PoolHasFewer ∧ ReceiptHasFewer ∧
+  OthersDoNotLose ∧ NothingElse ∧ NobodyIsStuck ∧ ThePayoutArrives ∧ ARequestLeadsOut ∧ Works
 end Percolator.Insurance.Audit

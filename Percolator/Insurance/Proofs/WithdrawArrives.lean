@@ -51,7 +51,7 @@ theorem transferred_same {c c' e e' : Chain} {mint src dst auth : Pubkey} {amoun
 
 /-! ### What Core does -/
 
-private theorem askedIs {ix : ByteArray} {op : UInt8} {v : UInt64} (data : ix.data.toList = op :: u64ToLeBytes v) :
+theorem askedIs {ix : ByteArray} {op : UInt8} {v : UInt64} (data : ix.data.toList = op :: u64ToLeBytes v) :
     byteArrayReadU64 ix 1 = v ∧ 0 < ix.size ∧ byteArrayRead ix 0 = op := by
   obtain rfl : ix = ⟨(op :: u64ToLeBytes v).toArray⟩ := by
     apply ByteArray.ext

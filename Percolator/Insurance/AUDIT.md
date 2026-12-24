@@ -19,6 +19,7 @@ the Core you mean.
 | `CancelWithdraw` (op 5) | [`Audit/InsuranceCancel.lean`](./Audit/InsuranceCancel.lean) |
 | `Forfeit` (op 6) | [`Audit/InsuranceForfeit.lean`](./Audit/InsuranceForfeit.lean) |
 | Since when shares earn, all operations | [`Audit/InsuranceEarning.lean`](./Audit/InsuranceEarning.lean) |
+| That there is no other operation | [`Audit/InsuranceProgram.lean`](./Audit/InsuranceProgram.lean) |
 | The two records | [`Impl/Records.lean`](./Impl/Records.lean) |
 | The handlers | [`Impl/`](./Impl) |
 | Account layouts and instruction bytes as plain numbers | [`Abi/Insurance.lean`](./Abi/Insurance.lean) |
