@@ -2,7 +2,7 @@ import LeanSVM.Verify.PromiseHistory
 import LeanSVM.Verify.TransactionStepFacts
 import Percolator.Insurance.Proofs.CancelPromises
 import Percolator.Insurance.Proofs.ClosePromises
-import Percolator.Insurance.Proofs.DepositExamples
+import Percolator.Insurance.Proofs.DepositRealCore
 import Percolator.Insurance.Proofs.ExitExamples
 import Percolator.Insurance.Proofs.InitPoolPromises
 import Percolator.Insurance.Proofs.WithdrawRealCore
@@ -17,8 +17,9 @@ import Percolator.Insurance.Audit.InsuranceWithdraw
 
 /-
 The old statements of the Insurance audit pages (`Audit/Insurance.lean`, `Audit/InsuranceCpi.lean`, `CrossAudit.lean`),
-from the new promises. `DeriveWithdraw.*` is w272's (w272-pool-scratch 219b9719, `wip-w272/derive/`);
-`DeriveInitPool.*`, `DeriveRealWithdraw.*` and `DeriveExitTrace.*` are in `wip-w185/`.
+from the new promises. `DeriveWithdraw.*` is in `wip-w185/DeriveOldWithdraw.lean`; `DeriveInitPool.*`,
+`DeriveRealWithdraw.*` and
+`request_then_withdraw` (DeriveExitTrace) are in `wip-w185/`.
 
 OwnerOnlyReceiptFrame: any_instruction, receipt_over_history
 ShareLedgerGenesis: weaker: the step of each operation (receipt and pool totals), no statement over a list of receipts
@@ -34,15 +35,15 @@ WithdrawCashOnlyAndBounds: weaker: payouts above 0 only, decision 5: DeriveWithd
 WithdrawRejectsInvalidCall: DeriveWithdraw.rejects_invalid_call
 InsurancePromises: DeriveInitPool.created, CloseReceipt.Promises
 
-The market-and-insurance laws of Core (`PromiseCoreMktInsLaw`). `OldFromNewHistories.*` is w143's (w143-derive
-35c2ee96, `wip-w143/derive/Histories.lean`).
+The market-and-insurance laws of Core (`PromiseCoreMktInsLaw`). `OldFromNewHistories.*` is in
+`wip-w143/derive/Histories.lean`, `buffer_by_row` in `wip-wdead/derive/BufferByRow.lean`.
 
 core_op_mktInsStepLaw: weaker: OldFromNewHistories.insurance_law and resolved_stays, stated for markets with an insurance key
 core_dispatch_mktInsStepLaw: weaker: as core_op_mktInsStepLaw
   A market without an insurance key can hold insurance (it need not stay 0). `Headline.InsuranceFallsOnlyByItsKey` says
   that there lying and lent insurance do not fall until the market is resolved, `LendsOnlyUpToTheLimit` bounds the
   lending, and `ResolveCall.Effect` with `settled` says that what is left goes to the rewards. All three are proved.
-core_op_mktBufStepLaw: weaker: resolved_stays; per call Headline.BufferPaysOnlyPriceRisk; nothing on bad debt paid
+core_op_mktBufStepLaw: weaker: buffer_by_row, resolved_stays, Headline.BufferPaysOnlyPriceRisk; no bad debt counter
 core_dispatch_mktBufStepLaw: weaker: as core_op_mktBufStepLaw
 CompiledInsStep.combined: open
 core_buf_trace_preserves: open
@@ -254,7 +255,7 @@ structure All : Prop where
 theorem all_hold : All :=
   ⟨Percolator.Insurance.Proofs.CancelPromises.cancel_promises, Percolator.Insurance.Proofs.ExitExamples.request_promises,
     Percolator.Insurance.Proofs.ExitExamples.forfeit_promises, Percolator.Insurance.Proofs.ClosePromises.close_promises,
-    Percolator.Insurance.Proofs.WithdrawRealCore.promises, Percolator.Insurance.Proofs.DepositExamples.deposit_promises,
+    Percolator.Insurance.Proofs.WithdrawRealCore.promises, Percolator.Insurance.Proofs.DepositRealCore.deposit_promises,
     Percolator.Insurance.Proofs.InitPoolPromises.promises, Percolator.Insurance.Proofs.Program.onlyListed⟩
 
 /-- A receipt whose owner did not sign is kept, by every instruction of the program that succeeds. -/
