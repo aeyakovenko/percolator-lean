@@ -23,7 +23,7 @@ variable {ins core : Deployment} {p : Pool} {k : Pubkey} {a b c c' : Chain}
 /-- A resolved market has lent nothing. -/
 theorem no_loan (reached : Reached Percolator.Core.program core a) (is : PairedWith core p k a)
     (resolved : (marketAt a p.market).status = STATUS_RESOLVED) : (marketAt a p.market).insFronted = 0 :=
-  (((reached_sane opsStep reached).2 p.dex).2.2.1 _ is.1).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 resolved
+  (((reached_sane opsStep reached).2 p.dex).2.2.1 _ is.1).1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 resolved
 
 /-- An ended market has nothing behind its pool, of either kind. -/
 theorem ended_empty (reached : Reached Percolator.Core.program core a) (is : PairedWith core p k a)
