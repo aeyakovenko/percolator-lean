@@ -50,7 +50,7 @@ def receiptAccount (kind : PoolKind) (waits : Bool) : ChainAcct :=
      (Receipt.poolOff.toNat, pubkeyToBytes (address kind waits).1),
      (Receipt.ownerOff.toNat, pubkeyToBytes insOwnerKey),
      (Receipt.lastDepositSlotOff.toNat, u64ToLeBytes 20), (Receipt.pendingWithdrawSharesOff.toNat, u64ToLeBytes 400),
-     (Receipt.withdrawUnlockSlotOff.toNat, u64ToLeBytes 150), (Receipt.withdrawRequestSlotOff.toNat, u64ToLeBytes 50),
+     (Receipt.withdrawUnlockSlotOff.toNat, u64ToLeBytes 150),
      (Receipt.exitCapPayoutOff.toNat, u64ToLeBytes 2_400)], false⟩
 
 /-- The market has 10,000 of each kind of money. It has also lent `lent` to winners. -/

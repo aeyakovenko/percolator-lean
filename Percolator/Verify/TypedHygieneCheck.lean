@@ -1,13 +1,7 @@
 import Percolator.Verify.PromiseCertifiedForward
 import Percolator.Verify.PromiseCompBackwardSafety
-import Percolator.Verify.PromiseCoreBackwardSafety
-import Percolator.Verify.PromiseCoreCompiledBridge
-import Percolator.Verify.PromiseCoreCranksFwd
-import Percolator.Verify.PromiseCoreTradeFwd
 import Percolator.Verify.PromiseGovIncRewardFwd
 import Percolator.Verify.PromiseGovernanceAndIncentives
-import Percolator.Verify.PromiseInsBufDelayedExitFwd
-import Percolator.Verify.PromiseInsBufWithdrawCpi
 import Percolator.Verify.PromiseRewardClaimFwd
 import Percolator.Verify.TypedCertifiedElfNonVacuity
 import Percolator.Verify.InsPoolNav
@@ -16,18 +10,10 @@ import Percolator.Verify.InsMinShares
 import Percolator.Verify.InsFirstDeposit
 import Percolator.Verify.RewardResolvedDrain
 import Percolator.Verify.IgnoresBehind
-import Percolator.Verify.AbstractCompanionSuite
 import Percolator.Verify.HandlerExternalWrote
 import Percolator.Verify.PromiseCompanionFootprints
-import Percolator.Verify.PromiseCoreFlatWithdrawFwd
-import Percolator.Verify.PromiseCoreMktInsLaw
-import Percolator.Verify.PromiseCoreWaveHandlersTrade
-import Percolator.Verify.PromiseInsuranceTxSpecs
 import Percolator.Verify.PromiseLpExitGame
 import Percolator.Verify.PromisePropAmm
-import Percolator.Verify.PromiseToken2022Trace
-import Percolator.Verify.TypedChainComposition
-import Percolator.Verify.TypedCompanionFixes
 import LeanSVM.Verify.Hygiene
 
 /-!

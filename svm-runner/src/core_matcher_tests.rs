@@ -285,6 +285,29 @@ fn pay_in_buy_sell_and_take_out_at_once() {
     w.check();
 }
 
+/// Eight markets in one call to a limit book: each is filled by its own resting order, at the order's price.
+#[test]
+fn eight_resting_orders_with_one_signature() {
+    let mut w = World::new();
+    let markets: Vec<Address> = (0..8).map(|_| w.market()).collect();
+    let program = Address::new_unique();
+    w.svm.add_program(program, &elf("limit_matcher.so")).unwrap();
+    let book = limit_book(&mut w, program, 1_000 * U);
+    let ann = w.owner(1_000 * U);
+    for (place, mkt) in markets.iter().enumerate() {
+        rest_at(&mut w, &book, place as u8, *mkt, place % 2 == 1, U, PRICE);
+    }
+    let asks: Vec<Ask> =
+        markets.iter().enumerate().map(|(i, m)| if i % 2 == 0 { buy(*m, U) } else { sell(*m, U) }).collect();
+    let (cu, bytes) = fill(&mut w, &book, &ann, &asks).unwrap();
+    println!("       [core] eight markets with a limit book: {cu} CU, {bytes} bytes");
+    for mkt in &markets {
+        assert_eq!((w.units(&ann, *mkt), w.units(&book.owner, *mkt)), (U, U));
+    }
+    w.check();
+    fill(&mut w, &book, &ann, &asks).expect_err("the orders are used up");
+}
+
 /// A resting order takes a trader out at a price inside the band, 5% here. Farther away the book refuses, and both
 /// have to sign.
 #[test]
