@@ -173,30 +173,70 @@ theorem allowed' : pays'.Allowed := by
     ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩, by decide +kernel, by decide +kernel, by decide +kernel,
     by decide +kernel, by decide +kernel, by decide +kernel⟩
 
+/-- But for `cleo`'s receipt, the accounts are those of `buffered`. -/
+theorem old_at (k : Pubkey) (no : k ≠ second) : before.acctOrEmpty k = (chain buffered).acctOrEmpty k := by
+  unfold Chain.acctOrEmpty before
+  rw [put_other (show k ≠ blankAcct.key from no)]
+
 theorem accepted' : pays'.CoreAccepts := by
-  have request_ : pays'.request = request' := by decide +kernel
+  have request_ : pays'.request = request' := by
+    have kind_ : pays'.pool.before.poolKind = 0 := by decide +kernel
+    have amount_ : byteArrayReadU64 pays'.ix 1 = 500000000 := by decide +kernel
+    unfold Deposit.request
+    rw [kind_, amount_]
+    rfl
   refine ⟨?_, fun c₁ ⟨others, _⟩ => ?_⟩
   · change ∀ a ∈ [before.acctOrEmpty dex, before.acctOrEmpty market, before.acctOrEmpty cleoTokens,
       before.acctOrEmpty vault], a.executable = false
     decide +kernel
   · rw [request_]
     refine real'.accepts fun a member => ?_
-    have away : ∀ a ∈ asked', a.1 ≠ insuranceKey ∧ a.1 ≠ second ∧
-        before.acctOrEmpty a.1 = (chain buffered).acctOrEmpty a.1 := by decide +kernel
-    obtain ⟨notPool, notReceipt, same⟩ := away a member
-    exact (others a.1 notPool notReceipt).trans same
+    have away : ∀ a ∈ asked', a.1 ≠ insuranceKey ∧ a.1 ≠ second := by decide +kernel
+    obtain ⟨notPool, notReceipt⟩ := away a member
+    exact (others a.1 notPool notReceipt).trans (old_at a.1 notReceipt)
 
 theorem ok' : pays'.ok := DepositPromises.works_if _ allowed' accepted'
 
 /-! ### What is there then -/
 
-/-- The pool and the receipt as the deposit leaves them. -/
-noncomputable def poolNow : ChainAcct := DepositPromises.withWords (before.acctOrEmpty insuranceKey)
-  (Pool.set [.totalShares (DepositPromises.plan pays').newTotal]).words
-noncomputable def receiptNow : ChainAcct :=
-  DepositPromises.withWords blankAcct (Receipt.set (DepositPromises.receiptFields pays')).words
+/- The new numbers are written out, so that the kernel works them out once and not for every byte that it reads. -/
+theorem plan_is : DepositPromises.plan pays' = ⟨500000000, 2100000000, 500000000⟩ := by
+  have minted : (DepositPromises.plan pays').minted = 500000000 := by decide +kernel
+  have total : (DepositPromises.plan pays').newTotal = 2100000000 := by decide +kernel
+  have shares : (DepositPromises.plan pays').newShares = 500000000 := by decide +kernel
+  refine Eq.trans (b := ⟨(DepositPromises.plan pays').minted, (DepositPromises.plan pays').newTotal,
+    (DepositPromises.plan pays').newShares⟩) rfl ?_
+  rw [minted, total, shares]
+
+def receiptPuts : List Receipt.Put :=
+  [.header, .shares 500000000, .pool insuranceKey, .owner cleoKey, .lastDepositSlot buffered.slot,
+    .startSlot buffered.slot, .minShares 500000000]
+
+theorem puts_are : DepositPromises.receiptFields pays' = receiptPuts := by
+  have pool : pays'.pool.key = insuranceKey := rfl
+  have owner : pays'.owner.key = cleoKey := rfl
+  have slot : pays'.c.slot = buffered.slot := rfl
+  have first : pays'.receipt.before.shares = 0 := by decide +kernel
+  unfold DepositPromises.receiptFields receiptPuts
+  rw [plan_is, pool, owner, slot, first]
+  rfl
+
+/- The two accounts are written out as words, so that the kernel works their bytes out once, here, and not again
+in every premise that reads them. -/
+def poolNow : ChainAcct := (insurancePoolOf 2100000000).at_ insuranceKey
+def receiptNow : ChainAcct := (⟨insurer, 10000000, words 128 [(0, 1381191241), (8, 500000000),
+  (16, 2519544817045158905), (24, 7500280602427027394), (32, 15521518179844873505), (40, 15478295245594853938),
+  (48, 23), (80, 1000), (104, 1000), (120, 500000000)]⟩ : Body).at_ second
+
+theorem pool_is : DepositPromises.withWords (before.acctOrEmpty insuranceKey)
+    (Pool.set [.totalShares 2100000000]).words = poolNow :=
+  accounts_eq (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+
+theorem receipt_is : DepositPromises.withWords blankAcct (Receipt.set receiptPuts).words = receiptNow :=
+  accounts_eq rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+
 /-- The chain of Core after the payment, with the two accounts of the Insurance program. -/
-noncomputable def after : Chain := put (put (chain paidW) poolNow) receiptNow
+def after : Chain := put (put (chain paidW) poolNow) receiptNow
 
 theorem written : pays'.committed.acctOrEmpty insuranceKey = poolNow ∧
     pays'.committed.acctOrEmpty second = receiptNow := by
@@ -205,7 +245,9 @@ theorem written : pays'.committed.acctOrEmpty insuranceKey = poolNow ∧
   obtain ⟨-, -, -, isReceipt⟩ := DepositPromises.receipt_has_more pays' ok'
   have first : pays'.pool.new = pays'.pool.committed := pays'.after_survivor ok' isPool.1
   have other : pays'.receipt.new = pays'.receipt.committed := pays'.after_survivor ok' isReceipt.1
-  exact ⟨first.symm.trans pool, other.symm.trans receipt⟩
+  rw [plan_is] at pool
+  rw [puts_are] at receipt
+  exact ⟨first.symm.trans (pool.trans pool_is), other.symm.trans (receipt.trans receipt_is)⟩
 
 theorem keys_apart : poolNow.key = insuranceKey ∧ receiptNow.key = second := ⟨by decide +kernel, rfl⟩
 
@@ -217,15 +259,12 @@ theorem after_at (k : Pubkey) : after.accts k =
 /-- What Core changed, the deposit leaves as Core left it. -/
 theorem same_core : ∀ k ∈ [dex, market, cleoTokens, vault],
     pays'.committed.acctOrEmpty k = (chain paidW).acctOrEmpty k := by
-  have oldAt (k : Pubkey) (no : k ≠ second) : before.acctOrEmpty k = (chain buffered).acctOrEmpty k := by
-    unfold Chain.acctOrEmpty before
-    rw [put_other (show k ≠ blankAcct.key from no)]
   obtain ⟨-, moved, cash, rest⟩ := DepositArrives.moneyArrives pays' ok' real'.deployed
   change Transferred _ _ _ cleoTokens vault cleoKey _ at moved
   have source : pays'.c.acctOrEmpty cleoTokens = (tokensOf cleoKey 3000000000).at_ cleoTokens :=
-    (oldAt cleoTokens (by decide)).trans (holds (w := buffered) cleoTokens_in)
+    (old_at cleoTokens (by decide)).trans (holds (w := buffered) cleoTokens_in)
   have pot : pays'.c.acctOrEmpty vault = (tokensOf vault 5310000000).at_ vault :=
-    (oldAt vault (by decide)).trans (holds (w := buffered) vault_in)
+    (old_at vault (by decide)).trans (holds (w := buffered) vault_in)
   have plain := token_plain cleoKey 3000000000 cleoTokens
   rw [← source] at plain
   have left_ := moved.left
@@ -245,7 +284,7 @@ theorem same_core : ∀ k ∈ [dex, market, cleoTokens, vault],
   obtain ⟨dexStays, owner, lamports⟩ := core_accounts pays' ok' real'.deployed
     (sizes_before ⟨dex, true⟩ (.tail _ (.tail _ (.tail _ (.head _)))))
   have was : pays'.c.acctOrEmpty market = buffered.market.at_ market :=
-    (oldAt market (by decide)).trans (holds (w := buffered) market_in)
+    (old_at market (by decide)).trans (holds (w := buffered) market_in)
   have is := DepositArrives.marketStays pays' ok' real'.deployed
   change Percolator.Core.Audit.MarketOf pays'.committed program dex market at is
   change (pays'.committed.acctOrEmpty market).owner = (pays'.c.acctOrEmpty market).owner at owner
@@ -272,7 +311,7 @@ theorem same_core : ∀ k ∈ [dex, market, cleoTokens, vault],
   intro k member
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl | rfl | rfl
-  · exact dexStays.trans (oldAt dex (by decide))
+  · exact dexStays.trans (old_at dex (by decide))
   · refine Eq.trans ?_ (holds (w := paidW) market_in).symm
     have shell := Core.Proofs.Committed.shell pays' market
     rw [was] at shell
@@ -427,7 +466,6 @@ theorem core_history : Reached Percolator.Core.program dep after := by
 
 def both : Leavers := [(insuranceShares, poolTokens), (second, cleoTokens)]
 
-set_option maxHeartbeats 1000000 in
 /-- **The premises of `ShareValue` 10 hold together for two depositors with the real Core, and both get out.** -/
 theorem two_leave : ∃ c', Leave .insurance insurer program insuranceKey after both c' ∧ c'.slot = after.slot ∧
     (∀ b ∈ both, held c' b.1 = 0) ∧ (receiptAt after insuranceShares).owner ≠ (receiptAt after second).owner := by
