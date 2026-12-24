@@ -675,8 +675,15 @@ theorem reduced {d : Deal} {f : Fill} (r : BothReduce d f) (moves : PositionsMov
   rw [market_owes isMarket, market_owes isMarket'] at booked
   have buffer : (f.m d.after).buffer = (f.m d.before).buffer := by rw [sameRecord]
   have premiumSame : (f.m d.after).premiumEwma = (f.m d.before).premiumEwma := by
-    have := (premium f mem).1 (.inr all)
-    exact UInt64.toNat_inj.mp (by omega)
+    have none : f.handedOver d.before + f.bothOpen d.before = 0 := by
+      have := opened
+      unfold Fill.handedOver
+      omega
+    have now := premium f mem
+    dsimp only at now
+    rw [none, Nat.zero_mul, Nat.zero_div, Nat.zero_min, Int.ofNat_zero, Int.mul_zero, Int.zero_tdiv, Int.add_zero,
+      ite_self] at now
+    exact UInt64.toNat_inj.mp (Int.ofNat.inj now)
   have lending : Lending (f.m d.before) := by
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, l⟩ := r.sane.2.2.1 _ isMarket
     exact l.2

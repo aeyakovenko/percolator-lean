@@ -8,8 +8,8 @@ import Percolator.Oracles.Proofs.AdapterRuns
 `OracleAdapterPromises` (old `Oracles/Audit/OracleAdapter`), the bundle. Its parts:
 
 - `AdapterInitAuthAndPin`, `AdapterInitRejectsBadAuthOrParams`: `OldRows.lean` of wsteps.
-- the two crank rows: `OldAdapterCrank.lean`. `AdapterCrankGuardAndClamp` keeps its one weaker point (no page says whose
-  address account 2 of the call is); that row is open on its own.
+- the two crank rows: `OldAdapterCrank.lean`. `AdapterCrankGuardAndClamp` is weaker in one point (account 2 of
+  the call may also have signed the transaction itself): `OldAdapterSigner.lean`.
 - `AdapterUnknownOpRejects`: `old_unknown_op` below. Op 2 is `Record` now, so the refused bytes start at 3.
 - the examples (`*NV`): `old_examples` below (the hybrid example uses a custom feed).
 - that the instructions succeed, which the adapter pages did not say: `old_succeeds` below.

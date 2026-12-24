@@ -37,8 +37,8 @@ patch_u32_disjoint: helper: a step of reaped_market_burn_and_close and cancel_re
 patch_pk_disjoint: helper: a step of reaped_market_burn_and_close and cancel_request_withdraw_close_trace
 
 The handler-level statements about `Withdraw`, `Deposit` and `InitPool` (`AbstractInsuranceSpecs`,
-`PromiseInsuranceTxSpecs`, `PromiseCompBackwardSafety`). `DeriveWithdraw.*` and `DeriveDeposit.*` are w272's, on branch
-w272-pool-scratch, `wip-w272/derive/`.
+`PromiseInsuranceTxSpecs`, `PromiseCompBackwardSafety`). `DeriveWithdraw.*` is in `DeriveOldWithdraw.lean`, `OldDepositRow.*`
+in `wip-wdead/derive/`.
 
 compiled_insWithdraw_refines_gen: DeriveWithdraw.cash_only_and_bounds
 tx_insWithdraw_refines_gen: DeriveWithdraw.cash_only_and_bounds
@@ -50,7 +50,7 @@ handleWithdrawK_minPayout_enforced: never_below_least
 insuranceModule_withdrawK_mismatched_marketId_zero_payout_no_cpi: replaced by decision 5 (user, 2026-12-24): a withdrawal that pays nothing is refused
 withdraw_exact_payout_nonzero: DeriveReduce.payout_nonzero (wip-w143/derive/Reduce.lean, origin/w143-derive 4e3c523a)
 tx_withdraw_mktCallerWritable: market_writable
-tx_insDeposit_refines_gen: DeriveDeposit.fair_price, DeriveDeposit.nothing_else_changes, DeriveDeposit.right_market
+tx_insDeposit_refines_gen: OldDepositRow.deposit_does, OldDepositRow.fair_price, OldDepositRow.nothing_lent
 insuranceModule_initPool_enforces_rent_floor_168: InitPoolCall.PayerPaysTheRent (the rent in force, not a fixed floor)
 
 Proof steps of the old code, each with an old statement that uses it (searched in the old files):

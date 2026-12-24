@@ -13,8 +13,8 @@ Differences:
 moved: a crank reads no feed and leaves the adapter as it was. The feed account, its owner and the pinned feed id are
   checked by the record (`AdapterRecordProgram.Allowed`, `pinned_pyth_id` of that file), and the average is
   moved by the record (`AdapterCrank.AverageRule`).
-weaker: the old sentence said that the oracle account of the call is this adapter's program address. No page says it
-  now: `Cranked` says that account 2 is marked as signer. Core accepts only the market's oracle authority.
+weaker: the oracle account of the call is this adapter's program address, or signed the transaction itself:
+  `OldAdapterSigner.lean`
 better: the bound on the move holds for every old price (the old one asked for no overflow and a price of at least 1).
 -/
 set_option autoImplicit false

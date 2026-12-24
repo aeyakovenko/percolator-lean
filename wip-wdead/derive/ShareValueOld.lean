@@ -14,8 +14,8 @@ Core does to a buffer is in `BufferByRow.lean`, next to this file.
   programs in between; the old one spoke of a list of numbers)
 - ins_lp_share_conservation, ins_lp_share_conservation_compiled: insurance_share, and for all holders together claims,
   receipts_claims
-- CompiledInsStep.combined: core_law for an instruction of Core. The other case, a deposit or a withdrawal, is w272:
-  DeriveDeposit.fair_price, DeriveWithdraw.is_a_pool_step
+- CompiledInsStep.combined: core_law for an instruction of Core; a deposit: OldDepositRow.pool_step (next to this file);
+  a withdrawal: DeriveWithdraw.is_a_pool_step (wip-w185/DeriveOldWithdraw.lean)
 - core_mktInsStepLaw_refines_insPoolTrace: law_is_a_pool_trace, core_step_is_a_pool_trace
 - insPoolTrace_res_implies_f_zero: resolved_has_lent_nothing (on the chain), pool_trace_resolved (in the old model)
 - buf_lp_share_conservation_noBadDebt_core: buffer_share

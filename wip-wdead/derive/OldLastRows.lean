@@ -3,7 +3,9 @@ import Percolator.Core.Proofs.PotPayout
 import Percolator.Core.Proofs.PotPayoutExample
 import Percolator.Core.Proofs.ClaimReward
 import Percolator.Core.Proofs.ClaimRewardExample
+import Percolator.Core.Proofs.Cranks
 import Percolator.Core.Proofs.PayIn
+import Percolator.Reward.Audit.StartEpoch
 import Percolator.Reward.Proofs.InitRewardPromises
 import Percolator.Verify.TypedCertifiedCore
 
@@ -31,6 +33,11 @@ Old statements that no other file here names. Old theorem: what derives it.
 
 `Core/Audit/Deposit`, `InitPortfolio`, `Pots`:
 - `RefusalChangesNothing`: `refused_changes_nothing`; with another number of accounts: `deposit_count`, `pot_count`
+- `InitPortfolio.NothingElseChanges`: `initPortfolio_nothing_else`
+
+`Reward/Audit/StartEpoch`:
+- `Promises`: `startEpoch_old`: its six sentences are on the page; the page has one more. The epoch record no longer has
+  two fields that nothing read
 
 `Reward/Audit/InitReward`:
 - `NothingLeftOut`: `reward_nothing_left_out`; the page's sentence also refuses every other number of accounts
@@ -41,7 +48,8 @@ Rows that another file here derives under its own name:
 - `pflMarginHeaderLedger_proved`: OldHistoryRows `sums_reached` (wip-wmain/derive)
 - `prop_genesis_nonempty`: PropAmmOld `init_nv`; `prop_quote_nonempty`: `quote_nv`; `MatcherPromises`: `init_promise`,
   `update_promise`, `quote_promise`, `rejects` and their four `_nv` (wip-wrecord/derive)
-- `handleTrade_spec`: BackwardSafety `both_signed` (wip-w143/derive), for Op 11; for Op 23 OldTradeHandlers `tradeWithMatcher_auth`
+- `handleTrade_spec`: BackwardSafety `both_signed` (wip-w143/derive), for Op 11; for Op 23
+  OldTradeHandlers `tradeWithMatcher_auth`
 -/
 set_option autoImplicit false
 
@@ -112,6 +120,20 @@ theorem refused_changes_nothing {entry : Ptr → SolanaM Unit} {op : UInt8} {n :
     (no : ¬ d.ok) : d.after = d.c := d.refused no
 
 theorem deposit_count : PayIn.Call.ExactlyThisManyAccounts := Audit.PayIn.onlyIf.2
+
+/-- Every other account stays, and the SOL of the portfolio account too. -/
+theorem initPortfolio_nothing_else (effect : Cranks.NewPfl.Effect) (d : Cranks.NewPfl) (ok : d.ok) :
+    (∀ k, k ≠ d.pfl.key → d.after.acctOrEmpty k = d.c.acctOrEmpty k) ∧
+    (d.after.acctOrEmpty d.pfl.key).lamports = (d.c.acctOrEmpty d.pfl.key).lamports := by
+  obtain ⟨-, -, -, data, only⟩ := effect d ok
+  have same : d.pfl.new.lamports = d.pfl.old.lamports := by rw [data.2.1]
+  exact ⟨fun k other => d.after_of_onlyChanges ok only (by simpa using other), same⟩
+
+theorem startEpoch_old (page : Reward.Audit.StartEpoch.Promises) :
+    Reward.Audit.StartEpoch.OnlyIf ∧ Reward.Audit.StartEpoch.Works ∧ Reward.Audit.StartEpoch.ClaimsWhatAccrued ∧
+    Reward.Audit.StartEpoch.PotIsConserved ∧ Reward.Audit.StartEpoch.OpensTheNextEpoch ∧
+    Reward.Audit.StartEpoch.NothingElseChanges :=
+  ⟨page.1, page.2.1, page.2.2.1, page.2.2.2.1, page.2.2.2.2.1, page.2.2.2.2.2.1⟩
 
 theorem reward_nothing_left_out : ∀ d : Reward.Audit.InitReward.Call, d.ok → d.metas.length = 10 ∧ 25 ≤ d.ix.size :=
   Reward.Proofs.InitReward.nothingLeftOut.1
