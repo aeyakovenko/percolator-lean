@@ -153,6 +153,6 @@ python3 -B scripts/check_certified_artifacts.py --check-build-dir build
 **A bidder** of a reward should read [the risk of a bidder](Percolator/Reward/Audit/InitReward.lean): which Core the
 reward trusts is the choice of whoever set it up, the target token's issuer can print more, and a mint that can be
 frozen can stop all claims. A bid cannot be taken back, later bids lower what it gets, and a small bid can get
-nothing. **A voter:** the tally of a proposal is exactly the coins of the votes cast on it, and a proposal that failed has no
-stored result; it looks like one that is still open
+nothing. **A voter:** the tally of a proposal is exactly the coins of the votes cast on it, and a proposal that
+failed has no stored result; it looks like one that is still open
 ([History](Percolator/Governance/Audit/History.lean)).
