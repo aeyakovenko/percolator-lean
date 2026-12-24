@@ -2,7 +2,7 @@ import LeanSVM.Verify.PromiseHistory
 import LeanSVM.Verify.TransactionStepFacts
 import Percolator.Insurance.Proofs.CancelPromises
 import Percolator.Insurance.Proofs.ClosePromises
-import Percolator.Insurance.Proofs.DepositExamples
+import Percolator.Insurance.Proofs.DepositRealCore
 import Percolator.Insurance.Proofs.ExitExamples
 import Percolator.Insurance.Proofs.InitPoolPromises
 import Percolator.Insurance.Proofs.WithdrawRealCore
@@ -37,6 +37,8 @@ InsurancePromises: DeriveInitPool.created, CloseReceipt.Promises
 The market-and-insurance laws of Core (`PromiseCoreMktInsLaw`). `OldFromNewHistories.*` is w143's (w143-derive
 35c2ee96, `wip-w143/derive/Histories.lean`).
 
+tx_insDeposit_refines_gen: Percolator.Insurance.Audit.Deposit.TheMoneyArrives with PoolHasMore and ReceiptHasMore
+  (the premise is now CoreIsDeployed, not a contract about what Core credits)
 core_op_mktInsStepLaw: weaker: OldFromNewHistories.insurance_law and resolved_stays, stated for markets with an insurance key
 core_dispatch_mktInsStepLaw: weaker: as core_op_mktInsStepLaw
   A market without an insurance key can hold insurance (it need not stay 0). `Headline.InsuranceFallsOnlyByItsKey` says
@@ -254,7 +256,7 @@ structure All : Prop where
 theorem all_hold : All :=
   ⟨Percolator.Insurance.Proofs.CancelPromises.cancel_promises, Percolator.Insurance.Proofs.ExitExamples.request_promises,
     Percolator.Insurance.Proofs.ExitExamples.forfeit_promises, Percolator.Insurance.Proofs.ClosePromises.close_promises,
-    Percolator.Insurance.Proofs.WithdrawRealCore.promises, Percolator.Insurance.Proofs.DepositExamples.deposit_promises,
+    Percolator.Insurance.Proofs.WithdrawRealCore.promises, Percolator.Insurance.Proofs.DepositRealCore.deposit_promises,
     Percolator.Insurance.Proofs.InitPoolPromises.promises, Percolator.Insurance.Proofs.Program.onlyListed⟩
 
 /-- A receipt whose owner did not sign is kept, by every instruction of the program that succeeds. -/

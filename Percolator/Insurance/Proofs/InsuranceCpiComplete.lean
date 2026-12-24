@@ -1,6 +1,6 @@
 import Percolator.Insurance.Audit.InsuranceAll
 import Percolator.Insurance.Proofs.CancelPromises
-import Percolator.Insurance.Proofs.DepositExamples
+import Percolator.Insurance.Proofs.DepositRealCore
 import Percolator.Insurance.Proofs.EarningStarts
 import Percolator.Insurance.Proofs.ExitExamples
 import Percolator.Insurance.Proofs.InsuranceCoreDistinct
@@ -30,7 +30,7 @@ theorem failedCallChangesNothing : FailedCallChangesNothing := by
 
 theorem insurance_cpi_complete : InsuranceCpiPromises := by
   unfold InsuranceCpiPromises
-  exact ⟨DepositExamples.deposit_promises, ExitExamples.request_promises, CancelPromises.cancel_promises,
+  exact ⟨DepositRealCore.deposit_promises, ExitExamples.request_promises, CancelPromises.cancel_promises,
     ExitExamples.forfeit_promises, failedCallChangesNothing,
     withdraw_cash_only_and_bounds, withdraw_rejects_invalid_call, withdraw_live, delayed_exit_live,
     dispatch_rejects_unknown_opcode, ins_owned_typed_genesis, share_ledger_genesis, owner_only_receipt_frame,

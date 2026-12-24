@@ -1,5 +1,5 @@
 import LeanSVM.Verify.HandlerMeets
-import Percolator.Insurance.Audit.InsuranceRequest
+import Percolator.Insurance.Audit.InsuranceWithdraw
 
 /-! Promises of Op 1 `Deposit`.
 
@@ -76,6 +76,13 @@ def asked : List (Pubkey × Bool × Bool) :=
 def request : List UInt8 :=
   (if d.pool.before.poolKind = 0 then 8 else 24) :: u64ToLeBytes (byteArrayReadU64 d.ix 1)
 
+/-- The kind of the pool: its money is the market's insurance or its buffer. -/
+def kind : PoolKind := if d.pool.before.poolKind = 0 then .insurance else .buffer
+
+/-- The program that the pool names as Core runs Percolator Core, and what it writes comes back. This is about what is
+    deployed, so it is assumed. -/
+def CoreIsDeployed : Prop := Deployed d.core.key Percolator.Core.program d.cpi d.linked
+
 /-- Core accepts this payment. When it asks, the pool and the receipt have their new data, of the same length, and
     everything else is as it was. The accounts that Core may write to are not programs. -/
 def CoreAccepts : Prop :=
@@ -130,12 +137,21 @@ def Deposit.NothingElseOfOurs : Prop := ∀ (d : Deposit) k, d.ok → k ≠ d.po
   let new := d.committed.acctOrEmpty k
   old.owner = d.pid → new = { old with lamports := new.lamports } ∧ old.lamports ≤ new.lamports
 
-/-- 7. There are examples that work: into an insurance pool that has shares, with a receipt in use, and a first deposit
-    into a buffer pool with an unused receipt. -/
+/-- 7. If Core is the real one, the money arrives: exactly `amount` leaves your token account for the vault, the
+    market's insurance or buffer, by the kind of the pool, is that much larger, and the rest of the market is the same,
+    also what is lent out. `committed` is the chain right after the instruction. -/
+def Deposit.TheMoneyArrives : Prop := ∀ d : Deposit, d.ok → d.CoreIsDeployed →
+  Transferred d.c d.committed d.pool.before.quoteMint d.src.key d.vault.key d.owner.key (UInt64.ofNat d.amount) ∧
+  cashIn d.kind (Percolator.Core.Audit.marketAt d.committed d.mkt.key) = d.cash + d.amount ∧
+  OnlyCashChanges d.kind d.mkt.before (Percolator.Core.Audit.marketAt d.committed d.mkt.key)
+
+/-- 8. There are examples that work: into an insurance pool that has shares, with a receipt in use, and a first deposit
+    into a buffer pool with an unused receipt. And for both kinds one with the real Core. -/
 def Deposit.Works : Prop :=
   (∃ d : Deposit, d.ok ∧ d.pool.before.poolKind = 0 ∧ d.total ≠ 0 ∧ d.InUse) ∧
-  ∃ d : Deposit, d.ok ∧ d.pool.before.poolKind = 1 ∧ d.total = 0 ∧ d.FirstUse
+  (∃ d : Deposit, d.ok ∧ d.pool.before.poolKind = 1 ∧ d.total = 0 ∧ d.FirstUse) ∧
+  ∀ kind, ∃ d : Deposit, d.ok ∧ d.kind = kind ∧ d.CoreIsDeployed
 def Deposit.Promises : Prop :=
   OnlyAndAlwaysIfAllowed ∧ AsksCoreForPayment ∧ PoolHasMore ∧ ReceiptHasMore ∧ OnlyRoundingIsLost ∧
-  NothingElseOfOurs ∧ Works
+  NothingElseOfOurs ∧ TheMoneyArrives ∧ Works
 end Percolator.Insurance.Audit
