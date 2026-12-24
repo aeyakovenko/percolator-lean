@@ -15,8 +15,8 @@ CloseAccountRejectsUnauthorizedOrNonEmpty: weaker: R `closePortfolio_rejects`, `
 CreateMarketInitAndDexId: weaker: w143/Op2Open `initAndDexId`; no cut factors (decided) and no sums in the DEX record
 CreateMarketRejectsBadParams: w143/Op2Open `rejectsBadParams`
 UpdateOracleRejectsUnauthorizedOrSameSlot: R `updateOracle_rejects`
-BufferAndInsPromises: frame: a bundle of the two Op 9 and buffer sentences: w143/Payments `claim_books`, `claim_rejects`,
-  `claim_flow`, `claim_works`
+BufferAndInsPromises: frame: a bundle of the reward and buffer sentences: w143/Payments
+  `claim_books`, `claim_rejects`, `claim_flow`, `claim_works`
 frame: a bundle of rows of this list, stands or falls with them: the Core rows
 SetMatcherOwnerOnly: weaker: R `matcher_owner_only`; no two-account call that clears the matcher
 SetMatcherRejectsUnsigned: R `matcher_rejects_unsigned`
