@@ -1,6 +1,6 @@
 # Conditions for the switch to the new Core (kept by wfull)
 
-The switch lands only when all of these hold. All open on 2026-12-23.
+The switch lands only when all of these hold. When the switch commit is being prepared, tell w143 (checks point 11) and wrecord (point 9) first. All open on 2026-12-23.
 
 1. **Old promises:** every row of `custody-exit-promises.md` and `protected-files.md` is on main and derived, or its loss is accepted by the user.
 2. **No read of old Core records:** every row of `core-reads-outside-core.md` (w185) is done, and `Percolator/Layout.lean` no longer declares `MktOff`, `DexOff`, `PflOff`, `LegOff`, `Market`, `Dex`, `PortfolioHeader`, `Leg`. A program that reads old offsets builds and certifies and is wrong; without the names it does not compile. Core's own new pages have two checks from wrip (`scripts/check_new_core_imports.py`, `check_new_core_words.py`, branch wrip-table); both must report 0.
@@ -10,7 +10,8 @@ The switch lands only when all of these hold. All open on 2026-12-23.
 6. **Full build green** on the commit of the switch, with all programs certified.
 7. **No sentence without a theorem:** every sentence of `Core/Audit/Headline.lean` and `Never.lean` has a theorem, and that theorem has no premise left open; a sentence that cannot be proved is taken out. Taking one out is a loss if an old promise rests on it, and then the user decides first (point 1). Open on 2026-12-23, from wrecord (w271 has the same list; not checked by me):
    - no theorem: `NobodyTakesWhatIsCovered`, `Untouched`, `PaysOnlyItsOwn`, `BufferPaysOnlyPriceRisk`, `LentInsuranceComesBack`, `LockStaysWithUnits`, `VaultFallsOnlyForSigners`, `DexesAreApart`;
-   - a premise not discharged: `AMarketStaysUntilItHasEnded`, `InsuranceFallsOnlyByItsKey`, `OnlyMeTakesOutAndNamesAMatcher`.
+   - a premise not discharged: `InsuranceFallsOnlyByItsKey`, `OnlyMeTakesOutAndNamesAMatcher`.
+   - done since then, says w143: `AMarketStaysUntilItHasEnded` (`MarketEach.aMarketStaysUntilItHasEnded` on core-landing);
    - none of the eleven can simply be taken out. Rows of `protected-files.md` or `custody-exit-promises.md` rest on `NobodyTakesWhatIsCovered`, `PaysOnlyItsOwn`, `BufferPaysOnlyPriceRisk`, `LentInsuranceComesBack`, `VaultFallsOnlyForSigners`, `InsuranceFallsOnlyByItsKey`; rows of INVARIANTS have their new place in `OnlyMeTakesOutAndNamesAMatcher` and `Untouched` (4), `AMarketStaysUntilItHasEnded` (3), `LockStaysWithUnits` (15), `DexesAreApart` (17), see `wip-wrecord/invariants-rows.md` on branch propamm.
 8. **Axioms:** one check reads every declaration of every `Percolator` module after the build and finds only `propext`, `Classical.choice`, `Quot.sound` (`scripts/AxiomAudit.lean`, on main since 2af7f078, run by `build-and-test.sh`; on de71b8a9 it found nothing else). `TypedHygieneCheck` reads only `Percolator.Verify` and the kernel specs.
 9. **The three old texts:** ARCHITECTURE, PROOFS and INVARIANTS go in the switch commit (the lead's yes); wrecord writes the lines that stay and repairs `check_docs` and `check_certified_artifacts`. Tell wrecord when the switch commit is being prepared.
