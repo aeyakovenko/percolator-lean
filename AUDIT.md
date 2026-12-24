@@ -51,7 +51,7 @@ byte is refused. For each row read the promises, then the code.
 | 22 name a matcher | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 79 | [SetMatcher](Percolator/Core/Impl/SetMatcher.lean) 34 |
 | 26 close a market | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 79 | [CloseMarket](Percolator/Core/Impl/CloseMarket.lean) 45 |
 
-The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 80, [Headline](Percolator/Core/Audit/Headline.lean) 287, [Never](Percolator/Core/Audit/Never.lean) 178.
+The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 116, [Headline](Percolator/Core/Audit/Headline.lean) 287, [Never](Percolator/Core/Audit/Never.lean) 178.
 
 Shared code: [HandOn](Percolator/Core/Impl/HandOn.lean) 39, [Keys](Percolator/Core/Impl/Keys.lean) 33, [Portfolio](Percolator/Core/Impl/Portfolio.lean) 144, [Position](Percolator/Core/Impl/Position.lean) 151, [Settle](Percolator/Core/Impl/Settle.lean) 140, [Takeover](Percolator/Core/Impl/Takeover.lean) 113, [TakeoverProgramPointers](Percolator/Core/Impl/TakeoverProgramPointers.lean) 147, [TradeBook](Percolator/Core/Impl/TradeBook.lean) 40, [TradeFill](Percolator/Core/Impl/TradeFill.lean) 166, [TradeMoney](Percolator/Core/Impl/TradeMoney.lean) 56, [TradeRecords](Percolator/Core/Impl/TradeRecords.lean) 266, [TradeSides](Percolator/Core/Impl/TradeSides.lean) 25, [TradeStep](Percolator/Core/Impl/TradeStep.lean) 90, [TradeWithMatcherPointers](Percolator/Core/Impl/TradeWithMatcherPointers.lean) 324, [ZeroWrites](Percolator/Core/Impl/ZeroWrites.lean) 54, [Program](Percolator/Core/Program.lean) 61, [Layout](Percolator/Layout.lean) 136, [MatcherRequest](Percolator/MatcherRequest.lean) 254, [Records](Percolator/Records.lean) 99.
 
