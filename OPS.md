@@ -21,12 +21,12 @@ holds old and new code side by side, so it gets no number.
 | Insurance | 9 of 9 | 994 | 820 |
 | Governance | 10 of 10 | 813 | 676 |
 | Incentives | 14 of 14 | 1,731 | 1,313 |
-| Reward | 5 of 5 | 1,126 | 999 |
+| Reward | 5 of 5 | 1,126 | 1,013 |
 | OracleAdapter, EwmaOracle | 6 of 6 | 2,132 | 1,674 |
 | PropAmm, LimitMatcher | 9 of 9 | 1,947 | 753 |
-| **All finished** | | **11,323** | **9,798** |
+| **All finished** | | **11,323** | **9,812** |
 
-For comparison, their proofs, which nobody has to read: 138,595 lines.
+For comparison, their proofs, which nobody has to read: 139,732 lines.
 <!-- end lines -->
 
 ## The operations

@@ -1,18 +1,19 @@
 import Percolator.Reward.Proofs.History
 import LeanSVM.Verify.PromiseHistory
 
-/-! All claims of one epoch together are paid at most that epoch's pot, over any history.
+/-!
+# Proofs of `SettledEpochStays` and `ClaimsWithinPot` (`Audit/History.lean`)
 
-Close the three `sorry`s. Allowed axioms: propext, Classical.choice, Quot.sound. No native_decide, no bv_decide.
-Models to copy from: `bidsCounted`, `sharesCovered`, `step_books` (Proofs/History.lean), and for the shape of the
-goal `ClaimsWithinPool` with its proof (Incentives/Audit/History.lean, Incentives/Proofs/Claims.lean). -/
+A settled epoch keeps its record, and its open receipts only go. So the receipts that claims close are receipts that
+the epoch counted when it was settled, each once, and their shares of the pot, each rounded down, fit in it.
+-/
 set_option autoImplicit false
 
 namespace Percolator.Reward.Audit.History
 open LeanSVM LeanSVM.Verify
 open Percolator.Reward Percolator.Reward.Audit
 
-/-- Warm-up 1, numbers only: shares of a pot, each rounded down, add up to at most the pot. -/
+/-- Numbers only: shares of a pot, each rounded down, add up to at most the pot. -/
 theorem shares_fit (pot bids reserve : Nat) (offers : List Nat) (fit : offers.sum ≤ bids) :
     (offers.map fun b => pot * b / (bids + reserve)).sum ≤ pot := by
   have h1 :
@@ -723,11 +724,8 @@ private theorem settled_history {dep : Deployment}
     (grind [settled_step, settled_reap, settled_time, Percolator.Reward.Proofs.History.inv_of_fine,
         Percolator.Reward.Proofs.History.step_fine, Percolator.Reward.Proofs.History.step_books])
 
-/-- Warm-up 2: a settled epoch never changes again, whatever runs. -/
-theorem settledEpochStays (dep : Deployment) (c c' : Chain) (history : List TxEntry) (cfg e : Pubkey)
-    (began : Began dep c) (path : HistoryPath (EntryStep dep) c history c')
-    (epoch : IsEpochOf c dep.progId cfg e) (settled : (epochAt c e).settled = 1) :
-    IsEpochOf c' dep.progId cfg e ∧ epochAt c' e = epochAt c e := by
+theorem settledEpochStays : SettledEpochStays := by
+  intro dep c c' history cfg e began path epoch settled
   have h_use :=
     settled_history began.1 began.2.1 began.2.2.1 path
       (Percolator.Reward.Proofs.History.kept_of_began began).1
@@ -957,7 +955,7 @@ private theorem offers_le_bids {pid : Pubkey} {c : Chain} {e : Pubkey} (ds : Lis
   have hsum :
     (ds.map fun d => d.receipt.before.amount.toNat).sum = said c (ds.map fun d => d.receipt.key) :=
     by
-    simp_all only [said, List.map_map, Function.comp_apply]
+    simp_all only [said, List.map_map]
     (grind [said, List.map_map, List.map_congr_left, Percolator.Reward.Proofs.History.said_le,
         Nat.le_trans])
   have h_use := books.counted e isE
@@ -1085,12 +1083,6 @@ private theorem claims_cons {dep : Deployment} {c₀ c' : Chain} {head : ClaimQu
   obtain ⟨left_2, right_2⟩ := hrec
   obtain ⟨left_3, right_2⟩ := right_2
   (grind [])
-
-/-- The goal: all claims of the epoch `e`, in one history from the start, together pay at most its pot. -/
-def ClaimsWithinPot : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : List ClaimQuote.Call) (e : Pubkey),
-  dep.entrypoint = Percolator.Reward.Handlers.dispatch → dep.progId ≠ systemProgId → dep.progId ≠ splTokenProgId →
-  (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) → InRow dep c₀ ds c' → (∀ d ∈ ds, d.ok ∧ d.epoch.key = e) →
-  (ds.map ClaimQuote.Call.pay).sum ≤ (epochAt c' e).pot.toNat
 
 theorem claimsWithinPot : ClaimsWithinPot := by
   intro dep

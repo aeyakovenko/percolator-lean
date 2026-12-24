@@ -159,6 +159,20 @@ def ClaimNeverStuck : Prop := ∀ (dep : Deployment) (d : ClaimQuote.Call), Back
   d.token.key = splTokenProgId → d.bidder.old.lamports.toNat + d.receipt.old.lamports.toNat < 2 ^ 64 →
   d.Grants → d.TokensReady → d.ok
 
+/-! ### Claims -/
+
+/-- 9. A settled epoch never changes again, whatever runs: its record stays as it is, the pot included. -/
+def SettledEpochStays : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (cfg e : Pubkey),
+  Began dep c → HistoryPath (EntryStep dep) c history c' → IsEpochOf c dep.progId cfg e → (epochAt c e).settled = 1 →
+  IsEpochOf c' dep.progId cfg e ∧ epochAt c' e = epochAt c e
+
+/-- 10. All claims of one epoch together are paid at most that epoch's pot, over any history from a chain on which the
+    program owns nothing. `ds` are claims that succeeded on the epoch `e`, in the order in which they ran. -/
+def ClaimsWithinPot : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : List ClaimQuote.Call) (e : Pubkey),
+  dep.entrypoint = entry → dep.progId ≠ systemProgId → dep.progId ≠ splTokenProgId →
+  (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) → InRow dep c₀ ds c' → (∀ d ∈ ds, d.ok ∧ d.epoch.key = e) →
+  (ds.map ClaimQuote.Call.pay).sum ≤ (epochAt c' e).pot.toNat
+
 def Promises : Prop :=
   RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted ∧ SharesCovered ∧ VaultCoversDebts ∧ EscrowHoldsBids ∧ NeverStuck ∧
     ClaimNeverStuck
