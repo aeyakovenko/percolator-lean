@@ -262,6 +262,7 @@ import Percolator.Core.Impl.PotPayoutProgram
 import Percolator.Core.Proofs.PotPayoutExample
 import Percolator.Core.Proofs.ClaimRewardExample
 import Percolator.Core.Proofs.TradeOp11Example
+import Percolator.Core.Proofs.TradeOp23Example
 import Percolator.Core.Impl.DepositProgram
 import Percolator.Core.Proofs.PayInExample
 import Percolator.Core.Proofs.WithdrawExample
