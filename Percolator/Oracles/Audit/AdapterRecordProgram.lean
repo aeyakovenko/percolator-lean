@@ -102,14 +102,14 @@ def Works (quote : Bool) (format : UInt8) (read : Limits → Query (Fin 2) 2 Rea
     ∃ c', EntryStep d c (.ours ms sg ix []) c'
 
 structure RecordWorks : Prop where
-  customBase       : Works false FEED_CUSTOM customReading
-  customQuote      : Works true FEED_CUSTOM customReading
+  customBase       : Works false FEED_CUSTOM (judged false (seeCustom 1))
+  customQuote      : Works true FEED_CUSTOM (judged false (seeCustom 1))
   pythBase         : Works false FEED_PYTH_V2 (fun lim => pythReading lim false)
   pythQuote        : Works true FEED_PYTH_V2 (fun lim => pythReading lim true)
-  chainlinkBase    : Works false FEED_CHAINLINK chainlinkReading
-  chainlinkQuote   : Works true FEED_CHAINLINK chainlinkReading
-  switchboardBase  : Works false FEED_SWITCHBOARD switchboardReading
-  switchboardQuote : Works true FEED_SWITCHBOARD switchboardReading
+  chainlinkBase    : Works false FEED_CHAINLINK (judged false (seeChainlink 1))
+  chainlinkQuote   : Works true FEED_CHAINLINK (judged false (seeChainlink 1))
+  switchboardBase  : Works false FEED_SWITCHBOARD (judged false (seeSwitchboard 1))
+  switchboardQuote : Works true FEED_SWITCHBOARD (judged false (seeSwitchboard 1))
 
 /-- A Record succeeds, for every feed format. -/
 def Example : Prop := ∀ (quote : Bool) (format : UInt8), format ≤ FEED_SWITCHBOARD →

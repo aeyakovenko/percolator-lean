@@ -244,7 +244,7 @@ theorem recordExample : Percolator.Oracles.Audit.AdapterRecordProgram.Example :=
     · exact .inr (.inr (.inl (UInt8.toNat_inj.mp h)))
     · exact .inr (.inr (.inr (UInt8.toNat_inj.mp h)))
   have custom : ∀ (lim : Limits) (x : Query.Inputs (Fin 2)), (x.acct 1).data = customData →
-      ∃ r, (customReading (l := 2) lim).eval x = .ok r := fun lim x is => by
+      ∃ r, (judged (l := 2) false (seeCustom 1) lim).eval x = .ok r := fun lim x is => by
     obtain ⟨s, ok, -⟩ := AdapterRead.custom 2 2 1 lim.now x (is ▸ by decide +kernel)
     exact ⟨judge false lim s, by rw [(AdapterRead.reads 2 lim x).1, ok]
                                  rfl⟩
@@ -256,12 +256,12 @@ theorem recordExample : Percolator.Oracles.Audit.AdapterRecordProgram.Example :=
     exact ⟨judge true lim s, by rw [(AdapterRead.reads 2 lim x).2.2.2 b, ok]
                                 rfl⟩
   have chainlink : ∀ (lim : Limits) (x : Query.Inputs (Fin 2)), (x.acct 1).data = chainlinkData →
-      ∃ r, (chainlinkReading (l := 2) lim).eval x = .ok r := fun lim x is => by
+      ∃ r, (judged (l := 2) false (seeChainlink 1) lim).eval x = .ok r := fun lim x is => by
     obtain ⟨s, ok, -⟩ := AdapterRead.chainlink 2 2 1 lim.now x (is ▸ by decide +kernel) (is ▸ by decide +kernel)
     exact ⟨judge false lim s, by rw [(AdapterRead.reads 2 lim x).2.1, ok]
                                  rfl⟩
   have switchboard : ∀ (lim : Limits) (x : Query.Inputs (Fin 2)), (x.acct 1).data = switchboardData →
-      ∃ r, (switchboardReading (l := 2) lim).eval x = .ok r := fun lim x is => by
+      ∃ r, (judged (l := 2) false (seeSwitchboard 1) lim).eval x = .ok r := fun lim x is => by
     obtain ⟨s, ok, -⟩ := AdapterRead.switchboard 2 2 1 lim.now x (is ▸ by decide +kernel)
     exact ⟨judge false lim s, by rw [(AdapterRead.reads 2 lim x).2.2.1, ok]
                                  rfl⟩
