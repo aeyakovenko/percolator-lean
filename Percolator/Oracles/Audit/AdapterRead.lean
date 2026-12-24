@@ -49,7 +49,8 @@ def Pyth : Prop :=
     let data := (x.acct 1).data
     let pinBit := if quote then FLAG_PIN_QFID else FLAG_PIN_FID
     let pinned := byteArrayRead (x.acct 0).data 7 &&& pinBit ≠ 0
-    let fid := if quote then (Key.field 0 AdpOff.quoteFeedId).get x else (Key.field 0 AdpOff.feedId).get x
+    let fid := if quote then (Key.field 0 Rec.Adapter.quoteFeedIdOff).get x else (Key.field 0
+        Rec.Adapter.feedIdOff).get x
     let price := byteArrayReadU64 data 73
     let conf := byteArrayReadU64 data 81
     let expo := byteArrayReadU32 data 89

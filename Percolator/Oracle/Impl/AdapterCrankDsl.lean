@@ -21,14 +21,8 @@ open LeanSVM.CPI
 open LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslBoundCpiExt
 open Percolator Percolator.OracleAdapter
 
-/- The adapter account: the setup words of `AdpOff`, then the average and one `Side` per leg. -/
-namespace AdrOff
-  def average : UInt64 := AdpOff.ewmaPrice
-  def movedAt : UInt64 := 312
-  def base    : UInt64 := 320
-  def quote   : UInt64 := 376
-  def size    : UInt64 := 464
-  /- The words of a side, from its start. -/
+/- The words of one side of the adapter's record, from the side's start. -/
+namespace SideOff
   def seen     : UInt64 := 0
   def live     : UInt64 := 8
   def id       : UInt64 := 16
@@ -36,23 +30,18 @@ namespace AdrOff
   def conf     : UInt64 := 32
   def time     : UInt64 := 40
   def lookedAt : UInt64 := 48
-end AdrOff
-
-/- The offsets used here are those of the record. -/
-example : AdrOff.size = Rec.Adapter.size ∧ AdrOff.base = Rec.Adapter.baseSeenOff ∧
-    AdrOff.quote = Rec.Adapter.quoteSeenOff ∧ AdrOff.movedAt = Rec.Adapter.movedAtOff ∧
-    AdrOff.average = Rec.Adapter.averageOff := by decide
+end SideOff
 
 variable {ι : Type} {l : Nat}
 
 @[inline] def sideQ (i : ι) (at_ : UInt64) : Query ι l Side := do
-  let seen ← Query.word i (at_ + AdrOff.seen)
-  let live ← Query.word i (at_ + AdrOff.live)
-  let id ← Query.word i (at_ + AdrOff.id)
-  let price ← Query.word i (at_ + AdrOff.price)
-  let conf ← Query.word i (at_ + AdrOff.conf)
-  let time ← Query.word i (at_ + AdrOff.time)
-  let lookedAt ← Query.word i (at_ + AdrOff.lookedAt)
+  let seen ← Query.word i (at_ + SideOff.seen)
+  let live ← Query.word i (at_ + SideOff.live)
+  let id ← Query.word i (at_ + SideOff.id)
+  let price ← Query.word i (at_ + SideOff.price)
+  let conf ← Query.word i (at_ + SideOff.conf)
+  let time ← Query.word i (at_ + SideOff.time)
+  let lookedAt ← Query.word i (at_ + SideOff.lookedAt)
   return ⟨seen, live != 0, id, price, conf, time, lookedAt⟩
 
 /-- What a crank reads: the setup, both sides, the average and the market. -/
@@ -72,20 +61,20 @@ structure CrankState where
   bump      : UInt8
 
 @[inline] def crankStateRead : Query (Fin 4) l CrankState := do
-  Query.check (← Query.same (.account 3) (.field 0 AdpOff.percProg)) OErr.progMismatch
-  Query.check (← Query.same (.account 1) (.field 0 AdpOff.market)) PErr.marketMismatch
-  let bump ← Query.byte 0 AdpOff.pdaBump
-  let feedType ← Query.byte 0 AdpOff.feedType
-  let quoteType ← Query.byte 0 AdpOff.quoteFeedType
-  let flags ← Query.byte 0 AdpOff.flags
-  let base ← sideQ 0 AdrOff.base
-  let quote ← sideQ 0 AdrOff.quote
-  let value ← Query.word 0 AdrOff.average
-  let movedAt ← Query.word 0 AdrOff.movedAt
-  let maxAge ← Query.word 0 AdpOff.maxFeedAge
-  let maxConf ← Query.word 0 AdpOff.maxConfBps
-  let alpha ← Query.word 0 AdpOff.ewmaAlphaBps
-  let fundBps ← Query.word 0 AdpOff.fundingBpsPerStep
+  Query.check (← Query.same (.account 3) (.field 0 Rec.Adapter.percProgOff)) OErr.progMismatch
+  Query.check (← Query.same (.account 1) (.field 0 Rec.Adapter.marketOff)) PErr.marketMismatch
+  let bump ← Query.byte 0 Rec.Adapter.pdaBumpOff
+  let feedType ← Query.byte 0 Rec.Adapter.feedTypeOff
+  let quoteType ← Query.byte 0 Rec.Adapter.quoteFeedTypeOff
+  let flags ← Query.byte 0 Rec.Adapter.flagsOff
+  let base ← sideQ 0 Rec.Adapter.baseSeenOff
+  let quote ← sideQ 0 Rec.Adapter.quoteSeenOff
+  let value ← Query.word 0 Rec.Adapter.averageOff
+  let movedAt ← Query.word 0 Rec.Adapter.movedAtOff
+  let maxAge ← Query.word 0 Rec.Adapter.maxFeedAgeOff
+  let maxConf ← Query.word 0 Rec.Adapter.maxConfBpsOff
+  let alpha ← Query.word 0 Rec.Adapter.ewmaAlphaBpsOff
+  let fundBps ← Query.word 0 Rec.Adapter.fundingBpsOff
   let horizon ← Query.word 1 Percolator.Rec.Market.maxStalenessOff
   let mark ← Query.word 1 Percolator.Rec.Market.markPriceOff
   let lastSlot ← Query.word 1 Percolator.Rec.Market.lastOracleSlotOff
@@ -121,7 +110,7 @@ structure CrankState where
       (callSlots adp mkt auth percProg)
       ⟨0, 0⟩ 0
   unroll_handler [invokeBoundExt, CallSigner.write, PdaSpecN.write, keyPtrExt, callSlots]
-    (invokeBoundExt (.field (0 : Fin 4) AdpOff.percProg) 184 24 (p.slot 3)
+    (invokeBoundExt (.field (0 : Fin 4) Rec.Adapter.percProgOff) 184 24 (p.slot 3)
       (IxBytes.u8 IxOp.updateOracle
         (IxBytes.u64 mark (IxBytes.u8 sign (IxBytes.u64 fund IxBytes.nil))))
       (BoundEntries.cons 1 true false (BoundEntries.cons 2 false true BoundEntries.nil))
@@ -132,8 +121,8 @@ structure CrankState where
     LeanSVM.Verify.Handler 0 (Fin 4) 1 CrankState Update where
   targets := fun i => i.elim0
   specs :=
-    [(0, { owner := .program, minSize := AdrOff.size, exactSize := some AdrOff.size,
-           tag := some (AdpOff.magic, MAGIC_ADAPTER) }),
+    [(0, { owner := .program, minSize := Rec.Adapter.size, exactSize := some Rec.Adapter.size,
+           tag := some (0, MAGIC_ADAPTER) }),
      (1, { writable := true, owner := .account 3, minSize := Percolator.Rec.Market.size,
            exactSize := some Percolator.Rec.Market.size, tag := some ((0 : UInt64), MAGIC_MARKET) })]
   errAlias := PErr.aliasedAccounts

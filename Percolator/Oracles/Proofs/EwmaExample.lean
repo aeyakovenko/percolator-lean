@@ -17,7 +17,7 @@ open Percolator.OracleAdapter Percolator.Oracles.Abi Percolator.Oracles.Audit.Ew
 /-- A blank record of the program, a market that takes its prices from the record's authority, and a price feed. -/
 def start : Chain :=
   mkChain
-    [ (ewoCfgKey,  ⟨ewoCfgKey, ewoPid, 1, mkZeroBytes EwoOff.size.toNat, false⟩)
+    [ (ewoCfgKey,  ⟨ewoCfgKey, ewoPid, 1, mkZeroBytes Rec.Oracle.size.toNat, false⟩)
     , (ewoMktKey,  mkEwoMarketAcct 100_000 100)
     , (ewoLiveKey, mkEwoFeedAcct 110_000 10 210)
     , (ewoPdaKey,  ⟨ewoPdaKey, Pubkey.zero, 1, ByteArray.empty, false⟩)
@@ -75,8 +75,8 @@ theorem history : ∃ history, HistoryPath (EntryStep dep) start history settleC
 /-- The premise of `SettingsFixed`: an oracle, made by `Init`. -/
 theorem madeOracle : IsOracle dep.progId ewoCfgKey initCall.committed := by
   have holds : (initCall.committed.accts ewoCfgKey).any (fun a => decide (a.owner = ewoPid ∧
-      a.data.size = EwoOff.size.toNat ∧ a.lamports ≠ 0 ∧
-      byteArrayReadU32 a.data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE)) = true := by
+      a.data.size = Rec.Oracle.size.toNat ∧ a.lamports ≠ 0 ∧
+      byteArrayReadU32 a.data (0 : UInt64).toNat = MAGIC_EWMA_ORACLE)) = true := by
     decide +kernel
   obtain ⟨a, found, good⟩ := (Option.any_eq_true _ _).mp holds
   exact ⟨a, found, of_decide_eq_true good⟩
@@ -84,10 +84,10 @@ theorem madeOracle : IsOracle dep.progId ewoCfgKey initCall.committed := by
 /-- The premise of `SettlePriceIsFinal`: the same oracle, settled at the feed's price. -/
 theorem latched : Latched dep.progId ewoCfgKey 110_000 settleCall.committed := by
   have holds : (settleCall.committed.accts ewoCfgKey).any (fun a => decide (a.owner = ewoPid ∧
-      a.data.size = EwoOff.size.toNat ∧ a.lamports ≠ 0 ∧
-      byteArrayReadU32 a.data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE ∧
-      byteArrayRead a.data EwoOff.state.toNat ≠ STATE_LIVE ∧
-      byteArrayReadU64 a.data EwoOff.settledPrice.toNat = 110_000)) = true := by
+      a.data.size = Rec.Oracle.size.toNat ∧ a.lamports ≠ 0 ∧
+      byteArrayReadU32 a.data (0 : UInt64).toNat = MAGIC_EWMA_ORACLE ∧
+      byteArrayRead a.data Rec.Oracle.stateOff.toNat ≠ STATE_LIVE ∧
+      byteArrayReadU64 a.data Rec.Oracle.settledPriceOff.toNat = 110_000)) = true := by
     decide +kernel
   obtain ⟨a, found, good⟩ := (Option.any_eq_true _ _).mp holds
   exact ⟨a, found, of_decide_eq_true good⟩

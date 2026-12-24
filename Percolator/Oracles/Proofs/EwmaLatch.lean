@@ -48,14 +48,16 @@ theorem patched_state (w : UInt64) (st : UInt8) : (patchStateWord0 w st >>> 32).
 /-- The four words of a crank leave the size, the magic number and the settle price, and set the
 state byte. -/
 theorem crank_words {a : ChainAcct} {slot mark live : UInt64} {st : UInt8}
-    (size : a.data.size = EwoOff.size.toNat) :
+    (size : a.data.size = Rec.Oracle.size.toNat) :
     let data := afterWrites a (Writes.nil
-      |>.put EwoOff.lastCrankSlot slot |>.put EwoOff.ewmaPrice mark |>.put EwoOff.lastLivePrice live
+      |>.put Rec.Oracle.lastCrankSlotOff slot |>.put Rec.Oracle.ewmaPriceOff mark
+      |>.put Rec.Oracle.lastLivePriceOff live
       |>.put 0 (patchStateWord0 (byteArrayReadU64 a.data 0) st)).words
     data.size = a.data.size ∧
     byteArrayReadU32 data 0 = byteArrayReadU32 a.data 0 ∧
     byteArrayRead data 4 = st ∧
-    byteArrayReadU64 data EwoOff.settledPrice.toNat = byteArrayReadU64 a.data EwoOff.settledPrice.toNat := by
+    byteArrayReadU64 data Rec.Oracle.settledPriceOff.toNat =
+        byteArrayReadU64 a.data Rec.Oracle.settledPriceOff.toNat := by
   intro data
   have shape : data =
       patch (patch (patch (patch a.data 0 (u64ToLeBytes (patchStateWord0 (byteArrayReadU64 a.data 0) st)))
@@ -64,9 +66,12 @@ theorem crank_words {a : ChainAcct} {slot mark live : UInt64} {st : UInt8}
     rfl
   have size' : a.data.size = 376 := size
   have word : byteArrayReadU64 data 0 = patchStateWord0 (byteArrayReadU64 a.data 0) st := by
-    rw [shape, LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by (try simp only [HandlerContract.patch_size]); omega) (by omega),
-      LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by (try simp only [HandlerContract.patch_size]); omega) (by omega),
-      LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by (try simp only [HandlerContract.patch_size]); omega) (by omega),
+    rw [shape, LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+        (by (try simp only [HandlerContract.patch_size]); omega) (by omega),
+      LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+        (by (try simp only [HandlerContract.patch_size]); omega) (by omega),
+      LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+        (by (try simp only [HandlerContract.patch_size]); omega) (by omega),
       Contract.byteArrayReadU64_patch_u64 (by omega)]
   refine ⟨by rw [shape]; simp only [HandlerContract.patch_size], ?_, ?_, ?_⟩
   · rw [byteArrayReadU32_eq_u64_toUInt32, byteArrayReadU32_eq_u64_toUInt32 a.data, word, patched_magic]
@@ -81,10 +86,14 @@ theorem crank_words {a : ChainAcct} {slot mark live : UInt64} {st : UInt8}
       HandlerContract.patch_byte (by omega), ite_eq_left (by omega)]
     exact patched_state _ _
   · change byteArrayReadU64 data 344 = byteArrayReadU64 a.data 344
-    rw [shape, LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by (try simp only [HandlerContract.patch_size]); omega) (by omega),
-      LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by (try simp only [HandlerContract.patch_size]); omega) (by omega),
-      LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by (try simp only [HandlerContract.patch_size]); omega) (by omega),
-      LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by (try simp only [HandlerContract.patch_size]); omega) (by omega)]
+    rw [shape, LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+        (by (try simp only [HandlerContract.patch_size]); omega) (by omega),
+      LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+        (by (try simp only [HandlerContract.patch_size]); omega) (by omega),
+      LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+        (by (try simp only [HandlerContract.patch_size]); omega) (by omega),
+      LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint
+        (by (try simp only [HandlerContract.patch_size]); omega) (by omega)]
 
 /-! ### What the writes of a crank and a settlement leave -/
 
@@ -130,12 +139,14 @@ theorem settings_state {d : ByteArray} {st : UInt8} (long : d.size = 376) :
   exact putU8_read_other_byte d 0 4 st (by omega) (by decide) (by simpa using fixed.2.1)
 
 theorem crank_settings {a : ChainAcct} {slot mark live : UInt64} {st : UInt8}
-    (size : a.data.size = EwoOff.size.toNat) :
+    (size : a.data.size = Rec.Oracle.size.toNat) :
     settings (afterWrites a (Writes.nil
-      |>.put EwoOff.lastCrankSlot slot |>.put EwoOff.ewmaPrice mark |>.put EwoOff.lastLivePrice live
+      |>.put Rec.Oracle.lastCrankSlotOff slot |>.put Rec.Oracle.ewmaPriceOff mark
+      |>.put Rec.Oracle.lastLivePriceOff live
       |>.put 0 (patchStateWord0 (byteArrayReadU64 a.data 0) st)).words) = settings a.data := by
   have shape : afterWrites a (Writes.nil
-      |>.put EwoOff.lastCrankSlot slot |>.put EwoOff.ewmaPrice mark |>.put EwoOff.lastLivePrice live
+      |>.put Rec.Oracle.lastCrankSlotOff slot |>.put Rec.Oracle.ewmaPriceOff mark
+      |>.put Rec.Oracle.lastLivePriceOff live
       |>.put 0 (patchStateWord0 (byteArrayReadU64 a.data 0) st)).words =
       patch (patch (patch (patch a.data 0 (u64ToLeBytes (patchStateWord0 (byteArrayReadU64 a.data 0) st)))
         368 (u64ToLeBytes live)) 336 (u64ToLeBytes mark)) 352 (u64ToLeBytes slot) := by
@@ -146,11 +157,12 @@ theorem crank_settings {a : ChainAcct} {slot mark live : UInt64} {st : UInt8}
     settings_word (by simp only [HandlerContract.patch_size]; exact size') (by omega),
     settings_word (by simp only [HandlerContract.patch_size]; exact size') (by omega), settings_state size']
 
-theorem settle_settings {a : ChainAcct} {price : UInt64} {st : UInt8} (size : a.data.size = EwoOff.size.toNat) :
+theorem settle_settings {a : ChainAcct} {price : UInt64} {st : UInt8} (size : a.data.size = Rec.Oracle.size.toNat) :
     let data := afterWrites a (Writes.nil
-      |>.put EwoOff.settledPrice price
+      |>.put Rec.Oracle.settledPriceOff price
       |>.put 0 (patchStateWord0 (byteArrayReadU64 a.data 0) st)).words
-    data.size = a.data.size ∧ byteArrayReadU32 data 0 = byteArrayReadU32 a.data 0 ∧ settings data = settings a.data := by
+    data.size = a.data.size ∧ byteArrayReadU32 data 0 = byteArrayReadU32 a.data 0 ∧
+        settings data = settings a.data := by
   intro data
   have shape : data = patch (patch a.data 0 (u64ToLeBytes (patchStateWord0 (byteArrayReadU64 a.data 0) st)))
       344 (u64ToLeBytes price) := by
@@ -181,7 +193,7 @@ theorem ours {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteA
     simp only [EwmaCrankProgram.rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
     rcases member with ⟨_, rfl⟩ | ⟨e, _⟩ | ⟨e, _⟩
     · refine .inl (EwmaInit.keeps_marked bounds row get ?_)
-      rw [show EwoOff.magic.toNat = 0 from rfl] at magic
+      rw [show (0 : UInt64).toNat = 0 from rfl] at magic
       rw [magic]
       decide
     · exact .inr (.inl e)
@@ -198,7 +210,7 @@ theorem ours {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteA
         rw [List.mem_singleton] at m
         have : x.acct 1 = a := by rw [saw.acct 1, ← m, found]
         rw [this] at mktMagic
-        rw [show EwoOff.magic.toNat = 0 from rfl] at magic
+        rw [show (0 : UInt64).toNat = 0 from rfl] at magic
         rw [show (0 : UInt64).toNat = 0 from rfl, magic] at mktMagic
         exact absurd mktMagic (by decide)
       by_cases target : x.key 0 = key
@@ -243,14 +255,15 @@ theorem ours {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteA
 theorem ours_settings {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid key : Pubkey}
     {calls : List CpiCall} {a : ChainAcct} (bounds : AgaveTxBounds c ms sg ix)
     (ran : RanCalling dispatch c ms sg ix pid c' calls) (get : c.accts key = some a) (_own : a.owner = pid)
-    (size : a.data.size = EwoOff.size.toNat) (magic : byteArrayReadU32 a.data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE) :
+    (size : a.data.size = Rec.Oracle.size.toNat) (magic : byteArrayReadU32 a.data (0 : UInt64).toNat =
+        MAGIC_EWMA_ORACLE) :
     ∃ data, c'.accts key = some { a with data := data } ∧ data.size = a.data.size ∧
-      byteArrayReadU32 data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE ∧ settings data = settings a.data := by
+      byteArrayReadU32 data (0 : UInt64).toNat = MAGIC_EWMA_ORACLE ∧ settings data = settings a.data := by
   have found : c.acctOrEmpty key = a := by
     unfold Chain.acctOrEmpty
     rw [get]
   have unchanged : c'.accts key = some a → ∃ data, c'.accts key = some { a with data := data } ∧
-      data.size = a.data.size ∧ byteArrayReadU32 data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE ∧
+      data.size = a.data.size ∧ byteArrayReadU32 data (0 : UInt64).toNat = MAGIC_EWMA_ORACLE ∧
       settings data = settings a.data := fun h => ⟨a.data, h, rfl, magic, rfl⟩
   have r := ran
   rw [EwmaCrankProgram.dispatch_eq] at r
@@ -258,12 +271,12 @@ theorem ours_settings {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {i
   simp only [EwmaCrankProgram.rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
   rcases member with ⟨_, rfl⟩ | ⟨one, _⟩ | ⟨two, _⟩
   · refine unchanged (EwmaInit.keeps_marked bounds row get ?_)
-    rw [show EwoOff.magic.toNat = 0 from rfl] at magic
+    rw [show (0 : UInt64).toNat = 0 from rfl] at magic
     rw [magic]
     decide
   · have crank : ∀ (kind st : UInt8) (quoted), CrankOfKind kind st quoted → byteArrayRead ix 1 = kind →
         ∃ data, c'.accts key = some { a with data := data } ∧ data.size = a.data.size ∧
-          byteArrayReadU32 data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE ∧ settings data = settings a.data := by
+          byteArrayReadU32 data (0 : UInt64).toNat = MAGIC_EWMA_ORACLE ∧ settings data = settings a.data := by
       intro kind st quoted sentence is
       obtain ⟨x, saw, rest⟩ := sentence c c' ms sg ix pid calls bounds ran one is
       obtain ⟨_, _, _, _, _, _, _, _, _, mktMagic, q, o, made, _, _, _, _, wrote⟩ := rest
@@ -272,7 +285,7 @@ theorem ours_settings {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {i
         rw [List.mem_singleton] at m
         have : x.acct 1 = a := by rw [saw.acct 1, ← m, found]
         rw [this, show (0 : UInt64).toNat = 0 from rfl] at mktMagic
-        rw [show EwoOff.magic.toNat = 0 from rfl] at magic
+        rw [show (0 : UInt64).toNat = 0 from rfl] at magic
         rw [magic] at mktMagic
         exact absurd mktMagic (by decide)
       by_cases target : x.key 0 = key
@@ -293,7 +306,7 @@ theorem ours_settings {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {i
   · have settle : ∀ (kind : UInt8) (quoted), Audit.EwmaSettle.SettleOfKind kind quoted →
         byteArrayRead ix 1 = kind →
         ∃ data, c'.accts key = some { a with data := data } ∧ data.size = a.data.size ∧
-          byteArrayReadU32 data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE ∧ settings data = settings a.data := by
+          byteArrayReadU32 data (0 : UInt64).toNat = MAGIC_EWMA_ORACLE ∧ settings data = settings a.data := by
       intro kind quoted sentence is
       obtain ⟨x, q, saw, allowed, _, wrote⟩ := sentence c c' ms sg ix pid calls bounds ran two is
       by_cases target : x.key 0 = key
@@ -345,8 +358,8 @@ theorem settlePriceIsFinal : SettlePriceIsFinal := by
 
 /-- An oracle of `pid` at `key` whose settings are `s`. -/
 def Kept (pid key : Pubkey) (s : Percolator.EwmaOracle.Rec.Oracle) (c : Chain) : Prop :=
-  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = EwoOff.size.toNat ∧ a.lamports ≠ 0 ∧
-    byteArrayReadU32 a.data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE ∧ settings a.data = s
+  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = Rec.Oracle.size.toNat ∧ a.lamports ≠ 0 ∧
+    byteArrayReadU32 a.data (0 : UInt64).toNat = MAGIC_EWMA_ORACLE ∧ settings a.data = s
 
 theorem entry_kept {d : Deployment} (entry : d.entrypoint = dispatch) {c c' : Chain} {e : TxEntry} {key : Pubkey}
     {s : Percolator.EwmaOracle.Rec.Oracle} (step : EntryStep d c e c') (before : Kept d.progId key s c) :

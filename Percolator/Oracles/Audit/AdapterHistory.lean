@@ -67,22 +67,10 @@ def CallsOnlyInCrank : Prop :=
     RanCalling Percolator.Oracle.Adapter.dispatch c ms sg ix pid c' calls → calls ≠ [] →
     byteArrayRead ix 0 = 1 ∧ RanCalling Percolator.Oracle.crankAdapter c ms sg ix pid c' calls
 
-/-- The offsets that Record and Crank read are those of the record. -/
-example :
-    AdpOff.magic = 0 ∧ AdpOff.feedType = Rec.Adapter.feedTypeOff ∧
-    AdpOff.quoteFeedType = Rec.Adapter.quoteFeedTypeOff ∧ AdpOff.flags = Rec.Adapter.flagsOff ∧
-    AdpOff.percProg = Rec.Adapter.percProgOff ∧ AdpOff.market = Rec.Adapter.marketOff ∧
-    AdpOff.feedAccount = Rec.Adapter.feedAccountOff ∧ AdpOff.maxFeedAge = Rec.Adapter.maxFeedAgeOff ∧
-    AdpOff.maxConfBps = Rec.Adapter.maxConfBpsOff ∧ AdpOff.fundingBpsPerStep = Rec.Adapter.fundingBpsOff ∧
-    AdpOff.feedOwner = Rec.Adapter.feedOwnerOff ∧ AdpOff.feedId = Rec.Adapter.feedIdOff ∧
-    AdpOff.quoteFeed = Rec.Adapter.quoteFeedOff ∧ AdpOff.quoteFeedOwner = Rec.Adapter.quoteFeedOwnerOff ∧
-    AdpOff.quoteFeedId = Rec.Adapter.quoteFeedIdOff ∧ AdpOff.ewmaAlphaBps = Rec.Adapter.ewmaAlphaBpsOff ∧
-    AdpOff.ewmaMaxDevBps = Rec.Adapter.ewmaMaxDevBpsOff := by decide
-
 /-- The account at `key` is an adapter of the program `pid`. -/
 def IsAdapter (pid key : Pubkey) (c : Chain) : Prop :=
-  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = AdrOff.size.toNat ∧ a.lamports ≠ 0 ∧
-    byteArrayReadU32 a.data AdpOff.magic.toNat = MAGIC_ADAPTER
+  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = Rec.Adapter.size.toNat ∧ a.lamports ≠ 0 ∧
+    byteArrayReadU32 a.data (0 : UInt64).toNat = MAGIC_ADAPTER
 
 /-- What Init chose: the adapter's record without the average and the two recorded sides. -/
 def settings (data : ByteArray) : Percolator.Oracle.Rec.Adapter :=
@@ -131,7 +119,7 @@ def AverageComesFromTheFeed : Prop :=
   ∀ (d : Deployment), d.entrypoint = Percolator.Oracle.Adapter.dispatch →
   ∀ (c c' : Chain) (history : List TxEntry) (key : Pubkey),
     HistoryPath (EntryStep d) c history c' → IsAdapter d.progId key c →
-    FromStartOr (fun data => wordAt data AdrOff.average) (RecordsTheFeed false d key) d key c history c'
+    FromStartOr (fun data => wordAt data Rec.Adapter.averageOff) (RecordsTheFeed false d key) d key c history c'
 
 /-- What a side says was published: the number, price, confidence and time. -/
 def publication (s : Side) : UInt64 × UInt64 × UInt64 × UInt64 := (s.id, s.price, s.conf, s.time)

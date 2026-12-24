@@ -192,7 +192,7 @@ theorem pyth : Pyth := by
   rw [show PythOff.verLevel.toNat = 40 by decide, show PythOff.price.toNat = 73 by decide,
     show PythOff.conf.toNat = 81 by decide, show PythOff.expo.toNat = 89 by decide,
     show PythOff.publishTime.toNat = 93 by decide, show PythOff.postedSlot.toNat = 125 by decide,
-    show AdpOff.flags.toNat = 7 by decide, show (0 : UInt64).toNat = 0 by decide]
+    show Rec.Adapter.flagsOff.toNat = 7 by decide, show (0 : UInt64).toNat = 0 by decide]
   generalize byteArrayReadU64 (x.acct 1).data 73 = price
   generalize byteArrayReadU64 (x.acct 1).data 81 = conf
   generalize byteArrayReadU32 (x.acct 1).data 89 = expo
@@ -202,8 +202,8 @@ theorem pyth : Pyth := by
   generalize byteArrayRead (x.acct 1).data 40 = level
   generalize byteArrayRead (x.acct 0).data 7 = flags
   generalize (Key.field 1 PythOff.feedId).get x = got
-  generalize (Key.field 0 AdpOff.feedId).get x = wantBase
-  generalize (Key.field 0 AdpOff.quoteFeedId).get x = wantQuote
+  generalize (Key.field 0 Rec.Adapter.feedIdOff).get x = wantBase
+  generalize (Key.field 0 Rec.Adapter.quoteFeedIdOff).get x = wantQuote
   rw [negative]
   have es := expo.toNat_lt
   generalize hneg : decide (2 ^ 31 ≤ expo.toNat) = neg

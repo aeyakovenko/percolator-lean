@@ -61,13 +61,13 @@ theorem plan_eval {v : SettleView} (inRange : v.quote.price.toNat * v.maxConf.to
   exact ⟨low, high⟩
 
 theorem state_eval {x : Inputs (Fin 4)} {slot : UInt64}
-    (terminal : byteArrayRead (x.acct 0).data EwoOff.mode.toNat = MODE_TERMINAL)
-    (live : byteArrayRead (x.acct 0).data EwoOff.state.toNat = STATE_LIVE)
-    (program : x.key 3 = (Key.field 0 EwoOff.percProg).get x)
-    (market : x.key 1 = (Key.field 0 EwoOff.market).get x)
+    (terminal : byteArrayRead (x.acct 0).data Rec.Oracle.modeOff.toNat = MODE_TERMINAL)
+    (live : byteArrayRead (x.acct 0).data Rec.Oracle.stateOff.toNat = STATE_LIVE)
+    (program : x.key 3 = (Key.field 0 Rec.Oracle.percProgOff).get x)
+    (market : x.key 1 = (Key.field 0 Rec.Oracle.marketOff).get x)
     (active : byteArrayRead (x.acct 1).data Percolator.Rec.Market.statusOff.toNat = STATUS_ACTIVE)
-    (expired : cfgWord x EwoOff.expirySlot ≤ slot) :
-    (settleStateQ (l := 2) slot).eval x = .ok (cfgWord x EwoOff.expirySlot) := by
+    (expired : cfgWord x Rec.Oracle.expirySlotOff ≤ slot) :
+    (settleStateQ (l := 2) slot).eval x = .ok (cfgWord x Rec.Oracle.expirySlotOff) := by
   unfold settleStateQ
   svm_query_ok [LeanSVM.Verify.DslIxSysvar.queryU16]
   exact ⟨terminal, live, decide_eq_true program, decide_eq_true market, active, expired, rfl⟩
@@ -79,8 +79,8 @@ theorem feed_eval {x : Inputs (Fin 4)} {kind : UInt8} (pinned : Pinned x kind) :
   exact ⟨pinned.1, decide_eq_true pinned.2.1, decide_eq_true pinned.2.2, rfl⟩
 
 theorem tail_eval {x : Inputs (Fin 4)} {word0 : UInt64} {q : Percolator.Oracle.Quote} (fresh : q.fresh = true) :
-    (settleTailQ (l := 2) word0 q).eval x = .ok ⟨word0, q, cfgWord x EwoOff.settleMaxConfBps,
-      cfgWord x EwoOff.minSettlePrice, cfgWord x EwoOff.maxSettlePrice,
+    (settleTailQ (l := 2) word0 q).eval x = .ok ⟨word0, q, cfgWord x Rec.Oracle.settleMaxConfBpsOff,
+      cfgWord x Rec.Oracle.minSettlePriceOff, cfgWord x Rec.Oracle.maxSettlePriceOff,
       byteArrayReadU64 (x.acct 1).data Percolator.Rec.Market.markPriceOff.toNat⟩ := by
   unfold settleTailQ
   svm_query_ok [LeanSVM.Verify.DslIxSysvar.queryU16]
@@ -90,7 +90,8 @@ theorem tail_eval {x : Inputs (Fin 4)} {word0 : UInt64} {q : Percolator.Oracle.Q
 theorem works_of {kind : UInt8} {quoted : Inputs (Fin 4) → Handler.ClockNow → Percolator.Oracle.Quote → Prop}
     {entry : Ptr → SolanaM Unit} (row : (kind, entry) ∈ kinds) (read : Chain → UInt64 → Query (Fin 4) 2 SettleView)
     (bounded : ∀ c : Chain, (settle (read c) c.slot).toUpdateN.Bounded)
-    (runs : ∀ (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey) (cpi : VerifyCpiHandler)
+    (runs : ∀ (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey) (cpi :
+        VerifyCpiHandler)
       (linked : List (List UInt8)) (returns : Handler.ReturnData), AgaveTxBounds c ms sg ix → 4 ≤ ms.length →
       ((ms.take 4).map TxAccMeta.key).Nodup →
       entry ACC_MEM_LO (Handler.start c ms sg ix pid cpi linked returns) =
@@ -99,7 +100,8 @@ theorem works_of {kind : UInt8} {quoted : Inputs (Fin 4) → Handler.ClockNow �
     (means : ∀ (c : Chain) (x : Inputs (Fin 4)) (q : Percolator.Oracle.Quote),
       Allowed quoted x ⟨c.slot, c.unixTimestamp⟩ q →
       (read c c.slot).eval x = .ok ⟨byteArrayReadU64 (x.acct 0).data 0, q,
-        cfgWord x EwoOff.settleMaxConfBps, cfgWord x EwoOff.minSettlePrice, cfgWord x EwoOff.maxSettlePrice,
+        cfgWord x Rec.Oracle.settleMaxConfBpsOff, cfgWord x Rec.Oracle.minSettlePriceOff,
+            cfgWord x Rec.Oracle.maxSettlePriceOff,
         byteArrayReadU64 (x.acct 1).data Percolator.Rec.Market.markPriceOff.toNat⟩) :
     SettleWorks kind quoted := by
   intro d at_ cpi linked returns policy unlinked c ms sg ix signed bounds op isKind long count unique allowed
@@ -116,22 +118,24 @@ theorem works_of {kind : UInt8} {quoted : Inputs (Fin 4) → Handler.ClockNow �
     intro p hp
     simp only [settle, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
-    · refine ⟨fun _ => ok.writable, fun no => absurd no Bool.false_ne_true, ok.owned, fun _ => ?_, fun _ _ no => absurd no (by simp),
+    · refine ⟨fun _ => ok.writable, fun no => absurd no Bool.false_ne_true, ok.owned, fun _ => ?_,
+        fun _ _ no => absurd no (by simp),
         fun off word e => ?_, fun _ => ok.funded, fun m e => ?_⟩
       · exact size _ _ ok.size (by decide)
       · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj e)
         exact ok.magic
       · obtain rfl := Option.some.inj e
         exact ok.size
-    · refine ⟨fun no => absurd no Bool.false_ne_true, fun no => absurd no Bool.false_ne_true, ok.marketOwner, fun _ => ?_, fun _ _ no => absurd no (by simp),
+    · refine ⟨fun no => absurd no Bool.false_ne_true, fun no => absurd no Bool.false_ne_true, ok.marketOwner,
+        fun _ => ?_, fun _ _ no => absurd no (by simp),
         fun off word e => ?_, fun _ => ok.marketFunded, fun m e => ?_⟩
       · exact size _ _ ok.marketSize (by decide)
       · obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj e)
         exact ok.marketMagic
       · obtain rfl := Option.some.inj e
         exact ok.marketSize
-  have plan : (settlePlan ⟨byteArrayReadU64 (x.acct 0).data 0, q, cfgWord x EwoOff.settleMaxConfBps,
-      cfgWord x EwoOff.minSettlePrice, cfgWord x EwoOff.maxSettlePrice,
+  have plan : (settlePlan ⟨byteArrayReadU64 (x.acct 0).data 0, q, cfgWord x Rec.Oracle.settleMaxConfBpsOff,
+      cfgWord x Rec.Oracle.minSettlePriceOff, cfgWord x Rec.Oracle.maxSettlePriceOff,
       byteArrayReadU64 (x.acct 1).data Percolator.Rec.Market.markPriceOff.toNat⟩).eval =
         .ok (q.price == byteArrayReadU64 (x.acct 1).data Percolator.Rec.Market.markPriceOff.toNat) :=
     plan_eval ok.inRange ok.narrow ok.low ok.high
@@ -169,7 +173,8 @@ theorem customWorks : SettleWorks Percolator.OracleAdapter.FEED_CUSTOM CustomQuo
   exact tail_eval ok.fresh
 
 theorem chainlinkWorks : SettleWorks Percolator.OracleAdapter.FEED_CHAINLINK ChainlinkQuoted := by
-  refine works_of (entry := settleChainlink) (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))) (fun _ => settleChainlinkRead)
+  refine works_of (entry := settleChainlink) (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))) (fun _ =>
+      settleChainlinkRead)
     (fun c => chainlink_bounded c.slot) (fun _ _ _ _ _ _ _ _ _ _ _ => rfl) (fun c x q ok => ?_)
   obtain ⟨pinned, quote⟩ := ok.feed
   unfold settleChainlinkRead
@@ -180,7 +185,8 @@ theorem chainlinkWorks : SettleWorks Percolator.OracleAdapter.FEED_CHAINLINK Cha
   exact tail_eval ok.fresh
 
 theorem switchboardWorks : SettleWorks Percolator.OracleAdapter.FEED_SWITCHBOARD SwitchboardQuoted := by
-  refine works_of (entry := settleSwitchboard) (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))) (fun _ => settleSwitchboardRead)
+  refine works_of (entry := settleSwitchboard) (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))
+      (fun _ => settleSwitchboardRead)
     (fun c => switchboard_bounded c.slot) (fun _ _ _ _ _ _ _ _ _ _ _ => rfl) (fun c x q ok => ?_)
   obtain ⟨pinned, quote⟩ := ok.feed
   unfold settleSwitchboardRead

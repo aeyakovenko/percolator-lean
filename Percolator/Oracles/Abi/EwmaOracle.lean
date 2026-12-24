@@ -39,38 +39,38 @@ def acceptOracleCpi : VerifyCpiHandler :=
 def u16ToLeBytes (v : UInt16) : List UInt8 :=
   [v.toUInt8, (v >>> 8).toUInt8]
 
-/-- Build an initialized 376-byte `EwmaOracleCfg` account (`EwoOff`). -/
+/-- Build an initialized 376-byte `EwmaOracleCfg` account (`Rec.Oracle`). -/
 def mkInitEwmaAcct (state mode : UInt8) (expirySlot settledPrice : UInt64)
     (maxAge maxConf settleMaxAge settleMaxConf : UInt64 := 100)
     (minSettle maxSettle : UInt64 := 50_000) (ewmaPrice : UInt64 := 100_000) : ChainAcct :=
-  let data := patchFieldList EwoOff.size.toNat
-    [ (EwoOff.magic.toNat,            u32ToLeBytes MAGIC_EWMA_ORACLE)
-    , (EwoOff.state.toNat,            [state])
-    , (EwoOff.pdaBump.toNat,          [ewoPdaBump])
-    , (EwoOff.feedKind.toNat,         [FEED_CUSTOM])
-    , (EwoOff.settleFeedKind.toNat,   [FEED_CUSTOM])
-    , (EwoOff.flags.toNat,            [0])
-    , (EwoOff.mode.toNat,             [mode])
-    , (EwoOff.ahBandBps.toNat,        u16ToLeBytes 500)
-    , (EwoOff.percProg.toNat,         pubkeyToBytes ewoPercKey)
-    , (EwoOff.market.toNat,           pubkeyToBytes ewoMktKey)
-    , (EwoOff.liveFeed.toNat,         pubkeyToBytes ewoLiveKey)
-    , (EwoOff.liveFeedOwner.toNat,    pubkeyToBytes ewoFeedOwn)
-    , (EwoOff.settleFeed.toNat,       pubkeyToBytes ewoLiveKey)
-    , (EwoOff.settleFeedOwner.toNat,  pubkeyToBytes ewoFeedOwn)
-    , (EwoOff.maxFeedAge.toNat,       u64ToLeBytes maxAge)
-    , (EwoOff.maxConfBps.toNat,       u64ToLeBytes maxConf)
-    , (EwoOff.markHorizonSlots.toNat, u64ToLeBytes 100_000)
-    , (EwoOff.expirySlot.toNat,       u64ToLeBytes expirySlot)
-    , (EwoOff.minSettlePrice.toNat,   u64ToLeBytes minSettle)
-    , (EwoOff.maxSettlePrice.toNat,   u64ToLeBytes maxSettle)
-    , (EwoOff.settleMaxAge.toNat,     u64ToLeBytes settleMaxAge)
-    , (EwoOff.settleMaxConfBps.toNat, u64ToLeBytes settleMaxConf)
-    , (EwoOff.ewmaPrice.toNat,        u64ToLeBytes ewmaPrice)
-    , (EwoOff.settledPrice.toNat,     u64ToLeBytes settledPrice)
-    , (EwoOff.lastCrankSlot.toNat,    u64ToLeBytes 100)
-    , (EwoOff.decaySlots.toNat,       u64ToLeBytes 200)
-    , (EwoOff.lastLivePrice.toNat,    u64ToLeBytes ewmaPrice) ]
+  let data := patchFieldList Rec.Oracle.size.toNat
+    [ ((0 : UInt64).toNat,            u32ToLeBytes MAGIC_EWMA_ORACLE)
+    , (Rec.Oracle.stateOff.toNat,            [state])
+    , (Rec.Oracle.pdaBumpOff.toNat,          [ewoPdaBump])
+    , (Rec.Oracle.feedKindOff.toNat,         [FEED_CUSTOM])
+    , (Rec.Oracle.settleFeedKindOff.toNat,   [FEED_CUSTOM])
+    , (Rec.Oracle.flagsOff.toNat,            [0])
+    , (Rec.Oracle.modeOff.toNat,             [mode])
+    , (Rec.Oracle.ahBandBpsOff.toNat,        u16ToLeBytes 500)
+    , (Rec.Oracle.percProgOff.toNat,         pubkeyToBytes ewoPercKey)
+    , (Rec.Oracle.marketOff.toNat,           pubkeyToBytes ewoMktKey)
+    , (Rec.Oracle.liveFeedOff.toNat,         pubkeyToBytes ewoLiveKey)
+    , (Rec.Oracle.liveFeedOwnerOff.toNat,    pubkeyToBytes ewoFeedOwn)
+    , (Rec.Oracle.settleFeedOff.toNat,       pubkeyToBytes ewoLiveKey)
+    , (Rec.Oracle.settleFeedOwnerOff.toNat,  pubkeyToBytes ewoFeedOwn)
+    , (Rec.Oracle.maxFeedAgeOff.toNat,       u64ToLeBytes maxAge)
+    , (Rec.Oracle.maxConfBpsOff.toNat,       u64ToLeBytes maxConf)
+    , (Rec.Oracle.markHorizonSlotsOff.toNat, u64ToLeBytes 100_000)
+    , (Rec.Oracle.expirySlotOff.toNat,       u64ToLeBytes expirySlot)
+    , (Rec.Oracle.minSettlePriceOff.toNat,   u64ToLeBytes minSettle)
+    , (Rec.Oracle.maxSettlePriceOff.toNat,   u64ToLeBytes maxSettle)
+    , (Rec.Oracle.settleMaxAgeOff.toNat,     u64ToLeBytes settleMaxAge)
+    , (Rec.Oracle.settleMaxConfBpsOff.toNat, u64ToLeBytes settleMaxConf)
+    , (Rec.Oracle.ewmaPriceOff.toNat,        u64ToLeBytes ewmaPrice)
+    , (Rec.Oracle.settledPriceOff.toNat,     u64ToLeBytes settledPrice)
+    , (Rec.Oracle.lastCrankSlotOff.toNat,    u64ToLeBytes 100)
+    , (Rec.Oracle.decaySlotsOff.toNat,       u64ToLeBytes 200)
+    , (Rec.Oracle.lastLivePriceOff.toNat,    u64ToLeBytes ewmaPrice) ]
   ⟨ewoCfgKey, ewoPid, 1, data, false⟩
 
 /-- Canonical `fundingCfg` (`decaySlots = 200`, `maxFundBps = 50`, nonzero). -/
@@ -168,8 +168,8 @@ def ewoSettleChain (slot state mode : UInt8) (expiry feedPrice pubSlot : UInt64)
   let post := runEwma c0 ewoPid ewoSettleMetas [] ewoSettleIx
   match post.accts ewoCfgKey with
   | some a =>
-    byteArrayRead a.data EwoOff.state.toNat == STATE_SETTLING &&
-    byteArrayReadU64 a.data EwoOff.settledPrice.toNat == 110_000 &&
+    byteArrayRead a.data Rec.Oracle.stateOff.toNat == STATE_SETTLING &&
+    byteArrayReadU64 a.data Rec.Oracle.settledPriceOff.toNat == 110_000 &&
     (post.accts ewoOtherKey).map (·.lamports) == some 55
   | none => false
 
@@ -190,8 +190,10 @@ def ewoSettleChain (slot state mode : UInt8) (expiry feedPrice pubSlot : UInt64)
 
 -- 13. Dispatch rejects unknown op 3 and empty ix
 #guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO
-  (serializeTx (ewoCrankChain 200 0 MODE_TERMINAL 500 0 100_000 100_500) ewoCrankMetas [] ⟨#[3]⟩ ewoPid)).1 == PErr.invalidInstruction
+  (serializeTx (ewoCrankChain 200 0 MODE_TERMINAL 500 0 100_000 100_500) ewoCrankMetas [] ⟨#[3]⟩ ewoPid)).1 ==
+      PErr.invalidInstruction
 #guard (Percolator.EwmaOracle.entrypoint ACC_MEM_LO
-  (serializeTx (ewoCrankChain 200 0 MODE_TERMINAL 500 0 100_000 100_500) ewoCrankMetas [] ByteArray.empty ewoPid)).1 == Err.invalidInstructionData
+  (serializeTx (ewoCrankChain 200 0 MODE_TERMINAL 500 0 100_000 100_500) ewoCrankMetas [] ByteArray.empty ewoPid)).1
+      == Err.invalidInstructionData
 
 end Percolator.Oracles.Abi

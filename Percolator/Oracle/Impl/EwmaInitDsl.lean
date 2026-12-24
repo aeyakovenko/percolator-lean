@@ -98,8 +98,8 @@ settled, cranked "now". -/
     (signer : PdaSigner (Fin n)) : LeanSVM.Verify.Handler 1 (Fin n) 141 Setup UInt64 where
   targets := fun _ => oracle
   specs :=
-    [(oracle, { writable := true, signer := true, owner := .program, minSize := EwoOff.size,
-                exactSize := some EwoOff.size, tag := some (0, 0) }),
+    [(oracle, { writable := true, signer := true, owner := .program, minSize := Rec.Oracle.size,
+                exactSize := some Rec.Oracle.size, tag := some (0, 0) }),
      (mkt, Percolator.Rec.Market.account { owner := .account core })]
   errAlias := PErr.aliasedAccounts
   read := read

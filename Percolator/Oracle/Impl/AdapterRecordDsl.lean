@@ -31,21 +31,21 @@ structure RecordView where
 /-- The adapter and feed of one side, in format `format`. `quote` is fixed per handler. -/
 @[inline] def recordRead (quote : Bool) (format : UInt8) (time slot : UInt64)
     (read : Limits → Query (Fin 2) 2 Reading) : Query (Fin 2) 2 RecordView := do
-  let flags ← Query.byte 0 AdpOff.flags
+  let flags ← Query.byte 0 Rec.Adapter.flagsOff
   Query.check (!quote || (flags &&& FLAG_HAS_QUOTE) != 0) Err.invalidInstructionData
-  let kind ← Query.byte 0 (if quote then AdpOff.quoteFeedType else AdpOff.feedType)
+  let kind ← Query.byte 0 (if quote then Rec.Adapter.quoteFeedTypeOff else Rec.Adapter.feedTypeOff)
   Query.check (kind == format) OErr.badFeedFormat
   Query.check (← Query.same (.account 1)
-    (.field 0 (if quote then AdpOff.quoteFeed else AdpOff.feedAccount))) OErr.feedMismatch
+    (.field 0 (if quote then Rec.Adapter.quoteFeedOff else Rec.Adapter.feedAccountOff))) OErr.feedMismatch
   Query.check (← Query.same (.owner 1)
-    (.field 0 (if quote then AdpOff.quoteFeedOwner else AdpOff.feedOwner))) Err.illegalOwner
-  let side ← sideQ 0 (if quote then AdrOff.quote else AdrOff.base)
-  let value ← Query.word 0 AdrOff.average
-  let movedAt ← Query.word 0 AdrOff.movedAt
-  let alpha ← Query.word 0 AdpOff.ewmaAlphaBps
-  let maxDev ← Query.word 0 AdpOff.ewmaMaxDevBps
-  let maxAge ← Query.word 0 AdpOff.maxFeedAge
-  let maxConf ← Query.word 0 AdpOff.maxConfBps
+    (.field 0 (if quote then Rec.Adapter.quoteFeedOwnerOff else Rec.Adapter.feedOwnerOff))) Err.illegalOwner
+  let side ← sideQ 0 (if quote then Rec.Adapter.quoteSeenOff else Rec.Adapter.baseSeenOff)
+  let value ← Query.word 0 Rec.Adapter.averageOff
+  let movedAt ← Query.word 0 Rec.Adapter.movedAtOff
+  let alpha ← Query.word 0 Rec.Adapter.ewmaAlphaBpsOff
+  let maxDev ← Query.word 0 Rec.Adapter.ewmaMaxDevBpsOff
+  let maxAge ← Query.word 0 Rec.Adapter.maxFeedAgeOff
+  let maxConf ← Query.word 0 Rec.Adapter.maxConfBpsOff
   let reading ← read ⟨⟨slot, time⟩, maxAge, maxConf⟩
   return ⟨⟨side, ⟨value, movedAt⟩⟩, alpha, maxDev, reading⟩
 
@@ -73,27 +73,27 @@ records. `after_eq` states what it computes. -/
     ⟨pick moved next b.average.value, pick moved slot b.average.movedAt⟩⟩
 
 @[inline] def putSide (at_ : UInt64) (s : Side) (w : Writes) : Writes :=
-  w |>.put (at_ + AdrOff.seen) s.seen
-    |>.put (at_ + AdrOff.live) (if s.live then 1 else 0)
-    |>.put (at_ + AdrOff.id) s.id
-    |>.put (at_ + AdrOff.price) s.price
-    |>.put (at_ + AdrOff.conf) s.conf
-    |>.put (at_ + AdrOff.time) s.time
-    |>.put (at_ + AdrOff.lookedAt) s.lookedAt
+  w |>.put (at_ + SideOff.seen) s.seen
+    |>.put (at_ + SideOff.live) (if s.live then 1 else 0)
+    |>.put (at_ + SideOff.id) s.id
+    |>.put (at_ + SideOff.price) s.price
+    |>.put (at_ + SideOff.conf) s.conf
+    |>.put (at_ + SideOff.time) s.time
+    |>.put (at_ + SideOff.lookedAt) s.lookedAt
 
 @[inline] def recordHandler (quote : Bool) (format : UInt8)
     (read : Limits → Query (Fin 2) 2 Reading) (time slot : UInt64) :
     LeanSVM.Verify.Handler 1 (Fin 2) 2 RecordView Recorded where
   targets := fun _ => 0
   specs :=
-    [(0, { writable := true, owner := .program, minSize := AdrOff.size,
-           exactSize := some AdrOff.size, tag := some (AdpOff.magic, MAGIC_ADAPTER) })]
+    [(0, { writable := true, owner := .program, minSize := Rec.Adapter.size,
+           exactSize := some Rec.Adapter.size, tag := some (0, MAGIC_ADAPTER) })]
   errAlias := PErr.aliasedAccounts
   read := recordRead quote format time slot read
   compute := fun v slot => Query.Scalar.pure (v.after quote slot)
   fields := fun _ _ _ r =>
-    putSide (if quote then AdrOff.quote else AdrOff.base) r.side <|
-      Writes.nil |>.put AdrOff.average r.average.value |>.put AdrOff.movedAt r.average.movedAt
+    putSide (if quote then Rec.Adapter.quoteSeenOff else Rec.Adapter.baseSeenOff) r.side <|
+      Writes.nil |>.put Rec.Adapter.averageOff r.average.value |>.put Rec.Adapter.movedAtOff r.average.movedAt
   event := fun _ slot r => ⟨2, r.average.value, slot, r.side.price, r.side.seen⟩
 
 def recordCustomBase (input : Ptr) : SolanaM Unit := do

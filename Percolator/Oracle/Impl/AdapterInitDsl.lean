@@ -121,16 +121,16 @@ structure QuotePins where
 
 /-- A new adapter: this program's, of the record's size, all zero in its first word, signing. -/
 @[inline] def freshAdapter {ι : Type} : AccountSpec ι :=
-  { writable := true, signer := true, owner := .program, minSize := AdrOff.size,
-    exactSize := some AdrOff.size, tag := some (0, 0) }
+  { writable := true, signer := true, owner := .program, minSize := Rec.Adapter.size,
+    exactSize := some Rec.Adapter.size, tag := some (0, 0) }
 
 @[inline] def initHandler {n : Nat} (adp percProg mkt : Fin n) (read : Query (Fin n) 109 AdapterSetup)
     (signer : PdaSigner (Fin n)) : LeanSVM.Verify.Handler 1 (Fin n) 109 AdapterSetup Unit where
   targets := fun _ => adp
   specs :=
     [(adp, freshAdapter),
-     (mkt, { owner := .account percProg, minSize := Percolator.Rec.Market.size, exactSize := some Percolator.Rec.Market.size,
-             tag := some ((0 : UInt64), MAGIC_MARKET) })]
+     (mkt, { owner := .account percProg, minSize := Percolator.Rec.Market.size,
+             exactSize := some Percolator.Rec.Market.size, tag := some ((0 : UInt64), MAGIC_MARKET) })]
   errAlias := PErr.aliasedAccounts
   read := read
   compute := fun _ _ => Query.Scalar.pure ()

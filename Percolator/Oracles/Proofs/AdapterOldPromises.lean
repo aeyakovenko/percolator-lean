@@ -31,7 +31,7 @@ theorem crank_respects_accounts (c c' : Chain) (ms : List TxAccMeta) (sg : List 
     (pid : Pubkey) (calls : List CpiCall) (bounds : AgaveTxBounds c ms sg ix)
     (ran : RanCalling crankAdapter c ms sg ix pid c' calls) :
     ∃ x : Query.Inputs (Fin 4), Saw x c ms sg ix pid ∧
-      x.key 3 = (Key.field 0 AdpOff.percProg).get x ∧ x.key 1 = (Key.field 0 AdpOff.market).get x := by
+      x.key 3 = (Key.field 0 Rec.Adapter.percProgOff).get x ∧ x.key 1 = (Key.field 0 Rec.Adapter.marketOff).get x := by
   obtain ⟨x, _, _, saw, _, _, _, prog, market, _⟩ :=
     AdapterCrankProgram.cranked c c' ms sg ix pid calls bounds ran
   exact ⟨x, saw, prog, market⟩
@@ -43,7 +43,8 @@ theorem pinned_pyth_id {l : Nat} (lim : Limits) (quote : Bool) (x : Query.Inputs
     (pinned : byteArrayRead (x.acct 0).data 7 &&& (if quote then FLAG_PIN_QFID else FLAG_PIN_FID) ≠ 0)
     (r : Reading) (read : (pythReading (l := l) lim quote).eval x = .ok r) (ok : r.ok = true) :
     (Key.field 1 PythOff.feedId).get x =
-      (if quote then (Key.field 0 AdpOff.quoteFeedId).get x else (Key.field 0 AdpOff.feedId).get x) := by
+      (if quote then (Key.field 0 Rec.Adapter.quoteFeedIdOff).get x else (Key.field 0 Rec.Adapter.feedIdOff).get x) :=
+          by
   obtain ⟨r', read', says⟩ := AdapterRead.pyth l lim quote x size
   obtain rfl : r = r' := Except.ok.inj (read.symm.trans read')
   exact (says.ok.mp ok).2.2.1 pinned

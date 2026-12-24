@@ -19,9 +19,9 @@ variable (read : UInt64 → Query (Fin 5) 2 CrankView)
 def cfgSpec : AccountSpec (Fin 5) where
   writable := true
   owner := .program
-  minSize := EwoOff.size
-  exactSize := some EwoOff.size
-  tag := some (EwoOff.magic, MAGIC_EWMA_ORACLE)
+  minSize := Rec.Oracle.size
+  exactSize := some Rec.Oracle.size
+  tag := some (0, MAGIC_EWMA_ORACLE)
 
 theorem safe (now : UInt64) : (crank read now).toUpdateN.Safe := by
   refine (crank read now).toVerifiedHandlerN.safe
@@ -178,7 +178,9 @@ theorem kind_row {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : Byte
     (same : st.mem = (serializeTx c ms sg ix pid).mem)
     (run : handleCrank ACC_MEM_LO st = .ok () post) :
     2 ≤ ix.size ∧ ∃ h, (byteArrayRead ix 1, h) ∈
-        [(Percolator.OracleAdapter.FEED_CUSTOM, crankCustom), (Percolator.OracleAdapter.FEED_PYTH_V2, crankPyth), (Percolator.OracleAdapter.FEED_CHAINLINK, crankChainlink), (Percolator.OracleAdapter.FEED_SWITCHBOARD, crankSwitchboard), (KIND_SETTLING, crankSettling)] ∧
+        [(Percolator.OracleAdapter.FEED_CUSTOM, crankCustom), (Percolator.OracleAdapter.FEED_PYTH_V2, crankPyth),
+            (Percolator.OracleAdapter.FEED_CHAINLINK, crankChainlink), (Percolator.OracleAdapter.FEED_SWITCHBOARD,
+            crankSwitchboard), (KIND_SETTLING, crankSettling)] ∧
       h ACC_MEM_LO st = .ok () post := by
   have valid : ValidSerializedInput st ACC_MEM_LO (txAccSpecs c ms sg) (UInt64.ofNat ix.size) :=
     validSerializedInput_of_mem_eq same (serializeTx_valid_input_of_bounds c ms sg ix pid bounds)
@@ -205,7 +207,8 @@ theorem kind_row {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : Byte
   cases load
   have chosen : selectOp
       [(Percolator.OracleAdapter.FEED_CUSTOM, crankCustom),
-       (Percolator.OracleAdapter.FEED_PYTH_V2, crankPyth), (Percolator.OracleAdapter.FEED_CHAINLINK, crankChainlink), (Percolator.OracleAdapter.FEED_SWITCHBOARD, crankSwitchboard), (KIND_SETTLING, crankSettling)]
+       (Percolator.OracleAdapter.FEED_PYTH_V2, crankPyth), (Percolator.OracleAdapter.FEED_CHAINLINK, crankChainlink),
+           (Percolator.OracleAdapter.FEED_SWITCHBOARD, crankSwitchboard), (KIND_SETTLING, crankSettling)]
       Percolator.OracleAdapter.OErr.badFeedFormat (byteArrayRead ix 1) ACC_MEM_LO st = .ok () post := run
   exact ⟨long, (selectOp_iff (by decide)).mp chosen⟩
 
@@ -215,9 +218,11 @@ theorem route {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : Byte
     (success : RanCalling dispatch c ms sg ix pid c' calls) (op : byteArrayRead ix 0 = 1)
     (kind : byteArrayRead ix 1 = k)
     (row : (k, entry) ∈ [(Percolator.OracleAdapter.FEED_CUSTOM, crankCustom),
-      (Percolator.OracleAdapter.FEED_PYTH_V2, crankPyth), (Percolator.OracleAdapter.FEED_CHAINLINK, crankChainlink), (Percolator.OracleAdapter.FEED_SWITCHBOARD, crankSwitchboard), (KIND_SETTLING, crankSettling)]) :
+      (Percolator.OracleAdapter.FEED_PYTH_V2, crankPyth), (Percolator.OracleAdapter.FEED_CHAINLINK, crankChainlink),
+          (Percolator.OracleAdapter.FEED_SWITCHBOARD, crankSwitchboard), (KIND_SETTLING, crankSettling)]) :
     RanCalling entry c ms sg ix pid c' calls := by
-  obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, rfl, recorded⟩ :=
+  obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, rfl,
+      recorded⟩ :=
     success
   rw [dispatch_eq] at run
   obtain ⟨_, h, member, done⟩ := dispatchRows_row bounds same run (by decide)
@@ -227,7 +232,8 @@ theorem route {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : Byte
   obtain ⟨_, h', member, ran⟩ := kind_row bounds same done
   rw [kind] at member
   have unique : ([(Percolator.OracleAdapter.FEED_CUSTOM, crankCustom),
-      (Percolator.OracleAdapter.FEED_PYTH_V2, crankPyth), (Percolator.OracleAdapter.FEED_CHAINLINK, crankChainlink), (Percolator.OracleAdapter.FEED_SWITCHBOARD, crankSwitchboard),
+      (Percolator.OracleAdapter.FEED_PYTH_V2, crankPyth), (Percolator.OracleAdapter.FEED_CHAINLINK, crankChainlink),
+          (Percolator.OracleAdapter.FEED_SWITCHBOARD, crankSwitchboard),
       (KIND_SETTLING, crankSettling)].map Prod.fst).Nodup := by decide
   have : h' = entry := by
     have eq : ∀ (l : List (UInt8 × (Ptr → SolanaM Unit))), (l.map Prod.fst).Nodup →
@@ -255,9 +261,9 @@ open Percolator.Oracles.Audit.EwmaCrankProgram
 theorem view_ok {x : Inputs (Fin 5)} {st : UInt8}
     {quote : CrankCfg → Query (Fin 5) 2 Percolator.Oracle.Quote} {v : CrankView}
     (h : (crankViewQ st quote).eval x = .ok v) :
-    byteArrayRead (x.acct 0).data EwoOff.state.toNat = st ∧
-    x.key 4 = (Key.field 0 EwoOff.percProg).get x ∧
-    x.key 1 = (Key.field 0 EwoOff.market).get x ∧
+    byteArrayRead (x.acct 0).data Rec.Oracle.stateOff.toNat = st ∧
+    x.key 4 = (Key.field 0 Rec.Oracle.percProgOff).get x ∧
+    x.key 1 = (Key.field 0 Rec.Oracle.marketOff).get x ∧
     v.state = st ∧ v.word0 = byteArrayReadU64 (x.acct 0).data 0 ∧
     v.cfg = cfgOf (x.acct 0).data ∧ v.mkt = mktOf (x.acct 1).data ∧
     (quote v.cfg).eval x = .ok v.feed := by
@@ -307,9 +313,9 @@ theorem pyth : CrankOfKind Percolator.OracleAdapter.FEED_PYTH_V2 STATE_LIVE Pyth
     (route (entry := crankPyth) bounds success op kind (List.Mem.tail _ (List.Mem.head _)))
   refine cranked (quote := fun now cfg => do
       liveFeedQ Percolator.OracleAdapter.FEED_PYTH_V2
-      let flags ← Query.byte 0 EwoOff.flags
+      let flags ← Query.byte 0 Rec.Oracle.flagsOff
       Percolator.Oracle.pythQuote (2 : Fin 5) ((flags &&& FLAG_PIN_LIVE_FID) != 0)
-        (.field 0 EwoOff.liveFeedId) now c.unixTimestamp cfg.maxAge) bounds (pyth_bounded _ _)
+        (.field 0 Rec.Oracle.liveFeedIdOff) now c.unixTimestamp cfg.maxAge) bounds (pyth_bounded _ _)
     (fun x q h => ?_) timed
   svm_query_ok [liveFeedQ] at h
   exact ⟨⟨h.1.1, of_decide_eq_true h.1.2.1, of_decide_eq_true h.1.2.2⟩, h.2⟩
@@ -320,7 +326,8 @@ theorem chainlink :
   refine cranked (quote := fun now cfg => do
       liveFeedQ Percolator.OracleAdapter.FEED_CHAINLINK
       Percolator.Oracle.chainlinkQuote (2 : Fin 5) now cfg.maxAge) bounds (chainlink_bounded _)
-    (fun x q h => ?_) (route (entry := crankChainlink) bounds success op kind (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))
+    (fun x q h => ?_) (route (entry := crankChainlink) bounds success op kind (List.Mem.tail _ (List.Mem.tail _
+        (List.Mem.head _))))
   svm_query_ok [liveFeedQ] at h
   exact ⟨⟨h.1.1, of_decide_eq_true h.1.2.1, of_decide_eq_true h.1.2.2⟩, h.2⟩
 
@@ -330,14 +337,16 @@ theorem switchboard :
   refine cranked (quote := fun now cfg => do
       liveFeedQ Percolator.OracleAdapter.FEED_SWITCHBOARD
       Percolator.Oracle.switchboardQuote (2 : Fin 5) now cfg.maxAge) bounds (switchboard_bounded _)
-    (fun x q h => ?_) (route (entry := crankSwitchboard) bounds success op kind (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))
+    (fun x q h => ?_) (route (entry := crankSwitchboard) bounds success op kind (List.Mem.tail _ (List.Mem.tail _
+        (List.Mem.tail _ (List.Mem.head _)))))
   svm_query_ok [liveFeedQ] at h
   exact ⟨⟨h.1.1, of_decide_eq_true h.1.2.1, of_decide_eq_true h.1.2.2⟩, h.2⟩
 
 theorem settling : CrankOfKind KIND_SETTLING STATE_SETTLING NoQuote := by
   intro c c' ms sg ix pid calls bounds success op kind
   refine cranked (quote := fun _ _ => Query.pure ⟨false, 0, 0⟩) bounds (settling_bounded _)
-    (fun x q h => ?_) (route (entry := crankSettling) bounds success op kind (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))))
+    (fun x q h => ?_) (route (entry := crankSettling) bounds success op kind (List.Mem.tail _ (List.Mem.tail _
+        (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))))
   cases h
   rfl
 
@@ -368,7 +377,8 @@ theorem pythFreshness : PythFreshness := by
 
 theorem onlyKinds : OnlyKinds := by
   intro c c' ms sg ix pid calls bounds success op
-  obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, rfl, recorded⟩ :=
+  obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, rfl,
+      recorded⟩ :=
     success
   rw [dispatch_eq] at run
   obtain ⟨_, h, member, done⟩ := dispatchRows_row bounds same run (by decide)

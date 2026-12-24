@@ -1,3 +1,4 @@
+import Percolator.Oracle.Records
 import Percolator.Oracle.Impl.Scale
 import LeanSVM.Verify.DslArithU128
 import Percolator.Layout
@@ -55,9 +56,9 @@ price could be scaled. -/
   Query.check ((← Query.size 1) >= PythOff.minSize) Err.accountDataTooSmall
   let disc ← Query.word 1 0
   let level ← Query.byte 1 PythOff.verLevel
-  let flags ← Query.byte 0 AdpOff.flags
-  let sameBase ← Query.same (.field 1 PythOff.feedId) (.field 0 AdpOff.feedId)
-  let sameQuote ← Query.same (.field 1 PythOff.feedId) (.field 0 AdpOff.quoteFeedId)
+  let flags ← Query.byte 0 Rec.Adapter.flagsOff
+  let sameBase ← Query.same (.field 1 PythOff.feedId) (.field 0 Rec.Adapter.feedIdOff)
+  let sameQuote ← Query.same (.field 1 PythOff.feedId) (.field 0 Rec.Adapter.quoteFeedIdOff)
   let price ← Query.word 1 PythOff.price
   let conf ← Query.word 1 PythOff.conf
   let expo ← Query.tag 1 PythOff.expo

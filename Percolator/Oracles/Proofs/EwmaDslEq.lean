@@ -233,28 +233,28 @@ theorem bind_done (m : SolanaM Unit) : (m >>= fun _ => pure ()) = m := by
 
 theorem live_commit (d a b v : UInt64) (c : Prop) [Decidable c] :
     (if c then
-        storeU64 d EwoOff.ewmaPrice a >>= fun _ => storeU64 d EwoOff.lastCrankSlot b >>= fun _ =>
-        storeU64 d EwoOff.lastLivePrice v
-      else storeU64 d EwoOff.ewmaPrice a >>= fun _ => storeU64 d EwoOff.lastCrankSlot b) =
-    (storeU64 d EwoOff.ewmaPrice a >>= fun _ => storeU64 d EwoOff.lastCrankSlot b >>= fun _ =>
-      if c then storeU64 d EwoOff.lastLivePrice v else pure ()) := by
+        storeU64 d Rec.Oracle.ewmaPriceOff a >>= fun _ => storeU64 d Rec.Oracle.lastCrankSlotOff b >>= fun _ =>
+        storeU64 d Rec.Oracle.lastLivePriceOff v
+      else storeU64 d Rec.Oracle.ewmaPriceOff a >>= fun _ => storeU64 d Rec.Oracle.lastCrankSlotOff b) =
+    (storeU64 d Rec.Oracle.ewmaPriceOff a >>= fun _ => storeU64 d Rec.Oracle.lastCrankSlotOff b >>= fun _ =>
+      if c then storeU64 d Rec.Oracle.lastLivePriceOff v else pure ()) := by
   split
   all_goals simp only [bind_done]
 
 theorem settle_commit (d x : UInt64) (c : Prop) [Decidable c] (u v : UInt8) :
     (loadU64 d >>= fun w =>
-      if c then storeU64 d 0 (patchStateWord0 w u) >>= fun _ => storeU64 d EwoOff.settledPrice x
-      else storeU64 d 0 (patchStateWord0 w v) >>= fun _ => storeU64 d EwoOff.settledPrice x) =
-    (storeU64 d EwoOff.settledPrice x >>= fun _ =>
-      if c then storeU8 d EwoOff.state u else storeU8 d EwoOff.state v) := by
+      if c then storeU64 d 0 (patchStateWord0 w u) >>= fun _ => storeU64 d Rec.Oracle.settledPriceOff x
+      else storeU64 d 0 (patchStateWord0 w v) >>= fun _ => storeU64 d Rec.Oracle.settledPriceOff x) =
+    (storeU64 d Rec.Oracle.settledPriceOff x >>= fun _ =>
+      if c then storeU8 d Rec.Oracle.stateOff u else storeU8 d Rec.Oracle.stateOff v) := by
   funext s
   have h0 : d + 0 = d := UInt64.add_zero d
-  have h4 : d + EwoOff.state = d + 4 := rfl
+  have h4 : d + Rec.Oracle.stateOff = d + 4 := rfl
   by_cases hc : c
   all_goals simp only [hc, ↓reduceIte, Bind.bind, SolanaM.bind, loadU64, rawLoadU64, storeU64,
     rawStoreU64, storeU8, rawStoreU8]
   all_goals rw [h0, h4, writeU64_patchStateWord0_eq_writeU8]
-  all_goals unfold EwoOff.settledPrice
+  all_goals unfold Rec.Oracle.settledPriceOff
   all_goals generalize s = t
   all_goals refine congrArg (SvmStep.ok ()) ?_
   all_goals simp only [SvmState.writeU64, SvmState.writeU32, SvmState.writeU16, UInt64.add_assoc]
@@ -263,20 +263,20 @@ theorem settle_commit (d x : UInt64) (c : Prop) [Decidable c] (u v : UInt8) :
 theorem settling_commit (d a b : UInt64) (v : UInt8) (c : Prop) [Decidable c] :
     (loadU64 d >>= fun w =>
       if c then
-        storeU64 d 0 (patchStateWord0 w v) >>= fun _ => storeU64 d EwoOff.ewmaPrice a >>= fun _ =>
-        storeU64 d EwoOff.lastCrankSlot b
+        storeU64 d 0 (patchStateWord0 w v) >>= fun _ => storeU64 d Rec.Oracle.ewmaPriceOff a >>= fun _ =>
+        storeU64 d Rec.Oracle.lastCrankSlotOff b
       else
-        storeU64 d EwoOff.ewmaPrice a >>= fun _ => storeU64 d EwoOff.lastCrankSlot b) =
-    (storeU64 d EwoOff.ewmaPrice a >>= fun _ => storeU64 d EwoOff.lastCrankSlot b >>= fun _ =>
-      if c then storeU8 d EwoOff.state v else pure ()) := by
+        storeU64 d Rec.Oracle.ewmaPriceOff a >>= fun _ => storeU64 d Rec.Oracle.lastCrankSlotOff b) =
+    (storeU64 d Rec.Oracle.ewmaPriceOff a >>= fun _ => storeU64 d Rec.Oracle.lastCrankSlotOff b >>= fun _ =>
+      if c then storeU8 d Rec.Oracle.stateOff v else pure ()) := by
   funext s
   by_cases hc : c
   all_goals simp only [hc, ↓reduceIte, Bind.bind, SolanaM.bind, Pure.pure, SolanaM.pure, loadU64,
     rawLoadU64, storeU64, rawStoreU64, storeU8, rawStoreU8]
   have h0 : d + 0 = d := UInt64.add_zero d
-  have h4 : d + EwoOff.state = d + 4 := rfl
+  have h4 : d + Rec.Oracle.stateOff = d + 4 := rfl
   rw [h0, h4, writeU64_patchStateWord0_eq_writeU8]
-  unfold EwoOff.ewmaPrice EwoOff.lastCrankSlot
+  unfold Rec.Oracle.ewmaPriceOff Rec.Oracle.lastCrankSlotOff
   generalize s = t
   refine congrArg (SvmStep.ok ()) ?_
   simp only [SvmState.writeU64, SvmState.writeU32, SvmState.writeU16, UInt64.add_assoc]

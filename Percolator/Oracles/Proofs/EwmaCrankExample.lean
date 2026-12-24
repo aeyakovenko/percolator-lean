@@ -46,36 +46,36 @@ private def mkEwoPythFeedAcct (feedId : Pubkey) (rawPrice rawConf : UInt64) (raw
 
 private def mkEwoPythCfgAcct (state mode : UInt8) (flags : UInt8) (expirySlot settledPrice : UInt64)
     (markHorizon : UInt64 := 1_000) (ewmaPrice : UInt64 := 100_000_000) : ChainAcct :=
-  let data := patchFieldList EwoOff.size.toNat
-    [ (EwoOff.magic.toNat,            u32ToLeBytes MAGIC_EWMA_ORACLE)
-    , (EwoOff.state.toNat,            [state])
-    , (EwoOff.pdaBump.toNat,          [ewoPdaBump])
-    , (EwoOff.feedKind.toNat,         [FEED_PYTH_V2])
-    , (EwoOff.settleFeedKind.toNat,   [FEED_PYTH_V2])
-    , (EwoOff.flags.toNat,            [flags])
-    , (EwoOff.mode.toNat,             [mode])
-    , (EwoOff.ahBandBps.toNat,        Abi.u16ToLeBytes 500)
-    , (EwoOff.percProg.toNat,         pubkeyToBytes ewoPercKey)
-    , (EwoOff.market.toNat,           pubkeyToBytes ewoMktKey)
-    , (EwoOff.liveFeed.toNat,         pubkeyToBytes ewoLiveKey)
-    , (EwoOff.liveFeedOwner.toNat,    pubkeyToBytes ewoFeedOwn)
-    , (EwoOff.liveFeedId.toNat,       pubkeyToBytes ewoPythFid)
-    , (EwoOff.settleFeed.toNat,       pubkeyToBytes ewoLiveKey)
-    , (EwoOff.settleFeedOwner.toNat,  pubkeyToBytes ewoFeedOwn)
-    , (EwoOff.settleFeedId.toNat,     pubkeyToBytes ewoPythFid)
-    , (EwoOff.maxFeedAge.toNat,       u64ToLeBytes 100)
-    , (EwoOff.maxConfBps.toNat,       u64ToLeBytes 500)
-    , (EwoOff.markHorizonSlots.toNat, u64ToLeBytes markHorizon)
-    , (EwoOff.expirySlot.toNat,       u64ToLeBytes expirySlot)
-    , (EwoOff.minSettlePrice.toNat,   u64ToLeBytes 50_000_000)
-    , (EwoOff.maxSettlePrice.toNat,   u64ToLeBytes 200_000_000)
-    , (EwoOff.settleMaxAge.toNat,     u64ToLeBytes 100)
-    , (EwoOff.settleMaxConfBps.toNat, u64ToLeBytes 500)
-    , (EwoOff.ewmaPrice.toNat,        u64ToLeBytes ewmaPrice)
-    , (EwoOff.settledPrice.toNat,     u64ToLeBytes settledPrice)
-    , (EwoOff.lastCrankSlot.toNat,    u64ToLeBytes 100)
-    , (EwoOff.decaySlots.toNat,       u64ToLeBytes 200)
-    , (EwoOff.lastLivePrice.toNat,    u64ToLeBytes ewmaPrice) ]
+  let data := patchFieldList Rec.Oracle.size.toNat
+    [ ((0 : UInt64).toNat,            u32ToLeBytes MAGIC_EWMA_ORACLE)
+    , (Rec.Oracle.stateOff.toNat,            [state])
+    , (Rec.Oracle.pdaBumpOff.toNat,          [ewoPdaBump])
+    , (Rec.Oracle.feedKindOff.toNat,         [FEED_PYTH_V2])
+    , (Rec.Oracle.settleFeedKindOff.toNat,   [FEED_PYTH_V2])
+    , (Rec.Oracle.flagsOff.toNat,            [flags])
+    , (Rec.Oracle.modeOff.toNat,             [mode])
+    , (Rec.Oracle.ahBandBpsOff.toNat,        Abi.u16ToLeBytes 500)
+    , (Rec.Oracle.percProgOff.toNat,         pubkeyToBytes ewoPercKey)
+    , (Rec.Oracle.marketOff.toNat,           pubkeyToBytes ewoMktKey)
+    , (Rec.Oracle.liveFeedOff.toNat,         pubkeyToBytes ewoLiveKey)
+    , (Rec.Oracle.liveFeedOwnerOff.toNat,    pubkeyToBytes ewoFeedOwn)
+    , (Rec.Oracle.liveFeedIdOff.toNat,       pubkeyToBytes ewoPythFid)
+    , (Rec.Oracle.settleFeedOff.toNat,       pubkeyToBytes ewoLiveKey)
+    , (Rec.Oracle.settleFeedOwnerOff.toNat,  pubkeyToBytes ewoFeedOwn)
+    , (Rec.Oracle.settleFeedIdOff.toNat,     pubkeyToBytes ewoPythFid)
+    , (Rec.Oracle.maxFeedAgeOff.toNat,       u64ToLeBytes 100)
+    , (Rec.Oracle.maxConfBpsOff.toNat,       u64ToLeBytes 500)
+    , (Rec.Oracle.markHorizonSlotsOff.toNat, u64ToLeBytes markHorizon)
+    , (Rec.Oracle.expirySlotOff.toNat,       u64ToLeBytes expirySlot)
+    , (Rec.Oracle.minSettlePriceOff.toNat,   u64ToLeBytes 50_000_000)
+    , (Rec.Oracle.maxSettlePriceOff.toNat,   u64ToLeBytes 200_000_000)
+    , (Rec.Oracle.settleMaxAgeOff.toNat,     u64ToLeBytes 100)
+    , (Rec.Oracle.settleMaxConfBpsOff.toNat, u64ToLeBytes 500)
+    , (Rec.Oracle.ewmaPriceOff.toNat,        u64ToLeBytes ewmaPrice)
+    , (Rec.Oracle.settledPriceOff.toNat,     u64ToLeBytes settledPrice)
+    , (Rec.Oracle.lastCrankSlotOff.toNat,    u64ToLeBytes 100)
+    , (Rec.Oracle.decaySlotsOff.toNat,       u64ToLeBytes 200)
+    , (Rec.Oracle.lastLivePriceOff.toNat,    u64ToLeBytes ewmaPrice) ]
   ⟨ewoCfgKey, ewoPid, 1, data, false⟩
 
 private def mkEwoLoadedMarketAcct (markPrice lastSlot oiLong premEwma : UInt64) : ChainAcct :=
@@ -124,7 +124,8 @@ private def customChain : Chain := ewoCrankChain 200 0 MODE_TERMINAL 500 0 100_0
 /-- One crank of `c` with the instruction bytes `[1, kind]`; the market's program accepts the call. -/
 private def crankCall (c : Chain) (kind : UInt8)
     (fits : AgaveTxBounds c ewoCrankMetas [] ⟨#[1, kind]⟩)
-    (opcode : 0 < (⟨#[1, kind]⟩ : ByteArray).size ∧ byteArrayRead ⟨#[1, kind]⟩ 0 = 1) : Attempt EwmaOracle.dispatch 1 5 :=
+    (opcode : 0 < (⟨#[1, kind]⟩ : ByteArray).size ∧
+        byteArrayRead ⟨#[1, kind]⟩ 0 = 1) : Attempt EwmaOracle.dispatch 1 5 :=
   { c := c, pid := ewoPid, sg := [], ix := ⟨#[1, kind]⟩, metas := ewoCrankMetas, cpi := accept,
     linked := [], returns := fun _ _ => none, enough := by decide, fits := fits, opcode := opcode,
     policy := accept_policy _, unlinked := unlinked_nil }

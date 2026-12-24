@@ -133,8 +133,8 @@ variable {n : Nat} {oracle core mkt : Fin n} {read : Query (Fin n) 141 Setup}
   {signer : PdaSigner (Fin n)}
 
 @[inline] def freshOracle {ι : Type} : AccountSpec ι :=
-  { writable := true, signer := true, owner := .program, minSize := EwoOff.size,
-    exactSize := some EwoOff.size, tag := some (0, 0) }
+  { writable := true, signer := true, owner := .program, minSize := Rec.Oracle.size,
+    exactSize := some Rec.Oracle.size, tag := some (0, 0) }
 
 theorem safe : (initHandler oracle core mkt read signer).toUpdateN.Safe := by
   refine (initHandler oracle core mkt read signer).toVerifiedHandlerN.safe
@@ -305,7 +305,8 @@ theorem settle_eq : initOracleSettle =
   exact DslEvent.verifiedBody_eq _ _
 
 theorem dispatch_eq : Percolator.EwmaOracle.dispatch = CheckedDispatch.dispatchRows
-    [(0, Percolator.EwmaOracle.init), (1, Percolator.EwmaOracle.handleCrank), (2, Percolator.EwmaOracle.handleTriggerSettle)] PErr.invalidInstruction :=
+    [(0, Percolator.EwmaOracle.init), (1, Percolator.EwmaOracle.handleCrank), (2,
+        Percolator.EwmaOracle.handleTriggerSettle)] PErr.invalidInstruction :=
   funext fun _ => DslEvent.verifiedBody_eq _ _
 
 theorem routed : Attempt.Routes Percolator.EwmaOracle.dispatch 0 Percolator.EwmaOracle.init := by
@@ -431,7 +432,7 @@ theorem accounts_of {n : Nat} {x : Query.Inputs (Fin n)} {oracle core mkt : Fin 
   have live : (x.acct oracle).lamports ≠ 0 := a.lamports (by rfl)
   have marketLive : (x.acct mkt).lamports ≠ 0 := m.lamports (by rfl)
   exact ⟨a.signer rfl, a.writable rfl, a.owner, live,
-    (a.exactSize EwoOff.size rfl).trans (by decide), a.tag 0 0 rfl, m.owner, marketLive,
+    (a.exactSize Rec.Oracle.size rfl).trans (by decide), a.tag 0 0 rfl, m.owner, marketLive,
     m.exactSize Percolator.Rec.Market.size rfl, m.tag 0 Percolator.Rec.Market.marker rfl⟩
 
 theorem plainBounded {slot : UInt64} (signer : PdaSigner (Fin 5)) : (initPlain signer slot).toUpdateN.Bounded :=
@@ -459,11 +460,13 @@ theorem chosen (d : Init) (ok : d.ok) :
   simp only [CheckedDispatch.selectOp] at done
   split at done
   · rename_i byte
-    exact .inl ⟨show byteArrayRead d.ix 1 = 0 by simpa using byte, st, post, same, stack, now, time, none_, caller, privileges, lens, rent,
+    exact .inl ⟨show byteArrayRead d.ix 1 = 0 by simpa using byte, st, post, same, stack, now, time, none_, caller,
+        privileges, lens, rent,
       policy, unlinked, done, after, recorded⟩
   split at done
   · rename_i byte
-    exact .inr ⟨show byteArrayRead d.ix 1 = 1 by simpa using byte, st, post, same, stack, now, time, none_, caller, privileges, lens, rent,
+    exact .inr ⟨show byteArrayRead d.ix 1 = 1 by simpa using byte, st, post, same, stack, now, time, none_, caller,
+        privileges, lens, rent,
       policy, unlinked, done, after, recorded⟩
   · exact nomatch done
 
@@ -687,7 +690,8 @@ theorem effect : Effect := by
   rw [old] at fresh
   have new := r.wrote.written _ (List.mem_singleton.mpr rfl) found has
   have committed : d.oracle.committed =
-      { found with data := afterWrites found (Percolator.EwmaOracle.Rec.Oracle.init (newOracle s bump d.c.slot decay)).words } := by
+      { found with data := afterWrites found (Percolator.EwmaOracle.Rec.Oracle.init (newOracle s bump d.c.slot
+          decay)).words } := by
     change d.committed.acctOrEmpty d.oracle.key = _
     simp only [Chain.acctOrEmpty, new]
   have now : d.oracle.new = d.oracle.committed := by
@@ -703,7 +707,8 @@ theorem effect : Effect := by
   have fit : Percolator.EwmaOracle.Rec.Oracle.size.toNat ≤ found.data.size := by
     rw [show found.data.size = Percolator.EwmaOracle.Rec.Oracle.size.toNat from fresh.2.2.1]
     exact Nat.le_refl _
-  refine ⟨⟨bump, decay, r.canonical, r.planned, ?_⟩, ?_, ?_, fun k out => r.wrote.others k (by simpa using out), r.calls⟩
+  refine ⟨⟨bump, decay, r.canonical, r.planned, ?_⟩, ?_, ?_, fun k out => r.wrote.others k (by simpa using out),
+      r.calls⟩
   · change Percolator.EwmaOracle.Rec.Oracle.readBytes d.oracle.new.data = d.record bump decay
     rw [now, committed, ← r.record, TypedRecord.afterWrites_eq]
     exact Percolator.EwmaOracle.Rec.Oracle.readBytes_init _ _ fit
@@ -809,7 +814,8 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
     obtain ⟨_, args, mkts⟩ := expected_record d bump decay
       (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 5 (Nat.le_of_eq width.symm)) 5) 2 3 4 4
       s.data rfl rfl rfl rfl rfl rfl side
-    refine works_of d plainAuthority.gate initPlain plainSafe plainBounded (fun _ _ _ _ => rfl) start width a.accounts.2 long'
+    refine works_of d plainAuthority.gate initPlain plainSafe plainBounded (fun _ _ _ _ => rfl) start width
+        a.accounts.2 long'
       (by decide) (decay := decay) ⟨trivial, trivial, trivial, trivial⟩ ?_ ?_ (fun _ h => nomatch h) read
       (by
         change (initPlan _ _).eval = .ok decay
@@ -831,7 +837,7 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
         rfl
       rw [eq]
       exact same
-    · have full : UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size = EwoOff.size := by
+    · have full : UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size = Rec.Oracle.size := by
         rw [fresh.2.2.1]; decide
       have mfull : UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size = Percolator.Rec.Market.size := by
         rw [market.2.2.1]; decide
@@ -845,7 +851,7 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
             exact fresh.2.2.2
           lamports := fun _ => fresh.1
           minSize := fun _ => by
-            change EwoOff.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size
+            change Rec.Oracle.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size
             rw [full]
             exact UInt64.le_refl _
           exactSize := fun _ h => by
@@ -896,7 +902,8 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
     obtain ⟨_, args, mkts⟩ := expected_record d bump decay
       (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 6 (Nat.le_of_eq width.symm)) 6) 2 3 4 5
       s.data rfl rfl rfl rfl rfl rfl side
-    refine works_of d settleAuthority.gate initSettle settleSafe settleBounded (fun _ _ _ _ => rfl) start width a.accounts.2 long'
+    refine works_of d settleAuthority.gate initSettle settleSafe settleBounded (fun _ _ _ _ => rfl) start width
+        a.accounts.2 long'
       (by decide) (decay := decay) ⟨trivial, trivial, trivial, trivial⟩ ?_ ?_ (fun _ h => nomatch h) read
       (by
         change (initPlan _ _).eval = .ok decay
@@ -918,7 +925,7 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
         rfl
       rw [eq]
       exact same
-    · have full : UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size = EwoOff.size := by
+    · have full : UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size = Rec.Oracle.size := by
         rw [fresh.2.2.1]; decide
       have mfull : UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size = Percolator.Rec.Market.size := by
         rw [market.2.2.1]; decide
@@ -932,7 +939,7 @@ theorem works : ∀ d : Init, d.Allowed → d.ok := by
             exact fresh.2.2.2
           lamports := fun _ => fresh.1
           minSize := fun _ => by
-            change EwoOff.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size
+            change Rec.Oracle.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size
             rw [full]
             exact UInt64.le_refl _
           exactSize := fun _ h => by

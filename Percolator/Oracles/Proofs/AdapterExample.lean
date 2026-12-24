@@ -27,23 +27,23 @@ abbrev oaFeedOwn   : Pubkey := ⟨206, 0, 0, 0⟩
 abbrev oaOracPda   : Pubkey :=
   ⟨13027919552151334828, 11101195726660324521, 17934828405678959154, 16513472732663258586⟩
 
-/-- Build an initialized 312-byte `OracleAdapter` account (`AdpOff`). -/
+/-- Build an initialized adapter account, its setup words only. -/
 def mkInitAdapterAcct (feedType flags : UInt8) (maxAge maxConf fundBps alphaBps ewmaPrice : UInt64) :
     ChainAcct :=
-  let data := patchFieldList AdpOff.size.toNat
-    [ (AdpOff.magic.toNat,             u32ToLeBytes MAGIC_ADAPTER)
-    , (AdpOff.pdaBump.toNat,           [252])
-    , (AdpOff.feedType.toNat,          [feedType])
-    , (AdpOff.flags.toNat,             [flags])
-    , (AdpOff.percProg.toNat,          pubkeyToBytes oaPercKey)
-    , (AdpOff.market.toNat,            pubkeyToBytes oaMktKey)
-    , (AdpOff.feedAccount.toNat,       pubkeyToBytes oaFeedKey)
-    , (AdpOff.maxFeedAge.toNat,        u64ToLeBytes maxAge)
-    , (AdpOff.maxConfBps.toNat,        u64ToLeBytes maxConf)
-    , (AdpOff.fundingBpsPerStep.toNat, u64ToLeBytes fundBps)
-    , (AdpOff.feedOwner.toNat,         pubkeyToBytes oaFeedOwn)
-    , (AdpOff.ewmaAlphaBps.toNat,      u64ToLeBytes alphaBps)
-    , (AdpOff.ewmaPrice.toNat,         u64ToLeBytes ewmaPrice) ]
+  let data := patchFieldList Rec.Adapter.size.toNat
+    [ ((0 : UInt64).toNat,             u32ToLeBytes MAGIC_ADAPTER)
+    , (Rec.Adapter.pdaBumpOff.toNat,           [252])
+    , (Rec.Adapter.feedTypeOff.toNat,          [feedType])
+    , (Rec.Adapter.flagsOff.toNat,             [flags])
+    , (Rec.Adapter.percProgOff.toNat,          pubkeyToBytes oaPercKey)
+    , (Rec.Adapter.marketOff.toNat,            pubkeyToBytes oaMktKey)
+    , (Rec.Adapter.feedAccountOff.toNat,       pubkeyToBytes oaFeedKey)
+    , (Rec.Adapter.maxFeedAgeOff.toNat,        u64ToLeBytes maxAge)
+    , (Rec.Adapter.maxConfBpsOff.toNat,        u64ToLeBytes maxConf)
+    , (Rec.Adapter.fundingBpsOff.toNat, u64ToLeBytes fundBps)
+    , (Rec.Adapter.feedOwnerOff.toNat,         pubkeyToBytes oaFeedOwn)
+    , (Rec.Adapter.ewmaAlphaBpsOff.toNat,      u64ToLeBytes alphaBps)
+    , (Rec.Adapter.averageOff.toNat,         u64ToLeBytes ewmaPrice) ]
   ⟨oaAdpKey, oaPid, 1, data, false⟩
 
 /-- Build a 32-byte `FEED` custom oracle account (`FeedOff`). -/
@@ -58,7 +58,7 @@ def mkCustomFeedAcct (price conf pubSlot : UInt64) (owner : Pubkey := oaFeedOwn)
 /-- An initialised adapter with room for the recorded sides. -/
 def adapter : ChainAcct :=
   let a := mkInitAdapterAcct FEED_CUSTOM 0 100 500 50 0 100_000_000
-  { a with data := a.data ++ mkZeroBytes (AdrOff.size.toNat - a.data.size) }
+  { a with data := a.data ++ mkZeroBytes (Rec.Adapter.size.toNat - a.data.size) }
 
 /-- A market with a price of 100, set at slot 40, that moves at most 5% and takes a price up to 200 slots old. -/
 def market : ChainAcct :=

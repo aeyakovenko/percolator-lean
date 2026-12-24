@@ -26,16 +26,16 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslBoundCpiExt P
 
 /-- The words of the config that the price decision reads. -/
 def cfgOf (d : ByteArray) : CrankCfg where
-  settled  := byteArrayReadU64 d EwoOff.settledPrice.toNat
-  lastLive := byteArrayReadU64 d EwoOff.lastLivePrice.toNat
-  decay    := byteArrayReadU64 d EwoOff.decaySlots.toNat
-  horizon  := byteArrayReadU64 d EwoOff.markHorizonSlots.toNat
-  maxConf  := byteArrayReadU64 d EwoOff.maxConfBps.toNat
-  maxAge   := byteArrayReadU64 d EwoOff.maxFeedAge.toNat
-  band     := byteArrayReadU16 d EwoOff.ahBandBps.toNat
-  feedKind := byteArrayRead d EwoOff.feedKind.toNat
-  flags    := byteArrayRead d EwoOff.flags.toNat
-  bump     := byteArrayRead d EwoOff.pdaBump.toNat
+  settled  := byteArrayReadU64 d Rec.Oracle.settledPriceOff.toNat
+  lastLive := byteArrayReadU64 d Rec.Oracle.lastLivePriceOff.toNat
+  decay    := byteArrayReadU64 d Rec.Oracle.decaySlotsOff.toNat
+  horizon  := byteArrayReadU64 d Rec.Oracle.markHorizonSlotsOff.toNat
+  maxConf  := byteArrayReadU64 d Rec.Oracle.maxConfBpsOff.toNat
+  maxAge   := byteArrayReadU64 d Rec.Oracle.maxFeedAgeOff.toNat
+  band     := byteArrayReadU16 d Rec.Oracle.ahBandBpsOff.toNat
+  feedKind := byteArrayRead d Rec.Oracle.feedKindOff.toNat
+  flags    := byteArrayRead d Rec.Oracle.flagsOff.toNat
+  bump     := byteArrayRead d Rec.Oracle.pdaBumpOff.toNat
 
 /-- The words of the market that the price decision reads. -/
 def mktOf (d : ByteArray) : CrankMkt :=
@@ -49,9 +49,9 @@ def mktOf (d : ByteArray) : CrankMkt :=
 
 /-- The live feed is the account fixed at Init, held by the owner fixed at Init. -/
 def Pinned (x : Query.Inputs (Fin 5)) (kind : UInt8) : Prop :=
-  byteArrayRead (x.acct 0).data EwoOff.feedKind.toNat = kind ∧
-  x.key 2 = (Key.field 0 EwoOff.liveFeed).get x ∧
-  (x.acct 2).owner = (Key.field 0 EwoOff.liveFeedOwner).get x
+  byteArrayRead (x.acct 0).data Rec.Oracle.feedKindOff.toNat = kind ∧
+  x.key 2 = (Key.field 0 Rec.Oracle.liveFeedOff).get x ∧
+  (x.acct 2).owner = (Key.field 0 Rec.Oracle.liveFeedOwnerOff).get x
 
 /-- The quote of a Custom feed (`Percolator.Oracle.customQuote`). -/
 def CustomQuoted (x : Query.Inputs (Fin 5)) (now : Handler.ClockNow) (cfg : CrankCfg)
@@ -77,7 +77,7 @@ def PythQuoted (x : Query.Inputs (Fin 5)) (now : Handler.ClockNow) (cfg : CrankC
     (q : Percolator.Oracle.Quote) : Prop :=
   Pinned x Percolator.OracleAdapter.FEED_PYTH_V2 ∧
   (Percolator.Oracle.pythQuote (l := 2) (2 : Fin 5) ((cfg.flags &&& FLAG_PIN_LIVE_FID) != 0)
-    (.field 0 EwoOff.liveFeedId) now.slot now.unixTime cfg.maxAge).eval x = .ok q
+    (.field 0 Rec.Oracle.liveFeedIdOff) now.slot now.unixTime cfg.maxAge).eval x = .ok q
 
 /-- A settling crank reads no feed. -/
 def NoQuote (_x : Query.Inputs (Fin 5)) (_now : Handler.ClockNow) (_cfg : CrankCfg)
@@ -96,11 +96,11 @@ def Cranked (state : UInt8)
   ∃ x : Query.Inputs (Fin 5), Saw x c ms sg ix pid ∧
     let cfg := (x.acct 0).data
     let mkt := (x.acct 1).data
-    (x.acct 0).owner = pid ∧ x.writable 0 = true ∧ UInt64.ofNat cfg.size = EwoOff.size ∧
-    byteArrayReadU32 cfg EwoOff.magic.toNat = MAGIC_EWMA_ORACLE ∧
-    byteArrayRead cfg EwoOff.state.toNat = state ∧
-    x.key 4 = (Key.field 0 EwoOff.percProg).get x ∧
-    x.key 1 = (Key.field 0 EwoOff.market).get x ∧
+    (x.acct 0).owner = pid ∧ x.writable 0 = true ∧ UInt64.ofNat cfg.size = Rec.Oracle.size ∧
+    byteArrayReadU32 cfg (0 : UInt64).toNat = MAGIC_EWMA_ORACLE ∧
+    byteArrayRead cfg Rec.Oracle.stateOff.toNat = state ∧
+    x.key 4 = (Key.field 0 Rec.Oracle.percProgOff).get x ∧
+    x.key 1 = (Key.field 0 Rec.Oracle.marketOff).get x ∧
     (x.acct 1).owner = x.key 4 ∧ UInt64.ofNat mkt.size = Percolator.Rec.Market.size ∧
     byteArrayReadU32 mkt (0 : UInt64).toNat = MAGIC_MARKET ∧
     ∃ (q : Percolator.Oracle.Quote) (o : CrankOut) (made : CpiCall),
@@ -112,9 +112,9 @@ def Cranked (state : UInt8)
           (IxBytes.u64 o.mark (IxBytes.u8 0 (IxBytes.u64 0 IxBytes.nil)))).toBytes ∧
       WroteBut c c' pid
         [(x.key 0, (Writes.nil
-          |>.put EwoOff.lastCrankSlot c.slot
-          |>.put EwoOff.ewmaPrice o.mark
-          |>.put EwoOff.lastLivePrice o.lastLive
+          |>.put Rec.Oracle.lastCrankSlotOff c.slot
+          |>.put Rec.Oracle.ewmaPriceOff o.mark
+          |>.put Rec.Oracle.lastLivePriceOff o.lastLive
           |>.put 0 (patchStateWord0 (byteArrayReadU64 cfg 0)
             (if o.done then STATE_TERMINATED else state))).words)]
         [x.key 1]

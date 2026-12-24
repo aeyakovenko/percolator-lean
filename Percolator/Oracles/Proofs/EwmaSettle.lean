@@ -35,8 +35,8 @@ example (input : Ptr) : settlePyth input = Handler.entryTimed
 variable {read : UInt64 → Query (Fin 4) 2 SettleView}
 
 def cfgSpec : AccountSpec (Fin 4) :=
-  { writable := true, owner := .program, minSize := EwoOff.size,
-    exactSize := some EwoOff.size, tag := some (EwoOff.magic, MAGIC_EWMA_ORACLE) }
+  { writable := true, owner := .program, minSize := Rec.Oracle.size,
+    exactSize := some Rec.Oracle.size, tag := some (0, MAGIC_EWMA_ORACLE) }
 
 theorem safe (now : UInt64) : (settle read now).toUpdateN.Safe := by
   refine (settle read now).toVerifiedHandlerN.safe
@@ -220,7 +220,8 @@ theorem route {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : Byte
   rw [op] at member
   have : h = handleTriggerSettle := by simpa [rows] using member
   subst this
-  obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, rfl, recorded⟩ :=
+  obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, rfl,
+      recorded⟩ :=
     ran
   obtain ⟨_, h', member, done⟩ := kind_row bounds same run
   rw [kind] at member
@@ -248,12 +249,12 @@ theorem route {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : Byte
 /-- What the checks shared by all kinds say about an accepted read. -/
 theorem state_ok {x : Inputs (Fin 4)} {slot expiry : UInt64}
     (h : (settleStateQ (l := 2) slot).eval x = .ok expiry) :
-    byteArrayRead (x.acct 0).data EwoOff.mode.toNat = MODE_TERMINAL ∧
-    byteArrayRead (x.acct 0).data EwoOff.state.toNat = STATE_LIVE ∧
-    x.key 3 = (Key.field 0 EwoOff.percProg).get x ∧
-    x.key 1 = (Key.field 0 EwoOff.market).get x ∧
+    byteArrayRead (x.acct 0).data Rec.Oracle.modeOff.toNat = MODE_TERMINAL ∧
+    byteArrayRead (x.acct 0).data Rec.Oracle.stateOff.toNat = STATE_LIVE ∧
+    x.key 3 = (Key.field 0 Rec.Oracle.percProgOff).get x ∧
+    x.key 1 = (Key.field 0 Rec.Oracle.marketOff).get x ∧
     byteArrayRead (x.acct 1).data Percolator.Rec.Market.statusOff.toNat = STATUS_ACTIVE ∧
-    expiry = cfgWord x EwoOff.expirySlot ∧ expiry ≤ slot := by
+    expiry = cfgWord x Rec.Oracle.expirySlotOff ∧ expiry ≤ slot := by
   unfold settleStateQ at h
   svm_query_ok [LeanSVM.Verify.DslIxSysvar.queryU16] at h
   obtain ⟨h1, h2, h3, h4, h5, h6, rfl⟩ := h
@@ -269,8 +270,8 @@ theorem feed_ok {x : Inputs (Fin 4)} {kind : UInt8} {age : UInt64}
 
 theorem tail_ok {x : Inputs (Fin 4)} {word0 : UInt64} {q : Percolator.Oracle.Quote} {v : SettleView}
     (h : (settleTailQ (l := 2) word0 q).eval x = .ok v) :
-    q.fresh = true ∧ v.word0 = word0 ∧ v.quote = q ∧ v.maxConf = cfgWord x EwoOff.settleMaxConfBps ∧
-      v.minP = cfgWord x EwoOff.minSettlePrice ∧ v.maxP = cfgWord x EwoOff.maxSettlePrice ∧
+    q.fresh = true ∧ v.word0 = word0 ∧ v.quote = q ∧ v.maxConf = cfgWord x Rec.Oracle.settleMaxConfBpsOff ∧
+      v.minP = cfgWord x Rec.Oracle.minSettlePriceOff ∧ v.maxP = cfgWord x Rec.Oracle.maxSettlePriceOff ∧
       v.mark = byteArrayReadU64 (x.acct 1).data Percolator.Rec.Market.markPriceOff.toNat := by
   unfold settleTailQ at h
   svm_query_ok [LeanSVM.Verify.DslIxSysvar.queryU16] at h
@@ -340,7 +341,8 @@ theorem chainlink : SettleOfKind Percolator.OracleAdapter.FEED_CHAINLINK Chainli
 theorem switchboard : SettleOfKind Percolator.OracleAdapter.FEED_SWITCHBOARD SwitchboardQuoted := by
   intro c c' ms sg ix pid calls bounds success op kind
   refine settled bounds (switchboard_bounded _) (fun x v h => ?_)
-    (route (entry := settleSwitchboard) bounds success op kind (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))
+    (route (entry := settleSwitchboard) bounds success op kind (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _
+        (List.Mem.head _)))))
   unfold settleSwitchboardRead at h
   svm_query_ok [LeanSVM.Verify.DslIxSysvar.queryU16] at h
   obtain ⟨expiry, hs, age, ha, q, hq, ht⟩ := h
@@ -376,7 +378,8 @@ theorem onlyKinds : OnlyKinds := by
   rw [op] at member
   have : h = handleTriggerSettle := by simpa [rows] using member
   subst this
-  obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, rfl, recorded⟩ :=
+  obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, rfl,
+      recorded⟩ :=
     ran
   obtain ⟨long, _, member, _⟩ := kind_row bounds same run
   simp only [kinds, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member

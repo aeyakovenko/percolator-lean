@@ -21,19 +21,20 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslBoundCpiExt P
 words of the adapter `adp`, and the market words of `mkt`, given to `adapterCrank` (see
 `AdapterCrank`). -/
 def decision (adp mkt : ByteArray) (now : Now) : Query.Scalar Update :=
-  let flags := byteArrayRead adp AdpOff.flags.toNat
+  let flags := byteArrayRead adp Rec.Adapter.flagsOff.toNat
   let hybrid := (flags &&& FLAG_HYBRID_AH) != 0
-  adapterCrank (sideOf adp AdrOff.base) (byteArrayRead adp AdpOff.feedType.toNat == FEED_PYTH_V2)
-    ((flags &&& FLAG_HAS_QUOTE) != 0) (sideOf adp AdrOff.quote)
-    (byteArrayRead adp AdpOff.quoteFeedType.toNat == FEED_PYTH_V2)
-    ⟨wordAt adp AdrOff.average, wordAt adp AdrOff.movedAt⟩
-    ⟨wordAt adp AdpOff.maxFeedAge, wordAt adp AdpOff.maxConfBps,
-      wordAt adp AdpOff.ewmaAlphaBps != 0 || hybrid, hybrid, wordAt mkt Percolator.Rec.Market.maxStalenessOff⟩
-    ⟨wordAt mkt Percolator.Rec.Market.markPriceOff, wordAt mkt Percolator.Rec.Market.maxMoveBpsOff, wordAt mkt Percolator.Rec.Market.fundingCfgOff,
+  adapterCrank (sideOf adp Rec.Adapter.baseSeenOff) (byteArrayRead adp Rec.Adapter.feedTypeOff.toNat == FEED_PYTH_V2)
+    ((flags &&& FLAG_HAS_QUOTE) != 0) (sideOf adp Rec.Adapter.quoteSeenOff)
+    (byteArrayRead adp Rec.Adapter.quoteFeedTypeOff.toNat == FEED_PYTH_V2)
+    ⟨wordAt adp Rec.Adapter.averageOff, wordAt adp Rec.Adapter.movedAtOff⟩
+    ⟨wordAt adp Rec.Adapter.maxFeedAgeOff, wordAt adp Rec.Adapter.maxConfBpsOff,
+      wordAt adp Rec.Adapter.ewmaAlphaBpsOff != 0 || hybrid, hybrid, wordAt mkt Percolator.Rec.Market.maxStalenessOff⟩
+    ⟨wordAt mkt Percolator.Rec.Market.markPriceOff, wordAt mkt Percolator.Rec.Market.maxMoveBpsOff,
+        wordAt mkt Percolator.Rec.Market.fundingCfgOff,
       wordAt mkt Percolator.Rec.Market.lastOracleSlotOff,
       wordAt mkt Percolator.Rec.Market.oiLongOff == 0 && wordAt mkt Percolator.Rec.Market.oiShortOff == 0 &&
         wordAt mkt Percolator.Rec.Market.rawBasisLongOff == 0 && wordAt mkt Percolator.Rec.Market.rawBasisShortOff == 0⟩
-    (wordAt adp AdpOff.fundingBpsPerStep) now
+    (wordAt adp Rec.Adapter.fundingBpsOff) now
 
 /-- **What one accepted crank did:** the accounts were this adapter, the market it names and that
 market's program; the price is `decision` of the two accounts; exactly one `UpdateOracle` call
@@ -44,11 +45,12 @@ def Cranked : Prop :=
   ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
     (calls : List CpiCall), AgaveTxBounds c ms sg ix → RanCalling crankAdapter c ms sg ix pid c' calls →
     ∃ (x : Query.Inputs (Fin 4)) (u : Update) (made : CpiCall),
-      Saw x c ms sg ix pid ∧ (x.acct 0).owner = pid ∧ UInt64.ofNat (x.acct 0).data.size = AdrOff.size ∧
-      byteArrayReadU32 (x.acct 0).data AdpOff.magic.toNat = MAGIC_ADAPTER ∧
-      x.key 3 = (Key.field 0 AdpOff.percProg).get x ∧ x.key 1 = (Key.field 0 AdpOff.market).get x ∧
+      Saw x c ms sg ix pid ∧ (x.acct 0).owner = pid ∧ UInt64.ofNat (x.acct 0).data.size = Rec.Adapter.size ∧
+      byteArrayReadU32 (x.acct 0).data (0 : UInt64).toNat = MAGIC_ADAPTER ∧
+      x.key 3 = (Key.field 0 Rec.Adapter.percProgOff).get x ∧ x.key 1 = (Key.field 0 Rec.Adapter.marketOff).get x ∧
       (x.acct 1).owner = x.key 3 ∧ x.writable 1 = true ∧
-      UInt64.ofNat (x.acct 1).data.size = Percolator.Rec.Market.size ∧ byteArrayReadU32 (x.acct 1).data (0 : UInt64).toNat = MAGIC_MARKET ∧
+      UInt64.ofNat (x.acct 1).data.size = Percolator.Rec.Market.size ∧
+          byteArrayReadU32 (x.acct 1).data (0 : UInt64).toNat = MAGIC_MARKET ∧
       (decision (x.acct 0).data (x.acct 1).data ⟨c.slot, c.unixTimestamp⟩).eval = .ok u ∧
       calls = [made] ∧
       made.Is (x.key 3) [(x.key 1, true, false), (x.key 2, false, true)]
@@ -60,7 +62,7 @@ def Cranked : Prop :=
 account, that side holds `record` of the old side and the reading, and the other side is as it was. -/
 def SidesStored : Prop :=
   ∀ (quote : Bool) (a : ChainAcct) (r : Reading) (slot : UInt64),
-    a.data.size = AdrOff.size.toNat →
+    a.data.size = Rec.Adapter.size.toNat →
     let new := afterWrites a (written quote a.data r slot).words
     sideOf new (sideAt quote) = record (sideOf a.data (sideAt quote)) r slot ∧
     sideOf new (sideAt (!quote)) = sideOf a.data (sideAt (!quote))

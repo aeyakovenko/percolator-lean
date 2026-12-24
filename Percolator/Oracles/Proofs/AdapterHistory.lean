@@ -211,7 +211,7 @@ theorem callsOnlyInCrank : CallsOnlyInCrank := by
 theorem one_instruction {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid key : Pubkey}
     {calls : List CpiCall} {a : ChainAcct} (bounds : AgaveTxBounds c ms sg ix)
     (ran : RanCalling Adapter.dispatch c ms sg ix pid c' calls) (get : c.accts key = some a)
-    (magic : byteArrayReadU32 a.data AdpOff.magic.toNat = MAGIC_ADAPTER) :
+    (magic : byteArrayReadU32 a.data (0 : UInt64).toNat = MAGIC_ADAPTER) :
     c'.accts key = some a ∨
       ∃ quote x r, Saw x c ms sg ix pid ∧ x.key 0 = key ∧ FromFeed quote x ⟨c.slot, c.unixTimestamp⟩ r ∧
         c'.accts key = some { a with data := afterWrites a (written quote a.data r c.slot).words } := by
@@ -276,7 +276,7 @@ theorem settings_word {d : ByteArray} {off : Nat} {v : UInt64} (long : d.size = 
 
 /-- A record leaves the size, the magic number and the settings. -/
 theorem record_keeps {a : ChainAcct} {quote : Bool} {r : Reading} {slot : UInt64}
-    (size : a.data.size = AdrOff.size.toNat) :
+    (size : a.data.size = Rec.Adapter.size.toNat) :
     let data := afterWrites a (written quote a.data r slot).words
     data.size = a.data.size ∧ byteArrayReadU32 data 0 = byteArrayReadU32 a.data 0 ∧
       settings data = settings a.data := by
@@ -313,9 +313,10 @@ theorem record_keeps {a : ChainAcct} {quote : Bool} {r : Reading} {slot : UInt64
       w.1.toNat = 296 ∨ (312 ≤ w.1.toNat ∧ w.1.toNat + 8 ≤ 432) := by
     cases quote
     all_goals
-      simp [written, Writes.put, Writes.nil, sideAt, AdrOff.base, AdrOff.quote, AdrOff.average,
-        AdrOff.movedAt, AdrOff.seen, AdrOff.live, AdrOff.id, AdrOff.price, AdrOff.conf, AdrOff.time,
-        AdrOff.lookedAt, AdpOff.ewmaPrice]
+      simp [written, Writes.put, Writes.nil, sideAt, Rec.Adapter.baseSeenOff, Rec.Adapter.quoteSeenOff,
+          Rec.Adapter.averageOff,
+        Rec.Adapter.movedAtOff, SideOff.seen, SideOff.live, SideOff.id, SideOff.price, SideOff.conf, SideOff.time,
+        SideOff.lookedAt, Rec.Adapter.averageOff]
   obtain ⟨s, m, k⟩ := shape _ (fun _ => a) Pubkey.zero all size'
   exact ⟨s.trans size'.symm, m, k⟩
 
@@ -323,8 +324,8 @@ theorem record_keeps {a : ChainAcct} {quote : Bool} {r : Reading} {slot : UInt64
 
 /-- An adapter of `pid` at `key` whose settings are `s`. -/
 def Kept (pid key : Pubkey) (s : Percolator.Oracle.Rec.Adapter) (c : Chain) : Prop :=
-  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = AdrOff.size.toNat ∧ a.lamports ≠ 0 ∧
-    byteArrayReadU32 a.data AdpOff.magic.toNat = MAGIC_ADAPTER ∧ settings a.data = s
+  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = Rec.Adapter.size.toNat ∧ a.lamports ≠ 0 ∧
+    byteArrayReadU32 a.data (0 : UInt64).toNat = MAGIC_ADAPTER ∧ settings a.data = s
 
 theorem acct_data {key : Pubkey} {c : Chain} {a : ChainAcct}
     (get : c.accts key = some a) : (c.acctOrEmpty key).data = a.data := by
@@ -416,7 +417,7 @@ theorem fromStartOr {α : Type} (held : ByteArray → α) (made : Chain → TxEn
 
 /-- One entry: what `held` reads stays, or the entry was a record of the feed of the side `quote`. -/
 theorem one_held {α : Type} (held : ByteArray → α) (quote : Bool)
-    (keeps : ∀ (a : ChainAcct) (r : Reading) (slot : UInt64) (q : Bool), a.data.size = AdrOff.size.toNat →
+    (keeps : ∀ (a : ChainAcct) (r : Reading) (slot : UInt64) (q : Bool), a.data.size = Rec.Adapter.size.toNat →
       q ≠ quote → held (afterWrites a (written q a.data r slot).words) = held a.data)
     {d : Deployment} (entry : d.entrypoint = Adapter.dispatch) {key : Pubkey} (s : Chain) (e : TxEntry)
     (s' : Chain) (step : EntryStep d s e s') (before : IsAdapter d.progId key s) :
@@ -457,8 +458,10 @@ theorem sidesComeFromTheFeed : SidesComeFromTheFeed := by
   exact (AdapterCrankProgram.sidesStored q a r slot size).2
 
 /-- A quote record leaves the average. -/
-theorem quote_keeps_average {a : ChainAcct} {r : Reading} {slot : UInt64} (size : a.data.size = AdrOff.size.toNat) :
-    wordAt (afterWrites a (written true a.data r slot).words) AdrOff.average = wordAt a.data AdrOff.average := by
+theorem quote_keeps_average {a : ChainAcct} {r : Reading} {slot : UInt64} (size : a.data.size =
+    Rec.Adapter.size.toNat) :
+    wordAt (afterWrites a (written true a.data r slot).words) Rec.Adapter.averageOff =
+        wordAt a.data Rec.Adapter.averageOff := by
   have keep : ∀ (v : UInt64) (ws : Contract.Words) (db : AccountDb) (k : Pubkey),
       (∀ w ∈ ws, (w.1.toNat = 296 ∧ w.2 = v) ∨ (312 ≤ w.1.toNat ∧ w.1.toNat + 8 ≤ 432)) →
       (db k).data.size = 464 → byteArrayReadU64 (db k).data 296 = v →
@@ -477,8 +480,10 @@ theorem quote_keeps_average {a : ChainAcct} {r : Reading} {slot : UInt64} (size 
       · rw [off, value, Contract.byteArrayReadU64_patch_u64 (by omega)]
       · rw [LeanSVM.Verify.HandlerCpiWriteback.byteArrayReadU64_patch_disjoint (by omega) (by omega), is]
   refine keep _ _ (fun _ => a) Pubkey.zero ?_ size rfl
-  simp [written, Writes.put, Writes.nil, sideAt, AdrOff.quote, AdrOff.average, AdrOff.movedAt,
-    AdrOff.seen, AdrOff.live, AdrOff.id, AdrOff.price, AdrOff.conf, AdrOff.time, AdrOff.lookedAt, AdpOff.ewmaPrice,
+  simp [written, Writes.put, Writes.nil, sideAt, Rec.Adapter.quoteSeenOff, Rec.Adapter.averageOff,
+      Rec.Adapter.movedAtOff,
+    SideOff.seen, SideOff.live, SideOff.id, SideOff.price, SideOff.conf, SideOff.time, SideOff.lookedAt,
+        Rec.Adapter.averageOff,
     wordAt]
 
 theorem averageComesFromTheFeed : AverageComesFromTheFeed := by

@@ -20,8 +20,8 @@ example (input : Ptr) : recordPythBase input = Handler.entryTimed
 variable {quote : Bool} {format : UInt8} {read : Limits → Query (Fin 2) 2 Reading}
 
 def adapterSpec : AccountSpec (Fin 2) :=
-  { writable := true, owner := .program, minSize := AdrOff.size,
-    exactSize := some AdrOff.size, tag := some (AdpOff.magic, MAGIC_ADAPTER) }
+  { writable := true, owner := .program, minSize := Rec.Adapter.size,
+    exactSize := some Rec.Adapter.size, tag := some (0, MAGIC_ADAPTER) }
 
 theorem safe (time now : UInt64) : (recordHandler quote format read time now).toUpdateN.Safe := by
   refine (recordHandler quote format read time now).toVerifiedHandlerN.safe
@@ -81,14 +81,15 @@ theorem side_inv {at_ : UInt64} {x : Query.Inputs (Fin 2)} {s : Side}
 theorem read_ok {time now : UInt64} {x : Query.Inputs (Fin 2)} {v : RecordView}
     (h : (recordRead quote format time now read).eval x = .ok v) :
     let d := (x.acct 0).data
-    (quote = true → byteArrayRead d AdpOff.flags.toNat &&& FLAG_HAS_QUOTE ≠ 0) ∧
-    byteArrayRead d (if quote then AdpOff.quoteFeedType else AdpOff.feedType).toNat = format ∧
-    x.key 1 = (Key.field 0 (if quote then AdpOff.quoteFeed else AdpOff.feedAccount)).get x ∧
-    (x.acct 1).owner = (Key.field 0 (if quote then AdpOff.quoteFeedOwner else AdpOff.feedOwner)).get x ∧
-    (read ⟨⟨now, time⟩, wordAt d AdpOff.maxFeedAge, wordAt d AdpOff.maxConfBps⟩).eval x = .ok v.reading ∧
-    v.before.side = sideOf d (sideAt quote) ∧ v.before.average.value = wordAt d AdrOff.average ∧
-    v.before.average.movedAt = wordAt d AdrOff.movedAt ∧ v.alpha = wordAt d AdpOff.ewmaAlphaBps ∧
-    v.maxDev = wordAt d AdpOff.ewmaMaxDevBps := by
+    (quote = true → byteArrayRead d Rec.Adapter.flagsOff.toNat &&& FLAG_HAS_QUOTE ≠ 0) ∧
+    byteArrayRead d (if quote then Rec.Adapter.quoteFeedTypeOff else Rec.Adapter.feedTypeOff).toNat = format ∧
+    x.key 1 = (Key.field 0 (if quote then Rec.Adapter.quoteFeedOff else Rec.Adapter.feedAccountOff)).get x ∧
+    (x.acct 1).owner = (Key.field 0 (if quote then Rec.Adapter.quoteFeedOwnerOff else Rec.Adapter.feedOwnerOff)).get x ∧
+    (read ⟨⟨now, time⟩, wordAt d Rec.Adapter.maxFeedAgeOff,
+        wordAt d Rec.Adapter.maxConfBpsOff⟩).eval x = .ok v.reading ∧
+    v.before.side = sideOf d (sideAt quote) ∧ v.before.average.value = wordAt d Rec.Adapter.averageOff ∧
+    v.before.average.movedAt = wordAt d Rec.Adapter.movedAtOff ∧ v.alpha = wordAt d Rec.Adapter.ewmaAlphaBpsOff ∧
+    v.maxDev = wordAt d Rec.Adapter.ewmaMaxDevBpsOff := by
   unfold recordRead at h
   obtain ⟨flags, hflags, h⟩ := bind_inv h
   obtain ⟨_, c1, h⟩ := bind_inv h

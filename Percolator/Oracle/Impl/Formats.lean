@@ -29,7 +29,7 @@ def DISC_PYTH_V2     : UInt64 := 0xCDF47E9D6323F122 -- sha256("account:PriceUpda
 def DISC_CHAINLINK   : UInt64 := 0x754981804245B360 -- sha256("account:Transmissions")[..8]
 def DISC_SWITCHBOARD : UInt64 := 0x28DBD70AC46C1BC4 -- sha256("account:PullFeedAccountData")[..8]
 
-/-- Adapter flag bits (`AdpOff.flags`). -/
+/-- Adapter flag bits (`Rec.Adapter.flagsOff`). -/
 def FLAG_HAS_QUOTE : UInt8 := 1
 def FLAG_PIN_FID   : UInt8 := 2
 def FLAG_PIN_QFID  : UInt8 := 4
@@ -43,29 +43,6 @@ namespace OErr
   def badFeedFormat   : UInt64 := 304
   def badFeedId       : UInt64 := 305
 end OErr
-
-namespace AdpOff
-  def size              : UInt64 := 312
-  def magic             : UInt64 := 0   -- u32 ("OADP")
-  def pdaBump           : UInt64 := 4   -- u8
-  def feedType          : UInt64 := 5   -- u8 (0=Custom, 1=PythV2, 2=Chainlink, 3=Switchboard)
-  def quoteFeedType     : UInt64 := 6   -- u8 (same enum when FLAG_HAS_QUOTE set)
-  def flags             : UInt64 := 7   -- u8 (bit0=hasQuote, bit1=pinFeedId, bit2=pinQuoteFeedId, bit3=hybridAH)
-  def percProg          : UInt64 := 8   -- Pubkey (32)
-  def market            : UInt64 := 40  -- Pubkey (32)
-  def feedAccount       : UInt64 := 72  -- Pubkey (32)
-  def maxFeedAge        : UInt64 := 104 -- u64 (slots for Custom/Chainlink/Switchboard, secs for Pyth)
-  def maxConfBps        : UInt64 := 112 -- u64
-  def fundingBpsPerStep : UInt64 := 120 -- u64
-  def feedOwner         : UInt64 := 128 -- Pubkey (32) — pinned owner of `feedAccount`
-  def feedId            : UInt64 := 160 -- u8 x 32     — pinned Pyth `feed_id` (if FLAG_PIN_FID)
-  def quoteFeed         : UInt64 := 192 -- Pubkey (32) — optional denominator feed (`base / quote`)
-  def quoteFeedOwner    : UInt64 := 224 -- Pubkey (32) — pinned owner of `quoteFeed`
-  def quoteFeedId       : UInt64 := 256 -- u8 x 32     — pinned Pyth `feed_id` for `quoteFeed`
-  def ewmaAlphaBps      : UInt64 := 288 -- u64 (0=pass-through, 1..=10000 = EWMA weight on latest spot)
-  def ewmaPrice         : UInt64 := 296 -- u64 (E6 current EWMA base price, 0 until seeded)
-  def ewmaMaxDevBps     : UInt64 := 304 -- u64 (max per-slot outlier-spike deviation clamp in bps)
-end AdpOff
 
 namespace FeedOff
   def size        : UInt64 := 32
