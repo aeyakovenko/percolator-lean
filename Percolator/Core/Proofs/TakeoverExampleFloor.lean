@@ -28,7 +28,7 @@ def accounts : List ChainAcct :=
       (leg SIDE_SHORT 1 11 10000000 0 50000000 100000000 50000000 ++
        leg SIDE_LONG 2 12 1000000 0 5000000 10000000 5000000),
     market 11 1 10000000 10000000 2 0 0, market 12 2 1000000 1000000 2 0 0, market 13 3 0 0 1 0 100000000,
-    ⟨key 40, splTokenProgId, 1, ⟨⟨zeros 64 ++ u64ToLeBytes 1000000000000 ++ zeros 93⟩⟩, false⟩]
+    ⟨key 40, splTokenProgId, 1, ⟨⟨blank 64 ++ u64ToLeBytes 1000000000000 ++ blank 93⟩⟩, false⟩]
 
 abbrev chain : Chain := chainOf accounts
 def passed : List Pubkey := [key 11, key 12, key 13]
@@ -127,7 +127,8 @@ theorem examples :
       VaultCovers call_.c call_.pid call_.dex.key (key 40)) ∧
     (∃ r : TakeoverText.Call, r.Happened ∧ r.loser.before.totalMm.toNat ≤
       cash r.loser.before + r.hit.gains r.loser.key) ∧
-    ∃ r : TakeoverText.Call, r.Happened ∧ (∃ l ∈ positions r.c r.loser.key, l.market ≠ r.hit.market) ∧
+    ∃ r : TakeoverText.Call, r.Happened ∧
+      (∃ l ∈ positions r.c r.loser.key, l.side ≠ SIDE_FLAT ∧ l.market ≠ r.hit.market) ∧
       ∃ p, PortfolioOf r.c r.pid r.dex.key p ∧ p ≠ r.loser.key ∧ p ≠ r.taker.key ∧
         TradeText.position r.c p r.hit.market ≠ 0 := by
   have whole : call_.hit.x'.side = SIDE_FLAT :=

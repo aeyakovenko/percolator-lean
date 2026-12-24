@@ -213,7 +213,7 @@ def PromisesNV : Prop :=
   -- the taker can carry it only with an unpaid gain: the money is less than the initial margins
   (∃ r : Call, r.Happened ∧ cash r.taker.after < TradeText.initialMargins r.after r.taker.key) ∧
   -- the loser has a position in a second market, and a third portfolio holds the market that is taken
-  (∃ r : Call, r.Happened ∧ (∃ l ∈ positions r.c r.loser.key, l.market ≠ r.hit.market) ∧
+  (∃ r : Call, r.Happened ∧ (∃ l ∈ positions r.c r.loser.key, l.side ≠ SIDE_FLAT ∧ l.market ≠ r.hit.market) ∧
     ∃ p, PortfolioOf r.c r.pid r.dex.key p ∧ p ≠ r.loser.key ∧ p ≠ r.taker.key ∧
       position r.c p r.hit.market ≠ 0) ∧
   -- two pieces, one after the other, from the same position, with a fee

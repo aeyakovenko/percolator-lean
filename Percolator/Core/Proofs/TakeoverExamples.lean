@@ -9,7 +9,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.TakeoverExamples
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.TakeoverText Percolator.Core.Proofs.TakeoverExample
 
-theorem promisesNV : PromisesNV := by
+theorem _root_.Percolator.Core.Audit.TakeoverText.promisesNV : PromisesNV := by
   obtain ⟨piece, two⟩ := Pieces.examples
   obtain ⟨r, happened, all, left, full, short⟩ := Credit.example_
   obtain ⟨whole, floor, second⟩ := Floor.examples
@@ -20,4 +20,4 @@ theorem promisesNV : PromisesNV := by
 
 end Percolator.Core.Proofs.TakeoverExamples
 
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.TakeoverExamples."
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Audit.TakeoverText."

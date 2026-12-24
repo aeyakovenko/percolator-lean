@@ -2,6 +2,7 @@ import LeanSVM.Verify.WitnessAuto
 import Percolator.Core.Proofs.TakeoverDirect
 import Percolator.Core.Proofs.CheckedCall
 import Percolator.Core.Proofs.TakeoverCalls
+import Percolator.Core.Proofs.TradeExamples
 import Percolator.Core.Proofs.KernelRecords
 import Percolator.Core.Audit.Takeover
 
@@ -22,30 +23,7 @@ open Percolator.Core.Audit.TakeoverText
 open Percolator.Core.Impl.TakeoverProgram (call)
 open LeanSVM.Verify.OfferCall.OfferCall (Replied)
 
-/-! ### Accounts -/
-
-def key (n : UInt64) : Pubkey := ⟨n, 0, 0, 0⟩
-def u64 (v : UInt64) : List UInt8 := u64ToLeBytes v
-def pk (n : UInt64) : List UInt8 := pubkeyToBytes (key n)
-def zeros (n : Nat) : List UInt8 := List.replicate n 0
-
-def dex : ChainAcct := ⟨key 10, key 1, 1, ⟨⟨[0x50, 0x44, 0x45, 0x58] ++ zeros (Rec.Dex.size.toNat - 4)⟩⟩, false⟩
-
-/-- A market at 100 dollars: margins of 10% and 5%, a liquidation fee of 1%, smallest margin 0.000001. -/
-def market (k id oi raw legs cash owed : UInt64) : ChainAcct :=
-  ⟨key k, key 1, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50, 0, 0, 0, 0] ++ u64 id ++ pk 10 ++ zeros 32 ++ pk 32 ++ zeros 96 ++
-    u64 1000 ++ u64 500 ++ u64 100 ++ u64 10 ++ u64 75 ++ u64 1000000000000 ++ u64 1 ++ u64 200 ++ u64 0 ++
-    u64 100000000 ++ u64 1 ++ u64 PREM_ZERO ++ u64 K_ZERO ++ u64 K_ZERO ++ u64 oi ++ u64 oi ++ u64 raw ++
-    u64 raw ++ u64 legs ++ u64 cash ++ u64 0 ++ u64 owed ++ zeros 40⟩⟩, false⟩
-
-/-- A record of a position. -/
-def leg (side : UInt8) (id market raw gain mm im lock : UInt64) : List UInt8 :=
-  [1, side, 0, 0, 0, 0, 0, 0] ++ u64 id ++ pk market ++ u64 raw ++ u64 K_ZERO ++ u64 gain ++ u64 mm ++ u64 im ++
-    u64 lock
-
-def portfolio (k owner capital locked mm im : UInt64) (legs : List UInt8) : ChainAcct :=
-  ⟨key k, key 1, 1, ⟨⟨[0x50, 0x46, 0x4C, 0x4F, 0, 0, 0, 0] ++ pk 10 ++ pk owner ++ zeros 32 ++ u64 capital ++
-    u64 locked ++ u64 mm ++ u64 im ++ legs ++ zeros (768 - legs.length)⟩⟩, false⟩
+export Percolator.Core.Proofs.TradeExamples (key u64 pk blank dex market leg portfolio listed mem_of_lookup)
 
 /-! ### The call -/
 
@@ -55,7 +33,7 @@ def metas (mk : List Pubkey) : List TxAccMeta :=
 def signers : List Pubkey := [key 31]
 /-- Ask for `a` contracts (6 decimals) of the position in the first market, nothing in the others. -/
 def data (a : UInt64) (mk : List Pubkey) : ByteArray :=
-  ⟨⟨[IxOp.takeover] ++ u64 a ++ zeros (8 * (mk.length - 1))⟩⟩
+  ⟨⟨[IxOp.takeover] ++ u64 a ++ blank (8 * (mk.length - 1))⟩⟩
 
 theorem four (mk : List Pubkey) : 4 ≤ (metas mk).length := by
   simp [metas]
@@ -101,7 +79,7 @@ def callOf (c : Chain) (a : UInt64) (mk : List Pubkey)
   enough := four mk
   fits := fits
   opcode := ⟨by
-    change 0 < ([IxOp.takeover] ++ u64 a ++ zeros (8 * (mk.length - 1))).length
+    change 0 < ([IxOp.takeover] ++ u64 a ++ blank (8 * (mk.length - 1))).length
     simp, rfl⟩
   policy := defaultCpiHandler_satisfies_cpiPolicyNested _
   unlinked := unlinked_nil
@@ -144,17 +122,6 @@ def patched (c : Chain) (o : List (Pubkey × ByteArray)) : Chain :=
     keysConsistent := fun k x h => by
       obtain ⟨y, is, rfl⟩ := Option.map_eq_some_iff.mp h
       exact c.keysConsistent k y is }
-
-theorem mem_of_lookup {k : Pubkey} {d : ByteArray} : ∀ {l : List (Pubkey × ByteArray)}, l.lookup k = some d →
-    (k, d) ∈ l
-  | [], h => nomatch h
-  | (x, y) :: rest, h => by
-    rw [List.lookup_cons] at h
-    split at h
-    · next is =>
-      rw [eq_of_beq is, Option.some.inj h]
-      exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (mem_of_lookup h)
 
 /-- Every account after a successful call. -/
 theorem after_is (r : TakeoverText.Call) (ok : r.ok) (count : 4 ≤ r.metas.length) {b o}
@@ -290,19 +257,13 @@ theorem sum_le_of_subset {α : Type} [BEq α] [LawfulBEq α] (f : α → Nat) : 
     rw [List.map_cons, List.sum_cons]
     omega
 
+theorem of_any {α : Type} {x : Option α} {f : α → Bool} (h : x.any f = true) : ∃ o, x = some o ∧ f o = true := by
+  cases x with
+  | none => cases h
+  | some o => exact ⟨o, rfl, h⟩
+
 abbrev chainOf (l : List ChainAcct) : Chain := WitnessAuto.mkChain 1 l
 def portfolios : List Pubkey := [key 20, key 21, key 22]
-
-theorem listed {l : List ChainAcct} {k : Pubkey} (h : ((chainOf l).acctOrEmpty k).owner = key 1) :
-    ∃ a ∈ l, a.key = k := by
-  cases e : (chainOf l).accts k with
-  | none =>
-    simp only [Chain.acctOrEmpty, e] at h
-    exact absurd h (by decide)
-  | some a =>
-    have found : l.find? (fun a => a.key == k) = some a := e
-    exact ⟨a, List.mem_of_find?_eq_some found,
-      eq_of_beq (List.find?_some (p := fun a : ChainAcct => a.key == k) found)⟩
 
 /-- What is true of the accounts of an example, all of it decided. -/
 structure Fine (l : List ChainAcct) (markets : List Pubkey) : Prop where
