@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.TradeOp11Chain
+import Percolator.Core.Proofs.SaneStep
 
 /-!
 # Op 11: the sentences are about something
@@ -62,6 +63,34 @@ theorem held : ∀ k ∈ [key 10, key 11, key 12, key 13, key 20, key 21], (chai
 theorem sane : Sane chain (key 1) (key 10) :=
   sane_of (fun _ => isMarket) (fun _ => isPortfolio) sums totals free once real limits held
 
+/-- A sum over some keys is at most the sum over a list that has all keys where `f` is not 0. -/
+theorem sum_le {f : Pubkey → Nat} : ∀ {all ks : List Pubkey}, ks.Nodup → (∀ k ∈ ks, k ∉ all → f k = 0) →
+    (ks.map f).sum ≤ (all.map f).sum
+  | [], ks, _, out => by
+    rw [List.map_congr_left fun k m => out k m List.not_mem_nil]
+    clear out
+    induction ks with
+    | nil => exact Nat.le_refl _
+    | cons k ks ih => simpa using ih (List.nodup_cons.mp ‹_›).2
+  | a :: all, ks, once, out => by
+    have rest := sum_le (all := all) (once.erase a) fun k m no => out k (List.mem_of_mem_erase m) fun here => by
+      rcases List.mem_cons.mp here with rfl | here
+      · exact once.not_mem_erase m
+      · exact no here
+    have first := Percolator.Core.Proofs.SaneStep.sum_erase f a ks
+    rw [List.map_cons, List.sum_cons]
+    omega
+
+/-- The vault holds what the records owe. -/
+theorem covered : VaultCovers chain (key 1) (key 10) (key 14) := by
+  intro ks once
+  refine Nat.le_trans (sum_le (all := [key 11, key 12, key 13, key 20, key 21]) once fun k _ no => ?_) (by
+    decide +kernel)
+  unfold owedBy
+  rw [ite_eq_right fun is => no (List.mem_append_left [key 20, key 21] (isMarket is)), ite_eq_right fun is => no ?_]
+  rcases isPortfolio is with rfl | rfl
+  all_goals decide
+
 theorem happened : trade.Happened := ⟨ok, sane, by unfold NotATokenProgram; decide +kernel⟩
 
 /-! ### The chain after -/
@@ -116,9 +145,5 @@ theorem twoMarkets : 2 ≤ trade.fills.length := by decide +kernel
 
 theorem opens : ∃ f ∈ trade.fills, 0 < f.adds trade.c trade.buyer.key := by
   kernel_facts [Fill.adds, Fill.bothClose, Fill.bothOpen, Fill.handedOver, position, legsIn]
-
-theorem _root_.Percolator.Core.Audit.TradeOp11.promisesNV : PromisesNV :=
-  ⟨fun part hp => ⟨trade, happened, parts part hp⟩, ⟨trade, happened, onlyReduces⟩,
-    ⟨trade, happened, twoMarkets⟩, trade, happened, opens, short⟩
 
 end Percolator.Core.Audit.TradeOp11.Example

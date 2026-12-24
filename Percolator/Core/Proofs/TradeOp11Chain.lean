@@ -22,8 +22,11 @@ namespace Percolator.Core.Audit.TradeOp11.Example
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Proofs.TradeExamples
 
+/-- The dex's token account. It holds what the records owe: 8 of the buyer, 105 of the seller, 20 of market C. -/
+def vault : ChainAcct := ⟨key 14, splTokenProgId, 1, ⟨⟨blank 64 ++ u64 133000000 ++ blank 93⟩⟩, false⟩
+
 def chain : Chain := WitnessAuto.mkChain 1
-  [dex, buyer, seller, market 11 1 1000000 1000000 2 0 0, market 12 2 1000000 1000000 2 0 0,
+  [dex, vault, buyer, seller, market 11 1 1000000 1000000 2 0 0, market 12 2 1000000 1000000 2 0 0,
     market 13 3 0 0 1 20000000 20000000]
 
 def data : ByteArray := ⟨⟨[IxOp.trade] ++ order 0 2000000 101000000 ++ order 1 1000000 99000000 ++ order 0 0 0⟩⟩
@@ -83,7 +86,7 @@ def written : Option (List (Pubkey × ByteArray)) :=
   | .ok b => (afterFast.1 inputs inputs b).toOption
 
 def accounts : List ChainAcct :=
-  [dex, buyer, seller, market 11 1 1000000 1000000 2 0 0, market 12 2 1000000 1000000 2 0 0,
+  [dex, vault, buyer, seller, market 11 1 1000000 1000000 2 0 0, market 12 2 1000000 1000000 2 0 0,
     market 13 3 0 0 1 20000000 20000000]
 
 /-- The chain with the new data. -/

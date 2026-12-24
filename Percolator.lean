@@ -251,6 +251,7 @@ import Percolator.Core.Proofs.TradeExamples
 import Percolator.Core.Proofs.TradeOp11Example
 import Percolator.Core.Proofs.TradeOp23Answered
 import Percolator.Core.Proofs.TradeOp23Example
+import Percolator.Core.Proofs.TradeOp11Works
 import Percolator.Core.Proofs.PayInExample
 import Percolator.Core.Proofs.WithdrawExample
 import Percolator.Core.Proofs.WithdrawMargin
