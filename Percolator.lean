@@ -255,6 +255,7 @@ import Percolator.Core.Proofs.ExactSteps
 import Percolator.Core.Proofs.ExactPayments
 import Percolator.Core.Audit.Exit
 import Percolator.Core.Proofs.Exit
+import Percolator.Core.Proofs.ExitForms
 import Percolator.Core.Proofs.ExactHistory
 import Percolator.Core.Proofs.ExactEach
 import Percolator.Core.Proofs.ExitRelease
