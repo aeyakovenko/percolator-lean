@@ -25,7 +25,8 @@ theorem few (d : TradeDone.Done t.deal [t.ctx.key]) : t.orders.length ≤ 8 := b
   rwa [List.length_map, List.length_zipIdx] at this
 
 /-- **No more than was asked.** -/
-theorem asked_ok (sane : Sane t.c t.pid t.dex.key) (token : NotATokenProgram t.pid) (d : TradeDone.Done t.deal [t.ctx.key])
+theorem asked_ok (sane : Sane t.c t.pid t.dex.key) (token : NotATokenProgram t.pid)
+    (d : TradeDone.Done t.deal [t.ctx.key])
     (quotes : ∀ p ∈ t.orders.zipIdx, QuoteOk t.ctx.new.data p.1 p.2) : Asked t.deal (asked t.orders) := by
   refine ⟨?_, fun f hf => ?_⟩
   · have apart := d.apart
