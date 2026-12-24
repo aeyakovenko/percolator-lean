@@ -167,11 +167,14 @@ fn an_unpaid_gain_opens_a_position() {
     let (btc, eth) = (w.market(), w.market());
     let (ann, bob) = (w.owner(40 * U), w.owner(500 * U));
     let (loser1, loser2) = (w.owner(500 * U), w.owner(500 * U));
+    let (wen, loser3) = (w.owner(40 * U), w.owner(500 * U));
     w.trade(btc, &ann, &bob, U).unwrap();
     w.trade(eth, &loser1, &ann, U).unwrap();
     w.trade(eth, &loser2, &ann, U).unwrap();
-    // Ann loses $10 in BTC and gains $20 in ETH
+    w.trade(eth, &loser3, &wen, U).unwrap();
+    // Ann loses $10 in BTC and gains $20 in ETH; Wen gains $10 there too
     w.prices_without_keeper(&[(btc, 90 * U), (eth, 90 * U)]);
+    w.refresh(wen.pfl);
     w.refresh(ann.pfl);
     assert_eq!(w.money(&ann), 30 * U);
     // with one more BTC, $36 of initial margin are needed
@@ -181,12 +184,15 @@ fn an_unpaid_gain_opens_a_position() {
     w.refresh(ann.pfl);
     assert_eq!(w.money(&ann), 30 * U);
     let two = w.trade_ix(btc, &ann, &bob, 2 * U, 0);
-    w.refused(two, &[&ann.kp, &bob.kp], "$45 are more than $30 and the paid half of the gain");
+    w.refused(two, &[&ann.kp, &bob.kp], "$45 are more than $30 and the paid third of the gain");
     w.withdraw(&ann, 4 * U).expect_err("$27 of the $30 are needed, and the gain does not help");
     w.send(one, &[&ann.kp, &bob.kp]).unwrap();
     w.withdraw(&ann, 1).expect_err("nothing is free");
-    // now the other loser pays too
+    // now the second loser pays too: only $10 of the $30 that are owed are missing, and Ann is paid the rest
     w.refresh(loser2.pfl);
+    w.refresh(ann.pfl);
+    assert_eq!(w.money(&ann), 40 * U);
+    w.refresh(loser3.pfl);
     w.refresh(ann.pfl);
     assert_eq!(w.money(&ann), 50 * U);
     w.withdraw(&ann, 14 * U).unwrap();
@@ -219,13 +225,38 @@ fn a_cleared_position_that_waits_for_its_gain() {
     w.check();
 }
 
+/// A market that cannot pay all it owes pays a part: what its pool holds beyond what it owes the others. A winner
+/// whose gain is not booked yet does not count.
+#[test]
+fn a_part_of_a_gain_is_paid() {
+    let mut w = World::new();
+    let eth = w.market();
+    let (ann, cat) = (w.owner(100 * U), w.owner(100 * U));
+    let (paying, late) = (w.owner(500 * U), w.owner(500 * U));
+    w.trade(eth, &paying, &ann, 2 * U).unwrap();
+    w.trade(eth, &late, &cat, U).unwrap();
+    w.prices_without_keeper(&[(eth, 90 * U)]);
+    w.refresh(cat.pfl); // books $10
+    w.refresh(paying.pfl); // $20 come in
+    // Ann is owed $20, the pool holds $20, Cat is owed $10 of it
+    w.refresh(ann.pfl);
+    assert_eq!((w.money(&ann), w.of_position(&ann, eth, "posPnl")), (110 * U, 10 * U));
+    w.refresh(ann.pfl);
+    assert_eq!(w.money(&ann), 110 * U);
+    w.refresh(late.pfl);
+    w.refresh(ann.pfl);
+    w.refresh(cat.pfl);
+    assert_eq!((w.money(&ann), w.money(&cat)), (120 * U, 110 * U));
+    w.check();
+}
+
 /// Two traders count the same paid money, one after the other. Both may open; both keep their maintenance margin
 /// locked, and the market that owes them does not change.
 #[test]
 fn two_winners_count_the_same_money() {
     let mut w = World::new();
     let (btc, eth) = (w.market(), w.market());
-    let (ann, cat, bob) = (w.owner(36 * U), w.owner(41 * U), w.owner(1_000 * U));
+    let (ann, cat, bob) = (w.owner(41 * U), w.owner(41 * U), w.owner(1_000 * U));
     let (paying, late) = (w.owner(500 * U), w.owner(500 * U));
     w.trade(btc, &ann, &bob, U).unwrap();
     w.trade(btc, &cat, &bob, U).unwrap();
@@ -233,8 +264,10 @@ fn two_winners_count_the_same_money() {
     w.trade(eth, &late, &ann, U).unwrap();
     w.trade(eth, &late, &cat, 2 * U).unwrap();
     w.prices_without_keeper(&[(btc, 90 * U), (eth, 90 * U)]);
+    w.refresh(ann.pfl);
+    w.refresh(cat.pfl);
     w.refresh(paying.pfl); // $10, the only money there is
-    for (o, money) in [(&ann, 26 * U), (&cat, 31 * U)] {
+    for (o, money) in [(&ann, 31 * U), (&cat, 31 * U)] {
         w.refresh(o.pfl);
         assert_eq!(w.money(o), money);
         let before = w.data(eth);
