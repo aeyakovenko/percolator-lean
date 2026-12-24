@@ -14,7 +14,6 @@ namespace Percolator.Insurance.Proofs.ShareStory
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.Insurance.Audit
 open Percolator.InsuranceModule (PoolKind)
 open Percolator.InsuranceModule.Rec (Pool Receipt)
-open Percolator.Core.Audit.Headline (OnlyItSigns)
 open Percolator.Core.Proofs.Story
 
 /-- Anybody may sign, except for the two pools. -/

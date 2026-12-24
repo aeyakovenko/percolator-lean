@@ -21,7 +21,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.
 open LeanSVM.Verify.OfferCall.OfferCall LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Never
 open Percolator.Core.Proofs Percolator.Core.Proofs.Story Percolator.Core.Audit.OwnerOps
-open Percolator.Core.Audit.Headline (OnlyItSigns)
 open Percolator.Core.Impl.TradeWithMatcher (call)
 
 /-! ### The stages -/
