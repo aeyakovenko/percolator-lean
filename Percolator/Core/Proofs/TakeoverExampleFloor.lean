@@ -34,6 +34,13 @@ abbrev chain : Chain := chainOf accounts
 def passed : List Pubkey := [key 11, key 12, key 13]
 def asked : UInt64 := 100000000
 
+/-- A fact about the example, computed. The words of the page are unfolded down to the records, which the kernel then
+reads quickly. -/
+macro "takeover_facts" : tactic => `(tactic| kernel_facts [Call.CanBeTaken, Call.TakerIsReady, Call.loser, Call.taker,
+  Call.markets, Call.hit, Hit.m, Hit.x, Hit.y, Hit.held, Hit.qty, Hit.needed, Hit.smallest, Hit.enough, Hit.terms,
+  Hit.side, Attempt.account, Attempt.passed, AttemptAccount.before, positionAt, TradeText.legsIn, TradeText.position,
+  cash, Settled, UpToDate, Young, Priced, contracts, index, mm, im, payable, funds])
+
 theorem isMarket : ∀ a ∈ accounts, MarketOf chain (key 1) (key 10) a.key → a.key ∈ passed := by
   kernel_facts
 theorem isPortfolio : ∀ a ∈ accounts, PortfolioOf chain (key 1) (key 10) a.key → a.key ∈ portfolios := by
@@ -82,40 +89,40 @@ theorem these : call_.TheseAccounts := by
   exact ⟨by decide +kernel, by decide +kernel, by decide +kernel,
     show metaIsWritable call_.metas call_.loser.key = true by decide +kernel,
     show metaIsWritable call_.metas call_.taker.key = true by decide +kernel, writable, dex,
-    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+    by takeover_facts, by takeover_facts, by takeover_facts, by takeover_facts, by takeover_facts⟩
 
-theorem backed : VaultCovers chain (key 1) (key 10) (key 40) :=
-  covered accounts (key 40) (by decide +kernel)
+theorem backed : VaultCovers chain (key 1) (key 10) (key 40) := by
+  refine covered accounts (key 40) ?_
+  change ((accounts.map (·.key)).map fun k => owedBy chain (key 1) (key 10) k).sum ≤ tokens chain (key 40)
+  kernel_facts [owedBy, tokens, ChainAcct.splAmount]
 
 theorem allowed : call_.Allowed := by
-  refine ⟨these, by decide +kernel, by decide +kernel, show call_.owner.key ∈ call_.sg by decide +kernel,
-    by decide +kernel, ?_, ?_,
-    by decide +kernel, ?_, ?_, ⟨by decide +kernel, by decide +kernel, .inr (by decide +kernel)⟩, by decide +kernel,
-    by decide +kernel, .inl (by decide +kernel)⟩
-  · unfold UpToDate Settled Positions.payable funds
-    decide +kernel
-  · unfold UpToDate Settled Positions.payable funds
-    decide +kernel
-  · unfold Young
-    decide +kernel
-  · unfold Priced Young
-    decide +kernel
+  refine ⟨these, by takeover_facts, by decide +kernel, show call_.owner.key ∈ call_.sg by decide +kernel,
+    by takeover_facts, ?_, ?_,
+    by takeover_facts, ?_, ?_, ⟨by takeover_facts, by takeover_facts, .inr (by takeover_facts)⟩, by takeover_facts,
+    by takeover_facts, .inl (by takeover_facts)⟩
+  · takeover_facts
+  · takeover_facts
+  · takeover_facts
+  · takeover_facts
 
-theorem happened : call_.Happened := by
-  refine ⟨Percolator.Core.Proofs.TakeoverCalls.works call_ (key 40) sane backed ?_ allowed ?_ (by decide +kernel),
+theorem ready : call_.TakerIsReady := by
+  takeover_facts
+
+theorem distinct : call_.Distinct := by
+  unfold Attempt.Distinct
+  decide +kernel
+
+theorem happened : call_.Happened :=
+  ⟨Percolator.Core.Proofs.TakeoverCalls.works call_ (key 40) sane backed distinct allowed ready (by takeover_facts),
     sane⟩
-  · unfold Attempt.Distinct
-    decide +kernel
-  · unfold TakeoverText.Call.TakerIsReady
-    decide +kernel
 
 theorem gains : 100000000 ≤ call_.hit.gains call_.loser.key := by
-  have mem : positionIn (chain.acctOrEmpty (key 20)).data 2 ∈ positions chain (key 20) := by decide +kernel
+  have mem : positionIn (chain.acctOrEmpty (key 20)).data 2 ∈ positions chain (key 20) := by takeover_facts
   have counts : (marketAt chain (positionIn (chain.acctOrEmpty (key 20)).data 2).market).status = STATUS_ACTIVE ∧
       Young chain (marketAt chain (positionIn (chain.acctOrEmpty (key 20)).data 2).market) := by
-    unfold Young
-    decide +kernel
-  have gain : (positionIn (chain.acctOrEmpty (key 20)).data 2).posPnl.toNat = 100000000 := by decide +kernel
+    takeover_facts
+  have gain : (positionIn (chain.acctOrEmpty (key 20)).data 2).posPnl.toNat = 100000000 := by takeover_facts
   unfold Hit.gains
   change 100000000 ≤ ((positions chain (key 20)).map _).sum
   refine le_sum (List.mem_map.mpr ⟨_, mem, ?_⟩)
@@ -133,18 +140,14 @@ theorem examples :
       ∃ p, PortfolioOf r.c r.pid r.dex.key p ∧ p ≠ r.loser.key ∧ p ≠ r.taker.key ∧
         TradeText.position r.c p r.hit.market ≠ 0 := by
   have whole : call_.hit.x'.side = SIDE_FLAT :=
-    (Percolator.Core.Proofs.TakeoverCalls.takesWhatIsNeeded _ happened).2.2.2.mpr (by decide +kernel)
-  refine ⟨⟨happened, whole, ?_, ?_, backed⟩, ⟨call_, happened, ?_⟩,
-    call_, happened, by decide +kernel, key 22, by decide +kernel, by decide +kernel, by decide +kernel,
-    by decide +kernel⟩
-  · unfold TakeoverText.Call.TakerIsReady
-    decide +kernel
-  · unfold Attempt.Distinct
-    decide +kernel
-  · have mm : call_.loser.before.totalMm.toNat = 55000000 := by decide +kernel
-    have money : cash call_.loser.before = 15000000 := by decide +kernel
-    have := gains
-    omega
+    (Percolator.Core.Proofs.TakeoverCalls.takesWhatIsNeeded _ happened).2.2.2.mpr (by takeover_facts)
+  refine ⟨⟨happened, whole, ready, distinct, backed⟩, ⟨call_, happened, ?_⟩,
+    call_, happened, by takeover_facts, key 22, by takeover_facts, by decide +kernel, by decide +kernel,
+    by takeover_facts⟩
+  have mm : call_.loser.before.totalMm.toNat = 55000000 := by takeover_facts
+  have money : cash call_.loser.before = 15000000 := by takeover_facts
+  have := gains
+  omega
 
 end Percolator.Core.Proofs.TakeoverExample.Floor
 
