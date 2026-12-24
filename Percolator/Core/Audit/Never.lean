@@ -1,5 +1,6 @@
 import Percolator.Core.Audit.Headline
 import Percolator.Core.Audit.Accounts
+import Percolator.Core.Audit.ExactCounts
 
 /-! # What never happens
 
@@ -162,5 +163,11 @@ def PricesMoveOnlyInAPriceUpdate : Prop := ∀ (dep : Deployment) (dex k : Pubke
   (m'.markPrice = m.markPrice ∧ m'.lastOracleSlot = m.lastOracleSlot ∧ m'.kLong = m.kLong ∧ m'.kShort = m.kShort) ∨
   ∃ metas sg data calls, e = .ours metas sg data calls ∧ byteArrayRead data 0 = IxOp.updateOracle ∧
     m.oracleAuth ∈ sg ∧ m.status = STATUS_ACTIVE
+
+/-- **9. The markets count exactly what the portfolios hold.** In every history, whatever anybody does: the units on
+    each side of a market and its number of positions are the sums over the portfolios, neither more nor less. So a
+    market that no portfolio holds a position in counts none. And a resolved market can pay every gain at its ratio. -/
+def CountsAreExact : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.program dep c →
+  Exact.ExactCounts c dep.progId dex
 
 end Percolator.Core.Audit.Never
