@@ -121,8 +121,9 @@ def Deposit.OnlyAndAlwaysIfAllowed : Prop := Deposit.ExactlyThisManyAccounts ∧
   ∀ d : Deposit, (d.ok → d.Allowed) ∧ (d.Allowed → d.CoreAccepts → d.ok)
 
 /-- 1b. If Core is the real one, its own visible conditions are enough: a live market of this dex, the dex's mint and
-    vault, token accounts in order with enough in yours. Then an allowed deposit succeeds. Nothing is assumed about
-    what Core answers, only that Solana runs a call that would succeed. -/
+    vault, token accounts in order, yours your own (not spent as a delegate) with enough in it, and room in the cash for
+    the amount. Then an allowed deposit succeeds. Nothing is assumed about what Core answers, only that Solana runs a
+    call that would succeed. -/
 def Deposit.SucceedsWithTheRealCore : Prop := ∀ d : Deposit, d.Allowed → d.CoreWouldPay → d.CoreAnswers → d.ok
 
 /-- 2. The only call is one to Core, which accepted it: move exactly `amount` from the source to a different vault

@@ -90,3 +90,5 @@ theorem runs {pot : Pot} (d : Call pot) (allowed : d.Allowed) (ready : d.TokensR
   exact run
 
 end Percolator.Core.Audit.PotPayout
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Audit.PotPayout.runs"

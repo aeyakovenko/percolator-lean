@@ -90,3 +90,5 @@ theorem runs {kind : Goal} (d : Call kind) (allowed : d.Allowed) (ready : d.Toke
   exact run
 
 end Percolator.Core.Audit.PayIn
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Audit.PayIn.runs"

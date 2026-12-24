@@ -40,6 +40,11 @@ lake build --wfail Percolator.Insurance.Abi.Insurance Percolator.Insurance.Proof
 
 ## Not proved
 
+- That Solana runs a call of the real Core that would succeed. That is assumed
+  ([`Deposit.SucceedsWithTheRealCore`](./Audit/InsuranceDeposit.lean#L126),
+  [`Withdraw.SucceedsWithTheRealCore`](./Audit/InsuranceWithdraw.lean#L164)), and so is that the program the pool names is Core. Then the
+  money arrives ([`Deposit.TheMoneyArrives`](./Audit/InsuranceDeposit.lean#L171),
+  [`Withdraw.ThePayoutArrives`](./Audit/InsuranceWithdraw.lean#L230)).
 - What a share is worth over a whole history of transactions. One deposit and one withdrawal are proved
   ([`Deposit.OnlyRoundingIsLost`](./Audit/InsuranceDeposit.lean#L156),
   [`Withdraw.OthersDoNotLose`](./Audit/InsuranceWithdraw.lean#L197)).
