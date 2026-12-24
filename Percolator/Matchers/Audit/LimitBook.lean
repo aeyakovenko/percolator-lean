@@ -199,7 +199,7 @@ def CallerIs (sys : ByteArray) (prog dex portfolio bookKey : Pubkey) : Prop :=
   8 ≤ n ∧ n ≤ 64 ∧ start + 37 + n * 33 ≤ sys.size ∧
   byteArrayReadPubkey sys (start + 3) = dex ∧ byteArrayReadPubkey sys (start + 102) = portfolio ∧
   byteArrayReadPubkey sys (start + 168) = bookKey ∧ byteArrayReadPubkey sys (start + 2 + n * 33) = prog ∧
-  20 ≤ (byteArrayReadU16 sys (start + 34 + n * 33)).toNat ∧
+  1 ≤ (byteArrayReadU16 sys (start + 34 + n * 33)).toNat ∧
   byteArrayRead sys (start + 36 + n * 33) = IxOp.tradeWithMatcher
 
 def instructionsAccount : Pubkey :=
