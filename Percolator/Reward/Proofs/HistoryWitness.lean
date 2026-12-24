@@ -144,24 +144,25 @@ noncomputable def init : Audit.InitReward.Call :=
 
 theorem initReady : Percolator.Reward.Audit.InitReward.Ready init := by
   refine
-    { usual := ⟨rfl, by unfold Attempt.Distinct; decide +kernel, by decide +kernel⟩
+    { lengths := ⟨rfl, by decide +kernel⟩
+      distinct := by unfold Attempt.Distinct; decide +kernel
       funded := fun a listed => ?_
       config := ⟨List.mem_singleton.mpr rfl, by change metaIsWritable initMetas wConfig = true; decide +kernel,
-        by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+        by decide +kernel, by decide +kernel, by decide +kernel⟩
       dex := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
       market := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
       authority := ⟨253, by unfold CanonicalBump; decide +kernel⟩
-      vaults := ⟨by decide +kernel, ?_, ?_⟩
+      vaults := ⟨by decide +kernel, by decide +kernel, ?_, ?_⟩
       mints := ?_
       numbers := by unfold Audit.InitReward.LimitsOk; decide +kernel }
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
-    rcases listed with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   · unfold Audit.InitReward.EmptyVault
     decide +kernel
   · unfold Audit.InitReward.EmptyVault
     decide +kernel
   · unfold Audit.InitReward.IsMint Audit.InitReward.NoFreeze Audit.InitReward.TargetAllowed
     decide +kernel
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+    rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
 
 theorem initOk : init.ok := Percolator.Reward.Proofs.InitReward.setUpWorks _ initReady
 

@@ -278,7 +278,7 @@ theorem init_record (d : Call) (ok : d.ok) (bump : UInt8)
         d.market.key d.quoteMint.key d.quoteVault.key d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots
         d.minBatch d.rate d.market.before.marketId d.minRate).toArray⟩ := by
   have only := InitReward.nothingElseChanges d ok
-  have once := InitReward.setUpOnce d ok
+  have once := (InitReward.onlyIf d ok).config
   have live : (d.c.acctOrEmpty d.config.key).lamports ≠ 0 := by
     obtain ⟨a, r⟩ := InitReward.ran d ok
     exact (r.sat _ (List.mem_cons_self ..)).lamports rfl
@@ -326,8 +326,8 @@ theorem init_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) : Fi
   by_cases is : k = d.config.key
   case neg => exact fine_same (only.2.1 k (by simpa using is))
   subst is
-  have once := InitReward.setUpOnce d ok
-  have market := InitReward.marketPaysThisReward d ok
+  have once := (InitReward.onlyIf d ok).config
+  have market := (InitReward.onlyIf d ok).dex
   have other : d.core.key ≠ d.pid := fun self =>
     (inv d.dex.key).1 (market.1.trans self) market.2.2.1
   obtain ⟨bump, canonical, bytes⟩ := InitReward.configRecords d ok
@@ -352,11 +352,11 @@ theorem init_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) : Fi
     rw [data]
     exact record_minRate ..
   have within : RateOk (Reward.Rec.Reward.readBytes (d.committed.acctOrEmpty d.config.key).data) := by
-    have limits := InitReward.numbersInRange d ok
+    have limits := (InitReward.onlyIf d ok).numbers
     unfold RateOk
     rw [rateIs, lowestIs]
     exact ⟨UInt64.le_iff_toNat_le.mp limits.2.2.2.2.2.1, UInt64.le_iff_toNat_le.mp limits.2.2.2.2.2.2⟩
-  have vaults := InitReward.vaultsAreEmpty d ok
+  have vaults := (InitReward.onlyIf d ok).vaults
   have token : d.token.key = splTokenProgId := vaults.1
   have apart : ∀ i j : Fin 10, i ≠ j → d.inputs.key i ≠ d.inputs.key j := by
     obtain ⟨a, r⟩ := InitReward.ran d ok

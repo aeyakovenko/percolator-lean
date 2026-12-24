@@ -413,15 +413,7 @@ theorem nothingElseChanges : NothingElseChanges := by
     rw [ite_eq_right claim]
     exact listed
 
-theorem nothingFromAnotherMarket : NothingFromAnotherMarket := by
-  intro d ok another
-  have none : d.claim = 0 := by
-    unfold Call.claim
-    exact ite_eq_right fun live => another live.2.2.2.2.1
-  have calls := claimsWhatAccrued d ok
-  rwa [ite_eq_left none] at calls
-
 theorem all : Promises :=
-  ⟨onlyIf, works, claimsWhatAccrued, potIsConserved, opensTheNextEpoch, nothingElseChanges, nothingFromAnotherMarket⟩
+  ⟨onlyIf, works, claimsWhatAccrued, potIsConserved, opensTheNextEpoch, nothingElseChanges⟩
 
 end Percolator.Reward.Proofs.StartEpoch

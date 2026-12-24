@@ -67,28 +67,29 @@ def attempt (sg : List Pubkey) (short : sg = [wConfig] ∨ sg = []) : Call :=
 
 theorem ready : Ready (attempt [wConfig] (Or.inl rfl)) := by
   refine
-    { usual := ⟨rfl, by unfold Attempt.Distinct; decide +kernel, by decide +kernel⟩
+    { lengths := ⟨rfl, by decide +kernel⟩
+      distinct := by unfold Attempt.Distinct; decide +kernel
       funded := fun a listed => ?_
       config := ⟨List.mem_singleton.mpr rfl, by change metaIsWritable metas wConfig = true; decide +kernel,
-        by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+        by decide +kernel, by decide +kernel, by decide +kernel⟩
       dex := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
       market := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
       authority := ⟨253, by unfold CanonicalBump; decide +kernel⟩
-      vaults := ⟨by decide +kernel, ?_, ?_⟩
+      vaults := ⟨by decide +kernel, by decide +kernel, ?_, ?_⟩
       mints := ?_
       numbers := by unfold LimitsOk; decide +kernel }
-  · simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
-    rcases listed with rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
   · unfold EmptyVault
     decide +kernel
   · unfold EmptyVault
     decide +kernel
   · unfold IsMint NoFreeze TargetAllowed
     decide +kernel
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+    rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
 
 theorem promisesNV : PromisesNV := by
   refine ⟨attempt [wConfig] (Or.inl rfl), attempt [] (Or.inr rfl), ready, setUpWorks _ ready, rfl, rfl, rfl, rfl,
     List.not_mem_nil, fun ok => ?_⟩
-  exact List.not_mem_nil (setUpOnce _ ok).1
+  exact List.not_mem_nil (onlyIf _ ok).config.1
 
 end Percolator.Reward.Proofs.InitReward

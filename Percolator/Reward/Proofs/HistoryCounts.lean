@@ -69,7 +69,7 @@ theorem owedTo_split (c : Chain) (rs : List Pubkey) (p : Pubkey → Bool) :
 theorem books_init (d : Audit.InitReward.Call) (ok : d.ok) (books : Books d.pid d.c)
     (zeroed : Blank d.pid d.c d.committed) : Books d.pid d.committed := by
   have only := InitReward.nothingElseChanges d ok
-  have once := InitReward.setUpOnce d ok
+  have once := (InitReward.onlyIf d ok).config
   obtain ⟨bump, -, bytes⟩ := InitReward.configRecords d ok
   have new := (init_record d ok bump bytes).1
   have blank : byteArrayReadU32 (d.c.acctOrEmpty d.config.key).data 0 = 0 := once.2.2.2.2

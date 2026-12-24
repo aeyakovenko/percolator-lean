@@ -1,5 +1,5 @@
 import Percolator.Records
-import Percolator.Reward.Audit.Records
+import Percolator.Reward.Impl.Layout
 import Percolator.Reward.Impl.Module
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.TokenWords
@@ -14,7 +14,7 @@ market that names it.
 WHAT IS FIXED FOR EVER: the core program, dex, market, both mints, the quote vault, the target escrow, the token
 program, the length of an epoch, the smallest batch and the lowest rate. Nobody can change them. The rate moves at each
 settlement, never below the lowest rate.
-That they stay so is `RewardFixed` in `History.lean`; the sentences below speak of the setup alone.
+That they stay so is `RewardFixed` in `History.lean`.
 
 WHAT IS BOUGHT AND BURNT: bidders pay in the target token, and what is bid is burned at settlement. They get quote
 tokens: the fees that the market pays to the reward authority.
@@ -43,7 +43,7 @@ NOT COVERED: a setup that another program makes for you, and what the rest of th
 -/
 namespace Percolator.Reward.Audit.InitReward
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.Reward Percolator.Reward.Records Percolator.Reward.Handlers
+open Percolator Percolator.Reward Percolator.Reward.Handlers
 
 svm_call Call accounts Setup entry dispatch opcode 0 records dex : Percolator.Rec.Dex, market : Percolator.Rec.Market
 
@@ -92,42 +92,40 @@ def EmptyVault (a : ChainAcct) (mint owner : Pubkey) : Prop :=
   a.splOwner = owner ∧ a.splAmount = 0 ∧
   a.splDelegateOpt = 0 ∧ a.splState = 1 ∧ byteArrayReadU32 a.data 129 = 0 ∧ a.splIsNative = 0
 
-/-- 1. A reward is set up once, by the config's own key: the config signs, is this program's, has the size of a config
-    and was never used. -/
-def SetUpOnce : Prop := ∀ d : Call, d.ok →
-  d.config.signed ∧ d.config.writable ∧ d.config.old.owner = d.pid ∧ d.config.before.size = RewOff.size.toNat ∧
-  rewMagic d.config.before = 0
-
-/-- 2. The market is real for the recorded core program: dex and market are its records, the market uses this dex, the
-    dex quotes in the quote mint, and the market pays its reward to the reward authority, which is this program's
-    address for `["rewm", config]`.
-    The market's admin does not sign, and does not need to: the market already names this config's authority as the one
-    it pays, so a stranger's config never gets this reward. -/
-def MarketPaysThisReward : Prop := ∀ d : Call, d.ok →
-  d.dex.old.owner = d.core.key ∧ d.dex.old.data.size = Percolator.Rec.Dex.size.toNat ∧
+/-- What the program asks of a setup. -/
+structure Allowed (d : Call) : Prop where
+  lengths : d.metas.length = 10 ∧ 33 ≤ d.ix.size
+  /-- A reward is set up once, by the config's own key: the config signs, is this program's, has the size of a config
+      and was never used (it has no tag yet). -/
+  config : d.config.signed ∧ d.config.writable ∧ d.config.old.owner = d.pid ∧
+    d.config.before.size = RewOff.size.toNat ∧ byteArrayReadU32 d.config.before 0 = 0
+  /-- The market is real for the recorded core program: dex and market are its records, the market uses this dex and
+      the dex quotes in the quote mint. -/
+  dex : d.dex.old.owner = d.core.key ∧ d.dex.old.data.size = Percolator.Rec.Dex.size.toNat ∧
     byteArrayReadU32 d.dex.old.data 0 = Percolator.Rec.Dex.marker ∧
-  d.market.old.owner = d.core.key ∧ d.market.old.data.size = Percolator.Rec.Market.size.toNat ∧
-    byteArrayReadU32 d.market.old.data 0 = Percolator.Rec.Market.marker ∧
-  d.market.before.dex = d.dex.key ∧ d.dex.before.quoteMint = d.quoteMint.key ∧
-  d.market.before.rewardRecipient = d.authority.key ∧ AtCanonical d.seeds d.pid d.authority.key
+    d.dex.before.quoteMint = d.quoteMint.key
+  /-- The market pays its reward to the reward authority. Its admin does not sign, and does not need to: the market
+      already names this config's authority as the one it pays, so a stranger's config never gets this reward. -/
+  market : d.market.old.owner = d.core.key ∧ d.market.old.data.size = Percolator.Rec.Market.size.toNat ∧
+    byteArrayReadU32 d.market.old.data 0 = Percolator.Rec.Market.marker ∧ d.market.before.dex = d.dex.key ∧
+    d.market.before.rewardRecipient = d.authority.key
+  /-- The reward authority is this program's address for `["rewm", config]`. -/
+  authority : AtCanonical d.seeds d.pid d.authority.key
+  /-- Nothing is in the reward's two token accounts, and only the reward can move what will be: the quote vault and
+      the target escrow are two different, empty SPL Token accounts of their mints, owned by the reward authority.
+      Neither is of wrapped SOL, so no reward pays in SOL. The token program is SPL Token. -/
+  vaults : TokenProgramAllowed d.token.key ∧ d.quoteVault.key ≠ d.targetEscrow.key ∧
+    EmptyVault d.quoteVault.old d.quoteMint.key d.authority.key ∧
+    EmptyVault d.targetEscrow.old d.targetMint.key d.authority.key
+  /-- The mints are real. Nobody can freeze the target token, and it is one that can be bought (`TargetAllowed`). The
+      quote mint has a freeze authority only if the dex allows that. -/
+  mints : IsMint d.quoteMint.old ∧ IsMint d.targetMint.old ∧ NoFreeze d.targetMint.old ∧
+    TargetAllowed d.targetMint.key ∧
+    (NoFreeze d.quoteMint.old ∨ d.dex.before.allowFreeze = 1)
+  numbers : LimitsOk d.epochSlots d.minBatch d.rate d.minRate
 
-/-- 3. Nothing is in the reward's two token accounts, and only the reward can move what will be: the quote vault and the
-    target escrow are two different, empty SPL Token accounts of their mints, owned by the reward authority. Neither is
-    of wrapped SOL, so no reward pays in SOL. The token program is SPL Token. -/
-def VaultsAreEmpty : Prop := ∀ d : Call, d.ok →
-  TokenProgramAllowed d.token.key ∧ d.quoteVault.key ≠ d.targetEscrow.key ∧
-  EmptyVault d.quoteVault.old d.quoteMint.key d.authority.key ∧
-  EmptyVault d.targetEscrow.old d.targetMint.key d.authority.key
-
-/-- 4. The mints are real. Nobody can freeze the target token, and it is one that can be bought (`TargetAllowed`). The
-    quote mint has a freeze authority only if the dex allows that. -/
-def MintsAreUsable : Prop := ∀ d : Call, d.ok →
-  IsMint d.quoteMint.old ∧ IsMint d.targetMint.old ∧ NoFreeze d.targetMint.old ∧
-  TargetAllowed d.targetMint.key ∧
-  (NoFreeze d.quoteMint.old ∨ d.dex.before.allowFreeze = 1)
-
-/-- 5. The four numbers are within their limits. -/
-def NumbersInRange : Prop := ∀ d : Call, d.ok → LimitsOk d.epochSlots d.minBatch d.rate d.minRate
+/-- 1. Nothing else succeeds. -/
+def OnlyIf : Prop := ∀ d : Call, d.ok → Allowed d
 
 /-- The config record: 368 bytes, in order. Nothing else is in it. -/
 def record (bump quoteDecimals targetDecimals : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow
@@ -142,45 +140,30 @@ def record (bump quoteDecimals targetDecimals : UInt8) (core dex market quoteMin
   u64ToLeBytes 0 /- rolled over -/ ++ u64ToLeBytes 0 /- claims not yet paid -/ ++
   u64ToLeBytes marketId ++ u64ToLeBytes minRate
 
-/-- 6. The config holds exactly this record: what was checked, the four numbers, the canonical bump of the reward
+/-- 2. The config holds exactly this record: what was checked, the four numbers, the canonical bump of the reward
     authority, and zero everywhere else. -/
 def ConfigRecords : Prop := ∀ d : Call, d.ok → ∃ bump, CanonicalBump d.seeds d.pid d.authority.key bump ∧
   d.config.after.data.toList = record bump (decimals d.quoteMint.old) (decimals d.targetMint.old)
     d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key d.targetMint.key d.targetEscrow.key
     d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId d.minRate
 
-/-- 7. Nothing else changes: of the config only the data, not its length, owner or lamports, and no other account. No
+/-- 3. Nothing else changes: of the config only the data, not its length, owner or lamports, and no other account. No
     other program is called, so no tokens and no lamports move. -/
 def NothingElseChanges : Prop := ∀ d : Call, d.ok →
   d.config.committed = { d.config.old with data := d.config.committed.data } ∧
   d.OnlyChanges [d.config.key] ∧ d.calls = []
 
-/-- 8. A setup that works has exactly ten accounts, not fewer or more, and at least 33 bytes of data. -/
-def NothingLeftOut : Prop := (∀ d : Call, d.ok → d.metas.length = 10 ∧ 33 ≤ d.ix.size) ∧ Call.ExactlyThisManyAccounts
+/-- 4. A setup with more or fewer than ten accounts fails. -/
+def NothingLeftOut : Prop := Call.ExactlyThisManyAccounts
 
-/-- What a setup needs. NARROWER than what is accepted only in `usual`. -/
-structure Ready (d : Call) : Prop where
-  usual : d.metas.length = 10 ∧ d.Distinct ∧ 33 ≤ d.ix.size
-  /-- Every account that is read has lamports, as every account on the chain does. -/
-  funded : ∀ a ∈ [d.dex.old, d.market.old, d.quoteMint.old, d.quoteVault.old, d.targetMint.old,
+/-- A setup that is allowed and has these two properties. NARROWER than what is accepted only in them: the accounts
+    are all different, and every account that is read has lamports, as every account on the chain does. -/
+structure Ready (d : Call) : Prop extends Allowed d where
+  distinct : d.Distinct
+  funded : ∀ a ∈ [d.config.old, d.dex.old, d.market.old, d.quoteMint.old, d.quoteVault.old, d.targetMint.old,
     d.targetEscrow.old], a.lamports ≠ 0
-  config : d.config.signed ∧ d.config.writable ∧ d.config.old.owner = d.pid ∧ d.config.old.lamports ≠ 0 ∧
-    d.config.before.size = RewOff.size.toNat ∧ rewMagic d.config.before = 0
-  dex : d.dex.old.owner = d.core.key ∧ d.dex.old.data.size = Percolator.Rec.Dex.size.toNat ∧
-    byteArrayReadU32 d.dex.old.data 0 = Percolator.Rec.Dex.marker ∧
-    d.dex.before.quoteMint = d.quoteMint.key
-  market : d.market.old.owner = d.core.key ∧ d.market.old.data.size = Percolator.Rec.Market.size.toNat ∧
-    byteArrayReadU32 d.market.old.data 0 = Percolator.Rec.Market.marker ∧ d.market.before.dex = d.dex.key ∧
-    d.market.before.rewardRecipient = d.authority.key
-  authority : AtCanonical d.seeds d.pid d.authority.key
-  vaults : TokenProgramAllowed d.token.key ∧ EmptyVault d.quoteVault.old d.quoteMint.key d.authority.key ∧
-    EmptyVault d.targetEscrow.old d.targetMint.key d.authority.key
-  mints : IsMint d.quoteMint.old ∧ IsMint d.targetMint.old ∧ NoFreeze d.targetMint.old ∧
-    TargetAllowed d.targetMint.key ∧
-    (NoFreeze d.quoteMint.old ∨ d.dex.before.allowFreeze = 1)
-  numbers : LimitsOk d.epochSlots d.minBatch d.rate d.minRate
 
-/-- 9. A setup that is ready is never refused. -/
+/-- 5. A setup that is ready is never refused. -/
 def SetUpWorks : Prop := ∀ d : Call, Ready d → d.ok
 
 /-- One setup that works, and the same without the config's signature, which is refused. -/
@@ -188,9 +171,7 @@ def Shown (signed unsigned : Call) : Prop :=
   Ready signed ∧ signed.ok ∧ unsigned.c = signed.c ∧ unsigned.pid = signed.pid ∧ unsigned.metas = signed.metas ∧
   unsigned.ix = signed.ix ∧ signed.config.key ∉ unsigned.sg ∧ ¬ unsigned.ok
 
-def Promises : Prop :=
-  SetUpOnce ∧ MarketPaysThisReward ∧ VaultsAreEmpty ∧ MintsAreUsable ∧ NumbersInRange ∧ ConfigRecords ∧
-  NothingElseChanges ∧ NothingLeftOut ∧ SetUpWorks
+def Promises : Prop := OnlyIf ∧ ConfigRecords ∧ NothingElseChanges ∧ NothingLeftOut ∧ SetUpWorks
 
 def PromisesNV : Prop := ∃ s u : Call, Shown s u
 

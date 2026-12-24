@@ -17,9 +17,7 @@ A BID CANNOT BE TAKEN BACK. There is no minimum price, and every later bid lower
 last slot. A bid can buy nothing: `b` tokens get `floor(Q * b / (B + V))` of the pot `Q` (`B` all tokens bid, `V` the
 reserve bid), so 0 if `Q * b < B + V`, and they are burned all the same.
 
-There is one predicate `Allowed`: every successful call meets it (1), and a call that meets it succeeds if the
-instruction grants what the payment needs and the token accounts are ready (2). Then what the call does. A refused call
-changes nothing: the runtime ensures it.
+A refused call changes nothing: the runtime ensures it.
 
 NOT COVERED: a bid paid by a delegate of the source may work, but no sentence says that it will; a bid that another
 program makes for you; what the rest of the transaction does.

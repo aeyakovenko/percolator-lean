@@ -53,7 +53,7 @@ theorem other_blank {p : Pubkey} {isOffCurve : IsOffCurvePda} {isProgPda signs :
       exact .inr ⟨b, rfl, this ▸ before⟩
 
 theorem init_blank (d : Audit.InitReward.Call) (ok : d.ok) : Blank d.pid d.c d.committed := fun k before own => by
-  have isConfig : k ≠ d.config.key := fun h => before (h ▸ (InitReward.setUpOnce d ok).2.2.1)
+  have isConfig : k ≠ d.config.key := fun h => before (h ▸ (InitReward.onlyIf d ok).config.2.2.1)
   refine blank_of_owner before (congrArg ChainAcct.owner ?_) own
   exact (InitReward.nothingElseChanges d ok).2.1 k fun listed => isConfig (List.mem_singleton.mp listed)
 

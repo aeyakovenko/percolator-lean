@@ -60,6 +60,7 @@ theorem accepts_of (d : Call) (answered : d.cpi = cpi) (core : d.core.key = abiV
     (agree : ∀ a ∈ claimAccounts, d.c.acctOrEmpty a.1 = chain.acctOrEmpty a.1)
     (apart : ∀ a ∈ claimAccounts, a.1 ≠ d.config.key ∧ a.1 ≠ d.epoch.key) : d.CoreAccepts := by
   intro _ c₁ others mem inv shown
+  unfold Call.coreData Call.coreAccounts at shown
   rw [claim, keys, core] at shown
   change Presents mem inv abiVaultPid claimData claimAccounts c₁ at shown
   have same : ∀ a ∈ claimAccounts, chain.acctOrEmpty a.1 = c₁.acctOrEmpty a.1 := fun a member =>

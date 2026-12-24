@@ -200,7 +200,7 @@ private theorem settled_init (d : InitReward.Call) (ok : d.ok)
     simp_all only [List.mem_cons, List.not_mem_nil, or_self, not_false_eq_true]
   have hblank : byteArrayReadU32 (d.c.acctOrEmpty d.config.key).data 0 = 0 :=
     by
-    have h_use := (Percolator.Reward.Proofs.InitReward.setUpOnce d ok).2.2.2.2
+    have h_use := (Percolator.Reward.Proofs.InitReward.onlyIf d ok).config.2.2.2.2
     exact h_use
   have hfreeE : e ∉ [d.config.key] :=
     by

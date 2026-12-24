@@ -1,5 +1,6 @@
 import Percolator.Reward.Impl.Module
 import Percolator.Reward.Records
+import Percolator.Reward.Audit.InitReward
 import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.TokenWords
 import LeanSVM.Verify.PromiseSyntax
@@ -18,25 +19,19 @@ quote mint, token program. Data: `[4]`.
 Rounding: a small bid can buy nothing. The dust that rounding leaves stays in `pendingClaims` and in the quote vault, at
 most one quote atom per receipt.
 
-There is one predicate `Allowed`: every successful call meets it (1), and a call that meets it succeeds if the
-instruction grants what the payment needs and the token accounts are ready (2). Then what the call does. A refused call
-changes nothing: the runtime ensures it.
+A refused call changes nothing: the runtime ensures it.
 
 Token-2022 is refused (`TokenProgramAllowed`).
 
-Two things that a claim relies on are sentences over all instructions of this program, not about `ClaimQuote`: per
-epoch, the open receipts' bids add up to at most `B`; and the quote vault holds at least the rollover, the open pot and
-`pendingClaims`. `Allowed` and `TokensReady` below ask for both for the one claim at hand; `History.lean` says that
-they hold (`BidsCounted`, `SharesCovered`, `VaultCoversDebts`).
+`Allowed` and `TokensReady` ask that the reward still owes the share and that the vault holds it. That this is so of
+every claim is in `History.lean` (`BidsCounted`, `SharesCovered`, `VaultCoversDebts`).
 -/
 set_option autoImplicit false
 
 namespace Percolator.Reward.Audit.ClaimQuote
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator.Reward Percolator.Reward.Handlers
-
-/-- The one condition that refuses Token-2022: the token program is SPL Token. -/
-abbrev TokenProgramAllowed (program : Pubkey) : Prop := program = splTokenProgId
+open Percolator.Reward.Audit.InitReward (TokenProgramAllowed)
 
 svm_call Call accounts Claim entry dispatch opcode 4 records config : Rec.Reward, epoch : Rec.Epoch,
   receipt : Rec.Bid
@@ -88,7 +83,7 @@ def Call.TokensReady (d : Call) : Prop := d.pay ≠ 0 →
 /-- 1. Nothing else succeeds, also not with fewer or more than nine accounts. -/
 def OnlyIf : Prop := (∀ d : Call, d.ok → d.Allowed) ∧ Call.ExactlyThisManyAccounts
 
-/-- 2. -/
+/-- 2. An allowed claim succeeds, if the instruction grants what the payment needs and the token accounts are ready. -/
 def Works : Prop := ∀ d : Call, d.Allowed → d.Grants → d.TokensReady → d.ok
 
 /-! ### What it does -/

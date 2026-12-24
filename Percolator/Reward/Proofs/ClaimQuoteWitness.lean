@@ -79,7 +79,7 @@ theorem ready : attempt.Grants ∧ attempt.TokensReady := by
 
 theorem allowed : attempt.Allowed := by
   constructor
-  all_goals facts! [TokenProgramAllowed]
+  all_goals facts! [Percolator.Reward.Audit.InitReward.TokenProgramAllowed]
 
 theorem one_call (d : Call) (ok : d.ok) (some_ : d.pay ≠ 0) : d.calls.length = 1 := by
   have calls := paysTheShare d ok

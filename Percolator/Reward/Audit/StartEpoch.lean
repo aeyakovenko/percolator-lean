@@ -15,10 +15,9 @@ That number is booked from the call's own data, so these sentences rest on two t
 the quote token is SPL Token, and the config's core program is Percolator, whose `ClaimReward` moves exactly the amount.
 The blank record of this program that the caller passes becomes the epoch.
 Accounts, exactly these: config, blank epoch, dex, market, reward authority, quote mint, dex vault, quote vault, token
-program, core program. Data: `[1]`. A refused call changes nothing: the runtime ensures it.
+program, core program. Data: `[1]`.
 
-There is one predicate `Allowed`: every successful call meets it (1), and a call that meets it succeeds if the
-instruction grants what the claim writes and the core program accepts the claim (2). Then what the call does.
+A refused call changes nothing: the runtime ensures it.
 -/
 namespace Percolator.Reward.Audit.StartEpoch
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
@@ -93,15 +92,19 @@ def Call.Grants (d : Call) : Prop := d.claim ≠ 0 →
   d.dex.old.executable = false ∧ d.market.old.executable = false ∧ d.dexVault.old.executable = false ∧
   d.quoteVault.old.executable = false
 
+/-- What Core is asked: the accounts (writable, signer) and the data. Only the reward authority signs. -/
+def Call.coreAccounts (d : Call) : List (Pubkey × Bool × Bool) :=
+  [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
+    (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
+    (d.token.key, false, false)]
+def Call.coreData (d : Call) : List UInt8 := IxOp.claimReward :: u64ToLeBytes d.claim
+
 /-- The core program accepts the claim, whatever the config and the epoch hold by then. This is a sentence about Core,
     about its Op 21 `ClaimReward` with this reward's authority as receiver: it is assumed here, not proved. With the
-    real Core it need not be (`ClaimArrives.lean`, sentence 9). -/
+    real Core it need not be (`ClaimArrives.lean`, sentence 8). -/
 def Call.CoreAccepts (d : Call) : Prop := d.claim ≠ 0 → ∀ c₁ : Chain,
   (∀ k, k ≠ d.config.key → k ≠ d.epoch.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k) →
-  Accepts d.cpi d.core.key (IxOp.claimReward :: u64ToLeBytes d.claim)
-    [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
-      (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
-      (d.token.key, false, false)] c₁
+  Accepts d.cpi d.core.key d.coreData d.coreAccounts c₁
 
 /-- 1. Nothing else succeeds, also not with fewer or more than ten accounts. -/
 def OnlyIf : Prop := (∀ d : Call, d.ok → d.Allowed) ∧ Call.ExactlyThisManyAccounts
@@ -114,14 +117,11 @@ def Works : Prop := ∀ d : Call, d.Allowed → d.Grants → d.CoreAccepts → d
 
 /-- 3. If the market has accrued something for this reward, the instruction makes exactly one call: the core program's
     `ClaimReward` for all of it, from the DEX vault into the quote vault, signed by the reward authority. Otherwise it
-    makes no call. -/
+    makes no call. So nothing is claimed from a market that was closed and created again at the same address: it has
+    another number than the one recorded at setup. -/
 def ClaimsWhatAccrued : Prop := ∀ d : Call, d.ok →
   if d.claim = 0 then d.calls = []
-  else ∃ made, d.calls = [made] ∧ made.Is d.core.key
-    [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
-      (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
-      (d.token.key, false, false)]
-    (IxOp.claimReward :: u64ToLeBytes d.claim)
+  else ∃ made, d.calls = [made] ∧ made.Is d.core.key d.coreAccounts d.coreData
 
 /-- 4. All of what was rolled over and claimed is in the new epoch or rolls over again. -/
 def PotIsConserved : Prop := ∀ d : Call, d.ok →
@@ -149,13 +149,7 @@ def NothingElseChanges : Prop := ∀ d : Call, d.ok →
   d.OnlyChanges ([d.config.key, d.epoch.key] ++
     if d.claim = 0 then [] else [d.dex.key, d.market.key, d.dexVault.key, d.quoteVault.key])
 
-/-- 7. A market that was closed and created again at the same address has a new number. The old reward claims nothing
-    from it: with another number than the one recorded at setup, no call is made. -/
-def NothingFromAnotherMarket : Prop := ∀ d : Call, d.ok →
-  d.market.before.marketId ≠ d.config.before.marketId → d.calls = []
-
 def Promises : Prop :=
-  OnlyIf ∧ Works ∧ ClaimsWhatAccrued ∧ PotIsConserved ∧ OpensTheNextEpoch ∧ NothingElseChanges ∧
-  NothingFromAnotherMarket
+  OnlyIf ∧ Works ∧ ClaimsWhatAccrued ∧ PotIsConserved ∧ OpensTheNextEpoch ∧ NothingElseChanges
 
 end Percolator.Reward.Audit.StartEpoch

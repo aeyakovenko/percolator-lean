@@ -64,8 +64,8 @@ theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid
     (zeroed : Blank d.pid d.c d.committed) (reward : IsReward d.committed d.pid cfg) :
     Funds d.pid cfg d.committed := by
   have only := InitReward.nothingElseChanges d ok
-  have once := InitReward.setUpOnce d ok
-  have vaults := InitReward.vaultsAreEmpty d ok
+  have once := (InitReward.onlyIf d ok).config
+  have vaults := (InitReward.onlyIf d ok).vaults
   obtain ⟨bump, canonical, bytes⟩ := InitReward.configRecords d ok
   have new := init_record d ok bump bytes
   have books := books_init d ok start.books zeroed
@@ -219,7 +219,7 @@ theorem start_call {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (i
     obtain ⟨a, inList, same⟩ := List.mem_map.mp signer
     have key : a.1 = _ := pubkeyToBytes_injective (congrArg Prod.fst same)
     have flag : a.2.2 = true := congrArg (·.2.2) same
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at inList
+    simp only [Audit.StartEpoch.Call.coreAccounts, List.mem_cons, List.not_mem_nil, or_false] at inList
     rcases inList with rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | exact Bool.false_ne_true flag

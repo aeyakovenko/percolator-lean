@@ -25,18 +25,25 @@ open Percolator.Reward.Audit.InitReward
 
 /-! ### The promises -/
 
-theorem setUpOnce : SetUpOnce := by
-  intro d ok
+private theorem config_ok (d : Call) (ok : d.ok) :
+    d.config.signed ∧ d.config.writable ∧ d.config.old.owner = d.pid ∧
+      d.config.before.size = RewOff.size.toNat ∧ byteArrayReadU32 d.config.before 0 = 0 := by
   obtain ⟨a, r⟩ := ran d ok
   have sat := r.sat _ (List.mem_cons_self ..)
-  refine ⟨?_, ?_, ?_, size_of_exact d 0 (sat.exactSize _ rfl), sat.tag _ _ rfl⟩
+  have blank : byteArrayReadU32 (d.inputs.acct 0).data 0 = 0 := sat.tag 0 0 rfl
+  refine ⟨?_, ?_, ?_, size_of_exact d 0 (sat.exactSize _ rfl), blank⟩
   · change d.config.key ∈ d.sg
     exact of_decide_eq_true (((saw d).signer 0).symm.trans (sat.signer rfl))
   · exact ((saw d).writable 0).symm.trans (sat.writable rfl)
   · exact sat.owner.trans (saw d).program
 
-theorem marketPaysThisReward : MarketPaysThisReward := by
-  intro d ok
+private theorem market_ok (d : Call) (ok : d.ok) :
+    d.dex.old.owner = d.core.key ∧ d.dex.old.data.size = Percolator.Rec.Dex.size.toNat ∧
+      byteArrayReadU32 d.dex.old.data 0 = Percolator.Rec.Dex.marker ∧
+    d.market.old.owner = d.core.key ∧ d.market.old.data.size = Percolator.Rec.Market.size.toNat ∧
+      byteArrayReadU32 d.market.old.data 0 = Percolator.Rec.Market.marker ∧
+    d.market.before.dex = d.dex.key ∧ d.dex.before.quoteMint = d.quoteMint.key ∧
+    d.market.before.rewardRecipient = d.authority.key ∧ AtCanonical d.seeds d.pid d.authority.key := by
   obtain ⟨a, r⟩ := ran d ok
   have facts := checked r.read
   have dex := r.sat _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
@@ -66,8 +73,10 @@ theorem priced {a : SetupRead} {slot : UInt64} (computed : (setupCheck a slot).e
   simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.not_eq_true'] at *
   exact ⟨eq_of_beq token, target, quote, slots.1, slots.2, batch.1, batch.2, rate.1.1, rate.1.2, rate.2⟩
 
-theorem vaultsAreEmpty : VaultsAreEmpty := by
-  intro d ok
+private theorem vaults_ok (d : Call) (ok : d.ok) :
+    TokenProgramAllowed d.token.key ∧ d.quoteVault.key ≠ d.targetEscrow.key ∧
+    EmptyVault d.quoteVault.old d.quoteMint.key d.authority.key ∧
+    EmptyVault d.targetEscrow.old d.targetMint.key d.authority.key := by
   obtain ⟨a, r⟩ := ran d ok
   have facts := checked r.read
   have token : d.inputs.key Setup.token = splTokenProgId := by
@@ -87,8 +96,9 @@ theorem vaultsAreEmpty : VaultsAreEmpty := by
     tAmount, tDelegate, tState, tClose, tNative⟩⟩
   exact d.apart_of_distinct r.count r.distinct (i := 6) (j := 8) (by decide)
 
-theorem mintsAreUsable : MintsAreUsable := by
-  intro d ok
+private theorem mints_ok (d : Call) (ok : d.ok) :
+    IsMint d.quoteMint.old ∧ IsMint d.targetMint.old ∧ NoFreeze d.targetMint.old ∧
+    TargetAllowed d.targetMint.key ∧ (NoFreeze d.quoteMint.old ∨ d.dex.before.allowFreeze = 1) := by
   obtain ⟨a, r⟩ := ran d ok
   have facts := checked r.read
   have p := priced r.computed
@@ -106,8 +116,8 @@ theorem mintsAreUsable : MintsAreUsable := by
   rw [show d.inputs.key Setup.targetMint = wrappedSol from wrapped] at no
   exact Bool.noConfusion (no.symm.trans (show isWrappedSol wrappedSol = true by decide))
 
-theorem numbersInRange : NumbersInRange := by
-  intro d ok
+private theorem numbers_ok (d : Call) (ok : d.ok) :
+    LimitsOk d.epochSlots d.minBatch d.rate d.minRate := by
   obtain ⟨a, r⟩ := ran d ok
   have p := (priced r.computed).numbers
   rw [(checked r.read).read] at p
@@ -115,6 +125,14 @@ theorem numbersInRange : NumbersInRange := by
   dsimp only at p
   rw [data] at p
   exact p
+
+theorem onlyIf : OnlyIf := by
+  intro d ok
+  obtain ⟨a, r⟩ := ran d ok
+  obtain ⟨dexOwner, dexSize, dexMarker, marketOwner, marketSize, marketMarker, uses, quote, recipient, address⟩ :=
+    market_ok d ok
+  exact ⟨⟨r.count, r.long⟩, config_ok d ok, ⟨dexOwner, dexSize, dexMarker, quote⟩,
+    ⟨marketOwner, marketSize, marketMarker, uses, recipient⟩, address, vaults_ok d ok, mints_ok d ok, numbers_ok d ok⟩
 
 /-! ### The record -/
 
@@ -257,17 +275,12 @@ theorem nothingElseChanges : NothingElseChanges := by
     simp only [Chain.acctOrEmpty, new]
   rw [committed, now, old]
 
-private theorem tenOnly : Call.ExactlyThisManyAccounts := by
+theorem nothingLeftOut : NothingLeftOut := by
   intro d ok
   obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
     recorded⟩ := d.ran ok
   rw [routed _ _ _ _ _ st d.fits same d.opcode.1 d.opcode.2] at run
   exact (CheckedDispatch.exactly_ok d.fits same run (by decide)).1
-
-theorem nothingLeftOut : NothingLeftOut := by
-  refine ⟨fun d ok => ?_, tenOnly⟩
-  obtain ⟨a, r⟩ := ran d ok
-  exact ⟨r.count, r.long⟩
 
 /-- What the handler reads of a ready setup. -/
 def readOf (d : Call) : SetupRead :=
@@ -284,8 +297,8 @@ def readOf (d : Call) : SetupRead :=
     tokenKey := d.inputs.key Setup.token }
 
 theorem read_ok {d : Call} (R : Ready d) : setupRead.eval d.inputs = .ok (readOf d) := by
-  obtain ⟨qLive, -, -, qMint, qOwner, qAmount, qDelegate, qState, qClose, qNative⟩ := R.vaults.2.1
-  obtain ⟨tLive, -, -, tMint, tOwner, tAmount, tDelegate, tState, tClose, tNative⟩ := R.vaults.2.2
+  obtain ⟨qLive, -, -, qMint, qOwner, qAmount, qDelegate, qState, qClose, qNative⟩ := R.vaults.2.2.1
+  obtain ⟨tLive, -, -, tMint, tOwner, tAmount, tDelegate, tState, tClose, tNative⟩ := R.vaults.2.2.2
   svm_query_ok [setupRead, emptyVault, LeanSVM.Verify.DslPubkeyQuery.readKey,
     LeanSVM.Verify.DslPubkeyQuery.pubkeyField]
   exact ⟨decide_eq_true R.market.2.2.2.1, decide_eq_true R.dex.2.2.2,
@@ -344,13 +357,13 @@ theorem setUpWorks : SetUpWorks := by
     exact same
   have sizes : ∀ (i : Fin 10) (w : UInt64), (d.inputs.acct i).data.size = w.toNat →
       UInt64.ofNat (d.inputs.acct i).data.size = w := fun i w h => by rw [h, UInt64.ofNat_toNat]
-  have configSize := sizes 0 RewOff.size R.config.2.2.2.2.1
+  have configSize := sizes 0 RewOff.size R.config.2.2.2.1
   have dexSize := sizes 2 Percolator.Rec.Dex.size R.dex.2.1
   have marketSize := sizes 3 Percolator.Rec.Market.size R.market.2.1
   have quoteSize := sizes 5 82 R.mints.1.2.1
-  have vaultSize := sizes 6 165 R.vaults.2.1.2.2.1
+  have vaultSize := sizes 6 165 R.vaults.2.2.1.2.2.1
   have targetSize := sizes 7 82 R.mints.2.1.2.1
-  have escrowSize := sizes 8 165 R.vaults.2.2.2.2.1
+  have escrowSize := sizes 8 165 R.vaults.2.2.2.2.2.1
   have token : d.inputs.key Setup.token = splTokenProgId := R.vaults.1
   have program : d.inputs.pid = d.pid := (saw d).program
   have spl : ∀ i : Fin 10, (d.inputs.acct i).owner = splTokenProgId →
@@ -364,8 +377,8 @@ theorem setUpWorks : SetUpWorks := by
         magic := fun _ _ h => (nomatch h)
         tag := fun _ _ h => by
           cases h
-          exact R.config.2.2.2.2.2
-        lamports := fun _ => R.config.2.2.2.1
+          exact R.config.2.2.2.2
+        lamports := fun _ => R.funded _ (List.mem_cons_self ..)
         minSize := fun _ => configSize ▸ le _
         exactSize := fun _ h => by
           cases h
@@ -376,7 +389,7 @@ theorem setUpWorks : SetUpWorks := by
         tag := fun _ _ h => by
           cases h
           exact R.dex.2.2.1
-        lamports := fun _ => R.funded _ (List.mem_cons_self ..)
+        lamports := fun _ => R.funded _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
         minSize := fun _ => dexSize ▸ le _
         exactSize := fun _ h => by
           cases h
@@ -387,7 +400,7 @@ theorem setUpWorks : SetUpWorks := by
         tag := fun _ _ h => by
           cases h
           exact R.market.2.2.1
-        lamports := fun _ => R.funded _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+        lamports := fun _ => R.funded _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
         minSize := fun _ => marketSize ▸ le _
         exactSize := fun _ h => by
           cases h
@@ -396,7 +409,8 @@ theorem setUpWorks : SetUpWorks := by
       { writable := fun h => (nomatch h), signer := fun h => (nomatch h), magic := fun _ _ h => (nomatch h)
         tag := fun _ _ h => (nomatch h)
         owner := spl 5 R.mints.1.1
-        lamports := fun _ => R.funded _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
+        lamports := fun _ => R.funded _
+          (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))))
         minSize := fun _ => quoteSize ▸ le _
         exactSize := fun _ h => by
           cases h
@@ -404,10 +418,10 @@ theorem setUpWorks : SetUpWorks := by
       List.forall_mem_cons.2 ⟨
       { writable := fun h => (nomatch h), signer := fun h => (nomatch h), magic := fun _ _ h => (nomatch h)
         tag := fun _ _ h => (nomatch h)
-        owner := spl 6 R.vaults.2.1.2.1
-        lamports := fun _ => R.funded _ (by
+        owner := spl 6 R.vaults.2.2.1.2.1
+        lamports := fun _ => R.funded _ (List.mem_cons_of_mem _ (by
           iterate 3 apply List.mem_cons_of_mem
-          exact List.mem_cons_self ..)
+          exact List.mem_cons_self ..))
         minSize := fun _ => vaultSize ▸ le _
         exactSize := fun _ h => by
           cases h
@@ -416,9 +430,9 @@ theorem setUpWorks : SetUpWorks := by
       { writable := fun h => (nomatch h), signer := fun h => (nomatch h), magic := fun _ _ h => (nomatch h)
         tag := fun _ _ h => (nomatch h)
         owner := spl 7 R.mints.2.1.1
-        lamports := fun _ => R.funded _ (by
+        lamports := fun _ => R.funded _ (List.mem_cons_of_mem _ (by
           iterate 4 apply List.mem_cons_of_mem
-          exact List.mem_cons_self ..)
+          exact List.mem_cons_self ..))
         minSize := fun _ => targetSize ▸ le _
         exactSize := fun _ h => by
           cases h
@@ -426,10 +440,10 @@ theorem setUpWorks : SetUpWorks := by
       List.forall_mem_cons.2 ⟨
       { writable := fun h => (nomatch h), signer := fun h => (nomatch h), magic := fun _ _ h => (nomatch h)
         tag := fun _ _ h => (nomatch h)
-        owner := spl 8 R.vaults.2.2.2.1
-        lamports := fun _ => R.funded _ (by
+        owner := spl 8 R.vaults.2.2.2.2.1
+        lamports := fun _ => R.funded _ (List.mem_cons_of_mem _ (by
           iterate 5 apply List.mem_cons_of_mem
-          exact List.mem_cons_self ..)
+          exact List.mem_cons_self ..))
         minSize := fun _ => escrowSize ▸ le _
         exactSize := fun _ h => by
           cases h
@@ -439,11 +453,9 @@ theorem setUpWorks : SetUpWorks := by
   have read : setupRead.eval d.inputs = .ok (readOf d) := read_ok R
   have computed : (setupCheck (readOf d) d.c.slot).eval = .ok () := count_ok R
   exact d.meets_pda_routed initReward routed (fun _ => setup_safe _ _) (fun _ => setup_bounded _ _)
-    (fun _ _ _ _ => rfl) (fun _ _ no => nomatch no) (data ▸ (show (33 : UInt64).toNat ≤ d.ix.size from R.usual.2.2))
-    ⟨R.usual.1, R.usual.2.1, sat, _, (), read, computed⟩ ⟨trivial, trivial, trivial, trivial⟩ address
+    (fun _ _ _ _ => rfl) (fun _ _ no => nomatch no) (data ▸ (show (33 : UInt64).toNat ≤ d.ix.size from R.lengths.2))
+    ⟨R.lengths.1, R.distinct, sat, _, (), read, computed⟩ ⟨trivial, trivial, trivial, trivial⟩ address
 
-theorem promises : Promises :=
-  ⟨setUpOnce, marketPaysThisReward, vaultsAreEmpty, mintsAreUsable, numbersInRange, configRecords, nothingElseChanges,
-    nothingLeftOut, setUpWorks⟩
+theorem promises : Promises := ⟨onlyIf, configRecords, nothingElseChanges, nothingLeftOut, setUpWorks⟩
 
 end Percolator.Reward.Proofs.InitReward

@@ -4,7 +4,7 @@ import LeanSVM.Verify.ConstructiveChainAuto
 /-!
 # The fields of the Reward records
 
-What the promises call the fields of the config, the epoch and the bid receipt, read from the account data.
+Short names, used in proofs, for the fields of the config, the epoch and the bid receipt, read from the account data.
 -/
 namespace Percolator.Reward.Records
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto

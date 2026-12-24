@@ -152,7 +152,8 @@ import Percolator.Reward.Proofs.HistoryWitnessSettle
 import Percolator.Reward.Proofs.HistoryWitnessState
 import Percolator.Reward.Proofs.Program
 import Percolator.Reward.Proofs.InitRewardWitness
-import Percolator.Reward.Audit.Records
+import Percolator.Reward.Proofs.Fields
+import Percolator.Reward.Proofs.Follows
 import Percolator.Reward.Audit.SettleEpoch
 import Percolator.Reward.Audit.SubmitBid
 import Percolator.Reward.Impl.ClaimQuote

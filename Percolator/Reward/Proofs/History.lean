@@ -288,7 +288,7 @@ theorem escrowNeverHanded : EscrowNeverHanded := by
   rw [accounts] at has
   obtain ⟨a, listed, same⟩ := List.mem_map.mp has
   have key : a.1 = d.config.before.targetEscrow := pubkeyToBytes_injective (congrArg Prod.fst same)
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+  simp only [Audit.StartEpoch.Call.coreAccounts, List.mem_cons, List.not_mem_nil, or_false] at listed
   obtain ⟨-, dex, market, quoteMint, quoteVault, token⟩ := allowed.accounts
   rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact sound.dex (key.symm.trans dex)

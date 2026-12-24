@@ -5,6 +5,7 @@ import LeanSVM.Verify.HandlerMeetsPda
 import LeanSVM.Verify.TransactionHandlerPda
 import LeanSVM.Verify.TypedRecordLemmas
 import Percolator.Reward.Audit.InitReward
+import Percolator.Reward.Proofs.Fields
 
 /-!
 # Percolator.Reward.Proofs.InitRewardSeen

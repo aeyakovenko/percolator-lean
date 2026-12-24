@@ -1,4 +1,4 @@
-import Percolator.Reward.Audit.Records
+import Percolator.Reward.Proofs.Fields
 import Percolator.Reward.Audit.ClaimQuote
 import LeanSVM.Verify.PromiseHandler
 

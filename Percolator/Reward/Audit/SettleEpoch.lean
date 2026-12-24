@@ -23,20 +23,14 @@ never goes back, so nobody can bid into a settled epoch.
 Risk for bidders. All tokens bid are burned, also when they buy nothing: if `Q * B < B + V` the bidders together get 0,
 and a bid `b` with `Q * b < B + V` gets 0 when it is claimed.
 
-Settling needs the escrow to hold the `B` tokens. That the escrow always holds at least the bids of the open epoch is a
-sentence over all instructions of this program, not one about `SettleEpoch`; without it the epoch could never be settled
-and its pot would be stuck. Rounding of the claims leaves dust in `pendingClaims` and in the quote vault for good, so
-the vault holds at least what `cfg` records as open, not exactly that.
+Rounding of the claims leaves dust in `pendingClaims` and in the quote vault for good, so the vault holds at least what
+`cfg` records as open, not exactly that.
 
-Three sums must fit in 64 bits (`Allowed.room`). The bids and the reserve bid do: `SubmitBid` refuses a bid with which
-they would not. That the rollover plus the unpaid pot, and what is owed plus the bidders' share, also fit is no matter
-of one call: both are quote that the vault holds, on a chain that the money sentences of `Audit/History.lean` cover
-(`NeverStuck`).
+Settling needs the escrow to hold the `B` tokens, and two sums of quote to fit in 64 bits (`Allowed.room`). That both
+are so, on a chain that the money sentences of `Audit/History.lean` cover, is `NeverStuck`.
 
-There is one predicate `Allowed`: every successful call meets it (1), and a call that meets it succeeds if the
-instruction grants what the burn needs and the token accounts are ready (2). Then what the call does. When nothing was
-bid, nothing is burned and no call is made; the authority's address is checked all the same. A refused call changes
-nothing: the runtime ensures it.
+When nothing was bid, nothing is burned and no call is made; the authority's address is checked all the same. A refused
+call changes nothing: the runtime ensures it.
 -/
 set_option autoImplicit false
 
