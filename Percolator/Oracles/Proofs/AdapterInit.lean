@@ -68,7 +68,6 @@ theorem check_inv {ι : Type} {l : Nat} {b : Bool} {err : UInt64} {x : Query.Inp
 structure Checked {n : Nat} (x : Query.Inputs (Fin n)) (auth percProg mkt feed : Fin n) (hasQuote : Bool)
     (s : AdapterSetup) : Prop where
   length        : UInt64.ofNat x.ix.size = 109
-  authority     : s.authority = x.key auth
   percProg      : s.percProg = x.key percProg
   market        : s.market = x.key mkt
   feedAccount   : s.feedAccount = x.key feed
@@ -126,14 +125,13 @@ theorem setup_ok {auth percProg mkt feed : Fin n} {hasQuote : Bool} {quote : Que
   obtain ⟨k2, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
   obtain ⟨k3, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
   obtain ⟨k4, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
-  obtain ⟨k5, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
   cases Except.ok.inj h
   refine ⟨q, hq, ?_, rfl, rfl, rfl⟩
   simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, bne_iff_ne, beq_iff_eq, ge_iff_le,
     gt_iff_lt] at cLen cLive cNamed cFt cLim cAvg cPyth cQuotePyth
   obtain ⟨⟨⟨age1, age2⟩, conf1⟩, fund1⟩ := cLim
   obtain ⟨⟨⟨hyb1, alpha1⟩, dev1⟩, avg⟩ := cAvg
-  refine { length := cLen, authority := rfl, percProg := rfl, market := rfl, feedAccount := rfl,
+  refine { length := cLen, percProg := rfl, market := rfl, feedAccount := rfl,
            feedOwner := rfl, feedAlive := cLive, named := cNamed, feedType := ⟨rfl, cFt⟩,
            quoteFeedType := ⟨rfl, ?_⟩, maxFeedAge := ⟨rfl, age1, age2⟩, maxConfBps := ⟨rfl, conf1⟩,
            fundingBps := ⟨rfl, fund1⟩, feedId := rfl, pinned := fun t => cPyth.resolve_left fun n => n t,
@@ -319,7 +317,7 @@ theorem record_eq (d : Init) (s : AdapterSetup) (bump : UInt8) (hasQuote : Bool)
       rw [none_, ite_eq_right h]
       exact side
   unfold newAdapter Init.record
-  simp only [flags, quoteFields.1, quoteFields.2.1, quoteFields.2.2, checked.authority, checked.percProg,
+  simp only [flags, quoteFields.1, quoteFields.2.1, quoteFields.2.2, checked.percProg,
     checked.market, checked.feedAccount, checked.feedOwner, checked.feedType.1, checked.quoteFeedType.1,
     checked.maxFeedAge.1, checked.maxConfBps.1, checked.fundingBps.1, checked.feedId, checked.alpha.1,
     checked.maxDev.1]

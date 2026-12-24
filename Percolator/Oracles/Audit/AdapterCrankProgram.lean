@@ -1,5 +1,5 @@
 import LeanSVM.Verify.TransactionKept
-import LeanSVM.Verify.TransactionHandler
+import LeanSVM.Verify.TransactionHandlerSeeds
 import LeanSVM.Verify.TransactionHandlerCall
 import Percolator.Core.Audit.PriceAnswers
 import Percolator.Oracle.Impl.Adapter
@@ -19,7 +19,8 @@ set_option autoImplicit false
 
 namespace Percolator.Oracles.Audit.AdapterCrankProgram
 
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslBoundCpiExt Percolator
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslPdaQuery
+  Percolator
   Percolator.Oracle Percolator.OracleAdapter Percolator.Oracles.Audit.AdapterRecordProgram
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto Percolator.Core.Audit.PriceAnswers
 
@@ -50,8 +51,7 @@ def callData (u : Update) : List UInt8 :=
 /-- **What one accepted crank did:** the accounts were this adapter, the market it names and that
 market's program; the price is `decision` of the two accounts; exactly one `UpdateOracle` call
 was made with it, to that program, with the market writable and account 2 marked as signer; no
-account outside the call changed. It does not say whose address account 2 is, or who else could
-sign for it. -/
+account outside the call changed. Who can sign as account 2 is `SignsOnlyAsItself`. -/
 def Cranked : Prop :=
   ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
     (calls : List CpiCall), AgaveTxBounds c ms sg ix → RanCalling crankAdapter c ms sg ix pid c' calls →
@@ -66,6 +66,18 @@ def Cranked : Prop :=
       calls = [made] ∧
       made.Is (x.key 3) (asked (x.key 1) (x.key 2)) (callData u) ∧
       WroteBut c c' pid [] [x.key 1]
+
+/-- **The oracle signs only as itself.** Whoever a successful crank's call to Core names as signer has signed this
+transaction, or is the address that this program derives from the `orac` tag, the adapter account's key and the bump
+stored in the adapter. Nobody else can be made to sign. `Init` stores the canonical bump (`AdapterInit`); the crank
+does not check it. -/
+def SignsOnlyAsItself : Prop :=
+  ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
+    (calls : List CpiCall), AgaveTxBounds c ms sg ix → RanCalling crankAdapter c ms sg ix pid c' calls →
+    ∃ x : Query.Inputs (Fin 4), Saw x c ms sg ix pid ∧
+      ∀ made ∈ calls, ∀ key writable, made.hasAccount key writable true →
+        key ∈ sg ∨ pdaMatchesBytes (keySeeds TAG_ORAC_AUTH (x.key 0)
+          (byteArrayRead (x.acct 0).data Rec.Adapter.pdaBumpOff.toNat)) pid key = true
 
 /-- **A record stores its side and no other.** After the words of a record are written to an adapter
 account, that side holds `record` of the old side and the reading, and the other side is as it was. -/

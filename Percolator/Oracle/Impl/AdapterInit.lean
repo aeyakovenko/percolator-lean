@@ -54,7 +54,6 @@ structure AdapterSetup where
   quoteFeedId    : Pubkey
   alpha          : UInt64
   maxDev         : UInt64
-  authority      : Pubkey
 
 structure QuotePins where
   account : Pubkey
@@ -99,8 +98,7 @@ structure QuotePins where
   return { feedType, quoteFeedType, flags, percProg := ← readKey percProg,
            market := ← readKey mkt, feedAccount := ← readKey feed, maxFeedAge, maxConfBps,
            fundingBps, feedOwner := ← readOwner feed, feedId, quoteFeed := q.account,
-           quoteFeedOwner := q.owner, quoteFeedId := q.id, alpha, maxDev,
-           authority := ← readKey auth }
+           quoteFeedOwner := q.owner, quoteFeedId := q.id, alpha, maxDev }
 
 /-- The quote side's feed. -/
 @[inline] def quotePins {ι : Type} (quote : ι) : Query ι 109 QuotePins := do
@@ -117,7 +115,7 @@ structure QuotePins where
     average := 0, ewmaMaxDevBps := s.maxDev, movedAt := 0,
     baseSeen := 0, baseLive := 0, baseId := 0, basePrice := 0, baseConf := 0, baseTime := 0,
     baseLookedAt := 0, quoteSeen := 0, quoteLive := 0, quoteId := 0, quotePrice := 0,
-    quoteConf := 0, quoteTime := 0, quoteLookedAt := 0, authority := s.authority }
+    quoteConf := 0, quoteTime := 0, quoteLookedAt := 0 }
 
 /-- A new adapter: this program's, of the record's size, all zero in its first word, signing. -/
 @[inline] def freshAdapter {ι : Type} : AccountSpec ι :=

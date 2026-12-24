@@ -4,11 +4,11 @@ import Percolator.Layout
 /-!
 # Percolator.Oracle.Records
 
-The account of an adapter, as a record of 464 bytes, which Init writes whole.
+The account of an adapter, as a record of 432 bytes, which Init writes whole.
 
-`authority` is the canonical program address of `["orac", this account's key]` under the adapter
-program. Init checks it and writes it once, with `pdaBump`. A market is served by this adapter when
-its `oracleAuth` equals it.
+The adapter's oracle authority is the canonical program address of `["orac", this account's key]` under the adapter
+program. Init checks it and writes its bump, `pdaBump`. A market is served by this adapter when its `oracleAuth` equals
+it.
 
 Each side (`base`, and `quote` when the flags say so) holds the newest publication seen, the last
 usable one and the slot of the last look; see `Percolator.Oracle.Side`.
@@ -53,9 +53,8 @@ svm_struct Adapter marker "OADP" error Percolator.PErr.invalidMagic where
   | quoteConf      : u64    @ 408
   | quoteTime      : u64    @ 416
   | quoteLookedAt  : u64    @ 424
-  | authority      : pubkey @ 432
 
-example : Adapter.size = 464 := by decide
+example : Adapter.size = 432 := by decide
 
 end Percolator.Oracle.Rec
 
@@ -66,7 +65,7 @@ open LeanSVM
 /-! The account of an EWMA oracle: one market, its live feed and, in a terminal market, its settle
 feed. `pdaBump` is the canonical bump of `["ewma", this account's key]`, the market's oracle
 authority. `ewmaPrice`, `settledPrice`, `lastCrankSlot`, `lastLivePrice` and `state` change; the
-rest is chosen at Init. -/
+rest is chosen at Init. No program reads `ewmaPrice` or `lastCrankSlot`: they are for readers off chain. -/
 svm_struct Oracle marker "EWAO" error Percolator.PErr.invalidMagic where
   | state            : u8     @ 4
   | pdaBump          : u8     @ 5

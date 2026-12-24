@@ -12,7 +12,7 @@ set_option autoImplicit false
 namespace Percolator.Oracles.Proofs.EwmaCrankProgram
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
-open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.CallRecord
+open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.CallRecord LeanSVM.Verify.DslPdaQuery
 open Percolator Percolator.EwmaOracle
 open Percolator.Oracle Percolator.OracleAdapter
 
@@ -408,7 +408,57 @@ theorem onlyKinds : OnlyKinds := by
   · exact .inr (.inr (.inr (.inl e)))
   · exact .inr (.inr (.inr (.inr e)))
 
+/-- Who signs, for a crank that reads the price with `quote`. -/
+theorem signers_of {st : UInt8} {quote : UInt64 → CrankCfg → Query (Fin 5) 2 Quote}
+    {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey} {calls : List CpiCall}
+    (bounds : AgaveTxBounds c ms sg ix)
+    (bounded : (crank (fun now => crankViewQ st (quote now)) c.slot).toUpdateN.Bounded)
+    (success : RanCalling (Handler.entry (crank (fun now => crankViewQ st (quote now))) getClockSlot
+      PErr.aliasedAccounts) c ms sg ix pid c' calls) :
+    ∃ x : Query.Inputs (Fin 5), Saw x c ms sg ix pid ∧
+      ∀ made ∈ calls, ∀ key writable, made.hasAccount key writable true →
+        key ∈ sg ∨
+          pdaMatchesBytes (keySeeds TAG_EWMA_AUTH (x.key 0) (cfgOf (x.acct 0).data).bump) pid key = true := by
+  obtain ⟨count, v, _, _, saw, _, inner, _⟩ := crank_ran _ bounds bounded success
+  obtain ⟨_, v', _, inner', _, signs⟩ :=
+    Handler.ran_call_signers (crank _) (safe _ _) bounded (spec := updateOracleCall)
+      (when_ := fun _ _ _ => true) sized (fun _ _ _ _ => rfl) rfl (j := 0) (tag := TAG_EWMA_AUTH)
+      (bump := fun a _ _ => a.cfg.bump) (fun _ _ _ => rfl) bounds success
+  obtain rfl : v = v' := Except.ok.inj (inner.symm.trans inner')
+  refine ⟨_, saw, fun made listed key writable signed => ?_⟩
+  have who := signs made listed key writable signed
+  rw [(view_ok inner).2.2.2.2.2.1] at who
+  exact who
+
+theorem signsOnlyAsItself : SignsOnlyAsItself := by
+  intro c c' ms sg ix pid calls bounds success op
+  rcases (onlyKinds c c' ms sg ix pid calls bounds success op).2 with kind | kind | kind | kind | kind
+  · exact signers_of (st := STATE_LIVE) (quote := fun now cfg => do
+        liveFeedQ FEED_CUSTOM
+        quoteOf false ⟨now, 0⟩ cfg.maxAge (seeCustom (2 : Fin 5))) bounds (custom_bounded _)
+      (route (entry := crankCustom) bounds success op kind (List.Mem.head _))
+  · have timed := Handler.untimed (fun now => crank (pythRead now.unixTime) now.slot) bounds
+      (route (entry := crankPyth) bounds success op kind (List.Mem.tail _ (List.Mem.head _)))
+    exact signers_of (st := STATE_LIVE) (quote := fun now cfg => do
+        liveFeedQ FEED_PYTH_V2
+        let flags ← Query.byte 0 Rec.Oracle.flagsOff
+        quoteOf true ⟨now, c.unixTimestamp⟩ cfg.maxAge
+          (seePyth (2 : Fin 5) · ((flags &&& FLAG_PIN_LIVE_FID) != 0) (.field 0 Rec.Oracle.liveFeedIdOff))) bounds
+      (pyth_bounded _ _) timed
+  · exact signers_of (st := STATE_LIVE) (quote := fun now cfg => do
+        liveFeedQ FEED_CHAINLINK
+        quoteOf false ⟨now, 0⟩ cfg.maxAge (seeChainlink (2 : Fin 5))) bounds (chainlink_bounded _)
+      (route (entry := crankChainlink) bounds success op kind (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))
+  · exact signers_of (st := STATE_LIVE) (quote := fun now cfg => do
+        liveFeedQ FEED_SWITCHBOARD
+        quoteOf false ⟨now, 0⟩ cfg.maxAge (seeSwitchboard (2 : Fin 5))) bounds (switchboard_bounded _)
+      (route (entry := crankSwitchboard) bounds success op kind
+        (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))))
+  · exact signers_of (st := STATE_SETTLING) (quote := fun _ _ => Query.pure ⟨false, 0, 0⟩) bounds
+      (settling_bounded _) (route (entry := crankSettling) bounds success op kind
+        (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))))
+
 theorem crankProgram : CrankProgram :=
-  { custom, pyth, chainlink, switchboard, settling, onlyKinds }
+  { custom, pyth, chainlink, switchboard, settling, onlyKinds, signsOnlyAsItself }
 
 end Percolator.Oracles.Proofs.EwmaCrankProgram
