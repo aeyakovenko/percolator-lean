@@ -4,8 +4,7 @@ import Percolator.Core.Audit.TradeWords
 
 /-!
 A withdrawal leaves the initial margin, on every chain that Core has reached: at the market's price now, of every open
-position, and about the chain after the call. The one premise about the chain is `Reached`. Compiled against
-core-386-wmain (core-386-wwalk-table: `HistoryOps` does not build there yet).
+position, and about the chain after the call. The one premise about the chain is `Reached`. Compiled on core-386-wwalk-table 32d3a3e7.
 
 WithdrawCollateralIMReachable: `withdraw_leaves_initial_margin`
 -/

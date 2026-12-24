@@ -3,7 +3,7 @@ import Percolator.Core.Proofs.HistoryOps
 
 /-!
 On every chain that Core has reached, an accepted refresh is one that `OldOtherRows.refresh_old` speaks of: nobody has
-to trust `Sane`. Compiled against core-386-wmain e8d8f3d8.
+to trust `Sane`. Compiled on core-386-wwalk-table 32d3a3e7.
 -/
 set_option autoImplicit false
 

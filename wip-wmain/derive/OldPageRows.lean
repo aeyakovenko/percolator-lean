@@ -2,10 +2,10 @@
 The 59 statements of the old `Core/Audit` pages that go at the switch, and where each one stands.
 
 `F` = `OldRefusedRows.lean`, `refresh_reached` = `OldReachedRows.lean`, `H` = `OldHistoryRows.lean`, `W` =
-`OldWithdrawRows.lean` (these four compiled on core-386-wmain); `R` = `OldRejectRows.lean`, `O` = `OldOtherRows.lean`,
-`T` = `OldTradeRows.lean` (these three compiled on core-386-wwalk-table 2a28a21c). `w143/X` = `wip-w143/derive/X.lean`
-on origin/w143-derive 35c2ee96, `L` = `wip-wrip/derive/OldLiq.lean`; these two compiled on 7bc6af9b and take the new
-pages' sentences as premises, which the page proofs give. `open` = no theorem yet, or with the user.
+`OldWithdrawRows.lean`, `R` = `OldRejectRows.lean`, `O` = `OldOtherRows.lean`, `T` = `OldTradeRows.lean` (all compiled
+on core-386-wwalk-table 32d3a3e7). `w143/X` = `wip-w143/derive/X.lean` on origin/w143-derive 35c2ee96, `L` =
+`wip-wrip/derive/OldLiq.lean`; these two compiled on 7bc6af9b and take the new pages' sentences as premises, which the
+page proofs give. `open` = no theorem yet, or with the user.
 
 Written down as accepted in protected-files.md: a signed trade with all quantities 0 succeeds; the refresh with data
 byte 2 (the probe) is gone.

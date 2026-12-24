@@ -2,9 +2,7 @@ import Percolator.Core.Proofs.HistoryOps
 import Percolator.Core.Proofs.ApartRows
 
 /-!
-The old `Ledger` statements, from the history pages. Compiled against core-386-wmain; `HistoryOps` does not build on
-core-386-wwalk-table
-2a28a21c yet.
+The old `Ledger` statements, from the history pages. Compiled on core-386-wwalk-table 32d3a3e7.
 
 PflMarginHeaderLedger: weaker: `sums_reached`; lost: said of chains reached from a chain without records of the
   program, not of every chain with the old invariant

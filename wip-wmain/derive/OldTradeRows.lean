@@ -113,7 +113,7 @@ theorem op23_old (t : TradeOp23.Call) (h : t.Happened) :
     accounts
   have all := (Proofs.TradeWithMatcherPage.whatItDoes t h).1
   have answers := Proofs.TradeWithMatcherPage.onlyGoodAnswers t h
-  have done := (Proofs.TradeWithMatcherDone.done t h).1
+  have done := (Proofs.TradeWithMatcherDone.done t h.1 h.2.1).1
   exact ⟨few, two, pa, pb, owner, signed, chosen, nonzero, notCore, ctxOwner, size, answers.1, answers.2,
     books done all.2.2.2.2.2.2.2.2.2.2.1, guards all, all.2.2.2.2.2.2.2.2.1⟩
 

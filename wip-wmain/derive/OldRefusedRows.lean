@@ -4,7 +4,7 @@ import Percolator.Core.Proofs.TradeWithMatcherRun
 
 /-!
 The old refusals of the two trade calls, and that an accepted call on a reached chain is one the trade sentences speak
-of (`op11_reached`, `op23_reached`). Compiled against core-386-wmain e8d8f3d8 (core-386-wwalk-table does not build).
+of (`op11_reached`, `op23_reached`). Compiled on core-386-wwalk-table 32d3a3e7.
 
 No condition on the chain: an unsigned or aliased Op 11, and every old refusal of Op 23. No `Sane`, no
 `NotATokenProgram`, on every chain. A price above the maximum needs the trade sentences, so it is said of every chain
