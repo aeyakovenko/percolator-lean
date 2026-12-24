@@ -96,7 +96,8 @@ theorem pooled_then {es : List TxEntry} (was : Pooled ins core c k)
 
 /-- The pool signs no instruction from outside: only this program signs for it. -/
 theorem outside_unsigned {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray} {calls : List CpiCall}
-    (only : Percolator.Core.Audit.Headline.OnlyItSigns ins k) (run : EntryStep ins c (.ours metas sg data calls) c') : k ∉ sg := fun by_ => by
+    (only : Percolator.Core.Audit.Headline.OnlyItSigns ins k)
+    (run : EntryStep ins c (.ours metas sg data calls) c') : k ∉ sg := fun by_ => by
   obtain ⟨off, -, outside⟩ := only
   rcases run.signed k by_ with ⟨-, on⟩ | ⟨signs, -⟩
   · exact on off
