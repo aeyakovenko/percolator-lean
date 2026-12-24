@@ -174,7 +174,8 @@ import Percolator.Insurance.Audit.InsuranceAll
 import Percolator.Insurance.Proofs.InsuranceAll
 import Percolator.Insurance.Abi.Insurance
 import Percolator.Oracles.Abi.EwmaOracle
-import Percolator.Oracles.Proofs.EwmaOracleNV
+import Percolator.Oracles.Proofs.EwmaCrankExample
+import Percolator.Oracles.Proofs.EwmaExample
 import Percolator.Oracles.Proofs.AdapterCrank
 import Percolator.Oracles.Proofs.AdapterCrankProgram
 import Percolator.Oracles.Proofs.AdapterInit

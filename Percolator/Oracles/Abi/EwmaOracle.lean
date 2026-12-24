@@ -104,6 +104,12 @@ def mkEwoFeedAcct (price conf pubSlot : UInt64) : ChainAcct :=
 def ewoCrankIx : ByteArray := ⟨#[1, 0]⟩
 def ewoSettleIx : ByteArray := ⟨#[2, 0]⟩
 
+abbrev crankEwmaMetas (cfg mkt liveFeed ewoPda percProg : Pubkey) : List TxAccMeta :=
+  [ ⟨cfg, true⟩, ⟨mkt, true⟩, ⟨liveFeed, false⟩, ⟨ewoPda, false⟩, ⟨percProg, false⟩ ]
+
+abbrev triggerSettleMetas (cfg mkt settleFeed percProg : Pubkey) : List TxAccMeta :=
+  [ ⟨cfg, true⟩, ⟨mkt, false⟩, ⟨settleFeed, false⟩, ⟨percProg, false⟩ ]
+
 def ewoCrankMetas : List TxAccMeta :=
   crankEwmaMetas ewoCfgKey ewoMktKey ewoLiveKey ewoPdaKey ewoPercKey
 
@@ -162,8 +168,8 @@ def ewoSettleChain (slot state mode : UInt8) (expiry feedPrice pubSlot : UInt64)
   let post := runEwma c0 ewoPid ewoSettleMetas [] ewoSettleIx
   match post.accts ewoCfgKey with
   | some a =>
-    let v := readEwma a.data
-    v.state == STATE_SETTLING && v.settledPrice == 110_000 &&
+    byteArrayRead a.data EwoOff.state.toNat == STATE_SETTLING &&
+    byteArrayReadU64 a.data EwoOff.settledPrice.toNat == 110_000 &&
     (post.accts ewoOtherKey).map (·.lamports) == some 55
   | none => false
 
