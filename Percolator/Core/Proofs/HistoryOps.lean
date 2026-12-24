@@ -84,4 +84,9 @@ theorem recordsFollowTheVault : Audit.Never.RecordsFollowTheVault := by
   obtain ⟨mine, once, gained, others, -⟩ := does.books dex is only (money.safe dex is only)
   exact ⟨mine, once, gained, others⟩
 
+/-- **Sentence 9 of the never page.** -/
+theorem everyRecordNamesARealDex : Audit.Never.EveryRecordNamesARealDex := fun _ _ _ _ reached names => by
+  obtain ⟨-, owner, size, marker⟩ := namedDexIsReal opsStep reached names
+  exact ⟨owner, size, marker⟩
+
 end Percolator.Core.Proofs.Never

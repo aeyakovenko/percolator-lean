@@ -163,4 +163,9 @@ def PricesMoveOnlyInAPriceUpdate : Prop := ∀ (dep : Deployment) (dex k : Pubke
   ∃ metas sg data calls, e = .ours metas sg data calls ∧ byteArrayRead data 0 = IxOp.updateOracle ∧
     m.oracleAuth ∈ sg ∧ m.status = STATUS_ACTIVE
 
+/-- **9. Every market belongs to a real DEX of this program.** The same holds for every portfolio. -/
+def EveryRecordNamesARealDex : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c : Chain),
+  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k ∨ PortfolioOf c dep.progId dex k →
+  DexOf c dep.progId dex
+
 end Percolator.Core.Audit.Never

@@ -3,6 +3,7 @@ import Percolator.Core.Audit.ClearPosition
 import Percolator.Core.Audit.Resolve
 import Percolator.Core.Audit.Never
 import Percolator.Core.Proofs.PortfolioThen
+import Percolator.Core.Proofs.HistoryOps
 
 /-!
 The old promises of `PromiseCoreWaveHandlersTrade` (refresh, clear a dead position, claim from a resolved market),
@@ -11,19 +12,26 @@ restated over the new calls and proved from the new promises alone.
 The other theorems of that file are lemmas about the old records, the old serialized accounts and the steps of the old
 handlers. They go with that code.
 
-Changed or weaker than before (the first is accepted by the user, on condition of `refresh_resolved`):
+Changed or weaker than before:
 - Refresh: a resolved market may be among the portfolio's markets; the old call refused it. Its record does not change.
+  Accepted by the user, on condition of `refresh_resolved_reached`.
 - Clear and claim take no dex account. The market and the portfolio name the same dex.
-- The counter `cumBadDebtPaid` is gone from the market record, with the equation about it in `BufRel.live`.
-- The dex record has no bucket totals, so `DexBucketsRel` and `ClaimResolvedDexRel` have no restatement. The dex account
+- The counter `cumBadDebtPaid` is gone from the market record, with the equation about it in `BufRel.live`. Decided
+  by the user: it is no longer stored.
+- Known to the user: no exchange-wide totals are on chain; what counts is that the vault covers everything, which the
+  money and headline pages say. The dex record has no bucket totals, so `DexBucketsRel` and `ClaimResolvedDexRel` have no restatement. The dex account
   does not change (`*_frame`); the money is `MoneyBooked` (`MoneyIsThere`, sentence 4 of `ClearPosition`,
   `ClaimCall.TheMoneyIsThere`).
-- The sentences assume `Sane` (claim: `Limits`), where the old ones assumed the invariant of the old records.
+- The sentences assume `Sane` (claim: `Limits`), where the old ones assumed the invariant of the old records. Fine:
+  every real state is one of a history.
 - "A market stays a market, with its rules and keys" is `market_stays`: for a step of a history (`Never.Next`), not
   for any chain.
 
 `refresh_resolved` is about the skipped market. It is not an old promise. It uses the program's proofs too
 (`PortfolioThen.refresh_table`), because no sentence of the page speaks of `entryK` and the margins of a flat position.
+That a flat position has nothing locked, which it assumes, holds on every chain that Core has reached
+(`flat_unlocked`: every DEX there is sane, after whatever operations), so `refresh_resolved_reached` assumes nothing of
+the kind. There the dex that a market or portfolio names is a real one (`clear_dex`, `claim_dex`).
 
 The sentences taken as hypotheses are proved in `Percolator/Core/Proofs` (`PortfolioRan`, `PortfolioMoney`,
 `PortfolioThen`, `PortfolioSane`, `ClearPositionSane`, `ClearPositionFacts`, `Claim`, `ResolveStep`, `RowTables`).
@@ -136,6 +144,15 @@ theorem market_stays (stays : Never.AMarketStaysUntilItHasEnded) {dep : Deployme
   · exact ⟨there, only⟩
   have full : Rec.Market.size.toNat ≠ 0 := by decide
   exact absurd (size.symm.trans gone) (market.2.1 ▸ full)
+
+/-! ### What holds on every chain that Core has reached -/
+
+/-- A flat position has nothing locked. No operation can leave such a lock: every DEX stays sane. -/
+theorem flat_unlocked {dep : Deployment} {c : Chain} (reached : Reached Percolator.Core.program dep c)
+    {dex k : Pubkey} (is : PortfolioOf c dep.progId dex k) : FlatUnlocked (c.acctOrEmpty k).data :=
+  fun j small side =>
+    let sane := (Percolator.Core.Proofs.Never.reached_sane Percolator.Core.Proofs.Never.opsStep reached).2 dex
+    ((sane.2.1 k is).1.2.2.2 j small (.inr side)).1
 
 /-! ### Op 10: refresh (`refreshLeg_both`, `refreshLeg_auth_spec`) -/
 
@@ -322,6 +339,16 @@ theorem refresh_resolved (unlocked : FlatUnlocked (r.c.acctOrEmpty r.portfolio.k
   have opening : l'.cachedIm = 0 := UInt64.toNat_inj.mp (is.im.trans openNeed)
   rw [is.same, index, unpaid, lock, margin, opening]
 
+/-- `refresh_resolved` on a chain that Core has reached: nothing is assumed about the portfolio. -/
+theorem refresh_resolved_reached {dep : Deployment} (reached : Reached Percolator.Core.program dep r.c)
+    (here : r.pid = dep.progId) {l : Rec.Leg} (mine : l ∈ r.mine) (resolved : (r.m l).status = STATUS_RESOLVED) :
+    marketAt r.after l.market = r.m l ∧
+    (∃ l' ∈ r.mine', l' = { l with cachedMm := 0, cachedIm := 0 }) ∧
+    r.left l - r.kept l + r.paid l = 0 ∧ r.debt l = 0 ∧ r.lacks l = 0 := by
+  have portfolio := (P.whole r (.inl rfl) h).2.1
+  rw [here] at portfolio
+  exact refresh_resolved P r h (flat_unlocked reached portfolio) mine resolved
+
 theorem refresh_frame : Frame r.c r.after (r.portfolio.key :: r.markets.map (·.key)) ∧
     Sane r.after r.pid r.dex.key := by
   obtain ⟨only, mine, others⟩ := P.only r (.inl rfl) h.1
@@ -360,14 +387,18 @@ theorem clear_both : (InsRel r.m r.m' ∧ BufRel r.m r.m') ∧
   simp only [marketAt, untouched r h.1 only no]
 
 /-- Old `clearDeadLeg_auth_spec`. -/
-theorem clear_auth (only : ClearPosition.OnlyIf) : MarketOf r.c r.pid r.dex r.mkt.key ∧
+theorem clear_auth (only : ClearPosition.OnlyIf) {dep : Deployment}
+    (reached : Reached Percolator.Core.program dep r.c) (here : r.pid = dep.progId) :
+    DexOf r.c r.pid r.dex ∧ MarketOf r.c r.pid r.dex r.mkt.key ∧
     PortfolioOf r.c r.pid r.dex r.pfl.key ∧
     (r.m.status = STATUS_ACTIVE ∨ r.m.status = STATUS_WINDDOWN) := by
   obtain ⟨⟨l, dead, -⟩, -⟩ := closes r h
   obtain ⟨-, market, mine, -⟩ := dead
   have status := (only.1 r h.1).2.2.2.2.2
   have record := (only.1 r h.1).2.2.2.2.1
-  exact ⟨market, ⟨record.2.1, record.2.2.1, record.2.2.2, rfl⟩, status⟩
+  refine ⟨?_, market, ⟨record.2.1, record.2.2.1, record.2.2.2, rfl⟩, status⟩
+  rw [here] at market ⊢
+  exact Percolator.Core.Proofs.Never.everyRecordNamesARealDex dep r.dex r.mkt.key r.c reached (.inl market)
 
 theorem clear_frame : Frame r.c r.after [r.mkt.key, r.pfl.key] ∧ Sane r.after r.pid r.dex := by
   obtain ⟨-, -, -, -, market, portfolio, only, sane⟩ := closes r h
@@ -515,11 +546,15 @@ theorem claim_keeps (effect : ClaimCall.Effect) (d : ClaimCall) (ok : d.ok) :
   rfl
 
 /-- Old `claimResolved_dex_auth_spec`. -/
-theorem claim_auth (only : ClaimCall.OnlyIf) (d : ClaimCall) (ok : d.ok) :
-    MarketAt d.mkt.old d.pid ∧ PortfolioAt d.pfl.old d.pid ∧ d.pfl.before.dex = d.mkt.before.dex ∧
-    d.mkt.before.status = STATUS_RESOLVED := by
+theorem claim_auth (only : ClaimCall.OnlyIf) (d : ClaimCall) (ok : d.ok) {dep : Deployment}
+    (reached : Reached Percolator.Core.program dep d.c) (here : d.pid = dep.progId) :
+    DexOf d.c d.pid d.mkt.before.dex ∧ MarketAt d.mkt.old d.pid ∧ PortfolioAt d.pfl.old d.pid ∧
+    d.pfl.before.dex = d.mkt.before.dex ∧ d.mkt.before.status = STATUS_RESOLVED := by
   obtain ⟨-, -, -, -, -, market, portfolio, dex, status, -⟩ := only d ok
-  exact ⟨market, portfolio, dex, status⟩
+  refine ⟨?_, market, portfolio, dex, status⟩
+  have record : MarketOf d.c d.pid d.mkt.before.dex d.mkt.key := ⟨market.2.1, market.2.2.1, market.2.2.2, rfl⟩
+  rw [here] at record ⊢
+  exact Percolator.Core.Proofs.Never.everyRecordNamesARealDex dep _ d.mkt.key d.c reached (.inl record)
 
 theorem claim_frame (effect : ClaimCall.Effect) (sane : ClaimCall.KeepsSane) (d : ClaimCall) (ok : d.ok) :
     Frame d.c d.after [d.mkt.key, d.pfl.key] ∧ ∀ dex, Sane d.c d.pid dex → Sane d.after d.pid dex := by
