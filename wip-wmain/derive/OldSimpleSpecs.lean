@@ -3,7 +3,7 @@ import Percolator.Core.Audit.OwnerOps
 import Percolator.Core.Audit.Resolve
 import Percolator.Core.Audit.CreateMarket
 import Percolator.Core.Audit.Positions
-import Percolator.Core.Audit.ExactCounts
+import Percolator.Core.Audit.Never
 
 /-!
 Old file `Percolator/Verify/AbstractSimpleSpecs.lean`: one line per old theorem. Names without a file are in this file.
@@ -124,11 +124,15 @@ theorem closePortfolio_places (only : ClosePfl.OnlyIf) (d : ClosePfl) (ok : d.ok
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, free, -⟩ := only d ok
   exact (sane.2.1 d.pfl.key mine).2.1 j small (free j small)
 
-/-- With `ExactCounts`, a closed market also counts no units and no open contracts. -/
-theorem closeMarket_counts (only : CloseMkt.OnlyIf) (effect : CloseMkt.Effect) (d : CloseMkt) (ok : d.ok)
-    (sane : Positions.Sane d.c d.pid d.mkt.before.dex) (exact_ : Exact.ExactCounts d.c d.pid d.mkt.before.dex) :
+/-- On a chain that the program reached, a closed market also counts no units and no open contracts. -/
+theorem closeMarket_counts (only : CloseMkt.OnlyIf) (effect : CloseMkt.Effect) (stays : Headline.StaysSane)
+    (counts : Never.CountsAreExact) (d : CloseMkt) (ok : d.ok) {dep : Deployment}
+    (reached : Reached Percolator.Core.program dep d.c) (here : dep.progId = d.pid)
+    (isDex : DexOf d.c d.pid d.mkt.before.dex) :
     d.mkt.before.rawBasisLong = 0 ∧ d.mkt.before.rawBasisShort = 0 ∧
     d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 := by
+  have sane : Positions.Sane d.c d.pid d.mkt.before.dex := here ▸ (stays dep d.c _ reached (here ▸ isDex)).1
+  have exact_ : Exact.ExactCounts d.c d.pid d.mkt.before.dex := here ▸ counts dep d.c _ reached
   obtain ⟨-, -, -, -, -, genuine, -⟩ := only d ok
   have none := (closeMarket_empty only effect d ok sane).2.2.2.2.2.2.2.2.1
   have market : MarketOf d.c d.pid d.mkt.before.dex d.mkt.key := ⟨genuine.2.1, genuine.2.2.1, genuine.2.2.2, rfl⟩
