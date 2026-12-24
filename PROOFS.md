@@ -1613,66 +1613,13 @@ haircut or queued request) and delayed (`delay > 0`) pools, and
 [`unguardedWithdraw_not_bounded`](Percolator/Verify/InsuranceContract.lean#L865) exhibits an unconditional `#235`
 negative witness showing that removing the `size .mkt >= MktOff.size` branch violates `CpiUpdate2.Bounded`.
 
-**SIMD-0460 strict `data_len` read safety and growth-reserve poisoning invariance (`#235`).** Built directly on
-`LeanSVM.Verify.Simd0460` and `LeanSVM.Verify.Simd0460Bridge` in
-[`Simd0460DslSafety`](Percolator/Verify/Simd0460DslSafety.lean) and
-[`Simd0460Safety`](Percolator/Verify/Simd0460Safety.lean) (imported by
-[`PromiseMasterIndex`](Percolator/Verify/PromiseMasterIndex.lean)) across three distinct layers:
-1. **Direct `VerifiedHandlerEv` SDK bridges** (`VerifiedHandlerEv.simd0460_read_safe` proving `Bounded`,
-   `AccountRegion.load = true`, and `GrowthReserveIndependent`, plus `VerifiedHandlerEv.strictDataReadSafe_of_strictQuery`
-   proving unconditional `StrictDataReadSafe` under `Simd0460.StrictM` on every `serializeTx`, including short accounts)
-   for 7 Core `VerifiedHandlerEv` handlers (Ops 0/4/5/14/22), plus two specialized Op 2 `StrictQuery`
-   proofs (`createMarketValidateHandler` under `ix.size < 2 ^ 64` and `createMarketInitHandler` under `81 ≤ ix.size` and
-   post-validation exact `Dex.size`, completing all 9/9 Core `VerifiedHandlerEv` handlers):
-   [`startWindDown_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L126) /
-   [`startWindDown_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L129) (Core Op 14),
-   [`clearMatcher_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L163) /
-   [`clearMatcher_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L166) (Core Op 22 clear),
-   [`bindMatcher_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L201) /
-   [`bindMatcher_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L204) (Core Op 22 bind),
-   [`updateOracle_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L261) /
-   [`updateOracle_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L264) (Core Op 4),
-   [`initPortfolio_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L298) /
-   [`initPortfolio_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L301) (Core Op 5),
-   [`initDexCheck_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L339) /
-   [`initDexCheck_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L342) (Core Op 0 check),
-   [`initDexWrite_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L360) /
-   [`initDexWrite_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L367) (Core Op 0 write),
-   [`createMarketValidateStrictRead_toQuery`](Percolator/Verify/Simd0460DslSafety.lean#L399) /
-   [`createMarketValidate_simd0460_read_safe`](Percolator/Verify/Simd0460DslSafety.lean#L435) /
-   [`createMarketValidate_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L449) (Core Op 2 validate, under
-   `ix.size < 2 ^ 64` discharged by `TxSlotBundle`),
-   [`createMarketInitStrictRead_toQuery`](Percolator/Verify/Simd0460DslSafety.lean#L498) /
-   [`createMarketInit_strictDataReadSafe`](Percolator/Verify/Simd0460DslSafety.lean#L513) (Core Op 2 stage-2 init, under
-   the post-validation `Dex.size` length precondition discharged by `createMarketValidateHandler`).
-2. **Direct `Query.Bounded` growth-reserve poisoning invariance over `serializeTx`** (`poisonSlotGrowthReserve` over
-   `[dataPtr + dataLen, dataPtr + dataLen + 10240)`) via
-   [`growthReserve_poison_invariant`](Percolator/Verify/Simd0460Safety.lean#L59) for Core Ops 6/7/8/9/16/17/19/21/24/25
-   ([`resolveMarket_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L127),
-   [`claimPayout_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L136),
-   [`closeAccount_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L145),
-   [`withdrawCollateral_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L154),
-   [`depositCollateral_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L163),
-   [`depositInsurance_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L175),
-   [`depositBuffer_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L187),
-   [`withdrawInsurance_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L199),
-   [`withdrawBuffer_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L211),
-   [`claimReward_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L223)), Governance Ops 5 and 10
-   ([`finalizeProposal_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L235),
-   [`vetoProposal_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L244)), Insurance Ops 2, 3, 4
-   (`Withdraw`, `CloseReceipt`, `RequestWithdraw`:
-   [`insuranceWithdraw_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L253),
-   [`insuranceRequest_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L263),
-   [`insuranceClose_growthReserve_invariant`](Percolator/Verify/Simd0460Safety.lean#L272)).
-3. **Standalone `Simd0460.StrictM` guard-pattern models** (mirroring each `#235` site's exact `dataLen` check and read
-   offset/width rather than proving direct `SolanaM → StrictM` compiler correspondence):
-   [`core_op19_closeAccount_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L297),
-   [`reward_op2_submitBid_targetEscrow_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L354), and
-   [`insurance_pool_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L368) (`dataLen ≥ InsPoolOff.size`),
-   paired with concrete distinguishing witness
-   [`simd0460_unguarded_faults_guarded_safe`](Percolator/Verify/Simd0460Safety.lean#L408) (unguarded loads past
-   `dataLen = 7` produce `.err .accessViolation`, while guarded Percolator checks return clean `.err (.programError ...)`
-   on 7B accounts and `.ok` on 165B accounts).
+**Bytes behind an account's data decide nothing (`#235`).** [`IgnoresBehind`](Percolator/Verify/IgnoresBehind.lean) has
+one line for every operation that runs a lean-svm `Handler`: whatever lies in the free bytes behind the data of the
+accounts, the operation is refused with the same error or writes the same values. It follows from the `Bounded` theorem
+of each operation by `LeanSVM.Verify.Handler.behind_ignored`. Without a line: Core's refresh (10), trades (11, 23),
+closing broke positions (12) and takeover (15), which go over a list of passed markets. A read whose result is dropped
+is not excluded, and the calls after the writes are not covered.
+
 In Core debit forward execution, [`linked_paid_exact`](Percolator/Verify/PromiseCoreDebitFwd.lean#L840) exposes the
 exact pre-SPL debit state [`debitStaged`](Percolator/Verify/PromiseCoreDebitFwd.lean#L482) and `(vault, dest)` SPL
 balance write footprint, while [`coreDebitContract`](Percolator/Verify/PromiseCoreDebitFwd.lean#L1001),

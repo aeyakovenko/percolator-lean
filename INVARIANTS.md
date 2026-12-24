@@ -403,20 +403,12 @@ unwind progress without supplied liquidity.
 close cap is zero while it still carries one effective unit. It is closed at wind-down or by a size change
 ([`dust_leg_witness`](Percolator/Verify/PromiseCoreLiqAndAdl.lean#L269)).
 
-**SIMD-0460 strict `data_len` read safety (`#235`).** [`Simd0460DslSafety`](Percolator/Verify/Simd0460DslSafety.lean)
-and [`Simd0460Safety`](Percolator/Verify/Simd0460Safety.lean) wire `LeanSVM.Verify.Simd0460` and `Simd0460Bridge` across
-three layers: (1) direct `VerifiedHandlerEv` SDK `simd0460_read_safe` + `strictDataReadSafe_of_strictQuery` for 7 Core
-`VerifiedHandlerEv` handlers (Ops 0/4/5/14/22), plus specialized `StrictQuery` proofs for Core Op 2
-(`createMarketValidateHandler` under `ix.size < 2 ^ 64` and `createMarketInitHandler` under `81 ≤ ix.size` and exact
-post-validation `Dex.size`, completing all 9/9 Core `VerifiedHandlerEv` handlers); (2) direct
-`Query.Bounded` growth-reserve poisoning invariance over `serializeTx`
-([`growthReserve_poison_invariant`](Percolator/Verify/Simd0460Safety.lean#L59)) for Core Ops 6/7/8/9/16/17/19/21/24/25,
-Governance Ops 5/10, Insurance Ops 2/3/4 (`Withdraw`, `CloseReceipt`, `RequestWithdraw`); and (3) standalone `Simd0460.StrictM` guard-pattern
-models mirroring each `#235` site's exact `dataLen` check and read offset/width
-([`core_op19_closeAccount_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L297),
-[`reward_op2_submitBid_targetEscrow_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L354),
-[`insurance_pool_strictDataReadSafe`](Percolator/Verify/Simd0460Safety.lean#L368)) plus concrete 7B distinguishing
-witness [`simd0460_unguarded_faults_guarded_safe`](Percolator/Verify/Simd0460Safety.lean#L408).
+**Bytes behind an account's data decide nothing (`#235`).** Behind the data of an account lie up to 10240 bytes in
+which it may grow. For every operation that runs a lean-svm `Handler`,
+[`IgnoresBehind`](Percolator/Verify/IgnoresBehind.lean) proves: whatever these bytes hold, the operation is refused with
+the same error or writes the same values. In Core these are all but the refresh (10), the trades (11, 23), closing broke
+positions (12) and the takeover (15). It does not say that no such byte is read: a read whose result is dropped is not
+excluded.
 
 Tests are execution evidence, not theorems. `svm-runner/src/boring_tests.rs` holds 94 `#[test]` functions
 (counted from source, not re-run for this document), and `scripts/build-and-test.sh` runs the LiteSVM suites.
