@@ -41,8 +41,8 @@ BOTH.
 LEAVING ONE AFTER THE OTHER, both kinds. Several withdrawals from one pool that go through, one after the other, with
 nothing else in between.
 8. Everybody gets at least what they would have got as the first. So it does not pay to run first.
-9. In a pool without a waiting time for withdrawals, nobody gets more than that by more than one unit for each
-   withdrawal before theirs. So the order moves at most that much.
+9. In a pool without a waiting time for withdrawals, waiting gains almost nothing either: at most one unit for each
+   withdrawal before yours.
    With a waiting time this is false: what a request's limit keeps back goes to those who leave later. For example
    (arithmetic only, not a pool that was run): 3000 shares and a cash of 6000, two people who have requested 1000 shares
    each, with limits of 1000 and 2666. The second gets 2000 if they leave first, and 2500 if they leave after the other.
