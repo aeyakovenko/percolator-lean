@@ -19,7 +19,8 @@ Changed or weaker than before:
 - The counter `cumBadDebtPaid` is gone from the market record, with the equation about it in `BufRel.live`. Decided
   by the user: it is no longer stored.
 - Known to the user: no exchange-wide totals are on chain; what counts is that the vault covers everything, which the
-  money and headline pages say. The dex record has no bucket totals, so `DexBucketsRel` and `ClaimResolvedDexRel` have no restatement. The dex account
+  money and headline pages say. The dex record has no bucket totals, so `DexBucketsRel` and `ClaimResolvedDexRel` have no restatement.
+  The dex account
   does not change (`*_frame`); the money is `MoneyBooked` (`MoneyIsThere`, sentence 4 of `ClearPosition`,
   `ClaimCall.TheMoneyIsThere`).
 - The sentences assume `Sane` (claim: `Limits`), where the old ones assumed the invariant of the old records. Fine:
