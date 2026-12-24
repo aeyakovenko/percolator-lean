@@ -109,7 +109,7 @@ import Percolator.Incentives.Proofs.VetoWeightWorks
 import Percolator.Incentives.Records
 import Percolator.CommitTx
 import Percolator.Verify.PromisePropAmm
-import Percolator.Verify.TypedCertifiedMatcher
+import Percolator.Verify.TypedCertifiedPropAmm
 import Percolator.Verify.InsPoolNav
 import Percolator.Verify.InsPoolRuns
 import Percolator.Verify.InsMinShares
@@ -191,7 +191,7 @@ import Percolator.Oracles.Proofs.AdapterRecord
 import Percolator.Oracles.Proofs.AdapterRecordProgram
 import Percolator.Oracles.Proofs.EwmaInit
 import Percolator.Matchers.Audit.MatchersAll
-import Percolator.Matchers.Abi.LimitMatcher
+import Percolator.Matchers.Abi.LimitBook
 import Percolator.Matchers.Proofs.MatchersAll
 import Percolator.Matchers.Proofs.LimitExample
 import Percolator.Matchers.Proofs.LimitPromises

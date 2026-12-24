@@ -4,7 +4,7 @@ import Percolator.Matchers.Proofs.PropAmmQuote
 
 /- Checked PropAMM handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
-namespace Percolator.Verify.TypedCertifiedMatcher
+namespace Percolator.Verify.TypedCertifiedPropAmm
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
 open Percolator Percolator.PropAmm
 open LeanSVM.Verify.CheckedDispatch
@@ -15,15 +15,15 @@ theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
   runEntry_ok_iff
 def rows : OpcodeRows := PropAmm.rows
 checked_dispatch dispatch_eq_of_opcode for PropAmm.entry with rows else PErr.invalidInstruction
-  cursor_replay certified_matcher_full_cursor_replay_chain_commit
+  cursor_replay certified_propAmm_full_cursor_replay_chain_commit
     at expectedElfSize expectedSha256Hex
-  reject_from 3 as certified_matcher_unknown_opcode_rejects
+  reject_from 3 as certified_propAmm_unknown_opcode_rejects
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop} {x : Input}
 
 /-- The certified ELF updates the settings only as the promise says. For every `Update` call of a transaction that
 succeeds, the checked machine run agrees with the program, the owner signed, only the settings change and nothing else
 on the chain does. -/
-theorem certified_matcher_config_requires_authority (d : PropAmm.Audit.Update)
+theorem certified_propAmm_config_requires_authority (d : PropAmm.Audit.Update)
     (obs : CheckedCursorRuntimeObligations art PropAmm.entry lowerPriv x d.start) (atInput : x.ptr = ACC_MEM_LO)
     (ok : d.ok) :
     ∃ post, PropAmm.entry x.ptr d.start = .ok () post ∧ CheckedCursorMachineOutcome art x 0 post ∧
@@ -36,7 +36,7 @@ theorem certified_matcher_config_requires_authority (d : PropAmm.Audit.Update)
 
 /-- The certified ELF quotes as the promises say: every quote of a success is a price within the band, at the mark or
 worse for the taker, for a quantity from 1 to the one asked. -/
-theorem certified_matcher_quote_bounds (d : PropAmm.Audit.Quote)
+theorem certified_propAmm_quote_bounds (d : PropAmm.Audit.Quote)
     (obs : CheckedCursorRuntimeObligations art PropAmm.entry lowerPriv x d.start) (atInput : x.ptr = ACC_MEM_LO)
     (ok : d.ok) :
     ∃ post, PropAmm.entry x.ptr d.start = .ok () post ∧ CheckedCursorMachineOutcome art x 0 post ∧
@@ -53,5 +53,5 @@ theorem certified_matcher_quote_bounds (d : PropAmm.Audit.Quote)
   obtain ⟨priced, -, -, -, -, sized, within⟩ := good j small
   exact ⟨priced, sized, within⟩
 
-end Percolator.Verify.TypedCertifiedMatcher
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedMatcher."
+end Percolator.Verify.TypedCertifiedPropAmm
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedPropAmm."

@@ -20,11 +20,11 @@ PROGRAMS = {
     'Core': 'Core.Program', 'Insurance': 'InsuranceModule', 'Governance': 'GovernanceModule',
     'Incentives': 'IncentivesModule', 'Reward': 'Reward.Impl.Module',
     'OracleAdapter': 'Oracle.Impl.Adapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'PropAmm',
-    'LimitMatcher': 'LimitBook'}
+    'LimitBook': 'LimitBook'}
 FOLDERS = {
     'Core': ['Core'], 'Insurance': ['Insurance'], 'Governance': ['Governance'], 'Incentives': ['Incentives'],
     'Reward': ['Reward'], 'Oracles': ['OracleAdapter', 'EwmaOracle'],
-    'Matchers': ['PropAmm', 'LimitMatcher']}
+    'Matchers': ['PropAmm', 'LimitBook']}
 # programs whose opcode table is not in the program's module
 TABLES = {'Incentives': 'Incentives.Impl.Dispatch'}
 ENTRY = re.compile(r'\bdsl_entry\b|\.(?:entry(?:Timed|Pda)?|createEntry|createAccountEntry|signedEntry)\b')

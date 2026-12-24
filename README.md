@@ -16,7 +16,7 @@ A cross-margin perpetuals engine written in Lean 4 and compiled to sBPF v3 with
 its validators on what it emits: the 9 programs below, the test program `TestMatcher` and `noop.so`.
 [`TypedCertifiedIndex`](Percolator/Verify/TypedCertifiedIndex.lean) pins the byte size and SHA-256 digest of the 9:
 `Core`, `InsuranceModule`, `RewardModule`, `GovernanceModule`, `IncentivesModule`, `OracleAdapter`, `EwmaOracle`,
-`Matcher` (the program PropAmm), `LimitMatcher`.
+`PropAmm`, `LimitBook`.
 
 - **What the theorems say:** each program has a file `Percolator/Verify/TypedCertified*.lean`. There, with a
   `CheckedArtifact` of the pinned size and digest and the runtime obligations of the input, what the Lean program does

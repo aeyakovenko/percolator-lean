@@ -23,7 +23,7 @@ holds old and new code side by side, so it gets no number.
 | Incentives | 14 of 14 | 1,731 | 1,313 |
 | Reward | 5 of 5 | 1,126 | 1,018 |
 | OracleAdapter, EwmaOracle | 6 of 6 | 2,117 | 1,642 |
-| PropAmm, LimitMatcher | 9 of 9 | 1,947 | 753 |
+| PropAmm, LimitBook | 9 of 9 | 1,947 | 753 |
 | **All finished** | | **11,248** | **9,777** |
 
 For comparison, their proofs, which nobody has to read: 143,884 lines.
@@ -128,9 +128,9 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | PropAmm 0 | Init | yes | - | 56ffa7fc | all |
 | PropAmm 1 | Update | yes | - | before | all |
 | PropAmm 2 | Quote | yes | - | before | all |
-| LimitMatcher 0 | InitBook | yes | - | 058f2d7b | all |
-| LimitMatcher 1 | PlaceOrder | yes | - | 058f2d7b | all |
-| LimitMatcher 2 | Quote | yes | - | 058f2d7b | all; Works only for a book that the program made |
-| LimitMatcher 3 | CancelOrder | yes | - | 058f2d7b | all |
-| LimitMatcher 4 | CancelAll | yes | - | 058f2d7b | all |
-| LimitMatcher 5 | CrankTrailing | yes | - | 058f2d7b | all |
+| LimitBook 0 | InitBook | yes | - | 058f2d7b | all |
+| LimitBook 1 | PlaceOrder | yes | - | 058f2d7b | all |
+| LimitBook 2 | Quote | yes | - | 058f2d7b | all; Works only for a book that the program made |
+| LimitBook 3 | CancelOrder | yes | - | 058f2d7b | all |
+| LimitBook 4 | CancelAll | yes | - | 058f2d7b | all |
+| LimitBook 5 | CrankTrailing | yes | - | 058f2d7b | all |

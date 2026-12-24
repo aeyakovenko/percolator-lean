@@ -258,7 +258,7 @@ fn pay_in_buy_sell_and_take_out_at_once() {
     let mut w = World::new();
     let btc = w.market();
     let program = Address::new_unique();
-    w.svm.add_program(program, &elf("limit_matcher.so")).unwrap();
+    w.svm.add_program(program, &elf("limit_book.so")).unwrap();
     let (cheap, dear) = (limit_book(&mut w, program, 100 * U), limit_book(&mut w, program, 100 * U));
     rest(&mut w, &cheap, btc, false, 2 * U, 99_750_000);
     rest(&mut w, &dear, btc, true, 2 * U, 100_500_000);
@@ -291,7 +291,7 @@ fn eight_resting_orders_with_one_signature() {
     let mut w = World::new();
     let markets: Vec<Address> = (0..8).map(|_| w.market()).collect();
     let program = Address::new_unique();
-    w.svm.add_program(program, &elf("limit_matcher.so")).unwrap();
+    w.svm.add_program(program, &elf("limit_book.so")).unwrap();
     let book = limit_book(&mut w, program, 1_000 * U);
     let ann = w.owner(1_000 * U);
     for (place, mkt) in markets.iter().enumerate() {
@@ -315,7 +315,7 @@ fn out_through_a_resting_order() {
     let mut w = World::new();
     let btc = w.market();
     let program = Address::new_unique();
-    w.svm.add_program(program, &elf("limit_matcher.so")).unwrap();
+    w.svm.add_program(program, &elf("limit_book.so")).unwrap();
     let book = limit_book(&mut w, program, 50 * U);
     let ann = w.owner(25 * U);
     w.trade(btc, &ann, &book.owner, U).unwrap();
@@ -336,7 +336,7 @@ fn a_resting_order_of_an_owner_in_trouble() {
     let mut w = World::new();
     let (btc, eth) = (w.market(), w.market());
     let program = Address::new_unique();
-    w.svm.add_program(program, &elf("limit_matcher.so")).unwrap();
+    w.svm.add_program(program, &elf("limit_book.so")).unwrap();
     let lena = limit_book(&mut w, program, 100 * U);
     let (cat, sam) = (w.owner(1_000 * U), w.owner(1_000 * U));
     w.trade(btc, &lena.owner, &cat, 2 * U).unwrap();

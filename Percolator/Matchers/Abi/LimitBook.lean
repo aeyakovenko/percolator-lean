@@ -3,7 +3,7 @@ import Percolator.LimitBook.Words
 import LeanSVM.Verify.WitnessAuto
 
 /-!
-# Percolator.Matchers.Abi.LimitMatcher
+# Percolator.Matchers.Abi.LimitBook
 
 Canonical fixtures and executable `#guard` ABI tests directly exercising REAL compiled
 `Percolator.LimitBook.entry` on serialized Solana transactions across Ops 0..5

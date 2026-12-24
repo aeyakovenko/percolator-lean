@@ -24,8 +24,8 @@ def dispatchOf : CertifiedTarget → Ptr → SolanaM Unit
   | .incentivesModule => IncentivesModule.dispatch
   | .oracleAdapter => Oracle.Adapter.dispatch
   | .ewmaOracle => EwmaOracle.dispatch
-  | .matcher => PropAmm.entry
-  | .limitMatcher => LimitBook.entry
+  | .propAmm => PropAmm.entry
+  | .limitBook => LimitBook.entry
 
 /-- Opcode rows `(opcode, handler)` of each program; all dispatch on the first data byte. -/
 def table : CertifiedTarget → OpcodeRows
@@ -36,8 +36,8 @@ def table : CertifiedTarget → OpcodeRows
   | .incentivesModule => TypedCertifiedIncentivesModule.rows
   | .oracleAdapter => TypedCertifiedOracleAdapter.rows
   | .ewmaOracle => TypedCertifiedEwmaOracle.rows
-  | .matcher => TypedCertifiedMatcher.rows
-  | .limitMatcher => TypedCertifiedLimitMatcher.rows
+  | .propAmm => TypedCertifiedPropAmm.rows
+  | .limitBook => TypedCertifiedLimitBook.rows
 
 /-- `h` is the handler that target `t` routes the parsed input `(input, s)` to. -/
 def Routes (t : CertifiedTarget) (input : Ptr) (s : SvmState) (h : Ptr → SolanaM Unit) : Prop :=

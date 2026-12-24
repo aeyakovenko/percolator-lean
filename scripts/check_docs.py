@@ -39,7 +39,7 @@ CERT_HEADING = re.compile(r'^#{2,4}\s+.*Certification & TCB Boundary\b', re.M)
 CERT_SYMBOLS = ('CheckedArtifact', 'SourceCorrespondenceOn')
 CERT_TARGETS = (
     'Core', 'InsuranceModule', 'RewardModule', 'GovernanceModule', 'IncentivesModule', 'OracleAdapter',
-    'EwmaOracle', 'Matcher', 'LimitMatcher',
+    'EwmaOracle', 'PropAmm', 'LimitBook',
 )
 
 

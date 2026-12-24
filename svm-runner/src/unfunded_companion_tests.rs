@@ -23,7 +23,7 @@ fn matchers() {
     let init = ix_init_prop_amm(program, context.pubkey(), owner.pubkey(), 0, 10, 5, U, &[id]);
     w.needs_sol(&context, program, PROP_AMM_SIZE, init, &[&owner]);
 
-    let program = add(&mut w, "limit_matcher.so");
+    let program = add(&mut w, "limit_book.so");
     let book = Keypair::new();
     let accounts = vec![
         AccountMeta::new(book.pubkey(), true),
