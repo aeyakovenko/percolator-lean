@@ -12,10 +12,10 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 - A text without a theorem name is what the file's header says about the row.
 - "Left to the certification" (withdrawals): `certified_insuranceModule_withdraw_sound` on main.
 - Every row has a derivation, a decision that ended it, or a reason why it is not a promise; "no successor" marks what
-  no sentence says today. 49 rows of this file say "weaker"; the section "Weaker
+  no sentence says today. 44 rows of this file say "weaker"; the section "Weaker
   points that stood only in the headers of the files" has the rest.
-- Pages that are still there: 342 of their 449 sentences and words are the same text today. The others are in the
-  tables or in "Pages that are still there".
+- Pages that are still there: of their 449 sentences and words, 342 are the same text today. The others were
+  read one by one and are in the tables or in "Pages that are still there".
 
 ## Derived (438)
 
@@ -918,11 +918,20 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | `EwmaTriggerSettleMonotonicAndFrame` | wip-wsteps/derive/OldEwma: `settle_accepted` |
 | `EwmaTriggerSettleRejectsAfterHoursOrPremature` | wip-wsteps/derive/OldEwma: `settle_rejects` |
 | `PythFreshness`, `CustomQuoted`, `ChainlinkQuoted`, `SwitchboardQuoted`, `PythQuoted` | one reader for both programs: `FeedQuoted`, `Quoted` (EwmaCrankProgram, EwmaSettle) with `Custom`, `Pyth`, `Chainlink`, `Switchboard` (AdapterRead) |
-| `OneTargetPerProposal` | for any governance program, as it was: `oneTargetUnlessVetoAdd` (Incentives/Proofs/TargetsKept); the page now says more, for Percolator's Governance |
+| `OneTargetPerProposal` | wip-wdead/derive/OldKeptPages: `one_target`, for any governance program, from `AddTarget.OnlyIf`, `AddTarget.Effect` and `TargetClosedOnlyByVeto`. The page's own sentence of this name is about Percolator's Governance only, and says more there |
 | `TheVaultHoldsEveryStake`, `HistoryPromises` (Governance) | the same, with the SDK's `OnlyItSigns`; one sentence more (`TallyIsTheVotes`) |
 | `EarningStartsNow` | wip-w272/derive/DeriveEarning: `earning_starts_now` |
 | `FailedCallChangesNothing` | no sentence of a page: `Attempt.refused` in the SDK, for every program: a refused call changes nothing |
 | `Deposit.Works`, `Request.Works`, `Cancel.Works`, `Forfeit.Works`, `CloseReceipt.Works` | examples of a success; today `SomeCallSucceeds` |
+| `Call.newRate`, `SetsTheNextRate`, `LimitsOk`, `NumbersInRange`, `ConfigRecords`, `Ready` (Reward) | the same sentences; the lowest rate of the auction is a number of the config, at least 1, where it was 1000 for every config (weaker: a config can choose a lower floor) |
+| `SettleEpoch.Call.Allowed`, `StartEpoch.Call.Allowed`, `OpensTheNextEpoch` (Reward) | the same without the fields that are gone (`burnMode`, `claimedQuote`, `claimedBids`); StartEpoch also says that the new epoch account signs |
+| `EmptyVault` (Reward) | the same, and the account has lamports |
+| `Says`, `Usable`, `ReadPromises` (AdapterRead) | the same outcomes in two parts, what the account says and how the adapter judges it (`Judged`, `Reads`) (weaker: a confidence above the price reads as "above the price", not as the exact number) |
+| `RecordProgram`, `Cranked`, `CrankUsesRecord` (oracle programs) | the same, with the words of the shared reader and `callData` |
+| `Init.record` (AdapterInit) | the same without the address of the signer, which the record no longer stores; it follows from the adapter's address |
+| `RequestIsGone`, `FirstUse`, `ReceiptIsEmpty`, `IsQueued` (Insurance) | the same without `withdrawRequestSlot`, which is gone; `withdrawUnlockSlot` stays |
+| `Deposit.Promises` (Insurance) | the same and `TheMoneyArrives` |
+| `ReceiptFits` (Incentives) | the same with the new length of a receipt |
 | `Fill.Allowed`, `Fill.Effect`, `Fill.FromPercolator`, `Eligible` | wip-wwords/MatcherOldFromNew: replaced by decision: fills by a call became quotes; words today: `Quoting`, `Answer`, `CanAnswer` |
 
 ## Files that were deleted before the table was made
@@ -951,7 +960,7 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | `PromiseCoreDebitFwd`: `collat_*`, `coreCollatContract_*` | the call by the Vault ended (percolator-lean#409); Op 7 itself: wip-w143/derive/Withdraw |
 | `AbstractWorld`, `AbstractRelyGuarantee` | rules for composing steps, used by the files above; nothing about a program |
 | `PromiseRewardAndOracles`: `core_dispatch_funding_cap` | wip-w143/derive/Cranks |
-| `PromiseRewardAndOracles`: the bundles | lists of statements that have rows of their own. `ewmaOracle_init_pins_authorities` was only a name there: the sentence is `Init.WhoCan` and `Effect` (EwmaInit), the same today |
+| `PromiseRewardAndOracles`: the bundles | lists of statements that have rows of their own. `ewmaOracle_init_pins_authorities` is defined nowhere in the old tree; the Init page of the EwmaOracle (`InitPromises`) says the same today as then |
 | `Promise6ProgCompanionCpi`: `dispatch_coreRely_of_cases`, inner `parseIx_op_eq` | proof step of the five statements below |
 | `Promise6ProgCompanionCpi`: `insurance_nonCpi_coreRely`, `reward_nonCpi_coreRely`, `governance_coreRely`, `incentives_nonCpi_coreRely`/`incentives_coreRely`, `companion_nonCpi_coreRely` | wip-wfull/DeriveIncentives: `core_rely` (any other program's step leaves Core's accounts, lamports only grow); the vault: `Never.VaultFallsOnlyForSigners` (weaker: the old theorems proved from the compiled companions that their runs keep Core's accounts; now it is Solana's owner rule, assumed of every other program (`EntryStep.other`). AUDIT.md part 5 says it for Incentives only, it holds for all companions) |
 | `Promise6ProgLinkedCpi`: `typedWorld_inv_implies_c13` | proof step: joined the old invariant to the vault sentence; today `Headline.StaysSane` |
@@ -987,16 +996,16 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | `AbstractKernelSpecs`, `AbstractKernelSpecsCtx`: all others | proof steps |
 | `TypedTradeDslBridge` | proof steps: they carried `handleTrade_spec`, which has a row, to the deployed text |
 | `PromiseCoreWaveHandlersSimple`: `core_dispatch_funding_cap` | wip-w143/derive/Cranks: `fundingCap` |
-| `PromiseCoreWaveHandlersSimple`: `startWindDown_both`, `initPortfolio_both`, `setPortfolioMatcher_both`, `closeAccount_both`, `updateOracle_both`, `createMarket_both`, `initDex_both` | wip-wrepro/derive/OldSimpleBoth: `startWindDown_both`, `initPortfolio_both`, `setPortfolioMatcher_both`, `closePortfolio_both`, `closeMarket_both`, `updateOracle_both`, `createMarket_both`, `initDex_both` (weaker: no dex totals; the counter of bad debt paid is gone (both by decision). A market is closed by its own operation now) |
-| `PromiseCoreWaveHandlersSimple`: `resolveMarket_both` | wip-wrepro/derive/OldSimpleBoth: `resolveMarket_both` (weaker: no dex totals. Assumes `Limits` of the market, which `Sane` gives) |
-| `PromiseCoreWaveHandlersSimple`: `simple_auth_spec` | wip-wrepro/derive/OldSimpleBoth: `initDex_auth`, `createMarket_auth`, `updateOracle_auth`, `initPortfolio_auth`, `startWindDown_auth`, `resolveMarket_auth`, `closePortfolio_auth`, `closeMarket_auth`, `setPortfolioMatcher_auth` (weaker: closing a market asks for no signature now (anybody; the rent goes to the account the market names). Resolve takes no DEX account, so nothing is said of one) |
+| `PromiseCoreWaveHandlersSimple`: `startWindDown_both`, `initPortfolio_both`, `setPortfolioMatcher_both`, `closeAccount_both`, `updateOracle_both`, `createMarket_both`, `initDex_both` | wip-wrepro/derive/OldSimpleBoth: `startWindDown_both`, `initPortfolio_both`, `setPortfolioMatcher_both`, `closePortfolio_both`, `closeMarket_both`, `updateOracle_both`, `createMarket_both`, `initDex_both` (by decision: no dex totals; the counter of bad debt paid is gone (both by decision). A market is closed by its own operation now) |
+| `PromiseCoreWaveHandlersSimple`: `resolveMarket_both` | wip-wrepro/derive/OldSimpleBoth: `resolveMarket_both` (by decision: no dex totals; assumes `Limits` of the market, which `Sane` gives) |
+| `PromiseCoreWaveHandlersSimple`: `simple_auth_spec` | wip-wrepro/derive/OldSimpleBoth: `initDex_auth`, `createMarket_auth`, `updateOracle_auth`, `initPortfolio_auth`, `startWindDown_auth`, `resolveMarket_auth`, `closePortfolio_auth`, `closeMarket_auth`, `setPortfolioMatcher_auth` (by decision: closing a market asks for no signature now (anybody; the rent goes to the account the market names). Resolve takes no DEX account, so nothing is said of one) |
 | `PromiseCoreWaveHandlersSimple`: `sweep_frame` | proof step (`WindDown.claimResolved_tail_step`) |
 | `PromiseCoreWaveHandlersSimple`: `cpiFree_log64`, `cpiFree_query_ite`, `pubkeyCopy_written`, `tradeSplit` | proof steps (no CPI in a loop; unused helpers) |
-| `AbstractVaultSpecsCollateral`: `handleDepositCollateral_spec`, `handleDepositCollateral_complete`, `handleDepositCollateral_complete_noWrap` | wip-w143/derive/Payments: `dep_onlyWithPermission`, `dep_tokensArrive`, `dep_goalGetsIt`, `dep_nothingElse` (weaker: no dex totals; classic SPL token only (Token-2022 ended by decision)) |
-| `AbstractVaultSpecsCollateral`: `handleDepositInsurance_gen_noWrap`, `handleDepositBuffer_gen_noWrap`, `handleDepositBuffer_gen` | wip-w143/derive/Payments: the same `dep_*`, goals insurance and buffer (weaker: no dex totals; classic SPL only) |
-| `AbstractVaultSpecsCollateral`: `handleWithdrawInsurance_gen`, `handleWithdrawBuffer_gen` | wip-w143/derive/Payments: `pot_key`, `pot_tokensArrive`, `pot_onlyThisPotPays`, `pot_nothingElse` (weaker: no dex totals (the old bound by the vault total is now the token balance going down by exactly the amount); classic SPL only) |
-| `AbstractVaultSpecsCollateral`: `handleClaimReward_complete` | wip-w143/derive/Payments: `claim_books`, `claim_flow` (weaker: no dex totals; classic SPL only) |
-| `AbstractVaultSpecsCollateral`: `handleWithdrawCollateral_spec`, `handleWithdrawCollateral_complete` | wip-w143/derive/Op7Open: `books`; the freshness of the other positions: wip-wrepro/derive/OldKernelClaims: `withdraw_needs_settled_positions` (weaker: no dex totals; classic SPL only. The old call asked every open position to be refreshed in this slot; now it must be settled (its market has not moved) with a young price and a full lock) |
+| `AbstractVaultSpecsCollateral`: `handleDepositCollateral_spec`, `handleDepositCollateral_complete`, `handleDepositCollateral_complete_noWrap` | wip-w143/derive/Payments: `dep_onlyWithPermission`, `dep_tokensArrive`, `dep_goalGetsIt`, `dep_nothingElse` (by decision: no dex totals; classic SPL token only (Token-2022 ended by decision)) |
+| `AbstractVaultSpecsCollateral`: `handleDepositInsurance_gen_noWrap`, `handleDepositBuffer_gen_noWrap`, `handleDepositBuffer_gen` | wip-w143/derive/Payments: the same `dep_*`, goals insurance and buffer (by decision: no dex totals; classic SPL only) |
+| `AbstractVaultSpecsCollateral`: `handleWithdrawInsurance_gen`, `handleWithdrawBuffer_gen` | wip-w143/derive/Payments: `pot_key`, `pot_tokensArrive`, `pot_onlyThisPotPays`, `pot_nothingElse` (by decision: no dex totals (the old bound by the vault total is now the token balance going down by exactly the amount); classic SPL only) |
+| `AbstractVaultSpecsCollateral`: `handleClaimReward_complete` | wip-w143/derive/Payments: `claim_books`, `claim_flow` (by decision: no dex totals; classic SPL only) |
+| `AbstractVaultSpecsCollateral`: `handleWithdrawCollateral_spec`, `handleWithdrawCollateral_complete` | wip-w143/derive/Op7Open: `books`; the freshness of the other positions: wip-wrepro/derive/OldKernelClaims: `withdraw_needs_settled_positions` (by decision: no dex totals, classic SPL only; weaker: the old call asked every open position to be refreshed in this slot; now it must be settled (its market has not moved) with a young price and a full lock) |
 | `AbstractVaultSpecsCollateral`: `marketTransfers`, `marketTransfers_insurance`, `marketTransfers_buffer`, `marketTransfers_reward` | the bundle of the four lines above |
 | `AbstractVaultSpecsCollateral`: `deposit_unified` | proof step (generic helper, used by nothing) |
 | `PromiseCoreWaveHandlersSimple`, `AbstractVaultSpecsCollateral`: all others | proof steps about old code |
