@@ -106,3 +106,7 @@ w140-history
 core-switch-next
 wpin-old-trade
 w271-oracle-layouts
+w272-share-example
+w140-history-landing
+wissues-wording
+wsteps-adapter-land
