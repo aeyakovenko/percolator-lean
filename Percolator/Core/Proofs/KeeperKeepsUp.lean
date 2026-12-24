@@ -85,8 +85,8 @@ example (m : Rec.Market) (h : m.mmBps = 250) (h' : m.maxMoveBps = 5) : MarginPay
 
 /-- On a way where every loss fits, the market's money covers what is owed and not yet booked. -/
 theorem owes_history (dep : Deployment) (dex k : Pubkey) (c : Chain)
-    (way : ReachedWithLossesInFull dep dex k c) : Proofs.Lent.Owes c dep.progId dex k := by
-  sorry
+    (way : ReachedWithLossesInFull dep dex k c) : Proofs.Lent.Owes c dep.progId dex k :=
+  (Proofs.Lent.owes_reached Proofs.Lent.lentOpSteps way).2
 
 /-- A settled portfolio has nothing left to book in any market. -/
 theorem nothing_due (c : Chain) (p k : Pubkey) (settled : Settled c p) : Proofs.Lent.due c p k = 0 := by

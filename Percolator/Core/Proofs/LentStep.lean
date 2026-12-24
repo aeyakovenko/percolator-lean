@@ -267,10 +267,11 @@ theorem owes_quiet {pid dex k : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') 
     exact ⟨owner, by rw [← data]; exact now.2.1, by rw [← data]; exact now.2.2.1, header ▸ now.2.2.2⟩
   exact ⟨old, (records p old).2⟩
 
-/-- **4b of the headline page.** -/
-theorem lentInsuranceComesBack (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep op) :
-    LentInsuranceComesBack := by
-  intro dep dex k c ⟨entry, ne, c₀, history, fresh, path⟩ is active settled
+/-- On a way where every loss fits, an active market's money covers what is owed and not yet booked. -/
+theorem owes_reached (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep op) {dep : Deployment}
+    {dex k : Pubkey} {c : Chain} (way : ReachedWithLossesInFull dep dex k c) :
+    Reached Percolator.Core.program dep c ∧ Owes c dep.progId dex k := by
+  obtain ⟨entry, ne, c₀, history, fresh, path⟩ := way
   have ours : dep.progId ≠ Pubkey.zero := ne
   have start : Reached Percolator.Core.program dep c₀ := ⟨entry, ne, c₀, [], fresh, .nil _⟩
   have forward : ∀ a es b, HistoryPath (fun a e b => LossesFit a dep.progId dex k ∧ EntryStep dep a e b) a es b →
@@ -310,7 +311,13 @@ theorem lentInsuranceComesBack (each : ∀ op ∈ Percolator.Core.rows.map Prod.
       have now := owes_quiet (quiet_time accts) (sane dex) owes
       obtain ⟨e1, ne1, c1, h1, fresh1, before⟩ := reached
       exact ih ⟨e1, ne1, c1, _, fresh1, path_append before (.time slot accts (.nil _))⟩ now
-  obtain ⟨reached, owes⟩ := forward _ _ _ path start fun is _ => absurd is.1 (fresh k)
+  exact forward _ _ _ path start fun is _ => absurd is.1 (fresh k)
+
+/-- **4b of the headline page.** -/
+theorem lentInsuranceComesBack (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep op) :
+    LentInsuranceComesBack := by
+  intro dep dex k c way is active settled
+  obtain ⟨reached, owes⟩ := owes_reached each way
   obtain ⟨ps, -, all, -, le⟩ := owes is active
   have zero : dues c ps k = 0 := by
     have each : ∀ p ∈ ps, due c p k = 0 := by
