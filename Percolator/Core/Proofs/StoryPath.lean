@@ -174,8 +174,21 @@ theorem Way.wait (rest : Way a b) (slot : b.slot.toNat ≤ c.slot.toNat) (same :
 
 /-! ### The first step: the System program gives Core seven accounts -/
 
-theorem given : EntryStep dep (chain nothingYet) (.other systemProgId) (chain blank) :=
-  turn_seven.stranger dep _ (by decide) (by decide) rfl (by decide +kernel)
+theorem all_zero (size : Nat) : (words size []).data.all (· = 0) = true := by
+  refine Array.all_eq_true.mpr fun i inside => decide_eq_true ?_
+  have less : i < size := by simpa [words, ByteArray.size] using inside
+  change (List.map _ (List.range size))[i]'(by simpa using less) = 0
+  rw [List.getElem_map]
+  exact congrArg UInt8.ofNat (Nat.zero_shiftRight _)
+
+theorem given : EntryStep dep (chain nothingYet) (.other systemProgId) (chain blank) := by
+  refine turn_seven.stranger dep _ (by decide) (by decide) rfl ?_
+  have new (size : Nat) (k : Pubkey) (old : Body) (is : old.owner = systemProgId) :
+      May systemProgId (old.at_ k) ((⟨program, 10000000, words size []⟩ : Body).at_ k) :=
+    ⟨rfl, .inl is, fun _ => .inr (all_zero size)⟩
+  simp only [List.forall_mem_cons]
+  exact ⟨new 80 _ _ rfl, new 80 _ _ rfl, new 424 _ _ rfl, new 424 _ _ rfl, new 904 _ _ rfl, new 904 _ _ rfl,
+    new 904 _ _ rfl, fun _ no => absurd no List.not_mem_nil⟩
 
 theorem owns_nothing (k : Pubkey) : ((chain nothingYet).acctOrEmpty k).owner ≠ program := by
   by_cases in_ : k ∈ keys
