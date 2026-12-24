@@ -11,9 +11,7 @@ import Percolator.Core.Program
 Each market has three pots: the insurance, the buffer, and the part of the trading fees that is kept for the reward
 recipient. The key that was chosen for a pot when the market was created takes money out of it, alone. The reward
 recipient is usually a program, which signs for itself (Reward `StartEpoch`).
-Accounts, exactly these seven:
-- Ops 9 and 25: dex, market, key holder (signs), receiving token account, mint, vault, token program.
-- Op 21: dex, market, key holder (signs), mint, vault, receiving token account, token program.
+Accounts, exactly these seven: dex, market, key holder (signs), receiving token account, mint, vault, token program.
 Data: `[9, 25 or 21, amount : u64]`. ONLY FOR THE REWARD POT AMOUNT 0 TAKES EVERYTHING; for the other two it is refused.
 The dex is only read, so it need not be writable.
 
@@ -51,23 +49,12 @@ def Pot.take : Pot → Rec.Market → UInt64 → Rec.Market
 
 abbrev Call (pot : Pot) := Attempt Core.program pot.op 7
 
-/-! The places of the seven accounts, counted from 0. Three of them differ for the reward pot. -/
-def Pot.dest : Pot → Fin 7
-  | .reward => 5
-  | _ => 3
-def Pot.mint : Pot → Fin 7
-  | .reward => 3
-  | _ => 4
-def Pot.vault : Pot → Fin 7
-  | .reward => 4
-  | _ => 5
-
 abbrev Call.dex {pot : Pot} (d : Call pot) := d.account 0 Rec.Dex.readBytes
 abbrev Call.mkt {pot : Pot} (d : Call pot) := d.account 1 Rec.Market.readBytes
 abbrev Call.auth {pot : Pot} (d : Call pot) := d.account 2 id
-abbrev Call.dest {pot : Pot} (d : Call pot) := d.account pot.dest id
-abbrev Call.mint {pot : Pot} (d : Call pot) := d.account pot.mint id
-abbrev Call.vault {pot : Pot} (d : Call pot) := d.account pot.vault id
+abbrev Call.dest {pot : Pot} (d : Call pot) := d.account 3 id
+abbrev Call.mint {pot : Pot} (d : Call pot) := d.account 4 id
+abbrev Call.vault {pot : Pot} (d : Call pot) := d.account 5 id
 abbrev Call.token {pot : Pot} (d : Call pot) := d.account 6 id
 
 /-- The amount in the data. -/

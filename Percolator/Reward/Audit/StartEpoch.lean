@@ -95,7 +95,7 @@ def Call.Grants (d : Call) : Prop := d.claim ≠ 0 →
 /-- What Core is asked: the accounts (writable, signer) and the data. Only the reward authority signs. -/
 def Call.coreAccounts (d : Call) : List (Pubkey × Bool × Bool) :=
   [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
-    (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
+    (d.quoteVault.key, true, false), (d.quoteMint.key, false, false), (d.dexVault.key, true, false),
     (d.token.key, false, false)]
 def Call.coreData (d : Call) : List UInt8 := IxOp.claimReward :: u64ToLeBytes d.claim
 

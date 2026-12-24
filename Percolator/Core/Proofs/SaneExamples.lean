@@ -27,12 +27,12 @@ theorem sane_annOut : Sane (chain annOut) Story.program dex := sane_at way_annOu
 
 /-! ### All of the reward, with amount 0 -/
 
-def rewardMetas : List TxAccMeta :=
-  [⟨dex, false⟩, ⟨market, true⟩, ⟨rewardKey, false⟩, ⟨mint, false⟩, ⟨vault, true⟩, ⟨annTokens, true⟩,
+def payoutMetas (key : Pubkey) : List TxAccMeta :=
+  [⟨dex, false⟩, ⟨market, true⟩, ⟨key, false⟩, ⟨annTokens, true⟩, ⟨mint, false⟩, ⟨vault, true⟩,
     ⟨splTokenProgId, false⟩]
 
 def reward : PotPayout.Call .reward :=
-  call annOut rewardMetas [rewardKey] (amountIx IxOp.claimReward 0) (Nat.le_refl 7) ⟨by decide, rfl⟩
+  call annOut (payoutMetas rewardKey) [rewardKey] (amountIx IxOp.claimReward 0) (Nat.le_refl 7) ⟨by decide, rfl⟩
     (setup small_annOut (by decide) (by decide) (by decide +kernel))
 
 theorem reward_allowed : reward.Allowed := by
@@ -64,13 +64,8 @@ def potKey : PotPayout.Pot → Pubkey
   | .buffer => bufferKey
   | .reward => rewardKey
 
-def payoutMetas : PotPayout.Pot → List TxAccMeta
-  | .reward => rewardMetas
-  | pot => [⟨dex, false⟩, ⟨market, true⟩, ⟨potKey pot, false⟩, ⟨annTokens, true⟩, ⟨mint, false⟩, ⟨vault, true⟩,
-      ⟨splTokenProgId, false⟩]
-
 def payout (pot : PotPayout.Pot) : PotPayout.Call pot :=
-  call annOut (payoutMetas pot) [potKey pot] (amountIx pot.op 40000) (by cases pot <;> exact Nat.le_refl 7)
+  call annOut (payoutMetas (potKey pot)) [potKey pot] (amountIx pot.op 40000) (Nat.le_refl 7)
     (by cases pot <;> exact ⟨by decide, rfl⟩)
     (setup small_annOut (by cases pot <;> decide) (by cases pot <;> decide) (by cases pot <;> decide +kernel))
 

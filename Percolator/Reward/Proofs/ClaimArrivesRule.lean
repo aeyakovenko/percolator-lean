@@ -57,7 +57,7 @@ theorem destPaid (d : Percolator.Core.Audit.PotPayout.Call .reward) (ok : d.ok)
   have paid := Percolator.Core.Audit.PotPayout.tokensArrive .reward d ok
   have seven : 7 ≤ d.metas.length := d.enough
   have destKey : d.dest.key = abiWDestKey := by
-    have at_ : (d.metas[5]'(by omega)).key = ((metasOf claimAccounts)[5]'(by decide)).key := by simp only [metas]
+    have at_ : (d.metas[3]'(by omega)).key = ((metasOf claimAccounts)[3]'(by decide)).key := by simp only [metas]
     exact at_
   have destOld : d.dest.old = chain.acctOrEmpty abiWDestKey := by
     rw [← destKey, ← start]

@@ -67,7 +67,7 @@ fn a_part_and_then_the_rest() {
     let admin = w.admin.insecure_clone();
     let (key, prog) = (admin.pubkey(), TOKEN_PROGRAM_ID);
     let tok = create_tok_acc(&mut w.svm, &w.mint, &key, 0);
-    w.send(ix_claim_reward(w.core, w.dex, btc, key, w.mint, w.vault, tok, prog, rest), &[&admin]).unwrap();
+    w.send(ix_claim_reward(w.core, w.dex, btc, key, tok, w.mint, w.vault, prog, rest), &[&admin]).unwrap();
     assert_eq!(token_amount(&w.svm, &w.vault), 0);
     w.send(w.close_market_ix(btc, key), &[]).unwrap();
 }

@@ -57,7 +57,7 @@ fn one_market(w: &mut World) {
     w.send(w.claim_ix(btc, bob.pfl), &[]).unwrap();
     let tok = create_tok_acc(&mut w.svm, &w.mint, &key, 0);
     let fees = w.of_market(btc, "rewardAccrued");
-    w.send(ix_claim_reward(w.core, w.dex, btc, key, w.mint, w.vault, tok, TOKEN_PROGRAM_ID, fees), &[&admin]).unwrap();
+    w.send(ix_claim_reward(w.core, w.dex, btc, key, tok, w.mint, w.vault, TOKEN_PROGRAM_ID, fees), &[&admin]).unwrap();
     // a market that nobody used: its price dies
     let old = w.market_with(&terms);
     w.donate(DEPOSIT_INSURANCE, old, U);

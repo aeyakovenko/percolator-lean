@@ -296,9 +296,9 @@ theorem escrowNeverHanded : EscrowNeverHanded := by
   · have matched := allowed.authority
     rw [show d.authority.key = d.config.before.targetEscrow from key, sound.authority] at matched
     exact Bool.false_ne_true matched
+  · exact sound.quoteVault (key.symm.trans quoteVault)
   · exact sound.quoteMint (key.symm.trans quoteMint)
   · exact allowed.notEscrow key
-  · exact sound.quoteVault (key.symm.trans quoteVault)
   · exact sound.token (key.symm.trans token)
 
 theorem sharesCovered : SharesCovered := by

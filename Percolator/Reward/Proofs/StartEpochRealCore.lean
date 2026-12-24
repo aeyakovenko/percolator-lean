@@ -50,14 +50,14 @@ theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may grants re
       · exact kept Start.dex (by decide)
       · exact kept Start.market (by decide)
       · exact kept Start.authority (by decide)
+      · exact kept Start.quoteVault (by decide)
       · exact kept Start.quoteMint (by decide)
       · exact kept Start.dexVault (by decide)
-      · exact kept Start.quoteVault (by decide)
       · exact kept Start.token (by decide)
     exact unchanged.symm ▸ sizes a listed
   have keys : ((metasOf d.coreAccounts).map TxAccMeta.key).Nodup := by
-    change [d.key Start.dex, d.key Start.market, d.key Start.authority, d.key Start.quoteMint,
-      d.key Start.dexVault, d.key Start.quoteVault, d.key Start.token].Nodup
+    change [d.key Start.dex, d.key Start.market, d.key Start.authority, d.key Start.quoteVault,
+      d.key Start.quoteMint, d.key Start.dexVault, d.key Start.token].Nodup
     simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or, not_false_eq_true,
       List.nodup_nil, and_true]
     refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_⟩, ⟨?_, ?_⟩, ?_⟩
@@ -108,8 +108,8 @@ theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may grants re
       dexRead ▸ atMint,
       may.accounts.2.2.2.2.2, destOld.symm ▸ may.vault.1, vaultOld.symm ▸ vaultLives, ?_, ?_⟩
     · exact .tail _ (.head _)
+    · exact .tail _ (.tail _ (.tail _ (.head _)))
     · exact .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))
-    · exact .tail _ (.tail _ (.tail _ (.tail _ (.head _))))
     · rw [paid]
       exact UInt64.pos_iff_ne_zero.mpr some_
     · rw [paid, mktRead, claimed]

@@ -251,7 +251,7 @@ fn derive_dex_vault(prog_id: &Address, dex: &Address) -> (Address, u8) {
 
 fn ix_claim_reward(
     prog: Address, dex: Address, mkt: Address, rew_auth: Address,
-    mint: Address, vault_pda: Address, dest_tok: Address, tok_prog: Address, req_amt: u64,
+    dest_tok: Address, mint: Address, vault_pda: Address, tok_prog: Address, req_amt: u64,
 ) -> Instruction {
     let mut data = vec![0u8; 9];
     data[0] = 21;
@@ -262,9 +262,9 @@ fn ix_claim_reward(
             AccountMeta::new(dex, false),
             AccountMeta::new(mkt, false),
             AccountMeta::new_readonly(rew_auth, true),
+            AccountMeta::new(dest_tok, false),
             AccountMeta::new_readonly(mint, false),
             AccountMeta::new(vault_pda, false),
-            AccountMeta::new(dest_tok, false),
             AccountMeta::new_readonly(tok_prog, false),
         ],
         data,

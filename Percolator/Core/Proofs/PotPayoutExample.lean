@@ -22,11 +22,9 @@ def exampleDex : ChainAcct :=
 
 def exampleAccounts : List ChainAcct := [exampleDex, exampleMarket, openVaultAcct, openDestAcct, abiMintAcct]
 
-def exampleMetas : Pot → List TxAccMeta
-  | .reward => [⟨abiDexKey, false⟩, ⟨abiWMktKey, true⟩, ⟨abiWOwnerKey, false⟩, ⟨abiWMintKey, false⟩,
-      ⟨abiVaultKey, true⟩, ⟨abiWDestKey, true⟩, ⟨splTokenProgId, false⟩]
-  | _ => [⟨abiDexKey, false⟩, ⟨abiWMktKey, true⟩, ⟨abiWOwnerKey, false⟩, ⟨abiWDestKey, true⟩,
-      ⟨abiWMintKey, false⟩, ⟨abiVaultKey, true⟩, ⟨splTokenProgId, false⟩]
+def exampleMetas : List TxAccMeta :=
+  [⟨abiDexKey, false⟩, ⟨abiWMktKey, true⟩, ⟨abiWOwnerKey, false⟩, ⟨abiWDestKey, true⟩, ⟨abiWMintKey, false⟩,
+    ⟨abiVaultKey, true⟩, ⟨splTokenProgId, false⟩]
 
 /-- What the examples ask for: 40,000 from any pot, or 0, which means all, from the reward pot. -/
 inductive Asks : Pot → UInt64 → Prop where
@@ -39,11 +37,11 @@ def example_ (pot : Pot) (asked : UInt64) (asks : Asks pot asked) (signed : Bool
   pid := abiVaultPid
   sg := if signed then [abiWOwnerKey] else []
   ix := amountIx pot.op asked
-  metas := exampleMetas pot
+  metas := exampleMetas
   cpi := defaultCpiHandler
   linked := []
   returns := fun _ _ => none
-  enough := by cases pot <;> exact Nat.le_refl 7
+  enough := Nat.le_refl 7
   fits := by
     cases signed
     all_goals

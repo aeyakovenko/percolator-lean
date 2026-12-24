@@ -55,7 +55,7 @@ private theorem grants : attempt.Grants := by
 /-- The core of this `cpi` accepts the claim of every `StartEpoch` that claims from these accounts. -/
 theorem accepts_of (d : Call) (answered : d.cpi = cpi) (core : d.core.key = abiVaultPid) (claim : d.claim = 500000)
     (keys : [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
-      (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
+      (d.quoteVault.key, true, false), (d.quoteMint.key, false, false), (d.dexVault.key, true, false),
       (d.token.key, false, false)] = claimAccounts)
     (agree : ∀ a ∈ claimAccounts, d.c.acctOrEmpty a.1 = chain.acctOrEmpty a.1)
     (apart : ∀ a ∈ claimAccounts, a.1 ≠ d.config.key ∧ a.1 ≠ d.epoch.key) : d.CoreAccepts := by

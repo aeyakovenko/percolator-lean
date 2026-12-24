@@ -180,7 +180,7 @@ theorem claimsWhatAccrued : ClaimsWhatAccrued := by
     have program : x.key claimCall.progSlot = d.core.key := r.named.core
     have entries : Handler.calledWith x claimCall a d.c.slot b =
         [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
-          (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
+          (d.quoteVault.key, true, false), (d.quoteMint.key, false, false), (d.dexVault.key, true, false),
           (d.token.key, false, false)] := by
       rw [← r.named.dex, ← r.named.market, ← r.named.authority, ← r.named.quoteMint, ← r.named.dexVault,
         ← r.named.quoteVault, ← r.named.token]
@@ -221,7 +221,7 @@ theorem Ran.injective (r : Ran d x a b) : Function.Injective x.key := by
 /-- The keys that the call may write. -/
 theorem passed_eq (x : Query.Inputs (Fin 10)) (a : StartRead) (slot : UInt64) (b : StartPlan) :
     Handler.passedTo x (if a.claim != 0 then some claimCall else none) a slot b =
-      if a.claim != 0 then [x.key Start.dex, x.key Start.market, x.key Start.dexVault, x.key Start.quoteVault]
+      if a.claim != 0 then [x.key Start.dex, x.key Start.market, x.key Start.quoteVault, x.key Start.dexVault]
       else [] := by
   split
   · rfl
@@ -232,7 +232,7 @@ theorem Ran.written (r : Ran d x a b) {i : Fin 10} {spec : AccountSpec (Fin 10)}
     (program : spec.owner = .program) {words : Contract.Words}
     (listed : (x.key i, words) ∈ [(x.key Start.config, (startConfigWrites a b).words),
       (x.key Start.epoch, (startEpochWrites a d.c.slot b).words)])
-    (notCalled : i ∉ [Start.dex, Start.market, Start.dexVault, Start.quoteVault]) :
+    (notCalled : i ∉ [Start.dex, Start.market, Start.quoteVault, Start.dexVault]) :
     ∃ old, d.c.accts (x.key i) = some old ∧ d.c.acctOrEmpty (x.key i) = old ∧
       d.committed.accts (x.key i) = some { old with data := patched old.data words } := by
   obtain ⟨old, found, same, _, _⟩ := r.saw.account sat program
@@ -414,7 +414,7 @@ theorem Ran.kept (r : Ran d x a b) {i : Fin 10} {spec : AccountSpec (Fin 10)} (s
     (program : spec.owner = .program) {words : Contract.Words}
     (listed : (x.key i, words) ∈ [(x.key Start.config, (startConfigWrites a b).words),
       (x.key Start.epoch, (startEpochWrites a d.c.slot b).words)])
-    (notCalled : i ∉ [Start.dex, Start.market, Start.dexVault, Start.quoteVault]) :
+    (notCalled : i ∉ [Start.dex, Start.market, Start.quoteVault, Start.dexVault]) :
     d.committed.acctOrEmpty (x.key i) =
         { d.c.acctOrEmpty (x.key i) with data := (d.committed.acctOrEmpty (x.key i)).data } ∧
       (d.committed.acctOrEmpty (x.key i)).data.size = (d.c.acctOrEmpty (x.key i)).data.size := by
@@ -460,7 +460,8 @@ theorem framed (d : Call) (ok : d.ok) :
       split
       · next yes =>
         rw [r.named.dex, r.named.market, r.named.dexVault, r.named.quoteVault]
-        exact notCalled (bne_iff_ne.mp yes)
+        exact fun listed => notCalled (bne_iff_ne.mp yes)
+          ((List.Perm.cons _ (.cons _ (.swap ..))).mem_iff.mp listed)
       · exact List.not_mem_nil
 
 

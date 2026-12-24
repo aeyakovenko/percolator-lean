@@ -49,8 +49,8 @@ def chain : Chain :=
      mkTokAcct abiWDestKey wAuthority 0]
 
 def claimAccounts : List (Pubkey × Bool × Bool) :=
-  [(abiDexKey, true, false), (abiWMktKey, true, false), (wAuthority, false, true), (abiWMintKey, false, false),
-    (abiVaultKey, true, false), (abiWDestKey, true, false), (splTokenProgId, false, false)]
+  [(abiDexKey, true, false), (abiWMktKey, true, false), (wAuthority, false, true), (abiWDestKey, true, false),
+    (abiWMintKey, false, false), (abiVaultKey, true, false), (splTokenProgId, false, false)]
 
 def claimData : List UInt8 := IxOp.claimReward :: u64ToLeBytes 500000
 
@@ -104,8 +104,8 @@ private theorem keptBy (d : Percolator.Core.Audit.PotPayout.Call .reward) (ok : 
       (d.metas[i]'inside).key = ((metasOf claimAccounts)[i]'inner).key := fun i _ _ => by simp only [metas]
   have seven : 7 ≤ d.metas.length := d.enough
   have mktKey : d.mkt.key = abiWMktKey := keyAt 1 (by omega) (by decide)
-  have vaultKey : d.vault.key = abiVaultKey := keyAt 4 (by omega) (by decide)
-  have destKey : d.dest.key = abiWDestKey := keyAt 5 (by omega) (by decide)
+  have vaultKey : d.vault.key = abiVaultKey := keyAt 5 (by omega) (by decide)
+  have destKey : d.dest.key = abiWDestKey := keyAt 3 (by omega) (by decide)
   have same : ∀ k, k ∉ [abiWMktKey, abiWDestKey, abiVaultKey] →
       (d.committed.acctOrEmpty k).owner = (chain.acctOrEmpty k).owner ∧
       (d.committed.acctOrEmpty k).lamports = (chain.acctOrEmpty k).lamports ∧
@@ -150,14 +150,14 @@ private theorem keptBy (d : Percolator.Core.Audit.PotPayout.Call .reward) (ok : 
     rw [Attempt.after_acct ok (.inl lives)] at data size
     exact ⟨congrArg (·.owner) data, congrArg (·.lamports) data, size⟩
   · exact same _ (by decide +kernel)
+  · have bytes := paid.destinationBytes
+    change OnlyBytes 64 72 d.dest.old (d.committed.acctOrEmpty d.dest.key) at bytes
+    rw [destOld, destKey] at bytes
+    exact ⟨bytes.1, bytes.2.2.1 (by decide +kernel), bytes.2.1⟩
   · exact same _ (by decide +kernel)
   · have bytes := paid.sourceBytes
     change OnlyBytes 64 129 d.vault.old (d.committed.acctOrEmpty d.vault.key) at bytes
     rw [vaultOld, vaultKey] at bytes
-    exact ⟨bytes.1, bytes.2.2.1 (by decide +kernel), bytes.2.1⟩
-  · have bytes := paid.destinationBytes
-    change OnlyBytes 64 72 d.dest.old (d.committed.acctOrEmpty d.dest.key) at bytes
-    rw [destOld, destKey] at bytes
     exact ⟨bytes.1, bytes.2.2.1 (by decide +kernel), bytes.2.1⟩
   · exact same _ (by decide +kernel)
 

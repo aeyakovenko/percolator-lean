@@ -24,7 +24,7 @@ open Percolator.Core.Proofs (MoneyBooked)
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CheckedDispatch
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslArith
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Impl.PotPayout
-open Percolator.Core.Impl.ClaimReward (claim claimEntry claimPayment)
+open Percolator.Core.Impl.ClaimReward (claim claimEntry)
 open Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Payment
 
@@ -33,11 +33,6 @@ def Pot.handler : Pot → UInt64 → Handler 1 (Fin 7) 9 Seen UInt64
   | .insurance => Impl.PotPayout.insurance
   | .buffer => Impl.PotPayout.buffer
   | .reward => claim
-
-/-- The payment that the pot's handler makes. -/
-def Pot.payment : Pot → VerifiedCpiHandler.SplTransferCall (Fin 7) Seen UInt64
-  | .reward => claimPayment
-  | _ => Impl.PotPayout.payment
 
 theorem insuranceEntry_eq : insuranceEntry =
     exactly 7 (Handler.entry Impl.PotPayout.insurance LeanSVM.getClockSlot PErr.aliasedAccounts)
@@ -121,10 +116,10 @@ structure Linked (pot : Pot) (x : Inputs (Fin 7)) : Prop where
   dexIs : (Rec.Market.readBytes (x.acct PotPayout.mkt).data).dex = x.key PotPayout.dex
   keyIs : pot.key (Rec.Market.readBytes (x.acct PotPayout.mkt).data) = x.key PotPayout.auth
   named : pot.key (Rec.Market.readBytes (x.acct PotPayout.mkt).data) ≠ Pubkey.zero
-  mintIs : (Rec.Dex.readBytes (x.acct PotPayout.dex).data).quoteMint = x.key pot.mint
-  vaultIs : (Rec.Dex.readBytes (x.acct PotPayout.dex).data).vaultPda = x.key pot.vault
-  destLives : (x.acct pot.dest).lamports ≠ 0
-  vaultLives : (x.acct pot.vault).lamports ≠ 0
+  mintIs : (Rec.Dex.readBytes (x.acct PotPayout.dex).data).quoteMint = x.key PotPayout.mint
+  vaultIs : (Rec.Dex.readBytes (x.acct PotPayout.dex).data).vaultPda = x.key PotPayout.vault
+  destLives : (x.acct PotPayout.dest).lamports ≠ 0
+  vaultLives : (x.acct PotPayout.vault).lamports ≠ 0
   amount : 0 < (seen pot x).amount
 
 private theorem exists_unit_ok {p : Prop} : (∃ _ : Unit, p) ↔ p := ⟨fun ⟨_, h⟩ => h, fun h => ⟨(), h⟩⟩
@@ -135,9 +130,9 @@ theorem read_iff (pot : Pot) (now : UInt64) (x : Inputs (Fin 7)) (v : Seen) :
       (Rec.Market.readBytes (x.acct PotPayout.mkt).data).dex = x.key PotPayout.dex ∧
       pot.key (Rec.Market.readBytes (x.acct PotPayout.mkt).data) = x.key PotPayout.auth ∧
       pot.key (Rec.Market.readBytes (x.acct PotPayout.mkt).data) ≠ Pubkey.zero ∧
-      (Rec.Dex.readBytes (x.acct PotPayout.dex).data).quoteMint = x.key pot.mint ∧
-      (Rec.Dex.readBytes (x.acct PotPayout.dex).data).vaultPda = x.key pot.vault ∧
-      (x.acct pot.dest).lamports ≠ 0 ∧ (x.acct pot.vault).lamports ≠ 0 ∧
+      (Rec.Dex.readBytes (x.acct PotPayout.dex).data).quoteMint = x.key PotPayout.mint ∧
+      (Rec.Dex.readBytes (x.acct PotPayout.dex).data).vaultPda = x.key PotPayout.vault ∧
+      (x.acct PotPayout.dest).lamports ≠ 0 ∧ (x.acct PotPayout.vault).lamports ≠ 0 ∧
       0 < (seen pot x).amount ∧ seen pot x = v := by
     cases pot
     all_goals
@@ -192,14 +187,14 @@ structure Did (pot : Pot) (d : Call pot) (x : Inputs (Fin 7)) : Prop where
   enough : (seen pot x).amount ≤ (seen pot x).held
   classic : x.key PotPayout.token = splTokenProgId
   called : ∃ made, d.calls = [made] ∧ made.Is splTokenProgId
-    [(x.key pot.vault, true, false), (x.key pot.mint, false, false), (x.key pot.dest, true, false),
-      (x.key pot.vault, false, true)]
+    [(x.key PotPayout.vault, true, false), (x.key PotPayout.mint, false, false), (x.key PotPayout.dest, true, false),
+      (x.key PotPayout.vault, false, true)]
     (CallRecord.transferCheckedData (seen pot x).amount (seen pot x).decimals)
-  paid : Transferred d.c d.committed (x.key pot.mint) (x.key pot.vault) (x.key pot.dest)
-    (x.key pot.vault) (seen pot x).amount
+  paid : Transferred d.c d.committed (x.key PotPayout.mint) (x.key PotPayout.vault) (x.key PotPayout.dest)
+    (x.key PotPayout.vault) (seen pot x).amount
   wrote : WroteBut d.c d.committed d.pid
     [(x.key PotPayout.mkt, (written pot ((seen pot x).held - (seen pot x).amount)).words)]
-    [x.key pot.vault, x.key pot.dest]
+    [x.key PotPayout.vault, x.key PotPayout.dest]
 
 theorem did {pot : Pot} (d : Call pot) (ok : d.ok) : Did pot d d.inputs := by
   have success := ok
@@ -211,9 +206,9 @@ theorem did {pot : Pot} (d : Call pot) (ok : d.ok) : Did pot d d.inputs := by
   obtain ⟨_, _, _, _, _, long, -⟩ := long
   have ran := d.ran_routed pot.routed ok
   obtain ⟨n, v, new, saw, sat, read, computed, _, done⟩ := Handler.ran_transfer
-    pot.handler (safe pot _) (bounded pot _) (spl := pot.payment) (when_ := fun _ _ _ => true)
+    pot.handler (safe pot _) (bounded pot _) (spl := Impl.PotPayout.payment) (when_ := fun _ _ _ => true)
     (fun _ _ _ _ => by cases pot <;> rfl) d.fits (RanCalling.exactly d.fits ran (by decide)).2
-    (by cases pot <;> decide)
+    (by decide)
     (fun i => by cases pot <;> exact ⟨show (1 : Fin 7) ≠ _ by decide, show (1 : Fin 7) ≠ _ by decide⟩)
   obtain ⟨rfl, linked⟩ := (read_iff pot _ _ _).mp read
   obtain ⟨enough, rfl⟩ := (compute_iff pot _ _ _ _).mp computed
@@ -225,8 +220,8 @@ theorem did {pot : Pot} (d : Call pot) (ok : d.ok) : Did pot d d.inputs := by
     cases pot
     all_goals exact classic)
   have called : ∃ made, d.calls = [made] ∧ made.Is splTokenProgId
-      [(d.inputs.key pot.vault, true, false), (d.inputs.key pot.mint, false, false),
-        (d.inputs.key pot.dest, true, false), (d.inputs.key pot.vault, false, true)]
+      [(d.inputs.key PotPayout.vault, true, false), (d.inputs.key PotPayout.mint, false, false),
+        (d.inputs.key PotPayout.dest, true, false), (d.inputs.key PotPayout.vault, false, true)]
       (CallRecord.transferCheckedData (seen pot d.inputs).amount (seen pot d.inputs).decimals) :=
     ⟨made, one, by
       cases pot
@@ -251,8 +246,8 @@ private theorem readOnly {pot : Pot} (d : Call pot) (ok : d.ok) {k : Pubkey}
   rw [committed, Proofs.Committed.readOnly no]
 
 private theorem vaultWritable {pot : Pot} {d : Call pot} (ok : d.ok) (p : Did pot d d.inputs) :
-    metaIsWritable d.metas (d.inputs.key pot.vault) = true ∧
-      metaIsWritable d.metas (d.inputs.key pot.dest) = true := by
+    metaIsWritable d.metas (d.inputs.key PotPayout.vault) = true ∧
+      metaIsWritable d.metas (d.inputs.key PotPayout.dest) = true := by
   have positive := UInt64.lt_iff_toNat_lt.mp p.linked.amount
   change 0 < (seen pot d.inputs).amount.toNat at positive
   have left := p.paid.left
@@ -312,15 +307,15 @@ theorem onlyIf : OnlyIf := ⟨allowedOfOk, exactCount⟩
 
 /-- The token accounts are no record. -/
 private theorem tokenSizes {pot : Pot} {d : Call pot} (p : Did pot d d.inputs) :
-    (d.c.acctOrEmpty (d.key pot.vault)).data.size = 165 ∧
-      (d.c.acctOrEmpty (d.key pot.dest)).data.size = 165 := by
+    (d.c.acctOrEmpty (d.key PotPayout.vault)).data.size = 165 ∧
+      (d.c.acctOrEmpty (d.key PotPayout.dest)).data.size = 165 := by
   have v := p.paid.source.2.1
   have t := p.paid.destination.2.1
   rw [← p.same] at v t
   exact ⟨v, t⟩
 
 private theorem mktFree {pot : Pot} {d : Call pot} (p : Did pot d d.inputs) :
-    d.key PotPayout.mkt ∉ [d.inputs.key pot.vault, d.inputs.key pot.dest] := by
+    d.key PotPayout.mkt ∉ [d.inputs.key PotPayout.vault, d.inputs.key PotPayout.dest] := by
   have size : (d.c.acctOrEmpty (d.key PotPayout.mkt)).data.size = 424 := (records p).1.2.2.2.1
   obtain ⟨v, t⟩ := tokenSizes p
   rw [← p.same, ← p.same]
@@ -670,8 +665,8 @@ theorem works : Works := by
         exact differ _ _ ne same.symm
       obtain ⟨transfer, offCurve, address⟩ := ready
       obtain ⟨done, sent⟩ := Proofs.VaultPays.pays b (token := prefixIndex 7 count PotPayout.token)
-        (src := prefixIndex 7 count pot.vault) (mint := prefixIndex 7 count pot.mint)
-        (dst := prefixIndex 7 count pot.dest) (seed := prefixIndex 7 count PotPayout.dex)
+        (src := prefixIndex 7 count PotPayout.vault) (mint := prefixIndex 7 count PotPayout.mint)
+        (dst := prefixIndex 7 count PotPayout.dest) (seed := prefixIndex 7 count PotPayout.dex)
         (amount := d.amount) (decimals := d.dex.before.decimals) (bump := d.dex.before.vaultBump)
         (tag := TAG_DEX_VAULT)
         (fun mem inv known => by
@@ -696,29 +691,29 @@ theorem works : Works := by
         (by
           simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or, not_false_eq_true,
             List.nodup_nil, and_true]
-          exact ⟨⟨differ _ _ (by cases pot <;> decide), differ _ _ (by cases pot <;> decide)⟩,
-            differ _ _ (by cases pot <;> decide)⟩)
+          exact ⟨⟨differ _ _ (by decide), differ _ _ (by decide)⟩,
+            differ _ _ (by decide)⟩)
         (by
           simp only [List.forall_mem_cons, List.not_mem_nil, false_imp_iff, implies_true, and_true]
-          exact ⟨clean _ (by cases pot <;> decide), clean _ (by cases pot <;> decide),
-            clean _ (by cases pot <;> decide)⟩)
+          exact ⟨clean _ (by decide), clean _ (by decide),
+            clean _ (by decide)⟩)
         vaultW destW token transfer address offCurve
       have key : accKey s (b.slotPtr (prefixIndex 7 count PotPayout.token)) = splTokenProgId :=
         (DslSplForward.slot_key_mid b (full _) at_.memory).trans token
       have slot (i : Fin 7) : (trailingCursor (canonical d.fits d.pid) (prefixIndex 7 count) 7).slot i =
           S.slots.slotPtr i.val := rfl
       have named' : accKey s ((trailingCursor (canonical d.fits d.pid) (prefixIndex 7 count) 7).slot
-          pot.payment.tokProg) = splTokenProgId := by
+          Impl.PotPayout.payment.tokProg) = splTokenProgId := by
         cases pot
         all_goals exact (congrArg (accKey s) (slot PotPayout.token)).trans key
       refine ⟨done, ?_⟩
-      have run : pot.payment.run (seen pot d.inputs) ((seen pot d.inputs).held - (seen pot d.inputs).amount)
+      have run : Impl.PotPayout.payment.run (seen pot d.inputs) ((seen pot d.inputs).held - (seen pot d.inputs).amount)
           (trailingCursor (canonical d.fits d.pid) (prefixIndex 7 count) 7) s = .ok () done := by
         refine (SplTransferCall.run_token _ named').trans ?_
         rw [← amount_eq d] at sent
         cases pot
         all_goals
-          dsimp only [SplTransferCall.send, Pot.payment, claimPayment, Impl.PotPayout.payment]
+          dsimp only [SplTransferCall.send, Impl.PotPayout.payment]
           simp only [slot]
           exact sent
       cases pot <;> exact run)

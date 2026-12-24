@@ -79,11 +79,9 @@ def keyOf : PotPayout.Pot → Pubkey
   | .buffer => bufferKey
   | .reward => rewardKey
 
-def potMetas : PotPayout.Pot → List TxAccMeta
-  | .reward => [⟨dex, false⟩, ⟨market, true⟩, ⟨rewardKey, false⟩, ⟨mint, false⟩, ⟨vault, true⟩, ⟨annTokens, true⟩,
-      ⟨splTokenProgId, false⟩]
-  | pot => [⟨dex, false⟩, ⟨market, true⟩, ⟨keyOf pot, false⟩, ⟨poolTokens, true⟩, ⟨mint, false⟩, ⟨vault, true⟩,
-      ⟨splTokenProgId, false⟩]
+def potMetas (pot : PotPayout.Pot) : List TxAccMeta :=
+  [⟨dex, false⟩, ⟨market, true⟩, ⟨keyOf pot, false⟩, ⟨poolTokens, true⟩, ⟨mint, false⟩, ⟨vault, true⟩,
+    ⟨splTokenProgId, false⟩]
 
 theorem pot_setup (pot : PotPayout.Pot) :
     LocalTxSetup (chain helped) (potMetas pot) [keyOf pot] (amountData pot.op 1000000) Story.program :=
@@ -93,7 +91,7 @@ theorem pot_setup (pot : PotPayout.Pot) :
 
 def potCall (pot : PotPayout.Pot) : PotPayout.Call pot :=
   call helped (potMetas pot) [keyOf pot] (amountData pot.op 1000000)
-    (by cases pot <;> exact Nat.le_refl 7) (by cases pot <;> exact ⟨show 0 < 9 by decide, rfl⟩)
+    (Nat.le_refl 7) (by cases pot <;> exact ⟨show 0 < 9 by decide, rfl⟩)
     (pot_setup pot)
 
 /-- What the token program needs for a payment out of the vault. -/

@@ -35,8 +35,8 @@ private def Same (a b : ChainAcct) : Prop := b.lamports = a.lamports ∧ b.owner
 private theorem corePays {core dex market authority mint vault dest token : Pubkey} {amount : UInt64}
     {c c' : Chain}
     (ran : CalleeRan core Percolator.Core.program (IxOp.claimReward :: u64ToLeBytes amount)
-      [(dex, true, false), (market, true, false), (authority, false, true), (mint, false, false),
-        (vault, true, false), (dest, true, false), (token, false, false)] c c')
+      [(dex, true, false), (market, true, false), (authority, false, true), (dest, true, false),
+        (mint, false, false), (vault, true, false), (token, false, false)] c c')
     (some_ : amount ≠ 0) :
     (c.acctOrEmpty dest).data.size = 165 ∧
     Percolator.Core.Audit.OnlyBalance (c.acctOrEmpty dest) (c'.acctOrEmpty dest) ∧
@@ -52,7 +52,7 @@ private theorem corePays {core dex market authority mint vault dest token : Pubk
   obtain ⟨askedIs, long, byte⟩ := claimAsked data
   let d : Percolator.Core.Audit.PotPayout.Call .reward :=
     ⟨c, core, signers, ix, metasOf [(dex, true, false), (market, true, false), (authority, false, true),
-        (mint, false, false), (vault, true, false), (dest, true, false), (token, false, false)],
+        (dest, true, false), (mint, false, false), (vault, true, false), (token, false, false)],
       inner, linked, returns, (by decide : 7 ≤ 7), bounds, ⟨long, byte⟩, policy, unlinked⟩
   have entry : Percolator.Core.program ACC_MEM_LO d.start = .ok () post := run
   have committed : d.committed = commitIx c d.metas signers post := by
@@ -87,7 +87,7 @@ private theorem claimRan : ∀ d : Call, d.ok → d.claim ≠ 0 → CoreIsDeploy
     ∃ c₀ after : Chain,
       CalleeRan d.core.key Percolator.Core.program (IxOp.claimReward :: u64ToLeBytes d.claim)
         [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
-          (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
+          (d.quoteVault.key, true, false), (d.quoteMint.key, false, false), (d.dexVault.key, true, false),
           (d.token.key, false, false)] c₀ after ∧
       ∀ k ∈ [d.market.key, d.dexVault.key, d.quoteVault.key],
         (after.acctOrEmpty k).data.size = (c₀.acctOrEmpty k).data.size →
@@ -120,7 +120,7 @@ private theorem claimRan : ∀ d : Call, d.ok → d.claim ≠ 0 → CoreIsDeploy
   rw [← inputs] at all
   have entries : Handler.calledWith x claimCall a d.c.slot b =
       [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
-        (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
+        (d.quoteVault.key, true, false), (d.quoteMint.key, false, false), (d.dexVault.key, true, false),
         (d.token.key, false, false)] := by
     rw [← r.named.dex, ← r.named.market, ← r.named.authority, ← r.named.quoteMint, ← r.named.dexVault,
       ← r.named.quoteVault, ← r.named.token]
@@ -132,8 +132,8 @@ private theorem claimRan : ∀ d : Call, d.ok → d.claim ≠ 0 → CoreIsDeploy
   obtain ⟨c₁, c₀, after, wrote, same, run, holds⟩ := all.ran deployed
   refine ⟨c₀, after, run, fun k listed size bound => ?_⟩
   have passed : (k, true, false) ∈ [(d.dex.key, true, false), (d.market.key, true, false),
-      (d.authority.key, false, true), (d.quoteMint.key, false, false), (d.dexVault.key, true, false),
-      (d.quoteVault.key, true, false), (d.token.key, false, false)] := by
+      (d.authority.key, false, true), (d.quoteVault.key, true, false), (d.quoteMint.key, false, false),
+      (d.dexVault.key, true, false), (d.token.key, false, false)] := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl | rfl <;> simp
   have untouched : c₁.acctOrEmpty k = d.c.acctOrEmpty k := by

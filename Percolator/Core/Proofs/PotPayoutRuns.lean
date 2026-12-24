@@ -35,21 +35,18 @@ theorem runs {pot : Pot} (d : Call pot) (allowed : d.Allowed) (ready : d.TokensR
   have safety : ∀ i, (pot.handler d.c.slot).targets i = PotPayout.mkt := fun i => by
     cases pot
     all_goals rfl
-  have source : pot.payment.src = pot.vault := by
-    cases pot
-    all_goals rfl
   have native : (d.c.acctOrEmpty
-      (accounts[(pot.payment.src).val]'(seven'.symm ▸ pot.payment.src.isLt)).1).splIsNative = 0 := by
-    have key : (accounts[(pot.payment.src).val]'(seven'.symm ▸ pot.payment.src.isLt)).1 = d.vault.key := by
-      have vault : d.vault.key = (d.metas[pot.vault.val]'(Nat.lt_of_lt_of_le pot.vault.isLt d.enough)).key := rfl
+      (accounts[payment.src.val]'(seven'.symm ▸ payment.src.isLt)).1).splIsNative = 0 := by
+    have key : (accounts[payment.src.val]'(seven'.symm ▸ payment.src.isLt)).1 = d.vault.key := by
+      have vault : d.vault.key = (d.metas[payment.src.val]'(Nat.lt_of_lt_of_le payment.src.isLt d.enough)).key := rfl
       rw [vault, List.getElem_of_eq listed]
-      simp only [metasOf, List.getElem_map, source]
+      simp only [metasOf, List.getElem_map]
     rw [key]
     exact ready.1.srcNative
   have whole : Runs caller d.pid (Handler.entry pot.handler getClockSlot PErr.aliasedAccounts) d.ix.data.toList accounts
       d.c :=
     runs_of_transfer pot.handler (ix := d.ix) (sg := d.sg) (pid := d.pid) (safe pot _) (bounded pot _)
-      (spl := pot.payment) (fun a slot new p => by
+      (spl := payment) (fun a slot new p => by
         cases pot
         all_goals rfl) (by cases pot <;> rfl) (by cases pot <;> decide) (fun i => by
         rw [safety]

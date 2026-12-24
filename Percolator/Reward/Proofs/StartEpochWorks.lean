@@ -194,7 +194,7 @@ theorem works : Works := by
             different := ?_
             writable := fun e listed flag => ?_
             signed := fun e listed flag => ?_ }
-        · change ([Start.dex, Start.market, Start.authority, Start.quoteMint, Start.dexVault, Start.quoteVault,
+        · change ([Start.dex, Start.market, Start.authority, Start.quoteVault, Start.quoteMint, Start.dexVault,
             Start.token].map x.key).Nodup
           refine List.pairwise_map.mpr (List.Pairwise.imp
             (fun {a b : Fin 10} (ne : a ≠ b) same => ne (injective same)) ?_)
@@ -216,19 +216,19 @@ theorem works : Works := by
             obtain ⟨w, ex⟩ := both
             exact ⟨(saw.writable i).trans w, by rw [saw.acct]; exact ex⟩
           change e ∈ [(Start.dex, true, false), (Start.market, true, false), (Start.authority, false, true),
-            (Start.quoteMint, false, false), (Start.dexVault, true, false), (Start.quoteVault, true, false),
+            (Start.quoteVault, true, false), (Start.quoteMint, false, false), (Start.dexVault, true, false),
             (Start.token, false, false)] at listed
           simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
           rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl
           · exact granted _ (named.dex ▸ by simp)
           · exact granted _ (named.market ▸ by simp)
           · cases flag
-          · cases flag
-          · exact granted _ (named.dexVault ▸ by simp)
           · exact granted _ (named.quoteVault ▸ by simp)
           · cases flag
+          · exact granted _ (named.dexVault ▸ by simp)
+          · cases flag
         · change e ∈ [(Start.dex, true, false), (Start.market, true, false), (Start.authority, false, true),
-            (Start.quoteMint, false, false), (Start.dexVault, true, false), (Start.quoteVault, true, false),
+            (Start.quoteVault, true, false), (Start.quoteMint, false, false), (Start.dexVault, true, false),
             (Start.token, false, false)] at listed
           simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
           rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -244,7 +244,7 @@ theorem works : Works := by
         have data : (claimCall.data (readOf d) d.c.slot b).toBytes = IxOp.claimReward :: u64ToLeBytes d.claim := rfl
         have accounts : Handler.calledWith x claimCall (readOf d) d.c.slot b =
             [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
-              (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
+              (d.quoteVault.key, true, false), (d.quoteMint.key, false, false), (d.dexVault.key, true, false),
               (d.token.key, false, false)] := by
           rw [← named.dex, ← named.market, ← named.authority, ← named.quoteMint, ← named.dexVault,
             ← named.quoteVault, ← named.token]

@@ -169,7 +169,7 @@ fn a_wrong_length(op: u8) {
         w.pay_ix(DEPOSIT_BUFFER, btc, owner, tok, U),
         w.pay_ix(WITHDRAW_INSURANCE, btc, admin.pubkey(), tok, U),
         w.pay_ix(WITHDRAW_BUFFER, btc, admin.pubkey(), tok, U),
-        ix_claim_reward(w.core, w.dex, btc, admin.pubkey(), w.mint, w.vault, tok, TOKEN_PROGRAM_ID, 0),
+        ix_claim_reward(w.core, w.dex, btc, admin.pubkey(), tok, w.mint, w.vault, TOKEN_PROGRAM_ID, 0),
         ix_set_portfolio_matcher(w.core, ann.pfl, owner, Some(SYSTEM_PROGRAM_ID)),
         w.whole_portfolio_ix(vec![10], ann.pfl),
         w.whole_portfolio_ix(vec![12], ann.pfl),
