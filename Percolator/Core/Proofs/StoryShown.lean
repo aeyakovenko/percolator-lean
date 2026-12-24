@@ -156,6 +156,49 @@ theorem shown4b : (marketAt (chain annFresh) market).insFronted = 80000000 ∧
     rw [bobFresh_market]
     exact settled_both who l member
 
+/-! ### 4g: at the same place every portfolio is up to date, and Ann's gain of 80 has been paid -/
+
+theorem shown4g : Reached Percolator.Core.program dep (chain bobFresh) ∧
+    (∀ k, MarketOf (chain bobFresh) program dex k → ReachedWithLossesInFull dep dex k (chain bobFresh)) ∧
+    (∀ p, PortfolioOf (chain bobFresh) program dex p → UpToDate (chain bobFresh) p) ∧
+    PortfolioOf (chain bobFresh) program dex ann ∧ annSettled ∈ positions (chain bobFresh) ann ∧
+    (marketAt (chain bobFresh) market).status = STATUS_ACTIVE ∧ booked (chain moved) annHeld = 80000000 ∧
+    annSettled.posPnl = 0 := by
+  have only : ∀ a ∈ allAccounts bobFresh, a.owner = program → a.data.size = Rec.Market.size.toNat →
+      a.key ∈ [market, second] := by
+    decide +kernel
+  refine ⟨reached_from way_bobFresh, fun k is => ?_, fun p is => ?_, by decide +kernel, ?_,
+    congrArg Rec.Market.status bobFresh_market, booked_moved, rfl⟩
+  · have in_ : k ∈ keys := by
+      refine Decidable.byContradiction fun no => ?_
+      have owner := is.1
+      rw [empty no] at owner
+      exact absurd owner (show Pubkey.zero ≠ program by decide)
+    obtain ⟨a, member, rfl⟩ := exists_of (w := bobFresh) in_
+    have at_ := holds member
+    have either := only a member (at_ ▸ is.1) (at_ ▸ is.2.1)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at either
+    rcases either with h | h <;> rw [h]
+    · exact reached_in_full (way_withMarket.trans way_bobFresh)
+    · exact reached_in_full_second (way_withMarket.trans way_bobFresh)
+  · obtain ⟨who, rfl⟩ := who_of (by decide +kernel) is
+    have mine := three_are bobFresh_ann bobFresh_bob (no_cleo rfl) who
+    unfold UpToDate Settled
+    rw [mine]
+    have at_ : ∀ l ∈ legsOf [annSettled] [bobSettled] [] who, l.market = market := by
+      cases who <;> decide +kernel
+    refine ⟨fun l member _ => ?_, fun l member => ?_, ?_⟩
+    · rw [at_ l member, bobFresh_market]
+      revert l member
+      cases who <;> decide +kernel
+    · rw [at_ l member, bobFresh_market]
+      unfold Positions.CanPay
+      revert l member
+      cases who <;> decide +kernel
+    · cases who <;> decide +kernel
+  · rw [bobFresh_ann]
+    exact List.mem_singleton_self _
+
 /-! ### 4c: the takeover makes Bob's lock smaller, together with his units -/
 
 theorem shown4c : Call dep dex (chain bobFresh) (takeoverMetas .two .three) [cleoKey] (chain taken) ∧

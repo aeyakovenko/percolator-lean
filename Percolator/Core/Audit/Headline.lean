@@ -31,10 +31,11 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
 4. SAFE POOLS. Only price risk costs a market's capital, no trader's trick. The buffer pays only the part of a loss
    that is larger than the position's unpaid gain and locked money, and a lock shrinks only by its own loss or with its
    units. Lent insurance is back once every position is settled, while the market is active (with one exception,
-   4b). With a keeper that refreshes and takes over everything at least every 3 price updates, the buffer pays
-   nothing. (5 updates, if nobody holds an unpaid gain. An update moves price and funding together at most
-   `maxMoveBps`, half of it in the slot after the last one.) Insurance is lent against the limit above only, whoever
-   owes the money. It is lost only if the market winds down with debts beyond its buffer.
+   4b). And when every portfolio is up to date, no active market owes a gain (4g). With a keeper that refreshes and
+   takes over everything at least every 3 price updates, the buffer pays nothing. (5 updates, if nobody holds an unpaid
+   gain. An update moves price and funding together at most `maxMoveBps`, half of it in the slot after the last one.)
+   Insurance is lent against the limit above only, whoever owes the money. It is lost only if the market winds down
+   with debts beyond its buffer.
    WARNING: a market's losers may not be able to pay its winners in full. What a loser cannot pay from their own
    money, the buffer pays first, as far as it reaches. While the market is active, insurance may also be lent, up to
    the market's limit, so that winners are paid early: a gain is paid in full or not yet at all. When a market is
@@ -329,5 +330,19 @@ def EveryGainBecomesCash : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pub
   ∃ calls c', calls ≤ 2 * traders.length ∧ Exit.Unsigned dep.progId c calls c' ∧ ∀ p ∈ traders,
     UpToDate c' p ∧ (∀ l ∈ positions c' p, l.posPnl = 0) ∧ (money c' p : Int) = worthNow c p ∧
     ∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
+
+/-- **4g. Once every portfolio is up to date, no active market owes a gain.** A portfolio is up to date when a refresh
+    now would change nothing (`UpToDate`). So when EVERY portfolio of the DEX is, the losers' too, everybody's losses
+    are booked, and every gain of an active market has been paid: nobody's profit waits there.
+    ASSUMED: the chain was reached from one without this program's accounts, and in no market a position ever lost
+    more between two settlings than one booking takes (the exception in 4b, see `resultOf`).
+    It says nothing while one portfolio is not up to date, and nothing about markets that wind down or are resolved.
+    An example where all premises hold, after a gain was paid with lent insurance: `Proofs.Story.shown4g`. -/
+def AllUpToDateOwesNoGain : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c : Chain),
+  Reached Percolator.Core.program dep c →
+  (∀ k, MarketOf c dep.progId dex k → ReachedWithLossesInFull dep dex k c) →
+  (∀ p, PortfolioOf c dep.progId dex p → UpToDate c p) →
+  ∀ p, PortfolioOf c dep.progId dex p → ∀ l ∈ positions c p,
+    (marketAt c l.market).status = STATUS_ACTIVE → l.posPnl = 0
 
 end Percolator.Core.Audit.Headline
