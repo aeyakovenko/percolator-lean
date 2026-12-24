@@ -18,45 +18,6 @@ namespace Percolator.Incentives
 
 open LeanSVM LeanSVM.Verify
 
-/-! ### What is needed of a governance program
-
-`OneTargetPerProposal` of the page is for Percolator's Governance. The argument needs only these two rules of the
-governance program (`oneTarget_of_keeps`); they are Governance's `OneProposalPerNumber` and `WhatPassedStays`. -/
-
-def IsGovProposal (c : Chain) (gov k : Pubkey) : Prop :=
-  IsRecord (c.acctOrEmpty k) gov GovProposal.size PROPOSAL
-
-def govProposalAt (c : Chain) (k : Pubkey) : GovProposal := GovProposal.readBytes (c.acctOrEmpty k).data
-
-/-- `b` is the proposal `a` at a later time. Only the votes and `passed` can differ: the votes only grow, and `passed`
-goes only from open (0) to passed (1) to vetoed (2). A veto is never vetoed. -/
-structure SameProposal (a b : GovProposal) : Prop where
-  same : b = { a with passed := b.passed, yesVotes := b.yesVotes, pad := b.pad }
-  votes : a.yesVotes ≤ b.yesVotes
-  passed : b.passed = a.passed ∨ (a.passed = 0 ∧ b.passed = 1) ∨
-    (a.passed ≤ 1 ∧ b.passed = 2 ∧ a.actionKind ≠ Percolator.GovernanceModule.VETO)
-
-/-- What the governance program `gov` keeps from `c` to the later `c'`. -/
-structure GovernanceKeeps (gov : Pubkey) (c c' : Chain) : Prop where
-  /-- A realm never gives a number twice. -/
-  oneProposalPerNumber : ∀ k k' : Pubkey, IsGovProposal c gov k → IsGovProposal c' gov k' →
-    (govProposalAt c k).realm = (govProposalAt c' k').realm →
-    (govProposalAt c k).proposalId = (govProposalAt c' k').proposalId →
-    k = k' ∧ SameProposal (govProposalAt c k) (govProposalAt c' k')
-  /-- A proposal that passed is there for ever, also after a veto. So a vetoed proposal is never passed again. -/
-  whatPassedStays : ∀ k : Pubkey, IsGovProposal c gov k → (govProposalAt c k).passed ≠ 0 →
-    (govProposalAt c k).actionKind ≠ Percolator.GovernanceModule.VETO →
-    IsGovProposal c' gov k ∧ SameProposal (govProposalAt c k) (govProposalAt c' k)
-
-/-- One instruction, or one instruction of another program, across which `gov` keeps its two rules. -/
-def GovernedStep (dep : Deployment) (gov : Pubkey) (c : Chain) (e : TxEntry) (c' : Chain) : Prop :=
-  EntryStep dep c e c' ∧ GovernanceKeeps gov c c'
-
-/-- Percolator's Governance keeps this over its own history. -/
-def PercolatorGovernanceKeeps : Prop := ∀ (dep : Deployment) (c c' : Chain),
-  Percolator.Governance.Audit.OnChain dep c → Percolator.Governance.Audit.Leads dep c c' →
-  GovernanceKeeps dep.progId c c'
-
 theorem percolatorGovernanceKeeps : PercolatorGovernanceKeeps := by
   intro dep c c' reached leads
   have numbers := Percolator.Governance.Proofs.History.oneProposalPerNumber dep c c'
@@ -407,12 +368,7 @@ theorem held_history (a : Added) (dep : Deployment) (c c' : Chain) (history : Li
     exact ih (reached_after reached (.time slot accts (.nil _)))
       (held_same a _ _ _ (fun k _ => same k) (fun k _ => same k) held)
 
-/-- With any governance program that keeps the two rules. -/
-theorem oneTarget_of_keeps : ∀ (dep : Deployment) (d₁ d₂ : AddTarget) (between : List TxEntry),
-    Reached entry dep d₁.c → Stepped dep d₁ → Stepped dep d₂ →
-    GovernanceKeeps d₁.cfg.before.govProgram d₁.c d₁.committed →
-    HistoryPath (GovernedStep dep d₁.cfg.before.govProgram) d₁.committed between d₂.c →
-    d₁.cfg.key = d₂.cfg.key → d₁.prop.before.proposalId = d₂.prop.before.proposalId → False := by
+theorem oneTargetPerProposal : OneTargetPerProposal := by
   intro dep d₁ d₂ between reached stepped₁ stepped₂ first path sameCfg sameNumber
   obtain ⟨cpi, linked, returns, policy, unlinked, ok₁, after, -⟩ := stepped_ran reached.1 stepped₁
   obtain ⟨cpi', linked', returns', policy', unlinked', ok₂, -, -⟩ := stepped_ran reached.1 stepped₂
@@ -521,59 +477,7 @@ theorem oneTarget_of_keeps : ∀ (dep : Deployment) (d₁ d₂ : AddTarget) (bet
   have owner' : (d₂.c.acctOrEmpty d₂.target.key).owner = systemProgId := unused.1
   exact reached.2.1 (still.2.1.symm.trans owner')
 
-/-! ### With Percolator's Governance -/
-
-theorem JoinedStep.incentivesSees {inc gov : Deployment} {c c' : Chain} {e : TxEntry}
-    (step : JoinedStep inc gov c e c') : EntryStep inc c e c' := by
-  cases step with
-  | incentives run _ => exact run
-  | governance _ forInc => exact forInc
-  | third forInc _ => exact forInc
-
-theorem JoinedStep.governanceSees {inc gov : Deployment} {c c' : Chain} {e : TxEntry}
-    (step : JoinedStep inc gov c e c') : ∃ seen, EntryStep gov c seen c' := by
-  cases step with
-  | incentives _ forGov => exact ⟨_, forGov⟩
-  | governance run _ => exact ⟨_, run⟩
-  | third _ forGov => exact ⟨_, forGov⟩
-
-/-- Governance keeps its two rules across `path`, whose steps it sees. -/
-theorem keepsAlong (gov : Deployment) {c c' : Chain} (onChain : Percolator.Governance.Audit.OnChain gov c)
-    {seen : List TxEntry} (path : HistoryPath (EntryStep gov) c seen c') : GovernanceKeeps gov.progId c c' :=
-  percolatorGovernanceKeeps gov c c' onChain ⟨seen, path⟩
-
-theorem onChain_after {gov : Deployment} {c c' : Chain} (onChain : Percolator.Governance.Audit.OnChain gov c)
-    {seen : List TxEntry} (path : HistoryPath (EntryStep gov) c seen c') :
-    Percolator.Governance.Audit.OnChain gov c' := by
-  obtain ⟨⟨entry, ne, c₀, history, fresh, before⟩, other⟩ := onChain
-  exact ⟨⟨entry, ne, c₀, _, fresh, path_append before path⟩, other⟩
-
-/-- A joined history is a history of this program across whose steps Governance keeps its rules. -/
-theorem governed (inc gov : Deployment) {c c' : Chain} {between : List TxEntry}
-    (path : HistoryPath (JoinedStep inc gov) c between c') (onChain : Percolator.Governance.Audit.OnChain gov c) :
-    HistoryPath (GovernedStep inc gov.progId) c between c' := by
-  induction path with
-  | nil => exact .nil _
-  | entry step _ ih =>
-    obtain ⟨_, seen⟩ := step.governanceSees
-    exact .entry ⟨step.incentivesSees, keepsAlong gov onChain (.entry seen (.nil _))⟩
-      (ih (onChain_after onChain (.entry seen (.nil _))))
-  | reap _ ih => exact .reap (ih (onChain_after onChain (.reap (.nil _))))
-  | time slot accts _ ih => exact .time slot accts (ih (onChain_after onChain (.time slot accts (.nil _))))
-
-theorem oneTargetPerProposal : OneTargetPerProposal := by
-  intro inc gov d₁ d₂ between reached onChain names run₁ run₂ path sameCfg sameNumber
-  have stepped₁ : Stepped inc d₁ := ⟨run₁.1, run₁.2.incentivesSees⟩
-  have stepped₂ : Stepped inc d₂ := ⟨run₂.1, run₂.2.incentivesSees⟩
-  obtain ⟨_, seen⟩ := run₁.2.governanceSees
-  have first := keepsAlong gov onChain (.entry seen (.nil _))
-  have next := onChain_after onChain (.entry seen (.nil _))
-  rw [← names] at first
-  exact oneTarget_of_keeps inc d₁ d₂ between reached stepped₁ stepped₂ first
-    (names ▸ governed inc gov path next) sameCfg sameNumber
-
 #print axioms percolatorGovernanceKeeps
-#print axioms oneTarget_of_keeps
 #print axioms oneTargetPerProposal
 
 end Percolator.Incentives

@@ -121,10 +121,10 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Reward 3 | SettleEpoch | yes | - | 058f2d7b | all |
 | Reward 4 | ClaimQuote | yes | - | 058f2d7b | all |
 | OracleAdapter 0 | InitAdapter | yes | - | 058f2d7b | all |
-| OracleAdapter 1 | Crank | yes | - | 058f2d7b | no Works |
-| OracleAdapter 2 | Record | yes | - | 058f2d7b | no Works |
+| OracleAdapter 1 | Crank | yes | - | 058f2d7b | all; Works if Core accepts the call |
+| OracleAdapter 2 | Record | yes | - | 058f2d7b | all |
 | EwmaOracle 0 | Init | yes | - | 058f2d7b | all |
-| EwmaOracle 1 | Crank | yes | - | 6a6eb3ff | no Works |
+| EwmaOracle 1 | Crank | yes | - | 6a6eb3ff | all; Works if Core accepts the call |
 | EwmaOracle 2 | TriggerSettle | yes | - | 6a6eb3ff | all |
 | PropAmm 0 | Init | yes | - | 56ffa7fc | all |
 | PropAmm 1 | Update | yes | - | 058f2d7b | all |

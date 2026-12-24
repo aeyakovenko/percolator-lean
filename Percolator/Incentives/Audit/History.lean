@@ -159,37 +159,59 @@ def TargetClosedOnlyByVeto : Prop := ∀ (dep : Deployment) (c c' : Chain) (hist
   Reached entry dep c → HistoryPath (EntryStep dep) c history c' → TargetIn c dep.progId k →
   (∀ e ∈ history, ¬VetoesTarget k e) → TargetIn c' dep.progId k
 
-/-! ### One target per proposal
+/-! ### What one target per proposal assumes about the governance program
 
 A proposal is an account of the governance program that the config names. This program cannot make another program keep
-a rule about its accounts, so this is said for Percolator's Governance. With another governance program nothing is
-promised here (`Proofs/TargetOnce.lean` says what such a program would have to keep). -/
+a rule about its accounts, so the two rules that are needed are one premise, `GovernanceKeeps`. They are Governance's
+`OneProposalPerNumber` and `WhatPassedStays`, and Percolator's Governance keeps them
+(`PercolatorGovernanceKeeps`). A distributor with another governance program has only what that program keeps. -/
 
-/-- One step of a history in which this program, `inc`, and Percolator's Governance, `gov`, both run, with any other
-programs. Neither of the two calls the other, and what one does is to the other an instruction of a stranger. About
-third programs nothing is assumed beyond what Solana enforces for every program. When a third program calls one of the
-two, that is that program's step here. -/
-inductive JoinedStep (inc gov : Deployment) : Chain → TxEntry → Chain → Prop where
-  | incentives {c c' ms sg data calls} (run : EntryStep inc c (.ours ms sg data calls) c')
-      (forGov : EntryStep gov c (.other inc.progId) c') : JoinedStep inc gov c (.ours ms sg data calls) c'
-  | governance {c c' ms sg data calls} (run : EntryStep gov c (.ours ms sg data calls) c')
-      (forInc : EntryStep inc c (.other gov.progId) c') : JoinedStep inc gov c (.other gov.progId) c'
-  | third {c c' p} (forInc : EntryStep inc c (.other p) c') (forGov : EntryStep gov c (.other p) c') :
-      JoinedStep inc gov c (.other p) c'
+def IsGovProposal (c : Chain) (gov k : Pubkey) : Prop :=
+  IsRecord (c.acctOrEmpty k) gov GovProposal.size PROPOSAL
 
-/-- `d` is an instruction of this program that succeeded, as a step of such a history. -/
-def JoinedRun (inc gov : Deployment) (d : AddTarget) : Prop :=
-  d.pid = inc.progId ∧ JoinedStep inc gov d.c (.ours d.metas d.sg d.ix d.calls) d.committed
+def govProposalAt (c : Chain) (k : Pubkey) : GovProposal := GovProposal.readBytes (c.acctOrEmpty k).data
 
-/-- One proposal adds a target of a distributor at most once, ever, also after the target is closed, over any history
-of both programs and any others.
+/-- `b` is the proposal `a` at a later time. Only the votes and `passed` can differ: the votes only grow, and `passed`
+goes only from open (0) to passed (1) to vetoed (2). A veto is never vetoed. -/
+structure SameProposal (a b : GovProposal) : Prop where
+  same : b = { a with passed := b.passed, yesVotes := b.yesVotes, pad := b.pad }
+  votes : a.yesVotes ≤ b.yesVotes
+  passed : b.passed = a.passed ∨ (a.passed = 0 ∧ b.passed = 1) ∨
+    (a.passed ≤ 1 ∧ b.passed = 2 ∧ a.actionKind ≠ Percolator.GovernanceModule.VETO)
+
+/-- What the governance program `gov` keeps from `c` to the later `c'`. -/
+structure GovernanceKeeps (gov : Pubkey) (c c' : Chain) : Prop where
+  /-- A realm never gives a number twice. -/
+  oneProposalPerNumber : ∀ k k' : Pubkey, IsGovProposal c gov k → IsGovProposal c' gov k' →
+    (govProposalAt c k).realm = (govProposalAt c' k').realm →
+    (govProposalAt c k).proposalId = (govProposalAt c' k').proposalId →
+    k = k' ∧ SameProposal (govProposalAt c k) (govProposalAt c' k')
+  /-- A proposal that passed is there for ever, also after a veto. So a vetoed proposal is never passed again. -/
+  whatPassedStays : ∀ k : Pubkey, IsGovProposal c gov k → (govProposalAt c k).passed ≠ 0 →
+    (govProposalAt c k).actionKind ≠ Percolator.GovernanceModule.VETO →
+    IsGovProposal c' gov k ∧ SameProposal (govProposalAt c k) (govProposalAt c' k)
+
+/-- One instruction, or one instruction of another program, across which `gov` keeps its two rules. -/
+def GovernedStep (dep : Deployment) (gov : Pubkey) (c : Chain) (e : TxEntry) (c' : Chain) : Prop :=
+  EntryStep dep c e c' ∧ GovernanceKeeps gov c c'
+
+/-- Percolator's Governance keeps this over its own history (`PercolatorGovernanceKeeps`); that the two programs'
+histories join up is not proved. -/
+def PercolatorGovernanceKeeps : Prop := ∀ (dep : Deployment) (c c' : Chain),
+  Percolator.Governance.Audit.OnChain dep c → Percolator.Governance.Audit.Leads dep c c' →
+  GovernanceKeeps dep.progId c c'
+
+/-- One proposal adds a target of a distributor at most once, ever, also after the target is closed. ASSUMED of the
+governance program: `GovernanceKeeps` across the first call and across every step from there to the second, whoever
+runs it.
 
 A target that was added is taken back like this. While its weight has not started, the realm vetoes the proposal that
 added it (Governance's `VetoProposal` marks that same proposal as vetoed). Then anyone sends `VetoAdd` with that
 proposal: the target account closes and its rent goes back to who paid. A new proposal can add the same key again. -/
-def OneTargetPerProposal : Prop := ∀ (inc gov : Deployment) (d₁ d₂ : AddTarget) (between : List TxEntry),
-  Reached entry inc d₁.c → Percolator.Governance.Audit.OnChain gov d₁.c → d₁.cfg.before.govProgram = gov.progId →
-  JoinedRun inc gov d₁ → JoinedRun inc gov d₂ → HistoryPath (JoinedStep inc gov) d₁.committed between d₂.c →
+def OneTargetPerProposal : Prop := ∀ (dep : Deployment) (d₁ d₂ : AddTarget) (between : List TxEntry),
+  Reached entry dep d₁.c → Stepped dep d₁ → Stepped dep d₂ →
+  GovernanceKeeps d₁.cfg.before.govProgram d₁.c d₁.committed →
+  HistoryPath (GovernedStep dep d₁.cfg.before.govProgram) d₁.committed between d₂.c →
   d₁.cfg.key = d₂.cfg.key → d₁.prop.before.proposalId = d₂.prop.before.proposalId → False
 
 /-- A distributor applies a proposal for a rate or a weight once, also after the mark is closed. `votingEndSlot` is a
