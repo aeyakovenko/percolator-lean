@@ -239,6 +239,7 @@ structure Paid (c c' : Chain) (mkt p : Pubkey) : Prop where
   gain : gainKept c' mkt p = gainNow c mkt p
   owed : (marketAt c' mkt).totalPosPnl.toNat + gainKept c mkt p =
     (marketAt c mkt).totalPosPnl.toNat + gainKept c' mkt p
+  pool : (marketAt c mkt).realizedPool.toNat ≤ (marketAt c' mkt).realizedPool.toNat
 
 private theorem sum_here (ls : List Rec.Leg) (mkt : Pubkey) (f : Rec.Leg → Nat) :
     ((ls.filter (·.market = mkt)).map f).sum = (ls.map fun l => if l.market = mkt then f l else 0).sum := by
@@ -371,7 +372,6 @@ theorem moved {op : UInt8} (keeps : KeepsCounts) {c : Chain} {pid dex vault p : 
           rw [nothing l m here]
           rfl
       · rfl
-    refine ⟨money, gain, ?_⟩
     by_cases held : ∃ l ∈ r.mine, l.market = mkt
     · obtain ⟨l, inside, here⟩ := held
       have one := one_here h.ready.sane isM h.is inside here
@@ -386,6 +386,11 @@ theorem moved {op : UInt8} (keeps : KeepsCounts) {c : Chain} {pid dex vault p : 
         simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
         rfl
       have owed := (Proofs.PortfolioMoney.marketMoney r which happ l inside).2.2.2.2
+      have pool := (Proofs.PortfolioMoney.marketMoney r which happ l inside).1
+      rw [nothing l inside here, Nat.sub_zero] at pool
+      change (marketAt r.after l.market).realizedPool.toNat = (marketAt r.c l.market).realizedPool.toNat + _ at pool
+      rw [here] at pool
+      refine ⟨money, gain, ?_, pool ▸ Nat.le_add_right ..⟩
       rw [nothing l inside here, Nat.sub_zero] at owed
       change (marketAt r.after l.market).totalPosPnl.toNat + l.posPnl.toNat =
         (marketAt r.c l.market).totalPosPnl.toNat + r.gain l at owed
@@ -405,7 +410,7 @@ theorem moved {op : UInt8} (keeps : KeepsCounts) {c : Chain} {pid dex vault p : 
         rw [out mkt (fun e => absurd (isM.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)) fun m => by
           obtain ⟨l, inside, its⟩ := h.mem_keys (atKeys ▸ m)
           exact held ⟨l, inside, its⟩]
-      rw [same, gain, zero.1, zero.2]
+      exact ⟨money, gain, by rw [same, gain, zero.1, zero.2], by rw [same]; exact Nat.le_refl _⟩
   refine ⟨ready, move, fun l' inside => ?_, money, paid⟩
   have isAfter : PortfolioOf r.after r.pid r.dex.key r.portfolio.key := (portfolio _).mpr h.is
   have onceAfter := (sane.2.1 _ isAfter).2.2.1
@@ -495,7 +500,8 @@ theorem clear {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid dex v
     ∃ c', (∀ m c'', Unsigned pid c' m c'' → Unsigned pid c (m + 1) c'') ∧ Ready c' pid dex vault ∧
       Move c c' pid dex p ∧ Freed c' mkt p ∧ Headline.money c' p = Headline.money c p ∧
       gainKept c' mkt p = gainKept c mkt p ∧
-      (marketAt c' mkt).totalPosPnl = (marketAt c mkt).totalPosPnl := by
+      (marketAt c' mkt).totalPosPnl = (marketAt c mkt).totalPosPnl ∧
+      (marketAt c' mkt).realizedPool = (marketAt c mkt).realizedPool := by
   have different : mkt ≠ p := fun e => absurd (is.2.1.symm.trans (e ▸ h.is.2.1)) (by decide)
   have nodup : ([writable mkt, writable p].map TxAccMeta.key).Nodup := by
     simp [writable, different]
@@ -603,6 +609,8 @@ theorem clear {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid dex v
   change r.m' = _ at shape
   have owed : (marketAt r.after mkt).totalPosPnl = (marketAt c mkt).totalPosPnl :=
     (congrArg (·.totalPosPnl) shape :)
+  have pool : (marketAt r.after mkt).realizedPool = (marketAt c mkt).realizedPool :=
+    (congrArg (·.realizedPool) shape :)
   have mine : Headline.money r.after p = Headline.money c p := by
     have notVault : vault ∉ [mkt, p] := fun m => by
       have size := h.ready.token
@@ -666,7 +674,7 @@ theorem clear {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid dex v
         omega
       rw [empty, zero]
       rfl
-  refine ⟨r.after, fun m c'' next => ?_, ready, move, fun x member inMkt => ?_, mine, gain, owed⟩
+  refine ⟨r.after, fun m c'' next => ?_, ready, move, fun x member inMkt => ?_, mine, gain, owed, pool⟩
   · exact of_call Percolator.Core.itself r
       rfl ok next
   rcases (money.2.2 x).mp member with ⟨old, apart⟩ | ⟨flat, -⟩
@@ -728,14 +736,17 @@ theorem release (keeps : KeepsCounts) {pid dex vault mkt : Pubkey} : ∀ (todo :
       (∀ k, PortfolioOf c' pid dex k ↔ PortfolioOf c pid dex k) ∧ (∀ p ∈ todo, Freed c' mkt p) ∧
       (∀ q, q ∉ todo → PortfolioOf c pid dex q → c'.acctOrEmpty q = c.acctOrEmpty q) ∧
       (∀ p ∈ todo, Headline.money c p ≤ Headline.money c' p + lossNow c p) ∧
-      (NoGainCut c mkt todo → ∀ p ∈ todo, gainKept c' mkt p = gainNow c mkt p) := by
+      (NoGainCut c mkt todo → ∀ p ∈ todo, gainKept c' mkt p = gainNow c mkt p) ∧
+      (marketAt c mkt).realizedPool.toNat ≤ (marketAt c' mkt).realizedPool.toNat ∧
+      (NoGainCut c mkt todo → (marketAt c' mkt).totalPosPnl.toNat + (todo.map (gainKept c mkt)).sum =
+        (marketAt c mkt).totalPosPnl.toNat + (todo.map (gainNow c mkt)).sum) := by
   intro todo
   induction todo with
   | nil =>
     intro c _ ready _ _ _ is winding _
     exact ⟨0, c, Nat.le_refl _, fun m c'' rest => (Nat.zero_add m).symm ▸ rest, ready, is, winding,
       fun _ => Iff.rfl, fun p x => absurd x List.not_mem_nil, fun _ _ _ => rfl, fun p x => absurd x List.not_mem_nil,
-      fun _ p x => absurd x List.not_mem_nil⟩
+      fun _ p x => absurd x List.not_mem_nil, Nat.le_refl _, fun _ => by simp only [List.map_nil]⟩
   | cons p rest ih =>
     intro c once ready there lives numbers is winding each
     obtain ⟨isP, can⟩ := each p (List.mem_cons_self ..)
@@ -753,10 +764,10 @@ theorem release (keeps : KeepsCounts) {pid dex vault mkt : Pubkey} : ∀ (todo :
       have h1 := h.move ready1 move1 isP
       by_cases still : ∃ l ∈ positions c1 p, l.market = mkt ∧ l.side ≠ SIDE_FLAT
       · obtain ⟨l, inside, here, open_⟩ := still
-        obtain ⟨c2, path2, ready2, move2, freed, money, gain, owed⟩ :=
+        obtain ⟨c2, path2, ready2, move2, freed, money, gain, owed, pool⟩ :=
           clear h1 is1 winding1 legs inside here open_
         refine ⟨2, c2, Nat.le_refl _, fun m c'' next => ?_, ready2, move1.trans move2, freed,
-          money ▸ paid.money, gain.trans paid.gain, by rw [owed, gain]; exact paid.owed⟩
+          money ▸ paid.money, gain.trans paid.gain, by rw [owed, gain]; exact paid.owed, pool ▸ paid.pool⟩
         exact (Nat.add_comm m 2) ▸ path (m + 1) c'' (path2 m c'' next)
       · refine ⟨1, c1, by omega, fun m c'' next => (Nat.add_comm m 1) ▸ path m c'' next, ready1, move1,
           fun l inside here => ?_, paid⟩
@@ -775,7 +786,7 @@ theorem release (keeps : KeepsCounts) {pid dex vault mkt : Pubkey} : ∀ (todo :
       obtain ⟨isQ, canQ⟩ := each q (List.mem_cons_of_mem _ member)
       have hq : Holder c pid dex vault q := ⟨ready, isQ, there, lives, numbers⟩
       exact ⟨(move1.portfolio q).mpr isQ, (move1.keeps hq fun e => apart.1 (e ▸ member)).2 canQ⟩
-    obtain ⟨n', c', small', path', ready', is', winding', portfolios, done, untouched, money', gains'⟩ :=
+    obtain ⟨n', c', small', path', ready', is', winding', portfolios, done, untouched, money', gains', pool', owed'⟩ :=
       ih apart.2 ready1 h1.there h1.lives h1.numbered is1 winding1 others
     have headMoney : Headline.money c' p = Headline.money c1 p := by
       unfold Headline.money portfolioAt
@@ -797,32 +808,8 @@ theorem release (keeps : KeepsCounts) {pid dex vault mkt : Pubkey} : ∀ (todo :
       refine ⟨positionsSame, ?_, price, lossNow_same positionsSame fun l m => price l m l.side, isQ⟩
       unfold Headline.money portfolioAt
       rw [move1.others q ne isQ]
-    refine ⟨n + n', c', ?_, fun m c'' next => ?_, ready', is', winding',
-      fun k => (portfolios k).trans (move1.portfolio k), fun q member => ?_, fun q no isQ => ?_,
-      fun q member => ?_, fun room q member => ?_⟩
-    · simp only [List.length_cons]
-      omega
-    · rw [Nat.add_assoc]
-      exact path _ _ (path' m c'' next)
-    · rcases List.mem_cons.mp member with first | member
-      · subst first
-        have eq : c'.acctOrEmpty q = c1.acctOrEmpty q := untouched q apart.1 ((move1.portfolio q).mpr isP)
-        unfold Freed positions
-        rw [eq]
-        exact freed
-      · exact done q member
-    · have ne : q ≠ p := fun e => no (e ▸ List.mem_cons_self ..)
-      exact (untouched q (fun m => no (List.mem_cons_of_mem _ m)) ((move1.portfolio q).mpr isQ)).trans
-        (move1.others q ne isQ)
-    · rcases List.mem_cons.mp member with first | member
-      · subst first
-        rw [headMoney]
-        exact paid.money
-      · have same := restSame q member
-        rw [← same.2.1, ← same.2.2.2.1]
-        exact money' q member
-    · have rise : ∀ d : Chain, ∀ q, NoGainCut d mkt [q] ↔ (marketAt d mkt).totalPosPnl.toNat + rawRise d mkt q ≤
-          most := fun d q => by simp [NoGainCut, rawRise]
+    have facts : NoGainCut c mkt (p :: rest) → NoGainCut c1 mkt rest ∧ (∀ q ∈ rest, gainNow c1 mkt q =
+        gainNow c mkt q) := fun room => by
       have total : (marketAt c mkt).totalPosPnl.toNat + rawRise c mkt p + (rest.map (rawRise c mkt)).sum ≤
           most := by
         have all : (marketAt c mkt).totalPosPnl.toNat + (rawRise c mkt p + (rest.map (rawRise c mkt)).sum) ≤
@@ -865,68 +852,106 @@ theorem release (keeps : KeepsCounts) {pid dex vault mkt : Pubkey} : ∀ (todo :
         have gain := paid.gain
         omega
       have roomRest : NoGainCut c1 mkt rest := after
+      refine ⟨roomRest, fun q member => ?_⟩
+      have same := restSame q member
+      have isQ := same.2.2.2.2
+      unfold gainNow
+      rw [same.1]
+      refine congrArg List.sum (List.map_congr_left fun l m => ?_)
+      obtain ⟨has, here⟩ := List.mem_filter.mp m
+      have here : l.market = mkt := by simpa using here
+      have one := one_here ready.sane is isQ has here
+      have raw : rawRise c mkt q = (rawResult (marketAt c mkt) l).toNat := by
+        unfold rawRise
+        rw [one]
+        simp
+      have mine : l.posPnl.toNat ≤ (marketAt c mkt).totalPosPnl.toNat := by
+        have le := gainKept_le ready.sane is isQ
+        unfold gainKept at le
+        rw [one] at le
+        simpa using le
+      have mine1 : l.posPnl.toNat ≤ (marketAt c1 mkt).totalPosPnl.toNat := by
+        have le := gainKept_le ready1.sane is1 ((move1.portfolio q).mpr isQ)
+        unfold gainKept at le
+        rw [same.1, one] at le
+        simpa using le
+      have inRest : (rest.map (rawRise c1 mkt)).sum ≥ rawRise c1 mkt q := by
+        have le : ∀ (ks : List Pubkey), q ∈ ks → rawRise c1 mkt q ≤ (ks.map (rawRise c1 mkt)).sum := by
+          intro ks
+          induction ks with
+          | nil => exact fun m => absurd m List.not_mem_nil
+          | cons a ks ih =>
+            intro m
+            rw [List.map_cons, List.sum_cons]
+            rcases List.mem_cons.mp m with rfl | m
+            · exact Nat.le_add_right ..
+            · exact Nat.le_trans (ih m) (Nat.le_add_left ..)
+        exact le rest member
+      have inAll : rawRise c mkt q ≤ (rest.map (rawRise c mkt)).sum := by
+        rw [← List.map_congr_left riseSame, ← riseSame q member]
+        exact inRest
+      have price : ∀ side, index (marketAt c1 mkt) side = index (marketAt c mkt) side := fun side => by
+        have moved := same.2.2.1 l has side
+        rwa [here] at moved
+      have rawSame : rawResult (marketAt c1 mkt) l = rawResult (marketAt c mkt) l := by
+        unfold rawResult
+        rw [price]
+      have old := uncut (marketAt c mkt) (marketAt c mkt).totalPosPnl.toNat l (by omega) mine
+      have new := uncut (marketAt c1 mkt) (marketAt c1 mkt).totalPosPnl.toNat l (by
+        rw [rawSame, ← raw, ← riseSame q member]
+        omega) mine1
+      unfold Headline.booked Headline.result
+      rw [here]
+      rw [rawSame] at new
+      rcases old with old | ⟨flat, old⟩
+      · rcases new with new | ⟨flat, new⟩
+        · rw [old, new]
+        · have none : resultOf (marketAt c mkt) (marketAt c mkt).totalPosPnl.toNat l = 0 := ite_eq_left flat
+          rw [new, none]
+      · have none : resultOf (marketAt c1 mkt) (marketAt c1 mkt).totalPosPnl.toNat l = 0 := ite_eq_left flat
+        rw [old, none]
+    refine ⟨n + n', c', ?_, fun m c'' next => ?_, ready', is', winding',
+      fun k => (portfolios k).trans (move1.portfolio k), fun q member => ?_, fun q no isQ => ?_,
+      fun q member => ?_, fun room => ?_, Nat.le_trans paid.pool pool', fun room => ?_⟩
+    · simp only [List.length_cons]
+      omega
+    · rw [Nat.add_assoc]
+      exact path _ _ (path' m c'' next)
+    · rcases List.mem_cons.mp member with first | member
+      · subst first
+        have eq : c'.acctOrEmpty q = c1.acctOrEmpty q := untouched q apart.1 ((move1.portfolio q).mpr isP)
+        unfold Freed positions
+        rw [eq]
+        exact freed
+      · exact done q member
+    · have ne : q ≠ p := fun e => no (e ▸ List.mem_cons_self ..)
+      exact (untouched q (fun m => no (List.mem_cons_of_mem _ m)) ((move1.portfolio q).mpr isQ)).trans
+        (move1.others q ne isQ)
+    · rcases List.mem_cons.mp member with first | member
+      · subst first
+        rw [headMoney]
+        exact paid.money
+      · have same := restSame q member
+        rw [← same.2.1, ← same.2.2.2.1]
+        exact money' q member
+    · obtain ⟨roomRest, same⟩ := facts room
+      intro q member
       rcases List.mem_cons.mp member with first | member
       · subst first
         rw [headGain]
         exact paid.gain
       · rw [gains' roomRest q member]
-        have same := restSame q member
-        have isQ := same.2.2.2.2
-        unfold gainNow
-        rw [same.1]
-        refine congrArg List.sum (List.map_congr_left fun l m => ?_)
-        obtain ⟨has, here⟩ := List.mem_filter.mp m
-        have here : l.market = mkt := by simpa using here
-        have one := one_here ready.sane is isQ has here
-        have raw : rawRise c mkt q = (rawResult (marketAt c mkt) l).toNat := by
-          unfold rawRise
-          rw [one]
-          simp
-        have mine : l.posPnl.toNat ≤ (marketAt c mkt).totalPosPnl.toNat := by
-          have le := gainKept_le ready.sane is isQ
-          unfold gainKept at le
-          rw [one] at le
-          simpa using le
-        have mine1 : l.posPnl.toNat ≤ (marketAt c1 mkt).totalPosPnl.toNat := by
-          have le := gainKept_le ready1.sane is1 ((move1.portfolio q).mpr isQ)
-          unfold gainKept at le
-          rw [same.1, one] at le
-          simpa using le
-        have inRest : (rest.map (rawRise c1 mkt)).sum ≥ rawRise c1 mkt q := by
-          have le : ∀ (ks : List Pubkey), q ∈ ks → rawRise c1 mkt q ≤ (ks.map (rawRise c1 mkt)).sum := by
-            intro ks
-            induction ks with
-            | nil => exact fun m => absurd m List.not_mem_nil
-            | cons a ks ih =>
-              intro m
-              rw [List.map_cons, List.sum_cons]
-              rcases List.mem_cons.mp m with rfl | m
-              · exact Nat.le_add_right ..
-              · exact Nat.le_trans (ih m) (Nat.le_add_left ..)
-          exact le rest member
-        have inAll : rawRise c mkt q ≤ (rest.map (rawRise c mkt)).sum := by
-          rw [← List.map_congr_left riseSame, ← riseSame q member]
-          exact inRest
-        have price : ∀ side, index (marketAt c1 mkt) side = index (marketAt c mkt) side := fun side => by
-          have moved := same.2.2.1 l has side
-          rwa [here] at moved
-        have rawSame : rawResult (marketAt c1 mkt) l = rawResult (marketAt c mkt) l := by
-          unfold rawResult
-          rw [price]
-        have old := uncut (marketAt c mkt) (marketAt c mkt).totalPosPnl.toNat l (by omega) mine
-        have new := uncut (marketAt c1 mkt) (marketAt c1 mkt).totalPosPnl.toNat l (by
-          rw [rawSame, ← raw, ← riseSame q member]
-          omega) mine1
-        unfold Headline.booked Headline.result
-        rw [here]
-        rw [rawSame] at new
-        rcases old with old | ⟨flat, old⟩
-        · rcases new with new | ⟨flat, new⟩
-          · rw [old, new]
-          · have none : resultOf (marketAt c mkt) (marketAt c mkt).totalPosPnl.toNat l = 0 := ite_eq_left flat
-            rw [new, none]
-        · have none : resultOf (marketAt c1 mkt) (marketAt c1 mkt).totalPosPnl.toNat l = 0 := ite_eq_left flat
-          rw [old, none]
+        exact same q member
+    · obtain ⟨roomRest, same⟩ := facts room
+      have kept : rest.map (gainKept c1 mkt) = rest.map (gainKept c mkt) := List.map_congr_left fun q member => by
+        unfold gainKept
+        rw [(restSame q member).1]
+      have now := owed' roomRest
+      rw [kept, List.map_congr_left same] at now
+      have mine := paid.owed
+      have gain := paid.gain
+      simp only [List.map_cons, List.sum_cons]
+      omega
 
 /-- The wind-down, if the market still needs one: it changes no money and no price, and it lets `p` be settled. -/
 theorem windsDown {c : Chain} {pid dex vault mkt p : Pubkey} (ready : Ready c pid dex vault) (there : DexOf c pid dex)
@@ -1044,6 +1069,11 @@ theorem wayOut (keeps : KeepsCounts) (c : Chain) (pid dex mkt vault : Pubkey) (h
       MarketOf c' pid dex mkt ∧ (marketAt c' mkt).status = STATUS_RESOLVED ∧
       (∀ p, PortfolioOf c' pid dex p → ∀ l ∈ positions c' p, l.market ≠ mkt) ∧
       (marketAt c' mkt).resolvedNum ≤ (marketAt c' mkt).resolvedDen ∧
+      (NoGainCut c mkt holders →
+        let owed := (marketAt c mkt).totalPosPnl.toNat + (holders.map (gainNow c mkt)).sum -
+          (holders.map (gainKept c mkt)).sum
+        (marketAt c' mkt).resolvedDen.toNat = owed ∧
+        min (marketAt c mkt).realizedPool.toNat owed ≤ (marketAt c' mkt).resolvedNum.toNat) ∧
       (NoGainCut c mkt holders → ∀ p ∈ holders,
         Headline.money c p + gainNow c mkt p * (marketAt c' mkt).resolvedNum.toNat /
           (marketAt c' mkt).resolvedDen.toNat ≤ Headline.money c' p + lossNow c p) := by
@@ -1062,12 +1092,14 @@ theorem wayOut (keeps : KeepsCounts) (c : Chain) (pid dex mkt vault : Pubkey) (h
       (∀ k, PortfolioOf c1 pid dex k ↔ PortfolioOf c pid dex k) ∧
       (∀ p, PortfolioOf c pid dex p → positions c1 p = positions c p) ∧ (∀ p ∈ holders, Settles c1 p) ∧
       (∀ p, PortfolioOf c pid dex p → Headline.money c1 p = Headline.money c p ∧ lossNow c1 p = lossNow c p ∧
-        gainNow c1 mkt p = gainNow c mkt p ∧ rawRise c1 mkt p = rawRise c mkt p) ∧
-      (marketAt c1 mkt).totalPosPnl = (marketAt c mkt).totalPosPnl := by
+        gainNow c1 mkt p = gainNow c mkt p ∧ rawRise c1 mkt p = rawRise c mkt p ∧
+        gainKept c1 mkt p = gainKept c mkt p) ∧
+      (marketAt c1 mkt).totalPosPnl = (marketAt c mkt).totalPosPnl ∧
+      (marketAt c1 mkt).realizedPool = (marketAt c mkt).realizedPool := by
     rcases state with winding | ⟨active, stale⟩
     · exact ⟨0, c, by omega, fun m c'' next => (Nat.zero_add m).symm ▸ next, ready, is, winding, there, lives,
         numbers, fun _ => Iff.rfl, fun _ _ => rfl, fun p member => canC p member winding,
-        fun _ _ => ⟨rfl, rfl, rfl, rfl⟩, rfl⟩
+        fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl⟩
     obtain ⟨d, atC, atPid, nobody, ok, ready1, slot, is1, after, rest⟩ := windDown ready is active stale
     have dexSame : d.after.acctOrEmpty dex = c.acctOrEmpty dex :=
       rest dex fun e => absurd (there.2.1.symm.trans (e ▸ is.2.1)) (by decide)
@@ -1101,7 +1133,7 @@ theorem wayOut (keeps : KeepsCounts) (c : Chain) (pid dex mkt vault : Pubkey) (h
         rw [same]
         exact numbers k old
     refine ⟨1, d.after, Nat.le_refl _, fun m c'' next => ?_, ready1, is1, by rw [after], ?_, dexSame ▸ lives, numbers1,
-      portfolios, positionsSame, fun p member l inside => ?_, fun p x => ?_, by rw [after]⟩
+      portfolios, positionsSame, fun p member l inside => ?_, fun p x => ?_, by rw [after], by rw [after]⟩
     · have step := of_call Percolator.Core.itself d
         nobody ok (atPid ▸ next)
       rw [atC, atPid] at step
@@ -1135,7 +1167,9 @@ theorem wayOut (keeps : KeepsCounts) (c : Chain) (pid dex mkt vault : Pubkey) (h
       · rw [here, after]
       · unfold marketAt
         rw [rest k here]
-    refine ⟨?_, lossNow_same (positionsSame p x) fun l _ => price _ _, ?_, ?_⟩
+    refine ⟨?_, lossNow_same (positionsSame p x) fun l _ => price _ _, ?_, ?_, by
+      unfold gainKept
+      rw [positionsSame p x]⟩
     · unfold Headline.money portfolioAt
       rw [portfolioSame p (.inr x)]
     · unfold gainNow
@@ -1153,9 +1187,10 @@ theorem wayOut (keeps : KeepsCounts) (c : Chain) (pid dex mkt vault : Pubkey) (h
       unfold rawResult
       rw [price]
   obtain ⟨n0, c1, small0, path0, ready1, is1, winding1, there1, lives1, numbers1, portfolios1, positions1, can1,
-    same1, owed1⟩ := down
+    same1, owed1, pool1⟩ := down
   -- close every holder's position
-  obtain ⟨n1, c2, small1, path1, ready2, is2, winding2, portfolios2, freed, untouched, money2, gains2⟩ :=
+  obtain ⟨n1, c2, small1, path1, ready2, is2, winding2, portfolios2, freed, untouched, money2, gains2, pool2,
+    owed2⟩ :=
     release keeps holders once ready1 there1 lives1 numbers1 is1 winding1
       fun p member => ⟨(portfolios1 p).mpr (each p member), can1 p member⟩
   have flat : ∀ p, PortfolioOf c2 pid dex p → ∀ l ∈ positions c2 p, l.market = mkt →
@@ -1181,7 +1216,7 @@ theorem wayOut (keeps : KeepsCounts) (c : Chain) (pid dex mkt vault : Pubkey) (h
         rw [untouched p member x1]
       exact covered p x0 ⟨l, same ▸ inside, here⟩
   -- resolve, then every gain is claimed
-  obtain ⟨d, atC, atPid, nobody, ok, ready3, is3, resolved, ratio, rest⟩ :=
+  obtain ⟨d, atC, atPid, nobody, ok, ready3, is3, resolved, ratio, fixed, rest⟩ :=
     resolve ready2 is2 winding2 holders holdersCover fun p x l inside here => (flat p x l inside here).1
   have portfolioSame : ∀ k, PortfolioOf d.after pid dex k → d.after.acctOrEmpty k = c2.acctOrEmpty k := fun k x =>
     rest k fun e => by
@@ -1211,14 +1246,31 @@ theorem wayOut (keeps : KeepsCounts) (c : Chain) (pid dex mkt vault : Pubkey) (h
   have step := of_call Percolator.Core.itself d
     nobody ok (atPid ▸ path2)
   rw [atC, atPid] at step
-  refine ⟨n0 + (n1 + (n2 + 1)), c4, by omega, path0 _ _ (path1 _ _ step), is4, resolved4, gone,
-    by rw [num, den]; exact ratio, fun room p member => ?_⟩
-  have isP := each p member
-  have room1 : NoGainCut c1 mkt holders := by
+  have roomed : NoGainCut c mkt holders → NoGainCut c1 mkt holders := fun room => by
     have all : (marketAt c mkt).totalPosPnl.toNat + (holders.map (rawRise c mkt)).sum ≤ most := room
     change (marketAt c1 mkt).totalPosPnl.toNat + (holders.map (rawRise c1 mkt)).sum ≤ most
-    rw [owed1, List.map_congr_left fun q m => (same1 q (each q m)).2.2.2]
+    rw [owed1, List.map_congr_left fun q m => (same1 q (each q m)).2.2.2.1]
     exact all
+  refine ⟨n0 + (n1 + (n2 + 1)), c4, by omega, path0 _ _ (path1 _ _ step), is4, resolved4, gone,
+    by rw [num, den]; exact ratio, fun room => ?_, fun room p member => ?_⟩
+  · have now := owed2 (roomed room)
+    have kept : holders.map (gainKept c1 mkt) = holders.map (gainKept c mkt) :=
+      List.map_congr_left fun q m => (same1 q (each q m)).2.2.2.2
+    have gains : holders.map (gainNow c1 mkt) = holders.map (gainNow c mkt) :=
+      List.map_congr_left fun q m => (same1 q (each q m)).2.2.1
+    rw [kept, gains, owed1] at now
+    have den2 : (marketAt c4 mkt).resolvedDen.toNat = (marketAt c mkt).totalPosPnl.toNat +
+        (holders.map (gainNow c mkt)).sum - (holders.map (gainKept c mkt)).sum := by
+      rw [den, fixed.2]
+      omega
+    refine ⟨den2, ?_⟩
+    have pool : (marketAt c mkt).realizedPool.toNat ≤ (marketAt c2 mkt).realizedPool.toNat := pool1 ▸ pool2
+    rw [← den2, num, den, fixed.1, fixed.2, UInt64.min_def]
+    split
+    · next le => omega
+    · exact Nat.min_le_right ..
+  have isP := each p member
+  have room1 := roomed room
   obtain ⟨portfolio3, -⟩ := flat3 p (isThen p member)
   have account : d.after.acctOrEmpty p = c2.acctOrEmpty p := portfolioSame p (isThen p member)
   have before : Headline.money d.after p = Headline.money c2 p := by
@@ -1248,9 +1300,10 @@ theorem nobodyStuck : NobodyStuck := nobodyStuck_of keepsCounts
 /-- **Each holder keeps this much.** -/
 theorem keepsTheirMoney : KeepsTheirMoney := by
   intro c pid dex mkt vault holders sane exact_ backed _ token few there sizes is state once each covered others room
-  obtain ⟨calls, c', small, run, isM, resolved, gone, ratio, floor⟩ := wayOut keepsCounts c pid dex mkt vault holders
-    sane exact_ backed token few there sizes is state once each covered others
-  exact ⟨calls, c', small, run, isM, resolved, gone, ratio, floor room⟩
+  obtain ⟨calls, c', small, run, isM, resolved, gone, ratio, fixed, floor⟩ :=
+    wayOut keepsCounts c pid dex mkt vault holders sane exact_ backed token few there sizes is state once each covered
+      others
+  exact ⟨calls, c', small, run, isM, resolved, gone, (fixed room).1, (fixed room).2, ratio, floor room⟩
 
 /-- **My own way out** needs nobody: at most 3 calls. -/
 theorem ownExit : OwnExit := by
@@ -1267,7 +1320,7 @@ theorem ownExit : OwnExit := by
   obtain ⟨n0, c1, small0, path0, ready1, is1, winding1, there1, lives1, numbers1, isP1, can1, money, loss, gain,
       room⟩ :=
     down
-  obtain ⟨n1, c2, small1, path1, -, -, -, -, freed, -, low, kept⟩ :=
+  obtain ⟨n1, c2, small1, path1, -, -, -, -, freed, -, low, kept, -, -⟩ :=
     release keepsCounts [p] (by simp) ready1 there1 lives1 numbers1 is1 winding1
       fun q m => List.mem_singleton.mp m ▸ ⟨isP1, can1⟩
   have mine := List.mem_singleton.mpr (rfl : p = p)

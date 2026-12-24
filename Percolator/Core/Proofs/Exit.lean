@@ -255,6 +255,8 @@ theorem resolve {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex va
     ∃ d : ResolveCall, d.c = c ∧ d.pid = pid ∧ d.sg = [] ∧ d.ok ∧ Ready d.after pid dex vault ∧
       MarketOf d.after pid dex mkt ∧ (marketAt d.after mkt).status = STATUS_RESOLVED ∧
       (marketAt d.after mkt).resolvedNum ≤ (marketAt d.after mkt).resolvedDen ∧
+      ((marketAt d.after mkt).resolvedNum = min (marketAt c mkt).realizedPool (marketAt c mkt).totalPosPnl ∧
+        (marketAt d.after mkt).resolvedDen = (marketAt c mkt).totalPosPnl) ∧
       ∀ k, k ≠ mkt → d.after.acctOrEmpty k = c.acctOrEmpty k := by
   have fits : AgaveTxBounds c [writable mkt] [] (ByteArray.mk #[IxOp.resolveMarket]) :=
     setup (pid := pid) r.sizes (by simp) (by decide) (by simp)
@@ -323,7 +325,12 @@ theorem resolve {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex va
       · exact UInt64.le_refl _
     unfold settled handOn ResolveCall.resolved
     split <;> (try split) <;> exact least
-  refine ⟨d, rfl, rfl, rfl, ok, ready, ⟨after.2.1, after.2.2.1, after.2.2.2, ?_⟩, moved ▸ kept.1, moved ▸ ratio, out⟩
+  have fixed : (settled d.resolved).resolvedNum = min (marketAt c mkt).realizedPool (marketAt c mkt).totalPosPnl ∧
+      (settled d.resolved).resolvedDen = (marketAt c mkt).totalPosPnl := by
+    unfold settled handOn ResolveCall.resolved
+    split <;> (try split) <;> exact ⟨rfl, rfl⟩
+  refine ⟨d, rfl, rfl, rfl, ok, ready, ⟨after.2.1, after.2.2.1, after.2.2.2, ?_⟩, moved ▸ kept.1, moved ▸ ratio,
+    moved ▸ fixed, out⟩
   rw [moved, kept.2]
   exact is.2.2.2
 

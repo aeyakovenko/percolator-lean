@@ -127,9 +127,14 @@ def OwnExit : Prop := ∀ (c : Chain) (pid dex mkt vault p : Pubkey),
     Headline.money c p ≤ Headline.money c' p + lossNow c p ∧
     (NoGainCut c mkt [p] → gainKept c' mkt p = gainNow c mkt p)
 
+/-- What the market owes once every holder's result is booked. -/
+def owedThen (c : Chain) (mkt : Pubkey) (holders : List Pubkey) : Nat :=
+  (marketAt c mkt).totalPosPnl.toNat + (holders.map (gainNow c mkt)).sum - (holders.map (gainKept c mkt)).sum
+
 /-- **Nobody's money gets stuck, and this much of it is theirs**: after the calls of `NobodyStuck`, each holder has at
-    least what they had, less `lossNow`, plus their gain in this market at the market's payout ratio. The ratio is fixed
-    when the market is resolved: what it has left then over all gains that it owes, at most 1. -/
+    least what they had, less `lossNow`, plus their gain in this market at the market's payout ratio. The ratio is what
+    the market has left when it is resolved over all that it owes then, at most 1. It owes `owedThen`, and what it has
+    left is at least what its pool holds now: so a lower bound of the payout is known today. -/
 def KeepsTheirMoney : Prop := ∀ (c : Chain) (pid dex mkt vault : Pubkey) (holders : List Pubkey),
   Sane c pid dex → ExactCounts c pid dex → VaultCovers c pid dex vault → vault = (Rec.Dex.readBytes
     (c.acctOrEmpty dex).data).vaultPda → (c.acctOrEmpty vault).data.size = 165 → tokens c vault < most →
@@ -148,6 +153,8 @@ def KeepsTheirMoney : Prop := ∀ (c : Chain) (pid dex mkt vault : Pubkey) (hold
     MarketOf c' pid dex mkt ∧ (marketAt c' mkt).status = STATUS_RESOLVED ∧
     (∀ p, PortfolioOf c' pid dex p → ∀ l ∈ positions c' p, l.market ≠ mkt) ∧
     let m := marketAt c' mkt
+    m.resolvedDen.toNat = owedThen c mkt holders ∧
+    min (marketAt c mkt).realizedPool.toNat (owedThen c mkt holders) ≤ m.resolvedNum.toNat ∧
     m.resolvedNum ≤ m.resolvedDen ∧ ∀ p ∈ holders,
       Headline.money c p + gainNow c mkt p * m.resolvedNum.toNat / m.resolvedDen.toNat ≤
         Headline.money c' p + lossNow c p
@@ -187,6 +194,8 @@ def KeepsTheirMoneyEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : 
     MarketOf c' dep.progId dex mkt ∧ (marketAt c' mkt).status = STATUS_RESOLVED ∧
     (∀ p, PortfolioOf c' dep.progId dex p → ∀ l ∈ positions c' p, l.market ≠ mkt) ∧
     let m := marketAt c' mkt
+    m.resolvedDen.toNat = owedThen c mkt holders ∧
+    min (marketAt c mkt).realizedPool.toNat (owedThen c mkt holders) ≤ m.resolvedNum.toNat ∧
     m.resolvedNum ≤ m.resolvedDen ∧ ∀ p ∈ holders,
       Headline.money c p + gainNow c mkt p * m.resolvedNum.toNat / m.resolvedDen.toNat ≤
         Headline.money c' p + lossNow c p
