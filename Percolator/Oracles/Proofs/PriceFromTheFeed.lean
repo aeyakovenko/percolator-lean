@@ -94,13 +94,10 @@ theorem only_its_crank {ada core : Deployment} {c c' : Chain} {metas : List TxAc
 
 The crank reads the unix time and signs with seeds that it names: `Handler.untimed_linked` turns its run into one of
 `entry`, and `Handler.accepted_all` says what a linked callee did. -/
-theorem crank_runs_core (d : Crank) (ok : d.ok) (deployed : Deployed d.core.key Percolator.Core.program d.cpi d.linked) :
-    ∃ u c₀ after, d.facts.decides = .ok u ∧ SameContents d.asked c₀ d.c ∧
-      CalleeRan d.core.key Percolator.Core.program (request u) d.asked c₀ after ∧
-      ((after.acctOrEmpty d.market.key).data.size = (d.c.acctOrEmpty d.market.key).data.size →
-      (d.c.acctOrEmpty d.market.key).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat →
-        CpiAccountSnapshot.of (d.committed.acctOrEmpty d.market.key) =
-          CpiAccountSnapshot.of (after.acctOrEmpty d.market.key)) := by
+/-- The crank's call was made, to the program that the adapter names, and it wrote nothing before it. -/
+theorem crank_accepted (d : Crank) (ok : d.ok) (linked : pubkeyToBytes d.core.key ∈ d.linked) :
+    ∃ u, d.facts.decides = .ok u ∧ (d.market.key, true, false) ∈ d.asked ∧
+      AcceptedAll d.cpi d.core.key (request u) d.asked d.pid [] d.c d.committed := by
   obtain ⟨unique, adapter, market, writable, same, u, decided⟩ := (AdapterCrankPromises.did d ok).choose_spec.choose_spec.2.1
   obtain ⟨st, read⟩ := AdapterCrankPromises.read_ok d same
   obtain ⟨-, plan, -⟩ := AdapterCrankPromises.read_iff d read
@@ -122,11 +119,20 @@ theorem crank_runs_core (d : Crank) (ok : d.ok) (deployed : Deployed d.core.key 
   have all := Handler.accepted_all (fun _ => adapterCrankHandler d.c.unixTimestamp) (AdapterCrankPromises.safe _)
     (AdapterCrankPromises.bounded _) (spec := AdapterCrankPromises.updateCall) AdapterCrankPromises.sized
     (when_ := fun _ _ _ => true) (fun a slot new p => AdapterCrankPromises.after_eq d.c.unixTimestamp slot a slot new p)
-    rfl d.fits run d.enough read (plan.trans decided) rfl (by rw [program]; exact deployed.1)
+    rfl d.fits run d.enough read (plan.trans decided) rfl (by rw [program]; exact linked)
   dsimp only at all
   rw [program] at all
+  exact ⟨u, decided, List.mem_cons_self, all⟩
+
+theorem crank_runs_core (d : Crank) (ok : d.ok) (deployed : Deployed d.core.key Percolator.Core.program d.cpi d.linked) :
+    ∃ u c₀ after, d.facts.decides = .ok u ∧ SameContents d.asked c₀ d.c ∧
+      CalleeRan d.core.key Percolator.Core.program (request u) d.asked c₀ after ∧
+      ((after.acctOrEmpty d.market.key).data.size = (d.c.acctOrEmpty d.market.key).data.size →
+      (d.c.acctOrEmpty d.market.key).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat →
+        CpiAccountSnapshot.of (d.committed.acctOrEmpty d.market.key) =
+          CpiAccountSnapshot.of (after.acctOrEmpty d.market.key)) := by
+  obtain ⟨u, decided, listed, all⟩ := crank_accepted d ok deployed.1
   obtain ⟨c₁, c₀, after, wrote, held, called, holds⟩ := all.ran deployed
-  have listed : (d.market.key, true, false) ∈ d.asked := List.mem_cons_self
   have untouched : ∀ k, c₁.acctOrEmpty k = d.c.acctOrEmpty k := fun k => wrote.others k (fun h => nomatch h)
   refine ⟨u, c₀, after, decided, fun a member => ?_, called, fun size small => ?_⟩
   · exact (held a member).trans (by rw [untouched])

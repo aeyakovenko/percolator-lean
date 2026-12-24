@@ -3,9 +3,8 @@ import Percolator.Oracles.Proofs.PriceFromTheFeedExample
 /-!
 # A Crank on the chain of the example, with the real Core
 
-On `ready` (see `PriceFromTheFeedExample`) a Crank is allowed, the real Core takes its price, and it succeeds. The Crank
-is NOT yet shown as a `Step` of the history: that needs the market that it leaves, which is step 4 of the goal file, and
-waits for the next lean-svm pin.
+On `ready` (see `PriceFromTheFeedExample`) a Crank is allowed, the real Core takes its price, and it succeeds.
+`PriceFromTheFeedExamplePrice` shows it as a `Step` of the history.
 -/
 set_option autoImplicit false
 
@@ -141,7 +140,13 @@ end
 
 /-- A Crank on the reached chain succeeds, with the real Core deployed behind it. -/
 theorem crank : ∃ d : Crank, d.c = ready ∧ d.pid = ada.progId ∧ d.adapter.key = adapter ∧ d.market.key = market ∧
-    d.facts.decides = .ok update ∧ d.ok ∧ Deployed coreId Percolator.Core.program d.cpi d.linked := by
+    d.facts.decides = .ok update ∧ d.ok ∧ Deployed coreId Percolator.Core.program d.cpi d.linked ∧
+    d.core.key = coreId ∧ d.metas = crankMetas ∧ d.sg = [] ∧
+    -- if the call is made, what comes back in the market is what the price instruction leaves
+    (∀ c₂ mem inv mem', Presents mem inv coreId (Percolator.Oracles.Audit.AdapterCrank.request update) d.asked d.c →
+      d.cpi mem inv = (0, mem') → WrittenBack mem' inv d.asked c₂ →
+      CpiAccountSnapshot.of (c₂.acctOrEmpty market) =
+        CpiAccountSnapshot.of (priceCall.committed.acctOrEmpty market)) := by
   obtain ⟨real, isCore, isData, isAccounts, isStart, isEntry, isLeft⟩ :=
     Percolator.Core.Proofs.PriceAnswers.payment priceCall rfl rfl rfl priceAllowed (by decide +kernel)
   replace isCore : real.program = coreId := isCore
@@ -154,7 +159,22 @@ theorem crank : ∃ d : Crank, d.c = ready ∧ d.pid = ada.progId ∧ d.adapter.
     decide +kernel
   have deployed : Deployed coreId Percolator.Core.program real.cpi [pubkeyToBytes coreId] :=
     isEntry ▸ isCore ▸ real.deployed
-  refine ⟨crankOf real.cpi policy, rfl, rfl, rfl, rfl, decided policy, ?_, deployed⟩
+  have back : ∀ c₂ mem inv mem',
+      Presents mem inv coreId (Percolator.Oracles.Audit.AdapterCrank.request update)
+        (Percolator.Core.Audit.PriceAnswers.asked market authority) ready →
+      real.cpi mem inv = (0, mem') →
+      WrittenBack mem' inv (Percolator.Core.Audit.PriceAnswers.asked market authority) c₂ →
+      CpiAccountSnapshot.of (c₂.acctOrEmpty market) =
+        CpiAccountSnapshot.of (priceCall.committed.acctOrEmpty market) := by
+    intro c₂ mem inv mem' shown run written
+    rw [← isCore, ← isData, ← isAccounts] at shown
+    rw [← isAccounts] at written
+    rw [← isLeft]
+    exact real.left_written (c₁ := ready) (by
+      rw [isStart]
+      exact fun _ _ => rfl) shown run written (a := (market, true, false))
+      (by rw [isAccounts]; exact List.mem_cons_self) rfl
+  refine ⟨crankOf real.cpi policy, rfl, rfl, rfl, rfl, decided policy, ?_, deployed, rfl, rfl, rfl, back⟩
   refine AdapterCrankReal.succeedsWithTheRealCore _ (allowed policy) (address policy)
     ⟨marketPlain policy, fun u is => ?_⟩
   obtain rfl : update = u := Except.ok.inj ((decided policy).symm.trans is)
