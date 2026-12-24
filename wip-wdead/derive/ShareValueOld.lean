@@ -12,6 +12,8 @@ Core does to a buffer is in `BufferByRow.lean`, next to this file.
 
 - ins_lp_share_conservation_unconditional_core: insurance_share (over a real history of both programs, any other
   programs in between; the old one spoke of a list of numbers)
+- ins_lp_share_conservation, ins_lp_share_conservation_compiled: insurance_share, and for all holders together claims,
+  receipts_claims
 - CompiledInsStep.combined: core_law for an instruction of Core. The other case, a deposit or a withdrawal, is w272:
   DeriveDeposit.fair_price, DeriveWithdraw.is_a_pool_step
 - core_mktInsStepLaw_refines_insPoolTrace: law_is_a_pool_trace, core_step_is_a_pool_trace
@@ -55,6 +57,37 @@ theorem insurance_share (never : InsuranceNeverFalls) {es : List TxEntry} (was :
   unfold NoLess behind at fair
   rw [backing_paired start, backing_paired end_, ite_eq_left kind, ite_eq_left kind'] at fair
   exact fair
+
+theorem div_add_div_le (x y s : Nat) : x / s + y / s ≤ (x + y) / s := by
+  rcases Nat.eq_zero_or_pos s with rfl | pos
+  · simp
+  · refine (Nat.le_div_iff_mul_le pos).mpr ?_
+    have hx := Nat.div_mul_le_self x s
+    have hy := Nat.div_mul_le_self y s
+    rw [Nat.add_mul]
+    omega
+
+/-- The parts of all holders together are at most what is there. -/
+theorem claims (all total : Nat) (holders : List Nat) (fits : holders.sum ≤ total) :
+    (holders.map fun mine => mine * all / total).sum ≤ all := by
+  suffices h : (holders.map fun mine => mine * all / total).sum ≤ holders.sum * all / total from
+    Nat.le_trans h (Nat.div_le_of_le_mul (Nat.mul_le_mul_right all fits))
+  clear fits
+  induction holders with
+  | nil => simp
+  | cons mine rest ih =>
+    simp only [List.map_cons, List.sum_cons, Nat.add_mul]
+    exact Nat.le_trans (Nat.add_le_add_left ih _) (div_add_div_le _ _ _)
+
+/-- The parts of all real receipts of a pool together are at most what is behind it, in any state of any history. -/
+theorem receipts_claims (history : HistoryPromises) (was : Pooled ins core c k) (receipts : List Pubkey)
+    (distinct : receipts.Nodup) (of : ∀ r ∈ receipts, IsReceipt c ins.progId r ∧ (receiptAt c r).pool = k) :
+    ((receipts.map fun r => (receiptAt c r).shares.toNat).map fun mine =>
+      mine * behind core c k / shares c k).sum ≤ behind core c k := by
+  refine claims _ _ _ ?_
+  rcases (history.1 ins c k receipts was.1 was.2.2.2.1 distinct of).1 with some_ | ⟨-, none_⟩
+  · exact Nat.le_trans (Nat.le_add_right _ _) some_
+  · exact Nat.le_trans (Nat.le_of_eq none_) (Nat.zero_le _)
 
 /-- The old model of an insurance pool: lying, lent, shares, resolved. -/
 inductive InsPoolStep (maxFrontBps : Nat) : (Nat × Nat × Nat × Bool) → (Nat × Nat × Nat × Bool) → Prop
