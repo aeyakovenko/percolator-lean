@@ -1,5 +1,7 @@
 import Percolator.Core.Audit.Never
-import Percolator.Core.Proofs.LentStep
+import Percolator.Core.Proofs.BufferRows
+import Percolator.Core.Proofs.LentSteps
+import Percolator.Core.Proofs.RowTables
 
 /-! # Each price update costs a market's buffer at most one step (percolator-lean#444, goal 2)
 
