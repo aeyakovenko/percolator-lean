@@ -16,9 +16,14 @@ MatcherRejectsBadAuthOrPausedOrUnknown: `V.rejects` (with `V.refused_unchanged`)
 MatcherUpdateAuthAndImmutableAllowlist: `V.matcher_config_requires_authority`, and `update_apart` (context is not
   the owner's account).
 LimitBookPromises: replaced by decision: fills by CPI became quotes (`FillWorks` -> `QuoteWorks`, `SomeFill` ->
-  `SomeQuote`, `QuoteGoodAnswer` added). The other sentences have the same text, with `Quoting` for `Fill`, and are in
-  today's bundle: `limitBook_kept`. Which order answers a row changed by decision (`Answer`).
+  `SomeQuote`, `QuoteGoodAnswer` added). The other sentences have the same names and wording, with `Quoting` for `Fill`,
+  and are in today's bundle: `limitBook_kept`. Words under them did change: `CanAnswer` (reduce-only means "closes a
+  position"; "not in ramp" is now "old price or cut"; the band always applies) and `CallerIs` (instruction data of
+  length at least 1, was 20). Which order answers a row changed by decision (`Answer`).
 MatchersAllPromises: today's bundle of the same name, `Proofs.matchers_all_complete`.
+The old examples (NV): `V.init_nv`, `V.update_nv`, `V.quote_nv`, `V.rejects_nv`.
+`V.matcher_config_requires_authority` leaves out that context and owner differ (`update_apart`) and that the context stays
+the program's (`Update`'s `OnlyDataChanges`).
 -/
 
 set_option autoImplicit false
@@ -27,6 +32,11 @@ namespace MatcherOldFromNew
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.LimitBook.Audit
 open Percolator.Matchers.Proofs
+
+#check @Percolator.Verify.PromisePropAmm.init_nv
+#check @Percolator.Verify.PromisePropAmm.update_nv
+#check @Percolator.Verify.PromisePropAmm.quote_nv
+#check @Percolator.Verify.PromisePropAmm.rejects_nv
 
 theorem update_apart (exactly : Percolator.PropAmm.Audit.UpdateExactlyWhenAllowed) (d : Percolator.PropAmm.Audit.Update)
     (ok : d.ok) : d.context.key ≠ d.owner.key := by
