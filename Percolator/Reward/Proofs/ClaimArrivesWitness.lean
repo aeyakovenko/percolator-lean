@@ -14,9 +14,8 @@ import Percolator.Reward.Proofs.StartEpochWorks
 # Percolator.Reward.Proofs.ClaimArrivesWitness
 
 The chain and the `cpi` of the witness that the premises of `ClaimArrives` hold together: the `cpi` answers a claim
-of 500,000 with what one instruction of Percolator Core leaves. Nothing is evaluated through the two programs: that
-the claim
-succeeds in Core, and that `StartEpoch` succeeds, are Core's and Reward's `Works`.
+of 500,000 with what one instruction of Percolator Core leaves. Nothing is evaluated through Core: that the claim
+succeeds there is Core's `Works`.
 -/
 set_option autoImplicit false
 

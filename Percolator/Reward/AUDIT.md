@@ -38,7 +38,11 @@ running epoch (6); anybody can settle an epoch that is over (7); a bidder can al
   cannot pay, and these sentences say nothing about that.
 - Nobody outside the program signs for one of the program's addresses (`ProgramAddresses`).
 - No other reward has this reward's authority (`OwnAuthority`). Two that do would be a SHA-256 collision.
-- The reward program is not SPL Token.
+- The reward program is not SPL Token and not the System program.
+
+Sentences 7 and 8 also ask what the one call needs: the accounts are writable where the call writes, the token accounts
+are not frozen, the bids to burn are in the balance and the supply, and the bidder's account can hold the receipt's
+lamports within 64 bits.
 
 These premises can hold together with a running epoch: `Proofs/HistoryWitness.lean` shows it. It takes that the
 program's addresses do not include Core's vault, which only a SHA-256 collision would break.

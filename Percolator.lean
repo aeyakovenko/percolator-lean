@@ -171,12 +171,14 @@ import Percolator.Reward.Proofs.StartEpochChecks
 import Percolator.Reward.Proofs.StartEpochRun
 import Percolator.Reward.Proofs.StartEpochPromises
 import Percolator.Reward.Proofs.StartEpochWitness
+import Percolator.Reward.Proofs.StartEpochAllowed
 import Percolator.Reward.Proofs.StartEpochWorks
 import Percolator.Reward.Proofs.ClaimArrives
 import Percolator.Reward.Proofs.ClaimArrivesStart
 import Percolator.Reward.Proofs.ClaimArrivesWitness
 import Percolator.Reward.Audit.ClaimQuote
 import Percolator.Reward.Audit.InitReward
+import Percolator.Reward.Proofs.InitRewardSeen
 import Percolator.Reward.Audit.History
 import Percolator.Reward.Proofs.History
 import Percolator.Reward.Proofs.HistoryBlank
