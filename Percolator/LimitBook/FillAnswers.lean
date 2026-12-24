@@ -1,7 +1,7 @@
 import Percolator.LimitBook.FillModel
 
 /-!
-# The answers of one request are the promise's `Answers` (`percolator-lean#277`)
+# The answers of one request are the promise's `Answers`
 -/
 set_option autoImplicit false
 

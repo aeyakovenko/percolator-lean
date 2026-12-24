@@ -473,9 +473,12 @@ theorem onlyWhatFits {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
       rw [ite_eq_right z, show (UInt64.ofNat f.price != 0) = true by simpa using this, ite_eq_left rfl, price]
   unfold Fill.Fits
   refine ⟨?_, header.sizes.2, header.market.1, header.market.2, header.reduces.1, header.reduces.2, active_,
-    header.young, fun priced more => ?_, fun more oi mem_ => ?_⟩
+    fun more => ?_, header.young, fun priced more => ?_, fun more oi mem_ => ?_⟩
   · rw [UInt64.lt_iff_toNat_lt, qty] at pos
     exact pos
+  · refine Proofs.TradeEffects.opens_alive fd.run hs hl fun z => ?_
+    have := noOpens.mp z
+    omega
   · have h := near.resolve_left fun z => by
       rw [all] at z
       omega
@@ -2545,6 +2548,9 @@ theorem moreNeedsAll {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
 
 /-! ### Sentence 8: the premium average -/
 
+theorem below {base far : Nat} (le : far ≤ base) : (base : Int) + -(far : Int) = ((base - far : Nat) : Int) := by
+  omega
+
 theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
     ∀ f ∈ d.fills,
     let m := f.m d.before; let old : Int := m.premiumEwma.toNat
@@ -2747,8 +2753,8 @@ theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
       omega
     rw [ite_eq_right z, ite_eq_right z, farIs]
     split
-    · omega
-    · omega
+    · exact (Int.natCast_add _ _).symm
+    · exact below (Nat.le_trans dist (by rw [z62]; decide))
   have contracts : (Impl.Settle.greatest m'.long.contracts m'.short.contracts).toNat =
       max (f.m d.after).oiLong.toNat (f.m d.after).oiShort.toNat := by
     rw [oiL, oiS, Settle.greatest_toNat]

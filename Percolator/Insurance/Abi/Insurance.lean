@@ -320,7 +320,7 @@ private def cancelMs : List TxAccMeta := cancelWithdrawMetas insReceiptKey insOw
   let c := mkInsChain 77 (cancelWithdrawAccts ++ [mkSysAcct insOtherKey 500_000])
   (runEntry c (cancelWithdrawMetas insReceiptKey insOtherKey) [insOtherKey] cancelWithdrawIx).1 == PErr.ownerMismatch
 
-/-! ### Issue `#252` Regression (`Op 1 Deposit` `insFronted > 0` Gate) Real Entrypoint `#guard`s -/
+/-! ### `Op 1 Deposit` while the market's cash is fronted: `#guard`s on the real entrypoint -/
 
 private def depSrcTokKey : Pubkey := ⟨37, 38, 39, 40⟩
 private def depVaultKey : Pubkey := ⟨41, 42, 43, 44⟩
@@ -345,7 +345,7 @@ private def depositTestAccts (ins fronted : UInt64) : List ChainAcct :=
   , ⟨splTokenProgId, Pubkey.zero, 1, ByteArray.empty, true⟩
   , mkCoreProgAcct ]
 
--- Issue `#252`: `Op 1 Deposit` rejects with `PErr.nonzeroState` (119) while `mkt.insFronted > 0`
+-- `Op 1 Deposit` rejects with `PErr.nonzeroState` (119) while `mkt.insFronted > 0`
 #guard
   let c := mkInsChain 80 (depositTestAccts 10_000 2_000)
   let (rc, c') := runEntry c depositMs [insOwnerKey] (depositIxMin 5_000 0)

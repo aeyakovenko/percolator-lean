@@ -821,6 +821,11 @@ theorem vaultIsLocked : VaultIsLocked := by
 
 /-! ### A call that succeeds -/
 
+def exampleProgram : Pubkey := ⟨1, 0, 0, 0⟩
+def exampleDex : Pubkey := ⟨2, 0, 0, 0⟩
+def examplePayer : Pubkey := ⟨3, 0, 0, 0⟩
+def exampleMint : Pubkey := ⟨4, 0, 0, 0⟩
+
 /-- The three accounts of the example that are there: a blank dex, a payer with SOL and a mint that nobody can
 freeze. -/
 def dexAccount : ChainAcct :=
@@ -947,9 +952,21 @@ theorem exampleCall (vault : Pubkey) (atSeeds : AtCanonical (vaultSeeds exampleD
       exact ⟨rfl, rfl⟩
   exact ⟨d, onChain, ifAllowed d onChain allowed, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem exampleExists : Example := fun vault atSeeds apart =>
-  have ⟨d, onChain, ok, is, _⟩ := exampleCall vault atSeeds apart
-  ⟨d, onChain, ok, is⟩
+/-- The address of the example's vault. -/
+def exampleVault : Pubkey := ⟨6700022240891051887, 4338780936251917932, 10326499443491287751, 12378113775935735527⟩
+
+/-- The kernel runs the search for the address. -/
+theorem exampleVault_is : AtCanonical (vaultSeeds exampleDex) exampleProgram exampleVault :=
+  ⟨254, by
+    unfold CanonicalBump
+    decide +kernel⟩
+
+theorem exampleVault_apart :
+    exampleVault ∉ [exampleDex, examplePayer, exampleMint, splTokenProgId, systemProgId] := by decide
+
+theorem exampleExists : Example :=
+  have ⟨d, onChain, ok, _⟩ := exampleCall exampleVault exampleVault_is exampleVault_apart
+  ⟨d, onChain, ok⟩
 
 /-! ### The step of a history -/
 

@@ -2,7 +2,7 @@
 Handler success lifts to a checked machine run and identical account memory and commit, for every indexed target.
 The theorems assume a checked artifact or replay with source correspondence, per-input runtime
 obligations, commit slot bounds and, for canonical execution, stack agreement. Helper calls
-need serializeTxWithCpiSp (see helperCall_serializeTxWithCpi_unsatisfiable).
+need serializeTxWithCpiSp: with the stack pointer at the top of the stack no call has room for its frame.
 Existence of a successful handler run and construction of the runtime certificates remain separate obligations.
 -/
 import Percolator.Verify.TypedCertifiedIndex
@@ -19,13 +19,13 @@ open LeanSVM.Verify.CheckedDispatch Percolator.Verify.TypedCertifiedIndex
 def dispatchOf : CertifiedTarget → Ptr → SolanaM Unit
   | .core => Percolator.Core.program
   | .insuranceModule => InsuranceModule.dispatch
-  | .rewardModule => RewardModule.dispatch
+  | .rewardModule => Reward.Handlers.dispatch
   | .governanceModule => GovernanceModule.dispatch
   | .incentivesModule => IncentivesModule.dispatch
-  | .oracleAdapter => OracleAdapter.dispatch
+  | .oracleAdapter => Oracle.Adapter.dispatch
   | .ewmaOracle => EwmaOracle.dispatch
-  | .matcher => PropAmm.entry
-  | .limitMatcher => LimitBook.entry
+  | .propAmm => PropAmm.entry
+  | .limitBook => LimitBook.entry
 
 /-- Opcode rows `(opcode, handler)` of each program; all dispatch on the first data byte. -/
 def table : CertifiedTarget → OpcodeRows
@@ -36,8 +36,8 @@ def table : CertifiedTarget → OpcodeRows
   | .incentivesModule => TypedCertifiedIncentivesModule.rows
   | .oracleAdapter => TypedCertifiedOracleAdapter.rows
   | .ewmaOracle => TypedCertifiedEwmaOracle.rows
-  | .matcher => TypedCertifiedMatcher.rows
-  | .limitMatcher => TypedCertifiedLimitMatcher.rows
+  | .propAmm => TypedCertifiedPropAmm.rows
+  | .limitBook => TypedCertifiedLimitBook.rows
 
 /-- `h` is the handler that target `t` routes the parsed input `(input, s)` to. -/
 def Routes (t : CertifiedTarget) (input : Ptr) (s : SvmState) (h : Ptr → SolanaM Unit) : Prop :=

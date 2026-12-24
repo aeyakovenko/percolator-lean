@@ -17,7 +17,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.Verifi
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open scoped LeanSVM.Verify LeanSVM.Verify.Query
 open LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslBoundCpiExt
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Records
 open Percolator.Reward.Audit.StartEpoch
 open Percolator.Reward.Proofs.Scalar (ofNat_eq_iff)
 
@@ -283,12 +283,12 @@ private theorem only_config (d : Call) (ok : d.ok) :
   have written := epochWritten d ok
   obtain ⟨_, _, _, _, number, _, _, _, _, _, _, _, _, _, named, current⟩ := written
   have h := (framed d ok).1
-  have outside : ∀ {j : Nat}, j < 296 ∨ (328 ≤ j ∧ j < 352) ∨ 376 ≤ j → ¬ cfgBytes j := fun {j} out => by
-    have bounds : Rec.Reward.activeEpochAccOff.toNat = 296 ∧ Rec.Reward.activeEpochIdOff.toNat = 352 ∧
-        Rec.Reward.rolloverOff.toNat = 368 ∧ Rec.Reward.pendingClaimsOff.toNat = 376 := by decide
+  have outside : ∀ {j : Nat}, j < 264 ∨ (296 ≤ j ∧ j < 320) ∨ 344 ≤ j → ¬ cfgBytes j := fun {j} out => by
+    have bounds : Rec.Reward.activeEpochAccOff.toNat = 264 ∧ Rec.Reward.activeEpochIdOff.toNat = 320 ∧
+        Rec.Reward.rolloverOff.toNat = 336 ∧ Rec.Reward.pendingClaimsOff.toNat = 344 := by decide
     simp only [cfgBytes, bounds.1, bounds.2.1, bounds.2.2.1, bounds.2.2.2]
     omega
-  have next : byteArrayReadU64 (d.cfgData d.committed) 352 = d.config.before.activeEpochId + 1 := by
+  have next : byteArrayReadU64 (d.cfgData d.committed) 320 = d.config.before.activeEpochId + 1 := by
     have small := (allowed d ok).room.2
     refine UInt64.toNat_inj.mp ?_
     rw [UInt64.toNat_add]
@@ -310,18 +310,15 @@ private theorem only_config (d : Call) (ok : d.ok) :
     MemBytes.byteArrayReadPubkey_congr fun i hi => h (168 + i) (outside (by omega)),
     MemBytes.byteArrayReadPubkey_congr fun i hi => h (200 + i) (outside (by omega)),
     MemBytes.byteArrayReadPubkey_congr fun i hi => h (232 + i) (outside (by omega)),
-    MemBytes.byteArrayReadPubkey_congr fun i hi => h (264 + i) (outside (by omega)),
     ?_,
-    MemBytes.byteArrayReadU64_congr fun i hi => h (328 + i) (outside (by omega)),
-    MemBytes.byteArrayReadU64_congr fun i hi => h (336 + i) (outside (by omega)),
+    MemBytes.byteArrayReadU64_congr fun i hi => h (296 + i) (outside (by omega)),
+    MemBytes.byteArrayReadU64_congr fun i hi => h (304 + i) (outside (by omega)),
+    MemBytes.byteArrayReadU64_congr fun i hi => h (312 + i) (outside (by omega)),
+    ?_,
+    rfl,
+    rfl,
     MemBytes.byteArrayReadU64_congr fun i hi => h (344 + i) (outside (by omega)),
-    ?_,
-    rfl,
-    rfl,
-    MemBytes.byteArrayReadU64_congr fun i hi => h (376 + i) (outside (by omega)),
-    MemBytes.byteArrayReadU64_congr fun i hi => h (384 + i) (outside (by omega)),
-    MemBytes.byteArrayReadU64_congr fun i hi => h (392 + i) (outside (by omega)),
-    MemBytes.byteArrayReadU64_congr fun i hi => h (400 + i) (outside (by omega))⟩
+    MemBytes.byteArrayReadU64_congr fun i hi => h (352 + i) (outside (by omega))⟩
   · exact named
   · exact next
 
@@ -401,7 +398,7 @@ theorem nothingElseChanges : NothingElseChanges := by
     refine (MemBytes.byteArrayReadU32_congr fun i hi => ?_).trans A.config.1.2.2.2
     rw [Nat.zero_add]
     exact (framed d ok).1 i (by
-      have bounds : Rec.Reward.activeEpochAccOff.toNat = 296 ∧ Rec.Reward.activeEpochIdOff.toNat = 352 := by decide
+      have bounds : Rec.Reward.activeEpochAccOff.toNat = 264 ∧ Rec.Reward.activeEpochIdOff.toNat = 320 := by decide
       simp only [cfgBytes, bounds.1, bounds.2]
       omega)
   · rw [newEpoch]

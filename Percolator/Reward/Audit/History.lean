@@ -17,7 +17,7 @@ set_option autoImplicit false
 
 namespace Percolator.Reward.Audit.History
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator.RewardModule Percolator.Reward.Handlers
+open Percolator.Reward Percolator.Reward.Handlers
 open Percolator.Reward.Audit
 
 local notation "entry" => Percolator.Reward.Handlers.dispatch
@@ -48,15 +48,15 @@ def Began (dep : Deployment) (c : Chain) : Prop :=
   dep.entrypoint = entry ∧ dep.progId ≠ systemProgId ∧ dep.progId ≠ splTokenProgId ∧
   ∃ c₀ history, (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) ∧ HistoryPath (EntryStep dep) c₀ history c
 
-/-- 1. A reward stays, and of its record only the current epoch, the rate and the running sums ever change. -/
+/-- 1. A reward stays, and of its record only the current epoch, the rate, the open epoch's quote, the quote rolled
+    over and the claims not yet paid ever change. -/
 def RewardFixed : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (cfg : Pubkey),
   Began dep c → HistoryPath (EntryStep dep) c history c' → IsReward c dep.progId cfg →
   IsReward c' dep.progId cfg ∧
   rewardAt c' cfg = { rewardAt c cfg with
     activeEpochAcc := (rewardAt c' cfg).activeEpochAcc, rate := (rewardAt c' cfg).rate,
     activeEpochId := (rewardAt c' cfg).activeEpochId, activeQuote := (rewardAt c' cfg).activeQuote,
-    rollover := (rewardAt c' cfg).rollover, pendingClaims := (rewardAt c' cfg).pendingClaims,
-    totalQuoteSpent := (rewardAt c' cfg).totalQuoteSpent, totalTargetBurned := (rewardAt c' cfg).totalTargetBurned }
+    rollover := (rewardAt c' cfg).rollover, pendingClaims := (rewardAt c' cfg).pendingClaims }
 
 /-- 2. The Core never gets the escrow: in no position of a claiming `StartEpoch` is one of the accounts the reward's
     escrow. So the reward authority's signature, which goes with the call, cannot move the bids. -/
@@ -115,7 +115,7 @@ def ProgramAddresses (dep : Deployment) : Prop := ∀ (seeds : List ByteArray) (
 def IsAuthority (c : Chain) (pid g k : Pubkey) : Prop := LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes
   [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes g⟩⟩, ⟨⟨[(rewardAt c g).pdaBump]⟩⟩] pid k = true
 
-/-- No other reward has the authority of the reward `cfg`. Two that do would be a SHA-256 collision. -/
+/-- ASSUMED: no two rewards on the chain have the same authority address (that would be a SHA-256 collision). -/
 def OwnAuthority (c : Chain) (pid cfg : Pubkey) : Prop := ∀ g k, IsReward c pid g → IsAuthority c pid g k →
   IsAuthority c pid cfg k → g = cfg
 
@@ -148,7 +148,8 @@ def NeverStuck : Prop := ∀ (dep : Deployment) (d : SettleEpoch.Call), Backed d
   (d.epoch.before.totalBids ≠ 0 → d.mint.old.lamports ≠ 0) → d.Grants → d.TokensReady → d.ok
 
 /-- 8. A bidder can always collect: `ClaimQuote` of an open receipt of a settled epoch, signed by its bidder, with the
-    reward's quote vault and mint, succeeds. `TokensReady` asks what the token program does of the three accounts. -/
+    reward's quote vault and mint, succeeds. `TokensReady` asks what the token program does of the three accounts.
+    That the vault holds the payment is proved, not assumed: only the rest of `TokensReady` is asked, once it does. -/
 def ClaimNeverStuck : Prop := ∀ (dep : Deployment) (d : ClaimQuote.Call), Backed dep d.config.key d.c →
   ProgramAddresses dep → d.pid = dep.progId → IsReward d.c dep.progId d.config.key →
   OwnAuthority d.c dep.progId d.config.key → IsEpochOf d.c dep.progId d.config.key d.epoch.key →
@@ -157,10 +158,29 @@ def ClaimNeverStuck : Prop := ∀ (dep : Deployment) (d : ClaimQuote.Call), Back
   d.config.writable ∧ d.receipt.writable ∧ d.bidder.writable ∧ d.vault.writable →
   d.vault.key = d.config.before.quoteVault → d.quoteMint.key = d.config.before.quoteMint →
   d.token.key = splTokenProgId → d.bidder.old.lamports.toNat + d.receipt.old.lamports.toNat < 2 ^ 64 →
-  d.Grants → d.TokensReady → d.ok
+  d.Grants → (d.pay ≤ d.vault.old.splAmount.toNat → d.TokensReady) → d.ok
+
+/-! ### Claims -/
+
+/-- 9. A settled epoch never changes again, whatever runs: its record stays as it is, the pot included. -/
+def SettledEpochStays : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (cfg e : Pubkey),
+  Began dep c → HistoryPath (EntryStep dep) c history c' → IsEpochOf c dep.progId cfg e → (epochAt c e).settled = 1 →
+  IsEpochOf c' dep.progId cfg e ∧ epochAt c' e = epochAt c e
+
+/-- 10. All claims of one epoch together are paid at most that epoch's pot, over any history from a chain on which the
+    program owns nothing. `ds` are claims that succeeded on the epoch `e`, in the order in which they ran. -/
+def ClaimsWithinPot : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : List ClaimQuote.Call) (e : Pubkey),
+  dep.entrypoint = entry → dep.progId ≠ systemProgId → dep.progId ≠ splTokenProgId →
+  (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) → InRow dep c₀ ds c' → (∀ d ∈ ds, d.ok ∧ d.epoch.key = e) →
+  (ds.map ClaimQuote.Call.pay).sum ≤ (epochAt c' e).pot.toNat
+
+/-- 11. The reserve rate of every reward is always within 10^3 and 10^12, the range that `InitReward` accepts. -/
+def RateStaysInBounds : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Began dep c →
+  IsReward c dep.progId cfg →
+  MIN_RATE_E6.toNat ≤ (rewardAt c cfg).rate.toNat ∧ (rewardAt c cfg).rate.toNat ≤ MAX_RATE_E6.toNat
 
 def Promises : Prop :=
   RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted ∧ SharesCovered ∧ VaultCoversDebts ∧ EscrowHoldsBids ∧ NeverStuck ∧
-    ClaimNeverStuck
+    ClaimNeverStuck ∧ SettledEpochStays ∧ ClaimsWithinPot ∧ RateStaysInBounds
 
 end Percolator.Reward.Audit.History

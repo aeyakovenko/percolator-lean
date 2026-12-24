@@ -244,7 +244,7 @@ def attempt : Audit.Update where
   policy := defaultCpiHandler_satisfies_cpiPolicyNested progKey
   unlinked := unlinked_nil
 
-theorem works : Audit.UpdateWorks :=
+theorem someUpdateSucceeds : Audit.SomeUpdateSucceeds :=
   ⟨attempt, update_works attempt (by
     unfold Audit.Update.Allowed Attempt.Distinct IsContext IsRecord
     refine ⟨rfl, by decide +kernel, by decide +kernel, rfl, ⟨by decide +kernel, by decide +kernel,

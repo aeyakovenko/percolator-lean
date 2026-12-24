@@ -1,7 +1,7 @@
 import Percolator.Core.Audit.TradeOp11
-import LeanSVM.Verify.WitnessAuto
+import Percolator.Core.Proofs.TradeExamples
 import Percolator.Core.Proofs.TradeRunsOk
-import Percolator.Core.Proofs.KernelPut
+import Percolator.Core.Proofs.KernelRecords
 
 /-!
 # Op 11: the chain of the example, and the calculation on it
@@ -20,44 +20,14 @@ set_option autoImplicit false
 
 namespace Percolator.Core.Audit.TradeOp11.Example
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
+open Percolator.Core.Proofs.TradeExamples
 
-def key (n : UInt64) : Pubkey := ⟨n, 0, 0, 0⟩
-def u64 (v : UInt64) : List UInt8 := u64ToLeBytes v
-def pk (n : UInt64) : List UInt8 := pubkeyToBytes (key n)
-def zeros (n : Nat) : List UInt8 := List.replicate n 0
-
-def dex : ChainAcct := ⟨key 10, key 1, 1, ⟨⟨[0x50, 0x44, 0x45, 0x58] ++ zeros (Rec.Dex.size.toNat - 4)⟩⟩, false⟩
-
-/-- A market at 100 with margins of 10% and 5% and a fee of 0.1%. -/
-def market (k id oi raw legs cash owed : UInt64) : ChainAcct :=
-  ⟨key k, key 1, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50, 0, 0, 0, 0] ++ u64 id ++ pk 10 ++ zeros 32 ++ pk 32 ++ zeros 96 ++
-    u64 1000 ++ u64 500 ++ u64 100 ++ u64 10 ++ u64 75 ++ u64 1000000000000 ++ u64 1 ++ u64 200 ++ u64 0 ++
-    u64 100000000 ++ u64 1 ++ u64 PREM_ZERO ++ u64 K_ZERO ++ u64 K_ZERO ++ u64 oi ++ u64 oi ++ u64 raw ++
-    u64 raw ++ u64 legs ++ u64 cash ++ u64 0 ++ u64 owed ++ zeros 40⟩⟩, false⟩
-
-/-- A record of a position. -/
-def leg (side : UInt8) (id market raw gain mm im lock : UInt64) : List UInt8 :=
-  [1, side, 0, 0, 0, 0, 0, 0] ++ u64 id ++ pk market ++ u64 raw ++ u64 K_ZERO ++ u64 gain ++ u64 mm ++ u64 im ++
-    u64 lock
-
-def portfolio (k owner capital locked mm im : UInt64) (legs : List UInt8) : ChainAcct :=
-  ⟨key k, key 1, 1, ⟨⟨[0x50, 0x46, 0x4C, 0x4F, 0, 0, 0, 0] ++ pk 10 ++ pk owner ++ zeros 32 ++ u64 capital ++
-    u64 locked ++ u64 mm ++ u64 im ++ legs ++ zeros (768 - legs.length)⟩⟩, false⟩
-
-/-- 8 of cash in two locks, and a gain of 20 in market C. -/
-def buyer : ChainAcct := portfolio 20 30 0 8000000 10000000 20000000
-  (leg SIDE_SHORT 1 11 1000000 0 5000000 10000000 5000000 ++
-   leg SIDE_SHORT 2 12 1000000 0 5000000 10000000 3000000 ++
-   leg SIDE_FLAT 3 13 0 20000000 0 0 0)
-
-def seller : ChainAcct := portfolio 21 31 100000000 5000000 5000000 10000000
-  (leg SIDE_LONG 1 11 1000000 0 5000000 10000000 5000000)
+/-- The dex's token account. It holds what the records owe: 8 of the buyer, 105 of the seller, 20 of market C. -/
+def vault : ChainAcct := ⟨key 14, splTokenProgId, 1, ⟨⟨blank 64 ++ u64 133000000 ++ blank 93⟩⟩, false⟩
 
 def chain : Chain := WitnessAuto.mkChain 1
-  [dex, buyer, seller, market 11 1 1000000 1000000 2 0 0, market 12 2 1000000 1000000 2 0 0,
+  [dex, vault, buyer, seller, market 11 1 1000000 1000000 2 0 0, market 12 2 1000000 1000000 2 0 0,
     market 13 3 0 0 1 20000000 20000000]
-
-def order (only : UInt8) (qty price : UInt64) : List UInt8 := [only, 0] ++ u64 qty ++ u64 price
 
 def data : ByteArray := ⟨⟨[IxOp.trade] ++ order 0 2000000 101000000 ++ order 1 1000000 99000000 ++ order 0 0 0⟩⟩
 
@@ -73,7 +43,7 @@ def signers : List Pubkey := [key 30, key 31]
 open LeanSVM.Verify.Query LeanSVM.Verify.OfferCall LeanSVM.Verify.VerifiedHandler
 open Percolator.Core.Impl.Trade (call)
 open Percolator.Core.Audit.TradeText (cash)
-open LeanSVM.Verify.OfferCall.OfferCall Percolator.Core.Proofs.KernelPut
+open LeanSVM.Verify.OfferCall.OfferCall Percolator.Core.Proofs.KernelRead Percolator.Core.Proofs.KernelRecords
 
 def trade : Call where
   c := chain
@@ -93,14 +63,30 @@ def trade : Call where
 def inputs : Inputs (Fin 5) :=
   trailingInputs chain metas signers data (key 1) (prefixIndex 5 (by decide : 5 ≤ metas.length)) 5
 
+/-- The first pass, with reads that the kernel can run. -/
+def beforeFast : { f : Inputs (Fin 5) → UInt64 →
+    Except UInt64 (OfferCall.Asked Impl.TradeRecords.Read Impl.TradeRecords.St) //
+    ∀ x slot, OfferCall.before call x slot = f x slot } := by
+  refine ⟨?f, fun x slot => ?is⟩
+  case is =>
+    kernel_call [call, Impl.Trade.reads, Impl.TradeRecords.marketAsk, Impl.TradeRecords.position, Impl.Trade.order]
+
+/-- The second pass, likewise. -/
+def afterFast : { f : Inputs (Fin 5) → Inputs (Fin 5) → OfferCall.Asked Impl.TradeRecords.Read Impl.TradeRecords.St →
+    Except UInt64 (List (Pubkey × ByteArray)) // ∀ x y b, OfferCall.after call x y b () = f x y b } := by
+  refine ⟨?f, fun x y b => ?is⟩
+  case is =>
+    kernel_call [call, Impl.Trade.reads, Impl.Trade.perAnswer, Impl.TradeRecords.atEnd, Impl.TradeRecords.topUp,
+      Impl.TradeRecords.market, Impl.TradeRecords.position, Impl.Trade.order]
+
 /-- The new data of the written accounts, computed. -/
 def written : Option (List (Pubkey × ByteArray)) :=
-  match OfferCall.before call inputs chain.slot with
+  match beforeFast.1 inputs chain.slot with
   | .error _ => none
-  | .ok b => (OfferCall.after call inputs inputs b ()).toOption
+  | .ok b => (afterFast.1 inputs inputs b).toOption
 
 def accounts : List ChainAcct :=
-  [dex, buyer, seller, market 11 1 1000000 1000000 2 0 0, market 12 2 1000000 1000000 2 0 0,
+  [dex, vault, buyer, seller, market 11 1 1000000 1000000 2 0 0, market 12 2 1000000 1000000 2 0 0,
     market 13 3 0 0 1 20000000 20000000]
 
 /-- The chain with the new data. -/
@@ -108,15 +94,9 @@ def afterOf (o : List (Pubkey × ByteArray)) : Chain :=
   WitnessAuto.mkChain 1 (accounts.map fun a => { a with data := (o.lookup a.key).getD a.data })
 
 def good (o : List (Pubkey × ByteArray)) : Bool :=
-  decide (o.map Prod.fst = [key 11, key 12, key 20, key 21] ∧
-    cash (afterOf o) (key 20) < TradeText.initialMargins (afterOf o) (key 20))
+  o.map Prod.fst = [key 11, key 12, key 20, key 21] && shortFast.1 (afterOf o) (key 20)
 
-theorem checkedB : written.any good = true := by
-  unfold written
-  delta OfferCall.OfferCall.after OfferCall.OfferCall.stepOne OfferCall.OfferCall.place
-    OfferCall.OfferCall.topBoth OfferCall.OfferCall.topOne
-  simp only [put_fast]
-  decide +kernel
+theorem checkedB : written.any good = true := by decide +kernel
 
 /-- The call succeeds as a calculation, writes these four accounts, and leaves the buyer short of initial margin. -/
 theorem checked : ∃ o b, OfferCall.before call inputs chain.slot = .ok b ∧
@@ -132,13 +112,14 @@ theorem checked : ∃ o b, OfferCall.before call inputs chain.slot = .ok b ∧
       have := checkedB
       rw [e] at this
       exact ⟨o, rfl, this⟩
-  have is := of_decide_eq_true is
+  obtain ⟨keys, less⟩ := Bool.and_eq_true_iff.mp is
+  have is := And.intro (of_decide_eq_true keys) (of_decide_eq_true ((shortFast.2 ..).trans less))
   unfold written at some
-  cases first : OfferCall.before call inputs chain.slot with
+  cases first : beforeFast.1 inputs chain.slot with
   | error _ => rw [first] at some; cases some
   | ok b =>
     rw [first] at some
-    cases last : OfferCall.after call inputs inputs b () with
+    cases last : afterFast.1 inputs inputs b with
     | error _ =>
       dsimp only at some
       rw [last] at some
@@ -147,7 +128,7 @@ theorem checked : ∃ o b, OfferCall.before call inputs chain.slot = .ok b ∧
       dsimp only at some
       rw [last] at some
       cases some
-      exact ⟨o, b, rfl, last, is⟩
+      exact ⟨o, b, (beforeFast.2 ..).trans first, (afterFast.2 ..).trans last, is⟩
 
 theorem ok : trade.ok := by
   obtain ⟨o, b, before, after, -⟩ := checked

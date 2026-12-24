@@ -1,6 +1,4 @@
-import LeanSVM.Verify.CallLamports
-import LeanSVM.Verify.RecordAddress
-import Percolator.Governance.Audit.Decide
+import Percolator.Governance.Proofs.Decide
 import Percolator.Governance.Proofs.Example
 
 /-!
@@ -16,6 +14,7 @@ namespace Percolator.Governance.Proofs.ExampleVeto
 open LeanSVM LeanSVM.Svm.WitnessKit LeanSVM.Verify LeanSVM.Verify.HandlerContract
 open Percolator.GovernanceModule Percolator.Governance.Abi Percolator.Governance.Audit
 open Percolator.Governance.Proofs.Example
+open Percolator.HistoryKit hiding call
 
 /-! ### The accounts -/
 
@@ -67,100 +66,88 @@ def voted1 : Chain := update vetoOpen newVote1
 def voted2 : Chain := update voted1 newVote2
 def cancelled : Chain := update voted2 newCancel
 
-theorem pass_leaves : leaves ended finMs [] finalizeProposalIx [proposal 1 600] = true := by decide +kernel
-theorem lock2_leaves : leaves passedChain lock2Accounts [voter2Key, escrow2Key] (lockVoteIx 400) newLock2 = true := by
-  decide +kernel
-theorem open_veto_leaves : leaves locked2 vetoProposeAccounts [vetoPropKey] vetoData newVeto = true := by
-  decide +kernel
-theorem vote1_leaves : leaves vetoOpen vote1Accounts [abiOwnerKey] castVoteIx newVote1 = true := by decide +kernel
-theorem vote2_leaves : leaves voted1 vote2Accounts [voter2Key] castVoteIx newVote2 = true := by decide +kernel
-theorem veto_leaves : leaves voted2 vetoAccounts [] vetoProposalIx newCancel = true := by decide +kernel
-/-- The first voter tries to vote on the veto again. -/
-theorem again_refused : Contract.succeeded
-    (dispatch ACC_MEM_LO (serializeTx voted2 vote1Accounts [abiOwnerKey] castVoteIx abiGovPid)) = false := by
-  decide +kernel
-
 /-! ### The calls -/
 
+def lock2Call : LockCoins := call 1 7 passedChain lock2Accounts [voter2Key, escrow2Key] (lockVoteIx 400) (by decide)
+  ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
+def openVetoCall : Propose := call 3 3 locked2 vetoProposeAccounts [vetoPropKey] vetoData (by decide)
+  ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 def vote1Call : Vote := call 4 5 vetoOpen vote1Accounts [abiOwnerKey] castVoteIx (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 def vote2Call : Vote := call 4 5 voted1 vote2Accounts [voter2Key] castVoteIx (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
+/-- The first voter tries to vote on the veto again. -/
 def againCall : Vote := call 4 5 voted2 vote1Accounts [abiOwnerKey] castVoteIx (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
-theorem vote1_names : vote1Call.proposal.key = vetoPropKey ∧ vote1Call.voter.key = abiOwnerKey := ⟨rfl, rfl⟩
-theorem vote2_names : vote2Call.proposal.key = vetoPropKey ∧ vote2Call.voter.key = voter2Key := ⟨rfl, rfl⟩
-theorem again_names : againCall.proposal.key = vetoPropKey ∧ againCall.voter.key = abiOwnerKey := ⟨rfl, rfl⟩
 def vetoCall : Veto := call 9 4 voted2 vetoAccounts [] vetoProposalIx (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 
-theorem again_not_ok : ¬ againCall.ok := by
-  intro ⟨post, run⟩
-  have start : againCall.start = serializeTx voted2 vote1Accounts [abiOwnerKey] castVoteIx abiGovPid := call_start
-  have bad := again_refused
-  rw [← start, run] at bad
-  exact Bool.noConfusion bad
+theorem vote1_names : vote1Call.proposal.key = vetoPropKey ∧ vote1Call.voter.key = abiOwnerKey := ⟨rfl, rfl⟩
+theorem vote2_names : vote2Call.proposal.key = vetoPropKey ∧ vote2Call.voter.key = voter2Key := ⟨rfl, rfl⟩
+theorem again_names : againCall.proposal.key = vetoPropKey ∧ againCall.voter.key = abiOwnerKey := ⟨rfl, rfl⟩
 
-/-- A call that leaves `update c new`, signed by keys on the curve, is a step of a history. -/
-theorem move {op : UInt8} {n : Nat} {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-    (enough : n ≤ ms.length) (fits : AgaveTxBounds c ms sg ix) (opcode : 0 < ix.size ∧ byteArrayRead ix 0 = op)
-    {new : List ChainAcct} (good : leaves c ms sg ix new = true)
-    (keys : ∀ k ∈ sg, Ed25519.isOffCurveBytes (pubkeyToBytes k) = false) :
-    Stepped dep (call op n c ms sg ix enough fits opcode) ∧
-      (call op n c ms sg ix enough fits opcode).committed = update c new ∧
-      EntryStep dep c (.ours ms sg ix (call op n c ms sg ix enough fits opcode).calls) (update c new) := by
-  have done := call_leaves (op := op) (n := n) (enough := enough) (fits := fits) (opcode := opcode) good
-  have stepped : Stepped dep (call op n c ms sg ix enough fits opcode) := step _ rfl done.1 keys
-  exact ⟨stepped, done.2, done.2 ▸ stepped.2⟩
+theorem pass_leaves : passCall.committed = passedChain := by
+  have wrote := (Decide.finalize_wrote _ pass_ok).1
+  refine committed_update pass_ok ?_ (Attempt.onlyChanges wrote (by decide) (by decide)) (by decide)
+  refine List.forall_mem_cons.mpr ⟨?_, nofun⟩
+  exact (wrote_at wrote (List.Mem.head _) (by decide) (by decide +kernel)).trans (by decide +kernel)
+
+theorem lock2_ok : lock2Call.ok := by locks!
+theorem lock2_leaves : lock2Call.committed = locked2 := by lock_leaves! lock2_ok
+theorem openVeto_ok : openVetoCall.ok := by proposes!
+theorem openVeto_leaves : openVetoCall.committed = vetoOpen := by
+  two_records! openVeto_ok, (Propose.wrote _ openVeto_ok).2.1
+theorem vote1_ok : vote1Call.ok := by votes!
+theorem vote1_leaves : vote1Call.committed = voted1 := by vote_leaves! vote1_ok
+theorem vote2_ok : vote2Call.ok := by votes!
+theorem vote2_leaves : vote2Call.committed = voted2 := by vote_leaves! vote2_ok
+
+theorem veto_ok : vetoCall.ok := by
+  refine (Decide.veto_whoCan _).mpr ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals reads!
+theorem veto_leaves : vetoCall.committed = cancelled := by two_records! veto_ok, (Decide.veto_wrote _ veto_ok).1
+
+/-- The record of the first vote is there, so its address is not unused. -/
+theorem again_not_ok : ¬ againCall.ok := fun ok => by
+  have unused : againCall.record.old.data.size = 0 := (Vote.vote_onlyIf _ ok).record.2.2
+  revert unused
+  decide +kernel
 
 /-! ### The history -/
 
 /-- The histories from the empty start to the slot where the first proposal can pass. -/
 theorem toEnded : ∃ es, HistoryPath (EntryStep dep) (start systemProgId) es ended := by
-  have one := (move openCall.enough openCall.fits openCall.opcode (op := 0) open_leaves (by decide +kernel)).2.2
-  have two := (move lockCall.enough lockCall.fits lockCall.opcode (op := 1) lock_leaves (by decide +kernel)).2.2
-  have three := (move proposeCall.enough proposeCall.fits proposeCall.opcode (op := 3) propose_leaves
-    (by decide +kernel)).2.2
-  have four := (move voteCall.enough voteCall.fits voteCall.opcode (op := 4) vote_leaves (by decide +kernel)).2.2
+  obtain ⟨-, one⟩ := move open_ok open_leaves rfl (by decide +kernel)
+  obtain ⟨-, two⟩ := move lock_ok lock_leaves rfl (by decide +kernel)
+  obtain ⟨-, three⟩ := move propose_ok propose_leaves rfl (by decide +kernel)
+  obtain ⟨-, four⟩ := move vote_ok vote_leaves rfl (by decide +kernel)
   exact ⟨_, .entry given (.entry one (.entry two (.entry three (.entry four
     (.time (c' := ended) (by decide) rfl (.nil _))))))⟩
-
-theorem append {a b c : Chain} {es fs : List TxEntry} (first : HistoryPath (EntryStep dep) a es b)
-    (second : HistoryPath (EntryStep dep) b fs c) : HistoryPath (EntryStep dep) a (es ++ fs) c := by
-  induction first with
-  | nil => exact second
-  | entry step _ ih => exact .entry step (ih second)
-  | reap _ ih => exact .reap (ih second)
-  | time slot accts _ ih => exact .time slot accts (ih second)
 
 theorem votes : Reached dispatch dep vetoOpen ∧ Stepped dep vote1Call ∧ Stepped dep vote2Call ∧
     Stepped dep vetoCall ∧ Leads dep passedChain vetoCall.c ∧ Reached dispatch dep passedChain ∧
     Leads dep vote1Call.committed vote2Call.c ∧ Leads dep vote1Call.committed againCall.c ∧
     vote1Call.ok ∧ vote2Call.ok ∧ vetoCall.ok := by
   obtain ⟨es, ended_⟩ := toEnded
-  have pass := (move passCall.enough passCall.fits passCall.opcode (op := 5) pass_leaves nofun).2.2
-  have lock2 := (move (n := 7) (c := passedChain) (ms := lock2Accounts) (by decide)
-    ⟨by decide, by decide +kernel, by decide +kernel⟩ (op := 1) (by decide +kernel) lock2_leaves
-    (by decide +kernel)).2.2
-  have veto_ := (move (n := 3) (c := locked2) (ms := vetoProposeAccounts) (by decide)
-    ⟨by decide, by decide +kernel, by decide +kernel⟩ (op := 3) (by decide +kernel) open_veto_leaves
-    (by decide +kernel)).2.2
-  have first := move vote1Call.enough vote1Call.fits vote1Call.opcode (op := 4) vote1_leaves (by decide +kernel)
-  have second := move vote2Call.enough vote2Call.fits vote2Call.opcode (op := 4) vote2_leaves (by decide +kernel)
-  have third := move vetoCall.enough vetoCall.fits vetoCall.opcode (op := 9) veto_leaves nofun
+  obtain ⟨-, pass⟩ := move pass_ok pass_leaves rfl nofun
+  obtain ⟨-, lock2⟩ := move lock2_ok lock2_leaves rfl (by decide +kernel)
+  obtain ⟨-, veto_⟩ := move openVeto_ok openVeto_leaves rfl (by decide +kernel)
+  obtain ⟨first, toVoted1⟩ := move vote1_ok vote1_leaves rfl (by decide +kernel)
+  obtain ⟨second, toVoted2⟩ := move vote2_ok vote2_leaves rfl (by decide +kernel)
+  have third : Stepped dep vetoCall := step _ rfl veto_ok nofun
   have toPassed : HistoryPath (EntryStep dep) (start systemProgId) _ passedChain :=
     append ended_ (.entry pass (.nil _))
   have toOpen : HistoryPath (EntryStep dep) passedChain _ vetoOpen := .entry lock2 (.entry veto_ (.nil _))
-  have toVoted2 : HistoryPath (EntryStep dep) vetoOpen _ voted2 := .entry first.2.2 (.entry second.2.2 (.nil _))
+  have bothVotes : HistoryPath (EntryStep dep) vetoOpen _ voted2 := .entry toVoted1 (.entry toVoted2 (.nil _))
   have between : Leads dep vote1Call.committed voted1 := by
-    rw [show vote1Call.committed = voted1 from first.2.1]
+    rw [vote1_leaves]
     exact ⟨_, .nil _⟩
   have later : Leads dep vote1Call.committed voted2 := by
-    rw [show vote1Call.committed = voted1 from first.2.1]
-    exact ⟨_, .entry second.2.2 (.nil _)⟩
-  exact ⟨⟨rfl, by decide, _, _, unowned, append toPassed toOpen⟩, first.1, second.1, third.1,
-    ⟨_, append toOpen toVoted2⟩, ⟨rfl, by decide, _, _, unowned, toPassed⟩, between, later,
-    (call_leaves vote1_leaves).1, (call_leaves vote2_leaves).1, (call_leaves veto_leaves).1⟩
+    rw [vote1_leaves]
+    exact ⟨_, .entry toVoted2 (.nil _)⟩
+  exact ⟨⟨rfl, by decide, _, _, unowned, append toPassed toOpen⟩, first, second, third,
+    ⟨_, append toOpen bothVotes⟩, ⟨rfl, by decide, _, _, unowned, toPassed⟩, between, later,
+    vote1_ok, vote2_ok, veto_ok⟩
 
 /-- The premises of `AVetoHitsItsTarget`. -/
 theorem vetoHits_premises : ∃ (c : Chain) (k : Pubkey) (d : Veto), OnChain dep c ∧ Leads dep c d.c ∧

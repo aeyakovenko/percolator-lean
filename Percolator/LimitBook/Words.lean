@@ -3,7 +3,7 @@ import LeanSVM.Verify.DslPostStage
 import Percolator.ZeroAt
 
 /-!
-# Error codes and the two shared words of the Limit order book (`percolator-lean#277`)
+# Error codes and the two shared words of the Limit order book
 -/
 set_option autoImplicit false
 

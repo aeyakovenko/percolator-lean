@@ -138,6 +138,9 @@ def Effect : Prop := ∀ d : Init, d.ok →
 /-- An allowed Init succeeds. -/
 def Works : Prop := ∀ d : Init, d.Allowed → d.ok
 
+/-- An Init succeeds, with and without a quote feed. -/
+def Example : Prop := ∀ hasQuote : UInt8, hasQuote ≤ 1 → ∃ d : Init, d.args.hasQuote = hasQuote ∧ d.ok
+
 structure Promises : Prop where
   onlyIf : OnlyIf
   effect : Effect

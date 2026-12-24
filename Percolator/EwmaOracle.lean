@@ -1,14 +1,12 @@
 /-
   Percolator.EwmaOracle
-  Zero-Key Standalone Feed-Agnostic EWMA & Terminal-Resolution Oracle (`ewma_oracle.so`)
-  for `percolator-lean` v2.
+  Zero-Key Standalone Feed-Agnostic EWMA & Terminal-Resolution Oracle (`ewma_oracle.so`).
 
-  Zero core ABI changes (`Percolator.Program` and `Percolator.OracleAdapter` are 100% untouched!).
   Zero persistent admin/owner/pause/upgrade keys from birth.
   Feed-agnostic: supports all standard feed kinds pinned at birth via `feedKind` / `settleFeedKind`
   (`0 = Custom`, `1 = Pyth PriceUpdateV2`, `2 = Chainlink OCR2`, `3 = Switchboard 128b`).
 
-  Two birth-immutable modes (`EwoOff.mode`):
+  Two birth-immutable modes (`Rec.Oracle.modeOff`):
     - `MODE_AFTER_HOURS (0)`:
         * Live birth-pinned feed drives `markPrice` whenever fresh & within `maxConfBps`.
         * Whenever the live feed is stale or wide-conf (after-hours / weekend / outage),
@@ -26,7 +24,8 @@
           if `curMark == settledPrice`).
         * In `STATE_SETTLING (1)`, `Op 1 Crank` ignores both live feed and `premiumEwma`, steps
           `curMark` monotonically toward `settledPrice` within `maxAllowed` (guaranteed ≥ 1 since
-          a market with a price has `curMark ≥ BPS_DEN` & `rawMaxMove ≥ 2`), CPIs `UpdateOracle`, and transitions irreversibly
+          a market with a price has `curMark ≥ BPS_DEN` & `rawMaxMove ≥ 2`), CPIs `UpdateOracle`,
+              and transitions irreversibly
           to `STATE_TERMINATED (2)` once `nextMark == settledPrice`.
         * In `STATE_TERMINATED (2)`, `Op 1 Crank` and `Op 2 TriggerSettle` unconditionally fail
           (`EErr.terminated`), emitting ZERO further `UpdateOracle` CPIs so Percolator's permissionless
@@ -34,10 +33,10 @@
           after `mkt.maxStaleness + 1` slots.
 
   Implementation: the three opcode handlers, layout and constants are in
-  `Percolator.Oracle.Impl.EwmaDsl` (`LeanSVM.Svm` declarative DSL). This module is the dispatcher.
+  `Percolator.Oracle.Impl.Ewma` (`LeanSVM.Svm` declarative DSL). This module is the dispatcher.
 -/
-import Percolator.Oracle.Impl.EwmaDsl
-import Percolator.Oracle.Impl.EwmaInitDsl
+import Percolator.Oracle.Impl.Ewma
+import Percolator.Oracle.Impl.EwmaInit
 
 namespace Percolator.EwmaOracle
 

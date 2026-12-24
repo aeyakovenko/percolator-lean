@@ -287,12 +287,12 @@ theorem closeMarket : BufferOpStep IxOp.closeMarket :=
 theorem refresh : BufferOpStep IxOp.refreshLeg :=
   of_handler Percolator.Core.itself fun d ok dex k sane is _ => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
-    exact portfolio r (.inl rfl) ok sane is
+    exact portfolio r (.inl rfl) ok sane is (.inl rfl)
 
 theorem liquidate : BufferOpStep IxOp.liquidate :=
   of_handler Percolator.Core.itself fun d ok dex k sane is _ => by
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
-    exact portfolio r (.inr rfl) ok sane is
+    exact portfolio r (.inr rfl) ok sane is (.inr rfl)
 
 /-! ### Clearing a dead position -/
 

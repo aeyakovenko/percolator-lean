@@ -8,7 +8,7 @@ What the promises call the fields of the config, the epoch and the bid receipt, 
 -/
 namespace Percolator.Reward.Records
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator.RewardModule
+open Percolator.Reward
 
 abbrev rewMagic (d : ByteArray) : UInt32 := byteArrayReadU32 d RewOff.magic.toNat
 abbrev rewPercProg (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.percProg.toNat
@@ -22,7 +22,6 @@ abbrev rewRate (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.reserveRate
 abbrev rewActiveEpochId (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.activeEpochId.toNat
 abbrev rewActiveQuote (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.activeQuote.toNat
 abbrev rewRollover (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.rolloverQuote.toNat
-abbrev rewBurnMode (d : ByteArray) : UInt8 := byteArrayRead d RewOff.burnMode.toNat
 abbrev rewPending (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.pendingClaims.toNat
 abbrev rewMarketId (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.marketId.toNat
 abbrev rewTargetMint (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.targetMint.toNat

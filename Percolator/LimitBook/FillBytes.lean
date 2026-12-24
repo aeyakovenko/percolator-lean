@@ -2,7 +2,7 @@ import Percolator.LimitBook.Fill
 import LeanSVM.Verify.PassedWalk
 
 /-!
-# The first eight bytes of an order (`percolator-lean#277`)
+# The first eight bytes of an order
 
 The loop reads them as one word and changes single bytes of it. These say that the word is `headOf` the order, before
 and after.

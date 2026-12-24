@@ -6,7 +6,7 @@ import Percolator.LimitBook
 import Percolator.Matchers.Audit.LimitBookTerms
 
 /-!
-# Promises of the Limit order book (`percolator-lean#277`)
+# Promises of the Limit order book
 
 Spoken of `Percolator.LimitBook.entry`, the program's six operations.
 

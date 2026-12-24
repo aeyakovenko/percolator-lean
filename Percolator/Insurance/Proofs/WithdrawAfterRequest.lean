@@ -77,8 +77,8 @@ theorem follows : (attempt .insurance true false).Follows request := by
   rw [queued, unlock', limit']
   decide +kernel
 
-theorem example_ : ∃ (r : Request) (w : Audit.Withdraw .insurance), r.ok ∧ w.Follows r ∧ w.ok :=
-  ⟨request, attempt .insurance true false, requested, follows, works ..⟩
+theorem example_ : ∃ (r : Request) (w : Audit.Withdraw .insurance), r.ok ∧ w.Follows r ∧ w.CoreAccepts ∧ w.ok :=
+  ⟨request, attempt .insurance true false, requested, follows, accepts .., works ..⟩
 
 end Percolator.Insurance.Proofs.WithdrawAfterRequest
 

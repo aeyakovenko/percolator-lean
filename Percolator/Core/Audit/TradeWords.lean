@@ -93,9 +93,12 @@ def Fits : Prop :=
   -- "I only reduce": that trader holds the whole quantity on the other side
   (f.buyerOnlyReduces → position c f.buyer f.market ≤ -f.qty) ∧
   (f.sellerOnlyReduces → f.qty ≤ position c f.seller f.market) ∧
-  -- opening needs an active market; unless both only close, an active market's price is young. A winding-down market
-  -- still lets you close or hand over, at its last price.
+  -- opening needs an active market; a winding-down market still lets you close or hand over, at its last price
   (0 < f.bothOpen c → (f.m c).status = STATUS_ACTIVE) ∧
+  -- nothing is opened while a side has units but no contract left: those positions are cleared first (`ClearPosition`)
+  (0 < f.bothOpen c → ((f.m c).oiLong = 0 → (f.m c).rawBasisLong = 0) ∧
+    ((f.m c).oiShort = 0 → (f.m c).rawBasisShort = 0)) ∧
+  -- unless both only close, an active market's price is young
   (f.bothClose c < f.qty → (f.m c).status = STATUS_ACTIVE → Young c (f.m c)) ∧
   -- a stated price is at most initial minus maintenance margin from the mark, unless both only close
   (f.price ≠ 0 → f.bothClose c < f.qty →
@@ -122,10 +125,16 @@ def Ready (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
 def NeedsInitial (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
   ∃ f ∈ fills, 0 < f.adds c p ∨ f.Outside c ∧ 0 < f.cost c p
 
-/-- The margin of a position of `size` contracts, at the mark and at the rate `bps`, on a side that no liquidation has
-    cut: also of a position that is the first one on its side. -/
+/-- **The cushion**: in a market that a liquidation has cut, rounding can make a position slightly larger than agreed.
+    It is the margin of 2 of the smallest units (0.000001 of a coin), and one millionth of a dollar for every started 2
+    coins of the position: the latter is what the margin of a cut side has on top anyway (`marginNeeded`). -/
+def cushion (m : Rec.Market) (size : Nat) (bps : UInt64) : Nat :=
+  if m.oiLong = m.rawBasisLong ∧ m.oiShort = m.rawBasisShort then 0 else
+    divUp (divUp (2 * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat + divUp (size + 2) 2_000_000
+/-- The margin of a position of `size` contracts, at the mark and at the rate `bps`, with the cushion. -/
 def marginOf (m : Rec.Market) (size : Nat) (bps : UInt64) : Nat := if size = 0 then 0 else
-  max (divUp (divUp (size * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat) m.minMm.toNat
+  max (divUp (divUp (size * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat) m.minMm.toNat +
+    cushion m size bps
 
 /-- The contracts that `p` holds after this trade, on either side. -/
 def Fill.sizeAfter (f : Fill) (c : Chain) (p : Pubkey) : Nat :=
@@ -153,10 +162,9 @@ def Affords (c : Chain) (a b p : Pubkey) (fills : List Fill) : Prop :=
       cash c p + otherCredit + tradedCredit) ∧
     lost + new (·.mmBps) ≤ (portfolioAt c p).capital.toNat + (here.map (·.lockedMm.toNat)).sum
 
-/-- **Both traders can do these trades.** More may be possible than this says. Markets that a
-    liquidation has cut are left out (`Uncut`): there the new size is not exactly known beforehand. -/
+/-- **Both traders can do these trades.** More may be possible than this says. -/
 def CanTrade (c : Chain) (a b : Pubkey) (fills : List Fill) : Prop :=
-  (∀ f ∈ fills, f.Uncut c ∧ f.Fits c) ∧
+  (∀ f ∈ fills, f.Fits c) ∧
   -- one sum for the whole call fits in 64 bits: the money of both and of the traded markets, price differences, fees
   cash c a + cash c b + (fills.map fun f => ((f.m c).realizedPool.toNat + (f.m c).insurance.toNat +
     (f.m c).rewardAccrued.toNat + (f.priceDiff c).natAbs + f.fee c f.buyer + f.fee c f.seller : Int)).sum < 2 ^ 64 ∧

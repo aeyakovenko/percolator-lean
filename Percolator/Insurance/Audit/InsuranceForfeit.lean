@@ -55,7 +55,7 @@ def Forfeit.NothingElse : Prop := ∀ d : Forfeit, d.ok →
   d.calls = []
 
 /-- 5. There are examples that work: with a market that is gone, and with a market that has no insurance left. -/
-def Forfeit.Works : Prop := (∃ d : Forfeit, d.ok ∧ d.c.accts d.mkt.key = none) ∧
+def Forfeit.SomeCallSucceeds : Prop := (∃ d : Forfeit, d.ok ∧ d.c.accts d.mkt.key = none) ∧
   ∃ d : Forfeit, d.ok ∧ IsMarketOf d.pool.before d.mkt
 
 /-- The two attempts are by the same owner, on the same accounts, at the same moment. -/
@@ -77,5 +77,6 @@ def Forfeit.LentIsNotLost : Prop :=
   ∃ (f : Forfeit) (r : Request), f.SameAs r ∧ r.mkt.before.insurance = 0 ∧ r.ok ∧ ¬ f.ok
 
 def Forfeit.Promises : Prop :=
-  OnlyAndAlwaysIfAllowed ∧ ReceiptIsEmpty ∧ PoolHasFewer ∧ NothingElse ∧ Works ∧ RequestOrForfeit ∧ LentIsNotLost
+  OnlyAndAlwaysIfAllowed ∧ ReceiptIsEmpty ∧ PoolHasFewer ∧ NothingElse ∧ SomeCallSucceeds ∧ RequestOrForfeit ∧
+  LentIsNotLost
 end Percolator.Insurance.Audit

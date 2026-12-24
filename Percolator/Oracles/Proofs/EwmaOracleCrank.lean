@@ -1,6 +1,5 @@
 import Percolator.Oracles.Audit.EwmaOracle
 import LeanSVM.Verify.CheckedDispatch
-import Percolator.Oracles.Proofs.OracleAdapterCommon
 
 /-!
 # Percolator.Oracles.Proofs.EwmaOracleCrank
@@ -13,6 +12,14 @@ namespace Percolator.Oracles.Proofs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.CheckedDispatch LeanSVM.Input
 open Percolator Percolator.OracleAdapter Percolator.EwmaOracle Percolator.Oracles.Audit
+
+theorem ix_readU8 {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
+    {ix : ByteArray} {pid : Pubkey} (hB : AgaveTxBounds c ms sg ix)
+    {off : Nat} (hFit : off < ix.size) :
+    (serializeTx c ms sg ix pid).mem
+      (afterAccsPtr ACC_MEM_LO (txAccSpecs c ms sg) + 8 + UInt64.ofNat off) =
+      byteArrayRead ix off :=
+  serializeTx_ix_byte c ms sg ix pid hB.2.2 hFit
 
 theorem ewo_exec_err_accts {c : Chain} {pid : Pubkey} {ms : List TxAccMeta}
     {sg : List Pubkey} {ix : ByteArray} {e : UInt64} {t : SvmState}

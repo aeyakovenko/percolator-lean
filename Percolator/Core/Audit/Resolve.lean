@@ -1,5 +1,4 @@
 import LeanSVM.Verify.PromiseSyntax
-import Percolator.Core.Audit.Resolved
 import Percolator.Records
 import Percolator.Core.Audit.Accounts
 import Percolator.Core.Audit.Positions
@@ -11,8 +10,8 @@ import Percolator.Core.Program
 Each operation has one predicate `Allowed`, necessary and sufficient, and then its effect. A refused call changes
 nothing: the runtime ensures it.
 
-A position that is flat holds no locked margin. Op 17 refuses one that does; every operation that closes a position
-has to show that it leaves none (`pflMarginHeaderLedger` for today's operations).
+A position that is flat holds no locked margin: that is part of `Positions.Sane`, which every operation keeps. Op 17
+refuses one that does.
 -/
 set_option autoImplicit false
 
@@ -125,5 +124,9 @@ def ClaimCall.TheMoneyIsThere : Prop := ∀ d : ClaimCall, d.ok →
   ∀ vault, MoneyBooked d.pid d.mkt.before.dex vault [d.mkt.key, d.pfl.key] d.c d.after
 def ClaimCall.KeepsSane : Prop := ∀ d : ClaimCall, d.ok → ∀ dex, Positions.Sane d.c d.pid dex →
   Positions.Sane d.after d.pid dex
+
+/-- The sentences are about something: a market is resolved while gains are owed, and a gain is paid. Nobody signs. -/
+def Examples : Prop := (∃ d : ResolveCall, d.ok ∧ d.sg = [] ∧ d.mkt.after.totalPosPnl ≠ 0) ∧
+  ∃ d : ClaimCall, d.ok ∧ d.sg = [] ∧ 0 < d.pay
 
 end Percolator.Core.Audit.Resolve

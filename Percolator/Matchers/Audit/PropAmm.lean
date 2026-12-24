@@ -75,7 +75,7 @@ def InitEffect : Prop := ∀ d : Init, d.ok →
   d.Effect ∧ d.context.OnlyDataChanges ∧ d.OnlyChanges [d.context.key] ∧ d.calls = []
 
 /-- There is a context that can be set up. -/
-def InitWorks : Prop := ∃ d : Init, d.ok
+def SomeInitSucceeds : Prop := ∃ d : Init, d.ok
 
 /-- There are three calls. -/
 def OnlyThreeCalls : Prop := ∀ (op : UInt8) (d : Attempt entry op 0), 3 ≤ op.toNat → ¬ d.ok
@@ -124,7 +124,7 @@ def UpdateLeavesQuotable : Prop := ∀ d : Update, d.ok →
     new.allowedCount = (view d.context.old.data).allowedCount
 
 /-- There is an update that works. -/
-def UpdateWorks : Prop := ∃ d : Update, d.ok
+def SomeUpdateSucceeds : Prop := ∃ d : Update, d.ok
 
 /-! ## The quote (op 2): anybody may ask. Core passes the context, the maker's portfolio and the instructions
 account; the last two are not read. -/
@@ -227,7 +227,7 @@ def QuoteGoodAnswer : Prop := ∀ d : Quote, d.ok →
   MatcherRequest.GoodAnswer d.context.new.data d.number d.count d.ask
 
 /-- There is a quote that works. -/
-def QuoteWorks : Prop := ∃ d : Quote, d.ok
+def SomeQuoteSucceeds : Prop := ∃ d : Quote, d.ok
 
 /-! ## Over any history -/
 

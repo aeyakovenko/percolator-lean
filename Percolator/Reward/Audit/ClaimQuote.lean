@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace Percolator.Reward.Audit.ClaimQuote
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator.RewardModule Percolator.Reward.Handlers
+open Percolator.Reward Percolator.Reward.Handlers
 
 /-- The one condition that refuses Token-2022: the token program is SPL Token. -/
 abbrev TokenProgramAllowed (program : Pubkey) : Prop := program = splTokenProgId

@@ -40,10 +40,10 @@ def OnlyThreeInstructions : Prop :=
 /-- `r` is what an allowed record of this side reads from the feed of the adapter, in one of the four
 formats. `Allowed` says that the feed account and its owner are those fixed at Init. -/
 def FromFeed (quote : Bool) (x : Query.Inputs (Fin 2)) (now : Handler.ClockNow) (r : Reading) : Prop :=
-  Allowed quote FEED_CUSTOM customReading x now r ∨
+  Allowed quote FEED_CUSTOM (judged false (seeCustom 1)) x now r ∨
   Allowed quote FEED_PYTH_V2 (fun lim => pythReading lim quote) x now r ∨
-  Allowed quote FEED_CHAINLINK chainlinkReading x now r ∨
-  Allowed quote FEED_SWITCHBOARD switchboardReading x now r
+  Allowed quote FEED_CHAINLINK (judged false (seeChainlink 1)) x now r ∨
+  Allowed quote FEED_SWITCHBOARD (judged false (seeSwitchboard 1)) x now r
 
 /-- **Every Record reads the adapter's own feed and writes the adapter.** The second byte is below 8;
 from 4 on it records the quote side. The side gets what the feed holds, no other account changes and
@@ -67,22 +67,10 @@ def CallsOnlyInCrank : Prop :=
     RanCalling Percolator.Oracle.Adapter.dispatch c ms sg ix pid c' calls → calls ≠ [] →
     byteArrayRead ix 0 = 1 ∧ RanCalling Percolator.Oracle.crankAdapter c ms sg ix pid c' calls
 
-/-- The offsets that Record and Crank read are those of the record. -/
-example :
-    AdpOff.magic = 0 ∧ AdpOff.feedType = Rec.Adapter.feedTypeOff ∧
-    AdpOff.quoteFeedType = Rec.Adapter.quoteFeedTypeOff ∧ AdpOff.flags = Rec.Adapter.flagsOff ∧
-    AdpOff.percProg = Rec.Adapter.percProgOff ∧ AdpOff.market = Rec.Adapter.marketOff ∧
-    AdpOff.feedAccount = Rec.Adapter.feedAccountOff ∧ AdpOff.maxFeedAge = Rec.Adapter.maxFeedAgeOff ∧
-    AdpOff.maxConfBps = Rec.Adapter.maxConfBpsOff ∧ AdpOff.fundingBpsPerStep = Rec.Adapter.fundingBpsOff ∧
-    AdpOff.feedOwner = Rec.Adapter.feedOwnerOff ∧ AdpOff.feedId = Rec.Adapter.feedIdOff ∧
-    AdpOff.quoteFeed = Rec.Adapter.quoteFeedOff ∧ AdpOff.quoteFeedOwner = Rec.Adapter.quoteFeedOwnerOff ∧
-    AdpOff.quoteFeedId = Rec.Adapter.quoteFeedIdOff ∧ AdpOff.ewmaAlphaBps = Rec.Adapter.ewmaAlphaBpsOff ∧
-    AdpOff.ewmaMaxDevBps = Rec.Adapter.ewmaMaxDevBpsOff := by decide
-
 /-- The account at `key` is an adapter of the program `pid`. -/
 def IsAdapter (pid key : Pubkey) (c : Chain) : Prop :=
-  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = AdrOff.size.toNat ∧ a.lamports ≠ 0 ∧
-    byteArrayReadU32 a.data AdpOff.magic.toNat = MAGIC_ADAPTER
+  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = Rec.Adapter.size.toNat ∧ a.lamports ≠ 0 ∧
+    byteArrayReadU32 a.data (0 : UInt64).toNat = MAGIC_ADAPTER
 
 /-- What Init chose: the adapter's record without the average and the two recorded sides. -/
 def settings (data : ByteArray) : Percolator.Oracle.Rec.Adapter :=
@@ -131,7 +119,7 @@ def AverageComesFromTheFeed : Prop :=
   ∀ (d : Deployment), d.entrypoint = Percolator.Oracle.Adapter.dispatch →
   ∀ (c c' : Chain) (history : List TxEntry) (key : Pubkey),
     HistoryPath (EntryStep d) c history c' → IsAdapter d.progId key c →
-    FromStartOr (fun data => wordAt data AdrOff.average) (RecordsTheFeed false d key) d key c history c'
+    FromStartOr (fun data => wordAt data Rec.Adapter.averageOff) (RecordsTheFeed false d key) d key c history c'
 
 /-- What a side says was published: the number, price, confidence and time. -/
 def publication (s : Side) : UInt64 × UInt64 × UInt64 × UInt64 := (s.id, s.price, s.conf, s.time)

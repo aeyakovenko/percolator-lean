@@ -21,7 +21,7 @@ open scoped LeanSVM.Verify.Query
 open LeanSVM.Verify.DslBoundCpiExt
 open LeanSVM.Verify.TxForward LeanSVM.Verify.FrameAuto
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.StartEpoch
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.StartEpoch
 
 theorem start_safe (now : UInt64) : (startEpoch now).toUpdateN.Safe := by
   refine (startEpoch now).safe

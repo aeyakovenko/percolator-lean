@@ -1,4 +1,4 @@
-import Percolator.Oracle.Impl.AdapterRecordDsl
+import Percolator.Oracle.Impl.AdapterRecord
 
 /-! The word-by-word record step of the handler is `record` and `average`. -/
 

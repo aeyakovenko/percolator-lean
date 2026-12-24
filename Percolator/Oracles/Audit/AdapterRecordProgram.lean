@@ -1,6 +1,7 @@
 import LeanSVM.Verify.TransactionKept
 import LeanSVM.Verify.TransactionHandler
-import Percolator.Oracle.Impl.AdapterRecordDsl
+import LeanSVM.Verify.TransactionHandlerWorks
+import Percolator.Oracle.Impl.Adapter
 import Percolator.Oracles.Audit.AdapterRecord
 
 /-!
@@ -19,13 +20,13 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Oracle Pe
 def wordAt (d : ByteArray) (off : UInt64) : UInt64 := byteArrayReadU64 d off.toNat
 
 /-- Where the side starts in the adapter account. -/
-def sideAt (quote : Bool) : UInt64 := if quote then AdrOff.quote else AdrOff.base
+def sideAt (quote : Bool) : UInt64 := if quote then Rec.Adapter.quoteSeenOff else Rec.Adapter.baseSeenOff
 
 /-- A recorded side as the adapter account holds it. -/
 def sideOf (d : ByteArray) (at_ : UInt64) : Side :=
-  ⟨wordAt d (at_ + AdrOff.seen), wordAt d (at_ + AdrOff.live) != 0, wordAt d (at_ + AdrOff.id),
-   wordAt d (at_ + AdrOff.price), wordAt d (at_ + AdrOff.conf), wordAt d (at_ + AdrOff.time),
-   wordAt d (at_ + AdrOff.lookedAt)⟩
+  ⟨wordAt d (at_ + SideOff.seen), wordAt d (at_ + SideOff.live) != 0, wordAt d (at_ + SideOff.id),
+   wordAt d (at_ + SideOff.price), wordAt d (at_ + SideOff.conf), wordAt d (at_ + SideOff.time),
+   wordAt d (at_ + SideOff.lookedAt)⟩
 
 /-- **What a record changes:** the seven words of one side, which become `record` of the old side and
 the reading (see `AdapterRecord`), and the average with the slot it last moved, which only a base
@@ -35,19 +36,19 @@ def written (quote : Bool) (d : ByteArray) (r : Reading) (slot : UInt64) : Write
   let s := record old r slot
   let moved := !quote && moves old r
   Writes.nil
-    |>.put AdrOff.average (if moved then
-        ewmaBlendU64 (wordAt d AdrOff.average)
-          (limitDeviation (wordAt d AdrOff.average) r.price (wordAt d AdpOff.ewmaMaxDevBps))
-          (wordAt d AdpOff.ewmaAlphaBps)
-      else wordAt d AdrOff.average)
-    |>.put AdrOff.movedAt (if moved then slot else wordAt d AdrOff.movedAt)
-    |>.put (sideAt quote + AdrOff.seen) s.seen
-    |>.put (sideAt quote + AdrOff.live) (if s.live then 1 else 0)
-    |>.put (sideAt quote + AdrOff.id) s.id
-    |>.put (sideAt quote + AdrOff.price) s.price
-    |>.put (sideAt quote + AdrOff.conf) s.conf
-    |>.put (sideAt quote + AdrOff.time) s.time
-    |>.put (sideAt quote + AdrOff.lookedAt) s.lookedAt
+    |>.put Rec.Adapter.averageOff (if moved then
+        ewmaBlendU64 (wordAt d Rec.Adapter.averageOff)
+          (limitDeviation (wordAt d Rec.Adapter.averageOff) r.price (wordAt d Rec.Adapter.ewmaMaxDevBpsOff))
+          (wordAt d Rec.Adapter.ewmaAlphaBpsOff)
+      else wordAt d Rec.Adapter.averageOff)
+    |>.put Rec.Adapter.movedAtOff (if moved then slot else wordAt d Rec.Adapter.movedAtOff)
+    |>.put (sideAt quote + SideOff.seen) s.seen
+    |>.put (sideAt quote + SideOff.live) (if s.live then 1 else 0)
+    |>.put (sideAt quote + SideOff.id) s.id
+    |>.put (sideAt quote + SideOff.price) s.price
+    |>.put (sideAt quote + SideOff.conf) s.conf
+    |>.put (sideAt quote + SideOff.time) s.time
+    |>.put (sideAt quote + SideOff.lookedAt) s.lookedAt
 
 /-- **When a record of this side and format is allowed.** The adapter is this program's and writable,
 the feed is the account and owner fixed at Init, in the format fixed at Init, and the feed account is
@@ -56,13 +57,14 @@ publications are all accepted, and `record` says what they do. -/
 def Allowed (quote : Bool) (format : UInt8) (read : Limits → Query (Fin 2) 2 Reading)
     (x : Query.Inputs (Fin 2)) (now : Handler.ClockNow) (r : Reading) : Prop :=
   let d := (x.acct 0).data
-  x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧ UInt64.ofNat d.size = AdrOff.size ∧
-  byteArrayReadU32 d AdpOff.magic.toNat = MAGIC_ADAPTER ∧
-  (quote = true → byteArrayRead d AdpOff.flags.toNat &&& FLAG_HAS_QUOTE ≠ 0) ∧
-  byteArrayRead d (if quote then AdpOff.quoteFeedType else AdpOff.feedType).toNat = format ∧
-  x.key 1 = (Key.field 0 (if quote then AdpOff.quoteFeed else AdpOff.feedAccount)).get x ∧
-  (x.acct 1).owner = (Key.field 0 (if quote then AdpOff.quoteFeedOwner else AdpOff.feedOwner)).get x ∧
-  (read ⟨⟨now.slot, now.unixTime⟩, wordAt d AdpOff.maxFeedAge, wordAt d AdpOff.maxConfBps⟩).eval x = .ok r
+  x.writable 0 = true ∧ (x.acct 0).owner = x.pid ∧ UInt64.ofNat d.size = Rec.Adapter.size ∧
+  byteArrayReadU32 d (0 : UInt64).toNat = MAGIC_ADAPTER ∧
+  (quote = true → byteArrayRead d Rec.Adapter.flagsOff.toNat &&& FLAG_HAS_QUOTE ≠ 0) ∧
+  byteArrayRead d (if quote then Rec.Adapter.quoteFeedTypeOff else Rec.Adapter.feedTypeOff).toNat = format ∧
+  x.key 1 = (Key.field 0 (if quote then Rec.Adapter.quoteFeedOff else Rec.Adapter.feedAccountOff)).get x ∧
+  (x.acct 1).owner = (Key.field 0 (if quote then Rec.Adapter.quoteFeedOwnerOff else Rec.Adapter.feedOwnerOff)).get x ∧
+  (read ⟨⟨now.slot, now.unixTime⟩, wordAt d Rec.Adapter.maxFeedAgeOff,
+      wordAt d Rec.Adapter.maxConfBpsOff⟩).eval x = .ok r
 
 /-- **Accepted means allowed,** no call is made, and only the adapter changes, as `written` says. -/
 def Recorded (entry : Ptr → SolanaM Unit) (quote : Bool) (format : UInt8)
@@ -73,13 +75,46 @@ def Recorded (entry : Ptr → SolanaM Unit) (quote : Bool) (format : UInt8)
       Wrote c c' pid [(x.key 0, (written quote (x.acct 0).data r c.slot).words)]
 
 structure RecordProgram : Prop where
-  customBase       : Recorded recordCustomBase false FEED_CUSTOM customReading
-  customQuote      : Recorded recordCustomQuote true FEED_CUSTOM customReading
+  customBase       : Recorded recordCustomBase false FEED_CUSTOM (judged false (seeCustom 1))
+  customQuote      : Recorded recordCustomQuote true FEED_CUSTOM (judged false (seeCustom 1))
   pythBase         : Recorded recordPythBase false FEED_PYTH_V2 (fun lim => pythReading lim false)
   pythQuote        : Recorded recordPythQuote true FEED_PYTH_V2 (fun lim => pythReading lim true)
-  chainlinkBase    : Recorded recordChainlinkBase false FEED_CHAINLINK chainlinkReading
-  chainlinkQuote   : Recorded recordChainlinkQuote true FEED_CHAINLINK chainlinkReading
-  switchboardBase  : Recorded recordSwitchboardBase false FEED_SWITCHBOARD switchboardReading
-  switchboardQuote : Recorded recordSwitchboardQuote true FEED_SWITCHBOARD switchboardReading
+  chainlinkBase    : Recorded recordChainlinkBase false FEED_CHAINLINK (judged false (seeChainlink 1))
+  chainlinkQuote   : Recorded recordChainlinkQuote true FEED_CHAINLINK (judged false (seeChainlink 1))
+  switchboardBase  : Recorded recordSwitchboardBase false FEED_SWITCHBOARD (judged false (seeSwitchboard 1))
+  switchboardQuote : Recorded recordSwitchboardQuote true FEED_SWITCHBOARD (judged false (seeSwitchboard 1))
+
+/-- **An allowed record succeeds,** for any signer set: the instruction `[2, format + 4 * side]` of the program,
+with an adapter that holds lamports and a different feed account that are `Allowed`, is a step of the chain and makes
+no call. `Allowed` asks nothing about the price or its age: any publication can be recorded, at any time and by
+anybody, and the crank decides about its age (`AdapterCrank`). That a large enough feed account can always be read is
+said by `AdapterRead`. -/
+def Works (quote : Bool) (format : UInt8) (read : Limits → Query (Fin 2) 2 Reading) : Prop :=
+  ∀ (d : Deployment), d.entrypoint = Oracle.Adapter.dispatch →
+  ∀ (cpi : VerifyCpiHandler) (linked : List (List UInt8)) (_returns : Handler.ReturnData),
+    CpiPolicyNested d.progId cpi → PinnedUnlinked linked →
+  ∀ (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
+    ExtendedSignerOk d.isOffCurve d.userSigns d.pdaSigns sg → AgaveTxBounds c ms sg ix →
+    byteArrayRead ix 0 = 2 → byteArrayRead ix 1 = format + (if quote then 4 else 0) → 2 ≤ ix.size →
+    2 ≤ ms.length → ((ms.take 2).map TxAccMeta.key).Nodup →
+    (∀ x : Query.Inputs (Fin 2), Saw x c ms sg ix d.progId →
+      (x.acct 0).lamports ≠ 0 ∧ ∃ r, Allowed quote format read x ⟨c.slot, c.unixTimestamp⟩ r) →
+    ∃ c', EntryStep d c (.ours ms sg ix []) c'
+
+structure RecordWorks : Prop where
+  customBase       : Works false FEED_CUSTOM (judged false (seeCustom 1))
+  customQuote      : Works true FEED_CUSTOM (judged false (seeCustom 1))
+  pythBase         : Works false FEED_PYTH_V2 (fun lim => pythReading lim false)
+  pythQuote        : Works true FEED_PYTH_V2 (fun lim => pythReading lim true)
+  chainlinkBase    : Works false FEED_CHAINLINK (judged false (seeChainlink 1))
+  chainlinkQuote   : Works true FEED_CHAINLINK (judged false (seeChainlink 1))
+  switchboardBase  : Works false FEED_SWITCHBOARD (judged false (seeSwitchboard 1))
+  switchboardQuote : Works true FEED_SWITCHBOARD (judged false (seeSwitchboard 1))
+
+/-- A Record succeeds, for every feed format. -/
+def Example : Prop := ∀ (quote : Bool) (format : UInt8), format ≤ FEED_SWITCHBOARD →
+  ∃ (d : Deployment) (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray),
+    d.entrypoint = Oracle.Adapter.dispatch ∧ byteArrayRead ix 0 = 2 ∧
+    byteArrayRead ix 1 = format + (if quote then 4 else 0) ∧ EntryStep d c (.ours ms sg ix []) c'
 
 end Percolator.Oracles.Audit.AdapterRecordProgram

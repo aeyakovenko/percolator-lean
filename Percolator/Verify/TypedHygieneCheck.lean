@@ -1,19 +1,10 @@
 import Percolator.Verify.PromiseCertifiedForward
-import Percolator.Verify.PromiseCompBackwardSafety
-import Percolator.Verify.PromiseGovIncRewardFwd
-import Percolator.Verify.PromiseGovernanceAndIncentives
-import Percolator.Verify.PromiseRewardClaimFwd
-import Percolator.Verify.TypedCertifiedElfNonVacuity
 import Percolator.Verify.InsPoolNav
 import Percolator.Verify.InsPoolRuns
 import Percolator.Verify.InsMinShares
 import Percolator.Verify.InsFirstDeposit
-import Percolator.Verify.RewardResolvedDrain
 import Percolator.Verify.IgnoresBehind
 import Percolator.Verify.HandlerExternalWrote
-import Percolator.Verify.PromiseCompanionFootprints
-import Percolator.Verify.PromiseLpExitGame
-import Percolator.Verify.PromisePropAmm
 import LeanSVM.Verify.Hygiene
 
 /-!
@@ -23,10 +14,8 @@ Run LeanSVM's pinned audit on the source theorems and the facade. The audit incl
 private declarations and checks both statement hygiene and transitive kernel axioms.
 The trailing dot on each prefix delimits the namespace.
 
-The `AbstractKernelSpecs*.lean` modules declare their theorems in `Percolator.Core.Kernels.Specs`
-(plus five helper theorems in `Percolator.Verify.KernelSpecs`). All other proof modules live under
-`Percolator.Verify.*`. Auditing `"Percolator.Core.Kernels.Specs."` and `"Percolator.Verify."` covers
-the transitive imports of this module. The two live counts are printed by the audit below.
+All proof modules here live under `Percolator.Verify.*`, so auditing `"Percolator.Verify."` covers them. The live
+count is printed by the audit below. `scripts/AxiomAudit.lean` reads the axioms of every other module.
 -/
 
 namespace Percolator.Verify.TypedHygieneCheck
@@ -76,18 +65,6 @@ private def verifySubPrefix (userString : String) : Option String :=
     some ("Percolator.Verify." ++ seg)
   | _ => none
 
-private def heavyPriority (pfx : String) : Nat :=
-  match pfx with
-  | "Percolator.Verify.AbstractInsuranceSpecs." => 0
-  | "Percolator.Verify.AbstractIncentivesSpecs." => 1
-  | "Percolator.Verify.PromiseGovernanceAndIncentives." => 2
-  | "Percolator.Verify.PromiseInsBufWithdrawCpi." => 3
-  | "Percolator.Verify.AbstractMarginSpecs." => 4
-  | "Percolator.Verify.AbstractFundingSpecs." => 5
-  | "Percolator.Verify.AbstractMatcherSpecs." => 6
-  | "Percolator.Verify.AbstractVaultSpecs." => 7
-  | _ => 8
-
 private def collectVerifyWork (env : Environment) :
     Except String (Nat × Array (String × Nat)) := do
   let verifyPfx := "Percolator.Verify."
@@ -105,10 +82,7 @@ private def collectVerifyWork (env : Environment) :
   if expectedTotal == 0 then
     throw s!"Statement hygiene audit: 0 theorems matched prefix `{verifyPfx}`."
   let sorted := counts.toArray.qsort fun a b =>
-    let pa := heavyPriority a.1
-    let pb := heavyPriority b.1
-    if pa != pb then pa < pb
-    else if a.2 != b.2 then a.2 > b.2
+    if a.2 != b.2 then a.2 > b.2
     else a.1 < b.1
   let mut partitionSum := 0
   for (_, cnt) in sorted do
@@ -144,15 +118,6 @@ private def runSequentialAudit (nsPrefix : String) : TermElabM Bool := do
     let located ← locateFindings nsPrefix report
     logError m!"{nsPrefix}\n{located}"
     return false
-
-private def spawnAuditTask (prefixes : List String)
-    (coreCtx : Core.Context) (coreState : Core.State) (metaCtx : Meta.Context) :
-    IO (Task (Except IO.Error (String × Unit))) :=
-  IO.asTask do
-    IO.FS.withIsolatedStreams (isolateStderr := false) do
-      let ((), _, _) ← (LeanSVM.Verify.Hygiene.auditNamespaces prefixes).toIO
-        coreCtx coreState metaCtx {}
-      pure ()
 
 private def spawnWorkQueueTask (work : Array (String × Nat)) (nextIdx : IO.Ref Nat)
     (coreCtx : Core.Context) (coreState : Core.State) (metaCtx : Meta.Context) :
@@ -192,7 +157,6 @@ private def spawnWorkQueueTask (work : Array (String × Nat)) (nextIdx : IO.Ref 
   let shards ← parseHygieneShards
   if shards ≤ 1 then
     for nsPrefix in [
-      "Percolator.Core.Kernels.Specs.",
       "Percolator.Verify."
     ] do
       let _ ← runSequentialAudit nsPrefix
@@ -204,23 +168,12 @@ private def spawnWorkQueueTask (work : Array (String × Nat)) (nextIdx : IO.Ref 
     let cleanCoreState : Core.State :=
       { coreState with messages := {}, traceState := {}, cache := {}, infoState := {} }
     let metaCtx ← readThe Meta.Context
-    let coreTask ← spawnAuditTask ["Percolator.Core.Kernels.Specs."] coreCtx cleanCoreState metaCtx
     let workerCount := Nat.min shards work.size
     let nextIdx ← IO.mkRef 0
     let mut workerTasks := #[]
     for _ in [0:workerCount] do
       let t ← spawnWorkQueueTask work nextIdx coreCtx cleanCoreState metaCtx
       workerTasks := workerTasks.push t
-    let coreRes ← IO.wait coreTask
-    match coreRes with
-    | .ok (coreOut, ()) =>
-      let trimmed := coreOut.trimAscii.toString
-      if !trimmed.isEmpty then
-        IO.println trimmed
-    | .error err =>
-      let ok ← runSequentialAudit "Percolator.Core.Kernels.Specs."
-      if ok then
-        logError m!"Sharded core hygiene audit task failed: {err.toString}"
     let mut firstErr : Option IO.Error := none
     let mut auditedTotal := 0
     let mut expectedSum := 0

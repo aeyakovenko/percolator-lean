@@ -1,5 +1,5 @@
 import Percolator.Layout
-import Percolator.OracleAdapter
+import Percolator.Oracle.Impl.Formats
 
 /-!
 # Percolator.Oracle.Impl.AdapterRecordPlan
@@ -8,6 +8,27 @@ What recording one look at a pinned feed does to one side (base or quote) of an 
 -/
 
 set_option autoImplicit false
+
+namespace Percolator.OracleAdapter
+
+open Percolator
+
+/-- Symmetric ceiling-step integer EWMA blend: moves `prev` toward `spot` by
+    `min(|spot - prev|, ⌈|spot - prev| * α / 10_000⌉)`, so a non-zero gap always makes progress
+    (no upward freeze, no downward ratchet) and never overshoots `spot`.
+    Safe in native `UInt64` for `prev, spot ≤ MAX_PRICE (10^12)` and `α < 10_000` (`≤ 10^16`). -/
+def ewmaBlendU64 (prev spot alphaBps : UInt64) : UInt64 :=
+  if prev == 0 || alphaBps == 0 || alphaBps >= BPS_DEN then spot
+  else if spot > prev then
+    let d := spot - prev
+    let step := (d * alphaBps + (BPS_DEN - 1)) / BPS_DEN
+    prev + (if step < d then step else d)
+  else
+    let d := prev - spot
+    let step := (d * alphaBps + (BPS_DEN - 1)) / BPS_DEN
+    prev - (if step < d then step else d)
+
+end Percolator.OracleAdapter
 
 namespace Percolator.Oracle
 

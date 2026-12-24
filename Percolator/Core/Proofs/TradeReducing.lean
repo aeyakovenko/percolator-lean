@@ -97,7 +97,7 @@ theorem deal_works {f : Offer} (r : Reducing f)
       old.lock.toNat + n.debt.toNat ≤ n.freed.toNat + new.lock.toNat + loss) :
       AsKnown (share old loss new) new n ∧ ∀ c : UInt64, Counted (share old loss new) old new n c := by
     obtain ⟨mm, im, gets, pays, needs, stays⟩ := h
-    refine ⟨⟨⟨rfl, mm⟩, ⟨rfl, im⟩, by rw [gets]; rfl, by rw [gets, pays]; rfl, needs⟩, fun c => ?_⟩
+    refine ⟨⟨⟨Nat.le_refl _, mm⟩, ⟨Nat.le_refl _, im⟩, by rw [gets]; rfl, by rw [gets, pays]; rfl, needs⟩, fun c => ?_⟩
     change 0 + _ + _ ≤ _ + _ + loss + _
     omega
   have none (U C : Nat) : TradeSides.worth U C 0 = 0 := by

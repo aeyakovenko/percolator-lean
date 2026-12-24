@@ -4,14 +4,9 @@
 [Apache License 2.0](LICENSE), “AS IS”, without warranty.
 
 A cross-margin perpetuals engine written in Lean 4 and compiled to sBPF v3 with
-[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `3b6a6e2f50d8d032d5454d576581fc10a0bb4371`).
+[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `74adc5bc1ecd9956ddeb81448785620766bfd12a`).
 
 **To audit the program and its promises, read [AUDIT.md](AUDIT.md).**
-
-The other programs have their own guides: [Matchers](Percolator/Matchers/AUDIT.md),
-[Insurance](Percolator/Insurance/AUDIT.md), [Governance](Percolator/Governance/AUDIT.md),
-[Incentives](Percolator/Incentives/AUDIT.md), [Reward](Percolator/Reward/AUDIT.md),
-[Oracles](Percolator/Oracles/AUDIT.md).
 
 ---
 
@@ -21,7 +16,7 @@ The other programs have their own guides: [Matchers](Percolator/Matchers/AUDIT.m
 its validators on what it emits: the 9 programs below, the test program `TestMatcher` and `noop.so`.
 [`TypedCertifiedIndex`](Percolator/Verify/TypedCertifiedIndex.lean) pins the byte size and SHA-256 digest of the 9:
 `Core`, `InsuranceModule`, `RewardModule`, `GovernanceModule`, `IncentivesModule`, `OracleAdapter`, `EwmaOracle`,
-`Matcher`, `LimitMatcher`.
+`PropAmm`, `LimitBook`.
 
 - **What the theorems say:** each program has a file `Percolator/Verify/TypedCertified*.lean`. There, with a
   `CheckedArtifact` of the pinned size and digest and the runtime obligations of the input, what the Lean program does

@@ -133,7 +133,8 @@ def Happened : Prop := t.ok ∧ Sane t.c t.pid t.dex.key ∧ NotATokenProgram t.
 
 /-- The accounts and the data. The taker's owner signs; the maker signs nothing: its portfolio names the matcher
 account, and the program that is asked is the one that owns that account. It is not a token program: Core never calls
-one for a matcher, so no vault can be named as a matcher account. The two owners are different. -/
+one for a matcher, so no vault can be named as a matcher account. Core does not check that the matcher is a program:
+Solana decides what can be called. The two owners are different. -/
 def Accounts : Prop :=
   t.taker.key ≠ t.maker.key ∧ (∀ k ∈ t.keys, k ≠ t.takerOwner.key) ∧
   t.taker.writable ∧ t.maker.writable ∧ t.ctx.writable ∧ (∀ m ∈ t.markets, m.writable) ∧
@@ -176,7 +177,8 @@ def AskedOnce : Prop := ∀ t : Call, t.Happened →
 def OnlyGoodAnswers : Prop := ∀ t : Call, t.Happened →
   Answered t.c t.maker.key t.ctx.key t.orders t.ctx.new.data ∧ WithinLimits t.orders t.ctx.new.data
 
-/-- 18. **A call succeeds if the matcher answers well.** -/
+/-- 18. **A call succeeds if the matcher answers well** and both can afford the answer (`CanTrade`), as in 17: also in a
+market that a liquidation has cut, with the same `cushion` and the same exception. -/
 def AnsweredTradesWork : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
   VaultCovers t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →
   MatcherAnswers t.cpi t.c t.matcher.key t.ctx.key t.taker.key t.maker.key t.instructions.key t.orders → t.ok
@@ -185,11 +187,14 @@ def Promises : Prop :=
   OnlyIf ∧ WhatItDoes ∧ AskedOnce ∧ OnlyGoodAnswers ∧ AnsweredTradesWork ∧ CreditIsThere
 
 /-- The sentences are about something: a call that closes in one market and opens in another; one with "only reduce";
-one that needs the credit. -/
+one that needs the credit; and one that meets everything that 18 asks for. -/
 def PromisesNV : Prop :=
   (∃ t : Call, t.Happened ∧ (∃ f ∈ t.fills, 0 < f.bothClose t.c) ∧ ∃ f ∈ t.fills, 0 < f.bothOpen t.c) ∧
   (∃ t : Call, t.Happened ∧ ∃ o ∈ t.orders, o.flag1) ∧
-  ∃ t : Call, t.Happened ∧ (∃ f ∈ t.fills, 0 < f.adds t.c t.taker.key) ∧
-    cash t.after t.taker.key < initialMargins t.after t.taker.key
+  (∃ t : Call, t.Happened ∧ (∃ f ∈ t.fills, 0 < f.adds t.c t.taker.key) ∧
+    cash t.after t.taker.key < initialMargins t.after t.taker.key) ∧
+  ∃ (t : Call) (vault : Pubkey), t.Allowed ∧ Sane t.c t.pid t.dex.key ∧ 0 < tokens t.c vault ∧
+    VaultCovers t.c t.pid t.dex.key vault ∧ LocalTxSetup t.c t.metas t.sg t.ix t.pid ∧
+    MatcherAnswers t.cpi t.c t.matcher.key t.ctx.key t.taker.key t.maker.key t.instructions.key t.orders
 
 end Percolator.Core.Audit.TradeOp23

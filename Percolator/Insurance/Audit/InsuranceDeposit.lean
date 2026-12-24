@@ -1,5 +1,5 @@
 import LeanSVM.Verify.HandlerMeets
-import Percolator.Insurance.Audit.InsuranceRequest
+import Percolator.Insurance.Audit.InsuranceWithdraw
 
 /-! Promises of Op 1 `Deposit`.
 
@@ -76,6 +76,13 @@ def asked : List (Pubkey × Bool × Bool) :=
 def request : List UInt8 :=
   (if d.pool.before.poolKind = 0 then 8 else 24) :: u64ToLeBytes (byteArrayReadU64 d.ix 1)
 
+/-- The kind of the pool: its money is the market's insurance or its buffer. -/
+def kind : PoolKind := if d.pool.before.poolKind = 0 then .insurance else .buffer
+
+/-- The program that the pool names as Core runs Percolator Core, and what it writes comes back. This is about what is
+    deployed, so it is assumed. -/
+def CoreIsDeployed : Prop := Deployed d.core.key Percolator.Core.program d.cpi d.linked
+
 /-- Core accepts this payment. When it asks, the pool and the receipt have their new data, of the same length, and
     everything else is as it was. The accounts that Core may write to are not programs. -/
 def CoreAccepts : Prop :=
@@ -92,8 +99,8 @@ def Deposit.OnlyAndAlwaysIfAllowed : Prop := Deposit.ExactlyThisManyAccounts ∧
 
 /-- 2. The only call is one to Core, which accepted it: move exactly `amount` from the source to a different vault
     account, for this market. Opcode 8 pays into the insurance and 24 into the buffer. Only the owner signs. That the
-    money then arrives is Core's promise, not this one: this holds for any program in Core's place, also one that moves
-    nothing. -/
+    money then arrives is not said here: this holds for any program in Core's place, also one that moves nothing. With
+    the real Core it arrives (7). -/
 def Deposit.AsksCoreForPayment : Prop := ∀ d : Deposit, d.ok → d.src.key ≠ d.vault.key ∧
   ∃ made, d.calls = [made] ∧ made.Is d.core.key d.asked d.request
 
@@ -117,7 +124,7 @@ def Deposit.ReceiptHasMore : Prop := ∀ d : Deposit, d.ok →
 
 /-- 5. Valued pro rata at once, the new shares are never worth more than was paid, and the price of an old share does
     not fall. The first depositor gives up 1000. A later one loses only rounding: less than one unit plus the cash for
-    one share. This assumes that `amount` arrives in the market (see 2). -/
+    one share. This assumes that `amount` arrives in the market, as it does with the real Core (7). -/
 def Deposit.OnlyRoundingIsLost : Prop := ∀ d : Deposit, d.ok →
   d.worth ≤ d.amount ∧ (d.total = 0 → d.worth + 1000 = d.amount) ∧
   (d.total ≠ 0 → d.cash * d.newTotal ≤ (d.cash + d.amount) * d.total ∧
@@ -130,12 +137,23 @@ def Deposit.NothingElseOfOurs : Prop := ∀ (d : Deposit) k, d.ok → k ≠ d.po
   let new := d.committed.acctOrEmpty k
   old.owner = d.pid → new = { old with lamports := new.lamports } ∧ old.lamports ≤ new.lamports
 
-/-- 7. There are examples that work: into an insurance pool that has shares, with a receipt in use, and a first deposit
-    into a buffer pool with an unused receipt. -/
-def Deposit.Works : Prop :=
+/-- 7. If Core is the real one, the money arrives: exactly `amount` leaves your token account for the vault of the
+    dex, the market's insurance or buffer, by the kind of the pool, is that much larger, and the rest of the market is
+    the same, also what is lent out. `committed` is the chain right after the instruction. -/
+def Deposit.TheMoneyArrives : Prop := ∀ d : Deposit, d.ok → d.CoreIsDeployed →
+  d.vault.key = (Percolator.Rec.Dex.readBytes d.dex.old.data).vaultPda ∧
+  Transferred d.c d.committed d.pool.before.quoteMint d.src.key d.vault.key d.owner.key (UInt64.ofNat d.amount) ∧
+  cashIn d.kind (Percolator.Core.Audit.marketAt d.committed d.mkt.key) = d.cash + d.amount ∧
+  OnlyCashChanges d.kind d.mkt.before (Percolator.Core.Audit.marketAt d.committed d.mkt.key)
+
+/-- 8. There are examples that work: into an insurance pool that has shares, with a receipt in use, and a first deposit
+    into a buffer pool with an unused receipt. And for both kinds one with the real Core. -/
+def Deposit.SomeCallSucceeds : Prop :=
   (∃ d : Deposit, d.ok ∧ d.pool.before.poolKind = 0 ∧ d.total ≠ 0 ∧ d.InUse) ∧
-  ∃ d : Deposit, d.ok ∧ d.pool.before.poolKind = 1 ∧ d.total = 0 ∧ d.FirstUse
+  (∃ d : Deposit, d.ok ∧ d.pool.before.poolKind = 1 ∧ d.total = 0 ∧ d.FirstUse) ∧
+  ∀ kind, ∃ d : Deposit, d.ok ∧ d.kind = kind ∧ d.CoreIsDeployed
 def Deposit.Promises : Prop :=
   OnlyAndAlwaysIfAllowed ∧ AsksCoreForPayment ∧ PoolHasMore ∧ ReceiptHasMore ∧ OnlyRoundingIsLost ∧
-  NothingElseOfOurs ∧ Works
+  NothingElseOfOurs ∧
+  TheMoneyArrives ∧ SomeCallSucceeds
 end Percolator.Insurance.Audit

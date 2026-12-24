@@ -467,7 +467,7 @@ theorem accounts_of {n : Nat} {x : Query.Inputs (Fin n)} {adp percProg mkt : Fin
   have live : (x.acct adp).lamports ≠ 0 := a.lamports (by rfl)
   have marketLive : (x.acct mkt).lamports ≠ 0 := m.lamports (by rfl)
   exact ⟨a.signer rfl, a.writable rfl, a.owner, live,
-    (a.exactSize AdrOff.size rfl).trans (by decide), a.tag 0 0 rfl, m.owner, marketLive,
+    (a.exactSize Rec.Adapter.size rfl).trans (by decide), a.tag 0 0 rfl, m.owner, marketLive,
     m.exactSize Percolator.Rec.Market.size rfl, m.tag (0 : UInt64) MAGIC_MARKET rfl⟩
 
 theorem plainSafe {slot : UInt64} (signer : PdaSigner (Fin 5)) : (initPlain signer slot).toUpdateN.Safe :=
@@ -495,11 +495,13 @@ theorem chosen (d : Init) (ok : d.ok) :
   simp only [CheckedDispatch.selectOp] at done
   split at done
   · rename_i byte
-    exact .inl ⟨show byteArrayRead d.ix 1 = 0 by simpa using byte, st, post, same, stack, now, time, none_, caller, privileges, lens, rent,
+    exact .inl ⟨show byteArrayRead d.ix 1 = 0 by simpa using byte, st, post, same, stack, now, time, none_, caller,
+        privileges, lens, rent,
       policy, unlinked, done, after, recorded⟩
   split at done
   · rename_i byte
-    exact .inr ⟨show byteArrayRead d.ix 1 = 1 by simpa using byte, st, post, same, stack, now, time, none_, caller, privileges, lens, rent,
+    exact .inr ⟨show byteArrayRead d.ix 1 = 1 by simpa using byte, st, post, same, stack, now, time, none_, caller,
+        privileges, lens, rent,
       policy, unlinked, done, after, recorded⟩
   · exact nomatch done
 
@@ -721,7 +723,8 @@ theorem old_adapter (d : Init) (h : 0 < d.metas.length) :
   exact ⟨rfl, rfl⟩
 
 theorem old_market (d : Init) (h : 3 < d.metas.length) :
-    d.market.old = d.c.acctOrEmpty (d.metas[3]).key ∧ d.market.before = Percolator.Rec.Market.readBytes (d.c.acctOrEmpty (d.metas[3]).key).data := by
+    d.market.old = d.c.acctOrEmpty (d.metas[3]).key ∧
+        d.market.before = Percolator.Rec.Market.readBytes (d.c.acctOrEmpty (d.metas[3]).key).data := by
   exact ⟨rfl, rfl⟩
 
 theorem old_feed (d : Init) (h : 4 < d.metas.length) : d.feed.old = d.c.acctOrEmpty (d.metas[4]).key := by
@@ -777,13 +780,15 @@ theorem works : Works := by
       (show 5 ≤ d.metas.length by omega)
     obtain ⟨v, read⟩ := setup_run (auth := (1 : Fin 5)) (percProg := 2) (mkt := 3) (feed := 4) (hasQuote := false)
       (x := trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 5 (Nat.le_of_eq width.symm)) 5)
-      d.args a.args (congrArg argsOf s.data).symm (by rw [q]; rfl) ((congrArg (fun y : ByteArray => UInt64.ofNat y.size) s.data).trans size)
+      d.args a.args (congrArg argsOf s.data).symm (by rw [q]; rfl) ((congrArg (fun y : ByteArray => UInt64.ofNat
+          y.size) s.data).trans size)
       feed named (quote := Query.pure noQuote) (q := noQuote) rfl (by
         have h := a.args.quoteFeed
         rw [q, ite_eq_right (by decide)] at h
         rw [h]
         rfl)
-    refine works_of d plainAuthority.gate initPlain plainSafe plainBounded (fun _ _ _ _ => rfl) start width a.accounts.2 long'
+    refine works_of d plainAuthority.gate initPlain plainSafe plainBounded (fun _ _ _ _ => rfl) start width
+        a.accounts.2 long'
       (by decide) (v := v) ⟨trivial, trivial, trivial, trivial⟩ ?_ ?_ (fun _ h => nomatch h) read rfl
     · refine (plainAuthority.matchesPda_iff _).mpr ?_
       have same : plainAuthority.canonical
@@ -801,7 +806,7 @@ theorem works : Works := by
         rfl
       rw [eq]
       exact same
-    · have full : UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size = AdrOff.size := by
+    · have full : UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size = Rec.Adapter.size := by
         rw [fresh.2.2.1]; decide
       have mfull : UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size = Percolator.Rec.Market.size := by
         rw [market.2.2.1]; decide
@@ -815,7 +820,7 @@ theorem works : Works := by
             exact fresh.2.2.2
           lamports := fun _ => fresh.1
           minSize := fun _ => by
-            change AdrOff.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size
+            change Rec.Adapter.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size
             rw [full]
             exact UInt64.le_refl _
           exactSize := fun _ h => by
@@ -856,13 +861,15 @@ theorem works : Works := by
       (x := trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 6 (Nat.le_of_eq width.symm)) 6) feed5
     obtain ⟨v, read⟩ := setup_run (auth := (1 : Fin 6)) (percProg := 2) (mkt := 3) (feed := 4) (hasQuote := true)
       (x := trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 6 (Nat.le_of_eq width.symm)) 6)
-      d.args a.args (congrArg argsOf s.data).symm (by rw [q]; rfl) ((congrArg (fun y : ByteArray => UInt64.ofNat y.size) s.data).trans size)
+      d.args a.args (congrArg argsOf s.data).symm (by rw [q]; rfl) ((congrArg (fun y : ByteArray => UInt64.ofNat
+          y.size) s.data).trans size)
       feed named quoted (by
         by_cases t : d.args.quoteFeedType = FEED_PYTH_V2
         · have id : pins.id = d.args.quoteFeedId := pinId.trans (congrArg (fun b => byteArrayReadPubkey b 60) s.data)
           rw [(nonZero_iff _).mpr (id ▸ a.args.quotePinned q t), Bool.or_true]
         · rw [bne_iff_ne.mpr t, Bool.true_or])
-    refine works_of d quoteAuthority.gate initQuote quoteSafe quoteBounded (fun _ _ _ _ => rfl) start width a.accounts.2 long'
+    refine works_of d quoteAuthority.gate initQuote quoteSafe quoteBounded (fun _ _ _ _ => rfl) start width
+        a.accounts.2 long'
       (by decide) (v := v) ⟨trivial, trivial, trivial, trivial⟩ ?_ ?_ (fun _ h => nomatch h) read rfl
     · refine (quoteAuthority.matchesPda_iff _).mpr ?_
       have same : quoteAuthority.canonical
@@ -880,7 +887,7 @@ theorem works : Works := by
         rfl
       rw [eq]
       exact same
-    · have full : UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size = AdrOff.size := by
+    · have full : UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size = Rec.Adapter.size := by
         rw [fresh.2.2.1]; decide
       have mfull : UInt64.ofNat (d.c.acctOrEmpty (d.metas[3]).key).data.size = Percolator.Rec.Market.size := by
         rw [market.2.2.1]; decide
@@ -894,7 +901,7 @@ theorem works : Works := by
             exact fresh.2.2.2
           lamports := fun _ => fresh.1
           minSize := fun _ => by
-            change AdrOff.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size
+            change Rec.Adapter.size ≤ UInt64.ofNat (d.c.acctOrEmpty (d.metas[0]).key).data.size
             rw [full]
             exact UInt64.le_refl _
           exactSize := fun _ h => by

@@ -4,7 +4,7 @@ import LeanSVM.Verify.StepLoop
 import Percolator.LimitBook.Records
 
 /-!
-# The price of an order and what a fill stores (`percolator-lean#277`)
+# The price of an order and what a fill stores
 -/
 set_option autoImplicit false
 

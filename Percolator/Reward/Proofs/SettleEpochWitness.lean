@@ -1,5 +1,6 @@
 import LeanSVM.Verify.WitnessAuto
 import LeanSVM.Verify.CryptoPda
+import Percolator.HistoryEffect
 import Percolator.Reward.Proofs.SettleEpochWorks
 
 /-!
@@ -12,7 +13,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.SettleEpoch
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
-open Percolator Percolator.RewardModule Percolator.Reward.Records Percolator.Reward.Audit.SettleEpoch
+open Percolator Percolator.HistoryKit Percolator.Reward Percolator.Reward.Records Percolator.Reward.Audit.SettleEpoch
 
 abbrev wPid : Pubkey := ⟨1, 2, 3, 4⟩
 abbrev wConfig : Pubkey := ⟨10, 11, 12, 13⟩
@@ -24,9 +25,9 @@ abbrev wMint : Pubkey := ⟨70, 71, 72, 73⟩
 /-- A reward with epoch 1 open for a pot of 100, at one token per quote. -/
 def configData : ByteArray :=
   ⟨⟨u32ToLeBytes MAGIC_REWARD ++ [255, 0, 6, 6] ++ List.replicate 160 0 ++ pubkeyToBytes wMint ++
-    pubkeyToBytes wEscrow ++ pubkeyToBytes splTokenProgId ++ List.replicate 32 0 ++ pubkeyToBytes wEpoch ++
+    pubkeyToBytes wEscrow ++ pubkeyToBytes splTokenProgId ++ pubkeyToBytes wEpoch ++
     u64ToLeBytes 100 ++ u64ToLeBytes 1 ++ u64ToLeBytes 1000000 ++ u64ToLeBytes 1 ++ u64ToLeBytes 100 ++
-    u64ToLeBytes 0 ++ List.replicate 32 0⟩⟩
+    u64ToLeBytes 0 ++ List.replicate 16 0⟩⟩
 
 /-- Epoch 1: pot 100, reserve bid 100, no bids, over since slot 10. -/
 def epochData : ByteArray :=
@@ -50,18 +51,6 @@ theorem fits : AgaveTxBounds chain metas [] settleIx := by
   unfold AgaveTxBounds
   decide +kernel
 
-/-- A run of the program that succeeded with `n` calls, said of the call. -/
-private theorem of_run (d : Call) (n : Nat)
-    (run : Contract.succeeded (Percolator.Reward.Handlers.dispatch ACC_MEM_LO d.start) = true ∧
-      (match Percolator.Reward.Handlers.dispatch ACC_MEM_LO d.start with
-        | .ok _ post => post.cpiCalls.length
-        | .err _ _ => 0) = n) : d.ok ∧ d.calls.length = n := by
-  unfold Attempt.ok Attempt.calls
-  revert run
-  cases Percolator.Reward.Handlers.dispatch ACC_MEM_LO d.start with
-  | ok u post => exact fun run => ⟨⟨post, rfl⟩, run.2⟩
-  | err e post => exact fun run => by cases run.1
-
 /-- With no bids and the authority the reward expects, the epoch settles without a call. -/
 def quiet : Call :=
   { c := WitnessAuto.mkChain 60
@@ -81,13 +70,12 @@ def quiet : Call :=
     policy := defaultCpiHandler_satisfies_cpiPolicyNested wPid, unlinked := unlinked_nil }
 
 theorem settles : quiet.ok ∧ quiet.epoch.before.pot = 100 ∧ quiet.epoch.before.totalBids = 0 ∧ quiet.paid = 0 := by
-  have ran : Contract.succeeded (Percolator.Reward.Handlers.dispatch ACC_MEM_LO quiet.start) = true ∧
-      (match Percolator.Reward.Handlers.dispatch ACC_MEM_LO quiet.start with
-        | .ok _ post => post.cpiCalls.length
-        | .err _ _ => 0) = 0 := by
-    decide +kernel
-  have run := of_run quiet 0 ran
-  exact ⟨run.1, by decide +kernel⟩
+  have none_ : quiet.epoch.before.totalBids = 0 := by decide +kernel
+  refine ⟨works _ ?_ (fun some_ => absurd none_ some_) (fun some_ => absurd none_ some_), by decide +kernel⟩
+  constructor
+  all_goals first
+    | exact fun some_ => absurd none_ some_
+    | facts!
 
 /-- The reward authority of `wConfig` with bump 253. -/
 def wPda : Pubkey :=
@@ -116,34 +104,35 @@ def burning : Call :=
     returns := fun _ _ => none, enough := by decide +kernel, fits := bidFits, opcode := by decide +kernel
     policy := defaultCpiHandler_satisfies_cpiPolicyNested wPid, unlinked := unlinked_nil }
 
-private theorem burning_run :
-    Contract.succeeded (Percolator.Reward.Handlers.dispatch ACC_MEM_LO burning.start) = true ∧
-      (match Percolator.Reward.Handlers.dispatch ACC_MEM_LO burning.start with
-        | .ok _ post => post.cpiCalls.length
-        | .err _ _ => 0) = 1 := by
-  decide +kernel
-
 private theorem burning_bids : burning.epoch.before.totalBids = 100 := by
   decide +kernel
 
 private theorem burning_paid : burning.paid = 50 := by
   decide +kernel
 
-/-- Half of the pot is owed to the bidders, and there is one call. -/
-theorem burns : burning.ok ∧ burning.epoch.before.totalBids = 100 ∧ burning.paid = 50 ∧ burning.calls.length = 1 := by
-  have run := of_run burning 1 burning_run
-  exact ⟨run.1, burning_bids, burning_paid, run.2⟩
-
-/-- That call meets the premises of `Works` beside `Allowed`, which it meets because it succeeds. -/
 theorem ready : burning.Grants ∧ burning.TokensReady := by
-  refine ⟨fun _ => ?_, fun _ => ?_⟩
-  · refine ⟨?_, by decide +kernel, by decide +kernel⟩
-    change metaIsWritable bidMetas wMint = true
-    decide +kernel
-  · constructor
-    all_goals first
-      | decide +kernel
-      | (unfold IsTokenAccount
-         decide +kernel)
+  refine ⟨fun _ => by facts!, fun _ => ?_⟩
+  constructor
+  all_goals first
+    | decide +kernel
+    | facts! [IsTokenAccount]
+
+theorem allowed : burning.Allowed := by
+  constructor
+  all_goals first
+    | exact fun _ => by decide +kernel
+    | facts!
+
+theorem one_call (d : Call) (ok : d.ok) (some_ : d.epoch.before.totalBids ≠ 0) : d.calls.length = 1 := by
+  have calls := burnsTheBids d ok
+  rw [ite_eq_right some_] at calls
+  obtain ⟨_, is, -⟩ := calls
+  rw [is]
+  rfl
+
+/-- Half of the pot is owed to the bidders, and there is one call. -/
+theorem burns : burning.ok ∧ burning.epoch.before.totalBids = 100 ∧ burning.paid = 50 ∧ burning.calls.length = 1 :=
+  have ok : burning.ok := works _ allowed ready.1 ready.2
+  ⟨ok, burning_bids, burning_paid, one_call _ ok (by rw [burning_bids]; decide)⟩
 
 end Percolator.Reward.Proofs.SettleEpoch

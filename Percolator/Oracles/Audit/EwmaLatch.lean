@@ -20,10 +20,10 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.EwmaOracle
 /-- The account at `key` is an oracle of the program `pid` that has left the live state, with `price`
 as its settle price. -/
 def Latched (pid key : Pubkey) (price : UInt64) (c : Chain) : Prop :=
-  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = EwoOff.size.toNat ∧ a.lamports ≠ 0 ∧
-    byteArrayReadU32 a.data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE ∧
-    byteArrayRead a.data EwoOff.state.toNat ≠ STATE_LIVE ∧
-    byteArrayReadU64 a.data EwoOff.settledPrice.toNat = price
+  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = Rec.Oracle.size.toNat ∧ a.lamports ≠ 0 ∧
+    byteArrayReadU32 a.data (0 : UInt64).toNat = MAGIC_EWMA_ORACLE ∧
+    byteArrayRead a.data Rec.Oracle.stateOff.toNat ≠ STATE_LIVE ∧
+    byteArrayReadU64 a.data Rec.Oracle.settledPriceOff.toNat = price
 
 /-- **A settle price is final.** Once an oracle has left the live state, no history changes its
 settle price or makes it live again: not cranks, not further settlements, not other programs, not
@@ -36,8 +36,8 @@ def SettlePriceIsFinal : Prop :=
 
 /-- The account at `key` is an oracle of the program `pid`. -/
 def IsOracle (pid key : Pubkey) (c : Chain) : Prop :=
-  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = EwoOff.size.toNat ∧ a.lamports ≠ 0 ∧
-    byteArrayReadU32 a.data EwoOff.magic.toNat = MAGIC_EWMA_ORACLE
+  ∃ a, c.accts key = some a ∧ a.owner = pid ∧ a.data.size = Rec.Oracle.size.toNat ∧ a.lamports ≠ 0 ∧
+    byteArrayReadU32 a.data (0 : UInt64).toNat = MAGIC_EWMA_ORACLE
 
 /-- What Init chose: the oracle's record without the five things that change later. -/
 def settings (data : ByteArray) : Percolator.EwmaOracle.Rec.Oracle :=

@@ -2,14 +2,14 @@ import Percolator.Core.Proofs.TradeAffords
 
 /-! # The premises of `single_works` can all hold
 
-Two trades with real numbers that meet every premise at once, so the theorem is not about nothing. The price is $1, the
+Trades with real numbers that meet every premise at once, so the theorem is not about nothing. The price is $1, the
 initial margin 10%, the maintenance margin 5%, the fee 0.1%. -/
 namespace Percolator.Core.Proofs.TradeAffordsExample
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator Percolator.Core.Impl.TradeFill
 open Percolator.Core.Impl.Settle (Side Pool)
 open Percolator.Core.Impl.TradeStep (Terms)
-open Percolator.Core.Impl.TradeMoney (split Split.charged)
+open Percolator.Core.Impl.TradeMoney (Split.charged)
 open Percolator.Core.Proofs.TradeWorks Percolator.Core.Proofs.TradeReduces Percolator.Core.Proofs.TradeAffords
 
 def terms : Terms :=
@@ -84,6 +84,25 @@ theorem hands_over : ∃ r, (single terms true true 0 0 atMark held short flat h
     (fun _ => ⟨rfl, by decide, by decide, fun _ => by refine atLeast ?_; decide⟩)
   · exact ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
       .inl (by decide)⟩
+  · exact ⟨by decide, by decide, by decide, by decide⟩
+
+/-! ### Two newcomers in a market that a liquidation has cut
+
+The long side has 3 units for every contract left, and the units do not divide evenly. -/
+
+def cut : Book := ⟨⟨0, 50_000_000, 150_000_001⟩, ⟨0, 50_000_000, 50_000_000⟩, ⟨0, 0, 0, 0⟩, 2, 0, 4611686018427387904⟩
+
+theorem open_in_cut : ∃ r, (single terms true true 0 0 buy cut flat flat rich rich).eval = .ok r := by
+  refine single_works ⟨by decide, by decide, by decide, by decide, by decide, by decide⟩ ?_ ?_
+    (by decide) ⟨by decide, by decide, rfl⟩ ⟨by decide, by decide, rfl⟩ (by decide) (by decide) (by decide)
+    (fun _ => ⟨rfl, by decide, by decide, fun _ => by refine atLeast ?_; decide⟩)
+    (fun _ => ⟨rfl, by decide, by decide, fun _ => by refine atLeast ?_; decide⟩)
+  · refine ⟨by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+      .inr fun oi h => ?_⟩
+    rcases List.mem_cons.mp h with rfl | h
+    · decide
+    · rw [List.mem_singleton.mp h]
+      decide
   · exact ⟨by decide, by decide, by decide, by decide⟩
 
 /-! ### Refused: paying one's own money out through a price far from the mark

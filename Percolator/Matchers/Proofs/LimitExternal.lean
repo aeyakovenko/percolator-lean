@@ -1,6 +1,5 @@
 import Percolator.Matchers.Proofs.LimitPromises
 import Percolator.Verify.HandlerExternalWrote
-import Percolator.Verify.PromiseCompanionFootprints
 
 /-! # For every other program, a transaction of the Limit book is an external step
 
@@ -10,7 +9,6 @@ set_option autoImplicit false
 namespace Percolator.LimitBook.Proofs
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.HandlerContract
 open Percolator Percolator.LimitBook Percolator.LimitBook.Audit Percolator.Verify.HandlerExternal
-open Percolator.Verify.PromiseCompanionFootprints (ForeignKept)
 open LeanSVM.Verify.ExitViewAuto LeanSVM.Verify.CheckedDispatch
 
 variable {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
@@ -76,6 +74,10 @@ private theorem refused (notSpl : pid ≠ splTokenProgId) (isOffCurve : IsOffCur
     · cases none.symm.trans after
     · cases get.symm.trans after
       exact absurd own other, fun h => absurd h notSpl⟩
+
+/-- Every funded account that exists before the transaction and is owned by another program is unchanged. -/
+def ForeignKept (progId : Pubkey) (c c' : Chain) : Prop :=
+  ∀ k a, c.accts k = some a → a.owner ≠ progId → a.lamports ≠ 0 → c'.accts k = some a
 
 /-- What the instruction left as it was, the transaction leaves as it was. -/
 private theorem foreign_kept (post : SvmState)

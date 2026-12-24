@@ -4,7 +4,7 @@ import Percolator.Insurance.Impl.Layout
 /-!
 # Percolator.Insurance.Impl.Records
 
-The insurance receipt and pool as records (`lean-svm#213`). `Percolator.Insurance.Abi.Insurance` pins their offsets.
+The insurance receipt and pool as records. `Percolator.Insurance.Abi.Insurance` pins their offsets.
 Bytes 4 to 7 of a receipt are unused. `reserved` names bytes 6 and 7 of a pool: they are stored together with `bump`
 and `poolKind`.
 -/

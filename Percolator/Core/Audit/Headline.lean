@@ -5,7 +5,7 @@ import Percolator.Core.Program
 
 /-! # Read this first: what Core promises
 
-NOT PROVED YET. The sentences are about Core after the switch to the new trade, takeover and withdraw.
+The sentences written out as a `def` are proved in `Proofs`. Where a point is proved only in part, it says so.
 
 Every market is paid for by its own capital. Its INSURANCE pays winners before the losers have paid, its BUFFER pays
 what a loser cannot. Anybody may open a market; it is as good as the capital behind it.
@@ -15,7 +15,7 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
       over or closes a position of mine, whatever each single market did.
    b) Unpaid gains count too: if my paid money and my unpaid gains in active markets with a young price cover all
       margins, a position can be taken over only while my free money, its lock and its own unpaid gain cover less
-      than three fifths of its margin.
+      than three fifths of its margin. (Proved in part, see **1b** below.)
    c) A new position asks for the initial margins, nothing more: my money and my credit must cover them.
    A gain is paid at once, and then counts like any money, if the market is active and (fields of the market):
        totalPosPnl <= realizedPool + min(insurance, (insurance + insFronted) * maxFrontBps / 10000 - insFronted)
@@ -23,8 +23,7 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
    paid it counts as credit for opening, up to what its market can pay now, and never for a withdrawal.
 2. ISOLATION. A market pays only out of its own money. When a loser cannot pay, its buffer pays; when that is empty,
    it winds down. A portfolio with no position in it is not touched.
-3. PERMISSIONLESS. Anybody can create a market, whatever markets exist already (`CreateMarket.Works`, not
-   landed yet: the call succeeds
+3. PERMISSIONLESS. Anybody can create a market, whatever markets exist already (`CreateMarket.Works`: the call succeeds
    exactly when allowed, and what is allowed asks nothing about any other market or any admin's key).
 4. SAFE POOLS. Only price risk costs a market's capital, no trader's trick. The buffer pays only the part of a loss
    that is larger than the position's unpaid gain and locked money, and a lock shrinks only by its own loss or with its
@@ -140,8 +139,7 @@ def NobodyTakesWhatIsCovered : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (
   ∀ l ∈ sided c p, (marketAt c l.market).status = STATUS_ACTIVE → contracts l (marketAt c l.market) ≠ 0 →
     ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
 
-/-! **1a** is proved for every operation of today's table (`nobodyTakesWhatIsCovered` in `Proofs/CoveredRows.lean`);
-the trades and the takeover are not in it yet, what their rows need is in `Proofs/TradeAttempts.lean`. **1b** is proved
+/-! **1a** is proved (`nobodyTakesWhatIsCovered` in `Proofs/CoveredRows.lean`). **1b** is proved
 so far about the accounts of an up to date portfolio and the takeover's rule (`covered_by_gains_up_to_date` in
 `Proofs/CrossMargin.lean`).
 

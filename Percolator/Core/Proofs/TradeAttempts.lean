@@ -42,7 +42,7 @@ private theorem signed_or_matched {d : Attempt run op 0} {q : Pubkey}
 
 /-- What such a call does to the records of one DEX. -/
 structure Inside (d : Attempt run op 0) (dex : Pubkey) : Prop where
-  buffer : ∀ k, MarketOf d.c d.pid dex k → Buffer.Falls d.c d.committed d.pid dex k d.metas
+  buffer : ∀ k metas, MarketOf d.c d.pid dex k → Buffer.Falls d.c d.committed d.pid dex k metas
   insurers : ∀ k, MarketOf d.c d.pid dex k → Insurers.Stays d.sg d.c d.committed k
   pays : ∀ k, MarketOf d.c d.pid dex k → owedBy d.committed d.pid dex k < owedBy d.c d.pid dex k →
     Pays.Payee d.c d.pid dex k d.metas d.sg
@@ -63,7 +63,7 @@ private theorem other {d : Attempt run op 0} (ok : d.ok) {home dex : Pubkey} (ot
       decide
     · rw [h.2.1]
       decide
-  refine ⟨fun k is => ?_, fun k is => ?_, fun k is falls => ?_, fun p is => ?_, fun p is => ?_, fun p is _ => ?_⟩
+  refine ⟨fun k _ is => ?_, fun k is => ?_, fun k is falls => ?_, fun p is => ?_, fun p is => ?_, fun p is _ => ?_⟩
   · exact .data (congrArg (·.data) (same k (.inl is)))
   · exact .data (congrArg (·.data) (same k (.inl is)))
   · have eq := same k (.inl is)
@@ -89,7 +89,7 @@ theorem Trades.inside {d : Attempt run op 0} (shows : Trades d) (ok : d.ok) (dex
     have no : ∀ q, Audit.Never.Consented d.c q (entryOf d) → p ≠ q := fun q consent e =>
       (signed_or_matched consent).elim (fun s => stranger.1 (e ▸ s)) fun m => m (e ▸ stranger.2.1)
     exact ⟨no _ signed.consent.1, no _ signed.consent.2⟩
-  refine ⟨fun k is => Buffer.trade done is, fun k is => Insurers.trade done is, fun k is falls => ?_,
+  refine ⟨fun k _ is => Buffer.trade done is, fun k is => Insurers.trade done is, fun k is falls => ?_,
     fun p is => OwnerOnly.trade done is, fun p is => ?_, fun p is stranger => ?_⟩
   · obtain ⟨p, one, isP, held⟩ := TradeDone.paysOnlyItsOwn done is falls
     obtain ⟨metas, sg, data, calls, entry, a, b⟩ := signed.named
@@ -119,7 +119,7 @@ theorem Takes.inside {d : Attempt run op 0} (shows : Takes d) (ok : d.ok) (dex :
   have lock := fun p => TakeoverDone.lockStaysWithUnits (dex := dex) (p := p) done sane
   have left := fun p => TakeoverDone.untouched_signed (dex := dex) (p := p) done signed sane
   exact {
-    buffer := fun k is => Buffer.takeover done is
+    buffer := fun k _ is => Buffer.takeover done is
     insurers := fun k is => Insurers.takeover done is
     pays := fun k is falls => (pays k is falls).elim
     mine := fun p is => OwnerOnly.takeover done is
@@ -222,7 +222,7 @@ private theorem later (routed : Attempt.Routes Percolator.Core.program op run)
     (whole : ∀ d : Attempt run op 0, d.ok → (∀ x, Sane d.c d.pid x) → Whole d)
     (covered : ∀ d : Attempt run op 0, d.ok → Covered.Keeps d) : LaterRows run op where
   apart := Apart.of_each routed fun d ok sane => (whole d ok sane).still ▸ (whole d ok sane).apart
-  buffer := Buffer.of_handler routed fun d ok dex k sane is _ => (inside d ok dex sane).buffer k is
+  buffer := Buffer.of_handler routed fun d ok dex k sane is _ => (inside d ok dex sane).buffer k _ is
   covered := covered
   growth := fun _ _ _ _ _ _ _ reached _ sane byte step dex p =>
     Never.of_handler_calls routed (Q := fun a b => GrowthAllowed _ a b _) reached byte step

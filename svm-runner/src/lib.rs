@@ -51,7 +51,7 @@ fn with_trailing_markets(mut ix: Instruction, mkts: &[Address]) -> Instruction {
     ix
 }
 
-const REW_SIZE: usize = 408;
+const REW_SIZE: usize = 360;
 const EPOCH_SIZE: usize = 112;
 const BID_SIZE: usize = 120;
 const PROP_AMM_SIZE: usize = 272;

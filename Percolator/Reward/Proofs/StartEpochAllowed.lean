@@ -16,7 +16,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.Verifi
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open scoped LeanSVM.Verify LeanSVM.Verify.Query
 open LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslBoundCpiExt
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Records
 open Percolator.Reward.Audit.StartEpoch
 open Percolator.Reward.Proofs.Scalar (ofNat_eq_iff)
 
@@ -53,8 +53,8 @@ theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
     have held := pot.2.2.2.1
     have now : (rewActiveQuote (d.cfgData d.committed)).toNat = b.pot.toNat := by
       obtain ⟨after, size⟩ := r.configAfter
-      have word := config_word (d.cfgData d.c) size a b (360, b.pot) (by simp [configWords])
-      change (byteArrayReadU64 (d.cfgData d.committed) 360).toNat = _
+      have word := config_word (d.cfgData d.c) size a b (328, b.pot) (by simp [configWords])
+      change (byteArrayReadU64 (d.cfgData d.committed) 328).toNat = _
       rw [after]
       exact congrArg UInt64.toNat word
     rw [← held, now, ← r.configData, ← r.read.rate]

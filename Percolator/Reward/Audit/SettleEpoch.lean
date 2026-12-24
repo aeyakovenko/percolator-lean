@@ -10,7 +10,7 @@ import LeanSVM.Verify.DslPdaQueryCore
 
 Op 3 `SettleEpoch`: once an epoch is over, anyone can settle it. The bidders together get `Q * B / (B + V)` of the pot
 `Q` for their `B` tokens, where `V` is the epoch's reserve bid, and SPL Token burns the `B` tokens. The rest of the pot
-rolls over. Only rewards in burn mode 0 are accepted.
+rolls over.
 
 Accounts, exactly these: config, epoch, reward authority, escrow, target mint, token program. Data: `[3]`.
 
@@ -42,7 +42,7 @@ set_option autoImplicit false
 
 namespace Percolator.Reward.Audit.SettleEpoch
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator.RewardModule Percolator.Reward.Handlers
+open Percolator.Reward Percolator.Reward.Handlers
 
 svm_call Call accounts Settle entry dispatch opcode 3 records config : Rec.Reward, epoch : Rec.Epoch
 
@@ -71,7 +71,7 @@ structure Call.Allowed (d : Call) : Prop where
   count : d.metas.length = Settle.count
   distinct : d.Distinct
   writable : d.config.writable ∧ d.epoch.writable ∧ d.escrow.writable
-  config : IsRecord d.config.old d.pid Rec.Reward.size Rec.Reward.marker ∧ d.config.before.burnMode = 0 ∧
+  config : IsRecord d.config.old d.pid Rec.Reward.size Rec.Reward.marker ∧
     0 < d.config.before.activeQuote.toNat ∧ d.config.before.activeEpochAcc = d.epoch.key
   epoch : IsRecord d.epoch.old d.pid Rec.Epoch.size Rec.Epoch.marker ∧ d.epoch.before.cfg = d.config.key ∧
     d.epoch.before.settled = 0 ∧ d.epoch.before.endSlot.toNat ≤ d.c.slot.toNat

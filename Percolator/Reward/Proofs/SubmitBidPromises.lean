@@ -14,7 +14,7 @@ namespace Percolator.Reward.Proofs.SubmitBid
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerCpiWriteback
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward
 open Percolator.Reward.Audit.SubmitBid
 open Percolator.Reward.Proofs.Scalar (ofNat_eq_iff)
 

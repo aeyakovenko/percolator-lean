@@ -1,14 +1,13 @@
-import Percolator.Reward.Impl.InitRewardDsl
-import Percolator.Reward.Impl.SubmitBidDsl
-import Percolator.Reward.Impl.SettleEpochDsl
-import Percolator.Reward.Impl.StartEpochDsl
-import Percolator.Reward.Impl.ClaimQuoteDsl
+import Percolator.Reward.Impl.InitReward
+import Percolator.Reward.Impl.SubmitBid
+import Percolator.Reward.Impl.SettleEpoch
+import Percolator.Reward.Impl.StartEpoch
+import Percolator.Reward.Impl.ClaimQuote
 
 /-!
 # The Reward program on declared handlers
 
-Built beside `Percolator.RewardModule`, opcode by opcode, and replaces it in one step. Ported: Op 0
-`InitReward`, Op 1 `StartEpoch`, Op 2 `SubmitBid`, Op 3 `SettleEpoch`, Op 4 `ClaimQuote`.
+Op 0 `InitReward`, Op 1 `StartEpoch`, Op 2 `SubmitBid`, Op 3 `SettleEpoch`, Op 4 `ClaimQuote`.
 -/
 namespace Percolator.Reward.Handlers
 

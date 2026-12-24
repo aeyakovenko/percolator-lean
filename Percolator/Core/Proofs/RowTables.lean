@@ -67,9 +67,24 @@ theorem marketOpStep_all (op : UInt8) : MarketOpStep op := by
 theorem marketOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, MarketOpStep op :=
   fun op _ => marketOpStep_all op
 
-/-- Whatever anybody did before, the money can still be released. -/
-theorem nobodyStuckEver : Audit.Exit.NobodyStuckEver :=
-  Proofs.Exit.nobodyStuckEver opsStep fun _ _ reached => reached_statuses marketOpSteps reached
+/-- The exit page: nobody's money gets stuck. -/
+theorem nobodyStuckEver : Audit.Exit.NobodyStuckEver := by
+  intro dep c dex mkt holders ⟨reached, is, signs, few, sizes, there, dead⟩ ⟨once, each, covered⟩ others
+  have released := Proofs.Exit.nobodyStuckEver opsStep fun _ _ reached => reached_statuses marketOpSteps reached
+  by_cases room : Audit.Exit.NoGainCut c mkt holders
+  · have keeps := Proofs.Exit.keepsTheirMoneyEver opsStep fun _ _ reached => reached_statuses marketOpSteps reached
+    obtain ⟨calls, c', small, run, isM, resolved, gone, paid⟩ :=
+      keeps dep c dex mkt holders reached is signs few sizes there dead once each covered others room
+    exact ⟨calls, c', small, run, ⟨isM, resolved, gone⟩, fun _ => paid⟩
+  · obtain ⟨calls, c', small, run, isM, resolved, gone⟩ :=
+      released dep c dex mkt holders reached is signs few sizes there dead once each covered others
+    exact ⟨calls, c', small, run, ⟨isM, resolved, gone⟩, fun fits => absurd fits room⟩
+
+/-- The exit page: my own way out. -/
+theorem ownExitEver : Audit.Exit.OwnExitEver := by
+  intro dep c dex mkt p ⟨reached, is, signs, few, sizes, there, dead⟩ isP others
+  exact Proofs.Exit.ownExitEver opsStep (fun _ _ reached => reached_statuses marketOpSteps reached)
+    dep c dex mkt p reached is signs few sizes there dead isP others
 
 /-- **Sentence 2d of the never page.** -/
 theorem aMarketStaysUntilItHasEnded : Audit.Never.AMarketStaysUntilItHasEnded :=
@@ -293,6 +308,7 @@ end Percolator.Core.Proofs.Lend
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lend.pricesMoveOnlyInAPriceUpdate"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.MarketEach.marketOpSteps"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.MarketEach.nobodyStuckEver"
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.MarketEach.ownExitEver"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.MarketEach.aMarketStaysUntilItHasEnded"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Pays.paysOnlyItsOwn_holds"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Untouch.untouched_holds"

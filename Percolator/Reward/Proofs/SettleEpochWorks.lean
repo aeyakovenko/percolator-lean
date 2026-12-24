@@ -17,7 +17,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.Verifi
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open LeanSVM.Verify.DslBoundCpiExt
 open scoped LeanSVM.Verify LeanSVM.Verify.Query
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Records
 open Percolator.Reward.Audit.SettleEpoch
 
 /-- What the checks read from an allowed call. -/
@@ -34,9 +34,8 @@ private theorem read_ok {d : Call} (A : d.Allowed) {x : Query.Inputs (Fin 6)} (s
   have epoch : (x.acct Settle.epoch).data = d.epochData d.c := by
     rw [saw.acct, named.epoch]
     rfl
-  have mode : rewBurnMode (d.cfgData d.c) = 0 := A.config.2.1
-  have live : (0 : UInt64) < rewActiveQuote (d.cfgData d.c) := UInt64.lt_iff_toNat_lt.mpr A.config.2.2.1
-  have current : d.epoch.key = rewActiveEpochAcc (d.cfgData d.c) := A.config.2.2.2.symm
+  have live : (0 : UInt64) < rewActiveQuote (d.cfgData d.c) := UInt64.lt_iff_toNat_lt.mpr A.config.2.1
+  have current : d.epoch.key = rewActiveEpochAcc (d.cfgData d.c) := A.config.2.2.symm
   have parent : epCfg (d.epochData d.c) = d.config.key := A.epoch.2.1
   have unsettled : epSettled (d.epochData d.c) = 0 := A.epoch.2.2.1
   have escrow : d.escrow.key = rewTargetEscrow (d.cfgData d.c) := A.accounts.1
@@ -53,7 +52,7 @@ private theorem read_ok {d : Call} (A : d.Allowed) {x : Query.Inputs (Fin 6)} (s
   unfold settleRead
   svm_query_ok [LeanSVM.Verify.DslPubkeyQuery.readKey, LeanSVM.Verify.DslPubkeyQuery.pubkeyField]
   simp only [cfg, epoch, named.config, named.epoch, named.escrow, named.mint, named.token]
-  refine ⟨mode, live, decide_eq_true current, decide_eq_true parent, unsettled, decide_eq_true escrow,
+  refine ⟨live, decide_eq_true current, decide_eq_true parent, unsettled, decide_eq_true escrow,
     decide_eq_true mint, ?_, (x.acct Settle.mint).lamports, rfl, live', rfl⟩
   rw [token]
   exact (LeanSVM.Verify.DslArith.pubkeyEq4_eq_true_iff _ _).mpr rfl

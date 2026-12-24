@@ -1,4 +1,5 @@
 import LeanSVM.Verify.PromiseHistory
+import Percolator.Governance.Audit.History
 import Percolator.Incentives.Impl.Dispatch
 import Percolator.Incentives.Audit.Vocabulary
 import Percolator.Incentives.Audit.AddTarget
@@ -119,6 +120,21 @@ def RunningEpochAtItsRate : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pu
   (pools.map fun k => (poolAt c k).epochMintCap.toNat).sum ≤ most ∧
   (pools.map fun k => (poolAt c k).totalMinted.toNat).sum ≤ most
 
+/-- From a reached state in epoch `e` of an active distributor, in every later state the pools of epoch `e` together
+may mint, and have minted, at most what the schedule gives `e` at the rate in force in that earlier state. -/
+def PastEpochAtItsRate : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (cfg : Pubkey)
+  (epoch : UInt64) (pools : List Pubkey),
+  Reached entry dep c → HistoryPath (EntryStep dep) c history c' →
+  IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →
+  epoch.toNat = epochAt (configAt c cfg) c.slot →
+  pools.Nodup →
+  (∀ k ∈ pools, PoolIn c' dep.progId k ∧ (poolAt c' k).cfg = cfg ∧ (poolAt c' k).epoch = epoch) →
+  let a := configAt c cfg
+  let most := scheduled a epoch.toNat *
+    (inForce a.activeMintBps a.pendingMintBps a.pendingMintActivateEpoch epoch.toNat).toNat / FULL
+  (pools.map fun k => (poolAt c' k).epochMintCap.toNat).sum ≤ most ∧
+  (pools.map fun k => (poolAt c' k).totalMinted.toNat).sum ≤ most
+
 /-- What an active distributor was started with never changes: only the rate fields, the number of targets and the
 weight held back for them do. So
 `scheduled (configAt c k)` is one function for all time. -/
@@ -143,16 +159,60 @@ def TargetClosedOnlyByVeto : Prop := ∀ (dep : Deployment) (c c' : Chain) (hist
   Reached entry dep c → HistoryPath (EntryStep dep) c history c' → TargetIn c dep.progId k →
   (∀ e ∈ history, ¬VetoesTarget k e) → TargetIn c' dep.progId k
 
-/-- One proposal makes at most one target of a distributor, unless a `VetoAdd` of that target ran in between. That
-takes a vetoed proposal with the key and the number of the record. This leans on the Governance program, which never
-passes a vetoed proposal again: `Finalize.WhoCan` passes only an undecided proposal and `Veto.Effect` sets `passed`
-to 2. That a realm never gives the same number twice is not promised (`Veto.Allowed`). The premise on `targetKey` is
-there as `votingEndSlot` is in `NoApplyTwice`: the proposal is Governance's. -/
+/-! ### What one target per proposal assumes about the governance program
+
+A proposal is an account of the governance program that the config names. This program cannot make another program keep
+a rule about its accounts, so the two rules that are needed are one premise, `GovernanceKeeps`. They are Governance's
+`OneProposalPerNumber` and `WhatPassedStays`, and Percolator's Governance keeps them
+(`PercolatorGovernanceKeeps`). A distributor with another governance program has only what that program keeps. -/
+
+def IsGovProposal (c : Chain) (gov k : Pubkey) : Prop :=
+  IsRecord (c.acctOrEmpty k) gov GovProposal.size PROPOSAL
+
+def govProposalAt (c : Chain) (k : Pubkey) : GovProposal := GovProposal.readBytes (c.acctOrEmpty k).data
+
+/-- `b` is the proposal `a` at a later time. Only the votes and `passed` can differ: the votes only grow, and `passed`
+goes only from open (0) to passed (1) to vetoed (2). A veto is never vetoed. -/
+structure SameProposal (a b : GovProposal) : Prop where
+  same : b = { a with passed := b.passed, yesVotes := b.yesVotes, pad := b.pad }
+  votes : a.yesVotes ≤ b.yesVotes
+  passed : b.passed = a.passed ∨ (a.passed = 0 ∧ b.passed = 1) ∨
+    (a.passed ≤ 1 ∧ b.passed = 2 ∧ a.actionKind ≠ Percolator.GovernanceModule.VETO)
+
+/-- What the governance program `gov` keeps from `c` to the later `c'`. -/
+structure GovernanceKeeps (gov : Pubkey) (c c' : Chain) : Prop where
+  /-- A realm never gives a number twice. -/
+  oneProposalPerNumber : ∀ k k' : Pubkey, IsGovProposal c gov k → IsGovProposal c' gov k' →
+    (govProposalAt c k).realm = (govProposalAt c' k').realm →
+    (govProposalAt c k).proposalId = (govProposalAt c' k').proposalId →
+    k = k' ∧ SameProposal (govProposalAt c k) (govProposalAt c' k')
+  /-- A proposal that passed is there for ever, also after a veto. So a vetoed proposal is never passed again. -/
+  whatPassedStays : ∀ k : Pubkey, IsGovProposal c gov k → (govProposalAt c k).passed ≠ 0 →
+    (govProposalAt c k).actionKind ≠ Percolator.GovernanceModule.VETO →
+    IsGovProposal c' gov k ∧ SameProposal (govProposalAt c k) (govProposalAt c' k)
+
+/-- One instruction, or one instruction of another program, across which `gov` keeps its two rules. -/
+def GovernedStep (dep : Deployment) (gov : Pubkey) (c : Chain) (e : TxEntry) (c' : Chain) : Prop :=
+  EntryStep dep c e c' ∧ GovernanceKeeps gov c c'
+
+/-- Percolator's Governance keeps this over its own history (`PercolatorGovernanceKeeps`); that the two programs'
+histories join up is not proved. -/
+def PercolatorGovernanceKeeps : Prop := ∀ (dep : Deployment) (c c' : Chain),
+  Percolator.Governance.Audit.OnChain dep c → Percolator.Governance.Audit.Leads dep c c' →
+  GovernanceKeeps dep.progId c c'
+
+/-- One proposal adds a target of a distributor at most once, ever, also after the target is closed. ASSUMED of the
+governance program: `GovernanceKeeps` across the first call and across every step from there to the second, whoever
+runs it.
+
+A target that was added is taken back like this. While its weight has not started, the realm vetoes the proposal that
+added it (Governance's `VetoProposal` marks that same proposal as vetoed). Then anyone sends `VetoAdd` with that
+proposal: the target account closes and its rent goes back to who paid. A new proposal can add the same key again. -/
 def OneTargetPerProposal : Prop := ∀ (dep : Deployment) (d₁ d₂ : AddTarget) (between : List TxEntry),
   Reached entry dep d₁.c → Stepped dep d₁ → Stepped dep d₂ →
-  HistoryPath (EntryStep dep) d₁.committed between d₂.c →
-  d₁.cfg.key = d₂.cfg.key → d₁.prop.key = d₂.prop.key →
-  d₂.prop.before.targetKey = d₁.prop.before.targetKey → ∃ e ∈ between, VetoesTarget d₁.target.key e
+  GovernanceKeeps d₁.cfg.before.govProgram d₁.c d₁.committed →
+  HistoryPath (GovernedStep dep d₁.cfg.before.govProgram) d₁.committed between d₂.c →
+  d₁.cfg.key = d₂.cfg.key → d₁.prop.before.proposalId = d₂.prop.before.proposalId → False
 
 /-- A distributor applies a proposal for a rate or a weight once, also after the mark is closed. `votingEndSlot` is a
 premise because the proposal belongs to the Governance program: this program cannot promise that another one never

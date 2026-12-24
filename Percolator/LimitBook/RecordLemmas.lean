@@ -2,7 +2,7 @@ import LeanSVM.Verify.TypedRecord
 import Percolator.LimitBook.Records
 
 /-!
-# Read and write lemmas of the records of a book (`percolator-lean#277`)
+# Read and write lemmas of the records of a book
 -/
 set_option autoImplicit false
 

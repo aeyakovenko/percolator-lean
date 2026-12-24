@@ -23,7 +23,7 @@ namespace Percolator.Reward.Proofs.ClaimArrivesWitness
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.HandlerCpiWriteback (acctOrEmpty_key)
-open Percolator Percolator.RewardModule Percolator.Reward.Audit.StartEpoch Percolator.Core.Abi
+open Percolator Percolator.Reward Percolator.Reward.Audit.StartEpoch Percolator.Core.Abi
 open Percolator.Reward.Proofs.StartEpoch (wPid wConfig wEpoch wAuthority)
 open Percolator.Core.Audit.PotPayout (exampleDex)
 
@@ -32,9 +32,9 @@ open Percolator.Core.Audit.PotPayout (exampleDex)
 /-- A reward of the DEX and market of Core's example, with 500 rolled over. Its Core is that example's program. -/
 def configData : ByteArray :=
   ⟨⟨u32ToLeBytes MAGIC_REWARD ++ [253, 0, 6, 6] ++ pubkeyToBytes abiVaultPid ++ pubkeyToBytes abiDexKey ++
-    pubkeyToBytes abiWMktKey ++ pubkeyToBytes abiWMintKey ++ pubkeyToBytes abiWDestKey ++ List.replicate 160 0 ++
+    pubkeyToBytes abiWMktKey ++ pubkeyToBytes abiWMintKey ++ pubkeyToBytes abiWDestKey ++ List.replicate 128 0 ++
     u64ToLeBytes 100 ++ u64ToLeBytes 1 ++ u64ToLeBytes 1000000 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++
-    u64ToLeBytes 500 ++ List.replicate 32 0⟩⟩
+    u64ToLeBytes 500 ++ List.replicate 16 0⟩⟩
 
 /-- The market owes 500,000 to the reward authority. -/
 def market : ChainAcct :=
@@ -169,15 +169,21 @@ private theorem kept : ∀ a ∈ claimAccounts,
     (left.acctOrEmpty a.1).data.size = (chain.acctOrEmpty a.1).data.size :=
   keptBy coreCall coreOk rfl rfl
 
-/-- The claim is one successful instruction of Core. -/
-private theorem coreRan : CalleeRan abiVaultPid Percolator.Core.program claimData claimAccounts chain left := by
-  obtain ⟨post, ran⟩ := coreOk
-  have committed : left = commitIx chain (metasOf claimAccounts) [wAuthority] post := by
-    unfold left Attempt.committed
+/-- A successful claim is one successful instruction of Core. -/
+private theorem ranBy (d : Percolator.Core.Audit.ClaimReward.Call) (ok : d.ok) {data : List UInt8}
+    {accounts : List (Pubkey × Bool × Bool)} (metas : d.metas = metasOf accounts) (ix : d.ix.data.toList = data)
+    (signers : ∀ k, k ∈ d.sg ↔ ∃ w, (k, w, true) ∈ accounts) :
+    CalleeRan d.pid Percolator.Core.program data accounts d.c d.committed := by
+  obtain ⟨post, ran⟩ := ok
+  have committed : d.committed = commitIx d.c d.metas d.sg post := by
+    unfold Attempt.committed
     rw [ran]
-    rfl
-  refine ⟨defaultCpiHandler, [], fun _ _ => none, [wAuthority], coreCall.ix, post,
-    defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked_nil, rfl, fun k => ?_, coreCall.fits, ran, committed⟩
+  refine ⟨d.cpi, d.linked, d.returns, d.sg, d.ix, post, d.policy, d.unlinked, ix, signers, ?_⟩
+  rw [← metas]
+  exact ⟨d.fits, ran, committed⟩
+
+private theorem coreRan : CalleeRan abiVaultPid Percolator.Core.program claimData claimAccounts chain left := by
+  refine ranBy coreCall coreOk rfl rfl fun k => ?_
   constructor
   · intro member
     rw [List.mem_singleton.mp member]
@@ -191,11 +197,13 @@ attribute [local irreducible] coreCall left
 
 /-! ### The `cpi`: the caller's memory with what Core left in the data of the accounts -/
 
-def written (mem : UInt64 → UInt8) (inv : CpiInvocation) : UInt64 → UInt8 := fun x =>
+def writtenFrom (after : Chain) (mem : UInt64 → UInt8) (inv : CpiInvocation) : UInt64 → UInt8 := fun x =>
   match (inv.infos.zip claimAccounts).find? fun p =>
     decide (p.1.dataPtr.toNat ≤ x.toNat ∧ x.toNat < p.1.dataPtr.toNat + p.1.dataLen.toNat) && p.2.2.1 with
-  | some p => byteArrayRead (left.acctOrEmpty p.2.1).data (x.toNat - p.1.dataPtr.toNat)
+  | some p => byteArrayRead (after.acctOrEmpty p.2.1).data (x.toNat - p.1.dataPtr.toNat)
   | none => mem x
+
+def written : (UInt64 → UInt8) → CpiInvocation → UInt64 → UInt8 := writtenFrom left
 
 open Classical in
 /-- Answers a call of Core that shows the accounts of this chain; any other call of Core fails. -/
@@ -246,7 +254,7 @@ theorem indexed {info : CpiAccountInfo} (member : info ∈ inv.infos) :
 theorem header {info : CpiAccountInfo} (member : info ∈ inv.infos) {x : UInt64}
     (low : info.lamportsPtr.toNat ≤ x.toNat + 32) (high : x.toNat < info.lamportsPtr.toNat + 16) :
     written mem inv x = mem x := by
-  unfold written
+  unfold written writtenFrom
   rw [List.find?_eq_none.mpr fun p listed => ?_]
   have other : p.1 ∈ inv.infos := (List.of_mem_zip listed).1
   simp only [Bool.and_eq_true, decide_eq_true_eq, not_and]
@@ -274,7 +282,7 @@ theorem word {info : CpiAccountInfo} (member : info ∈ inv.infos) {q : UInt64}
 
 /-- Memory below the accounts, the caller's stack, is untouched. -/
 private theorem below {x : UInt64} (low : x.toNat < ACC_MEM_LO.toNat) : written mem inv x = mem x := by
-  unfold written
+  unfold written writtenFrom
   rw [List.find?_eq_none.mpr fun p listed => ?_]
   have other : p.1 ∈ inv.infos := (List.of_mem_zip listed).1
   simp only [Bool.and_eq_true, decide_eq_true_eq, not_and]
@@ -284,16 +292,17 @@ private theorem below {x : UInt64} (low : x.toNat < ACC_MEM_LO.toNat) : written 
   have := (shown.slots p.1 other).low
   omega
 
-/-- The data of an account after the call is what Core left. -/
-theorem data_at {info : CpiAccountInfo} {a : Pubkey × Bool × Bool} {i : Nat}
+private theorem data_from (after : Chain) (sizes : ∀ a ∈ claimAccounts,
+      (after.acctOrEmpty a.1).data.size = (chain.acctOrEmpty a.1).data.size)
+    {info : CpiAccountInfo} {a : Pubkey × Bool × Bool} {i : Nat}
     (declared : claimAccounts[i]? = some a) (here : inv.infos[i]? = some info) (writable : a.2.1 = true) :
-    memReadBytes (written mem inv) info.dataPtr info.dataLen.toNat = (left.acctOrEmpty a.1).data.data.toList := by
+    memReadBytes (writtenFrom after mem inv) info.dataPtr info.dataLen.toNat = (after.acctOrEmpty a.1).data.data.toList := by
   have member : info ∈ inv.infos := List.mem_of_getElem? here
   have placed := shown.placed member
-  have sizes : (left.acctOrEmpty a.1).data.size = info.dataLen.toNat :=
-    (kept a (List.mem_of_getElem? declared)).2.2.trans (size_at shown declared here)
+  have size : (after.acctOrEmpty a.1).data.size = info.dataLen.toNat :=
+    (sizes a (List.mem_of_getElem? declared)).trans (size_at shown declared here)
   have each : ∀ k : Nat, k < info.dataLen.toNat →
-      written mem inv (info.dataPtr + UInt64.ofNat k) = byteArrayRead (left.acctOrEmpty a.1).data k := by
+      writtenFrom after mem inv (info.dataPtr + UInt64.ofNat k) = byteArrayRead (after.acctOrEmpty a.1).data k := by
     intro k lt
     have bound := placed.high
     have address : (info.dataPtr + UInt64.ofNat k).toNat = info.dataPtr.toNat + k := by
@@ -301,7 +310,7 @@ theorem data_at {info : CpiAccountInfo} {a : Pubkey × Bool × Bool} {i : Nat}
       have small : k < 2 ^ 64 := by omega
       rw [u64_add_toNat_noWrap (by rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]; omega),
         UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
-    unfold written
+    unfold writtenFrom
     have found : ((inv.infos.zip claimAccounts).find? fun p =>
         decide (p.1.dataPtr.toNat ≤ (info.dataPtr + UInt64.ofNat k).toNat ∧
           (info.dataPtr + UInt64.ofNat k).toNat < p.1.dataPtr.toNat + p.1.dataLen.toNat) && p.2.2.1).isSome := by
@@ -333,15 +342,15 @@ theorem data_at {info : CpiAccountInfo} {a : Pubkey × Bool × Bool} {i : Nat}
       rw [(shown.slots p.1 other).data, (shown.slots info member).data, shared]
     simp only [keys, start, address, Nat.add_sub_cancel_left]
   refine List.ext_getElem ?_ fun k first second => ?_
-  · have read : ∀ (n : Nat) (p : UInt64), (memReadBytes (written mem inv) p n).length = n := by
+  · have read : ∀ (n : Nat) (p : UInt64), (memReadBytes (writtenFrom after mem inv) p n).length = n := by
       intro n
       induction n with
       | zero => exact fun _ => rfl
       | succ n ih => exact fun p => congrArg Nat.succ (ih (p + 1))
     rw [read, Array.length_toList, ByteArray.size_data]
-    exact sizes.symm
+    exact size.symm
   · have at_k : ∀ (n : Nat) (p : UInt64) (k : Nat), k < n →
-        (memReadBytes (written mem inv) p n)[k]? = some (written mem inv (p + UInt64.ofNat k)) := by
+        (memReadBytes (writtenFrom after mem inv) p n)[k]? = some (writtenFrom after mem inv (p + UInt64.ofNat k)) := by
       intro n
       induction n with
       | zero => exact fun _ _ no => absurd no (Nat.not_lt_zero _)
@@ -354,12 +363,18 @@ theorem data_at {info : CpiAccountInfo} {a : Pubkey × Bool × Bool} {i : Nat}
             rw [UInt64.add_assoc, show (1 : UInt64) = UInt64.ofNat 1 from rfl, ← UInt64.ofNat_add, Nat.add_comm]
           simp only [memReadBytes, List.getElem?_cons_succ]
           rw [ih (p + 1) k (Nat.lt_of_succ_lt_succ lt), next]
-    have inside : k < info.dataLen.toNat := sizes ▸ (by simpa using second)
+    have inside : k < info.dataLen.toNat := size ▸ (by simpa using second)
     have value := (at_k _ info.dataPtr k inside).symm.trans (List.getElem?_eq_getElem first)
     rw [← Option.some.inj value, each k inside]
     unfold byteArrayRead
-    rw [dite_eq_left (show k < (left.acctOrEmpty a.1).data.size by omega), Array.getElem_toList]
+    rw [dite_eq_left (show k < (after.acctOrEmpty a.1).data.size by omega), Array.getElem_toList]
     rfl
+
+/-- The data of an account after the call is what Core left. -/
+theorem data_at {info : CpiAccountInfo} {a : Pubkey × Bool × Bool} {i : Nat}
+    (declared : claimAccounts[i]? = some a) (here : inv.infos[i]? = some info) (writable : a.2.1 = true) :
+    memReadBytes (written mem inv) info.dataPtr info.dataLen.toNat = (left.acctOrEmpty a.1).data.data.toList :=
+  data_from shown left (fun a listed => (kept a listed).2.2) declared here writable
 
 theorem limits : cpiDataLensValid mem (written mem inv) inv (cpiActiveInfos mem inv) = true ∧
     cpiCommittedWritebackOk mem (written mem inv) inv = true ∧
@@ -371,7 +386,7 @@ theorem limits : cpiDataLensValid mem (written mem inv) inv (cpiActiveInfos mem 
     have small : ∀ a ∈ claimAccounts, (chain.acctOrEmpty a.1).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat := by
       decide +kernel
     exact small a (List.mem_of_getElem? declared)
-  · unfold written
+  · unfold written writtenFrom
     rw [List.find?_eq_none.mpr fun p listed => ?_]
     simp only [Bool.and_eq_true, decide_eq_true_eq, not_and]
     exact fun within => absurd within (clear p.1 (List.of_mem_zip listed).1).1
@@ -440,7 +455,7 @@ theorem policy : CpiPolicyNested wPid cpi := by
   refine ⟨fun x keep => ?_, fun info member _ owned => absurd owned (foreign info member),
     fun _ x low _ => below shown low,
     fun info member _ _ owned => absurd (unowned info member owned) (foreign info member)⟩
-  unfold written
+  unfold written writtenFrom
   rw [List.find?_eq_none.mpr fun p listed => ?_]
   simp only [Bool.and_eq_true, decide_eq_true_eq, not_and]
   intro within writable

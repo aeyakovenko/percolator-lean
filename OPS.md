@@ -1,9 +1,9 @@
 # Operations
 
-What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
+What the deployed programs run, one line per operation. The test programs are left out.
 
 <!-- totals -->
-**54 of 76 operations are done.**
+**76 of 76 operations are done.**
 0 more are declared from the input on, but in an older handler form.
 0 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -17,16 +17,16 @@ holds old and new code side by side, so it gets no number.
 <!-- lines -->
 | Programs | Done | Code | Promises |
 |---|---:|---:|---:|
-| Core | 18 of 23 | in transition | in transition |
-| Insurance | 5 of 9 | in transition | in transition |
-| Governance | 8 of 10 | in transition | in transition |
-| Incentives | 14 of 14 | 2,064 | 1,252 |
-| Reward | 2 of 5 | in transition | in transition |
-| OracleAdapter, EwmaOracle | 4 of 6 | in transition | in transition |
-| PropAmm, LimitMatcher | 3 of 9 | in transition | in transition |
-| **All finished** | | **2,064** | **1,252** |
+| Core | 23 of 23 | 4,144 | 3,621 |
+| Insurance | 9 of 9 | 978 | 820 |
+| Governance | 10 of 10 | 813 | 676 |
+| Incentives | 14 of 14 | 1,715 | 1,313 |
+| Reward | 5 of 5 | 1,110 | 1,056 |
+| OracleAdapter, EwmaOracle | 6 of 6 | 2,101 | 1,886 |
+| PropAmm, LimitBook | 9 of 9 | 1,931 | 753 |
+| **All finished** | | **11,232** | **10,125** |
 
-For comparison, their proofs, which nobody has to read: 14,999 lines.
+For comparison, their proofs, which nobody has to read: 147,321 lines.
 <!-- end lines -->
 
 ## The operations
@@ -41,63 +41,64 @@ An operation is **done** when all of this holds:
 
 Columns:
 
-- **Declared**: `yes`; `yes, older form` (one declared handler, but of an older type);
+- **Declared**: `yes`; `yes, loop of calls` (one declared `OfferCall`, a loop of calls with the same parts); `yes, older form` (one declared handler, but of an older type);
   `accounts by hand` (one declared handler, but code in front of it unpacks the accounts); or `no`.
 - **New handler, not deployed**: where it is. `in main` means that it is in the sources beside the deployed one; any
   other entry is a branch.
-- **Green**: the commit of the first green round, `before` if it is older than this list, or `not yet`.
+- **Green**: the commit of the first green full round with the declared handler, or `not yet`.
 - **Promises**: what the Audit folder of the program says about the deployed handler. `all` means: who may call it and
   when (OnlyIf), that every allowed call works (Works), and what changes (Effect). `no Works` means that the other two
   are there. This column is judged by reading. It does not say whether a sentence is strong enough.
 
-`python3 scripts/ops_table.py` checks the list of operations, both `yes` forms in Declared, the totals and
-the lines to read against the code; `--write` corrects them. The other entries are kept by hand after each green round.
+`python3 scripts/ops_table.py` checks the list of operations, both `yes` forms in Declared and the totals against
+the code; `--write` corrects them. The lines to read, here and in `AUDIT.md`, are counted again with `--lines` after each
+green round and may be a little old in between. The other entries are kept by hand after each green round.
 
 Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lean#409); their sources are on the branch
 `vault-oracleamm-archive`.
 
 | Op | Name | Declared | New handler, not deployed | Green | Promises |
 |---|---|---|---|---|---|
-| Core 0 | InitDex | no | - | before | no Works |
-| Core 2 | CreateMarket | yes | - | before | no Works |
-| Core 4 | UpdateOracle | yes | - | before | all; Works only against the handler |
-| Core 5 | InitPortfolio | yes | - | before | all |
-| Core 6 | DepositCollateral | yes | - | before | all |
-| Core 7 | WithdrawCollateral | yes | - | before | no Works |
-| Core 8 | DepositInsurance | yes | - | before | all |
-| Core 9 | WithdrawInsurance | yes | - | before | all |
-| Core 10 | RefreshLeg | yes | - | before | no Works |
-| Core 11 | Trade | no | - | before | no Works |
-| Core 12 | Liquidate | yes | - | before | no Works |
-| Core 13 | ClearDeadLeg | yes | - | before | no Works |
-| Core 14 | StartWindDown | yes | - | before | all |
-| Core 15 | Takeover | no | - | not yet | all |
-| Core 16 | ResolveMarket | yes | - | before | all; Works only against the handler |
-| Core 17 | ClaimResolved | yes | - | before | no Works |
-| Core 19 | CloseAccount | yes | - | before | all; Works only against the handler |
-| Core 21 | ClaimReward | yes | - | before | all; Works only against the handler |
-| Core 22 | SetPortfolioMatcher | yes | - | before | all |
-| Core 23 | TradeWithMatcher | no | - | before | no Works |
-| Core 24 | DepositBuffer | yes | - | before | all |
-| Core 25 | WithdrawBuffer | yes | - | before | all |
-| Core 26 | CloseMarket | yes | - | not yet | all |
-| Insurance 0 | InitPool | yes | - | before | all |
-| Insurance 1 | Deposit | yes | - | not yet | all |
-| Insurance 2 | Withdraw | yes | - | before | all |
+| Core 0 | InitDex | yes | - | 058f2d7b | all |
+| Core 2 | CreateMarket | yes | - | 058f2d7b | all |
+| Core 4 | UpdateOracle | yes | - | 058f2d7b | all |
+| Core 5 | InitPortfolio | yes | - | 058f2d7b | all |
+| Core 6 | DepositCollateral | yes | - | 058f2d7b | all |
+| Core 7 | WithdrawCollateral | yes | - | 058f2d7b | all |
+| Core 8 | DepositInsurance | yes | - | 058f2d7b | all |
+| Core 9 | WithdrawInsurance | yes | - | 058f2d7b | all |
+| Core 10 | RefreshLeg | yes | - | 058f2d7b | all; Works in the states of `OneOfThemWorks` |
+| Core 11 | Trade | yes, loop of calls | - | 058f2d7b | all; Works for a trade that the traders can afford (`CanTrade`) |
+| Core 12 | Liquidate | yes | - | 058f2d7b | all; Works in the states of `OneOfThemWorks` |
+| Core 13 | ClearDeadLeg | yes | - | 058f2d7b | all |
+| Core 14 | StartWindDown | yes | - | 058f2d7b | all |
+| Core 15 | Takeover | yes, loop of calls | - | 058f2d7b | all |
+| Core 16 | ResolveMarket | yes | - | 058f2d7b | all |
+| Core 17 | ClaimResolved | yes | - | 058f2d7b | all |
+| Core 19 | CloseAccount | yes | - | 058f2d7b | all |
+| Core 21 | ClaimReward | yes | - | 058f2d7b | all |
+| Core 22 | SetPortfolioMatcher | yes | - | 058f2d7b | all |
+| Core 23 | TradeWithMatcher | yes, loop of calls | - | 058f2d7b | all; Works if the matcher answers well (`AnsweredTradesWork`) |
+| Core 24 | DepositBuffer | yes | - | 058f2d7b | all |
+| Core 25 | WithdrawBuffer | yes | - | 058f2d7b | all |
+| Core 26 | CloseMarket | yes | - | 058f2d7b | all |
+| Insurance 0 | InitPool | yes | - | 058f2d7b | all |
+| Insurance 1 | Deposit | yes | - | 058f2d7b | all |
+| Insurance 2 | Withdraw | yes | - | 058f2d7b | all |
 | Insurance 3 | CloseReceipt | yes | - | 3e858059 | all |
-| Insurance 4 | RequestWithdraw | yes | - | not yet | all |
-| Insurance 5 | CancelWithdraw | yes | - | not yet | all |
-| Insurance 6 | Forfeit | yes | - | not yet | all |
-| Insurance 7 | InitBufferPool | yes | - | before | all |
-| Insurance 8 | WithdrawBuffer | yes | - | before | all |
+| Insurance 4 | RequestWithdraw | yes | - | 058f2d7b | all |
+| Insurance 5 | CancelWithdraw | yes | - | 058f2d7b | all |
+| Insurance 6 | Forfeit | yes | - | 058f2d7b | all |
+| Insurance 7 | InitBufferPool | yes | - | 058f2d7b | all |
+| Insurance 8 | WithdrawBuffer | yes | - | 058f2d7b | all |
 | Governance 0 | InitGovRealm | yes | - | 6a6eb3ff | all |
 | Governance 1 | LockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 2 | UnlockVoteCoins | yes | - | 56ffa7fc | all |
 | Governance 3 | CreateProposal | yes | - | 56ffa7fc | all |
-| Governance 4 | CastVote | yes | - | not yet | all |
+| Governance 4 | CastVote | yes | - | 058f2d7b | all |
 | Governance 5 | FinalizeProposal | yes | - | 6a6eb3ff | all |
 | Governance 6 | CloseVoteEscrow | yes | - | 6a6eb3ff | all |
-| Governance 7 | CloseVoteRecord | yes | - | not yet | all |
+| Governance 7 | CloseVoteRecord | yes | - | 058f2d7b | all |
 | Governance 8 | CloseProposal | yes | - | 6a6eb3ff | all |
 | Governance 9 | VetoProposal | yes | - | 6a6eb3ff | all |
 | Incentives 0 | Init | yes | - | 3e858059 | all |
@@ -114,23 +115,23 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Incentives 11 | VetoAdd | yes | - | 3e858059 | all |
 | Incentives 12 | ApplyWeight | yes | - | 3e858059 | all |
 | Incentives 13 | OpenCheckpoint | yes | - | 3e858059 | all |
-| Reward 0 | InitReward | yes | - | before | all |
-| Reward 1 | StartEpoch | no | - | before | no Works |
-| Reward 2 | SubmitBid | yes | - | before | no Works |
-| Reward 3 | SettleEpoch | no | - | before | all |
-| Reward 4 | ClaimQuote | no | - | before | all |
-| OracleAdapter 0 | InitAdapter | yes | - | before | no Works |
-| OracleAdapter 1 | Crank | yes | - | before | no Works |
-| OracleAdapter 2 | Record | yes | - | not yet | no Works |
-| EwmaOracle 0 | Init | yes | - | not yet | all |
+| Reward 0 | InitReward | yes | - | 058f2d7b | all |
+| Reward 1 | StartEpoch | yes | - | 058f2d7b | all |
+| Reward 2 | SubmitBid | yes | - | 058f2d7b | all |
+| Reward 3 | SettleEpoch | yes | - | 058f2d7b | all |
+| Reward 4 | ClaimQuote | yes | - | 058f2d7b | all |
+| OracleAdapter 0 | InitAdapter | yes | - | 058f2d7b | all |
+| OracleAdapter 1 | Crank | yes | - | 058f2d7b | no Works |
+| OracleAdapter 2 | Record | yes | - | 058f2d7b | no Works |
+| EwmaOracle 0 | Init | yes | - | 058f2d7b | all |
 | EwmaOracle 1 | Crank | yes | - | 6a6eb3ff | no Works |
 | EwmaOracle 2 | TriggerSettle | yes | - | 6a6eb3ff | all |
-| PropAmm 0 | Init | yes | - | 56ffa7fc | no Works |
-| PropAmm 1 | Update | yes | propamm | before | no Works |
-| PropAmm 2 | Quote | yes | propamm | before | no Works |
-| LimitMatcher 0 | InitBook | yes | - | not yet | all |
-| LimitMatcher 1 | PlaceOrder | yes | - | not yet | all |
-| LimitMatcher 2 | FillOrders | yes | - | not yet | all; Works only for a book that the program made |
-| LimitMatcher 3 | CancelOrder | yes | - | not yet | all |
-| LimitMatcher 4 | CancelAll | yes | - | not yet | all |
-| LimitMatcher 5 | CrankTrailing | yes | - | not yet | all |
+| PropAmm 0 | Init | yes | - | 56ffa7fc | all |
+| PropAmm 1 | Update | yes | - | 058f2d7b | all |
+| PropAmm 2 | Quote | yes | - | 058f2d7b | all |
+| LimitBook 0 | InitBook | yes | - | 058f2d7b | all |
+| LimitBook 1 | PlaceOrder | yes | - | 058f2d7b | all |
+| LimitBook 2 | Quote | yes | - | 058f2d7b | all; Works only for a book that the program made |
+| LimitBook 3 | CancelOrder | yes | - | 058f2d7b | all |
+| LimitBook 4 | CancelAll | yes | - | 058f2d7b | all |
+| LimitBook 5 | CrankTrailing | yes | - | 058f2d7b | all |

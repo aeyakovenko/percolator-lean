@@ -10,12 +10,13 @@ set_option autoImplicit false
 namespace Percolator.Oracles.Proofs.AdapterCrankProgram
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
-open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.CallRecord LeanSVM.Verify.HandlerContract Percolator Percolator.Oracle Percolator.OracleAdapter
+open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.CallRecord LeanSVM.Verify.HandlerContract Percolator
+    Percolator.Oracle Percolator.OracleAdapter
 open Percolator.Oracles.Audit.AdapterCrankProgram Percolator.Oracles.Audit.AdapterRecordProgram
 
 /-- The call of `callAdapterUpdate`, as a declaration. -/
 def updateCall : BoundCpiSpecExt (Fin 4) CrankState Update :=
-  .signed (.field 0 AdpOff.percProg) 3 184 24
+  .signed (.field 0 Rec.Adapter.percProgOff) 3 184 24
     (fun _ _ u => IxBytes.u8 IxOp.updateOracle
       (IxBytes.u64 u.mark (IxBytes.u8 u.fundSign (IxBytes.u64 u.fund IxBytes.nil))))
     (fun _ _ _ => BoundEntries.cons 1 true false (BoundEntries.cons 2 false true BoundEntries.nil))
@@ -75,9 +76,9 @@ theorem cranked : Cranked := by
     obtain ⟨_, _, rfl⟩ := h
     rfl
   have keys : ((trailingInputs c ms sg ix pid (prefixIndex 4 count) 4).key 3 =
-        (Key.field 0 AdpOff.percProg).get (trailingInputs c ms sg ix pid (prefixIndex 4 count) 4)) ∧
+        (Key.field 0 Rec.Adapter.percProgOff).get (trailingInputs c ms sg ix pid (prefixIndex 4 count) 4)) ∧
       ((trailingInputs c ms sg ix pid (prefixIndex 4 count) 4).key 1 =
-        (Key.field 0 AdpOff.market).get (trailingInputs c ms sg ix pid (prefixIndex 4 count) 4)) := by
+        (Key.field 0 Rec.Adapter.marketOff).get (trailingInputs c ms sg ix pid (prefixIndex 4 count) 4)) := by
     have h : crankStateRead.eval (trailingInputs c ms sg ix pid (prefixIndex 4 count) 4) = .ok s := inner
     unfold crankStateRead at h
     svm_query_ok [Nat.add_zero] at h
@@ -92,8 +93,9 @@ theorem sidesStored : SidesStored := by
   all_goals
     simp only [new, afterWrites, written, Writes.put, Writes.nil, Contract.words,
       Contract.apply, ↓reduceIte, sideOf, wordAt, sideAt, Bool.not_false, Bool.not_true, Bool.false_eq_true,
-      AdrOff.base, AdrOff.quote, AdrOff.average, AdrOff.movedAt, AdrOff.seen, AdrOff.live, AdrOff.id,
-      AdrOff.price, AdrOff.conf, AdrOff.time, AdrOff.lookedAt, AdpOff.ewmaPrice, UInt64.reduceAdd,
+      Rec.Adapter.baseSeenOff, Rec.Adapter.quoteSeenOff, Rec.Adapter.averageOff, Rec.Adapter.movedAtOff, SideOff.seen,
+          SideOff.live, SideOff.id,
+      SideOff.price, SideOff.conf, SideOff.time, SideOff.lookedAt, Rec.Adapter.averageOff, UInt64.reduceAdd,
       UInt64.reduceToNat]
     constructor
     all_goals
@@ -105,7 +107,8 @@ theorem crankUsesRecord : CrankUsesRecord := by
   intro entry quote format read recorded c c' d d' ms ms' sg sg' ix ix' pid calls calls' bounds ran bounds' ran'
     adapter feed mkt auth prog rest rest' shape shape' same
   obtain ⟨x, r, saw, allowed, _, wrote⟩ := recorded c c' ms sg ix pid calls bounds ran
-  obtain ⟨y, u, made, saw', _, _, _, _, _, _, _, _, _, decided, one, is, _⟩ := cranked d d' ms' sg' ix' pid calls' bounds' ran'
+  obtain ⟨y, u, made, saw', _, _, _, _, _, _, _, _, _, decided, one, is,
+      _⟩ := cranked d d' ms' sg' ix' pid calls' bounds' ran'
   subst shape shape'
   have first : x.key 0 = adapter.key := by
     have keys := saw.keys
@@ -116,7 +119,7 @@ theorem crankUsesRecord : CrankUsesRecord := by
   simp only [List.take_succ_cons, List.take_zero, List.map_cons, List.map_nil, List.ofFn_succ, List.ofFn_zero,
     List.cons.injEq] at keys'
   obtain ⟨k0, k1, k2, k3, _⟩ := keys'
-  have size : UInt64.ofNat (x.acct 0).data.size = AdrOff.size := allowed.2.2.1
+  have size : UInt64.ofNat (x.acct 0).data.size = Rec.Adapter.size := allowed.2.2.1
   have found : c.accts adapter.key = some (x.acct 0) := by
     have acct : x.acct 0 = c.acctOrEmpty adapter.key := by rw [saw.acct 0, first]
     cases get : c.accts adapter.key with

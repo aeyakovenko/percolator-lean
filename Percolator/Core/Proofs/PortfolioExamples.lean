@@ -187,6 +187,9 @@ def oneBroke : World := ⟨0, [lost 1 9, lost 2 0]⟩
 def twoBroke : World := ⟨0, [lost 1 9, lost 2 9]⟩
 def ending : World := ⟨0, [{ lost 1 9 with status := STATUS_WINDDOWN, last := 50 }]⟩
 def newerBroke : World := ⟨4, [lost 1 9, lost 2 9]⟩
+/-- A position that lost 9 and has 5, in a market whose buffer has 10. -/
+def short : Spec := { lost 1 9 with buffer := 10 }
+def bufferPays : World := ⟨0, [short]⟩
 
 /-! Reading through a function is much faster for the kernel than walking the list of bytes each time. -/
 
@@ -225,6 +228,7 @@ theorem oneBroke_ : Holds oneBroke := holds!
 theorem twoBroke_ : Holds twoBroke := holds!
 theorem ending_ : Holds ending := holds!
 theorem newerBroke_ : Holds newerBroke := holds!
+theorem bufferPays_ : Holds bufferPays := holds!
 
 /-- The position of `s`, a member of the list. -/
 theorem in_mine (h : Holds w) {op : UInt8} {ix : ByteArray} {opcode : 0 < ix.size ∧ byteArrayRead ix 0 = op}

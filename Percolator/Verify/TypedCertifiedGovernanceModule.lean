@@ -1,5 +1,4 @@
 import LeanSVM.Verify.CheckedDispatch
-import Percolator.Verify.AbstractGovernanceSpecs
 import Percolator.Governance.Proofs.Close
 import Percolator.Governance.Proofs.Lock
 import Percolator.Governance.Proofs.OpenRealm

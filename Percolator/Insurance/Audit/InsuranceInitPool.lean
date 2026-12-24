@@ -84,10 +84,15 @@ def InitPoolCall.PayerPaysTheRent : Prop := ∀ (kind : PoolKind) (d : InitPoolC
   d.OnlyChanges [d.payer.key, d.pool.key] ∧
   New d.c.rent d.pid Pool.size d.pool ∧ Paid d.payer (missing d.c.rent d.pool Pool.size)
 
-/-- 4. There are examples that work, for both kinds: with nothing at the address, and with SOL sent there before. -/
-def InitPoolCall.Works : Prop := ∀ kind,
+/-- 4. `InitPool` takes nothing from a payer that holds data, so never from a receipt or a pool. -/
+def InitPoolCall.TakesNothingFromData : Prop := ∀ (kind : PoolKind) (d : InitPoolCall kind), d.ok →
+  d.payer.old.data.size ≠ 0 → d.payer.committed = d.payer.old
+
+/-- 5. There are examples that work, for both kinds: with nothing at the address, and with SOL sent there before. -/
+def InitPoolCall.SomeCallSucceeds : Prop := ∀ kind,
   (∃ d : InitPoolCall kind, d.OnChain ∧ d.ok ∧ d.pool.old.lamports = 0) ∧
   ∃ d : InitPoolCall kind, d.OnChain ∧ d.ok ∧ d.pool.old.lamports ≠ 0
 
-def InitPoolCall.Promises : Prop := OnlyAndAlwaysIfAllowed ∧ ExactlyThisPool ∧ PayerPaysTheRent ∧ Works
+def InitPoolCall.Promises : Prop := OnlyAndAlwaysIfAllowed ∧ ExactlyThisPool ∧ PayerPaysTheRent ∧ TakesNothingFromData ∧
+  SomeCallSucceeds
 end Percolator.Insurance.Audit

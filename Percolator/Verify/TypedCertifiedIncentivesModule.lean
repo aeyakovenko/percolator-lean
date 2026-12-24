@@ -66,8 +66,7 @@ theorem claim_of_run {pid : Pubkey} {signers : List Pubkey} {metas : List TxAccM
   exact ⟨d, rfl, rfl, rfl, rfl, rfl, after, ⟨post, run'⟩, claim_onlyIf d ⟨post, run'⟩⟩
 
 /-- Certified-ELF `ClaimEpoch` (Op 3): the deployed program ends with the state of this run, which is that of an
-    allowed `Claim`. Everything else about a succeeding claim is `Claim.Effect` and `Claim.Tokens`
-    (`incentives_claimEpoch_strictly_bounded`). -/
+    allowed `Claim`. Everything else about a succeeding claim is `Claim.Effect` and `Claim.Tokens`. -/
 theorem certified_incentivesModule_claimEpoch_sound
     (obs : CheckedCursorRuntimeObligations art IncentivesModule.dispatch lowerPriv x s)
     {pid : Pubkey} {signers : List Pubkey} {metas : List TxAccMeta} {data : ByteArray} {c : Chain}

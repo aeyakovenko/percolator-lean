@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Check OPS.md against the dispatchers of the programs, or rewrite it with --write.
+"""Check OPS.md against the dispatchers of the programs.
+
+    scripts/ops_table.py           check; the counts of lines are not checked, they are old after every landing
+    scripts/ops_table.py --write   correct the operations and the totals
+    scripts/ops_table.py --lines   the same, and count the lines in OPS.md and AUDIT.md again: once per full build
 
 Read from the code: the ops of each program, and whether the deployed handler is declared from the input on. That
 means `dsl_entry` or `.entry`, with no code in front that unpacks accounts. A handler may read a byte of the
 instruction to pick one of several declared entries. A declared handler has an older form if its type is one that
 lean-svm#210 removes. The other columns of OPS.md are kept by hand.
 
-It also writes the lines that a human has to read, for each source folder with only finished ops: the code that its
+--lines also writes the lines that a human has to read, for each source folder with only finished ops: the code that its
 deployed programs import, and the promises in its Audit folder.
 """
 from collections import Counter
@@ -20,14 +24,14 @@ PROGRAMS = {
     'Core': 'Core.Program', 'Insurance': 'InsuranceModule', 'Governance': 'GovernanceModule',
     'Incentives': 'IncentivesModule', 'Reward': 'Reward.Impl.Module',
     'OracleAdapter': 'Oracle.Impl.Adapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'PropAmm',
-    'LimitMatcher': 'LimitBook'}
+    'LimitBook': 'LimitBook'}
 FOLDERS = {
     'Core': ['Core'], 'Insurance': ['Insurance'], 'Governance': ['Governance'], 'Incentives': ['Incentives'],
     'Reward': ['Reward'], 'Oracles': ['OracleAdapter', 'EwmaOracle'],
-    'Matchers': ['PropAmm', 'LimitMatcher']}
+    'Matchers': ['PropAmm', 'LimitBook']}
 # programs whose opcode table is not in the program's module
 TABLES = {'Incentives': 'Incentives.Impl.Dispatch'}
-ENTRY = re.compile(r'\bdsl_entry\b|\.(?:entry(?:Timed|Pda)?|createEntry|signedEntry)\b')
+ENTRY = re.compile(r'\bdsl_entry\b|\.(?:entry(?:Timed|Pda)?|createEntry|createAccountEntry|signedEntry)\b')
 BY_HAND = re.compile(r'nextCursor|parseStrict|[uU]npack|Cursor\.fixed|requireNonDup|\bstoreU\d+|\.set_')
 OLD = re.compile(r':\s*(?:\w+\.)*(?:VerifiedHandler(?:Ev|NEv|2)?|Verified(?:Cpi|Close|Create|Tail|Realloc|PostStage)\w*'
                  r'|BranchHandler\w+|CpiUpdate2?)(?![\w.])')
@@ -45,11 +49,11 @@ ROWS = [
     ((5,), 'open a portfolio', 'Cranks', 'NewPortfolio'),
     ((6, 8, 24), 'pay in: collateral, insurance, buffer', 'PayIn', 'Deposit'),
     ((7,), 'withdraw collateral', 'WithdrawCollateral', 'WithdrawCollateral'),
-    ((9, 25), 'take out insurance or buffer', 'PotPayout', 'PotPayout PotPayoutProgram'),
+    ((9, 25), 'take out insurance or buffer', 'PotPayout', 'PotPayout'),
     ((10, 12), 'refresh a portfolio, close broke positions', 'Portfolio', 'PortfolioWalk PortfolioProgram'),
     ((11, 23), 'trade: two signers, or a matcher', 'TradeOp11 TradeOp23', 'Trade TradeWithMatcher'),
     ((15,), 'take a position over', 'Takeover', 'TakeoverProgram'),
-    ((13,), 'clear a dead position', 'ClearPosition', 'ClearPositionDsl'),
+    ((13,), 'clear a dead position', 'ClearPosition', 'ClearPosition'),
     ((14,), "start a market's wind-down", 'Cranks', 'StartWindDown'),
     ((16, 17), 'resolve a market, claim from it', 'Resolve', 'Resolve Claim'),
     ((19,), 'close a portfolio', 'OwnerOps', 'ClosePortfolio'),
@@ -116,7 +120,7 @@ def declared(name, defs, depth=0):
     if ENTRY.search(body):
         return True
     # a choice between entries: `(KIND, entry)` in a table, or a plain call
-    calls = re.findall(r'\(\w+, (\w+)\)', body) or re.findall(r'\bexactly \d+ (\w+)', body) or re.findall(r':=\s*(?:do\s+)?(?:\w+\.)*(\w+) input\s*$', body)
+    calls = re.findall(r'\(\w+, (\w+)\)', body) or re.findall(r'\bexactly (?:\d+|[\w.]+\.count) ([a-z]\w*)', body) or re.findall(r':=\s*(?:do\s+)?(?:\w+\.)*(\w+) input\s*$', body)
     return bool(calls) and all(c in defs and declared(c, defs, depth + 1) for c in calls)
 
 
@@ -149,6 +153,11 @@ def from_code():
             handler = '.'.join(parts[-2:]) if len(parts) > 1 and '.'.join(parts[-2:]) in defs else parts[-1]
             if len(parts) > 2 and parts[-1] == 'entry' and '.'.join(parts[-2:]) not in defs:
                 out[program, op] = 'yes'      # `name.entry`: the entry of a declared operation
+                continue
+            # ops with one declared `OfferCall`: a loop of calls with the same parts as a `Handler`
+            call = ROOT / f'Percolator/Core/Impl/{parts[0]}.lean'
+            if len(parts) == 2 and parts[1] == 'entry' and call.exists() and ': OfferCall ' in call.read_text():
+                out[program, op] = 'yes, loop of calls'
                 continue
             out[program, op] = declared(handler, defs) and ('yes, older form' if older(handler, defs) else 'yes')
     return out
@@ -229,6 +238,7 @@ def guide():
 def main():
     code, text = from_code(), DOC.read_text(encoding='utf-8')
     lines, seen, done, old, half, errors = text.split('\n'), set(), Counter(), 0, 0, []
+    declared_ops = Counter()
     for i, line in enumerate(lines):
         cells = [c.strip() for c in line.strip('|').split('|')]
         if not line.startswith('|') or not re.fullmatch(rf'({"|".join(PROGRAMS)}) \d+', cells[0]):
@@ -245,7 +255,8 @@ def main():
             cells[2] = now
             lines[i] = '| ' + ' | '.join(cells) + ' |'
         counts = cells[3] != 'in main' and not cells[4].startswith('not')  # green, and no second handler beside it
-        done[program] += now == 'yes' and counts
+        done[program] += now in ('yes', 'yes, loop of calls') and counts
+        declared_ops[program] += now in ('yes', 'yes, loop of calls')
         old += now == 'yes, older form' and counts
         half += now == 'accounts by hand' and counts
     full = sum(done.values())
@@ -253,22 +264,22 @@ def main():
     totals = (f'<!-- totals -->\n**{full} of {len(code)} operations are done.**\n'
               f'{old} more are declared from the input on, but in an older handler form.\n'
               f'{half} more run a declared handler that still gets its accounts from code by hand.\n<!-- end -->')
-    read = lines_table(done, Counter(p for p, _ in code))
-    new = READ.sub(lambda _: read, AUTO.sub(lambda _: totals, '\n'.join(lines)))
+    new = AUTO.sub(lambda _: totals, '\n'.join(lines))
     table, wrong = guide()
     errors += wrong
-    old_guide = GUIDE.read_text(encoding='utf-8')
-    new_guide = TABLE.sub(lambda _: table, old_guide)
-    if '--write' in sys.argv:
+    count = '--lines' in sys.argv
+    write = count or '--write' in sys.argv
+    if not write and new != '\n'.join(lines):
+        errors.append('the totals in OPS.md are old')
+    if count:
+        read = lines_table(declared_ops, Counter(p for p, _ in code))
+        new = READ.sub(lambda _: read, new)
+        GUIDE.write_text(TABLE.sub(lambda _: table, GUIDE.read_text(encoding='utf-8')), encoding='utf-8')
+    if write:
         DOC.write_text(new, encoding='utf-8')
-        GUIDE.write_text(new_guide, encoding='utf-8')
-    elif new_guide != old_guide:
-        errors.append('the table in AUDIT.md is old')
-    if '--write' not in sys.argv and new != '\n'.join(lines):
-        errors.append('the totals or the lines to read in OPS.md are old')
     print('\n'.join(errors) or f'OPS.md OK: {full} done, {old} in an older form, {half} accounts by hand, '
           f'{len(code)} ops')
-    return bool(errors) and '--write' not in sys.argv
+    return bool(errors) and not write
 
 
 if __name__ == '__main__':

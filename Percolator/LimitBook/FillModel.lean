@@ -2,7 +2,7 @@ import Percolator.Matchers.Audit.LimitBookTerms
 import Percolator.LimitBook.FillView
 
 /-!
-# The price of the model is the price of the promise (`percolator-lean#277`)
+# The price of the model is the price of the promise
 -/
 set_option autoImplicit false
 

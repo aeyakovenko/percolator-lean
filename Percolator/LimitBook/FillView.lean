@@ -5,7 +5,7 @@ import Percolator.LimitBook.FillBytes
 import LeanSVM.Verify.HandlerCpiValidate
 
 /-!
-# What the book holds after the stores of a fill (`percolator-lean#277`)
+# What the book holds after the stores of a fill
 -/
 set_option autoImplicit false
 

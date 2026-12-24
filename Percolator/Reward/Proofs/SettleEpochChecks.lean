@@ -12,12 +12,11 @@ namespace Percolator.Reward.Proofs.SettleEpoch
 
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open scoped LeanSVM.Verify LeanSVM.Verify.Query
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Records
 open Percolator.Reward.Proofs.Scalar (add_ok mulDiv_ok)
 
 /-- What the read of a successful run checked, and what it returned. -/
 structure Checked (x : Query.Inputs (Fin 6)) (a : SettleRead) : Prop where
-  burnMode : byteArrayRead (x.acct Settle.config).data Rec.Reward.burnModeOff.toNat = 0
   open_ : 0 < byteArrayReadU64 (x.acct Settle.config).data Rec.Reward.activeQuoteOff.toNat
   current : x.key Settle.epoch = rewActiveEpochAcc (x.acct Settle.config).data
   parent : epCfg (x.acct Settle.epoch).data = x.key Settle.config
@@ -37,9 +36,9 @@ structure Checked (x : Query.Inputs (Fin 6)) (a : SettleRead) : Prop where
 
 theorem checked {x : Query.Inputs (Fin 6)} {a : SettleRead} (h : settleRead.eval x = .ok a) : Checked x a := by
   dsl_unpack settleRead at h
-  obtain ⟨burnMode, open_, current, parent, unsettled, escrow, mint, token, _, held, live, rfl⟩ := h
+  obtain ⟨open_, current, parent, unsettled, escrow, mint, token, _, held, live, rfl⟩ := h
   cases held
-  refine ⟨burnMode, open_, current, parent, unsettled, escrow, mint, (DslArith.pubkeyEq4_eq_true_iff _ _).mp token, ?_,
+  refine ⟨open_, current, parent, unsettled, escrow, mint, (DslArith.pubkeyEq4_eq_true_iff _ _).mp token, ?_,
     rfl⟩
   rw [Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at live
   exact live

@@ -10,7 +10,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.History
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
+open Percolator Percolator.Reward Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
 
 variable {pid : Pubkey}
 
@@ -154,7 +154,7 @@ theorem books_init (d : Audit.InitReward.Call) (ok : d.ok) (books : Books d.pid 
       refine absurd ?_ running
       unfold rewardAt
       rw [(init_record d ok bump bytes).2]
-      exact (record_zeros ..).2
+      exact record_zeros ..
     have was := (out.reward (free g isConfig)).1.mp is
     rw [(rewards g was).2] at running ⊢
     obtain ⟨isE, cfg, open_⟩ := books.current g was running
@@ -532,7 +532,7 @@ theorem books_settle (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid �
     obtain ⟨current, quote, room⟩ := books.running e was open_
     have other : (epochAt d.c e).cfg ≠ d.config.key := fun h => by
       rw [h] at current
-      exact isEpoch (current.symm.trans allowed.config.2.2.2)
+      exact isEpoch (current.symm.trans allowed.config.2.2)
     rw [(rewards _ (books.reward e was)).2 other]
     exact ⟨current, quote, room⟩
   · by_cases isConfig : g = d.config.key

@@ -1,6 +1,6 @@
 import LeanSVM.Verify.TransactionHandler
 import LeanSVM.Verify.ExactAccounts
-import Percolator.Insurance.Impl.CancelDsl
+import Percolator.Insurance.Impl.Cancel
 import Percolator.Insurance.Proofs.Records
 import Percolator.Insurance.Audit.InsuranceCancel
 

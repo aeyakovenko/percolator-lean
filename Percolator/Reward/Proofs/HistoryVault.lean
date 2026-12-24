@@ -16,7 +16,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.History
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
+open Percolator Percolator.Reward Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
 
 variable {cfg : Pubkey} {pid : Pubkey}
 
@@ -261,7 +261,7 @@ theorem neverStuck : NeverStuck := by
   have escrow : Held d.escrow.old d.config.before.targetMint auth := by
     rw [← escrowAt] at held
     exact held
-  refine Percolator.Reward.Proofs.SettleEpoch.works d ⟨count, distinct, writable, ⟨config, sound.burn, quote, current⟩,
+  refine Percolator.Reward.Proofs.SettleEpoch.works d ⟨count, distinct, writable, ⟨config, quote, current⟩,
     ⟨self.symm ▸ epoch, ofCfg, open_, over⟩, ⟨escrowAt, mintAt, token⟩,
     ⟨escrow.live, escrow.token.1, Nat.le_of_eq escrow.token.2.1.symm⟩, mintLive, authority,
     ⟨room, by omega, by omega⟩⟩ grants ready
@@ -304,11 +304,15 @@ theorem claimNeverStuck : ClaimNeverStuck := by
   refine Percolator.Reward.Proofs.ClaimQuote.works d ⟨count, distinct, signed, writable, rewardD,
     ⟨epoch.1, epoch.2, settled⟩, ⟨open_, receipt.2.1, receipt.2.2, bidder, stamped⟩, ⟨vaultAt, mintAt, token⟩,
     ⟨vault.live, token ▸ vault.token.1, Nat.le_of_eq vault.token.2.1.symm⟩,
-    ⟨books.fits _ epoch.1, by omega⟩, room⟩ grants ready
-
-theorem all : Promises :=
-  ⟨rewardFixed, escrowNeverHanded, bidsCounted, sharesCovered, vaultCoversDebts, escrowHoldsBids, neverStuck,
-    claimNeverStuck⟩
+    ⟨books.fits _ epoch.1, by omega⟩, room⟩ grants (ready ?_)
+  have all := vaultCoversDebts dep d.c d.config.key backed addresses reward alone
+  have holds : vaultHolds d.c d.config.key = d.vault.old.splAmount.toNat := by
+    unfold vaultHolds
+    rw [show (rewardAt d.c d.config.key).quoteVault = d.vault.key from vaultAt.symm]
+    rfl
+  have owes : (rewardAt d.c d.config.key).pendingClaims = d.config.before.pendingClaims := rfl
+  rw [holds, owes] at all
+  omega
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.History."
 

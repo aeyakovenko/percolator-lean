@@ -12,7 +12,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.History
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
+open Percolator Percolator.Reward Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
 
 abbrev IsEpoch (c : Chain) (pid e : Pubkey) : Prop := IsRecord (c.acctOrEmpty e) pid Rec.Epoch.size Rec.Epoch.marker
 abbrev IsBid (c : Chain) (pid r : Pubkey) : Prop := IsRecord (c.acctOrEmpty r) pid Rec.Bid.size Rec.Bid.marker

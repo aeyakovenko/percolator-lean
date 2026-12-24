@@ -14,7 +14,7 @@ namespace Percolator.Reward.Proofs.SettleEpoch
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.HandlerContract.Contract
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerCpiWriteback
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Records
 open Percolator.Reward.Audit.SettleEpoch
 open Percolator.Reward.Proofs.SubmitBid (patched afterWrites_eq patched_size byte_patched_outside word_patched)
 open Percolator.Reward.Proofs.Scalar (ofNat_eq_iff)
@@ -61,7 +61,7 @@ private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
     { count := r.six
       distinct := ?_
       writable := ⟨?_, ?_, ?_⟩
-      config := ⟨record _ _ r.configSat rfl cfg _ r.named.config _ _ cfgSize cfgTag, ?_, ?_, ?_⟩
+      config := ⟨record _ _ r.configSat rfl cfg _ r.named.config _ _ cfgSize cfgTag, ?_, ?_⟩
       epoch := ⟨record _ _ r.epochSat rfl epoch _ r.named.epoch _ _ epochSize epochTag, ?_, ?_, ?_⟩
       accounts := ⟨?_, ?_, token⟩
       escrow := ⟨?_, ?_, ?_⟩
@@ -78,9 +78,6 @@ private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
     exact r.named.epoch ▸ writable _ _ r.epochSat rfl
   · change metaIsWritable d.metas d.escrow.key = true
     exact r.named.escrow ▸ writable _ _ r.escrowSat rfl
-  · change byteArrayRead (d.cfgData d.c) Rec.Reward.burnModeOff.toNat = 0
-    rw [← r.configData]
-    exact r.read.burnMode
   · change 0 < (byteArrayReadU64 (d.cfgData d.c) Rec.Reward.activeQuoteOff.toNat).toNat
     rw [← r.configData]
     exact UInt64.lt_iff_toNat_lt.mp r.read.open_
@@ -167,13 +164,13 @@ private theorem numbers (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b ∧
   have cfg := config_word _ cfgSize b
   refine ⟨x, a, b, r, ?_, ?_, ?_, ?_, ?_⟩
   · rw [cfgAfter]
-    exact cfg (344, b.rate) (by simp [configWords])
+    exact cfg (312, b.rate) (by simp [configWords])
   · rw [cfgAfter]
-    exact cfg (360, 0) (by simp [configWords])
+    exact cfg (328, 0) (by simp [configWords])
   · rw [cfgAfter]
-    exact cfg (368, b.rollover) (by simp [configWords])
+    exact cfg (336, b.rollover) (by simp [configWords])
   · rw [cfgAfter]
-    exact cfg (376, b.pending) (by simp [configWords])
+    exact cfg (344, b.pending) (by simp [configWords])
   · rw [epAfter]
     exact epoch_word _ epSize b (72, b.paid) (by simp [epochWords])
 
@@ -387,7 +384,7 @@ theorem nothingElseChanges : NothingElseChanges := by
   obtain ⟨cfgAfter, cfgSize⟩ := r.configAfter
   have cfgKept := r.keptAll r.configSat rfl (List.mem_cons_self ..) (by decide)
   rw [r.named.config] at cfgKept
-  have outside : ∀ {o w : Nat}, o + w ≤ 344 ∨ (352 ≤ o ∧ o + w ≤ 360) ∨ 384 ≤ o → ∀ i < w,
+  have outside : ∀ {o w : Nat}, o + w ≤ 312 ∨ (320 ≤ o ∧ o + w ≤ 328) ∨ 352 ≤ o → ∀ i < w,
       byteArrayRead (d.cfgData d.committed) (o + i) = byteArrayRead (d.cfgData d.c) (o + i) := fun {o w} out i lt => by
     rw [cfgAfter, byte_patched_outside]
     intro word listed
@@ -415,7 +412,6 @@ theorem nothingElseChanges : NothingElseChanges := by
       MemBytes.byteArrayReadPubkey_congr (outside (by decide)),
       MemBytes.byteArrayReadPubkey_congr (outside (by decide)),
       MemBytes.byteArrayReadPubkey_congr (outside (by decide)),
-      MemBytes.byteArrayReadPubkey_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
       rfl,
@@ -423,8 +419,6 @@ theorem nothingElseChanges : NothingElseChanges := by
       ?_,
       rfl,
       rfl,
-      MemBytes.byteArrayReadU64_congr (outside (by decide)),
-      MemBytes.byteArrayReadU64_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide))⟩
     exact closed
   · rw [new, cfgKept]

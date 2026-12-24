@@ -1,0 +1,65 @@
+import Percolator.Core.Proofs.StoryPaid
+
+/-!
+# One history of Core: the two prices
+-/
+set_option autoImplicit false
+
+namespace Percolator.Core.Proofs.Story
+
+open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit
+
+theorem small_nextSlot : Small nextSlot := small_of (by decide +kernel)
+theorem small_later : Small later := small_of (by decide +kernel)
+
+/-- The market with a new price, and what follows from it. -/
+def repriced (slot price premium long short : UInt64) (m : Rec.Market) : Rec.Market :=
+  { m with markPrice := price, lastOracleSlot := slot, premiumEwma := premium, kLong := long, kShort := short }
+
+theorem first_record : repriced 1001 1000000 4611686018427387904 4611686028427387904 4611686008427387904
+    (Rec.Market.readBytes nextSlot.market.data) = Rec.Market.readBytes priced.market.data := by market_record
+
+theorem second_record : repriced 1010 1080000 4611686018427387904 4611686029227387904 4611686007627387904
+    (Rec.Market.readBytes later.market.data) = Rec.Market.readBytes moved.market.data := by market_record
+
+theorem price_numbers {w : World} (small : Small w) (x : Which) (new : UInt64) {premium long short : UInt64}
+    (h1 : (priceCall small x new).premium = premium)
+    (h2 : UInt64.ofNat (priceCall small x new).kLong.toNat = long)
+    (h3 : UInt64.ofNat (priceCall small x new).kShort.toNat = short)
+    (h4 : (priceCall small x new).new = new) {b : Body}
+    (record : repriced w.slot new premium long short (Rec.Market.readBytes (w.mkt x).data) =
+      Rec.Market.readBytes b.data) : let d := priceCall small x new
+    { d.mkt.before with
+      markPrice := d.new, lastOracleSlot := d.c.slot, premiumEwma := d.premium
+      kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat } = Rec.Market.readBytes b.data := by
+  subst h1 h2 h3
+  dsimp only
+  rw [h4]
+  have was : (priceCall small x new).mkt.before = Rec.Market.readBytes (w.mkt x).data :=
+    congrArg (fun a : ChainAcct => Rec.Market.readBytes a.data) (holds (mkt_in x))
+  rw [was]
+  exact record
+
+instance (n : Nat) : Decidable (Cranks.Fits n) := inferInstanceAs (Decidable (n < 2 ^ 64))
+
+theorem first_allowed : (priceCall small_nextSlot .one 1000000).Allowed := by
+  refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals decided
+
+theorem second_allowed : (priceCall small_later .one 1080000).Allowed := by
+  refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals decided
+
+theorem to_priced : Leads nextSlot (priceMetas .one) [priceKey] (priceData 1000000) priced :=
+  price_step small_nextSlot .one priced.market ⟨by decide +kernel, by decide +kernel⟩ ⟨rfl, rfl, by decide⟩ 1000000
+    first_allowed (price_numbers _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      first_record)
+
+theorem to_moved : Leads later (priceMetas .one) [priceKey] (priceData 1080000) moved :=
+  price_step small_later .one moved.market ⟨by decide +kernel, by decide +kernel⟩ ⟨rfl, rfl, by decide⟩ 1080000
+    second_allowed (price_numbers _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      second_record)
+
+end Percolator.Core.Proofs.Story
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Story."

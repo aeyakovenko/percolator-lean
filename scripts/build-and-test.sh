@@ -3,7 +3,6 @@ set -euo pipefail
 
 echo "=== 0. Check for orphaned Lean modules & certified artifact index ==="
 python3 -B scripts/check_orphans.py
-python3 -B scripts/check_new_core_imports.py
 # build/ may still hold the previous round's files here; step 2b checks the new ones.
 python3 -B scripts/check_certified_artifacts.py --no-build-dir
 
@@ -16,8 +15,6 @@ lake build Percolator Percolator.Core.Program Percolator.PropAmm Percolator.Orac
 # the hygiene audit reads two namespaces; this reads every declaration of every module
 lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
 lake build lean-svm:lean-svm
-# comes with the new Core: none of its sentences may read an old record
-if [ -f scripts/check_new_core_words.py ]; then python3 -B scripts/check_new_core_words.py; fi
 
 LEAN_SVM_DIR=".lake/packages/lean-svm"
 LEAN_SVM_BIN="${LEAN_SVM_DIR}/.lake/build/bin/lean-svm"
@@ -52,8 +49,8 @@ build Percolator.PropAmm Percolator.PropAmm.entry -o build/propamm.so --certify
 build Percolator.Oracle.Impl.Adapter Percolator.Oracle.Adapter.entrypoint -o build/oracle_adapter.so --certify
 build Percolator.Reward.Impl.Module Percolator.Reward.Handlers.entrypoint -o build/reward_module.so --certify
 build Percolator.InsuranceModule Percolator.InsuranceModule.entrypoint -o build/insurance_module.so --certify
-build Percolator.TestMatcher Percolator.TestMatcher.entry -o build/test_matcher.so --certify
-build Percolator.LimitBook Percolator.LimitBook.entry -o build/limit_matcher.so --certify
+build Percolator.TestMatcher Percolator.TestMatcher.entry -o build/test_matcher.so --certify --require-read-bounds
+build Percolator.LimitBook Percolator.LimitBook.entry -o build/limit_book.so --certify
 build Percolator.EwmaOracle Percolator.EwmaOracle.entrypoint -o build/ewma_oracle.so --certify
 build Percolator.GovernanceModule Percolator.GovernanceModule.entrypoint -o build/governance_module.so --certify
 build Percolator.IncentivesModule Percolator.IncentivesModule.entrypoint -o build/incentives_module.so --certify

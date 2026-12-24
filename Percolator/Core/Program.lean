@@ -8,7 +8,7 @@ import Percolator.Core.Impl.WithdrawCollateral
 import Percolator.Core.Impl.PotPayout
 import Percolator.Core.Impl.ClaimReward
 import Percolator.Core.Impl.PortfolioProgram
-import Percolator.Core.Impl.ClearPositionDsl
+import Percolator.Core.Impl.ClearPosition
 import Percolator.Core.Impl.StartWindDown
 import Percolator.Core.Impl.Resolve
 import Percolator.Core.Impl.Claim

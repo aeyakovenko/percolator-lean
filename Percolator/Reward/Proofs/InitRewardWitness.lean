@@ -11,7 +11,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.InitReward
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Records Percolator.Reward.Audit.InitReward
+open Percolator Percolator.Reward Percolator.Reward.Records Percolator.Reward.Audit.InitReward
 
 abbrev wPid : Pubkey := ⟨1, 2, 3, 4⟩
 abbrev wConfig : Pubkey := ⟨10, 11, 12, 13⟩
@@ -42,7 +42,7 @@ def vaultData (mint : Pubkey) : ByteArray :=
 
 def chain : Chain :=
   WitnessAuto.mkChain 60
-    [⟨wConfig, wPid, 1000, ⟨⟨List.replicate 408 0⟩⟩, false⟩, ⟨wCore, Pubkey.zero, 1, ByteArray.empty, true⟩,
+    [⟨wConfig, wPid, 1000, ⟨⟨List.replicate 360 0⟩⟩, false⟩, ⟨wCore, Pubkey.zero, 1, ByteArray.empty, true⟩,
      ⟨wDex, wCore, 1000, dexData, false⟩, ⟨wMarket, wCore, 1000, marketData, false⟩,
      ⟨wQuoteMint, splTokenProgId, 1000, mintData, false⟩,
      ⟨wQuoteVault, splTokenProgId, 1000, vaultData wQuoteMint, false⟩,

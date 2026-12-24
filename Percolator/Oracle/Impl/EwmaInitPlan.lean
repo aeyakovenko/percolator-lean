@@ -1,4 +1,4 @@
-import Percolator.Oracle.Impl.EwmaDsl
+import Percolator.Oracle.Impl.Ewma
 
 /-!
 # Percolator.Oracle.Impl.EwmaInitPlan
@@ -45,7 +45,7 @@ structure InitMkt where
   -- the market: no price yet (0), or price and step in the range a crank accepts
   Query.Scalar.require ((m.mark == 0 || m.mark >= BPS_DEN) && m.mark <= MAX_PRICE &&
     m.maxMove >= 2 && m.maxMove <= BPS_DEN) PErr.invalidParams
-  -- margins and the after-hours band (#385)
+  -- margins and the after-hours band
   Query.Scalar.require (m.mmBps <= m.imBps && m.imBps <= BPS_DEN) PErr.invalidParams
   Query.Scalar.require (a.band != 0 &&
     a.band.toUInt64 * (BPS_DEN + m.mmBps) <= (m.imBps - m.mmBps) * BPS_DEN) PErr.invalidParams

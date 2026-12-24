@@ -3,7 +3,7 @@ import Percolator.LimitBook.Records
 import Percolator.MatcherRequest
 
 /-!
-# The words of the Limit order book's promises (`percolator-lean#277`)
+# The words of the Limit order book's promises
 
 The orders of a book, the price of an order, and which order answers a row of Percolator's request. No program.
 -/

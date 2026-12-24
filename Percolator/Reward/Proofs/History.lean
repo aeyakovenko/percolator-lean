@@ -15,7 +15,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.History
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.History
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
 
 /-- No instruction of a history hands the program a record. -/
 theorem step_blank {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.Handlers.dispatch)
@@ -113,8 +113,8 @@ theorem reap_fine {pid : Pubkey} (notSystem : pid ≠ systemProgId) (c : Chain) 
 theorem inv_of_fine {pid : Pubkey} {c c' : Chain} (inv : Inv pid c) (fine : ∀ k, Fine pid c c' k) : Inv pid c' := by
   intro k
   refine ⟨(fine k).dex (inv k).1, fun looks => ?_⟩
-  rcases (fine k).new looks with ⟨before, same⟩ | sound
-  · exact ((inv k).2 before).same same
+  rcases (fine k).new looks with ⟨before, same, rate⟩ | sound
+  · exact ((inv k).2 before).same same (rate ((inv k).2 before).rate)
   · exact sound
 
 /-- One instruction keeps the books. -/
@@ -247,6 +247,10 @@ theorem rewardFixed : RewardFixed := by
   obtain ⟨inv, books⟩ := kept_of_began began
   obtain ⟨same, notSystem, program, -⟩ := began
   exact (kept_of_history same notSystem program path (a := c) ⟨inv, books, fun _ is => ⟨is, .refl _⟩⟩).rewards cfg is
+
+theorem rateStaysInBounds : RateStaysInBounds := by
+  intro dep c cfg began is
+  exact ((inv_of_began began cfg).2 ((isReward_iff ..).mp is).2).rate
 
 theorem bidsCounted : BidsCounted := by
   intro dep c cfg e began _ epoch

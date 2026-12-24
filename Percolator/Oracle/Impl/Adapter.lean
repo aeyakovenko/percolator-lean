@@ -1,6 +1,6 @@
 import LeanSVM.Verify.CheckedDispatch
-import Percolator.Oracle.Impl.AdapterInitDsl
-import Percolator.Oracle.Impl.AdapterRecordDsl
+import Percolator.Oracle.Impl.AdapterInit
+import Percolator.Oracle.Impl.AdapterRecord
 
 /-!
 # Percolator.Oracle.Impl.Adapter

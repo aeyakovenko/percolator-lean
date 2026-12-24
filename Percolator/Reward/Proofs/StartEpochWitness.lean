@@ -11,7 +11,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.StartEpoch
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
-open Percolator Percolator.RewardModule Percolator.Reward.Records Percolator.Reward.Audit.StartEpoch
+open Percolator Percolator.Reward Percolator.Reward.Records Percolator.Reward.Audit.StartEpoch
 
 abbrev wPid : Pubkey := ⟨1, 2, 3, 4⟩
 abbrev wConfig : Pubkey := ⟨10, 11, 12, 13⟩
@@ -29,9 +29,9 @@ abbrev wCore : Pubkey := ⟨90, 91, 92, 93⟩
 /-- A reward with no epoch running and 500 rolled over: 100 slots, batches from 1, one token per quote. -/
 def configData : ByteArray :=
   ⟨⟨u32ToLeBytes MAGIC_REWARD ++ [253, 0, 6, 6] ++ pubkeyToBytes wCore ++ pubkeyToBytes wDex ++
-    pubkeyToBytes wMarket ++ pubkeyToBytes wQuoteMint ++ pubkeyToBytes wQuoteVault ++ List.replicate 160 0 ++
+    pubkeyToBytes wMarket ++ pubkeyToBytes wQuoteMint ++ pubkeyToBytes wQuoteVault ++ List.replicate 128 0 ++
     u64ToLeBytes 100 ++ u64ToLeBytes 1 ++ u64ToLeBytes 1000000 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++
-    u64ToLeBytes 500 ++ List.replicate 32 0⟩⟩
+    u64ToLeBytes 500 ++ List.replicate 16 0⟩⟩
 
 def vaultData : ByteArray :=
   ⟨⟨pubkeyToBytes wQuoteMint ++ pubkeyToBytes wAuthority ++ u64ToLeBytes 500 ++ List.replicate 36 0 ++ [1] ++

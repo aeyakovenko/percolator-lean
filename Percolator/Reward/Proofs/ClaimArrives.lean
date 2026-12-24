@@ -7,7 +7,8 @@ import Percolator.Reward.Proofs.StartEpochPromises
 /-!
 # Percolator.Reward.Proofs.ClaimArrives
 
-`ClaimArrives`: the quote vault after a `StartEpoch` whose call ran Percolator Core.
+`ClaimArrives` and `ClaimEmptiesTheMarket`: the quote vault, the market and the DEX vault after a `StartEpoch` whose
+call ran Percolator Core.
 -/
 set_option autoImplicit false
 
@@ -15,9 +16,9 @@ namespace Percolator.Reward.Proofs.StartEpoch
 
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.StartEpoch
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.StartEpoch
 
-private theorem asked {ix : ByteArray} {v : UInt64} (data : ix.data.toList = IxOp.claimReward :: u64ToLeBytes v) :
+theorem claimAsked {ix : ByteArray} {v : UInt64} (data : ix.data.toList = IxOp.claimReward :: u64ToLeBytes v) :
     byteArrayReadU64 ix 1 = v ∧ 0 < ix.size ∧ byteArrayRead ix 0 = IxOp.claimReward := by
   obtain rfl : ix = ⟨(IxOp.claimReward :: u64ToLeBytes v).toArray⟩ := by
     apply ByteArray.ext
@@ -26,6 +27,9 @@ private theorem asked {ix : ByteArray} {v : UInt64} (data : ix.data.toList = IxO
   have cases : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by omega
   rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals rfl
+
+/-- The same lamports, owner and data. -/
+private def Same (a b : ChainAcct) : Prop := b.lamports = a.lamports ∧ b.owner = a.owner ∧ b.data = a.data
 
 /-- One instruction of Core with the accounts and data of the claim moves `amount` from `vault` to `dest`. -/
 private theorem corePays {core dex market authority mint vault dest token : Pubkey} {amount : UInt64}
@@ -36,9 +40,16 @@ private theorem corePays {core dex market authority mint vault dest token : Pubk
     (some_ : amount ≠ 0) :
     (c.acctOrEmpty dest).data.size = 165 ∧
     Percolator.Core.Audit.OnlyBalance (c.acctOrEmpty dest) (c'.acctOrEmpty dest) ∧
-    (c'.acctOrEmpty dest).splAmount.toNat = (c.acctOrEmpty dest).splAmount.toNat + amount.toNat := by
+    (c'.acctOrEmpty dest).splAmount.toNat = (c.acctOrEmpty dest).splAmount.toNat + amount.toNat ∧
+    (c.acctOrEmpty vault).data.size = 165 ∧
+    (c'.acctOrEmpty vault).data.size = (c.acctOrEmpty vault).data.size ∧
+    (c'.acctOrEmpty vault).splAmount.toNat + amount.toNat = (c.acctOrEmpty vault).splAmount.toNat ∧
+    (c.acctOrEmpty market).data.size = Percolator.Rec.Market.size.toNat ∧
+    (c'.acctOrEmpty market).data.size = (c.acctOrEmpty market).data.size ∧
+    (Percolator.Rec.Market.readBytes (c'.acctOrEmpty market).data).rewardAccrued =
+      (Percolator.Rec.Market.readBytes (c.acctOrEmpty market).data).rewardAccrued - amount := by
   obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, data, -, bounds, run, rfl⟩ := ran
-  obtain ⟨askedIs, long, byte⟩ := asked data
+  obtain ⟨askedIs, long, byte⟩ := claimAsked data
   let d : Percolator.Core.Audit.ClaimReward.Call :=
     ⟨c, core, signers, ix, metasOf [(dex, true, false), (market, true, false), (authority, false, true),
         (mint, false, false), (vault, true, false), (dest, true, false), (token, false, false)],
@@ -52,10 +63,37 @@ private theorem corePays {core dex market authority mint vault dest token : Pubk
     have same : d.asked = amount := askedIs
     unfold Percolator.Core.Audit.ClaimReward.Call.amount
     rw [same, ite_eq_right some_]
+  have books := Percolator.Core.Audit.ClaimReward.onlyTheRewardPays d ⟨post, entry⟩
+  have kept : d.committed.acctOrEmpty market = d.after.acctOrEmpty market :=
+    (d.after_survivor ⟨post, entry⟩ (by
+      have data : d.after.acctOrEmpty market =
+          { d.c.acctOrEmpty market with data := (d.after.acctOrEmpty market).data } :=
+        books.2.1.2.1
+      rw [data]
+      exact books.2.1.1)).symm
+  have size : (d.after.acctOrEmpty market).data.size = (c.acctOrEmpty market).data.size := books.2.1.2.2
+  have record : Percolator.Rec.Market.readBytes (d.after.acctOrEmpty market).data =
+      { Percolator.Rec.Market.readBytes (c.acctOrEmpty market).data with
+        rewardAccrued := (Percolator.Rec.Market.readBytes (c.acctOrEmpty market).data).rewardAccrued - d.amount } :=
+    books.1
+  have old : (c.acctOrEmpty market).data.size = Percolator.Rec.Market.size.toNat :=
+    size.symm.trans books.2.2.2.2.1
+  rw [amountIs] at record
+  rw [← kept, committed] at size record
   rw [amountIs, committed] at paid
-  exact ⟨paid.2.2.destination.2.1, paid.2.2.destinationBytes, paid.2.2.arrived⟩
+  exact ⟨paid.2.2.destination.2.1, paid.2.2.destinationBytes, paid.2.2.arrived, paid.2.2.source.2.1,
+    paid.2.2.sourceBytes.2.1, paid.2.2.left, old, size, by rw [record]⟩
 
-theorem claimArrives : ClaimArrives := by
+private theorem claimRan : ∀ d : Call, d.ok → d.claim ≠ 0 → CoreIsDeployed d →
+    ∃ c₀ after : Chain,
+      CalleeRan d.core.key Percolator.Core.program (IxOp.claimReward :: u64ToLeBytes d.claim)
+        [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
+          (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
+          (d.token.key, false, false)] c₀ after ∧
+      ∀ k ∈ [d.market.key, d.dexVault.key, d.quoteVault.key],
+        (after.acctOrEmpty k).data.size = (c₀.acctOrEmpty k).data.size →
+        (c₀.acctOrEmpty k).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat →
+        Same (d.c.acctOrEmpty k) (c₀.acctOrEmpty k) ∧ Same (after.acctOrEmpty k) (d.committed.acctOrEmpty k) := by
   intro d ok some_ deployed
   obtain ⟨x, a, b, r⟩ := ran d ok
   have count : 10 ≤ d.metas.length := Nat.le_of_eq r.ten.symm
@@ -93,52 +131,81 @@ theorem claimArrives : ClaimArrives := by
     rfl
   rw [program, entries, data] at all
   obtain ⟨c₁, c₀, after, wrote, same, run, holds⟩ := all.ran deployed
-  obtain ⟨tokenSize, balance, arrived⟩ := corePays run some_
-  have untouched : c₁.acctOrEmpty d.quoteVault.key = d.c.acctOrEmpty d.quoteVault.key := by
+  refine ⟨c₀, after, run, fun k listed size bound => ?_⟩
+  have passed : (k, true, false) ∈ [(d.dex.key, true, false), (d.market.key, true, false),
+      (d.authority.key, false, true), (d.quoteMint.key, false, false), (d.dexVault.key, true, false),
+      (d.quoteVault.key, true, false), (d.token.key, false, false)] := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+    rcases listed with rfl | rfl | rfl <;> simp
+  have untouched : c₁.acctOrEmpty k = d.c.acctOrEmpty k := by
     refine wrote.others _ fun member => ?_
     simp only [List.map_ofFn, List.mem_ofFn] at member
     obtain ⟨i, is⟩ := member
     have distinct := r.injective
-    rw [← r.named.quoteVault] at is
-    have at_ := distinct is
-    revert at_
-    match i with
-    | 0 => exact fun h => by cases h
-    | 1 => exact fun h => by cases h
-  have start := same (d.quoteVault.key, true, false) (by simp)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+    rcases listed with rfl | rfl | rfl
+    all_goals
+      first
+        | rw [← r.named.market] at is
+        | rw [← r.named.dexVault] at is
+        | rw [← r.named.quoteVault] at is
+      have at_ := distinct is
+      revert at_
+      match i with
+      | 0 => exact fun h => by cases h
+      | 1 => exact fun h => by cases h
+  have start := same (k, true, false) passed
   rw [untouched] at start
-  have size : (after.acctOrEmpty d.quoteVault.key).data.size = (c₀.acctOrEmpty d.quoteVault.key).data.size :=
-    balance.2.1
-  have sizes : (c₀.acctOrEmpty d.quoteVault.key).data.size = (d.c.acctOrEmpty d.quoteVault.key).data.size := by
+  have sizes : (c₀.acctOrEmpty k).data.size = (d.c.acctOrEmpty k).data.size := by
     have := congrArg (fun a => a.data.length) start
     simpa [CpiAccountSnapshot.of] using this
-  have held := holds d.quoteVault.key false (by simp) (by rw [untouched, size, sizes])
-    (by
-      rw [untouched, ← sizes, tokenSize]
-      decide)
+  have held := holds k false passed (by rw [untouched, size, sizes]) (by rw [untouched, ← sizes]; exact bound)
+  refine ⟨?_, ?_⟩
+  · have lamports := congrArg (·.lamports) start
+    have owner := congrArg (·.owner) start
+    have bytes := congrArg (·.data) start
+    simp only [CpiAccountSnapshot.of] at lamports owner bytes
+    exact ⟨lamports, pubkeyToBytes_injective owner, ByteArray.ext (Array.toList_inj.mp bytes)⟩
+  · have lamports := congrArg (·.lamports) held
+    have owner := congrArg (·.owner) held
+    have bytes := congrArg (·.data) held
+    simp only [CpiAccountSnapshot.of] at lamports owner bytes
+    exact ⟨lamports, pubkeyToBytes_injective owner, ByteArray.ext (Array.toList_inj.mp bytes)⟩
+
+theorem claimArrives : ClaimArrives := by
+  intro d ok some_ deployed
+  obtain ⟨c₀, after, run, carried⟩ := claimRan d ok some_ deployed
+  obtain ⟨tokenSize, balance, arrived, -⟩ := corePays run some_
+  obtain ⟨before, later⟩ := carried d.quoteVault.key (by simp) balance.2.1 (by rw [tokenSize]; decide)
   have old : d.quoteVault.old = d.c.acctOrEmpty d.quoteVault.key := rfl
   have new : d.quoteVault.committed = d.committed.acctOrEmpty d.quoteVault.key := rfl
   rw [old, new]
-  have lamports := congrArg (·.lamports) start
-  have owner := congrArg (·.owner) start
-  have bytes := congrArg (·.data) start
-  have lamports' := congrArg (·.lamports) held
-  have owner' := congrArg (·.owner) held
-  have bytes' := congrArg (·.data) held
-  simp only [CpiAccountSnapshot.of] at lamports owner bytes lamports' owner' bytes'
-  have oldData : (c₀.acctOrEmpty d.quoteVault.key).data = (d.c.acctOrEmpty d.quoteVault.key).data :=
-    ByteArray.ext (Array.toList_inj.mp bytes)
-  have newData : (d.committed.acctOrEmpty d.quoteVault.key).data = (after.acctOrEmpty d.quoteVault.key).data :=
-    ByteArray.ext (Array.toList_inj.mp bytes')
-  have oldOwner : (c₀.acctOrEmpty d.quoteVault.key).owner = (d.c.acctOrEmpty d.quoteVault.key).owner :=
-    pubkeyToBytes_injective owner
-  have newOwner : (d.committed.acctOrEmpty d.quoteVault.key).owner = (after.acctOrEmpty d.quoteVault.key).owner :=
-    pubkeyToBytes_injective owner'
   unfold Percolator.Core.Audit.OnlyBalance Percolator.Core.Audit.OnlyBytes ChainAcct.splAmount
     ChainAcct.splIsNative at *
-  rw [newData, newOwner, lamports', ← oldData, ← oldOwner, ← lamports]
+  rw [later.2.2, later.2.1, later.1, ← before.2.2, ← before.2.1, ← before.1]
   exact ⟨balance, arrived⟩
 
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.StartEpoch.claimArrives"
+theorem claimEmptiesTheMarket : ClaimEmptiesTheMarket := by
+  intro d ok some_ deployed
+  obtain ⟨c₀, after, run, carried⟩ := claimRan d ok some_ deployed
+  obtain ⟨-, -, -, vaultSize, vaultKept, left, marketSize, marketKept, accrued⟩ := corePays run some_
+  obtain ⟨market₀, market₁⟩ := carried d.market.key (by simp) marketKept (by rw [marketSize]; decide)
+  obtain ⟨vault₀, vault₁⟩ := carried d.dexVault.key (by simp) vaultKept (by rw [vaultSize]; decide)
+  have all : d.claim = (Percolator.Rec.Market.readBytes (d.c.acctOrEmpty d.market.key).data).rewardAccrued := by
+    have claimed := some_
+    unfold Call.claim at claimed ⊢
+    split
+    · rfl
+    · next dead => exact absurd (ite_eq_right dead) claimed
+  refine ⟨?_, ?_⟩
+  · change (Percolator.Rec.Market.readBytes (d.committed.acctOrEmpty d.market.key).data).rewardAccrued = 0
+    rw [market₁.2.2, accrued, market₀.2.2, ← all, UInt64.sub_self]
+  · change (d.committed.acctOrEmpty d.dexVault.key).splAmount.toNat + d.claim.toNat =
+      (d.c.acctOrEmpty d.dexVault.key).splAmount.toNat
+    unfold ChainAcct.splAmount at left ⊢
+    rw [vault₁.2.2, ← vault₀.2.2]
+    exact left
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.StartEpoch.claim"
 
 end Percolator.Reward.Proofs.StartEpoch

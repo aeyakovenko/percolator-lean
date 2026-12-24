@@ -13,14 +13,13 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.History
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Audit.History
+open Percolator Percolator.Reward Percolator.Reward.Audit.History
 
 /-- Of the config only the current epoch, the rate and the running sums differ. -/
 def SameReward (a b : Reward.Rec.Reward) : Prop :=
   b = { a with
     activeEpochAcc := b.activeEpochAcc, rate := b.rate, activeEpochId := b.activeEpochId,
-    activeQuote := b.activeQuote, rollover := b.rollover, pendingClaims := b.pendingClaims,
-    totalQuoteSpent := b.totalQuoteSpent, totalTargetBurned := b.totalTargetBurned }
+    activeQuote := b.activeQuote, rollover := b.rollover, pendingClaims := b.pendingClaims }
 
 theorem SameReward.refl (a : Reward.Rec.Reward) : SameReward a a := rfl
 
@@ -41,11 +40,13 @@ def Looks (c : Chain) (pid k : Pubkey) : Prop :=
 theorem isReward_iff (c : Chain) (pid k : Pubkey) : IsReward c pid k ↔ (c.acctOrEmpty k).lamports ≠ 0 ∧ Looks c pid k :=
   Iff.rfl
 
-/-- What every config of this program holds: another program as its Core, and a target escrow that is none of the
-accounts that `StartEpoch` hands to the Core, but for the one it takes unchecked. -/
+/-- The reserve rate is within the range that `InitReward` accepts. -/
+def RateOk (r : Reward.Rec.Reward) : Prop := MIN_RATE_E6.toNat ≤ r.rate.toNat ∧ r.rate.toNat ≤ MAX_RATE_E6.toNat
+
+/-- What every config of this program holds: another program as its Core, a target escrow that is none of the
+accounts that `StartEpoch` hands to the Core, but for the one it takes unchecked, and a rate within its range. -/
 structure Sound (pid k : Pubkey) (r : Reward.Rec.Reward) : Prop where
   core : r.percProg ≠ pid
-  burn : r.burnMode = 0
   dex : r.targetEscrow ≠ r.dex
   market : r.targetEscrow ≠ r.market
   quoteMint : r.targetEscrow ≠ r.quoteMint
@@ -53,19 +54,21 @@ structure Sound (pid k : Pubkey) (r : Reward.Rec.Reward) : Prop where
   token : r.targetEscrow ≠ splTokenProgId
   authority : LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes k⟩⟩,
     ⟨⟨[r.pdaBump]⟩⟩] pid r.targetEscrow = false
+  rate : RateOk r
 
-theorem Sound.same {pid k : Pubkey} {a b : Reward.Rec.Reward} (sound : Sound pid k a) (same : SameReward a b) :
-    Sound pid k b := by
-  obtain ⟨core, burn, dex, market, quoteMint, quoteVault, token, authority⟩ := sound
+theorem Sound.same {pid k : Pubkey} {a b : Reward.Rec.Reward} (sound : Sound pid k a) (same : SameReward a b)
+    (rate : RateOk b) : Sound pid k b := by
+  obtain ⟨core, dex, market, quoteMint, quoteVault, token, authority, -⟩ := sound
   unfold SameReward at same
-  rw [same]
-  exact ⟨core, burn, dex, market, quoteMint, quoteVault, token, authority⟩
+  rw [same] at rate ⊢
+  exact ⟨core, dex, market, quoteMint, quoteVault, token, authority, rate⟩
 
 /-- What one instruction has to show for the account `k`. -/
 structure Fine (pid : Pubkey) (c c' : Chain) (k : Pubkey) : Prop where
   keep : IsReward c pid k → IsReward c' pid k ∧ SameReward (rewardAt c k) (rewardAt c' k)
   new : Looks c' pid k →
-    Looks c pid k ∧ SameReward (rewardAt c k) (rewardAt c' k) ∨ Sound pid k (rewardAt c' k)
+    Looks c pid k ∧ SameReward (rewardAt c k) (rewardAt c' k) ∧ (RateOk (rewardAt c k) → RateOk (rewardAt c' k)) ∨
+      Sound pid k (rewardAt c' k)
   dex : NoDex c pid k → NoDex c' pid k
 
 variable {pid : Pubkey} {c c' : Chain} {k : Pubkey}
@@ -87,7 +90,7 @@ theorem fine_lamports {l : UInt64} (same : c'.acctOrEmpty k = { c.acctOrEmpty k 
     apply UInt64.toNat_inj.mp
     rw [zero] at more
     exact Nat.le_zero.mp more
-  · exact .inl ⟨⟨owner ▸ is.1, data ▸ is.2.1, data ▸ is.2.2⟩, record ▸ .refl _⟩
+  · exact .inl ⟨⟨owner ▸ is.1, data ▸ is.2.1, data ▸ is.2.2⟩, record ▸ .refl _, fun ok => record ▸ ok⟩
   · rw [data]
     exact no (owner ▸ own)
 
@@ -135,8 +138,9 @@ theorem fine_other (before : (c.acctOrEmpty k).data.size ≠ Reward.Rec.Reward.s
 
 /-- A config that is written and keeps its fixed fields. -/
 theorem fine_config (before : IsReward c pid k) (after : IsReward c' pid k)
-    (same : SameReward (rewardAt c k) (rewardAt c' k)) : Fine pid c c' k := by
-  refine ⟨fun _ => ⟨after, same⟩, fun _ => .inl ⟨((isReward_iff ..).mp before).2, same⟩, fun _ _ => ?_⟩
+    (same : SameReward (rewardAt c k) (rewardAt c' k)) (rate : RateOk (rewardAt c k) → RateOk (rewardAt c' k)) :
+    Fine pid c c' k := by
+  refine ⟨fun _ => ⟨after, same⟩, fun _ => .inl ⟨((isReward_iff ..).mp before).2, same, rate⟩, fun _ _ => ?_⟩
   · rw [after.2.2.2]
     decide
 

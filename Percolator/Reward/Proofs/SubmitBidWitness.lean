@@ -12,7 +12,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.SubmitBid
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.SubmitBid
+open Percolator Percolator.Reward Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.SubmitBid
 open LeanSVM.Verify.HandlerContract
 
 abbrev wPid : Pubkey := ⟨1, 2, 3, 4⟩
@@ -28,8 +28,8 @@ abbrev wMint : Pubkey := ⟨130, 131, 132, 133⟩
     epoch. The open quote is 100; the other bytes are zero. -/
 def configData : ByteArray :=
   ⟨⟨u32ToLeBytes MAGIC_REWARD ++ [0, 0, 0, 6] ++ List.replicate 160 0 ++ pubkeyToBytes wMint ++
-    pubkeyToBytes wEscrow ++ pubkeyToBytes splTokenProgId ++ List.replicate 32 0 ++ pubkeyToBytes wEpoch ++
-    List.replicate 32 0 ++ u64ToLeBytes 100 ++ List.replicate 40 0⟩⟩
+    pubkeyToBytes wEscrow ++ pubkeyToBytes splTokenProgId ++ pubkeyToBytes wEpoch ++
+    List.replicate 32 0 ++ u64ToLeBytes 100 ++ List.replicate 24 0⟩⟩
 
 /-- An open epoch: number 1, ends at slot 150, 200 tokens bid so far. -/
 def epochData : ByteArray :=

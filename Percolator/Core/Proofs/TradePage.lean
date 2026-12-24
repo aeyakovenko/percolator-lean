@@ -1,6 +1,9 @@
 import Percolator.Core.Audit.TradeOp23
 import Percolator.Core.Proofs.TradeSentence9
 import Percolator.Core.Proofs.TradeSentence11
+import Percolator.Core.Proofs.TradeMarketMoney
+import Percolator.Core.Proofs.TradeStays
+import Percolator.Core.Proofs.TradeGainsPaid
 
 /-!
 # The sentences of the trade page (`Audit/Trade`), each from `Done`
@@ -31,22 +34,32 @@ theorem exactCost : ExactCost d := TradeDone.exactCost done sane
 
 theorem moreNeedsAll : MoreNeedsAll d := TradeDone.moreNeedsAll done sane
 
-theorem noHiddenLoss : NoHiddenLoss d := fun p hp => ⟨ready done sane p hp, settled_after done sane p hp⟩
+theorem noHiddenLoss : NoHiddenLoss d := fun p hp =>
+  ⟨ready done sane p hp, settled_after done sane p hp, locks_filled done p hp⟩
 
-theorem bothGainsOrNone : BothGainsOrNone d := fun _ mem => gains_both_or_none done sane mem
+theorem bothGainsOrNone : BothGainsOrNone d := fun _ mem =>
+  have both := gains_both_or_none done sane mem
+  ⟨both.1, paid_if_possible done mem, both.2⟩
 
-theorem openInterest : OpenInterest d := fun _ mem => (contracts_moved done sane mem).interest
+theorem openInterest : OpenInterest d := fun f mem =>
+  have moved := (contracts_moved done sane mem).interest
+  ⟨moved.1, moved.2, stays_uncut done sane f mem⟩
 
 theorem premiumMoves : PremiumMoves d := TradeDone.premiumMoves done sane
 
 theorem moneyIsThere (notToken : NotATokenProgram d.pid) : MoneyIsThere d :=
   TradeDone.moneyIsThere done sane notToken
 
+theorem marketMoney : MarketMoney d := fun _ mem => market_money done sane mem
+
 theorem othersKeepTheirs : OthersKeepTheirs d := TradeDone.othersKeepTheirs done sane
 
 theorem nothingElseChanges : NothingElseChanges d matcher := by
   obtain ⟨_, _, _, _, _, -, -, -, written⟩ := done.calculation
   exact ⟨written.only, TradeDone.nothingElseChanges done sane⟩
+
+omit sane in
+theorem accountsStay : AccountsStay d := accounts_stay done
 
 omit sane in
 theorem tradesNothing : TradesNothing d := by
@@ -85,7 +98,8 @@ theorem makerWasUpToDate (op23 : matcher ≠ []) : TradeOp23.MakerWasUpToDate d 
 theorem sentences (notToken : NotATokenProgram d.pid) : Sentences d matcher :=
   ⟨onlyWhatFits done sane, positionsMove done sane, exactCost done sane, moreNeedsAll done sane,
     noHiddenLoss done sane, bothGainsOrNone done sane, openInterest done sane, premiumMoves done sane,
-    moneyIsThere done sane notToken, othersKeepTheirs done sane, nothingElseChanges done sane, tradesNothing done⟩
+    moneyIsThere done sane notToken, marketMoney done sane, othersKeepTheirs done sane, nothingElseChanges done sane,
+    accountsStay done, tradesNothing done⟩
 
 omit done sane
 

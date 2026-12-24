@@ -10,14 +10,15 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Per
 open Percolator.Core.Audit.TradeText
 open Percolator.Core.Audit.PortfolioText (resultOf)
 open Percolator.Core.Impl.TradeFill (Position Book Order Purse pick)
-open Percolator.Core.Impl.TradeMoney (split Split.charged Split.takenOff)
+open Percolator.Core.Impl.TradeMoney (Split.charged Split.takenOff)
 open Percolator.Core.Proofs.Settle (ceilDiv add_toNat sub_toNat booked accrued)
 open Percolator.Core.Proofs.TradeMoney (split_ok)
 open Percolator.Core.Proofs.TradeStep (gap feeOf priceDiff)
 open Percolator.Core.Proofs.TradeWorks (ofNat_toNat lossOf)
 open Percolator.Core.Proofs.TradeCredit (gainOf)
 open Percolator.Core.Proofs.TradeReduces (asTrader)
-open Percolator.Core.Proofs.TradeAffords (newMargin sizeA sizeB costA costB creditBefore buyerGain sellerGain)
+open Percolator.Core.Proofs.TradeAffords (splitOf costA costB creditBefore buyerGain sellerGain)
+open Percolator.Core.Proofs.TradeEffects (heldOf)
 open Percolator.Core.Proofs.TradeFill (Far)
 open Percolator.Core.Proofs.CreditSafe (fundsNat shareNat)
 open Percolator.Core.Proofs.PortfolioLegs (ceil_same)
@@ -31,49 +32,76 @@ structure Real (c : Chain) (pid dex : Pubkey) (f : Fill) : Prop where
   seller : PortfolioOf c pid dex f.seller
   two : f.buyer ≠ f.seller
   market : MarketOf c pid dex f.market
-  uncut : f.Uncut c
   fits : f.Fits c
 
 abbrev buyerHas (c : Chain) (f : Fill) : Position := holding (legAt c f.buyer f.market)
 abbrev sellerHas (c : Chain) (f : Fill) : Position := holding (legAt c f.seller f.market)
 abbrev parts (c : Chain) (f : Fill) : Impl.TradeMoney.Split :=
-  split (orderOf f).qty (buyerHas c f).short (sellerHas c f).long
+  splitOf (orderOf f) (bookOf (f.m c)) (buyerHas c f) (sellerHas c f)
+/-- What the buyer, and the seller, can close, in contracts. -/
+abbrev shortHeld (c : Chain) (f : Fill) : Nat := heldOf (bookOf (f.m c)).short (buyerHas c f).short
+abbrev longHeld (c : Chain) (f : Fill) : Nat := heldOf (bookOf (f.m c)).long (sellerHas c f).long
 /-- The price of the fill: 0 means the mark. -/
 abbrev priceOf (c : Chain) (f : Fill) : UInt64 := pick (orderOf f).price (orderOf f).price (termsOf (f.m c)).mark
 
+theorem heldOf_le (s : Impl.Settle.Side) (u : UInt64) : heldOf s u ≤ u.toNat := by
+  unfold heldOf TradeSides.worth
+  split
+  · exact Nat.le_refl _
+  · refine Nat.div_le_of_le_mul ?_
+    rw [Nat.mul_comm s.units.toNat]
+    exact Nat.mul_le_mul_left _ (by omega)
+
+/-- What two hold together on a side is at most its contracts. -/
+theorem heldOf_two {s : Impl.Settle.Side} {u v : UInt64} (le : s.contracts.toNat ≤ s.units.toNat)
+    (within : u.toNat + v.toNat ≤ s.units.toNat) : heldOf s u + heldOf s v ≤ s.contracts.toNat := by
+  unfold heldOf TradeSides.worth
+  split
+  · omega
+  · refine Nat.le_of_mul_le_mul_right ?_ (show 0 < s.units.toNat by omega)
+    have a := Nat.div_mul_le_self (u.toNat * s.contracts.toNat) s.units.toNat
+    have b := Nat.div_mul_le_self (v.toNat * s.contracts.toNat) s.units.toNat
+    have c := Nat.mul_le_mul_right s.contracts.toNat within
+    rw [Nat.add_mul] at c ⊢
+    rw [Nat.mul_comm s.contracts.toNat s.units.toNat]
+    omega
+
 theorem Real.held (r : Real c pid dex f) :
-    (-position c f.buyer f.market).toNat = (buyerHas c f).short.toNat ∧
-    (position c f.seller f.market).toNat = (sellerHas c f).long.toNat := by
-  rw [position_eq r.sane r.buyer r.uncut, position_eq r.sane r.seller r.uncut]
-  have z : (0 : UInt64).toNat = 0 := rfl
-  dsimp only [buyerHas, sellerHas]
-  have one (x y : UInt64) (h : x = 0 ∨ y = 0) : (-((x.toNat : Int) - y.toNat)).toNat = y.toNat ∧
-      ((x.toNat : Int) - y.toNat).toNat = x.toNat := by
-    rcases h with rfl | rfl
-    · omega
-    · omega
-  exact ⟨(one _ _ (one_side _)).1, (one _ _ (one_side _)).2⟩
+    (-position c f.buyer f.market).toNat = shortHeld c f ∧ (position c f.seller f.market).toNat = longHeld c f := by
+  rw [position_eq r.sane r.buyer, position_eq r.sane r.seller]
+  have zero (s : Impl.Settle.Side) := Proofs.TradeEffects.heldOf_zero s
+  dsimp only [shortHeld, longHeld, buyerHas, sellerHas, Fill.m]
+  unfold Proofs.TradeEffects.position
+  constructor
+  · rcases one_side (legAt c f.buyer f.market) with e | e
+    · rw [e, zero]
+      omega
+    · rw [e, zero]
+      omega
+  · rcases one_side (legAt c f.seller f.market) with e | e
+    · rw [e, zero]
+      omega
+    · rw [e, zero]
+      omega
 
 theorem Real.limits (r : Real c pid dex f) : Limits (f.m c) := r.sane.2.2.1 _ r.market
 
 /-- Neither trader holds more contracts than a market may have. -/
-theorem Real.small (r : Real c pid dex f) :
-    (buyerHas c f).long.toNat + (sellerHas c f).long.toNat ≤ (f.m c).oiLong.toNat ∧ (f.m c).oiLong.toNat ≤ 10 ^ 13 ∧
-    (buyerHas c f).short.toNat + (sellerHas c f).short.toNat ≤ (f.m c).oiShort.toNat ∧
-    (f.m c).oiShort.toNat ≤ 10 ^ 13 := by
+theorem Real.small (r : Real c pid dex f) : longHeld c f ≤ 10 ^ 13 ∧ shortHeld c f ≤ 10 ^ 13 := by
   obtain ⟨h1, h2, -, -⟩ := two_inside r.sane r.buyer r.seller r.two r.market
-  obtain ⟨-, long, short, -⟩ := r.limits
-  refine ⟨?_, UInt64.le_iff_toNat_le.mp long, ?_, UInt64.le_iff_toNat_le.mp short⟩
-  · rw [r.uncut.1]
-    exact h1
-  · rw [r.uncut.2]
-    exact h2
+  obtain ⟨-, long, short, l1, l2, -⟩ := r.limits
+  have a := heldOf_two (s := (bookOf (f.m c)).long) (UInt64.le_iff_toNat_le.mp l1) h1
+  have b := heldOf_two (s := (bookOf (f.m c)).short) (UInt64.le_iff_toNat_le.mp l2) h2
+  have long : (bookOf (f.m c)).long.contracts.toNat ≤ 10 ^ 13 := UInt64.le_iff_toNat_le.mp long
+  have short : (bookOf (f.m c)).short.contracts.toNat ≤ 10 ^ 13 := UInt64.le_iff_toNat_le.mp short
+  exact ⟨Nat.le_trans (Nat.le_trans (Nat.le_add_left ..) a) long,
+    Nat.le_trans (Nat.le_trans (Nat.le_add_right ..) b) short⟩
 
 /-- So an order that the market allows is small too: what opens has to fit into the market. -/
 theorem Real.qty_le (r : Real c pid dex f) : f.qty ≤ 4 * 10 ^ 13 := by
-  obtain ⟨h1, h2, h3, h4⟩ := r.small
+  obtain ⟨h1, h2⟩ := r.small
   obtain ⟨a, b⟩ := r.held
-  obtain ⟨-, -, -, -, -, -, -, -, -, room⟩ := r.fits
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, room⟩ := r.fits
   have most : MAX_OI.toNat = 10 ^ 13 := rfl
   have closes : f.bothClose c ≤ 10 ^ 13 := by
     unfold Fill.bothClose
@@ -91,13 +119,15 @@ theorem Real.price (r : Real c pid dex f) : f.price < 2 ^ 64 := Nat.lt_of_le_of_
 theorem Real.split (r : Real c pid dex f) : (parts c f).closes.toNat = f.bothClose c ∧
     (parts c f).over.toNat = f.handedOver c ∧ (parts c f).opens.toNat = f.bothOpen c ∧
     f.bothClose c + f.handedOver c + f.bothOpen c = f.qty := by
-  obtain ⟨h1, h2, h3⟩ := split_ok (orderOf f).qty (buyerHas c f).short (sellerHas c f).long
+  obtain ⟨h1, h2, h3⟩ := split_ok (orderOf f).qty (.ofNat (shortHeld c f)) (.ofNat (longHeld c f))
+  rw [ofNat_toNat (Nat.lt_of_le_of_lt (heldOf_le _ _) (UInt64.toNat_lt _)),
+    ofNat_toNat (Nat.lt_of_le_of_lt (heldOf_le _ _) (UInt64.toNat_lt _))] at h1 h2
   have q : (orderOf f).qty.toNat = f.qty := ofNat_toNat r.qty
   obtain ⟨a, b⟩ := r.held
   unfold Fill.bothOpen Fill.handedOver Fill.bothClose
   rw [a, b]
   rw [q] at h1 h2 h3
-  dsimp only [parts]
+  dsimp only [parts, splitOf, shortHeld, longHeld] at h1 h2 h3 ⊢
   omega
 
 /-- The contracts that each opens or takes over. -/
@@ -107,7 +137,9 @@ theorem Real.adds (r : Real c pid dex f) : ((parts c f).charged true).toNat = f.
   have small := r.qty
   have takes : (parts c f).buyerTakes = decide (f.bothClose c < (position c f.seller f.market).toNat) := by
     rw [r.held.2, ← h1]
-    exact decide_eq_decide.mpr UInt64.lt_iff_toNat_lt
+    refine decide_eq_decide.mpr (UInt64.lt_iff_toNat_lt.trans ?_)
+    rw [ofNat_toNat (Nat.lt_of_le_of_lt (heldOf_le _ _) (UInt64.toNat_lt _))]
+    rfl
   have z : (0 : UInt64).toNat = 0 := rfl
   have no : ¬ f.seller = f.buyer := fun e => r.two e.symm
   unfold Split.charged Fill.adds
@@ -153,8 +185,8 @@ theorem Real.fees (r : Real c pid dex f) :
   exact ⟨rfl, rfl⟩
 
 theorem Real.cost (r : Real c pid dex f) :
-    costA (termsOf (f.m c)) (orderOf f) (buyerHas c f) (sellerHas c f) = f.cost c f.buyer ∧
-    costB (termsOf (f.m c)) (orderOf f) (buyerHas c f) (sellerHas c f) = f.cost c f.seller := by
+    costA (termsOf (f.m c)) (orderOf f) (bookOf (f.m c)) (buyerHas c f) (sellerHas c f) = f.cost c f.buyer ∧
+    costB (termsOf (f.m c)) (orderOf f) (bookOf (f.m c)) (buyerHas c f) (sellerHas c f) = f.cost c f.seller := by
   have no : ¬ f.seller = f.buyer := fun e => r.two e.symm
   unfold costA costB Fill.cost
   rw [ite_eq_left rfl, ite_eq_right no, ← r.fees.1, ← r.fees.2, ← r.diff]
