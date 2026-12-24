@@ -29,9 +29,9 @@ and its pot would be stuck. Rounding of the claims leaves dust in `pendingClaims
 the vault holds at least what `cfg` records as open, not exactly that.
 
 Three sums must fit in 64 bits (`Allowed.room`). The bids and the reserve bid do: `SubmitBid` refuses a bid with which
-they would not. WARNING: that the rollover plus the unpaid pot, and what is owed plus the bidders' share, also fit is
-not proved. Both are quote that the vault holds, so the token's supply bounds them, but that is a sentence over all
-instructions. If one of them did not fit, the epoch could never be settled.
+they would not. That the rollover plus the unpaid pot, and what is owed plus the bidders' share, also fit is no matter
+of one call: both are quote that the vault holds, on a chain that the money sentences of `Audit/History.lean` cover
+(`NeverStuck`).
 
 There is one predicate `Allowed`: every successful call meets it (1), and a call that meets it succeeds if the
 instruction grants what the burn needs and the token accounts are ready (2). Then what the call does. When nothing was

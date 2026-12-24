@@ -23,7 +23,8 @@ def Live (x : Query.Inputs (Fin 10)) : Prop :=
   (x.acct Start.market).owner = x.key Start.core ∧ (x.acct Start.market).data.size = Percolator.Rec.Market.size.toNat ∧
   byteArrayReadU32 (x.acct Start.market).data (0 : UInt64).toNat = MAGIC_MARKET ∧
   byteArrayReadPubkey (x.acct Start.market).data Percolator.Rec.Market.dexOff.toNat = x.key Start.dex ∧
-  byteArrayReadU64 (x.acct Start.market).data Percolator.Rec.Market.marketIdOff.toNat = rewMarketId (x.acct Start.config).data ∧
+  byteArrayReadU64 (x.acct Start.market).data Percolator.Rec.Market.marketIdOff.toNat = rewMarketId (x.acct
+      Start.config).data ∧
   byteArrayReadPubkey (x.acct Start.market).data Percolator.Rec.Market.rewardRecipientOff.toNat = x.key Start.authority
 
 instance (x : Query.Inputs (Fin 10)) : Decidable (Live x) := by unfold Live; infer_instance
@@ -33,8 +34,10 @@ theorem branch_eval {ι α : Type} {l : Nat} (q : Bool) (yes no : Query ι l α)
 
 theorem market_ok {x : Query.Inputs (Fin 10)} {v : MarketRead} (h : marketRead.eval x = .ok v)
     (size : (x.acct Start.market).data.size < 2 ^ 64) :
-    v.accrued = (if Live x then byteArrayReadU64 (x.acct Start.market).data Percolator.Rec.Market.rewardAccruedOff.toNat else 0) ∧
-    (v.over = true ↔ ¬ Live x ∨ byteArrayRead (x.acct Start.market).data Percolator.Rec.Market.statusOff.toNat = STATUS_RESOLVED) := by
+    v.accrued = (if Live x then byteArrayReadU64 (x.acct Start.market).data
+        Percolator.Rec.Market.rewardAccruedOff.toNat else 0) ∧
+    (v.over = true ↔ ¬ Live x ∨ byteArrayRead (x.acct Start.market).data Percolator.Rec.Market.statusOff.toNat =
+        STATUS_RESOLVED) := by
   unfold marketRead at h
   dsl_unpack marketRead at h
   simp only [branch_eval] at h
@@ -56,8 +59,10 @@ theorem market_ok {x : Query.Inputs (Fin 10)} {v : MarketRead} (h : marketRead.e
     subst done
     by_cases ours : Live x
     · rw [ite_eq_left (live.mpr ours)] at first second
-      change Except.ok (byteArrayReadU64 (x.acct Start.market).data Percolator.Rec.Market.rewardAccruedOff.toNat) = _ at first
-      change Except.ok (byteArrayRead (x.acct Start.market).data Percolator.Rec.Market.statusOff.toNat == STATUS_RESOLVED) = _ at second
+      change Except.ok (byteArrayReadU64 (x.acct Start.market).data Percolator.Rec.Market.rewardAccruedOff.toNat) =
+          _ at first
+      change Except.ok (byteArrayRead (x.acct Start.market).data Percolator.Rec.Market.statusOff.toNat ==
+          STATUS_RESOLVED) = _ at second
       cases first
       cases second
       rw [ite_eq_left ours]
@@ -223,8 +228,10 @@ structure Checked (x : Query.Inputs (Fin 10)) (a : StartRead) : Prop where
   vaultOwner : byteArrayReadPubkey (x.acct Start.quoteVault).data 32 = x.key Start.authority
   notEscrow : x.key Start.dexVault ≠
     byteArrayReadPubkey (x.acct Start.config).data Rec.Reward.targetEscrowOff.toNat
-  claim : a.claim = if Live x then byteArrayReadU64 (x.acct Start.market).data Percolator.Rec.Market.rewardAccruedOff.toNat else 0
-  over : a.over = true ↔ ¬ Live x ∨ byteArrayRead (x.acct Start.market).data Percolator.Rec.Market.statusOff.toNat = STATUS_RESOLVED
+  claim : a.claim = if Live x then byteArrayReadU64 (x.acct Start.market).data
+      Percolator.Rec.Market.rewardAccruedOff.toNat else 0
+  over : a.over = true ↔ ¬ Live x ∨ byteArrayRead (x.acct Start.market).data Percolator.Rec.Market.statusOff.toNat =
+      STATUS_RESOLVED
   rollover : a.rollover = rewRollover (x.acct Start.config).data
   minBatch : a.minBatch = rewMinBatch (x.acct Start.config).data
   rate : a.rate = rewRate (x.acct Start.config).data
