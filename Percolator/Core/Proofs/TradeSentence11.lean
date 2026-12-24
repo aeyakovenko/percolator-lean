@@ -490,15 +490,14 @@ theorem dex_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {k 
     exact (no (same.2.2.1.trans isP.2.1) (by decide)).elim
   have ne : k ≠ d.a ∧ k ≠ d.b := ⟨fun h => two (.inl h), fun h => two (.inr h)⟩
   obtain ⟨_, _, _, _, _, -, -, -, written⟩ := done.calculation
-  by_cases matched : k ∈ matcher
-  · exact absurd ((written.stranger k matched).2.symm.trans isDex.2.2) (by decide)
+  by_cases other : k ∈ matcher
+  · exact absurd ((written.stranger k other).2.symm.trans isDex.2.2) (by decide)
   refine written.only k fun h => ?_
-  rcases List.mem_append.mp h with h | h
-  · rcases List.mem_cons.mp h with rfl | h
-    · exact ne.1 rfl
-    rcases List.mem_cons.mp h with rfl | h
-    · exact ne.2 rfl
-    exact matched h
+  simp only [List.cons_append, List.mem_cons, List.mem_append] at h
+  rcases h with h | h | h | h
+  · exact ne.1 h
+  · exact ne.2 h
+  · exact other h
   · exact traded h
 
 /-! ### What the two hold in one market -/
