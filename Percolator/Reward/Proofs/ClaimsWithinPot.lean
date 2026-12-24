@@ -1,4 +1,4 @@
-import Percolator.Reward.Proofs.History
+import Percolator.Reward.Proofs.HistoryVault
 import LeanSVM.Verify.PromiseHistory
 
 /-!
@@ -1133,5 +1133,11 @@ theorem claimsWithinPot : ClaimsWithinPot := by
     · simp_all only
     · intro a_5 a_6
       simp_all only [and_self]
+
+/-- The whole page. -/
+theorem all : Promises :=
+  open Percolator.Reward.Proofs.History in
+  ⟨rewardFixed, escrowNeverHanded, bidsCounted, sharesCovered, vaultCoversDebts, escrowHoldsBids, neverStuck,
+    claimNeverStuck, settledEpochStays, claimsWithinPot⟩
 
 end Percolator.Reward.Audit.History

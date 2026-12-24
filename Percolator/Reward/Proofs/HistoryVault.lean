@@ -306,10 +306,6 @@ theorem claimNeverStuck : ClaimNeverStuck := by
     ⟨vault.live, token ▸ vault.token.1, Nat.le_of_eq vault.token.2.1.symm⟩,
     ⟨books.fits _ epoch.1, by omega⟩, room⟩ grants ready
 
-theorem all : Promises :=
-  ⟨rewardFixed, escrowNeverHanded, bidsCounted, sharesCovered, vaultCoversDebts, escrowHoldsBids, neverStuck,
-    claimNeverStuck⟩
-
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.History."
 
 end Percolator.Reward.Proofs.History

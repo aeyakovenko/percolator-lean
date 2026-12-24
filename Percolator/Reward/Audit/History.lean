@@ -175,6 +175,6 @@ def ClaimsWithinPot : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : Lis
 
 def Promises : Prop :=
   RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted ∧ SharesCovered ∧ VaultCoversDebts ∧ EscrowHoldsBids ∧ NeverStuck ∧
-    ClaimNeverStuck
+    ClaimNeverStuck ∧ SettledEpochStays ∧ ClaimsWithinPot
 
 end Percolator.Reward.Audit.History
