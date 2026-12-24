@@ -65,7 +65,7 @@ macro "climbs" : tactic => `(tactic| (
   · unfold repriced
     simp only [pricedAt, marketOf, marketWith, poolWords]
     rw [market_read, market_read]
-    decide +kernel))
+    exact of_numbers (by decide +kernel)))
 
 theorem to_second : Leads (climbed 1012 1010 1080000) (priceMetas .one) [priceKey] (priceData 1166400)
     (climbed 1012 (UInt64.toNat 1012) 1166400) := by climbs

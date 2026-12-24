@@ -197,7 +197,7 @@ theorem cleared_market_is : noLongs (Rec.Market.readBytes broken.market.data) =
   unfold noLongs
   simp only [broken, cleared, marketWith, poolWords]
   rw [market_read, market_read]
-  decide +kernel
+  exact of_numbers (by decide +kernel)
 
 theorem cleared_ann_is : { Rec.Portfolio.readBytes broken.ann.data with
       capital := 1712822000, totalLockedMm := 0, totalMm := 0, totalIm := 0 } =

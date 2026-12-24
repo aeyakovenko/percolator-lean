@@ -27,7 +27,7 @@ theorem apart_record : repriced 1020 950000 4611686018427387904 4611686027927387
     (Rec.Market.readBytes risen.second.data) = Rec.Market.readBytes apart.second.data := by
   simp only [apart, risen, idle, crossed, marketOf, marketWith, poolWords]
   rw [market_read, market_read]
-  decide +kernel
+  exact of_numbers (by decide +kernel)
 
 theorem apart_allowed : (priceCall small_risen .two 950000).Allowed := by
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
