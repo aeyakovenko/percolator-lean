@@ -3,9 +3,9 @@
 What the deployed programs run, one line per operation. The test program EvilMatcher is left out.
 
 <!-- totals -->
-**32 of 73 operations are done.**
-1 more are declared from the input on, but in an older handler form.
-11 more run a declared handler that still gets its accounts from code by hand.
+**54 of 76 operations are done.**
+0 more are declared from the input on, but in an older handler form.
+0 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
 
 ## What a human has to read
@@ -17,16 +17,16 @@ holds old and new code side by side, so it gets no number.
 <!-- lines -->
 | Programs | Done | Code | Promises |
 |---|---:|---:|---:|
-| Core | 0 of 21 | in transition | in transition |
+| Core | 18 of 23 | in transition | in transition |
 | Insurance | 5 of 9 | in transition | in transition |
 | Governance | 8 of 10 | in transition | in transition |
 | Incentives | 14 of 14 | 2,103 | 1,231 |
-| Reward | 0 of 5 | in transition | in transition |
-| OracleAdapter, EwmaOracle | 2 of 5 | in transition | in transition |
+| Reward | 2 of 5 | in transition | in transition |
+| OracleAdapter, EwmaOracle | 4 of 6 | in transition | in transition |
 | PropAmm, LimitMatcher | 3 of 9 | in transition | in transition |
 | **All finished** | | **2,103** | **1,231** |
 
-For comparison, their proofs, which nobody has to read: 15,180 lines.
+For comparison, their proofs, which nobody has to read: 14,956 lines.
 <!-- end lines -->
 
 ## The operations
@@ -53,33 +53,34 @@ Columns:
 `python3 scripts/ops_table.py` checks the list of operations, both `yes` forms in Declared, the totals and
 the lines to read against the code; `--write` corrects them. The other entries are kept by hand after each green round.
 
-Not in the list, because no deployed program has them yet: Core 26 CloseMarket (`wrip-ops16-22`).
 Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lean#409); their sources are on the branch
 `vault-oracleamm-archive`.
 
 | Op | Name | Declared | New handler, not deployed | Green | Promises |
 |---|---|---|---|---|---|
 | Core 0 | InitDex | no | - | before | no Works |
-| Core 2 | CreateMarket | no | - | before | no Works |
-| Core 4 | UpdateOracle | accounts by hand | - | before | all; Works only against the handler |
-| Core 5 | InitPortfolio | accounts by hand | - | before | all |
-| Core 6 | DepositCollateral | accounts by hand | - | before | all |
-| Core 7 | WithdrawCollateral | no | - | before | no Works |
-| Core 8 | DepositInsurance | accounts by hand | - | before | all |
-| Core 9 | WithdrawInsurance | accounts by hand | - | before | all |
-| Core 10 | RefreshLeg | no | - | before | no Works |
+| Core 2 | CreateMarket | yes | - | before | no Works |
+| Core 4 | UpdateOracle | yes | - | before | all; Works only against the handler |
+| Core 5 | InitPortfolio | yes | - | before | all |
+| Core 6 | DepositCollateral | yes | - | before | all |
+| Core 7 | WithdrawCollateral | yes | - | before | no Works |
+| Core 8 | DepositInsurance | yes | - | before | all |
+| Core 9 | WithdrawInsurance | yes | - | before | all |
+| Core 10 | RefreshLeg | yes | - | before | no Works |
 | Core 11 | Trade | no | - | before | no Works |
-| Core 12 | Liquidate | no | - | before | no Works |
-| Core 13 | ClearDeadLeg | no | - | before | no Works |
-| Core 14 | StartWindDown | yes, older form | - | before | all |
-| Core 16 | ResolveMarket | accounts by hand | - | before | all; Works only against the handler |
-| Core 17 | ClaimResolved | no | - | before | no Works |
-| Core 19 | CloseAccount | accounts by hand | wrip-ops16-22 | before | all; Works only against the handler |
-| Core 21 | ClaimReward | accounts by hand | - | before | all; Works only against the handler |
-| Core 22 | SetPortfolioMatcher | accounts by hand | wrip-ops16-22 | before | all |
+| Core 12 | Liquidate | yes | - | before | no Works |
+| Core 13 | ClearDeadLeg | yes | - | before | no Works |
+| Core 14 | StartWindDown | yes | - | before | all |
+| Core 15 | Takeover | no | - | not yet | all |
+| Core 16 | ResolveMarket | yes | - | before | all; Works only against the handler |
+| Core 17 | ClaimResolved | yes | - | before | no Works |
+| Core 19 | CloseAccount | yes | - | before | all; Works only against the handler |
+| Core 21 | ClaimReward | yes | - | before | all; Works only against the handler |
+| Core 22 | SetPortfolioMatcher | yes | - | before | all |
 | Core 23 | TradeWithMatcher | no | - | before | no Works |
-| Core 24 | DepositBuffer | accounts by hand | - | before | all |
-| Core 25 | WithdrawBuffer | accounts by hand | - | before | all |
+| Core 24 | DepositBuffer | yes | - | before | all |
+| Core 25 | WithdrawBuffer | yes | - | before | all |
+| Core 26 | CloseMarket | yes | - | not yet | all |
 | Insurance 0 | InitPool | yes | - | before | all |
 | Insurance 1 | Deposit | yes | - | not yet | all |
 | Insurance 2 | Withdraw | yes | - | before | all |
@@ -113,13 +114,14 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Incentives 11 | VetoAdd | yes | - | 3e858059 | all |
 | Incentives 12 | ApplyWeight | yes | - | 3e858059 | all |
 | Incentives 13 | OpenCheckpoint | yes | - | 3e858059 | all |
-| Reward 0 | InitReward | no | in main | before | all |
-| Reward 1 | StartEpoch | no | in main | before | no Works |
-| Reward 2 | SubmitBid | no | in main | before | no Works |
-| Reward 3 | SettleEpoch | no | in main | before | all |
-| Reward 4 | ClaimQuote | no | in main | before | all |
-| OracleAdapter 0 | InitAdapter | no | - | before | no Works |
-| OracleAdapter 1 | Crank | no | in main | before | no Works |
+| Reward 0 | InitReward | yes | - | before | all |
+| Reward 1 | StartEpoch | no | - | before | no Works |
+| Reward 2 | SubmitBid | yes | - | before | no Works |
+| Reward 3 | SettleEpoch | no | - | before | all |
+| Reward 4 | ClaimQuote | no | - | before | all |
+| OracleAdapter 0 | InitAdapter | yes | - | before | no Works |
+| OracleAdapter 1 | Crank | yes | - | before | no Works |
+| OracleAdapter 2 | Record | yes | - | not yet | no Works |
 | EwmaOracle 0 | Init | yes | - | not yet | all |
 | EwmaOracle 1 | Crank | yes | - | 6a6eb3ff | no Works |
 | EwmaOracle 2 | TriggerSettle | yes | - | 6a6eb3ff | all |

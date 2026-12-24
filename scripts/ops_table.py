@@ -17,9 +17,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / 'OPS.md'
 PROGRAMS = {
-    'Core': 'Core.Dispatch', 'Insurance': 'InsuranceModule', 'Governance': 'GovernanceModule',
-    'Incentives': 'IncentivesModule', 'Reward': 'RewardModule',
-    'OracleAdapter': 'OracleAdapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'PropAmm',
+    'Core': 'Core.Program', 'Insurance': 'InsuranceModule', 'Governance': 'GovernanceModule',
+    'Incentives': 'IncentivesModule', 'Reward': 'Reward.Impl.Module',
+    'OracleAdapter': 'Oracle.Impl.Adapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'PropAmm',
     'LimitMatcher': 'LimitBook'}
 FOLDERS = {
     'Core': ['Core'], 'Insurance': ['Insurance'], 'Governance': ['Governance'], 'Incentives': ['Incentives'],
@@ -77,7 +77,7 @@ def sources(module):
 
 def definitions(files, module):
     """Bodies by short name. The program's own namespace goes before the others."""
-    out, own = {}, {}
+    out, own, local, qualified = {}, {}, {}, {}
     for text in files.values():
         starts = list(START.finditer(text))
         spaces = []
@@ -90,15 +90,20 @@ def definitions(files, module):
                 stop = starts[i + 1].start() if i + 1 < len(starts) else len(text)
                 mine = '.'.join(spaces).startswith('Percolator.' + module.split('.')[0])
                 (own if mine else out).setdefault(m[1].split('.')[-1], []).append(text[m.end():stop])
-    return {**out, **own}
+                if spaces:          # `Deposit.insuranceEntry` and `PotPayout.insuranceEntry` are two
+                    last = spaces[-1].split('.')[-1] + '.' + m[1].split('.')[-1]
+                    qualified.setdefault(last, []).append(text[m.end():stop])
+                if text is files.get(module):
+                    local.setdefault(m[1].split('.')[-1], []).append(text[m.end():stop])
+    return {**out, **own, **local, **qualified}
 
 
 def rows_of(text, codes):
     """Pairs of opcode and handler, from an if-chain or a table."""
     pairs = re.findall(r'op == (\S+)\s+then\s+(\S+) input', text)
     if not pairs:
-        pairs = re.findall(r'\((\d+), (?:\S*exactly \d+ )?([\w.]+)\)', text)
-    return {int(op) if op.isdigit() else codes[op.split('.')[-1]]: h.split('.')[-1] for op, h in pairs}
+        pairs = re.findall(r'\(\(?(\d+|IxOp\.\w+)(?: : UInt8\))?, (?:\S*exactly \d+ )?([\w.]+)\)', text)
+    return {int(op) if op.isdigit() else codes[op.split('.')[-1]]: h for op, h in pairs}
 
 
 def declared(name, defs, depth=0):
@@ -134,7 +139,17 @@ def from_code():
     for program, module in PROGRAMS.items():
         files = sources(module)
         defs = definitions(files, module)
-        for op, handler in rows_of(files[TABLES.get(program, module)], codes).items():
+        table = files[TABLES.get(program, module)]
+        # a module with a `dispatch` of its own: only that table, not the ones its handlers choose by
+        inner = re.search(r'(?ms)^def dispatch\b.*?(?=^def |^end )', table)
+        if inner and rows_of(inner[0], codes):
+            table = inner[0]
+        for op, handler in rows_of(table, codes).items():
+            parts = handler.split('.')
+            handler = '.'.join(parts[-2:]) if len(parts) > 1 and '.'.join(parts[-2:]) in defs else parts[-1]
+            if len(parts) > 2 and parts[-1] == 'entry' and '.'.join(parts[-2:]) not in defs:
+                out[program, op] = 'yes'      # `name.entry`: the entry of a declared operation
+                continue
             out[program, op] = declared(handler, defs) and ('yes, older form' if older(handler, defs) else 'yes')
     return out
 
