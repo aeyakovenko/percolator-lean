@@ -4,19 +4,19 @@ Read only; nothing was built. "Derived" below compares statements, it does not c
 Old statements: percolator-lean origin/main (20b68f11). Tags: NEW = a loss or gap I found no user decision for;
 open = already listed as not done; ok = accepted or harmless, listed so that nobody finds it again.
 
-## w185-insall (commit 05836a37: wip-w185/Derive*.lean)
+## w185-insall (commit 3848a28d, first read at 05836a37: wip-w185/Derive*.lean)
 
 | tag | old name | derived name | what is lost for a user |
 |---|---|---|---|
-| NEW | ShareLedgerGenesis | deposit_totals, withdraw_totals, forfeit_totals, others_totals | No statement any more that in every history all receipts of a pool together hold at most the pool's total shares, so that the pool can serve everybody. Only one call at a time is said (author: weaker). |
-| open | ins_lp_share_conservation_unconditional_core, buf_lp_share_conservation_noBadDebt_core, CompiledInsStep.combined (INVARIANTS row 18) | none | No proof that your share's value never falls over a history. wip-w272/ShareValue.lean is a draft, "NOT PROVED". |
-| open | insPoolTrace_res_implies_f_zero, core_mktInsStepLaw_refines_insPoolTrace, core_dispatch_buf_drop_only_authed_or_badDebt, law_*, bufLaw_*, market_post, core_*_mktStepLaws | "helper" (DeriveExitOps) | Same gap. These are steps under the row-18 promises, not dead helpers (PROOFS.md names "buffer falls only by its key or bad debt"). "helper" is right only once row 18 is replaced; protected-files.md says "no" for the first two. |
+| open | ShareLedgerGenesis | deposit_totals, withdraw_totals, forfeit_totals, others_totals | No statement any more that in every history all receipts of a pool together hold at most the pool's total shares, so that the pool can serve everybody. Only one call at a time is said (author: weaker). Still so at 3848a28d; with the lead. |
+| open | ins_lp_share_conservation_unconditional_core, buf_lp_share_conservation_noBadDebt_core, CompiledInsStep.combined (INVARIANTS row 18) | none | No proof that your share's value never falls over a history. wip-w272/ShareValue.lean is a draft, "NOT PROVED". At 3848a28d the author labels these "open" too. |
+| open | insPoolTrace_res_implies_f_zero, core_mktInsStepLaw_refines_insPoolTrace, core_dispatch_buf_drop_only_authed_or_badDebt, law_*, bufLaw_*, market_post, core_*_mktStepLaws | "helper" (DeriveExitOps) | Same gap. These are steps under the row-18 promises, not dead helpers (PROOFS.md names "buffer falls only by its key or bad debt"). "helper" is right only once row 18 is replaced; protected-files.md says "no" for the first two. At 3848a28d the author labels these "open" too. |
 | open | core_op_ and core_dispatch_mktInsStepLaw | insurance_law, resolved_stays (w143) | Holds only for markets with an insurance key. |
 | open | core_op_ and core_dispatch_mktBufStepLaw | resolved_stays (w143) | Over a Core call nothing is said any more about the buffer or the bad debt paid. |
-| NEW | DispatchRejectsUnknownOpcode (AUDIT.md) | none | Nothing says that an unknown opcode or empty data is refused, so that there is no hidden operation. |
-| NEW | OwnerOnlyReceiptFrame | cancel_, request_, forfeit_, close_, withdraw_, deposit_, init_receipts | Every listed operation keeps a stranger's receipt; missing only the unknown opcodes (the line above). |
-| NEW | InsExitStep.toLedgerTrace, InsExitTrace.toLedgerTrace (INVARIANTS.md) | keeps_vault_covers | Old: exit steps are part of Core's history, so the vault stays covered over any sequence. New: one call, one vault, and the caller still has to show which accounts changed; no operation is named and nothing is said over a history. |
-| NEW? | withdraw_reaped_zero, withdraw_zero_refines, withdraw_zero_enabled_iff, reaped_market_*, insuranceModule_withdrawK_mismatched_marketId_zero_payout_no_cpi | Forfeit + CloseReceipt | Zero payout is refused. Forfeit counts lent money as worth, so in a pool without waiting time with all insurance lent you can neither leave nor forfeit nor get the receipt's SOL back until repayment (old: burn for 0 and close). protected-files.md says "approved" only in the author's own table; I found no user decision there or in #409. |
+| closed 3848a28d | DispatchRejectsUnknownOpcode (AUDIT.md) | Program.OnlyListed (Insurance page, proved) | Nothing. |
+| closed 3848a28d | OwnerOnlyReceiptFrame | DeriveAudit.any_instruction, receipt_over_history | Nothing. One fact comes from InitPool's proof, not from its page (author says so). |
+| closed 3848a28d | InsExitStep.toLedgerTrace, InsExitTrace.toLedgerTrace (INVARIANTS.md) | DeriveExitOps.covered_in_every_history | The vault stays covered in every history of Core, calls from Insurance included. Rests on lean-svm writing a call as entries of a history. |
+| open | withdraw_reaped_zero, withdraw_zero_refines, withdraw_zero_enabled_iff, reaped_market_*, insuranceModule_withdrawK_mismatched_marketId_zero_payout_no_cpi | Forfeit + CloseReceipt | Zero payout is refused. Forfeit counts lent money as worth, so in a pool without waiting time with all insurance lent you can neither leave nor forfeit nor get the receipt's SOL back until repayment (old: burn for 0 and close). protected-files.md says "approved" only in the author's own table; I found no user decision there or in #409. At 3848a28d: protected-files.md question 5 says this is with the user; its w185 table line says "gone by decision 5 (user)". One of the two is wrong. |
 | ok | withdraw_cpi_settled, instant_, withdraw_checked_settled, delayed_settlement_of_ledger, cancel_request_withdraw_close_trace | settles, request_then_withdraw, all_succeed | New premise in place of the old linked-program model: CoreAnswers ("Solana runs a call that would succeed", assumed). Also CoreIsDeployed for the effects. Dex totals are gone (accepted). |
 | ok | alias_checked, cancel_checked, request_checked, close_checked, withdraw_zero_checked, withdraw_cpi_checked, withdraw_checked_settled, certified_insuranceModule_withdraw_sound | left to the InsuranceModule leaf | The clause "the pinned binary does this" is in no derivation. The new leaf has to say it; check at the switch. |
 | ok | rows that named an error code (alias_*, handleWithdrawK_rejects_*, DispatchRejects) | Attempt refused | Which error you get is no longer promised. |
@@ -26,6 +26,7 @@ open = already listed as not done; ok = accepted or harmless, listed so that nob
 
 Table error: protected-files.md (w185 section) cites wip-w185/DeriveWithdraw.lean with `settled`, `consumed`,
 `timer_gate`, `exact_payout`, `owner_market_minimum`. No such file or name is on w185-insall or w272-pool-scratch.
+Fixed since: the section was rewritten; the names in it exist (checked at 3848a28d and 219b9719).
 
 Rows without a difference: DeriveExitOps 16, DeriveExitTrace 2 (DeriveExitRow is their concrete example),
 DeriveInitPool 0, DeriveRealWithdraw 5 (but see the CoreAnswers line), DeriveAudit 5.
@@ -178,7 +179,7 @@ Rows without a difference: Reward.lean 2, RewardInitBid.lean 0, RewardLiveness.l
 PromiseRewardClaimFwd 2, TypedCompanionFixes 5 (and two matcher sentences not in the table), RewardResolvedDrain 1. New InitReward and StartEpoch pages against
 main: nothing weaker (StartEpoch gains NothingFromAnotherMarket).
 
-## wsteps-derive (commit 12c6affe: wip-wsteps/derive/OldRefreshClearClaim, OldTradeHandlers)
+## wsteps-derive (commit ce4ae0b7: wip-wsteps/derive/OldRefreshClearClaim, OldTradeHandlers)
 
 Old statements: origin/main. Nothing compiled. Both files prove named theorems from the page sentences, taken as
 hypotheses (`refresh_resolved` also uses a program proof; it is not an old promise). The old relations InsRel and
@@ -186,28 +187,28 @@ BufRel are restated field for field; `oldSweep` matches main's `dustSweepSpec`.
 
 | tag | old name | derived name | what is lost for a user |
 |---|---|---|---|
-| open | trade_both, tradeWithMatcher_both | OldTradeHandlers.trade_both, .tradeWithMatcher_both | Old: the traded markets stay markets (and the accounts stay accounts). Not in these theorems and, as the header says, not on the Op 11/23 pages. `OldTrade.AccountsStay` (wpin) gets it from the program's proof, not from a sentence. So after the old files go, no promise about one trade says it. |
+| open | trade_both, tradeWithMatcher_both | OldTradeHandlers.trade_both, .tradeWithMatcher_both | Old: the traded markets stay markets (and the accounts stay accounts). Not in these theorems and, as the header says, not on the Op 11/23 pages. `OldTrade.AccountsStay` (wpin) gets it from the program's proof, not from a sentence. So after the old files go, no promise about one trade says it. At ce4ae0b7: markets stay markets for a step of a history (market_stays). Accounts keeping SOL, owner and size is still open; wpin adds that sentence. |
 | ok | refreshLeg_auth_spec, claimResolved_both | refresh_auth, claim_both | A resolved market may be among them: accepted (protected-files.md, question 3, condition met by `refresh_resolved_reached`). "No exchange-wide totals" is there as "told without objection", not an explicit yes. |
 | ok | tradeWithMatcher_auth_spec | tradeWithMatcher_auth | "The matcher program is executable" is gone: accepted (protected-files.md, question 2). |
-| ok | trade_both, tradeWithMatcher_both | same | A traded market's rules and keys: not in the conclusions (only price, status, buffer, buffer key, insurance key and limit). Page has all (NothingElseChanges). |
-| ok | refreshLeg_both, clearDeadLeg_both, claimResolved_both | *_frame | The money (vault against books) is named in the header but not concluded. Pages have it (MoneyIsThere, ClaimCall.TheMoneyIsThere). |
-| ok | claimResolved_dex_auth_spec | claim_auth, claim_both | "The pay goes from the pool to the portfolio's capital": the market side is in `Swept`, the capital rising is not stated. Page has it (ClaimCall.Effect). |
+| closed ce4ae0b7 | trade_both, tradeWithMatcher_both | OldTradeHandlers.rules_kept | Nothing. |
+| closed ce4ae0b7 | refreshLeg_both, clearDeadLeg_both, claimResolved_both | refresh_money, clear_money, claim_money | Nothing. |
+| closed ce4ae0b7 | claimResolved_dex_auth_spec | claim_money | Nothing. |
 
 Rows without a difference: refreshLeg_auth_spec apart from the note above, clearDeadLeg_auth_spec, trade_auth_spec.
 `cumBadDebtPaid`: decision is in protected-files.md.
 
-## core-386-wmain-derive (commit b67dae65: wip-wmain/derive/Old*Rows)
+## core-386-wmain-derive (commit a050768a: wip-wmain/derive/Old*Rows)
 
 Read: the index OldPageRows and the six files (18 old statements). Its rows that point to w143 and wrip files are
 reviewed in those sections. Old statements: origin/main. Nothing compiled.
 
 | tag | old name | derived name | what is lost for a user |
 |---|---|---|---|
-| NEW | TradeAuthSolvencyAndFrame | OldTradeRows.op11_old | Op 11 with all quantities 0 now succeeds (old: `0 < qty`). protected-files.md accepts that for Op 23 only (question 1). |
-| open | RefreshLegSafetyAndFrame | OldOtherRows.refresh_old | The refresh that only marks a broke position (data byte 2, `bankruptMark`) is gone. No line in protected-files.md. |
-| open | WithdrawCollateralIMReachable | OldHistoryRows.sums_reached + OldFromNew.marks | No theorem says it: "on every reached chain a withdrawal leaves the initial margin". The two halves are not put together. |
-| open | ClearDeadLegSettlesAndClears | OldOtherRows.clear_old, OldHistoryRows.clear_reached | `clear_reached` assumes account 0 names a real DEX. protected-files.md asks that this is derived over a history; wsteps `clear_auth` does it, this file does not use it. The file says `clear_reached` is not compiled. |
-| ok | TradeAuthSolvencyAndFrame, TradeWithMatcher... | op11_old, op23_old | "The DEX sums stay equal" (money of one trade) is not concluded. Pages have MoneyIsThere. |
+| ok | TradeAuthSolvencyAndFrame | OldTradeRows.op11_old | Op 11 with all quantities 0 succeeds and changes nothing: now in protected-files.md, as told (not an explicit yes). |
+| ok | RefreshLegSafetyAndFrame | OldOtherRows.refresh_old | The data byte 2 refresh is gone: now in protected-files.md, as told (not an explicit yes). |
+| closed a050768a | WithdrawCollateralIMReachable | OldWithdrawRows.withdraw_leaves_initial_margin | Stated now, premise a reached chain. |
+| closed a050768a | ClearDeadLegSettlesAndClears | OldOtherRows.clear_old, clear_reached | No DEX premise any more; takes the page sentences StaysSane and EveryRecordNamesARealDex (proved in Proofs). |
+| closed a050768a | TradeAuthSolvencyAndFrame, TradeWithMatcher... | op11_old, op23_old | op11_old and op23_old conclude MoneyIsThere now. |
 | ok | TradeRejectsUnsignedOrAliased | op11_unsigned_refused, op11_price_refused | Price limit only on reached chains, and a too high price in a market with quantity 0 is ignored (nothing trades). |
 | ok | SetMatcherOwnerOnly | matcher_owner_only | The two-account form that cleared the matcher is gone; naming the System program does it. |
 | ok | RefreshLegRejectsResolved | none | Accepted (question 3). The condition is derived on wsteps (`refresh_resolved_reached`), not here. |
@@ -245,7 +246,7 @@ tradeCore_openImChecks, tradeCore_handOffImCheck; the margin ones are stricter i
 
 | Program | Protected files | Old Audit page |
 |---|---|---|
-| Governance | derived, run (`governance/Derive.lean`) | **Not derived:** `EscrowBytesOnlyOwnerOrVoteLock`, `EscrowGenesisAndPreservation`, `GovernanceRejectsUnknownOpcode`, deleted in 252c3b49 |
+| Governance | derived, run (`governance/Derive.lean`) | derived, run: branch gov-wmain-derive 4498eb47, `wip-wmain/governance/Derive.lean` (wmain; copy: `wfull-derive/governance/DeriveOldAudit.lean`). Two weaker points, see below |
 | Incentives | derived, run (`DeriveIncentives.lean`) | **Not derived:** `Audit/Incentives.lean` (Op0 to Op8, `GlobalIssuanceCap`, `EpochCapSumInv`, `PoolScoreLedger`, `UnknownOpcodeRejects`), deleted in 24d7cf01 |
 | LimitMatcher | derived, run (`limit/LimitProtected.lean`) | derived, run with the old files restored (`limit/LimitOldAudit.lean`). `paused` is not in it (accepted) |
 | PropAMM | Init is restated as `PropAmmInit.Created` | needs no derivation: the old promises are still on main and proved for the program that runs now |
@@ -253,10 +254,12 @@ tradeCore_openImChecks, tradeCore_handOffImCheck; the margin ones are stricter i
 | Insurance 3 | - | derived, run (`w272/DeriveClose.lean`) |
 
 Reward and OracleAdapter: new pages are on main, but the old programs still run and their old promises still stand.
-The two undone pages: found no derivation in the notes or in the `wip-*` folders of the branches.
-Governance, by reading: all three are on `Audit/History` (sentences 1 to 3: `EveryCallIsDescribed`,
-`OnlyTheOwnerChangesAnEscrow`, `TheVaultHoldsEveryStake`), with the `Effect` of each operation. The new sentences are about
-chains that the program can reach, the old ones about any state.
+Governance, closed 2026-12-24. I compiled wmain's file on 0f07fd4f (no error, no `sorry`, three standard axioms) and read its
+statements against the old ones. `GovernanceRejectsUnknownOpcode`: `unknown_refused`, no difference.
+`EscrowBytesOnlyOwnerOrVoteLock`: `escrow_only_owner`. `EscrowGenesisAndPreservation`: `escrow_solvent`, `opened_vault`.
+Weaker, accepted by the team lead (as passed on by wmain): (1) the last two speak of chains that Governance can reach,
+not of any chain; (2) an escrow that nobody touched keeps the same record, not said byte by byte.
+Incentives: no derivation of the old page found in the notes or in the `wip-*` folders of the branches.
 Incentives: compared by reading in the next section.
 `DeriveClose.lean` does not print its axioms; the other files that print them show only the three standard ones.
 
