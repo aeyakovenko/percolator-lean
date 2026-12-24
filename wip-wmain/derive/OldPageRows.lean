@@ -1,10 +1,10 @@
 /-!
 The 59 statements of the old `Core/Audit` pages that go at the switch, and where each one stands.
 
-`R` = `OldRejectRows.lean`, `O` = `OldOtherRows.lean` here, `H` = `OldHistoryRows.lean` (not compiled). `T` = `OldTradeRows.lean` here (NOT compiled yet: its imports do not build on
-core-386-wwalk-table 7bc6af9b). `w143/X` = `wip-w143/derive/X.lean` on origin/w143-derive 35c2ee96, `L` =
-`wip-wrip/derive/OldLiq.lean`; these compiled on 7bc6af9b and take the new pages' sentences as premises, which the
-page proofs give. `open` = no theorem yet.
+`R` = `OldRejectRows.lean`, `O` = `OldOtherRows.lean` here. `T` = `OldTradeRows.lean`, `H` = `OldHistoryRows.lean`:
+NOT compiled yet, their imports do not build on core-386-wwalk-table 7bc6af9b. `w143/X` = `wip-w143/derive/X.lean` on
+origin/w143-derive 35c2ee96, `L` = `wip-wrip/derive/OldLiq.lean`; these compiled on 7bc6af9b and take the new pages'
+sentences as premises, which the page proofs give. `open` = no theorem yet.
 
 AdminAndOraclePromises: bundle of its sentences
 CloseAccountAuthAndRentReturn: weaker: w143/Owner `closePortfolio_effect`, `op19_closeAccount`, `closeMarket_effect`;
