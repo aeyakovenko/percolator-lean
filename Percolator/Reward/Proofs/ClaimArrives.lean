@@ -43,10 +43,7 @@ private theorem corePays {core dex market authority mint vault dest token : Pubk
     ⟨c, core, signers, ix, metasOf [(dex, true, false), (market, true, false), (authority, false, true),
         (mint, false, false), (vault, true, false), (dest, true, false), (token, false, false)],
       inner, linked, returns, (by decide : 7 ≤ 7), bounds, ⟨long, byte⟩, policy, unlinked⟩
-  have entry : Percolator.Core.Impl.ClaimReward.claimEntry ACC_MEM_LO d.start = .ok () post :=
-    (Percolator.Core.routes (by simp [Percolator.Core.rows] :
-      (IxOp.claimReward, Percolator.Core.Impl.ClaimReward.claimEntry) ∈ Percolator.Core.rows)
-      _ _ _ _ _ d.start d.fits rfl long byte).symm.trans run
+  have entry : Percolator.Core.program ACC_MEM_LO d.start = .ok () post := run
   have committed : d.committed = commitIx c d.metas signers post := by
     unfold Attempt.committed
     rw [entry]
