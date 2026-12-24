@@ -38,7 +38,7 @@ The other Reward point, that `TokensAreBurned` assumed lamports in the mint, is 
 
 **Decided by the user 2026-12-23 (passed on by the team lead): an unpaid gain counts for opening, up to what its market can pay now.** For every active market `gain * min(funds, owed) / owed`, funds = the losers' payments in the pool + insurance that may still be lent. Sentence 4 of `trade_promises_v7` ("Unpaid gains do not count") would have been a loss against main (#342); Core test 6 found it, this decision repairs it. The trade text changes, the test stays. Recommended to the user, still open: insurance counts too, the traded market's own gain counts too, maintenance margin only from paid money. Numbers: `wfull-sim/`.
 
-**Recommended to the user 2026-12-23, open: the takeover rule stays as written.** An unpaid gain counts in full against a takeover until the position has less than 3/5 of its own margin (`Takeover.allowed`, core-landing b6aa66eb). Main counts it too, with 1/2. Numbers: `wfull-sim/taken.txt`.
+**Settled with the user 2026-12-23: the takeover rule stays as written, 3/5 floor included.** An unpaid gain counts in full against a takeover until the position has less than 3/5 of its own margin (`Takeover.allowed`, core-landing b6aa66eb). Main counts it too, with 1/2. Numbers: `wfull-sim/taken.txt`.
 
 **Can wait until after the port:** https://github.com/aeyakovenko/percolator-lean/issues/409. e and f are there. A lost promise about money or votes, or a real bug, still holds a landing.
 
@@ -108,7 +108,7 @@ All derivations of w143 and wrip check together on one tree (w143-derive 35c2ee9
 | AbstractTradeAndLiqSpecs | 1,475 | Trades need the right signatures, valid quotes and margin; effect of takeover, claim and clear | Core | Core | `trade_promises_v7` (18 sentences; 4 changes: a gain counts up to what its market can pay), `takeover_text`, `Resolve.ClaimCall`, `ClearPosition` | claim, clear: branch. Trade, takeover: written | liquidation half: nothing left but lemmas about the old handler; its promises in wip-wrip/derive/OldLiq.lean (wrip-takeover-run) |
 | PromiseCoreTradeFwd | 537 | Two traders who reduce can always do it | Core | Core | `ReducingAtTheMarkWorks` (trade_promises_v5, 16) | written | no |
 | PromiseCoreBackwardSafety | 877 | Turning a position around needs both initial margins; a covered trader is not taken over again; a claim pays exactly | Core | Core, Oracles | `MoreNeedsAll`, `NeverMoreThanNeeded`, `ClaimCall.Effect` | claim: branch. Rest: written | yes (w143-derive 35c2ee96, `wip-w143/derive/`: `BackwardSafety`), nothing lost. Op 12 may still close OTHER broke positions of the trader (ruled no loss in `OldLiq`) |
-| PromiseCoreLiqAndAdl | 307 | A covered trader cannot be taken over; order of losses; reducing never adds risk | Core | Core, Oracles | `Headline.NobodyTakesWhatIsCovered`, `WhoCanBeTaken`, `Portfolio.*` | losses: branch. Rest: written | yes, wip-wrip/derive/OldLiq.lean; no fee for closing broke positions waits for the user; 3/5 floor accepted |
+| PromiseCoreLiqAndAdl | 307 | A covered trader cannot be taken over; order of losses; reducing never adds risk | Core | Core, Oracles | `Headline.NobodyTakesWhatIsCovered`, `WhoCanBeTaken`, `Portfolio.*` | losses: branch. Rest: written | yes, wip-wrip/derive/OldLiq.lean; gaps in derivation-review.md; no fee for closing broke positions: no loss by reading (wfull), main's promise keeps the vault balance there too, lead to confirm; 3/5 floor accepted |
 | TypedAdlSafety | 228 | A margin covers five moves, also on a cut side | Core | Core | `Headline.MarginCoversMoves`, `CreateMarket.MarginCoversFiveMoves`, `Positions.CutTooFar` | rates: branch. Cut side: derived | yes (w143-derive `wip-w143/derive/CutSide.lean`, ae76bbad), nothing lost; the new margin also covers the takeover fee there |
 | PromiseCoreWaveHandlersLiq | 1,542 | Every Core operation keeps the DEX solvent and takes nothing without a signature (takeover part) | Core | Core, Governance | `Headline.StaysSane`, `Never.VaultFallsOnlyForSigners` | written; most operations already "keep Sane" on branches, trade and takeover not | takeover part: OldLiq.lean (who signs, money stays); all-operation frames wait for the full table |
 | PromiseCoreWaveHandlersTrade | 1,519 | The same for trades | Core | Core | same, and `MoneyIsThere` of the trade text | written | no |
@@ -171,25 +171,22 @@ Counted against main 0c6c67f6. Only size and digest in a leaf needs no answer.
 | wrip-ops-on-core (origin/core-landing-wrip) | TypedChainComposition: closing a market (26) becomes a live operation, 19 and 22 point to the new handlers (commit d40a4021) | wrip takes the file back to main's state |
 | ewma-scale | leaf EwmaOracle, size and digest | landed, 0c6c67f6 |
 
-## Insurance withdraw: old promise by old promise (w185, percolator w185-insall 59df14f8)
+## Insurance withdraw: old promise by old promise (w185, percolator w185-insall)
 
-"yes" = derived in Lean (`wip-w185/DeriveWithdraw.lean` from `Withdraw.Promises` alone; `DeriveInitPool.lean`; both
-compile, three allowed axioms). Sentence 8 of `Withdraw.Promises` is being proved by w272.
+"derived" = in Lean from the new promises, three allowed axioms, in the new pages' words (wissues compares with the old
+statements: derivation-review.md). `wip-w272/derive/` is on w272-pool-scratch 219b9719.
 
 | File | Old promise | New theorem | Derived |
 |---|---|---|---|
-| PromiseInsBufWithdrawCpi | `withdraw_cpi_settled`, `instant_`, `withdraw_checked_settled`: payout arrives, pool and receipt burn, market falls | `DeriveWithdraw.settled`, `consumed` | yes, given success |
-| PromiseInsBufWithdrawCpi | the same: it SUCCEEDS with the real Core | none yet: lean-svm#235, then sentence 1b | **no** |
-| PromiseInsBufWithdrawCpi | dex totals and dex vault balance fall by the payout; other owners' accounts unchanged; `LedgerFunds` kept | partly `VaultCovers` in `settled` | **no** |
-| PromiseInsBufWithdrawCpi | `delayed_settlement_of_ledger`, `cancel_request_withdraw_close_trace` (several instructions in a row) | only step by step: Request, Cancel, Withdraw, CloseReceipt | **no**, waits for #235 |
-| PromiseInsBufWithdrawCpi | `reaped_market_withdraw_close_trace` (market gone: withdraw 0, then close) | Forfeit, then CloseReceipt (`Forfeit.OnlyAndAlwaysIfAllowed`) | changed route: a payout of 0 is refused (approved) |
-| PromiseInsBufDelayedExitFwd | request, cancel, close and their liveness | the Request, Cancel, CloseReceipt pages (main 9d8b5c19) | yes (w272's `DeriveClose`, `DeriveCancelS`) |
-| PromiseInsBufDelayedExitFwd | zero-payout `withdraw_*`, `handleWithdrawK_rejects_below_minPayout` | minimum: `DeriveWithdraw.owner_market_minimum`; zero payout: Forfeit | yes; zero payout changed (approved) |
-| AbstractInsuranceSpecs | timer gate, pending consumed, exact payout, marketId binding | `DeriveWithdraw.timer_gate`, `consumed`, `exact_payout`, `owner_market_minimum` | yes |
-| AbstractInsuranceSpecs | InitPool rent floor | `DeriveInitPool.created` (rent from the sysvar, no constant) | yes, changed shape |
-| AbstractInsuranceSpecs | `insPoolTrace_res_implies_f_zero`, `core_mktInsStepLaw_refines_insPoolTrace` (LP share value over a history) | none: the MISSING row 4 above | **no** |
-| PromiseInsuranceTxSpecs | the withdraw claims on whole transactions | the same theorems (an `Attempt` is a whole transaction) | yes |
-| PromiseCompBackwardSafety | `handleWithdrawK_minPayout_enforced` | `DeriveWithdraw.owner_market_minimum` | yes |
+| PromiseInsBufWithdrawCpi | `withdraw_cpi_settled`, `instant_`, `withdraw_checked_settled`: it succeeds with the real Core, payout arrives, pool and receipt burn, market falls, third owners untouched | `wip-w185/DeriveRealWithdraw.settles` (from 1b) | yes; pinned-ELF clause restated at the switch (wrepro); dex totals gone (approved) |
+| PromiseInsBufWithdrawCpi | `cancel_request_withdraw_close_trace` | `wip-w185/DeriveExitTrace.all_succeed` (example: `DeriveExitRow.concrete_row`) | yes |
+| PromiseInsBufWithdrawCpi | `delayed_settlement_of_ledger` | `DeriveExitTrace.request_then_withdraw`, then `DeriveRealWithdraw.settles` | yes |
+| PromiseInsBufWithdrawCpi | `InsExit*.toLedgerTrace` | `DeriveExitOps.covered_in_every_history` (Core's `Headline.StaysSane`) | yes; rests on lean-svm writing a call as entries of a history |
+| PromiseInsBufWithdrawCpi, PromiseInsBufDelayedExitFwd | withdrawals that pay nothing (`withdraw_zero_*`, reaped market) | Forfeit, then CloseReceipt (all shares, worth 0) | **open: with the user** |
+| PromiseInsBufDelayedExitFwd | request, cancel, close and their liveness | `wip-w185/DeriveExitOps.lean` header | yes |
+| AbstractInsuranceSpecs, PromiseInsuranceTxSpecs, PromiseCompBackwardSafety | the withdraw claims: bounds, timers, consumed request, market's id, minimum, what Core is asked | w272's `DeriveWithdraw.cash_only_and_bounds`, `asks_for_the_payout`, `is_a_pool_step` | yes |
+| AbstractInsuranceSpecs | InitPool rent floor | `InitPoolCall.PayerPaysTheRent` | yes, changed shape (rent from the sysvar) |
+| AbstractInsuranceSpecs | `insPoolTrace_res_implies_f_zero`, `core_mktInsStepLaw_refines_insPoolTrace` (LP share value over a history) | none | **no** (w272) |
 
 ## Rows of wrip for three files that had none
 
@@ -207,3 +204,49 @@ Not decided yet. The switch waits for the answer.
 ## Op 10, difference from the old promise, with the user (2026-12-24)
 3. Old: an accepted refresh is of a market that is not resolved. New: a refresh takes the whole portfolio, a resolved market in it is passed over unchanged. Recommended: accept. Condition: "the resolved market's record stays unchanged" is derived.
 Ops 13, 17 (account 0 is a DEX of this program): not a loss if derived over a history: the market that both name was created with a real DEX, which is never closed.
+
+## Decided by the user, 2026-12-24: "yes to all 3"
+Accepted: 1 (Op 23: a call that trades nothing may succeed), 2 (Op 23: matcher program marked executable; one plain line on the page instead), 3 (Op 10: a resolved market in the portfolio is skipped, not refused). 3 holds only if it is derived that the skipped market's record, the position in it and the owner's cash stay unchanged; if not, back to the user.
+
+## Core Op 26 (close a market), with the user (2026-12-24)
+4. Old: the market's authority must sign. New: anybody may close a market that is resolved and completely empty; its SOL goes to the account named when the market was created. Recommended: accept. Not decided yet.
+
+## Insurance: a withdrawal that would pay nothing, with the user (2026-12-24)
+5. Old: a withdrawal paying 0 burned the shares; the receipt could then be closed. New: refused while the shares are still worth something. Only case in a live market: all insurance is lent out. The owner keeps the shares and waits for repayment or the resolve; giving them up (Forfeit) works only when they are worth less than one unit. Recommended: accept. "Approved" in the tables above was the lead's reading, not a decision of the user.
+
+## Must be derived before the switch: the old Insurance proofs that left core-landing (w272, 2026-12-24)
+
+Removed there in 2e9683bc (about 70 files, list: `w272/removed-on-core-landing.txt`). They still are on main and, for
+building an old statement again, at core-landing e5372d76. The files over several programs went too, because their
+proofs use the old Insurance proofs. "w185" and "w143" below: their derive files, on their branches, not read again by me.
+
+| Old promise (file at e5372d76) | What says it now | Open before the switch | Who |
+|---|---|---|---|
+| The real Core accepts an allowed withdrawal: `RealCoreWithdrawLive`, `RealCoreDelayedExitLive` (Insurance/CrossAudit), `withdraw_cpi_settled` and its `instant_`, `_checked` forms (PromiseInsBufWithdrawCpi) | Withdraw 1b and `DeriveRealWithdraw.settles` (w185-insall) | 1b is approved and lands; payout 0 is question 5 above | w185 |
+| Several instructions: `cancel_request_withdraw_close_trace`, `delayed_settlement_of_ledger` (PromiseInsBufWithdrawCpi) | `DeriveExitTrace.all_succeed`, `request_then_withdraw`, `DeriveExitRow.concrete_row` | rerun on the landed files | w185 |
+| Accounts of third parties stay, `LedgerFunds` | Withdraw 6 and 8, `DeriveRealWithdraw.settles`; for the exits without money `keeps_vault_covers` | the premise on owners in `keeps_vault_covers`, for each operation | w185 |
+| **Value of a share over a history:** `ins_lp_share_conservation*`, `buf_lp_share_conservation_noBadDebt_core` (PromiseInsuranceLp, PromiseCoreMktInsLaw), `insPoolTrace_res_implies_f_zero`, `core_mktInsStepLaw_refines_insPoolTrace` (AbstractInsuranceSpecs) | nothing. The text is `w272/ShareValue.lean` | everything | w272 |
+| How each Core opcode may change a market's insurance and buffer: `core_op_mktInsStepLaw`, `core_op_mktBufStepLaw` (PromiseCoreMktInsLaw) | Core's sentences 4a, 4e, `insuranceStays_ever`; `OldFromNewHistories` (w143) | w185 calls it weaker: only markets with a key, nothing on the bad debt that was paid | with the share value |
+| **All receipts of a pool together hold at most its shares:** `ShareLedgerGenesis` (Insurance/Audit/InsuranceCpi); requests together never more than the shares: `Insurance.history` (Promise6ProgCompiledRefinement) | each operation moves pool and receipt by the same number | the sentence over a history: `SharesAreCovered` | w272 |
+| **Without my signature my receipt stays:** `OwnerOnlyReceiptFrame` (same page) | each listed operation | the sentence over a history: `MyReceiptStaysMine` | w272 |
+| The LP exit in one sentence with Core's books: `InsuranceWithdrawLinkedCoreCpiPreservesC13AndClaim` (Audit/CrossProgramCustody, PromiseCrossProgramAudit) | Withdraw 1 to 4 and 8 | the derivation | w272 |
+| After a cancel ask again, with a limit that is not lower if the pool gained: `insCancelRequeue_compose`, `ins_cancel_requeue_cap_growth` (Audit/ExitStepQueueChains) | Cancel 2, Request 2 | the derivation | w272 |
+| A deposit earns from now on: `EarningStartsNow` (Insurance/Audit/InsuranceStart) | `NobodyEarnsEarlier`, proved for all nine opcodes (2e9683bc) | the derivation | w272 |
+| Every record of the program is well typed from the start on: `InsOwnedTypedGenesis`, `RealCoreInsOwnedTypedPreserved` | was a premise of the old promises; the new pages check each record at its use | whether the two history sentences need it | w272 |
+| An unknown opcode is refused: `DispatchRejectsUnknownOpcode` | `Audit.Program.OnlyListed` (w185-insall) | lands with w185 | w185 |
+| Any mix of the programs keeps Core's books: Promise6ProgCompiledRefinement, -CompanionCpi, -CompanionSteps, -LinkedCpi, -LinkedWitness, `percolator6_multiProg_*` (PromiseCrossProgramAudit) | Core's history sentences, `custody-exit-promises.md` section B | what is open there | the owners of the rows there |
+| One queued exit through a transaction: Audit/ExitStep{QueueInstances,Readback,Witnesses} | Request, Cancel, CloseReceipt pages, `DeriveExitOps` | rerun on the landed files | w185 |
+
+`withdrawRequestSlot` of a receipt (the slot of the request) ends in the next commit: "ends with the field". Old clauses
+that speak of it: Request ("the request slot is now"), Cancel, Forfeit and Withdraw ("the request slot is 0 again"), and
+Deposit ("an unused receipt has it 0"). No program and no other promise read it; the date of the end of the waiting time
+stays.
+
+## Rewards: only with the real Core, with the user (2026-12-24)
+6. Old: StartEpoch measured what arrived in the reward's vault, so the money promises held whatever program the reward named as Core. New: it books the amount that it asked Core for; the promises hold only for a reward that names the real Percolator Core. A bidder must check that. Recommended: accept, with a WARNING on the page. Not decided yet.
+
+## Decided by the user, 2026-12-24: "yes to both"
+Accepted: 4 (anybody may close a resolved, completely empty market; its SOL goes to the account named at creation) and 5 (an insurance withdrawal that would pay nothing is refused; shares are kept until repayment or resolve). NOT covered: 6 (Rewards only with the real Core), still with the user.
+
+6, 2026-12-24: the user answered with "its obvios from the immutable state that its wired up via introspection?". Checked: yes, the core program, dex and market are stored in the reward and never change (InitReward page, RewardFixed). Read by the lead as acceptance of the simple form with the warning, and told to the user so; not an explicit yes.
+6 is now DECIDED: the user said "accept it" (2026-12-24). Rewards' money promises hold for a reward that names the real Core; the program does not measure what arrives.
