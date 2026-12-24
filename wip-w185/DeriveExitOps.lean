@@ -53,6 +53,18 @@ withdraw_exact_payout_nonzero: helper: arithmetic about the old payout formula, 
 tx_withdraw_mktCallerWritable: market_writable
 tx_insDeposit_refines_gen: DeriveDeposit.fair_price, DeriveDeposit.nothing_else_changes, DeriveDeposit.right_market
 insuranceModule_initPool_enforces_rent_floor_168: InitPoolCall.PayerPaysTheRent (the rent in force, not a fixed floor)
+
+The market-and-insurance laws of Core (`PromiseCoreMktInsLaw`), as `wip-wwords/TABLE.md` rows 14, 15, 18, 19 record
+them. Nothing new is proved here.
+
+core_op_mktInsStepLaw: weaker: see table rows 14, 15 (keyless markets, the lending cap, status over histories)
+core_op_mktBufStepLaw: weaker: see table row 15
+core_dispatch_mktInsStepLaw: weaker: as core_op_mktInsStepLaw
+core_dispatch_mktBufStepLaw: weaker: as core_op_mktBufStepLaw
+CompiledInsStep.combined: open
+ins_lp_share_conservation_unconditional_core: open
+buf_lp_share_conservation_noBadDebt_core: open
+core_buf_trace_preserves: open
 -/
 set_option autoImplicit false
 
