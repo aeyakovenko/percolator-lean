@@ -2,7 +2,13 @@ import LeanSVM.Verify.PromiseSyntax
 import Percolator.InsuranceModule
 import Percolator.Records
 
-/-! Promises of Op 4 `RequestWithdraw`. -/
+/-!
+# Insurance Op 4 `RequestWithdraw` and Op 5 `CancelWithdraw`
+
+In a pool with a waiting time you request shares first, and withdraw them when the time is over (`InsuranceWithdraw`).
+Until then you can cancel. In both, "only the data of the receipt changes" is about the fields of the record: bytes 4 to
+7 belong to no field and are not compared.
+-/
 
 namespace Percolator.Insurance.Audit
 open LeanSVM LeanSVM.Verify Percolator.InsuranceModule
@@ -64,7 +70,7 @@ def Request.IsQueued : Prop := ∀ d : Request, d.ok →
   new.exitCapPayout.toNat = d.worth
 
 /-- 3. Nothing else changes: no money moves, no program is called, and of the receipt only the data changes. It is still
-    a receipt. Bytes of it that no field names (4 to 7) are not compared. -/
+    a receipt. -/
 def Request.NothingElse : Prop := ∀ d : Request, d.ok →
   d.OnlyChanges [d.receipt.key] ∧ d.receipt.OnlyDataChanges ∧
   IsRecord d.receipt.new d.pid Receipt.size Receipt.marker ∧ d.calls = []
@@ -75,4 +81,38 @@ def Request.SomeCallSucceeds : Prop :=
   ∃ d : Request, d.ok ∧ d.pool.before.poolKind = 1
 
 def Request.Promises : Prop := OnlyAndAlwaysIfAllowed ∧ IsQueued ∧ NothingElse ∧ SomeCallSucceeds
+
+/-! ### Cancel -/
+
+svm_call Cancel accounts InsuranceModule.Cancel entry InsuranceModule.dispatch opcode 5 records receipt : Receipt
+
+/-- Who may cancel, and when: exactly two different accounts, a writable receipt of this program, its owner signed, and
+    there is a request. No market, no pool, no price and no waiting time is asked for. -/
+def Cancel.Allowed (d : Cancel) : Prop :=
+  d.metas.length = 2 ∧ d.Distinct ∧
+  IsRecord d.receipt.old d.pid Receipt.size Receipt.marker ∧ d.receipt.writable ∧
+  d.receipt.before.owner = d.owner.key ∧ d.owner.signed ∧
+  d.receipt.before.pendingWithdrawShares ≠ 0
+
+/-- 1. A cancellation succeeds exactly when it is allowed. So nobody else can cancel for you, and nothing can stop
+    you. -/
+def Cancel.OnlyAndAlwaysIfAllowed : Prop := Cancel.ExactlyThisManyAccounts ∧ ∀ d : Cancel, d.ok ↔ d.Allowed
+
+/-- 2. The request is gone, and a new one has to wait the full time again. `startSlot` becomes now: whoever cancels
+    loses the reward time that was not claimed yet, so collect from the Incentives program first. Shares, pool, owner and
+    the slot of the last deposit stay. -/
+def Cancel.RequestIsGone : Prop := ∀ d : Cancel, d.ok → d.receipt.after = { d.receipt.before with
+  pendingWithdrawShares := 0, withdrawUnlockSlot := 0, exitCapPayout := 0
+  startSlot := d.c.slot }
+
+/-- 3. Nothing else changes: no money moves, no program is called, and of the receipt only the data changes. It is still
+    a receipt. -/
+def Cancel.NothingElse : Prop := ∀ d : Cancel, d.ok →
+  d.OnlyChanges [d.receipt.key] ∧ d.receipt.OnlyDataChanges ∧
+  IsRecord d.receipt.new d.pid Receipt.size Receipt.marker ∧ d.calls = []
+
+/-- 4. There is an example that works, of a receipt with shares. -/
+def Cancel.SomeCallSucceeds : Prop := ∃ d : Cancel, d.ok ∧ d.receipt.before.shares ≠ 0
+
+def Cancel.Promises : Prop := OnlyAndAlwaysIfAllowed ∧ RequestIsGone ∧ NothingElse ∧ SomeCallSucceeds
 end Percolator.Insurance.Audit

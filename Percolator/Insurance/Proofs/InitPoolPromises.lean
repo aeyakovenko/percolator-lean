@@ -228,7 +228,7 @@ theorem made (d : InitPoolCall kind) (ok : d.ok) : New d.c.rent d.pid Pool.size 
 
 theorem onlyAndAlways : InitPoolCall.OnlyAndAlwaysIfAllowed := by
   refine ⟨fun kind => Attempt.exactlyOf fun d ok => d.ran_routed (routes kind) ok,
-    fun kind d ⟨usual, plainPayer, plain⟩ => ⟨fun ok => ?_, fun allowed => ?_⟩⟩
+    fun kind d => ⟨fun ok => ?_, fun ⟨usual, plainPayer, plain⟩ allowed => ?_⟩⟩
   · obtain ⟨meets, account⟩ := success d ok
     obtain ⟨count, distinct, ⟨poolW, ⟨payerW, payerS⟩, mkt, dex, sized⟩, ⟨a, b, c, e, l, r, m, f, g⟩, size⟩ :=
       (meets_iff d).mp meets
@@ -302,14 +302,14 @@ theorem payerPays : InitPoolCall.PayerPaysTheRent := by
   refine d.onlyChanges writes (fun p member => (List.not_mem_nil member).elim) (fun k member => ?_)
   exact member
 
-theorem takesNothingFromData : InitPoolCall.TakesNothingFromData := by
-  intro kind d ok holds
-  obtain ⟨_, paid, _, _⟩ := made d ok
-  have none : missing d.c.rent d.pool Pool.size = 0 := by
-    refine Nat.eq_zero_of_not_pos fun need => ?_
-    have less : (d.c.acctOrEmpty (d.key InitPool.pool)).lamports.toNat <
-        rentExemptMinBalance d.c.rent Pool.size.toNat := Nat.lt_of_sub_pos need
-    exact holds ((success d ok).2.created.payerEmpty less ▸ rfl)
+/-- `InitPool` takes nothing from a payer that holds data, so never from a receipt or a pool. It follows from 1
+and 3. -/
+theorem takesNothingFromData (kind : PoolKind) (d : InitPoolCall kind) (ok : d.ok) (holds : d.payer.old.data.size ≠ 0) :
+    d.payer.committed = d.payer.old := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, pays, _⟩ := (onlyAndAlways.2 kind d).1 ok
+  obtain ⟨_, _, paid⟩ := payerPays kind d ok
+  have none : missing d.c.rent d.pool Pool.size = 0 :=
+    Nat.eq_zero_of_not_pos fun need => holds (pays.2.2 need).1.2
   have total := paid.1
   rw [none] at total
   have same : d.payer.committed.lamports = d.payer.old.lamports := UInt64.toNat_inj.mp total
@@ -421,7 +421,7 @@ theorem someCallSucceeds : InitPoolCall.SomeCallSucceeds := by
       (example_ kind funded).OnChain ∧ (example_ kind funded).ok ∧
         (example_ kind funded).pool.old.lamports = held funded := by
     obtain ⟨onChain, allowed, same⟩ := example_allowed kind funded
-    exact ⟨onChain, (onlyAndAlways.2 kind _ onChain).mpr allowed, same⟩
+    exact ⟨onChain, (onlyAndAlways.2 kind _).2 onChain allowed, same⟩
   intro kind
   obtain ⟨chain, ok, none_⟩ := made kind false
   obtain ⟨chain', ok', some_⟩ := made kind true
@@ -430,7 +430,7 @@ theorem someCallSucceeds : InitPoolCall.SomeCallSucceeds := by
   decide
 
 theorem promises : InitPoolCall.Promises :=
-  ⟨onlyAndAlways, exactlyThisPool, payerPays, takesNothingFromData, someCallSucceeds⟩
+  ⟨onlyAndAlways, exactlyThisPool, payerPays, someCallSucceeds⟩
 
 end Percolator.Insurance.Proofs.InitPoolPromises
 

@@ -13,7 +13,7 @@ namespace Percolator.Insurance.Proofs
 theorem insurance_promises : Audit.InsurancePromises :=
   ⟨InitPoolPromises.promises, DepositRealCore.deposit_promises, WithdrawRealCore.promises, ClosePromises.close_promises,
     ExitExamples.request_promises, CancelPromises.cancel_promises, ExitExamples.forfeit_promises,
-    EarningPromises.nobody_earns_earlier, Program.onlyListed, HistoryExample.history_promises,
+    Program.onlyListed, HistoryExample.history_promises,
     ShareInsurance.insuranceNeverFalls, ShareLoan.resolvingLosesTheLoan, ShareInsurance.resolvedNeverFalls,
     ShareBuffer.bufferFallsOnlyByLosses, ShareBuffer.bufferNeverFallsOtherwise, ShareLoan.theKeyStays,
     ShareFloor.cashStaysAboveTheLimit⟩

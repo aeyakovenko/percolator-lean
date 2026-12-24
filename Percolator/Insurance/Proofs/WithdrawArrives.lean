@@ -6,7 +6,7 @@ import Percolator.Insurance.Proofs.WithdrawPromises
 /-!
 # Percolator.Insurance.Proofs.WithdrawArrives
 
-Op 2 and Op 8 `Withdraw`: sentence 8 of `Audit/InsuranceWithdraw.lean`. The call ran one instruction of Percolator Core,
+Op 2 and Op 8 `Withdraw`: sentence 7 of `Audit/InsuranceWithdraw.lean`. The call ran one instruction of Percolator Core,
 and Core's own promises (`Core/Audit/PotPayout.lean`) say what that instruction did.
 -/
 set_option autoImplicit false
@@ -19,11 +19,6 @@ open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percol
 open Percolator.Core.Audit (marketAt MarketOf VaultCovers MoneyBooked owedBy owedByAll tokens)
 open Percolator.Core.Audit.PotPayout (Pot)
 open WithdrawAllowed WithdrawPromises
-
-/-- Core's name for the cash of this kind of pool. -/
-def potOf : PoolKind → Pot
-  | .insurance => .insurance
-  | .buffer => .buffer
 
 /-! ### Two chains that hold the same -/
 

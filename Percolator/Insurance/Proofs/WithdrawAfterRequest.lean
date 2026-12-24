@@ -4,7 +4,7 @@ import Percolator.Insurance.Proofs.WithdrawExamples
 /-!
 # Percolator.Insurance.Proofs.WithdrawAfterRequest
 
-Op 2 and Op 8 `Withdraw`: sentence 9 of `Audit/InsuranceWithdraw.lean`, and its example.
+Op 2 and Op 8 `Withdraw`: a request leads out. It follows from 1 and from what a request writes.
 -/
 set_option autoImplicit false
 
@@ -15,7 +15,20 @@ open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percol
 open Percolator.Insurance.Abi Percolator.Core.Abi
 open WithdrawExamples
 
-theorem leadsOut : Withdraw.ARequestLeadsOut := fun {kind} r w asked follows formed lives accepts some_ few held cool
+/-- `w` comes after the request `r`: the same receipt, as `r` left it, and the waiting time of the pool is over. -/
+def Follows {kind : PoolKind} (w : Audit.Withdraw kind) (r : Request) : Prop :=
+  let wait := r.pool.before.withdrawDelaySlots
+  (w.pid, w.pool.key, w.receipt.key) = (r.pid, r.pool.key, r.receipt.key) ∧ w.receipt.before = r.receipt.after ∧
+  w.pool.before.withdrawDelaySlots = wait ∧ r.c.slot.toNat + wait.toNat ≤ w.c.slot.toNat
+
+/-- Whoever requested shares can withdraw them, all or a part, when the waiting time is over (and the time after the
+last deposit, if that is longer), for any least up to the payout. -/
+theorem leadsOut : ∀ {kind : PoolKind} (r : Request) (w : Audit.Withdraw kind), r.ok → Follows w r →
+    w.WellFormed → w.MarketLives → w.CoreAccepts → 0 < w.shares → w.shares ≤ r.amount.toNat →
+    w.receipt.before.shares.toNat ≤ w.total →
+    (w.pool.before.cooldownSlots ≠ 0 →
+      w.receipt.before.lastDepositSlot.toNat + w.pool.before.cooldownSlots.toNat ≤ w.c.slot.toNat) →
+    0 < w.least → w.least ≤ w.payout → w.ok := fun {kind} r w asked follows formed lives accepts some_ few held cool
     least enough => by
   obtain ⟨_, _, _, le, _, _, waits, _⟩ := (RequestPromises.only_and_always.2 r).mp asked
   obtain ⟨queued, unlock, _⟩ := RequestPromises.is_queued r asked
@@ -67,7 +80,7 @@ theorem requested : request.ok := by
     by decide +kernel, by decide +kernel, by decide +kernel⟩, ?_⟩
   decide +kernel
 
-theorem follows : (attempt .insurance true false).Follows request := by
+theorem follows : Follows (attempt .insurance true false) request := by
   obtain ⟨queued, unlock, limit⟩ := RequestPromises.is_queued request requested
   refine ⟨by decide +kernel, ?_, by decide +kernel, by decide +kernel⟩
   have unlock' : request.receipt.after.withdrawUnlockSlot = 150 :=
@@ -77,7 +90,7 @@ theorem follows : (attempt .insurance true false).Follows request := by
   rw [queued, unlock', limit']
   decide +kernel
 
-theorem example_ : ∃ (r : Request) (w : Audit.Withdraw .insurance), r.ok ∧ w.Follows r ∧ w.CoreAccepts ∧ w.ok :=
+theorem example_ : ∃ (r : Request) (w : Audit.Withdraw .insurance), r.ok ∧ Follows w r ∧ w.CoreAccepts ∧ w.ok :=
   ⟨request, attempt .insurance true false, requested, follows, accepts .., works ..⟩
 
 end Percolator.Insurance.Proofs.WithdrawAfterRequest

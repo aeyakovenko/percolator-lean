@@ -128,7 +128,7 @@ theorem make_ok : make.ok := by
   have onChain : make.OnChain := by
     unfold InitPoolCall.OnChain UsualRent
     decide +kernel
-  refine (InitPoolPromises.promises.1.2 _ make onChain).mpr ?_
+  refine (InitPoolPromises.promises.1.2 _ make).2 onChain ?_
   unfold InitPoolCall.Allowed Attempt.Distinct IsRecord Core.Audit.InitDex.Money Unused CanPay
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ⟨254, ?_⟩, ?_, ?_, ⟨?_, ?_, fun _ => ⟨⟨?_, ?_⟩, ?_⟩⟩, ?_⟩
   case refine_11 => exact show metaIsWritable make.metas make.pool.key = true by decide +kernel
@@ -227,7 +227,7 @@ theorem pay_allowed : pay.Allowed := by
       decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 theorem pay_accepted : pay.CoreAccepts := by
-  refine ⟨?_, fun c₁ _ kept =>
+  refine ⟨?_, fun c₁ ⟨_, kept⟩ =>
     takes (show insCoreProgKey ≠ _ by decide) (show insCoreProgKey ≠ _ by decide) fun a listed => ?_⟩
   · intro a listed
     have plain (k : Pubkey) (member : k ∈ [insDexKey, insMktKey, source, vault]) :

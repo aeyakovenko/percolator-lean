@@ -4,8 +4,8 @@ import Percolator.Insurance.Proofs.WithdrawExamples
 /-!
 # Percolator.Insurance.Proofs.WithdrawPremises
 
-Op 2 and Op 8 `Withdraw`: the conditions of sentence 7 can all be true at once, and the vault of the example covers all
-that Core records, as sentence 8 asks.
+Op 2 and Op 8 `Withdraw`: the conditions of sentence 6 can all be true at once, and the vault of the example covers all
+that Core records, as sentence 7 asks.
 -/
 set_option autoImplicit false
 
@@ -17,7 +17,7 @@ open Percolator.Insurance.Abi Percolator.Core.Abi
 open Percolator.Core.Audit (VaultCovers owedBy MarketOf PortfolioOf tokens)
 open WithdrawExamples
 
-/-! ### 7: all shares, for at least 1 -/
+/-! ### 6: all shares, for at least 1 -/
 
 /-- The owner gives up all 1,000 shares for at least 1. -/
 def allShares (kind : PoolKind) : ByteArray :=
@@ -80,7 +80,7 @@ theorem leave_due (kind : PoolKind) : (leaveAll kind).Due ∧ (leaveAll kind).le
 
 theorem leave_accepts (kind : PoolKind) : (leaveAll kind).CoreAccepts := by
   obtain ⟨plain, _⟩ := accepts kind false false
-  refine ⟨plain, fun c₁ _ same =>
+  refine ⟨plain, fun c₁ ⟨_, same⟩ =>
     DepositExamples.takes (show abiVaultPid ≠ _ by decide) (show abiVaultPid ≠ _ by decide) fun a listed => ?_⟩
   rw [(same a.1).2]
   have passed : a.1 ∈ (metas kind false).map TxAccMeta.key := by
@@ -109,7 +109,7 @@ theorem live (kind : PoolKind) : LiveChain (leaveAll kind).c := fun k a get => b
     all_goals decide +kernel
   exact all a (found get)
 
-/-! ### 8: the vault covers all that Core records -/
+/-! ### 7: the vault covers all that Core records -/
 
 /-- The sum over different keys, if only one key counts. -/
 theorem only_one (f : Pubkey → Nat) (a : Pubkey) (ks : List Pubkey) (once : ks.Nodup)
@@ -146,14 +146,16 @@ theorem covered (kind : PoolKind) : VaultCovers (mkInsChain 200 (accounts kind f
   dsimp only
   rw [ite_eq_right fun is => (foreign is.1).1 is.2.1, ite_eq_right fun is => (foreign is.1).2 is.2.1]
 
-/-- Two attempts that meet every condition of `NobodyIsStuck`. -/
-theorem stuck_premises (kind : PoolKind) : ∃ (w : Audit.Withdraw kind) (f : Forfeit), w.SameAs f ∧ w.WellFormed ∧
-    f.WellFormed ∧ w.Due ∧ ¬ w.waits ∧ w.shares = w.receipt.before.shares.toNat ∧ w.least = 1 ∧ w.CoreAccepts ∧
-    LiveChain w.c :=
-  ⟨leaveAll kind, forfeit kind, by
+/-- Two attempts that meet every condition of `NobodyIsStuck`, in a pool without a waiting time. -/
+theorem leaves (kind : PoolKind) : ∃ (w : Audit.Withdraw kind) (f : Forfeit), w.Leaves f ∧ ¬ w.waits ∧
+    0 < w.payout :=
+  ⟨leaveAll kind, forfeit kind, ⟨by
     cases kind
-    all_goals rfl, leave_formed kind, forfeit_formed kind, (leave_due kind).1, (leave_due kind).2.2.2,
-    (leave_due kind).2.2.1, (leave_due kind).2.1, leave_accepts kind, live kind⟩
+    all_goals rfl, leave_formed kind, forfeit_formed kind, (leave_due kind).1, (leave_due kind).2.2.1,
+    (leave_due kind).2.1, fun waits => absurd waits (leave_due kind).2.2.2, fun _ => leave_accepts kind, live kind⟩,
+    (leave_due kind).2.2.2, by
+    cases kind
+    all_goals decide +kernel⟩
 
 end Percolator.Insurance.Proofs.WithdrawPremises
 

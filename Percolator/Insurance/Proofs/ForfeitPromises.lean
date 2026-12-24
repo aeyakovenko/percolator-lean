@@ -179,8 +179,17 @@ theorem money_small (p : Pool) (m : Percolator.Rec.Market) : moneyBehind p m < 2
   split
   all_goals omega
 
-theorem request_or_forfeit : Forfeit.RequestOrForfeit := fun f r same wf wr all pos held none waits room => by
-  simp only [Forfeit.SameAs, Prod.mk.injEq] at same
+/-- Whoever holds shares in a pool with a waiting time can do exactly one of two things with all of them: request them,
+or forfeit them. `f` and `r` are two well formed attempts by the same owner, on the same accounts, at the same moment.
+No request is open. It follows from the first sentences of `Request` and `Forfeit`. -/
+theorem request_or_forfeit : ∀ (f : Forfeit) (r : Request),
+    (r.c, r.pid, r.pool.key, r.receipt.key, r.owner.key, r.mkt.key) =
+      (f.c, f.pid, f.pool.key, f.receipt.key, f.owner.key, f.mkt.key) → f.WellFormed → r.WellFormed →
+    r.amount = r.receipt.before.shares → 0 < r.amount → r.amount ≤ r.pool.before.totalShares →
+    r.receipt.before.pendingWithdrawShares = 0 → r.pool.before.withdrawDelaySlots ≠ 0 →
+    r.c.slot.toNat + r.pool.before.withdrawDelaySlots.toNat < 2 ^ 64 → (r.ok ↔ ¬ f.ok) := by
+  intro f r same wf wr all pos held none waits room
+  simp only [Prod.mk.injEq] at same
   obtain ⟨c, pid, pool, receipt, owner, mkt⟩ := same
   have poolOld : r.pool.old = f.pool.old := by
     change r.c.acctOrEmpty r.pool.key = f.c.acctOrEmpty f.pool.key

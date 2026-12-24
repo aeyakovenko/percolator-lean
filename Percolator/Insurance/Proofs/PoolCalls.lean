@@ -106,7 +106,7 @@ private theorem deposit {op : UInt8} {k : Pubkey} {d : Attempt dispatch op 0} (e
     exact absurd (is.2.2.1.symm.trans account.2.2) (by decide)
   refine .silent (same_shares ?_) fun call listed writable has => ?_
   · rw [← same.chain, ← same.committed]
-    exact congrArg (·.data) (DepositPromises.others e k ok (Ne.symm here) receipt is.2.1).1
+    exact congrArg (·.data) (DepositPromises.ours_stay (DepositPromises.others e k ok (Ne.symm here) receipt) is.2.1).1
   · rw [← same.calls, calls, List.mem_singleton] at listed
     subst listed
     obtain ⟨a, member, key, flag⟩ := signer_named asked has
@@ -126,7 +126,8 @@ private theorem withdraw {op : UInt8} {k : Pubkey} {d : Attempt dispatch op 0} {
   have receipt : k ≠ e.receipt.key := apart is (WithdrawPromises.did e ok).1.1.2.2.2.2.1
   refine .silent (same_shares ?_) fun call listed writable has => ?_
   · rw [← same.chain, ← same.committed]
-    exact congrArg (·.data) ((WithdrawPromises.nothingElse e ok).2 k (Ne.symm here) receipt is.2.1).1
+    exact congrArg (·.data) (DepositPromises.ours_stay
+      ((WithdrawPromises.nothingElse e ok).2 k (Ne.symm here) receipt) is.2.1).1
   · rw [← same.calls, calls, List.mem_singleton] at listed
     subst listed
     obtain ⟨a, member, key, flag⟩ := signer_named asked has

@@ -250,8 +250,7 @@ theorem forUs_all {es : List TxEntry} (path : HistoryPath (AnyStep ins core) c e
     exact ⟨_, .time slot accts rest⟩
 
 theorem theKeyStays : TheKeyStays := by
-  intro ins core k c c' was
-  refine ⟨fun ⟨es, path⟩ => (stays was (forUs_all path).choose_spec).2.1, fun e runs step is => ?_⟩
+  intro ins core k c c' e runs was step is
   refine (closing_runs was.2.1 (forCore step) is).imp (fun still => ?_) id
   unfold Paired
   rw [(stays was (forUs step).choose_spec).2.1]

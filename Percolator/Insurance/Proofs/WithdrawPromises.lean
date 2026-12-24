@@ -4,7 +4,7 @@ import Percolator.Insurance.Proofs.WithdrawAllowed
 /-!
 # Percolator.Insurance.Proofs.WithdrawPromises
 
-Op 2 and Op 8 `Withdraw`: sentences 1 to 6 of `Audit/InsuranceWithdraw.lean`.
+Op 2 and Op 8 `Withdraw`: sentences 1 to 5 of `Audit/InsuranceWithdraw.lean`.
 -/
 set_option autoImplicit false
 
@@ -157,7 +157,7 @@ theorem works_if (may : d.Allowed) (accepts : d.CoreAccepts) : d.ok := by
     rw [writes]
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
     exact ⟨a, b⟩
-  refine accepts.2 c₁ others fun k => ?_
+  refine accepts.2 c₁ ⟨others, fun k => ?_⟩
   by_cases listed : k ∈ (written d).map Prod.fst
   · obtain ⟨p, member, rfl⟩ := List.mem_map.mp listed
     cases get : d.c.accts p.1 with
@@ -308,8 +308,11 @@ theorem receiptHasFewer : Withdraw.ReceiptHasFewer := fun {kind} d ok => by
       have is := nat (Nat.lt_of_le_of_lt le (UInt64.toNat_lt _))
       rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [is]; exact le)), is]
 
-theorem othersDoNotLose : Withdraw.OthersDoNotLose := fun d ok => by
-  obtain ⟨⟨_, _, ⟨_, held, total, _⟩, _⟩, _⟩ := did d ok
+/-- When the payout is taken from the cash, the cash for each share of the others is not lower than before. It follows
+from 1 alone. That the payout is taken from the cash is 7, with the real Core. -/
+theorem othersDoNotLose (ok : d.ok) : d.payout ≤ d.cash ∧
+    d.cash * (d.total - d.shares) ≤ (d.cash - d.payout) * d.total := by
+  obtain ⟨_, _, ⟨_, held, total, _⟩, _⟩ := (onlyAndAlways.2 d).1 ok
   have le := Nat.le_trans held total
   have part_ : d.payout ≤ d.shares * d.cash / d.total := by
     unfold Audit.Withdraw.payout
@@ -339,11 +342,13 @@ theorem nothingElse : Withdraw.NothingElse := fun {kind} d ok => ⟨fun k out =>
   · change k ∉ [d.pool.key, d.receipt.key]
     simp [a, b]
   · change k ∉ [d.mkt.key, d.dest.key, d.vault.key]
-    simp [m, t, v], fun q pool receipt own => by
+    simp [m, t, v], fun q pool receipt => by
   obtain ⟨_, _, kept⟩ := ours_kept d ok
-  exact kept.others d (fun i => match i with
-      | 0 => pool
-      | 1 => receipt) own⟩
+  have apart : ∀ i, q ≠ d.inputs.key ((withdraw kind d.c.slot).targets i) := fun i => match i with
+    | 0 => pool
+    | 1 => receipt
+  exact DepositPromises.untouched (fun own => kept.others d apart own) (fun other own i inside small =>
+    kept.given d apart other own inside small)⟩
 
 end Percolator.Insurance.Proofs.WithdrawPromises
 

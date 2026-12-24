@@ -319,10 +319,12 @@ example : NoLess dep (chain buffered) (chain lent) bufferKey :=
   ShareBuffer.bufferNeverFallsOtherwise _ _ _ _ _ _ pool kind path
 
 /-- 6 -/
-example : poolAt (chain ended) insuranceKey = { poolAt (chain insured) insuranceKey with
-    totalShares := (poolAt (chain ended) insuranceKey).totalShares } :=
-  let ⟨pool, _, _, _, _, path, _⟩ := shown6
-  (ShareLoan.theKeyStays _ _ _ _ _ pool).1 path
+example : ∃ runs : List CoreRun, Paired dep (chain buffered) insuranceKey ∨ ∃ r ∈ runs,
+    PairedWith dep (poolAt (chain insured) insuranceKey) insuranceKey r.before ∧
+    backing dep (poolAt (chain insured) insuranceKey) insuranceKey r.before = 0 ∧
+    (r.after.acctOrEmpty (poolAt (chain insured) insuranceKey).market).data.size = 0 :=
+  let ⟨pool, paired, ⟨_, _, _, _, runs, _, step⟩, _⟩ := shown6
+  ⟨runs, ShareLoan.theKeyStays _ _ _ _ _ _ runs pool step paired⟩
 
 /-- 7: the cash does fall, so the second case is the one that holds. -/
 example : let m := marketOf (chain insured) insuranceKey

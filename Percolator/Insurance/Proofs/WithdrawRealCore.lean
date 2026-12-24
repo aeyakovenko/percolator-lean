@@ -1,6 +1,6 @@
 import Percolator.Core.Proofs.PotPayoutRuns
 import Percolator.Core.Proofs.RealCall
-import Percolator.Insurance.Proofs.WithdrawAfterRequest
+import Percolator.Insurance.Proofs.ExitRow
 import Percolator.Insurance.Proofs.WithdrawArrives
 import Percolator.Insurance.Proofs.WithdrawExamples
 import Percolator.Insurance.Proofs.WithdrawOrForfeit
@@ -40,13 +40,45 @@ theorem payout_le (may : d.Allowed) : d.payout ≤ d.cash := by
   · exact Nat.le_trans (Nat.min_le_left ..) part
   · exact part
 
+/-- What `CoreWouldPay` says, word by word. -/
+def Ready : Prop :=
+  let m := d.mkt.before
+  let dex := Percolator.Rec.Dex.readBytes d.dex.old.data
+  IsRecord d.dex.old d.core.key Percolator.Rec.Dex.size Percolator.Rec.Dex.marker ∧
+  IsRecord d.mkt.old d.core.key Percolator.Rec.Market.size Percolator.Rec.Market.marker ∧
+  m.dex = d.dex.key ∧ (potOf kind).key m = d.pool.key ∧ d.pool.key ≠ Pubkey.zero ∧
+  d.vault.key = dex.vaultPda ∧ d.mint.key = dex.quoteMint ∧ d.dest.old.lamports ≠ 0 ∧ d.vault.old.lamports ≠ 0 ∧
+  Percolator.Core.Audit.Payment.VaultReady d.core.key d.dex.key dex.vaultBump dex.decimals d.vault.old d.mint.old
+    d.dest.old d.vault.key d.mint.key (UInt64.ofNat d.payout) ∧
+  (∀ a ∈ [d.mkt.old, d.dest.old, d.vault.old], a.executable = false) ∧ d.pid ≠ splTokenProgId ∧
+  ∀ a ∈ d.asked, (d.c.acctOrEmpty a.1).data.size ≤ MAX_PERMITTED_DATA_LENGTH
+
+theorem request_is : d.request = (potOf kind).op :: u64ToLeBytes (UInt64.ofNat d.payout) := by
+  cases kind
+  all_goals rfl
+
+theorem ready_of (would : d.CoreWouldPay) : Ready d := by
+  obtain ⟨⟨⟨c, pid, sg, ix, metas, _, _, _, _, _, _, _, _⟩, onChain, isCore, signed, listed, data, allowed, ready⟩,
+    plain, other, sizes⟩ := would
+  dsimp only at onChain isCore signed listed data
+  subst onChain isCore signed listed data
+  obtain ⟨_, _, _, _, _, _, dexRec, mktRec, sameDex, key, _, nonzero, atVault, atMint, _, destLives, vaultLives,
+    _⟩ := allowed
+  have amount := (WithdrawArrives.askedIs (ix := ⟨d.request.toArray⟩)
+    ((by simp : (⟨d.request.toArray⟩ : ByteArray).data.toList = d.request).trans (request_is d))).1
+  unfold Percolator.Core.Audit.PotPayout.Call.TokensReady Percolator.Core.Audit.PotPayout.Call.amount at ready
+  dsimp only at ready
+  rw [amount] at ready
+  exact ⟨dexRec, mktRec, sameDex, key, fun zero => nonzero (key.trans zero), atVault, atMint, destLives, vaultLives,
+    ready, plain, other, sizes⟩
+
 /-- Core's call for the payment, on a chain where the pool and the receipt have other data, obeys Core's rules. -/
-theorem still (may : d.Allowed) (would : d.CoreWouldPay) {c₁ : Chain}
+theorem still (may : d.Allowed) (would : Ready d) {c₁ : Chain}
     (others : ∀ k, k ≠ d.pool.key → k ≠ d.receipt.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k)
     (same : ∀ k, (c₁.acctOrEmpty k).data.size = (d.c.acctOrEmpty k).data.size) :
     ∃ core : Call (potOf kind), core.c = c₁ ∧ core.pid = d.core.key ∧ core.metas = metasOf d.asked ∧
-      core.ix.data.toList = d.request ∧ core.sg = [d.pool.key] ∧ core.Allowed ∧ core.TokensReady ∧
-      LocalTxSetup core.c core.metas core.sg core.ix core.pid := by
+      core.ix = ⟨d.request.toArray⟩ ∧ core.ix.data.toList = d.request ∧ core.sg = [d.pool.key] ∧
+      core.Allowed ∧ core.TokensReady ∧ LocalTxSetup core.c core.metas core.sg core.ix core.pid := by
   have most := payout_le d may
   obtain ⟨⟨count, _, distinct, _, _, _, _, _, _, _, _, _, _, _, _, ⟨_, _, mktW, destW, vaultW⟩, token⟩, _, _, least,
     enough⟩ := may
@@ -56,9 +88,7 @@ theorem still (may : d.Allowed) (would : d.CoreWouldPay) {c₁ : Chain}
     others _ (different _ _ ne.1) (different _ _ ne.2)
   let ix : ByteArray := ⟨d.request.toArray⟩
   have data : ix.data.toList = d.request := by simp [ix]
-  have code : d.request = (potOf kind).op :: u64ToLeBytes (UInt64.ofNat d.payout) := by
-    cases kind
-    all_goals rfl
+  have code := request_is d
   obtain ⟨amount, nonEmpty, opcode⟩ := WithdrawArrives.askedIs (data.trans code)
   have long : ix.size = 9 := by
     change d.request.toArray.size = 9
@@ -116,10 +146,7 @@ theorem still (may : d.Allowed) (would : d.CoreWouldPay) {c₁ : Chain}
       metaIsWritable (metasOf d.asked) k = true :=
     List.any_eq_true.mpr ⟨_, listed, by simp⟩
   have allowed : core.Allowed := by
-    have key : (potOf kind).key d.mkt.before = d.pool.key := by
-      rw [← named]
-      cases kind
-      all_goals rfl
+    have key := named
     refine ⟨rfl, keys, Nat.le_of_eq long.symm, writes d.mkt.key ?_, writes d.dest.key ?_, writes d.vault.key ?_,
       dexOld.symm ▸ dexRec, mktOld.symm ▸ mktRec, mktRead ▸ sameDex, mktRead ▸ key, List.mem_singleton_self _,
       mktRead ▸ key ▸ nonzero, dexRead ▸ atVault, dexRead ▸ atMint, token, destOld.symm ▸ destLives,
@@ -135,23 +162,28 @@ theorem still (may : d.Allowed) (would : d.CoreWouldPay) {c₁ : Chain}
     unfold Percolator.Core.Audit.PotPayout.Call.TokensReady
     rw [dexRead, paid, vaultOld, mintOld, destOld]
     exact ready
-  exact ⟨core, rfl, rfl, rfl, data, rfl, allowed, tokens, small, few, packet, keys⟩
+  exact ⟨core, rfl, rfl, rfl, rfl, data, rfl, allowed, tokens, small, few, packet, keys⟩
+
+theorem would_of (may : d.Allowed) (ready : Ready d) : d.CoreWouldPay := by
+  obtain ⟨core, onChain, isCore, listed, ix, _, signed, allowed, tokens, _⟩ :=
+    still d may ready (fun _ _ _ => rfl) fun _ => rfl
+  exact ⟨⟨core, onChain, isCore, signed, listed, ix, allowed, tokens⟩, ready.2.2.2.2.2.2.2.2.2.2⟩
 
 theorem coreAccepts (may : d.Allowed) (would : d.CoreWouldPay) (answers : d.CoreAnswers) : d.CoreAccepts := by
   have formed := may.1
-  obtain ⟨_, _, _, _, _, _, _, _, _, _, plain, other, _⟩ := id would
-  refine ⟨plain, fun c₁ others same => ?_⟩
+  obtain ⟨_, plain, other, _⟩ := id would
+  refine ⟨plain, fun c₁ shown => ?_⟩
   have apart : d.core.key ≠ d.pid := by
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, apart, _⟩ := formed
     exact apart
-  obtain ⟨core, onChain, isCore, listed, data, signed, allowed, ready, setup⟩ :=
-    still d may would others fun k => (same k).2
+  obtain ⟨core, onChain, isCore, listed, _, data, signed, allowed, ready, setup⟩ :=
+    still d may (ready_of d would) shown.1 fun k => (shown.2 k).2
   have run := Percolator.Core.Audit.PotPayout.runs core allowed ready setup (caller := d.pid)
     (by exact other) (accounts := d.asked) listed (fun key => by
       rw [signed]
       simp [Audit.Withdraw.asked])
   rw [isCore, data, onChain] at run
-  exact answers c₁ others same apart run
+  exact answers c₁ shown apart run
 
 theorem succeeds : Withdraw.SucceedsWithTheRealCore := fun d may would answers =>
   WithdrawPromises.works_if d may (coreAccepts d may would answers)
@@ -170,7 +202,7 @@ A `cpi` that runs the real Core on whatever data the pool has when Core is asked
 `succeeds` holds together with `CoreIsDeployed`. -/
 
 section Witness
-variable (may : d.Allowed) (would : d.CoreWouldPay)
+variable (may : d.Allowed) (would : Ready d)
 
 /-- The chain as it is, with other data in the pool. -/
 def chainAt (b : ByteArray) : Chain :=
@@ -292,8 +324,8 @@ noncomputable def paymentAt (natives : ∀ k ∈ [d.vault.key, d.dest.key], (d.c
     (b : PoolData d) : Core.Proofs.RealCall :=
   have found := still d may would (fun _ ne _ => chainAt_other d b.val ne) (chainAt_same d b)
   have spec := Classical.choose_spec found
-  have facts := instruction d may.1 b natives (Classical.choose found) spec.1 spec.2.1 spec.2.2.1 spec.2.2.2.1
-    spec.2.2.2.2.1 spec.2.2.2.2.2.1 spec.2.2.2.2.2.2.1 spec.2.2.2.2.2.2.2
+  have facts := instruction d may.1 b natives (Classical.choose found) spec.1 spec.2.1 spec.2.2.1 spec.2.2.2.2.1
+    spec.2.2.2.2.2.1 spec.2.2.2.2.2.2.1 spec.2.2.2.2.2.2.2.1 spec.2.2.2.2.2.2.2.2
   { program := d.core.key
     entry := Percolator.Core.program
     data := d.request
@@ -424,8 +456,8 @@ end Witness
 
 /-! ### An example with every premise -/
 
-theorem wouldPay (kind : PoolKind) : (WithdrawExamples.attempt kind false false).CoreWouldPay := by
-  unfold Audit.Withdraw.CoreWouldPay
+theorem ready (kind : PoolKind) : Ready (WithdrawExamples.attempt kind false false) := by
+  unfold Ready
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · cases kind
     all_goals
@@ -447,7 +479,7 @@ theorem wouldPay (kind : PoolKind) : (WithdrawExamples.attempt kind false false)
 theorem real (kind : PoolKind) : ∃ d : Audit.Withdraw kind,
     d.ok ∧ d.Allowed ∧ d.CoreWouldPay ∧ d.CoreAnswers ∧ d.CoreIsDeployed ∧
     Percolator.Core.Audit.VaultCovers d.c d.core.key d.dex.key d.vault.key := by
-  have would := wouldPay kind
+  have would := ready kind
   have formed : (WithdrawExamples.attempt kind false false).WellFormed := WithdrawExamples.formed ..
   have may : (WithdrawExamples.attempt kind false false).Allowed :=
     ⟨formed, WithdrawExamples.lives .., (WithdrawExamples.due ..).1, (WithdrawExamples.due ..).2⟩
@@ -481,7 +513,7 @@ theorem real (kind : PoolKind) : ∃ d : Audit.Withdraw kind,
           unfold PinnedUnlinked
           decide +kernel }
   have may' : d.Allowed := (same_rules _ d.cpi d.linked policy d.unlinked).1 may
-  have would' : d.CoreWouldPay := would
+  have would' : d.CoreWouldPay := would_of d may' would
   have request : d.request = (WithdrawExamples.attempt kind false false).request := by
     have payout : d.payout = (WithdrawExamples.attempt kind false false).payout :=
       (same_rules _ d.cpi d.linked policy d.unlinked).2.symm
@@ -489,16 +521,15 @@ theorem real (kind : PoolKind) : ∃ d : Audit.Withdraw kind,
     rw [payout]
     cases kind
     all_goals rfl
-  have answers : d.CoreAnswers := fun c₁ others same _ _ => by
+  have answers : d.CoreAnswers := fun c₁ ⟨others, same⟩ _ _ => by
     rw [request]
     exact accepts c₁ others same
   exact ⟨d, succeeds d may' would' answers, may', would', answers, deployed, WithdrawPremises.covered kind⟩
 
 theorem promises : Withdraw.Promises :=
   ⟨WithdrawPromises.onlyAndAlways, succeeds, WithdrawPromises.pays, WithdrawPromises.poolHasFewer,
-    WithdrawPromises.receiptHasFewer, WithdrawPromises.othersDoNotLose, WithdrawPromises.nothingElse,
-    WithdrawOrForfeit.nobody_is_stuck, payoutArrives, WithdrawAfterRequest.leadsOut, stand_in.1,
-    stand_in.2, WithdrawAfterRequest.example_, WithdrawPremises.stuck_premises, real⟩
+    WithdrawPromises.receiptHasFewer, WithdrawPromises.nothingElse, WithdrawOrForfeit.nobody_is_stuck, payoutArrives,
+    stand_in.1, stand_in.2, WithdrawPremises.leaves, ExitRow.leaves, real⟩
 
 end Percolator.Insurance.Proofs.WithdrawRealCore
 

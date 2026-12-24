@@ -227,7 +227,7 @@ theorem accepts (kind : PoolKind) : (attempt kind).CoreAccepts := by
     cases kind
     all_goals decide +kernel
   have asked_ : (attempt kind).asked = asked := rfl
-  refine ⟨?_, fun c₁ others _ => ?_⟩
+  refine ⟨?_, fun c₁ ⟨others, _⟩ => ?_⟩
   · change ∀ a ∈ [(chain kind).acctOrEmpty abiDexKey, (chain kind).acctOrEmpty abiWMktKey,
       (chain kind).acctOrEmpty abiWDestKey, (chain kind).acctOrEmpty abiVaultKey], a.executable = false
     cases kind

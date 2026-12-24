@@ -33,8 +33,8 @@ BUFFER POOL. The value of a share is the buffer divided by all shares.
 5. So over a history in which the buffer pays for no loss, it never falls.
 
 BOTH.
-6. The market's key for this money is the pool the whole time, and the pool's rules stay. Nobody can change either. The
-   market cannot be closed while anything is behind the pool.
+6. The market's key for this money is the pool the whole time, and nobody can change it. (Nor the pool's own rules:
+   `PoolRulesStay` in `InsuranceHistory`.) The market cannot be closed while anything is behind the pool.
    WARNING: the first 1000 shares of a pool stay locked for ever, and what is behind them stays too. So a market whose
    pool ever got a deposit can normally never be closed.
 
@@ -167,12 +167,10 @@ def BufferNeverFallsOtherwise : Prop := ∀ (ins core : Deployment) (k : Pubkey)
     ∀ r ∈ runs, k ∉ r.signers → backing core (poolAt a k) k r.before ≤ backing core (poolAt a k) k r.after) c es c' →
   NoLess core c c' k
 
-/-- 6. The pool's rules stay, only its number of shares changes. In every step the market keeps the pool as its key, or
-    an instruction of Core closed the market while nothing was behind the pool. -/
-def TheKeyStays : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain), Pooled ins core c k →
-  ((∃ es, HistoryPath (AnyStep ins core) c es c') →
-    poolAt c' k = { poolAt c k with totalShares := (poolAt c' k).totalShares }) ∧
-  ∀ e runs, Step ins core c e runs c' → Paired core c k → Paired core c' k ∨ ∃ r ∈ runs,
+/-- 6. In every step the market keeps the pool as its key, or an instruction of Core closed the market while nothing was
+    behind the pool. -/
+def TheKeyStays : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain) (e : TxEntry) runs,
+  Pooled ins core c k → Step ins core c e runs c' → Paired core c k → Paired core c' k ∨ ∃ r ∈ runs,
     PairedWith core (poolAt c k) k r.before ∧ backing core (poolAt c k) k r.before = 0 ∧
     (r.after.acctOrEmpty (poolAt c k).market).data.size = 0
 

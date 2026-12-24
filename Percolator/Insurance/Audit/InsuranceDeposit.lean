@@ -1,7 +1,10 @@
 import LeanSVM.Verify.HandlerMeets
 import Percolator.Insurance.Audit.InsuranceWithdraw
 
-/-! Promises of Op 1 `Deposit`.
+/-!
+# Insurance Op 1 `Deposit`
+
+You pay into the insurance or the buffer of a market and get shares of the pool.
 
 WARNING: while the market has lent out insurance money, an insurance pool takes no deposit. It takes them again once the
 money is repaid, which happens when losing portfolios are refreshed. Anybody can do that.
@@ -9,7 +12,11 @@ money is repaid, which happens when losing portfolios are refreshed. Anybody can
 WARNING: a pool can name any program as Core, and this promise cannot tell a real one from a false one. Look at
 `percolatorProg` and at the market's insurance or buffer key before you pay in.
 
-Data after the first 17 bytes is ignored. -/
+WARNING: a deposit into an old receipt starts the time for which the Incentives program pays it anew, for all its
+shares. So collect there first.
+
+Data after the first 17 bytes is ignored.
+-/
 
 namespace Percolator.Insurance.Audit
 open LeanSVM LeanSVM.Verify Percolator.InsuranceModule
@@ -83,14 +90,10 @@ def kind : PoolKind := if d.pool.before.poolKind = 0 then .insurance else .buffe
     deployed, so it is assumed. -/
 def CoreIsDeployed : Prop := Deployed d.core.key Percolator.Core.program d.cpi d.linked
 
-/-- Core accepts this payment. When it asks, the pool and the receipt have their new data, of the same length, and
-    everything else is as it was. The accounts that Core may write to are not programs. -/
+/-- Core accepts this payment. The accounts that Core may write to are not programs. -/
 def CoreAccepts : Prop :=
   (∀ a ∈ [d.dex.old, d.mkt.old, d.src.old, d.vault.old], a.executable = false) ∧
-  ∀ c₁ : Chain, (∀ k, k ≠ d.pool.key → k ≠ d.receipt.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k) →
-    (∀ k, c₁.acctOrEmpty k = { d.c.acctOrEmpty k with data := (c₁.acctOrEmpty k).data } ∧
-      (c₁.acctOrEmpty k).data.size = (d.c.acctOrEmpty k).data.size) →
-    Accepts d.cpi d.core.key d.request d.asked c₁
+  ∀ c₁, Shown d.c c₁ d.pool.key d.receipt.key → Accepts d.cpi d.core.key d.request d.asked c₁
 end Deposit
 
 /-- 1. A deposit succeeds only when it is allowed. When it is allowed and Core accepts, it succeeds. -/
@@ -130,12 +133,9 @@ def Deposit.OnlyRoundingIsLost : Prop := ∀ d : Deposit, d.ok →
   (d.total ≠ 0 → d.cash * d.newTotal ≤ (d.cash + d.amount) * d.total ∧
     (d.amount - d.worth) * d.newTotal < d.newTotal + d.cash)
 
-/-- 6. No other account of this program loses anything: its data and owner stay, and it has no fewer lamports. (A called
-    program may give lamports to an account that you pass to it.) -/
+/-- 6. No other account of this program loses anything, also one that you pass to Core (`Untouched`). -/
 def Deposit.NothingElseOfOurs : Prop := ∀ (d : Deposit) k, d.ok → k ≠ d.pool.key → k ≠ d.receipt.key →
-  let old := d.c.acctOrEmpty k
-  let new := d.committed.acctOrEmpty k
-  old.owner = d.pid → new = { old with lamports := new.lamports } ∧ old.lamports ≤ new.lamports
+  Untouched d.c d.committed d.pid k
 
 /-- 7. If Core is the real one, the money arrives: exactly `amount` leaves your token account for the vault of the
     dex, the market's insurance or buffer, by the kind of the pool, is that much larger, and the rest of the market is
@@ -154,6 +154,5 @@ def Deposit.SomeCallSucceeds : Prop :=
   ∀ kind, ∃ d : Deposit, d.ok ∧ d.kind = kind ∧ d.CoreIsDeployed
 def Deposit.Promises : Prop :=
   OnlyAndAlwaysIfAllowed ∧ AsksCoreForPayment ∧ PoolHasMore ∧ ReceiptHasMore ∧ OnlyRoundingIsLost ∧
-  NothingElseOfOurs ∧
-  TheMoneyArrives ∧ SomeCallSucceeds
+  NothingElseOfOurs ∧ TheMoneyArrives ∧ SomeCallSucceeds
 end Percolator.Insurance.Audit

@@ -164,7 +164,7 @@ theorem works_if (may : d.Allowed) (accepts : d.CoreAccepts) : d.ok := by
         rw [writes]
         simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
         exact ⟨a, b⟩
-      refine asks c₁ others fun k => ?_
+      refine asks c₁ ⟨others, fun k => ?_⟩
       by_cases listed : k ∈ (d.writes (deposit d.c.slot) (view d) (plan d)).map Prod.fst
       · obtain ⟨p, member, rfl⟩ := List.mem_map.mp listed
         cases get : d.c.accts p.1 with
@@ -315,11 +315,47 @@ theorem ours_kept (ok : d.ok) : ∃ v b, d.KeepsOurs (deposit d.c.slot) v b := b
   exact ⟨v, b, d.calls_keep_ours deposit dispatch_rows row (safe _) (bounded _) sized (when_ := fun _ _ _ => true)
     (fun _ _ _ _ => rfl) other ok read computed⟩
 
-theorem others : Deposit.NothingElseOfOurs := fun d q ok pool receipt own => by
+/-- What a call leaves of an account that the handler does not write. -/
+theorem untouched {c c' : Chain} {pid k : Pubkey}
+    (ours : (c.acctOrEmpty k).owner = pid → c'.acctOrEmpty k =
+      { c.acctOrEmpty k with lamports := (c'.acctOrEmpty k).lamports } ∧
+      (c.acctOrEmpty k).lamports ≤ (c'.acctOrEmpty k).lamports)
+    (given : (c.acctOrEmpty k).owner ≠ pid → (c'.acctOrEmpty k).owner = pid → ∀ i,
+      i < (c'.acctOrEmpty k).data.size → i < 10240 → (c'.acctOrEmpty k).data.get! i = 0) : Untouched c c' pid k := by
+  unfold Untouched
+  dsimp only
+  split
+  · next own => exact ours own
+  · next other =>
+    intro own
+    have zero (i : Nat) (few : i < 4) : byteArrayRead (c'.acctOrEmpty k).data i = 0 := by
+      by_cases inside : i < (c'.acctOrEmpty k).data.size
+      · refine Eq.trans ?_ (given other own i inside (by omega))
+        unfold byteArrayRead
+        rw [dite_eq_left inside]
+        exact (getElem!_pos (c'.acctOrEmpty k).data.data i inside).symm
+      · exact dite_eq_right inside
+    unfold byteArrayReadU32
+    simp only [zero _ (by decide : 0 < 4), zero _ (by decide : 0 + 1 < 4), zero _ (by decide : 0 + 2 < 4),
+      zero _ (by decide : 0 + 3 < 4)]
+    decide
+
+/-- `Untouched`, for an account that is ours already. -/
+theorem ours_stay {c c' : Chain} {pid k : Pubkey} (kept : Untouched c c' pid k)
+    (own : (c.acctOrEmpty k).owner = pid) : c'.acctOrEmpty k =
+      { c.acctOrEmpty k with lamports := (c'.acctOrEmpty k).lamports } ∧
+      (c.acctOrEmpty k).lamports ≤ (c'.acctOrEmpty k).lamports := by
+  unfold Untouched at kept
+  dsimp only at kept
+  rwa [ite_eq_left own] at kept
+
+theorem others : Deposit.NothingElseOfOurs := fun d q ok pool receipt => by
   obtain ⟨_, _, kept⟩ := ours_kept d ok
-  exact kept.others d (fun i => match i with
-      | 0 => pool
-      | 1 => receipt) own
+  have apart : ∀ i, q ≠ d.inputs.key ((deposit d.c.slot).targets i) := fun i => match i with
+    | 0 => pool
+    | 1 => receipt
+  exact untouched (fun own => kept.others d apart own) (fun other own i inside small =>
+    kept.given d apart other own inside small)
 
 end Percolator.Insurance.Proofs.DepositPromises
 

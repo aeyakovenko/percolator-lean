@@ -158,7 +158,7 @@ theorem make_ok (kind : PoolKind) : (make kind).ok := by
     unfold InitPoolCall.OnChain UsualRent
     cases kind
     all_goals decide +kernel
-  refine (InitPoolPromises.promises.1.2 _ (make kind) onChain).mpr ?_
+  refine (InitPoolPromises.promises.1.2 _ (make kind)).2 onChain ?_
   have there := address kind
   revert there onChain
   cases kind

@@ -98,6 +98,7 @@ theorem lent_requested : (request false 3 1_000).ok := by
     by decide +kernel, by decide +kernel, by decide +kernel⟩, by decide +kernel, by decide +kernel, by decide +kernel,
     by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
+/-- All insurance is lent out: the shares can be requested, and not forfeited. -/
 theorem lent_not_forfeited : ¬ (forfeit 3).ok := by
   refine (ForfeitPromises.request_or_forfeit (forfeit 3) (request false 3 1_000) rfl (well_formed 3)
     ((RequestPromises.only_and_always.2 _).mp lent_requested).1 ?_ ?_ ?_ ?_ ?_ ?_).mp lent_requested
@@ -112,8 +113,7 @@ theorem forfeit_promises : Forfeit.Promises :=
     ForfeitPromises.nothing_else,
     ⟨⟨_, gone, by decide +kernel⟩, _, empty, by
       unfold IsMarketOf
-      decide +kernel⟩, ForfeitPromises.request_or_forfeit,
-    forfeit 3, request false 3 1_000, rfl, by decide +kernel, lent_requested, lent_not_forfeited⟩
+      decide +kernel⟩⟩
 
 end Percolator.Insurance.Proofs.ExitExamples
 

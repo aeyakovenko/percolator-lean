@@ -2,7 +2,7 @@ import LeanSVM.Verify.TransactionHandler
 import LeanSVM.Verify.ExactAccounts
 import Percolator.Insurance.Impl.Cancel
 import Percolator.Insurance.Proofs.Records
-import Percolator.Insurance.Audit.InsuranceCancel
+import Percolator.Insurance.Audit.InsuranceRequest
 
 /-!
 # Percolator.Insurance.Proofs.CancelRun

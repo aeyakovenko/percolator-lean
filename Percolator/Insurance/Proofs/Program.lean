@@ -1,5 +1,5 @@
 import LeanSVM.Verify.HandlerMeets
-import Percolator.Insurance.Audit.InsuranceProgram
+import Percolator.Insurance.Audit.InsuranceAll
 
 /-! # `InsuranceModule.dispatch` runs only the handlers of its table -/
 set_option autoImplicit false
@@ -7,7 +7,7 @@ set_option autoImplicit false
 namespace Percolator.Insurance.Proofs.Program
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.CheckedDispatch Percolator.InsuranceModule
 
-theorem onlyListed : Percolator.Insurance.Audit.Program.OnlyListed := by
+theorem onlyListed : Percolator.Insurance.Audit.OnlyListed := by
   intro c c' ms sg ix pid bounds ran
   rw [dispatch_rows] at ran
   obtain ⟨long, _, member, _⟩ := ran.row bounds (by decide)

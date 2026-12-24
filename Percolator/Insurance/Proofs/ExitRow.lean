@@ -1,7 +1,8 @@
 import Percolator.Insurance.Proofs.CancelPromises
 import Percolator.Insurance.Proofs.ClosePromises
 import Percolator.Insurance.Proofs.ExitExamples
-import Percolator.Insurance.Proofs.WithdrawRealCore
+import Percolator.Insurance.Proofs.WithdrawAfterRequest
+import Percolator.Insurance.Proofs.WithdrawPremises
 
 /-!
 An example of a whole row for the pages of `Cancel`, `Request`, `Withdraw` and `CloseReceipt`: cancel, request again for
@@ -81,7 +82,7 @@ def withdraw : Audit.Withdraw .insurance where
   c := atWithdraw
   pid := insPid
   sg := [insOwnerKey]
-  ix := ⟨(PoolKind.insurance.withdrawOp :: (u64ToLeBytes 1_000 ++ u64ToLeBytes 5_000)).toArray⟩
+  ix := ⟨(PoolKind.insurance.withdrawOp :: (u64ToLeBytes 1_000 ++ u64ToLeBytes 1)).toArray⟩
   metas := metas
   cpi := othersAccept
   linked := []
@@ -105,7 +106,7 @@ theorem formed : withdraw.WellFormed := by
     by decide +kernel, by decide +kernel, by decide +kernel, gate, ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl⟩
 
 theorem accepts : withdraw.CoreAccepts := by
-  refine ⟨by decide +kernel, fun c₁ _ same =>
+  refine ⟨by decide +kernel, fun c₁ ⟨_, same⟩ =>
     DepositExamples.takes (show abiVaultPid ≠ _ by decide) (show abiVaultPid ≠ _ by decide) fun a listed => ?_⟩
   rw [(same a.1).2]
   have passed : a.1 ∈ metas.map TxAccMeta.key := by
@@ -120,16 +121,54 @@ theorem accepts : withdraw.CoreAccepts := by
   rw [← is]
   exact small m member
 
+theorem due : withdraw.Due := by
+  unfold Audit.Withdraw.Due Audit.Withdraw.waits
+  decide +kernel
+
+/-- The other way out, on the same accounts. -/
+def forfeit : Audit.Forfeit where
+  c := atWithdraw
+  pid := insPid
+  sg := [insOwnerKey]
+  ix := ⟨#[6]⟩
+  metas := [⟨pool, true⟩, ⟨insReceiptKey, true⟩, ⟨insOwnerKey, false⟩, ⟨abiWMktKey, false⟩]
+  cpi := defaultCpiHandler
+  linked := []
+  returns := fun _ _ => none
+  enough := Nat.le_refl 4
+  fits := TxBuilderAuto.agaveTxBounds_of_slot_sizes (show 4 ≤ _ by decide) (by decide) fun m member =>
+    Nat.le_trans (by
+      revert m
+      decide +kernel : (atWithdraw.acctOrEmpty m.key).data.size ≤ 10_000) (by decide)
+  opcode := by decide +kernel
+  policy := defaultCpiHandler_satisfies_cpiPolicyNested insPid
+  unlinked := unlinked_nil
+
+/-- Two attempts that meet every condition of `NobodyIsStuck`, in a pool with a waiting time. -/
+theorem leaves : ∃ (w : Audit.Withdraw .insurance) (f : Forfeit), w.Leaves f ∧ w.waits ∧ 0 < w.payout := by
+  have forfeit_formed : forfeit.WellFormed := by
+    unfold Forfeit.WellFormed Attempt.Distinct IsRecord
+    exact ⟨rfl, by decide +kernel, .head _, rfl, rfl, by decide +kernel, by decide +kernel, by decide +kernel,
+      by decide +kernel, by decide +kernel⟩
+  have live : LiveChain atWithdraw := fun k a get => by
+    have all : ∀ a ∈ accounts (receipt 1_000 180 5_000 80), a.lamports ≠ 0 := by decide +kernel
+    exact all a (WithdrawPremises.found get)
+  refine ⟨withdraw, forfeit, ⟨rfl, formed, forfeit_formed, due, by decide +kernel, by decide +kernel, fun _ => ?_,
+    fun _ => accepts, live⟩, ?_, by decide +kernel⟩
+  · decide +kernel
+  · unfold Audit.Withdraw.waits
+    decide +kernel
+
 /-- The four calls succeed, and the receipt of each is the one that the call before left. Only the closing runs on the
 chain that the call before it left. The other three each run on a chain built with that receipt (`atStart`,
 `atRequest`, `atWithdraw`). -/
 theorem concrete_row : ∃ (a : Cancel) (r : Request) (w : Withdraw .insurance) (e : CloseReceipt),
     a.ok ∧ r.ok ∧ w.ok ∧ e.ok ∧ a.receipt.before.pendingWithdrawShares ≠ 0 ∧
-    r.receipt.before = a.receipt.after ∧ w.Follows r ∧ e.c = w.after ∧ e.receipt.old = w.receipt.new ∧
-    r.amount = a.receipt.before.shares ∧ w.shares = r.amount.toNat ∧ e.receipt.Closed := by
+    r.receipt.before = a.receipt.after ∧ WithdrawAfterRequest.Follows w r ∧ e.c = w.after ∧
+    e.receipt.old = w.receipt.new ∧ r.amount = a.receipt.before.shares ∧ w.shares = r.amount.toNat ∧
+    e.receipt.Closed := by
   have cancels := CancelPromises.cancel_promises
   have requests := ExitExamples.request_promises
-  have withdraws := WithdrawRealCore.promises
   have closes := ClosePromises.close_promises
   have first : cancel.ok := (cancels.1.2 cancel).mpr (by
     unfold Cancel.Allowed Attempt.Distinct IsRecord
@@ -151,17 +190,14 @@ theorem concrete_row : ∃ (a : Cancel) (r : Request) (w : Withdraw .insurance) 
       UInt64.toNat_inj.mp (limit.trans (by decide +kernel))
     rw [now, u, l]
     decide +kernel
-  have follows : withdraw.Follows request :=
+  have follows : WithdrawAfterRequest.Follows withdraw request :=
     ⟨by decide +kernel, queued, by decide +kernel, by decide +kernel⟩
   have may : withdraw.Allowed := by
-    refine ⟨formed, ?_, ?_, by decide +kernel, by decide +kernel⟩
-    · unfold Audit.Withdraw.MarketLives IsMarketOf
-      decide +kernel
-    · unfold Audit.Withdraw.Due Audit.Withdraw.waits
-      decide +kernel
-  have third : withdraw.ok := (withdraws.1.2 withdraw).2 may accepts
-  obtain ⟨_, _, _, _, fewer, _, nothing, _⟩ := withdraws
-  obtain ⟨sum, only, record, _, waited⟩ := fewer withdraw third
+    refine ⟨formed, ?_, due, by decide +kernel, by decide +kernel⟩
+    unfold Audit.Withdraw.MarketLives IsMarketOf
+    decide +kernel
+  have third : withdraw.ok := (WithdrawPromises.onlyAndAlways.2 withdraw).2 may accepts
+  obtain ⟨sum, only, record, _, waited⟩ := WithdrawPromises.receiptHasFewer withdraw third
   have empty : withdraw.receipt.after.shares = 0 := by
     have : withdraw.receipt.before.shares.toNat = 1_000 := by decide +kernel
     have : withdraw.shares = 1_000 := by decide +kernel
@@ -175,7 +211,7 @@ theorem concrete_row : ∃ (a : Cancel) (r : Request) (w : Withdraw .insurance) 
     exact same.trans (by decide +kernel)
   have payer : withdraw.after.acctOrEmpty insOwnerKey = atWithdraw.acctOrEmpty insOwnerKey := by
     have kept : withdraw.committed.acctOrEmpty insOwnerKey = atWithdraw.acctOrEmpty insOwnerKey :=
-      (nothing withdraw third).1 insOwnerKey (by decide +kernel)
+      (WithdrawPromises.nothingElse withdraw third).1 insOwnerKey (by decide +kernel)
     exact (withdraw.after_acct third (Or.inr kept)).trans kept
   have left_ : withdraw.after.acctOrEmpty insReceiptKey = withdraw.receipt.new := rfl
   have shape : withdraw.receipt.new = { withdraw.receipt.old with data := withdraw.receipt.new.data } := only.2.1

@@ -4,7 +4,7 @@ import Percolator.Insurance.Proofs.WithdrawPromises
 /-!
 # Percolator.Insurance.Proofs.WithdrawOrForfeit
 
-Sentence 7 of `Audit/InsuranceWithdraw.lean`: in a pool without a waiting time for withdrawals nobody is stuck.
+Sentence 6 of `Audit/InsuranceWithdraw.lean`: nobody is stuck.
 -/
 set_option autoImplicit false
 
@@ -24,10 +24,9 @@ theorem lives_of_data {c : Chain} (live : LiveChain c) (k : Pubkey) (some_ : 0 <
   | some a => exact live _ a get
 
 theorem nobody_is_stuck : Withdraw.NobodyIsStuck := by
-  intro kind w f same well formed due free all least accepts live
+  intro kind w f ⟨same, well, formed, due, all, least, requested, accepts, live⟩
   obtain ⟨c, pid, pool, receipt, owner, mkt⟩ : w.c = f.c ∧ w.pid = f.pid ∧ w.pool.key = f.pool.key ∧
       w.receipt.key = f.receipt.key ∧ w.owner.key = f.owner.key ∧ w.mkt.key = f.mkt.key := by
-    unfold Audit.Withdraw.SameAs at same
     simpa only [Prod.mk.injEq] using same
   obtain ⟨some_, held, total, _, _⟩ := id due
   have poolOld : f.pool.old = w.pool.old := by
@@ -66,7 +65,14 @@ theorem nobody_is_stuck : Withdraw.NobodyIsStuck := by
     have part_ : w.shares * w.cash / w.total = 0 := by
       unfold Audit.Withdraw.payout at zero
       dsimp only at zero
-      rwa [ite_eq_right free] at zero
+      split at zero
+      · next waits =>
+        obtain ⟨same, limit⟩ := requested waits
+        have most : w.shares * w.receipt.before.exitCapPayout.toNat / w.requested ≠ 0 := by
+          rw [same, Nat.mul_div_cancel_left _ some_]
+          exact fun none => limit (UInt64.toNat_inj.mp none)
+        omega
+      · exact zero
     by_cases lent : kind = .insurance ∧ w.mkt.before.insFronted ≠ 0
     · exact .inr (.inr ⟨⟨funded, lives⟩, zero, lent.1, lent.2⟩)
     refine .inr (.inl (forfeits ?_))

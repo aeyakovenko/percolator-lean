@@ -1,5 +1,5 @@
 import LeanSVM.Verify.HandlerMeets
-import Percolator.Insurance.Audit.InsuranceCancel
+import Percolator.Insurance.Audit.InsuranceRequest
 import Percolator.Insurance.Proofs.ClosePromises
 import Percolator.Insurance.Proofs.CancelRun
 import Percolator.Insurance.Abi.Insurance
@@ -7,7 +7,7 @@ import Percolator.Insurance.Abi.Insurance
 /-!
 # Percolator.Insurance.Proofs.CancelPromises
 
-Op 5: each promise of `Audit/InsuranceCancel.lean`, on the deployed dispatcher.
+Op 5: each promise about `Cancel` in `Audit/InsuranceRequest.lean`, on the deployed dispatcher.
 -/
 set_option autoImplicit false
 

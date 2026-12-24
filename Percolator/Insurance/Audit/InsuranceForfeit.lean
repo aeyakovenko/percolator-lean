@@ -1,6 +1,12 @@
 import Percolator.Insurance.Audit.InsuranceRequest
 
-/-! Promises of Op 6 `Forfeit`. -/
+/-!
+# Insurance Op 6 `Forfeit`
+
+You give up shares that are worth nothing. In a pool with a waiting time, shares can be requested exactly when they
+cannot be forfeited, so also while all insurance is lent out (`request_or_forfeit` in `Proofs/ForfeitPromises.lean`).
+That nobody is stuck is sentence 6 of `InsuranceWithdraw`.
+-/
 
 namespace Percolator.Insurance.Audit
 open LeanSVM LeanSVM.Verify Percolator.InsuranceModule
@@ -58,25 +64,6 @@ def Forfeit.NothingElse : Prop := ∀ d : Forfeit, d.ok →
 def Forfeit.SomeCallSucceeds : Prop := (∃ d : Forfeit, d.ok ∧ d.c.accts d.mkt.key = none) ∧
   ∃ d : Forfeit, d.ok ∧ IsMarketOf d.pool.before d.mkt
 
-/-- The two attempts are by the same owner, on the same accounts, at the same moment. -/
-def Forfeit.SameAs (f : Forfeit) (r : Request) : Prop :=
-  (r.c, r.pid, r.pool.key, r.receipt.key, r.owner.key, r.mkt.key) =
-    (f.c, f.pid, f.pool.key, f.receipt.key, f.owner.key, f.mkt.key)
-
-/-- 6. Whoever holds shares in a pool with a waiting time can do exactly one of two things with all of them: request
-    them, or forfeit them. So nobody is stuck, and nobody can give up shares that a request would accept.
-    `f` and `r` are two well formed attempts. No request is open: whoever has one can withdraw it later or cancel it. A
-    pool without a waiting time has no requests, there `Withdraw` takes this place. -/
-def Forfeit.RequestOrForfeit : Prop := ∀ (f : Forfeit) (r : Request), f.SameAs r → f.WellFormed → r.WellFormed →
-  r.amount = r.receipt.before.shares → 0 < r.amount → r.amount ≤ r.pool.before.totalShares →
-  r.receipt.before.pendingWithdrawShares = 0 → r.pool.before.withdrawDelaySlots ≠ 0 →
-  r.c.slot.toNat + r.pool.before.withdrawDelaySlots.toNat < 2 ^ 64 → (r.ok ↔ ¬ f.ok)
-
-/-- 7. An example of 6: all insurance is lent out at the moment. The shares can be requested, and not forfeited. -/
-def Forfeit.LentIsNotLost : Prop :=
-  ∃ (f : Forfeit) (r : Request), f.SameAs r ∧ r.mkt.before.insurance = 0 ∧ r.ok ∧ ¬ f.ok
-
 def Forfeit.Promises : Prop :=
-  OnlyAndAlwaysIfAllowed ∧ ReceiptIsEmpty ∧ PoolHasFewer ∧ NothingElse ∧ SomeCallSucceeds ∧ RequestOrForfeit ∧
-  LentIsNotLost
+  OnlyAndAlwaysIfAllowed ∧ ReceiptIsEmpty ∧ PoolHasFewer ∧ NothingElse ∧ SomeCallSucceeds
 end Percolator.Insurance.Audit

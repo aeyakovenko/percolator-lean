@@ -1,19 +1,50 @@
 import LeanSVM.Verify.PromiseHandler
 import LeanSVM.Verify.Hygiene
-import Percolator.Insurance.Audit.InsuranceEarning
+import Percolator.Insurance.Audit.InsuranceAll
 import Percolator.Insurance.Proofs.CancelPromises
 import Percolator.Insurance.Proofs.ClosePromises
 import Percolator.Insurance.Proofs.ExitExamples
 import Percolator.Insurance.Proofs.InitPoolPromises
+import Percolator.Insurance.Proofs.Program
 import Percolator.Insurance.Proofs.WithdrawPromises
 
-/-! Nobody earns for time before the shares were there: every instruction of this program. -/
+/-!
+# Since when the shares of a receipt earn
+
+The Incentives program pays a receipt for its shares that are not requested, for every slot since `startSlot`. So an
+instruction that adds such shares, or that makes a receipt, must set `startSlot` to the present slot. It holds for every
+instruction of this program, and follows from the promises of its operations.
+-/
 set_option autoImplicit false
 
 namespace Percolator.Insurance.Proofs.EarningPromises
 
 open LeanSVM LeanSVM.Verify
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Audit
+
+/-- The shares that earn: those that are not requested. -/
+def earning (r : Receipt) : Nat := r.shares.toNat - r.pendingWithdrawShares.toNat
+
+/-- The account holds a receipt of this program: its owner, size and mark. -/
+def HoldsReceipt (a : ChainAcct) (pid : Pubkey) : Prop :=
+  a.owner = pid ∧ a.data.size = Receipt.size.toNat ∧ byteArrayReadU32 a.data 0 = Receipt.marker
+
+/-- Every receipt that is there after the call, also one that the call does not name, was there before, in the same
+    pool, with the same start and no more shares earning, or else its time starts now. -/
+def NobodyEarnsForEarlierTime {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) : Prop :=
+  ∀ k,
+    let old := d.c.acctOrEmpty k
+    let new := d.after.acctOrEmpty k
+    let was := Receipt.readBytes old.data
+    let is_ := Receipt.readBytes new.data
+    IsRecord new d.pid Receipt.size Receipt.marker →
+    (HoldsReceipt old d.pid →
+      is_.pool = was.pool ∧ (is_.startSlot = d.c.slot ∨ is_.startSlot = was.startSlot ∧ earning is_ ≤ earning was)) ∧
+    (¬ HoldsReceipt old d.pid → is_.startSlot = d.c.slot)
+
+/-- Every instruction, whoever sends it and with whatever accounts. -/
+def NobodyEarnsEarlier : Prop := ∀ (op : UInt8) (d : Attempt InsuranceModule.dispatch op 0), d.ok →
+  NobodyEarnsForEarlierTime d
 
 section
 variable {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n)
@@ -54,30 +85,16 @@ theorem fair_paid (ok : d.ok) {k : Pubkey} {lamports : UInt64}
   have same : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := d.after_survivor ok record.1
   exact fair_kept d (by rw [same, paid]) (by rw [same, paid]) record
 
-/-- An account that a call may have written, and the handler did not: one of this program kept its data, and one that
-    the called program handed over is empty, so it is no receipt. -/
-theorem fair_called (ok : d.ok) {k : Pubkey}
-    (ours : (d.c.acctOrEmpty k).owner = d.pid → d.committed.acctOrEmpty k =
-      { d.c.acctOrEmpty k with lamports := (d.committed.acctOrEmpty k).lamports })
-    (given : (d.c.acctOrEmpty k).owner ≠ d.pid → (d.committed.acctOrEmpty k).owner = d.pid → ∀ i,
-      i < (d.committed.acctOrEmpty k).data.size → i < 10240 → (d.committed.acctOrEmpty k).data.get! i = 0) :
-    Fair d k := by
-  by_cases own : (d.c.acctOrEmpty k).owner = d.pid
-  · exact fair_paid d ok (ours own)
+/-- An account that a call may have written, and the handler did not. -/
+theorem fair_called (ok : d.ok) {k : Pubkey} (kept : Untouched d.c d.committed d.pid k) : Fair d k := by
+  unfold Untouched at kept
+  dsimp only at kept
+  split at kept
+  · exact fair_paid d ok kept.1
   · intro record
     have same : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := d.after_survivor ok record.1
     rw [same] at record
-    obtain ⟨_, owner, size, marker⟩ := record
-    have size : (d.committed.acctOrEmpty k).data.size = Receipt.size.toNat := size
-    have large : 4 ≤ Receipt.size.toNat ∧ Receipt.size.toNat ≤ 10240 := by decide
-    have zero (i : Nat) (few : i < 4) : byteArrayRead (d.committed.acctOrEmpty k).data i = 0 :=
-      given own owner i (by omega) (by omega)
-    have blank : byteArrayReadU32 (d.committed.acctOrEmpty k).data 0 = 0 := by
-      unfold byteArrayReadU32
-      simp only [zero _ (by decide : 0 < 4), zero _ (by decide : 0 + 1 < 4), zero _ (by decide : 0 + 2 < 4),
-        zero _ (by decide : 0 + 3 < 4)]
-      decide
-    exact absurd (blank.symm.trans marker) (by decide)
+    exact absurd ((kept record.2.1).symm.trans record.2.2.2) (by decide)
 
 end
 
@@ -174,7 +191,7 @@ theorem deposit (d : Deposit) (ok : d.ok) : NobodyEarnsForEarlierTime d := fun k
     intro _
     have after : Receipt.readBytes (d.after.acctOrEmpty d.receipt.key).data = _ :=
       (DepositPromises.receipt_has_more d ok).1
-    have allowed := ((DepositPromises.did d ok).1).1
+    have allowed := ((DepositPromises.only_and_always.2 d).1 ok).1
     refine ⟨fun held => ?_, fun _ => ?_⟩
     · have same : d.receipt.before.pool = d.pool.key := by
         rcases allowed.2.2.2.2.2.1 with first | used
@@ -188,12 +205,7 @@ theorem deposit (d : Deposit) (ok : d.ok) : NobodyEarnsForEarlierTime d := fun k
       intro record
       have size : d.pool.new.data.size = Pool.size.toNat := (DepositPromises.pool_has_more d ok).2.2.2.2.2.1
       exact absurd (record.2.2.1.symm.trans size) (by decide)
-    · obtain ⟨_, _, kept⟩ := DepositPromises.ours_kept d ok
-      have apart : ∀ i, k ≠ d.inputs.key ((InsuranceModule.deposit d.c.slot).targets i) := fun i => match i with
-        | 0 => pool
-        | 1 => receipt
-      exact fair_called d ok (fun own => (kept.others d apart own).1)
-        (fun own now i inside small => kept.given d apart own now inside small)
+    · exact fair_called d ok (DepositPromises.others d k ok pool receipt)
 
 theorem withdraw {kind : PoolKind} (d : Withdraw kind) (ok : d.ok) : NobodyEarnsForEarlierTime d := fun k => by
   change Fair d k
@@ -201,7 +213,7 @@ theorem withdraw {kind : PoolKind} (d : Withdraw kind) (ok : d.ok) : NobodyEarns
   · subst receipt
     intro _
     obtain ⟨fewer, _, _, plain, queued⟩ := WithdrawPromises.receiptHasFewer d ok
-    have held := (WithdrawPromises.did d ok).1.1.2.2.2.2.1.2
+    have held := ((WithdrawPromises.onlyAndAlways.2 d).1 ok).1.2.2.2.2.1.2
     refine ⟨fun _ => ?_, fun absent => absurd held absent⟩
     change d.receipt.after.pool = d.receipt.before.pool ∧ (d.receipt.after.startSlot = d.c.slot ∨
       d.receipt.after.startSlot = d.receipt.before.startSlot ∧ earning d.receipt.after ≤ earning d.receipt.before)
@@ -222,24 +234,19 @@ theorem withdraw {kind : PoolKind} (d : Withdraw kind) (ok : d.ok) : NobodyEarns
       intro record
       have size : d.pool.new.data.size = Pool.size.toNat := (WithdrawPromises.poolHasFewer d ok).2.2.2.2.2.1
       exact absurd (record.2.2.1.symm.trans size) (by decide)
-    · obtain ⟨_, _, kept⟩ := WithdrawPromises.ours_kept d ok
-      have apart : ∀ i, k ≠ d.inputs.key ((InsuranceModule.withdraw kind d.c.slot).targets i) := fun i => match i with
-        | 0 => pool
-        | 1 => receipt
-      exact fair_called d ok (fun own => (kept.others d apart own).1)
-        (fun own now i inside small => kept.given d apart own now inside small)
+    · exact fair_called d ok ((WithdrawPromises.nothingElse d ok).2 k pool receipt)
 
 /-- An attempt that passes this many accounts, as one of the operation. -/
 def named {op : UInt8} (d : Attempt InsuranceModule.dispatch op 0) {n : Nat} (count : d.metas.length = n) :
     Attempt InsuranceModule.dispatch op n := { d with enough := Nat.le_of_eq count.symm }
 
 theorem nobody_earns_earlier : NobodyEarnsEarlier := fun op d ok => by
-  have ran : RanCalling (CheckedDispatch.dispatchRows InsuranceModule.rows PErr.invalidInstruction) d.c d.metas d.sg
-      d.ix d.pid d.committed d.calls := dispatch_rows ▸ d.ran ok
-  obtain ⟨-, handler, member, -⟩ := RanCalling.row d.fits ran (by decide)
+  obtain ⟨st, post, mem, sp, slot, _, _, _, _, _, _, _, _, run, commit, _⟩ := d.ran ok
+  have member := (Program.onlyListed d.c d.committed d.metas d.sg d.ix d.pid d.fits
+    ⟨st, post, mem, sp, slot, run, commit⟩).2
   rw [d.opcode.2] at member
-  simp only [InsuranceModule.rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
-  rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+  simp only [opcodes, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact initPool (kind := .insurance) (named d ((InitPoolPromises.promises.1.1 .insurance) d ok)) ok
   · exact deposit (named d (DepositPromises.only_and_always.1 d ok)) ok
   · exact withdraw (kind := .insurance) (named d ((WithdrawPromises.onlyAndAlways.1 .insurance) d ok)) ok

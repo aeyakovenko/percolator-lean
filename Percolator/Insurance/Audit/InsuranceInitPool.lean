@@ -65,10 +65,11 @@ def Allowed : Prop :=
   d.sys.key = systemProgId
 end InitPoolCall
 
-/-- 1. Exactly these calls succeed. So the pool that the market names can be made, by anybody. -/
+/-- 1. Exactly these calls succeed. So the pool that the market names can be made, by anybody, and a payer that holds
+    data, such as a receipt or a pool, never pays (`takesNothingFromData` in `Proofs/InitPoolPromises.lean`). -/
 def InitPoolCall.OnlyAndAlwaysIfAllowed : Prop :=
   (∀ kind : PoolKind, Attempt.Exactly InsuranceModule.dispatch kind.initOp 7) ∧
-  ∀ (kind : PoolKind) (d : InitPoolCall kind), d.OnChain → (d.ok ↔ d.Allowed)
+  ∀ (kind : PoolKind) (d : InitPoolCall kind), (d.ok → d.Allowed) ∧ (d.OnChain → d.Allowed → d.ok)
 
 /-- 2. The new pool: 168 bytes, every field. It has no shares. -/
 def InitPoolCall.ExactlyThisPool : Prop := ∀ (kind : PoolKind) (d : InitPoolCall kind), d.ok →
@@ -84,15 +85,10 @@ def InitPoolCall.PayerPaysTheRent : Prop := ∀ (kind : PoolKind) (d : InitPoolC
   d.OnlyChanges [d.payer.key, d.pool.key] ∧
   New d.c.rent d.pid Pool.size d.pool ∧ Paid d.payer (missing d.c.rent d.pool Pool.size)
 
-/-- 4. `InitPool` takes nothing from a payer that holds data, so never from a receipt or a pool. -/
-def InitPoolCall.TakesNothingFromData : Prop := ∀ (kind : PoolKind) (d : InitPoolCall kind), d.ok →
-  d.payer.old.data.size ≠ 0 → d.payer.committed = d.payer.old
-
-/-- 5. There are examples that work, for both kinds: with nothing at the address, and with SOL sent there before. -/
+/-- 4. There are examples that work, for both kinds: with nothing at the address, and with SOL sent there before. -/
 def InitPoolCall.SomeCallSucceeds : Prop := ∀ kind,
   (∃ d : InitPoolCall kind, d.OnChain ∧ d.ok ∧ d.pool.old.lamports = 0) ∧
   ∃ d : InitPoolCall kind, d.OnChain ∧ d.ok ∧ d.pool.old.lamports ≠ 0
 
-def InitPoolCall.Promises : Prop := OnlyAndAlwaysIfAllowed ∧ ExactlyThisPool ∧ PayerPaysTheRent ∧ TakesNothingFromData ∧
-  SomeCallSucceeds
+def InitPoolCall.Promises : Prop := OnlyAndAlwaysIfAllowed ∧ ExactlyThisPool ∧ PayerPaysTheRent ∧ SomeCallSucceeds
 end Percolator.Insurance.Audit
