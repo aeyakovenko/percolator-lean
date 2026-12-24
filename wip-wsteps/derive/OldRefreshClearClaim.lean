@@ -257,8 +257,15 @@ theorem refresh_frame : Frame r.c r.after (r.portfolio.key :: r.markets.map (·.
   refine ⟨⟨fun k no => untouched r h.1 only no, fun k listed => ?_⟩, (P.header r (.inl rfl) h).2⟩
   rcases List.mem_cons.mp listed with rfl | passed
   · exact ⟨mine.2.1, mine.2.2⟩
-  obtain ⟨m, among, rfl⟩ := List.mem_map.mp passed
-  exact ⟨(others m among).2.1, (others m among).2.2⟩
+  obtain ⟨a, among, rfl⟩ := List.mem_map.mp passed
+  have shown : a.new = r.after.acctOrEmpty a.key := by
+    obtain ⟨m, -, rfl⟩ := List.mem_map.mp (show a ∈ (r.metas.drop _).map _ from among)
+    rfl
+  have old : a.old = r.c.acctOrEmpty a.key := by
+    obtain ⟨m, -, rfl⟩ := List.mem_map.mp (show a ∈ (r.metas.drop _).map _ from among)
+    rfl
+  rw [← shown, ← old]
+  exact ⟨(others a among).2.1, (others a among).2.2⟩
 
 end Refresh
 
