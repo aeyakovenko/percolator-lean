@@ -111,7 +111,7 @@ Words of the input of `calcF`: 0.. the market, 20.. the taker's record, 30.. the
     DslArith.mulDivFloor, DslArith.bpsCeil, DslArith.bpsFloor, Settle.credit, Settle.poolFunds, Settle.plus,
     TradeFill.fillTaker, TradeFill.fill, TradeFill.place, TradeFill.worth, TradeFill.pickPosition,
     TradeFill.pickTally, Settle.setMargins, Settle.marginFor, Settle.greatest, Settle.shareOfValue, Settle.contractsOf,
-    Settle.payGains, Settle.collect, Settle.settle, Settle.shareUp, Settle.shareDown, Settle.least, Settle.excess,
+    Settle.payGains, Settle.payable, Settle.collect, Settle.settle, Settle.shareUp, Settle.shareDown, Settle.least, Settle.excess,
     Settle.most, TradeMoney.pay, TradeMoney.split, TradeMoney.Split.charged, TradeMoney.Split.takenOff,
     TradeStep.movePremium, TradeSides.move, TradeBook.bookBoth, TradeBook.payBoth, TradeBook.book] (fillWords i o)
 

@@ -11,11 +11,11 @@ namespace Percolator.Core.Impl.TradeBook
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith Percolator
 open Percolator.Core.Impl.Settle
 
-/-- Pay both traders' gains, or none. It pays them as one gain, which costs less and is the same as `payGains` for the
-    one and then for the other (`payBoth_eq`). -/
+/-- Pay both traders' gains in full, or none: a trade pays no part, a refresh before it does. It pays them as one gain,
+    which costs less and is the same as paying the one and then the other in full (`payBoth_eq`). -/
 @[inline] def payBoth (t : Terms) (p : Pool) (a b : Trader) : Scalar (Pool × Trader × Trader) := do
   let gains ← checkedAdd a.unpaid b.unpaid
-  let (p, x) ← payGains t p ⟨0, 0, 0, gains, 0, 0⟩
+  let (p, x) ← payGains false t p ⟨0, 0, 0, gains, 0, 0⟩
   let toA := least a.unpaid x.cash
   let toB := x.cash - toA
   let cashA ← checkedAdd a.cash toA

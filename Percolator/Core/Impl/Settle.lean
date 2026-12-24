@@ -93,11 +93,19 @@ structure Trader where
   let money ← poolFunds t p
   Scalar.ite (!t.active || p.owed = 0) (Scalar.pure 0) (shareDown unpaid (least money p.owed) p.owed)
 
-/-- Pay the trader's gains if the pool can pay everything it owes. Insurance may be lent for this, up to the
-    market's limit. Otherwise nothing is paid now. -/
-@[inline] def payGains (t : Terms) (p : Pool) (x : Trader) : Scalar (Pool × Trader) := do
+/-- What is paid now of the unpaid gain `unpaid`, where `money` is what `poolFunds` gives. All of it if the market can
+    pay everything it owes. Otherwise, with `inPart`, what the pool holds beyond what the market owes to others; no
+    insurance is lent for a part. A market that is not active pays nothing. -/
+@[inline] def payable (inPart active : Bool) (p : Pool) (money unpaid : UInt64) : UInt64 :=
+  if !active then 0
+  else if p.owed ≤ money then unpaid
+  else if inPart then excess unpaid (excess p.owed p.cash)
+  else 0
+
+/-- Pay what is payable of the trader's gain. Insurance may be lent to pay in full, up to the market's limit. -/
+@[inline] def payGains (inPart : Bool) (t : Terms) (p : Pool) (x : Trader) : Scalar (Pool × Trader) := do
   let money ← poolFunds t p
-  let paid := if t.active && p.owed ≤ money then x.unpaid else 0
+  let paid := payable inPart t.active p money x.unpaid
   let fromPool := least paid p.cash
   let lent := paid - fromPool
   let insurance ← checkedSub p.insurance lent
@@ -133,7 +141,7 @@ structure Trader where
     this decides what then happens. -/
 @[inline] def refresh (t : Terms) (s : Side) (p : Pool) (x : Trader) : Scalar (Pool × Trader × UInt64) := do
   let (p, x, unpayable) ← settle s.k p x
-  let (p, x) ← payGains t p x
+  let (p, x) ← payGains true t p x
   let x ← setMargins t s x
   return (p, x, unpayable)
 
