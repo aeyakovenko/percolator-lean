@@ -100,12 +100,12 @@ theorem Ran.written (r : Ran d x a b) {i : Fin 6} {spec : AccountSpec (Fin 6)} (
   exact ⟨old, found, (r.saw.acct i).symm.trans same, after⟩
 
 def configWords (b : SettlePlan) : Contract.Words :=
-  [(344, b.rate), (360, 0), (368, b.rollover), (376, b.pending)]
+  [(312, b.rate), (328, 0), (336, b.rollover), (344, b.pending)]
 
 def epochWords (b : SettlePlan) : Contract.Words := [(0, Rec.Epoch.marker.toUInt64 + 0x100000000), (72, b.paid)]
 
 theorem Ran.configAfter (r : Ran d x a b) :
-    d.cfgData d.committed = patched (d.cfgData d.c) (configWords b) ∧ (d.cfgData d.c).size = 408 := by
+    d.cfgData d.committed = patched (d.cfgData d.c) (configWords b) ∧ (d.cfgData d.c).size = 360 := by
   have words : (settleConfigWrites b).words = configWords b := rfl
   obtain ⟨old, _, before, after⟩ := r.written r.configSat rfl
     (by
@@ -136,7 +136,7 @@ theorem Ran.epochAfter (r : Ran d x a b) :
   rw [r.epochData] at exact_
   exact (ofNat_eq_iff (d.small Settle.epoch)).mp exact_
 
-theorem config_word (data : ByteArray) (size : data.size = 408) (b : SettlePlan) :
+theorem config_word (data : ByteArray) (size : data.size = 360) (b : SettlePlan) :
     ∀ word ∈ configWords b, byteArrayReadU64 (patched data (configWords b)) word.1.toNat = word.2 := by
   refine word_patched data _ ?_ fun word listed => ?_
   · simp only [configWords, List.pairwise_cons, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,

@@ -19,8 +19,7 @@ open Percolator Percolator.Reward Percolator.Reward.Audit.History
 def SameReward (a b : Reward.Rec.Reward) : Prop :=
   b = { a with
     activeEpochAcc := b.activeEpochAcc, rate := b.rate, activeEpochId := b.activeEpochId,
-    activeQuote := b.activeQuote, rollover := b.rollover, pendingClaims := b.pendingClaims,
-    totalQuoteSpent := b.totalQuoteSpent, totalTargetBurned := b.totalTargetBurned }
+    activeQuote := b.activeQuote, rollover := b.rollover, pendingClaims := b.pendingClaims }
 
 theorem SameReward.refl (a : Reward.Rec.Reward) : SameReward a a := rfl
 

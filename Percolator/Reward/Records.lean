@@ -26,18 +26,15 @@ svm_struct Reward marker "REWM" error Percolator.PErr.invalidMagic where
   | targetMint        : pubkey @ 168
   | targetEscrow      : pubkey @ 200
   | targetTokProg     : pubkey @ 232
-  | burnSinkTok       : pubkey @ 264
-  | activeEpochAcc    : pubkey @ 296
-  | epochSlots        : u64    @ 328
-  | minBatch          : u64    @ 336
-  | rate              : u64    @ 344
-  | activeEpochId     : u64    @ 352
-  | activeQuote       : u64    @ 360
-  | rollover          : u64    @ 368
-  | pendingClaims     : u64    @ 376
-  | totalQuoteSpent   : u64    @ 384
-  | totalTargetBurned : u64    @ 392
-  | marketId          : u64    @ 400
+  | activeEpochAcc    : pubkey @ 264
+  | epochSlots        : u64    @ 296
+  | minBatch          : u64    @ 304
+  | rate              : u64    @ 312
+  | activeEpochId     : u64    @ 320
+  | activeQuote       : u64    @ 328
+  | rollover          : u64    @ 336
+  | pendingClaims     : u64    @ 344
+  | marketId          : u64    @ 352
 
 /-- One auction epoch. -/
 svm_struct Epoch marker "EPCH" error Percolator.PErr.invalidMagic where

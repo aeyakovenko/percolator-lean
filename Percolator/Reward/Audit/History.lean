@@ -55,8 +55,7 @@ def RewardFixed : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List 
   rewardAt c' cfg = { rewardAt c cfg with
     activeEpochAcc := (rewardAt c' cfg).activeEpochAcc, rate := (rewardAt c' cfg).rate,
     activeEpochId := (rewardAt c' cfg).activeEpochId, activeQuote := (rewardAt c' cfg).activeQuote,
-    rollover := (rewardAt c' cfg).rollover, pendingClaims := (rewardAt c' cfg).pendingClaims,
-    totalQuoteSpent := (rewardAt c' cfg).totalQuoteSpent, totalTargetBurned := (rewardAt c' cfg).totalTargetBurned }
+    rollover := (rewardAt c' cfg).rollover, pendingClaims := (rewardAt c' cfg).pendingClaims }
 
 /-- 2. The Core never gets the escrow: in no position of a claiming `StartEpoch` is one of the accounts the reward's
     escrow. So the reward authority's signature, which goes with the call, cannot move the bids. -/

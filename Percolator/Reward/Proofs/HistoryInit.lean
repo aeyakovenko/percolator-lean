@@ -107,7 +107,7 @@ theorem record_head (bump q t : UInt8) (core dex market quoteMint quoteVault tar
   have l64 : ∀ v : UInt64, (u64ToLeBytes v).length = 8 := fun _ => rfl
   have lpk : ∀ p : Pubkey, (pubkeyToBytes p).length = 32 := fun _ => rfl
   obtain ⟨rest, split, long⟩ : ∃ rest, Audit.InitReward.record bump q t core dex market quoteMint quoteVault targetMint
-      targetEscrow token epochSlots minBatch rate marketId = u32ToLeBytes MAGIC_REWARD ++ rest ∧ rest.length = 404 := by
+      targetEscrow token epochSlots minBatch rate marketId = u32ToLeBytes MAGIC_REWARD ++ rest ∧ rest.length = 356 := by
     unfold Audit.InitReward.record
     simp only [List.append_assoc]
     refine ⟨_, rfl, ?_⟩
@@ -115,9 +115,9 @@ theorem record_head (bump q t : UInt8) (core dex market quoteMint quoteVault tar
   have is : data = ⟨(u32ToLeBytes MAGIC_REWARD ++ rest).toArray⟩ := by
     change (⟨(Audit.InitReward.record _ _ _ _ _ _ _ _ _ _ _ _ _ _ _).toArray⟩ : ByteArray) = _
     rw [split]
-  have size : data.size = 408 := by
+  have size : data.size = 360 := by
     rw [is]
-    change (u32ToLeBytes MAGIC_REWARD ++ rest).length = 408
+    change (u32ToLeBytes MAGIC_REWARD ++ rest).length = 360
     rw [List.length_append, long, l32]
   refine ⟨size, ?_⟩
   have at_ : ∀ i (h : i < 4), byteArrayRead data i = (u32ToLeBytes MAGIC_REWARD)[i]'h := fun i h => by
@@ -161,17 +161,16 @@ theorem record_rate (bump q t : UInt8) (core dex market quoteMint quoteVault tar
   have lpk : ∀ p : Pubkey, (pubkeyToBytes p).length = 32 := fun _ => rfl
   obtain ⟨pre, post, around, long⟩ : ∃ pre post, Audit.InitReward.record bump q t core dex market quoteMint quoteVault
       targetMint targetEscrow token epochSlots minBatch rate marketId = pre ++ u64ToLeBytes rate ++ post ∧
-      pre.length = 344 := by
+      pre.length = 312 := by
     unfold Audit.InitReward.record
     refine ⟨u32ToLeBytes MAGIC_REWARD ++ [bump, 0, q, t] ++
       pubkeyToBytes core ++ pubkeyToBytes dex ++ pubkeyToBytes market ++ pubkeyToBytes quoteMint ++
       pubkeyToBytes quoteVault ++ pubkeyToBytes targetMint ++ pubkeyToBytes targetEscrow ++ pubkeyToBytes token ++
-      pubkeyToBytes Pubkey.zero ++ pubkeyToBytes Pubkey.zero ++ u64ToLeBytes epochSlots ++ u64ToLeBytes minBatch,
-      u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++
-      u64ToLeBytes marketId, ?_, ?_⟩
+      pubkeyToBytes Pubkey.zero ++ u64ToLeBytes epochSlots ++ u64ToLeBytes minBatch,
+      u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes marketId, ?_, ?_⟩
     · simp only [List.append_assoc]
     · simp only [List.length_append, List.length_cons, List.length_nil, l32, l64, lpk]
-  have each : ∀ b : ByteArray, (Reward.Rec.Reward.readBytes b).rate = byteArrayReadU64 b 344 := fun _ => rfl
+  have each : ∀ b : ByteArray, (Reward.Rec.Reward.readBytes b).rate = byteArrayReadU64 b 312 := fun _ => rfl
   rw [each, around, ← long]
   refine DslCalleeCompRouterInv.byteArrayReadU64_of_word fun k hk => ?_
   rw [read_middle _ _ _ _ (show k < (u64ToLeBytes rate).length from hk)]
@@ -198,18 +197,18 @@ theorem record_zeros (bump q t : UInt8) (core dex market quoteMint quoteVault ta
       rfl
   obtain ⟨pre, post, around, long⟩ : ∃ pre post, Audit.InitReward.record bump q t core dex market quoteMint quoteVault
       targetMint targetEscrow token epochSlots minBatch rate marketId = pre ++ u64ToLeBytes 0 ++ post ∧
-      pre.length = 360 := by
+      pre.length = 328 := by
     unfold Audit.InitReward.record
     refine ⟨u32ToLeBytes MAGIC_REWARD ++ [bump, 0, q, t] ++
       pubkeyToBytes core ++ pubkeyToBytes dex ++ pubkeyToBytes market ++ pubkeyToBytes quoteMint ++
       pubkeyToBytes quoteVault ++ pubkeyToBytes targetMint ++ pubkeyToBytes targetEscrow ++ pubkeyToBytes token ++
-      pubkeyToBytes Pubkey.zero ++ pubkeyToBytes Pubkey.zero ++
+      pubkeyToBytes Pubkey.zero ++
       u64ToLeBytes epochSlots ++ u64ToLeBytes minBatch ++ u64ToLeBytes rate ++ u64ToLeBytes 0,
-      u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes marketId, ?_, ?_⟩
+      u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes marketId, ?_, ?_⟩
     · simp only [List.append_assoc]
     · simp only [List.length_append, List.length_cons, List.length_nil, l32, l64, lpk]
   have each : ∀ b : ByteArray, let r := Reward.Rec.Reward.readBytes b
-      r.burnMode = byteArrayRead b 5 ∧ r.activeQuote = byteArrayReadU64 b 360 := fun _ => ⟨rfl, rfl⟩
+      r.burnMode = byteArrayRead b 5 ∧ r.activeQuote = byteArrayReadU64 b 328 := fun _ => ⟨rfl, rfl⟩
   obtain ⟨burn, quote⟩ := each ⟨(Audit.InitReward.record bump q t core dex market quoteMint quoteVault targetMint
     targetEscrow token epochSlots minBatch rate marketId).toArray⟩
   dsimp only [r]

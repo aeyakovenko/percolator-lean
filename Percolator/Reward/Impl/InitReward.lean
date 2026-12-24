@@ -96,21 +96,19 @@ open LeanSVM.Verify.Query in
   Scalar.require (1 ≤ a.minBatch && a.minBatch ≤ 4611686018427) PErr.invalidParams
   Scalar.require (MIN_RATE_E6 ≤ a.rate && a.rate ≤ MAX_RATE_E6) PErr.invalidParams
 
-/-- The whole config record, all 408 bytes: what is not named here is written as zero. -/
+/-- The whole config record, all 360 bytes: what is not named here is written as zero. -/
 @[inline] def setupWrites (bump : UInt8) (a : SetupRead) : Writes :=
   Writes.putU8sInWord RewOff.magic 0x52 0x45 0x57 0x4D bump 0 a.quoteDecimals a.targetDecimals <|
   .putPubkey RewOff.percProg a.coreKey <| .putPubkey RewOff.dex a.dexKey <|
   .putPubkey RewOff.market a.marketKey <| .putPubkey RewOff.quoteMint a.quoteMintKey <|
   .putPubkey RewOff.quoteVault a.quoteVaultKey <| .putPubkey RewOff.targetMint a.targetMintKey <|
   .putPubkey RewOff.targetEscrow a.targetEscrowKey <| .putPubkey RewOff.targetTokProg a.tokenKey <|
-  /- burn sink and open epoch: none -/
+  /- open epoch: none -/
   .put 264 0 <| .put 272 0 <| .put 280 0 <| .put 288 0 <|
-  .put 296 0 <| .put 304 0 <| .put 312 0 <| .put 320 0 <|
   .put RewOff.epochSlots a.epochSlots <| .put RewOff.minBatchQuote a.minBatch <|
   .put RewOff.reserveRateE6 a.rate <|
-  /- epoch number and the running totals -/
-  .put 352 0 <| .put 360 0 <| .put 368 0 <| .put 376 0 <|
-  .put 384 0 <| .put 392 0 <|
+  /- epoch number and the running sums -/
+  .put 320 0 <| .put 328 0 <| .put 336 0 <| .put 344 0 <|
   .put RewOff.marketId a.marketId .nil
 
 open Setup in

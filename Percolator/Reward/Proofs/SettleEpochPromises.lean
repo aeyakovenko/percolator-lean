@@ -167,13 +167,13 @@ private theorem numbers (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b ∧
   have cfg := config_word _ cfgSize b
   refine ⟨x, a, b, r, ?_, ?_, ?_, ?_, ?_⟩
   · rw [cfgAfter]
-    exact cfg (344, b.rate) (by simp [configWords])
+    exact cfg (312, b.rate) (by simp [configWords])
   · rw [cfgAfter]
-    exact cfg (360, 0) (by simp [configWords])
+    exact cfg (328, 0) (by simp [configWords])
   · rw [cfgAfter]
-    exact cfg (368, b.rollover) (by simp [configWords])
+    exact cfg (336, b.rollover) (by simp [configWords])
   · rw [cfgAfter]
-    exact cfg (376, b.pending) (by simp [configWords])
+    exact cfg (344, b.pending) (by simp [configWords])
   · rw [epAfter]
     exact epoch_word _ epSize b (72, b.paid) (by simp [epochWords])
 
@@ -387,7 +387,7 @@ theorem nothingElseChanges : NothingElseChanges := by
   obtain ⟨cfgAfter, cfgSize⟩ := r.configAfter
   have cfgKept := r.keptAll r.configSat rfl (List.mem_cons_self ..) (by decide)
   rw [r.named.config] at cfgKept
-  have outside : ∀ {o w : Nat}, o + w ≤ 344 ∨ (352 ≤ o ∧ o + w ≤ 360) ∨ 384 ≤ o → ∀ i < w,
+  have outside : ∀ {o w : Nat}, o + w ≤ 312 ∨ (320 ≤ o ∧ o + w ≤ 328) ∨ 352 ≤ o → ∀ i < w,
       byteArrayRead (d.cfgData d.committed) (o + i) = byteArrayRead (d.cfgData d.c) (o + i) := fun {o w} out i lt => by
     rw [cfgAfter, byte_patched_outside]
     intro word listed
@@ -415,7 +415,6 @@ theorem nothingElseChanges : NothingElseChanges := by
       MemBytes.byteArrayReadPubkey_congr (outside (by decide)),
       MemBytes.byteArrayReadPubkey_congr (outside (by decide)),
       MemBytes.byteArrayReadPubkey_congr (outside (by decide)),
-      MemBytes.byteArrayReadPubkey_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
       rfl,
@@ -423,8 +422,6 @@ theorem nothingElseChanges : NothingElseChanges := by
       ?_,
       rfl,
       rfl,
-      MemBytes.byteArrayReadU64_congr (outside (by decide)),
-      MemBytes.byteArrayReadU64_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide))⟩
     exact closed
   · rw [new, cfgKept]

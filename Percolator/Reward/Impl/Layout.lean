@@ -41,10 +41,10 @@ namespace RErr
   def vaultMismatch  : UInt64 := 413
 end RErr
 
-/-! ### Exact Byte Offsets: `RewardCfg` (408B), `EpochState` (112B), `BidReceipt` (120B) -/
+/-! ### Exact Byte Offsets: `RewardCfg` (360B), `EpochState` (112B), `BidReceipt` (120B) -/
 
 namespace RewOff
-  def size              : UInt64 := 408
+  def size              : UInt64 := 360
   def magic             : UInt64 := 0   -- u32 ("REWM")
   def pdaBump           : UInt64 := 4   -- u8
   def burnMode          : UInt64 := 5   -- u8 (0 = SPL/Token-2022 Burn, 1 = Permanent wSOL Dead-Sink)
@@ -58,18 +58,15 @@ namespace RewOff
   def targetMint        : UInt64 := 168 -- Pubkey (32)
   def targetEscrow      : UInt64 := 200 -- Pubkey (32)
   def targetTokProg     : UInt64 := 232 -- Pubkey (32)
-  def burnSinkTok       : UInt64 := 264 -- Pubkey (32)
-  def activeEpochAcc    : UInt64 := 296 -- Pubkey (32)
-  def epochSlots        : UInt64 := 328 -- u64
-  def minBatchQuote     : UInt64 := 336 -- u64
-  def reserveRateE6     : UInt64 := 344 -- u64
-  def activeEpochId     : UInt64 := 352 -- u64
-  def activeQuote       : UInt64 := 360 -- u64
-  def rolloverQuote     : UInt64 := 368 -- u64
-  def pendingClaims     : UInt64 := 376 -- u64
-  def totalQuoteSpent   : UInt64 := 384 -- u64
-  def totalTargetBurned : UInt64 := 392 -- u64
-  def marketId          : UInt64 := 400 -- u64 (Core Market.marketId bound at InitReward, reincarnation guard)
+  def activeEpochAcc    : UInt64 := 264 -- Pubkey (32)
+  def epochSlots        : UInt64 := 296 -- u64
+  def minBatchQuote     : UInt64 := 304 -- u64
+  def reserveRateE6     : UInt64 := 312 -- u64
+  def activeEpochId     : UInt64 := 320 -- u64
+  def activeQuote       : UInt64 := 328 -- u64
+  def rolloverQuote     : UInt64 := 336 -- u64
+  def pendingClaims     : UInt64 := 344 -- u64
+  def marketId          : UInt64 := 352 -- u64 (Core Market.marketId bound at InitReward, reincarnation guard)
 end RewOff
 
 namespace EpochOff

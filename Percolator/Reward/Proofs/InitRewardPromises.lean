@@ -170,7 +170,7 @@ theorem setup_laid (bump : UInt8) (a : SetupRead) : Laid 0 (setupWrites bump a).
   refine ⟨rfl, ?_⟩
   repeat' first | exact trivial | refine ⟨rfl, ?_⟩
 
-theorem setup_length (bump : UInt8) (a : SetupRead) : (setupWrites bump a).words.length = 51 := rfl
+theorem setup_length (bump : UInt8) (a : SetupRead) : (setupWrites bump a).words.length = 45 := rfl
 
 theorem bytes_of_word (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
     u64ToLeBytes (Writes.packU8s b0 b1 b2 b3 b4 b5 b6 b7) = [b0, b1, b2, b3, b4, b5, b6, b7] := by
@@ -188,7 +188,7 @@ theorem configRecords : ConfigRecords := by
   obtain ⟨a, r⟩ := ran d ok
   have facts := checked r.read
   have sat := r.sat _ (List.mem_cons_self ..)
-  have size : (d.c.acctOrEmpty d.config.key).data.size = 408 := size_of_exact d 0 (sat.exactSize _ rfl)
+  have size : (d.c.acctOrEmpty d.config.key).data.size = 360 := size_of_exact d 0 (sat.exactSize _ rfl)
   have live : (d.c.acctOrEmpty d.config.key).lamports ≠ 0 := sat.lamports rfl
   obtain ⟨found, has⟩ : ∃ found, d.c.accts d.config.key = some found := by
     cases h : d.c.accts d.config.key with
@@ -210,7 +210,7 @@ theorem configRecords : ConfigRecords := by
   refine ⟨_, canonical d r.address, ?_⟩
   rw [after, TypedRecord.afterWrites_eq, laid_toList _ _ 0 (setup_laid _ _) (by rw [setup_length, size]; decide),
     setup_length, List.take_zero, List.nil_append,
-    List.drop_of_length_le (by simp [show found.data.data.size = 408 from size]), List.append_nil]
+    List.drop_of_length_le (by simp [show found.data.data.size = 360 from size]), List.append_nil]
   rw [facts.read]
   have quoteData : (d.inputs.acct Setup.quoteMint).data = d.quoteMint.old.data := rfl
   have targetData : (d.inputs.acct Setup.targetMint).data = d.targetMint.old.data := rfl

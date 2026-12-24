@@ -24,12 +24,12 @@ open Percolator.Reward.Audit.InitReward
 
 /-! ### The handler is safe, and its checks read inside the accounts -/
 
-/-- The 51 words of the record lie one after another from the start of the config. -/
+/-- The 45 words of the record lie one after another from the start of the config. -/
 theorem setup_offsets (bump : UInt8) (a : SetupRead) :
     (setupWrites bump a).words.map Prod.fst =
     [0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 128, 136, 144, 152,
       160, 168, 176, 184, 192, 200, 208, 216, 224, 232, 240, 248, 256, 264, 272, 280, 288, 296, 304, 312,
-      320, 328, 336, 344, 352, 360, 368, 376, 384, 392, 400] := rfl
+      320, 328, 336, 344, 352] := rfl
 
 theorem setup_safe (signer : PdaSigner (Fin 10)) (now : UInt64) : (initReward signer now).toUpdateN.Safe := by
   refine (initReward signer now).toVerifiedHandlerN.safe
@@ -37,7 +37,7 @@ theorem setup_safe (signer : PdaSigner (Fin 10)) (now : UInt64) : (initReward si
     (fun i j ne => absurd (Subsingleton.elim (α := Fin 1) i j) ne) (fun _ => List.Mem.head _) (fun _ => rfl)
     (fun _ => rfl) (fun _ a _ _ _ _ _ _ _ _ => ?_)
   intro f listed
-  have all : ((setupWrites signer.bump a).words.map Prod.fst).all (fun o => decide (o.toNat + 8 ≤ 408)) = true := by
+  have all : ((setupWrites signer.bump a).words.map Prod.fst).all (fun o => decide (o.toNat + 8 ≤ 360)) = true := by
     rw [setup_offsets]
     decide
   exact of_decide_eq_true (List.all_eq_true.mp all f.1 (List.mem_map_of_mem listed))

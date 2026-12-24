@@ -126,10 +126,10 @@ theorem Ran.paidSome (r : Ran d x a b c₁) : (b.pay != 0) = true ↔ d.pay ≠ 
   rw [bne_iff_ne, ← r.pay]
   exact not_congr UInt64.toNat_inj.symm
 
-def configWords (b : ClaimPlan) : Contract.Words := [(376, b.pending)]
+def configWords (b : ClaimPlan) : Contract.Words := [(344, b.pending)]
 
 theorem Ran.configAfter (r : Ran d x a b c₁) :
-    d.cfgData d.committed = patched (d.cfgData d.c) (configWords b) ∧ (d.cfgData d.c).size = 408 := by
+    d.cfgData d.committed = patched (d.cfgData d.c) (configWords b) ∧ (d.cfgData d.c).size = 360 := by
   have words : (claimConfigWrites b).words = configWords b := rfl
   obtain ⟨old, _, before, after⟩ := r.written r.configSat rfl
     (by
@@ -225,12 +225,12 @@ private theorem owed (d : Call) (ok : d.ok) :
   obtain ⟨cfgAfter, cfgSize⟩ := r.configAfter
   have stored : rewPending (d.cfgData d.committed) = b.pending := by
     rw [cfgAfter]
-    refine word_patched _ _ ?_ (fun w listed => ?_) (376, b.pending) (List.mem_cons_self ..)
+    refine word_patched _ _ ?_ (fun w listed => ?_) (344, b.pending) (List.mem_cons_self ..)
     · exact List.pairwise_singleton _ _
     · simp only [configWords, List.mem_cons, List.not_mem_nil, or_false] at listed
       subst listed
       rw [cfgSize]
-      change 376 + 8 ≤ 408
+      change 344 + 8 ≤ 360
       decide
   refine ⟨?_, r.configKept, by rw [cfgAfter, patched_size], fun i out => ?_⟩
   · rw [stored, ← r.pay, ← pending]
@@ -440,10 +440,10 @@ theorem owesLess : OwesLess := by
   have read : d.config.after = Rec.Reward.readBytes (d.cfgData d.committed) :=
     congrArg (fun a : ChainAcct => Rec.Reward.readBytes a.data) now
   have pay : d.pay < 2 ^ 64 := Nat.lt_of_le_of_lt A.owed.2 (UInt64.toNat_lt _)
-  have outside : ∀ {o w : Nat}, o + w ≤ 376 ∨ 384 ≤ o → ∀ i < w,
+  have outside : ∀ {o w : Nat}, o + w ≤ 344 ∨ 352 ≤ o → ∀ i < w,
       byteArrayRead (d.cfgData d.committed) (o + i) = byteArrayRead (d.cfgData d.c) (o + i) := fun {o w} out i lt =>
     rest _ (by
-      have at_ : Rec.Reward.pendingClaimsOff.toNat = 376 := by decide
+      have at_ : Rec.Reward.pendingClaimsOff.toNat = 344 := by decide
       omega)
   refine ⟨?_, ⟨funded, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩⟩
   · rw [read]
@@ -460,15 +460,13 @@ theorem owesLess : OwesLess := by
       MemBytes.byteArrayReadPubkey_congr (outside (by decide)),
       MemBytes.byteArrayReadPubkey_congr (outside (by decide)),
       MemBytes.byteArrayReadPubkey_congr (outside (by decide)),
-      MemBytes.byteArrayReadPubkey_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
       MemBytes.byteArrayReadU64_congr (outside (by decide)),
-      ?_, MemBytes.byteArrayReadU64_congr (outside (by decide)), MemBytes.byteArrayReadU64_congr (outside (by decide)),
-      MemBytes.byteArrayReadU64_congr (outside (by decide))⟩
+      ?_, MemBytes.byteArrayReadU64_congr (outside (by decide))⟩
     change rewPending (d.cfgData d.committed) = rewPending (d.cfgData d.c) - UInt64.ofNat d.pay
     refine UInt64.toNat_inj.mp ?_
     have le : UInt64.ofNat d.pay ≤ rewPending (d.cfgData d.c) := UInt64.le_iff_toNat_le.mpr (by

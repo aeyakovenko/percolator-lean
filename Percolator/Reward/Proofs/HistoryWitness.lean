@@ -63,7 +63,7 @@ def withConfig (data : List UInt8) : Chain :=
     blankReceipt wReceipt2 :: others)
 
 def c₀ : Chain := WitnessAuto.mkChain 60 others
-def c₁ : Chain := withConfig (List.replicate 408 0)
+def c₁ : Chain := withConfig (List.replicate 360 0)
 def c₂ : Chain := withConfig (Audit.InitReward.record 253 6 6 abiVaultPid abiDexKey abiWMktKey abiWMintKey abiWDestKey
   wTargetMint wTargetEscrow splTokenProgId 100 1000 1000000 0)
 
@@ -104,7 +104,7 @@ theorem made : AgaveExternalIxStep systemProgId dep.isOffCurve dep.isProgPda dep
     · exact List.getElem_replicate ..
     · rfl
   rcases List.mem_cons.mp listed with rfl | listed
-  · exact zeros 408 i
+  · exact zeros 360 i
   rcases List.mem_cons.mp listed with rfl | listed
   · exact zeros 112 i
   rcases List.mem_cons.mp listed with rfl | listed

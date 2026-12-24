@@ -30,8 +30,8 @@ theorem record_rest (bump q t : UInt8) (core dex market quoteMint quoteVault tar
   have l64 : ∀ v : UInt64, (u64ToLeBytes v).length = 8 := fun _ => rfl
   have each : ∀ b : ByteArray, let r := Reward.Rec.Reward.readBytes b
       r.pdaBump = byteArrayRead b 4 ∧ r.targetMint = byteArrayReadPubkey b 168 ∧
-      r.activeQuote = byteArrayReadU64 b 360 ∧ r.rollover = byteArrayReadU64 b 368 ∧
-      r.pendingClaims = byteArrayReadU64 b 376 := fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩
+      r.activeQuote = byteArrayReadU64 b 328 ∧ r.rollover = byteArrayReadU64 b 336 ∧
+      r.pendingClaims = byteArrayReadU64 b 344 := fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩
   have zero (l : List UInt8) (o : Nat) (zeros : ∀ i, i < 8 → l.getD (o + i) 0 = 0) :
       byteArrayReadU64 ⟨l.toArray⟩ o = 0 := by
     have at_ (i : Nat) (small : i < 8) : byteArrayRead ⟨l.toArray⟩ (o + i) = 0 :=

@@ -123,17 +123,17 @@ def MintsAreUsable : Prop := ∀ d : Call, d.ok →
 /-- 5. The three numbers are within their limits. -/
 def NumbersInRange : Prop := ∀ d : Call, d.ok → LimitsOk d.epochSlots d.minBatch d.rate
 
-/-- The config record: 408 bytes, in order. Nothing else is in it. -/
+/-- The config record: 360 bytes, in order. Nothing else is in it. -/
 def record (bump quoteDecimals targetDecimals : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow
     token : Pubkey) (epochSlots minBatch rate marketId : UInt64) : List UInt8 :=
   u32ToLeBytes MAGIC_REWARD ++ [bump, 0 /- burn -/, quoteDecimals, targetDecimals] ++
   pubkeyToBytes core ++ pubkeyToBytes dex ++ pubkeyToBytes market ++ pubkeyToBytes quoteMint ++
   pubkeyToBytes quoteVault ++ pubkeyToBytes targetMint ++ pubkeyToBytes targetEscrow ++ pubkeyToBytes token ++
-  pubkeyToBytes Pubkey.zero /- burn sink: none -/ ++ pubkeyToBytes Pubkey.zero /- epoch: none yet -/ ++
+  pubkeyToBytes Pubkey.zero /- epoch: none yet -/ ++
   u64ToLeBytes epochSlots ++ u64ToLeBytes minBatch ++ u64ToLeBytes rate ++
   u64ToLeBytes 0 /- epoch number -/ ++ u64ToLeBytes 0 /- quote of the open epoch -/ ++
   u64ToLeBytes 0 /- rolled over -/ ++ u64ToLeBytes 0 /- claims not yet paid -/ ++
-  u64ToLeBytes 0 /- quote spent -/ ++ u64ToLeBytes 0 /- target burned -/ ++ u64ToLeBytes marketId
+  u64ToLeBytes marketId
 
 /-- 6. The config holds exactly this record: what was checked, the three numbers, the canonical bump of the reward
     authority, and zero everywhere else. -/
