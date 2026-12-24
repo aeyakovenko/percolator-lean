@@ -4,9 +4,14 @@ import LeanSVM.Verify.OfferCallProofTest
 /-!
 # lean-svm#231, small: an `OfferCall` step run by `inPlace` that certify refuses
 
-`OfferCallDirectTest` of lean-svm with a two-word row, seven-word records and one choice in `step`
-(`let t0 := if m.r0 == 0 then units else t0`). `lean-svm build Step231 LeanSVM.Verify.OfferCall.DirectTest.entry
---certify` at pin 3b6a6e2: `replay join block 23: no checked replay join block`. Without that line it certifies.
+`OfferCallDirectTest` of lean-svm (without its theorems) with a two-word row, two-word records and one choice in
+`step`: `let t0 := if m.r0 == 0 then units else t0`. At pin 3b6a6e2,
+`lean-svm build Step231 LeanSVM.Verify.OfferCall.DirectTest.entry --certify` says
+
+  compile error (LeanSVM.Verify.OfferCall.DirectTest.entry): [lean-svm] Strict lowering certification failed for
+  LeanSVM.Verify.OfferCall.DirectTest.entry: replay join block 23: no checked replay join block
+
+With one-word records it certifies.
 -/
 set_option autoImplicit false
 namespace LeanSVM.Verify.OfferCall.DirectTest
@@ -24,7 +29,7 @@ structure Row where
   (r0 r1 : UInt64)
 
 structure Pos where
-  (q0 q1 q2 q3 q4 q5 q6 : UInt64)
+  (q0 q1 : UInt64)
 
 structure Out where
   (spent : UInt64) (mine theirs : Pos) (a b : UInt64)
@@ -33,7 +38,7 @@ def row : View 16 Row := do
   return ⟨← View.u64 0, ← View.u64 8⟩
 
 def pos : View 56 Pos := do
-  return ⟨← View.u64 0, ← View.u64 8, ← View.u64 16, ← View.u64 24, ← View.u64 32, ← View.u64 40, ← View.u64 48⟩
+  return ⟨← View.u64 0, ← View.u64 8⟩
 
 def step (spent units : UInt64) (m : Row) (x y : Pos) : Scalar Out := do
   let t0 ← checkedAdd spent m.r0
@@ -43,17 +48,7 @@ def step (spent units : UInt64) (m : Row) (x y : Pos) : Scalar Out := do
   let v0 ← checkedSub y.q0 units
   let u1 ← checkedAdd x.q1 units
   let v1 ← checkedSub y.q1 units
-  let u2 ← checkedAdd x.q2 units
-  let v2 ← checkedSub y.q2 units
-  let u3 ← checkedAdd x.q3 units
-  let v3 ← checkedSub y.q3 units
-  let u4 ← checkedAdd x.q4 units
-  let v4 ← checkedSub y.q4 units
-  let u5 ← checkedAdd x.q5 units
-  let v5 ← checkedSub y.q5 units
-  let u6 ← checkedAdd x.q6 units
-  let v6 ← checkedSub y.q6 units
-  return ⟨t1, ⟨u0, u1, u2, u3, u4, u5, u6⟩, ⟨v0, v1, v2, v3, v4, v5, v6⟩, t1, units⟩
+  return ⟨t1, ⟨u0, u1⟩, ⟨v0, v1⟩, t1, units⟩
 
 def perAsset : PerAnswer 56 16 Row Pos UInt64 Unit Unit UInt64 Out where
   row := row
@@ -61,8 +56,8 @@ def perAsset : PerAnswer 56 16 Row Pos UInt64 Unit Unit UInt64 Out where
   step spent _ units _ m x y := step spent units m x y
   next b := b.spent
   marketWords b := .put 0 b.a <| .put 8 b.b .nil
-  takerWords b := .put 0 b.mine.q0 <| .put 8 b.mine.q1 <| .put 16 b.mine.q2 <| .put 24 b.mine.q3 <| .put 32 b.mine.q4 <| .put 40 b.mine.q5 <| .put 48 b.mine.q6 .nil
-  makerWords b := .put 0 b.theirs.q0 <| .put 8 b.theirs.q1 <| .put 16 b.theirs.q2 <| .put 24 b.theirs.q3 <| .put 32 b.theirs.q4 <| .put 40 b.theirs.q5 <| .put 48 b.theirs.q6 .nil
+  takerWords b := .put 0 b.mine.q0 <| .put 8 b.mine.q1 .nil
+  makerWords b := .put 0 b.theirs.q0 <| .put 8 b.theirs.q1 .nil
 
 def shop : OfferCall 5 0 0 56 16 8 Read Asset UInt64 UInt64 Unit Unit UInt64 Unit
     Out Unit Cash UInt64 Row Pos :=
