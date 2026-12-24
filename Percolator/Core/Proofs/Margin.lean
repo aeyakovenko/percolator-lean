@@ -466,7 +466,14 @@ theorem marginCoversMoves : MarginCoversMoves := by
     let liq := m.liqFeeBps.toNat
     let mm := m.mmBps.toNat
     let swing := 5 * move + (move * move * 12 + 9999) / 10000
-    change swing + (liq + (liq * swing + 9999) / 10000) ≤ mm at rule
+    have rule : swing + (liq + (liq * swing + 9999) / 10000) ≤ mm := by
+      have square : ∀ x : Nat, 12 * x ^ 2 = x * x * 12 := fun x => by rw [Nat.pow_two, Nat.mul_comm]
+      have up : ∀ x, Audit.divUp x 10000 = (x + 9999) / 10000 := fun x => by
+        unfold Audit.divUp
+        split <;> omega
+      simp only [Audit.CoversFiveMoves, up, square] at rule
+      simp only [swing, move, liq, mm]
+      omega
     have five := (rates move swing 0 small (by omega)).1
     have three := (rates move mm liq small rule).2
     refine ⟨outlasts m _ ?_, three⟩
