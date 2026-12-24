@@ -1,19 +1,18 @@
 import Percolator.Core.Audit.TradeOp11
 import Percolator.Core.Audit.TradeOp23
-import Percolator.Core.Proofs.TradeStays
 import Percolator.Core.Proofs.TradeOp11Example
 import Percolator.Core.Proofs.TradeSignedDone
 
 /-! The old promises about trades, from the sentences of the pages of Ops 11 and 23 alone. Every sentence that is used
-is a hypothesis, except `Stays`, which is taken from the program's proof. Sentences 5, 7 and 11b say all of it but one
-point: that the portfolios and the traded markets keep their record marker.
+is a hypothesis.
 
 * `PromiseCoreTradeFwd.core_dispatch_bilateral_reduce_close_exists`: `reduce_at_mark`, `reduce_works`,
-  `payer_closes`; the state afterwards (`Reduced`, `bilatMkt`): `call_reduced`, with `Stays` added;
+  `payer_closes`; the state afterwards (`Reduced`, `bilatMkt`): `call_reduced`;
   both together: `at_mark_reduced`, `works_reduced`.
 * `AbstractTradeAndLiqSpecs`, the trade half: who may ask, the quotes, the margins and the credit.
 
-Not repeated: `both_signed` (`handleTrade_spec`), `opened_both` and `handed_over` for Op 11 are in `wip-w143/derive/BackwardSafety.lean`. -/
+Not repeated: `both_signed` (`handleTrade_spec`), `opened_both` and `handed_over` for Op 11 are in
+`wip-w143/derive/BackwardSafety.lean`. -/
 set_option autoImplicit false
 
 namespace OldFromNewTrade
@@ -441,9 +440,7 @@ theorem payer_closes {t : Call} {f : Fill} (r : Reduces t f) (sane : Sane t.c t.
 end Signed
 /-! ### The state after two owners reduced -/
 
-/-- On the page by now, in its sentences 5, 7 and 11b, except for the record marker: the two portfolios and the traded
-markets stay accounts of this DEX and keep their SOL; the locks in the traded markets are full, or no free money is
-left; and a market that no liquidation has cut is not cut by a trade. -/
+/-- What sentences 5, 7 and 11b say of the accounts, the locks and the cut. -/
 structure Stays (d : Deal) : Prop where
   portfolios : ∀ p ∈ [d.a, d.b], PortfolioOf d.after d.pid d.dex p ∧
     (d.after.acctOrEmpty p).lamports = (d.before.acctOrEmpty p).lamports
@@ -453,22 +450,16 @@ structure Stays (d : Deal) : Prop where
     l.lockedMm ≤ l.cachedMm ∧ ((portfolioAt d.after p).capital = 0 ∨ l.lockedMm = l.cachedMm)
   uncut : ∀ f ∈ d.fills, f.Uncut d.before → f.Uncut d.after
 
-/-- The program does all of it: it follows from what its proof shows of every accepted trade (`Proofs/TradeStays`). -/
-theorem stays {d : Deal} {matcher : List Pubkey} (done : Proofs.TradeDone.Done d matcher)
-    (sane : Sane d.before d.pid d.dex) : Stays d :=
-  have same := Proofs.TradeDone.kinds_after done
-  { portfolios := fun p mine => by
-      have was : PortfolioOf d.before d.pid d.dex p := by
-        rcases List.mem_cons.mp mine with rfl | mine
-        · exact done.records.1
-        · obtain rfl := List.mem_singleton.mp mine
-          exact done.records.2
-      exact ⟨(same p).2.1.mpr was, (same p).2.2.1 (.inr was)⟩
-    markets := fun f mem =>
-      have was := (done.markets f mem).1
-      ⟨(same f.market).1.mpr was, (same f.market).2.2.1 (.inl was)⟩
-    locks := Proofs.TradeDone.locks_filled done
-    uncut := Proofs.TradeDone.stays_uncut done sane }
+theorem stays {d : Deal} (hidden : NoHiddenLoss d) (interest : OpenInterest d) (stay : AccountsStay d) : Stays d where
+  portfolios p mine := by
+    refine ⟨stay.1 p mine, (stay.2.2 p ?_).2.2⟩
+    rcases List.mem_cons.mp mine with rfl | mine
+    · exact List.mem_cons_self
+    · exact List.mem_singleton.mp mine ▸ List.mem_cons_of_mem _ List.mem_cons_self
+  markets f mem := ⟨stay.2.1 f mem,
+    (stay.2.2 _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_map_of_mem mem)))).2.2⟩
+  locks p mine := (hidden p mine).2.2
+  uncut f mem := (interest f mem).2.2
 
 /-- Who has no contracts and no unpaid gain in an uncut market has a free place there. -/
 theorem place_free {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (real : PortfolioOf c pid dex p)
@@ -756,11 +747,11 @@ def ReducedState (t : Call) (f : Fill) : Prop :=
   (∀ p ∈ [t.buyer.key, t.seller.key], position t.after p f.market = 0 → legsIn t.after p f.market = []) ∧
   ∀ k, k ∉ [t.buyer.key, t.seller.key, f.market] → t.after.acctOrEmpty k = t.c.acctOrEmpty k
 
-/-- `Reduced` follows from what the page says every successful call did, and `Stays`. -/
+/-- `Reduced` follows from what the page says every successful call did. -/
 theorem call_reduced (does : WhatItDoes) {t : Call} {f : Fill} (h : t.Happened) (r : Reduces t f)
-    (uncut : f.Uncut t.c) (stay : Stays t.deal) : ReducedState t f := by
+    (uncut : f.Uncut t.c) : ReducedState t f := by
   obtain ⟨buyer, seller⟩ := sides r.one
-  obtain ⟨⟨-, moves, cost, -, -, gains, interest, premium, money, -, -, nothing, -⟩, -⟩ := does t h
+  obtain ⟨⟨-, moves, cost, -, hidden, gains, interest, premium, money, -, -, nothing, stay, -⟩, -⟩ := does t h
   obtain ⟨all, -, opened, adds⟩ := closes_all (buyer.symm ▸ r.long) (seller.symm ▸ r.short)
   have here : ∀ q ∈ [f.buyer, f.seller], SettledHere t.c q f.market := by
     rw [buyer, seller]
@@ -777,17 +768,17 @@ theorem call_reduced (does : WhatItDoes) {t : Call} {f : Fill} (h : t.Happened) 
     ⟨all, opened, adds⟩, fun p mine => by
       have mine' : p ∈ [f.buyer, f.seller] := by rwa [buyer, seller]
       exact ⟨no_result here p mine', (no_loss here p mine').1, nothing_unpaid (r.here p mine)⟩, uncut, h.2.1⟩
-    moves cost gains interest premium money nothing stay
+    moves cost gains interest premium money nothing (stays hidden interest stay)
 
 end Signed
 
 section Joined
 open Percolator.Core.Audit.TradeOp11
 
-/-- After a reduce that succeeds, the state is the promised one. `Stays` comes from the program's proof. -/
+/-- After a reduce that succeeds, the state is the promised one. -/
 theorem then_reduced (does : WhatItDoes) {t : Call} {f : Fill} (r : Reduces t f) (sane : Sane t.c t.pid t.dex.key)
     (notToken : NotATokenProgram t.pid) (uncut : f.Uncut t.c) (ok : t.ok) : ReducedState t f :=
-  call_reduced does ⟨ok, sane, notToken⟩ r uncut (stays (Proofs.TradeSignedDone.done t ok sane).1 sane)
+  call_reduced does ⟨ok, sane, notToken⟩ r uncut
 
 /-- **The old promise in one sentence, at the mark**: the reduce succeeds, and this is the state after it. -/
 theorem at_mark_reduced (works : ReducingAtTheMarkWorks) (does : WhatItDoes) {t : Call} {f : Fill} (r : Reduces t f)
