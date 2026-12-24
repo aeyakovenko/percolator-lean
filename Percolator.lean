@@ -165,6 +165,7 @@ import Percolator.Insurance.Audit.InsuranceWithdraw
 import Percolator.Insurance.Proofs.EarningPromises
 import Percolator.Insurance.Proofs.InitPoolPromises
 import Percolator.Insurance.Proofs.WithdrawRealCore
+import Percolator.Insurance.Proofs.Program
 import Percolator.Insurance.CrossAudit
 import Percolator.Insurance.Abi.Insurance
 import Percolator.Insurance.Abi.InsuranceCpi
