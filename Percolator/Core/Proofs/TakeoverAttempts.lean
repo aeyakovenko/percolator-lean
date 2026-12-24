@@ -1,5 +1,5 @@
 import Percolator.Core.Proofs.TakeoverCalls
-import Percolator.Core.Proofs.TradeAttempts
+import Percolator.Core.Proofs.TradeShows
 
 /-!
 # What the handler of Op 15 shows the table
@@ -180,9 +180,18 @@ theorem takes (d : Attempt Percolator.Core.Impl.TakeoverProgram.entry 15 0) (ok 
       rw [← is_, kept]
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   · have does := TakeoverCalls.does r ⟨ok, sane⟩
-    refine ⟨r.hit, rfl, ⟨rfl, rfl, rfl, does.done, ?_⟩⟩
-    unfold TradeAttempts.entryOf
-    rw [noCalls]
-    exact does.signed
+    refine ⟨r.hit, rfl, ⟨rfl, rfl, rfl, does.done, ?_, fun k out_ => ?_⟩⟩
+    · unfold TradeAttempts.entryOf
+      rw [noCalls]
+      exact does.signed
+    · obtain ⟨_, _, _, _, _, _, _, -, -, -, -, -, -, -, rest⟩ := does.done.calculation
+      have now : d.after = d.committed := does.now
+      rw [← now]
+      exact rest k out_
+
+/-- **Op 15 in the first three tables.** -/
+theorem firstRows : TradeAttempts.FirstRows IxOp.takeover :=
+  .takes (Percolator.Core.routes (by simp [Percolator.Core.rows] :
+    (IxOp.takeover, Impl.TakeoverProgram.entry) ∈ Percolator.Core.rows)) takes
 
 end Percolator.Core.Proofs.TakeoverAttempts

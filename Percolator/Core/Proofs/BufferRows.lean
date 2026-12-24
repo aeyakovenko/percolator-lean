@@ -1,3 +1,6 @@
+import Percolator.Core.Proofs.TakeoverRow
+import Percolator.Core.Proofs.TradeSignedRow
+import Percolator.Core.Proofs.TradeWithMatcherRow
 import Percolator.Core.Proofs.BufferStep
 import Percolator.Core.Proofs.InsurersRows
 import Percolator.Core.Proofs.RowsShown
@@ -365,14 +368,17 @@ theorem bufferOpStep_all (shown : RowsShown) : ∀ op ∈ Percolator.Core.rows.m
     | exact deposit .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
     | exact potPayout .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
     | exact refresh
+    | exact TradeSignedAttempts.laterRows.buffer
     | exact liquidate
     | exact clear
     | exact windDown
+    | exact TakeoverAttempts.laterRows.buffer
     | exact resolve
     | exact claim
     | exact closePortfolio
     | exact claimReward
     | exact matcher
+    | exact TradeWithMatcherAttempts.laterRows.buffer
     | exact deposit .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
     | exact potPayout .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
     | exact closeMarket

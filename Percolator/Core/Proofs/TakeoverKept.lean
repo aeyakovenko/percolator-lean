@@ -1,4 +1,5 @@
-import Percolator.Core.Proofs.TakeoverHeadline
+import Percolator.Core.Proofs.TakeoverBooked
+import Percolator.Core.Proofs.TakeoverSigned
 import Percolator.Core.Proofs.TradeSentences
 
 /-!

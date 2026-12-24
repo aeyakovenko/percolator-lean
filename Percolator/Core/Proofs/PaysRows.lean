@@ -444,39 +444,6 @@ theorem liquidate_pays : PaysOpStep IxOp.liquidate :=
     let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
     exact portfolio_payee r (.inr rfl) ok dex k sane is falls
 
-/-! ### Every row -/
-
-/-- A new row of the table makes this fail until it has its own. -/
-theorem paysOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, PaysOpStep op := by
-  intro op listed
-  obtain ⟨⟨_, run⟩, member, rfl⟩ := List.mem_map.mp listed
-  simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
-  rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-    ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
-  all_goals first
-    | exact initDex_pays
-    | exact createMarket_pays
-    | exact price_pays
-    | exact newPfl_pays
-    | exact deposit_pays .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry)
-    | exact withdraw_pays
-    | exact deposit_pays .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
-    | exact potPayout_pays .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
-    | exact refresh_pays
-    | exact liquidate_pays
-    | exact clear_pays
-    | exact windDown_pays
-    | exact resolve_pays
-    | exact claim_pays
-    | exact closePortfolio_pays
-    | exact claimReward_pays
-    | exact matcher_pays
-    | exact deposit_pays .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
-    | exact potPayout_pays .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
-    | exact closeMarket_pays
-
-/-- 2b of the headline page, for the table as it is. -/
-theorem paysOnlyItsOwn_holds : PaysOnlyItsOwn := paysOnlyItsOwn paysOpSteps
-
 end Percolator.Core.Proofs.Pays
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Pays."

@@ -108,7 +108,8 @@ theorem resolved_not_broke {op : UInt8} (r : PortfolioText.Call op) (which : r.i
   rcases which with isR | isC
   · cases isR
     exact ((refresh_each h).2 l member).1
-  · obtain ⟨rfl, -⟩ := id isC
+  · have here : op = IxOp.liquidate := isC
+    subst here
     obtain ⟨q, q', debt, b, last, -⟩ := (close_each h isC).2 l member
     obtain ⟨-, -, -, -, -, -, -, -, -, rest, -⟩ := b
     rcases last_cases last with ⟨none, rfl⟩ | ⟨-, closes⟩

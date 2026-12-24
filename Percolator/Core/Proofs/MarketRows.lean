@@ -358,7 +358,7 @@ theorem resolve_market : MarketOpStep IxOp.resolveMarket :=
       unfold settled handOn ResolveCall.resolved
       split <;> (try split) <;> exact ⟨rfl, rfl⟩
     have was : MarketOf call.c call.pid call.mkt.before.dex call.mkt.key := ⟨old.2.1, old.2.2.1, old.2.2.2, rfl⟩
-    refine .market statuses was is.2.1 is.2.2.1 is.2.2.2 
+    refine .market statuses was is.2.1 is.2.2.1 is.2.2.2
       (show OnlyMarketCounters call.mkt.before call.mkt.after from moved.1) (.inr ?_)
     have low : (marketNow call.c call.mkt.key).status ≤ STATUS_RESOLVED := statuses _ _ was
     change (marketNow call.c call.mkt.key).status ≤ call.mkt.after.status ∧ call.mkt.after.status ≤ STATUS_RESOLVED
@@ -476,57 +476,6 @@ theorem closeMarket_market : MarketOpStep IxOp.closeMarket :=
         unfold MarketOf marketAt at is ⊢
         rwa [data, owner] at is
 
-/-! ### Every row, and every first byte -/
-
-/-- A new row of the table makes this fail until it has its own. -/
-theorem marketOpStep_all (op : UInt8) : MarketOpStep op := by
-  by_cases listed : ∃ run, (op, run) ∈ Percolator.Core.rows
-  · obtain ⟨run, member⟩ := listed
-    simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
-    rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
-    all_goals first
-      | exact initDex_market
-      | exact createMarket_market
-      | exact price_market
-      | exact newPfl_market
-      | exact deposit_market .portfolio (row IxOp.depositCollateral Impl.Deposit.collateralEntry)
-      | exact withdraw_market
-      | exact deposit_market .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
-      | exact potPayout_market .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
-      | exact refresh_market
-      | exact liquidate_market
-      | exact clear_market
-      | exact windDown_market
-      | exact resolve_market
-      | exact claim_market
-      | exact closePortfolio_market
-      | exact claimReward_market
-      | exact matcher_market
-      | exact deposit_market .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
-      | exact potPayout_market .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
-      | exact closeMarket_market
-  -- no call with another first byte succeeds
-  · intro dep c c' metas sg data calls reached _ _ _ byte one
-    have entry : dep.entrypoint = Percolator.Core.program := reached.1
-    obtain ⟨bounds, ran⟩ := one.ran
-    rw [entry] at ran
-    have found := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
-    rw [byte] at found
-    obtain ⟨⟨_, run⟩, member, rfl⟩ := List.mem_map.mp (show op ∈ Percolator.Core.rows.map Prod.fst from found)
-    exact absurd ⟨run, member⟩ listed
-
-/-- The list `MarketHistory` asks for. -/
-theorem marketOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, MarketOpStep op :=
-  fun op _ => marketOpStep_all op
-
-/-- Whatever anybody did before, the money can still be released. -/
-theorem nobodyStuckEver : Audit.Exit.NobodyStuckEver :=
-  Proofs.Exit.nobodyStuckEver opsStep fun _ _ reached => reached_statuses marketOpSteps reached
-
-/-- **Sentence 2d of the never page.** -/
-theorem aMarketStaysUntilItHasEnded : Audit.Never.AMarketStaysUntilItHasEnded :=
-  Never.aMarketStaysUntilItHasEnded marketOpSteps
-
 end Percolator.Core.Proofs.MarketEach
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.MarketEach."

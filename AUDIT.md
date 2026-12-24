@@ -42,7 +42,7 @@ Shared code: [HandOn](Percolator/Core/Impl/HandOn.lean) 39, [Keys](Percolator/Co
 
 Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 112, [ExactCounts](Percolator/Core/Audit/ExactCounts.lean) 31, [Payment](Percolator/Core/Audit/Payment.lean) 48, [Plain](Percolator/Core/Audit/Plain.lean) 51, [Positions](Percolator/Core/Audit/Positions.lean) 139, [Resolved](Percolator/Core/Audit/Resolved.lean) 35.
 
-**In all: promises 2,525 lines, code 4,565 lines, each file counted once.**
+**In all: promises 2,555 lines, code 2,472 lines, each file counted once.**
 <!-- end guide -->
 
 Matchers are separate programs that a portfolio's owner may name: [their promises](Percolator/Matchers/AUDIT.md).

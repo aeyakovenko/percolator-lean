@@ -1,3 +1,6 @@
+import Percolator.Core.Proofs.TakeoverRow
+import Percolator.Core.Proofs.TradeSignedRow
+import Percolator.Core.Proofs.TradeWithMatcherRow
 import Percolator.Core.Proofs.LentPrice
 import Percolator.Core.Proofs.LentPortfolio
 
@@ -119,7 +122,7 @@ theorem lentOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep o
   intro op listed
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact initDex_lent
   · exact createMarket_lent
   · exact price_lent
@@ -129,14 +132,17 @@ theorem lentOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep o
   · exact deposit_lent .insurance (row IxOp.depositInsurance Impl.Deposit.insuranceEntry)
   · exact potPayout_lent .insurance (row IxOp.withdrawInsurance Impl.PotPayout.insuranceEntry)
   · exact refresh_lent
+  · exact TradeSignedAttempts.laterRows.lent
   · exact liquidate_lent
   · exact clear_lent
   · exact windDown_lent
+  · exact TakeoverAttempts.laterRows.lent
   · exact resolve_lent
   · exact claim_lent
   · exact closePortfolio_lent
   · exact claimReward_lent
   · exact matcher_lent
+  · exact TradeWithMatcherAttempts.laterRows.lent
   · exact deposit_lent .buffer (row IxOp.depositBuffer Impl.Deposit.bufferEntry)
   · exact potPayout_lent .buffer (row IxOp.withdrawBuffer Impl.PotPayout.bufferEntry)
   · exact closeMarket_lent

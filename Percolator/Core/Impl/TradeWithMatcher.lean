@@ -66,6 +66,8 @@ def order : View 18 Order := do
 
 def reads : Reads 7 1 96 424 18 Read MarketAsk Position Order where
   max := MAX_PASSED_MARKETS
+  takerAll := true
+  makerAll := true
   specs := [(0, dexSpec), (1, portfolioSpec), (3, portfolioSpec),
             (5, { writable := true, minSize := UInt64.ofNat MatcherAnswerAt.size })]
   distinct := [(1, 3)]
@@ -160,6 +162,8 @@ def asks : Asks 7 1 16 Read MarketAsk Position Order Quote Unit St Row where
     -- one word: the marker `MRET` and status 0
     Query.check ((← Query.word 5 0) == MAGIC_MRET.toUInt64) Err.invalidAccountData
     Query.check ((← Query.word 5 (UInt64.ofNat MatcherAnswerAt.number)) == a.seq + 1) Err.invalidAccountData
+    -- it still exists when the transaction ends
+    Query.requireLamports 5
   answers := 5
   answerFirst := MatcherAnswerAt.price 0
   record := do return ⟨← View.u64 0, ← View.u64 8⟩  -- price, quantity

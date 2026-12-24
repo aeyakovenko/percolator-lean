@@ -380,7 +380,8 @@ theorem portfolios_after (f : Facts r i l n') (p : Pubkey) (hp : PortfolioOf r.a
     · rcases ((money_free f).2.2 x).mp hx with ⟨hx, -⟩ | ⟨rfl, gain⟩
       · exact old x hx
       · have mine := old l f.member
-        exact ⟨mine.1, mine.2.1, .inr gain, .inl rfl, ⟨fun _ => rfl, fun _ => rfl⟩, fun n => absurd rfl n, Nat.zero_le _, Nat.zero_le _⟩
+        exact ⟨mine.1, mine.2.1, .inr gain, .inl rfl, ⟨fun _ => rfl, fun _ => rfl⟩, fun n => absurd rfl n,
+          Nat.zero_le _, Nat.zero_le _⟩
   · have same := other_portfolio f hp e
     simp only [positions, same] at old ⊢
     exact ⟨totals, free, once, old⟩
