@@ -65,7 +65,7 @@ theorem withdraw_sane (d : Call) (ok : d.ok) (dex : Pubkey) (sane : Audit.Positi
   exact stays.1
 
 theorem saneOpStep_withdraw : SaneOpStep IxOp.withdrawCollateral :=
-  saneOpStep_of_handler (Percolator.Core.routes (by simp [Percolator.Core.rows])) fun _ run ran _ _ _ sane =>
+  saneOpStep_of_handler Percolator.Core.itself fun _ run ran _ _ _ sane =>
     let d : Call := { run with enough := atLeast run ran }
     ⟨withdraw_step d ran, fun dex => withdraw_sane d ran dex (sane dex)⟩
 

@@ -133,13 +133,13 @@ theorem portfolio_step {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   exact (records k member).2
 
 /-- Op 10, over a history. -/
-theorem refresh_step (d : Attempt PortfolioProgram.Program.entry IxOp.refreshLeg 0) (ok : d.ok)
+theorem refresh_step (d : Attempt Percolator.Core.program IxOp.refreshLeg 0) (ok : d.ok)
     (numbered : Numbered d.c d.pid) (sane : ∀ dex, Sane d.c d.pid dex) :
     Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex :=
   portfolio_step { d with enough := PortfolioRan.refresh_count ok } (.inl rfl) ok numbered sane
 
 /-- Op 12, over a history. -/
-theorem closeBroken_step (d : Attempt PortfolioProgram.Program.entry IxOp.liquidate 0) (ok : d.ok)
+theorem closeBroken_step (d : Attempt Percolator.Core.program IxOp.liquidate 0) (ok : d.ok)
     (numbered : Numbered d.c d.pid) (sane : ∀ dex, Sane d.c d.pid dex) :
     Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex :=
   let r : PortfolioText.Call IxOp.liquidate := { d with enough := PortfolioRan.close_count ok }
@@ -148,7 +148,7 @@ theorem closeBroken_step (d : Attempt PortfolioProgram.Program.entry IxOp.liquid
 /-! ### Op 13 -/
 
 /-- Op 13, over a history. -/
-theorem clear_step (d : Attempt ClearPosition.clearEntry IxOp.clearDeadLeg 0) (ok : d.ok)
+theorem clear_step (d : Attempt Percolator.Core.program IxOp.clearDeadLeg 0) (ok : d.ok)
     (numbered : Numbered d.c d.pid) (sane : ∀ dex, Sane d.c d.pid dex) :
     Step d.pid d.c d.committed ∧ ∀ dex, Sane d.committed d.pid dex := by
   let r : Audit.ClearPosition.Call :=
@@ -180,15 +180,15 @@ theorem clear_step (d : Attempt ClearPosition.clearEntry IxOp.clearDeadLeg 0) (o
 /-! ### The three, as the induction over histories takes them -/
 
 theorem saneOpStep_refresh : SaneOpStep IxOp.refreshLeg :=
-  saneOpStep_of_handler PortfolioRan.refresh_row
+  saneOpStep_of_handler Percolator.Core.itself
     fun _ d ok _ _ numbered sane => refresh_step d ok numbered sane
 
 theorem saneOpStep_liquidate : SaneOpStep IxOp.liquidate :=
-  saneOpStep_of_handler PortfolioRan.close_row
+  saneOpStep_of_handler Percolator.Core.itself
     fun _ d ok _ _ numbered sane => closeBroken_step d ok numbered sane
 
 theorem saneOpStep_clearDeadLeg : SaneOpStep IxOp.clearDeadLeg :=
-  saneOpStep_of_handler (routes (by simp [rows] : (IxOp.clearDeadLeg, ClearPosition.clearEntry) ∈ rows))
+  saneOpStep_of_handler Percolator.Core.itself
     fun _ d ok _ _ numbered sane => clear_step d ok numbered sane
 
 end Percolator.Core.Proofs.Never

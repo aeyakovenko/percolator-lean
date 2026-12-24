@@ -17,13 +17,6 @@ open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.ConstructiveChainAuto LeanSVM.S
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Abi
 open Percolator.Insurance.Proofs.CloseRun
 
-def rows : CheckedDispatch.OpcodeRows :=
-  [(0, handleInitPool), (1, handleDeposit), (2, handleWithdraw), (3, closeReceiptEntry), (4, requestEntry),
-   (5, cancelEntry), (6, forfeitEntry)]
-
-/-- The dispatcher is this table: it reads the first data byte once and takes the row of that opcode. -/
-theorem table : InsuranceModule.dispatch = CheckedDispatch.dispatchRows rows PErr.invalidInstruction := rfl
-
 theorem row : ((3 : UInt8), closeReceiptEntry) ∈ rows :=
   .tail _ (.tail _ (.tail _ (.head _)))
 
@@ -48,14 +41,14 @@ theorem meets_iff (d : Audit.CloseReceipt) : d.Meets (emptyReceipt d.c.slot) ↔
 theorem only_and_always : Audit.CloseReceipt.OnlyAndAlwaysIfAllowed := by
   refine ⟨?_, fun d => ⟨fun ok => ?_, fun allowed => ?_⟩⟩
   · exact Attempt.exactlyOf (inner := Handler.entry closeReceipt LeanSVM.getClockSlot PErr.aliasedAccounts)
-      (tooMany := Err.invalidArgument) fun d ok => closeReceiptEntry_eq ▸ d.row table row ok (by decide)
-  · obtain ⟨meets, room⟩ := d.met_closes emptyReceipt 0 InsuranceModule.CloseReceipt.owner table row
+      (tooMany := Err.invalidArgument) fun d ok => closeReceiptEntry_eq ▸ d.row dispatch_rows row ok (by decide)
+  · obtain ⟨meets, room⟩ := d.met_closes emptyReceipt 0 InsuranceModule.CloseReceipt.owner dispatch_rows row
       (close_safe _) (close_bounded _) ⟨_, .head _, rfl, rfl⟩ ⟨_, .tail _ (.head _), rfl, rfl⟩
       (show (0 : Fin 2) ≠ 1 by decide) (fun _ _ _ => rfl) (fun _ => ⟨_, .head _, rfl, rfl⟩) ok
     obtain ⟨count, distinct, ⟨wr, record, wo, signed⟩, owner, empty⟩ := (meets_iff d).mp meets
     exact ⟨count, distinct, wr, wo, record, owner, signed, empty, room⟩
   · obtain ⟨count, distinct, wr, wo, record, owner, signed, empty, room⟩ := allowed
-    exact d.meets_closes emptyReceipt 0 InsuranceModule.CloseReceipt.owner table row
+    exact d.meets_closes emptyReceipt 0 InsuranceModule.CloseReceipt.owner dispatch_rows row
       (close_safe _) (close_bounded _) ⟨_, .head _, rfl, rfl⟩ ⟨_, .tail _ (.head _), rfl, rfl⟩
       (show (0 : Fin 2) ≠ 1 by decide) (fun _ _ _ => rfl) (fun _ => ⟨_, .head _, rfl, rfl⟩)
       (fun p listed => (List.not_mem_nil listed).elim) d.opcode.1
@@ -64,7 +57,7 @@ theorem only_and_always : Audit.CloseReceipt.OnlyAndAlwaysIfAllowed := by
 theorem receipt_is_gone : Audit.CloseReceipt.ReceiptIsGone := by
   intro d ok
   obtain ⟨_, _, _, _, record, _, _, _, _⟩ := (only_and_always.2 d).mp ok
-  have ran := d.row table row ok (by decide)
+  have ran := d.row dispatch_rows row ok (by decide)
   rw [closeReceiptEntry_eq] at ran
   obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 2 < 2 ^ 64 by decide)
   obtain ⟨closed, paid, sum, only, room⟩ := Handler.closes_effect emptyReceipt 0 InsuranceModule.CloseReceipt.owner

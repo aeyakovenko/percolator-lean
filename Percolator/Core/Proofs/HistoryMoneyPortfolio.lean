@@ -65,19 +65,19 @@ theorem portfolio_money {dep : Deployment} {op : UInt8} (r : PortfolioText.Call 
   exact booked_out r ok once only out (PortfolioAgain.moneyIsThere r which h x vault out)
 
 theorem refresh : OpMoney IxOp.refreshLeg := by
-  refine opMoney_of_handler Proofs.PortfolioRan.refresh_row ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered sane _ _ step
   let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
   exact portfolio_money r (.inl rfl) ok pid numbered sane step
 
 theorem liquidate : OpMoney IxOp.liquidate := by
-  refine opMoney_of_handler Proofs.PortfolioRan.close_row ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered sane _ _ step
   let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
   exact portfolio_money r (.inr rfl) ok pid numbered sane step
 
 theorem clearDeadLeg : OpMoney IxOp.clearDeadLeg := by
-  refine opMoney_of_handler (routes (by simp [rows] : (IxOp.clearDeadLeg, ClearPosition.clearEntry) ∈ rows)) ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep d ok pid _ numbered sane _ _ step
   let r : Audit.ClearPosition.Call :=
     { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }

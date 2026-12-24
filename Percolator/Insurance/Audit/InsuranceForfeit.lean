@@ -1,110 +1,82 @@
 import Percolator.Insurance.Audit.InsuranceRequest
-import LeanSVM.Verify.Transaction
 
 /-! Promises of Op 6 `Forfeit`. -/
 
 namespace Percolator.Insurance.Audit
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.InsuranceModule
+open LeanSVM LeanSVM.Verify Percolator.InsuranceModule
+open Percolator.InsuranceModule.Rec (Pool Receipt)
 
-/-- One attempted Forfeit: any chain, program id, signers, data and called program. Accounts may repeat. Not covered: a
-    Forfeit that another program makes for you, and what the rest of the transaction does. -/
-structure Forfeit where
-  (c : Chain) (pid : Pubkey) (sg : List Pubkey) (ix : ByteArray) (cpi : VerifyCpiHandler) (linked : List (List UInt8))
-  (pool receipt owner mkt : TxAccMeta)
-  bounds : AgaveTxBounds c [pool, receipt, owner, mkt] sg ix
-  isForfeit : 0 < ix.size ∧ byteArrayRead ix 0 = 6
+svm_call Forfeit accounts InsuranceModule.Forfeit entry InsuranceModule.dispatch opcode 6
+  records pool : Pool, receipt : Receipt, mkt : Percolator.Rec.Market
 
 namespace Forfeit
 variable (d : Forfeit)
-def metas := [d.pool, d.receipt, d.owner, d.mkt]
-def ok : Prop := insCpiOkL d.c d.pid d.metas d.sg d.ix d.cpi d.linked = true
-def after : Chain := runInsCpiL d.c d.pid d.metas d.sg d.ix d.cpi d.linked
-def poolAt (c : Chain) := InsPoolView.readBytes (c.acctOrEmpty d.pool.key).data
-def receiptAt (c : Chain) := InsReceiptView.readBytes (c.acctOrEmpty d.receipt.key).data
+open Classical in
 /-- What all shares of the receipt are worth, measured as `RequestWithdraw` does it: their part of the pool's money,
-    rounded down, with what the market has lent out. It is 0 when the pool's market is gone or replaced. -/
-def worth : Nat := (d.receiptAt d.c).shares.toNat * (insPoolNav d.c d.pool.key d.mkt.key).toNat /
-  (d.poolAt d.c).totalShares.toNat
-/-- The accounts belong together: the owner's receipt in this pool, and the address of the pool's market. -/
-def Bound : Prop := RecBound d.c d.pid d.receipt.key d.pool.key d.owner.key ∧
-  let p := d.poolAt d.c
-  PoolBound d.c d.pid d.pool.key p.core p.dex d.mkt.key p.quoteMint
+    rounded down, with what the market has lent out. 0 when the pool's market is gone or replaced. -/
+noncomputable def worth : Nat := if IsMarketOf d.pool.before d.mkt then
+  d.receipt.before.shares.toNat * moneyBehind d.pool.before d.mkt.before / d.pool.before.totalShares.toNat else 0
 
-/-- 1. A Forfeit that succeeds has exactly four accounts, so `Forfeit` covers every one that a transaction makes
-    directly. Data after the first byte is ignored. -/
-def NothingLeftOut : Prop := ∀ c pid ms sg ix cpi linked, AgaveTxBounds c ms sg ix →
-  0 < ix.size → byteArrayRead ix 0 = 6 → insCpiOkL c pid ms sg ix cpi linked = true → ms.length = 4
+/-- The call is well formed: four different accounts, the owner signed, and their writable receipt, its writable pool
+    and the address of the pool's market belong together. -/
+def WellFormed : Prop :=
+  d.metas.length = 4 ∧ d.Distinct ∧ d.owner.signed ∧ d.receipt.writable ∧ d.pool.writable ∧
+  IsRecord d.receipt.old d.pid Receipt.size Receipt.marker ∧ d.receipt.before.pool = d.pool.key ∧
+  d.receipt.before.owner = d.owner.key ∧
+  IsRecord d.pool.old d.pid Pool.size Pool.marker ∧ d.pool.before.market = d.mkt.key
 
-/-- 2. Only the owner can give shares up: the owner signed, and the receipt, the pool and the market address belong
-    together. -/
-def OnlyTheOwner : Prop := ∀ d : Forfeit, d.ok → d.owner.key ∈ d.sg ∧ d.Bound
+/-- Who may give shares up, and when: only the owner, and only shares that are worth nothing. The pool's market is gone
+    or replaced, or their part of the pool's money is less than one unit. No waiting time is asked for. -/
+def Allowed : Prop :=
+  d.WellFormed ∧ 0 < d.receipt.before.shares ∧ d.receipt.before.shares ≤ d.pool.before.totalShares ∧ d.worth = 0
+end Forfeit
 
-/-- 3. Only shares that are worth nothing can be given up: the pool's market is gone or replaced, or their part of the
-    pool's money is less than one unit. Money that the market has lent to winners counts as the pool's. -/
-def OnlyWorthless : Prop := ∀ d : Forfeit, d.ok → 0 < (d.receiptAt d.c).shares ∧ d.worth = 0
+/-- 1. A Forfeit succeeds exactly when it is allowed. So a market that is gone, or was created anew, never locks a
+    receipt: it is worth 0 to the old shares, the owner forfeits them, `CloseReceipt` then pays the receipt's SOL back to
+    the owner. (`Withdraw` refuses such a market.) -/
+def Forfeit.OnlyAndAlwaysIfAllowed : Prop := Forfeit.ExactlyThisManyAccounts ∧ ∀ d : Forfeit, d.ok ↔ d.Allowed
 
-/-- 4. All shares of the receipt are gone, and so is an open request. The receipt can be closed. Nothing is paid.
+/-- 2. All shares of the receipt are gone, and so is an open request. The receipt can be closed. Nothing is paid.
     Explanation, not proved: in a live market you lose less than one unit for all your shares together. If you were the
     last holder, up to 1,000 units of rounding dust can stay with the 1,000 locked first shares. -/
-def ReceiptIsEmpty : Prop := ∀ d : Forfeit, d.ok → d.receiptAt d.after = { d.receiptAt d.c with
-  shares := 0, minShares := 0, pending := 0, requestSlot := 0, unlock := 0, exitCap := 0 }
+def Forfeit.ReceiptIsEmpty : Prop := ∀ d : Forfeit, d.ok → d.receipt.after = { d.receipt.before with
+  shares := 0, minShares := 0, pendingWithdrawShares := 0, withdrawRequestSlot := 0, withdrawUnlockSlot := 0
+  exitCapPayout := 0 }
 
-/-- 5. The pool has exactly these shares fewer, and nothing else in it changes. So nobody else's part gets smaller. -/
-def PoolHasFewer : Prop := ∀ d : Forfeit, d.ok →
-  let old := d.poolAt d.c
-  let new := d.poolAt d.after
-  new = { old with totalShares := new.totalShares } ∧
-  new.totalShares.toNat + (d.receiptAt d.c).shares.toNat = old.totalShares.toNat
+/-- 3. The pool has exactly these shares fewer, and nothing else in it changes. So nobody else's part gets smaller. -/
+def Forfeit.PoolHasFewer : Prop := ∀ d : Forfeit, d.ok →
+  d.pool.after = { d.pool.before with totalShares := d.pool.after.totalShares } ∧
+  d.pool.after.totalShares.toNat + d.receipt.before.shares.toNat = d.pool.before.totalShares.toNat
 
-/-- 6. Of the pool and the receipt only the data changes, not its length. They keep their lamports, and they have some.
-    Padding is not compared. -/
-def AccountsStay : Prop := ∀ d : Forfeit, d.ok → ∀ a ∈ [d.pool, d.receipt],
-  let old := d.c.acctOrEmpty a.key
-  let new := d.after.acctOrEmpty a.key
-  new = { old with data := new.data } ∧ new.data.size = old.data.size ∧ old.lamports ≠ 0
+/-- 4. Nothing else changes: no money moves, no program is called, and of the pool and the receipt only the data
+    changes. They are still a pool and a receipt. Bytes that no field names are not compared. -/
+def Forfeit.NothingElse : Prop := ∀ d : Forfeit, d.ok →
+  d.OnlyChanges [d.pool.key, d.receipt.key] ∧ d.pool.OnlyDataChanges ∧ d.receipt.OnlyDataChanges ∧
+  IsRecord d.pool.new d.pid Pool.size Pool.marker ∧ IsRecord d.receipt.new d.pid Receipt.size Receipt.marker ∧
+  d.calls = []
 
-/-- 7. Every other address stays exactly as it was, whether it holds an account or not. No money moves. Only an account
-    without lamports can be gone: the runtime removes it. -/
-def NothingElseChanges : Prop := ∀ (d : Forfeit) k, d.ok → k ≠ d.pool.key → k ≠ d.receipt.key →
-  d.after.accts k = d.c.accts k ∨ (d.c.acctOrEmpty k).lamports = 0 ∧ d.after.accts k = none
-
-/-- 8. Nothing else can stand in the way, no waiting time either: it succeeds if 2 and 3 hold, the four accounts are
-    different, the pool and the receipt are writable and have lamports, and the receipt does not hold more shares than
-    the pool has. So a market that is gone never locks a receipt. -/
-def OwnerCanForfeit : Prop := ∀ d : Forfeit, d.owner.key ∈ d.sg → d.Bound →
-  (d.metas.map TxAccMeta.key).Nodup →
-  (∀ a ∈ [d.pool, d.receipt], metaIsWritable d.metas a.key = true ∧ (d.c.acctOrEmpty a.key).lamports ≠ 0) →
-  0 < (d.receiptAt d.c).shares → (d.receiptAt d.c).shares ≤ (d.poolAt d.c).totalShares → d.worth = 0 → d.ok
-
-/-- 9. There are examples that work: with a market that is gone, and with a market that has no insurance left. -/
-def Works : Prop := (∃ d : Forfeit, d.ok ∧ d.c.accts d.mkt.key = none) ∧
-  ∃ d : Forfeit, d.ok ∧ insMktMatchesPool d.c d.pool.key d.mkt.key = true
+/-- 5. There are examples that work: with a market that is gone, and with a market that has no insurance left. -/
+def Forfeit.Works : Prop := (∃ d : Forfeit, d.ok ∧ d.c.accts d.mkt.key = none) ∧
+  ∃ d : Forfeit, d.ok ∧ IsMarketOf d.pool.before d.mkt
 
 /-- The two attempts are by the same owner, on the same accounts, at the same moment. -/
-def SameAs (f : Forfeit) (r : Request) : Prop :=
+def Forfeit.SameAs (f : Forfeit) (r : Request) : Prop :=
   (r.c, r.pid, r.pool.key, r.receipt.key, r.owner.key, r.mkt.key) =
     (f.c, f.pid, f.pool.key, f.receipt.key, f.owner.key, f.mkt.key)
 
-/-- 10. Whoever holds shares in a pool with a waiting time can do exactly one of two things with all of them: request
+/-- 6. Whoever holds shares in a pool with a waiting time can do exactly one of two things with all of them: request
     them, or forfeit them. So nobody is stuck, and nobody can give up shares that a request would accept.
-    `r` and `f` are the two attempts, by the same owner on the same accounts. Each is well formed: the owner signed,
-    the accounts are different, writable where needed and have lamports. No request is open. Whoever has one can
-    withdraw it later or cancel it. A pool without a waiting time has no requests, there `Withdraw` takes this place. -/
-def RequestOrForfeit : Prop := ∀ (f : Forfeit) (r : Request),
-  f.SameAs r →
-  f.owner.key ∈ f.sg → r.owner.key ∈ r.sg → f.Bound → (f.metas.map TxAccMeta.key).Nodup →
-  (∀ a ∈ [f.pool, f.receipt], metaIsWritable f.metas a.key = true ∧ (f.c.acctOrEmpty a.key).lamports ≠ 0) →
-  metaIsWritable r.metas r.receipt.key = true → 9 ≤ r.ix.size → r.amount = (f.receiptAt f.c).shares →
-  0 < (f.receiptAt f.c).shares → (f.receiptAt f.c).shares ≤ (f.poolAt f.c).totalShares →
-  (f.receiptAt f.c).pending = 0 → 0 < (f.poolAt f.c).delay →
-  f.c.slot.toNat + (f.poolAt f.c).delay.toNat < 2 ^ 64 → (r.ok ↔ ¬ f.ok)
+    `f` and `r` are two well formed attempts. No request is open: whoever has one can withdraw it later or cancel it. A
+    pool without a waiting time has no requests, there `Withdraw` takes this place. -/
+def Forfeit.RequestOrForfeit : Prop := ∀ (f : Forfeit) (r : Request), f.SameAs r → f.WellFormed → r.WellFormed →
+  r.amount = r.receipt.before.shares → 0 < r.amount → r.amount ≤ r.pool.before.totalShares →
+  r.receipt.before.pendingWithdrawShares = 0 → r.pool.before.withdrawDelaySlots ≠ 0 →
+  r.c.slot.toNat + r.pool.before.withdrawDelaySlots.toNat < 2 ^ 64 → (r.ok ↔ ¬ f.ok)
 
-/-- 11. An example of 10: all insurance is lent out at the moment. The shares can be requested, and not forfeited. -/
-def LentIsNotLost : Prop := ∃ (f : Forfeit) (r : Request), f.SameAs r ∧ r.market.insurance = 0 ∧ r.ok ∧ ¬ f.ok
+/-- 7. An example of 6: all insurance is lent out at the moment. The shares can be requested, and not forfeited. -/
+def Forfeit.LentIsNotLost : Prop :=
+  ∃ (f : Forfeit) (r : Request), f.SameAs r ∧ r.mkt.before.insurance = 0 ∧ r.ok ∧ ¬ f.ok
 
-def Promises : Prop :=
-  NothingLeftOut ∧ OnlyTheOwner ∧ OnlyWorthless ∧ ReceiptIsEmpty ∧ PoolHasFewer ∧ AccountsStay ∧ NothingElseChanges ∧
-  OwnerCanForfeit ∧ Works ∧ RequestOrForfeit ∧ LentIsNotLost
-end Forfeit
+def Forfeit.Promises : Prop :=
+  OnlyAndAlwaysIfAllowed ∧ ReceiptIsEmpty ∧ PoolHasFewer ∧ NothingElse ∧ Works ∧ RequestOrForfeit ∧ LentIsNotLost
 end Percolator.Insurance.Audit

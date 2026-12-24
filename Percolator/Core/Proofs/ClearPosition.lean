@@ -2,6 +2,7 @@ import LeanSVM.Verify.TransactionStepFacts
 import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Audit.ClearPosition
+import Percolator.Core.Proofs.Program
 import Percolator.Core.Proofs.Resolve
 
 /-!
@@ -226,9 +227,9 @@ def portfolioPuts (s : Seen) (n : Closed) : LeanSVM.Writes :=
     (placeAfter s .nil)
 
 /-- A call runs the declared handler, on exactly two accounts. -/
-theorem routed : Attempt.Routes clearEntry IxOp.clearDeadLeg (CheckedDispatch.exactly Clear.count
+theorem routed : Attempt.Routes Percolator.Core.program IxOp.clearDeadLeg (CheckedDispatch.exactly Clear.count
     (Handler.entry clear getClockSlot PErr.aliasedAccounts) Err.invalidArgument) :=
-  entry_eq ▸ fun _ _ _ _ _ _ _ _ _ _ => rfl
+  entry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows])
 
 theorem exactCount : Call.ExactlyThisManyAccounts := fun d ok =>
   (RanCalling.exactly d.fits (d.ran_routed routed ok) (show 2 < 2 ^ 64 by decide)).1

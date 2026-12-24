@@ -416,10 +416,11 @@ theorem trader_of {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {p 
 theorem stranger_of {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {k : Pubkey}
     (a : k ≠ d.a) (b : k ≠ d.b) (m : k ∉ d.fills.map (·.market)) :
     d.after.acctOrEmpty k = d.before.acctOrEmpty k ∨
-      ((d.before.acctOrEmpty k).owner ≠ d.pid ∧ (d.after.acctOrEmpty k).owner ≠ d.pid) := by
+      ((d.before.acctOrEmpty k).owner ≠ d.pid ∧
+        ∀ dex, ¬ MarketOf d.after d.pid dex k ∧ ¬ PortfolioOf d.after d.pid dex k) := by
   obtain ⟨_, _, rs, pa, pb, -, -, -, written⟩ := done.calculation
   by_cases other : k ∈ matcher
-  · exact .inr (written.stranger k other)
+  · exact .inr ⟨(written.stranger k other).1, not_record_of_answer (written.stranger k other).2 d.pid⟩
   refine .inl (written.only k fun h => ?_)
   rcases List.mem_append.mp h with h | h
   · rcases List.mem_cons.mp h with h | h
@@ -472,7 +473,7 @@ theorem kinds_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (
       rw [same, m]
     · unfold PortfolioOf
       rw [same, p]
-  · exact ⟨⟨fun h => absurd h.1 o2, fun h => absurd h.1 o1⟩, ⟨fun h => absurd h.1 o2, fun h => absurd h.1 o1⟩,
+  · exact ⟨⟨fun h => absurd h (o2 _).1, fun h => absurd h.1 o1⟩, ⟨fun h => absurd h (o2 _).2, fun h => absurd h.1 o1⟩,
       fun h => absurd (h.elim (·.1) (·.1)) o1, fun h => absurd h.1 o1⟩
 
 /-- The trade does not change an account that is a DEX afterwards: it writes only markets and portfolios. -/

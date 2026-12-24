@@ -1,7 +1,8 @@
-import LeanSVM.Verify.TransactionStepFacts
+import LeanSVM.Verify.TransactionHandler
 import LeanSVM.Verify.ExactAccounts
 import Percolator.Insurance.Audit.InsuranceRequest
 import Percolator.Insurance.Proofs.DepositRun
+import Percolator.Insurance.Proofs.RecordRun
 import Percolator.Insurance.Proofs.Records
 
 /-!
@@ -14,6 +15,7 @@ set_option autoImplicit false
 namespace Percolator.Insurance.Proofs.RequestRun
 
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.HandlerContract
+open LeanSVM.Verify.DslMultiWrite Percolator.Insurance.Proofs.RecordRun
 open LeanSVM.Verify.ConstructiveChainAuto
 open scoped LeanSVM.Verify.Query
 open Percolator Percolator.InsuranceModule Percolator.Insurance.Audit
@@ -21,13 +23,14 @@ open Percolator Percolator.InsuranceModule Percolator.Insurance.Audit
 variable {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
   {x : Query.Inputs (Fin 4)} {a : RequestRead} {b : RequestPlan} {slot : UInt64}
 
-theorem requestEntry_eq : requestEntry =
-    CheckedDispatch.exactly 4 (request.entry LeanSVM.getClockSlot PErr.aliasedAccounts) :=
-  funext fun input => congrFun (congrArg (CheckedDispatch.exactly 4)
+theorem requestEntry_eq : requestEntry = CheckedDispatch.exactly 4
+    (Handler.entry request LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument :=
+  funext fun input => congrFun (congrArg (fun e => CheckedDispatch.exactly 4 e Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
-theorem request_bounded : request.toUpdateEv.Bounded := by
-  refine request.bounded (by decide) ?_
+theorem request_bounded (now : UInt64) : (request now).toUpdateN.Bounded := by
+  refine (request now).toVerifiedHandlerN.bounded
+    (show ∀ p ∈ (request 0).specs, p.2.WellFormed by decide) ?_
   intro x long sat _
   simp only [request, List.forall_mem_cons] at sat
   have hP := UInt64.le_iff_toNat_le.mp (sat.1.minSize (by decide))
@@ -45,13 +48,12 @@ theorem request_bounded : request.toUpdateEv.Bounded := by
     | refine Nat.le_trans ?_ long
       decide
 
-theorem request_safe : request.toUpdateEv.Safe := by
-  refine request.safe (.tail _ (.head _)) rfl rfl fun _ _ _ _ _ _ _ _ _ => ?_
-  exact Rec.Receipt.set_fits _ _ (by decide)
+theorem request_safe (now : UInt64) : (request now).toUpdateN.Safe :=
+  Rec.Receipt.one_safe _ rfl (.tail _ (.head _)) fun _ _ _ _ => Rec.Receipt.set_fits _ _ (by decide)
 
 abbrev poolOf (x : Query.Inputs (Fin 4)) : InsPoolView := InsPoolView.readBytes (x.acct 0).data
 abbrev receiptOf (x : Query.Inputs (Fin 4)) : InsReceiptView := InsReceiptView.readBytes (x.acct 1).data
-abbrev marketOf (x : Query.Inputs (Fin 4)) : Market := Market.readBytes (x.acct 3).data
+abbrev marketOf (x : Query.Inputs (Fin 4)) : Percolator.Rec.Market := Percolator.Rec.Market.readBytes (x.acct 3).data
 
 /-- Everything that `requestRead` checks, and what it returns. -/
 structure ReadOk (x : Query.Inputs (Fin 4)) (a : RequestRead) : Prop where
@@ -70,8 +72,8 @@ structure ReadOk (x : Query.Inputs (Fin 4)) (a : RequestRead) : Prop where
 
 theorem read_iff : requestRead.eval x = .ok a ↔ ReadOk x a := by
   svm_query_ok [requestRead, Rec.Pool.q.withdrawDelaySlots, Rec.Pool.q.marketId, Rec.Pool.q.poolKind,
-    Rec.Pool.q.totalShares, Rec.Receipt.q.pendingWithdrawShares, Rec.Receipt.q.shares, Core.Rec.Market.q.marketId,
-    Core.Rec.Market.q.insurance, Core.Rec.Market.q.insFronted, Core.Rec.Market.q.buffer]
+    Rec.Pool.q.totalShares, Rec.Receipt.q.pendingWithdrawShares, Rec.Receipt.q.shares, Percolator.Rec.Market.q.marketId,
+    Percolator.Rec.Market.q.insurance, Percolator.Rec.Market.q.insFronted, Percolator.Rec.Market.q.buffer]
   constructor
   · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, rfl⟩
     exact ⟨of_decide_eq_true h1, of_decide_eq_true h2, (of_decide_eq_true h3).symm, of_decide_eq_true h4, h5, h6, h7,
@@ -142,34 +144,15 @@ theorem plan_iff : (requestPlan a slot).eval = .ok b ↔ a.total ≠ 0 ∧
     have money : (UInt64.ofNat (moneyOf a)).toNat = moneyOf a := UInt64.toNat_ofNat_of_lt' (money_small a)
     exact ⟨_, money_iff.mpr money, b.limit, (mul money).mpr ⟨some_, limit⟩, positive, b.unlock, add_iff.mpr unlock, rfl⟩
 
-/-- A declared handler that succeeds got at least the data bytes that it names. -/
-theorem long_of_ok {st post : SvmState} (bounds : AgaveTxBounds c ms sg ix) (count : 4 ≤ ms.length)
-    (full : ∀ j, (DepositRun.slots bounds pid).nonDup (prefixIndex 4 count j) = true)
-    (same : st.mem = (serializeTx c ms sg ix pid).mem)
-    (run : request.entry LeanSVM.getClockSlot PErr.aliasedAccounts ACC_MEM_LO st = .ok () post) : 9 ≤ ix.size := by
-  unfold DslEvent.VerifiedHandlerEv.entry at run
-  rw [CheckedDispatch.bind_ok (parsePrefixStrict_valid_mem 4 PErr.aliasedAccounts (DepositRun.slots bounds pid) count
-    full same)] at run
-  have long := of_decide_eq_true (SvmPeel.bind_require_ok run).1
-  exact Nat.le_trans (UInt64.le_iff_toNat_le.mp long) (Nat.le_of_eq (DepositRun.slots bounds pid).ixSlice_len_toNat)
-
-theorem did (bounds : AgaveTxBounds c ms sg ix) (ran : Ran requestEntry c ms sg ix pid c') :
-    ms.length = 4 ∧ 9 ≤ ix.size ∧ ∃ x a b, Saw x c ms sg ix pid ∧ (∀ p ∈ request.specs, p.2.Sat x p.1) ∧
+theorem did (bounds : AgaveTxBounds c ms sg ix) (ran : Began requestEntry c ms sg ix pid c') :
+    ms.length = 4 ∧ ∃ x a b, Saw x c ms sg ix pid ∧ (∀ p ∈ (request 0).specs, p.2.Sat x p.1) ∧
       ReadOk x a ∧ (requestPlan a c.slot).eval = .ok b ∧
-      Wrote c c' pid [(x.key 1, (request.fields a c.slot b).words)] := by
-  obtain ⟨st, post, same, stack, now, run, after⟩ := ran
+      Wrote c c' pid [(x.key 1, ((request 0).fields 0 a c.slot b).words)] := by
+  obtain ⟨st, post, same, stack, now, silent, run, rfl⟩ := ran
   rw [requestEntry_eq] at run
   obtain ⟨four, run⟩ := CheckedDispatch.exactly_ok bounds same run
-  obtain ⟨x, a, b, saw, sat, read, plan, wrote⟩ :=
-    request.did request_safe request_bounded bounds ⟨st, post, same, stack, now, run, after⟩
-  refine ⟨four, ?_, x, a, b, saw, sat, read_iff.mp read, plan, wrote⟩
-  by_cases alias : StrictInput.Aliased 4 ms
-  · have valid := DepositRun.valid_at (pid := pid) bounds same
-    unfold DslEvent.VerifiedHandlerEv.entry at run
-    rw [StrictInput.bind_error (parsePrefixStrict_reject_alias 4 _ valid alias (by omega))] at run
-    cases run
-  · have different := Classical.not_not.mp alias
-    exact long_of_ok bounds (by omega)
-      (fun j => (⟨bounds, different⟩ : StrictInput.Prefix 4 c ms sg ix pid).full _ j.isLt) same run
+  obtain ⟨_, a, b, _, saw, sat, read, plan, _, wrote⟩ :=
+    Handler.ran_no_call request (request_safe _) (request_bounded _) (fun _ _ _ => rfl) bounds same stack now silent run
+  exact ⟨four, _, a, b, saw, sat, read_iff.mp read, plan, wrote⟩
 
 end Percolator.Insurance.Proofs.RequestRun

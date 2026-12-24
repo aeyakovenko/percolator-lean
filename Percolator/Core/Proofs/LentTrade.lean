@@ -199,7 +199,8 @@ theorem lentInsuranceComesBack {d : Deal} {matcher : List Pubkey} (done : Done d
       exact ⟨⟨fun h => absurd h before, fun h => absurd (h.2.1.symm.trans size) apart⟩, fun h => absurd h before⟩
     by_cases theirs : q ∈ matcher
     · obtain ⟨before, after⟩ := written.stranger q theirs
-      exact ⟨⟨fun h => absurd h.1 before, fun h => absurd h.1 after⟩, fun h => absurd h.1 before⟩
+      exact ⟨⟨fun h => absurd h.1 before, fun h => absurd h (not_record_of_answer after _ _).2⟩,
+        fun h => absurd h.1 before⟩
     have eq : d.after.acctOrEmpty q = d.before.acctOrEmpty q := by
       refine written.only q fun has => ?_
       simp only [List.cons_append, List.mem_cons, List.mem_append] at has

@@ -9,7 +9,7 @@ set_option autoImplicit false
 
 namespace Percolator.Insurance.Proofs.DepositBooks
 
-open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler
+open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.MathSpecs LeanSVM.Verify.FrameAuto LeanSVM.Verify.TxCommitFrame
 open LeanSVM.Verify.DslStageCheckKit
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Deposit
@@ -75,11 +75,11 @@ theorem committed (M : Mid N a b mid) {i : Fin 10} (live : ((named N).acct i).la
 /-- The state with only the pool written. -/
 abbrev poolWritten (hB : AgaveTxBounds c ms sg ix) (pid : Pubkey) (w : SvmState) (a : DepositRead) (b : DepositPlan) :
     SvmState :=
-  Contract.writeWords ((slots hB pid).dataPtr 0) w (deposit.fields₁ a c.slot b).words
+  Contract.writeWords ((slots hB pid).dataPtr 0) w ((deposit 0).fields 0 a c.slot b).words
 
 theorem pool_total {w : SvmState}
     (hMid : mid = Contract.writeWords ((slots hB pid).dataPtr 1) (poolWritten hB pid w a b)
-      (deposit.fields₂ a c.slot b).words)
+      ((deposit 0).fields 1 a c.slot b).words)
     (hSame : ∀ x, InWindow N pool x → post.mem x = mid.mem x)
     (hSize : InsPoolOff.size.toNat ≤ ((named N).acct pool).data.size) :
     post.readU64 ((slots hB pid).dataPtr 0 + 16) = b.newTotal := by
@@ -125,7 +125,7 @@ theorem pool_total {w : SvmState}
 
 theorem pool_after (M : Mid N a b mid) {w : SvmState}
     (hMid : mid = Contract.writeWords ((slots hB pid).dataPtr 1) (poolWritten hB pid w a b)
-      (deposit.fields₂ a c.slot b).words)
+      ((deposit 0).fields 1 a c.slot b).words)
     (hSame : ∀ x, InWindow N pool x → post.mem x = mid.mem x)
     (hSize : InsPoolOff.size.toNat ≤ ((named N).acct pool).data.size)
     (hBack : SlotReadback (slots hB pid) post (prefixIndex 10 N.len pool)) :
@@ -187,7 +187,7 @@ theorem pool_after (M : Mid N a b mid) {w : SvmState}
 
 /-- The words written to the receipt, all at multiples of eight. -/
 abbrev recWords (a : DepositRead) (slot : UInt64) (b : DepositPlan) : Contract.Words :=
-  (deposit.fields₂ a slot b).words
+  ((deposit 0).fields 1 a slot b).words
 
 theorem rec_words_aligned (a : DepositRead) (slot : UInt64) (b : DepositPlan) :
     ∀ f ∈ recWords a slot b, f.1.toNat % 8 = 0 := by

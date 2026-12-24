@@ -43,9 +43,9 @@ theorem other_dex {d : Deal} {matcher : List Pubkey} (done : Done d matcher) {de
   rcases stranger_of done a b m with keep | ⟨o1, o2⟩
   · exact keep
   · rcases any with h | h | h | h
-    · exact absurd h.1 o2
+    · exact absurd h (o2 _).1
     · exact absurd h.1 o1
-    · exact absurd h.1 o2
+    · exact absurd h (o2 _).2
     · exact absurd h.1 o1
 
 /-- What is true in another DEX stays true. -/

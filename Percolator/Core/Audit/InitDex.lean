@@ -3,7 +3,7 @@ import LeanSVM.Verify.DslCreateStepRun
 import LeanSVM.Verify.TokenWords
 import Percolator.Core.Audit.Plain
 import Percolator.Core.Audit.Positions
-import Percolator.Core.Impl.InitDex
+import Percolator.Core.Program
 
 /-!
 # Core Op 0 `InitDex`
@@ -27,7 +27,7 @@ namespace Percolator.Core.Audit.InitDex
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Impl
 
-svm_call Call accounts InitDexAcc entry initDexEntry opcode IxOp.initDex records dex : Rec.Dex
+svm_call Call accounts InitDexAcc entry Core.program opcode IxOp.initDex records dex : Rec.Dex
 
 /-- What the address of the vault is made of. -/
 def vaultSeeds (dex : Pubkey) : List UInt8 := u32ToLeBytes TAG_DEX_VAULT ++ pubkeyToBytes dex

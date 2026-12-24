@@ -1,10 +1,7 @@
-import Percolator.Core.Impl.PortfolioProgram
+import Percolator.Core.Program
 import Percolator.Core.Audit.Positions
 import LeanSVM.Verify.PromiseSyntax
 /-! Refresh (Op 10) and closing broke positions (Op 12): what they promise.
-
-Until Core's table has the two calls, these sentences are about a small table with only them
-(`Impl/PortfolioProgram.lean`).
 
 **A position is broke if its unpaid gain, its own locked money and my free money cannot pay its loss, after my free
 money has paid what my positions in older markets still owed.** Everything below hangs on this.
@@ -28,7 +25,7 @@ def resultOf (m : Rec.Market) (owed : Nat) (l : Rec.Leg) : Int := if l.side = SI
 
 accounts Accounts := dex, portfolio
 -- One attempted call: any chain, program id, signers and data. After the dex and the portfolio come the markets.
-svm_call Call (op : UInt8) accounts Accounts entry Program.entry opcode op
+svm_call Call (op : UInt8) accounts Accounts entry Core.program opcode op
   records dex : Rec.Dex, portfolio : Rec.Portfolio passed markets : Rec.Market
 
 namespace Call

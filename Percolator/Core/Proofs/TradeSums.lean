@@ -257,9 +257,11 @@ theorem credits_ok {side : Result → Position} {c : Filled → UInt64} {vs : Li
     intro other all each sum
     simp only [List.map_cons, List.sum_cons] at sum
     have b := all.toNat_lt
-    have p := TradeBatch.plus_toNat other (c v.2)
+    have fit : other.toNat + (c v.2).toNat < 2 ^ 64 := by omega
+    have p := Proofs.Settle.add_toNat fit
     simp only [results, List.map_cons, credits, Scalar.eval_ok_bind]
-    exact ⟨c v.2, each v List.mem_cons_self, ih (fun x hx => each x (List.mem_cons_of_mem _ hx)) (by omega)⟩
+    exact ⟨c v.2, each v List.mem_cons_self, _, (checkedAdd_eval_ok_iff ..).mpr ⟨fit, rfl, p⟩,
+      ih (fun x hx => each x (List.mem_cons_of_mem _ hx)) (by omega)⟩
 
 /-- No fill leaves a lock above the maintenance margin. -/
 theorem run_short {f : Offer} {r : Result} (h : f.run.eval = .ok r) : r.x.lock ≤ r.x.mm ∧ r.y.lock ≤ r.y.mm := by

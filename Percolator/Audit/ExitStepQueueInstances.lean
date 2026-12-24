@@ -88,7 +88,7 @@ def insDispatch : ProgramDispatch := ⟨InsuranceModule.dispatch, defaultCpiHand
 
 /-- What Op 5 does: `CancelWithdraw` with exactly the accounts that it names. -/
 abbrev insCancelEff (x : Query.Inputs (Fin 2)) (s : Scope) (c : Chain) : Contract :=
-  exact 2 s.metas (cancel.model x c.slot)
+  exact 2 s.metas (cancelAs.model x c.slot)
 
 /-- Exact Op 5 guard. -/
 def InsCancelEnabled (x : Query.Inputs (Fin 2)) (s : Scope) (_ : Chain) : Prop :=
@@ -98,7 +98,8 @@ def InsCancelEnabled (x : Query.Inputs (Fin 2)) (s : Scope) (_ : Chain) : Prop :
     (InsReceipt.readBytes (x.acct 0).data).owner = x.key 1 ∧ (InsReceipt.readBytes (x.acct 0).data).pending ≠ 0
 
 theorem insCancel_eval {x : Query.Inputs (Fin 2)} {s : Scope} {c : Chain} (long : 1 ≤ x.ix.size)
-    (en : InsCancelEnabled x s c) : ∃ ev, cancel.toUpdateEv.eval x c.slot = .ok (CancelRun.cancelWords c.slot, ev) := by
+    (en : InsCancelEnabled x s c) :
+    ∃ ev, cancelAs.toUpdateEv.eval x c.slot = .ok (CancelRun.cancelWords c.slot, ev) := by
   obtain ⟨_, wr, sig, own, size, tag, live, mine, asked⟩ := en
   have small : (x.acct 0).data.size < 2 ^ 64 := size ▸ (by decide)
   exact ⟨_, cancel_eval.mpr ⟨long, (cancel_sat small).mpr ⟨wr, sig, own, size, tag, live⟩, mine, asked, rfl⟩⟩
@@ -154,8 +155,8 @@ theorem insCancel_exitStep :
   have out := Contract.refines (prog := InsuranceModule.dispatch) (ix := ix)
     (cancel_record S hLen hOp (sp := STACK_MEM_HI) (S.room (by decide)) (by decide)).valid
   refine of_outcome out (exact_enabled.trans
-    ⟨fun ⟨two, on⟩ => ⟨two, ?_⟩, fun en => ⟨en.1, (update_enabled CancelRun.cancel_safe).mpr ?_⟩⟩)
-  · obtain ⟨r, eval⟩ := (update_enabled CancelRun.cancel_safe).mp on
+    ⟨fun ⟨two, on⟩ => ⟨two, ?_⟩, fun en => ⟨en.1, (update_enabled cancelAs_safe).mpr ?_⟩⟩)
+  · obtain ⟨r, eval⟩ := (update_enabled cancelAs_safe).mp on
     obtain ⟨_, sat, mine, asked, _⟩ := cancel_eval.mp eval
     have small : (x.acct 0).data.size < 2 ^ 64 :=
       Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (S.bounds.2.1 ms[0] (List.getElem_mem _))
@@ -195,11 +196,11 @@ theorem insClose_exitStep :
 
 /-- What Op 4 does: `RequestWithdraw` with exactly the accounts that it names. -/
 abbrev insReqEff (x : Query.Inputs (Fin 4)) (s : Scope) (c : Chain) : Contract :=
-  exact 4 s.metas (request.model x c.slot)
+  exact 4 s.metas (requestAs.model x c.slot)
 
 /-- Exact Op 4 guard: exactly four accounts, and the handler's own checks and arithmetic accept. -/
 def InsRequestEnabled (x : Query.Inputs (Fin 4)) (s : Scope) (c : Chain) : Prop :=
-  s.metas.length = 4 ∧ ∃ r, request.toUpdateEv.eval x c.slot = .ok r
+  s.metas.length = 4 ∧ ∃ r, requestAs.toUpdateEv.eval x c.slot = .ok r
 
 /-- **Insurance Op 4** `RequestWithdraw`. -/
 theorem insRequest_exitStep :
@@ -211,7 +212,7 @@ theorem insRequest_exitStep :
   intro x _
   have out := Contract.refines (prog := InsuranceModule.dispatch) (ix := ix)
     (request_record S hLen hOp (sp := STACK_MEM_HI) (S.room (by decide)) (by decide)).valid
-  exact of_outcome out (exact_enabled.trans (and_congr_right fun _ => update_enabled RequestRun.request_safe))
+  exact of_outcome out (exact_enabled.trans (and_congr_right fun _ => update_enabled requestAs_safe))
 
 end Insurance
 

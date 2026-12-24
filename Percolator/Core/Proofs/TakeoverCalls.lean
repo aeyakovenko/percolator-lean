@@ -4,6 +4,7 @@ import Percolator.Core.Proofs.TakeoverAllowed
 import Percolator.Core.Proofs.TakeoverKept
 import Percolator.Core.Proofs.TakeoverSigned
 import Percolator.Core.Proofs.TakeoverTable
+import Percolator.Core.Proofs.Program
 
 /-!
 # The sentences of the takeover, over the compiled program
@@ -153,7 +154,7 @@ structure Does (r : Call) : Prop where
 
 theorem does (r : Call) (happened : r.Happened) : Does r := by
   obtain ⟨ok, sane⟩ := happened
-  have ran_ := r.ran ok
+  have ran_ := r.ran_routed Percolator.Core.routes_takeover ok
   obtain ⟨st, post, same, stack, now, time, calls_, caller, privileges, lens, rent, policy, unlinked, run, done_,
     made⟩ := ran_
   obtain ⟨count, b, out, did, -, after, replied⟩ :=

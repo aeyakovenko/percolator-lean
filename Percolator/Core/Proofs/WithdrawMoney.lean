@@ -74,10 +74,6 @@ theorem theMoneyIsThere : TheMoneyIsThere := by
     · exact others dex' k hk
 
 theorem atLeast : Call.AtLeastThisManyAccounts :=
-  Handler.atLeast withdraw safe bounded fun d ok => by
-    have anyEntry : ∀ e, withdrawEntry = e → RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
-      rintro _ rfl
-      exact d.ran ok
-    exact anyEntry _ (funext entryIs)
+  Handler.atLeast withdraw safe bounded fun d ok => d.ran_routed routed ok
 
 end Percolator.Core.Proofs.Withdraw
