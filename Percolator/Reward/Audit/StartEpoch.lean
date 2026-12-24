@@ -130,8 +130,7 @@ def OpensTheNextEpoch : Prop := ∀ d : Call, d.ok →
   d.epoch.after = {
     cfg := d.config.key, settled := 0, reserved := 0, reserved2 := 0,
     epochId := d.config.before.activeEpochId + 1, pot := UInt64.ofNat d.pot, virtBids := UInt64.ofNat d.virtBids,
-    totalBids := 0, quotePaid := 0, startSlot := d.c.slot, endSlot := d.c.slot + d.config.before.epochSlots,
-    claimedQuote := 0, claimedBids := 0 } ∧
+    totalBids := 0, quotePaid := 0, startSlot := d.c.slot, endSlot := d.c.slot + d.config.before.epochSlots } ∧
   IsRecord d.epoch.new d.pid Rec.Epoch.size Rec.Epoch.marker
 
 /-- 6. In the config only the current epoch, its number and pot and the rollover change. No account changes other than

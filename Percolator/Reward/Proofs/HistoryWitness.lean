@@ -53,7 +53,7 @@ def others : List ChainAcct :=
     ⟨wSource, splTokenProgId, 1000, tokenData wTargetMint wBidder 1000000, false⟩,
     ⟨wBidderQuote, splTokenProgId, 1000, tokenData abiWMintKey wBidder 0, false⟩]
 
-def blankEpoch : ChainAcct := ⟨wEpoch, wPid, 1000, ⟨⟨List.replicate 112 0⟩⟩, false⟩
+def blankEpoch : ChainAcct := ⟨wEpoch, wPid, 1000, ⟨⟨List.replicate 96 0⟩⟩, false⟩
 
 /-- A blank account of the program that a receipt will use. -/
 def blankReceipt (k : Pubkey) : ChainAcct := ⟨k, wPid, 1000, ⟨⟨List.replicate 120 0⟩⟩, false⟩
@@ -106,7 +106,7 @@ theorem made : AgaveExternalIxStep systemProgId dep.isOffCurve dep.isProgPda dep
   rcases List.mem_cons.mp listed with rfl | listed
   · exact zeros 360 i
   rcases List.mem_cons.mp listed with rfl | listed
-  · exact zeros 112 i
+  · exact zeros 96 i
   rcases List.mem_cons.mp listed with rfl | listed
   · exact zeros 120 i
   rcases List.mem_cons.mp listed with rfl | listed

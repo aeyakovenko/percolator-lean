@@ -32,8 +32,7 @@ def configData : ByteArray :=
 /-- Epoch 1: pot 100, reserve bid 100, no bids, over since slot 10. -/
 def epochData : ByteArray :=
   ⟨⟨u32ToLeBytes MAGIC_EPOCH ++ [0, 0, 0, 0] ++ pubkeyToBytes wConfig ++ u64ToLeBytes 1 ++ u64ToLeBytes 100 ++
-    u64ToLeBytes 100 ++ u64ToLeBytes 0 ++ List.replicate 8 0 ++ u64ToLeBytes 1 ++ u64ToLeBytes 10 ++
-    List.replicate 16 0⟩⟩
+    u64ToLeBytes 100 ++ u64ToLeBytes 0 ++ List.replicate 8 0 ++ u64ToLeBytes 1 ++ u64ToLeBytes 10⟩⟩
 
 def chain : Chain :=
   WitnessAuto.mkChain 60

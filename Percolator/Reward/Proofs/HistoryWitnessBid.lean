@@ -30,8 +30,7 @@ def cfg₃ : Rec.Reward :=
 /-- The epoch of 500,000, with this many tokens bid. -/
 def ep₃ (bids : UInt64) : Rec.Epoch :=
   { cfg := wConfig, settled := 0, reserved := 0, reserved2 := 0, epochId := cfg₀.activeEpochId + 1, pot := 500000,
-    virtBids := 500000, totalBids := bids, quotePaid := 0, startSlot := 60, endSlot := 60 + cfg₀.epochSlots,
-    claimedQuote := 0, claimedBids := 0 }
+    virtBids := 500000, totalBids := bids, quotePaid := 0, startSlot := 60, endSlot := 60 + cfg₀.epochSlots }
 
 theorem tok_of (k mint owner : Pubkey) (amount : Nat)
     (h : (c₂.acctOrEmpty k).owner = splTokenProgId ∧ (c₂.acctOrEmpty k).data.size = 165 ∧

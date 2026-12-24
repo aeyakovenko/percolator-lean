@@ -40,7 +40,7 @@ def vaultData : ByteArray :=
 /-- The market account is gone: the system owns it again. -/
 def chain : Chain :=
   WitnessAuto.mkChain 60
-    [⟨wConfig, wPid, 1000, configData, false⟩, ⟨wEpoch, wPid, 1000, ⟨⟨List.replicate 112 0⟩⟩, false⟩,
+    [⟨wConfig, wPid, 1000, configData, false⟩, ⟨wEpoch, wPid, 1000, ⟨⟨List.replicate 96 0⟩⟩, false⟩,
      ⟨wDex, wCore, 1000, ByteArray.empty, false⟩, ⟨wMarket, Pubkey.zero, 0, ByteArray.empty, false⟩,
      ⟨wAuthority, Pubkey.zero, 0, ByteArray.empty, false⟩, ⟨wQuoteMint, splTokenProgId, 1000, ByteArray.empty, false⟩,
      ⟨wDexVault, splTokenProgId, 1000, ByteArray.empty, false⟩,

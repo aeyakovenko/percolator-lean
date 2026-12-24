@@ -81,7 +81,7 @@ theorem Ran.receiptSize (r : Ran d x a b) : d.receipt.old.data.size = 120 := by
   rw [r.receiptData] at exact_
   exact (ofNat_eq_iff (small d Bid.receipt)).mp exact_
 
-theorem Ran.epochSize (r : Ran d x a b) : d.epoch.old.data.size = 112 := by
+theorem Ran.epochSize (r : Ran d x a b) : d.epoch.old.data.size = 96 := by
   have exact_ := r.epochSat.exactSize Rec.Epoch.size rfl
   rw [r.epochData] at exact_
   exact (ofNat_eq_iff (small d Bid.epoch)).mp exact_
@@ -331,7 +331,7 @@ theorem countsTheBid : CountsTheBid := by
   obtain ⟨x, a, b, r⟩ := ran d ok
   obtain ⟨epoch, eBefore, eOwner, eAfter⟩ := r.epochAfter
   obtain ⟨receipt, rBefore, rOwner, rAfter⟩ := r.receiptAfter
-  have eSize : epoch.data.size = 112 := eBefore ▸ r.epochSize
+  have eSize : epoch.data.size = 96 := eBefore ▸ r.epochSize
   have rSize : receipt.data.size = 120 := rBefore ▸ r.receiptSize
   have eFunded : epoch.lamports ≠ 0 := eBefore ▸ A.epoch.1.1
   have rFunded : receipt.lamports ≠ 0 := by

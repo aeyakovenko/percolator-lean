@@ -44,7 +44,7 @@ def market : ChainAcct :=
 
 def chain : Chain :=
   WitnessAuto.mkChain 60
-    [⟨wConfig, wPid, 1000, configData, false⟩, ⟨wEpoch, wPid, 1000, ⟨⟨List.replicate 112 0⟩⟩, false⟩, exampleDex,
+    [⟨wConfig, wPid, 1000, configData, false⟩, ⟨wEpoch, wPid, 1000, ⟨⟨List.replicate 96 0⟩⟩, false⟩, exampleDex,
      market, ⟨wAuthority, Pubkey.zero, 0, ByteArray.empty, false⟩, abiMintAcct, openVaultAcct,
      mkTokAcct abiWDestKey wAuthority 0]
 

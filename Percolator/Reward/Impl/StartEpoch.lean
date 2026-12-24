@@ -109,12 +109,12 @@ open LeanSVM.Verify.Query in
   .putPubkey Rec.Reward.activeEpochAccOff a.epochKey <| .put Rec.Reward.activeEpochIdOff b.epochId <|
   .put Rec.Reward.activeQuoteOff b.pot <| .put Rec.Reward.rolloverOff b.rest .nil
 
-/-- The epoch record, written whole: every word of its 112 bytes. -/
+/-- The epoch record, written whole: every word of its 96 bytes. -/
 @[inline] def startEpochWrites (a : StartRead) (slot : UInt64) (b : StartPlan) : Writes :=
   .put 0 MAGIC_EPOCH.toUInt64 <| .putPubkey Rec.Epoch.cfgOff a.configKey <|
   .put Rec.Epoch.epochIdOff b.epochId <| .put Rec.Epoch.potOff b.pot <| .put Rec.Epoch.virtBidsOff b.virtBids <|
   .put Rec.Epoch.totalBidsOff 0 <| .put Rec.Epoch.quotePaidOff 0 <| .put Rec.Epoch.startSlotOff slot <|
-  .put Rec.Epoch.endSlotOff b.endSlot <| .put Rec.Epoch.claimedQuoteOff 0 <| .put Rec.Epoch.claimedBidsOff 0 .nil
+  .put Rec.Epoch.endSlotOff b.endSlot .nil
 
 /-- The reward authority `["rewm", config]`, at the bump the config stores. It owns the quote vault. -/
 def startAuthority : PdaCheck (Fin 10) :=

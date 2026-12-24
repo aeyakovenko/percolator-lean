@@ -49,8 +49,6 @@ svm_struct Epoch marker "EPCH" error Percolator.PErr.invalidMagic where
   | quotePaid    : u64    @ 72
   | startSlot    : u64    @ 80
   | endSlot      : u64    @ 88
-  | claimedQuote : u64    @ 96
-  | claimedBids  : u64    @ 104
 
 /-- The receipt of one bidder's bids in one epoch. Bytes 4..8 are free: they have no meaning, nobody reads them. -/
 svm_struct Bid marker "BIDR" error Percolator.PErr.invalidMagic where

@@ -121,7 +121,7 @@ theorem Ran.configAfter (r : Ran d x a b) :
   exact (ofNat_eq_iff (d.small Settle.config)).mp exact_
 
 theorem Ran.epochAfter (r : Ran d x a b) :
-    d.epochData d.committed = patched (d.epochData d.c) (epochWords b) ∧ (d.epochData d.c).size = 112 := by
+    d.epochData d.committed = patched (d.epochData d.c) (epochWords b) ∧ (d.epochData d.c).size = 96 := by
   have words : (settleEpochWrites b).words = epochWords b := rfl
   obtain ⟨old, _, before, after⟩ := r.written r.epochSat rfl
     (by
@@ -149,7 +149,7 @@ theorem config_word (data : ByteArray) (size : data.size = 360) (b : SettlePlan)
       dsimp only
       decide
 
-theorem epoch_word (data : ByteArray) (size : data.size = 112) (b : SettlePlan) :
+theorem epoch_word (data : ByteArray) (size : data.size = 96) (b : SettlePlan) :
     ∀ word ∈ epochWords b, byteArrayReadU64 (patched data (epochWords b)) word.1.toNat = word.2 := by
   refine word_patched data _ ?_ fun word listed => ?_
   · simp only [epochWords, List.pairwise_cons, List.mem_cons, List.not_mem_nil, or_false, forall_eq,

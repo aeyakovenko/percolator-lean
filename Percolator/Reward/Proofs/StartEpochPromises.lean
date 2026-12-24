@@ -204,7 +204,7 @@ def configWords (a : StartRead) (b : StartPlan) : Contract.Words :=
 def epochWords (a : StartRead) (slot : UInt64) (b : StartPlan) : Contract.Words :=
   [(0, MAGIC_EPOCH.toUInt64), (8, a.configKey.w0), (16, a.configKey.w1), (24, a.configKey.w2),
     (32, a.configKey.w3), (40, b.epochId), (48, b.pot), (56, b.virtBids), (64, 0), (72, 0), (80, slot),
-    (88, b.endSlot), (96, 0), (104, 0)]
+    (88, b.endSlot)]
 
 theorem Ran.injective (r : Ran d x a b) : Function.Injective x.key := by
   have apart := List.pairwise_iff_getElem.mp r.distinct
@@ -267,7 +267,7 @@ theorem Ran.configAfter (r : Ran d x a b) :
     rw [← r.configData, r.data]
     exact r.small Start.config)).mp exact_
 
-theorem Ran.epochAfter (r : Ran d x a b) : ∃ old : ByteArray, old.size = 112 ∧
+theorem Ran.epochAfter (r : Ran d x a b) : ∃ old : ByteArray, old.size = 96 ∧
     d.epochData d.committed = patched old (epochWords a d.c.slot b) := by
   have words : (startEpochWrites a d.c.slot b).words = epochWords a d.c.slot b := rfl
   obtain ⟨old, _, before, after⟩ := r.written r.epochSat rfl
@@ -296,7 +296,7 @@ theorem config_word (data : ByteArray) (size : data.size = 360) (a : StartRead) 
       dsimp only
       decide
 
-theorem epoch_word (data : ByteArray) (size : data.size = 112) (a : StartRead) (slot : UInt64) (b : StartPlan) :
+theorem epoch_word (data : ByteArray) (size : data.size = 96) (a : StartRead) (slot : UInt64) (b : StartPlan) :
     ∀ word ∈ epochWords a slot b,
       byteArrayReadU64 (patched data (epochWords a slot b)) word.1.toNat = word.2 := by
   refine word_patched data _ ?_ fun word listed => ?_
@@ -338,8 +338,7 @@ theorem epochWritten (d : Call) (ok : d.ok) :
   epCfg e = d.config.key ∧ (epEpochId e).toNat = (rewActiveEpochId cfg).toNat + 1 ∧
   (epQuotePot e).toNat = d.pot ∧ (epVirtBids e).toNat = d.virtBids ∧ d.virtBids ≤ MAX_VIRT_BIDS.toNat ∧
   epTotalBids e = 0 ∧ epQuotePaid e = 0 ∧ epStartSlot e = d.c.slot ∧
-  (epEndSlot e).toNat = d.c.slot.toNat + (rewEpochSlots cfg).toNat ∧ epClaimedQuote e = 0 ∧ epClaimedBids e = 0 ∧
-  rewActiveEpochAcc (d.cfgData d.committed) = d.epoch.key ∧ rewActiveEpochId (d.cfgData d.committed) = epEpochId e := by
+  (epEndSlot e).toNat = d.c.slot.toNat + (rewEpochSlots cfg).toNat ∧ rewActiveEpochAcc (d.cfgData d.committed) = d.epoch.key ∧ rewActiveEpochId (d.cfgData d.committed) = epEpochId e := by
   obtain ⟨x, a, b, r⟩ := ran d ok
   obtain ⟨old, size, now⟩ := r.epochAfter
   have word := epoch_word old size a d.c.slot b
@@ -359,7 +358,7 @@ theorem epochWritten (d : Call) (ok : d.ok) :
   have cfgKey : a.configKey = d.config.key := r.read.configKey.trans r.named.config
   have epochKey : a.epochKey = d.epoch.key := r.read.epochKey.trans r.named.epoch
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, at_ 64 _ (by simp [epochWords]), at_ 72 _ (by simp [epochWords]),
-    at_ 80 _ (by simp [epochWords]), ?_, at_ 96 _ (by simp [epochWords]), at_ 104 _ (by simp [epochWords]), ?_, ?_⟩
+    at_ 80 _ (by simp [epochWords]), ?_, ?_, ?_⟩
   · rw [now, patched_size]
     exact size
   · refine (byteArrayReadU32_eq_u64_toUInt32 _ _).trans ((congrArg UInt64.toUInt32

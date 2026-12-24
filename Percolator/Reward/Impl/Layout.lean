@@ -40,7 +40,7 @@ namespace RErr
   def vaultMismatch  : UInt64 := 413
 end RErr
 
-/-! ### Exact Byte Offsets: `RewardCfg` (360B), `EpochState` (112B), `BidReceipt` (120B) -/
+/-! ### Exact Byte Offsets: `RewardCfg` (360B), `EpochState` (96B), `BidReceipt` (120B) -/
 
 namespace RewOff
   def size              : UInt64 := 360
@@ -68,7 +68,7 @@ namespace RewOff
 end RewOff
 
 namespace EpochOff
-  def size         : UInt64 := 112
+  def size         : UInt64 := 96
   def magic        : UInt64 := 0   -- u32 ("EPCH")
   def settled      : UInt64 := 4   -- u8 (0 = open, 1 = settled)
   def cfg          : UInt64 := 8   -- Pubkey (32)
@@ -79,8 +79,6 @@ namespace EpochOff
   def quotePaid    : UInt64 := 72  -- u64 (floor(Q_e * B_e / (B_e + B_virt)))
   def startSlot    : UInt64 := 80  -- u64
   def endSlot      : UInt64 := 88  -- u64
-  def claimedQuote : UInt64 := 96  -- u64
-  def claimedBids  : UInt64 := 104 -- u64 (sum of closed receipt amounts b_i)
 end EpochOff
 
 namespace BidOff

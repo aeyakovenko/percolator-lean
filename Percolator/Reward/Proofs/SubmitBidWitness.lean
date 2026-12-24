@@ -34,8 +34,7 @@ def configData : ByteArray :=
 /-- An open epoch: number 1, ends at slot 150, 200 tokens bid so far. -/
 def epochData : ByteArray :=
   ⟨⟨u32ToLeBytes MAGIC_EPOCH ++ [0, 0, 0, 0] ++ pubkeyToBytes wConfig ++ u64ToLeBytes 1 ++ u64ToLeBytes 1000 ++
-    u64ToLeBytes 1000 ++ u64ToLeBytes 200 ++ u64ToLeBytes 0 ++ u64ToLeBytes 50 ++ u64ToLeBytes 150 ++
-    List.replicate 16 0⟩⟩
+    u64ToLeBytes 1000 ++ u64ToLeBytes 200 ++ u64ToLeBytes 0 ++ u64ToLeBytes 50 ++ u64ToLeBytes 150⟩⟩
 
 def usedReceipt : ByteArray :=
   ⟨⟨u32ToLeBytes MAGIC_BID ++ [0, 0, 0, 0] ++ pubkeyToBytes wConfig ++ pubkeyToBytes wEpoch ++

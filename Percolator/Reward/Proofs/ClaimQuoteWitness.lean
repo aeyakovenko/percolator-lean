@@ -36,7 +36,7 @@ def configData : ByteArray :=
 /-- Epoch 1, settled: pot 100, reserve bid 100, 100 tokens bid. -/
 def epochData : ByteArray :=
   ⟨⟨u32ToLeBytes MAGIC_EPOCH ++ [1, 0, 0, 0] ++ pubkeyToBytes wConfig ++ u64ToLeBytes 1 ++ u64ToLeBytes 100 ++
-    u64ToLeBytes 100 ++ u64ToLeBytes 100 ++ u64ToLeBytes 50 ++ List.replicate 32 0⟩⟩
+    u64ToLeBytes 100 ++ u64ToLeBytes 100 ++ u64ToLeBytes 50 ++ List.replicate 16 0⟩⟩
 
 def receiptData : ByteArray :=
   ⟨⟨u32ToLeBytes MAGIC_BID ++ [0, 0, 0, 0] ++ pubkeyToBytes wConfig ++ pubkeyToBytes wEpoch ++
