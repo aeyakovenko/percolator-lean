@@ -2545,6 +2545,9 @@ theorem moreNeedsAll {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
 
 /-! ### Sentence 8: the premium average -/
 
+theorem below {base far : Nat} (le : far ≤ base) : (base : Int) + -(far : Int) = ((base - far : Nat) : Int) := by
+  omega
+
 theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (sane : Sane d.before d.pid d.dex) :
     ∀ f ∈ d.fills,
     let m := f.m d.before; let old : Int := m.premiumEwma.toNat
@@ -2747,8 +2750,8 @@ theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
       omega
     rw [ite_eq_right z, ite_eq_right z, farIs]
     split
-    · omega
-    · omega
+    · exact (Int.natCast_add _ _).symm
+    · exact below (Nat.le_trans dist (by rw [z62]; decide))
   have contracts : (Impl.Settle.greatest m'.long.contracts m'.short.contracts).toNat =
       max (f.m d.after).oiLong.toNat (f.m d.after).oiShort.toNat := by
     rw [oiL, oiS, Settle.greatest_toNat]
