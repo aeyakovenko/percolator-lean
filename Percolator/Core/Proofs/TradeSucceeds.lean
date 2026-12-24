@@ -45,6 +45,27 @@ variable {n : Nat} {len : UInt64} {la : Nat} {L A o : Type} {h : Trade n len la 
   {both : Bool} {Good : L → A → Impl.TradeRecords.Market → Position → Position → Filled → Prop}
   {offer : L → A → Impl.TradeRecords.Market → Position → Position → Offer} {fill : L → A → Pubkey → Fill}
 
+/-- What the first pass has shown of both portfolios. -/
+theorem sides_of {c : Chain} {pid dex p q : Pubkey} (sane : Sane c pid dex)
+    (records : PortfolioOf c pid dex p ∧ PortfolioOf c pid dex q) (t : Trades h dx a b both Good offer)
+    {x : Query.Inputs (Fin n)} (chain : FromChain c x) (pidIs : x.pid = pid)
+    (keys : x.key dx = dex ∧ x.key a = p ∧ x.key b = q)
+    {asked : OfferCall.Asked Impl.TradeRecords.Read St} (before : h.before x c.slot = .ok asked)
+    (caps : asked.read.capT = (portfolioAt c p).capital ∧ asked.read.capM = (portfolioAt c q).capital) :
+    Side c pid dex p x.rest (fun i => !h.traded x i) ∧ Side c pid dex q x.rest fun i => !h.traded x i || both := by
+  have ata : x.acct a = c.acctOrEmpty p := by rw [chain.acct, keys.2.1]
+  have atb : x.acct b = c.acctOrEmpty q := by rw [chain.acct, keys.2.2]
+  have goodA := TradeBridge.good_of sane records.1
+  have goodB := TradeBridge.good_of sane records.2
+  have checked := before_ok t.look t.all (ata ▸ goodA) (atb ▸ goodB) before
+  have each := fun e he => market_ok t.markets chain he (checked.admitted e he)
+  have passed : Passed c pid dex x.rest := by
+    refine ⟨chain.rest, fun e he => ?_, (chain.apart fun e he => (each e he).1).1, checked.nodup⟩
+    have := (each e he).2.2
+    rwa [pidIs, keys.1] at this
+  exact ⟨⟨sane, records.1, passed, ata ▸ checked.first, fun z hz => ata ▸ caps.1 ▸ checked.walked.first z hz⟩,
+    ⟨sane, records.2, passed, atb ▸ checked.second, fun z hz => atb ▸ caps.2 ▸ checked.walked.second z hz⟩⟩
+
 /-- **Everything after the call succeeds.** `x` is what the program read before the call, `y` what it reads after it. -/
 theorem after_passes {c : Chain} {pid dex p q vault : Pubkey} {maker : Bool} (sane : Sane c pid dex)
     (backed : VaultCovers c pid dex vault) (t : Trades h dx a b both Good offer) (means : Means Good offer p q fill)
@@ -68,15 +89,8 @@ theorem after_passes {c : Chain} {pid dex p q vault : Pubkey} {maker : Bool} (sa
   have goodA := TradeBridge.good_of sane passes.records.1
   have goodB := TradeBridge.good_of sane passes.records.2
   have checked := before_ok t.look t.all (ata ▸ goodA) (atb ▸ goodB) before
-  have each := fun e he => market_ok t.markets chain he (checked.admitted e he)
-  have passed : Passed c pid dex x.rest := by
-    refine ⟨chain.rest, fun e he => ?_, (chain.apart fun e he => (each e he).1).1, checked.nodup⟩
-    have := (each e he).2.2
-    rwa [pidIs, keys.1] at this
-  have sa : Side c pid dex p x.rest fun i => !h.traded x i :=
-    ⟨sane, passes.records.1, passed, ata ▸ checked.first, fun z hz => ata ▸ caps.1 ▸ checked.walked.first z hz⟩
-  have sb : Side c pid dex q x.rest fun i => !h.traded x i || both :=
-    ⟨sane, passes.records.2, passed, atb ▸ checked.second, fun z hz => atb ▸ caps.2 ▸ checked.walked.second z hz⟩
+  obtain ⟨sa, sb⟩ := sides_of sane passes.records t chain pidIs keys before caps
+  have passed := sa.passed
   generalize hf : fillsOf h fill x y = fills at passes eight
   have names : fills.map (·.market) = tradedKeys x.rest (h.traded x) := by
     rw [← hf, fillsOf, List.map_map, tradedKeys, ← map_zipIdx (fun z : TrailEntry × Nat => z.1.key) _ 0]
