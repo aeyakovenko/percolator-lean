@@ -126,7 +126,7 @@ def NumbersInRange : Prop := ∀ d : Call, d.ok → LimitsOk d.epochSlots d.minB
 /-- The config record: 360 bytes, in order. Nothing else is in it. -/
 def record (bump quoteDecimals targetDecimals : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow
     token : Pubkey) (epochSlots minBatch rate marketId : UInt64) : List UInt8 :=
-  u32ToLeBytes MAGIC_REWARD ++ [bump, 0 /- burn -/, quoteDecimals, targetDecimals] ++
+  u32ToLeBytes MAGIC_REWARD ++ [bump, 0 /- free -/, quoteDecimals, targetDecimals] ++
   pubkeyToBytes core ++ pubkeyToBytes dex ++ pubkeyToBytes market ++ pubkeyToBytes quoteMint ++
   pubkeyToBytes quoteVault ++ pubkeyToBytes targetMint ++ pubkeyToBytes targetEscrow ++ pubkeyToBytes token ++
   pubkeyToBytes Pubkey.zero /- epoch: none yet -/ ++

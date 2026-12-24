@@ -15,7 +15,7 @@ open LeanSVM
 /-- The config of one reward. -/
 svm_struct Reward marker "REWM" error Percolator.PErr.invalidMagic where
   | pdaBump           : u8     @ 4
-  | burnMode          : u8     @ 5
+  | reserved          : u8     @ 5
   | quoteDecimals     : u8     @ 6
   | targetDecimals    : u8     @ 7
   | percProg          : pubkey @ 8

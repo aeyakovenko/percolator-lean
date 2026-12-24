@@ -61,7 +61,7 @@ private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
     { count := r.six
       distinct := ?_
       writable := ⟨?_, ?_, ?_⟩
-      config := ⟨record _ _ r.configSat rfl cfg _ r.named.config _ _ cfgSize cfgTag, ?_, ?_, ?_⟩
+      config := ⟨record _ _ r.configSat rfl cfg _ r.named.config _ _ cfgSize cfgTag, ?_, ?_⟩
       epoch := ⟨record _ _ r.epochSat rfl epoch _ r.named.epoch _ _ epochSize epochTag, ?_, ?_, ?_⟩
       accounts := ⟨?_, ?_, token⟩
       escrow := ⟨?_, ?_, ?_⟩
@@ -78,9 +78,6 @@ private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
     exact r.named.epoch ▸ writable _ _ r.epochSat rfl
   · change metaIsWritable d.metas d.escrow.key = true
     exact r.named.escrow ▸ writable _ _ r.escrowSat rfl
-  · change byteArrayRead (d.cfgData d.c) Rec.Reward.burnModeOff.toNat = 0
-    rw [← r.configData]
-    exact r.read.burnMode
   · change 0 < (byteArrayReadU64 (d.cfgData d.c) Rec.Reward.activeQuoteOff.toNat).toNat
     rw [← r.configData]
     exact UInt64.lt_iff_toNat_lt.mp r.read.open_

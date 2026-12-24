@@ -48,7 +48,8 @@ def Began (dep : Deployment) (c : Chain) : Prop :=
   dep.entrypoint = entry ∧ dep.progId ≠ systemProgId ∧ dep.progId ≠ splTokenProgId ∧
   ∃ c₀ history, (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) ∧ HistoryPath (EntryStep dep) c₀ history c
 
-/-- 1. A reward stays, and of its record only the current epoch, the rate and the running sums ever change. -/
+/-- 1. A reward stays, and of its record only the current epoch, the rate, the open epoch's quote, the quote rolled
+    over and the claims not yet paid ever change. -/
 def RewardFixed : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (cfg : Pubkey),
   Began dep c → HistoryPath (EntryStep dep) c history c' → IsReward c dep.progId cfg →
   IsReward c' dep.progId cfg ∧

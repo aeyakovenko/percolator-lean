@@ -32,7 +32,6 @@ namespace RErr
   def mintMismatch   : UInt64 := 403
   def sinkMismatch   : UInt64 := 404
   def epochActive    : UInt64 := 405
-  def badBurnMode    : UInt64 := 406
   def recipientBad   : UInt64 := 407
   def belowMinBatch  : UInt64 := 408
   def epochClosed    : UInt64 := 409
@@ -47,7 +46,6 @@ namespace RewOff
   def size              : UInt64 := 360
   def magic             : UInt64 := 0   -- u32 ("REWM")
   def pdaBump           : UInt64 := 4   -- u8
-  def burnMode          : UInt64 := 5   -- u8 (0 = SPL/Token-2022 Burn, 1 = Permanent wSOL Dead-Sink)
   def quoteDecimals     : UInt64 := 6   -- u8
   def targetDecimals    : UInt64 := 7   -- u8
   def percProg          : UInt64 := 8   -- Pubkey (32)

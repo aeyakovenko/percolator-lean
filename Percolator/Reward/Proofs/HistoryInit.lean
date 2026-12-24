@@ -178,23 +178,16 @@ theorem record_rate (bump q t : UInt8) (core dex market quoteMint quoteVault tar
   rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals rfl
 
-/-- A new record burns the tokens bid and has no epoch running. -/
+/-- A new record has no epoch running. -/
 theorem record_zeros (bump q t : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow token : Pubkey)
     (epochSlots minBatch rate marketId : UInt64) :
     let r := Reward.Rec.Reward.readBytes ⟨(Audit.InitReward.record bump q t core dex market quoteMint quoteVault
       targetMint targetEscrow token epochSlots minBatch rate marketId).toArray⟩
-    r.burnMode = 0 ∧ r.activeQuote = 0 := by
+    r.activeQuote = 0 := by
   intro r
   have l32 : ∀ v : UInt32, (u32ToLeBytes v).length = 4 := fun _ => rfl
   have l64 : ∀ v : UInt64, (u64ToLeBytes v).length = 8 := fun _ => rfl
   have lpk : ∀ p : Pubkey, (pubkeyToBytes p).length = 32 := fun _ => rfl
-  obtain ⟨rest, split⟩ : ∃ rest, Audit.InitReward.record bump q t core dex market quoteMint quoteVault targetMint
-      targetEscrow token epochSlots minBatch rate marketId = u32ToLeBytes MAGIC_REWARD ++ [bump] ++ [0] ++ rest := by
-    unfold Audit.InitReward.record
-    refine ⟨?_, ?_⟩
-    case refine_2 =>
-      simp only [List.append_assoc, List.cons_append, List.nil_append]
-      rfl
   obtain ⟨pre, post, around, long⟩ : ∃ pre post, Audit.InitReward.record bump q t core dex market quoteMint quoteVault
       targetMint targetEscrow token epochSlots minBatch rate marketId = pre ++ u64ToLeBytes 0 ++ post ∧
       pre.length = 328 := by
@@ -207,21 +200,13 @@ theorem record_zeros (bump q t : UInt8) (core dex market quoteMint quoteVault ta
       u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes marketId, ?_, ?_⟩
     · simp only [List.append_assoc]
     · simp only [List.length_append, List.length_cons, List.length_nil, l32, l64, lpk]
-  have each : ∀ b : ByteArray, let r := Reward.Rec.Reward.readBytes b
-      r.burnMode = byteArrayRead b 5 ∧ r.activeQuote = byteArrayReadU64 b 328 := fun _ => ⟨rfl, rfl⟩
-  obtain ⟨burn, quote⟩ := each ⟨(Audit.InitReward.record bump q t core dex market quoteMint quoteVault targetMint
-    targetEscrow token epochSlots minBatch rate marketId).toArray⟩
-  dsimp only [r]
-  rw [burn, quote]
-  refine ⟨?_, ?_⟩
-  · rw [split]
-    exact read_middle (u32ToLeBytes MAGIC_REWARD ++ [bump]) [0] rest 0 Nat.one_pos
-  · rw [around, ← long]
-    refine DslCalleeCompRouterInv.byteArrayReadU64_of_word fun k hk => ?_
-    rw [read_middle _ _ _ _ (show k < (u64ToLeBytes 0).length from hk)]
-    have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by omega
-    rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals rfl
+  have each : ∀ b : ByteArray, (Reward.Rec.Reward.readBytes b).activeQuote = byteArrayReadU64 b 328 := fun _ => rfl
+  rw [each, around, ← long]
+  refine DslCalleeCompRouterInv.byteArrayReadU64_of_word fun k hk => ?_
+  rw [read_middle _ _ _ _ (show k < (u64ToLeBytes 0).length from hk)]
+  have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by omega
+  rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  all_goals rfl
 
 /-- The fields of the new record that `Sound` reads. -/
 theorem record_fields (bump q t : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow token : Pubkey)
@@ -326,9 +311,6 @@ theorem init_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) : Fi
     rw [data]
     exact record_bump ..
   rw [stored] at bumpIs
-  have burn : (Reward.Rec.Reward.readBytes (d.committed.acctOrEmpty d.config.key).data).burnMode = 0 := by
-    rw [data]
-    exact (record_zeros ..).1
   refine fine_new once.2.2.2.2 new ?_
   have rateIs : (Reward.Rec.Reward.readBytes (d.committed.acctOrEmpty d.config.key).data).rate = d.rate := by
     rw [data]
@@ -347,7 +329,7 @@ theorem init_fine (d : Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey) : Fi
   have other_ : ∀ (i : Fin 10) (p : Pubkey), (8 : Fin 10) ≠ i → d.inputs.key i = p → d.targetEscrow.key ≠ p :=
     fun i p ne is same => apart _ _ ne (escrowIs.trans (same.trans is.symm))
   unfold rewardAt
-  refine ⟨?_, burn, ?_, ?_, ?_, ?_, ?_, ?_, within⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, within⟩
   · rw [core]
     exact other
   · rw [escrow, dex]

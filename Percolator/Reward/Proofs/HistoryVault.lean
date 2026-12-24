@@ -261,7 +261,7 @@ theorem neverStuck : NeverStuck := by
   have escrow : Held d.escrow.old d.config.before.targetMint auth := by
     rw [← escrowAt] at held
     exact held
-  refine Percolator.Reward.Proofs.SettleEpoch.works d ⟨count, distinct, writable, ⟨config, sound.burn, quote, current⟩,
+  refine Percolator.Reward.Proofs.SettleEpoch.works d ⟨count, distinct, writable, ⟨config, quote, current⟩,
     ⟨self.symm ▸ epoch, ofCfg, open_, over⟩, ⟨escrowAt, mintAt, token⟩,
     ⟨escrow.live, escrow.token.1, Nat.le_of_eq escrow.token.2.1.symm⟩, mintLive, authority,
     ⟨room, by omega, by omega⟩⟩ grants ready

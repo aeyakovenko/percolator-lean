@@ -22,7 +22,6 @@ abbrev rewRate (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.reserveRate
 abbrev rewActiveEpochId (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.activeEpochId.toNat
 abbrev rewActiveQuote (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.activeQuote.toNat
 abbrev rewRollover (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.rolloverQuote.toNat
-abbrev rewBurnMode (d : ByteArray) : UInt8 := byteArrayRead d RewOff.burnMode.toNat
 abbrev rewPending (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.pendingClaims.toNat
 abbrev rewMarketId (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.marketId.toNat
 abbrev rewTargetMint (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.targetMint.toNat

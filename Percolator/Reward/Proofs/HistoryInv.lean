@@ -47,7 +47,6 @@ def RateOk (r : Reward.Rec.Reward) : Prop := MIN_RATE_E6.toNat ≤ r.rate.toNat 
 accounts that `StartEpoch` hands to the Core, but for the one it takes unchecked, and a rate within its range. -/
 structure Sound (pid k : Pubkey) (r : Reward.Rec.Reward) : Prop where
   core : r.percProg ≠ pid
-  burn : r.burnMode = 0
   dex : r.targetEscrow ≠ r.dex
   market : r.targetEscrow ≠ r.market
   quoteMint : r.targetEscrow ≠ r.quoteMint
@@ -59,10 +58,10 @@ structure Sound (pid k : Pubkey) (r : Reward.Rec.Reward) : Prop where
 
 theorem Sound.same {pid k : Pubkey} {a b : Reward.Rec.Reward} (sound : Sound pid k a) (same : SameReward a b)
     (rate : RateOk b) : Sound pid k b := by
-  obtain ⟨core, burn, dex, market, quoteMint, quoteVault, token, authority, -⟩ := sound
+  obtain ⟨core, dex, market, quoteMint, quoteVault, token, authority, -⟩ := sound
   unfold SameReward at same
   rw [same] at rate ⊢
-  exact ⟨core, burn, dex, market, quoteMint, quoteVault, token, authority, rate⟩
+  exact ⟨core, dex, market, quoteMint, quoteVault, token, authority, rate⟩
 
 /-- What one instruction has to show for the account `k`. -/
 structure Fine (pid : Pubkey) (c c' : Chain) (k : Pubkey) : Prop where

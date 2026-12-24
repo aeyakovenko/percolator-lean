@@ -11,8 +11,7 @@ import Percolator.Reward.Records
 /-!
 # Percolator.Reward.Impl.SettleEpoch
 
-Op 3 `SettleEpoch`, as one declared handler. The price is booked and then SPL Token burns all the tokens bid. Only
-burn mode 0 is accepted.
+Op 3 `SettleEpoch`, as one declared handler. The price is booked and then SPL Token burns all the tokens bid.
 -/
 
 namespace Percolator.Reward.Handlers
@@ -42,7 +41,6 @@ structure SettlePlan where
 
 open Settle LeanSVM.Verify.Query in
 @[inline] def settleRead : Query (Fin 6) 1 SettleRead := do
-  check ((← byte config Rec.Reward.burnModeOff) == 0) RErr.badBurnMode
   check ((← word config Rec.Reward.activeQuoteOff) > 0) RErr.epochClosed
   check (← same (.account epoch) (.field config Rec.Reward.activeEpochAccOff)) RErr.epochMismatch
   check (← same (.field epoch Rec.Epoch.cfgOff) (.account config)) RErr.epochMismatch
