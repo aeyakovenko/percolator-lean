@@ -22,10 +22,13 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
    c) A new position asks for the initial margins, nothing more: my money and my credit must cover them.
    d) If every position is in an active market and every trader's paid money covers that trader's losses, anybody
       can turn every gain into cash, over all markets together (`EveryGainBecomesCash`).
-   A gain is paid at once, and then counts like any money, if the market is active and (fields of the market):
+   A gain is paid at once and in full, and then counts like any money, if the market is active and (fields of the
+   market):
        totalPosPnl <= realizedPool + min(insurance, (insurance + insFronted) * maxFrontBps / 10000 - insFronted)
-   Otherwise NOTHING of my gain is paid now; it stays booked for me (`PortfolioText.GainsPaidOrKept`). Until it is
-   paid it counts as credit for opening, up to what its market can pay now, and never for a withdrawal.
+   Otherwise an active market pays what its pool holds beyond what it owes everybody else:
+       my gain - (totalPosPnl - realizedPool), or nothing if that is not above 0
+   What is not paid stays booked for me (`PortfolioText.GainsPaidOrKept`). Until it is paid it counts as credit for
+   opening, up to what its market can pay now, and never for a withdrawal.
 2. ISOLATION. A market pays only out of its own money. When a loser cannot pay, its buffer pays; when that is empty,
    it winds down. A portfolio with no position in it is not touched.
 3. PERMISSIONLESS. Anybody can create a market, whatever markets exist already (`CreateMarket.Works`: the call succeeds
@@ -40,7 +43,7 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
    with debts beyond its buffer.
    WARNING: a market's losers may not be able to pay its winners in full. What a loser cannot pay from their own
    money, the buffer pays first, as far as it reaches. While the market is active, insurance may also be lent, up to
-   the market's limit, so that winners are paid early: a gain is paid in full or not yet at all. When a market is
+   the market's limit, so that winners are paid early, in full. No insurance is lent to pay a part. When a market is
    resolved, every unpaid gain gets the same share of what is in the pool. The pool holds what losers and the buffer
    paid in and no winner has got yet, less what repaid the loan. Insurance that was not lent is not shared out.
 
@@ -54,6 +57,11 @@ A trader reduces at the mark at any time if somebody takes the other side, or cl
 when every market is over, with everything at once (`Exit.EverybodyLeavesTheDex`).
 
 WHAT IS LEFT, and is not a bug:
+* A market that cannot pay everybody pays in the order of the refreshes, and anybody may refresh any winner. Who is
+  refreshed early and is owed more than what is missing is paid a part at once. A winner who is owed less than what
+  is missing is paid nothing for now. A winner whose gain is not booked yet is not counted at all: who is refreshed
+  first can take the whole pool. All of them can get less for it if the market is resolved without having collected
+  enough for everybody. If it collects enough, everybody is paid in full.
 * Cross margin covers FREE money only. A loss larger than my free money, that position's own lock and its own unpaid
   gain closes that position, even if other locks hold more. Those locks stay with their markets. So I keep the money
   locked in A, while B's buffer, or its other traders if the buffer is empty, bear the rest of my loss in B. This
