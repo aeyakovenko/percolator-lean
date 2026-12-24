@@ -13,6 +13,8 @@ Weaker than before, or changed:
 - Clear and claim take no dex account. The market and the portfolio name the same dex.
 - The counter `cumBadDebtPaid` and the dex buckets are gone from the records. In their place: `MoneyBooked`.
 - The sentences assume what `Sane` says, where the old ones assumed the invariant of the old records.
+- The frame over tokens, SOL and other records is what `MoneyIsThere`, `OnlyTheseAccounts`, sentence 4 of
+  `ClearPosition` and `ClaimCall.TheMoneyIsThere` already say.
 - "A market stays a market" is not repeated here: `Never.AMarketStaysUntilItHasEnded` says it over histories.
 -/
 set_option autoImplicit false
@@ -159,7 +161,7 @@ theorem refreshed {l : Rec.Leg} (mine : l ∈ r.mine) :
     split
     · next can => omega
     · next cannot =>
-      rw [if_neg cannot] at positive
+      rw [ite_eq_right cannot] at positive
       omega
   have lending : M.status ≠ STATUS_RESOLVED →
       M'.insurance.toNat + M'.insFronted.toNat = M.insurance.toNat + M.insFronted.toNat ∧
@@ -210,7 +212,7 @@ theorem refresh_both {k : Pubkey} (no : k ≠ r.portfolio.key) :
     obtain ⟨l, held, rfl⟩ := List.mem_map.mp (same.mem_iff.mp mine)
     exact ⟨(refreshed P r h held).2.1, (refreshed P r h held).2.2.1⟩
   have same : r.after.acctOrEmpty k = r.c.acctOrEmpty k :=
-    untouched r.toAttempt h.1 (P.only r (.inl rfl) h.1).1 (List.not_mem_cons_of_ne_of_not_mem no mine)
+    untouched r h.1 (P.only r (.inl rfl) h.1).1 (List.not_mem_cons_of_ne_of_not_mem no mine)
   refine both_of_eq ?_
   simp only [marketAt, same]
 
@@ -236,12 +238,14 @@ include closes h
 
 /-- Old `clearDeadLeg_both`. Only the sides of the one market change. -/
 theorem clear_both : (InsRel r.m r.m' ∧ BufRel r.m r.m') ∧
+    r.m' = { r.m with oiLong := r.m'.oiLong, oiShort := r.m'.oiShort, rawBasisLong := r.m'.rawBasisLong,
+                      rawBasisShort := r.m'.rawBasisShort, activeLegs := r.m'.activeLegs } ∧
     ∀ k, k ∉ [r.mkt.key, r.pfl.key] → marketAt r.after k = marketAt r.c k := by
   obtain ⟨⟨l, -, -, others⟩, -, -, -, -, -, only, -⟩ := closes r h
-  refine ⟨both_of_eq ?_, fun k no => ?_⟩
+  refine ⟨both_of_eq ?_, others.1, fun k no => ?_⟩
   · have sides := others.1
     rw [sides]
-  simp only [marketAt, untouched r.toAttempt h.1 only no]
+  simp only [marketAt, untouched r h.1 only no]
 
 /-- Old `clearDeadLeg_auth_spec`. -/
 theorem clear_auth (only : ClearPosition.OnlyIf) : MarketOf r.c r.pid r.dex r.mkt.key ∧
@@ -251,7 +255,7 @@ theorem clear_auth (only : ClearPosition.OnlyIf) : MarketOf r.c r.pid r.dex r.mk
   have status := (only.1 r h.1).2.2.2.2.2
   refine ⟨market, ?_, ?_⟩
   · have record := (only.1 r h.1).2.2.2.2.1
-    exact ⟨record.1, record.2.1, record.2.2, rfl⟩
+    exact ⟨record.2.1, record.2.2.1, record.2.2.2, rfl⟩
   rcases status with a | a
   all_goals
     rw [a]
@@ -308,7 +312,7 @@ theorem claim_both (only : ClaimCall.OnlyIf) (effect : ClaimCall.Effect) (d : Cl
     (limits : Limits d.mkt.before) : InsRel d.mkt.before d.mkt.after ∧ BufRel d.mkt.before d.mkt.after ∧
     ∀ k, k ∉ [d.mkt.key, d.pfl.key] → marketAt d.after k = marketAt d.c k := by
   obtain ⟨-, after, -, -, -, -, -, -, others⟩ := effect d ok
-  obtain ⟨-, -, -, -, -, -, -, -, status, -, -, -, -, -, -, -, enough, room⟩ := only d ok
+  obtain ⟨-, -, -, -, -, -, -, -, status, -, -, -, -, -, -, -, enough, -, room⟩ := only d ok
   have home : d.mkt.before.insuranceAuth ≠ Pubkey.zero ∨ d.mkt.before.rewardRecipient ≠ Pubkey.zero := by
     unfold Limits at limits
     grind
@@ -354,9 +358,9 @@ theorem claim_both (only : ClaimCall.OnlyIf) (effect : ClaimCall.Effect) (d : Cl
       have fits := room none
       have keyed : d.paid.insuranceAuth ≠ Pubkey.zero := key
       unfold Room at fits
-      rw [if_pos keyed] at fits
+      rw [ite_eq_left keyed] at fits
       unfold handOn
-      rw [if_pos keyed]
+      rw [ite_eq_left keyed]
       show d.paid.insurance.toNat ≤ (d.paid.insurance + (d.paid.realizedPool + looseToInsurance d.paid)).toNat
       have fits := fits.1
       unfold Fits at fits
@@ -372,7 +376,21 @@ theorem claim_both (only : ClaimCall.OnlyIf) (effect : ClaimCall.Effect) (d : Cl
     show (d.mkt.before.totalPosPnl - d.leg.posPnl).toNat ≤ _
     rw [UInt64.toNat_sub_of_le _ _ enough]
     omega
-  simp only [marketAt, untouched d.toAttempt ok others no]
+  simp only [marketAt, untouched d ok others no]
+
+/-- What a claim keeps, the price and the rules among it: everything but the money. -/
+theorem claim_keeps (effect : ClaimCall.Effect) (d : ClaimCall) (ok : d.ok) :
+    d.mkt.after = { d.mkt.before with
+      realizedPool := d.mkt.after.realizedPool, totalPosPnl := d.mkt.after.totalPosPnl,
+      insurance := d.mkt.after.insurance, buffer := d.mkt.after.buffer,
+      rewardAccrued := d.mkt.after.rewardAccrued } := by
+  rw [(effect d ok).2.1]
+  unfold settled handOn
+  split
+  · split
+    · rfl
+    · rfl
+  rfl
 
 /-- Old `claimResolved_dex_auth_spec`. -/
 theorem claim_auth (only : ClaimCall.OnlyIf) (d : ClaimCall) (ok : d.ok) :
@@ -382,5 +400,13 @@ theorem claim_auth (only : ClaimCall.OnlyIf) (d : ClaimCall) (ok : d.ok) :
   exact ⟨market, portfolio, dex, status⟩
 
 end Claim
+
+#print axioms refresh_both
+#print axioms refresh_auth
+#print axioms clear_both
+#print axioms clear_auth
+#print axioms claim_both
+#print axioms claim_keeps
+#print axioms claim_auth
 
 end OldRefreshClearClaim
