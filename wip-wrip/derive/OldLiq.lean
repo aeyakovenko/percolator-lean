@@ -1,17 +1,37 @@
 import Percolator.Core.Audit.Takeover
 import Percolator.Core.Audit.Portfolio
+import Percolator.Core.Audit.Never
 
 /-!
 The old promises about Op 12 liquidation (`Audit/LiquidateDsl`, `PromiseCoreLiqAndAdl`), restated over the two new
 calls and proved from the new promises alone. Old mode 1 (a takeover by a liquidator) is Op 15; old mode 0 (bankrupt)
 is Op 12 closing broke positions.
 
+Old theorem: what derives it here.
+- `LiquidateDsl.LiquidateMode0BankruptcySafety`: `onlyBankrupt`, `waterfall`, `insuranceStays`, `sideCut`, `priceAge`,
+  `closingMoney`
+- `LiquidateDsl.LiquidateMode1TakeoverAndPartial`: `takerConsents`, `onlyTheTarget`, `unitsMoved`, `feeCapped`,
+  `marketKept`, `takerCovered`, `moneyAndFrame`
+- `LiquidateDsl.LiquidateKeepsOtherLegs`: `otherStays`, `otherLocks`, `worthKept`
+- `LiquidateDsl.LiquidateRejectsInvalid`: `onlyActiveAndYoung`, `takerConsents`
+- `LiquidateDsl.LiquidateRejectsHealthyOrStale`: `healthyRefused`, `fullLockStays`, `onlyActiveAndYoung`
+- `compiled_liquidate_passes_guard`, `healthy_position_immune_to_liquidation`: `healthyRefused`, `onlyBankrupt`
+- `liquidation_waterfall_conserves_value`: `waterfall`, `insuranceStays`. Weaker: insurance bears no loss for good;
+  it is lent and comes back (a model of the old order of losses).
+- `liq_mode1_auth_spec`: `takerConsents`
+- `core_dispatch_oracle_field_frame_21`: `pricesStay`
+- `core_dispatch_nonbankrupt_preserves_cumBadDebtPaid_21`: the field is gone; nothing counts lost money
+- `core_handler_kept`: `OldHistory.staysInOrder`
+- `core_compiled_trace_no_unauthorized_outflow`: `OldHistory.outflowOnlySigned`
+- helper: the other theorems of `PromiseCoreWaveHandlersLiq` and `liquidateMode1TakeoverAndPartial_proved`
+
 Weaker than before:
-- WAITS FOR THE USER: closing a broke position pays nobody (old: a fee from the vault to the liquidator).
+- decided by the user 2026-12-23: closing a broke position pays nobody (old: a fee from the vault to the liquidator).
 - accepted by the user: a position below 3/5 of its margin can be taken although the whole portfolio covers all
   margins; unpaid gains hold off a takeover only down to that floor; the healthy side of a hedge can be taken (a WARNING
   on the page).
-- no loss (lead; mentioned to the user): a broke position in a market that winds down is closed, at the last price, which
+- no loss (lead; mentioned to the user): a broke position in a market that winds down is closed, at the last price,
+  which
   stays for good.
 - no loss (lead): Op 12 settles the whole portfolio, as the refresh that anybody may call at any time. Side, units,
   market and worth stay (`otherStays`, `worthKept`).
@@ -33,6 +53,7 @@ structure Promises : Prop where
   stays : MarketStays
   carry : TakerCanCarryIt
   only : OnlyTheseAccounts
+  fee : TheFee
 
 variable (P : Promises) (r : Call) (h : r.Happened)
 include P h
@@ -74,11 +95,31 @@ theorem onlyTheTarget : r.hit.qty ≤ r.hit.held ∧ 0 < r.hit.held ∧ r.hit.y'
   exact ⟨(P.takes r h).1, held, side, rest⟩
 
 /-- Old: open contracts, prices, rules and money of the market are unchanged. Raw units may only fall. -/
-theorem marketKept : r.hit.m'.oiLong = r.hit.m.oiLong ∧ r.hit.m'.oiShort = r.hit.m.oiShort ∧
-    r.hit.m'.status = r.hit.m.status ∧ r.hit.m'.insurance = r.hit.m.insurance ∧ r.hit.m'.buffer = r.hit.m.buffer ∧
-    r.hit.m'.rawBasisLong ≤ r.hit.m.rawBasisLong ∧ r.hit.m'.rawBasisShort ≤ r.hit.m.rawBasisShort := by
-  obtain ⟨same, long, short, -⟩ := P.stays r h
-  refine ⟨?_, ?_, ?_, ?_, ?_, long, short⟩ <;> rw [same]
+theorem marketKept : let h := r.hit
+    h.m' = { h.m with rawBasisLong := h.m'.rawBasisLong, rawBasisShort := h.m'.rawBasisShort
+                      activeLegs := h.m'.activeLegs } ∧
+    h.m'.rawBasisLong ≤ h.m.rawBasisLong ∧ h.m'.rawBasisShort ≤ h.m.rawBasisShort :=
+  have o := P.stays r h
+  ⟨o.1, o.2.1, o.2.2.1⟩
+
+/-- Old: exactly the contracts of the call leave the loser and arrive at the taker. Now up to one contract of rounding
+    on a side that was cut, and the taker never gets more units than the loser loses. -/
+theorem unitsMoved : (r.hit.held ≤ contracts r.hit.x' r.hit.m' + r.hit.qty + 1 ∧
+      contracts r.hit.x' r.hit.m' + r.hit.qty ≤ r.hit.held + 1) ∧
+    contracts r.hit.y' r.hit.m' ≤ contracts r.hit.y r.hit.m + r.hit.qty + 1 ∧
+    contracts r.hit.y r.hit.m + r.hit.qty ≤ contracts r.hit.y' r.hit.m' + 1 ∧
+    r.hit.y'.rawBasis.toNat ≤ r.hit.y.rawBasis.toNat + r.hit.gone := by
+  have t := P.takes r h
+  have m := P.moves r h
+  exact ⟨⟨t.2.1, t.2.2.1⟩, m.2.2.1, m.2.2.2.1, m.2.1⟩
+
+/-- Old: the fee is capped. It is paid by the loser to the taker, at most the market's share of the value taken and at
+    most the part of the lock that goes with the units taken. -/
+theorem feeCapped : ∃ fee, fee ≤ r.hit.qty * r.hit.m.markPrice.toNat / 10 ^ 6 * r.hit.m.liqFeeBps.toNat / 10 ^ 4 ∧
+    fee ≤ r.hit.x.lockedMm.toNat * r.hit.gone / r.hit.x.rawBasis.toNat ∧
+    TakeoverText.cash r.loser.after + fee = TakeoverText.cash r.loser.before ∧
+    TakeoverText.cash r.taker.after = TakeoverText.cash r.taker.before + fee :=
+  ⟨_, Nat.min_le_left _ _, Nat.min_le_right _ _, (P.fee r h).1, (P.fee r h).2⟩
 
 /-- Old: the taker ends with its initial margin covered. Now unpaid gains count, as for any opening. -/
 theorem takerCovered : TradeText.initialMargins r.after r.taker.key ≤
@@ -126,12 +167,26 @@ theorem waterfall (l : Rec.Leg) (mem : l ∈ r.mine) :
   obtain ⟨-, insurance, fronted, buffer, -⟩ := P.market r (.inr close) h l mem
   exact ⟨buffer, _, _, insurance, fronted⟩
 
+/-- Old: insurance does not fall in a bankruptcy. -/
+theorem insuranceStays (l : Rec.Leg) (mem : l ∈ r.mine) (broke : r.Broke l) :
+    (r.m l).insurance.toNat ≤ (marketAt r.after l.market).insurance.toNat := by
+  have nothing : r.paid l = 0 := by
+    have zero := ((P.closes r close h).2.2 l mem broke).2.1
+    unfold Call.paid
+    simp only [zero]
+    split <;> rfl
+  obtain ⟨-, insurance, -⟩ := P.market r (.inr close) h l mem
+  rw [nothing, Nat.zero_sub, Nat.add_zero] at insurance
+  omega
+
 /-- Old: the market is active or winding down, its rules stay, only the closed side loses raw units. -/
 theorem sideCut (l : Rec.Leg) (mem : l ∈ r.mine) (broke : r.Broke l) :
     let m := r.m l; let m' := marketAt r.after l.market
-    OnlyMoneyAndSides m m' ∧ (m'.status = m.status ∨ m'.status = STATUS_WINDDOWN) :=
+    OnlyMoneyAndSides m m' ∧ (m'.status = m.status ∨ m'.status = STATUS_WINDDOWN) ∧
+    m'.rawBasisLong.toNat = m.rawBasisLong.toNat - (if l.side = SIDE_LONG then l.rawBasis.toNat else 0) ∧
+    m'.rawBasisShort.toNat = m.rawBasisShort.toNat - (if l.side = SIDE_LONG then 0 else l.rawBasis.toNat) := by
   have o := P.others r close h l mem broke
-  ⟨o.1, o.2.2.1⟩
+  exact ⟨o.1, o.2.2.1, o.2.2.2.2.1, o.2.2.2.2.2.1⟩
 
 /-- Old: a fresh price in an active market. Now also: any price, if the market winds down. -/
 theorem priceAge (l : Rec.Leg) (mem : l ∈ r.mine) (broke : r.Broke l) :
@@ -165,4 +220,17 @@ theorem worthKept :
   P.books r (.inr close) h
 
 end Closing
+
+/-- Old: only the oracle moves a price, its slot and the side indices. -/
+theorem pricesStay (P : Never.PricesMoveOnlyInAPriceUpdate) {dep : Deployment} {dex k : Pubkey} {c c' : Chain}
+    {metas sg data calls} (next : Never.Next dep dex c (.ours metas sg data calls) c')
+    (before : MarketOf c dep.progId dex k) (after : MarketOf c' dep.progId dex k)
+    (other : byteArrayRead data 0 ≠ IxOp.updateOracle) :
+    let m := Never.marketNow c k; let m' := Never.marketNow c' k
+    m'.markPrice = m.markPrice ∧ m'.lastOracleSlot = m.lastOracleSlot ∧ m'.kLong = m.kLong ∧ m'.kShort = m.kShort := by
+  rcases P dep dex k c c' _ next before after with same | ⟨_, _, _, _, is, op, -⟩
+  · exact same
+  · cases is
+    exact absurd op other
+
 end OldLiq
