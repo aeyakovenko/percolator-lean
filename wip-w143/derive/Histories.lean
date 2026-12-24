@@ -1,3 +1,5 @@
+import Percolator.Core.Proofs.RowTables
+import Percolator.Core.Proofs.InsurersRows
 import LeanSVM.Verify.PromiseHandler
 import Percolator.Core.Audit.Headline
 import Percolator.Core.Audit.Never
@@ -444,3 +446,34 @@ theorem refused (listed : Program.OnlyListed) (c c' : Chain) (ms : List TxAccMet
 #print axioms loss_fits
 #print axioms refused
 end OldFromNewHistories
+
+/-! Nothing assumed: the pages' sentences about histories, applied to their proofs. -/
+def OldFromNewHistories.dex_stays_proved :=
+  @OldFromNewHistories.dex_stays Percolator.Core.Proofs.Never.rulesStay.2.1
+#print axioms OldFromNewHistories.dex_stays_proved
+def OldFromNewHistories.dex_keys_frozen_proved :=
+  @OldFromNewHistories.dex_keys_frozen Percolator.Core.Proofs.Never.rulesStay.2.1
+#print axioms OldFromNewHistories.dex_keys_frozen_proved
+def OldFromNewHistories.solvent_proved :=
+  @OldFromNewHistories.solvent Percolator.Core.Proofs.Never.staysSane
+#print axioms OldFromNewHistories.solvent_proved
+def OldFromNewHistories.margin_exact_proved :=
+  @OldFromNewHistories.margin_exact Percolator.Core.Proofs.Never.staysSane
+#print axioms OldFromNewHistories.margin_exact_proved
+def OldFromNewHistories.market_books_proved :=
+  @OldFromNewHistories.market_books Percolator.Core.Proofs.Never.staysSane
+#print axioms OldFromNewHistories.market_books_proved
+def OldFromNewHistories.surplus_stays_proved :=
+  @OldFromNewHistories.surplus_stays Percolator.Core.Proofs.Never.rulesStay.2.1 Percolator.Core.Proofs.Never.staysSane Percolator.Core.Proofs.Never.recordsFollowTheVault
+#print axioms OldFromNewHistories.surplus_stays_proved
+def OldFromNewHistories.market_stays_proved :=
+  @OldFromNewHistories.market_stays Percolator.Core.Proofs.Never.rulesStay.2.1 Percolator.Core.Proofs.Never.staysSane Percolator.Core.Proofs.MarketEach.aMarketStaysUntilItHasEnded
+#print axioms OldFromNewHistories.market_stays_proved
+def OldFromNewHistories.resolved_stays_proved :=
+  @OldFromNewHistories.resolved_stays Percolator.Core.Proofs.MarketEach.aMarketStaysUntilItHasEnded
+#print axioms OldFromNewHistories.resolved_stays_proved
+def OldFromNewHistories.insurance_law_proved :=
+  @OldFromNewHistories.insurance_law Percolator.Core.Proofs.Never.staysSane Percolator.Core.Proofs.Insurers.insuranceFallsOnlyByItsKey_holds
+    Percolator.Core.Proofs.Lend.lendsOnlyUpToTheLimit Percolator.Core.Proofs.Never.rulesStay.2.1
+    Percolator.Core.Proofs.MarketEach.aMarketStaysUntilItHasEnded
+#print axioms OldFromNewHistories.insurance_law_proved

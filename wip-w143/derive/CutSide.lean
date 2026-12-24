@@ -1,5 +1,6 @@
 import Percolator.Core.Audit.Headline
 import Percolator.Core.Audit.Cranks
+import Percolator.Core.Proofs.HistoryOps
 /-! The cut side: the old theorems of TypedAdlSafety, and those of AbstractCensorshipBounds about a cut side, from the
 sentences of the new pages: 4d, `Price.Works`, `Price.Effect`, the margin `marginNeeded` and `Limits` in `Sane`. -/
 set_option autoImplicit false
@@ -102,7 +103,7 @@ theorem least_ratio (m : Rec.Market) (limits : Limits m) (active : m.status = ST
     omega
 /-- `postAdl_open_preserves_adl_min` and `postAdl_close_preserves_adl_min` say that ONE trade keeps the least ratio.
 Here it holds after every history, for every active market. That a trade or a closing takes no contract from the others, in a
-market that winds down too, is `OthersKeepTheirs` of the trade and of the takeover. -/
+market that winds down too, is in `Shares.lean`. -/
 theorem least_ratio_ever (sane : StaysSane) (dep : LeanSVM.Verify.Deployment) (c : LeanSVM.Verify.Chain)
     (dex k : LeanSVM.Verify.Pubkey) (reached : LeanSVM.Verify.Reached Percolator.Core.program dep c)
     (isDex : DexOf c dep.progId dex) (isMarket : MarketOf c dep.progId dex k)
@@ -449,3 +450,7 @@ end DeriveCutSide
 #print axioms DeriveCutSide.five_updates
 #print axioms DeriveCutSide.small_in_proportion
 #print axioms DeriveCutSide.least_ratio_ever
+
+/-- Nothing assumed: `StaysSane` is proved, with a row for every operation. -/
+def DeriveCutSide.least_ratio_proved := DeriveCutSide.least_ratio_ever Percolator.Core.Proofs.Never.staysSane
+#print axioms DeriveCutSide.least_ratio_proved

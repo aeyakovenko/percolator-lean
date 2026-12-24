@@ -144,8 +144,7 @@ theorem answer_ok {a : Impl.TradeRecords.Read} (ok : (call.asks.answer a).eval x
   obtain ⟨_, live, ok⟩ := query_bind.mp ok
   obtain ⟨w, i0, ok⟩ := query_bind.mp ok
   obtain ⟨_, c0, ok⟩ := query_bind.mp ok
-  obtain ⟨w', i1, ok⟩ := query_bind.mp ok
-  obtain ⟨_, c1, live⟩ := query_bind.mp ok
+  obtain ⟨w', i1, c1⟩ := query_bind.mp ok
   cases i0
   cases i1
   have checked {c : Bool} {e : UInt64} (ok : (if c then Except.ok () else Except.error e) = Except.ok ()) :

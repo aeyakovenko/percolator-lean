@@ -298,6 +298,10 @@ import Percolator.Core.Proofs.TradeBook
 import Percolator.Core.Impl.Takeover
 import Percolator.Core.Proofs.TradeFill
 import Percolator.Core.Proofs.TradeWorks
+import Percolator.Core.Proofs.BeforeWorks
+import Percolator.Core.Proofs.CheckedCall
+import Percolator.Core.Proofs.TradeLooks
+import Percolator.Core.Proofs.TradeSignedBefore
 import Percolator.Core.Proofs.Takeover
 import Percolator.Core.Proofs.TakeoverHelps
 import Percolator.Core.Proofs.TakeoverPiece
@@ -388,12 +392,13 @@ import Percolator.Core.Proofs.LentSteps
 import Percolator.Core.Proofs.LentTrade
 import Percolator.Core.Proofs.LentArith
 import Percolator.Core.Proofs.TradeLock
-import Percolator.Core.Proofs.LentArith
 import Percolator.Core.Proofs.TradeBooked
 import Percolator.Core.Proofs.TradeKeeps
 import Percolator.Core.Proofs.TradeSentence11
 import Percolator.Core.Proofs.TradeSentence9
 import Percolator.Core.Proofs.TradePage
+import Percolator.Core.Proofs.TradeSignedWorks
+import Percolator.Core.Proofs.TradeWithMatcherPromises
 import Percolator.Verify.HygieneCheck
 import Percolator.Core.Proofs.TakeoverAllowed
 import Percolator.Core.Proofs.TakeoverAlways
@@ -443,7 +448,6 @@ import Percolator.Core.Proofs.TradeSignedAfter
 import Percolator.Core.Proofs.TradeSignedDone
 import Percolator.Core.Proofs.TradeSignedFill
 import Percolator.Core.Proofs.TradeSignedRead
-import Percolator.Core.Proofs.TradeStored
 import Percolator.Core.Proofs.TradeSums
 import Percolator.Core.Proofs.TradeTable
 import Percolator.Core.Proofs.TradeTops

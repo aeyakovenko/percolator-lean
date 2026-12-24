@@ -1,5 +1,7 @@
 import Percolator.Core.Proofs.TradePage
-import Percolator.Core.Proofs.TakeoverKept
+import Percolator.Core.Proofs.TakeoverCalls
+import Percolator.Core.Proofs.TradeSignedDone
+import Percolator.Core.Proofs.TradeWithMatcherDone
 /-! A trade or a takeover takes no contract from the others, whatever the state of the market, also while it winds down.
 The old `postAdl_open_preserves_adl_min` and `postAdl_close_preserves_adl_min` said it of a side's contracts per unit;
 here it follows for both sides from `Done`, what the program's proof shows of every accepted call. -/
@@ -114,7 +116,31 @@ theorem takeover {h : Hit} (done : TakeoverDone.Done h) (sane : Sane h.before h.
     rw [s]
     exact Nat.mul_le_mul_left _ (UInt64.le_iff_toNat_le.mp short)
 
+/-- **Every accepted Op 11.** -/
+theorem op11 (t : TradeOp11.Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) {f : Fill} (mem : f ∈ t.fills) :
+    Kept (f.m t.c).oiLong (f.m t.c).rawBasisLong (f.m t.after).oiLong (f.m t.after).rawBasisLong ∧
+    Kept (f.m t.c).oiShort (f.m t.c).rawBasisShort (f.m t.after).oiShort (f.m t.after).rawBasisShort :=
+  let all := trade (TradeSignedDone.done t ok sane).1 sane mem
+  ⟨all.1, all.2.1⟩
+
+/-- **Every accepted Op 23.** -/
+theorem op23 (t : TradeOp23.Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) {f : Fill} (mem : f ∈ t.fills) :
+    Kept (f.m t.c).oiLong (f.m t.c).rawBasisLong (f.m t.after).oiLong (f.m t.after).rawBasisLong ∧
+    Kept (f.m t.c).oiShort (f.m t.c).rawBasisShort (f.m t.after).oiShort (f.m t.after).rawBasisShort :=
+  let all := trade (TradeWithMatcherDone.done t ok sane).1 sane mem
+  ⟨all.1, all.2.1⟩
+
+/-- **Every accepted Op 15.** -/
+theorem op15 (r : TakeoverText.Call) (h : r.Happened) :
+    Kept r.hit.m.oiLong r.hit.m.rawBasisLong r.hit.m'.oiLong r.hit.m'.rawBasisLong ∧
+    Kept r.hit.m.oiShort r.hit.m.rawBasisShort r.hit.m'.oiShort r.hit.m'.rawBasisShort :=
+  let all := takeover (TakeoverCalls.does r h).done h.2
+  ⟨all.1, all.2.1⟩
+
 end DeriveShares
 #print axioms DeriveShares.trade
 #print axioms DeriveShares.takeover
 #print axioms DeriveShares.Kept.least
+#print axioms DeriveShares.op11
+#print axioms DeriveShares.op23
+#print axioms DeriveShares.op15

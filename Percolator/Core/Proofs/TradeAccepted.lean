@@ -361,7 +361,7 @@ theorem done (sane : Sane d.before d.pid d.dex)
         · exact n1 h
         · exact n2 h
         · exact n3 h
-      have alive := sane.2.2.2 w.1 is
+      have alive := sane.2.2.2 w.1 (.inr is)
       rw [← acc.quiet _ free] at alive
       unfold Chain.acctOrEmpty at alive
       rwa [found] at alive
