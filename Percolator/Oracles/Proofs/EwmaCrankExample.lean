@@ -174,7 +174,8 @@ theorem settling_ran : Ran KIND_SETTLING :=
     settlingCall.opcode.2, by decide +kernel⟩
 
 private def afterHoursCall : Attempt EwmaOracle.dispatch 1 5 :=
-  crankCall (ewoPythChain 10_200_000_000 210 (PREM_ZERO + 10_000)) 1 (boundsOf _ _ (by decide +kernel) (by decide +kernel))
+  crankCall (ewoPythChain 10_200_000_000 210 (PREM_ZERO + 10_000)) 1
+    (boundsOf _ _ (by decide +kernel) (by decide +kernel))
     (by decide +kernel)
 
 /-- **A feed that goes after hours:** it is posted later than the chain's slot, and the crank
