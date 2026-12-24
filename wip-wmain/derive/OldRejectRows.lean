@@ -14,7 +14,8 @@ SetMatcherOwnerOnly: weaker: `matcher_owner_only`; lost: the call with two accou
 StartWindDownRejectsFresh: `startWindDown_rejects`
 UpdateOracleRejectsUnauthorizedOrSameSlot: `updateOracle_rejects`
 CloseAccountRejectsUnauthorizedOrNonEmpty: `closePortfolio_rejects` (the market half: Op 26, `closeMarket_rejects`;
-  weaker there: no signature is asked for any more)
+  anybody may close a
+  resolved, completely empty market: accepted by the user, 2026-12-24)
 ResolveMarketRejectsInvalid: `resolve_rejects`
 ClaimResolvedRejectsNonResolved: `claim_rejects`
 ClearDeadLegRejectsResolved: `clear_rejects`

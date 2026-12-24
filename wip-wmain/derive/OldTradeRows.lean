@@ -8,7 +8,7 @@ The old calls traded one market and had a mode byte; the new ones take orders fo
 are said here of every traded market.
 
 TradeAuthSolvencyAndFrame: weaker: `op11_old`; lost: a call that trades nothing was refused (old `0 < qty`), now it
-  succeeds and changes nothing; the DEX record keeps no sums (`dexBucketSum`, `dexSolvent`, `dexIdentFrozen`); the
+  succeeds and changes nothing (accepted, protected-files.md); the DEX record keeps no sums (`dexBucketSum`, `dexSolvent`, `dexIdentFrozen`); the
   conditions for opening are chosen by what the trade does, not by the mode byte
 TradeRejectsUnsignedOrAliased: weaker: `op11_refused`; lost: said only in a DEX that is `Sane` and for a program id
   that is no token program (old: on every chain); a price above the maximum in a market with quantity 0 is ignored
@@ -76,13 +76,13 @@ theorem op11_old (t : TradeOp11.Call) (h : t.Happened) :
     PortfolioOf t.c t.pid t.dex.key t.seller.key ∧ (∀ k ∈ t.keys, MarketOf t.c t.pid t.dex.key k) ∧
     t.buyer.before.owner = t.buyerOwner.key ∧ t.buyerOwner.signed ∧
     t.seller.before.owner = t.sellerOwner.key ∧ t.sellerOwner.signed ∧
-    Books t.deal [] ∧ Guards t.deal := by
+    Books t.deal [] ∧ Guards t.deal ∧ MoneyIsThere t.deal := by
   obtain ⟨accounts, -, -, -⟩ := Proofs.TradeSignedDone.onlyIf t h
   obtain ⟨two, -, -, -, -, -, -, -, pa, pb, bs, bo, ss, so, passed⟩ := accounts
   have all := (Proofs.TradeSignedDone.whatItDoes t h).1
   have done := (Proofs.TradeSignedDone.done t h.1 h.2.1).1
   exact ⟨two, pa, pb, fun k mem => (passed.2.1 k mem).1, bo, bs, so, ss, books done all.2.2.2.2.2.2.2.2.2.2.1,
-    guards all⟩
+    guards all, all.2.2.2.2.2.2.2.2.1⟩
 
 theorem op11_refused (t : TradeOp11.Call) (sane : Sane t.c t.pid t.dex.key) (token : NotATokenProgram t.pid)
     (bad : ¬ t.buyerOwner.signed ∨ ¬ t.sellerOwner.signed ∨ t.buyer.key = t.seller.key ∨
@@ -105,7 +105,8 @@ theorem op23_old (t : TradeOp23.Call) (h : t.Happened) :
     t.maker.before.matcherCtx = t.ctx.key ∧ t.ctx.key ≠ Pubkey.zero ∧ t.matcher.key ≠ t.pid ∧
     t.ctx.old.owner = t.matcher.key ∧ MatcherAnswerAt.size ≤ t.ctx.old.data.size ∧
     TradeOp23.Answered t.c t.maker.key t.ctx.key t.orders t.ctx.new.data ∧
-    TradeOp23.WithinLimits t.orders t.ctx.new.data ∧ Books t.deal [t.ctx.key] ∧ Guards t.deal := by
+    TradeOp23.WithinLimits t.orders t.ctx.new.data ∧ Books t.deal [t.ctx.key] ∧ Guards t.deal ∧
+    MoneyIsThere t.deal := by
   obtain ⟨accounts, few, -⟩ := Proofs.TradeWithMatcherPage.onlyIf t h
   obtain ⟨two, -, -, -, -, -, -, -, pa, pb, signed, owner, -, chosen, nonzero, ctxOwner, -, size, notCore, -⟩ :=
     accounts
@@ -113,7 +114,7 @@ theorem op23_old (t : TradeOp23.Call) (h : t.Happened) :
   have answers := Proofs.TradeWithMatcherPage.onlyGoodAnswers t h
   have done := (Proofs.TradeWithMatcherDone.done t h).1
   exact ⟨few, two, pa, pb, owner, signed, chosen, nonzero, notCore, ctxOwner, size, answers.1, answers.2,
-    books done all.2.2.2.2.2.2.2.2.2.2.1, guards all⟩
+    books done all.2.2.2.2.2.2.2.2.2.2.1, guards all, all.2.2.2.2.2.2.2.2.1⟩
 
 theorem op23_refused (t : TradeOp23.Call) (sane : Sane t.c t.pid t.dex.key) (token : NotATokenProgram t.pid)
     (bad : ¬ t.takerOwner.signed ∨ t.maker.before.matcherCtx ≠ t.ctx.key ∨

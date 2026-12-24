@@ -1,5 +1,7 @@
 import Percolator.Core.Proofs.PortfolioRan
 import Percolator.Core.Proofs.PortfolioSane
+import Percolator.Core.Audit.Never
+import Percolator.Core.Audit.Headline
 import Percolator.Core.Proofs.PortfolioThen
 import Percolator.Core.Proofs.PortfolioAgain
 import Percolator.Core.Proofs.ClearPositionSane
@@ -12,7 +14,7 @@ RefreshLegSafetyAndFrame: weaker: `refresh_old`; lost: the refresh takes the who
 ClearDeadLegSettlesAndClears: weaker: `clear_old`; lost: the other positions are said to stay as a set, not to stay in
   their places; said in a `Sane` DEX only; no sums in the DEX record
 
-That the chains in question are `Sane`: `OldReachedRows.refresh_reached`, `OldHistoryRows.clear_reached`.
+On reached chains: `OldReachedRows.refresh_reached`, and `clear_reached` here.
 -/
 set_option autoImplicit false
 
@@ -54,9 +56,26 @@ theorem clear_old (r : ClearPosition.Call) (h : r.Happened) :
   obtain ⟨sentences, money, -, -, -, -, frame, sane⟩ := Proofs.ClearPosition.closesOnePosition r h
   exact ⟨sentences, money, frame, sane⟩
 
+/-- On every chain that Core has reached, an accepted call is one that `clear_old` speaks of. The DEX that the portfolio
+    names is real there: nothing about it is assumed. `stays` and `names` are the page sentences that
+    `Proofs.Never.staysSane` and `Proofs.Never.everyRecordNamesARealDex` prove. -/
+theorem clear_reached (stays : Audit.Headline.StaysSane) (names : Audit.Never.EveryRecordNamesARealDex)
+    (dep : Deployment) (r : ClearPosition.Call) (reached : Reached Percolator.Core.program dep r.c)
+    (pid : r.pid = dep.progId) (ok : r.ok) : r.Happened := by
+  obtain ⟨-, -, -, -, record, -⟩ := Proofs.ClearPosition.onlyIf.1 r ok
+  have dex : DexOf r.c dep.progId r.dex := by
+    rw [← pid]
+    refine pid ▸ names dep r.dex r.pfl.key r.c reached (.inr ?_)
+    rw [← pid]
+    exact ⟨record.2.1, record.2.2.1, record.2.2.2, rfl⟩
+  refine ⟨ok, ?_⟩
+  rw [pid]
+  exact (stays dep r.c r.dex reached dex).1
+
 end Clear
 
 end OldOtherRows
 
 #print axioms OldOtherRows.refresh_old
 #print axioms OldOtherRows.clear_old
+#print axioms OldOtherRows.clear_reached

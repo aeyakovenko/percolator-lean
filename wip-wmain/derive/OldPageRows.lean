@@ -1,12 +1,14 @@
 /-!
 The 59 statements of the old `Core/Audit` pages that go at the switch, and where each one stands.
 
-`F` = `OldRefusedRows.lean`, `refresh_reached` = `OldReachedRows.lean`, `H` = `OldHistoryRows.lean` (these three
-compiled
-on core-386-wmain; `H` `clear_reached` not yet), `R` = `OldRejectRows.lean`, `O` = `OldOtherRows.lean`, `T` =
-`OldTradeRows.lean` (these three compiled on core-386-wwalk-table 2a28a21c). `w143/X` = `wip-w143/derive/X.lean` on
-origin/w143-derive 35c2ee96, `L` = `wip-wrip/derive/OldLiq.lean`; these two compiled on 7bc6af9b and take the new pages'
-sentences as premises, which the page proofs give. `open` = no theorem yet, or with the user.
+`F` = `OldRefusedRows.lean`, `refresh_reached` = `OldReachedRows.lean`, `H` = `OldHistoryRows.lean`, `W` =
+`OldWithdrawRows.lean` (these four compiled on core-386-wmain); `R` = `OldRejectRows.lean`, `O` = `OldOtherRows.lean`,
+`T` = `OldTradeRows.lean` (these three compiled on core-386-wwalk-table 2a28a21c). `w143/X` = `wip-w143/derive/X.lean`
+on origin/w143-derive 35c2ee96, `L` = `wip-wrip/derive/OldLiq.lean`; these two compiled on 7bc6af9b and take the new
+pages' sentences as premises, which the page proofs give. `open` = no theorem yet, or with the user.
+
+Written down as accepted in protected-files.md: a signed trade with all quantities 0 succeeds; the refresh with data
+byte 2 (the probe) is gone.
 
 In place of the old `dexSolvent` and DEX sums (no exchange-wide totals on chain any more): `VaultCovers` on every
 history, `Audit.Headline.StaysSane`, proved as `Proofs.Never.staysSane` (`H` `vault_reached`), where no outsider signs
@@ -16,9 +18,10 @@ AdminAndOraclePromises: frame: a bundle of rows of this list, stands or falls wi
   UpdateOracle,
   CreateMarket, CloseAccount
 CloseAccountAuthAndRentReturn: weaker: w143/Owner `closePortfolio_effect`, `op19_closeAccount`, `closeMarket_effect`;
-  the rent goes to the owner (accepted) or to the account the market names, not to a chosen account
-CloseAccountRejectsUnauthorizedOrNonEmpty: open: R `closePortfolio_rejects`, `closeMarket_rejects`;
-  closing a market asks no signature any more (with the user, protected-files.md)
+  the rent goes to the owner (accepted) or to the account the market names; no signature of an authority to close a
+  market (Op 26, accepted 2026-12-24)
+CloseAccountRejectsUnauthorizedOrNonEmpty: replaced by decision: anybody may close a resolved, completely empty market
+  (Op 26, accepted 2026-12-24); the rest is R `closePortfolio_rejects`, `closeMarket_rejects`
 CreateMarketInitAndDexId: weaker: w143/Op2Open `initAndDexId`; no cut factors (decided) and no sums in the DEX record
 CreateMarketRejectsBadParams: w143/Op2Open `rejectsBadParams`
 UpdateOracleRejectsUnauthorizedOrSameSlot: R `updateOracle_rejects`
@@ -43,7 +46,7 @@ NeverOverwrites: w143/Cranks `neverOverwritesOwnerSigned`
 OwnerSigned: w143/Cranks `neverOverwritesOwnerSigned`
 CoreBucketVaultLedger: weaker: H `vault_reached`, `vault_falls`; no five sums in the DEX record
 PflMarginHeaderLedger: weaker: H `sums_reached`; reached chains only
-WithdrawCollateralIMReachable: H `sums_reached` with w143/Op7Open `marks`
+WithdrawCollateralIMReachable: W `withdraw_leaves_initial_margin` (premise: a reached chain)
 LiquidateDslPromises: frame: a bundle of rows of this list, stands or falls with them: the Liquidate rows
 LiquidateKeepsOtherLegs: weaker: L `onlyTheTarget`, `otherLocks`; Op 12 settles the whole portfolio
 LiquidateMode0BankruptcySafety: weaker: L `onlyBankrupt`, `waterfall`, `sideCut`, `closingMoney`; no fee to anybody
@@ -77,7 +80,7 @@ TradeWithMatcherRejectsUnsignedOrBadMatcher: weaker: F `op23_refused` (every cha
 ClaimResolvedPayoutAndSolvency: weaker: w143/BackwardSafety `claim_exact`, `claim_once`; no sums in the DEX record
 ClaimResolvedRejectsNonResolved: R `claim_rejects`
 ClearDeadLegRejectsResolved: R `clear_rejects`
-ClearDeadLegSettlesAndClears: weaker: O `clear_old` with H `clear_reached` (not compiled)
+ClearDeadLegSettlesAndClears: weaker: O `clear_old`, premise from O `clear_reached` (reached chains)
 ResolveMarketRejectsInvalid: R `resolve_rejects`
 ResolveMarketTransitions: weaker: w143/End `resolveMarket_effect`, w143/Owner `sweep_same`; no sums in the DEX record
 WindDownPromises: frame: a bundle of rows of this list, stands or falls with them: the WindDown rows
