@@ -1,6 +1,6 @@
 import Percolator.Oracles.Audit.AdapterRecordProgram
 import Percolator.Oracles.Proofs.AdapterRecordImpl
-import Percolator.Oracles.Proofs.ChainlinkBounds
+import Percolator.Oracles.Proofs.FeedBounds
 
 /-! `Recorded` from `Handler.ran`. -/
 
@@ -11,6 +11,7 @@ namespace Percolator.Oracles.Proofs.AdapterRecordProgram
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Oracle Percolator.OracleAdapter
 open LeanSVM.Verify.CheckedDispatch LeanSVM.Input HandlerContract ConstructiveChainAuto
 open LeanSVM.Verify.VerifiedHandler
+open Percolator.Oracles.Proofs
 open Percolator.Oracles.Audit.AdapterRecordProgram
 
 example (input : Ptr) : recordPythBase input = Handler.entryTimed
@@ -173,125 +174,70 @@ theorem recorded (entry : Ptr → SolanaM Unit)
     rw [← fields_eq inner]
     exact w
 
+/-- A record reads its adapter and then the feed, which each reader reads inside. -/
+theorem record_bounded (quote : Bool) (format : UInt8) (read : Limits → Query (Fin 2) 2 Reading)
+    (feed : ∀ x : Query.Inputs (Fin 2), adapterSpec.Sat x 0 → ∀ lim, (read lim).bounded x)
+    (time now : UInt64) : (recordHandler quote format read time now).toUpdateN.Bounded := by
+  refine (recordHandler quote format read time now).toVerifiedHandlerN.bounded
+    (fun p hp => ?_) (fun x _ sat _ => ?_)
+  · simp only [recordHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
+    subst hp
+    exact ⟨trivial, by decide⟩
+  have adapter := sat _ (List.Mem.head _)
+  have inside := feed x adapter
+  change (recordRead quote format time now read).bounded x
+  unfold recordRead sideQ
+  svm_query_bounds [Nat.add_zero, inside]
+  all_goals
+    cases quote
+    all_goals exact adapter.fits (by decide) (by decide)
+
+theorem customRead_bounded (x : Query.Inputs (Fin 2)) (_ : adapterSpec.Sat x 0) (lim : Limits) :
+    (customReading (l := 2) lim).bounded x :=
+  ⟨FeedBounds.seeCustom_bounded x 1 _, fun _ _ => trivial⟩
+
+theorem pythRead_bounded (quote : Bool) (x : Query.Inputs (Fin 2)) (adapter : adapterSpec.Sat x 0)
+    (lim : Limits) : (pythReading (l := 2) lim quote).bounded x := by
+  have flags : Rec.Adapter.flagsOff.toNat + 1 ≤ (UInt64.ofNat (x.acct 0).data.size).toNat :=
+    adapter.fits (by decide) (by decide)
+  have id : (Query.Key.field (0 : Fin 2)
+      (if quote then Rec.Adapter.quoteFeedIdOff else Rec.Adapter.feedIdOff)).fits x := by
+    cases quote
+    all_goals exact adapter.fits (by decide) (by decide)
+  exact ⟨flags, fun _ _ => ⟨FeedBounds.seePyth_bounded x 1 _ _ _ id, fun _ _ => trivial⟩⟩
+
+theorem chainlinkRead_bounded (x : Query.Inputs (Fin 2)) (_ : adapterSpec.Sat x 0) (lim : Limits) :
+    (chainlinkReading (l := 2) lim).bounded x :=
+  ⟨FeedBounds.seeChainlink_bounded x 1 _, fun _ _ => trivial⟩
+
+theorem switchboardRead_bounded (x : Query.Inputs (Fin 2)) (_ : adapterSpec.Sat x 0) (lim : Limits) :
+    (switchboardReading (l := 2) lim).bounded x :=
+  ⟨FeedBounds.seeSwitchboard_bounded x 1 _, fun _ _ => trivial⟩
+
 theorem customBase_bounded (time now : UInt64) :
-    (recordHandler false FEED_CUSTOM customReading time now).toUpdateN.Bounded := by
-  refine (recordHandler false FEED_CUSTOM customReading time now).toVerifiedHandlerN.bounded
-    (fun p hp => ?_) (fun x _ sat _ => ?_)
-  · simp only [recordHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
-    subst hp
-    exact ⟨trivial, by decide⟩
-  have adapter := sat _ (List.Mem.head _)
-  change (recordRead false FEED_CUSTOM time now customReading).bounded x
-  unfold recordRead sideQ customReading
-  svm_query_bounds [Nat.add_zero]
-  all_goals first
-    | exact adapter.fits (by decide) (by decide)
-    | exact ChainlinkBounds.entry_fits _ (ChainlinkBounds.ring_index_if _ _) _ (by assumption) (by decide)
-
+    (recordHandler false FEED_CUSTOM customReading time now).toUpdateN.Bounded :=
+  record_bounded _ _ _ customRead_bounded _ _
 theorem customQuote_bounded (time now : UInt64) :
-    (recordHandler true FEED_CUSTOM customReading time now).toUpdateN.Bounded := by
-  refine (recordHandler true FEED_CUSTOM customReading time now).toVerifiedHandlerN.bounded
-    (fun p hp => ?_) (fun x _ sat _ => ?_)
-  · simp only [recordHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
-    subst hp
-    exact ⟨trivial, by decide⟩
-  have adapter := sat _ (List.Mem.head _)
-  change (recordRead true FEED_CUSTOM time now customReading).bounded x
-  unfold recordRead sideQ customReading
-  svm_query_bounds [Nat.add_zero]
-  all_goals first
-    | exact adapter.fits (by decide) (by decide)
-    | exact ChainlinkBounds.entry_fits _ (ChainlinkBounds.ring_index_if _ _) _ (by assumption) (by decide)
-
+    (recordHandler true FEED_CUSTOM customReading time now).toUpdateN.Bounded :=
+  record_bounded _ _ _ customRead_bounded _ _
 theorem pythBase_bounded (time now : UInt64) :
-    (recordHandler false FEED_PYTH_V2 (fun lim => pythReading lim false) time now).toUpdateN.Bounded := by
-  refine (recordHandler false FEED_PYTH_V2 (fun lim => pythReading lim false) time now).toVerifiedHandlerN.bounded
-    (fun p hp => ?_) (fun x _ sat _ => ?_)
-  · simp only [recordHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
-    subst hp
-    exact ⟨trivial, by decide⟩
-  have adapter := sat _ (List.Mem.head _)
-  change (recordRead false FEED_PYTH_V2 time now (fun lim => pythReading lim false)).bounded x
-  unfold recordRead sideQ pythReading
-  svm_query_bounds [Nat.add_zero]
-  all_goals first
-    | exact adapter.fits (by decide) (by decide)
-    | exact ChainlinkBounds.entry_fits _ (ChainlinkBounds.ring_index_if _ _) _ (by assumption) (by decide)
-
+    (recordHandler false FEED_PYTH_V2 (fun lim => pythReading lim false) time now).toUpdateN.Bounded :=
+  record_bounded _ _ _ (pythRead_bounded false) _ _
 theorem pythQuote_bounded (time now : UInt64) :
-    (recordHandler true FEED_PYTH_V2 (fun lim => pythReading lim true) time now).toUpdateN.Bounded := by
-  refine (recordHandler true FEED_PYTH_V2 (fun lim => pythReading lim true) time now).toVerifiedHandlerN.bounded
-    (fun p hp => ?_) (fun x _ sat _ => ?_)
-  · simp only [recordHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
-    subst hp
-    exact ⟨trivial, by decide⟩
-  have adapter := sat _ (List.Mem.head _)
-  change (recordRead true FEED_PYTH_V2 time now (fun lim => pythReading lim true)).bounded x
-  unfold recordRead sideQ pythReading
-  svm_query_bounds [Nat.add_zero]
-  all_goals first
-    | exact adapter.fits (by decide) (by decide)
-    | exact ChainlinkBounds.entry_fits _ (ChainlinkBounds.ring_index_if _ _) _ (by assumption) (by decide)
-
+    (recordHandler true FEED_PYTH_V2 (fun lim => pythReading lim true) time now).toUpdateN.Bounded :=
+  record_bounded _ _ _ (pythRead_bounded true) _ _
 theorem chainlinkBase_bounded (time now : UInt64) :
-    (recordHandler false FEED_CHAINLINK chainlinkReading time now).toUpdateN.Bounded := by
-  refine (recordHandler false FEED_CHAINLINK chainlinkReading time now).toVerifiedHandlerN.bounded
-    (fun p hp => ?_) (fun x _ sat _ => ?_)
-  · simp only [recordHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
-    subst hp
-    exact ⟨trivial, by decide⟩
-  have adapter := sat _ (List.Mem.head _)
-  change (recordRead false FEED_CHAINLINK time now chainlinkReading).bounded x
-  unfold recordRead sideQ chainlinkReading
-  svm_query_bounds [Nat.add_zero]
-  all_goals first
-    | exact adapter.fits (by decide) (by decide)
-    | exact ChainlinkBounds.entry_fits _ (ChainlinkBounds.ring_index_if _ _) _ (by assumption) (by decide)
-
+    (recordHandler false FEED_CHAINLINK chainlinkReading time now).toUpdateN.Bounded :=
+  record_bounded _ _ _ chainlinkRead_bounded _ _
 theorem chainlinkQuote_bounded (time now : UInt64) :
-    (recordHandler true FEED_CHAINLINK chainlinkReading time now).toUpdateN.Bounded := by
-  refine (recordHandler true FEED_CHAINLINK chainlinkReading time now).toVerifiedHandlerN.bounded
-    (fun p hp => ?_) (fun x _ sat _ => ?_)
-  · simp only [recordHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
-    subst hp
-    exact ⟨trivial, by decide⟩
-  have adapter := sat _ (List.Mem.head _)
-  change (recordRead true FEED_CHAINLINK time now chainlinkReading).bounded x
-  unfold recordRead sideQ chainlinkReading
-  svm_query_bounds [Nat.add_zero]
-  all_goals first
-    | exact adapter.fits (by decide) (by decide)
-    | exact ChainlinkBounds.entry_fits _ (ChainlinkBounds.ring_index_if _ _) _ (by assumption) (by decide)
-
+    (recordHandler true FEED_CHAINLINK chainlinkReading time now).toUpdateN.Bounded :=
+  record_bounded _ _ _ chainlinkRead_bounded _ _
 theorem switchboardBase_bounded (time now : UInt64) :
-    (recordHandler false FEED_SWITCHBOARD switchboardReading time now).toUpdateN.Bounded := by
-  refine (recordHandler false FEED_SWITCHBOARD switchboardReading time now).toVerifiedHandlerN.bounded
-    (fun p hp => ?_) (fun x _ sat _ => ?_)
-  · simp only [recordHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
-    subst hp
-    exact ⟨trivial, by decide⟩
-  have adapter := sat _ (List.Mem.head _)
-  change (recordRead false FEED_SWITCHBOARD time now switchboardReading).bounded x
-  unfold recordRead sideQ switchboardReading
-  svm_query_bounds [Nat.add_zero]
-  all_goals first
-    | exact adapter.fits (by decide) (by decide)
-    | exact ChainlinkBounds.entry_fits _ (ChainlinkBounds.ring_index_if _ _) _ (by assumption) (by decide)
-
+    (recordHandler false FEED_SWITCHBOARD switchboardReading time now).toUpdateN.Bounded :=
+  record_bounded _ _ _ switchboardRead_bounded _ _
 theorem switchboardQuote_bounded (time now : UInt64) :
-    (recordHandler true FEED_SWITCHBOARD switchboardReading time now).toUpdateN.Bounded := by
-  refine (recordHandler true FEED_SWITCHBOARD switchboardReading time now).toVerifiedHandlerN.bounded
-    (fun p hp => ?_) (fun x _ sat _ => ?_)
-  · simp only [recordHandler, List.mem_cons, List.not_mem_nil, or_false] at hp
-    subst hp
-    exact ⟨trivial, by decide⟩
-  have adapter := sat _ (List.Mem.head _)
-  change (recordRead true FEED_SWITCHBOARD time now switchboardReading).bounded x
-  unfold recordRead sideQ switchboardReading
-  svm_query_bounds [Nat.add_zero]
-  all_goals first
-    | exact adapter.fits (by decide) (by decide)
-    | exact ChainlinkBounds.entry_fits _ (ChainlinkBounds.ring_index_if _ _) _ (by assumption) (by decide)
+    (recordHandler true FEED_SWITCHBOARD switchboardReading time now).toUpdateN.Bounded :=
+  record_bounded _ _ _ switchboardRead_bounded _ _
 
 theorem recordProgram : RecordProgram where
   customBase := recorded recordCustomBase (fun _ => DslEvent.verifiedBody_eq _ _) customBase_bounded
