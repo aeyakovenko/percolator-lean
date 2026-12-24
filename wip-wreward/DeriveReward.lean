@@ -73,7 +73,39 @@ example (d : Call) (ok : d.ok) (replaced : ¬ d.live) : d.calls = [] := by
   rw [ite_eq_left claim] at made
   exact made
 
-/-! `rewardModule_virtBids_rejects_overcap` and `..._maxEpochPot_at_maxRate`: the reserve bid stays below `2^62`. -/
+/-! `rewardModule_startEpoch_recreated_submin_clears`: the market was replaced and less than a batch is rolled over:
+    nothing is claimed, the call succeeds, and the next epoch takes all of it with no reserve bid. -/
+example (d : Call) (ok : d.ok) (replaced : ¬ d.live)
+    (small : d.config.before.rollover.toNat < d.config.before.minBatch.toNat) :
+    d.calls = [] ∧ d.epoch.after.virtBids = 0 ∧ d.epoch.after.pot.toNat = d.config.before.rollover.toNat ∧
+    d.config.after.activeQuote.toNat = d.config.before.rollover.toNat ∧ d.config.after.rollover.toNat = 0 := by
+  have A := onlyIf.1 d ok
+  have claim : d.claim = 0 := by
+    unfold Call.claim
+    exact ite_eq_right replaced
+  have total : d.total = d.config.before.rollover.toNat := by
+    unfold Call.total
+    rw [claim, UInt64.toNat_zero, Nat.add_zero]
+  have dust : d.dust := ⟨Or.inl replaced, Or.inl (by omega)⟩
+  have pot : d.pot = d.total := by
+    unfold Call.pot
+    exact ite_eq_left (Or.inl dust)
+  have virt : d.virtBids = 0 := by
+    unfold Call.virtBids
+    exact ite_eq_left dust
+  have made := claimsWhatAccrued d ok
+  rw [ite_eq_left claim] at made
+  have kept := potIsConserved d ok
+  have opened := (opensTheNextEpoch d ok).1
+  refine ⟨made, by rw [opened, virt]; rfl, ?_, by rw [kept.1, pot, total], by have := kept.2; omega⟩
+  rw [opened]
+  change (UInt64.ofNat d.pot).toNat = _
+  rw [pot, UInt64.toNat_ofNat', Nat.mod_eq_of_lt A.pot.1, total]
+
+example (d : Call) (allowed : d.Allowed) (grants : d.Grants) (core : d.CoreAccepts) : d.ok :=
+  works d allowed grants core
+
+/-! `rewardModule_virtBids_rejects_overcap` and `rewardModule_maxEpochPot_at_maxRate`: the reserve bid stays below `2^62`. -/
 example (d : Call) (ok : d.ok) : d.virtBids ≤ MAX_VIRT_BIDS.toNat := by
   have A := onlyIf.1 d ok
   have small := A.pot.1
@@ -143,7 +175,7 @@ example (d : Call) (ok : d.ok) : d.token.key = splTokenProgId ∧ d.quoteMint.ol
   exact ⟨vaults.1, mints.1.1, mints.2.1.1⟩
 end
 
-/-! `rewardModule_startEpoch_excess_rollover_conserved` and `..._never_belowMinBatch_at_maxRate`: at the highest rate
+/-! `rewardModule_startEpoch_excess_rollover_conserved` and `rewardModule_startEpoch_never_belowMinBatch_at_maxRate`: at the highest rate
     the pot is capped, the rest rolls over, and a batch that setup allows still fits in the pot. -/
 section
 open Percolator.Reward.Audit.StartEpoch Percolator.Reward.Proofs.StartEpoch
@@ -158,7 +190,7 @@ example (d : Call) (ok : d.ok) (rate : d.config.before.rate = 1000000000000) (us
     have high : ¬ d.config.before.rate.toNat < 250000 := by
       rw [rate]
       decide
-    simp only [usual, high, or_self, if_false]
+    simp only [usual, high, or_self, ite_false]
     rw [rate]
     have cap : MAX_VIRT_BIDS.toNat * 1000000 / (1000000000000 : UInt64).toNat = 4611686018427 := by decide
     rw [cap]

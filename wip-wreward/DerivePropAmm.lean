@@ -1,4 +1,5 @@
 import Percolator.Matchers.Audit.PropAmm
+import Percolator.OracleAdapter
 
 /-! Old matcher discount sentences (`TypedCompanionFixes`), from the new `Quote.half`. Common tree only. -/
 set_option autoImplicit false
@@ -58,3 +59,7 @@ example (d : Quote) (a : Percolator.MatcherRow) (mine : d.value (· == a.takerBu
   dsimp only
   rw [mine, other, ite_eq_right (by decide), ite_eq_right (by decide)]
   omega
+
+/-! `oracleAdapter_maxOracleStaleness_rejects_extremes`. -/
+example : ¬ 200_000 ≤ Percolator.OracleAdapter.MAX_ORACLE_STALENESS ∧
+    ¬ 0xFFFFFFFFFFFFFFFF ≤ Percolator.OracleAdapter.MAX_ORACLE_STALENESS := by decide
