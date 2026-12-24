@@ -45,6 +45,7 @@ structure Spec where
   unpaid : UInt64 := 0
   lock : UInt64 := 5
   pool : UInt64 := 0
+  buffer : UInt64 := 0
   /-- The slot of the last price. The call is in slot 100, and a price may be 10 slots old. -/
   last : UInt64 := 100
 
@@ -52,9 +53,10 @@ def place (s : Spec) : Pubkey := key (100 + s.id)
 def flat (s : Spec) : Bool := s.side == SIDE_FLAT
 
 def marketWords (s : Spec) : List (Nat × UInt64) :=
-  [(0, MAGIC_MARKET.toUInt64 ||| (s.status.toUInt64 <<< 32)), (8, s.id), (16, 10), (112, 9), (256, 5), (264, 10), (280, 1000000),
-    (288, s.last), (296, PREM_ZERO), (304, 100000000), (312, 100000000), (320, s.units), (328, s.units),
-    (336, s.units), (344, s.units), (352, if flat s then 0 else 1), (360, s.pool), (376, s.unpaid)]
+  [(0, MAGIC_MARKET.toUInt64 ||| (s.status.toUInt64 <<< 32)), (8, s.id), (16, 10), (112, 9), (256, 5), (264, 10),
+    (280, 1000000), (288, s.last), (296, PREM_ZERO), (304, 100000000), (312, 100000000), (320, s.units), (328, s.units),
+    (336, s.units), (344, s.units), (352, if flat s then 0 else 1), (360, s.pool),
+    (376, s.unpaid), (392, s.buffer)]
 
 def marketOf (s : Spec) : Rec.Market where
   status := s.status
@@ -92,7 +94,7 @@ def marketOf (s : Spec) : Rec.Market where
   premiumEwma := PREM_ZERO
   insFronted := 0
   insuranceAuth := key 9
-  buffer := 0
+  buffer := s.buffer
   bufferAuth := Pubkey.zero
 
 def legOf (s : Spec) : Rec.Leg := ⟨1, s.side, 0, 0, s.id, place s, s.units, s.entryK, s.unpaid, 0, 0, s.lock⟩
@@ -147,7 +149,7 @@ structure Holds : Prop where
   legs : ∀ j < 8, positionIn (bytes 904 (portfolioWords w)) j = (w.specs[j]?.map legOf).getD noPosition
   few : w.specs.length ≤ 8
   locked : (locks w).toNat = (w.specs.map (·.lock.toNat)).sum
-  money : w.capital.toNat + (locks w).toNat + (w.specs.map fun s => s.pool.toNat).sum ≤ 1000
+  money : w.capital.toNat + (locks w).toNat + (w.specs.map fun s => s.pool.toNat + s.buffer.toNat).sum ≤ 1000
 
 /-! ### Finding an account -/
 
@@ -438,7 +440,7 @@ theorem backed : VaultCovers (chain w) (key 1) (key 10) (key 13) := by
         ite_eq_left (is_portfolio h), portfolio_rec h]
       rfl
     have mkts : ((w.specs.map place).map (owedBy (chain w) (key 1) (key 10))).sum =
-        (w.specs.map fun s => s.pool.toNat).sum := by
+        (w.specs.map fun s => s.pool.toNat + s.buffer.toNat).sum := by
       rw [List.map_map]
       refine congrArg List.sum (List.map_congr_left fun s m => ?_)
       dsimp only [Function.comp_apply]
