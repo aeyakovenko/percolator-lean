@@ -127,7 +127,8 @@ def NeedsInitial (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
 
 /-- **The cushion**: in a market that a liquidation has cut, rounding can make a position slightly larger than agreed.
     It is the margin of 2 of the smallest units (0.000001 of a coin), and one millionth of a dollar for every started 2
-    coins of the position: the latter is what the margin of a cut side has on top anyway (`marginNeeded`). -/
+    coins of the position: the latter is what the margin of a cut side has on top anyway (`marginNeeded`). Only a cut
+    side needs it; it is asked on both sides to keep this short. -/
 def cushion (m : Rec.Market) (size : Nat) (bps : UInt64) : Nat :=
   if m.oiLong = m.rawBasisLong ∧ m.oiShort = m.rawBasisShort then 0 else
     divUp (divUp (2 * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat + divUp (size + 2) 2_000_000
