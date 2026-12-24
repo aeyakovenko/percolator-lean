@@ -1,6 +1,11 @@
 import LeanSVM.Verify.PromiseHistory
 import LeanSVM.Verify.TransactionStepFacts
+import Percolator.Insurance.Proofs.CancelPromises
+import Percolator.Insurance.Proofs.ClosePromises
+import Percolator.Insurance.Proofs.DepositExamples
+import Percolator.Insurance.Proofs.ExitExamples
 import Percolator.Insurance.Proofs.InitPoolPromises
+import Percolator.Insurance.Proofs.WithdrawRealCore
 import Percolator.Insurance.Proofs.Program
 import Percolator.Insurance.Audit.InsuranceCancel
 import Percolator.Insurance.Audit.InsuranceClose
@@ -15,7 +20,7 @@ The old statements of the Insurance audit pages (`Audit/Insurance.lean`, `Audit/
 from the new promises. `DeriveWithdraw.*` is w272's (w272-pool-scratch 219b9719, `wip-w272/derive/`);
 `DeriveInitPool.*`, `DeriveRealWithdraw.*` and `DeriveExitTrace.*` are in `wip-w185/`.
 
-OwnerOnlyReceiptFrame: any_instruction, receipt_over_history
+OwnerOnlyReceiptFrame: any_instruction, receipt_over_history (one fact is from InitPool's proof, not from its page)
 ShareLedgerGenesis: weaker: the step of each operation (receipt and pool totals), no statement over a list of receipts
 DispatchRejectsUnknownOpcode: Percolator.Insurance.Audit.Program.OnlyListed
 InsOwnedTypedGenesis: frame: an invariant the old promises took as a premise; no new page takes it
@@ -252,6 +257,12 @@ structure All : Prop where
   deposit : Deposit.Promises
   init : InitPoolCall.Promises
   listed : Percolator.Insurance.Audit.Program.OnlyListed
+
+theorem all_hold : All :=
+  ⟨Percolator.Insurance.Proofs.CancelPromises.cancel_promises, Percolator.Insurance.Proofs.ExitExamples.request_promises,
+    Percolator.Insurance.Proofs.ExitExamples.forfeit_promises, Percolator.Insurance.Proofs.ClosePromises.close_promises,
+    Percolator.Insurance.Proofs.WithdrawRealCore.promises, Percolator.Insurance.Proofs.DepositExamples.deposit_promises,
+    Percolator.Insurance.Proofs.InitPoolPromises.promises, Percolator.Insurance.Proofs.Program.onlyListed⟩
 
 /-- A receipt whose owner did not sign is kept, by every instruction of the program that succeeds. -/
 theorem any_instruction (new : All) {op : UInt8} (d : Attempt InsuranceModule.dispatch op 0) (ok : d.ok) (k : Pubkey)

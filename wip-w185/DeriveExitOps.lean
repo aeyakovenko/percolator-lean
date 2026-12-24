@@ -68,9 +68,9 @@ core_mktInsStepLaw_refines_insPoolTrace: open: used by ins_lp_share_conservation
 matching_of_pos_payout: helper: a step of withdraw_cpi_settled
 distinct10_of_prefix: helper: a step of delayed_settlement_of_ledger
 withdraw_cpi_writeback: helper: a step of withdraw_cpi_validates
-InsExitStep.preserves_ledgerFunds: covered_in_every_history
+InsExitStep.preserves_ledgerFunds: helper: a step of cancel_request_withdraw_close_trace (every account funded, wrapped SOL backed)
 InsExitStep.slot_mono: helper: a step of cancel_request_withdraw_close_trace
-InsExitTrace.preserves_ledgerFunds: covered_in_every_history
+InsExitTrace.preserves_ledgerFunds: helper: a step of cancel_request_withdraw_close_trace (every account funded, wrapped SOL backed)
 InsExitTrace.slot_mono: helper: a step of cancel_request_withdraw_close_trace
 clock_at: helper: a step of cancel_record and request_record
 cancel_verified: helper: a step of ins_buf_cancel_exists
@@ -155,7 +155,9 @@ theorem forfeit_then_close (forfeits : Forfeit.Promises) (closes : CloseReceipt.
   exact ⟨first, second, (closes.2.1 e second).1, (closes.2.1 e second).2.1⟩
 
 /-- Insurance's instructions, and its calls of Core, are entries of a history of Core (lean-svm writes a call as
-consecutive entries). So Core's history sentence holds over all of them: the vault covers what is recorded. -/
+consecutive entries). So Core's history sentence holds over all of them: the vault covers what is recorded.
+(`dep` is any deployment of Core; for Insurance to call it, `dep.pdaSigns` holds the pool's address.)
+The old statement: Insurance's exits extend Core's `LedgerTrace`. This one: they are inside Core's histories. -/
 theorem covered_in_every_history (sane : Percolator.Core.Audit.Headline.StaysSane) {dep : Deployment} {c : Chain}
     {dex : Pubkey} (reached : Reached Percolator.Core.program dep c)
     (is : Percolator.Core.Audit.DexOf c dep.progId dex)
