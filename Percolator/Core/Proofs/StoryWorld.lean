@@ -158,7 +158,7 @@ theorem exists_of {k : Pubkey} (is : k ∈ keys) : ∃ a ∈ allAccounts w, a.ke
 def dep : Deployment :=
   .anyone program Percolator.Core.program ConcreteIsOffCurvePda fun k => k = vault ∨ k = otherVault
 
-theorem onlyItSigns : Headline.OnlyItSigns dep vault ∧ Headline.OnlyItSigns dep otherVault := by
+theorem onlyItSigns : OnlyItSigns dep vault ∧ OnlyItSigns dep otherVault := by
   have a : ConcreteIsOffCurvePda vault := by
     unfold ConcreteIsOffCurvePda
     decide +kernel

@@ -14,7 +14,6 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.Story
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
-open Percolator.Core.Audit.Headline (OnlyItSigns)
 open Percolator.Core.Audit.Never
 
 variable {w w' : World} {metas : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
