@@ -10,7 +10,8 @@ successful instructions of the program and proved from the new promises alone.
 
 Changed or weaker than before:
 - What says anything about the scaled quote of a Pyth feed now asks `maxConfBps` (settle: `settleMaxConfBps`) to be
-  at most 10000, which is all that Init accepts: `LivePrice`, the Pyth case of `crank_rejects`, the quote in
+  at most 10000, which is all that Init accepts (`Audit/EwmaInit`): `LivePrice`, the Pyth case of `crank_rejects`,
+  the quote in
   `SettleRead.pyth` and the price-range item of `LatePyth`. The other facts about a Pyth settlement ask nothing.
   Today's reader reports a confidence above the price only as "wider", not as the exact number the old text named.
 - `pow10Loop` went with the old handler; it is defined here, as it was. `EwoOff` and `MktOff` here name the words of
@@ -29,10 +30,13 @@ Changed or weaker than before:
 
 `ewmaOracle_triggerSettle_requires_active_and_fresh_pyth` of `Verify/TypedCompanionFixes` is
 `triggerSettle_requires_active_and_fresh_pyth` below, from `settle_accepted`: the market is active and the Pyth
-publication passes the old freshness test. Its age is bounded by `effMaxAge`.
+publication passes the old freshness test, with its age bounded by `effMaxAge`. The old row was the whole Pyth
+settlement sentence: `settle_accepted` with `SettleRead.pyth` says the rest, except that the config was funded, the
+market's size and marker, and that the confidence bound did not overflow, which today's page says as before.
 
 Not derived: `ewmaOracle_crank_price_clamp_and_horizon`, `ewmaOracle_terminal_monotonic` and
-`certified_ewmaOracle_crank_sound` of `Verify/TypedEwmaAndOcoSpecs`. They were about the old handler function and are on no page. The names now state the new
+`certified_ewmaOracle_crank_sound` of `Verify/TypedEwmaAndOcoSpecs`. They were about the old handler function and are
+on no page. The names now state the new
 pages.
 -/
 set_option autoImplicit false

@@ -7,14 +7,12 @@ quote (Core's request v8), which replaced `FillOrders`: an "offer" is a row of t
 succeeding is "exactly N accounts, no two the same".
 
 The rows of percolator-lean#420 proved here (old name: theorem):
-- limitMatcher_place_requires_owner_signer: place_requires_owner_signer
-- limitMatcher_match_checks_lpPfl_and_caller: match_checks_lpPfl_and_caller (the portfolio's size and marker are
-  today's record's)
-- limitMatcher_trigger_price_sound: trigger_price_sound (the price formula; stop_take_price and trailing_twap_price
-  say it of an eligible order)
-- limitMatcher_stop_trigger_direction: untriggered_requires_trigger, for any order that can answer; answer_at gives
-  that order for each row
-- tryFillOrderSlot_untriggered_stop_requires_trigger: untriggered_requires_trigger, the same
+- limitMatcher_place_requires_owner_signer: place_requires_owner_signer (the old sentence)
+- limitMatcher_match_checks_lpPfl_and_caller: match_checks_lpPfl_and_caller (the old sentence over today's
+  `FromPercolator`: the portfolio record is today's, and `CallerIs` asks 1 byte of instruction data where it asked 20)
+- limitMatcher_trigger_price_sound: answered_row (`Price` of the answering order)
+- limitMatcher_stop_trigger_direction: answered_row
+- tryFillOrderSlot_untriggered_stop_requires_trigger: answered_row
 - limitMatcher_crankTrailing_requires_active: crankTrailing_requires_active
 
 Not carried: `paused = 0` (the field is gone); in the trigger price, the facts about the helper's stack and memory and
@@ -30,35 +28,17 @@ variable (oi : OnlyIf) (ef : Effects)
 
 /-- `limitMatcher_place_requires_owner_signer`. -/
 theorem place_requires_owner_signer (oi : OnlyIf) (d : Place) (ok : d.ok) :
-    d.metas.length = 2 ∧ d.Distinct ∧ d.owner.signed ∧ d.owner.key = (view d.book.old.data).head.owner ∧
-    byteArrayReadU32 d.book.old.data 0 = Head.marker ∧ (byteArrayRead d.ix 1).toUInt64 < 8 := by
-  obtain ⟨len, dist, _, ⟨sg, _, ⟨_, _, _, m⟩, own⟩, slot, _⟩ := oi.2.1 d ok
-  refine ⟨len, dist, sg, own.symm, m, UInt64.lt_iff_toNat_lt.mpr ?_⟩
+    ByOwner d.pid d.book d.owner ∧ (byteArrayRead d.ix 1).toUInt64 < 8 := by
+  obtain ⟨_, _, _, by_, slot, _⟩ := oi.2.1 d ok
+  refine ⟨by_, UInt64.lt_iff_toNat_lt.mpr ?_⟩
   rw [UInt8.toNat_toUInt64]
   exact slot
 
-/-- `limitMatcher_match_checks_lpPfl_and_caller`; the conjunct `paused = 0` is gone with the field. -/
+/-- `limitMatcher_match_checks_lpPfl_and_caller`: a book, and `FromPercolator`, both as the page has them. -/
 theorem match_checks_lpPfl_and_caller (oi : OnlyIf) (d : Quoting) (ok : d.ok) :
-    d.metas.length = 3 ∧ d.Distinct ∧ d.book.old.owner = d.pid ∧ d.book.old.data.size = 896 ∧
-    byteArrayReadU32 d.book.old.data 0 = Head.marker ∧
-    let h := (view d.book.old.data).head
-    let p := Percolator.Rec.Portfolio.readBytes d.portfolio.old.data
-    d.portfolio.old.owner = h.percolatorProg ∧ d.portfolio.old.data.size = Percolator.Rec.Portfolio.accountSize.toNat ∧
-    byteArrayReadU32 d.portfolio.old.data 0 = Percolator.Rec.Portfolio.marker ∧
-    p.dex = h.dex ∧ p.owner = h.owner ∧ p.matcherCtx = d.book.key ∧
-    let sys := d.sysvar.old.data
-    let cur := (byteArrayReadU16 sys (sys.size - 2)).toNat
-    let start := (byteArrayReadU16 sys (2 + cur * 2)).toNat
-    let n := (byteArrayReadU16 sys start).toNat
-    d.sysvar.key = instructionsAccount ∧
-    byteArrayReadPubkey sys (start + 3) = h.dex ∧ byteArrayReadPubkey sys (start + 102) = d.portfolio.key ∧
-    byteArrayReadPubkey sys (start + 168) = d.book.key ∧
-    byteArrayReadPubkey sys (start + 2 + n * 33) = h.percolatorProg ∧
-    byteArrayRead sys (start + 36 + n * 33) = IxOp.tradeWithMatcher := by
-  obtain ⟨len, dist, _, _, _, _, ⟨_, own, size, m⟩, from_, _⟩ := oi.2.2.1 d ok
-  obtain ⟨⟨_, powner, psize, pm⟩, pdex, pown, pctx, key, caller⟩ := from_
-  obtain ⟨_, _, _, _, _, _, _, a, b, c, e, _, f⟩ := caller
-  exact ⟨len, dist, own, size, m, powner, psize, pm, pdex, pown, pctx, key, a, b, c, e, f⟩
+    IsBook d.book.old d.pid ∧ d.FromPercolator := by
+  obtain ⟨_, _, _, _, _, _, book, from_, _⟩ := oi.2.2.1 d ok
+  exact ⟨book, from_⟩
 
 /-- A fill of slot `i` leaves a dead order as it is: it cuts only `i` and a live partner. -/
 theorem filled_dead (now : UInt64) (s : Orders) (i : Nat) (q : UInt64) (k : Nat) (other : k ≠ i)
@@ -256,6 +236,33 @@ theorem untriggered_requires_trigger (now : UInt64) (r : Order) (o : MatcherRow)
       refine ⟨UInt64.lt_iff_toNat_lt.mpr (by rw [back]; exact t.1), UInt64.le_iff_toNat_le.mpr ?_⟩
       rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [back]; omega)), back]
       exact t.2
+
+/-- `limitMatcher_trigger_price_sound`, `limitMatcher_stop_trigger_direction` and
+`tryFillOrderSlot_untriggered_stop_requires_trigger`, for a successful quote: row `j` was answered, from the orders as
+they stood after the earlier rows, by an order whose `Price` this is, and which, if not yet triggered, had reached its
+trigger. -/
+theorem answered_row (ef : Effects) (d : Quoting) (ok : d.ok) (j : Nat) (a : MatcherRow) (row : d.rows[j]? = some a) :
+    ∃ before quotes quote i, Answers d.c.slot (view d.book.old.data).order (d.rows.take j) quotes before ∧
+      (view d.book.new.data).quote j = quote ∧ i < 8 ∧ CanAnswer d.c.slot (before i) a quote.price.toNat ∧
+      quote.qty ≠ 0 ∧ Price d.c.slot (before i) a.mark a.bandBps quote.price.toNat ∧
+      ((before i).flags &&& FIRED = 0 →
+        let r := before i
+        let buy := r.buys ≠ 0
+        (r.kind = STOP → (buy → r.trigger ≤ a.mark) ∧ (¬ buy → a.mark ≤ r.trigger)) ∧
+        (r.kind = TAKE → (buy → a.mark ≤ r.trigger) ∧ (¬ buy → r.trigger ≤ a.mark)) ∧
+        (r.kind = TRAILING → ∃ delta : UInt64,
+          delta.toNat = (r.trigger.toNat * r.param.toNat + BPS_DEN.toNat - 1) / BPS_DEN.toNat ∧
+          (buy → r.trigger + delta ≤ a.mark) ∧ (¬ buy → delta < r.trigger ∧ a.mark ≤ r.trigger - delta))) := by
+  obtain ⟨⟨quotes, s', run, -, -, -, recorded, -⟩, -, -⟩ := ef.2.2.1 d ok
+  obtain ⟨q, before, after, at_, earlier, answered⟩ := answer_at _ _ _ _ _ run j a row
+  have inside : j < d.count := by
+    have := (List.getElem?_eq_some_iff.mp row).1
+    simpa [Quoting.rows] using this
+  have same : (view d.book.new.data).quote j = q :=
+    Option.some.inj ((recorded j inside).symm.trans at_)
+  obtain ⟨-, -, -, i, small, can, -, -, some_, -⟩ := answered
+  exact ⟨before, _, q, i, earlier, same, small, can, some_, can.2.2.2.2.2.2.2.2.1,
+    fun unfired => untriggered_requires_trigger _ _ _ _ can unfired⟩
 
 /-- `limitMatcher_cancelAll_requires_owner_signer`. -/
 theorem cancelAll_requires_owner_signer (oi : OnlyIf) (d : CancelAll) (ok : d.ok) :
@@ -497,6 +504,7 @@ theorem fill_price (ef : Effects) (d : Quoting) (ok : d.ok) (j : Nat) (inCount :
 
 #print axioms place_requires_owner_signer
 #print axioms match_checks_lpPfl_and_caller
+#print axioms answered_row
 #print axioms answer_of
 #print axioms dead_from_start
 #print axioms fill_untriggered_requires_trigger
