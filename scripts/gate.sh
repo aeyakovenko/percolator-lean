@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Gate before a push: rebase, then build what you changed and every file that imports it directly.
-#   scripts/gate.sh          rebase on origin/main, build, repeat while main moves; it never pushes
+#   scripts/gate.sh          rebase on origin/main and build; if main moved, one small second pass; it never pushes
 #   scripts/gate.sh --many   also when more than 40 modules are to be built
 #   scripts/gate.sh --list [base]   only print the list for the changes since base (default: origin/main)
-# The list is made from the files on disk after the last rebase. Users two imports away are not in it.
+# The list is made from the files on disk after the rebase. Users two imports away are not in it.
+# The second pass builds only the modules that use both the branch and what main got meanwhile. There is never a third:
+# the last line names the commits of main that were not built with the branch, and the full build checks them.
 set -euo pipefail
-help=$(sed -n 2,6p "$0")
+help=$(sed -n 2,9p "$0")
 cd "$(git rev-parse --show-toplevel)"
 many=0 list=0 base=origin/main
 case "${1:-}" in --many) many=1 ;; --list) list=1 base=${2:-origin/main} ;; "") ;; *) echo "$help"; exit 2 ;; esac
@@ -32,6 +34,25 @@ collect() {
   done
 }
 
+# Second pass. $1: modules the branch changed, $2: modules main changed meanwhile (both with the deleted ones).
+# A module is built if it is, or imports, one of each.
+collect_both() {
+  local m imports r a b root
+  build=() left=()
+  for m in $(git ls-files -co --exclude-standard | sort -u | modules); do
+    f=${m//.//}.lean; [ -f "$f" ] || continue
+    imports=$(sed -nE 's/^(public )?(meta )?import (all )?([A-Za-z0-9_.]+).*/\4/p' "$f")
+    a=0 b=0 root=0
+    for r in "$m" $imports; do
+      if is_root "$r"; then root=1; continue; fi
+      grep -qxF "$r" <<<"$1" && a=1
+      grep -qxF "$r" <<<"$2" && b=1
+    done
+    [ $a$b = 11 ] || continue
+    if [ $root = 1 ]; then left+=("$m"); else build+=("$m"); fi
+  done
+}
+
 # Hygiene audit of the changed proof files that were built. The full audit imports a root: only the full build runs it.
 audit() {
   local m ns names reviewed file ns_line='^namespace (Percolator\.(Verify|Core\.Kernels\.Specs)[A-Za-z0-9_.]*) *$'
@@ -52,29 +73,33 @@ audit() {
   rm -f "$file"
 }
 
-while :; do
-  if [ $list = 0 ]; then
-    [ -z "$(git status --porcelain -uno)" ] || { echo "commit your changes first"; exit 2; }
-    git fetch -q origin
-    git rebase -q origin/main || { echo "conflict: resolve it, then run the gate again"; exit 1; }
-    main=$(git rev-parse origin/main)
-    ! git grep -nE '^(<{7}|>{7}) ' || { echo "conflict markers left in the files above"; exit 1; }
-    if [ -f scripts/check_orphans.py ]; then
-      python3 -B scripts/check_orphans.py || { echo "import the modules above in Percolator.lean"; exit 1; }
-    fi
-    if [ -f scripts/ops_table.py ]; then
-      python3 -B scripts/ops_table.py || { echo "OPS.md does not fit the code: scripts/ops_table.py --write"; exit 1; }
-    fi
-    for f in $(git diff --name-only --diff-filter=M origin/main -- 'Percolator/Verify/TypedCertified*.lean'); do
-      if git diff origin/main -- "$f" | grep -q '^+def expectedElfSize' &&
-          ! git diff origin/main -- "$f" | grep -q '^+def expectedSha256Hex'; then
-        echo "$f: the size of the program changed, its hash did not"; exit 1
-      fi
-    done
-    ! git log --format='%h %s' origin/main..HEAD | grep -iE '^[0-9a-f]+ wip\b' ||
-      { echo "main takes no wip commits: reword the titles above"; exit 1; }
+onto_main() { git rebase -q origin/main || { echo "conflict: resolve it, then run the gate again"; exit 1; }; }
+
+# The checks that take no build.
+checks() {
+  local f
+  ! git grep -nE '^(<{7}|>{7}) ' || { echo "conflict markers left in the files above"; exit 1; }
+  if [ -f scripts/check_orphans.py ]; then
+    python3 -B scripts/check_orphans.py || { echo "import the modules above in Percolator.lean"; exit 1; }
   fi
-  collect
+  if [ -f scripts/check_docs.py ]; then
+    python3 -B scripts/check_docs.py || { echo "scripts/check_docs.py refuses the Markdown files"; exit 1; }
+  fi
+  if [ -f scripts/ops_table.py ]; then
+    python3 -B scripts/ops_table.py || { echo "OPS.md does not fit the code: scripts/ops_table.py --write"; exit 1; }
+  fi
+  for f in $(git diff --name-only --diff-filter=M origin/main -- 'Percolator/Verify/TypedCertified*.lean'); do
+    if git diff origin/main -- "$f" | grep -q '^+def expectedElfSize' &&
+        ! git diff origin/main -- "$f" | grep -q '^+def expectedSha256Hex'; then
+      echo "$f: the size of the program changed, its hash did not"; exit 1
+    fi
+  done
+  ! git log --format='%h %s' origin/main..HEAD | grep -iE '^[0-9a-f]+ wip\b' ||
+    { echo "main takes no wip commits: reword the titles above"; exit 1; }
+}
+
+report() {
+  local deleted
   [ ${#build[@]} = 0 ] || printf '%s\n' "${build[@]}"
   echo "${#build[@]} modules to build; left to the full build: ${left[*]:-none}"
   deleted=$(git diff --name-status --no-renames --diff-filter=D "$base" -- | cut -f2)
@@ -83,7 +108,9 @@ while :; do
     echo "NOTE compiler, certifier, checker or version pin: this list is not enough. Certify programs, ask for a full"
     echo "     build, and let the coordinator read the change before you push."
   fi
-  [ $list = 0 ] || exit 0
+}
+
+run_build() {
   if [ ${#build[@]} -gt 40 ] && [ $many = 0 ]; then echo "more than 40 modules: go on with --many"; exit 3; fi
   [ ${#build[@]} = 0 ] || nice -n 10 lake build --wfail "${build[@]}"
   audit
@@ -91,8 +118,34 @@ while :; do
     nice -n 10 lake env lean -DwarningAsError=true scripts/DispatchStatements.lean >/dev/null ||
       { echo "scripts/DispatchStatements.lean refuses: does its number of programs still fit?"; exit 1; }
   fi
-  git fetch -q origin
-  [ "$(git rev-parse origin/main)" != "$main" ] || break
-  echo "origin/main has moved: once more"
-done
-echo "gate green for $(git rev-parse HEAD)"
+}
+
+if [ $list = 1 ]; then collect; report; exit 0; fi
+[ -z "$(git status --porcelain -uno)" ] || { echo "commit your changes first"; exit 2; }
+git fetch -q origin
+onto_main
+first=$(git rev-parse origin/main)
+checks
+collect
+report
+run_build
+git fetch -q origin
+second=$(git rev-parse origin/main)
+if [ "$second" = "$first" ]; then echo "gate green for $(git rev-parse HEAD)"; exit 0; fi
+
+echo "origin/main has moved: a second pass, only for what uses both"
+mine=$(git diff --name-only --no-renames "$first" HEAD -- | modules)
+theirs=$(git diff --name-only --no-renames "$first" "$second" -- | modules)
+onto_main
+checks
+collect_both "$mine" "$theirs"
+report
+built=${#build[@]}
+run_build
+# Whatever came during the second pass is rebased onto and not built.
+git fetch -q origin
+onto_main
+checks
+late=$(git log --format=%h "$second"..origin/main | paste -sd' ' -)
+echo "gate green for $(git rev-parse HEAD); main not built with the branch (only $built modules that use both):" \
+  "$(git log --format=%h "$first".."$second" | paste -sd' ' -); not built at all: ${late:-none}"
