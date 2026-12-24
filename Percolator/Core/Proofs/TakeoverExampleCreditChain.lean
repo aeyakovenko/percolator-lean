@@ -7,8 +7,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.TakeoverExample.Credit
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.TakeoverText
-open LeanSVM.Verify.OfferCall Percolator.Core.Proofs.KernelPut
-open Percolator.Core.Audit.TradeOp11.Example (key dex market leg portfolio)
+open LeanSVM.Verify.OfferCall Percolator.Core.Proofs.KernelPut Percolator.Core.Proofs.KernelRecords
 
 
 def accounts : List ChainAcct :=
@@ -24,33 +23,31 @@ def passed : List Pubkey := [key 11, key 13]
 def asked : UInt64 := 100000000
 
 theorem isMarket : ∀ a ∈ accounts, MarketOf chain (key 1) (key 10) a.key → a.key ∈ passed := by
-  decide +kernel
+  kernel_facts
 theorem isPortfolio : ∀ a ∈ accounts, PortfolioOf chain (key 1) (key 10) a.key → a.key ∈ portfolios := by
-  decide +kernel
+  kernel_facts
 theorem sums : ∀ k ∈ passed, let m := marketAt chain k
     heldIn chain portfolios k (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
     heldIn chain portfolios k (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
     heldIn chain portfolios k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
     heldIn chain portfolios k (fun p => if p.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
-  decide +kernel
+  kernel_facts
 theorem totals : ∀ p ∈ portfolios, SumsExact (chain.acctOrEmpty p).data := by
-  unfold SumsExact
-  decide +kernel
+  kernel_facts
 theorem free : ∀ p ∈ portfolios, ∀ j < 8, (positionIn (chain.acctOrEmpty p).data j).active = 0 →
     positionIn (chain.acctOrEmpty p).data j = noPosition := by
-  decide +kernel
+  kernel_facts
 theorem once : ∀ p ∈ portfolios, ((positions chain p).map (·.marketId)).Nodup := by
-  decide +kernel
+  kernel_facts
 theorem real : ∀ p ∈ portfolios, ∀ q ∈ positions chain p,
     MarketOf chain (key 1) (key 10) q.market ∧ q.marketId = (marketAt chain q.market).marketId ∧
     (q.side ≠ SIDE_FLAT ∨ 0 < q.posPnl) ∧ (q.side = SIDE_FLAT ∨ q.side = SIDE_LONG ∨ q.side = SIDE_SHORT) ∧
     (q.side = SIDE_FLAT ↔ q.rawBasis = 0) ∧
     (q.side ≠ SIDE_FLAT → (marketAt chain q.market).status ≠ STATUS_RESOLVED) ∧
     q.cachedMm.toNat ≤ 2 ^ 57 ∧ q.cachedIm.toNat ≤ 2 ^ 57 := by
-  decide +kernel
+  kernel_facts
 theorem limits : ∀ k ∈ passed, Limits (marketAt chain k) := by
-  unfold Limits
-  decide +kernel
+  kernel_facts [Limits]
 theorem held : ∀ k ∈ passed ++ portfolios ++ [key 10], (chain.acctOrEmpty k).lamports ≠ 0 := by
   decide +kernel
 theorem sane : Sane chain (key 1) (key 10) :=

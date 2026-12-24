@@ -207,7 +207,7 @@ def PromisesNV : Prop :=
     r.hit.x'.lockedMm = r.hit.x'.cachedMm) ∧
   -- the whole position goes; this call also has all that sentence 2 asks for
   (∃ r : Call, r.Happened ∧ r.hit.x'.side = SIDE_FLAT ∧ r.TakerIsReady ∧ r.Distinct ∧
-    ∃ vault, VaultCovers r.c r.pid r.dex.key vault) ∧
+    ∃ vault, 0 < tokens r.c vault ∧ VaultCovers r.c r.pid r.dex.key vault) ∧
   -- money and unpaid gains cover all margins: only the rule of three fifths allows this one
   (∃ r : Call, r.Happened ∧ r.loser.before.totalMm.toNat ≤ cash r.loser.before + r.hit.gains r.loser.key) ∧
   -- the taker can carry it only with an unpaid gain: the money is less than the initial margins

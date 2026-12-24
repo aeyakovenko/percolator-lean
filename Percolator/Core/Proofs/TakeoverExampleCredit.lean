@@ -12,8 +12,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.TakeoverExample.Credit
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.TakeoverText
-open LeanSVM.Verify.OfferCall Percolator.Core.Proofs.KernelPut
-open Percolator.Core.Audit.TradeOp11.Example (key dex market leg portfolio)
+open LeanSVM.Verify.OfferCall Percolator.Core.Proofs.KernelPut Percolator.Core.Proofs.KernelRecords
 
 
 theorem of_any {α : Type} {x : Option α} {f : α → Bool} (h : x.any f = true) : ∃ o, x = some o ∧ f o = true := by

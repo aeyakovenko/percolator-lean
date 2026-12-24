@@ -1,7 +1,8 @@
-import Percolator.Core.Proofs.TradeOp11Chain
+import LeanSVM.Verify.WitnessAuto
 import Percolator.Core.Proofs.TakeoverDirect
 import Percolator.Core.Proofs.CheckedCall
 import Percolator.Core.Proofs.TakeoverCalls
+import Percolator.Core.Proofs.KernelRecords
 import Percolator.Core.Audit.Takeover
 
 /-!
@@ -20,7 +21,31 @@ open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Posi
 open Percolator.Core.Audit.TakeoverText
 open Percolator.Core.Impl.TakeoverProgram (call)
 open LeanSVM.Verify.OfferCall.OfferCall (Replied)
-open Percolator.Core.Audit.TradeOp11.Example (key u64 zeros)
+
+/-! ### Accounts -/
+
+def key (n : UInt64) : Pubkey := ⟨n, 0, 0, 0⟩
+def u64 (v : UInt64) : List UInt8 := u64ToLeBytes v
+def pk (n : UInt64) : List UInt8 := pubkeyToBytes (key n)
+def zeros (n : Nat) : List UInt8 := List.replicate n 0
+
+def dex : ChainAcct := ⟨key 10, key 1, 1, ⟨⟨[0x50, 0x44, 0x45, 0x58] ++ zeros (Rec.Dex.size.toNat - 4)⟩⟩, false⟩
+
+/-- A market at 100 dollars: margins of 10% and 5%, a liquidation fee of 1%, smallest margin 0.000001. -/
+def market (k id oi raw legs cash owed : UInt64) : ChainAcct :=
+  ⟨key k, key 1, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50, 0, 0, 0, 0] ++ u64 id ++ pk 10 ++ zeros 32 ++ pk 32 ++ zeros 96 ++
+    u64 1000 ++ u64 500 ++ u64 100 ++ u64 10 ++ u64 75 ++ u64 1000000000000 ++ u64 1 ++ u64 200 ++ u64 0 ++
+    u64 100000000 ++ u64 1 ++ u64 PREM_ZERO ++ u64 K_ZERO ++ u64 K_ZERO ++ u64 oi ++ u64 oi ++ u64 raw ++
+    u64 raw ++ u64 legs ++ u64 cash ++ u64 0 ++ u64 owed ++ zeros 40⟩⟩, false⟩
+
+/-- A record of a position. -/
+def leg (side : UInt8) (id market raw gain mm im lock : UInt64) : List UInt8 :=
+  [1, side, 0, 0, 0, 0, 0, 0] ++ u64 id ++ pk market ++ u64 raw ++ u64 K_ZERO ++ u64 gain ++ u64 mm ++ u64 im ++
+    u64 lock
+
+def portfolio (k owner capital locked mm im : UInt64) (legs : List UInt8) : ChainAcct :=
+  ⟨key k, key 1, 1, ⟨⟨[0x50, 0x46, 0x4C, 0x4F, 0, 0, 0, 0] ++ pk 10 ++ pk owner ++ zeros 32 ++ u64 capital ++
+    u64 locked ++ u64 mm ++ u64 im ++ legs ++ zeros (768 - legs.length)⟩⟩, false⟩
 
 /-! ### The call -/
 
@@ -38,11 +63,30 @@ theorem four (mk : List Pubkey) : 4 ≤ (metas mk).length := by
 def inputs (c : Chain) (a : UInt64) (mk : List Pubkey) : Inputs (Fin 4) :=
   trailingInputs c (metas mk) signers (data a mk) (key 1) (prefixIndex 4 (four mk)) 4
 
+/-- The first pass, with reads that the kernel can run. -/
+def beforeFast : { f : Inputs (Fin 4) → UInt64 →
+    Except UInt64 (OfferCall.Asked Impl.TakeoverProgram.Read Impl.TakeoverProgram.St) //
+    ∀ x slot, OfferCall.before call x slot = f x slot } := by
+  refine ⟨?f, fun x slot => ?is⟩
+  case is =>
+    kernel_call [call, Impl.TakeoverProgram.reads, Impl.TakeoverProgram.asks, Impl.TradeRecords.marketAsk,
+      Impl.TradeRecords.position]
+
+/-- The second pass, likewise. -/
+def afterFast : { f : Inputs (Fin 4) → Inputs (Fin 4) →
+    OfferCall.Asked Impl.TakeoverProgram.Read Impl.TakeoverProgram.St →
+    Except UInt64 (List (Pubkey × ByteArray)) // ∀ x y b, OfferCall.after call x y b () = f x y b } := by
+  refine ⟨?f, fun x y b => ?is⟩
+  case is =>
+    kernel_call [call, Impl.TakeoverProgram.reads, Impl.TakeoverProgram.asks, Impl.TakeoverProgram.perAnswer,
+      Impl.TakeoverProgram.atEnd, Impl.TakeoverProgram.topUp, Impl.TakeoverProgram.row, Impl.TradeRecords.market,
+      Impl.TradeRecords.position]
+
 /-- The new data of the written accounts, computed. -/
 def written (c : Chain) (a : UInt64) (mk : List Pubkey) : Option (List (Pubkey × ByteArray)) :=
-  match OfferCall.before call (inputs c a mk) c.slot with
+  match beforeFast.1 (inputs c a mk) c.slot with
   | .error _ => none
-  | .ok b => (OfferCall.after call (inputs c a mk) (inputs c a mk) b ()).toOption
+  | .ok b => (afterFast.1 (inputs c a mk) (inputs c a mk) b).toOption
 
 def callOf (c : Chain) (a : UInt64) (mk : List Pubkey)
     (fits : AgaveTxBounds c (metas mk) signers (data a mk)) : TakeoverText.Call where
@@ -66,17 +110,18 @@ theorem written_is {c : Chain} {a : UInt64} {mk : List Pubkey} {o : List (Pubkey
     (h : written c a mk = some o) : ∃ b, OfferCall.before call (inputs c a mk) c.slot = .ok b ∧
       OfferCall.after call (inputs c a mk) (inputs c a mk) b () = .ok o := by
   unfold written at h
+  rw [← beforeFast.2] at h
   cases first : OfferCall.before call (inputs c a mk) c.slot with
   | error _ => rw [first] at h; cases h
   | ok b =>
     rw [first] at h
+    dsimp only at h
+    rw [← afterFast.2] at h
     cases last : OfferCall.after call (inputs c a mk) (inputs c a mk) b () with
     | error _ =>
-      dsimp only at h
       rw [last] at h
       cases h
     | ok out =>
-      dsimp only at h
       rw [last] at h
       cases h
       exact ⟨b, rfl, last⟩
@@ -169,12 +214,6 @@ theorem after_is (r : TakeoverText.Call) (ok : r.ok) (count : 4 ≤ r.metas.leng
     | none => simp only [Chain.acctOrEmpty, patched, is, Option.map_none]
     | some x => simp only [Chain.acctOrEmpty, patched, is, Option.map_some, found, Option.getD_none]
 
-theorem patched_other {c : Chain} {o : List (Pubkey × ByteArray)} {k : Pubkey} (no : o.lookup k = none) :
-    (patched c o).acctOrEmpty k = c.acctOrEmpty k := by
-  cases e : c.accts k with
-  | none => simp only [Chain.acctOrEmpty, patched, e, Option.map_none]
-  | some x => simp only [Chain.acctOrEmpty, patched, e, Option.map_some, no, Option.getD_none]
-
 /-- What the kernel computes about the accounts that are written. -/
 def heldBy (c : Chain) (o : List (Pubkey × ByteArray)) : Prop :=
   ∀ k ∈ o.map Prod.fst, (c.acctOrEmpty k).lamports ≠ 0
@@ -229,26 +268,8 @@ theorem fits_same {c c' : Chain} (h : ∀ k, c.acctOrEmpty k = c'.acctOrEmpty k)
   simp only [h, specs]
   exact fits
 
-theorem patched_same {c c' : Chain} (h : ∀ k, c.acctOrEmpty k = c'.acctOrEmpty k)
-    {o : List (Pubkey × ByteArray)} (held : heldBy c' o) (k : Pubkey) :
-    (patched c o).acctOrEmpty k = (patched c' o).acctOrEmpty k := by
-  cases found : o.lookup k with
-  | none => rw [patched_other found, patched_other found, h]
-  | some d =>
-    have rich := held k (List.mem_map_of_mem (f := Prod.fst) (mem_of_lookup found))
-    have there : ∀ e : Chain, (e.acctOrEmpty k).lamports ≠ 0 → ∃ x, e.accts k = some x := fun e rich => by
-      cases is : e.accts k with
-      | some x => exact ⟨x, rfl⟩
-      | none =>
-        simp only [Chain.acctOrEmpty, is] at rich
-        exact absurd rfl rich
-    obtain ⟨x, is⟩ := there c (h k ▸ rich)
-    obtain ⟨y, is'⟩ := there c' rich
-    have : x = y := by simpa only [Chain.acctOrEmpty, is, is'] using h k
-    subst this
-    simp only [Chain.acctOrEmpty, patched, is, is', Option.map_some]
-
-instance (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) : Decidable (AgaveTxBounds c ms sg ix) := by
+instance (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) :
+    Decidable (AgaveTxBounds c ms sg ix) := by
   unfold AgaveTxBounds
   infer_instance
 
@@ -305,11 +326,13 @@ structure Fine (l : List ChainAcct) (markets : List Pubkey) : Prop where
   limits : ∀ k ∈ markets, Limits (marketAt (chainOf l) k)
   held : ∀ k ∈ markets ++ portfolios ++ [key 10], ((chainOf l).acctOrEmpty k).lamports ≠ 0
 
-theorem Fine.market_of {l markets} (f : Fine l markets) {k : Pubkey} (h : MarketOf (chainOf l) (key 1) (key 10) k) : k ∈ markets := by
+theorem Fine.market_of {l markets} (f : Fine l markets) {k : Pubkey} (h : MarketOf (chainOf l) (key 1) (key 10) k) :
+    k ∈ markets := by
   obtain ⟨a, mem, rfl⟩ := listed h.1
   exact f.isMarket a mem h
 
-theorem Fine.portfolio_of {l markets} (f : Fine l markets) {k : Pubkey} (h : PortfolioOf (chainOf l) (key 1) (key 10) k) :
+theorem Fine.portfolio_of {l markets} (f : Fine l markets) {k : Pubkey}
+    (h : PortfolioOf (chainOf l) (key 1) (key 10) k) :
     k ∈ portfolios := by
   obtain ⟨a, mem, rfl⟩ := listed h.1
   exact f.isPortfolio a mem h
@@ -395,8 +418,8 @@ theorem covered (l : List ChainAcct) (vault : Pubkey)
     · split at some_
       · next is => exact is.1
       · exact absurd rfl some_
-  obtain ⟨a, mem, rfl⟩ := listed ours
-  exact List.mem_map_of_mem mem
+  obtain ⟨a, there, rfl⟩ := listed ours
+  exact List.mem_map_of_mem there
 
 end Percolator.Core.Proofs.TakeoverExample
 

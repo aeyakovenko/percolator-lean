@@ -14,8 +14,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.TakeoverExample.Floor
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.TakeoverText
-open LeanSVM.Verify.OfferCall Percolator.Core.Proofs.KernelPut
-open Percolator.Core.Audit.TradeOp11.Example (key dex market leg portfolio)
+open LeanSVM.Verify.OfferCall Percolator.Core.Proofs.KernelPut Percolator.Core.Proofs.KernelRecords
 
 
 def accounts : List ChainAcct :=
@@ -36,33 +35,31 @@ def passed : List Pubkey := [key 11, key 12, key 13]
 def asked : UInt64 := 100000000
 
 theorem isMarket : ∀ a ∈ accounts, MarketOf chain (key 1) (key 10) a.key → a.key ∈ passed := by
-  decide +kernel
+  kernel_facts
 theorem isPortfolio : ∀ a ∈ accounts, PortfolioOf chain (key 1) (key 10) a.key → a.key ∈ portfolios := by
-  decide +kernel
+  kernel_facts
 theorem sums : ∀ k ∈ passed, let m := marketAt chain k
     heldIn chain portfolios k (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
     heldIn chain portfolios k (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
     heldIn chain portfolios k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
     heldIn chain portfolios k (fun p => if p.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
-  decide +kernel
+  kernel_facts
 theorem totals : ∀ p ∈ portfolios, SumsExact (chain.acctOrEmpty p).data := by
-  unfold SumsExact
-  decide +kernel
+  kernel_facts
 theorem free : ∀ p ∈ portfolios, ∀ j < 8, (positionIn (chain.acctOrEmpty p).data j).active = 0 →
     positionIn (chain.acctOrEmpty p).data j = noPosition := by
-  decide +kernel
+  kernel_facts
 theorem once : ∀ p ∈ portfolios, ((positions chain p).map (·.marketId)).Nodup := by
-  decide +kernel
+  kernel_facts
 theorem real : ∀ p ∈ portfolios, ∀ q ∈ positions chain p,
     MarketOf chain (key 1) (key 10) q.market ∧ q.marketId = (marketAt chain q.market).marketId ∧
     (q.side ≠ SIDE_FLAT ∨ 0 < q.posPnl) ∧ (q.side = SIDE_FLAT ∨ q.side = SIDE_LONG ∨ q.side = SIDE_SHORT) ∧
     (q.side = SIDE_FLAT ↔ q.rawBasis = 0) ∧
     (q.side ≠ SIDE_FLAT → (marketAt chain q.market).status ≠ STATUS_RESOLVED) ∧
     q.cachedMm.toNat ≤ 2 ^ 57 ∧ q.cachedIm.toNat ≤ 2 ^ 57 := by
-  decide +kernel
+  kernel_facts
 theorem limits : ∀ k ∈ passed, Limits (marketAt chain k) := by
-  unfold Limits
-  decide +kernel
+  kernel_facts [Limits]
 theorem held : ∀ k ∈ passed ++ portfolios ++ [key 10], (chain.acctOrEmpty k).lamports ≠ 0 := by
   decide +kernel
 theorem sane : Sane chain (key 1) (key 10) :=
@@ -74,19 +71,29 @@ theorem fits : AgaveTxBounds chain (metas passed) signers (data asked passed) :=
 def call_ : TakeoverText.Call := callOf chain asked passed fits
 
 theorem these : call_.TheseAccounts := by
-  unfold TakeoverText.Call.TheseAccounts
-  decide +kernel
+  have all : ∀ t ∈ call_.metas.drop 4, metaIsWritable call_.metas t.key = true := by decide +kernel
+  have writable : ∀ m ∈ call_.markets, m.writable := fun m mem => by
+    obtain ⟨t, there, rfl⟩ := List.mem_map.mp mem
+    exact all t there
+  have dex : DexOf call_.c call_.pid call_.dex.key := by
+    unfold DexOf
+    decide +kernel
+  exact ⟨by decide +kernel, by decide +kernel, by decide +kernel,
+    show metaIsWritable call_.metas call_.loser.key = true by decide +kernel,
+    show metaIsWritable call_.metas call_.taker.key = true by decide +kernel, writable, dex,
+    by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 theorem backed : VaultCovers chain (key 1) (key 10) (key 40) :=
   covered accounts (key 40) (by decide +kernel)
 
 theorem allowed : call_.Allowed := by
-  refine ⟨these, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, ?_, ?_,
+  refine ⟨these, by decide +kernel, by decide +kernel, show call_.owner.key ∈ call_.sg by decide +kernel,
+    by decide +kernel, ?_, ?_,
     by decide +kernel, ?_, ?_, ⟨by decide +kernel, by decide +kernel, .inr (by decide +kernel)⟩, by decide +kernel,
     by decide +kernel, .inl (by decide +kernel)⟩
-  · unfold UpToDate Settled CanPay funds
+  · unfold UpToDate Settled Positions.CanPay funds
     decide +kernel
-  · unfold UpToDate Settled CanPay funds
+  · unfold UpToDate Settled Positions.CanPay funds
     decide +kernel
   · unfold Young
     decide +kernel
@@ -96,7 +103,7 @@ theorem allowed : call_.Allowed := by
 theorem happened : call_.Happened := by
   refine ⟨Percolator.Core.Proofs.TakeoverCalls.works call_ (key 40) sane backed ?_ allowed ?_ (by decide +kernel),
     sane⟩
-  · unfold TakeoverText.Call.Distinct
+  · unfold Attempt.Distinct
     decide +kernel
   · unfold TakeoverText.Call.TakerIsReady
     decide +kernel
@@ -114,10 +121,10 @@ theorem gains : 100000000 ≤ call_.hit.gains call_.loser.key := by
   exact (ite_eq_left counts).trans gain
 
 /-- The whole position goes; money and gains cover all margins; the loser has a second market and somebody else holds
-the market that is taken. This call also has all that sentence 2 asks for. -/
+the market that is taken. This call also has all that sentence 2 asks for, with the vault at key 40. -/
 theorem examples :
-    (∃ r : TakeoverText.Call, r.Happened ∧ r.hit.x'.side = SIDE_FLAT ∧ r.TakerIsReady ∧ r.Distinct ∧
-      ∃ vault, VaultCovers r.c r.pid r.dex.key vault) ∧
+    (call_.Happened ∧ call_.hit.x'.side = SIDE_FLAT ∧ call_.TakerIsReady ∧ call_.Distinct ∧
+      VaultCovers call_.c call_.pid call_.dex.key (key 40)) ∧
     (∃ r : TakeoverText.Call, r.Happened ∧ r.loser.before.totalMm.toNat ≤
       cash r.loser.before + r.hit.gains r.loser.key) ∧
     ∃ r : TakeoverText.Call, r.Happened ∧ (∃ l ∈ positions r.c r.loser.key, l.market ≠ r.hit.market) ∧
@@ -125,12 +132,12 @@ theorem examples :
         TradeText.position r.c p r.hit.market ≠ 0 := by
   have whole : call_.hit.x'.side = SIDE_FLAT :=
     (Percolator.Core.Proofs.TakeoverCalls.takesWhatIsNeeded _ happened).2.2.2.mpr (by decide +kernel)
-  refine ⟨⟨call_, happened, whole, ?_, ?_, key 40, backed⟩, ⟨call_, happened, ?_⟩,
+  refine ⟨⟨happened, whole, ?_, ?_, backed⟩, ⟨call_, happened, ?_⟩,
     call_, happened, by decide +kernel, key 22, by decide +kernel, by decide +kernel, by decide +kernel,
     by decide +kernel⟩
   · unfold TakeoverText.Call.TakerIsReady
     decide +kernel
-  · unfold TakeoverText.Call.Distinct
+  · unfold Attempt.Distinct
     decide +kernel
   · have mm : call_.loser.before.totalMm.toNat = 55000000 := by decide +kernel
     have money : cash call_.loser.before = 15000000 := by decide +kernel

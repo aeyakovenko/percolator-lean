@@ -11,8 +11,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.TakeoverExample.Pieces
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.TakeoverText
-open LeanSVM.Verify.OfferCall Percolator.Core.Proofs.KernelPut
-open Percolator.Core.Audit.TradeOp11.Example (key dex market leg portfolio)
+open LeanSVM.Verify.OfferCall Percolator.Core.Proofs.KernelPut Percolator.Core.Proofs.KernelRecords
 
 
 theorem of_any {α : Type} {x : Option α} {f : α → Bool} (h : x.any f = true) : ∃ o, x = some o ∧ f o = true := by
@@ -72,8 +71,7 @@ theorem cheaper (r s : TakeoverText.Call) (happened : s.Happened) (next : s.c = 
   have link : cash s.loser.before = cash r.loser.after := by
     change cash (portfolioAt s.c s.loser.key) = cash (portfolioAt r.after r.loser.key)
     rw [next, same]
-  rw [link] at second
-  omega
+  exact Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le.intro second) (Nat.le_of_eq link)) paid
 
 /-- What is asked depends only on the accounts and the data of the call. -/
 theorem asked_of (r : TakeoverText.Call) : r.asked =
