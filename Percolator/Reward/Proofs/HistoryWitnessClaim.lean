@@ -120,7 +120,7 @@ theorem claiming (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
   have ok : claim.ok := by
     refine Percolator.Reward.Proofs.History.claimNeverStuck dep claim state.backed addresses rfl reward state.alone
       isEpoch settled isReceipt (by rw [receiptNow]; rfl) rfl ?_ ?_ ?_ (by rw [configNow]; exact facts.2.1.symm)
-      (by rw [configNow]; exact facts.2.2.1.symm) rfl ?_ (fun _ => ?_) (fun _ => ?_)
+      (by rw [configNow]; exact facts.2.2.1.symm) rfl ?_ (fun _ => ?_) (fun _ _ => ?_)
     · exact shape.nodup
     · change wBidder ∈ [wBidder]
       exact List.mem_cons_self

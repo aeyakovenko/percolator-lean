@@ -148,7 +148,8 @@ def NeverStuck : Prop := ∀ (dep : Deployment) (d : SettleEpoch.Call), Backed d
   (d.epoch.before.totalBids ≠ 0 → d.mint.old.lamports ≠ 0) → d.Grants → d.TokensReady → d.ok
 
 /-- 8. A bidder can always collect: `ClaimQuote` of an open receipt of a settled epoch, signed by its bidder, with the
-    reward's quote vault and mint, succeeds. `TokensReady` asks what the token program does of the three accounts. -/
+    reward's quote vault and mint, succeeds. `TokensReady` asks what the token program does of the three accounts.
+    That the vault holds the payment is proved, not assumed: only the rest of `TokensReady` is asked, once it does. -/
 def ClaimNeverStuck : Prop := ∀ (dep : Deployment) (d : ClaimQuote.Call), Backed dep d.config.key d.c →
   ProgramAddresses dep → d.pid = dep.progId → IsReward d.c dep.progId d.config.key →
   OwnAuthority d.c dep.progId d.config.key → IsEpochOf d.c dep.progId d.config.key d.epoch.key →
@@ -157,7 +158,7 @@ def ClaimNeverStuck : Prop := ∀ (dep : Deployment) (d : ClaimQuote.Call), Back
   d.config.writable ∧ d.receipt.writable ∧ d.bidder.writable ∧ d.vault.writable →
   d.vault.key = d.config.before.quoteVault → d.quoteMint.key = d.config.before.quoteMint →
   d.token.key = splTokenProgId → d.bidder.old.lamports.toNat + d.receipt.old.lamports.toNat < 2 ^ 64 →
-  d.Grants → d.TokensReady → d.ok
+  d.Grants → (d.pay ≤ d.vault.old.splAmount.toNat → d.TokensReady) → d.ok
 
 /-! ### Claims -/
 

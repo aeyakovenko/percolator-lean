@@ -304,7 +304,15 @@ theorem claimNeverStuck : ClaimNeverStuck := by
   refine Percolator.Reward.Proofs.ClaimQuote.works d ⟨count, distinct, signed, writable, rewardD,
     ⟨epoch.1, epoch.2, settled⟩, ⟨open_, receipt.2.1, receipt.2.2, bidder, stamped⟩, ⟨vaultAt, mintAt, token⟩,
     ⟨vault.live, token ▸ vault.token.1, Nat.le_of_eq vault.token.2.1.symm⟩,
-    ⟨books.fits _ epoch.1, by omega⟩, room⟩ grants ready
+    ⟨books.fits _ epoch.1, by omega⟩, room⟩ grants (ready ?_)
+  have all := vaultCoversDebts dep d.c d.config.key backed addresses reward alone
+  have holds : vaultHolds d.c d.config.key = d.vault.old.splAmount.toNat := by
+    unfold vaultHolds
+    rw [show (rewardAt d.c d.config.key).quoteVault = d.vault.key from vaultAt.symm]
+    rfl
+  have owes : (rewardAt d.c d.config.key).pendingClaims = d.config.before.pendingClaims := rfl
+  rw [holds, owes] at all
+  omega
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.History."
 

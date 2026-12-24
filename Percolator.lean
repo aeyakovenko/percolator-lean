@@ -129,6 +129,7 @@ import Percolator.Reward.Audit.ClaimQuote
 import Percolator.Reward.Audit.InitReward
 import Percolator.Reward.Proofs.InitRewardSeen
 import Percolator.Reward.Audit.History
+import Percolator.Reward.Audit.Program
 import Percolator.Reward.Proofs.History
 import Percolator.Reward.Proofs.HistoryBlank
 import Percolator.Reward.Proofs.HistoryBooks
@@ -149,6 +150,7 @@ import Percolator.Reward.Proofs.HistoryWitnessBid
 import Percolator.Reward.Proofs.HistoryWitnessClaim
 import Percolator.Reward.Proofs.HistoryWitnessSettle
 import Percolator.Reward.Proofs.HistoryWitnessState
+import Percolator.Reward.Proofs.Program
 import Percolator.Reward.Proofs.InitRewardWitness
 import Percolator.Reward.Audit.Records
 import Percolator.Reward.Audit.SettleEpoch
