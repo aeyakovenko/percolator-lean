@@ -36,7 +36,8 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
 4. SAFE POOLS. Only price risk costs a market's capital, no trader's trick. The buffer pays only the part of a loss
    that is larger than the position's unpaid gain and locked money, and a lock shrinks only by its own loss or with its
    units. Lent insurance is back once every position is settled, while the market is active (with one exception,
-   4b). And when every portfolio is up to date, no active market owes a gain (4g). With a keeper that refreshes and
+   4b). And when every portfolio is up to date, no active market owes a gain (4g). However late anybody is, one
+   price update costs a market's buffer at most one step of its larger side (4h). With a keeper that refreshes and
    takes over everything at least every 3 price updates, the buffer pays nothing. (5 updates, if nobody holds an unpaid
    gain. An update moves price and funding together at most `maxMoveBps`, half of it in the slot after the last one.)
    Insurance is lent against the limit above only, whoever owes the money. It is lost only if the market winds down
@@ -354,6 +355,40 @@ def AllUpToDateOwesNoGain : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c : C
   (∀ p, PortfolioOf c dep.progId dex p → UpToDate c p) →
   ∀ p, PortfolioOf c dep.progId dex p → ∀ l ∈ positions c p,
     (marketAt c l.market).status = STATUS_ACTIVE → l.posPnl = 0
+
+/-- The buffer's key signs nothing in this history. -/
+def KeySignsNothing (key : Pubkey) (es : List TxEntry) : Prop :=
+  ∀ metas sg data calls, .ours metas sg data calls ∈ es → key ∉ sg
+
+/-- What the larger side of the market is worth at the mark. -/
+def sideValue (m : Rec.Market) : Nat :=
+  max m.rawBasisLong.toNat m.rawBasisShort.toNat * m.markPrice.toNat / POS_SCALE.toNat + 1
+
+/-- One step; whenever the market `k` gets a price, its larger side is worth at most `value`. -/
+def StepWithin (dep : Deployment) (k : Pubkey) (value : Nat) (a : Chain) (e : TxEntry) (b : Chain) : Prop :=
+  EntryStep dep a e b ∧ (UpdatesPrice k e → sideValue (marketAt a k) ≤ value)
+
+/-- The most that one price update takes from a side that is worth `value`. -/
+def oneStep (value : Nat) (m : Rec.Market) : Nat := value * m.maxMoveBps.toNat / 10000 + 1
+
+/-- **4h. Each price update costs the buffer at most one step.** Start where no position of the market owes more than
+    its unpaid gain and locked money: for example right after every position was refreshed, or in a new market. From
+    there, whatever anybody does or leaves undone, the buffer pays at most, per price update, `maxMoveBps` of what the
+    larger side is worth at the mark, plus one smallest unit per instruction. A market takes one update per slot.
+    So with $1M a side at the mark and 5 bps, an update costs the buffer at most $500, and $10,000 in it last at least
+    20 updates.
+    `value` is a bound on the larger side at every update in the history.
+    It does NOT say that a keeper saves the buffer anything.
+    ASSUMED: the buffer's key signs nothing, and the market is not resolved.
+    An example where all premises hold, with a price update: `Proofs.Story.shown4h`. -/
+def OneStepPerUpdate : Prop :=
+  ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (es : List TxEntry) (value : Nat),
+  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k →
+  (∀ p, PortfolioOf c dep.progId dex p → shortIn c k p = 0) →
+  let m := marketAt c k
+  HistoryPath (StepWithin dep k value) c es c' → KeySignsNothing m.bufferAuth es →
+  MarketOf c' dep.progId dex k → (marketAt c' k).marketId = m.marketId → (marketAt c' k).status ≠ STATUS_RESOLVED →
+  m.buffer.toNat ≤ (marketAt c' k).buffer.toNat + (es.filter (UpdatesPrice k)).length * oneStep value m + es.length
 
 open Classical in
 /-- What the positions of `p` add to the money or take from it, with every result booked at the current prices. A gain

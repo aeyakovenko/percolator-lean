@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.KeeperKeepsUp
+import Percolator.Core.Proofs.LateKeeperShown
 import LeanSVM.Verify.CheckedDispatch
 import Percolator.Core.Program
 import Percolator.Core.Proofs.ApartRows
@@ -83,6 +84,7 @@ structure HistorySentences : Prop where
   bufferPaysOnlyPriceRisk : Audit.Headline.BufferPaysOnlyPriceRisk
   lentInsuranceComesBack : Audit.Headline.LentInsuranceComesBack
   allUpToDateOwesNoGain : Audit.Headline.AllUpToDateOwesNoGain
+  oneStepPerUpdate : Audit.Headline.OneStepPerUpdate
   lockStaysWithUnits : Audit.Headline.LockStaysWithUnits
   marginCoversMoves : Audit.Headline.MarginCoversMoves
   insuranceFallsOnlyByItsKey : Audit.Headline.InsuranceFallsOnlyByItsKey
@@ -112,6 +114,7 @@ theorem historySentences : HistorySentences :=
     bufferPaysOnlyPriceRisk := Proofs.Buffer.bufferPaysOnlyPriceRisk_holds,
     lentInsuranceComesBack := Proofs.Lent.lentInsuranceComesBack_holds,
     allUpToDateOwesNoGain := Proofs.KeeperKeepsUp.allUpToDateOwesNoGain,
+    oneStepPerUpdate := Proofs.LateKeeper.oneStepPerUpdate,
     lockStaysWithUnits := Proofs.Lock.lockStaysWithUnits_holds,
     marginCoversMoves := Proofs.Margin.marginCoversMoves,
     insuranceFallsOnlyByItsKey := Proofs.Insurers.insuranceFallsOnlyByItsKey_holds,

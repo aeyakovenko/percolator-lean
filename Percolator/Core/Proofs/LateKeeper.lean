@@ -17,32 +17,6 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit
 open Percolator.Core.Proofs.Lent (held open_)
 open Percolator.Core.Proofs.Never (path_append)
 
-/-- The buffer's key signs nothing in this history. -/
-def KeySignsNothing (key : Pubkey) (es : List TxEntry) : Prop :=
-  ∀ metas sg data calls, .ours metas sg data calls ∈ es → key ∉ sg
-
-/-- What the larger side of the market is worth at the mark. -/
-def sideValue (m : Rec.Market) : Nat :=
-  max m.rawBasisLong.toNat m.rawBasisShort.toNat * m.markPrice.toNat / POS_SCALE.toNat + 1
-
-/-- One step; whenever the market `k` gets a price, its larger side is worth at most `value`. -/
-def StepWithin (dep : Deployment) (k : Pubkey) (value : Nat) (a : Chain) (e : TxEntry) (b : Chain) : Prop :=
-  EntryStep dep a e b ∧ (UpdatesPrice k e → sideValue (marketAt a k) ≤ value)
-
-/-- The most that one price update takes from a side that is worth `value`. -/
-def oneStep (value : Nat) (m : Rec.Market) : Nat := value * m.maxMoveBps.toNat / 10000 + 1
-
-/-- **Each price update costs the buffer at most one step.** Start where no position of the market owes more than its
-unpaid gain and locked money. Then, whatever anybody does or leaves undone. -/
-def OneStepPerUpdate : Prop :=
-  ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (es : List TxEntry) (value : Nat),
-  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k →
-  (∀ p, PortfolioOf c dep.progId dex p → shortIn c k p = 0) →
-  let m := marketAt c k
-  HistoryPath (StepWithin dep k value) c es c' → KeySignsNothing m.bufferAuth es →
-  MarketOf c' dep.progId dex k → (marketAt c' k).marketId = m.marketId → (marketAt c' k).status ≠ STATUS_RESOLVED →
-  m.buffer.toNat ≤ (marketAt c' k).buffer.toNat + (es.filter (UpdatesPrice k)).length * oneStep value m + es.length
-
 /-! ## The measure -/
 
 /-- Amounts are counted in `scale` parts of the smallest unit, so that nothing is rounded. -/
@@ -1262,14 +1236,14 @@ theorem g3_missing {op : UInt8} (r : PortfolioText.Call op) (l : Rec.Leg) (broke
     intro flat
     have zero : r.result l = 0 := by
       unfold PortfolioText.Call.result PortfolioText.resultOf
-      exact if_pos flat
+      exact ite_eq_left flat
     omega
   refine ⟨side, ?_⟩
   have pos : (0 : Int) < scale := by decide
   have result : r.result l = max (-(Positions.most : Int)) (min (open_ (r.m l) l / scale)
       (Positions.most - max (r.m l).totalPosPnl.toNat l.posPnl.toNat : Nat)) := by
     unfold PortfolioText.Call.result PortfolioText.resultOf
-    rw [if_neg side]
+    rw [ite_eq_right side]
     unfold scale open_
     rw [Int.natCast_mul]
   have floor : open_ (r.m l) l < (open_ (r.m l) l / scale) * scale + scale :=
@@ -1837,12 +1811,12 @@ theorem oneStepPerUpdate : OneStepPerUpdate := by
     have next : Within mid dep.progId dex k m.buffer.toNat
         (allowed + (if UpdatesPrice k e then oneStep value m else 0) + 1) := by
       by_cases price : UpdatesPrice k e
-      · rw [if_pos price]
+      · rw [ite_eq_left price]
         have := within_price dep dex k a mid e _ allowed value s price (one.2 price) within
         rw [size] at this
         intro ps once all
         exact Int.le_trans (this ps once all) (Int.mul_le_mul_of_nonneg_right (by omega) (by decide))
-      · rw [if_neg price, Nat.add_zero]
+      · rw [ite_eq_right price, Nat.add_zero]
         cases e with
         | ours metas sg data calls =>
           have key : (marketAt a k).bufferAuth ∉ sg := by
@@ -1881,3 +1855,5 @@ theorem oneStepPerUpdate : OneStepPerUpdate := by
       (within_quiet dep dex k a _ _ _ reachedA thereA.1 (.inr ⟨slot, accts⟩) thereB.1 within)
 
 end Percolator.Core.Proofs.LateKeeper
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.LateKeeper."
