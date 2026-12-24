@@ -41,8 +41,8 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
    resolved, every unpaid gain gets the same share of what is in the pool. The pool holds what losers and the buffer
    paid in and no winner has got yet, less what repaid the loan. Insurance that was not lent is not shared out.
 
-A PORTFOLIO WITH A MATCHER: only its own matcher can trade for it, without its owner's signature. So 1a and 2a speak
-of portfolios without a matcher. 2b and 4 hold for every portfolio.
+A PORTFOLIO WITH A MATCHER: only its own matcher can trade for it without its owner's signature, in Op 23. In every
+other call 1a and 2a hold for it too (`CallWithout`). 2b and 4 hold for every portfolio.
 NOT OURS: whether settings, fees and capital are enough for a real asset, including a price that runs away faster than
 `maxMoveBps` lets the market follow.
 LEAVING: a market's settings never change. Its insurance and buffer keys may take out what is not lent, at any time.
@@ -96,6 +96,14 @@ def Call (dep : Deployment) (dex : Pubkey) (c : Chain) (metas : List TxAccMeta) 
   dep.entrypoint = Percolator.Core.program ∧ Sane c dep.progId dex ∧
   ∃ data calls, EntryStep dep c (.ours metas sg data calls) c'
 
+/-- `Call`, and `p` had no part in it: `p`'s owner did not sign, and if `p` names a matcher, it is not a trade with a
+    matcher (Op 23). -/
+def CallWithout (dep : Deployment) (dex p : Pubkey) (c : Chain) (metas : List TxAccMeta) (sg : List Pubkey)
+    (c' : Chain) : Prop :=
+  dep.entrypoint = Percolator.Core.program ∧ Sane c dep.progId dex ∧ (portfolioAt c p).owner ∉ sg ∧
+  ∃ data calls, EntryStep dep c (.ours metas sg data calls) c' ∧
+    (byteArrayRead data 0 = IxOp.tradeWithMatcher → (portfolioAt c p).matcherCtx = Pubkey.zero)
+
 /-- The DEX's vault can be paid from and into, and nobody but the program can take out of it: a token account of the
     DEX's mint that owns itself, with no allowance and no close authority, and not a wrapped SOL account. -/
 def VaultUsable (c : Chain) (dex : Pubkey) : Prop :=
@@ -147,11 +155,9 @@ def NoGainWaits (c : Chain) (p : Pubkey) : Prop := ∀ l ∈ positions c p, 0 < 
   let owed := m.totalPosPnl.toNat - l.posPnl.toNat + (booked c l).toNat
   CanPay { m with totalPosPnl := UInt64.ofNat owed }
 
-/-- **1a.** I have no matcher, I am covered at the current prices and no gain waits: a call that I did not sign keeps
-    every live position. -/
+/-- **1a.** I am covered at the current prices and no gain waits: a call without me keeps every live position. -/
 def NobodyTakesWhatIsCovered : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
-  Call dep dex c metas sg c' → PortfolioOf c dep.progId dex p →
-  (portfolioAt c p).owner ∉ sg → (portfolioAt c p).matcherCtx = Pubkey.zero →
+  CallWithout dep dex p c metas sg c' → PortfolioOf c dep.progId dex p →
   NoGainWaits c p → (marginNow c p : Int) ≤ worthNow c p →
   ∀ l ∈ sided c p, (marketAt c l.market).status = STATUS_ACTIVE → contracts l (marketAt c l.market) ≠ 0 →
     ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
@@ -167,11 +173,9 @@ so far about the accounts of an up to date portfolio and the takeover's rule (`c
 
 def marketKeys (c : Chain) (p : Pubkey) : List Pubkey := (positions c p).map (·.market)
 
-/-- **2a.** I have no matcher. Without my signature, a call that names no market of mine leaves my positions and takes
-    no money. -/
+/-- **2a.** A call without me that names no market of mine leaves my positions and takes no money. -/
 def Untouched : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
-  Call dep dex c metas sg c' → PortfolioOf c dep.progId dex p →
-  (portfolioAt c p).owner ∉ sg → (portfolioAt c p).matcherCtx = Pubkey.zero →
+  CallWithout dep dex p c metas sg c' → PortfolioOf c dep.progId dex p →
   (∀ k ∈ marketKeys c p, ∀ m ∈ metas, m.key ≠ k) →
   positions c' p = positions c p ∧ money c p ≤ money c' p
 

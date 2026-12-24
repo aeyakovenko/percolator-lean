@@ -35,14 +35,15 @@ example : VaultUsable (chain old) dex ∧ VaultCovers (chain old) program dex (d
 
 /-- 1a -/
 example : True := by
-  obtain ⟨call, is, no, none, waits, covered, mem, active, open_⟩ := shown1a
-  have := Covered.nobodyTakesWhatIsCovered _ _ _ _ _ _ _ call is no none waits covered _ mem active open_
+  obtain ⟨⟨entry, sane, data, calls, step⟩, is, no, none, waits, covered, mem, active, open_⟩ := shown1a
+  have := Covered.nobodyTakesWhatIsCovered _ _ _ _ _ _ _ ⟨entry, sane, no, data, calls, step, fun _ => none⟩ is
+    waits covered _ mem active open_
   trivial
 
 /-- 2a -/
 example : True := by
-  obtain ⟨call, is, no, none, _, other, _⟩ := shown2a
-  have := Untouch.untouched_holds _ _ _ _ _ _ _ call is no none other
+  obtain ⟨⟨entry, sane, data, calls, step⟩, is, no, none, _, other, _⟩ := shown2a
+  have := Untouch.untouched_holds _ _ _ _ _ _ _ ⟨entry, sane, no, data, calls, step, fun _ => none⟩ is other
   trivial
 
 /-- 2b -/

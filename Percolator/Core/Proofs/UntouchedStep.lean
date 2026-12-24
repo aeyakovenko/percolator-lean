@@ -60,11 +60,11 @@ theorem SameOpStep.untouched {op : UInt8} (same : SameOpStep op) : UntouchedOpSt
 
 /-- **2a of the headline page.** -/
 theorem untouched (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, UntouchedOpStep op) : Untouched := by
-  intro dep dex p c c' metas sg ⟨entry, sane, data, calls, step⟩ is unsigned none apart
+  intro dep dex p c c' metas sg ⟨entry, sane, unsigned, data, calls, step, alone⟩ is apart
   obtain ⟨bounds, ran⟩ := step.ran
   rw [entry] at ran
   have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
-  exact each _ listed dep dex p c c' metas sg data calls entry sane rfl step is ⟨unsigned, fun _ => none, apart⟩
+  exact each _ listed dep dex p c c' metas sg data calls entry sane rfl step is ⟨unsigned, alone, apart⟩
 
 /-- The data of an account decides its positions and its money. -/
 theorem same_data {c c' : Chain} {p : Pubkey} (data : (c'.acctOrEmpty p).data = (c.acctOrEmpty p).data) :

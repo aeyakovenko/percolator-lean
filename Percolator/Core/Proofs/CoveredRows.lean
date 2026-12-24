@@ -358,8 +358,7 @@ theorem covered_step (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (metas :
 
 /-- **Headline 1a**, for the table as it is. -/
 theorem nobodyTakesWhatIsCovered : Audit.Headline.NobodyTakesWhatIsCovered := by
-  intro dep dex p c c' metas sg call is unsigned alone free covered
-  obtain ⟨entry, sane, data, calls, step⟩ := call
-  exact covered_step dep dex p c c' metas sg data calls entry sane step is unsigned (fun _ => alone) free covered
+  intro dep dex p c c' metas sg ⟨entry, sane, unsigned, data, calls, step, alone⟩ is free covered
+  exact covered_step dep dex p c c' metas sg data calls entry sane step is unsigned alone free covered
 
 end Percolator.Core.Proofs.Covered
