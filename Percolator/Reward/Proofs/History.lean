@@ -124,7 +124,8 @@ theorem step_books {dep : Deployment} (same : dep.entrypoint = Percolator.Reward
   cases e with
   | ours ms sg ix calls =>
     revert inv books
-    refine ours_cases (P := fun c c' => Inv dep.progId c → Books dep.progId c → Books dep.progId c') same (entryStepWhere_true.mpr run) fun _ => ⟨?_, ?_, ?_, ?_, ?_⟩
+    refine ours_cases (P := fun c c' => Inv dep.progId c → Books dep.progId c → Books dep.progId c') same
+      (entryStepWhere_true.mpr run) fun _ => ⟨?_, ?_, ?_, ?_, ?_⟩
     · intro d _ is ok inv books
       rw [← is] at books ⊢
       exact books_init d ok books (init_blank d ok)

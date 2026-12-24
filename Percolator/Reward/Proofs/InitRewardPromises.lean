@@ -475,7 +475,9 @@ theorem read_ok {d : Call} (R : Ready d) : setupRead.eval d.inputs = .ok (readOf
   exact ⟨decide_eq_true R.market.2.2.2.1, decide_eq_true R.dex.2.2.2,
     decide_eq_true R.market.2.2.2.2, ⟨lamports_ok qLive, decide_eq_true qMint, decide_eq_true qOwner,
     qAmount, qDelegate,
-    qState, qClose, qNative⟩, ⟨lamports_ok tLive, decide_eq_true tMint, decide_eq_true tOwner, tAmount, tDelegate, tState, tClose,
+    qState, qClose, qNative⟩, ⟨lamports_ok tLive, decide_eq_true tMint, decide_eq_true tOwner, tAmount, tDelegate,
+    tState,
+    tClose,
     tNative⟩,
     R.mints.1.2.2, R.mints.2.1.2.2, R.mints.2.2.1, rfl⟩
 

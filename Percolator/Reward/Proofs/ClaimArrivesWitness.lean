@@ -13,8 +13,9 @@ import Percolator.Reward.Proofs.StartEpochWorks
 /-!
 # Percolator.Reward.Proofs.ClaimArrivesWitness
 
-The premises of `ClaimArrives` hold together: a `StartEpoch` that claims 500,000, with a `cpi` that answers the claim
-with what one instruction of Percolator Core leaves. Nothing is evaluated through the two programs: that the claim
+The chain and the `cpi` of the witness that the premises of `ClaimArrives` hold together: the `cpi` answers a claim
+of 500,000 with what one instruction of Percolator Core leaves. Nothing is evaluated through the two programs: that
+the claim
 succeeds in Core, and that `StartEpoch` succeeds, are Core's and Reward's `Works`.
 -/
 set_option autoImplicit false
@@ -365,7 +366,7 @@ theorem data_at {info : CpiAccountInfo} {a : Pubkey × Bool × Bool} {i : Nat}
     rw [dite_eq_left (show k < (left.acctOrEmpty a.1).data.size by omega), Array.getElem_toList]
     rfl
 
-private theorem limits : cpiDataLensValid mem (written mem inv) inv (cpiActiveInfos mem inv) = true ∧
+theorem limits : cpiDataLensValid mem (written mem inv) inv (cpiActiveInfos mem inv) = true ∧
     cpiCommittedWritebackOk mem (written mem inv) inv = true ∧
     (cpiTotalDataIncrease mem (written mem inv) inv (cpiActiveInfos mem inv)).toNat ≤ MAX_TX_DATA_ALLOC.toNat := by
   refine shown.within_limits_moving (fun info member _ => ?_) (fun x clear => ?_)
@@ -442,7 +443,8 @@ theorem policy : CpiPolicyNested wPid cpi := by
     unfold OwnedByProg at owned ⊢
     rwa [first, each 8 (by decide), each 16 (by decide), each 24 (by decide)] at owned
   refine ⟨fun x keep => ?_, fun info member _ owned => absurd owned (foreign info member),
-    fun _ x low _ => below shown low, fun info member _ _ owned => absurd (unowned info member owned) (foreign info member)⟩
+    fun _ x low _ => below shown low,
+    fun info member _ _ owned => absurd (unowned info member owned) (foreign info member)⟩
   unfold written
   rw [List.find?_eq_none.mpr fun p listed => ?_]
   simp only [Bool.and_eq_true, decide_eq_true_eq, not_and]
@@ -533,75 +535,6 @@ theorem deployed : Deployed abiVaultPid Percolator.Core.program cpi [pubkeyToByt
         have := inside.2
         exact below ours (by omega)
       rw [stacked, ours.stored other also, length, ours.lengths other also, shared, ← ours.lengths info member]
-
-/-! ### `StartEpoch` with this `cpi` -/
-
-def metas : List TxAccMeta :=
-  [⟨wConfig, true⟩, ⟨wEpoch, true⟩, ⟨abiDexKey, true⟩, ⟨abiWMktKey, true⟩, ⟨wAuthority, false⟩,
-    ⟨abiWMintKey, false⟩, ⟨abiVaultKey, true⟩, ⟨abiWDestKey, true⟩, ⟨splTokenProgId, false⟩, ⟨abiVaultPid, false⟩]
-
-noncomputable def attempt : Call :=
-  { c := chain, pid := wPid, sg := [], ix := ⟨⟨[1]⟩⟩, metas := metas, cpi := cpi,
-    linked := [pubkeyToBytes abiVaultPid], returns := fun _ _ => none, enough := by decide +kernel,
-    fits := ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, opcode := by decide +kernel
-    policy := policy, unlinked := by unfold PinnedUnlinked; decide +kernel }
-
-private theorem claims : attempt.claim = 500000 := by decide +kernel
-
-private theorem allowed : attempt.Allowed := by
-  refine ⟨?_, ?_, ⟨?_, ?_, ?_⟩, ⟨?_, ?_⟩, ?_, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_,
-    ⟨?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_⟩⟩
-  all_goals
-    first
-      | decide +kernel
-      | (unfold Attempt.Distinct
-         decide +kernel)
-      | (unfold IsRecord
-         decide +kernel)
-      | (change metaIsWritable _ _ = true
-         decide +kernel)
-
-private theorem grants : attempt.Grants := by
-  intro _
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals
-    first
-      | decide +kernel
-      | (change metaIsWritable _ _ = true
-         decide +kernel)
-
-/-- The core of this `cpi` accepts the claim of every `StartEpoch` that claims from these accounts. -/
-theorem accepts_of (d : Call) (answered : d.cpi = cpi) (core : d.core.key = abiVaultPid) (claim : d.claim = 500000)
-    (keys : [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
-      (d.quoteMint.key, false, false), (d.dexVault.key, true, false), (d.quoteVault.key, true, false),
-      (d.token.key, false, false)] = claimAccounts)
-    (agree : ∀ a ∈ claimAccounts, d.c.acctOrEmpty a.1 = chain.acctOrEmpty a.1)
-    (apart : ∀ a ∈ claimAccounts, a.1 ≠ d.config.key ∧ a.1 ≠ d.epoch.key) : d.CoreAccepts := by
-  intro _ c₁ others mem inv shown
-  rw [claim, keys, core] at shown
-  change Presents mem inv abiVaultPid claimData claimAccounts c₁ at shown
-  have same : ∀ a ∈ claimAccounts, chain.acctOrEmpty a.1 = c₁.acctOrEmpty a.1 := fun a member =>
-    (agree a member).symm.trans (others a.1 (apart a member).1 (apart a member).2).symm
-  have ours : Presents mem inv abiVaultPid claimData claimAccounts chain :=
-    { shown with
-      infos := shown.infos.trans (List.map_congr_left fun a member =>
-        congrArg CpiAccountSnapshot.of (same a member).symm)
-      executable := fun i a info declared found plain =>
-        shown.executable i a info declared found (same a (List.mem_of_getElem? declared) ▸ plain) }
-  have here : memReadPubkey mem inv.progKeyPtr = abiVaultPid :=
-    pubkeyToBytes_injective ((memReadBytes_32_eq_pubkeyToBytes_mem _ _).symm.trans ours.program)
-  refine ⟨written mem inv, ?_, limits ours⟩
-  rw [answered]
-  change cpi mem inv = (0, written mem inv)
-  unfold cpi
-  rw [ite_eq_left here, ite_eq_left ours]
-
-private theorem accepts : attempt.CoreAccepts :=
-  accepts_of attempt rfl (by decide +kernel) claims (by decide +kernel) (fun _ _ => rfl) (by decide +kernel)
-
-theorem premisesHold : ∃ d : Call, d.ok ∧ d.claim ≠ 0 ∧ CoreIsDeployed d :=
-  ⟨attempt, Percolator.Reward.Proofs.StartEpoch.works attempt allowed grants accepts,
-    by rw [claims]; decide, deployed⟩
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.ClaimArrivesWitness."
 
