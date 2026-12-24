@@ -1,6 +1,5 @@
 import Percolator.HistoryKit
 import Percolator.Oracles.Abi.EwmaOracle
-import Percolator.Oracles.Proofs.AdapterExample
 import Percolator.Oracles.Proofs.EwmaCrankPlan
 import Percolator.Oracles.Proofs.EwmaCrankProgram
 import Percolator.Oracles.Proofs.EwmaCrankWorks
@@ -32,7 +31,7 @@ set_option autoImplicit false
 namespace Percolator.Oracles.Proofs.EwmaCrankExample
 open LeanSVM LeanSVM.Verify LeanSVM.Svm.WitnessKit Percolator Percolator.Oracle Percolator.OracleAdapter
 open Percolator.EwmaOracle Percolator.Oracles.Audit Percolator.Oracles.Audit.EwmaCrank
-open Percolator.Oracles.Abi Percolator.Oracles.Proofs.AdapterExample Percolator.HistoryKit
+open Percolator.Oracles.Abi Percolator.HistoryKit
 
 private abbrev ewoPythFid : Pubkey := ⟨0xB1C2D3E4F5061728, 0x8877665544332211, 3, 4⟩
 
@@ -129,15 +128,6 @@ private def ewoSettlePythChain : Chain :=
     unixTimestamp := 1_700_000_100 }
 
 private def customChain : Chain := ewoCrankChain 200 0 MODE_TERMINAL 500 0 100_000 100_500
-
-/-- One crank of `c` with the instruction bytes `[1, kind]`; the market's program accepts the call. -/
-private def crankCall (c : Chain) (kind : UInt8)
-    (fits : AgaveTxBounds c ewoCrankMetas [] ⟨#[1, kind]⟩)
-    (opcode : 0 < (⟨#[1, kind]⟩ : ByteArray).size ∧
-        byteArrayRead ⟨#[1, kind]⟩ 0 = 1) : Attempt EwmaOracle.dispatch 1 5 :=
-  { c := c, pid := ewoPid, sg := [], ix := ⟨#[1, kind]⟩, metas := ewoCrankMetas, cpi := accept,
-    linked := [], returns := fun _ _ => none, enough := by decide, fits := fits, opcode := opcode,
-    policy := accept_policy _, unlinked := unlinked_nil }
 
 private theorem boundsOf (c : Chain) (kind : UInt8)
     (small : ∀ k ∈ [ewoCfgKey, ewoMktKey, ewoLiveKey, ewoPdaKey, ewoPercKey],
@@ -257,6 +247,15 @@ theorem afterHours_ran : ∃ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pub
   obtain ⟨c', calls, run⟩ := cranks (o := ⟨100_100_000, false, 100_000_000, false⟩) EwmaCrankProgram.pythWorks fits
     (fun _ => feed) (by crankable!) (by decide +kernel)
   exact ⟨_, c', _, _, _, _, calls, fits, run, by decide +kernel⟩
+
+/-- One crank of `c` with the instruction bytes `[1, kind]`; the market's program accepts the call. -/
+private def crankCall (c : Chain) (kind : UInt8)
+    (fits : AgaveTxBounds c ewoCrankMetas [] ⟨#[1, kind]⟩)
+    (opcode : 0 < (⟨#[1, kind]⟩ : ByteArray).size ∧
+        byteArrayRead ⟨#[1, kind]⟩ 0 = 1) : Attempt EwmaOracle.dispatch 1 5 :=
+  { c := c, pid := ewoPid, sg := [], ix := ⟨#[1, kind]⟩, metas := ewoCrankMetas, cpi := core,
+    linked := [], returns := fun _ _ => none, enough := by decide, fits := fits, opcode := opcode,
+    policy := calleeModel_policy core_kept (by decide) (by decide) _, unlinked := unlinked_nil }
 
 /-- A fresh price of 10^14 in E6, above `MAX_PRICE`. -/
 private def refusedCall : Attempt EwmaOracle.dispatch 1 5 :=
