@@ -21,7 +21,7 @@ svm_call VetoAdd accounts VetoAddAcc entry entry opcode 11 records cfg : Incenti
 
 One op per kind of change. Matched by proposal id. That is enough because Governance uses an id once in a realm and
 never changes a proposal's kind (`OneProposalPerNumber`), and a passed one keeps its realm and id
-(`WhatPassedStays`). Of another governance program nothing of this is promised. -/
+(`WhatPassedStays`). With another governance program that is so only if it keeps `GovernanceKeeps` (`History`). -/
 
 /-- The config is this program's, and the proposal is a vetoed one of its realm, of kind `kind`. -/
 def Vetoed (cfg : AttemptAccount IncentiveConfig) (prop : AttemptAccount GovProposal) (pid : Pubkey) (slot : UInt64)
