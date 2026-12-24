@@ -1,11 +1,10 @@
 import Percolator.Matchers.Proofs.MatchersAll
-import Percolator.Verify.PromisePropAmm
 
 /-!
 Not part of the tree (`lake env lean wip-wwords/MatcherOldFromNew.lean`). The old page statements about the matchers
 (`Matcher`, `MatchersAll`, `PropAmmInit` on main), about today's programs, derived from the new sentences. The old
-program `Percolator.Matcher` is gone, so the old forms themselves cannot be stated. In the tree,
-`Percolator.Verify.PromisePropAmm` already derives what they said from the new sentences (`V.` below).
+program `Percolator.Matcher` is gone, so the old forms themselves cannot be stated. The file
+`wip-wdead/derive/OldPropAmm.lean` derives what they said from the new sentences (`V.` below).
 
 MatcherInitPinsAuthorityAndFrame: replaced by decision (PropAMM rewritten): `V.matcher_init_pins_authorities`. New form: 92 bytes; markets
   in eight places, those past the count are zero.
@@ -33,15 +32,14 @@ namespace MatcherOldFromNew
 open LeanSVM LeanSVM.Verify Percolator Percolator.LimitBook.Audit
 open Percolator.Matchers.Proofs
 
-#check @Percolator.Verify.PromisePropAmm.init_nv
-#check @Percolator.Verify.PromisePropAmm.update_nv
-#check @Percolator.Verify.PromisePropAmm.quote_nv
-#check @Percolator.Verify.PromisePropAmm.rejects_nv
+theorem two_of {α : Type} {l : List α} (h : l.length = 2) : ∃ a b, l = [a, b] := by
+  match l, h with
+  | [a, b], _ => exact ⟨a, b, rfl⟩
 
 theorem update_apart (exactly : Percolator.PropAmm.Audit.UpdateExactlyWhenAllowed) (d : Percolator.PropAmm.Audit.Update)
     (ok : d.ok) : d.context.key ≠ d.owner.key := by
   obtain ⟨count, distinct, -⟩ := (exactly.2 d).1 ok
-  obtain ⟨x, y, is⟩ := Percolator.Verify.PromisePropAmm.two_of count
+  obtain ⟨x, y, is⟩ := two_of count
   intro same
   have first : d.context.key = x.key := by
     obtain ⟨c, pid, sg, ix, metas, cpi, linked, returns, enough, fits, opcode, policy, unlinked⟩ := d

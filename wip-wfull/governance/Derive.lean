@@ -1,5 +1,4 @@
 import Percolator.Governance.Audit.Governance
-import Percolator.Verify.AbstractGovernanceSpecsCore
 import LeanSVM.Verify.RecordAddress
 
 /-! Not for main. The sentences of `AbstractGovernanceSpecs` that go, in terms of whole instructions, each from the new

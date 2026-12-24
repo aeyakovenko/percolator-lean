@@ -6,9 +6,10 @@ import Percolator.Incentives.Audit.OpenPool
 import Percolator.Incentives.Audit.CloseCheckpoint
 import Percolator.Incentives.Audit.CloseApplied
 import Percolator.Incentives.Audit.Veto
-import Percolator.Verify.AbstractIncentivesSpecs
+import Percolator.Incentives.VaultReceipt
+import Percolator.Core.Audit.Never
 import Percolator.Incentives.Proofs.Twice
-import Percolator.Incentives.Proofs.CoreRely
+import Percolator.Incentives.Proofs.TargetsKept
 /-!
 The old main theorems of `Verify/AbstractIncentivesSpecs.lean` (before 24d7cf01), stated over records and calls and
 derived from the new sentences only. Each new sentence is a hypothesis.
@@ -37,7 +38,7 @@ submit_claim_disjoint_windows: windows_disjoint, grace. init_birth_bounds, init_
 born_and_mint. only_cpi_is_capped_mint: only_capped_mint. allocRecord_system_only_and_canonical_pda: alloc_pool.
 drainClosedAccount_effect: helper of the close ops (checkpoint_closed, mark_closed, veto_add).
 closeReceiptCheckpoint_*: checkpoint_closed, closed_checkpoint_no_resubmit. closeAppliedProposal_*: mark_closed,
-closed_no_reapply_rate, closed_no_reapply_weight, added_once. receipt_layout_parity: on main under its name.
+closed_no_reapply_rate, closed_no_reapply_weight, added_once. receipt_layout_parity: incentives_receipt_layout_parity.
 claim_prefix: claim_prefix. claim_epoch: claim_epoch. inc_op1_coreRely, inc_op8_coreRely,
 incentives_nonCpi_coreRely: core_rely.
 Helpers of the old handler functions (no line of their own): baseEpochMint_toNat, activeShares_toNat,
@@ -297,7 +298,7 @@ theorem submitted (allowed : Submit.OnlyIf) (scores : Submit.Scores) (stays : Re
     (dep : Deployment) (d : Submit) (reached : Reached entry dep d.c) (mine : d.pid = dep.progId) (ok : d.ok) :
     d.owner.signed ∧ d.owner.key = d.paper.owner ∧ d.receipt.old.owner = d.target.before.receiptProgram ∧
     d.paper.target = d.target.before.targetKey ∧ d.target.before.cfg = d.cfg.key ∧
-    d.receipt.old.data.size = (if d.target.before.targetKind = 0 then 152 else 136) ∧
+    d.receipt.old.data.size = (if d.target.before.targetKind = 0 then 152 else 128) ∧
     byteArrayReadU32 d.receipt.old.data 0 = (if d.target.before.targetKind = 0 then 0x524C5650 else 0x52534E49) ∧
     d.receipt.old.lamports ≠ 0 ∧
     d.pool.before.cfg = d.cfg.key ∧ d.pool.before.target = d.target.key ∧ 0 < d.pool.before.epochMintCap.toNat ∧
@@ -627,13 +628,15 @@ theorem closed_no_reapply_weight (marks : ApplyWeight.Marks) (close : CloseAppli
 
 /-- Over histories, closed or not: a rate or weight proposal is applied once. -/
 example (h : NoApplyTwice) := h
-/-- A new target has no mark record: a second add of it needs a `VetoAdd` of the first in between. -/
-theorem added_once (once : OneTargetPerProposal) (dep : Deployment) (d₁ d₂ : AddTarget) (between : List TxEntry)
+/-- A new target has no mark record: a second add of it needs a `VetoAdd` of the first in between. The page now says it
+for good, with a premise about the governance program (`OneTargetPerProposal`). This form assumes nothing and is a
+theorem on main (`oneTargetUnlessVetoAdd`). -/
+theorem added_once (dep : Deployment) (d₁ d₂ : AddTarget) (between : List TxEntry)
     (reached : Reached entry dep d₁.c) (s₁ : Stepped dep d₁) (s₂ : Stepped dep d₂)
     (path : HistoryPath (EntryStep dep) d₁.committed between d₂.c) (cfg : d₁.cfg.key = d₂.cfg.key)
     (prop : d₁.prop.key = d₂.prop.key) (named : d₂.prop.before.targetKey = d₁.prop.before.targetKey)
     (none : ∀ e ∈ between, ¬VetoesTarget d₁.target.key e) : False := by
-  obtain ⟨e, m, veto⟩ := once dep d₁ d₂ between reached s₁ s₂ path cfg prop named
+  obtain ⟨e, m, veto⟩ := oneTargetUnlessVetoAdd dep d₁ d₂ between reached s₁ s₂ path cfg prop named
   exact none e m veto
 
 /-! ## A sequence of applied proposals (old `govTrace_safe`) -/
@@ -755,8 +758,28 @@ example (h : RunningEpochAtItsRate) := h
 
 theorem grace (len : Nat) (two : 2 ≤ len) : 1 ≤ len / 2 ∧ len / 2 < len := by omega
 
-/-- Still on main, unchanged in what it says: sizes, magics and offsets equal the Vault's and Insurance's. -/
-example := @Percolator.Verify.AbstractIncentivesSpecs.incentives_receipt_layout_parity
+open Percolator in
+/-- A submission reads the receipt of a vault (kind 0) or of an insurance or buffer pool at the offsets of
+`VaultReceipt` and of the live `InsReceipt` layout, and neither magic is zero or the closed-receipt tombstone. -/
+theorem incentives_receipt_layout_parity (data : ByteArray) :
+    receiptOf 0 data =
+      { target := byteArrayReadPubkey data VaultReceipt.vaultOff.toNat
+        owner := byteArrayReadPubkey data VaultReceipt.ownerOff.toNat
+        shares := (byteArrayReadU64 data VaultReceipt.sharesOff.toNat).toNat
+        queued := (byteArrayReadU64 data VaultReceipt.pendingWithdrawSharesOff.toNat).toNat
+        start := (byteArrayReadU64 data VaultReceipt.startSlotOff.toNat).toNat } ∧
+    receiptOf 1 data =
+      { target := byteArrayReadPubkey data InsuranceModule.Rec.Receipt.poolOff.toNat
+        owner := byteArrayReadPubkey data InsuranceModule.Rec.Receipt.ownerOff.toNat
+        shares := (byteArrayReadU64 data InsuranceModule.Rec.Receipt.sharesOff.toNat).toNat
+        queued := (byteArrayReadU64 data InsuranceModule.Rec.Receipt.pendingWithdrawSharesOff.toNat).toNat
+        start := (byteArrayReadU64 data InsuranceModule.Rec.Receipt.startSlotOff.toNat).toNat } ∧
+    VaultReceipt.size = 152 ∧ VaultReceipt.marker = 0x524C5650 ∧
+    InsuranceModule.Rec.Receipt.size = 128 ∧ InsuranceModule.Rec.Receipt.marker = 0x52534E49 ∧
+    VaultReceipt.marker ≠ 0 ∧ VaultReceipt.marker ≠ MAGIC_CLOSED ∧
+    InsuranceModule.Rec.Receipt.marker ≠ 0 ∧ InsuranceModule.Rec.Receipt.marker ≠ MAGIC_CLOSED := by
+  refine ⟨rfl, rfl, ?_⟩
+  decide
 
 /-! ## The claim goes through (old `PromiseIncentiveClaim.claim_epoch`) -/
 
@@ -961,7 +984,7 @@ def SubmitAsks (c : IncentiveConfig) (t : IncentiveTarget) (d : Submit) : Prop :
   d.Distinct ∧ d.metas.length = 6 ∧ d.ix.size = 2 ∧ d.pool.writable ∧ d.chk.writable ∧ d.owner.signed ∧
   ((IsRecord d.cfg.old d.pid IncentiveConfig.size CONFIG ∧ IsRecord d.target.old d.pid IncentiveTarget.size TARGET ∧
       t.cfg = d.cfg.key ∧ t.targetKind.toNat ≤ 2 ∧ d.receipt.old.owner = t.receiptProgram ∧
-      d.receipt.old.lamports ≠ 0 ∧ d.receipt.old.data.size = (if t.targetKind = 0 then 152 else 136) ∧
+      d.receipt.old.lamports ≠ 0 ∧ d.receipt.old.data.size = (if t.targetKind = 0 then 152 else 128) ∧
       byteArrayReadU32 d.receipt.old.data 0 = (if t.targetKind = 0 then 0x524C5650 else 0x52534E49) ∧
       paper.target = t.targetKey ∧ d.owner.key = paper.owner) ∧
     IsRecord d.pool.old d.pid EpochPool.size POOL ∧ p.cfg = d.cfg.key ∧ p.target = d.target.key) ∧
@@ -1036,17 +1059,17 @@ theorem alloc_pool (allowed : OpenPool.OnlyIf) (effect : OpenPool.Effect) (calls
 
 /-! ## The three Core-rely theorems (old `inc_op1_coreRely`, `inc_op8_coreRely`, `incentives_nonCpi_coreRely`)
 
-On main: `Percolator.Incentives.CoreRelyProof.coreRely_incentives`, all fourteen ops. It asks two things the old ones
-did not: `ProgramIds` (Core is neither System nor the token program) and `CpiPolicyNested` (the called program
-behaves as Solana allows), which every promise about an attempt assumes. -/
+They said that Incentives leaves Core's accounts and the vault alone, which the old proofs of Core had to assume. The
+sentences of Core assume it of no program: they hold over histories in which any other program takes steps, and
+`core_rely` says what such a step does to Core's accounts. For the vault it is `VaultFallsOnlyForSigners`. -/
 
-open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ExitViewAuto Percolator.Verify.Promise6ProgRg
-  Percolator.Verify.TypedChainComposition Percolator.Verify.HandlerExternal in
-theorem core_rely {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {pid : Pubkey} {w : TypedWorld}
-    {ix : ByteArray} {hCpi : VerifyCpiHandler} (ids : ProgramIds w.progId pid) (policy : CpiPolicyNested pid hCpi)
-    (bounds : AgaveTxBounds c ms sg ix) (live : ExistingFunded c ms) :
-    CoreRely w c (executeChainTxnWithCpi c pid Percolator.IncentivesModule.dispatch ms sg ix hCpi) :=
-  Percolator.Incentives.CoreRelyProof.coreRely_incentives ids policy bounds live
+theorem core_rely {core : Deployment} {c c' : Chain} {p : Pubkey} (step : EntryStep core c (.other p) c')
+    {k : Pubkey} {a : ChainAcct} (there : c.accts k = some a) (owned : a.owner = core.progId) :
+    ∃ lamports, a.lamports.toNat ≤ lamports.toNat ∧ c'.accts k = some { a with lamports } := by
+  cases step with
+  | other notOurs rules _ => exact rules.ownerRule k a there fun same => notOurs (same.symm.trans owned)
+
+example (h : Percolator.Core.Audit.Never.VaultFallsOnlyForSigners) := h
 
 #print axioms registry_invariant
 #print axioms registry_add

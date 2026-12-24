@@ -1,5 +1,6 @@
 import Percolator.Verify.TypedCertifiedOracleAdapter
-import Percolator.Oracles.Proofs.AdapterOldPromises
+import Percolator.Oracles.Proofs.AdapterCrankProgram
+import Percolator.Oracles.Proofs.AdapterInit
 
 /-!
 # The three certified adapter theorems of `Verify/TypedCertifiedOracleAdapter`
@@ -18,6 +19,32 @@ The old statements took any memory state with the runtime obligations. These tak
 `s = d.start` for Init, `Loaded` for the crank.
 -/
 set_option autoImplicit false
+
+/-! From `wip-wdead/derive/OldAdapter.lean`, where the whole old file is. -/
+namespace Percolator.Oracles.Proofs.AdapterOldPromises
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Oracle Percolator.OracleAdapter
+
+/-- `oracleAdapter_crank_respects_pin_and_auth`, the accounts: an accepted crank is for the program
+and the market that the adapter names. -/
+theorem crank_respects_accounts (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray)
+    (pid : Pubkey) (calls : List CpiCall) (bounds : AgaveTxBounds c ms sg ix)
+    (ran : RanCalling crankAdapter c ms sg ix pid c' calls) :
+    ∃ x : Query.Inputs (Fin 4), Saw x c ms sg ix pid ∧
+      x.key 3 = (Key.field 0 Rec.Adapter.percProgOff).get x ∧ x.key 1 = (Key.field 0 Rec.Adapter.marketOff).get x := by
+  obtain ⟨x, _, _, saw, _, _, _, prog, market, _⟩ :=
+    AdapterCrankProgram.cranked c c' ms sg ix pid calls bounds ran
+  exact ⟨x, saw, prog, market⟩
+
+/-- `oracleAdapter_init_pins_feed_and_market`. -/
+theorem init_pins_feed_and_market (d : Percolator.Oracles.Audit.AdapterInit.Init) (ok : d.ok) :
+    byteArrayReadU32 d.adapter.new.data 0 = Percolator.Oracle.Rec.Adapter.marker ∧
+    ∃ bump, d.adapter.after = d.record bump ∧ (d.record bump).feedType = byteArrayRead d.ix 2 ∧
+      (d.record bump).percProg = d.core.key ∧ (d.record bump).market = d.market.key ∧
+      (d.record bump).feedId = byteArrayReadPubkey d.ix 28 := by
+  obtain ⟨⟨bump, _, after⟩, marked, _⟩ := AdapterInit.effect d ok
+  exact ⟨marked, bump, after, rfl, rfl, rfl, rfl⟩
+
+end Percolator.Oracles.Proofs.AdapterOldPromises
 
 namespace WstepsOldCertified
 

@@ -2,7 +2,7 @@ import Percolator.Core.Audit.OwnerOps
 import Percolator.Core.Audit.Headline
 import Percolator.Insurance.Audit.InsuranceAll
 import Percolator.Matchers.Proofs.PropAmmHistory
-import Percolator.Oracles.Proofs.AdapterOldPromises
+import Percolator.Oracles.Proofs.AdapterInit
 
 /-!
 # The open rows of the deleted Audit pages of w272 (insurance, matchers) and wrecord (adapter)
@@ -46,7 +46,7 @@ these histories: a call tree is written as consecutive entries, ours among them 
 
 ## Adapter (`Oracles/Audit/OracleAdapter`)
 
-* `AdapterInitAuthAndPin`: `AdapterInit.OnlyIf`, `AdapterInit.Effect`; in Lean in `Proofs/AdapterOldPromises`
+* `AdapterInitAuthAndPin`: `AdapterInit.OnlyIf`, `AdapterInit.Effect`; in Lean in `wip-wdead/derive/OldAdapter`
   (`init_pins_feed_and_market`, `init_rest`). One conclusion is dropped: that the market's status is not 3
   (closed for good). No instruction of the new Core writes that status: closing a market empties its account
   (`CloseMkt.Effect`), and an empty account is no market.
@@ -56,6 +56,34 @@ these histories: a call tree is written as consecutive entries, ours among them 
   succeeds. Init has `AdapterInit.Works` (every allowed Init succeeds), no example either.
 -/
 set_option autoImplicit false
+
+/-! From `wip-wdead/derive/OldAdapter.lean`, where the whole old file is. -/
+namespace Percolator.Oracles.Proofs.AdapterOldPromises
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Oracle Percolator.OracleAdapter
+
+/-- `oracleAdapter_init_maxFeedAge_capped`. -/
+theorem init_maxFeedAge_capped (d : Percolator.Oracles.Audit.AdapterInit.Init) (ok : d.ok) :
+    1 ≤ byteArrayReadU64 d.ix 4 ∧ byteArrayReadU64 d.ix 4 ≤ MAX_ORACLE_STALENESS :=
+  (AdapterInit.onlyIf d ok).args.age
+
+/-- `AdapterInitAuthAndPin` and `AdapterInitRejectsBadAuthOrParams`, the rest: an Init that succeeds was signed by an
+adapter never set up before, for a market of `core` that names the adapter's address, within the limits. It stores the
+feed account and its owner, changes no other account and calls nothing. -/
+theorem init_rest (d : Percolator.Oracles.Audit.AdapterInit.Init) (ok : d.ok) :
+    d.adapter.signed ∧ IsRecord d.adapter.old d.pid Percolator.Oracle.Rec.Adapter.size 0 ∧
+    IsRecord d.market.old d.core.key Percolator.Rec.Market.size Percolator.MAGIC_MARKET ∧
+    d.market.before.oracleAuth = d.authority.key ∧
+    byteArrayReadU64 d.ix 12 ≤ BPS_DEN ∧ byteArrayReadU64 d.ix 20 ≤ BPS_DEN ∧
+    byteArrayRead d.ix 2 ≤ FEED_SWITCHBOARD ∧
+    (∃ bump, d.adapter.after = d.record bump ∧ (d.record bump).feedAccount = d.feed.key ∧
+      (d.record bump).feedOwner = d.feed.old.owner) ∧
+    d.OnlyChanges [d.adapter.key] ∧ d.calls = [] := by
+  have allowed := AdapterInit.onlyIf d ok
+  obtain ⟨⟨bump, _, after⟩, _, _, only, calls⟩ := AdapterInit.effect d ok
+  exact ⟨allowed.signed.1, allowed.fresh, allowed.market, allowed.named, allowed.args.conf, allowed.args.funding,
+    allowed.args.feed, ⟨bump, after, rfl, rfl⟩, only, calls⟩
+
+end Percolator.Oracles.Proofs.AdapterOldPromises
 
 namespace WstepsOldRows
 
