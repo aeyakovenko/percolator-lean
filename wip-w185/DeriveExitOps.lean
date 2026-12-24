@@ -29,11 +29,11 @@ handleWithdrawK_rejects_below_minPayout: never_below_least
 withdraw_reaped_zero: weaker: a withdrawal that pays nothing is refused now; `Forfeit` takes its place
 withdraw_zero_refines: weaker: as withdraw_reaped_zero
 withdraw_zero_enabled_iff: weaker: as withdraw_reaped_zero (who may forfeit: Forfeit.OnlyAndAlwaysIfAllowed)
-withdraw_zero_ledger: keeps_vault_covers
+withdraw_zero_ledger: weaker: as withdraw_reaped_zero; keeps_vault_covers for the operations that remain
 reaped_market_burn_and_close: forfeit_then_close (all shares only, as before)
-reaped_market_withdraw_close_trace: forfeit_then_close, keeps_vault_covers
-InsExitStep.toLedgerTrace: keeps_vault_covers
-InsExitTrace.toLedgerTrace: keeps_vault_covers (one step; a history is its repetition)
+reaped_market_withdraw_close_trace: weaker: forfeit_then_close; all shares only, and no history statement
+InsExitStep.toLedgerTrace: weaker: only keeps_vault_covers, one instruction, its premise on owners not shown per operation; no history
+InsExitTrace.toLedgerTrace: weaker: only keeps_vault_covers, one instruction, its premise on owners not shown per operation; no history
 patch_u32_disjoint: helper: a fact about bytes, used only in proofs
 patch_pk_disjoint: helper: a fact about bytes, used only in proofs
 

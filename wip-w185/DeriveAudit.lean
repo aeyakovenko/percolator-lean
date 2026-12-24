@@ -18,10 +18,10 @@ InsOwnedTypedGenesis: frame: an invariant the old promises took as a premise; no
 RealCoreInsOwnedTypedPreserved: frame: as InsOwnedTypedGenesis
 RealCoreNoForgePid: frame: a premise about Core; the new pages hold for any Core under the Solana rules
 RealCoreSatisfiesWithdrawContract: Percolator.Core.Audit.PotPayout.runs, DeriveRealWithdraw.settles
-RealCoreWithdrawLive: DeriveRealWithdraw.settles
-RealCoreDelayedExitLive: DeriveExitTrace.request_then_withdraw, DeriveRealWithdraw.settles
-RealCoreExitPromises: DeriveRealWithdraw.settles, DeriveExitTrace.request_then_withdraw
-WithdrawCashOnlyAndBounds: DeriveWithdraw.cash_only_and_bounds
+RealCoreWithdrawLive: weaker: DeriveRealWithdraw.settles, for a payout above 0 only
+RealCoreDelayedExitLive: weaker: request_then_withdraw and settles, for a payout above 0 only
+RealCoreExitPromises: weaker: as RealCoreWithdrawLive and the frame lines
+WithdrawCashOnlyAndBounds: weaker: DeriveWithdraw.cash_only_and_bounds; 9 bytes of data and payout 0 are refused now
 WithdrawRejectsInvalidCall: DeriveWithdraw.rejects_invalid_call
 InsurancePromises: DeriveInitPool.created, CloseReceipt.Promises
 
@@ -30,9 +30,10 @@ The market-and-insurance laws of Core (`PromiseCoreMktInsLaw`). `OldFromNewHisto
 
 core_op_mktInsStepLaw: weaker: OldFromNewHistories.insurance_law and resolved_stays, for keyed markets only
 core_dispatch_mktInsStepLaw: weaker: as core_op_mktInsStepLaw
-core_op_mktBufStepLaw: weaker: only resolved_stays; no clause on the buffer or the bad debt paid over a step
+core_op_mktBufStepLaw: weaker: resolved_stays; per call Headline.BufferPaysOnlyPriceRisk; nothing on bad debt paid
 core_dispatch_mktBufStepLaw: weaker: as core_op_mktBufStepLaw
 CompiledInsStep.combined: open
+core_buf_trace_preserves: open
 ins_lp_share_conservation_unconditional_core: open
 buf_lp_share_conservation_noBadDebt_core: open
 -/

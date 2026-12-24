@@ -13,8 +13,8 @@ instant_withdraw_cpi_settled: settles
 withdraw_cpi_validates: settles
 withdraw_cpi_writeback: helper: used only by withdraw_cpi_validates
 withdraw_cpi_checked: weaker: the statement about the pinned ELF is left to the certification of the new program
-withdraw_checked_settled: settles (the pinned ELF as for withdraw_cpi_checked)
-certified_insuranceModule_withdraw_sound: gated_and_exact
+withdraw_checked_settled: weaker: settles; the statement about the pinned ELF is left to certification
+certified_insuranceModule_withdraw_sound: weaker: gated_and_exact; the pinned ELF is left to certification
 -/
 set_option autoImplicit false
 
