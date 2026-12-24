@@ -170,4 +170,9 @@ def PricesMoveOnlyInAPriceUpdate : Prop := ∀ (dep : Deployment) (dex k : Pubke
 def CountsAreExact : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.program dep c →
   Exact.ExactCounts c dep.progId dex
 
+/-- **10. Every market belongs to a real DEX of this program.** The same holds for every portfolio. -/
+def EveryRecordNamesARealDex : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c : Chain),
+  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k ∨ PortfolioOf c dep.progId dex k →
+  DexOf c dep.progId dex
+
 end Percolator.Core.Audit.Never
