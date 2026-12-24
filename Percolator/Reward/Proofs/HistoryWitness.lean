@@ -113,10 +113,10 @@ theorem made : AgaveExternalIxStep systemProgId dep.isOffCurve dep.isProgPda dep
   · exact zeros 120 i
   have was : c₀.accts k = some a' := by
     have key : a'.key = k := by
-      have at_ : (withConfig (List.replicate 408 0)).accts k = some a' := by
+      have at_ : (withConfig (List.replicate 360 0)).accts k = some a' := by
         rw [withConfig, WitnessAuto.mkChain_accts]
         exact now
-      exact (withConfig (List.replicate 408 0)).keysConsistent k a' at_
+      exact (withConfig (List.replicate 360 0)).keysConsistent k a' at_
     subst key
     simp only [others, List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl

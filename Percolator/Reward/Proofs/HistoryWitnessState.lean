@@ -256,7 +256,7 @@ theorem sized_of {c : Chain} {v e s q : Nat}
     (rest : ∀ k ∈ [wTargetMint, splTokenProgId, wBidder, wAuthority, abiWMintKey],
       (c.acctOrEmpty k).data.size = (c₂.acctOrEmpty k).data.size) :
     ∀ k ∈ fixedKeys, (c.acctOrEmpty k).data.size = (c₂.acctOrEmpty k).data.size := by
-  have each : (c₂.acctOrEmpty wConfig).data.size = 408 ∧ (c₂.acctOrEmpty wEpoch).data.size = 112 ∧
+  have each : (c₂.acctOrEmpty wConfig).data.size = 360 ∧ (c₂.acctOrEmpty wEpoch).data.size = 112 ∧
       ∀ k ∈ [abiWDestKey, wTargetEscrow, wSource, wBidderQuote], (c₂.acctOrEmpty k).data.size = 165 := by
     decide +kernel
   intro k listed
