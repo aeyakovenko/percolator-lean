@@ -2,7 +2,7 @@ import LeanSVM.Verify.PassedWalkCommand
 import LeanSVM.Verify.DispatchRows
 import Percolator.Core.Impl.PortfolioWalk
 
-/-! Refresh and mode 0 alone behind a dispatch table, until Core's table has them. -/
+/-! Refresh and Op 12 alone behind a dispatch table, until Core's table has them. -/
 namespace Percolator.Core.Impl.PortfolioProgram
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.CheckedDispatch Percolator

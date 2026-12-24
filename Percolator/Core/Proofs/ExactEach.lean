@@ -146,43 +146,33 @@ private theorem portfolio_every {op : UInt8} (r : PortfolioText.Call op) (which 
     fun _ out => r.after_of_onlyChanges ok (PortfolioRan.onlyTheseAccounts r which ok).1 out
 
 theorem refresh_exact : ExactStep IxOp.refreshLeg :=
-  exactStep_of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok sane was dex => by
-    obtain ⟨r, fine, c, pid, after, -⟩ := Never.refresh_call d ok
-    rw [← c, ← pid] at sane was
-    rw [← pid, ← after]
-    exact portfolio_every r (.inl rfl) fine sane was dex
+  exactStep_of_handler Proofs.PortfolioRan.refresh_row fun d ok sane was dex => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_every r (.inl rfl) ok sane was dex
 
 theorem liquidate_exact : ExactStep IxOp.liquidate :=
-  exactStep_of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok sane was dex => by
-    obtain ⟨r, isClose, fine, c, pid, after, -⟩ := Never.closeBroken_call d ok
-    rw [← c, ← pid] at sane was
-    rw [← pid, ← after]
-    exact portfolio_every r (.inr isClose) fine sane was dex
+  exactStep_of_handler Proofs.PortfolioRan.close_row fun d ok sane was dex => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_every r (.inr rfl) ok sane was dex
 
-/-- Op 13 has its own form of call, so it is matched up first. -/
 theorem clear_exact : ExactStep IxOp.clearDeadLeg :=
   exactStep_of_committed (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok sane was dex => by
-    have ran := d.ran ok
-    have allowed := Proofs.ClearPosition.ok_of_ran d.fits ran
-    obtain ⟨mkt, pfl, shape, -, ⟨other, isPfl⟩, -⟩ :=
-      (Proofs.ClearPosition.refusedChangesNothing d.c d.pid d.metas d.sg d.ix d.fits).2 allowed
-    rw [shape] at ran allowed
-    have bounds : AgaveTxBounds d.c [mkt, pfl] d.sg d.ix := shape ▸ d.fits
-    let r : Audit.ClearPosition.Clear :=
-      ⟨d.c, d.pid, other, d.sg, d.ix, mkt, pfl, bounds, d.opcode.2, allowed, sane other, isPfl⟩
-    have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := Never.clear_same r ran
-    obtain ⟨⟨l, only, -⟩, -, market, portfolio, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r
+    let r : Audit.ClearPosition.Call :=
+      { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
+    have happened : r.Happened := ⟨ok, sane _⟩
+    have isPfl := Proofs.ClearPosition.is_portfolio r ok
+    have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := Proofs.ClearPosition.committed_same r ok
+    obtain ⟨⟨l, only, -⟩, -, market, portfolio, -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
     have data : ∀ k, (d.committed.acctOrEmpty k).data = (r.after.acctOrEmpty k).data := fun k => by rw [same]
-    by_cases here : dex = other
-    · subst here
-      have after := clear_keeps r (was dex)
-      refine of_records after (fun k => ?_) (fun k => ?_) fun k _ => data k
+    by_cases here : dex = r.dex
+    · rw [here]
+      refine of_records (clear_keeps r happened (was _)) (fun k => ?_) (fun k => ?_) fun k _ => data k
       · unfold MarketOf marketAt
         rw [same]
       · unfold PortfolioOf portfolioAt
         rw [same]
-    have records : ∀ k ∈ [mkt.key, pfl.key], (MarketOf d.c d.pid other k ∨ PortfolioOf d.c d.pid other k) ∧
-        (MarketOf d.committed d.pid other k ∨ PortfolioOf d.committed d.pid other k) := by
+    have records : ∀ k ∈ [r.mkt.key, r.pfl.key], (MarketOf d.c d.pid r.dex k ∨ PortfolioOf d.c d.pid r.dex k) ∧
+        (MarketOf d.committed d.pid r.dex k ∨ PortfolioOf d.committed d.pid r.dex k) := by
       intro k mine
       unfold MarketOf PortfolioOf marketAt portfolioAt
       rw [same]
@@ -190,10 +180,7 @@ theorem clear_exact : ExactStep IxOp.clearDeadLeg :=
       · exact ⟨.inl only.2.1, .inl market⟩
       obtain rfl := List.mem_singleton.mp mine
       exact ⟨.inr isPfl, .inr portfolio⟩
-    refine of_elsewhere (was dex) here records fun k not => ?_
-    rw [same]
-    unfold Chain.acctOrEmpty
-    rw [rest k not]
+    exact of_elsewhere (was dex) here records rest
 
 /-- **Every history counts exactly.** -/
 theorem reached_exact_of (ops : OpsStep)

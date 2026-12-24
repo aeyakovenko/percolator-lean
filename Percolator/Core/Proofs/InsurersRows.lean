@@ -151,13 +151,13 @@ theorem closeMarket : InsurersOpStep IxOp.closeMarket :=
       exact .data (congrArg (·.data) paid)
     · exact .data (congrArg (·.data) (call.after_of_onlyChanges ok only (by simp [here, dest])))
 
-/-- The refresh and mode 0 only lend insurance. -/
+/-- The refresh and Op 12 only lend insurance. -/
 theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (ok : r.ok)
     {dex k : Pubkey} (sane : Sane r.c r.pid dex) (is : MarketOf r.c r.pid dex k) : Stays r.sg r.c r.committed k := by
   obtain ⟨only, -, -⟩ := Proofs.PortfolioRan.onlyTheseAccounts r which ok
   have facts : PortfolioOf r.c r.pid r.dex.key r.portfolio.key ∧
       ∀ a ∈ r.markets, (marketAt r.c a.key).dex = r.dex.key := by
-    rcases which with h | ⟨h, -⟩
+    rcases which with h | h
     · cases h
       obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.refresh.wellFormed r
         (Proofs.PortfolioRan.refresh_ran ok)
@@ -174,57 +174,33 @@ theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
   obtain rfl : r.dex.key = dex := (facts.2 a inside).symm.trans is.2.2.2
   have happ : r.Happened := ⟨ok, sane⟩
   exact .committed ok (.of_kept (portfolio_kept r which happ fun x member =>
-    sane.2.2.2 x (portfolio_records r which happ x member).1) sane is)
+    sane.2.2.2 x (.inr (portfolio_records r which happ x member).1)) sane is)
 
 theorem refresh : InsurersOpStep IxOp.refreshLeg :=
-  of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok dex k sane is => by
-    obtain ⟨r, fine, c, pid, -, sg, committed⟩ := PortfolioCalls.refresh d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← sg, ← committed]
-    exact portfolio r (.inl rfl) fine sane is
+  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex k sane is => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio r (.inl rfl) ok sane is
 
 theorem liquidate : InsurersOpStep IxOp.liquidate :=
-  of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok dex k sane is => by
-    obtain ⟨r, fine, c, pid, -, sg, committed, close⟩ := PortfolioCalls.close d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← sg, ← committed]
-    exact portfolio r (.inr close) fine sane is
+  of_handler Proofs.PortfolioRan.close_row fun d ok dex k sane is => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio r (.inr rfl) ok sane is
 
 /-! ### Clearing a dead position -/
 
 /-- It writes the sides of the market and the count of positions, not its money. -/
 theorem clear : InsurersOpStep IxOp.clearDeadLeg :=
   of_handler (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok dex k sane is => by
-    have ran := d.ran ok
-    have allowed := Proofs.ClearPosition.ok_of_ran d.fits ran
-    obtain ⟨mkt, pfl, shape, -, ⟨_, isPfl⟩, -⟩ :=
-      (Proofs.ClearPosition.refusedChangesNothing d.c d.pid d.metas d.sg d.ix d.fits).2 allowed
-    obtain ⟨mkt', pfl', x, j, new, ms, -, -, -, -, -, -, -, wrote⟩ := Proofs.ClearPosition.did d.fits ran
-    obtain ⟨rfl, rfl⟩ : mkt = mkt' ∧ pfl = pfl' := by simpa using shape.symm.trans ms
-    refine .of_keys [mkt.key, pfl.key] (fun q out => wrote.others q out (by simp)) fun m => ?_
+    let r : Audit.ClearPosition.Call :=
+      { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
+    have isPfl := Proofs.ClearPosition.is_portfolio r ok
+    refine .of_keys [r.mkt.key, r.pfl.key] (Proofs.ClearPosition.only r ok) fun m => ?_
     rcases List.mem_cons.mp m with rfl | m
-    · have long : (d.c.acctOrEmpty mkt.key).data.size = 424 := is.2.1
-      cases get : d.c.accts mkt.key with
-      | none =>
-        simp only [Chain.acctOrEmpty, get] at long
-        exact absurd (show (0 : Nat) = 424 from long) (by decide)
-      | some a =>
-        have before : d.c.acctOrEmpty mkt.key = a := by simp only [Chain.acctOrEmpty, get]
-        have written := wrote.written _ List.mem_cons_self (by simp) a get
-        rw [TypedRecord.afterWrites_eq] at written
-        have after : (d.committed.acctOrEmpty mkt.key).data =
-            DslLifecycle.applyWordsBytes a.data (Proofs.ClearPosition.marketPuts new).words := by
-          simp only [Chain.acctOrEmpty, written]
-        rw [before] at long
-        have now : marketAt d.committed mkt.key = { marketAt d.c mkt.key with
-            oiLong := new.oiLong, oiShort := new.oiShort, rawBasisLong := new.rawLong,
-            rawBasisShort := new.rawShort, activeLegs := new.activeLegs } := by
-          unfold marketAt
-          rw [after, before, Proofs.ClearPosition.marketPuts, Rec.Market.readBytes_set _ _ (by omega)]
-          rfl
-        unfold Stays
-        rw [now]
-        exact insurance_more (Nat.le_refl _) rfl
+    · have now : marketAt d.committed r.mkt.key = r.m' :=
+        congrArg (fun a : ChainAcct => Rec.Market.readBytes a.data) (Proofs.ClearPosition.committed_same r ok r.mkt.key)
+      unfold Stays
+      rw [now, (Proofs.ClearPosition.market_after r ok).2]
+      exact insurance_more (Nat.le_refl _) rfl
     · rw [List.mem_singleton.mp m] at is
       exact no_market is isPfl.2.1 (by decide)
 

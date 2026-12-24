@@ -254,14 +254,13 @@ def ClosedAtAYoungPrice : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
     in resolved markets and several broke positions do not block. Both calls need all my markets writable in one
     transaction.
     What it needs from the accounts is all listed here. `Sane` and `VaultCovers` are meant to be true of everything the
-    program made. So is the rest: the DEX account holds SOL, and no market has the number 0 (`Numbered`, Proofs/History.lean).
-    The vault may hold any number of tokens but the very largest, 2^64 - 1. -/
+    program made. The vault may hold any number of tokens but the very largest, 2^64 - 1. -/
 def OneOfThemWorks : Prop := ∀ {op : UInt8} (r : Call op) (vault : Pubkey), Sane r.c r.pid r.dex.key →
   VaultCovers r.c r.pid r.dex.key vault → tokens r.c vault < most →
-  DexOf r.c r.pid r.dex.key → (r.c.acctOrEmpty r.dex.key).lamports ≠ 0 →
+  DexOf r.c r.pid r.dex.key →
   PortfolioOf r.c r.pid r.dex.key r.portfolio.key → (r.markets.map (·.key)).Perm (r.mine.map (·.market)) →
   (r.markets.map fun k => (marketAt r.c k.key).marketId.toNat).Pairwise (· < ·) →
-  r.portfolio.writable → (∀ m ∈ r.markets, m.writable ∧ (marketAt r.c m.key).marketId ≠ 0) →
+  r.portfolio.writable → (∀ m ∈ r.markets, m.writable) →
   (r.ix = ⟨#[IxOp.refreshLeg]⟩ → (∀ l ∈ r.mine, ¬ r.Broke l) → r.ok) ∧
   (r.ix = ⟨#[IxOp.liquidate]⟩ → (∃ l ∈ r.mine, r.Broke l) → (∀ l ∈ r.mine, r.Broke l →
     (r.m l).status = STATUS_WINDDOWN ∨ ((r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l))) → r.ok)
@@ -287,18 +286,5 @@ def Examples : Prop :=
   close (fun r => ∃ l ∈ r.mine, r.Broke l ∧ (r.m l).status = STATUS_WINDDOWN) ∧
   -- the older market is paid, the newer one gets the bad debt
   close (fun r => ∃ a ∈ r.mine, ∃ b ∈ r.mine, a.marketId < b.marketId ∧ 0 < r.debt a ∧ ¬ r.Broke a ∧ r.Broke b)
-
-/-! ### Price-age checks of today that must stay, each in its own handler
-
-* Trade: opening (mode 0), and hand-off (modes 2 and 3) in an active market: the traded market's price is young.
-  Reducing (mode 1) needs none.
-* Trade and Liquidate: an unpaid gain counts for margin only if its market is active and its price is young.
-* TradeWithMatcher: Core tells the matcher that the price is old, and the standard matcher refuses to quote. The limit
-  matcher checks the market itself.
-* Takeover (Op 15) and Op 12: young price in the liquidated market. Op 12 also works while a market winds down.
-* StartWindDown: the opposite, the price is too old.
-* Withdraw: NONE today. Decided: a young price in every active market where the trader has a position.
-* Vault: a deposit needs a price of this slot in every market, a request to withdraw needs it in active markets, a
-  takeover in the taken market. The withdrawal itself needs none. -/
 
 end Percolator.Core.Audit.PortfolioText

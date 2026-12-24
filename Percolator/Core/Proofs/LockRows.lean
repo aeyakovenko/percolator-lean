@@ -154,32 +154,25 @@ theorem claim_lock : LockOpStep IxOp.claimResolved :=
 
 theorem clear_lock : LockOpStep IxOp.clearDeadLeg :=
   of_handler (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok dex p sane is => by
-    have ran := d.ran ok
-    have allowed := Proofs.ClearPosition.ok_of_ran d.fits ran
-    obtain ⟨mkt, pfl, shape, ⟨dm, isMkt⟩, ⟨dx, isPfl⟩, -⟩ :=
-      (Proofs.ClearPosition.refusedChangesNothing d.c d.pid d.metas d.sg d.ix d.fits).2 allowed
-    obtain ⟨mkt', pfl', x, j, new, ms, -, -, -, -, -, -, -, wrote⟩ := Proofs.ClearPosition.did d.fits ran
-    obtain ⟨rfl, rfl⟩ : mkt = mkt' ∧ pfl = pfl' := by simpa using shape.symm.trans ms
+    let r : Audit.ClearPosition.Call :=
+      { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
+    have isMkt := (Proofs.ClearPosition.onlyIf.1 r ok).2.2.2.1
     refine of_subset sane is fun l' mem => ?_
-    by_cases mine : p = pfl.key
+    by_cases mine : p = r.pfl.key
     rotate_left
-    · have other : p ≠ mkt.key := fun same => by
-        have size : (d.c.acctOrEmpty mkt.key).data.size = 424 := isMkt.2.1
+    · have other : p ≠ r.mkt.key := fun same => by
+        have size : (d.c.acctOrEmpty r.mkt.key).data.size = 424 := isMkt.2.2.1
         rw [← same, is.2.1] at size
         exact absurd size (by decide)
       have eq : d.committed.acctOrEmpty p = d.c.acctOrEmpty p :=
-        wrote.others p (by simp [other, mine]) (by simp)
+        Proofs.ClearPosition.only r ok p (by simp [other, mine])
       unfold sided positions at mem ⊢
       rwa [eq] at mem
-    subst mine
-    have bounds : AgaveTxBounds d.c [mkt, pfl] d.sg d.ix := shape ▸ d.fits
-    have allowed' : Audit.ClearPosition.clearOk d.c d.pid [mkt, pfl] d.sg d.ix = true := shape ▸ allowed
-    have sameDex : dx = dex := isPfl.2.2.2.symm.trans is.2.2.2
-    let r : Audit.ClearPosition.Clear :=
-      ⟨d.c, d.pid, dex, d.sg, d.ix, mkt, pfl, bounds, d.opcode.2, allowed', sane, sameDex ▸ isPfl⟩
-    obtain ⟨i, l, n', f⟩ := Proofs.ClearPosition.facts r
-    rw [shape] at ran
-    have now : d.committed.acctOrEmpty pfl.key = r.after.acctOrEmpty pfl.key := Never.clear_same r ran _
+    rw [mine] at is mem ⊢
+    have sameDex : r.dex = dex := is.2.2.2
+    obtain ⟨i, l, n', f⟩ := Proofs.ClearPosition.facts r ⟨ok, sameDex ▸ sane⟩
+    have now : d.committed.acctOrEmpty r.pfl.key = r.after.acctOrEmpty r.pfl.key :=
+      Proofs.ClearPosition.committed_same r ok _
     unfold sided at mem ⊢
     obtain ⟨has, side⟩ := List.mem_filter.mp mem
     refine List.mem_filter.mpr ⟨?_, side⟩
@@ -191,10 +184,10 @@ theorem clear_lock : LockOpStep IxOp.clearDeadLeg :=
     by_cases cleared : j' = i
     · subst cleared
       by_cases gain : l.posPnl = 0
-      · have empty : positionIn (r.after.acctOrEmpty pfl.key).data j' = noPosition := f.places.2.2 gain
+      · have empty : positionIn (r.after.acctOrEmpty r.pfl.key).data j' = noPosition := f.places.2.2 gain
         rw [empty] at active
         exact absurd active (by decide)
-      · have flat : positionIn (r.after.acctOrEmpty pfl.key).data j' = Proofs.ClearPosition.flatOf l :=
+      · have flat : positionIn (r.after.acctOrEmpty r.pfl.key).data j' = Proofs.ClearPosition.flatOf l :=
           f.places.2.1 gain
         rw [flat] at side
         exact absurd (of_decide_eq_true side) (fun h => h rfl)
@@ -257,18 +250,14 @@ theorem portfolio_lock {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   exact Nat.le_min.mpr ⟨Nat.le_trans (Nat.min_le_left _ _) scaled, Nat.min_le_right _ _⟩
 
 theorem refresh_lock : LockOpStep IxOp.refreshLeg :=
-  of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok dex p sane is => by
-    obtain ⟨r, fine, c, pid, -, -, committed⟩ := PortfolioCalls.refresh d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← committed]
-    exact portfolio_lock r (.inl rfl) fine dex p sane is
+  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex p sane is => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_lock r (.inl rfl) ok dex p sane is
 
 theorem liquidate_lock : LockOpStep IxOp.liquidate :=
-  of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok dex p sane is => by
-    obtain ⟨r, fine, c, pid, -, -, committed, close⟩ := PortfolioCalls.close d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← committed]
-    exact portfolio_lock r (.inr close) fine dex p sane is
+  of_handler Proofs.PortfolioRan.close_row fun d ok dex p sane is => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_lock r (.inr rfl) ok dex p sane is
 
 /-! ### Every row -/
 

@@ -1,7 +1,7 @@
 import LeanSVM.Verify.TransactionStepFacts
 import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.PromiseHandler
-import Percolator.Core.Impl.ClearPositionDsl
+import Percolator.Core.Audit.ClearPosition
 import Percolator.Core.Proofs.Resolve
 
 /-!
@@ -208,6 +208,7 @@ theorem safe (now : UInt64) : (clear now).toUpdateN.Safe := by
 /-! ### A call that succeeded -/
 
 open LeanSVM.Verify.CheckedDispatch
+open Percolator.Core.Audit.ClearPosition (Call)
 
 theorem entry_eq : clearEntry =
     exactly Clear.count (Handler.entry clear LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument :=
@@ -224,30 +225,29 @@ def portfolioPuts (s : Seen) (n : Closed) : LeanSVM.Writes :=
   Rec.Portfolio.set [.capital n.capital, .totalLockedMm n.totalLocked, .totalMm n.totalMm, .totalIm n.totalIm]
     (placeAfter s .nil)
 
-variable {c c' : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-  {calls : List CpiCall}
+/-- A call runs the declared handler, on exactly two accounts. -/
+theorem routed : Attempt.Routes clearEntry IxOp.clearDeadLeg (CheckedDispatch.exactly Clear.count
+    (Handler.entry clear getClockSlot PErr.aliasedAccounts) Err.invalidArgument) :=
+  entry_eq ▸ fun _ _ _ _ _ _ _ _ _ _ => rfl
 
-/-- What every successful run of the handler did. -/
-theorem did (bounds : AgaveTxBounds c ms sg ix) (ran : RanCalling clearEntry c ms sg ix pid c' calls) :
-    ∃ mkt pfl x j new, ms = [mkt, pfl] ∧ x.key 0 = mkt.key ∧ x.key 1 = pfl.key ∧ Saw x c ms sg ix pid ∧
-      (∀ q ∈ (clear c.slot).specs, q.2.Sat x q.1) ∧ Read x j ∧ (closeOne (seenOf x j)).eval = .ok new ∧
-      mkt.key ≠ pfl.key ∧
-      WroteBut c c' pid [(mkt.key, (marketPuts new).words), (pfl.key, (portfolioPuts (seenOf x j) new).words)] [] := by
-  rw [entry_eq] at ran
-  obtain ⟨two, ran⟩ := RanCalling.exactly bounds ran (show 2 < 2 ^ 64 by decide)
+theorem exactCount : Call.ExactlyThisManyAccounts := fun d ok =>
+  (RanCalling.exactly d.fits (d.ran_routed routed ok) (show 2 < 2 ^ 64 by decide)).1
+
+/-- What every successful call did. -/
+theorem did (d : Call) (ok : d.ok) : ∃ j new, Saw d.inputs d.c d.metas d.sg d.ix d.pid ∧
+    (∀ q ∈ (clear d.c.slot).specs, q.2.Sat d.inputs q.1) ∧ Read d.inputs j ∧
+    (closeOne (seenOf d.inputs j)).eval = .ok new ∧ d.mkt.key ≠ d.pfl.key ∧
+    WroteBut d.c d.committed d.pid
+      [(d.mkt.key, (marketPuts new).words), (d.pfl.key, (portfolioPuts (seenOf d.inputs j) new).words)] [] := by
+  obtain ⟨_, ran⟩ := RanCalling.exactly d.fits (d.ran_routed routed ok) (show 2 < 2 ^ 64 by decide)
   obtain ⟨count, v, new, saw, sat, read, computed, apart, _, wrote⟩ :=
-    Handler.ran_quiet clear (safe _) (bounded _) (fun _ _ _ _ => rfl) bounds ran (show 2 < 2 ^ 64 by decide)
+    Handler.ran_quiet clear (safe _) (bounded _) (fun _ _ _ _ => rfl) d.fits ran (show 2 < 2 ^ 64 by decide)
   obtain ⟨j, checks, rfl⟩ := (read_iff _ _ _).mp read
-  match ms, two with
-  | [mkt, pfl], _ =>
-    have keys := saw.keys
-    simp only [List.take, List.map, List.ofFn_succ, List.ofFn_zero, List.cons.injEq] at keys
-    exact ⟨mkt, pfl, _, j, new, rfl, keys.1.symm, keys.2.1.symm, saw, sat, checks, computed,
-      fun e => apart 0 1 (by decide) (keys.1.symm.trans (e.trans keys.2.1)), by
-        have k0 := keys.1
-        have k1 := keys.2.1
-        rw [k0, k1]
-        exact wrote⟩
+  have k0 := d.key_eq saw Clear.mkt
+  have k1 := d.key_eq saw Clear.pfl
+  refine ⟨j, new, saw, sat, checks, computed, fun e => apart 0 1 (by decide) (k0.symm.trans (e.trans k1)), ?_⟩
+  rw [show d.mkt.key = _ from k0, show d.pfl.key = _ from k1]
+  exact wrote
 
 /-! ### The pure step -/
 

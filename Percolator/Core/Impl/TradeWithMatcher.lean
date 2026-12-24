@@ -64,7 +64,7 @@ def order : View 18 Order := do
 
 /-! ### The checks on the accounts -/
 
-def reads : Reads 7 2 96 424 18 Read MarketAsk Position Order where
+def reads : Reads 7 1 96 424 18 Read MarketAsk Position Order where
   max := MAX_PASSED_MARKETS
   specs := [(0, dexSpec), (1, portfolioSpec), (3, portfolioSpec),
             (5, { writable := true, minSize := UInt64.ofNat MatcherAnswerAt.size })]
@@ -96,7 +96,7 @@ def reads : Reads 7 2 96 424 18 Read MarketAsk Position Order where
   maker := holdings 3
   row := marketAsk
   position := position
-  legFirst := 2
+  legFirst := 1
   leg := order
   size o := o.qty
 
@@ -130,7 +130,8 @@ market's number and mark, and the band around it. The limit is not told. -/
   Scalar.require (limit != 0) Err.invalidInstructionData
   let side := sideOf m q
   let had ← checkedAdd q.long q.short
-  let contracts ← Settle.contractsOf side had
+  -- rounded down, as the fill counts them
+  let contracts ← TradeFill.worth side had
   let old : UInt64 := if isActive m.word0 && Portfolio.young m.mark slot m.lastSlot m.maxStale then 0 else 1
   let cut := if ((m.long.units ^^^ m.long.contracts) ||| (m.short.units ^^^ m.short.contracts)) == 0 then 0 else 1
   let makerSide := pick q.long SIDE_LONG.toUInt64 (pick q.short SIDE_SHORT.toUInt64 SIDE_FLAT.toUInt64)
@@ -140,7 +141,7 @@ market's number and mark, and the band around it. The limit is not told. -/
 /-- The request to the matcher is a `MatcherRequest` (`Percolator.MatcherRequest`): the head, with the number of rows
 and the request's number, then one `Row` per traded market. The matcher answers in its own account: `MRET`, status 0,
 the request's number, then price and quantity for each row (`MatcherAnswerAt`). -/
-def asks : Asks 7 2 16 Read MarketAsk Position Order Quote Unit St Row where
+def asks : Asks 7 1 16 Read MarketAsk Position Order Quote Unit St Row where
   start _ slot := ⟨0, 0, 0, 0, 0, 0, 0, 0, 0, slot, 0, 0⟩
   look s a o m p q := do
     let (counts, credT, credM) ← lookCalc a.capT a.capM o.qty s.slot s.counts s.credT s.credM m p q
@@ -205,7 +206,7 @@ def perAnswer : PerAnswer 96 424 Market Position Order Quote Unit St Stepped whe
 
 
 /-- The whole operation. -/
-def call : OfferCall 7 2 16 96 424 18 Read MarketAsk Position Order Quote Unit St Row Stepped Top Sums Held Market
+def call : OfferCall 7 1 16 96 424 18 Read MarketAsk Position Order Quote Unit St Row Stepped Top Sums Held Market
     Position :=
   ⟨reads, asks, perAnswer, atEnd⟩
 

@@ -126,7 +126,7 @@ theorem windDown {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex v
     c := c, pid := pid, sg := [], ix := ByteArray.mk #[IxOp.startWindDown], metas := [writable mkt],
     cpi := defaultCpiHandler, linked := [], returns := fun _ _ => none, enough := Nat.le_refl _, fits := fits,
     opcode := by decide, policy := defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked := unlinked_nil }
-  have lives := r.sane.2.2.2 mkt (.inl is)
+  have lives := r.sane.2.2.2 mkt (.inr (.inl is))
   have record : Audit.Cranks.MarketAt d.mkt.old d.pid := ⟨lives, is.1, is.2.1, is.2.2.1⟩
   have up : d.mkt.writable := by
     change metaIsWritable [writable mkt] mkt = true
@@ -213,7 +213,7 @@ theorem resolve {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex va
     have le := UInt64.le_iff_toNat_le.mp limits.2.2.2.2.1
     rw [shortZ] at le
     exact UInt64.toNat_inj.mp (Nat.le_zero.mp le)
-  have lives := r.sane.2.2.2 mkt (.inl is)
+  have lives := r.sane.2.2.2 mkt (.inr (.inl is))
   have record : Audit.Resolve.MarketAt d.mkt.old d.pid := ⟨lives, is.1, is.2.1, is.2.2.1⟩
   have up : d.mkt.writable := by
     change metaIsWritable [writable mkt] mkt = true
@@ -307,8 +307,8 @@ theorem claim {c : Chain} {pid dex vault mkt p : Pubkey} (r : Ready c pid dex va
     simp only [owedByAll, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, m, q] at all
     have few := r.few
     omega
-  have livesM := r.sane.2.2.2 mkt (.inl is)
-  have livesP := r.sane.2.2.2 p (.inr isP)
+  have livesM := r.sane.2.2.2 mkt (.inr (.inl is))
+  have livesP := r.sane.2.2.2 p (.inr (.inr isP))
   have record : Audit.Resolve.MarketAt d.mkt.old d.pid := ⟨livesM, is.1, is.2.1, is.2.2.1⟩
   have pRecord : Audit.Resolve.PortfolioAt d.pfl.old d.pid := ⟨livesP, isP.1, isP.2.1, isP.2.2.1⟩
   have up : d.mkt.writable ∧ d.pfl.writable := by

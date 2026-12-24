@@ -1,6 +1,6 @@
 import Percolator.Core.Proofs.UntouchedStep
 import Percolator.Core.Proofs.PaysRows
-import Percolator.Core.Proofs.PortfolioCalls
+import Percolator.Core.Proofs.PortfolioSteps
 import Percolator.Core.Proofs.PortfolioTotals
 import Percolator.Core.Proofs.PortfolioThen
 
@@ -180,30 +180,21 @@ theorem closeMarket_same : SameOpStep IxOp.closeMarket :=
 
 theorem clear_left : UntouchedOpStep IxOp.clearDeadLeg :=
   of_handler (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok dex p sane is stranger => by
-    have ran := d.ran ok
-    have allowed := Proofs.ClearPosition.ok_of_ran d.fits ran
-    obtain ⟨mkt, pfl, shape, ⟨dm, isMkt⟩, ⟨dx, isPfl⟩, -⟩ :=
-      (Proofs.ClearPosition.refusedChangesNothing d.c d.pid d.metas d.sg d.ix d.fits).2 allowed
-    obtain ⟨mkt', pfl', x, j, new, ms, -, -, -, -, -, -, -, wrote⟩ := Proofs.ClearPosition.did d.fits ran
-    obtain ⟨rfl, rfl⟩ : mkt = mkt' ∧ pfl = pfl' := by simpa using shape.symm.trans ms
-    refine of_keys (d := d) [mkt.key, pfl.key] (fun q out => wrote.others q out (by simp)) fun m => ?_
+    let r : Audit.ClearPosition.Call :=
+      { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
+    have isPfl := Proofs.ClearPosition.is_portfolio r ok
+    have isMkt := (Proofs.ClearPosition.onlyIf.1 r ok).2.2.2.1
+    refine of_keys (d := d) [r.mkt.key, r.pfl.key] (Proofs.ClearPosition.only r ok) fun m => ?_
     rcases List.mem_cons.mp m with same | m
-    · exact (not_sized is same isMkt.2.1 (by decide)).elim
+    · exact (not_sized is same isMkt.2.2.1 (by decide)).elim
     rw [List.mem_singleton.mp m] at is stranger ⊢
-    have bounds : AgaveTxBounds d.c [mkt, pfl] d.sg d.ix := shape ▸ d.fits
-    have allowed' : Audit.ClearPosition.clearOk d.c d.pid [mkt, pfl] d.sg d.ix = true := shape ▸ allowed
-    have sameDex : dx = dex := isPfl.2.2.2.symm.trans is.2.2.2
-    let r : Audit.ClearPosition.Clear :=
-      ⟨d.c, d.pid, dex, d.sg, d.ix, mkt, pfl, bounds, d.opcode.2, allowed', sane, sameDex ▸ isPfl⟩
-    obtain ⟨i, l, n', f⟩ := Proofs.ClearPosition.facts r
-    have held : mkt.key ∈ marketKeys d.c pfl.key := by
+    have sameDex : r.dex = dex := is.2.2.2
+    obtain ⟨i, l, n', f⟩ := Proofs.ClearPosition.facts r ⟨ok, sameDex ▸ sane⟩
+    have held : r.mkt.key ∈ marketKeys d.c r.pfl.key := by
       refine List.mem_map.mpr ⟨l, List.mem_filter.mpr ⟨List.mem_map.mpr ⟨i, List.mem_range.mpr f.small, f.here⟩, ?_⟩,
         f.market⟩
       exact decide_eq_true f.used
-    have inside : mkt ∈ d.metas := by
-      rw [shape]
-      exact List.mem_cons_self
-    exact absurd rfl (stranger.2.2 _ held mkt inside)
+    exact absurd rfl (stranger.2.2 _ held _ (List.getElem_mem _))
 
 open Percolator.Core.Audit.Withdraw in
 theorem withdraw_left : UntouchedOpStep IxOp.withdrawCollateral :=
@@ -366,20 +357,14 @@ theorem portfolio_left {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   · exact Nat.le_of_eq kept.symm
 
 theorem refresh_left : UntouchedOpStep IxOp.refreshLeg :=
-  of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok dex p sane is stranger => by
-    obtain ⟨r, fine, c, pid, metas, sg, committed⟩ := PortfolioCalls.refresh d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← metas, ← sg] at stranger
-    rw [← c, ← committed]
-    exact portfolio_left r (.inl rfl) fine dex p sane is stranger
+  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex p sane is stranger => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_left r (.inl rfl) ok dex p sane is stranger
 
 theorem liquidate_left : UntouchedOpStep IxOp.liquidate :=
-  of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok dex p sane is stranger => by
-    obtain ⟨r, fine, c, pid, metas, sg, committed, close⟩ := PortfolioCalls.close d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← metas, ← sg] at stranger
-    rw [← c, ← committed]
-    exact portfolio_left r (.inr close) fine dex p sane is stranger
+  of_handler Proofs.PortfolioRan.close_row fun d ok dex p sane is stranger => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_left r (.inr rfl) ok dex p sane is stranger
 
 /-! ### Every row -/
 

@@ -100,61 +100,19 @@ theorem claim_lent : LentOpStep IxOp.claimResolved :=
     have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
     exact claim_owes { d with enough := Nat.le_of_eq count.symm } ok dex k owes
 
-/-- Op 13 has its own form of call, so it is matched up first. -/
-theorem clear_lent : LentOpStep IxOp.clearDeadLeg := by
-  intro dep dex k c c' metas sg data calls entry sane sane' _ _ byte step owes
-  refine Pays.of_call (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry)
-    (Q := fun b => (∀ x, Sane b dep.progId x) → Owes b dep.progId dex k) entry byte step
-    (fun d ok pid same _ _ saneAfter => ?_) sane'
-  have ran := d.ran ok
-  have allowed := Proofs.ClearPosition.ok_of_ran d.fits ran
-  obtain ⟨mkt, pfl, shape, -, ⟨other, isPfl⟩, -⟩ :=
-    (Proofs.ClearPosition.refusedChangesNothing d.c d.pid d.metas d.sg d.ix d.fits).2 allowed
-  rw [shape] at ran allowed
-  have bounds : AgaveTxBounds d.c [mkt, pfl] d.sg d.ix := shape ▸ d.fits
-  have all : ∀ x, Sane d.c d.pid x := fun x => by rw [pid, same]; exact sane x
-  let r : Audit.ClearPosition.Clear :=
-    ⟨d.c, d.pid, other, d.sg, d.ix, mkt, pfl, bounds, d.opcode.2, allowed, all other, isPfl⟩
-  have eq : ∀ a, d.committed.acctOrEmpty a = r.after.acctOrEmpty a := Never.clear_same r ran
-  have after := clear_owes r dex k (by
-    change Owes d.c d.pid dex k
-    rw [pid, same]
-    exact owes)
-  have this : Owes d.committed dep.progId dex k := by
-    intro is active
-    have market : marketAt d.committed k = marketAt r.after k := by
-      unfold marketAt
-      rw [eq]
-    have before : MarketOf r.after r.pid dex k := by
-      change MarketOf r.after d.pid dex k
-      rw [pid]
-      unfold MarketOf at is ⊢
-      rwa [eq, market] at is
-    have now := after before (market ▸ active)
-    change Balanced r.after d.pid dex k at now
-    rw [pid] at now
-    have records : ∀ a, (PortfolioOf d.committed dep.progId dex a ↔ PortfolioOf r.after dep.progId dex a) ∧
-        due d.committed a k = due r.after a k := fun a => by
-      refine ⟨by unfold PortfolioOf portfolioAt; rw [eq], ?_⟩
-      unfold due held sided positions
-      rw [eq, market]
-    exact now.frame (Int.le_of_eq (by rw [market])) (fun a is_ _ => ⟨(records a).1.mpr is_, (records a).2⟩)
-      fun a is_ _ => ⟨(records a).1.mp is_, (records a).2⟩
-  exact this
+theorem clear_lent : LentOpStep IxOp.clearDeadLeg :=
+  of_handler (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok dex k sane _ _ owes =>
+    clear_owes { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm } ⟨ok, sane _⟩ dex k owes
 
 theorem refresh_lent : LentOpStep IxOp.refreshLeg :=
-  of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok dex k sane _ fits owes => by
-    obtain ⟨r, fine, c, pid, after, -⟩ := Never.refresh_call d ok
-    rw [← c, ← pid] at sane fits owes
-    rw [← pid, ← after]
-    exact portfolio_owes r (.inl rfl) ⟨fine, sane _⟩ dex k (sane dex) fits owes
+  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex k sane _ fits owes => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_owes r (.inl rfl) ⟨ok, sane _⟩ dex k (sane dex) fits owes
 
 theorem liquidate_lent : LentOpStep IxOp.liquidate :=
-  of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok dex k sane _ fits owes => by
-    obtain ⟨r, isClose, fine, c, pid, after, -⟩ := Never.closeBroken_call d ok
-    rw [← c, ← pid] at sane fits owes
-    rw [← pid, ← after]
-    exact portfolio_owes r (.inr isClose) ⟨fine, sane _⟩ dex k (sane dex) fits owes
+  of_handler Proofs.PortfolioRan.close_row fun d ok dex k sane _ fits owes => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_owes r (.inr rfl) ⟨ok, sane _⟩ dex k (sane dex) fits owes
 
 /-- One for each row of the table. A new row makes this fail until it has its own. -/
 theorem lentOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep op := by

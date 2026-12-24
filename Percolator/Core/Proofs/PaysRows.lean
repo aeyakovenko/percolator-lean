@@ -1,9 +1,9 @@
 import Percolator.Core.Proofs.PaysStep
 import Percolator.Core.Proofs.MarketRows
 import Percolator.Core.Proofs.PortfolioRan
-import Percolator.Core.Proofs.ClearPosition
+import Percolator.Core.Proofs.ClearPositionFacts
 import Percolator.Core.Proofs.HistoryOps
-import Percolator.Core.Proofs.PortfolioCalls
+import Percolator.Core.Proofs.PortfolioSteps
 
 /-! # Every row of the table pays only its own (`PaysOpStep`) -/
 set_option autoImplicit false
@@ -282,52 +282,20 @@ theorem closeMarket_pays : PaysOpStep IxOp.closeMarket :=
 
 theorem clear_pays : PaysOpStep IxOp.clearDeadLeg :=
   of_handler (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok dex k sane is falls => by
-    have ran := d.ran ok
-    have allowed := Proofs.ClearPosition.ok_of_ran d.fits ran
-    obtain ⟨mkt, pfl, shape, -, ⟨dx, isPfl⟩, -⟩ :=
-      (Proofs.ClearPosition.refusedChangesNothing d.c d.pid d.metas d.sg d.ix d.fits).2 allowed
-    obtain ⟨mkt', pfl', x, j, new, ms, -, -, -, -, -, -, -, wrote⟩ := Proofs.ClearPosition.did d.fits ran
-    obtain ⟨rfl, rfl⟩ : mkt = mkt' ∧ pfl = pfl' := by simpa using shape.symm.trans ms
-    refine of_keys (d := d) [mkt.key, pfl.key] (fun q out => wrote.others q out (by simp)) falls fun m => .inl ?_
+    let r : Audit.ClearPosition.Call :=
+      { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
+    have isPfl := Proofs.ClearPosition.is_portfolio r ok
+    refine of_keys (d := d) [r.mkt.key, r.pfl.key] (Proofs.ClearPosition.only r ok) falls fun m => .inl ?_
     rcases List.mem_cons.mp m with first | m
     · rw [first] at is ⊢
-      -- the words written are not the market's money
-      have long : (d.c.acctOrEmpty mkt.key).data.size = 424 := is.2.1
-      cases get : d.c.accts mkt.key with
-      | none =>
-        simp only [Chain.acctOrEmpty, get] at long
-        exact absurd (show (0 : Nat) = 424 from long) (by decide)
-      | some a =>
-        have before : d.c.acctOrEmpty mkt.key = a := by simp only [Chain.acctOrEmpty, get]
-        have written := wrote.written _ List.mem_cons_self (by simp) a get
-        rw [TypedRecord.afterWrites_eq] at written
-        have after : d.committed.acctOrEmpty mkt.key = { a with
-            data := DslLifecycle.applyWordsBytes a.data (Proofs.ClearPosition.marketPuts new).words } := by
-          simp only [Chain.acctOrEmpty, written]
-        rw [before] at long
-        have size : (d.committed.acctOrEmpty mkt.key).data.size = Rec.Market.size.toNat := by
-          rw [after]
-          exact (DslLifecycle.applyWordsBytes_size _ _).trans long
-        have marker : byteArrayReadU32 (d.committed.acctOrEmpty mkt.key).data 0 = Rec.Market.marker := by
-          rw [after]
-          have old := is.2.2.1
-          rw [before] at old
-          exact Rec.Market.set_marker a.data _ (by omega) old
-        have owner : (d.committed.acctOrEmpty mkt.key).owner = d.pid := by
-          rw [after]
-          have old := is.1
-          rwa [before] at old
-        have now : marketAt d.committed mkt.key = { marketAt d.c mkt.key with
-            oiLong := new.oiLong, oiShort := new.oiShort, rawBasisLong := new.rawLong,
-            rawBasisShort := new.rawShort, activeLegs := new.activeLegs } := by
-          unfold marketAt
-          rw [after, before]
-          dsimp only
-          rw [Proofs.ClearPosition.marketPuts, Rec.Market.readBytes_set _ _ (by omega)]
-          rfl
-        refine owed_le is owner size marker (by rw [now]) (Nat.le_of_eq ?_)
-        rw [now]
-        rfl
+      have same : d.committed.acctOrEmpty r.mkt.key = r.after.acctOrEmpty r.mkt.key :=
+        Proofs.ClearPosition.committed_same r ok _
+      obtain ⟨market, counts⟩ := Proofs.ClearPosition.market_after r ok
+      rw [owed_same (c := r.after) (c' := d.committed) (congrArg (·.data) same) (congrArg (·.owner) same)]
+      refine owed_le is market.1 market.2.1 market.2.2.1 (market.2.2.2.trans rfl) (Nat.le_of_eq ?_)
+      change _ = pots r.m'
+      rw [counts]
+      rfl
     · rw [List.mem_singleton.mp m] at is
       exact (no_market is isPfl.2.1 (by decide)).elim
 
@@ -467,20 +435,14 @@ theorem portfolio_payee {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
   exact .inl ⟨r.metas[1], List.getElem_mem long, same ▸ facts.1, held⟩
 
 theorem refresh_pays : PaysOpStep IxOp.refreshLeg :=
-  of_handler (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok dex k sane is falls => by
-    obtain ⟨r, fine, c, pid, metas, sg, committed⟩ := PortfolioCalls.refresh d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← pid, ← committed] at falls
-    rw [← c, ← pid, ← metas, ← sg]
-    exact portfolio_payee r (.inl rfl) fine dex k sane is falls
+  of_handler Proofs.PortfolioRan.refresh_row fun d ok dex k sane is falls => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_payee r (.inl rfl) ok dex k sane is falls
 
 theorem liquidate_pays : PaysOpStep IxOp.liquidate :=
-  of_handler (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok dex k sane is falls => by
-    obtain ⟨r, fine, c, pid, metas, sg, committed, close⟩ := PortfolioCalls.close d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← pid, ← committed] at falls
-    rw [← c, ← pid, ← metas, ← sg]
-    exact portfolio_payee r (.inr close) fine dex k sane is falls
+  of_handler Proofs.PortfolioRan.close_row fun d ok dex k sane is falls => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_payee r (.inr rfl) ok dex k sane is falls
 
 /-! ### Every row -/
 
