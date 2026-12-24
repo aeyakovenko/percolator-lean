@@ -15,7 +15,7 @@ open Percolator.Reward.Proofs.Scalar (ofNat_eq_iff)
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.HandlerContract.Contract
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerCpiWriteback
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Records
 open Percolator.Reward.Audit.StartEpoch
 open Percolator.Reward.Proofs.SubmitBid (patched afterWrites_eq patched_size byte_patched_outside word_patched)
 

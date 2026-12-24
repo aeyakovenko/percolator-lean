@@ -22,7 +22,7 @@ open LeanSVM.Verify.CallRecord
 open scoped LeanSVM.Verify.Query
 open LeanSVM.Verify.MathSpecs LeanSVM.Verify.TxForward LeanSVM.Verify.FrameAuto
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward Percolator.Reward.Audit.SubmitBid
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward Percolator.Reward.Audit.SubmitBid
 
 variable {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
 

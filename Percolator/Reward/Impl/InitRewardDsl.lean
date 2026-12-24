@@ -15,7 +15,7 @@ writes the whole config record. No other program is called.
 
 namespace Percolator.Reward.Handlers
 
-open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.RewardModule
+open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.Reward
 open LeanSVM.Verify (Query Pubkey)
 open LeanSVM.Verify.DslPdaExt (PdaCheck PdaSigner)
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslWritesExt

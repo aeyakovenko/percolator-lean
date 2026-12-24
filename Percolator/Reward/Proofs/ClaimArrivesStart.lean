@@ -11,7 +11,7 @@ namespace Percolator.Reward.Proofs.ClaimArrivesWitness
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open LeanSVM.Verify.HandlerCpiWriteback (acctOrEmpty_key)
-open Percolator Percolator.RewardModule Percolator.Reward.Audit.StartEpoch Percolator.Core.Abi
+open Percolator Percolator.Reward Percolator.Reward.Audit.StartEpoch Percolator.Core.Abi
 open Percolator.Reward.Proofs.StartEpoch (wPid wConfig wEpoch wAuthority)
 open Percolator.Core.Audit.PotPayout (exampleDex)
 

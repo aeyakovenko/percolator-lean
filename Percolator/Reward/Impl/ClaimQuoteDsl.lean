@@ -17,7 +17,7 @@ to the bidder.
 
 namespace Percolator.Reward.Handlers
 
-open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.RewardModule
+open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.Reward
 open LeanSVM.Verify (Query Pubkey splTokenProgId)
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.DslPubkeyQuery
 

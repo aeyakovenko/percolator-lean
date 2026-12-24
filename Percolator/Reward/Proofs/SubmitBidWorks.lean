@@ -16,7 +16,7 @@ namespace Percolator.Reward.Proofs.SubmitBid
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open scoped LeanSVM.Verify LeanSVM.Verify.Query
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward
 open Percolator.Reward.Audit.SubmitBid
 
 /-- What the checks read from an allowed call. -/

@@ -1,4 +1,3 @@
-import Percolator.Verify.TypedRewardModuleSpecs
 import Percolator.Verify.PromiseCertifiedForward
 import Percolator.Verify.PromiseCompBackwardSafety
 import Percolator.Verify.PromiseGovIncRewardFwd
@@ -8,7 +7,6 @@ import Percolator.Verify.InsPoolNav
 import Percolator.Verify.InsPoolRuns
 import Percolator.Verify.InsMinShares
 import Percolator.Verify.InsFirstDeposit
-import Percolator.Verify.RewardResolvedDrain
 import Percolator.Verify.IgnoresBehind
 import Percolator.Verify.HandlerExternalWrote
 import Percolator.Verify.PromiseCompanionFootprints

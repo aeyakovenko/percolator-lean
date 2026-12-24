@@ -54,6 +54,7 @@ transfers, which cannot write its accounts.
 | `TargetClosedOnlyByVeto`, `OneTargetPerProposal` | only `VetoAdd` closes a target; one proposal adds one |
 | `EpochWithinSchedule` | the pools of one epoch together stay within the schedule |
 | `RunningEpochAtItsRate` | the pools of the running epoch are within the voted rate |
+| `PastEpochAtItsRate` | a past epoch's pools stay within the rate that was in force in that epoch |
 | `ClaimsWithinSchedule`, `ClaimsWithinPool` | claims together mint at most the schedule and the pool cap |
 | `PoolWithinCap`, `ClaimNeverShort` | a pool never mints past its cap, and what is left pays every unclaimed score |
 | `UnclaimedScoresFit` | all unclaimed scores of a pool fit together in its total and in what is left of its cap |

@@ -63,8 +63,8 @@ svm_struct Bid marker "BIDR" error Percolator.PErr.invalidMagic where
   | epochId  : u64    @ 104
   | amount   : u64    @ 112
 
-example : Reward.marker = Percolator.RewardModule.MAGIC_REWARD := rfl
-example : Epoch.marker = Percolator.RewardModule.MAGIC_EPOCH := rfl
-example : Bid.marker = Percolator.RewardModule.MAGIC_BID := rfl
+example : Reward.marker = Percolator.Reward.MAGIC_REWARD := rfl
+example : Epoch.marker = Percolator.Reward.MAGIC_EPOCH := rfl
+example : Bid.marker = Percolator.Reward.MAGIC_BID := rfl
 
 end Percolator.Reward.Rec

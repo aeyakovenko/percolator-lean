@@ -28,7 +28,7 @@ set_option autoImplicit false
 
 namespace Percolator.Reward.Audit.SubmitBid
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator.RewardModule Percolator.Reward.Handlers
+open Percolator.Reward Percolator.Reward.Handlers
 
 svm_call Call accounts Bid entry dispatch opcode 2 records config : Rec.Reward, epoch : Rec.Epoch, receipt : Rec.Bid
 

@@ -8,7 +8,7 @@ What the promises call the fields of the config, the epoch and the bid receipt, 
 -/
 namespace Percolator.Reward.Records
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator.RewardModule
+open Percolator.Reward
 
 abbrev rewMagic (d : ByteArray) : UInt32 := byteArrayReadU32 d RewOff.magic.toNat
 abbrev rewPercProg (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.percProg.toNat

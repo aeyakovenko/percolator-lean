@@ -12,7 +12,7 @@ namespace Percolator.Reward.Proofs.SubmitBid
 
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler
 open scoped LeanSVM.Verify LeanSVM.Verify.Query
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward
 
 /-- What a successful bid checked and priced, stated on the accounts it was given. -/
 structure Checked (x : Query.Inputs (Fin 8)) (slot : UInt64) (a : BidRead) (b : BidPlan) : Prop where

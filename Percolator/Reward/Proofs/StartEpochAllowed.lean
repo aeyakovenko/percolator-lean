@@ -16,7 +16,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.Verifi
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.ConstructiveChainAuto
 open scoped LeanSVM.Verify LeanSVM.Verify.Query
 open LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslBoundCpiExt
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Records
 open Percolator.Reward.Audit.StartEpoch
 open Percolator.Reward.Proofs.Scalar (ofNat_eq_iff)
 

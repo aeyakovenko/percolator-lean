@@ -16,7 +16,7 @@ Op 2 `SubmitBid`, as one declared handler. The receipt and the epoch are counted
 
 namespace Percolator.Reward.Handlers
 
-open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.RewardModule
+open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.Reward
 open LeanSVM.Verify (Query Pubkey)
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.DslPubkeyQuery
 

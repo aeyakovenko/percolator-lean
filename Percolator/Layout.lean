@@ -1,10 +1,7 @@
 /-
   Percolator.Layout
   Shared constants, pinned canonical SPL Token Program ID, error codes, and exact
-  zero-copy byte layouts for `percolator-lean` v2 (Realizable Shared Cross-Margin
-  with Provable Per-Market Risk Isolation).
-
-  Single unified codebase: zero engine/program separation.
+  zero-copy byte layouts.
 -/
 import LeanSVM.Verify.TypedStruct
 import LeanSVM.Verify.TypedProgram
@@ -443,27 +440,5 @@ namespace IxOp
   def depositBuffer       : UInt8 := 24
   def withdrawBuffer      : UInt8 := 25
 end IxOp
-
-/-! ### Historical `sol_log_64_` Event Tags (NOT emitted by Core)
-    Core (`percolator.so`) no longer emits these logs (removed in `06b4f17`);
-    constants are retained for backward reference only. Companion modules
-    (e.g. `InsuranceModule`) emit their own tags.
-    Legacy format: `sol_log_64_(tag, arg1, arg2, arg3, arg4)`
-    - `1` (`oracle`)       : `(1, marketId, newPrice, fundSign, fundE6)`
-    - `2` (`trade`)        : `(2, (marketId << 8) | mode, qty, execPrice, markPrice)`
-    - `3` (`liquidate`)    : `(3, (marketId << 8) | mode, rawClose, liqFee, shortfall)`
-    - `4` (`deposit`)      : `(4, portfolioId, amount, newCapital, 0)`
-    - `5` (`withdraw`)     : `(5, portfolioId, amount, newCapital, 0)`
-    - `6` (`forceClose`)   : `(6, marketId, closedQty, remainingOi, slot)`
-    - `7` (`resolve`)      : `(7, marketId, resolvedNum, resolvedDen, 0)`
-    - `9` (`claimReward`)  : `(9, marketId, claimAmt, remainingReward, 0)` -/
-
-namespace EvtTag
-  def oracle       : UInt64 := 1
-  def trade        : UInt64 := 2
-  def liquidate    : UInt64 := 3
-  def withdraw     : UInt64 := 5
-  def resolve      : UInt64 := 7
-end EvtTag
 
 end Percolator

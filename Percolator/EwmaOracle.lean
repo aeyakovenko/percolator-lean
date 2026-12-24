@@ -1,9 +1,7 @@
 /-
   Percolator.EwmaOracle
-  Zero-Key Standalone Feed-Agnostic EWMA & Terminal-Resolution Oracle (`ewma_oracle.so`)
-  for `percolator-lean` v2.
+  Zero-Key Standalone Feed-Agnostic EWMA & Terminal-Resolution Oracle (`ewma_oracle.so`).
 
-  Zero core ABI changes (`Percolator.Program` and `Percolator.OracleAdapter` are 100% untouched!).
   Zero persistent admin/owner/pause/upgrade keys from birth.
   Feed-agnostic: supports all standard feed kinds pinned at birth via `feedKind` / `settleFeedKind`
   (`0 = Custom`, `1 = Pyth PriceUpdateV2`, `2 = Chainlink OCR2`, `3 = Switchboard 128b`).

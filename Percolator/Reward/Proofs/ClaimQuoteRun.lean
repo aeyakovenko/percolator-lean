@@ -21,7 +21,7 @@ open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM
 open scoped LeanSVM.Verify.Query
 open LeanSVM.Verify.TxForward LeanSVM.Verify.FrameAuto
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.ClaimQuote
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.ClaimQuote
 
 theorem claim_safe (now : UInt64) : (claimQuote now).toUpdateN.Safe := by
   refine (claimQuote now).toVerifiedHandlerN.safe

@@ -12,7 +12,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.History
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.History
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
 open Percolator.Reward.Audit.StartEpoch
 
 /-- Apart from the config and the epoch it takes nothing from an account of the program. -/

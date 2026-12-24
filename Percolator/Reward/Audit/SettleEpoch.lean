@@ -42,7 +42,7 @@ set_option autoImplicit false
 
 namespace Percolator.Reward.Audit.SettleEpoch
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator.RewardModule Percolator.Reward.Handlers
+open Percolator.Reward Percolator.Reward.Handlers
 
 svm_call Call accounts Settle entry dispatch opcode 3 records config : Rec.Reward, epoch : Rec.Epoch
 

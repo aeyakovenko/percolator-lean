@@ -17,7 +17,7 @@ set_option autoImplicit false
 
 namespace Percolator.Reward.Audit.History
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator.RewardModule Percolator.Reward.Handlers
+open Percolator.Reward Percolator.Reward.Handlers
 open Percolator.Reward.Audit
 
 local notation "entry" => Percolator.Reward.Handlers.dispatch

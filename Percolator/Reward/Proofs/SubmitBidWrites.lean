@@ -14,7 +14,7 @@ namespace Percolator.Reward.Proofs.SubmitBid
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.HandlerContract.Contract
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerCpiWriteback
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.SubmitBid
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.SubmitBid
 
 /-- The data after the words are written, one patch after the other. -/
 def patched (data : ByteArray) : Contract.Words → ByteArray

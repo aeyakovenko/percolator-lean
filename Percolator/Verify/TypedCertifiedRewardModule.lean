@@ -10,7 +10,7 @@ import Percolator.Reward.Proofs.ClaimQuoteWorks
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedRewardModule
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
-open Percolator Percolator.RewardModule LeanSVM.Verify.CheckedDispatch
+open Percolator Percolator.Reward LeanSVM.Verify.CheckedDispatch
 def expectedElfSize : Nat := 36648
 def expectedSha256Hex : String := "e6263938fc8a9d21739e05cee68378140ae6006538d8018fbedddc4b7feccc71"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :

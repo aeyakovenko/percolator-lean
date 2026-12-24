@@ -12,7 +12,7 @@ namespace Percolator.Reward.Proofs.ClaimQuote
 
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open scoped LeanSVM.Verify LeanSVM.Verify.Query
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Records
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Records
 open Percolator.Reward.Proofs.Scalar (add_ok mulDiv_ok)
 
 /-- What the read of a successful run checked, and what it returned. -/

@@ -13,7 +13,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.History
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Audit.History
+open Percolator Percolator.Reward Percolator.Reward.Audit.History
 
 /-- Of the config only the current epoch, the rate and the running sums differ. -/
 def SameReward (a b : Reward.Rec.Reward) : Prop :=
