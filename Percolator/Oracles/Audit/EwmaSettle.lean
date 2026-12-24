@@ -19,7 +19,7 @@ namespace Percolator.Oracles.Audit.EwmaSettle
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.EwmaOracle
 open Percolator.Oracle Percolator.OracleAdapter
-open Percolator.Oracles.Audit.EwmaCrankProgram (Quoted)
+open Percolator.Oracles.Audit.EwmaCrankProgram (Quoted see)
 
 /-- A word of the config. -/
 def cfgWord (x : Query.Inputs (Fin 4)) (off : UInt64) : UInt64 := byteArrayReadU64 (x.acct 0).data off.toNat
@@ -37,33 +37,14 @@ def Pinned (x : Query.Inputs (Fin 4)) (kind : UInt8) : Prop :=
   x.key 2 = (Key.field 0 Rec.Oracle.settleFeedOff).get x ∧
   (x.acct 2).owner = (Key.field 0 Rec.Oracle.settleFeedOwnerOff).get x
 
-/-- A Custom quote within the age limit, published at or after expiry. What a feed gives is
-`EwmaCrankProgram.Quoted`; only a used quote settles. -/
-def CustomQuoted (x : Query.Inputs (Fin 4)) (now : Handler.ClockNow)
+/-- A quote of a format that counts in slots (`kind` is not Pyth) within the age limit, published at
+or after expiry. What a feed gives is `EwmaCrankProgram.Quoted`; only a used quote settles. -/
+def FeedQuoted (kind : UInt8) (x : Query.Inputs (Fin 4)) (now : Handler.ClockNow)
     (q : Quote) : Prop :=
-  Pinned x Percolator.OracleAdapter.FEED_CUSTOM ∧
-  ∃ s, (seeCustom (l := 2) (2 : Fin 4) ⟨now.slot, 0⟩).eval x = .ok s ∧
-    Quoted false s ⟨now.slot, 0⟩
-      (sinceExpiry (ageLimit x Percolator.OracleAdapter.FEED_CUSTOM) now.slot
-        (cfgWord x Rec.Oracle.expirySlotOff)) q
-
-/-- A Chainlink quote within the age limit, published at or after expiry. -/
-def ChainlinkQuoted (x : Query.Inputs (Fin 4)) (now : Handler.ClockNow)
-    (q : Quote) : Prop :=
-  Pinned x Percolator.OracleAdapter.FEED_CHAINLINK ∧
-  ∃ s, (seeChainlink (l := 2) (2 : Fin 4) ⟨now.slot, 0⟩).eval x = .ok s ∧
-    Quoted false s ⟨now.slot, 0⟩
-      (sinceExpiry (ageLimit x Percolator.OracleAdapter.FEED_CHAINLINK) now.slot
-        (cfgWord x Rec.Oracle.expirySlotOff)) q
-
-/-- A Switchboard quote within the age limit, published at or after expiry. -/
-def SwitchboardQuoted (x : Query.Inputs (Fin 4)) (now : Handler.ClockNow)
-    (q : Quote) : Prop :=
-  Pinned x Percolator.OracleAdapter.FEED_SWITCHBOARD ∧
-  ∃ s, (seeSwitchboard (l := 2) (2 : Fin 4) ⟨now.slot, 0⟩).eval x = .ok s ∧
-    Quoted false s ⟨now.slot, 0⟩
-      (sinceExpiry (ageLimit x Percolator.OracleAdapter.FEED_SWITCHBOARD) now.slot
-        (cfgWord x Rec.Oracle.expirySlotOff)) q
+  Pinned x kind ∧
+  ∃ s, (see kind (2 : Fin 4) false (.field 0 Rec.Oracle.settleFeedIdOff) ⟨now.slot, now.unixTime⟩).eval x = .ok s ∧
+    Quoted false s ⟨now.slot, now.unixTime⟩
+      (sinceExpiry (ageLimit x kind) now.slot (cfgWord x Rec.Oracle.expirySlotOff)) q
 
 /-- A Pyth quote within the age limit in seconds, posted at or after expiry. The post slot is chosen
 by whoever posts, so the publish time must also be no older than the time since expiry, at three
@@ -73,11 +54,11 @@ def PythQuoted (x : Query.Inputs (Fin 4)) (now : Handler.ClockNow)
   let posted := byteArrayReadU64 (x.acct 2).data PythOff.postedSlot.toNat
   let published := byteArrayReadU64 (x.acct 2).data PythOff.publishTime.toNat
   let expiry := cfgWord x Rec.Oracle.expirySlotOff
-  Pinned x Percolator.OracleAdapter.FEED_PYTH_V2 ∧
+  Pinned x FEED_PYTH_V2 ∧
   (∃ s, (seePyth (l := 2) (2 : Fin 4) ⟨now.slot, now.unixTime⟩
     ((byteArrayRead (x.acct 0).data Rec.Oracle.flagsOff.toNat &&& FLAG_PIN_SETTLE_FID) != 0)
     (.field 0 Rec.Oracle.settleFeedIdOff)).eval x = .ok s ∧
-    Quoted true s ⟨now.slot, now.unixTime⟩ (ageLimit x Percolator.OracleAdapter.FEED_PYTH_V2) q) ∧
+    Quoted true s ⟨now.slot, now.unixTime⟩ (ageLimit x FEED_PYTH_V2) q) ∧
   expiry ≤ posted ∧
   (now.unixTime < published ∨ now.unixTime - published ≤ (now.slot - expiry) / 3)
 
@@ -161,20 +142,20 @@ def OnlyKinds : Prop :=
   ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
     (calls : List CpiCall), AgaveTxBounds c ms sg ix →
     RanCalling dispatch c ms sg ix pid c' calls → byteArrayRead ix 0 = 2 →
-    2 ≤ ix.size ∧ (byteArrayRead ix 1 = Percolator.OracleAdapter.FEED_CUSTOM ∨
-      byteArrayRead ix 1 = Percolator.OracleAdapter.FEED_PYTH_V2 ∨
-      byteArrayRead ix 1 = Percolator.OracleAdapter.FEED_CHAINLINK ∨
-      byteArrayRead ix 1 = Percolator.OracleAdapter.FEED_SWITCHBOARD)
+    2 ≤ ix.size ∧ (byteArrayRead ix 1 = FEED_CUSTOM ∨
+      byteArrayRead ix 1 = FEED_PYTH_V2 ∨
+      byteArrayRead ix 1 = FEED_CHAINLINK ∨
+      byteArrayRead ix 1 = FEED_SWITCHBOARD)
 
 structure SettlePromises : Prop where
-  custom      : SettleOfKind Percolator.OracleAdapter.FEED_CUSTOM CustomQuoted
-  pyth        : SettleOfKind Percolator.OracleAdapter.FEED_PYTH_V2 PythQuoted
-  chainlink   : SettleOfKind Percolator.OracleAdapter.FEED_CHAINLINK ChainlinkQuoted
-  switchboard : SettleOfKind Percolator.OracleAdapter.FEED_SWITCHBOARD SwitchboardQuoted
+  custom      : SettleOfKind FEED_CUSTOM (FeedQuoted FEED_CUSTOM)
+  pyth        : SettleOfKind FEED_PYTH_V2 PythQuoted
+  chainlink   : SettleOfKind FEED_CHAINLINK (FeedQuoted FEED_CHAINLINK)
+  switchboard : SettleOfKind FEED_SWITCHBOARD (FeedQuoted FEED_SWITCHBOARD)
   onlyKinds   : OnlyKinds
-  customWorks      : SettleWorks Percolator.OracleAdapter.FEED_CUSTOM CustomQuoted
-  pythWorks        : SettleWorks Percolator.OracleAdapter.FEED_PYTH_V2 PythQuoted
-  chainlinkWorks   : SettleWorks Percolator.OracleAdapter.FEED_CHAINLINK ChainlinkQuoted
-  switchboardWorks : SettleWorks Percolator.OracleAdapter.FEED_SWITCHBOARD SwitchboardQuoted
+  customWorks      : SettleWorks FEED_CUSTOM (FeedQuoted FEED_CUSTOM)
+  pythWorks        : SettleWorks FEED_PYTH_V2 PythQuoted
+  chainlinkWorks   : SettleWorks FEED_CHAINLINK (FeedQuoted FEED_CHAINLINK)
+  switchboardWorks : SettleWorks FEED_SWITCHBOARD (FeedQuoted FEED_SWITCHBOARD)
 
 end Percolator.Oracles.Audit.EwmaSettle

@@ -16,6 +16,7 @@ open LeanSVM.Verify.CheckedDispatch LeanSVM.Input HandlerContract ConstructiveCh
 open LeanSVM.Verify.VerifiedHandler
 open Percolator.Oracles.Audit.EwmaSettle
 open Percolator.Oracles.Proofs.EwmaCrankProgram (quoted_eval)
+open Percolator.Oracle Percolator.OracleAdapter
 
 /-- `[2, kind]` runs the entry that the table names for `kind`. -/
 theorem kind_run {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
@@ -162,7 +163,7 @@ theorem works_of {kind : UInt8} {quoted : Inputs (Fin 4) → Handler.ClockNow �
   rw [commit, ← noCalls]
   exact .ours (cpi := cpi) (linked := linked) (returns := returns) policy signed bounds unlinked whole rfl
 
-theorem customWorks : SettleWorks Percolator.OracleAdapter.FEED_CUSTOM CustomQuoted := by
+theorem customWorks : SettleWorks FEED_CUSTOM (FeedQuoted FEED_CUSTOM) := by
   refine works_of (entry := settleCustom) (List.Mem.head _) (fun _ => settleCustomRead)
     (fun c => custom_bounded c.slot) (fun _ _ _ _ _ _ _ _ _ _ _ => rfl) (fun c x q ok => ?_)
   obtain ⟨pinned, quote⟩ := ok.feed
@@ -173,7 +174,7 @@ theorem customWorks : SettleWorks Percolator.OracleAdapter.FEED_CUSTOM CustomQuo
   refine Query.query_bind.mpr ⟨_, quoted_eval quote, ?_⟩
   exact tail_eval ok.fresh
 
-theorem chainlinkWorks : SettleWorks Percolator.OracleAdapter.FEED_CHAINLINK ChainlinkQuoted := by
+theorem chainlinkWorks : SettleWorks FEED_CHAINLINK (FeedQuoted FEED_CHAINLINK) := by
   refine works_of (entry := settleChainlink) (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))) (fun _ =>
       settleChainlinkRead)
     (fun c => chainlink_bounded c.slot) (fun _ _ _ _ _ _ _ _ _ _ _ => rfl) (fun c x q ok => ?_)
@@ -185,7 +186,7 @@ theorem chainlinkWorks : SettleWorks Percolator.OracleAdapter.FEED_CHAINLINK Cha
   refine Query.query_bind.mpr ⟨_, quoted_eval quote, ?_⟩
   exact tail_eval ok.fresh
 
-theorem switchboardWorks : SettleWorks Percolator.OracleAdapter.FEED_SWITCHBOARD SwitchboardQuoted := by
+theorem switchboardWorks : SettleWorks FEED_SWITCHBOARD (FeedQuoted FEED_SWITCHBOARD) := by
   refine works_of (entry := settleSwitchboard) (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))
       (fun _ => settleSwitchboardRead)
     (fun c => switchboard_bounded c.slot) (fun _ _ _ _ _ _ _ _ _ _ _ => rfl) (fun c x q ok => ?_)
@@ -197,7 +198,7 @@ theorem switchboardWorks : SettleWorks Percolator.OracleAdapter.FEED_SWITCHBOARD
   refine Query.query_bind.mpr ⟨_, quoted_eval quote, ?_⟩
   exact tail_eval ok.fresh
 
-theorem pythWorks : SettleWorks Percolator.OracleAdapter.FEED_PYTH_V2 PythQuoted := by
+theorem pythWorks : SettleWorks FEED_PYTH_V2 PythQuoted := by
   refine works_of (entry := settlePyth) (List.Mem.tail _ (List.Mem.head _))
     (fun c => settlePythRead c.unixTimestamp) (fun c => pyth_bounded c.unixTimestamp c.slot)
     (fun c ms sg ix pid cpi linked returns bounds count unique =>

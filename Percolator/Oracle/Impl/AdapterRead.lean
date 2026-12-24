@@ -36,19 +36,15 @@ structure Limits where
         lim.maxConf <= BPS_DEN && s.conf <= s.price * lim.maxConf / BPS_DEN⟩
   else broken
 
-@[inline] def customReading (lim : Limits) : Query (Fin 2) l Reading := do
-  return judge false lim (← seeCustom 1 lim.now)
+/-- A feed account seen by the reader `see` of its format, and judged. -/
+@[inline] def judged (pyth : Bool) (see : Now → Query (Fin 2) l Seen) (lim : Limits) : Query (Fin 2) l Reading := do
+  return judge pyth lim (← see lim.now)
 
+/-- Pyth: a side pins the id in its own field, if its pin flag is set. -/
 @[inline] def pythReading (lim : Limits) (quote : Bool) : Query (Fin 2) l Reading := do
   let flags ← Query.byte 0 Rec.Adapter.flagsOff
   let pin := (flags &&& (if quote then FLAG_PIN_QFID else FLAG_PIN_FID)) != 0
   let fid := .field 0 (if quote then Rec.Adapter.quoteFeedIdOff else Rec.Adapter.feedIdOff)
-  return judge true lim (← seePyth 1 lim.now pin fid)
-
-@[inline] def chainlinkReading (lim : Limits) : Query (Fin 2) l Reading := do
-  return judge false lim (← seeChainlink 1 lim.now)
-
-@[inline] def switchboardReading (lim : Limits) : Query (Fin 2) l Reading := do
-  return judge false lim (← seeSwitchboard 1 lim.now)
+  judged true (seePyth 1 · pin fid) lim
 
 end Percolator.Oracle

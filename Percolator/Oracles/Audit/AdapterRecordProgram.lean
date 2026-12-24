@@ -74,13 +74,13 @@ def Recorded (entry : Ptr → SolanaM Unit) (quote : Bool) (format : UInt8)
       Wrote c c' pid [(x.key 0, (written quote (x.acct 0).data r c.slot).words)]
 
 structure RecordProgram : Prop where
-  customBase       : Recorded recordCustomBase false FEED_CUSTOM customReading
-  customQuote      : Recorded recordCustomQuote true FEED_CUSTOM customReading
+  customBase       : Recorded recordCustomBase false FEED_CUSTOM (judged false (seeCustom 1))
+  customQuote      : Recorded recordCustomQuote true FEED_CUSTOM (judged false (seeCustom 1))
   pythBase         : Recorded recordPythBase false FEED_PYTH_V2 (fun lim => pythReading lim false)
   pythQuote        : Recorded recordPythQuote true FEED_PYTH_V2 (fun lim => pythReading lim true)
-  chainlinkBase    : Recorded recordChainlinkBase false FEED_CHAINLINK chainlinkReading
-  chainlinkQuote   : Recorded recordChainlinkQuote true FEED_CHAINLINK chainlinkReading
-  switchboardBase  : Recorded recordSwitchboardBase false FEED_SWITCHBOARD switchboardReading
-  switchboardQuote : Recorded recordSwitchboardQuote true FEED_SWITCHBOARD switchboardReading
+  chainlinkBase    : Recorded recordChainlinkBase false FEED_CHAINLINK (judged false (seeChainlink 1))
+  chainlinkQuote   : Recorded recordChainlinkQuote true FEED_CHAINLINK (judged false (seeChainlink 1))
+  switchboardBase  : Recorded recordSwitchboardBase false FEED_SWITCHBOARD (judged false (seeSwitchboard 1))
+  switchboardQuote : Recorded recordSwitchboardQuote true FEED_SWITCHBOARD (judged false (seeSwitchboard 1))
 
 end Percolator.Oracles.Audit.AdapterRecordProgram

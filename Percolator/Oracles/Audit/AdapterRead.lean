@@ -123,10 +123,11 @@ def Judged : Prop :=
 pin flag is set. -/
 def Reads : Prop :=
   ∀ (l : Nat) (lim : Limits) (x : Inputs (Fin 2)),
-    (customReading (l := l) lim).eval x = ((seeCustom (l := l) 1 lim.now).eval x).map (judge false lim) ∧
-    (chainlinkReading (l := l) lim).eval x =
+    (judged (l := l) false (seeCustom 1) lim).eval x =
+      ((seeCustom (l := l) 1 lim.now).eval x).map (judge false lim) ∧
+    (judged (l := l) false (seeChainlink 1) lim).eval x =
       ((seeChainlink (l := l) 1 lim.now).eval x).map (judge false lim) ∧
-    (switchboardReading (l := l) lim).eval x =
+    (judged (l := l) false (seeSwitchboard 1) lim).eval x =
       ((seeSwitchboard (l := l) 1 lim.now).eval x).map (judge false lim) ∧
     ∀ quote : Bool,
       let pin := (byteArrayRead (x.acct 0).data 7 &&& (if quote then FLAG_PIN_QFID else FLAG_PIN_FID)) != 0

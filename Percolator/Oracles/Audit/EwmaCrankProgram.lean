@@ -72,34 +72,20 @@ def Quoted (pyth : Bool) (s : Seen) (now : Now) (maxAge : UInt64) (q : Quote) : 
   (q.fresh = true → 0 < q.price ∧ q.price ≤ MAX_PRICE) ∧
   q.price = s.price ∧ q.conf = s.conf
 
-/-- A Custom feed. -/
-def CustomQuoted (x : Query.Inputs (Fin 5)) (now : Handler.ClockNow) (cfg : CrankCfg)
-    (q : Quote) : Prop :=
-  Pinned x Percolator.OracleAdapter.FEED_CUSTOM ∧
-  ∃ s, (seeCustom (l := 2) (2 : Fin 5) ⟨now.slot, 0⟩).eval x = .ok s ∧
-    Quoted false s ⟨now.slot, 0⟩ cfg.maxAge q
+/-- The reader of format `kind`. `pin` and `fid` are Pyth's: a feed id given at Init must match. -/
+def see {n : Nat} (kind : UInt8) (i : Fin n) (pin : Bool) (fid : Key (Fin n)) (now : Now) : Query (Fin n) 2 Seen :=
+  if kind = FEED_PYTH_V2 then seePyth i now pin fid
+  else if kind = FEED_CHAINLINK then seeChainlink i now
+  else if kind = FEED_SWITCHBOARD then seeSwitchboard i now
+  else seeCustom i now
 
-/-- A Chainlink feed. -/
-def ChainlinkQuoted (x : Query.Inputs (Fin 5)) (now : Handler.ClockNow) (cfg : CrankCfg)
+/-- What the live feed of format `kind` gave. -/
+def FeedQuoted (kind : UInt8) (x : Query.Inputs (Fin 5)) (now : Handler.ClockNow) (cfg : CrankCfg)
     (q : Quote) : Prop :=
-  Pinned x Percolator.OracleAdapter.FEED_CHAINLINK ∧
-  ∃ s, (seeChainlink (l := 2) (2 : Fin 5) ⟨now.slot, 0⟩).eval x = .ok s ∧
-    Quoted false s ⟨now.slot, 0⟩ cfg.maxAge q
-
-/-- A Switchboard feed. -/
-def SwitchboardQuoted (x : Query.Inputs (Fin 5)) (now : Handler.ClockNow) (cfg : CrankCfg)
-    (q : Quote) : Prop :=
-  Pinned x Percolator.OracleAdapter.FEED_SWITCHBOARD ∧
-  ∃ s, (seeSwitchboard (l := 2) (2 : Fin 5) ⟨now.slot, 0⟩).eval x = .ok s ∧
-    Quoted false s ⟨now.slot, 0⟩ cfg.maxAge q
-
-/-- A Pyth feed. A feed id given at Init must match. -/
-def PythQuoted (x : Query.Inputs (Fin 5)) (now : Handler.ClockNow) (cfg : CrankCfg)
-    (q : Quote) : Prop :=
-  Pinned x Percolator.OracleAdapter.FEED_PYTH_V2 ∧
-  ∃ s, (seePyth (l := 2) (2 : Fin 5) ⟨now.slot, now.unixTime⟩ ((cfg.flags &&& FLAG_PIN_LIVE_FID) != 0)
-    (.field 0 Rec.Oracle.liveFeedIdOff)).eval x = .ok s ∧
-    Quoted true s ⟨now.slot, now.unixTime⟩ cfg.maxAge q
+  Pinned x kind ∧
+  ∃ s, (see kind (2 : Fin 5) ((cfg.flags &&& FLAG_PIN_LIVE_FID) != 0) (.field 0 Rec.Oracle.liveFeedIdOff)
+    ⟨now.slot, now.unixTime⟩).eval x = .ok s ∧
+    Quoted (kind == FEED_PYTH_V2) s ⟨now.slot, now.unixTime⟩ cfg.maxAge q
 
 /-- A settling crank reads no feed. -/
 def NoQuote (_x : Query.Inputs (Fin 5)) (_now : Handler.ClockNow) (_cfg : CrankCfg)
@@ -156,17 +142,17 @@ def OnlyKinds : Prop :=
   ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
     (calls : List CpiCall), AgaveTxBounds c ms sg ix →
     RanCalling dispatch c ms sg ix pid c' calls → byteArrayRead ix 0 = 1 →
-    2 ≤ ix.size ∧ (byteArrayRead ix 1 = Percolator.OracleAdapter.FEED_CUSTOM ∨
-      byteArrayRead ix 1 = Percolator.OracleAdapter.FEED_PYTH_V2 ∨
-      byteArrayRead ix 1 = Percolator.OracleAdapter.FEED_CHAINLINK ∨
-      byteArrayRead ix 1 = Percolator.OracleAdapter.FEED_SWITCHBOARD ∨
+    2 ≤ ix.size ∧ (byteArrayRead ix 1 = FEED_CUSTOM ∨
+      byteArrayRead ix 1 = FEED_PYTH_V2 ∨
+      byteArrayRead ix 1 = FEED_CHAINLINK ∨
+      byteArrayRead ix 1 = FEED_SWITCHBOARD ∨
       byteArrayRead ix 1 = KIND_SETTLING)
 
 structure CrankProgram : Prop where
-  custom      : CrankOfKind Percolator.OracleAdapter.FEED_CUSTOM STATE_LIVE CustomQuoted
-  pyth        : CrankOfKind Percolator.OracleAdapter.FEED_PYTH_V2 STATE_LIVE PythQuoted
-  chainlink   : CrankOfKind Percolator.OracleAdapter.FEED_CHAINLINK STATE_LIVE ChainlinkQuoted
-  switchboard : CrankOfKind Percolator.OracleAdapter.FEED_SWITCHBOARD STATE_LIVE SwitchboardQuoted
+  custom      : CrankOfKind FEED_CUSTOM STATE_LIVE (FeedQuoted FEED_CUSTOM)
+  pyth        : CrankOfKind FEED_PYTH_V2 STATE_LIVE (FeedQuoted FEED_PYTH_V2)
+  chainlink   : CrankOfKind FEED_CHAINLINK STATE_LIVE (FeedQuoted FEED_CHAINLINK)
+  switchboard : CrankOfKind FEED_SWITCHBOARD STATE_LIVE (FeedQuoted FEED_SWITCHBOARD)
   settling    : CrankOfKind KIND_SETTLING STATE_SETTLING NoQuote
   onlyKinds   : OnlyKinds
 

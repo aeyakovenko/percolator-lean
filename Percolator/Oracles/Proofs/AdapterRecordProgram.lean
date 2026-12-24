@@ -193,7 +193,7 @@ theorem record_bounded (quote : Bool) (format : UInt8) (read : Limits → Query 
     all_goals exact adapter.fits (by decide) (by decide)
 
 theorem customRead_bounded (x : Query.Inputs (Fin 2)) (_ : adapterSpec.Sat x 0) (lim : Limits) :
-    (customReading (l := 2) lim).bounded x :=
+    (judged (l := 2) false (seeCustom 1) lim).bounded x :=
   ⟨FeedBounds.seeCustom_bounded x 1 _, fun _ _ => trivial⟩
 
 theorem pythRead_bounded (quote : Bool) (x : Query.Inputs (Fin 2)) (adapter : adapterSpec.Sat x 0)
@@ -207,18 +207,18 @@ theorem pythRead_bounded (quote : Bool) (x : Query.Inputs (Fin 2)) (adapter : ad
   exact ⟨flags, fun _ _ => ⟨FeedBounds.seePyth_bounded x 1 _ _ _ id, fun _ _ => trivial⟩⟩
 
 theorem chainlinkRead_bounded (x : Query.Inputs (Fin 2)) (_ : adapterSpec.Sat x 0) (lim : Limits) :
-    (chainlinkReading (l := 2) lim).bounded x :=
+    (judged (l := 2) false (seeChainlink 1) lim).bounded x :=
   ⟨FeedBounds.seeChainlink_bounded x 1 _, fun _ _ => trivial⟩
 
 theorem switchboardRead_bounded (x : Query.Inputs (Fin 2)) (_ : adapterSpec.Sat x 0) (lim : Limits) :
-    (switchboardReading (l := 2) lim).bounded x :=
+    (judged (l := 2) false (seeSwitchboard 1) lim).bounded x :=
   ⟨FeedBounds.seeSwitchboard_bounded x 1 _, fun _ _ => trivial⟩
 
 theorem customBase_bounded (time now : UInt64) :
-    (recordHandler false FEED_CUSTOM customReading time now).toUpdateN.Bounded :=
+    (recordHandler false FEED_CUSTOM (judged false (seeCustom 1)) time now).toUpdateN.Bounded :=
   record_bounded _ _ _ customRead_bounded _ _
 theorem customQuote_bounded (time now : UInt64) :
-    (recordHandler true FEED_CUSTOM customReading time now).toUpdateN.Bounded :=
+    (recordHandler true FEED_CUSTOM (judged false (seeCustom 1)) time now).toUpdateN.Bounded :=
   record_bounded _ _ _ customRead_bounded _ _
 theorem pythBase_bounded (time now : UInt64) :
     (recordHandler false FEED_PYTH_V2 (fun lim => pythReading lim false) time now).toUpdateN.Bounded :=
@@ -227,16 +227,16 @@ theorem pythQuote_bounded (time now : UInt64) :
     (recordHandler true FEED_PYTH_V2 (fun lim => pythReading lim true) time now).toUpdateN.Bounded :=
   record_bounded _ _ _ (pythRead_bounded true) _ _
 theorem chainlinkBase_bounded (time now : UInt64) :
-    (recordHandler false FEED_CHAINLINK chainlinkReading time now).toUpdateN.Bounded :=
+    (recordHandler false FEED_CHAINLINK (judged false (seeChainlink 1)) time now).toUpdateN.Bounded :=
   record_bounded _ _ _ chainlinkRead_bounded _ _
 theorem chainlinkQuote_bounded (time now : UInt64) :
-    (recordHandler true FEED_CHAINLINK chainlinkReading time now).toUpdateN.Bounded :=
+    (recordHandler true FEED_CHAINLINK (judged false (seeChainlink 1)) time now).toUpdateN.Bounded :=
   record_bounded _ _ _ chainlinkRead_bounded _ _
 theorem switchboardBase_bounded (time now : UInt64) :
-    (recordHandler false FEED_SWITCHBOARD switchboardReading time now).toUpdateN.Bounded :=
+    (recordHandler false FEED_SWITCHBOARD (judged false (seeSwitchboard 1)) time now).toUpdateN.Bounded :=
   record_bounded _ _ _ switchboardRead_bounded _ _
 theorem switchboardQuote_bounded (time now : UInt64) :
-    (recordHandler true FEED_SWITCHBOARD switchboardReading time now).toUpdateN.Bounded :=
+    (recordHandler true FEED_SWITCHBOARD (judged false (seeSwitchboard 1)) time now).toUpdateN.Bounded :=
   record_bounded _ _ _ switchboardRead_bounded _ _
 
 theorem recordProgram : RecordProgram where

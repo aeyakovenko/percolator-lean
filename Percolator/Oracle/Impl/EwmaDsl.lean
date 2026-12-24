@@ -254,50 +254,39 @@ variable {ι : Type} {l : Nat}
   let feed ← quote cfg
   return ⟨word0, st, cfg, mkt, feed⟩
 
-/-- What a feed says, against an age limit: the account must be a publication of its format, and it
-is fresh if it is not dated in the future and young enough. A fresh price is positive and at most
-`MAX_PRICE`. -/
-@[inline] def quoteOf (pyth : Bool) (now : Now) (maxAge : UInt64) (s : Seen) : Query ι l Quote := do
+/-- What a feed says, against an age limit. `see` is the reader of its format: the account must be a
+publication of that format, and it is fresh if it is not dated in the future and young enough. A fresh
+price is positive and at most `MAX_PRICE`. -/
+@[inline] def quoteOf (pyth : Bool) (now : Now) (maxAge : UInt64) (see : Now → Query ι l Seen) :
+    Query ι l Quote := do
+  let s ← see now
   Query.check s.formed OErr.badFeedFormat
   let fresh := s.dated && freshAt pyth now s.time maxAge
   Query.check (!fresh || (s.price > 0 && s.price <= MAX_PRICE)) PErr.invalidParams
   return ⟨fresh, s.price, s.conf⟩
 
-@[inline] def customQuote (i : ι) (now maxAge : UInt64) : Query ι l Quote := do
-  quoteOf false ⟨now, 0⟩ maxAge (← seeCustom i ⟨now, 0⟩)
-
-@[inline] def chainlinkQuote (i : ι) (now maxAge : UInt64) : Query ι l Quote := do
-  quoteOf false ⟨now, 0⟩ maxAge (← seeChainlink i ⟨now, 0⟩)
-
-@[inline] def switchboardQuote (i : ι) (now maxAge : UInt64) : Query ι l Quote := do
-  quoteOf false ⟨now, 0⟩ maxAge (← seeSwitchboard i ⟨now, 0⟩)
-
-/-- `pin` requires the account's feed id to equal the 32 bytes at `fid`. -/
-@[inline] def pythQuote (i : ι) (pin : Bool) (fid : Query.Key ι) (now ts maxAge : UInt64) :
-    Query ι l Quote := do
-  quoteOf true ⟨now, ts⟩ maxAge (← seePyth i ⟨now, ts⟩ pin fid)
-
 @[inline] def customRead (now : UInt64) : Query (Fin 5) 2 CrankView :=
   crankViewQ STATE_LIVE fun c => do
     liveFeedQ FEED_CUSTOM
-    customQuote (2 : Fin 5) now c.maxAge
+    quoteOf false ⟨now, 0⟩ c.maxAge (seeCustom (2 : Fin 5))
 
 @[inline] def chainlinkRead (now : UInt64) : Query (Fin 5) 2 CrankView :=
   crankViewQ STATE_LIVE fun c => do
     liveFeedQ FEED_CHAINLINK
-    chainlinkQuote (2 : Fin 5) now c.maxAge
+    quoteOf false ⟨now, 0⟩ c.maxAge (seeChainlink (2 : Fin 5))
 
 @[inline] def switchboardRead (now : UInt64) : Query (Fin 5) 2 CrankView :=
   crankViewQ STATE_LIVE fun c => do
     liveFeedQ FEED_SWITCHBOARD
-    switchboardQuote (2 : Fin 5) now c.maxAge
+    quoteOf false ⟨now, 0⟩ c.maxAge (seeSwitchboard (2 : Fin 5))
 
 /-- Pyth ages are in seconds, so the read takes the unix time. A feed id given at Init must match. -/
 @[inline] def pythRead (ts now : UInt64) : Query (Fin 5) 2 CrankView :=
   crankViewQ STATE_LIVE fun c => do
     liveFeedQ FEED_PYTH_V2
     let flags ← Query.byte 0 Rec.Oracle.flagsOff
-    pythQuote (2 : Fin 5) ((flags &&& FLAG_PIN_LIVE_FID) != 0) (.field 0 Rec.Oracle.liveFeedIdOff) now ts c.maxAge
+    let pin := (flags &&& FLAG_PIN_LIVE_FID) != 0
+    quoteOf true ⟨now, ts⟩ c.maxAge (seePyth (2 : Fin 5) · pin (.field 0 Rec.Oracle.liveFeedIdOff))
 
 /-- Settling reads no feed. -/
 @[inline] def settlingRead (_now : UInt64) : Query (Fin 5) 2 CrankView :=
@@ -430,21 +419,21 @@ of the live feed's format is also held to `maxFeedAge`: across formats the units
   let expiry ← settleStateQ now
   let age ← settleFeedQ FEED_CUSTOM
   let word0 ← Query.word 0 0
-  let q ← customQuote (2 : Fin 4) now (sinceExpiry age now expiry)
+  let q ← quoteOf false ⟨now, 0⟩ (sinceExpiry age now expiry) (seeCustom (2 : Fin 4))
   settleTailQ word0 q
 
 @[inline] def settleChainlinkRead (now : UInt64) : Query (Fin 4) 2 SettleView := do
   let expiry ← settleStateQ now
   let age ← settleFeedQ FEED_CHAINLINK
   let word0 ← Query.word 0 0
-  let q ← chainlinkQuote (2 : Fin 4) now (sinceExpiry age now expiry)
+  let q ← quoteOf false ⟨now, 0⟩ (sinceExpiry age now expiry) (seeChainlink (2 : Fin 4))
   settleTailQ word0 q
 
 @[inline] def settleSwitchboardRead (now : UInt64) : Query (Fin 4) 2 SettleView := do
   let expiry ← settleStateQ now
   let age ← settleFeedQ FEED_SWITCHBOARD
   let word0 ← Query.word 0 0
-  let q ← switchboardQuote (2 : Fin 4) now (sinceExpiry age now expiry)
+  let q ← quoteOf false ⟨now, 0⟩ (sinceExpiry age now expiry) (seeSwitchboard (2 : Fin 4))
   settleTailQ word0 q
 
 /-- Pyth: the post slot is chosen by whoever posts, so the publish time must also be no older than
@@ -454,8 +443,8 @@ the time since expiry, at three slots to a second or fewer. -/
   let age ← settleFeedQ FEED_PYTH_V2
   let word0 ← Query.word 0 0
   let flags ← Query.byte 0 Rec.Oracle.flagsOff
-  let q ← pythQuote (2 : Fin 4) ((flags &&& FLAG_PIN_SETTLE_FID) != 0) (.field 0 Rec.Oracle.settleFeedIdOff)
-    now ts age
+  let pin := (flags &&& FLAG_PIN_SETTLE_FID) != 0
+  let q ← quoteOf true ⟨now, ts⟩ age (seePyth (2 : Fin 4) · pin (.field 0 Rec.Oracle.settleFeedIdOff))
   Query.check q.fresh OErr.feedStale
   let posted ← Query.word 2 PythOff.postedSlot
   let published ← Query.word 2 PythOff.publishTime

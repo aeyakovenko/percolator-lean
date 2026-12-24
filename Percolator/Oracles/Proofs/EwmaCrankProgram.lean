@@ -14,6 +14,7 @@ namespace Percolator.Oracles.Proofs.EwmaCrankProgram
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.CallRecord
 open Percolator Percolator.EwmaOracle
+open Percolator.Oracle Percolator.OracleAdapter
 
 variable (read : UInt64 → Query (Fin 5) 2 CrankView)
 
@@ -108,9 +109,9 @@ theorem pyth_bounded (ts now : UInt64) : (crank (pythRead ts) now).toUpdateN.Bou
   have cfg := sat _ (List.Mem.head _)
   have mkt := sat _ (List.Mem.tail _ (List.Mem.head _))
   have feed : ∀ (pin : Bool) (now ts maxAge : UInt64),
-      (Percolator.EwmaOracle.pythQuote (l := 2) (2 : Fin 5) pin (.field 0 Rec.Oracle.liveFeedIdOff) now ts
-        maxAge).bounded x :=
-    fun _ _ _ _ => FeedBounds.pythQuote_bounded _ _ _ _ _ _ _
+      (quoteOf (l := 2) true ⟨now, ts⟩ maxAge
+        (seePyth (2 : Fin 5) · pin (.field 0 Rec.Oracle.liveFeedIdOff))).bounded x :=
+    fun _ _ _ _ => FeedBounds.pythQuote_bounded _ _ _ _ _ _
       (show (Query.Key.field (0 : Fin 5) Rec.Oracle.liveFeedIdOff).fits x from cfg.fits (by decide) (by decide))
   change (pythRead ts now).bounded x
   unfold pythRead crankViewQ crankStateQ crankCfgQ crankMktQ liveFeedQ
@@ -176,8 +177,8 @@ theorem kind_row {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : Byte
     (same : st.mem = (serializeTx c ms sg ix pid).mem)
     (run : handleCrank ACC_MEM_LO st = .ok () post) :
     2 ≤ ix.size ∧ ∃ h, (byteArrayRead ix 1, h) ∈
-        [(Percolator.OracleAdapter.FEED_CUSTOM, crankCustom), (Percolator.OracleAdapter.FEED_PYTH_V2, crankPyth),
-            (Percolator.OracleAdapter.FEED_CHAINLINK, crankChainlink), (Percolator.OracleAdapter.FEED_SWITCHBOARD,
+        [(FEED_CUSTOM, crankCustom), (FEED_PYTH_V2, crankPyth),
+            (FEED_CHAINLINK, crankChainlink), (FEED_SWITCHBOARD,
             crankSwitchboard), (KIND_SETTLING, crankSettling)] ∧
       h ACC_MEM_LO st = .ok () post := by
   have valid : ValidSerializedInput st ACC_MEM_LO (txAccSpecs c ms sg) (UInt64.ofNat ix.size) :=
@@ -204,9 +205,9 @@ theorem kind_row {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : Byte
   rw [byte] at load
   cases load
   have chosen : selectOp
-      [(Percolator.OracleAdapter.FEED_CUSTOM, crankCustom),
-       (Percolator.OracleAdapter.FEED_PYTH_V2, crankPyth), (Percolator.OracleAdapter.FEED_CHAINLINK, crankChainlink),
-           (Percolator.OracleAdapter.FEED_SWITCHBOARD, crankSwitchboard), (KIND_SETTLING, crankSettling)]
+      [(FEED_CUSTOM, crankCustom),
+       (FEED_PYTH_V2, crankPyth), (FEED_CHAINLINK, crankChainlink),
+           (FEED_SWITCHBOARD, crankSwitchboard), (KIND_SETTLING, crankSettling)]
       Percolator.OracleAdapter.OErr.badFeedFormat (byteArrayRead ix 1) ACC_MEM_LO st = .ok () post := run
   exact ⟨long, (selectOp_iff (by decide)).mp chosen⟩
 
@@ -215,9 +216,9 @@ theorem route {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : Byte
     {calls : List CpiCall} {k : UInt8} {entry : Ptr → SolanaM Unit} (bounds : AgaveTxBounds c ms sg ix)
     (success : RanCalling dispatch c ms sg ix pid c' calls) (op : byteArrayRead ix 0 = 1)
     (kind : byteArrayRead ix 1 = k)
-    (row : (k, entry) ∈ [(Percolator.OracleAdapter.FEED_CUSTOM, crankCustom),
-      (Percolator.OracleAdapter.FEED_PYTH_V2, crankPyth), (Percolator.OracleAdapter.FEED_CHAINLINK, crankChainlink),
-          (Percolator.OracleAdapter.FEED_SWITCHBOARD, crankSwitchboard), (KIND_SETTLING, crankSettling)]) :
+    (row : (k, entry) ∈ [(FEED_CUSTOM, crankCustom),
+      (FEED_PYTH_V2, crankPyth), (FEED_CHAINLINK, crankChainlink),
+          (FEED_SWITCHBOARD, crankSwitchboard), (KIND_SETTLING, crankSettling)]) :
     RanCalling entry c ms sg ix pid c' calls := by
   obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, rfl,
       recorded⟩ :=
@@ -229,9 +230,9 @@ theorem route {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : Byte
   subst this
   obtain ⟨_, h', member, ran⟩ := kind_row bounds same done
   rw [kind] at member
-  have unique : ([(Percolator.OracleAdapter.FEED_CUSTOM, crankCustom),
-      (Percolator.OracleAdapter.FEED_PYTH_V2, crankPyth), (Percolator.OracleAdapter.FEED_CHAINLINK, crankChainlink),
-          (Percolator.OracleAdapter.FEED_SWITCHBOARD, crankSwitchboard),
+  have unique : ([(FEED_CUSTOM, crankCustom),
+      (FEED_PYTH_V2, crankPyth), (FEED_CHAINLINK, crankChainlink),
+          (FEED_SWITCHBOARD, crankSwitchboard),
       (KIND_SETTLING, crankSettling)].map Prod.fst).Nodup := by decide
   have : h' = entry := by
     have eq : ∀ (l : List (UInt8 × (Ptr → SolanaM Unit))), (l.map Prod.fst).Nodup →
@@ -298,30 +299,28 @@ theorem cranked {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : By
     exact wrote
 
 /-- What `quoteOf` accepts is what the page's `Quoted` says, about the reading it was given. -/
-theorem quoted {n l : Nat} {see : Query (Fin n) l Percolator.Oracle.Seen} {pyth : Bool} {now : Percolator.Oracle.Now}
+theorem quoted {n l : Nat} {see : Now → Query (Fin n) l Seen} {pyth : Bool} {now : Now}
     {maxAge : UInt64} {x : Query.Inputs (Fin n)} {q : Quote}
-    (h : (see >>= Percolator.EwmaOracle.quoteOf pyth now maxAge).eval x = .ok q) :
-    ∃ s, see.eval x = .ok s ∧ Quoted pyth s now maxAge q := by
+    (h : (quoteOf pyth now maxAge see).eval x = .ok q) :
+    ∃ s, (see now).eval x = .ok s ∧ Quoted pyth s now maxAge q := by
+  unfold quoteOf at h
   svm_query_ok [Nat.add_zero] at h
-  obtain ⟨s, read, rest⟩ := h
-  unfold Percolator.EwmaOracle.quoteOf at rest
-  svm_query_ok [Nat.add_zero] at rest
-  obtain ⟨formed, sound, rfl⟩ := rest
+  obtain ⟨s, read, formed, sound, rfl⟩ := h
   refine ⟨s, read, formed, Bool.and_eq_true_iff, fun fresh => ?_, rfl, rfl⟩
-  rw [show (s.dated && Percolator.Oracle.freshAt pyth now s.time maxAge) = true from fresh] at sound
+  rw [show (s.dated && freshAt pyth now s.time maxAge) = true from fresh] at sound
   simpa only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq, gt_iff_lt] using sound
 
 /-- The other way: a reading that the page accepts is what `quoteOf` returns. -/
-theorem quoted_eval {n l : Nat} {see : Query (Fin n) l Percolator.Oracle.Seen} {pyth : Bool}
-    {now : Percolator.Oracle.Now} {maxAge : UInt64} {x : Query.Inputs (Fin n)} {q : Quote}
-    (h : ∃ s, see.eval x = .ok s ∧ Quoted pyth s now maxAge q) :
-    (see >>= Percolator.EwmaOracle.quoteOf pyth now maxAge).eval x = .ok q := by
+theorem quoted_eval {n l : Nat} {see : Now → Query (Fin n) l Seen} {pyth : Bool}
+    {now : Now} {maxAge : UInt64} {x : Query.Inputs (Fin n)} {q : Quote}
+    (h : ∃ s, (see now).eval x = .ok s ∧ Quoted pyth s now maxAge q) :
+    (quoteOf pyth now maxAge see).eval x = .ok q := by
   obtain ⟨s, read, formed, fresh, fits, price, conf⟩ := h
+  unfold quoteOf
   refine Query.query_bind.mpr ⟨s, read, ?_⟩
-  unfold Percolator.EwmaOracle.quoteOf
-  have same : q.fresh = (s.dated && Percolator.Oracle.freshAt pyth now s.time maxAge) :=
+  have same : q.fresh = (s.dated && freshAt pyth now s.time maxAge) :=
     Bool.eq_iff_iff.mpr (fresh.trans Bool.and_eq_true_iff.symm)
-  have sound : (!(s.dated && Percolator.Oracle.freshAt pyth now s.time maxAge) ||
+  have sound : (!(s.dated && freshAt pyth now s.time maxAge) ||
       (decide (s.price > 0) && decide (s.price ≤ Percolator.MAX_PRICE))) = true := by
     rw [← same]
     cases f : q.fresh
@@ -334,45 +333,47 @@ theorem quoted_eval {n l : Nat} {see : Query (Fin n) l Percolator.Oracle.Seen} {
   rw [← same, ← price, ← conf]
   rfl
 
-theorem custom : CrankOfKind Percolator.OracleAdapter.FEED_CUSTOM STATE_LIVE CustomQuoted := by
+theorem custom : CrankOfKind FEED_CUSTOM STATE_LIVE (FeedQuoted FEED_CUSTOM) := by
   intro c c' ms sg ix pid calls bounds success op kind
   refine cranked (quote := fun now cfg => do
-      liveFeedQ Percolator.OracleAdapter.FEED_CUSTOM
-      Percolator.EwmaOracle.customQuote (2 : Fin 5) now cfg.maxAge) bounds (custom_bounded _) (fun x q h => ?_)
+      liveFeedQ FEED_CUSTOM
+      quoteOf false ⟨now, 0⟩ cfg.maxAge (seeCustom (2 : Fin 5))) bounds (custom_bounded _)
+    (fun x q h => ?_)
     (route (entry := crankCustom) bounds success op kind (List.Mem.head _))
   svm_query_ok [liveFeedQ] at h
   exact ⟨⟨h.1.1, of_decide_eq_true h.1.2.1, of_decide_eq_true h.1.2.2⟩, quoted h.2⟩
 
-theorem pyth : CrankOfKind Percolator.OracleAdapter.FEED_PYTH_V2 STATE_LIVE PythQuoted := by
+theorem pyth : CrankOfKind FEED_PYTH_V2 STATE_LIVE (FeedQuoted FEED_PYTH_V2) := by
   intro c c' ms sg ix pid calls bounds success op kind
   have timed := Handler.untimed (fun now => crank (pythRead now.unixTime) now.slot) bounds
     (route (entry := crankPyth) bounds success op kind (List.Mem.tail _ (List.Mem.head _)))
   refine cranked (quote := fun now cfg => do
-      liveFeedQ Percolator.OracleAdapter.FEED_PYTH_V2
+      liveFeedQ FEED_PYTH_V2
       let flags ← Query.byte 0 Rec.Oracle.flagsOff
-      Percolator.EwmaOracle.pythQuote (2 : Fin 5) ((flags &&& FLAG_PIN_LIVE_FID) != 0)
-        (.field 0 Rec.Oracle.liveFeedIdOff) now c.unixTimestamp cfg.maxAge) bounds (pyth_bounded _ _)
+      quoteOf true ⟨now, c.unixTimestamp⟩ cfg.maxAge
+        (seePyth (2 : Fin 5) · ((flags &&& FLAG_PIN_LIVE_FID) != 0) (.field 0 Rec.Oracle.liveFeedIdOff))) bounds
+    (pyth_bounded _ _)
     (fun x q h => ?_) timed
   svm_query_ok [liveFeedQ] at h
   exact ⟨⟨h.1.1, of_decide_eq_true h.1.2.1, of_decide_eq_true h.1.2.2⟩, quoted h.2⟩
 
 theorem chainlink :
-    CrankOfKind Percolator.OracleAdapter.FEED_CHAINLINK STATE_LIVE ChainlinkQuoted := by
+    CrankOfKind FEED_CHAINLINK STATE_LIVE (FeedQuoted FEED_CHAINLINK) := by
   intro c c' ms sg ix pid calls bounds success op kind
   refine cranked (quote := fun now cfg => do
-      liveFeedQ Percolator.OracleAdapter.FEED_CHAINLINK
-      Percolator.EwmaOracle.chainlinkQuote (2 : Fin 5) now cfg.maxAge) bounds (chainlink_bounded _)
+      liveFeedQ FEED_CHAINLINK
+      quoteOf false ⟨now, 0⟩ cfg.maxAge (seeChainlink (2 : Fin 5))) bounds (chainlink_bounded _)
     (fun x q h => ?_) (route (entry := crankChainlink) bounds success op kind (List.Mem.tail _ (List.Mem.tail _
         (List.Mem.head _))))
   svm_query_ok [liveFeedQ] at h
   exact ⟨⟨h.1.1, of_decide_eq_true h.1.2.1, of_decide_eq_true h.1.2.2⟩, quoted h.2⟩
 
 theorem switchboard :
-    CrankOfKind Percolator.OracleAdapter.FEED_SWITCHBOARD STATE_LIVE SwitchboardQuoted := by
+    CrankOfKind FEED_SWITCHBOARD STATE_LIVE (FeedQuoted FEED_SWITCHBOARD) := by
   intro c c' ms sg ix pid calls bounds success op kind
   refine cranked (quote := fun now cfg => do
-      liveFeedQ Percolator.OracleAdapter.FEED_SWITCHBOARD
-      Percolator.EwmaOracle.switchboardQuote (2 : Fin 5) now cfg.maxAge) bounds (switchboard_bounded _)
+      liveFeedQ FEED_SWITCHBOARD
+      quoteOf false ⟨now, 0⟩ cfg.maxAge (seeSwitchboard (2 : Fin 5))) bounds (switchboard_bounded _)
     (fun x q h => ?_) (route (entry := crankSwitchboard) bounds success op kind (List.Mem.tail _ (List.Mem.tail _
         (List.Mem.tail _ (List.Mem.head _)))))
   svm_query_ok [liveFeedQ] at h

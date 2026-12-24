@@ -19,6 +19,7 @@ open LeanSVM.Verify.VerifiedHandler HandlerContract
 open Percolator.Oracles.Proofs
 open Percolator.Oracles.Audit.EwmaSettle
 open Percolator.Oracles.Proofs.EwmaCrankProgram (quoted)
+open Percolator.Oracle Percolator.OracleAdapter
 
 example (input : Ptr) :
     settleCustom input = Handler.entry (settle settleCustomRead) getClockSlot PErr.aliasedAccounts input := rfl
@@ -103,9 +104,9 @@ theorem pyth_bounded (ts now : UInt64) : (settle (settlePythRead ts) now).toUpda
   have cfg := sat _ (List.Mem.head _)
   have mkt := sat _ (List.Mem.tail _ (List.Mem.head _))
   have feed : ∀ (pin : Bool) (now ts maxAge : UInt64),
-      (Percolator.EwmaOracle.pythQuote (l := 2) (2 : Fin 4) pin (.field 0 Rec.Oracle.settleFeedIdOff) now ts
-        maxAge).bounded x :=
-    fun _ _ _ _ => FeedBounds.pythQuote_bounded _ _ _ _ _ _ _
+      (quoteOf (l := 2) true ⟨now, ts⟩ maxAge
+        (seePyth (2 : Fin 4) · pin (.field 0 Rec.Oracle.settleFeedIdOff))).bounded x :=
+    fun _ _ _ _ => FeedBounds.pythQuote_bounded _ _ _ _ _ _
       (show (Query.Key.field (0 : Fin 4) Rec.Oracle.settleFeedIdOff).fits x from cfg.fits (by decide) (by decide))
   change (settlePythRead ts now).bounded x
   unfold settlePythRead settleStateQ settleFeedQ settleTailQ
@@ -172,9 +173,9 @@ theorem dispatch_eq : dispatch = dispatchRows rows PErr.invalidInstruction :=
   funext fun _ => DslEvent.verifiedBody_eq _ _
 
 def kinds : OpcodeRows :=
-  [(Percolator.OracleAdapter.FEED_CUSTOM, settleCustom), (Percolator.OracleAdapter.FEED_PYTH_V2, settlePyth),
-   (Percolator.OracleAdapter.FEED_CHAINLINK, settleChainlink),
-   (Percolator.OracleAdapter.FEED_SWITCHBOARD, settleSwitchboard)]
+  [(FEED_CUSTOM, settleCustom), (FEED_PYTH_V2, settlePyth),
+   (FEED_CHAINLINK, settleChainlink),
+   (FEED_SWITCHBOARD, settleSwitchboard)]
 
 /-- A successful `[2, kind]` ran the entry of that kind. -/
 theorem kind_row {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
@@ -311,7 +312,7 @@ theorem settled {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : By
   · rw [← w0, ← mark, ← p4]
     exact wrote
 
-theorem custom : SettleOfKind Percolator.OracleAdapter.FEED_CUSTOM CustomQuoted := by
+theorem custom : SettleOfKind FEED_CUSTOM (FeedQuoted FEED_CUSTOM) := by
   intro c c' ms sg ix pid calls bounds success op kind
   refine settled bounds (custom_bounded _) (fun x v h => ?_)
     (route (entry := settleCustom) bounds success op kind (List.Mem.head _))
@@ -325,7 +326,7 @@ theorem custom : SettleOfKind Percolator.OracleAdapter.FEED_CUSTOM CustomQuoted 
   rw [e] at hq
   exact quoted (q'.symm ▸ hq)
 
-theorem chainlink : SettleOfKind Percolator.OracleAdapter.FEED_CHAINLINK ChainlinkQuoted := by
+theorem chainlink : SettleOfKind FEED_CHAINLINK (FeedQuoted FEED_CHAINLINK) := by
   intro c c' ms sg ix pid calls bounds success op kind
   refine settled bounds (chainlink_bounded _) (fun x v h => ?_)
     (route (entry := settleChainlink) bounds success op kind (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))
@@ -339,7 +340,7 @@ theorem chainlink : SettleOfKind Percolator.OracleAdapter.FEED_CHAINLINK Chainli
   rw [e] at hq
   exact quoted (q'.symm ▸ hq)
 
-theorem switchboard : SettleOfKind Percolator.OracleAdapter.FEED_SWITCHBOARD SwitchboardQuoted := by
+theorem switchboard : SettleOfKind FEED_SWITCHBOARD (FeedQuoted FEED_SWITCHBOARD) := by
   intro c c' ms sg ix pid calls bounds success op kind
   refine settled bounds (switchboard_bounded _) (fun x v h => ?_)
     (route (entry := settleSwitchboard) bounds success op kind (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _
@@ -354,7 +355,7 @@ theorem switchboard : SettleOfKind Percolator.OracleAdapter.FEED_SWITCHBOARD Swi
   rw [e] at hq
   exact quoted (q'.symm ▸ hq)
 
-theorem pyth : SettleOfKind Percolator.OracleAdapter.FEED_PYTH_V2 PythQuoted := by
+theorem pyth : SettleOfKind FEED_PYTH_V2 PythQuoted := by
   intro c c' ms sg ix pid calls bounds success op kind
   have timed := Handler.untimed (fun now => settle (settlePythRead now.unixTime) now.slot) bounds
     (route (entry := settlePyth) bounds success op kind (List.Mem.tail _ (List.Mem.head _)))

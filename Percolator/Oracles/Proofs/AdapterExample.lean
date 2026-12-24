@@ -137,7 +137,7 @@ theorem ran {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt e
   exact (EntryStep.ranCalling (stepped (dep := dep) d rfl ok rfl fun _ _ => .inl ⟨trivial, id⟩).2).2
 
 /-- The premises of `CrankUsesRecord`. -/
-theorem premises : Recorded recordCustomBase false FEED_CUSTOM customReading ∧
+theorem premises : Recorded recordCustomBase false FEED_CUSTOM (judged false (seeCustom 1)) ∧
     ∃ (c c' d d' : Chain) (ms ms' : List TxAccMeta) (sg sg' : List Pubkey) (ix ix' : ByteArray) (pid : Pubkey)
       (calls calls' : List CpiCall),
       AgaveTxBounds c ms sg ix ∧ RanCalling recordCustomBase c ms sg ix pid c' calls ∧

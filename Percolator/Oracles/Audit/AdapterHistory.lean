@@ -40,10 +40,10 @@ def OnlyThreeInstructions : Prop :=
 /-- `r` is what an allowed record of this side reads from the feed of the adapter, in one of the four
 formats. `Allowed` says that the feed account and its owner are those fixed at Init. -/
 def FromFeed (quote : Bool) (x : Query.Inputs (Fin 2)) (now : Handler.ClockNow) (r : Reading) : Prop :=
-  Allowed quote FEED_CUSTOM customReading x now r ∨
+  Allowed quote FEED_CUSTOM (judged false (seeCustom 1)) x now r ∨
   Allowed quote FEED_PYTH_V2 (fun lim => pythReading lim quote) x now r ∨
-  Allowed quote FEED_CHAINLINK chainlinkReading x now r ∨
-  Allowed quote FEED_SWITCHBOARD switchboardReading x now r
+  Allowed quote FEED_CHAINLINK (judged false (seeChainlink 1)) x now r ∨
+  Allowed quote FEED_SWITCHBOARD (judged false (seeSwitchboard 1)) x now r
 
 /-- **Every Record reads the adapter's own feed and writes the adapter.** The second byte is below 8;
 from 4 on it records the quote side. The side gets what the feed holds, no other account changes and

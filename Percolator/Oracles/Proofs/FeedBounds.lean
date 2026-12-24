@@ -51,20 +51,22 @@ theorem seeSwitchboard_bounded (now : Now) : (seeSwitchboard (l := l) i now).bou
   unfold seeSwitchboard
   svm_query_bounds [Nat.add_zero]
 
-theorem quoteOf_bounded (pyth : Bool) (now : Now) (maxAge : UInt64) (s : Seen) :
-    (quoteOf (l := l) (ι := Fin n) pyth now maxAge s).bounded x := by
-  unfold quoteOf
+theorem quoteOf_bounded (pyth : Bool) (now : Now) (maxAge : UInt64) (see : Now → Query (Fin n) l Seen)
+    (read : (see now).bounded x) : (quoteOf pyth now maxAge see).bounded x := by
+  refine ⟨read, fun s _ => ?_⟩
   svm_query_bounds [Nat.add_zero]
 
-theorem customQuote_bounded (now maxAge : UInt64) : (customQuote (l := l) i now maxAge).bounded x :=
-  ⟨seeCustom_bounded x i _, fun _ _ => quoteOf_bounded x _ _ _ _⟩
+theorem customQuote_bounded (now maxAge : UInt64) :
+    (quoteOf (l := l) false ⟨now, 0⟩ maxAge (seeCustom i)).bounded x :=
+  quoteOf_bounded x _ _ _ _ (seeCustom_bounded x i _)
 
-theorem chainlinkQuote_bounded (now maxAge : UInt64) : (chainlinkQuote (l := l) i now maxAge).bounded x :=
-  ⟨seeChainlink_bounded x i _, fun _ _ => quoteOf_bounded x _ _ _ _⟩
+theorem chainlinkQuote_bounded (now maxAge : UInt64) :
+    (quoteOf (l := l) false ⟨now, 0⟩ maxAge (seeChainlink i)).bounded x :=
+  quoteOf_bounded x _ _ _ _ (seeChainlink_bounded x i _)
 
 theorem switchboardQuote_bounded (now maxAge : UInt64) :
-    (switchboardQuote (l := l) i now maxAge).bounded x :=
-  ⟨seeSwitchboard_bounded x i _, fun _ _ => quoteOf_bounded x _ _ _ _⟩
+    (quoteOf (l := l) false ⟨now, 0⟩ maxAge (seeSwitchboard i)).bounded x :=
+  quoteOf_bounded x _ _ _ _ (seeSwitchboard_bounded x i _)
 
 /-- The id is compared only once the account is known to be long enough. -/
 theorem seePyth_bounded (now : Now) (pin : Bool) (fid : Query.Key (Fin n)) (other : fid.fits x) :
@@ -73,15 +75,15 @@ theorem seePyth_bounded (now : Now) (pin : Bool) (fid : Query.Key (Fin n)) (othe
   svm_query_bounds [Nat.add_zero]
   all_goals exact other
 
-theorem pythQuote_bounded (pin : Bool) (fid : Query.Key (Fin n)) (now ts maxAge : UInt64) (other : fid.fits x) :
-    (pythQuote (l := l) i pin fid now ts maxAge).bounded x :=
-  ⟨seePyth_bounded x i _ _ _ other, fun _ _ => quoteOf_bounded x _ _ _ _⟩
+theorem pythQuote_bounded (pin : Bool) (fid : Query.Key (Fin n)) (now : Now) (maxAge : UInt64) (other : fid.fits x) :
+    (quoteOf (l := l) true now maxAge (seePyth i · pin fid)).bounded x :=
+  quoteOf_bounded x _ _ _ _ (seePyth_bounded x i _ _ _ other)
 
 /-- A Pyth account that was read is long enough for every word of the format. -/
-theorem pythQuote_long {pin : Bool} {fid : Query.Key (Fin n)} {now ts maxAge : UInt64} {q : Quote}
-    (read : (pythQuote (l := l) i pin fid now ts maxAge).eval x = .ok q) :
+theorem pythQuote_long {pin : Bool} {fid : Query.Key (Fin n)} {now : Now} {maxAge : UInt64} {q : Quote}
+    (read : (quoteOf (l := l) true now maxAge (seePyth i · pin fid)).eval x = .ok q) :
     PythOff.minSize ≤ UInt64.ofNat (x.acct i).data.size := by
-  unfold pythQuote seePyth at read
+  unfold quoteOf seePyth at read
   svm_query_ok [Nat.add_zero] at read
   obtain ⟨_, ⟨long, _⟩, _⟩ := read
   exact long
