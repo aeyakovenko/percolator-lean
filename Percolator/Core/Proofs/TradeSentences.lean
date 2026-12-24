@@ -2556,7 +2556,8 @@ theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     ∀ f ∈ d.fills,
     let m := f.m d.before; let m' := f.m d.after; let old : Int := m.premiumEwma.toNat
     let far : Int := min (f.far d.before * 1000000 / f.mark d.before) (m.maxMoveBps.toNat * 100)
-    let own : Int := PREM_ZERO.toNat + (if f.price = 0 then 0 else if f.mark d.before ≤ f.price then far else -far)
+    let own : Int := PREM_ZERO.toNat +
+      (if f.price = 0 then 0 else if f.mark d.before ≤ f.price then far else -far) * 1000000
     let part := Nat.min ((f.handedOver d.before + f.bothOpen d.before) * 1000000 /
       max m'.oiLong.toNat m'.oiShort.toNat) 250000
     (m'.premiumEwma.toNat : Int) = if m.tradeFeeBps = 0 then old else old + ((own - old) * part).tdiv 1000000 := by
@@ -2710,10 +2711,10 @@ theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     change (PREM_ZERO.toNat : Int) + _ = _
     have z62 : PREM_ZERO.toNat = 4611686018427387904 := by decide
     have dist : Proofs.TradeStep.distance (termsOf m)
-        (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark) ≤ 10 ^ 6 := by
+        (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark) ≤ 1000000000000 := by
       unfold Proofs.TradeStep.distance
-      refine Nat.le_trans (Nat.min_le_right _ _) ?_
-      omega
+      refine Nat.mul_le_mul_right 1000000 (Nat.le_trans (Nat.min_le_right _ _)
+        (show (termsOf m).maxMoveBps.toNat * 100 ≤ 1000000 by omega))
     unfold Proofs.TradeStep.target
     simp only [UInt64.le_iff_toNat_le, mark, chosen]
     by_cases z : f.price = 0
@@ -2722,16 +2723,18 @@ theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
           (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark) = 0 := by
         unfold Proofs.TradeStep.distance
         rw [chosen, ite_eq_left z, mark, Nat.sub_self, Nat.add_zero, Nat.zero_mul, Nat.zero_div]
-        exact Nat.zero_min _
+        exact (congrArg (· * 1000000) (Nat.zero_min _)).trans (Nat.zero_mul _)
       rw [d0]
       omega
-    have farIs : far = (Proofs.TradeStep.distance (termsOf m)
+    have farIs : far * 1000000 = (Proofs.TradeStep.distance (termsOf m)
         (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf m).mark) : Int) := by
-      change Min.min ((f.far d.before : Int) * 1000000 / (f.mark d.before : Int)) ((m.maxMoveBps.toNat : Int) * 100) = _
+      change Min.min ((f.far d.before : Int) * 1000000 / (f.mark d.before : Int)) ((m.maxMoveBps.toNat : Int) * 100)
+        * 1000000 = _
       unfold Proofs.TradeStep.distance Fill.far
       rw [chosen, ite_eq_right z, mark]
-      change _ = ((min ((f.price - f.mark d.before + (f.mark d.before - f.price)) * 1000000 / f.mark d.before)
-        (m.maxMoveBps.toNat * 100) : Nat) : Int)
+      change _ = ((Min.min (α := Nat)
+        ((f.price - f.mark d.before + (f.mark d.before - f.price)) * 1000000 / f.mark d.before)
+        (m.maxMoveBps.toNat * 100) * 1000000 : Nat) : Int)
       have q : ((f.price - f.mark d.before + (f.mark d.before - f.price) : Nat) : Int) * 1000000 /
           (f.mark d.before : Int) =
           (((f.price - f.mark d.before + (f.mark d.before - f.price)) * 1000000 / f.mark d.before : Nat) : Int) := by
@@ -2740,10 +2743,12 @@ theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
       rw [q]
       generalize (f.price - f.mark d.before + (f.mark d.before - f.price)) * 1000000 / f.mark d.before = v
       omega
-    rw [ite_eq_right z, ite_eq_right z, farIs]
+    rw [ite_eq_right z, ite_eq_right z]
     split
-    · exact (Int.natCast_add _ _).symm
-    · exact below (Nat.le_trans dist (by rw [z62]; decide))
+    · rw [farIs]
+      exact (Int.natCast_add _ _).symm
+    · rw [Int.neg_mul, farIs]
+      exact below (Nat.le_trans dist (by rw [z62]; decide))
   have contracts : (Impl.Settle.greatest m'.long.contracts m'.short.contracts).toNat =
       max (f.m d.after).oiLong.toNat (f.m d.after).oiShort.toNat := by
     rw [oiL, oiS, Settle.greatest_toNat]

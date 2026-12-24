@@ -175,16 +175,20 @@ already past the edge in the direction of the push stays where it is. -/
   let straight := settling || usable
   let target := if settling then i.cfg.settled
     else if i.feed.price < BPS_DEN then BPS_DEN else i.feed.price
-  -- The drift with the feed down: the premium, at most `maxMove` percent of it, over `horizon`.
+  -- The drift with the feed down: the premium, at most `maxMove` basis points, over `horizon`.
   let up := m.premium > PREM_ZERO
   let mag := if m.premium == 0 then 0 else
     if up then m.premium - PREM_ZERO else PREM_ZERO - m.premium
-  let cap := m.maxMove * 100
+  let cap := m.maxMove * 100 * POS_SCALE
   let prem := if mag < cap then mag else cap
   let since := i.slot - m.lastSlot
   let dt := if since < i.cfg.decay then since else i.cfg.decay
-  let perHorizon ← Query.Scalar.mulDiv m.mark prem POS_SCALE
-  let raw ← Query.Scalar.mulDiv perHorizon dt i.cfg.horizon
+  let perHorizon ← Query.Scalar.mulDiv m.mark prem PREM_FULL
+  -- the whole units that fall into these slots: what one crank leaves of a unit, the next one counts
+  let a := m.lastSlot % i.cfg.horizon
+  let upTo ← Query.Scalar.mulDiv perHorizon (← DslArith.checkedAdd a dt) i.cfg.horizon
+  let before ← Query.Scalar.mulDiv perHorizon a i.cfg.horizon
+  let raw := upTo - before
   let nudge := if raw < allowed then raw else allowed
   let cand := if up then
       (if nudge <= MAX_PRICE - m.mark then m.mark + nudge else MAX_PRICE)

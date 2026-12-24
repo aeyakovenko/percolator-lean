@@ -102,7 +102,7 @@ structure Paid (t : Terms) (s : Split) (qty price contracts fees premium : UInt6
   /-- Otherwise it moves once (13b): towards the fill's own premium, by a quarter of the way at most. -/
   moves : t.maxMoveBps.toNat ≤ 10000 → price.toNat ≤ 10 ^ 12 → t.mark.toNat ≤ 10 ^ 12 →
     s.over.toNat + s.opens.toNat ≤ 10 ^ 13 →
-    PREM_ZERO.toNat ≤ premium.toNat + 10 ^ 6 ∧ premium.toNat ≤ PREM_ZERO.toNat + 10 ^ 6 →
+    PREM_ZERO.toNat ≤ premium.toNat + PREM_FULL.toNat ∧ premium.toNat ≤ PREM_ZERO.toNat + PREM_FULL.toNat →
     s.over.toNat + s.opens.toNat ≠ 0 → Pulled t (s.over + s.opens) contracts price premium m.premium
 
 theorem pay_ok {t : Terms} {s : Split} {qty price contracts fees premium : UInt64} {m : Money}

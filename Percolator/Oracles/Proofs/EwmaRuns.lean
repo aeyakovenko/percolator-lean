@@ -249,7 +249,7 @@ theorem pyth : ∃ (d : Crank) (q : Quote), d.ok ∧
 theorem afterHours : ∃ (d : Crank) (q : Quote), d.ok ∧
     CanonicalBump (EwmaInit.seeds d.oracle.key) d.pid d.authority.key d.oracle.before.pdaBump ∧
     d.kind = FEED_PYTH_V2 ∧ d.Reads q ∧ q.fresh = false :=
-  cranks (c := ewoPythChain 10_200_000_000 210 (PREM_ZERO + 10_000)) (q := ⟨false, 102_000_000, 100_000⟩)
+  cranks (c := ewoPythChain 10_200_000_000 210 (PREM_ZERO + 10_000_000_000)) (q := ⟨false, 102_000_000, 100_000⟩)
     (o := ⟨100_100_000, false, 100_000_000, false⟩) ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide)
     (by ready!) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by feeds! ⟨true, false, 1_700_000_090, 1_700_000_090, 102_000_000, 100_000⟩) (by decide +kernel)
@@ -278,7 +278,7 @@ theorem refused_fails :
 theorem feedDownBelow : ∃ (x : Facts) (o : CrankOut), ¬ x.Settling ∧ ¬ x.Good ∧ x.mkt.premium < PREM_ZERO ∧
     x.decides = .ok o ∧ o.mark < x.mkt.mark := by
   refine ⟨⟨STATE_LIVE, ⟨0, 100_000_000, 200, 1_000, 500, 100, 500, FEED_PYTH_V2, 0, 255⟩,
-    ⟨100_000_000, 100, 500, false, PREM_ZERO - 10_000⟩, 200, ⟨false, 0, 0⟩⟩, ⟨99_900_000, false, 100_000_000, false⟩,
+    ⟨100_000_000, 100, 500, false, PREM_ZERO - 10_000_000_000⟩, 200, ⟨false, 0, 0⟩⟩, ⟨99_900_000, false, 100_000_000, false⟩,
     ?_, ?_, by decide +kernel, by decide +kernel, by decide +kernel⟩
   · unfold Facts.Settling
     decide +kernel

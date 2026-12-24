@@ -58,7 +58,8 @@ def Price.fundingCap (d : Price) : Nat :=
 
 /-- What a long position of one coin wins (negative: loses), in index units: the price change, and the funding. -/
 def Price.gain (d : Price) : Int :=
-  ((d.new.toNat : Int) - d.mkt.before.markPrice.toNat) * K_SCALE.toNat + (if d.side = 0 then -(d.funding : Int) else d.funding)
+  ((d.new.toNat : Int) - d.mkt.before.markPrice.toNat) * K_SCALE.toNat +
+    (if d.side = 0 then -(d.funding : Int) else d.funding)
 /-- The same without the sign. -/
 def Price.step (d : Price) : Nat := d.gain.natAbs
 /-- The winning side, `oi` contracts on `raw` units: rounded down, and never more than one full step per unit. -/
@@ -72,7 +73,8 @@ def Price.kLong (d : Price) : Int := let m := d.mkt.before
 def Price.kShort (d : Price) : Int := let m := d.mkt.before
   if 0 ≤ d.gain then m.kShort.toNat - d.down m.oiShort m.rawBasisShort
   else m.kShort.toNat + d.up m.oiShort m.rawBasisShort
-/-- The remembered premium goes back to neutral, in a straight line. -/
+/-- The remembered premium goes back to neutral, in a straight line from the last update: many updates make it fade
+more slowly at the end (37% is left after `slots` of an update every slot). -/
 def Price.premium (d : Price) : UInt64 :=
   let m := d.mkt.before
   let slots := (m.fundingCfg >>> 48) &&& 0xFFFF

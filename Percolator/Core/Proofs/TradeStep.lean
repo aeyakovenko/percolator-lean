@@ -41,10 +41,11 @@ theorem gap_eq (t : Terms) (price : UInt64) : (excess price t.mark + excess t.ma
 
 /-! ### The premium -/
 
-/-- The trade's distance from the mark in millionths, cut at the market's largest move per step. -/
+/-- The trade's distance from the mark in parts of `PREM_FULL`: in whole millionths, cut at the market's largest move
+per step. -/
 def distance (t : Terms) (price : UInt64) : Nat :=
   Nat.min (((price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat)) * 1000000 / t.mark.toNat)
-    (t.maxMoveBps.toNat * 100)
+    (t.maxMoveBps.toNat * 100) * 1000000
 /-- The stored premium of a trade at `price`. -/
 def target (t : Terms) (price : UInt64) : Nat :=
   if t.mark ≤ price then PREM_ZERO.toNat + distance t price else PREM_ZERO.toNat - distance t price
@@ -73,25 +74,37 @@ structure Pulled (t : Terms) (qty contracts price old new : UInt64) : Prop where
 theorem movePremium_ok {t : Terms} {qty contracts price old : UInt64}
     (hMove : t.maxMoveBps.toNat ≤ 10000) (hPrice : price.toNat ≤ 10 ^ 12) (hMark : t.mark.toNat ≤ 10 ^ 12)
     (hQty : qty.toNat ≤ 10 ^ 13)
-    (hOld : PREM_ZERO.toNat ≤ old.toNat + 10 ^ 6 ∧ old.toNat ≤ PREM_ZERO.toNat + 10 ^ 6) :
+    (hOld : PREM_ZERO.toNat ≤ old.toNat + PREM_FULL.toNat ∧ old.toNat ≤ PREM_ZERO.toNat + PREM_FULL.toNat) :
     Pulled t qty contracts price old (movePremium t qty contracts price old) := by
   have z : PREM_ZERO.toNat = 4611686018427387904 := by decide
   have mw : MAX_PREM_WEIGHT_E6.toNat = 250000 := by decide
+  have full : PREM_FULL.toNat = 1000000000000 := rfl
+  rw [full] at hOld
   have g := gap_eq t price
-  have hd : (least ((excess price t.mark + excess t.mark price) * POS_SCALE / t.mark) (t.maxMoveBps * 100)).toNat =
-      distance t price := by
+  have hd : (least ((excess price t.mark + excess t.mark price) * POS_SCALE / t.mark) (t.maxMoveBps * 100)
+      * POS_SCALE).toNat = distance t price := by
     have h2 : (t.maxMoveBps * 100).toNat = t.maxMoveBps.toNat * 100 := by
       rw [UInt64.toNat_mul, show (100 : UInt64).toNat = 100 from rfl]
       exact Nat.mod_eq_of_lt (by omega)
-    rw [least_toNat, scaled_toNat (by omega), h2, g]
+    have cut : (least ((excess price t.mark + excess t.mark price) * POS_SCALE / t.mark) (t.maxMoveBps * 100)).toNat =
+        Nat.min (((price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat)) * 1000000 / t.mark.toNat)
+          (t.maxMoveBps.toNat * 100) := by
+      rw [least_toNat, scaled_toNat (by omega), h2, g]
+    have most : Nat.min (((price.toNat - t.mark.toNat) + (t.mark.toNat - price.toNat)) * 1000000 / t.mark.toNat)
+        (t.maxMoveBps.toNat * 100) ≤ 1000000 := Nat.le_trans (Nat.min_le_right _ _) (by omega)
+    rw [UInt64.toNat_mul, cut, show POS_SCALE.toNat = 1000000 from rfl,
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ most) (by decide))]
     rfl
-  have hD : distance t price ≤ 10 ^ 6 := Nat.le_trans (Nat.min_le_right _ _) (by omega)
+  have hD : distance t price ≤ 1000000000000 :=
+    Nat.mul_le_mul_right 1000000 (Nat.le_trans (Nat.min_le_right _ _)
+      (show t.maxMoveBps.toNat * 100 ≤ 1000000 by omega))
   have hw : (least (qty * POS_SCALE / contracts) MAX_PREM_WEIGHT_E6).toNat =
       Nat.min (qty.toNat * 1000000 / contracts.toNat) 250000 := by
     rw [least_toNat, scaled_toNat hQty, mw]
   unfold movePremium
   dsimp only
-  generalize least ((excess price t.mark + excess t.mark price) * POS_SCALE / t.mark) (t.maxMoveBps * 100) = d at *
+  generalize least ((excess price t.mark + excess t.mark price) * POS_SCALE / t.mark) (t.maxMoveBps * 100)
+    * POS_SCALE = d at *
   generalize least (qty * POS_SCALE / contracts) MAX_PREM_WEIGHT_E6 = w at *
   have hQuarter : w.toNat ≤ 250000 := by
     rw [hw]
@@ -101,7 +114,8 @@ theorem movePremium_ok {t : Terms} {qty contracts price old : UInt64}
     split
     · rw [add_toNat (by omega), hd]
     · rw [sub_toNat (by omega), hd]
-  have hNear : PREM_ZERO.toNat ≤ target t price + 10 ^ 6 ∧ target t price ≤ PREM_ZERO.toNat + 10 ^ 6 := by
+  have hNear : PREM_ZERO.toNat ≤ target t price + 1000000000000 ∧
+      target t price ≤ PREM_ZERO.toNat + 1000000000000 := by
     unfold target
     split <;> omega
   generalize (if t.mark ≤ price then PREM_ZERO + d else PREM_ZERO - d) = goal at *

@@ -301,7 +301,8 @@ theorem limits_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     change (marketAt d.before f.market).markPrice = 0 at z
     rw [z] at h0
     exact absurd h0 (by decide)
-  have premium : PREM_ZERO.toNat ≤ m'.premium.toNat + 10 ^ 6 ∧ m'.premium.toNat ≤ PREM_ZERO.toNat + 10 ^ 6 := by
+  have premium : PREM_ZERO.toNat ≤ m'.premium.toNat + PREM_FULL.toNat ∧
+      m'.premium.toNat ≤ PREM_ZERO.toNat + PREM_FULL.toNat := by
     rw [prem]
     by_cases none : (Impl.TradeMoney.split (UInt64.ofNat f.qty) heldShort heldLong).over.toNat +
         (Impl.TradeMoney.split (UInt64.ofNat f.qty) heldShort heldLong).opens.toNat = 0
@@ -324,9 +325,11 @@ theorem limits_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     have moved := paid.moves (by omega) pr mk (by omega) ⟨prem1, prem2⟩ none
     have between := moved.between
     have near : Proofs.TradeStep.distance (termsOf (f.m d.before))
-        (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf (f.m d.before)).mark) ≤ 150000 :=
-      Nat.le_trans (Nat.min_le_right _ _) (by omega)
+        (pick (UInt64.ofNat f.price) (UInt64.ofNat f.price) (termsOf (f.m d.before)).mark) ≤ 150000000000 :=
+      Nat.mul_le_mul_right 1000000 (Nat.le_trans (Nat.min_le_right _ _)
+        (show (termsOf (f.m d.before)).maxMoveBps.toNat * 100 ≤ 150000 by omega))
     have zero : PREM_ZERO.toNat = 4611686018427387904 := by decide
+    have full : PREM_FULL.toNat = 1000000000000 := rfl
     have old : (bookOf (f.m d.before)).premium = (f.m d.before).premiumEwma := rfl
     unfold Proofs.TradeStep.target at between
     rw [old] at between

@@ -15,12 +15,13 @@ structure Terms extends Settle.Terms where
   premium : Bool
 
 /-- The market's premium average after a trade of `qty` at `price`, when `contracts` are then open on a side. It is
-    the usual distance of trade prices from the mark in millionths, stored as `PREM_ZERO` plus or minus the distance.
+    the usual distance of trade prices from the mark in parts of `PREM_FULL`, stored as `PREM_ZERO` plus or minus the
+    distance. The fill's own distance is taken in millionths.
     A trade pulls it towards its own distance, by the trade's share of the open contracts and by a quarter at most.
     Without a fee, or in a market that does not keep it, it does not move. -/
 @[inline] def movePremium (t : Terms) (qty contracts price old : UInt64) : UInt64 :=
   let gap := excess price t.mark + excess t.mark price
-  let distance := least (gap * POS_SCALE / t.mark) (t.maxMoveBps * 100)
+  let distance := least (gap * POS_SCALE / t.mark) (t.maxMoveBps * 100) * POS_SCALE
   let target := if t.mark ≤ price then PREM_ZERO + distance else PREM_ZERO - distance
   let weight := least (qty * POS_SCALE / contracts) MAX_PREM_WEIGHT_E6
   if t.feeBps = 0 || !t.premium then old

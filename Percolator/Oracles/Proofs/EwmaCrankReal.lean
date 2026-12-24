@@ -237,7 +237,7 @@ theorem someCallSucceeds : SomeCallSucceeds := by
     · exact realExample true
 
 theorem promises : Audit.EwmaCrank.Promises :=
-  ⟨EwmaCrankPlan.thePrice, EwmaCrankPlan.alwaysWhenItCan, EwmaCrankPlan.neverStuck, EwmaCrankPromises.whoCan,
+  ⟨EwmaCrankPlan.thePrice, EwmaCrankPlan.alwaysWhenItCan, EwmaCrankPlan.neverStuck, EwmaCrankPlan.cranksAddUp, EwmaCrankPromises.whoCan,
     EwmaCrankPromises.succeedsWithTheRealCore, EwmaCrankPromises.asksCoreForThePrice, EwmaCrankPromises.nothingElse,
     someCallSucceeds⟩
 

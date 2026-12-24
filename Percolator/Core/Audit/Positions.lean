@@ -87,8 +87,8 @@ def Lending (m : Rec.Market) : Prop :=
   (m.realizedPool = 0 ∨ m.insFronted = 0) ∧ (m.maxFrontBps = 0 → m.insFronted = 0) ∧ m.resolvedNum ≤ m.resolvedDen
 instance (m : Rec.Market) : Decidable (Lending m) := by unfold Lending; infer_instance
 
-/-- The limits of the program for one market: its two sides, its rules, its price, and its premium average, where 10^6
-    is a premium of 100%. -/
+/-- The limits of the program for one market: its two sides, its rules, its price, and its premium average, which is
+    at most `PREM_FULL`, a premium of 100%, either way. -/
 def Limits (m : Rec.Market) : Prop :=
   (m.status = STATUS_ACTIVE → m.oiLong = m.oiShort) ∧ m.oiLong ≤ MAX_OI ∧ m.oiShort ≤ MAX_OI ∧
   m.oiLong ≤ m.rawBasisLong ∧ m.oiShort ≤ m.rawBasisShort ∧ m.rawBasisLong ≤ MAX_RAW ∧ m.rawBasisShort ≤ MAX_RAW ∧
@@ -96,7 +96,7 @@ def Limits (m : Rec.Market) : Prop :=
   (m.liqFeeBps ≤ m.mmBps ∧ m.mmBps ≤ m.imBps) ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧
   m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
   m.minMm ≤ MAX_MKT_NOTIONAL ∧ m.maxMoveBps ≤ 1500 ∧ m.markPrice ≤ MAX_PRICE ∧
-  PREM_ZERO.toNat ≤ m.premiumEwma.toNat + 10 ^ 6 ∧ m.premiumEwma.toNat ≤ PREM_ZERO.toNat + 10 ^ 6 ∧
+  PREM_ZERO.toNat ≤ m.premiumEwma.toNat + PREM_FULL.toNat ∧ m.premiumEwma.toNat ≤ PREM_ZERO.toNat + PREM_FULL.toNat ∧
   -- while a market has no price, nobody has a position there, and it owes no gains
   (m.markPrice = 0 → m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 ∧ m.activeLegs = 0 ∧
     m.totalPosPnl = 0) ∧

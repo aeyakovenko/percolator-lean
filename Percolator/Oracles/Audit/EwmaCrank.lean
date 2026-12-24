@@ -64,15 +64,25 @@ def GoesTo (target next : UInt64) : Prop :=
   next.toNat = if x.mkt.empty then target.toNat
     else if mark ≤ target.toNat then min target.toNat (mark + x.allowed) else max target.toNat (mark - x.allowed)
 
-/-- How far the premium moves the mark while the feed is down. The premium is a share of the mark, in millionths, and
-    counts up to the market's `maxMove` (in basis points). In `horizon` slots, which Init chose, the mark would move by
-    all of it. Here the slots since the last crank count, but no more than `decay`, the slots in which the market's
-    premium fades. And it is at most `allowed`. -/
-def push : Nat :=
+/-- How far the premium would move the mark in `horizon` slots, which Init chose. The premium is a share of the mark, in
+    parts of `PREM_FULL` (100%), and counts up to the market's `maxMove` (in basis points). -/
+def perHorizon : Nat :=
   let m := x.mkt
   let premium := (m.premium.toNat - PREM_ZERO.toNat) + (PREM_ZERO.toNat - m.premium.toNat)
-  let slots := min (x.slot.toNat - m.lastSlot.toNat) x.cfg.decay.toNat
-  min x.allowed (m.mark.toNat * min premium (m.maxMove.toNat * 100) / 1000000 * slots / x.cfg.horizon.toNat)
+  m.mark.toNat * min premium (m.maxMove.toNat * PREM_FULL.toNat / 10000) / PREM_FULL.toNat
+
+/-- The share of `perHorizon` for the slots since the last crank, but for no more than `decay` of them, the slots in
+    which the market's premium fades. Time is cut into stretches of `horizon` slots, and in each the price units fall
+    due one by one. Those that fall due in these slots count. So what one crank leaves of a unit, the next one counts
+    (`CranksAddUp`). -/
+def due : Nat :=
+  let horizon := x.cfg.horizon.toNat
+  let start := x.mkt.lastSlot.toNat % horizon
+  let slots := min (x.slot.toNat - x.mkt.lastSlot.toNat) x.cfg.decay.toNat
+  x.perHorizon * (start + slots) / horizon - x.perHorizon * start / horizon
+
+/-- How far the premium moves the mark while the feed is down: by what is due, and by at most `allowed`. -/
+def push : Nat := min x.allowed x.due
 
 /-- The next mark while the feed is down. It goes up with a premium above zero (`PREM_ZERO`), and down with one below.
     It does not leave the band around the last good price (`band`, in basis points of that price), or the range from
@@ -104,8 +114,11 @@ def Gives (o : CrankOut) : Prop :=
   (¬ x.Settling → ¬ x.Good → o.mark.toNat = x.drift ∧ o.lastLive = x.cfg.lastLive ∧ o.done = false)
 
 /-- The settings are in the range that Init asks for, and the last good price is one that a crank or Init stored. -/
-def InRange : Prop := x.cfg.maxConf ≤ BPS_DEN ∧ x.cfg.horizon ≠ 0 ∧ x.cfg.decay.toNat < 65536 ∧
-  x.cfg.lastLive ≤ MAX_PRICE
+def InRange : Prop := x.cfg.maxConf ≤ BPS_DEN ∧ x.cfg.horizon ≠ 0 ∧ x.cfg.horizon ≤ MAX_MARK_HORIZON_SLOTS ∧
+  x.cfg.decay.toNat < 65536 ∧ x.cfg.lastLive ≤ MAX_PRICE
+
+/-- The same with the market last cranked in slot `last`, and now in slot `now`. -/
+def between (last now : UInt64) : Facts := { x with mkt := { x.mkt with lastSlot := last }, slot := now }
 end Facts
 
 /-- 1. The market gets nothing but the price above. So its first mark is exactly the price of the feed, or the settled
@@ -121,6 +134,13 @@ def AlwaysWhenItCan : Prop := ∀ x : Facts, x.InRange → x.Takes → ∃ o, x.
 def NeverStuck : Prop := ∀ (x : Facts) (o : CrankOut), x.decides = .ok o → x.mkt.empty = false →
   (x.Settling → x.mkt.mark ≠ x.cfg.settled → o.mark ≠ x.mkt.mark) ∧
   (¬ x.Settling → x.Good → x.mkt.mark ≠ max x.feed.price BPS_DEN → o.mark ≠ x.mkt.mark)
+
+/-- 4. Cranking more often loses nothing. At the same mark and premium, two cranks one after the other have as much due
+    as one crank over both waits, if the waits together are at most `decay`. But `allowed` cuts each crank on its own,
+    and Core lets the premium fade between them. -/
+def CranksAddUp : Prop := ∀ (x : Facts) (first second third : UInt64), first ≤ second → second ≤ third →
+  third.toNat - first.toNat ≤ x.cfg.decay.toNat →
+  (x.between first second).due + (x.between second third).due = (x.between first third).due
 
 /-! ### The feed -/
 
@@ -208,7 +228,7 @@ def TheRealCoreTakesIt : Prop := d.market.writable ∧ d.market.old.executable =
   CoreAnswers d.cpi d.c d.pid d.core.key d.market.key d.authority.key [] (request o)
 end Crank
 
-/-- 4. Anybody can crank, and only when it is allowed. The signer for Core is the oracle itself, or somebody who has
+/-- 5. Anybody can crank, and only when it is allowed. The signer for Core is the oracle itself, or somebody who has
     signed this transaction, so nobody else can be made to sign. When it is allowed and Core accepts, it succeeds. That
     is promised only for the oracle's own address as the signer: with somebody else's signature it may work, and
     nothing is said about it. -/
@@ -216,10 +236,10 @@ def WhoCan : Prop := Crank.AtLeastThisManyAccounts ∧ ∀ d : Crank,
   (d.ok → d.Allowed ∧ (d.SignsAsItself ∨ d.authority.signed)) ∧
   (d.Allowed → d.SignsAsItself → d.CoreAccepts → d.ok)
 
-/-- 5. If Core is the real one, it is enough that Core's own conditions hold. -/
+/-- 6. If Core is the real one, it is enough that Core's own conditions hold. -/
 def SucceedsWithTheRealCore : Prop := ∀ d : Crank, d.Allowed → d.SignsAsItself → d.TheRealCoreTakesIt → d.ok
 
-/-- 6. Core is asked once, for exactly the mark that was decided. The oracle notes the slot, the mark, the last good
+/-- 7. Core is asked once, for exactly the mark that was decided. The oracle notes the slot, the mark, the last good
     price, and that it is done, if it is. -/
 def AsksCoreForThePrice : Prop := ∀ d : Crank, d.ok → ∃ o made, d.Decides o ∧ d.calls = [made] ∧
   made.Is d.core.key d.asked (request o) ∧
@@ -228,12 +248,12 @@ def AsksCoreForThePrice : Prop := ∀ d : Crank, d.ok → ∃ o made, d.Decides 
     lastCrankSlot := d.c.slot, ewmaPrice := o.mark, lastLivePrice := o.lastLive
     state := if o.done then STATE_TERMINATED else old.state }
 
-/-- 7. Nothing else changes: only the market, by Core's hand, and the data of the oracle. -/
+/-- 8. Nothing else changes: only the market, by Core's hand, and the data of the oracle. -/
 def NothingElse : Prop := ∀ d : Crank, d.ok → d.OnlyChanges [d.oracle.key, d.market.key] ∧
   d.oracle.OnlyDataChanges ∧ IsRecord d.oracle.new d.pid Rec.Oracle.size Rec.Oracle.marker
 
-/-- 8. There are examples that work: with a custom feed, with a Pyth feed that is good and with one that is down, and
-    settling. And two with the real Core that meet all that 5 asks: with a custom feed and settling. In all of them
+/-- 9. There are examples that work: with a custom feed, with a Pyth feed that is good and with one that is down, and
+    settling. And two with the real Core that meet all that 6 asks: with a custom feed and settling. In all of them
     the oracle's address is the one that Init asks for (`CanonicalBump`), and it meets `SignsAsItself`. -/
 def SomeCallSucceeds : Prop :=
   let ownAddress (d : Crank) :=
@@ -244,6 +264,6 @@ def SomeCallSucceeds : Prop :=
     d.TheRealCoreTakesIt ∧ Deployed d.core.key Percolator.Core.program d.cpi d.linked
 
 def Promises : Prop :=
-  ThePrice ∧ AlwaysWhenItCan ∧ NeverStuck ∧ WhoCan ∧ SucceedsWithTheRealCore ∧ AsksCoreForThePrice ∧ NothingElse ∧
-  SomeCallSucceeds
+  ThePrice ∧ AlwaysWhenItCan ∧ NeverStuck ∧ CranksAddUp ∧ WhoCan ∧ SucceedsWithTheRealCore ∧ AsksCoreForThePrice ∧
+  NothingElse ∧ SomeCallSucceeds
 end Percolator.Oracles.Audit.EwmaCrank

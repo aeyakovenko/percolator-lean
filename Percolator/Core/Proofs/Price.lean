@@ -341,7 +341,8 @@ theorem gain_facts (d : Price) (small : d.diff * K_SCALE.toNat < 2 ^ 64)
     (refine ⟨?_, ?_⟩
      · (try split) <;>
          (first
-           | rw [UInt64.toNat_add, diff, funding, Nat.mod_eq_of_lt (show d.diff * 10000 + d.funding < 2 ^ 64 by rw [Nat.add_comm]; exact room)]
+           | rw [UInt64.toNat_add, diff, funding, Nat.mod_eq_of_lt
+              (show d.diff * 10000 + d.funding < 2 ^ 64 by rw [Nat.add_comm]; exact room)]
            | rw [UInt64.toNat_sub_of_le _ _ (show byteArrayReadU64 d.ix 10 ≤ UInt64.ofNat d.diff * K_SCALE by
                  rw [UInt64.le_iff_toNat_le, diff, funding]; omega), diff, funding]
            | rw [UInt64.toNat_sub_of_le _ _ (show UInt64.ofNat d.diff * K_SCALE ≤ byteArrayReadU64 d.ix 10 by
@@ -832,12 +833,14 @@ theorem price_money (d : Price) (ok : d.ok) (dex vault : Pubkey) :
 
 /-- The remembered premium stays where it was, or between there and neutral. -/
 theorem premium_near (d : Price)
-    (low : PREM_ZERO.toNat ≤ d.mkt.before.premiumEwma.toNat + 10 ^ 6)
-    (high : d.mkt.before.premiumEwma.toNat ≤ PREM_ZERO.toNat + 10 ^ 6) :
-    PREM_ZERO.toNat ≤ d.premium.toNat + 10 ^ 6 ∧ d.premium.toNat ≤ PREM_ZERO.toNat + 10 ^ 6 := by
-  have neutral : PREM_ZERO.toNat ≤ PREM_ZERO.toNat + 10 ^ 6 ∧ PREM_ZERO.toNat ≤ PREM_ZERO.toNat + 10 ^ 6 :=
+    (low : PREM_ZERO.toNat ≤ d.mkt.before.premiumEwma.toNat + PREM_FULL.toNat)
+    (high : d.mkt.before.premiumEwma.toNat ≤ PREM_ZERO.toNat + PREM_FULL.toNat) :
+    PREM_ZERO.toNat ≤ d.premium.toNat + PREM_FULL.toNat ∧ d.premium.toNat ≤ PREM_ZERO.toNat + PREM_FULL.toNat := by
+  have neutral : PREM_ZERO.toNat ≤ PREM_ZERO.toNat + PREM_FULL.toNat ∧
+      PREM_ZERO.toNat ≤ PREM_ZERO.toNat + PREM_FULL.toNat :=
     ⟨Nat.le_add_right _ _, Nat.le_add_right _ _⟩
   have zero : PREM_ZERO.toNat = 4611686018427387904 := rfl
+  have full : PREM_FULL.toNat = 1000000000000 := rfl
   unfold Price.premium
   dsimp only
   split
@@ -859,7 +862,7 @@ theorem premium_near (d : Price)
     rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt less)]
     exact Nat.sub_le _ _
   generalize n - UInt64.ofNat d.dt = k at left ⊢
-  have shrink : ∀ x : UInt64, x.toNat ≤ 10 ^ 6 → (x * k / n).toNat ≤ x.toNat := fun x small => by
+  have shrink : ∀ x : UInt64, x.toNat ≤ PREM_FULL.toNat → (x * k / n).toNat ≤ x.toNat := fun x small => by
     have product : x.toNat * k.toNat < 2 ^ 64 :=
       Nat.lt_of_le_of_lt (Nat.mul_le_mul small (Nat.le_trans left slots)) (by decide)
     rw [UInt64.toNat_div, UInt64.toNat_mul, Nat.mod_eq_of_lt product]

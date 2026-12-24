@@ -158,12 +158,13 @@ def OpenInterest (d : Deal) : Prop := ∀ f ∈ d.fills, let m := f.m d.before; 
 
 /-- 8. **The premium average** (it moves the mark while the live feed is down) moves towards this fill's own premium, by
 a share: the contracts handed over or opened, divided by the open contracts, a quarter at most, rounded down. In a
-market without a fee it stays.
+market without a fee it stays. The average is in parts of `PREM_FULL`; a fill's own premium is cut to millionths.
 WARNING: a quarter per fill, not per slot. Somebody who receives the fees can push it for free by self-trading. -/
 def PremiumMoves (d : Deal) : Prop := ∀ f ∈ d.fills,
   let m := f.m d.before; let m' := f.m d.after; let old : Int := m.premiumEwma.toNat
   let far : Int := min (f.far d.before * 1000000 / f.mark d.before) (m.maxMoveBps.toNat * 100)
-  let own : Int := PREM_ZERO.toNat + (if f.price = 0 then 0 else if f.mark d.before ≤ f.price then far else -far)
+  let own : Int := PREM_ZERO.toNat +
+      (if f.price = 0 then 0 else if f.mark d.before ≤ f.price then far else -far) * 1000000
   let moved := f.handedOver d.before + f.bothOpen d.before
   let part := min (moved * 1000000 / max m'.oiLong.toNat m'.oiShort.toNat) 250000
   (m'.premiumEwma.toNat : Int) = if m.tradeFeeBps = 0 then old else old + ((own - old) * part).tdiv 1000000
