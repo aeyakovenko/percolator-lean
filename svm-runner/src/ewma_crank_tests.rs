@@ -40,7 +40,7 @@ pub(crate) fn init_data(feed: u8, numbers: [u64; 5], id: [u8; 32]) -> Vec<u8> {
 
 /// Written directly: an account owned by the feed publisher's program, which only that program
 /// can change on chain.
-fn publish(w: &mut World, at: Address, owner: Address, price: u64) {
+pub(crate) fn publish(w: &mut World, at: Address, owner: Address, price: u64) {
     let slot = w.svm.get_sysvar::<Clock>().slot;
     let data = feed(price, slot);
     w.svm.set_account(at, Account { lamports: 10_000_000, data, owner, executable: false, rent_epoch: 0 }).unwrap();
