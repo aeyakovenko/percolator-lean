@@ -1,10 +1,10 @@
-import Percolator.Insurance.Impl.InitPoolDsl
-import Percolator.Insurance.Impl.DepositDsl
-import Percolator.Insurance.Impl.WithdrawDsl
-import Percolator.Insurance.Impl.CloseDsl
-import Percolator.Insurance.Impl.RequestDsl
-import Percolator.Insurance.Impl.CancelDsl
-import Percolator.Insurance.Impl.ForfeitDsl
+import Percolator.Insurance.Impl.InitPool
+import Percolator.Insurance.Impl.Deposit
+import Percolator.Insurance.Impl.Withdraw
+import Percolator.Insurance.Impl.Close
+import Percolator.Insurance.Impl.Request
+import Percolator.Insurance.Impl.Cancel
+import Percolator.Insurance.Impl.Forfeit
 
 /-!
 # Percolator.InsuranceModule

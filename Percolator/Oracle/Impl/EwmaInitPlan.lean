@@ -1,4 +1,4 @@
-import Percolator.Oracle.Impl.EwmaDsl
+import Percolator.Oracle.Impl.Ewma
 
 /-!
 # Percolator.Oracle.Impl.EwmaInitPlan

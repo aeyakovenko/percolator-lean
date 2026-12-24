@@ -1,5 +1,5 @@
 import LeanSVM.Verify.DslAuto
-import Percolator.Reward.Impl.SubmitBidDsl
+import Percolator.Reward.Impl.SubmitBid
 
 /-!
 # Percolator.Reward.Proofs.SubmitBidChecks

@@ -4,7 +4,7 @@ import LeanSVM.Verify.HandlerClosesForm
 import Percolator.Insurance.Impl.Records
 
 /-!
-# Percolator.Insurance.Impl.CloseDsl
+# Percolator.Insurance.Impl.Close
 
 Op 3 `CloseReceipt`, as one declared handler.
 -/

@@ -3,11 +3,11 @@ import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.SignedHandlerForm
 import LeanSVM.Verify.TypedRecordForm
 import LeanSVM.Verify.TransactionHandler
-import Percolator.Oracle.Impl.AdapterCrankDsl
+import Percolator.Oracle.Impl.AdapterCrank
 import Percolator.Records
 
 /-!
-# Percolator.Oracle.Impl.AdapterInitDsl
+# Percolator.Oracle.Impl.AdapterInit
 
 `InitAdapter`, one declared handler without a quote side and one with. Accounts:
 `0: adapter (S, W)`, `1: oracAuth`, `2: percProg`, `3: mkt`, `4: feed` and, with a quote side,

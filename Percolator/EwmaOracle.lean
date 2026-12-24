@@ -33,10 +33,10 @@
           after `mkt.maxStaleness + 1` slots.
 
   Implementation: the three opcode handlers, layout and constants are in
-  `Percolator.Oracle.Impl.EwmaDsl` (`LeanSVM.Svm` declarative DSL). This module is the dispatcher.
+  `Percolator.Oracle.Impl.Ewma` (`LeanSVM.Svm` declarative DSL). This module is the dispatcher.
 -/
-import Percolator.Oracle.Impl.EwmaDsl
-import Percolator.Oracle.Impl.EwmaInitDsl
+import Percolator.Oracle.Impl.Ewma
+import Percolator.Oracle.Impl.EwmaInit
 
 namespace Percolator.EwmaOracle
 

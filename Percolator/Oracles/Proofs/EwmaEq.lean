@@ -1,8 +1,8 @@
-import Percolator.Oracle.Impl.EwmaDsl
+import Percolator.Oracle.Impl.Ewma
 import LeanSVM.Verify.Hygiene
 
 /-!
-# Percolator.Oracles.Proofs.EwmaDslEq
+# Percolator.Oracles.Proofs.EwmaEq
 
 `handleInitEwmaOracle` is equal, as a function on every input pointer and every `SvmState`, to the
 straight-line form kept here (`initRef`). The proofs of the Init promises rewrite with this

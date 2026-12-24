@@ -1,7 +1,7 @@
 import Percolator.Verify.PromiseLimitBook
 import LeanSVM.Verify.UInt64ArithAuto
 import Percolator.EwmaOracle
-import Percolator.Oracles.Proofs.EwmaDslEq
+import Percolator.Oracles.Proofs.EwmaEq
 import Percolator.Oracles.Proofs.EwmaCrankPlan
 import Percolator.Oracles.Proofs.EwmaCrankProgram
 import Percolator.Oracles.Proofs.EwmaLatch

@@ -8,9 +8,9 @@ import Percolator.Core.Proofs.Program
 import Percolator.TestMatcher
 import Percolator.Oracle.Impl.Formats
 import Percolator.InsuranceModule
-import Percolator.Insurance.Impl.DepositDsl
+import Percolator.Insurance.Impl.Deposit
 import Percolator.EwmaOracle
-import Percolator.Oracle.Impl.EwmaDsl
+import Percolator.Oracle.Impl.Ewma
 import Percolator.GovernanceModule
 import Percolator.IncentivesModule
 import Percolator.Incentives.Audit.AddFirst
@@ -115,7 +115,7 @@ import Percolator.Verify.InsPoolRuns
 import Percolator.Verify.InsMinShares
 import Percolator.Reward.Audit.StartEpoch
 import Percolator.Reward.Audit.ClaimArrives
-import Percolator.Reward.Impl.StartEpochDsl
+import Percolator.Reward.Impl.StartEpoch
 import Percolator.Reward.Proofs.StartEpochChecks
 import Percolator.Reward.Proofs.StartEpochRun
 import Percolator.Reward.Proofs.StartEpochPromises
@@ -150,10 +150,10 @@ import Percolator.Reward.Proofs.InitRewardWitness
 import Percolator.Reward.Audit.Records
 import Percolator.Reward.Audit.SettleEpoch
 import Percolator.Reward.Audit.SubmitBid
-import Percolator.Reward.Impl.ClaimQuoteDsl
+import Percolator.Reward.Impl.ClaimQuote
 import Percolator.Reward.Impl.Module
-import Percolator.Reward.Impl.SettleEpochDsl
-import Percolator.Reward.Impl.SubmitBidDsl
+import Percolator.Reward.Impl.SettleEpoch
+import Percolator.Reward.Impl.SubmitBid
 import Percolator.Reward.Proofs.ClaimQuoteChecks
 import Percolator.Reward.Proofs.ClaimQuotePromises
 import Percolator.Reward.Proofs.ClaimQuoteWorks
@@ -271,7 +271,7 @@ import Percolator.Core.Proofs.ExactHistory
 import Percolator.Core.Proofs.ExactEach
 import Percolator.Core.Proofs.ExitRelease
 import Percolator.Core.Proofs.OwnerStep
-import Percolator.Core.Impl.ClearPositionDsl
+import Percolator.Core.Impl.ClearPosition
 import Percolator.Core.Proofs.Words
 import Percolator.Core.Proofs.MarketWrites
 import Percolator.Core.Proofs.ClearPosition

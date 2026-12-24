@@ -1,6 +1,6 @@
 import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.HandlerCloses
-import Percolator.Insurance.Impl.CloseDsl
+import Percolator.Insurance.Impl.Close
 import Percolator.Insurance.Proofs.Records
 
 /-!

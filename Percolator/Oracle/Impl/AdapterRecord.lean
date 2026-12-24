@@ -1,9 +1,9 @@
 import LeanSVM.Verify.TransactionHandler
-import Percolator.Oracle.Impl.AdapterCrankDsl
+import Percolator.Oracle.Impl.AdapterCrank
 import Percolator.Oracle.Impl.AdapterRead
 
 /-!
-# Percolator.Oracle.Impl.AdapterRecordDsl
+# Percolator.Oracle.Impl.AdapterRecord
 
 Recording one side, as one declared handler per feed format and side. Accounts:
 `0: adapter (W)`, `1: feed`. Instruction: `[2, format + 4 * side]` (`side`: 0 base, 1 quote).

@@ -9,7 +9,7 @@ import Percolator.Reward.Impl.Layout
 import Percolator.Reward.Records
 
 /-!
-# Percolator.Reward.Impl.ClaimQuoteDsl
+# Percolator.Reward.Impl.ClaimQuote
 
 Op 4 `ClaimQuote`, as one declared handler. SPL Token pays the bidder, then the receipt is closed and its lamports go
 to the bidder.

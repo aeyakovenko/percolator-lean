@@ -4,11 +4,11 @@ import LeanSVM.Verify.SignedHandlerForm
 import LeanSVM.Verify.TypedRecordForm
 import Percolator.Oracle.Records
 import Percolator.Records
-import Percolator.Oracle.Impl.AdapterInitDsl
+import Percolator.Oracle.Impl.AdapterInit
 import Percolator.Oracle.Impl.EwmaInitPlan
 
 /-!
-# Percolator.Oracle.Impl.EwmaInitDsl
+# Percolator.Oracle.Impl.EwmaInit
 
 `InitEwmaOracle`, one declared handler without a settle feed of its own and one with. Accounts:
 `0: oracle (S, W)`, `1: authority`, `2: core`, `3: mkt`, `4: feed` and, with its own settle feed,

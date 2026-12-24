@@ -5,7 +5,7 @@ import Percolator.Records
 import Percolator.Insurance.Impl.Records
 
 /-!
-# Percolator.Insurance.Impl.ForfeitDsl
+# Percolator.Insurance.Impl.Forfeit
 
 Op 6 `Forfeit`, as one declared handler: give up shares that are worth nothing.
 -/

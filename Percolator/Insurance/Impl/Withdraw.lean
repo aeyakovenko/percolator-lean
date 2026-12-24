@@ -1,9 +1,9 @@
 import LeanSVM.Verify.SignedHandlerForm
 import LeanSVM.Verify.DslPdaStoredBump
-import Percolator.Insurance.Impl.InitPoolDsl
+import Percolator.Insurance.Impl.InitPool
 
 /-!
-# Percolator.Insurance.Impl.WithdrawDsl
+# Percolator.Insurance.Impl.Withdraw
 
 `Withdraw`, op 2 for an insurance pool and op 8 for a buffer pool, as one declared handler. The pool signs the call into
 Core with the seeds of its address and the bump that `InitPool` stored.

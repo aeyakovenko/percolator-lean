@@ -7,7 +7,7 @@ import LeanSVM.Verify.DslPubkeyQuery
 import Percolator.Reward.Impl.Layout
 
 /-!
-# Percolator.Reward.Impl.InitRewardDsl
+# Percolator.Reward.Impl.InitReward
 
 Op 0 `InitReward`, as one declared handler. It checks the market, the two mints and the two empty token accounts, then
 writes the whole config record. No other program is called.

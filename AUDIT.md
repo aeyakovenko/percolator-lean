@@ -43,7 +43,7 @@ byte is refused. For each row read the promises, then the code.
 | 10, 12 refresh a portfolio, close broke positions | [Portfolio](Percolator/Core/Audit/Portfolio.lean) 287 | [PortfolioWalk](Percolator/Core/Impl/PortfolioWalk.lean) 181, [PortfolioProgram](Percolator/Core/Impl/PortfolioProgram.lean) 12 |
 | 11, 23 trade: two signers, or a matcher | [TradeOp11](Percolator/Core/Audit/TradeOp11.lean) 104, [TradeOp23](Percolator/Core/Audit/TradeOp23.lean) 198 | [Trade](Percolator/Core/Impl/Trade.lean) 138, [TradeWithMatcher](Percolator/Core/Impl/TradeWithMatcher.lean) 217 |
 | 15 take a position over | [Takeover](Percolator/Core/Audit/Takeover.lean) 226 | [TakeoverProgram](Percolator/Core/Impl/TakeoverProgram.lean) 218 |
-| 13 clear a dead position | [ClearPosition](Percolator/Core/Audit/ClearPosition.lean) 97 | [ClearPositionDsl](Percolator/Core/Impl/ClearPositionDsl.lean) 122 |
+| 13 clear a dead position | [ClearPosition](Percolator/Core/Audit/ClearPosition.lean) 97 | [ClearPosition](Percolator/Core/Impl/ClearPosition.lean) 122 |
 | 14 start a market's wind-down | [Cranks](Percolator/Core/Audit/Cranks.lean) 157 | [StartWindDown](Percolator/Core/Impl/StartWindDown.lean) 40 |
 | 16, 17 resolve a market, claim from it | [Resolve](Percolator/Core/Audit/Resolve.lean) 132 | [Resolve](Percolator/Core/Impl/Resolve.lean) 53, [Claim](Percolator/Core/Impl/Claim.lean) 72 |
 | 19 close a portfolio | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 79 | [ClosePortfolio](Percolator/Core/Impl/ClosePortfolio.lean) 52 |

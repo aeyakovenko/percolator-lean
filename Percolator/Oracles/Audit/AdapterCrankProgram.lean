@@ -3,7 +3,7 @@ import LeanSVM.Verify.TransactionHandler
 import LeanSVM.Verify.TransactionHandlerCall
 import Percolator.Core.Audit.PriceAnswers
 import Percolator.Oracle.Impl.Adapter
-import Percolator.Oracle.Impl.AdapterCrankDsl
+import Percolator.Oracle.Impl.AdapterCrank
 import Percolator.Oracles.Audit.AdapterInit
 import Percolator.Oracles.Audit.AdapterRecordProgram
 

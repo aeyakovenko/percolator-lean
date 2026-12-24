@@ -9,7 +9,7 @@ import LeanSVM.Verify.TransactionHandler
 import Percolator.Reward.Records
 
 /-!
-# Percolator.Reward.Impl.SettleEpochDsl
+# Percolator.Reward.Impl.SettleEpoch
 
 Op 3 `SettleEpoch`, as one declared handler. The price is booked and then SPL Token burns all the tokens bid. Only
 burn mode 0 is accepted.

@@ -10,7 +10,7 @@ import Percolator.Records
 import LeanSVM.Verify.DispatchRows
 
 /-!
-# Percolator.Reward.Impl.StartEpochDsl
+# Percolator.Reward.Impl.StartEpoch
 
 Op 1 `StartEpoch`, as one declared handler. The market's accrued rewards are booked from the number that the
 `ClaimReward` call names, so nothing is measured after the call. The call is the last step.

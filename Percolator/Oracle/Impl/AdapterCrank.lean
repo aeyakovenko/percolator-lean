@@ -5,7 +5,7 @@ import Percolator.Oracle.Impl.AdapterCrankPlan
 import Percolator.Oracle.Records
 
 /-!
-# Percolator.Oracle.Impl.AdapterCrankDsl
+# Percolator.Oracle.Impl.AdapterCrank
 
 The adapter account with its two recorded sides, and the crank as one declared handler for every
 feed format. Accounts: `0: adapter`, `1: mkt (W)`, `2: oracAuth`, `3: percProg`. Instruction:

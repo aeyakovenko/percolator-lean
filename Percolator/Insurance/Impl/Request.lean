@@ -5,7 +5,7 @@ import Percolator.Records
 import Percolator.Insurance.Impl.Records
 
 /-!
-# Percolator.Insurance.Impl.RequestDsl
+# Percolator.Insurance.Impl.Request
 
 Op 4 `RequestWithdraw`, as one declared handler: `requestRead` checks the pool, the receipt and the market,
 `requestPlan` computes the limit and the slot from which the shares can leave.

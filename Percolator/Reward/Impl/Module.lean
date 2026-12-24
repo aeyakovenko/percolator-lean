@@ -1,8 +1,8 @@
-import Percolator.Reward.Impl.InitRewardDsl
-import Percolator.Reward.Impl.SubmitBidDsl
-import Percolator.Reward.Impl.SettleEpochDsl
-import Percolator.Reward.Impl.StartEpochDsl
-import Percolator.Reward.Impl.ClaimQuoteDsl
+import Percolator.Reward.Impl.InitReward
+import Percolator.Reward.Impl.SubmitBid
+import Percolator.Reward.Impl.SettleEpoch
+import Percolator.Reward.Impl.StartEpoch
+import Percolator.Reward.Impl.ClaimQuote
 
 /-!
 # The Reward program on declared handlers

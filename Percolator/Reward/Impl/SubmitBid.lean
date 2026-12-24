@@ -9,7 +9,7 @@ import Percolator.Reward.Impl.Layout
 import Percolator.Reward.Records
 
 /-!
-# Percolator.Reward.Impl.SubmitBidDsl
+# Percolator.Reward.Impl.SubmitBid
 
 Op 2 `SubmitBid`, as one declared handler. The receipt and the epoch are counted up, then SPL Token moves the tokens.
 -/

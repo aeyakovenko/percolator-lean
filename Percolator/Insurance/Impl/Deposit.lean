@@ -7,7 +7,7 @@ import Percolator.Records
 import Percolator.Insurance.Impl.Records
 
 /-!
-# Percolator.Insurance.Impl.DepositDsl
+# Percolator.Insurance.Impl.Deposit
 
 Op 1 `Deposit`, as one declared handler: `deposit` names the accounts and their checks, what is read
 (`depositRead`), the share price (`depositPrice`), the fields written and the call into Core (`depositCpi`).

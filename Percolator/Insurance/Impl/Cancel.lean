@@ -4,7 +4,7 @@ import LeanSVM.Verify.HandlerForm
 import Percolator.Insurance.Impl.Records
 
 /-!
-# Percolator.Insurance.Impl.CancelDsl
+# Percolator.Insurance.Impl.Cancel
 
 Op 5 `CancelWithdraw`, as one declared handler.
 -/

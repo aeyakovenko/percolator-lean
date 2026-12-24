@@ -3,7 +3,7 @@ import LeanSVM.Verify.CallAccepted
 import LeanSVM.Svm.WitnessKit
 import LeanSVM.Verify.HandlerContract
 import LeanSVM.Verify.WitnessAuto
-import Percolator.Oracle.Impl.AdapterCrankDsl
+import Percolator.Oracle.Impl.AdapterCrank
 import Percolator.Oracles.Audit.AdapterCrankProgram
 import Percolator.Oracles.Proofs.AdapterInit
 import Percolator.Oracles.Proofs.AdapterReadU128

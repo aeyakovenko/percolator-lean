@@ -6,7 +6,7 @@ import Percolator.Records
 import Percolator.Insurance.Impl.Records
 
 /-!
-# Percolator.Insurance.Impl.InitPoolDsl
+# Percolator.Insurance.Impl.InitPool
 
 `InitPool`, op 0 for an insurance pool and op 7 for a buffer pool, as one declared handler. The address of a pool is
 the canonical one of its kind, its market and its two waiting times. The bump that the search finds is stored.
