@@ -1,7 +1,6 @@
 import Percolator.Core.Proofs.TradeOp11Chain
-import Percolator.Core.Proofs.TradeWithMatcherRunsOk
+import Percolator.Core.Proofs.FixedMatcher
 import Percolator.Core.Proofs.KernelRecords
-import LeanSVM.Verify.CalleeWrites
 
 /-!
 # Op 23: the chain of the example, the matcher, and the calculation
@@ -23,6 +22,7 @@ set_option autoImplicit false
 
 namespace Percolator.Core.Audit.TradeOp23.Example
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
+open Percolator.Core.Proofs
 open Percolator.Core.Proofs.TradeExamples (key u64 pk blank dex market leg order)
 
 def portfolio (k owner ctx capital locked mm im : UInt64) (legs : List UInt8) : ChainAcct :=
@@ -83,34 +83,12 @@ def signers : List Pubkey := [key 30]
 
 /-! ### The matcher -/
 
-/-- What the matcher asks of a call: its own account, writable, of 144 bytes. -/
-abbrev Asked (mem : UInt64 → UInt8) (inv : CpiInvocation) (account : CpiAccountInfo) : Prop :=
-  cpiMetaAllowsWrite mem inv account = true ∧
-    memReadBytes mem account.ownerPtr 32 = pubkeyToBytes (key 40) ∧ account.dataLen = 144
-
-/-- It writes `quotes` into its account, whatever it is asked: it knows which request comes next. -/
-def answer : CalleeAnswer := fun mem inv =>
-  match inv.infos with
-  | account :: _ => if Asked mem inv account then some (overwrite mem account.dataPtr quotes) else none
-  | [] => none
+/-- It writes `quotes` into its account. -/
+def answer : CalleeAnswer := FixedMatcher.answer (key 40) quotes
 
 theorem quotes_length : quotes.length = 144 := by decide +kernel
 
-theorem own : OnlyOwnData (key 40) answer := by
-  intro mem inv mem' done x free
-  unfold answer at done
-  split at done
-  · next account rest is =>
-    split at done
-    · next asked =>
-      cases done
-      refine ite_eq_right fun inside => ?_
-      rw [quotes_length] at inside
-      refine free account (is ▸ List.mem_cons_self) asked.1 asked.2.1 ⟨inside.1, ?_⟩
-      rw [asked.2.2]
-      exact inside.2
-    · cases done
-  · cases done
+theorem own : OnlyOwnData (key 40) answer := FixedMatcher.own quotes_length
 
 /-- The accounts of the call. -/
 def passed : List (Pubkey × Bool × Bool) :=
@@ -119,58 +97,16 @@ def passed : List (Pubkey × Bool × Bool) :=
 theorem ctx_before : (chain.acctOrEmpty (key 41)).owner = key 40 ∧ (chain.acctOrEmpty (key 41)).lamports = 1 ∧
     (chain.acctOrEmpty (key 41)).data.size = 144 := by decide +kernel
 
-theorem quotes_all {bytes : List UInt8} {mem : UInt64 → UInt8} {inv : CpiInvocation}
-    (shown : Presents mem inv (key 40) bytes passed chain) : ∃ account rest, inv.infos = account :: rest ∧
-      account.dataLen = 144 ∧ cpiSnapshot mem account = CpiAccountSnapshot.of (chain.acctOrEmpty (key 41)) ∧
-      answer mem inv = some (overwrite mem account.dataPtr quotes) := by
-  obtain ⟨owner, -, room⟩ := ctx_before
-  have infos := shown.infos
-  unfold passed at infos
-  rw [List.map_cons] at infos
-  obtain ⟨account, rest, one, is, -⟩ := List.map_eq_cons_iff.mp infos
-  have size : account.dataLen = 144 := by
-    have held := congrArg (fun s : CpiAccountSnapshot => s.data.length) is
-    change (memReadBytes mem account.dataPtr account.dataLen.toNat).length =
-      (chain.acctOrEmpty (key 41)).data.data.toList.length at held
-    rw [Overwrite.length_bytes, Array.length_toList] at held
-    exact UInt64.toNat_inj.mp (held.trans room)
-  have writes : cpiMetaAllowsWrite mem inv account = true :=
-    cpiCalleeIsWritable_implies_cpiMetaAllowsWrite mem inv 0 account
-      ((shown.privileges 0 (key 41, true, false) account rfl (by
-        rw [one]
-        rfl)).1 rfl)
-  have mine : memReadBytes mem account.ownerPtr 32 = pubkeyToBytes (key 40) :=
-    (congrArg CpiAccountSnapshot.owner is).trans (congrArg pubkeyToBytes owner)
-  refine ⟨account, rest, one, size, is, ?_⟩
-  unfold answer
-  rw [one]
-  simp only
-  rw [ite_eq_left ⟨writes, mine, size⟩]
-
 /-- Whatever chain the call leaves: the matcher's account holds `quotes`, and is otherwise as before. -/
 theorem left {bytes : List UInt8} {c₂ : Chain}
     (after : AfterCall (calleeModel (key 40) answer) (key 40) bytes passed chain c₂) :
     (c₂.acctOrEmpty (key 41)).lamports = 1 ∧ (c₂.acctOrEmpty (key 41)).owner = key 40 ∧
       (c₂.acctOrEmpty (key 41)).data = ⟨⟨quotes⟩⟩ := by
-  obtain ⟨mem, inv, mem', shown, ran, -, left⟩ := after
-  obtain ⟨account, rest, one, size, is, sold⟩ := quotes_all shown
-  have now : mem' = overwrite mem account.dataPtr quotes := by
-    unfold calleeModel at ran
-    rw [ite_eq_left shown.program, sold] at ran
-    exact (congrArg Prod.snd ran).symm
-  subst now
-  obtain ⟨owner, lamports, -⟩ := ctx_before
-  have := overwritten_account (i := 0) (a := (key 41, true, false)) shown left rfl (by
-    rw [one]
-    rfl) rfl owner (by
-    rw [size, quotes_length]
-    rfl) is
-  exact ⟨this.1.trans lamports, this.2⟩
+  have := FixedMatcher.left quotes_length ⟨ctx_before.1, ctx_before.2.2⟩ after
+  exact ⟨this.1.trans ctx_before.2.1, this.2⟩
 
-theorem accepts (bytes : List UInt8) : Accepts (calleeModel (key 40) answer) (key 40) bytes passed chain := by
-  refine calleeModel_accepts own (by decide +kernel) fun mem inv shown => ?_
-  obtain ⟨_, _, _, _, _, sold⟩ := quotes_all shown
-  exact ⟨_, sold⟩
+theorem accepts (bytes : List UInt8) : Accepts (calleeModel (key 40) answer) (key 40) bytes passed chain :=
+  FixedMatcher.accepts quotes_length ⟨ctx_before.1, ctx_before.2.2⟩ (by decide +kernel) bytes
 
 /-! ### The call, and what it gives -/
 
@@ -266,17 +202,6 @@ theorem checked : ∃ o b, OfferCall.before call (reading chain) chain.slot = .o
         exact ⟨o, b, (beforeFast.2 ..).trans first, number, (afterFast.2 ..).trans last, is⟩
     · cases some
 
-/-- Of the chain after the call the calculation reads only the data of the matcher's account. -/
-theorem after_same {x y y' : Inputs (Fin 7)} (same : (y.acct 5).data = (y'.acct 5).data)
-    (b : OfferCall.Asked Impl.TradeRecords.Read Impl.TradeRecords.St) :
-    OfferCall.after call x y b () = OfferCall.after call x y' b () := by
-  have step : OfferCall.stepOne call x y () = OfferCall.stepOne call x y' () := by
-    funext d p
-    unfold OfferCall.OfferCall.stepOne
-    rw [show (y.acct call.asks.answers).data = (y'.acct call.asks.answers).data from same]
-  unfold OfferCall.OfferCall.after
-  rw [step]
-
 theorem reads_ctx (c : Chain) : (reading c).acct 5 = c.acctOrEmpty (key 41) := rfl
 
 theorem ctx_answered : (answered.acctOrEmpty (key 41)).data = ⟨⟨quotes⟩⟩ := rfl
@@ -296,21 +221,13 @@ theorem goes_on {bytes : List UInt8} {c₂ : Chain}
         OfferCall.after call (reading chain) (reading answered) b () := by
   obtain ⟨lamports, -, holds⟩ := left after
   have holds' : ((reading c₂).acct 5).data = ⟨⟨quotes⟩⟩ := holds
-  refine ⟨fun p listed => ?_, ?_, after_same (holds'.trans ctx_answered.symm) b⟩
-  · obtain rfl := List.mem_singleton.mp listed
-    refine ⟨fun _ => ctx_writable.1, fun no => (nomatch no), trivial, fun _ => ?_, fun _ _ no => (nomatch no),
-      fun _ _ no => (nomatch no), fun no => (nomatch no), fun _ no => (nomatch no)⟩
-    rw [holds']
-    decide +kernel
-  · refine query_bind.mpr ⟨(), ?_, query_bind.mpr ⟨_, congrArg Except.ok (holds' ▸ head_ok.1), ?_⟩⟩
-    · refine (requireLamports_eval_ok_iff ..).mpr ?_
-      change (c₂.acctOrEmpty (key 41)).lamports ≠ 0
-      rw [lamports]
-      decide
-    · refine query_bind.mpr ⟨(), rfl, ?_⟩
-      refine query_bind.mpr ⟨_, congrArg Except.ok (holds' ▸ head_ok.2), ?_⟩
-      rw [number]
-      rfl
+  have passes := FixedMatcher.goes_on (y := reading c₂) (b := b) ctx_writable.1 (by
+    change (c₂.acctOrEmpty (key 41)).lamports ≠ 0
+    rw [lamports]
+    decide) (holds' ▸ quotes_length) (holds' ▸ head_ok.1) (by
+    rw [holds', number]
+    exact head_ok.2)
+  exact ⟨passes.1, passes.2, FixedMatcher.after_same (holds'.trans ctx_answered.symm) b⟩
 
 theorem ok : trade.ok := by
   obtain ⟨o, b, before, number, last, -⟩ := checked

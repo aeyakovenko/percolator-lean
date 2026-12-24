@@ -13,6 +13,7 @@ set_option autoImplicit false
 
 namespace Percolator.Core.Audit.TradeOp23.Example
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
+open Percolator.Core.Proofs
 
 open LeanSVM.Verify.Query LeanSVM.Verify.OfferCall LeanSVM.Verify.VerifiedHandler
 open Percolator.Core.Impl.TradeWithMatcher (call)
@@ -139,14 +140,7 @@ theorem after_of (t : Call) (ok : t.ok) {c₂ : Chain} {pid : Pubkey} {o : List 
 
 theorem others_stay {bytes : List UInt8} {c₂ : Chain}
     (called : AfterCall (calleeModel (key 40) answer) (key 40) bytes passed chain c₂) :
-    ∀ k, k ≠ key 41 → c₂.acctOrEmpty k = chain.acctOrEmpty k := by
-  obtain ⟨_, _, _, -, -, others, -⟩ := called
-  refine fun k no => others k fun signer mem => no ?_
-  simp only [passed, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at mem
-  rcases mem with ⟨is, -⟩ | ⟨-, no, -⟩ | ⟨-, no, -⟩
-  · exact is
-  · cases no
-  · cases no
+    ∀ k, k ≠ key 41 → c₂.acctOrEmpty k = chain.acctOrEmpty k := FixedMatcher.others_stay (by decide) called
 
 /-- `answered` differs from `chain` only in the matcher's account. -/
 theorem answered_same {k : Pubkey} (is : k ≠ key 41) : answered.acctOrEmpty k = chain.acctOrEmpty k := by
