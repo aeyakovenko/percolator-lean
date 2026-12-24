@@ -17,7 +17,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Per
 open LeanSVM.Verify.Query LeanSVM.Verify.OfferCall LeanSVM.Verify.VerifiedHandler
 open Percolator.Core.Impl.TradeWithMatcher (call)
 open Percolator.Core.Audit.TradeText
-open Percolator.Core.Audit.TradeOp11.Example (key mem_of_lookup)
+open Percolator.Core.Proofs.TradeExamples (key mem_of_lookup)
 open LeanSVM.Verify.OfferCall.OfferCall
 
 /-! ### What is always true holds -/

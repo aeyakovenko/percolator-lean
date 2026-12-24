@@ -22,11 +22,11 @@ set_option autoImplicit false
 
 namespace Percolator.Core.Audit.TradeOp23.Example
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
-open Percolator.Core.Audit.TradeOp11.Example (key u64 pk zeros dex market leg order)
+open Percolator.Core.Proofs.TradeExamples (key u64 pk blank dex market leg order)
 
 def portfolio (k owner ctx capital locked mm im : UInt64) (legs : List UInt8) : ChainAcct :=
   ⟨key k, key 1, 1, ⟨⟨[0x50, 0x46, 0x4C, 0x4F, 0, 0, 0, 0] ++ pk 10 ++ pk owner ++ pk ctx ++ u64 capital ++
-    u64 locked ++ u64 mm ++ u64 im ++ legs ++ zeros (768 - legs.length)⟩⟩, false⟩
+    u64 locked ++ u64 mm ++ u64 im ++ legs ++ blank (768 - legs.length)⟩⟩, false⟩
 
 /-- Long 1 in the market with number `id`, with a full lock. -/
 def long (id : UInt64) : List UInt8 := leg SIDE_LONG id (10 + id) 1000000 0 5000000 10000000 5000000
@@ -45,7 +45,7 @@ def matcher : ChainAcct := ⟨key 40, key 2, 1, ByteArray.empty, true⟩
 /-- The matcher's account: `MRET`, status 0, the request's number, then price and quantity for each row. -/
 def ctxWith (number : UInt64) (quotes : List UInt64) : List UInt8 :=
   let filled := [0x4D, 0x52, 0x45, 0x54, 0, 0, 0, 0] ++ u64 number ++ quotes.flatMap u64
-  filled ++ zeros (144 - filled.length)
+  filled ++ blank (144 - filled.length)
 
 def ctx (data : List UInt8) : ChainAcct := ⟨key 41, key 40, 1, ⟨⟨data⟩⟩, false⟩
 
@@ -56,7 +56,7 @@ def old : List UInt8 := ctxWith 6 []
 def quotes : List UInt8 := ctxWith 7 [101000000, 2000000, 99000000, 1000000]
 
 /-- The vault: a token account with 400. -/
-def vault : ChainAcct := ⟨key 60, splTokenProgId, 1, ⟨⟨zeros 64 ++ u64 400000000 ++ zeros 93⟩⟩, false⟩
+def vault : ChainAcct := ⟨key 60, splTokenProgId, 1, ⟨⟨blank 64 ++ u64 400000000 ++ blank 93⟩⟩, false⟩
 
 def marketKeys : List Pubkey := (List.range 15).map fun i => key (UInt64.ofNat (11 + i))
 
