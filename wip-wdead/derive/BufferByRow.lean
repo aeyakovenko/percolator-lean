@@ -136,10 +136,10 @@ theorem buffer_by_row
   · obtain ⟨⟨l, -, -, others⟩, -⟩ := clear r h
     rw [others.1]; exact ⟨rfl, rfl, rfl⟩
   · rw [(take r h).1]; exact ⟨rfl, rfl, rfl⟩
-  · have frame : TradeText.NothingElseChanges t.deal [] := (op11 t h).1.2.2.2.2.2.2.2.2.2.2.1
+  · have frame : TradeText.NothingElseChanges t.deal [] := (op11 t h).1.2.2.2.2.2.2.2.2.2.2.2.1
     obtain ⟨-, -, -, only, -⟩ := frame.2.2.2 f mem
     rw [only]; exact ⟨rfl, rfl, rfl⟩
-  · have frame : TradeText.NothingElseChanges t.deal [t.ctx.key] := (op23 t h).1.2.2.2.2.2.2.2.2.2.2.1
+  · have frame : TradeText.NothingElseChanges t.deal [t.ctx.key] := (op23 t h).1.2.2.2.2.2.2.2.2.2.2.2.1
     obtain ⟨-, -, -, only, -⟩ := frame.2.2.2 f mem
     rw [only]; exact ⟨rfl, rfl, rfl⟩
   · obtain ⟨-, -, -, -, winding, -, -, -, -, -, room⟩ := resolveIf d ok

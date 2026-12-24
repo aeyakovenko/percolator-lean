@@ -19,6 +19,9 @@ run_cmd liftTermElabM do
 copy=$(mktemp --suffix=.lean); trap 'rm -f "$copy"' EXIT
 bad=0
 for f in $files; do
+  # Lean would still find a module that left the tree in an old build.
+  gone=$(sed -n 's/^import \(Percolator[^ ]*\).*/\1/p' "$f" | while read -r m; do [ -f "${m//.//}.lean" ] || echo "$m"; done)
+  if [ -n "$gone" ]; then echo "FAIL $f"; echo "not on this tree:" $gone; bad=1; continue; fi
   { cat "$f"; echo "$audit"; } > "$copy"
   if nice lake env lean "$copy" >"$copy.log" 2>&1; then echo "ok $f"
   else echo "FAIL $f"; grep -m3 'error' "$copy.log" | cut -c1-200; bad=1; fi
