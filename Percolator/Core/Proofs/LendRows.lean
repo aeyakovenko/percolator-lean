@@ -326,7 +326,7 @@ theorem clear_lend : LendStep IxOp.clearDeadLeg :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
     have happened : r.Happened := ⟨ok, sane _⟩
     have isPfl := Proofs.ClearPosition.is_portfolio r ok
-    obtain ⟨⟨l, -, -, theirs⟩, -, market, -, -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
+    obtain ⟨⟨l, -, -, theirs⟩, market, -, -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
     by_cases mine : k ∈ [r.mkt.key, r.pfl.key]
     · rcases List.mem_cons.mp mine with first | second
       · refine of_record (a := r.m) (b := r.m') rfl rfl ?_ ?_ first

@@ -183,7 +183,7 @@ theorem closeBroken_step (d : Attempt Percolator.Core.program IxOp.liquidate 0) 
 theorem clear_others (r : Audit.ClearPosition.Call) (happened : r.Happened) :
     OtherDexes.OthersStay r.c r.after r.pid r.dex := by
   have isPfl := Proofs.ClearPosition.is_portfolio r happened.1
-  obtain ⟨⟨l, only, -⟩, -, market, portfolio, -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
+  obtain ⟨⟨l, only, -⟩, market, portfolio, -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
   refine OtherDexes.others_of fun k => ?_
   by_cases mine : k ∈ [r.mkt.key, r.pfl.key]
   rotate_left
@@ -206,7 +206,7 @@ theorem clear_step (d : Attempt Percolator.Core.program IxOp.clearDeadLeg 0) (ok
   have happened : r.Happened := ⟨ok, sane _⟩
   have isPfl := Proofs.ClearPosition.is_portfolio r ok
   have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := Proofs.ClearPosition.committed_same r ok
-  obtain ⟨⟨l, only, -⟩, -, market, portfolio, dataMkt, dataPfl, rest, after⟩ :=
+  obtain ⟨⟨l, only, -⟩, market, portfolio, dataMkt, dataPfl, rest, after⟩ :=
     Proofs.ClearPosition.closesOnePosition r happened
   have records : ∀ k ∈ [r.mkt.key, r.pfl.key], (MarketOf r.c r.pid r.dex k ∨ PortfolioOf r.c r.pid r.dex k) ∧
       (MarketOf r.after r.pid r.dex k ∨ PortfolioOf r.after r.pid r.dex k) := by

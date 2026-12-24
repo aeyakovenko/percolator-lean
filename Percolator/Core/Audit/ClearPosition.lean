@@ -63,12 +63,11 @@ def OthersKeepTheirs (r : Call) (l : Rec.Leg) : Prop :=
     else m'.oiShort.toNat + gone = m.oiShort.toNat ∧ m'.rawBasisShort.toNat + l.rawBasis.toNat = m.rawBasisShort.toNat ∧
       m'.oiLong = m.oiLong ∧ m'.rawBasisLong = m.rawBasisLong)
 
-/-- **What a call that succeeded did**: sentences 1 to 3 about one position. 4. The money that the DEX owes stays in its
-    vault. The two accounts are still a market and a portfolio of this DEX, only their data changes, no other account
-    changes, and what these sentences assume is true again. -/
+/-- **What a call that succeeded did**: sentences 1 to 3 about one position. 4. The two accounts are still a market
+    and a portfolio of this DEX, only their data changes, no other account changes, no tokens move, and the DEX is still
+    sane. That its vault holds what it owes is said in `Headline` (0). -/
 def ClosesOnePosition : Prop := ∀ r : Call, r.Happened →
   (∃ l, OnlyDeadOrWindingDown r l ∧ MyMoneyIsFree r l ∧ OthersKeepTheirs r l) ∧
-  (∀ dex vault, vault ∉ [r.mkt.key, r.pfl.key] → MoneyBooked r.pid dex vault [r.mkt.key, r.pfl.key] r.c r.after) ∧
   MarketOf r.after r.pid r.dex r.mkt.key ∧ PortfolioOf r.after r.pid r.dex r.pfl.key ∧
   r.mkt.OnlyDataChanges ∧ r.pfl.OnlyDataChanges ∧ r.OnlyChanges [r.mkt.key, r.pfl.key] ∧ Sane r.after r.pid r.dex
 

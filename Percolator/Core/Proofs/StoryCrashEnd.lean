@@ -279,7 +279,7 @@ theorem clear_ann_data : (clearCall.after.acctOrEmpty ann).data = cleared.ann.da
 
 theorem to_cleared : Leads broken clearMetas [] clearData cleared := by
   have ok := clear_ok
-  obtain ⟨-, -, -, -, onlyM, onlyP, others_, -⟩ := Proofs.ClearPosition.closesOnePosition clearCall clear_happened
+  obtain ⟨-, -, -, onlyM, onlyP, others_, -⟩ := Proofs.ClearPosition.closesOnePosition clearCall clear_happened
   have p := put_annFresh broken cleared.ann cleared.market
   refine leads [cleared.market.at_ market, cleared.ann.at_ ann] ok others_ rfl (by decide +kernel)
     (fun _ no => absurd no List.not_mem_nil) p.1 fun a member => ⟨p.2 a member, ?_⟩

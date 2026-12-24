@@ -240,7 +240,7 @@ theorem clear : ApartOpStep IxOp.clearDeadLeg :=
     have happened : r.Happened := ⟨g.ok, sane _⟩
     have isPfl := Proofs.ClearPosition.is_portfolio r g.ok
     have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := Proofs.ClearPosition.committed_same r g.ok
-    obtain ⟨⟨l, only, -⟩, -, isMkt, isPfl', -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
+    obtain ⟨⟨l, only, -⟩, isMkt, isPfl', -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
     have each : ∀ k, Kind r.dex d.c d.committed k := by
       refine kinds [r.mkt.key, r.pfl.key] rest fun k m => ?_
       simp only [List.mem_cons, List.not_mem_nil, or_false] at m

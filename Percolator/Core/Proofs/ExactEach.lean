@@ -154,7 +154,7 @@ theorem clear_exact : ExactStep IxOp.clearDeadLeg :=
     have happened : r.Happened := ⟨ok, sane _⟩
     have isPfl := Proofs.ClearPosition.is_portfolio r ok
     have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := Proofs.ClearPosition.committed_same r ok
-    obtain ⟨⟨l, only, -⟩, -, market, portfolio, -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
+    obtain ⟨⟨l, only, -⟩, market, portfolio, -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
     have data : ∀ k, (d.committed.acctOrEmpty k).data = (r.after.acctOrEmpty k).data := fun k => by rw [same]
     by_cases here : dex = r.dex
     · rw [here]

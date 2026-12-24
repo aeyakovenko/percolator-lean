@@ -250,7 +250,7 @@ theorem clear_market : MarketOpStep IxOp.clearDeadLeg :=
     have happened : r.Happened := ⟨ok, sane _⟩
     have isPfl := Proofs.ClearPosition.is_portfolio r ok
     have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := Proofs.ClearPosition.committed_same r ok
-    obtain ⟨⟨l, only, -, others⟩, -, market, portfolio, -, -, rest, -⟩ :=
+    obtain ⟨⟨l, only, -, others⟩, market, portfolio, -, -, rest, -⟩ :=
       Proofs.ClearPosition.closesOnePosition r happened
     obtain ⟨A, made⟩ : ∃ A, A = r.after := ⟨_, rfl⟩
     have market' : MarketOf A d.pid r.dex r.mkt.key := made ▸ market

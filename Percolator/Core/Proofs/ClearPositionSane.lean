@@ -503,11 +503,17 @@ theorem sol_after (f : Facts r i l n') (q : Pubkey)
     rw [f.others q (by simp [mkt, pfl])]
   exact rich_after f q hq
 
+/-- What the two accounts record together stays the same, no tokens move, and no other record changes. -/
+theorem moneyIsThere (r : Call) (done : r.Happened) (dex vault : Pubkey) (out : vault ∉ [r.mkt.key, r.pfl.key]) :
+    MoneyBooked r.pid dex vault [r.mkt.key, r.pfl.key] r.c r.after := by
+  obtain ⟨i, l, n', f⟩ := facts r done
+  exact balanced f dex vault out
+
 /-- Sentences 1 to 4. -/
 theorem closesOnePosition : ClosesOnePosition := fun r done => by
   obtain ⟨i, l, n', f⟩ := facts r done
   have data := only_data r done.1
-  exact ⟨⟨l, only_dead f, money_free f, others_keep f⟩, balanced f, (market_same f _ _).mpr f.isMarket,
+  exact ⟨⟨l, only_dead f, money_free f, others_keep f⟩, (market_same f _ _).mpr f.isMarket,
     (portfolio_same f _ _).mpr f.ours, data.1, data.2, only r done.1, sums_after f, portfolios_after f,
     limits_after f, sol_after f⟩
 

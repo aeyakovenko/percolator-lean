@@ -66,7 +66,7 @@ theorem clear_worthless_ready {c : Chain} {pid dex vault p mkt : Pubkey} (h : Ho
     exact h_use_1
   have booked : MoneyBooked pid dex vault [mkt, p] c (clearCall h is).after :=
     by
-    have h_use := (Proofs.ClearPosition.closesOnePosition (clearCall h is) done).2.1
+    have h_use := Proofs.ClearPosition.moneyIsThere (clearCall h is) done
     have h_lem := @clear_nodup
     have h_lem_1 := @clear_worthless_outside
     simp_all only [List.mem_cons, List.not_mem_nil, or_false, not_or, and_imp, ne_eq, List.map_cons,
@@ -84,7 +84,7 @@ theorem clear_worthless_ready {c : Chain} {pid dex vault p mkt : Pubkey} (h : Ho
     · simp_all only [not_false_eq_true]
   have sane' : Sane (clearCall h is).after pid dex :=
     by
-    have h_use := (Proofs.ClearPosition.closesOnePosition (clearCall h is) done).2.2.2.2.2.2.2
+    have h_use := (Proofs.ClearPosition.closesOnePosition (clearCall h is) done).2.2.2.2.2.2
     have h_lem := @clear_nodup
     have h_lem_1 := @clear_worthless_outside
     simp_all only [List.mem_cons, List.not_mem_nil, or_false, not_or, ne_eq, List.map_cons,
@@ -461,7 +461,7 @@ theorem clear_worthless_money {c : Chain} {pid dex vault p mkt : Pubkey} (h : Ho
     (grind [MoneyBooked, owedByAll, tokens])
   have booked : MoneyBooked pid dex vault [mkt, p] c (clearCall h is).after :=
     by
-    have h_use := (Proofs.ClearPosition.closesOnePosition (clearCall h is) done).2.1
+    have h_use := Proofs.ClearPosition.moneyIsThere (clearCall h is) done
     simp_all only [List.mem_cons, List.not_mem_nil, or_false, not_or, MoneyBooked, owedByAll,
       List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, tokens, and_imp]
     obtain ⟨left, right⟩ := keys

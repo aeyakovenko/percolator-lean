@@ -527,8 +527,9 @@ theorem clear {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid dex v
   have ok : r.ok := Proofs.ClearPosition.itWorks r l vault rfl w0 w1 saneNow (dexIs ▸ h.ready.backed) (dexIs ▸ h.is)
     ⟨rfl, dexIs ▸ is, inside, here, open_, entry, .inl winding⟩
   have done : r.Happened := ⟨ok, saneNow⟩
-  obtain ⟨⟨l', only, money, others⟩, booked, market', portfolio', -, -, rest, sane⟩ :=
+  obtain ⟨⟨l', only, money, others⟩, market', portfolio', -, -, rest, sane⟩ :=
     Proofs.ClearPosition.closesOnePosition r done
+  have booked := Proofs.ClearPosition.moneyIsThere r done
   have counts : ExactCounts r.after pid r.dex := Proofs.Exact.clear_keeps r done (dexIs ▸ h.ready.exact)
   rw [dexIs] at market' portfolio' sane counts
   have outside : ∀ k ∉ [mkt, p], r.after.acctOrEmpty k = c.acctOrEmpty k := fun k no =>

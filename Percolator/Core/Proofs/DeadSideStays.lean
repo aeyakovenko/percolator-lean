@@ -397,7 +397,7 @@ theorem clear_worthless_outside {c : Chain} {pid dex vault p mkt : Pubkey} (h : 
     · rfl
   have only : (clearCall h is).OnlyChanges [(clearCall h is).mkt.key, (clearCall h is).pfl.key] :=
     by
-    have h_use := (Proofs.ClearPosition.closesOnePosition (clearCall h is) done).2.2.2.2.2.2.1
+    have h_use := (Proofs.ClearPosition.closesOnePosition (clearCall h is) done).2.2.2.2.2.1
     have h_lem := @Attempt.after_of_onlyChanges
     simp_all only [List.mem_cons, List.not_mem_nil, or_false, not_or]
   have h_use := done.1
@@ -428,7 +428,7 @@ theorem clear_worthless_mkt_iff {c : Chain} {pid dex vault p mkt : Pubkey} (h : 
       · rfl
   have mkt' : MarketOf (clearCall h is).after pid dex mkt :=
     by
-    have h_use := (Proofs.ClearPosition.closesOnePosition (clearCall h is) done).2.2.1
+    have h_use := (Proofs.ClearPosition.closesOnePosition (clearCall h is) done).2.1
     simp_all only [MarketOf, marketAt, and_self, and_true]
     obtain ⟨left, right⟩ := keys
     obtain ⟨left_1, right_1⟩ := h_use
@@ -438,7 +438,7 @@ theorem clear_worthless_mkt_iff {c : Chain} {pid dex vault p mkt : Pubkey} (h : 
     rfl
   have pfl' : PortfolioOf (clearCall h is).after pid dex p :=
     by
-    have h_use := (Proofs.ClearPosition.closesOnePosition (clearCall h is) done).2.2.2.1
+    have h_use := (Proofs.ClearPosition.closesOnePosition (clearCall h is) done).2.2.1
     simp_all only [MarketOf, marketAt, PortfolioOf, UInt64.toNat_add, UInt64.toNat_mul,
       Nat.reducePow, Nat.add_mod_mod, portfolioAt, and_self, and_true]
     obtain ⟨left, right⟩ := keys
@@ -521,7 +521,7 @@ theorem clear_worthless_pfl_iff {c : Chain} {pid dex vault p mkt : Pubkey} (h : 
       · rfl
   have mkt' : MarketOf (clearCall h is).after pid dex mkt :=
     by
-    have h_use := (Proofs.ClearPosition.closesOnePosition (clearCall h is) done).2.2.1
+    have h_use := (Proofs.ClearPosition.closesOnePosition (clearCall h is) done).2.1
     simp_all only [MarketOf, marketAt, and_self, and_true]
     obtain ⟨left, right⟩ := keys
     obtain ⟨left_1, right_1⟩ := h_use
@@ -531,7 +531,7 @@ theorem clear_worthless_pfl_iff {c : Chain} {pid dex vault p mkt : Pubkey} (h : 
     rfl
   have pfl' : PortfolioOf (clearCall h is).after pid dex p :=
     by
-    have h_use := (Proofs.ClearPosition.closesOnePosition (clearCall h is) done).2.2.2.1
+    have h_use := (Proofs.ClearPosition.closesOnePosition (clearCall h is) done).2.2.1
     simp_all only [MarketOf, marketAt, PortfolioOf, UInt64.toNat_add, UInt64.toNat_mul,
       Nat.reducePow, Nat.add_mod_mod, portfolioAt, and_self, and_true]
     obtain ⟨left, right⟩ := keys

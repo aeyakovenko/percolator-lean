@@ -287,7 +287,7 @@ theorem clear : OwnerOnlyOpStep IxOp.clearDeadLeg :=
     have sameDex : r.dex = dex := is.2.2.2
     have happened : r.Happened := ⟨ok, sameDex ▸ sane⟩
     have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := Proofs.ClearPosition.committed_same r ok
-    obtain ⟨⟨l, dead, mine, theirs⟩, -, market, portfolio, -, -, rest, -⟩ :=
+    obtain ⟨⟨l, dead, mine, theirs⟩, market, portfolio, -, -, rest, -⟩ :=
       Proofs.ClearPosition.closesOnePosition r happened
     rw [sameDex] at portfolio
     have header : OnlySums (portfolioAt d.c r.pfl.key) (portfolioAt r.after r.pfl.key) := mine.2.1

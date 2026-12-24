@@ -312,7 +312,7 @@ theorem portfolio_kept {op : UInt8} (r : Audit.PortfolioText.Call op) (which : r
 /-- Op 13. -/
 theorem clear_kept (r : Audit.ClearPosition.Call) (h : r.Happened) : Kept r.pid r.dex r.sg r.c r.after := by
   intro k
-  obtain ⟨⟨l, only, free, others⟩, -, market, portfolio, -, -, rest, after⟩ := ClearPosition.closesOnePosition r h
+  obtain ⟨⟨l, only, free, others⟩, market, portfolio, -, -, rest, after⟩ := ClearPosition.closesOnePosition r h
   have wasMarket : MarketOf r.c r.pid r.dex r.mkt.key := only.2.1
   have ours := ClearPosition.is_portfolio r h.1
   have funded := h.2.2.2.2

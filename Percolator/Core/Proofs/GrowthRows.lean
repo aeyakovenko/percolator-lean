@@ -301,7 +301,7 @@ theorem clear_growth : GrowthOpStep IxOp.clearDeadLeg :=
       { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
     have happened : r.Happened := ⟨ok, sane _⟩
     have isPfl := Proofs.ClearPosition.is_portfolio r ok
-    obtain ⟨⟨l, -, free, -⟩, -, market, portfolio, -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
+    obtain ⟨⟨l, -, free, -⟩, market, portfolio, -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
     refine of_keys [r.mkt.key, r.pfl.key] (fun k out => r.after_of_onlyChanges ok rest out) fun k m => ?_
     rcases List.mem_cons.mp m with first | m
     · rw [first]

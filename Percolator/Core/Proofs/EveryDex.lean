@@ -57,7 +57,7 @@ theorem clear (d : Attempt Percolator.Core.program IxOp.clearDeadLeg 0) (ok : d.
     { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
   have happened : r.Happened := ⟨ok, all _⟩
   exact sane_all (Never.clear_others r happened)
-    (fun _ => (Proofs.ClearPosition.closesOnePosition r happened).2.2.2.2.2.2.2) dex (all dex)
+    (fun _ => (Proofs.ClearPosition.closesOnePosition r happened).2.2.2.2.2.2) dex (all dex)
 
 /-- The number of accounts of a handler that takes exactly so many. -/
 private theorem enough {op : UInt8} {n : Nat} (small : n < 2 ^ 64) {run : Ptr → SolanaM Unit}

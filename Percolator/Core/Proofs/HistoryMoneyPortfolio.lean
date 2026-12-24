@@ -81,7 +81,7 @@ theorem clearDeadLeg : OpMoney IxOp.clearDeadLeg := by
   let r : Audit.ClearPosition.Call :=
     { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
   have isPfl := Proofs.ClearPosition.is_portfolio r ok
-  obtain ⟨⟨l, only, -⟩, money, market, portfolio, -, -, rest, after⟩ :=
+  obtain ⟨⟨l, only, -⟩, market, portfolio, -, -, rest, after⟩ :=
     Proofs.ClearPosition.closesOnePosition r ⟨ok, sane _⟩
   have records : ∀ k ∈ [r.mkt.key, r.pfl.key], Record d.pid d.c d.after k := by
     intro k member
@@ -96,6 +96,6 @@ theorem clearDeadLeg : OpMoney IxOp.clearDeadLeg := by
       exact absurd (isPfl.2.1.symm.trans long) sizes.2.2.2.2
     simp [apart]
   exact records_step d ok step numbered pid rest records fun x vault _ not =>
-    booked_out d ok once rest not (money x vault not)
+    booked_out d ok once rest not (Proofs.ClearPosition.moneyIsThere r ⟨ok, sane _⟩ x vault not)
 
 end Percolator.Core.Proofs.HistoryMoneyPortfolio
