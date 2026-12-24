@@ -2,7 +2,7 @@ import Percolator.Core.Proofs.PortfolioSane
 import Percolator.Core.Proofs.PortfolioWorks
 import Percolator.Core.Proofs.MoneyFits
 
-/-! # Refresh and Op 12: one of the two calls always works (sentence 16) -/
+/-! # Refresh and Op 12: one of the two calls always works (sentence 15) -/
 namespace Percolator.Core.Proofs.PortfolioWorkable
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.PortfolioText
@@ -19,7 +19,7 @@ open Percolator.Core.Proofs.PortfolioAgain Percolator.Core.Proofs.PortfolioSane
 
 variable {op : UInt8} {r : Call op}
 
-/-- What sentence 16 needs of the accounts. -/
+/-- What sentence 15 needs of the accounts. -/
 structure Good (r : Call op) (vault : Pubkey) : Prop where
   ready : Ready r
   backed : VaultCovers r.c r.pid r.dex.key vault
@@ -229,7 +229,7 @@ theorem Good.pays (g : Good r vault) {l : Rec.Leg} (m : l ∈ r.mine) {free spar
   unfold part at fits
   omega
 
-/-! ### Sentence 16 -/
+/-! ### Sentence 15 -/
 
 theorem broke_iff (g : Good r vault) : (∃ l ∈ r.mine, r.Broke l) ↔ r.free < sum r.debt r.mine := by
   have sums := g.listed.sums (fun l _ => debt_eq r l)

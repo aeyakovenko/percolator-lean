@@ -223,7 +223,7 @@ theorem upToDateMeansNothingToDo : UpToDateMeansNothingToDo := by
   cases which
   exact ⟨nothing_to_do h, fun same => upToDate_same same (upToDateAfterwards r (.inl rfl) h)⟩
 
-/-! ### Sentence 9 -/
+/-! ### The money that the DEX owes stays in its vault -/
 
 theorem only_sides {op : UInt8} {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg}
     (member : l ∈ r.mine) : OnlyMoneyAndSides (r.m l) (marketAt r.after l.market) := by
@@ -272,10 +272,11 @@ theorem sum_of_keys {f : Pubkey → Nat} {ks : List Pubkey} {ls : List Rec.Leg} 
   rw [(perm.map f).sum_nat, List.map_map]
   rfl
 
-theorem moneyIsThere : MoneyIsThere := by
-  intro op r which h
-  dsimp only
-  intro dex vault apart
+/-- What my portfolio and my markets record together stays the same, no tokens move, and nothing else that the program
+    records changes. -/
+theorem moneyIsThere {op : UInt8} (r : Call op) (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (dex vault : Pubkey)
+    (apart : vault ∉ r.portfolio.key :: r.markets.map (·.key)) :
+    MoneyBooked r.pid dex vault (r.portfolio.key :: r.markets.map (·.key)) r.c r.after := by
   obtain ⟨only, mine_, markets⟩ := PortfolioRan.onlyTheseAccounts r which h.1
   obtain ⟨-, isP, perm, -⟩ := PortfolioRan.wholePortfolio r which h
   obtain ⟨L, A, t⟩ := table which h

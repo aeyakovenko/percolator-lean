@@ -593,6 +593,9 @@ theorem sane_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) : Sane r
 theorem headerStays : HeaderStays := by
   intro op r which h
   obtain ⟨L, A, t⟩ := table which h
-  exact ⟨t.header, sane_after which h⟩
+  obtain ⟨-, isP, perm, -⟩ := PortfolioRan.wholePortfolio r which h
+  refine ⟨t.header, (portfolio_iff which h _).mpr isP, fun a member => (market_iff which h _).mpr ?_⟩
+  obtain ⟨l, m, is⟩ := List.mem_map.mp (perm.mem_iff.mp (List.mem_map_of_mem member))
+  exact is ▸ ((h.2.2.1 _ isP).2.2.2 l m).1
 
 end Percolator.Core.Proofs.PortfolioSane

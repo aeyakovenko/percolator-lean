@@ -262,7 +262,7 @@ theorem moved {op : UInt8} (keeps : KeepsCounts) {c : Chain} {pid dex vault p : 
   subst atC atPid atDex atP
   have happ : r.Happened := ⟨ok, h.ready.sane⟩
   obtain ⟨only, -, -⟩ := Proofs.PortfolioRan.onlyTheseAccounts r which ok
-  have sane := (Proofs.PortfolioSane.headerStays r which happ).2
+  have sane := Proofs.PortfolioSane.sane_after which happ
   have market := fun k => Proofs.PortfolioSane.market_iff which happ k
   have portfolio := fun k => Proofs.PortfolioSane.portfolio_iff which happ k
   have keyMarket : ∀ k ∈ r.markets.map (·.key), MarketOf r.c r.pid r.dex.key k := fun k m => by

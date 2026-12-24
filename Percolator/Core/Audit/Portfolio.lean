@@ -10,7 +10,8 @@ Both calls settle a WHOLE portfolio. Only a trade settles too, and only the mark
 Anybody may call them for anybody, nobody signs.
 If nothing is broke, only the refresh works. If something is broke, only Op 12 works, and it closes exactly that.
 Accounts: dex, portfolio, then all markets of the portfolio in ascending market number, all but the dex writable.
-Data: `[10]` or `[12]`. -/
+Data: `[10]` or `[12]`.
+Every sentence assumes a sane DEX (`Sane`). It stays sane, and its vault holds what it owes: `Headline` 0 and 0b. -/
 namespace Percolator.Core.Audit.PortfolioText
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit.Positions
 open Percolator.Core.Impl.PortfolioProgram
@@ -18,7 +19,7 @@ open Percolator.Core.Impl.PortfolioProgram
 /-- What the price did since the position was last settled: a gain, or a loss (negative). Rounded down.
     A result that does not fit is cut: a loss to 18 trillion dollars, a gain so that neither the unpaid gain nor `owed`,
     all that the market owes, gets larger than that. What is above is dropped. So however large the numbers of one
-    market are, they never keep a broke position in another market from being closed (16). -/
+    market are, they never keep a broke position in another market from being closed (15). -/
 def resultOf (m : Rec.Market) (owed : Nat) (l : Rec.Leg) : Int := if l.side = SIDE_FLAT then 0 else
   let x := (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
   max (-(most : Int)) (min x (most - max owed l.posPnl.toNat : Nat))
@@ -136,10 +137,11 @@ def LocksAreSeparate : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r
 def GainsPaidOrKept : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
   ∀ l' ∈ r.mine', ∃ l ∈ r.mine, l.marketId = l'.marketId ∧ l'.posPnl.toNat = r.gain l - r.paid l
 
-/-- 6. The rest of my portfolio stays: owner, dex and matcher. And what these sentences assume is true again afterwards,
-    for every portfolio and market of the DEX, so they keep holding for everybody. -/
+/-- 6. The rest of my portfolio stays: owner, dex and matcher. It is still a portfolio of this DEX, and the markets are
+    still its markets. -/
 def HeaderStays : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
-  OnlySums r.h r.h' ∧ Sane r.after r.pid r.dex.key
+  OnlySums r.h r.h' ∧ PortfolioOf r.after r.pid r.dex.key r.portfolio.key ∧
+  ∀ m ∈ r.markets, MarketOf r.after r.pid r.dex.key m.key
 
 /-- 7. No other account changes, not even the dex: no tokens move, and nobody is paid for the call. The accounts
     of the call keep their owner, size and SOL. A refused call changes nothing. -/
@@ -162,13 +164,7 @@ def MarketMoney : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isCl
   m'.buffer.toNat + fromBuffer = m.buffer.toNat ∧
   m'.totalPosPnl.toNat + l.posPnl.toNat = m.totalPosPnl.toNat + (r.gain l - r.paid l)
 
-/-- 9. The money that the DEX owes stays in its vault: what my portfolio and my markets record together stays the
-    same, no tokens move, and nothing else that the program records changes. The same holds for every other dex. -/
-def MoneyIsThere : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
-  let mine := r.portfolio.key :: r.markets.map (·.key)
-  ∀ dex vault, vault ∉ mine → MoneyBooked r.pid dex vault mine r.c r.after
-
-/-- 10. A position that is not broke stays, in both calls: its market, its side and its units. Only its money, its
+/-- 9. A position that is not broke stays, in both calls: its market, its side and its units. Only its money, its
     margins and its settled index change. In its market only money moves, so prices, rules, contracts and status stay.
     Only a flat position whose gain is paid now disappears. No position is new. -/
 def PositionsStay : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
@@ -179,12 +175,12 @@ def PositionsStay : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.is
 
 /-! ### Refresh -/
 
-/-- 11. If one position is broke, the refresh is refused. Nothing changes then, for the other positions too. -/
+/-- 10. If one position is broke, the refresh is refused. Nothing changes then, for the other positions too. -/
 def BrokeIsRefused : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh → r.Happened → ∀ l ∈ r.mine, ¬ r.Broke l
 
 /-! ### Closing broke positions (Op 12) -/
 
-/-- 12. Op 12 closes exactly the broke positions, all of them in one call. It is refused if none is broke. Of a closed
+/-- 11. Op 12 closes exactly the broke positions, all of them in one call. It is refused if none is broke. Of a closed
     position nothing is left, and I have no free money left either.
     So a position becomes bad debt only if its unpaid gain, its own locked money and my free money cannot pay its loss,
     after my free money has paid what my positions in older markets still owed.
@@ -197,14 +193,14 @@ def ClosesExactlyTheBroke : Prop := ∀ {op : UInt8} (r : Call op), r.isClose �
   (∃ l ∈ r.mine, r.Broke l) ∧ r.h'.capital.toNat = 0 ∧
   ∀ l ∈ r.mine, r.Broke l → (∀ l' ∈ r.mine', l'.marketId ≠ l.marketId) ∧ r.gain l = 0 ∧ r.left l = 0
 
-/-- 13. However large the losses of closed positions are, a healthy position keeps its lock, less its own loss and what
-    its margin no longer needs. (Sentence 10: its units and its market stay too.) -/
+/-- 12. However large the losses of closed positions are, a healthy position keeps its lock, less its own loss and what
+    its margin no longer needs. (Sentence 9: its units and its market stay too.) -/
 def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened →
   ∀ l ∈ r.mine, ¬ r.Broke l → ¬ r.Done l →
   ∃ l' ∈ r.mine', l'.marketId = l.marketId ∧
     l'.lockedMm.toNat = min (l.lockedMm.toNat - r.loss l) (mm l (r.m l))
 
-/-- 14. What the others in the market of a closed position notice. The buffer pays first (sentence 8). The rest is
+/-- 13. What the others in the market of a closed position notice. The buffer pays first (sentence 8). The rest is
     missing when the market pays its winners. The other side keeps its units, but in an active market its contracts
     fall by as many as were closed. If the buffer is empty afterwards, or a side is cut too far, the market winds
     down, for no other reason, and then only my side falls. A side that had no contract before cannot be cut further.
@@ -229,7 +225,7 @@ def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.
   (long → m'.status = STATUS_WINDDOWN → m'.oiShort = m.oiShort) ∧
   (¬ long → m'.status = STATUS_WINDDOWN → m'.oiLong = m.oiLong)
 
-/-- 15. A position is closed only at a young price, or in a market that winds down. This never blocks: the market's own
+/-- 14. A position is closed only at a young price, or in a market that winds down. This never blocks: the market's own
     `maxStaleness` decides both, so a price is either young, or old enough that anybody may start the wind-down at once
     and then call Op 12. The prices of my other markets may be old.
     A market that never had a price has no young one. Nobody can have opened a position there.
@@ -241,8 +237,8 @@ def ClosedAtAYoungPrice : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
 
 /-! ### Both calls work -/
 
-/-- 16. For every portfolio one of the two calls works, for anybody and without a signature: the refresh if nothing is
-    broke, Op 12 if something is and every broke position meets sentence 15. Old prices, markets that wind down, claims
+/-- 15. For every portfolio one of the two calls works, for anybody and without a signature: the refresh if nothing is
+    broke, Op 12 if something is and every broke position meets sentence 14. Old prices, markets that wind down, claims
     in resolved markets and several broke positions do not block. Both calls need all my markets writable in one
     transaction.
     What it needs from the accounts is all listed here. `Sane` and `VaultCovers` are meant to be true of everything the
@@ -257,7 +253,7 @@ def OneOfThemWorks : Prop := ∀ {op : UInt8} (r : Call op) (vault : Pubkey), Sa
   (r.ix = ⟨#[IxOp.liquidate]⟩ → (∃ l ∈ r.mine, r.Broke l) → (∀ l ∈ r.mine, r.Broke l →
     (r.m l).status = STATUS_WINDDOWN ∨ ((r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l))) → r.ok)
 
-/-- 17. Examples that must exist, so that no sentence above is empty. -/
+/-- 16. Examples that must exist, so that no sentence above is empty. -/
 def Examples : Prop :=
   let refresh (what : Call IxOp.refreshLeg → Prop) := ∃ r : Call IxOp.refreshLeg, r.Happened ∧ r.sg = [] ∧ what r
   let close (what : Call IxOp.liquidate → Prop) := ∃ r : Call IxOp.liquidate,

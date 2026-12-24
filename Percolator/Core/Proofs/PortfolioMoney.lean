@@ -296,7 +296,7 @@ theorem marketMoney : MarketMoney := by
     change (marketAt r.after l.market).totalPosPnl.toNat + l.posPnl.toNat + _ = (r.m l).totalPosPnl.toNat + _ at owed
     omega
 
-/-- The part of sentence 12 that is about the call: something is broke. -/
+/-- The part of sentence 11 that is about the call: something is broke. -/
 theorem somethingIsBroke {r : Call IxOp.liquidate} (h : r.Happened) (isC : r.isClose) : ∃ l ∈ r.mine, r.Broke l := by
   have short := (close_each h isC).1
   obtain ⟨ok, sane⟩ := h
@@ -327,7 +327,7 @@ theorem closedAtAYoungPrice : ClosedAtAYoungPrice := by
 
 theorem withPool_moves (m : Rec.Market) (p : Pool) : OnlyMoneyMoved m (withPool m p) := rfl
 
-/-- The first half of sentence 10: in the market of a position that is not broke only money moves. -/
+/-- The first half of sentence 9: in the market of a position that is not broke only money moves. -/
 theorem onlyMoneyMoves {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg} (member :
     l ∈ r.mine)
     (fine : ¬ r.Broke l) : OnlyMoneyMoved (r.m l) (marketAt r.after l.market) := by

@@ -6,7 +6,7 @@ import Percolator.Core.Proofs.StoryWorld
 /-!
 # Two sentences whose premises hold together
 
-`OthersInTheMarket` (page `Portfolio`, 14) where the broke position is short: the market stays active, or winds down.
+`OthersInTheMarket` (page `Portfolio`, 13) where the broke position is short: the market stays active, or winds down.
 `BufferPaysOnlyPriceRisk` (page `Headline`, 4a) in a resolved market whose buffer has a key: a gain is paid
 there, and nobody signs.
 -/

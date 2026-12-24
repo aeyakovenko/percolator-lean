@@ -1,6 +1,6 @@
 import Percolator.Core.Proofs.PortfolioWorlds
 
-/-! # Refresh and mode 0: examples (sentence 17) -/
+/-! # Refresh and mode 0: examples (sentence 16) -/
 namespace Percolator.Core.Proofs.PortfolioExamples
 open LeanSVM LeanSVM.Verify
 open Percolator Percolator.Core.Impl Percolator.Core.Audit Percolator.Core.Audit.Positions
@@ -107,7 +107,7 @@ theorem passed_eq : (call ix opcode fits).markets.map (·.key) = w.specs.map pla
   rw [List.map_map, List.map_map]
   rfl
 
-/-- Everything sentence 16 needs. -/
+/-- Everything sentence 15 needs. -/
 theorem works :
     (ix = ⟨#[IxOp.refreshLeg]⟩ → (∀ l ∈ (call ix opcode fits).mine, ¬ (call ix opcode fits).Broke l) →
       (call ix opcode fits).ok) ∧
@@ -250,7 +250,7 @@ local macro "here" : term => `(by simp [eight, isPaid, waits, nets, oldPrice, ne
 local macro "refreshed " h:term : term => `(refresh_happens $h (by decide +kernel) (by decide +kernel))
 local macro "closed " h:term : term => `(close_happens $h (by decide +kernel) (by decide +kernel) (by decide +kernel))
 
-/-- Sentence 17. -/
+/-- Sentence 16. -/
 theorem examples : Examples := by
   refine ⟨⟨_, refreshed eight_, rfl, ?_⟩, ⟨_, refreshed isPaid_, rfl, _, in_mine isPaid_ (s := won 1 7 10) here, ?_⟩,
     ⟨_, refreshed waits_, rfl, _, in_mine waits_ (s := won 1 7 0) here, ?_⟩,
