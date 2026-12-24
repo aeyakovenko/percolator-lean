@@ -1,3 +1,6 @@
+import Percolator.Core.Proofs.TakeoverAttempts
+import Percolator.Core.Proofs.TradeSignedAttempts
+import Percolator.Core.Proofs.TradeWithMatcherAttempts
 import Percolator.Core.Proofs.HistoryMoneyPortfolio
 import Percolator.Core.Proofs.HistoryMoneyPayments
 import Percolator.Core.Proofs.InitDex
@@ -58,9 +61,7 @@ private theorem mint_back (s : SvmState) (mint authority : Pubkey) :
 
 /-- A new DEX: the DEXes that were there keep their vaults, and nothing names the new one. -/
 theorem initDex : OpMoney IxOp.initDex := by
-  refine opMoney_of_handler (run := initDexEntry)
-    (Percolator.Core.routes (by simp [Percolator.Core.rows] :
-      (IxOp.initDex, initDexEntry) ∈ Percolator.Core.rows)) ?_
+  refine opMoney_of_handler Percolator.Core.itself ?_
   intro dep run ran pid _ numbered _ absent money step
   let d : Audit.InitDex.Call := { run with enough := Nat.le_of_eq (exact_count run ran).symm }
   have ok : d.ok := ran
@@ -208,7 +209,7 @@ theorem opMoney_all (op : UInt8) : OpMoney op := by
     simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
     rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
       ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
-      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
+      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
     all_goals first
       | exact initDex
       | exact HistoryMoneyOps.createMarket
@@ -217,20 +218,21 @@ theorem opMoney_all (op : UInt8) : OpMoney op := by
       | exact HistoryMoneyPayments.payIn .portfolio
       | exact HistoryMoneyPayments.withdrawCollateral
       | exact HistoryMoneyPayments.payIn .insurance
-      | exact HistoryMoneyPayments.potPayout .insurance rfl rfl
-          (Percolator.Core.routes (by simp [Percolator.Core.rows, Audit.PotPayout.Pot.entry]))
+      | exact HistoryMoneyPayments.potPayout .insurance
       | exact HistoryMoneyPortfolio.refresh
+      | exact TradeSignedAttempts.firstRows.money
       | exact HistoryMoneyPortfolio.liquidate
       | exact HistoryMoneyPortfolio.clearDeadLeg
       | exact HistoryMoneyOps.windDown
+      | exact TakeoverAttempts.firstRows.money
       | exact HistoryMoneyOps.resolve
       | exact HistoryMoneyOps.claimResolved
       | exact HistoryMoneyOps.closeAccount
       | exact HistoryMoneyPayments.claimReward
       | exact HistoryMoneyOps.setPortfolioMatcher
+      | exact TradeWithMatcherAttempts.firstRows.money
       | exact HistoryMoneyPayments.payIn .buffer
-      | exact HistoryMoneyPayments.potPayout .buffer rfl rfl
-          (Percolator.Core.routes (by simp [Percolator.Core.rows, Audit.PotPayout.Pot.entry]))
+      | exact HistoryMoneyPayments.potPayout .buffer
       | exact HistoryMoneyOps.closeMarket
   -- no call with another first byte succeeds
   · intro dep c c' metas sg data calls reached _ _ _ byte one _

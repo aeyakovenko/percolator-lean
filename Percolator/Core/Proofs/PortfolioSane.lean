@@ -538,7 +538,8 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
           · simp only [long, ↓reduceIte] at no
             exact (shareKept_of_not_cut no).symm
         rw [only] at kept lending ⊢
-        exact ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, fun done => absurd done open_, kept, keys.1, lending keys.2⟩
+        exact ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, fun done => absurd done open_,
+          kept, keys.1, keys.2.1, lending keys.2.2⟩
     · have noLoan : (marketAt r.after l.market).status = STATUS_RESOLVED →
           (marketAt r.after l.market).insFronted = 0 := by
         intro done
@@ -562,7 +563,7 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
       rw [onlyMoneyMoves which h m broke] at noLoan lending ⊢
       obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, -, -, kept, keys⟩ := old
       exact ⟨c1, c2, c3, c4, c5, c6, c7, c8, b1, b2, b3, b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice,
-        noLoan, kept, keys.1, lending keys.2⟩
+        noLoan, kept, keys.1, keys.2.1, lending keys.2.2⟩
   · unfold marketAt at old ⊢
     rw [same]
     exact old

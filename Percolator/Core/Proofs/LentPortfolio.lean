@@ -1,6 +1,5 @@
 import Percolator.Core.Proofs.LentRows
 import Percolator.Core.Proofs.LentArith
-import Percolator.Core.Proofs.PortfolioCalls
 import Percolator.Core.Proofs.PortfolioSteps
 import Percolator.Core.Proofs.PortfolioThen
 import Percolator.Core.Proofs.PortfolioTotals

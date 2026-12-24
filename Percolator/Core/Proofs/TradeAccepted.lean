@@ -255,7 +255,7 @@ open Classical in
 /-- **An accepted trade is `Done`.** `asks`: only the operation that calls a matcher has a matcher's account, and it
 looks at the maker in all markets. After the transaction the matcher's account is as the matcher left it, and every
 answer was good. -/
-theorem done (sane : Sane d.before d.pid d.dex) (token : NotATokenProgram d.pid)
+theorem done (sane : Sane d.before d.pid d.dex)
     (t : Trades h dex a b both Good offer) (means : Means Good offer d.a d.b fill)
     (acc : Accepted h dex a b d matcher x y c₂) (fills : d.fills = fillsOf h fill x y)
     (asks : matcher ≠ [] → both = true) :
@@ -401,7 +401,7 @@ theorem done (sane : Sane d.before d.pid d.dex) (token : NotATokenProgram d.pid)
   · rw [← came.which, List.zipIdx_map] at hp
     obtain ⟨z, hz, rfl⟩ := List.mem_map.mp hp
     exact ⟨_, _, _, _, came.good z hz⟩
-  refine ⟨acc.two, ?_, ?_, replied.slot, acc.records, fun f hf => ?_, fun p hp => ?_, token,
+  refine ⟨acc.two, ?_, ?_, replied.slot, acc.records, fun f hf => ?_, fun p hp => ?_,
     fun k hk => ⟨(acc.matcher k hk).2.1, (acc.matcher k hk).2.2.1⟩, fun f hf => ?_, ⟨?_, ?_⟩, fun some => ?_,
     asked.state.credT, asked.state.credM, _, X, Y, ?_, ?_, whole, written⟩
   · rw [names, tradedKeys]

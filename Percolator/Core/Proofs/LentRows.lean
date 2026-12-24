@@ -662,15 +662,13 @@ theorem closeMarket_owes (d : CloseMkt) (ok : d.ok) (dex k : Pubkey) (owes : Owe
 
 open Percolator.Core.Audit.ClearPosition Percolator.Core.Proofs.ClearPosition in
 /-- The closed position was settled, so it had nothing unbooked. -/
-theorem clear_owes (r : Clear) (dex k : Pubkey) (owes : Owes r.c r.pid dex k) : Owes r.after r.pid dex k := by
-  obtain ⟨i, l, n', f⟩ := facts r
-  have rest : ∀ a ∉ [r.mkt.key, r.pfl.key], r.after.acctOrEmpty a = r.c.acctOrEmpty a := fun a out => by
-    unfold Chain.acctOrEmpty
-    rw [f.others a out]
-  refine of_accounts owes [r.mkt.key, r.pfl.key] rest ?_ fun index_ a m => ?_
+theorem clear_owes (r : Call) (h : r.Happened) (dex k : Pubkey) (owes : Owes r.c r.pid dex k) :
+    Owes r.after r.pid dex k := by
+  obtain ⟨i, l, n', f⟩ := facts r h
+  refine of_accounts owes [r.mkt.key, r.pfl.key] f.others ?_ fun index_ a m => ?_
   · by_cases mine : k ∈ [r.mkt.key, r.pfl.key]
     rotate_left
-    · exact .out (rest k mine)
+    · exact .out (f.others k mine)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
     rcases mine with rfl | rfl
     · obtain ⟨data, size, marker, eq⟩ := f.marketData

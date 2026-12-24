@@ -1,5 +1,6 @@
 import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Proofs.PortfolioAttempt
+import Percolator.Core.Proofs.Program
 
 /-! # Refresh and Op 12: which calls succeed, and with which accounts -/
 namespace Percolator.Core.Proofs.PortfolioRan
@@ -10,33 +11,40 @@ open Percolator.Core.Proofs.PortfolioAttempt
 /-! ### The sentences -/
 open Percolator.Core.Impl.PortfolioProgram
 
-theorem refresh_ran {d : Call IxOp.refreshLeg} (h : d.ok) :
+theorem refresh_routed : Attempt.Routes Percolator.Core.program IxOp.refreshLeg refresh.entry :=
+  Percolator.Core.routes (by simp [Percolator.Core.rows])
+
+theorem close_routed : Attempt.Routes Percolator.Core.program IxOp.liquidate closeBroken.entry :=
+  Percolator.Core.routes (by simp [Percolator.Core.rows])
+
+theorem refresh_ran {n : Nat} {d : Attempt Percolator.Core.program IxOp.refreshLeg n} (h : d.ok) :
     RanCalling (Percolator.Core.Impl.PortfolioWalk.refresh.entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
-      d.calls := by
-  have ran := d.row (rows := rows) (bad := Err.invalidInstructionData) (run := refresh.entry) (by rfl)
-    (List.mem_cons_self ..) h
-  rwa [refresh.entry_eq] at ran
+      d.calls :=
+  refresh.entry_eq ▸ d.ran_routed refresh_routed h
 
-theorem close_ran {d : Call IxOp.liquidate} (h : d.ok) :
+theorem close_ran {n : Nat} {d : Attempt Percolator.Core.program IxOp.liquidate n} (h : d.ok) :
     RanCalling (Percolator.Core.Impl.PortfolioWalk.closeBroken.entry getClockSlot) d.c d.metas d.sg d.ix d.pid
-      d.committed d.calls := by
-  have ran := d.row (rows := rows) (bad := Err.invalidInstructionData) (run := closeBroken.entry) (by rfl)
-    (List.mem_cons_of_mem _ (List.mem_cons_self ..)) h
-  rwa [closeBroken.entry_eq] at ran
+      d.committed d.calls :=
+  closeBroken.entry_eq ▸ d.ran_routed close_routed h
 
-/-- What the dispatch table does with these two calls. Only here and in the two theorems above does a proof look at
-    the table. -/
-theorem refresh_start {d : Call IxOp.refreshLeg} : Impl.PortfolioProgram.Program.entry ACC_MEM_LO d.start =
-    Percolator.Core.Impl.PortfolioWalk.refresh.entry getClockSlot ACC_MEM_LO d.start := by
-  refine (d.row_start (rows := rows) (bad := Err.invalidInstructionData) (run := refresh.entry) (by rfl)
-    (List.mem_cons_self ..)).trans ?_
-  rw [refresh.entry_eq]
+/-- A call that succeeded has the dex and the portfolio. -/
+theorem refresh_count {n : Nat} {d : Attempt Percolator.Core.program IxOp.refreshLeg n} (h : d.ok) :
+    Accounts.count ≤ d.metas.length := by
+  obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := refresh_ran h
+  exact (Impl.PortfolioWalk.refresh.ran refresh.wellFormed d.fits ⟨st, post, same, stack, now, run, done⟩).1
 
-theorem close_start {d : Call IxOp.liquidate} : Impl.PortfolioProgram.Program.entry ACC_MEM_LO d.start =
-    Percolator.Core.Impl.PortfolioWalk.closeBroken.entry getClockSlot ACC_MEM_LO d.start := by
-  refine (d.row_start (rows := rows) (bad := Err.invalidInstructionData) (run := closeBroken.entry) (by rfl)
-    (List.mem_cons_of_mem _ (List.mem_cons_self ..))).trans ?_
-  rw [closeBroken.entry_eq]
+theorem close_count {n : Nat} {d : Attempt Percolator.Core.program IxOp.liquidate n} (h : d.ok) :
+    Accounts.count ≤ d.metas.length := by
+  obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := close_ran h
+  exact (Impl.PortfolioWalk.closeBroken.ran closeBroken.wellFormed d.fits ⟨st, post, same, stack, now, run, done⟩).1
+
+theorem refresh_start {d : Call IxOp.refreshLeg} : Percolator.Core.program ACC_MEM_LO d.start =
+    Percolator.Core.Impl.PortfolioWalk.refresh.entry getClockSlot ACC_MEM_LO d.start :=
+  (d.at_start refresh_routed).trans (by rw [refresh.entry_eq])
+
+theorem close_start {d : Call IxOp.liquidate} : Percolator.Core.program ACC_MEM_LO d.start =
+    Percolator.Core.Impl.PortfolioWalk.closeBroken.entry getClockSlot ACC_MEM_LO d.start :=
+  (d.at_start close_routed).trans (by rw [closeBroken.entry_eq])
 
 theorem ix_small {op : UInt8} (r : Call op) : r.ix.size < 2 ^ 64 := by
   have := r.fits.2.2

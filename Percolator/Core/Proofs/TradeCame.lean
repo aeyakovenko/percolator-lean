@@ -56,7 +56,7 @@ theorem recordOf_idle (key : Pubkey) (id : UInt64) {y : Position} (fine : Fine y
 variable {T T' : ByteArray} {rows : List Row}
 
 /-- The table of one side after the trade, under the header that is written over it. -/
-theorem side_sound (rs : Rows T T' rows) (good : Good T) (before : ∀ j < 8, Idle (positionIn T j))
+theorem side_sound (rs : Rows T T' rows) (_good : Good T) (before : ∀ j < 8, Idle (positionIn T j))
     (new : ∀ r ∈ rows, ∀ y, r.now = some y → Fine y) : ∀ j < 8, Idle (positionIn T' j) := by
   intro j lt idle
   by_cases used : (positionIn T' j).active = 0
@@ -409,7 +409,7 @@ structure Left (d : Deal) (p : Pubkey) (w : Purse) (ys : List Position) (done : 
   fine : ∀ y ∈ ys, Fine y
 
 theorem written (sane : Sane d.before d.pid d.dex) (ms : Markets d passed done)
-    (two : d.a ≠ d.b) {X Y : Purse × List Position} {TA TB : ByteArray}
+    (_two : d.a ≠ d.b) {X Y : Purse × List Position} {TA TB : ByteArray}
     (sa : Left d d.a X.1 X.2 done TA) (sb : Left d d.b Y.1 Y.2 done TB)
     (allA : ∀ l ∈ positions d.before d.a, l.market ∈ passed) (allB : ∀ l ∈ positions d.before d.b, l.market ∈ passed)
     {rs : List (TradeBatch.Offer × TradeBatch.Result)} (books : rs.map (·.2.book) = done.map (·.v.book))

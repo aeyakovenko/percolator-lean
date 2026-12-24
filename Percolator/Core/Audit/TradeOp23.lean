@@ -2,8 +2,8 @@ import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.TransactionHandlerAccepted
 import Percolator.MatcherRequest
-import Percolator.Core.Impl.TradeWithMatcherPointers
 import Percolator.Core.Audit.Trade
+import Percolator.Core.Program
 
 /-!
 # Op 23 `TradeWithMatcher`: what it adds to a trade
@@ -113,8 +113,7 @@ def MakerWasUpToDate (d : Deal) : Prop := Fresh d.before d.b []
 /-! ### The call -/
 
 accounts Accounts := dex, taker, takerOwner, maker, matcher, ctx, instructions
--- the program's table gets this entry when the operation lands there
-svm_call Call accounts Accounts entry Percolator.Core.Impl.TradeWithMatcher.entry opcode IxOp.tradeWithMatcher
+svm_call Call accounts Accounts entry Percolator.Core.program opcode IxOp.tradeWithMatcher
   records dex : Rec.Dex, taker : Rec.Portfolio, maker : Rec.Portfolio passed markets : Rec.Market
 
 namespace Call

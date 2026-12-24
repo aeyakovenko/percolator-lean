@@ -176,12 +176,8 @@ private theorem coreRan : CalleeRan abiVaultPid Percolator.Core.program claimDat
     unfold left Attempt.committed
     rw [ran]
     rfl
-  have entry : Percolator.Core.program ACC_MEM_LO coreCall.start = .ok () post :=
-    (Percolator.Core.routes (by simp [Percolator.Core.rows] :
-      (IxOp.claimReward, Percolator.Core.Impl.ClaimReward.claimEntry) ∈ Percolator.Core.rows)
-      _ _ _ _ _ coreCall.start coreCall.fits rfl coreCall.opcode.1 coreCall.opcode.2).trans ran
   refine ⟨defaultCpiHandler, [], fun _ _ => none, [wAuthority], coreCall.ix, post,
-    defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked_nil, rfl, fun k => ?_, coreCall.fits, entry, committed⟩
+    defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked_nil, rfl, fun k => ?_, coreCall.fits, ran, committed⟩
   constructor
   · intro member
     rw [List.mem_singleton.mp member]
@@ -423,8 +419,26 @@ theorem policy : CpiPolicyNested wPid cpi := by
       unfold memReadPubkey
       rw [owned.1, owned.2.1, owned.2.2.1, owned.2.2.2]
     rw [memReadBytes_32_eq_pubkeyToBytes_mem, key]
+  have unowned : ∀ info ∈ inv.infos, OwnedByProg wPid (written mem inv) info → OwnedByProg wPid mem info := by
+    intro info member owned
+    have slot := shown.slots info member
+    have under : ACC_MEM_LO.toNat = 17179869184 := by decide
+    have low := slot.low
+    have bound := slot.high
+    have h32 : (32 : UInt64).toNat = 32 := rfl
+    have at32 : info.ownerPtr.toNat = info.lamportsPtr.toNat - 32 := by
+      rw [slot.owner, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), h32]
+    have each (o : UInt64) (inside : o.toNat ≤ 24) :
+        memReadU64 (written mem inv) (info.ownerPtr + o) = memReadU64 mem (info.ownerPtr + o) := by
+      have sum : (info.ownerPtr + o).toNat = info.lamportsPtr.toNat - 32 + o.toNat := by
+        rw [u64_add_toNat_noWrap (by omega), at32]
+      exact word shown member (by omega) (by omega)
+    have first := each 0 (by decide)
+    rw [UInt64.add_zero] at first
+    unfold OwnedByProg at owned ⊢
+    rwa [first, each 8 (by decide), each 16 (by decide), each 24 (by decide)] at owned
   refine ⟨fun x keep => ?_, fun info member _ owned => absurd owned (foreign info member),
-    fun _ x low _ => below shown low⟩
+    fun _ x low _ => below shown low, fun info member _ _ owned => absurd (unowned info member owned) (foreign info member)⟩
   unfold written
   rw [List.find?_eq_none.mpr fun p listed => ?_]
   simp only [Bool.and_eq_true, decide_eq_true_eq, not_and]

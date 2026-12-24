@@ -2,7 +2,7 @@ import Percolator.Core.Proofs.ExactSteps
 import Percolator.Core.Proofs.PortfolioSteps
 import Percolator.Core.Proofs.SaneStep
 
-/-! # Ops 10 and 12 (mode 0) keep `ExactCounts` -/
+/-! # Ops 10 and 12 keep `ExactCounts` -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Proofs.Exact
@@ -225,7 +225,7 @@ private theorem portfolio_covered {op : UInt8} (r : PortfolioText.Call op) (whic
     rw [same] at resolved ⊢
     exact old resolved
 
-/-- A successful refresh or mode 0 keeps the counts of its DEX exact. -/
+/-- A successful refresh or Op 12 keeps the counts of its DEX exact. -/
 theorem portfolio_keeps {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (h : r.Happened)
     (was : ExactCounts r.c r.pid r.dex.key) : ExactCounts r.after r.pid r.dex.key := by
   obtain ⟨L, A, t⟩ := table which h

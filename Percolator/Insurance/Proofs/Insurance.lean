@@ -441,7 +441,7 @@ theorem request_queues (c : Chain) (pid poolKey receiptKey ownerKey mktKey : Pub
     let p0 := InsPoolView.readBytes p.data
     let r0 := InsReceiptView.readBytes rec0.data
     LocalTxSetup c ms [ownerKey] ix pid → InsLive c ms →
-    c.accts poolKey = some p → p.owner = pid → InsPoolOff.size.toNat ≤ p.data.size → p.lamports ≠ 0 →
+    c.accts poolKey = some p → p.owner = pid → p.data.size = InsPoolOff.size.toNat → p.lamports ≠ 0 →
     p0.magic = MAGIC_INS_POOL → p0.market = mktKey → 0 < p0.delay → 0 < p0.totalShares →
     c.accts receiptKey = some rec0 → rec0.owner = pid → rec0.data.size = InsRecOff.size.toNat →
     r0.magic = MAGIC_INS_RECPT → r0.pool = poolKey → r0.owner = ownerKey →

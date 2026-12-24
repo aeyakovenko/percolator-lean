@@ -198,7 +198,7 @@ private theorem delayed_exit_step2
 theorem delayed_exit_live : DelayedExitLive := by
   intro c pid pool receipt owner dex mkt dest mint vault tok core reqShares slot2 cpi linked
   dsimp only
-  intro SReq hLiveReq SWd hLiveWd hPool hRec hDelayPos hPend0 hReqPos hReqLe hShLe
+  intro SReq hLiveReq SWd hLiveWd hPool hRec hSize hDelayPos hPend0 hReqPos hReqLe hShLe
     hWorth hCapFit hSlotFit hSlot2Ge hCd2 hPosHyp
   let q : QueueShape := ⟨true, false, [], false, false⟩
   let reqMs := requestWithdrawMetas pool receipt owner mkt
@@ -236,7 +236,7 @@ theorem delayed_exit_live : DelayedExitLive := by
       change 0 < floorMulDiv (byteArrayReadU64 reqIx 1).toNat _ _
       rw [wd_poolNav_eq, wd_floorMulDiv_eq', hReqIxVal]
       exact hWorth
-    refine ⟨hTag4, by omega, hPool.1, hPool.2.1, hPool.2.2.1, hPool.2.2.2.2.2.1,
+    refine ⟨hTag4, by omega, hPool.1, hSize, hPool.2.2.1, hPool.2.2.2.2.2.1,
       hDelayPos, hTotPos, hRec.1, hRec.2.1, hRec.2.2.1, hRec.2.2.2.1, hRec.2.2.2.2,
       ?_, ?_, ?_, hSlotFit, live_of_worth worth, worth, hPoolLive, hRecLive⟩
     · change 0 < byteArrayReadU64 reqIx 1

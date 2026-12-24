@@ -1,4 +1,4 @@
-import Percolator.Core.Proofs.TakeoverKept
+import Percolator.Core.Proofs.TakeoverTable
 
 /-!
 # What the call itself says about an accepted takeover
@@ -121,16 +121,5 @@ theorem once_after {h : Hit} {e : TxEntry} (done : Done h) (sane : Sane h.before
     have yb := old y hy b
     have nodup := ((sane.2.1 p was).2.2.1)
     exact ne (congrArg Rec.Leg.market (same_number _ nodup x xb y yb same))
-
-/-- **2a from the premises of the row**: somebody who did not sign and whose markets are not passed stays. -/
-theorem untouched_signed {h : Hit} {dex p : Pubkey} {metas sg data calls} (done : Done h)
-    (signed : Signed h (.ours metas sg data calls)) (sane : Sane h.before h.pid dex)
-    (is : PortfolioOf h.before h.pid dex p) (owner : (portfolioAt h.before p).owner ∉ sg)
-    (keys : ∀ k ∈ marketKeys h.before p, ∀ m ∈ metas, m.key ≠ k) : Untouch.Left h.before h.after p := by
-  obtain ⟨metas', sg', data', calls', same, taker, named⟩ := signed.named
-  cases same
-  refine untouched done sane is (fun e => owner (e ▸ taker)) fun inside => ?_
-  obtain ⟨m, mem, key⟩ := named h.market (by simp)
-  exact keys _ inside m mem key
 
 end Percolator.Core.Proofs.TakeoverDone

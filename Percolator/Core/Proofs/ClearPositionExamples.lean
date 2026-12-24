@@ -190,31 +190,37 @@ theorem Good.backed (g : Good status units gain) : VaultCovers (chain status uni
   rw [g.owed.2.2]
   exact h
 
-theorem live : Live (chain status units gain) [mkt, pfl] := by
-  intro k _ a h
-  rw [rich h]
-  decide
-
-/-- The call, from sentence 6. -/
-def Good.call (g : Good status units gain)
-    (allowed : let m := marketAt (chain status units gain) (key 11)
-      m.status = STATUS_WINDDOWN ∨ (m.status = STATUS_ACTIVE ∧
-        contracts (positionIn ((chain status units gain).acctOrEmpty (key 12)).data 0) m = 0)) : Clear where
+/-- The call, with no signer. -/
+def Good.call (g : Good status units gain) : Call where
   c := chain status units gain
   pid := key 1
-  dex := key 10
   sg := []
   ix := data
-  mkt := mkt
-  pfl := pfl
-  bounds := g.bounds
-  isClear := rfl
-  ok := itWorks _ _ (key 10) mkt pfl [] (positionIn ((chain status units gain).acctOrEmpty (key 12)).data 0) (key 13)
-    g.bounds live g.sane g.backed g.isMarket g.isPortfolio rfl rfl
-    (by rw [show pfl.key = key 12 from rfl, g.one]; exact List.mem_cons_self)
-    g.leg.1 (by rw [g.leg.2.2.1]; decide) g.leg.2.2.2.2.2.1 allowed
-  sane := g.sane
-  ours := g.isPortfolio
+  metas := [mkt, pfl]
+  cpi := defaultCpiHandler
+  linked := []
+  returns := fun _ _ => none
+  enough := Nat.le_refl _
+  fits := g.bounds
+  opcode := ⟨show 0 < 1 by decide, rfl⟩
+  policy := defaultCpiHandler_satisfies_cpiPolicyNested _
+  unlinked := unlinked_nil
+
+/-- It succeeds, by sentence 6. -/
+theorem Good.happened (g : Good status units gain)
+    (allowed : let m := marketAt (chain status units gain) (key 11)
+      m.status = STATUS_WINDDOWN ∨ (m.status = STATUS_ACTIVE ∧
+        contracts (positionIn ((chain status units gain).acctOrEmpty (key 12)).data 0) m = 0)) : g.call.Happened := by
+  have dex : g.call.dex = key 10 := g.isPortfolio.2.2.2
+  have sane : Sane g.call.c g.call.pid g.call.dex := dex ▸ g.sane
+  refine ⟨itWorks g.call (positionIn ((chain status units gain).acctOrEmpty (key 12)).data 0) (key 13) rfl rfl rfl
+    sane (dex ▸ g.backed) (dex ▸ g.isPortfolio) ⟨rfl, dex ▸ g.isMarket, ?_, g.leg.1, ?_, g.leg.2.2.2.2.2.1, allowed⟩,
+    sane⟩
+  · change _ ∈ positions (chain status units gain) (key 12)
+    rw [g.one]
+    exact List.mem_cons_self
+  · rw [g.leg.2.2.1]
+    decide
 
 theorem portfolio_data : ((chain status units gain).acctOrEmpty (key 12)).data = (portfolio gain).data := by
   have h : (key 11 == key 12) = false := by decide
@@ -241,17 +247,17 @@ theorem endsWithGain : Good STATUS_WINDDOWN 1 7 := good!
 
 /-- Sentence 7. -/
 theorem examples : Audit.ClearPosition.Examples := by
-  refine ⟨⟨dead.call (.inr (by decide +kernel)), rfl, by decide +kernel⟩,
-    ⟨endsWithGain.call (.inl (by decide +kernel)), rfl, by decide +kernel, ?_⟩,
-    ⟨ends.call (.inl (by decide +kernel)), rfl, by decide +kernel, ?_⟩⟩
-  · obtain ⟨⟨l, closed, money, -⟩, -⟩ := closesOnePosition (endsWithGain.call (.inl (by decide +kernel)))
+  refine ⟨⟨dead.call, dead.happened (.inr (by decide +kernel)), rfl, by decide +kernel⟩,
+    ⟨endsWithGain.call, endsWithGain.happened (.inl (by decide +kernel)), rfl, by decide +kernel, ?_⟩,
+    ⟨ends.call, ends.happened (.inl (by decide +kernel)), rfl, by decide +kernel, ?_⟩⟩
+  · obtain ⟨⟨l, closed, money, -⟩, -⟩ := closesOnePosition _ (endsWithGain.happened (.inl (by decide +kernel)))
     have hl : l ∈ positions (chain STATUS_WINDDOWN 1 7) (key 12) := closed.2.2.1
     rw [endsWithGain.one] at hl
     have gain : 0 < l.posPnl := by
       rw [List.mem_singleton.mp hl]
       decide +kernel
     exact List.ne_nil_of_mem ((money.2.2 _).mpr (.inr ⟨rfl, gain⟩))
-  · obtain ⟨⟨l, closed, money, -⟩, -⟩ := closesOnePosition (ends.call (.inl (by decide +kernel)))
+  · obtain ⟨⟨l, closed, money, -⟩, -⟩ := closesOnePosition _ (ends.happened (.inl (by decide +kernel)))
     have hl : l ∈ positions (chain STATUS_WINDDOWN 1 0) (key 12) := closed.2.2.1
     rw [ends.one] at hl
     refine List.eq_nil_iff_forall_not_mem.mpr fun x hx => ?_

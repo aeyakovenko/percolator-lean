@@ -236,7 +236,7 @@ theorem limits_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
   have market : marketAt d.before f.market = f.m d.before := rfl
   rw [market] at limits
   obtain ⟨balanced, oiL, oiS, cutL, cutS, -, -, notional, mmim, imb, fee, front, minm, move_, price_, prem1, prem2,
-    -, -, share, auth, lend1, lend2, ratio⟩ := limits
+    -, -, share, auth, numbered, lend1, lend2, ratio⟩ := limits
   have filled := Proofs.TradeFill.fill_ok run
   obtain ⟨heldShort, heldLong, x, y, z, sold, bought, covered, shorted, hs, hl, -, -, -, -, book, mvL, mvS,
     paid, -, prem, cap, -, -, -, -, -, -, -, -⟩ := filled.parts
@@ -362,7 +362,7 @@ theorem limits_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
   refine ⟨⟨fun active => ?_, UInt64.le_iff_toNat_le.mpr (show m'.long.contracts.toNat ≤ MAX_OI.toNat by omega),
     UInt64.le_iff_toNat_le.mpr (show m'.short.contracts.toNat ≤ MAX_OI.toNat by omega), movedL.less, movedS.less,
     movedL.small, movedS.small, after.2.2, mmim, imb, fee, front, minm, move_, price_, premium.1, premium.2,
-    fun z0 => absurd z0 notZero, fun resolved => ?_, shareAfter, auth, lendingAfter⟩, total, most⟩
+    fun z0 => absurd z0 notZero, fun resolved => ?_, shareAfter, auth, numbered, lendingAfter⟩, total, most⟩
   · have e := balanced active
     refine UInt64.toNat_inj.mp (show m'.long.contracts.toNat = m'.short.contracts.toNat from ?_)
     have := congrArg UInt64.toNat e

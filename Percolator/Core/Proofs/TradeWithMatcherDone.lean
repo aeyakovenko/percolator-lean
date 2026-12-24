@@ -147,7 +147,7 @@ theorem done (t : Call) (h : t.Happened) :
       byteArrayReadU64 t.ctx.new.data 0 = MAGIC_MRET.toUInt64 ∧
       byteArrayReadU64 t.ctx.new.data MatcherAnswerAt.number = TradeOp23.number t.c t.ctx.key ∧
       ∀ p ∈ t.orders.zipIdx, QuoteOk t.ctx.new.data p.1 p.2 := by
-  obtain ⟨ok, sane, token⟩ := h
+  obtain ⟨ok, sane, -⟩ := h
   obtain ⟨count, b, c₂, out, before, other, -, after, size, sat, answer, written, replied⟩ := ran t ok
   have s := seen_of t sane count before
   have r := s.read
@@ -173,7 +173,7 @@ theorem done (t : Call) (h : t.Happened) :
         · exact owner ▸ other
         · exact owner ▸ r.notToken.1
         · exact owner ▸ r.notToken.2 }
-  obtain ⟨done_, answers, quotes⟩ := TradeAccepted.done sane token trades (means r.apart) acc rfl fun _ => rfl
+  obtain ⟨done_, answers, quotes⟩ := TradeAccepted.done sane trades (means r.apart) acc rfl fun _ => rfl
   have new : t.ctx.new.data = (y.acct 5).data := congrArg ChainAcct.data (answers _ List.mem_cons_self)
   have deal : t.deal = d := by
     have fills : t.fills = fillsOf call (fill t.taker.key t.maker.key) (seen t count) y := by

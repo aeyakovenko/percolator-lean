@@ -1,4 +1,4 @@
-import Percolator.Core.Proofs.LendRows
+import Percolator.Core.Proofs.RowTables
 import Percolator.Core.Proofs.Price
 
 /-!
@@ -153,9 +153,7 @@ theorem step_fall {dep : Deployment} {dex p : Pubkey} {a b : Chain} {e : TxEntry
   · rw [still same.2.2]
     exact Nat.zero_le _
   have entry : dep.entrypoint = Percolator.Core.program := reached.1
-  have routed := Percolator.Core.routes
-    (by simp [Percolator.Core.rows] : (IxOp.updateOracle, Impl.NewPrice.priceEntry) ∈ Percolator.Core.rows)
-  refine Pays.of_call routed (Q := fun x => x = b → fall l.rawBasis.toNat (index (marketAt a l.market) l.side)
+  refine Pays.of_call Percolator.Core.itself (Q := fun x => x = b → fall l.rawBasis.toNat (index (marketAt a l.market) l.side)
     (index (marketAt x l.market) l.side) ≤ if UpdatesPrice l.market (.ours metas sg data calls) then MOST else 0)
     entry byte one (fun d ok _ start named _ done => ?_) rfl
   obtain ⟨st, post, ran_, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed Cranks.routes_price ok

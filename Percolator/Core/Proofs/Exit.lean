@@ -448,7 +448,7 @@ theorem claims {pid dex vault mkt : Pubkey} : ∀ (todo : List Pubkey) {c : Chai
           obtain ⟨old, same⟩ := other q e isQ
           exact closed q old x (same ▸ hx) ex)
       exact ⟨n + 1, c', Nat.succ_le_succ le,
-        of_call (Percolator.Core.routes (by simp [rows] : (IxOp.claimResolved, Impl.Claim.claimEntry) ∈ rows)) d
+        of_call Percolator.Core.itself d
           nobody ok run, done⟩
     · obtain ⟨n, c', le, run, done⟩ := ih r is resolved (fun q isQ some => by
           refine (List.mem_cons.mp (covered q isQ some)).resolve_left fun e => ?_

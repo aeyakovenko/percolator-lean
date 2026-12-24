@@ -30,26 +30,18 @@ theorem one_place {c : Chain} {p : Pubkey} (once : ((positions c p).map (·.mark
   · exact h
   · exact absurd e.symm (once j i hj hi h aj ai)
 
-variable {r : Clear} {i : Nat} {l : Rec.Leg} {n' : Numbers} 
+variable {r : Call} {i : Nat} {l : Rec.Leg} {n' : Numbers}
 
 theorem Facts.member (f : Facts r i l n') : l ∈ positions r.c r.pfl.key :=
   mem_positions.mpr ⟨i, f.small, f.here, f.used⟩
 
 theorem Facts.isMarket (f : Facts r i l n') : MarketOf r.c r.pid r.dex r.mkt.key := by
-  have := ((r.sane.2.1 r.pfl.key r.ours).2.2.2 l f.member).1
+  have := ((f.sane.2.1 r.pfl.key f.ours).2.2.2 l f.member).1
   rwa [f.market] at this
 
 /-- Sentence 1. -/
 theorem only_dead (f : Facts r i l n') : OnlyDeadOrWindingDown r l := by
-  refine ⟨?_, f.isMarket, f.member, f.market, f.open_, f.settled, ?_⟩
-  · have size := f.data
-    have first := r.isClear
-    generalize r.ix = ix at size first
-    obtain ⟨⟨data⟩⟩ := ix
-    match data, size with
-    | [b], _ =>
-      change b = _ at first
-      rw [first]
+  refine ⟨f.data, f.isMarket, f.member, f.market, f.open_, f.settled, ?_⟩
   · rcases f.status with s | s
     · refine .inr ⟨s, ?_⟩
       rcases f.closed.allowed with w | w
@@ -72,7 +64,7 @@ theorem money_free (f : Facts r i l n') : MyMoneyIsFree r l := by
     exact f.closed.free
   · unfold OnlySums
     rw [h]
-  · have once := (r.sane.2.1 r.pfl.key r.ours).2.2.1
+  · have once := (f.sane.2.1 r.pfl.key f.ours).2.2.1
     have at_i (h : l.posPnl ≠ 0) : (flatOf l).active ≠ 0 := f.used
     constructor
     · intro member

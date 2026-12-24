@@ -2,9 +2,10 @@ import Percolator.Core.Audit.Positions
 import LeanSVM.Verify.Hygiene
 
 /-!
-# The DEX keeps its SOL
+# The DEX keeps its SOL, and no market has the number 0
 
-`Sane` says that the DEX account holds SOL. A call that writes only other accounts keeps that.
+`Sane` says that the DEX account holds SOL. A call that writes only other accounts keeps that. `numbered` reads the
+market's number from `Sane`.
 -/
 
 namespace Percolator.DexSol
@@ -23,10 +24,15 @@ theorem dex_rich {c c' : Chain} {pid dex k : Pubkey} {P : Prop}
   rw [same]
   exact rich (.inl ⟨e, by unfold DexOf at isDex ⊢; rwa [same] at isDex⟩)
 
+/-- No market has the number 0. -/
+theorem numbered {c : Chain} {pid dex k : Pubkey} (sane : Positions.Sane c pid dex)
+    (is : MarketOf c pid dex k) : (marketAt c k).marketId ≠ 0 :=
+  (sane.2.2.1 k is).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+
 end Percolator.DexSol
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.DexSol."
 
 namespace Percolator
-export DexSol (ne_dex_size dex_rich)
+export DexSol (ne_dex_size dex_rich numbered)
 end Percolator

@@ -339,16 +339,15 @@ theorem portfolio_kept {op : UInt8} (r : Audit.PortfolioText.Call op) (which : r
   · exact .same same
 
 /-- Op 13. -/
-theorem clear_kept (r : Audit.ClearPosition.Clear) : Kept r.pid r.dex r.sg r.c r.after := by
+theorem clear_kept (r : Audit.ClearPosition.Call) (h : r.Happened) : Kept r.pid r.dex r.sg r.c r.after := by
   intro k
-  obtain ⟨⟨l, only, free, others⟩, -, market, portfolio, lamports, rest, -⟩ := ClearPosition.closesOnePosition r
+  obtain ⟨⟨l, only, free, others⟩, -, market, portfolio, -, -, rest, after⟩ := ClearPosition.closesOnePosition r h
   have wasMarket : MarketOf r.c r.pid r.dex r.mkt.key := only.2.1
-  have funded := r.sane.2.2.2
-  have same (p : Pubkey) (m : p ∈ [r.mkt.key, r.pfl.key]) := lamports p m
+  have ours := ClearPosition.is_portfolio r h.1
+  have funded := h.2.2.2.2
   by_cases mkt : k = r.mkt.key
   · subst mkt
     have lives := funded _ (.inr (.inl wasMarket))
-    have now := same r.mkt.key (List.mem_cons_self ..)
     have moved : Audit.marketAt r.after r.mkt.key = { Audit.marketAt r.c r.mkt.key with
         oiLong := (Audit.marketAt r.after r.mkt.key).oiLong,
         oiShort := (Audit.marketAt r.after r.mkt.key).oiShort,
@@ -356,7 +355,7 @@ theorem clear_kept (r : Audit.ClearPosition.Clear) : Kept r.pid r.dex r.sg r.c r
         rawBasisShort := (Audit.marketAt r.after r.mkt.key).rawBasisShort,
         activeLegs := (Audit.marketAt r.after r.mkt.key).activeLegs } := others.1
     refine .market ⟨lives, wasMarket.1, wasMarket.2.1, wasMarket.2.2.1⟩
-      ⟨by rwa [now], market.1, market.2.1, market.2.2.1⟩ wasMarket.2.2.2 (sides_keep_rules ?_) ?_
+      ⟨after.2.2.2 _ (.inr (.inl market)), market.1, market.2.1, market.2.2.1⟩ wasMarket.2.2.2 (sides_keep_rules ?_) ?_
     · change Audit.Positions.OnlyMoneyAndSides (Audit.marketAt r.c r.mkt.key) (Audit.marketAt r.after r.mkt.key)
       unfold Audit.Positions.OnlyMoneyAndSides
       rw [moved]
@@ -365,14 +364,11 @@ theorem clear_kept (r : Audit.ClearPosition.Clear) : Kept r.pid r.dex r.sg r.c r
       exact insurance_more (Nat.le_refl _) rfl
   by_cases pfl : k = r.pfl.key
   · subst pfl
-    have lives := funded _ (.inr (.inr r.ours))
-    have now := same r.pfl.key (List.mem_cons_of_mem _ (List.mem_cons_self ..))
-    exact .portfolio ⟨lives, r.ours.1, r.ours.2.1, r.ours.2.2.1⟩
-      ⟨by rwa [now], portfolio.1, portfolio.2.1, portfolio.2.2.1⟩
-      r.ours.2.2.2 portfolio.2.2.2
-  refine .same ?_
-  unfold Chain.acctOrEmpty
-  rw [rest k (by simp [mkt, pfl])]
+    have lives := funded _ (.inr (.inr ours))
+    exact .portfolio ⟨lives, ours.1, ours.2.1, ours.2.2.1⟩
+      ⟨after.2.2.2 _ (.inr (.inr portfolio)), portfolio.1, portfolio.2.1, portfolio.2.2.1⟩
+      ours.2.2.2 portfolio.2.2.2
+  exact .same (r.after_of_onlyChanges h.1 rest (by simp [mkt, pfl]))
 
 /-- Op 22. -/
 theorem matcher_kept (d : Audit.OwnerOps.Matcher) (ok : d.ok) : Kept d.pid d.pfl.before.dex d.sg d.c d.after := by

@@ -10,6 +10,7 @@ import Percolator.Core.Proofs.Booked
 import Percolator.Core.Proofs.Words
 import Percolator.Core.Audit.PayIn
 import Percolator.Core.Proofs.Records
+import Percolator.Core.Proofs.Program
 
 /-!
 # Percolator.Core.Proofs.PayIn
@@ -50,13 +51,14 @@ private theorem bufferEntry_eq : bufferEntry =
   funext fun input => congrFun (congrArg (fun entry => exactly 7 entry Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
-theorem Goal.entry_eq (kind : Goal) : kind.entry =
+/-- A call of this operation runs its handler. -/
+theorem Goal.routed (kind : Goal) : Attempt.Routes Percolator.Core.program kind.op (
     exactly Deposit.count (Handler.entry kind.handler LeanSVM.getClockSlot PErr.aliasedAccounts)
-      Err.invalidArgument := by
+      Err.invalidArgument) := by
   cases kind
-  · exact collateralEntry_eq
-  · exact insuranceEntry_eq
-  · exact bufferEntry_eq
+  · exact collateralEntry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows, Goal.op])
+  · exact insuranceEntry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows, Goal.op])
+  · exact bufferEntry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows, Goal.op])
 
 /-! ### What differs between the three goals -/
 
@@ -215,11 +217,10 @@ theorem did {kind : Goal} (d : Call kind) (ok : d.ok) : Did kind d d.inputs := b
   obtain ⟨post, run⟩ := success
   have mem : d.start.mem = (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
   obtain ⟨count, inner⟩ := exactly_ok d.fits mem
-    ((congrFun (congrFun kind.entry_eq ACC_MEM_LO) d.start).symm.trans run) (by decide)
+    ((d.at_start kind.routed).symm.trans run) (by decide)
   have long := (Handler.ran_from kind.handler (safe kind _) (bounded kind _) d.fits mem rfl rfl rfl inner).choose_spec
   obtain ⟨_, _, _, _, _, long, -⟩ := long
-  have ran := (congrArg (fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls) kind.entry_eq).mp
-    (d.ran ok)
+  have ran := d.ran_routed kind.routed ok
   obtain ⟨n, v, new, saw, sat, read, computed, _, done⟩ := Handler.ran_transfer
     kind.handler (safe kind _) (bounded kind _) (spl := payment) (when_ := fun _ _ _ => true)
     (fun _ _ _ _ => by cases kind <;> rfl) d.fits (RanCalling.exactly d.fits ran (by decide)).2 (by decide)
@@ -282,8 +283,7 @@ private theorem records {kind : Goal} {d : Call kind} (p : Did kind d d.inputs) 
   exact ⟨all.2.2, all.2.1, all.1⟩
 
 theorem exactCount : Call.ExactlyThisManyAccounts := fun kind =>
-  Attempt.exactlyOf (tooMany := Err.invalidArgument) (fun d ok =>
-    (congrArg (fun e => RanCalling e d.c d.metas d.sg d.ix d.pid d.committed d.calls) kind.entry_eq).mp (d.ran ok))
+  Attempt.exactlyOf (tooMany := Err.invalidArgument) (fun d ok => d.ran_routed kind.routed ok)
     (by decide)
 
 theorem allowedOfOk (kind : Goal) (d : Call kind) (ok : d.ok) : d.Allowed := by
@@ -840,8 +840,8 @@ theorem works : Works := by
         sourceWritable := sourceW
         destinationWritable := vaultW
         authoritySize := S.sizes _ (List.getElem_mem (show 2 < d.metas.length by omega)) })
-  have entered : kind.entry ACC_MEM_LO d.start = .ok () post := by
-    refine (congrFun (congrFun kind.entry_eq ACC_MEM_LO) d.start).trans ?_
+  have entered : Percolator.Core.program ACC_MEM_LO d.start = .ok () post := by
+    refine (d.at_start kind.routed).trans ?_
     rw [exactly_run d.fits (show d.start.mem = _ from rfl) (show 7 < 2 ^ 64 by decide),
       ite_eq_right (by omega), ite_eq_right (by omega)]
     exact success

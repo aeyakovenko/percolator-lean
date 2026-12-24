@@ -85,7 +85,7 @@ theorem sane_new {c c' : Chain} {pid dex new : Pubkey} (sane : Sane c pid dex)
       · exact (is.elim no.1 no.2.1).elim
 
 /-- The rules that Op 2 accepts are within the limits of the program. -/
-theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle : Pubkey) :
+theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle : Pubkey) (numbered : number ≠ 0) :
     Limits (marketOf ⟨t, number, dex, oracle⟩ now) := by
   have mm := gap s
   obtain ⟨-, one, im, -, move, -, -, -, minMm, -, -, fee, front, -, -, keys, -⟩ := s
@@ -94,7 +94,7 @@ theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle :
   have zero (x : UInt64) : (0 : UInt64) ≤ x := UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)
   refine ⟨fun _ => rfl, zero _, zero _, zero _, zero _, zero _, zero _, ?_, ?_, im, fee, ?_, minMm, move, zero _,
     Nat.le_add_right _ _, Nat.le_add_right _ _, fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
-    fun _ => rfl, fun _ => ⟨.inl rfl, .inl rfl⟩, keys, .inl rfl, fun _ => rfl, zero _⟩
+    fun _ => rfl, fun _ => ⟨.inl rfl, .inl rfl⟩, keys, numbered, .inl rfl, fun _ => rfl, zero _⟩
   · exact Nat.zero_le _
   · constructor <;> rw [UInt64.le_iff_toNat_le]
     · change t.liqFeeBps.toNat ≤ t.mmBps.toNat
@@ -132,7 +132,8 @@ theorem keepsSane : KeepsSane := by
   obtain ⟨fresh, -, none_, before, now⟩ := accounts d ok dex
   refine sane_new sane fresh none_ ?_ (exactlyAsAsked d ok).2.1.1 (fun isDex => ?_) fun k ne => ?_
   · rw [show marketAt d.after d.market.key = _ from market_is d ok]
-    exact new_limits allowed.2.2.2.2.2.2.2.2.2.2.2 ..
+    exact new_limits allowed.2.2.2.2.2.2.2.2.2.2.2 _ _ _ _
+      (UInt64.pos_iff_ne_zero.mp allowed.2.2.2.2.2.2.2.2.2.1)
   · by_cases e : dex = d.dex.key
     · subst e
       obtain ⟨-, -, only, -, -, -⟩ := effect d ok

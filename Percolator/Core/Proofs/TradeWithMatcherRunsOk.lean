@@ -1,5 +1,6 @@
 import Percolator.Core.Audit.TradeOp23
 import Percolator.Core.Proofs.TradeWithMatcher
+import Percolator.Core.Proofs.Program
 
 /-!
 # Op 23 succeeds if its checks and its calculation do
@@ -37,7 +38,7 @@ theorem attempt_ok (t : Call) (count : 7 ≤ t.metas.length) (unique : ((t.metas
       obtain ⟨sat, answer, out, is⟩ := good c₂ after
       exact ⟨sat, (), out, answer, is⟩
   cases step with
-  | ours _ _ _ _ ok _ => exact ⟨_, ok⟩
+  | ours _ _ _ _ ok _ => exact ⟨_, (t.at_start Percolator.Core.routes_tradeWithMatcher).trans ok⟩
 
 end Percolator.Core.Proofs.TradeWithMatcherRuns
 

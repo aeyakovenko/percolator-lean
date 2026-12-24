@@ -6,6 +6,7 @@ import Percolator.Core.Proofs.TradePage
 import Percolator.Core.Proofs.TradeReduces
 import Percolator.Core.Proofs.TradeWithMatcherStep
 import Percolator.Core.Proofs.TradeWithMatcherDone
+import Percolator.Core.Proofs.PortfolioFresh
 
 /-!
 # Op 11 works
@@ -273,6 +274,11 @@ theorem tradingWorks : TradeOp11.TradingWorks := by
   obtain ⟨isA, isB, two, markets, once, listed⟩ := asked_of t allowed
   exact allowed_succeeds t vault allowed sane backed setup <|
     TradeCalls.passes_of_canTrade sane backed isA isB two markets once listed nofun can
+
+/-- "Refresh first", for 17: after UpdatePortfolio a portfolio is `Fresh` as any trade asks it. -/
+theorem refreshed_for (r : Percolator.Core.Audit.PortfolioText.Call IxOp.refreshLeg) (h : r.Happened)
+    (fills : List Fill) : Fresh r.after r.portfolio.key (fills.map (·.market)) :=
+  fun l mine _ => Portfolio.refreshed_is_fresh r h l mine List.not_mem_nil
 
 /-- **Everything that `Audit/TradeOp11` promises of Op 11.** -/
 theorem promises : TradeOp11.Promises :=

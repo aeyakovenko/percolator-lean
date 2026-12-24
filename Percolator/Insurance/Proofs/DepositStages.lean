@@ -1,4 +1,5 @@
 import LeanSVM.Verify.CallStages
+import LeanSVM.Verify.DslPostStage
 import Percolator.Insurance.Proofs.DepositMeaning
 import Percolator.Insurance.Proofs.Records
 import LeanSVM.Verify.DslStageCheckKit
@@ -12,7 +13,7 @@ set_option autoImplicit false
 
 namespace Percolator.Insurance.Proofs.DepositStages
 
-open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler
+open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.MathSpecs LeanSVM.Verify.FrameAuto
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Deposit
 open DepositRun DslStageCheckKit
@@ -22,9 +23,9 @@ variable {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {
 
 /-- The ten named accounts, decoded, and their addresses. -/
 abbrev named {hB : AgaveTxBounds c ms sg ix} (N : Named hB pid) : Query.Inputs (Fin 10) :=
-  Query.inputs c ms sg ix pid (prefixIndex 10 N.len)
+  Query.trailingInputs c ms sg ix pid (prefixIndex 10 N.len) 10
 abbrev cursor {hB : AgaveTxBounds c ms sg ix} (N : Named hB pid) : Query.Cursor (Fin 10) :=
-  Query.slotCursor (slots hB pid) (prefixIndex 10 N.len)
+  Query.trailingCursor (slots hB pid) (prefixIndex 10 N.len) 10
 
 /-- The state in which Core is called: both of our accounts are written, nothing else changed. -/
 structure Mid {hB : AgaveTxBounds c ms sg ix} (N : Named hB pid) (a : DepositRead) (b : DepositPlan)
@@ -66,15 +67,15 @@ theorem writeWords_off {p : Ptr} {s : SvmState} {fs : Contract.Words} {size : Na
       omega
 
 theorem receipt_words_fit (a : DepositRead) (slot : UInt64) (b : DepositPlan) :
-    ∀ f ∈ (deposit.fields₂ a slot b).words, f.1.toNat + 8 ≤ InsRecOff.size.toNat := by
+    ∀ f ∈ ((deposit 0).fields 1 a slot b).words, f.1.toNat + 8 ≤ InsRecOff.size.toNat := by
   exact Rec.Receipt.set_fits _ _ (by decide)
 
 /-- Both writes, one after the other, give the state in which Core is called. -/
 theorem mid_written {hB : AgaveTxBounds c ms sg ix} {N : Named hB pid} {a : DepositRead} {b : DepositPlan}
-    {w : SvmState} (hSat : ∀ q ∈ deposit.specs, q.2.Sat (named N) q.1) (hSp : w.stackSp = STACK_MEM_HI - 40)
+    {w : SvmState} (hSat : ∀ q ∈ (deposit 0).specs, q.2.Sat (named N) q.1) (hSp : w.stackSp = STACK_MEM_HI - 40)
     (hMem : MemStackOr (slots hB pid).sPre w (fun _ => False)) :
     Mid N a b (Contract.writeWords ((slots hB pid).dataPtr 1) (Contract.writeWords ((slots hB pid).dataPtr 0) w
-      (deposit.fields₁ a c.slot b).words) (deposit.fields₂ a c.slot b).words) := by
+      ((deposit 0).fields 0 a c.slot b).words) ((deposit 0).fields 1 a c.slot b).words) := by
   refine ⟨?_, ?_⟩
   · rw [writeWords_only, writeWords_only, hSp]
   · intro x hx hPool hRec
@@ -111,36 +112,89 @@ theorem mid_written {hB : AgaveTxBounds c ms sg ix} {N : Named hB pid} {a : Depo
       exact hPool
     · exact fun h => h.elim (fun h => absurd h (Nat.not_lt.mpr hx)) id
 
+theorem deposit_safe : (deposit 0).toUpdateN.Safe := by
+  refine (deposit 0).toVerifiedHandlerN.safe
+    (tSpecs := fun i => if i = 0 then Rec.Pool.account { writable := true } else
+      { writable := true, owner := .program, minSize := Rec.Receipt.size })
+    (fun i j ne => ?_) (fun i => ?_) (fun i => ?_) (fun i => ?_) fun _ _ _ _ _ _ _ _ _ i => ?_
+  · match i, j with
+    | 0, 0 => exact absurd rfl ne
+    | 0, 1 => exact .inl (.head _)
+    | 1, 0 => exact .inr (.head _)
+    | 1, 1 => exact absurd rfl ne
+  · match i with
+    | 0 => exact .head _
+    | 1 => exact .tail _ (.head _)
+  · match i with
+    | 0 => rfl
+    | 1 => rfl
+  · match i with
+    | 0 => rfl
+    | 1 => rfl
+  · match i with
+    | 0 => exact Rec.Pool.set_fits _ _ (by decide)
+    | 1 => exact Rec.Receipt.set_fits _ _ (by decide)
+
+/-- The handler, for a deposit that passes the checks and has a price: it writes both accounts, calls Core and logs. -/
+theorem run_call {hB : AgaveTxBounds c ms sg ix} {N : Named hB pid} {a : DepositRead} {b : DepositPlan} {w : SvmState}
+    (hMem : MemStackOr (slots hB pid).sPre w (fun _ => False)) (hIx : 17 ≤ ix.size)
+    (hSat : ∀ q ∈ (deposit 0).specs, q.2.Sat (named N) q.1) (hRead : depositRead.eval (named N) = .ok a)
+    (hPrice : (depositPrice a c.slot).eval = .ok b) :
+    (deposit c.slot).run (pure c.slot) (cursor N) w =
+      (depositCpi.toAfter a c.slot b (cursor N) >>= fun _ => ((deposit 0).event a c.slot b).emit)
+        (Contract.writeWords ((slots hB pid).dataPtr 1) (Contract.writeWords ((slots hB pid).dataPtr 0) w
+          ((deposit 0).fields 0 a c.slot b).words) ((deposit 0).fields 1 a c.slot b).words) := by
+  have hDistinct : (named N).key pool ≠ (named N).key receipt :=
+    (slots hB pid).key_ne (i := prefixIndex 10 N.len 0) (j := prefixIndex 10 N.len 1)
+      (fun hEq => absurd (Fin.mk.inj hEq) (by decide)) (N.full 0) (N.full 1)
+  have enough : decide ((cursor N).ix.len ≥ 17) = true := by
+    rw [decide_eq_true_eq, ge_iff_le, UInt64.le_iff_toNat_le]
+    exact (slots hB pid).ixSlice_len_toNat.symm ▸ hIx
+  have checked : (deposit 0).toUpdateN.read.eval (named N) =
+      .ok a := (guardedRead_eval_ok_iff ..).mpr ⟨hSat, fun q hq => by
+        obtain rfl := List.mem_singleton.mp hq
+        exact hDistinct, hRead⟩
+  have reads := (deposit 0).toUpdateN.read.valid
+    (Query.decodeTrailing (l := 17) (slots hB pid) (prefixIndex 10 N.len) N.full (t := w) hMem hIx 10 N.len)
+    (deposit_bounded _ hIx)
+  rw [checked] at reads
+  unfold Handler.run
+  refine (CheckedDispatch.bind_ok (s := w) (a := ()) (by
+    unfold SolanaM.require
+    rw [ite_eq_left enough]
+    rfl)).trans ?_
+  refine (CheckedDispatch.bind_ok reads).trans ?_
+  refine (CheckedDispatch.bind_ok (s := w) (a := c.slot) rfl).trans ?_
+  have priced : ((deposit 0).compute a c.slot).run w = .ok b w := by
+    rw [Query.Scalar.valid]
+    exact congrArg (Query.result w) hPrice
+  refine (CheckedDispatch.bind_ok priced).trans ?_
+  rw [DslMultiWrite.emitTargets_valid, DslPostStage.wordStoresN_eq]
+  rfl
+
 /-- A successful deposit, started in any state `st` that holds the transaction's input, with the clock read into `w`:
     the checks and the price, the state in which Core was called, and Core's return. -/
 theorem ran_handler (hB : AgaveTxBounds c ms sg ix) {st w : SvmState} (hSt : st.mem = (slots hB pid).sPre.mem)
     (hClock : LeanSVM.getClockSlot st = .ok c.slot w)
     (hSp : w.stackSp = STACK_MEM_HI - 40)
-    (hMem : MemStackOr (slots hB pid).sPre w (fun _ => False)) (hOk : handleDeposit ACC_MEM_LO st = .ok () post) :
+    (hMem : MemStackOr (slots hB pid).sPre w (fun _ => False)) (hOk : depositEntry ACC_MEM_LO st = .ok () post) :
     ∃ (N : Named hB pid) (a : DepositRead) (b : DepositPlan) (mid t : SvmState),
-      ms.length = 10 ∧ 17 ≤ ix.size ∧ (∀ q ∈ deposit.specs, q.2.Sat (named N) q.1) ∧
+      ms.length = 10 ∧ 17 ≤ ix.size ∧ (∀ q ∈ (deposit 0).specs, q.2.Sat (named N) q.1) ∧
       depositRead.eval (named N) = .ok a ∧ (depositPrice a c.slot).eval = .ok b ∧
       mid = Contract.writeWords ((slots hB pid).dataPtr 1) (Contract.writeWords ((slots hB pid).dataPtr 0) w
-        (deposit.fields₁ a c.slot b).words) (deposit.fields₂ a c.slot b).words ∧
+        ((deposit 0).fields 0 a c.slot b).words) ((deposit 0).fields 1 a c.slot b).words ∧
       Mid N a b mid ∧ depositCpi.toAfter a c.slot b (cursor N) mid = .ok () t ∧
       post.mem = t.mem := by
-  obtain ⟨ten, N, hIx, hSat, _, hPost⟩ := post_spec hB hSt hClock hOk
-  refine ⟨N, ?_⟩
-  cases hRead : deposit.read.eval (named N) with
-  | error _ =>
-    rw [hRead] at hPost
-    exact hPost.elim
-  | ok a =>
-    simp only [hRead] at hPost
-    cases hPrice : (deposit.compute a c.slot).eval with
-    | error _ =>
-      rw [hPrice] at hPost
-      exact hPost.elim
-    | ok b =>
-      simp only [hPrice] at hPost
-      obtain ⟨_, t, hCall, hLog⟩ := (bind_ok_iff ..).mp hPost
-      cases hLog
-      exact ⟨a, b, _, t, ten, hIx, hSat, hRead, hPrice, rfl, mid_written hSat hSp hMem, hCall, rfl⟩
+  rw [depositEntry_eq] at hOk
+  obtain ⟨ten, hOk⟩ := CheckedDispatch.exactly_ok (pid := pid) hB hSt hOk
+  have N : Named hB pid := named_of_ok hB hSt hOk
+  rw [entry_run hB hSt N hClock] at hOk
+  obtain ⟨a, b, _, _, hIx, _, hSat, hRead, hPrice, _⟩ :=
+    Handler.ran_parsed (deposit c.slot) deposit_safe deposit_bounded (slots hB pid) N.len N.full hMem hOk
+  rw [run_call (N := N) hMem hIx hSat hRead hPrice] at hOk
+  obtain ⟨_, t, hCall, hLog⟩ := (bind_ok_iff ..).mp hOk
+  exact ⟨N, a, b, _, t, ten, hIx, hSat, hRead, hPrice, rfl, mid_written hSat hSp hMem, hCall,
+    (congrArg SvmState.mem (SvmStep.ok.inj hLog).2).symm⟩
 
 /-- The same for a run of the deployed dispatcher. -/
 theorem ran_at (hB : AgaveTxBounds c ms sg ix) {st w : SvmState} (hSt : st.mem = (slots hB pid).sPre.mem)
@@ -148,10 +202,10 @@ theorem ran_at (hB : AgaveTxBounds c ms sg ix) {st w : SvmState} (hSt : st.mem =
     (hSp : w.stackSp = STACK_MEM_HI - 40)
     (hMem : MemStackOr (slots hB pid).sPre w (fun _ => False)) (hOk : dispatch ACC_MEM_LO st = .ok () post) :
     ∃ (N : Named hB pid) (a : DepositRead) (b : DepositPlan) (mid t : SvmState),
-      ms.length = 10 ∧ 17 ≤ ix.size ∧ (∀ q ∈ deposit.specs, q.2.Sat (named N) q.1) ∧
+      ms.length = 10 ∧ 17 ≤ ix.size ∧ (∀ q ∈ (deposit 0).specs, q.2.Sat (named N) q.1) ∧
       depositRead.eval (named N) = .ok a ∧ (depositPrice a c.slot).eval = .ok b ∧
       mid = Contract.writeWords ((slots hB pid).dataPtr 1) (Contract.writeWords ((slots hB pid).dataPtr 0) w
-        (deposit.fields₁ a c.slot b).words) (deposit.fields₂ a c.slot b).words ∧
+        ((deposit 0).fields 0 a c.slot b).words) ((deposit 0).fields 1 a c.slot b).words ∧
       Mid N a b mid ∧ depositCpi.toAfter a c.slot b (cursor N) mid = .ok () t ∧
       post.mem = t.mem :=
   ran_handler hB hSt hClock hSp hMem ((dispatch_eq_at hB hSt hPos hOp).symm.trans hOk)
@@ -159,16 +213,36 @@ theorem ran_at (hB : AgaveTxBounds c ms sg ix) {st w : SvmState} (hSt : st.mem =
 theorem ran {linked : List (List UInt8)} (hB : AgaveTxBounds c ms sg ix) (hPos : 0 < ix.size)
     (hOp : byteArrayRead ix 0 = 1) (hOk : dispatch ACC_MEM_LO (start c ms sg ix pid cpi linked) = .ok () post) :
     ∃ (N : Named hB pid) (a : DepositRead) (b : DepositPlan) (w mid t : SvmState),
-      ms.length = 10 ∧ 17 ≤ ix.size ∧ (∀ q ∈ deposit.specs, q.2.Sat (named N) q.1) ∧
+      ms.length = 10 ∧ 17 ≤ ix.size ∧ (∀ q ∈ (deposit 0).specs, q.2.Sat (named N) q.1) ∧
       depositRead.eval (named N) = .ok a ∧ (depositPrice a c.slot).eval = .ok b ∧
       Clocked hB pid cpi linked w ∧
       mid = Contract.writeWords ((slots hB pid).dataPtr 1) (Contract.writeWords ((slots hB pid).dataPtr 0) w
-        (deposit.fields₁ a c.slot b).words) (deposit.fields₂ a c.slot b).words ∧
+        ((deposit 0).fields 0 a c.slot b).words) ((deposit 0).fields 1 a c.slot b).words ∧
       Mid N a b mid ∧ depositCpi.toAfter a c.slot b (cursor N) mid = .ok () t ∧
       post.mem = t.mem := by
   obtain ⟨w, hRun, W⟩ := clocked hB pid cpi linked
   obtain ⟨N, a, b, mid, t, ten, hIx, hSat, hRead, hPrice, hRest⟩ :=
     ran_at (st := start c ms sg ix pid cpi linked) hB rfl hPos hOp hRun W.sp W.mem hOk
   exact ⟨N, a, b, w, mid, t, ten, hIx, hSat, hRead, hPrice, W, hRest⟩
+
+/-- A deposit that passes the checks and has a price succeeds if the call to Core does. -/
+theorem dispatch_of_call (hB : AgaveTxBounds c ms sg ix) {a : DepositRead} {b : DepositPlan} {cpi : VerifyCpiHandler}
+    {w t : SvmState} (ten : ms.length = 10) (hPos : 0 < ix.size)
+    (hOp : byteArrayRead ix 0 = 1) (N : Named hB pid) (hIx : 17 ≤ ix.size)
+    (hSat : ∀ q ∈ (deposit 0).specs, q.2.Sat (named N) q.1) (hRead : depositRead.eval (named N) = .ok a)
+    (hPrice : (depositPrice a c.slot).eval = .ok b)
+    (hClock : LeanSVM.getClockSlot (serializeTxWithCpi c ms sg ix pid cpi) = .ok c.slot w)
+    (hCall : depositCpi.toAfter a c.slot b (cursor N) (Contract.writeWords ((slots hB pid).dataPtr 1)
+      (Contract.writeWords ((slots hB pid).dataPtr 0) w ((deposit 0).fields 0 a c.slot b).words)
+      ((deposit 0).fields 1 a c.slot b).words) = .ok () t) :
+    ∃ post, dispatch ACC_MEM_LO (serializeTxWithCpi c ms sg ix pid cpi) = .ok () post ∧ post.mem = t.mem := by
+  have hMem : MemStackOr (slots hB pid).sPre w (fun _ => False) := by
+    obtain ⟨_, again, W⟩ := clocked hB pid cpi []
+    cases again.symm.trans hClock
+    exact W.mem
+  rw [dispatch_eq_at (pid := pid) hB (by exact rfl) hPos hOp, depositEntry_eq,
+    CheckedDispatch.exactly_run (pid := pid) hB (by exact rfl), ite_eq_right (by omega), ite_eq_right (by omega),
+    entry_run hB (by exact rfl) N hClock, run_call (N := N) hMem hIx hSat hRead hPrice]
+  exact ⟨_, (bind_ok_iff ..).mpr ⟨(), t, hCall, rfl⟩, rfl⟩
 
 end Percolator.Insurance.Proofs.DepositStages

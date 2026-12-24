@@ -6,6 +6,7 @@ import Percolator.Core.Proofs.TradeWithMatcherAfter
 import Percolator.Core.Proofs.TradeWithMatcherRead
 import Percolator.Core.Proofs.TradePage
 import Percolator.Core.Proofs.TradeCalls
+import Percolator.Core.Proofs.Program
 
 /-!
 # A successful Op 23: what the program saw and checked
@@ -58,7 +59,8 @@ theorem ran (t : Call) (ok : t.ok) : ∃ count : 7 ≤ t.metas.length, ∃ b c�
     rw [run]
   obtain ⟨count, b, c₂, g, out, before, other, made, after_, -, size, sat, answer, written, replied⟩ :=
     Percolator.Core.Impl.TradeWithMatcher.ran t.c t.committed t.metas t.sg t.ix t.pid t.calls t.start.cpiHandler t.fits
-      (by decide) ⟨t.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, t.policy, t.unlinked, run,
+      (by decide) ⟨t.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, t.policy, t.unlinked,
+        (t.at_start Percolator.Core.routes_tradeWithMatcher).symm.trans run,
         committed, calls.symm⟩
   cases g
   exact ⟨count, b, c₂, out, before, other, made, after_, size, sat, answer, written, replied⟩
@@ -164,7 +166,7 @@ theorem seen_of (t : Call) (sane : Sane t.c t.pid t.dex.key) (count : 7 ≤ t.me
   exact congrArg TrailEntry.key (TradeSignedDone.same_entry once he hf same)
 
 /-- Every market that `p` holds is passed. -/
-theorem held_passed {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (sane : Sane t.c t.pid t.dex.key)
+theorem held_passed {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (_sane : Sane t.c t.pid t.dex.key)
     {p : Pubkey} {i : Fin 7} (is : p = t.taker.key ∧ i = 1 ∨ p = t.maker.key ∧ i = 3)
     (keys : x.key 1 = t.taker.key ∧ x.key 3 = t.maker.key) :
     ∀ l ∈ positions t.c p, l.market ∈ x.rest.map (·.key) := by
@@ -474,8 +476,8 @@ theorem onlyIf (t : Call) (h : t.Happened) (done : TradeDone.Done t.deal [t.ctx.
 /-! ### Consent -/
 
 /-- The taker's owner signed; the maker's matcher account is named and its owner was called. -/
-theorem signed (t : Call) (h : t.Happened) : Signed t.deal (.ours t.metas t.sg t.ix t.calls) := by
-  obtain ⟨ok, sane, -⟩ := h
+theorem signed (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
+    Signed t.deal (.ours t.metas t.sg t.ix t.calls) := by
   obtain ⟨count, b, c₂, out, before, other, ⟨made, calls, is⟩, -, -, -, -, -⟩ := ran t ok
   have allowed := accounts_of t sane count before other
   obtain ⟨-, -, -, -, -, -, -, -, -, -, signs, owner, -, ctxIs, ctxSet, ctxOwner, -⟩ := allowed
