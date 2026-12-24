@@ -1,6 +1,11 @@
 import Percolator.Insurance.Audit.ShareValue
 import Percolator.Oracles.Audit.AdapterHistory
 import Percolator.Oracles.Proofs.AdapterCrankPromises
+import Percolator.Oracles.Proofs.AdapterHistory
+import Percolator.Core.Proofs.RowTables
+import Percolator.Core.Proofs.Price
+import Percolator.Core.Proofs.HistoryOps
+import Percolator.Insurance.Proofs.ShareCore
 
 /-! # A market with the oracle adapter gets its price from the feed only
 
