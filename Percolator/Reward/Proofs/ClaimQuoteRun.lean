@@ -150,7 +150,7 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b c₁, Ran d x a b c₁ := by
     exact inner
   have apart : StrictInput.Prefix 9 d.c d.metas d.sg d.ix d.pid := by
     obtain ⟨st, post, same, _, _, _, _, _, _, _, _, _, _, run, _, _⟩ := called
-    exact (VerifiedHandler2.prefixTrailing_of_ok PErr.aliasedAccounts d.fits same (by decide : 9 < 2 ^ 64)
+    exact (HandlerContract.StrictInput.Prefix.of_ok PErr.aliasedAccounts d.fits same (by decide : 9 < 2 ^ 64)
       (by
         unfold Handler.entry at run
         exact run)).2

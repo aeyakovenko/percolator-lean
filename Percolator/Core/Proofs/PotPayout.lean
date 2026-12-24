@@ -227,7 +227,7 @@ theorem did {pot : Pot} (d : Call pot) (ok : d.ok) : Did pot d d.inputs := by
       cases pot
       all_goals exact classic ▸ is⟩
   have distinct : d.Distinct := by
-    have parsed := (VerifiedHandler2.prefixTrailing_of_ok PErr.aliasedAccounts d.fits mem
+    have parsed := (HandlerContract.StrictInput.Prefix.of_ok PErr.aliasedAccounts d.fits mem
       (show 7 < 2 ^ 64 by decide) (by unfold Handler.entry at inner; exact inner)).choose_spec.unique
     rwa [List.take_of_length_le (Nat.le_of_eq count)] at parsed
   refine ⟨count, distinct, long, fun i => d.key_eq saw i, saw, sat, linked, enough, classic, called, ?_, ?_⟩

@@ -1,4 +1,4 @@
-import LeanSVM.Svm.Decl
+import LeanSVM.Program
 import LeanSVM.Verify.DslPostStage
 
 /-! # Writing a run of zero words as part of a declared handler's writes -/

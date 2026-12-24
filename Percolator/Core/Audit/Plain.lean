@@ -1,4 +1,4 @@
-import LeanSVM.Svm.Decl
+import LeanSVM.Program
 
 /-!
 # Words of the Core promises that read no record

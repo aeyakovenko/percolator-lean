@@ -1,5 +1,5 @@
 import LeanSVM.Compiler.CertifyDriver
-import LeanSVM.Svm.DeclExt
+import LeanSVM.Program
 import LeanSVM.Verify.CreateHandlerForm
 import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.DslPubkeyQuery

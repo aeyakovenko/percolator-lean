@@ -1,3 +1,4 @@
+import LeanSVM.Svm.WitnessKit
 import LeanSVM.Verify.HandlerContract
 import Percolator.EwmaOracle
 
@@ -13,7 +14,7 @@ compiled `Percolator.EwmaOracle.entrypoint` (and `serializeTx` / `commitTx`):
 -/
 namespace Percolator.Oracles.Abi
 
-open LeanSVM LeanSVM.Verify LeanSVM.Svm.Decl
+open LeanSVM LeanSVM.Verify LeanSVM.Svm.WitnessKit
 open Percolator Percolator.OracleAdapter Percolator.EwmaOracle
 
 /-! ### Canonical Keys & Account Fixtures -/

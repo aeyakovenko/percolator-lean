@@ -176,7 +176,7 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
   obtain ⟨six, called⟩ := handled d ok
   have apart : StrictInput.Prefix 6 d.c d.metas d.sg d.ix d.pid := by
     obtain ⟨st, post, _, same, _, _, _, _, _, _, _, _, _, _, run, _, _⟩ := called
-    exact (VerifiedHandler2.prefixTrailing_of_ok PErr.aliasedAccounts d.fits same (by decide : 6 < 2 ^ 64)
+    exact (HandlerContract.StrictInput.Prefix.of_ok PErr.aliasedAccounts d.fits same (by decide : 6 < 2 ^ 64)
       (by
         unfold settleSigned Handler.signedEntry at run
         exact run)).2

@@ -1,5 +1,5 @@
 import LeanSVM.Math
-import LeanSVM.Svm.Decl
+import LeanSVM.Program
 import LeanSVM.Verify.DslPostStage
 import LeanSVM.Verify.DslBoundCpiExt
 import LeanSVM.Verify.TransactionHandler
@@ -27,7 +27,6 @@ open LeanSVM
 open LeanSVM.Input
 open LeanSVM.Math
 open LeanSVM.CPI
-open LeanSVM.Svm.Decl
 open LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslEvent
 open LeanSVM.Verify.DslPostStage LeanSVM.Verify.DslBranch LeanSVM.Verify.DslBoundCpiExt
 open LeanSVM.Verify.DslIxSysvar (queryU16)

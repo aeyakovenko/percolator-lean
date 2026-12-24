@@ -49,7 +49,7 @@ theorem did {d : Call} (ok : d.ok) : Did d := by
   have run := d.ran_routed routed ok
   have unique : ((d.metas.take 7).map (·.key)).Nodup := by
     obtain ⟨_, _, same, _, _, _, _, _, _, _, _, _, _, success, _, _⟩ := run
-    obtain ⟨_, parsed⟩ := VerifiedHandler2.prefixTrailing_of_ok _ d.fits same (by decide) success
+    obtain ⟨_, parsed⟩ := HandlerContract.StrictInput.Prefix.of_ok _ d.fits same (by decide) success
     exact parsed.unique
   obtain ⟨count, v, new, saw, sat, read, computed, -, done⟩ := Handler.ran_transfer
     withdraw (safe _) (bounded _)
