@@ -1,0 +1,136 @@
+import LeanSVM.Verify.TransactionStepWhere
+import Percolator.Core.Audit.Never
+import Percolator.Insurance.Audit.InsuranceDeposit
+import Percolator.Insurance.Audit.InsuranceWithdraw
+
+/-!
+# When can the value of my share fall?
+
+DRAFT, NOT PROVED. Over any history of Core and this program together, with any other programs in between, for a pool
+whose `percolatorProg` is the real Core.
+
+INSURANCE POOL. The value of a share is what is behind the pool, the market's insurance and what it has lent, divided
+by all shares.
+1. As long as the market is not resolved, it never falls, whoever deposits, leaves, forfeits or trades. Rounding goes
+   to those who stay.
+   WARNING: a loan counts here at its full amount, also when the losers who have to repay it are already broke.
+   What I can take out NOW is only my share of the cash. That falls whenever insurance is lent, and leaving then gives
+   up my part of the loan.
+2. It falls at one moment only: when the market is resolved while money is still lent. The loan is written off. The
+   fall is at most the loan, for those who are in the pool at that moment.
+3. After that it never falls again.
+
+BUFFER POOL. The value of a share is the buffer divided by all shares.
+4. It falls only in a call of Core with a position in this market that lost more than its unpaid gain and its lock,
+   and the buffer pays at most those losses together. (The owner's free money pays before the buffer: only a position
+   that is broke costs the buffer something, see `Broke` in Core's `Portfolio` page.) Refresh, takeover, `ClearPosition`
+   and both ways to close are such calls. Nothing of it comes back. Resolving the market takes nothing from the buffer.
+5. So over a history in which the buffer pays for no loss, it never falls.
+
+BOTH.
+6. The market's key for this money is the pool the whole time, and the pool's rules stay. Nobody can change either. The
+   market cannot be closed while anything is behind the pool.
+
+My own request is separate: from the request on I am paid at most what my shares were worth then. So I share the
+losses after it and not the gains.
+-/
+set_option autoImplicit false
+
+namespace Percolator.Insurance.Audit.ShareValue
+open LeanSVM LeanSVM.Verify Percolator Percolator.InsuranceModule.Rec
+open Percolator.Core.Audit Percolator.Core.Audit.Headline
+
+variable (ins core : Deployment)
+
+/-- One step of a history of both programs. What one of them does looks to the other like instructions of strangers,
+    with its own part, if it was called, in between.
+    * An instruction of this program. Its calls to Core reach the real Core.
+    * An instruction of Core, by itself or called by a third program. Nobody else signs for this program's addresses. If
+      it calls this program (through a matcher), this program does not call Core: Solana does not let Core be entered
+      twice.
+    * An instruction of a third program. -/
+inductive Step : Chain → TxEntry → Chain → Prop where
+  | insurance {c c' metas sg data calls seen}
+      (run : EntryStepWhere ins (Deployed core.progId core.entrypoint) c (.ours metas sg data calls) c')
+      (forCore : HistoryPath (EntryStep core) c seen c') : Step c (.ours metas sg data calls) c'
+  | core {c c' metas sg data calls seen} (run : EntryStep core c (.ours metas sg data calls) c')
+      (unsigned : ∀ k ∈ sg, ¬ ins.isProgPda k) (forUs : HistoryPath (EntryStep ins) c seen c')
+      (once : ∀ metas sg data calls, .ours metas sg data calls ∈ seen →
+        ∀ call ∈ calls, ¬ call.programIs core.progId) : Step c (.other core.progId) c'
+  | third {c c' p} (forUs : EntryStep ins c (.other p) c') (forCore : EntryStep core c (.other p) c') :
+      Step c (.other p) c'
+
+def poolAt (c : Chain) (k : Pubkey) : Pool := Pool.readBytes (c.acctOrEmpty k).data
+def shares (c : Chain) (k : Pubkey) : Nat := (poolAt c k).totalShares.toNat
+def marketOf (c : Chain) (k : Pubkey) : Rec.Market := marketAt c (poolAt c k).market
+def keyOf (c : Chain) (k : Pubkey) : Pubkey :=
+  if (poolAt c k).poolKind = 0 then (marketOf c k).insuranceAuth else (marketOf c k).bufferAuth
+
+/-- The pool's market is there, it is the one that the pool was made for, and the pool is its key. -/
+def Paired (c : Chain) (k : Pubkey) : Prop :=
+  let p := poolAt c k
+  MarketOf c core.progId p.dex p.market ∧ (marketOf c k).marketId = p.marketId ∧ keyOf c k = k
+
+open Classical in
+/-- What is behind the pool: the insurance with what it has lent, or the buffer. Nothing, if its market is gone. -/
+noncomputable def behind (c : Chain) (k : Pubkey) : Nat :=
+  if ¬ Paired core c k then 0
+  else if (poolAt c k).poolKind = 0 then insurers (marketOf c k) else (marketOf c k).buffer.toNat
+
+/-- Two deployed programs, and in `c` a pool at `k` with shares, whose Core is the real one. Only this program signs for
+    the pool. -/
+def Pooled (c : Chain) (k : Pubkey) : Prop :=
+  Reached InsuranceModule.dispatch ins c ∧ Reached Percolator.Core.program core c ∧ ins.progId ≠ core.progId ∧
+  IsRecord (c.acctOrEmpty k) ins.progId Pool.size Pool.marker ∧ (poolAt c k).percolatorProg = core.progId ∧
+  ins.isProgPda k ∧ 0 < shares c k
+
+/-- One share has at least as much behind it in `c'` as in `c`. -/
+def NoLess (c c' : Chain) (k : Pubkey) : Prop :=
+  0 < shares c' k ∧ behind core c k * shares c' k ≤ behind core c' k * shares c k
+
+/-- 1. Insurance: from any state to any later one where the market is still there and not resolved. -/
+def InsuranceNeverFalls : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain) (es : List TxEntry),
+  Pooled ins core c k → (poolAt c k).poolKind = 0 → HistoryPath (Step ins core) c es c' → Paired core c' k →
+  (marketOf c' k).status ≠ STATUS_RESOLVED → NoLess core c c' k
+
+/-- 2. Insurance: the step that resolves the market takes at most the loan. No share is added in it. -/
+def ResolvingLosesTheLoan : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain) (e : TxEntry),
+  Pooled ins core c k → (poolAt c k).poolKind = 0 → Step ins core c e c' → Paired core c k →
+  (marketOf c k).status ≠ STATUS_RESOLVED → (marketOf c' k).status = STATUS_RESOLVED →
+  shares c' k ≤ shares c k ∧ behind core c k ≤ behind core c' k + (marketOf c k).insFronted.toNat
+
+/-- 3. Insurance: after that. -/
+def ResolvedNeverFalls : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain) (es : List TxEntry),
+  Pooled ins core c k → (poolAt c k).poolKind = 0 → HistoryPath (Step ins core) c es c' →
+  (marketOf c k).status = STATUS_RESOLVED → NoLess core c c' k
+
+/-- What the positions of these accounts in the pool's market lost beyond their unpaid gains and locks. -/
+def lostBeyond (c : Chain) (k : Pubkey) (metas : List TxAccMeta) : Nat :=
+  let p := poolAt c k
+  ((metas.map (·.key)).eraseDups.map fun a =>
+    if PortfolioOf c core.progId p.dex a then shortIn c p.market a else 0).sum
+
+/-- 4. Buffer: in one step the value of a share does not fall, or Core ran, no share was added, and the buffer paid
+    at most what the positions in that call lost beyond their own money. -/
+def BufferFallsOnlyByLosses : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain) (e : TxEntry),
+  Pooled ins core c k → (poolAt c k).poolKind ≠ 0 → Step ins core c e c' → NoLess core c c' k ∨
+  ∃ metas sg data calls, EntryStep core c (.ours metas sg data calls) c' ∧ shares c' k ≤ shares c k ∧
+    behind core c k ≤ behind core c' k + lostBeyond core c k metas
+
+/-- 5. Buffer: over a history in which no call of Core takes from it. -/
+def BufferNeverFallsOtherwise : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain) (es : List TxEntry),
+  Pooled ins core c k → (poolAt c k).poolKind ≠ 0 →
+  HistoryPath (fun a e b => Step ins core a e b ∧ (e = .other core.progId → behind core a k ≤ behind core b k))
+    c es c' → NoLess core c c' k
+
+/-- 6. The pool's rules stay, only its number of shares changes. In every step the market keeps the pool as its key,
+    unless nothing was behind the pool: only then can the market be closed. -/
+def TheKeyStays : Prop := ∀ (ins core : Deployment) (k : Pubkey) (c c' : Chain), Pooled ins core c k →
+  ((∃ es, HistoryPath (Step ins core) c es c') →
+    poolAt c' k = { poolAt c k with totalShares := (poolAt c' k).totalShares }) ∧
+  ∀ e, Step ins core c e c' → 0 < behind core c k → Paired core c' k
+
+def Promises : Prop :=
+  InsuranceNeverFalls ∧ ResolvingLosesTheLoan ∧ ResolvedNeverFalls ∧ BufferFallsOnlyByLosses ∧
+  BufferNeverFallsOtherwise ∧ TheKeyStays
+end Percolator.Insurance.Audit.ShareValue
