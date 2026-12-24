@@ -119,6 +119,21 @@ def RunningEpochAtItsRate : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pu
   (pools.map fun k => (poolAt c k).epochMintCap.toNat).sum ≤ most ∧
   (pools.map fun k => (poolAt c k).totalMinted.toNat).sum ≤ most
 
+/-- From a reached state in epoch `e` of an active distributor, in every later state the pools of epoch `e` together
+may mint, and have minted, at most what the schedule gives `e` at the rate in force in that earlier state. -/
+def PastEpochAtItsRate : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : List TxEntry) (cfg : Pubkey)
+  (epoch : UInt64) (pools : List Pubkey),
+  Reached entry dep c → HistoryPath (EntryStep dep) c history c' →
+  IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →
+  epoch.toNat = epochAt (configAt c cfg) c.slot →
+  pools.Nodup →
+  (∀ k ∈ pools, PoolIn c' dep.progId k ∧ (poolAt c' k).cfg = cfg ∧ (poolAt c' k).epoch = epoch) →
+  let a := configAt c cfg
+  let most := scheduled a epoch.toNat *
+    (inForce a.activeMintBps a.pendingMintBps a.pendingMintActivateEpoch epoch.toNat).toNat / FULL
+  (pools.map fun k => (poolAt c' k).epochMintCap.toNat).sum ≤ most ∧
+  (pools.map fun k => (poolAt c' k).totalMinted.toNat).sum ≤ most
+
 /-- What an active distributor was started with never changes: only the rate fields, the number of targets and the
 weight held back for them do. So
 `scheduled (configAt c k)` is one function for all time. -/

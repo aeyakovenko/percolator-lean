@@ -85,6 +85,7 @@ import Percolator.Incentives.Proofs.OpenCheckpointWorks
 import Percolator.Incentives.Proofs.OpenPool
 import Percolator.Incentives.Proofs.OpenPoolRun
 import Percolator.Incentives.Proofs.OpenPoolWorks
+import Percolator.Incentives.Proofs.PastEpoch
 import Percolator.Incentives.Proofs.Payer
 import Percolator.Incentives.Proofs.Pools
 import Percolator.Incentives.Proofs.Ran
