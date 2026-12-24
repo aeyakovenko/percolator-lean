@@ -195,8 +195,8 @@ structure GovernanceKeeps (gov : Pubkey) (c c' : Chain) : Prop where
 def GovernedStep (dep : Deployment) (gov : Pubkey) (c : Chain) (e : TxEntry) (c' : Chain) : Prop :=
   EntryStep dep c e c' ∧ GovernanceKeeps gov c c'
 
-/-- Percolator's Governance keeps the two rules between any two moments of its own history. That the steps of a history
-of this program are steps of such a history too is not proved. -/
+/-- Percolator's Governance keeps this over its own history (`PercolatorGovernanceKeeps`); that the two programs'
+histories join up is not proved. -/
 def PercolatorGovernanceKeeps : Prop := ∀ (dep : Deployment) (c c' : Chain),
   Percolator.Governance.Audit.OnChain dep c → Percolator.Governance.Audit.Leads dep c c' →
   GovernanceKeeps dep.progId c c'

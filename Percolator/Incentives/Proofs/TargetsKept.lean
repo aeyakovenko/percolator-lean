@@ -368,6 +368,43 @@ theorem targetClosedOnlyByVeto : TargetClosedOnlyByVeto := by
     refine ih (lives_same (Q := fun _ => True) ?_ target trivial).1 kept
     simp only [Chain.acctOrEmpty, accts]
 
+/-- With nothing assumed of the governance program: the same proposal account and key add a target of a distributor
+again only after a `VetoAdd` of that target. -/
+theorem oneTargetUnlessVetoAdd (dep : Deployment) (d₁ d₂ : AddTarget) (between : List TxEntry) :
+    Reached entry dep d₁.c → Stepped dep d₁ → Stepped dep d₂ →
+    HistoryPath (EntryStep dep) d₁.committed between d₂.c →
+    d₁.cfg.key = d₂.cfg.key → d₁.prop.key = d₂.prop.key →
+    d₂.prop.before.targetKey = d₁.prop.before.targetKey → ∃ e ∈ between, VetoesTarget d₁.target.key e := by
+  intro reached stepped₁ stepped₂ path sameCfg sameProp sameKey
+  obtain ⟨cpi, linked, returns, policy, unlinked, ok₁, after, -⟩ := stepped_ran reached.1 stepped₁
+  obtain ⟨cpi', linked', returns', policy', unlinked', ok₂, -, -⟩ := stepped_ran reached.1 stepped₂
+  have allowed₁ := addTarget_onlyIf _ ok₁
+  have allowed₂ := addTarget_onlyIf _ ok₂
+  obtain ⟨new, survives, marker, -⟩ := addTarget_effect _ ok₁
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, rewarded₁, at₁, -⟩ := allowed₁
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, rewarded₂, at₂, unused, -⟩ := allowed₂
+  have key : d₂.target.key = d₁.target.key := by
+    change AtCanonical (u32ToLeBytes seedTarget ++ pubkeyToBytes d₁.cfg.key ++ pubkeyToBytes d₁.rewarded.key)
+      d₁.pid d₁.target.key at at₁
+    change AtCanonical (u32ToLeBytes seedTarget ++ pubkeyToBytes d₂.cfg.key ++ pubkeyToBytes d₂.rewarded.key)
+      d₂.pid d₂.target.key at at₂
+    change d₁.rewarded.key = d₁.prop.before.targetKey at rewarded₁
+    change d₂.rewarded.key = d₂.prop.before.targetKey at rewarded₂
+    rw [← sameCfg, rewarded₂, sameKey, ← rewarded₁, stepped₂.1, ← stepped₁.1] at at₂
+    exact AtCanonical.unique at₂ at₁
+  refine Classical.byContradiction fun none => ?_
+  have next : Reached entry dep d₁.committed := reached_after reached (.entry stepped₁.2 (.nil _))
+  have there : TargetIn d₁.committed dep.progId d₁.target.key := by
+    have made := rec_new ok₁ new survives marker
+    rw [after] at made
+    exact ⟨made.2, stepped₁.1 ▸ made.1⟩
+  have still := targetClosedOnlyByVeto dep d₁.committed d₂.c between d₁.target.key next path there
+    fun e listed veto => none ⟨e, listed, veto⟩
+  rw [← key] at still
+  have owner : (d₂.c.acctOrEmpty d₂.target.key).owner = systemProgId := unused.1
+  exact reached.2.1 (still.2.1.symm.trans owner)
+
 #print axioms targetClosedOnlyByVeto
+#print axioms oneTargetUnlessVetoAdd
 
 end Percolator.Incentives
