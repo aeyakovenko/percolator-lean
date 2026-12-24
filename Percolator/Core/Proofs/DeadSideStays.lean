@@ -13,6 +13,7 @@ import Percolator.Core.Proofs.TradeWithMatcherRow
 The sentence is `MarketOpensAgain` (`Audit/Exit.lean`). A position in such a market is worth no contract, so
 `ClearPosition` may close it; once no side has units, `Fits` (sentence 17 of the trade page) lets positions be opened
 again. It reuses `Holder` and `Move` (`ExitRelease.lean`), which do the same for a market that winds down.
+The helper lemmas of these five files are not under the hygiene `#eval`; the sentence is audited with its page.
 -/
 set_option autoImplicit false
 
