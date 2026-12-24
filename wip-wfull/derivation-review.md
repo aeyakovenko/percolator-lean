@@ -178,7 +178,7 @@ Rows without a difference: Reward.lean 2, RewardInitBid.lean 0, RewardLiveness.l
 PromiseRewardClaimFwd 2, TypedCompanionFixes 5 (and two matcher sentences not in the table), RewardResolvedDrain 1. New InitReward and StartEpoch pages against
 main: nothing weaker (StartEpoch gains NothingFromAnotherMarket).
 
-## wsteps-derive (commit d27997ef: wip-wsteps/derive/OldRefreshClearClaim, OldTradeHandlers)
+## wsteps-derive (commit 12c6affe: wip-wsteps/derive/OldRefreshClearClaim, OldTradeHandlers)
 
 Old statements: origin/main. Nothing compiled. Both files prove named theorems from the page sentences, taken as
 hypotheses (`refresh_resolved` also uses a program proof; it is not an old promise). The old relations InsRel and
@@ -187,7 +187,7 @@ BufRel are restated field for field; `oldSweep` matches main's `dustSweepSpec`.
 | tag | old name | derived name | what is lost for a user |
 |---|---|---|---|
 | open | trade_both, tradeWithMatcher_both | OldTradeHandlers.trade_both, .tradeWithMatcher_both | Old: the traded markets stay markets (and the accounts stay accounts). Not in these theorems and, as the header says, not on the Op 11/23 pages. `OldTrade.AccountsStay` (wpin) gets it from the program's proof, not from a sentence. So after the old files go, no promise about one trade says it. |
-| ok | refreshLeg_auth_spec | refresh_auth | A resolved market may be among them: accepted (protected-files.md, question 3, condition met by `refresh_resolved_reached`). "No exchange-wide totals" is there as "told without objection", not an explicit yes. |
+| ok | refreshLeg_auth_spec, claimResolved_both | refresh_auth, claim_both | A resolved market may be among them: accepted (protected-files.md, question 3, condition met by `refresh_resolved_reached`). "No exchange-wide totals" is there as "told without objection", not an explicit yes. |
 | ok | tradeWithMatcher_auth_spec | tradeWithMatcher_auth | "The matcher program is executable" is gone: accepted (protected-files.md, question 2). |
 | ok | trade_both, tradeWithMatcher_both | same | A traded market's rules and keys: not in the conclusions (only price, status, buffer, buffer key, insurance key and limit). Page has all (NothingElseChanges). |
 | ok | refreshLeg_both, clearDeadLeg_both, claimResolved_both | *_frame | The money (vault against books) is named in the header but not concluded. Pages have it (MoneyIsThere, ClaimCall.TheMoneyIsThere). |
@@ -211,7 +211,46 @@ reviewed in those sections. Old statements: origin/main. Nothing compiled.
 | ok | TradeRejectsUnsignedOrAliased | op11_unsigned_refused, op11_price_refused | Price limit only on reached chains, and a too high price in a market with quantity 0 is ignored (nothing trades). |
 | ok | SetMatcherOwnerOnly | matcher_owner_only | The two-account form that cleared the matcher is gone; naming the System program does it. |
 | ok | RefreshLegRejectsResolved | none | Accepted (question 3). The condition is derived on wsteps (`refresh_resolved_reached`), not here. |
+| ok | CoreBucketVaultLedger | vault_reached | Assumes `OnlyItSigns` for the vault (true of every program address on the real chain; on the page). |
+| ok | ClearDeadLegSettlesAndClears | clear_old | The new clear does not settle first: an unsettled position needs a refresh before it (on the page). |
 
 Rows without a difference: 10 (SetMatcherRejectsUnsigned, StartWindDown, UpdateOracle, CloseAccountRejects with
 question 4 accepted, ResolveMarket, ClaimResolved and ClearDeadLeg rejects, TradeWithMatcherRejects with question 2
 accepted, CoreBucketVaultLedger, PflMarginHeaderLedger with "reached chains").
+
+## wpin-old-trade (commit 37543504: wip-wpin/derive/OldTrade.lean)
+
+Old statements: origin/main. Nothing compiled. promises.md still points these rows at wwords-core-derive 49a75090.
+`both_signed`, `opened_both`, `handed_over` for Op 11 are in the w143 section. PromiseCoreWaveHandlersTrade is not
+claimed by this file; its refresh, claim and matcher theorems are in the wsteps section.
+
+| tag | old name | derived name | what is lost for a user |
+|---|---|---|---|
+| NEW | core_dispatch_bilateral_reduce_close_exists | reduce_at_mark, reduce_works (premise `others`) | Two owners who reduce are now refused if either has a position in ANOTHER market that is not up to date. Old did not look at other markets. A refresh first helps (same transaction). The page says it; no line in protected-files.md. |
+| NEW | core_dispatch_bilateral_reduce_close_exists | payer_closes (premise `young`) | Closing in full away from the mark, in an active market, now needs a young price. Old `PayerOk` asked no age. No line in protected-files.md. |
+| open | core_dispatch_bilateral_reduce_close_exists (`Reduced`) | call_reduced | The margin records after the reduce are not stated: old pinned how much lock is released and that a fully closed place is free. A program that keeps the lock satisfies the new text. |
+| open | core_dispatch_bilateral_reduce_close_exists | call_reduced | Takes `AccountsStay` (not on a page). `accounts_stay` proves it from the program proof, but the two are not put together, and no theorem joins "it works" with "this is the state after". |
+| ok | core_dispatch_bilateral_reduce_close_exists | reduce_works | Asks wider number bounds (`fits`, `count`, not reachable) and `VaultCovers` (holds over histories with `OnlyItSigns`). |
+| ok | fundedLegPnl_le_pool | share_le_funds | A gain counts up to the pool plus insurance that may be lent (user decision). Premise `gain <= owed`. |
+| ok | creditedLegPnl_stale | share_stopped | Old-price half given up: a booked gain of a closed position (protected-files.md). Open positions still need a young price to open; no theorem here says that. |
+| ok | tradeWithMatcherEntry_auth_spec | matcher_auth | Executable matcher and "something is traded" gone (questions 2 and 1, accepted). |
+| ok | matcherLeg_valid | only_valid_quotes | Nothing lost. But a traded market now needs a limit price (old: 0 meant none). On the page; no line in protected-files.md. |
+
+Rows without a difference: 6 (matcherHeader_valid, creditedLegPnl_le, fundedLegPnl_le, requirePortfolioIm_header,
+tradeCore_openImChecks, tradeCore_handOffImCheck; the margin ones are stricter in what gains count).
+
+## Other programs that already run new pages on main (checked 2026-12-24, main 0f07fd4f)
+
+"Run" = I compiled the derivation against the build of 0f07fd4f: no error, no `sorry`.
+
+| Program | Protected files | Old Audit page |
+|---|---|---|
+| Governance | derived, run (`governance/Derive.lean`) | **Not derived:** `EscrowBytesOnlyOwnerOrVoteLock`, `EscrowGenesisAndPreservation`, `GovernanceRejectsUnknownOpcode`, deleted in 252c3b49 |
+| Incentives | derived, run (`DeriveIncentives.lean`) | **Not derived:** `Audit/Incentives.lean` (Op0 to Op8, `GlobalIssuanceCap`, `EpochCapSumInv`, `PoolScoreLedger`, `UnknownOpcodeRejects`), deleted in 24d7cf01 |
+| LimitMatcher | derived, run (`limit/LimitProtected.lean`) | derived, run with the old files restored (`limit/LimitOldAudit.lean`). `paused` is not in it (accepted) |
+| PropAMM | Init is restated as `PropAmmInit.Created` | needs no derivation: the old promises are still on main and proved for the program that runs now |
+| Insurance 1, 4, 5, 6 | the files stay and compile; what they say of the withdrawal is open until Op 2 switches | derived, run (`insurance/`); without the old `Deposit.Works` (no loss, lead) |
+| Insurance 3 | - | derived, run (`w272/DeriveClose.lean`) |
+
+Reward and OracleAdapter: new pages are on main, but the old programs still run and their old promises still stand.
+The two undone pages: no file with their names found in the notes or on any branch. Not compared by reading either.
