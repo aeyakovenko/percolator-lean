@@ -20,3 +20,9 @@ w143-cut-vault
 ewma-init
 w272-push1
 takeover-program
+w272-share-example
+w272-share-landing
+w272-withdraw
+w272-withdraw-landing
+w272-withdraw-next
+w272-old-pool-rows
