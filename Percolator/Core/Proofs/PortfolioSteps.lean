@@ -166,7 +166,7 @@ theorem clear_step (d : Attempt ClearPosition.clearEntry IxOp.clearDeadLeg 0) (o
     obtain rfl := List.mem_singleton.mp mine
     exact ⟨.inr isPfl, .inr portfolio⟩
   have rich : ∀ k ∈ [r.mkt.key, r.pfl.key], (r.after.acctOrEmpty k).lamports ≠ 0 := fun k mine =>
-    after.2.2.2 k (records k mine).2
+    after.2.2.2 k (.inr (records k mine).2)
   refine ⟨step_of_call r ok (clear_kept r happened) (noRemains_of r ok rest fun k mine => .inl (rich k mine))
     (numbered.portfolios _ _ isPfl), fun dex => ?_⟩
   by_cases here : dex = r.dex

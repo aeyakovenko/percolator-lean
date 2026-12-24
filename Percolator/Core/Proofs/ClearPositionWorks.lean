@@ -168,8 +168,8 @@ theorem itWorks : ItWorks := by
   · simp only [clear, List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl
     · exact (r.sat_record Clear.mkt _ rfl rfl rfl rfl (by decide)).mpr ⟨fun _ => w0, fun h => absurd h (by decide),
-        sane.2.2.2 _ (.inl isMkt), isMkt.1, isMkt.2.1, isMkt.2.2.1⟩
+        sane.2.2.2 _ (.inr (.inl isMkt)), isMkt.1, isMkt.2.1, isMkt.2.2.1⟩
     · exact (r.sat_record Clear.pfl _ rfl rfl rfl rfl (by decide)).mpr ⟨fun _ => w1, fun h => absurd h (by decide),
-        sane.2.2.2 _ (.inr isPfl), isPfl.1, isPfl.2.1, isPfl.2.2.1⟩
+        sane.2.2.2 _ (.inr (.inr isPfl)), isPfl.1, isPfl.2.1, isPfl.2.2.1⟩
 
 end Percolator.Core.Proofs.ClearPosition

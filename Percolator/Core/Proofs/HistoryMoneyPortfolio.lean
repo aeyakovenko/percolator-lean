@@ -87,9 +87,9 @@ theorem clearDeadLeg : OpMoney IxOp.clearDeadLeg := by
   have records : ∀ k ∈ [r.mkt.key, r.pfl.key], Record d.pid d.c d.after k := by
     intro k member
     rcases List.mem_cons.mp member with rfl | member
-    · exact record_of only.2.1.2.1 market.2.1 (after.2.2.2 _ (.inl market)) sizes.1 sizes.2.2.1
+    · exact record_of only.2.1.2.1 market.2.1 (after.2.2.2 _ (.inr (.inl market))) sizes.1 sizes.2.2.1
     · obtain rfl := List.mem_singleton.mp member
-      exact record_of isPfl.2.1 portfolio.2.1 (after.2.2.2 _ (.inr portfolio)) sizes.2.1 sizes.2.2.2.1
+      exact record_of isPfl.2.1 portfolio.2.1 (after.2.2.2 _ (.inr (.inr portfolio))) sizes.2.1 sizes.2.2.2.1
   have once : [r.mkt.key, r.pfl.key].Nodup := by
     have apart : r.mkt.key ≠ r.pfl.key := fun eq => by
       have long := only.2.1.2.1
