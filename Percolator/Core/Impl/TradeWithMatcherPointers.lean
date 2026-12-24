@@ -280,8 +280,8 @@ open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
     (256, 384), (272, 400), (280, 408)]
 
 @[noinline] def stepOne (acc firstT firstM run i : UInt64) : SolanaM Unit :=
-  unroll_reached call [stepBody, stepWork, copyWords, addWords, zeroAt, stackSize, placeAt, findAt, legAt]
-    (stepBody call stepWork acc firstT firstM run i)
+  unroll_reached call [stepBody, inPlace, zeroAt, stackSize, placeAt, findAt, legAt, InMemory.load, InMemory.store,
+    InMemory.size] (stepBody call (inPlace call) acc firstT firstM run i)
 
 def askLoop (acc firstT firstM run i : UInt64) : SolanaM Unit := do
   if h : i ≥ 16 then return ()
