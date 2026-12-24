@@ -33,6 +33,10 @@ on `main`.
 - closeAccount_bounded_aux: helper: used only by closeAccount_effect, op19_closeAccount_constructive
 - handleCloseAccount_spec: w143: Owner.closePortfolio_effect, Owner.closeMarket_effect; closePortfolio_empty,
   closeMarket_empty
+- closeAccount_effect: as handleCloseAccount_spec
+- resolveMarket_effect: as handleResolveMarket_spec
+- setPortfolioMatcher_effect: as handleSetPortfolioMatcher_spec
+- createMarket_effect: as handleCreateMarket_spec
 - initDex_effect, handleInitDex_spec: w143: InitDex.old_success
 - initDex_genesis_effect: w143: InitDex.old_genesis (the DEX sums are gone; `Sane` and `VaultCovers` take their place)
 - handleCreateMarket_spec: w143: Create.createMarket_effect (the DEX sums are gone)
