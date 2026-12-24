@@ -226,10 +226,20 @@ theorem margin_moved {l l' : Rec.Leg} {m m' : Rec.Market} (moved : OnlyMoneyMove
   rw [← side, ← units]
   exact ⟨rfl, rfl, rfl⟩
 
-/-- In the market of a position that is not broke and has a gain that is not paid, nothing moves but the gain. -/
-theorem still_cannot_pay {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg}
+/-- A market owes at least what its pool can pay for no gain: nothing is payable of a gain of 0. -/
+theorem payable_zero (m : Rec.Market) (owed : Nat) : Positions.payable m owed 0 = 0 := by
+  unfold Positions.payable funds
+  split
+  · rfl
+  split
+  · rfl
+  omega
+
+/-- What a market could not pay of a gain, it cannot pay a second time. -/
+theorem nothing_more {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : Rec.Leg}
     (member : l ∈ r.mine) (fine : ¬ r.Broke l) (waits : r.paid l < r.gain l) :
-    ¬ CanPay (marketAt r.after l.market) := by
+    Positions.payable (marketAt r.after l.market) (marketAt r.after l.market).totalPosPnl.toNat
+      (r.gain l - r.paid l) = 0 := by
   have money := marketMoney r which h l member
   have moved := onlyMoneyMoves which h member fine
   have loss : r.loss l = 0 := by
@@ -240,26 +250,35 @@ theorem still_cannot_pay {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : 
     unfold Call.Broke at fine
     omega
   have owes := (held h.2 (is_portfolio which h) member).1
-  have none : r.paid l = 0 ∧ ¬ ((r.m l).status = STATUS_ACTIVE ∧
-      (r.m l).totalPosPnl.toNat - l.posPnl.toNat + r.gain l ≤ funds (r.m l)) := by
-    unfold Call.paid at waits ⊢
-    dsimp only at waits ⊢
-    split at waits
-    · exact absurd waits (Nat.lt_irrefl _)
-    · next no => exact ⟨ite_eq_right no, no⟩
-  dsimp only at money
-  rw [loss, missing, none.1] at money
-  simp only [Nat.zero_min, Nat.zero_sub, Nat.add_zero, Nat.sub_zero] at money
-  obtain ⟨pool, insurance, lent, -, owed⟩ := money
+  change _ ≤ (r.m l).totalPosPnl.toNat at owes
   have status : (marketAt r.after l.market).status = (r.m l).status := by rw [moved]
   have front : (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps := by rw [moved]
-  have same : funds (marketAt r.after l.market) = funds (r.m l) := by
+  by_cases off : (r.m l).status ≠ STATUS_ACTIVE
+  · exact if_pos (status ▸ off)
+  have on : (r.m l).status = STATUS_ACTIVE := Classical.not_not.mp off
+  have short : ¬ (r.m l).totalPosPnl.toNat - l.posPnl.toNat + r.gain l ≤ funds (r.m l) := by
+    intro enough
+    refine Nat.lt_irrefl (r.gain l) (Nat.lt_of_le_of_lt (Nat.le_of_eq ?_) waits)
+    exact (if_neg (fun c => c on) |>.trans (ite_eq_left enough)).symm
+  have part : r.paid l = (r.m l).realizedPool.toNat - ((r.m l).totalPosPnl.toNat - l.posPnl.toNat + r.gain l - r.gain l) :=
+    (if_neg (fun c => c on) |>.trans (ite_eq_right short))
+  have cashLe : (r.m l).realizedPool.toNat ≤ funds (r.m l) := by
     unfold funds
-    rw [pool, insurance, lent, front]
-  rintro ⟨active, enough⟩
-  refine none.2 ⟨status.symm.trans active, ?_⟩
-  rw [same] at enough
-  change _ ≤ (r.m l).totalPosPnl.toNat at owes
+    omega
+  dsimp only at money
+  rw [loss, missing] at money
+  simp only [Nat.zero_min, Nat.zero_sub, Nat.add_zero, Nat.sub_zero] at money
+  obtain ⟨pool, insurance, lent, -, owed⟩ := money
+  have low : r.paid l ≤ (r.m l).realizedPool.toNat := by omega
+  have none : r.paid l - (r.m l).realizedPool.toNat = 0 := by omega
+  rw [none] at insurance lent
+  have same : funds (marketAt r.after l.market) + r.paid l = funds (r.m l) := by
+    unfold funds
+    rw [pool, show (marketAt r.after l.market).insurance.toNat = (r.m l).insurance.toNat by omega,
+      show (marketAt r.after l.market).insFronted.toNat = (r.m l).insFronted.toNat by omega, front]
+    omega
+  unfold Positions.payable
+  rw [if_neg (fun c => c (status ▸ on)), if_neg (by omega)]
   omega
 
 theorem upToDateAfterwards : UpToDateAfterwards := by
@@ -280,10 +299,11 @@ theorem upToDateAfterwards : UpToDateAfterwards := by
     rw [n.index, index_side, ite_eq_right (side ▸ open_)]
   · obtain ⟨l, m, fine, -, n⟩ := t.back member
     refine ⟨?_, UInt64.le_iff_toNat_le.mpr (locks l' l n)⟩
+    rw [n.unpaid]
     by_cases waits : r.paid l < r.gain l
-    · exact .inr (n.id.2.1 ▸ still_cannot_pay which h m fine waits)
-    · refine .inl (UInt64.toNat_inj.mp (n.unpaid.trans ?_))
-      exact Nat.sub_eq_zero_of_le (Nat.le_of_not_lt waits)
+    · exact n.id.2.1 ▸ nothing_more which h m fine waits
+    · rw [Nat.sub_eq_zero_of_le (Nat.le_of_not_lt waits)]
+      exact payable_zero _ _
   · by_cases none : r.h'.capital = 0
     · exact .inl none
     · refine .inr fun l' member => ?_
