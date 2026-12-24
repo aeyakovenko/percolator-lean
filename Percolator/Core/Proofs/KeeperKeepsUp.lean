@@ -30,7 +30,12 @@ theorem owed_in_pool (c : Chain) (pid dex k : Pubkey) (bal : Proofs.Lent.Balance
 theorem gain_is_paid (c : Chain) (p : Pubkey) (l : Rec.Leg) (fresh : UpToDate c p) (mine : l ∈ positions c p)
     (active : (marketAt c l.market).status = STATUS_ACTIVE)
     (held : (marketAt c l.market).totalPosPnl.toNat ≤ (marketAt c l.market).realizedPool.toNat) : l.posPnl = 0 := by
-  sorry
+  have inv : (l.posPnl = 0 ∨ ¬Positions.CanPay (marketAt c l.market)) ∧ l.lockedMm ≤ l.cachedMm :=
+    by
+    have h_use := fresh.2.1
+    have fwd := h_use l mine
+    simp_all only [Positions.CanPay, funds, not_and, Nat.not_le, true_and, and_true, and_self]
+  (grind [Positions.CanPay, funds])
 
 /-- **4g of the headline page.** -/
 theorem allUpToDateOwesNoGain : AllUpToDateOwesNoGain := by

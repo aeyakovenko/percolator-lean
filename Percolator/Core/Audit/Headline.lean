@@ -334,8 +334,9 @@ def EveryGainBecomesCash : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pub
 /-- **4g. Once every portfolio is up to date, no active market owes a gain.** A portfolio is up to date when a refresh
     now would change nothing (`UpToDate`). So when EVERY portfolio of the DEX is, the losers' too, everybody's losses
     are booked, and every gain of an active market has been paid: nobody's profit waits there.
-    ASSUMED: the chain was reached from one without this program's accounts, and in no market a position ever lost
-    more between two settlings than one booking takes (the exception in 4b, see `resultOf`).
+    ASSUMED: a chain that the program can reach (`Reached`), and, as in 4b, no market where one position once lost
+    more than 18 trillion dollars (2^64 - 1 units) between two settlings; what is above that is dropped, see
+    `resultOf`.
     It says nothing while one portfolio is not up to date, and nothing about markets that wind down or are resolved.
     An example where all premises hold, after a gain was paid with lent insurance: `Proofs.Story.shown4g`. -/
 def AllUpToDateOwesNoGain : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c : Chain),
