@@ -375,7 +375,7 @@ def oneStep (value : Nat) (m : Rec.Market) : Nat := value * m.maxMoveBps.toNat /
     its unpaid gain and locked money: for example right after every position was refreshed, or in a new market. From
     there, whatever anybody does or leaves undone, the buffer pays at most, per price update, `maxMoveBps` of what the
     larger side is worth at the mark, plus one smallest unit per instruction. A market takes one update per slot.
-    So with $1M a side at the mark and 5 bps, an update costs the buffer at most $500, and $10,000 in it last at least
+    So with $1M a side at the mark and 5 bps, an update costs the buffer at most $500, and $10,000 in it last about
     20 updates.
     `value` is a bound on the larger side at every update in the history.
     It does NOT say that a keeper saves the buffer anything.
