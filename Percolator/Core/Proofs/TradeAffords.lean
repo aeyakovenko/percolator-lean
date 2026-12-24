@@ -139,8 +139,12 @@ def newMargin (t : Terms) (size bps : UInt64) : Nat :=
 theorem marginNat_uncut {t : Terms} {s : Side} (uncut : s.contracts = s.units) (size bps : UInt64) :
     marginNat t.toTerms s size bps = newMargin t size bps := by
   have le : s.units ≤ s.contracts := by rw [uncut]; exact UInt64.le_refl _
-  unfold marginNat newMargin contractsNat
-  simp only [ite_eq_left le, Nat.add_zero]
+  have whole : contractsNat s size = size.toNat := ite_eq_left le
+  unfold marginNat newMargin
+  rw [whole]
+  by_cases none_ : size = 0
+  · rw [ite_eq_left none_, ite_eq_left none_]
+  · rw [ite_eq_right none_, ite_eq_right none_, ite_eq_left le, Nat.add_zero]
 
 /-- What the market and the order must allow, on a market that no liquidation has cut (`Fits` of the promise). -/
 structure Allowed (t : Terms) (o : Order) (m : Book) (a b : Position) : Prop where
