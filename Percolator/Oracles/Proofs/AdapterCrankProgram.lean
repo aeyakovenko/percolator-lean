@@ -10,8 +10,8 @@ set_option autoImplicit false
 namespace Percolator.Oracles.Proofs.AdapterCrankProgram
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
-open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.CallRecord LeanSVM.Verify.HandlerContract Percolator
-    Percolator.Oracle Percolator.OracleAdapter
+open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.CallRecord LeanSVM.Verify.HandlerContract LeanSVM.Verify.DslPdaQuery
+  Percolator Percolator.Oracle Percolator.OracleAdapter
 open Percolator.Oracles.Audit.AdapterCrankProgram Percolator.Oracles.Audit.AdapterRecordProgram
 
 /-- The call of `callAdapterUpdate`, as a declaration. -/
@@ -84,6 +84,31 @@ theorem cranked : Cranked := by
     svm_query_ok [Nat.add_zero] at h
     exact ⟨of_decide_eq_true h.1, of_decide_eq_true h.2.1⟩
   exact ⟨keys.1, keys.2, mkt.owner, mkt.writable rfl, mkt.exactSize _ rfl, mkt.tag _ _ rfl, decided, one, is, wrote⟩
+
+theorem signsOnlyAsItself : SignsOnlyAsItself := by
+  intro c c' ms sg ix pid calls bounds success
+  have timed := Handler.untimed (fun now => adapterCrankHandler now.unixTime) bounds
+    (show RanCalling (Handler.entryTimed (fun now => adapterCrankHandler now.unixTime)
+      Handler.getClockNow PErr.aliasedAccounts) c ms sg ix pid c' calls from success)
+  obtain ⟨count, s, _, saw, _, inner, _⟩ :=
+    Handler.ran_call (fun _ => adapterCrankHandler c.unixTimestamp) (safe _) (bounded _) (spec := updateCall)
+      (when_ := fun _ _ _ => true) sized (fun a slot new p => after_eq c.unixTimestamp slot a slot new p) bounds timed
+  obtain ⟨_, s', _, inner', _, signs⟩ :=
+    Handler.ran_call_signers (fun _ => adapterCrankHandler c.unixTimestamp) (safe _) (bounded _) (spec := updateCall)
+      (when_ := fun _ _ _ => true) sized (fun a slot new p => after_eq c.unixTimestamp slot a slot new p) rfl
+      (j := 0) (tag := TAG_ORAC_AUTH) (bump := fun a _ _ => a.bump) (fun _ _ _ => rfl) bounds timed
+  obtain rfl : s = s' := Except.ok.inj (inner.symm.trans inner')
+  have stored : s.bump = byteArrayRead ((trailingInputs c ms sg ix pid (prefixIndex 4 count) 4).acct 0).data
+      Rec.Adapter.pdaBumpOff.toNat := by
+    have h : crankStateRead.eval (trailingInputs c ms sg ix pid (prefixIndex 4 count) 4) = .ok s := inner
+    unfold crankStateRead sideQ at h
+    svm_query_ok [Nat.add_zero] at h
+    obtain ⟨_, _, rfl⟩ := h
+    rfl
+  refine ⟨_, saw, fun made listed key writable signed => ?_⟩
+  have who := signs made listed key writable signed
+  rw [stored] at who
+  exact who
 
 theorem sidesStored : SidesStored := by
   intro quote a r slot size new

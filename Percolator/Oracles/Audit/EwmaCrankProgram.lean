@@ -1,5 +1,5 @@
 import LeanSVM.Verify.TransactionKept
-import LeanSVM.Verify.TransactionHandler
+import LeanSVM.Verify.TransactionHandlerSeeds
 import LeanSVM.Verify.TransactionHandlerCall
 import Percolator.Core.Audit.PriceAnswers
 import Percolator.Oracles.Audit.EwmaInit
@@ -158,6 +158,19 @@ def OnlyKinds : Prop :=
       byteArrayRead ix 1 = FEED_SWITCHBOARD ∨
       byteArrayRead ix 1 = KIND_SETTLING)
 
+/-- **The oracle signs only as itself.** Whoever a successful crank's call to Core names as signer has signed this
+transaction, or is the address that this program derives from the `ewma` tag, the config account's key and the bump
+stored in the config. Nobody else can be made to sign. `Init` stores the canonical bump (`EwmaInit`); the crank does
+not check it. -/
+def SignsOnlyAsItself : Prop :=
+  ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
+    (calls : List CpiCall), AgaveTxBounds c ms sg ix →
+    RanCalling dispatch c ms sg ix pid c' calls → byteArrayRead ix 0 = 1 →
+    ∃ x : Query.Inputs (Fin 5), Saw x c ms sg ix pid ∧
+      ∀ made ∈ calls, ∀ key writable, made.hasAccount key writable true →
+        key ∈ sg ∨
+          pdaMatchesBytes (keySeeds TAG_EWMA_AUTH (x.key 0) (cfgOf (x.acct 0).data).bump) pid key = true
+
 structure CrankProgram : Prop where
   custom      : CrankOfKind FEED_CUSTOM STATE_LIVE (FeedQuoted FEED_CUSTOM)
   pyth        : CrankOfKind FEED_PYTH_V2 STATE_LIVE (FeedQuoted FEED_PYTH_V2)
@@ -165,6 +178,7 @@ structure CrankProgram : Prop where
   switchboard : CrankOfKind FEED_SWITCHBOARD STATE_LIVE (FeedQuoted FEED_SWITCHBOARD)
   settling    : CrankOfKind KIND_SETTLING STATE_SETTLING NoQuote
   onlyKinds   : OnlyKinds
+  signsOnlyAsItself : SignsOnlyAsItself
 
 /-- What a crank asks, on the accounts as they are. `state` is the state of the oracle that the kind is for: live
 (`STATE_LIVE`, with a feed) or settling (`STATE_SETTLING`, without one). The accounts are the oracle, the market that it
