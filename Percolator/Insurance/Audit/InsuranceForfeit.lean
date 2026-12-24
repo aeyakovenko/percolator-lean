@@ -43,8 +43,9 @@ end Forfeit
 def Forfeit.OnlyAndAlwaysIfAllowed : Prop := Forfeit.ExactlyThisManyAccounts ∧ ∀ d : Forfeit, d.ok ↔ d.Allowed
 
 /-- 2. All shares of the receipt are gone, and so is an open request. The receipt can be closed. Nothing is paid.
-    Explanation, not proved: in a live market you lose less than one unit for all your shares together. If you were the
-    last holder, up to 1,000 units of rounding dust can stay with the 1,000 locked first shares. -/
+    In a live market you lose less than one unit for all your shares together, and what stays in the pool is at most
+    one unit for each share that is left. So if only the 1,000 locked first shares are left, at most 1,000 units stay
+    with them (`little_is_lost` in `Proofs/ForfeitPromises.lean`). -/
 def Forfeit.ReceiptIsEmpty : Prop := ∀ d : Forfeit, d.ok → d.receipt.after = { d.receipt.before with
   shares := 0, minShares := 0, pendingWithdrawShares := 0, withdrawUnlockSlot := 0, exitCapPayout := 0 }
 

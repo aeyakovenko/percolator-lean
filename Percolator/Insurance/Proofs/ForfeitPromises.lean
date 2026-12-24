@@ -179,6 +179,31 @@ theorem money_small (p : Pool) (m : Percolator.Rec.Market) : moneyBehind p m < 2
   split
   all_goals omega
 
+/-- In a live market all shares of the receipt together are worth less than one unit: their part of the money,
+`shares * money / total`, is below 1. The money behind the pool is at most one unit for each share that is left. It
+follows from 1 and 3. -/
+theorem little_is_lost (d : Forfeit) (ok : d.ok) (lives : IsMarketOf d.pool.before d.mkt) :
+    let money := moneyBehind d.pool.before d.mkt.before
+    d.receipt.before.shares.toNat * money < d.pool.before.totalShares.toNat ∧
+    money ≤ d.pool.after.totalShares.toNat := by
+  intro money
+  obtain ⟨_, some_, most, nothing⟩ := (only_and_always.2 d).mp ok
+  have left := (pool_has_fewer d ok).2
+  have some_ : 0 < d.receipt.before.shares.toNat := UInt64.lt_iff_toNat_lt.mp some_
+  have most : d.receipt.before.shares.toNat ≤ d.pool.before.totalShares.toNat := UInt64.le_iff_toNat_le.mp most
+  unfold Forfeit.worth at nothing
+  rw [ite_eq_left lives] at nothing
+  have less : d.receipt.before.shares.toNat * money < d.pool.before.totalShares.toNat :=
+    (Nat.div_eq_zero_iff_lt (by omega)).mp nothing
+  refine ⟨less, ?_⟩
+  obtain ⟨n, is⟩ : ∃ n, d.receipt.before.shares.toNat = n + 1 := ⟨_, (Nat.succ_pred_eq_of_pos some_).symm⟩
+  rw [is] at less left
+  by_cases none_ : money = 0
+  · omega
+  · have : n * 1 ≤ n * money := Nat.mul_le_mul_left n (Nat.pos_of_ne_zero none_)
+    rw [Nat.succ_mul] at less
+    omega
+
 /-- Whoever holds shares in a pool with a waiting time can do exactly one of two things with all of them: request them,
 or forfeit them. `f` and `r` are two well formed attempts by the same owner, on the same accounts, at the same moment.
 No request is open. It follows from the first sentences of `Request` and `Forfeit`. -/
