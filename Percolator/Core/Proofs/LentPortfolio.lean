@@ -256,8 +256,10 @@ theorem portfolio_owes {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
     (by simpa using gone) ?_ fun a out => others index_ a (by simpa using out)
   rw [show dues r.c [r.portfolio.key] l.market = due r.c r.portfolio.key l.market by simp [dues]]
   have paidAll : r.paid l ≤ r.gain l := by
-    unfold Call.paid
+    unfold Call.paid Positions.payable funds
     dsimp only
+    split
+    · omega
     split <;> omega
   have split_ : (r.gain l : Int) - r.loss l = l.posPnl.toNat + r.result l := by
     unfold Call.gain Call.loss

@@ -1034,13 +1034,11 @@ theorem settled_worthNow_eq {c : Chain} {p : Pubkey}
 theorem paid_of_canPay {op : UInt8} (r : Call op) {l : Rec.Leg}
     (can : CanPay (r.m l)) (owed : l.posPnl.toNat ≤ (r.m l).totalPosPnl.toNat)
     (gain_eq : r.gain l = l.posPnl.toNat) : r.paid l = r.gain l := by
-  by_cases h_case_7 :
-    (r.m l).status = STATUS_ACTIVE ∧
-      (r.m l).totalPosPnl.toNat - l.posPnl.toNat + r.gain l ≤ Positions.funds (r.m l)
-  ·
-    simp_all only [Positions.CanPay, true_and, Nat.sub_add_cancel, and_true, Call.paid, and_self,
-      ↓reduceIte]
-  · simp_all only [Positions.CanPay, Nat.sub_add_cancel, and_self, not_true_eq_false]
+  unfold Call.paid Positions.payable
+  dsimp only
+  rw [ite_eq_right (not_not_intro can.1), ite_eq_left]
+  rw [gain_eq, Nat.sub_add_cancel owed]
+  exact can.2
 
 theorem funds_after_paid {m m' : Rec.Market} {paid : Nat}
     (le : paid ≤ funds m)

@@ -352,10 +352,10 @@ theorem moved {op : UInt8} (keeps : KeepsCounts) {c : Chain} {pid dex vault p : 
         change (marketAt r.c l.market).status = _
         rw [here]
         exact winding
-      unfold Call.paid
+      unfold Call.paid Positions.payable
       dsimp only
       rw [down]
-      exact ite_eq_right fun both => absurd both.1 (by decide)
+      exact if_pos (by decide)
     have gain : gainKept r.after mkt r.portfolio.key = gainNow r.c mkt r.portfolio.key := by
       rw [now]
       refine Eq.trans ?_ (sum_here r.mine mkt fun l => (Headline.booked r.c l).toNat).symm
