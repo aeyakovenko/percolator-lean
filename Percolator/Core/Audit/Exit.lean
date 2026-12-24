@@ -38,13 +38,7 @@ def OthersAreYoung (c : Chain) (mkt p : Pubkey) : Prop :=
 
 /-! ### The calls and the money -/
 
-/-- So many successful calls of the program in one slot, each the only instruction of its transaction, and NOBODY signs
-    any of them. (A transaction has a fee payer who signs for the fee; the program does not look at that signature
-    here.) -/
-inductive Unsigned (pid : Pubkey) : Chain → Nat → Chain → Prop where
-  | done (c : Chain) : Unsigned pid c 0 c
-  | step {op : UInt8} {n : Nat} {c' : Chain} (d : Attempt Percolator.Core.program op 0) (mine : d.pid = pid)
-      (nobody : d.sg = []) (ok : d.ok) (rest : Unsigned pid d.after n c') : Unsigned pid d.c (n + 1) c'
+/-! `Unsigned` (calls in one slot that nobody signs) is defined on `Headline.lean`. -/
 
 /-! Money is a portfolio's free and locked money (`Headline.money`). The last price of a market is the one that it
 has now: winding down stops it. -/

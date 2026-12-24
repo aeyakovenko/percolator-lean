@@ -18,6 +18,8 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
       margins, a position can be taken over only while my free money, its lock and its own unpaid gain cover less
       than three fifths of its margin. (Proved in part, see **1b** below.)
    c) A new position asks for the initial margins, nothing more: my money and my credit must cover them.
+   d) If every position is in an active market and every trader's paid money covers that trader's losses, anybody
+      can turn every gain into cash, over all markets together (`EveryGainBecomesCash`).
    A gain is paid at once, and then counts like any money, if the market is active and (fields of the market):
        totalPosPnl <= realizedPool + min(insurance, (insurance + insFronted) * maxFrontBps / 10000 - insFronted)
    Otherwise NOTHING of my gain is paid now; it stays booked for me (`PortfolioText.GainsPaidOrKept`). Until it is
@@ -68,6 +70,19 @@ WHAT IS LEFT, and is not a bug:
 * A market whose oracle stops blocks my new positions until someone starts its wind-down (its `maxStaleness`).
 * At most 8 positions. -/
 set_option autoImplicit false
+
+namespace Percolator.Core.Audit.Exit
+open LeanSVM LeanSVM.Verify
+
+/-- So many successful calls of the program in one slot, each the only instruction of its transaction, and NOBODY signs
+    any of them. (A transaction has a fee payer who signs for the fee; the program does not look at that signature
+    here.) -/
+inductive Unsigned (pid : Pubkey) : Chain → Nat → Chain → Prop where
+  | done (c : Chain) : Unsigned pid c 0 c
+  | step {op : UInt8} {n : Nat} {c' : Chain} (d : Attempt Percolator.Core.program op 0) (mine : d.pid = pid)
+      (nobody : d.sg = []) (ok : d.ok) (rest : Unsigned pid d.after n c') : Unsigned pid d.c (n + 1) c'
+
+end Percolator.Core.Audit.Exit
 
 namespace Percolator.Core.Audit.Headline
 
@@ -279,5 +294,29 @@ def SettledInTimeLosesInFull : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (
   (es.filter (UpdatesPrice l.market)).length ≤ 1229 →
   -(Impl.Settle.most.toNat : Int) ≤ (l.rawBasis.toNat : Int) *
     ((index (marketAt c' l.market) l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
+
+/-- The paid money of `p` alone pays all losses of `p` at the current prices: no gain elsewhere is needed. -/
+def PaysOwnLosses (c : Chain) (p : Pubkey) : Prop :=
+  ((positions c p).map (shortBy c)).sum ≤ (portfolioAt c p).capital.toNat
+
+/-- **1d. Every gain becomes cash.** All positions are in active markets, and every trader's own paid money covers
+    that trader's losses. Then at most two refreshes per trader, in one slot, which nobody has to sign, pay every gain
+    in full. After them each trader's cash is all that the trader is worth, over all markets together: gains in one
+    market have paid losses and margins in the others. The positions stay.
+    Asked of every market where one of them has a position: what it owes its winners and all tokens in the vault
+    together are at most 2^64 - 1. Close to 2^64-1 a market caps the gains it books; below that no gain is cut. -/
+def EveryGainBecomesCash : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey) (traders : List Pubkey),
+  Reached Percolator.Core.program dep c → DexOf c dep.progId dex →
+  let vault := (dexAt c dex).vaultPda
+  OnlyItSigns dep vault → tokens c vault < most →
+  (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
+  traders.Nodup → (∀ p ∈ traders, PortfolioOf c dep.progId dex p) →
+  (∀ p, PortfolioOf c dep.progId dex p → positions c p ≠ [] → p ∈ traders) →
+  (∀ p ∈ traders, PaysOwnLosses c p ∧ ∀ l ∈ positions c p, (marketAt c l.market).status = STATUS_ACTIVE ∧
+    ReachedWithLossesInFull dep dex l.market c ∧ LossesFit c dep.progId dex l.market) →
+  (∀ p ∈ traders, ∀ l ∈ positions c p, (marketAt c l.market).totalPosPnl.toNat + tokens c vault ≤ most) →
+  ∃ calls c', calls ≤ 2 * traders.length ∧ Exit.Unsigned dep.progId c calls c' ∧ ∀ p ∈ traders,
+    UpToDate c' p ∧ (∀ l ∈ positions c' p, l.posPnl = 0) ∧ (money c' p : Int) = worthNow c p ∧
+    ∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
 
 end Percolator.Core.Audit.Headline
