@@ -9,7 +9,10 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 - "weaker" and "replaced by decision" are said where they hold; the file has the details.
 - A text without a theorem name is what the file's header says about the row.
 - "Left to the certification" (withdrawals): `certified_insuranceModule_withdraw_sound` on main.
-- Every row has a derivation or a decision that ended it. 32 rows are derived in a weaker form.
+- Every row has a derivation or a decision that ended it. At least 35 rows are weaker than the old text; the header of a
+  file can name more differences (new premises, fields that are gone), which this table does not repeat.
+- Scope: the pages and the protected files. Other deleted files are not in this table. These had statements of their own,
+  not only proof steps, and nobody has compared them here: `AbstractKernelSpecs`, `AbstractKernelSpecsCtx`, `AbstractRelyGuarantee`, `AbstractVaultSpecsCollateral`, `AbstractWorld`, `AdlDustBoundary`, `CoreGenesisLedgerTrace`, `CoreGenesisTraceExtraWitness`, `CoreGenesisTraceOp23Witness`, `CoreGenesisTraceWitness`, `LedgerTraceOpAccounting`, `Promise6ProgCompanionCpi`, `Promise6ProgLinkedCpi`, `Promise6ProgLinkedWitness`, `PromiseCoreConservation`, `PromiseCoreCustodyNi`, `PromiseCoreDebitFwd`, `PromiseCoreKernelFwd`, `PromiseCoreMultiDex`, `PromiseCoreWaveHandlersSimple`, `PromiseCoreWorld`, `PromiseInsBufWithdrawFwd`, `PromiseLinkedCoreCpi`, `PromiseRewardAndOracles`, `Simd0460DslSafety`, `Simd0460Safety`, `TypedMatcherSpecs`, `TypedTradeDslBridge`.
 
 ## Derived (438)
 
@@ -210,7 +213,7 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 
 | old statement | derived in |
 |---|---|
-| `core_dispatch_bilateral_reduce_close_exists` | wip-wpin/derive/OldTrade: `reduce_at_mark`, `reduce_works`, `payer_closes`; the state afterwards (`Reduced`, `bilatMkt`): `call_reduced`, with `Stays` added; both together: `at_mark_reduced`, `works_reduced`. |
+| `core_dispatch_bilateral_reduce_close_exists` | wip-wpin/derive/OldTrade: `reduce_at_mark`, `reduce_works`, `payer_closes`; the state afterwards (`Reduced`, `bilatMkt`): `call_reduced`; both together: `at_mark_reduced`, `works_reduced`. NOT from the page alone: that the two portfolios and the market keep their record marker comes from the program's proof (`Proofs/TradeStays`); sentence 11b names owner, size and SOL only |
 | `partial_witness` | wip-wpin/derive/OldTrade: `payer_witness` |
 
 ### `Verify/PromiseCoreWaveHandlersTrade.lean`
@@ -391,8 +394,8 @@ Every sentence of the pages and protected files as they were at `e2d03e89aff4`, 
 | `rewardModule_maxEpochPot_at_maxRate` | wip-wreward/DeriveReward: helper (old_virtBids_and_maxEpochPot bounds the same) |
 | `rewardModule_startEpoch_excess_rollover_conserved` | wip-wreward/DeriveReward: old_startEpoch_excess_rollover_and_never_belowMinBatch |
 | `rewardModule_startEpoch_never_belowMinBatch_at_maxRate` | wip-wreward/DeriveReward: old_startEpoch_excess_rollover_and_never_belowMinBatch |
-| `oracleAdapter_maxOracleStaleness_rejects_extremes` | wip-wreward/DerivePropAmm: oracleAdapter_maxOracleStaleness_rejects_extremes, said of |
-| `ewmaOracle_triggerSettle_requires_active_and_fresh_pyth` | wip-wsteps/derive/OldEwma: `triggerSettle_requires_active_and_fresh_pyth` |
+| `oracleAdapter_maxOracleStaleness_rejects_extremes` | wip-wreward/DerivePropAmm: `oracleAdapter_maxOracleStaleness_rejects_extremes`, said of every accepted Init (weaker: that the limit equals Core's is no longer so, it is tighter) |
+| `ewmaOracle_triggerSettle_requires_active_and_fresh_pyth` | wip-wsteps/derive/OldEwma: `triggerSettle_requires_active_and_fresh_pyth` (weaker: what the file says about the scaled quote asks a confidence limit of at most 10000 bps, which is all that Init accepts) |
 | `rewardModule_token2022_rejects_unsafe_extensions` | wip-wreward/DeriveReward: old_token2022_rejected (stronger) |
 | `limitMatcher_crankTrailing_requires_active` | wip-wrecord/LimitProtected: crankTrailing_requires_active |
 

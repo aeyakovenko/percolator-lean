@@ -5,7 +5,8 @@ import Percolator.Core.Proofs.TradeOp11Example
 import Percolator.Core.Proofs.TradeSignedDone
 
 /-! The old promises about trades, from the sentences of the pages of Ops 11 and 23 alone. Every sentence that is used
-is a hypothesis, except `Stays` (sentences 5, 7, 11 and 11b), which is taken from the program's proof.
+is a hypothesis, except `Stays`, which is taken from the program's proof. Sentences 5, 7 and 11b say all of it but one
+point: that the portfolios and the traded markets keep their record marker.
 
 * `PromiseCoreTradeFwd.core_dispatch_bilateral_reduce_close_exists`: `reduce_at_mark`, `reduce_works`,
   `payer_closes`; the state afterwards (`Reduced`, `bilatMkt`): `call_reduced`, with `Stays` added;
@@ -440,9 +441,9 @@ theorem payer_closes {t : Call} {f : Fill} (r : Reduces t f) (sane : Sane t.c t.
 end Signed
 /-! ### The state after two owners reduced -/
 
-/-- On the page by now, in its sentences 11 with 11b, 5 and 7: the two portfolios and the traded markets stay accounts
-of this DEX and keep their SOL; the locks in the traded markets are full, or no free money is left; and a market that no
-liquidation has cut is not cut by a trade. -/
+/-- On the page by now, in its sentences 5, 7 and 11b, except for the record marker: the two portfolios and the traded
+markets stay accounts of this DEX and keep their SOL; the locks in the traded markets are full, or no free money is
+left; and a market that no liquidation has cut is not cut by a trade. -/
 structure Stays (d : Deal) : Prop where
   portfolios : ∀ p ∈ [d.a, d.b], PortfolioOf d.after d.pid d.dex p ∧
     (d.after.acctOrEmpty p).lamports = (d.before.acctOrEmpty p).lamports
