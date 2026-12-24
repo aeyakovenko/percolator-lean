@@ -29,8 +29,10 @@ holds a position it can set any price.
 WARNING: the gains and losses of a side are counted in an index of 64 bits. It starts in the middle, 2^62 above zero,
 and one unit of price is 10,000 units of index (`K_SCALE`). An update that would take an index out of its field is
 refused; if the price key cannot give any other price, the market goes stale and can only be wound down. Price moves up
-and down cancel; funding in one direction adds up. At the highest price (1,000,000 dollars) and the highest funding
-(10% in eight hours), always in one direction, the room lasts about four years; at 100 dollars, tens of thousands. -/
+and down cancel, except on a side that was cut: there every update is rounded against the side, by less than one unit of
+index for each unit of a position, and that adds up (the Core Op 2 page says what it costs). Funding in one direction
+adds up too. At the highest price (1,000,000 dollars) and the highest funding (10% in eight hours), always in one
+direction, the room lasts about four years; at 100 dollars, tens of thousands. -/
 
 def Price.new (d : Price) : UInt64 := byteArrayReadU64 d.ix 1
 /-- 0: the longs pay the funding. 1: the shorts pay it. -/
