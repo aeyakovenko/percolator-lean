@@ -9,7 +9,6 @@ namespace Percolator.Core.Proofs.HistoryMoneyPortfolio
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core LeanSVM.Verify.HandlerContract LeanSVM.Verify.VerifiedHandler
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Never Percolator.Core.Impl
-open Percolator.Core.Audit.Headline (OnlyItSigns)
 open Percolator.Core.Proofs.Never Percolator.Core.Proofs.Booked Percolator.Core.Proofs.HistoryMoneyOps
 
 private theorem sizes : Rec.Market.size.toNat ≠ 165 ∧ Rec.Portfolio.accountSize.toNat ≠ 165 ∧

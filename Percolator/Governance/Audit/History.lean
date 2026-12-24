@@ -4,6 +4,7 @@ import Percolator.Governance.Audit.Decide
 import Percolator.Governance.Audit.Lock
 import Percolator.Governance.Audit.Propose
 import Percolator.Governance.Audit.Vote
+import Percolator.OnlyItSigns
 
 /-!
 # Over any history
@@ -60,17 +61,17 @@ def OnlyTheOwnerChangesAnEscrow : Prop := ∀ (dep : Deployment) (c c' : Chain) 
   (IsEscrow c' dep.progId k ∧ escrowAt c' k = escrowAt c k) ∨
   ∃ ms signers data calls, entry = .ours ms signers data calls ∧ (escrowAt c k).owner ∈ signers
 
-/-- Only the program signs for the owners of the vaults. They are addresses that are made from the address of the
-program, and Solana lets no key and no other program sign for those. -/
-def OnlyItSigns (dep : Deployment) : Prop := ∀ realm k, AtCanonical (vaultSeeds realm) dep.progId k →
-  dep.isOffCurve k ∧ dep.isProgPda k ∧ ¬ dep.pdaSigns k
+/-- Only the program signs for the owners of the vaults (`OnlyItSigns`). They are addresses that are made from the
+address of the program, and Solana lets no key and no other program sign for those. -/
+def OnlyItSignsForTheVaults (dep : Deployment) : Prop :=
+  ∀ realm k, AtCanonical (vaultSeeds realm) dep.progId k → OnlyItSigns dep k
 
 /-- 3. At any time the vault of a realm holds at least the coins of all its escrows together, and only this program can
 take coins out of it. So every owner can take out what their escrow holds, whatever the others do
 (`UnlockCoins.Works`). A mint's freeze authority could block a vault. The model of the token program leaves that out;
 `InitGovRealm` refuses a mint that has one (`NobodyCanFreeze`). -/
 def TheVaultHoldsEveryStake : Prop := ∀ (dep : Deployment) (c : Chain) (realm : Pubkey), OnChain dep c →
-  OnlyItSigns dep → IsRealm c dep.progId realm →
+  OnlyItSignsForTheVaults dep → IsRealm c dep.progId realm →
   let r := realmAt c realm
   let vault := c.acctOrEmpty r.escrowVault
   (∃ authority, AtCanonical (vaultSeeds realm) dep.progId authority ∧ OnlyFor vault r.mint authority) ∧
@@ -176,7 +177,7 @@ def HistoryPromises : Prop :=
 /-- There is such a history: a realm opens, a voter locks coins in an escrow and votes with it on a proposal, and later
 that proposal passes. -/
 def HistoryPromisesNV : Prop := ∃ (dep : Deployment) (lock : LockCoins) (vote : Vote) (pass : Finalize),
-  dep.progId ≠ splTokenProgId ∧ OnlyItSigns dep ∧ Later dep lock vote ∧ Later dep vote pass ∧
+  dep.progId ≠ splTokenProgId ∧ OnlyItSignsForTheVaults dep ∧ Later dep lock vote ∧ Later dep vote pass ∧
   lock.ok ∧ vote.ok ∧ pass.ok ∧ lock.escrow.key = vote.escrow.key ∧ vote.proposal.key = pass.proposal.key
 
 end Percolator.Governance.Audit

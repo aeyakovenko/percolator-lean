@@ -97,7 +97,7 @@ def dep : Deployment := Deployment.anyone abiGovPid dispatch
   (fun k => Ed25519.isOffCurveBytes (pubkeyToBytes k) = true)
   fun k => ∃ realm, AtCanonical (vaultSeeds realm) abiGovPid k
 
-theorem onlyItSigns : OnlyItSigns dep := by
+theorem onlyItSigns : OnlyItSignsForTheVaults dep := by
   intro realm k ⟨bump, address⟩
   obtain ⟨-, -, -, -, off, -⟩ := tryFindPda_some_spec _ _ address
   exact ⟨off, ⟨realm, bump, address⟩, fun signs => signs ⟨realm, bump, address⟩⟩

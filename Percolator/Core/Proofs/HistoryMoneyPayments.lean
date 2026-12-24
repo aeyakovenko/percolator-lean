@@ -12,7 +12,6 @@ namespace Percolator.Core.Proofs.HistoryMoneyPayments
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Never
-open Percolator.Core.Audit.Headline (OnlyItSigns)
 open Percolator.Core.Proofs.Never Percolator.Core.Proofs.Booked Percolator.Core.Proofs.HistoryMoneyOps
 
 private theorem read_u32 {a b : ByteArray} (off : Nat) (same : ∀ i, i < 64 ∨ 72 ≤ i → byteArrayRead b i =

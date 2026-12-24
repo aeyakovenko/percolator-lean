@@ -438,7 +438,7 @@ theorem other_vault {dep : Deployment} {p k : Pubkey} {mint authority : Pubkey}
         rw [old, new]
         exact .of_untouched ⟨rfl, fun _ => more⟩
 
-theorem unsigned {dep : Deployment} (alone : OnlyItSigns dep) {ms : List TxAccMeta} {signers : List Pubkey}
+theorem unsigned {dep : Deployment} (alone : OnlyItSignsForTheVaults dep) {ms : List TxAccMeta} {signers : List Pubkey}
     {data : ByteArray} {calls : List CpiCall} (step : EntryStep dep c (.ours ms signers data calls) c') :
     Unsigned dep.progId signers := by
   cases step with
@@ -450,7 +450,7 @@ theorem unsigned {dep : Deployment} (alone : OnlyItSigns dep) {ms : List TxAccMe
     · exact never signs
 
 theorem full_of_path {dep : Deployment} (program : dep.entrypoint = dispatch) (notSystem : dep.progId ≠ systemProgId)
-    (notToken : dep.progId ≠ splTokenProgId) (alone : OnlyItSigns dep) {entries : List TxEntry}
+    (notToken : dep.progId ≠ splTokenProgId) (alone : OnlyItSignsForTheVaults dep) {entries : List TxEntry}
     (path : HistoryPath (EntryStep dep) c entries c') (live : Live dep.progId c) (full : Full dep.progId c) :
     Full dep.progId c' := by
   induction path with

@@ -7,7 +7,6 @@ set_option autoImplicit false
 namespace Percolator.Core.Proofs.Never
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl
-open Percolator.Core.Audit.Headline (OnlyItSigns)
 open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Audit.InitDex
 open Percolator.Core.Proofs.InitDex
 

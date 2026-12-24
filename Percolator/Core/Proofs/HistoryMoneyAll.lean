@@ -18,7 +18,7 @@ namespace Percolator.Core.Proofs.HistoryMoneyAll
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl
 open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Audit.InitDex
-open Percolator.Core.Audit.Headline (OnlyItSigns VaultUsable)
+open Percolator.Core.Audit.Headline (VaultUsable)
 open Percolator.Core.Proofs.Never Percolator.Core.Proofs.Booked Percolator.Core.Proofs.InitDex
 
 /-- Bytes 0 to 31 of a new token account are its mint. -/

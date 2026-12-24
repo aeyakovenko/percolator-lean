@@ -70,8 +70,8 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
 * A transaction and its accounts are within Agave's limits. No account is larger than Solana allows. A vault holds fewer
   than 2^64 - 1 tokens. No program here is itself SPL Token or Token-2022, and nobody can upgrade a deployed program.
 * Only the program can sign for an address that it derives: nobody has a private key for it, and no other program
-  passes it on as a signer (`OnlyItSigns` of [Core](Percolator/Core/Audit/Headline.lean) and of
-  [Governance](Percolator/Governance/Audit/History.lean); the pages of the other programs say what they ask).
+  passes it on as a signer ([`OnlyItSigns`](Percolator/OnlyItSigns.lean), used by the pages of Core and Governance;
+  the pages of the other programs say what they ask).
 * No two rewards on the chain have the same authority address (that would be a SHA-256 collision). The promises about
   the money of one reward ([History](Percolator/Reward/Audit/History.lean), `OwnAuthority`) assume it.
 * A call into Percolator Core that would succeed does succeed. The sentence that `StartEpoch` works with the real Core

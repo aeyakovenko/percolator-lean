@@ -56,7 +56,7 @@ def NobodyStuck : Prop := ∀ (c : Chain) (pid dex mkt vault : Pubkey) (holders 
 def NobodyStuckEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubkey) (holders : List Pubkey),
   Reached Percolator.Core.program dep c → DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  Headline.OnlyItSigns dep vault → tokens c vault < most →
+  OnlyItSigns dep vault → tokens c vault < most →
   (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
   MarketOf c dep.progId dex mkt →
   ((marketAt c mkt).status = STATUS_WINDDOWN ∨ ((marketAt c mkt).status = STATUS_ACTIVE ∧
@@ -124,7 +124,7 @@ def KeepsTheirMoney : Prop := ∀ (c : Chain) (pid dex mkt vault : Pubkey) (hold
 def OwnExitEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt p : Pubkey),
   Reached Percolator.Core.program dep c → DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  Headline.OnlyItSigns dep vault → tokens c vault < most →
+  OnlyItSigns dep vault → tokens c vault < most →
   (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
   MarketOf c dep.progId dex mkt →
   ((marketAt c mkt).status = STATUS_WINDDOWN ∨ ((marketAt c mkt).status = STATUS_ACTIVE ∧
@@ -141,7 +141,7 @@ def OwnExitEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt p : Pubkey
 def KeepsTheirMoneyEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pubkey) (holders : List Pubkey),
   Reached Percolator.Core.program dep c → DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  Headline.OnlyItSigns dep vault → tokens c vault < most →
+  OnlyItSigns dep vault → tokens c vault < most →
   (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
   MarketOf c dep.progId dex mkt →
   ((marketAt c mkt).status = STATUS_WINDDOWN ∨ ((marketAt c mkt).status = STATUS_ACTIVE ∧

@@ -2,6 +2,7 @@ import LeanSVM.Verify.PromiseHistory
 import Percolator.Core.Audit.CreateMarket
 import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Program
+import Percolator.OnlyItSigns
 
 /-! # Read this first: what Core promises
 
@@ -88,11 +89,6 @@ def VaultUsable (c : Chain) (dex : Pubkey) : Prop :=
   v.isInitSplTokenV1 ∧ v.splMint = d.quoteMint ∧ v.splOwner = d.vaultPda ∧ v.splDelegateOpt = 0 ∧ v.splCloseAuthOpt
     = 0 ∧
   v.splIsNative = 0
-
-/-- Only the program signs for this address: it has no private key, only this program derives it, and no outside
-    program passes it on as a signer. On the real chain this holds for every vault. -/
-def OnlyItSigns (dep : Deployment) (vault : Pubkey) : Prop :=
-  dep.isOffCurve vault ∧ dep.isProgPda vault ∧ ¬ dep.pdaSigns vault
 
 /-- 0. In every history, whatever anybody does, every DEX is sane. Where no outsider can sign for its vault, the vault
     also stays usable and holds what the DEX owes. -/

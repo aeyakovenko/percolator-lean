@@ -13,7 +13,6 @@ namespace Percolator.Core.Audit.Never
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
-open Percolator.Core.Audit.Headline (OnlyItSigns)
 
 def dexNow (c : Chain) (k : Pubkey) : Rec.Dex := Rec.Dex.readBytes (c.acctOrEmpty k).data
 def marketNow (c : Chain) (k : Pubkey) : Rec.Market := Rec.Market.readBytes (c.acctOrEmpty k).data

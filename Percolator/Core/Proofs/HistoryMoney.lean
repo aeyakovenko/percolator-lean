@@ -14,7 +14,7 @@ namespace Percolator.Core.Proofs.Never
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Never
-open Percolator.Core.Audit.Headline (OnlyItSigns VaultUsable)
+open Percolator.Core.Audit.Headline (VaultUsable)
 open Percolator.Core.Proofs.Booked
 
 /-- `b` is the token account `a`, except for its balance and its SOL. -/

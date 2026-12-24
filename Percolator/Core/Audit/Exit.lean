@@ -21,7 +21,7 @@ vault (so on the real chain), the vault holds fewer than 2^64 - 1 tokens, and no
 allows. -/
 def DeadMarket (dep : Deployment) (c : Chain) (dex mkt : Pubkey) : Prop :=
   Reached Percolator.Core.program dep c ∧ DexOf c dep.progId dex ∧
-  Headline.OnlyItSigns dep (dexAt c dex).vaultPda ∧ tokens c (dexAt c dex).vaultPda < most ∧
+  OnlyItSigns dep (dexAt c dex).vaultPda ∧ tokens c (dexAt c dex).vaultPda < most ∧
   (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) ∧ MarketOf c dep.progId dex mkt ∧
   ((marketAt c mkt).status = STATUS_WINDDOWN ∨ ((marketAt c mkt).status = STATUS_ACTIVE ∧
     (marketAt c mkt).lastOracleSlot.toNat + (marketAt c mkt).maxStaleness.toNat < c.slot.toNat))

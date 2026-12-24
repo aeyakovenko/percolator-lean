@@ -16,7 +16,6 @@ namespace Percolator.Core.Proofs.Apart
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Audit.Positions
-open Percolator.Core.Audit.Headline (OnlyItSigns)
 open Percolator.Core.Proofs.Never Percolator.Core.Proofs.Booked
 
 /-- `k` is a record of the DEX `x`, before or after, and its data or its owner changed. -/
