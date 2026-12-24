@@ -148,8 +148,8 @@ theorem sane_records {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid dex)
   sane_records_dex sane (fun k is => same k (.inr is))
     fun isDex => dex_rich (sane.2.2.2 dex) rfl isDex (same dex (.inl ⟨rfl, isDex⟩))
 
-theorem keepsSane : KeepsSane := by
-  intro d ok dex sane
+theorem keepsSane (d : Call) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d.pid dex) :
+    Sane d.after d.pid dex := by
   have p := did ok
   have new := p.pflAfter ok
   have pflSize : d.pfl.old.data.size = Rec.Portfolio.accountSize.toNat := p.isPortfolio.2.2.1

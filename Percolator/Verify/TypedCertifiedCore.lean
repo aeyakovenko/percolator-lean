@@ -5,6 +5,7 @@ import Percolator.Core.Proofs.BufferRows
 import Percolator.Core.Proofs.CoveredRows
 import Percolator.Core.Proofs.CrossMarginFull
 import Percolator.Core.Proofs.DeadSideEnds
+import Percolator.Core.Proofs.EveryDex
 import Percolator.Core.Proofs.GrowthRows
 import Percolator.Core.Proofs.HistoryOps
 import Percolator.Core.Proofs.InTime
@@ -68,6 +69,7 @@ structure HistorySentences : Prop where
   lendsOnlyUpToTheLimit : Audit.Never.LendsOnlyUpToTheLimit
   pricesMoveOnlyInAPriceUpdate : Audit.Never.PricesMoveOnlyInAPriceUpdate
   staysSane : Audit.Headline.StaysSane
+  keepsSane : Audit.Headline.KeepsSane
   nobodyTakesWhatIsCovered : Audit.Headline.NobodyTakesWhatIsCovered
   everyGainBecomesCash : Audit.Headline.EveryGainBecomesCash
   marketOpensAgain : Audit.Exit.MarketOpensAgain
@@ -93,6 +95,7 @@ theorem historySentences : HistorySentences :=
     lendsOnlyUpToTheLimit := Proofs.Lend.lendsOnlyUpToTheLimit,
     pricesMoveOnlyInAPriceUpdate := Proofs.Lend.pricesMoveOnlyInAPriceUpdate,
     staysSane := Proofs.Never.staysSane,
+    keepsSane := Proofs.EveryDex.keepsSane,
     nobodyTakesWhatIsCovered := Proofs.Covered.nobodyTakesWhatIsCovered,
     everyGainBecomesCash := Proofs.CrossMarginFull.everyGainBecomesCash,
     marketOpensAgain := Proofs.DeadSideEnds.marketOpensAgain,

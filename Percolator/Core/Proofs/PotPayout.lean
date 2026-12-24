@@ -474,8 +474,8 @@ theorem theMoneyIsThere :
         ite_eq_right (Ne.symm otherDex), ite_eq_right (Ne.symm otherDex)]
     · exact others dex k here
 
-theorem staysSane : StaysSane := by
-  intro pot d dex ok sane
+theorem staysSane (pot : Pot) (d : Call pot) (dex : Pubkey) (ok : d.ok) (sane : Sane d.c d.pid dex) :
+    Sane d.after d.pid dex := by
   obtain ⟨sums, legs, limits, live⟩ := sane
   obtain ⟨_, now, before, same, market⟩ := marketAfter ok
   have record := (onlyThisPotPays pot d ok)
@@ -729,6 +729,6 @@ theorem works : Works := by
   exact ⟨post, entered⟩
 
 theorem promises : Promises :=
-  ⟨onlyIf, works, onlyThisPotPays, nothingElseChanges, tokensArrive, staysSane⟩
+  ⟨onlyIf, works, onlyThisPotPays, nothingElseChanges, tokensArrive⟩
 
 end Percolator.Core.Audit.PotPayout

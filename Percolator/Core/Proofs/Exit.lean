@@ -311,7 +311,7 @@ theorem resolve {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex va
   have ready : Ready d.after pid dex vault := by
     refine r.step (mine := [mkt]) (by simp) (fun k m => .inl (List.mem_singleton.mp m ▸ is))
       (fun k out' => out k (by simpa using out')) (fun k m => List.mem_singleton.mp m ▸ size)
-      (Proofs.Resolve.resolve_keepsSane d ok dex r.sane) (Exact.resolve_keeps d ok dex r.sane r.exact)
+      (Proofs.EndSane.resolve_sane d ok dex r.sane) (Exact.resolve_keeps d ok dex r.sane r.exact)
       (Audit.Resolve.resolve_money d ok dex vault)
   have moved : marketAt d.after mkt = settled d.resolved := now
   have kept : (settled d.resolved).status = STATUS_RESOLVED ∧ (settled d.resolved).dex = (marketAt c mkt).dex := by
@@ -464,7 +464,7 @@ theorem claim {c : Chain} {pid dex vault mkt p : Pubkey} (r : Ready c pid dex va
       · exact b (List.mem_singleton.mp h)
   have ready : Ready d.after pid dex vault := by
     refine r.step (mine := [mkt, p]) (by simpa using apart) (fun k m => ?_) (fun k out' => ?_) (fun k m => ?_)
-      (Proofs.Resolve.claim_keepsSane d ok dex r.sane) (Exact.claim_keeps d ok dex r.sane r.exact)
+      (Proofs.EndSane.claim_sane d ok dex r.sane) (Exact.claim_keeps d ok dex r.sane r.exact)
       (by
         have booked := Audit.Resolve.claim_money d ok vault
         rwa [show d.mkt.before.dex = dex from is.2.2.2] at booked)

@@ -884,8 +884,8 @@ theorem premium_near (d : Price)
     rw [UInt64.toNat_sub_of_le _ _ fit]
     omega
 
-theorem price_sane : Price.KeepsSane := by
-  intro d ok dex sane
+theorem price_sane (d : Price) (ok : d.ok) (dex : Pubkey) (sane : Positions.Sane d.c d.pid dex) :
+    Positions.Sane d.after d.pid dex := by
   obtain ⟨_, _, ⟨⟨_, record⟩, _⟩, _, calc_⟩ := (price_meets_iff d).mp (price_met d ok)
   obtain ⟨_, positive, most, _, notional, _⟩ := calc_
   obtain ⟨after, _, record', only⟩ := price_effect d ok

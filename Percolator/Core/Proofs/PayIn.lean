@@ -621,8 +621,8 @@ theorem theMoneyIsThere :
       change (d.c.acctOrEmpty d.vault.key).lamports.toNat = 0
       omega))
 
-theorem staysSane : StaysSane := by
-  intro kind d dex ok sane
+theorem staysSane (kind : Goal) (d : Call kind) (dex : Pubkey) (ok : d.ok) (sane : Sane d.c d.pid dex) :
+    Sane d.after d.pid dex := by
   obtain ⟨sums, legs, limits, live⟩ := sane
   obtain ⟨sum, data, taken, -⟩ := goalGetsIt kind d ok
   have p := did d ok
@@ -853,6 +853,6 @@ theorem works : Works := by
   exact ⟨post, entered⟩
 
 theorem promises : Promises :=
-  ⟨onlyIf, works, goalGetsIt, nothingElseChanges, tokensArrive, staysSane⟩
+  ⟨onlyIf, works, goalGetsIt, nothingElseChanges, tokensArrive⟩
 
 end Percolator.Core.Audit.PayIn

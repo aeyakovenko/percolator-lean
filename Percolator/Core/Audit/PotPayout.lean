@@ -127,11 +127,7 @@ def TokensArrive : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
   IsTokenAccount d.c d.dex.before.quoteMint d.vault.key ∧ IsTokenAccount d.c d.dex.before.quoteMint d.dest.key ∧
   Transferred d.c d.committed d.dex.before.quoteMint d.vault.key d.dest.key d.vault.key d.amount
 
-/-- 6. What is always true in a dex (`Sane`) stays true. -/
-def StaysSane : Prop := ∀ (pot : Pot) (d : Call pot) (dex : Pubkey), d.ok → Sane d.c d.pid dex →
-  Sane d.after d.pid dex
-
-def Promises : Prop := OnlyIf ∧ Works ∧ OnlyThisPotPays ∧ NothingElseChanges ∧ TokensArrive ∧ StaysSane
+def Promises : Prop := OnlyIf ∧ Works ∧ OnlyThisPotPays ∧ NothingElseChanges ∧ TokensArrive
 
 /-- `signed` succeeds and nothing stops the payment. `unsigned`, the same call without the signature, is refused. -/
 def Shown {pot : Pot} (signed unsigned : Call pot) : Prop :=

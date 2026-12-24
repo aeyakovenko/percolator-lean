@@ -110,7 +110,6 @@ def Price.Effect : Prop := ∀ d : Price, d.ok →
     kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat } ∧
   d.mkt.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧ d.OnlyChanges [d.mkt.key]
 
-def Price.KeepsSane : Prop := ∀ d : Price, d.ok → ∀ dex, Positions.Sane d.c d.pid dex → Positions.Sane d.after d.pid dex
 /-- A first price, and a move with positions and funding. -/
 def Price.Examples : Prop := (∃ d : Price, d.ok ∧ d.mkt.before.markPrice = 0) ∧
   ∃ d : Price, d.ok ∧ ¬ d.empty ∧ d.funding ≠ 0
@@ -135,8 +134,6 @@ def NewPfl.Effect : Prop := ∀ d : NewPfl, d.ok →
   IsRecord d.pfl.new d.pid Rec.Portfolio.accountSize Rec.Portfolio.marker ∧
   d.pfl.OnlyDataChanges ∧ d.OnlyChanges [d.pfl.key]
 
-def NewPfl.KeepsSane : Prop := ∀ d : NewPfl, d.ok → ∀ dex,
-  Positions.Sane d.c d.pid dex → Positions.Sane d.after d.pid dex
 def NewPfl.Example : Prop := ∃ d : NewPfl, d.ok
 
 /-! ### Op 14: anybody starts to wind down a market whose price is too old. Data: `[14]`. -/
@@ -151,8 +148,6 @@ def WindDown.Effect : Prop := ∀ d : WindDown, d.ok →
   d.mkt.after = { d.mkt.before with status := STATUS_WINDDOWN } ∧
   d.mkt.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧ d.OnlyChanges [d.mkt.key]
 
-def WindDown.KeepsSane : Prop := ∀ d : WindDown, d.ok → ∀ dex,
-  Positions.Sane d.c d.pid dex → Positions.Sane d.after d.pid dex
 def WindDown.Example : Prop := ∃ d : WindDown, d.ok
 
 end Percolator.Core.Audit.Cranks

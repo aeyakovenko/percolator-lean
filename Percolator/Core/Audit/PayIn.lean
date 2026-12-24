@@ -113,11 +113,7 @@ def TokensArrive : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
     d.amount.toNat ≤ d.source.old.splAllowance.toNat)) ∧
   Transferred d.c d.committed d.dex.before.quoteMint d.source.key d.vault.key d.payer.key d.amount
 
-/-- 6. What is always true in a dex (`Sane`) stays true. -/
-def StaysSane : Prop := ∀ (kind : Goal) (d : Call kind) (dex : Pubkey), d.ok → Sane d.c d.pid dex →
-  Sane d.after d.pid dex
-
-def Promises : Prop := OnlyIf ∧ Works ∧ GoalGetsIt ∧ NothingElseChanges ∧ TokensArrive ∧ StaysSane
+def Promises : Prop := OnlyIf ∧ Works ∧ GoalGetsIt ∧ NothingElseChanges ∧ TokensArrive
 
 /-- `signed` succeeds and nothing stops the payment. `unsigned`, the same call without the signature, is refused. -/
 def Shown {kind : Goal} (signed unsigned : Call kind) : Prop :=

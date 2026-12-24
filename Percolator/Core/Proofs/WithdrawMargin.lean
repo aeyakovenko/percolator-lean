@@ -52,7 +52,7 @@ private theorem untouched {old new : Chain} {k : Pubkey} (same : new.acctOrEmpty
     simp only [Chain.acctOrEmpty, removeEmptied, get] at kept ⊢
     rw [ite_eq_right kept]
 
-/-- **Sentence 8:** what stays covers the initial margin of the open positions. -/
+/-- **Sentence 7:** what stays covers the initial margin of the open positions. -/
 theorem leavesTheInitialMargin : LeavesTheInitialMargin := by
   intro dep d reached pid ok
   obtain ⟨basic, covers, settled, -, -⟩ := allowed_of_ok d ok
@@ -107,6 +107,6 @@ theorem leavesTheInitialMargin : LeavesTheInitialMargin := by
 
 theorem promises : Promises :=
   ⟨⟨allowed_of_ok, atLeast⟩, works, worksWithoutPositions, yourFreeMoneyPays, tokensArrive, nothingElseChanges,
-    keepsSane, leavesTheInitialMargin, examples⟩
+    leavesTheInitialMargin, examples⟩
 
 end Percolator.Core.Proofs.Withdraw

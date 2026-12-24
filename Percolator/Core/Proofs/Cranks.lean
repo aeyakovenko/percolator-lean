@@ -427,8 +427,8 @@ theorem init_money (d : NewPfl) (ok : d.ok) (dex vault : Pubkey) (apart : vault 
     unfold owedBy
     simp only [market, portfolio, isMarket, isPortfolio]
 
-theorem init_sane : NewPfl.KeepsSane := by
-  intro d ok dex sane
+theorem init_sane (d : NewPfl) (ok : d.ok) (dex : Pubkey) (sane : Positions.Sane d.c d.pid dex) :
+    Positions.Sane d.after d.pid dex := by
   obtain ⟨_, _, ⟨_, ⟨_, _, record⟩, _⟩, _⟩ := (init_meets_iff d).mp (init_met d ok)
   obtain ⟨now, places, record', _, only⟩ := init_effect d ok
   obtain ⟨sums, shapes, limits, rich⟩ := sane
@@ -730,8 +730,8 @@ theorem windDown_money (d : WindDown) (ok : d.ok) (dex vault : Pubkey) :
   · simp only [changed]
     rfl
 
-theorem windDown_sane : WindDown.KeepsSane := by
-  intro d ok dex sane
+theorem windDown_sane (d : WindDown) (ok : d.ok) (dex : Pubkey) (sane : Positions.Sane d.c d.pid dex) :
+    Positions.Sane d.after d.pid dex := by
   obtain ⟨_, _, ⟨_, record⟩, _, _, _⟩ := (windDown_meets_iff d).mp (windDown_met d ok)
   obtain ⟨after, _, record', only⟩ := windDown_effect d ok
   have size : (d.c.acctOrEmpty d.mkt.key).data.size = Rec.Market.size.toNat := record.2.2.1

@@ -114,10 +114,7 @@ def MarginCoversFiveMoves : Prop := ∀ d : Call, d.ok → MarginRule d.market.a
 def NothingElseChanges : Prop := ∀ d : Call, d.ok → d.OnlyChanges [d.dex.key, d.market.key] ∧ d.calls = [] ∧
   d.dex.OnlyDataChanges ∧ d.dex.after = { d.dex.before with nextMarketId := d.dex.before.nextMarketId + 1 }
 
-/-- 5. What is always true in a dex stays true, in this dex and in every other. -/
-def KeepsSane : Prop := ∀ d : Call, d.ok → ∀ dex, Positions.Sane d.c d.pid dex → Positions.Sane d.after d.pid dex
-
-/-- 6. An example that must exist. -/
+/-- 5. An example that must exist. -/
 def Example : Prop := ∃ d : Call, d.ok
 
 /-!
@@ -139,6 +136,6 @@ These are choices of the creator, and the program does not judge them:
 - `minMm` is the smallest margin of a position. A large one keeps small traders and small liquidators out.
 -/
 def Promises : Prop := Works ∧ ExactlyAsAsked ∧ MarginCoversFiveMoves ∧ NothingElseChanges ∧
-  KeepsSane ∧ Example
+  Example
 
 end Percolator.Core.Audit.CreateMarket

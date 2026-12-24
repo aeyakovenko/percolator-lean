@@ -123,7 +123,7 @@ theorem claimed_ok : claimed.ok ∧ claimed.pay = 4 := by
     decide +kernel
 
 /-- **4a**, last part. Nobody signs. A gain of 4 is paid in a resolved market that has 10 in its buffer and a key for
-it. The DEX is `Sane` and holds a portfolio and a market, so this also meets what `ClaimCall.KeepsSane` assumes. -/
+it. The DEX is `Sane` and holds a portfolio and a market, so this also meets what `Headline.KeepsSane` assumes. -/
 theorem resolved_with_a_key : ∃ dep dex k c c' metas, Headline.Call dep dex c metas [] c' ∧
     MarketOf c dep.progId dex k ∧ (marketAt c k).bufferAuth ∉ ([] : List Pubkey) ∧
     (marketAt c k).status = STATUS_RESOLVED ∧ (marketAt c k).bufferAuth ≠ Pubkey.zero ∧

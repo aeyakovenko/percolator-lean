@@ -83,9 +83,9 @@ theorem closePortfolio : Keeps IxOp.closeAccount := fun d ok =>
 theorem closeMarket : Keeps IxOp.closeMarket := fun d ok =>
   OwnerSane.market_sane { d with enough := enough (by decide) Audit.OwnerOps.routes_market d ok } ok
 theorem resolve : Keeps IxOp.resolveMarket := fun d ok =>
-  Proofs.Resolve.resolve_keepsSane { d with enough := enough (by decide) Audit.Resolve.routes_resolve d ok } ok
+  Proofs.EndSane.resolve_sane { d with enough := enough (by decide) Audit.Resolve.routes_resolve d ok } ok
 theorem claim : Keeps IxOp.claimResolved := fun d ok =>
-  Proofs.Resolve.claim_keepsSane { d with enough := enough (by decide) Audit.Resolve.routes_claim d ok } ok
+  Proofs.EndSane.claim_sane { d with enough := enough (by decide) Audit.Resolve.routes_claim d ok } ok
 theorem withdraw : Keeps IxOp.withdrawCollateral := fun d ok =>
   Proofs.Withdraw.keepsSane { d with enough := Proofs.Withdraw.atLeast d ok } ok
 theorem payIn (kind : Audit.PayIn.Goal) : Keeps kind.op := fun d ok dex =>

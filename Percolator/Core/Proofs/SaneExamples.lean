@@ -9,7 +9,7 @@ import Percolator.Core.Abi.Fixtures
 /-!
 # The payments out of a `Sane` DEX that has money
 
-What `StaysSane` of `PotPayout` and `KeepsSane` of a claim on a resolved market assume, met together
+What `Headline.KeepsSane` assumes of a payout of a pot and of a claim on a resolved market, met together
 for the DEX of the call. The three pots are paid out of the history after Ann has taken out money. The
 signature of a pot's key is given here by hand: it is an address of the Insurance program, which signs by calling.
 The claim is on a market made by hand, with a gain of 5 and a pool of 4.

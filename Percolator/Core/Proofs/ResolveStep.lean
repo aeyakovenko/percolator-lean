@@ -13,9 +13,6 @@ open Percolator.Core.Audit (MarketOf)
 open Percolator.Core.Audit.Never Percolator.Core.Audit.Resolve
 open Percolator.Core.Proofs.Never
 
-theorem resolve_keepsSane : ResolveCall.KeepsSane := EndSane.resolve_sane
-theorem claim_keepsSane : ClaimCall.KeepsSane := EndSane.claim_sane
-
 theorem resolve_opStep : SaneOpStep IxOp.resolveMarket := by
   refine saneOpStep_of_handler Percolator.Core.itself ?_
   intro dep d ok _ _ numbered sane
@@ -27,7 +24,7 @@ theorem resolve_opStep : SaneOpStep IxOp.resolveMarket := by
   obtain ⟨_, _, is, only⟩ := resolve_effect call done
   have named := (numbered.markets call.mkt.before.dex call.mkt.key ⟨was.2.1, was.2.2.1, was.2.2.2, rfl⟩).1
   refine sane_step_of_call call done (resolve_kept call done) (noRemains_of call done only fun k member => ?_) named
-    fun dex => resolve_keepsSane call done dex (sane dex)
+    fun dex => EndSane.resolve_sane call done dex (sane dex)
   obtain rfl := List.mem_singleton.mp member
   exact .inl is.1
 
@@ -42,7 +39,7 @@ theorem claim_opStep : SaneOpStep IxOp.claimResolved := by
   obtain ⟨-, -, -, -, -, -, mktIs, pflIs, only⟩ := claim_effect call done
   have named := (numbered.markets call.mkt.before.dex call.mkt.key ⟨was.2.1, was.2.2.1, was.2.2.2, rfl⟩).1
   refine sane_step_of_call call done (claim_kept call done) (noRemains_of call done only fun k member => ?_) named
-    fun dex => claim_keepsSane call done dex (sane dex)
+    fun dex => EndSane.claim_sane call done dex (sane dex)
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl
   · exact .inl mktIs.1

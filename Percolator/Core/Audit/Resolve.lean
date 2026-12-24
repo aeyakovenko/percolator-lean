@@ -72,9 +72,6 @@ def ResolveCall.Works : Prop := ∀ d : ResolveCall, d.Allowed → d.ok
 def ResolveCall.Effect : Prop := ∀ d : ResolveCall, d.ok →
   d.mkt.after = settled d.resolved ∧ d.mkt.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧ d.OnlyChanges [d.mkt.key]
 
-def ResolveCall.KeepsSane : Prop := ∀ d : ResolveCall, d.ok → ∀ dex, Positions.Sane d.c d.pid dex →
-  Positions.Sane d.after d.pid dex
-
 /-! ### Op 17: pay the gain of one position of a resolved market. Data: `[17, place : u8]`. -/
 
 def ClaimCall.index (d : ClaimCall) : Nat := (byteArrayRead d.ix 1).toNat
@@ -106,8 +103,6 @@ def ClaimCall.Effect : Prop := ∀ d : ClaimCall, d.ok →
   (∀ j < MAX_LEGS.toNat, j ≠ d.index → positionIn d.pfl.new.data j = positionIn d.pfl.old.data j) ∧
   d.mkt.OnlyDataChanges ∧ d.pfl.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧ PortfolioAt d.pfl.new d.pid ∧
   d.OnlyChanges [d.mkt.key, d.pfl.key]
-def ClaimCall.KeepsSane : Prop := ∀ d : ClaimCall, d.ok → ∀ dex, Positions.Sane d.c d.pid dex →
-  Positions.Sane d.after d.pid dex
 
 /-- The sentences are about something: a market is resolved while gains are owed, and a gain is paid. Nobody signs. -/
 def Examples : Prop := (∃ d : ResolveCall, d.ok ∧ d.sg = [] ∧ d.mkt.after.totalPosPnl ≠ 0) ∧

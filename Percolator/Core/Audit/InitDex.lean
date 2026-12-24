@@ -92,10 +92,7 @@ def ExactlyAnEmptyVault : Prop := ∀ d : Call, d.ok →
 def NothingElseChanges : Prop := ∀ d : Call, d.ok → d.OnlyChanges [d.dex.key, d.payer.key, d.vault.key] ∧
   (∀ call ∈ d.calls, call.programIs systemProgId ∨ call.programIs splTokenProgId)
 
-/-- 5. What is true in a dex stays true, in every dex. -/
-def KeepsSane : Prop := ∀ d : Call, d.ok → ∀ dex, Positions.Sane d.c d.pid dex → Positions.Sane d.after d.pid dex
-
-/-- A dex that no market or portfolio names yet is sane, and its vault covers it: it owes nothing. -/
+/-- 5. A dex that no market or portfolio names yet is sane, and its vault covers it: it owes nothing. -/
 def StartsBacked : Prop := ∀ d : Call, d.ok →
   (∀ k, ¬ MarketOf d.c d.pid d.dex.key k ∧ ¬ PortfolioOf d.c d.pid d.dex.key k) →
   Positions.Sane d.after d.pid d.dex.key ∧ VaultCovers d.after d.pid d.dex.key d.vault.key
@@ -106,7 +103,7 @@ def VaultIsLocked : Prop := ∀ d : Call, d.ok → d.OnChain → Locked d.after 
 /-- 7. An example that must exist: a successful call. -/
 def Example : Prop := ∃ d : Call, d.OnChain ∧ d.ok
 
-def Promises : Prop := Works ∧ ExactlyThisDex ∧ ExactlyAnEmptyVault ∧ NothingElseChanges ∧ KeepsSane ∧
+def Promises : Prop := Works ∧ ExactlyThisDex ∧ ExactlyAnEmptyVault ∧ NothingElseChanges ∧
   StartsBacked ∧ VaultIsLocked ∧ Example
 
 end Percolator.Core.Audit.InitDex

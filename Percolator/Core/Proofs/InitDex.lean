@@ -393,8 +393,8 @@ theorem dex_committed (d : Call) (ok : d.ok) {dex : Pubkey}
   rw [same] at isDex
   exact sol isDex
 
-theorem keepsSane : KeepsSane := by
-  intro d ok dex sane
+theorem keepsSane (d : Call) (ok : d.ok) (dex : Pubkey) (sane : Audit.Positions.Sane d.c d.pid dex) :
+    Audit.Positions.Sane d.after d.pid dex := by
   refine sane_of_same (untouched d ok) sane fun isDex => ?_
   have same : d.after.acctOrEmpty dex = d.committed.acctOrEmpty dex := by
     have size := isDex.2.1
@@ -1084,7 +1084,7 @@ theorem saneOpStep_initDex : SaneOpStep IxOp.initDex :=
 
 
 theorem promises : Promises :=
-  ⟨works, dexAsAsked, vaultIsNew, nothingElse, keepsSane, startsBacked, vaultIsLocked, exampleExists⟩
+  ⟨works, dexAsAsked, vaultIsNew, nothingElse, startsBacked, vaultIsLocked, exampleExists⟩
 
 end Percolator.Core.Proofs.InitDex
 

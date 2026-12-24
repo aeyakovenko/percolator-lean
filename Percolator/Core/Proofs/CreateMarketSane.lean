@@ -126,8 +126,8 @@ theorem other (d : Call) (ok : d.ok) {k : Pubkey} (a : k ≠ d.dex.key) (b : k �
   d.after_of_onlyChanges ok (effect d ok).1 (by
     simpa only [List.mem_cons, List.not_mem_nil, or_false, not_or] using ⟨a, b⟩)
 
-theorem keepsSane : KeepsSane := by
-  intro d ok dex sane
+theorem keepsSane (d : Call) (ok : d.ok) (dex : Pubkey) (sane : Positions.Sane d.c d.pid dex) :
+    Positions.Sane d.after d.pid dex := by
   have allowed := (works d).mp ok
   obtain ⟨fresh, -, none_, before, now⟩ := accounts d ok dex
   refine sane_new sane fresh none_ ?_ (exactlyAsAsked d ok).2.1.1 (fun isDex => ?_) fun k ne => ?_
