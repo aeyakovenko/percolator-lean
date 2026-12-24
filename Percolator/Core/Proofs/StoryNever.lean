@@ -7,7 +7,7 @@ import Percolator.Core.Proofs.StoryShown
 
 For each sentence a place in one history where all its premises hold, and where the sentence has something to say.
 
-Not shown here: a market that is closed (2d). A matcher that trades without the owner (6) is in `StoryMatcher`.
+A market that is closed (2d) is in `StoryClose`. A matcher that trades without the owner (6) is in `StoryMatcher`.
 -/
 set_option autoImplicit false
 

@@ -443,5 +443,6 @@ import Percolator.Core.Proofs.TradeWithMatcherAsk
 import Percolator.Core.Proofs.TradeWithMatcherFill
 import Percolator.Core.Proofs.TradeWithMatcherStep
 import Percolator.Matchers.Proofs.LimitExternal
+import Percolator.Core.Proofs.StoryClose
 import Percolator.Core.Proofs.StoryMatcher
 import Percolator.Core.Proofs.StoryUse
