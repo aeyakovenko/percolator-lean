@@ -58,6 +58,19 @@ theorem market_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex
   rw [f.market.2]
   exact marketWith_kept (market_kept done sane f)
 
+/-- The takeover does not change an account that is a DEX afterwards: it writes only a market and two portfolios. -/
+theorem dex_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {k : Pubkey}
+    (isDex : DexOf h.after h.pid k) : h.after.acctOrEmpty k = h.before.acctOrEmpty k := by
+  have no {n : Nat} (size : (h.after.acctOrEmpty k).data.size = n) (other : n ≠ Rec.Dex.size.toNat) : False :=
+    other (size.symm.trans isDex.2.1)
+  have two : ¬ (k = h.loser ∨ k = h.taker) := fun x => by
+    obtain ⟨same, -, -, -, -, isP⟩ := party done x
+    exact no (same.2.2.1.trans isP.2.1) (by decide)
+  have market : k ≠ h.market := fun e => by
+    subst e
+    exact no ((market_after done sane).1.2.2.1.trans done.records.2.2.2.1) (by decide)
+  exact stranger done (fun e => two (.inl e)) (fun e => two (.inr e)) market
+
 /-- Records stay records of the same kind, in the same DEX, and markets keep their number and status. -/
 theorem kinds_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) (k : Pubkey) :
     (MarketOf h.after h.pid h.dex k ↔ MarketOf h.before h.pid h.dex k) ∧

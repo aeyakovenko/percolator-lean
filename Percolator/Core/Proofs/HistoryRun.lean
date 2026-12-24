@@ -92,7 +92,7 @@ theorem reached_sane (ops : OpsStep) {dep : Deployment} {c : Chain}
     ⟨fun d is => absurd is.1 (fresh d), fun _ k is => absurd is.1 (fresh k), fun _ k is => absurd is.1 (fresh k)⟩
   have sane : ∀ dex, Positions.Sane c₀ dep.progId dex := fun dex =>
     ⟨fun _ _ _ k is => absurd is.1 (fresh k), fun p is => absurd is.1 (fresh p), fun k is => absurd is.1 (fresh k),
-      fun k is => absurd (is.elim (·.1) (·.1)) (fresh k)⟩
+      fun k is => absurd (is.elim (·.2.1) (·.elim (·.1) (·.1))) (fresh k)⟩
   have done := along_sane ops (Inv := fun _ => True) path start numbered sane trivial fun _ _ _ _ _ _ _ => trivial
   exact ⟨done.1, done.2.2⟩
 

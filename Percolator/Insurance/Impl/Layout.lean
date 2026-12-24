@@ -1,4 +1,5 @@
 import Percolator.Layout
+import Percolator.Records
 
 /-!
 # Percolator.Insurance.Impl.Layout
@@ -51,6 +52,17 @@ namespace IErr
   def minPayoutNotMet : UInt64 := 515
   def sharesWorthSomething : UInt64 := 516
 end IErr
+
+/-- The token program of every pool: SPL Token. This one definition refuses Token-2022. -/
+abbrev poolTokenProg : LeanSVM.Verify.Pubkey := LeanSVM.Verify.splTokenProgId
+
+/-- Core opcode a pool kind deposits through (`0` ⇒ Op 8 `DepositInsurance`, else Op 24 `DepositBuffer`). -/
+def poolDepositOp (kind : UInt8) : UInt8 := if kind == 0 then IxOp.depositInsurance else IxOp.depositBuffer
+/-- Core opcode a pool kind withdraws through (`0` ⇒ Op 9, else Op 25 `WithdrawBuffer`). -/
+def poolWithdrawOp (kind : UInt8) : UInt8 := if kind == 0 then IxOp.withdrawInsurance else IxOp.withdrawBuffer
+/-- Offset of the pool's cash bucket in the record of a market (`0` ⇒ `insurance`, else `buffer`). -/
+def poolCashOff (kind : UInt8) : UInt64 :=
+  if kind == 0 then Percolator.Rec.Market.insuranceOff else Percolator.Rec.Market.bufferOff
 
 /-! ### Exact Byte Offsets: `InsPool` (168 B) & `InsReceipt` (136 B) -/
 

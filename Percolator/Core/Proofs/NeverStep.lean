@@ -347,7 +347,7 @@ theorem clear_kept (r : Audit.ClearPosition.Call) (h : r.Happened) : Kept r.pid 
   have funded := h.2.2.2.2
   by_cases mkt : k = r.mkt.key
   · subst mkt
-    have lives := funded _ (.inl wasMarket)
+    have lives := funded _ (.inr (.inl wasMarket))
     have moved : Audit.marketAt r.after r.mkt.key = { Audit.marketAt r.c r.mkt.key with
         oiLong := (Audit.marketAt r.after r.mkt.key).oiLong,
         oiShort := (Audit.marketAt r.after r.mkt.key).oiShort,
@@ -355,7 +355,7 @@ theorem clear_kept (r : Audit.ClearPosition.Call) (h : r.Happened) : Kept r.pid 
         rawBasisShort := (Audit.marketAt r.after r.mkt.key).rawBasisShort,
         activeLegs := (Audit.marketAt r.after r.mkt.key).activeLegs } := others.1
     refine .market ⟨lives, wasMarket.1, wasMarket.2.1, wasMarket.2.2.1⟩
-      ⟨after.2.2.2 _ (.inl market), market.1, market.2.1, market.2.2.1⟩ wasMarket.2.2.2 (sides_keep_rules ?_) ?_
+      ⟨after.2.2.2 _ (.inr (.inl market)), market.1, market.2.1, market.2.2.1⟩ wasMarket.2.2.2 (sides_keep_rules ?_) ?_
     · change Audit.Positions.OnlyMoneyAndSides (Audit.marketAt r.c r.mkt.key) (Audit.marketAt r.after r.mkt.key)
       unfold Audit.Positions.OnlyMoneyAndSides
       rw [moved]
@@ -364,9 +364,9 @@ theorem clear_kept (r : Audit.ClearPosition.Call) (h : r.Happened) : Kept r.pid 
       exact insurance_more (Nat.le_refl _) rfl
   by_cases pfl : k = r.pfl.key
   · subst pfl
-    have lives := funded _ (.inr ours)
+    have lives := funded _ (.inr (.inr ours))
     exact .portfolio ⟨lives, ours.1, ours.2.1, ours.2.2.1⟩
-      ⟨after.2.2.2 _ (.inr portfolio), portfolio.1, portfolio.2.1, portfolio.2.2.1⟩
+      ⟨after.2.2.2 _ (.inr (.inr portfolio)), portfolio.1, portfolio.2.1, portfolio.2.2.1⟩
       ours.2.2.2 portfolio.2.2.2
   exact .same (r.after_of_onlyChanges h.1 rest (by simp [mkt, pfl]))
 

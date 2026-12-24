@@ -20,6 +20,16 @@ Half 1 covers two instructions of `InsuranceModule` that do not call Core:
 - **`SystemProgram`:** `defaultCpiHandler` models Solana's built-in SystemProgram (`Transfer`,
   `Allocate`, `Assign`) and off-curve PDA signer derivation for `InitPool`.
 -/
+namespace Percolator.InsuranceModule
+
+/-- PDA seed tag by pool kind: `0` is an insurance pool. -/
+def poolTag (kind : UInt8) : UInt64 := if kind == 0 then TAG_INS_POOL else TAG_BUF_POOL
+
+/-- Sum that stops at the largest `u64`. -/
+def satAdd64 (a b : UInt64) : UInt64 := if a > 0xFFFFFFFFFFFFFFFF - b then 0xFFFFFFFFFFFFFFFF else a + b
+
+end Percolator.InsuranceModule
+
 namespace Percolator.Insurance.Audit
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto

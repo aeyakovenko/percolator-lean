@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Proofs.Share
 import Percolator.Core.Proofs.ClearPositionPromises
 import Percolator.Core.Proofs.Booked
@@ -485,12 +486,22 @@ theorem same_sol (f : Facts r i l n') : ∀ q ∈ [r.mkt.key, r.pfl.key],
 theorem rich_after (f : Facts r i l n') (q : Pubkey)
     (hq : MarketOf r.after r.pid r.dex q ∨ PortfolioOf r.after r.pid r.dex q) :
     (r.after.acctOrEmpty q).lamports ≠ 0 := by
-  have old := f.sane.2.2.2 q (hq.imp (market_same f _ _).mp (portfolio_same f _ _).mp)
+  have old := f.sane.2.2.2 q (.inr (hq.imp (market_same f _ _).mp (portfolio_same f _ _).mp))
   by_cases e : q ∈ [r.mkt.key, r.pfl.key]
   · rw [same_sol f q e]
     exact old
   · rw [(same_records (pid := r.pid) (dex := r.dex) (f.others q e)).1]
     exact old
+
+theorem sol_after (f : Facts r i l n') (q : Pubkey)
+    (hq : q = r.dex ∧ DexOf r.after r.pid q ∨ MarketOf r.after r.pid r.dex q ∨ PortfolioOf r.after r.pid r.dex q) :
+    (r.after.acctOrEmpty q).lamports ≠ 0 := by
+  rcases hq with ⟨e, isDex⟩ | hq
+  · have mkt : q ≠ r.mkt.key := ne_dex_size isDex ((market_same f _ _).mpr f.isMarket).2.1 (by decide)
+    have pfl : q ≠ r.pfl.key := ne_dex_size isDex ((portfolio_same f _ _).mpr f.ours).2.1 (by decide)
+    refine dex_rich (f.sane.2.2.2 q) e isDex ?_
+    rw [f.others q (by simp [mkt, pfl])]
+  exact rich_after f q hq
 
 /-- Sentences 1 to 4. -/
 theorem closesOnePosition : ClosesOnePosition := fun r done => by
@@ -498,6 +509,6 @@ theorem closesOnePosition : ClosesOnePosition := fun r done => by
   have data := only_data r done.1
   exact ⟨⟨l, only_dead f, money_free f, others_keep f⟩, balanced f, (market_same f _ _).mpr f.isMarket,
     (portfolio_same f _ _).mpr f.ours, data.1, data.2, only r done.1, sums_after f, portfolios_after f,
-    limits_after f, rich_after f⟩
+    limits_after f, sol_after f⟩
 
 end Percolator.Core.Proofs.ClearPosition

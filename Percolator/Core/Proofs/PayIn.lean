@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DexSol
 import LeanSVM.Verify.HandlerMeets
 import LeanSVM.Verify.DslArith
 import LeanSVM.Verify.QueryUpdate
@@ -777,18 +778,24 @@ theorem staysSane : StaysSane := by
     obtain ⟨i, b, eq⟩ := recs k old
     rw [eq]
     exact limits k old
-  · have old : MarketOf d.c d.pid dex k ∨ PortfolioOf d.c d.pid dex k :=
+  · rcases is with ⟨eDex, isDex⟩ | is
+    · have ne : k ≠ d.goal.key := ne_dex_size isDex goalSizeNow (by cases kind <;> decide)
+      have out : k ∉ [d.source.key, d.vault.key] := fun token =>
+        (tokenSize k token).2.elim (fun z => ne_dex_size isDex z (by decide) rfl)
+          fun z => ne_dex_size isDex z (by decide) rfl
+      exact dex_rich (live k) eDex isDex (apart k ne out)
+    have old : MarketOf d.c d.pid dex k ∨ PortfolioOf d.c d.pid dex k :=
       is.imp (isMarket k).mp (isPortfolio k).mp
     by_cases here : k = d.goal.key
     · subst here
       have kept : (d.after.acctOrEmpty d.goal.key).lamports = (d.c.acctOrEmpty d.goal.key).lamports :=
         congrArg (·.lamports) data.2.1
       rw [kept]
-      exact live _ old
+      exact live _ (.inr old)
     have out : k ∉ [d.source.key, d.vault.key] := fun token =>
       old.elim (noRecord _ _ (.inl (tokenSize k token).1)).1 (noRecord _ _ (.inl (tokenSize k token).1)).2
     rw [apart k here out]
-    exact live k old
+    exact live k (.inr old)
 
 /-! ### It works -/
 

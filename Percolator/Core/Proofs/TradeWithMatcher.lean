@@ -96,8 +96,8 @@ theorem fits : Rep.Fits call 944 where
   answerBounded := fun _ y long => by
     refine guardedRead_bounded _ _ _ _ (by decide) (fun x _ sat _ => ?_) y long
     have answer := (sat (5, _) List.mem_cons_self).minSize (by decide)
-    exact ⟨at_ 0 answer (by decide), fun _ _ => ⟨trivial, fun _ _ =>
-      ⟨at_ _ answer (by decide), fun _ _ => ⟨trivial, fun _ _ => Query.requireLamports_bounded ..⟩⟩⟩⟩
+    exact ⟨Query.requireLamports_bounded .., fun _ _ => ⟨at_ 0 answer (by decide), fun _ _ => ⟨trivial, fun _ _ =>
+      ⟨at_ _ answer (by decide), fun _ _ => trivial⟩⟩⟩⟩
   offer := fun _ => inside_of [0, 8, 16, 24, 32, 40] rfl rfl
   head := fun _ _ _ => inside_of [0, 8] rfl rfl
   marketWords := fun v =>

@@ -39,7 +39,8 @@ private theorem sane_elsewhere {c c' : Chain} {pid dex other : Pubkey} {keys : L
     (only : ∀ k ∉ keys, c'.acctOrEmpty k = c.acctOrEmpty k) : Sane c' pid other := by
   refine Withdraw.sane_records sane fun k is => only k fun member => ne ?_
   obtain ⟨before, after⟩ := changed k member
-  rcases is with h | h | h | h
+  rcases is with ⟨-, h⟩ | h | h | h | h
+  · rcases after with a | a <;> exact absurd (h.2.1.symm.trans a.2.1) (by decide)
   · exact one_dex (.inl h) before
   · exact one_dex (.inr h) before
   · exact one_dex (.inl h) after
@@ -102,7 +103,7 @@ theorem portfolio_step {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   obtain ⟨only, mine, markets⟩ := PortfolioRan.onlyTheseAccounts r which ok
   have records := portfolio_records r which h
   have funded : ∀ k ∈ r.portfolio.key :: r.markets.map (·.key), (r.c.acctOrEmpty k).lamports ≠ 0 :=
-    fun k member => h.2.2.2.2 k (records k member).1
+    fun k member => h.2.2.2.2 k (.inr (records k member).1)
   have rich : ∀ k ∈ r.portfolio.key :: r.markets.map (·.key), (r.after.acctOrEmpty k).lamports ≠ 0 := by
     intro k member
     rcases List.mem_cons.mp member with rfl | listed
@@ -165,7 +166,7 @@ theorem clear_step (d : Attempt Percolator.Core.program IxOp.clearDeadLeg 0) (ok
     obtain rfl := List.mem_singleton.mp mine
     exact ⟨.inr isPfl, .inr portfolio⟩
   have rich : ∀ k ∈ [r.mkt.key, r.pfl.key], (r.after.acctOrEmpty k).lamports ≠ 0 := fun k mine =>
-    after.2.2.2 k (records k mine).2
+    after.2.2.2 k (.inr (records k mine).2)
   refine ⟨step_of_call r ok (clear_kept r happened) (noRemains_of r ok rest fun k mine => .inl (rich k mine))
     (numbered.portfolios _ _ isPfl), fun dex => ?_⟩
   by_cases here : dex = r.dex

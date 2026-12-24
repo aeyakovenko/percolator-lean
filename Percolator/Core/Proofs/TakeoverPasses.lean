@@ -187,9 +187,9 @@ theorem Ready.looks {f : TrailEntry} {k : Nat} (mem : (f, k) ∈ (inp c ms sg ix
 /-- **What is allowed passes**: the checks on the accounts and the first pass over the markets. -/
 theorem before_works : ∃ b, call.before (inp c ms sg ix pid count) c.slot = .ok b := by
   have spec1 : VerifiedHandler.AccountSpec.Sat (inp c ms sg ix pid count) 1 Impl.TradeRecords.portfolioSpec :=
-    CheckedCall.portfolio_ok (x := inp c ms sg ix pid count) R.loser rfl (R.sane.2.2.2 _ (.inr R.loser)) R.writable.1
+    CheckedCall.portfolio_ok (x := inp c ms sg ix pid count) R.loser rfl (R.sane.2.2.2 _ (.inr (.inr R.loser))) R.writable.1
   have spec2 : VerifiedHandler.AccountSpec.Sat (inp c ms sg ix pid count) 2 Impl.TradeRecords.portfolioSpec :=
-    CheckedCall.portfolio_ok (x := inp c ms sg ix pid count) R.taker rfl (R.sane.2.2.2 _ (.inr R.taker)) R.writable.2
+    CheckedCall.portfolio_ok (x := inp c ms sg ix pid count) R.taker rfl (R.sane.2.2.2 _ (.inr (.inr R.taker))) R.writable.2
   have spec0 : VerifiedHandler.AccountSpec.Sat (inp c ms sg ix pid count) 0 Impl.TradeRecords.dexSpec :=
     CheckedCall.dex_ok (x := inp c ms sg ix pid count) R.dex rfl R.dexThere
   -- the taker's owner signs, and both portfolios are of this DEX
@@ -230,7 +230,7 @@ theorem before_works : ∃ b, call.before (inp c ms sg ix pid count) c.slot = .o
     R.ids count⟩, fun _ => ?_, fun _ => ?_, fold, ?_⟩⟩
   · obtain ⟨is, written, -⟩ := R.markets f mem
     obtain ⟨acct, once⟩ := rest_entry count R.distinct mem
-    exact CheckedCall.admit_ok rfl rfl acct once written is (R.sane.2.2.2 _ (.inl is))
+    exact CheckedCall.admit_ok rfl rfl acct once written is (R.sane.2.2.2 _ (.inr (.inl is)))
   · obtain ⟨f, at_, rfl⟩ := List.mem_map.mp mem
     rw [id_is (R.acct count at_)]
     exact bne_iff_ne.mpr (R.markets f at_).2.2

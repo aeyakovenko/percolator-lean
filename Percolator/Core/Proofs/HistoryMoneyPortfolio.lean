@@ -35,14 +35,14 @@ theorem portfolio_money {dep : Deployment} {op : UInt8} (r : PortfolioText.Call 
     intro k member
     rcases List.mem_cons.mp member with rfl | listed
     · have now := (portfolio_iff which h _).mpr isP
-      have funded := h.2.2.2.2 _ (.inr isP)
+      have funded := h.2.2.2.2 _ (.inr (.inr isP))
       refine record_of isP.2.1 now.2.1 ?_ sizes.2.1 sizes.2.2.2.1
       change r.portfolio.new.lamports ≠ 0
       rw [mine.2.1]
       exact funded
     · have was := market k listed
       have now := (market_iff which h k).mpr was
-      have funded := h.2.2.2.2 _ (.inl was)
+      have funded := h.2.2.2.2 _ (.inr (.inl was))
       refine record_of was.2.1 now.2.1 ?_ sizes.1 sizes.2.2.1
       obtain ⟨a, is, rfl⟩ := List.mem_map.mp listed
       have shown : a.new = r.after.acctOrEmpty a.key := by
@@ -87,9 +87,9 @@ theorem clearDeadLeg : OpMoney IxOp.clearDeadLeg := by
   have records : ∀ k ∈ [r.mkt.key, r.pfl.key], Record d.pid d.c d.after k := by
     intro k member
     rcases List.mem_cons.mp member with rfl | member
-    · exact record_of only.2.1.2.1 market.2.1 (after.2.2.2 _ (.inl market)) sizes.1 sizes.2.2.1
+    · exact record_of only.2.1.2.1 market.2.1 (after.2.2.2 _ (.inr (.inl market))) sizes.1 sizes.2.2.1
     · obtain rfl := List.mem_singleton.mp member
-      exact record_of isPfl.2.1 portfolio.2.1 (after.2.2.2 _ (.inr portfolio)) sizes.2.1 sizes.2.2.2.1
+      exact record_of isPfl.2.1 portfolio.2.1 (after.2.2.2 _ (.inr (.inr portfolio))) sizes.2.1 sizes.2.2.2.1
   have once : [r.mkt.key, r.pfl.key].Nodup := by
     have apart : r.mkt.key ≠ r.pfl.key := fun eq => by
       have long := only.2.1.2.1
