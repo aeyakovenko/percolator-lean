@@ -10,9 +10,7 @@ module `Histories`:
 
 Old theorems:
 - core_compiled_trace_preserves_globalInv: keeps_along_every_history
-
-The other one, the old vault theorem over compiled traces, has its line in w143's header (`solvent`);
-`vault_covers_five_kinds` below says the same from the closed pages.
+- compiled_trace_backs_five_buckets: vault_covers_five_kinds
 
 Old field -> new sentence:
 - `db.accts dexKey = some dA`, `IsDexAcct` -> `DexOf` (it stays: Never 2b)
