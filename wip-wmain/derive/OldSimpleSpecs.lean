@@ -3,56 +3,54 @@ import Percolator.Core.Audit.OwnerOps
 import Percolator.Core.Audit.Resolve
 import Percolator.Core.Audit.CreateMarket
 import Percolator.Core.Audit.Positions
+import Percolator.Core.Audit.ExactCounts
 
 /-!
 Old file `Percolator/Verify/AbstractSimpleSpecs.lean`: one line per old theorem. Names without a file are in this file.
-`w143:` means `wip-w143/derive/` of the branch `w143-derive`.
+`w143:` means `wip-w143/derive/` of the branch `w143-derive`. A `_record`, `_effect` or `_checked` theorem that is the
+longer form of a `_spec` gets the line of its `_spec`; its memory words are not promises. Users of a helper are those
+on `main`.
 
-- startWindDown_checked: helper: used only by op14_startWindDown_constructive (w143: Cranks.windDownPermissionless)
-- startWindDown_effect: helper: used only by handleStartWindDown_spec
-- handleStartWindDown_spec: w143: Cranks.windDownPermissionless, Cranks.windDownRejectsFresh
-- initPortfolio_record: helper: used only by initPortfolio_effect
-- initPortfolio_effect: helper: used only by handleInitPortfolio_spec
-- handleInitPortfolio_spec: w143: Cranks.exactlyAnEmptyPortfolio, neverOverwritesOwnerSigned, genuineDex,
-  nothingElseChanges
+- startWindDown_checked, startWindDown_effect, handleStartWindDown_spec: w143: Cranks.windDownPermissionless,
+  Cranks.windDownRejectsFresh
+- initPortfolio_record, initPortfolio_effect, handleInitPortfolio_spec: w143: Cranks.exactlyAnEmptyPortfolio,
+  neverOverwritesOwnerSigned, genuineDex, nothingElseChanges
 - handleSetPortfolioMatcher_spec: w143: Owner.setPortfolioMatcher_effect
-- handleResolveMarket_spec: w143: End.resolveMarket_effect; no gain left: resolve_noGain,
-  resolve_pots here, w143: Owner.sweep_same
+- handleResolveMarket_spec: w143: End.resolveMarket_effect, Owner.sweep_same; resolve_noGain, resolve_pots (the DEX
+  sums are gone)
 - clock_foot: helper: used only by clearDeadLegSettlesAndClears_proved
 - wspan_field: helper: used only by oracle_writes
-- updateOracle_safe: helper: used only by op4_updateOracle_empty_fwd
-- updateOracle_bounded: helper: used only by updateOracle_backward
-- byteArrayReadU64_and_ff: helper: used only by oracle_effect
-- updateOracle_backward: helper: used only by oracle_effect
+- updateOracle_safe: helper: used only by op4_updateOracle_empty_fwd, updateOracle_verified_slots
+- updateOracle_bounded: helper: used only by updateOracle_backward, updateOracle_verified_slots
+- byteArrayReadU64_and_ff: helper: used only by oracle_effect, oracle_tail_readback
+- updateOracle_backward: helper: used only by oracle_effect, oracle_writes, oracle_tail_readback
 - oracle_writes: helper: used only by oracle_effect
-- oracle_effect: helper: used only by handleUpdateOracle_spec and core_dispatch_funding_cap
-- handleUpdateOracle_spec: w143: Cranks.updateOracleAuthAndBudget, oracleAuthAndClamp, fundingCap
-- CloseCommit.dest: helper: used only by the close proofs (the name search that found it in the pages matched `dest`)
-- closeTail: helper: used only by handleCloseAccount_spec
-- closeAccount_bounded_aux: helper: used only by closeAccount_effect
-- handleCloseAccount_spec: w143: Owner.closePortfolio_effect, Owner.closeMarket_effect; only an empty account:
-  closePortfolio_empty, closeMarket_empty here
-- initDex_effect: helper: used only by handleInitDex_spec
-- handleInitDex_spec: w143: InitDex.old_success
+- oracle_effect, handleUpdateOracle_spec: w143: Cranks.updateOracleAuthAndBudget, updateOracleRejects,
+  oracleAuthAndClamp, fundingCap
+- CloseCommit.dest: helper: says only what the destination holds after a close: closePortfolio_empty,
+  closeMarket_empty (no page names it; the name search matched `dest`)
+- closeTail: helper: used only by handleCloseAccount_spec, closeAccountAuthAndRentReturn_proved, closeAndCommit
+- closeAccount_bounded_aux: helper: used only by closeAccount_effect, op19_closeAccount_constructive
+- handleCloseAccount_spec: w143: Owner.closePortfolio_effect, Owner.closeMarket_effect; closePortfolio_empty,
+  closeMarket_empty
+- initDex_effect, handleInitDex_spec: w143: InitDex.old_success
 - initDex_genesis_effect: w143: InitDex.old_genesis (the DEX sums are gone; `Sane` and `VaultCovers` take their place)
 - handleCreateMarket_spec: w143: Create.createMarket_effect (the DEX sums are gone)
-- handleInitDex_rejects_accounting_extensions: ended by the user's decision (Token-2022)
-- handleInitDex_rejects_permanentDelegate: ended by the user's decision (Token-2022)
-- handleInitDex_accepts_kyc_extension: ended by the user's decision (Token-2022)
-- test92KycMint_layout: ended by the user's decision (Token-2022)
-- test92PermDelMint_rejected: ended by the user's decision (Token-2022)
-- test92KycMint_accepted: ended by the user's decision (Token-2022)
-- test92_initializeAccount3_syscall_exists: ended by the user's decision (Token-2022)
+- handleInitDex_rejects_accounting_extensions, handleInitDex_rejects_permanentDelegate,
+  handleInitDex_accepts_kyc_extension, test92KycMint_layout, test92PermDelMint_rejected, test92KycMint_accepted,
+  test92_initializeAccount3_syscall_exists: ended by the user's decision (Token-2022)
 
-The old audit rows of Ops 2, 16, 17 and 19 that said more than the theorems above:
+The old audit rows of Ops 2, 16, 17 and 19 that said more than the theorems above, and `close_reaped`:
 
-- CloseAccountAuthAndRentReturn: closePortfolio_empty, closeMarket_empty
+- CloseAccountAuthAndRentReturn: w143: Owner.closePortfolio_effect, Owner.closeMarket_effect; closePortfolio_empty,
+  closePortfolio_places, closeMarket_empty, closeMarket_counts
+- close_reaped: w143: Owner.closePortfolio_effect, Owner.closeMarket_effect; closePortfolio_empty, closeMarket_empty
 - CloseAccountRejectsUnauthorizedOrNonEmpty: closePortfolio_refused, closeMarket_refused (nobody signs for a market:
   decided by the user)
-- ResolveMarketTransitions: w143: End.resolveMarket_effect; resolve_noGain
+- ResolveMarketTransitions: w143: End.resolveMarket_effect; resolve_noGain, resolve_pots
 - ResolveMarketRejectsInvalid: resolve_refused
-- ClaimResolvedPayoutAndSolvency: w143: End.op17_claimResolved; claim_last; the ratio stays: claim_keeps of the branch
-  `wsteps-derive`
+- ClaimResolvedPayoutAndSolvency: w143: End.op17_claimResolved; claim_last; claim_both, claim_keeps, claim_auth and
+  claim_frame of the branch `wsteps-derive`
 - ClaimResolvedRejectsNonResolved: claim_refused
 - CreateMarketRejectsBadParams: createMarket_refused
 -/
@@ -119,14 +117,62 @@ theorem closeMarket_empty (only : CloseMkt.OnlyIf) (effect : CloseMkt.Effect) (d
     have zero : (0 : UInt64).toNat = 0 := rfl
     omega
 
+/-- A free place of a closed portfolio is all zeros, so also flat. -/
+theorem closePortfolio_places (only : ClosePfl.OnlyIf) (d : ClosePfl) (ok : d.ok) {dex : Pubkey}
+    (sane : Positions.Sane d.c d.pid dex) (mine : PortfolioOf d.c d.pid dex d.pfl.key) :
+    ∀ j < 8, positionIn d.pfl.old.data j = noPosition := fun j small => by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, free, -⟩ := only d ok
+  exact (sane.2.1 d.pfl.key mine).2.1 j small (free j small)
+
+/-- With `ExactCounts`, a closed market also counts no units and no open contracts. -/
+theorem closeMarket_counts (only : CloseMkt.OnlyIf) (effect : CloseMkt.Effect) (d : CloseMkt) (ok : d.ok)
+    (sane : Positions.Sane d.c d.pid d.mkt.before.dex) (exact_ : Exact.ExactCounts d.c d.pid d.mkt.before.dex) :
+    d.mkt.before.rawBasisLong = 0 ∧ d.mkt.before.rawBasisShort = 0 ∧
+    d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 := by
+  obtain ⟨-, -, -, -, -, genuine, -⟩ := only d ok
+  have none := (closeMarket_empty only effect d ok sane).2.2.2.2.2.2.2.2.1
+  have market : MarketOf d.c d.pid d.mkt.before.dex d.mkt.key := ⟨genuine.2.1, genuine.2.2.1, genuine.2.2.2, rfl⟩
+  obtain ⟨⟨ps, -, are, -, counted⟩, -⟩ := exact_
+  have zero : ∀ f : Rec.Leg → Nat, Positions.heldIn d.c ps d.mkt.key f = 0 := fun f => by
+    unfold Positions.heldIn
+    have each : ∀ p ∈ ps, (((Positions.positions d.c p).filter (·.market = d.mkt.key)).map f).sum = 0 := fun p in_ => by
+      have empty : (Positions.positions d.c p).filter (·.market = d.mkt.key) = [] :=
+        List.filter_eq_nil_iff.mpr fun l held => by
+          simpa using none p (are p in_) l held
+      rw [empty]; rfl
+    rw [List.map_congr_left (g := fun _ => 0) each]
+    rw [List.map_const', List.sum_replicate_nat, Nat.mul_zero]
+  have counts := counted d.mkt.key market
+  unfold Exact.Counted at counts
+  have same : marketAt d.c d.mkt.key = d.mkt.before := rfl
+  simp only [zero, same] at counts
+  have raw1 : d.mkt.before.rawBasisLong = 0 := UInt64.toNat.inj counts.1.symm
+  have raw2 : d.mkt.before.rawBasisShort = 0 := UInt64.toNat.inj counts.2.1.symm
+  have lim := sane.2.2.1 d.mkt.key market
+  rw [same] at lim
+  obtain ⟨-, -, -, le1, le2, -⟩ := lim
+  rw [raw1] at le1
+  rw [raw2] at le2
+  exact ⟨raw1, raw2, UInt64.le_antisymm le1 (UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)),
+    UInt64.le_antisymm le2 (UInt64.le_iff_toNat_le.mpr (Nat.zero_le _))⟩
+
+/-- Two accounts that are all different have different keys. -/
+theorem keys_apart {metas : List TxAccMeta} {h0 : 0 < metas.length} {h1 : 1 < metas.length}
+    (distinct : (metas.map (·.key)).Nodup) (same : metas[0].key = metas[1].key) : False := by
+  have l0 : 0 < (metas.map (·.key)).length := by rw [List.length_map]; exact h0
+  have l1 : 1 < (metas.map (·.key)).length := by rw [List.length_map]; exact h1
+  have keys : (metas.map (·.key))[0] = (metas.map (·.key))[1] := by
+    rw [List.getElem_map, List.getElem_map]; exact same
+  exact absurd ((List.Nodup.getElem_inj distinct).mp keys) (by decide)
+
 /-- The old refusals of a portfolio close. -/
 theorem closePortfolio_refused (only : ClosePfl.OnlyIf) (d : ClosePfl)
-    (bad : ¬ d.Distinct ∨ ¬ d.owner.signed ∨ d.pfl.before.owner ≠ d.owner.key ∨ d.pfl.before.capital ≠ 0) :
+    (bad : d.pfl.key = d.owner.key ∨ ¬ d.owner.signed ∨ d.pfl.before.owner ≠ d.owner.key ∨ d.pfl.before.capital ≠ 0) :
     ¬ d.ok ∧ d.after = d.c := by
   have no : ¬ d.ok := fun ok => by
     obtain ⟨-, distinct, -, -, -, signed, -, owner, capital, -⟩ := only d ok
     rcases bad with h | h | h | h
-    · exact h distinct
+    · exact keys_apart distinct h
     · exact h signed
     · exact h owner
     · exact h capital
@@ -134,11 +180,11 @@ theorem closePortfolio_refused (only : ClosePfl.OnlyIf) (d : ClosePfl)
 
 /-- A market that is not resolved is not closed. -/
 theorem closeMarket_refused (only : CloseMkt.OnlyIf) (d : CloseMkt)
-    (bad : ¬ d.Distinct ∨ d.mkt.before.status ≠ STATUS_RESOLVED) : ¬ d.ok ∧ d.after = d.c := by
+    (bad : d.mkt.key = d.dest.key ∨ d.mkt.before.status ≠ STATUS_RESOLVED) : ¬ d.ok ∧ d.after = d.c := by
   have no : ¬ d.ok := fun ok => by
     obtain ⟨-, distinct, -, -, -, -, resolved, -⟩ := only d ok
     rcases bad with h | h
-    · exact h distinct
+    · exact keys_apart distinct h
     · exact h resolved
   exact ⟨no, d.refused no⟩
 
@@ -247,6 +293,8 @@ end OldFromNewSimple
 
 #print axioms OldFromNewSimple.closePortfolio_empty
 #print axioms OldFromNewSimple.closeMarket_empty
+#print axioms OldFromNewSimple.closePortfolio_places
+#print axioms OldFromNewSimple.closeMarket_counts
 #print axioms OldFromNewSimple.closePortfolio_refused
 #print axioms OldFromNewSimple.closeMarket_refused
 #print axioms OldFromNewSimple.resolve_noGain
