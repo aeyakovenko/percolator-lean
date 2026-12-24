@@ -3,7 +3,7 @@ import LeanSVM.Verify.HandlerMeets
 import Percolator.Core.Proofs.Records
 import Percolator.Insurance.Audit.InsuranceDeposit
 import Percolator.Insurance.Proofs.ClosePromises
-import Percolator.Insurance.Proofs.DepositStages
+import Percolator.Insurance.Proofs.DepositRun
 
 /-!
 # Percolator.Insurance.Proofs.DepositAllowed
@@ -31,7 +31,7 @@ theorem sized : Handler.WellSized depositCpi := by
       | decide
       | exact Nat.le_of_ble_eq_true rfl
 
-theorem safe (now : UInt64) : (deposit now).toUpdateN.Safe := DepositStages.deposit_safe
+theorem safe (now : UInt64) : (deposit now).toUpdateN.Safe := DepositRun.deposit_safe
 theorem bounded (now : UInt64) : (deposit now).toUpdateN.Bounded := DepositRun.deposit_bounded
 
 /-- What the handler reads. -/

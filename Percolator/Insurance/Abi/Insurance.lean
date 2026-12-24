@@ -1,4 +1,4 @@
-import Percolator.Insurance.Audit.Insurance
+import Percolator.InsuranceModule
 import Percolator.Records
 import LeanSVM.Svm.WitnessKit
 
@@ -19,12 +19,39 @@ Canonical account fixtures and executable `#guard` ABI tests directly exercising
 namespace Percolator.Insurance.Abi
 
 open LeanSVM LeanSVM.Verify LeanSVM.Svm.WitnessKit
-open Percolator Percolator.InsuranceModule Percolator.Insurance.Audit
+open Percolator Percolator.InsuranceModule
+
+def initPoolMetas (pool payer mkt dex quoteMint percProg : Pubkey) : List TxAccMeta :=
+  [⟨pool, true⟩, ⟨payer, true⟩, ⟨mkt, false⟩, ⟨dex, false⟩,
+   ⟨quoteMint, false⟩, ⟨percProg, false⟩, ⟨Pubkey.zero, false⟩]
+
+def requestWithdrawMetas (pool receipt owner mkt : Pubkey) : List TxAccMeta :=
+  [⟨pool, false⟩, ⟨receipt, true⟩, ⟨owner, false⟩, ⟨mkt, false⟩]
+
+def requestWithdrawIx (reqShares : UInt64) : ByteArray :=
+  ⟨⟨[4] ++ u64ToLeBytes reqShares⟩⟩
+
+def cancelWithdrawMetas (receipt owner : Pubkey) : List TxAccMeta :=
+  [⟨receipt, true⟩, ⟨owner, false⟩]
+
+def cancelWithdrawIx : ByteArray := ⟨#[5]⟩
 
 def closeReceiptMetas (receipt owner : Pubkey) : List TxAccMeta :=
   [⟨receipt, true⟩, ⟨owner, true⟩]
 
 def closeReceiptIx : ByteArray := ⟨#[3]⟩
+
+/-! ### The layouts, in plain numbers -/
+
+#guard [Rec.Receipt.size, Rec.Receipt.sharesOff, Rec.Receipt.poolOff, Rec.Receipt.ownerOff,
+    Rec.Receipt.lastDepositSlotOff, Rec.Receipt.pendingWithdrawSharesOff, Rec.Receipt.withdrawUnlockSlotOff, Rec.Receipt.startSlotOff,
+    Rec.Receipt.withdrawRequestSlotOff, Rec.Receipt.exitCapPayoutOff, Rec.Receipt.minSharesOff] ==
+  [136, 8, 16, 48, 80, 88, 96, 104, 112, 120, 128]
+#guard [Rec.Pool.size, Rec.Pool.bumpOff, Rec.Pool.poolKindOff, Rec.Pool.cooldownSlotsOff, Rec.Pool.totalSharesOff,
+    Rec.Pool.percolatorProgOff, Rec.Pool.dexOff, Rec.Pool.marketOff, Rec.Pool.quoteMintOff,
+    Rec.Pool.withdrawDelaySlotsOff, Rec.Pool.marketIdOff] ==
+  [168, 4, 5, 8, 16, 24, 56, 88, 120, 152, 160]
+#guard Rec.Receipt.marker == 0x52534E49 && Rec.Pool.marker == 0x50534E49
 
 /-! ### Canonical Fixture Keys (Including Real Off-Curve `InsPool` PDA) -/
 
@@ -71,32 +98,32 @@ def mkInsMktAcct (mktId ins fronted : UInt64) : ChainAcct :=
 
 def mkInsPoolAcct (totShares delay mktId : UInt64) : ChainAcct :=
   ⟨insPoolKey, insPid, insPoolRent,
-    patchFieldList InsPoolOff.size.toNat
-      [ (InsPoolOff.magic.toNat, u32ToLeBytes MAGIC_INS_POOL)
-      , (InsPoolOff.bump.toNat, [insPoolBump])
-      , (InsPoolOff.poolKind.toNat, [0])
-      , (InsPoolOff.cooldownSlots.toNat, u64ToLeBytes insPoolCooldown)
-      , (InsPoolOff.totalShares.toNat, u64ToLeBytes totShares)
-      , (InsPoolOff.percolatorProg.toNat, pubkeyToBytes insCoreProgKey)
-      , (InsPoolOff.dex.toNat, pubkeyToBytes insDexKey)
-      , (InsPoolOff.market.toNat, pubkeyToBytes insMktKey)
-      , (InsPoolOff.quoteMint.toNat, pubkeyToBytes insMintKey)
-      , (InsPoolOff.withdrawDelaySlots.toNat, u64ToLeBytes delay)
-      , (InsPoolOff.marketId.toNat, u64ToLeBytes mktId) ], false⟩
+    patchFieldList Rec.Pool.size.toNat
+      [ (0, u32ToLeBytes Rec.Pool.marker)
+      , (Rec.Pool.bumpOff.toNat, [insPoolBump])
+      , (Rec.Pool.poolKindOff.toNat, [0])
+      , (Rec.Pool.cooldownSlotsOff.toNat, u64ToLeBytes insPoolCooldown)
+      , (Rec.Pool.totalSharesOff.toNat, u64ToLeBytes totShares)
+      , (Rec.Pool.percolatorProgOff.toNat, pubkeyToBytes insCoreProgKey)
+      , (Rec.Pool.dexOff.toNat, pubkeyToBytes insDexKey)
+      , (Rec.Pool.marketOff.toNat, pubkeyToBytes insMktKey)
+      , (Rec.Pool.quoteMintOff.toNat, pubkeyToBytes insMintKey)
+      , (Rec.Pool.withdrawDelaySlotsOff.toNat, u64ToLeBytes delay)
+      , (Rec.Pool.marketIdOff.toNat, u64ToLeBytes mktId) ], false⟩
 
 def mkInsReceiptAcct (owner : Pubkey) (shares pending unlock reqSlot exitCap startSlot : UInt64)
     (lamports : UInt64 := 1_500_000) : ChainAcct :=
   ⟨insReceiptKey, insPid, lamports,
-    patchFieldList InsRecOff.size.toNat
-      [ (InsRecOff.magic.toNat, u32ToLeBytes MAGIC_INS_RECPT)
-      , (InsRecOff.shares.toNat, u64ToLeBytes shares)
-      , (InsRecOff.pool.toNat, pubkeyToBytes insPoolKey)
-      , (InsRecOff.owner.toNat, pubkeyToBytes owner)
-      , (InsRecOff.pendingWithdrawShares.toNat, u64ToLeBytes pending)
-      , (InsRecOff.withdrawUnlockSlot.toNat, u64ToLeBytes unlock)
-      , (InsRecOff.startSlot.toNat, u64ToLeBytes startSlot)
-      , (InsRecOff.withdrawRequestSlot.toNat, u64ToLeBytes reqSlot)
-      , (InsRecOff.exitCapPayout.toNat, u64ToLeBytes exitCap) ], false⟩
+    patchFieldList Rec.Receipt.size.toNat
+      [ (0, u32ToLeBytes Rec.Receipt.marker)
+      , (Rec.Receipt.sharesOff.toNat, u64ToLeBytes shares)
+      , (Rec.Receipt.poolOff.toNat, pubkeyToBytes insPoolKey)
+      , (Rec.Receipt.ownerOff.toNat, pubkeyToBytes owner)
+      , (Rec.Receipt.pendingWithdrawSharesOff.toNat, u64ToLeBytes pending)
+      , (Rec.Receipt.withdrawUnlockSlotOff.toNat, u64ToLeBytes unlock)
+      , (Rec.Receipt.startSlotOff.toNat, u64ToLeBytes startSlot)
+      , (Rec.Receipt.withdrawRequestSlotOff.toNat, u64ToLeBytes reqSlot)
+      , (Rec.Receipt.exitCapPayoutOff.toNat, u64ToLeBytes exitCap) ], false⟩
 
 def mkCoreProgAcct : ChainAcct :=
   ⟨insCoreProgKey, Pubkey.zero, 1, ByteArray.empty, true⟩
@@ -166,12 +193,12 @@ private def initIxOk : ByteArray :=
   let (rc, c') := runEntry c initMs [insPayerKey] initIxOk
   match c'.accts insNewPoolKey with
   | some p =>
-    let pv := InsPoolView.readBytes p.data
-    rc == 0 && p.owner == insPid && p.data.size == InsPoolOff.size.toNat &&
-      p.lamports == insPoolRent && pv.magic == MAGIC_INS_POOL && pv.bump == 254 &&
-      pv.kind == 0 && pv.totalShares == 0 && pv.core == insCoreProgKey &&
+    let pv := Rec.Pool.readBytes p.data
+    rc == 0 && p.owner == insPid && p.data.size == Rec.Pool.size.toNat &&
+      p.lamports == insPoolRent && byteArrayReadU32 p.data 0 == Rec.Pool.marker && pv.bump == 254 &&
+      pv.poolKind == 0 && pv.totalShares == 0 && pv.percolatorProg == insCoreProgKey &&
       pv.dex == insDexKey && pv.market == insMktKey && pv.quoteMint == insMintKey &&
-      pv.delay == insPoolDelay && pv.marketId == insMktId
+      pv.withdrawDelaySlots == insPoolDelay && pv.marketId == insMktId
   | none => false
 
 -- Happy transfer-funded Op 0 tops up rent via SystemProgram::Transfer + Allocate + Assign
@@ -182,7 +209,7 @@ private def initIxOk : ByteArray :=
   | some p, some py =>
     rc == 0 && p.owner == insPid && p.lamports == insPoolRent &&
       py.lamports == 5_000_000 - (insPoolRent - 1_000_000) &&
-      (InsPoolView.readBytes p.data).magic == MAGIC_INS_POOL
+      byteArrayReadU32 p.data 0 == Rec.Pool.marker
   | _, _ => false
 
 -- Unsigned payer rejected with `Err.missingRequiredSignature`
@@ -234,9 +261,9 @@ private def reqMs : List TxAccMeta :=
   let (rc, c') := runEntry c reqMs [insOwnerKey] (requestWithdrawIx 400)
   match c'.accts insReceiptKey with
   | some r =>
-    let rv := InsReceiptView.readBytes r.data
-    rc == 0 && rv.pending == 400 && rv.requestSlot == 50 && rv.unlock == 150 &&
-      rv.exitCap == 2_400 && rv.shares == 1_000
+    let rv := Rec.Receipt.readBytes r.data
+    rc == 0 && rv.pendingWithdrawShares == 400 && rv.withdrawRequestSlot == 50 && rv.withdrawUnlockSlot == 150 &&
+      rv.exitCapPayout == 2_400 && rv.shares == 1_000
   | none => false
 
 -- Reincarnated market (`marketId` mismatch) rejected with `PErr.marketMismatch`
@@ -279,9 +306,9 @@ private def cancelMs : List TxAccMeta := cancelWithdrawMetas insReceiptKey insOw
   let (rc, c') := runEntry c cancelMs [insOwnerKey] cancelWithdrawIx
   match c'.accts insReceiptKey with
   | some r =>
-    let rv := InsReceiptView.readBytes r.data
-    rc == 0 && rv.pending == 0 && rv.unlock == 0 && rv.requestSlot == 0 &&
-      rv.exitCap == 0 && rv.startSlot == 77 && rv.shares == 1_000
+    let rv := Rec.Receipt.readBytes r.data
+    rc == 0 && rv.pendingWithdrawShares == 0 && rv.withdrawUnlockSlot == 0 && rv.withdrawRequestSlot == 0 &&
+      rv.exitCapPayout == 0 && rv.startSlot == 77 && rv.shares == 1_000
   | none => false
 
 -- Unsigned Op 5 rejected with `Err.missingRequiredSignature`
@@ -325,8 +352,8 @@ private def depositTestAccts (ins fronted : UInt64) : List ChainAcct :=
   let (rc, c') := runEntry c depositMs [insOwnerKey] (depositIxMin 5_000 0)
   match c'.accts insPoolKey, c'.accts insReceiptKey with
   | some p, some r =>
-    rc == PErr.nonzeroState && (InsPoolView.readBytes p.data).totalShares == 2_000 &&
-      (InsReceiptView.readBytes r.data).shares == 1_000
+    rc == PErr.nonzeroState && (Rec.Pool.readBytes p.data).totalShares == 2_000 &&
+      (Rec.Receipt.readBytes r.data).shares == 1_000
   | _, _ => false
 
 -- Same fixture with `mkt.insFronted = 0` passes that check and reaches `IErr.minSharesNotMet` (510)

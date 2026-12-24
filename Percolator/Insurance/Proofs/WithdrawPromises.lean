@@ -325,6 +325,15 @@ theorem othersDoNotLose : Withdraw.OthersDoNotLose := fun d ok => by
   rw [Nat.mul_sub, Nat.sub_mul, Nat.mul_comm d.cash d.shares]
   exact Nat.sub_le_sub_left most_ _
 
+/-- After the handler's own writes, the call takes nothing from the accounts of this program. -/
+theorem ours_kept (ok : d.ok) : ∃ v b, d.KeepsOurs { withdraw kind d.c.slot with } v b := by
+  have done := (did d ok).1
+  obtain ⟨_, _, _, v, new, read, computed⟩ := ((allowed_iff d).mpr done).1
+  have other : d.core.key ≠ d.pid := done.1.2.2.2.2.2.2.2.2.2.2.2.2.1
+  exact ⟨v, new, d.signed_calls_keep_ours (fun _ => withdraw kind) dispatch_rows (row kind) (fun _ => safe kind _)
+    (fun _ => bounded kind _) (sized kind) other ok read computed (unsigned := fun _ _ _ => rfl)
+    (room := room kind)⟩
+
 theorem nothingElse : Withdraw.NothingElse := fun {kind} d ok => ⟨fun k out => by
   simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out
   obtain ⟨a, b, m, t, v⟩ := out
@@ -333,13 +342,8 @@ theorem nothingElse : Withdraw.NothingElse := fun {kind} d ok => ⟨fun k out =>
     simp [a, b]
   · change k ∉ [d.mkt.key, d.dest.key, d.vault.key]
     simp [m, t, v], fun q pool receipt own => by
-  have done := (did d ok).1
-  obtain ⟨_, _, _, v, new, read, computed⟩ := ((allowed_iff d).mpr done).1
-  have other : d.core.key ≠ d.pid := done.1.2.2.2.2.2.2.2.2.2.2.2.2.1
-  exact (d.signed_calls_keep_ours (fun _ => withdraw kind) dispatch_rows (row kind) (fun _ => safe kind _)
-    (fun _ => bounded kind _) (sized kind) other ok read computed (unsigned := fun _ _ _ => rfl)
-    (room := room kind)).others d
-    (fun i => match i with
+  obtain ⟨_, _, kept⟩ := ours_kept d ok
+  exact kept.others d (fun i => match i with
       | 0 => pool
       | 1 => receipt) own⟩
 

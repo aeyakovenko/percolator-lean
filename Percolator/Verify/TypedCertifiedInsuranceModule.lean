@@ -1,40 +1,65 @@
 import LeanSVM.Verify.CheckedDispatch
-import Percolator.Verify.AbstractInsuranceSpecs
+import Percolator.Insurance.Proofs.WithdrawPromises
 
 /- Checked InsuranceModule handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedInsuranceModule
-open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.WireAuto
+open LeanSVM LeanSVM.Input LeanSVM.Verify
+open LeanSVM.Verify.CallRecord LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.InsuranceModule LeanSVM.Verify.CheckedDispatch
-open Percolator.Verify.AbstractInsuranceSpecs (compiled_withdraw_timer_gate compiled_withdraw_consumes_pending
-  compiled_withdraw_exact_payout
-  compiled_withdraw_live_binds_marketId)
-def expectedElfSize : Nat := 32296
-def expectedSha256Hex : String := "efd08690941d5004fc127eb96fd9619bd955611036a7cc36455b863cdc8ea434"
-def rows : OpcodeRows :=
-  [(0, handleInitPool), (1, depositEntry),
-    (2, handleWithdraw), (3, closeReceiptEntry),
-    (4, requestEntry), (5, cancelEntry), (6, forfeitEntry)]
+open Percolator.Insurance.Audit (Withdraw)
+open Percolator.Insurance.Proofs.WithdrawPromises (onlyAndAlways)
+
+def expectedElfSize : Nat := 46864
+def expectedSha256Hex : String := "af3a8c8143128a311a89009c5f970b6d40c71d5a79ec0c754314b67a08aa4180"
+
+/-- One row for each opcode, the program's own table. -/
+def rows : OpcodeRows := InsuranceModule.rows
+
 checked_dispatch dispatch_eq_of_opcode for InsuranceModule.dispatch with rows else PErr.invalidInstruction
   cursor_replay certified_insuranceModule_full_cursor_replay_chain_commit
     at expectedElfSize expectedSha256Hex
-  reject_from 7 as certified_insuranceModule_unknown_opcode_rejects
-variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
-  {x : Input} {s post : SvmState} (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x s)
+  reject_from 9 as certified_insuranceModule_unknown_opcode_rejects
 
-/-- Certified-ELF `Withdraw` (Op 2, insurance and buffer pools): a succeeding withdrawal passes the timer
-    gate, consumes the pending request, pays the exact pro-rata payout and binds a paying market to the pool's
-    `marketId`. -/
-theorem certified_insuranceModule_withdraw_sound (hOp : OpcodeInput 2 x.ptr s)
-    (hLo : 888 < s.stackSp.toNat) (hHi : s.stackSp.toNat ≤ STACK_MEM_HI.toNat)
-    {k : UInt8} (hK : peekPoolKind x.ptr s = .ok k s)
-    (hRun : handleWithdraw x.ptr s = .ok () post) :
+variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
+  {x : Input} {s post : SvmState}
+
+/-- A run of the program on a withdrawal that succeeds, from the serialized accounts of `c`, is one `Withdraw` in the
+    words of the promises, it is allowed, and the state it commits is this run's. The called program behaves as Solana
+    allows (`CpiPolicyNested`). -/
+theorem withdraw_of_run {kind : PoolKind} {pid : Pubkey} {signers : List Pubkey} {metas : List TxAccMeta}
+    {data : ByteArray} {c : Chain} {cpi : VerifyCpiHandler} (policy : CpiPolicyNested pid cpi)
+    (bounds : AgaveTxBounds c metas signers data) (opcode : 0 < data.size ∧ byteArrayRead data 0 = kind.withdrawOp)
+    (ok : dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers data pid cpi) = .ok () post) :
+    ∃ d : Withdraw kind, d.c = c ∧ d.metas = metas ∧ d.sg = signers ∧ d.ix = data ∧ d.pid = pid ∧
+      d.committed = commitIx c metas signers post ∧ d.ok ∧ d.Allowed := by
+  let start := serializeTxWithCpi c metas signers data pid cpi
+  let any : Attempt dispatch kind.withdrawOp 0 :=
+    { c := c, pid := pid, sg := signers, ix := data, metas := metas, cpi := cpi, linked := start.linkedCalleeProgs,
+      returns := start.cpiReturnDataHandler, enough := Nat.zero_le _, fits := bounds, opcode := opcode,
+      policy := policy, unlinked := unlinked_nil }
+  have count := onlyAndAlways.1 kind any ⟨post, ok⟩
+  let d : Withdraw kind := { any with enough := Nat.le_of_eq count.symm }
+  have run : dispatch ACC_MEM_LO d.start = .ok () post := ok
+  have after : d.committed = commitIx c metas signers post := by
+    show (match dispatch ACC_MEM_LO d.start with
+      | .ok _ post => commitIx d.c d.metas d.sg post
+      | .err _ _ => d.c) = _
+    rw [run]
+  exact ⟨d, rfl, rfl, rfl, rfl, rfl, after, ⟨post, run⟩, (onlyAndAlways.2 d).1 ⟨post, run⟩⟩
+
+/-- Certified-ELF `Withdraw` (Op 2 for insurance, Op 8 for a buffer): the deployed program ends with the state of this
+    run, which is that of an allowed `Withdraw`. Everything else about it is in `Withdraw.Promises`. -/
+theorem certified_insuranceModule_withdraw_sound {kind : PoolKind}
+    (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x s)
+    {pid : Pubkey} {signers : List Pubkey} {metas : List TxAccMeta} {data : ByteArray} {c : Chain}
+    {cpi : VerifyCpiHandler} (atInput : x.ptr = ACC_MEM_LO)
+    (start : s = serializeTxWithCpi c metas signers data pid cpi) (policy : CpiPolicyNested pid cpi)
+    (bounds : AgaveTxBounds c metas signers data)
+    (opcode : 0 < data.size ∧ byteArrayRead data 0 = kind.withdrawOp) (ok : dispatch x.ptr s = .ok () post) :
     HandlerGuarantee InsuranceModule.entrypoint obs post
-      (And.intro (compiled_withdraw_timer_gate hLo hHi hK hRun)
-        (And.intro (compiled_withdraw_consumes_pending hLo hHi hK hRun)
-          (And.intro (compiled_withdraw_exact_payout hLo hHi hK hRun)
-            (compiled_withdraw_live_binds_marketId hLo hHi hK hRun)))) :=
-  .of_dispatch ((dispatch_eq_of_opcode hOp).trans hRun)
+      (withdraw_of_run policy bounds opcode (start ▸ atInput ▸ ok)) :=
+  .of_dispatch ok
 
 end Percolator.Verify.TypedCertifiedInsuranceModule
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedInsuranceModule."

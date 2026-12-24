@@ -20,11 +20,11 @@ holds old and new code side by side, so it gets no number.
 | Core | 0 of 21 | in transition | in transition |
 | Insurance | 5 of 9 | in transition | in transition |
 | Governance | 8 of 10 | in transition | in transition |
-| Incentives | 14 of 14 | 2,103 | 1,231 |
+| Incentives | 14 of 14 | 2,065 | 1,231 |
 | Reward | 0 of 5 | in transition | in transition |
 | OracleAdapter, EwmaOracle | 2 of 5 | in transition | in transition |
 | PropAmm, LimitMatcher | 3 of 9 | in transition | in transition |
-| **All finished** | | **2,103** | **1,231** |
+| **All finished** | | **2,065** | **1,231** |
 
 For comparison, their proofs, which nobody has to read: 15,180 lines.
 <!-- end lines -->
