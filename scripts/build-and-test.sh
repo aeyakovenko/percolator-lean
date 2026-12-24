@@ -49,7 +49,7 @@ build Percolator.PropAmm Percolator.PropAmm.entry -o build/propamm.so --certify
 build Percolator.Oracle.Impl.Adapter Percolator.Oracle.Adapter.entrypoint -o build/oracle_adapter.so --certify
 build Percolator.Reward.Impl.Module Percolator.Reward.Handlers.entrypoint -o build/reward_module.so --certify
 build Percolator.InsuranceModule Percolator.InsuranceModule.entrypoint -o build/insurance_module.so --certify
-build Percolator.TestMatcher Percolator.TestMatcher.entry -o build/test_matcher.so --certify
+build Percolator.TestMatcher Percolator.TestMatcher.entry -o build/test_matcher.so --certify --require-read-bounds
 build Percolator.LimitBook Percolator.LimitBook.entry -o build/limit_book.so --certify
 build Percolator.EwmaOracle Percolator.EwmaOracle.entrypoint -o build/ewma_oracle.so --certify
 build Percolator.GovernanceModule Percolator.GovernanceModule.entrypoint -o build/governance_module.so --certify
