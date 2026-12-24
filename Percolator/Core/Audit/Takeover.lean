@@ -191,4 +191,15 @@ def OnlyTheseAccounts : Prop := ∀ r : Call, r.Happened →
   ∀ dex vault, vault ∉ [r.hit.market, r.loser.key, r.taker.key] →
     MoneyBooked r.pid dex vault [r.hit.market, r.loser.key, r.taker.key] r.c r.after
 
+def Promises : Prop := OnlyIf ∧ Works ∧ TakesWhatIsNeeded ∧ EveryPieceHelps ∧ NoTinyPieces ∧ TheFee ∧
+  PiecesCostNoMore ∧ OnlyThisPositionMoves ∧ MarketStays ∧ OthersKeepTheirs ∧ TakerCanCarryIt ∧ OnlyTheseAccounts
+
+/-- The sentences are about something: a piece, with a fee, that leaves a full lock; a whole position; and a takeover
+    that only the rule of three fifths allows. -/
+def PromisesNV : Prop :=
+  (∃ r : Call, r.Happened ∧ r.hit.x'.side ≠ SIDE_FLAT ∧ r.hit.x'.lockedMm = r.hit.x'.cachedMm ∧
+    cash r.taker.before < cash r.taker.after) ∧
+  (∃ r : Call, r.Happened ∧ r.hit.x'.side = SIDE_FLAT) ∧
+  ∃ r : Call, r.Happened ∧ r.loser.before.totalMm.toNat ≤ cash r.loser.before + r.hit.gains r.loser.key
+
 end Percolator.Core.Audit.TakeoverText
