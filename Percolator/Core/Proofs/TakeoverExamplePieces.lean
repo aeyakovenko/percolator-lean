@@ -106,7 +106,7 @@ theorem general (c : Chain) (sane : Sane c (key 1) (key 10)) (a : UInt64) (mk : 
       s.pid = key 1 ∧ s.metas = metas mk ∧ s.ix = data a mk := by
   obtain ⟨ok, after, slot⟩ := shown fits is held
   have happened : (callOf c a mk fits).Happened := ⟨ok, sane⟩
-  have sane2 := (Percolator.Core.Proofs.TakeoverCalls.onlyTheseAccounts _ happened).2.2.2.2.2.2.1
+  have sane2 := Percolator.Core.Proofs.TakeoverCalls.sane_after _ happened
   -- the second call starts from the chain that the first one left
   have same : written (callOf c a mk fits).after a mk = some p := (written_same after slot _ _).trans is2
   have held2' : heldBy (callOf c a mk fits).after p := fun k mem => by

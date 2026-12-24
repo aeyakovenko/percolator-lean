@@ -205,25 +205,18 @@ theorem onlyTheseAccounts {h : Hit} (done : Done h) (sane : Sane h.before h.pid 
     (∀ k, k ∉ [h.market, h.loser, h.taker] → h.after.acctOrEmpty k = h.before.acctOrEmpty k) ∧
     (∀ k ∈ [h.market, h.loser, h.taker], TradeDone.SameAccount h.before h.after k) ∧
     OnlySums (portfolioAt h.before h.loser) (portfolioAt h.after h.loser) ∧
-    OnlySums (portfolioAt h.before h.taker) (portfolioAt h.after h.taker) ∧ Sane h.after h.pid h.dex ∧
-    ∀ dex vault, vault ∉ [h.market, h.loser, h.taker] →
-      MoneyBooked h.pid dex vault [h.market, h.loser, h.taker] h.before h.after := by
+    OnlySums (portfolioAt h.before h.taker) (portfolioAt h.after h.taker) ∧ Sane h.after h.pid h.dex := by
   have only : ∀ k, k ∉ [h.market, h.loser, h.taker] → h.after.acctOrEmpty k = h.before.acctOrEmpty k :=
     fun k out => by
       simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out
       exact stranger done out.2.1 out.2.2 out.1
   have loser := party done (.inl rfl)
   have taker := party done (.inr rfl)
-  refine ⟨only, fun k mem => ?_, loser.2.1, taker.2.1, sane_after done sane once, fun dex vault out => ?_⟩
+  refine ⟨only, fun k mem => ?_, loser.2.1, taker.2.1, sane_after done sane once⟩
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with rfl | rfl | rfl
     · exact (market_after done sane).1
     · exact loser.1
     · exact taker.1
-  have money := records_booked done sane dex
-  have same : tokens h.after vault = tokens h.before vault := by
-    unfold tokens
-    rw [only vault out]
-  exact ⟨by rw [money.1, same], money.2⟩
 
 end Percolator.Core.Proofs.TakeoverDone

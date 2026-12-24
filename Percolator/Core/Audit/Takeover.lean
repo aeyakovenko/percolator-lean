@@ -15,7 +15,8 @@ A position worth less than one contract cannot be taken over. Anybody closes it 
 nothing else from it (sentence 6 there). A position whose owner is broke is closed by Op 12.
 
 There is one predicate `Allowed`: every successful call meets it (1), and a call that meets it succeeds if the taker has
-the money (2). Then what the call does. -/
+the money (2). Then what the call does.
+Every sentence assumes a sane DEX (`Sane`). It stays sane, and its vault holds what it owes: `Headline` 0 and 0b. -/
 set_option autoImplicit false
 namespace Percolator.Core.Audit.TakeoverText
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.Core Percolator.Core.Impl
@@ -177,14 +178,14 @@ def TakerCanCarryIt : Prop := ∀ r : Call, r.Happened → let t := r.taker.afte
   TradeText.initialMargins r.after r.taker.key ≤ cash t + TradeText.credit r.after r.taker.key
 
 /-- 12. Only the market and the two portfolios change, and of them only the data: they keep their SOL, their owner and
-    their size. No tokens move. The rest of both portfolios stays: owner, dex and matcher. What these sentences assume
-    is true again afterwards. -/
+    their size. No tokens move. They are still a market and portfolios of this DEX, and the rest of both portfolios
+    stays: owner, dex and matcher. -/
 def OnlyTheseAccounts : Prop := ∀ r : Call, r.Happened →
   r.OnlyChanges [r.hit.market, r.loser.key, r.taker.key] ∧
   (∀ m ∈ r.markets, m.OnlyDataChanges) ∧ r.loser.OnlyDataChanges ∧ r.taker.OnlyDataChanges ∧
-  OnlySums r.loser.before r.loser.after ∧ OnlySums r.taker.before r.taker.after ∧ Sane r.after r.pid r.dex.key ∧
-  ∀ dex vault, vault ∉ [r.hit.market, r.loser.key, r.taker.key] →
-    MoneyBooked r.pid dex vault [r.hit.market, r.loser.key, r.taker.key] r.c r.after
+  OnlySums r.loser.before r.loser.after ∧ OnlySums r.taker.before r.taker.after ∧
+  MarketOf r.after r.pid r.dex.key r.hit.market ∧
+  PortfolioOf r.after r.pid r.dex.key r.loser.key ∧ PortfolioOf r.after r.pid r.dex.key r.taker.key
 
 def Promises : Prop := OnlyIf ∧ Works ∧ TakesWhatIsNeeded ∧ EveryPieceHelps ∧ NoTinyPieces ∧ TheFee ∧
   PiecesCostNoMore ∧ OnlyThisPositionMoves ∧ MarketStays ∧ OthersKeepTheirs ∧ TakerCanCarryIt ∧ OnlyTheseAccounts

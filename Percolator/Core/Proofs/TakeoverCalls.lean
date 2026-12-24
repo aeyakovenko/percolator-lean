@@ -345,6 +345,11 @@ theorem onlyIf : OnlyIf := fun r happened => by
   have up := d.done.upToDate
   exact ⟨d.accounts, d.size, d.one, d.owner.1, d.owner.2, up.1, up.2, n⟩
 
+/-- A successful takeover leaves the DEX sane. -/
+theorem sane_after (r : Call) (happened : r.Happened) : Sane r.after r.pid r.dex.key := by
+  have d := does r happened
+  exact TakeoverDone.sane_after d.done happened.2 (TakeoverDone.once_after d.done happened.2 d.signed)
+
 /-- 12. -/
 theorem onlyTheseAccounts : OnlyTheseAccounts := fun r happened => by
   have d := does r happened
@@ -358,7 +363,9 @@ theorem onlyTheseAccounts : OnlyTheseAccounts := fun r happened => by
       MarketOf r.c r.pid r.dex.key m.key ∨ PortfolioOf r.c r.pid r.dex.key m.key →
       TradeDone.SameAccount r.c r.after m.key → (r.accountAt m read).OnlyDataChanges := fun R m read is same =>
     ⟨rich _ is, d.data _ (rich _ is), same.2.2.1⟩
-  refine ⟨fun k out => ?_, fun m mem => ?_, ?_, ?_, all.2.2.1, all.2.2.2.1, all.2.2.2.2.1, all.2.2.2.2.2⟩
+  refine ⟨fun k out => ?_, fun m mem => ?_, ?_, ?_, all.2.2.1, all.2.2.2.1,
+    (TakeoverDone.kinds_after d.done sane _).1.mpr d.done.records.2.2, (TakeoverDone.kinds_after d.done sane _).2.1.mpr isL,
+    (TakeoverDone.kinds_after d.done sane _).2.1.mpr isT⟩
   · rw [← d.now]
     exact all.1 k out
   · obtain ⟨t, at_, rfl⟩ := List.mem_map.mp mem
