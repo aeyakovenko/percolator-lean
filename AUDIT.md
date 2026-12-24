@@ -130,7 +130,7 @@ python3 -B scripts/check_certified_artifacts.py --check-build-dir build
 * [how old a "young" price can be](Percolator/Core/Audit/Portfolio.lean) (`ClosedAtAYoungPrice`)
 * [a stranger may choose when a dead position ends](Percolator/Core/Audit/ClearPosition.lean) (`OnlyDeadOrWindingDown`)
 * [credit for unpaid gains is an estimate, not a reservation](Percolator/Core/Audit/TradeWords.lean) (`credit`)
-* [a second market with an old price can hold up your exit](Percolator/Core/Audit/Exit.lean) (`NobodyStuck`)
+* [a second market with an old price can hold up your exit](Percolator/Core/Audit/Exit.lean) (`OthersAreYoung`)
 * [what is left of cross margin](Percolator/Core/Audit/Headline.lean) ("WHAT IS LEFT" at the top)
 
 **A pool investor** (insurance or buffer) should read the trader's list and:
