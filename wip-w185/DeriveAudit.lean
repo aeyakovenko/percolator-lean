@@ -38,7 +38,7 @@ The market-and-insurance laws of Core (`PromiseCoreMktInsLaw`). `OldFromNewHisto
 35c2ee96, `wip-w143/derive/Histories.lean`).
 
 tx_insDeposit_refines_gen: Percolator.Insurance.Audit.Deposit.TheMoneyArrives with PoolHasMore and ReceiptHasMore
-  (the premise is now CoreIsDeployed, not a contract about what Core credits)
+  (in the new page's words, not derived from the old statement: the premise is now CoreIsDeployed)
 core_op_mktInsStepLaw: weaker: OldFromNewHistories.insurance_law and resolved_stays, stated for markets with an insurance key
 core_dispatch_mktInsStepLaw: weaker: as core_op_mktInsStepLaw
   A market without an insurance key can hold insurance (it need not stay 0). `Headline.InsuranceFallsOnlyByItsKey` says

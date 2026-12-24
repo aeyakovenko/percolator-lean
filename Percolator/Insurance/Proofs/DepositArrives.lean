@@ -38,6 +38,7 @@ theorem coreTakes (kind : PoolKind) {core dex market owner source mint vault tok
         (vault, true, false), (token, false, false)] c c') :
     Transferred c c' (Percolator.Rec.Dex.readBytes (c.acctOrEmpty dex).data).quoteMint source vault owner amount ∧
     mint = (Percolator.Rec.Dex.readBytes (c.acctOrEmpty dex).data).quoteMint ∧
+    vault = (Percolator.Rec.Dex.readBytes (c.acctOrEmpty dex).data).vaultPda ∧
     c'.acctOrEmpty market = { c.acctOrEmpty market with data := (c'.acctOrEmpty market).data } ∧
     (c'.acctOrEmpty market).data.size = (c.acctOrEmpty market).data.size ∧
     (c.acctOrEmpty market).data.size = Percolator.Rec.Market.size.toNat ∧
@@ -56,7 +57,7 @@ theorem coreTakes (kind : PoolKind) {core dex market owner source mint vault tok
     unfold Attempt.committed
     rw [entry]
   have allowed := Percolator.Core.Audit.PayIn.allowedOfOk (goalOf kind) d ok
-  obtain ⟨_, _, _, _, _, _, _, takes, _, _, mintIs, _, _, _, _, room⟩ := allowed
+  obtain ⟨_, _, _, _, _, _, _, takes, _, vaultIs, mintIs, _, _, _, _, room⟩ := allowed
   have sized : (c.acctOrEmpty market).data.size = Percolator.Rec.Market.size.toNat := by
     cases kind
     all_goals exact takes.1.2.2.1
@@ -69,7 +70,7 @@ theorem coreTakes (kind : PoolKind) {core dex market owner source mint vault tok
   rw [show d.amount = amount from amountIs] at paid room got
   rw [new] at only size got
   rw [← committed]
-  refine ⟨paid, mintIs, only, size, sized, ?_, got⟩
+  refine ⟨paid, mintIs, vaultIs, only, size, sized, ?_, got⟩
   have held : cashIn kind (marketAt c market) = ((goalOf kind).holds d.goal.old.data).toNat := by
     cases kind
     all_goals rfl
@@ -95,7 +96,7 @@ theorem linkedRun (d : Audit.Deposit) (ok : d.ok) :
 held before the deposit. -/
 theorem coreRan (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeployed) :
     ∃ c₀ after, CalleeRan d.core.key Percolator.Core.program d.request d.asked c₀ after ∧
-      ∀ k ∈ [d.mkt.key, d.src.key, d.vault.key], Same (d.c.acctOrEmpty k) (c₀.acctOrEmpty k) ∧
+      ∀ k ∈ [d.dex.key, d.mkt.key, d.src.key, d.vault.key], Same (d.c.acctOrEmpty k) (c₀.acctOrEmpty k) ∧
         ((after.acctOrEmpty k).data.size = (c₀.acctOrEmpty k).data.size → (c₀.acctOrEmpty k).data.size ≤ 1024 →
           Same (d.committed.acctOrEmpty k) (after.acctOrEmpty k)) := by
   obtain ⟨may, _⟩ := did d ok
@@ -114,13 +115,13 @@ theorem coreRan (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeployed) :
     refine wrote.others _ fun written => ?_
     change k ∈ [d.key 0, d.key 1] at written
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member written
-    rcases member with rfl | rfl | rfl
+    rcases member with rfl | rfl | rfl | rfl
     all_goals
       rcases written with is | is
       all_goals exact different _ _ (by decide) is
   have writable : (k, true, false) ∈ d.asked := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl | rfl
+    rcases member with rfl | rfl | rfl | rfl
     all_goals simp [Audit.Deposit.asked]
   have start := same_of (same _ writable)
   rw [untouched] at start
@@ -141,11 +142,12 @@ theorem moneyArrives : Deposit.TheMoneyArrives := fun d ok deployed => by
     split
     all_goals rfl
   rw [request] at run
-  obtain ⟨paid, mintIs, only, size, sized, room, got⟩ := coreTakes d.kind run
+  obtain ⟨paid, mintIs, vaultKey, only, size, sized, room, got⟩ := coreTakes d.kind run
   rw [← mintIs, ← mint] at paid
-  have mktIs := holds d.mkt.key (.head _)
-  have srcIs := holds d.src.key (.tail _ (.head _))
-  have vaultIs := holds d.vault.key (.tail _ (.tail _ (.head _)))
+  have dexIs := holds d.dex.key (.head _)
+  have mktIs := holds d.mkt.key (.tail _ (.head _))
+  have srcIs := holds d.src.key (.tail _ (.tail _ (.head _)))
+  have vaultIs := holds d.vault.key (.tail _ (.tail _ (.tail _ (.head _))))
   have long : (c₀.acctOrEmpty d.mkt.key).data.size ≤ 1024 := by
     rw [sized]
     decide
@@ -179,7 +181,9 @@ theorem moneyArrives : Deposit.TheMoneyArrives := fun d ok deployed => by
   have sum (a : UInt64) (fits : a.toNat + d.amount < 2 ^ 64) :
       (a + UInt64.ofNat d.amount).toNat = a.toNat + d.amount := by
     rw [UInt64.toNat_add, amount, Nat.mod_eq_of_lt fits]
-  refine ⟨moved, ?_⟩
+  refine ⟨?_, moved, ?_⟩
+  · change d.vault.key = (Percolator.Rec.Dex.readBytes (d.c.acctOrEmpty d.dex.key).data).vaultPda
+    rw [vaultKey, dexIs.1.2.2]
   rw [now, cash, show d.mkt.before = marketAt d.c d.mkt.key from rfl]
   revert took room
   generalize d.kind = kind
@@ -191,3 +195,5 @@ theorem moneyArrives : Deposit.TheMoneyArrives := fun d ok deployed => by
     exact ⟨sum _ room, rfl⟩
 
 end Percolator.Insurance.Proofs.DepositArrives
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Insurance.Proofs.DepositArrives."
