@@ -1,59 +1,50 @@
-# #398: A+, a short trader's gains are paid in part (design only)
+# #398: pay what the market's pool holds beyond what it owes others (design only)
 
-**A+.** "When your money does not cover your losses and locks, a gain that its market cannot pay in full is paid in part, as far as you lack and the market can (pool, then insurance within its limit), older markets first. Anybody may trigger it by refreshing you. WARNING: others in that market, and its insurers, can get less. A claim in a second portfolio is not reached."
+## Recommendation: S, with the partial payment from the pool only
 
-**What it achieves.** Keepers cut risk before anybody is broke. Margin 100, lock 40, 80 unpaid in a market N that cannot pay all: takeable today (below three fifths), lock full and safe with A+. In the issue's case M's buffer pays nothing instead of 70. When N can pay all, nothing changes.
+> A gain is paid in full if its market can pay everything it owes, as today. Otherwise you are paid what the pool holds beyond what the market owes everybody else, and the rest stays booked for you.
+> WARNING: if the market then fails to collect, who was refreshed first and is owed much keeps more than others.
 
-**But a keeper can already do it (Headline 4g).** Once every portfolio is up to date, no active market owes a gain. So refresh or close N's losers, then Tom: paid in full, nobody harmed. At one price nothing else keeps an active N short (a closing that its buffer cannot cover winds N down). A+ adds something only here:
+It cuts risk in pieces where today nothing moves, needs no new field, no walk word, and leaves trades as they are. Its harm needs a market that fails: with all losers booked or closed, an active market owes nothing it cannot pay (Headline 4g), so otherwise S only changes who is paid sooner.
 
-| What blocks the keeper | For how long |
-|---|---|
-| Losers, then Tom, must all land between two price updates, or Tom's new gain is not covered | while the price keeps moving his way; more losers, longer |
-| A loser is broke in N and N's price is old | until the next price; winding N down stops gains until resolve |
-| A loser is broke in another market with an old price | one call: anybody winds that market down, for good |
-| N's buffer runs empty | N winds down; A+ would not pay either |
+**Moving price** (10 updates, Tom gains 100 at each from 10 losers, 3 refreshed per update; no insurance): today Tom gets **0**, S **880** of 1,000. If the market may lend at least the lag (120), today already pays all.
 
-Lendable insurance covers part of the first row. A loser broke elsewhere is closed (N's buffer pays); an old price alone never blocks a refresh.
+**The issue's case** (others are owed 1,000): S pays 0, as today. S does **not** close #398.
 
-**What it takes.** No new operation or field. It is more than one rule in the refresh: the amount depends on the whole portfolio, the walk needs one more word (lean-svm), and takeover's "up to date" test changes. Trade stays as it is. **A** (only when closing, up to what is missing) helps nobody early, and a position it saves has an empty lock: no fee, so nobody takes it over.
+**A second refresh pays 0** (checked over small numbers), so `UpToDate` and 4g keep their meaning.
 
-**Price** (N has 100, owes Tom 100 and Carol 1,000; Tom misses 70, margin 25)
+## Who is worse off
 
-| Form | Tom gets now | Carol, if N resolves |
+The shortfall (booked claims less pool) does not change by a payment: each booked winner can be paid their gain less the shortfall.
+
+| Pool 160, Carol and Tom booked 100 each, losers pay no more | Carol | Tom |
 |---|---:|---:|
-| Today | 0 | 90.9 |
-| A | 70 | 29.1 |
-| A+ | 95 | 4.9 (margin 30: 0) |
-| Equal share, rest of claim stays | 9.1, again 7.6, up to 70: rejected | |
-| Equal share, claim used up | 9.1 | 90.9 |
+| Today | 80 | 80 |
+| S, both refreshed, either order | 80 | 80 |
+| S, only Tom refreshed | 71.4 | 88.6 |
+| **Pool 961, Tom 1,000, Carol 1** | | |
+| Today | 0.96 | 960 |
+| S, Tom refreshed | 0.02 | 960.98 |
 
-**Dangers**
-- **Short on purpose:** with two portfolios on opposite sides of a market of their own, any winner in N can turn the claim into cash ahead of the others. One call is bounded by the margin, repeated calls only by the claim and N's money.
-- **Insurance** is lent while N cannot pay all (never today), up to the market's limit; the trick above reaches that limit. Losers repay it before winners get anything.
-- **A second refresh** draws nothing: the lock is full, or the claim or N is empty.
-- **Two short traders:** the first refreshed gets it.
+- Among booked winners, all the others together lose less than the shortfall. But a winner smaller than the shortfall can lose almost all of their claim.
+- Repeating gains nothing; splitting over two portfolios hurts the splitter. No trick is needed: timing is enough.
+- **Winners not booked yet are not seen.** S can hand the first one the whole pool, also when the gain is larger than the pool. Today's "first refreshed, first paid" does that only when the gain fits in the pool.
 
-**Risk taken off in pieces**
+**Insurance.** Pool only for the part: insurance is lent exactly as today, and 4b stands. Lending for the part too is one expression shorter and pays more, but lends while the market is short, and losers repay that before any winner is paid.
 
-| Step (who) | Pieces today? | Stops a piece | A+ or a small change | Worse for |
-|---|---|---|---|---|
-| Losers book (anybody) | per portfolio | one broke position refuses all | A+: fewer are broke | nobody |
-| Gain paid (anybody) | no | market must cover all | A+, for the short | others in N |
-| Lock filled (anybody) | from free money | gain unpaid | A+ | others in N |
-| Takeover (needs margin) | yes | smallest piece; gains hold it off to three fifths; empty lock, no fee; not once broke | none proposed | nobody else |
-| Closing (anybody) | no: all broke, each whole | one old price blocks until wind-down | close what can be closed (not designed) | buffer, other side |
-| Clear dead (anybody) | yes | must be settled | none needed | nobody |
-| Add capital (with tokens) | yes | nothing | none needed | nobody |
-| Wind-down, resolve, claim (anybody) | yes, each | resolve waits for all positions | none needed | that market's traders |
+## What changes
+- **Refresh and closing:** Portfolio 5; "paid" under 3, 4, 8, 11, 15; `UpToDate` (one more condition: nothing to pay).
+- **Takeover:** `noPayableGain` uses the new amount. **Trade:** unchanged, `BothGainsOrNone` stands (it pays both or neither; a refresh before it pays a part). Sharing the new rule with it would let two own accounts net their shortfalls, so do not.
+- **Headline:** point 1 ("or NOTHING") and the 4 warning. 4b, 4g, `EveryGainBecomesCash`: same text, proofs redone.
+- **Core lines:** under 20 (a second payment function for the refresh, the takeover check). No layout change. CU: a subtraction or two per position, not measured. No basis for a duration.
 
-**Why not the moved claim (B):** it needs new portfolio fields and pays M only if and when N pays, so it cuts no risk early. A second portfolio avoids it, as it avoids A and A+.
+## Not taken
+- **A+** (pay as far as the trader is short): anybody can make themselves short to draw N; needs a walk word. **A** (only when closing): no early help. **Moved claim:** new fields, pays only when N pays. None of them, nor S, reaches a claim kept in a second portfolio. Drafts: `design398.lean`, `design398-moved-claim.*`.
+- **Risk in pieces:** losers book per portfolio; takeover and clearing already work in pieces; closing takes all broke positions at once; a gain is all or nothing today, which S changes.
 
-**Promises.** Portfolio 3, 4, 5, 8-16, `UpToDate`, takeover, Headline point 1 and the warnings, Exit's payout bound; new proofs for 4b, 4g, `EveryGainBecomesCash`. **Cost:** a guess of 100 Core lines, no layout change, many proofs; no basis for a duration; CU not measured. **Lean:** `design398.lean` compiles; takeover's page must ask `NothingToDraw`.
+Lean for S: `surplus.lean` (compiles, with these numbers).
 
-**My view:** do not build A+. A keeper gets the same result harmlessly except in the cases above, and its price falls on winners who did nothing, and can be forced. The safe form (equal share, used up, only at closing) recovers 9 of 70.
-
-**Yours to decide**
-1. May other winners and insurers of N get less so a short trader is filled, even one short on purpose?
-2. If yes: insurance too, or the pool only?
-3. If no: cash the claim at the share and use it up, or leave things as they are?
-4. Should closing also take the share of a resolved market (I say yes)?
+## Yours to decide
+1. S, or leave as is?
+2. With S: may a large early winner take from a small or not yet booked one when the market fails?
+3. With S: partial payment from the pool only (proposed), or insurance too?
