@@ -1,5 +1,4 @@
 import Percolator.Layout
-import Percolator.Core.Dispatch
 import Percolator.Core.Proofs.TradeWithMatcherPage
 import Percolator.Core.Proofs.TradeWithMatcherAsked
 import Percolator.Core.Proofs.TradeRequestBytes

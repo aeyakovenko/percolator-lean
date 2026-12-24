@@ -45,7 +45,7 @@ def CertifiedTarget.all : List CertifiedTarget :=
 def CertifiedTarget.entry : CertifiedTarget → String
   | .core => "Percolator.Core.program"
   | .insuranceModule => "Percolator.InsuranceModule.entrypoint"
-  | .rewardModule => "Percolator.RewardModule.entrypoint"
+  | .rewardModule => "Percolator.Reward.Handlers.entrypoint"
   | .governanceModule => "Percolator.GovernanceModule.entrypoint"
   | .incentivesModule => "Percolator.IncentivesModule.entrypoint"
   | .oracleAdapter => "Percolator.Oracle.Adapter.entrypoint"
