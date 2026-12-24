@@ -10,6 +10,7 @@ import Percolator.Matchers.Proofs.LimitOwner
 import Percolator.Matchers.Proofs.LimitLinks
 import Percolator.Matchers.Proofs.LimitExample
 import Percolator.Matchers.Proofs.LimitExampleCancel
+import Percolator.Matchers.Proofs.LimitExampleLinked
 
 /-!
 # Percolator.Matchers.Proofs.MatchersAll
