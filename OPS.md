@@ -20,7 +20,7 @@ holds old and new code side by side, so it gets no number.
 | Core | 23 of 23 | 4,220 | 3,527 |
 | Insurance | 9 of 9 | 994 | 818 |
 | Governance | 10 of 10 | 813 | 676 |
-| Incentives | 14 of 14 | 1,731 | 1,267 |
+| Incentives | 14 of 14 | 1,731 | 1,313 |
 | Reward | 5 of 5 | 1,126 | 999 |
 | OracleAdapter, EwmaOracle | 6 of 6 | 2,170 | 1,628 |
 | PropAmm, LimitMatcher | 9 of 9 | 1,947 | 753 |
