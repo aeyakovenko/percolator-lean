@@ -257,5 +257,45 @@ The two undone pages: found no derivation in the notes or in the `wip-*` folders
 Governance, by reading: all three are on `Audit/History` (sentences 1 to 3: `EveryCallIsDescribed`,
 `OnlyTheOwnerChangesAnEscrow`, `TheVaultHoldsEveryStake`), with the `Effect` of each operation. The new sentences are about
 chains that the program can reach, the old ones about any state.
-Incentives: the old page is not compared, not even by reading.
+Incentives: compared by reading in the next section.
 `DeriveClose.lean` does not print its axioms; the other files that print them show only the three standard ones.
+
+## Incentives, the old page Audit/Incentives.lean (main before 24d7cf01) against the new pages (main 0f07fd4f)
+
+Compared by reading. "D:" names a theorem that already exists in `wfull-derive/DeriveIncentives.lean` (it compiles on 0f07fd4f).
+Result: no promise about money is lost. The caps and payouts are the same formulas.
+Used below for "reached": the new history sentences speak of chains reached from a fresh deployment, the old ones of any
+state with the invariant.
+
+### Caps, and who can claim how much
+
+| tag | old name | what says it now | what is lost, or left to derive |
+|---|---|---|---|
+| NEW | PoolScoreLedger, PoolScoreState: all unclaimed scores of a pool together fit | `ClaimNeverShort` (one checkpoint at a time), `ClaimsWithinPool` | No sentence adds them up: unclaimed scores together <= `totalScore`, and `totalMinted * totalScore + scores * cap <= totalScore * cap`. No owner is short by it, since `ClaimNeverShort` holds at every time and in any order of claims. |
+| NEW | PoolScoreState: nothing is minted before claims open | `Claim.Allowed` (each claim) | No sentence about the pool over a history. |
+| NEW | EpochCapState: no pool for an epoch that has not started | `OpenPool.Allowed` (each opening), D: no_earlier_pool | No sentence that says it for a reached chain. |
+| NEW | GlobalIssuanceCap, last part: within the voted rate, for any epoch (old: if every pool has its cap at that rate) | `RunningEpochAtItsRate`, only while the epoch runs; D: global_epoch_cap | For a past epoch: join it with `PoolsKept` and `OpenPool.Allowed`. |
+| open | GlobalIssuanceCap, EpochCapSumInv: caps and minted amounts of an epoch, over all targets, within the schedule | `EpochWithinSchedule`, `WeightsWithinWhole`, `PoolsKept` | Same bound. Not derived in the old form. "Within `terminalEpochMint`" follows from `scheduled`. |
+| open | Op3ClaimEpoch: who, how much, tokens and supply rise by exactly the payout | `Claim.OnlyIf`, `Effect`, `Tokens`; D: claimed, claim_prefix | D has who and how much. Left: the tokens and the supply from "it succeeded" alone (`Claim.Tokens`; the mint's authority from `TokenRefusal`). |
+| open | Op3ClaimEpochForward, ...FromLedger: a claim that is due succeeds | `Claim.Works`, `IncWaitClaimLiveness`; D: claim_epoch | The first is D. Left: the second, from `IncWaitClaimLiveness` with `Claim.Tokens`. That mint and destination are not executable was asked before too. |
+| open | Op1InitEpochPool: the cap of a pool | `OpenPool.OnlyIf`, `Effect`; D: pool_opened | Same formula. Left: the cap is at most the schedule times the weight held back (D: weight_le_reservation gives the step). |
+| open | Op2SubmitReceipt: what a submission adds | `Submit.OnlyIf`, `Scores`; D: submitted, resubmit_counts_nothing | Left: the checkpoint's new score and its fields. That target and checkpoint are at their addresses is now true for reached chains (`RecordsAtTheirAddress`), no longer a check of the call. |
+
+### The other operations
+
+| tag | old name | what says it now | what is lost, or left to derive |
+|---|---|---|---|
+| NEW | the examples of Ops 4 (three kinds), 6, 7, 8 (three kinds) | `SomeClaim` only covers a submission and a claim | For ApplyRate, ApplyWeight, AddTarget, the three vetoes, CloseCheckpoint and CloseApplied nothing shows any more that a call exists that is `Allowed`. `Works` alone does not show it. |
+| open | Op7CloseAppliedProposal: not before the proposal's deadline | `CloseApplied.Allowed` (`closeSlot`), `Marks`; D: mark_closed, closed_no_reapply_* | The deadline is now stored in the mark. No sentence says that a mark keeps it until it is closed. What it is for, no second apply, is `NoApplyTwice`. The rent goes only to who paid it (before: to any account the caller named). |
+| open | Op4ApplyGovProposal | `ApplyRate`, `ApplyWeight`, `AddTarget`; D: applied_rate, applied_weight, added_target, before_deadline, vetoed_never_applied | A new target has no mark. `OneTargetPerProposal` holds unless a VetoAdd came between; to exclude that too, join it with Governance `WhatPassedStays`. |
+| open | Op8VetoPendingActivation | `VetoRate`, `VetoWeight`, `VetoAdd`; D: veto_rate, veto_weight, veto_add, veto_add_address, old_veto_add | A vetoed target is closed instead of emptied. |
+| ok | Op0InitIncentives | `Init.OnlyIf`, `Effect`; D: born_and_mint, registry_born | The first targets come with `AddFirst`; until then no other operation accepts the config. |
+| ok | Op6CloseReceiptCheckpoint, with its last part (nothing left at the address in the same transaction) | `CloseCheckpoint.*` (`Closed`); D: checkpoint_closed | - |
+| ok | Op5AllocRecord | the operation is gone; `New`, `Paid` in the six that create a record; D: alloc_pool | - |
+| ok | UnknownOpcodeRejects | `UnknownRefused` (from 14 on) | - |
+| ok | every "is rejected" half | `OnlyIf` of the same operation | Follows at once. |
+
+What the new program refuses and the old one did not say anything about: more accounts or more data bytes than asked, a
+pool for a target of weight 0, and a rate or weight proposal with a lower number than the last one applied. The last one
+is on the page (`NeverOlder`); I find no line in protected-files.md about it. An open withdrawal request no longer stops
+the count of the remaining shares: accepted (protected-files.md, Incentives b).
