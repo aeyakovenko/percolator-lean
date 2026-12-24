@@ -46,7 +46,7 @@ theorem small_resolved : Small resolved := small_of (by decide +kernel)
 macro "record_of" : tactic => `(tactic| (
   simp only [waited, winding, resolved, withSecond, marketOf, unusedMarket, marketWith, poolWords]
   rw [market_read, market_read]
-  decide +kernel))
+  exact of_numbers (by decide +kernel)))
 
 instance fits (n : Nat) : Decidable (Resolve.Fits n) := inferInstanceAs (Decidable (n < 2 ^ 64))
 instance fitsToo (n : Nat) : Decidable (OwnerOps.Fits n) := inferInstanceAs (Decidable (n < 2 ^ 64))

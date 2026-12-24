@@ -162,7 +162,7 @@ theorem same_token {x y z : ChainAcct} (only : LeanSVM.Verify.OnlyBalance x y)
 
 section Words
 open Percolator.Core.Audit.Positions
-open Percolator.Core.Proofs.ClearPosition.Examples (half word leg)
+open Percolator.Core.Proofs.ClearPosition.Examples (half word)
 
 def byteOf (at_ : List (Nat × Nat)) (i : Nat) : UInt8 :=
   UInt8.ofNat (((at_.lookup (i / 8 * 8)).getD 0) >>> (8 * (i % 8)))
@@ -187,12 +187,64 @@ theorem read_byte (i : Nat) : byteArrayRead (words size at_) i = readOf size at_
 theorem read_half (o : Nat) : byteArrayReadU32 (words size at_) o = half (readOf size at_) o := by
   simp only [byteArrayReadU32, read_byte, half]
 
-theorem read_word (o : Nat) : byteArrayReadU64 (words size at_) o = word (readOf size at_) o := by
-  simp only [byteArrayReadU64, read_half, word]
+/-- A word at a multiple of 8 is the number in the list. The kernel looks it up once, not once for each byte. -/
+def wordOf (o : Nat) : UInt64 :=
+  if o % 8 = 0 ∧ o + 8 ≤ size then UInt64.ofNat ((at_.lookup o).getD 0) else word (readOf size at_) o
 
-theorem read_place (j : Nat) : positionIn (words size at_) j = leg (readOf size at_) (136 + j * 96) := by
+theorem bytes_join (x : BitVec 64) : let b := fun k : Nat => (⟨(x >>> (8 * k)).setWidth 8⟩ : UInt8)
+    word b 0 = ⟨x⟩ := by
+  intro b
+  apply UInt64.toBitVec_inj.mp
+  ext i hi
+  simp only [word, half, b, UInt64.toBitVec_or, UInt64.toBitVec_shiftLeft, UInt32.toBitVec_toUInt64,
+    UInt32.toBitVec_or, UInt32.toBitVec_shiftLeft, UInt8.toBitVec_toUInt32]
+  obtain ⟨q, j, rfl, hq, hj⟩ : ∃ q j, i = 8 * q + j ∧ q < 8 ∧ j < 8 := ⟨i / 8, i % 8, by omega, by omega, by omega⟩
+  have qs : q = 0 ∨ q = 1 ∨ q = 2 ∨ q = 3 ∨ q = 4 ∨ q = 5 ∨ q = 6 ∨ q = 7 := by omega
+  have js : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by omega
+  rcases qs with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  all_goals
+    rcases js with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    all_goals simp [← BitVec.getLsbD_eq_getElem]
+
+theorem read_word (o : Nat) : byteArrayReadU64 (words size at_) o = wordOf size at_ o := by
+  have plain : byteArrayReadU64 (words size at_) o = word (readOf size at_) o := by
+    simp only [byteArrayReadU64, read_half, word]
+  rw [plain]
+  unfold wordOf
+  split
+  · next h =>
+    have each (k : Nat) (lt : k < 8) : readOf size at_ (o + k) =
+        ⟨((BitVec.ofNat 64 ((at_.lookup o).getD 0)) >>> (8 * k)).setWidth 8⟩ := by
+      unfold readOf byteOf
+      rw [ite_eq_left (by omega), show (o + k) / 8 * 8 = o by omega, show (o + k) % 8 = k by omega]
+      apply UInt8.toNat_inj.mp
+      change (_ >>> _) % 2 ^ 8 = (BitVec.setWidth 8 _).toNat
+      rw [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, BitVec.toNat_ofNat]
+      apply Nat.eq_of_testBit_eq
+      intro i
+      simp only [Nat.testBit_mod_two_pow, Nat.testBit_shiftRight]
+      by_cases small : i < 8
+      · simp [small, show 8 * k + i < 64 by omega]
+      · simp [small]
+    refine Eq.trans ?_ (bytes_join _)
+    simp only [word, half, Nat.add_assoc, Nat.zero_add, Nat.reduceAdd]
+    rw [← each 0 (by decide), ← each 1 (by decide), ← each 2 (by decide), ← each 3 (by decide), ← each 4 (by decide),
+      ← each 5 (by decide), ← each 6 (by decide), ← each 7 (by decide)]
+    rfl
+  · rfl
+
+/-- The position whose bytes begin at `o`. -/
+def legAt (o : Nat) : Rec.Leg :=
+  let r := readOf size at_
+  let w := wordOf size at_
+  ⟨r o, r (o + 1), (r (o + 2)).toUInt16 ||| ((r (o + 3)).toUInt16 <<< 8), half r (o + 4), w (o + 8),
+    ⟨w (o + 16), w (o + 24), w (o + 32), w (o + 40)⟩, w (o + 48), w (o + 56), w (o + 64), w (o + 72), w (o + 80),
+    w (o + 88)⟩
+
+theorem read_place (j : Nat) : positionIn (words size at_) j = legAt size at_ (136 + j * 96) := by
   rw [Words.positionIn_eq]
-  simp only [Words.legFrom, leg, byteArrayReadPubkey, byteArrayReadU16, read_half, read_word, read_byte, Nat.add_assoc]
+  simp only [Words.legFrom, legAt, byteArrayReadPubkey, byteArrayReadU16, read_half, read_word, read_byte,
+    Nat.add_assoc]
 
 end Words
 

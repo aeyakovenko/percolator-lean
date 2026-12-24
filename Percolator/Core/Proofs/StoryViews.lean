@@ -104,7 +104,7 @@ macro "market_seen" : tactic => `(tactic| (
   rw [market_of]
   simp only [traded, later, moved, annFresh, bobFresh, taken, helped, annOut, risen, marketOf, marketWith, poolWords]
   rw [market_read]
-  decide +kernel))
+  exact of_numbers (by decide +kernel)))
 
 theorem traded_market : marketAt (chain traded) market =
     live 1000000 1001 4611686028427387904 4611686008427387904 2 1600000000 0 := by market_seen

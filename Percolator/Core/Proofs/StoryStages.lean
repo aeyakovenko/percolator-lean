@@ -316,27 +316,51 @@ def old : World := { silent with
 /-! ### Reading a stage -/
 
 section Read
-open Percolator.Core.Proofs.ClearPosition.Examples (word)
 
 def short (r : Nat → UInt8) (o : Nat) : UInt16 := (r o).toUInt16 ||| ((r (o + 1)).toUInt16 <<< 8)
-def keyBy (r : Nat → UInt8) (o : Nat) : Pubkey := ⟨word r o, word r (o + 8), word r (o + 16), word r (o + 24)⟩
+def keyBy (w : Nat → UInt64) (o : Nat) : Pubkey := ⟨w o, w (o + 8), w (o + 16), w (o + 24)⟩
 
-/-- The market that these bytes are. -/
-def marketBy (r : Nat → UInt8) : Rec.Market :=
-  { status := r 4, reserved := r 5, maxFrontBps := short r 6, marketId := word r 8, dex := keyBy r 16,
-    oracleAuth := keyBy r 48, rewardRecipient := keyBy r 80, insuranceAuth := keyBy r 112,
-    bufferAuth := keyBy r 144, rentTo := keyBy r 176, imBps := word r 208, mmBps := word r 216,
-    liqFeeBps := word r 224, tradeFeeBps := word r 232, maxMoveBps := word r 240, maxOi := word r 248,
-    minMm := word r 256, maxStaleness := word r 264, fundingCfg := word r 272, markPrice := word r 280,
-    lastOracleSlot := word r 288, premiumEwma := word r 296, kLong := word r 304, kShort := word r 312,
-    oiLong := word r 320, oiShort := word r 328, rawBasisLong := word r 336, rawBasisShort := word r 344,
-    activeLegs := word r 352, realizedPool := word r 360, insurance := word r 368, totalPosPnl := word r 376,
-    insFronted := word r 384, buffer := word r 392, rewardAccrued := word r 400, resolvedNum := word r 408,
-    resolvedDen := word r 416 }
+/-- The market with these bytes `r` and these words `w`. -/
+def marketBy (r : Nat → UInt8) (w : Nat → UInt64) : Rec.Market :=
+  { status := r 4, reserved := r 5, maxFrontBps := short r 6, marketId := w 8, dex := keyBy w 16,
+    oracleAuth := keyBy w 48, rewardRecipient := keyBy w 80, insuranceAuth := keyBy w 112,
+    bufferAuth := keyBy w 144, rentTo := keyBy w 176, imBps := w 208, mmBps := w 216,
+    liqFeeBps := w 224, tradeFeeBps := w 232, maxMoveBps := w 240, maxOi := w 248,
+    minMm := w 256, maxStaleness := w 264, fundingCfg := w 272, markPrice := w 280,
+    lastOracleSlot := w 288, premiumEwma := w 296, kLong := w 304, kShort := w 312,
+    oiLong := w 320, oiShort := w 328, rawBasisLong := w 336, rawBasisShort := w 344,
+    activeLegs := w 352, realizedPool := w 360, insurance := w 368, totalPosPnl := w 376,
+    insFronted := w 384, buffer := w 392, rewardAccrued := w 400, resolvedNum := w 408,
+    resolvedDen := w 416 }
 
-theorem market_read (l : List (Nat × Nat)) : Rec.Market.readBytes (words 424 l) = marketBy (readOf 424 l) := by
+theorem market_read (l : List (Nat × Nat)) :
+    Rec.Market.readBytes (words 424 l) = marketBy (readOf 424 l) (wordOf 424 l) := by
   simp only [Rec.Market.readBytes, byteArrayReadPubkey, byteArrayReadU16, read_word, read_byte]
   rfl
+
+def ofKey (k : Pubkey) : List Nat := [k.w0.toNat, k.w1.toNat, k.w2.toNat, k.w3.toNat]
+
+theorem of_key {a b : Pubkey} : a = b ↔ a.w0 = b.w0 ∧ a.w1 = b.w1 ∧ a.w2 = b.w2 ∧ a.w3 = b.w3 := by
+  cases a
+  cases b
+  exact Pubkey.mk.injEq .. ▸ Iff.rfl
+
+/-- The fields of a market as numbers. The kernel compares these; `DecidableEq` of the record takes it a minute. -/
+def numbers (m : Rec.Market) : List Nat :=
+  [m.status.toNat, m.reserved.toNat, m.maxFrontBps.toNat, m.marketId.toNat] ++ ofKey m.dex ++ ofKey m.oracleAuth ++
+  ofKey m.rewardRecipient ++ ofKey m.insuranceAuth ++ ofKey m.bufferAuth ++ ofKey m.rentTo ++
+  [m.imBps.toNat, m.mmBps.toNat, m.liqFeeBps.toNat, m.tradeFeeBps.toNat, m.maxMoveBps.toNat, m.maxOi.toNat,
+    m.minMm.toNat, m.maxStaleness.toNat, m.fundingCfg.toNat, m.markPrice.toNat, m.lastOracleSlot.toNat,
+    m.premiumEwma.toNat, m.kLong.toNat, m.kShort.toNat, m.oiLong.toNat, m.oiShort.toNat, m.rawBasisLong.toNat,
+    m.rawBasisShort.toNat, m.activeLegs.toNat, m.realizedPool.toNat, m.insurance.toNat, m.totalPosPnl.toNat,
+    m.insFronted.toNat, m.buffer.toNat, m.rewardAccrued.toNat, m.resolvedNum.toNat, m.resolvedDen.toNat]
+
+theorem of_numbers {a b : Rec.Market} (h : numbers a = numbers b) : a = b := by
+  cases a
+  cases b
+  simp only [numbers, ofKey, List.cons_append, List.nil_append, List.cons.injEq, UInt8.toNat_inj, UInt16.toNat_inj,
+    UInt64.toNat_inj] at h
+  simp only [Rec.Market.mk.injEq, of_key, h, and_self]
 end Read
 
 /-- The bytes of a market as a record: each word is looked up in the list of its account. -/
@@ -347,7 +371,7 @@ macro "market_record" : tactic => `(tactic| (
     traded, later, moved, taken, helped, annOut, withSecond, soon, bothPriced, crossed, idle, risen, silent, old,
     marketOf, marketWith, poolWords]
   rw [market_read, market_read]
-  decide +kernel))
+  exact of_numbers (by decide +kernel)))
 
 /-- Facts about the bytes of a stage: each word is looked up in the list of its account. -/
 macro "looked_up" : tactic => `(tactic| (
