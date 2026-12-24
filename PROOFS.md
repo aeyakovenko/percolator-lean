@@ -1142,8 +1142,8 @@ draw is not an admissible environment move of the exit game
 and buffer pool `Deposit` and `Withdraw` specs hold on the entry state of a serialized transaction
 (`serializeTxWithCpi`, under `AgaveTxBounds`) with no `accCallerWritable` premise. The `Withdraw` specs restate those of
 Layer 0; the `Deposit` spec is proved there directly. `Deposit` declares the market writable
-([source line](Percolator/Insurance/Impl/DepositDsl.lean#L124)), and `Withdraw` requires it before its Core CPI, which
-runs exactly when the payout is positive ([source line](Percolator/Insurance/Impl/InsuranceDsl.lean#L113)). On a serialized
+([source line](Percolator/Insurance/Impl/DepositDsl.lean#L121)), and `Withdraw` requires it before its Core CPI
+([source line](Percolator/Insurance/Impl/WithdrawDsl.lean#L77)). On a serialized
 transaction that byte is the market meta's writable flag, which is the pinned caller privilege, so
 `accCallerWritable txS mkt = true` follows from the successful run.
 
@@ -1563,11 +1563,11 @@ the quote saturates `mkt.insurance + mkt.insFronted` at `u64::MAX`
 to a writable receipt, owner authorization, no pending request and no extra accounts, and [`price`](Percolator/Verify/InsuranceContract.lean#L459) gives
 the exact pending shares, slots and cap. A request is refused when the market is closed, too short or no longer
 matches the pool, and when the shares are worth nothing ([`Request.OnlyAndAlwaysIfAllowed`](Percolator/Insurance/Audit/InsuranceRequest.lean#L51)).
-Such shares can be given up with Op 6 ([`Forfeit.OnlyAndAlwaysIfAllowed`](Percolator/Insurance/Audit/InsuranceForfeit.lean#L35)).
+Such shares can be given up with Op 6 ([`Forfeit.OnlyAndAlwaysIfAllowed`](Percolator/Insurance/Audit/InsuranceForfeit.lean#L37)).
 
-**Direct account mapping.** [Withdraw](Percolator/Insurance/Impl/InsuranceDsl.lean#L224) checks the owner and data
-length before reading the market magic or identifier. If the market is missing or short, it uses zero
-without reading a market field. [RequestWithdraw](Percolator/Insurance/Impl/RequestDsl.lean#L69) refuses such a market. [`withdraw_bounded`](Percolator/Verify/InsuranceContract.lean#L701) proves the read bounds across all
+**Direct account mapping.** [Withdraw](Percolator/Insurance/Impl/WithdrawDsl.lean#L74) checks the owner and data
+length before reading the market magic or identifier. Withdraw and
+[RequestWithdraw](Percolator/Insurance/Impl/RequestDsl.lean#L69) refuse a market that is missing or too short. [`withdraw_bounded`](Percolator/Verify/InsuranceContract.lean#L701) proves the read bounds across all
 paths and [`withdraw_reaped_zero`](Percolator/Verify/PromiseInsBufDelayedExitFwd.lean#L671) proves zero
 payout for absent markets. The [runner](svm-runner/src/main.rs#L2142) installs all
 258 active mainnet gates known to Agave 4.3.2 at finalized slot 483181481 before loading builtins.
