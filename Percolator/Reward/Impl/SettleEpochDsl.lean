@@ -17,7 +17,7 @@ burn mode 0 is accepted.
 
 namespace Percolator.Reward.Handlers
 
-open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.RewardModule
+open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.Reward
 open LeanSVM.Verify (Query Pubkey splTokenProgId)
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPubkeyQuery
 open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslMultiWrite

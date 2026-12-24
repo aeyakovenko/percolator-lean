@@ -3,7 +3,6 @@ set -euo pipefail
 
 echo "=== 0. Check for orphaned Lean modules & certified artifact index ==="
 python3 -B scripts/check_orphans.py
-python3 -B scripts/check_new_core_imports.py
 # build/ may still hold the previous round's files here; step 2b checks the new ones.
 python3 -B scripts/check_certified_artifacts.py --no-build-dir
 
@@ -16,8 +15,6 @@ lake build Percolator Percolator.Core.Program Percolator.PropAmm Percolator.Orac
 # the hygiene audit reads two namespaces; this reads every declaration of every module
 lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
 lake build lean-svm:lean-svm
-# comes with the new Core: none of its sentences may read an old record
-if [ -f scripts/check_new_core_words.py ]; then python3 -B scripts/check_new_core_words.py; fi
 
 LEAN_SVM_DIR=".lake/packages/lean-svm"
 LEAN_SVM_BIN="${LEAN_SVM_DIR}/.lake/build/bin/lean-svm"

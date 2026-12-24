@@ -12,7 +12,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.SubmitBid
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.SubmitBid
+open Percolator Percolator.Reward Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.SubmitBid
 open LeanSVM.Verify.HandlerContract
 
 abbrev wPid : Pubkey := ⟨1, 2, 3, 4⟩

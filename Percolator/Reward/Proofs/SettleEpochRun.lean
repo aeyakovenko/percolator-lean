@@ -22,7 +22,7 @@ open scoped LeanSVM.Verify.Query
 open LeanSVM.Verify.DslBoundCpiExt
 open LeanSVM.Verify.TxForward LeanSVM.Verify.FrameAuto
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.SettleEpoch
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.SettleEpoch
 
 theorem settle_safe (now : UInt64) : (settleEpoch now).toUpdateN.Safe := by
   refine (settleEpoch now).safe

@@ -196,12 +196,31 @@ def OnlyTheseAccounts : Prop := ∀ r : Call, r.Happened →
 def Promises : Prop := OnlyIf ∧ Works ∧ TakesWhatIsNeeded ∧ EveryPieceHelps ∧ NoTinyPieces ∧ TheFee ∧
   PiecesCostNoMore ∧ OnlyThisPositionMoves ∧ MarketStays ∧ OthersKeepTheirs ∧ TakerCanCarryIt ∧ OnlyTheseAccounts
 
-/-- The sentences are about something: a piece, with a fee, that leaves a full lock; a whole position; and a takeover
-    that only the rule of three fifths allows. Being proved. -/
+/-- **The sentences are about something.** Successful calls, and one refused state, with real numbers. None of them is
+    on a side that was cut, so the rounding of one contract does not occur in them. -/
 def PromisesNV : Prop :=
-  (∃ r : Call, r.Happened ∧ r.hit.x'.side ≠ SIDE_FLAT ∧ r.hit.x'.lockedMm = r.hit.x'.cachedMm ∧
+  -- a piece: less than needed is taken, a position is left, and the taker has more money
+  (∃ r : Call, r.Happened ∧ r.hit.qty < r.hit.needed ∧ r.hit.x'.side ≠ SIDE_FLAT ∧
     cash r.taker.before < cash r.taker.after) ∧
-  (∃ r : Call, r.Happened ∧ r.hit.x'.side = SIDE_FLAT) ∧
-  ∃ r : Call, r.Happened ∧ r.loser.before.totalMm.toNat ≤ cash r.loser.before + r.hit.gains r.loser.key
+  -- everything needed is taken: a position is left, and its lock is full again
+  (∃ r : Call, r.Happened ∧ r.hit.qty = r.hit.needed ∧ r.hit.x'.side ≠ SIDE_FLAT ∧
+    r.hit.x'.lockedMm = r.hit.x'.cachedMm) ∧
+  -- the whole position goes; this call also has all that sentence 2 asks for
+  (∃ r : Call, r.Happened ∧ r.hit.x'.side = SIDE_FLAT ∧ r.TakerIsReady ∧ r.Distinct ∧
+    ∃ vault, 0 < tokens r.c vault ∧ VaultCovers r.c r.pid r.dex.key vault) ∧
+  -- money and unpaid gains cover all margins: only the rule of three fifths allows this one
+  (∃ r : Call, r.Happened ∧ r.loser.before.totalMm.toNat ≤ cash r.loser.before + r.hit.gains r.loser.key) ∧
+  -- the taker can carry it only with an unpaid gain: the money is less than the initial margins
+  (∃ r : Call, r.Happened ∧ cash r.taker.after < TradeText.initialMargins r.after r.taker.key) ∧
+  -- the loser has a position in a second market, and a third portfolio holds the market that is taken
+  (∃ r : Call, r.Happened ∧ (∃ l ∈ positions r.c r.loser.key, l.side ≠ SIDE_FLAT ∧ l.market ≠ r.hit.market) ∧
+    ∃ p, PortfolioOf r.c r.pid r.dex.key p ∧ p ≠ r.loser.key ∧ p ≠ r.taker.key ∧
+      position r.c p r.hit.market ≠ 0) ∧
+  -- two pieces, one after the other, from the same position, with a fee
+  (∃ r s : Call, r.Happened ∧ s.Happened ∧ s.c = r.after ∧ s.pid = r.pid ∧ s.dex.key = r.dex.key ∧
+    s.hit.market = r.hit.market ∧ s.loser.key = r.loser.key ∧ cash s.loser.after < cash r.loser.before) ∧
+  -- refused: everything is in order, but the lock is full
+  (∃ r : Call, Sane r.c r.pid r.dex.key ∧ r.TheseAccounts ∧ r.hit.x.side ≠ SIDE_FLAT ∧
+    r.hit.x.lockedMm = r.hit.x.cachedMm ∧ ¬ r.ok)
 
 end Percolator.Core.Audit.TakeoverText

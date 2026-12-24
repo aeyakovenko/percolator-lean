@@ -14,7 +14,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.History
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Handlers Percolator.Reward.Audit.History
+open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
 open Percolator.Reward
 
 /-- An account of SPL Token is not one of the program's. -/

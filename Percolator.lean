@@ -7,8 +7,6 @@ import Percolator.Core.Proofs.PortfolioFresh
 import Percolator.Core.Proofs.Program
 import Percolator.TestMatcher
 import Percolator.Oracle.Impl.Formats
-import Percolator.RewardModule
-import Percolator.Reward.Impl.RewardDsl
 import Percolator.InsuranceModule
 import Percolator.Insurance.Impl.DepositDsl
 import Percolator.EwmaOracle
@@ -86,6 +84,7 @@ import Percolator.Incentives.Proofs.OpenCheckpointWorks
 import Percolator.Incentives.Proofs.OpenPool
 import Percolator.Incentives.Proofs.OpenPoolRun
 import Percolator.Incentives.Proofs.OpenPoolWorks
+import Percolator.Incentives.Proofs.PastEpoch
 import Percolator.Incentives.Proofs.Payer
 import Percolator.Incentives.Proofs.Pools
 import Percolator.Incentives.Proofs.Ran
@@ -106,15 +105,12 @@ import Percolator.Incentives.Proofs.VetoWeight
 import Percolator.Incentives.Proofs.VetoWeightEffect
 import Percolator.Incentives.Proofs.VetoWeightWorks
 import Percolator.Incentives.Records
-import Percolator.Reward.Audit.Reward
 import Percolator.CommitTx
 import Percolator.Verify.PromisePropAmm
 import Percolator.Verify.TypedCertifiedMatcher
 import Percolator.Verify.InsPoolNav
 import Percolator.Verify.InsPoolRuns
 import Percolator.Verify.InsMinShares
-import Percolator.Reward.Abi.Reward
-import Percolator.Reward.Proofs.Reward
 import Percolator.Reward.Audit.StartEpoch
 import Percolator.Reward.Audit.ClaimArrives
 import Percolator.Reward.Impl.StartEpochDsl
@@ -202,7 +198,6 @@ import Percolator.Matchers.Proofs.PropAmmHistory
 import Percolator.Matchers.Proofs.PropAmmSetup
 import Percolator.LimitBook.QuoteLoop
 import Percolator.Verify.InsFirstDeposit
-import Percolator.Verify.RewardResolvedDrain
 import Percolator.Verify.IgnoresBehind
 import Percolator.Core.Proofs.Settle
 import Percolator.Core.Proofs.Portfolio
@@ -397,6 +392,7 @@ import Percolator.Core.Proofs.TakeoverDirect
 import Percolator.Core.Proofs.TakeoverCalls
 import Percolator.Core.Proofs.TakeoverAttempts
 import Percolator.Core.Proofs.TakeoverCallWorks
+import Percolator.Core.Proofs.TakeoverExamples
 import Percolator.Core.Proofs.TakeoverFilled
 import Percolator.Core.Proofs.TakeoverFine
 import Percolator.Core.Proofs.TakeoverHeadline

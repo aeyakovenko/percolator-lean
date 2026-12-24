@@ -4,10 +4,9 @@ import Percolator.Layout
 /-!
 # Percolator.Reward.Impl.Layout
 
-Constants, error codes, record byte offsets and the clock read of `Percolator.RewardModule`,
-kept in that module's namespace so that `Percolator.Reward.Impl.RewardDsl` can use them.
+Constants, error codes, record byte offsets and the clock read of the Reward program.
 -/
-namespace Percolator.RewardModule
+namespace Percolator.Reward
 
 open LeanSVM
 open Percolator
@@ -110,4 +109,4 @@ def getSlot : SolanaM UInt64 := do
   let r := a + b
   if r < a then 0xFFFFFFFFFFFFFFFF else r
 
-end Percolator.RewardModule
+end Percolator.Reward

@@ -17,16 +17,16 @@ holds old and new code side by side, so it gets no number.
 <!-- lines -->
 | Programs | Done | Code | Promises |
 |---|---:|---:|---:|
-| Core | 23 of 23 | 4,553 | 3,507 |
-| Insurance | 9 of 9 | 1,327 | 818 |
+| Core | 23 of 23 | 4,528 | 3,524 |
+| Insurance | 9 of 9 | 1,302 | 818 |
 | Governance | 10 of 10 | 813 | 676 |
-| Incentives | 14 of 14 | 2,064 | 1,252 |
-| Reward | 5 of 5 | 1,461 | 2,184 |
-| OracleAdapter, EwmaOracle | 6 of 6 | 2,581 | 1,895 |
-| PropAmm, LimitMatcher | 9 of 9 | 2,280 | 753 |
-| **All finished** | | **11,774** | **11,085** |
+| Incentives | 14 of 14 | 2,039 | 1,267 |
+| Reward | 5 of 5 | 1,434 | 999 |
+| OracleAdapter, EwmaOracle | 6 of 6 | 2,554 | 1,895 |
+| PropAmm, LimitMatcher | 9 of 9 | 2,255 | 753 |
+| **All finished** | | **11,745** | **9,932** |
 
-For comparison, their proofs, which nobody has to read: 173,751 lines.
+For comparison, their proofs, which nobody has to read: 136,408 lines.
 <!-- end lines -->
 
 ## The operations
@@ -58,26 +58,26 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 
 | Op | Name | Declared | New handler, not deployed | Green | Promises |
 |---|---|---|---|---|---|
-| Core 0 | InitDex | yes | - | before | no Works |
-| Core 2 | CreateMarket | yes | - | before | no Works |
-| Core 4 | UpdateOracle | yes | - | before | all; Works only against the handler |
+| Core 0 | InitDex | yes | - | before | all |
+| Core 2 | CreateMarket | yes | - | before | all |
+| Core 4 | UpdateOracle | yes | - | before | all |
 | Core 5 | InitPortfolio | yes | - | before | all |
 | Core 6 | DepositCollateral | yes | - | before | all |
-| Core 7 | WithdrawCollateral | yes | - | before | no Works |
+| Core 7 | WithdrawCollateral | yes | - | before | all |
 | Core 8 | DepositInsurance | yes | - | before | all |
 | Core 9 | WithdrawInsurance | yes | - | before | all |
-| Core 10 | RefreshLeg | yes | - | before | no Works |
-| Core 11 | Trade | yes, loop of calls | - | before | no Works |
-| Core 12 | Liquidate | yes | - | before | no Works |
-| Core 13 | ClearDeadLeg | yes | - | before | no Works |
+| Core 10 | RefreshLeg | yes | - | before | all; Works in the states of `OneOfThemWorks` |
+| Core 11 | Trade | yes, loop of calls | - | before | all; Works for a trade that the traders can afford (`CanTrade`) |
+| Core 12 | Liquidate | yes | - | before | all; Works in the states of `OneOfThemWorks` |
+| Core 13 | ClearDeadLeg | yes | - | before | all |
 | Core 14 | StartWindDown | yes | - | before | all |
 | Core 15 | Takeover | yes, loop of calls | - | not yet | all |
-| Core 16 | ResolveMarket | yes | - | before | all; Works only against the handler |
-| Core 17 | ClaimResolved | yes | - | before | no Works |
-| Core 19 | CloseAccount | yes | - | before | all; Works only against the handler |
-| Core 21 | ClaimReward | yes | - | before | all; Works only against the handler |
+| Core 16 | ResolveMarket | yes | - | before | all |
+| Core 17 | ClaimResolved | yes | - | before | all |
+| Core 19 | CloseAccount | yes | - | before | all |
+| Core 21 | ClaimReward | yes | - | before | all |
 | Core 22 | SetPortfolioMatcher | yes | - | before | all |
-| Core 23 | TradeWithMatcher | yes, loop of calls | - | before | no Works |
+| Core 23 | TradeWithMatcher | yes, loop of calls | - | before | all; Works if the matcher answers well (`AnsweredTradesWork`) |
 | Core 24 | DepositBuffer | yes | - | before | all |
 | Core 25 | WithdrawBuffer | yes | - | before | all |
 | Core 26 | CloseMarket | yes | - | not yet | all |
@@ -115,19 +115,19 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Incentives 12 | ApplyWeight | yes | - | 3e858059 | all |
 | Incentives 13 | OpenCheckpoint | yes | - | 3e858059 | all |
 | Reward 0 | InitReward | yes | - | before | all |
-| Reward 1 | StartEpoch | yes | - | before | no Works |
-| Reward 2 | SubmitBid | yes | - | before | no Works |
+| Reward 1 | StartEpoch | yes | - | before | all |
+| Reward 2 | SubmitBid | yes | - | before | all |
 | Reward 3 | SettleEpoch | yes | - | before | all |
 | Reward 4 | ClaimQuote | yes | - | before | all |
-| OracleAdapter 0 | InitAdapter | yes | - | before | no Works |
+| OracleAdapter 0 | InitAdapter | yes | - | before | all |
 | OracleAdapter 1 | Crank | yes | - | before | no Works |
 | OracleAdapter 2 | Record | yes | - | not yet | no Works |
 | EwmaOracle 0 | Init | yes | - | not yet | all |
 | EwmaOracle 1 | Crank | yes | - | 6a6eb3ff | no Works |
 | EwmaOracle 2 | TriggerSettle | yes | - | 6a6eb3ff | all |
-| PropAmm 0 | Init | yes | - | 56ffa7fc | no Works |
-| PropAmm 1 | Update | yes | - | before | no Works |
-| PropAmm 2 | Quote | yes | - | before | no Works |
+| PropAmm 0 | Init | yes | - | 56ffa7fc | all |
+| PropAmm 1 | Update | yes | - | before | all |
+| PropAmm 2 | Quote | yes | - | before | all |
 | LimitMatcher 0 | InitBook | yes | - | not yet | all |
 | LimitMatcher 1 | PlaceOrder | yes | - | not yet | all |
 | LimitMatcher 2 | Quote | yes | - | not yet | all; Works only for a book that the program made |

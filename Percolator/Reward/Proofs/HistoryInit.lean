@@ -11,7 +11,7 @@ set_option autoImplicit false
 namespace Percolator.Reward.Proofs.History
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
-open Percolator Percolator.RewardModule Percolator.Reward.Audit.History
+open Percolator Percolator.Reward Percolator.Reward.Audit.History
 open Percolator.Reward.Audit.InitReward LeanSVM.Verify.DslCalleeCompRouterInv
 
 /-- No account of the program looks like a DEX of Core, and every config of it is `Sound`. -/

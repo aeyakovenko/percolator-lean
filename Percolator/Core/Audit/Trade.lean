@@ -16,9 +16,9 @@ never opens anything** (`Asked`).
 The sentences here are about one successful call, a `Deal`: the chain before, the chain after, the two portfolios and
 what they traded. It speaks of a DEX in which what is always true holds (`Sane`), and it is true again afterwards (11).
 
-**Proved so far.** 1 to 11 and `TradesNothing` are proved in `Proofs/TradePage` from what the program's proof has to
-show of every accepted call (`Proofs/TradeDone.Done`); 19 is proved outright. That the compiled program shows `Done`,
-and the statements about a `Call` on the two other pages, are not proved yet.
+**Proofs.** 1 to 11 and `TradesNothing` are proved in `Proofs/TradePage` from what the program's proof shows of every
+accepted call (`Proofs/TradeDone.Done`); 19 is proved outright, and so are the statements about a `Call` on the two
+other pages.
 
 Accounts and data: both operations are passed the markets in ascending order of their numbers, up to 16, among them
 every market in which either portfolio holds a position. The data is the operation's number, then 18 bytes for each
