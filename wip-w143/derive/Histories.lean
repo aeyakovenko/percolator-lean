@@ -11,6 +11,7 @@ sentence is a hypothesis; nothing of `Core/Proofs` is used. New premises are nam
 
 Old theorems of PromiseCoreCompiledBridge. A name without a file is in this one, `X.y` is in `X.lean`.
 - compiled_trace_abstract_solvency: solvent
+- compiled_trace_backs_five_buckets (of PromiseCoreFlatExit): solvent
 - close_reaped: Owner.closePortfolio_effect, Owner.closeMarket_effect
 - reaped_trace_safety: market_stays, market_frozen
 - LedgerTrace.typed: helper: used only by the theorems about LedgerTrace
