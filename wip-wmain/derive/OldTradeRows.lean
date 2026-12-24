@@ -8,7 +8,8 @@ The old calls traded one market and had a mode byte; the new ones take orders fo
 are said here of every traded market.
 
 TradeAuthSolvencyAndFrame: weaker: `op11_old`; lost: a call that trades nothing was refused (old `0 < qty`), now it
-  succeeds and changes nothing (accepted, protected-files.md); the DEX record keeps no sums (`dexBucketSum`, `dexSolvent`, `dexIdentFrozen`); the
+  succeeds and changes nothing (accepted, protected-files.md); the DEX record keeps no sums (`dexBucketSum`,
+  `dexSolvent`, `dexIdentFrozen`); the
   conditions for opening are chosen by what the trade does, not by the mode byte
 TradeRejectsUnsignedOrAliased: weaker: `op11_refused`; lost: said only in a DEX that is `Sane` and for a program id
   that is no token program (old: on every chain); a price above the maximum in a market with quantity 0 is ignored
