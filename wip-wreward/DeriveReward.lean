@@ -3,7 +3,8 @@
 -- rewardModule_deposit_claim_conserved: old_deposit_conserved, old_claim_conserved; of the other clauses: only
 --   instructions 0 to 4 are accepted: `certified_rewardModule_unknown_opcode_rejects` (from 5, of the certified
 --   program); the pot is split without loss: `SettleEpoch.PotIsShared`; the claims of an epoch stay within its pot:
---   `History.ClaimsWithinPot`; the rest was about the old record layout
+--   `History.ClaimsWithinPot`, and within what the settle owes the bidders: old_claims_within_paid, claims_within_settle;
+--   the rest was about the old record layout
 -- the recreated rows also: old_startEpoch_recreated_works, old_startEpoch_recreated_epoch
 -- rewardModule_startEpoch_requires_vault_owner: old_startEpoch_requires_vault_owner
 -- startEpochTail_terminal_dust_succeeds: old_startEpoch_small_last_pot (a small last pot is taken, not refused) with
@@ -273,4 +274,56 @@ theorem old_startEpoch_recreated_epoch (d : Call) (ok : d.ok) (replaced : ¬ d.l
   refine ⟨total, kept.1, by omega, ?_⟩
   rw [(opensTheNextEpoch d ok).1]
   exact ⟨rfl, rfl⟩
+end
+
+/-! `rewardModule_deposit_claim_conserved`, the arithmetic: the shares of any bids of an epoch add up to at most what
+`SettleEpoch` owes the bidders (`SettleEpoch.PotIsShared`: that is `quotePaid`, and it is at most the pot). -/
+section
+open Percolator.Reward.Audit
+
+/-- Rounding each share down never pays more than rounding down once. -/
+theorem old_claims_within_paid (pot total reserve : Nat) (bids : List Nat) (within : bids.sum ≤ total) :
+    (bids.map fun bid => pot * bid / (total + reserve)).sum ≤ pot * total / (total + reserve) := by
+  have parts : ∀ l : List Nat, (l.map fun bid => pot * bid / (total + reserve)).sum ≤
+      pot * l.sum / (total + reserve) := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons bid rest ih =>
+      simp only [List.map_cons, List.sum_cons, Nat.mul_add]
+      refine Nat.le_trans (Nat.add_le_add_left ih _) ?_
+      rcases Nat.eq_zero_or_pos (total + reserve) with zero | positive
+      · simp [zero]
+      rw [Nat.le_div_iff_mul_le positive, Nat.add_mul]
+      exact Nat.add_le_add (Nat.div_mul_le_self _ _) (Nat.div_mul_le_self _ _)
+  exact Nat.le_trans (parts bids) (Nat.div_le_div_right (Nat.mul_le_mul_left _ within))
+
+/-- The same for the calls: claims on the epoch as a settle left it, whose receipts say no more than the epoch counted
+(`History.BidsCounted`), are together within what that settle owes. -/
+theorem claims_within_settle (settle : SettleEpoch.Call) (ran : settle.ok) (claims : List ClaimQuote.Call)
+    (settled : ∀ d ∈ claims, d.epoch.before = settle.epoch.after)
+    (counted : (claims.map fun d => d.receipt.before.amount.toNat).sum ≤ settle.epoch.before.totalBids.toNat) :
+    (claims.map ClaimQuote.Call.pay).sum ≤ settle.paid := by
+  have record := (Percolator.Reward.Proofs.SettleEpoch.settlesTheEpoch settle ran).1
+  have each : ∀ d ∈ claims, d.pay ≤ settle.epoch.before.pot.toNat * d.receipt.before.amount.toNat /
+      (settle.epoch.before.totalBids.toNat + settle.epoch.before.virtBids.toNat) := by
+    intro d member
+    have share : d.share = settle.epoch.before.pot.toNat * d.receipt.before.amount.toNat /
+        (settle.epoch.before.totalBids.toNat + settle.epoch.before.virtBids.toNat) := by
+      unfold ClaimQuote.Call.share
+      rw [settled d member, record]
+    unfold ClaimQuote.Call.pay
+    split <;> omega
+  have summed : (claims.map ClaimQuote.Call.pay).sum ≤ ((claims.map fun d => d.receipt.before.amount.toNat).map
+      fun bid => settle.epoch.before.pot.toNat * bid /
+        (settle.epoch.before.totalBids.toNat + settle.epoch.before.virtBids.toNat)).sum := by
+    clear counted settled
+    induction claims with
+    | nil => simp
+    | cons d rest ih =>
+      simp only [List.map_cons, List.sum_cons]
+      exact Nat.add_le_add (each d (List.mem_cons_self ..))
+        (ih fun x member => each x (List.mem_cons_of_mem _ member))
+  unfold SettleEpoch.Call.paid
+  exact Nat.le_trans summed (old_claims_within_paid _ _ _ _ counted)
 end

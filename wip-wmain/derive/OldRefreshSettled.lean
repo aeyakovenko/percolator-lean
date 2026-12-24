@@ -4,7 +4,7 @@ import Percolator.Core.Audit.Portfolio
 
 - op10_refreshLeg_constructive: refresh_settled (with `OneOfThemWorks` in Refresh.lean: the call succeeds)
 
-`PositionsStay` (10): the position keeps its market, side and units. `UpToDateAfterwards` (2a): the margins are the
+`PositionsStay` (10): the position keeps its market, side and units; only a finished flat position is removed. `UpToDateAfterwards` (2a): the margins are the
 current ones. `MarketMoney` (8) with no result: the market record does not change. `OnlyTheseAccounts` (7): no dex. -/
 set_option autoImplicit false
 
