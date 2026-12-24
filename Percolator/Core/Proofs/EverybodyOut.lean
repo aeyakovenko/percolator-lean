@@ -22,7 +22,7 @@ private theorem no_token {c : Chain} {pid dex p k : Pubkey} (is : PortfolioOf c 
   rintro rfl
   exact absurd (is.2.1.symm.trans token.2.1) (by decide)
 
-private theorem paidTo_cons (c : Chain) (p to k : Pubkey) (rest : Leavers) :
+theorem paidTo_cons (c : Chain) (p to k : Pubkey) (rest : Leavers) :
     paidTo c ((p, to) :: rest) k = (if to = k then free c p else 0) + paidTo c rest k := by
   unfold paidTo
   by_cases here : to = k
