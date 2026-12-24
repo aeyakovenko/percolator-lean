@@ -74,8 +74,14 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   the pages of the other programs say what they ask).
 * No two rewards on the chain have the same authority address (that would be a SHA-256 collision). The promises about
   the money of one reward ([History](Percolator/Reward/Audit/History.lean), `OwnAuthority`) assume it.
-* A call into Percolator Core that would succeed does succeed. The sentence that `StartEpoch` works with the real Core
-  ([ClaimArrives](Percolator/Reward/Audit/ClaimArrives.lean), `CoreAnswers`) assumes this.
+* A call into Percolator Core that would succeed does succeed (`CoreAnswers`). The sentences that a call works with the
+  real Core assume this: a pool's withdrawal ([InsuranceWithdraw](Percolator/Insurance/Audit/InsuranceWithdraw.lean)),
+  the reward's `StartEpoch` ([ClaimArrives](Percolator/Reward/Audit/ClaimArrives.lean)) and the cranks of both oracles
+  ([adapter](Percolator/Oracles/Audit/AdapterCrankProgram.lean), [EWMA](Percolator/Oracles/Audit/EwmaCrankProgram.lean)).
+* Only the owner of an account changes its data or takes lamports from it. So the promises of each program over a
+  history assume that every other program leaves its accounts alone, also the other programs here: that Insurance,
+  Reward, Governance, Incentives, the oracles and the matchers change no account of Core is Solana's rule, not proved
+  from their code. When one of them calls Core, Core's own promises say what Core does.
 * The deployed bytes are the compiled Lean program. The build runs a validator on each compiled program; the Lean
   theorem that carries a promise over to the bytes is in `Percolator/Verify/TypedCertified*.lean`, with the pinned sizes
   and hashes in [TypedCertifiedIndex](Percolator/Verify/TypedCertifiedIndex.lean). It takes the checked program file as a
@@ -102,8 +108,6 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   ([ShareValue](Percolator/Insurance/Audit/ShareValue.lean)) is proved for pools whose Core is the real one.
 * **Only tested.** That Core's call of the limit order book goes through
   ([lean-svm#217](https://github.com/aeyakovenko/lean-svm/issues/217)), and compute units: the model does not count them.
-* **Core under an Incentives transaction.** That it changes no account of Core rests on Solana's rule that only the
-  owner of an account changes its data. It is assumed, not proved from the code.
 
 ## 6. How to check
 
