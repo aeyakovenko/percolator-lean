@@ -36,8 +36,8 @@ open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
 
 @[noinline] def askF (i o : Ptr) : SolanaM Unit :=
   unroll_entry_flat [askCalc, asks, w, p, positionAt, positionOf, lookCalc, noPayableGain, upToDate,
-    TradeRecords.sideOf, creditOf, Settle.credit, Settle.poolFunds, Settle.payable, Settle.plus, isActive, TradeFill.pick,
-    Portfolio.young, Settle.excess, Settle.contractsOf, Settle.marginFor, Settle.shareOfValue, Settle.shareDown,
+    TradeRecords.sideOf, creditOf, Settle.credit, Settle.poolFunds, Settle.payable,
+    Settle.plus, isActive, TradeFill.pick, Portfolio.young, Settle.excess, Settle.contractsOf, Settle.marginFor, Settle.shareOfValue, Settle.shareDown,
     DslArith.bpsCeil, DslArith.bpsFloor, DslArith.mulDivCeil, DslArith.mulDivFloor, DslArith.checkedAdd,
     DslArith.checkedSub, Settle.least, Settle.greatest, Settle.most] (askCalc i o)
 
