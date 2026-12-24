@@ -128,8 +128,8 @@ def KeepsSane : Prop := ∀ d : Call, d.ok → ∀ dex, Sane d.c d.pid dex → S
 
 /-- 9. After a withdrawal my free and locked money together still cover the initial margin of all my open positions, at
     the price that each market has now. Unpaid gains do not count here: they help to open, not to take money out.
-    How old that price may be: in an active market it is young (`Priced`, part of sentence 1), no older than the market's
-    `maxStaleness`. A market that winds down takes no new price, so there it is the last one, however old.
+    How old that price may be: in an active market it is young (`Priced`, part of sentence 1), no older than the
+    market's `maxStaleness`. A market that winds down takes no new price, so there it is the last one, however old.
     This holds on every chain that Core has reached, whatever anybody did before. -/
 def LeavesTheInitialMargin : Prop := ∀ (dep : Deployment) (d : Call),
   Reached Percolator.Core.program dep d.c → d.pid = dep.progId → d.ok →
