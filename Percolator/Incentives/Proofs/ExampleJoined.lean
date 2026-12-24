@@ -842,7 +842,8 @@ theorem oneHistory : ∃ (inc gov : Deployment) (d₁ d₂ : AddTarget) (v : Per
     Reached entry inc d₁.c ∧ Percolator.Governance.Audit.OnChain gov d₁.c ∧
     d₁.cfg.before.govProgram = gov.progId ∧ d₁.prop.before.passed = PASSED ∧ JoinedRun inc gov d₁ ∧
 
-       v.c = d₁.committed ∧ v.ok ∧ d₂.c = v.committed ∧ HistoryPath (JoinedStep inc gov) d₁.committed [.other gov.progId] d₂.c ∧
+       v.c = d₁.committed ∧ v.ok ∧ d₂.c = v.committed ∧
+    HistoryPath (JoinedStep inc gov) d₁.committed [.other gov.progId] d₂.c ∧
     d₁.cfg.key = d₂.cfg.key ∧ d₁.prop.before.proposalId = d₂.prop.before.proposalId ∧ d₂.pid = inc.progId ∧
     ¬ d₂.ok := by
   obtain ⟨d, tail, path, ok, joined, names, passed, cfgKey_, propKey, propOld, slot, rent, config, towner, tlive, tsize,
