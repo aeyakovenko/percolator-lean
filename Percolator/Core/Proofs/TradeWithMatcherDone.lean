@@ -141,8 +141,12 @@ def QuoteOk (answer : ByteArray) (o : OrderLine) (j : Nat) : Prop :=
   0 < price ∧ price ≤ MAX_PRICE ∧ 0 < qty ∧ qty ≤ o.qty ∧ if o.flag2 then price ≤ o.price else o.price ≤ price
 
 /-- **An accepted call is `Done`**, and after the transaction the matcher's account holds an answer to this call, as
-the program read it. -/
-theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
+the program read it. `c₂` is the chain that the matcher left: the program writes nothing to the matcher's account. -/
+theorem done_call (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
+    ∃ count : 7 ≤ t.metas.length, ∃ b c₂, call.before (seen t count) t.c.slot = .ok b ∧
+    AfterCall t.start.cpiHandler ((seen t count).key 4) (call.callData b t.c.slot).data.toList
+      (call.callAccounts (seen t count)) t.c c₂ ∧
+    t.ctx.new.data = (c₂.acctOrEmpty t.ctx.key).data ∧
     TradeDone.Done t.deal [t.ctx.key] ∧ MatcherAnswerAt.size ≤ t.ctx.new.data.size ∧
       byteArrayReadU64 t.ctx.new.data 0 = MAGIC_MRET.toUInt64 ∧
       byteArrayReadU64 t.ctx.new.data MatcherAnswerAt.number = TradeOp23.number t.c t.ctx.key ∧
@@ -181,7 +185,7 @@ theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
     change Deal.mk t.c t.after t.pid t.dex.key t.taker.key t.maker.key t.fills = _
     rw [fills]
     rfl
-  refine ⟨deal ▸ done_, ?_, by rw [new]; exact mret, ?_, fun p hp => ?_⟩
+  refine ⟨count, b, c₂, before, after, new, deal ▸ done_, ?_, by rw [new]; exact mret, ?_, fun p hp => ?_⟩
   · rw [new]
     exact (sat _ List.mem_cons_self).minSize_le
   · rw [new, number, r.number]
@@ -198,6 +202,15 @@ theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
       exact (ite_eq_right (by simp [lineOf, buys])).mpr within
     · rw [ite_eq_left fun h => buys (wide.mp h)] at within
       exact (ite_eq_left (by simp [lineOf, buys])).mpr within
+
+/-- `done_call` without the chain in between. -/
+theorem done (t : Call) (ok : t.ok) (sane : Sane t.c t.pid t.dex.key) :
+    TradeDone.Done t.deal [t.ctx.key] ∧ MatcherAnswerAt.size ≤ t.ctx.new.data.size ∧
+      byteArrayReadU64 t.ctx.new.data 0 = MAGIC_MRET.toUInt64 ∧
+      byteArrayReadU64 t.ctx.new.data MatcherAnswerAt.number = TradeOp23.number t.c t.ctx.key ∧
+      ∀ p ∈ t.orders.zipIdx, QuoteOk t.ctx.new.data p.1 p.2 := by
+  obtain ⟨_, _, _, -, -, -, rest⟩ := done_call t ok sane
+  exact rest
 
 end Percolator.Core.Proofs.TradeWithMatcherDone
 

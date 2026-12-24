@@ -43,6 +43,7 @@ what a loser cannot. Anybody may open a market; it is as good as the capital beh
 
 A PORTFOLIO WITH A MATCHER: only its own matcher can trade for it without its owner's signature, in Op 23. In every
 other call 1a and 2a hold for it too (`CallWithout`). 2b and 4 hold for every portfolio.
+What Op 23 can cost a user of the PropAMM: `Matchers/Audit/PropAmmWithCore`.
 NOT OURS: whether settings, fees and capital are enough for a real asset, including a price that runs away faster than
 `maxMoveBps` lets the market follow.
 LEAVING: a market's settings never change. Its insurance and buffer keys may take out what is not lent, at any time.

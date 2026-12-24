@@ -205,6 +205,9 @@ import Percolator.Oracles.Proofs.AdapterRecordHandler
 import Percolator.Oracles.Proofs.AdapterRuns
 import Percolator.Oracles.Proofs.EwmaInit
 import Percolator.Matchers.Audit.MatchersAll
+import Percolator.Matchers.Audit.PropAmmWithCore
+import Percolator.Core.Proofs.MakerIsSafe
+import Percolator.Core.Proofs.MakerIsSafeExample
 import Percolator.Matchers.Abi.LimitBook
 import Percolator.Matchers.Proofs.MatchersAll
 import Percolator.Matchers.Proofs.LimitExample

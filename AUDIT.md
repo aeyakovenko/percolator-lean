@@ -8,7 +8,7 @@ is proofs, which a reader does not have to read.
 | Program | Code | Its promises |
 |---|---|---|
 | Core: markets, portfolios, trades | [Program](Percolator/Core/Program.lean) | parts 2 and 3 below |
-| Matcher PropAMM | [PropAmm](Percolator/PropAmm.lean) | [PropAmm](Percolator/Matchers/Audit/PropAmm.lean) |
+| Matcher PropAMM | [PropAmm](Percolator/PropAmm.lean) | [PropAmm](Percolator/Matchers/Audit/PropAmm.lean); [what it can cost a maker in Core](Percolator/Matchers/Audit/PropAmmWithCore.lean) |
 | Matcher limit order book | [LimitBook](Percolator/LimitBook.lean) | [LimitBook](Percolator/Matchers/Audit/LimitBook.lean) |
 | Insurance and buffer pools | [InsuranceModule](Percolator/InsuranceModule.lean) | [all of them](Percolator/Insurance/Audit/InsuranceAll.lean) |
 | Reward auction | [Module](Percolator/Reward/Impl/Module.lean) | [each instruction](Percolator/Reward/Audit/InitReward.lean) and its neighbours, [History](Percolator/Reward/Audit/History.lean), [EveryBidderPaid](Percolator/Reward/Audit/EveryBidderPaid.lean), [Program](Percolator/Reward/Audit/Program.lean) |

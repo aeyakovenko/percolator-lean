@@ -302,6 +302,40 @@ theorem policy (r : RealCall) {caller : Pubkey} (notToken : r.program ≠ splTok
   have := within.2
   omega
 
+/-- The memory that `cpi` leaves holds `left` in every account passed writable. -/
+private theorem written_back (r : RealCall) {mem : UInt64 → UInt8} {inv : CpiInvocation}
+    (ours : Presents mem inv r.program r.data r.accounts r.start) (i : Nat) (a : Pubkey × Bool × Bool)
+    (info : CpiAccountInfo) (declared : r.accounts[i]? = some a) (found : inv.infos[i]? = some info)
+    (writable : a.2.1 = true) :
+    CpiAccountSnapshot.of (r.left.acctOrEmpty a.1) =
+      { cpiSnapshot (r.written mem inv) info with key := pubkeyToBytes a.1 } := by
+  have member : info ∈ inv.infos := List.mem_of_getElem? found
+  have placed := ours.placed member
+  have low := placed.low
+  have high := placed.high
+  have shape := at_ ours declared found
+  have keeps := r.kept a (List.mem_of_getElem? declared)
+  have lamports : memReadU64 (r.written mem inv) info.lamportsPtr = memReadU64 mem info.lamportsPtr :=
+    word ours member (by omega) (by omega)
+  have owner : memReadBytes (r.written mem inv) info.ownerPtr 32 = memReadBytes mem info.ownerPtr 32 := by
+    refine DslPdaExt.memReadBytes_congr 32 fun k lt => ?_
+    have address : (info.ownerPtr + UInt64.ofNat k).toNat = info.ownerPtr.toNat + k := by
+      have := placed.owner
+      have small : k < 2 ^ 64 := by omega
+      rw [u64_add_toNat_noWrap (by rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]; omega),
+        UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
+    have := placed.owner
+    exact header ours member (by omega) (by omega)
+  show CpiAccountSnapshot.of (r.left.acctOrEmpty a.1) = _
+  have lamportsIs := congrArg (·.lamports) shape
+  have ownerIs := congrArg (·.owner) shape
+  simp only [cpiSnapshot, CpiAccountSnapshot.of] at lamportsIs ownerIs
+  simp only [CpiAccountSnapshot.of, cpiSnapshot, CpiAccountSnapshot.mk.injEq, acctOrEmpty_key, true_and]
+  refine ⟨?_, ?_, ?_⟩
+  · rw [keeps.2.1, ← lamportsIs, lamports]
+  · rw [keeps.1, ← ownerIs, owner]
+  · exact (data_at ours declared found writable).symm
+
 /-- It runs the program, for the one call that it answers. -/
 theorem deployed (r : RealCall) : Deployed r.program r.entry r.cpi [pubkeyToBytes r.program] := by
   refine ⟨List.mem_singleton.mpr rfl, fun mem inv mem' data accounts c₁ shown run => ?_⟩
@@ -327,34 +361,8 @@ theorem deployed (r : RealCall) : Deployed r.program r.entry r.cpi [pubkeyToByte
     have each := congrArg (fun l => l[j]?) both
     simp only [List.getElem?_map, at_, Option.map_some] at each
     exact Option.some.inj each
-  refine ⟨r.start, r.left, same, r.ran, fun i a info declared found writable _ => ?_,
-    fun i a info declared found writable => ?_⟩
-  · have member : info ∈ inv.infos := List.mem_of_getElem? found
-    have placed := ours.placed member
-    have low := placed.low
-    have high := placed.high
-    have shape := at_ ours declared found
-    have keeps := r.kept a (List.mem_of_getElem? declared)
-    have lamports : memReadU64 (r.written mem inv) info.lamportsPtr = memReadU64 mem info.lamportsPtr :=
-      word ours member (by omega) (by omega)
-    have owner : memReadBytes (r.written mem inv) info.ownerPtr 32 = memReadBytes mem info.ownerPtr 32 := by
-      refine DslPdaExt.memReadBytes_congr 32 fun k lt => ?_
-      have address : (info.ownerPtr + UInt64.ofNat k).toNat = info.ownerPtr.toNat + k := by
-        have := placed.owner
-        have small : k < 2 ^ 64 := by omega
-        rw [u64_add_toNat_noWrap (by rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]; omega),
-          UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
-      have := placed.owner
-      exact header ours member (by omega) (by omega)
-    show CpiAccountSnapshot.of (r.left.acctOrEmpty a.1) = _
-    have lamportsIs := congrArg (·.lamports) shape
-    have ownerIs := congrArg (·.owner) shape
-    simp only [cpiSnapshot, CpiAccountSnapshot.of] at lamportsIs ownerIs
-    simp only [CpiAccountSnapshot.of, cpiSnapshot, CpiAccountSnapshot.mk.injEq, acctOrEmpty_key, true_and]
-    refine ⟨?_, ?_, ?_⟩
-    · rw [keeps.2.1, ← lamportsIs, lamports]
-    · rw [keeps.1, ← ownerIs, owner]
-    · exact (data_at ours declared found writable).symm
+  refine ⟨r.start, r.left, same, r.ran, fun i a info declared found writable _ =>
+      written_back r ours i a info declared found writable, fun i a info declared found writable => ?_⟩
   · have member : info ∈ inv.infos := List.mem_of_getElem? found
     have placed := ours.placed member
     have low := placed.low
@@ -397,6 +405,40 @@ theorem accepts (r : RealCall) {c₁ : Chain}
   refine ⟨r.written mem inv, ?_, limits ours⟩
   unfold cpi
   rw [ite_eq_left here, ite_eq_left ours]
+
+/-- After the call, a writable account of the program that was passed holds what `left` holds. -/
+theorem left_after (r : RealCall) {c₁ c₂ : Chain}
+    (same : ∀ a ∈ r.accounts, c₁.acctOrEmpty a.1 = r.start.acctOrEmpty a.1)
+    (called : AfterCall r.cpi r.program r.data r.accounts c₁ c₂) {a : Pubkey × Bool × Bool} (member : a ∈ r.accounts)
+    (writable : a.2.1 = true) (owned : (r.start.acctOrEmpty a.1).owner = r.program) :
+    CpiAccountSnapshot.of (c₂.acctOrEmpty a.1) = CpiAccountSnapshot.of (r.left.acctOrEmpty a.1) := by
+  obtain ⟨mem, inv, mem', shown, run, -, answered⟩ := called
+  have ours : Presents mem inv r.program r.data r.accounts r.start :=
+    { shown with
+      infos := shown.infos.trans (List.map_congr_left fun a member =>
+        congrArg CpiAccountSnapshot.of (same a member))
+      executable := fun i a info declared found plain =>
+        shown.executable i a info declared found ((same a (List.mem_of_getElem? declared)).symm ▸ plain) }
+  have here : memReadPubkey mem inv.progKeyPtr = r.program :=
+    pubkeyToBytes_injective ((memReadBytes_32_eq_pubkeyToBytes_mem _ _).symm.trans ours.program)
+  unfold cpi at run
+  rw [ite_eq_left here, ite_eq_left ours] at run
+  obtain rfl : r.written mem inv = mem' := congrArg Prod.snd run
+  obtain ⟨i, declared⟩ := List.getElem?_of_mem member
+  have lengths := congrArg List.length ours.infos
+  simp only [List.length_map] at lengths
+  obtain ⟨info, found⟩ : ∃ info, inv.infos[i]? = some info :=
+    ⟨_, List.getElem?_eq_getElem (lengths ▸ (List.getElem?_eq_some_iff.mp declared).1)⟩
+  have inside := List.mem_of_getElem? found
+  have low := (ours.placed inside).low
+  have high := (ours.placed inside).high
+  have eight : (8 : UInt64).toNat = 8 := rfl
+  have length : memReadU64 (r.written mem inv) (info.lamportsPtr + 8) = info.dataLen := by
+    refine (word ours inside ?_ ?_).trans (ours.lengths info inside).symm
+    all_goals rw [u64_add_toNat_noWrap (by omega), eight]
+    all_goals omega
+  exact (answered i a info declared found writable ((same a member).symm ▸ owned) length).trans
+    (written_back r ours i a info declared found writable).symm
 
 end RealCall
 end Percolator.Core.Proofs
