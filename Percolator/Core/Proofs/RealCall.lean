@@ -265,7 +265,27 @@ theorem policy (r : RealCall) {caller : Pubkey} (notToken : r.program ≠ splTok
       unfold memReadPubkey
       rw [owned.1, owned.2.1, owned.2.2.1, owned.2.2.2]
     rw [memReadBytes_32_eq_pubkeyToBytes_mem, key]
-  refine ⟨fun x keep => ?_, fun info member _ _ _ _ _ => ?_, fun _ x low _ => below shown low⟩
+  -- the owners stay, so no account is handed over
+  have kept : ∀ info ∈ inv.infos, OwnedByProg caller (r.written mem inv) info → OwnedByProg caller mem info := by
+    intro info member owned
+    have slot := shown.slots info member
+    have under : ACC_MEM_LO.toNat = 17179869184 := by decide
+    have low := slot.low
+    have bound := slot.high
+    have h32 : (32 : UInt64).toNat = 32 := rfl
+    have at32 : info.ownerPtr.toNat = info.lamportsPtr.toNat - 32 := by
+      rw [slot.owner, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), h32]
+    have each (o : UInt64) (inside : o.toNat ≤ 24) :
+        memReadU64 (r.written mem inv) (info.ownerPtr + o) = memReadU64 mem (info.ownerPtr + o) := by
+      have sum : (info.ownerPtr + o).toNat = info.lamportsPtr.toNat - 32 + o.toNat := by
+        rw [u64_add_toNat_noWrap (by omega), at32]
+      exact word shown member (by omega) (by omega)
+    have first := each 0 (by decide)
+    rw [UInt64.add_zero] at first
+    unfold OwnedByProg at owned ⊢
+    rwa [first, each 8 (by decide), each 16 (by decide), each 24 (by decide)] at owned
+  refine ⟨fun x keep => ?_, fun info member _ _ _ _ _ => ?_, fun _ x low _ => below shown low,
+    fun info member _ other owned => absurd (kept info member owned) other⟩
   rotate_left
   · have := (shown.placed member).low
     exact Nat.le_of_eq (congrArg UInt64.toNat (word shown member (by omega) (by omega))).symm
