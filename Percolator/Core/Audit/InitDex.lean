@@ -104,16 +104,8 @@ def StartsBacked : Prop := ∀ d : Call, d.ok →
 /-- 6. The vault is locked from the start. -/
 def VaultIsLocked : Prop := ∀ d : Call, d.ok → d.OnChain → Locked d.after d.pid d.sg d.vault.key
 
-def exampleProgram : Pubkey := ⟨1, 0, 0, 0⟩
-def exampleDex : Pubkey := ⟨2, 0, 0, 0⟩
-def examplePayer : Pubkey := ⟨3, 0, 0, 0⟩
-def exampleMint : Pubkey := ⟨4, 0, 0, 0⟩
-
-/-- 7. An example that must exist: a successful call. One thing is assumed, that `vault` is the address of its seeds
-    (a SHA-256 search that the kernel cannot compute), with that it is none of the other five accounts. -/
-def Example : Prop := ∀ vault : Pubkey, AtCanonical (vaultSeeds exampleDex) exampleProgram vault →
-  vault ∉ [exampleDex, examplePayer, exampleMint, splTokenProgId, systemProgId] →
-  ∃ d : Call, d.OnChain ∧ d.ok ∧ d.vault.key = vault
+/-- 7. An example that must exist: a successful call. -/
+def Example : Prop := ∃ d : Call, d.OnChain ∧ d.ok
 
 def Promises : Prop := Works ∧ ExactlyThisDex ∧ ExactlyAnEmptyVault ∧ NothingElseChanges ∧ KeepsSane ∧
   StartsBacked ∧ VaultIsLocked ∧ Example

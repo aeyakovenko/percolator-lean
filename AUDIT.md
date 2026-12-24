@@ -33,7 +33,7 @@ byte is refused. For each row read the promises, then the code.
 <!-- guide -->
 | Operation | Promises, lines | Code, lines |
 |---|---|---|
-| 0 set up a DEX and its vault | [InitDex](Percolator/Core/Audit/InitDex.lean) 121 | [InitDex](Percolator/Core/Impl/InitDex.lean) 95 |
+| 0 set up a DEX and its vault | [InitDex](Percolator/Core/Audit/InitDex.lean) 113 | [InitDex](Percolator/Core/Impl/InitDex.lean) 95 |
 | 2 create a market | [CreateMarket](Percolator/Core/Audit/CreateMarket.lean) 165 | [CreateMarket](Percolator/Core/Impl/CreateMarket.lean) 110 |
 | 4 give a market its price | [Cranks](Percolator/Core/Audit/Cranks.lean) 157 | [NewPrice](Percolator/Core/Impl/NewPrice.lean) 119 |
 | 5 open a portfolio | [Cranks](Percolator/Core/Audit/Cranks.lean) 157 | [NewPortfolio](Percolator/Core/Impl/NewPortfolio.lean) 54 |
@@ -57,7 +57,7 @@ Shared code: [HandOn](Percolator/Core/Impl/HandOn.lean) 39, [Keys](Percolator/Co
 
 Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 108, [ExactCounts](Percolator/Core/Audit/ExactCounts.lean) 31, [Payment](Percolator/Core/Audit/Payment.lean) 48, [Plain](Percolator/Core/Audit/Plain.lean) 51, [Positions](Percolator/Core/Audit/Positions.lean) 142, [TakeoverWords](Percolator/Core/Audit/TakeoverWords.lean) 67, [Trade](Percolator/Core/Audit/Trade.lean) 235, [TradeWords](Percolator/Core/Audit/TradeWords.lean) 172.
 
-**In all: promises 3,536 lines, code 4,160 lines, each file counted once.**
+**In all: promises 3,528 lines, code 4,160 lines, each file counted once.**
 <!-- end guide -->
 
 ## 4. What is assumed about Solana

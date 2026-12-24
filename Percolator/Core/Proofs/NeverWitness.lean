@@ -1,7 +1,7 @@
 import Percolator.Core.Proofs.InitDex
 
 /-! The assumption of the page of what never happens can hold: a deployment where anybody may sign, and a history that
-creates a DEX there. As in InitDex's example, one thing is assumed: that `vault` is the address of its seeds. -/
+creates a DEX there. -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Proofs.Never
@@ -63,19 +63,12 @@ private theorem handOver (dep : Deployment) (pid : dep.progId = exampleProgram) 
         exact absurd owned moved
 
 /-- `OnlyItSigns` is not empty: there is a DEX in a history for which it holds. -/
-theorem onlyItSigns_holds (vault : Pubkey) (atSeeds : AtCanonical (vaultSeeds exampleDex) exampleProgram vault)
-    (apart : vault ∉ [exampleDex, examplePayer, exampleMint, splTokenProgId, systemProgId]) :
-    ∃ (dep : Deployment) (dex : Pubkey) (c : Chain),
+theorem onlyItSigns_holds : ∃ (dep : Deployment) (dex : Pubkey) (c : Chain),
       Reached Percolator.Core.program dep c ∧ DexOf c dep.progId dex ∧ OnlyItSigns dep (vaultOf c dex) := by
-  obtain ⟨d, -, ok, vaultIs, chainIs, pidIs, signersAre, metasAre⟩ := exampleCall vault atSeeds apart
-  have notSigner : ∀ k ∈ signers, k ≠ vault := by
-    intro k member same
-    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at apart
-    simp only [signers, List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl
-    · exact apart.1 same.symm
-    · exact apart.2.1 same.symm
-  let dep : Deployment := .anyone d.pid Percolator.Core.program (· = vault) (· = vault)
+  obtain ⟨d, -, ok, vaultIs, chainIs, pidIs, signersAre, metasAre⟩ := exampleCall exampleVault exampleVault_is
+    exampleVault_apart
+  have notSigner : ∀ k ∈ signers, k ≠ exampleVault := by decide
+  let dep : Deployment := .anyone d.pid Percolator.Core.program (· = exampleVault) (· = exampleVault)
   have dexKey : d.dex.key = exampleDex := by
     change (d.metas[0]'_).key = exampleDex
     simp only [metasAre]
@@ -133,7 +126,7 @@ theorem onlyItSigns_holds (vault : Pubkey) (atSeeds : AtCanonical (vaultSeeds ex
   · unfold DexOf
     rw [dexNow_]
     exact ⟨record.2.1, record.2.2.1, record.2.2.2⟩
-  · have at_ : vaultOf d.committed exampleDex = vault := by
+  · have at_ : vaultOf d.committed exampleDex = exampleVault := by
       unfold vaultOf Audit.Never.dexNow
       rw [dexNow_]
       have read : Rec.Dex.readBytes d.dex.new.data = d.dex.after := rfl
