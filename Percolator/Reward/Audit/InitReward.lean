@@ -13,8 +13,7 @@ market that names it.
 
 WHAT IS FIXED FOR EVER: the core program, dex, market, both mints, the quote vault, the target escrow, the token
 program, the length of an epoch and the smallest batch. Nobody can change them. The rate moves at each settlement.
-NOT YET PROVED (open): that they stay the same in every later state. That is a statement over histories, to be proved
-with the other operations before this program replaces the old one. The sentences below speak of the setup alone.
+That they stay so is `RewardFixed` in `History.lean`; the sentences below speak of the setup alone.
 
 WHAT IS BOUGHT AND BURNT: bidders pay in the target token, and what is bid is burned at settlement. They get quote
 tokens: the fees that the market pays to the reward authority.
@@ -83,7 +82,8 @@ def NoFreeze (a : ChainAcct) : Prop := byteArrayReadU32 a.data 46 = 0
 /-- An empty SPL Token account of `mint` that `owner` alone controls: no delegate, no close authority, not frozen, and
     not of wrapped SOL (what such an account says it holds can change without a signature). -/
 def EmptyVault (a : ChainAcct) (mint owner : Pubkey) : Prop :=
-  TokenProgramAllowed a.owner ∧ a.data.size = 165 ∧ a.splMint = mint ∧ a.splOwner = owner ∧ a.splAmount = 0 ∧
+  a.lamports ≠ 0 ∧ TokenProgramAllowed a.owner ∧ a.data.size = 165 ∧ a.splMint = mint ∧
+  a.splOwner = owner ∧ a.splAmount = 0 ∧
   a.splDelegateOpt = 0 ∧ a.splState = 1 ∧ byteArrayReadU32 a.data 129 = 0 ∧ a.splIsNative = 0
 
 /-- 1. A reward is set up once, by the config's own key: the config signs, is this program's, has the size of a config

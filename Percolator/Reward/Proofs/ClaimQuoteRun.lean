@@ -128,6 +128,8 @@ structure Ran (d : Call) (x : Query.Inputs (Fin 9)) (a : ClaimRead) (b : ClaimPl
     Transferred d.c c₁ (x.key Claim.quoteMint) (x.key Claim.vault) (x.key Claim.bidderTok)
       (x.key Claim.authority) b.pay
   silent : ¬ (b.pay != 0) = true → d.calls = []
+  /-- The authority that pays signed from outside, or is the reward's address. -/
+  authOk : (b.pay != 0) = true → claimTransfer.auth.AuthOk x d.sg a
   wrote : WroteBut d.c c₁ d.pid [(x.key Claim.config, (claimConfigWrites b).words), (x.key Claim.receipt, [])]
     (if b.pay != 0 then [x.key Claim.vault, x.key Claim.bidderTok] else [])
   /-- The last step: the receipt is closed and its lamports go to the bidder. -/
@@ -171,7 +173,7 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b c₁, Ran d x a b c₁ := by
   dsimp only at done
   refine ⟨_, a, b, c₁, ⟨saw, named, nine, keys ▸ apart.unique, sat, checked read, priced (slot := d.c.slot) computed,
     ?_,
-    ?_, ?_,
+    ?_, ?_, ?_,
     ?_⟩⟩
   · intro some_
     rw [ite_eq_left some_] at done
@@ -181,6 +183,9 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b c₁, Ran d x a b c₁ := by
   · intro none_
     rw [ite_eq_right none_] at done
     exact done.1
+  · intro some_
+    rw [ite_eq_left some_] at done
+    exact (done.2.2 (eq_of_beq done.1)).1
   · split
     · next some_ =>
       rw [ite_eq_left some_] at done

@@ -82,7 +82,7 @@ The module graph is acyclic. One cross-layer dependency merits attention: Layer 
 [`PromiseCoreWaveHandlersLiq`](Percolator/Verify/PromiseCoreWaveHandlersLiq.lean) so its certified Core step theorems
 supply `core_wave_handlers` directly with no `WaveHandlers` premise (`#219` Cut 2). The single entry point
 for an auditor is [`PromiseMasterIndex`](Percolator/Verify/PromiseMasterIndex.lean), which imports every promise file and proves
-[`master_promise_layers_inhabited`](Percolator/Verify/PromiseMasterIndex.lean#L58) (three of the model layers are
+[`master_promise_layers_inhabited`](Percolator/Verify/PromiseMasterIndex.lean#L59) (three of the model layers are
 inhabited at once).
 
 ### 3.1 Layer 0 file list
@@ -302,7 +302,7 @@ under their own explicit premises. Those premises include the per-handler hypoth
 
 | Program | Representative backward specs |
 |---|---|
-| InsuranceModule | [`Deposit.OnlyAndAlwaysIfAllowed`](Percolator/Insurance/Audit/InsuranceDeposit.lean#L90), [`Withdraw.OnlyAndAlwaysIfAllowed`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L128), [`Withdraw.ThePayoutArrives`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L195), [`Request.IsQueued`](Percolator/Insurance/Audit/InsuranceRequest.lean#L56), [`NobodyEarnsEarlier`](Percolator/Insurance/Audit/InsuranceEarning.lean#L44) (all pages: §7.5) |
+| InsuranceModule | [`Deposit.OnlyAndAlwaysIfAllowed`](Percolator/Insurance/Audit/InsuranceDeposit.lean#L90), [`Withdraw.OnlyAndAlwaysIfAllowed`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L128), [`Withdraw.ThePayoutArrives`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L194), [`Request.IsQueued`](Percolator/Insurance/Audit/InsuranceRequest.lean#L56), [`NobodyEarnsEarlier`](Percolator/Insurance/Audit/InsuranceEarning.lean#L44) (all pages: §7.5) |
 | RewardModule | [`rewardModule_init_pins_authorities`](Percolator/Verify/TypedRewardModuleSpecs.lean#L156), [`rewardModule_startEpoch_requires_vault_owner`](Percolator/Verify/TypedRewardModuleSpecs.lean#L770), [`rewardModule_deposit_claim_conserved`](Percolator/Verify/TypedRewardModuleSpecs.lean#L50), [`rewardModule_token2022_rejects_unsafe_extensions`](Percolator/Verify/TypedCompanionFixes.lean#L147) |
 | GovernanceModule | [`LockCoins.Effect`](Percolator/Governance/Audit/Lock.lean), [`Vote.OnlyIf`, `Vote.Effect`](Percolator/Governance/Audit/Vote.lean), [`UnlockCoins.Effect`](Percolator/Governance/Audit/Lock.lean), [`UnlockCoins.Works`](Percolator/Governance/Audit/Lock.lean), [`gov_no_mint_authority_or_treasury`](Percolator/Verify/AbstractGovernanceSpecs.lean#L89), [`OpenRealm.WhoCan`, `OpenRealm.Effect`](Percolator/Governance/Audit/OpenRealm.lean) |
 | IncentivesModule | [`Claim.OnlyIf`, `Claim.Works`, `Claim.Effect`](Percolator/Incentives/Audit/Claim.lean), [`OpenPool.OnlyIf`, `OpenPool.Effect`](Percolator/Incentives/Audit/OpenPool.lean), [`PoolsKept`, `ClaimsWithinSchedule`, `NoApplyTwice`](Percolator/Incentives/Audit/History.lean), [`incentives_claimEpoch_strictly_bounded`](Percolator/Verify/AbstractIncentivesSpecs.lean#L39) |
@@ -1287,9 +1287,13 @@ and the four CPI-bearing modules `InsuranceModule`, `IncentivesModule`,
 - This is an invariant-preservation result. `CoreWorld` refinement remains open (**G2**).
 ### 7.5 Insurance: every operation on its own page (`#272`)
 
-All nine opcodes of `InsuranceModule` are declared handlers. [`InsurancePromises`](Percolator/Insurance/Audit/InsuranceAll.lean#L14) is the list of their promises, one short page for
-each operation, and [`insurance_promises`](Percolator/Insurance/Proofs/InsuranceAll.lean#L9) proves it. The sentences are about one instruction or two
-of the program, on any chain, with any signers and data, and with any called program that obeys the runtime rules.
+All nine opcodes of `InsuranceModule` are declared handlers. [`InsurancePromises`](Percolator/Insurance/Audit/InsuranceAll.lean#L16) is the list of their promises, one short page for
+each operation, and [`insurance_promises`](Percolator/Insurance/Proofs/InsuranceAll.lean#L10) proves it. The sentences are about one instruction or two
+of the program, on any chain, with any signers and data, and with any called program that obeys the runtime rules. Three are about
+any history: the receipts of a pool together never hold more than its shares
+([`SharesAreCovered`](Percolator/Insurance/Audit/InsuranceHistory.lean#L24)), a receipt stays as it is as long as its owner signs nothing
+([`MyReceiptStaysMine`](Percolator/Insurance/Audit/InsuranceHistory.lean#L34)), and a pool is never closed and keeps its rules
+([`PoolRulesStay`](Percolator/Insurance/Audit/InsuranceHistory.lean#L43)).
 
 | Operation | Page |
 |---|---|
@@ -1301,18 +1305,24 @@ of the program, on any chain, with any signers and data, and with any called pro
 | `CancelWithdraw` (5) | [`InsuranceCancel`](Percolator/Insurance/Audit/InsuranceCancel.lean) |
 | `Forfeit` (6) | [`InsuranceForfeit`](Percolator/Insurance/Audit/InsuranceForfeit.lean) |
 | Since when shares earn, all operations | [`InsuranceEarning`](Percolator/Insurance/Audit/InsuranceEarning.lean) |
+| Over any history | [`InsuranceHistory`](Percolator/Insurance/Audit/InsuranceHistory.lean) |
 
 **Not proved on the new handlers yet.** The old proofs said these things about the old handlers and went with them:
 
 - That the real Core accepts every payout that is allowed. [`Withdraw.OnlyAndAlwaysIfAllowed`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L128) takes Core's
   answer as a condition. When a withdrawal succeeds with the real Core, the money arrives
-  ([`Withdraw.ThePayoutArrives`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L195)).
+  ([`Withdraw.ThePayoutArrives`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L194)).
 - What a share is worth over a whole history of transactions, with Core's own steps between them. One withdrawal and one
-  deposit: [`Withdraw.OthersDoNotLose`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L162), [`Deposit.OnlyRoundingIsLost`](Percolator/Insurance/Audit/InsuranceDeposit.lean#L121).
-- That over a whole history the total of a pool covers the shares of all its receipts, and that a receipt never changes
-  when its owner did not sign.
+  deposit: [`Withdraw.OthersDoNotLose`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L161), [`Deposit.OnlyRoundingIsLost`](Percolator/Insurance/Audit/InsuranceDeposit.lean#L121).
 - Cancel, request, wait, withdraw and close as one history. Request and withdraw together:
-  [`Withdraw.ARequestLeadsOut`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L211).
+  [`Withdraw.ARequestLeadsOut`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L210).
+**Bytes behind an account's data decide nothing (`#235`).** [`IgnoresBehind`](Percolator/Verify/IgnoresBehind.lean) has
+one line for every operation that runs a lean-svm `Handler`: whatever lies in the free bytes behind the data of the
+accounts, the operation is refused with the same error or writes the same values. It follows from the `Bounded` theorem
+of each operation by `LeanSVM.Verify.Handler.behind_ignored`. Without a line: Core's refresh (10), trades (11, 23),
+closing broke positions (12) and takeover (15), which go over a list of passed markets. A read whose result is dropped
+is not excluded, and the calls after the writes are not covered.
+
 **SIMD-0460 strict `data_len` read safety and growth-reserve poisoning invariance (`#235`).** Built directly on
 `LeanSVM.Verify.Simd0460` and `LeanSVM.Verify.Simd0460Bridge` in
 [`Simd0460DslSafety`](Percolator/Verify/Simd0460DslSafety.lean) and
@@ -1504,7 +1514,7 @@ named hypothesis of a theorem above or a statement that does not exist.
 | Id | Gap | Where it shows up |
 |---|---|---|
 | **G1** | **Discharged.** `core_wave_handlers` (§6.7) proves `WaveHandlers w` for every `TypedWorld`: all 21 `HandlerPres` obligations. Downstream Core and certified-Core trace theorems supply it internally and carry **no** `H : WaveHandlers …` hypothesis (`core_compiled_trace_preserves_globalInv`, `core_compiled_trace_no_unauthorized_outflow`, `two_dex_solvency_compose`, `compiled_trace_backs_five_buckets`, `compiled_trace_abstract_solvency`, `compiled_trace_vault_no_delegate`, `certified_core_chain_step_preserves_globalInv`, `certified_core_full_cursor_replay_chain_step`, `certified_core_trace_preserves_globalInv`, `certified_core_trace_no_unauthorized_outflow`, `compiled_6prog_trace_preserves_core_inv`, `compiled_6prog_trace_vault_custody`). Only the generic Layer 0 `typedChainTrace_*` / `programAgaveTrace_*` trace combinators retain `H : WaveHandlers …`. The per-step premises of `HandlerPres` and the `TypedWorld` assumptions (§9) remain | `typedChainTrace_*`, `programAgaveTrace_*` |
-| **G2** | **`CoreWorld` `RefinesStep` is undischarged, and the compiled six-program refinement is gone for now.** Compiled `Core.dispatch` is not shown to refine `CoreWorld` (`flat_exit_lifts_to_compiled`), so `CoreWorld` model promises do not transfer to compiled code. The refinement of the six programs into `Percolator6World` (`Promise6ProgCompiledRefinement` and the files on it) stood on the old Insurance proofs and went with them (`#272`). What is proved on compiled code: [`Promise6ProgRg`](Percolator/Verify/Promise6ProgRg.lean) keeps Core's invariant along any interleaving, with `CoreRely` assumed for every other program (§7.4). For a withdrawal of the Insurance program [`Withdraw.ThePayoutArrives`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L195) says what reaches the real Core. | `flat_exit_lifts_to_compiled`, `CompiledPercolator6Step.companion` |
+| **G2** | **`CoreWorld` `RefinesStep` is undischarged, and the compiled six-program refinement is gone for now.** Compiled `Core.dispatch` is not shown to refine `CoreWorld` (`flat_exit_lifts_to_compiled`), so `CoreWorld` model promises do not transfer to compiled code. The refinement of the six programs into `Percolator6World` (`Promise6ProgCompiledRefinement` and the files on it) stood on the old Insurance proofs and went with them (`#272`). What is proved on compiled code: [`Promise6ProgRg`](Percolator/Verify/Promise6ProgRg.lean) keeps Core's invariant along any interleaving, with `CoreRely` assumed for every other program (§7.4). For a withdrawal of the Insurance program [`Withdraw.ThePayoutArrives`](Percolator/Insurance/Audit/InsuranceWithdraw.lean#L194) says what reaches the real Core. | `flat_exit_lifts_to_compiled`, `CompiledPercolator6Step.companion` |
 | **G3** | **No general forward-existence (liveness) theorems on compiled code.** Twelve single transactions have one, each under the restrictions stated where it is listed: Core `StartWindDown`, `ResolveMarket` with `totalPosPnl ≠ 0` and `CloseAccount` (§6.3), the Core mode-1 reduce-only `Trade`, partial or full, with the off-mark payer closing in full (§6.5), Core `RefreshLeg` (one-byte form), `ClearDeadLeg` (zero open interest), `ClaimResolved` (`posPnl < totalPosPnl`) and a flat classic-SPL `WithdrawCollateral` (§6.6), Governance `LockVoteCoins` and `UnlockVoteCoins` (§7.4), InsuranceModule `RequestWithdraw` and `CancelWithdraw` (§7.5). Two further proofs cover conditional handler execution. Insurance and buffer withdrawals prove a committed market debit and a matching classic SPL credit under the linked Core, account, PDA and token checks in §6.9 of PROOFS.md. `ClaimQuote` requires signed transfer checks. That claim proof stops before ledger commit. The remaining local results include helper kernels, CPI stages and concrete fixtures (§4.6). Flat-cash exit with an open leg, every other trade, liquidation, the composed wind-down sequence, and paying LP exits still lack a general committed forward proof. | Layers 2 and 3 exit games; the five companion `certified_<mod>_<op>_sound` leaves |
 | **G4** | The reducing-fill step of the LP exit game is assumed, and the payout floor additionally needs the no-dilution rely `ValueEnv`. | `queued_exit_bounded_and_fair` |
 | **G5** | **The value of an insurance or buffer share over a history is not proved.** One withdrawal and one deposit do not take from the others, and one withdrawal takes exactly its payout from the market (§7.5). How Core's own steps change a market's insurance and buffer is on Core's pages. Both together over any sequence of transactions is not stated yet: the old theorem was about the old handlers and assumed how Core's calls change the cash. | §7.5 |
