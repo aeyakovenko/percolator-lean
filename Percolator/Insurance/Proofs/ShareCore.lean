@@ -23,11 +23,11 @@ open Percolator.Core.Proofs.Never Percolator.Insurance.Audit.ShareValue
 
 variable {core : Deployment} {p : Pool} {k : Pubkey} {a b c : Chain}
 
-theorem backing_unpaired (not : ¬ PairedWith core p k a) : backing core p k a = 0 := if_pos not
+theorem backing_unpaired (not : ¬ PairedWith core p k a) : backing core p k a = 0 := ite_eq_left not
 
 theorem backing_paired (is : PairedWith core p k a) : backing core p k a =
     if p.poolKind = 0 then insurers (marketAt a p.market) else (marketAt a p.market).buffer.toNat :=
-  if_neg (not_not_intro is)
+  ite_eq_right (not_not_intro is)
 
 theorem reached_then {es : List TxEntry} (reached : Reached Percolator.Core.program core a)
     (path : HistoryPath (EntryStep core) a es b) : Reached Percolator.Core.program core b := by
@@ -66,7 +66,7 @@ theorem paired_run {e : TxEntry} (reached : Reached Percolator.Core.program core
     (Ended (marketAt a p.market) ∧ (b.acctOrEmpty p.market).data.size = 0) := by
   have each := Core.Proofs.MarketEach.marketOpSteps
   have last := marketsLast_entry each reached (reached_statuses each reached) run
-  refine (last.stays _ _ is.1).imp (fun ⟨still, rules, -⟩ => ⟨⟨still, ?_⟩, rules⟩) id
+  refine (last.stays _ _ is.1).imp (fun ⟨still, rules, _⟩ => ⟨⟨still, ?_⟩, rules⟩) id
   have now : marketAt b p.market = _ := rules
   rw [now]
   exact is.2
@@ -79,10 +79,10 @@ theorem buffer_run {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray
   by_cases is : PairedWith core p k a
   · have key : (marketAt a p.market).bufferAuth = k := by
       have := is.2.2
-      rwa [if_neg kind] at this
-    rw [backing_paired is, if_neg kind]
+      rwa [ite_eq_right kind] at this
+    rw [backing_paired is, ite_eq_right kind]
     rcases paired_run reached run is with ⟨still, -⟩ | ⟨ended, -⟩
-    · rw [backing_paired still, if_neg kind]
+    · rw [backing_paired still, ite_eq_right kind]
       have falls := (Core.Proofs.Buffer.bufferPaysOnlyPriceRisk_holds core p.dex p.market a b metas sg
         ⟨reached.1, (reached_sane opsStep reached).2 p.dex, data, calls, run⟩ is.1 (key ▸ unsigned)).1
         fun _ => key ▸ real
@@ -132,8 +132,11 @@ theorem keeps_runs {runs : List CoreRun} (reached : Reached Percolator.Core.prog
     (path : CoreRuns core a runs c) (each : ∀ r ∈ runs, backing core p k r.before ≤ backing core p k r.after) :
     backing core p k a ≤ backing core p k c := by
   have all := runs_all reached path (fun _ => 0) fun r m _ _ => each r m
-  have zero : (runs.map fun _ => 0).sum = 0 := by simp
-  omega
+  have zero : ∀ l : List CoreRun, (l.map fun _ => 0).sum = 0 := fun l => by
+    induction l with
+    | nil => rfl
+    | cons _ _ ih => simp only [List.map_cons, List.sum_cons, ih]
+  rwa [zero, Nat.add_zero] at all
 
 end Percolator.Insurance.Proofs.ShareCore
 

@@ -44,9 +44,9 @@ theorem noLess_of (some_ : 0 < shares c' k) (fewer : shares c' k ≤ shares c k)
     (more : behind core c k ≤ behind core c' k) : NoLess core c c' k :=
   ⟨some_, Nat.mul_le_mul more fewer⟩
 
-theorem NoLess.refl (some_ : 0 < shares c k) : NoLess core c c k := ⟨some_, Nat.le_refl _⟩
+theorem noLess_refl (some_ : 0 < shares c k) : NoLess core c c k := ⟨some_, Nat.le_refl _⟩
 
-theorem NoLess.trans (first : NoLess core a b k) (second : NoLess core b c k) : NoLess core a c k := by
+theorem noLess_trans (first : NoLess core a b k) (second : NoLess core b c k) : NoLess core a c k := by
   obtain ⟨mid, one⟩ := first
   obtain ⟨last, two⟩ := second
   refine ⟨last, Nat.le_of_mul_le_mul_right ?_ mid⟩
@@ -126,12 +126,12 @@ theorem noLess_quiet (facts : PoolFacts) (was : Pooled ins core c k) (path : His
 theorem bufferNeverFallsOtherwise (facts : PoolFacts) : BufferNeverFallsOtherwise := by
   intro ins core k c c' es was kind path
   induction path with
-  | nil => exact .refl was.2.2.2.2.2.2
+  | nil => exact noLess_refl was.2.2.2.2.2.2
   | entry step _ ih =>
     obtain ⟨runs, step, keeps⟩ := step
     obtain ⟨es, ours⟩ := forUs step
     obtain ⟨now, rules⟩ := pooled_then facts was ours (core_reached was.2.1 (forCore step))
-    refine .trans ?_ (ih now (by rw [rules]; exact kind))
+    refine noLess_trans ?_ (ih now (by rw [rules]; exact kind))
     rcases either facts was step with done | ⟨fewer, unsigned⟩
     · exact done
     · refine noLess_of now.2.2.2.2.2.2 fewer ?_
@@ -139,11 +139,14 @@ theorem bufferNeverFallsOtherwise (facts : PoolFacts) : BufferNeverFallsOtherwis
       exact keeps_runs was.2.1 (forCore step) fun r m => keeps r m (unsigned r m)
   | reap _ ih =>
     obtain ⟨now, rules⟩ := pooled_then facts was (.reap (.nil _)) (reached_then was.2.1 (.reap (.nil _)))
-    exact .trans (noLess_quiet facts was (.reap (.nil _)) (quiet_reap was.2.1.2.1)) (ih now (by rw [rules]; exact kind))
+    exact noLess_trans (noLess_quiet facts was (.reap (.nil _)) (quiet_reap was.2.1.2.1))
+      (ih now (by rw [rules]; exact kind))
   | time slot accts _ ih =>
     obtain ⟨now, rules⟩ := pooled_then facts was (.time slot accts (.nil _))
       (reached_then was.2.1 (.time slot accts (.nil _)))
-    exact .trans (noLess_quiet facts was (.time slot accts (.nil _)) (quiet_time accts))
+    exact noLess_trans (noLess_quiet facts was (.time slot accts (.nil _)) (quiet_time accts))
       (ih now (by rw [rules]; exact kind))
 
 end Percolator.Insurance.Proofs.ShareBuffer
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Insurance.Proofs.ShareBuffer."
