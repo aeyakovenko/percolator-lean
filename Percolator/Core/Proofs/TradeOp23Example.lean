@@ -1,5 +1,4 @@
 import Percolator.Core.Proofs.TradeOp23Chain
-import Percolator.Core.Proofs.TradeOp11Example
 import Percolator.Core.Proofs.TradeWithMatcherRun
 
 /-!
@@ -14,7 +13,7 @@ namespace Percolator.Core.Audit.TradeOp23.Example
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveAuto
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
-open Percolator.Core.Audit.TradeOp11.Example
+open Percolator.Core.Proofs.TradeExamples
 open Percolator.Core.Audit.TradeText
 open LeanSVM.Verify.OfferCall LeanSVM.Verify.OfferCall.OfferCall Percolator.Core.Proofs.KernelPut
 open Percolator.Core.Impl.TradeWithMatcher (call)
@@ -156,7 +155,7 @@ theorem ok : trade23.ok := by
   have program : (inputs23 chain23).key 4 = mm := by decide +kernel
   have given : call.callAccounts (inputs23 chain23) = given3 := by decide +kernel
   refine Percolator.Core.Proofs.TradeOp23Runs.main_ok call Impl.TradeWithMatcher.compiled (calleeModel mm quote) []
-    (fun _ _ => none) unlinked_nil trade23.fits count23 (by decide +kernel) (by decide +kernel) (b := b) before
+    (fun _ _ => none) trade23.fits count23 (by decide +kernel) (by decide +kernel) (b := b) before
     ?_ (by decide +kernel) ?_ ?_
   · change (inputs23 chain23).key 4 ≠ key 1
     rw [program]
@@ -199,108 +198,6 @@ theorem answeredChain_other {k : Pubkey} (no : k ≠ key 41) : answeredChain.acc
     simp only [accounts23, List.find?_cons, skip]
   simp only [Chain.acctOrEmpty, same]
 
-/-- A chain with new data: what a key then holds. -/
-theorem relooked (l : List ChainAcct) (o : List (Pubkey × ByteArray))
-    (there : ∀ j ∈ o.map Prod.fst, (l.find? fun a => a.key == j).isSome) (k : Pubkey) :
-    ((WitnessAuto.mkChain 1 (l.map fun a => { a with data := (o.lookup a.key).getD a.data })).acctOrEmpty k).data =
-      (o.lookup k).getD ((WitnessAuto.mkChain 1 l).acctOrEmpty k).data := by
-  have find : (l.map fun a => { a with data := (o.lookup a.key).getD a.data }).find? (fun a => a.key == k) =
-        (l.find? (fun a => a.key == k)).map fun a => { a with data := (o.lookup a.key).getD a.data } := by
-    rw [List.find?_map]
-    rfl
-  have new : (WitnessAuto.mkChain 1 (l.map fun a => { a with data := (o.lookup a.key).getD a.data })).accts k =
-      (l.map fun a => { a with data := (o.lookup a.key).getD a.data }).find? (fun a => a.key == k) := rfl
-  have old : (WitnessAuto.mkChain 1 l).accts k = l.find? (fun a => a.key == k) := rfl
-  simp only [Chain.acctOrEmpty, new, old, find]
-  cases e : l.find? (fun a => a.key == k) with
-  | some a =>
-    have same : a.key = k := eq_of_beq (List.find?_some (p := fun a : ChainAcct => a.key == k) e)
-    simp only [Option.map_some, same]
-  | none =>
-    have none : o.lookup k = none := by
-      refine List.lookup_eq_none_iff.mpr fun p mem => ?_
-      refine bne_iff_ne.mpr fun eq => ?_
-      have := there k (eq ▸ List.mem_map_of_mem (f := Prod.fst) mem)
-      rw [e] at this
-      cases this
-    rw [none]
-    rfl
-
-theorem kept {c c' : Chain} {k : Pubkey}
-    (h : (c'.acctOrEmpty k).lamports ≠ 0 ∨ SameAcct (c'.acctOrEmpty k) (c.acctOrEmpty k)) :
-    (removeEmptied c c').acctOrEmpty k = c'.acctOrEmpty k := by
-  cases is : c'.accts k with
-  | none => simp only [Chain.acctOrEmpty, removeEmptied, is]
-  | some a =>
-    have mine : c'.acctOrEmpty k = a := by simp only [Chain.acctOrEmpty, is]
-    have : ¬ (a.lamports = 0 ∧ ¬ SameAcct (c'.acctOrEmpty k) (c.acctOrEmpty k)) := fun both =>
-      h.elim (fun held => held (mine ▸ both.1)) both.2
-    simp only [Chain.acctOrEmpty, removeEmptied, is] at this ⊢
-    rw [ite_eq_right this]
-
-/-- The data of every account after the writes, from what the writes promise: `c₂` is the chain that the matcher
-left, `C` the chain after the writes. -/
-theorem data_after {c₂ C : Chain} {o : List (Pubkey × ByteArray)}
-    (keys : o.map Prod.fst = [key 11, key 12, key 20, key 21])
-    (replied : Replied chain23 c₂ C (key 1) o) (data : (c₂.acctOrEmpty (key 41)).data = ⟨ans.toArray⟩)
-    (lamports : (c₂.acctOrEmpty (key 41)).lamports ≠ 0)
-    (others : ∀ k, k ≠ key 41 → c₂.acctOrEmpty k = chain23.acctOrEmpty k) (k : Pubkey) :
-    ((removeEmptied chain23 C).acctOrEmpty k).data = ((afterOf23 o).acctOrEmpty k).data := by
-  have base : ∀ j, (c₂.acctOrEmpty j).data = (answeredChain.acctOrEmpty j).data := by
-    intro j
-    by_cases is : j = key 41
-    · subst is
-      rw [data]
-      decide +kernel
-    · rw [others j is, answeredChain_other is]
-  have held : ∀ j ∈ o.map Prod.fst, ∃ a, c₂.accts j = some a ∧ a.lamports = 1 := by
-    intro j mem
-    rw [keys] at mem
-    have facts : ∀ j ∈ [key 11, key 12, key 20, key 21],
-        j ≠ key 41 ∧ (chain23.acctOrEmpty j).lamports = 1 := by decide +kernel
-    obtain ⟨no, one⟩ := facts j mem
-    rw [← others j no] at one
-    cases is : c₂.accts j with
-    | none =>
-      simp only [Chain.acctOrEmpty, is] at one
-      exact absurd one (by decide)
-    | some a => exact ⟨a, rfl, by simpa only [Chain.acctOrEmpty, is] using one⟩
-  rw [show ((afterOf23 o).acctOrEmpty k).data = (o.lookup k).getD (answeredChain.acctOrEmpty k).data from
-    relooked (accounts23 ⟨⟨ans⟩⟩) o (by rw [keys]; decide +kernel) k, ← base]
-  cases found : o.lookup k with
-  | some d =>
-    have mem := Percolator.Core.Audit.TradeOp11.Example.mem_of_lookup found
-    obtain ⟨a, was, one⟩ := held k (List.mem_map_of_mem (f := Prod.fst) mem)
-    have new := replied.written (k, d) mem a was
-    have mine : C.acctOrEmpty k = { a with data := d } := by
-      simp only [Chain.acctOrEmpty, new]
-    rw [kept (.inl (by rw [mine]; change a.lamports ≠ 0; rw [one]; decide)), mine]
-    exact (Option.getD_some ..).symm
-  | none =>
-    have other : k ∉ o.map Prod.fst := by
-      intro mem
-      obtain ⟨⟨k', d⟩, inside, rfl⟩ := List.mem_map.mp mem
-      have no := List.lookup_eq_none_iff.mp found _ inside
-      simp at no
-    have size : (c₂.acctOrEmpty k).data.size ≤ (chain23.acctOrEmpty k).data.size + 10240 := by
-      by_cases is : k = key 41
-      · subst is
-        rw [data]
-        have : ans.toArray.size ≤ (chain23.acctOrEmpty (key 41)).data.size + 10240 := by decide +kernel
-        exact this
-      · rw [others k is]
-        exact Nat.le_add_right _ _
-    have unchanged := replied.others k other size
-    have : (C.acctOrEmpty k).lamports ≠ 0 ∨
-        SameAcct (C.acctOrEmpty k) (chain23.acctOrEmpty k) := by
-      by_cases is : k = key 41
-      · subst is
-        exact .inl (unchanged.symm ▸ lamports)
-      · rw [unchanged, others k is]
-        exact .inr (by simp [SameAcct])
-    rw [kept this, unchanged]
-    rfl
-
 theorem left_of (t : Call) (hc : t.c = chain23) (hm : t.metas = metas23) (hs : t.sg = signers23) (hi : t.ix = data23)
     (hp : t.pid = key 1) (hq : t.cpi = calleeModel mm quote) (ok : t.ok) :
     ∃ o : List (Pubkey × ByteArray), o.map Prod.fst = [key 11, key 12, key 20, key 21] ∧
@@ -340,7 +237,38 @@ theorem left_of (t : Call) (hc : t.c = chain23) (hm : t.metas = metas23) (hs : t
   rw [Attempt.after_eq T ok]
   change ((removeEmptied chain23 T.committed).acctOrEmpty k).data = _
   generalize T.committed = C at replied ⊢
-  exact data_after keys replied data lamports others k
+  have facts : ∀ j ∈ [key 11, key 12, key 20, key 21],
+      j ≠ key 41 ∧ (chain23.acctOrEmpty j).lamports = 1 := by decide +kernel
+  refine data_after (accounts23 ⟨⟨ans⟩⟩) replied (fun j => ?_) (by rw [keys]; decide +kernel) (fun j mem => ?_)
+    (fun j => ?_) (fun j => ?_) k
+  · change _ = (answeredChain.acctOrEmpty j).data
+    by_cases is : j = key 41
+    · subst is
+      rw [data]
+      decide +kernel
+    · rw [others j is, answeredChain_other is]
+  · rw [keys] at mem
+    obtain ⟨no, one⟩ := facts j mem
+    rw [← others j no] at one
+    cases is : c₂.accts j with
+    | none =>
+      simp only [Chain.acctOrEmpty, is] at one
+      exact absurd one (by decide)
+    | some a =>
+      have mine : a.lamports = 1 := by simpa only [Chain.acctOrEmpty, is] using one
+      exact ⟨a, rfl, by rw [mine]; decide⟩
+  · by_cases is : j = key 41
+    · subst is
+      rw [data]
+      have : ans.toArray.size ≤ (chain23.acctOrEmpty (key 41)).data.size + 10240 := by decide +kernel
+      exact this
+    · rw [others j is]
+      exact Nat.le_add_right _ _
+  · by_cases is : j = key 41
+    · subst is
+      exact .inl lamports
+    · rw [others j is]
+      exact .inr (by simp [SameAcct])
 
 theorem left : ∃ o : List (Pubkey × ByteArray), o.map Prod.fst = [key 11, key 12, key 20, key 21] ∧
     cash (afterOf23 o) (key 20) < TradeText.initialMargins (afterOf23 o) (key 20) ∧
@@ -349,35 +277,17 @@ theorem left : ∃ o : List (Pubkey × ByteArray), o.map Prod.fst = [key 11, key
 
 /-! ### The sentences are about something -/
 
-theorem ours23 {k : Pubkey} (h : (chain23.acctOrEmpty k).owner = key 1) :
-    k ∈ [key 10, key 20, key 21, key 11, key 12, key 13] := by
-  cases e : chain23.accts k with
-  | none =>
-    simp only [Chain.acctOrEmpty, e] at h
-    exact absurd h (by decide)
-  | some a =>
-    have found : (accounts23 ctxData).find? (fun a => a.key == k) = some a := e
-    have same : a.key = k := eq_of_beq (List.find?_some (p := fun a : ChainAcct => a.key == k) found)
-    have mem := List.mem_of_find?_eq_some found
-    have mine : a.owner = key 1 := by simpa only [Chain.acctOrEmpty, e] using h
-    have all : ∀ b ∈ accounts23 ctxData, b.owner = key 1 → b.key ∈
-        [key 10, key 20, key 21, key 11, key 12, key 13] := by decide +kernel
-    exact same ▸ all a mem mine
-
 theorem isMarket23 {k : Pubkey} (h : MarketOf chain23 (key 1) (key 10) k) : k ∈ [key 11, key 12, key 13] := by
-  have all := ours23 h.1
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at all
-  rcases all with rfl | rfl | rfl | rfl | rfl | rfl
-  iterate 3 exact absurd h (by decide +kernel)
-  all_goals decide
+  obtain ⟨a, mem, rfl⟩ := listed h.1
+  have all : ∀ a ∈ accounts23 ctxData, MarketOf chain23 (key 1) (key 10) a.key →
+      a.key ∈ [key 11, key 12, key 13] := by decide +kernel
+  exact all a mem h
 
 theorem isPortfolio23 {k : Pubkey} (h : PortfolioOf chain23 (key 1) (key 10) k) : k = key 20 ∨ k = key 21 := by
-  have all := ours23 h.1
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at all
-  rcases all with rfl | rfl | rfl | rfl | rfl | rfl
-  case inr.inl => exact .inl rfl
-  case inr.inr.inl => exact .inr rfl
-  all_goals exact absurd h (by decide +kernel)
+  obtain ⟨a, mem, rfl⟩ := listed h.1
+  have all : ∀ a ∈ accounts23 ctxData, PortfolioOf chain23 (key 1) (key 10) a.key →
+      a.key = key 20 ∨ a.key = key 21 := by decide +kernel
+  exact all a mem h
 
 theorem sums23 : ∀ k ∈ [key 11, key 12, key 13], let m := marketAt chain23 k
     heldIn chain23 [key 20, key 21] k (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
@@ -410,7 +320,7 @@ theorem held23 : ∀ k ∈ [key 11, key 12, key 13, key 20, key 21], (chain23.ac
   decide +kernel
 
 theorem sane23 : Sane chain23 (key 1) (key 10) :=
-  Percolator.Core.Audit.TradeOp11.Example.sane_of (fun _ => isMarket23) (fun _ => isPortfolio23) sums23 totals23
+  sane_of (fun _ => isMarket23) (fun _ => isPortfolio23) sums23 totals23
     free23 once23 real23 limits23 held23
 
 theorem happened : trade23.Happened := ⟨ok, sane23, by unfold NotATokenProgram; decide +kernel⟩
@@ -418,8 +328,9 @@ theorem happened : trade23.Happened := ⟨ok, sane23, by unfold NotATokenProgram
 theorem said : trade23.ctx.new.data = ⟨ans.toArray⟩ := by
   obtain ⟨o, keys, -, same⟩ := left
   change (trade23.after.acctOrEmpty (key 41)).data = _
-  rw [same, show ((afterOf23 o).acctOrEmpty (key 41)).data = (o.lookup (key 41)).getD
-    (answeredChain.acctOrEmpty (key 41)).data from relooked (accounts23 ⟨⟨ans⟩⟩) o (by rw [keys]; decide +kernel) _]
+  rw [same]
+  unfold afterOf23
+  rw [relooked (accounts23 ⟨⟨ans⟩⟩) o (by rw [keys]; decide +kernel)]
   have none : o.lookup (key 41) = none := by
     refine List.lookup_eq_none_iff.mpr fun p mem => bne_iff_ne.mpr fun eq => ?_
     have : p.1 ∈ o.map Prod.fst := List.mem_map_of_mem (f := Prod.fst) mem

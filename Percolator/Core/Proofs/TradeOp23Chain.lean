@@ -1,12 +1,14 @@
 import LeanSVM.Verify.CalleeWrites
 import LeanSVM.Verify.CalleeModel
-import Percolator.Core.Proofs.TradeOp11Chain
+import Percolator.Core.Proofs.TradeExamples
+import Percolator.Core.Proofs.KernelPut
+import Percolator.Core.Audit.TradeOp23
 import Percolator.Core.Proofs.TradeOp23RunsOk
 
 /-!
 # Op 23: a matcher, the chain of the example, and the calculation on it
 
-The markets and the taker are those of `TradeOp11Chain`. The maker has named the matcher account (key 41) of the
+The markets and the taker are those of `TradeExamples`. The maker has named the matcher account (key 41) of the
 program 40. The taker buys 2 in market A and 1 in market B, only reducing there; market C is passed. The matcher
 answers number 4, price 101 for the first and 99 for the second, at the asked size.
 -/
@@ -14,7 +16,7 @@ set_option autoImplicit false
 
 namespace Percolator.Core.Audit.TradeOp23.Example
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
-open Percolator.Core.Audit.TradeOp11.Example
+open Percolator.Core.Proofs.TradeExamples
 open Percolator.Core.Audit.TradeText
 open LeanSVM.Verify.OfferCall LeanSVM.Verify.OfferCall.OfferCall Percolator.Core.Proofs.KernelPut
 open Percolator.Core.Impl.TradeWithMatcher (call)
@@ -22,7 +24,7 @@ open Percolator.Core.Impl.TradeWithMatcher (call)
 /-! ### The matcher -/
 
 def ans : List UInt8 := u64 MAGIC_MRET.toUInt64 ++ u64 4 ++ u64 101000000 ++ u64 2000000 ++ u64 99000000 ++
-  u64 1000000 ++ Percolator.Core.Audit.TradeOp11.Example.zeros 96
+  u64 1000000 ++ blank 96
 
 def mm : Pubkey := key 40
 
@@ -41,11 +43,11 @@ def instr : Pubkey := DslIxSysvar.sysvarInstructionsId
 def maker : ChainAcct :=
   ⟨key 21, key 1, 1, ⟨⟨[0x50, 0x46, 0x4C, 0x4F, 0, 0, 0, 0] ++ pk 10 ++ pk 31 ++ pk 41 ++ u64 100000000 ++
     u64 5000000 ++ u64 5000000 ++ u64 10000000 ++ leg SIDE_LONG 1 11 1000000 0 5000000 10000000 5000000 ++
-    Percolator.Core.Audit.TradeOp11.Example.zeros 672⟩⟩, false⟩
+    blank 672⟩⟩, false⟩
 
 def program : ChainAcct := ⟨mm, key 2, 1, ByteArray.empty, true⟩
 
-def ctxData : ByteArray := ⟨⟨u64 0 ++ u64 3 ++ Percolator.Core.Audit.TradeOp11.Example.zeros 128⟩⟩
+def ctxData : ByteArray := ⟨⟨u64 0 ++ u64 3 ++ blank 128⟩⟩
 
 def ctx (data : ByteArray) : ChainAcct := ⟨key 41, mm, 1, data, false⟩
 
