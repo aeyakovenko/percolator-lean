@@ -43,7 +43,7 @@ structure Purse where
   let (p, x, debt) ← settle q.side.k q.pool q.trader
   let x ← setMargins q.terms q.side x
   let lock := least x.cash x.mm
-  let (p, paid) ← payGains q.terms p { x with cash := 0 }
+  let (p, paid) ← payGains true q.terms p { x with cash := 0 }
   let free ← checkedAdd w.free (x.cash - lock)
   let free ← checkedAdd free paid.cash
   return (⟨free, capped w.debt debt⟩, { q with pool := p, trader := { paid with cash := lock }, debt })

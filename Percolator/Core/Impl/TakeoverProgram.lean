@@ -94,14 +94,13 @@ def reads : Reads 4 1 96 424 8 Read MarketAsk Position UInt64 where
 
 /-! ### The first pass -/
 
-/-- A refresh would pay no gain: there is none, or the market cannot pay all that it owes. `unpaid` is zero only if
-both gains are. -/
-@[inline] def noPayableGain (m : MarketAsk) (unpaid : UInt64) : Scalar Unit := do
+/-- A refresh would pay nothing of these two gains, the taker's and the loser's. -/
+@[inline] def noPayableGain (m : MarketAsk) (taker loser : UInt64) : Scalar Unit := do
+  let pool : Settle.Pool := ⟨m.cash, m.insurance, m.owed, m.lent⟩
   let funds ← Settle.poolFunds
-    { mark := 0, imBps := 0, mmBps := 0, minMargin := 0, lendBps := m.word0 >>> 48, active := isActive m.word0 }
-    ⟨m.cash, m.insurance, m.owed, m.lent⟩
-  -- what `Settle.payGains` would pay
-  let paid := if isActive m.word0 then (if m.owed ≤ funds then unpaid else 0) else 0
+    { mark := 0, imBps := 0, mmBps := 0, minMargin := 0, lendBps := m.word0 >>> 48, active := isActive m.word0 } pool
+  let paid := Settle.payable true (isActive m.word0) pool funds taker |||
+    Settle.payable true (isActive m.word0) pool funds loser
   Scalar.require (paid == 0) Err.invalidAccountData
 
 /-- One market, `p` the taker's position and `q` the loser's. `asks` is what is asked for here. Returns the new
@@ -110,7 +109,7 @@ both gains are. -/
     Scalar (UInt64 × UInt64 × UInt64) := do
   upToDate m p capT
   upToDate m q capL
-  noPayableGain m (p.unpaid ||| q.unpaid)
+  noPayableGain m p.unpaid q.unpaid
   let young := Portfolio.young m.mark slot m.lastSlot m.maxStale
   let counts := isActive m.word0 && young
   let gains := Settle.plus gains (if counts then q.unpaid else 0)
