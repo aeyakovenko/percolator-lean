@@ -222,81 +222,41 @@ theorem closeMarket_covered : CoveredStep IxOp.closeMarket :=
       exact .data (congrArg (·.data) paid)⟩
 
 theorem refresh_covered : CoveredStep IxOp.refreshLeg :=
-  ⟨_, row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry, fun d ok dex p sane is _ free covered => by
-    obtain ⟨r, fine, c, pid, after, -⟩ := Never.refresh_call d ok
-    rw [← c, ← pid] at sane is
-    rw [← c] at free covered
-    rw [← c, ← after]
-    exact portfolio_stays r (.inl rfl) fine sane is free covered⟩
+  ⟨_, Proofs.PortfolioRan.refresh_row, fun d ok dex p sane is _ free covered => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_stays r (.inl rfl) ok sane is free covered⟩
 
 theorem liquidate_covered : CoveredStep IxOp.liquidate :=
-  ⟨_, row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry, fun d ok dex p sane is _ free covered => by
-    obtain ⟨r, close, fine, c, pid, after, -⟩ := Never.closeBroken_call d ok
-    rw [← c, ← pid] at sane is
-    rw [← c] at free covered
-    rw [← c, ← after]
-    exact portfolio_stays r (.inr close) fine sane is free covered⟩
+  ⟨_, Proofs.PortfolioRan.close_row, fun d ok dex p sane is _ free covered => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_stays r (.inr rfl) ok sane is free covered⟩
 
 /-! ### Clearing a dead position, and a claim -/
 
 theorem clear_covered : CoveredStep IxOp.clearDeadLeg :=
   ⟨_, row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry, fun d ok dex p sane is _ _ _ => by
-    have ran := d.ran ok
-    have allowed := Proofs.ClearPosition.ok_of_ran d.fits ran
-    obtain ⟨mkt, pfl, shape, ⟨other, isMkt⟩, -⟩ :=
-      (Proofs.ClearPosition.refusedChangesNothing d.c d.pid d.metas d.sg d.ix d.fits).2 allowed
-    obtain ⟨mkt', pfl', x, j, new, shape', -, -, -, -, -, -, -, wrote⟩ := Proofs.ClearPosition.did d.fits ran
-    obtain ⟨rfl, rfl⟩ : mkt = mkt' ∧ pfl = pfl' := by
-      have eq := shape.symm.trans shape'
-      simp only [List.cons.injEq, and_true] at eq
-      exact eq
-    have only : d.OnlyChanges [mkt.key, pfl.key] := d.onlyChanges wrote
-      (fun q member => by
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at member ⊢
-        rcases member with rfl | rfl
-        · exact .inl rfl
-        · exact .inr rfl) (fun _ member => (List.not_mem_nil member).elim)
-    refine of_keys [mkt.key, pfl.key] (fun k out => d.after_of_onlyChanges ok only out) fun m => ?_
+    let r : Audit.ClearPosition.Call :=
+      { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
+    have isMkt := (Proofs.ClearPosition.onlyIf.1 r ok).2.2.2.1
+    refine of_keys [r.mkt.key, r.pfl.key]
+      (fun k out => r.after_of_onlyChanges ok (Proofs.ClearPosition.only r ok) out) fun m => ?_
     rcases List.mem_cons.mp m with first | m
-    · exact absurd first (not_size is isMkt.2.1 sizes.2.1)
-    have here := List.mem_singleton.mp m
-    subst here
-    rw [shape] at ran allowed
-    have bounds : AgaveTxBounds d.c [mkt, pfl] d.sg d.ix := shape ▸ d.fits
-    let r : Audit.ClearPosition.Clear :=
-      ⟨d.c, d.pid, dex, d.sg, d.ix, mkt, pfl, bounds, d.opcode.2, allowed, sane, is⟩
-    have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := Never.clear_same r ran
-    obtain ⟨⟨gone, dead, free, -⟩, -, -, portfolio, -⟩ := Proofs.ClearPosition.closesOnePosition r
+    · exact absurd first (not_size is isMkt.2.2.1 sizes.2.1)
+    rw [List.mem_singleton.mp m] at is ⊢
+    have sameDex : r.dex = dex := is.2.2.2
+    obtain ⟨⟨gone, dead, free, -⟩, -⟩ := Proofs.ClearPosition.closesOnePosition r ⟨ok, sameDex ▸ sane⟩
     intro l listed active live
     obtain ⟨member, -⟩ := List.mem_filter.mp listed
-    have other_ : l.marketId ≠ gone.marketId := by
-      intro id
-      obtain ⟨-, -, held, at_, -, -, state⟩ := dead
-      have nodup := (sane.2.1 _ is).2.2.1
-      obtain rfl : l = gone := one_of nodup member held id
-      have market : marketAt d.c l.market = r.m := by
-        rw [at_]
-        rfl
-      rw [market] at active live
-      rcases state with down | ⟨-, none_⟩
-      · exact absurd (active.symm.trans down) (by decide)
-      · exact live none_
-    have after : l ∈ positions r.after pfl.key := (free.2.2 l).mpr (.inl ⟨member, other_⟩)
-    have committed : l ∈ positions d.committed pfl.key := by
-      unfold positions at after ⊢
-      rw [same]
-      exact after
-    have eq : d.after.acctOrEmpty pfl.key = d.committed.acctOrEmpty pfl.key := by
-      refine d.after_acct ok (.inl ?_)
-      rw [same]
-      have kept := (Proofs.ClearPosition.closesOnePosition r).2.2.2.2.1 pfl.key
-        (List.mem_cons_of_mem _ List.mem_cons_self)
-      rw [show (r.after.acctOrEmpty pfl.key).lamports = (d.c.acctOrEmpty pfl.key).lamports from kept]
-      exact sane.2.2.2 pfl.key (.inr (.inr is))
-    refine ⟨l, ?_, rfl, rfl, rfl⟩
-    unfold positions at committed ⊢
-    rw [eq]
-    exact committed⟩
+    refine ⟨l, (free.2.2 l).mpr (.inl ⟨member, fun id => ?_⟩), rfl, rfl, rfl⟩
+    obtain ⟨-, -, held, at_, -, -, state⟩ := dead
+    obtain rfl : l = gone := one_of (sane.2.1 _ is).2.2.1 member held id
+    have market : marketAt d.c l.market = r.m := by
+      rw [at_]
+      rfl
+    rw [market] at active live
+    rcases state with down | ⟨-, none_⟩
+    · exact absurd (active.symm.trans down) (by decide)
+    · exact live none_⟩
 
 open Percolator.Core.Audit.Resolve in
 theorem claim_covered : CoveredStep IxOp.claimResolved :=

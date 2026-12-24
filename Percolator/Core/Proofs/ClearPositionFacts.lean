@@ -10,28 +10,6 @@ open Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Impl.ClearP
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.ClearPosition
 
-/-- The chain after a call that succeeded: a writable account is what the run left, any other is as before. -/
-theorem ran_of_ok {c : Chain} {pid : Pubkey} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray}
-    (h : clearOk c pid ms sg ix = true) : ∃ c1 calls, RanCalling clearEntry c ms sg ix pid c1 calls ∧
-      (∀ k, metaIsWritable ms k = true → (runClear c pid ms sg ix).accts k = (reapZeroLamportAccounts c1).accts k) ∧
-      (∀ k, metaIsWritable ms k = false → (runClear c pid ms sg ix).accts k = c.accts k) ∧
-      (runClear c pid ms sg ix).slot = c.slot := by
-  unfold clearOk Contract.succeeded at h
-  unfold runClear executeChainTxn
-  cases e : clearEntry ACC_MEM_LO (serializeTx c ms sg ix pid) with
-  | err _ _ => simp [e] at h
-  | ok u post =>
-    simp only [e]
-    refine ⟨commitIx c ms sg post, post.cpiCalls, ⟨_, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked_nil, e, rfl, rfl⟩, fun k w => ?_, fun k w => ?_, rfl⟩
-    · obtain ⟨j, hj, key, nodup, now⟩ := commitTx_writable_slot c ms sg post w
-      obtain ⟨j', hj', key', nodup', now'⟩ := LeanSVM.Verify.DslCreateRecord.commitIx_writable_slot c ms sg post w
-      obtain rfl : j = j' := Classical.byContradiction fun ne =>
-        txAccSpecs_nonDup_key_ne c ms sg hj hj' ne nodup nodup' (key.trans key'.symm)
-      refine now.trans ?_
-      simp only [reapZeroLamportAccounts, now']
-    · exact commitTx_not_writable_eq c ms sg post w
-
 /-- The position's own numbers and those of its surroundings, as the text names them. -/
 def mineOf (l : Rec.Leg) (m : Rec.Market) (w : UInt64) : Mine :=
   ⟨w, l.rawBasis, l.lockedMm, l.cachedMm, l.cachedIm, m.status == STATUS_WINDDOWN⟩
@@ -93,7 +71,9 @@ abbrev flatOf (l : Rec.Leg) : Rec.Leg :=
   { l with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 }
 
 /-- What a call that succeeded did, position `i` being the closed one. -/
-structure Facts (r : Clear) (i : Nat) (l : Rec.Leg) (n' : Numbers) : Prop where
+structure Facts (r : Call) (i : Nat) (l : Rec.Leg) (n' : Numbers) : Prop where
+  sane : Sane r.c r.pid r.dex
+  ours : PortfolioOf r.c r.pid r.dex r.pfl.key
   small : i < 8
   here : positionIn (r.c.acctOrEmpty r.pfl.key).data i = l
   first : ∀ j < i, (positionIn (r.c.acctOrEmpty r.pfl.key).data j).active = 0 ∨
@@ -126,16 +106,12 @@ structure Facts (r : Clear) (i : Nat) (l : Rec.Leg) (n' : Numbers) : Prop where
       positionIn (r.after.acctOrEmpty r.pfl.key).data j = positionIn (r.c.acctOrEmpty r.pfl.key).data j) ∧
     (l.posPnl ≠ 0 → positionIn (r.after.acctOrEmpty r.pfl.key).data i = flatOf l) ∧
     (l.posPnl = 0 → positionIn (r.after.acctOrEmpty r.pfl.key).data i = noPosition)
-  others : ∀ k ∉ [r.mkt.key, r.pfl.key], r.after.accts k = r.c.accts k
-  slot : r.after.slot = r.c.slot
+  others : ∀ k ∉ [r.mkt.key, r.pfl.key], r.after.acctOrEmpty k = r.c.acctOrEmpty k
 
 /-- The text's position at place `i` is the record at the same bytes. -/
 theorem position_at (d : ByteArray) {i : UInt64} (hi : i.toNat < 8) :
     positionIn d i.toNat = Rec.Leg.readBytesAt d (Rec.Portfolio.placeOff i) := by
   rw [positionIn_at d (j := i.toNat) (Nat.lt_trans hi (by decide)), UInt64.ofNat_toNat]
-
-theorem acctOrEmpty_of {c : Chain} {k : Pubkey} {a : ChainAcct} (h : c.accts k = some a) : c.acctOrEmpty k = a := by
-  simp only [Chain.acctOrEmpty, h]
 
 private theorem among {d : ByteArray} {mid j : UInt64} (h : [0, 1, 2, 3, 4, 5, 6, 7].find? (hit d mid) = some j) :
     hit d mid j = true ∧ ∀ k : Nat, k < j.toNat → hit d mid (UInt64.ofNat k) = false := by
@@ -177,59 +153,151 @@ theorem seen_eq {x : Query.Inputs (Fin Impl.ClearPosition.Clear.count)} {c : Cha
   refine ⟨rfl, ?_⟩
   simp only [beq_iff_eq]
 
-theorem facts (r : Clear) : ∃ i l n', Facts r i l n' := by
-  obtain ⟨c1, calls, ran, writable, others, slotEq⟩ := ran_of_ok r.ok
-  obtain ⟨mkt, pfl, x, j, new, ms, k0, k1, saw, sat, read, compute, apart, wrote⟩ := did r.bounds ran
-  obtain ⟨rfl, rfl⟩ : r.mkt = mkt ∧ r.pfl = pfl := by simpa using ms
+/-- Sentence 5. -/
+theorem onlyIf : OnlyIf := by
+  refine ⟨fun r ok => ?_, exactCount⟩
+  obtain ⟨j, new, saw, sat, read, -, apart, -⟩ := did r ok
+  have two : r.metas.length = 2 := exactCount { r with enough := Nat.zero_le _ } ok
   have sat0 := sat (Clear.mkt, Rec.Market.account { writable := true }) (List.Mem.head _)
   have sat1 := sat (Clear.pfl, Rec.Portfolio.accountOf Rec.Portfolio.accountSize { writable := true })
     (List.Mem.tail _ (List.Mem.head _))
-  obtain ⟨a, geta, isa, owna, lama⟩ := saw.account sat0 rfl
-  obtain ⟨b, getb, isb, ownb, lamb⟩ := saw.account sat1 rfl
-  rw [k0] at geta
-  rw [k1] at getb
-  have ea := acctOrEmpty_of geta
-  have eb := acctOrEmpty_of getb
-  have wa : metaIsWritable [r.mkt, r.pfl] r.mkt.key = true := by
-    have := saw.writable Clear.mkt
-    rw [k0] at this
-    exact this ▸ sat0.writable rfl
-  have wb : metaIsWritable [r.mkt, r.pfl] r.pfl.key = true := by
-    have := saw.writable Clear.pfl
-    rw [k1] at this
-    exact this ▸ sat1.writable rfl
-  have size {n : Nat} {s : UInt64} (h : n < 2 ^ 64) (e : UInt64.ofNat n = s) : n = s.toNat := by
-    rw [← e, UInt64.toNat_ofNat_of_lt' h]
-  have ba := r.bounds.2.1 r.mkt List.mem_cons_self
-  have bb := r.bounds.2.1 r.pfl (List.mem_cons_of_mem _ List.mem_cons_self)
-  have bix := r.bounds.2.2
-  rw [ea] at ba
-  rw [eb] at bb
-  have sa : a.data.size = 424 := by
-    have e : UInt64.ofNat (x.acct Clear.mkt).data.size = 424 := sat0.exactSize 424 rfl
-    rw [isa] at e
-    exact size (by omega) e
-  have sb : b.data.size = 904 := by
-    have e : UInt64.ofNat (x.acct Clear.pfl).data.size = 904 := sat1.exactSize 904 rfl
-    rw [isb] at e
-    exact size (by omega) e
-  have marker : byteArrayReadU32 a.data 0 = Rec.Market.marker := by
-    have := sat0.tag _ _ rfl
-    rwa [isa] at this
-  have rx := read.ix
+  refine ⟨r.distinct_of_apart two fun a b ne => ?_, ?_⟩
+  · match a, b with
+    | 0, 0 => exact absurd rfl ne
+    | 0, 1 => exact apart
+    | 1, 0 => exact apart.symm
+    | 1, 1 => exact absurd rfl ne
+  obtain ⟨w0, -, isMkt⟩ := (r.sat_record Clear.mkt _ rfl rfl rfl rfl (by decide)).mp sat0
+  obtain ⟨w1, -, isPfl⟩ := (r.sat_record Clear.pfl _ rfl rfl rfl rfl (by decide)).mp sat1
+  have status := read.status
+  rw [saw.acct Clear.mkt, ← r.key_eq saw Clear.mkt] at status
+  exact ⟨w0 rfl, w1 rfl, isMkt, isPfl, status⟩
+
+theorem is_portfolio (r : Call) (ok : r.ok) : PortfolioOf r.c r.pid r.dex r.pfl.key :=
+  have is := (onlyIf.1 r ok).2.2.2.2.1
+  ⟨is.2.1, is.2.2.1, is.2.2.2, rfl⟩
+
+/-- What a call that succeeded read, and the words it wrote. -/
+private theorem written (r : Call) (ok : r.ok) : ∃ x j new, Read x j ∧ (closeOne (seenOf x j)).eval = .ok new ∧
+    r.mkt.key ≠ r.pfl.key ∧ r.ix.size = 1 ∧ x.key Clear.mkt = r.mkt.key ∧
+    x.acct Clear.mkt = r.c.acctOrEmpty r.mkt.key ∧ x.acct Clear.pfl = r.c.acctOrEmpty r.pfl.key ∧
+    r.after.acctOrEmpty r.mkt.key = { r.c.acctOrEmpty r.mkt.key with
+      data := DslLifecycle.applyWordsBytes (r.c.acctOrEmpty r.mkt.key).data (marketPuts new).words } ∧
+    r.after.acctOrEmpty r.pfl.key = { r.c.acctOrEmpty r.pfl.key with
+      data := DslLifecycle.applyWordsBytes (r.c.acctOrEmpty r.pfl.key).data (portfolioPuts (seenOf x j) new).words } ∧
+    r.OnlyChanges [r.mkt.key, r.pfl.key] := by
+  obtain ⟨-, -, -, isMkt, isPfl, -⟩ := onlyIf.1 r ok
+  obtain ⟨j, new, saw, -, read, compute, apart, wrote⟩ := did r ok
+  have k0 : r.mkt.key = r.inputs.key Clear.mkt := r.key_eq saw Clear.mkt
+  have k1 : r.pfl.key = r.inputs.key Clear.pfl := r.key_eq saw Clear.pfl
+  have a0 := saw.acct Clear.mkt
+  have a1 := saw.acct Clear.pfl
+  rw [← k0] at a0
+  rw [← k1] at a1
+  have long : r.ix.size = 1 := by
+    have one := read.ix
+    rw [saw.data] at one
+    rw [← UInt64.toNat_ofNat_of_lt' (n := r.ix.size) (by
+      have := r.fits.2.2
+      change _ < 2 ^ 64
+      omega), one]
+    rfl
+  refine ⟨r.inputs, j, new, read, compute, apart, long, k0.symm, a0, a1, ?_, ?_,
+    r.onlyChanges wrote (by simp) (by simp)⟩
+  · rw [← TypedRecord.afterWrites_eq]
+    exact r.newData ok wrote (i := Clear.mkt) List.mem_cons_self (by simp) isMkt.1 Rec.Market.readBytes
+  · rw [← TypedRecord.afterWrites_eq]
+    exact r.newData ok wrote (i := Clear.pfl) (List.mem_cons_of_mem _ List.mem_cons_self) (by simp) isPfl.1
+      Rec.Portfolio.readBytes
+
+/-! These hold without a sane DEX. -/
+
+theorem only (r : Call) (ok : r.ok) : r.OnlyChanges [r.mkt.key, r.pfl.key] := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, only⟩ := written r ok
+  exact only
+
+theorem only_data (r : Call) (ok : r.ok) : r.mkt.OnlyDataChanges ∧ r.pfl.OnlyDataChanges := by
+  obtain ⟨-, -, -, isMkt, isPfl, -⟩ := onlyIf.1 r ok
+  obtain ⟨_, _, _, -, -, -, -, -, -, -, mkt, pfl, -⟩ := written r ok
+  have newMkt : r.mkt.new = _ := mkt
+  have newPfl : r.pfl.new = _ := pfl
+  refine ⟨⟨isMkt.1, ?_, ?_⟩, ⟨isPfl.1, ?_, ?_⟩⟩
+  · rw [newMkt]
+    rfl
+  · rw [newMkt]
+    exact DslLifecycle.applyWordsBytes_size _ _
+  · rw [newPfl]
+    rfl
+  · rw [newPfl]
+    exact DslLifecycle.applyWordsBytes_size _ _
+
+/-- The two accounts keep their SOL, so none is removed when the transaction ends. -/
+theorem committed_same (r : Call) (ok : r.ok) (k : Pubkey) :
+    r.committed.acctOrEmpty k = r.after.acctOrEmpty k := by
+  obtain ⟨mkt, pfl⟩ := only_data r ok
+  by_cases mine : k ∈ [r.mkt.key, r.pfl.key]
+  · refine (r.after_survivor ok ?_).symm
+    rcases List.mem_cons.mp mine with rfl | mine
+    · change r.mkt.new.lamports ≠ 0
+      rw [mkt.2.1]
+      exact mkt.1
+    · rw [List.mem_singleton.mp mine]
+      change r.pfl.new.lamports ≠ 0
+      rw [pfl.2.1]
+      exact pfl.1
+  · exact (r.after_acct ok (.inr (only r ok k mine))).symm
+
+/-- The market stays a market of its DEX, and only its contracts, units and count of positions change. -/
+theorem market_after (r : Call) (ok : r.ok) : MarketOf r.after r.pid r.m.dex r.mkt.key ∧
+    r.m' = { r.m with oiLong := r.m'.oiLong, oiShort := r.m'.oiShort, rawBasisLong := r.m'.rawBasisLong,
+                      rawBasisShort := r.m'.rawBasisShort, activeLegs := r.m'.activeLegs } := by
+  obtain ⟨-, -, -, isMkt, -⟩ := onlyIf.1 r ok
+  obtain ⟨_, _, new, -, -, -, -, -, -, -, mkt, -⟩ := written r ok
+  have long : (r.c.acctOrEmpty r.mkt.key).data.size = 424 := isMkt.2.2.1
+  have now : r.m' = { r.m with
+      oiLong := new.oiLong, oiShort := new.oiShort, rawBasisLong := new.rawLong,
+      rawBasisShort := new.rawShort, activeLegs := new.activeLegs } := by
+    change Rec.Market.readBytes (r.after.acctOrEmpty r.mkt.key).data = _
+    rw [mkt]
+    dsimp only
+    rw [marketPuts, Rec.Market.readBytes_set _ _ (by omega)]
+    rfl
+  refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_⟩
+  · rw [mkt]
+    exact isMkt.2.1
+  · rw [mkt]
+    exact (DslLifecycle.applyWordsBytes_size _ _).trans long
+  · rw [mkt]
+    exact Rec.Market.set_marker _ _ (by omega) isMkt.2.2.2
+  · change r.m'.dex = r.m.dex
+    rw [now]
+  · rw [now]
+
+/-- What a call that succeeded did, position `i` being the closed one. -/
+theorem facts (r : Call) (done : r.Happened) : ∃ i l n', Facts r i l n' := by
+  obtain ⟨ok, sane⟩ := done
+  obtain ⟨-, -, -, isMkt, isPfl, -⟩ := onlyIf.1 r ok
+  obtain ⟨x, j, new, read, compute, apart, data, k0, isa, isb, afterMkt, afterPfl, onlyTwo⟩ := written r ok
+  have mr : r.m = Rec.Market.readBytes (r.c.acctOrEmpty r.mkt.key).data := rfl
+  have h : r.h = Rec.Portfolio.readBytes (r.c.acctOrEmpty r.pfl.key).data := rfl
+  obtain ⟨a, ea⟩ : ∃ a, r.c.acctOrEmpty r.mkt.key = a := ⟨_, rfl⟩
+  obtain ⟨b, eb⟩ : ∃ b, r.c.acctOrEmpty r.pfl.key = b := ⟨_, rfl⟩
+  rw [ea] at isa afterMkt mr
+  rw [eb] at isb afterPfl h
+  have owna : a.owner = r.pid := ea ▸ isMkt.2.1
+  have sa : a.data.size = 424 := ea ▸ isMkt.2.2.1
+  have sb : b.data.size = 904 := eb ▸ isPfl.2.2.1
+  have marker : byteArrayReadU32 a.data 0 = Rec.Market.marker := ea ▸ isMkt.2.2.2
   have rs := read.status
   have rf := read.first
   have rm := read.market
   have ro := read.open_
   rw [isa] at rs rf
   rw [isb] at rf rm ro
-  rw [saw.data] at rx
   have hj := among_eight rf
   have pj := place_nat hj
   obtain ⟨found, before⟩ := among rf
   obtain ⟨settled, closed, other⟩ := closeOne_ok compute
-  have mr : r.m = Rec.Market.readBytes a.data := by rw [show r.m = _ from rfl, Clear.m, marketAt, ea]
-  have h : r.h = Rec.Portfolio.readBytes b.data := by rw [show r.h = _ from rfl, Clear.h, portfolioAt, eb]
   have here := position_at b.data hj
   have seenClosed : mineSeen (seenOf x j) = mineOf (positionIn b.data j.toNat) r.m
         (byteArrayReadU64 b.data (136 + j.toNat * 96)) ∧
@@ -240,16 +308,6 @@ theorem facts (r : Clear) : ∃ i l n', Facts r i l n' := by
   have mine : (seenOf x j).side = (Rec.Leg.readBytesAt b.data (Rec.Portfolio.placeOff j)).side := by
     change (Rec.Leg.readBytesAt (x.acct Clear.pfl).data (Rec.Portfolio.placeOff j)).side = _
     rw [isb]
-  have afterMkt : r.after.acctOrEmpty r.mkt.key =
-      { a with data := DslLifecycle.applyWordsBytes a.data (marketPuts new).words } := by
-    refine acctOrEmpty_of ((writable _ wa).trans (reapZeroLamportAccounts_accts_some.mpr ⟨?_, lama⟩))
-    have := wrote.written _ List.mem_cons_self (by simp) a geta
-    rwa [TypedRecord.afterWrites_eq] at this
-  have afterPfl : r.after.acctOrEmpty r.pfl.key =
-      { b with data := DslLifecycle.applyWordsBytes b.data (portfolioPuts (seenOf x j) new).words } := by
-    refine acctOrEmpty_of ((writable _ wb).trans (reapZeroLamportAccounts_accts_some.mpr ⟨?_, lamb⟩))
-    have := wrote.written _ (List.mem_cons_of_mem _ List.mem_cons_self) (by simp) b getb
-    rwa [TypedRecord.afterWrites_eq] at this
   -- the portfolio: the header's words, then the words of the place
   have word : (seenOf x j).word0 = byteArrayReadU64 b.data (Rec.Portfolio.placeOff j).toNat := by
     change byteArrayReadU64 (x.acct Clear.pfl).data _ = _
@@ -293,9 +351,7 @@ theorem facts (r : Clear) : ∃ i l n', Facts r i l n' := by
     refine (Rec.Portfolio.readBytesAt_outside _ 0 _ (by decide) (miss 0 136 (.inl (by omega)))).trans ?_
     exact Rec.Portfolio.readBytes_set b.data _ (by omega)
   have markerAfter : byteArrayReadU32 (DslLifecycle.applyWordsBytes mid place) 0 = byteArrayReadU32 b.data 0 := by
-    have marked : byteArrayReadU32 b.data 0 = Rec.Portfolio.marker := by
-      have := sat1.tag _ _ rfl
-      rwa [isb] at this
+    have marked : byteArrayReadU32 b.data 0 = Rec.Portfolio.marker := eb ▸ isPfl.2.2.2
     rw [TypedRecord.read32_miss _ _ _ (miss 0 4 (.inl (by omega))), marked]
     exact Rec.Portfolio.set_marker b.data _ (by omega) marked
   have legNew : ∀ k : Nat, k < 8 → positionIn (r.after.acctOrEmpty r.pfl.key).data k =
@@ -310,6 +366,8 @@ theorem facts (r : Clear) : ∃ i l n', Facts r i l n' := by
   unfold hit at hit_
   rw [Bool.and_eq_true, bne_iff_ne, beq_iff_eq] at hit_
   constructor
+  case sane => exact sane
+  case ours => exact ⟨isPfl.2.1, isPfl.2.2.1, isPfl.2.2.2, rfl⟩
   case small => exact hj
   case here => rw [eb]
   case first =>
@@ -353,7 +411,7 @@ theorem facts (r : Clear) : ∃ i l n', Facts r i l n' := by
   case status =>
     rw [mr]
     exact rs
-  case data => exact size (by omega) rx
+  case data => exact data
   case apart => exact apart
   case marketOwner => rw [ea, owna]
   case marketMarker => rw [ea]; exact marker
@@ -432,9 +490,6 @@ theorem facts (r : Clear) : ∃ i l n', Facts r i l n' := by
       rfl
   case others =>
     intro k out
-    refine others k ?_
-    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out
-    simp [metaIsWritable, Ne.symm out.1, Ne.symm out.2]
-  case slot => exact slotEq
+    exact r.after_of_onlyChanges ok onlyTwo out
 
 end Percolator.Core.Proofs.ClearPosition

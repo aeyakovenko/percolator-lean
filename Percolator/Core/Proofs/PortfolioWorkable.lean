@@ -2,7 +2,7 @@ import Percolator.Core.Proofs.PortfolioSane
 import Percolator.Core.Proofs.PortfolioWorks
 import Percolator.Core.Proofs.MoneyFits
 
-/-! # Refresh and mode 0: one of the two calls always works (sentence 16) -/
+/-! # Refresh and Op 12: one of the two calls always works (sentence 16) -/
 namespace Percolator.Core.Proofs.PortfolioWorkable
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.PortfolioText

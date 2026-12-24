@@ -10,7 +10,7 @@ set_option autoImplicit false
 
 namespace Percolator.Core.Proofs
 
-open Percolator Percolator.Core
+open LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Proofs.TradeAttempts
 
 /-- The three statements. -/

@@ -288,17 +288,4 @@ def Examples : Prop :=
   -- the older market is paid, the newer one gets the bad debt
   close (fun r => ∃ a ∈ r.mine, ∃ b ∈ r.mine, a.marketId < b.marketId ∧ 0 < r.debt a ∧ ¬ r.Broke a ∧ r.Broke b)
 
-/-! ### Price-age checks of today that must stay, each in its own handler
-
-* Trade: opening (mode 0), and hand-off (modes 2 and 3) in an active market: the traded market's price is young.
-  Reducing (mode 1) needs none.
-* Trade and Liquidate: an unpaid gain counts for margin only if its market is active and its price is young.
-* TradeWithMatcher: Core tells the matcher that the price is old, and the standard matcher refuses to quote. The limit
-  matcher checks the market itself.
-* Takeover (Op 15) and Op 12: young price in the liquidated market. Op 12 also works while a market winds down.
-* StartWindDown: the opposite, the price is too old.
-* Withdraw: NONE today. Decided: a young price in every active market where the trader has a position.
-* Vault: a deposit needs a price of this slot in every market, a request to withdraw needs it in active markets, a
-  takeover in the taken market. The withdrawal itself needs none. -/
-
 end Percolator.Core.Audit.PortfolioText

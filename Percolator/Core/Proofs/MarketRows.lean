@@ -203,7 +203,7 @@ theorem claimReward_market : MarketOpStep IxOp.claimReward :=
     · exact token_none done moves.destination.2.1 (moves.destinationBytes.2.1.trans moves.destination.2.1)
     · exact token_none done moves.source.2.1 (moves.sourceBytes.2.1.trans moves.source.2.1)
 
-/-! ### The refresh and mode 0 -/
+/-! ### The refresh and Op 12 -/
 
 private theorem counters_of_money {a b : Rec.Market} (moved : OnlyMoneyMoved a b) : OnlyMarketCounters a b := by
   unfold OnlyMoneyMoved at moved
@@ -255,51 +255,40 @@ theorem portfolio_last {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
       (.inl (congrArg (·.status) money))
 
 theorem refresh_market : MarketOpStep IxOp.refreshLeg :=
-  of_each (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok sane statuses => by
-    obtain ⟨r, fine, c, pid, after, -⟩ := Never.refresh_call d ok
-    rw [← c, ← pid, ← after]
-    rw [← c, ← pid] at sane
-    rw [← c, ← pid] at statuses
-    exact portfolio_last r (.inl rfl) fine sane statuses
+  of_each Proofs.PortfolioRan.refresh_row fun d ok sane statuses => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_last r (.inl rfl) ok sane statuses
 
 theorem liquidate_market : MarketOpStep IxOp.liquidate :=
-  of_each (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok sane statuses => by
-    obtain ⟨r, close, fine, c, pid, after, -⟩ := Never.closeBroken_call d ok
-    rw [← c, ← pid, ← after]
-    rw [← c, ← pid] at sane
-    rw [← c, ← pid] at statuses
-    exact portfolio_last r (.inr close) fine sane statuses
+  of_each Proofs.PortfolioRan.close_row fun d ok sane statuses => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_last r (.inr rfl) ok sane statuses
 
 /-! ### Clearing a dead position -/
 
 theorem clear_market : MarketOpStep IxOp.clearDeadLeg :=
   of_attempts (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok sane statuses _ => by
-    have ran := d.ran ok
-    have allowed := Proofs.ClearPosition.ok_of_ran d.fits ran
-    obtain ⟨mkt, pfl, shape, -, ⟨dex, isPfl⟩, -⟩ :=
-      (Proofs.ClearPosition.refusedChangesNothing d.c d.pid d.metas d.sg d.ix d.fits).2 allowed
-    rw [shape] at ran allowed
-    have bounds : AgaveTxBounds d.c [mkt, pfl] d.sg d.ix := shape ▸ d.fits
-    let r : Audit.ClearPosition.Clear :=
-      ⟨d.c, d.pid, dex, d.sg, d.ix, mkt, pfl, bounds, d.opcode.2, allowed, sane dex, isPfl⟩
-    have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := Never.clear_same r ran
-    obtain ⟨⟨l, only, -, others⟩, -, market, portfolio, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r
+    let r : Audit.ClearPosition.Call :=
+      { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
+    have happened : r.Happened := ⟨ok, sane _⟩
+    have isPfl := Proofs.ClearPosition.is_portfolio r ok
+    have same : ∀ k, d.committed.acctOrEmpty k = r.after.acctOrEmpty k := Proofs.ClearPosition.committed_same r ok
+    obtain ⟨⟨l, only, -, others⟩, -, market, portfolio, -, -, rest, -⟩ :=
+      Proofs.ClearPosition.closesOnePosition r happened
     obtain ⟨A, made⟩ : ∃ A, A = r.after := ⟨_, rfl⟩
-    have market' : MarketOf A d.pid dex mkt.key := made ▸ market
-    have portfolio' : PortfolioOf A d.pid dex pfl.key := made ▸ portfolio
-    have shape' : marketNow A mkt.key = r.m' := by
+    have market' : MarketOf A d.pid r.dex r.mkt.key := made ▸ market
+    have portfolio' : PortfolioOf A d.pid r.dex r.pfl.key := made ▸ portfolio
+    have shape' : marketNow A r.mkt.key = r.m' := by
       rw [made]
       rfl
     have each : ∀ k, Last d.c A d.pid k := by
-      refine of_keys statuses [mkt.key, pfl.key] (fun k out => ?_) fun k m => ?_
-      · have eq : r.after.accts k = d.c.accts k := rest k out
-        rw [made]
-        unfold Chain.acctOrEmpty
-        rw [eq]
+      refine of_keys statuses [r.mkt.key, r.pfl.key] (fun k out => ?_) fun k m => ?_
+      · rw [made]
+        exact r.after_of_onlyChanges ok rest out
       rcases List.mem_cons.mp m with first | m
       · rw [first]
         have rules := others.1
-        have before : marketNow d.c mkt.key = r.m := rfl
+        have before : marketNow d.c r.mkt.key = r.m := rfl
         refine .market statuses only.2.1 market'.1 market'.2.1 market'.2.2.1 ?_ (.inl ?_)
         · unfold OnlyMarketCounters
           rw [shape', before, rules]

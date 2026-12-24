@@ -344,48 +344,20 @@ theorem closeMarket_lend : LendStep IxOp.closeMarket :=
 
 theorem clear_lend : LendStep IxOp.clearDeadLeg :=
   of_within (row IxOp.clearDeadLeg Impl.ClearPosition.clearEntry) fun d ok sane dex k is => by
-    have ran := d.ran ok
-    have allowed := Proofs.ClearPosition.ok_of_ran d.fits ran
-    obtain ⟨mkt, pfl, shape, -, ⟨other, isPfl⟩, -⟩ :=
-      (Proofs.ClearPosition.refusedChangesNothing d.c d.pid d.metas d.sg d.ix d.fits).2 allowed
-    rw [shape] at ran allowed
-    have bounds : AgaveTxBounds d.c [mkt, pfl] d.sg d.ix := shape ▸ d.fits
-    let r : Audit.ClearPosition.Clear :=
-      ⟨d.c, d.pid, other, d.sg, d.ix, mkt, pfl, bounds, d.opcode.2, allowed, sane other, isPfl⟩
-    have same : ∀ x, d.committed.acctOrEmpty x = r.after.acctOrEmpty x := Never.clear_same r ran
-    obtain ⟨⟨l, -, -, theirs⟩, -, market, -, lamports, rest, after⟩ := Proofs.ClearPosition.closesOnePosition r
-    have eq : d.after.acctOrEmpty k = r.after.acctOrEmpty k := by
-      by_cases mine : k ∈ [mkt.key, pfl.key]
-      · rw [← same]
-        refine d.after_acct ok (.inl ?_)
-        rw [same, show (r.after.acctOrEmpty k).lamports = (d.c.acctOrEmpty k).lamports from lamports k mine]
-        rcases List.mem_cons.mp mine with first | second
-        · have now := (market.2.1)
-          rw [first]
-          exact first ▸ (sane dex).2.2.2 k (.inr (.inl is))
-        · exact absurd (List.mem_singleton.mp second) (not_size is isPfl.2.1 sizes.2.1)
-      · have kept : r.after.acctOrEmpty k = d.c.acctOrEmpty k := by
-          have accts : r.after.accts k = d.c.accts k := rest k mine
-          unfold Chain.acctOrEmpty
-          rw [accts]
-        rw [d.after_acct ok (.inr ((same k).trans kept)), same]
-    by_cases mine : k ∈ [mkt.key, pfl.key]
+    let r : Audit.ClearPosition.Call :=
+      { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm }
+    have happened : r.Happened := ⟨ok, sane _⟩
+    have isPfl := Proofs.ClearPosition.is_portfolio r ok
+    obtain ⟨⟨l, -, -, theirs⟩, -, market, -, -, -, rest, -⟩ := Proofs.ClearPosition.closesOnePosition r happened
+    by_cases mine : k ∈ [r.mkt.key, r.pfl.key]
     · rcases List.mem_cons.mp mine with first | second
-      · rw [first] at eq
-        refine of_record (a := r.m) (b := r.m') rfl ?_ ?_ ?_ first
-        · unfold marketNow
-          rw [eq]
-          rfl
+      · refine of_record (a := r.m) (b := r.m') rfl rfl ?_ ?_ first
         · rw [theirs.1]
           exact Nat.le_refl _
         · rw [theirs.1]
           exact ⟨rfl, rfl, rfl, rfl⟩
       · exact absurd (List.mem_singleton.mp second) (not_size is isPfl.2.1 sizes.2.1)
-    · have accts : r.after.accts k = d.c.accts k := rest k mine
-      refine .account ?_
-      rw [eq]
-      unfold Chain.acctOrEmpty
-      rw [accts]
+    · exact .account (r.after_of_onlyChanges ok rest mine)
 
 /-! ### The refresh and mode 0 -/
 
@@ -437,18 +409,14 @@ theorem portfolio_within {op : UInt8} (r : PortfolioText.Call op) (which : r.isR
   omega
 
 theorem refresh_lend : LendStep IxOp.refreshLeg :=
-  of_within (row IxOp.refreshLeg Impl.PortfolioProgram.refresh.entry) fun d ok sane dex k is => by
-    obtain ⟨r, fine, c, pid, after, -⟩ := Never.refresh_call d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← after]
-    exact portfolio_within r (.inl rfl) fine sane is
+  of_within Proofs.PortfolioRan.refresh_row fun d ok sane dex k is => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact portfolio_within r (.inl rfl) ok sane is
 
 theorem liquidate_lend : LendStep IxOp.liquidate :=
-  of_within (row IxOp.liquidate Impl.PortfolioProgram.closeBroken.entry) fun d ok sane dex k is => by
-    obtain ⟨r, close, fine, c, pid, after, -⟩ := Never.closeBroken_call d ok
-    rw [← c, ← pid] at sane is
-    rw [← c, ← after]
-    exact portfolio_within r (.inr close) fine sane is
+  of_within Proofs.PortfolioRan.close_row fun d ok sane dex k is => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact portfolio_within r (.inr rfl) ok sane is
 
 /-! ### Every row, and every history -/
 
