@@ -403,7 +403,7 @@ theorem example_allowed (kind : PoolKind) (funded : Bool) :
   all_goals cases funded
   all_goals decide +kernel
 
-theorem works : InitPoolCall.Works := by
+theorem someCallSucceeds : InitPoolCall.SomeCallSucceeds := by
   have made (kind : PoolKind) (funded : Bool) :
       (example_ kind funded).OnChain ∧ (example_ kind funded).ok ∧
         (example_ kind funded).pool.old.lamports = held funded := by
@@ -416,7 +416,7 @@ theorem works : InitPoolCall.Works := by
   rw [some_]
   decide
 
-theorem promises : InitPoolCall.Promises := ⟨onlyAndAlways, exactlyThisPool, payerPays, works⟩
+theorem promises : InitPoolCall.Promises := ⟨onlyAndAlways, exactlyThisPool, payerPays, someCallSucceeds⟩
 
 end Percolator.Insurance.Proofs.InitPoolPromises
 

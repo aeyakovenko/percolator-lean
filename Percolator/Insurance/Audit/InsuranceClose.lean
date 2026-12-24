@@ -31,7 +31,7 @@ def CloseReceipt.ReceiptIsGone : Prop := ∀ d : CloseReceipt, d.ok →
   d.OnlyChanges [d.receipt.key, d.owner.key] ∧ d.calls = []
 
 /-- 3. There is an example that works. -/
-def CloseReceipt.Works : Prop := ∃ d : CloseReceipt, d.ok
+def CloseReceipt.SomeCallSucceeds : Prop := ∃ d : CloseReceipt, d.ok
 
-def CloseReceipt.Promises : Prop := OnlyAndAlwaysIfAllowed ∧ ReceiptIsGone ∧ Works
+def CloseReceipt.Promises : Prop := OnlyAndAlwaysIfAllowed ∧ ReceiptIsGone ∧ SomeCallSucceeds
 end Percolator.Insurance.Audit

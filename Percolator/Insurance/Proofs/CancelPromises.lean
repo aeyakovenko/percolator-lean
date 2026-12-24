@@ -110,13 +110,13 @@ def attempt : Audit.Cancel where
   policy := defaultCpiHandler_satisfies_cpiPolicyNested insPid
   unlinked := unlinked_nil
 
-theorem works : Cancel.Works :=
+theorem someCallSucceeds : Cancel.SomeCallSucceeds :=
   ⟨attempt, (only_and_always.2 attempt).mpr (by
     unfold Cancel.Allowed Attempt.Distinct IsRecord
     exact ⟨rfl, by decide +kernel, ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩, rfl,
       by decide +kernel, .head _, by decide +kernel⟩), by decide +kernel⟩
 
-theorem cancel_promises : Cancel.Promises := ⟨only_and_always, request_is_gone, nothing_else, works⟩
+theorem cancel_promises : Cancel.Promises := ⟨only_and_always, request_is_gone, nothing_else, someCallSucceeds⟩
 
 end Percolator.Insurance.Proofs.CancelPromises
 

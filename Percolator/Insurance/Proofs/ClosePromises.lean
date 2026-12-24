@@ -101,13 +101,13 @@ def attempt : Audit.CloseReceipt where
   policy := defaultCpiHandler_satisfies_cpiPolicyNested insPid
   unlinked := unlinked_nil
 
-theorem works : Audit.CloseReceipt.Works :=
+theorem someCallSucceeds : Audit.CloseReceipt.SomeCallSucceeds :=
   ⟨attempt, (only_and_always.2 attempt).mpr (by
     unfold Audit.CloseReceipt.Allowed Attempt.Distinct IsRecord
     refine ⟨rfl, by decide +kernel, rfl, rfl, ⟨by decide +kernel, by decide +kernel,
       by decide +kernel, by decide +kernel⟩, by decide +kernel, .head _, by decide +kernel, by decide +kernel⟩)⟩
 
-theorem close_promises : Audit.CloseReceipt.Promises := ⟨only_and_always, receipt_is_gone, works⟩
+theorem close_promises : Audit.CloseReceipt.Promises := ⟨only_and_always, receipt_is_gone, someCallSucceeds⟩
 
 end Percolator.Insurance.Proofs.ClosePromises
 

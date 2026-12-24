@@ -132,10 +132,10 @@ def Deposit.NothingElseOfOurs : Prop := ∀ (d : Deposit) k, d.ok → k ≠ d.po
 
 /-- 7. There are examples that work: into an insurance pool that has shares, with a receipt in use, and a first deposit
     into a buffer pool with an unused receipt. -/
-def Deposit.Works : Prop :=
+def Deposit.SomeCallSucceeds : Prop :=
   (∃ d : Deposit, d.ok ∧ d.pool.before.poolKind = 0 ∧ d.total ≠ 0 ∧ d.InUse) ∧
   ∃ d : Deposit, d.ok ∧ d.pool.before.poolKind = 1 ∧ d.total = 0 ∧ d.FirstUse
 def Deposit.Promises : Prop :=
   OnlyAndAlwaysIfAllowed ∧ AsksCoreForPayment ∧ PoolHasMore ∧ ReceiptHasMore ∧ OnlyRoundingIsLost ∧
-  NothingElseOfOurs ∧ Works
+  NothingElseOfOurs ∧ SomeCallSucceeds
 end Percolator.Insurance.Audit

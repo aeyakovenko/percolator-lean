@@ -438,7 +438,7 @@ def quoting : Audit.Quote where
   policy := defaultCpiHandler_satisfies_cpiPolicyNested progKey
   unlinked := unlinked_nil
 
-theorem quoteWorks : Audit.QuoteWorks :=
+theorem someQuoteSucceeds : Audit.SomeQuoteSucceeds :=
   ⟨quoting, quote_works quoting (by
     unfold Audit.Quote.Allowed Attempt.Distinct IsContext IsRecord
     refine ⟨rfl, by decide +kernel, by decide +kernel, rfl,

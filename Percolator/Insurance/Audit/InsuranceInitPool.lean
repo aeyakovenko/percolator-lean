@@ -85,9 +85,9 @@ def InitPoolCall.PayerPaysTheRent : Prop := ∀ (kind : PoolKind) (d : InitPoolC
   New d.c.rent d.pid Pool.size d.pool ∧ Paid d.payer (missing d.c.rent d.pool Pool.size)
 
 /-- 4. There are examples that work, for both kinds: with nothing at the address, and with SOL sent there before. -/
-def InitPoolCall.Works : Prop := ∀ kind,
+def InitPoolCall.SomeCallSucceeds : Prop := ∀ kind,
   (∃ d : InitPoolCall kind, d.OnChain ∧ d.ok ∧ d.pool.old.lamports = 0) ∧
   ∃ d : InitPoolCall kind, d.OnChain ∧ d.ok ∧ d.pool.old.lamports ≠ 0
 
-def InitPoolCall.Promises : Prop := OnlyAndAlwaysIfAllowed ∧ ExactlyThisPool ∧ PayerPaysTheRent ∧ Works
+def InitPoolCall.Promises : Prop := OnlyAndAlwaysIfAllowed ∧ ExactlyThisPool ∧ PayerPaysTheRent ∧ SomeCallSucceeds
 end Percolator.Insurance.Audit

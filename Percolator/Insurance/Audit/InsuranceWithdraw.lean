@@ -217,7 +217,7 @@ def Withdraw.ARequestLeadsOut : Prop := ∀ {kind} (r : Request) (w : Withdraw k
 /-- 10. There are examples that work, for both kinds, with a waiting time and without, while money is lent out, and one
     that follows a request. (Core is a stand-in there, that accepts and moves no money.) And one with the real Core, for
     8. -/
-def Withdraw.Works : Prop :=
+def Withdraw.SomeCallSucceeds : Prop :=
   (∀ kind, (∃ d : Withdraw kind, d.ok ∧ d.waits) ∧ ∃ d : Withdraw kind, d.ok ∧ ¬ d.waits) ∧
   (∃ d : Withdraw .insurance, d.ok ∧ d.mkt.before.insFronted ≠ 0) ∧
   (∃ (r : Request) (w : Withdraw .insurance), r.ok ∧ w.Follows r ∧ w.ok) ∧
@@ -225,5 +225,5 @@ def Withdraw.Works : Prop :=
 
 def Withdraw.Promises : Prop :=
   OnlyAndAlwaysIfAllowed ∧ AsksCoreForThePayout ∧ PoolHasFewer ∧ ReceiptHasFewer ∧ OthersDoNotLose ∧
-  NothingElse ∧ NobodyIsStuck ∧ ThePayoutArrives ∧ ARequestLeadsOut ∧ Works
+  NothingElse ∧ NobodyIsStuck ∧ ThePayoutArrives ∧ ARequestLeadsOut ∧ SomeCallSucceeds
 end Percolator.Insurance.Audit

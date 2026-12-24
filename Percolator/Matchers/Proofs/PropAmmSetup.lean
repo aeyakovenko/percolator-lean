@@ -293,7 +293,7 @@ theorem setup_allowed : setup.Allowed := by
     by decide +kernel, by decide +kernel⟩, .tail _ (.head _), by decide +kernel, by decide +kernel, by decide +kernel,
     by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
 
-theorem initWorks : Audit.InitWorks := ⟨setup, init_works setup setup_allowed⟩
+theorem someInitSucceeds : Audit.SomeInitSucceeds := ⟨setup, init_works setup setup_allowed⟩
 
 end Percolator.PropAmm.Proofs
 

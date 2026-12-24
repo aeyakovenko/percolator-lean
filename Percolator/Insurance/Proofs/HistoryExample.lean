@@ -253,7 +253,7 @@ theorem pay_accepted : pay.CoreAccepts := by
     rw [← is]
     exact small m member
 
-theorem historyWorks : HistoryWorks := by
+theorem someHistory : SomeHistory := by
   have ok : pay.ok := DepositPromises.works_if _ pay_allowed pay_accepted
   obtain ⟨_, made⟩ := step make rfl make_ok (by decide +kernel)
   obtain ⟨_, paid⟩ := step pay rfl ok (by decide +kernel)
@@ -283,7 +283,7 @@ theorem historyWorks : HistoryWorks := by
     omega
 
 theorem history_promises : HistoryPromises :=
-  ⟨History.sharesAreCovered, History.myReceiptStaysMine, History.poolRulesStay, historyWorks⟩
+  ⟨History.sharesAreCovered, History.myReceiptStaysMine, History.poolRulesStay, someHistory⟩
 
 end Percolator.Insurance.Proofs.HistoryExample
 

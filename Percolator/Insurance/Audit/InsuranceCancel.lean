@@ -33,7 +33,7 @@ def Cancel.NothingElse : Prop := ∀ d : Cancel, d.ok →
   IsRecord d.receipt.new d.pid Rec.Receipt.size Rec.Receipt.marker ∧ d.calls = []
 
 /-- 4. There is an example that works, of a receipt with shares. -/
-def Cancel.Works : Prop := ∃ d : Cancel, d.ok ∧ d.receipt.before.shares ≠ 0
+def Cancel.SomeCallSucceeds : Prop := ∃ d : Cancel, d.ok ∧ d.receipt.before.shares ≠ 0
 
-def Cancel.Promises : Prop := OnlyAndAlwaysIfAllowed ∧ RequestIsGone ∧ NothingElse ∧ Works
+def Cancel.Promises : Prop := OnlyAndAlwaysIfAllowed ∧ RequestIsGone ∧ NothingElse ∧ SomeCallSucceeds
 end Percolator.Insurance.Audit

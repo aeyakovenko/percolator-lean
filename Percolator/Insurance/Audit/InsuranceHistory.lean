@@ -48,9 +48,9 @@ def PoolRulesStay : Prop := ∀ (dep : Deployment) (c c' : Chain) (history : Lis
   (old.totalShares ≠ 0 → 1000 ≤ new.totalShares)
 
 /-- 4. There is such a history: a pool with a receipt that holds shares. -/
-def HistoryWorks : Prop := ∃ (dep : Deployment) (c : Chain) (pool receipt : Pubkey), Reached dispatch dep c ∧
+def SomeHistory : Prop := ∃ (dep : Deployment) (c : Chain) (pool receipt : Pubkey), Reached dispatch dep c ∧
   IsPool c dep.progId pool ∧ IsReceipt c dep.progId receipt ∧ (receiptAt c receipt).pool = pool ∧
   (receiptAt c receipt).shares ≠ 0
 
-def HistoryPromises : Prop := SharesAreCovered ∧ MyReceiptStaysMine ∧ PoolRulesStay ∧ HistoryWorks
+def HistoryPromises : Prop := SharesAreCovered ∧ MyReceiptStaysMine ∧ PoolRulesStay ∧ SomeHistory
 end Percolator.Insurance.Audit

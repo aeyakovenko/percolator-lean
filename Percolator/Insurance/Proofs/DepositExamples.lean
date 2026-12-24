@@ -143,14 +143,14 @@ theorem accepts (first : Bool) : (attempt first).CoreAccepts := by
     rw [← is]
     exact small first m member
 
-theorem works : Deposit.Works :=
+theorem someCallSucceeds : Deposit.SomeCallSucceeds :=
   ⟨⟨attempt false, DepositPromises.works_if _ (allowed _) (accepts _), by decide +kernel, by decide +kernel, use.1⟩,
    ⟨attempt true, DepositPromises.works_if _ (allowed _) (accepts _), by decide +kernel, by decide +kernel, use.2⟩⟩
 
 theorem deposit_promises : Deposit.Promises :=
   ⟨DepositPromises.only_and_always, DepositPromises.asks, DepositPromises.pool_has_more,
     DepositPromises.receipt_has_more,
-    DepositPromises.only_rounding, DepositPromises.others, works⟩
+    DepositPromises.only_rounding, DepositPromises.others, someCallSucceeds⟩
 
 end Percolator.Insurance.Proofs.DepositExamples
 
