@@ -68,7 +68,7 @@ theorem book_kept {k : UInt64} {p p' : Impl.Settle.Pool} {x x' : Impl.Settle.Tra
 
 /-- Paying gains: insurance may be lent, up to the market's share of all insurance. -/
 theorem payGains_kept {t : Impl.Settle.Terms} {p : Impl.Settle.Pool} {x : Impl.Settle.Trader}
-    {r : Impl.Settle.Pool × Impl.Settle.Trader} (h : (Impl.Settle.payGains t p x).eval = .ok r) :
+    {r : Impl.Settle.Pool × Impl.Settle.Trader} (h : (Impl.Settle.payGains inPart t p x).eval = .ok r) :
     Kept11 p r.1 ∧ r.1.lent.toNat ≤
       max p.lent.toNat ((p.insurance.toNat + p.lent.toNat) * t.lendBps.toNat / 10000) := by
   obtain ⟨limit, funds, paid, l1, l2, l3, l4, l5, -, l7⟩ := (Proofs.TradeBook.payGains_iff ..).mp h

@@ -41,7 +41,7 @@ private theorem book_pots {k : UInt64} {p p' : Pool} {x x' : Impl.Settle.Trader}
   omega
 
 private theorem pay_pots {t : Impl.Settle.Terms} {p p' : Pool} {x x' : Impl.Settle.Trader}
-    (h : (payGains t p x).eval = .ok (p', x')) :
+    (h : (payGains inPart t p x).eval = .ok (p', x')) :
     p'.insurance.toNat + p'.lent.toNat = p.insurance.toNat + p.lent.toNat := by
   have e := Proofs.Portfolio.payGains_exact h
   dsimp only at e

@@ -39,7 +39,7 @@ def CanPay (m : Rec.Market) : Prop := m.status = STATUS_ACTIVE ∧ m.totalPosPnl
 def payable (m : Rec.Market) (owed gain : Nat) : Nat :=
   if m.status ≠ STATUS_ACTIVE then 0
   else if owed ≤ funds m then gain
-  else gain - (owed - m.realizedPool.toNat)
+  else m.realizedPool.toNat - (owed - gain)
 
 /-- **Up to date: a refresh now would change nothing** (sentence 1a). As a comparison: every position is settled; a gain
     is still unpaid only if its market can pay nothing of it now (`payable`); every lock is full, or no free money is left. This is the only

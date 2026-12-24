@@ -17,7 +17,7 @@ open Percolator.Core.Impl.TradeFill
 open Percolator.Core.Impl.Settle (Terms Pool payGains)
 
 /-- If a market that cannot pay is asked for another gain, it still cannot. -/
-theorem still_cannot {t : Terms} {p p' : Pool} {x x' : Impl.Settle.Trader} (h : (payGains t p x).eval = .ok (p', x'))
+theorem still_cannot {t : Terms} {p p' : Pool} {x x' : Impl.Settle.Trader} (h : (payGains inPart t p x).eval = .ok (p', x'))
     (cannot : ¬ Portfolio.CanPay t p) : ¬ Portfolio.CanPay t p' := by
   have exact_ := Portfolio.payGains_exact h
   dsimp only at exact_

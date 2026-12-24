@@ -180,7 +180,7 @@ theorem book_money {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
 
 /-- After paying, the pool's money can still be counted. -/
 theorem funds_after {t : Impl.Settle.Terms} {p p' : Pool} {x x' : Trader}
-    (h : (payGains t p x).eval = .ok (p', x')) (small : p.insurance.toNat + p.cash.toNat < 2 ^ 64) :
+    (h : (payGains inPart t p x).eval = .ok (p', x')) (small : p.insurance.toNat + p.cash.toNat < 2 ^ 64) :
     ∃ money, (poolFunds t p').eval = .ok money ∧ money.toNat = fundsNat t p' := by
   obtain ⟨limit, _, paid, hl, -, -, hi, -, -, e⟩ := (payGains_iff ..).mp h
   simp only [Prod.mk.injEq] at e
@@ -256,7 +256,7 @@ theorem credit_after {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' : Tra
   obtain ⟨p1, p2, p3, a1, b1, h1, h2, h3, h4⟩ := bookBoth_ok h
   have m1 := book_money h1
   have m2 := book_money h2
-  have less (q q' : Pool) (x x' : Trader) (h : (payGains t q x).eval = .ok (q', x')) :
+  have less (q q' : Pool) (x x' : Trader) (h : (payGains inPart t q x).eval = .ok (q', x')) :
       q'.insurance.toNat + q'.cash.toNat ≤ q.insurance.toNat + q.cash.toNat := by
     obtain ⟨_, _, paid, -, -, -, hi, -, -, e⟩ := (payGains_iff ..).mp h
     simp only [Prod.mk.injEq] at e

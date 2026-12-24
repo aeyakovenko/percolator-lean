@@ -186,7 +186,7 @@ theorem margins_small {q : Position} (room : Room q) : needOf q ≤ marginMost �
 
 theorem payGains_fits {t : Terms} {p : Pool} {x : Trader} (owed : x.unpaid.toNat ≤ p.owed.toNat)
     (lend : t.lendBps.toNat ≤ 10000) (money : x.cash.toNat + p.cash.toNat + p.insurance.toNat < 2 ^ 64) :
-    ∃ r, (payGains t p x).eval = .ok r := by
+    ∃ r, (payGains inPart t p x).eval = .ok r := by
   have b := p.insurance.toNat_lt
   have m := sub_toNat (a := most) (b := p.insurance) (by rw [most_toNat]; omega)
   rw [most_toNat] at m

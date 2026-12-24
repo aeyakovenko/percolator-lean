@@ -28,11 +28,11 @@ def pays (p : Pool) (paid : UInt64) : Pool :=
     lent := p.lent + lend }
 
 /-- `payGains` pays `paid` exactly under these conditions. -/
-theorem payGains_iff (t : Terms) (p : Pool) (x : Trader) (r : Pool × Trader) :
-    (payGains t p x).eval = .ok r ↔ ∃ limit funds paid : UInt64,
+theorem payGains_iff {inPart : Bool} (t : Terms) (p : Pool) (x : Trader) (r : Pool × Trader) :
+    (payGains inPart t p x).eval = .ok r ↔ ∃ limit funds paid : UInt64,
       (bpsFloor (backing p) t.lendBps).eval = .ok limit ∧
       funds.toNat = p.cash.toNat + min p.insurance.toNat (limit.toNat - p.lent.toNat) ∧
-      paid = (if t.active && p.owed ≤ funds then x.unpaid else 0) ∧
+      paid = payable inPart t.active p funds x.unpaid ∧
       paid.toNat - p.cash.toNat ≤ p.insurance.toNat ∧ paid.toNat ≤ p.owed.toNat ∧
       x.cash.toNat + paid.toNat < 2 ^ 64 ∧
       r = (pays p paid, { x with cash := x.cash + paid, unpaid := x.unpaid - paid }) := by
@@ -94,7 +94,7 @@ theorem pays_pays {p : Pool} {a b : UInt64} (fits : a.toNat + b.toNat < 2 ^ 64) 
 
 /-- Paying both as one gain is paying the one and then the other, exactly as a refresh pays. -/
 theorem payBoth_eq {t : Terms} {p p' : Pool} {a b a' b' : Trader} (h : (payBoth t p a b).eval = .ok (p', a', b')) :
-    ∃ p1, (payGains t p a).eval = .ok (p1, a') ∧ (payGains t p1 b).eval = .ok (p', b') := by
+    ∃ p1, (payGains false t p a).eval = .ok (p1, a') ∧ (payGains false t p1 b).eval = .ok (p', b') := by
   simp only [payBoth, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
   obtain ⟨gains, h1, ⟨q, x⟩, h2, cashA, h3, cashB, h4, h⟩ := h
   obtain ⟨limit, funds, paid, l1, l2, l3, l4, l5, l6, l7⟩ := (payGains_iff ..).mp h2
@@ -105,6 +105,7 @@ theorem payBoth_eq {t : Terms} {p p' : Pool} {a b a' b' : Trader} (h : (payBoth 
   obtain ⟨c3, e3, -⟩ := checkedAdd_exact h3
   obtain ⟨c4, e4, -⟩ := checkedAdd_exact h4
   dsimp only at l3 c3 e3 c4 e4 ⊢
+  rw [payable_full] at l3
   rw [UInt64.zero_add] at *
   subst e3 e4
   by_cases can : (t.active && decide (p.owed ≤ funds)) = true
@@ -129,11 +130,11 @@ theorem payBoth_eq {t : Terms} {p p' : Pool} {a b a' b' : Trader} (h : (payBoth 
       rw [backing_toNat, backing_toNat]
       dsimp only [pays]
       omega)
-    refine ⟨pays p a.unpaid, (payGains_iff ..).mpr ⟨limit, funds, a.unpaid, l1, l2, by rw [ite_eq_left can'], by omega,
+    refine ⟨pays p a.unpaid, (payGains_iff ..).mpr ⟨limit, funds, a.unpaid, l1, l2, by rw [payable_full, ite_eq_left can'], by omega,
       by omega, c3, rfl⟩, (payGains_iff ..).mpr ⟨limit, funds - a.unpaid, b.unpaid, same ▸ l1, ?_, ?_, ?_, ?_, c4, ?_⟩⟩
     · dsimp only [pays]
       omega
-    · rw [ite_eq_left]
+    · rw [payable_full, ite_eq_left]
       rw [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]
       exact ⟨can.1, by dsimp only [pays]; omega⟩
     · dsimp only [pays]
@@ -146,8 +147,8 @@ theorem payBoth_eq {t : Terms} {p p' : Pool} {a b a' b' : Trader} (h : (payBoth 
     have zero (u : UInt64) : least u 0 = 0 := UInt64.toNat_inj.mp (by rw [least_toNat]; exact Nat.min_zero _)
     have none_ : pays p 0 = p := by unfold pays; simp [least_zero]
     simp only [none_, zero, UInt64.sub_zero, UInt64.add_zero]
-    have off (n : UInt64) : (0 : UInt64) = if (t.active && decide (p.owed ≤ funds)) = true then n else 0 :=
-      (ite_eq_right can).symm
+    have off (n : UInt64) : (0 : UInt64) = payable false t.active p funds n := by
+      rw [payable_full, ite_eq_right can]
     have keeps (x : Trader) : (p, x) = (pays p 0, { x with cash := x.cash + 0, unpaid := x.unpaid - 0 }) := by
       rw [none_, UInt64.add_zero, UInt64.sub_zero]
     exact ⟨p, (payGains_iff ..).mpr ⟨limit, funds, 0, l1, l2, off _, l4, l5, a.cash.toNat_lt, keeps a⟩,
@@ -225,7 +226,7 @@ theorem book_is_settle {k : UInt64} {p p' : Pool} {x x' : Trader} {debt extra : 
 theorem bookBoth_ok {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' : Trader} {debtA debtB : UInt64}
     (h : (bookBoth t kA kB p a b).eval = .ok (p', a', b', debtA, debtB)) : ∃ p1 p2 p3 a1 b1,
     (book kA p a).eval = .ok (p1, a1, debtA) ∧ (book kB p1 b).eval = .ok (p2, b1, debtB) ∧
-    (payGains t p2 a1).eval = .ok (p3, a') ∧ (payGains t p3 b1).eval = .ok (p', b') := by
+    (payGains false t p2 a1).eval = .ok (p3, a') ∧ (payGains false t p3 b1).eval = .ok (p', b') := by
   simp only [bookBoth, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
   obtain ⟨⟨p1, a1, dA⟩, h1, ⟨p2, b1, dB⟩, h2, ⟨p4, a2, b2⟩, h3, h⟩ := h
   simp only [Prod.mk.injEq] at h

@@ -55,7 +55,7 @@ theorem book_ok {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
   · omega
 
 theorem payGains_ok {t : Impl.Settle.Terms} {p p' : Pool} {x x' : Trader}
-    (h : (payGains t p x).eval = .ok (p', x')) : x.cash.toNat ≤ x'.cash.toNat ∧
+    (h : (payGains inPart t p x).eval = .ok (p', x')) : x.cash.toNat ≤ x'.cash.toNat ∧
     p'.insurance.toNat + p'.cash.toNat + x'.cash.toNat = p.insurance.toNat + p.cash.toNat + x.cash.toNat := by
   obtain ⟨_, _, paid, -, -, -, l1, -, l3, e⟩ := (payGains_iff ..).mp h
   simp only [Prod.mk.injEq] at e

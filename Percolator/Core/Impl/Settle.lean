@@ -99,7 +99,7 @@ structure Trader where
 @[inline] def payable (inPart active : Bool) (p : Pool) (money unpaid : UInt64) : UInt64 :=
   if !active then 0
   else if p.owed ≤ money then unpaid
-  else if inPart then excess unpaid (excess p.owed p.cash)
+  else if inPart then excess p.cash (excess p.owed unpaid)
   else 0
 
 /-- Pay what is payable of the trader's gain. Insurance may be lent to pay in full, up to the market's limit. -/
