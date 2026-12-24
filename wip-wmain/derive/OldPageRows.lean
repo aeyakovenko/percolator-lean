@@ -1,13 +1,17 @@
 /-!
 The 59 statements of the old `Core/Audit` pages that go at the switch, and where each one stands.
 
-`F` = `OldRefusedRows.lean`, `refresh_reached` = `OldReachedRows.lean` (both compiled on core-386-wmain), `R` =
-`OldRejectRows.lean`, `O` = `OldOtherRows.lean` here. `T` = `OldTradeRows.lean`, `H` = `OldHistoryRows.lean`:
-NOT compiled yet, their imports do not build on core-386-wwalk-table 7bc6af9b. `w143/X` = `wip-w143/derive/X.lean` on
-origin/w143-derive 35c2ee96, `L` = `wip-wrip/derive/OldLiq.lean`; these compiled on 7bc6af9b and take the new pages'
-sentences as premises, which the page proofs give. `open` = no theorem yet.
+`F` = `OldRefusedRows.lean`, `refresh_reached` = `OldReachedRows.lean`, `H` = `OldHistoryRows.lean` (these three compiled
+on core-386-wmain; `H` `clear_reached` not yet), `R` = `OldRejectRows.lean`, `O` = `OldOtherRows.lean`, `T` =
+`OldTradeRows.lean` (these three compiled on core-386-wwalk-table 2a28a21c). `w143/X` = `wip-w143/derive/X.lean` on
+origin/w143-derive 35c2ee96, `L` = `wip-wrip/derive/OldLiq.lean`; these two compiled on 7bc6af9b and take the new pages'
+sentences as premises, which the page proofs give. `open` = no theorem yet, or with the user.
 
-frame: a bundle of rows of this list, stands or falls with them: InitDex (derived by w185), UpdateOracle,
+In place of the old `dexSolvent` and DEX sums (no exchange-wide totals on chain any more): `VaultCovers` on every
+history, `Audit.Headline.StaysSane`, proved as `Proofs.Never.staysSane` (`H` `vault_reached`), where no outsider signs
+for the vault.
+
+AdminAndOraclePromises: frame: a bundle of rows of this list, stands or falls with them: InitDex (derived by w185), UpdateOracle,
   CreateMarket, CloseAccount
 CloseAccountAuthAndRentReturn: weaker: w143/Owner `closePortfolio_effect`, `op19_closeAccount`, `closeMarket_effect`;
   the rent goes to the owner (accepted) or to the account the market names, not to a chosen account
@@ -18,11 +22,11 @@ CreateMarketRejectsBadParams: w143/Op2Open `rejectsBadParams`
 UpdateOracleRejectsUnauthorizedOrSameSlot: R `updateOracle_rejects`
 BufferAndInsPromises: frame: a bundle of the reward and buffer sentences: w143/Payments
   `claim_books`, `claim_rejects`, `claim_flow`, `claim_works`
-frame: a bundle of rows of this list, stands or falls with them: the Core rows
+AllPromises: frame: a bundle of rows of this list, stands or falls with them: the Core rows
 SetMatcherOwnerOnly: weaker: R `matcher_owner_only`; no two-account call that clears the matcher
 SetMatcherRejectsUnsigned: R `matcher_rejects_unsigned`
 StartWindDownRejectsFresh: R `startWindDown_rejects`
-frame: a bundle of rows of this list, stands or falls with them: the Deposit rows
+DepositPromises: frame: a bundle of rows of this list, stands or falls with them: the Deposit rows
 DepositWorks: weaker: w143/Payments `dep_works`; exactly seven accounts
 Genuine: frame: a word of the other sentences, said by w143/Payments `dep_goalGetsIt`
 OnlyWithPermission: w143/Payments `dep_onlyWithPermission`
@@ -31,14 +35,14 @@ TheMoneyIsThere: w143/Payments `dep_money`
 ExactlyAnEmptyPortfolio: weaker: w143/Cranks `exactlyAnEmptyPortfolio` with `NewPfl.Effect`: every field is zero (all 8
   places empty); only the unused bytes (4 to 7 of the header, 2 to 7 of a place) are not spoken of
 GenuineDex: w143/Cranks `genuineDex`
-frame: a bundle of rows of this list, stands or falls with them: the InitPortfolio rows
+InitPortfolioPromises: frame: a bundle of rows of this list, stands or falls with them: the InitPortfolio rows
 InitWorks: weaker: w143/Cranks `initWorks`; the portfolio account signs too; exactly three accounts and one byte
 NeverOverwrites: w143/Cranks `neverOverwritesOwnerSigned`
 OwnerSigned: w143/Cranks `neverOverwritesOwnerSigned`
-CoreBucketVaultLedger: weaker: H `vault_reached`, `vault_falls` (NOT compiled); no five sums in the DEX record
-PflMarginHeaderLedger: weaker: H `sums_reached` (NOT compiled); reached chains only
-WithdrawCollateralIMReachable: H `sums_reached` (NOT compiled) with w143/Op7Open `marks`
-frame: a bundle of rows of this list, stands or falls with them: the Liquidate rows
+CoreBucketVaultLedger: weaker: H `vault_reached`, `vault_falls`; no five sums in the DEX record
+PflMarginHeaderLedger: weaker: H `sums_reached`; reached chains only
+WithdrawCollateralIMReachable: H `sums_reached` with w143/Op7Open `marks`
+LiquidateDslPromises: frame: a bundle of rows of this list, stands or falls with them: the Liquidate rows
 LiquidateKeepsOtherLegs: weaker: L `onlyTheTarget`, `otherLocks`; Op 12 settles the whole portfolio
 LiquidateMode0BankruptcySafety: weaker: L `onlyBankrupt`, `waterfall`, `sideCut`, `closingMoney`; no fee to anybody
 LiquidateMode1TakeoverAndPartial: weaker: L `takerConsents`, `takerCovered`, `onlyTheTarget`, `marketKept`,
@@ -49,7 +53,7 @@ LiquidateRejectsInvalid: weaker: L `takerConsents`, `onlyActiveAndYoung`; a brok
   closed; there is no fee account that could be the vault
 OnlyTheNamedKey: w143/Payments `pot_key`
 OnlyThisPotPays: weaker: w143/Payments `pot_onlyThisPotPays`; no sums in the DEX record
-frame: a bundle of rows of this list, stands or falls with them: the Pots rows
+PotsPromises: frame: a bundle of rows of this list, stands or falls with them: the Pots rows
 ExactPayout: weaker: w143/Payments `pot_works`, `pot_tokensArrive`, `pot_money`; classic SPL Token only (Token-2022 is
   left for later, decided), no sums in the DEX record
 PotsExact: frame: a bundle, stands or falls with ExactPayout
@@ -61,7 +65,7 @@ RiskGatedLegOp.toExitStepIff: frame: the same
 RefreshLegRejectsResolved: weaker: no theorem; a resolved market no longer makes a refresh refuse
   (other data bytes are still refused: O `refresh_old` gives the one byte)
 RefreshLegSafetyAndFrame: weaker: O `refresh_old` with `refresh_reached`
-frame: a bundle of rows of this list, stands or falls with them: the Trade and Refresh rows
+TradeAndLiqPromises: frame: a bundle of rows of this list, stands or falls with them: the Trade and Refresh rows
 TradeAuthSolvencyAndFrame: weaker: T `op11_old`, premise from F `op11_reached`
 TradeRejectsUnsignedOrAliased: weaker: F `op11_unsigned_refused` (every chain), `op11_price_refused` (reached chains);
   a price above the maximum in a market with quantity 0 is ignored
@@ -71,10 +75,10 @@ TradeWithMatcherRejectsUnsignedOrBadMatcher: weaker: F `op23_refused` (every cha
 ClaimResolvedPayoutAndSolvency: weaker: w143/BackwardSafety `claim_exact`, `claim_once`; no sums in the DEX record
 ClaimResolvedRejectsNonResolved: R `claim_rejects`
 ClearDeadLegRejectsResolved: R `clear_rejects`
-ClearDeadLegSettlesAndClears: weaker: O `clear_old` with H `clear_reached` (NOT compiled)
+ClearDeadLegSettlesAndClears: weaker: O `clear_old` with H `clear_reached` (not compiled)
 ResolveMarketRejectsInvalid: R `resolve_rejects`
 ResolveMarketTransitions: weaker: w143/End `resolveMarket_effect`, w143/Owner `sweep_same`; no sums in the DEX record
-frame: a bundle of rows of this list, stands or falls with them: the WindDown rows
+WindDownPromises: frame: a bundle of rows of this list, stands or falls with them: the WindDown rows
 WithdrawCollateralBooksAndOwner: weaker: w143/Op7Open `books`; no sums in the DEX record
 WithdrawCollateralIMAtCurrentMarks: w143/Op7Open `marks`
 WithdrawCollateralRejectsUnsigned: w143/Op7Open `unsigned`
