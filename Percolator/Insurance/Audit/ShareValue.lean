@@ -49,15 +49,13 @@ structure CoreRun where
   metas : List TxAccMeta
   signers : List Pubkey
 
-/-- A history as Core sees it, with the instructions of Core in it. -/
+/-- What happens inside one step, as Core sees it, with the instructions of Core in it. No time passes, and Solana
+    removes empty accounts only at the end of a transaction. -/
 inductive CoreRuns : Chain → List CoreRun → Chain → Prop where
   | nil (c : Chain) : CoreRuns c [] c
   | core {c c' c'' metas sg data calls runs} (run : EntryStep core c (.ours metas sg data calls) c')
       (rest : CoreRuns c' runs c'') : CoreRuns c (⟨c, c', metas, sg⟩ :: runs) c''
   | other {c c' c'' p runs} (run : EntryStep core c (.other p) c') (rest : CoreRuns c' runs c'') : CoreRuns c runs c''
-  | reap {c c'' runs} (rest : CoreRuns (reapZeroLamportAccounts c) runs c'') : CoreRuns c runs c''
-  | time {c c' c'' runs} (slot : c.slot.toNat ≤ c'.slot.toNat) (accts : c'.accts = c.accts)
-      (rest : CoreRuns c' runs c'') : CoreRuns c runs c''
 
 /-- One step of a history of both programs, and the instructions of Core that run in it. What one of the programs does
     looks to the other like instructions of strangers, with its own part, if it was called, in between.

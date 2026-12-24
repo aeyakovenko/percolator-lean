@@ -71,8 +71,6 @@ theorem core_reached {runs : List CoreRun} (reached : Reached Percolator.Core.pr
   | nil => exact reached
   | core run _ ih => exact ih (reached_then reached (.entry run (.nil _)))
   | other run _ ih => exact ih (reached_then reached (.entry run (.nil _)))
-  | reap _ ih => exact ih (reached_then reached (.reap (.nil _)))
-  | time slot accts _ ih => exact ih (reached_then reached (.time slot accts (.nil _)))
 
 theorem forCore {e : TxEntry} {runs : List CoreRun} (step : Step ins core c e runs c') : CoreRuns core c runs c' := by
   cases step with

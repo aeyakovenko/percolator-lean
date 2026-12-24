@@ -113,12 +113,6 @@ theorem runs_all {runs : List CoreRun} (reached : Reached Percolator.Core.progra
   | other run _ ih =>
     exact Nat.le_trans (backing_quiet reached (quiet_other reached.2.1 run))
       (ih (reached_then reached (.entry run (.nil _))) each)
-  | reap _ ih =>
-    exact Nat.le_trans (backing_quiet reached (quiet_reap reached.2.1))
-      (ih (reached_then reached (.reap (.nil _))) each)
-  | time slot accts _ ih =>
-    exact Nat.le_trans (backing_quiet reached (quiet_time accts))
-      (ih (reached_then reached (.time slot accts (.nil _))) each)
 
 /-- The buffer pays at most the losses beyond the positions' own money, in all instructions of Core of one step. -/
 theorem buffer_runs {runs : List CoreRun} (reached : Reached Percolator.Core.program core a)
