@@ -2,12 +2,19 @@ import Percolator.Oracles.Audit.EwmaCrankProgram
 import Percolator.Oracles.Audit.EwmaSettle
 import LeanSVM.Verify.TypedRecordLemmas
 import LeanSVM.Verify.DslArithU128
+import Percolator.Oracles.Proofs.AdapterRead
 
 /-!
 The old promises 3 to 6 of `Percolator.Oracles.Audit.EwmaOracle` (the crank and the settlement), restated over the
 successful instructions of the program and proved from the new promises alone.
 
 Changed or weaker than before:
+- What says anything about the scaled quote of a Pyth feed now asks `maxConfBps` (settle: `settleMaxConfBps`) to be
+  at most 10000, which is all that Init accepts: `LivePrice`, the Pyth case of `crank_rejects`, the quote in
+  `SettleRead.pyth` and the price-range item of `LatePyth`. The other facts about a Pyth settlement ask nothing.
+  Today's reader reports a confidence above the price only as "wider", not as the exact number the old text named.
+- `pow10Loop` went with the old handler; it is defined here, as it was. `EwoOff` and `MktOff` here name the words of
+  today's records.
 - The instruction is `[1, kind]` or `[2, kind]`; the old one had one byte and took the format from the config.
 - A "successful run" is `RanCalling`: the handler of the calls is any that the chain allows (`CpiPolicyNested`), no
   longer any function at all.
@@ -20,9 +27,12 @@ Changed or weaker than before:
 - Open, "wwords: signer theorem": the old call bound (`UpdateOracleCpiBound`) also said that account 3 is the address
   of the config's seeds. The page says only that account 3 is marked as signer.
 
-Not derived: `ewmaOracle_crank_price_clamp_and_horizon`, `ewmaOracle_terminal_monotonic`,
-`ewmaOracle_triggerSettle_requires_active_and_fresh_pyth` and `certified_ewmaOracle_crank_sound` of
-`Verify/TypedEwmaAndOcoSpecs`. They were about the old handler function and are on no page. The names now state the new
+`ewmaOracle_triggerSettle_requires_active_and_fresh_pyth` of `Verify/TypedCompanionFixes` is
+`triggerSettle_requires_active_and_fresh_pyth` below, from `settle_accepted`: the market is active and the Pyth
+publication passes the old freshness test. Its age is bounded by `effMaxAge`.
+
+Not derived: `ewmaOracle_crank_price_clamp_and_horizon`, `ewmaOracle_terminal_monotonic` and
+`certified_ewmaOracle_crank_sound` of `Verify/TypedEwmaAndOcoSpecs`. They were about the old handler function and are on no page. The names now state the new
 pages.
 -/
 set_option autoImplicit false
@@ -33,6 +43,33 @@ open LeanSVM.Verify.HandlerContract
 open Percolator Percolator.EwmaOracle Percolator.OracleAdapter LeanSVM.Verify.DslArithU128
 open Percolator.Oracles.Audit.EwmaCrank Percolator.Oracles.Audit.EwmaCrankProgram
 open Percolator.Oracles.Audit.EwmaSettle
+
+/-! ### Where the words are now, under the old names -/
+
+namespace EwoOff
+  abbrev size             : UInt64 := Percolator.EwmaOracle.Rec.Oracle.size
+  abbrev lastCrankSlot    : UInt64 := Percolator.EwmaOracle.Rec.Oracle.lastCrankSlotOff
+  abbrev ewmaPrice        : UInt64 := Percolator.EwmaOracle.Rec.Oracle.ewmaPriceOff
+  abbrev lastLivePrice    : UInt64 := Percolator.EwmaOracle.Rec.Oracle.lastLivePriceOff
+  abbrev settledPrice     : UInt64 := Percolator.EwmaOracle.Rec.Oracle.settledPriceOff
+  abbrev expirySlot       : UInt64 := Percolator.EwmaOracle.Rec.Oracle.expirySlotOff
+  abbrev settleMaxConfBps : UInt64 := Percolator.EwmaOracle.Rec.Oracle.settleMaxConfBpsOff
+  abbrev settleFeedKind   : UInt64 := Percolator.EwmaOracle.Rec.Oracle.settleFeedKindOff
+end EwoOff
+
+namespace MktOff
+  abbrev size           : UInt64 := Percolator.Rec.Market.size
+  abbrev magic          : UInt64 := 0
+  abbrev status         : UInt64 := Percolator.Rec.Market.statusOff
+  abbrev oiLong         : UInt64 := Percolator.Rec.Market.oiLongOff
+  abbrev oiShort        : UInt64 := Percolator.Rec.Market.oiShortOff
+  abbrev rawBasisLong   : UInt64 := Percolator.Rec.Market.rawBasisLongOff
+  abbrev rawBasisShort  : UInt64 := Percolator.Rec.Market.rawBasisShortOff
+  abbrev markPrice      : UInt64 := Percolator.Rec.Market.markPriceOff
+  abbrev lastOracleSlot : UInt64 := Percolator.Rec.Market.lastOracleSlotOff
+  abbrev maxMoveBps     : UInt64 := Percolator.Rec.Market.maxMoveBpsOff
+  abbrev premiumEwma    : UInt64 := Percolator.Rec.Market.premiumEwmaOff
+end MktOff
 
 /-! ### The old words: the config, the two feed formats -/
 
@@ -107,6 +144,19 @@ def EwmaImmutableEq (v1 v0 : EwmaView) : Prop :=
   v1.maxFeedAge = v0.maxFeedAge ∧ v1.maxConfBps = v0.maxConfBps ∧ v1.markHorizonSlots = v0.markHorizonSlots ∧
   v1.expirySlot = v0.expirySlot ∧ v1.minSettlePrice = v0.minSettlePrice ∧ v1.maxSettlePrice = v0.maxSettlePrice ∧
   v1.settleMaxAge = v0.settleMaxAge ∧ v1.settleMaxConfBps = v0.settleMaxConfBps ∧ v1.decaySlots = v0.decaySlots
+
+/-- The old scaling loop, gone with the old handler. -/
+def pow10Loop (acc n : UInt64) : UInt64 :=
+  if h : n = 0 then acc
+  else pow10Loop (acc * 10) (n - 1)
+termination_by n.toNat
+decreasing_by
+  have h1 : (1 : UInt64).toNat = 1 := rfl
+  have hpos : 0 < n.toNat := by
+    have hne : n.toNat ≠ 0 := fun hz => h (UInt64.toNat_inj.mp (by rw [hz]; rfl))
+    omega
+  rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), h1]
+  omega
 
 def pythScaleOk (rawPrice rawConf : UInt64) (rawExpo : UInt32) (feedP feedC : UInt64) : Prop :=
   if (rawExpo &&& 0x80000000) != 0 then
@@ -186,19 +236,8 @@ theorem size_le {n : Nat} {k : UInt64} (h : UInt64.ofNat n ≥ k) : k.toNat ≤ 
   rw [ge_iff_le, UInt64.le_iff_toNat_le, UInt64.toNat_ofNat'] at h
   exact Nat.le_trans h (Nat.mod_le _ _)
 
-theorem priced_ok {ι : Type} {l : Nat} {fresh : Bool} {p c : UInt64} {x : Query.Inputs ι}
-    {q : Percolator.Oracle.Quote}
-    (h : (Percolator.Oracle.priced (ι := ι) (l := l) fresh p c).eval x = .ok q) :
-    q = ⟨fresh, p, c⟩ ∧ (fresh = true → 0 < p ∧ p ≤ MAX_PRICE) := by
-  unfold Percolator.Oracle.priced at h
-  obtain ⟨_, check, h⟩ := eval_ok_bind.mp h
-  replace check := eval_ok_check.mp check
-  refine ⟨(Except.ok.inj h).symm, fun is => ?_⟩
-  simp only [is, Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq] at check
-  exact check
-
 /-- What an accepted Custom reading says. -/
-structure CustomRead (b : ByteArray) (slot maxAge : UInt64) (q : Percolator.Oracle.Quote) : Prop where
+structure CustomRead (b : ByteArray) (slot maxAge : UInt64) (q : Percolator.EwmaOracle.Quote) : Prop where
   size  : FeedOff.size.toNat ≤ b.size
   magic : byteArrayReadU32 b FeedOff.magic.toNat = MAGIC_FEED
   price : q.price = byteArrayReadU64 b FeedOff.price.toNat
@@ -208,28 +247,29 @@ structure CustomRead (b : ByteArray) (slot maxAge : UInt64) (q : Percolator.Orac
     slot - byteArrayReadU64 b FeedOff.publishSlot.toNat ≤ maxAge
   range : q.fresh = true → 0 < q.price ∧ q.price ≤ MAX_PRICE
 
-theorem custom_read {ι : Type} {l : Nat} {i : ι} {slot maxAge : UInt64} {x : Query.Inputs ι}
-    {q : Percolator.Oracle.Quote}
-    (h : (Percolator.Oracle.customQuote (l := l) i slot maxAge).eval x = .ok q) :
-    CustomRead (x.acct i).data slot maxAge q := by
-  unfold Percolator.Oracle.customQuote at h
+theorem custom_read {ι : Type} {l : Nat} {i : ι} {now : Percolator.Oracle.Now} {maxAge : UInt64}
+    {x : Query.Inputs ι} {s : Percolator.Oracle.Seen} {q : Percolator.EwmaOracle.Quote}
+    (h : (Percolator.Oracle.seeCustom (l := l) i now).eval x = .ok s) (quoted : Quoted false s now maxAge q) :
+    CustomRead (x.acct i).data now.slot maxAge q := by
+  unfold Percolator.Oracle.seeCustom at h
   obtain ⟨_, size, h⟩ := eval_ok_bind.mp h
   cases size
   obtain ⟨_, long, h⟩ := eval_ok_bind.mp h
   replace long := of_decide_eq_true (eval_ok_check.mp long)
-  obtain ⟨_, tag, h⟩ := eval_ok_bind.mp h
-  cases tag
   obtain ⟨_, magic, h⟩ := eval_ok_bind.mp h
-  replace magic := beq_iff_eq.mp (eval_ok_check.mp magic)
+  cases magic
   obtain ⟨_, price, h⟩ := eval_ok_bind.mp h
   cases price
   obtain ⟨_, conf, h⟩ := eval_ok_bind.mp h
   cases conf
   obtain ⟨_, pub, h⟩ := eval_ok_bind.mp h
   cases pub
-  obtain ⟨rfl, range⟩ := priced_ok h
-  refine ⟨size_le long, magic, rfl, rfl, ?_, range⟩
-  simp only [Percolator.Oracle.freshBySlot, ge_iff_le, Bool.and_eq_true, decide_eq_true_eq]
+  cases Except.ok.inj h
+  obtain ⟨formed, fresh, range, price, conf⟩ := quoted
+  refine ⟨size_le long, beq_iff_eq.mp formed, price, conf, fresh.trans ?_, range⟩
+  simp only [Percolator.Oracle.freshAt, Bool.false_eq_true, ↓reduceIte, ge_iff_le, Bool.and_eq_true,
+    decide_eq_true_eq]
+  exact ⟨fun h => h.2, fun h => ⟨h.1, h⟩⟩
 
 theorem pow10_eq (n acc : UInt64) : pow10Loop acc n = acc * UInt64.ofNat (10 ^ n.toNat) := by
   induction h : n.toNat generalizing n acc with
@@ -467,80 +507,152 @@ theorem scale_iff (raw rawConf : UInt64) (e : UInt32) (p c : UInt64)
     · rintro ⟨⟨hp, back⟩, ⟨hc, same⟩, above, cap⟩
       exact ⟨within, hp, hc, back, above, cap, .inr same⟩
 
-/-- What an accepted Pyth reading says. -/
+/-- What an accepted Pyth reading says. The price is scaled as the old text said; the confidence is,
+when the scaled confidence is at most the scaled price (above it the reader now says only "wider"). -/
 structure PythRead (b : ByteArray) (pin : Bool) (fid : Pubkey) (slot ts maxAge : UInt64)
-    (q : Percolator.Oracle.Quote) : Prop where
+    (q : Percolator.EwmaOracle.Quote) : Prop where
   size  : PythOff.minSize.toNat ≤ b.size
   disc  : byteArrayReadU64 b 0 = DISC_PYTH_V2
   ver   : byteArrayRead b PythOff.verLevel.toNat = 1
   id    : pin = true → byteArrayReadPubkey b PythOff.feedId.toNat = fid
   price : 0 < byteArrayReadU64 b PythOff.price.toNat ∧ (byteArrayReadU64 b PythOff.price.toNat >>> 63) = 0
   fresh : q.fresh = true ↔ pythFreshOk b slot ts maxAge
-  scaled : q.fresh = true → pythScaleOk (byteArrayReadU64 b PythOff.price.toNat)
-    (byteArrayReadU64 b PythOff.conf.toNat) (byteArrayReadU32 b PythOff.expo.toNat) q.price q.conf
+  expo  : if ((byteArrayReadU32 b PythOff.expo.toNat &&& 0x80000000) != 0) = true
+      then (0 - byteArrayReadU32 b PythOff.expo.toNat) ≤ 18 else byteArrayReadU32 b PythOff.expo.toNat ≤ 6
+  scaled : q.fresh = true →
+    scaleE6SpecNat (byteArrayReadU64 b PythOff.conf.toNat).toNat (byteArrayReadU32 b PythOff.expo.toNat) true ≤
+      scaleE6SpecNat (byteArrayReadU64 b PythOff.price.toNat).toNat (byteArrayReadU32 b PythOff.expo.toNat) false →
+    pythScaleOk (byteArrayReadU64 b PythOff.price.toNat) (byteArrayReadU64 b PythOff.conf.toNat)
+      (byteArrayReadU32 b PythOff.expo.toNat) q.price q.conf
+  narrow : q.fresh = true → q.conf ≤ q.price →
+    scaleE6SpecNat (byteArrayReadU64 b PythOff.conf.toNat).toNat (byteArrayReadU32 b PythOff.expo.toNat) true ≤
+      scaleE6SpecNat (byteArrayReadU64 b PythOff.price.toNat).toNat (byteArrayReadU32 b PythOff.expo.toNat) false
 
-theorem pyth_read {ι : Type} {l : Nat} {i : ι} {pin : Bool} {fid : Query.Key ι} {slot ts maxAge : UInt64}
-    {x : Query.Inputs ι} {q : Percolator.Oracle.Quote}
-    (h : (Percolator.Oracle.pythQuote (l := l) i pin fid slot ts maxAge).eval x = .ok q) :
-    PythRead (x.acct i).data pin (fid.get x) slot ts maxAge q := by
-  unfold Percolator.Oracle.pythQuote at h
-  obtain ⟨_, size, h⟩ := eval_ok_bind.mp h
-  cases size
-  obtain ⟨_, long, h⟩ := eval_ok_bind.mp h
-  replace long := of_decide_eq_true (eval_ok_check.mp long)
-  obtain ⟨_, disc, h⟩ := eval_ok_bind.mp h
-  cases disc
-  obtain ⟨_, isDisc, h⟩ := eval_ok_bind.mp h
-  replace isDisc := beq_iff_eq.mp (eval_ok_check.mp isDisc)
-  obtain ⟨_, ver, h⟩ := eval_ok_bind.mp h
-  cases ver
-  obtain ⟨_, isVer, h⟩ := eval_ok_bind.mp h
-  replace isVer := beq_iff_eq.mp (eval_ok_check.mp isVer)
-  obtain ⟨sameId, same, h⟩ := eval_ok_bind.mp h
-  replace same := Except.ok.inj same
-  obtain ⟨_, pinned, h⟩ := eval_ok_bind.mp h
-  replace pinned := eval_ok_check.mp pinned
-  obtain ⟨_, price, h⟩ := eval_ok_bind.mp h
-  cases price
-  obtain ⟨_, conf, h⟩ := eval_ok_bind.mp h
-  cases conf
-  obtain ⟨_, expo, h⟩ := eval_ok_bind.mp h
-  cases expo
-  obtain ⟨_, pub, h⟩ := eval_ok_bind.mp h
-  cases pub
-  obtain ⟨_, posted, h⟩ := eval_ok_bind.mp h
-  cases posted
-  obtain ⟨_, positive, h⟩ := eval_ok_bind.mp h
-  replace positive := eval_ok_check.mp positive
-  obtain ⟨_, range, h⟩ := eval_ok_bind.mp h
-  replace range := eval_ok_check.mp range
-  obtain ⟨p, scaledP, h⟩ := eval_ok_bind.mp h
-  obtain ⟨c, scaledC, h⟩ := eval_ok_bind.mp h
-  obtain ⟨rfl, bounds⟩ := priced_ok h
-  simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at positive
-  change (Percolator.Oracle.scaleE6Shared _ _ false).eval = .ok p at scaledP
-  change (Percolator.Oracle.scaleE6Shared _ _ true).eval = .ok c at scaledC
-  rw [Percolator.Oracle.scaleE6Shared_eval, scaleE6_eval_ok_iff] at scaledP scaledC
-  have freshIs : Percolator.Oracle.pythFresh slot ts (byteArrayReadU64 (x.acct i).data PythOff.publishTime.toNat)
-      (byteArrayReadU64 (x.acct i).data PythOff.postedSlot.toNat) maxAge = true ↔
-      pythFreshOk (x.acct i).data slot ts maxAge := by
-    unfold Percolator.Oracle.pythFresh pythFreshOk
-    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, ge_iff_le, gt_iff_lt,
-      and_assoc]
-    rfl
-  refine ⟨size_le long, isDisc, isVer, fun yes => ?_, positive, freshIs, fun fresh => ?_⟩
-  · have both : sameId = true := by simpa [yes] using pinned
-    rw [both] at same
-    exact of_decide_eq_true same
-  · change Percolator.Oracle.pythFresh _ _ _ _ _ = true at fresh
-    rw [fresh] at range scaledP scaledC
-    simp only [↓reduceIte, Bool.not_true, Bool.false_or] at range scaledP scaledC
-    refine (scale_iff _ _ _ _ _ ?_).mpr ⟨scaledP.2, scaledC.2, bounds fresh⟩
-    split at range
-    all_goals
-      rename_i sign
-      simp only [sign, ↓reduceIte, Bool.false_eq_true]
-      exact of_decide_eq_true range
+theorem top_bit (w : UInt64) (h : w.toNat < 2 ^ 63) : (w >>> 63) = 0 := by
+  apply UInt64.toNat_inj.mp
+  rw [UInt64.toNat_shiftRight]
+  change w.toNat >>> (63 % 64) = 0
+  rw [Nat.shiftRight_eq_div_pow]
+  exact Nat.div_eq_of_lt h
+
+theorem top_bit_lt (w : UInt64) (h : (w >>> 63) = 0) : w.toNat < 2 ^ 63 := by
+  have h' := congrArg UInt64.toNat h
+  rw [UInt64.toNat_shiftRight] at h'
+  change w.toNat >>> (63 % 64) = 0 at h'
+  rw [Nat.shiftRight_eq_div_pow] at h'
+  exact (Nat.div_eq_zero_iff.mp h').resolve_left (by decide)
+
+theorem expo_range (e : UInt32) (low : -18 ≤ i32Val e) (high : i32Val e ≤ 6) :
+    if ((e &&& 0x80000000) != 0) = true then (0 - e) ≤ 18 else e ≤ 6 := by
+  have small := e.toNat_lt
+  rcases expo_sign e with ⟨sign, big⟩ | ⟨sign, less⟩
+  · rw [ite_eq_left sign, UInt32.le_iff_toNat_le, UInt32.toNat_sub]
+    have value : i32Val e = (e.toNat : Int) - 2 ^ 32 := by
+      unfold i32Val
+      rw [ite_eq_right (by omega)]
+    change (2 ^ 32 - e.toNat + 0) % 2 ^ 32 ≤ 18
+    omega
+  · rw [ite_eq_right (by rw [sign]; decide), UInt32.le_iff_toNat_le]
+    have value : i32Val e = (e.toNat : Int) := by
+      unfold i32Val
+      rw [ite_eq_left (by omega)]
+    change e.toNat ≤ 6
+    omega
+
+theorem pyth_read {n : Nat} {i : Fin n} {pin : Bool} {fid : Query.Key (Fin n)}
+    {now : Percolator.Oracle.Now} {maxAge : UInt64} {x : Query.Inputs (Fin n)} {s : Percolator.Oracle.Seen}
+    {q : Percolator.EwmaOracle.Quote}
+    (h : (Percolator.Oracle.seePyth (l := 2) i now pin fid).eval x = .ok s) (quoted : Quoted true s now maxAge q) :
+    PythRead (x.acct i).data pin (fid.get x) now.slot now.time maxAge q := by
+  have long : PythOff.minSize ≤ UInt64.ofNat (x.acct i).data.size := by
+    have h := h
+    unfold Percolator.Oracle.seePyth at h
+    obtain ⟨_, size, h⟩ := eval_ok_bind.mp h
+    cases size
+    obtain ⟨_, long, _⟩ := eval_ok_bind.mp h
+    exact of_decide_eq_true (eval_ok_check.mp long)
+  have page := Percolator.Oracles.Proofs.AdapterRead.pyth n 2 i now pin fid x long
+  dsimp only at page
+  obtain ⟨s', same, says⟩ := page
+  rw [h] at same
+  cases Except.ok.inj same
+  obtain ⟨formed, fresh, range, priceIs, confIs⟩ := quoted
+  have wf := says.formed.mp formed
+  obtain ⟨disc, ver, pinned, positive, sign, low, high⟩ := wf
+  have dated := says.dated (says.formed.mp formed)
+  have time := (says.id (says.formed.mp formed)).2
+  have exact : q.fresh = true →
+      q.price.toNat = scaleE6SpecNat (byteArrayReadU64 (x.acct i).data 73).toNat
+        (byteArrayReadU32 (x.acct i).data 89) false ∧
+      (scaleE6SpecNat (byteArrayReadU64 (x.acct i).data 81).toNat (byteArrayReadU32 (x.acct i).data 89) true ≤
+          q.price.toNat →
+        q.conf.toNat = scaleE6SpecNat (byteArrayReadU64 (x.acct i).data 81).toNat
+          (byteArrayReadU32 (x.acct i).data 89) true) ∧
+      (q.price.toNat < scaleE6SpecNat (byteArrayReadU64 (x.acct i).data 81).toNat
+          (byteArrayReadU32 (x.acct i).data 89) true → q.price.toNat < q.conf.toNat) := by
+    intro is
+    have used : Percolator.Oracles.Audit.AdapterRead.Priced s.price.toNat := by
+      have r := range is
+      rw [priceIs] at r
+      refine ⟨by simpa [UInt64.lt_iff_toNat_lt] using r.1, ?_⟩
+      have top := UInt64.le_iff_toNat_le.mp r.2
+      exact top
+    have spec := (says.priced (says.formed.mp formed)).mp used
+    obtain ⟨p, c1, c2⟩ := says.values (says.formed.mp formed) spec
+    rw [priceIs, confIs]
+    refine ⟨p, fun h => ?_, fun h => ?_⟩
+    · exact c1 (p ▸ h)
+    · rw [p] at h ⊢
+      exact c2 h
+  have expoOk := expo_range _ low high
+  refine ⟨size_le long, disc, ver, fun yes => pinned yes, ⟨?_, top_bit _ sign⟩, fresh.trans ?_, expoOk,
+    fun is narrow => ?_, fun is below => ?_⟩
+  · exact UInt64.lt_iff_toNat_lt.mpr positive
+  · rw [dated, time]
+    unfold pythFreshOk Percolator.Oracle.freshAt
+    simp only [↓reduceIte, Bool.and_eq_true, decide_eq_true_eq]
+    have late : (byteArrayReadU64 (x.acct i).data 93 > now.time) ↔
+        now.time.toNat < (byteArrayReadU64 (x.acct i).data 93).toNat := UInt64.lt_iff_toNat_lt
+    constructor
+    · rintro ⟨⟨t, ts, ahead, posted⟩, -, age⟩
+      refine ⟨top_bit _ t, top_bit _ ts, ?_, posted⟩
+      by_cases future : byteArrayReadU64 (x.acct i).data 93 > now.time
+      · refine .inr ⟨future, ?_⟩
+        rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt future)]
+        change _ ≤ 30
+        have := late.mp future
+        omega
+      · rw [ite_eq_right future] at age
+        exact .inl ⟨UInt64.not_lt.mp future, age⟩
+    · rintro ⟨t, ts, either, posted⟩
+      rcases either with ⟨past, age⟩ | ⟨future, near⟩
+      · have no : ¬ byteArrayReadU64 (x.acct i).data 93 > now.time := UInt64.not_lt.mpr past
+        refine ⟨⟨top_bit_lt _ t, top_bit_lt _ ts, ?_, posted⟩, ?_, ?_⟩
+        · have := UInt64.le_iff_toNat_le.mp past
+          omega
+        · rw [ite_eq_right no]
+          exact UInt64.le_iff_toNat_le.mpr (by change 0 ≤ 30; omega)
+        · rw [ite_eq_right no]
+          exact age
+      · have yes : byteArrayReadU64 (x.acct i).data 93 > now.time := future
+        rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt future)] at near
+        change _ ≤ 30 at near
+        have := late.mp yes
+        refine ⟨⟨top_bit_lt _ t, top_bit_lt _ ts, by omega, posted⟩, ?_, ?_⟩
+        · rw [ite_eq_left yes, UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt future)]
+          change _ ≤ 30
+          exact near
+        · rw [ite_eq_left yes]
+          exact UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)
+  · obtain ⟨p, c1, _⟩ := exact is
+    have c := c1 (p ▸ narrow)
+    refine (scale_iff _ _ _ _ _ expoOk).mpr ⟨p, c, (range is).1, (range is).2⟩
+  · obtain ⟨p, _, c2⟩ := exact is
+    change scaleE6SpecNat (byteArrayReadU64 (x.acct i).data 81).toNat (byteArrayReadU32 (x.acct i).data 89) true ≤
+      scaleE6SpecNat (byteArrayReadU64 (x.acct i).data 73).toNat (byteArrayReadU32 (x.acct i).data 89) false
+    rw [← p]
+    refine Nat.not_lt.mp fun wider => ?_
+    exact Nat.not_lt.mpr (UInt64.le_iff_toNat_le.mp below) (c2 wider)
 
 /-! ### The config after a write of its first word -/
 
@@ -622,31 +734,6 @@ theorem byte_of_word (d : ByteArray) (j : Nat) (small : j < 8) :
       simp (disch := omega) [ite_eq_left, ite_eq_right]
       try congr 1
       try omega
-
-theorem priced_le {ι : Type} {l : Nat} {fresh : Bool} {p c : UInt64} {x : Query.Inputs ι}
-    {q : Percolator.Oracle.Quote}
-    (h : (Percolator.Oracle.priced (ι := ι) (l := l) fresh p c).eval x = .ok q) :
-    q.fresh = true → q.price ≤ MAX_PRICE := by
-  obtain ⟨rfl, range⟩ := priced_ok h
-  exact fun is => (range is).2
-
-theorem range_chainlink {ι : Type} {l : Nat} {i : ι} {slot maxAge : UInt64} {x : Query.Inputs ι}
-    {q : Percolator.Oracle.Quote}
-    (h : (Percolator.Oracle.chainlinkQuote (l := l) i slot maxAge).eval x = .ok q) :
-    q.fresh = true → q.price ≤ MAX_PRICE := by
-  unfold Percolator.Oracle.chainlinkQuote at h
-  repeat' first
-    | exact priced_le h
-    | obtain ⟨_, -, h⟩ := eval_ok_bind.mp h
-
-theorem range_switchboard {ι : Type} {l : Nat} {i : ι} {slot maxAge : UInt64} {x : Query.Inputs ι}
-    {q : Percolator.Oracle.Quote}
-    (h : (Percolator.Oracle.switchboardQuote (l := l) i slot maxAge).eval x = .ok q) :
-    q.fresh = true → q.price ≤ MAX_PRICE := by
-  unfold Percolator.Oracle.switchboardQuote at h
-  repeat' first
-    | exact priced_le h
-    | obtain ⟨_, -, h⟩ := eval_ok_bind.mp h
 
 theorem scale_unique {raw rawConf : UInt64} {e : UInt32} {p c p' c' : UInt64}
     (one : pythScaleOk raw rawConf e p c) (two : pythScaleOk raw rawConf e p' c') : p = p' ∧ c = c' := by
@@ -782,7 +869,7 @@ def maxAllowed (slot : UInt64) (m : ByteArray) : Nat :=
   let effMaxMove := if slot == lastSlot + 1 && rawMaxMove > 1 then rawMaxMove >>> 1 else rawMaxMove
   curMark.toNat * effMaxMove.toNat / BPS_DEN.toNat
 
-theorem maxAllowed_eq (state : UInt8) (cfg : CrankCfg) (m : ByteArray) (slot : UInt64) (q : Percolator.Oracle.Quote)
+theorem maxAllowed_eq (state : UInt8) (cfg : CrankCfg) (m : ByteArray) (slot : UInt64) (q : Percolator.EwmaOracle.Quote)
     (two : 2 ≤ byteArrayReadU64 m MktOff.maxMoveBps.toNat) :
     maxAllowed slot m = allowedNat ⟨state, cfg, mktOf m, slot, q⟩ := by
   have bps : BPS_DEN.toNat = 10000 := by decide
@@ -803,7 +890,7 @@ theorem maxAllowed_eq (state : UInt8) (cfg : CrankCfg) (m : ByteArray) (slot : U
       exact fun h => next h.1)]
 
 /-- The quote that one crank decided on, and what the reader accepted. -/
-structure Read (x : Query.Inputs (Fin 5)) (slot ts : UInt64) (state : UInt8) (q : Percolator.Oracle.Quote) :
+structure Read (x : Query.Inputs (Fin 5)) (slot ts : UInt64) (state : UInt8) (q : Percolator.EwmaOracle.Quote) :
     Prop where
   live : state = STATE_LIVE → ∃ kind, kind.toNat ≤ 3 ∧ Pinned x kind ∧ (q.fresh = true → q.price ≤ MAX_PRICE) ∧
     (kind = FEED_CUSTOM → CustomRead (x.acct 2).data slot (byteArrayReadU64 (x.acct 0).data 272) q) ∧
@@ -823,23 +910,22 @@ theorem crank_run (G : CrankProgram) {c c' : Chain} {ms : List TxAccMeta} {sg : 
   obtain ⟨-, kind⟩ := G.onlyKinds c c' ms sg ix pid calls bounds ran op
   rcases kind with k | k | k | k | k
   · refine ⟨_, .inl rfl, _, G.custom c c' ms sg ix pid calls bounds ran op k, fun x now q h => ?_⟩
-    have read := custom_read h.2
+    obtain ⟨_, seen, quoted⟩ := h.2
+    have read := custom_read (l := 2) seen quoted
     exact ⟨fun s => absurd s no, ⟨fun _ => ⟨FEED_CUSTOM, by decide, h.1, fun is => (read.range is).2,
       fun _ => read, fun same => absurd same (by decide)⟩⟩⟩
   · refine ⟨_, .inl rfl, _, G.pyth c c' ms sg ix pid calls bounds ran op k, fun x now q h => ?_⟩
-    have read := pyth_read h.2
-    refine ⟨fun s => absurd s no, ⟨fun _ => ⟨FEED_PYTH_V2, by decide, h.1, fun is => ?_,
+    obtain ⟨_, seen, quoted⟩ := h.2
+    have read := pyth_read seen quoted
+    exact ⟨fun s => absurd s no, ⟨fun _ => ⟨FEED_PYTH_V2, by decide, h.1, fun is => (quoted.2.2.1 is).2,
       fun same => absurd same (by decide), fun _ => read⟩⟩⟩
-    have scaled := read.scaled is
-    unfold pythScaleOk at scaled
-    split at scaled
-    · exact scaled.2.2.2
-    · exact scaled.2.2.2.2.2.1
   · refine ⟨_, .inl rfl, _, G.chainlink c c' ms sg ix pid calls bounds ran op k, fun x now q h => ?_⟩
-    exact ⟨fun s => absurd s no, ⟨fun _ => ⟨FEED_CHAINLINK, by decide, h.1, range_chainlink h.2,
+    obtain ⟨_, _, quoted⟩ := h.2
+    exact ⟨fun s => absurd s no, ⟨fun _ => ⟨FEED_CHAINLINK, by decide, h.1, fun is => (quoted.2.2.1 is).2,
       fun same => absurd same (by decide), fun same => absurd same (by decide)⟩⟩⟩
   · refine ⟨_, .inl rfl, _, G.switchboard c c' ms sg ix pid calls bounds ran op k, fun x now q h => ?_⟩
-    exact ⟨fun s => absurd s no, ⟨fun _ => ⟨FEED_SWITCHBOARD, by decide, h.1, range_switchboard h.2,
+    obtain ⟨_, _, quoted⟩ := h.2
+    exact ⟨fun s => absurd s no, ⟨fun _ => ⟨FEED_SWITCHBOARD, by decide, h.1, fun is => (quoted.2.2.1 is).2,
       fun same => absurd same (by decide), fun same => absurd same (by decide)⟩⟩⟩
   · exact ⟨_, .inr rfl, _, G.settling c c' ms sg ix pid calls bounds ran op k, fun x now q h =>
       ⟨fun _ => h, ⟨fun s => absurd s other⟩⟩⟩
@@ -907,7 +993,7 @@ def LivePrice (e0 : EwmaView) (m l : ByteArray) (slot ts P : UInt64) : Prop :=
       (premium < PREM_ZERO → max (e0.lastLivePrice.toNat - half) BPS_DEN.toNat < curMark.toNat ∧
         max (e0.lastLivePrice.toNat - half) BPS_DEN.toNat ≤ P.toNat)))
 
-theorem settling_price (P : CrankPromises) (cfg m : ByteArray) (slot : UInt64) (q : Percolator.Oracle.Quote)
+theorem settling_price (P : CrankPromises) (cfg m : ByteArray) (slot : UInt64) (q : Percolator.EwmaOracle.Quote)
     (o : CrankOut) (plan : (crankPlan ⟨STATE_SETTLING, cfgOf cfg, mktOf m, slot, q⟩).eval = .ok o) :
     SettlingPrice (readEwma cfg) m slot o.mark := by
   have rules := P.refusals _ _ plan
@@ -934,12 +1020,13 @@ theorem settling_price (P : CrankPromises) (cfg m : ByteArray) (slot : UInt64) (
       simp only [went, ↓reduceIte] at dir
       omega
 
-theorem live_price (P : CrankPromises) (cfg m l : ByteArray) (slot ts : UInt64) (q : Percolator.Oracle.Quote)
+theorem live_price (P : CrankPromises) (cfg m l : ByteArray) (slot ts : UInt64) (q : Percolator.EwmaOracle.Quote)
     (o : CrankOut) (plan : (crankPlan ⟨STATE_LIVE, cfgOf cfg, mktOf m, slot, q⟩).eval = .ok o) (kind : UInt8)
     (small : kind.toNat ≤ 3) (kindIs : byteArrayRead cfg 6 = kind) (range : q.fresh = true → q.price ≤ MAX_PRICE)
     (custom : kind = FEED_CUSTOM → CustomRead l slot (byteArrayReadU64 cfg 272) q)
     (pyth : kind = FEED_PYTH_V2 → PythRead l ((byteArrayRead cfg 8 &&& FLAG_PIN_LIVE_FID) != 0)
-      (byteArrayReadPubkey cfg 144) slot ts (byteArrayReadU64 cfg 272) q) :
+      (byteArrayReadPubkey cfg 144) slot ts (byteArrayReadU64 cfg 272) q)
+    (cap : kind = FEED_PYTH_V2 → byteArrayReadU64 cfg 280 ≤ BPS_DEN) :
     LivePrice (readEwma cfg) m l slot ts o.mark := by
   have rules := P.refusals _ _ plan
   have two := rules.2.2.1
@@ -997,8 +1084,11 @@ theorem live_price (P : CrankPromises) (cfg m l : ByteArray) (slot ts : UInt64) 
       · rw [← facts.price, ← facts.conf]
         exact conf
     · have facts := pyth (kindIs.symm.trans isPyth)
+      have under := Percolator.Oracles.Proofs.AdapterRead.narrow_le
+        (UInt64.le_iff_toNat_le.mp (cap (kindIs.symm.trans isPyth))) (bps ▸ conf)
       exact ⟨q.price, q.conf, ⟨facts.size, facts.disc, facts.ver, facts.price.1, facts.price.2,
-        facts.fresh.mp fresh, facts.scaled fresh, conf⟩, stepBound⟩
+        facts.fresh.mp fresh, facts.scaled fresh (facts.narrow fresh (UInt64.le_iff_toNat_le.mpr under)), conf⟩,
+        stepBound⟩
   · have down : FeedDown ⟨STATE_LIVE, cfgOf cfg, mktOf m,
         slot, q⟩ := ⟨rfl, usable⟩
     obtain ⟨used, -, moved, -, -, -⟩ := P.noRepeat _ _ down plan
@@ -1022,7 +1112,11 @@ theorem live_price (P : CrankPromises) (cfg m l : ByteArray) (slot ts : UInt64) 
     · have facts := pyth (kindIs.symm.trans isPyth)
       obtain ⟨-, -, -, -, -, young, scaled, conf⟩ := valid
       have fresh := facts.fresh.mpr young
-      obtain ⟨rfl, rfl⟩ := scale_unique scaled (facts.scaled fresh)
+      have exact_ := (scale_iff _ _ _ _ _ facts.expo).mp scaled
+      have under := Percolator.Oracles.Proofs.AdapterRead.narrow_le
+        (UInt64.le_iff_toNat_le.mp (cap (kindIs.symm.trans isPyth))) (bps ▸ conf)
+      rw [exact_.1, exact_.2.1] at under
+      obtain ⟨rfl, rfl⟩ := scale_unique scaled (facts.scaled fresh under)
       refine ⟨fresh, ?_, ?_⟩
       · unfold pythScaleOk at scaled
         split at scaled
@@ -1083,7 +1177,7 @@ theorem live_price (P : CrankPromises) (cfg m l : ByteArray) (slot ts : UInt64) 
       omega
 
 /-- The config after a crank. -/
-theorem after_crank (P : CrankPromises) (cfg m : ByteArray) (slot : UInt64) (q : Percolator.Oracle.Quote) (o : CrankOut)
+theorem after_crank (P : CrankPromises) (cfg m : ByteArray) (slot : UInt64) (q : Quote) (o : CrankOut)
     (state : UInt8) (plan : (crankPlan ⟨state, cfgOf cfg, mktOf m, slot, q⟩).eval = .ok o) (long : cfg.size = 376) :
     let e0 := readEwma cfg
     let e1 := readEwma (DslLifecycle.applyWordsBytes cfg
@@ -1150,7 +1244,8 @@ theorem crank_accepted (P : CrankPromises) (G : CrankProgram) {c c' : Chain} {ms
           liveFeed.key = e0.liveFeed ∧ (c.acctOrEmpty liveFeed.key).owner = e0.liveFeedOwner ∧
           (e0.feedKind = FEED_PYTH_V2 → (e0.flags &&& FLAG_PIN_LIVE_FID) ≠ 0 →
             byteArrayReadPubkey (c.acctOrEmpty liveFeed.key).data PythOff.feedId.toNat = e0.liveFeedId) ∧
-          LivePrice e0 mData (c.acctOrEmpty liveFeed.key).data c.slot c.unixTimestamp cpiNewP) ∧
+          ((e0.feedKind = FEED_PYTH_V2 → e0.maxConfBps ≤ BPS_DEN) →
+            LivePrice e0 mData (c.acctOrEmpty liveFeed.key).data c.slot c.unixTimestamp cpiNewP)) ∧
         ∃ a', c'.accts cfg.key = some a' ∧
           let e1 := readEwma a'.data
           EwmaImmutableEq e1 e0 ∧ e1.ewmaPrice = cpiNewP ∧ e1.lastCrankSlot = c.slot ∧
@@ -1215,7 +1310,9 @@ theorem crank_accepted (P : CrankPromises) (G : CrankProgram) {c c' : Chain} {ms
     refine ⟨feedKey, feedOwner, fun isPyth flag => ?_, ?_⟩
     · have facts := pyth (kindIs.symm.trans isPyth)
       exact facts.id (bne_iff_ne.mpr flag)
+    intro cap
     exact live_price P _ _ _ _ _ q o plan kind small kindIs range custom pyth
+      (fun is => cap (kindIs.trans is))
   · obtain ⟨old, found⟩ : ∃ old, c.accts a.key = some old := by
       cases h : c.accts a.key with
       | none =>
@@ -1241,7 +1338,7 @@ theorem crank_accepted (P : CrankPromises) (G : CrankProgram) {c c' : Chain} {ms
     refine ⟨frozen, price, crank, fun is => settling (stateIs.symm.trans is), fun is => live (stateIs.symm.trans is),
       fun k na nb => ?_⟩
     exact wrote.others k (by
-      rw [List.map_cons, List.map_nil, List.mem_singleton, k0]
+      rw [written, List.map_cons, List.map_nil, List.mem_singleton, k0]
       exact na) (by
       rw [List.mem_singleton, k1]
       exact nb)
@@ -1310,7 +1407,8 @@ theorem crank_rejects (P : CrankPromises) (G : CrankProgram) (c : Chain) (pid : 
       (e0.state = STATE_LIVE ∧
         (liveFeed.key ≠ e0.liveFeed ∨ (c.acctOrEmpty liveFeed.key).owner ≠ e0.liveFeedOwner ∨
           (noDrift ∧ e0.feedKind = FEED_CUSTOM ∧ BadCustom e0 l c.slot) ∨
-          (noDrift ∧ e0.feedKind = FEED_PYTH_V2 ∧ BadPyth e0 l c.slot c.unixTimestamp)))) :
+          (noDrift ∧ e0.feedKind = FEED_PYTH_V2 ∧ e0.maxConfBps ≤ BPS_DEN ∧
+            BadPyth e0 l c.slot c.unixTimestamp)))) :
     ¬ ∃ c' calls, RanCalling Percolator.EwmaOracle.dispatch c
       (cfg :: mkt :: liveFeed :: ewoPda :: percProg :: rest) sg ix pid c' calls := by
   rintro ⟨c', calls, ran⟩
@@ -1325,7 +1423,9 @@ theorem crank_rejects (P : CrankPromises) (G : CrankProgram) (c : Chain) (pid : 
   · exact h program
   · exact h market
   obtain ⟨feed, owner, pin, priced⟩ := live isLive
-  have usable : ∀ (noDrift : isEmpty (c.acctOrEmpty mkt.key).data = true ∨
+  have usable : ∀ (cap : (readEwma (c.acctOrEmpty cfg.key).data).feedKind = FEED_PYTH_V2 →
+      (readEwma (c.acctOrEmpty cfg.key).data).maxConfBps ≤ BPS_DEN)
+      (noDrift : isEmpty (c.acctOrEmpty mkt.key).data = true ∨
         byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.premiumEwma.toNat = 0 ∨
         byteArrayReadU64 (c.acctOrEmpty mkt.key).data MktOff.premiumEwma.toNat = PREM_ZERO),
       let e0 := readEwma (c.acctOrEmpty cfg.key).data
@@ -1334,8 +1434,8 @@ theorem crank_rejects (P : CrankPromises) (G : CrankProgram) (c : Chain) (pid : 
         ∃ p q, customValidQuote l c.slot e0.maxFeedAge e0.maxConfBps p q) ∧
       (e0.feedKind = FEED_PYTH_V2 →
         ∃ p q, pythValidQuote l c.slot c.unixTimestamp e0.maxFeedAge e0.maxConfBps p q) := by
-    intro noDrift e0 l
-    rcases priced with ⟨-, -, -, custom, pyth⟩ | ⟨-, -, used, -, nonzero, nonmid, -⟩
+    intro cap noDrift e0 l
+    rcases priced cap with ⟨-, -, -, custom, pyth⟩ | ⟨-, -, used, -, nonzero, nonmid, -⟩
     · refine ⟨fun is => ?_, fun is => ?_⟩
       · obtain ⟨p, q, valid, -⟩ := custom is
         exact ⟨p, q, valid⟩
@@ -1346,12 +1446,12 @@ theorem crank_rejects (P : CrankPromises) (G : CrankProgram) (c : Chain) (pid : 
         cases used
       · exact absurd h nonzero
       · exact absurd h nonmid
-  rcases bad with h | h | ⟨noDrift, is, h⟩ | ⟨noDrift, is, h⟩
+  rcases bad with h | h | ⟨noDrift, is, h⟩ | ⟨noDrift, is, small, h⟩
   · exact h feed
   · exact h owner
-  · obtain ⟨p, q, valid⟩ := (usable noDrift).1 is
+  · obtain ⟨p, q, valid⟩ := (usable (fun other => absurd (is.symm.trans other) (by decide)) noDrift).1 is
     exact not_custom h valid
-  · obtain ⟨p, q, valid⟩ := (usable noDrift).2 is
+  · obtain ⟨p, q, valid⟩ := (usable (fun _ => small) noDrift).2 is
     exact not_pyth h (pin is) valid
 
 /-! ### Promise 5: what an accepted settlement did (`EwmaTriggerSettleMonotonicAndFrame`) -/
@@ -1455,7 +1555,12 @@ structure SettleRead (e0 : EwmaView) (l : ByteArray) (slot ts price : UInt64) : 
     ((e0.flags &&& FLAG_PIN_SETTLE_FID) ≠ 0 → byteArrayReadPubkey l PythOff.feedId.toNat = e0.settleFeedId) ∧
     e0.expirySlot ≤ byteArrayReadU64 l PythOff.postedSlot.toNat ∧
     (ts < published ∨ ts - published ≤ (slot - e0.expirySlot) / 3) ∧
-    ∃ feedC, pythValidQuote l slot ts (effMaxAge e0) e0.settleMaxConfBps price feedC
+    pythFreshOk l slot ts (effMaxAge e0) ∧
+    PythOff.minSize.toNat ≤ l.size ∧ byteArrayReadU64 l 0 = DISC_PYTH_V2 ∧
+    byteArrayRead l PythOff.verLevel.toNat = 1 ∧
+    0 < byteArrayReadU64 l PythOff.price.toNat ∧ (byteArrayReadU64 l PythOff.price.toNat >>> 63) = 0 ∧
+    (e0.settleMaxConfBps ≤ BPS_DEN →
+      ∃ feedC, pythValidQuote l slot ts (effMaxAge e0) e0.settleMaxConfBps price feedC)
 
 theorem settle_accepted (S : SettlePromises) {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey}
     {ix : ByteArray} {pid : Pubkey} {calls : List CpiCall} (bounds : AgaveTxBounds c ms sg ix)
@@ -1495,7 +1600,8 @@ theorem settle_accepted (S : SettlePromises) {c c' : Chain} {ms : List TxAccMeta
       rfl
     rcases kinds with is | is | is | is
     · refine ⟨_, one _ _ S.custom is, FEED_CUSTOM, fun x now q h => ⟨h.1, fun fresh expired narrow => ?_⟩⟩
-      have read := custom_read h.2
+      obtain ⟨_, seen, quoted⟩ := h.2
+      have read := custom_read (l := 2) seen quoted
       have kind : (readEwma (x.acct 0).data).settleFeedKind = FEED_CUSTOM := h.1.1
       refine ⟨fun _ => ?_, fun other => absurd (kind.symm.trans other) (by decide)⟩
       have age := read.fresh.mp fresh
@@ -1508,13 +1614,18 @@ theorem settle_accepted (S : SettlePromises) {c c' : Chain} {ms : List TxAccMeta
       · rw [← read.conf, ← read.price]
         exact narrow
     · refine ⟨_, one _ _ S.pyth is, FEED_PYTH_V2, fun x now q h => ⟨h.1, fun fresh _ narrow => ?_⟩⟩
-      have read := pyth_read h.2.1
+      obtain ⟨_, seen, quoted⟩ := h.2.1
+      have read := pyth_read seen quoted
       have kind : (readEwma (x.acct 0).data).settleFeedKind = FEED_PYTH_V2 := h.1.1
       refine ⟨fun other => absurd (kind.symm.trans other) (by decide), fun _ => ?_⟩
-      refine ⟨fun flag => read.id (bne_iff_ne.mpr flag), h.2.2.1, h.2.2.2, q.conf, read.size, read.disc, read.ver,
-        read.price.1, read.price.2, ?_, read.scaled fresh, narrow⟩
-      rw [limit x _ h.1.1]
-      exact read.fresh.mp fresh
+      have young : pythFreshOk (x.acct 2).data now.slot now.unixTime (effMaxAge (readEwma (x.acct 0).data)) := by
+        rw [limit x _ h.1.1]
+        exact read.fresh.mp fresh
+      refine ⟨fun flag => read.id (bne_iff_ne.mpr flag), h.2.2.1, h.2.2.2, young, read.size, read.disc, read.ver,
+        read.price.1, read.price.2, fun cap => ?_⟩
+      have under := Percolator.Oracles.Proofs.AdapterRead.narrow_le (UInt64.le_iff_toNat_le.mp cap) narrow
+      exact ⟨q.conf, read.size, read.disc, read.ver, read.price.1, read.price.2, young,
+        read.scaled fresh (read.narrow fresh (UInt64.le_iff_toNat_le.mpr under)), narrow⟩
     · refine ⟨_, one _ _ S.chainlink is, FEED_CHAINLINK, fun x now q h => ⟨h.1, fun _ _ _ => ?_⟩⟩
       have kind : (readEwma (x.acct 0).data).settleFeedKind = FEED_CHAINLINK := h.1.1
       exact ⟨fun other => absurd (kind.symm.trans other) (by decide),
@@ -1631,8 +1742,8 @@ def LatePyth (e0 : EwmaView) (l : ByteArray) (slot ts : UInt64) : Prop :=
   price = 0 ∨ (price >>> 63) ≠ 0 ∨ ¬ pythFreshOk l slot ts (effMaxAge e0) ∨
   byteArrayReadU64 l PythOff.postedSlot.toNat < e0.expirySlot ∨
   (published ≤ ts ∧ (slot - e0.expirySlot) / 3 < ts - published) ∨
-  ∃ pE6 cE6, pythScaleOk price (byteArrayReadU64 l PythOff.conf.toNat) (byteArrayReadU32 l PythOff.expo.toNat) pE6 cE6 ∧
-    (pE6 < e0.minSettlePrice ∨ e0.maxSettlePrice < pE6)
+  (e0.settleMaxConfBps ≤ BPS_DEN ∧ ∃ pE6 cE6, pythScaleOk price (byteArrayReadU64 l PythOff.conf.toNat)
+    (byteArrayReadU32 l PythOff.expo.toNat) pE6 cE6 ∧ (pE6 < e0.minSettlePrice ∨ e0.maxSettlePrice < pE6))
 
 theorem not_below {a b : UInt64} (below : a < b) (above : b ≤ a) : False :=
   absurd (UInt64.lt_of_lt_of_le below above) (UInt64.lt_irrefl _)
@@ -1663,8 +1774,8 @@ theorem settle_rejects (S : SettlePromises) (c : Chain) (pid : Pubkey)
     · exact not_below h published
     · exact not_below h low
     · exact not_below h high
-  · obtain ⟨pin, posted, young, feedC, size, disc, ver, positive, sign, fresh, scaled, -⟩ := read.pyth kind
-    rcases h with h | h | h | h | h | h | h | h | h | ⟨p, c', other, outside⟩
+  · obtain ⟨pin, posted, young, fresh, size, disc, ver, positive, sign, quote⟩ := read.pyth kind
+    rcases h with h | h | h | h | h | h | h | h | h | ⟨small, p, c', other, outside⟩
     · omega
     · exact h disc
     · exact h ver
@@ -1677,12 +1788,29 @@ theorem settle_rejects (S : SettlePromises) (c : Chain) (pid : Pubkey)
     · rcases young with future | within
       · exact not_below future h.1
       · exact not_below h.2 within
-    · obtain ⟨rfl, rfl⟩ := scale_unique other scaled
+    · obtain ⟨feedC, -, -, -, -, -, -, scaled, -⟩ := quote small
+      obtain ⟨rfl, rfl⟩ := scale_unique other scaled
       rcases outside with outside | outside
       · exact not_below outside low
       · exact not_below outside high
 
+/-- `ewmaOracle_triggerSettle_requires_active_and_fresh_pyth`: a settlement of an oracle whose settle feed is Pyth
+was of an active market, and of a publication that was fresh. -/
+theorem triggerSettle_requires_active_and_fresh_pyth (S : SettlePromises) {c c' : Chain} {ms : List TxAccMeta}
+    {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey} {calls : List CpiCall} (bounds : AgaveTxBounds c ms sg ix)
+    (ran : RanCalling Percolator.EwmaOracle.dispatch c ms sg ix pid c' calls) (op : byteArrayRead ix 0 = 2) :
+    ∃ cfg mkt settleFeed percProg rest, ms = cfg :: mkt :: settleFeed :: percProg :: rest ∧
+      byteArrayRead (c.acctOrEmpty mkt.key).data MktOff.status.toNat = STATUS_ACTIVE ∧
+      ((readEwma (c.acctOrEmpty cfg.key).data).settleFeedKind = FEED_PYTH_V2 →
+        pythFreshOk (c.acctOrEmpty settleFeed.key).data c.slot c.unixTimestamp
+          (effMaxAge (readEwma (c.acctOrEmpty cfg.key).data))) := by
+  obtain ⟨cfg, mkt, feed, prog, rest, same, -, -, -, facts⟩ := settle_accepted S bounds ran op
+  dsimp only at facts
+  obtain ⟨-, -, -, -, -, -, active, -, -, -, -, a', -, -, -, -, -, -, -, -, -, read, -⟩ := facts
+  exact ⟨cfg, mkt, feed, prog, rest, same, active, fun pyth => (read.pyth pyth).2.2.2.1⟩
+
 #print axioms crank_accepted
+#print axioms triggerSettle_requires_active_and_fresh_pyth
 #print axioms crank_rejects
 #print axioms settle_accepted
 #print axioms settle_rejects

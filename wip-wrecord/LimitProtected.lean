@@ -6,6 +6,17 @@ quote (Core's request v8), which replaced `FillOrders`: an "offer" is a row of t
 `Eligible`. A memory read of the old statement is the same field of the attempt's data (by reading); `parseStrictN`
 succeeding is "exactly N accounts, no two the same".
 
+The rows of percolator-lean#420 proved here (old name: theorem):
+- limitMatcher_place_requires_owner_signer: place_requires_owner_signer
+- limitMatcher_match_checks_lpPfl_and_caller: match_checks_lpPfl_and_caller (the portfolio's size and marker are
+  today's record's)
+- limitMatcher_trigger_price_sound: trigger_price_sound (the price formula; stop_take_price and trailing_twap_price
+  say it of an eligible order)
+- limitMatcher_stop_trigger_direction: untriggered_requires_trigger, for any order that can answer; answer_at gives
+  that order for each row
+- tryFillOrderSlot_untriggered_stop_requires_trigger: untriggered_requires_trigger, the same
+- limitMatcher_crankTrailing_requires_active: crankTrailing_requires_active
+
 Not carried: `paused = 0` (the field is gone); in the trigger price, the facts about the helper's stack and memory and
 `bps = 0` leaving the state alone; "a dead slot's fill returns `false`" is "the order is unchanged and answers no
 row"; calls with extra accounts are refused now. The deployed-code half of
@@ -31,9 +42,10 @@ theorem match_checks_lpPfl_and_caller (oi : OnlyIf) (d : Quoting) (ok : d.ok) :
     d.metas.length = 3 ∧ d.Distinct ∧ d.book.old.owner = d.pid ∧ d.book.old.data.size = 896 ∧
     byteArrayReadU32 d.book.old.data 0 = Head.marker ∧
     let h := (view d.book.old.data).head
-    let p := PortfolioHeader.readBytes d.portfolio.old.data
-    d.portfolio.old.owner = h.percolatorProg ∧ d.portfolio.old.data.size = PflOff.size.toNat ∧
-    p.magic = MAGIC_PORTFOLIO ∧ p.dex = h.dex ∧ p.owner = h.owner ∧ p.matcherCtx = d.book.key ∧
+    let p := Percolator.Rec.Portfolio.readBytes d.portfolio.old.data
+    d.portfolio.old.owner = h.percolatorProg ∧ d.portfolio.old.data.size = Percolator.Rec.Portfolio.accountSize.toNat ∧
+    byteArrayReadU32 d.portfolio.old.data 0 = Percolator.Rec.Portfolio.marker ∧
+    p.dex = h.dex ∧ p.owner = h.owner ∧ p.matcherCtx = d.book.key ∧
     let sys := d.sysvar.old.data
     let cur := (byteArrayReadU16 sys (sys.size - 2)).toNat
     let start := (byteArrayReadU16 sys (2 + cur * 2)).toNat
@@ -254,7 +266,7 @@ theorem cancelAll_requires_owner_signer (oi : OnlyIf) (d : CancelAll) (ok : d.ok
 
 /-- `limitMatcher_crankTrailing_requires_active`. -/
 theorem crankTrailing_requires_active (oi : OnlyIf) (d : Crank) (ok : d.ok) :
-    d.metas.length = 2 ∧ d.Distinct ∧ (Market.readBytes d.market.old.data).status = STATUS_ACTIVE := by
+    d.metas.length = 2 ∧ d.Distinct ∧ d.mkt.status = STATUS_ACTIVE := by
   have al := oi.2.2.2.2.2 d ok
   exact ⟨al.1, al.2.1, al.2.2.2.2.2.2.2.1⟩
 

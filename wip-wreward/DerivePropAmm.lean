@@ -1,9 +1,11 @@
 -- Old name: deriving theorem (in this file).
 -- matcher_notional_weighted_discount_bound: old_matcher_notional_weighted_discount_bound
 -- matcher_one_atom_opposite: old_matcher_one_atom_opposite
--- oracleAdapter_maxOracleStaleness_rejects_extremes: old_maxOracleStaleness
+-- oracleAdapter_maxOracleStaleness_rejects_extremes: oracleAdapter_maxOracleStaleness_rejects_extremes, said of
+--   every accepted Init. Not carried: its first conjunct, the adapter's cap equals Core's `MAX_STALENESS` (the
+--   adapter's cap is 9000 now, tighter than Core's 1_512_000; already listed as dropped in percolator-lean#420).
 import Percolator.Matchers.Audit.PropAmm
-import Percolator.OracleAdapter
+import Percolator.Oracles.Proofs.AdapterInit
 
 /-! Old matcher discount sentences (`TypedCompanionFixes`), from the new `Quote.half`. Common tree only. -/
 set_option autoImplicit false
@@ -66,6 +68,18 @@ theorem old_matcher_one_atom_opposite (d : Quote) (a : Percolator.MatcherRow) (m
   rw [mine, other, ite_eq_right (by decide), ite_eq_right (by decide)]
   omega
 
-/-! `oracleAdapter_maxOracleStaleness_rejects_extremes`. -/
-theorem old_maxOracleStaleness : ¬ 200_000 ≤ Percolator.OracleAdapter.MAX_ORACLE_STALENESS ∧
-    ¬ 0xFFFFFFFFFFFFFFFF ≤ Percolator.OracleAdapter.MAX_ORACLE_STALENESS := by decide
+/-- `oracleAdapter_maxOracleStaleness_rejects_extremes`: no accepted Init carries an age limit of 200000 or more,
+so none carries the largest number. -/
+theorem oracleAdapter_maxOracleStaleness_rejects_extremes (d : Percolator.Oracles.Audit.AdapterInit.Init)
+    (ok : d.ok) : ¬ 200_000 ≤ d.args.maxFeedAge ∧ ¬ 0xFFFFFFFFFFFFFFFF ≤ d.args.maxFeedAge := by
+  have age := (Percolator.Oracles.Proofs.AdapterInit.onlyIf d ok).args.age.2
+  have cap : Percolator.OracleAdapter.MAX_ORACLE_STALENESS = 9000 := rfl
+  rw [cap, UInt64.le_iff_toNat_le] at age
+  have nine : (9000 : UInt64).toNat = 9000 := rfl
+  have high : (200_000 : UInt64).toNat = 200000 := rfl
+  have top : (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 18446744073709551615 := rfl
+  rw [nine] at age
+  constructor
+  all_goals
+    rw [UInt64.le_iff_toNat_le]
+    omega

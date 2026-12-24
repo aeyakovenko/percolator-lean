@@ -15,8 +15,10 @@ import Percolator.Reward.Proofs.InitRewardPromises
 
 Differences:
 weaker: commitBasePublication_preserves_config kept every setup byte; recording now moves the smoothed price, which
-  is the word at 296 (`AdpOff.ewmaPrice`), inside the setup. All other setup bytes are kept, as `record_keeps_setup`
-  says. The old handler also wrote that word, in another step, so a user loses nothing.
+  is the word at 296 (`Rec.Adapter.averageOff`), inside the setup
+  (the old record's first 312 bytes). All other setup bytes are kept, as `record_keeps_setup`
+  says. The old handler also wrote that word, in another step, so a user loses nothing. Today's record ends at 432 and
+  has no authority word, which nothing read.
 trailing order: the old sentence named the order by `Answered`; here it is the one that `Answer` picks for the row,
   with the orders as they stood after the earlier rows. -/
 set_option autoImplicit false
@@ -84,7 +86,7 @@ theorem trailing_row (d : Quoting) (ok : d.ok) (j : Nat) (a : MatcherRow) (row :
     exact ⟨fun yes => absurd yes buys, fun _ => now⟩
 
 open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.HandlerContract Percolator.OracleAdapter Percolator.Oracle
-open Percolator.Oracle.Impl Percolator.Oracles.Audit.AdapterRecordProgram
+open Percolator.Oracles.Audit.AdapterRecordProgram
 
 theorem byte_outside {b : ByteArray} {i off : Nat} {v : UInt64} (inside : off < b.size) (out : off < i ∨ i + 8 ≤ off) :
     byteArrayRead (patch b i (u64ToLeBytes v)) off = byteArrayRead b off := by
@@ -97,17 +99,16 @@ theorem byte_outside {b : ByteArray} {i off : Nat} {v : UInt64} (inside : off < 
 
 /-- `commitBasePublication_preserves_config`: recording keeps every setup byte but the smoothed price (296 to 303). -/
 theorem record_keeps_setup (quote : Bool) (a : ChainAcct) (r : Reading) (slot : UInt64)
-    (size : a.data.size = AdrOff.size.toNat) (off : Nat) (setup : off < AdpOff.size.toNat)
+    (size : a.data.size = Rec.Adapter.size.toNat) (off : Nat) (setup : off < 312)
     (other : off < 296 ∨ 304 ≤ off) :
     byteArrayRead (afterWrites a (written quote a.data r slot).words) off = byteArrayRead a.data off := by
-  have long : a.data.size = 464 := size
-  have low : off < 312 := setup
+  have long : a.data.size = 432 := size
   cases quote
   all_goals
     simp only [afterWrites, written, Writes.put, Writes.nil, Contract.words, Contract.apply, ↓reduceIte, sideAt,
-      Bool.false_eq_true, Bool.not_false, Bool.not_true, AdrOff.base, AdrOff.quote, AdrOff.average, AdrOff.movedAt,
-      AdrOff.seen, AdrOff.live, AdrOff.id, AdrOff.price, AdrOff.conf, AdrOff.time, AdrOff.lookedAt, AdpOff.ewmaPrice,
-      UInt64.reduceAdd]
+      Bool.false_eq_true, Bool.not_false, Bool.not_true, Rec.Adapter.averageOff, Rec.Adapter.movedAtOff,
+      Rec.Adapter.baseSeenOff, Rec.Adapter.quoteSeenOff, SideOff.seen, SideOff.live, SideOff.id, SideOff.price,
+      SideOff.conf, SideOff.time, SideOff.lookedAt, UInt64.reduceAdd]
     simp (disch := ((try simp only [patch_size]); omega)) only [UInt64.reduceToNat, byte_outside]
 
 #print axioms trailing_row
