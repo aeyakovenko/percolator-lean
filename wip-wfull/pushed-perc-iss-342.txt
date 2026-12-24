@@ -115,3 +115,4 @@ w272-old-pool-rows
 w271-reward-fields
 wrip-421
 wwords-onlyitsigns
+w272-cash-floor
