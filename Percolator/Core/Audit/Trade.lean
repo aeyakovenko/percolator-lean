@@ -132,19 +132,22 @@ def MoreNeedsAll (d : Deal) : Prop := ∀ p ∈ [d.a, d.b],
 /-- 5. **No trade with a hidden loss.** Both were `Ready`: the call settles the traded markets by itself, but if a price
 moved elsewhere, refresh both in the same transaction. Afterwards both are settled everywhere. Who cannot pay the
 losses that the trade books cannot trade: such a position is for a liquidation. In a traded market no more is locked
-than the maintenance margin of what is left, and less only if no free money is left: the rest is free money. Op 23 asks
-more of the maker (`MakerWasUpToDate`). -/
+than the maintenance margin of what is left, and less only if no free money is left: the rest is free money. If it is
+not enough for all traded markets, this does not say which of them stays short. Op 23 asks more of the maker
+(`MakerWasUpToDate`). -/
 def NoHiddenLoss (d : Deal) : Prop := ∀ p ∈ [d.a, d.b], Ready d.before p d.fills ∧ Settled d.after p ∧
   ∀ l ∈ positions d.after p, l.market ∈ d.fills.map (·.market) →
     l.lockedMm ≤ l.cachedMm ∧ ((portfolioAt d.after p).capital = 0 ∨ l.lockedMm = l.cachedMm)
 
-/-- 6. **Gains: both or none.** After the booking the market pays both traders' gains in it in full, or neither. What it
-owes stays exactly what its traders have not been paid.
+/-- 6. **Gains: both or none.** After the booking the market pays both traders' gains in it in full, or neither. It pays
+if it can: a market that can still pay all that it owes has paid both. What it owes stays exactly what its traders have
+not been paid.
 WARNING: if it can pay only one, a refresh of that one right before the trade gets them paid and the other waits. -/
 def BothGainsOrNone (d : Deal) : Prop := ∀ f ∈ d.fills,
   ((unpaid d.after f.buyer f.market = 0 ∧ unpaid d.after f.seller f.market = 0) ∨
     (unpaid d.after f.buyer f.market = f.gain d.before f.buyer ∧
       unpaid d.after f.seller f.market = f.gain d.before f.seller)) ∧
+  (CanPay (f.m d.after) → unpaid d.after f.buyer f.market = 0 ∧ unpaid d.after f.seller f.market = 0) ∧
   (f.m d.after).totalPosPnl.toNat + unpaid d.before f.buyer f.market + unpaid d.before f.seller f.market =
     (f.m d.before).totalPosPnl.toNat + unpaid d.after f.buyer f.market + unpaid d.after f.seller f.market
 
@@ -158,7 +161,7 @@ def OpenInterest (d : Deal) : Prop := ∀ f ∈ d.fills, let m := f.m d.before; 
 
 /-- 8. **The premium average** (it moves the mark while the live feed is down) moves only towards this fill's own
 premium, only in a market with a fee, never when both only close; at most a quarter of the way, and at most the share
-of the contracts handed over or opened in the open contracts.
+of the contracts handed over or opened in the open contracts. These are limits: it may move less, or not at all.
 WARNING: a limit per fill, not per slot. Somebody who receives the fees can push it for free by self-trading. -/
 def PremiumMoves (d : Deal) : Prop := ∀ f ∈ d.fills,
   let m := f.m d.before; let old : Int := m.premiumEwma.toNat
