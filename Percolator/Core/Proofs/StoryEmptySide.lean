@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.DeadSideEnds
 import Percolator.Core.Proofs.StoryCrashEnd
 
 /-!
@@ -6,6 +7,7 @@ import Percolator.Core.Proofs.StoryCrashEnd
 As in the crash, the price rises and nobody is refreshed, but it stops at 1.65. Bob has lost 650 dollars and has 609.
 Anybody closes his position, and the buffer pays the missing 41 of its 100. So the market stays active. Nobody has a
 contract now, but Ann still has all her units, so the market takes no new position until hers is cleared.
+`Exit.MarketOpensAgain` asks nothing more there, so at most two calls that nobody signs do that (`opensAgain`).
 -/
 set_option autoImplicit false
 
@@ -79,6 +81,31 @@ theorem noContractsLeft : Reached Percolator.Core.program dep (chain emptied) �
   · unfold Young
     decide +kernel
   all_goals decide +kernel
+
+/-- `MarketOpensAgain` there, with Ann as the only holder: at most two unsigned calls reopen the market or wind it
+down, and Ann's money falls by no more than `lossNow`. -/
+theorem opensAgain : ∃ calls c', calls ≤ 2 ∧ Exit.Unsigned dep.progId (chain emptied) calls c' ∧
+    (Exit.Reopened c' market ∨ Exit.WindsDown c' market) ∧
+    Headline.money (chain emptied) ann ≤ Headline.money c' ann + Exit.lossNow (chain emptied) ann := by
+  have small : Small emptied := small_of (by decide +kernel)
+  have vaultIs : (dexAt (chain emptied) dex).vaultPda = vault := by decide +kernel
+  obtain ⟨_, there, is, status, young, long, short, -, -, -⟩ := noContractsLeft
+  have holders : Exit.UnitHolders (chain emptied) program dex market [ann] := by
+    refine ⟨by decide +kernel, fun p member => ?_, fun p isP held => ?_⟩
+    · obtain rfl := List.mem_singleton.mp member
+      unfold PortfolioOf
+      decide +kernel
+    · obtain ⟨who, rfl⟩ := who_of (w := emptied) (by unfold OnlyThree; decide +kernel) isP
+      revert held
+      cases who <;> decide +kernel
+  obtain ⟨calls, c', few, unsigned, end_, money⟩ := DeadSideEnds.marketOpensAgain dep (chain emptied) dex market [ann]
+    goes_emptied.reached there (vaultIs ▸ onlyItSigns.1) (by rw [vaultIs]; decide +kernel)
+    (fun k => Nat.le_trans (size_le small k) (by decide)) is ⟨status, long, short⟩ young holders
+    (fun p member => by
+      obtain rfl := List.mem_singleton.mp member
+      unfold Exit.OthersAreYoung Young
+      decide +kernel)
+  exact ⟨calls, c', few, unsigned, end_, money ann (List.mem_singleton_self _)⟩
 
 end Percolator.Core.Proofs.Story
 
