@@ -82,10 +82,11 @@ def ReducingAtTheMarkWorks : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed 
   (∀ f ∈ t.fills, f.price = 0 ∧
     (f.qty : Int) ≤ -position t.c f.buyer f.market ∧ (f.qty : Int) ≤ position t.c f.seller f.market) → t.ok
 
-/-- 17. **Every other trade works too, in markets that no liquidation has cut**, with the same credit (`CanTrade`). In a
-cut market this promises nothing: there only 16 says that a trade works. Who is not `Fresh` refreshes first: after
-UpdatePortfolio a portfolio is (`Proofs.Portfolio.refreshed_is_fresh`), so a refresh and the trade can go in one
-transaction. -/
+/-- 17. **Every other trade works too, in markets that no liquidation has cut**, with the same credit (`CanTrade`).
+The program does not refuse a cut market, and 1 to 11b hold there too, but only 16 promises that a trade works there.
+While one side has units and no contract left, nothing can be opened (`Portfolio`, 14). Who is not `Fresh` refreshes
+first: after UpdatePortfolio a portfolio is (`Proofs.Portfolio.refreshed_is_fresh`), so a refresh and the trade can go
+in one transaction. -/
 def TradingWorks : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
   VaultCovers t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →
   CanTrade t.c t.buyer.key t.seller.key t.fills → t.ok

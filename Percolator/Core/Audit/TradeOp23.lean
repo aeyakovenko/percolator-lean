@@ -177,8 +177,8 @@ def AskedOnce : Prop := ∀ t : Call, t.Happened →
 def OnlyGoodAnswers : Prop := ∀ t : Call, t.Happened →
   Answered t.c t.maker.key t.ctx.key t.orders t.ctx.new.data ∧ WithinLimits t.orders t.ctx.new.data
 
-/-- 18. **A call succeeds if the matcher answers well**, in markets that no liquidation has cut (`CanTrade`). For a cut
-market this promises nothing. -/
+/-- 18. **A call succeeds if the matcher answers well**, in markets that no liquidation has cut (`CanTrade`). The
+program does not refuse a cut market, but this does not promise that a trade works there (17). -/
 def AnsweredTradesWork : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
   VaultCovers t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →
   MatcherAnswers t.cpi t.c t.matcher.key t.ctx.key t.taker.key t.maker.key t.instructions.key t.orders → t.ok
