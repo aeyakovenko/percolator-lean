@@ -3,15 +3,13 @@ import Percolator.Insurance.Proofs.ClosePromises
 import Percolator.Insurance.Proofs.ExitExamples
 import Percolator.Insurance.Proofs.WithdrawRealCore
 
-/-
-One concrete row: cancel, request again for all shares, wait, withdraw all, close. The receipt of each call is the one
-that the call before left; the closing runs on the chain that the withdrawal left. Core is a stand-in that accepts.
-
-cancel_request_withdraw_close_trace: concrete_row (with DeriveExitTrace.all_succeed for all values)
+/-!
+An example of a whole row for the pages of `Cancel`, `Request`, `Withdraw` and `CloseReceipt`: cancel, request again for
+all shares, wait, withdraw all, close. Core is a stand-in that accepts.
 -/
 set_option autoImplicit false
 
-namespace Percolator.Insurance.Derive.ExitRow
+namespace Percolator.Insurance.Proofs.ExitRow
 open LeanSVM LeanSVM.Verify LeanSVM.Svm.WitnessKit LeanSVM.Verify.ConstructiveChainAuto
 open LeanSVM.Verify.CallRecordTest
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Audit
@@ -123,6 +121,9 @@ theorem accepts : withdraw.CoreAccepts := by
   rw [← is]
   exact small m member
 
+/-- The four calls succeed, and the receipt of each is the one that the call before left. Only the closing runs on the
+chain that the call before it left. The other three each run on a chain built with that receipt (`atStart`,
+`atRequest`, `atWithdraw`). -/
 theorem concrete_row : ∃ (a : Cancel) (r : Request) (w : Withdraw .insurance) (e : CloseReceipt),
     a.ok ∧ r.ok ∧ w.ok ∧ e.ok ∧ a.receipt.before.pendingWithdrawShares ≠ 0 ∧
     r.receipt.before = a.receipt.after ∧ w.Follows r ∧ e.c = w.after ∧ e.receipt.old = w.receipt.new ∧
@@ -223,6 +224,6 @@ theorem concrete_row : ∃ (a : Cancel) (r : Request) (w : Withdraw .insurance) 
   exact ⟨cancel, request, withdraw, shut, first, second, third, fourth, by decide +kernel, left, follows, rfl, left_,
     by decide +kernel, by decide +kernel, (closes.2.1 shut fourth).1⟩
 
-end Percolator.Insurance.Derive.ExitRow
+end Percolator.Insurance.Proofs.ExitRow
 
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Insurance.Derive.ExitRow."
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Insurance.Proofs.ExitRow."

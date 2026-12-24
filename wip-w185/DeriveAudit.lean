@@ -27,18 +27,21 @@ InsOwnedTypedGenesis: frame: an invariant the old promises took as a premise; no
 RealCoreInsOwnedTypedPreserved: frame: as InsOwnedTypedGenesis
 RealCoreNoForgePid: frame: a premise about Core; the new pages hold for any Core under the Solana rules
 RealCoreSatisfiesWithdrawContract: Percolator.Core.Audit.PotPayout.runs, DeriveRealWithdraw.settles
-RealCoreWithdrawLive: open: with the user (payout 0); DeriveRealWithdraw.settles above 0
-RealCoreDelayedExitLive: open: with the user (payout 0); request_then_withdraw and settles above 0
-RealCoreExitPromises: open: as RealCoreWithdrawLive
-WithdrawCashOnlyAndBounds: open: with the user (payout 0); DeriveWithdraw.cash_only_and_bounds; 9 bytes are refused
+RealCoreWithdrawLive: weaker: payouts above 0 only, decision 5: DeriveRealWithdraw.settles
+RealCoreDelayedExitLive: weaker: payouts above 0 only, decision 5: request_then_withdraw, then settles
+RealCoreExitPromises: weaker: payouts above 0 only, decision 5, as RealCoreWithdrawLive
+WithdrawCashOnlyAndBounds: weaker: payouts above 0 only, decision 5: DeriveWithdraw.cash_only_and_bounds; 9 bytes are refused
 WithdrawRejectsInvalidCall: DeriveWithdraw.rejects_invalid_call
 InsurancePromises: DeriveInitPool.created, CloseReceipt.Promises
 
 The market-and-insurance laws of Core (`PromiseCoreMktInsLaw`). `OldFromNewHistories.*` is w143's (w143-derive
 35c2ee96, `wip-w143/derive/Histories.lean`).
 
-core_op_mktInsStepLaw: weaker: OldFromNewHistories.insurance_law and resolved_stays, for keyed markets only
+core_op_mktInsStepLaw: weaker: OldFromNewHistories.insurance_law and resolved_stays, stated for markets with an insurance key
 core_dispatch_mktInsStepLaw: weaker: as core_op_mktInsStepLaw
+  A market without an insurance key can hold insurance (it need not stay 0). `Headline.InsuranceFallsOnlyByItsKey` says
+  that there lying and lent insurance do not fall until the market is resolved, `LendsOnlyUpToTheLimit` bounds the
+  lending, and `ResolveCall.Effect` with `settled` says that what is left goes to the rewards. All three are proved.
 core_op_mktBufStepLaw: weaker: resolved_stays; per call Headline.BufferPaysOnlyPriceRisk; nothing on bad debt paid
 core_dispatch_mktBufStepLaw: weaker: as core_op_mktBufStepLaw
 CompiledInsStep.combined: open

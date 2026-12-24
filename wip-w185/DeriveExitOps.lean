@@ -25,12 +25,12 @@ request_checked: weaker: as alias_checked
 close_checked: weaker: as alias_checked
 withdraw_zero_checked: weaker: as alias_checked
 handleWithdrawK_rejects_below_minPayout: never_below_least
-withdraw_reaped_zero: open: with the user: a withdrawal that pays nothing is refused now
-withdraw_zero_refines: open: with the user: a withdrawal that pays nothing is refused now
-withdraw_zero_enabled_iff: open: with the user: a withdrawal that pays nothing is refused now
-withdraw_zero_ledger: open: with the user: a withdrawal that pays nothing is refused now
-reaped_market_burn_and_close: open: with the user: forfeit_then_close takes all shares, no zero-payout burn
-reaped_market_withdraw_close_trace: open: with the user, as above; the history part is covered_in_every_history
+withdraw_reaped_zero: replaced by decision 5 (user, 2026-12-24): a withdrawal that pays nothing is refused
+withdraw_zero_refines: replaced by decision 5 (user, 2026-12-24): a withdrawal that pays nothing is refused
+withdraw_zero_enabled_iff: replaced by decision 5 (user, 2026-12-24): a withdrawal that pays nothing is refused
+withdraw_zero_ledger: replaced by decision 5 (user, 2026-12-24): a withdrawal that pays nothing is refused
+reaped_market_burn_and_close: replaced by decision 5: shares are kept; forfeit_then_close is the way out
+reaped_market_withdraw_close_trace: replaced by decision 5; its history part is covered_in_every_history
 InsExitStep.toLedgerTrace: covered_in_every_history
 InsExitTrace.toLedgerTrace: covered_in_every_history
 patch_u32_disjoint: helper: a step of reaped_market_burn_and_close and cancel_request_withdraw_close_trace
@@ -47,7 +47,7 @@ tx_withdraw_consumes_pending: DeriveWithdraw.cash_only_and_bounds
 insuranceModule_withdrawK_payout_requires_live_matching_marketId: DeriveWithdraw.asks_for_the_payout
 compiled_insWithdraw_refines_insPoolStep: DeriveWithdraw.is_a_pool_step
 handleWithdrawK_minPayout_enforced: never_below_least
-insuranceModule_withdrawK_mismatched_marketId_zero_payout_no_cpi: open: with the user: a withdrawal that pays nothing is refused now
+insuranceModule_withdrawK_mismatched_marketId_zero_payout_no_cpi: replaced by decision 5 (user, 2026-12-24): a withdrawal that pays nothing is refused
 withdraw_exact_payout_nonzero: weaker: never_below_least; the old arithmetic condition for a payout above 0 is not restated
 tx_withdraw_mktCallerWritable: market_writable
 tx_insDeposit_refines_gen: DeriveDeposit.fair_price, DeriveDeposit.nothing_else_changes, DeriveDeposit.right_market
