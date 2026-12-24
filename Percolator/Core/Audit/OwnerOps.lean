@@ -73,4 +73,7 @@ def CloseMkt.Effect : Prop := ∀ d : CloseMkt, d.ok →
 def CloseMkt.TheMoneyIsThere : Prop := ∀ d : CloseMkt, d.ok →
   ∀ dex vault, vault ≠ d.mkt.key → MoneyBooked d.pid dex vault [d.mkt.key] d.c d.after
 
+/-- Each of the three really happens: the sentences above are about something. -/
+def Examples : Prop := (∃ d : Matcher, d.ok) ∧ (∃ d : ClosePfl, d.ok) ∧ ∃ d : CloseMkt, d.ok
+
 end Percolator.Core.Audit.OwnerOps
