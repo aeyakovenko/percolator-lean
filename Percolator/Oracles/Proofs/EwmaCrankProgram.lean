@@ -1,5 +1,6 @@
 import Percolator.Oracles.Proofs.EwmaCrankPlan
 import Percolator.Oracles.Proofs.FeedBounds
+import LeanSVM.Verify.HandlerMeets
 import Percolator.Oracles.Audit.EwmaCrankProgram
 import Percolator.EwmaOracle
 import LeanSVM.Verify.TransactionKept
@@ -308,6 +309,29 @@ theorem quoted {n l : Nat} {see : Query (Fin n) l Percolator.Oracle.Seen} {pyth 
   refine ⟨s, read, formed, Bool.and_eq_true_iff, fun fresh => ?_, rfl, rfl⟩
   rw [show (s.dated && Percolator.Oracle.freshAt pyth now s.time maxAge) = true from fresh] at sound
   simpa only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq, gt_iff_lt] using sound
+
+/-- The other way: a reading that the page accepts is what `quoteOf` returns. -/
+theorem quoted_eval {n l : Nat} {see : Query (Fin n) l Percolator.Oracle.Seen} {pyth : Bool}
+    {now : Percolator.Oracle.Now} {maxAge : UInt64} {x : Query.Inputs (Fin n)} {q : Quote}
+    (h : ∃ s, see.eval x = .ok s ∧ Quoted pyth s now maxAge q) :
+    (see >>= Percolator.EwmaOracle.quoteOf pyth now maxAge).eval x = .ok q := by
+  obtain ⟨s, read, formed, fresh, fits, price, conf⟩ := h
+  refine Query.query_bind.mpr ⟨s, read, ?_⟩
+  unfold Percolator.EwmaOracle.quoteOf
+  have same : q.fresh = (s.dated && Percolator.Oracle.freshAt pyth now s.time maxAge) :=
+    Bool.eq_iff_iff.mpr (fresh.trans Bool.and_eq_true_iff.symm)
+  have sound : (!(s.dated && Percolator.Oracle.freshAt pyth now s.time maxAge) ||
+      (decide (s.price > 0) && decide (s.price ≤ Percolator.MAX_PRICE))) = true := by
+    rw [← same]
+    cases f : q.fresh
+    · rfl
+    · have := fits f
+      rw [price] at this
+      simp [this.1, this.2]
+  refine Query.query_bind.mpr ⟨(), Query.check_ok.mpr formed, ?_⟩
+  refine Query.query_bind.mpr ⟨(), Query.check_ok.mpr sound, ?_⟩
+  rw [← same, ← price, ← conf]
+  rfl
 
 theorem custom : CrankOfKind Percolator.OracleAdapter.FEED_CUSTOM STATE_LIVE CustomQuoted := by
   intro c c' ms sg ix pid calls bounds success op kind

@@ -15,6 +15,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.EwmaOracl
 open LeanSVM.Verify.CheckedDispatch LeanSVM.Input HandlerContract ConstructiveChainAuto
 open LeanSVM.Verify.VerifiedHandler
 open Percolator.Oracles.Audit.EwmaSettle
+open Percolator.Oracles.Proofs.EwmaCrankProgram (quoted_eval)
 
 /-- `[2, kind]` runs the entry that the table names for `kind`. -/
 theorem kind_run {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
@@ -169,7 +170,7 @@ theorem customWorks : SettleWorks Percolator.OracleAdapter.FEED_CUSTOM CustomQuo
   refine Query.query_bind.mpr ⟨_, state_eval ok.terminal ok.live ok.program ok.market ok.marketActive ok.expired, ?_⟩
   refine Query.query_bind.mpr ⟨_, feed_eval pinned, ?_⟩
   refine Query.query_bind.mpr ⟨_, rfl, ?_⟩
-  refine Query.query_bind.mpr ⟨_, quote, ?_⟩
+  refine Query.query_bind.mpr ⟨_, quoted_eval quote, ?_⟩
   exact tail_eval ok.fresh
 
 theorem chainlinkWorks : SettleWorks Percolator.OracleAdapter.FEED_CHAINLINK ChainlinkQuoted := by
@@ -181,7 +182,7 @@ theorem chainlinkWorks : SettleWorks Percolator.OracleAdapter.FEED_CHAINLINK Cha
   refine Query.query_bind.mpr ⟨_, state_eval ok.terminal ok.live ok.program ok.market ok.marketActive ok.expired, ?_⟩
   refine Query.query_bind.mpr ⟨_, feed_eval pinned, ?_⟩
   refine Query.query_bind.mpr ⟨_, rfl, ?_⟩
-  refine Query.query_bind.mpr ⟨_, quote, ?_⟩
+  refine Query.query_bind.mpr ⟨_, quoted_eval quote, ?_⟩
   exact tail_eval ok.fresh
 
 theorem switchboardWorks : SettleWorks Percolator.OracleAdapter.FEED_SWITCHBOARD SwitchboardQuoted := by
@@ -193,7 +194,7 @@ theorem switchboardWorks : SettleWorks Percolator.OracleAdapter.FEED_SWITCHBOARD
   refine Query.query_bind.mpr ⟨_, state_eval ok.terminal ok.live ok.program ok.market ok.marketActive ok.expired, ?_⟩
   refine Query.query_bind.mpr ⟨_, feed_eval pinned, ?_⟩
   refine Query.query_bind.mpr ⟨_, rfl, ?_⟩
-  refine Query.query_bind.mpr ⟨_, quote, ?_⟩
+  refine Query.query_bind.mpr ⟨_, quoted_eval quote, ?_⟩
   exact tail_eval ok.fresh
 
 theorem pythWorks : SettleWorks Percolator.OracleAdapter.FEED_PYTH_V2 PythQuoted := by
@@ -209,7 +210,7 @@ theorem pythWorks : SettleWorks Percolator.OracleAdapter.FEED_PYTH_V2 PythQuoted
   refine Query.query_bind.mpr ⟨_, feed_eval pinned, ?_⟩
   refine Query.query_bind.mpr ⟨_, rfl, ?_⟩
   refine Query.query_bind.mpr ⟨_, rfl, ?_⟩
-  refine Query.query_bind.mpr ⟨_, quote, ?_⟩
+  refine Query.query_bind.mpr ⟨_, quoted_eval quote, ?_⟩
   refine Query.query_bind.mpr ⟨(), Query.check_ok.mpr ok.fresh, ?_⟩
   refine Query.query_bind.mpr ⟨_, rfl, ?_⟩
   refine Query.query_bind.mpr ⟨_, rfl, ?_⟩
