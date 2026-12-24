@@ -93,14 +93,16 @@ theorem Goes.leads {a b c : World} {metas : List TxAccMeta} {sg : List Pubkey} {
   let ⟨_, step⟩ := step
   rest.then step
 
-theorem goes_top : Goes dep nothingYet top := by
+/-- Six prices, until 1.586873. -/
+theorem goes_sixth : Goes dep nothingYet (climbed 1022 1020 1586873) := by
   have a := (goes_moved.wait (c := climbed 1012 1010 1080000) (by decide) rfl).leads to_second
   have b := (a.wait (c := climbed 1014 1012 1166400) (by decide) rfl).leads to_third
   have c := (b.wait (c := climbed 1016 1014 1259712) (by decide) rfl).leads to_fourth
   have d := (c.wait (c := climbed 1018 1016 1360488) (by decide) rfl).leads to_fifth
   have e := (d.wait (c := climbed 1020 1018 1469327) (by decide) rfl).leads to_sixth
-  exact (e.wait (c := climbed 1022 1020 1586873) (by decide) rfl).leads to_top
+  exact e.wait (c := climbed 1022 1020 1586873) (by decide) rfl
 
+theorem goes_top : Goes dep nothingYet top := goes_sixth.leads to_top
 theorem goes_lent : Goes dep nothingYet lent := goes_top.leads to_lent
 theorem goes_broken : Goes dep nothingYet broken := goes_lent.leads to_broken
 
