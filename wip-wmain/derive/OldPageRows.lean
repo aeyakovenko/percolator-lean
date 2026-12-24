@@ -1,7 +1,8 @@
 /-!
 The 59 statements of the old `Core/Audit` pages that go at the switch, and where each one stands.
 
-`R` = `OldRejectRows.lean`, `O` = `OldOtherRows.lean` here. `T` = `OldTradeRows.lean`, `H` = `OldHistoryRows.lean`:
+`F` = `OldRefusedRows.lean`, `refresh_reached` = `OldReachedRows.lean` (both compiled on core-386-wmain), `R` =
+`OldRejectRows.lean`, `O` = `OldOtherRows.lean` here. `T` = `OldTradeRows.lean`, `H` = `OldHistoryRows.lean`:
 NOT compiled yet, their imports do not build on core-386-wwalk-table 7bc6af9b. `w143/X` = `wip-w143/derive/X.lean` on
 origin/w143-derive 35c2ee96, `L` = `wip-wrip/derive/OldLiq.lean`; these compiled on 7bc6af9b and take the new pages'
 sentences as premises, which the page proofs give. `open` = no theorem yet.
@@ -59,16 +60,18 @@ RiskGatedLegOp.prefix_of_ok: frame: the same
 RiskGatedLegOp.toExitStepIff: frame: the same
 RefreshLegRejectsResolved: weaker: no theorem; a resolved market no longer makes a refresh refuse
   (other data bytes are still refused: O `refresh_old` gives the one byte)
-RefreshLegSafetyAndFrame: weaker: O `refresh_old`
+RefreshLegSafetyAndFrame: weaker: O `refresh_old` with `refresh_reached`
 frame: a bundle of rows of this list, stands or falls with them: the Trade and Refresh rows
 TradeAuthSolvencyAndFrame: weaker: T `op11_old`
-TradeRejectsUnsignedOrAliased: weaker: T `op11_refused`
+TradeRejectsUnsignedOrAliased: weaker: F `op11_unsigned_refused` (every chain), `op11_price_refused` (reached chains);
+  a price above the maximum in a market with quantity 0 is ignored
 TradeWithMatcherAuthSolvencyAndFrame: weaker: T `op23_old`
-TradeWithMatcherRejectsUnsignedOrBadMatcher: weaker: T `op23_refused`
+TradeWithMatcherRejectsUnsignedOrBadMatcher: weaker: F `op23_refused` (every chain); `executable = false` is no
+  refusal
 ClaimResolvedPayoutAndSolvency: weaker: w143/BackwardSafety `claim_exact`, `claim_once`; no sums in the DEX record
 ClaimResolvedRejectsNonResolved: R `claim_rejects`
 ClearDeadLegRejectsResolved: R `clear_rejects`
-ClearDeadLegSettlesAndClears: weaker: O `clear_old`; said in a `Sane` DEX
+ClearDeadLegSettlesAndClears: weaker: O `clear_old` with H `clear_reached` (NOT compiled)
 ResolveMarketRejectsInvalid: R `resolve_rejects`
 ResolveMarketTransitions: weaker: w143/End `resolveMarket_effect`, w143/Owner `sweep_same`; no sums in the DEX record
 frame: a bundle of rows of this list, stands or falls with them: the WindDown rows

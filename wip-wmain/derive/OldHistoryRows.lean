@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.HistoryOps
 import Percolator.Core.Proofs.ApartRows
+import Percolator.Core.Proofs.ClearPositionSane
 
 /-!
 The old `Ledger` statements, from the history pages. NOT compiled yet: the imports depend on the trade proofs, which do
@@ -10,6 +11,7 @@ PflMarginHeaderLedger: weaker: `sums_reached`; lost: said of chains reached from
 WithdrawCollateralIMReachable: `sums_reached` gives the premise of `OldFromNew.marks` (w143/Op7Open)
 CoreBucketVaultLedger: weaker: `vault_reached`, `vault_falls`; lost: no five sums in the DEX record; the list of the
   instructions that pay out is replaced by "tokens leave only to who signs"; only while no outsider signs for the vault
+ClearDeadLegSettlesAndClears: `clear_reached` gives `OldOtherRows.clear_old` its premise on every reached chain
 -/
 set_option autoImplicit false
 
@@ -33,8 +35,18 @@ theorem vault_falls : Audit.Never.VaultFallsOnlyForSigners := Proofs.Never.vault
 
 end Histories
 
+/-- `clear_old`'s premise on every chain that Core has reached. The call passes no DEX account, so that the address the
+    portfolio names is a DEX stays a premise. -/
+theorem clear_reached (dep : Deployment) (r : Audit.ClearPosition.Call)
+    (reached : Reached Percolator.Core.program dep r.c)
+    (pid : r.pid = dep.progId) (is : DexOf r.c r.pid r.dex) (ok : r.ok) : r.Happened := by
+  refine ⟨ok, ?_⟩
+  rw [pid] at is ⊢
+  exact (Percolator.Core.Proofs.Never.staysSane dep r.c r.dex reached is).1
+
 end OldHistoryRows
 
 #print axioms OldHistoryRows.sums_reached
 #print axioms OldHistoryRows.vault_reached
 #print axioms OldHistoryRows.vault_falls
+#print axioms OldHistoryRows.clear_reached

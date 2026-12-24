@@ -11,6 +11,8 @@ RefreshLegSafetyAndFrame: weaker: `refresh_old`; lost: the refresh takes the who
   longer makes it refuse, the probe of a broke position is gone (one byte of data), no sums in the DEX record
 ClearDeadLegSettlesAndClears: weaker: `clear_old`; lost: the other positions are said to stay as a set, not to stay in
   their places; said in a `Sane` DEX only; no sums in the DEX record
+
+That the chains in question are `Sane`: `OldReachedRows.refresh_reached`, `OldHistoryRows.clear_reached`.
 -/
 set_option autoImplicit false
 
