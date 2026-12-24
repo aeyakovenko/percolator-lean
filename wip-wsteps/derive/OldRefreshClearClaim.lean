@@ -1,6 +1,7 @@
 import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Audit.ClearPosition
 import Percolator.Core.Audit.Resolve
+import Percolator.Core.Audit.Never
 
 /-!
 The old promises of `PromiseCoreWaveHandlersTrade` (refresh, clear a dead position, claim from a resolved market),
@@ -8,14 +9,19 @@ restated over the new calls and proved from the new promises alone.
 
 The other theorems of that file are helpers about the old code and go with it.
 
-Weaker than before, or changed:
+Changed or weaker than before (waiting for the lead and the user):
 - Refresh: a resolved market may be among the portfolio's markets; the old call refused it. Its record does not change.
 - Clear and claim take no dex account. The market and the portfolio name the same dex.
-- The counter `cumBadDebtPaid` and the dex buckets are gone from the records. In their place: `MoneyBooked`.
-- The sentences assume what `Sane` says, where the old ones assumed the invariant of the old records.
-- The frame over tokens, SOL and other records is what `MoneyIsThere`, `OnlyTheseAccounts`, sentence 4 of
-  `ClearPosition` and `ClaimCall.TheMoneyIsThere` already say.
-- "A market stays a market" is not repeated here: `Never.AMarketStaysUntilItHasEnded` says it over histories.
+- The counter `cumBadDebtPaid` is gone from the market record, with the equation about it in `BufRel.live`.
+- The dex record has no bucket totals, so `DexBucketsRel` and `ClaimResolvedDexRel` have no restatement. The dex account
+  does not change (`*_frame`); the money is `MoneyBooked` (`MoneyIsThere`, sentence 4 of `ClearPosition`,
+  `ClaimCall.TheMoneyIsThere`).
+- The sentences assume `Sane` (claim: `Limits`), where the old ones assumed the invariant of the old records.
+- "A market stays a market, with its rules and keys" is `market_stays`: for a step of a history (`Never.Next`), not
+  for any chain.
+
+The sentences taken as hypotheses are proved in `Percolator/Core/Proofs` (`PortfolioRan`, `PortfolioMoney`,
+`PortfolioThen`, `PortfolioSane`, `ClearPositionSane`, `ClearPositionFacts`, `Claim`, `ResolveStep`, `RowTables`).
 -/
 set_option autoImplicit false
 
@@ -110,6 +116,22 @@ theorem untouched {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Att
   rw [d.after_acct ok (.inr (only k no))]
   exact only k no
 
+/-- Old `Frozen`, `NativeAccounting` and token balances: outside the listed accounts nothing changes; a listed one
+keeps its owner, its SOL and its size. -/
+def Frame (c c' : Chain) (keys : List Pubkey) : Prop := (∀ k, k ∉ keys → c'.acctOrEmpty k = c.acctOrEmpty k) ∧
+  ∀ k ∈ keys, c'.acctOrEmpty k = { c.acctOrEmpty k with data := (c'.acctOrEmpty k).data } ∧
+    (c'.acctOrEmpty k).data.size = (c.acctOrEmpty k).data.size
+
+/-- Old `MktKept`, `canRetire` false: a market whose account keeps its size stays a market with its rules and keys. -/
+theorem market_stays (stays : Never.AMarketStaysUntilItHasEnded) {dep : Deployment} {dex k : Pubkey} {c c' : Chain}
+    {e : TxEntry} (next : Never.Next dep dex c e c') (market : MarketOf c dep.progId dex k)
+    (size : (c'.acctOrEmpty k).data.size = (c.acctOrEmpty k).data.size) :
+    MarketOf c' dep.progId dex k ∧ Never.OnlyMarketCounters (marketAt c k) (marketAt c' k) := by
+  obtain ⟨there, only, -⟩ | ⟨-, gone⟩ := stays dep dex k c c' e next market
+  · exact ⟨there, only⟩
+  have full : Rec.Market.size.toNat ≠ 0 := by decide
+  exact absurd (size.symm.trans gone) (market.2.1 ▸ full)
+
 /-! ### Op 10: refresh (`refreshLeg_both`, `refreshLeg_auth_spec`) -/
 
 section Refresh
@@ -121,6 +143,7 @@ structure RefreshPromises : Prop where
   money : MarketMoney
   stays : PositionsStay
   only : OnlyTheseAccounts
+  header : HeaderStays
 
 variable (P : RefreshPromises) (r : PortfolioText.Call IxOp.refreshLeg) (h : r.Happened)
 include P h
@@ -206,15 +229,17 @@ theorem refreshed {l : Rec.Leg} (mine : l ∈ r.mine) :
 
 /-- Old `refreshLeg_both`, the market records: every account but the portfolio, read as a market. -/
 theorem refresh_both {k : Pubkey} (no : k ≠ r.portfolio.key) :
-    InsRel (marketAt r.c k) (marketAt r.after k) ∧ BufRel (marketAt r.c k) (marketAt r.after k) := by
+    InsRel (marketAt r.c k) (marketAt r.after k) ∧ BufRel (marketAt r.c k) (marketAt r.after k) ∧
+    OnlyMoneyMoved (marketAt r.c k) (marketAt r.after k) := by
   by_cases mine : k ∈ r.markets.map (·.key)
   · obtain ⟨-, -, same, -⟩ := P.whole r (.inl rfl) h
     obtain ⟨l, held, rfl⟩ := List.mem_map.mp (same.mem_iff.mp mine)
-    exact ⟨(refreshed P r h held).2.1, (refreshed P r h held).2.2.1⟩
+    exact ⟨(refreshed P r h held).2.1, (refreshed P r h held).2.2.1, (refreshed P r h held).1⟩
   have same : r.after.acctOrEmpty k = r.c.acctOrEmpty k :=
     untouched r h.1 (P.only r (.inl rfl) h.1).1 (List.not_mem_cons_of_ne_of_not_mem no mine)
-  refine both_of_eq ?_
-  simp only [marketAt, same]
+  have market : marketAt r.after k = marketAt r.c k := by simp only [marketAt, same]
+  rw [market]
+  exact ⟨(both_of_eq rfl).1, (both_of_eq rfl).2, rfl⟩
 
 /-- Old `refreshLeg_auth_spec`: the accounts are the dex, a portfolio of it and markets of it. A resolved market,
     which the old call refused, is not changed. -/
@@ -225,6 +250,15 @@ theorem refresh_auth : DexOf r.c r.pid r.dex.key ∧ PortfolioOf r.c r.pid r.dex
   refine ⟨dex, portfolio, fun k passed => ?_⟩
   obtain ⟨l, mine, rfl⟩ := List.mem_map.mp (same.mem_iff.mp passed)
   exact ⟨(held P r h mine).1, (refreshed P r h mine).2.2.2⟩
+
+theorem refresh_frame : Frame r.c r.after (r.portfolio.key :: r.markets.map (·.key)) ∧
+    Sane r.after r.pid r.dex.key := by
+  obtain ⟨only, mine, others⟩ := P.only r (.inl rfl) h.1
+  refine ⟨⟨fun k no => untouched r h.1 only no, fun k listed => ?_⟩, (P.header r (.inl rfl) h).2⟩
+  rcases List.mem_cons.mp listed with rfl | passed
+  · exact ⟨mine.2.1, mine.2.2⟩
+  obtain ⟨m, among, rfl⟩ := List.mem_map.mp passed
+  exact ⟨(others m among).2.1, (others m among).2.2⟩
 
 end Refresh
 
@@ -249,17 +283,21 @@ theorem clear_both : (InsRel r.m r.m' ∧ BufRel r.m r.m') ∧
 
 /-- Old `clearDeadLeg_auth_spec`. -/
 theorem clear_auth (only : ClearPosition.OnlyIf) : MarketOf r.c r.pid r.dex r.mkt.key ∧
-    PortfolioOf r.c r.pid r.dex r.pfl.key ∧ r.m.status ≠ STATUS_RESOLVED := by
+    PortfolioOf r.c r.pid r.dex r.pfl.key ∧
+    (r.m.status = STATUS_ACTIVE ∨ r.m.status = STATUS_WINDDOWN) := by
   obtain ⟨⟨l, dead, -⟩, -⟩ := closes r h
   obtain ⟨-, market, mine, -⟩ := dead
   have status := (only.1 r h.1).2.2.2.2.2
-  refine ⟨market, ?_, ?_⟩
-  · have record := (only.1 r h.1).2.2.2.2.1
-    exact ⟨record.2.1, record.2.2.1, record.2.2.2, rfl⟩
-  rcases status with a | a
-  all_goals
-    rw [a]
-    decide
+  have record := (only.1 r h.1).2.2.2.2.1
+  exact ⟨market, ⟨record.2.1, record.2.2.1, record.2.2.2, rfl⟩, status⟩
+
+theorem clear_frame : Frame r.c r.after [r.mkt.key, r.pfl.key] ∧ Sane r.after r.pid r.dex := by
+  obtain ⟨-, -, -, -, market, portfolio, only, sane⟩ := closes r h
+  refine ⟨⟨fun k no => untouched r h.1 only no, fun k listed => ?_⟩, sane⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+  rcases listed with rfl | rfl
+  · exact ⟨market.2.1, market.2.2⟩
+  · exact ⟨portfolio.2.1, portfolio.2.2⟩
 
 end Clear
 
@@ -368,10 +406,16 @@ theorem claim_both (only : ClaimCall.OnlyIf) (effect : ClaimCall.Effect) (d : Cl
       omega
     · exact Nat.le_refl _
   have still : d.mkt.after.status = STATUS_RESOLVED := e1.trans status
-  refine ⟨⟨by rw [e1]; exact Iff.rfl, by rw [e2, e3]; rfl, fun live => absurd status live,
-      fun _ => ⟨fun zero => by rw [e5]; exact zero, held⟩⟩,
+  have resolved : d.mkt.after.status = STATUS_RESOLVED ↔ d.mkt.before.status = STATUS_RESOLVED := by
+    rw [e1]
+    exact Iff.rfl
+  have keys : (d.mkt.after.maxFrontBps, d.mkt.after.insuranceAuth) =
+      (d.mkt.before.maxFrontBps, d.mkt.before.insuranceAuth) := Prod.ext e2 e3
+  have fronted : d.mkt.before.insFronted.toNat = 0 → d.mkt.after.insFronted.toNat = 0 :=
+    fun zero => (congrArg UInt64.toNat e5).trans zero
+  refine ⟨⟨resolved, keys, fun live => absurd status live, fun _ => ⟨fronted, held⟩⟩,
     ⟨fun _ => still, .inl e1, e4, fun live => absurd still live, fun _ => .inr ?_⟩, fun k no => ?_⟩
-  · refine ⟨still, fun zero => by rw [e5]; exact zero, less, ?_, sweep⟩
+  · refine ⟨still, fronted, less, ?_, sweep⟩
     rw [e6]
     show (d.mkt.before.totalPosPnl - d.leg.posPnl).toNat ≤ _
     rw [UInt64.toNat_sub_of_le _ _ enough]
@@ -399,6 +443,15 @@ theorem claim_auth (only : ClaimCall.OnlyIf) (d : ClaimCall) (ok : d.ok) :
   obtain ⟨-, -, -, -, -, market, portfolio, dex, status, -⟩ := only d ok
   exact ⟨market, portfolio, dex, status⟩
 
+theorem claim_frame (effect : ClaimCall.Effect) (sane : ClaimCall.KeepsSane) (d : ClaimCall) (ok : d.ok) :
+    Frame d.c d.after [d.mkt.key, d.pfl.key] ∧ ∀ dex, Sane d.c d.pid dex → Sane d.after d.pid dex := by
+  obtain ⟨-, -, -, -, market, portfolio, -, -, only⟩ := effect d ok
+  refine ⟨⟨fun k no => untouched d ok only no, fun k listed => ?_⟩, sane d ok⟩
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+  rcases listed with rfl | rfl
+  · exact ⟨market.2.1, market.2.2⟩
+  · exact ⟨portfolio.2.1, portfolio.2.2⟩
+
 end Claim
 
 #print axioms refresh_both
@@ -408,5 +461,9 @@ end Claim
 #print axioms claim_both
 #print axioms claim_keeps
 #print axioms claim_auth
+#print axioms refresh_frame
+#print axioms clear_frame
+#print axioms claim_frame
+#print axioms market_stays
 
 end OldRefreshClearClaim
