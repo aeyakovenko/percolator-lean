@@ -4,8 +4,7 @@ import Percolator.Layout
 /-!
 # Percolator.Oracle.Records
 
-The account of an adapter, as a record. The deployed adapter does not use it: its account is 312 or
-328 bytes (`AdpOff`).
+The account of an adapter, as a record of 464 bytes, which Init writes whole.
 
 `authority` is the canonical program address of `["orac", this account's key]` under the adapter
 program. Init checks it and writes it once, with `pdaBump`. A market is served by this adapter when

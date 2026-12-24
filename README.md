@@ -17,24 +17,20 @@ The other programs have their own guides: [Matchers](Percolator/Matchers/AUDIT.m
 
 ## Certification & TCB Boundary
 
-Full detail: [`PROOFS.md` §5.1](PROOFS.md#51-certification--tcb-boundary).
+`scripts/build-and-test.sh` compiles 11 programs with `lean-svm build --certify`, which makes the pinned compiler run
+its validators on what it emits: the 9 programs below, the test program `TestMatcher` and `noop.so`.
+[`TypedCertifiedIndex`](Percolator/Verify/TypedCertifiedIndex.lean) pins the byte size and SHA-256 digest of the 9:
+`Core`, `InsuranceModule`, `RewardModule`, `GovernanceModule`, `IncentivesModule`, `OracleAdapter`, `EwmaOracle`,
+`Matcher` (the program PropAmm), `LimitMatcher`.
 
-`scripts/build-and-test.sh` compiles all 11 ELF targets with `lean-svm build --certify`, and
-[`TypedCertifiedIndex`](Percolator/Verify/TypedCertifiedIndex.lean) pins the byte size and FIPS 180-4 SHA-256 digest
-for all 10 certified targets (`Core`, `InsuranceModule`, `RewardModule`, `GovernanceModule`,
-`IncentivesModule`, `OracleAdapter`, `EwmaOracle`, `Matcher`, `LimitMatcher`, `EvilMatcher`),
-checked by [`certifiedTarget_leaf_size_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L136) and
-[`certifiedTarget_leaf_digest_parity`](Percolator/Verify/TypedCertifiedIndex.lean#L150).
-
-- **What Layer 1 proves:** Given a `CheckedArtifact expectedElfSize expectedSha256Hex` (the environment-independent
-  successor to `StrictElfArtifact`, or a `FullCursorReplayCertificate` / `FullReplayCertificate` plus source, input,
-  and runtime obligations), every successful Lean `dispatch` run is matched by a non-trapping `ProgramMachine` run
-  halting with code `0` in an agreeing state, unknown opcodes reject, and committed chain state matches Lean semantics.
-- **What stays conditional (G6):** No concrete `CheckedArtifact` or replay certificate for a Percolator binary is
-  constructed inside the Lean kernel — all 10 ELF bridges remain universally quantified over the artifact and runtime
-  obligations.
-- **Outside the model:** Agave's loader/JIT/syscalls, verifying deployed bytecode matches the pinned digests, removing
-  upgrade authorities, and quote-mint issuer policies.
+- **What the theorems say:** each program has a file `Percolator/Verify/TypedCertified*.lean`. There, with a
+  `CheckedArtifact` of the pinned size and digest and the runtime obligations of the input, what the Lean program does
+  is what the machine code does in the model. A `CheckedArtifact` says that the compiler's validators accepted an ELF;
+  it does not by itself say which Lean program the ELF came from (`SourceCorrespondenceOn`).
+- **What stays conditional:** no `CheckedArtifact` of a Percolator program is constructed in Lean. The artifact, the
+  replay certificate and the obligations are premises of every such theorem.
+- **Outside the model:** Agave's loader, interpreter and JIT, that the deployed bytes are these ELFs, that upgrade
+  authorities are removed, and what the issuer of a collateral mint may do.
 
 ---
 
@@ -47,7 +43,7 @@ the repository root:
 # Build all Lean programs & proofs and run the hygiene / axiom audit
 lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck
 
-# Fresh independent kernel check of Percolator.Core.Check via leanchecker
+# Fresh independent kernel check of Percolator.Core.Proofs.Program via leanchecker
 ./scripts/check-kernel.sh
 
 # Check module reachability, certified ELF pins, and doc anchors
@@ -55,7 +51,7 @@ python3 -B scripts/check_orphans.py
 python3 -B scripts/check_certified_artifacts.py --no-build-dir
 python3 -B scripts/check_docs.py
 
-# Compile & --certify all 13 ELFs, run LiteSVM suites + Rust tests
+# Compile and --certify the 11 programs, then run the stories on LiteSVM
 ./scripts/build-and-test.sh
 
 # Verify built ELF digests against TypedCertifiedIndex pins

@@ -2,7 +2,7 @@ import LeanSVM.Verify.HandlerMeets
 import Percolator.Insurance.Audit.InsuranceCancel
 import Percolator.Insurance.Proofs.ClosePromises
 import Percolator.Insurance.Proofs.CancelRun
-import Percolator.Insurance.Abi.InsuranceCpi
+import Percolator.Insurance.Abi.Insurance
 
 /-!
 # Percolator.Insurance.Proofs.CancelPromises
@@ -48,7 +48,7 @@ theorem only_and_always : Cancel.OnlyAndAlwaysIfAllowed :=
 
 /-- The five fields that a cancellation writes. -/
 def fields (slot : UInt64) : List Receipt.Put :=
-  [.pendingWithdrawShares 0, .withdrawRequestSlot 0, .withdrawUnlockSlot 0, .exitCapPayout 0, .startSlot slot]
+  [.pendingWithdrawShares 0, .withdrawUnlockSlot 0, .exitCapPayout 0, .startSlot slot]
 
 theorem wrote (d : Cancel) (ok : d.ok) :
     WroteBut d.c d.committed d.pid [(d.receipt.key, (Receipt.set (fields d.c.slot)).words)] [] ∧ d.calls = [] := by
@@ -89,9 +89,8 @@ theorem nothing_else : Cancel.NothingElse := fun d ok => by
 
 /-! ### An example that works -/
 
-/-- A receipt with 1,000 shares, 400 of them requested at slot 20. -/
-def queued : Chain := mkInsChain 80
-  [mkCpiReceiptAcct insInstantPoolKey insOwnerKey 1_000 10 400 120 20 2_000, mkSysAcct insOwnerKey 500_000]
+/-- A receipt with 1,000 shares, 400 of them requested at slot 50. -/
+def queued : Chain := mkInsChain 80 cancelWithdrawAccts
 
 def attempt : Audit.Cancel where
   c := queued

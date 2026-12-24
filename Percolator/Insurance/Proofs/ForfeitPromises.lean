@@ -17,16 +17,15 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CallRecord LeanS
 open LeanSVM.Verify.DslMultiWrite LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Svm.WitnessKit
 open Percolator Percolator.InsuranceModule Percolator.InsuranceModule.Rec Percolator.Insurance.Abi
 open Percolator.Insurance.Audit
-open Percolator.Insurance.Proofs.ForfeitRun (ReadOk read_iff plan_iff moneyOf Alive sat_eq receiptOf poolOf forfeitEntry_eq
+open Percolator.Insurance.Proofs.ForfeitRun (ReadOk read_iff plan_iff moneyOf Alive forfeitEntry_eq
   forfeit_safe forfeit_bounded)
 
 theorem row : ((6 : UInt8), CheckedDispatch.exactly InsuranceModule.Forfeit.count
     (Handler.entry forfeit LeanSVM.getClockSlot PErr.aliasedAccounts) Err.invalidArgument) ∈ rows :=
   forfeitEntry_eq ▸ .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))
 
-theorem sat_add (u v : UInt64) :
-    (InsuranceModule.satAdd64 u v).toNat = min (u.toNat + v.toNat) (2 ^ 64 - 1) := by
-  rw [sat_eq]
+theorem sat_add (u v : UInt64) : (if u.toNat + v.toNat < 2 ^ 64 then u + v else 0xFFFFFFFFFFFFFFFF : UInt64).toNat =
+    min (u.toNat + v.toNat) (2 ^ 64 - 1) := by
   split
   · next fit =>
     rw [UInt64.toNat_add, Nat.mod_eq_of_lt fit]
@@ -49,12 +48,13 @@ theorem money_is (d : Forfeit) (there : IsMarketOf d.pool.before d.mkt) :
     (moneyOf d.inputs).toNat = moneyBehind d.pool.before d.mkt.before := by
   unfold moneyOf moneyBehind
   rw [ite_eq_left ((alive_iff d).mpr there)]
-  change (if (d.pool.before.poolKind == 0) = true then InsuranceModule.satAdd64 d.mkt.before.insurance
-    d.mkt.before.insFronted else d.mkt.before.buffer).toNat = _
+  change (if d.pool.before.poolKind = 0 then (if d.mkt.before.insurance.toNat + d.mkt.before.insFronted.toNat < 2 ^ 64
+    then d.mkt.before.insurance + d.mkt.before.insFronted else 0xFFFFFFFFFFFFFFFF)
+    else d.mkt.before.buffer : UInt64).toNat = _
   by_cases kind : d.pool.before.poolKind = 0
-  · rw [ite_eq_left (beq_iff_eq.mpr kind), ite_eq_left kind]
+  · rw [ite_eq_left kind, ite_eq_left kind]
     exact sat_add _ _
-  · rw [ite_eq_right (fun h => kind (beq_iff_eq.mp h)), ite_eq_right kind]
+  · rw [ite_eq_right kind, ite_eq_right kind]
 
 /-- What the handler calculates is the text's `worth`. -/
 theorem worth_is (d : Forfeit) :
@@ -109,7 +109,7 @@ theorem only_and_always : Forfeit.OnlyAndAlwaysIfAllowed :=
 
 /-- The fields of the receipt that a Forfeit writes. -/
 def fields : List Receipt.Put :=
-  [.shares 0, .minShares 0, .pendingWithdrawShares 0, .withdrawRequestSlot 0, .withdrawUnlockSlot 0, .exitCapPayout 0]
+  [.shares 0, .minShares 0, .pendingWithdrawShares 0, .withdrawUnlockSlot 0, .exitCapPayout 0]
 
 /-- What a Forfeit did: the new data of the two accounts, and nothing else. -/
 theorem did (d : Forfeit) (ok : d.ok) : ∃ total : UInt64,

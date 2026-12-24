@@ -9,7 +9,6 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.
 open Percolator Percolator.Core Percolator.Core.Abi Percolator.Core.Audit Percolator.Core.Impl.PotPayout
 open Percolator.Core.Impl.ClaimReward
 open Percolator.Core.Audit.PotPayout (exampleDex)
-open Percolator.Core.Impl (amountIx)
 
 /-- A market that holds 500,000 for its reward recipient. -/
 def exampleMarket : ChainAcct :=

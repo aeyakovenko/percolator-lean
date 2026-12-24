@@ -109,7 +109,13 @@ abbrev escrowKey : Pubkey := ⟨121, 122, 123, 127⟩
 
 def blank (k who : Pubkey) (size : Nat) : ChainAcct := ⟨k, who, 1_000_000, mkZeroBytes size, false⟩
 
-/-- Three zeroed accounts of the program `who`, a voter with 600 coins, the mint and the vault. -/
+/-! A second voter, their 400 coins, their escrow, and the proposal of a veto (`ExampleVeto`). -/
+abbrev voter2Key : Pubkey := ⟨137, 138, 139, 142⟩
+abbrev tok2Key : Pubkey := ⟨145, 146, 147, 150⟩
+abbrev escrow2Key : Pubkey := ⟨149, 150, 151, 155⟩
+abbrev vetoPropKey : Pubkey := ⟨153, 154, 155, 160⟩
+
+/-- Zeroed accounts of the program `who`, a voter with 600 coins and one with 400, the mint and the vault. -/
 def start (who : Pubkey) : Chain :=
   update
     (mkChain
@@ -120,7 +126,9 @@ def start (who : Pubkey) : Chain :=
       , (splTokenProgId, abiSplProgAcct)
       , (systemProgId, ⟨systemProgId, Pubkey.zero, 1, mkZeroBytes 0, true⟩) ] 10)
     [blank abiRealmKey who GovRealm.size.toNat, blank escrowKey who VoteEscrow.size.toNat,
-      blank abiPropKey who GovProposal.size.toNat]
+      blank abiPropKey who GovProposal.size.toNat, blank escrow2Key who VoteEscrow.size.toNat,
+      blank vetoPropKey who GovProposal.size.toNat, ⟨voter2Key, systemProgId, 5_000_000, mkZeroBytes 0, false⟩,
+      mkSplTokAcct tok2Key voter2Key 400]
 
 def escrow (unlockSlot : UInt64) : ChainAcct := { mkEscrowAcct abiOwnerKey 600 unlockSlot with key := escrowKey }
 def proposal (passed : UInt8) (yes : UInt64) : ChainAcct :=
@@ -198,14 +206,20 @@ theorem step {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (ours : d.pid = 
     rw [← run, start]
     rfl
 
+/-- The accounts that the System program gives to the program. -/
+def programKeys : List Pubkey := [abiRealmKey, escrowKey, abiPropKey, escrow2Key, vetoPropKey]
+
 /-- The accounts that the program does not own yet, and those that the System program then gives it. -/
 theorem given : EntryStep dep (start systemProgId) (.other systemProgId) (start abiGovPid) := by
-  have same (k : Pubkey) (away : k ≠ abiRealmKey ∧ k ≠ escrowKey ∧ k ≠ abiPropKey) (who : Pubkey) :
+  have same (k : Pubkey) (away : k ∉ programKeys) (who : Pubkey) :
       (start who).accts k = (start systemProgId).accts k := by
-    obtain ⟨r, e, p⟩ := away
-    simp only [start, update, blank, List.find?_cons, beq_false_of_ne (Ne.symm r), beq_false_of_ne (Ne.symm e),
-      beq_false_of_ne (Ne.symm p), List.find?_nil]
-  have three (k : Pubkey) (near : ¬ (k ≠ abiRealmKey ∧ k ≠ escrowKey ∧ k ≠ abiPropKey)) :
+    simp only [programKeys, List.mem_cons, List.not_mem_nil, or_false, not_or] at away
+    obtain ⟨r, e, p, e2, v⟩ := away
+    cases voter : (voter2Key == k) <;> cases token : ((mkSplTokAcct tok2Key voter2Key 400).key == k) <;>
+      simp only [start, update, blank, List.find?_cons, voter, token, beq_false_of_ne (Ne.symm r),
+        beq_false_of_ne (Ne.symm e), beq_false_of_ne (Ne.symm p), beq_false_of_ne (Ne.symm e2),
+        beq_false_of_ne (Ne.symm v), List.find?_nil]
+  have three (k : Pubkey) (near : ¬ k ∉ programKeys) :
       ∃ size, ∀ who, (start who).accts k = some (blank k who size) := by
     by_cases r : k = abiRealmKey
     · subst r
@@ -216,15 +230,28 @@ theorem given : EntryStep dep (start systemProgId) (.other systemProgId) (start 
     by_cases p : k = abiPropKey
     · subst p
       exact ⟨_, fun _ => rfl⟩
-    exact absurd ⟨r, e, p⟩ near
+    by_cases e2 : k = escrow2Key
+    · subst e2
+      exact ⟨_, fun _ => rfl⟩
+    by_cases v : k = vetoPropKey
+    · subst v
+      exact ⟨_, fun _ => rfl⟩
+    refine absurd (fun listed => ?_) near
+    simp only [programKeys, List.mem_cons, List.not_mem_nil, or_false] at listed
+    rcases listed with h | h | h | h | h
+    · exact r h
+    · exact e h
+    · exact p h
+    · exact e2 h
+    · exact v h
   refine .other (by decide) ⟨Nat.le_refl _, fun k a found foreign => ?_, fun target k b _ before found owned i _ => ?_,
     fun token => absurd token (by decide)⟩ rfl
-  · by_cases away : k ≠ abiRealmKey ∧ k ≠ escrowKey ∧ k ≠ abiPropKey
+  · by_cases away : k ∉ programKeys
     · exact ⟨a.lamports, Nat.le_refl _, (same k away _).trans found⟩
     · obtain ⟨size, is⟩ := three k away
       obtain rfl := Option.some.inj ((is _).symm.trans found)
       exact absurd rfl foreign
-  · by_cases away : k ≠ abiRealmKey ∧ k ≠ escrowKey ∧ k ≠ abiPropKey
+  · by_cases away : k ∉ programKeys
     · rw [same k away] at found
       rcases before with none_ | ⟨a, was, other⟩
       · exact nomatch none_.symm.trans found
@@ -241,19 +268,22 @@ theorem unowned (k : Pubkey) : ((start systemProgId).acctOrEmpty k).owner ≠ ab
     decide
   | some a =>
     simp only [Chain.acctOrEmpty, found]
-    have all : ∀ x ∈ [abiRealmKey, escrowKey, abiPropKey, abiOwnerKey, abiOwnTokKey, abiMintKey, abiVaultKey,
-        splTokenProgId, systemProgId], ((start systemProgId).accts x).all (·.owner != abiGovPid) = true := by decide
-    by_cases listed : k ∈ [abiRealmKey, escrowKey, abiPropKey, abiOwnerKey, abiOwnTokKey, abiMintKey, abiVaultKey,
-        splTokenProgId, systemProgId]
+    have all : ∀ x ∈ [abiRealmKey, escrowKey, abiPropKey, escrow2Key, vetoPropKey, voter2Key, tok2Key, abiOwnerKey,
+        abiOwnTokKey, abiMintKey, abiVaultKey, splTokenProgId, systemProgId],
+        ((start systemProgId).accts x).all (·.owner != abiGovPid) = true := by decide
+    by_cases listed : k ∈ [abiRealmKey, escrowKey, abiPropKey, escrow2Key, vetoPropKey, voter2Key, tok2Key,
+        abiOwnerKey, abiOwnTokKey, abiMintKey, abiVaultKey, splTokenProgId, systemProgId]
     · have := all k listed
       rw [found] at this
       simpa using this
     · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at listed
-      obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9⟩ := listed
-      simp [start, update, blank, mkChain, List.find?_cons, beq_false_of_ne (Ne.symm a1),
+      obtain ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, b1, b2, b3, b4⟩ := listed
+      have token : ((mkSplTokAcct tok2Key voter2Key 400).key == k) = false := beq_false_of_ne (Ne.symm a7)
+      simp [start, update, blank, mkChain, List.find?_cons, token, beq_false_of_ne (Ne.symm a1),
         beq_false_of_ne (Ne.symm a2), beq_false_of_ne (Ne.symm a3), beq_false_of_ne (Ne.symm a4),
-        beq_false_of_ne (Ne.symm a5), beq_false_of_ne (Ne.symm a6), beq_false_of_ne (Ne.symm a7),
-        beq_false_of_ne (Ne.symm a8), beq_false_of_ne (Ne.symm a9)] at found
+        beq_false_of_ne (Ne.symm a5), beq_false_of_ne (Ne.symm a6), beq_false_of_ne (Ne.symm a8),
+        beq_false_of_ne (Ne.symm a9), beq_false_of_ne (Ne.symm b1), beq_false_of_ne (Ne.symm b2),
+        beq_false_of_ne (Ne.symm b3), beq_false_of_ne (Ne.symm b4)] at found
 
 /-! ### The five calls -/
 

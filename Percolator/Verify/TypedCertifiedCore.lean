@@ -1,196 +1,172 @@
 import LeanSVM.Verify.CheckedDispatch
-import Percolator.Verify.PromiseCoreWaveHandlersLiq
+import Percolator.Core.Program
+import Percolator.Core.Proofs.ApartRows
+import Percolator.Core.Proofs.BufferRows
+import Percolator.Core.Proofs.CoveredRows
+import Percolator.Core.Proofs.GrowthRows
+import Percolator.Core.Proofs.HistoryOps
+import Percolator.Core.Proofs.InTime
+import Percolator.Core.Proofs.InsurersRows
+import Percolator.Core.Proofs.LentSteps
+import Percolator.Core.Proofs.Margin
+import Percolator.Core.Proofs.OwnerOnlyRows
+import Percolator.Core.Proofs.RowTables
+import LeanSVM.Verify.PromiseHistory
 
-/-!
-Certified-ELF composition leaf for `Percolator.Core` (Issues #105, #169).
-Composes environment-independent `CheckedArtifact` + `CheckedCursorRuntimeObligations` and
-`FullCursorReplayCertificate` (`CheckedDispatch`) with `Core.entrypoint` / `Core.dispatch`
-refinement, dead-opcode / empty-ix rejection, `Chain` commit lifting, and full `TypedWorld`
-invariant preservation (`PromiseCoreWaveHandlersLiq.core_wave_handlers`, no handler premise) on
-`machineSvmState z`.
-Zero `Lean.Environment`, zero `StrictElfArtifact`.
--/
+/- Checked Core handlers. Commit lifting is shared in PromiseCertifiedForward. What a call does is said in
+`Percolator/Core/Audit` about `Percolator.Core.program`, the program of this file. -/
 set_option autoImplicit false
 namespace Percolator.Verify.TypedCertifiedCore
-open LeanSVM LeanSVM.Input LeanSVM.Verify
-open LeanSVM.Compiler LeanSVM.Compiler.LowerObservation LeanSVM.Compiler.ProgramMachine
-open LeanSVM.Compiler.CertifiedAdmissibility LeanSVM.Compiler.CertificateSHA256
-open Percolator LeanSVM.Verify.CheckedDispatch
-open Percolator.Verify.TypedChainComposition Percolator.Verify.TypedToken2022Guard
-def expectedElfSize : Nat := 136128
-def expectedSha256Hex : String := "4f7106a10a1d28146d48ff9d9bc40a0b43720619cdd43ddfba6e377e35ad8135"
+open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
+open Percolator Percolator.Core
+open LeanSVM.Verify.CheckedDispatch
+open Percolator.Core.Impl Percolator.Core.Audit Percolator.Core.Audit.Positions
+def expectedElfSize : Nat := 252416
+def expectedSha256Hex : String := "5ffbf7271ef0e0aa0d0dd1b09fb42b5f3c82bb17b8762fd24bd0a195e3c72578"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
-    Percolator.Core.entrypoint input s = (0, post) ↔
-      Percolator.Core.dispatch input s = .ok () post :=
+    SolanaM.runEntry (Core.program input) s = (0, post) ↔ Core.program input s = .ok () post :=
   runEntry_ok_iff
-
-/-- Protocol facts of one committed Core transaction `c → cZ` of kind `k`: it is a typed step that preserves
-    the full `TypedWorld` invariant, freezes authorities, keeps the vault ledger backed and non-outflow steps
-    never lower the vault's SPL balance. -/
-abbrev CoreStepFacts (w : TypedWorld) (k : StepKind) (c cZ : AccountDb) : Prop :=
-  TypedChainStep w k c cZ ∧
-  w.Inv cZ ∧ TypedChainGlobalInv cZ w.dexKey ∧ w.Frozen c cZ ∧
-  w.liabilities cZ = w.vaultBal cZ ∧ w.vaultBal cZ ≤ w.splBal cZ ∧
-  w.splBal c + w.vaultBal cZ ≤ w.splBal cZ + w.vaultBal c ∧
-  (k.isOutflow = false → w.splBal c ≤ w.splBal cZ)
-
-/-- Shared tail of both preservation headlines: a final state `m` agreeing on account memory with the
-    `initSp` run commits exactly the canonical transaction, which is a typed step with `CoreStepFacts`. -/
-theorem commit_step_facts {w : TypedWorld} {c : AccountDb} {metas : List TxAccMeta}
-    {signers : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler} {initSp : UInt64}
-    {m sPost sPostSp : SvmState} (hMem : AccMemEq m sPostSp) (hAccSp : AccMemEq sPostSp sPost)
-    (hDispSp : Percolator.Core.dispatch ACC_MEM_LO
-      (serializeTxWithCpiSp c metas signers ix w.progId hCpi initSp) = .ok () sPostSp)
-    (hOk : Percolator.Core.dispatch ACC_MEM_LO
-      (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost)
-    (hFit : CommitSlotsInAccMem c metas signers sPost) (hInv : w.Inv c)
-    (hTyped : ∃ k, TypedChainStep w k c
-      (executeChainTxnWithCpi c w.progId Percolator.Core.dispatch metas signers ix hCpi)) :
-    ∃ k : StepKind,
-      let cZ := commitTx c metas signers m
-      cZ = executeChainTxnWithCpi c w.progId Percolator.Core.dispatch metas signers ix hCpi ∧
-      cZ = executeChainTxnWithCpiSp c w.progId Percolator.Core.dispatch metas signers ix hCpi initSp ∧
-      CoreStepFacts w k c cZ := by
-  have hCommitCanon := (hMem.trans hAccSp).commitTx_eq hFit
-  have hExecCanon : commitTx c metas signers m =
-      executeChainTxnWithCpi c w.progId Percolator.Core.dispatch metas signers ix hCpi := by
-    rw [hCommitCanon]
-    simp only [executeChainTxnWithCpi, hOk]
-  have hExecSp : commitTx c metas signers m =
-      executeChainTxnWithCpiSp c w.progId Percolator.Core.dispatch metas signers ix hCpi initSp := by
-    rw [hCommitCanon, ← hAccSp.commitTx_eq hFit]
-    simp only [executeChainTxnWithCpiSp, hDispSp]
-  obtain ⟨k, hStepExec⟩ := hTyped
-  have hStep : TypedChainStep w k c (commitTx c metas signers m) := by
-    rwa [← hExecCanon] at hStepExec
-  obtain ⟨hInvZ, hFrozen, hSurplus, hNoOut⟩ := hStep.facts (PromiseCoreWaveHandlersLiq.core_wave_handlers w) hInv
-  obtain ⟨hLiab, hBack⟩ := TypedWorld.inv_ledger hInvZ
-  exact ⟨k, hExecCanon, hExecSp, hStep, hInvZ, hInvZ.toInv, hFrozen, hLiab, hBack, hSurplus, hNoOut⟩
-
-/-- Headline checked-ELF Core protocol preservation theorem across all 21 live Core opcodes. -/
-theorem certified_core_chain_step_preserves_globalInv
-    (art : CheckedArtifact expectedElfSize expectedSha256Hex)
-    {lowerPriv : Input → Ptr → Prop} {w : TypedWorld} {c : AccountDb}
-    {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    {initSp : UInt64} {x : Input} {sPost : SvmState} (hPtr : x.ptr = ACC_MEM_LO)
-    (obs : CheckedCursorRuntimeObligations art Percolator.Core.dispatch lowerPriv x
-      (serializeTxWithCpiSp c metas signers ix w.progId hCpi initSp))
-    (hSp : StackSpAccAgreement Percolator.Core.dispatch ACC_MEM_LO
-      (serializeTxWithCpi c metas signers ix w.progId hCpi)
-      (serializeTxWithCpiSp c metas signers ix w.progId hCpi initSp))
-    (hOk : Percolator.Core.dispatch ACC_MEM_LO
-      (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost)
-    (hFit : CommitSlotsInAccMem c metas signers sPost)
-    (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)
-    (hPol : CpiPolicyAgave w.progId hCpi)
-    (h22 : Token2022NoOwnerEscalation w.progId hCpi)
-    (hSign : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
-    (hScope : w.TxVaultScope c metas signers ix hCpi) :
-    ∃ (a : LoadedArtifact) (z : Output) (k : StepKind),
-      CheckedElfExec art x a z ∧
-      let cZ := commitTx c metas signers (machineSvmState z)
-      cZ = executeChainTxnWithCpi c w.progId Percolator.Core.dispatch metas signers ix hCpi ∧
-      cZ = executeChainTxnWithCpiSp c w.progId Percolator.Core.dispatch metas signers ix hCpi initSp ∧
-      CoreStepFacts w k c cZ := by
-  obtain ⟨sPostSp, hDispSp, hAccSp⟩ := hSp sPost hOk
-  obtain ⟨a, z, hBytes, hSzE, hSha, hBind, hHalts, hRc, _, hMemZ, hFault, hDet⟩ :=
-    checked_cursor_refines_dispatch_ok art obs (hPtr ▸ hDispSp)
-  obtain ⟨k, hFacts⟩ := commit_step_facts hMemZ hAccSp hDispSp hOk hFit hInv
-    (typed_of_exec w hB hPol h22 hSign hScope)
-  exact ⟨a, z, k, ⟨hBytes, hSzE, hSha, hBind, hHalts, hRc, hFault, hDet⟩, hFacts⟩
-
-/-- Full replay-certificate Core protocol preservation theorem directly from
-    `FullCursorReplayCertificate` + `SourceCorrespondenceOn RuntimeInputContract`
-    (zero `Lean.Environment`, zero `StrictElfArtifact`, zero manual `RuntimeAdmissibility`). -/
-theorem certified_core_full_cursor_replay_chain_step
-    (cert : FullCursorReplayCertificate)
-    (hRegFacts :
-      cert.lowerReplay.regFacts.cert = LowerRegFacts.computeRegFacts cert.lowerReplay.target)
-    (hNarrowFacts :
-      cert.lowerReplay.narrowFacts.cert =
-        LowerNarrowMask.computeNarrowFacts cert.lowerReplay.target)
-    (hSz : cert.expectedSize = expectedElfSize) (hHex : cert.expectedSha256Hex = expectedSha256Hex)
-    (hSource : SourceCorrespondenceOn RuntimeInputContract
-      Percolator.Core.dispatch cert.lowerReplay.monoProg cert.lowerReplay.rodata)
-    {w : TypedWorld} {c : AccountDb}
-    {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {hCpi : VerifyCpiHandler}
-    {x : Input} {sPost : SvmState}
-    (hIn : CursorRuntimeInput cert x) (contract : RuntimeInputContract x
-      (serializeTxWithCpiSp c metas signers ix w.progId hCpi sbpfInitStackSp))
-    (hSrc : CursorSourceObligations cert.cursorBundle cert.lowerReplay.ctx (abiObservationInput x))
-    (hSp : StackSpAccAgreement Percolator.Core.dispatch ACC_MEM_LO
-      (serializeTxWithCpi c metas signers ix w.progId hCpi)
-      (serializeTxWithCpiSp c metas signers ix w.progId hCpi sbpfInitStackSp))
-    (hOk : Percolator.Core.dispatch ACC_MEM_LO
-      (serializeTxWithCpi c metas signers ix w.progId hCpi) = .ok () sPost)
-    (hFit : CommitSlotsInAccMem c metas signers sPost)
-    (hB : AgaveTxBounds c metas signers ix) (hInv : w.Inv c)
-    (hPol : CpiPolicyAgave w.progId hCpi)
-    (h22 : Token2022NoOwnerEscalation w.progId hCpi)
-    (hSign : ExtendedSignerOk w.isOffCurve w.allowedSigners w.allowedInboundPdas signers)
-    (hScope : w.TxVaultScope c metas signers ix hCpi) :
-    ∃ (a : LoadedArtifact) (z : Output) (k : StepKind),
-      CheckedElfExec (cert.toCheckedArtifact hRegFacts hNarrowFacts) x a z ∧
-      a.elfBytes.size = expectedElfSize ∧ a.sha256Hex = expectedSha256Hex ∧
-      let cZ := commitTx c metas signers (machineSvmState z)
-      cZ = executeChainTxnWithCpi c w.progId Percolator.Core.dispatch metas signers ix hCpi ∧
-      cZ = executeChainTxnWithCpiSp c w.progId Percolator.Core.dispatch metas signers ix hCpi
-        sbpfInitStackSp ∧
-      CoreStepFacts w k c cZ := by
-  obtain ⟨sPostSp, hDispSp, hAccSp⟩ := hSp sPost hOk
-  obtain ⟨a, z, hBytes, hSzE, hSha, hBind, hHalts, hRc, _, hMemZ, hFault, hDet⟩ :=
-    checkedCursor_halts_of_spec cert hRegFacts hNarrowFacts w.progId Percolator.Core.dispatch
-      hSource contract hIn hSrc (contract.ptrEq ▸ runEntry_ok_iff.mpr hDispSp)
-  obtain ⟨k, hFacts⟩ := commit_step_facts hMemZ hAccSp hDispSp hOk hFit hInv
-    (typed_of_exec w hB hPol h22 hSign hScope)
-  exact ⟨a, z, k, ⟨hBytes, hSzE, hSha, hBind, hHalts, hRc, hFault, hDet⟩,
-    hSzE.trans hSz, hSha.trans hHex, hFacts⟩
-
+def rows : OpcodeRows := Core.rows
+checked_dispatch dispatch_eq_of_opcode for Core.program with rows else Err.invalidInstructionData
+  cursor_replay certified_core_full_cursor_replay_chain_commit
+    at expectedElfSize expectedSha256Hex
+  reject_from 27 as certified_core_unknown_opcode_rejects
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop}
   {x : Input} {s post : SvmState}
 
-/-- Headline certified-ELF dispatch-success refinement for `Percolator.Core.entrypoint`
-    over environment-independent `CheckedArtifact`. -/
+/-- A call that succeeds in the program succeeds in the checked ELF, with the same state. -/
 theorem certified_core_refines_dispatch_ok
-    (obs : CheckedCursorRuntimeObligations art Percolator.Core.dispatch lowerPriv x s)
-    (hOk : Percolator.Core.dispatch x.ptr s = .ok () post) :
-    Percolator.Core.entrypoint x.ptr s = (0, post) ∧
-      CheckedCursorMachineOutcome art x 0 post :=
-  ⟨entry_ok_iff.mpr hOk, checked_cursor_refines_dispatch_ok art obs hOk⟩
+    (obs : CheckedCursorRuntimeObligations art Core.program lowerPriv x s)
+    (ok : Core.program x.ptr s = .ok () post) :
+    SolanaM.runEntry (Core.program x.ptr) s = (0, post) ∧ CheckedCursorMachineOutcome art x 0 post :=
+  ⟨entry_ok_iff.mpr ok, checked_cursor_refines_dispatch_ok art obs ok⟩
 
-/-- Headline certified-ELF dispatch-error refinement for `Percolator.Core.entrypoint`
-    over environment-independent `CheckedArtifact`. -/
+/-- A call that the program refuses is refused by the checked ELF. -/
 theorem certified_core_refines_dispatch_err {code : UInt64}
-    (obs : CheckedCursorRuntimeObligations art Percolator.Core.dispatch lowerPriv x s)
-    (hErr : Percolator.Core.dispatch x.ptr s = .err code post) :
+    (obs : CheckedCursorRuntimeObligations art Core.program lowerPriv x s)
+    (refused : Core.program x.ptr s = .err code post) :
     let norm := if code == 0 then Err.customBase else code
     CheckedCursorMachineOutcome art x norm post ∧ norm ≠ 0 :=
-  checked_cursor_refines_dispatch_err art obs hErr
+  checked_cursor_refines_dispatch_err art obs refused
 
-/-- Dead and unassigned opcodes halt with `PErr.invalidInstruction` (`≠ 0`) on the checked ELF. -/
-theorem certified_core_unknown_opcode_rejects {s1 : SvmState}
-    {n : UInt64} {acc0 : AccountView} {ix : LeanSVM.ByteSlice} {progId : Ptr}
-    (obs : CheckedCursorRuntimeObligations art Percolator.Core.dispatch lowerPriv x s)
-    (hParse : parseIxOnly x.ptr s = .ok (n, acc0, ix, progId) s1)
-    (hLen : 1 ≤ ix.len.toNat) (hDead : isDeadOp (s.readU8 ix.ptr)) :
-    CheckedCursorMachineOutcome art x PErr.invalidInstruction s ∧
-      PErr.invalidInstruction ≠ 0 :=
-  checked_cursor_refines_err_nonzero art obs (dispatch_invalid_opcodes_err hParse hLen hDead)
-    (by decide)
-
-/-- Empty instruction buffers halt with `Err.invalidInstructionData` (`≠ 0`) on the checked ELF. -/
-theorem certified_core_empty_ix_rejects {s1 : SvmState}
-    {n : UInt64} {acc0 : AccountView} {ix : LeanSVM.ByteSlice} {progId : Ptr}
-    (obs : CheckedCursorRuntimeObligations art Percolator.Core.dispatch lowerPriv x s)
-    (hParse : parseIxOnly x.ptr s = .ok (n, acc0, ix, progId) s1)
-    (hEmpty : ¬ 1 ≤ ix.len.toNat) :
-    CheckedCursorMachineOutcome art x Err.invalidInstructionData s ∧
-      Err.invalidInstructionData ≠ 0 :=
-  checked_cursor_refines_err_nonzero art obs (dispatch_empty_ix_err hParse hEmpty) (by decide)
-
-/-- Persistent `Chain` commit lift for any succeeding `Percolator.Core.dispatch` transaction. -/
-theorem certified_core_chain_txn_commit : CursorChainCommit art Percolator.Core.dispatch :=
+theorem certified_core_chain_txn_commit : CursorChainCommit art Core.program :=
   lift_chain_txn_cursor_to_checked_elf art
+
+/-- Every sentence of `Core/Audit/Never.lean` and `Headline.lean`, about every history of `Core.program`. -/
+structure HistorySentences : Prop where
+  vaultFallsOnlyForSigners : Audit.Never.VaultFallsOnlyForSigners
+  rulesNeverChange : Audit.Never.RulesNeverChange
+  aDexStays : Audit.Never.ADexStays
+  numbersAreNew : Audit.Never.NumbersAreNew
+  aMarketStays : Audit.Never.AMarketStaysUntilItHasEnded
+  onlyMeTakesOut : Audit.Never.OnlyMeTakesOutAndNamesAMatcher
+  dexesAreApart : Audit.Never.DexesAreApart
+  recordsFollowTheVault : Audit.Never.RecordsFollowTheVault
+  positionsGrowOnlyWithConsent : Audit.Never.PositionsGrowOnlyWithConsent
+  lendsOnlyUpToTheLimit : Audit.Never.LendsOnlyUpToTheLimit
+  pricesMoveOnlyInAPriceUpdate : Audit.Never.PricesMoveOnlyInAPriceUpdate
+  staysSane : Audit.Headline.StaysSane
+  nobodyTakesWhatIsCovered : Audit.Headline.NobodyTakesWhatIsCovered
+  untouched : Audit.Headline.Untouched
+  paysOnlyItsOwn : Audit.Headline.PaysOnlyItsOwn
+  bufferPaysOnlyPriceRisk : Audit.Headline.BufferPaysOnlyPriceRisk
+  lentInsuranceComesBack : Audit.Headline.LentInsuranceComesBack
+  lockStaysWithUnits : Audit.Headline.LockStaysWithUnits
+  marginCoversMoves : Audit.Headline.MarginCoversMoves
+  insuranceFallsOnlyByItsKey : Audit.Headline.InsuranceFallsOnlyByItsKey
+  settledInTimeLosesInFull : Audit.Headline.SettledInTimeLosesInFull
+
+theorem historySentences : HistorySentences :=
+  { vaultFallsOnlyForSigners := Proofs.Never.vaultFallsOnlyForSigners,
+    rulesNeverChange := Proofs.Never.rulesStay.1,
+    aDexStays := Proofs.Never.rulesStay.2.1,
+    numbersAreNew := Proofs.Never.rulesStay.2.2,
+    aMarketStays := Proofs.MarketEach.aMarketStaysUntilItHasEnded,
+    onlyMeTakesOut := Proofs.Never.onlyMeTakesOutAndNamesAMatcher,
+    dexesAreApart := Proofs.Never.dexesAreApart,
+    recordsFollowTheVault := Proofs.Never.recordsFollowTheVault,
+    positionsGrowOnlyWithConsent := Proofs.Growth.positionsGrowOnlyWithConsent,
+    lendsOnlyUpToTheLimit := Proofs.Lend.lendsOnlyUpToTheLimit,
+    pricesMoveOnlyInAPriceUpdate := Proofs.Lend.pricesMoveOnlyInAPriceUpdate,
+    staysSane := Proofs.Never.staysSane,
+    nobodyTakesWhatIsCovered := Proofs.Covered.nobodyTakesWhatIsCovered,
+    untouched := Proofs.Untouch.untouched_holds,
+    paysOnlyItsOwn := Proofs.Pays.paysOnlyItsOwn_holds,
+    bufferPaysOnlyPriceRisk := Proofs.Buffer.bufferPaysOnlyPriceRisk_holds,
+    lentInsuranceComesBack := Proofs.Lent.lentInsuranceComesBack_holds,
+    lockStaysWithUnits := Proofs.Lock.lockStaysWithUnits_holds,
+    marginCoversMoves := Proofs.Margin.marginCoversMoves,
+    insuranceFallsOnlyByItsKey := Proofs.Insurers.insuranceFallsOnlyByItsKey_holds,
+    settledInTimeLosesInFull := Proofs.InTime.settledInTimeLosesInFull }
+
+private theorem path_snoc {R : Chain → TxEntry → Chain → Prop} {c₀ c c' c'' : Chain} {es : List TxEntry}
+    {e : TxEntry} (path : HistoryPath R c₀ es c) (step : R c e c') (last : HistoryPath R c' [] c'') :
+    HistoryPath R c₀ (es ++ [e]) c'' := by
+  induction path with
+  | nil => exact .entry step last
+  | entry first _ ih => exact .entry first (ih step)
+  | reap _ ih => exact .reap (ih step)
+  | time slot accts _ ih => exact .time slot accts (ih step)
+
+/-- One instruction of its own, run by the checked ELF on a chain that the program can be in, is a step of a history of
+`Core.program` (`EntryStep`, then the end of the transaction) and leaves a chain that the program can be in. So every
+sentence of `Never` and `Headline` speaks of it. `live` says that no account without lamports is left over from
+before the transaction, as on a real chain. -/
+theorem certified_core_chain_step_history {lowerPriv : Input → Ptr → Prop} {dep : Deployment} {c : Chain}
+    {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler} {initSp : UInt64}
+    {x : Input} {sPost : SvmState} (reached : Reached Core.program dep c) (live : LiveChain c)
+    (atInput : x.ptr = ACC_MEM_LO)
+    (obs : CheckedCursorRuntimeObligations art Core.program lowerPriv x
+      (serializeTxWithCpiSp c metas signers ix dep.progId cpi initSp))
+    (stack : StackSpAccAgreement Core.program ACC_MEM_LO (serializeTxWithCpi c metas signers ix dep.progId cpi)
+      (serializeTxWithCpiSp c metas signers ix dep.progId cpi initSp))
+    (policy : CpiPolicyNested dep.progId cpi)
+    (signed : ExtendedSignerOk dep.isOffCurve dep.userSigns dep.pdaSigns signers)
+    (bounds : AgaveTxBounds c metas signers ix)
+    (ok : Core.program ACC_MEM_LO (serializeTxWithCpi c metas signers ix dep.progId cpi) = .ok () sPost)
+    (fit : CommitSlotsInAccMem c metas signers sPost) :
+    ∃ (a : LoadedArtifact) (z : Output), CheckedElfExec art x a z ∧
+      let cZ := commitTx c metas signers (machineSvmState z)
+      EntryStep dep c (.ours metas signers ix sPost.cpiCalls) (commitIx c metas signers sPost) ∧
+        cZ = reapZeroLamportAccounts (commitIx c metas signers sPost) ∧
+        Reached Core.program dep cZ ∧ HistorySentences := by
+  obtain ⟨sPostSp, runSp, same⟩ := stack sPost ok
+  obtain ⟨a, z, hBytes, hSize, hSha, hBind, hHalts, hRc, _, hMem, hFault, hDet⟩ :=
+    checked_cursor_refines_dispatch_ok art obs (atInput ▸ runSp)
+  refine ⟨a, z, ⟨hBytes, hSize, hSha, hBind, hHalts, hRc, hFault, hDet⟩, ?_⟩
+  intro cZ
+  have committed : cZ = commitTx c metas signers sPost := (hMem.trans same).commitTx_eq fit
+  have step : EntryStep dep c (.ours metas signers ix sPost.cpiCalls) (commitIx c metas signers sPost) := by
+    refine EntryStep.ours (cpi := cpi) (linked := (serializeTxWithCpi c metas signers ix dep.progId cpi).linkedCalleeProgs)
+      (returns := (serializeTxWithCpi c metas signers ix dep.progId cpi).cpiReturnDataHandler)
+      policy signed bounds unlinked_nil ?_ rfl
+    rw [reached.1]
+    exact ok
+  have reaped : cZ = reapZeroLamportAccounts (commitIx c metas signers sPost) := by
+    rw [reapZeroLamportAccounts_commitIx_eq_commitTx c metas signers sPost live]
+    exact committed
+  have now : Reached Core.program dep cZ := by
+    obtain ⟨program, notSystem, c₀, history, fresh, path⟩ := reached
+    have last : HistoryPath (EntryStep dep) (commitIx c metas signers sPost) [] cZ := by
+      refine .reap ?_
+      rw [← reaped]
+      exact .nil _
+    exact ⟨program, notSystem, c₀, _, fresh, path_snoc path step last⟩
+  exact ⟨step, reaped, now, historySentences⟩
+
+/-- A call with no instruction data is refused by the checked ELF. -/
+theorem certified_core_empty_ix_rejects {lowerPriv : Input → Ptr → Prop} {t : SvmState} {n : UInt64}
+    {acc0 : AccountView} {ix : LeanSVM.ByteSlice} {progId : Ptr}
+    (obs : CheckedCursorRuntimeObligations art Core.program lowerPriv x s)
+    (parsed : parseIxOnly x.ptr s = .ok (n, acc0, ix, progId) t) (empty : ¬ 1 ≤ ix.len.toNat) :
+    CheckedCursorMachineOutcome art x Err.invalidInstructionData t ∧ Err.invalidInstructionData ≠ 0 := by
+  have short : ¬ ix.len >= 1 := fun h => empty (UInt64.le_iff_toNat_le.mp h)
+  have refused : Core.program x.ptr s = .err Err.invalidInstructionData t := by
+    change dispatchRows Core.rows Err.invalidInstructionData x.ptr s = _
+    unfold dispatchRows
+    simp [bind, SolanaM.bind, parsed, SolanaM.require, short, SolanaM.fail]
+  have := checked_cursor_refines_dispatch_err art obs refused
+  simpa [Err.invalidInstructionData] using this
 
 end Percolator.Verify.TypedCertifiedCore
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedCore."

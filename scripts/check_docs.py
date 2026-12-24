@@ -34,17 +34,17 @@ DECLARATION = re.compile(
     r"^\s*(?:@\[.*?\]\s*)?(?:(?:private|protected|noncomputable|unsafe|partial)\s+)*"
     r"(?:theorem|def|structure|inductive|abbrev|opaque|axiom|svm_struct|audit_alias|story_theorem)"
     r"\s+([\w.']+)")
-CERT_BOUNDARY_DOCS = frozenset({'README.md', 'INVARIANTS.md', 'PROOFS.md'})
+CERT_BOUNDARY_DOCS = frozenset({'README.md'})
 CERT_HEADING = re.compile(r'^#{2,4}\s+.*Certification & TCB Boundary\b', re.M)
-CERT_SYMBOLS = ('StrictElfArtifact', 'ProgramMachine')
+CERT_SYMBOLS = ('CheckedArtifact', 'SourceCorrespondenceOn')
 CERT_TARGETS = (
     'Core', 'InsuranceModule', 'RewardModule', 'GovernanceModule', 'IncentivesModule', 'OracleAdapter',
-    'EwmaOracle', 'Matcher', 'LimitMatcher', 'EvilMatcher',
+    'EwmaOracle', 'Matcher', 'LimitMatcher',
 )
 
 
 def check_cert_boundary(doc_name, masked, errors):
-    """Ensure Certification & TCB Boundary heading, key TCB symbols, and 10 targets do not drift."""
+    """Ensure Certification & TCB Boundary heading, key TCB symbols, and the 9 targets do not drift."""
     if doc_name not in CERT_BOUNDARY_DOCS:
         return
     if not CERT_HEADING.search(masked):

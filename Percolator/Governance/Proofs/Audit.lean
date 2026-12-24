@@ -1,6 +1,7 @@
 import LeanSVM.Verify.Hygiene
 import Percolator.Governance.Audit.Governance
 import Percolator.Governance.Proofs.Example
+import Percolator.Governance.Proofs.ExampleVeto
 import Percolator.Governance.Proofs.HistoryVault
 
 /-!

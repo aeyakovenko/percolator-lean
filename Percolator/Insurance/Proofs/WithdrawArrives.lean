@@ -61,10 +61,6 @@ private theorem askedIs {ix : ByteArray} {op : UInt8} {v : UInt64} (data : ix.da
   rcases cases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals rfl
 
-theorem listed (pot : Pot) : (pot.op, pot.entry) ∈ Percolator.Core.rows := by
-  cases pot
-  all_goals simp [Percolator.Core.rows, Pot.op, Pot.entry]
-
 /-- One instruction of Core with the accounts and data of the payout. -/
 theorem corePays (pot : Pot) {core dex market pool dest mint vault token : Pubkey} {amount : UInt64} {c c' : Chain}
     (ran : CalleeRan core Percolator.Core.program (pot.op :: u64ToLeBytes amount)
@@ -82,8 +78,7 @@ theorem corePays (pot : Pot) {core dex market pool dest mint vault token : Pubke
     ⟨c, core, signers, ix, metasOf [(dex, false, false), (market, true, false), (pool, false, true),
         (dest, true, false), (mint, false, false), (vault, true, false), (token, false, false)],
       inner, linked, returns, (by decide : 7 ≤ 7), bounds, ⟨long, byte⟩, policy, unlinked⟩
-  have entry : pot.entry ACC_MEM_LO d.start = .ok () post :=
-    (Percolator.Core.routes (listed pot) _ _ _ _ _ d.start d.fits rfl long byte).symm.trans run
+  have entry : Percolator.Core.program ACC_MEM_LO d.start = .ok () post := run
   have ok : d.ok := ⟨post, entry⟩
   have committed : d.committed = commitIx c d.metas signers post := by
     unfold Attempt.committed

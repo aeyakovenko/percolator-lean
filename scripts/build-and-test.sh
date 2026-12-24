@@ -8,13 +8,11 @@ python3 -B scripts/check_new_core_imports.py
 python3 -B scripts/check_certified_artifacts.py --no-build-dir
 
 echo "=== 1. Build the typed core, companion programs, and companion proofs ==="
-lake build Percolator Percolator.Core.Dispatch Percolator.PropAmm Percolator.OracleAdapter \
-  Percolator.RewardModule Percolator.InsuranceModule \
-  Percolator.EvilMatcher Percolator.LimitBook \
+lake build Percolator Percolator.Core.Program Percolator.PropAmm Percolator.Oracle.Impl.Adapter \
+  Percolator.Reward.Impl.Module Percolator.InsuranceModule \
+  Percolator.TestMatcher Percolator.LimitBook \
   Percolator.EwmaOracle Percolator.GovernanceModule Percolator.IncentivesModule \
-  Examples.Noop Percolator.Core.Check Percolator.Verify.TypedCompanionFixes Percolator.Verify.TypedHygieneCheck
-lake env lean -DwarningAsError=true Percolator/Core/Check.lean
-lake env lean -DwarningAsError=true scripts/DispatchStatements.lean
+  Examples.Noop Percolator.Verify.TypedHygieneCheck
 # the hygiene audit reads two namespaces; this reads every declaration of every module
 lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
 lake build lean-svm:lean-svm
@@ -49,12 +47,12 @@ LEAN_PATH="${LEAN_SVM_LIB}:.lake/build/lib/lean" \
     echo "[certify] OK ${out}"
     cat "${log}"
   ' _ <<'EOF'
-build Percolator.Core.Dispatch Percolator.Core.entrypoint -o build/percolator.so --certify
-build Percolator.PropAmm Percolator.PropAmm.entry -o build/matcher.so --certify
-build Percolator.OracleAdapter Percolator.OracleAdapter.entrypoint -o build/oracle_adapter.so --certify
-build Percolator.RewardModule Percolator.RewardModule.entrypoint -o build/reward_module.so --certify
+build Percolator.Core.Program Percolator.Core.program -o build/percolator.so --certify
+build Percolator.PropAmm Percolator.PropAmm.entry -o build/propamm.so --certify
+build Percolator.Oracle.Impl.Adapter Percolator.Oracle.Adapter.entrypoint -o build/oracle_adapter.so --certify
+build Percolator.Reward.Impl.Module Percolator.Reward.Handlers.entrypoint -o build/reward_module.so --certify
 build Percolator.InsuranceModule Percolator.InsuranceModule.entrypoint -o build/insurance_module.so --certify
-build Percolator.EvilMatcher Percolator.EvilMatcher.entrypoint -o build/evil_matcher.so --certify
+build Percolator.TestMatcher Percolator.TestMatcher.entry -o build/test_matcher.so --certify
 build Percolator.LimitBook Percolator.LimitBook.entry -o build/limit_matcher.so --certify
 build Percolator.EwmaOracle Percolator.EwmaOracle.entrypoint -o build/ewma_oracle.so --certify
 build Percolator.GovernanceModule Percolator.GovernanceModule.entrypoint -o build/governance_module.so --certify
@@ -65,9 +63,5 @@ EOF
 echo "=== 2b. Verify compiled ELF sizes and SHA-256 digests against TypedCertifiedIndex ==="
 python3 -B scripts/check_certified_artifacts.py --check-build-dir build
 
-echo "=== 3. Execute all 17 LiteSVM verification, exchange, 8-leg CU stress, reward buy-and-burn, insurance module, adversarial matcher, flip, EwmaOracle & fuzz suites (sBPF v3 / Agave 4.x) ==="
-cargo run --manifest-path svm-runner/Cargo.toml --release -- \
-  build/percolator.so build/matcher.so build/oracle_adapter.so build/reward_module.so build/evil_matcher.so build/limit_matcher.so build/ewma_oracle.so build/insurance_module.so
-
-echo "=== 4. Execute standalone Rust/LiteSVM release tests (cargo test --release) ==="
+echo "=== 3. Stories on the real virtual machine (LiteSVM) ==="
 cargo test --manifest-path svm-runner/Cargo.toml --release

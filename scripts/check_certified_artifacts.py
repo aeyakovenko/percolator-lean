@@ -3,11 +3,11 @@
 
 Checks (stdlib only):
   1. Pinned `lean-svm` revision matches across `lakefile.toml`, `lake-manifest.json`,
-     `README.md`, and `INVARIANTS.md`.
-  2. `Percolator/Verify/TypedCertifiedIndex.lean` lists all 10 `TypedCertified*` targets
+     and `README.md`.
+  2. `Percolator/Verify/TypedCertifiedIndex.lean` lists all 9 `TypedCertified*` targets
      with unique entries, unique 64-hex SHA-256 digests, unique `.so` filenames, and
      positive sizes.
-  3. Every one of the 10 `Percolator/Verify/TypedCertified*.lean` leaves matches
+  3. Every one of the 9 `Percolator/Verify/TypedCertified*.lean` leaves matches
      `TypedCertifiedIndex` on `expectedElfSize`, `expectedSha256Hex`, entrypoint
      symbol, and `abiMode` (`cursorScratch` vs `directAbi`), and no unindexed leaf
      defines `expectedElfSize` / `expectedSha256Hex`.
@@ -109,8 +109,8 @@ def pinned_lean_svm_rev() -> str:
 
 
 def check_doc_pins(pin: str, errors: list[str]) -> None:
-    """Verify README.md and INVARIANTS.md reference the pinned lean-svm revision."""
-    for doc_name in ("README.md", "INVARIANTS.md"):
+    """Verify README.md references the pinned lean-svm revision."""
+    for doc_name in ("README.md",):
         path = ROOT / doc_name
         if not path.is_file():
             errors.append(f"missing doc file {path.relative_to(ROOT)}")
@@ -187,8 +187,8 @@ def parse_index(errors: list[str]) -> dict[str, dict[str, object]]:
         re.compile(r"^def\s+CertifiedTarget\.all\s*:\s*List\s+CertifiedTarget\s*:=", re.M),
     )
     all_list = re.findall(r"\.([A-Za-z_][A-Za-z0-9_]*)", all_block)
-    if len(ctors) != 10 or len(set(ctors)) != 10:
-        errors.append(f"TypedCertifiedIndex: expected 10 CertifiedTarget constructors, got {ctors}")
+    if len(ctors) != 9 or len(set(ctors)) != 9:
+        errors.append(f"TypedCertifiedIndex: expected 9 CertifiedTarget constructors, got {ctors}")
     if all_list != ctors:
         errors.append(
             f"TypedCertifiedIndex: CertifiedTarget.all {all_list} != constructors {ctors}"
@@ -278,7 +278,7 @@ def leaf_path_for_ctor(ctor: str) -> Path:
 
 
 def check_leaves(targets: dict[str, dict[str, object]], errors: list[str]) -> None:
-    """Verify 100% parity between `TypedCertifiedIndex` and all 10 leaf files."""
+    """Verify 100% parity between `TypedCertifiedIndex` and all 9 leaf files."""
     expected_leaves = {leaf_path_for_ctor(ctor) for ctor in targets}
     discovered_leaves = set()
     for path in sorted(VERIFY_DIR.glob("TypedCertified*.lean")):
@@ -509,7 +509,7 @@ def main() -> int:
         else ", checked_elves=0"
     )
     print(
-        f"CERTIFIED_ARTIFACTS=OK (targets={len(targets)}/10, pin={pin[:7]}{elf_status})"
+        f"CERTIFIED_ARTIFACTS=OK (targets={len(targets)}/9, pin={pin[:7]}{elf_status})"
     )
     return 0
 

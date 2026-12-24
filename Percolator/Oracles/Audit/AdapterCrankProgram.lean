@@ -28,16 +28,18 @@ def decision (adp mkt : ByteArray) (now : Now) : Query.Scalar Update :=
     (byteArrayRead adp AdpOff.quoteFeedType.toNat == FEED_PYTH_V2)
     ⟨wordAt adp AdrOff.average, wordAt adp AdrOff.movedAt⟩
     ⟨wordAt adp AdpOff.maxFeedAge, wordAt adp AdpOff.maxConfBps,
-      wordAt adp AdpOff.ewmaAlphaBps != 0 || hybrid, hybrid, wordAt mkt MktOff.maxStaleness⟩
-    ⟨wordAt mkt MktOff.markPrice, wordAt mkt MktOff.maxMoveBps, wordAt mkt MktOff.fundingCfg,
-      wordAt mkt MktOff.lastOracleSlot,
-      wordAt mkt MktOff.oiLong == 0 && wordAt mkt MktOff.oiShort == 0 &&
-        wordAt mkt MktOff.rawBasisLong == 0 && wordAt mkt MktOff.rawBasisShort == 0⟩
+      wordAt adp AdpOff.ewmaAlphaBps != 0 || hybrid, hybrid, wordAt mkt Percolator.Rec.Market.maxStalenessOff⟩
+    ⟨wordAt mkt Percolator.Rec.Market.markPriceOff, wordAt mkt Percolator.Rec.Market.maxMoveBpsOff, wordAt mkt Percolator.Rec.Market.fundingCfgOff,
+      wordAt mkt Percolator.Rec.Market.lastOracleSlotOff,
+      wordAt mkt Percolator.Rec.Market.oiLongOff == 0 && wordAt mkt Percolator.Rec.Market.oiShortOff == 0 &&
+        wordAt mkt Percolator.Rec.Market.rawBasisLongOff == 0 && wordAt mkt Percolator.Rec.Market.rawBasisShortOff == 0⟩
     (wordAt adp AdpOff.fundingBpsPerStep) now
 
 /-- **What one accepted crank did:** the accounts were this adapter, the market it names and that
 market's program; the price is `decision` of the two accounts; exactly one `UpdateOracle` call
-was made with it, account 3 signing; no account outside the call changed. -/
+was made with it, to that program, with the market writable and account 2 marked as signer; no
+account outside the call changed. It does not say whose address account 2 is, or who else could
+sign for it. -/
 def Cranked : Prop :=
   ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey)
     (calls : List CpiCall), AgaveTxBounds c ms sg ix → RanCalling crankAdapter c ms sg ix pid c' calls →
@@ -46,7 +48,7 @@ def Cranked : Prop :=
       byteArrayReadU32 (x.acct 0).data AdpOff.magic.toNat = MAGIC_ADAPTER ∧
       x.key 3 = (Key.field 0 AdpOff.percProg).get x ∧ x.key 1 = (Key.field 0 AdpOff.market).get x ∧
       (x.acct 1).owner = x.key 3 ∧ x.writable 1 = true ∧
-      UInt64.ofNat (x.acct 1).data.size = MktOff.size ∧ byteArrayReadU32 (x.acct 1).data MktOff.magic.toNat = MAGIC_MARKET ∧
+      UInt64.ofNat (x.acct 1).data.size = Percolator.Rec.Market.size ∧ byteArrayReadU32 (x.acct 1).data (0 : UInt64).toNat = MAGIC_MARKET ∧
       (decision (x.acct 0).data (x.acct 1).data ⟨c.slot, c.unixTimestamp⟩).eval = .ok u ∧
       calls = [made] ∧
       made.Is (x.key 3) [(x.key 1, true, false), (x.key 2, false, true)]

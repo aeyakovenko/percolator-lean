@@ -27,13 +27,6 @@ fn refused(w: &mut World, ixs: &[Instruction], signers: &[&Keypair], index: usiz
     assert_eq!(after, before, "a refused transaction changed an account");
 }
 
-/// The program's own allocation instruction with `lamports = 0`.
-fn alloc_unfunded(w: &World, program: Address, head: &[u8], k1: Address, k2: Address, rec: Address) -> Instruction {
-    let mut ix = w.alloc_ix(program, head, k1, k2, rec);
-    ix.data[head.len()..head.len() + 8].fill(0);
-    ix
-}
-
 /// System `Allocate` and `Assign`: a blank record of `program` at a fresh key, without lamports.
 fn blank_unfunded(key: Address, program: Address, size: usize) -> [Instruction; 2] {
     let mut allocate = 8u32.to_le_bytes().to_vec();

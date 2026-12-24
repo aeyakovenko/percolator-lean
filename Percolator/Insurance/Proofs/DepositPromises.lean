@@ -307,16 +307,19 @@ theorem only_rounding : Deposit.OnlyRoundingIsLost := fun d ok => by
     obtain ⟨le, loss, price⟩ := DepositBooks.back_later cash some_ mint sum
     exact ⟨le, fun zero => absurd zero none, fun _ => ⟨price, loss⟩⟩
 
-theorem others : Deposit.NothingElseOfOurs := fun d q ok pool receipt own => by
+/-- After the handler's own writes, the call takes nothing from the accounts of this program. -/
+theorem ours_kept (ok : d.ok) : ∃ v b, d.KeepsOurs (deposit d.c.slot) v b := by
   obtain ⟨⟨met, long⟩, -⟩ := did d ok |>.imp (allowed_iff d).mpr id
   obtain ⟨_, _, _, v, b, read, computed⟩ := met
   have other : d.core.key ≠ d.pid := (did d ok).1.1.2.2.2.2.2.2.1.2.2.2.2.2
-  exact (d.calls_keep_ours deposit dispatch_rows row (safe _) (bounded _) sized (when_ := fun _ _ _ => true)
-    (fun _ _ _ _ => rfl) other ok read computed).others d
-    (fun i => match i with
+  exact ⟨v, b, d.calls_keep_ours deposit dispatch_rows row (safe _) (bounded _) sized (when_ := fun _ _ _ => true)
+    (fun _ _ _ _ => rfl) other ok read computed⟩
+
+theorem others : Deposit.NothingElseOfOurs := fun d q ok pool receipt own => by
+  obtain ⟨_, _, kept⟩ := ours_kept d ok
+  exact kept.others d (fun i => match i with
       | 0 => pool
       | 1 => receipt) own
-
 
 end Percolator.Insurance.Proofs.DepositPromises
 

@@ -1,0 +1,17 @@
+import Percolator.Insurance.Audit.InsuranceAll
+import Percolator.Insurance.Proofs.EarningPromises
+import Percolator.Insurance.Proofs.HistoryExample
+import Percolator.Insurance.Proofs.WithdrawRealCore
+
+/-! Every promise of the insurance program is proved. -/
+
+namespace Percolator.Insurance.Proofs
+
+theorem insurance_promises : Audit.InsurancePromises :=
+  ⟨InitPoolPromises.promises, DepositExamples.deposit_promises, WithdrawRealCore.promises, ClosePromises.close_promises,
+    ExitExamples.request_promises, CancelPromises.cancel_promises, ExitExamples.forfeit_promises,
+    EarningPromises.nobody_earns_earlier, HistoryExample.history_promises⟩
+
+end Percolator.Insurance.Proofs
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Insurance.Proofs."

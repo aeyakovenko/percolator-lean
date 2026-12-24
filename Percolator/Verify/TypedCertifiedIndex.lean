@@ -7,12 +7,11 @@ import Percolator.Verify.TypedCertifiedOracleAdapter
 import Percolator.Verify.TypedCertifiedEwmaOracle
 import Percolator.Verify.TypedCertifiedMatcher
 import Percolator.Verify.TypedCertifiedLimitMatcher
-import Percolator.Verify.TypedCertifiedEvilMatcher
 
 /-!
-Reproducible certified-artifact index across all 10 `TypedCertified*` leaves (Issue #169, M2).
+Reproducible certified-artifact index across all 9 `TypedCertified*` leaves (Issue #169, M2).
 Collects the pinned `(entry, expectedSize, expectedDigest, abiMode, elfFile)` metadata for
-the 9 production ELF targets and `EvilMatcher`, and proves structural uniqueness and leaf
+the 9 production ELF targets, and proves structural uniqueness and leaf
 constant parity inside the Lean kernel.
 -/
 set_option autoImplicit false
@@ -24,7 +23,7 @@ inductive CertifiedAbiMode
   | directAbi
   deriving DecidableEq, Repr
 
-/-- Enumeration of all 10 certified ELF composition targets. -/
+/-- Enumeration of all 9 certified ELF composition targets. -/
 inductive CertifiedTarget
   | core
   | insuranceModule
@@ -35,56 +34,51 @@ inductive CertifiedTarget
   | ewmaOracle
   | matcher
   | limitMatcher
-  | evilMatcher
   deriving DecidableEq, Repr
 
-/-- Ordered list of all 10 certified ELF targets. -/
+/-- Ordered list of all 9 certified ELF targets. -/
 def CertifiedTarget.all : List CertifiedTarget :=
   [.core, .insuranceModule, .rewardModule, .governanceModule, .incentivesModule,
-    .oracleAdapter, .ewmaOracle, .matcher, .limitMatcher, .evilMatcher]
+    .oracleAdapter, .ewmaOracle, .matcher, .limitMatcher]
 
 /-- Fully-qualified Lean entrypoint declaration name for each certified target. -/
 def CertifiedTarget.entry : CertifiedTarget → String
-  | .core => "Percolator.Core.entrypoint"
+  | .core => "Percolator.Core.program"
   | .insuranceModule => "Percolator.InsuranceModule.entrypoint"
-  | .rewardModule => "Percolator.RewardModule.entrypoint"
+  | .rewardModule => "Percolator.Reward.Handlers.entrypoint"
   | .governanceModule => "Percolator.GovernanceModule.entrypoint"
   | .incentivesModule => "Percolator.IncentivesModule.entrypoint"
-  | .oracleAdapter => "Percolator.OracleAdapter.entrypoint"
+  | .oracleAdapter => "Percolator.Oracle.Adapter.entrypoint"
   | .ewmaOracle => "Percolator.EwmaOracle.entrypoint"
   | .matcher => "Percolator.PropAmm.entry"
   | .limitMatcher => "Percolator.LimitBook.entry"
-  | .evilMatcher => "Percolator.EvilMatcher.entrypoint"
 
 /-- Pinned ELF byte size (`expectedElfSize`) for each certified target. -/
 def CertifiedTarget.expectedSize : CertifiedTarget → Nat
-  | .core => 136128
-  | .insuranceModule => 32296
-  | .rewardModule => 38136
+  | .core => 252416
+  | .insuranceModule => 46640
+  | .rewardModule => 36648
   | .governanceModule => 30688
   | .incentivesModule => 66976
-  | .oracleAdapter => 25216
+  | .oracleAdapter => 70888
   | .ewmaOracle => 72936
   | .matcher => 13656
   | .limitMatcher => 25960
-  | .evilMatcher => 1776
 
 /-- Pinned lowercase FIPS 180-4 SHA-256 hex digest (`expectedSha256Hex`) for each target. -/
 def CertifiedTarget.expectedDigest : CertifiedTarget → String
-  | .core => "4f7106a10a1d28146d48ff9d9bc40a0b43720619cdd43ddfba6e377e35ad8135"
-  | .insuranceModule => "efd08690941d5004fc127eb96fd9619bd955611036a7cc36455b863cdc8ea434"
-  | .rewardModule => "cc861695513c5fe6db1a8be2cd844d9c61c6bb6108f7b8d6e084f3f02080bb16"
+  | .core => "5ffbf7271ef0e0aa0d0dd1b09fb42b5f3c82bb17b8762fd24bd0a195e3c72578"
+  | .insuranceModule => "9c4d01fa3585b64f334c6bffa59105fbedf78e4e9278c44e01e4fc8e405a7cdb"
+  | .rewardModule => "e6263938fc8a9d21739e05cee68378140ae6006538d8018fbedddc4b7feccc71"
   | .governanceModule => "4097d42bd8d71b609a0f368597d4e6897f5e482eca1c8d7e46f70fe5992b64ce"
-  | .incentivesModule => "1b8cd6135ba5307225667648aa31163ebef8d40861992c5326fa0432d8f9e8a7"
-  | .oracleAdapter => "c86e8108f329b395f124828ca8a4887acbfb5085268b4c1a89dbef6a3eb256e9"
-  | .ewmaOracle => "a612eac0541ae75c7373ba09306450d1c27ef390cd93cd7d63983d63dc0377ac"
+  | .incentivesModule => "e5bf7b8dd4e43b9d4018998b9c69e0f84afd26666767453d265ff92cb866e88b"
+  | .oracleAdapter => "716da58b28346b77e94e1e5387b6c67474f075d8e928485d675842843d694371"
+  | .ewmaOracle => "7dff2b032cdb4add1af67bb69d8b59a6a3bd666278e34a879f208e9930145f0f"
   | .matcher => "034f6545c924ad90d0b814487cdcbaf87975618d6d8ba8273e7c760cee81ca65"
-  | .limitMatcher => "95c01f34276d82bc1a37eef747ff85284e5e5e1f6dd8cea7877dc19b26f2d862"
-  | .evilMatcher => "eb1d09e5c2952fee6efdcf7cb5dfe5c937464148d4311fa5566f36c38469d3c1"
+  | .limitMatcher => "d32855367165074759799b33c2ae433c7eb13bb31ae6da772a94a2535982da30"
 
 /-- Certified runtime admissibility ABI mode for each target. -/
 def CertifiedTarget.abiMode : CertifiedTarget → CertifiedAbiMode
-  | .evilMatcher => .directAbi
   | _ => .cursorScratch
 
 /-- Compiled sBPF ELF filename emitted by `scripts/build-and-test.sh` for each target. -/
@@ -96,33 +90,32 @@ def CertifiedTarget.elfFile : CertifiedTarget → String
   | .incentivesModule => "incentives_module.so"
   | .oracleAdapter => "oracle_adapter.so"
   | .ewmaOracle => "ewma_oracle.so"
-  | .matcher => "matcher.so"
+  | .matcher => "propamm.so"
   | .limitMatcher => "limit_matcher.so"
-  | .evilMatcher => "evil_matcher.so"
 
 /-- Exact count of certified ELF targets in `CertifiedTarget.all`. -/
-theorem certifiedTarget_count : CertifiedTarget.all.length = 10 := rfl
+theorem certifiedTarget_count : CertifiedTarget.all.length = 9 := rfl
 
 /-- `CertifiedTarget.all` covers every constructor of `CertifiedTarget`. -/
 theorem certifiedTarget_all_complete (t : CertifiedTarget) : t ∈ CertifiedTarget.all := by
   cases t
   all_goals decide
 
-/-- All 10 certified targets appear at most once in `CertifiedTarget.all`. -/
+/-- All 9 certified targets appear at most once in `CertifiedTarget.all`. -/
 theorem certifiedTarget_all_nodup : CertifiedTarget.all.Nodup := by
   decide
 
-/-- All 10 certified target digests are pairwise distinct. -/
+/-- All 9 certified target digests are pairwise distinct. -/
 theorem certifiedTarget_digests_nodup :
     (CertifiedTarget.all.map CertifiedTarget.expectedDigest).Nodup := by
   decide
 
-/-- All 10 certified entrypoint symbols are pairwise distinct. -/
+/-- All 9 certified entrypoint symbols are pairwise distinct. -/
 theorem certifiedTarget_entries_nodup :
     (CertifiedTarget.all.map CertifiedTarget.entry).Nodup := by
   decide
 
-/-- All 10 compiled ELF filenames are pairwise distinct. -/
+/-- All 9 compiled ELF filenames are pairwise distinct. -/
 theorem certifiedTarget_elfFiles_nodup :
     (CertifiedTarget.all.map CertifiedTarget.elfFile).Nodup := by
   decide
@@ -142,9 +135,8 @@ theorem certifiedTarget_leaf_size_parity :
     CertifiedTarget.oracleAdapter.expectedSize = TypedCertifiedOracleAdapter.expectedElfSize ∧
     CertifiedTarget.ewmaOracle.expectedSize = TypedCertifiedEwmaOracle.expectedElfSize ∧
     CertifiedTarget.matcher.expectedSize = TypedCertifiedMatcher.expectedElfSize ∧
-    CertifiedTarget.limitMatcher.expectedSize = TypedCertifiedLimitMatcher.expectedElfSize ∧
-    CertifiedTarget.evilMatcher.expectedSize = TypedCertifiedEvilMatcher.expectedElfSize :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    CertifiedTarget.limitMatcher.expectedSize = TypedCertifiedLimitMatcher.expectedElfSize :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- Every `expectedDigest` in the index agrees definitionally with its `TypedCertified*` leaf. -/
 theorem certifiedTarget_leaf_digest_parity :
@@ -156,9 +148,8 @@ theorem certifiedTarget_leaf_digest_parity :
     CertifiedTarget.oracleAdapter.expectedDigest = TypedCertifiedOracleAdapter.expectedSha256Hex ∧
     CertifiedTarget.ewmaOracle.expectedDigest = TypedCertifiedEwmaOracle.expectedSha256Hex ∧
     CertifiedTarget.matcher.expectedDigest = TypedCertifiedMatcher.expectedSha256Hex ∧
-    CertifiedTarget.limitMatcher.expectedDigest = TypedCertifiedLimitMatcher.expectedSha256Hex ∧
-    CertifiedTarget.evilMatcher.expectedDigest = TypedCertifiedEvilMatcher.expectedSha256Hex :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    CertifiedTarget.limitMatcher.expectedDigest = TypedCertifiedLimitMatcher.expectedSha256Hex :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end Percolator.Verify.TypedCertifiedIndex
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedIndex."

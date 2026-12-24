@@ -162,13 +162,15 @@ theorem keeps_sub {pid : Pubkey} {c c' : Chain}
     · exact (keep k (.inr (back k _ _ counted_target a).1)).2.2
   · intro k a
     obtain ⟨was, same⟩ := poolBack k a
-    obtain ⟨config, past, paid, backed⟩ := inv.pool k was
+    obtain ⟨config, past, paid, backed, born⟩ := inv.pool k was
     obtain ⟨config', cfgSame⟩ := cfgKeep _ config
     have mono : epochNow c (poolAt c k).cfg ≤ epochNow c' (poolAt c k).cfg := by
       unfold epochNow
       rw [cfgSame]
       exact epochAt_mono _ later
-    refine ⟨same ▸ config', same ▸ Nat.le_trans past mono, same ▸ paid, ?_⟩
+    refine ⟨same ▸ config', same ▸ Nat.le_trans past mono, same ▸ paid, ?_,
+      by rw [same, cfgSame]
+         exact Nat.le_trans born later⟩
     rw [same]
     intro now cap
     obtain ⟨is, tcfg, bound⟩ := backed (Nat.le_antisymm past (now ▸ mono)) cap
@@ -344,10 +346,13 @@ theorem keeps_cfg {pid : Pubkey} {c c' : Chain} {g t : Pubkey} (change : CfgChan
   have pools : ∀ k, IsPool pid c' k → PoolFine pid c' k := by
     intro k a
     obtain ⟨old, same⟩ := poolBack k a
-    obtain ⟨config, past, paid, backed⟩ := inv.pool k old
+    obtain ⟨config, past, paid, backed, born⟩ := inv.pool k old
     obtain ⟨config', schedule, rated⟩ := cfgKeep _ config
     have when_ := now _ config
-    refine ⟨same ▸ config', same ▸ when_ ▸ past, same ▸ paid, ?_⟩
+    refine ⟨same ▸ config', same ▸ when_ ▸ past, same ▸ paid, ?_, ?born⟩
+    case born =>
+      rw [same, schedule.2.2.2.2, slot]
+      exact born
     rw [same]
     intro current cap
     obtain ⟨there, tcfg, bound⟩ := backed (current.trans when_) cap
@@ -561,12 +566,15 @@ theorem keeps_new {pid : Pubkey} {c c' : Chain} {g : Pubkey} (slot : c'.slot = c
     · exact old _ _ counted_building a fun r => .inl (.inr r)
     · exact old _ _ counted_target a .inr
   · obtain ⟨old, same⟩ := poolBack k a
-    obtain ⟨config, past, paid, backed⟩ := inv.pool k old
+    obtain ⟨config, past, paid, backed, born⟩ := inv.pool k old
     obtain ⟨config', cfgSame⟩ := cfgKeep _ config
     have when_ : epochNow c' (poolAt c k).cfg = epochNow c (poolAt c k).cfg := by
       unfold epochNow
       rw [slot, cfgSame]
-    refine ⟨same ▸ config', same ▸ when_ ▸ past, same ▸ paid, ?_⟩
+    refine ⟨same ▸ config', same ▸ when_ ▸ past, same ▸ paid, ?_, ?born⟩
+    case born =>
+      rw [same, cfgSame, slot]
+      exact born
     rw [same]
     intro current cap
     obtain ⟨there, tcfg, bound⟩ := backed (current.trans when_) cap
@@ -678,12 +686,15 @@ theorem keeps_pool {pid : Pubkey} {c c' : Chain} {p : Pubkey} (slot : c'.slot = 
     · exact kp ▸ fine inv
     have b := (others k kp).back counted_pool a
     have same := (sameData b.2).2.2
-    obtain ⟨config, past, paid, backed⟩ := inv.pool k b.1
+    obtain ⟨config, past, paid, backed, born⟩ := inv.pool k b.1
     obtain ⟨config', cfgSame⟩ := cfgKeep _ config
     have when_ : epochNow c' (poolAt c k).cfg = epochNow c (poolAt c k).cfg := by
       unfold epochNow
       rw [slot, cfgSame]
-    refine ⟨same ▸ config', same ▸ when_ ▸ past, same ▸ paid, ?_⟩
+    refine ⟨same ▸ config', same ▸ when_ ▸ past, same ▸ paid, ?_, ?born⟩
+    case born =>
+      rw [same, cfgSame, slot]
+      exact born
     rw [same]
     intro current positive
     obtain ⟨there, tcfg, bound⟩ := backed (current.trans when_) positive
@@ -849,10 +860,13 @@ theorem keeps_rate {pid : Pubkey} {c c' : Chain} {g : Pubkey} (slot : c'.slot = 
     · exact old _ _ counted_building a fun r => .inl (.inr r)
     · exact old _ _ counted_target a .inr
   · obtain ⟨old, eq⟩ := poolBack k a
-    obtain ⟨config, past, paid, backed⟩ := inv.pool k old
+    obtain ⟨config, past, paid, backed, born⟩ := inv.pool k old
     obtain ⟨config', schedule, rated⟩ := cfgKeep _ config
     have when_ := now _ config
-    refine ⟨eq ▸ config', eq ▸ when_ ▸ past, eq ▸ paid, ?_⟩
+    refine ⟨eq ▸ config', eq ▸ when_ ▸ past, eq ▸ paid, ?_, ?born⟩
+    case born =>
+      rw [eq, schedule.2.2.2.2, slot]
+      exact born
     rw [eq]
     intro current cap
     obtain ⟨there, tcfg, bound⟩ := backed (current.trans when_) cap

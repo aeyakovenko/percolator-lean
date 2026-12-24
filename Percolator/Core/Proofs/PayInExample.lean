@@ -8,7 +8,6 @@ namespace Percolator.Core.Audit.PayIn
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.ConstructiveAuto
 open Percolator Percolator.Core Percolator.Core.Abi Percolator.Core.Audit Percolator.Core.Impl.Deposit
 open Percolator.Core.Audit.PotPayout (exampleDex exampleMarket)
-open Percolator.Core.Impl (amountIx)
 
 /-- A portfolio of the payer with 300,000 of free money and no positions. -/
 def examplePortfolio : ChainAcct :=

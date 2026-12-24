@@ -17,9 +17,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / 'OPS.md'
 PROGRAMS = {
-    'Core': 'Core.Dispatch', 'Insurance': 'InsuranceModule', 'Governance': 'GovernanceModule',
-    'Incentives': 'IncentivesModule', 'Reward': 'RewardModule',
-    'OracleAdapter': 'OracleAdapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'PropAmm',
+    'Core': 'Core.Program', 'Insurance': 'InsuranceModule', 'Governance': 'GovernanceModule',
+    'Incentives': 'IncentivesModule', 'Reward': 'Reward.Impl.Module',
+    'OracleAdapter': 'Oracle.Impl.Adapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'PropAmm',
     'LimitMatcher': 'LimitBook'}
 FOLDERS = {
     'Core': ['Core'], 'Insurance': ['Insurance'], 'Governance': ['Governance'], 'Incentives': ['Incentives'],
@@ -27,7 +27,7 @@ FOLDERS = {
     'Matchers': ['PropAmm', 'LimitMatcher']}
 # programs whose opcode table is not in the program's module
 TABLES = {'Incentives': 'Incentives.Impl.Dispatch'}
-ENTRY = re.compile(r'\bdsl_entry\b|\.(?:entry(?:Timed|Pda)?|createEntry|signedEntry)\b')
+ENTRY = re.compile(r'\bdsl_entry\b|\.(?:entry(?:Timed|Pda)?|createEntry|createAccountEntry|signedEntry)\b')
 BY_HAND = re.compile(r'nextCursor|parseStrict|[uU]npack|Cursor\.fixed|requireNonDup|\bstoreU\d+|\.set_')
 OLD = re.compile(r':\s*(?:\w+\.)*(?:VerifiedHandler(?:Ev|NEv|2)?|Verified(?:Cpi|Close|Create|Tail|Realloc|PostStage)\w*'
                  r'|BranchHandler\w+|CpiUpdate2?)(?![\w.])')
@@ -45,7 +45,7 @@ ROWS = [
     ((5,), 'open a portfolio', 'Cranks', 'NewPortfolio'),
     ((6, 8, 24), 'pay in: collateral, insurance, buffer', 'PayIn', 'Deposit'),
     ((7,), 'withdraw collateral', 'WithdrawCollateral', 'WithdrawCollateral'),
-    ((9, 25), 'take out insurance or buffer', 'PotPayout', 'PotPayout PotPayoutProgram'),
+    ((9, 25), 'take out insurance or buffer', 'PotPayout', 'PotPayout'),
     ((10, 12), 'refresh a portfolio, close broke positions', 'Portfolio', 'PortfolioWalk PortfolioProgram'),
     ((11, 23), 'trade: two signers, or a matcher', 'TradeOp11 TradeOp23', 'Trade TradeWithMatcher'),
     ((15,), 'take a position over', 'Takeover', 'TakeoverProgram'),
@@ -77,7 +77,7 @@ def sources(module):
 
 def definitions(files, module):
     """Bodies by short name. The program's own namespace goes before the others."""
-    out, own = {}, {}
+    out, own, local, qualified = {}, {}, {}, {}
     for text in files.values():
         starts = list(START.finditer(text))
         spaces = []
@@ -90,15 +90,20 @@ def definitions(files, module):
                 stop = starts[i + 1].start() if i + 1 < len(starts) else len(text)
                 mine = '.'.join(spaces).startswith('Percolator.' + module.split('.')[0])
                 (own if mine else out).setdefault(m[1].split('.')[-1], []).append(text[m.end():stop])
-    return {**out, **own}
+                if spaces:          # `Deposit.insuranceEntry` and `PotPayout.insuranceEntry` are two
+                    last = spaces[-1].split('.')[-1] + '.' + m[1].split('.')[-1]
+                    qualified.setdefault(last, []).append(text[m.end():stop])
+                if text is files.get(module):
+                    local.setdefault(m[1].split('.')[-1], []).append(text[m.end():stop])
+    return {**out, **own, **local, **qualified}
 
 
 def rows_of(text, codes):
     """Pairs of opcode and handler, from an if-chain or a table."""
     pairs = re.findall(r'op == (\S+)\s+then\s+(\S+) input', text)
     if not pairs:
-        pairs = re.findall(r'\((\d+), (?:\S*exactly \d+ )?([\w.]+)\)', text)
-    return {int(op) if op.isdigit() else codes[op.split('.')[-1]]: h.split('.')[-1] for op, h in pairs}
+        pairs = re.findall(r'\(\(?(\d+|IxOp\.\w+)(?: : UInt8\))?, (?:\S*exactly \d+ )?([\w.]+)\)', text)
+    return {int(op) if op.isdigit() else codes[op.split('.')[-1]]: h for op, h in pairs}
 
 
 def declared(name, defs, depth=0):
@@ -111,7 +116,7 @@ def declared(name, defs, depth=0):
     if ENTRY.search(body):
         return True
     # a choice between entries: `(KIND, entry)` in a table, or a plain call
-    calls = re.findall(r'\(\w+, (\w+)\)', body) or re.findall(r'\bexactly \d+ (\w+)', body) or re.findall(r':=\s*(?:do\s+)?(?:\w+\.)*(\w+) input\s*$', body)
+    calls = re.findall(r'\(\w+, (\w+)\)', body) or re.findall(r'\bexactly (?:\d+|[\w.]+\.count) ([a-z]\w*)', body) or re.findall(r':=\s*(?:do\s+)?(?:\w+\.)*(\w+) input\s*$', body)
     return bool(calls) and all(c in defs and declared(c, defs, depth + 1) for c in calls)
 
 
@@ -134,7 +139,22 @@ def from_code():
     for program, module in PROGRAMS.items():
         files = sources(module)
         defs = definitions(files, module)
-        for op, handler in rows_of(files[TABLES.get(program, module)], codes).items():
+        table = files[TABLES.get(program, module)]
+        # a module with a `dispatch` of its own: only that table, not the ones its handlers choose by
+        inner = re.search(r'(?ms)^def dispatch\b.*?(?=^def |^end )', table)
+        if inner and rows_of(inner[0], codes):
+            table = inner[0]
+        for op, handler in rows_of(table, codes).items():
+            parts = handler.split('.')
+            handler = '.'.join(parts[-2:]) if len(parts) > 1 and '.'.join(parts[-2:]) in defs else parts[-1]
+            if len(parts) > 2 and parts[-1] == 'entry' and '.'.join(parts[-2:]) not in defs:
+                out[program, op] = 'yes'      # `name.entry`: the entry of a declared operation
+                continue
+            # ops with one declared `OfferCall`: a loop of calls with the same parts as a `Handler`
+            call = ROOT / f'Percolator/Core/Impl/{parts[0]}.lean'
+            if len(parts) == 2 and parts[1] == 'entry' and call.exists() and ': OfferCall ' in call.read_text():
+                out[program, op] = 'yes, loop of calls'
+                continue
             out[program, op] = declared(handler, defs) and ('yes, older form' if older(handler, defs) else 'yes')
     return out
 
@@ -214,6 +234,7 @@ def guide():
 def main():
     code, text = from_code(), DOC.read_text(encoding='utf-8')
     lines, seen, done, old, half, errors = text.split('\n'), set(), Counter(), 0, 0, []
+    declared_ops = Counter()
     for i, line in enumerate(lines):
         cells = [c.strip() for c in line.strip('|').split('|')]
         if not line.startswith('|') or not re.fullmatch(rf'({"|".join(PROGRAMS)}) \d+', cells[0]):
@@ -230,7 +251,8 @@ def main():
             cells[2] = now
             lines[i] = '| ' + ' | '.join(cells) + ' |'
         counts = cells[3] != 'in main' and not cells[4].startswith('not')  # green, and no second handler beside it
-        done[program] += now == 'yes' and counts
+        done[program] += now in ('yes', 'yes, loop of calls') and counts
+        declared_ops[program] += now in ('yes', 'yes, loop of calls')
         old += now == 'yes, older form' and counts
         half += now == 'accounts by hand' and counts
     full = sum(done.values())
@@ -238,7 +260,7 @@ def main():
     totals = (f'<!-- totals -->\n**{full} of {len(code)} operations are done.**\n'
               f'{old} more are declared from the input on, but in an older handler form.\n'
               f'{half} more run a declared handler that still gets its accounts from code by hand.\n<!-- end -->')
-    read = lines_table(done, Counter(p for p, _ in code))
+    read = lines_table(declared_ops, Counter(p for p, _ in code))
     new = READ.sub(lambda _: read, AUTO.sub(lambda _: totals, '\n'.join(lines)))
     table, wrong = guide()
     errors += wrong

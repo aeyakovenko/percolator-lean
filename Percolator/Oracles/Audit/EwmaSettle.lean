@@ -93,9 +93,9 @@ structure Allowed (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Percol
   market   : x.key 1 = (Key.field 0 EwoOff.market).get x
   marketOwner  : (x.acct 1).owner = x.key 3
   marketFunded : (x.acct 1).lamports ≠ 0
-  marketSize   : UInt64.ofNat (x.acct 1).data.size = MktOff.size
-  marketMagic  : byteArrayReadU32 (x.acct 1).data MktOff.magic.toNat = MAGIC_MARKET
-  marketActive : byteArrayRead (x.acct 1).data MktOff.status.toNat = STATUS_ACTIVE
+  marketSize   : UInt64.ofNat (x.acct 1).data.size = Percolator.Rec.Market.size
+  marketMagic  : byteArrayReadU32 (x.acct 1).data (0 : UInt64).toNat = MAGIC_MARKET
+  marketActive : byteArrayRead (x.acct 1).data Percolator.Rec.Market.statusOff.toNat = STATUS_ACTIVE
   expired  : cfgWord x EwoOff.expirySlot ≤ now.slot
   feed     : quoted x now q
   fresh    : q.fresh = true
@@ -119,7 +119,7 @@ def Settled (quoted : Query.Inputs (Fin 4) → Handler.ClockNow → Percolator.O
       [(x.key 0, (Writes.nil
         |>.put EwoOff.settledPrice q.price
         |>.put 0 (patchStateWord0 (byteArrayReadU64 (x.acct 0).data 0)
-          (if q.price == byteArrayReadU64 (x.acct 1).data MktOff.markPrice.toNat then STATE_TERMINATED
+          (if q.price == byteArrayReadU64 (x.acct 1).data Percolator.Rec.Market.markPriceOff.toNat then STATE_TERMINATED
            else STATE_SETTLING))).words)]
 
 /-- **A settlement that is allowed succeeds.** The instruction `[2, kind]` of the program, with four
