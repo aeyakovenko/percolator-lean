@@ -142,3 +142,5 @@ wcheck-steps
 wissues-440r
 w439-claims-437
 wgoal-443
+round3
+wgoal-443-speed
