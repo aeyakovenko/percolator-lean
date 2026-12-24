@@ -10,8 +10,8 @@ import Percolator.Core.Program
 Each operation has one predicate `Allowed`, necessary and sufficient, and then its effect. A refused call changes
 nothing: the runtime ensures it.
 
-A position that is flat holds no locked margin. Op 17 refuses one that does; every operation that closes a position
-has to show that it leaves none (`pflMarginHeaderLedger` for today's operations).
+A position that is flat holds no locked margin: that is part of `Positions.Sane`, which every operation keeps. Op 17
+refuses one that does.
 -/
 set_option autoImplicit false
 

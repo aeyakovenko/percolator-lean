@@ -112,8 +112,8 @@ def Limits (m : Rec.Market) : Prop :=
   m.marketId ≠ 0 ∧ Lending m
 
 /-- **Sane**: true of everything the program made; every sentence here assumes it before a call and promises it after.
-    TO BE PROVED for the other instructions. The sums are about ALL portfolios and markets of the DEX together: if it
-    were said only for mine, a call for somebody else could break it for me. -/
+    PROVED for every history: `Proofs.Never.staysSane`. The sums are about ALL portfolios and markets of the DEX
+    together: if it were said only for mine, a call for somebody else could break it for me. -/
 def Sane (c : Chain) (pid dex : Pubkey) : Prop :=
   -- a sum in a market is at least the sum of its parts
   (∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf c pid dex p) →

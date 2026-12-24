@@ -29,7 +29,7 @@ structure Paid where
 open Claim in
 /-- Op 17. Data: `[17, place]`. The pay is the gain times the ratio, rounded down. The place is then empty.
 
-The position holds no locked margin: a flat position never does (`pflMarginHeaderLedger`). -/
+The position holds no locked margin: a flat position never does (`Audit.Positions.Sane`). -/
 @[inline] def claim (_ : UInt64) : Handler 2 (Fin Claim.count) 2 Seen Paid where
   targets := fun i => if i = 0 then mkt else pfl
   specs := [(mkt, Rec.Market.account { writable := true }),
