@@ -440,6 +440,55 @@ theorem left_after (r : RealCall) {c₁ c₂ : Chain}
   exact (answered i a info declared found writable ((same a member).symm ▸ owned) length).trans
     (written_back r ours i a info declared found writable).symm
 
+/-- The same for a call that wrote back what it was given, as `accepted_all` tells of a linked callee: the writable
+accounts hold what `left` holds, whoever owns them. -/
+theorem left_written (r : RealCall) {c₁ c₂ : Chain} {mem mem' : UInt64 → UInt8} {inv : CpiInvocation}
+    (same : ∀ a ∈ r.accounts, c₁.acctOrEmpty a.1 = r.start.acctOrEmpty a.1)
+    (shown : Presents mem inv r.program r.data r.accounts c₁) (run : r.cpi mem inv = (0, mem'))
+    (back : WrittenBack mem' inv r.accounts c₂) {a : Pubkey × Bool × Bool} (member : a ∈ r.accounts)
+    (writable : a.2.1 = true) :
+    CpiAccountSnapshot.of (c₂.acctOrEmpty a.1) = CpiAccountSnapshot.of (r.left.acctOrEmpty a.1) := by
+  have ours : Presents mem inv r.program r.data r.accounts r.start :=
+    { shown with
+      infos := shown.infos.trans (List.map_congr_left fun a member =>
+        congrArg CpiAccountSnapshot.of (same a member))
+      executable := fun i a info declared found plain =>
+        shown.executable i a info declared found ((same a (List.mem_of_getElem? declared)).symm ▸ plain) }
+  have here : memReadPubkey mem inv.progKeyPtr = r.program :=
+    pubkeyToBytes_injective ((memReadBytes_32_eq_pubkeyToBytes_mem _ _).symm.trans ours.program)
+  unfold cpi at run
+  rw [ite_eq_left here, ite_eq_left ours] at run
+  obtain rfl : r.written mem inv = mem' := congrArg Prod.snd run
+  obtain ⟨i, declared⟩ := List.getElem?_of_mem member
+  have lengths := congrArg List.length ours.infos
+  simp only [List.length_map] at lengths
+  obtain ⟨info, found⟩ : ∃ info, inv.infos[i]? = some info :=
+    ⟨_, List.getElem?_eq_getElem (lengths ▸ (List.getElem?_eq_some_iff.mp declared).1)⟩
+  have inside := List.mem_of_getElem? found
+  have eight : (8 : UInt64).toNat = 8 := rfl
+  have length (other : CpiAccountInfo) (member' : other ∈ inv.infos) :
+      memReadU64 (r.written mem inv) (other.lamportsPtr + 8) = other.dataLen := by
+    have low := (ours.placed member').low
+    have high := (ours.placed member').high
+    refine (word ours member' ?_ ?_).trans (ours.lengths other member').symm
+    all_goals rw [u64_add_toNat_noWrap (by omega), eight]
+    all_goals omega
+  have kept : KeptLength (r.written mem inv) inv info := by
+    refine ⟨UInt64.le_iff_toNat_le.mpr (size_at ours declared found ▸ r.small a member), length info inside,
+      fun other also shared => ?_⟩
+    have entry := (ours.slots other also).entry
+    have top : STACK_MEM_HI.toNat ≤ ACC_MEM_LO.toNat := by decide
+    have big : STACK_MEM_HI.toNat < 2 ^ 63 := by decide
+    have sixteen : (16 : UInt64).toNat = 16 := rfl
+    have stacked : memReadU64 (r.written mem inv) (other.infoPtr + 16) = memReadU64 mem (other.infoPtr + 16) := by
+      have at16 : (other.infoPtr + 16).toNat = other.infoPtr.toNat + 16 := by
+        rw [u64_add_toNat_noWrap (by omega), sixteen]
+      refine SplTokenSpecs.memReadU64_eq_of_span (by omega) fun x inside' => ?_
+      have := inside'.2
+      exact below ours (by omega)
+    rw [stacked, ours.stored other also, ours.lengths other also, shared, ← ours.lengths info inside]
+  exact (back i a info declared found writable kept).trans (written_back r ours i a info declared found writable).symm
+
 end RealCall
 end Percolator.Core.Proofs
 

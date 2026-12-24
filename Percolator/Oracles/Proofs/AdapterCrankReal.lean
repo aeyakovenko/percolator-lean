@@ -90,7 +90,7 @@ theorem priceAllowed : priceCall.Allowed := by
 
 theorem payment : ∃ r : RealCall, r.program = core ∧ r.data = request update ∧
     r.accounts = asked market authority ∧ r.start = start ∧
-    r.entry = Percolator.Core.program :=
+    r.entry = Percolator.Core.program ∧ r.left = priceCall.committed :=
   Percolator.Core.Proofs.PriceAnswers.payment priceCall rfl rfl rfl priceAllowed (by decide +kernel)
 
 /-! ### In general: the crank succeeds with the real Core -/
@@ -164,7 +164,7 @@ end
 theorem realExample : ∃ d : Crank, d.Allowed ∧
     CanonicalBump (Audit.AdapterInit.seeds d.adapter.key) d.pid d.authority.key d.adapter.before.pdaBump ∧
     d.TheRealCoreTakesIt ∧ Deployed d.core.key Percolator.Core.program d.cpi d.linked := by
-  obtain ⟨real, isCore, isData, isAccounts, isStart, isEntry⟩ := payment
+  obtain ⟨real, isCore, isData, isAccounts, isStart, isEntry, -⟩ := payment
   have policy : CpiPolicyNested pid real.cpi := by
     refine real.policy (isCore ▸ show core ≠ splTokenProgId by decide) (isCore ▸ show core ≠ systemProgId by decide) ?_
     rw [isAccounts, isStart]

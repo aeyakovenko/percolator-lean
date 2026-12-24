@@ -145,7 +145,7 @@ theorem payment (p : Price) {market oracle : Pubkey} {data : List UInt8} (sg : p
     (ix : p.ix = ⟨data.toArray⟩) (metas : p.metas = metasOf (asked market oracle)) (allowed : p.Allowed)
     (small : ∀ a ∈ asked market oracle, (p.c.acctOrEmpty a.1).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat) :
     ∃ r : RealCall, r.program = p.pid ∧ r.data = data ∧ r.accounts = asked market oracle ∧ r.start = p.c ∧
-      r.entry = Percolator.Core.program := by
+      r.entry = Percolator.Core.program ∧ r.left = p.committed := by
   have okay : p.ok := (price_works _).mpr allowed
   have key : p.mkt.key = market := by
     change (p.metas[0]'_).key = market
@@ -214,6 +214,6 @@ theorem payment (p : Price) {market oracle : Pubkey} {data : List UInt8} (sg : p
       rw [same]
       exact ⟨rfl, rfl, rfl⟩
   exact ⟨{ program := p.pid, entry := Percolator.Core.program, data := data, accounts := asked market oracle,
-           start := p.c, left := p.committed, ran := ran, kept := kept, small := small }, rfl, rfl, rfl, rfl, rfl⟩
+           start := p.c, left := p.committed, ran := ran, kept := kept, small := small }, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 end Percolator.Core.Proofs.PriceAnswers

@@ -142,7 +142,7 @@ end
 /-- A Crank on the reached chain succeeds, with the real Core deployed behind it. -/
 theorem crank : ∃ d : Crank, d.c = ready ∧ d.pid = ada.progId ∧ d.adapter.key = adapter ∧ d.market.key = market ∧
     d.facts.decides = .ok update ∧ d.ok ∧ Deployed coreId Percolator.Core.program d.cpi d.linked := by
-  obtain ⟨real, isCore, isData, isAccounts, isStart, isEntry⟩ :=
+  obtain ⟨real, isCore, isData, isAccounts, isStart, isEntry, isLeft⟩ :=
     Percolator.Core.Proofs.PriceAnswers.payment priceCall rfl rfl rfl priceAllowed (by decide +kernel)
   replace isCore : real.program = coreId := isCore
   have policy : CpiPolicyNested pid real.cpi := by
