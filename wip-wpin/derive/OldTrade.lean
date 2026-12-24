@@ -282,7 +282,7 @@ theorem reduce_fits {f : Fill} {c : Chain} (qty : 0 < f.qty) (price : f.price �
   have closes : ¬ f.bothClose c < f.qty := all ▸ Nat.lt_irrefl _
   have opens : ¬ 0 < f.bothOpen c := opened ▸ Nat.lt_irrefl _
   exact ⟨qty, price, first, status, fun _ => by omega, fun _ => short, fun h => absurd h opens,
-    fun h => absurd h closes, fun _ h => absurd h closes, fun h => absurd h opens⟩
+    fun h => absurd h opens, fun h => absurd h closes, fun _ h => absurd h closes, fun h => absurd h opens⟩
 
 /-- Such a call passes every check that is made before the trade. Who pays a price difference needs young prices. -/
 theorem reduce_allowed {t : Call} {f : Fill} (r : Reduces t f) (sane : Sane t.c t.pid t.dex.key)
@@ -344,7 +344,7 @@ theorem reduce_at_mark (works : ReducingAtTheMarkWorks) {t : Call} {f : Fill} (r
 /-- The old promise at any price. `pays`: what the new page asks of the one who pays the price difference. -/
 theorem reduce_works (works : TradingWorks) {t : Call} {f : Fill} (r : Reduces t f) (vault : Pubkey)
     (sane : Sane t.c t.pid t.dex.key) (backed : VaultCovers t.c t.pid t.dex.key vault)
-    (usual : ConstructiveChainAuto.LocalTxSetup t.c t.metas t.sg t.ix t.pid) (uncut : f.Uncut t.c)
+    (usual : ConstructiveChainAuto.LocalTxSetup t.c t.metas t.sg t.ix t.pid)
     (fits : cash t.c t.buyer.key + cash t.c t.seller.key + ((f.m t.c).realizedPool.toNat + (f.m t.c).insurance.toNat +
       (f.m t.c).rewardAccrued.toNat + (f.priceDiff t.c).natAbs : Int) < 2 ^ 64)
     (count : (f.m t.c).activeLegs.toNat ≤ 2 ^ 62)
@@ -353,9 +353,7 @@ theorem reduce_works (works : TradingWorks) {t : Call} {f : Fill} (r : Reduces t
   obtain ⟨buyer, seller⟩ := sides r.one
   obtain ⟨-, -, -, adds⟩ := closes_all (buyer.symm ▸ r.long) (seller.symm ▸ r.short)
   have allowed := reduce_allowed r sane fun p mine cost => (pays p mine cost).1
-  refine works t vault allowed sane backed usual ⟨fun g mem => ⟨?_, allowed.2.2.1 g mem⟩, ?_, ?_, fun p mine => ?_⟩
-  · obtain rfl := List.mem_singleton.mp (r.one ▸ mem)
-    exact uncut
+  refine works t vault allowed sane backed usual ⟨allowed.2.2.1, ?_, ?_, fun p mine => ?_⟩
   · rw [r.one]
     simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, no_fee (adds _)]
     omega
@@ -802,7 +800,7 @@ theorem works_reduced (works : TradingWorks) (does : WhatItDoes) {t : Call} {f :
     (count : (f.m t.c).activeLegs.toNat ≤ 2 ^ 62)
     (pays : ∀ p ∈ [t.buyer.key, t.seller.key], 0 < f.cost t.c p →
       Priced t.c p ∧ Affords t.c t.buyer.key t.seller.key p [f]) : t.ok ∧ ReducedState t f :=
-  have ok := reduce_works works r vault sane backed usual uncut fits count pays
+  have ok := reduce_works works r vault sane backed usual fits count pays
   ⟨ok, then_reduced does r sane notToken uncut ok⟩
 
 end Joined

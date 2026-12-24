@@ -171,7 +171,7 @@ theorem old_SettleEpochRejectsEarlyOrSettled (d : Call)
       d.c.slot.toNat < d.epoch.before.endSlot.toNat) : ¬ d.ok := fun ok => by
   have A := onlyIf d ok
   rcases bad with h | h | h
-  · exact absurd A.config.2.2.1 (by rw [h]; exact Nat.lt_irrefl 0)
+  · exact absurd A.config.2.1 (by rw [h]; exact Nat.lt_irrefl 0)
   · exact h A.epoch.2.2.1
   · exact Nat.not_le_of_lt h A.epoch.2.2.2
 

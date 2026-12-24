@@ -67,7 +67,7 @@ def Guards (d : Deal) : Prop :=
 
 theorem guards {d : Deal} {written : List Pubkey} (all : Sentences d written) : Guards d := by
   refine ⟨fun f mem => ?_, fun p hp => (all.2.2.2.1 p hp).2⟩
-  obtain ⟨qty, price, -, -, -, -, opens, young, band, -⟩ := (all.1 f mem).1
+  obtain ⟨qty, price, -, -, -, -, opens, -, young, band, -⟩ := (all.1 f mem).1
   exact ⟨qty, price, opens, young, band⟩
 
 /-! ### Op 11 -/
