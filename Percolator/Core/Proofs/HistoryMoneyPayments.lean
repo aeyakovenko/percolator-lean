@@ -183,7 +183,7 @@ theorem payIn (kind : Audit.PayIn.Goal) : OpMoney kind.op := by
   have done : call.ok := ok
   have allowed := Audit.PayIn.allowedOfOk kind call done
   obtain ⟨-, -, -, -, -, -, dexIs, takes, signed, vaultIs, -, -, -, -, -, -⟩ := allowed
-  have moved := (Audit.PayIn.tokensArrive kind call done).2.2.2
+  have moved := Audit.PayIn.tokensArrive kind call done
   obtain ⟨-, -, taken, -⟩ := Audit.PayIn.goalGetsIt kind call done
   have only := (Audit.PayIn.nothingElseChanges kind call done).1
   obtain ⟨record, dexOld, -⟩ := (Audit.PayIn.takes_iff ..).mp takes
@@ -220,7 +220,7 @@ theorem potPayout (pot : Audit.PotPayout.Pot) : OpMoney pot.op := by
   have done : call.ok := ok
   have allowed := Audit.PotPayout.onlyIf.1 pot call done
   obtain ⟨-, -, -, -, -, -, dexIs, isMkt, mine, -, -, -, vaultIs, -, -, destHas, vaultHas, -⟩ := allowed
-  have moved := (Audit.PotPayout.tokensArrive pot call done).2.2
+  have moved := Audit.PotPayout.tokensArrive pot call done
   have only := (Audit.PotPayout.nothingElseChanges pot call done).1
   obtain ⟨pays, -, is⟩ := Audit.PotPayout.onlyThisPotPays pot call done
   have dexNew : call.mkt.after.dex = call.dex.key := by

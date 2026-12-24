@@ -129,7 +129,7 @@ moved elsewhere, refresh both in the same transaction. Afterwards both are settl
 losses that the trade books cannot trade: such a position is for a liquidation. In a traded market no more is locked
 than the maintenance margin of what is left, and less only if no free money is left: the rest is free money. If it is
 not enough for all traded markets, this does not say which of them stays short. Op 23 asks more of the maker
-(`MakerWasUpToDate`). -/
+(`TradeOp23.Call.Allowed`). -/
 def NoHiddenLoss (d : Deal) : Prop := ∀ p ∈ [d.a, d.b], Ready d.before p d.fills ∧ Settled d.after p ∧
   ∀ l ∈ positions d.after p, l.market ∈ d.fills.map (·.market) →
     l.lockedMm ≤ l.cachedMm ∧ ((portfolioAt d.after p).capital = 0 ∨ l.lockedMm = l.cachedMm)

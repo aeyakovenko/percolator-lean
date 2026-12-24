@@ -57,7 +57,7 @@ theorem coreTakes (kind : PoolKind) {core dex market owner source mint vault tok
   have sized : (c.acctOrEmpty market).data.size = Percolator.Rec.Market.size.toNat := by
     cases kind
     all_goals exact takes.1.2.2.1
-  have paid := (Percolator.Core.Audit.PayIn.tokensArrive (goalOf kind) d ok).2.2.2
+  have paid := Percolator.Core.Audit.PayIn.tokensArrive (goalOf kind) d ok
   obtain ⟨got, ⟨live, only, size⟩, still, _⟩ := Percolator.Core.Audit.PayIn.goalGetsIt (goalOf kind) d ok
   have stays : (d.after.acctOrEmpty market).lamports ≠ 0 := by
     intro none

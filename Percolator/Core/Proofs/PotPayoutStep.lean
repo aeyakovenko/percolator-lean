@@ -15,7 +15,7 @@ theorem potPayout_step {pot : Pot} (d : Call pot) (ok : d.ok) : Step d.pid d.c d
   obtain ⟨pays, stays, is⟩ := onlyThisPotPays pot d ok
   have there : d.committed.acctOrEmpty d.mkt.key = d.after.acctOrEmpty d.mkt.key :=
     (d.after_survivor ok is.1).symm
-  refine step_of_payment d.mkt.key (sameRecord_market isMkt ?_ ?_) (tokensArrive pot d ok).2.2
+  refine step_of_payment d.mkt.key (sameRecord_market isMkt ?_ ?_) (tokensArrive pot d ok)
     fun k out => (nothingElseChanges pot d ok).1 k ?_
   · rw [there]
     exact is.2.2.1
@@ -31,7 +31,7 @@ theorem potPayout_step {pot : Pot} (d : Call pot) (ok : d.ok) : Step d.pid d.c d
 theorem potPayout_sane {pot : Pot} (d : Call pot) (ok : d.ok) (dex : Pubkey) (sane : Positions.Sane d.c d.pid dex) :
     Positions.Sane d.committed d.pid dex :=
   sane_payment (record := d.mkt.key) d ok (nothingElseChanges pot d ok).1 (by simp) (onlyThisPotPays pot d ok).2.2.1
-    (tokensArrive pot d ok).2.2 (staysSane pot d dex ok sane)
+    (tokensArrive pot d ok) (staysSane pot d dex ok sane)
 
 theorem saneOpStep_withdrawInsurance : SaneOpStep IxOp.withdrawInsurance :=
   saneOpStep_of_handler Percolator.Core.itself fun _ run ran _ _ _ sane =>

@@ -148,7 +148,7 @@ theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d
   obtain ⟨-, distinct, -, -, -, -, isDex, takes, signed, vaultIs, -, -, -, -, -, room⟩ := allowed
   obtain ⟨got, data, after, -⟩ := Audit.PayIn.goalGetsIt kind d ok
   obtain ⟨only, -⟩ := Audit.PayIn.nothingElseChanges kind d ok
-  obtain ⟨-, -, -, moves⟩ := Audit.PayIn.tokensArrive kind d ok
+  have moves := Audit.PayIn.tokensArrive kind d ok
   have moved := moves
   by_cases goal : k = d.goal.key
   · subst goal
@@ -209,7 +209,7 @@ theorem potPayout_kept {pot : Audit.PotPayout.Pot} (d : Audit.PotPayout.Call pot
   obtain ⟨-, distinct, -, -, -, -, isDex, isMkt, mine, key, signed, named, vaultIs, -⟩ := allowed
   obtain ⟨moneyAfter, data, after⟩ := Audit.PotPayout.onlyThisPotPays pot d ok
   obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot d ok
-  have moved := (Audit.PotPayout.tokensArrive pot d ok).2.2
+  have moved := Audit.PotPayout.tokensArrive pot d ok
   by_cases mkt : k = d.mkt.key
   · subst mkt
     rw [← show d.after.acctOrEmpty d.mkt.key = d.committed.acctOrEmpty d.mkt.key from d.after_survivor ok after.1]

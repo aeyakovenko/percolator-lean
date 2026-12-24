@@ -80,8 +80,8 @@ private theorem corePays {core dex market authority mint vault dest token : Pubk
   rw [amountIs] at record
   rw [← kept, committed] at size record
   rw [amountIs, committed] at paid
-  exact ⟨paid.2.2.destination.2.1, paid.2.2.destinationBytes, paid.2.2.arrived, paid.2.2.source.2.1,
-    paid.2.2.sourceBytes.2.1, paid.2.2.left, old, size, by rw [record]⟩
+  exact ⟨paid.destination.2.1, paid.destinationBytes, paid.arrived, paid.source.2.1, paid.sourceBytes.2.1, paid.left,
+    old, size, by rw [record]⟩
 
 private theorem claimRan : ∀ d : Call, d.ok → d.claim ≠ 0 → CoreIsDeployed d →
     ∃ c₀ after : Chain,

@@ -99,7 +99,7 @@ private theorem keptBy (d : Percolator.Core.Audit.PotPayout.Call .reward) (ok : 
     (d.committed.acctOrEmpty a.1).data.size = (chain.acctOrEmpty a.1).data.size := by
   have others := (Percolator.Core.Audit.PotPayout.nothingElseChanges .reward d ok).1
   have mkt := Percolator.Core.Audit.PotPayout.onlyThisPotPays .reward d ok
-  have paid := (Percolator.Core.Audit.PotPayout.tokensArrive .reward d ok).2.2
+  have paid := Percolator.Core.Audit.PotPayout.tokensArrive .reward d ok
   have keyAt : ∀ (i : Nat) (inside : i < d.metas.length) (inner : i < (metasOf claimAccounts).length),
       (d.metas[i]'inside).key = ((metasOf claimAccounts)[i]'inner).key := fun i _ _ => by simp only [metas]
   have seven : 7 ≤ d.metas.length := d.enough

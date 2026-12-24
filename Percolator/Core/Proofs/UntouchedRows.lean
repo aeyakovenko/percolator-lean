@@ -216,7 +216,7 @@ theorem deposit_same (kind : Audit.PayIn.Goal) : SameOpStep kind.op :=
     obtain ⟨-, -, -, -, -, -, -, takes, -, -, -, -, -, -, -, fits⟩ := allowed
     obtain ⟨got, -, after, same_places⟩ := Audit.PayIn.goalGetsIt kind call done
     obtain ⟨only, -⟩ := Audit.PayIn.nothingElseChanges kind call done
-    obtain ⟨-, -, -, moves⟩ := Audit.PayIn.tokensArrive kind call done
+    have moves := Audit.PayIn.tokensArrive kind call done
     refine of_keys (d := d) [call.goal.key, call.source.key, call.vault.key] only fun m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with first | same | same
@@ -257,7 +257,7 @@ theorem potPayout_same (pot : Audit.PotPayout.Pot) : SameOpStep pot.op :=
     have done : call.ok := ok
     have market := (Audit.PotPayout.onlyIf.1 pot call done)
     obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot call done
-    have moves := (Audit.PotPayout.tokensArrive pot call done).2.2
+    have moves := Audit.PotPayout.tokensArrive pot call done
     refine of_keys (d := d) [call.mkt.key, call.dest.key, call.vault.key] only fun m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with same | same | same

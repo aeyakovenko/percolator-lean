@@ -103,14 +103,11 @@ def NothingElseChanges : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
   d.OnlyChanges [d.goal.key, d.source.key, d.vault.key] ∧
   PaysIn d.calls d.source.key d.mint.key d.vault.key d.payer.key d.amount d.dex.before.decimals
 
-/-- 5. Only from an account that the payer may spend: its owner, or its delegate with an allowance that covers the
-    amount. Exactly the amount leaves it and arrives in the vault, in the token of the dex. `Transferred` also says what
-    stays the same in both accounts, of the chain right after the instruction (`committed`), before Solana removes
-    accounts without lamports. -/
+/-- 5. Exactly the amount leaves the paying account and arrives in the vault, in the token of the dex. `Transferred` also
+    says that the payer owns the paying account, or is its delegate with an allowance that covers the amount, and what
+    stays the same in both accounts. It speaks of the chain right after the instruction (`committed`), before Solana
+    removes accounts without lamports. -/
 def TokensArrive : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
-  IsTokenAccount d.c d.dex.before.quoteMint d.source.key ∧ IsTokenAccount d.c d.dex.before.quoteMint d.vault.key ∧
-  (d.source.old.splOwner = d.payer.key ∨ (d.source.old.splDelegateOpt = 1 ∧ d.source.old.splDelegateKey = d.payer.key ∧
-    d.amount.toNat ≤ d.source.old.splAllowance.toNat)) ∧
   Transferred d.c d.committed d.dex.before.quoteMint d.source.key d.vault.key d.payer.key d.amount
 
 def Promises : Prop := OnlyIf ∧ Works ∧ GoalGetsIt ∧ NothingElseChanges ∧ TokensArrive

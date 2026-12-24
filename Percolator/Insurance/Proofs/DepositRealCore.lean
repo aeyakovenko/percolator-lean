@@ -129,7 +129,7 @@ theorem kept (kind : PoolKind) : ∀ a ∈ asked,
     ((payment kind).committed.acctOrEmpty a.1).data.size = ((chain kind).acctOrEmpty a.1).data.size := by
   intro a _
   have ok := paymentOk kind
-  have moved := (Percolator.Core.Audit.PayIn.tokensArrive _ _ ok).2.2.2
+  have moved := Percolator.Core.Audit.PayIn.tokensArrive _ _ ok
   obtain ⟨_, ⟨live, only, size⟩, _, _⟩ := Percolator.Core.Audit.PayIn.goalGetsIt _ _ ok
   have rest := (Percolator.Core.Audit.PayIn.nothingElseChanges _ _ ok).1
   unfold Attempt.OnlyChanges at rest

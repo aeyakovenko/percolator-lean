@@ -119,7 +119,7 @@ theorem potPayout (pot : Audit.PotPayout.Pot) :
       { d with enough := Nat.le_of_eq (Audit.PotPayout.exactCount pot d ok).symm }
     have market := Audit.PotPayout.onlyIf.1 pot call ok
     obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot call ok
-    have moves := (Audit.PotPayout.tokensArrive pot call ok).2.2
+    have moves := Audit.PotPayout.tokensArrive pot call ok
     refine .of_keys is [call.mkt.key, call.dest.key, call.vault.key] only fun m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with same | same | same
@@ -182,7 +182,7 @@ theorem deposit (kind : Audit.PayIn.Goal) :
     obtain ⟨-, -, -, -, -, -, -, takes, -, -, -, -, -, -, -, fits⟩ := Audit.PayIn.onlyIf.1 kind call ok
     obtain ⟨got, -, after, -⟩ := Audit.PayIn.goalGetsIt kind call ok
     obtain ⟨only, -⟩ := Audit.PayIn.nothingElseChanges kind call ok
-    obtain ⟨-, -, -, moves⟩ := Audit.PayIn.tokensArrive kind call ok
+    have moves := Audit.PayIn.tokensArrive kind call ok
     refine .of_keys is [call.goal.key, call.source.key, call.vault.key] only fun m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with same | same | same

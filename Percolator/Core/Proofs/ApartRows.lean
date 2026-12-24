@@ -265,7 +265,7 @@ theorem deposit (kind : Audit.PayIn.Goal) :
     obtain ⟨-, -, -, -, -, -, -, takes, -, vaultIs, -⟩ := Audit.PayIn.allowedOfOk kind call done
     obtain ⟨-, -, taken, -⟩ := Audit.PayIn.goalGetsIt kind call done
     have only := (Audit.PayIn.nothingElseChanges kind call done).1
-    have moved := (Audit.PayIn.tokensArrive kind call done).2.2.2
+    have moved := Audit.PayIn.tokensArrive kind call done
     obtain ⟨was, dexOld, -⟩ := (Audit.PayIn.takes_iff ..).mp takes
     obtain ⟨now, dexNew, -⟩ := (Audit.PayIn.takes_iff ..).mp taken
     have there : call.committed.acctOrEmpty call.goal.key = call.after.acctOrEmpty call.goal.key :=
@@ -311,7 +311,7 @@ theorem potPayout (pot : Audit.PotPayout.Pot) :
     have done : call.ok := g.ok
     obtain ⟨-, -, -, -, -, -, -, isMkt, mine, key, signs, -, vaultIs, -, -, -, -, -, enough⟩ :=
       Audit.PotPayout.onlyIf.1 pot call done
-    have moved := (Audit.PotPayout.tokensArrive pot call done).2.2
+    have moved := Audit.PotPayout.tokensArrive pot call done
     have only := (Audit.PotPayout.nothingElseChanges pot call done).1
     obtain ⟨pays, -, is⟩ := Audit.PotPayout.onlyThisPotPays pot call done
     have there : call.committed.acctOrEmpty call.mkt.key = call.after.acctOrEmpty call.mkt.key :=

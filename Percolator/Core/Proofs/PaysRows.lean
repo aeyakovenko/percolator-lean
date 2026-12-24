@@ -305,7 +305,7 @@ theorem deposit_pays (kind : Audit.PayIn.Goal) : PaysOpStep kind.op :=
     obtain ⟨-, -, -, -, -, -, -, takes, -, -, -, -, -, -, -, fits⟩ := allowed
     obtain ⟨got, -, after, -⟩ := Audit.PayIn.goalGetsIt kind call done
     obtain ⟨only, -⟩ := Audit.PayIn.nothingElseChanges kind call done
-    obtain ⟨-, -, -, moves⟩ := Audit.PayIn.tokensArrive kind call done
+    have moves := Audit.PayIn.tokensArrive kind call done
     refine of_keys (d := d) [call.goal.key, call.source.key, call.vault.key] only falls fun m => .inl ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with first | rfl | rfl
@@ -356,7 +356,7 @@ theorem potPayout_pays (pot : Audit.PotPayout.Pot) : PaysOpStep pot.op :=
     have done : call.ok := ok
     obtain ⟨-, -, -, -, -, -, -, -, -, key, signed, -⟩ := Audit.PotPayout.onlyIf.1 pot call done
     obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot call done
-    have moves := (Audit.PotPayout.tokensArrive pot call done).2.2
+    have moves := Audit.PotPayout.tokensArrive pot call done
     refine of_keys (d := d) [call.mkt.key, call.dest.key, call.vault.key] only falls fun m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
     rcases m with first | rfl | rfl

@@ -239,7 +239,7 @@ theorem payIn_owes {kind : Goal} (d : Audit.PayIn.Call kind) (ok : d.ok) (dex k 
   obtain ⟨-, -, -, -, -, -, -, takes, -⟩ := allowed
   obtain ⟨got, data, after, legs⟩ := Audit.PayIn.goalGetsIt kind d ok
   obtain ⟨only, -⟩ := Audit.PayIn.nothingElseChanges kind d ok
-  obtain ⟨-, -, -, moves⟩ := Audit.PayIn.tokensArrive kind d ok
+  have moves := Audit.PayIn.tokensArrive kind d ok
   have out : ∀ a ∉ [d.goal.key, d.source.key, d.vault.key], d.after.acctOrEmpty a = d.c.acctOrEmpty a :=
     fun a not => d.after_of_onlyChanges ok only not
   refine of_accounts owes [d.goal.key, d.source.key, d.vault.key] out ?_ fun index_ a m => ?_
@@ -330,7 +330,7 @@ theorem potPayout_owes {pot : Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok) (d
   obtain ⟨-, -, -, -, -, -, -, isMkt, -⟩ := Audit.PotPayout.onlyIf.1 pot d ok
   obtain ⟨now, -, after⟩ := Audit.PotPayout.onlyThisPotPays pot d ok
   obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot d ok
-  have moves := (Audit.PotPayout.tokensArrive pot d ok).2.2
+  have moves := Audit.PotPayout.tokensArrive pot d ok
   have moved : marketAt d.after d.mkt.key = pot.take (marketAt d.c d.mkt.key) d.amount := now
   have first : (d.c.acctOrEmpty d.dest.key).data.size = 165 ∧ (d.committed.acctOrEmpty d.dest.key).data.size = 165 :=
     ⟨moves.destination.2.1, moves.destinationBytes.2.1.trans moves.destination.2.1⟩

@@ -113,8 +113,7 @@ theorem good_answer (size : MatcherAnswerAt.size ≤ t.ctx.new.data.size)
 
 theorem whatItDoes : WhatItDoes := fun t h => by
   obtain ⟨d, -, -, -, quotes⟩ := done t h.1 h.2.1
-  exact ⟨TradePage.sentences d h.2.1 h.2.2, asked_ok h.2.1 h.2.2 d quotes, TradeWithMatcherRun.signed t h.1 h.2.1,
-    d.maker (List.cons_ne_nil _ _)⟩
+  exact ⟨TradePage.sentences d h.2.1 h.2.2, asked_ok h.2.1 h.2.2 d quotes, TradeWithMatcherRun.signed t h.1 h.2.1⟩
 
 theorem onlyGoodAnswers : OnlyGoodAnswers := fun t h => by
   obtain ⟨-, size, first, number_, quotes⟩ := done t h.1 h.2.1

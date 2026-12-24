@@ -425,7 +425,7 @@ theorem tokensArrive : TokensArrive := by
   have mintIs := p.linked.mintIs
   rw [← p.same] at mintIs
   rw [← p.same, ← p.same, ← p.same, ← p.same, ← mintIs] at paid
-  exact ⟨paid.source, paid.destination, paid.allowed, paid⟩
+  exact paid
 
 /-! ### The money, and what stays true -/
 
@@ -439,7 +439,7 @@ theorem books (kind : Goal) (d : Call kind) (ok : d.ok)
     MoneyBooked d.pid d.dex.key d.vault.key [d.goal.key] d.c d.after ∧
     ∀ dex vault, dex ≠ d.dex.key → vault ≠ d.vault.key → Locked d.c d.pid d.sg vault →
       MoneyBooked d.pid dex vault [] d.c d.after := by
-  have moved := (tokensArrive kind d ok).2.2.2
+  have moved := tokensArrive kind d ok
   have vaultOld : (d.c.acctOrEmpty d.vault.key).data.size = 165 := moved.destination.2.1
   have vaultNow : (d.after.acctOrEmpty d.vault.key).data.size = 165 := by
     rw [← stays]
@@ -607,7 +607,7 @@ theorem theMoneyIsThere :
     ∀ dex vault, dex ≠ d.dex.key → vault ≠ d.vault.key → Locked d.c d.pid d.sg vault →
       MoneyBooked d.pid dex vault [] d.c d.after := by
   intro kind d ok funded
-  have moved := (tokensArrive kind d ok).2.2.2
+  have moved := tokensArrive kind d ok
   refine books kind d ok (d.after_acct ok (.inl ?_)).symm
   obtain ⟨-, has, -⟩ := funded
   by_cases native : (d.c.acctOrEmpty d.source.key).splIsNative = 0

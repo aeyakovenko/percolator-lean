@@ -121,7 +121,7 @@ theorem deposit_market (kind : Audit.PayIn.Goal) :
     obtain ⟨-, -, -, -, -, -, -, takes, -⟩ := Audit.PayIn.onlyIf.1 kind call done
     obtain ⟨got, -, after, -⟩ := Audit.PayIn.goalGetsIt kind call done
     obtain ⟨only, -⟩ := Audit.PayIn.nothingElseChanges kind call done
-    obtain ⟨-, -, -, moves⟩ := Audit.PayIn.tokensArrive kind call done
+    have moves := Audit.PayIn.tokensArrive kind call done
     refine of_keys statuses [call.goal.key, call.source.key, call.vault.key]
       (fun k out => call.after_of_onlyChanges done only out) fun k m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
@@ -169,7 +169,7 @@ theorem potPayout_market (pot : Audit.PotPayout.Pot) : MarketOpStep pot.op :=
     obtain ⟨-, -, -, -, -, -, -, isMkt, -⟩ := Audit.PotPayout.onlyIf.1 pot call done
     obtain ⟨now, -, after⟩ := Audit.PotPayout.onlyThisPotPays pot call done
     obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot call done
-    have moves := (Audit.PotPayout.tokensArrive pot call done).2.2
+    have moves := Audit.PotPayout.tokensArrive pot call done
     refine of_keys statuses [call.mkt.key, call.dest.key, call.vault.key]
       (fun k out => call.after_of_onlyChanges done only out) fun k m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m

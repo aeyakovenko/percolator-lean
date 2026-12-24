@@ -382,7 +382,7 @@ theorem shown6 : let e := TxEntry.ours trade.metas [annKey] trade.ix trade.calls
     Grew (chain named) (chain matched) bob ∧ (portfolioAt (chain named) bob).owner ∉ [annKey] ∧
     Consented (chain named) bob e := by
   refine ⟨⟨named_reached, by decide +kernel, step_of trade rfl rfl (by decide +kernel) trade_does.1 trade_does.2⟩,
-    by decide +kernel, ?_, by decide +kernel, (TradeWithMatcherPage.whatItDoes trade happened).2.2.1.consent.2⟩
+    by decide +kernel, ?_, by decide +kernel, (TradeWithMatcherPage.whatItDoes trade happened).2.2.consent.2⟩
   obtain ⟨l, member, side⟩ := matched_bob
   refine ⟨l, member, side, ?_⟩
   rw [named_bob]

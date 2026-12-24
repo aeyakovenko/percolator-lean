@@ -54,7 +54,7 @@ theorem destPaid (d : Percolator.Core.Audit.PotPayout.Call .reward) (ok : d.ok)
     (start : d.c = chain) :
     Percolator.Core.Audit.OnlyBalance (chain.acctOrEmpty abiWDestKey) (d.committed.acctOrEmpty abiWDestKey) ∧
     (chain.acctOrEmpty abiWDestKey).splAmount.toNat ≤ (d.committed.acctOrEmpty abiWDestKey).splAmount.toNat := by
-  have paid := (Percolator.Core.Audit.PotPayout.tokensArrive .reward d ok).2.2
+  have paid := Percolator.Core.Audit.PotPayout.tokensArrive .reward d ok
   have seven : 7 ≤ d.metas.length := d.enough
   have destKey : d.dest.key = abiWDestKey := by
     have at_ : (d.metas[5]'(by omega)).key = ((metasOf claimAccounts)[5]'(by decide)).key := by simp only [metas]

@@ -107,10 +107,6 @@ def MatcherAnswers (cpi : VerifyCpiHandler) (c : Chain) (matcher ctx taker maker
     (c₂.acctOrEmpty ctx).lamports ≠ 0 ∧
     Answered c maker ctx os answer ∧ WithinLimits os answer ∧ CanTrade c taker maker (fillsAt taker maker os answer)
 
-/-- 5, for the maker: up to date BEFORE the call in all their markets, the traded ones too. A matcher sees settled
-numbers of the portfolio that it trades for, and needs no check of its own for that. -/
-def MakerWasUpToDate (d : Deal) : Prop := Fresh d.before d.b []
-
 /-! ### The call -/
 
 accounts Accounts := dex, taker, takerOwner, maker, matcher, ctx, instructions
@@ -154,7 +150,8 @@ def Allowed : Prop :=
   -- a limit, in a market that has had its first price and is not resolved
   (∀ o ∈ t.orders, o.price ≠ 0 ∧ 0 < (marketAt t.c o.market).markPrice ∧
     ((marketAt t.c o.market).status = STATUS_ACTIVE ∨ (marketAt t.c o.market).status = STATUS_WINDDOWN)) ∧
-  -- 5: the taker is up to date in the markets that are not traded, the maker in all
+  -- 5: the taker is up to date in the markets that are not traded, the maker in all. So a matcher sees settled numbers
+  -- of the portfolio that it trades for, and needs no check of its own for that.
   Fresh t.c t.taker.key (t.orders.map (·.market)) ∧ Fresh t.c t.maker.key [] ∧
   EightPlaces t.c t.taker.key (t.orders.map (·.market)) ∧ EightPlaces t.c t.maker.key (t.orders.map (·.market))
 end Call
@@ -166,8 +163,7 @@ def OnlyIf : Prop := ∀ t : Call, t.Happened → t.Allowed
 /-- What every successful call did: the sentences of every trade, no more than was asked, and both gave their
 consent. -/
 def WhatItDoes : Prop := ∀ t : Call, t.Happened →
-  Sentences t.deal [t.ctx.key] ∧ Asked t.deal (asked t.orders) ∧ Signed t.deal (.ours t.metas t.sg t.ix t.calls) ∧
-  MakerWasUpToDate t.deal
+  Sentences t.deal [t.ctx.key] ∧ Asked t.deal (asked t.orders) ∧ Signed t.deal (.ours t.metas t.sg t.ix t.calls)
 
 /-- 14. The matcher is called once. -/
 def AskedOnce : Prop := ∀ t : Call, t.Happened →

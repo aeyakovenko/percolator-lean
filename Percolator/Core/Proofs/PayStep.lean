@@ -17,7 +17,7 @@ private theorem payIn_step {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind)
   obtain ⟨got, -, after, -⟩ := Audit.PayIn.goalGetsIt kind d ok
   have there : d.committed.acctOrEmpty d.goal.key = d.goal.new :=
     (d.after_survivor ok (show (d.after.acctOrEmpty d.goal.key).lamports ≠ 0 by cases kind <;> exact after.1.1)).symm
-  refine step_of_payment d.goal.key ?_ (Audit.PayIn.tokensArrive kind d ok).2.2.2
+  refine step_of_payment d.goal.key ?_ (Audit.PayIn.tokensArrive kind d ok)
     (Audit.PayIn.nothingElseChanges kind d ok).1
   cases kind with
   | portfolio =>
@@ -46,7 +46,7 @@ private theorem payIn_sane {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind)
   obtain ⟨-, -, after, -⟩ := Audit.PayIn.goalGetsIt kind d ok
   exact sane_payment (record := d.goal.key) d ok (Audit.PayIn.nothingElseChanges kind d ok).1 (by simp)
     (show d.goal.new.lamports ≠ 0 by cases kind <;> exact after.1.1)
-    (Audit.PayIn.tokensArrive kind d ok).2.2.2 (Audit.PayIn.staysSane kind d dex ok sane)
+    (Audit.PayIn.tokensArrive kind d ok) (Audit.PayIn.staysSane kind d dex ok sane)
 
 theorem saneOpStep_depositCollateral : SaneOpStep IxOp.depositCollateral :=
   saneOpStep_of_handler Percolator.Core.itself

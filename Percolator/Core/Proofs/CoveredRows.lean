@@ -90,7 +90,7 @@ theorem deposit_covered (kind : Audit.PayIn.Goal) : CoveredStep kind.op :=
     obtain ⟨-, -, -, -, -, -, -, takes, -⟩ := Audit.PayIn.onlyIf.1 kind call done
     obtain ⟨-, -, -, legs⟩ := Audit.PayIn.goalGetsIt kind call done
     obtain ⟨only, -⟩ := Audit.PayIn.nothingElseChanges kind call done
-    obtain ⟨-, -, -, moves⟩ := Audit.PayIn.tokensArrive kind call done
+    have moves := Audit.PayIn.tokensArrive kind call done
     refine of_keys [call.goal.key, call.source.key, call.vault.key]
       (fun k out => call.after_of_onlyChanges done only out) fun m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m
@@ -128,7 +128,7 @@ theorem potPayout_covered (pot : Audit.PotPayout.Pot) : CoveredStep pot.op :=
     have done : call.ok := ok
     have market := (Audit.PotPayout.onlyIf.1 pot call done).2.2.2.2.2.2.2.1
     obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot call done
-    have moves := (Audit.PotPayout.tokensArrive pot call done).2.2
+    have moves := Audit.PotPayout.tokensArrive pot call done
     refine of_keys [call.mkt.key, call.dest.key, call.vault.key]
       (fun k out => call.after_of_onlyChanges done only out) fun m => ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m

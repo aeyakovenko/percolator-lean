@@ -99,10 +99,6 @@ theorem tradesNothing : TradesNothing d := by
   · exact kept _ rfl written.first
   · exact kept _ rfl written.second
 
-omit sane in
-/-- 5, for the maker of Op 23. -/
-theorem makerWasUpToDate (op23 : matcher ≠ []) : TradeOp23.MakerWasUpToDate d := done.maker op23
-
 /-- All of them, as the two call pages ask for them. -/
 theorem sentences (notToken : NotATokenProgram d.pid) : Sentences d matcher :=
   ⟨onlyWhatFits done sane, positionsMove done sane, exactCost done sane, moreNeedsAll done sane,

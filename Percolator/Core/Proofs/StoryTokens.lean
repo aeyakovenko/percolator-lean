@@ -158,7 +158,7 @@ theorem pay_step (small : Small w) (kind : Goal) (goal who from_ : Pubkey) (n : 
     (show 7 ≤ MAX_TX_ACCOUNTS by decide) (show 9 ≤ _ by decide) once
   have ok : d.ok := PayIn.works kind d allowed ready set
   obtain ⟨got, onlyData, takes, places⟩ := goalGetsIt kind d ok
-  obtain ⟨-, -, -, moved⟩ := tokensArrive kind d ok
+  have moved := tokensArrive kind d ok
   have amount : d.amount = n := amount_reads _ _
   have before : d.goal.old = o.at_ goal := holds was
   have from_was : d.c.acctOrEmpty from_ = (tokensOf who had).at_ from_ := holds source

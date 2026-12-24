@@ -124,7 +124,6 @@ def NothingElseChanges : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
     same in both token accounts, of the chain right after the instruction (`committed`), before Solana removes accounts
     without lamports. -/
 def TokensArrive : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
-  IsTokenAccount d.c d.dex.before.quoteMint d.vault.key ∧ IsTokenAccount d.c d.dex.before.quoteMint d.dest.key ∧
   Transferred d.c d.committed d.dex.before.quoteMint d.vault.key d.dest.key d.vault.key d.amount
 
 def Promises : Prop := OnlyIf ∧ Works ∧ OnlyThisPotPays ∧ NothingElseChanges ∧ TokensArrive
