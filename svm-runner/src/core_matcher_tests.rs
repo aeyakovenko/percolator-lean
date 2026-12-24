@@ -305,3 +305,47 @@ fn out_through_a_resting_order() {
     w.check();
     assert_eq!(w.all_withdraw([&ann, &book.owner]), [20 * U, 55 * U]);
 }
+
+/// A side is cut, so a position is not a whole number of contracts. The matcher is told it rounded down, the same as a
+/// fill counts it: a matcher that fills exactly the told contracts leaves its maker flat, and not on the other side.
+#[test]
+fn a_fill_of_the_told_contracts_closes_a_cut_position() {
+    let mut w = World::new();
+    let btc = w.market_with(&Terms { im_bps: 1_050, ..w.terms() });
+    w.donate(DEPOSIT_BUFFER, btc, 50 * U);
+    let program = Address::new_unique();
+    w.svm.add_program(program, &elf("test_matcher.so")).unwrap();
+    let context = create_prog_acc(&mut w.svm, &program, PROP_AMM_SIZE);
+    let amm = Amm { program, context, owner: w.owner(1_000 * U) };
+    let choose = ix_set_portfolio_matcher(w.core, amm.owner.pfl, amm.owner.kp.pubkey(), Some(context));
+    w.send(choose, &[&amm.owner.kp]).unwrap();
+    let (ann, cat) = (w.owner(46 * U), w.owner(300 * U));
+    let (dan, eve, bob) = (w.owner(300 * U), w.owner(300 * U), w.owner(300 * U));
+    // the maker is short 10 of 13
+    w.trade(btc, &ann, &amm.owner, 4 * U).unwrap();
+    w.trade(btc, &cat, &amm.owner, 6 * U).unwrap();
+    w.trade(btc, &eve, &dan, 3 * U).unwrap();
+    // Ann owes more than she has: the short side is cut to 9 contracts for 13 units
+    w.prices_without_keeper(&[(btc, 88 * U)]);
+    w.send(w.whole_portfolio_ix(vec![12, 0], ann.pfl), &[]).unwrap();
+    w.keeper();
+
+    let mut send = |w: &mut World, status: u32, units: u64| {
+        let mut account = w.svm.get_account(&context).unwrap();
+        account.data[..4].copy_from_slice(&MARKER.to_le_bytes());
+        account.data[4..8].copy_from_slice(&status.to_le_bytes());
+        for (at, word) in [(200, 88 * U), (208, units), (216, 1)] {
+            account.data[at..at + 8].copy_from_slice(&word.to_le_bytes());
+        }
+        w.svm.set_account(context, account).unwrap();
+        let ask = Ask { limit: 88 * U, ..sell(btc, units) };
+        fill(w, &amm, &bob, &[ask])
+    };
+    // the request says what the maker has; a refused answer changes nothing
+    send(&mut w, 7, U).unwrap_err();
+    let had = told(&w)[0].maker_contracts;
+    assert_eq!(had, 10 * U * 9 / 13); // 6.923076, not 6.923077
+    send(&mut w, 0, had).unwrap();
+    assert_eq!(w.units(&amm.owner, btc), 0);
+    w.check();
+}
