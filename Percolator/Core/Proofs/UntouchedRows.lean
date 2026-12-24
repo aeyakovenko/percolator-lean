@@ -212,7 +212,7 @@ theorem withdraw_left : UntouchedOpStep IxOp.withdrawCollateral :=
     · exact (not_sized is same q.paid.source.2.1 (by decide)).elim
 
 theorem deposit_same (kind : Audit.PayIn.Goal) : SameOpStep kind.op :=
-  same_of_handler routed fun d ok dex p sane is => by
+  same_of_handler Percolator.Core.itself fun d ok dex p sane is => by
     let call : Audit.PayIn.Call kind := { d with enough := Nat.le_of_eq (Audit.PayIn.exactCount kind d ok).symm }
     have done : call.ok := ok
     have allowed := Audit.PayIn.onlyIf.1 kind call done
@@ -254,7 +254,7 @@ theorem deposit_same (kind : Audit.PayIn.Goal) : SameOpStep kind.op :=
 
 open Percolator.Core.Audit.PotPayout in
 theorem potPayout_same (pot : Audit.PotPayout.Pot) : SameOpStep pot.op :=
-  same_of_handler routed fun d ok dex p sane is => by
+  same_of_handler Percolator.Core.itself fun d ok dex p sane is => by
     let call : Audit.PotPayout.Call pot :=
       { d with enough := Nat.le_of_eq (Audit.PotPayout.exactCount pot d ok).symm }
     have done : call.ok := ok
