@@ -104,3 +104,4 @@ wsteps-derive
 wpin-example-works
 w140-history
 core-switch-next
+wpin-old-trade
