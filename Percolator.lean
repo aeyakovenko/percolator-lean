@@ -198,6 +198,7 @@ import Percolator.Oracles.Proofs.AdapterCrank
 import Percolator.Oracles.Proofs.AdapterCrankProgram
 import Percolator.Oracles.Proofs.AdapterInit
 import Percolator.Oracles.Proofs.AdapterOldPromises
+import Percolator.Oracles.Proofs.AdapterHistory
 import Percolator.Oracle.Impl.Adapter
 import Percolator.Oracles.Proofs.AdapterReadU128
 import Percolator.Oracles.Proofs.AdapterRecord
