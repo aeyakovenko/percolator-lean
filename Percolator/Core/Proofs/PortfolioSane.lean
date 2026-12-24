@@ -414,11 +414,11 @@ theorem lending_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {l : 
         unfold funds
         rw [none_]
         simp
-      unfold Call.paid
+      unfold Call.paid Positions.payable
       dsimp only
       split
-      · next can => omega
       · exact Nat.zero_le _
+      split <;> omega
     exact zero _ (by omega)
 
 theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : Pubkey)
@@ -550,8 +550,8 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
           (old.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2).1 was
         have unpaid : r.paid l = 0 := by
           have closed_ : STATUS_RESOLVED ≠ STATUS_ACTIVE := by decide
-          unfold Call.paid Call.m
-          exact ite_eq_right fun p => closed_ (was.symm.trans p.1)
+          unfold Call.paid Positions.payable Call.m
+          exact if_pos fun p => closed_ (was.symm.trans p)
         have money := (marketMoney r which h l m).2.2.1
         unfold Call.m at money
         rw [unpaid, none_] at money

@@ -17,11 +17,12 @@ open Percolator.Core.Impl.TradeFill
 open Percolator.Core.Impl.Settle (Terms Pool payGains)
 
 /-- If a market that cannot pay is asked for another gain, it still cannot. -/
-theorem still_cannot {t : Terms} {p p' : Pool} {x x' : Impl.Settle.Trader} (h : (payGains inPart t p x).eval = .ok (p', x'))
+theorem still_cannot {t : Terms} {p p' : Pool} {x x' : Impl.Settle.Trader} (h : (payGains false t p x).eval = .ok (p', x'))
     (cannot : ¬ Portfolio.CanPay t p) : ¬ Portfolio.CanPay t p' := by
   have exact_ := Portfolio.payGains_exact h
   dsimp only at exact_
-  rw [ite_eq_right (show ¬ (t.active = true ∧ p.owed.toNat ≤ Portfolio.fundsOf t p) from cannot)] at exact_
+  rw [ite_eq_right (show ¬ (t.active = true ∧ p.owed.toNat ≤ Portfolio.fundsOf t p) from cannot),
+    ite_eq_right (show ¬ (t.active = true ∧ false = true) from fun c => Bool.false_ne_true c.2)] at exact_
   obtain ⟨-, -, -, flows, owed⟩ := exact_
   have c := flows.cash
   have i := flows.insurance

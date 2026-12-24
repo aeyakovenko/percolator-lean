@@ -609,11 +609,11 @@ theorem accepted (bounds : AgaveTxBounds c ms sg ix) {b : OfferCall.Asked Read S
   have upP : Positions.UpToDate c p := by
     refine up_to_date sane B.taker (a := 2) (x := x) B.read.1 B.accts B.coveredT fun f mem => ?_
     have L := B.passed.looked f mem
-    exact ⟨L.taker, _, L.paid, fun zero => (or_zero zero).1⟩
+    exact ⟨L.taker, (unpayable _ L.paid).1⟩
   have upQ : Positions.UpToDate c q := by
     refine up_to_date sane B.loser (a := 1) (x := x) B.read.2.2.2.2.1 B.accts B.coveredL fun f mem => ?_
     have L := B.passed.looked f mem
-    exact ⟨L.loser, _, L.paid, fun zero => (or_zero zero).2⟩
+    exact ⟨L.loser, (unpayable _ L.paid).2⟩
   have young_ : (b.state.flags >>> 32 &&& 1 == 0 &&
       Impl.Portfolio.young (Impl.TradeRecords.termsOf (row.eval e.acct.data).w).mark b.state.slot
         (row.eval e.acct.data).lastSlot (row.eval e.acct.data).maxStale) =

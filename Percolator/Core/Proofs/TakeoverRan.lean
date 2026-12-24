@@ -232,8 +232,8 @@ structure Looked (c : Chain) (p q : Pubkey) (capT capL : UInt64) (e : TrailEntry
     capT).eval = .ok ()
   loser : (Impl.TradeRecords.upToDate (Impl.TradeRecords.marketAsk.eval e.acct.data) (TradeDone.read c q e.key)
     capL).eval = .ok ()
-  paid : (noPayableGain (Impl.TradeRecords.marketAsk.eval e.acct.data)
-    ((TradeDone.read c p e.key).unpaid ||| (TradeDone.read c q e.key).unpaid)).eval = .ok ()
+  paid : (noPayableGain (Impl.TradeRecords.marketAsk.eval e.acct.data) (TradeDone.read c p e.key).unpaid
+    (TradeDone.read c q e.key).unpaid).eval = .ok ()
 
 /-- What one entry does to what is carried. `asks` is what the data asks for here. -/
 structure Step (c : Chain) (p q : Pubkey) (a : Read) (asks : UInt64) (e : TrailEntry) (s s' : St) : Prop where
@@ -849,42 +849,48 @@ theorem settled_of {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
           (by change l.cachedMm.toNat = _; rw [mmEq]; exact margin)
           (by change l.cachedIm.toNat = _; rw [imEq]; exact initial)
 
-/-- What passed `noPayableGain` is no gain, or its market cannot pay. -/
-theorem unpayable (d : ByteArray) {u : UInt64}
-    (ran : (noPayableGain (Impl.TradeRecords.marketAsk.eval d) u).eval = .ok ()) :
-    u = 0 ∨ ¬ Positions.CanPay (Rec.Market.readBytes d) := by
+theorem or_zero {a b : UInt64} (h : a ||| b = 0) : a = 0 ∧ b = 0 := by
+  have := congrArg UInt64.toNat h
+  rw [UInt64.toNat_or] at this
+  exact ⟨UInt64.toNat_inj.mp (Nat.or_eq_zero_iff.mp this).1, UInt64.toNat_inj.mp (Nat.or_eq_zero_iff.mp this).2⟩
+
+/-- What passed `noPayableGain`: nothing of either gain is payable. -/
+theorem unpayable (d : ByteArray) {a b : UInt64}
+    (ran : (noPayableGain (Impl.TradeRecords.marketAsk.eval d) a b).eval = .ok ()) :
+    Positions.payable (Rec.Market.readBytes d) (Rec.Market.readBytes d).totalPosPnl.toNat a.toNat = 0 ∧
+    Positions.payable (Rec.Market.readBytes d) (Rec.Market.readBytes d).totalPosPnl.toNat b.toNat = 0 := by
   unfold noPayableGain at ran
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require] at ran
   obtain ⟨money, funds_, paid⟩ := ran
-  have a := TradeViews.active_is d
+  have a_ := TradeViews.active_is d
   have l := TradeViews.top_of d 0
-  have is : (⟨0, 0, 0, 0, byteArrayReadU64 d 0 >>> 48, Impl.TradeRecords.isActive (byteArrayReadU64 d 0)⟩ :
-      Impl.Settle.Terms) = { (TradeDone.termsOf (Rec.Market.readBytes d)).toTerms with
-        mark := 0, imBps := 0, mmBps := 0, minMargin := 0 } := by
-    rw [a, l]
-    rfl
   change (Impl.Settle.poolFunds ⟨0, 0, 0, 0, byteArrayReadU64 d 0 >>> 48,
     Impl.TradeRecords.isActive (byteArrayReadU64 d 0)⟩ (TradeDone.bookOf (Rec.Market.readBytes d)).pool).eval =
       .ok money at funds_
-  change (if Impl.TradeRecords.isActive (byteArrayReadU64 d 0) then
-    (if (Rec.Market.readBytes d).totalPosPnl ≤ money then u else 0) else 0) == 0 at paid
+  change (Impl.Settle.payable true (Impl.TradeRecords.isActive (byteArrayReadU64 d 0))
+      (TradeDone.bookOf (Rec.Market.readBytes d)).pool money a |||
+    Impl.Settle.payable true (Impl.TradeRecords.isActive (byteArrayReadU64 d 0))
+      (TradeDone.bookOf (Rec.Market.readBytes d)).pool money b) == 0 at paid
   have funds_is : money.toNat = Positions.funds (Rec.Market.readBytes d) := by
     rw [TradeDone.poolFunds_toNat funds_]
     unfold Proofs.CreditSafe.fundsNat Positions.funds Positions.most
     dsimp only [TradeDone.bookOf]
     rw [l, UInt16.toNat_toUInt64]
     rfl
-  by_cases zero : u = 0
-  · exact .inl zero
-  refine .inr fun ⟨active, can⟩ => zero ?_
-  rw [a, beq_iff_eq.mpr active] at paid
-  have le : (Rec.Market.readBytes d).totalPosPnl ≤ money := UInt64.le_iff_toNat_le.mpr (funds_is ▸ can)
-  simpa [le] using paid
-
-theorem or_zero {a b : UInt64} (h : a ||| b = 0) : a = 0 ∧ b = 0 := by
-  have := congrArg UInt64.toNat h
-  rw [UInt64.toNat_or] at this
-  exact ⟨UInt64.toNat_inj.mp (Nat.or_eq_zero_iff.mp this).1, UInt64.toNat_inj.mp (Nat.or_eq_zero_iff.mp this).2⟩
+  have one (u : UInt64) (zero : Impl.Settle.payable true (Impl.TradeRecords.isActive (byteArrayReadU64 d 0))
+      (TradeDone.bookOf (Rec.Market.readBytes d)).pool money u = 0) :
+      Positions.payable (Rec.Market.readBytes d) (Rec.Market.readBytes d).totalPosPnl.toNat u.toNat = 0 := by
+    have z := congrArg UInt64.toNat zero
+    rw [Proofs.Settle.payable_toNat, funds_is, a_, show (0 : UInt64).toNat = 0 from rfl] at z
+    unfold Positions.payable
+    by_cases active : (Rec.Market.readBytes d).status = STATUS_ACTIVE
+    · rw [if_neg (fun c => c active)]
+      rw [beq_iff_eq.mpr active] at z
+      simp only [true_and] at z
+      exact z
+    · exact if_pos active
+  obtain ⟨x, y⟩ := or_zero (beq_iff_eq.mp paid)
+  exact ⟨one a x, one b y⟩
 
 theorem up_to_date {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is : PortfolioOf c pid' dex p)
     {x : Query.Inputs (Fin 4)} {a : Fin 4} {cap : UInt64} (capIs : cap = (portfolioAt c p).capital)
@@ -893,26 +899,23 @@ theorem up_to_date {pid' dex p : Pubkey} (sane : Positions.Sane c pid' dex) (is 
       ∃ e ∈ x.rest, call.find (Impl.TradeRecords.holdings a) (c.acctOrEmpty p).data (call.idOf e) e.key = .ok (some j))
     (checked : ∀ e ∈ x.rest, (Impl.TradeRecords.upToDate (Impl.TradeRecords.marketAsk.eval e.acct.data)
         (TradeDone.read c p e.key) cap).eval = .ok () ∧
-      ∃ u, (noPayableGain (Impl.TradeRecords.marketAsk.eval e.acct.data) u).eval = .ok () ∧
-        (u = 0 → (TradeDone.read c p e.key).unpaid = 0)) :
+      Positions.payable (Rec.Market.readBytes e.acct.data) (Rec.Market.readBytes e.acct.data).totalPosPnl.toNat
+        (TradeDone.read c p e.key).unpaid.toNat = 0) :
     Positions.UpToDate c p := by
   have each : ∀ l ∈ Positions.positions c p,
       ((l.side ≠ SIDE_FLAT → l.entryK = Positions.index (marketAt c l.market) l.side ∧
         l.cachedMm.toNat = Positions.mm l (marketAt c l.market) ∧
         l.cachedIm.toNat = Positions.im l (marketAt c l.market)) ∧
         l.lockedMm ≤ l.cachedMm ∧ (cap ≠ 0 → l.lockedMm = l.cachedMm)) ∧
-      (l.posPnl = 0 ∨ ¬ Positions.CanPay (marketAt c l.market)) := by
+      Positions.payable (marketAt c l.market) (marketAt c l.market).totalPosPnl.toNat l.posPnl.toNat = 0 := by
     intro l mem
     obtain ⟨e, at_, key, data, -⟩ := covered_position accts covered mem
-    obtain ⟨up, u, paid, gain⟩ := checked e at_
+    obtain ⟨up, paid⟩ := checked e at_
     have y : TradeDone.read c p e.key = TradeDone.positionOf l := key ▸ (read_one sane is mem).2
-    rw [y] at up gain
+    rw [y] at up paid
     refine ⟨settled_of sane is mem data up, ?_⟩
-    rcases unpayable _ paid with zero | cannot
-    · exact .inl (gain zero)
-    · right
-      rw [data] at cannot
-      exact cannot
+    rw [data] at paid
+    exact paid
   refine ⟨fun l mem notFlat => (each l mem).1.1 notFlat,
     fun l mem => ⟨(each l mem).2, (each l mem).1.2.1⟩, ?_⟩
   by_cases zero : (portfolioAt c p).capital = 0
