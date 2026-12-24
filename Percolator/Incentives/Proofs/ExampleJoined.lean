@@ -1,12 +1,13 @@
-import Percolator.Governance.Proofs.Example
+import Percolator.Governance.Proofs.ExampleVeto
 import Percolator.Incentives.Proofs.ExampleLong
 
 /-!
 # Example: one history of both programs
 
 The premises of `OneTargetPerProposal`, met together. A distributor's Governance opens a realm, a voter locks coins,
-somebody proposes a new target, the voter votes, the proposal passes, and `AddTarget` adds the target. Each program sees
-what the other does as instructions of strangers. Each call succeeds by what its page says.
+somebody proposes a new target, the voter votes, the proposal passes, somebody proposes to veto it, `AddTarget` adds the
+target, and the voter votes on the veto. A second `AddTarget` of the same proposal is refused. Each program sees what
+the other does as instructions of strangers. Each call succeeds by what its page says.
 -/
 set_option autoImplicit false
 
@@ -14,7 +15,8 @@ namespace Percolator.Incentives.ExampleJoined
 open LeanSVM LeanSVM.Svm.WitnessKit LeanSVM.Verify LeanSVM.Verify.HandlerContract
 open Percolator.Incentives Percolator.Incentives.ExampleProof Percolator.Incentives.ExampleLong
 open Percolator.Governance.Abi
-open Percolator.HistoryKit (update committed_update wrote_at)
+open Percolator.HistoryKit (update committed_update wrote_at created_at)
+open Percolator.Governance.Proofs.ExampleVeto (veto vetoData vetoProposeAccounts newVeto recordKey1 vote1Accounts)
 
 abbrev G : Deployment := Percolator.Governance.Proofs.Example.dep
 abbrev I : Deployment := Percolator.Incentives.ExampleProof.dep
@@ -313,6 +315,30 @@ theorem passed_step : JoinedStep I G ended (.other abiGovPid) passedChain :=
   governs pass_ok pass_leaves rfl (by decide +kernel) (by sees! passCall, pass_ok, pass_leaves)
 
 
+/-- With the proposal passed, somebody asks the realm to veto it. -/
+def asked : Chain := update passedChain newVeto
+
+def askCall : Percolator.Governance.Audit.Propose := gcall 3 3 passedChain vetoProposeAccounts
+  [Percolator.Governance.Proofs.Example.vetoPropKey] vetoData (by decide)
+  ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
+
+open Percolator.Governance.Proofs in
+theorem ask_ok : askCall.ok := by proposes!
+open Percolator.Governance.Proofs in
+theorem ask_leaves : askCall.committed = asked := by
+  two_records! ask_ok, (Propose.wrote _ ask_ok).2.1
+theorem asked_step : JoinedStep I G passedChain (.other abiGovPid) asked :=
+  governs ask_ok ask_leaves rfl (by decide +kernel) (by
+    refine ask_leaves ▸ seen I askCall ask_ok (show abiGovPid ≠ pid by decide) (show pid ≠ systemProgId by decide)
+      (show abiGovPid ≠ systemProgId by decide) (show abiGovPid ≠ splTokenProgId by decide) ?_
+    rw [ask_leaves]
+    simp only [askCall, HistoryKit.call, vetoProposeAccounts,
+      createProposalMetas, List.forall_mem_cons]
+    repeat' apply And.intro
+    all_goals first
+      | exact fun _ h => absurd h List.not_mem_nil
+      | (intro writable; first | exact Bool.noConfusion writable | owners!))
+
 /-! ### This program: `Init`, `AddFirst`, and the voted target -/
 
 /-- Schedule as in the program's own example, and the Governance program and realm from above. -/
@@ -321,7 +347,7 @@ def initData' : ByteArray :=
     u64ToLeBytes 4 ++ pubkeyToBytes abiGovPid ++ pubkeyToBytes abiRealmKey)
 
 def initCall' : Init where
-  c := passedChain
+  c := asked
   pid := pid
   sg := [cfgKey]
   ix := initData'
@@ -372,10 +398,15 @@ def votedCall (c : Chain) (fits : AgaveTxBounds c votedMetas [user] (bytes [9]))
 
 /-- After `Init` and `AddFirst`, `AddTarget` with the voted proposal. Each of the three is an instruction of this
 program that Governance sees as strangers'. -/
-theorem targets : ∃ (c : Chain) (d : AddTarget) (before : List TxEntry),
-    HistoryPath (JoinedStep I G) passedChain before d.c ∧ d.c = c ∧ JoinedRun I G d ∧
-    d.cfg.before.govProgram = abiGovPid ∧ d.prop.key = abiPropKey := by
-  have seenInit : JoinedStep I G passedChain (.ours initCall'.metas initCall'.sg initCall'.ix initCall'.calls)
+theorem targets : ∃ (d : AddTarget) (before : List TxEntry), HistoryPath (JoinedStep I G) asked before d.c ∧
+    d.ok ∧ JoinedRun I G d ∧ d.cfg.before.govProgram = abiGovPid ∧ d.prop.before.passed = PASSED ∧
+    d.cfg.key = cfgKey ∧ d.prop.key = abiPropKey ∧ d.prop.old = myProp 1 600 ∧ d.committed.slot = 60 ∧
+      d.committed.rent = {} ∧
+    IsRecord (d.committed.acctOrEmpty cfgKey) pid IncentiveConfig.size CONFIG ∧
+    (d.committed.acctOrEmpty target2).owner = pid ∧ (d.committed.acctOrEmpty target2).lamports ≠ 0 ∧
+    (d.committed.acctOrEmpty target2).data.size ≤ 1000 ∧ (d.committed.acctOrEmpty user).data.size = 0 ∧
+    ∀ k, k ∉ [cfgKey, targetKey, user, target2] → d.committed.acctOrEmpty k = asked.acctOrEmpty k := by
+  have seenInit : JoinedStep I G asked (.ours initCall'.metas initCall'.sg initCall'.ix initCall'.calls)
       initCall'.committed := by
     obtain ⟨data, -⟩ := init_effect _ init_ok
     refine .incentives (stepped initCall' rfl init_ok)
@@ -390,7 +421,7 @@ theorem targets : ∃ (c : Chain) (d : AddTarget) (before : List TxEntry),
     propId, reserve, only⟩ := init_effect _ init_ok
   obtain ⟨c, c_is⟩ : ∃ c, c = initCall'.committed := ⟨_, rfl⟩
   have cfg1 : c.acctOrEmpty cfgKey = initCall'.cfg.new := c_is ▸ stays initCall' init_ok (alive _ data)
-  have rest : ∀ k, k ≠ cfgKey → c.acctOrEmpty k = passedChain.acctOrEmpty k := fun k h =>
+  have rest : ∀ k, k ≠ cfgKey → c.acctOrEmpty k = asked.acctOrEmpty k := fun k h =>
     c_is ▸ only k (fun m => h (List.mem_singleton.1 m))
   have slot : c.slot = 60 := c_is ▸ (clock initCall' init_ok).1
   have rent : c.rent = {} := c_is ▸ (clock initCall' init_ok).2
@@ -476,7 +507,7 @@ theorem targets : ∃ (c : Chain) (d : AddTarget) (before : List TxEntry),
   obtain ⟨w, w_is⟩ : ∃ w, w = a.committed := ⟨_, rfl⟩
   have wcfg : w.acctOrEmpty cfgKey = a.cfg.new := w_is ▸ cfg2
   have out2 : ∀ k, k ∉ [cfgKey, targetKey, user] → w.acctOrEmpty k = c.acctOrEmpty k := w_is ▸ only2
-  have kept : ∀ k, k ∉ [cfgKey, targetKey, user] → w.acctOrEmpty k = passedChain.acctOrEmpty k := fun k h =>
+  have kept : ∀ k, k ∉ [cfgKey, targetKey, user] → w.acctOrEmpty k = asked.acctOrEmpty k := fun k h =>
     (out2 k h).trans (rest k fun e => h (e ▸ List.mem_cons_self))
   have wslot : w.slot = 60 := w_is ▸ (clock a added_ok).1.trans slot
   have wrent : w.rent = {} := w_is ▸ (clock a added_ok).2.trans rent
@@ -525,8 +556,8 @@ theorem targets : ∃ (c : Chain) (d : AddTarget) (before : List TxEntry),
   have wuser : w.acctOrEmpty user = { userAcct with lamports := (w.acctOrEmpty user).lamports } := w_is ▸ user1
   have wmoney : 90000000 ≤ (w.acctOrEmpty user).lamports.toNat := w_is ▸ money
   have wprop : w.acctOrEmpty abiPropKey = myProp 1 600 := (kept _ (by decide)).trans (by decide +kernel)
-  have wsys : w.acctOrEmpty systemProgId = passedChain.acctOrEmpty systemProgId := kept _ (by decide)
-  have wrewarded : w.acctOrEmpty rewarded2 = passedChain.acctOrEmpty rewarded2 := kept _ (by decide)
+  have wsys : w.acctOrEmpty systemProgId = asked.acctOrEmpty systemProgId := kept _ (by decide)
+  have wrewarded : w.acctOrEmpty rewarded2 = asked.acctOrEmpty rewarded2 := kept _ (by decide)
   have free : (w.acctOrEmpty target2).owner = systemProgId ∧ (w.acctOrEmpty target2).data.size = 0 ∧
       (w.acctOrEmpty target2).lamports = 0 ∧ (w.acctOrEmpty target2).executable = false := by
     rw [kept _ (by decide)]
@@ -588,7 +619,7 @@ theorem targets : ∃ (c : Chain) (d : AddTarget) (before : List TxEntry),
     · rw [userOld]
       exact Nat.le_trans amount2 (Nat.le_trans (by decide) wmoney)
   have ok : d.ok := addTarget_works d free.2.2.2 (by rw [userOld]; rfl) (usual wrent) can allowed2
-  obtain ⟨new3, live3, -, -, -, -, -, -, -, -, -, payer3, -, -, -, cdata3, paid3, -⟩ := addTarget_effect d ok
+  obtain ⟨new3, live3, -, -, -, -, -, -, -, -, -, -, -, -, -, cdata3, paid3, only3⟩ := addTarget_effect d ok
   have joined : JoinedRun I G d := by
     refine ⟨rfl, .incentives (stepped d rfl ok)
       (seen G d ok (show pid ≠ abiGovPid by decide) (show abiGovPid ≠ systemProgId by decide)
@@ -612,8 +643,27 @@ theorem targets : ∃ (c : Chain) (d : AddTarget) (before : List TxEntry),
   have second : JoinedStep I G initCall'.committed (.ours a.metas a.sg a.ix a.calls) w := by
     rw [w_is, ← c_is]
     exact seenAdd
-  have path : HistoryPath (JoinedStep I G) passedChain _ w := .entry seenInit (.entry second (.nil _))
-  exact ⟨w, d, _, path, rfl, joined, program', rfl⟩
+  have path : HistoryPath (JoinedStep I G) asked _ w := .entry seenInit (.entry second (.nil _))
+  have cfg4 : d.committed.acctOrEmpty cfgKey = d.cfg.new := stays d ok (alive _ cdata3)
+  have target4 : d.committed.acctOrEmpty target2 = d.target.new := stays d ok live3
+  refine ⟨d, _, path, ok, joined, program', ?_, rfl, rfl, propOld, (clock d ok).1.trans wslot, (clock d ok).2.trans
+    wrent,
+    ?_, ?_, ?_, ?_, ?_, fun k away => ?_⟩
+  · rw [prop]; decide +kernel
+  · rw [cfg4]
+    exact ⟨alive _ cdata3, (congrArg ChainAcct.owner cdata3.2.1).trans wrecord.2.1, cdata3.2.2.trans wrecord.2.2.1,
+      (addTarget_keeps d ok)⟩
+  · exact new3.2.1
+  · rw [target4]; exact live3
+  · rw [show (d.committed.acctOrEmpty target2).data.size = IncentiveTarget.size.toNat from new3.2.2.1]; decide
+  · have same : d.payer.committed.data = d.payer.old.data := by rw [paid3.2]
+    change d.payer.committed.data.size = 0
+    rw [same, userOld]
+    rfl
+  · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at away
+    have three : k ∉ [cfgKey, user, target2] := by simp [away.1, away.2.2.1, away.2.2.2]
+    refine (only3 k three).trans (kept k ?_)
+    simp [away.1, away.2.1, away.2.2.1]
 
 /-! ### One history -/
 
@@ -683,33 +733,171 @@ theorem unowned (p : Pubkey) (notSystem : p = pid ∨ p = abiGovPid) (k : Pubkey
         rcases notSystem with rfl | rfl <;> rcases member with rfl | rfl | rfl | rfl | rfl | rfl <;>
           decide +kernel
 
-/-- The premises of `OneTargetPerProposal` are met together: one history of both programs, from a chain where neither
-owns an account, with a vote in it and, at the end, the
-`AddTarget` of the proposal voted on. -/
-theorem oneHistory : ∃ (inc gov : Deployment) (v : Percolator.Governance.Audit.Vote) (d : AddTarget)
-    (c₀ : Chain) (before between : List TxEntry),
+/-- With this program's target added, the voter votes on the veto. -/
+theorem vetoVote (w : Chain) (slot : w.slot = 60) (rent : w.rent = {})
+    (proposal : w.acctOrEmpty Percolator.Governance.Proofs.Example.vetoPropKey = veto 0 0)
+    (escrow : w.acctOrEmpty escrowKey = Percolator.Governance.Proofs.Example.escrow 60)
+    (voter : w.acctOrEmpty abiOwnerKey = ⟨abiOwnerKey, systemProgId, 3_329_600, mkZeroBytes 0, false⟩)
+    (free : w.acctOrEmpty recordKey1 = asked.acctOrEmpty recordKey1)
+    (system : w.acctOrEmpty systemProgId = asked.acctOrEmpty systemProgId) :
+    ∃ v : Percolator.Governance.Audit.Vote, v.c = w ∧ v.ok ∧
+    JoinedStep I G w (.other abiGovPid) v.committed ∧
+    ∀ k, k ∉ [Percolator.Governance.Proofs.Example.vetoPropKey, escrowKey, recordKey1, abiOwnerKey] →
+      v.committed.acctOrEmpty k = w.acctOrEmpty k := by
+  have fits : AgaveTxBounds w vote1Accounts [abiOwnerKey] castVoteIx := by
+    refine small (by decide +kernel) (fun m hm => ?_) (by decide +kernel)
+    simp only [vote1Accounts, castVoteMetas, List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl | rfl | rfl | rfl
+    · change (w.acctOrEmpty Percolator.Governance.Proofs.Example.vetoPropKey).data.size ≤ 1000
+      rw [proposal]; decide +kernel
+    · change (w.acctOrEmpty escrowKey).data.size ≤ 1000
+      rw [escrow]; decide +kernel
+    · change (w.acctOrEmpty recordKey1).data.size ≤ 1000
+      rw [free]; decide +kernel
+    · change (w.acctOrEmpty abiOwnerKey).data.size ≤ 1000
+      rw [voter]; decide +kernel
+    · change (w.acctOrEmpty systemProgId).data.size ≤ 1000
+      rw [system]; decide +kernel
+  let v : Percolator.Governance.Audit.Vote := gcall 4 5 w vote1Accounts [abiOwnerKey] castVoteIx (by decide +kernel)
+    fits (by decide +kernel)
+  have pOld : v.proposal.old = veto 0 0 := proposal
+  have eOld : v.escrow.old = Percolator.Governance.Proofs.Example.escrow 60 := escrow
+  have oOld : v.voter.old = ⟨abiOwnerKey, systemProgId, 3_329_600, mkZeroBytes 0, false⟩ := voter
+  have rOld : v.record.old = asked.acctOrEmpty recordKey1 := free
+  have pNow : v.proposal.before =
+      Percolator.GovernanceModule.GovProposal.readBytes (veto 0 0).data := by
+    rw [← pOld]; rfl
+  have eNow : v.escrow.before =
+      Percolator.GovernanceModule.VoteEscrow.readBytes (Percolator.Governance.Proofs.Example.escrow 60).data := by
+    rw [← eOld]; rfl
+  have now : v.c.slot = 60 := slot
+  have r : v.c.rent = {} := rent
+  have ok : v.ok := by
+    refine Percolator.Governance.Proofs.Vote.vote_works v ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_,
+      ⟨?_, ?_⟩⟩ ?_ ⟨?_, ?_, fun _ => ?_⟩ ?_ ?_ ?_
+    · refine ⟨rfl, ?_, rfl⟩
+      change [Percolator.Governance.Proofs.Example.vetoPropKey, escrowKey, recordKey1, abiOwnerKey,
+        systemProgId].Nodup
+      decide
+    · change abiOwnerKey ∈ [abiOwnerKey]; decide
+    · refine ⟨rfl, ?_⟩
+      rw [pOld]
+      exact ⟨by decide +kernel, rfl, by decide +kernel, by decide +kernel⟩
+    · rw [now, pNow]; decide +kernel
+    · refine ⟨rfl, ?_⟩
+      rw [eOld]
+      exact ⟨by decide +kernel, rfl, by decide +kernel, by decide +kernel⟩
+    · rw [eNow, pNow]
+      change _ = abiOwnerKey ∧ _
+      decide +kernel
+    · rw [eNow, pNow]; decide +kernel
+    · change AtCanonical (voteSeeds Percolator.Governance.Proofs.Example.vetoPropKey abiOwnerKey) abiGovPid
+        recordKey1
+      exact Percolator.HistoryKit.canonical (by decide +kernel)
+    · unfold Unused; rw [rOld]; exact ⟨by decide +kernel, by decide +kernel⟩
+    · rfl
+    · change abiOwnerKey ∈ [abiOwnerKey]; decide
+    · rfl
+    · refine ⟨by unfold Unused; rw [oOld]; exact ⟨rfl, by decide +kernel⟩, ?_⟩
+      unfold Percolator.Governance.Audit.Vote.price missing
+      rw [r, rOld, oOld]
+      decide +kernel
+    · rw [r]; unfold UsualRent; decide +kernel
+    · rw [rOld]; decide +kernel
+    · rw [oOld]
+  obtain ⟨-, pdata, -, edata, rnew, rsurvives, -, -, paid, only, -⟩ :=
+    Percolator.Governance.Proofs.Vote.vote_effect v ok
+  refine ⟨v, rfl, ok, ?_, only⟩
+  have keys : ∀ k ∈ [abiOwnerKey], Ed25519.isOffCurveBytes (pubkeyToBytes k) = false := by decide +kernel
+  refine .governance (Percolator.Governance.Proofs.Example.step v rfl ok keys).2
+    (seen I v ok (show abiGovPid ≠ pid by decide) (show pid ≠ systemProgId by decide)
+      (show abiGovPid ≠ systemProgId by decide) (show abiGovPid ≠ splTokenProgId by decide) ?_)
+  have prop : v.committed.acctOrEmpty v.proposal.key = v.proposal.new := (v.after_survivor ok (alive _ pdata)).symm
+  have esc : v.committed.acctOrEmpty v.escrow.key = v.escrow.new := (v.after_survivor ok (alive _ edata)).symm
+  have user : (v.committed.acctOrEmpty v.voter.key).owner = systemProgId := by
+    have same : v.voter.committed.owner = v.voter.old.owner := by rw [paid.2]
+    change v.voter.committed.owner = _
+    rw [same, oOld]
+  change ∀ m ∈ vote1Accounts, m.isWritable = true → _
+  simp only [vote1Accounts, castVoteMetas, List.forall_mem_cons]
+  refine ⟨fun _ => .inr (.inl ⟨?_, ?_⟩), fun _ => .inr (.inl ⟨?_, ?_⟩), fun _ => .inr (.inr ⟨?_, .inr ?_⟩),
+    fun _ => .inr (.inr ⟨?_, .inl user⟩), fun w => Bool.noConfusion w, fun _ h => absurd h List.not_mem_nil⟩
+  · exact (congrArg ChainAcct.owner proposal).trans rfl
+  · exact (congrArg ChainAcct.owner prop).trans ((congrArg ChainAcct.owner pdata.2.1).trans
+      (by rw [pOld]; rfl))
+  · exact (congrArg ChainAcct.owner escrow).trans rfl
+  · exact (congrArg ChainAcct.owner esc).trans ((congrArg ChainAcct.owner edata.2.1).trans (by rw [eOld]; rfl))
+  · exact (congrArg ChainAcct.owner free).trans (by decide +kernel)
+  · exact rnew.2.1
+  · exact (congrArg ChainAcct.owner voter).trans rfl
+
+/-- The premises of `OneTargetPerProposal` are met together. One history of both programs, from a chain where neither
+owns an account: the realm, the vote that passes the proposal, and `AddTarget` of it (`d₁`). After it a vote that this
+program sees. A second `AddTarget` of the same proposal (`d₂`) is refused, so it meets every premise but
+`JoinedRun`. -/
+theorem oneHistory : ∃ (inc gov : Deployment) (d₁ d₂ : AddTarget) (v : Percolator.Governance.Audit.Vote)
+    (c₀ : Chain) (before : List TxEntry),
     (∀ k, (c₀.acctOrEmpty k).owner ≠ inc.progId ∧ (c₀.acctOrEmpty k).owner ≠ gov.progId) ∧
-    HistoryPath (JoinedStep inc gov) c₀ before v.c ∧ v.ok ∧ v.proposal.key = d.prop.key ∧
-    JoinedStep inc gov v.c (.other gov.progId) v.committed ∧
-    HistoryPath (JoinedStep inc gov) v.committed between d.c ∧
-    Reached entry inc d.c ∧ Percolator.Governance.Audit.OnChain gov d.c ∧
-    d.cfg.before.govProgram = gov.progId ∧ JoinedRun inc gov d := by
-  obtain ⟨_, d, tail, path, rfl, joined, names, proposal⟩ := targets
+    HistoryPath (JoinedStep inc gov) c₀ before d₁.c ∧
+    Reached entry inc d₁.c ∧ Percolator.Governance.Audit.OnChain gov d₁.c ∧
+    d₁.cfg.before.govProgram = gov.progId ∧ d₁.prop.before.passed = PASSED ∧ JoinedRun inc gov d₁ ∧
+    v.c = d₁.committed ∧ v.ok ∧ d₂.c = v.committed ∧ HistoryPath (JoinedStep inc gov) d₁.committed [.other gov.progId] d₂.c ∧
+    d₁.cfg.key = d₂.cfg.key ∧ d₁.prop.before.proposalId = d₂.prop.before.proposalId ∧ d₂.pid = inc.progId ∧
+    ¬ d₂.ok := by
+  obtain ⟨d, tail, path, ok, joined, names, passed, cfgKey_, propKey, propOld, slot, rent, config, towner, tlive, tsize,
+    usize, kept⟩ := targets
+  have prop : d.committed.acctOrEmpty abiPropKey = myProp 1 600 := (kept _ (by decide)).trans (by decide +kernel)
+  have vprop : d.committed.acctOrEmpty Percolator.Governance.Proofs.Example.vetoPropKey = veto 0 0 :=
+    (kept _ (by decide)).trans (by decide +kernel)
+  obtain ⟨v, at_, vok, seenVote, only⟩ := vetoVote d.committed slot rent vprop
+    ((kept _ (by decide)).trans (by decide +kernel)) ((kept _ (by decide)).trans (by decide +kernel))
+    (kept _ (by decide)) (kept _ (by decide))
+  have cfg5 : v.committed.acctOrEmpty cfgKey = d.committed.acctOrEmpty cfgKey := only _ (by decide)
+  have prop5 : v.committed.acctOrEmpty abiPropKey = myProp 1 600 := (only _ (by decide)).trans prop
+  have target5 : v.committed.acctOrEmpty target2 = d.committed.acctOrEmpty target2 := only _ (by decide)
+  have fits : AgaveTxBounds v.committed votedMetas [user] (bytes [9]) := by
+    refine small (show 6 ≤ 8 by decide) (fun m hm => ?_) (by decide +kernel)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
+    rcases hm with rfl | rfl | rfl | rfl | rfl | rfl
+    · change (v.committed.acctOrEmpty cfgKey).data.size ≤ 1000
+      rw [cfg5, config.2.2.1]; decide
+    · change (v.committed.acctOrEmpty abiPropKey).data.size ≤ 1000
+      rw [prop5]; decide +kernel
+    · change (v.committed.acctOrEmpty user).data.size ≤ 1000
+      rw [only _ (by decide), usize]; decide
+    · change (v.committed.acctOrEmpty systemProgId).data.size ≤ 1000
+      rw [only _ (by decide), kept _ (by decide)]; decide +kernel
+    · change (v.committed.acctOrEmpty target2).data.size ≤ 1000
+      rw [target5]; exact tsize
+    · change (v.committed.acctOrEmpty rewarded2).data.size ≤ 1000
+      rw [only _ (by decide), kept _ (by decide)]; decide +kernel
+  let d₂ := votedCall v.committed fits
+  have refused : ¬ d₂.ok := fun again => by
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, unused, -⟩ := addTarget_onlyIf d₂ again
+    refine absurd (show pid = systemProgId from ?_) (by decide)
+    exact towner.symm.trans ((congrArg ChainAcct.owner target5.symm).trans unused.1)
+  have sameNumber : d.prop.before.proposalId = d₂.prop.before.proposalId := by
+    have same : d₂.prop.before = d.prop.before := by
+      have now : d₂.prop.old = d.prop.old := by
+        change v.committed.acctOrEmpty abiPropKey = _
+        exact prop5.trans propOld.symm
+      exact congrArg (fun x : ChainAcct => GovProposal.readBytes x.data) now
+    rw [same]
   have upToVote : HistoryPath (JoinedStep I G) (start systemProgId systemProgId) _ voteCall.c :=
     .entry assigned (.entry opened_step (.entry locked_step (.entry proposed_step (.nil _))))
-  have vote : JoinedStep I G voteCall.c (.other abiGovPid) voteCall.committed := by
-    rw [vote_leaves]; exact voted_step
-  have rest : HistoryPath (JoinedStep I G) voteCall.committed (.other abiGovPid :: tail) d.c := by
-    rw [vote_leaves]
-    exact .time (c' := ended) (show voted.slot.toNat ≤ (60 : UInt64).toNat by decide +kernel) rfl
-      (.entry passed_step path)
-  obtain ⟨⟨_, incPath⟩, ⟨_, govPath⟩⟩ := eachSees (path_append upToVote (.entry vote rest))
-  exact ⟨I, G, voteCall, d, start systemProgId systemProgId, _, _, fun k => ⟨unowned _ (.inl rfl) k,
-      unowned _ (.inr rfl) k⟩, upToVote, vote_ok,
-    (show voteCall.proposal.key = abiPropKey by rfl).trans proposal.symm,
-    vote, rest, ⟨rfl, by decide, _, _, unowned _ (.inl rfl), incPath⟩,
-    ⟨⟨rfl, by decide, _, _, unowned _ (.inr rfl), govPath⟩, show abiGovPid ≠ splTokenProgId by decide⟩, names,
-    joined⟩
+  have rest : HistoryPath (JoinedStep I G) voteCall.c
+      (.other abiGovPid :: .other abiGovPid :: .other abiGovPid :: tail) d.c := by
+    have vote : JoinedStep I G voteCall.c (.other abiGovPid) voted := voted_step
+    exact .entry vote (.time (c' := ended) (show voted.slot.toNat ≤ (60 : UInt64).toNat by decide +kernel) rfl
+      (.entry passed_step (.entry asked_step path)))
+  have whole := path_append upToVote rest
+  obtain ⟨⟨_, incPath⟩, ⟨_, govPath⟩⟩ := eachSees whole
+  have later : HistoryPath (JoinedStep I G) d.committed [.other abiGovPid] d₂.c := .entry seenVote (.nil _)
+  exact ⟨I, G, d, d₂, v, start systemProgId systemProgId, _,
+    fun k => ⟨unowned _ (.inl rfl) k, unowned _ (.inr rfl) k⟩, whole,
+    ⟨rfl, by decide, _, _, unowned _ (.inl rfl), incPath⟩,
+    ⟨⟨rfl, by decide, _, _, unowned _ (.inr rfl), govPath⟩, show abiGovPid ≠ splTokenProgId by decide⟩,
+    names, passed, joined, at_, vok, rfl, later, cfgKey_, sameNumber, rfl, refused⟩
 
 end Percolator.Incentives.ExampleJoined
 
