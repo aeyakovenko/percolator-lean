@@ -91,11 +91,38 @@ def CoreAccepts : Prop :=
     (∀ k, c₁.acctOrEmpty k = { d.c.acctOrEmpty k with data := (c₁.acctOrEmpty k).data } ∧
       (c₁.acctOrEmpty k).data.size = (d.c.acctOrEmpty k).data.size) →
     Accepts d.cpi d.core.key d.request d.asked c₁
+
+/-- What the real Core asks of this payment and `Allowed` does not say. The market and the dex are live records of
+    Core, and the market is one of this dex. The mint and the vault are those of the dex, the two token accounts are
+    in order and yours holds the amount. The cash still fits in 64 bits. None of the four accounts that Core may write
+    to is a program, this program is not the token program, and no account is larger than Solana allows. -/
+def CoreWouldPay : Prop :=
+  let dex := Percolator.Rec.Dex.readBytes d.dex.old.data
+  IsRecord d.dex.old d.core.key Percolator.Rec.Dex.size Percolator.Rec.Dex.marker ∧
+  IsRecord d.mkt.old d.core.key Percolator.Rec.Market.size Percolator.Rec.Market.marker ∧
+  d.mkt.before.dex = d.dex.key ∧ d.vault.key = dex.vaultPda ∧ d.mint.key = dex.quoteMint ∧
+  d.src.old.lamports ≠ 0 ∧ d.vault.old.lamports ≠ 0 ∧ d.cash + d.amount < 2 ^ 64 ∧
+  LeanSVM.Verify.ConstructiveChainAuto.SplTransferFacts d.src.old d.mint.old d.vault.old d.mint.key d.owner.key (UInt64.ofNat d.amount) dex.decimals ∧
+  (∀ a ∈ [d.dex.old, d.mkt.old, d.src.old, d.vault.old], a.executable = false) ∧ d.pid ≠ splTokenProgId ∧
+  ∀ a ∈ d.asked, (d.c.acctOrEmpty a.1).data.size ≤ MAX_PERMITTED_DATA_LENGTH
+
+/-- ASSUMED about Solana, and only for 1b: a call of the real Core that would succeed does succeed
+    (`AnswersIfRuns`), on every chain that Core may be shown: the pool and the receipt have other data. -/
+def CoreAnswers : Prop :=
+  ∀ c₁ : Chain, (∀ k, k ≠ d.pool.key → k ≠ d.receipt.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k) →
+    (∀ k, c₁.acctOrEmpty k = { d.c.acctOrEmpty k with data := (c₁.acctOrEmpty k).data } ∧
+      (c₁.acctOrEmpty k).data.size = (d.c.acctOrEmpty k).data.size) →
+    AnswersIfRuns d.cpi d.pid d.core.key Percolator.Core.program d.request d.asked c₁
 end Deposit
 
 /-- 1. A deposit succeeds only when it is allowed. When it is allowed and Core accepts, it succeeds. -/
 def Deposit.OnlyAndAlwaysIfAllowed : Prop := Deposit.ExactlyThisManyAccounts ∧
   ∀ d : Deposit, (d.ok → d.Allowed) ∧ (d.Allowed → d.CoreAccepts → d.ok)
+
+/-- 1b. If Core is the real one, its own visible conditions are enough: a live market of this dex, the dex's mint and
+    vault, token accounts in order with enough in yours. Then an allowed deposit succeeds. Nothing is assumed about
+    what Core answers, only that Solana runs a call that would succeed. -/
+def Deposit.SucceedsWithTheRealCore : Prop := ∀ d : Deposit, d.Allowed → d.CoreWouldPay → d.CoreAnswers → d.ok
 
 /-- 2. The only call is one to Core, which accepted it: move exactly `amount` from the source to a different vault
     account, for this market. Opcode 8 pays into the insurance and 24 into the buffer. Only the owner signs. That the
@@ -147,13 +174,14 @@ def Deposit.TheMoneyArrives : Prop := ∀ d : Deposit, d.ok → d.CoreIsDeployed
   OnlyCashChanges d.kind d.mkt.before (Percolator.Core.Audit.marketAt d.committed d.mkt.key)
 
 /-- 8. There are examples that work: into an insurance pool that has shares, with a receipt in use, and a first deposit
-    into a buffer pool with an unused receipt. And for both kinds one with the real Core. -/
+    into a buffer pool with an unused receipt. And for both kinds one with the real Core, in which all premises of 1b
+    and of 7 hold. -/
 def Deposit.Works : Prop :=
   (∃ d : Deposit, d.ok ∧ d.pool.before.poolKind = 0 ∧ d.total ≠ 0 ∧ d.InUse) ∧
   (∃ d : Deposit, d.ok ∧ d.pool.before.poolKind = 1 ∧ d.total = 0 ∧ d.FirstUse) ∧
-  ∀ kind, ∃ d : Deposit, d.ok ∧ d.kind = kind ∧ d.CoreIsDeployed
+  ∀ kind, ∃ d : Deposit, d.ok ∧ d.kind = kind ∧ d.Allowed ∧ d.CoreWouldPay ∧ d.CoreAnswers ∧ d.CoreIsDeployed
 def Deposit.Promises : Prop :=
-  OnlyAndAlwaysIfAllowed ∧ AsksCoreForPayment ∧ PoolHasMore ∧ ReceiptHasMore ∧ OnlyRoundingIsLost ∧
+  OnlyAndAlwaysIfAllowed ∧ SucceedsWithTheRealCore ∧ AsksCoreForPayment ∧ PoolHasMore ∧ ReceiptHasMore ∧ OnlyRoundingIsLost ∧
   NothingElseOfOurs ∧
   TheMoneyArrives ∧ Works
 end Percolator.Insurance.Audit

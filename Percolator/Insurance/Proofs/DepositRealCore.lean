@@ -1,5 +1,6 @@
 import Percolator.Core.Proofs.PotPayoutExample
 import Percolator.Core.Proofs.RealCall
+import Percolator.Insurance.Proofs.DepositSucceeds
 import Percolator.Insurance.Proofs.DepositArrives
 import Percolator.Insurance.Proofs.DepositExamples
 
@@ -222,31 +223,39 @@ theorem allowed (kind : PoolKind) : (attempt kind).Allowed := by
       ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩, by decide +kernel, by decide +kernel, by decide +kernel,
       by decide +kernel, by decide +kernel⟩
 
-theorem accepts (kind : PoolKind) : (attempt kind).CoreAccepts := by
+theorem wouldPay (kind : PoolKind) : (attempt kind).CoreWouldPay := by
+  unfold Deposit.CoreWouldPay IsRecord
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  case refine_9 =>
+    cases kind
+    all_goals
+      constructor
+      all_goals decide +kernel
+  all_goals
+    cases kind
+    all_goals decide +kernel
+
+theorem answers (kind : PoolKind) : (attempt kind).CoreAnswers := fun c₁ others _ _ _ => by
   have request_ : (attempt kind).request = request kind := by
     cases kind
     all_goals decide +kernel
-  have asked_ : (attempt kind).asked = asked := rfl
-  refine ⟨?_, fun c₁ others _ => ?_⟩
-  · change ∀ a ∈ [(chain kind).acctOrEmpty abiDexKey, (chain kind).acctOrEmpty abiWMktKey,
-      (chain kind).acctOrEmpty abiWDestKey, (chain kind).acctOrEmpty abiVaultKey], a.executable = false
-    cases kind
-    all_goals decide +kernel
-  · rw [request_, asked_]
-    refine (real kind).accepts fun a member => others a.1 ?_ ?_
+  rw [request_, show (attempt kind).asked = asked from rfl]
+  refine (real kind).accepts fun a member => others a.1 ?_ ?_
+  all_goals
+    change a ∈ asked at member
+    simp only [asked, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals
-      change a ∈ asked at member
-      simp only [asked, List.mem_cons, List.not_mem_nil, or_false] at member
-      rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-      all_goals
-        intro same
-        cases kind
-        all_goals revert same
-        all_goals decide +kernel
+      intro same
+      cases kind
+      all_goals revert same
+      all_goals decide +kernel
 
-theorem withTheRealCore : ∀ kind, ∃ d : Audit.Deposit, d.ok ∧ d.kind = kind ∧ d.CoreIsDeployed := by
+theorem withTheRealCore : ∀ kind, ∃ d : Audit.Deposit, d.ok ∧ d.kind = kind ∧ d.Allowed ∧ d.CoreWouldPay ∧
+    d.CoreAnswers ∧ d.CoreIsDeployed := by
   intro kind
-  refine ⟨attempt kind, DepositPromises.works_if _ (allowed kind) (accepts kind), ?_, (real kind).deployed⟩
+  refine ⟨attempt kind, DepositSucceeds.succeeds _ (allowed kind) (wouldPay kind) (answers kind), ?_, allowed kind,
+    wouldPay kind, answers kind, (real kind).deployed⟩
   unfold Deposit.kind
   cases kind
   · exact ite_eq_left (by decide +kernel)
@@ -255,7 +264,7 @@ theorem withTheRealCore : ∀ kind, ∃ d : Audit.Deposit, d.ok ∧ d.kind = kin
 theorem works : Deposit.Works := ⟨stand_in.1, stand_in.2, withTheRealCore⟩
 
 theorem deposit_promises : Deposit.Promises :=
-  ⟨DepositPromises.only_and_always, DepositPromises.asks, DepositPromises.pool_has_more,
+  ⟨DepositPromises.only_and_always, DepositSucceeds.succeeds, DepositPromises.asks, DepositPromises.pool_has_more,
     DepositPromises.receipt_has_more, DepositPromises.only_rounding, DepositPromises.others, moneyArrives, works⟩
 
 end Percolator.Insurance.Proofs.DepositRealCore

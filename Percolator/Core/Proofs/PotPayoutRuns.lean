@@ -51,8 +51,7 @@ theorem runs {pot : Pot} (d : Call pot) (allowed : d.Allowed) (ready : d.TokensR
     runs_of_transfer pot.handler (ix := d.ix) (sg := d.sg) (pid := d.pid) (safe pot _) (bounded pot _)
       (spl := payment) (fun a slot new p => by
         cases pot
-        all_goals rfl) rfl (authority := PotPayout.vault) (seedAcct := PotPayout.dex) (tag := TAG_DEX_VAULT)
-      (bump := Seen.bump) rfl (by decide) (fun i => by
+        all_goals rfl) rfl (by decide) (fun i => by
         rw [safety]
         decide) seven' native other rfl signers unique (listed ▸ d.fits)
       (fun inner linkedTo returnsBy ruled pinned => by

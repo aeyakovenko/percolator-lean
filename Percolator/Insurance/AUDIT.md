@@ -40,12 +40,8 @@ lake build --wfail Percolator.Insurance.Abi.Insurance Percolator.Insurance.Proof
 
 ## Not proved
 
-- That the real Core accepts every allowed deposit. The page takes its acceptance as a condition. A successful one
-  moves the money ([`Deposit.TheMoneyArrives`](./Audit/InsuranceDeposit.lean#L143)). For withdrawals both are proved:
-  [`Withdraw.SucceedsWithTheRealCore`](./Audit/InsuranceWithdraw.lean#L164) and
-  [`Withdraw.ThePayoutArrives`](./Audit/InsuranceWithdraw.lean#L230).
 - What a share is worth over a whole history of transactions. One deposit and one withdrawal are proved
-  ([`Deposit.OnlyRoundingIsLost`](./Audit/InsuranceDeposit.lean#L128),
+  ([`Deposit.OnlyRoundingIsLost`](./Audit/InsuranceDeposit.lean#L155),
   [`Withdraw.OthersDoNotLose`](./Audit/InsuranceWithdraw.lean#L197)).
 - That over a whole history the total of a pool covers the shares of all its receipts, that the first 1000 shares stay
   locked, and that a receipt never changes when its owner did not sign.

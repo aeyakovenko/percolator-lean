@@ -166,6 +166,7 @@ import Percolator.Insurance.Audit.InsuranceAll
 import Percolator.Insurance.Proofs.InsuranceAll
 import Percolator.Insurance.Proofs.ExitRow
 import Percolator.Insurance.Proofs.DepositRealCore
+import Percolator.Insurance.Proofs.DepositSucceeds
 import Percolator.Insurance.Abi.Insurance
 import Percolator.Oracles.Audit.OraclesAll
 import Percolator.Oracles.Abi.OracleAdapter
