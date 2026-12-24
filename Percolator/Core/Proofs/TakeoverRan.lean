@@ -854,6 +854,38 @@ theorem or_zero {a b : UInt64} (h : a ||| b = 0) : a = 0 ∧ b = 0 := by
   rw [UInt64.toNat_or] at this
   exact ⟨UInt64.toNat_inj.mp (Nat.or_eq_zero_iff.mp this).1, UInt64.toNat_inj.mp (Nat.or_eq_zero_iff.mp this).2⟩
 
+/-- What the takeover computes as payable is what the promises count. -/
+theorem payable_is (d : ByteArray) {money : UInt64}
+    (funds_is : money.toNat = Positions.funds (Rec.Market.readBytes d)) (u : UInt64) :
+    (Impl.Settle.payable true (Impl.TradeRecords.isActive (byteArrayReadU64 d 0))
+      (TradeDone.bookOf (Rec.Market.readBytes d)).pool money u).toNat =
+    Positions.payable (Rec.Market.readBytes d) (Rec.Market.readBytes d).totalPosPnl.toNat u.toNat := by
+  have a := TradeViews.active_is d
+  rw [Proofs.Settle.payable_toNat, funds_is, a]
+  have owed : (TradeDone.bookOf (Rec.Market.readBytes d)).pool.owed.toNat =
+      (Rec.Market.readBytes d).totalPosPnl.toNat := rfl
+  have pool : (TradeDone.bookOf (Rec.Market.readBytes d)).pool.cash.toNat =
+      (Rec.Market.readBytes d).realizedPool.toNat := rfl
+  rw [owed, pool]
+  unfold Positions.payable
+  by_cases active : (Rec.Market.readBytes d).status = STATUS_ACTIVE
+  · have no : ¬ (Rec.Market.readBytes d).status ≠ STATUS_ACTIVE := fun c => c active
+    simp only [beq_iff_eq.mpr active, true_and, no, ite_false, ite_true]
+  · simp only [beq_eq_false_iff_ne.mpr active, Bool.false_eq_true, false_and, ite_false, ne_eq, active,
+      not_false_eq_true, ite_true]
+
+/-- The funds that `noPayableGain` computes. -/
+theorem funds_is (d : ByteArray) {money : UInt64}
+    (funds_ : (Impl.Settle.poolFunds ⟨0, 0, 0, 0, byteArrayReadU64 d 0 >>> 48,
+      Impl.TradeRecords.isActive (byteArrayReadU64 d 0)⟩ (TradeDone.bookOf (Rec.Market.readBytes d)).pool).eval =
+      .ok money) : money.toNat = Positions.funds (Rec.Market.readBytes d) := by
+  have l := TradeViews.top_of d 0
+  rw [TradeDone.poolFunds_toNat funds_]
+  unfold Proofs.CreditSafe.fundsNat Positions.funds Positions.most
+  dsimp only [TradeDone.bookOf]
+  rw [l, UInt16.toNat_toUInt64]
+  rfl
+
 /-- What passed `noPayableGain`: nothing of either gain is payable. -/
 theorem unpayable (d : ByteArray) {a b : UInt64}
     (ran : (noPayableGain (Impl.TradeRecords.marketAsk.eval d) a b).eval = .ok ()) :
@@ -862,8 +894,6 @@ theorem unpayable (d : ByteArray) {a b : UInt64}
   unfold noPayableGain at ran
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require] at ran
   obtain ⟨money, funds_, paid⟩ := ran
-  have a_ := TradeViews.active_is d
-  have l := TradeViews.top_of d 0
   change (Impl.Settle.poolFunds ⟨0, 0, 0, 0, byteArrayReadU64 d 0 >>> 48,
     Impl.TradeRecords.isActive (byteArrayReadU64 d 0)⟩ (TradeDone.bookOf (Rec.Market.readBytes d)).pool).eval =
       .ok money at funds_
@@ -871,24 +901,11 @@ theorem unpayable (d : ByteArray) {a b : UInt64}
       (TradeDone.bookOf (Rec.Market.readBytes d)).pool money a |||
     Impl.Settle.payable true (Impl.TradeRecords.isActive (byteArrayReadU64 d 0))
       (TradeDone.bookOf (Rec.Market.readBytes d)).pool money b) == 0 at paid
-  have funds_is : money.toNat = Positions.funds (Rec.Market.readBytes d) := by
-    rw [TradeDone.poolFunds_toNat funds_]
-    unfold Proofs.CreditSafe.fundsNat Positions.funds Positions.most
-    dsimp only [TradeDone.bookOf]
-    rw [l, UInt16.toNat_toUInt64]
-    rfl
   have one (u : UInt64) (zero : Impl.Settle.payable true (Impl.TradeRecords.isActive (byteArrayReadU64 d 0))
       (TradeDone.bookOf (Rec.Market.readBytes d)).pool money u = 0) :
       Positions.payable (Rec.Market.readBytes d) (Rec.Market.readBytes d).totalPosPnl.toNat u.toNat = 0 := by
-    have z := congrArg UInt64.toNat zero
-    rw [Proofs.Settle.payable_toNat, funds_is, a_, show (0 : UInt64).toNat = 0 from rfl] at z
-    unfold Positions.payable
-    by_cases active : (Rec.Market.readBytes d).status = STATUS_ACTIVE
-    · rw [if_neg (fun c => c active)]
-      rw [beq_iff_eq.mpr active] at z
-      simp only [true_and] at z
-      exact z
-    · exact if_pos active
+    rw [← payable_is d (funds_is d funds_), zero]
+    rfl
   obtain ⟨x, y⟩ := or_zero (beq_iff_eq.mp paid)
   exact ⟨one a x, one b y⟩
 

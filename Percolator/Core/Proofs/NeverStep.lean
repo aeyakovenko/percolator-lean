@@ -303,7 +303,7 @@ theorem portfolio_kept {op : UInt8} (r : Audit.PortfolioText.Call op) (which : r
           rcases (PortfolioSane.rules which h isM).2 with same | winding
           · exact absurd ((active.symm.trans same.symm).trans now) (by decide)
           · exact absurd (winding.symm.trans now) (by decide)
-        have none_ : r.paid l = 0 := ite_eq_right fun can => idle can.1
+        have none_ : r.paid l = 0 := if_pos fun a => idle a
         rw [none_] at insurance
         change (r.m l).insurance.toNat ≤ (Audit.marketAt r.after l.market).insurance.toNat
         omega

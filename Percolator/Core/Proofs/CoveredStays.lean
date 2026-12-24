@@ -139,7 +139,7 @@ private theorem all_paid {op : UInt8} (r : PortfolioText.Call op) {l : Rec.Leg} 
   unfold PortfolioText.Call.paid
   by_cases gain : r.gain l = 0
   · rw [gain]
-    exact ite_self 0
+    exact PortfolioThen.payable_zero _ _
   have positive : 0 < booked r.c l := by
     unfold PortfolioText.Call.gain at gain
     omega
@@ -159,10 +159,12 @@ private theorem all_paid {op : UInt8} (r : PortfolioText.Call op) {l : Rec.Leg} 
     rw [same]
     rfl
   obtain ⟨active, enough⟩ := can
-  refine ite_eq_left ⟨active, ?_⟩
   change (UInt64.ofNat ((r.m l).totalPosPnl.toNat - l.posPnl.toNat + (booked r.c l).toNat)).toNat ≤
     funds (r.m l) at enough
-  rwa [value, UInt64.toNat_ofNat_of_lt' bounded] at enough
+  rw [value, UInt64.toNat_ofNat_of_lt' bounded] at enough
+  have on : (r.m l).status = STATUS_ACTIVE := active
+  unfold Positions.payable
+  rw [ite_eq_right (not_not_intro on), ite_eq_left enough]
 
 private theorem legs_sum {op : UInt8} (r : PortfolioText.Call op) : ∀ (L : List Rec.Leg),
     (∀ l ∈ L, r.paid l = r.gain l) →

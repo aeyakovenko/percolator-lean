@@ -107,43 +107,40 @@ theorem Ready.money {k : Pubkey} (is : MarketOf c pid ((inp c ms sg ix pid count
 
 theorem Ready.quiet {f : TrailEntry} {p : Pubkey}
     (is : PortfolioOf c pid ((inp c ms sg ix pid count).key 0) p) (up : UpToDate c p) :
-    (TradeDone.read c p f.key).unpaid = 0 ∨ ¬ CanPay (marketAt c f.key) := by
+    Positions.payable (marketAt c f.key) (marketAt c f.key).totalPosPnl.toNat
+      (TradeDone.read c p f.key).unpaid.toNat = 0 := by
   unfold TradeDone.read
   rcases TradeDone.one_record (k := f.key) R.sane is with h | ⟨l, h, at_, key⟩
   · rw [h]
-    exact .inl rfl
+    exact PortfolioThen.payable_zero _ _
   · rw [h, ← key]
     exact (up.2.1 l at_).1
 
 /-- A refresh would pay neither of the two a gain. -/
 theorem Ready.unpaid {f : TrailEntry} (mem : f ∈ (inp c ms sg ix pid count).rest) :
     (noPayableGain (Impl.TradeRecords.marketAsk.eval (c.acctOrEmpty f.key).data)
-      ((TradeDone.read c ((inp c ms sg ix pid count).key 2) f.key).unpaid |||
-        (TradeDone.read c ((inp c ms sg ix pid count).key 1) f.key).unpaid)).eval = .ok () := by
+      (TradeDone.read c ((inp c ms sg ix pid count).key 2) f.key).unpaid
+      (TradeDone.read c ((inp c ms sg ix pid count).key 1) f.key).unpaid).eval = .ok () := by
   have isM := (R.markets f mem).1
   have a := R.quiet count (f := f) R.taker R.upToDate.2
   have b := R.quiet count (f := f) R.loser R.upToDate.1
   obtain ⟨funds, ok, value⟩ := TradeLooks.funds_works (d := (c.acctOrEmpty f.key).data) (R.sane.2.2.1 _ isM)
     (R.money count isM)
-  have active := TradeViews.active_is (c.acctOrEmpty f.key).data
   unfold noPayableGain
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require]
   refine ⟨funds, ok, ?_⟩
-  change (if Impl.TradeRecords.isActive (byteArrayReadU64 (c.acctOrEmpty f.key).data 0) then
-    (if (marketAt c f.key).totalPosPnl ≤ funds then _ else 0) else 0) == 0
-  rw [active]
-  by_cases can : CanPay (marketAt c f.key)
-  · rw [a.resolve_right (not_not_intro can), b.resolve_right (not_not_intro can)]
-    split
-    · split <;> rfl
-    · rfl
-  · split
-    · next is =>
-      rw [ite_eq_right fun le => can ⟨beq_iff_eq.mp is, ?_⟩]
-      · rfl
-      · rw [UInt64.le_iff_toNat_le, value] at le
-        exact le
-    · rfl
+  change (Impl.Settle.payable true (Impl.TradeRecords.isActive (byteArrayReadU64 (c.acctOrEmpty f.key).data 0))
+      (TradeDone.bookOf (marketAt c f.key)).pool funds
+        (TradeDone.read c ((inp c ms sg ix pid count).key 2) f.key).unpaid |||
+    Impl.Settle.payable true (Impl.TradeRecords.isActive (byteArrayReadU64 (c.acctOrEmpty f.key).data 0))
+      (TradeDone.bookOf (marketAt c f.key)).pool funds
+        (TradeDone.read c ((inp c ms sg ix pid count).key 1) f.key).unpaid) == 0
+  have zero (u : UInt64) (none : Positions.payable (marketAt c f.key) (marketAt c f.key).totalPosPnl.toNat u.toNat = 0) :
+      Impl.Settle.payable true (Impl.TradeRecords.isActive (byteArrayReadU64 (c.acctOrEmpty f.key).data 0))
+        (TradeDone.bookOf (marketAt c f.key)).pool funds u = 0 :=
+    UInt64.toNat_inj.mp ((payable_is _ value u).trans none)
+  rw [zero _ a, zero _ b]
+  rfl
 
 theorem Ready.looks {f : TrailEntry} {k : Nat} (mem : (f, k) ∈ (inp c ms sg ix pid count).rest.zipIdx)
     {b : OfferCall.Asked Read St} (capT : b.read.capT = (portfolioAt c ((inp c ms sg ix pid count).key 2)).capital)
