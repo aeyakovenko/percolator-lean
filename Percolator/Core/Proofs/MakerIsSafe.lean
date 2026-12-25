@@ -404,8 +404,8 @@ theorem makerPaysAtMostTheFee : MakerPaysAtMostTheFee := by
   obtain ⟨paid, price, -⟩ := side q
   exact ⟨price, q.active, q.young, q.limit, cost_le_fee f t.c t.maker.key paid⟩
 
-/-- `NeverWorseThanTheRealPrice` but for the clock: `now` is the time at which the matcher ran. `Deployed` does not say
-that this is the time of `t.c`. -/
+/-- Every price is also the real price or better for the maker, by at least the age part. `now` is the time at which
+the matcher ran; that it is the time of `t.c` is lean-svm #256, and with it this becomes a sentence of the page. -/
 theorem neverWorseThanTheRealPriceAt (t : TradeOp23.Call) (happened : t.Happened)
     (deployed : Deployed t.matcher.key PropAmm.entry t.cpi t.linked) (f : TradeText.Fill) (mem : f ∈ t.fills) :
     ∃ (now : Percolator.Oracle.Now) (real : UInt64) (age : Nat),

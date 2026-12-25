@@ -8,7 +8,7 @@ import Percolator.Matchers.Audit.PropAmm
 Your portfolio in Core names a PropAMM context (Op 22). From then on anybody can trade against you without your
 signature, in a trade with a matcher (Op 23). In every other call you are as safe as everybody (`Headline`, 1a and 2a).
 
-All three sentences are about every successful Op 23 in a sane DEX in which you are the maker, and in which the matcher
+Both sentences are about every successful Op 23 in a sane DEX in which you are the maker, and in which the matcher
 of your account is the PropAMM: every call to it that succeeds runs one instruction of that program (`Deployed`).
 An example of a trade that meets all of this: `Core/Proofs/MakerIsSafeExample`.
 
@@ -16,9 +16,11 @@ What a fill COSTS you: the difference of its price to the mark, plus your fee on
 
 1. Every price is the mark or better for you, no price is old, no fill is larger than your context's limit, and a fill
    costs you at most the market's trading fee.
-2. Every price is also the real price or better for you: the price noted last from the market's adapter
-   (`PropAmm`, `Note`), not older than your context's `maxAge`. The older it is, the more the taker pays.
-3. If your half-spread is at least twice that fee, a fill costs you nothing but rounding.
+2. If your half-spread is at least twice that fee, a fill costs you nothing but rounding.
+
+NOT YET A SENTENCE HERE: that every price is also the real price or better for you, by at least the age part. The
+matcher's own page proves that for every quote (`PropAmm`, `QuoteGood` and `QuoteEffect`). That the matcher reads the
+same clock as Core is a fact about Solana that the model does not state yet (lean-svm #256).
 
 WARNING: the limit holds for each fill, not in all. A taker can trade again, in the same transaction too, as long as
 margins and the market allow. The price impact is per fill too, so splitting an order pays less of it.
@@ -45,17 +47,7 @@ def MakerPaysAtMostTheFee : Prop := ∀ t : TradeOp23.Call, t.Happened →
   (f.m t.c).status = STATUS_ACTIVE ∧ Young t.c (f.m t.c) ∧
   f.qty ≤ (view t.ctx.old.data).maxFillQty.toNat ∧ f.cost t.c t.maker.key ≤ f.fee t.c t.maker.key
 
-/-- **2.** The real price or better, by at least the age part: the noted price as it stood in your context before the
-trade, young enough then, and on top of it `staleCentiBps` for each second or slot of its age, as a share of the
-mark. -/
-def NeverWorseThanTheRealPrice : Prop := ∀ t : TradeOp23.Call, t.Happened →
-  Deployed t.matcher.key PropAmm.entry t.cpi t.linked → ∀ f ∈ t.fills,
-  ∃ real age, PropAmm.Audit.Noted t.ctx.old.data ⟨t.c.slot, t.c.unixTimestamp⟩ (f.m t.c).marketId real age ∧
-    let agePart := f.mark t.c * ((view t.ctx.old.data).staleCentiBps.toNat * age) / 1000000
-    (if f.seller = t.maker.key then max (f.mark t.c) real.toNat + agePart ≤ f.price
-     else f.price + agePart ≤ min (f.mark t.c) real.toNat)
-
-/-- **3.** With a spread that covers the fee, a fill costs at most 3 of the smallest units, and 2 more for each
+/-- **2.** With a spread that covers the fee, a fill costs at most 3 of the smallest units, and 2 more for each
     coin. -/
 def SpreadCoversTheFee : Prop := ∀ t : TradeOp23.Call, t.Happened →
   Deployed t.matcher.key PropAmm.entry t.cpi t.linked → ∀ f ∈ t.fills,
