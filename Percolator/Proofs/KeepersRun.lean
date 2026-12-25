@@ -107,11 +107,55 @@ theorem flat_lacks {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP
 theorem fill_again (E L P O a : Nat) (below : O + a ≤ L) :
     min a (E - O) + min (a - min a (E - O)) (E - L + P - (O - min E O)) = min a (E + P - O) := by omega
 
-/-! ### The step -/
+/-! ### Numbers of a place -/
 
-/-- No gain is cut, for the portfolios of `ps`. -/
-theorem result_le (m : Rec.Market) (owed : Nat) (l : Rec.Leg) (le : l.posPnl.toNat ≤ owed)
-    (room : owed + rawGain m l ≤ Positions.most) : resultOf m owed l ≤ rawGain m l :=
-  (result_indep le le room room).2
+theorem result_le_raw (m : Rec.Market) (owed : Nat) (l : Rec.Leg) : resultOf m owed l ≤ rawGain m l := by
+  unfold resultOf rawGain
+  by_cases flat : l.side = SIDE_FLAT
+  · simp [flat]
+  simp only [flat, ↓reduceIte]
+  have scale : (POS_SCALE.toNat : Int) * (K_SCALE.toNat : Int) = ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) := by
+    norm_cast
+  by_cases up : l.entryK.toNat ≤ (index m l.side).toNat
+  · have x : (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+        (POS_SCALE.toNat * K_SCALE.toNat) =
+        ((l.rawBasis.toNat * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat) : Nat)
+          : Int) := by
+      rw [Int.natCast_ediv, Int.natCast_mul, Int.ofNat_sub up, scale]
+    rw [x]
+    generalize l.rawBasis.toNat * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat) = g
+    omega
+  · have x : (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+        (POS_SCALE.toNat * K_SCALE.toNat) ≤ 0 := by
+      refine Int.ediv_nonpos_of_nonpos_of_neg ?_ (by decide)
+      exact Int.mul_nonpos_of_nonneg_of_nonpos (by omega) (by omega)
+    generalize (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+      (POS_SCALE.toNat * K_SCALE.toNat) = g at x ⊢
+    have zero : (index m l.side).toNat - l.entryK.toNat = 0 := by omega
+    simp only [zero, Nat.mul_zero, Nat.zero_div]
+    omega
+
+/-- A position that was settled at the index of the market has no result. -/
+theorem result_zero {m : Rec.Market} {owed : Nat} {l : Rec.Leg}
+    (settled : l.side ≠ SIDE_FLAT → l.entryK = index m l.side) : resultOf m owed l = 0 := by
+  unfold resultOf
+  by_cases flat : l.side = SIDE_FLAT
+  · simp [flat]
+  simp only [flat, ↓reduceIte]
+  rw [settled flat, Int.sub_self, Int.mul_zero, Int.zero_ediv]
+  omega
+
+/-- What a market holds does not change what it says about margins, indexes and status. -/
+theorem money_only {m m' : Rec.Market} (h : OnlyMoneyMoved m m') (l : Rec.Leg) (owed : Nat) :
+    resultOf m' owed l = resultOf m owed l ∧ mm l m' = mm l m ∧ im l m' = im l m ∧
+    index m' l.side = index m l.side ∧ m'.status = m.status ∧ rawGain m' l = rawGain m l := by
+  unfold OnlyMoneyMoved at h
+  rw [h]
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem OnlyMoneyMoved.trans {a b c : Rec.Market} (x : OnlyMoneyMoved a b) (y : OnlyMoneyMoved b c) :
+    OnlyMoneyMoved a c := by
+  unfold OnlyMoneyMoved at *
+  rw [y, x]
 
 end Percolator.Proofs.Keepers

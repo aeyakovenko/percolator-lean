@@ -174,6 +174,8 @@ structure Refreshed (pid dex : Pubkey) (c d : Chain) (p : Pubkey) : Prop where
   le : ∀ j < 8, (slot c p j).active ≠ 0 → unpaid d p j ≤ gain c p j
   inactive : ∀ j < 8, (slot c p j).active ≠ 0 → (place c p j).status ≠ STATUS_ACTIVE → unpaid d p j = gain c p j
   slots : ∀ j < 8, slot d p j = if (slot c p j).active ≠ 0 then slotAfter c d p j else slot c p j
+  fits : ∀ j < 8, (slot c p j).active ≠ 0 →
+    mm (slot c p j) (place c p j) < 2 ^ 64 ∧ im (slot c p j) (place c p j) < 2 ^ 64
   covered : all c p (debt c p) ≤ (portfolioAt c p).capital.toNat +
     all c p (fun j => left c p j - kept c p j + paidSoFar c d p j)
   capital : (portfolioAt d p).capital.toNat = spare c d p - lacksAll c p
@@ -185,7 +187,7 @@ structure Refreshed (pid dex : Pubkey) (c d : Chain) (p : Pubkey) : Prop where
     (fun j => (slot d p j).cachedIm.toNat) (List.range 8)
 
 /-- The money of a market that no portfolio of `S` is, after the portfolios `S` were refreshed. -/
-structure Money (c d : Chain) (S : List Pubkey) (k : Pubkey) : Prop where
+structure Money (pid dex : Pubkey) (c d : Chain) (S : List Pubkey) (k : Pubkey) : Prop where
   only : OnlyMoneyMoved (marketAt c k) (marketAt d k)
   insured : (marketAt d k).insurance.toNat + (marketAt d k).insFronted.toNat =
     (marketAt c k).insurance.toNat + (marketAt c k).insFronted.toNat
@@ -193,15 +195,16 @@ structure Money (c d : Chain) (S : List Pubkey) (k : Pubkey) : Prop where
     (marketAt c k).realizedPool.toNat + total c k S (loss c) + (marketAt d k).insFronted.toNat
   owed : (marketAt d k).totalPosPnl.toNat + total c k S (unpaid c) =
     (marketAt c k).totalPosPnl.toNat + total c k S (unpaid d)
-  lending : (marketAt d k).realizedPool = 0 ∨ (marketAt d k).insFronted = 0
+  lending : MarketOf c pid dex k → (marketAt d k).realizedPool = 0 ∨ (marketAt d k).insFronted = 0
 
 structure Inv (pid dex : Pubkey) (c d : Chain) (S : List Pubkey) : Prop where
   nodup : S.Nodup
+  started : ∀ p ∈ S, PortfolioOf c pid dex p
   frame : ∀ k, { d.acctOrEmpty k with data := (c.acctOrEmpty k).data } = c.acctOrEmpty k
   other : ∀ k ∉ S, (∀ p ∈ S, ∀ j < 8, inMarket c p k j = false) → (d.acctOrEmpty k).data = (c.acctOrEmpty k).data
   size : ∀ k ∉ S, (d.acctOrEmpty k).data.size = (c.acctOrEmpty k).data.size
   off : ∀ k ∉ S, ∀ i, Off i → byteArrayRead (d.acctOrEmpty k).data i = byteArrayRead (c.acctOrEmpty k).data i
-  money : ∀ k ∉ S, Money c d S k
+  money : ∀ k ∉ S, Money pid dex c d S k
   port : ∀ p ∈ S, Refreshed pid dex c d p
 
 end Percolator.Proofs.Keepers

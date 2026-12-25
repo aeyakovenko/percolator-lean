@@ -512,3 +512,14 @@ import Percolator.Proofs.ChecksInsideGovernance
 import Percolator.Proofs.ChecksInsideIncentives
 import Percolator.Proofs.ChecksInsideOracleAdapter
 import Percolator.Proofs.ChecksInsideEwmaOracle
+import Percolator.Audit.Keepers
+import Percolator.Proofs.Keepers
+import Percolator.Proofs.KeepersBytes
+import Percolator.Proofs.KeepersCollected
+import Percolator.Proofs.KeepersGreedy
+import Percolator.Proofs.KeepersInv
+import Percolator.Proofs.KeepersNext
+import Percolator.Proofs.KeepersPaid
+import Percolator.Proofs.KeepersRun
+import Percolator.Proofs.KeepersStep
+import Percolator.Proofs.KeepersStepped

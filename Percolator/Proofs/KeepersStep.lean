@@ -1,5 +1,5 @@
 import Percolator.Audit.Keepers
-import Percolator.Core.Proofs.PortfolioRan
+import Percolator.Core.Proofs.PortfolioSane
 import Percolator.Core.Proofs.PortfolioAgain
 import Percolator.Proofs.KeepersGreedy
 import Percolator.Proofs.KeepersBytes
@@ -49,12 +49,9 @@ theorem result_indep {m : Rec.Market} {l : Rec.Leg} {o o' : Nat} (le : l.posPnl.
     (room : o + rawGain m l ≤ Positions.most) (room' : o' + rawGain m l ≤ Positions.most) :
     resultOf m o l = resultOf m o' l ∧ resultOf m o l ≤ rawGain m l := by
   unfold resultOf rawGain at *
-  have bound : PortfolioText.Call.sum (fun _ => 0) [] = 0 := rfl
-  clear bound
   by_cases flat : l.side = SIDE_FLAT
   · simp [flat]
   simp only [flat, ↓reduceIte] at room room' ⊢
-  have most_ : (Percolator.Core.Impl.Settle.most.toNat : Int) = (Positions.most : Int) := rfl
   have scale : (POS_SCALE.toNat : Int) * (K_SCALE.toNat : Int) = ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) := by
     norm_cast
   by_cases up : l.entryK.toNat ≤ (index m l.side).toNat
