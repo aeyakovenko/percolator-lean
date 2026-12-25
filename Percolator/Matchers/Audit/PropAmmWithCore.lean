@@ -17,8 +17,8 @@ What a fill COSTS you: the difference of its price to the mark, plus your fee on
 1. Every price is the mark or better for you, no price is old, no fill is larger than your context's limit, and a fill
    costs you at most the market's trading fee.
 2. If your half-spread is at least twice that fee, a fill costs you nothing but rounding.
-3. For the taker: no fill is further beyond the worse of mark and noted price than the widest distance that your
-   settings allow (`widestDistance`).
+3. For the taker: no fill is further beyond the worse of mark and noted price than the widest distance that the
+   maker's settings allow (`widestDistance`).
 
 NOT YET A SENTENCE HERE: that every price is also the real price or better for you, by at least the age part. The
 matcher's own page proves that for every quote (`PropAmm`, `QuoteGood` and `QuoteEffect`). That the matcher reads the
