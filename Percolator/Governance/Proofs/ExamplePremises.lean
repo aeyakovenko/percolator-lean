@@ -20,12 +20,28 @@ theorem onChain_voted2 : OnChain dep voted2 := by
   obtain ⟨-, two⟩ := move vote2_ok vote2_leaves rfl (by decide +kernel)
   exact ⟨⟨rfl, by decide, c₀, _, unowned_, path.append (.entry one (.entry two (.nil _)))⟩, by decide⟩
 
+theorem alone_voted2 : OnChainAlone dep voted2 := by
+  obtain ⟨es, path⟩ := ended_alone
+  obtain ⟨-, pass⟩ := move pass_ok pass_leaves rfl nofun
+  obtain ⟨-, lock2⟩ := move lock2_ok lock2_leaves rfl (by decide +kernel)
+  obtain ⟨-, veto_⟩ := move openVeto_ok openVeto_leaves rfl (by decide +kernel)
+  obtain ⟨-, one⟩ := move vote1_ok vote1_leaves rfl (by decide +kernel)
+  obtain ⟨-, two⟩ := move vote2_ok vote2_leaves rfl (by decide +kernel)
+  have passed : OneRealm passedChain := one_update one_ended (by decide +kernel)
+  have locked_ : OneRealm locked2 := one_update passed (by decide +kernel)
+  have open_ : OneRealm vetoOpen := one_update locked_ (by decide +kernel)
+  have voted_ : OneRealm voted1 := one_update open_ (by decide +kernel)
+  exact ⟨rfl, by decide, by decide, _, _, starts_new, path.append
+    (.entry ⟨alone one_ended (by decide +kernel), pass⟩ (.entry ⟨alone passed (by decide +kernel), lock2⟩
+    (.entry ⟨alone locked_ (by decide +kernel), veto_⟩ (.entry ⟨alone open_ (by decide +kernel), one⟩
+    (.entry ⟨alone voted_ (by decide +kernel), two⟩ (.nil _))))))⟩
+
 /-- `TheVaultHoldsEveryStake`: a realm and two escrows of it. -/
-theorem stakes : ∃ (c : Chain) (realm : Pubkey) (escrows : List Pubkey), OnChain dep c ∧
-    OnlyItSignsForTheVaults dep ∧ IsRealm c dep.progId realm ∧ escrows.length = 2 ∧ escrows.Nodup ∧
+theorem stakes : ∃ (c : Chain) (realm : Pubkey) (escrows : List Pubkey), OnChainAlone dep c ∧
+    IsRealm c dep.progId realm ∧ escrows.length = 2 ∧ escrows.Nodup ∧
     (∀ k ∈ escrows, IsEscrow c dep.progId k ∧ (escrowAt c k).realm = realm) ∧
     0 < (escrows.map fun k => (escrowAt c k).amount.toNat).sum := by
-  refine ⟨voted2, abiRealmKey, [vote1Call.escrow.key, vote2Call.escrow.key], onChain_voted2, onlyItSigns, ?_, rfl,
+  refine ⟨voted2, abiRealmKey, [vote1Call.escrow.key, vote2Call.escrow.key], alone_voted2, ?_, rfl,
     by decide +kernel, ?_, by decide +kernel⟩
   · unfold IsRealm IsRecord
     decide +kernel

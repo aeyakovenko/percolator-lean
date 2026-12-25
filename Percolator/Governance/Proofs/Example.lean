@@ -97,11 +97,43 @@ def dep : Deployment := Deployment.anyone abiGovPid dispatch
   (fun k => Ed25519.isOffCurveBytes (pubkeyToBytes k) = true)
   fun k => ∃ realm, AtCanonical (vaultSeeds realm) abiGovPid k
 
-theorem onlyItSigns : OnlyItSignsForTheVaults dep := by
-  intro realm k ⟨bump, address⟩
-  obtain ⟨-, -, -, -, off, -⟩ := tryFindPda_some_spec _ _ address
-  exact ⟨off, ⟨realm, bump, address⟩, fun signs => signs ⟨realm, bump, address⟩,
-    ?_, ?_⟩
+/-! ### Only the program signs for the owner of the vault -/
+
+/-- Only the account `abiRealmKey` can be a realm. -/
+def OneRealm (c : Chain) : Prop := ∀ k, IsRealm c abiGovPid k → k = abiRealmKey
+
+theorem one_update {c : Chain} (one : OneRealm c) {new : List ChainAcct}
+    (no : ∀ a ∈ new, a.key = abiRealmKey ∨ byteArrayReadU32 a.data 0 ≠ GOV_REALM_MAGIC) :
+    OneRealm (update c new) := by
+  intro k is
+  cases found : new.find? (fun a => a.key == k) with
+  | none =>
+    have same : (update c new).acctOrEmpty k = c.acctOrEmpty k := by
+      simp only [update, Chain.acctOrEmpty, found, Option.none_or]
+    refine one k ?_
+    unfold IsRealm at is ⊢
+    rwa [same] at is
+  | some a =>
+    have same : (update c new).acctOrEmpty k = a := by
+      simp only [update, Chain.acctOrEmpty, found, Option.some_or]
+    rcases no a (List.mem_of_find?_eq_some found) with key | not
+    · exact (eq_of_beq (List.find?_some (p := fun a : ChainAcct => a.key == k) found)).symm.trans key
+    · unfold IsRealm IsRecord at is
+      rw [same] at is
+      exact absurd is.2.2.2 not
+
+theorem alone {c : Chain} (one : OneRealm c) (single : (c.acctOrEmpty abiEscAuthKey).data.size ≠ 355) :
+    OnlyItSignsForTheVaults dep c := by
+  intro realm k is address
+  obtain rfl := one realm is
+  have mine : AtCanonical (vaultSeeds abiRealmKey) abiGovPid abiEscAuthKey := canonical (by decide +kernel)
+  obtain rfl := mine.unique address
+  obtain ⟨bump, found⟩ := address
+  obtain ⟨-, -, -, -, off, -⟩ := tryFindPda_some_spec _ _ found
+  exact ⟨⟨off, ⟨_, mine⟩, fun signs => signs ⟨_, mine⟩, by decide, by decide⟩, fun shaped => single shaped.2⟩
+
+/-- What a step of the program and of others is when this holds before it. -/
+abbrev AloneStep (a : Chain) (e : TxEntry) (b : Chain) : Prop := OnlyItSignsForTheVaults dep a ∧ EntryStep dep a e b
 
 /-- A successful call that keys on the curve sign is a step of a history. -/
 theorem step {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (ours : d.pid = abiGovPid) (ok : d.ok)
@@ -213,6 +245,25 @@ theorem funded {k : Pubkey} {a : ChainAcct} (found : (start systemProgId).accts 
 
 theorem starts_new : StartsNew abiGovPid (start systemProgId) := ⟨unowned, fun _ _ => funded⟩
 
+theorem one_start {who : Pubkey} (either : who = systemProgId ∨ who = abiGovPid) : OneRealm (start who) := by
+  refine one_update (fun k is => ?_) (by rcases either with rfl | rfl <;> decide +kernel)
+  have entries : ∀ e ∈ [(abiOwnerKey, (⟨abiOwnerKey, systemProgId, 5_000_000, mkZeroBytes 0, false⟩ : ChainAcct)),
+      (abiOwnTokKey, mkSplTokAcct abiOwnTokKey abiOwnerKey 600), (abiMintKey, mkMintAcct 1000),
+      (abiVaultKey, mkSplTokAcct abiVaultKey abiEscAuthKey 0), (splTokenProgId, abiSplProgAcct),
+      (systemProgId, ⟨systemProgId, Pubkey.zero, 1, mkZeroBytes 0, true⟩)], e.2.owner ≠ abiGovPid := by decide +kernel
+  have owner := is.2.1
+  simp only [mkChain, Chain.acctOrEmpty] at owner
+  split at owner
+  · next a found =>
+    obtain ⟨e, seen, rfl⟩ := Option.map_eq_some_iff.mp found
+    exact absurd owner (entries e (List.mem_of_find?_eq_some seen))
+  · exact absurd owner (show systemProgId ≠ abiGovPid by decide)
+
+theorem one_opened : OneRealm opened := one_update (one_start (.inr rfl)) (by decide +kernel)
+theorem one_locked : OneRealm locked := one_update one_opened (by decide +kernel)
+theorem one_proposed : OneRealm proposed := one_update one_locked (by decide +kernel)
+theorem one_ended : OneRealm ended := one_update (c := proposed) (new := newVote) one_proposed (by decide +kernel)
+
 /-! ### The five calls -/
 
 def openCall : OpenRealm := call 0 4 (start abiGovPid) initRealmMs [abiRealmKey] initRealmIx50 (by decide)
@@ -318,6 +369,17 @@ theorem openRealmPromisesNV : OpenRealmPromisesNV := ⟨openCall, open_ok⟩
 
 theorem proposePromisesNV : ProposePromisesNV := ⟨proposeCall, propose_ok⟩
 
+/-- The history from the empty start to the slot where the proposal can pass. -/
+theorem ended_alone : ∃ es, HistoryPath AloneStep (start systemProgId) es ended := by
+  obtain ⟨-, one⟩ := move open_ok open_leaves rfl (by decide +kernel)
+  obtain ⟨-, two⟩ := move lock_ok lock_leaves rfl (by decide +kernel)
+  obtain ⟨-, three⟩ := move propose_ok propose_leaves rfl (by decide +kernel)
+  obtain ⟨-, four⟩ := move vote_ok vote_leaves rfl (by decide +kernel)
+  exact ⟨_, .entry ⟨alone (one_start (.inl rfl)) (by decide +kernel), given⟩
+    (.entry ⟨alone (one_start (.inr rfl)) (by decide +kernel), one⟩ (.entry ⟨alone one_opened (by decide +kernel), two⟩
+    (.entry ⟨alone one_locked (by decide +kernel), three⟩ (.entry ⟨alone one_proposed (by decide +kernel), four⟩
+    (.time (c' := ended) (by decide) rfl (.nil _))))))⟩
+
 theorem historyPromisesNV : HistoryPromisesNV := by
   obtain ⟨-, toOpened⟩ := move open_ok open_leaves rfl (by decide +kernel)
   obtain ⟨lockStep, toLocked⟩ := move lock_ok lock_leaves rfl (by decide +kernel)
@@ -335,7 +397,9 @@ theorem historyPromisesNV : HistoryPromisesNV := by
   have toPass : ∃ between, HistoryPath (EntryStep dep) voteCall.committed between ended := by
     rw [vote_leaves]
     exact ⟨_, .time (c' := ended) (by decide) rfl (.nil _)⟩
-  exact ⟨dep, lockCall, voteCall, passCall, by decide, onlyItSigns, ⟨reached, lockStep, voteStep, toVote⟩,
+  exact ⟨dep, lockCall, voteCall, passCall, by decide,
+    ⟨rfl, by decide, by decide, _, ended_alone.choose, starts_new, ended_alone.choose_spec⟩,
+    ⟨reached, lockStep, voteStep, toVote⟩,
     ⟨reachedVote, voteStep, passStep, toPass⟩, lock_ok, vote_ok, pass_ok, rfl, rfl⟩
 
 end Percolator.Governance.Proofs.Example
