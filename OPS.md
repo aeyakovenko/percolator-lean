@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test programs are left out.
 
 <!-- totals -->
-**75 of 75 operations are done.**
+**75 of 76 operations are done.**
 0 more are declared from the input on, but in an older handler form.
 0 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -128,6 +128,7 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | PropAmm 0 | Init | yes | - | 56ffa7fc | all |
 | PropAmm 1 | Update | yes | - | 058f2d7b | all |
 | PropAmm 2 | Quote | yes | - | 058f2d7b | all |
+| PropAmm 3 | Note | yes | - | not yet | all |
 | LimitBook 0 | InitBook | yes | - | 058f2d7b | all |
 | LimitBook 1 | PlaceOrder | yes | - | 058f2d7b | all |
 | LimitBook 2 | Quote | yes | - | 058f2d7b | all; Works only for a book that the program made |
