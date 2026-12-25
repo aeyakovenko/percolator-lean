@@ -66,8 +66,8 @@ open Withdraw in
     requested shares, and at most the same part of the limit that the request fixed.
     Accounts: `pool (W), receipt (W), owner (S), dex, mkt (W), dest (W), mint, vault (W), token, core`.
     Ix data: `[op, shares:u64, least:u64]`. -/
-@[inline] def withdraw (kind : PoolKind) (_ : UInt64) :
-    VerifiedHandlerN 2 (Fin Withdraw.count) 17 WithdrawV WithdrawOut where
+@[inline] def withdraw (kind : PoolKind) (signer : PdaSigner (Fin Withdraw.count)) (_ : UInt64) :
+    Handler 2 (Fin Withdraw.count) 17 WithdrawV WithdrawOut where
   targets := fun i => if i = 0 then pool else receipt
   specs := [(pool, Pool.account { writable := true }), (receipt, Receipt.account { writable := true }),
     (owner, { signer := true }),
@@ -120,18 +120,19 @@ open Withdraw in
     let left := a.held - a.shares
     Receipt.set [.shares left, .pendingWithdrawShares b.requested, .withdrawUnlockSlot b.unlockSlot,
       .exitCapPayout b.limit, .minShares (if a.oldMin <= left then a.oldMin else left)]
+  after := (withdrawCpi kind).toAfterSigned signer
   event := fun a _ b => ⟨EVT_INS_WITHDRAW, a.shares, b.payout, a.total - a.shares, a.cash⟩
 
 def withdrawInsuranceEntry (input : Ptr) : SolanaM Unit :=
   CheckedDispatch.exactly Withdraw.count (fun input =>
-    unroll_entry (Handler.signedEntry ((poolSigns .insurance).storedBump Withdraw.pool Pool.bumpOff)
-      (withdraw .insurance) (withdrawCpi .insurance) (dupErr := PErr.aliasedAccounts) (input := input)))
+    unroll_entry (Handler.entryPda ((poolSigns .insurance).storedBump Withdraw.pool Pool.bumpOff)
+      (withdraw .insurance) PErr.aliasedAccounts (input := input)))
     (input := input)
 
 def withdrawBufferEntry (input : Ptr) : SolanaM Unit :=
   CheckedDispatch.exactly Withdraw.count (fun input =>
-    unroll_entry (Handler.signedEntry ((poolSigns .buffer).storedBump Withdraw.pool Pool.bumpOff)
-      (withdraw .buffer) (withdrawCpi .buffer) (dupErr := PErr.aliasedAccounts) (input := input)))
+    unroll_entry (Handler.entryPda ((poolSigns .buffer).storedBump Withdraw.pool Pool.bumpOff)
+      (withdraw .buffer) PErr.aliasedAccounts (input := input)))
     (input := input)
 
 end Percolator.InsuranceModule

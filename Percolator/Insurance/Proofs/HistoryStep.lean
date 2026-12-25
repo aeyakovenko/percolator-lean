@@ -424,7 +424,7 @@ theorem withdraw_step {kind : PoolKind} (d : Withdraw kind) (ok : d.ok) (good : 
       d.pool.before.totalShares.toNat + d.receipt.after.shares.toNat ∧
       (_ → d.receipt.after.shares.toNat ≤ d.receipt.before.shares.toNat)
     exact ⟨by omega, fun _ => by omega⟩
-  · have apart : ∀ i, k ≠ d.inputs.key ((InsuranceModule.withdraw kind d.c.slot).targets i) := fun i => match i with
+  · have apart : ∀ i, k ≠ d.inputs.key ((WithdrawPromises.handler d).targets i) := fun i => match i with
       | 0 => notPool
       | 1 => notReceipt
     exact kept_called d (kept.others d apart) fun own ours i inside small => kept.given d apart own ours inside small

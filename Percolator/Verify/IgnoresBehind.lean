@@ -232,7 +232,8 @@ structure InsuranceOps : Prop where
   /-- 1 -/
   deposit (now : UInt64) : (InsuranceModule.deposit now).IgnoresBehind
   /-- 2 and 8 -/
-  withdraw (kind : InsuranceModule.PoolKind) (now : UInt64) : (InsuranceModule.withdraw kind now).IgnoresBehind
+  withdraw (kind : InsuranceModule.PoolKind) (signer : PdaSigner (Fin InsuranceModule.Withdraw.count)) (now : UInt64) :
+    (InsuranceModule.withdraw kind signer now).IgnoresBehind
   /-- 3 -/
   closeReceipt (now : UInt64) : (InsuranceModule.closeReceipt now).IgnoresBehind
   /-- 4 -/
@@ -247,8 +248,8 @@ theorem insuranceOps : InsuranceOps where
     (InsuranceModule.initPool kind now).behind_ignored (Insurance.Proofs.InitPoolPromises.bounded kind now)
   deposit :=
     fun now => (InsuranceModule.deposit now).behind_ignored (Insurance.Proofs.DepositAllowed.bounded now)
-  withdraw := fun kind now =>
-    (InsuranceModule.withdraw kind now).behind_ignored (Insurance.Proofs.WithdrawAllowed.bounded kind now)
+  withdraw := fun kind signer now =>
+    (InsuranceModule.withdraw kind signer now).behind_ignored (Insurance.Proofs.WithdrawAllowed.bounded kind now)
   closeReceipt :=
     fun now => (InsuranceModule.closeReceipt now).behind_ignored (Insurance.Proofs.CloseRun.close_bounded now)
   request :=

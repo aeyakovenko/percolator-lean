@@ -21,6 +21,13 @@ open Percolator.Insurance.Proofs.DepositAllowed (add_ok mulDiv_ok nat)
 def withdrawGate (kind : PoolKind) : PdaGate (Fin InsuranceModule.Withdraw.count) :=
   (poolSigns kind).storedBump InsuranceModule.Withdraw.pool Pool.bumpOff
 
+/-- What `withdraw` checks, reads and writes: the same for every signer. -/
+abbrev checks (kind : PoolKind) (s : PdaSigner (Fin InsuranceModule.Withdraw.count)) (now : UInt64) :
+    VerifiedHandlerN 2 (Fin InsuranceModule.Withdraw.count) 17 WithdrawV WithdrawOut :=
+  (withdraw kind s now).toVerifiedHandlerN
+
+variable {s : PdaSigner (Fin InsuranceModule.Withdraw.count)}
+
 /-- The shares' part of the cash, and the same part of the limit of the request. -/
 def part (v : WithdrawV) : Nat := v.shares.toNat * v.cash.toNat / v.total.toNat
 def most (v : WithdrawV) : Nat := v.shares.toNat * v.limit.toNat / v.requested.toNat
@@ -46,8 +53,9 @@ theorem share_le {a b k : Nat} (le : a ≤ k) : a * b / k ≤ b := by
 
 theorem pos_iff (x : UInt64) : 0 < x ↔ 0 < x.toNat := UInt64.lt_iff_toNat_lt
 
-theorem compute_iff (kind : PoolKind) (now slot : UInt64) (v : WithdrawV) (out : WithdrawOut) :
-    ((withdraw kind now).compute v slot).eval = .ok out ↔ Fine v slot ∧ outOf v = out := by
+theorem compute_iff (kind : PoolKind) (s : PdaSigner (Fin InsuranceModule.Withdraw.count)) (now slot : UInt64)
+    (v : WithdrawV) (out : WithdrawOut) :
+    ((checks kind s now).compute v slot).eval = .ok out ↔ Fine v slot ∧ outOf v = out := by
   have cool : (Scalar.when (v.cooldown != 0) (do
       let free ← Scalar.add v.lastDeposit v.cooldown
       Scalar.require (free <= slot) IErr.cooldownActive)).eval = .ok () ↔
@@ -139,12 +147,17 @@ theorem compute_iff (kind : PoolKind) (now slot : UInt64) (v : WithdrawV) (out :
       · rwa [same, UInt64.le_iff_toNat_le, is]
       · rw [← same]
 
-theorem row (kind : PoolKind) : (kind.withdrawOp, CheckedDispatch.exactly InsuranceModule.Withdraw.count
-    (Handler.signedEntry (withdrawGate kind) (withdraw kind) (withdrawCpi kind) (dupErr := PErr.aliasedAccounts))
-    Err.invalidArgument) ∈ rows := by
+/-- The row of the dispatch table, as `Impl/Withdraw.lean` writes the entry. -/
+theorem entryRow (kind : PoolKind) : (kind.withdrawOp, CheckedDispatch.exactly InsuranceModule.Withdraw.count
+    (Handler.entryPda (withdrawGate kind) (withdraw kind) PErr.aliasedAccounts) Err.invalidArgument) ∈ rows := by
   cases kind
   · exact .tail _ (.tail _ (.head _))
   · exact .tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))))
+
+/-- The same row as the theorems about signed calls ask for it: the checks and writes, and then the call. -/
+theorem row (kind : PoolKind) : (kind.withdrawOp, CheckedDispatch.exactly InsuranceModule.Withdraw.count
+    (Handler.signedEntryWith (withdrawGate kind) (checks kind) (withdrawCpi kind) (dupErr := PErr.aliasedAccounts))
+    Err.invalidArgument) ∈ rows := entryRow kind
 
 theorem sized (kind : PoolKind) : Handler.WellSized (withdrawCpi kind) := by
   cases kind
@@ -156,8 +169,8 @@ theorem sized (kind : PoolKind) : Handler.WellSized (withdrawCpi kind) := by
         | decide
         | exact Nat.le_of_ble_eq_true rfl
 
-theorem safe (kind : PoolKind) (now : UInt64) : (withdraw kind now).toUpdateN.Safe := by
-  refine (withdraw kind now).safe
+theorem safe (kind : PoolKind) (now : UInt64) : (checks kind s now).toUpdateN.Safe := by
+  refine (checks kind s now).safe
     (tSpecs := fun i => if i = 0 then Pool.account { writable := true } else Receipt.account { writable := true })
     (fun i j ne => ?_) (fun i => ?_) (fun i => ?_) (fun i => ?_) (fun _ _ _ _ _ _ _ _ _ i => ?_)
   · match i, j with
@@ -178,10 +191,10 @@ theorem safe (kind : PoolKind) (now : UInt64) : (withdraw kind now).toUpdateN.Sa
     | 0 => exact fun f hf => Pool.set_inside _ f hf
     | 1 => exact fun f hf => Receipt.set_inside _ f hf
 
-theorem bounded (kind : PoolKind) (now : UInt64) : (withdraw kind now).toUpdateN.Bounded := by
+theorem bounded (kind : PoolKind) (now : UInt64) : (checks kind s now).toUpdateN.Bounded := by
   cases kind
   all_goals
-    refine (withdraw _ now).bounded (by dsl_each decide) (fun x long sat _ => ?_)
+    refine (checks _ s now).bounded (by dsl_each decide) (fun x long sat _ => ?_)
     have poolSize : UInt64.ofNat (x.acct InsuranceModule.Withdraw.pool).data.size = Pool.size :=
       (sat _ (.head _)).exactSize _ rfl
     have receiptSize : UInt64.ofNat (x.acct InsuranceModule.Withdraw.receipt).data.size = Receipt.size :=
@@ -189,7 +202,7 @@ theorem bounded (kind : PoolKind) (now : UInt64) : (withdraw kind now).toUpdateN
     have mktSize := UInt64.le_iff_toNat_le.mp ((sat _ (.tail _ (.tail _ (.tail _ (.head _))))).minSize
       (by decide))
     change 17 ≤ x.ix.size at long
-    simp only [withdraw]
+    simp only [checks, withdraw]
     repeat' first
       | exact trivial
       | apply And.intro
@@ -228,15 +241,20 @@ theorem sat_foreign {n : Nat} {op : UInt8} {entry : Ptr → SolanaM Unit} (d : A
     cases same
     exact tagged
 
+/-- The declared handler, for the signer that the check of the pool's address gives. -/
+noncomputable abbrev declared {kind : PoolKind} (d : Audit.Withdraw kind) (now : UInt64) :
+    VerifiedHandlerN 2 (Fin InsuranceModule.Withdraw.count) 17 WithdrawV WithdrawOut :=
+  checks kind ((withdrawGate kind).signer d.inputs) now
+
 theorem specs_iff {kind : PoolKind} (d : Audit.Withdraw kind) :
-    (∀ p ∈ (withdraw kind d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
+    (∀ p ∈ (declared d d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
       (d.pool.writable ∧ IsRecord d.pool.old d.pid Pool.size Pool.marker) ∧
       (d.receipt.writable ∧ IsRecord d.receipt.old d.pid Receipt.size Receipt.marker) ∧ d.owner.signed ∧
       (d.mkt.writable ∧ d.mkt.old.lamports ≠ 0 ∧ d.mkt.old.owner = d.core.key ∧
         Percolator.Rec.Market.size.toNat ≤ d.mkt.old.data.size ∧
         byteArrayReadU32 d.mkt.old.data 0 = Percolator.Rec.Market.marker) ∧
       d.dest.writable ∧ d.vault.writable := by
-  spec_facts [withdraw, Pool.account, Pool.accountOf, Receipt.account, Receipt.accountOf]
+  spec_facts [declared, checks, withdraw, Pool.account, Pool.accountOf, Receipt.account, Receipt.accountOf]
   rw [sat_foreign d _ _ _ _ _ _ (by decide)]
   simp only [true_implies]
   exact Iff.rfl
@@ -257,13 +275,13 @@ def view {kind : PoolKind} (d : Audit.Withdraw kind) : WithdrawV where
   oldMin := d.receipt.before.minShares
 
 theorem reads_iff {kind : PoolKind} (d : Audit.Withdraw kind) (v : WithdrawV) :
-    (withdraw kind d.c.slot).read.eval d.inputs = .ok v ↔ d.core.key ≠ d.pid ∧
+    (declared d d.c.slot).read.eval d.inputs = .ok v ↔ d.core.key ≠ d.pid ∧
       d.pool.before.poolKind = kind.byte ∧ d.pool.before.dex = d.dex.key ∧ d.pool.before.market = d.mkt.key ∧
       d.pool.before.quoteMint = d.mint.key ∧ d.pool.before.percolatorProg = d.core.key ∧
       d.pool.before.marketId = d.mkt.before.marketId ∧ d.mkt.before.dex = d.pool.before.dex ∧ d.receipt.before.pool = d.pool.key ∧
       d.receipt.before.owner = d.owner.key ∧ d.token.key = poolTokenProg ∧
       view d = v := by
-  simp only [withdraw]
+  simp only [declared, checks, withdraw]
   query_ok [Pool.eval_q.poolKind, Pool.q.dex, Pool.q.market, Pool.q.quoteMint, Pool.q.percolatorProg,
     Pool.eval_q.marketId, Percolator.Rec.Market.eval_q.marketId, Percolator.Rec.Market.q.dex, Receipt.q.pool, Receipt.q.owner,
     Query.arg, Receipt.eval_q.shares, Pool.eval_q.totalShares, Pool.eval_q.cooldownSlots,
@@ -271,6 +289,10 @@ theorem reads_iff {kind : PoolKind} (d : Audit.Withdraw kind) (v : WithdrawV) :
     Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawUnlockSlot,
     Receipt.eval_q.exitCapPayout, Receipt.eval_q.minShares, keyEqConst, Bool.not_eq_true', decide_eq_false_iff_not]
   exact Iff.rfl
+
+theorem computed_iff {kind : PoolKind} (d : Audit.Withdraw kind) (v : WithdrawV) (new : WithdrawOut) :
+    ((declared d d.c.slot).compute v d.c.slot).eval = .ok new ↔ Fine v d.c.slot ∧ outOf v = new :=
+  compute_iff kind _ _ _ _ _
 
 theorem gate_iff {kind : PoolKind} (d : Audit.Withdraw kind) (own : d.pool.old.owner = d.pid)
     (market : d.pool.before.market = d.mkt.key) :

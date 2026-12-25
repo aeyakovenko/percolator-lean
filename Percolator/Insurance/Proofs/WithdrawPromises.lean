@@ -21,8 +21,8 @@ open Percolator.Insurance.Proofs.DepositAllowed (nat)
 variable {kind : PoolKind} (d : Audit.Withdraw kind)
 
 /-- The declared handler in the form that `Meets` asks for. -/
-abbrev handler (kind : PoolKind) (now : UInt64) : Handler 2 (Fin InsuranceModule.Withdraw.count) 17 WithdrawV
-    WithdrawOut := { withdraw kind now with }
+noncomputable abbrev handler : Handler 2 (Fin InsuranceModule.Withdraw.count) 17 WithdrawV WithdrawOut :=
+  { declared d d.c.slot with }
 
 theorem cash_eq : (view d).cash.toNat = d.cash := by
   cases kind
@@ -54,14 +54,14 @@ theorem fine_iff : Fine (view d) d.c.slot ↔ d.Due ∧ 0 < d.least ∧ d.least 
     exact ⟨some_, least, held, total, cool, wait, enough⟩
 
 /-- What the program checks is what the promise says. -/
-theorem allowed_iff : (d.Meets (handler kind d.c.slot) ∧ (withdrawGate kind).matchesPda d.inputs = true ∧
+theorem allowed_iff : (d.Meets (handler d) ∧ (withdrawGate kind).matchesPda d.inputs = true ∧
     17 ≤ d.ix.size) ↔ d.Allowed := by
   constructor
   · rintro ⟨⟨count, distinct, sat, v, new, read, computed⟩, gate, long⟩
     obtain ⟨⟨poolW, pool⟩, ⟨receiptW, receipt⟩, signed, ⟨mktW, live, mine, size, mark⟩, destW, vaultW⟩ :=
       (specs_iff d).mp sat
     obtain ⟨other, kinds, dex, market, mint, core, id, idDex, ofPool, owner, token, rfl⟩ := (reads_iff d v).mp read
-    obtain ⟨due, least, enough⟩ := (fine_iff d).mp ((compute_iff kind d.c.slot _ _ new).mp computed).1
+    obtain ⟨due, least, enough⟩ := (fine_iff d).mp ((computed_iff d _ new).mp computed).1
     exact ⟨⟨count, long, distinct, signed, receipt, ofPool, owner, pool, market, dex, mint, core, other, kinds,
       (gate_iff d pool.2.1 market).mp gate, ⟨poolW, receiptW, mktW, destW, vaultW⟩, token⟩,
       ⟨live, mine.trans core.symm, size, mark, id.symm, idDex⟩, due, least, enough⟩
@@ -70,7 +70,7 @@ theorem allowed_iff : (d.Meets (handler kind d.c.slot) ∧ (withdrawGate kind).m
     exact ⟨⟨count, distinct, (specs_iff d).mpr ⟨⟨poolW, pool⟩, ⟨receiptW, receipt⟩, signed,
       ⟨mktW, live, mine.trans core, size, mark⟩, destW, vaultW⟩, view d, outOf (view d),
       (reads_iff d _).mpr ⟨other, kinds, dex, market, mint, core, id.symm, idDex, ofPool, owner, token, rfl⟩,
-      (compute_iff kind d.c.slot _ _ _).mpr ⟨(fine_iff d).mpr ⟨due, least, enough⟩, rfl⟩⟩,
+      (computed_iff d _ _).mpr ⟨(fine_iff d).mpr ⟨due, least, enough⟩, rfl⟩⟩,
       (gate_iff d pool.2.1 market).mpr gate, long⟩
 
 theorem room (kind : PoolKind) : STACK_MEM_LO.toNat + (withdrawCpi kind).ixReserve.toNat +
@@ -79,17 +79,18 @@ theorem room (kind : PoolKind) : STACK_MEM_LO.toNat + (withdrawCpi kind).ixReser
   all_goals decide
 
 /-- Everything that a success says. -/
-theorem did (ok : d.ok) : d.Allowed ∧ d.CallMade (handler kind d.c.slot) (withdrawCpi kind)
+theorem did (ok : d.ok) : d.Allowed ∧ d.CallMade (handler d) (withdrawCpi kind)
     (fun _ _ _ => true) (view d) (outOf (view d)) := by
-  obtain ⟨met, gate, made⟩ := d.met_signed (withdraw kind) dispatch_rows (row kind) (safe kind _) (bounded kind _)
-    (sized kind) ok (room := room kind)
-  have long : 17 ≤ d.ix.size := d.signed_long (withdraw kind) dispatch_rows (row kind) ok
+  obtain ⟨met, gate, made⟩ := d.met_signed_with (checks kind) dispatch_rows (row kind) (fun _ => safe kind _)
+    (fun _ => bounded kind _) (sized kind) ok (room := room kind)
+  have long : 17 ≤ d.ix.size := d.signed_long (declared d) dispatch_rows (row kind) ok
+    (unsigned := fun _ _ _ => rfl)
   have may := (allowed_iff d).mp ⟨met, gate, long⟩
   refine ⟨may, ?_⟩
   obtain ⟨_, _, _, v, new, read, computed⟩ := met
   have is := (reads_iff d v).mp read
   obtain rfl : view d = v := is.2.2.2.2.2.2.2.2.2.2.2
-  obtain rfl : outOf (view d) = new := ((compute_iff kind d.c.slot _ _ new).mp computed).2
+  obtain rfl : outOf (view d) = new := ((computed_iff d _ new).mp computed).2
   exact (made _ _ read computed).1
 
 theorem data_eq : ((withdrawCpi kind).data (view d) d.c.slot (outOf (view d))).toBytes = d.request := by
@@ -99,7 +100,7 @@ theorem data_eq : ((withdrawCpi kind).data (view d) d.c.slot (outOf (view d))).t
   all_goals rfl
 
 /-- What the program writes: the new data of the pool and of the receipt. -/
-abbrev written : List (Pubkey × Contract.Words) := d.writes (handler kind d.c.slot) (view d) (outOf (view d))
+noncomputable abbrev written : List (Pubkey × Contract.Words) := d.writes (handler d) (view d) (outOf (view d))
 
 /-- It succeeds when Core accepts the payment on the chain that the program made. -/
 theorem works_when (may : d.Allowed) (plain : ∀ a ∈ [d.mkt.old, d.dest.old, d.vault.old], a.executable = false)
@@ -112,12 +113,13 @@ theorem works_when (may : d.Allowed) (plain : ∀ a ∈ [d.mkt.old, d.dest.old, 
     exact Nat.le_trans within (Nat.le_of_eq pool.2.2.1.symm)
   have count : d.metas.length = InsuranceModule.Withdraw.count := met.count
   have distinct := met.distinct
-  refine d.meets_signed (withdraw kind) dispatch_rows (row kind) (safe kind _) (bounded kind _) (sized kind)
+  refine d.meets_signed_with (checks kind) dispatch_rows (row kind) (fun _ => safe kind _) (fun _ => bounded kind _)
+    (sized kind)
     (by dsl_each decide) long met ?_ gate ?_ (room := room kind) (inside := ?_)
   · exact ⟨⟨trivial, trivial, inPool 8 8 (by decide), inPool 152 8 (by decide), inPool 4 1 (by decide)⟩, trivial⟩
   · intro v new read computed _
     obtain rfl : view d = v := ((reads_iff d v).mp read).2.2.2.2.2.2.2.2.2.2.2
-    obtain rfl : outOf (view d) = new := ((compute_iff kind d.c.slot _ _ new).mp computed).2
+    obtain rfl : outOf (view d) = new := ((computed_iff d _ new).mp computed).2
     have target : TargetKey.eval d.inputs (withdrawCpi kind).target = d.core.key := core
     refine ⟨⟨target.symm, ?_, fun e listed writes => ?_, fun e listed signs => ?_⟩, fun c₁ wrote => ?_⟩
     · change [d.key 3, d.key 4, d.key 0, d.key 5, d.key 6, d.key 7, d.key 8].Nodup
@@ -188,9 +190,9 @@ theorem works_if (may : d.Allowed) (accepts : d.CoreAccepts) : d.ok := by
 
 theorem onlyAndAlways : Withdraw.OnlyAndAlwaysIfAllowed := by
   refine ⟨?_, fun d => ⟨fun ok => (did d ok).1, works_if d⟩⟩
-  exact fun {kind} => Attempt.exactlyOf (inner := Handler.signedEntry (withdrawGate kind) (withdraw kind)
-    (withdrawCpi kind) (dupErr := PErr.aliasedAccounts)) (tooMany := Err.invalidArgument) fun d ok =>
-    d.row dispatch_rows (row kind) ok (by decide)
+  exact fun {kind} => Attempt.exactlyOf (inner := Handler.entryPda (withdrawGate kind) (withdraw kind)
+    PErr.aliasedAccounts) (tooMany := Err.invalidArgument) fun d ok =>
+    d.row dispatch_rows (entryRow kind) ok (by decide)
 
 theorem pays : Withdraw.AsksCoreForThePayout := fun d ok => by
   obtain ⟨_, made⟩ := did d ok
@@ -333,11 +335,11 @@ theorem othersDoNotLose (ok : d.ok) : d.payout ≤ d.cash ∧
   exact Nat.sub_le_sub_left most_ _
 
 /-- After the handler's own writes, the call takes nothing from the accounts of this program. -/
-theorem ours_kept (ok : d.ok) : ∃ v b, d.KeepsOurs { withdraw kind d.c.slot with } v b := by
+theorem ours_kept (ok : d.ok) : ∃ v b, d.KeepsOurs (handler d) v b := by
   have done := (did d ok).1
   obtain ⟨_, _, _, v, new, read, computed⟩ := ((allowed_iff d).mpr done).1
   have other : d.core.key ≠ d.pid := done.1.2.2.2.2.2.2.2.2.2.2.2.2.1
-  exact ⟨v, new, d.signed_calls_keep_ours (fun _ => withdraw kind) dispatch_rows (row kind) (fun _ => safe kind _)
+  exact ⟨v, new, d.signed_calls_keep_ours (checks kind) dispatch_rows (row kind) (fun _ => safe kind _)
     (fun _ => bounded kind _) (sized kind) other ok read computed (unsigned := fun _ _ _ => rfl)
     (room := room kind)⟩
 
@@ -350,7 +352,7 @@ theorem nothingElse : Withdraw.NothingElse := fun {kind} d ok => ⟨fun k out =>
   · change k ∉ [d.mkt.key, d.dest.key, d.vault.key]
     simp [m, t, v], fun q pool receipt => by
   obtain ⟨_, _, kept⟩ := ours_kept d ok
-  have apart : ∀ i, q ≠ d.inputs.key ((withdraw kind d.c.slot).targets i) := fun i => match i with
+  have apart : ∀ i, q ≠ d.inputs.key ((handler d).targets i) := fun i => match i with
     | 0 => pool
     | 1 => receipt
   exact DepositPromises.untouched (fun own => kept.others d apart own) (fun other own i inside small =>

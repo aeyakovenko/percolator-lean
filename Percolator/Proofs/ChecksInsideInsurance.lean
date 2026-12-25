@@ -23,10 +23,10 @@ theorem initInsuranceRow : ChecksInside initInsuranceEntry := by
 
 theorem withdrawInsuranceRow : ChecksInside withdrawInsuranceEntry := by
   have same : withdrawInsuranceEntry = CheckedDispatch.exactly Withdraw.count
-      (Handler.signedEntry ((poolSigns .insurance).storedBump Withdraw.pool Pool.bumpOff) (withdraw .insurance)
-        (withdrawCpi .insurance) (dupErr := PErr.aliasedAccounts)) Err.invalidArgument := rfl
+      (Handler.entryPda ((poolSigns .insurance).storedBump Withdraw.pool Pool.bumpOff) (withdraw .insurance)
+        PErr.aliasedAccounts) Err.invalidArgument := rfl
   rw [same]
-  exact .exactly _ _ (.signedCall _ _ _ _ _ _ _ (WithdrawAllowed.bounded .insurance))
+  exact .exactly _ _ (.signed _ _ _ _ fun _ => WithdrawAllowed.bounded .insurance)
 
 theorem initBufferRow : ChecksInside initBufferEntry := by
   have same : initBufferEntry = CheckedDispatch.exactly InitPool.count
@@ -36,10 +36,10 @@ theorem initBufferRow : ChecksInside initBufferEntry := by
 
 theorem withdrawBufferRow : ChecksInside withdrawBufferEntry := by
   have same : withdrawBufferEntry = CheckedDispatch.exactly Withdraw.count
-      (Handler.signedEntry ((poolSigns .buffer).storedBump Withdraw.pool Pool.bumpOff) (withdraw .buffer)
-        (withdrawCpi .buffer) (dupErr := PErr.aliasedAccounts)) Err.invalidArgument := rfl
+      (Handler.entryPda ((poolSigns .buffer).storedBump Withdraw.pool Pool.bumpOff) (withdraw .buffer)
+        PErr.aliasedAccounts) Err.invalidArgument := rfl
   rw [same]
-  exact .exactly _ _ (.signedCall _ _ _ _ _ _ _ (WithdrawAllowed.bounded .buffer))
+  exact .exactly _ _ (.signed _ _ _ _ fun _ => WithdrawAllowed.bounded .buffer)
 
 theorem depositRow : ChecksInside depositEntry := by
   rw [DepositRun.depositEntry_eq]
