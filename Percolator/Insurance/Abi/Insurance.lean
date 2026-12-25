@@ -68,7 +68,7 @@ abbrev insOtherKey : Pubkey := ⟨33, 34, 35, 36⟩
 abbrev insPoolBump : UInt8 := 253
 abbrev insPoolCooldown : UInt64 := 0
 abbrev insPoolDelay : UInt64 := 100
-abbrev insPoolRent : UInt64 := 2_060_160
+abbrev insPoolRent : UInt64 := 762_200
 abbrev insMktId : UInt64 := 7
 
 /-- Concrete off-curve PDA for `insPoolSeedBytes 0 insMktKey 0 100 253` under `insPid`. -/
@@ -154,7 +154,7 @@ def initPoolAccts (poolLamports : UInt64) : List ChainAcct :=
 
 abbrev initPoolPreFundedAccts : List ChainAcct := initPoolAccts insPoolRent
 
-abbrev initPoolTransferAccts : List ChainAcct := initPoolAccts 1_000_000
+abbrev initPoolTransferAccts : List ChainAcct := initPoolAccts 500_000
 
 abbrev closeReceiptAccts : List ChainAcct :=
   [ mkInsReceiptAcct insOwnerKey 0 0 0 0 10 1_500_000
@@ -207,7 +207,7 @@ private def initIxOk : ByteArray :=
   match c'.accts insNewPoolKey, c'.accts insPayerKey with
   | some p, some py =>
     rc == 0 && p.owner == insPid && p.lamports == insPoolRent &&
-      py.lamports == 5_000_000 - (insPoolRent - 1_000_000) &&
+      py.lamports == 5_000_000 - (insPoolRent - 500_000) &&
       byteArrayReadU32 p.data 0 == Rec.Pool.marker
   | _, _ => false
 

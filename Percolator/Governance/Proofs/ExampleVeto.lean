@@ -42,7 +42,7 @@ def recordKey2 : Pubkey :=
   ⟨6650403771184057638, 10486099777529956932, 9055584485186015677, 5968221069986369687⟩
 
 def voteRecord (k voter : Pubkey) : ChainAcct :=
-  ⟨k, abiGovPid, 1_670_400, patchFieldList VoteRecord.size.toNat
+  ⟨k, abiGovPid, 618_000, patchFieldList VoteRecord.size.toNat
     [ (0, u32ToLeBytes VoteRecord.marker)
     , (8, u64ToLeBytes 1)
     , (VoteRecord.proposalOff.toNat, pubkeyToBytes vetoPropKey)
@@ -53,10 +53,10 @@ def vote1Accounts : List TxAccMeta := castVoteMetas vetoPropKey escrowKey record
 def vote2Accounts : List TxAccMeta := castVoteMetas vetoPropKey escrow2Key recordKey2 voter2Key
 def newVote1 : List ChainAcct :=
   [veto 0 600, escrow 110, voteRecord recordKey1 abiOwnerKey,
-    ⟨abiOwnerKey, systemProgId, 1_659_200, mkZeroBytes 0, false⟩]
+    ⟨abiOwnerKey, systemProgId, 3_764_000, mkZeroBytes 0, false⟩]
 def newVote2 : List ChainAcct :=
   [veto 0 1000, escrow2 110, voteRecord recordKey2 voter2Key,
-    ⟨voter2Key, systemProgId, 3_329_600, mkZeroBytes 0, false⟩]
+    ⟨voter2Key, systemProgId, 4_382_000, mkZeroBytes 0, false⟩]
 
 def vetoAccounts : List TxAccMeta := vetoProposalMetas vetoPropKey abiPropKey abiRealmKey abiMintKey
 def newCancel : List ChainAcct := [veto 1 1000, proposal 2 600]
