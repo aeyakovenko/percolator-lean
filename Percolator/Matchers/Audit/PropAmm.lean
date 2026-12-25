@@ -204,7 +204,7 @@ def Quote.half (d : Quote) (a : MatcherRow) : Nat :=
 /-- Quantity times impact, in basis points. -/
 def Quote.impact (d : Quote) (a : MatcherRow) : Nat := (d.filled a).toNat * d.settings.impactBps.toNat / POS_SCALE.toNat
 
-/-- How far the price is from the mark: half-spread and impact, at most the band of the request. -/
+/-- The spread that the taker pays: half-spread and impact, as a share of the mark. It is not cut to the band. -/
 def Quote.distance (d : Quote) (a : MatcherRow) : Nat :=
   a.mark.toNat * (d.half a + d.impact a) / BPS_DEN.toNat
 
