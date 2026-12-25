@@ -36,9 +36,10 @@ account, open an insurance pool.
 
 **B. Order, when there is not enough.** A market that cannot pay every gain pays in the order of the refreshes. If
 everybody is paid in the end, the order did not matter (`PaidMeansSameResult`), unless a market owes close to 2^64 - 1
-units (about 18 trillion USDC), where gains are cut. A refresh can be refused in one order
-and succeed in the other, for example for a hedge. When passed incentive proposals need the same room, the one that is
-applied first gets it (#453).
+units (about 18 trillion USDC), where gains are cut. It happens with two winners and a loser: for one short moment the
+market cannot pay the first winner, and everybody is paid at the end (`OrderExample`). A refresh can be refused in one
+order and succeed in the other, for example for a hedge. When passed incentive proposals need the same room, the one
+that is applied first gets it (#453).
 
 **C. Pay to the keeper.** There are only two kinds. The first is the fee of a takeover: the taker picks whom to take
 over, which position and how much, and so also which side of a hedge goes. The second is the rent of a proposal that
@@ -87,10 +88,16 @@ both none of these has an unpaid gain, all accounts are the same. -/
 def PaidMeansSameResult : Prop := ∀ pid dex c c₁ c₂ ps qs,
   Refreshes pid dex c ps c₁ → Refreshes pid dex c qs c₂ → (∀ p, p ∈ ps ↔ p ∈ qs) → RoomForGains c ps →
   (∀ p ∈ ps, Paid c₁ p ∧ Paid c₂ p) → PortfolioText.SameAccounts c₁ c₂
+/-- **NEW.** The sentence above is about something: from one chain, two runs in different orders meet all it asks. Right
+after the first refresh of the first run, that portfolio is not paid. -/
+def OrderExample : Prop := ∃ pid dex c c₁ c₂ d p ps qs,
+  Refreshes pid dex c (p :: ps) c₁ ∧ Refreshes pid dex c qs c₂ ∧ Refreshes pid dex c [p] d ∧ p :: ps ≠ qs ∧
+  (∀ x, x ∈ p :: ps ↔ x ∈ qs) ∧ RoomForGains c (p :: ps) ∧ (∀ x ∈ p :: ps, Paid c₁ x ∧ Paid c₂ x) ∧ ¬ Paid d p
 /-- **NEW.** After a price, another one for the market in the same slot is refused. -/
 def OnePriceInASlot : Prop := ∀ d e : Cranks.Price, Positions.Limits d.mkt.before → d.ok →
   e.mkt.before = d.mkt.after → Positions.Limits e.mkt.before → e.c.slot = d.c.slot → ¬ e.ok
 
 def Promises : Prop := NobodyIsNamed ∧ OnlyTheirAccounts ∧ PortfolioText.UpToDateAfterwards ∧
-  PortfolioText.UpToDateMeansNothingToDo ∧ PaidMeansSameResult ∧ OnePriceInASlot
+  PortfolioText.UpToDateMeansNothingToDo ∧ PaidMeansSameResult ∧ OrderExample ∧
+  OnePriceInASlot
 end Percolator.Audit.Keepers

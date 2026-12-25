@@ -1,3 +1,4 @@
+import LeanSVM.Verify.Hygiene
 import Percolator.Core.Proofs.PortfolioExamples
 import Percolator.Core.Proofs.Booked
 import Percolator.Proofs.KeepersPaid
@@ -17,7 +18,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Perc
   Percolator.Core.Audit.Positions
 open Percolator.Audit.Keepers Percolator.Proofs.Keepers
 open Percolator.Core.Audit.PortfolioText (Call resultOf)
-open Percolator.Core.Proofs.PortfolioExamples (Spec World key legOf headerOf marketOf marketWords portfolioWords
+open Percolator.Core.Proofs.PortfolioExamples (Spec key legOf headerOf marketOf marketWords portfolioWords
   bytes find_mem sum_only word_fast leg_fast read_byte)
 
 def won : Spec := { id := 1, entryK := 99930000 }
@@ -599,7 +600,6 @@ theorem step {d : Chain} {S : List Pubkey} (x : At d S) (p : Pubkey) (m : p ∈ 
         omega
     · have is := (fresh s).1
       have g : gn = if p = key 15 then 0 else 7 := by rw [hgain, ite_eq_right s]
-      have big : (100 : Int) < Positions.most := by decide
       by_cases l : p = key 15
       · have sp : spec p = lost := by unfold spec; rw [ite_eq_left l]
         rw [sp] at is
@@ -840,3 +840,5 @@ theorem order_example : ∃ c₁ c₂ d,
     omega
 
 end Percolator.Proofs.KeepersExample
+
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Proofs.KeepersExample."

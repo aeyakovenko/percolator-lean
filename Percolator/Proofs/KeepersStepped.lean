@@ -161,7 +161,7 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
     rw [← hk] at le le'
     unfold Call.result Call.m result place
     rw [← hk, (money_only money.only _ _).1]
-    exact (result_indep le' le roomNow roomStart).1
+    exact result_indep le' le roomNow roomStart
   -- the numbers of a taken place of the call
   have old_fits (j : Nat) (lt : j < 8) (t : (slot c p j).active ≠ 0) (again : p ∈ S) := (old again).fits j lt t
   have numbers (j : Nat) (lt : j < 8) (t : (slot r.c p j).active ≠ 0) :

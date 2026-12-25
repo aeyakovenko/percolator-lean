@@ -51,7 +51,7 @@ def rawGain (m : Rec.Market) (l : Rec.Leg) : Nat := if l.side = SIDE_FLAT then 0
 /-- The result of a place does not depend on what its market owes, as long as no gain is cut. -/
 theorem result_indep {m : Rec.Market} {l : Rec.Leg} {o o' : Nat} (le : l.posPnl.toNat ≤ o) (le' : l.posPnl.toNat ≤ o')
     (room : o + rawGain m l ≤ Positions.most) (room' : o' + rawGain m l ≤ Positions.most) :
-    resultOf m o l = resultOf m o' l ∧ resultOf m o l ≤ rawGain m l := by
+    resultOf m o l = resultOf m o' l := by
   unfold resultOf rawGain at *
   by_cases flat : l.side = SIDE_FLAT
   · simp [flat]
