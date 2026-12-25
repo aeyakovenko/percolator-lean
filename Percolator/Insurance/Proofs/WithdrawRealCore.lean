@@ -272,20 +272,22 @@ theorem instruction (formed : d.WellFormed) (b : PoolData d)
     ∀ a ∈ d.asked, ((chainAt d b.val).acctOrEmpty a.1).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat := by
   have ok : k.ok := Percolator.Core.Audit.PotPayout.works _ _ allowed ready setup
   have ran : CalleeRan d.core.key Percolator.Core.program d.request d.asked (chainAt d b.val) k.committed := by
-    obtain ⟨post, run⟩ := ok
+    obtain ⟨post, run, accepted⟩ := ok
     have committed : k.committed = commitIx k.c k.metas k.sg post := by
       unfold Attempt.committed
-      rw [run]
+      rw [Attempt.result_of_run _ run accepted]
     have entry : Percolator.Core.program ACC_MEM_LO k.start = .ok () post := run
     rw [committed, onChain, isAsked]
     refine ⟨k.cpi, k.linked, k.returns, k.sg, k.ix, post, isCore ▸ k.policy, k.unlinked, data, fun key => ?_, ?_,
-      ?_, ?_⟩
+      ?_, ?_, ?_⟩
     · rw [signed]
       simp [Audit.Withdraw.asked]
     · rw [← onChain, ← isAsked]
       exact k.fits
     · rw [← onChain, ← isAsked, ← isCore]
       exact entry
+    · rw [← onChain, ← isAsked, ← isCore]
+      exact accepted
     · rfl
   have only := (Percolator.Core.Audit.PotPayout.nothingElseChanges _ _ ok).1
   unfold Attempt.OnlyChanges at only

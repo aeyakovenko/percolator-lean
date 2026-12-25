@@ -198,7 +198,7 @@ structure Did (pot : Pot) (d : Call pot) (x : Inputs (Fin 7)) : Prop where
 
 theorem did {pot : Pot} (d : Call pot) (ok : d.ok) : Did pot d d.inputs := by
   have success := ok
-  obtain ⟨post, run⟩ := success
+  obtain ⟨post, run, accepted⟩ := success
   have mem : d.start.mem = (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
   obtain ⟨count, inner⟩ := exactly_ok d.fits mem
     ((d.at_start pot.routed).symm.trans run) (by decide)
@@ -238,10 +238,10 @@ theorem did {pot : Pot} (d : Call pot) (ok : d.ok) : Did pot d d.inputs := by
 
 private theorem readOnly {pot : Pot} (d : Call pot) (ok : d.ok) {k : Pubkey}
     (no : metaIsWritable d.metas k ≠ true) : d.committed.acctOrEmpty k = d.c.acctOrEmpty k := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   unfold Chain.acctOrEmpty
   rw [committed, Proofs.Committed.readOnly no]
 
@@ -640,7 +640,8 @@ theorem works : Works := by
   have read := (read_iff pot d.c.slot d.inputs _).mpr ⟨rfl, linked⟩
   have computed := (compute_iff pot d.c.slot d.c.slot (seen pot d.inputs) _).mpr
     ⟨(amount_eq d).symm ▸ enough, rfl⟩
-  obtain ⟨-, -, -, post, -, -, -, run, -⟩ := Handler.works pot.handler (safe pot _) (bounded pot _)
+  obtain ⟨-, -, -, post, -, -, -, run, -, -, -, -, -, accepted⟩ :=
+      Handler.works pot.handler (safe pot _) (bounded pot _)
     (dupErr := PErr.aliasedAccounts)
     (Deployment.anyone d.pid (Handler.entry pot.handler getClockSlot PErr.aliasedAccounts) (fun _ => False)
       fun _ => False)
@@ -716,13 +717,14 @@ theorem works : Works := by
           dsimp only [SplTransferCall.send, Impl.PotPayout.payment]
           simp only [slot]
           exact sent
-      cases pot <;> exact run)
+      refine ⟨by cases pot <;> exact run, ?_⟩
+      exact (at_.synced_transfer Impl.PotPayout.payment (b := b) (idx := prefixIndex 7 count) full run).1.endAccepted)
   have entered : Percolator.Core.program ACC_MEM_LO d.start = .ok () post := by
     refine (d.at_start pot.routed).trans ?_
     rw [exactly_run d.fits (show d.start.mem = _ from rfl) (show 7 < 2 ^ 64 by decide),
       ite_eq_right (by omega), ite_eq_right (by omega)]
     exact run
-  exact ⟨post, entered⟩
+  exact ⟨post, entered, accepted⟩
 
 theorem promises : Promises :=
   ⟨onlyIf, works, onlyThisPotPays, nothingElseChanges, tokensArrive⟩

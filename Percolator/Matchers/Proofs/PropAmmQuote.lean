@@ -399,12 +399,12 @@ theorem quote_works (d : Audit.Quote) (al : d.Allowed) : d.ok := by
     obtain ⟨q, is⟩ := step j hj
     rw [is]
     rfl
-  obtain ⟨post, run, -⟩ := StepHandler.works_run (fun slot => quoteHandler ⟨slot, d.c.unixTimestamp⟩)
+  obtain ⟨post, run, -, -, accepted⟩ := StepHandler.works_run (fun slot => quoteHandler ⟨slot, d.c.unixTimestamp⟩)
     (quoteLoop (0 : Fin 3) Quoting.count Quoting.now) (fun _ => quote_safe _) (fun _ => quote_bounded _)
     (refines (0 : Fin 3) Quoting.count Quoting.now) (quote_checked _) d.c d.metas d.sg d.ix d.pid PErr.aliasedAccounts
     d.cpi d.linked d.returns d.fits d.enough unique_ long (quotingOf d.ix d.now) (quotingOf d.ix d.now) _ specs
     (fun p listed => nomatch listed) read rfl result
-  refine ⟨post, ?_⟩
+  refine ⟨post, ?_, accepted⟩
   have routed : entry ACC_MEM_LO d.start = CheckedDispatch.exactly 3
       (Handler.entryTimed (fun now => quoteSteps now.unixTime now.slot) getClockNow PErr.aliasedAccounts)
       Err.invalidArgument ACC_MEM_LO d.start :=

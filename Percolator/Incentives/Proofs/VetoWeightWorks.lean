@@ -213,9 +213,9 @@ theorem weight_works (d : VetoWeight) (allowed : WeightAllowed d) : d.ok := by
     (fun p listed => by
       simp only [vetoWeight, List.mem_cons, List.not_mem_nil, or_false] at listed
       subst listed
-      exact apartKeys) read computed (fun s _ => ⟨s, rfl⟩)
-  obtain ⟨_, _, _, post, _, _, _, run, _⟩ := works
-  refine ⟨post, ?_⟩
+      exact apartKeys) read computed (fun s at_ => ⟨s, rfl, at_.synced.1.endAccepted⟩)
+  obtain ⟨_, _, _, post, _, _, _, run, -, -, -, -, -, accepted⟩ := works
+  refine ⟨post, ?_, accepted⟩
   have handler : entry ACC_MEM_LO d.start = vetoWeightEntry ACC_MEM_LO d.start := by
     have member : (byteArrayRead d.ix 0, vetoWeightEntry) ∈ rows := by
       rw [d.opcode.2]

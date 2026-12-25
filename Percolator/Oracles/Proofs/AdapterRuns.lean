@@ -98,14 +98,11 @@ theorem authority_signs :
   decide +kernel
 
 
-/-- An example works if its run ends well. The run is computed. -/
+/-- An example works if its run ends well and Solana accepts what it left. Both are computed. -/
 theorem ok_of_run {op : UInt8} {n : Nat} (d : Attempt Adapter.dispatch op n)
-    (good : Contract.succeeded (Adapter.dispatch ACC_MEM_LO d.start) = true) : d.ok := by
-  cases run : Adapter.dispatch ACC_MEM_LO d.start with
-  | ok _ post => exact ⟨post, run⟩
-  | err _ _ =>
-    rw [run] at good
-    exact Bool.noConfusion good
+    (good : acceptedAfter d.c d.metas d.sg d.pid (Adapter.dispatch ACC_MEM_LO d.start) = true) : d.ok :=
+  d.ok_of_check good
+
 
 def initData (hasQuote : UInt8) : ByteArray :=
   ⟨⟨[0, hasQuote, FEED_CUSTOM, if hasQuote = 1 then FEED_CUSTOM else 0] ++ u64 50 ++ u64 100 ++

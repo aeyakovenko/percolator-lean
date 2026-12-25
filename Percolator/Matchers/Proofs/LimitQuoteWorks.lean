@@ -216,13 +216,13 @@ theorem quote_allowed_ok (d : Audit.Quoting) (al : d.Allowed)
         .ok last
     rw [countIs, List.range_eq_range']
     exact folded
-  obtain ⟨post, run, -⟩ := StepHandler.works_run quoteHandler (quoteLoop (0 : Fin 3) Batch.now Batch.count)
+  obtain ⟨post, run, -, -, accepted⟩ := StepHandler.works_run quoteHandler (quoteLoop (0 : Fin 3) Batch.now Batch.count)
     quote_safe quote_bounded (quote_refines (0 : Fin 3) Batch.now Batch.count) quote_checked d.c
     d.metas d.sg d.ix
     d.pid PErr.aliasedAccounts d.cpi d.linked d.returns d.fits d.enough unique long (batchOf d.c.slot d.ix)
     (batchOf d.c.slot d.ix) last
     specs (fun p listed => nomatch listed) read rfl result
-  refine ⟨post, ?_⟩
+  refine ⟨post, ?_, accepted⟩
   have routed : entry ACC_MEM_LO d.start = CheckedDispatch.exactly 3
       (Handler.entry quoteSteps getClockSlot PErr.aliasedAccounts) Err.invalidArgument ACC_MEM_LO d.start :=
     (congrFun (congrFun table ACC_MEM_LO) d.start).trans

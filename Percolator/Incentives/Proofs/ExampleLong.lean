@@ -33,9 +33,9 @@ def Refused {op₁ op₂ : UInt8} {n₁ n₂ : Nat} (d₁ : Attempt entry op₁ 
 
 theorem keepsExecutable {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok) (k : Pubkey) :
     (d.committed.acctOrEmpty k).executable = (d.c.acctOrEmpty k).executable := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
-    unfold Attempt.committed; rw [run]
+    unfold Attempt.committed; rw [d.result_of_run run accepted]
   rw [committed]
   cases writes : metaIsWritable d.metas k with
   | true =>

@@ -35,9 +35,9 @@ theorem seen {op : UInt8} {n : Nat} {entry : Ptr → SolanaM Unit} (dep : Deploy
         ((d.committed.acctOrEmpty m.key).owner = systemProgId ∨ (d.committed.acctOrEmpty m.key).owner = d.pid))) :
     Strangers dep d.c d.committed := by
   refine strangers_of_creation dep d.pid _ _ other notSystem qSystem qToken ?_ fun k => ?_
-  · obtain ⟨post, run⟩ := ok
+  · obtain ⟨post, run, accepted⟩ := ok
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
     rfl
   cases writes : metaIsWritable d.metas k with
   | false =>
@@ -806,9 +806,9 @@ theorem starts_new (p : Pubkey) (notSystem : p = pid ∨ p = abiGovPid) :
 
 theorem clockOf {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok) :
     d.committed.slot = d.c.slot ∧ d.committed.rent = d.c.rent := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   unfold Attempt.committed
-  rw [run]
+  rw [Attempt.result_of_run _ run accepted]
   exact ⟨rfl, rfl⟩
 
 /-- Once the second vote is over, Governance marks the rate proposal as passed. -/

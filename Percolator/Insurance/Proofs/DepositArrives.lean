@@ -41,17 +41,17 @@ theorem coreTakes (kind : PoolKind) {core dex market owner source mint vault tok
     (cashIn kind (marketAt c market)) + amount.toNat < 2 ^ 64 ∧
     (goalOf kind).Got (c.acctOrEmpty market).data (c'.acctOrEmpty market).data amount ∧
     MarketOf c' core dex market ∧ c'.acctOrEmpty dex = c.acctOrEmpty dex := by
-  obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, data, -, bounds, run, rfl⟩ := ran
+  obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, data, -, bounds, run, accepted, rfl⟩ := ran
   obtain ⟨amountIs, long, byte⟩ := askedIs data
   let d : Percolator.Core.Audit.PayIn.Call (goalOf kind) :=
     ⟨c, core, signers, ix, metasOf [(dex, true, false), (market, true, false), (owner, false, true),
         (source, true, false), (mint, false, false), (vault, true, false), (token, false, false)],
       inner, linked, returns, (by decide : 7 ≤ 7), bounds, ⟨long, byte⟩, policy, unlinked⟩
   have entry : Percolator.Core.program ACC_MEM_LO d.start = .ok () post := run
-  have ok : d.ok := ⟨post, entry⟩
+  have ok : d.ok := ⟨post, entry, accepted⟩
   have committed : d.committed = commitIx c d.metas signers post := by
     unfold Attempt.committed
-    rw [entry]
+    rw [d.result_of_run entry accepted]
   have allowed := Percolator.Core.Audit.PayIn.allowedOfOk (goalOf kind) d ok
   obtain ⟨_, distinct, _, _, _, _, _, takes, _, vaultIs, mintIs, _, _, _, _, room⟩ := allowed
   have sized : (c.acctOrEmpty market).data.size = Percolator.Rec.Market.size.toNat := by
@@ -90,13 +90,13 @@ theorem linkedRun (d : Audit.Deposit) (ok : d.ok) :
     RanLinked d.linked d.cpi (Handler.entry deposit getClockSlot PErr.aliasedAccounts) d.c d.metas d.sg d.ix d.pid
       d.committed d.calls := by
   have count : d.metas.length = 10 := (did d ok).1.1.1
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have calls : d.calls = post.cpiCalls := by
     unfold Attempt.calls
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   rw [d.at_start (Attempt.Routes.of_rows dispatch_rows row (by decide))] at run
   exact ⟨d.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.policy, d.unlinked,
     (CheckedDispatch.exactly_ok (st := d.start) d.fits rfl run (by decide)).2, committed, calls.symm⟩

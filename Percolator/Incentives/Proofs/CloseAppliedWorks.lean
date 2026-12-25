@@ -88,8 +88,8 @@ theorem applied_works (d : CloseApplied) (distinct : d.Distinct) (two : d.metas.
     (ms := d.metas) (sg := d.sg) (ix := d.ix) (cpi := d.cpi) (linked := d.linked) (returns := d.returns)
     d.policy d.unlinked rfl (fun k _ => Or.inl ⟨trivial, fun h => h⟩) d.fits count unique
     (show UInt64.toNat 1 ≤ d.ix.size by rw [one]; decide) sat
-    (fun p listed => (List.not_mem_nil listed).elim) read computed (fun s _ => ⟨s, rfl⟩)
-  obtain ⟨_, _, _, post, atCall, after, _, run, rfl, _, agree, _⟩ := works
+    (fun p listed => (List.not_mem_nil listed).elim) read computed (fun s at_ => ⟨s, rfl, at_.synced.1.endAccepted⟩)
+  obtain ⟨_, _, _, post, atCall, after, _, run, rfl, _, agree, _, calls, accepted⟩ := works
   cases after
   obtain ⟨a, get⟩ : ∃ a, d.c.accts (d.key CloseAcc.applied) = some a := by
     obtain ⟨a, get, _⟩ := saw.account (sat _ (List.Mem.head _)) rfl
@@ -118,17 +118,17 @@ theorem applied_works (d : CloseApplied) (distinct : d.Distinct) (two : d.metas.
       rw [m] at distinct
       have ne : u.key ≠ v.key := by simpa using distinct
       exact ne (by simpa [Attempt.key, CloseAcc.applied, CloseAcc.payer, m] using eq')
-  obtain ⟨post', run', _⟩ := Handler.works_closes (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix)
+  obtain ⟨post', run', -, accepted', -⟩ := Handler.works_closes (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix)
     (pid := d.pid) closeAppliedBase 0 CloseAcc.payer (applied_safe d.c.slot) (applied_bounded d.c.slot)
     ⟨_, List.Mem.head _, rfl, rfl⟩ ⟨_, List.Mem.tail _ (List.Mem.head _), rfl, rfl⟩ (by
       change (0 : Fin 2) ≠ 1
-      decide) (dupErr := 1) d.fits d.policy d.unlinked run count (by
+      decide) (dupErr := 1) d.fits d.policy d.unlinked run count (.inl ⟨calls.trans atCall.calls, accepted⟩) (by
       intro y
       change ((commitIx d.c d.metas d.sg post).acctOrEmpty (d.key CloseAcc.payer)).lamports.toNat +
         ((commitIx d.c d.metas d.sg post).acctOrEmpty (d.key CloseAcc.applied)).lamports.toNat < 2 ^ 64
       rw [payer_, applied_]
       exact room) (show 2 < 2 ^ 64 by decide)
-  refine ⟨post', ?_⟩
+  refine ⟨post', ?_, accepted'⟩
   have handler : entry ACC_MEM_LO d.start = closeAppliedEntry ACC_MEM_LO d.start := by
     have member : (byteArrayRead d.ix 0, closeAppliedEntry) ∈ rows := by
       rw [d.opcode.2]

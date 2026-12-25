@@ -100,10 +100,10 @@ theorem added {dep : Deployment} {c : Chain} {a : ChainAcct} {p : Pubkey} (new :
 /-- An account that a successful call cannot write stays. Nothing has to be run to see this. -/
 theorem untouched {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok)
     (j : Pubkey) (no : ∀ m ∈ d.metas, m.isWritable = true → m.key ≠ j) : d.committed.accts j = d.c.accts j := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   rw [committed]
   rcases commitIx_accts_cases d.c d.metas d.sg post j with same | ⟨_, _, _, writable, _⟩
   · exact same
@@ -118,12 +118,12 @@ theorem others {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {dep : Depl
     (notOurs : p ≠ dep.progId) (notToken : p ≠ splTokenProgId) : EntryStep dep d.c (.other p) d.committed := by
   obtain ⟨a, was, owned⟩ := Option.map_eq_some_iff.mp before_
   obtain ⟨b, is, stays⟩ := Option.map_eq_some_iff.mp after_
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have kept : ∀ j ≠ k, d.committed.accts j = d.c.accts j := fun j other =>
-    untouched d ⟨post, run⟩ j fun m member writable same => other (same.symm.trans (only m member writable))
+    untouched d ⟨post, run, accepted⟩ j fun m member writable same => other (same.symm.trans (only m member writable))
   have clock : d.committed = { d.c with accts := d.committed.accts, keysConsistent := d.committed.keysConsistent } := by
     rw [committed]
     rfl
@@ -240,10 +240,10 @@ theorem committed_put {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d :
       exact (ite_eq_left rfl).symm
     · rw [untouched d ok j fun m member writable is_ => same (is_.symm.trans (only m member writable))]
       exact (ite_eq_right same).symm
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   rw [committed] at accts ⊢
   unfold commitIx put at accts ⊢
   dsimp only at accts ⊢
@@ -253,16 +253,16 @@ theorem committed_put {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d :
 theorem ours {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {offCurve : IsOffCurvePda}
     {isPda : Pubkey → Prop} (d : Attempt entry op n) (ok : d.ok) (signers : ∀ k ∈ d.sg, ¬ offCurve k) :
     EntryStep (.anyone d.pid entry offCurve isPda) d.c (.ours d.metas d.sg d.ix d.calls) d.committed := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have calls : post.cpiCalls = d.calls := by
     unfold Attempt.calls
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   rw [committed]
   exact .ours (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy
-    (fun k signs => .inl ⟨trivial, fun off => absurd off (signers k signs)⟩) d.fits d.unlinked run calls
+    (fun k signs => .inl ⟨trivial, fun off => absurd off (signers k signs)⟩) d.fits d.unlinked run calls accepted
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Oracles.Proofs.PriceFromTheFeed.Example."
 

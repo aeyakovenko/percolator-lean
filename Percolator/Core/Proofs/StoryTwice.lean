@@ -45,15 +45,13 @@ theorem call_of {w w' : World} {metas : List TxAccMeta} {sg : List Pubkey} {ix :
   obtain ⟨calls, step⟩ := step
   generalize to : chain w' = c' at step
   cases step with
-  | ours policy signed bounds unlinked done recorded =>
+  | ours policy signed bounds unlinked done recorded accepted =>
     rename_i cpi linked returns post
-    refine ⟨cpi, linked, returns, policy, unlinked, bounds, ⟨post, done⟩, ?_⟩
+    refine ⟨cpi, linked, returns, policy, unlinked, bounds, ?_⟩
+    intro d
+    refine ⟨⟨post, done, accepted⟩, ?_⟩
     unfold Attempt.committed
-    split
-    next _ post' ran =>
-      cases done.symm.trans ran
-      rfl
-    next ran => cases done.symm.trans ran
+    rw [d.result_of_run done accepted]
 
 theorem moved_sane : Sane (chain moved) Story.program dex :=
   (Proofs.Never.staysSane dep _ dex (reached (way_withMarket.trans way_moved)) (show DexOf _ _ _ by decide +kernel)).1

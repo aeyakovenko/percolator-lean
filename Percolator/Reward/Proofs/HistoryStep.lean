@@ -77,7 +77,7 @@ theorem ours_cases {P : Chain → Chain → Prop} {dep : Deployment} {good : Ver
       (∀ d : SubmitBid.Call, d.metas = ms → d.pid = dep.progId → d.sg = sg → d.ok → P d.c d.committed) ∧
       (∀ d : SettleEpoch.Call, d.metas = ms → d.pid = dep.progId → d.ok → P d.c d.committed) ∧
       (∀ d : ClaimQuote.Call, d.metas = ms → d.pid = dep.progId → d.sg = sg → d.ok → P d.c d.committed)) : P c c'  := by
-  obtain ⟨cpi, linked, returns, post, holds_, policy, signers, bounds, unlinked, run, recorded, rfl⟩ := step
+  obtain ⟨cpi, linked, returns, post, holds_, policy, signers, bounds, unlinked, run, recorded, rfl, accepted⟩ := step
   obtain ⟨init, start, bid, settle, claim⟩ := signed signers
   rw [program] at run
   have go : ∀ (op : UInt8) (n : Nat) (one : Ptr → SolanaM Unit) (bad : UInt64), byteArrayRead ix 0 = op →
@@ -101,12 +101,10 @@ theorem ours_cases {P : Chain → Chain → Prop} {dep : Deployment} {good : Ver
       { c := c, pid := dep.progId, sg := sg, ix := ix, metas := ms, cpi := cpi, linked := linked,
         returns := returns, enough := Nat.le_of_eq count.symm, fits := bounds, opcode := ⟨long, byte⟩,
         policy := policy, unlinked := unlinked }
-    have ok : d.ok := ⟨post, run⟩
+    have ok : d.ok := ⟨post, run, accepted⟩
     have after : d.committed = commitIx c ms sg post := by
-      show (match entry ACC_MEM_LO d.start with
-        | .ok _ post => commitIx d.c d.metas d.sg post
-        | .err _ _ => d.c) = _
-      rw [show entry ACC_MEM_LO d.start = .ok () post from run]
+      unfold Attempt.committed
+      rw [d.result_of_run run accepted]
     have := holds d rfl rfl rfl rfl rfl rfl ok
     rwa [after] at this
   obtain ⟨long, byte⟩ := opcode_of_ok bounds (st := { serializeTxWithCpi c ms sg ix dep.progId cpi with

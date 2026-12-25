@@ -148,6 +148,7 @@ theorem certified_core_chain_step_history {lowerPriv : Input → Ptr → Prop} {
     (signed : ExtendedSignerOk dep.isOffCurve dep.userSigns dep.pdaSigns signers)
     (bounds : AgaveTxBounds c metas signers ix)
     (ok : Core.program ACC_MEM_LO (serializeTxWithCpi c metas signers ix dep.progId cpi) = .ok () sPost)
+    (accepted : EndAccepted c metas signers dep.progId sPost)
     (fit : CommitSlotsInAccMem c metas signers sPost) :
     ∃ (a : LoadedArtifact) (z : Output), CheckedElfExec art x a z ∧
       let cZ := commitTx c metas signers (machineSvmState z)
@@ -163,7 +164,7 @@ theorem certified_core_chain_step_history {lowerPriv : Input → Ptr → Prop} {
   have step : EntryStep dep c (.ours metas signers ix sPost.cpiCalls) (commitIx c metas signers sPost) := by
     refine EntryStep.ours (cpi := cpi) (linked := (serializeTxWithCpi c metas signers ix dep.progId cpi).linkedCalleeProgs)
       (returns := (serializeTxWithCpi c metas signers ix dep.progId cpi).cpiReturnDataHandler)
-      policy signed bounds unlinked_nil ?_ rfl
+      policy signed bounds unlinked_nil ?_ rfl accepted
     rw [reached.1]
     exact ok
   have reaped : cZ = reapZeroLamportAccounts (commitIx c metas signers sPost) := by

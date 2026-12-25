@@ -38,7 +38,7 @@ theorem attempt_ok (t : Call) (count : 7 ≤ t.metas.length) (unique : ((t.metas
       obtain ⟨sat, answer, out, is⟩ := good c₂ after
       exact ⟨sat, (), out, answer, is⟩
   cases step with
-  | ours _ _ _ _ ok _ => exact ⟨_, (t.at_start Percolator.Core.routes_tradeWithMatcher).trans ok⟩
+  | ours _ _ _ _ ok _ accepted => exact ⟨_, (t.at_start Percolator.Core.routes_tradeWithMatcher).trans ok, accepted⟩
 
 end Percolator.Core.Proofs.TradeWithMatcherRuns
 

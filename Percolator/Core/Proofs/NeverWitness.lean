@@ -72,24 +72,24 @@ theorem onlyItSigns_holds : ∃ (dep : Deployment) (dex : Pubkey) (c : Chain),
     change (d.metas[0]'_).key = exampleDex
     simp only [metasAre]
     rfl
-  obtain ⟨post, done⟩ := ok
+  obtain ⟨post, done, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [done]
+    rw [d.result_of_run done accepted]
   have create : EntryStep dep InitDex.chain (.ours d.metas d.sg d.ix post.cpiCalls) d.committed := by
     rw [committed, ← chainIs]
     refine .ours (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy ?_ d.fits d.unlinked
-      done rfl
+      done rfl accepted
     intro k signs
     exact .inl ⟨trivial, notSigner k (signersAre ▸ signs)⟩
-  obtain ⟨-, record, bump, -, data⟩ := dexAsAsked d ⟨post, done⟩
+  obtain ⟨-, record, bump, -, data⟩ := dexAsAsked d ⟨post, done, accepted⟩
   -- The dex has SOL afterwards, so it is not removed when the transaction ends.
   have dexNow_ : d.committed.acctOrEmpty exampleDex = d.dex.new := by
     have shown : d.dex.new = d.after.acctOrEmpty exampleDex := by
       rw [← dexKey]
       rfl
     have funded := record.1
-    rw [shown, d.after_eq ⟨post, done⟩] at funded ⊢
+    rw [shown, d.after_eq ⟨post, done, accepted⟩] at funded ⊢
     cases get : d.committed.accts exampleDex with
     | none => exact absurd (by simp [removeEmptied, Chain.acctOrEmpty, get]) funded
     | some a =>

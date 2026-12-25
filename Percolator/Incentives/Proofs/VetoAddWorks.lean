@@ -227,8 +227,8 @@ theorem add_works (d : VetoAdd) (allowed : AddAllowed d) : d.ok := by
       simp only [vetoAddBase, List.mem_cons, List.not_mem_nil, or_false] at listed
       subst listed
       have ne := apart VetoAddAcc.cfg VetoAddAcc.target (show 0 ≠ 2 by decide)
-      rwa [key, key] at ne) read computed (fun s _ => ⟨s, rfl⟩)
-  obtain ⟨before, done, c', post, atCall, after, _, run, rfl, _, agree, _, _⟩ := works
+      rwa [key, key] at ne) read computed (fun s at_ => ⟨s, rfl, at_.synced.1.endAccepted⟩)
+  obtain ⟨before, done, c', post, atCall, after, _, run, rfl, _, agree, _, calls, accepted⟩ := works
   cases after
   obtain ⟨a', get2⟩ : ∃ a, d.c.accts (d.key VetoAddAcc.target) = some a := by
     obtain ⟨a, get, _⟩ := saw.account (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))) rfl
@@ -260,14 +260,14 @@ theorem add_works (d : VetoAdd) (allowed : AddAllowed d) : d.ok := by
     ⟨_, List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)), rfl, rfl⟩
     ⟨_, List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩ (by
       change (2 : Fin 4) ≠ 3
-      decide) (dupErr := 1) d.fits d.policy d.unlinked run count (by
+      decide) (dupErr := 1) d.fits d.policy d.unlinked run count (.inl ⟨calls.trans atCall.calls, accepted⟩) (by
       intro y
       change ((commitIx d.c d.metas d.sg post).acctOrEmpty (d.key VetoAddAcc.payer)).lamports.toNat +
         ((commitIx d.c d.metas d.sg post).acctOrEmpty (d.key VetoAddAcc.target)).lamports.toNat < 2 ^ 64
       rw [payer_, target_]
       exact room) (show 4 < 2 ^ 64 by decide)
-  obtain ⟨post', run', _⟩ := ended
-  refine ⟨post', ?_⟩
+  obtain ⟨post', run', -, accepted', -⟩ := ended
+  refine ⟨post', ?_, accepted'⟩
   have handler : entry ACC_MEM_LO d.start = vetoAddEntry ACC_MEM_LO d.start := by
     have member : (byteArrayRead d.ix 0, vetoAddEntry) ∈ rows := by
       rw [d.opcode.2]

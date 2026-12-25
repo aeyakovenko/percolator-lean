@@ -133,7 +133,7 @@ theorem works (d : Crank) (may : d.Allowed) (address : d.SignsAsItself) (accepts
   have entries : (updateOracleCall.entries (viewOf d q) d.c.slot o).list = [(1, true, false), (3, false, true)] := rfl
   have target : updateOracleCall.target.eval (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 5 d.enough) 5) =
       d.core.key := congrArg (·.1) same
-  obtain ⟨_, _, _, _, _, post, ran, _⟩ := Handler.works_call_seeds
+  obtain ⟨_, _, _, _, _, post, ran, -, -, accepted⟩ := Handler.works_call_seeds
     (handler d.kind d.c.unixTimestamp) (safe _ _) (bounded _ _ _) (spec := updateOracleCall)
     (when_ := fun _ _ _ => true) sized (fun _ _ _ _ => rfl) (signs := [d.authority.key])
     { progId := d.pid, isOffCurve := fun _ => False, isProgPda := fun _ => False, userSigns := fun _ => True,
@@ -176,7 +176,7 @@ theorem works (d : Crank) (may : d.Allowed) (address : d.SignsAsItself) (accepts
       rw [show (d.inputs.acct 0).data.size = _ from record.2.2.1]
       decide)
   obtain ⟨entry, member⟩ := listed less
-  refine ⟨post, ?_⟩
+  refine ⟨post, ?_, accepted⟩
   rw [d.at_start routedCrank, crank_run (pid := d.pid) (st := d.start) d.fits rfl, ite_eq_left long]
   refine (CheckedDispatch.selectOp_iff (by decide)).mpr ⟨entry, member, ?_⟩
   exact ((kinds_are _ member).2.start d.cpi d.linked d.returns d.fits d.enough distinct).trans ran

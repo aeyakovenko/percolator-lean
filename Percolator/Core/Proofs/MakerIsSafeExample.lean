@@ -174,13 +174,13 @@ theorem ran_on {c : Chain} {data : List UInt8} (fits : AgaveTxBounds c (metasOf 
     (opcode : 0 < (⟨data.toArray⟩ : ByteArray).size ∧ byteArrayRead ⟨data.toArray⟩ 0 = 2)
     (ok : (quoteOn c data fits opcode).ok) :
     CalleeRan (key 40) PropAmm.entry data passed c (quoteOn c data fits opcode).committed := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   refine ⟨defaultCpiHandler, [], fun _ _ => none, [], ⟨data.toArray⟩, post,
-    defaultCpiHandler_satisfies_cpiPolicyNested (key 40), unlinked_nil, rfl, fun k => ?_, fits, run, ?_⟩
+    defaultCpiHandler_satisfies_cpiPolicyNested (key 40), unlinked_nil, rfl, fun k => ?_, fits, run, accepted, ?_⟩
   · simp only [List.not_mem_nil, false_iff, not_exists, passed, TradeOp23.Example.passed, List.mem_cons,
       Prod.mk.injEq, Bool.true_eq_false, and_false, or_false, not_false_eq_true, implies_true]
   · unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
     rfl
 
 theorem quoteFits : AgaveTxBounds chain (metasOf passed) [] ⟨bytes.toArray⟩ :=

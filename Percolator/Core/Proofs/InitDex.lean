@@ -585,10 +585,10 @@ theorem ifAllowed (d : Call) (chain : d.OnChain) (allowed : d.Allowed) : d.ok :=
     freeze, atCanonical, vaultW, unused⟩ := allowed
   obtain ⟨mintLamports, mintOwner, mintSize, ready, mintKey⟩ := money
   have same : d.start.mem = (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
-  change ∃ post, Percolator.Core.program ACC_MEM_LO d.start = .ok () post
+  change ∃ post, Percolator.Core.program ACC_MEM_LO d.start = .ok () post ∧ EndAccepted d.c d.metas d.sg d.pid post
   rw [d.at_start routed]
   change ∃ post, CheckedDispatch.exactly InitDexAcc.count initDexBody Err.invalidArgument ACC_MEM_LO d.start =
-    .ok () post
+    .ok () post ∧ EndAccepted d.c d.metas d.sg d.pid post
   rw [CheckedDispatch.exactly_run d.fits same, length, ite_eq_right (Nat.lt_irrefl _),
     ite_eq_right (Nat.lt_irrefl _), body_eq]
   have unique : ((d.metas.take InitDexAcc.count).map TxAccMeta.key).Nodup := by
@@ -975,7 +975,7 @@ theorem exampleExists : Example :=
 /-- A call that succeeds passed exactly the six accounts. -/
 theorem exact_count (run : Attempt Percolator.Core.program IxOp.initDex 0) (ok : run.ok) :
     run.metas.length = InitDexAcc.count := by
-  obtain ⟨post, done⟩ := ok
+  obtain ⟨post, done, -⟩ := ok
   rw [run.at_start routed] at done
   have same : run.start.mem = (serializeTx run.c run.metas run.sg run.ix run.pid).mem := rfl
   change CheckedDispatch.exactly InitDexAcc.count initDexBody Err.invalidArgument ACC_MEM_LO run.start =

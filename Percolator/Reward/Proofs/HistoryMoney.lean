@@ -164,13 +164,13 @@ theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid
 
 theorem start_linked (d : Audit.StartEpoch.Call) (ok : d.ok) :
     RanLinked d.linked d.cpi StartEpoch.startEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have calls : d.calls = post.cpiCalls := by
     unfold Attempt.calls
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   rw [StartEpoch.dispatch_eq (st := d.start) d.fits rfl d.opcode.1 d.opcode.2] at run
   unfold startEpochEntry at run
   have inner := (CheckedDispatch.exactly_ok (st := d.start) d.fits rfl run (by decide)).2

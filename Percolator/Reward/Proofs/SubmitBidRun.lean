@@ -171,13 +171,13 @@ structure Ran (d : Call) (x : Query.Inputs (Fin 7)) (a : BidRead) (b : BidPlan) 
 theorem handled (d : Call) (ok : d.ok) : d.metas.length = Bid.count ∧
     RanWith d.cpi (Handler.entry (fun _ => submitBid) LeanSVM.getClockSlot PErr.aliasedAccounts) d.c d.metas d.sg d.ix
       d.pid d.committed d.calls := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have calls : d.calls = post.cpiCalls := by
     unfold Attempt.calls
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have same : d.start.mem = (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
   rw [dispatch_eq d.fits same d.opcode.1 d.opcode.2] at run
   change CheckedDispatch.exactly 7 (Handler.entry (fun _ => submitBid) LeanSVM.getClockSlot PErr.aliasedAccounts)

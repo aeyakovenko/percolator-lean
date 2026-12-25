@@ -39,15 +39,15 @@ theorem ours_step {op : UInt8} {n : Nat} {w w' : World} {good : VerifyCpiHandler
     (d : Attempt InsuranceModule.dispatch op n) (from_ : d.c = chain w) (mine : d.pid = insurer)
     (signers : ∀ k ∈ d.sg, ed25519IsOffCurve k = false) (ok : d.ok) (to : d.committed = chain w')
     (is : good d.cpi d.linked) : EntryStepWhere ins good (chain w) (.ours d.metas d.sg d.ix d.calls) (chain w') := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have calls : post.cpiCalls = d.calls := by
     unfold Attempt.calls
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   refine ⟨d.cpi, d.linked, d.returns, post, is, ?_, fun k signs => .inl ⟨trivial, ?_⟩, from_ ▸ d.fits, d.unlinked, ?_,
-    calls, ?_⟩
+    calls, ?_, by rw [show ins.progId = d.pid from mine.symm, ← from_]; exact accepted⟩
   · change CpiPolicyNested insurer d.cpi
     rw [← mine]
     exact d.policy

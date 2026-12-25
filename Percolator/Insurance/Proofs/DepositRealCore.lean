@@ -111,16 +111,16 @@ theorem paymentOk (kind : PoolKind) : (payment kind).ok := by
 
 theorem paymentRan (kind : PoolKind) : CalleeRan abiVaultPid Percolator.Core.program (request kind) asked (chain kind)
     (payment kind).committed := by
-  obtain ⟨post, run⟩ := paymentOk kind
+  obtain ⟨post, run, accepted⟩ := paymentOk kind
   have committed : (payment kind).committed = commitIx (chain kind) (metasOf asked) [insOwnerKey] post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
     rfl
   have entry : Percolator.Core.program ACC_MEM_LO (payment kind).start = .ok () post := run
   rw [committed]
   refine ⟨defaultCpiHandler, [], fun _ _ => none, [insOwnerKey], (payment kind).ix, post,
     (payment kind).policy, (payment kind).unlinked, rfl, fun key => ?_, (payment kind).fits, entry,
-    rfl⟩
+    accepted, rfl⟩
   simp [asked]
 
 /-- Core leaves the owner, the lamports and the size of every account that it is given. -/

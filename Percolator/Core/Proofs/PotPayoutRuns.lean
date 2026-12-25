@@ -64,7 +64,7 @@ theorem runs {pot : Pot} (d : Call pot) (allowed : d.Allowed) (ready : d.TokensR
         refine ⟨post, ?_⟩
         rw [← listed]
         exact (exactly_ok d'.fits (show d'.start.mem = _ from rfl)
-          ((pot.routed d'.c d'.metas d'.sg d'.ix d'.pid d'.start d'.fits rfl d'.opcode.1 d'.opcode.2).symm.trans done)
+          ((pot.routed d'.c d'.metas d'.sg d'.ix d'.pid d'.start d'.fits rfl d'.opcode.1 d'.opcode.2).symm.trans done.1)
           (show 7 < 2 ^ 64 by decide)).2)
   obtain ⟨sg, ix, data, signs, keys, bounds, ran⟩ := whole
   refine ⟨sg, ix, data, signs, keys, bounds, fun inner linked returns policy unlinked => ?_⟩

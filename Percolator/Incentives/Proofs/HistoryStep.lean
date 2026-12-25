@@ -45,7 +45,7 @@ theorem ours_cases_at {P : Chain → Chain → Prop} {dep : Deployment} {c c' : 
     (openCheckpoint : ∀ d : OpenCheckpoint, d.metas = ms → d.ix = ix → d.pid = dep.progId → d.ok → P d.c d.committed)
         : P c c' := by
   cases step with
-  | @ours _ _ _ _ cpi linked returns post policy _ bounds unlinked run recorded =>
+  | @ours _ _ _ _ cpi linked returns post policy _ bounds unlinked run recorded accepted =>
     rw [program] at run
     have ran : RanCalling (CheckedDispatch.dispatchRows rows Err.invalidInstructionData) c ms sg ix dep.progId
         (commitIx c ms sg post) calls :=
@@ -64,12 +64,10 @@ theorem ours_cases_at {P : Chain → Chain → Prop} {dep : Deployment} {c c' : 
         { c := c, pid := dep.progId, sg := sg, ix := ix, metas := ms, cpi := cpi, linked := linked,
           returns := returns, enough := Nat.le_of_eq count.symm, fits := bounds, opcode := ⟨long, byte⟩,
           policy := policy, unlinked := unlinked }
-      have ok : d.ok := ⟨post, run⟩
+      have ok : d.ok := ⟨post, run, accepted⟩
       have after : d.committed = commitIx c ms sg post := by
-        show (match entry ACC_MEM_LO d.start with
-          | .ok _ post => commitIx d.c d.metas d.sg post
-          | .err _ _ => d.c) = _
-        rw [show entry ACC_MEM_LO d.start = .ok () post from run]
+        unfold Attempt.committed
+        rw [d.result_of_run run accepted]
       have := holds d rfl rfl rfl ok
       rwa [after] at this
     simp only [rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member

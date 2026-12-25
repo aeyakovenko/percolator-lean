@@ -148,14 +148,15 @@ theorem small {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArr
 /-- A successful instruction is an entry of the history. -/
 theorem stepped {op : UInt8} {n : Nat} (d : Attempt entry op n) (ours : d.pid = pid) (ok : d.ok) :
     EntryStep dep d.c (.ours d.metas d.sg d.ix d.calls) d.committed := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
-    unfold Attempt.committed; rw [run]
+    unfold Attempt.committed; rw [d.result_of_run run accepted]
   have calls : d.calls = post.cpiCalls := by
-    unfold Attempt.calls; rw [run]
+    unfold Attempt.calls; rw [d.result_of_run run accepted]
   rw [committed, calls]
   refine EntryStep.ours (cpi := d.cpi) (linked := d.linked) (returns := d.returns) ?_
     (fun k _ => Or.inl ⟨trivial, id⟩) d.fits d.unlinked ?_ rfl
+    (by rw [show dep.progId = d.pid from ours.symm]; exact accepted)
   · show CpiPolicyNested pid d.cpi
     exact ours ▸ d.policy
   · show entry ACC_MEM_LO { serializeTxWithCpi d.c d.metas d.sg d.ix pid d.cpi with
@@ -165,9 +166,9 @@ theorem stepped {op : UInt8} {n : Nat} (d : Attempt entry op n) (ours : d.pid = 
 
 theorem clock {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok) :
     d.committed.slot = d.c.slot ∧ d.committed.rent = d.c.rent := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   unfold Attempt.committed
-  rw [run]
+  rw [Attempt.result_of_run _ run accepted]
   exact ⟨rfl, rfl⟩
 
 /-- What a later instruction finds of an account that the call left with lamports. -/

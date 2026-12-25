@@ -84,21 +84,21 @@ theorem toSetUp (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVa
     unfold IsReward IsRecord
     kinds
   have initStep : MoneyStep dep wConfig wFloor c₁ (.ours init.metas init.sg init.ix init.calls) c₂ := by
-    obtain ⟨post, ran⟩ := initOk
+    obtain ⟨post, ran, accepted⟩ := initOk
     have committed : init.committed = commitIx c₁ init.metas init.sg post := by
       unfold Attempt.committed
-      rw [ran]
+      rw [init.result_of_run ran accepted]
       rfl
     have calls : post.cpiCalls = init.calls := by
       unfold Attempt.calls
-      rw [ran]
+      rw [init.result_of_run ran accepted]
     refine ⟨?_, fun reward => absurd reward blankConfig, fun _ _ => ⟨fun was => absurd was blankConfig, fun _ => by
       change wFloor ≤ (c₂.acctOrEmpty (rewardAt c₂ wConfig).targetEscrow).lamports.toNat
       unfold wFloor
       kinds⟩⟩
     refine ⟨cpi, [], fun _ _ => none, post, ⟨rule, fun _ _ _ _ _ _ isReward => absurd isReward blankConfig⟩,
       init.policy, fun k listed => .inl (signs k ?_), init.fits, unlinked_nil, ran, calls,
-      initLeaves.symm.trans committed⟩
+      initLeaves.symm.trans committed, accepted⟩
     obtain rfl := List.mem_singleton.mp (show k ∈ [wConfig] from listed)
     exact List.mem_cons_self
   exact ⟨_, .entry (show MoneyStep dep wConfig wFloor c₀ (.other systemProgId) c₁ from

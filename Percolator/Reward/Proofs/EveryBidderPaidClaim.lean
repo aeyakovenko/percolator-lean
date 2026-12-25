@@ -138,11 +138,11 @@ theorem commit_executable (c : Chain) (metas : List TxAccMeta) (signers : List P
 theorem after_keeps {op : UInt8} {n : Nat} {entry : Ptr → SolanaM Unit} (d : Attempt entry op n) (ok : d.ok) :
     d.after.slot = d.c.slot ∧
     ∀ k, (d.c.acctOrEmpty k).executable = false → (d.after.acctOrEmpty k).executable = false := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
-  rw [d.after_eq ⟨post, run⟩, committed]
+    rw [Attempt.result_of_run _ run accepted]
+  rw [d.after_eq ⟨post, run, accepted⟩, committed]
   refine ⟨rfl, fun k plain => ?_⟩
   have now := commit_executable d.c d.metas d.sg post k plain
   unfold Chain.acctOrEmpty at now ⊢

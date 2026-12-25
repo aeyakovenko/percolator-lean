@@ -283,7 +283,7 @@ theorem works : Works := by
     rw [dispatch_eq d.fits mem d.opcode.1 d.opcode.2, handle_eq, CheckedDispatch.exactly_run (pid := d.pid) d.fits mem,
       ite_eq_right (by simp [A.count, Bid.count]), ite_eq_right (by simp [A.count, Bid.count])]
     rfl
-  obtain ⟨_, _, _, _, _, post, success, _⟩ :=
+  obtain ⟨_, _, _, _, _, post, success, -, -, accepted⟩ :=
     Handler.works_call (fun _ => submitBid) bid_safe bid_bounded (spec := bidTransfer)
       (when_ := fun _ _ _ => true) sized (fun _ _ _ _ => rfl) (fun _ _ _ => rfl) (dupErr := PErr.aliasedAccounts) dep
       (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy d.unlinked routed
@@ -361,6 +361,6 @@ theorem works : Works := by
           rfl
         rw [target, data, accounts]
         exact SplTransfer.accepts_of_ready_any d.policy nodup held plain)
-  exact ⟨post, routed.trans success⟩
+  exact ⟨post, routed.trans success, accepted⟩
 
 end Percolator.Reward.Proofs.SubmitBid

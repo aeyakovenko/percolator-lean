@@ -803,7 +803,7 @@ theorem unlock_step (d : Audit.UnlockCoins) (ok : d.ok) (notToken : d.pid ≠ sp
 theorem described : EveryCallIsDescribed := by
   intro dep c c' ms signers data calls program step entry
   cases step with
-  | @ours _ _ _ _ cpi linked returns post policy _ bounds unlinked run recorded =>
+  | @ours _ _ _ _ cpi linked returns post policy _ bounds unlinked run recorded accepted =>
     rw [program] at run
     have ran : RanCalling (dispatchRows rows GErr.badOp) c ms signers data dep.progId (commitIx c ms signers post)
         calls := by
@@ -822,11 +822,11 @@ theorem described : EveryCallIsDescribed := by
           returns := returns, enough := Nat.le_of_eq count.symm, fits := bounds, opcode := ⟨long, byte⟩,
           policy := policy, unlinked := unlinked }
       have done : dispatch ACC_MEM_LO d.start = .ok () post := run
-      refine ⟨d, ⟨post, run⟩, rfl, rfl, ?_, ?_⟩
+      refine ⟨d, ⟨post, run, accepted⟩, rfl, rfl, ?_, ?_⟩
       · unfold Attempt.committed
-        rw [done]
+        rw [d.result_of_run done accepted]
       · unfold Attempt.calls
-        rw [done]
+        rw [d.result_of_run done accepted]
         exact congrArg _ recorded.symm
     simp only [rows, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
     rcases member with ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ | ⟨h, rfl⟩ |

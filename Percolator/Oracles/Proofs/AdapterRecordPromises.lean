@@ -188,7 +188,8 @@ theorem works (d : Record) (may : d.Allowed) : d.ok := by
     intro p member
     rw [List.mem_singleton.mp member]
     exact (adapter_sat d).mpr ⟨writable, record_⟩
-  obtain ⟨_, _, _, post, ran, _, _⟩ := Handler.works_no_call (handler d.quote d.format d.c.unixTimestamp) (safe _ _)
+  obtain ⟨_, _, _, post, ran, -, -, accepted⟩ :=
+      Handler.works_no_call (handler d.quote d.format d.c.unixTimestamp) (safe _ _)
     (handler_bounded _ _ _ _)
     { progId := d.pid, isOffCurve := fun _ => False, isProgPda := fun _ => False, userSigns := fun _ => True,
       pdaSigns := fun _ => True, entrypoint := Handler.entry (handler d.quote d.format d.c.unixTimestamp)
@@ -198,7 +199,7 @@ theorem works (d : Record) (may : d.Allowed) : d.ok := by
     (fun _ _ => Or.inl ⟨trivial, fun f => f⟩) d.fits d.enough unique long sat (fun _ no => nomatch no) read rfl
     (fun _ => rfl)
   obtain ⟨entry, member⟩ := kind_listed less
-  refine ⟨post, ?_⟩
+  refine ⟨post, ?_, accepted⟩
   rw [d.at_start routedRecord]
   rw [record_run (pid := d.pid) (st := d.start) d.fits rfl, ite_eq_left long]
   refine (CheckedDispatch.selectOp_iff (by decide)).mpr ⟨entry, member, ?_⟩

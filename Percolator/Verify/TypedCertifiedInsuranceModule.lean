@@ -30,7 +30,8 @@ variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : 
 theorem withdraw_of_run {kind : PoolKind} {pid : Pubkey} {signers : List Pubkey} {metas : List TxAccMeta}
     {data : ByteArray} {c : Chain} {cpi : VerifyCpiHandler} (policy : CpiPolicyNested pid cpi)
     (bounds : AgaveTxBounds c metas signers data) (opcode : 0 < data.size ∧ byteArrayRead data 0 = kind.withdrawOp)
-    (ok : dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers data pid cpi) = .ok () post) :
+    (ok : dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers data pid cpi) = .ok () post)
+    (accepted : EndAccepted c metas signers pid post) :
     ∃ d : Withdraw kind, d.c = c ∧ d.metas = metas ∧ d.sg = signers ∧ d.ix = data ∧ d.pid = pid ∧
       d.committed = commitIx c metas signers post ∧ d.ok ∧ d.Allowed := by
   let start := serializeTxWithCpi c metas signers data pid cpi
@@ -38,15 +39,14 @@ theorem withdraw_of_run {kind : PoolKind} {pid : Pubkey} {signers : List Pubkey}
     { c := c, pid := pid, sg := signers, ix := data, metas := metas, cpi := cpi, linked := start.linkedCalleeProgs,
       returns := start.cpiReturnDataHandler, enough := Nat.zero_le _, fits := bounds, opcode := opcode,
       policy := policy, unlinked := unlinked_nil }
-  have count := onlyAndAlways.1 kind any ⟨post, ok⟩
+  have count := onlyAndAlways.1 kind any ⟨post, ok, accepted⟩
   let d : Withdraw kind := { any with enough := Nat.le_of_eq count.symm }
   have run : dispatch ACC_MEM_LO d.start = .ok () post := ok
   have after : d.committed = commitIx c metas signers post := by
-    show (match dispatch ACC_MEM_LO d.start with
-      | .ok _ post => commitIx d.c d.metas d.sg post
-      | .err _ _ => d.c) = _
-    rw [run]
-  exact ⟨d, rfl, rfl, rfl, rfl, rfl, after, ⟨post, run⟩, (onlyAndAlways.2 d).1 ⟨post, run⟩⟩
+    unfold Attempt.committed
+    rw [d.result_of_run run accepted]
+  exact ⟨d, rfl, rfl, rfl, rfl, rfl, after, ⟨post, run, accepted⟩,
+    (onlyAndAlways.2 d).1 ⟨post, run, accepted⟩⟩
 
 /-- Certified-ELF `Withdraw` (Op 2 for insurance, Op 8 for a buffer): the deployed program ends with the state of this
     run, which is that of an allowed `Withdraw`. Everything else about it is in `Withdraw.Promises`. -/
@@ -56,9 +56,10 @@ theorem certified_insuranceModule_withdraw_sound {kind : PoolKind}
     {cpi : VerifyCpiHandler} (atInput : x.ptr = ACC_MEM_LO)
     (start : s = serializeTxWithCpi c metas signers data pid cpi) (policy : CpiPolicyNested pid cpi)
     (bounds : AgaveTxBounds c metas signers data)
-    (opcode : 0 < data.size ∧ byteArrayRead data 0 = kind.withdrawOp) (ok : dispatch x.ptr s = .ok () post) :
+    (opcode : 0 < data.size ∧ byteArrayRead data 0 = kind.withdrawOp) (ok : dispatch x.ptr s = .ok () post)
+    (accepted : EndAccepted c metas signers pid post) :
     HandlerGuarantee InsuranceModule.entrypoint obs post
-      (withdraw_of_run policy bounds opcode (start ▸ atInput ▸ ok)) :=
+      (withdraw_of_run policy bounds opcode (start ▸ atInput ▸ ok) accepted) :=
   .of_dispatch ok
 
 end Percolator.Verify.TypedCertifiedInsuranceModule

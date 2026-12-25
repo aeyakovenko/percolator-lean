@@ -331,14 +331,15 @@ theorem covered_step (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (metas :
   obtain ⟨long, listed⟩ := Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran
   obtain ⟨run, routed, each⟩ := coveredSteps _ listed
   cases step with
-  | ours policy signed _ unlinked done recorded =>
+  | ours policy signed _ unlinked done recorded accepted =>
     rename_i cpi linked returns post _
     let d : Attempt run (byteArrayRead data 0) 0 :=
       ⟨c, dep.progId, sg, data, metas, cpi, linked, returns, Nat.zero_le _, bounds, ⟨long, rfl⟩, policy, unlinked⟩
-    have ok : d.ok := ⟨post, (routed _ _ _ _ _ d.start d.fits rfl long rfl).symm.trans (entry ▸ done)⟩
+    have ok : d.ok := ⟨post, (routed _ _ _ _ _ d.start d.fits rfl long rfl).symm.trans (entry ▸ done), accepted⟩
     have after : d.committed = commitIx c metas sg post := by
       unfold Attempt.committed
-      rw [(routed _ _ _ _ _ d.start d.fits rfl long rfl).symm.trans (entry ▸ done)]
+      rw [d.result_of_run ((routed _ _ _ _ _ d.start d.fits rfl long rfl).symm.trans (entry ▸ done))
+        accepted]
     have stays := each d ok dex p sane is ⟨unsigned, alone⟩ free covered
     intro l listed_ active live
     obtain ⟨l', now, same⟩ := stays l listed_ active live

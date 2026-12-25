@@ -48,7 +48,7 @@ def RateKept (pid : Pubkey) (a b : Chain) (cfg : Pubkey) : Prop :=
 theorem step_slot (dep : Deployment) (_same : dep.entrypoint = entry) (a b : Chain) (e : TxEntry)
     (step : EntryStep dep a e b) : b.slot = a.slot := by
   have h_use :=
-    EntryStep.casesOn (motive := fun _ b _ => b.slot = a.slot) step (fun _ _ _ _ _ _ => rfl)
+    EntryStep.casesOn (motive := fun _ b _ => b.slot = a.slot) step (fun _ _ _ _ _ _ _ => rfl)
       (fun _ _ clock => Eq.trans (congrArg Chain.slot clock) rfl)
   simp_all only
 
@@ -564,7 +564,7 @@ theorem other_rules {dep : Deployment} {a b : Chain} {p : Pubkey}
       | .other p =>
         p ≠ dep.progId ∧ AgaveExternalIxStep p dep.isOffCurve dep.isProgPda dep.userSigns a b
       | .ours _ _ _ _ => True)
-      step (fun _ _ _ _ _ _ => trivial) (fun notOurs rules _ => ⟨notOurs, rules⟩)
+      step (fun _ _ _ _ _ _ _ => trivial) (fun notOurs rules _ => ⟨notOurs, rules⟩)
   simp_all only [ne_eq, not_false_eq_true, and_self]
 
 theorem zero_bytes_not_pool {data : ByteArray} (size : data.size = EpochPool.size.toNat)

@@ -93,10 +93,10 @@ theorem positions_iff (d : Call) {P : Rec.Leg → Prop} : (∀ l ∈ d.positions
 /-- A passed account whose content changed was passed writable. -/
 theorem writable_of_changed {d : Call} (ok : d.ok) {k : Pubkey}
     (changed : d.committed.acctOrEmpty k ≠ d.c.acctOrEmpty k) : metaIsWritable d.metas k = true := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   refine Bool.not_eq_false _ ▸ fun no => changed ?_
   rw [committed]
   unfold Chain.acctOrEmpty
@@ -171,7 +171,7 @@ end Did
 /-! ### The sentences -/
 
 theorem long {d : Call} (ok : d.ok) : 9 ≤ d.ix.size := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have run : Handler.entry withdraw getClockSlot PErr.aliasedAccounts ACC_MEM_LO d.start = .ok () post :=
     (d.at_start routed).symm.trans run
   have same : d.start.mem = (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
