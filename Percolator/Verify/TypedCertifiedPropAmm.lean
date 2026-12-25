@@ -1,6 +1,7 @@
 import LeanSVM.Verify.CheckedDispatch
 import Percolator.Matchers.Proofs.PropAmmUpdate
 import Percolator.Matchers.Proofs.PropAmmQuote
+import Percolator.Matchers.Proofs.PropAmmNote
 
 /- Checked PropAMM handlers. Commit lifting is shared in PromiseCertifiedForward. -/
 set_option autoImplicit false
@@ -8,8 +9,8 @@ namespace Percolator.Verify.TypedCertifiedPropAmm
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
 open Percolator Percolator.PropAmm
 open LeanSVM.Verify.CheckedDispatch
-def expectedElfSize : Nat := 13656
-def expectedSha256Hex : String := "034f6545c924ad90d0b814487cdcbaf87975618d6d8ba8273e7c760cee81ca65"
+def expectedElfSize : Nat := 20504
+def expectedSha256Hex : String := "18e67cde02b55ef02ceba9f6ab7dbaf67dcd6f055a2bb4af208f08885d1227bd"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     SolanaM.runEntry (PropAmm.entry input) s = (0, post) ↔ PropAmm.entry input s = .ok () post :=
   runEntry_ok_iff
@@ -17,7 +18,7 @@ def rows : OpcodeRows := PropAmm.rows
 checked_dispatch dispatch_eq_of_opcode for PropAmm.entry with rows else PErr.invalidInstruction
   cursor_replay certified_propAmm_full_cursor_replay_chain_commit
     at expectedElfSize expectedSha256Hex
-  reject_from 3 as certified_propAmm_unknown_opcode_rejects
+  reject_from 4 as certified_propAmm_unknown_opcode_rejects
 variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : Input → Ptr → Prop} {x : Input}
 
 /-- The certified ELF updates the settings only as the promise says. For every `Update` call of a transaction that
@@ -50,8 +51,20 @@ theorem certified_propAmm_quote_bounds (d : PropAmm.Audit.Quote)
   rw [← atInput] at run
   refine ⟨post, run, checked_cursor_refines_dispatch_ok art obs run, effect.1, effect.2.1, effect.2.2.1,
     fun j small => ?_⟩
-  obtain ⟨priced, -, -, -, -, sized, within⟩ := good j small
-  exact ⟨priced, sized, within⟩
+  obtain ⟨-, -, -, -, -, ⟨priced, -⟩, sized, within⟩ := good j small
+  exact ⟨UInt64.lt_iff_toNat_lt.mpr priced, sized, within⟩
+
+/-- The certified ELF notes a real price only as the promise says. -/
+theorem certified_propAmm_note_is_the_adapters (d : PropAmm.Audit.Note)
+    (obs : CheckedCursorRuntimeObligations art PropAmm.entry lowerPriv x d.start) (atInput : x.ptr = ACC_MEM_LO)
+    (ok : d.ok) :
+    ∃ post, PropAmm.entry x.ptr d.start = .ok () post ∧ CheckedCursorMachineOutcome art x 0 post ∧
+      d.Allowed ∧ d.Effect ∧ d.context.OnlyDataChanges ∧ d.OnlyChanges [d.context.key] ∧ d.calls = [] := by
+  have allowed := (PropAmm.Proofs.noteExactlyWhenAllowed.2 d).1 ok
+  have effect := PropAmm.Proofs.noteEffect d ok
+  obtain ⟨post, run⟩ := ok
+  rw [← atInput] at run
+  exact ⟨post, run, checked_cursor_refines_dispatch_ok art obs run, allowed, effect⟩
 
 end Percolator.Verify.TypedCertifiedPropAmm
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Verify.TypedCertifiedPropAmm."

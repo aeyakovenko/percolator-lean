@@ -37,6 +37,7 @@ import Percolator.Matchers.Proofs.LimitQuote
 import Percolator.Matchers.Proofs.PropAmmQuoteLoop
 import Percolator.Matchers.Proofs.PropAmmSetup
 import Percolator.Matchers.Proofs.PropAmmUpdate
+import Percolator.Matchers.Proofs.PropAmmNote
 import Percolator.Oracles.Proofs.EwmaCrankHandler
 
 /-!
@@ -288,12 +289,15 @@ structure PropAmmOps : Prop where
   /-- 1 -/
   update : PropAmm.updateHandler.IgnoresBehind
   /-- 2 -/
-  quote (now : UInt64) : (PropAmm.quoteSteps now).IgnoresBehind
+  quote (now : Oracle.Now) : (PropAmm.quoteSteps now.time now.slot).IgnoresBehind
+  /-- 3 -/
+  note (now : Oracle.Now) : (PropAmm.noteHandler now).IgnoresBehind
 
 theorem propAmmOps : PropAmmOps where
   init := PropAmm.initHandler.behind_ignored PropAmm.Proofs.init_bounded
   update := PropAmm.updateHandler.behind_ignored PropAmm.Proofs.update_bounded
-  quote := fun now => (PropAmm.quoteSteps now).behind_ignored PropAmm.Steps.quote_bounded
+  quote := fun now => (PropAmm.quoteSteps now.time now.slot).behind_ignored (PropAmm.Steps.quote_bounded ⟨now.slot, now.time⟩)
+  note := fun now => (PropAmm.noteHandler now).behind_ignored (PropAmm.Proofs.note_bounded now)
 
 /-- LimitMatcher -/
 structure LimitMatcherOps : Prop where
