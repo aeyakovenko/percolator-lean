@@ -20,15 +20,24 @@ def SetUp (d : Quote) : Prop :=
   d.metas.length = QuoteAcc.count ∧ d.Distinct ∧ d.context.writable ∧ IsContext d.context.old d.pid ∧
   d.settings.paused = 0 ∧ 0 < d.settings.maxFillQty ∧ d.settings.allowedCount.toNat ≤ 8 ∧
   d.settings.halfSpreadBps ≤ BPS_DEN ∧
-  d.settings.maxFillQty.toNat * d.settings.impactBps.toNat + d.settings.halfSpreadBps.toNat < 2 ^ 64
+  NeverOverflows d.settings.halfSpreadBps d.settings.impactBps d.settings.maxFillQty d.settings.maxAge
+    d.settings.staleCentiBps
 
-/-- **A row of Percolator** that this matcher can serve: the price is young, something is asked, the mark is above 0
-and the far edge of the band is not above the largest price, the band is at most 100%, and the market is on the
-context's list. -/
+/-- The largest distance that the settings ask for at this mark, for a price of this age. -/
+def widest (d : Quote) (a : MatcherRow) (age : Nat) : Nat :=
+  a.mark.toNat * (100 * (d.settings.halfSpreadBps.toNat +
+    d.settings.maxFillQty.toNat * d.settings.impactBps.toNat / POS_SCALE.toNat) +
+      d.settings.staleCentiBps.toNat * age) / 1000000
+
+/-- **A row of Percolator** that this matcher can serve: something is asked, the mark is above 0 and the far edge of
+the band is not above the largest price, the band is under 100%, and the market has a young enough noted price that is
+so close to the mark that even the widest spread stays inside the band. -/
 def CanServe (d : Quote) (a : MatcherRow) : Prop :=
   a.oldPrice = 0 ∧ a.takerBuys ≤ 1 ∧ 0 < a.qty ∧ 0 < a.mark ∧
-  a.mark.toNat + a.mark.toNat * a.bandBps.toNat / BPS_DEN.toNat ≤ MAX_PRICE.toNat ∧ a.bandBps ≤ BPS_DEN ∧
-  d.Listed a.marketId
+  a.mark.toNat + a.mark.toNat * a.bandBps.toNat / BPS_DEN.toNat ≤ MAX_PRICE.toNat ∧ a.bandBps < BPS_DEN ∧
+  ∃ real age, Noted d.context.old.data d.now a.marketId real age ∧
+    (real.toNat - a.mark.toNat) + (a.mark.toNat - real.toNat) + widest d a age ≤
+      a.mark.toNat * a.bandBps.toNat / BPS_DEN.toNat
 
 /-- The request has 1 to 8 rows, all there, and each one is served. -/
 def CoreRequest (d : Quote) : Prop :=
@@ -39,14 +48,32 @@ theorem allowed_of (d : Quote) (ready : SetUp d) (asked : CoreRequest d) : d.All
   obtain ⟨some_, few, long, served⟩ := asked
   refine ⟨metas, distinct, by omega, writable, isContext, paused, some_, few, long, fill, listed, half, fits,
     fun j small => ?_⟩
-  obtain ⟨young, side, qty, mark, edge, band, market⟩ := served j small
-  have max : MAX_PRICE.toNat < 2 ^ 64 := MAX_PRICE.toNat_lt
+  obtain ⟨old, side, qty, mark, edge, band, real, age, noted, close⟩ := served j small
   have markMost : (d.ask j).mark ≤ MAX_PRICE := UInt64.le_iff_toNat_le.mpr (Nat.le_trans (Nat.le_add_right _ _) edge)
-  refine ⟨young, side, qty, mark, markMost, band, market, ?_⟩
-  have far : d.distance (d.ask j) ≤ (d.ask j).mark.toNat * (d.ask j).bandBps.toNat / BPS_DEN.toNat :=
-    Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.min_le_right _ _))
+  refine ⟨old, side, qty, mark, markMost, UInt64.le_of_lt band, real, age, noted, ?_⟩
+  have halved : d.half (d.ask j) ≤ d.settings.halfSpreadBps.toNat := by
+    unfold Quote.half
+    dsimp only
+    split
+    · exact Nat.le_refl _
+    · exact Nat.sub_le _ _
+  have filled : d.impact (d.ask j) ≤
+      d.settings.maxFillQty.toNat * d.settings.impactBps.toNat / POS_SCALE.toNat := by
+    refine Nat.div_le_div_right (Nat.mul_le_mul_right _ ?_)
+    refine UInt64.le_iff_toNat_le.mp ?_
+    unfold Quote.filled
+    change (if (d.ask j).qty ≤ d.settings.maxFillQty then (d.ask j).qty else d.settings.maxFillQty) ≤ _
+    split
+    · assumption
+    · exact UInt64.le_refl _
+  have far : d.distance (d.ask j) age ≤ widest d (d.ask j) age :=
+    Nat.div_le_div_right (Nat.mul_le_mul_left _
+      (Nat.add_le_add_right (Nat.mul_le_mul_left _ (Nat.add_le_add halved filled)) _))
   have positive : 0 < (d.ask j).mark.toNat := UInt64.lt_iff_toNat_lt.mp mark
-  unfold Quote.price
+  have under : (d.ask j).mark.toNat * (d.ask j).bandBps.toNat / BPS_DEN.toNat < (d.ask j).mark.toNat :=
+    (Nat.div_lt_iff_lt_mul (show 0 < BPS_DEN.toNat by decide)).mpr
+      (Nat.mul_lt_mul_of_pos_left (UInt64.lt_iff_toNat_lt.mp band) positive)
+  unfold Quote.Fits Quote.price
   split <;> omega
 
 /-- **Percolator takes the answer.** For a ready context and a request of served rows the quote succeeds; the answer
@@ -67,7 +94,7 @@ theorem accepted (d : Quote) (ready : SetUp d) (asked : CoreRequest d) :
   refine ⟨ok, quoteGoodAnswer d ok, fun j small => ?_, data, only, calls⟩
   have good := quoteGood d ok j small
   dsimp only at good ⊢
-  obtain ⟨-, -, -, -, inBand, -, -⟩ := good
+  obtain ⟨-, -, -, -, -, ⟨-, -, inBand⟩, -, -⟩ := good
   intro limit
   exact ⟨fun _ _ => by omega, fun _ _ => by omega⟩
 

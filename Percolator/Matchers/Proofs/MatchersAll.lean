@@ -27,9 +27,10 @@ open Percolator.Matchers.Audit
 open Percolator.PropAmm.Proofs in
 /-- The sentences of the PropAMM. -/
 theorem propAmm_complete : PropAmmPromises :=
-  ⟨onlyThreeCalls, initExactlyWhenAllowed, initEffect, someInitSucceeds, exactlyWhenAllowed, effect,
-    updateLeavesQuotable,
-    someUpdateSucceeds, quoteExactlyWhenAllowed, quoteEffect, quoteGood, quoteGoodAnswer, someQuoteSucceeds, ownerStays⟩
+  ⟨onlyFourCalls, initExactlyWhenAllowed, initEffect, someInitSucceeds, exactlyWhenAllowed, effect,
+    updateLeavesQuotable, someUpdateSucceeds, quoteExactlyWhenAllowed, quoteEffect, quoteGood, quoteGoodAnswer,
+    someQuoteSucceeds, noteExactlyWhenAllowed, noteEffect, Example.someTradeAfterANote, olderIsNeverCheaper,
+    ownerStays, onlyNotesWritePrices, notedTimesOnlyMoveForward⟩
 
 open Percolator.LimitBook.Proofs in
 /-- The sentences of the Limit order book. -/
