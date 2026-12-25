@@ -28,14 +28,6 @@ open LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.
 open LeanSVM.Verify.DslPdaExt
 open Percolator Percolator.OracleAdapter
 
-/-- The owner of account `i`, as a value. -/
-@[inline] def readOwner {ι : Type} {l : Nat} (i : ι) : Query ι l Pubkey :=
-  ⟨fun p => loadPubkeyAt ((Query.Key.owner i).ptr p) 0, fun x => .ok ((Query.Key.owner i).get x),
-    fun _ => True, fun h _ => by
-      have hk := h.key (.owner i) trivial
-      exact (loadPubkeyAt_ok_iff _ 0 _ _ _).mpr
-        ⟨by simpa [Key.ptr, Key.get, u64_add_0] using hk.symm, rfl⟩⟩
-
 /-- The DEX that a market was made under, as a value. -/
 @[inline] def readDex {ι : Type} {l : Nat} (mkt : ι) : Query ι l Pubkey := do
   let off := Percolator.Rec.Market.dexOff
