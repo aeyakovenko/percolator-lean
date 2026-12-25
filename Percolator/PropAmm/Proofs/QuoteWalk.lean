@@ -1,5 +1,5 @@
 import Percolator.PropAmm.Proofs.Discount
-import Percolator.LimitBook.FillStore
+import Percolator.LimitBook.Proofs.FillStore
 
 /-!
 # The loops of a quote: the search for the market and the values of the two sides

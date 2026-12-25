@@ -1,7 +1,7 @@
-import Percolator.LimitBook.Fill
-import Percolator.LimitBook.RecordLemmas
+import Percolator.LimitBook.Impl.Fill
+import Percolator.LimitBook.Proofs.RecordLemmas
 import LeanSVM.Verify.HandlerCpiWriteback
-import Percolator.LimitBook.FillBytes
+import Percolator.LimitBook.Proofs.FillBytes
 import LeanSVM.Verify.HandlerCpiValidate
 
 /-!

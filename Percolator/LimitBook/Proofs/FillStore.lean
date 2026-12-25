@@ -1,4 +1,4 @@
-import Percolator.LimitBook.FillBytes
+import Percolator.LimitBook.Proofs.FillBytes
 import LeanSVM.Verify.StepHandler
 import LeanSVM.Verify.TxForward
 

@@ -1,4 +1,6 @@
-import Percolator.LimitBook.Fill
+import LeanSVM.Math
+import LeanSVM.Verify.StepLoop
+import Percolator.LimitBook.Impl.Fill
 import LeanSVM.Verify.PassedWalk
 
 /-!

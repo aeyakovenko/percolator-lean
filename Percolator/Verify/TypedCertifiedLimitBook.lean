@@ -7,8 +7,8 @@ namespace Percolator.Verify.TypedCertifiedLimitBook
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
 open Percolator Percolator.LimitBook
 open LeanSVM.Verify.CheckedDispatch
-def expectedElfSize : Nat := 25896
-def expectedSha256Hex : String := "e5bb52d564e0b2e843dcf5808c16314d461be157070a6571a5dc0d44e93dcc8f"
+def expectedElfSize : Nat := 25912
+def expectedSha256Hex : String := "afb39507797c9e5a037455795ff74d1ac469dee350e9775ccfef5a65c14af964"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     SolanaM.runEntry (LimitBook.entry input) s = (0, post) ↔ LimitBook.entry input s = .ok () post :=
   runEntry_ok_iff

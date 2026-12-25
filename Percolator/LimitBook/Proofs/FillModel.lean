@@ -1,5 +1,5 @@
 import Percolator.Matchers.Audit.LimitBookTerms
-import Percolator.LimitBook.FillView
+import Percolator.LimitBook.Proofs.FillView
 
 /-!
 # The price of the model is the price of the promise

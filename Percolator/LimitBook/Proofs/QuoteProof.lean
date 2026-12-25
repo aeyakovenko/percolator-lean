@@ -1,6 +1,6 @@
-import Percolator.LimitBook.FillProof
+import Percolator.LimitBook.Proofs.FillProof
 import Percolator.LimitBook.QuoteStep
-import Percolator.LimitBook.QuoteSound
+import Percolator.LimitBook.Proofs.QuoteSound
 
 /-!
 # The compiled quote does what `answerQ` says

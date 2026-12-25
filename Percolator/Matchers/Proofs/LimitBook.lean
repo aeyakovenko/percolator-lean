@@ -2,7 +2,7 @@ import LeanSVM.Verify.HandlerMeets
 import LeanSVM.Verify.DslEvent
 import LeanSVM.Verify.TypedRecord
 import Percolator.Matchers.Audit.LimitBook
-import Percolator.LimitBook.RecordLemmas
+import Percolator.LimitBook.Proofs.RecordLemmas
 import Percolator.Matchers.Proofs.Declared
 
 /-! # Proofs of the Limit order book's promises: ops 0, 3 and 4 -/
@@ -159,8 +159,8 @@ theorem cancelAll_safe : cancelAllHandler.toUpdateN.Safe := by
     (fun i j ne => absurd (Subsingleton.elim (α := Fin 1) i j) ne)
     (fun _ => List.Mem.tail _ (List.Mem.head _)) (fun _ => rfl) (fun _ => rfl)
     (fun x a slot b long sat apart read computed _ => ?_)
-  change Contract.Fits 896 (zeroAt 256 80 (by decide) LeanSVM.Writes.nil).words
-  have every : ∀ f ∈ (zeroAt 256 80 (by decide) LeanSVM.Writes.nil).words,
+  change Contract.Fits 896 (Writes.putZeroWords 256 80 Writes.nil).words
+  have every : ∀ f ∈ (Writes.putZeroWords 256 80 Writes.nil).words,
       f.1.toNat + 8 ≤ 896 := by decide
   exact every
 
@@ -550,7 +550,7 @@ theorem cancel_works (d : Audit.Cancel) (al : d.Allowed) : d.ok := by
   exact ⟨own.symm, small, rfl⟩
 
 theorem cancelAll_words :
-    (zeroAt 256 80 (by decide) LeanSVM.Writes.nil).words = clears allSlots := by
+    (Writes.putZeroWords 256 80 Writes.nil).words = clears allSlots := by
   decide
 
 theorem cancelAll_both (d : Audit.CancelAll) (ok : d.ok) :
@@ -609,7 +609,7 @@ theorem init_row : ((0 : UInt8), CheckedDispatch.exactly 4
 /-- The words `InitBook` stores, in order: the quotes, the orders, the head. -/
 theorem init_words (r : Pubkey × Pubkey × Pubkey) (slot : UInt64) (i : Fin 1) :
     (initHandler.fields i r slot r).words =
-      zeroList 16 16 0 ++ (zeroList 256 80 0 ++ (Head.init
+      Writes.zeroWordList 16 16 [] ++ (Writes.zeroWordList 256 80 [] ++ (Head.init
         { status := 0, seq := 0, owner := r.1, percolatorProg := r.2.1, dex := r.2.2, unused1 := 0,
           unused2 := 0 }).words) := rfl
 
@@ -625,9 +625,9 @@ theorem init_safe : initHandler.toUpdateN.Safe := by
   rw [init_words]
   intro f member
   rcases List.mem_append.mp member with m | member
-  · exact (show ∀ f ∈ zeroList 16 16 0, f.1.toNat + 8 ≤ 896 by decide) f m
+  · exact (show ∀ f ∈ Writes.zeroWordList 16 16 [], f.1.toNat + 8 ≤ 896 by decide) f m
   rcases List.mem_append.mp member with m | m
-  · exact (show ∀ f ∈ zeroList 256 80 0, f.1.toNat + 8 ≤ 896 by decide) f m
+  · exact (show ∀ f ∈ Writes.zeroWordList 256 80 [], f.1.toNat + 8 ≤ 896 by decide) f m
   · simp [Head.init, Head.set, Head.Put.writes, LeanSVM.Writes.put, LeanSVM.Writes.nil] at m
     rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       simp
@@ -642,18 +642,18 @@ theorem init_bounded : initHandler.toUpdateN.Bounded := by
   · exact ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => ⟨trivial, fun _ _ => trivial⟩⟩⟩
 
 /-- The words of the quotes, split at quote `j`. -/
-theorem quote_words : ∀ j < 8, zeroList 16 16 0 =
-    zeroList 16 (2 * j) 0 ++ ((Quote.setAt (16 + 16 * UInt64.ofNat j) [.price 0, .qty 0]).words ++
-      zeroList (32 + 16 * UInt64.ofNat j) (14 - 2 * j) 0) := by decide
+theorem quote_words : ∀ j < 8, Writes.zeroWordList 16 16 [] =
+    Writes.zeroWordList 16 (2 * j) [] ++ ((Quote.setAt (16 + 16 * UInt64.ofNat j) [.price 0, .qty 0]).words ++
+      Writes.zeroWordList (32 + 16 * UInt64.ofNat j) (14 - 2 * j) []) := by decide
 
 theorem quote_zero (data : ByteArray) (size : data.size = 896) (j : Nat) (hj : j < 8) :
-    Quote.readBytesAt (DslLifecycle.applyWordsBytes data (zeroList 16 16 0)) (16 + 16 * UInt64.ofNat j) =
+    Quote.readBytesAt (DslLifecycle.applyWordsBytes data (Writes.zeroWordList 16 16 [])) (16 + 16 * UInt64.ofNat j) =
       Quote.readBytesAt ByteArray.empty 0 := by
   have at16 : (16 + 16 * UInt64.ofNat j).toNat = 16 + 16 * j := by
     rw [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_ofNat']
     simp only [UInt64.reduceToNat]
     omega
-  have after : ∀ j < 8, Miss (zeroList (32 + 16 * UInt64.ofNat j) (14 - 2 * j) 0) (16 + 16 * j) 16 := by
+  have after : ∀ j < 8, Miss (Writes.zeroWordList (32 + 16 * UInt64.ofNat j) (14 - 2 * j) []) (16 + 16 * j) 16 := by
     unfold TypedRecord.Miss
     decide
   rw [quote_words j hj, DslLifecycle.applyWordsBytes_append, DslLifecycle.applyWordsBytes_append,
@@ -662,7 +662,7 @@ theorem quote_zero (data : ByteArray) (size : data.size = 896) (j : Nat) (hj : j
       (by rw [DslLifecycle.applyWordsBytes_size]; omega)]
   rfl
 
-theorem order_words : zeroList 256 80 0 = clears allSlots := by decide
+theorem order_words : Writes.zeroWordList 256 80 [] = clears allSlots := by decide
 
 /-- The head's words stay below byte 256 and leave bytes 16 to 143 alone. -/
 theorem head_miss (r : Head) (j n : Nat) (away : (16 ≤ j ∧ j + n ≤ 144) ∨ 256 ≤ j) : Miss r.init.words j n := by
@@ -672,7 +672,7 @@ theorem head_miss (r : Head) (j n : Nat) (away : (16 ≤ j ∧ j + n ≤ 144) �
     simp <;> omega
 
 theorem init_effect (data : ByteArray) (size : data.size = 896) (owner prog dex : Pubkey) :
-    let new := DslLifecycle.applyWordsBytes data (zeroList 16 16 0 ++ (zeroList 256 80 0 ++
+    let new := DslLifecycle.applyWordsBytes data (Writes.zeroWordList 16 16 [] ++ (Writes.zeroWordList 256 80 [] ++
       (Head.init { status := 0, seq := 0, owner := owner, percolatorProg := prog, dex := dex, unused1 := 0,
                    unused2 := 0 }).words))
     byteArrayReadU32 new 0 = Head.marker ∧
@@ -682,8 +682,8 @@ theorem init_effect (data : ByteArray) (size : data.size = 896) (owner prog dex 
   intro new
   let r : Head := { status := 0, seq := 0, owner := owner, percolatorProg := prog, dex := dex, unused1 := 0,
                     unused2 := 0 }
-  let q := DslLifecycle.applyWordsBytes data (zeroList 16 16 0)
-  let o := DslLifecycle.applyWordsBytes q (zeroList 256 80 0)
+  let q := DslLifecycle.applyWordsBytes data (Writes.zeroWordList 16 16 [])
+  let o := DslLifecycle.applyWordsBytes q (Writes.zeroWordList 256 80 [])
   have eq : new = DslLifecycle.applyWordsBytes o r.init.words := by
     simp only [new, o, q, r, DslLifecycle.applyWordsBytes_append]
   have qsize : q.size = 896 := by simp only [q, DslLifecycle.applyWordsBytes_size, size]
@@ -711,7 +711,7 @@ theorem init_effect (data : ByteArray) (size : data.size = 896) (owner prog dex 
       rw [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_ofNat']
       simp only [UInt64.reduceToNat]
       omega
-    have low : ∀ f ∈ zeroList 256 80 0, 256 ≤ f.1.toNat := by decide
+    have low : ∀ f ∈ Writes.zeroWordList 256 80 [], 256 ≤ f.1.toNat := by decide
     change Quote.readBytesAt new (16 + 16 * UInt64.ofNat j) = _
     rw [eq, Quote.readBytesAt_outside _ _ _ (by rw [at16]; omega)
         (head_miss r _ _ (Or.inl (by rw [at16]; omega))),

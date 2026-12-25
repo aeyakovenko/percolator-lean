@@ -1,10 +1,10 @@
 import LeanSVM.Verify.HandlerMeets
 import LeanSVM.Verify.TypedRecord
 import Percolator.Matchers.Audit.LimitBook
-import Percolator.LimitBook.RecordLemmas
+import Percolator.LimitBook.Proofs.RecordLemmas
 import Percolator.LimitBook
-import Percolator.LimitBook.QuoteLoop
-import Percolator.LimitBook.QuoteSound
+import Percolator.LimitBook.Proofs.QuoteLoop
+import Percolator.LimitBook.Proofs.QuoteSound
 import LeanSVM.Verify.DslEvent
 import Percolator.Matchers.Proofs.LimitBook
 

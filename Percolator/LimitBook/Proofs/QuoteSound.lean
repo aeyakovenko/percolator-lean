@@ -1,5 +1,5 @@
-import Percolator.LimitBook.QuoteModel
-import Percolator.LimitBook.FillAnswers
+import Percolator.LimitBook.Proofs.QuoteBest
+import Percolator.LimitBook.Proofs.FillAnswers
 
 /-!
 # The answer of the model is the promise's `Answer`

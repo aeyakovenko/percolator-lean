@@ -1,5 +1,5 @@
 import Percolator.Matchers.Audit.LimitBook
-import Percolator.LimitBook.Words
+import Percolator.LimitBook.Impl.Errors
 import LeanSVM.Verify.WitnessAuto
 
 /-!

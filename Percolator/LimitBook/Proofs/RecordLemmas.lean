@@ -1,5 +1,5 @@
 import LeanSVM.Verify.TypedRecord
-import Percolator.LimitBook.Records
+import Percolator.LimitBook.Impl.Records
 
 /-!
 # Read and write lemmas of the records of a book

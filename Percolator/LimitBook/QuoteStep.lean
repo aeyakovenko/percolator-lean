@@ -1,19 +1,18 @@
 import LeanSVM.Math
-import LeanSVM.Verify.StepHandler
-import LeanSVM.Verify.StepLoop
 import LeanSVM.Verify.PassedWalk
-import Percolator.LimitBook.QuoteModel
-import Percolator.LimitBook.Fill
+import LeanSVM.Verify.StepLoop
+import Percolator.LimitBook.Impl.Quote
+import Percolator.LimitBook.Impl.Fill
 
 /-!
-# The compiled quote of the book: one row of `MatcherRequest` against the eight orders
+# The quote of the book, as compiled
 
-`best` asks every order (`gate`) and keeps the best as one number (`score`); `fillAt` fills that order.
+`answerRow` reads row `j` and stores what `answerQ` in `Impl/Quote.lean` stores, or fails with its error. This is the
+theorem `quote_refines` in `Proofs/QuoteLoop.lean`. `best` keeps the best order as one number (`score`).
 -/
 set_option autoImplicit false
 
 namespace Percolator.LimitBook
-open LeanSVM.Verify.StepHandler
 open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.PassedWalk Percolator
 
 /-- The price at which the order at `ord` trades at this mark, if its kind is ready. 0 means not. -/
@@ -162,13 +161,5 @@ decreasing_by
   let i := 8 - ((found - 1) &&& 15)
   SolanaM.require (i < 8) Percolator.PErr.invalidParams
   fillAt d item (d + 16 + j * 16) now i
-
-/-- The book is account `book`; step `j` answers row `j`. -/
-@[inline, dsl_unroll] def quoteLoop {n : Nat} {α : Type} (book : Fin n) (now count : α → UInt64) : Loop n α where
-  table := book
-  count := count
-  step a ix j t := answerQ (now a) (MatcherRequest.row ix j) (16 + 16 * UInt64.ofNat j) t
-  body a table ix j := answerRow table ix (now a) j
-  valid a x := UInt64.ofNat (x.acct book).data.size = 896 ∧ (count a).toNat ≤ 8 ∧ 16 + 48 * (count a).toNat ≤ x.ix.size
 
 end Percolator.LimitBook

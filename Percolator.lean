@@ -110,6 +110,7 @@ import Percolator.Incentives.Proofs.VetoWeightWorks
 import Percolator.Incentives.Records
 import Percolator.CommitTx
 import Percolator.Verify.TypedCertifiedPropAmm
+import Percolator.Verify.ImplCheck.LimitBook
 import Percolator.Verify.ImplCheck.PropAmm
 import Percolator.Reward.Audit.StartEpoch
 import Percolator.Reward.Audit.ClaimArrives
@@ -227,7 +228,7 @@ import Percolator.Matchers.Proofs.PropAmmForCore
 import Percolator.Matchers.Proofs.PropAmmQuote
 import Percolator.Matchers.Proofs.PropAmmHistory
 import Percolator.Matchers.Proofs.PropAmmSetup
-import Percolator.LimitBook.QuoteLoop
+import Percolator.LimitBook.Proofs.QuoteLoop
 import Percolator.Verify.IgnoresBehind
 import Percolator.Core.Proofs.Settle
 import Percolator.Core.Proofs.Portfolio
