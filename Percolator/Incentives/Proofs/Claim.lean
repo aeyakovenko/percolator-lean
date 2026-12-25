@@ -98,7 +98,7 @@ theorem claim_refusal (d : Claim) (not : ¬d.TokensReady) : d.after = d.c := by
   unfold Attempt.after
   split
   · rename_i post run
-    exact absurd ⟨post, run⟩ failed
+    exact absurd (d.ok_iff_result.mpr ⟨post, run⟩) failed
   · rfl
 
 theorem claim_tokens (d : Claim) (mintLive : d.mint.old.lamports ≠ 0)

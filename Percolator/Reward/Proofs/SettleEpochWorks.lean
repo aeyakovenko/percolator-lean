@@ -324,7 +324,7 @@ theorem works : Works := by
     rw [CheckedDispatch.exactly_run (pid := d.pid) d.fits same, ite_eq_right (by simp [A.count, Settle.count]),
       ite_eq_right (by simp [A.count, Settle.count]), handle_eq]
   have nonzero : ((readOf d).total != 0) = true → d.epoch.before.totalBids ≠ 0 := fun h => bne_iff_ne.mp h
-  obtain ⟨_, _, _, _, _, post, success, _⟩ :=
+  obtain ⟨_, _, _, _, _, post, success, -, -, synced, -⟩ :=
     Handler.works_signed (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix) settleChecks (call := burnCall)
       (when_ := fun a _ _ => a.total != 0) (dupErr := PErr.aliasedAccounts) (settle_safe _) (settle_bounded _)
       sized dep (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy d.unlinked routed
@@ -433,7 +433,7 @@ theorem works : Works := by
               supply := by rw [mint]; exact r.supply }
           exact SplBurn.accepts_of_ready_trailing [0] d.policy nodup held)
   have run := routed.trans success
-  exact ⟨post, run⟩
+  exact ⟨post, run, synced.endAccepted⟩
 
 theorem all : Promises :=
   ⟨onlyIf, works, potIsShared, burnsTheBids, tokensAreBurned, settlesTheEpoch, setsTheNextRate, nothingElseChanges⟩

@@ -530,7 +530,7 @@ theorem ours_step {dep : Deployment} {ms : List TxAccMeta} {signers : List Pubke
     (good : Good dep.progId c) (step : EntryStep dep c (.ours ms signers data calls) c') :
     Change dep.progId signers c c' := by
   cases step with
-  | @ours _ _ _ _ cpi linked returns post policy _ bounds unlinked run recorded =>
+  | @ours _ _ _ _ cpi linked returns post policy _ bounds unlinked run recorded accepted =>
     rw [program] at run
     have ran : RanCalling (CheckedDispatch.dispatchRows InsuranceModule.rows PErr.invalidInstruction) c ms signers data
         dep.progId (commitIx c ms signers post) calls := by
@@ -543,11 +543,11 @@ theorem ours_step {dep : Deployment} {ms : List TxAccMeta} {signers : List Pubke
       { c := c, pid := dep.progId, sg := signers, ix := data, metas := ms, cpi := cpi, linked := linked,
         returns := returns, enough := Nat.zero_le _, fits := bounds, opcode := ⟨long, rfl⟩,
         policy := policy, unlinked := unlinked }
-    have ok : d.ok := ⟨post, run⟩
+    have ok : d.ok := ⟨post, run, accepted⟩
     have done : dispatch ACC_MEM_LO d.start = .ok () post := run
     have after : d.committed = commitIx c ms signers post := by
       unfold Attempt.committed
-      rw [done]
+      rw [d.result_of_run done accepted]
     rw [← after]
     exact any_step d ok good notSystem
 

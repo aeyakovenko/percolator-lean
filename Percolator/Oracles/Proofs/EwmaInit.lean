@@ -583,9 +583,9 @@ theorem effect : Effect := by
   have now : d.oracle.new = d.oracle.committed := by
     change d.after.acctOrEmpty d.oracle.key = d.committed.acctOrEmpty d.oracle.key
     have run : d.after = LeanSVM.Verify.removeEmptied d.c d.committed := by
-      obtain ⟨post, run⟩ := ok
+      obtain ⟨post, run, accepted⟩ := ok
       unfold Attempt.after
-      rw [run]
+      rw [Attempt.result_of_run _ run accepted]
     have live : found.lamports ≠ 0 := fresh.1
     have was : d.c.acctOrEmpty d.oracle.key = found := old
     rw [run]
@@ -628,11 +628,12 @@ theorem works_of {m : Nat} (d : Init) (check : PdaGate (Fin m))
   let dep : Deployment :=
     { progId := d.pid, entrypoint := Handler.entryPda check h dupErr owned, isOffCurve := fun _ => False,
       isProgPda := fun _ => False, userSigns := fun _ => True, pdaSigns := fun _ => True }
-  obtain ⟨_, _, _, post, run, _⟩ := Handler.works_pda_no_call h (dupErr := dupErr) (owned := owned) safe bound quiet dep
+  obtain ⟨_, _, _, post, run, -, -, accepted⟩ :=
+      Handler.works_pda_no_call h (dupErr := dupErr) (owned := owned) safe bound quiet dep
     (ms := d.metas) (sg := d.sg) (ix := d.ix) (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy
     d.unlinked rfl (fun _ _ => Or.inl ⟨trivial, fun f => f⟩) d.fits (Nat.le_of_eq count.symm) prefixUnique long
     bounded pda sat apart read computed
-  refine ⟨post, ?_⟩
+  refine ⟨post, ?_, accepted⟩
   rw [start, CheckedDispatch.exactly_run (st := d.start) d.fits rfl fits, ite_eq_right (by omega),
     ite_eq_right (by omega)]
   exact run

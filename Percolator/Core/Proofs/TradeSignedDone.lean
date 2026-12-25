@@ -49,13 +49,13 @@ def seen (t : Call) (count : 5 ≤ t.metas.length) : Query.Inputs (Fin 5) :=
 theorem ran (t : Call) (ok : t.ok) : ∃ count : 5 ≤ t.metas.length, ∃ b out,
     call.before (seen t count) t.c.slot = .ok b ∧ t.calls = [] ∧
     call.after (seen t count) (seen t count) b () = .ok out ∧ Replied t.c t.c t.committed t.pid out := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : t.committed = commitIx t.c t.metas t.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have calls : t.calls = post.cpiCalls := by
     unfold Attempt.calls
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   exact Percolator.Core.Impl.Trade.ran t.c t.committed t.metas t.sg t.ix t.pid t.calls t.start.cpiHandler t.fits
     (by decide) ⟨t.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, t.policy, t.unlinked,
         (t.at_start Percolator.Core.routes_trade).symm.trans run,

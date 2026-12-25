@@ -31,7 +31,7 @@ theorem certified_propAmm_config_requires_authority (d : PropAmm.Audit.Update)
       d.Allowed ∧ d.Effect ∧ d.context.OnlyDataChanges ∧ d.OnlyChanges [d.context.key] ∧ d.calls = [] := by
   have allowed := (PropAmm.Proofs.exactlyWhenAllowed.2 d).1 ok
   have effect := PropAmm.Proofs.effect d ok
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   rw [← atInput] at run
   exact ⟨post, run, checked_cursor_refines_dispatch_ok art obs run, allowed, effect⟩
 
@@ -47,7 +47,7 @@ theorem certified_propAmm_quote_bounds (d : PropAmm.Audit.Quote)
         PropAmm.Audit.quoteQty d.context.new.data j ≤ (d.ask j).qty := by
   have effect := PropAmm.Proofs.quoteEffect d ok
   have good := PropAmm.Proofs.quoteGood d ok
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   rw [← atInput] at run
   refine ⟨post, run, checked_cursor_refines_dispatch_ok art obs run, effect.1, effect.2.1, effect.2.2.1,
     fun j small => ?_⟩
@@ -62,7 +62,7 @@ theorem certified_propAmm_note_is_the_adapters (d : PropAmm.Audit.Note)
       d.Allowed ∧ d.Effect ∧ d.context.OnlyDataChanges ∧ d.OnlyChanges [d.context.key] ∧ d.calls = [] := by
   have allowed := (PropAmm.Proofs.noteExactlyWhenAllowed.2 d).1 ok
   have effect := PropAmm.Proofs.noteEffect d ok
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   rw [← atInput] at run
   exact ⟨post, run, checked_cursor_refines_dispatch_ok art obs run, allowed, effect⟩
 

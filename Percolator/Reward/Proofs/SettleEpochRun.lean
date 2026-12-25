@@ -130,13 +130,13 @@ theorem dispatch_eq (hB : AgaveTxBounds c ms sg ix) {st : SvmState} (hSt : st.me
 theorem handled (d : Call) (ok : d.ok) :
     d.metas.length = Settle.count ∧
     RanLinked d.linked d.cpi settleSigned d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have calls : d.calls = post.cpiCalls := by
     unfold Attempt.calls
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have same : d.start.mem = (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
   rw [dispatch_eq d.fits same d.opcode.1 d.opcode.2] at run
   change CheckedDispatch.exactly Settle.count handleSettleEpoch Err.invalidArgument ACC_MEM_LO d.start = _ at run

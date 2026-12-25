@@ -130,8 +130,8 @@ theorem checkpoint_works (d : CloseCheckpoint) (allowed : CheckpointAllowed d) :
     (ms := d.metas) (sg := d.sg) (ix := d.ix) (cpi := d.cpi) (linked := d.linked) (returns := d.returns)
     d.policy d.unlinked rfl (fun k _ => Or.inl ⟨trivial, fun h => h⟩) d.fits count unique
     (show UInt64.toNat 2 ≤ d.ix.size by rw [two]; decide) sat
-    (fun p listed => (List.not_mem_nil listed).elim) read computed (fun s _ => ⟨s, rfl⟩)
-  obtain ⟨_, _, _, post, atCall, after, _, run, rfl, _, agree, _⟩ := works
+    (fun p listed => (List.not_mem_nil listed).elim) read computed (fun s at_ => ⟨s, rfl, at_.synced.1.endAccepted⟩)
+  obtain ⟨_, _, _, post, atCall, after, _, run, rfl, _, agree, _, calls, accepted⟩ := works
   cases after
   obtain ⟨a, get⟩ : ∃ a, d.c.accts (d.key CloseChk.chk) = some a := by
     obtain ⟨a, get, _⟩ := saw.account (sat _ (List.Mem.tail _ (List.Mem.head _))) rfl
@@ -154,17 +154,17 @@ theorem checkpoint_works (d : CloseCheckpoint) (allowed : CheckpointAllowed d) :
     obtain ⟨p, listed, eq_⟩ := List.mem_map.mp member
     obtain ⟨_, rfl⟩ := List.mem_ofFn.mp listed
     exact (key _).trans eq_
-  obtain ⟨post', run', _⟩ := Handler.works_closes (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix)
+  obtain ⟨post', run', -, accepted', -⟩ := Handler.works_closes (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix)
     (pid := d.pid) closeCheckpointBase 0 CloseChk.owner (checkpoint_safe d.c.slot) (checkpoint_bounded d.c.slot)
     ⟨_, List.Mem.tail _ (List.Mem.head _), rfl, rfl⟩ ⟨_, List.Mem.head _, rfl, rfl⟩ (by
       change (1 : Fin 3) ≠ 2
-      decide) (dupErr := 1) d.fits d.policy d.unlinked run count (by
+      decide) (dupErr := 1) d.fits d.policy d.unlinked run count (.inl ⟨calls.trans atCall.calls, accepted⟩) (by
       intro y
       change ((commitIx d.c d.metas d.sg post).acctOrEmpty (d.key CloseChk.owner)).lamports.toNat +
         ((commitIx d.c d.metas d.sg post).acctOrEmpty (d.key CloseChk.chk)).lamports.toNat < 2 ^ 64
       rw [owner_, chk_]
       exact room) (show 3 < 2 ^ 64 by decide)
-  refine ⟨post', ?_⟩
+  refine ⟨post', ?_, accepted'⟩
   have handler : entry ACC_MEM_LO d.start = closeCheckpointEntry ACC_MEM_LO d.start := by
     have member : (byteArrayRead d.ix 0, closeCheckpointEntry) ∈ rows := by
       rw [d.opcode.2]

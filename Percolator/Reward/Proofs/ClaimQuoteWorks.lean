@@ -289,7 +289,7 @@ theorem works : Works := by
     { progId := d.pid, entrypoint := Handler.entry claimQuote LeanSVM.getClockSlot PErr.aliasedAccounts
       isOffCurve := fun _ => False, isProgPda := fun _ => False
       userSigns := fun _ => True, pdaSigns := fun _ => False }
-  obtain ⟨_, c', _, moved, post, success, _, committed⟩ :=
+  obtain ⟨_, c', _, moved, post, success, _, committed, shown⟩ :=
     Handler.works_transfer claimQuote (claim_safe _) (claim_bounded _) (spl := claimTransfer)
       (when_ := fun _ _ b => b.pay != 0) (fun _ _ _ _ => rfl) (dupErr := PErr.aliasedAccounts) dep
       (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy d.unlinked rfl
@@ -307,7 +307,8 @@ theorem works : Works := by
         decide)
       can
   have lamports : ∀ k : Pubkey, k = d.bidder.key ∨ k = d.receipt.key →
-      ((commitIx d.c d.metas d.sg post).acctOrEmpty k).lamports = (d.c.acctOrEmpty k).lamports := by
+      ((commitIx d.c d.metas d.sg post).acctOrEmpty k).lamports = (d.c.acctOrEmpty k).lamports ∧
+        ((commitIx d.c d.metas d.sg post).acctOrEmpty k).owner = (d.c.acctOrEmpty k).owner := by
     intro k which
     rw [show commitIx d.c d.metas d.sg post = c' from committed.symm]
     have wrote : ∃ passed, (∀ p ∈ passed, p = d.vault.key ∨ p = d.bidderTok.key) ∧ WroteBut d.c c' d.pid
@@ -343,6 +344,7 @@ theorem works : Works := by
         simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, not_or]
         rw [← named.bidder, ← named.config, ← named.receipt]
         exact ⟨differ (by decide), differ (by decide)⟩) free]
+      exact ⟨rfl, rfl⟩
     · have held : (d.c.acctOrEmpty d.receipt.key).lamports ≠ 0 := A.receipt.1.1
       cases found : d.c.accts d.receipt.key with
       | none =>
@@ -353,20 +355,25 @@ theorem works : Works := by
         have kept := wrote.written (d.receipt.key, []) (List.mem_cons_of_mem _ (List.mem_cons_self ..)) free old found
         unfold Chain.acctOrEmpty
         rw [kept, found]
-  obtain ⟨closed, shut, _⟩ :=
+        exact ⟨rfl, rfl⟩
+  obtain ⟨closed, shut, -, accepted, -⟩ :=
     Handler.works_closes claimQuote 1 Claim.bidder (claim_safe _) (claim_bounded _)
       ⟨_, List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)), rfl, rfl⟩
       ⟨_, List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))), rfl, rfl⟩
       (by change Claim.receipt ≠ Claim.bidder
           decide) (dupErr := PErr.aliasedAccounts) d.fits (cpi := d.cpi) (linked := d.linked)
       (returns := d.returns) d.policy d.unlinked success count
+      (.inr ⟨shown.1, shown.2, by
+        change ((commitIx d.c d.metas d.sg post).acctOrEmpty d.receipt.key).owner = d.pid
+        rw [(lamports _ (Or.inr rfl)).2]
+        exact A.receipt.1.2.1⟩)
       (by
         intro y
         have bidder : y.key Claim.bidder = d.bidder.key := named.bidder
         have receipt : y.key Claim.receipt = d.receipt.key := named.receipt
         change ((commitIx d.c d.metas d.sg post).acctOrEmpty (y.key Claim.bidder)).lamports.toNat +
           ((commitIx d.c d.metas d.sg post).acctOrEmpty (y.key Claim.receipt)).lamports.toNat < 2 ^ 64
-        rw [bidder, receipt, lamports _ (Or.inl rfl), lamports _ (Or.inr rfl)]
+        rw [bidder, receipt, (lamports _ (Or.inl rfl)).1, (lamports _ (Or.inr rfl)).1]
         exact A.room)
   have same : (Handler.start d.c d.metas d.sg d.ix d.pid d.cpi d.linked d.returns).mem =
     (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
@@ -377,7 +384,7 @@ theorem works : Works := by
     rw [CheckedDispatch.exactly_run (pid := d.pid) d.fits same, ite_eq_right (by simp [A.count, Claim.count]),
       ite_eq_right (by simp [A.count, Claim.count]), handle_eq]
     exact shut
-  exact ⟨closed, run⟩
+  exact ⟨closed, run, accepted⟩
 
 theorem all : Promises :=
   ⟨onlyIf, works, paysTheShare, tokensArrive, owesLess, closesTheReceipt, nothingElseChanges⟩

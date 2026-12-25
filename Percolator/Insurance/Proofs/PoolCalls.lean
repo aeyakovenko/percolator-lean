@@ -224,7 +224,7 @@ theorem attempt_of {dep : Deployment} {good : VerifyCpiHandler → List (List UI
     ∃ (op : UInt8) (d : Attempt dispatch op 0), d.ok ∧ good d.cpi d.linked ∧ d.c = c ∧ d.pid = dep.progId ∧
       d.sg = sg ∧ d.calls = calls ∧ d.committed = c' := by
   have bounds := run.step.ran.1
-  obtain ⟨cpi, linked, returns, post, holds, policy, -, -, unlinked, ok, recorded, after⟩ := run
+  obtain ⟨cpi, linked, returns, post, holds, policy, -, -, unlinked, ok, recorded, after, accepted⟩ := run
   rw [program] at ok
   have ran : RanCalling (CheckedDispatch.dispatchRows InsuranceModule.rows PErr.invalidInstruction) c metas sg data
       dep.progId (commitIx c metas sg post) calls := by
@@ -238,12 +238,12 @@ theorem attempt_of {dep : Deployment} {good : VerifyCpiHandler → List (List UI
       returns := returns, enough := Nat.zero_le _, fits := bounds, opcode := ⟨long, rfl⟩,
       policy := policy, unlinked := unlinked }
   have done : dispatch ACC_MEM_LO d.start = .ok () post := ok
-  refine ⟨_, d, ⟨post, ok⟩, holds, rfl, rfl, rfl, ?_, ?_⟩
+  refine ⟨_, d, ⟨post, ok, accepted⟩, holds, rfl, rfl, rfl, ?_, ?_⟩
   · unfold Attempt.calls
-    rw [done]
+    rw [d.result_of_run done accepted]
     exact recorded
   · unfold Attempt.committed
-    rw [done]
+    rw [d.result_of_run done accepted]
     exact after.symm
 
 end Percolator.Insurance.Proofs.PoolCalls

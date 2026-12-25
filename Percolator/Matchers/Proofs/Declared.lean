@@ -105,9 +105,9 @@ theorem meets_timed (table : entryPoint = CheckedDispatch.dispatchRows rows bad)
     (ms := d.metas) (sg := d.sg) (ix := d.ix) (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy
     d.unlinked rfl (fun _ _ => Or.inl ⟨trivial, fun f => f⟩) d.fits d.enough prefixUnique long sat
     (fun p listed => d.apart_of_distinct count distinct (apart p listed)) read computed
-    (fun s _ => ⟨s, by rw [quiet]; rfl⟩)
-  obtain ⟨_, _, _, post, _, _, _, run, _⟩ := works
-  refine ⟨post, ?_⟩
+    (fun s at_ => ⟨s, by rw [quiet]; rfl, at_.synced.1.endAccepted⟩)
+  obtain ⟨_, _, _, post, _, _, _, run, -, -, -, -, -, accepted⟩ := works
+  refine ⟨post, ?_, accepted⟩
   have routed := Attempt.Routes.of_rows table member unique
   rw [d.at_start routed, CheckedDispatch.exactly_run (st := d.start) d.fits rfl fits, ite_eq_right (by omega),
     ite_eq_right (by omega)]

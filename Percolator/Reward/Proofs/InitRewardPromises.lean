@@ -230,9 +230,9 @@ theorem configRecords : ConfigRecords := by
   have after : d.config.after = afterWrites found (setupWrites (rewardAuthority.bump d.inputs) a).words := by
     change (d.after.acctOrEmpty d.config.key).data = _
     have run : d.after = LeanSVM.Verify.removeEmptied d.c d.committed := by
-      obtain ⟨post, run⟩ := ok
+      obtain ⟨post, run, accepted⟩ := ok
       unfold Attempt.after
-      rw [run]
+      rw [Attempt.result_of_run _ run accepted]
     rw [run]
     simp only [Chain.acctOrEmpty, LeanSVM.Verify.removeEmptied, new, live, false_and, ↓reduceIte]
   refine ⟨_, canonical d r.address, ?_⟩

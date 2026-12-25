@@ -215,7 +215,7 @@ structure Did (kind : Goal) (d : Call kind) (x : Inputs (Fin Deposit.count)) : P
 
 theorem did {kind : Goal} (d : Call kind) (ok : d.ok) : Did kind d d.inputs := by
   have success := ok
-  obtain ⟨post, run⟩ := success
+  obtain ⟨post, run, accepted⟩ := success
   have mem : d.start.mem = (serializeTx d.c d.metas d.sg d.ix d.pid).mem := rfl
   obtain ⟨count, inner⟩ := exactly_ok d.fits mem
     ((d.at_start kind.routed).symm.trans run) (by decide)
@@ -245,10 +245,10 @@ theorem did {kind : Goal} (d : Call kind) (ok : d.ok) : Did kind d d.inputs := b
 
 private theorem readOnly {kind : Goal} (d : Call kind) (ok : d.ok) {k : Pubkey}
     (no : metaIsWritable d.metas k ≠ true) : d.committed.acctOrEmpty k = d.c.acctOrEmpty k := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   unfold Chain.acctOrEmpty
   rw [committed, Proofs.Committed.readOnly no]
 
@@ -828,7 +828,7 @@ theorem works : Works := by
     ⟨dexIs, isOpen, mintIs.symm, vaultIs.symm, sourceLives, vaultLives, positive⟩
   have read := (read_iff kind d.c.slot d.inputs _).mpr ⟨rfl, linked⟩
   have computed := (compute_iff kind d.c.slot d.c.slot (seen kind d.inputs) _).mpr ⟨room, rfl⟩
-  obtain ⟨_, _, _, _, post, success, _⟩ := Handler.works_transfer kind.handler (safe kind _) (bounded kind _)
+  obtain ⟨_, _, _, _, post, success, -, -, shown⟩ := Handler.works_transfer kind.handler (safe kind _) (bounded kind _)
     (spl := payment) (when_ := fun _ _ _ => true) (fun _ _ _ _ => by cases kind <;> rfl)
     (dupErr := PErr.aliasedAccounts)
     (Deployment.anyone d.pid (Handler.entry kind.handler getClockSlot PErr.aliasedAccounts) (fun _ => False)
@@ -851,7 +851,7 @@ theorem works : Works := by
     rw [exactly_run d.fits (show d.start.mem = _ from rfl) (show 7 < 2 ^ 64 by decide),
       ite_eq_right (by omega), ite_eq_right (by omega)]
     exact success
-  exact ⟨post, entered⟩
+  exact ⟨post, entered, shown.1.endAccepted⟩
 
 theorem promises : Promises :=
   ⟨onlyIf, works, goalGetsIt, nothingElseChanges, tokensArrive⟩

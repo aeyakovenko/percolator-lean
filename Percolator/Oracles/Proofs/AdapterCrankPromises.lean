@@ -262,7 +262,7 @@ theorem works (d : Crank) (may : d.Allowed) (address : d.SignsAsItself) (accepts
   have distinct : ((d.metas.take 4).map TxAccMeta.key).Nodup := by
     rw [four_keys]
     exact unique
-  obtain ⟨_, _, _, _, _, post, ran, _⟩ := Handler.works_call_seeds
+  obtain ⟨_, _, _, _, _, post, ran, -, -, accepted⟩ := Handler.works_call_seeds
     (fun _ => adapterCrankHandler d.c.unixTimestamp) (safe _) (bounded _) (spec := updateCall)
     (when_ := fun _ _ _ => true) sized (fun a slot new p => crank_after d.c.unixTimestamp a slot new p)
     (signs := [d.authority.key])
@@ -305,7 +305,7 @@ theorem works (d : Crank) (may : d.Allowed) (address : d.SignsAsItself) (accepts
       unfold Query.Fits
       rw [show (d.inputs.acct 0).data.size = _ from adapter.2.2.1]
       decide) (fun i => i.elim0)
-  refine ⟨post, ?_⟩
+  refine ⟨post, ?_, accepted⟩
   rw [d.at_start routedCrank]
   exact (Handler.entryTimed_start (fun now => adapterCrankHandler now.unixTime) PErr.aliasedAccounts
     d.cpi d.linked d.returns d.fits d.enough distinct).trans ran

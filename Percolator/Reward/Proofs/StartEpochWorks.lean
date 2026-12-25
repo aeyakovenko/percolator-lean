@@ -176,7 +176,7 @@ theorem works : Works := by
     rw [aConfig]
     exact A.accounts.1.symm
   have when_ : ((readOf d).claim != 0) = true → d.claim ≠ 0 := fun h => bne_iff_ne.mp h
-  obtain ⟨_, _, _, _, _, post, success, _⟩ :=
+  obtain ⟨_, _, _, _, _, post, success, -, -, synced, -⟩ :=
     Handler.works_signed (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix) startChecks (call := claimCall)
       (when_ := fun a _ _ => a.claim != 0) (dupErr := PErr.aliasedAccounts) (start_safe _) (start_bounded _)
       claim_sized dep (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy d.unlinked routed
@@ -253,7 +253,7 @@ theorem works : Works := by
         exact held)
       (inside := inside)
   have run := routed.trans success
-  exact ⟨post, run⟩
+  exact ⟨post, run, synced.endAccepted⟩
 
 /-- The config and the new epoch keep their lamports, so the end of the transaction leaves them as the instruction
     did. -/

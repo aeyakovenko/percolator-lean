@@ -50,13 +50,13 @@ theorem ran (t : Call) (ok : t.ok) : ∃ count : 7 ≤ t.metas.length, ∃ b c�
       (c₂.acctOrEmpty k).data.size ≤ (t.c.acctOrEmpty k).data.size + 10240) ∧
     (∀ p ∈ call.asks.answerSpecs, p.2.Sat y p.1) ∧ (call.asks.answer b.read).eval y = .ok () ∧
     call.after (seen t count) y b () = .ok out ∧ Replied t.c c₂ t.committed t.pid out := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : t.committed = commitIx t.c t.metas t.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have calls : t.calls = post.cpiCalls := by
     unfold Attempt.calls
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   obtain ⟨count, b, c₂, g, out, before, other, made, after_, -, size, sat, answer, written, replied⟩ :=
     Percolator.Core.Impl.TradeWithMatcher.ran t.c t.committed t.metas t.sg t.ix t.pid t.calls t.start.cpiHandler t.fits
       (by decide) ⟨t.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, t.policy, t.unlinked,

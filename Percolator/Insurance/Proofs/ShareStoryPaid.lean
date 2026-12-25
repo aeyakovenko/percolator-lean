@@ -68,8 +68,8 @@ theorem core_ran (kind : PoolKind) :
   obtain ⟨calls, step⟩ := core_part kind
   generalize same : chain (paid kind) = c' at step
   cases step with
-  | ours policy signed bounds unlinked ok recorded =>
-    refine ⟨_, _, _, _, _, _, policy, unlinked, ?_, fun k => ?_, bounds, ok, rfl⟩
+  | ours policy signed bounds unlinked ok recorded accepted =>
+    refine ⟨_, _, _, _, _, _, policy, unlinked, ?_, fun k => ?_, bounds, ok, accepted, rfl⟩
     · cases kind
       all_goals decide +kernel
     · simp [asked]

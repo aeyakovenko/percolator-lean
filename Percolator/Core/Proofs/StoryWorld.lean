@@ -174,10 +174,10 @@ variable {op : UInt8} {n : Nat}
 theorem committed_is {entry : Ptr → SolanaM Unit} (d : Attempt entry op n) (from_ : d.c = chain w) (ok : d.ok)
     (slot : w'.slot = w.slot) (known : ∀ m ∈ d.metas, m.isWritable = true → m.key ∈ keys)
     (each : ∀ a ∈ allAccounts w', d.committed.acctOrEmpty a.key = a) : d.committed = chain w' := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have is : d.committed = commitIx (chain w) d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run, ← from_]
+    rw [d.result_of_run run accepted, ← from_]
   have accts : d.committed.accts = (chain w').accts := by
     funext k
     by_cases in_ : k ∈ keys
@@ -211,16 +211,17 @@ theorem committed_is {entry : Ptr → SolanaM Unit} (d : Attempt entry op n) (fr
 theorem step_of (d : Attempt Percolator.Core.program op n) (from_ : d.c = chain w) (mine : d.pid = program)
     (signers : ∀ k ∈ d.sg, ed25519IsOffCurve k = false) (ok : d.ok) (to : d.committed = chain w') :
     EntryStep dep (chain w) (.ours d.metas d.sg d.ix d.calls) (chain w') := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have calls : post.cpiCalls = d.calls := by
     unfold Attempt.calls
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   rw [← to, committed, ← from_]
   refine .ours (cpi := d.cpi) (linked := d.linked) (returns := d.returns) ?_
     (fun k signs => .inl ⟨trivial, ?_⟩) d.fits d.unlinked ?_ calls
+    (by rw [show dep.progId = d.pid from mine.symm]; exact accepted)
   · change CpiPolicyNested program d.cpi
     rw [← mine]
     exact d.policy
@@ -238,16 +239,16 @@ theorem step_of (d : Attempt Percolator.Core.program op n) (from_ : d.c = chain 
 theorem step_alone (d : Attempt Percolator.Core.program op n) (ok : d.ok) :
     EntryStep (.anyone d.pid Percolator.Core.program (fun _ => False) fun _ => False) d.c
       (.ours d.metas d.sg d.ix d.calls) d.committed := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have calls : post.cpiCalls = d.calls := by
     unfold Attempt.calls
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   rw [committed]
   exact .ours (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy
-    (fun _ _ => .inl ⟨trivial, id⟩) d.fits d.unlinked run calls
+    (fun _ _ => .inl ⟨trivial, id⟩) d.fits d.unlinked run calls accepted
 
 end Percolator.Core.Proofs.Story
 

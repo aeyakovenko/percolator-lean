@@ -195,21 +195,22 @@ theorem only_its_crank {ada core : Deployment} {c c' : Chain} {metas : List TxAc
   have enough : 4 ≤ metas.length := sameMetas ▸ d₀.enough
   have opcode : 0 < data.size ∧ byteArrayRead data 0 = 1 := sameData ▸ d₀.opcode
   -- the same instruction as an attempt that keeps the deployed `cpi`
-  obtain ⟨cpi, linked, returns, post, deployed, policy, signedOk, bounds, unlinked, done, recorded, after⟩ := run
+  obtain ⟨cpi, linked, returns, post,
+      deployed, policy, signedOk, bounds, unlinked, done, recorded, after, accepted⟩ := run
   let d : Crank :=
     { c := c, pid := ada.progId, sg := sg, ix := data, metas := metas, cpi := cpi, linked := linked,
       returns := returns, enough := enough, fits := bounds, opcode := opcode, policy := policy,
       unlinked := unlinked }
   have entryRun : Percolator.Oracle.Adapter.dispatch ACC_MEM_LO d.start = .ok () post := by
     exact (congrFun (congrFun adapterProgram ACC_MEM_LO) d.start).symm.trans done
-  have ok : d.ok := ⟨post, entryRun⟩
+  have ok : d.ok := ⟨post, entryRun, accepted⟩
   have committed : d.committed = c' := by
     unfold Attempt.committed
-    rw [entryRun]
+    rw [d.result_of_run entryRun accepted]
     exact after.symm
   have made_ : d.calls = calls := by
     unfold Attempt.calls
-    rw [entryRun]
+    rw [d.result_of_run entryRun accepted]
     exact recorded
   -- the signer of its call is `oracleAuth`
   obtain ⟨u, made, -, one, -, accounts, -⟩ := AdapterCrankPromises.asksCoreForThePrice d ok
@@ -265,13 +266,13 @@ theorem crank_accepted (d : Crank) (ok : d.ok) (linked : pubkeyToBytes d.core.ke
       Percolator.Oracle.updateCall.progSlot = d.core.key := rfl
   have timed : RanLinked d.linked d.cpi (Handler.entryTimed (fun now => adapterCrankHandler now.unixTime)
       Handler.getClockNow PErr.aliasedAccounts) d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
-    obtain ⟨post, run⟩ := ok
+    obtain ⟨post, run, accepted⟩ := ok
     have committed : d.committed = commitIx d.c d.metas d.sg post := by
       unfold Attempt.committed
-      rw [run]
+      rw [Attempt.result_of_run _ run accepted]
     have calls : d.calls = post.cpiCalls := by
       unfold Attempt.calls
-      rw [run]
+      rw [Attempt.result_of_run _ run accepted]
     rw [d.at_start AdapterCrankPromises.routedCrank] at run
     exact ⟨d.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.policy, d.unlinked, run,
       committed, calls.symm⟩
@@ -306,16 +307,16 @@ Nothing about the slot here: step 1 gives it.
 theorem core_takes_price {core mkt authority : Pubkey} {u : UInt64} {c c' : Chain}
     (ran : CalleeRan core Percolator.Core.program (request u) [(mkt, true, false), (authority, false, true)] c c') :
     (marketAt c' mkt).markPrice = u ∧ (c'.acctOrEmpty mkt).data.size = (c.acctOrEmpty mkt).data.size := by
-  obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, data, -, bounds, run, rfl⟩ := ran
+  obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, data, -, bounds, run, accepted, rfl⟩ := ran
   obtain ⟨priceIs, long, byte⟩ := Insurance.Proofs.WithdrawArrives.askedIs data
   let d : Core.Audit.Cranks.Price :=
     ⟨c, core, signers, ix, metasOf [(mkt, true, false), (authority, false, true)], inner, linked, returns,
       (by decide : 2 ≤ 2), bounds, ⟨long, byte⟩, policy, unlinked⟩
   have entry : Percolator.Core.program ACC_MEM_LO d.start = .ok () post := run
-  have ok : d.ok := ⟨post, entry⟩
+  have ok : d.ok := ⟨post, entry, accepted⟩
   have committed : d.committed = commitIx c d.metas signers post := by
     unfold Attempt.committed
-    rw [entry]
+    rw [d.result_of_run entry accepted]
   obtain ⟨_, -, effect, ⟨live, only, size⟩, -⟩ := Core.Audit.Cranks.price_written d ok
   have stays : (d.after.acctOrEmpty mkt).lamports ≠ 0 := fun none =>
     live ((congrArg (·.lamports) only).symm.trans none)

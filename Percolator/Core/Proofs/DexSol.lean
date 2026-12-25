@@ -35,15 +35,15 @@ theorem later {entry : LeanSVM.Ptr → LeanSVM.SolanaM Unit} {op : UInt8} {n : N
     (d : LeanSVM.Verify.Attempt entry op n) (ok : d.ok) : d.c.slot.toNat ≤ d.after.slot.toNat := by
   rw [d.after_eq ok]
   unfold LeanSVM.Verify.Attempt.committed
-  obtain ⟨post, run⟩ := ok
-  rw [run]
+  obtain ⟨post, run, accepted⟩ := ok
+  rw [d.result_of_run run accepted]
   exact Nat.le_refl _
 
 theorem committed_later {entry : LeanSVM.Ptr → LeanSVM.SolanaM Unit} {op : UInt8} {n : Nat}
     (d : LeanSVM.Verify.Attempt entry op n) (ok : d.ok) : d.c.slot.toNat ≤ d.committed.slot.toNat := by
   unfold LeanSVM.Verify.Attempt.committed
-  obtain ⟨post, run⟩ := ok
-  rw [run]
+  obtain ⟨post, run, accepted⟩ := ok
+  rw [d.result_of_run run accepted]
   exact Nat.le_refl _
 
 theorem after_committed {entry : LeanSVM.Ptr → LeanSVM.SolanaM Unit} {op : UInt8} {n : Nat}

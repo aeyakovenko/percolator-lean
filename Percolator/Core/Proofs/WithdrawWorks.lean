@@ -58,7 +58,7 @@ theorem works : Works := by
     left_iff.mpr ⟨rfl, free, room, margin⟩
   have differ (i j : Fin 7) (ne : i ≠ j) : prefixIndex 7 d.enough i ≠ prefixIndex 7 d.enough j :=
     fun same => ne (Fin.ext (show i.val = j.val from Fin.mk.inj same))
-  obtain ⟨-, -, -, post, -, -, -, run, -⟩ := Handler.works withdraw (safe _) (bounded _)
+  obtain ⟨-, -, -, post, -, -, -, run, -, -, -, -, -, accepted⟩ := Handler.works withdraw (safe _) (bounded _)
     (dupErr := PErr.aliasedAccounts)
     (Deployment.anyone d.pid (Handler.entry withdraw getClockSlot PErr.aliasedAccounts) (fun _ => False) fun _ => False)
     (cpi := d.cpi) (linked := d.linked) (returns := d.returns)
@@ -107,8 +107,12 @@ theorem works : Works := by
         vaultWritable destWritable tokenIs facts address offCurve
       have named : accKey s (b.slotPtr (prefixIndex 7 d.enough token)) = splTokenProgId :=
         (DslSplForward.slot_key_mid b (full token) at_.memory).trans tokenIs
-      exact ⟨done, payment.run_ok_iff.mpr ⟨beq_iff_eq.mpr named, sent⟩⟩)
-  exact ⟨post, (d.at_start routed).trans run⟩
+      have run : payment.run (seen (seenBy d)) (d.pfl.before.capital - d.amount)
+          (trailingCursor (canonical d.fits d.pid) (prefixIndex 7 d.enough) 7) s =
+          .ok () done := payment.run_ok_iff.mpr ⟨beq_iff_eq.mpr named, sent⟩
+      exact ⟨done, run, (at_.synced_transfer payment (b := canonical d.fits d.pid) (idx := prefixIndex 7 d.enough)
+        full run).1.endAccepted⟩)
+  exact ⟨post, (d.at_start routed).trans run, accepted⟩
 
 theorem worksWithoutPositions : WorksWithoutPositions := by
   intro d a tokens none zero

@@ -208,10 +208,10 @@ theorem call_ok {entry run : Ptr → SolanaM Unit} {op : UInt8} {g : γ} (works 
     d.cpi d.linked d.returns d.policy d.unlinked (ite_eq_left rfl) (fun _ _ => .inl ⟨trivial, id⟩) d.fits d.enough
     unique long b before ⟨out, after⟩
   cases step with
-  | ours _ _ _ _ ok _ =>
+  | ours _ _ _ _ ok _ accepted =>
     change (if _ = d.start then _ else _) = _ at ok
     split at ok
-    · next same => exact ⟨_, runs.trans (same ▸ ok)⟩
+    · next same => exact ⟨_, runs.trans (same ▸ ok), accepted⟩
     · cases ok
 
 end Percolator.Core.Proofs.CheckedCall

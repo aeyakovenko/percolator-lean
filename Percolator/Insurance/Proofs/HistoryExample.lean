@@ -37,17 +37,17 @@ def dep : Deployment := Deployment.anyone insPid dispatch
 theorem step {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (ours : d.pid = insPid) (ok : d.ok)
     (keys : ∀ k ∈ d.sg, Ed25519.isOffCurveBytes (pubkeyToBytes k) = false) :
     ∃ e, EntryStep dep d.c e d.committed := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have policy : CpiPolicyNested dep.progId d.cpi := by
     have := d.policy
     rwa [ours] at this
   refine ⟨.ours d.metas d.sg d.ix post.cpiCalls, committed ▸ ?_⟩
   refine .ours (cpi := d.cpi) (linked := d.linked) (returns := d.returns) policy
     (fun k listed => .inl ⟨trivial, fun off => Bool.noConfusion ((keys k listed).symm.trans off)⟩) d.fits d.unlinked
-    ?_ rfl
+    ?_ rfl (by rw [show dep.progId = d.pid from ours.symm]; exact accepted)
   have start : d.start = { serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi with
       linkedCalleeProgs := d.linked, cpiReturnDataHandler := d.returns } := rfl
   rw [ours] at start

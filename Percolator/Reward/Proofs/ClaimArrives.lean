@@ -48,7 +48,7 @@ private theorem corePays {core dex market authority mint vault dest token : Pubk
     (c'.acctOrEmpty market).data.size = (c.acctOrEmpty market).data.size ∧
     (Percolator.Rec.Market.readBytes (c'.acctOrEmpty market).data).rewardAccrued =
       (Percolator.Rec.Market.readBytes (c.acctOrEmpty market).data).rewardAccrued - amount := by
-  obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, data, -, bounds, run, rfl⟩ := ran
+  obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, data, -, bounds, run, accepted, rfl⟩ := ran
   obtain ⟨askedIs, long, byte⟩ := claimAsked data
   let d : Percolator.Core.Audit.PotPayout.Call .reward :=
     ⟨c, core, signers, ix, metasOf [(dex, true, false), (market, true, false), (authority, false, true),
@@ -57,14 +57,14 @@ private theorem corePays {core dex market authority mint vault dest token : Pubk
   have entry : Percolator.Core.program ACC_MEM_LO d.start = .ok () post := run
   have committed : d.committed = commitIx c d.metas signers post := by
     unfold Attempt.committed
-    rw [entry]
-  have paid := Percolator.Core.Audit.PotPayout.tokensArrive .reward d ⟨post, entry⟩
+    rw [d.result_of_run entry accepted]
+  have paid := Percolator.Core.Audit.PotPayout.tokensArrive .reward d ⟨post, entry, accepted⟩
   have amountIs : d.amount = amount := by
     have same : d.asked = amount := askedIs
     rw [Percolator.Core.Audit.PotPayout.amount_asked d (same ▸ some_), same]
-  have books := Percolator.Core.Audit.PotPayout.onlyThisPotPays .reward d ⟨post, entry⟩
+  have books := Percolator.Core.Audit.PotPayout.onlyThisPotPays .reward d ⟨post, entry, accepted⟩
   have kept : d.committed.acctOrEmpty market = d.after.acctOrEmpty market :=
-    (d.after_survivor ⟨post, entry⟩ (by
+    (d.after_survivor ⟨post, entry, accepted⟩ (by
       have data : d.after.acctOrEmpty market =
           { d.c.acctOrEmpty market with data := (d.after.acctOrEmpty market).data } :=
         books.2.1.2.1
@@ -97,13 +97,13 @@ private theorem claimRan : ∀ d : Call, d.ok → d.claim ≠ 0 → CoreIsDeploy
   obtain ⟨x, a, b, r⟩ := ran d ok
   have count : 10 ≤ d.metas.length := Nat.le_of_eq r.ten.symm
   have linkedRun : RanLinked d.linked d.cpi startEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
-    obtain ⟨post, run⟩ := ok
+    obtain ⟨post, run, accepted⟩ := ok
     have committed : d.committed = commitIx d.c d.metas d.sg post := by
       unfold Attempt.committed
-      rw [run]
+      rw [Attempt.result_of_run _ run accepted]
     have calls : d.calls = post.cpiCalls := by
       unfold Attempt.calls
-      rw [run]
+      rw [Attempt.result_of_run _ run accepted]
     rw [dispatch_eq (st := d.start) d.fits rfl d.opcode.1 d.opcode.2] at run
     unfold startEpochEntry at run
     have inner := (CheckedDispatch.exactly_ok (st := d.start) d.fits rfl run (by decide)).2

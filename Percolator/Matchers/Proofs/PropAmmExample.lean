@@ -11,16 +11,17 @@ def dep : Deployment := Deployment.anyone progKey entry (fun _ => False) (fun _ 
 
 private theorem stepped {op : UInt8} {n : Nat} (d : Attempt entry op n) (ours : d.pid = progKey) (ok : d.ok) :
     EntryStep dep d.c (.ours d.metas d.sg d.ix d.calls) d.committed := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have calls : d.calls = post.cpiCalls := by
     unfold Attempt.calls
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   rw [committed, calls]
   refine EntryStep.ours (cpi := d.cpi) (linked := d.linked) (returns := d.returns) ?_
     (fun k _ => Or.inl ⟨trivial, id⟩) d.fits d.unlinked ?_ rfl
+    (by rw [show dep.progId = d.pid from ours.symm]; exact accepted)
   · show CpiPolicyNested progKey d.cpi
     exact ours ▸ d.policy
   · show entry ACC_MEM_LO { serializeTxWithCpi d.c d.metas d.sg d.ix progKey d.cpi with

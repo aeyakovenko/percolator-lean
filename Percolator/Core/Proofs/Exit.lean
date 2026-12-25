@@ -26,13 +26,13 @@ theorem of_call {entry : Ptr → SolanaM Unit} {op : UInt8} {n m : Nat} {c' : Ch
   have same : Percolator.Core.program ACC_MEM_LO p.start = entry ACC_MEM_LO d.start :=
     routed d.c d.metas d.sg d.ix d.pid d.start d.fits rfl d.opcode.1 d.opcode.2
   have pOk : p.ok := by
-    obtain ⟨post, run⟩ := ok
-    exact ⟨post, same.trans run⟩
+    obtain ⟨post, run, accepted⟩ := ok
+    exact ⟨post, same.trans run, accepted⟩
   have committed : p.committed = d.committed := by
-    unfold Attempt.committed
+    unfold Attempt.committed Attempt.result
     rw [same]
   have after : p.after = d.after := by
-    unfold Attempt.after
+    unfold Attempt.after Attempt.result
     rw [same, committed]
   refine Unsigned.step p (pid := d.pid) rfl nobody pOk ?_
   rw [after]
@@ -118,8 +118,8 @@ theorem slot_after {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : At
     d.after.slot = d.c.slot := by
   rw [d.after_eq ok]
   unfold Attempt.committed
-  obtain ⟨post, run⟩ := ok
-  rw [run]
+  obtain ⟨post, run, accepted⟩ := ok
+  rw [d.result_of_run run accepted]
   rfl
 
 /-- What no call of the way out touches: every account that is no market and no portfolio of the DEX, which of them
@@ -297,8 +297,8 @@ theorem windDown {c : Chain} {pid dex vault mkt : Pubkey} (r : Ready c pid dex v
   refine ⟨d, rfl, rfl, rfl, ok, ready, ?_, ?_, moved, out⟩
   · rw [d.after_eq ok]
     unfold Attempt.committed
-    obtain ⟨post, run⟩ := ok
-    rw [run]
+    obtain ⟨post, run, accepted⟩ := ok
+    rw [d.result_of_run run accepted]
     rfl
   · have owner : (d.after.acctOrEmpty mkt).owner = pid := after.2.1
     refine ⟨owner, after.2.2.1, after.2.2.2, ?_⟩

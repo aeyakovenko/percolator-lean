@@ -35,14 +35,15 @@ theorem of_call {op : UInt8} {run : Ptr → SolanaM Unit} (routed : Attempt.Rout
   rw [entry] at ran
   have long := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).1
   cases step with
-  | ours policy signed _ unlinked done recorded =>
+  | ours policy signed _ unlinked done recorded accepted =>
     rename_i cpi linked returns post _
     let d : Attempt run op 0 :=
       ⟨c, dep.progId, sg, data, metas, cpi, linked, returns, Nat.zero_le _, bounds, ⟨long, byte⟩, policy, unlinked⟩
-    have ok : d.ok := ⟨post, (routed _ _ _ _ _ d.start d.fits rfl long byte).symm.trans (entry ▸ done)⟩
+    have ok : d.ok := ⟨post, (routed _ _ _ _ _ d.start d.fits rfl long byte).symm.trans (entry ▸ done), accepted⟩
     have after : d.committed = commitIx c metas sg post := by
       unfold Attempt.committed
-      rw [(routed _ _ _ _ _ d.start d.fits rfl long byte).symm.trans (entry ▸ done)]
+      rw [d.result_of_run ((routed _ _ _ _ _ d.start d.fits rfl long byte).symm.trans (entry ▸ done))
+        accepted]
     have result := each d ok rfl rfl rfl rfl
     rwa [after] at result
 

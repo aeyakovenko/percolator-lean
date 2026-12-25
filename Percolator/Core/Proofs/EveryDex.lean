@@ -132,7 +132,7 @@ theorem keepsSane : Audit.Headline.KeepsSane := by
   by_cases clears : op = IxOp.clearDeadLeg
   · subst clears
     exact clear d ok (special rfl) dex
-  obtain ⟨post, ran⟩ := id ok
+  obtain ⟨post, ran, -⟩ := id ok
   have listed := (Percolator.Core.onlyListed _ _ _ _ _ d.pid d.fits ⟨d.start, post, rfl, rfl, rfl, ran, rfl⟩).2
   rw [d.opcode.2] at listed
   obtain ⟨⟨_, run⟩, member, rfl⟩ := List.mem_map.mp (show op ∈ Percolator.Core.rows.map Prod.fst from listed)

@@ -118,8 +118,8 @@ theorem paid_ran : CalleeRan program Percolator.Core.program request' asked' (ch
   obtain ⟨calls, step⟩ := to_paid
   generalize same : chain paidW = c' at step
   cases step with
-  | ours policy signed bounds unlinked ok recorded =>
-    refine ⟨_, _, _, _, _, _, policy, unlinked, ?_, fun k => ?_, bounds, ok, rfl⟩
+  | ours policy signed bounds unlinked ok recorded accepted =>
+    refine ⟨_, _, _, _, _, _, policy, unlinked, ?_, fun k => ?_, bounds, ok, accepted, rfl⟩
     · decide +kernel
     · simp [asked']
 
@@ -323,10 +323,10 @@ theorem committed_after_of (d : Audit.Deposit) (ok : d.ok) (on : d.c = before) (
     (mine : d.committed.acctOrEmpty insuranceKey = poolNow ∧ d.committed.acctOrEmpty second = receiptNow)
     (core_ : ∀ k ∈ [dex, market, cleoTokens, vault], d.committed.acctOrEmpty k = (chain paidW).acctOrEmpty k) :
     d.committed = after := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have is : d.committed = commitIx before metas' d.sg post := by
     unfold Attempt.committed
-    rw [run, on, listed]
+    rw [d.result_of_run run accepted, on, listed]
   have writable : ∀ m ∈ metas', m.isWritable = true → m.key ∈ [insuranceKey, second, dex, market, cleoTokens, vault] := by
     decide +kernel
   have there (k : Pubkey) (some_ : ∃ x, before.accts k = some x) : ∃ x, d.committed.accts k = some x := by
@@ -398,16 +398,17 @@ theorem committed_after : pays'.committed = after :=
 theorem step_of_deposit (d : Audit.Deposit) (mine : d.pid = insurer) (ok : d.ok)
     (signers : ∀ k ∈ d.sg, ed25519IsOffCurve k = false) :
     EntryStep ins d.c (.ours d.metas d.sg d.ix d.calls) d.committed := by
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have calls : post.cpiCalls = d.calls := by
     unfold Attempt.calls
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   rw [committed]
   refine .ours (cpi := d.cpi) (linked := d.linked) (returns := d.returns) ?_
     (fun k signs => .inl ⟨trivial, fun off => ?_⟩) d.fits d.unlinked ?_ calls
+    (by rw [show ins.progId = d.pid from mine.symm]; exact accepted)
   · change CpiPolicyNested insurer d.cpi
     rw [← mine]
     exact d.policy

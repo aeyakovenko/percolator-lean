@@ -291,9 +291,9 @@ theorem init_record (d : Call) (ok : d.ok) (bump : UInt8)
     rw [committed]
     exact once.2.2.1
   have run : d.after = LeanSVM.Verify.removeEmptied d.c d.committed := by
-    obtain ⟨post, run⟩ := ok
+    obtain ⟨post, run, accepted⟩ := ok
     unfold Attempt.after
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   have now : d.config.after = (d.committed.acctOrEmpty d.config.key).data := by
     change (d.after.acctOrEmpty d.config.key).data = _
     rw [run]

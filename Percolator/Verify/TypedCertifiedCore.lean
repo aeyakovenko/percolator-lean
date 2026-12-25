@@ -135,7 +135,7 @@ private theorem path_snoc {R : Chain → TxEntry → Chain → Prop} {c₀ c c' 
 /-- One instruction of its own, run by the checked ELF on a chain that the program can be in, is a step of a history of
 `Core.program` (`EntryStep`, then the end of the transaction) and leaves a chain that the program can be in. So every
 sentence of `Never` and `Headline` speaks of it. `live` says that no account without lamports is left over from
-before the transaction, as on a real chain. -/
+before the transaction, as on a real chain. It takes as given that Solana accepts what the run leaves. -/
 theorem certified_core_chain_step_history {lowerPriv : Input → Ptr → Prop} {dep : Deployment} {c : Chain}
     {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler} {initSp : UInt64}
     {x : Input} {sPost : SvmState} (reached : Reached Core.program dep c) (live : LiveChain c)
@@ -148,6 +148,7 @@ theorem certified_core_chain_step_history {lowerPriv : Input → Ptr → Prop} {
     (signed : ExtendedSignerOk dep.isOffCurve dep.userSigns dep.pdaSigns signers)
     (bounds : AgaveTxBounds c metas signers ix)
     (ok : Core.program ACC_MEM_LO (serializeTxWithCpi c metas signers ix dep.progId cpi) = .ok () sPost)
+    (accepted : EndAccepted c metas signers dep.progId sPost)
     (fit : CommitSlotsInAccMem c metas signers sPost) :
     ∃ (a : LoadedArtifact) (z : Output), CheckedElfExec art x a z ∧
       let cZ := commitTx c metas signers (machineSvmState z)
@@ -163,7 +164,7 @@ theorem certified_core_chain_step_history {lowerPriv : Input → Ptr → Prop} {
   have step : EntryStep dep c (.ours metas signers ix sPost.cpiCalls) (commitIx c metas signers sPost) := by
     refine EntryStep.ours (cpi := cpi) (linked := (serializeTxWithCpi c metas signers ix dep.progId cpi).linkedCalleeProgs)
       (returns := (serializeTxWithCpi c metas signers ix dep.progId cpi).cpiReturnDataHandler)
-      policy signed bounds unlinked_nil ?_ rfl
+      policy signed bounds unlinked_nil ?_ rfl accepted
     rw [reached.1]
     exact ok
   have reaped : cZ = reapZeroLamportAccounts (commitIx c metas signers sPost) := by

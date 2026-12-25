@@ -74,7 +74,7 @@ theorem quote_attempt {program ctx maker instructions : Pubkey} {r : MatcherRequ
     (ran : CalleeRan program PropAmm.entry r.bytes (TradeOp23.given ctx maker instructions) c₀ after) :
     ∃ d : PropAmm.Audit.Quote, d.ok ∧ d.c = c₀ ∧ d.pid = program ∧ d.ix = ⟨r.bytes.toArray⟩ ∧
       d.context.key = ctx ∧ d.committed = after := by
-  obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, sent, -, bounds, run, done⟩ := ran
+  obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, sent, -, bounds, run, accepted, done⟩ := ran
   have bytes : ix = ⟨r.bytes.toArray⟩ := ByteArray.ext (Array.toList_inj.mp sent)
   have opcode : 0 < ix.size ∧ byteArrayRead ix 0 = 2 := by
     subst bytes
@@ -83,9 +83,9 @@ theorem quote_attempt {program ctx maker instructions : Pubkey} {r : MatcherRequ
     ⟨c₀, program, signers, ix, metasOf (TradeOp23.given ctx maker instructions), inner, linked, returns,
       Nat.le_refl _, bounds, opcode, policy, unlinked⟩
   have ran : PropAmm.entry ACC_MEM_LO d.start = .ok () post := run
-  refine ⟨d, ⟨post, ran⟩, rfl, rfl, bytes, rfl, ?_⟩
+  refine ⟨d, ⟨post, ran, accepted⟩, rfl, rfl, bytes, rfl, ?_⟩
   unfold Attempt.committed
-  rw [ran]
+  rw [d.result_of_run ran accepted]
   exact done.symm
 
 /-- A quote changes only the data of its context, not the length. -/

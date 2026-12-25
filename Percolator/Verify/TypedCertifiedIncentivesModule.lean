@@ -27,11 +27,12 @@ variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : 
 
 /-- A run of the program on a claim that succeeds, from the serialized accounts of `c`, is one `Claim` in the words of
     the promises, it is allowed, and the state it commits is this run's. The called program behaves as Solana allows
-    (`CpiPolicyNested`). -/
+    (`CpiPolicyNested`). It takes as given that Solana accepts what the run leaves. -/
 theorem claim_of_run {pid : Pubkey} {signers : List Pubkey} {metas : List TxAccMeta} {data : ByteArray} {c : Chain}
     {cpi : VerifyCpiHandler} (policy : CpiPolicyNested pid cpi) (bounds : AgaveTxBounds c metas signers data)
     (opcode : 0 < data.size ∧ byteArrayRead data 0 = 3)
-    (ok : dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers data pid cpi) = .ok () post) :
+    (ok : dispatch ACC_MEM_LO (serializeTxWithCpi c metas signers data pid cpi) = .ok () post)
+    (accepted : EndAccepted c metas signers pid post) :
     ∃ d : Claim, d.c = c ∧ d.metas = metas ∧ d.sg = signers ∧ d.ix = data ∧ d.pid = pid ∧
       d.committed = commitIx c metas signers post ∧ d.ok ∧ d.Allowed := by
   have run : dispatchRows Percolator.Incentives.rows Err.invalidInstructionData ACC_MEM_LO
@@ -59,23 +60,24 @@ theorem claim_of_run {pid : Pubkey} {signers : List Pubkey} {metas : List TxAccM
       unlinked := unlinked_nil }
   have run' : entry ACC_MEM_LO d.start = .ok () post := ok
   have after : d.committed = commitIx c metas signers post := by
-    show (match entry ACC_MEM_LO d.start with
-      | .ok _ post => commitIx d.c d.metas d.sg post
-      | .err _ _ => d.c) = _
-    rw [run']
-  exact ⟨d, rfl, rfl, rfl, rfl, rfl, after, ⟨post, run'⟩, claim_onlyIf d ⟨post, run'⟩⟩
+    unfold Attempt.committed
+    rw [d.result_of_run run' accepted]
+  exact ⟨d, rfl, rfl, rfl, rfl, rfl, after, ⟨post, run', accepted⟩,
+    claim_onlyIf d ⟨post, run', accepted⟩⟩
 
 /-- Certified-ELF `ClaimEpoch` (Op 3): the deployed program ends with the state of this run, which is that of an
-    allowed `Claim`. Everything else about a succeeding claim is `Claim.Effect` and `Claim.Tokens`. -/
+    allowed `Claim`. Everything else about a succeeding claim is `Claim.Effect` and `Claim.Tokens`.
+It takes as given that Solana accepts what the run leaves. -/
 theorem certified_incentivesModule_claimEpoch_sound
     (obs : CheckedCursorRuntimeObligations art IncentivesModule.dispatch lowerPriv x s)
     {pid : Pubkey} {signers : List Pubkey} {metas : List TxAccMeta} {data : ByteArray} {c : Chain}
     {cpi : VerifyCpiHandler} (atInput : x.ptr = ACC_MEM_LO)
     (start : s = serializeTxWithCpi c metas signers data pid cpi) (policy : CpiPolicyNested pid cpi)
     (bounds : AgaveTxBounds c metas signers data) (opcode : 0 < data.size ∧ byteArrayRead data 0 = 3)
-    (ok : dispatch x.ptr s = .ok () post) :
+    (ok : dispatch x.ptr s = .ok () post)
+    (accepted : EndAccepted c metas signers pid post) :
     HandlerGuarantee IncentivesModule.entrypoint obs post
-      (claim_of_run policy bounds opcode (start ▸ atInput ▸ ok)) :=
+      (claim_of_run policy bounds opcode (start ▸ atInput ▸ ok) accepted) :=
   .of_dispatch ok
 
 end Percolator.Verify.TypedCertifiedIncentivesModule

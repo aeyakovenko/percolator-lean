@@ -243,8 +243,6 @@ theorem settle_step (k : Settling) (small : Small w) (who : Who) (moves : List M
   split at computed
   · cases computed
   next out evaluated =>
-    obtain ⟨post, succeeds, -⟩ := PassedWalk.entry_runs k.formed t.fits
-      (show 2 ≤ 3 by decide) (few_first 2 once) (st := t.start) rfl rfl rfl evaluated
     have start : Percolator.Core.program ACC_MEM_LO t.start =
         k.walk.entry getClockSlot ACC_MEM_LO t.start := by
       cases k
@@ -259,7 +257,7 @@ theorem settle_step (k : Settling) (small : Small w) (who : Who) (moves : List M
       cases k
       · exact PortfolioRan.refresh_ran h
       · exact PortfolioRan.close_ran h
-    have ok : t.ok := ⟨post, start.trans succeeds⟩
+    have ok : t.ok := PassedWalk.Walk.attempt_ok k.formed t start (few_first 2 once) evaluated
     obtain ⟨st, post, same, stack, now, -, -, -, -, -, -, -, -, run, done, -⟩ := ran ok
     obtain ⟨_, out', -, -, -, -, -, evaluated', wrote, -⟩ :=
       k.walk.ran k.formed t.fits ⟨st, post, same, stack, now, run, done⟩

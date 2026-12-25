@@ -26,10 +26,10 @@ theorem priceOk : priceCall.ok := (Percolator.Core.Audit.Cranks.price_works _ ma
 
 /-- The market is the only account that the price instruction writes. -/
 theorem onlyMarket (k : Pubkey) (other : k ≠ market) : priceCall.committed.accts k = ready.accts k := by
-  obtain ⟨post, done⟩ := priceOk
+  obtain ⟨post, done, accepted⟩ := priceOk
   have committed : priceCall.committed = commitIx ready priceCall.metas [authority] post := by
     unfold Attempt.committed
-    rw [done]
+    rw [priceCall.result_of_run done accepted]
     rfl
   rw [committed]
   rcases commitIx_accts_cases ready priceCall.metas [authority] post k with same | ⟨j, hj, key, writable, -⟩
@@ -62,9 +62,9 @@ theorem priceLeaves : (priceCall.committed.acctOrEmpty market).lamports ≠ 0 �
   obtain ⟨effect, only, record, -⟩ := Percolator.Core.Audit.Cranks.price_effect _ marketLimits priceOk
   have lamports : priceCall.mkt.new.lamports = priceCall.mkt.old.lamports := congrArg (·.lamports) only.2.1
   have after : priceCall.after = removeEmptied priceCall.c priceCall.committed := by
-    obtain ⟨post, done⟩ := priceOk
+    obtain ⟨post, done, accepted⟩ := priceOk
     unfold Attempt.after
-    rw [done]
+    rw [priceCall.result_of_run done accepted]
   have new : priceCall.mkt.new = priceCall.committed.acctOrEmpty market := by
     change priceCall.after.acctOrEmpty market = _
     rw [after]
@@ -106,17 +106,17 @@ theorem priceLeaves : (priceCall.committed.acctOrEmpty market).lamports ≠ 0 �
 
 theorem priceStep : EntryStep core ready (.ours priceCall.metas [authority] priceCall.ix priceCall.calls)
     priceCall.committed := by
-  obtain ⟨post, done⟩ := priceOk
+  obtain ⟨post, done, accepted⟩ := priceOk
   have committed : priceCall.committed = commitIx ready priceCall.metas [authority] post := by
     unfold Attempt.committed
-    rw [done]
+    rw [priceCall.result_of_run done accepted]
     rfl
   have calls : priceCall.calls = post.cpiCalls := by
     unfold Attempt.calls
-    rw [done]
+    rw [priceCall.result_of_run done accepted]
   rw [committed, calls]
   refine .ours (cpi := priceCall.cpi) (linked := priceCall.linked) (returns := priceCall.returns) priceCall.policy
-    ?_ priceCall.fits priceCall.unlinked done rfl
+    ?_ priceCall.fits priceCall.unlinked done rfl accepted
   intro k member
   obtain rfl := List.mem_singleton.mp member
   have off : ConcreteIsOffCurvePda authority := by
@@ -147,15 +147,15 @@ theorem priceMoves (own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bum
     (marketAt d.committed market).markPrice = update ∧ (marketAt ready market).markPrice ≠ update := by
   refine ⟨fed own, ?_⟩
   obtain ⟨d, was, by_, adapterIs, marketIs, decided_, ok, deployed, coreIs, metas, sg, back⟩ := crank
-  obtain ⟨post, done⟩ := id ok
+  obtain ⟨post, done, accepted⟩ := id ok
   have committed : d.committed = commitIx ready crankMetas [] post := by
     unfold Attempt.committed
-    rw [done]
+    rw [d.result_of_run done accepted]
     change commitIx d.c d.metas d.sg post = _
     rw [was, metas, sg]
   have calls : d.calls = post.cpiCalls := by
     unfold Attempt.calls
-    rw [done]
+    rw [d.result_of_run done accepted]
   obtain ⟨u, made, decides, -, -, one, is, wrote⟩ := Percolator.Oracles.Proofs.AdapterCrankPromises.did d ok
   obtain rfl : update = u := Except.ok.inj (decided_.symm.trans decides)
   rw [was, by_, marketIs] at wrote
@@ -236,10 +236,10 @@ theorem priceMoves (own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bum
         · rw [show k = coreId from key.symm] at writable
           exact absurd writable (by decide +kernel)
   have same : d.committed = priceCall.committed := by
-    obtain ⟨post', done'⟩ := priceOk
+    obtain ⟨post', done', accepted'⟩ := priceOk
     have other : priceCall.committed = commitIx ready priceCall.metas [authority] post' := by
       unfold Attempt.committed
-      rw [done']
+      rw [priceCall.result_of_run done' accepted']
       rfl
     rw [committed, other] at every ⊢
     unfold commitIx at every ⊢
@@ -260,7 +260,7 @@ theorem priceMoves (own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bum
       rw [start] at run
       rw [by_] at run
       refine ⟨d.cpi, d.linked, d.returns, post, ?_, by_ ▸ d.policy, ?_, was ▸ d.fits, d.unlinked, run, calls.symm,
-        was ▸ after⟩
+        was ▸ after, by rw [show ada.progId = d.pid from by_.symm, ← was]; exact accepted⟩
       · show Deployed coreId Percolator.Core.program d.cpi d.linked
         exact deployed
       · rw [sg]

@@ -211,9 +211,9 @@ theorem bid_money (d : Audit.SubmitBid.Call) (ok : d.ok) (start : Before d.pid c
 theorem after_eq {op : UInt8} {n : Nat} {entry : Ptr → SolanaM Unit} (d : Attempt entry op n) (ok : d.ok) {k : Pubkey}
     (alive : (d.after.acctOrEmpty k).lamports ≠ 0) : d.after.acctOrEmpty k = d.committed.acctOrEmpty k := by
   have run : d.after = LeanSVM.Verify.removeEmptied d.c d.committed := by
-    obtain ⟨post, run⟩ := ok
+    obtain ⟨post, run, accepted⟩ := ok
     unfold Attempt.after
-    rw [run]
+    rw [Attempt.result_of_run _ run accepted]
   rw [run] at alive ⊢
   unfold Chain.acctOrEmpty at alive ⊢
   unfold LeanSVM.Verify.removeEmptied at alive ⊢

@@ -104,7 +104,7 @@ theorem core_runs {c c₁ : Chain} {caller core market oracle : Pubkey} {text_ :
       rw [← listed]
       exact (exactly_ok e.fits (show e.start.mem = _ from rfl)
         ((Percolator.Core.Audit.Cranks.routes_price e.c e.metas e.sg e.ix e.pid e.start e.fits rfl e.opcode.1
-          e.opcode.2).symm.trans done) (show 2 < 2 ^ 64 by decide)).2
+          e.opcode.2).symm.trans done.1) (show 2 < 2 ^ 64 by decide)).2
   have whole : Runs caller d.pid (Handler.entry Core.Impl.NewPrice.newPrice getClockSlot 1) text_
       (asked market oracle) c₁ :=
     VerifiedCpiHandler.runs_of_quiet Core.Impl.NewPrice.newPrice (Percolator.Core.Audit.Cranks.price_safe _)
@@ -161,10 +161,10 @@ theorem payment (p : Price) {market oracle : Pubkey} {data : List UInt8} (sg : p
     rw [metas] at distinct
     exact fun equal => (List.nodup_cons.mp distinct).1 (List.mem_singleton.mpr equal.symm)
   have ran : CalleeRan p.pid Percolator.Core.program data (asked market oracle) p.c p.committed := by
-    obtain ⟨post, done⟩ := okay
+    obtain ⟨post, done, accepted⟩ := okay
     have committed : p.committed = commitIx p.c (metasOf (asked market oracle)) [oracle] post := by
       unfold Attempt.committed
-      rw [done, ← metas, ← sg]
+      rw [p.result_of_run done accepted, ← metas, ← sg]
     have entry : Percolator.Core.program ACC_MEM_LO p.start = .ok () post := done
     have start : p.start = { serializeTxWithCpi p.c (metasOf (asked market oracle)) [oracle] p.ix p.pid p.cpi with
         linkedCalleeProgs := p.linked, cpiReturnDataHandler := p.returns } := by
@@ -172,7 +172,7 @@ theorem payment (p : Price) {market oracle : Pubkey} {data : List UInt8} (sg : p
       rfl
     rw [start] at entry
     refine ⟨p.cpi, p.linked, p.returns, [oracle], p.ix, post, p.policy, p.unlinked, by rw [ix], fun k => ?_,
-      ?_, entry, committed⟩
+      ?_, entry, by rw [← metas, ← sg]; exact accepted, committed⟩
     constructor
     · intro member
       rw [List.mem_singleton.mp member]
@@ -194,9 +194,9 @@ theorem payment (p : Price) {market oracle : Pubkey} {data : List UInt8} (sg : p
     · have owner : p.mkt.new.owner = p.mkt.old.owner := congrArg (·.owner) only.2.1
       have lamports : p.mkt.new.lamports = p.mkt.old.lamports := congrArg (·.lamports) only.2.1
       have after : p.after = removeEmptied p.c p.committed := by
-        obtain ⟨post, done⟩ := okay
+        obtain ⟨post, done, accepted⟩ := okay
         unfold Attempt.after
-        rw [done]
+        rw [p.result_of_run done accepted]
       have old : p.mkt.old = p.c.acctOrEmpty market := by
         change p.c.acctOrEmpty p.mkt.key = _
         rw [key]

@@ -42,22 +42,23 @@ theorem stepped_ran {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {dep :
   generalize after : d.committed = c' at step
   generalize made : d.calls = calls at step
   cases step with
-  | @ours _ _ _ _ cpi linked returns post policy _ _ unlinked run recorded =>
+  | @ours _ _ _ _ cpi linked returns post policy _ _ unlinked run recorded accepted =>
     refine ⟨cpi, linked, returns, program ▸ policy, unlinked, ?_⟩
     rw [same, ← program] at run
+    rw [← program] at accepted
     have ran : entry ACC_MEM_LO (withCallees d cpi linked returns (program ▸ policy) unlinked).start =
         .ok () post := run
     have committed : (withCallees d cpi linked returns (program ▸ policy) unlinked).committed = d.committed := by
       rw [after]
       unfold Attempt.committed
-      rw [ran]
+      rw [Attempt.result_of_run _ ran accepted]
       rfl
     have traced : (withCallees d cpi linked returns (program ▸ policy) unlinked).calls = d.calls := by
       rw [made]
       unfold Attempt.calls
-      rw [ran]
+      rw [Attempt.result_of_run _ ran accepted]
       exact recorded
-    refine ⟨⟨post, ran⟩, by rw [← after]; exact committed, program, ?_⟩
+    refine ⟨⟨post, ran, accepted⟩, by rw [← after]; exact committed, program, ?_⟩
     change EntryStep dep d.c (.ours d.metas d.sg d.ix _) _
     rw [traced, committed]
     exact seen

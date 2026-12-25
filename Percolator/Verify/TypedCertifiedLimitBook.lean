@@ -29,7 +29,7 @@ theorem certified_limitBook_cancel_clears_slot (d : LimitBook.Audit.Cancel)
     ∃ post, LimitBook.entry x.ptr d.start = .ok () post ∧ CheckedCursorMachineOutcome art x 0 post ∧
       d.Effect ∧ d.book.OnlyDataChanges ∧ d.OnlyChanges [d.book.key] := by
   have effect := LimitBook.Proofs.effects.2.2.2.1 d ok
-  obtain ⟨post, run⟩ := ok
+  obtain ⟨post, run, accepted⟩ := ok
   rw [← atInput] at run
   exact ⟨post, run, checked_cursor_refines_dispatch_ok art obs run, effect⟩
 

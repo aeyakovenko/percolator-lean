@@ -150,9 +150,9 @@ theorem rate_works (d : VetoRate) (allowed : RateAllowed d) : d.ok := by
     (ms := d.metas) (sg := d.sg) (ix := d.ix) (cpi := d.cpi) (linked := d.linked) (returns := d.returns)
     d.policy d.unlinked rfl (fun k _ => Or.inl ⟨trivial, fun h => h⟩) d.fits count unique
     (show UInt64.toNat 1 ≤ d.ix.size by rw [one]; decide) sat
-    (fun p listed => (List.not_mem_nil listed).elim) read computed (fun s _ => ⟨s, rfl⟩)
-  obtain ⟨_, _, _, post, _, _, _, run, _⟩ := works
-  refine ⟨post, ?_⟩
+    (fun p listed => (List.not_mem_nil listed).elim) read computed (fun s at_ => ⟨s, rfl, at_.synced.1.endAccepted⟩)
+  obtain ⟨_, _, _, post, _, _, _, run, -, -, -, -, -, accepted⟩ := works
+  refine ⟨post, ?_, accepted⟩
   have handler : entry ACC_MEM_LO d.start = vetoRateEntry ACC_MEM_LO d.start := by
     have member : (byteArrayRead d.ix 0, vetoRateEntry) ∈ rows := by
       rw [d.opcode.2]

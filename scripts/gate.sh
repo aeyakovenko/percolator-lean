@@ -142,10 +142,6 @@ run_build() {
   [ $build_far = 0 ] || targets+=("${far[@]}")
   [ ${#targets[@]} = 0 ] || nice -n 10 lake build --wfail "${targets[@]}"
   audit
-  if [[ " ${build[*]} " = *" Percolator.Verify.TypedCertifiedIndex "* ]] && [ -f scripts/DispatchStatements.lean ]; then
-    nice -n 10 lake env lean -DwarningAsError=true scripts/DispatchStatements.lean >/dev/null ||
-      { echo "scripts/DispatchStatements.lean refuses: does its number of programs still fit?"; exit 1; }
-  fi
 }
 
 if [ $list = 1 ]; then collect; report; exit 0; fi

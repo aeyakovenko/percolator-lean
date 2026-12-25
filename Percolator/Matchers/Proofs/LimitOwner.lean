@@ -188,11 +188,10 @@ theorem quote_taken (dep : Deployment) (entryIs : dep.entrypoint = entry) (k : P
       rcases on_key d ok 0 k only others with ⟨no, -⟩ | ⟨-, is, -⟩
       · exact absurd key.symm no
       · exact .inl (by rw [is])
-    · unfold Attempt.ok at ok
-      unfold Attempt.after Attempt.committed
-      cases run : entry ACC_MEM_LO d.start with
-      | ok _ post => exact absurd ⟨post, run⟩ ok
-      | err _ _ => exact .inr ⟨rfl, rfl⟩
+    · unfold Attempt.after Attempt.committed
+      cases ran : d.result with
+      | some post => exact absurd (d.ok_iff_result.mpr ⟨post, ran⟩) ok
+      | none => exact .inr ⟨rfl, rfl⟩
   rcases news with news | ⟨same, unchanged⟩
   · rw [news]
     exact sums

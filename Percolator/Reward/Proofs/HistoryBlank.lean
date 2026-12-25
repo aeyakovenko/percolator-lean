@@ -188,7 +188,7 @@ theorem start_blank (d : Audit.StartEpoch.Call) (ok : d.ok) (inv : Inv d.pid d.c
     (fun _ => StartEpoch.start_bounded _) StartEpoch.claim_sized (unsigned := fun _ _ _ => rfl) d.fits called
   have inputs := r.isInputs count
   have program : x.key claimCall.progSlot = d.core.key := r.named.core
-  obtain ⟨c₁, wrote, -, zero⟩ := kept (inputs ▸ program.symm ▸ other)
+  obtain ⟨⟨c₁, wrote, -, zero⟩, -⟩ := kept (inputs ▸ program.symm ▸ other)
   have same : c₁.acctOrEmpty k = d.c.acctOrEmpty k := wrote.others k fun listed => by
     obtain ⟨p, member, is⟩ := List.mem_map.mp listed
     obtain ⟨i, rfl⟩ := (List.mem_ofFn ..).mp member

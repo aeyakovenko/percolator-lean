@@ -303,20 +303,21 @@ theorem stepOf {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (ok : d.ok) (o
     (was : IsReward d.c wPid wConfig) (bump : (rewardAt d.c wConfig).pdaBump = 253) (rent : d.c.rent = {})
     (same : d.c.acctOrEmpty wAuthority = c₂.acctOrEmpty wAuthority) :
     MoneyStep dep wConfig wFloor d.c (.ours d.metas d.sg d.ix d.calls) d.committed ∧ d.committed.slot = d.c.slot := by
-  obtain ⟨post, ran⟩ := ok
+  obtain ⟨post, ran, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [ran]
+    rw [d.result_of_run ran accepted]
   have calls : post.cpiCalls = d.calls := by
     unfold Attempt.calls
-    rw [ran]
+    rw [d.result_of_run ran accepted]
   have policy := d.policy
   have start : d.start = { serializeTxWithCpi d.c d.metas d.sg d.ix d.pid d.cpi with
       linkedCalleeProgs := d.linked, cpiReturnDataHandler := d.returns } := rfl
   rw [start] at ran
   rw [ours] at ran policy
   refine ⟨⟨?_, authorityAlone d.c bump same, solRent was rent⟩, by rw [committed]; rfl⟩
-  exact ⟨d.cpi, d.linked, d.returns, post, good, policy, signers, d.fits, d.unlinked, ran, calls, committed⟩
+  exact ⟨d.cpi, d.linked, d.returns, post, good, policy, signers, d.fits, d.unlinked, ran, calls, committed,
+      by rw [show dep.progId = d.pid from ours.symm]; exact accepted⟩
 
 theorem nobody : ∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId := fun k => by
   have each : ∀ a ∈ others, a.owner ≠ wPid := by kinds

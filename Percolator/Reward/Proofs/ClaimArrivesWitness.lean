@@ -174,13 +174,13 @@ private theorem ranBy (d : Percolator.Core.Audit.PotPayout.Call .reward) (ok : d
     {accounts : List (Pubkey × Bool × Bool)} (metas : d.metas = metasOf accounts) (ix : d.ix.data.toList = data)
     (signers : ∀ k, k ∈ d.sg ↔ ∃ w, (k, w, true) ∈ accounts) :
     CalleeRan d.pid Percolator.Core.program data accounts d.c d.committed := by
-  obtain ⟨post, ran⟩ := ok
+  obtain ⟨post, ran, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
-    rw [ran]
+    rw [d.result_of_run ran accepted]
   refine ⟨d.cpi, d.linked, d.returns, d.sg, d.ix, post, d.policy, d.unlinked, ix, signers, ?_⟩
   rw [← metas]
-  exact ⟨d.fits, ran, committed⟩
+  exact ⟨d.fits, ran, accepted, committed⟩
 
 private theorem coreRan : CalleeRan abiVaultPid Percolator.Core.program claimData claimAccounts chain left := by
   refine ranBy coreCall coreOk rfl rfl fun k => ?_
