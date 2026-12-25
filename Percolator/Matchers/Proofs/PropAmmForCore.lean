@@ -71,9 +71,9 @@ theorem distance_le_widest (d : Quote) (a : MatcherRow) (table : ByteArray) (now
     unfold Percolator.Oracles.Audit.AdapterRead.Young at young
     unfold Audit.age
     split at young <;> rename_i pyth
-    · rw [if_pos pyth]
+    · rw [ite_eq_left pyth]
       omega
-    · rw [if_neg pyth]
+    · rw [ite_eq_right pyth]
       omega
   exact Nat.le_trans (distance_le d a age)
     (Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.add_le_add_left (Nat.mul_le_mul_left _ old) _)))
@@ -86,11 +86,11 @@ theorem takerPaysAtMostTheWidestDistance : TakerPaysAtMostTheWidestDistance := b
   refine ⟨real, age, noted, fun buys => ?_, fun sells => ?_⟩
   · rw [price]
     unfold Quote.price
-    rw [if_pos buys]
+    rw [ite_eq_left buys]
     omega
   · rw [price]
     unfold Quote.price
-    rw [if_neg (fun h => h sells)]
+    rw [ite_eq_right (fun h => h sells)]
     omega
 
 theorem allowed_of (d : Quote) (ready : SetUp d) (asked : CoreRequest d) : d.Allowed := by
