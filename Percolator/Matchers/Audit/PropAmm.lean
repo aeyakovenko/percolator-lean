@@ -380,8 +380,8 @@ def NoteEffect : Prop := ∀ d : Note, d.ok →
   d.Effect ∧ d.context.OnlyDataChanges ∧ d.OnlyChanges [d.context.key] ∧ d.calls = []
 
 /-- **The example of the page.** From a fresh account: set up with a half-spread of 2 basis points and
-`staleCentiBps = 50`, a Pyth price noted, and, after some time, a buy at a price that is by then 4 seconds old. The buyer's mark is
-below the real price. The buyer pays the real price and 4 basis points of the mark. -/
+`staleCentiBps = 50`, a Pyth price noted, and, after some time, a buy at a price that is by then 4 seconds old.
+The buyer's mark is below the real price. The buyer pays the real price and 4 basis points of the mark. -/
 def SomeTradeAfterANote : Prop := ∃ (i : Init) (n : Note) (q : Quote) (real : UInt64), i.ok ∧ n.ok ∧ q.ok ∧
   i.halfSpread = 2 ∧ i.impact = 0 ∧ i.staleCentiBps = 50 ∧ n.pyth = true ∧
   n.c.accts = i.committed.accts ∧ n.pid = i.pid ∧ n.context.key = i.context.key ∧
