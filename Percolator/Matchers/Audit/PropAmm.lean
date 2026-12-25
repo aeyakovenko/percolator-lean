@@ -40,7 +40,7 @@ WARNING: the real price is what your adapter program and its feeds say. A wrong 
 taker than the mark would; it can stop your quotes.
 WARNING: a newer publication does not replace a noted price by itself; somebody has to note it. Until then the old one
 serves, with its age added to the spread, until it is older than `maxAge`. A price noted before the feed became
-uncertain or stopped serves that long too.
+uncertain or stopped serves that long too. Your protection is the age part of the spread and a short `maxAge`.
 WARNING: two publications can be used one after the other. That gains only if the price moved by more than both
 half-spreads and the age part.
 WARNING: ages are as exact as Solana's clock, which can be some seconds off. A Pyth publication dated ahead of that

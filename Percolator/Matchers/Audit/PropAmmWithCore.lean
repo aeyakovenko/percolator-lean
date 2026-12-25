@@ -22,12 +22,8 @@ What a fill COSTS you: the difference of its price to the mark, plus your fee on
 
 WARNING: the limit holds for each fill, not in all. A taker can trade again, in the same transaction too, as long as
 margins and the market allow. The price impact is per fill too, so splitting an order pays less of it.
-WARNING: the real price is what your adapters' feeds published, and it can be as old as your context's `maxAge`. A
-noted price serves until somebody notes a newer one or it is too old, also if the feed has become uncertain or stopped
-in between. Your protection is the age part of the spread (`staleCentiBps`) and a short `maxAge`.
-WARNING: whoever trades chooses whether to note a newer publication. Two publications can be used one after the other;
-that gains only if the price moved by more than both half-spreads and the age part.
-WARNING: ages are as exact as Solana's clock, which can be some seconds off.
+WARNING: the real price can be as old as `maxAge`, two publications can be used one after the other, and clocks can be
+seconds off: the warnings in `PropAmm` hold here too.
 WARNING: this matcher refuses while the mark is too far from the real price for any quote to fit the band, while the
 age part has grown so large that none fits (this can be long before `maxAge`), or while your adapter has no price. You
 cannot get out through it there.
