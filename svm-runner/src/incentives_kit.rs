@@ -99,8 +99,8 @@ pub(crate) fn init_with_targets(svm: &mut LiteSVM, inc: Address, payer: &Keypair
 /// Op 1.
 pub(crate) fn ix_open_pool(inc: Address, cfg: Address, target: Address, payer: Address, epoch: u64) -> Instruction {
     Instruction::new_with_bytes(inc, &words(1, &[epoch]), vec![
-        AccountMeta::new_readonly(cfg, false),
-        AccountMeta::new_readonly(target, false),
+        AccountMeta::new(cfg, false),
+        AccountMeta::new(target, false),
         AccountMeta::new(pool_of(inc, target, epoch), false),
         AccountMeta::new(payer, true),
         AccountMeta::new_readonly(SYS, false),

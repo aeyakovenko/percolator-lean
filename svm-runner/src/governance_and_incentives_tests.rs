@@ -686,6 +686,48 @@ fn a_veto_stops_a_pending_change() {
     send_ok(&mut svm, ix_close_applied(inc_id, app_u, pk), &payer, &[&payer]);
     assert_eq!(lamports(&svm, &app_u), 0);
     assert_eq!(lamports(&svm, &pk), before_payer + rent - 5_000);
+
+    // -----------------------------------------------------------------------
+    // Case 5 (#411): a weight cut frees its room when a pool is opened for the target
+    // -----------------------------------------------------------------------
+    assert_eq!(read_u64(&svm, &cfg_key, 200), 7000);
+    let cut = create_prop(&mut svm, 1, 0, 1000, &gen_tgt_pda);
+    cast_votes(&mut svm, &cut, &[0]);
+    finalize_prop(&mut svm, &cut);
+    send_ok(&mut svm, ix_apply_weight(inc_id, cfg_key, cut, pk, gen_tgt_pda), &payer, &[&payer]);
+    let from = read_u64(&svm, &gen_tgt_pda, 120);
+    set_slot(&mut svm, 1000 + from * epoch_len);
+    // The cut has taken force, and the old weight is still held.
+    assert_eq!(read_u64(&svm, &cfg_key, 200), 7000);
+    let third = Keypair::new().pubkey();
+    let big = create_prop(&mut svm, 0, 0, 6000, &third);
+    cast_votes(&mut svm, &big, &[0]);
+    finalize_prop(&mut svm, &big);
+    refused(&mut svm, ix_add_target(inc_id, cfg_key, big, pk, third), "InvalidArgument",
+        "no room before the pool is opened");
+    send_ok(&mut svm, ix_open_pool(inc_id, cfg_key, gen_tgt_pda, pk, from), &payer, &[&payer]);
+    assert_eq!(read_u64(&svm, &cfg_key, 200), 3000, "the reserve holds only the new weight");
+    assert_eq!(read_u64(&svm, &gen_tgt_pda, 104), 1000);
+    assert_eq!(read_u64(&svm, &gen_tgt_pda, 112), 0);
+    assert_eq!(read_u64(&svm, &gen_tgt_pda, 120), 0);
+    assert!(read_u64(&svm, &pool_of(inc_id, gen_tgt_pda, from), 48) > 0);
+    send_ok(&mut svm, ix_add_target(inc_id, cfg_key, big, pk, third), &payer, &[&payer]);
+    assert_eq!(read_u64(&svm, &cfg_key, 200), 9000, "the new target takes the freed room");
+
+    // A cut to nothing: one pool of no size is opened, and the share comes back.
+    let none = create_prop(&mut svm, 1, 0, 0, &gen_tgt_pda);
+    cast_votes(&mut svm, &none, &[0]);
+    finalize_prop(&mut svm, &none);
+    send_ok(&mut svm, ix_apply_weight(inc_id, cfg_key, none, pk, gen_tgt_pda), &payer, &[&payer]);
+    let gone = read_u64(&svm, &gen_tgt_pda, 120);
+    set_slot(&mut svm, 1000 + gone * epoch_len);
+    send_ok(&mut svm, ix_open_pool(inc_id, cfg_key, gen_tgt_pda, pk, gone), &payer, &[&payer]);
+    assert_eq!(read_u64(&svm, &pool_of(inc_id, gen_tgt_pda, gone), 48), 0);
+    assert_eq!(read_u64(&svm, &cfg_key, 200), 8000);
+    assert_eq!(read_u64(&svm, &gen_tgt_pda, 104), 0);
+    set_slot(&mut svm, 1000 + (gone + 1) * epoch_len);
+    refused(&mut svm, ix_open_pool(inc_id, cfg_key, gen_tgt_pda, pk, gone + 1), "InvalidArgument",
+        "a target with no weight has no pool");
 }
 
 #[test]
