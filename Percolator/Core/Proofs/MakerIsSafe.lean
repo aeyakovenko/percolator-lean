@@ -120,7 +120,9 @@ theorem quote_context (d : PropAmm.Audit.Quote) (ok : d.ok) :
 theorem quote_says (d : PropAmm.Audit.Quote) (ok : d.ok) (r : MatcherRequest) (sent : d.ix = ⟨r.bytes.toArray⟩)
     (few : r.asks.length ≤ 8) (j : Nat) (h : j < r.asks.length) :
     r.asks[j].oldPrice = false ∧
-      (PropAmm.Audit.quotePrice d.context.new.data j).toNat = d.price r.asks[j].asRow ∧
+      (∃ real age, PropAmm.Audit.Noted d.context.old.data d.now r.asks[j].asRow.marketId real age ∧
+        (PropAmm.Audit.quotePrice d.context.new.data j).toNat = d.price r.asks[j].asRow real age) ∧
+      0 < (PropAmm.Audit.quotePrice d.context.new.data j).toNat ∧
       PropAmm.Audit.quoteQty d.context.new.data j = d.filled r.asks[j].asRow := by
   have count : d.count = r.asks.length := by
     unfold PropAmm.Audit.Quote.count
@@ -136,8 +138,11 @@ theorem quote_says (d : PropAmm.Audit.Quote) (ok : d.ok) (r : MatcherRequest) (s
   have young := (each j small).1
   obtain ⟨⟨-, -, -, quotes, -⟩, -⟩ := PropAmm.Proofs.quoteEffect d ok
   obtain ⟨price, qty⟩ := quotes j small
+  have good := PropAmm.Proofs.quoteGood d ok j small
+  dsimp only at good
+  obtain ⟨-, -, -, -, -, ⟨positive, -⟩, -⟩ := good
   rw [ask] at young price qty
-  refine ⟨?_, price, qty⟩
+  refine ⟨?_, price, positive, qty⟩
   cases old : r.asks[j].oldPrice
   · rfl
   · simp [MatcherAsk.asRow, old] at young
@@ -233,19 +238,21 @@ theorem cost_le_rounding (f : Fill) (c : Chain) (p : Pubkey) (adds : f.adds c p 
   rw [paid f c p side, ite_eq_right priced]
   omega
 
-/-- What one fill of a trade through the PropAMM is. -/
+/-- What one fill of a trade through the PropAMM is. `real` is the noted price of the fill's market, `age` its age at
+`now`, the time of the instruction that the matcher ran. -/
 structure Quoted (t : Call) (f : Fill) : Prop where
   sides : (f.seller = t.maker.key ∧ f.buyer ≠ t.maker.key) ∨ (f.buyer = t.maker.key ∧ f.seller ≠ t.maker.key)
   active : (f.m t.c).status = STATUS_ACTIVE
   young : Young t.c (f.m t.c)
   limit : f.qty ≤ (PropAmm.Audit.view t.ctx.old.data).maxFillQty.toNat
   spread : (PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat ≤ 10000
-  price : ∃ dist : Nat,
-    f.mark t.c * min ((PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat -
-        (PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat / 2) ((f.m t.c).imBps - (f.m t.c).mmBps).toNat /
-      10000 ≤ dist ∧
-    (f.seller = t.maker.key → f.price = f.mark t.c + dist) ∧
-    (f.buyer = t.maker.key → f.price = max 1 (f.mark t.c - dist))
+  price : ∃ (now : Percolator.Oracle.Now) (real : UInt64) (age dist : Nat),
+    PropAmm.Audit.Noted t.ctx.old.data now (f.m t.c).marketId real age ∧
+    f.mark t.c * ((PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat -
+        (PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat / 2) / 10000 ≤ dist ∧
+    f.mark t.c * ((PropAmm.Audit.view t.ctx.old.data).staleCentiBps.toNat * age) / 1000000 ≤ dist ∧
+    (f.seller = t.maker.key → f.price = max (f.mark t.c) real.toNat + dist) ∧
+    (f.buyer = t.maker.key → f.price ≠ 0 ∧ f.price + dist = min (f.mark t.c) real.toNat)
 
 private theorem data_of {a b : ChainAcct} (same : CpiAccountSnapshot.of a = CpiAccountSnapshot.of b) :
     a.data = b.data := by
@@ -275,8 +282,8 @@ private theorem quoted (t : Call) (happened : t.Happened)
     rw [dc, dkey, before]
   have allowed := (Percolator.PropAmm.Proofs.quoteExactlyWhenAllowed.2 d).mp dok
   obtain ⟨-, -, -, -, record, -, -, -, -, -, -, half, -⟩ := allowed
-  have size : (t.c.acctOrEmpty t.ctx.key).data.size = 272 := by
-    have recorded : d.context.old.data.size = 272 := record.2.2.1
+  have size : (t.c.acctOrEmpty t.ctx.key).data.size = 776 := by
+    have recorded : d.context.old.data.size = 776 := record.2.2.1
     rw [old] at recorded
     exact recorded
   obtain ⟨new, same_size⟩ := quote_context d dok
@@ -295,9 +302,9 @@ private theorem quoted (t : Call) (happened : t.Happened)
   have h : j < (TradeOp23.request t.c t.maker.key t.ctx.key t.orders).asks.length := length ▸ small
   have ask : (TradeOp23.request t.c t.maker.key t.ctx.key t.orders).asks[j] = TradeOp23.row t.c t.maker.key o := by
     simp only [TradeOp23.request, List.getElem_map, is]
-  obtain ⟨young, price, qty⟩ := quote_says d dok _ dix (length ▸ few) j h
-  rw [ask] at young price qty
-  rw [← answer] at price qty
+  obtain ⟨young, ⟨real, age, noted, price⟩, positive, qty⟩ := quote_says d dok _ dix (length ▸ few) j h
+  rw [ask] at young noted price qty
+  rw [← answer] at price positive qty
   have live : (marketAt t.c o.market).status = STATUS_ACTIVE ∧ Young t.c (marketAt t.c o.market) :=
     Decidable.not_not.mp (of_decide_eq_false young)
   have settings : d.settings = PropAmm.Audit.view t.ctx.old.data := congrArg PropAmm.Audit.view old
@@ -306,7 +313,26 @@ private theorem quoted (t : Call) (happened : t.Happened)
   have spread : (PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat ≤ 10000 := by
     rw [← settings]
     exact UInt64.le_iff_toNat_le.mp half
-  refine ⟨?_, live.1, live.2, ?_, spread, d.distance (TradeOp23.row t.c t.maker.key o).asRow, ?_, ?_, ?_⟩
+  rw [old] at noted
+  have least : (marketAt t.c o.market).markPrice.toNat *
+        ((PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat -
+          (PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat / 2) / 10000 ≤
+      d.distance (TradeOp23.row t.c t.maker.key o).asRow age := by
+    unfold PropAmm.Audit.Quote.distance
+    change _ ≤ (marketAt t.c o.market).markPrice.toNat * _ / 1000000
+    refine Nat.le_trans (Nat.le_of_eq (Nat.mul_div_mul_right _ _ (show 0 < 100 by decide)).symm) ?_
+    refine Nat.div_le_div_right ?_
+    rw [Nat.mul_assoc]
+    refine Nat.mul_le_mul_left _ ?_
+    omega
+  have aged : (marketAt t.c o.market).markPrice.toNat *
+        ((PropAmm.Audit.view t.ctx.old.data).staleCentiBps.toNat * age) / 1000000 ≤
+      d.distance (TradeOp23.row t.c t.maker.key o).asRow age := by
+    unfold PropAmm.Audit.Quote.distance
+    rw [settings]
+    exact Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.le_add_left _ _))
+  refine ⟨?_, live.1, live.2, ?_, spread, d.now, real, age,
+    d.distance (TradeOp23.row t.c t.maker.key o).asRow age, noted, least, aged, ?_, ?_⟩
   · dsimp only
     by_cases buys : o.flag2 = true
     · rw [ite_eq_left buys, ite_eq_left buys]
@@ -322,9 +348,6 @@ private theorem quoted (t : Call) (happened : t.Happened)
     split
     · assumption
     · exact UInt64.le_refl _
-  · refine Nat.div_le_div_right (Nat.mul_le_mul_left _ ?_)
-    exact Nat.le_min.mpr ⟨Nat.le_trans (Nat.min_le_left _ _) (Nat.le_trans floor (Nat.le_add_right _ _)),
-      Nat.min_le_right _ _⟩
   · intro seller
     have buys : o.flag2 = true := by
       cases flag : o.flag2
@@ -344,13 +367,17 @@ private theorem quoted (t : Call) (happened : t.Happened)
       · rfl
       · simp only [flag, ite_true] at buyer
         exact absurd buyer two
-    change (byteArrayReadU64 t.ctx.new.data (MatcherAnswerAt.price j)).toNat = _
     change (byteArrayReadU64 t.ctx.new.data (MatcherAnswerAt.price j)).toNat = _ at price
-    rw [price]
-    unfold PropAmm.Audit.Quote.price
-    rw [ite_eq_right (show ¬ (TradeOp23.row t.c t.maker.key o).asRow.takerBuys ≠ 0 by
-      simp [MatcherAsk.asRow, TradeOp23.row, sells])]
-    rfl
+    have sold : ¬ (TradeOp23.row t.c t.maker.key o).asRow.takerBuys ≠ 0 := by
+      simp [MatcherAsk.asRow, TradeOp23.row, sells]
+    change 0 < (byteArrayReadU64 t.ctx.new.data (MatcherAnswerAt.price j)).toNat at positive
+    unfold PropAmm.Audit.Quote.price at price
+    rw [ite_eq_right sold] at price
+    change _ = min (marketAt t.c o.market).markPrice.toNat real.toNat - _ at price
+    refine ⟨show (byteArrayReadU64 t.ctx.new.data (MatcherAnswerAt.price j)).toNat ≠ 0 by omega, ?_⟩
+    exact show (byteArrayReadU64 t.ctx.new.data (MatcherAnswerAt.price j)).toNat +
+      d.distance (TradeOp23.row t.c t.maker.key o).asRow age =
+        min (marketAt t.c o.market).markPrice.toNat real.toNat by omega
 
 private theorem mark_pos {c : Chain} {m : Rec.Market} (young : Young c m) : 0 < m.markPrice.toNat :=
   Nat.pos_of_ne_zero fun zero => young.1 (UInt64.toNat_inj.mp zero)
@@ -359,7 +386,7 @@ private theorem mark_pos {c : Chain} {m : Rec.Market} (young : Young c m) : 0 < 
 private theorem side {t : Call} {f : Fill} (q : Quoted t f) :
     (if t.maker.key = f.buyer then f.price ≤ f.mark t.c else f.mark t.c ≤ f.price) ∧
       (if f.seller = t.maker.key then f.mark t.c ≤ f.price else f.price ≤ f.mark t.c) ∧ f.price ≠ 0 := by
-  obtain ⟨dist, -, sells, buys⟩ := q.price
+  obtain ⟨-, real, -, dist, -, -, -, sells, buys⟩ := q.price
   have positive : 0 < f.mark t.c := mark_pos q.young
   rcases q.sides with ⟨seller, buyer⟩ | ⟨buyer, seller⟩
   · have price := sells seller
@@ -378,20 +405,14 @@ theorem makerPaysAtMostTheFee : MakerPaysAtMostTheFee := by
   exact ⟨price, q.active, q.young, q.limit, cost_le_fee f t.c t.maker.key paid⟩
 
 theorem spreadCoversTheFee : SpreadCoversTheFee := by
-  intro t happened deployed f mem wide room
+  intro t happened deployed f mem wide
   have q := quoted t happened deployed f mem
   obtain ⟨paid, -, priced⟩ := side q
   have spread := q.spread
   refine cost_le_rounding f t.c t.maker.key (adds_le_qty _ _ _) priced paid (by omega) ?_
-  obtain ⟨dist, far, sells, buys⟩ := q.price
-  have positive : 0 < f.mark t.c := mark_pos q.young
-  have band : (f.m t.c).tradeFeeBps.toNat ≤ ((f.m t.c).imBps - (f.m t.c).mmBps).toNat := by
-    have le : (f.m t.c).mmBps ≤ (f.m t.c).imBps := UInt64.le_iff_toNat_le.mpr (by omega)
-    rw [UInt64.toNat_sub_of_le _ _ le]
-    omega
+  obtain ⟨-, real, -, dist, -, far, -, sells, buys⟩ := q.price
   have least : f.mark t.c * (f.m t.c).tradeFeeBps.toNat / 10000 ≤ dist :=
-    Nat.le_trans (Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.le_min.mpr ⟨by omega, band⟩))) far
-  have half : f.mark t.c * (f.m t.c).tradeFeeBps.toNat ≤ f.mark t.c * 5000 := Nat.mul_le_mul_left _ (by omega)
+    Nat.le_trans (Nat.div_le_div_right (Nat.mul_le_mul_left _ (by omega))) far
   unfold TradeText.Fill.far
   rcases q.sides with ⟨seller, -⟩ | ⟨buyer, -⟩
   · have price := sells seller
