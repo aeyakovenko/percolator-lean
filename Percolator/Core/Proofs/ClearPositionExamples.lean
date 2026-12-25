@@ -57,14 +57,18 @@ def leg (g : Nat → UInt8) (o : Nat) : Rec.Leg :=
     ⟨word g (o + 16), word g (o + 24), word g (o + 32), word g (o + 40)⟩, word g (o + 48), word g (o + 56),
     word g (o + 64), word g (o + 72), word g (o + 80), word g (o + 88)⟩
 
+theorem read_half (size : Nat) (at_ : List (Nat × UInt8)) (o : Nat) :
+    byteArrayReadU32 (bytes size at_) o = half (byte size at_) o := by
+  simp only [byteArrayReadU32, read_byte, half]
+
+theorem read_word (size : Nat) (at_ : List (Nat × UInt8)) (o : Nat) :
+    byteArrayReadU64 (bytes size at_) o = word (byte size at_) o := by
+  simp only [byteArrayReadU64, read_half, word]
+
 theorem fast (size : Nat) (at_ : List (Nat × UInt8)) (j : Nat) :
     positionIn (bytes size at_) j = leg (byte size at_) (136 + j * 96) := by
-  have h (o : Nat) : byteArrayReadU32 (bytes size at_) o = half (byte size at_) o := by
-    simp only [byteArrayReadU32, read_byte, half]
-  have w (o : Nat) : byteArrayReadU64 (bytes size at_) o = word (byte size at_) o := by
-    simp only [byteArrayReadU64, h, word]
   rw [Words.positionIn_eq]
-  simp only [Words.legFrom, leg, byteArrayReadPubkey, byteArrayReadU16, h, w, read_byte, Nat.add_assoc]
+  simp only [Words.legFrom, leg, byteArrayReadPubkey, byteArrayReadU16, read_half, read_word, read_byte, Nat.add_assoc]
 
 theorem elsewhere (status units gain : UInt8) {k : Pubkey} (a : k ≠ key 11) (b : k ≠ key 12) :
     ((chain status units gain).acctOrEmpty k).owner ≠ key 1 := by
@@ -232,14 +236,14 @@ theorem market_data : ((chain status units gain).acctOrEmpty (key 11)).data = (m
   simp only [Chain.acctOrEmpty, chain, WitnessAuto.mkChain, List.find?, market, beq_self_eq_true]
 
 local macro "fast!" : tactic => `(tactic| (
-  simp only [SumsExact, sumOf, heldIn, positions, marketAt, market_data, portfolio_data, portfolio,
-    fast]
+  simp only [SumsExact, sumOf, heldIn, positions, Limits, contracts, MarketOf, PortfolioOf, owedBy, tokens, marketAt,
+    portfolioAt, market_data, portfolio_data, market, portfolio, Rec.Market.readBytes, Rec.Portfolio.readBytes,
+    byteArrayReadPubkey, byteArrayReadU16, fast, read_half, read_word, read_byte]
   decide +kernel))
 
-local macro "good!" : term => `(⟨by unfold MarketOf; decide +kernel, by unfold PortfolioOf; decide +kernel,
+local macro "good!" : term => `(⟨by fast!, by fast!,
   by decide +kernel, by decide +kernel, by fast!, by fast!, by fast!, by fast!, by fast!, by fast!,
-  by unfold Limits; decide +kernel, by fast!,
-  by unfold owedBy MarketOf PortfolioOf tokens; decide +kernel,
+  by fast!, by fast!, by fast!,
   by unfold AgaveTxBounds; decide +kernel⟩)
 
 /-- 2 units stand for 1 contract, so 1 unit is worth none. -/
@@ -249,17 +253,17 @@ theorem endsWithGain : Good STATUS_WINDDOWN 1 7 := good!
 
 /-- Sentence 7. -/
 theorem examples : Audit.ClearPosition.Examples := by
-  refine ⟨⟨dead.call, dead.happened (.inr (by decide +kernel)), rfl, by decide +kernel⟩,
-    ⟨endsWithGain.call, endsWithGain.happened (.inl (by decide +kernel)), rfl, by decide +kernel, ?_⟩,
-    ⟨ends.call, ends.happened (.inl (by decide +kernel)), rfl, by decide +kernel, ?_⟩⟩
-  · obtain ⟨⟨l, closed, money, -⟩, -⟩ := closesOnePosition _ (endsWithGain.happened (.inl (by decide +kernel)))
+  refine ⟨⟨dead.call, dead.happened (.inr (by fast!)), rfl, by decide +kernel⟩,
+    ⟨endsWithGain.call, endsWithGain.happened (.inl (by fast!)), rfl, by decide +kernel, ?_⟩,
+    ⟨ends.call, ends.happened (.inl (by fast!)), rfl, by decide +kernel, ?_⟩⟩
+  · obtain ⟨⟨l, closed, money, -⟩, -⟩ := closesOnePosition _ (endsWithGain.happened (.inl (by fast!)))
     have hl : l ∈ positions (chain STATUS_WINDDOWN 1 7) (key 12) := closed.2.2.1
     rw [endsWithGain.one] at hl
     have gain : 0 < l.posPnl := by
       rw [List.mem_singleton.mp hl]
       decide +kernel
     exact List.ne_nil_of_mem ((money.2.2 _).mpr (.inr ⟨rfl, gain⟩))
-  · obtain ⟨⟨l, closed, money, -⟩, -⟩ := closesOnePosition _ (ends.happened (.inl (by decide +kernel)))
+  · obtain ⟨⟨l, closed, money, -⟩, -⟩ := closesOnePosition _ (ends.happened (.inl (by fast!)))
     have hl : l ∈ positions (chain STATUS_WINDDOWN 1 0) (key 12) := closed.2.2.1
     rw [ends.one] at hl
     refine List.eq_nil_iff_forall_not_mem.mpr fun x hx => ?_

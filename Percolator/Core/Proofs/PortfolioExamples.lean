@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.PortfolioWorlds
+import Percolator.Core.Proofs.StoryStages
 
 /-! # Refresh and mode 0: examples (sentence 16) -/
 namespace Percolator.Core.Proofs.PortfolioExamples
@@ -198,19 +199,51 @@ def keyed : Spec := { claim 1 with pool := 4, num := 4, den := 4, buffer := 10, 
 
 /-! Reading through a function is much faster for the kernel than walking the list of bytes each time. -/
 
-open Percolator.Core.Proofs.ClearPosition.Examples (word half) in
-theorem word_fast (size : Nat) (ws : List (Nat × UInt64)) (o : Nat) :
-    byteArrayReadU64 (bytes size ws) o = word (byte size ws) o := by
-  simp only [byteArrayReadU64, byteArrayReadU32, read_byte, word, half]
+section
+open Percolator.Core.Proofs.ClearPosition.Examples (word half)
+variable (size : Nat) (ws : List (Nat × UInt64))
 
-open Percolator.Core.Proofs.ClearPosition.Examples (word half leg) in
-theorem leg_fast (size : Nat) (ws : List (Nat × UInt64)) (j : Nat) :
-    positionIn (bytes size ws) j = leg (byte size ws) (136 + j * 96) := by
+/-- A word at a multiple of 8 is the number in the list: one lookup, not one for each byte. -/
+def wordOf (o : Nat) : UInt64 := if o % 8 = 0 ∧ o + 8 ≤ size then (ws.lookup o).getD 0 else word (byte size ws) o
+
+theorem word_fast (o : Nat) : byteArrayReadU64 (bytes size ws) o = wordOf size ws o := by
+  have plain : byteArrayReadU64 (bytes size ws) o = word (byte size ws) o := by
+    simp only [byteArrayReadU64, byteArrayReadU32, read_byte, word, half]
+  rw [plain]
+  unfold wordOf
+  split
+  · next h =>
+    have each (k : Nat) (lt : k < 8) : byte size ws (o + k) =
+        ⟨(((ws.lookup o).getD 0).toBitVec >>> (8 * k)).setWidth 8⟩ := by
+      unfold byte
+      rw [ite_eq_left (by omega), show (o + k) / 8 * 8 = o by omega, show (o + k) % 8 = k by omega]
+      apply UInt8.toBitVec_inj.mp
+      rw [UInt64.toBitVec_toUInt8, UInt64.toBitVec_shiftRight]
+      have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7 := by omega
+      rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      all_goals rfl
+    refine Eq.trans ?_ (Story.bytes_join _)
+    simp only [word, half, Nat.add_assoc, Nat.zero_add, Nat.reduceAdd]
+    rw [show byte size ws o = _ from each 0 (by decide), each 1 (by decide), each 2 (by decide), each 3 (by decide),
+      each 4 (by decide), each 5 (by decide), each 6 (by decide), each 7 (by decide)]
+    rfl
+  · rfl
+
+/-- The position whose record starts at `o`. -/
+def legAt (o : Nat) : Rec.Leg :=
+  let g := byte size ws
+  let w := wordOf size ws
+  ⟨g o, g (o + 1), (g (o + 2)).toUInt16 ||| ((g (o + 3)).toUInt16 <<< 8), half g (o + 4), w (o + 8),
+    ⟨w (o + 16), w (o + 24), w (o + 32), w (o + 40)⟩, w (o + 48), w (o + 56), w (o + 64), w (o + 72), w (o + 80),
+    w (o + 88)⟩
+
+theorem leg_fast (j : Nat) : positionIn (bytes size ws) j = legAt size ws (136 + j * 96) := by
   have h (o : Nat) : byteArrayReadU32 (bytes size ws) o = half (byte size ws) o := by
     simp only [byteArrayReadU32, read_byte, half]
   rw [Percolator.Core.Proofs.Words.positionIn_eq]
-  simp only [Percolator.Core.Proofs.Words.legFrom, leg, byteArrayReadPubkey, byteArrayReadU16, h, word_fast, read_byte,
-    Nat.add_assoc]
+  simp only [Percolator.Core.Proofs.Words.legFrom, legAt, byteArrayReadPubkey, byteArrayReadU16, h, word_fast,
+    read_byte, Nat.add_assoc]
+end
 
 instance (w : World) (ix : ByteArray) : Decidable (AgaveTxBounds (chain w) (metas w) [] ix) := by
   unfold AgaveTxBounds
@@ -219,7 +252,11 @@ instance (w : World) (ix : ByteArray) : Decidable (AgaveTxBounds (chain w) (meta
 local macro "holds!" : term => `(⟨by decide +kernel, by
     simp only [marketHolds, Limits, Rec.Market.readBytes, word_fast, byteArrayReadPubkey, byteArrayReadU32,
       byteArrayReadU16, read_byte]
-    decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by
+    decide +kernel, by decide +kernel, by decide +kernel, by
+    simp only [Rec.Portfolio.readBytes, byteArrayReadPubkey, word_fast, byteArrayReadU32, read_byte]
+    decide +kernel, by
+    simp only [byteArrayReadU32, read_byte]
+    decide +kernel, by
     simp only [leg_fast]
     decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩)
 
