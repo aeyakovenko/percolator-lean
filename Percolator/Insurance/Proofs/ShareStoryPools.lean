@@ -31,8 +31,8 @@ theorem onlyItSigns (kind : PoolKind) : OnlyItSigns ins (poolKey kind) := by
     cases kind
     all_goals decide +kernel
   cases kind
-  · exact ⟨off, .inl rfl, fun no => no (.inl rfl)⟩
-  · exact ⟨off, .inr rfl, fun no => no (.inr rfl)⟩
+  · exact ⟨off, .inl rfl, fun no => no (.inl rfl), by decide, by decide⟩
+  · exact ⟨off, .inr rfl, fun no => no (.inr rfl), by decide, by decide⟩
 
 /-- One successful call as a step of the history, also where Core is the real one. -/
 theorem ours_step {op : UInt8} {n : Nat} {w w' : World} {good : VerifyCpiHandler → List (List UInt8) → Prop}

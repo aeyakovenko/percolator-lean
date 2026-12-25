@@ -45,10 +45,24 @@ theorem adaRecord : EntryStep ada later (.ours recordCall.metas recordCall.sg re
   recordIs ▸ ours recordCall recordOk nofun
 
 theorem adaReached : Reached Percolator.Oracle.Adapter.dispatch ada ready := by
-  refine ⟨rfl, show pid ≠ systemProgId by decide, beside, _, fun k => ?_,
+  refine ⟨rfl, show pid ≠ systemProgId by decide, beside, _, ⟨fun k => ?_, fun k a found => ?_⟩,
     .entry (added (p := systemProgId) free_given (show systemProgId ≠ pid by decide) (by decide)
       (.inr (by decide +kernel)))
     (.entry adaInit (.time (c' := later) passed rfl (.entry adaRecord (.nil _))))⟩
+  rotate_left
+  · dsimp only [beside, put] at found
+    split at found
+    · obtain rfl := Option.some.inj found
+      decide
+    split at found
+    · obtain rfl := Option.some.inj found
+      decide
+    by_cases in_ : k ∈ keys
+    · obtain ⟨x, member, rfl⟩ := Percolator.Core.Proofs.Story.exists_of (w := created) in_
+      have alive : ∀ y ∈ Percolator.Core.Proofs.Story.allAccounts created, y.lamports ≠ 0 := by decide +kernel
+      rw [← Option.some.inj ((Percolator.Core.Proofs.Story.accts_of member).symm.trans found)]
+      exact alive x member
+    · exact nomatch (Percolator.Core.Proofs.Story.nothing in_).symm.trans found
   show (beside.acctOrEmpty k).owner ≠ pid
   unfold beside
   rw [holds_put, holds_put]
@@ -81,7 +95,7 @@ theorem coreReached : Reached Percolator.Core.program core ready := by
     dsimp only [put]
     rw [ite_eq_right (show feedAccount.key ≠ coreProgram.key by decide)]
     exact Percolator.Core.Proofs.Story.nothing (by decide +kernel)
-  exact ⟨rfl, show coreId ≠ systemProgId by decide, chain nothingYet, _, Percolator.Core.Proofs.Story.owns_nothing,
+  exact ⟨rfl, show coreId ≠ systemProgId by decide, chain nothingYet, _, Percolator.Core.Proofs.Story.starts_new,
     .entry Percolator.Core.Proofs.Story.given (.entry initDex (.entry createMarket
     (.entry (added (p := systemProgId) program_free (show systemProgId ≠ coreId by decide) (by decide) (.inl rfl))
     (.entry (added (p := source) feed_free (show source ≠ coreId by decide) (by decide) (.inl rfl))
@@ -153,7 +167,7 @@ theorem fed (own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bump ada.p
     unfold IsProgramAddress
     decide +kernel
   · rw [marketKey]
-    refine ⟨?_, rfl, fun no => no rfl⟩
+    refine ⟨?_, rfl, fun no => no rfl, by decide, by decide⟩
     show ConcreteIsOffCurvePda authority
     unfold ConcreteIsOffCurvePda
     decide +kernel

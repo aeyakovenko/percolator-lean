@@ -173,7 +173,8 @@ theorem pay_accepted (kind : PoolKind) : (pay kind).CoreAccepts := by
     cases kind
     all_goals decide +kernel
   · rw [request_]
-    refine (real kind).accepts (fun a member => ?_) clock
+    refine (real kind).accepts (fun a member => ?_)
+      (clock.trans (by cases kind <;> rfl))
     have away : ∀ a ∈ asked, a.1 ≠ poolKey kind ∧ a.1 ≠ receiptKey kind := by
       cases kind
       all_goals decide +kernel

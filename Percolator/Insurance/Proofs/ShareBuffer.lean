@@ -93,7 +93,7 @@ theorem pooled_then {es : List TxEntry} (was : Pooled ins core c k)
 theorem outside_unsigned {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray} {calls : List CpiCall}
     (only : OnlyItSigns ins k)
     (run : EntryStep ins c (.ours metas sg data calls) c') : k ∉ sg := fun by_ => by
-  obtain ⟨off, -, outside⟩ := only
+  obtain ⟨off, -, outside, -⟩ := only
   rcases run.signed k by_ with ⟨-, on⟩ | ⟨signs, -⟩
   · exact on off
   · exact outside signs
