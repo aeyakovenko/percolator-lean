@@ -293,7 +293,7 @@ theorem crank_runs_core (d : Crank) (ok : d.ok)
         CpiAccountSnapshot.of (d.committed.acctOrEmpty d.market.key) =
           CpiAccountSnapshot.of (after.acctOrEmpty d.market.key)) := by
   obtain ⟨u, decided, listed, all⟩ := crank_accepted d ok deployed.1
-  obtain ⟨c₁, c₀, after, wrote, held, called, holds⟩ := all.ran deployed
+  obtain ⟨c₁, c₀, after, wrote, held, -, called, holds⟩ := all.ran deployed
   have untouched : ∀ k, c₁.acctOrEmpty k = d.c.acctOrEmpty k := fun k => wrote.others k (fun h => nomatch h)
   refine ⟨u, c₀, after, decided, fun a member => ?_, called, fun size small => ?_⟩
   · exact (held a member).trans (by rw [untouched])
@@ -301,8 +301,7 @@ theorem crank_runs_core (d : Crank) (ok : d.ok)
 
 /-! ### Step 5: what Core does with that call
 
-The clock of `c₀` is not the clock of the caller: `Deployed` does not say so. So nothing about the slot here
-(step 1 gives it).
+Nothing about the slot here: step 1 gives it.
 -/
 theorem core_takes_price {core mkt authority : Pubkey} {u : UInt64} {c c' : Chain}
     (ran : CalleeRan core Percolator.Core.program (request u) [(mkt, true, false), (authority, false, true)] c c') :

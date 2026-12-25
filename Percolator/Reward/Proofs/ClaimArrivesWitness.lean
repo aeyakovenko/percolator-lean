@@ -492,8 +492,8 @@ theorem deployed : Deployed abiVaultPid Percolator.Core.program cpi [pubkeyToByt
     have each := congrArg (fun l => l[j]?) both
     simp only [List.getElem?_map, at_, Option.map_some] at each
     exact Option.some.inj each
-  refine ⟨chain, left, same, coreRan, fun i a info declared found writable _ => ?_,
-    fun i a info declared found writable => ?_⟩
+  refine ⟨chain, left, same, ours.sysvars.trans shown.sysvars.symm, coreRan,
+    fun i a info declared found writable _ => ?_, fun i a info declared found writable => ?_⟩
   · have member : info ∈ inv.infos := List.mem_of_getElem? found
     have placed := ours.placed member
     have low := placed.low

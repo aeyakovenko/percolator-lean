@@ -166,7 +166,8 @@ theorem priceMoves (own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bum
       crank_accepted d ok (coreIs.symm ▸ deployed.1)
     obtain rfl : update = u := Except.ok.inj (decided_.symm.trans decides')
     rw [coreIs] at shown
-    exact back _ mem inv mem' (shown.of_same fun k => wrote'.others k (fun h => nomatch h)) run returned
+    exact back _ mem inv mem' (shown.of_same (fun k => wrote'.others k (fun h => nomatch h)) wrote'.sysvars.symm) run
+      returned
   obtain ⟨live, plain, owner, -, record, number, dex_, slot, mark⟩ := priceLeaves
   have plain' : (d.committed.acctOrEmpty market).executable = false := by
     rw [committed]
