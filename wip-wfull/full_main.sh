@@ -2,7 +2,7 @@
 # usage: full_main.sh <tree> ; every module, build-and-test.sh, check-kernel.sh; JOBS (12) threads, 4 programs at a time
 W=/tmp/claude-1000/s/816187769121/scratchpad/wfull; cd $1 || exit 2
 [ -z "$(git status --porcelain -uno)" ] || { echo dirty; exit 2; }
-while pgrep -f wfull-scripts/build_lsvm.sh >/dev/null; do sleep 10; done
+while pgrep -f "wfull-scripts/(build_lsvm|lsvm_all).sh" >/dev/null; do sleep 10; done
 c=$(git rev-parse --short=8 HEAD); export LEAN_NUM_THREADS=${JOBS:-12} CERTIFY_JOBS=4 CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=4
 # a target folder that nobody else names: cargo runs a foreign test binary as fresh if another tree built into it
 export CARGO_TARGET_DIR=$W/cargo-rounds; find svm-runner/src -name '*.rs' -exec touch {} +
