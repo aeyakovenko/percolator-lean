@@ -317,6 +317,22 @@ def QuoteGoodAnswer : Prop := ∀ d : Quote, d.ok →
 def OlderIsNeverCheaper : Prop := ∀ (d : Quote) (a : MatcherRow) (young old : Nat), young ≤ old →
   d.distance a young ≤ d.distance a old
 
+/-- The widest distance that the settings allow at a mark: half-spread, the impact of `maxFillQty` and the age part at
+`maxAge`. A taker can work it out before trading. -/
+def widestDistance (c : Context) (mark : Nat) : Nat :=
+  mark * (100 * (c.halfSpreadBps.toNat + c.maxFillQty.toNat * c.impactBps.toNat / POS_SCALE.toNat) +
+    c.staleCentiBps.toNat * c.maxAge.toNat) / 1000000
+
+/-- **The taker pays at most that distance** beyond the worse of mark and real price. So a price is off the real price
+by at most the gap between the two and the distance, and off the mark by at most the request's band (`QuoteGood`). -/
+def TakerPaysAtMostTheWidestDistance : Prop := ∀ d : Quote, d.ok → ∀ j < d.count,
+  let a := d.ask j
+  let price := (quotePrice d.context.new.data j).toNat
+  let most := widestDistance d.settings a.mark.toNat
+  ∃ real age, Noted d.context.old.data d.now a.marketId real age ∧
+    (a.takerBuys ≠ 0 → price ≤ max a.mark.toNat real.toNat + most) ∧
+    (a.takerBuys = 0 → min a.mark.toNat real.toNat ≤ price + most)
+
 /-- There is a quote that works. -/
 def SomeQuoteSucceeds : Prop := ∃ d : Quote, d.ok
 

@@ -1,7 +1,7 @@
 import Percolator.Matchers.Audit.PropAmmWithCore
 import Percolator.Core.Proofs.TradeWithMatcherPage
 import Percolator.Core.Proofs.TradeWithMatcherAsked
-import Percolator.Matchers.Proofs.PropAmmQuote
+import Percolator.Matchers.Proofs.PropAmmForCore
 
 /-! # The sentences of `Matchers/Audit/PropAmmWithCore`
 
@@ -248,6 +248,7 @@ structure Quoted (t : Call) (f : Fill) : Prop where
   spread : (PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat ≤ 10000
   price : ∃ (now : Percolator.Oracle.Now) (real : UInt64) (age dist : Nat),
     PropAmm.Audit.Noted t.ctx.old.data now (f.m t.c).marketId real age ∧
+    dist ≤ PropAmm.Audit.widestDistance (PropAmm.Audit.view t.ctx.old.data) (f.mark t.c) ∧
     f.mark t.c * ((PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat -
         (PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat / 2) / 10000 ≤ dist ∧
     f.mark t.c * ((PropAmm.Audit.view t.ctx.old.data).staleCentiBps.toNat * age) / 1000000 ≤ dist ∧
@@ -331,8 +332,11 @@ private theorem quoted (t : Call) (happened : t.Happened)
     unfold PropAmm.Audit.Quote.distance
     rw [settings]
     exact Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.le_add_left _ _))
+  have most := PropAmm.Proofs.distance_le_widest d (TradeOp23.row t.c t.maker.key o).asRow _ _ _ _ _ noted
+    settings.symm
+  rw [settings] at most
   refine ⟨?_, live.1, live.2, ?_, spread, d.now, real, age,
-    d.distance (TradeOp23.row t.c t.maker.key o).asRow age, noted, least, aged, ?_, ?_⟩
+    d.distance (TradeOp23.row t.c t.maker.key o).asRow age, noted, most, least, aged, ?_, ?_⟩
   · dsimp only
     by_cases buys : o.flag2 = true
     · rw [ite_eq_left buys, ite_eq_left buys]
@@ -386,7 +390,7 @@ private theorem mark_pos {c : Chain} {m : Rec.Market} (young : Young c m) : 0 < 
 private theorem side {t : Call} {f : Fill} (q : Quoted t f) :
     (if t.maker.key = f.buyer then f.price ≤ f.mark t.c else f.mark t.c ≤ f.price) ∧
       (if f.seller = t.maker.key then f.mark t.c ≤ f.price else f.price ≤ f.mark t.c) ∧ f.price ≠ 0 := by
-  obtain ⟨-, real, -, dist, -, -, -, sells, buys⟩ := q.price
+  obtain ⟨-, real, -, dist, -, -, -, -, sells, buys⟩ := q.price
   have positive : 0 < f.mark t.c := mark_pos q.young
   rcases q.sides with ⟨seller, buyer⟩ | ⟨buyer, seller⟩
   · have price := sells seller
@@ -414,7 +418,7 @@ theorem neverWorseThanTheRealPriceAt (t : TradeOp23.Call) (happened : t.Happened
       (if f.seller = t.maker.key then max (f.mark t.c) real.toNat + agePart ≤ f.price
        else f.price + agePart ≤ min (f.mark t.c) real.toNat) := by
   have q := quoted t happened deployed f mem
-  obtain ⟨now, real, age, dist, noted, -, aged, sells, buys⟩ := q.price
+  obtain ⟨now, real, age, dist, noted, -, -, aged, sells, buys⟩ := q.price
   refine ⟨now, real, age, noted, ?_⟩
   dsimp only
   rcases q.sides with ⟨seller, -⟩ | ⟨buyer, seller⟩
@@ -425,13 +429,29 @@ theorem neverWorseThanTheRealPriceAt (t : TradeOp23.Call) (happened : t.Happened
     have price := buys buyer
     omega
 
+theorem takerPaysAtMostTheWidestDistance : TakerPaysAtMostTheWidestDistance := by
+  intro t happened deployed f mem
+  have q := quoted t happened deployed f mem
+  obtain ⟨now, real, age, dist, noted, most, -, -, sells, buys⟩ := q.price
+  obtain ⟨i, at_, price, live, -, -⟩ := noted
+  refine ⟨i, at_, price ▸ live, ?_⟩
+  dsimp only
+  rw [price]
+  rcases q.sides with ⟨seller, -⟩ | ⟨buyer, seller⟩
+  · rw [ite_eq_left seller]
+    have := sells seller
+    omega
+  · rw [ite_eq_right seller]
+    have := buys buyer
+    omega
+
 theorem spreadCoversTheFee : SpreadCoversTheFee := by
   intro t happened deployed f mem wide
   have q := quoted t happened deployed f mem
   obtain ⟨paid, -, priced⟩ := side q
   have spread := q.spread
   refine cost_le_rounding f t.c t.maker.key (adds_le_qty _ _ _) priced paid (by omega) ?_
-  obtain ⟨-, real, -, dist, -, far, -, sells, buys⟩ := q.price
+  obtain ⟨-, real, -, dist, -, -, far, -, sells, buys⟩ := q.price
   have least : f.mark t.c * (f.m t.c).tradeFeeBps.toNat / 10000 ≤ dist :=
     Nat.le_trans (Nat.div_le_div_right (Nat.mul_le_mul_left _ (by omega))) far
   unfold TradeText.Fill.far

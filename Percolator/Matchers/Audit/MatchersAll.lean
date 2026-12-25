@@ -15,6 +15,7 @@ def PropAmmPromises : Prop :=
   OnlyFourCalls ∧ InitExactlyWhenAllowed ∧ InitEffect ∧ SomeInitSucceeds ∧ UpdateExactlyWhenAllowed ∧ UpdateEffect ∧
   UpdateLeavesQuotable ∧ SomeUpdateSucceeds ∧ QuoteExactlyWhenAllowed ∧ QuoteEffect ∧ QuoteGood ∧ QuoteGoodAnswer ∧
   SomeQuoteSucceeds ∧ NoteExactlyWhenAllowed ∧ NoteEffect ∧ SomeTradeAfterANote ∧ OlderIsNeverCheaper ∧
+  TakerPaysAtMostTheWidestDistance ∧
   OwnerStays ∧ OnlyNotesWritePrices ∧ NotedTimesOnlyMoveForward
 
 open Percolator.LimitBook.Audit in

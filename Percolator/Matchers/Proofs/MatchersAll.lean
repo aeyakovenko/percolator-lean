@@ -3,6 +3,7 @@ import Percolator.Matchers.Audit.MatchersAll
 import Percolator.Matchers.Proofs.PropAmmHistory
 import Percolator.Matchers.Proofs.PropAmmExample
 import Percolator.Matchers.Proofs.PropAmmUpdate
+import Percolator.Matchers.Proofs.PropAmmForCore
 import Percolator.Matchers.Proofs.LimitPromises
 import Percolator.Matchers.Proofs.LimitHistory
 import Percolator.Matchers.Proofs.LimitSentences
@@ -30,6 +31,7 @@ theorem propAmm_complete : PropAmmPromises :=
   ⟨onlyFourCalls, initExactlyWhenAllowed, initEffect, someInitSucceeds, exactlyWhenAllowed, effect,
     updateLeavesQuotable, someUpdateSucceeds, quoteExactlyWhenAllowed, quoteEffect, quoteGood, quoteGoodAnswer,
     someQuoteSucceeds, noteExactlyWhenAllowed, noteEffect, Example.someTradeAfterANote, olderIsNeverCheaper,
+    takerPaysAtMostTheWidestDistance,
     ownerStays, onlyNotesWritePrices, notedTimesOnlyMoveForward⟩
 
 open Percolator.LimitBook.Proofs in

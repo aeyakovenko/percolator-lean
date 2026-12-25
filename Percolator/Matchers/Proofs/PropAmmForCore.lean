@@ -43,6 +43,56 @@ def CanServe (d : Quote) (a : MatcherRow) : Prop :=
 def CoreRequest (d : Quote) : Prop :=
   1 ≤ d.count ∧ d.count ≤ 8 ∧ 16 + d.count * 48 ≤ d.ix.size ∧ ∀ j < d.count, CanServe d (d.ask j)
 
+theorem distance_le (d : Quote) (a : MatcherRow) (age : Nat) : d.distance a age ≤ widest d a age := by
+  have halved : d.half a ≤ d.settings.halfSpreadBps.toNat := by
+    unfold Quote.half
+    dsimp only
+    split
+    · exact Nat.le_refl _
+    · exact Nat.sub_le _ _
+  have filled : d.impact a ≤ d.settings.maxFillQty.toNat * d.settings.impactBps.toNat / POS_SCALE.toNat := by
+    refine Nat.div_le_div_right (Nat.mul_le_mul_right _ ?_)
+    refine UInt64.le_iff_toNat_le.mp ?_
+    unfold Quote.filled
+    change (if a.qty ≤ d.settings.maxFillQty then a.qty else d.settings.maxFillQty) ≤ _
+    split
+    · assumption
+    · exact UInt64.le_refl _
+  exact Nat.div_le_div_right (Nat.mul_le_mul_left _
+    (Nat.add_le_add_right (Nat.mul_le_mul_left _ (Nat.add_le_add halved filled)) _))
+
+/-- A noted price that serves is at most `maxAge` old, so its distance is at most the widest one. -/
+theorem distance_le_widest (d : Quote) (a : MatcherRow) (table : ByteArray) (now : Oracle.Now)
+    (market real : UInt64) (age : Nat) (noted : Noted table now market real age)
+    (same : view table = d.settings) : d.distance a age ≤ widestDistance d.settings a.mark.toNat := by
+  obtain ⟨i, -, -, -, young, aged⟩ := noted
+  have old : age ≤ d.settings.maxAge.toNat := by
+    rw [aged, ← same]
+    unfold Percolator.Oracles.Audit.AdapterRead.Young at young
+    unfold Audit.age
+    split at young <;> rename_i pyth
+    · rw [if_pos pyth]
+      omega
+    · rw [if_neg pyth]
+      omega
+  exact Nat.le_trans (distance_le d a age)
+    (Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.add_le_add_left (Nat.mul_le_mul_left _ old) _)))
+
+theorem takerPaysAtMostTheWidestDistance : TakerPaysAtMostTheWidestDistance := by
+  intro d ok j small
+  obtain ⟨⟨-, -, -, quotes, -⟩, -⟩ := quoteEffect d ok
+  obtain ⟨⟨real, age, noted, price⟩, -⟩ := quotes j small
+  have most := distance_le_widest d (d.ask j) _ _ _ _ _ noted rfl
+  refine ⟨real, age, noted, fun buys => ?_, fun sells => ?_⟩
+  · rw [price]
+    unfold Quote.price
+    rw [if_pos buys]
+    omega
+  · rw [price]
+    unfold Quote.price
+    rw [if_neg (fun h => h sells)]
+    omega
+
 theorem allowed_of (d : Quote) (ready : SetUp d) (asked : CoreRequest d) : d.Allowed := by
   obtain ⟨metas, distinct, writable, isContext, paused, fill, listed, half, fits⟩ := ready
   obtain ⟨some_, few, long, served⟩ := asked
@@ -51,24 +101,7 @@ theorem allowed_of (d : Quote) (ready : SetUp d) (asked : CoreRequest d) : d.All
   obtain ⟨old, side, qty, mark, edge, band, real, age, noted, close⟩ := served j small
   have markMost : (d.ask j).mark ≤ MAX_PRICE := UInt64.le_iff_toNat_le.mpr (Nat.le_trans (Nat.le_add_right _ _) edge)
   refine ⟨old, side, qty, mark, markMost, UInt64.le_of_lt band, real, age, noted, ?_⟩
-  have halved : d.half (d.ask j) ≤ d.settings.halfSpreadBps.toNat := by
-    unfold Quote.half
-    dsimp only
-    split
-    · exact Nat.le_refl _
-    · exact Nat.sub_le _ _
-  have filled : d.impact (d.ask j) ≤
-      d.settings.maxFillQty.toNat * d.settings.impactBps.toNat / POS_SCALE.toNat := by
-    refine Nat.div_le_div_right (Nat.mul_le_mul_right _ ?_)
-    refine UInt64.le_iff_toNat_le.mp ?_
-    unfold Quote.filled
-    change (if (d.ask j).qty ≤ d.settings.maxFillQty then (d.ask j).qty else d.settings.maxFillQty) ≤ _
-    split
-    · assumption
-    · exact UInt64.le_refl _
-  have far : d.distance (d.ask j) age ≤ widest d (d.ask j) age :=
-    Nat.div_le_div_right (Nat.mul_le_mul_left _
-      (Nat.add_le_add_right (Nat.mul_le_mul_left _ (Nat.add_le_add halved filled)) _))
+  have far := distance_le d (d.ask j) age
   have positive : 0 < (d.ask j).mark.toNat := UInt64.lt_iff_toNat_lt.mp mark
   have under : (d.ask j).mark.toNat * (d.ask j).bandBps.toNat / BPS_DEN.toNat < (d.ask j).mark.toNat :=
     (Nat.div_lt_iff_lt_mul (show 0 < BPS_DEN.toNat by decide)).mpr

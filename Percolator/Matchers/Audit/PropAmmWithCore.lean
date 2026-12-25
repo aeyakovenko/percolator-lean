@@ -8,7 +8,7 @@ import Percolator.Matchers.Audit.PropAmm
 Your portfolio in Core names a PropAMM context (Op 22). From then on anybody can trade against you without your
 signature, in a trade with a matcher (Op 23). In every other call you are as safe as everybody (`Headline`, 1a and 2a).
 
-Both sentences are about every successful Op 23 in a sane DEX in which you are the maker, and in which the matcher
+All three sentences are about every successful Op 23 in a sane DEX in which you are the maker, and in which the matcher
 of your account is the PropAMM: every call to it that succeeds runs one instruction of that program (`Deployed`).
 An example of a trade that meets all of this: `Core/Proofs/MakerIsSafeExample`.
 
@@ -17,6 +17,8 @@ What a fill COSTS you: the difference of its price to the mark, plus your fee on
 1. Every price is the mark or better for you, no price is old, no fill is larger than your context's limit, and a fill
    costs you at most the market's trading fee.
 2. If your half-spread is at least twice that fee, a fill costs you nothing but rounding.
+3. For the taker: no fill is further beyond the worse of mark and noted price than the widest distance that your
+   settings allow (`widestDistance`).
 
 NOT YET A SENTENCE HERE: that every price is also the real price or better for you, by at least the age part. The
 matcher's own page proves that for every quote (`PropAmm`, `QuoteGood` and `QuoteEffect`). That the matcher reads the
@@ -53,5 +55,15 @@ def SpreadCoversTheFee : Prop := ∀ t : TradeOp23.Call, t.Happened →
   Deployed t.matcher.key PropAmm.entry t.cpi t.linked → ∀ f ∈ t.fills,
   2 * (f.m t.c).tradeFeeBps.toNat ≤ (view t.ctx.old.data).halfSpreadBps.toNat →
   f.cost t.c t.maker.key ≤ (2 * f.qty / POS_SCALE.toNat + 3 : Nat)
+
+/-- **3.** The taker pays at most the widest distance beyond the worse of the mark and the price noted in the context
+before the trade. -/
+def TakerPaysAtMostTheWidestDistance : Prop := ∀ t : TradeOp23.Call, t.Happened →
+  Deployed t.matcher.key PropAmm.entry t.cpi t.linked → ∀ f ∈ t.fills,
+  ∃ i, place t.ctx.old.data (f.m t.c).marketId = some i ∧ notedPrice t.ctx.old.data i ≠ 0 ∧
+    let real := (notedPrice t.ctx.old.data i).toNat
+    let most := widestDistance (view t.ctx.old.data) (f.mark t.c)
+    (if f.seller = t.maker.key then f.price ≤ max (f.mark t.c) real + most
+     else min (f.mark t.c) real ≤ f.price + most)
 
 end Percolator.PropAmm.Audit.WithCore
