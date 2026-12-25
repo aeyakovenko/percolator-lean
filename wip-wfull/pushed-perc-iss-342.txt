@@ -157,3 +157,4 @@ w137-210-pin
 wsol-land
 prop-clock
 wsol-230-proofs
+w137-try
