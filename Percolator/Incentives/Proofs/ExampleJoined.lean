@@ -144,7 +144,7 @@ def locked : Chain := update opened Percolator.Governance.Proofs.Example.newLock
 def proposed : Chain := update locked [mkRealmAcct 50 abiEscBump 1, myProp 0 0]
 def voted : Chain := update proposed
   [myProp 0 600, Percolator.Governance.Proofs.Example.escrow 60, Percolator.Governance.Proofs.Example.record,
-    ⟨abiOwnerKey, systemProgId, 3_329_600, mkZeroBytes 0, false⟩]
+    ⟨abiOwnerKey, systemProgId, 4_382_000, mkZeroBytes 0, false⟩]
 def ended : Chain := { voted with slot := 60 }
 def passedChain : Chain := update ended [myProp 1 600]
 
@@ -282,17 +282,33 @@ theorem transfer : EntryStep I opened (.other splTokenProgId) paid := by
     · have := (token k listed).2
       simp only [Chain.acctOrEmpty, has] at this
       exact ne (owned.symm.trans this)
-  · refine ⟨[abiOwnerKey], fun k member => ?_, fun k a had init => ?_⟩
+  · refine ⟨[abiOwnerKey], fun k member => ?_, fun k a had => ?_⟩
     · simp [ExternalCannotSign, Percolator.Incentives.ExampleProof.dep, Deployment.anyone]
     rcases split k with same | rfl | rfl
-    · exact .inl ⟨a, same.trans had, init, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _, Nat.le_refl _, rfl⟩
+    · rw [same.trans had]
+      exact .same_data rfl (Nat.le_refl _) rfl
     · have is : opened.accts abiOwnTokKey = some (mkSplTokAcct abiOwnTokKey abiOwnerKey 600) := rfl
       cases Option.some.inj (is.symm.trans had)
-      exact .inr (.inl (List.mem_singleton.mpr (by decide +kernel)))
+      exact ⟨fun _ => .inr (.inl (.inl (List.mem_singleton.mpr (by decide +kernel)))),
+        fun mint => absurd mint.2.1 (by decide +kernel)⟩
     · have is : opened.accts abiVaultKey = some (mkSplTokAcct abiVaultKey abiEscAuthKey 0) := rfl
       cases Option.some.inj (is.symm.trans had)
-      refine .inl ⟨mkSplTokAcct abiVaultKey abiEscAuthKey 600, rfl, ⟨rfl, by decide +kernel, by decide +kernel⟩, ?_⟩
-      decide +kernel
+      refine ⟨fun _ => .inl ⟨mkSplTokAcct abiVaultKey abiEscAuthKey 600, rfl, ?_⟩,
+        fun mint => absurd mint.2.1 (by decide +kernel)⟩
+      constructor
+      · exact ⟨rfl, by decide +kernel, .inl (by decide +kernel)⟩
+      · decide +kernel
+      · decide +kernel
+      · decide +kernel
+      · decide +kernel
+      · decide +kernel
+      · decide +kernel
+      · decide +kernel
+      · decide +kernel
+      · exact .inl (by decide +kernel)
+      · exact .inl (by decide +kernel)
+      · exact fun native =>
+          absurd (show (mkSplTokAcct abiVaultKey abiEscAuthKey 0).splIsNative = 0 by decide +kernel) native
 
 /-- What is left of the lock: the escrow. -/
 theorem escrowed : Strangers I paid locked := by
@@ -332,7 +348,7 @@ def asked : Chain := update passedChain [mkRealmAcct 50 abiEscBump 2, rate 0 0]
 /-- The voter votes for it with the coins that are still locked. -/
 def backed : Chain := update asked
   [rate 0 600, Percolator.Governance.Proofs.Example.escrow 110, voteRecord recordKey1 abiOwnerKey,
-    ⟨abiOwnerKey, systemProgId, 1_659_200, mkZeroBytes 0, false⟩]
+    ⟨abiOwnerKey, systemProgId, 3_764_000, mkZeroBytes 0, false⟩]
 
 def askCall : Percolator.Governance.Audit.Propose := gcall 3 3 passedChain vetoProposeAccounts [ratePropKey]
   (createProposalIx SET_RATE 0 5000 abiOtherKey Pubkey.zero) (by decide)

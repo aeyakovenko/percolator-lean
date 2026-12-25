@@ -164,7 +164,7 @@ theorem ready_of (kind : PoolKind) (ins core : Deployment) (c : Chain) (pool : P
       · refine
           { srcOwner := usableInit.1, mintOwner := mintFacts.1, dstOwner := init.1, srcSize := usableInit.2.1
             mintSize := mintFacts.2.1, dstSize := init.2.1, mintInit := mintFacts.2.2.1
-            mintDecimals := mintFacts.2.2.2, srcInit := usableInit.2.2, dstInit := init.2.2, srcMint := usableMint
+            mintDecimals := mintFacts.2.2.2, srcInit := order.unfrozen, dstInit := init.2.2, srcMint := usableMint
             dstMint := mint, srcNative := usableNative, dstNative := native, srcAuthority := usableOwner
             noMatchingDelegate := .inl (by rw [usableDelegate]; decide), debit := ?_, credit := ?_
             srcNonExec := vaultName ▸ order.vault, dstNonExec := exec }

@@ -228,7 +228,7 @@ theorem only_its_crank {ada core : Deployment} {c c' : Chain} {metas : List TxAc
     intro inside
     rcases signedOk _ inside with ⟨-, onCurve⟩ | ⟨pda, -⟩
     · exact onCurve fed.alone.1
-    · exact fed.alone.2.2 pda
+    · exact fed.alone.2.2.1 pda
   have allowed := (AdapterCrankPromises.whoCan.2 d).1 ok
   have itself : d.SignsAsItself := allowed.2.resolve_right fun h => by
     have inside : d.authority.key ∈ sg := h
