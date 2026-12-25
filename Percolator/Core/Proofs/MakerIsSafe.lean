@@ -38,14 +38,15 @@ owns and did not resize is afterwards as that instruction left it. The proof is 
 theorem deployed_ran {program : Pubkey} {entry : Ptr → SolanaM Unit} {cpi : VerifyCpiHandler}
     {linked : List (List UInt8)} {data : List UInt8} {accounts : List (Pubkey × Bool × Bool)} {c₁ c₂ : Chain}
     (deployed : Deployed program entry cpi linked) (called : AfterCall cpi program data accounts c₁ c₂) :
-    ∃ c₀ after, SameContents accounts c₀ c₁ ∧ CalleeRan program entry data accounts c₀ after ∧
+    ∃ c₀ after, SameContents accounts c₀ c₁ ∧ c₀.sysvars = c₁.sysvars ∧
+      CalleeRan program entry data accounts c₀ after ∧
       ∀ k signer, (k, true, signer) ∈ accounts → (c₁.acctOrEmpty k).owner = program →
         (after.acctOrEmpty k).data.size = (c₁.acctOrEmpty k).data.size →
         (c₁.acctOrEmpty k).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat →
           CpiAccountSnapshot.of (c₂.acctOrEmpty k) = CpiAccountSnapshot.of (after.acctOrEmpty k) := by
   obtain ⟨mem, inv, mem', shown, answered, -, passed⟩ := called
-  obtain ⟨c₀, after, same, -, run, held, lengths⟩ := deployed.2 mem inv mem' data accounts c₁ shown answered
-  refine ⟨c₀, after, same, run, fun k signer declared owned unresized small => ?_⟩
+  obtain ⟨c₀, after, same, clock, run, held, lengths⟩ := deployed.2 mem inv mem' data accounts c₁ shown answered
+  refine ⟨c₀, after, same, clock, run, fun k signer declared owned unresized small => ?_⟩
   obtain ⟨i, at_⟩ := List.getElem?_of_mem declared
   have each := congrArg (fun l => l[i]?) shown.infos
   simp only [List.getElem?_map, at_, Option.map_some, Option.map_eq_some_iff] at each
@@ -239,15 +240,15 @@ theorem cost_le_rounding (f : Fill) (c : Chain) (p : Pubkey) (adds : f.adds c p 
   omega
 
 /-- What one fill of a trade through the PropAMM is. `real` is the noted price of the fill's market, `age` its age at
-`now`, the time of the instruction that the matcher ran. -/
+the time of the trade. -/
 structure Quoted (t : Call) (f : Fill) : Prop where
   sides : (f.seller = t.maker.key ∧ f.buyer ≠ t.maker.key) ∨ (f.buyer = t.maker.key ∧ f.seller ≠ t.maker.key)
   active : (f.m t.c).status = STATUS_ACTIVE
   young : Young t.c (f.m t.c)
   limit : f.qty ≤ (PropAmm.Audit.view t.ctx.old.data).maxFillQty.toNat
   spread : (PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat ≤ 10000
-  price : ∃ (now : Percolator.Oracle.Now) (real : UInt64) (age dist : Nat),
-    PropAmm.Audit.Noted t.ctx.old.data now (f.m t.c).marketId real age ∧
+  price : ∃ (real : UInt64) (age dist : Nat),
+    PropAmm.Audit.Noted t.ctx.old.data ⟨t.c.slot, t.c.unixTimestamp⟩ (f.m t.c).marketId real age ∧
     dist ≤ PropAmm.Audit.widestDistance (PropAmm.Audit.view t.ctx.old.data) (f.mark t.c) ∧
     f.mark t.c * ((PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat -
         (PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat / 2) / 10000 ≤ dist ∧
@@ -270,7 +271,7 @@ private theorem quoted (t : Call) (happened : t.Happened)
     obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, owner, -⟩ := accounts
     exact owner
   obtain ⟨c₂, called, kept⟩ := core_call t ok sane
-  obtain ⟨c₀, after, contents, ran, held⟩ := deployed_ran deployed called
+  obtain ⟨c₀, after, contents, clock, ran, held⟩ := deployed_ran deployed called
   obtain ⟨d, dok, dc, dpid, dix, dkey, dafter⟩ := quote_attempt ran
   have listed : (t.ctx.key, true, false) ∈ TradeOp23.given t.ctx.key t.maker.key t.instructions.key :=
     List.mem_cons_self
@@ -335,7 +336,12 @@ private theorem quoted (t : Call) (happened : t.Happened)
   have most := PropAmm.Proofs.distance_le_widest d (TradeOp23.row t.c t.maker.key o).asRow _ _ _ _ _ noted
     settings.symm
   rw [settings] at most
-  refine ⟨?_, live.1, live.2, ?_, spread, d.now, real, age,
+  have now : d.now = ⟨t.c.slot, t.c.unixTimestamp⟩ := by
+    unfold PropAmm.Audit.Quote.now
+    rw [dc, show c₀.slot = t.c.slot from congrArg (·.1) clock,
+      show c₀.unixTimestamp = t.c.unixTimestamp from congrArg (·.2.1) clock]
+  rw [now] at noted
+  refine ⟨?_, live.1, live.2, ?_, spread, real, age,
     d.distance (TradeOp23.row t.c t.maker.key o).asRow age, noted, most, least, aged, ?_, ?_⟩
   · dsimp only
     by_cases buys : o.flag2 = true
@@ -390,7 +396,7 @@ private theorem mark_pos {c : Chain} {m : Rec.Market} (young : Young c m) : 0 < 
 private theorem side {t : Call} {f : Fill} (q : Quoted t f) :
     (if t.maker.key = f.buyer then f.price ≤ f.mark t.c else f.mark t.c ≤ f.price) ∧
       (if f.seller = t.maker.key then f.mark t.c ≤ f.price else f.price ≤ f.mark t.c) ∧ f.price ≠ 0 := by
-  obtain ⟨-, real, -, dist, -, -, -, -, sells, buys⟩ := q.price
+  obtain ⟨real, -, dist, -, -, -, -, sells, buys⟩ := q.price
   have positive : 0 < f.mark t.c := mark_pos q.young
   rcases q.sides with ⟨seller, buyer⟩ | ⟨buyer, seller⟩
   · have price := sells seller
@@ -408,18 +414,11 @@ theorem makerPaysAtMostTheFee : MakerPaysAtMostTheFee := by
   obtain ⟨paid, price, -⟩ := side q
   exact ⟨price, q.active, q.young, q.limit, cost_le_fee f t.c t.maker.key paid⟩
 
-/-- Every price is also the real price or better for the maker, by at least the age part. `now` is the time at which
-the matcher ran; that it is the time of `t.c` is lean-svm #256, and with it this becomes a sentence of the page. -/
-theorem neverWorseThanTheRealPriceAt (t : TradeOp23.Call) (happened : t.Happened)
-    (deployed : Deployed t.matcher.key PropAmm.entry t.cpi t.linked) (f : TradeText.Fill) (mem : f ∈ t.fills) :
-    ∃ (now : Percolator.Oracle.Now) (real : UInt64) (age : Nat),
-      PropAmm.Audit.Noted t.ctx.old.data now (f.m t.c).marketId real age ∧
-      let agePart := f.mark t.c * ((PropAmm.Audit.view t.ctx.old.data).staleCentiBps.toNat * age) / 1000000
-      (if f.seller = t.maker.key then max (f.mark t.c) real.toNat + agePart ≤ f.price
-       else f.price + agePart ≤ min (f.mark t.c) real.toNat) := by
+theorem neverWorseThanTheRealPrice : NeverWorseThanTheRealPrice := by
+  intro t happened deployed f mem
   have q := quoted t happened deployed f mem
-  obtain ⟨now, real, age, dist, noted, -, -, aged, sells, buys⟩ := q.price
-  refine ⟨now, real, age, noted, ?_⟩
+  obtain ⟨real, age, dist, noted, -, -, aged, sells, buys⟩ := q.price
+  refine ⟨real, age, noted, ?_⟩
   dsimp only
   rcases q.sides with ⟨seller, -⟩ | ⟨buyer, seller⟩
   · rw [ite_eq_left seller]
@@ -432,7 +431,7 @@ theorem neverWorseThanTheRealPriceAt (t : TradeOp23.Call) (happened : t.Happened
 theorem takerPaysAtMostTheWidestDistance : TakerPaysAtMostTheWidestDistance := by
   intro t happened deployed f mem
   have q := quoted t happened deployed f mem
-  obtain ⟨now, real, age, dist, noted, most, -, -, sells, buys⟩ := q.price
+  obtain ⟨real, age, dist, noted, most, -, -, sells, buys⟩ := q.price
   obtain ⟨i, at_, price, live, -, -⟩ := noted
   refine ⟨i, at_, price ▸ live, ?_⟩
   dsimp only
@@ -451,7 +450,7 @@ theorem spreadCoversTheFee : SpreadCoversTheFee := by
   obtain ⟨paid, -, priced⟩ := side q
   have spread := q.spread
   refine cost_le_rounding f t.c t.maker.key (adds_le_qty _ _ _) priced paid (by omega) ?_
-  obtain ⟨-, real, -, dist, -, -, far, -, sells, buys⟩ := q.price
+  obtain ⟨real, -, dist, -, -, far, -, sells, buys⟩ := q.price
   have least : f.mark t.c * (f.m t.c).tradeFeeBps.toNat / 10000 ≤ dist :=
     Nat.le_trans (Nat.div_le_div_right (Nat.mul_le_mul_left _ (by omega))) far
   unfold TradeText.Fill.far

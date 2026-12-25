@@ -485,7 +485,7 @@ theorem some_fill {taker maker : Pubkey} {os : List OrderLine} {answer : ByteArr
     (List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem one)), UInt64.lt_iff_toNat_lt.mp positive⟩
 
 /-- A trade through the real PropAMM that fills something, where every filled market has a fee that the half-spread
-covers twice. So the premises of the three sentences (`MakerIsSafe.lean`) hold together. -/
+covers twice. So the premises of the four sentences (`MakerIsSafe.lean`) hold together. -/
 theorem premises : ∃ t : Call, t.Happened ∧ Deployed t.matcher.key PropAmm.entry t.cpi t.linked ∧
     (∃ f ∈ t.fills, 0 < f.qty) ∧ ∀ f ∈ t.fills,
       2 * (f.m t.c).tradeFeeBps.toNat ≤ (PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat := by
