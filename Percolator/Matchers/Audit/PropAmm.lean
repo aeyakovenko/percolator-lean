@@ -22,7 +22,7 @@ the adapter (`AdapterRecord`), note it in the context, trade.
 `InitPropAmm`, accounts `context, owner`, instruction `[0, paused, n, _, halfSpreadBps, impactBps, maxFillQty,
 market_0 .. market_7, maxAge, maxConfBps, staleCentiBps, adapterProgram, adapter_0 .. adapter_7]`: sets a fresh
 context up. Adapter `i` is the one for market `i`. The markets, the adapters and the adapter program are fixed for
-good.
+good; what stands in the adapter places past `n` is never read. `maxAge` must be above 0: it is what stops an old price.
 
 `UpdatePropAmm`, accounts `context, owner`, instruction `[1, paused, _, _, halfSpreadBps, impactBps, maxFillQty,
 maxAge, maxConfBps, staleCentiBps]`: changes the settings.
@@ -117,7 +117,7 @@ def Init.Allowed (d : Init) : Prop :=
   d.metas.length = InitAcc.count ∧ d.Distinct ∧ 404 ≤ d.ix.size ∧
   d.context.signed ∧ d.context.writable ∧ IsRecord d.context.old d.pid 776 0 ∧ d.owner.signed ∧
   d.paused ≤ 1 ∧ 1 ≤ d.count ∧ d.count ≤ 8 ∧ d.halfSpread ≤ BPS_DEN ∧ d.impact ≤ BPS_DEN ∧ 0 < d.maxFill ∧
-  NeverOverflows d.halfSpread d.impact d.maxFill d.maxAge d.staleCentiBps ∧ d.maxConf ≤ BPS_DEN ∧
+  NeverOverflows d.halfSpread d.impact d.maxFill d.maxAge d.staleCentiBps ∧ 0 < d.maxAge ∧ d.maxConf ≤ BPS_DEN ∧
   -- exactly the first `count` market numbers are not zero
   (∀ i < 8, i < d.count.toNat ↔ d.market i ≠ 0) ∧
   -- and no market is listed twice
@@ -165,7 +165,7 @@ def Update.Allowed (d : Update) : Prop :=
   d.metas.length = UpdateAcc.count ∧ d.Distinct ∧ 52 ≤ d.ix.size ∧
   d.context.writable ∧ IsContext d.context.old d.pid ∧
   d.owner.signed ∧ (view d.context.old.data).owner = d.owner.key ∧
-  d.paused ≤ 1 ∧ d.halfSpread ≤ BPS_DEN ∧ d.impact ≤ BPS_DEN ∧ 0 < d.maxFill ∧ d.maxConf ≤ BPS_DEN ∧
+  d.paused ≤ 1 ∧ d.halfSpread ≤ BPS_DEN ∧ d.impact ≤ BPS_DEN ∧ 0 < d.maxFill ∧ 0 < d.maxAge ∧ d.maxConf ≤ BPS_DEN ∧
   NeverOverflows d.halfSpread d.impact d.maxFill d.maxAge d.staleCentiBps
 
 def Update.Effect (d : Update) : Prop :=
@@ -195,7 +195,7 @@ and no quote can overflow. An update does not change how many markets are listed
 8, and lists nothing with 0. A paused context refuses; the owner chose that. -/
 def UpdateLeavesQuotable : Prop := ∀ d : Update, d.ok →
   let new := view d.context.new.data
-  0 < new.maxFillQty ∧ new.halfSpreadBps ≤ BPS_DEN ∧ new.maxConfBps ≤ BPS_DEN ∧
+  0 < new.maxFillQty ∧ 0 < new.maxAge ∧ new.halfSpreadBps ≤ BPS_DEN ∧ new.maxConfBps ≤ BPS_DEN ∧
     NeverOverflows new.halfSpreadBps new.impactBps new.maxFillQty new.maxAge new.staleCentiBps ∧
     new.allowedCount = (view d.context.old.data).allowedCount
 
@@ -380,12 +380,12 @@ def NoteEffect : Prop := ∀ d : Note, d.ok →
   d.Effect ∧ d.context.OnlyDataChanges ∧ d.OnlyChanges [d.context.key] ∧ d.calls = []
 
 /-- **The example of the page.** From a fresh account: set up with a half-spread of 2 basis points and
-`staleCentiBps = 50`, a Pyth price noted, and, after some time, a buy at a price that is by then 4 seconds old.
+`staleCentiBps = 50`, a Pyth price noted, and, some slots later, a buy at a price that is by then 4 seconds old.
 The buyer's mark is below the real price. The buyer pays the real price and 4 basis points of the mark. -/
 def SomeTradeAfterANote : Prop := ∃ (i : Init) (n : Note) (q : Quote) (real : UInt64), i.ok ∧ n.ok ∧ q.ok ∧
   i.halfSpread = 2 ∧ i.impact = 0 ∧ i.staleCentiBps = 50 ∧ n.pyth = true ∧
   n.c.accts = i.committed.accts ∧ n.pid = i.pid ∧ n.context.key = i.context.key ∧
-  q.c.accts = n.committed.accts ∧ q.pid = n.pid ∧ q.context.key = n.context.key ∧
+  q.c.accts = n.committed.accts ∧ n.c.slot < q.c.slot ∧ q.pid = n.pid ∧ q.context.key = n.context.key ∧
   q.count = 1 ∧ (q.ask 0).takerBuys ≠ 0 ∧ (q.ask 0).mark < real ∧
   Noted q.context.old.data q.now (q.ask 0).marketId real 4 ∧
   (quotePrice q.context.new.data 0).toNat = real.toNat + (q.ask 0).mark.toNat * 4 / 10000
