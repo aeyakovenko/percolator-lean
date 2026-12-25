@@ -228,7 +228,7 @@ theorem pay_allowed : pay.Allowed := by
     by rw [none_, Nat.zero_div]; exact Nat.zero_le _⟩
 
 theorem pay_accepted : pay.CoreAccepts := by
-  refine ⟨?_, fun c₁ ⟨_, kept⟩ =>
+  refine ⟨?_, fun c₁ ⟨_, _, kept⟩ =>
     takes (show insCoreProgKey ≠ _ by decide) (show insCoreProgKey ≠ _ by decide) fun a listed => ?_⟩
   · intro a listed
     have plain (k : Pubkey) (member : k ∈ [insDexKey, insMktKey, source, vault]) :

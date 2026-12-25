@@ -164,7 +164,7 @@ theorem works_if (may : d.Allowed) (accepts : d.CoreAccepts) : d.ok := by
         rw [writes]
         simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
         exact ⟨a, b⟩
-      refine asks c₁ ⟨others, fun k => ?_⟩
+      refine asks c₁ ⟨wrote.sysvars, others, fun k => ?_⟩
       by_cases listed : k ∈ (d.writes (deposit d.c.slot) (view d) (plan d)).map Prod.fst
       · obtain ⟨p, member, rfl⟩ := List.mem_map.mp listed
         cases get : d.c.accts p.1 with

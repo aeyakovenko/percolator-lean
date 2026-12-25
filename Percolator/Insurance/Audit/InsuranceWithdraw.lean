@@ -62,9 +62,9 @@ def OnlyCashChanges (kind : PoolKind) (old new : Percolator.Rec.Market) : Prop :
   | .buffer => new = { old with buffer := new.buffer }
 
 /-- `c₁` is what a called program is shown: the pool and the receipt have their new data, of the same length, and
-    everything else is as it was. -/
+    everything else is as it was, and the clock and the rent are the caller's. -/
 def Shown (c c₁ : Chain) (pool receipt : Pubkey) : Prop :=
-  (∀ k, k ≠ pool → k ≠ receipt → c₁.acctOrEmpty k = c.acctOrEmpty k) ∧
+  c₁.sysvars = c.sysvars ∧ (∀ k, k ≠ pool → k ≠ receipt → c₁.acctOrEmpty k = c.acctOrEmpty k) ∧
   ∀ k, c₁.acctOrEmpty k = { c.acctOrEmpty k with data := (c₁.acctOrEmpty k).data } ∧
     (c₁.acctOrEmpty k).data.size = (c.acctOrEmpty k).data.size
 

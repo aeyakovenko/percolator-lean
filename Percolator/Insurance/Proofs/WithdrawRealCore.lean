@@ -203,7 +203,7 @@ theorem coreAccepts (may : d.Allowed) (would : d.CoreWouldPay) (answers : d.Core
     obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, apart, _⟩ := formed
     exact apart
   obtain ⟨core, onChain, isCore, listed, _, data, signed, allowed, ready, setup⟩ :=
-    still d may (ready_of d would) shown.1 fun k => (shown.2 k).2
+    still d may (ready_of d would) shown.2.1 fun k => (shown.2.2 k).2
   have run := Percolator.Core.Audit.PotPayout.runs core allowed ready setup (caller := d.pid)
     (by exact other) (accounts := d.asked) listed (fun key => by
       rw [signed]
@@ -385,7 +385,8 @@ theorem premises_together (natives : ∀ k ∈ [d.vault.key, d.dest.key], (d.c.a
     (ownerless : ∀ k ∈ [d.mkt.key, d.dest.key, d.vault.key], (d.c.acctOrEmpty k).owner ≠ d.pid) :
     CpiPolicyNested d.pid (answering d may would natives) ∧
       Deployed d.core.key Percolator.Core.program (answering d may would natives) [pubkeyToBytes d.core.key] ∧
-      ∀ c₁ : Chain, (∀ k, k ≠ d.pool.key → k ≠ d.receipt.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k) →
+      ∀ c₁ : Chain, c₁.sysvars = d.c.sysvars →
+        (∀ k, k ≠ d.pool.key → k ≠ d.receipt.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k) →
         (∀ k, c₁.acctOrEmpty k = { d.c.acctOrEmpty k with data := (c₁.acctOrEmpty k).data } ∧
           (c₁.acctOrEmpty k).data.size = (d.c.acctOrEmpty k).data.size) →
         Accepts (answering d may would natives) d.core.key d.request d.asked c₁ := by
@@ -435,7 +436,7 @@ theorem premises_together (natives : ∀ k ∈ [d.vault.key, d.dest.key], (d.c.a
     (r b).policy notToken notSystem (writable b)
   change CpiPolicyNested d.pid cpi ∧ Deployed _ _ cpi _ ∧ ∀ c₁ : Chain, _
   refine ⟨⟨fun mem inv known => ?_, fun mem mem' inv other self run => ?_⟩,
-    ⟨List.mem_singleton.mpr rfl, fun mem inv mem' data accounts c₁ shown run => ?_⟩, fun c₁ others same => ?_⟩
+    ⟨List.mem_singleton.mpr rfl, fun mem inv mem' data accounts c₁ shown run => ?_⟩, fun c₁ clock others same => ?_⟩
   · obtain ⟨b, is⟩ := some_ mem inv
     rw [is]
     exact (policy b).1 mem inv known
@@ -466,13 +467,14 @@ theorem premises_together (natives : ∀ k ∈ [d.vault.key, d.dest.key], (d.c.a
         exact others _ is notReceipt
     have here : ∃ b : PoolData d, Presents mem inv d.core.key d.request d.asked (chainAt d b.val) :=
       ⟨b, { shown with
+        sysvars := clock.symm.trans shown.sysvars
         infos := shown.infos.trans (List.map_congr_left fun a member =>
           congrArg CpiAccountSnapshot.of (held a member))
         executable := fun i a info declared found plain =>
           shown.executable i a info declared found ((held a (List.mem_of_getElem? declared)).symm ▸ plain) }⟩
     have core : memReadPubkey mem inv.progKeyPtr = d.core.key :=
       pubkeyToBytes_injective ((memReadBytes_32_eq_pubkeyToBytes_mem _ _).symm.trans shown.program)
-    obtain ⟨written, answered, limits⟩ := (r here.choose).accepts (fun _ _ => rfl) mem inv here.choose_spec
+    obtain ⟨written, answered, limits⟩ := (r here.choose).accepts (fun _ _ => rfl) rfl mem inv here.choose_spec
     refine ⟨written, ?_, limits⟩
     obtain ⟨b', is⟩ := some_ mem inv
     change cpi mem inv = _
@@ -553,9 +555,9 @@ theorem real (kind : PoolKind) : ∃ d : Audit.Withdraw kind,
     rw [payout]
     cases kind
     all_goals rfl
-  have answers : d.CoreAnswers := fun c₁ ⟨others, same⟩ _ _ => by
+  have answers : d.CoreAnswers := fun c₁ ⟨clock, others, same⟩ _ _ => by
     rw [request]
-    exact accepts c₁ others same
+    exact accepts c₁ clock others same
   exact ⟨d, succeeds d may' would' answers, may', would', answers, deployed, WithdrawPremises.covered kind⟩
 
 theorem promises : Withdraw.Promises :=

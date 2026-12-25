@@ -177,7 +177,7 @@ theorem crank : ∃ d : Crank, d.c = ready ∧ d.pid = ada.progId ∧ d.adapter.
     rw [← isLeft]
     exact real.left_written (c₁ := ready) (by
       rw [isStart]
-      exact fun _ _ => rfl) shown run written (a := (market, true, false))
+      exact fun _ _ => rfl) (isStart ▸ rfl) shown run written (a := (market, true, false))
       (by rw [isAccounts]; exact List.mem_cons_self) rfl
   refine ⟨crankOf real.cpi policy, rfl, rfl, rfl, rfl, decided policy, ?_, deployed, rfl, rfl, rfl, back⟩
   refine AdapterCrankReal.succeedsWithTheRealCore _ (allowed policy) (address policy)
@@ -187,9 +187,9 @@ theorem crank : ∃ d : Crank, d.c = ready ∧ d.pid = ada.progId ∧ d.adapter.
   change Accepts real.cpi coreId (Percolator.Oracles.Audit.AdapterCrank.request update)
     (Percolator.Core.Audit.PriceAnswers.asked market authority) c₁
   rw [← isCore, ← isData, ← isAccounts]
-  exact real.accepts fun a _ => by
+  exact real.accepts (fun a _ => by
     rw [isStart]
-    exact wrote.others a.1 List.not_mem_nil
+    exact wrote.others a.1 List.not_mem_nil) (isStart ▸ wrote.sysvars)
 
 #print axioms crank
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Oracles.Proofs.PriceFromTheFeed.Example."

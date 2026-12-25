@@ -99,11 +99,15 @@ def Call.coreAccounts (d : Call) : List (Pubkey × Bool × Bool) :=
     (d.token.key, false, false)]
 def Call.coreData (d : Call) : List UInt8 := IxOp.claimReward :: u64ToLeBytes d.claim
 
+/-- `c₁` is what the core program is shown: the config and the epoch hold anything, everything else is as it was, and
+    the clock and the rent are the caller's. -/
+def Call.Shown (d : Call) (c₁ : Chain) : Prop :=
+  c₁.sysvars = d.c.sysvars ∧ ∀ k, k ≠ d.config.key → k ≠ d.epoch.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k
+
 /-- The core program accepts the claim, whatever the config and the epoch hold by then. This is a sentence about Core,
     about its Op 21 `ClaimReward` with this reward's authority as receiver: it is assumed here, not proved. With the
     real Core it need not be (`ClaimArrives.lean`, sentence 8). -/
-def Call.CoreAccepts (d : Call) : Prop := d.claim ≠ 0 → ∀ c₁ : Chain,
-  (∀ k, k ≠ d.config.key → k ≠ d.epoch.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k) →
+def Call.CoreAccepts (d : Call) : Prop := d.claim ≠ 0 → ∀ c₁, d.Shown c₁ →
   Accepts d.cpi d.core.key d.coreData d.coreAccounts c₁
 
 /-- 1. Nothing else succeeds, also not with fewer or more than ten accounts. -/

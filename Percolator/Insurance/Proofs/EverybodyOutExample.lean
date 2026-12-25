@@ -185,12 +185,12 @@ theorem accepted' : pays'.CoreAccepts := by
     unfold Deposit.request
     rw [kind_, amount_]
     rfl
-  refine ⟨?_, fun c₁ ⟨others, _⟩ => ?_⟩
+  refine ⟨?_, fun c₁ ⟨clock, others, _⟩ => ?_⟩
   · change ∀ a ∈ [before.acctOrEmpty dex, before.acctOrEmpty market, before.acctOrEmpty cleoTokens,
       before.acctOrEmpty vault], a.executable = false
     decide +kernel
   · rw [request_]
-    refine real'.accepts fun a member => ?_
+    refine real'.accepts (fun a member => ?_) clock
     have away : ∀ a ∈ asked', a.1 ≠ insuranceKey ∧ a.1 ≠ second := by decide +kernel
     obtain ⟨notPool, notReceipt⟩ := away a member
     exact (others a.1 notPool notReceipt).trans (old_at a.1 notReceipt)

@@ -50,9 +50,9 @@ def Call.CoreWouldTake (d : Call) : Prop :=
   d.pid ≠ splTokenProgId ∧ ∀ a ∈ d.coreAccounts, (d.c.acctOrEmpty a.1).data.size ≤ MAX_PERMITTED_DATA_LENGTH
 
 /-- ASSUMED about Solana: a call of the real Core that would succeed does succeed (`AnswersIfRuns`), on every chain
-    that Core may be shown: the config and the epoch hold anything, all else is as it was. -/
+    that Core may be shown (`Shown`). -/
 def Call.CoreAnswers (d : Call) : Prop :=
-  ∀ c₁ : Chain, (∀ k, k ≠ d.config.key → k ≠ d.epoch.key → c₁.acctOrEmpty k = d.c.acctOrEmpty k) →
+  ∀ c₁, d.Shown c₁ →
     AnswersIfRuns d.cpi d.pid d.core.key Percolator.Core.program d.coreData d.coreAccounts c₁
 
 /-- 8. With something to claim, an allowed `StartEpoch` succeeds with the real Core: its own visible conditions are
