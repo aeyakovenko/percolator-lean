@@ -14,7 +14,8 @@ open Percolator.PropAmm.Audit in
 def PropAmmPromises : Prop :=
   OnlyFourCalls ∧ InitExactlyWhenAllowed ∧ InitEffect ∧ SomeInitSucceeds ∧ UpdateExactlyWhenAllowed ∧ UpdateEffect ∧
   UpdateLeavesQuotable ∧ SomeUpdateSucceeds ∧ QuoteExactlyWhenAllowed ∧ QuoteEffect ∧ QuoteGood ∧ QuoteGoodAnswer ∧
-  SomeQuoteSucceeds ∧ NoteExactlyWhenAllowed ∧ NoteEffect ∧ SomeTradeAfterANote ∧ OwnerStays ∧ OnlyNotesWritePrices
+  SomeQuoteSucceeds ∧ NoteExactlyWhenAllowed ∧ NoteEffect ∧ SomeTradeAfterANote ∧ OlderIsNeverCheaper ∧
+  OwnerStays ∧ OnlyNotesWritePrices ∧ NotedTimesOnlyMoveForward
 
 open Percolator.LimitBook.Audit in
 /-- Every sentence of the Limit order book. -/

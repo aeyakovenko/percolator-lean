@@ -16,16 +16,18 @@ What a fill COSTS you: the difference of its price to the mark, plus your fee on
 
 1. Every price is the mark or better for you, no price is old, no fill is larger than your context's limit, and a fill
    costs you at most the market's trading fee.
-2. Every price is also the real price or better for you: the price that was noted in this slot from the market's
-   adapter (`PropAmm`, `Note`).
+2. Every price is also the real price or better for you: the price noted last from the market's adapter
+   (`PropAmm`, `Note`), not older than your context's `maxAge`. The older it is, the more the taker pays.
 3. If your half-spread is at least twice that fee, a fill costs you nothing but rounding.
 
 WARNING: the limit holds for each fill, not in all. A taker can trade again, in the same transaction too, as long as
 margins and the market allow. The price impact is per fill too, so splitting an order pays less of it.
-WARNING: the real price is what your adapters' feeds published, and it can be as old as your context's age limit.
-Whoever trades picks among the publications of that age. A noted price holds for the rest of its slot, and two
-different ones can be noted in one slot, one after the other. So if the price moves by more than two half-spreads
-within the age limit, somebody can buy at one and sell at the other. Choose a short age limit.
+WARNING: the real price is what your adapters' feeds published, and it can be as old as your context's `maxAge`. A
+noted price serves until somebody notes a newer one or it is too old, also if the feed has become uncertain or stopped
+in between. Your protection is the age part of the spread (`staleCentiBps`) and a short `maxAge`.
+WARNING: whoever trades chooses whether to note a newer publication. Two publications can be used one after the other;
+that gains only if the price moved by more than both half-spreads and the age part.
+WARNING: ages are as exact as Solana's clock, which can be some seconds off.
 WARNING: while the mark is too far from the real price for any quote to fit the band, or your adapter has no price,
 this matcher refuses. You cannot get out through it there.
 WARNING: the fee is on what you open or take over. With a half-spread under twice the fee you can lose the difference:
@@ -46,10 +48,10 @@ def MakerPaysAtMostTheFee : Prop := ∀ t : TradeOp23.Call, t.Happened →
   (f.m t.c).status = STATUS_ACTIVE ∧ Young t.c (f.m t.c) ∧
   f.qty ≤ (view t.ctx.old.data).maxFillQty.toNat ∧ f.cost t.c t.maker.key ≤ f.fee t.c t.maker.key
 
-/-- **2.** The real price or better: the price noted in this slot, as it stood in your context before the trade. -/
+/-- **2.** The real price or better: the noted price as it stood in your context before the trade, young enough then. -/
 def NeverWorseThanTheRealPrice : Prop := ∀ t : TradeOp23.Call, t.Happened →
   Deployed t.matcher.key PropAmm.entry t.cpi t.linked → ∀ f ∈ t.fills,
-  ∃ real, PropAmm.Audit.Noted t.ctx.old.data t.c.slot (f.m t.c).marketId real ∧
+  ∃ real age, PropAmm.Audit.Noted t.ctx.old.data ⟨t.c.slot, t.c.unixTimestamp⟩ (f.m t.c).marketId real age ∧
     (if f.seller = t.maker.key then real.toNat ≤ f.price else f.price ≤ real.toNat)
 
 /-- **3.** With a spread that covers the fee, a fill costs at most 3 of the smallest units, and 2 more for each
