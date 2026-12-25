@@ -12,9 +12,9 @@ namespace Percolator.Matchers.Audit
 open Percolator.PropAmm.Audit in
 /-- Every sentence of the PropAMM. -/
 def PropAmmPromises : Prop :=
-  OnlyThreeCalls ∧ InitExactlyWhenAllowed ∧ InitEffect ∧ SomeInitSucceeds ∧ UpdateExactlyWhenAllowed ∧ UpdateEffect ∧
+  OnlyFourCalls ∧ InitExactlyWhenAllowed ∧ InitEffect ∧ SomeInitSucceeds ∧ UpdateExactlyWhenAllowed ∧ UpdateEffect ∧
   UpdateLeavesQuotable ∧ SomeUpdateSucceeds ∧ QuoteExactlyWhenAllowed ∧ QuoteEffect ∧ QuoteGood ∧ QuoteGoodAnswer ∧
-  SomeQuoteSucceeds ∧ OwnerStays
+  SomeQuoteSucceeds ∧ NoteExactlyWhenAllowed ∧ NoteEffect ∧ SomeTradeAfterANote ∧ OwnerStays ∧ OnlyNotesWritePrices
 
 open Percolator.LimitBook.Audit in
 /-- Every sentence of the Limit order book. -/

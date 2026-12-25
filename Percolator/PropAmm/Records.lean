@@ -4,14 +4,16 @@ import Percolator.Layout
 /-!
 # The PropAMM's account
 
-A context is 272 bytes: a `Context`, with the eight quote answers at `16 + 16 * j`.
+A context is 704 bytes: a `Context`, with the eight quote answers at `16 + 16 * j`, and after it, for each of the
+eight places of the market list, its adapter's address (from 320), the noted price (from 576) and the slot of that
+price (from 640).
 -/
 set_option autoImplicit false
 
 namespace Percolator.PropAmm
 open LeanSVM LeanSVM.Verify Percolator
 
-def contextSize : UInt64 := 272
+def contextSize : UInt64 := 704
 
 /-- A liquidity provider's quoting settings. The reply header comes first, so the account is also the answer. -/
 svm_struct Context marker "MRET" error Percolator.PErr.invalidMagic where
@@ -34,5 +36,8 @@ svm_struct Context marker "MRET" error Percolator.PErr.invalidMagic where
   | market5       : u64    @ 248
   | market6       : u64    @ 256
   | market7       : u64    @ 264
+  | maxAge        : u64    @ 272
+  | maxConfBps    : u64    @ 280
+  | adapterProg   : pubkey @ 288
 
 end Percolator.PropAmm

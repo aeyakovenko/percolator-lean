@@ -62,7 +62,8 @@ The context signs, so nobody can take it between its creation and this instructi
     return { status := 0, seq := 0, owner := owner, halfSpreadBps := halfSpread, impactBps := impact,
              maxFillQty := maxFill, paused := paused, allowedCount := allowedCount, unused1 := 0, unused2 := 0,
              unused3 := 0, market0 := market0, market1 := market1, market2 := market2, market3 := market3,
-             market4 := market4, market5 := market5, market6 := market6, market7 := market7 }
+             market4 := market4, market5 := market5, market6 := market6, market7 := market7,
+             maxAge := 0, maxConfBps := 0, adapterProg := owner }
   compute := fun r _ => Pure.pure r
   -- the 16 words of the quotes, then the settings with the marker
   fields := fun _ _ _ r => zeroAt 16 16 (by decide) <| Context.init r
