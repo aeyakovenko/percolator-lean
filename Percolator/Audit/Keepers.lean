@@ -15,31 +15,38 @@ import Percolator.Oracles.Audit.EwmaCrank
 /-!
 # What a keeper can and cannot decide
 
+**A keeper cannot choose who is paid, how much, or where the money goes. A keeper can choose when, and in a market
+that cannot pay everybody, who comes first.** The exceptions and the details follow.
+
 A keeper is anybody who sends a call that nobody losing by it has to sign. Core: refresh (10), close a broke (12) or
 dead (13) position, wind a market down (14), resolve it (16), pay a resolved gain (17), close it (26), take over (15,
 only the taker signs). Also: record and crank a price, start and settle a reward epoch, decide and close a proposal,
 apply or veto an incentive proposal, open its pool, move a trailing watermark, ask a PropAMM for a quote, pay into any
 account, open an insurance pool.
 
-**Who is paid, how much and to which account is read from the accounts, not chosen by the keeper,** except:
-
 **A. When.** Whoever lands first fixes the moment, also between two of your own transactions.
-* A broke position: closed (12) at a dip, it is gone; uncalled, it may recover. A refresh at a dip takes the loss from
-  money and lock then. A stranger's payment to you, or refreshing your winning market's losers, can end a takeover.
-* A stale price: a wind-down and a late price are both open. The first counts; a wind-down stays.
-* Everything else: how often a price is cranked, which publications are recorded, the coin supply when votes are
-  counted, what has accrued when an epoch starts, which price a trailing order has seen.
+* If a keeper closes your broke position (12) while the price is down, the position is gone. If nobody calls, it may
+  recover. A refresh while the price is down takes the loss from your money and your lock at that moment.
+* A takeover can end up impossible because a stranger paid money to you first, or because somebody first refreshed the
+  losers of a market in which you are winning.
+* When a price is too old, anybody may start a wind-down, and the oracle's price may still arrive. The first of the two
+  counts, and a wind-down cannot be undone.
+* The same holds elsewhere. The keeper chooses how often a price is cranked, which publications are recorded, at which
+  coin supply the votes are counted, what has accrued when an epoch starts, and which price a trailing order sees.
 
-**B. Order, when there is not enough.** A market that cannot pay every gain pays in the order of refreshes. If everybody
-is paid in the end, the order did not matter (`PaidMeansSameResult`). A refresh can be refused in one order and succeed
-in the other (a hedge). Of passed incentive proposals that need the same room, the first applied gets it (#453).
+**B. Order, when there is not enough.** A market that cannot pay every gain pays in the order of the refreshes. If
+everybody is paid in the end, the order did not matter (`PaidMeansSameResult`). A refresh can be refused in one order
+and succeed in the other, for example for a hedge. When passed incentive proposals need the same room, the one that is
+applied first gets it (#453).
 
-**C. Pay to the keeper,** only: the fee of a takeover (the taker picks whom, which position and how much, so also which
-side of a hedge), and the rent of a failed or veto proposal, to whoever closes it.
+**C. Pay to the keeper.** There are only two kinds. The first is the fee of a takeover: the taker picks whom to take
+over, which position and how much, and so also which side of a hedge goes. The second is the rent of a proposal that
+failed or was a veto, which goes to whoever closes it.
 
-**D. Rounding.** A refresh rounds against the holder by less than 0.000001 for each position, at most about 0.2 USDC a
-day. This can exceed a small position's funding: for 0.1 coin, 0.01 USDC in 8 hours; refreshed after a price in every
-slot, the payer pays 0.072 and the receiver gets 0. The keeper earns none of it; it stays in the market (#452).
+**D. Rounding.** A refresh rounds against the holder by less than 0.000001 for each position, which is at most about
+0.2 USDC a day. For a small position this can be more than its funding. Take 0.1 of a $100 coin and a premium of 0.1%:
+the funding of 8 hours is 0.01 USDC. Refreshed after a price in every slot, the payer pays 0.072 and the receiver gets
+0. The keeper earns none of it; it stays in the market (#452).
 -/
 set_option autoImplicit false
 namespace Percolator.Audit.Keepers
@@ -63,7 +70,8 @@ inductive Refreshes (pid dex : Pubkey) : Chain → List Pubkey → Chain → Pro
   | none (c) : Refreshes pid dex c [] c
   | next (r : PortfolioText.Call IxOp.refreshLeg) {ps c'} : r.Happened → r.pid = pid → r.dex.key = dex →
       Refreshes pid dex r.after ps c' → Refreshes pid dex r.c (r.portfolio.key :: ps) c'
-/-- No gain is left unpaid in a market that pays gains. -/
+/-- No gain is left unpaid in an active market. A refresh pays nothing in the others: a market that winds down pays
+later by `Claim`, once, at the ratio that `Resolve` fixes. -/
 def Paid (c : Chain) (p : Pubkey) : Prop :=
   ∀ l ∈ positions c p, (marketAt c l.market).status = STATUS_ACTIVE → l.posPnl = 0
 /-- **NEW.** From the same chain, two runs of refreshes of the same portfolios, any order and number. If at the end of

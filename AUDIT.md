@@ -20,6 +20,9 @@ is proofs, which a reader does not have to read.
 For all of them but the two test programs: no instruction's checks read past the end of an account
 ([ChecksInside](Percolator/Audit/ChecksInside.lean)).
 
+**Can a keeper cheat me?** A keeper is anybody who sends a call that you do not sign:
+[Keepers](Percolator/Audit/Keepers.lean) says what such a caller can and cannot choose.
+
 A matcher is a program that a portfolio's owner may name. `TestMatcher` and `noop` are for tests and promise nothing.
 
 ## 2. What Core promises
