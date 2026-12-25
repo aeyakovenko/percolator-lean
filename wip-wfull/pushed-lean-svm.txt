@@ -70,3 +70,4 @@ wsol-transfers
 push-252
 rtgaps-182
 e2e-statement
+wsol-230
