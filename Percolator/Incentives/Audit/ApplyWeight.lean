@@ -5,6 +5,10 @@ import Percolator.Incentives.Audit.Vocabulary
 
 The promises of op 12: anybody can apply a passed proposal for a new weight of a target, once, before it expires. The
 payer pays for the mark that stops a second apply.
+
+A proposal reserves nothing when it passes. When two passed proposals need the same room below 100%, the one that is
+applied first gets it, so the caller picks, not the vote. The other can be applied only if room is freed before it
+expires. Voters avoid this by passing a reduction first and waiting until its weight has left the reserve.
 -/
 set_option autoImplicit false
 

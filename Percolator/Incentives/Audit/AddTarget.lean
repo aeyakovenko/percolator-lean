@@ -8,6 +8,10 @@ target's record.
 
 A proposal adds its target once (`ProposalUsedOnce` in `History`, for Percolator's Governance). A new proposal can add
 the same key after a veto.
+
+A proposal reserves nothing when it passes. When two passed proposals need the same room, below 100% or for the last
+free place of a target, the one that is applied first gets it, so the caller picks, not the vote. The other can be
+applied only if room is freed before it expires.
 -/
 set_option autoImplicit false
 
