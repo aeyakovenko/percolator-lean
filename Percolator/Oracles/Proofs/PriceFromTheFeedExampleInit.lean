@@ -52,8 +52,19 @@ def afterInit : ChainAcct :=
 
 def set : Chain := put given_ afterInit
 
-theorem initIs : initCall.committed = set :=
-  committed_put initCall initOk afterInit (by decide) (by decide +kernel)
+theorem initHeld : given_.acctOrEmpty adapter = fresh := by
+  unfold given_
+  rw [holds_put]
+  exact ite_eq_left rfl
+
+theorem initIs : initCall.committed = set := by
+  obtain ⟨⟨found, canonical, record⟩, marker, only, -, -⟩ := AdapterInit.effect initCall initOk
+  obtain rfl : bump = found :=
+    Percolator.Core.Proofs.Story.one_bump Percolator.Oracles.Proofs.AdapterRuns.authority_signs canonical
+  refine committed_put initCall initOk afterInit (by decide) (show (1_000_000 : UInt64) ≠ 0 by decide) ?_
+  exact adapter_now initCall initOk Percolator.Oracles.Proofs.AdapterRuns.fresh initHeld only.2.1
+    (only.2.2.trans (by rw [show initCall.adapter.old = fresh from initHeld]; decide +kernel)) (by decide +kernel)
+    (marker.trans (by decide +kernel)) (record.trans (by adapter_record [afterInit, AdapterInit.Init.record]))
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Oracles.Proofs.PriceFromTheFeed.Example."
 

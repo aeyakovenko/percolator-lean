@@ -107,9 +107,11 @@ section
 variable {cpi : VerifyCpiHandler} (policy : CpiPolicyNested pid cpi)
 
 theorem decided : (crankOf cpi policy).facts.decides = .ok update := by
-  have : (crankOf defaultCpiHandler (defaultCpiHandler_satisfies_cpiPolicyNested pid)).facts.decides = .ok update := by
-    decide +kernel
-  exact this
+  have same (c : Chain) (fits : AgaveTxBounds c crankMetas [] ⟨⟨[1]⟩⟩) : (crankOn c fits cpi policy).facts =
+      (crankOn c fits defaultCpiHandler (defaultCpiHandler_satisfies_cpiPolicyNested pid)).facts := rfl
+  unfold crankOf
+  rw [same]
+  decide +kernel
 
 theorem allowed : (crankOf cpi policy).Allowed := by
   have writable : (crankOf cpi policy).market.writable := by

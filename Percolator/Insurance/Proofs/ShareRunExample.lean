@@ -38,35 +38,44 @@ def base (w : World) (small : Small w) : Audit.Withdraw .insurance where
   policy := defaultCpiHandler_satisfies_cpiPolicyNested _
   unlinked := unlinked_nil
 
-/-- The call with a Core that runs the real program. -/
-theorem leaves (w : World) (small : Small w) (may : (base w small).Allowed)
-    (ready : WithdrawRealCore.Ready (base w small))
-    (natives : ∀ k ∈ [vault, poolTokens], ((chain w).acctOrEmpty k).splIsNative = 0)
-    (ownerless : ∀ k ∈ [market, poolTokens, vault], ((chain w).acctOrEmpty k).owner ≠ insurer) :
-    ∃ d : Audit.Withdraw .insurance, d.ok ∧ d.CoreIsDeployed ∧ d.c = chain w ∧ d.pid = insurer ∧ d.sg = [saver] ∧
-      d.ix = packet ∧ d.metas = metas := by
+/-- A call with a Core that runs the real program. The call is a variable here, so that nothing unfolds its chain. -/
+theorem with_core (b : Audit.Withdraw .insurance) (may : b.Allowed) (ready : WithdrawRealCore.Ready b)
+    (natives : ∀ k ∈ [b.vault.key, b.dest.key], (b.c.acctOrEmpty k).splIsNative = 0)
+    (notToken : b.core.key ≠ splTokenProgId) (notSystem : b.core.key ≠ systemProgId)
+    (ownerless : ∀ k ∈ [b.mkt.key, b.dest.key, b.vault.key], (b.c.acctOrEmpty k).owner ≠ b.pid)
+    (unlinked : PinnedUnlinked [pubkeyToBytes b.core.key]) :
+    ∃ d : Audit.Withdraw .insurance, d.ok ∧ d.CoreIsDeployed ∧ d.c = b.c ∧ d.pid = b.pid ∧ d.sg = b.sg ∧
+      d.ix = b.ix ∧ d.metas = b.metas := by
   obtain ⟨policy, deployed, accepts⟩ :=
-    WithdrawRealCore.premises_together (base w small) may ready natives (show program ≠ splTokenProgId by decide)
-      (show program ≠ systemProgId by decide) ownerless
+    WithdrawRealCore.premises_together b may ready natives notToken notSystem ownerless
   let d : Audit.Withdraw .insurance :=
-    { base w small with
+    { b with
       cpi := WithdrawRealCore.answering _ may ready natives
-      linked := [pubkeyToBytes program]
+      linked := [pubkeyToBytes b.core.key]
       policy := policy
-      unlinked := by
-        unfold PinnedUnlinked
-        decide +kernel }
-  have same := WithdrawRealCore.same_rules (base w small) d.cpi d.linked policy d.unlinked
+      unlinked := unlinked }
+  have same := WithdrawRealCore.same_rules b d.cpi d.linked policy d.unlinked
   have may' : d.Allowed := same.1 may
   have would' : d.CoreWouldPay := WithdrawRealCore.would_of d may' ready
-  have request : d.request = (base w small).request := by
-    have payout : d.payout = (base w small).payout := same.2.symm
+  have request : d.request = b.request := by
+    have payout : d.payout = b.payout := same.2.symm
     unfold Audit.Withdraw.request
     rw [payout]
   have answers : d.CoreAnswers := fun c₁ ⟨others, sizes⟩ _ _ => by
     rw [request]
     exact accepts c₁ others sizes
   exact ⟨d, WithdrawRealCore.succeeds d may' would' answers, deployed, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem leaves (w : World) (small : Small w) (may : (base w small).Allowed)
+    (ready : WithdrawRealCore.Ready (base w small))
+    (natives : ∀ k ∈ [vault, poolTokens], ((chain w).acctOrEmpty k).splIsNative = 0)
+    (ownerless : ∀ k ∈ [market, poolTokens, vault], ((chain w).acctOrEmpty k).owner ≠ insurer) :
+    ∃ d : Audit.Withdraw .insurance, d.ok ∧ d.CoreIsDeployed ∧ d.c = chain w ∧ d.pid = insurer ∧ d.sg = [saver] ∧
+      d.ix = packet ∧ d.metas = metas :=
+  with_core (base w small) may ready natives (show program ≠ splTokenProgId by decide)
+    (show program ≠ systemProgId by decide) ownerless (show PinnedUnlinked [pubkeyToBytes program] by
+      unfold PinnedUnlinked
+      decide +kernel)
 
 def once : World := { buffered with
     insurancePool := insurancePoolOf 1200000000

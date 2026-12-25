@@ -163,23 +163,76 @@ def fresh : ChainAcct :=
 def beside : Chain := put (put (chain created) coreProgram) feedAccount
 def given_ : Chain := put beside fresh
 
-/-- A successful call that can write one account only leaves the chain with that account replaced. So a run has to be
-computed for that account only, and what comes after it speaks of a chain that is written down. -/
+open Percolator.Core.Proofs.Story in
+/-- An adapter has no byte that no field covers: marker and record fix its data. -/
+theorem same_adapter {a b : ByteArray} (sizeA : a.size = Rec.Adapter.size.toNat)
+    (sizeB : b.size = Rec.Adapter.size.toNat) (marker : byteArrayReadU32 a 0 = byteArrayReadU32 b 0)
+    (same : Rec.Adapter.readBytes a = Rec.Adapter.readBytes b) : a = b := by
+  refine same_data (sizeA.trans sizeB.symm) ?_
+  rw [sizeB]
+  simp only [Rec.Adapter.readBytes, Rec.Adapter.mk.injEq] at same
+  obtain ⟨h1, h2, h3, h4, k1, k2, k3, w1, w2, k4, k5, k6, k7, k8, v1, v2, v3, v4, b1, b2, b3, b4, b5, b6, b7, q1, q2, q3,
+    q4, q5, q6, q7, dex, number⟩ := same
+  have head := ((((same32 marker).join (same8 h1)).join (same8 h2)).join (same8 h3)).join (same8 h4)
+  have feed := ((((head.join (sameKey k1)).join (sameKey k2)).join (sameKey k3)).join (same64 w1)).join (same64 w2)
+  have keys := ((((feed.join (sameKey k4)).join (sameKey k5)).join (sameKey k6)).join (sameKey k7)).join (sameKey k8)
+  have average := (((keys.join (same64 v1)).join (same64 v2)).join (same64 v3)).join (same64 v4)
+  have base := ((((((average.join (same64 b1)).join (same64 b2)).join (same64 b3)).join (same64 b4)).join
+    (same64 b5)).join (same64 b6)).join (same64 b7)
+  have quote := ((((((base.join (same64 q1)).join (same64 q2)).join (same64 q3)).join (same64 q4)).join
+    (same64 q5)).join (same64 q6)).join (same64 q7)
+  exact (quote.join (sameKey dex)).join (same64 number)
+
+/-- A byte of `AdapterRuns.bytes`, found without walking the list of bytes: much faster for the kernel. -/
+theorem read_byte (size : Nat) (fields : List (Nat × List UInt8)) (i : Nat) :
+    byteArrayRead (Percolator.Oracles.Proofs.AdapterRuns.bytes size fields) i =
+      if i < size then (fields.findSome? fun f => if f.1 ≤ i then f.2[i - f.1]? else none).getD 0 else 0 := by
+  unfold byteArrayRead Percolator.Oracles.Proofs.AdapterRuns.bytes
+  simp only [ByteArray.size, List.size_toArray, List.length_map, List.length_range]
+  split
+  · next h =>
+    change (List.map _ (List.range size))[i]'(by simpa using h) = _
+    rw [List.getElem_map, List.getElem_range]
+  · rfl
+
+/-- The record that is written in `AdapterRuns.bytes` is this one: compared field by field. `defs` are definitions to
+unfold. -/
+syntax "adapter_record" " [" ident,* "]" : tactic
+macro_rules
+  | `(tactic| adapter_record [$defs,*]) => do
+    let own ← defs.getElems.mapM fun d => `(Lean.Parser.Tactic.simpLemma| $d:ident)
+    `(tactic| (
+      simp only [Percolator.Oracles.Proofs.AdapterRuns.adapterAccount, Rec.Adapter.readBytes, byteArrayReadPubkey,
+        byteArrayReadU64, byteArrayReadU32, read_byte, Rec.Adapter.mk.injEq, $own,*]
+      decide +kernel))
+
+/-- The adapter's account after a call that changes only its data, from the record that the call leaves. -/
+theorem adapter_now {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok)
+    (old : ByteArray) {data : ByteArray}
+    (was : d.c.acctOrEmpty adapter = Percolator.Oracles.Proofs.AdapterRuns.adapterAccount old)
+    (only : d.after.acctOrEmpty adapter =
+      { d.c.acctOrEmpty adapter with data := (d.after.acctOrEmpty adapter).data })
+    (size : (d.after.acctOrEmpty adapter).data.size = Rec.Adapter.size.toNat)
+    (will : data.size = Rec.Adapter.size.toNat)
+    (marker : byteArrayReadU32 (d.after.acctOrEmpty adapter).data 0 = byteArrayReadU32 data 0)
+    (record : Rec.Adapter.readBytes (d.after.acctOrEmpty adapter).data = Rec.Adapter.readBytes data) :
+    d.committed.acctOrEmpty adapter = Percolator.Oracles.Proofs.AdapterRuns.adapterAccount data :=
+  Percolator.Core.Proofs.Story.data_now (o := ⟨pid, 1_000_000, old⟩) (b := ⟨pid, 1_000_000, data⟩) ok was only
+    ⟨rfl, rfl, show (1_000_000 : UInt64) ≠ 0 by decide⟩ (same_adapter size will marker record)
+
+/-- A successful call that can write one account only leaves the chain with that account replaced. So what comes after it
+speaks of a chain that is written down. -/
 theorem committed_put {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok)
-    (a : ChainAcct) (only : ∀ m ∈ d.metas, m.isWritable = true → m.key = a.key)
-    (is : (d.committed.accts a.key).map (fun x => (x.key, x.owner, x.lamports, x.data.data, x.executable)) =
-      some (a.key, a.owner, a.lamports, a.data.data, a.executable)) : d.committed = put d.c a := by
+    (a : ChainAcct) (only : ∀ m ∈ d.metas, m.isWritable = true → m.key = a.key) (live : a.lamports ≠ 0)
+    (is : d.committed.acctOrEmpty a.key = a) : d.committed = put d.c a := by
   have now : d.committed.accts a.key = some a := by
-    obtain ⟨x, there, same⟩ := Option.map_eq_some_iff.mp is
-    simp only [Prod.mk.injEq] at same
-    obtain ⟨k, o, l, data, e⟩ := same
-    rw [there]
-    cases x
-    cases a
-    simp only at k o l data e
-    have data := ByteArray.ext data
-    subst k o l data e
-    rfl
+    cases there : d.committed.accts a.key with
+    | some x =>
+      simp only [Chain.acctOrEmpty, there] at is
+      rw [is]
+    | none =>
+      simp only [Chain.acctOrEmpty, there] at is
+      exact absurd (congrArg (·.lamports) is).symm live
   have accts : d.committed.accts = (put d.c a).accts := by
     funext j
     by_cases same : j = a.key
