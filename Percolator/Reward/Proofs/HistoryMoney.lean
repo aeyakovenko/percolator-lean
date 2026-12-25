@@ -188,7 +188,7 @@ theorem start_call {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (i
     rw [allowed.accounts.1]
     exact ((inv d.config.key).2 ⟨allowed.config.1.2.1, allowed.config.1.2.2⟩).core
   obtain ⟨x, a, b, r⟩ := StartEpoch.ran d ok
-  obtain ⟨count, v, new, -, -, kept⟩ := Handler.ran_signed_tokens (d := dep) (fun _ => startEpoch)
+  obtain ⟨count, v, new, -, -, kept⟩ := Handler.ran_signed_tokens (d := dep) (fun _ => StartEpoch.startChecks)
     (fun _ => StartEpoch.start_safe _) (fun _ => StartEpoch.start_bounded _) StartEpoch.claim_sized
     (unsigned := fun _ _ _ => rfl) d.fits (start_linked d ok) good
   have inputs := r.isInputs count

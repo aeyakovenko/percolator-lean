@@ -131,8 +131,10 @@ open Start in
       BoundEntries.cons token false false BoundEntries.nil)
 
 open Start in
-/-- Op 1 (`StartEpoch`), open to anyone. Ix data: `[1]`. -/
-@[inline] def startEpoch (_now : UInt64) : VerifiedHandlerN 2 (Fin 10) 1 StartRead StartPlan where
+/-- Op 1 (`StartEpoch`), open to anyone. Ix data: `[1]`. After the writes it claims what the market owes, if
+    anything. -/
+@[inline] def startEpoch (signer : PdaSigner (Fin 10)) (_now : UInt64) :
+    LeanSVM.Verify.Handler 2 (Fin 10) 1 StartRead StartPlan where
   targets := fun i => if i = 0 then config else epoch
   specs := [
     (config, { writable := true, owner := .program, minSize := Rec.Reward.size, exactSize := some Rec.Reward.size,
@@ -145,12 +147,13 @@ open Start in
   read := startRead
   compute := startPlan
   fields := fun i a slot b => if i = 0 then startConfigWrites a b else startEpochWrites a slot b
+  after := fun a slot b p => do
+    if a.claim != 0 then claimCall.toAfterSigned signer a slot b p
   event := fun _ _ b => ⟨EVT_EPOCH_START, b.epochId, b.pot, b.virtBids, b.endSlot⟩
 
-/-- `startEpoch`, then `claimCall` signed for the reward authority, if the market owes something. -/
 def handleStartEpoch (input : Ptr) : SolanaM Unit := do
-  unroll_entry (LeanSVM.Verify.Handler.signedEntry (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff)
-    startEpoch claimCall (fun a _ _ => a.claim != 0) PErr.aliasedAccounts (input := input))
+  unroll_entry (LeanSVM.Verify.Handler.entryPda (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff)
+    startEpoch PErr.aliasedAccounts (input := input))
 
 /-- Op 1 takes exactly its ten accounts. -/
 def startEpochEntry : Ptr → SolanaM Unit := LeanSVM.Verify.CheckedDispatch.exactly Start.count handleStartEpoch

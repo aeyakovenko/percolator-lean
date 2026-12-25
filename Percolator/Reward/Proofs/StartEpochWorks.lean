@@ -68,7 +68,7 @@ theorem works : Works := by
         exact A.writable.2.1
       · rw [h]
         exact A.writable.2.2)
-  have sat : ∀ q ∈ (startEpoch d.c.slot).specs, q.2.Sat x q.1 := by
+  have sat : ∀ q ∈ (startChecks d.c.slot).specs, q.2.Sat x q.1 := by
     refine List.forall_mem_cons.2 ⟨
       { signer := fun h => (nomatch h), magic := fun _ _ h => (nomatch h)
         writable := fun _ => writable _ (named.config ▸ List.mem_cons_self ..)
@@ -177,7 +177,7 @@ theorem works : Works := by
     exact A.accounts.1.symm
   have when_ : ((readOf d).claim != 0) = true → d.claim ≠ 0 := fun h => bne_iff_ne.mp h
   obtain ⟨_, _, _, _, _, post, success, _⟩ :=
-    Handler.works_signed (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix) startEpoch (call := claimCall)
+    Handler.works_signed (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix) startChecks (call := claimCall)
       (when_ := fun a _ _ => a.claim != 0) (dupErr := PErr.aliasedAccounts) (start_safe _) (start_bounded _)
       claim_sized dep (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy d.unlinked routed
       (fun _ _ => Or.inl ⟨trivial, id⟩) d.fits count unique

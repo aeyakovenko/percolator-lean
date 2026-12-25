@@ -27,20 +27,20 @@ theorem Ran.data (r : Ran d x a b) (i : Fin 10) : (x.acct i).data = (d.c.acctOrE
 theorem Ran.small (r : Ran d x a b) (i : Fin 10) : (d.c.acctOrEmpty (x.key i)).data.size < 2 ^ 64 :=
   d.key_eq r.saw i ▸ d.small i
 
-theorem Ran.configSat (r : Ran d x a b) : AccountSpec.Sat x Start.config ((startEpoch 0).specs[0]'(by decide)).2 :=
-  r.sat ((startEpoch 0).specs[0]'(by decide)) (List.getElem_mem (by
-    show _ < (startEpoch 0).specs.length
+theorem Ran.configSat (r : Ran d x a b) : AccountSpec.Sat x Start.config ((startChecks 0).specs[0]'(by decide)).2 :=
+  r.sat ((startChecks 0).specs[0]'(by decide)) (List.getElem_mem (by
+    show _ < (startChecks 0).specs.length
     decide))
 
-theorem Ran.epochSat (r : Ran d x a b) : AccountSpec.Sat x Start.epoch ((startEpoch 0).specs[1]'(by decide)).2 :=
-  r.sat ((startEpoch 0).specs[1]'(by decide)) (List.getElem_mem (by
-    show _ < (startEpoch 0).specs.length
+theorem Ran.epochSat (r : Ran d x a b) : AccountSpec.Sat x Start.epoch ((startChecks 0).specs[1]'(by decide)).2 :=
+  r.sat ((startChecks 0).specs[1]'(by decide)) (List.getElem_mem (by
+    show _ < (startChecks 0).specs.length
     decide))
 
 theorem Ran.vaultSat (r : Ran d x a b) :
-    AccountSpec.Sat x Start.quoteVault ((startEpoch 0).specs[2]'(by decide)).2 :=
-  r.sat ((startEpoch 0).specs[2]'(by decide)) (List.getElem_mem (by
-    show _ < (startEpoch 0).specs.length
+    AccountSpec.Sat x Start.quoteVault ((startChecks 0).specs[2]'(by decide)).2 :=
+  r.sat ((startChecks 0).specs[2]'(by decide)) (List.getElem_mem (by
+    show _ < (startChecks 0).specs.length
     decide))
 
 theorem Ran.marketData (r : Ran d x a b) : (x.acct Start.market).data = d.marketData := by

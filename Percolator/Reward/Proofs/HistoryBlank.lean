@@ -183,7 +183,8 @@ theorem start_blank (d : Audit.StartEpoch.Call) (ok : d.ok) (inv : Inv d.pid d.c
   have called : RanCalling StartEpoch.startEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
     rw [← show handleStartEpoch = StartEpoch.startEntry from funext StartEpoch.handle_eq]
     exact inner
-  obtain ⟨count, v, new, -, -, kept⟩ := Handler.ran_signed_ours (fun _ => startEpoch) (fun _ => StartEpoch.start_safe _)
+  obtain ⟨count, v, new, -, -, kept⟩ := Handler.ran_signed_ours (fun _ => StartEpoch.startChecks)
+    (fun _ => StartEpoch.start_safe _)
     (fun _ => StartEpoch.start_bounded _) StartEpoch.claim_sized (unsigned := fun _ _ _ => rfl) d.fits called
   have inputs := r.isInputs count
   have program : x.key claimCall.progSlot = d.core.key := r.named.core

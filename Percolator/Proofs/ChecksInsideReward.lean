@@ -26,10 +26,10 @@ theorem initRewardRow : ChecksInside handleInitReward := by
 
 theorem startEpochRow : ChecksInside startEpochEntry := by
   have same : startEpochEntry = CheckedDispatch.exactly Start.count
-      (Handler.signedEntry (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff) startEpoch claimCall
-        (fun a _ _ => a.claim != 0) PErr.aliasedAccounts) Err.invalidArgument := rfl
+      (Handler.entryPda (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff) startEpoch
+        PErr.aliasedAccounts) Err.invalidArgument := rfl
   rw [same]
-  exact .exactly _ _ (.signedCall _ _ _ _ _ _ _ StartEpoch.start_bounded)
+  exact .exactly _ _ (.signed _ _ _ _ fun _ => StartEpoch.start_bounded)
 
 theorem submitBidRow : ChecksInside handleSubmitBid := by
   have same : handleSubmitBid = CheckedDispatch.exactly Bid.count
