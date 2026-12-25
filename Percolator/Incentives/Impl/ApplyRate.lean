@@ -82,9 +82,4 @@ open RateApplyAcc in
       .pendingMintPropId v.id]
   event := fun v slot out => ⟨4, v.id, slot, out.activate, 0⟩
 
-def applyRateCreate (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.createEntry rateMark applyRate Err.invalidAccountData input)
-
-def applyRateEntry (input : Ptr) : SolanaM Unit := CheckedDispatch.exactly 5 applyRateCreate refused input
-
 end Percolator.Incentives

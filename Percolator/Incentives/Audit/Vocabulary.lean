@@ -4,7 +4,7 @@ import LeanSVM.Verify.PromiseWords
 import LeanSVM.Verify.PromiseCreate
 import LeanSVM.Verify.TokenWords
 import Percolator.Incentives.Records
-import Percolator.Incentives.Impl.Dispatch
+import Percolator.IncentivesModule
 
 /-!
 # Percolator.Incentives.Audit.Vocabulary

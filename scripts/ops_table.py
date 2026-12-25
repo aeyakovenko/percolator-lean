@@ -29,8 +29,6 @@ FOLDERS = {
     'Core': ['Core'], 'Insurance': ['Insurance'], 'Governance': ['Governance'], 'Incentives': ['Incentives'],
     'Reward': ['Reward'], 'Oracles': ['OracleAdapter', 'EwmaOracle'],
     'Matchers': ['PropAmm', 'LimitBook']}
-# programs whose opcode table is not in the program's module
-TABLES = {'Incentives': 'Incentives.Impl.Dispatch'}
 ENTRY = re.compile(r'\bdsl_entry\b|\.(?:entry(?:Timed|Pda)?|createEntry|createAccountEntry|signedEntry)\b')
 BY_HAND = re.compile(r'nextCursor|parseStrict|[uU]npack|Cursor\.fixed|requireNonDup|\bstoreU\d+|\.set_')
 OLD = re.compile(r':\s*(?:\w+\.)*(?:VerifiedHandler(?:Ev|NEv|2)?|Verified(?:Cpi|Close|Create|Tail|Realloc|PostStage)\w*'
@@ -142,7 +140,7 @@ def from_code():
     for program, module in PROGRAMS.items():
         files = sources(module)
         defs = definitions(files, module)
-        table = files[TABLES.get(program, module)]
+        table = files[module]
         # a module with a `dispatch` of its own: only that table, not the ones its handlers choose by
         inner = re.search(r'(?ms)^def dispatch\b.*?(?=^def |^end )', table)
         if inner and rows_of(inner[0], codes):

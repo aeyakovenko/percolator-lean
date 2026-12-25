@@ -1,6 +1,7 @@
+import LeanSVM.Program
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.HandlerCloses
+import LeanSVM.Verify.HandlerClosesForm
 import Percolator.Incentives.Records
 
 /-!
@@ -12,8 +13,7 @@ set_option autoImplicit false
 
 namespace Percolator.Incentives
 
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CallRecord LeanSVM.Verify.VerifiedHandler
-open LeanSVM.Verify.DslMultiWrite
+open LeanSVM
 
 /-- The errors of the handlers. -/
 def badMagic : UInt64 := Err.invalidAccountData

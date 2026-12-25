@@ -1,6 +1,6 @@
 import LeanSVM.Verify.PromiseHistory
 import LeanSVM.Verify.PromiseHandler
-import Percolator.Incentives.Impl.Dispatch
+import Percolator.IncentivesModule
 import Percolator.Incentives.Audit.AddFirst
 import Percolator.Incentives.Audit.AddTarget
 import Percolator.Incentives.Audit.ApplyRate

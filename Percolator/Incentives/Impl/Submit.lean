@@ -1,7 +1,5 @@
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.DispatchRows
-import LeanSVM.Verify.TransactionHandler
 import Percolator.Incentives.Impl.OpenCheckpoint
 
 /-!
@@ -102,7 +100,5 @@ open SubmitAcc in
     else ReceiptCheckpoint.set [.header 0 0 0, .owner v.ownerKey, .lastEpoch v.epoch,
       .lastCountedSlot out.counted, .epochScore out.score]
   event := fun v slot out => ⟨2, v.epoch, slot, out.score, 0⟩
-
-def submitEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly submit getClockSlot 1 input
 
 end Percolator.Incentives

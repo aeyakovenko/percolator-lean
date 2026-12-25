@@ -1,5 +1,5 @@
 import LeanSVM.Verify.PassedWalkAttempt
-import Percolator.Incentives.Impl.Dispatch
+import Percolator.IncentivesModule
 import Percolator.Incentives.Proofs.AddTarget
 
 /-!

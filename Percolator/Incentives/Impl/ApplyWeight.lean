@@ -94,9 +94,4 @@ open WeightApplyAcc in
       [.activeWeight out.inForce, .pendingWeight v.value, .pendingActivateEpoch out.activate, .pendingPropId v.id]
   event := fun v slot out => ⟨12, v.id, slot, out.activate, 0⟩
 
-def applyWeightCreate (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.createEntry weightMark applyWeight Err.invalidAccountData input)
-
-def applyWeightEntry (input : Ptr) : SolanaM Unit := CheckedDispatch.exactly 6 applyWeightCreate refused input
-
 end Percolator.Incentives

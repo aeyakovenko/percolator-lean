@@ -1,6 +1,6 @@
 import LeanSVM.Verify.PromiseHistory
 import Percolator.Governance.Audit.History
-import Percolator.Incentives.Impl.Dispatch
+import Percolator.IncentivesModule
 import Percolator.Incentives.Audit.Vocabulary
 import Percolator.Incentives.Audit.AddTarget
 import Percolator.Incentives.Audit.Claim

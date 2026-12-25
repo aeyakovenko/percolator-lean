@@ -1,7 +1,6 @@
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.HandlerCloses
-import LeanSVM.Verify.DispatchRows
+import LeanSVM.Verify.HandlerClosesForm
 import Percolator.Incentives.Impl.Errors
 
 /-!
@@ -14,7 +13,7 @@ set_option autoImplicit false
 
 namespace Percolator.Incentives
 
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CallRecord LeanSVM.Verify.VerifiedHandler
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslMultiWrite
 
 accounts CloseAcc := applied, payer
@@ -72,8 +71,5 @@ open CloseChk in
 
 @[inline] def closeCheckpoint (now : UInt64) : Handler 1 (Fin CloseChk.count) 2 ChkView Unit :=
   (closeCheckpointBase now).closes 0 CloseChk.owner
-
-def closeAppliedEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly closeApplied getClockSlot 1 input
-def closeCheckpointEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly closeCheckpoint getClockSlot 1 input
 
 end Percolator.Incentives

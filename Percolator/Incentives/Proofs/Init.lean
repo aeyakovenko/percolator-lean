@@ -1,7 +1,7 @@
 import LeanSVM.Verify.HandlerMeetsPda
 import LeanSVM.Verify.PassedWalkAttempt
 import Percolator.Incentives.Audit.Init
-import Percolator.Incentives.Impl.Dispatch
+import Percolator.IncentivesModule
 import Percolator.Incentives.Proofs.AddFirst
 
 /-!

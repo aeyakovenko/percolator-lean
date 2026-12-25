@@ -1,7 +1,6 @@
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.HandlerCloses
-import LeanSVM.Verify.DispatchRows
+import LeanSVM.Verify.HandlerClosesForm
 import Percolator.Incentives.Impl.Errors
 
 /-!
@@ -13,7 +12,7 @@ set_option autoImplicit false
 
 namespace Percolator.Incentives
 
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.CallRecord LeanSVM.Verify.VerifiedHandler
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslMultiWrite
 open ConstructiveChainAuto TxForward
 
@@ -148,9 +147,5 @@ open VetoAddAcc in
 
 @[inline] def vetoAdd (now : UInt64) : Handler 2 (Fin VetoAddAcc.count) 1 AddView (UInt64 × UInt64) :=
   (vetoAddBase now).closes 1 VetoAddAcc.payer
-
-def vetoRateEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly vetoRate getClockSlot 1 input
-def vetoWeightEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly vetoWeight getClockSlot 1 input
-def vetoAddEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly vetoAdd getClockSlot 1 input
 
 end Percolator.Incentives

@@ -1,3 +1,4 @@
+import LeanSVM.Verify.HandlerCloses
 import Percolator.Incentives.Proofs.Shared
 import Percolator.Incentives.Audit.CloseCheckpoint
 

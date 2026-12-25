@@ -1,8 +1,6 @@
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.SignedHandlerForm
-import LeanSVM.Verify.DispatchRows
-import LeanSVM.Verify.TransactionHandler
 import LeanSVM.Verify.TokenWords
 import Percolator.Incentives.Impl.Errors
 
@@ -88,10 +86,5 @@ open ClaimAcc in
     if i = 0 then EpochPool.set [.totalMinted out.minted] else ReceiptCheckpoint.set [.header 1 0 0]
   after := mintTo.toAfterSigned signer
   event := fun v slot out => ⟨3, v.epoch, slot, out.payout, 0⟩
-
-def claimSigned (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.entryPda mintAuthority claim (input := input))
-
-def claimEntry (input : Ptr) : SolanaM Unit := CheckedDispatch.exactly 8 claimSigned Err.invalidArgument input
 
 end Percolator.Incentives

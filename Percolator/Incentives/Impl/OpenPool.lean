@@ -1,7 +1,6 @@
 import LeanSVM.Verify.CreateHandlerForm
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.TypedRecordForm
-import LeanSVM.Verify.DispatchRows
 import Percolator.Incentives.Impl.Errors
 
 /-!
@@ -103,10 +102,5 @@ open PoolAcc in
     else IncentiveTarget.set
       [.activeWeight out.weight, .pendingWeight out.nextWeight, .pendingActivateEpoch out.weightFrom]
   event := fun v slot out => ⟨1, v.epoch, slot, out.cap, 0⟩
-
-def openPoolCreate (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.createEntry newPool openPool Err.invalidAccountData input)
-
-def openPoolEntry (input : Ptr) : SolanaM Unit := CheckedDispatch.exactly 5 openPoolCreate refused input
 
 end Percolator.Incentives

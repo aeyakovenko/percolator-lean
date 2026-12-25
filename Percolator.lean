@@ -33,7 +33,6 @@ import Percolator.Incentives.Impl.ApplyRate
 import Percolator.Incentives.Impl.ApplyWeight
 import Percolator.Incentives.Impl.Claim
 import Percolator.Incentives.Impl.Close
-import Percolator.Incentives.Impl.Dispatch
 import Percolator.Incentives.Impl.Errors
 import Percolator.Incentives.Impl.Init
 import Percolator.Incentives.Impl.OpenCheckpoint
@@ -112,6 +111,7 @@ import Percolator.CommitTx
 import Percolator.Verify.TypedCertifiedPropAmm
 import Percolator.Verify.ImplCheck.EwmaOracle
 import Percolator.Verify.ImplCheck.Governance
+import Percolator.Verify.ImplCheck.Incentives
 import Percolator.Verify.ImplCheck.Insurance
 import Percolator.Verify.ImplCheck.LimitBook
 import Percolator.Verify.ImplCheck.OracleAdapter

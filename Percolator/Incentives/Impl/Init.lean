@@ -1,7 +1,6 @@
 import LeanSVM.Verify.SignedHandlerForm
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.TypedRecordForm
-import LeanSVM.Verify.DispatchRows
 import Percolator.Incentives.Impl.Errors
 import Percolator.Incentives.Records
 
@@ -66,10 +65,5 @@ open InitAcc in
         .maxTargets v.maxTargets, .activeMintBps 10000, .pendingMintBps 0, .pendingMintActivateEpoch 0,
         .targetCount 0, .pendingMintPropId 0, .weightReserve 0]).put 0 0x142434E49
   event := fun v slot _ => ⟨0, v.initMint, slot, v.len, 0⟩
-
-def initChecked (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.entryPda initAuthority (fun _ now => init now) (input := input))
-
-def initEntry (input : Ptr) : SolanaM Unit := CheckedDispatch.exactly 3 initChecked refused input
 
 end Percolator.Incentives
