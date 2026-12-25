@@ -16,22 +16,27 @@ own answer). Anybody may also pay their own money into any portfolio or market, 
 ## The promise
 
 **What a keeper chooses does not decide who is paid, how much, or to which account.** Each of these calls reads that
-from the accounts of the programs. The exceptions below are all there are.
+from the accounts of the programs. The exceptions below are all there are. No sentence here is new: each is on the page
+of its call, which the names in brackets give as examples.
 
-1. **Who calls does not matter.** No condition names the caller. (`Portfolio.OnlyTheStateDecides` and the `Allowed` of
-   each call.)
-2. **A call changes only the accounts that it is about.** (Each page says which; for example
-   `Portfolio.OnlyTheseAccounts`, `SettleEpoch.NothingElseChanges`, `Finalize.Effect`.)
+1. **Who calls does not matter,** except for what C pays the caller, and who pays the rent of a new account.
+   (`Portfolio.OnlyTheStateDecides`, and the `Allowed` of each call. Anybody else can send the same call, but the first
+   one counts.)
+2. **A call changes only the accounts that it is about.** (`Portfolio.OnlyTheseAccounts`,
+   `SettleEpoch.NothingElseChanges`, `Finalize.Effect`, and so on.)
 3. **Doing it twice at once does nothing more.** A portfolio that is up to date stays as it is, a market takes one
    price in a slot, a resolved gain is paid once, an epoch is settled once, a proposal applies once.
-4. **A keeper has no right that you do not have.** Anybody else can send the same call. But the first one counts.
 
 ## The exceptions
 
 **A. When.** A call takes the prices, the slot and the accounts as they are when it lands. Whoever lands first
 decides that moment, also between two of your own transactions.
-* A refresh at a low price can close a position that would have lived through the dip. So an extra refresh is not
-  always harmless. A later price does not bring the position back.
+* Anybody can close a broke position at a dip (12). It would have lived if nobody had called, and a later price does
+  not bring it back.
+* A refresh at a dip takes the loss out of your money and lock then. What comes back later is a gain like any other,
+  which the market may not be able to pay. So an extra refresh is not always harmless.
+* When a price is older than the market allows, anybody may start the wind-down, and the oracle's price may still
+  come. The first of the two counts, and a wind-down cannot be undone.
 * A price crank moves the price by a limited step, so more cranks reach the feed's price sooner. A keeper can also
   trade before or after a crank, in one transaction.
 * A recorder picks which publications the price average sees. (Accepted risk, `AdapterRecord`.)
@@ -44,10 +49,10 @@ decides that moment, also between two of your own transactions.
 **B. Which first, when there is not enough for all.**
 * A market that cannot pay every gain pays in the order of the refreshes. Who is refreshed early gets more, and if the
   market resolves short, the others may get less for good. (`Headline`, "WHAT IS LEFT".)
-* NEW, no sentence says it today: passed incentive proposals that need more weight, or more places for targets, than
+* Not said on any other page: passed incentive proposals that need more weight, or more places for targets, than
   are left apply first come, first served. The keeper picks which of them gets the room.
-* NEW: of two passed proposals for the same rate or weight, applying the newer one first ends the older one. Applying
-  the older one first can put it in force for some epochs.
+* Of two passed proposals for the same rate or weight, applying the newer one first ends the older one. Applying
+  the older one first can put it in force for some epochs. (`ApplyRate.Allowed`)
 
 **C. What the keeper is paid.** Only two things.
 * The fee of a takeover, out of the lock of the position that is taken over (`Takeover.TheFee`). The taker chooses
@@ -55,11 +60,14 @@ decides that moment, also between two of your own transactions.
   position of a hedge the loser loses. Pieces cost no more fee (`Takeover.PiecesCostNoMore`).
 * The rent of a governance proposal that failed or was a veto, to whoever closes it (`CloseProposal.Effect`).
 
-No other call pays for being sent.
+No other call pays for being sent. But a keeper who is also a trader has B for itself. And the order of refreshes
+can decide whether a takeover is possible at all: refreshing the losers of your winning market first protects you
+(`Takeover.CanBeTaken`, WARNING). So a taker's order of calls can make the taker's own fee.
 
 **D. Rounding.** A refresh after a new price rounds against the holder, by less than 0.000001 for each position
 (`Portfolio.BooksOnlyTheResults`). More refreshes round more often: at one new price in every slot, up to about
-0.2 USDC for each position in a day. The keeper gets none of it.
+0.2 USDC for each position in a day. It stays in the market: the caller is not paid it, but winners and insurance of
+a market that is short are helped by it.
 
 ## What this page does not say
 
