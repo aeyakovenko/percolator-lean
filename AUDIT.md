@@ -114,8 +114,9 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   ([ChecksInside](Percolator/Audit/ChecksInside.lean)). Not: address checks, loops after the checks, matcher quotes,
   calls, compiled code ([lean-svm#136](https://github.com/aeyakovenko/lean-svm/issues/136)); `TestMatcher` alone has a
   compiled certificate, for a call with at least one account and none passed twice.
-* **Frozen token accounts.** The promises that money arrives assume that nobody freezes a token account. A mint with a
-  freeze authority, as USDC has, can. A DEX says at setup whether it takes such a mint
+* **Frozen token accounts.** WARNING: whoever holds the freeze authority of the mint (Circle, for USDC) can stop all
+  payments for as long as it wants. The promises that money arrives assume that the vault is not frozen now; that the
+  vault covers what is owed needs no such premise. A DEX says at setup whether it takes such a mint
   ([`allowFreeze`](Percolator/Core/Audit/InitDex.lean)).
 * **Other tokens.** Core, Insurance, Reward and Governance refuse Token-2022. Core also refuses wrapped SOL.
 * **Honest outsiders.** Nothing promises that a price feed or a matcher's quote is good, that somebody will trade

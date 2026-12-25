@@ -1057,20 +1057,16 @@ theorem everyGainPaid_ready {dep : Deployment} {c : Chain} {dex : Pubkey} {trade
   have ss :
     Sane c dep.progId dex ∧
       (OnlyItSigns dep (dexAt c dex).vaultPda →
-        Audit.Headline.VaultUsable c dex ∧ VaultCovers c dep.progId dex (dexAt c dex).vaultPda) :=
+        Audit.Headline.VaultIsThere c dex ∧ VaultCovers c dep.progId dex (dexAt c dex).vaultPda) :=
     by
     have h_use := Proofs.HistoryMoneyAll.staysSane Proofs.Never.opsStep dep c dex reached there
     simp_all only [ne_eq, forall_const, and_self]
   have usable :
-    Audit.Headline.VaultUsable c dex ∧ VaultCovers c dep.progId dex (dexAt c dex).vaultPda :=
+    Audit.Headline.VaultIsThere c dex ∧ VaultCovers c dep.progId dex (dexAt c dex).vaultPda :=
     by
     have h_use := ss
     simp_all only [ne_eq, and_self, imp_self, forall_const]
-  have tok : (c.acctOrEmpty (dexAt c dex).vaultPda).data.size = 165 :=
-    by
-    have h_use := usable
-    simp_all only [ne_eq, VaultUsable, ChainAcct.isInitSplTokenV1, and_true, forall_const, and_self,
-      true_and]
+  have tok : (c.acctOrEmpty (dexAt c dex).vaultPda).data.size = 165 := usable.1.1.2.1
   have ex : Audit.Exact.ExactCounts c dep.progId dex :=
     by
     have h_use := Proofs.Exact.reached_exact_of Proofs.Never.opsStep reached dex

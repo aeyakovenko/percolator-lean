@@ -60,7 +60,7 @@ theorem reached_statuses (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, M
     {c : Chain} (reached : Reached Percolator.Core.program dep c) : Statuses c dep.progId := by
   obtain ⟨entry, ne, c₀, history, fresh, path⟩ := reached
   have start : Reached Percolator.Core.program dep c₀ := ⟨entry, ne, c₀, [], fresh, .nil _⟩
-  have statuses : Statuses c₀ dep.progId := fun d k is => absurd is.1 (fresh k)
+  have statuses : Statuses c₀ dep.progId := fun d k is => absurd is.1 (fresh.unowned k)
   clear entry ne fresh
   induction path with
   | nil => exact statuses

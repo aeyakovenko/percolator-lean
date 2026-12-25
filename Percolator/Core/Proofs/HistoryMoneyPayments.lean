@@ -29,11 +29,9 @@ private theorem read_key {a b : ByteArray} (off : Nat) (same : ∀ i, i < 64 ∨
 /-- A token account of which only the balance moved. -/
 theorem sameVault_of {a b : ChainAcct} (only : LeanSVM.Verify.OnlyBalance a b) (plain : a.splIsNative = 0) : SameVault a b := by
   obtain ⟨owner, size, lamports, same⟩ := only
-  refine ⟨fun init => ?_, ?_, ?_, ?_, ?_, ?_, fun funded => lamports plain ▸ funded⟩
-  · refine ⟨owner.trans init.1, size.trans init.2.1, ?_⟩
-    change byteArrayRead b.data 108 = 1
-    rw [same 108 (by omega)]
-    exact init.2.2
+  refine ⟨fun live => ?_, ?_, ?_, ?_, ?_, ?_, fun funded => lamports plain ▸ funded⟩
+  · have state : b.splState = a.splState := same 108 (by omega)
+    exact ⟨owner.trans live.1, size.trans live.2.1, state ▸ live.2.2⟩
   · exact read_key 0 same (by omega)
   · exact read_key 32 same (by omega)
   · exact read_u32 72 same (by omega)
@@ -105,7 +103,7 @@ theorem pay_step {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {dep : De
     exact ((removed d.c d.committed v).resolve_right fun gone => same.funded funded gone.2.2.1).symm
   refine moneyStep_booked d ok step numbered pid clean news fun x was onlyIts old => ?_
   have usable := old.1
-  have init : (d.c.acctOrEmpty (vaultOf d.c x)).isInitSplTokenV1 := usable.1
+  have init : IsLiveSplAccount (d.c.acctOrEmpty (vaultOf d.c x)) := usable.1
   have self : (d.c.acctOrEmpty (vaultOf d.c x)).splOwner = vaultOf d.c x := usable.2.2.1
   have free : (d.c.acctOrEmpty (vaultOf d.c x)).splDelegateOpt = 0 := usable.2.2.2.1
   have plain : (d.c.acctOrEmpty (vaultOf d.c x)).splIsNative = 0 := usable.2.2.2.2.2
@@ -134,7 +132,7 @@ theorem pay_step {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {dep : De
     · rw [noDelegate] at delegated
       exact absurd delegated (by decide)
   have more : tokens d.c (vaultOf d.c x) ≤ tokens d.after (vaultOf d.c x) := by
-    have after := same.init init
+    have after := same.live init
     rw [tokens_eq (.inl init.1), tokens_eq (.inl after.1), ← stays]
     by_cases isDst : vaultOf d.c x = dst
     · rw [isDst, moved.arrived]

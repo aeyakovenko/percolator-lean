@@ -37,6 +37,7 @@ private theorem dead (m : Pubkey) (member : m ∈ [market, second]) : DeadMarket
 private theorem order : TokenInOrder (chain silent) dex where
   mint := by decide +kernel
   vault := by decide +kernel
+  unfrozen := by decide +kernel
   sizes k := Nat.le_trans (size_le small_silent k) (by decide)
 
 private theorem receives (p : Pubkey) (member : p ∈ [ann, bob, cleo]) : CanReceive (chain silent) dex p (into p) := by

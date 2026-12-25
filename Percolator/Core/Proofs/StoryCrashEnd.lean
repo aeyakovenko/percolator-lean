@@ -108,7 +108,7 @@ theorem goes_broken : Goes dep nothingYet broken := goes_lent.leads to_broken
 
 theorem Goes.reached {w : World} (goes : Goes dep nothingYet w) : Reached Percolator.Core.program dep (chain w) :=
   let ⟨_, path⟩ := goes
-  ⟨rfl, show program ≠ systemProgId by decide, _, _, owns_nothing, path⟩
+  ⟨rfl, show program ≠ systemProgId by decide, _, _, starts_new, path⟩
 
 /-! ### Ann's position is cleared -/
 

@@ -106,18 +106,8 @@ theorem reached_prog_ne_zero {dep : Deployment} {c : Chain}
 
 theorem reached_nil {dep : Deployment} {c₀ : Chain}
     (e : dep.entrypoint = Percolator.Core.program) (ne : dep.progId ≠ systemProgId)
-    (fresh : ∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) :
-    Reached Percolator.Core.program dep c₀ := by
-  simp_all only [ne_eq, Reached, not_false_eq_true, exists_and_left, true_and]
-  apply Exists.intro
-  · apply And.intro; intro k; have fwd : ¬(c₀.acctOrEmpty k).owner = dep.progId := fresh k;
-    (rotate_left 1;
-      (focus {
-          apply Exists.intro
-          · apply LeanSVM.Verify.HistoryPath.nil
-        });
-      rotate_right 1);
-    simp_all only [not_false_eq_true]
+    (fresh : StartsNew dep.progId c₀) : Reached Percolator.Core.program dep c₀ :=
+  ⟨e, ne, c₀, [], fresh, .nil _⟩
 
 theorem owes_fresh (pid dex k : Pubkey) {c₀ : Chain}
     (fresh : ∀ a, (c₀.acctOrEmpty a).owner ≠ pid) : Lent.Owes c₀ pid dex k := by
@@ -136,57 +126,15 @@ theorem due_settled_zero (c : Chain) (k p : Pubkey)
 
 theorem reached_of_path {dep : Deployment} {c₀ b : Chain} {es : List TxEntry}
     (e : dep.entrypoint = Percolator.Core.program) (ne : dep.progId ≠ systemProgId)
-    (fresh : ∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId)
-    (h : HistoryPath (EntryStep dep) c₀ es b) : Reached Percolator.Core.program dep b := by
-  simp_all only [ne_eq, Reached, not_false_eq_true, exists_and_left, true_and]
-  (grind [Reached])
-
-theorem reached_of_snoc {dep : Deployment} {c₀ a b : Chain} {es : List TxEntry} {e : TxEntry}
-    (e_ok : dep.entrypoint = Percolator.Core.program) (ne : dep.progId ≠ systemProgId)
-    (fresh : ∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId)
-    (h : HistoryPath (EntryStep dep) c₀ es a) (step : EntryStep dep a e b) :
-    Reached Percolator.Core.program dep b := by
-  have p : ∃ es', HistoryPath (EntryStep dep) c₀ es' b :=
-    by
-    have h_use := path_snoc h step
-    simp_all only [ne_eq]
-  have h_use :
-    ∀ {x_0 : List TxEntry} {x_1 : Chain},
-      HistoryPath (EntryStep dep) c₀ x_0 x_1 → Reached program dep x_1 :=
-    reached_of_path e_ok ne fresh
-  have fwd : Reached program dep a := h_use h
-  simp_all only [ne_eq]
-  obtain ⟨w, h_1⟩ := p
-  have fwd_1 : Reached program dep b := h_use h_1
-  simp_all only
+    (fresh : StartsNew dep.progId c₀)
+    (h : HistoryPath (EntryStep dep) c₀ es b) : Reached Percolator.Core.program dep b :=
+  ⟨e, ne, c₀, es, fresh, h⟩
 
 theorem reached_step_entry {dep : Deployment} {a b : Chain} {e : TxEntry}
     (ra : Reached Percolator.Core.program dep a) (step : EntryStep dep a e b) :
     Reached Percolator.Core.program dep b := by
-  have h :
-    ∃ c₀ history,
-      (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) ∧ HistoryPath (EntryStep dep) c₀ history a :=
-    by
-    have h_use := ra.2.2
-    simp_all only [ne_eq, exists_and_left]
-  have h_use :
-    ∀ {x_0 : Chain} {x_1 : List TxEntry} {x_2 : Chain} {x_3 : TxEntry} {x_4 : Chain},
-      (∀ (k : Pubkey), (x_0.acctOrEmpty k).owner ≠ dep.progId) →
-        HistoryPath (EntryStep dep) x_0 x_1 x_2 →
-          EntryStep dep x_2 x_3 x_4 → Reached program dep x_4 :=
-    reached_of_snoc ra.1 ra.2.1
-  simp_all only [ne_eq, exists_and_left]
-  obtain ⟨w, h⟩ := h
-  obtain ⟨left, right⟩ := h
-  obtain ⟨w_1, h⟩ := right
-  have fwd : Reached program dep b :=
-    (fun {x_0 : Chain} {x_1 : List TxEntry} {x_2 : Chain} {x_3 : TxEntry} {x_4 : Chain} =>
-        (h_use :
-          (∀ (k : Pubkey), ¬(x_0.acctOrEmpty k).owner = dep.progId) →
-            HistoryPath (EntryStep dep) x_0 x_1 x_2 →
-              EntryStep dep x_2 x_3 x_4 → Reached program dep x_4))
-      left h step
-  simp_all only
+  obtain ⟨entry, ne, c₀, history, fresh, path⟩ := ra
+  exact ⟨entry, ne, c₀, _, fresh, Percolator.Core.Proofs.Never.path_append path (.entry step (.nil _))⟩
 
 theorem reached_step_reap {dep : Deployment} {a : Chain}
     (ra : Reached Percolator.Core.program dep a) :
@@ -333,10 +281,10 @@ theorem reachedWithLosses_owes {dep : Deployment} {dex k : Pubkey} {c : Chain}
   obtain ⟨w, h⟩ := right
   obtain ⟨left_2, right⟩ := h
   obtain ⟨w_1, h⟩ := right
-  have fwd : Lent.Owes w dep.progId k dex := owes_fresh dep.progId k dex left_2
-  have fwd_1 : Lent.Owes w dep.progId dex dex := owes_fresh dep.progId dex dex left_2
-  have fwd_2 : Lent.Owes w dep.progId k k := owes_fresh dep.progId k k left_2
-  have fwd_3 : Lent.Owes w dep.progId dex k := owes_fresh dep.progId dex k left_2
+  have fwd : Lent.Owes w dep.progId k dex := owes_fresh dep.progId k dex left_2.unowned
+  have fwd_1 : Lent.Owes w dep.progId dex dex := owes_fresh dep.progId dex dex left_2.unowned
+  have fwd_2 : Lent.Owes w dep.progId k k := owes_fresh dep.progId k k left_2.unowned
+  have fwd_3 : Lent.Owes w dep.progId dex k := owes_fresh dep.progId dex k left_2.unowned
   have fwd_4 : Reached program dep w := reached_nil left left_1 left_2
   (grind [ReachedWithLossesInFull, reached_nil, owes_fresh, reached_owes])
 

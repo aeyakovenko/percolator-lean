@@ -90,10 +90,10 @@ theorem reached_sane (ops : OpsStep) {dep : Deployment} {c : Chain}
   obtain ⟨entry, ne, c₀, history, fresh, path⟩ := reached
   have start : Reached Percolator.Core.program dep c₀ := ⟨entry, ne, c₀, [], fresh, .nil _⟩
   have numbered : Numbered c₀ dep.progId :=
-    ⟨fun d is => absurd is.1 (fresh d), fun _ k is => absurd is.1 (fresh k), fun _ k is => absurd is.1 (fresh k)⟩
+    ⟨fun d is => absurd is.1 (fresh.unowned d), fun _ k is => absurd is.1 (fresh.unowned k), fun _ k is => absurd is.1 (fresh.unowned k)⟩
   have sane : ∀ dex, Positions.Sane c₀ dep.progId dex := fun dex =>
-    ⟨fun _ _ _ k is => absurd is.1 (fresh k), fun p is => absurd is.1 (fresh p), fun k is => absurd is.1 (fresh k),
-      fun k is => absurd (is.elim (·.2.1) (·.elim (·.1) (·.1))) (fresh k)⟩
+    ⟨fun _ _ _ k is => absurd is.1 (fresh.unowned k), fun p is => absurd is.1 (fresh.unowned p), fun k is => absurd is.1 (fresh.unowned k),
+      fun k is => absurd (is.elim (·.2.1) (·.elim (·.1) (·.1))) (fresh.unowned k)⟩
   have done := along_sane ops (Inv := fun _ => True) path start numbered sane trivial fun _ _ _ _ _ _ _ => trivial
   exact ⟨done.1, done.2.2⟩
 

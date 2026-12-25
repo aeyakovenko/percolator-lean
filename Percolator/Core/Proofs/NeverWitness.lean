@@ -102,7 +102,12 @@ theorem onlyItSigns_holds : ∃ (dep : Deployment) (dex : Pubkey) (c : Chain),
   refine ⟨dep, exampleDex, d.committed, ⟨rfl, show d.pid ≠ Pubkey.zero by rw [pidIs]; decide, before, _, ?_,
     .entry (handOver dep pidIs)
     (.entry create (.nil _))⟩, ?_, ?_⟩
-  · intro k owned
+  · refine ⟨fun k owned => ?_, fun k a found => ?_⟩
+    rotate_left
+    · unfold before InitDex.chain at found
+      simp only at found
+      repeat' split at found
+      all_goals cases found <;> decide
     have pid : exampleProgram ≠ systemProgId := by decide
     have zero : exampleProgram ≠ Pubkey.zero := by decide
     have token : splTokenProgId ≠ exampleProgram := by decide
@@ -131,6 +136,6 @@ theorem onlyItSigns_holds : ∃ (dep : Deployment) (dex : Pubkey) (c : Chain),
       have read : Rec.Dex.readBytes d.dex.new.data = d.dex.after := rfl
       rw [read, data, ← vaultIs]
     rw [at_]
-    exact ⟨rfl, rfl, fun signs => signs rfl⟩
+    exact ⟨rfl, rfl, fun signs => signs rfl, by decide, by decide⟩
 
 end Percolator.Core.Proofs.Never

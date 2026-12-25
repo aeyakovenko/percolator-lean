@@ -44,7 +44,7 @@ theorem deployed_ran {program : Pubkey} {entry : Ptr → SolanaM Unit} {cpi : Ve
         (c₁.acctOrEmpty k).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat →
           CpiAccountSnapshot.of (c₂.acctOrEmpty k) = CpiAccountSnapshot.of (after.acctOrEmpty k) := by
   obtain ⟨mem, inv, mem', shown, answered, -, passed⟩ := called
-  obtain ⟨c₀, after, same, run, held, lengths⟩ := deployed.2 mem inv mem' data accounts c₁ shown answered
+  obtain ⟨c₀, after, same, -, run, held, lengths⟩ := deployed.2 mem inv mem' data accounts c₁ shown answered
   refine ⟨c₀, after, same, run, fun k signer declared owned unresized small => ?_⟩
   obtain ⟨i, at_⟩ := List.getElem?_of_mem declared
   have each := congrArg (fun l => l[i]?) shown.infos

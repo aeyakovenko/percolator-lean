@@ -361,7 +361,7 @@ theorem deployed (r : RealCall) : Deployed r.program r.entry r.cpi [pubkeyToByte
     have each := congrArg (fun l => l[j]?) both
     simp only [List.getElem?_map, at_, Option.map_some] at each
     exact Option.some.inj each
-  refine ⟨r.start, r.left, same, r.ran, fun i a info declared found writable _ =>
+  refine ⟨r.start, r.left, same, ours.sysvars.trans shown.sysvars.symm, r.ran, fun i a info declared found writable _ =>
       written_back r ours i a info declared found writable, fun i a info declared found writable => ?_⟩
   · have member : info ∈ inv.infos := List.mem_of_getElem? found
     have placed := ours.placed member
@@ -391,11 +391,12 @@ theorem deployed (r : RealCall) : Deployed r.program r.entry r.cpi [pubkeyToByte
 
 /-- It accepts the call, on every chain that holds the same in the accounts of the call. -/
 theorem accepts (r : RealCall) {c₁ : Chain}
-    (same : ∀ a ∈ r.accounts, c₁.acctOrEmpty a.1 = r.start.acctOrEmpty a.1) :
+    (same : ∀ a ∈ r.accounts, c₁.acctOrEmpty a.1 = r.start.acctOrEmpty a.1) (clock : c₁.sysvars = r.start.sysvars) :
     Accepts r.cpi r.program r.data r.accounts c₁ := by
   intro mem inv shown
   have ours : Presents mem inv r.program r.data r.accounts r.start :=
     { shown with
+      sysvars := clock.symm.trans shown.sysvars
       infos := shown.infos.trans (List.map_congr_left fun a member =>
         congrArg CpiAccountSnapshot.of (same a member))
       executable := fun i a info declared found plain =>
@@ -408,13 +409,14 @@ theorem accepts (r : RealCall) {c₁ : Chain}
 
 /-- After the call, a writable account of the program that was passed holds what `left` holds. -/
 theorem left_after (r : RealCall) {c₁ c₂ : Chain}
-    (same : ∀ a ∈ r.accounts, c₁.acctOrEmpty a.1 = r.start.acctOrEmpty a.1)
+    (same : ∀ a ∈ r.accounts, c₁.acctOrEmpty a.1 = r.start.acctOrEmpty a.1) (clock : c₁.sysvars = r.start.sysvars)
     (called : AfterCall r.cpi r.program r.data r.accounts c₁ c₂) {a : Pubkey × Bool × Bool} (member : a ∈ r.accounts)
     (writable : a.2.1 = true) (owned : (r.start.acctOrEmpty a.1).owner = r.program) :
     CpiAccountSnapshot.of (c₂.acctOrEmpty a.1) = CpiAccountSnapshot.of (r.left.acctOrEmpty a.1) := by
   obtain ⟨mem, inv, mem', shown, run, -, answered⟩ := called
   have ours : Presents mem inv r.program r.data r.accounts r.start :=
     { shown with
+      sysvars := clock.symm.trans shown.sysvars
       infos := shown.infos.trans (List.map_congr_left fun a member =>
         congrArg CpiAccountSnapshot.of (same a member))
       executable := fun i a info declared found plain =>
@@ -443,13 +445,14 @@ theorem left_after (r : RealCall) {c₁ c₂ : Chain}
 /-- The same for a call that wrote back what it was given, as `accepted_all` tells of a linked callee: the writable
 accounts hold what `left` holds, whoever owns them. -/
 theorem left_written (r : RealCall) {c₁ c₂ : Chain} {mem mem' : UInt64 → UInt8} {inv : CpiInvocation}
-    (same : ∀ a ∈ r.accounts, c₁.acctOrEmpty a.1 = r.start.acctOrEmpty a.1)
+    (same : ∀ a ∈ r.accounts, c₁.acctOrEmpty a.1 = r.start.acctOrEmpty a.1) (clock : c₁.sysvars = r.start.sysvars)
     (shown : Presents mem inv r.program r.data r.accounts c₁) (run : r.cpi mem inv = (0, mem'))
     (back : WrittenBack mem' inv r.accounts c₂) {a : Pubkey × Bool × Bool} (member : a ∈ r.accounts)
     (writable : a.2.1 = true) :
     CpiAccountSnapshot.of (c₂.acctOrEmpty a.1) = CpiAccountSnapshot.of (r.left.acctOrEmpty a.1) := by
   have ours : Presents mem inv r.program r.data r.accounts r.start :=
     { shown with
+      sysvars := clock.symm.trans shown.sysvars
       infos := shown.infos.trans (List.map_congr_left fun a member =>
         congrArg CpiAccountSnapshot.of (same a member))
       executable := fun i a info declared found plain =>
