@@ -13,6 +13,11 @@ open LeanSVM LeanSVM.Verify Percolator.GovernanceModule Percolator.Governance.Au
 
 variable {pid : Pubkey} {signers : List Pubkey} {c c' : Chain}
 
+/-- An account that is not frozen may be. -/
+theorem still {a : ChainAcct} {mint authority : Pubkey} (only : OnlyFor a mint authority) :
+    StillOnlyFor a mint authority :=
+  ⟨⟨only.1.1, only.1.2.1, .inl only.1.2.2⟩, only.2⟩
+
 /-- `e` is an escrow of a realm that names the vault `V`. -/
 def Backed (f : Pubkey → Rec) (V e : Pubkey) : Prop :=
   ∃ E R, f e = .escrow E ∧ f E.realm = .realm R ∧ R.escrowVault = V
@@ -21,13 +26,14 @@ def Backed (f : Pubkey → Rec) (V e : Pubkey) : Prop :=
 structure Full (pid : Pubkey) (c : Chain) : Prop where
   realm : ∀ e E, at_ pid c e = .escrow E → ∃ R, at_ pid c E.realm = .realm R
   vault : ∀ r R, at_ pid c r = .realm R → ∃ authority, AtCanonical (vaultSeeds r) pid authority ∧
-    OnlyFor (c.acctOrEmpty R.escrowVault) R.mint authority
+    StillOnlyFor (c.acctOrEmpty R.escrowVault) R.mint authority
   covers : ∀ V (escrows : List Pubkey), escrows.Nodup → (∀ e ∈ escrows, Backed (at_ pid c) V e) →
     (escrows.map (coinsAt (at_ pid c))).sum ≤ (c.acctOrEmpty V).splAmount.toNat
 
 /-- `b` is `a` with maybe more coins and lamports. -/
 def Kept (a b : ChainAcct) : Prop :=
-  (∀ mint authority, OnlyFor a mint authority → OnlyFor b mint authority) ∧ a.splAmount.toNat ≤ b.splAmount.toNat
+  (∀ mint authority, StillOnlyFor a mint authority → StillOnlyFor b mint authority) ∧
+    a.splAmount.toNat ≤ b.splAmount.toNat
 
 theorem Kept.of_untouched {a b : ChainAcct} (same : Untouched a b) : Kept a b := by
   obtain ⟨same, more⟩ := same
@@ -103,8 +109,8 @@ theorem Full.quiet (full : Full pid c) (change : Change pid signers c c') (coins
     (same : SameStakes (at_ pid c) (at_ pid c'))
     (realms : ∀ r S, at_ pid c' r = .realm S → (∃ R, at_ pid c r = .realm R ∧ R.escrowVault = S.escrowVault ∧
       R.mint = S.mint) ∨ (at_ pid c r = .none ∧ ∃ authority, AtCanonical (vaultSeeds r) pid authority ∧
-        OnlyFor (c.acctOrEmpty S.escrowVault) S.mint authority)) : Full pid c' := by
-  have kept {V mint authority : Pubkey} (only : OnlyFor (c.acctOrEmpty V) mint authority) :
+        StillOnlyFor (c.acctOrEmpty S.escrowVault) S.mint authority)) : Full pid c' := by
+  have kept {V mint authority : Pubkey} (only : StillOnlyFor (c.acctOrEmpty V) mint authority) :
       Kept (c.acctOrEmpty V) (c'.acctOrEmpty V) := .of_untouched (coins V only.1.1)
   constructor
   · intro e F seen
@@ -156,7 +162,8 @@ theorem Full.moves (full : Full pid c) {e r V : Pubkey} {R : GovRealm} {F : Vote
     (old : at_ pid c e = .none ∨ ∃ E, at_ pid c e = .escrow E ∧ E.realm = r) (inRealm : F.realm = r)
     (now : at_ pid c' = put (at_ pid c) e (.escrow F))
     (keeps : ∀ x X, at_ pid c x = .realm X → ∀ authority, AtCanonical (vaultSeeds x) pid authority →
-      OnlyFor (c.acctOrEmpty X.escrowVault) X.mint authority → OnlyFor (c'.acctOrEmpty X.escrowVault) X.mint authority)
+      StillOnlyFor (c.acctOrEmpty X.escrowVault) X.mint authority →
+      StillOnlyFor (c'.acctOrEmpty X.escrowVault) X.mint authority)
     (others : ∀ x X, at_ pid c x = .realm X → X.escrowVault ≠ V →
       (c.acctOrEmpty X.escrowVault).splAmount.toNat ≤ (c'.acctOrEmpty X.escrowVault).splAmount.toNat)
     (enough : (c.acctOrEmpty V).splAmount.toNat + F.amount.toNat ≤
@@ -239,7 +246,7 @@ theorem Full.moves (full : Full pid c) {e r V : Pubkey} {R : GovRealm} {F : Vote
 
 /-- Only the balance of a token account changed, and it was for one authority only: it still is. -/
 theorem OnlyBalance.onlyFor {a b : ChainAcct} (same : OnlyBalance a b) {mint authority : Pubkey}
-    (only : OnlyFor a mint authority) : OnlyFor b mint authority := by
+    (only : StillOnlyFor a mint authority) : StillOnlyFor b mint authority := by
   obtain ⟨owner, size, lamports, bytes⟩ := same
   obtain ⟨⟨owner', size', state⟩, live, isMint, isOwner, delegate, close, native⟩ := only
   have word {off : Nat} (away : off + 4 ≤ 64 ∨ 72 ≤ off) : byteArrayReadU32 b.data off = byteArrayReadU32 a.data off :=
@@ -247,15 +254,16 @@ theorem OnlyBalance.onlyFor {a b : ChainAcct} (same : OnlyBalance a b) {mint aut
   have key {off : Nat} (away : off + 32 ≤ 64 ∨ 72 ≤ off) :
       byteArrayReadPubkey b.data off = byteArrayReadPubkey a.data off :=
     byteArrayReadPubkey_eq_of_bytes fun i small => bytes _ (by omega)
-  exact ⟨⟨owner.trans owner', size.trans size', (bytes 108 (by omega)).trans state⟩, by rwa [lamports native],
+  exact ⟨⟨owner.trans owner', size.trans size', state.imp (bytes 108 (by omega)).trans
+      (bytes 108 (by omega)).trans⟩, by rwa [lamports native],
     (key (by omega)).trans isMint, (key (by omega)).trans isOwner, (word (by omega)).trans delegate,
     (word (by omega)).trans close, (word (by omega)).trans native⟩
 
 /-- Nobody but the program signs for the vault authorities. -/
-def Unsigned (pid : Pubkey) (signers : List Pubkey) : Prop :=
-  ∀ realm k, AtCanonical (vaultSeeds realm) pid k → k ∉ signers
+def Unsigned (pid : Pubkey) (signers : List Pubkey) (c : Chain) : Prop :=
+  ∀ realm R k, at_ pid c realm = .realm R → AtCanonical (vaultSeeds realm) pid k → k ∉ signers
 
-theorem Full.after (full : Full pid c) (change : Change pid signers c c') (unsigned : Unsigned pid signers) :
+theorem Full.after (full : Full pid c) (change : Change pid signers c c') (unsigned : Unsigned pid signers c) :
     Full pid c' := by
   have was {r : Pubkey} {R : GovRealm} (is : at_ pid c r = .realm R) : ∃ R, at_ pid c r = .realm R := ⟨R, is⟩
   have whole := change
@@ -265,7 +273,7 @@ theorem Full.after (full : Full pid c) (change : Change pid signers c c') (unsig
     rw [now] at is
     rcases put_eq is with ⟨rfl, new⟩ | ⟨-, is⟩
     · obtain rfl := Rec.realm.inj new
-      exact .inr ⟨free, authority, address, vault⟩
+      exact .inr ⟨free, authority, address, still vault⟩
     · exact .inl ⟨X, is, rfl, rfl⟩
   | @lock r e mint from_ voter R E held amount realm signed old _ inRealm sum now paid apart others =>
     -- the source belongs to the voter, who signs, so it is no vault
@@ -274,7 +282,7 @@ theorem Full.after (full : Full pid c) (change : Change pid signers c c') (unsig
       obtain ⟨authority, address, only⟩ := full.vault x X is
       rw [here] at only
       rcases paid.allowed with owner | ⟨delegate, -⟩
-      · exact unsigned x authority address (only.2.2.2.1.symm.trans owner ▸ signed)
+      · exact unsigned x X authority is address (only.2.2.2.1.symm.trans owner ▸ signed)
       · exact absurd (only.2.2.2.2.1.symm.trans delegate) (by decide)
     have same {x : Pubkey} {X : GovRealm} (is : at_ pid c x = .realm X) (other : X.escrowVault ≠ R.escrowVault) :
         c'.acctOrEmpty X.escrowVault = c.acctOrEmpty X.escrowVault := by
@@ -369,7 +377,7 @@ theorem Full.after (full : Full pid c) (change : Change pid signers c c') (unsig
 /-- The records stay, and every vault is kept. -/
 theorem Full.kept (full : Full pid c) (same : at_ pid c' = at_ pid c)
     (vaults : ∀ r R authority, at_ pid c r = .realm R → AtCanonical (vaultSeeds r) pid authority →
-      OnlyFor (c.acctOrEmpty R.escrowVault) R.mint authority →
+      StillOnlyFor (c.acctOrEmpty R.escrowVault) R.mint authority →
       Kept (c.acctOrEmpty R.escrowVault) (c'.acctOrEmpty R.escrowVault)) : Full pid c' := by
   constructor
   · rw [same]
@@ -392,8 +400,8 @@ theorem Full.kept (full : Full pid c) (same : at_ pid c' = at_ pid c)
 /-- What the token program leaves of an account that belongs to an address which only this program can sign for. -/
 theorem token_keeps {dep : Deployment} {p k : Pubkey} {mint authority : Pubkey}
     (rules : AgaveExternalIxStep p dep.isOffCurve dep.isProgPda dep.userSigns c c') (token : p = splTokenProgId)
-    (offCurve : dep.isOffCurve authority) (ofProgram : dep.isProgPda authority)
-    (only : OnlyFor (c.acctOrEmpty k) mint authority) : Kept (c.acctOrEmpty k) (c'.acctOrEmpty k) := by
+    (alone : OnlyItSigns dep authority) (single : ¬ MultisigShaped (c.acctOrEmpty authority))
+    (only : StillOnlyFor (c.acctOrEmpty k) mint authority) : Kept (c.acctOrEmpty k) (c'.acctOrEmpty k) := by
   obtain ⟨signers, valid, rule⟩ := rules.splTokenRule token
   cases had : c.accts k with
   | none =>
@@ -403,28 +411,32 @@ theorem token_keeps {dep : Deployment} {p k : Pubkey} {mint authority : Pubkey}
   | some a =>
     have old : c.acctOrEmpty k = a := by simp only [Chain.acctOrEmpty, had]
     rw [old] at only ⊢
-    obtain ⟨isInit, live, -, owner, delegate, close, -⟩ := only
-    rcases rule k a had isInit with ⟨b, now, init, mint', owner', delegate', -, close', -, coins, lamports, native⟩ |
-      signed | ⟨some_, -⟩ | ⟨some_, -⟩
+    obtain ⟨isLive, live, -, owner, delegate, close, plain⟩ := only
+    rcases (rule k a had).account isLive with ⟨b, now, kept⟩ | signed | ⟨some_, -⟩ | ⟨some_, -⟩ | system | burnt
     · have new : c'.acctOrEmpty k = b := by simp only [Chain.acctOrEmpty, now]
       rw [new]
-      refine ⟨fun m authority' only' => ?_, coins⟩
+      refine ⟨fun m authority' only' => ?_, kept.amount.resolve_right fun native => native.1 plain⟩
       obtain ⟨-, -, isMint, isOwner, noDelegate, noClose, notNative⟩ := only'
-      refine ⟨init, fun zero => live ?_, mint'.trans isMint, owner'.trans isOwner, delegate'.trans noDelegate,
-        close'.trans noClose, native.trans notNative⟩
+      refine ⟨kept.still, fun zero => live ?_, kept.mint.trans isMint, kept.owner.trans isOwner,
+        kept.delegateOpt.trans noDelegate, kept.closeOpt.trans noClose, kept.native.trans notNative⟩
+      have lamports := kept.lamports
       rw [zero] at lamports
       exact UInt64.toNat_inj.mp (Nat.le_zero.mp lamports)
-    · exact absurd (.inl ⟨offCurve, ofProgram⟩) (valid _ (owner ▸ signed))
+    · rw [owner] at signed
+      exact absurd (.inl ⟨alone.1, alone.2.1⟩) (valid _ (signed.resolve_right single))
     · exact absurd delegate some_
     · exact absurd close some_
+    · exact absurd (owner.symm.trans system) alone.2.2.2.1
+    · exact absurd (owner.symm.trans burnt) alone.2.2.2.2
 
 theorem other_vault {dep : Deployment} {p k : Pubkey} {mint authority : Pubkey}
-    (step : EntryStep dep c (.other p) c') (offCurve : dep.isOffCurve authority) (ofProgram : dep.isProgPda authority)
-    (only : OnlyFor (c.acctOrEmpty k) mint authority) : Kept (c.acctOrEmpty k) (c'.acctOrEmpty k) := by
+    (step : EntryStep dep c (.other p) c') (alone : OnlyItSigns dep authority)
+    (single : ¬ MultisigShaped (c.acctOrEmpty authority)) (only : StillOnlyFor (c.acctOrEmpty k) mint authority) :
+    Kept (c.acctOrEmpty k) (c'.acctOrEmpty k) := by
   cases step with
   | other _ rules _ =>
     by_cases token : p = splTokenProgId
-    · exact token_keeps rules token offCurve ofProgram only
+    · exact token_keeps rules token alone single only
     · cases had : c.accts k with
       | none =>
         have zero := only.2.1
@@ -438,33 +450,46 @@ theorem other_vault {dep : Deployment} {p k : Pubkey} {mint authority : Pubkey}
         rw [old, new]
         exact .of_untouched ⟨rfl, fun _ => more⟩
 
-theorem unsigned {dep : Deployment} (alone : OnlyItSignsForTheVaults dep) {ms : List TxAccMeta} {signers : List Pubkey}
-    {data : ByteArray} {calls : List CpiCall} (step : EntryStep dep c (.ours ms signers data calls) c') :
-    Unsigned dep.progId signers := by
+/-- An account that is a realm for the proofs is one on the page. -/
+theorem realm_of (live : Live pid c) {r : Pubkey} {R : GovRealm} (is : at_ pid c r = .realm R) :
+    Audit.IsRealm c pid r := by
+  refine ⟨live r (by rw [is]; nofun), ?_⟩
+  unfold at_ look at is
+  split at is
+  · next here => exact here
+  all_goals
+    repeat' split at is
+    all_goals cases is
+
+theorem unsigned {dep : Deployment} (alone : OnlyItSignsForTheVaults dep c) (live : Live dep.progId c)
+    {ms : List TxAccMeta} {signers : List Pubkey} {data : ByteArray} {calls : List CpiCall}
+    (step : EntryStep dep c (.ours ms signers data calls) c') : Unsigned dep.progId signers c := by
   cases step with
   | ours _ signed =>
-    intro realm k address listed
-    obtain ⟨offCurve, -, never⟩ := alone realm k address
+    intro realm R k is address listed
+    obtain ⟨offCurve, -, never, -⟩ := (alone realm k (realm_of live is) address).1
     rcases signed k listed with ⟨-, on⟩ | ⟨signs, -⟩
     · exact on offCurve
     · exact never signs
 
 theorem full_of_path {dep : Deployment} (program : dep.entrypoint = dispatch) (notSystem : dep.progId ≠ systemProgId)
-    (notToken : dep.progId ≠ splTokenProgId) (alone : OnlyItSignsForTheVaults dep) {entries : List TxEntry}
-    (path : HistoryPath (EntryStep dep) c entries c') (live : Live dep.progId c) (full : Full dep.progId c) :
+    (notToken : dep.progId ≠ splTokenProgId) {entries : List TxEntry}
+    (path : HistoryPath (fun a e b => OnlyItSignsForTheVaults dep a ∧ EntryStep dep a e b) c entries c')
+    (live : Live dep.progId c) (full : Full dep.progId c) :
     Full dep.progId c' := by
   induction path with
   | nil => exact full
-  | @entry a b _ e _ step _ ih =>
+  | @entry a b _ e _ both _ ih =>
+    obtain ⟨alone, step⟩ := both
     cases e with
     | ours ms signers data calls =>
       obtain ⟨change, after⟩ := ours_step program notToken step live
-      exact ih after (full.after change (unsigned alone step))
+      exact ih after (full.after change (unsigned alone live step))
     | other p =>
       obtain ⟨same, after⟩ := other_step notSystem step live
-      refine ih after (full.kept same fun r _ authority _ address only => ?_)
-      obtain ⟨offCurve, ofProgram, -⟩ := alone r authority address
-      exact other_vault step offCurve ofProgram only
+      refine ih after (full.kept same fun r _ authority is address only => ?_)
+      obtain ⟨ours, single⟩ := alone r authority (realm_of live is) address
+      exact other_vault step ours single only
   | @reap a _ _ _ ih =>
     obtain ⟨same, after⟩ := reap_step live
     refine ih after (full.kept same fun _ R _ _ _ only => .of_untouched (.same ?_))
@@ -489,11 +514,10 @@ theorem full_of_path {dep : Deployment} (program : dep.entrypoint = dispatch) (n
 /-! ### The sentences -/
 
 theorem theVaultHoldsEveryStake : TheVaultHoldsEveryStake := by
-  intro dep c realm on alone is r vault
-  have live := (OnChain.good on).1
-  obtain ⟨⟨program, notSystem, c₀, _, fresh, path⟩, notToken⟩ := on
+  intro dep c realm on is r vault
+  obtain ⟨program, notSystem, notToken, c₀, _, fresh, path⟩ := on
   have none_ (k : Pubkey) : at_ dep.progId c₀ k = .none := look_foreign (fresh.unowned k)
-  have full : Full dep.progId c := full_of_path program notSystem notToken alone path
+  have full : Full dep.progId c := full_of_path program notSystem notToken path
     (fun k there => absurd (none_ k) there)
     ⟨fun e _ there => (nomatch there.symm.trans (none_ e)), fun x _ there => (nomatch there.symm.trans (none_ x)),
       fun V escrows _ backed => by
