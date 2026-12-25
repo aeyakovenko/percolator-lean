@@ -184,13 +184,13 @@ def adapterWords (r : Made) : Contract.Words :=
 
 /-- The writes of an `InitPropAmm`: the quotes' words, the noted prices, the adapters, then the context. -/
 def written (r : Made) : Contract.Words :=
-  zeroList 16 16 0 ++ (zeroList 584 24 0 ++ (adapterWords r ++ (Context.init r.record).words))
+  Writes.zeroWordList 16 16 [] ++ (Writes.zeroWordList 584 24 [] ++ (adapterWords r ++ (Context.init r.record).words))
 
 theorem init_words (r b : Made) (now : UInt64) : (initHandler.fields 0 r now b).words = written b := rfl
 
-theorem quotes_run : zeroList 16 16 0 = run 16 16 (fun _ => 0) := by decide
+theorem quotes_run : Writes.zeroWordList 16 16 [] = run 16 16 (fun _ => 0) := by decide
 
-theorem notes_run : zeroList 584 24 0 = run 584 24 (fun _ => 0) := by decide
+theorem notes_run : Writes.zeroWordList 584 24 [] = run 584 24 (fun _ => 0) := by decide
 
 theorem adapters_run (x : Inputs (Fin 2)) :
     adapterWords (madeOf x) = run 328 32 (fun m => byteArrayReadU64 x.ix (148 + 8 * m)) := rfl
@@ -205,9 +205,9 @@ theorem context_miss (r : Context) (j : Nat) (away : 16 ≤ j ∧ j + 8 ≤ 144 
 theorem written_fits (r : Made) : Contract.Fits 776 (written r) := by
   intro f member
   rcases List.mem_append.mp member with m | m
-  · exact (show ∀ f ∈ zeroList 16 16 0, f.1.toNat + 8 ≤ 776 by decide) f m
+  · exact (show ∀ f ∈ Writes.zeroWordList 16 16 [], f.1.toNat + 8 ≤ 776 by decide) f m
   rcases List.mem_append.mp m with m | m
-  · exact (show ∀ f ∈ zeroList 584 24 0, f.1.toNat + 8 ≤ 776 by decide) f m
+  · exact (show ∀ f ∈ Writes.zeroWordList 584 24 [], f.1.toNat + 8 ≤ 776 by decide) f m
   rcases List.mem_append.mp m with m | m
   · simp [adapterWords, LeanSVM.Writes.putPubkey, LeanSVM.Writes.putPubkeyWords, LeanSVM.Writes.put,
       LeanSVM.Writes.nil] at m

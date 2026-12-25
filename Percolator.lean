@@ -110,6 +110,7 @@ import Percolator.Incentives.Proofs.VetoWeightWorks
 import Percolator.Incentives.Records
 import Percolator.CommitTx
 import Percolator.Verify.TypedCertifiedPropAmm
+import Percolator.Verify.ImplCheck.PropAmm
 import Percolator.Reward.Audit.StartEpoch
 import Percolator.Reward.Audit.ClaimArrives
 import Percolator.Reward.Impl.StartEpoch

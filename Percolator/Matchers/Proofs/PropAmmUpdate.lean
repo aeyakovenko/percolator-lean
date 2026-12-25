@@ -2,8 +2,8 @@ import LeanSVM.Verify.HandlerMeets
 import LeanSVM.Verify.DslEvent
 import Percolator.Matchers.Audit.PropAmm
 import Percolator.Matchers.Proofs.Declared
-import Percolator.PropAmm.RecordLemmas
-import Percolator.PropAmm.QuoteProof
+import Percolator.PropAmm.Proofs.RecordLemmas
+import Percolator.PropAmm.Proofs.QuoteProof
 import LeanSVM.Verify.WitnessAuto
 import LeanSVM.Verify.HandlerClosesForm
 

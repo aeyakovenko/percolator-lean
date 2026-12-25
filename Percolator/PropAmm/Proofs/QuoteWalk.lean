@@ -1,4 +1,4 @@
-import Percolator.PropAmm.Quote
+import Percolator.PropAmm.Proofs.Discount
 import Percolator.LimitBook.FillStore
 
 /-!

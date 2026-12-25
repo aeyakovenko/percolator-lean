@@ -1,5 +1,6 @@
 import LeanSVM.Verify.DslArith
 import Percolator.Oracle.Impl.AdapterRecordPlan
+import Percolator.Oracle.Impl.Now
 
 /-!
 # Percolator.Oracle.Impl.AdapterCrankPlan
@@ -23,19 +24,6 @@ structure CrankLimits where
   hybrid   : Bool
   /-- `market.maxStaleness`: how long an after-hours average is good. -/
   horizon  : UInt64
-
-/-- Now: the slot and the unix time. -/
-structure Now where
-  slot : UInt64
-  time : UInt64
-
-/-- Age by the feed's own time: seconds for Pyth (at most 30 ahead), slots for the other formats. -/
-@[inline] def freshAt (pyth : Bool) (now : Now) (time maxAge : UInt64) : Bool :=
-  if pyth then
-    let ahead := if time > now.time then time - now.time else 0
-    let age := if time > now.time then 0 else now.time - time
-    ahead <= 30 && age <= maxAge
-  else now.slot >= time && now.slot - time <= maxAge
 
 /-- The side was looked at in this slot, its newest publication is usable, and the stored one is
 still inside the limits now. -/

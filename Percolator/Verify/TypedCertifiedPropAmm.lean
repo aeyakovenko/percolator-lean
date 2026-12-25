@@ -9,8 +9,8 @@ namespace Percolator.Verify.TypedCertifiedPropAmm
 open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.AccountView
 open Percolator Percolator.PropAmm
 open LeanSVM.Verify.CheckedDispatch
-def expectedElfSize : Nat := 20504
-def expectedSha256Hex : String := "18e67cde02b55ef02ceba9f6ab7dbaf67dcd6f055a2bb4af208f08885d1227bd"
+def expectedElfSize : Nat := 20512
+def expectedSha256Hex : String := "6d9eaab88bc5cf15ee1b81a39e8ba99bdc9a1e6f76408c5dd6a89105b4858dfc"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     SolanaM.runEntry (PropAmm.entry input) s = (0, post) ↔ PropAmm.entry input s = .ok () post :=
   runEntry_ok_iff

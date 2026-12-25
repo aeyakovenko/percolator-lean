@@ -1,5 +1,5 @@
 import LeanSVM.Verify.TypedRecord
-import Percolator.PropAmm.Records
+import Percolator.PropAmm.Impl.Records
 
 /-!
 # Read and write lemmas of the PropAMM's record

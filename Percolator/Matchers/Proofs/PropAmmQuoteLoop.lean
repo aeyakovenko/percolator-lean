@@ -1,5 +1,5 @@
 import Percolator.Matchers.Proofs.PropAmmUpdate
-import Percolator.PropAmm.QuoteProof
+import Percolator.PropAmm.Proofs.QuoteProof
 import Percolator.LimitBook.FillView
 import Percolator.Matchers.Proofs.Declared
 

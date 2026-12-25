@@ -1,4 +1,5 @@
-import Percolator.PropAmm.QuoteWalk
+import Percolator.PropAmm.Impl.Handlers
+import Percolator.PropAmm.Proofs.QuoteWalk
 import Percolator.Oracles.Proofs.AdapterRead
 
 /-!

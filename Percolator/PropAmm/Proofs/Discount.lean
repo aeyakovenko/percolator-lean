@@ -1,7 +1,6 @@
-import LeanSVM.Math
 import LeanSVM.Verify.Memory
 import LeanSVM.Verify.UInt64ArithAuto
-import LeanSVM.Verify.DslArithU128Core
+import Percolator.PropAmm.QuoteStep
 
 /-!
 # The PropAMM's discount for offers on both sides, in machine words
@@ -14,41 +13,7 @@ namespace Percolator.PropAmm
 open LeanSVM LeanSVM.Verify
 open LeanSVM.Verify.DslArithU128 (mulHi64 mulHi64_toNat)
 
-/-- A number of up to 128 bits. -/
-structure Notional where
-  hi : UInt64
-  lo : UInt64
-
 def Notional.nat (n : Notional) : Nat := n.hi.toNat * 2 ^ 64 + n.lo.toNat
-
-@[inline] def Notional.le (a b : Notional) : Bool := a.hi < b.hi || (a.hi == b.hi && a.lo <= b.lo)
-
-@[inline] def Notional.addProduct (a : Notional) (qty mark : UInt64) : Notional :=
-  let lo := a.lo + qty * mark
-  ⟨a.hi + mulHi64 qty mark + (if lo < a.lo then 1 else 0), lo⟩
-
-@[inline] def Notional.scale (a : Notional) (factor : UInt64) : Notional :=
-  ⟨a.hi * factor + mulHi64 a.lo factor, a.lo * factor⟩
-
-/-- The largest discount up to `limit` with `sideTotal * discount <= numerator`. -/
-def searchDiscount (sideTotal numerator : Notional) (limit discount bit : UInt64) : UInt64 :=
-  if h : bit > 0 then
-    let candidate := discount + bit
-    let next := if candidate <= limit && (sideTotal.scale candidate).le numerator then candidate else discount
-    searchDiscount sideTotal numerator limit next (bit / 2)
-  else discount
-termination_by bit.toNat
-decreasing_by
-  rw [UInt64.toNat_div]
-  exact Nat.div_lt_self (UInt64.lt_iff_toNat_lt.mp h) (by decide)
-
-/-- The half-spread of the side whose value is `mine`, when the other side's value is `other`. -/
-@[noinline] def discounted (halfSpread : UInt64) (mine other : Notional) : UInt64 :=
-  if (mine.hi ||| mine.lo) == 0 || (other.hi ||| other.lo) == 0 then halfSpread
-  else
-    let half := halfSpread / 2
-    if mine.le other then halfSpread - half
-    else halfSpread - searchDiscount mine (other.scale half) half 0 4096
 
 /-! ## What the words mean -/
 
