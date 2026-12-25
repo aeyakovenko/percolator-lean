@@ -26,10 +26,12 @@ open Percolator.Core.Proofs.KernelRecords Percolator.Core.Proofs.KernelRead
 
 /-! ### The chain -/
 
-/-- A PropAMM context: six requests answered, half-spread 100 bps, no impact, fill limit 5, markets 1 and 2. -/
+/-- A PropAMM context: six requests answered, half-spread 100 bps, no impact, fill limit 5, markets 1 and 2, each with a
+real price of 100 noted in slot 1 that serves for 60 slots. -/
 def context : List UInt8 :=
   [0x4D, 0x52, 0x45, 0x54, 0, 0, 0, 0] ++ u64 6 ++ blank 128 ++ pk 33 ++ u64 100 ++ u64 0 ++ u64 5000000 ++
-    [0, 2, 0, 0, 0, 0, 0, 0] ++ u64 1 ++ u64 2 ++ blank 48
+    [0, 2, 0, 0, 0, 0, 0, 0] ++ u64 1 ++ u64 2 ++ blank 48 ++ u64 60 ++ u64 100 ++ u64 0 ++ blank 288 ++
+    u64 100000000 ++ u64 100000000 ++ blank 48 ++ u64 1 ++ u64 1 ++ blank 112
 
 def chain : Chain := WitnessAuto.mkChain 1 (accountsWith context)
 
@@ -188,11 +190,29 @@ theorem quoteCode : 0 < (⟨bytes.toArray⟩ : ByteArray).size ∧ byteArrayRead
 
 def quote : PropAmm.Audit.Quote := quoteOn chain bytes quoteFits quoteCode
 
+/-- Both markets have their noted price in this slot. -/
+theorem noted (j : Nat) (h : j < 2) :
+    PropAmm.Audit.Noted quote.context.old.data quote.now (quote.ask j).marketId 100000000 0 := by
+  have one : j = 0 ∨ j = 1 := by omega
+  refine ⟨j, ?_⟩
+  unfold Percolator.Oracles.Audit.AdapterRead.Young
+  rcases one with rfl | rfl
+  all_goals decide +kernel
+
 theorem quote_allowed : quote.Allowed := by
-  unfold PropAmm.Audit.Quote.Allowed Attempt.Distinct PropAmm.Audit.IsContext IsRecord
+  unfold PropAmm.Audit.Quote.Allowed Attempt.Distinct PropAmm.Audit.IsContext IsRecord PropAmm.Audit.NeverOverflows
+  have count : quote.count = 2 := by decide +kernel
   have rows : ∀ j < quote.count, quote.Answerable (quote.ask j) := by
-    unfold PropAmm.Audit.Quote.Answerable PropAmm.Audit.Quote.Listed
-    decide +kernel
+    intro j small
+    rw [count] at small
+    have each : ∀ j < 2, (quote.ask j).oldPrice = 0 ∧ (quote.ask j).takerBuys ≤ 1 ∧ 0 < (quote.ask j).qty ∧
+        0 < (quote.ask j).mark ∧ (quote.ask j).mark ≤ MAX_PRICE ∧ (quote.ask j).bandBps ≤ BPS_DEN := by
+      decide +kernel
+    have fits : ∀ j < 2, PropAmm.Audit.Quote.Fits (quote.ask j) (quote.price (quote.ask j) 100000000 0) := by
+      unfold PropAmm.Audit.Quote.Fits
+      decide +kernel
+    obtain ⟨old, side, qty, mark, most, band⟩ := each j small
+    exact ⟨old, side, qty, mark, most, band, 100000000, 0, noted j small, fits j small⟩
   exact ⟨rfl, by decide +kernel, by decide +kernel, rfl, by decide +kernel, by decide +kernel, by decide +kernel,
     by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
     rows⟩
@@ -202,7 +222,7 @@ theorem quote_ok : quote.ok := (PropAmm.Proofs.quoteExactlyWhenAllowed.2 quote).
 /-- The quote writes only its context, and there only data. -/
 theorem quote_keeps :
     quote.committed.acctOrEmpty (key 41) = quote.context.new ∧
-    quote.context.new.lamports = 1 ∧ quote.context.new.owner = key 40 ∧ quote.context.new.data.size = 272 ∧
+    quote.context.new.lamports = 1 ∧ quote.context.new.owner = key 40 ∧ quote.context.new.data.size = 776 ∧
     ∀ k, k ≠ key 41 → quote.committed.acctOrEmpty k = chain.acctOrEmpty k := by
   obtain ⟨-, data, only, -⟩ := PropAmm.Proofs.quoteEffect quote quote_ok
   obtain ⟨-, same, size⟩ := data
@@ -313,14 +333,15 @@ theorem quote_words (j : Nat) (h : j < 8) :
         byteArrayReadU64 ⟨⟨quotes⟩⟩ (MatcherAnswerAt.qty j) := by
   obtain ⟨⟨-, -, -, asked, rest, -⟩, -⟩ := PropAmm.Proofs.quoteEffect quote quote_ok
   have count : quote.count = 2 := by decide +kernel
-  have computed : ∀ j < 2, quote.price (quote.ask j) = (byteArrayReadU64 ⟨⟨quotes⟩⟩ (16 + 16 * j)).toNat ∧
+  have computed : ∀ j < 2, quote.price (quote.ask j) 100000000 0 = (byteArrayReadU64 ⟨⟨quotes⟩⟩ (16 + 16 * j)).toNat ∧
       quote.filled (quote.ask j) = byteArrayReadU64 ⟨⟨quotes⟩⟩ (24 + 16 * j) := by decide +kernel
   have unused : ∀ j < 8, 2 ≤ j →
       byteArrayReadU64 quote.context.old.data (16 + 16 * j) = byteArrayReadU64 ⟨⟨quotes⟩⟩ (16 + 16 * j) ∧
       byteArrayReadU64 quote.context.old.data (24 + 16 * j) = byteArrayReadU64 ⟨⟨quotes⟩⟩ (24 + 16 * j) := by
     decide +kernel
   by_cases used : j < 2
-  · obtain ⟨price, qty⟩ := asked j (count ▸ used)
+  · obtain ⟨⟨real, age, found, price⟩, qty⟩ := asked j (count ▸ used)
+    obtain ⟨rfl, rfl⟩ := PropAmm.Proofs.noted_unique (noted j used) found
     exact ⟨UInt64.toNat_inj.mp (price.trans (computed j used).1), qty.trans (computed j used).2⟩
   · have le : 2 ≤ j := Nat.le_of_not_lt used
     obtain ⟨price, qty⟩ := rest j h (count ▸ le)
