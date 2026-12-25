@@ -71,14 +71,14 @@ def record : ChainAcct :=
     , (VoteRecord.proposalOff.toNat, pubkeyToBytes abiPropKey)
     , (VoteRecord.voterOff.toNat, pubkeyToBytes abiOwnerKey)
     , (VoteRecord.realmOff.toNat, pubkeyToBytes abiRealmKey) ]
-  ⟨abiVoteRecKey, abiGovPid, 1_670_400, data, false⟩
+  ⟨abiVoteRecKey, abiGovPid, 618_000, data, false⟩
 
 def newRealm : List ChainAcct := [mkRealmAcct 50 abiEscBump 0]
 def newLock : List ChainAcct :=
   [escrow 0, mkSplTokAcct abiOwnTokKey abiOwnerKey 0, mkSplTokAcct abiVaultKey abiEscAuthKey 600]
 def newProposal : List ChainAcct := [mkRealmAcct 50 abiEscBump 1, proposal 0 0]
 def newVote : List ChainAcct :=
-  [proposal 0 600, escrow 60, record, ⟨abiOwnerKey, systemProgId, 3_329_600, mkZeroBytes 0, false⟩]
+  [proposal 0 600, escrow 60, record, ⟨abiOwnerKey, systemProgId, 4_382_000, mkZeroBytes 0, false⟩]
 
 def opened : Chain := update (start abiGovPid) newRealm
 def locked : Chain := update opened newLock
