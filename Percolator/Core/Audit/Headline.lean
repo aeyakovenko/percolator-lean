@@ -118,12 +118,13 @@ def CallWithout (dep : Deployment) (dex p : Pubkey) (c : Chain) (metas : List Tx
   ∃ data calls, EntryStep dep c (.ours metas sg data calls) c' ∧
     (byteArrayRead data 0 = IxOp.tradeWithMatcher → (portfolioAt c p).matcherCtx = Pubkey.zero)
 
-/-- The DEX's vault can be paid from and into, and nobody but the program can take out of it: a token account of the
-    DEX's mint that owns itself, with no allowance and no close authority, and not a wrapped SOL account. -/
-def VaultUsable (c : Chain) (dex : Pubkey) : Prop :=
+/-- The DEX's vault is there, and nobody but the program can take out of it: a token account of the DEX's mint that
+    owns itself, with no allowance and no close authority, and not a wrapped SOL account. The mint's freeze authority
+    may have frozen it: then nothing can be paid in or out until it is thawed, and nothing is lost. -/
+def VaultIsThere (c : Chain) (dex : Pubkey) : Prop :=
   let d := dexAt c dex
   let v := c.acctOrEmpty d.vaultPda
-  v.isInitSplTokenV1 ∧ v.splMint = d.quoteMint ∧ v.splOwner = d.vaultPda ∧ v.splDelegateOpt = 0 ∧ v.splCloseAuthOpt
+  IsLiveSplAccount v ∧ v.splMint = d.quoteMint ∧ v.splOwner = d.vaultPda ∧ v.splDelegateOpt = 0 ∧ v.splCloseAuthOpt
     = 0 ∧
   v.splIsNative = 0
 
@@ -132,7 +133,7 @@ def VaultUsable (c : Chain) (dex : Pubkey) : Prop :=
 def StaysSane : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.program dep c →
   DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
-  Sane c dep.progId dex ∧ (OnlyItSigns dep vault → VaultUsable c dex ∧ VaultCovers c dep.progId dex vault)
+  Sane c dep.progId dex ∧ (OnlyItSigns dep vault → VaultIsThere c dex ∧ VaultCovers c dep.progId dex vault)
 
 /-- 0b. One call at a time, on any chain: no operation spoils a sane DEX, not even with records of a DEX that is not
     sane. Op 13 needs more: it takes the market that the position names, and does not look which DEX that market is of.
@@ -154,7 +155,7 @@ def LossesFit (c : Chain) (pid dex k : Pubkey) : Prop := ∀ p, PortfolioOf c pi
 /-- `Reached`, on a way where before every step every loss in market `k` still fits (`LossesFit`). -/
 def ReachedWithLossesInFull (dep : Deployment) (dex k : Pubkey) (c : Chain) : Prop :=
   dep.entrypoint = Percolator.Core.program ∧ dep.progId ≠ systemProgId ∧
-  ∃ c₀ history, (∀ a, (c₀.acctOrEmpty a).owner ≠ dep.progId) ∧
+  ∃ c₀ history, StartsNew dep.progId c₀ ∧
     HistoryPath (fun a e b => LossesFit a dep.progId dex k ∧ EntryStep dep a e b) c₀ history c
 
 /-- A position's result at the current price, not yet booked. -/

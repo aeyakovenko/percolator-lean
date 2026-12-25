@@ -28,6 +28,7 @@ private theorem dex_names_vault : vaultOf (chain cleoPaid) dex = vault := by dec
 private theorem token_in_order : Exit.TokenInOrder (chain cleoPaid) dex where
   mint := by decide +kernel
   vault := by decide +kernel
+  unfrozen := by decide +kernel
   sizes k := Nat.le_trans (size_le (small_of (w := cleoPaid) (by decide +kernel)) k) (by decide)
 
 private theorem can_receive : ∀ l ∈ three, Exit.CanReceive (chain cleoPaid) dex l.1 l.2 := by

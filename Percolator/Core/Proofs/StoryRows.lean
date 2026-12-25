@@ -16,7 +16,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
 open Percolator.Core.Proofs.Never (Numbered Statuses reached_sane reached_statuses opsStep)
 
-theorem at_the_start {c : Chain} (nothing : ∀ k, (c.acctOrEmpty k).owner ≠ dep.progId) :
+theorem at_the_start {c : Chain} (nothing : StartsNew dep.progId c) :
     Reached Percolator.Core.program dep c := ⟨rfl, by decide, c, [], nothing, .nil _⟩
 
 theorem always {d : Deployment} {c : Chain} (reached : Reached Percolator.Core.program d c) :

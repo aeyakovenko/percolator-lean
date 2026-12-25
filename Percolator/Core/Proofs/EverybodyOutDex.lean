@@ -271,7 +271,7 @@ theorem everybodyLeavesTheDex : EverybodyLeavesTheDex := by
   have pay₄ : Proofs.EverybodyOut.Payable c₄ dep.progId dex (vaultOf c dex) := by
     refine ⟨(dexOf way).2, vaultSame, ready₄.sane, ready₄.backed, ?_, ?_, ?_, ?_⟩
     · have usable := pay.usable
-      unfold Headline.VaultUsable at usable ⊢
+      unfold Headline.VaultIsThere at usable ⊢
       dsimp only at usable ⊢
       rw [dexAt_same, show c₄.acctOrEmpty (dexAt c dex).vaultPda = c.acctOrEmpty (dexAt c dex).vaultPda from vaultAcct]
       exact usable
@@ -279,11 +279,13 @@ theorem everybodyLeavesTheDex : EverybodyLeavesTheDex := by
       exact pay.lives
     · rw [dexAt_same]
       exact pay.address
-    · refine ⟨?_, ?_, ready₄.sizes⟩
+    · refine ⟨?_, ?_, ?_, ready₄.sizes⟩
       · rw [dexAt_same, mintAcct]
         exact order.mint
       · rw [vaultSame, vaultAcct]
         exact order.vault
+      · rw [vaultSame, vaultAcct]
+        exact order.unfrozen
   have free₄ : ∀ p ∈ holders, free c₄ p = Headline.money c₄ p := fun p held => by
     unfold free Headline.money
     rw [(holder₄ p held).2.1]

@@ -15,12 +15,12 @@ namespace Percolator.Core.Proofs.Never
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Never
-open Percolator.Core.Audit.Headline (VaultUsable)
+open Percolator.Core.Audit.Headline (VaultIsThere)
 open Percolator.Core.Proofs.Booked
 
 /-- `b` is the token account `a`, except for its balance and its SOL. -/
 structure SameVault (a b : ChainAcct) : Prop where
-  init : a.isInitSplTokenV1 → b.isInitSplTokenV1
+  live : IsLiveSplAccount a → IsLiveSplAccount b
   mint : b.splMint = a.splMint
   owner : b.splOwner = a.splOwner
   delegate : b.splDelegateOpt = a.splDelegateOpt
@@ -38,7 +38,7 @@ def VaultAtItsAddress (c : Chain) (pid dex : Pubkey) : Prop :=
 
 /-- The vault of the DEX is usable, holds SOL, and holds what the DEX owes. -/
 def Safe (c : Chain) (pid dex : Pubkey) : Prop :=
-  VaultUsable c dex ∧ (c.acctOrEmpty (vaultOf c dex)).lamports ≠ 0 ∧ VaultCovers c pid dex (vaultOf c dex)
+  VaultIsThere c dex ∧ (c.acctOrEmpty (vaultOf c dex)).lamports ≠ 0 ∧ VaultCovers c pid dex (vaultOf c dex)
 
 structure Money (dep : Deployment) (c : Chain) : Prop where
   safe : ∀ d, DexOf c dep.progId d → OnlyItSigns dep (vaultOf c d) → Safe c dep.progId d
@@ -108,15 +108,15 @@ theorem safe_of {pid d : Pubkey} {c c' : Chain} (step : Step pid c c') (numbered
     (covers : VaultCovers c' pid d (vaultOf c d)) : Safe c' pid d := by
   obtain ⟨usable, funded, -⟩ := old
   obtain ⟨-, vault, mint⟩ := vault_step step numbered was
-  obtain ⟨init, mintIs, owner, delegate, close, native⟩ := usable
+  obtain ⟨live, mintIs, owner, delegate, close, native⟩ := usable
   refine ⟨?_, ?_, ?_⟩
-  · change (c'.acctOrEmpty (vaultOf c' d)).isInitSplTokenV1 ∧
+  · change IsLiveSplAccount (c'.acctOrEmpty (vaultOf c' d)) ∧
       (c'.acctOrEmpty (vaultOf c' d)).splMint = (dexAt c' d).quoteMint ∧
       (c'.acctOrEmpty (vaultOf c' d)).splOwner = vaultOf c' d ∧
       (c'.acctOrEmpty (vaultOf c' d)).splDelegateOpt = 0 ∧
       (c'.acctOrEmpty (vaultOf c' d)).splCloseAuthOpt = 0 ∧ (c'.acctOrEmpty (vaultOf c' d)).splIsNative = 0
     rw [vault, mint]
-    exact ⟨same.init init, same.mint.trans mintIs, same.owner.trans owner, same.delegate.trans delegate,
+    exact ⟨same.live live, same.mint.trans mintIs, same.owner.trans owner, same.delegate.trans delegate,
       same.close.trans close, same.native.trans native⟩
   · rw [vault]
     exact same.funded funded
@@ -144,7 +144,7 @@ private theorem owedBy_congr {pid d k : Pubkey} {c c' : Chain}
   simp only [owedBy, m, p, marketAt, portfolioAt, data]
 
 private theorem vault_init {pid d : Pubkey} {c : Chain} (old : Safe c pid d) :
-    (c.acctOrEmpty (vaultOf c d)).isInitSplTokenV1 := old.1.1
+    IsLiveSplAccount (c.acctOrEmpty (vaultOf c d)) := old.1.1
 
 /-! ### Steps without a call of this program -/
 
@@ -153,23 +153,24 @@ private theorem vault_init {pid d : Pubkey} {c : Chain} (old : Safe c pid d) :
 theorem moneyStep_outside {dep : Deployment} {c c' : Chain} (step : Step dep.progId c c')
     (numbered : Numbered c dep.progId) (news : ∀ d, DexOf c' dep.progId d → DexOf c dep.progId d)
     (owed : ∀ d k, owedBy c' dep.progId d k ≤ owedBy c dep.progId d k)
-    (vaults : ∀ v, OnlyItSigns dep v → (c.acctOrEmpty v).isInitSplTokenV1 → (c.acctOrEmpty v).lamports ≠ 0 →
+    (vaults : ∀ v, OnlyItSigns dep v → IsLiveSplAccount (c.acctOrEmpty v) → (c.acctOrEmpty v).lamports ≠ 0 →
       (c.acctOrEmpty v).splDelegateOpt = 0 → (c.acctOrEmpty v).splCloseAuthOpt = 0 → (c.acctOrEmpty v).splOwner = v →
+      (c.acctOrEmpty v).splIsNative = 0 →
       SameVault (c.acctOrEmpty v) (c'.acctOrEmpty v) ∧
       (c.acctOrEmpty v).splAmount.toNat ≤ (c'.acctOrEmpty v).splAmount.toNat) : MoneyStep dep c c' := by
   refine ⟨fun d was only old => ?_, fun d is new => absurd (news d is) new, fun d _ only old => ?_,
     fun d is new => absurd (news d is) new⟩
   rotate_left
   · have usable := old.1
-    obtain ⟨same, more⟩ := vaults _ only (vault_init old) old.2.1 usable.2.2.2.1 usable.2.2.2.2.1 usable.2.2.1
+    obtain ⟨same, more⟩ := vaults _ only (vault_init old) old.2.1 usable.2.2.2.1 usable.2.2.2.2.1 usable.2.2.1 usable.2.2.2.2.2
     refine ⟨[], List.nodup_nil, ?_, fun k _ => owed d k, same⟩
     unfold tokens
-    rw [ite_eq_left (Or.inl (vault_init old).1), ite_eq_left (Or.inl (same.init (vault_init old)).1)]
+    rw [ite_eq_left (Or.inl (vault_init old).1), ite_eq_left (Or.inl (same.live (vault_init old)).1)]
     simpa [owedByAll] using more
   have usable := old.1
-  obtain ⟨same, more⟩ := vaults _ only (vault_init old) old.2.1 usable.2.2.2.1 usable.2.2.2.2.1 usable.2.2.1
+  obtain ⟨same, more⟩ := vaults _ only (vault_init old) old.2.1 usable.2.2.2.1 usable.2.2.2.2.1 usable.2.2.1 usable.2.2.2.2.2
   refine safe_of step numbered was old same (covers_le old.2.2 (owed d) ?_)
-  rw [tokens_eq (.inl (vault_init old).1), tokens_eq (.inl (same.init (vault_init old)).1)]
+  rw [tokens_eq (.inl (vault_init old).1), tokens_eq (.inl (same.live (vault_init old)).1)]
   exact more
 
 theorem moneyStep_time {dep : Deployment} {c c' : Chain} (numbered : Numbered c dep.progId)
@@ -177,7 +178,7 @@ theorem moneyStep_time {dep : Deployment} {c c' : Chain} (numbered : Numbered c 
   have same : ∀ k, c'.acctOrEmpty k = c.acctOrEmpty k := fun k => by
     unfold Chain.acctOrEmpty
     rw [accts]
-  refine moneyStep_outside (step_time accts) numbered (fun d is => ?_) (fun d k => ?_) fun v _ _ _ _ _ _ => ?_
+  refine moneyStep_outside (step_time accts) numbered (fun d is => ?_) (fun d k => ?_) fun v _ _ _ _ _ _ _ => ?_
   · unfold DexOf at is ⊢
     rwa [same] at is
   · rw [owedBy_same (same k)]
@@ -197,7 +198,7 @@ theorem moneyStep_reap {dep : Deployment} {c : Chain} (ours : dep.progId ≠ Pub
       by_cases empty : a.lamports = 0
       · exact .inr (by simp [get, empty])
       · exact .inl (by simp [get, empty])
-  refine moneyStep_outside (step_reap ours) numbered (fun d is => ?_) (fun d k => ?_) fun v _ _ funded _ _ _ => ?_
+  refine moneyStep_outside (step_reap ours) numbered (fun d is => ?_) (fun d k => ?_) fun v _ _ funded _ _ _ _ => ?_
   · rcases either d with same | ⟨gone, -⟩
     · unfold DexOf at is ⊢
       rwa [same] at is
@@ -216,7 +217,7 @@ theorem moneyStep_other {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : d
     (numbered : Numbered c dep.progId) (step : EntryStep dep c (.other p) c') : MoneyStep dep c c' := by
   have records := other_records ours step
   have history := other_step ours step
-  refine moneyStep_outside history numbered (fun d is => ?_) (fun d k => ?_) fun v only init funded free open_ own => ?_
+  refine moneyStep_outside history numbered (fun d is => ?_) (fun d k => ?_) fun v only init funded free open_ own plain => ?_
   · obtain ⟨owner, data⟩ := records d d (.inr (.inr is))
     unfold DexOf at is ⊢
     rwa [owner, data] at is
@@ -238,21 +239,29 @@ theorem moneyStep_other {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : d
         decide
       | some a =>
         have here : c.acctOrEmpty v = a := by simp only [Chain.acctOrEmpty, get]
-        rw [here] at init funded free open_ own ⊢
+        rw [here] at init funded free open_ own plain ⊢
         have positive : ∀ n : UInt64, a.lamports.toNat ≤ n.toNat → n ≠ 0 := by
           intro n more zero
           rw [zero] at more
           exact funded (UInt64.toNat_inj.mp (Nat.le_zero.mp more))
         by_cases token : p = splTokenProgId
         · obtain ⟨signers, valid, rule⟩ := rules.splTokenRule token
-          rcases rule v a get init with
-            ⟨a', after, init', mint, owner, delegate, -, close, -, amount, more, native⟩ | signed | ⟨set, -⟩ | ⟨set, -⟩
+          have noKey (signed : Authorizes c.acctOrEmpty signers a.splOwner) : False := by
+            rw [own] at signed
+            rcases signed with signed | multisig
+            · exact valid _ signed cannot
+            · rw [here] at multisig
+              exact absurd (init.2.1.symm.trans multisig.2) (by decide)
+          rcases (rule v a get).account init with ⟨a', after, kept⟩ | signed | ⟨set, -⟩ | ⟨set, -⟩ | system | burnt
           · have now : c'.acctOrEmpty v = a' := by simp only [Chain.acctOrEmpty, after]
             rw [now]
-            exact ⟨⟨fun _ => init', mint, owner, delegate, close, native, fun _ => positive _ more⟩, amount⟩
-          · exact absurd (own ▸ cannot) (valid _ signed)
+            exact ⟨⟨fun _ => kept.still, kept.mint, kept.owner, kept.delegateOpt, kept.closeOpt, kept.native,
+              fun _ => positive _ kept.lamports⟩, kept.amount.resolve_right fun native => native.1 plain⟩
+          · exact (noKey signed).elim
           · exact absurd free set
           · exact absurd open_ set
+          · exact absurd (own.symm.trans system) only.2.2.2.1
+          · exact absurd (own.symm.trans burnt) only.2.2.2.2
         · obtain ⟨lamports, more, after⟩ := rules.ownerRule v a get (by rw [init.1]; exact Ne.symm token)
           have now : c'.acctOrEmpty v = { a with lamports := lamports } := by simp only [Chain.acctOrEmpty, after]
           rw [now]
@@ -375,7 +384,7 @@ theorem opMoney_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
       intro v only inside
       rcases signed v inside with ⟨-, onCurve⟩ | ⟨signs, -⟩
       · exact onCurve only.1
-      · exact only.2.2 signs
+      · exact only.2.2.1 signs
     have result := each dep d ok rfl reached numbered sane absent money (after ▸ history)
     rw [after] at result
     exact result
@@ -397,8 +406,8 @@ theorem money_reached (ops : OpsStep) (each : ∀ op, OpMoney op) {dep : Deploym
     (reached : Reached Percolator.Core.program dep c) : Money dep c := by
   obtain ⟨entry, ne, c₀, history, fresh, path⟩ := reached
   have start : Reached Percolator.Core.program dep c₀ := ⟨entry, ne, c₀, [], fresh, .nil _⟩
-  have money : Money dep c₀ := ⟨fun d is => absurd is.1 (fresh d), fun d _ is => absurd is.1 (fresh d),
-    fun d is => absurd is.1 (fresh d)⟩
+  have money : Money dep c₀ := ⟨fun d is => absurd is.1 (fresh.unowned d), fun d _ is => absurd is.1 (fresh.unowned d),
+    fun d is => absurd is.1 (fresh.unowned d)⟩
   clear entry ne fresh
   induction path with
   | nil => exact money

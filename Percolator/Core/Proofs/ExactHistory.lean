@@ -156,10 +156,10 @@ theorem reached_exact (ops : OpsStep) (each : ∀ op ∈ rows.map Prod.fst, Exac
   obtain ⟨entry, ne, c₀, history, fresh, path⟩ := reached
   have start : Reached Percolator.Core.program dep c₀ := ⟨entry, ne, c₀, [], fresh, .nil _⟩
   have numbered : Numbered c₀ dep.progId :=
-    ⟨fun d is => absurd is.1 (fresh d), fun _ k is => absurd is.1 (fresh k), fun _ k is => absurd is.1 (fresh k)⟩
+    ⟨fun d is => absurd is.1 (fresh.unowned d), fun _ k is => absurd is.1 (fresh.unowned k), fun _ k is => absurd is.1 (fresh.unowned k)⟩
   have empty : ∀ dex, ExactCounts c₀ dep.progId dex := fun dex =>
-    ⟨⟨[], List.nodup_nil, fun p m => absurd m List.not_mem_nil, fun p is => absurd is.1 (fresh p),
-      fun k is => absurd is.1 (fresh k)⟩, fun k is => absurd is.1 (fresh k)⟩
+    ⟨⟨[], List.nodup_nil, fun p m => absurd m List.not_mem_nil, fun p is => absurd is.1 (fresh.unowned p),
+      fun k is => absurd is.1 (fresh.unowned k)⟩, fun k is => absurd is.1 (fresh.unowned k)⟩
   refine (along ops (Inv := fun a => ∀ dex, ExactCounts a dep.progId dex) path start numbered empty
     fun a b r n _ what was => ?_).2
   have sane := (reached_sane ops r).2

@@ -47,11 +47,11 @@ theorem release_leaves_the_rest {dep : Deployment} {c : Chain} {dex mkt : Pubkey
   refine ⟨calls, c₁, small, run, ⟨isM, resolved, gone⟩, fun room => ?_, ?_, kept.slot, fun p member => ?_,
     kept.others⟩
   · exact ⟨(fixed room).1, (fixed room).2, ratio, floor room⟩
-  · refine ⟨?_, vaultNow, ready₁.sane, ready₁.backed, ?_, ?_, ?_, ⟨?_, ?_, ready₁.sizes⟩⟩
+  · refine ⟨?_, vaultNow, ready₁.sane, ready₁.backed, ?_, ?_, ?_, ⟨?_, ?_, ?_, ready₁.sizes⟩⟩
     · unfold DexOf at is ⊢
       rwa [dexSame]
     · have usable := was.usable
-      unfold Headline.VaultUsable at usable ⊢
+      unfold Headline.VaultIsThere at usable ⊢
       unfold vaultOf at vaultSame
       dsimp only at usable ⊢
       rw [dexNow, vaultSame]
@@ -65,6 +65,8 @@ theorem release_leaves_the_rest {dep : Deployment} {c : Chain} {dex mkt : Pubkey
       exact order.mint
     · rw [vaultNow, vaultSame]
       exact order.vault
+    · rw [vaultNow, vaultSame]
+      exact order.unfrozen
   · have isNow := (kept.portfolio p).mpr (each p member)
     refine ⟨isNow, List.eq_nil_iff_forall_not_mem.mpr fun l has => ?_, kept.owner p (each p member)⟩
     obtain ⟨before, had, market⟩ := kept.legs p (each p member) l has
