@@ -84,3 +84,6 @@ mono-sp
 stack-cell-alloc-wip
 lsvm-220
 w137-types-land
+tag-e2e
+emit-e2e
+wsol-noframe-proofs
