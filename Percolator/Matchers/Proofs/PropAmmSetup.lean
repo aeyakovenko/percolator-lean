@@ -414,8 +414,14 @@ def initIx : ByteArray :=
     u64ToLeBytes 60 ++ u64ToLeBytes 100 ++ u64ToLeBytes 50 ++ pubkeyToBytes ⟨8, 8, 8, 8⟩ ++
     pubkeyToBytes ⟨9, 9, 9, 9⟩ ++ List.replicate 224 0⟩⟩
 
+/-- A plain adapter of that program for market 7, with a Pyth price of 1000000 published at unix time 1000. -/
+def adapterAcct : ChainAcct :=
+  ⟨⟨9, 9, 9, 9⟩, ⟨8, 8, 8, 8⟩, 1, ⟨⟨u32ToLeBytes Oracle.Rec.Adapter.marker ++ [0, 1, 0, 0] ++ List.replicate 312 0 ++
+    u64ToLeBytes 1 ++ List.replicate 8 0 ++ u64ToLeBytes 1000000 ++ List.replicate 8 0 ++ u64ToLeBytes 1000 ++
+    List.replicate 96 0 ++ u64ToLeBytes 7⟩⟩, false⟩
+
 def setup : Audit.Init where
-  c := WitnessAuto.mkChain 10 [blankAcct, ownerAcct]
+  c := WitnessAuto.mkChain 10 [blankAcct, ownerAcct, adapterAcct]
   pid := progKey
   sg := [contextKey, ownerKey]
   ix := initIx
@@ -427,7 +433,7 @@ def setup : Audit.Init where
   fits := TxBuilderAuto.agaveTxBounds_of_slot_sizes (show 2 ≤ _ by decide) (by decide +kernel) fun m member =>
     Nat.le_trans (by
       revert m
-      decide +kernel : ((WitnessAuto.mkChain 10 [blankAcct, ownerAcct]).acctOrEmpty m.key).data.size ≤ 10_000)
+      decide +kernel : ((WitnessAuto.mkChain 10 [blankAcct, ownerAcct, adapterAcct]).acctOrEmpty m.key).data.size ≤ 10_000)
       (by decide)
   opcode := by decide +kernel
   policy := defaultCpiHandler_satisfies_cpiPolicyNested progKey
