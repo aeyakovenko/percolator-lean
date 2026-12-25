@@ -151,7 +151,7 @@ theorem due (kind : PoolKind) (waits lends : Bool) : (attempt kind waits lends).
       all_goals decide +kernel
 
 theorem accepts (kind : PoolKind) (waits lends : Bool) : (attempt kind waits lends).CoreAccepts := by
-  refine ⟨?_, fun c₁ ⟨_, same⟩ =>
+  refine ⟨?_, fun c₁ ⟨_, _, same⟩ =>
     DepositExamples.takes (show abiVaultPid ≠ _ by decide) (show abiVaultPid ≠ _ by decide) fun a listed => ?_⟩
   · cases kind
     all_goals

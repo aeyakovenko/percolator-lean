@@ -189,7 +189,7 @@ theorem whoCan : WhoCan :=
 theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may address real =>
   works d may address ⟨real.1, real.2.1, fun o decided => by
     obtain ⟨takes, answers⟩ := real.2.2 o decided
-    have none_ : Wrote d.c d.c d.pid [] := ⟨nofun, nofun, fun _ _ get _ => get, fun _ _ => rfl, rfl⟩
+    have none_ : Wrote d.c d.c d.pid [] := ⟨nofun, nofun, fun _ _ get _ => get, fun _ _ => rfl, rfl, rfl⟩
     exact answers d.c none_ takes.1
       (Core.Proofs.PriceAnswers.core_runs takes none_ ⟨List.not_mem_nil, List.not_mem_nil⟩)⟩
 

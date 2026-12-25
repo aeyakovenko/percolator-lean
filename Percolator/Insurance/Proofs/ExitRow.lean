@@ -106,7 +106,7 @@ theorem formed : withdraw.WellFormed := by
     by decide +kernel, by decide +kernel, by decide +kernel, gate, ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl⟩
 
 theorem accepts : withdraw.CoreAccepts := by
-  refine ⟨by decide +kernel, fun c₁ ⟨_, same⟩ =>
+  refine ⟨by decide +kernel, fun c₁ ⟨_, _, same⟩ =>
     DepositExamples.takes (show abiVaultPid ≠ _ by decide) (show abiVaultPid ≠ _ by decide) fun a listed => ?_⟩
   rw [(same a.1).2]
   have passed : a.1 ∈ metas.map TxAccMeta.key := by

@@ -80,7 +80,7 @@ theorem leave_due (kind : PoolKind) : (leaveAll kind).Due ∧ (leaveAll kind).le
 
 theorem leave_accepts (kind : PoolKind) : (leaveAll kind).CoreAccepts := by
   obtain ⟨plain, _⟩ := accepts kind false false
-  refine ⟨plain, fun c₁ ⟨_, same⟩ =>
+  refine ⟨plain, fun c₁ ⟨_, _, same⟩ =>
     DepositExamples.takes (show abiVaultPid ≠ _ by decide) (show abiVaultPid ≠ _ by decide) fun a listed => ?_⟩
   rw [(same a.1).2]
   have passed : a.1 ∈ (metas kind false).map TxAccMeta.key := by

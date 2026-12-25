@@ -105,7 +105,7 @@ theorem payment : ∃ r : RealCall, r.program = core ∧ r.data = request update
 theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may address real =>
   AdapterCrankPromises.works d may address ⟨real.1, fun u decided => by
     obtain ⟨takes, answers⟩ := real.2 u decided
-    have none_ : Wrote d.c d.c d.pid [] := ⟨nofun, nofun, fun _ _ get _ => get, fun _ _ => rfl, rfl⟩
+    have none_ : Wrote d.c d.c d.pid [] := ⟨nofun, nofun, fun _ _ get _ => get, fun _ _ => rfl, rfl, rfl⟩
     exact answers d.c none_ takes.1 (core_runs takes none_ ⟨List.not_mem_nil, List.not_mem_nil⟩)⟩
 
 /-! ### A chain on which all of this holds -/
@@ -181,9 +181,9 @@ theorem realExample : ∃ d : Crank, d.Allowed ∧
     refine ⟨⟨show core ≠ pid by decide, priceCall, rfl, rfl, rfl, rfl, rfl, marketLimits, priceAllowed⟩, fun c₁ wrote _ _ => ?_⟩
     change Accepts real.cpi core (request update) (asked market authority) c₁
     rw [← isCore, ← isData, ← isAccounts]
-    exact real.accepts fun a _ => by
+    exact real.accepts (fun a _ => by
       rw [isStart]
-      exact wrote.others a.1 List.not_mem_nil
+      exact wrote.others a.1 List.not_mem_nil) (isStart ▸ wrote.sysvars)
   · change Deployed core Percolator.Core.program real.cpi [pubkeyToBytes core]
     exact isEntry ▸ isCore ▸ real.deployed
 

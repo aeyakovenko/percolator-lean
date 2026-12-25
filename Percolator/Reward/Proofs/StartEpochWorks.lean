@@ -236,11 +236,11 @@ theorem works : Works := by
             | (cases flag; done)
             | exact List.mem_cons_self ..)
       (fun yes c₁ wrote => by
-        have held := core (when_ yes) c₁ (fun k notConfig notEpoch => wrote.others k (by
+        have held := core (when_ yes) c₁ ⟨wrote.sysvars, fun k notConfig notEpoch => wrote.others k (by
           change k ∉ [x.key Start.config, x.key Start.epoch]
           rw [named.config, named.epoch]
           simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
-          exact ⟨notConfig, notEpoch⟩))
+          exact ⟨notConfig, notEpoch⟩)⟩
         have data : (claimCall.data (readOf d) d.c.slot b).toBytes = IxOp.claimReward :: u64ToLeBytes d.claim := rfl
         have accounts : Handler.calledWith x claimCall (readOf d) d.c.slot b =
             [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),

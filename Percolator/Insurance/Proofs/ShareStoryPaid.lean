@@ -167,13 +167,13 @@ theorem pay_accepted (kind : PoolKind) : (pay kind).CoreAccepts := by
   have request_ : (pay kind).request = request kind := by
     cases kind
     all_goals decide +kernel
-  refine ⟨?_, fun c₁ ⟨others, _⟩ => ?_⟩
+  refine ⟨?_, fun c₁ ⟨clock, others, _⟩ => ?_⟩
   · change ∀ a ∈ [(chain (unpaid kind)).acctOrEmpty dex, (chain (unpaid kind)).acctOrEmpty market,
       (chain (unpaid kind)).acctOrEmpty poolTokens, (chain (unpaid kind)).acctOrEmpty vault], a.executable = false
     cases kind
     all_goals decide +kernel
   · rw [request_]
-    refine (real kind).accepts fun a member => ?_
+    refine (real kind).accepts (fun a member => ?_) clock
     have away : ∀ a ∈ asked, a.1 ≠ poolKey kind ∧ a.1 ≠ receiptKey kind := by
       cases kind
       all_goals decide +kernel

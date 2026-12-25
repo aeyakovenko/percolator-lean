@@ -125,7 +125,7 @@ theorem takes {program : Pubkey} (notToken : program ≠ splTokenProgId) (notSys
   refine UInt64.le_iff_toNat_le.mpr (Nat.le_trans (Nat.le_of_eq size.symm) (Nat.le_trans this (by decide)))
 
 theorem accepts (first : Bool) : (attempt first).CoreAccepts := by
-  refine ⟨?_, fun c₁ ⟨_, same⟩ =>
+  refine ⟨?_, fun c₁ ⟨_, _, same⟩ =>
     takes (show insCoreProgKey ≠ _ by decide) (show insCoreProgKey ≠ _ by decide) fun a listed => ?_⟩
   · cases first
     all_goals decide +kernel

@@ -57,9 +57,9 @@ theorem accepts_of (d : Call) (answered : d.cpi = cpi) (core : d.core.key = abiV
     (keys : [(d.dex.key, true, false), (d.market.key, true, false), (d.authority.key, false, true),
       (d.quoteVault.key, true, false), (d.quoteMint.key, false, false), (d.dexVault.key, true, false),
       (d.token.key, false, false)] = claimAccounts)
-    (agree : ∀ a ∈ claimAccounts, d.c.acctOrEmpty a.1 = chain.acctOrEmpty a.1)
+    (clock : d.c.sysvars = chain.sysvars) (agree : ∀ a ∈ claimAccounts, d.c.acctOrEmpty a.1 = chain.acctOrEmpty a.1)
     (apart : ∀ a ∈ claimAccounts, a.1 ≠ d.config.key ∧ a.1 ≠ d.epoch.key) : d.CoreAccepts := by
-  intro _ c₁ others mem inv shown
+  intro _ c₁ ⟨same_clock, others⟩ mem inv shown
   unfold Call.coreData Call.coreAccounts at shown
   rw [claim, keys, core] at shown
   change Presents mem inv abiVaultPid claimData claimAccounts c₁ at shown
@@ -67,6 +67,7 @@ theorem accepts_of (d : Call) (answered : d.cpi = cpi) (core : d.core.key = abiV
     (agree a member).symm.trans (others a.1 (apart a member).1 (apart a member).2).symm
   have ours : Presents mem inv abiVaultPid claimData claimAccounts chain :=
     { shown with
+      sysvars := (same_clock.trans clock).symm.trans shown.sysvars
       infos := shown.infos.trans (List.map_congr_left fun a member =>
         congrArg CpiAccountSnapshot.of (same a member).symm)
       executable := fun i a info declared found plain =>
@@ -80,7 +81,7 @@ theorem accepts_of (d : Call) (answered : d.cpi = cpi) (core : d.core.key = abiV
   rw [ite_eq_left here, ite_eq_left ours]
 
 private theorem accepts : attempt.CoreAccepts :=
-  accepts_of attempt rfl (by decide +kernel) claims (by decide +kernel) (fun _ _ => rfl) (by decide +kernel)
+  accepts_of attempt rfl (by decide +kernel) claims (by decide +kernel) rfl (fun _ _ => rfl) (by decide +kernel)
 
 theorem premisesHold : ∃ d : Call, d.ok ∧ d.claim ≠ 0 ∧ CoreIsDeployed d :=
   ⟨attempt, Percolator.Reward.Proofs.StartEpoch.works attempt allowed grants accepts,
@@ -91,7 +92,7 @@ theorem realCorePremisesHold : ∃ d : Call, d.Allowed ∧ d.Grants ∧ d.claim 
   have some_ : attempt.claim ≠ 0 := by
     rw [claims]
     decide
-  refine ⟨attempt, allowed, grants, some_, ?_, fun c₁ others _ _ => accepts some_ c₁ others⟩
+  refine ⟨attempt, allowed, grants, some_, ?_, fun c₁ isShown _ _ => accepts some_ c₁ isShown⟩
   have ready : Percolator.Core.Audit.Payment.VaultReady attempt.core.key attempt.dex.key
       (Percolator.Rec.Dex.readBytes attempt.dex.old.data).vaultBump
       (Percolator.Rec.Dex.readBytes attempt.dex.old.data).decimals attempt.dexVault.old attempt.quoteMint.old

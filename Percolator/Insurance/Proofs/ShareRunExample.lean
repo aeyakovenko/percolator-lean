@@ -61,9 +61,9 @@ theorem with_core (b : Audit.Withdraw .insurance) (may : b.Allowed) (ready : Wit
     have payout : d.payout = b.payout := same.2.symm
     unfold Audit.Withdraw.request
     rw [payout]
-  have answers : d.CoreAnswers := fun c₁ ⟨others, sizes⟩ _ _ => by
+  have answers : d.CoreAnswers := fun c₁ ⟨clock, others, sizes⟩ _ _ => by
     rw [request]
-    exact accepts c₁ others sizes
+    exact accepts c₁ clock others sizes
   exact ⟨d, WithdrawRealCore.succeeds d may' would' answers, deployed, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem leaves (w : World) (small : Small w) (may : (base w small).Allowed)

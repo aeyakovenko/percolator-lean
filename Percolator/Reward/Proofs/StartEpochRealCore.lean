@@ -16,7 +16,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.
 open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.StartEpoch
 
 theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may grants real => by
-  refine works d may grants fun some_ c₁ others => ?_
+  refine works d may grants fun some_ c₁ isShown => ?_
   obtain ⟨would, answers⟩ := real some_
   have facts := would
   obtain ⟨dexRec, apart, mktLives, nonzero, atVault, atMint, vaultLives, ready, other, sizes⟩ := facts
@@ -32,7 +32,7 @@ theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may grants re
     d.apart_of_distinct may.count may.distinct ne
   have kept (i : Fin Start.count) (ne : i ≠ Start.config ∧ i ≠ Start.epoch) :
       c₁.acctOrEmpty (d.key i) = d.c.acctOrEmpty (d.key i) :=
-    others _ (different _ _ ne.1) (different _ _ ne.2)
+    isShown.2 _ (different _ _ ne.1) (different _ _ ne.2)
   let ix : ByteArray := ⟨d.coreData.toArray⟩
   have data : ix.data.toList = d.coreData := by simp [ix]
   have long : ix.size = 9 := by
@@ -122,7 +122,7 @@ theorem succeedsWithTheRealCore : SucceedsWithTheRealCore := fun d may grants re
     (caller := d.pid) (by exact other) (accounts := d.coreAccounts) rfl (fun key => by
       change key ∈ [d.authority.key] ↔ _
       simp [Call.coreAccounts])
-  exact answers c₁ others apart (data ▸ run)
+  exact answers c₁ isShown apart (data ▸ run)
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.StartEpoch.succeedsWithTheRealCore"
 

@@ -262,7 +262,7 @@ theorem startOk : start.ok := by
         | (change metaIsWritable _ _ = true
            kinds)
   · exact Percolator.Reward.Proofs.ClaimArrivesWitness.accepts_of start rfl (by kinds) claims
-      (by kinds) (fun a member => by
+      (by kinds) rfl (fun a member => by
         simp only [claimAccounts, List.mem_cons, List.not_mem_nil, or_false] at member
         rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
         all_goals (cases K with | mk w => cases w <;> rfl)) (by kinds)

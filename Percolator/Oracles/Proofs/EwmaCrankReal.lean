@@ -179,9 +179,9 @@ theorem realExample : ∃ d : Crank, d.kind = FEED_CUSTOM ∧ d.Allowed ∧
       fun c₁ wrote _ _ => ?_⟩
     change Accepts real.cpi ewoPercKey (request decision) (asked ewoMktKey ewoPdaKey) c₁
     rw [← isCore, ← isData, ← isAccounts]
-    exact real.accepts fun a _ => by
+    exact real.accepts (fun a _ => by
       rw [isStart]
-      exact wrote.others a.1 List.not_mem_nil
+      exact wrote.others a.1 List.not_mem_nil) (isStart ▸ wrote.sysvars)
   · change Deployed ewoPercKey Percolator.Core.program real.cpi [pubkeyToBytes ewoPercKey]
     exact isEntry ▸ isCore ▸ real.deployed
 
