@@ -13,13 +13,15 @@ pub(crate) struct Reward {
     config: Keypair,
     authority: Address,
     mkt: Address,
-    quote: Address,
-    target: Address,
-    escrow: Address,
-    epoch: Keypair,
-    bidder: Keypair,
-    source: Address,
-    paid: Address,
+    pub(crate) quote: Address,
+    pub(crate) target: Address,
+    pub(crate) escrow: Address,
+    /// The fifth account of `SettleEpoch`: the target mint, or for wrapped SOL an account of the incinerator.
+    pub(crate) burn_to: Address,
+    pub(crate) epoch: Keypair,
+    pub(crate) bidder: Keypair,
+    pub(crate) source: Address,
+    pub(crate) paid: Address,
     receipt: Keypair,
 }
 
@@ -51,11 +53,12 @@ impl Reward {
         let paid = create_tok_acc(&mut w.svm, &w.mint, &bidder.pubkey(), 0);
         let epoch = create_prog_acc_kp(&mut w.svm, &program, EPOCH_SIZE);
         let receipt = create_prog_acc_kp(&mut w.svm, &program, BID_SIZE);
-        Reward { w, program, config, authority, mkt, quote, target, escrow, epoch, bidder, source, paid, receipt }
+        let burn_to = target;
+        Reward { w, program, config, authority, mkt, quote, target, escrow, burn_to, epoch, bidder, source, paid, receipt }
     }
 
     /// The five calls: set up, start an epoch, bid 10 tokens, settle, claim.
-    fn ix(&self, op: u8) -> Instruction {
+    pub(crate) fn ix(&self, op: u8) -> Instruction {
         let (w, config, bidder) = (&self.w, self.config.pubkey(), self.bidder.pubkey());
         let (changed, read) = (|k| AccountMeta::new(k, false), |k| AccountMeta::new_readonly(k, false));
         let accounts = match op {
@@ -66,9 +69,9 @@ impl Reward {
                 read(w.core)],
             2 => vec![read(config), changed(self.epoch.pubkey()), AccountMeta::new(self.receipt.pubkey(), true),
                 AccountMeta::new_readonly(bidder, true), changed(self.source), changed(self.escrow),
-                changed(self.target), read(TOKEN_PROGRAM_ID)],
+                read(TOKEN_PROGRAM_ID)],
             3 => vec![changed(config), changed(self.epoch.pubkey()), read(self.authority), changed(self.escrow),
-                changed(self.target), read(TOKEN_PROGRAM_ID)],
+                changed(self.burn_to), read(TOKEN_PROGRAM_ID)],
             _ => vec![changed(config), read(self.epoch.pubkey()), changed(self.receipt.pubkey()),
                 AccountMeta::new(bidder, true), read(self.authority), changed(self.quote), changed(self.paid),
                 read(w.mint), read(TOKEN_PROGRAM_ID)],
@@ -82,7 +85,7 @@ impl Reward {
         Instruction { program_id: self.program, accounts, data }
     }
 
-    fn send(&mut self, op: u8) -> Sent {
+    pub(crate) fn send(&mut self, op: u8) -> Sent {
         let ix = self.ix(op);
         let signers: Vec<&Keypair> = [&self.config, &self.epoch, &self.receipt, &self.bidder].into_iter()
             .filter(|k| ix.accounts.iter().any(|a| a.is_signer && a.pubkey == k.pubkey())).collect();

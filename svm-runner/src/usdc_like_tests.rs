@@ -7,7 +7,7 @@ use crate::world::*;
 
 /// A world in which the mint has a freeze authority. The DEX is made with `allowFreeze = 1`, after the same call with 0
 /// was refused.
-fn usdc_like() -> World {
+pub(crate) fn usdc_like() -> World {
     let mut w = World::new();
     let mut mint = w.svm.get_account(&w.mint).unwrap();
     mint.data[46..50].copy_from_slice(&1u32.to_le_bytes());
