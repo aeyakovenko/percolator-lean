@@ -78,3 +78,6 @@ e2e-meaning
 stack-cell
 trap-no-success
 cert-scale-2
+meaning-arith
+cert-walk
+mono-sp
