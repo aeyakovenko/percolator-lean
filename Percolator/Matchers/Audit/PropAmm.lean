@@ -161,7 +161,7 @@ and no quote can overflow. An update does not change how many markets are listed
 8, and lists nothing with 0. A paused context refuses; the owner chose that. -/
 def UpdateLeavesQuotable : Prop := ∀ d : Update, d.ok →
   let new := view d.context.new.data
-  0 < new.maxFillQty ∧ new.halfSpreadBps ≤ BPS_DEN ∧
+  0 < new.maxFillQty ∧ new.halfSpreadBps ≤ BPS_DEN ∧ new.maxConfBps ≤ BPS_DEN ∧
     new.maxFillQty.toNat * new.impactBps.toNat + new.halfSpreadBps.toNat < 2 ^ 64 ∧
     new.allowedCount = (view d.context.old.data).allowedCount
 
@@ -332,10 +332,12 @@ def NoteExactlyWhenAllowed : Prop := Note.ExactlyThisManyAccounts ∧ ∀ d : No
 def NoteEffect : Prop := ∀ d : Note, d.ok →
   d.Effect ∧ d.context.OnlyDataChanges ∧ d.OnlyChanges [d.context.key] ∧ d.calls = []
 
-/-- A price that is noted, and a quote right after it, in the same slot: the buyer's mark is below the real price, and
-the quote goes through. -/
-def SomeTradeAfterANote : Prop := ∃ n : Note, ∃ q : Quote, n.ok ∧ q.ok ∧ q.c = n.committed ∧ q.pid = n.pid ∧
-  q.context.key = n.context.key ∧ 0 < q.count ∧ (q.ask 0).takerBuys ≠ 0 ∧ (q.ask 0).mark < n.price ∧
+/-- From a fresh account: set up, a price noted, and a quote right after it, in the same slot. The buyer's mark is below
+the real price, and the quote goes through. -/
+def SomeTradeAfterANote : Prop := ∃ (i : Init) (n : Note) (q : Quote), i.ok ∧ n.ok ∧ q.ok ∧
+  n.c.accts = i.committed.accts ∧ n.pid = i.pid ∧ n.context.key = i.context.key ∧
+  q.c = n.committed ∧ q.pid = n.pid ∧ q.context.key = n.context.key ∧
+  0 < q.count ∧ (q.ask 0).takerBuys ≠ 0 ∧ (q.ask 0).mark < n.price ∧
   (q.ask 0).marketId = marketOf n.context.old.data n.index
 
 /-! ## Over any history -/
