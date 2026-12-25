@@ -227,6 +227,15 @@ theorem ins_owns_nothing (k : Pubkey) : ((chain cleoPaid).acctOrEmpty k).owner �
   · rw [empty in_]
     exact show Pubkey.zero ≠ insurer by decide
 
+theorem ins_starts : StartsNew insurer (chain cleoPaid) := by
+  refine ⟨ins_owns_nothing, fun k a found => ?_⟩
+  by_cases in_ : k ∈ keys
+  · obtain ⟨x, member, rfl⟩ := exists_of (w := cleoPaid) in_
+    have alive : ∀ y ∈ allAccounts cleoPaid, y.lamports ≠ 0 := by decide +kernel
+    rw [← Option.some.inj ((accts_of member).symm.trans found)]
+    exact alive x member
+  · exact nomatch (nothing in_).symm.trans found
+
 /-- A way of the Insurance program. -/
 def InsWay (w w' : World) : Prop := ∃ es, HistoryPath (EntryStep ins) (chain w) es (chain w')
 
@@ -266,7 +275,7 @@ theorem pooled {w : World} (ours : InsWay cleoPaid w) (core : Reached Percolator
   obtain ⟨_, path⟩ := ours
   obtain ⟨body, owner, lamports, named, some_⟩ := has
   have at_ := holds (pool_in w kind)
-  refine ⟨⟨rfl, show insurer ≠ systemProgId by decide, _, _, ins_owns_nothing, path⟩, core,
+  refine ⟨⟨rfl, show insurer ≠ systemProgId by decide, _, _, ins_starts, path⟩, core,
     show insurer ≠ program by decide, ?_, ?_, onlyItSigns kind, ?_⟩
   · unfold IsRecord
     change (chain w).acctOrEmpty (poolKey kind) = _ at at_
