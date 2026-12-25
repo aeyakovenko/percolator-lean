@@ -5,3 +5,4 @@
 2026-12-25 lsvm 4b02935f false red: perf89 wall-clock time under load, 5 of 5 ok afterwards
 2026-12-25 69db5ada stopped for a newer main
 2026-12-25 d26ec1ab stopped for a newer main
+2026-12-25 lsvm f047c161 stopped for fc9c88dc
