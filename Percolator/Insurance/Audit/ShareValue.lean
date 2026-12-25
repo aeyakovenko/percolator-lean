@@ -47,6 +47,9 @@ nothing else in between.
    With a waiting time this is false: what a request's limit keeps back goes to those who leave later. For example
    (arithmetic only, not a pool that was run): 3000 shares and a cash of 6000, two people who have requested 1000 shares
    each, with limits of 1000 and 2666. The second gets 2000 if they leave first, and 2500 if they leave after the other.
+   It goes also to those who deposited after the request. Again arithmetic only: 200 shares and a cash of 200, A and B
+   hold 100 each. A requests, so A's limit is 100. The cash grows to 240. C deposits 10,000. A leaves with 100. B's
+   shares are then worth about 120 (140 without C), and C has about 19.8 of the 20 that A gave up.
 WARNING: 8 and 9 do not say that your withdrawal goes through (for one withdrawal see `InsuranceWithdraw`, 1b and 6).
 And between the withdrawals nothing else happens: a trade or a refresh can lend insurance, and then who comes later
 gets less.
