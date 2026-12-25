@@ -1,0 +1,13 @@
+Examples.CompilerRegression.keccak256Entry
+lean-svm build "$mod" "$entry" -o "$REPRO_DIR/$outf" "$extra_flag"
+FAIL: non-deterministic compiler output for keccak256.so!
+Examples.PdaReturnData.entrypoint
+Examples.Blake3Secp256k1.entrypoint
+Examples.Issue60Regression.entryErrorPayload
+Examples.Issue60Regression.entryFin
+Examples.Issue60Regression.entryNatOverflow
+test sol_blake3_official_vectors_single_and_multi_slice
+test sol_secp256k1_recover_valid_and_invalid_vectors
+test outlined_errors_preserve_tag_and_payload
+test fin_arithmetic_is_modular
+test helper_nat_overflow_faults_before_recovery
