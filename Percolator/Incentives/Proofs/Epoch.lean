@@ -288,6 +288,12 @@ theorem reserveExact : ReserveExact := by
   refine ⟨(weightsWithinWhole dep c cfg [] reached List.nodup_nil config fun k h => nomatch h).2,
     fun targets is => (weightsWithinWhole dep c cfg targets reached is.1 config is.2).1, some_, ⟨nodup, mine⟩, exact_⟩
 
+theorem reserveCoversCut : ReserveCoversCut := by
+  intro dep c cfg target reached config is
+  have held := (reserveExact dep c cfg reached config).2.1 [target] is
+  simp only [heldBy, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at held
+  exact Nat.le_trans (Nat.sub_le _ _) held
+
 theorem epochWithinSchedule : EpochWithinSchedule := by
   intro dep c cfg epoch pools reached nodup here
   have inv := epochInv_of_reached dep c reached
@@ -318,6 +324,7 @@ theorem runningEpochAtItsRate : RunningEpochAtItsRate := by
 #print axioms targetsWithinMax
 #print axioms reserveHeld
 #print axioms reserveExact
+#print axioms reserveCoversCut
 #print axioms epochWithinSchedule
 #print axioms runningEpochAtItsRate
 

@@ -73,6 +73,14 @@ def ReserveExact : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Re
   (∀ targets, TargetsOf c dep.progId cfg targets → heldBy c targets ≤ (configAt c cfg).weightReserve.toNat) ∧
   ∃ targets, TargetsOf c dep.progId cfg targets ∧ heldBy c targets = (configAt c cfg).weightReserve.toNat
 
+/-- What a target holds above the weight that waits is at most the reserve of its distributor. So when a plan has
+taken force, the reserve has all that a pool gives back (the last line of `OpenPool.Allowed`). -/
+def ReserveCoversCut : Prop := ∀ (dep : Deployment) (c : Chain) (cfg target : Pubkey), Reached entry dep c →
+  IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG → TargetsOf c dep.progId cfg [target] →
+  let t := IncentiveTarget.readBytes (c.acctOrEmpty target).data
+  reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch - t.pendingWeight.toNat ≤
+    (configAt c cfg).weightReserve.toNat
+
 /-- A distributor's mint rate, the one in force and the one that waits, is never above the whole. -/
 def RatesWithinWhole : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), Reached entry dep c →
   IsRecord (c.acctOrEmpty cfg) dep.progId IncentiveConfig.size CONFIG →

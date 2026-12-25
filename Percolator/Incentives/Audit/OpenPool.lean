@@ -33,7 +33,9 @@ def OpenPool.Due (d : OpenPool) : Prop :=
   t.pendingActivateEpoch ≠ 0 ∧ t.pendingActivateEpoch.toNat ≤ d.epoch
 
 /-- A target with no weight in force has no pool, except the one pool that takes a cut to nothing, so that the share
-comes back. So a target that can still be vetoed has none. -/
+comes back. So a target that can still be vetoed has none.
+
+The last line never refuses a pool in a history: see `ReserveCoversCut` in Percolator/Incentives/Audit/History.lean. -/
 def OpenPool.Allowed (d : OpenPool) : Prop :=
   let c := d.cfg.before
   let t := d.target.before
