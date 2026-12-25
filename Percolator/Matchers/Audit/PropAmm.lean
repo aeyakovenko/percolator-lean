@@ -21,8 +21,8 @@ the adapter (`AdapterRecord`), note it in the context, trade.
 
 `InitPropAmm`, accounts `context, owner`, instruction `[0, paused, n, _, halfSpreadBps, impactBps, maxFillQty,
 market_0 .. market_7, maxAge, maxConfBps, staleCentiBps, adapterProgram, adapter_0 .. adapter_7]`: sets a fresh
-context up. Adapter
-`i` is the one for market `i`. The markets, the adapters and the adapter program are fixed for good.
+context up. Adapter `i` is the one for market `i`. The markets, the adapters and the adapter program are fixed for
+good.
 
 `UpdatePropAmm`, accounts `context, owner`, instruction `[1, paused, _, _, halfSpreadBps, impactBps, maxFillQty,
 maxAge, maxConfBps, staleCentiBps]`: changes the settings.
