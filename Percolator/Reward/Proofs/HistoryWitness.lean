@@ -67,7 +67,7 @@ def targetAccount (owner : Pubkey) (amount : UInt64) : ByteArray :=
     accounts, and a bidder with 1,000,000 target tokens and an empty quote account. -/
 def others : List ChainAcct :=
   [⟨abiVaultPid, Pubkey.zero, 1, ByteArray.empty, true⟩, exampleDex, market,
-    ⟨wAuthority, Pubkey.zero, 0, ByteArray.empty, false⟩, abiMintAcct, openVaultAcct,
+    abiMintAcct, openVaultAcct,
     mkTokAcct abiWDestKey wAuthority 0, ⟨tMint, splTokenProgId, 1000, targetData, false⟩,
     ⟨wTargetEscrow, splTokenProgId, 1000000, targetAccount wAuthority 0, false⟩,
     ⟨wBidder, Pubkey.zero, 1000, ByteArray.empty, false⟩,
@@ -324,6 +324,13 @@ theorem nobody : ∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId := fun k => by
   cases found : c₀.accts k with
   | none => exact (by decide : (Pubkey.zero : Pubkey) ≠ wPid)
   | some a =>
+    rw [c₀, WitnessAuto.mkChain_accts] at found
+    exact each a (List.mem_of_find?_eq_some found)
+
+theorem startsNew : StartsNew dep.progId c₀ where
+  unowned := nobody
+  funded := fun k a found => by
+    have each : ∀ a ∈ others, a.lamports ≠ 0 := by kinds
     rw [c₀, WitnessAuto.mkChain_accts] at found
     exact each a (List.mem_of_find?_eq_some found)
 

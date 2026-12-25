@@ -126,7 +126,7 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     state.escrow_.native_.trans (flag_own w)
   have ok : settle.ok := by
     refine Percolator.Reward.Proofs.History.neverStuck dep settle state.backed addresses rfl reward state.alone
-      quoted active over rfl ?_ ?_ ?_ ?_ rfl ?_ (fun notSol _ => ?_) (fun _ => ?_) (fun _ => ?_)
+      quoted active over rfl ?_ ?_ ?_ ?_ rfl ?_ (fun _ => ?_) (fun _ _ => ?_)
     · change (settleMetas.map TxAccMeta.key).Nodup
       cases K with | mk w => cases w <;> decide +kernel
     · change metaIsWritable settleMetas wConfig = true ∧ metaIsWritable settleMetas wEpoch = true ∧
@@ -141,10 +141,6 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
         ⟨⟨[settle.config.before.pdaBump]⟩⟩] wPid wAuthority = true
       rw [configNow]
       exact facts.2.2.2.2.2.2.2.2
-    · have w : ¬ K.wrapped = true := fun w => notSol (solIff.mpr w)
-      change (c.acctOrEmpty bKey).lamports ≠ 0
-      rw [burnOwn w, mint]
-      exact mintFacts.1
     · change metaIsWritable settleMetas bKey = true ∧ (c.acctOrEmpty bKey).executable = false ∧
         (c.acctOrEmpty wTargetEscrow).executable = false
       refine ⟨by cases K with | mk w => cases w <;> decide +kernel, ?_, state.escrow_.plain⟩

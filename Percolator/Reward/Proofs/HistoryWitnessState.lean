@@ -207,7 +207,7 @@ theorem owns_after {c c' : Chain} {keys : List Pubkey} (blank : Percolator.Rewar
 theorem State.backed {c : Chain} {t : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} {v e s q : Nat}
     (state : State c t cfg ep v e s q) : Backed dep wConfig c := by
   obtain ⟨es, path⟩ := state.path
-  exact ⟨rfl, notSystem, notToken, c₀, es, wFloor, nobody, path⟩
+  exact ⟨rfl, notSystem, notToken, c₀, es, wFloor, startsNew, path⟩
 
 theorem State.alone {c : Chain} {t : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} {v e s q : Nat}
     (state : State c t cfg ep v e s q) : OwnAuthority c wPid wConfig := by

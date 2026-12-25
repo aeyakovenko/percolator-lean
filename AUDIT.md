@@ -125,7 +125,8 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
 * **Frozen token accounts.** WARNING: whoever holds the freeze authority of the mint (Circle, for USDC) can stop all
   payments for as long as it wants. The promises that money arrives assume that the vault is not frozen now; that the
   vault covers what is owed needs no such premise. A DEX says at setup whether it takes such a mint
-  ([`allowFreeze`](Percolator/Core/Audit/InitDex.lean)).
+  ([`allowFreeze`](Percolator/Core/Audit/InitDex.lean)). A realm's vault in Governance and the escrow of a reward's bids
+  are never frozen: their setup refuses a mint with a freeze authority.
 * **Other tokens.** Core, Insurance, Reward and Governance refuse Token-2022. Core also refuses wrapped SOL.
 * **Honest outsiders.** Nothing promises that a price feed or a matcher's quote is good, that somebody will trade
   with you, or what a token is worth. Who sends prices to an oracle chooses which publications count ([record](Percolator/Oracles/Audit/AdapterRecord.lean), [EWMA](Percolator/Oracles/Audit/EwmaInit.lean)).

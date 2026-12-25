@@ -1,5 +1,4 @@
-import Percolator.Reward.Proofs.HistoryMoney
-import Percolator.Reward.Proofs.HistoryMoneyClaim
+import Percolator.Reward.Proofs.HistoryThaw
 import Percolator.Reward.Proofs.SettleEpochWorks
 import Percolator.Reward.Proofs.ClaimQuoteWorks
 
@@ -128,7 +127,7 @@ theorem step_funds {dep : Deployment} (same : dep.entrypoint = Percolator.Reward
         by_cases token : p = splTokenProgId
         · obtain ⟨signers, valid, rule⟩ := rules.splTokenRule token
           obtain ⟨notSystem_, notIncinerator, noMultisig⟩ := alone was auth is
-          have ruled := (rule k a get).account held.token
+          have ruled := (before ▸ rule k).account held.token
           have unsigned : ¬ Authorizes c.acctOrEmpty signers a.splOwner := fun authorized => by
             rw [held.owner] at authorized
             rcases authorized with member | multisig
@@ -175,6 +174,7 @@ structure Way (pid cfg : Pubkey) (m : Nat) (last c : Chain) : Prop where
   inv : Inv pid c
   books : Books pid c
   funds : IsReward c pid cfg → Funds pid cfg m c
+  thaw : Thaw pid cfg c
 
 /-- Every reward of the chain is still a reward of the last one, with its bump. -/
 theorem alone_before {pid cfg : Pubkey} {c last : Chain} (alone : OwnAuthority last pid cfg)
@@ -210,11 +210,12 @@ theorem way_of_history {dep : Deployment} (same : dep.entrypoint = Percolator.Re
       (Kept.of_fine ⟨before.inv, before.books, fun _ is => ⟨is, .refl _⟩⟩
         (step_books same notSystem program plain before.inv before.books)
         (step_fine same notSystem program plain before.inv) : Kept dep.progId x y)
-    refine ih alone ⟨kept.inv, kept.books, fun reward => ?_⟩
     have onward := kept_of_history same notSystem program (path_of_money rest) (a := y)
       ⟨kept.inv, kept.books, fun _ is => ⟨is, .refl _⟩⟩
-    refine step_funds same notSystem addresses step before.inv
-      ⟨before.books, before.funds, fun was => ?_, fun was => ?_, program⟩ reward
+    suffices start : Before dep.progId cfg m x from
+      ih alone ⟨kept.inv, kept.books, step_funds same notSystem addresses step before.inv start,
+        step_thaw same notSystem addresses step before.inv start before.thaw fun is => (kept.rewards cfg is).2⟩
+    refine ⟨before.books, before.funds, fun was => ?_, fun was => ?_, program⟩
     · refine alone_before alone (fun k is => ?_) was
       obtain ⟨there, first⟩ := kept.rewards k is
       obtain ⟨last, then_⟩ := onward.rewards k there
@@ -222,16 +223,18 @@ theorem way_of_history {dep : Deployment} (same : dep.entrypoint = Percolator.Re
     · exact (before.inv cfg).2 ⟨was.2.1, was.2.2⟩
   | reap _ ih =>
     exact ih alone ⟨inv_of_fine before.inv (reap_fine notSystem _), reap_books notSystem before.books,
-      reap_funds before.books notSystem before.funds⟩
+      reap_funds before.books notSystem before.funds, before.thaw.reap notSystem before.books before.funds⟩
   | time slot accts _ ih =>
     have calm := fun k => (Only.same (same_accts accts k)).calm (before.books.live k)
     exact ih alone ⟨inv_of_fine before.inv fun k => fine_same (same_accts accts k), books_calm before.books calm,
-      funds_quiet before.books calm before.funds fun _ _ k _ _ _ _ _ => .same (same_accts accts k)⟩
+      funds_quiet before.books calm before.funds fun _ _ k _ _ _ _ _ => .same (same_accts accts k),
+      before.thaw.same (same_accts accts)⟩
 
 theorem funds_of_backed {dep : Deployment} {c : Chain} (backed : Backed dep cfg c) (addresses : ProgramAddresses dep)
     (reward : IsReward c dep.progId cfg) (alone : OwnAuthority c dep.progId cfg) :
-    ∃ m, Funds dep.progId cfg m c ∧ Books dep.progId c ∧ Inv dep.progId c := by
-  obtain ⟨same, notSystem, program, c₀, history, m, fresh, path⟩ := backed
+    ∃ m, Funds dep.progId cfg m c ∧ Books dep.progId c ∧ Inv dep.progId c ∧ Thaw dep.progId cfg c := by
+  obtain ⟨same, notSystem, program, c₀, history, m, new, path⟩ := backed
+  have fresh := new.unowned
   have none : ∀ k, ¬ Tagged c₀ dep.progId k := fun k is => fresh k is.1
   have inv : Inv dep.progId c₀ := fun k =>
     ⟨fun own => absurd own (fresh k), fun looks => absurd looks.1 (fresh k)⟩
@@ -241,8 +244,8 @@ theorem funds_of_backed {dep : Deployment} {c : Chain} (backed : Backed dep cfg 
       fun g is => absurd is.2.1 (fresh g), fun e is => absurd is.2.1 (fresh e),
       fun r is => absurd is.2.1 (fresh r)⟩
   have way := way_of_history same notSystem program addresses path alone
-    ⟨inv, books, fun is => absurd is.2.1 (fresh cfg)⟩
-  exact ⟨m, way.funds reward, way.books, way.inv⟩
+    ⟨inv, books, fun is => absurd is.2.1 (fresh cfg), new.mintsFunded, fun is => absurd is.2.1 (fresh cfg)⟩
+  exact ⟨m, way.funds reward, way.books, way.inv, way.thaw⟩
 
 theorem vaultCoversDebts : VaultCoversDebts := fun _ _ _ backed addresses reward alone =>
   have ⟨_, funds, _⟩ := funds_of_backed backed addresses reward alone
@@ -283,8 +286,8 @@ theorem solBidsLeave : SolBidsLeave := by
 
 theorem neverStuck : NeverStuck := by
   intro dep d backed addresses self reward alone running current over count distinct writable escrowAt mintAt token
-    authority mintLive grants ready
-  obtain ⟨_, funds, books, inv⟩ := funds_of_backed backed addresses reward alone
+    authority grants ready
+  obtain ⟨_, funds, books, inv, thaw⟩ := funds_of_backed backed addresses reward alone
   have config : IsReward d.c d.pid d.config.key := self.symm ▸ reward
   obtain ⟨epoch, ofCfg, open_⟩ := books.current _ reward running
   change IsEpoch d.c dep.progId d.config.before.activeEpochAcc at epoch
@@ -311,13 +314,20 @@ theorem neverStuck : NeverStuck := by
     exact held
   refine Percolator.Reward.Proofs.SettleEpoch.works d ⟨count, distinct, writable, ⟨config, quote, current⟩,
     ⟨self.symm ▸ epoch, ofCfg, open_, over⟩, ⟨escrowAt, mintAt, token⟩,
-    ⟨escrow.live, escrow.token.1, Nat.le_of_eq escrow.token.2.1.symm⟩, mintLive, authority,
-    ⟨room, by omega, by omega⟩⟩ grants ready
+    ⟨escrow.live, escrow.token.1, Nat.le_of_eq escrow.token.2.1.symm⟩, fun notSol _ => ?_, authority,
+    ⟨room, by omega, by omega⟩⟩ grants (ready fun notSol => ?_)
+  · have burns : d.burnTo.key = d.config.before.targetMint := mintAt.trans (ite_eq_right notSol)
+    change (d.c.acctOrEmpty d.burnTo.key).lamports ≠ 0
+    rw [burns]
+    exact thaw.minted _ (isMint (thaw.escrow reward notSol).1)
+  · change (d.c.acctOrEmpty d.escrow.key).splState = 1
+    rw [escrowAt]
+    exact (thaw.escrow reward notSol).2
 
 theorem claimNeverStuck : ClaimNeverStuck := by
   intro dep d backed addresses self reward alone epoch settled receipt bidder count distinct signed writable vaultAt
     mintAt token room grants ready
-  obtain ⟨_, funds, books, -⟩ := funds_of_backed backed addresses reward alone
+  obtain ⟨_, funds, books, -, -⟩ := funds_of_backed backed addresses reward alone
   rw [← self] at books epoch receipt
   have rewardD : IsReward d.c d.pid d.config.key := self.symm ▸ reward
   have open_ : IsBid d.c d.pid d.receipt.key := receipt.1

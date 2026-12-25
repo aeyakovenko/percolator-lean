@@ -282,19 +282,30 @@ theorem transfer : EntryStep I opened (.other splTokenProgId) paid := by
     · have := (token k listed).2
       simp only [Chain.acctOrEmpty, has] at this
       exact ne (owned.symm.trans this)
-  · refine ⟨[abiOwnerKey], fun k member => ?_, fun k a had => ?_⟩
+  · refine ⟨[abiOwnerKey], fun k member => ?_, fun k => ?_⟩
     · simp [ExternalCannotSign, Percolator.Incentives.ExampleProof.dep, Deployment.anyone]
     rcases split k with same | rfl | rfl
-    · rw [same.trans had]
-      exact .same_data rfl (Nat.le_refl _) rfl
-    · have is : opened.accts abiOwnTokKey = some (mkSplTokAcct abiOwnTokKey abiOwnerKey 600) := rfl
-      cases Option.some.inj (is.symm.trans had)
+    · rw [same]
+      cases had : opened.accts k with
+      | none =>
+        have empty : (opened.acctOrEmpty k).data.size = 0 := by
+          simp only [Chain.acctOrEmpty, had]
+          rfl
+        exact ⟨fun token => absurd (empty.symm.trans token.2.1) (by decide),
+          fun mint => absurd (empty.symm.trans mint.2.1) (by decide), fun _ _ none_ => nomatch none_⟩
+      | some a =>
+        rw [show opened.acctOrEmpty k = a by simp only [Chain.acctOrEmpty, had]]
+        exact .same_data rfl (Nat.le_refl _) rfl
+    · rw [show opened.acctOrEmpty abiOwnTokKey = mkSplTokAcct abiOwnTokKey abiOwnerKey 600 from rfl]
       exact ⟨fun _ => .inr (.inl (.inl (List.mem_singleton.mpr (by decide +kernel)))),
-        fun mint => absurd mint.2.1 (by decide +kernel)⟩
-    · have is : opened.accts abiVaultKey = some (mkSplTokAcct abiVaultKey abiEscAuthKey 0) := rfl
-      cases Option.some.inj (is.symm.trans had)
+        fun mint => absurd mint.2.1 (by decide +kernel), fun _ b after mint => by
+          cases Option.some.inj ((show paid.accts abiOwnTokKey = some _ from rfl).symm.trans after)
+          exact absurd mint.2.1 (by decide +kernel)⟩
+    · rw [show opened.acctOrEmpty abiVaultKey = mkSplTokAcct abiVaultKey abiEscAuthKey 0 from rfl]
       refine ⟨fun _ => .inl ⟨mkSplTokAcct abiVaultKey abiEscAuthKey 600, rfl, ?_⟩,
-        fun mint => absurd mint.2.1 (by decide +kernel)⟩
+        fun mint => absurd mint.2.1 (by decide +kernel), fun _ b after mint => by
+          cases Option.some.inj ((show paid.accts abiVaultKey = some _ from rfl).symm.trans after)
+          exact absurd mint.2.1 (by decide +kernel)⟩
       constructor
       · exact ⟨rfl, by decide +kernel, .inl (by decide +kernel)⟩
       · decide +kernel

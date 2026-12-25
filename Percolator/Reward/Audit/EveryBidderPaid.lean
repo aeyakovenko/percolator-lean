@@ -67,10 +67,9 @@ structure QuoteInOrder (c : Chain) (cfg : Pubkey) : Prop where
   unfrozen : (c.acctOrEmpty (rewardAt c cfg).quoteVault).splState = 1
 
 /-- ASSUMED of the bids of the running epoch, as it is on Solana: the accounts of the settlement differ, and if anything
-was bid, the escrow is no program, and the mint of the token bid is a live mint whose supply covers what the escrow
-holds, and no program, and the escrow is not frozen (`InitReward` took a target mint that nobody can freeze with); for
-wrapped SOL, instead of the mint, the incinerator is in order, and nobody holds its key, so it is no bidder and no
-receipt. -/
+was bid, the escrow is no program, the mint of the token bid is no program, and its supply covers what the escrow
+holds; for wrapped SOL, instead of the mint, the incinerator is in order, and nobody holds its key, so it is no bidder
+and no receipt. -/
 structure BidsInOrder (c : Chain) (cfg authority : Pubkey) : Prop where
   differ : [cfg, (rewardAt c cfg).activeEpochAcc, authority, (rewardAt c cfg).targetEscrow,
     SettleEpoch.burnAccount (rewardAt c cfg).targetMint, splTokenProgId].Nodup
@@ -79,9 +78,7 @@ structure BidsInOrder (c : Chain) (cfg authority : Pubkey) : Prop where
   mint : (rewardAt c cfg).targetMint ≠ InitReward.wrappedSol →
     (epochAt c (rewardAt c cfg).activeEpochAcc).totalBids ≠ 0 →
     let m := c.acctOrEmpty (rewardAt c cfg).targetMint
-    m.owner = splTokenProgId ∧ m.data.size = 82 ∧ byteArrayRead m.data 45 = 1 ∧ m.lamports ≠ 0 ∧
-    m.executable = false ∧ escrowHolds c cfg ≤ m.splSupply.toNat ∧
-    (c.acctOrEmpty (rewardAt c cfg).targetEscrow).splState = 1
+    m.executable = false ∧ escrowHolds c cfg ≤ m.splSupply.toNat
   incinerator : (rewardAt c cfg).targetMint = InitReward.wrappedSol →
     SettleEpoch.IncineratorInOrder c (epochAt c (rewardAt c cfg).activeEpochAcc).totalBids ∧
     ∀ r, IsRecord (c.acctOrEmpty r) (c.acctOrEmpty cfg).owner Rec.Bid.size Rec.Bid.marker →

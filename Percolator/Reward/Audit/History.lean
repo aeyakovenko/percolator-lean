@@ -120,10 +120,10 @@ def MoneyStep (dep : Deployment) (cfg : Pubkey) (m : Nat) (c : Chain) (e : TxEnt
   EntryStepWhere dep (fun cpi linked => CalleeKeepsTokenRule dep c.rent cpi ∧ CoreRuns dep cfg c e cpi linked) c e c' ∧
   AuthorityAlone c dep.progId cfg ∧ SolRent m dep.progId cfg c c'
 
-/-- Like `Began`, by a history of such instructions. -/
+/-- Like `Began`, by a history of such instructions, from a chain where every account has lamports. -/
 def Backed (dep : Deployment) (cfg : Pubkey) (c : Chain) : Prop :=
   dep.entrypoint = entry ∧ dep.progId ≠ systemProgId ∧ dep.progId ≠ splTokenProgId ∧
-  ∃ c₀ history m, (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) ∧ HistoryPath (MoneyStep dep cfg m) c₀ history c
+  ∃ c₀ history m, StartsNew dep.progId c₀ ∧ HistoryPath (MoneyStep dep cfg m) c₀ history c
 
 /-- Nobody outside the program signs for one of its addresses. -/
 def ProgramAddresses (dep : Deployment) : Prop := ∀ (seeds : List ByteArray) (k : Pubkey),
@@ -155,8 +155,8 @@ def EscrowHoldsBids : Prop := ∀ (dep : Deployment) (c : Chain) (cfg e : Pubkey
     (c.acctOrEmpty (rewardAt c cfg).targetEscrow).splMint = (rewardAt c cfg).targetMint
 
 /-- 7. An epoch that is over can be settled, by anybody: `SettleEpoch` of the running epoch with the reward's escrow and
-    authority, and as burn account `burnAccount`, succeeds, granted what the token program needs. `TokensReady` asks
-    that the escrow is not frozen (wrapped SOL may be) and that the amount fits the balances. -/
+    authority, and as burn account `burnAccount`, succeeds, granted what the token program needs. That the escrow is not
+    frozen is proved, not assumed: only the rest of `TokensReady` is asked, that the amount fits the balances. -/
 def NeverStuck : Prop := ∀ (dep : Deployment) (d : SettleEpoch.Call), Backed dep d.config.key d.c →
   ProgramAddresses dep → d.pid = dep.progId → IsReward d.c dep.progId d.config.key →
   OwnAuthority d.c dep.progId d.config.key → d.config.before.activeQuote ≠ 0 →
@@ -166,7 +166,7 @@ def NeverStuck : Prop := ∀ (dep : Deployment) (d : SettleEpoch.Call), Backed d
   d.burnTo.key = SettleEpoch.burnAccount d.config.before.targetMint → d.token.key = splTokenProgId →
   LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes d.config.key⟩⟩,
     ⟨⟨[d.config.before.pdaBump]⟩⟩] d.pid d.authority.key = true →
-  (¬ d.sol → d.epoch.before.totalBids ≠ 0 → d.burnTo.old.lamports ≠ 0) → d.Grants → d.TokensReady → d.ok
+  d.Grants → ((¬ d.sol → d.escrow.old.splState = 1) → d.TokensReady) → d.ok
 
 /-- 8. A bidder can always collect: `ClaimQuote` of an open receipt of a settled epoch, signed by its bidder, with the
     reward's quote vault and mint, succeeds. `TokensReady` asks what the token program does of the three accounts.

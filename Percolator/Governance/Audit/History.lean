@@ -74,20 +74,15 @@ def OnChainAlone (dep : Deployment) (c : Chain) : Prop :=
   ∃ c₀ history, StartsNew dep.progId c₀ ∧
     HistoryPath (fun a e b => OnlyItSignsForTheVaults dep a ∧ EntryStep dep a e b) c₀ history c
 
-/-- `OnlyFor`, but the account may be frozen. -/
-def StillOnlyFor (vault : ChainAcct) (mint authority : Pubkey) : Prop :=
-  IsLiveSplAccount vault ∧ vault.lamports ≠ 0 ∧ vault.splMint = mint ∧ vault.splOwner = authority ∧
-  vault.splDelegateOpt = 0 ∧ vault.splCloseAuthOpt = 0 ∧ vault.splIsNative = 0
-
 /-- 3. At any time the vault of a realm holds at least the coins of all its escrows together, and only this program can
-take coins out of it. So while the vault is not frozen every owner can take out what their escrow holds, whatever the
-others do (`UnlockCoins.Works`). Only a freeze authority of the mint could freeze it, and `InitGovRealm` refuses a mint
-that has one (`NobodyCanFreeze`). -/
+take coins out of it. The vault is never frozen: `InitGovRealm` refuses a mint with a freeze authority
+(`NobodyCanFreeze`). So every owner can take out what their escrow holds, whatever the others do
+(`UnlockCoins.Works`). -/
 def TheVaultHoldsEveryStake : Prop := ∀ (dep : Deployment) (c : Chain) (realm : Pubkey), OnChainAlone dep c →
   IsRealm c dep.progId realm →
   let r := realmAt c realm
   let vault := c.acctOrEmpty r.escrowVault
-  (∃ authority, AtCanonical (vaultSeeds realm) dep.progId authority ∧ StillOnlyFor vault r.mint authority) ∧
+  (∃ authority, AtCanonical (vaultSeeds realm) dep.progId authority ∧ OnlyFor vault r.mint authority) ∧
   ∀ escrows : List Pubkey, escrows.Nodup →
     (∀ k ∈ escrows, IsEscrow c dep.progId k ∧ (escrowAt c k).realm = realm) →
     (escrows.map fun k => (escrowAt c k).amount.toNat).sum ≤ vault.splAmount.toNat

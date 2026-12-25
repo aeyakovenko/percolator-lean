@@ -252,7 +252,7 @@ theorem moneyStep_other {dep : Deployment} {c c' : Chain} {p : Pubkey} (ours : d
             · exact valid _ signed cannot
             · rw [here] at multisig
               exact absurd (init.2.1.symm.trans multisig.2) (by decide)
-          rcases (rule v a get).account init with ⟨a', after, kept⟩ | signed | ⟨set, -⟩ | ⟨set, -⟩ | system | burnt
+          rcases (here ▸ rule v).account init with ⟨a', after, kept⟩ | signed | ⟨set, -⟩ | ⟨set, -⟩ | system | burnt
           · have now : c'.acctOrEmpty v = a' := by simp only [Chain.acctOrEmpty, after]
             rw [now]
             exact ⟨⟨fun _ => kept.still, kept.mint, kept.owner, kept.delegateOpt, kept.closeOpt, kept.native,

@@ -157,9 +157,13 @@ theorem Untouched.same (eq : b = a) : Untouched a b := by
   subst eq
   exact ⟨rfl, fun _ => Nat.le_refl _⟩
 
-/-- No token account loses coins, or anything else. -/
+/-- `k` belongs to the token program before or after. -/
+abbrev OfTokenProgram (c c' : Chain) (k : Pubkey) : Prop :=
+  (c.acctOrEmpty k).owner = splTokenProgId ∨ (c'.acctOrEmpty k).owner = splTokenProgId
+
+/-- No account of the token program loses coins, or anything else, and none is new. -/
 def CoinsStay (c c' : Chain) : Prop :=
-  ∀ k, (c.acctOrEmpty k).owner = splTokenProgId → Untouched (c.acctOrEmpty k) (c'.acctOrEmpty k)
+  ∀ k, OfTokenProgram c c' k → Untouched (c.acctOrEmpty k) (c'.acctOrEmpty k)
 
 /-! ### One instruction -/
 
@@ -170,6 +174,7 @@ def Same (p q : GovProposal) : Prop := q = { p with passed := q.passed, yesVotes
 inductive Change (pid : Pubkey) (signers : List Pubkey) (c c' : Chain) : Prop where
   | openRealm {r authority : Pubkey} {R : GovRealm} (free : at_ pid c r = .none) (first : R.nextProposalId = 0)
       (now : at_ pid c' = put (at_ pid c) r (.realm R)) (address : AtCanonical (vaultSeeds r) pid authority)
+      (mint : NobodyCanFreeze (c.acctOrEmpty R.mint))
       (vault : OnlyFor (c.acctOrEmpty R.escrowVault) R.mint authority) (coins : CoinsStay c c')
   | lock {r e mint from_ voter : Pubkey} {R : GovRealm} {E : VoteEscrow} {held : Nat} {amount : UInt64}
       (realm : at_ pid c r = .realm R) (signed : voter ∈ signers)
@@ -178,14 +183,14 @@ inductive Change (pid : Pubkey) (signers : List Pubkey) (c c' : Chain) : Prop wh
       (mine : E.owner = voter) (inRealm : E.realm = r) (sum : E.amount.toNat = held + amount.toNat)
       (now : at_ pid c' = put (at_ pid c) e (.escrow E))
       (paid : Transferred c c' mint from_ R.escrowVault voter amount) (apart : from_ ≠ R.escrowVault)
-      (others : ∀ k, (c.acctOrEmpty k).owner = splTokenProgId → k ≠ from_ → k ≠ R.escrowVault →
+      (others : ∀ k, OfTokenProgram c c' k → k ≠ from_ → k ≠ R.escrowVault →
         c'.acctOrEmpty k = c.acctOrEmpty k)
   | unlock {r e mint to authority : Pubkey} {R : GovRealm} {E : VoteEscrow} {amount : UInt64}
       (realm : at_ pid c r = .realm R) (old : at_ pid c e = .escrow E) (inRealm : E.realm = r)
       (signed : E.owner ∈ signers) (over : E.unlockSlot ≤ c.slot) (enough : amount.toNat ≤ E.amount.toNat)
       (now : at_ pid c' = put (at_ pid c) e (.escrow { E with amount := E.amount - amount }))
       (paid : Transferred c c' mint R.escrowVault to authority amount) (apart : to ≠ R.escrowVault)
-      (others : ∀ k, (c.acctOrEmpty k).owner = splTokenProgId → k ≠ to → k ≠ R.escrowVault →
+      (others : ∀ k, OfTokenProgram c c' k → k ≠ to → k ≠ R.escrowVault →
         c'.acctOrEmpty k = c.acctOrEmpty k)
   | propose {r k : Pubkey} {R : GovRealm} {p : GovProposal} (realm : at_ pid c r = .realm R)
       (free : at_ pid c k = .none) (fits : R.nextProposalId.toNat + 1 < 2 ^ 64) (kind : IsKind p.actionKind)
@@ -263,8 +268,10 @@ theorem free_of_unused {size : UInt64} (unused : IsRecord a pid size 0) : look p
 
 /-- Accounts of the program are no token accounts. -/
 theorem coins_stay {c c' : Chain} (notToken : pid ≠ splTokenProgId)
-    (each : ∀ k, (c.acctOrEmpty k).owner = pid ∨ Untouched (c.acctOrEmpty k) (c'.acctOrEmpty k)) : CoinsStay c c' :=
-  fun k token => (each k).resolve_left fun mine => notToken (mine.symm.trans token)
+    (each : ∀ k, ((c.acctOrEmpty k).owner = pid ∧ (c'.acctOrEmpty k).owner ≠ splTokenProgId) ∨
+      Untouched (c.acctOrEmpty k) (c'.acctOrEmpty k)) : CoinsStay c c' :=
+  fun k token => (each k).resolve_left fun ⟨mine, other⟩ =>
+    token.elim (fun token => notToken (mine.symm.trans token)) other
 
 /-- What `Step` shows of an instruction. -/
 def Step (pid : Pubkey) (signers : List Pubkey) (c c' : Chain) : Prop :=
@@ -284,7 +291,7 @@ theorem openRealm_step (d : Audit.OpenRealm) (ok : d.ok) (notToken : d.pid ≠ s
   have rest (k : Pubkey) (other : k ≠ d.realm.key) : d.committed.acctOrEmpty k = d.c.acctOrEmpty k :=
     others k fun listed => other (List.mem_singleton.mp listed)
   refine ⟨.openRealm (r := d.realm.key) (R := d.realm.after) (free_of_unused allowed.realm.2.2) ?_ ?_
-    allowed.authority ?_ (coins_stay notToken fun k => ?_), fun k there => ?_⟩
+    allowed.authority ?_ ?_ (coins_stay notToken fun k => ?_), fun k there => ?_⟩
   · rw [after]
   · funext k
     by_cases here : k = d.realm.key
@@ -293,10 +300,12 @@ theorem openRealm_step (d : Audit.OpenRealm) (ok : d.ok) (notToken : d.pid ≠ s
     · rw [put_other _ _ here]
       exact congrArg (look d.pid) (rest k here)
   · rw [after]
+    exact allowed.mint
+  · rw [after]
     exact allowed.vault
   · by_cases here : k = d.realm.key
     · subst here
-      exact .inl owner
+      exact .inl ⟨owner, fun token => notToken (now.1.1.symm.trans token)⟩
     · exact .inr (.same (rest k here))
   · by_cases here : k = d.realm.key
     · subst here
@@ -353,10 +362,10 @@ theorem propose_step (d : Audit.Propose) (ok : d.ok) (notToken : d.pid ≠ splTo
         exact congrArg (look d.pid) (rest k isR isP)
   · by_cases isR : k = d.realm.key
     · subst isR
-      exact .inl isRealm.1
+      exact .inl ⟨isRealm.1, fun token => notToken (realmNow.1.1.symm.trans token)⟩
     by_cases isP : k = d.proposal.key
     · subst isP
-      exact .inl unused.2.1
+      exact .inl ⟨unused.2.1, fun token => notToken (now.1.1.symm.trans token)⟩
     · exact .inr (.same (rest k isR isP))
   · by_cases isR : k = d.realm.key
     · subst isR
@@ -401,7 +410,7 @@ theorem finalize_step (d : Audit.Finalize) (ok : d.ok) (notToken : d.pid ≠ spl
       exact congrArg (look d.pid) (rest k here)
   · by_cases here : k = d.proposal.key
     · subst here
-      exact .inl is.1
+      exact .inl ⟨is.1, fun token => notToken (now.1.1.symm.trans token)⟩
     · exact .inr (.same (rest k here))
   · obtain rfl := List.mem_singleton.mp here
     exact written_live ok only
@@ -443,10 +452,10 @@ theorem veto_step (d : Audit.Veto) (ok : d.ok) (notToken : d.pid ≠ splTokenPro
         exact congrArg (look d.pid) (rest k isV isP)
   · by_cases isP : k = d.proposal.key
     · subst isP
-      exact .inl is.1
+      exact .inl ⟨is.1, fun token => notToken (now.1.1.symm.trans token)⟩
     by_cases isV : k = d.veto.key
     · subst isV
-      exact .inl vetoIs.1
+      exact .inl ⟨vetoIs.1, fun token => notToken (vetoNow.1.1.symm.trans token)⟩
     · exact .inr (.same (rest k isV isP))
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at here
     rcases here with rfl | rfl
@@ -502,7 +511,7 @@ theorem closes_step {op : UInt8} {n : Nat} {d : Attempt dispatch op n} (ok : d.o
       · exact congrArg (look d.pid) (rest k isI isJ)
   · by_cases isI : k = d.key i
     · subst isI
-      exact .inl owned
+      exact .inl ⟨owned, fun token => absurd (closed.1.2.2.symm.trans token) (by decide)⟩
     by_cases isJ : k = d.key j
     · subst isJ
       exact .inr same
@@ -575,7 +584,7 @@ theorem vote_step (d : Audit.Vote) (ok : d.ok) (notToken : d.pid ≠ splTokenPro
     Step d.pid d.sg d.c d.committed := by
   intro live
   obtain ⟨allowed, made⟩ := Vote.vote_made d ok
-  obtain ⟨after, only, escrowAfter, escrowOnly, -, survives, -, -, paid, others, -⟩ :=
+  obtain ⟨after, only, escrowAfter, escrowOnly, fresh, survives, -, -, paid, others, -⟩ :=
     Vote.vote_effect d ok
   have is := Is.of_record allowed.proposal.2
   have escrowIs := Is.of_record allowed.escrow.2
@@ -635,13 +644,17 @@ theorem vote_step (d : Audit.Vote) (ok : d.ok) (notToken : d.pid ≠ splTokenPro
   · intro k token
     by_cases isR : k = d.record.key
     · subst isR
-      exact absurd (allowed.record.2.1.symm.trans token) (by decide)
+      rcases token with token | token
+      · exact absurd (allowed.record.2.1.symm.trans token) (by decide)
+      · exact absurd (fresh.2.1.symm.trans token) notToken
     by_cases isE : k = d.escrow.key
     · subst isE
-      exact absurd (escrowIs.1.symm.trans token) notToken
+      exact token.elim (fun token => absurd (escrowIs.1.symm.trans token) notToken) fun token =>
+        absurd (escrowNow.1.1.symm.trans token) notToken
     by_cases isP : k = d.proposal.key
     · subst isP
-      exact absurd (is.1.symm.trans token) notToken
+      exact token.elim (fun token => absurd (is.1.symm.trans token) notToken) fun token =>
+        absurd (now.1.1.symm.trans token) notToken
     by_cases isV : k = d.voter.key
     · subst isV
       exact voterSame
@@ -730,7 +743,8 @@ theorem lock_step (d : Audit.LockCoins) (ok : d.ok) (notToken : d.pid ≠ splTok
     rw [vault] at notV
     refine rest k (fun isE => ?_) notC notV
     subst isE
-    exact notToken (owned.1.symm.trans token)
+    exact token.elim (fun token => notToken (owned.1.symm.trans token)) fun token =>
+      notToken (now.1.1.symm.trans token)
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at here
     rcases here with rfl | ends
     · exact written_live ok only
@@ -775,7 +789,8 @@ theorem unlock_step (d : Audit.UnlockCoins) (ok : d.ok) (notToken : d.pid ≠ sp
     rw [vault] at notV
     refine rest k (fun isE => ?_) notC notV
     subst isE
-    exact notToken (is.1.symm.trans token)
+    exact token.elim (fun token => notToken (is.1.symm.trans token)) fun token =>
+      notToken (now.1.1.symm.trans token)
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at here
     rcases here with rfl | isC | isV
     · exact written_live ok only

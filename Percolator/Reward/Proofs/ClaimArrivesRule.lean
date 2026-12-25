@@ -144,8 +144,14 @@ theorem keeps_token_rule (d : Deployment) (rent : RentSysvar)
     rw [show pubkeyToBytes w.1 = _ from congrArg Prod.fst same, ← key, memReadBytes_32_eq_pubkeyToBytes_mem,
       memReadBytes_32_eq_pubkeyToBytes_mem, (memEq32_iff_memReadPubkey ..).mp both.2]
   obtain ⟨w, inList, writes, isKey⟩ := mayWrite
-  refine ⟨fun live => ?_, fun mint =>
-    absurd (dataWas ▸ mint.2.1) (notMint a (List.mem_of_getElem? declared) w inList writes isKey)⟩
+  have noMint := notMint a (List.mem_of_getElem? declared) w inList writes isKey
+  have sizeNow : (cpiChainAcct (written mem inv) info).data.size = (chain.acctOrEmpty a.1).data.size := by
+    rw [← dataWas]
+    simp [cpiChainAcct, ByteArray.size, lengthNow]
+  refine ⟨fun live => ?_, fun mint => absurd (dataWas ▸ mint.2.1) noMint, fun _ b after mint => ?_⟩
+  rotate_left
+  · cases after
+    exact absurd (sizeNow.symm.trans mint.2.1) noMint
   have sized : (chain.acctOrEmpty a.1).data.size = 165 := dataWas ▸ live.2.1
   have which : ∀ a ∈ claimAccounts, (chain.acctOrEmpty a.1).data.size = 165 →
       ((chain.acctOrEmpty a.1).splOwner = abiVaultKey) ∨ (a.1 = abiWDestKey ∧ a.2.1 = true) := by decide +kernel

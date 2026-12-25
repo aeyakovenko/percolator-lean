@@ -59,7 +59,7 @@ theorem good {dep : Deployment} {c : Chain} {cfg authority : Pubkey} (backed : B
     (addresses : ProgramAddresses dep) (reward : IsReward c dep.progId cfg) (alone : OwnAuthority c dep.progId cfg)
     (signer : IsAuthority c dep.progId cfg authority) (order : QuoteInOrder c cfg) :
     ∃ m, Good dep.progId cfg authority m c := by
-  obtain ⟨m, funds, books, inv⟩ := History.funds_of_backed backed addresses reward alone
+  obtain ⟨m, funds, books, inv, -⟩ := History.funds_of_backed backed addresses reward alone
   have sound := (inv cfg).2 ((History.isReward_iff ..).mp reward).2
   exact ⟨m, reward, ⟨books, fun _ => funds, fun _ => alone, fun _ => sound, backed.2.2.1⟩, backed.2.1, signer, order⟩
 

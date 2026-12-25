@@ -115,11 +115,7 @@ theorem met {c : Chain} {s : Nat} (state : State c 200 cfg₃ (ep₃ 500000) 500
     have target : tMint = InitReward.wTargetMint := ite_eq_right w
     unfold escrowHolds
     rw [cfg, fTarget, fEscrow, state.escrow_.amount_, same _ (by simp)]
-    have m : (c₂.acctOrEmpty tMint).owner = splTokenProgId ∧ (c₂.acctOrEmpty tMint).data.size = 82 ∧
-        byteArrayRead (c₂.acctOrEmpty tMint).data 45 = 1 ∧ (c₂.acctOrEmpty tMint).lamports ≠ 0 ∧
-        (c₂.acctOrEmpty tMint).executable = false ∧ 500000 ≤ (c₂.acctOrEmpty tMint).splSupply.toNat := by
-      cases K with | mk v => cases v <;> decide +kernel
-    exact ⟨m.1, m.2.1, m.2.2.1, m.2.2.2.1, m.2.2.2.2.1, m.2.2.2.2.2, state.escrow_.init⟩
+    cases K with | mk v => cases v <;> decide +kernel
   · intro sol
     have w : K.wrapped = true := Classical.byContradiction fun w => by
       rw [cfg, fTarget, show tMint = InitReward.wTargetMint from ite_eq_right w] at sol

@@ -138,7 +138,8 @@ theorem Flagged.step {dep : Deployment} (same : dep.entrypoint = Percolator.Rewa
 
 theorem flagged_of_backed {dep : Deployment} {c : Chain} {cfg : Pubkey} (backed : Backed dep cfg c) :
     Flagged dep.progId c := by
-  obtain ⟨same, notSystem, program, c₀, history, _, fresh, path⟩ := backed
+  obtain ⟨same, notSystem, program, c₀, history, _, new, path⟩ := backed
+  have fresh := new.unowned
   have none : ∀ k, ¬ History.Tagged c₀ dep.progId k := fun k is => fresh k is.1
   have inv : History.Inv dep.progId c₀ := fun k =>
     ⟨fun own => absurd own (fresh k), fun looks => absurd looks.1 (fresh k)⟩
@@ -149,6 +150,7 @@ theorem flagged_of_backed {dep : Deployment} {c : Chain} {cfg : Pubkey} (backed 
       fun r is => absurd is.2.1 (fresh r)⟩
   have flagged : Flagged dep.progId c₀ := fun e is => absurd is.2.1 (fresh e)
   replace path := History.path_of_money path
+  clear new
   clear none fresh
   induction path with
   | nil => exact flagged
@@ -180,7 +182,7 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
         (epochAt s.after (bidAt c b.1).epochAcc).settled = 1 ∧ share s.after b.1 = share c b.1 ∧
         (share c b.1 ≠ 0 → tokens s.after b.2 = tokens c b.2) := by
   obtain ⟨floor, ready⟩ := good backed addresses reward alone signer quote
-  obtain ⟨_, funds, books, -⟩ := History.funds_of_backed backed addresses reward alone
+  obtain ⟨_, funds, books, -, thaw⟩ := History.funds_of_backed backed addresses reward alone
   have sound := ready.before.sound reward
   have program := ready.before.program
   have apart : (rewardAt c cfg).targetMint = InitReward.wrappedSol →
@@ -225,17 +227,13 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
     refine History.neverStuck dep s backed addresses rfl reward alone running rfl over rfl bids.differ
       ⟨writable_at metas 0 (Nat.succ_pos _) rfl, writable_at metas 1 (by change 1 < 6; decide) rfl,
         writable_at metas 3 (by change 3 < 6; decide) rfl⟩ rfl rfl rfl signer
-      (fun notSol some_ => by
-        change (c.acctOrEmpty burn).lamports ≠ 0
-        rw [burnMint notSol]
-        exact (bids.mint notSol some_).2.2.2.1)
-      (fun some_ => ⟨writable_at metas 4 (by change 4 < 6; decide) rfl, ?_, bids.escrow some_⟩) fun some_ => ?_
+      (fun some_ => ⟨writable_at metas 4 (by change 4 < 6; decide) rfl, ?_, bids.escrow some_⟩) fun thawed some_ => ?_
     · change (c.acctOrEmpty burn).executable = false
       by_cases h : mint = InitReward.wrappedSol
       · rw [burnSol h]
         exact (bids.incinerator h).1.1
       · rw [burnMint h]
-        exact (bids.mint h some_).2.2.2.2.1
+        exact (bids.mint h some_).1
     have counted := (funds.bids e isEpoch ofCfg unsettled).1
     have allowedBy : if (c.acctOrEmpty escrow).splDelegateOpt = 1 ∧ (c.acctOrEmpty escrow).splDelegate = authority
         then s.epoch.before.totalBids ≤ (c.acctOrEmpty escrow).splDelegatedAmount
@@ -259,14 +257,15 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
           lamports := ⟨UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt above), (bids.incinerator sol).1.2.2⟩ }
     · have solS : ¬ s.sol := sol
       rw [ite_eq_right solS]
-      obtain ⟨mintOwner, mintSize, initialized, -, -, supply, thawed⟩ := bids.mint sol some_
+      obtain ⟨mintOwner, mintSize, initialized, -⟩ := (thaw.escrow reward sol).1
+      have supply := (bids.mint sol some_).2
       change SplBurn.BurnReady c escrow burn authority s.epoch.before.totalBids
       rw [burnMint sol]
       have plain : (c.acctOrEmpty escrow).splIsNative = 0 :=
         Classical.byContradiction fun native => sol (funds.escrowKind.mp native)
       exact
         { source := ⟨held.token.1, held.token.2.1, held.mint_⟩, mintAccount := ⟨mintOwner, mintSize⟩,
-          initialized := ⟨initialized, thawed⟩, native := plain, allowed := allowedBy,
+          initialized := ⟨initialized, thawed sol⟩, native := plain, allowed := allowedBy,
           balance := UInt64.le_iff_toNat_le.mpr counted,
           supply := UInt64.le_iff_toNat_le.mpr (Nat.le_trans counted supply) }
   have allowed := Proofs.SettleEpoch.onlyIf s ok
@@ -378,7 +377,7 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
       · have kept := burn_.lamports.2
         refine ⟨burn_.mintBytes.1, burn_.mintBytes.2.1, s.after_survivor ok ?_, equal kept⟩
         rw [kept]
-        exact (bids.mint sol some_).2.2.2.1
+        exact thaw.minted _ (isMint (thaw.escrow reward sol).1)
     obtain ⟨l, now, more, stays, after⟩ := drift k isCfg isE fun some_ =>
       ⟨fun h => changed ⟨some_, .inl h⟩, fun notSol h => changed ⟨some_, .inr ⟨notSol, h⟩⟩⟩
     refine ⟨by rw [now], by rw [now], after, fun other => ?_⟩
@@ -395,7 +394,7 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
         refine ⟨fun h => ?_, fun notSol h => ?_⟩
         · rw [h, held.token.1] at own
           exact program own.symm
-        · rw [h, (bids.mint notSol some_).1] at own
+        · rw [h, (thaw.escrow reward notSol).1.1] at own
           exact program own.symm
       exact ⟨l, now, more, stays⟩
   have configNew : rewardAt s.after cfg = { rewardAt c cfg with
@@ -421,7 +420,7 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
     · rw [h, isEpoch.2.1] at own
       exact program own
     · have size := vaultHeld.token.2.1
-      rw [h, (bids.mint notSol some_).2.1] at size
+      rw [h, (thaw.escrow reward notSol).1.2.1] at size
       exact absurd size (by decide)
   obtain ⟨vaultLamports, vaultNow⟩ := vaultNow
   have holds : vaultHolds s.after cfg = vaultHolds c cfg := by
@@ -550,7 +549,7 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
     · rw [h, isEpoch.2.1] at own
       exact program own
     · have size := can.token.1.2.1
-      rw [h, (bids.mint notSol some_).2.1] at size
+      rw [h, (thaw.escrow reward notSol).1.2.1] at size
       exact absurd size (by decide)
   have order' : InOrder s.after cfg authority all := by
     have who : ∀ b ∈ all, bidder s.after b.1 = bidder c b.1 := fun b member => by
