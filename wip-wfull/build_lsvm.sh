@@ -12,7 +12,7 @@ find .lake/build/lib/lean -name '*.olean' | while read -r f; do m=${f#.lake/buil
 echo "started lean-svm $c $(date +%T)"; s=$(date +%s)
 LEAN_NUM_THREADS=${JOBS:-12} nice -n 19 lake build --wfail Tests lean-svm $mods >"$L" 2>&1
 r=$?; echo "roots: exit $r duration $(( $(date +%s)-s ))s"; s=$(date +%s)
-LEAN_NUM_THREADS=${JOBS:-12} nice -n 19 lake build Examples Examples.CpiKeyResolution Examples.ShadowCert Examples.ShadowCertMacro >"$L.examples" 2>&1
+LEAN_NUM_THREADS=${JOBS:-12} nice -n 19 lake build --wfail $(git ls-files 'Examples/*.lean' Examples.lean | sed 's/\.lean$//; s#/#.#g') >"$L.examples" 2>&1
 e=$?; echo "examples: exit $e duration $(( $(date +%s)-s ))s"
 grep -nE '^error|^✖|Build completed|declaration uses|^warning' "$L" "$L.examples" | cut -c1-300 | tail -40
 exit $(( r | e ))

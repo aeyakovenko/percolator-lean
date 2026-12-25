@@ -5,7 +5,7 @@ export CARGO_TARGET_DIR=$W/cargo-lsvm CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=4 
 bash $D/build_lsvm.sh >$O 2>&1; e=$?; cd /home/ubuntu/lsvm-full; c=$(git rev-parse --short=8 HEAD); L=$W/lsvm-$c
 if [ $e = 0 ]; then
   rm -rf build; find svm-runner -name '*.rs' -not -path '*/target/*' -exec touch {} +
-  nice -n 19 bash scripts/build-and-test.sh >$L.bt 2>&1; b=$?; echo "build-and-test exit $b" >>$O; [ $b = 0 ] || tail -15 $L.bt >>$O
+  nice -n 19 bash scripts/build-and-test.sh >$L.bt 2>&1; b=$?; echo "build-and-test exit $b (known until #255 is fixed: keccak256Entry, PdaReturnData, Blake3Secp256k1, 3 of Issue60Regression refused by --certify)" >>$O; [ $b = 0 ] || tail -15 $L.bt >>$O
   nice -n 19 cargo test --manifest-path svm-runner/Cargo.toml --release --no-fail-fast >$L.tests 2>&1; t=$?; echo "svm-runner tests exit $t" >>$O; grep -E '^test result|FAILED|panicked|^error' $L.tests >>$O
   bash $W/speed.sh $c /home/ubuntu/lsvm-full/.lake/build /home/ubuntu/lsvm-full >>$O 2>&1; v=$?; e=$((b|t|v))
 fi
