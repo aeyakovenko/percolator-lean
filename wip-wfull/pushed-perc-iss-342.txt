@@ -158,3 +158,5 @@ wsol-land
 prop-clock
 wsol-230-proofs
 w137-try
+endaccepted-180-pin
+w137-endaccepted-pin
