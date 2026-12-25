@@ -247,7 +247,7 @@ theorem accepts_kept {c c₁ : Chain} {pid program : Pubkey} {cpi : VerifyCpiHan
     (accepts : Accepts cpi program data accounts c) : Accepts cpi program data accounts c₁ := by
   intro mem inv at_
   have same : ∀ a ∈ accounts, c₁.acctOrEmpty a.1 = c.acctOrEmpty a.1 := fun a inside => wrote.others _ (apart a inside)
-  refine accepts mem inv { at_ with infos := ?_, executable := ?_ }
+  refine accepts mem inv { at_ with sysvars := wrote.sysvars.symm.trans at_.sysvars, infos := ?_, executable := ?_ }
   · rw [at_.infos]
     exact List.map_congr_left fun a inside => by rw [same a inside]
   · intro i a info ha hi notProgram
