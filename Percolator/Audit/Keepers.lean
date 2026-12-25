@@ -3,6 +3,7 @@ import Percolator.Core.Audit.ClearPosition
 import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Audit.Resolve
 import Percolator.Core.Audit.OwnerOps
+import Percolator.Core.Audit.PayIn
 import Percolator.Core.Audit.Takeover
 import Percolator.Reward.Audit.StartEpoch
 import Percolator.Reward.Audit.SettleEpoch
@@ -38,7 +39,7 @@ side of a hedge), and the rent of a failed or veto proposal, to whoever closes i
 
 **D. Rounding.** A refresh rounds against the holder by less than 0.000001 for each position, at most about 0.2 USDC a
 day. This can exceed a small position's funding: for 0.1 coin, 0.01 USDC in 8 hours; refreshed after a price in every
-slot, the payer pays 0.072 and the receiver gets 0. Nobody earns it (#452).
+slot, the payer pays 0.072 and the receiver gets 0. The keeper earns none of it; it stays in the market (#452).
 -/
 set_option autoImplicit false
 namespace Percolator.Audit.Keepers
@@ -46,7 +47,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core.Audit Percolator.Core.Aud
 /-- What these calls ask is asked of the accounts; no condition names the caller (a takeover names the taker). -/
 def NobodyIsNamed : Prop :=
   PortfolioText.OnlyTheStateDecides ∧ ClearPosition.OnlyIf ∧ ClearPosition.ItWorks ∧ Cranks.WindDown.Works ∧
-  Resolve.ResolveCall.Works ∧ Resolve.ClaimCall.Works ∧ OwnerOps.CloseMkt.Works ∧ TakeoverText.OnlyIf ∧
+  Resolve.ResolveCall.Works ∧ Resolve.ClaimCall.Works ∧ OwnerOps.CloseMkt.Works ∧ TakeoverText.Works ∧ PayIn.Works ∧
   Reward.Audit.SettleEpoch.Works ∧ Reward.Audit.StartEpoch.Works ∧ Oracles.Audit.AdapterRecord.WhoCan ∧
   Oracles.Audit.AdapterCrank.WhoCan ∧ Oracles.Audit.EwmaCrank.WhoCan ∧
   Insurance.Audit.InitPoolCall.OnlyAndAlwaysIfAllowed
@@ -56,7 +57,7 @@ def OnlyTheirAccounts : Prop :=
   Resolve.ResolveCall.Effect ∧ Resolve.ClaimCall.Effect ∧ OwnerOps.CloseMkt.Effect ∧ TakeoverText.OnlyTheseAccounts ∧
   Reward.Audit.SettleEpoch.NothingElseChanges ∧ Reward.Audit.StartEpoch.NothingElseChanges ∧
   Oracles.Audit.AdapterRecord.NothingElse ∧ Oracles.Audit.AdapterCrank.NothingElse ∧
-  Oracles.Audit.EwmaCrank.NothingElse
+  Oracles.Audit.EwmaCrank.NothingElse ∧ PayIn.GoalGetsIt ∧ Insurance.Audit.InitPoolCall.PayerPaysTheRent
 /-- Refreshes of one dex in a row, from `c` to `c'`, of the portfolios `ps`. A refused one changes nothing. -/
 inductive Refreshes (pid dex : Pubkey) : Chain → List Pubkey → Chain → Prop where
   | none (c) : Refreshes pid dex c [] c
@@ -74,7 +75,6 @@ def PaidMeansSameResult : Prop := ∀ pid dex c c₁ c₂ ps qs,
 def OnePriceInASlot : Prop := ∀ d e : Cranks.Price, Positions.Limits d.mkt.before → d.ok →
   e.mkt.before = d.mkt.after → Positions.Limits e.mkt.before → e.c.slot = d.c.slot → ¬ e.ok
 
-def Promises : Prop := NobodyIsNamed ∧ OnlyTheirAccounts ∧ PortfolioText.UpToDateMeansNothingToDo ∧
-  PaidMeansSameResult ∧ OnePriceInASlot
-
+def Promises : Prop := NobodyIsNamed ∧ OnlyTheirAccounts ∧ PortfolioText.UpToDateAfterwards ∧
+  PortfolioText.UpToDateMeansNothingToDo ∧ PaidMeansSameResult ∧ OnePriceInASlot
 end Percolator.Audit.Keepers
