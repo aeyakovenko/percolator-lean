@@ -113,8 +113,8 @@ private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
       exact Nat.mod_le _ _)
   · change (d.c.acctOrEmpty d.burnTo.key).lamports ≠ 0
     rw [← r.named.burnTo, ← r.saw.acct]
-    have other : rewTargetMint (x.acct Settle.config).data ≠ wrappedSol := fun is => ordinary (by
-      change rewTargetMint (d.cfgData d.c) = wrappedSol
+    have other : rewTargetMint (x.acct Settle.config).data ≠ nativeMintPubkey := fun is => ordinary (by
+      change rewTargetMint (d.cfgData d.c) = nativeMintPubkey
       rw [← r.configData]
       exact is)
     refine (r.read.mintLive.resolve_left other).resolve_left fun none => some_ ?_
@@ -204,7 +204,7 @@ theorem _root_.Percolator.Reward.Proofs.SettleEpoch.Ran.bytes {d : Call} {x : Qu
     rfl
   have sol : a.sol = decide d.sol := by
     rw [r.read.read]
-    change decide (rewTargetMint (x.acct Settle.config).data = wrappedSol) = _
+    change decide (rewTargetMint (x.acct Settle.config).data = nativeMintPubkey) = _
     rw [same]
     rfl
   change b.first :: u64ToLeBytes b.word ++ [b.last] = _

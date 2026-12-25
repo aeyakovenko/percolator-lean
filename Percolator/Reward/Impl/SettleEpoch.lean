@@ -5,8 +5,6 @@ import LeanSVM.Verify.DslWritesExt
 import LeanSVM.Verify.DslArith
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DslGenericEntry
-import LeanSVM.Verify.DispatchRows
-import LeanSVM.Verify.TransactionHandler
 import Percolator.Reward.Records
 
 /-!
@@ -18,7 +16,7 @@ Op 3 `SettleEpoch`, as one declared handler. The price is booked and then SPL To
 namespace Percolator.Reward.Handlers
 
 open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.Reward
-open LeanSVM.Verify (Query Pubkey splTokenProgId)
+open LeanSVM.Verify (Query Pubkey nativeMintPubkey splTokenProgId)
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPubkeyQuery
 open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslMultiWrite
 
@@ -57,7 +55,7 @@ open Settle LeanSVM.Verify.Query in
   check (← same (.field epoch Rec.Epoch.cfgOff) (.account config)) RErr.epochMismatch
   check ((← byte epoch Rec.Epoch.settledOff) == 0) RErr.epochClosed
   check (← same (.account escrow) (.field config Rec.Reward.targetEscrowOff)) RErr.vaultMismatch
-  let sol ← keyEqConst (.field config Rec.Reward.targetMintOff) wrappedSol
+  let sol ← keyEqConst (.field config Rec.Reward.targetMintOff) nativeMintPubkey
   check (LeanSVM.Verify.DslArith.pubkeyEq4 (← readKey token) splTokenProgId) PErr.invalidTokenProg
   let total ← word epoch Rec.Epoch.totalBidsOff
   -- The burn account: for wrapped SOL the incinerator, else the target mint, alive if something was bid.
@@ -143,12 +141,5 @@ open Settle in
   after := fun a slot b p => do
     if a.total != 0 then burnCall.toAfterSigned signer a slot b p
   event := fun a _ b => ⟨EVT_SETTLE_EPOCH, a.epochId, b.paid, a.total, b.rate⟩
-
-def handleSettleEpoch (input : Ptr) : SolanaM Unit := do
-  unroll_entry (LeanSVM.Verify.Handler.entryPda (settleAuthority.storedBump Settle.config Rec.Reward.pdaBumpOff)
-    settleEpoch PErr.aliasedAccounts (input := input))
-
-/-- Op 3 takes exactly its six accounts. -/
-def settleEpochEntry : Ptr → SolanaM Unit := LeanSVM.Verify.CheckedDispatch.exactly Settle.count handleSettleEpoch
 
 end Percolator.Reward.Handlers

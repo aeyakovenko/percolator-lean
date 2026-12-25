@@ -1,10 +1,8 @@
 import LeanSVM.Svm.AccountsMacro
-import LeanSVM.Verify.TransactionHandler
 import LeanSVM.Verify.HandlerClosesForm
 import LeanSVM.Verify.DslWritesExt
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DslGenericEntry
-import LeanSVM.Verify.DispatchRows
 import Percolator.Reward.Impl.Layout
 import Percolator.Reward.Records
 
@@ -98,11 +96,5 @@ open Claim in
 /-- `claimQuote`, then the receipt is closed: the bidder gets its lamports. -/
 @[inline] def claimAndClose (now : UInt64) : LeanSVM.Verify.Handler 2 (Fin 9) 1 ClaimRead ClaimPlan :=
   (claimQuote now).closes 1 Claim.bidder
-
-def handleClaimQuote (input : Ptr) : SolanaM Unit := do
-  dsl_entry claimAndClose LeanSVM.getClockSlot PErr.aliasedAccounts input
-
-/-- Op 4 takes exactly its nine accounts. -/
-def claimQuoteEntry : Ptr → SolanaM Unit := LeanSVM.Verify.CheckedDispatch.exactly Claim.count handleClaimQuote
 
 end Percolator.Reward.Handlers

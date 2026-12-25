@@ -1,10 +1,9 @@
-import LeanSVM.Math
 import Percolator.Layout
 
 /-!
 # Percolator.Reward.Impl.Layout
 
-Constants, error codes, record byte offsets and the clock read of the Reward program.
+Constants, error codes and record byte offsets of the Reward program.
 -/
 namespace Percolator.Reward
 
@@ -14,9 +13,6 @@ open Percolator
 def MAGIC_REWARD    : UInt32 := 0x4D574552 -- "REWM"
 def MAGIC_EPOCH     : UInt32 := 0x48435045 -- "EPCH"
 def MAGIC_BID       : UInt32 := 0x52444942 -- "BIDR"
-/-- The mint of wrapped SOL. -/
-def wrappedSol : LeanSVM.Verify.Pubkey :=
-  ⟨SPL_NATIVE_MINT_W0, SPL_NATIVE_MINT_W1, SPL_NATIVE_MINT_W2, SPL_NATIVE_MINT_W3⟩
 /-- `1nc1nerator11111111111111111111111111111111`, where Solana destroys SOL. -/
 def incinerator : LeanSVM.Verify.Pubkey :=
   ⟨0x6011348d72903300, 0xdb00ffbf11c9bd79, 0xa69cf7cccd2e4dd4, 0x00000000e13800e1⟩
@@ -94,12 +90,6 @@ namespace BidOff
   def epochId  : UInt64 := 104 -- u64
   def amount   : UInt64 := 112 -- u64 (b_i)
 end BidOff
-
-def getSlot : SolanaM UInt64 := do
-  let buf ← stackAlloc 40
-  let rc ← sysGetClock buf
-  SolanaM.require (rc == 0) Err.invalidAccountData
-  loadU64 buf 0
 
 /-- Saturating `u64` add (analytics counters only). -/
 @[inline] def satAdd64 (a b : UInt64) : UInt64 :=

@@ -1,8 +1,8 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.VerifiedCpiHandler
-import LeanSVM.Verify.TransactionHandler
+import LeanSVM.Verify.DslBoundCpiExt
 import LeanSVM.Verify.DslWritesExt
-import LeanSVM.Verify.ExactAccounts
+import LeanSVM.Verify.HandlerForm
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DslGenericEntry
 import Percolator.Reward.Impl.Layout
@@ -118,9 +118,5 @@ open Bid in
   fields := fun i a _ b => if i = 0 then bidEpochWrites b else bidReceiptWrites a b
   event := fun a _ b => ⟨EVT_SUBMIT_BID, a.epochId, a.amount, b.counted, b.total⟩
   after := fun a slot b p => bidTransfer.toAfter a slot b p
-
-def handleSubmitBid (input : Ptr) : SolanaM Unit :=
-  LeanSVM.Verify.CheckedDispatch.exactly Bid.count (fun input => do
-    dsl_entry (fun _ => submitBid) LeanSVM.getClockSlot PErr.aliasedAccounts input) (input := input)
 
 end Percolator.Reward.Handlers

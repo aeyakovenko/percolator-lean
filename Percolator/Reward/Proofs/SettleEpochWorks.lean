@@ -50,11 +50,12 @@ private theorem read_ok {d : Call} (A : d.Allowed) {x : Query.Inputs (Fin 6)} (s
     change byteArrayReadPubkey (x.acct Settle.config).data Rec.Reward.targetMintOff.toNat = _
     rw [cfg]
     rfl
-  have is : decide ((Query.Key.field Settle.config Rec.Reward.targetMintOff).get x = wrappedSol) = decide d.sol := by
+  have is : decide ((Query.Key.field Settle.config Rec.Reward.targetMintOff).get x = nativeMintPubkey) =
+      decide d.sol := by
     rw [target]
     rfl
   have at_ : d.burnTo.key = burnAccount d.config.before.targetMint := A.accounts.2.1
-  have live' : (decide ((Query.Key.field Settle.config Rec.Reward.targetMintOff).get x = wrappedSol) ||
+  have live' : (decide ((Query.Key.field Settle.config Rec.Reward.targetMintOff).get x = nativeMintPubkey) ||
       epTotalBids (d.epochData d.c) == 0 || (x.acct Settle.burnTo).lamports != 0) = true := by
     rw [is, Bool.or_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne, mintAcct]
     by_cases sol : d.sol
@@ -63,13 +64,13 @@ private theorem read_ok {d : Call} (A : d.Allowed) {x : Query.Inputs (Fin 6)} (s
     · exact Or.inl (Or.inr none)
     · exact Or.inr (A.mintLive sol none)
   have key : (Query.Key.account Settle.burnTo : Query.Key (Fin 6)).get x = d.burnTo.key := named.burnTo
-  have burns : (decide ((Query.Key.field Settle.config Rec.Reward.targetMintOff).get x = wrappedSol) ||
+  have burns : (decide ((Query.Key.field Settle.config Rec.Reward.targetMintOff).get x = nativeMintPubkey) ||
       decide (d.burnTo.key = byteArrayReadPubkey (d.cfgData d.c) Rec.Reward.targetMintOff.toNat)) = true := by
     rw [is, Bool.or_eq_true, decide_eq_true_eq, decide_eq_true_eq]
     by_cases sol : d.sol
     · exact Or.inl sol
     · exact Or.inr (at_.trans (ite_eq_right sol))
-  have only : (!decide ((Query.Key.field Settle.config Rec.Reward.targetMintOff).get x = wrappedSol) ||
+  have only : (!decide ((Query.Key.field Settle.config Rec.Reward.targetMintOff).get x = nativeMintPubkey) ||
       decide ((Query.Key.account Settle.burnTo : Query.Key (Fin 6)).get x = Percolator.Reward.incinerator)) = true := by
     rw [is, key, Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, decide_eq_true_eq]
     by_cases sol : d.sol

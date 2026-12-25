@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DOC = ROOT / 'OPS.md'
 PROGRAMS = {
     'Core': 'Core.Program', 'Insurance': 'InsuranceModule', 'Governance': 'GovernanceModule',
-    'Incentives': 'IncentivesModule', 'Reward': 'Reward.Impl.Module',
+    'Incentives': 'IncentivesModule', 'Reward': 'RewardModule',
     'OracleAdapter': 'OracleAdapter', 'EwmaOracle': 'EwmaOracle', 'PropAmm': 'PropAmm',
     'LimitBook': 'LimitBook'}
 FOLDERS = {

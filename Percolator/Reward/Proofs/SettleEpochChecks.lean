@@ -26,7 +26,7 @@ structure Checked (x : Query.Inputs (Fin 6)) (a : SettleRead) : Prop where
   escrow : x.key Settle.escrow = rewTargetEscrow (x.acct Settle.config).data
   burnsTo : x.key Settle.burnTo = burnAccount (rewTargetMint (x.acct Settle.config).data)
   token : x.key Settle.token = splTokenProgId
-  mintLive : rewTargetMint (x.acct Settle.config).data = wrappedSol ∨ epTotalBids (x.acct Settle.epoch).data = 0 ∨
+  mintLive : rewTargetMint (x.acct Settle.config).data = nativeMintPubkey ∨ epTotalBids (x.acct Settle.epoch).data = 0 ∨
     (x.acct Settle.burnTo).lamports ≠ 0
   read : a = { pot := epQuotePot (x.acct Settle.epoch).data,
                virtBids := epVirtBids (x.acct Settle.epoch).data,
@@ -37,7 +37,7 @@ structure Checked (x : Query.Inputs (Fin 6)) (a : SettleRead) : Prop where
                rollover := rewRollover (x.acct Settle.config).data,
                pending := rewPending (x.acct Settle.config).data,
                epochId := epEpochId (x.acct Settle.epoch).data,
-               sol := decide (rewTargetMint (x.acct Settle.config).data = wrappedSol) }
+               sol := decide (rewTargetMint (x.acct Settle.config).data = nativeMintPubkey) }
 
 theorem checked {x : Query.Inputs (Fin 6)} {a : SettleRead} (h : settleRead.eval x = .ok a) : Checked x a := by
   dsl_unpack settleRead at h

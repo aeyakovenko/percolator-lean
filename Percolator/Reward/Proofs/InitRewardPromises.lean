@@ -60,19 +60,19 @@ private theorem market_ok (d : Call) (ok : d.ok) :
   case quote => exact facts.quote.symm
   case recipient => exact facts.recipient.symm
 
-theorem marked_iff {mark : UInt32} {mint : Pubkey} (same : (mark != 0) = (mint == wrappedSol)) :
-    mark ≠ 0 ↔ mint = wrappedSol := by
+theorem marked_iff {mark : UInt32} {mint : Pubkey} (same : (mark != 0) = (mint == nativeMintPubkey)) :
+    mark ≠ 0 ↔ mint = nativeMintPubkey := by
   rw [← bne_iff_ne, same, beq_iff_eq]
 
-theorem marked_of_iff {mark : UInt32} {mint : Pubkey} (iff : mark ≠ 0 ↔ mint = wrappedSol) :
-    ((mark != 0) == (mint == wrappedSol)) = true := by
+theorem marked_of_iff {mark : UInt32} {mint : Pubkey} (iff : mark ≠ 0 ↔ mint = nativeMintPubkey) :
+    ((mark != 0) == (mint == nativeMintPubkey)) = true := by
   rw [beq_iff_eq, Bool.eq_iff_iff, bne_iff_ne, beq_iff_eq]
   exact iff
 
 /-- What `setupCheck` asks of what was read. -/
 structure Priced (a : SetupRead) : Prop where
   token : a.tokenKey = splTokenProgId
-  marks : a.quoteMark = 0 ∧ (a.escrowMark != 0) = (a.targetMintKey == wrappedSol)
+  marks : a.quoteMark = 0 ∧ (a.escrowMark != 0) = (a.targetMintKey == nativeMintPubkey)
   quote : a.quoteFreeze = 0 ∨ a.allowFreeze = 1
   numbers : LimitsOk a.epochSlots a.minBatch a.rate a.minRate
 
@@ -86,7 +86,7 @@ private theorem vaults_ok (d : Call) (ok : d.ok) :
     TokenProgramAllowed d.token.key ∧ d.quoteVault.key ≠ d.targetEscrow.key ∧
     EmptyVault d.quoteVault.old d.quoteMint.key d.authority.key ∧
     EmptyVault d.targetEscrow.old d.targetMint.key d.authority.key ∧ d.quoteVault.old.splIsNative = 0 ∧
-    (d.targetEscrow.old.splIsNative ≠ 0 ↔ d.targetMint.key = wrappedSol) := by
+    (d.targetEscrow.old.splIsNative ≠ 0 ↔ d.targetMint.key = nativeMintPubkey) := by
   obtain ⟨a, r⟩ := ran d ok
   have facts := checked r.read
   have token : d.inputs.key Setup.token = splTokenProgId := by
@@ -324,7 +324,7 @@ theorem count_ok {d : Call} (R : Ready d) : (setupCheck (readOf d) d.c.slot).eva
   have token : (readOf d).tokenKey = splTokenProgId := R.vaults.1
   have quoteMark : (readOf d).quoteMark = 0 := R.vaults.2.2.2.2.1
   have key : d.inputs.key Setup.targetMint = d.targetMint.key := key_eq d 7
-  have marked : (((readOf d).escrowMark != 0) == ((readOf d).targetMintKey == wrappedSol)) = true :=
+  have marked : (((readOf d).escrowMark != 0) == ((readOf d).targetMintKey == nativeMintPubkey)) = true :=
     marked_of_iff (R.vaults.2.2.2.2.2.trans (by rw [← key]; rfl))
   have quote : ((readOf d).quoteFreeze == 0 || (readOf d).allowFreeze == 1) = true := by
     rcases R.mints.2.2.2 with free | allowed

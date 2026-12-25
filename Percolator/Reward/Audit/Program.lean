@@ -1,5 +1,5 @@
 import LeanSVM.Verify.TransactionStepFacts
-import Percolator.Reward.Impl.Module
+import Percolator.RewardModule
 
 /-!
 # The reward program: an instruction it does not list is refused

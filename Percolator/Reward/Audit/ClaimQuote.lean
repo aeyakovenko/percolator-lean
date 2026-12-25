@@ -1,4 +1,4 @@
-import Percolator.Reward.Impl.Module
+import Percolator.RewardModule
 import Percolator.Reward.Records
 import Percolator.Reward.Audit.InitReward
 import LeanSVM.Verify.TransactionHandlerTransfer

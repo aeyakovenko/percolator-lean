@@ -115,6 +115,7 @@ import Percolator.Verify.ImplCheck.Insurance
 import Percolator.Verify.ImplCheck.LimitBook
 import Percolator.Verify.ImplCheck.OracleAdapter
 import Percolator.Verify.ImplCheck.PropAmm
+import Percolator.Verify.ImplCheck.Reward
 import Percolator.Reward.Audit.StartEpoch
 import Percolator.Reward.Audit.ClaimArrives
 import Percolator.Reward.Impl.StartEpoch
@@ -165,7 +166,7 @@ import Percolator.Reward.Proofs.Follows
 import Percolator.Reward.Audit.SettleEpoch
 import Percolator.Reward.Audit.SubmitBid
 import Percolator.Reward.Impl.ClaimQuote
-import Percolator.Reward.Impl.Module
+import Percolator.RewardModule
 import Percolator.Reward.Impl.SettleEpoch
 import Percolator.Reward.Impl.SubmitBid
 import Percolator.Reward.Proofs.ClaimQuoteChecks

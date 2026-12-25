@@ -1,7 +1,6 @@
 import Percolator.Records
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.SignedHandlerForm
-import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.DslWritesExt
 import LeanSVM.Verify.DslPubkeyQuery
 import Percolator.Reward.Impl.Layout
@@ -16,7 +15,7 @@ writes the whole config record. No other program is called.
 namespace Percolator.Reward.Handlers
 
 open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.Reward
-open LeanSVM.Verify (Query Pubkey)
+open LeanSVM.Verify (Query Pubkey nativeMintPubkey)
 open LeanSVM.Verify.DslPdaExt (PdaCheck PdaSigner)
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslWritesExt
 
@@ -89,7 +88,7 @@ open LeanSVM.Verify.Query in
 @[inline] def setupCheck (a : SetupRead) (_slot : UInt64) : Scalar Unit := do
   Scalar.require (isAllowedTokenProgram a.tokenKey) Err.incorrectProgramId
   -- the quote is not wrapped SOL, so no reward pays in SOL; the escrow is marked wrapped SOL exactly if the target is
-  Scalar.require (a.quoteMark == 0 && (a.escrowMark != 0) == (a.targetMintKey == wrappedSol)) RErr.vaultMismatch
+  Scalar.require (a.quoteMark == 0 && (a.escrowMark != 0) == (a.targetMintKey == nativeMintPubkey)) RErr.vaultMismatch
   Scalar.require (a.quoteFreeze == 0 || a.allowFreeze == 1) RErr.mintMismatch
   Scalar.require (MIN_EPOCH_SLOTS ≤ a.epochSlots && a.epochSlots ≤ MAX_EPOCH_SLOTS) PErr.invalidParams
   Scalar.require (1 ≤ a.minBatch && a.minBatch ≤ 4611686018427) PErr.invalidParams
@@ -143,10 +142,5 @@ open Setup in
   compute := setupCheck
   fields := fun _ a _ _ => setupWrites signer.bump a
   event := fun _ slot _ => ⟨EVT_INIT_REWARD, slot, 0, 0, 0⟩
-
-def handleInitReward (input : Ptr) : SolanaM Unit :=
-  LeanSVM.Verify.CheckedDispatch.exactly Setup.count (fun input => do
-    unroll_entry (LeanSVM.Verify.Handler.entryPda rewardAuthority initReward PErr.aliasedAccounts
-      (input := input))) (input := input)
 
 end Percolator.Reward.Handlers

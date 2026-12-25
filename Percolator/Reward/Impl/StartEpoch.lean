@@ -1,13 +1,11 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.SignedHandlerForm
-import LeanSVM.Verify.TransactionHandler
 import LeanSVM.Verify.DslWritesExt
 import LeanSVM.Verify.DslArith
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DslGenericEntry
 import Percolator.Reward.Records
 import Percolator.Records
-import LeanSVM.Verify.DispatchRows
 
 /-!
 # Percolator.Reward.Impl.StartEpoch
@@ -151,12 +149,5 @@ open Start in
   after := fun a slot b p => do
     if a.claim != 0 then claimCall.toAfterSigned signer a slot b p
   event := fun _ _ b => ⟨EVT_EPOCH_START, b.epochId, b.pot, b.virtBids, b.endSlot⟩
-
-def handleStartEpoch (input : Ptr) : SolanaM Unit := do
-  unroll_entry (LeanSVM.Verify.Handler.entryPda (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff)
-    startEpoch PErr.aliasedAccounts (input := input))
-
-/-- Op 1 takes exactly its ten accounts. -/
-def startEpochEntry : Ptr → SolanaM Unit := LeanSVM.Verify.CheckedDispatch.exactly Start.count handleStartEpoch
 
 end Percolator.Reward.Handlers

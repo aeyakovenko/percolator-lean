@@ -69,7 +69,7 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
 def CertifiedTarget.expectedDigest : CertifiedTarget → String
   | .core => "02ac408ab31285572d2da7a64c628ac7b5432a99470f1c15376c1e3853fc26bf"
   | .insuranceModule => "c6ecb9d0f9c31bd3c69146a7e0e39c1c6e47f2a044c013ca5901531385fe18ec"
-  | .rewardModule => "231e8039199b84627341254749da1030d07b1456c539266606598c5321f47b5a"
+  | .rewardModule => "a8211f4b78c2e534674e4ba56da191259b43ddfe1e5e0ee10995dfa1bf7914d4"
   | .governanceModule => "4097d42bd8d71b609a0f368597d4e6897f5e482eca1c8d7e46f70fe5992b64ce"
   | .incentivesModule => "85e72559dae0ac8793645dc19715e84d2503e24cfc21c949a9c6d38ac287da45"
   | .oracleAdapter => "09d0f80b2626dbe16cda16c224c2b7f24879a65f54e9781639d3107722b17caa"

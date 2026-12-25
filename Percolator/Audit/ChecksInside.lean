@@ -3,7 +3,7 @@ import Percolator.Core.Program
 import Percolator.PropAmm
 import Percolator.LimitBook
 import Percolator.InsuranceModule
-import Percolator.Reward.Impl.Module
+import Percolator.RewardModule
 import Percolator.GovernanceModule
 import Percolator.IncentivesModule
 import Percolator.OracleAdapter

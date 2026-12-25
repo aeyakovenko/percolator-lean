@@ -5,6 +5,7 @@ import Percolator.Verify.ImplCheck.Insurance
 import Percolator.Verify.ImplCheck.LimitBook
 import Percolator.Verify.ImplCheck.OracleAdapter
 import Percolator.Verify.ImplCheck.PropAmm
+import Percolator.Verify.ImplCheck.Reward
 import Percolator.Verify.HandlerExternalWrote
 import LeanSVM.Verify.Hygiene
 

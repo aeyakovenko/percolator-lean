@@ -1,6 +1,6 @@
 import Percolator.Records
 import Percolator.Reward.Impl.Layout
-import Percolator.Reward.Impl.Module
+import Percolator.RewardModule
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.TokenWords
 
@@ -79,7 +79,7 @@ abbrev TokenProgramAllowed (program : Pubkey) : Prop := program = splTokenProgId
 def IsMint (a : ChainAcct) : Prop := TokenProgramAllowed a.owner ∧ a.data.size = 82 ∧ byteArrayRead a.data 45 = 1
 
 /-- The mint of wrapped SOL. -/
-def wrappedSol : Pubkey := ⟨SPL_NATIVE_MINT_W0, SPL_NATIVE_MINT_W1, SPL_NATIVE_MINT_W2, SPL_NATIVE_MINT_W3⟩
+def wrappedSol : Pubkey := nativeMintPubkey
 
 /-- The mint has no freeze authority. -/
 def NoFreeze (a : ChainAcct) : Prop := byteArrayReadU32 a.data 46 = 0
