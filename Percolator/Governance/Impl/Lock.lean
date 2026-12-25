@@ -1,6 +1,6 @@
+import LeanSVM.Verify.HandlerForm
 import Percolator.Governance.Impl.Layout
 import LeanSVM.Svm.AccountsMacro
-import LeanSVM.Verify.TransactionHandlerTransfer
 import LeanSVM.Verify.DslPubkeyQuery
 
 /-!

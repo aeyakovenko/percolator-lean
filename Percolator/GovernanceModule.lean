@@ -8,6 +8,10 @@
   `CastVote` calls the System program to make the record of the vote. No other instruction makes a call. Consumers
   such as `IncentivesModule` read a finalized `GovProposal` account read-only and never call into this program.
 
+  As compiled: each entry below checks the number of accounts and runs the handler of `Governance/Impl` that it names.
+  `dispatch` picks the entry by the first byte (`governance_rows`, and `initRealmRow` to `voteRow`, in
+  `Proofs/ChecksInsideGovernance.lean`).
+
   Instructions (first instruction byte):
     0 `InitGovRealm`      opens a realm: a `mint` without freeze authority, the single `escrowVault` that only this
                           program can move coins out of, and `votingPeriodSlots > 0`
@@ -34,20 +38,18 @@
   `GovRealm.escrowVault`, whose mint has no freeze authority, so the sum of all `VoteEscrow.amount` of a realm is
   backed by a single vault that nobody can freeze.
 -/
+import LeanSVM.Verify.DispatchRows
 import Percolator.Governance.Impl.Close
 import Percolator.Governance.Impl.Decide
 import Percolator.Governance.Impl.Lock
 import Percolator.Governance.Impl.OpenRealm
 import Percolator.Governance.Impl.Propose
 import Percolator.Governance.Impl.Vote
-import LeanSVM.Verify.CheckedDispatch
 
 namespace Percolator.GovernanceModule
 
 open LeanSVM
 open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
 open LeanSVM.Verify
 open LeanSVM.Verify.DslGenericEntry
 

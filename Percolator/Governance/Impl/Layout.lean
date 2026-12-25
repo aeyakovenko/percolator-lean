@@ -1,4 +1,3 @@
-import LeanSVM.Math
 import LeanSVM.Verify.TypedStruct
 import LeanSVM.Verify.TypedRecordForm
 import LeanSVM.Verify.TypedMath
@@ -13,7 +12,6 @@ Zero transitive imports of `Percolator.Core`.
 namespace Percolator.GovernanceModule
 
 open LeanSVM
-open LeanSVM.Math
 open LeanSVM.Verify
 
 abbrev GOV_REALM_MAGIC  : UInt32 := 0x4C525647 -- "GVRL"

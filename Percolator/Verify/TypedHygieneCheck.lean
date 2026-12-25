@@ -1,6 +1,7 @@
 import Percolator.Verify.PromiseCertifiedForward
 import Percolator.Verify.IgnoresBehind
 import Percolator.Verify.ImplCheck.EwmaOracle
+import Percolator.Verify.ImplCheck.Governance
 import Percolator.Verify.ImplCheck.Insurance
 import Percolator.Verify.ImplCheck.LimitBook
 import Percolator.Verify.ImplCheck.OracleAdapter

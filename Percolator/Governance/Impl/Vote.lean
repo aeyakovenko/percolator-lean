@@ -10,7 +10,7 @@ The record says that the vote was cast. It is at the one address of its proposal
 set_option autoImplicit false
 
 namespace Percolator.GovernanceModule
-open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslMultiWrite
 
 /-! ### Op 4 `CastVote` -/
