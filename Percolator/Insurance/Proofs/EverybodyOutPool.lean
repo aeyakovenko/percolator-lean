@@ -15,7 +15,7 @@ theorem pool_signs {dep : Deployment} {c : Chain} (reached : Reached dispatch de
     ∀ k P, at_ dep.progId c k = .pool P → Signs dep.progId k P := by
   have good := History.reached_good reached
   obtain ⟨program, notSystem, c₀, _, fresh, path⟩ := reached
-  have none_ (k : Pubkey) : at_ dep.progId c₀ k = .none := History.look_foreign (fresh k)
+  have none_ (k : Pubkey) : at_ dep.progId c₀ k = .none := History.look_foreign (fresh.unowned k)
   have start : Good dep.progId c₀ := by
     refine ⟨fun k there => absurd (none_ k) there, fun k R seen => ?_, fun k P seen => ?_⟩
     · cases (none_ k).symm.trans seen

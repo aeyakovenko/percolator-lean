@@ -190,7 +190,7 @@ theorem epochInv_of_reached (dep : Deployment) (c : Chain) (reached : Reached en
         exact ⟨r, by rw [equal]⟩
       · rw [equal]
         exact ⟨rfl, rfl, inv.alive k is⟩
-  exact carry path start (epochInv_start fresh)
+  exact carry path start (epochInv_start fresh.unowned)
 
 /-- No targets of a distributor hold more than its reserve. Part of `ReserveExact`. -/
 def WeightsWithinWhole : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey) (targets : List Pubkey),

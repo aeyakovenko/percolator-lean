@@ -67,7 +67,7 @@ def market : ChainAcct :=
       (pubkeyToBytes insNewPoolKey) }
 
 def others : List ChainAcct :=
-  [mkSysAcct insNewPoolKey 0, mkSysAcct insPayerKey 5_000_000, market, mkInsDexAcct, mkMintAcct, mkCoreProgAcct,
+  [mkSysAcct insPayerKey 5_000_000, market, mkInsDexAcct, mkMintAcct, mkCoreProgAcct,
    mkSysProgAcct, mkSysAcct owner 1, mkSysAcct source 1, mkSysAcct vault 1]
 
 /-- The accounts before. `who` owns the one that will be the receipt. -/
@@ -113,6 +113,19 @@ theorem unowned (k : Pubkey) : ((world systemProgId).acctOrEmpty k).owner ≠ in
     · obtain ⟨e, seen, rfl⟩ := Option.map_eq_some_iff.mp old
       obtain ⟨b, listed, rfl⟩ := List.mem_map.mp (List.mem_of_find?_eq_some seen)
       exact List.mem_append_right _ listed
+
+/-- A history can start here: every account has lamports. -/
+theorem starts_new : StartsNew insPid (world systemProgId) := by
+  refine ⟨unowned, fun k a found => ?_⟩
+  have all : ∀ a ∈ [⟨receipt, systemProgId, 1_500_000, mkZeroBytes 128, false⟩] ++ others, a.lamports ≠ 0 := by
+    decide +kernel
+  refine all a ?_
+  simp only [world, update, mkInsChain, mkChain, Option.or_eq_some_iff] at found
+  rcases found with new | ⟨-, old⟩
+  · exact List.mem_append_left _ (List.mem_of_find?_eq_some new)
+  · obtain ⟨e, seen, rfl⟩ := Option.map_eq_some_iff.mp old
+    obtain ⟨b, listed, rfl⟩ := List.mem_map.mp (List.mem_of_find?_eq_some seen)
+    exact List.mem_append_right _ listed
 
 /-! ### The pool is made -/
 
@@ -264,7 +277,7 @@ theorem someHistory : SomeHistory := by
     History.committed_of (k := insNewPoolKey) pay ok poolIs
   have receipt_ : pay.committed.acctOrEmpty receipt = pay.receipt.new :=
     History.committed_of (k := receipt) pay ok receiptIs
-  refine ⟨dep, pay.committed, insNewPoolKey, receipt, ⟨rfl, by decide, world systemProgId, _, unowned,
+  refine ⟨dep, pay.committed, insNewPoolKey, receipt, ⟨rfl, by decide, world systemProgId, _, starts_new,
     .entry given (.entry made (.entry paid (.nil _)))⟩, ?_, ?_, ?_, ?_⟩
   · unfold IsPool
     rw [pool]

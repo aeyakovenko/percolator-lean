@@ -104,14 +104,14 @@ def EpochWithinSchedule : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubk
 epoch. -/
 def ClaimsWithinSchedule : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : List Claim) (cfg : Pubkey)
   (epoch : UInt64), dep.entrypoint = entry → dep.progId ≠ systemProgId →
-  (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) → InRow dep c₀ ds c' →
+  StartsNew dep.progId c₀ → InRow dep c₀ ds c' →
   (∀ d ∈ ds, d.ok ∧ d.cfg.key = cfg ∧ d.pool.before.epoch = epoch) →
   (ds.map Claim.payout).sum ≤ scheduled (configAt c' cfg) epoch.toNat
 
 /-- All claims of one pool together mint at most what its total says. With `PoolsKept` and `EpochWithinSchedule`: all
 payouts of an epoch together stay within its schedule. -/
 def ClaimsWithinPool : Prop := ∀ (dep : Deployment) (c₀ c' : Chain) (ds : List Claim) (pool : Pubkey),
-  dep.entrypoint = entry → dep.progId ≠ systemProgId → (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) →
+  dep.entrypoint = entry → dep.progId ≠ systemProgId → StartsNew dep.progId c₀ →
   InRow dep c₀ ds c' → (∀ d ∈ ds, d.ok ∧ d.pool.key = pool) →
   (ds.map Claim.payout).sum ≤ (poolAt c' pool).totalMinted.toNat
 

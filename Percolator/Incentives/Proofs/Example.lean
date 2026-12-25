@@ -221,6 +221,13 @@ theorem fresh (k : Pubkey) : ((chain systemProgId).acctOrEmpty k).owner ≠ dep.
       (dsimp only [cfgAcct, mintAcct, userAcct, receiptAcct, destAcct, user2Acct, receipt2Acct, dest2Acct,
         propAcct]; decide +kernel)
 
+/-- A history can start here: every account has lamports. -/
+theorem starts_new : StartsNew dep.progId (chain systemProgId) := by
+  refine ⟨fresh, fun k a found => ?_⟩
+  rw [chain, WitnessAuto.mkChain_accts] at found
+  have all : ∀ x ∈ cfgAcct systemProgId :: others, x.lamports ≠ 0 := by decide +kernel
+  exact all a (List.mem_of_find?_eq_some found)
+
 theorem alive {R : Type} (a : AttemptAccount R) (h : a.OnlyDataChanges) : a.new.lamports ≠ 0 := by
   rw [h.2.1]; exact h.1
 
@@ -1029,14 +1036,14 @@ theorem claimDue : ∃ (dep : Deployment) (s : Submit) (d : Claim), Later dep s 
     theClaim { s.committed with slot := 200 } rfl ⟨w5.rent, w5.money, w5.rest⟩ cf5 k5 p5
   have reachedSubmit : Reached entry dep s.c := by
     rw [sc]
-    exact ⟨rfl, by decide, chain systemProgId, _, fresh,
+    exact ⟨rfl, by decide, chain systemProgId, _, starts_new,
       .entry assigned (.entry e1 (.entry e2 (.entry e3 (.entry e4 (later _ 60 (by rw [s4]; decide) (.nil _))))))⟩
   have between : HistoryPath (EntryStep dep) s.committed [] d.c := by
     rw [dc]
     exact later _ 200 (by rw [s5]; decide) (.nil _)
   have reached : Reached entry dep d.c := by
     rw [dc]
-    exact ⟨rfl, by decide, chain systemProgId, _, fresh,
+    exact ⟨rfl, by decide, chain systemProgId, _, starts_new,
       .entry assigned (.entry e1 (.entry e2 (.entry e3 (.entry e4
         (later _ 60 (by rw [s4]; decide) (.entry e5 (later _ 200 (by rw [s5]; decide) (.nil _))))))))⟩
   refine ⟨dep, s, d, ⟨reachedSubmit, ⟨sp, sc ▸ e5⟩, ⟨dp, dc ▸ e6⟩, [], between⟩, sok, added,

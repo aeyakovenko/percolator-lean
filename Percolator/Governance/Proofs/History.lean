@@ -187,7 +187,7 @@ theorem Good.later {t : Nat} (good : Good pid f s) (more : s ≤ t) : Good pid f
 theorem OnChain.good {dep : Deployment} (on : OnChain dep c) :
     Live dep.progId c ∧ Good dep.progId (at_ dep.progId c) c.slot.toNat := by
   obtain ⟨⟨program, notSystem, c₀, _, fresh, path⟩, notToken⟩ := on
-  have none (k : Pubkey) : at_ dep.progId c₀ k = .none := look_foreign (fresh k)
+  have none (k : Pubkey) : at_ dep.progId c₀ k = .none := look_foreign (fresh.unowned k)
   have no {k : Pubkey} {r : Rec} (there : at_ dep.progId c₀ k = r) (is : r ≠ .none) : False :=
     is (there.symm.trans (none k))
   exact carry program notSystem notToken (Good dep.progId) (fun _ _ _ change good => good.after change)
