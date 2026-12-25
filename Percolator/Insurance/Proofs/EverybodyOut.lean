@@ -318,9 +318,9 @@ theorem a_call (ready : Ready kind ins c pool (l :: ls)) : ∃ d : Withdraw kind
     cases kind
     all_goals rfl
   have is : IsCall ins c pool l d := by
-    refine ⟨rfl, rfl, rfl, rfl, rfl, deployed, fun c₁ ⟨others, same⟩ _ _ => ?_⟩
+    refine ⟨rfl, rfl, rfl, rfl, rfl, deployed, fun c₁ ⟨clock, others, same⟩ _ _ => ?_⟩
     rw [request]
-    exact accepts c₁ others same
+    exact accepts c₁ clock others same
   obtain ⟨may', real', -⟩ := facts ready is.chain is.pid is.signs is.accounts is.data
   exact ⟨d, is, WithdrawRealCore.succeeds d may' (WithdrawRealCore.would_of d may' real') is.answers⟩
 
