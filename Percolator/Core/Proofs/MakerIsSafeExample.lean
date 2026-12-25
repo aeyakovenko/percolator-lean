@@ -22,6 +22,7 @@ open Percolator.Core.Audit.TradeOp23.Example (accountsWith ctxWith marketKeys me
 open Percolator.Core.Proofs.TradeExamples (key u64 pk blank order)
 open Percolator.Core.Impl.TradeWithMatcher (call)
 open Percolator.PropAmm (Audit.Quote)
+open Percolator.Core.Proofs.KernelRecords Percolator.Core.Proofs.KernelRead
 
 /-! ### The chain -/
 
@@ -44,7 +45,27 @@ def data : ByteArray := ⟨⟨[IxOp.tradeWithMatcher] ++ ([0, 1] ++ u64 2000000 
 
 def orders : List OrderLine := traded marketKeys data
 
-def request : MatcherRequest := TradeOp23.request chain (key 51) (key 41) orders
+/-- What Core asks for these orders (`request_is`), as numbers: the kernel reads it often. -/
+def request : MatcherRequest where
+  number := 7
+  asks := [
+    { takerBuys := true, oldPrice := false, makerSide := SIDE_LONG, makerContracts := 1000000, marketId := 1,
+      qty := 2000000, mark := 100000000, bandBps := 500 },
+    { takerBuys := true, oldPrice := false, makerSide := SIDE_FLAT, makerContracts := 0, marketId := 2,
+      qty := 1000000, mark := 100000000, bandBps := 500 }]
+
+deriving instance DecidableEq for MatcherAsk
+deriving instance DecidableEq for MatcherRequest
+
+deriving instance DecidableEq for OrderLine
+
+theorem orders_two : orders =
+    [⟨key 11, false, true, 2000000, 102000000⟩, ⟨key 12, true, true, 1000000, 101000000⟩] := by decide +kernel
+
+theorem request_is : TradeOp23.request chain (key 51) (key 41) orders = request := by
+  rw [orders_two]
+  simp only [TradeOp23.request, List.map_cons, List.map_nil, TradeOp23.row]
+  kernel_facts [TradeOp23.number, position, legsIn, contracts, Young, request, MatcherRequest.mk.injEq]
 
 /-! ### What is always true holds -/
 
@@ -130,20 +151,42 @@ theorem sane : Sane chain (key 1) (key 10) :=
 
 def bytes : List UInt8 := request.bytes
 
-def quote : PropAmm.Audit.Quote where
-  c := chain
+/-- A quote on any chain. The chain is a variable here, so that nothing unfolds it. -/
+def quoteOn (c : Chain) (data : List UInt8) (fits : AgaveTxBounds c (metasOf passed) [] ⟨data.toArray⟩)
+    (opcode : 0 < (⟨data.toArray⟩ : ByteArray).size ∧ byteArrayRead ⟨data.toArray⟩ 0 = 2) : PropAmm.Audit.Quote where
+  c := c
   pid := key 40
   sg := []
-  ix := ⟨bytes.toArray⟩
+  ix := ⟨data.toArray⟩
   metas := metasOf passed
   cpi := defaultCpiHandler
   linked := []
   returns := fun _ _ => none
   enough := Nat.le_refl 3
-  fits := ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
-  opcode := by decide +kernel
+  fits := fits
+  opcode := opcode
   policy := defaultCpiHandler_satisfies_cpiPolicyNested (key 40)
   unlinked := unlinked_nil
+
+theorem ran_on {c : Chain} {data : List UInt8} (fits : AgaveTxBounds c (metasOf passed) [] ⟨data.toArray⟩)
+    (opcode : 0 < (⟨data.toArray⟩ : ByteArray).size ∧ byteArrayRead ⟨data.toArray⟩ 0 = 2)
+    (ok : (quoteOn c data fits opcode).ok) :
+    CalleeRan (key 40) PropAmm.entry data passed c (quoteOn c data fits opcode).committed := by
+  obtain ⟨post, run⟩ := ok
+  refine ⟨defaultCpiHandler, [], fun _ _ => none, [], ⟨data.toArray⟩, post,
+    defaultCpiHandler_satisfies_cpiPolicyNested (key 40), unlinked_nil, rfl, fun k => ?_, fits, run, ?_⟩
+  · simp only [List.not_mem_nil, false_iff, not_exists, passed, TradeOp23.Example.passed, List.mem_cons,
+      Prod.mk.injEq, Bool.true_eq_false, and_false, or_false, not_false_eq_true, implies_true]
+  · unfold Attempt.committed
+    rw [run]
+    rfl
+
+theorem quoteFits : AgaveTxBounds chain (metasOf passed) [] ⟨bytes.toArray⟩ :=
+  ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+
+theorem quoteCode : 0 < (⟨bytes.toArray⟩ : ByteArray).size ∧ byteArrayRead ⟨bytes.toArray⟩ 0 = 2 := by decide +kernel
+
+def quote : PropAmm.Audit.Quote := quoteOn chain bytes quoteFits quoteCode
 
 theorem quote_allowed : quote.Allowed := by
   unfold PropAmm.Audit.Quote.Allowed Attempt.Distinct PropAmm.Audit.IsContext IsRecord
@@ -176,15 +219,8 @@ theorem quote_keeps :
     decide +kernel
   · exact fun mem => no (List.mem_singleton.mp mem)
 
-theorem ran : CalleeRan (key 40) PropAmm.entry bytes passed chain quote.committed := by
-  obtain ⟨post, run⟩ := quote_ok
-  refine ⟨defaultCpiHandler, [], fun _ _ => none, [], ⟨bytes.toArray⟩, post,
-    defaultCpiHandler_satisfies_cpiPolicyNested (key 40), unlinked_nil, rfl, fun k => ?_, quote.fits, run, ?_⟩
-  · simp only [List.not_mem_nil, false_iff, not_exists, passed, TradeOp23.Example.passed, List.mem_cons,
-      Prod.mk.injEq, Bool.true_eq_false, and_false, or_false, not_false_eq_true, implies_true]
-  · unfold Attempt.committed
-    rw [run]
-    rfl
+theorem ran : CalleeRan (key 40) PropAmm.entry bytes passed chain quote.committed :=
+  ran_on quoteFits quoteCode quote_ok
 
 /-- The PropAMM, as the program that Core calls. -/
 def real : RealCall where
@@ -234,35 +270,38 @@ theorem orders_are : trade.orders = orders := by
 def reading (c : Chain) : Inputs (Fin 7) :=
   trailingInputs c metas signers data (key 1) (prefixIndex 7 (by decide : 7 ≤ metas.length)) 7
 
-/-- The new data of the written accounts, computed. -/
-def written : Option (List (Pubkey × ByteArray)) :=
-  match TradeOp23.Example.beforeFast.1 (reading chain) chain.slot with
+/-- The new data of the written accounts, from what is read before and after the call. -/
+def written (x y : Inputs (Fin 7)) (slot : UInt64) : Option (List (Pubkey × ByteArray)) :=
+  match TradeOp23.Example.beforeFast.1 x slot with
   | .error _ => none
-  | .ok b => if b.read.seq = 6 then
-      (TradeOp23.Example.afterFast.1 (reading chain) (reading answered) b).toOption else none
+  | .ok b => if b.read.seq = 6 then (TradeOp23.Example.afterFast.1 x y b).toOption else none
 
-theorem written_some : written.isSome = true := by decide +kernel
-
-/-- The calculation succeeds on the quotes of the PropAMM. -/
-theorem calculated : ∃ o b, OfferCall.before call (reading chain) chain.slot = .ok b ∧ b.read.seq = 6 ∧
-    OfferCall.after call (reading chain) (reading answered) b () = .ok o := by
-  obtain ⟨o, some⟩ := Option.isSome_iff_exists.mp written_some
+theorem written_is {x y : Inputs (Fin 7)} {slot : UInt64} (done : (written x y slot).isSome = true) :
+    ∃ o b, OfferCall.before call x slot = .ok b ∧ b.read.seq = 6 ∧ OfferCall.after call x y b () = .ok o := by
+  obtain ⟨o, some⟩ := Option.isSome_iff_exists.mp done
   unfold written at some
-  cases first : TradeOp23.Example.beforeFast.1 (reading chain) chain.slot with
-  | error _ => rw [first] at some; cases some
+  rw [← TradeOp23.Example.beforeFast.2] at some
+  cases first : OfferCall.before call x slot with
+  | error _ =>
+    rw [first] at some
+    cases some
   | ok b =>
     rw [first] at some
     dsimp only at some
     split at some
     · next number =>
-      cases last : TradeOp23.Example.afterFast.1 (reading chain) (reading answered) b with
+      rw [← TradeOp23.Example.afterFast.2] at some
+      cases last : OfferCall.after call x y b () with
       | error _ =>
         rw [last] at some
         cases some
-      | ok out =>
-        exact ⟨out, b, (TradeOp23.Example.beforeFast.2 ..).trans first, number,
-          (TradeOp23.Example.afterFast.2 ..).trans last⟩
+      | ok out => exact ⟨out, b, rfl, number, last⟩
     · cases some
+
+/-- The calculation succeeds on the quotes of the PropAMM. -/
+theorem calculated : ∃ o b, OfferCall.before call (reading chain) chain.slot = .ok b ∧ b.read.seq = 6 ∧
+    OfferCall.after call (reading chain) (reading answered) b () = .ok o :=
+  written_is (by decide +kernel)
 
 /-! ### What the PropAMM leaves is what was calculated with -/
 
@@ -297,6 +336,7 @@ theorem step_same {y y' : Inputs (Fin 7)} (x : Inputs (Fin 7)) (d : OfferCall.Do
 /-- A step of the calculation uses at most one quote. -/
 theorem step_used {x y : Inputs (Fin 7)} {d d' : OfferCall.Done _} {p : TrailEntry × Nat}
     (run : OfferCall.stepOne call x y () d p = .ok d') : d'.used ≤ d.used + 1 := by
+  generalize call = h at run
   unfold OfferCall.OfferCall.stepOne at run
   obtain ⟨e, i⟩ := p
   dsimp only at run
@@ -375,7 +415,7 @@ theorem ok : trade.ok := by
   subst same
   have sent : (call.callData b trade.c.slot).data.toList = bytes := by
     rw [TradeWithMatcherAsked.data_is trade sane (by decide) before, orders_are]
-    rfl
+    exact congrArg MatcherRequest.bytes request_is
   refine TradeWithMatcherRuns.attempt_ok trade (by decide) (by decide +kernel) before (by decide) ?_ ?_
     fun c₂ after => ?_
   · intro a listed writes
@@ -445,7 +485,10 @@ theorem premises : ∃ t : Call, t.Happened ∧ Deployed t.matcher.key PropAmm.e
         2 * (marketAt chain o.market).tradeFeeBps.toNat ≤
           (PropAmm.Audit.view (chain.acctOrEmpty (key 41)).data).halfSpreadBps.toNat ∧
         (marketAt chain o.market).tradeFeeBps.toNat + (marketAt chain o.market).mmBps.toNat ≤
-          (marketAt chain o.market).imBps.toNat := by decide +kernel
+          (marketAt chain o.market).imBps.toNat := by
+      rw [orders_two]
+      simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
+      kernel_facts
     exact facts o listed
 
 end Percolator.Core.Proofs.MakerIsSafe.Example
