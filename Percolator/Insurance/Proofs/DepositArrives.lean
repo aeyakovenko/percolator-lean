@@ -116,7 +116,7 @@ theorem coreRan (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeployed) :
     (fun _ _ _ _ => rfl) rfl d.fits (linkedRun d ok) d.enough read computed rfl deployed.1
   dsimp only at all
   rw [data_eq] at all
-  obtain ⟨c₁, c₀, after, wrote, same, run, holds⟩ := all.ran deployed
+  obtain ⟨c₁, c₀, after, wrote, same, -, run, holds⟩ := all.ran deployed
   refine ⟨c₀, after, run, fun k member => ?_⟩
   have different (i j : Fin 10) (other : i ≠ j) : d.key i ≠ d.key j := d.apart_of_distinct count distinct other
   have untouched : c₁.acctOrEmpty k = d.c.acctOrEmpty k := by
