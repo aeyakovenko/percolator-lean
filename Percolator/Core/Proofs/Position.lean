@@ -322,8 +322,8 @@ theorem positionsReady_iff {ι : Type} {l : Nat} {x : Inputs ι} {pfl : ι} {now
       ∀ j < MAX_LEGS.toNat, isOpen (Audit.positionIn (x.acct pfl).data j) = true →
         HasReadyMarket now x.pid x.rest (Audit.positionIn (x.acct pfl).data j) := by
   have p {j : Nat} (hj : j < 8) {start : UInt64} (hs : start = Rec.Portfolio.placeOff (UInt64.ofNat j)) :=
-    placeReady_iff (x := onlyInputs x pfl) (now := now) hj hs
-  change (placesSpec now).eval (onlyInputs x pfl) = _ ↔ _
+    placeReady_iff (x := Impl.onlyInputs x pfl) (now := now) hj hs
+  change (placesSpec now).eval (Impl.onlyInputs x pfl) = _ ↔ _
   simp only [placesSpec, query_bind, exists_unit, onePlace_eval]
   rw [p (j := 0) (start := Rec.Portfolio.placeOff 0) (by decide) rfl,
     p (j := 1) (start := Rec.Portfolio.placeOff 1) (by decide) rfl,
@@ -401,7 +401,7 @@ private theorem onePlace_bounded (now start : UInt64) (x : Inputs Unit) :
     (onePlace now start).bounded x = (placeReady (l := 0) () now start).bounded x := rfl
 
 private theorem positionsReady_bounded_eq {ι : Type} {l : Nat} (x : Inputs ι) (pfl : ι) (now : UInt64) :
-    (positionsReady (l := l) pfl now).bounded x = (placesSpec now).bounded (onlyInputs x pfl) := rfl
+    (positionsReady (l := l) pfl now).bounded x = (placesSpec now).bounded (Impl.onlyInputs x pfl) := rfl
 
 /-- All reads of the check stay inside the portfolio and the market. -/
 theorem positionsReady_bounded {ι : Type} {l : Nat} {x : Inputs ι} {pfl : ι} {now : UInt64}
