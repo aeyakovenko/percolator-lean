@@ -23,10 +23,10 @@ holds old and new code side by side, so it gets no number.
 | Incentives | 14 of 14 | 1,742 | 1,197 |
 | Reward | 5 of 5 | 1,129 | 1,214 |
 | OracleAdapter, EwmaOracle | 5 of 5 | 2,042 | 1,284 |
-| PropAmm, LimitBook | 9 of 9 | 1,931 | 807 |
-| **All finished** | | **10,970** | **10,168** |
+| PropAmm, LimitBook | 10 of 10 | 2,445 | 1,030 |
+| **All finished** | | **11,107** | **10,391** |
 
-For comparison, their proofs, which nobody has to read: 178,566 lines.
+For comparison, their proofs, which nobody has to read: 180,062 lines.
 <!-- end lines -->
 
 ## The operations
