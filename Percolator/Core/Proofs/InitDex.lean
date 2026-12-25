@@ -905,7 +905,7 @@ theorem exampleCall (vault : Pubkey) (atSeeds : AtCanonical (vaultSeeds exampleD
       opcode := ⟨by decide, rfl⟩, policy := defaultCpiHandler_satisfies_cpiPolicyNested _, unlinked := unlinked_nil }
   have vaultIs : d.vault.old = emptyChainAcct vault := absent
   have onChain : d.OnChain :=
-    { usualRent := show UsualRent chain.rent from ⟨by decide, by decide, .inr rfl⟩
+    { usualRent := show UsualRent chain.rent from ⟨by decide, by decide, .inl rfl⟩
       notToken := show exampleProgram ≠ splTokenProgId by decide
       payerNoProgram := rfl
       vaultNoProgram := by
