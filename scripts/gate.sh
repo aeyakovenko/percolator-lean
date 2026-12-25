@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Gate before a push: rebase, then build what you changed and every file that imports it directly. Modules that use a
 # changed definition or statement only indirectly are counted, not built: the full build after the push checks them.
+# The #impl_check of every program that contains a changed file is built too.
 #   scripts/gate.sh          rebase on origin/main and build; if main moved, one small second pass; it never pushes
 #   scripts/gate.sh --many   also when more than 40 modules are changed or import a change directly
 #   scripts/gate.sh --far    also build the modules that use a changed definition indirectly; that can be hundreds
@@ -10,7 +11,7 @@
 # The second pass builds only the modules that use both the branch and what main got meanwhile. There is never a third:
 # the last line names the commits of main that were not built with the branch, and the full build checks them.
 set -euo pipefail
-help=$(sed -n 2,11p "$0")
+help=$(sed -n 2,12p "$0")
 cd "$(git rev-parse --show-toplevel)"
 many=0 list=0 same=0 build_far=0 base=origin/main far=()
 while [ $# -gt 0 ]; do
@@ -41,6 +42,9 @@ collect() {
     [ $hit = 1 ] || continue
     for r in "$m" $imports; do if is_root "$r"; then hit=2; fi; done
     if [ $hit = 2 ]; then left+=("$m"); else build+=("$m"); fi
+  done
+  [ ! -f scripts/gate_scope.py ] || for m in $(python3 -B scripts/gate_scope.py implchecks "$base"); do
+    [[ " ${build[*]} " = *" $m "* ]] || build+=("$m")
   done
   far=()
   [ ! -f scripts/gate_scope.py ] || for m in $(python3 -B scripts/gate_scope.py importers "$base"); do

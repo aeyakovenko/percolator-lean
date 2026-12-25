@@ -2,6 +2,7 @@
 """What a change reaches beyond the files that it touches. scripts/gate.sh asks.
 
     scripts/gate_scope.py importers BASE   modules that import a changed definition, however indirectly
+    scripts/gate_scope.py implchecks BASE  the #impl_check files of the programs that contain a changed file
     scripts/gate_scope.py programs BASE    programs whose code changed since BASE while their hash in
                                            Verify/TypedCertifiedIndex.lean did not; exit 1 if there is one
 
@@ -124,6 +125,25 @@ def importers(base):
     print('\n'.join(sorted((reached - old) & set(imports))))
 
 
+def below(imports, module):
+    """The Percolator modules that `module` needs, itself included."""
+    todo, seen = [module], set()
+    while todo:
+        m = todo.pop()
+        if m not in seen and m in imports:
+            seen.add(m)
+            todo += imports[m]
+    return seen
+
+
+def implchecks(base):
+    """A hidden step in a file of Impl shows only in the check of its program, which does not import the file itself."""
+    imports = graph()
+    names = git('diff', '--name-only', '--no-renames', base, '--', 'Percolator').stdout.split()
+    files = {name[:-5].replace('/', '.') for name in names if name.endswith('.lean')}
+    print('\n'.join(sorted(m for m in imports if '.Verify.ImplCheck.' in m and below(imports, m) & files)))
+
+
 def index(text):
     """Hash by ELF file name, from the certified index."""
     def table(name):
@@ -158,6 +178,7 @@ def programs(base):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) != 3 or sys.argv[1] not in ('importers', 'programs'):
+    commands = {'importers': importers, 'implchecks': implchecks, 'programs': programs}
+    if len(sys.argv) != 3 or sys.argv[1] not in commands:
         sys.exit(__doc__)
-    sys.exit(programs(sys.argv[2]) if sys.argv[1] == 'programs' else importers(sys.argv[2]))
+    sys.exit(commands[sys.argv[1]](sys.argv[2]))
