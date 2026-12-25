@@ -290,7 +290,8 @@ def Quote.Effect (d : Quote) : Prop :=
 
 /-- The quote succeeds exactly when allowed. Anybody may ask.
 WARNING: a market that winds down, has no young mark or has no real price gets no quote, so this maker cannot get out
-through this matcher there. The same holds while mark and real price are so far apart that no quote fits the band. -/
+through this matcher there. The same holds while no quote fits the band: mark and real price are too far apart, or the
+age part has grown too large, which can happen long before `maxAge`. -/
 def QuoteExactlyWhenAllowed : Prop := Quote.ExactlyThisManyAccounts ∧ ∀ d : Quote, d.ok ↔ d.Allowed
 
 /-- A success writes the whole answer into the context, changes no other account and calls no program. Quotes left
@@ -379,10 +380,10 @@ def NoteEffect : Prop := ∀ d : Note, d.ok →
   d.Effect ∧ d.context.OnlyDataChanges ∧ d.OnlyChanges [d.context.key] ∧ d.calls = []
 
 /-- **The example of the page.** From a fresh account: set up with a half-spread of 2 basis points and
-`staleCentiBps = 50`, a price noted, and, after some time, a buy at a price that is by then 4 old. The buyer's mark is
+`staleCentiBps = 50`, a Pyth price noted, and, after some time, a buy at a price that is by then 4 seconds old. The buyer's mark is
 below the real price. The buyer pays the real price and 4 basis points of the mark. -/
 def SomeTradeAfterANote : Prop := ∃ (i : Init) (n : Note) (q : Quote) (real : UInt64), i.ok ∧ n.ok ∧ q.ok ∧
-  i.halfSpread = 2 ∧ i.impact = 0 ∧ i.staleCentiBps = 50 ∧
+  i.halfSpread = 2 ∧ i.impact = 0 ∧ i.staleCentiBps = 50 ∧ n.pyth = true ∧
   n.c.accts = i.committed.accts ∧ n.pid = i.pid ∧ n.context.key = i.context.key ∧
   q.c.accts = n.committed.accts ∧ q.pid = n.pid ∧ q.context.key = n.context.key ∧
   q.count = 1 ∧ (q.ask 0).takerBuys ≠ 0 ∧ (q.ask 0).mark < real ∧

@@ -28,8 +28,8 @@ in between. Your protection is the age part of the spread (`staleCentiBps`) and 
 WARNING: whoever trades chooses whether to note a newer publication. Two publications can be used one after the other;
 that gains only if the price moved by more than both half-spreads and the age part.
 WARNING: ages are as exact as Solana's clock, which can be some seconds off.
-WARNING: while the mark is too far from the real price for any quote to fit the band, or your adapter has no price,
-this matcher refuses. You cannot get out through it there.
+WARNING: while the mark is too far from the real price for any quote to fit the band, or the age part has grown so
+large that none fits (this can be long before `maxAge`), or your adapter has no price, this matcher refuses. You cannot get out through it there.
 WARNING: the fee is on what you open or take over. With a half-spread under twice the fee you can lose the difference:
 a taker who trades on both sides at once halves it.
 WARNING: the limit and the spread are what the context's owner set. Name only a context that you own.
@@ -48,11 +48,14 @@ def MakerPaysAtMostTheFee : Prop := ∀ t : TradeOp23.Call, t.Happened →
   (f.m t.c).status = STATUS_ACTIVE ∧ Young t.c (f.m t.c) ∧
   f.qty ≤ (view t.ctx.old.data).maxFillQty.toNat ∧ f.cost t.c t.maker.key ≤ f.fee t.c t.maker.key
 
-/-- **2.** The real price or better: the noted price as it stood in your context before the trade, young enough then. -/
+/-- **2.** The real price or better, by at least the age part: the noted price as it stood in your context before the
+trade, young enough then, and on top of it `staleCentiBps` for each second or slot of its age, as a share of the mark. -/
 def NeverWorseThanTheRealPrice : Prop := ∀ t : TradeOp23.Call, t.Happened →
   Deployed t.matcher.key PropAmm.entry t.cpi t.linked → ∀ f ∈ t.fills,
   ∃ real age, PropAmm.Audit.Noted t.ctx.old.data ⟨t.c.slot, t.c.unixTimestamp⟩ (f.m t.c).marketId real age ∧
-    (if f.seller = t.maker.key then real.toNat ≤ f.price else f.price ≤ real.toNat)
+    let agePart := f.mark t.c * ((view t.ctx.old.data).staleCentiBps.toNat * age) / 1000000
+    (if f.seller = t.maker.key then max (f.mark t.c) real.toNat + agePart ≤ f.price
+     else f.price + agePart ≤ min (f.mark t.c) real.toNat)
 
 /-- **3.** With a spread that covers the fee, a fill costs at most 3 of the smallest units, and 2 more for each
     coin. -/
