@@ -25,6 +25,8 @@ P
   echo "known red: $(grep -cF -f $D/known-red.txt $L.failures) lines; other failures: $(wc -l <$L.new)" >>$O; cat $L.new >>$O
   echo "runner: $(grep -hoE '[0-9]+ passed; [0-9]+ failed' $L.tests | awk '{p+=$1;f+=$3}END{print p" passed, "f" failed"}')" >>$O
   grep -q 'ALL STEPS RUN' $L.bt || { echo "the script did not reach its end" | tee -a $L.new >>$O; tail -5 $L.bt >>$O; }
+  nice -n 19 bash scripts/check-certify-kernel.sh >$L.certify 2>&1; k=$?; echo "check-certify-kernel exit $k" >>$O
+  [ $k = 0 ] || { echo "check-certify-kernel failed" >>$L.new; grep -vE '^info|Replayed' $L.certify | tail -8 >>$O; }
   bash $W/speed.sh $c /home/ubuntu/lsvm-full/.lake/build /home/ubuntu/lsvm-full >>$O 2>&1; v=$?
   [ ! -s $L.new ] && [ $v = 0 ]; e=$?
 fi
