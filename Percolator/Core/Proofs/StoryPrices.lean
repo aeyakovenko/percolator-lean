@@ -49,26 +49,54 @@ theorem price_numbers {w : World} (small : Small w) (x : Which) (new : UInt64) {
 
 instance (n : Nat) : Decidable (Audit.Fits n) := inferInstanceAs (Decidable (n < 2 ^ 64))
 
-/-- A story's market is within the program's limits. -/
-macro "limits" : tactic => `(tactic| (unfold Positions.Limits Positions.Lending; decide +kernel))
+/-- The market that the price call finds. -/
+theorem price_before {w : World} (small : Small w) (x : Which) (new : UInt64) :
+    (priceCall small x new).mkt.before = Rec.Market.readBytes (w.mkt x).data :=
+  congrArg (fun a : ChainAcct => Rec.Market.readBytes a.data) (holds (mkt_in x))
+
+/-- Unfolds the words of a price call down to the market, and reads it from the list of its words, each word once.
+`defs` are the definitions of the stage. -/
+syntax "price_words" (" [" ident,* "]")? : tactic
+
+open Percolator.Core.Audit.Cranks in
+macro_rules
+  | `(tactic| price_words) => `(tactic| price_words [withMarket, withAnn, withBob, withCleo, annPaid, bobPaid,
+      cleoPaid, receiptsBlank, insuranceMarked, insuranceMade, bufferMarked, bufferMade, insuranceShared, insured,
+      bufferShared, buffered, nextSlot, priced, traded, later, moved, taken, helped, annOut, withSecond, soon,
+      bothPriced, crossed, idle, risen, silent, old])
+  | `(tactic| price_words [$defs,*]) => do
+    let own ← defs.getElems.mapM fun d => `(Lean.Parser.Tactic.simpLemma| $d:ident)
+    `(tactic| simp only [Positions.Limits, Positions.Lending, Price.left, Price.kLong, Price.kShort, Price.remLong,
+      Price.remShort, Price.long, Price.short, Price.exact, Price.step, Price.gain, Price.funding, Price.charged,
+      Price.owed, Price.budget, Price.diff, Price.empty, Price.dt, price_before, World.mkt, marketOf, marketWith,
+      poolWords, market_read, $own,*])
+
+/-- A fact about a price call, computed. -/
+macro "price_facts" : tactic => `(tactic| (
+  price_words
+  decide +kernel))
 
 theorem first_allowed : (priceCall small_nextSlot .one 1000000).Allowed := by
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals decided
+  all_goals first
+    | price_facts
+    | decided
 
 theorem second_allowed : (priceCall small_later .one 1080000).Allowed := by
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals decided
+  all_goals first
+    | price_facts
+    | decided
 
 theorem to_priced : Leads nextSlot (priceMetas .one) [priceKey] (priceData 1000000) priced :=
   price_step small_nextSlot .one priced.market ⟨by decide +kernel, by decide +kernel⟩ ⟨rfl, rfl, by decide⟩ 1000000
-    (by limits) first_allowed (price_numbers _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      (by decide +kernel) (by decide +kernel) first_record)
+    (by price_facts) first_allowed (price_numbers _ _ _ (by price_facts) (by price_facts) (by price_facts)
+      (by decide +kernel) (by price_facts) (by price_facts) first_record)
 
 theorem to_moved : Leads later (priceMetas .one) [priceKey] (priceData 1080000) moved :=
   price_step small_later .one moved.market ⟨by decide +kernel, by decide +kernel⟩ ⟨rfl, rfl, by decide⟩ 1080000
-    (by limits) second_allowed (price_numbers _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      (by decide +kernel) (by decide +kernel) second_record)
+    (by price_facts) second_allowed (price_numbers _ _ _ (by price_facts) (by price_facts) (by price_facts)
+      (by decide +kernel) (by price_facts) (by price_facts) second_record)
 
 end Percolator.Core.Proofs.Story
 

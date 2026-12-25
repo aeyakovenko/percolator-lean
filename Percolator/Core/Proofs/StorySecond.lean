@@ -21,7 +21,9 @@ theorem to_withSecond : Leads annOut (createMetas .two priceKey) [second] (Creat
   refine create_step small_annOut .two priceKey terms withSecond.dex withSecond.second (by decide +kernel) ?_
     ⟨rfl, rfl, by decide⟩
     ⟨rfl, rfl, by decide⟩ ⟨by decide +kernel, by decide +kernel⟩ ⟨by decide +kernel, by decide +kernel⟩
-    (fun is => is.trans (by decide +kernel)) (by decide +kernel)
+    (fun is => is.trans (by decide +kernel)) (by
+      simp only [withSecond, Story.marketOf, marketWith, poolWords, market_read]
+      exact of_numbers (by decide +kernel))
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   all_goals decided
 
@@ -33,39 +35,42 @@ theorem fourth_record : repriced 1200 1000000 4611686018427387904 46116860284273
 
 theorem third_allowed : (priceCall small_soon .two 1000000).Allowed := by
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals decided
+  all_goals first
+    | price_facts
+    | decided
 
 theorem fourth_allowed : (priceCall small_silent .two 1000000).Allowed := by
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals decided
+  all_goals first
+    | price_facts
+    | decided
 
 theorem to_bothPriced : Leads soon (priceMetas .two) [priceKey] (priceData 1000000) bothPriced :=
   price_step small_soon .two bothPriced.second ⟨by decide +kernel, by decide +kernel⟩ ⟨rfl, rfl, by decide⟩ 1000000
-    (by limits)
-    third_allowed (price_numbers _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      third_record)
+    (by price_facts)
+    third_allowed (price_numbers _ _ _ (by price_facts) (by price_facts) (by price_facts)
+      (by decide +kernel) (by price_facts) (by price_facts) third_record)
 
 theorem to_old : Leads silent (priceMetas .two) [priceKey] (priceData 1000000) old :=
   price_step small_silent .two old.second ⟨by decide +kernel, by decide +kernel⟩ ⟨rfl, rfl, by decide⟩ 1000000
-    (by limits)
-    fourth_allowed (price_numbers _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      fourth_record)
+    (by price_facts)
+    fourth_allowed (price_numbers _ _ _ (by price_facts) (by price_facts) (by price_facts)
+      (by decide +kernel) (by price_facts) (by price_facts) fourth_record)
 
 theorem last_record : repriced 1020 1100000 4611686018427387904 4611686029427387904 4611686007427387904
     (Rec.Market.readBytes idle.market.data) = Rec.Market.readBytes risen.market.data := by market_record
 
 theorem last_allowed : (priceCall small_idle .one 1100000).Allowed := by
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals decided
+  all_goals first
+    | price_facts
+    | decided
 
 theorem to_risen : Leads idle (priceMetas .one) [priceKey] (priceData 1100000) risen :=
   price_step small_idle .one risen.market ⟨by decide +kernel, by decide +kernel⟩ ⟨rfl, rfl, by decide⟩ 1100000
-    (by limits)
-    last_allowed (price_numbers _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      last_record)
+    (by price_facts)
+    last_allowed (price_numbers _ _ _ (by price_facts) (by price_facts) (by price_facts)
+      (by decide +kernel) (by price_facts) (by price_facts) last_record)
 
 theorem to_crossed : Leads bothPriced (tradeMetas .one .three [.one, .two]) [annKey, cleoKey]
     (tradeData [0, 10000000]) crossed := by

@@ -61,15 +61,20 @@ theorem climb (now : UInt64) (slot price next : Nat) (new long short : UInt64)
     ⟨rfl, rfl, show (10000000 : UInt64) ≠ 0 by decide⟩ new lim allowed
     (price_numbers _ _ _ owed up down is leftUp leftDown record)
 
+macro "climb_facts" : tactic => `(tactic| (
+  price_words [climbed, pricedAt]
+  decide +kernel))
+
 macro "climbs" : tactic => `(tactic| (
-  refine climb _ _ _ _ _ _ _ ⟨by decide +kernel, by decide +kernel⟩ ?_ ?_ (by decide +kernel) rfl rfl
-    (by decide +kernel) (by decide +kernel) (by decide +kernel) ?_
-  · limits
+  refine climb _ _ _ _ _ _ _ ⟨by decide +kernel, by decide +kernel⟩ ?_ ?_ (by climb_facts) rfl rfl
+    (by decide +kernel) (by climb_facts) (by climb_facts) ?_
+  · climb_facts
   · refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    all_goals decided
+    all_goals first
+      | climb_facts
+      | decided
   · unfold repriced
-    simp only [pricedAt, marketOf, marketWith, poolWords]
-    rw [market_read, market_read]
+    price_words [climbed, pricedAt]
     exact of_numbers (by decide +kernel)))
 
 theorem to_second : Leads (climbed 1012 1010 1080000) (priceMetas .one) [priceKey] (priceData 1166400)

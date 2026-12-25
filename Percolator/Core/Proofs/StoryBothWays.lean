@@ -31,13 +31,15 @@ theorem apart_record : repriced 1020 950000 4611686018427387904 4611686027927387
 
 theorem apart_allowed : (priceCall small_risen .two 950000).Allowed := by
   refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  all_goals decided
+  all_goals first
+    | price_facts
+    | decided
 
 theorem to_apart : Leads risen (priceMetas .two) [priceKey] (priceData 950000) apart :=
   price_step small_risen .two apart.second ⟨by decide +kernel, by decide +kernel⟩ ⟨rfl, rfl, by decide⟩ 950000
-    (by limits)
-    apart_allowed (price_numbers _ _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel)
-      (by decide +kernel) (by decide +kernel) (by decide +kernel) apart_record)
+    (by price_facts)
+    apart_allowed (price_numbers _ _ _ (by price_facts) (by price_facts) (by price_facts)
+      (by decide +kernel) (by price_facts) (by price_facts) apart_record)
 
 theorem way_apart : Way withMarket apart :=
   way_risen.step (fits_of (by decide +kernel) risen_market _ (last_positions rfl rfl rfl) (by each)) to_apart
