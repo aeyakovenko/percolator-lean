@@ -1,5 +1,4 @@
 import LeanSVM.Svm.AccountsMacro
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
 import Percolator.Records
 import Percolator.Insurance.Impl.Records
@@ -78,8 +77,5 @@ open Request in
   fields := fun _ a _ b => Receipt.set
     [.pendingWithdrawShares a.amount, .withdrawUnlockSlot b.unlock, .exitCapPayout b.limit]
   event := fun a slot b => ⟨EVT_INS_REQ_WITHDRAW, a.amount, b.unlock, b.limit, slot⟩
-
-def requestEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly request LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.InsuranceModule

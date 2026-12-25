@@ -111,6 +111,7 @@ import Percolator.Incentives.Records
 import Percolator.CommitTx
 import Percolator.Verify.TypedCertifiedPropAmm
 import Percolator.Verify.ImplCheck.EwmaOracle
+import Percolator.Verify.ImplCheck.Insurance
 import Percolator.Verify.ImplCheck.LimitBook
 import Percolator.Verify.ImplCheck.OracleAdapter
 import Percolator.Verify.ImplCheck.PropAmm

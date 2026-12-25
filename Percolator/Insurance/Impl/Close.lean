@@ -1,5 +1,4 @@
 import LeanSVM.Svm.AccountsMacro
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerClosesForm
 import Percolator.Insurance.Impl.Records
 
@@ -33,8 +32,5 @@ open CloseReceipt LeanSVM.Verify.Query in
 
 /-- Op 3: after the checks the receipt is closed, and all of its lamports go to the owner. -/
 @[inline] def closeReceipt (now : UInt64) := (emptyReceipt now).closes 0 CloseReceipt.owner
-
-def closeReceiptEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly closeReceipt LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.InsuranceModule

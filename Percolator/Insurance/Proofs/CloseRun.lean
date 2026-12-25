@@ -1,3 +1,4 @@
+import Percolator.InsuranceModule
 import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.HandlerCloses
 import Percolator.Insurance.Impl.Close

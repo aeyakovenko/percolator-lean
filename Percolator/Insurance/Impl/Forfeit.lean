@@ -1,5 +1,4 @@
 import LeanSVM.Svm.AccountsMacro
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
 import Percolator.Records
 import Percolator.Insurance.Impl.Records
@@ -67,8 +66,5 @@ open Forfeit in
   fields := fun i _ _ total => if i = 0 then Pool.set [.totalShares total] else
     Receipt.set [.shares 0, .minShares 0, .pendingWithdrawShares 0, .withdrawUnlockSlot 0, .exitCapPayout 0]
   event := fun a slot total => ⟨EVT_INS_FORFEIT, a.shares, total, slot, 0⟩
-
-def forfeitEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly forfeit LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.InsuranceModule

@@ -1,5 +1,4 @@
 import LeanSVM.Svm.AccountsMacro
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.DslBoundCpiExt
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.HandlerForm
@@ -134,8 +133,5 @@ open Deposit in
       .startSlot slot, .minShares (if a.shares == 0 || a.oldMin > b.newShares then b.newShares else a.oldMin)]
   after := depositCpi.toAfter
   event := fun a _ b => ⟨EVT_INS_DEPOSIT, a.amount, b.minted, b.newTotal, a.nav⟩
-
-def depositEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly deposit LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.InsuranceModule

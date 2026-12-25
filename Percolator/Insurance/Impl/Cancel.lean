@@ -1,5 +1,4 @@
 import LeanSVM.Svm.AccountsMacro
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
 import Percolator.Insurance.Impl.Records
 
@@ -32,8 +31,5 @@ open Cancel LeanSVM.Verify.Query in
   fields := fun _ _ slot _ => Receipt.set
     [.pendingWithdrawShares 0, .withdrawUnlockSlot 0, .exitCapPayout 0, .startSlot slot]
   event := fun _ slot _ => ⟨EVT_INS_CANCEL_WITHDRAW, slot, 0, 0, 0⟩
-
-def cancelEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly cancel LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.InsuranceModule

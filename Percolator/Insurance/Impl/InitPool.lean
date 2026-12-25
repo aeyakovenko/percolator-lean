@@ -1,7 +1,6 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.CreateHandlerForm
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.DispatchRows
 import Percolator.Records
 import Percolator.Insurance.Impl.Records
 
@@ -92,15 +91,5 @@ open InitPool in
   compute := fun v _ => Scalar.require (v.ixLen == 17) Err.invalidInstructionData
   fields := nofun
   event := fun v _ _ => ⟨EVT_INS_INIT, v.cooldown, v.delay, kind.byte.toUInt64, 0⟩
-
-def initInsuranceEntry (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly InitPool.count (fun input =>
-    unroll_entry (Handler.createEntry (newPool .insurance) (initPool .insurance) PErr.aliasedAccounts input))
-    (input := input)
-
-def initBufferEntry (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly InitPool.count (fun input =>
-    unroll_entry (Handler.createEntry (newPool .buffer) (initPool .buffer) PErr.aliasedAccounts input))
-    (input := input)
 
 end Percolator.InsuranceModule

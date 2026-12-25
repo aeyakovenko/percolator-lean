@@ -123,16 +123,4 @@ open Withdraw in
   after := (withdrawCpi kind).toAfterSigned signer
   event := fun a _ b => ⟨EVT_INS_WITHDRAW, a.shares, b.payout, a.total - a.shares, a.cash⟩
 
-def withdrawInsuranceEntry (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly Withdraw.count (fun input =>
-    unroll_entry (Handler.entryPda ((poolSigns .insurance).storedBump Withdraw.pool Pool.bumpOff)
-      (withdraw .insurance) PErr.aliasedAccounts (input := input)))
-    (input := input)
-
-def withdrawBufferEntry (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly Withdraw.count (fun input =>
-    unroll_entry (Handler.entryPda ((poolSigns .buffer).storedBump Withdraw.pool Pool.bumpOff)
-      (withdraw .buffer) PErr.aliasedAccounts (input := input)))
-    (input := input)
-
 end Percolator.InsuranceModule
