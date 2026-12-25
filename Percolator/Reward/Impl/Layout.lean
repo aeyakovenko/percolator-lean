@@ -14,6 +14,12 @@ open Percolator
 def MAGIC_REWARD    : UInt32 := 0x4D574552 -- "REWM"
 def MAGIC_EPOCH     : UInt32 := 0x48435045 -- "EPCH"
 def MAGIC_BID       : UInt32 := 0x52444942 -- "BIDR"
+/-- The mint of wrapped SOL. -/
+def wrappedSol : LeanSVM.Verify.Pubkey :=
+  ⟨SPL_NATIVE_MINT_W0, SPL_NATIVE_MINT_W1, SPL_NATIVE_MINT_W2, SPL_NATIVE_MINT_W3⟩
+/-- `1nc1nerator11111111111111111111111111111111`, where Solana destroys SOL. -/
+def incinerator : LeanSVM.Verify.Pubkey :=
+  ⟨0x6011348d72903300, 0xdb00ffbf11c9bd79, 0xa69cf7cccd2e4dd4, 0x00000000e13800e1⟩
 def TAG_REW_AUTH    : UInt32 := 0x6D776572 -- "rewm"
 def MAX_RATE_E6     : UInt64 := 1_000_000_000_000 -- 10^6 target-atoms per 1 quote-atom (at E6 scale)
 def MAX_VIRT_BIDS   : UInt64 := 0x3FFFFFFFFFFFFFFF -- 2^62 - 1 (virtBids + totalBids never bricks StartEpoch)
@@ -46,7 +52,6 @@ namespace RewOff
   def magic             : UInt64 := 0   -- u32 ("REWM")
   def pdaBump           : UInt64 := 4   -- u8
   def quoteDecimals     : UInt64 := 6   -- u8
-  def targetDecimals    : UInt64 := 7   -- u8
   def percProg          : UInt64 := 8   -- Pubkey (32)
   def dex               : UInt64 := 40  -- Pubkey (32)
   def market            : UInt64 := 72  -- Pubkey (32)

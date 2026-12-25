@@ -30,7 +30,6 @@ structure SetupRead where
   rate : UInt64
   minRate : UInt64
   quoteDecimals : UInt8
-  targetDecimals : UInt8
   quoteFreeze : UInt32
   allowFreeze : UInt8
   marketId : UInt64
@@ -42,10 +41,12 @@ structure SetupRead where
   targetMintKey : Pubkey
   targetEscrowKey : Pubkey
   tokenKey : Pubkey
+  quoteMark : UInt32
+  escrowMark : UInt32
 
 open Setup LeanSVM.Verify.Query in
-/-- An empty SPL Token account of `mint` that the reward authority alone controls, and not of wrapped SOL: anybody can
-    change what a wrapped SOL account says it holds. It has lamports, so it stays: the record stores its address. -/
+/-- An empty SPL Token account of `mint` that the reward authority alone controls. It has lamports, so it stays: the
+    record stores its address. -/
 @[inline] def emptyVault (vault mint : Fin 10) : Query (Fin 10) 33 Unit := do
   requireLamports vault RErr.vaultMismatch
   check (← same (.field vault 0) (.account mint)) RErr.vaultMismatch
@@ -54,7 +55,6 @@ open Setup LeanSVM.Verify.Query in
   check ((← tag vault 72) == 0) RErr.vaultMismatch
   check ((← byte vault 108) == 1) RErr.vaultMismatch
   check ((← tag vault 129) == 0) RErr.vaultMismatch
-  check ((← tag vault 109) == 0) RErr.vaultMismatch
 
 open Setup LeanSVM.Verify.Query in
 @[inline] def setupRead : Query (Fin 10) 33 SetupRead := do
@@ -63,12 +63,13 @@ open Setup LeanSVM.Verify.Query in
   check (← same (.field market Percolator.Rec.Market.rewardRecipientOff) (.account authority)) RErr.recipientBad
   emptyVault quoteVault quoteMint
   emptyVault targetEscrow targetMint
+  let quoteMark ← tag quoteVault 109
+  let escrowMark ← tag targetEscrow 109
   check ((← byte quoteMint 45) == 1) RErr.mintMismatch
   check ((← byte targetMint 45) == 1) RErr.mintMismatch
   check ((← tag targetMint 46) == 0) RErr.mintMismatch
-  return { epochSlots := ← arg 1, minBatch := ← arg 9, rate := ← arg 17, minRate := ← arg 25
+  return { quoteMark, escrowMark, epochSlots := ← arg 1, minBatch := ← arg 9, rate := ← arg 17, minRate := ← arg 25
            quoteDecimals := ← byte quoteMint 44
-           targetDecimals := ← byte targetMint 44
            quoteFreeze := ← tag quoteMint 46
            allowFreeze := ← byte dex Percolator.Rec.Dex.allowFreezeOff
            marketId := ← word market Percolator.Rec.Market.marketIdOff
@@ -81,17 +82,14 @@ open Setup LeanSVM.Verify.Query in
            targetEscrowKey := ← readKey targetEscrow
            tokenKey := ← readKey token }
 
-/-- Wrapped SOL cannot be burned, so it cannot be the token to buy. -/
-@[inline] def isWrappedSol (mint : Pubkey) : Bool :=
-  mint == ⟨SPL_NATIVE_MINT_W0, SPL_NATIVE_MINT_W1, SPL_NATIVE_MINT_W2, SPL_NATIVE_MINT_W3⟩
-
 /-- Only SPL Token: Token-2022 is refused here and nowhere else. -/
 @[inline] def isAllowedTokenProgram (program : Pubkey) : Bool := program == LeanSVM.Verify.splTokenProgId
 
 open LeanSVM.Verify.Query in
 @[inline] def setupCheck (a : SetupRead) (_slot : UInt64) : Scalar Unit := do
   Scalar.require (isAllowedTokenProgram a.tokenKey) Err.incorrectProgramId
-  Scalar.require (!isWrappedSol a.targetMintKey) RErr.mintMismatch
+  -- the quote is not wrapped SOL, so no reward pays in SOL; the escrow is marked wrapped SOL exactly if the target is
+  Scalar.require (a.quoteMark == 0 && (a.escrowMark != 0) == (a.targetMintKey == wrappedSol)) RErr.vaultMismatch
   Scalar.require (a.quoteFreeze == 0 || a.allowFreeze == 1) RErr.mintMismatch
   Scalar.require (MIN_EPOCH_SLOTS ≤ a.epochSlots && a.epochSlots ≤ MAX_EPOCH_SLOTS) PErr.invalidParams
   Scalar.require (1 ≤ a.minBatch && a.minBatch ≤ 4611686018427) PErr.invalidParams
@@ -99,7 +97,7 @@ open LeanSVM.Verify.Query in
 
 /-- The whole config record, all 368 bytes: what is not named here is written as zero. -/
 @[inline] def setupWrites (bump : UInt8) (a : SetupRead) : Writes :=
-  Writes.putU8sInWord RewOff.magic 0x52 0x45 0x57 0x4D bump 0 a.quoteDecimals a.targetDecimals <|
+  Writes.putU8sInWord RewOff.magic 0x52 0x45 0x57 0x4D bump 0 a.quoteDecimals 0 <|
   .putPubkey RewOff.percProg a.coreKey <| .putPubkey RewOff.dex a.dexKey <|
   .putPubkey RewOff.market a.marketKey <| .putPubkey RewOff.quoteMint a.quoteMintKey <|
   .putPubkey RewOff.quoteVault a.quoteVaultKey <| .putPubkey RewOff.targetMint a.targetMintKey <|

@@ -17,7 +17,7 @@ svm_struct Reward marker "REWM" error Percolator.PErr.invalidMagic where
   | pdaBump           : u8     @ 4
   | reserved          : u8     @ 5
   | quoteDecimals     : u8     @ 6
-  | targetDecimals    : u8     @ 7
+  | reserved2         : u8     @ 7
   | percProg          : pubkey @ 8
   | dex               : pubkey @ 40
   | market            : pubkey @ 72

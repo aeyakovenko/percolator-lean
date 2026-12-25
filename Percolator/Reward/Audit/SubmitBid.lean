@@ -1,6 +1,7 @@
 import Percolator.Reward.Impl.Module
 import Percolator.Reward.Records
 import LeanSVM.Verify.TransactionHandlerTransfer
+import LeanSVM.Verify.TransferAccepted
 import LeanSVM.Verify.TokenWords
 import LeanSVM.Verify.PromiseSyntax
 
@@ -10,8 +11,8 @@ import LeanSVM.Verify.PromiseSyntax
 Op 2 `SubmitBid`: a bidder puts target tokens into the escrow of a reward, for its current epoch. The bidder's receipt
 later pays out quote tokens.
 
-Accounts, exactly these: config, epoch, receipt, bidder (signs), bidder's token account, escrow, target mint, token
-program. Data: `[2]`, then the amount (8 bytes). Further bytes are ignored.
+Accounts, exactly these: config, epoch, receipt, bidder (signs), bidder's token account, escrow, token program. Data:
+`[2]`, then the amount (8 bytes). Further bytes are ignored. A bid in wrapped SOL moves as many lamports.
 
 A BID CANNOT BE TAKEN BACK. There is no minimum price, and every later bid lowers what each token bid gets, up to the
 last slot. A bid can buy nothing: `b` tokens get `floor(Q * b / (B + V))` of the pot `Q` (`B` all tokens bid, `V` the
@@ -51,7 +52,7 @@ def Call.OwnReceipt (d : Call) : Prop :=
     d.receipt.before.epochId = d.epoch.before.epochId)
 
 /-- No account is passed twice; the bidder signs; the reward has an open epoch, this one, whose last slot has not come;
-    the escrow and the mint are the reward's; the token program is SPL Token. -/
+    the escrow is the reward's; the token program is SPL Token. -/
 structure Call.Allowed (d : Call) : Prop where
   count : d.metas.length = Bid.count
   distinct : d.Distinct
@@ -62,8 +63,7 @@ structure Call.Allowed (d : Call) : Prop where
     d.config.before.activeEpochAcc = d.epoch.key
   epoch : IsRecord d.epoch.old d.pid Rec.Epoch.size Rec.Epoch.marker ∧ d.epoch.before.cfg = d.config.key ∧
     d.epoch.before.settled = 0 ∧ d.c.slot.toNat < d.epoch.before.endSlot.toNat
-  accounts : d.escrow.key = d.config.before.targetEscrow ∧ d.mint.key = d.config.before.targetMint ∧
-    d.token.key = d.config.before.targetTokProg ∧ d.token.key = splTokenProgId
+  accounts : d.escrow.key = d.config.before.targetEscrow ∧ d.token.key = splTokenProgId
   escrow : d.escrow.old.lamports ≠ 0 ∧ d.escrow.old.owner = splTokenProgId ∧ 165 ≤ d.escrow.old.data.size
   receipt : d.OwnReceipt
   /-- All the bids and the reserve bid stay within 64 bits together, and so does the receipt's amount. -/
@@ -74,11 +74,13 @@ structure Call.Allowed (d : Call) : Prop where
     possible size. -/
 def Call.Grants (d : Call) : Prop := d.source.writable ∧ d.bidder.old.data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat
 
-/-- What the token program asks of the source, the mint and the escrow for this `TransferChecked`. -/
+/-- What the token program asks of the source and the escrow for this `Transfer`: two accounts of one mint, not frozen,
+    both of wrapped SOL or neither; the bidder may move the amount and the source holds it. Neither is a program. -/
 def Call.TokensReady (d : Call) : Prop :=
-  SplTransferFacts d.source.old d.mint.old d.escrow.old d.mint.key d.bidder.key d.sent d.config.before.targetDecimals
+  SplTransfer.TransferReady d.c d.source.key d.escrow.key d.bidder.key d.sent ∧
+  d.source.old.executable = false ∧ d.escrow.old.executable = false
 
-/-- 1. Nothing else succeeds, also not with fewer or more than eight accounts. -/
+/-- 1. Nothing else succeeds, also not with fewer or more than seven accounts. -/
 def OnlyIf : Prop := (∀ d : Call, d.ok → d.Allowed) ∧ Call.ExactlyThisManyAccounts
 
 /-- 2. A bidder who is allowed is never refused: no other person has to agree. -/
@@ -86,19 +88,19 @@ def Works : Prop := ∀ d : Call, d.Allowed → d.Grants → d.TokensReady → d
 
 /-! ### What it does -/
 
-/-- 3. The program makes exactly one call: SPL Token's `TransferChecked` of the amount from the source to the escrow,
-    signed by the bidder. -/
+/-- 3. The program makes exactly one call: SPL Token's `Transfer` of the amount from the source to the escrow, signed
+    by the bidder. -/
 def PaysTheEscrow : Prop := ∀ d : Call, d.ok →
   ∃ made, d.calls = [made] ∧ made.Is d.token.key
-    [(d.source.key, true, false), (d.mint.key, false, false), (d.escrow.key, true, false), (d.bidder.key, false, true)]
-    (CallRecord.transferCheckedData d.sent d.config.before.targetDecimals)
+    [(d.source.key, true, false), (d.escrow.key, true, false), (d.bidder.key, false, true)]
+    (3 :: u64ToLeBytes d.sent)
 
-/-- 4. Exactly the amount leaves the source and arrives in the escrow, in the reward's target token, right after the
+/-- 4. Exactly the amount leaves the source and arrives in the escrow, in the escrow's token, right after the
     instruction (`committed`: right after the instruction, before Solana removes accounts without lamports).
     `Transferred` also says that the bidder owns the source or is its delegate for at least the amount,
     and what stays the same in both token accounts. -/
 def TokensArrive : Prop := ∀ d : Call, d.ok →
-  Transferred d.c d.committed d.mint.key d.source.key d.escrow.key d.bidder.key d.sent
+  Transferred d.c d.committed (d.c.acctOrEmpty d.escrow.key).splMint d.source.key d.escrow.key d.bidder.key d.sent
 
 /-- 5. The receipt and the epoch both count exactly the amount more, and nothing else in them changes. A first bid also
     fills in the receipt. -/

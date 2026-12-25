@@ -63,16 +63,23 @@ structure QuoteInOrder (c : Chain) (cfg : Pubkey) : Prop where
   vault : (c.acctOrEmpty (rewardAt c cfg).quoteVault).executable = false
 
 /-- ASSUMED of the bids of the running epoch, as it is on Solana: the accounts of the settlement differ, and if anything
-was bid, the mint of the token bid is a live mint whose supply covers what the escrow holds, and neither of the two is a
-program. -/
+was bid, the escrow is no program, and the mint of the token bid is a live mint whose supply covers what the escrow
+holds, and no program; for wrapped SOL, instead of the mint, the incinerator is in order, and nobody holds its key, so
+it is no bidder and no receipt. -/
 structure BidsInOrder (c : Chain) (cfg authority : Pubkey) : Prop where
   differ : [cfg, (rewardAt c cfg).activeEpochAcc, authority, (rewardAt c cfg).targetEscrow,
-    (rewardAt c cfg).targetMint, splTokenProgId].Nodup
-  mint : (epochAt c (rewardAt c cfg).activeEpochAcc).totalBids ≠ 0 →
+    SettleEpoch.burnAccount (rewardAt c cfg).targetMint, splTokenProgId].Nodup
+  escrow : (epochAt c (rewardAt c cfg).activeEpochAcc).totalBids ≠ 0 →
+    (c.acctOrEmpty (rewardAt c cfg).targetEscrow).executable = false
+  mint : (rewardAt c cfg).targetMint ≠ InitReward.wrappedSol →
+    (epochAt c (rewardAt c cfg).activeEpochAcc).totalBids ≠ 0 →
     let m := c.acctOrEmpty (rewardAt c cfg).targetMint
     m.owner = splTokenProgId ∧ m.data.size = 82 ∧ byteArrayRead m.data 45 = 1 ∧ m.lamports ≠ 0 ∧
-    m.executable = false ∧ escrowHolds c cfg ≤ m.splSupply.toNat ∧
-    (c.acctOrEmpty (rewardAt c cfg).targetEscrow).executable = false
+    m.executable = false ∧ escrowHolds c cfg ≤ m.splSupply.toNat
+  incinerator : (rewardAt c cfg).targetMint = InitReward.wrappedSol →
+    SettleEpoch.IncineratorInOrder c (epochAt c (rewardAt c cfg).activeEpochAcc).totalBids ∧
+    ∀ r, IsRecord (c.acctOrEmpty r) (c.acctOrEmpty cfg).owner Rec.Bid.size Rec.Bid.marker →
+      r ≠ SettleEpoch.incinerator ∧ bidder c r ≠ SettleEpoch.incinerator
 
 /-- The account `to` can receive quote: a token account of the reward's quote mint that is not frozen, no wrapped SOL
 account, and not the reward's own escrow (its two tokens can be the same). It need not belong to the bidder, and

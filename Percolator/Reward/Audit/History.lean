@@ -128,24 +128,30 @@ def VaultCoversDebts : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey)
   (rewardAt c cfg).pendingClaims.toNat + (rewardAt c cfg).rollover.toNat + (rewardAt c cfg).activeQuote.toNat ≤
     vaultHolds c cfg
 
-/-- 6. While an epoch is not settled, the escrow holds all the tokens bid in it. -/
+/-- 6. While an epoch is not settled, the escrow holds all the tokens bid in it. For wrapped SOL the escrow also holds,
+    in SOL, more than was bid. And the escrow is an SPL Token account of the target mint. -/
 def EscrowHoldsBids : Prop := ∀ (dep : Deployment) (c : Chain) (cfg e : Pubkey), Backed dep cfg c →
   ProgramAddresses dep → IsReward c dep.progId cfg → OwnAuthority c dep.progId cfg → IsEpochOf c dep.progId cfg e →
-  (epochAt c e).settled = 0 → (epochAt c e).totalBids.toNat ≤ escrowHolds c cfg
+  (epochAt c e).settled = 0 → (epochAt c e).totalBids.toNat ≤ escrowHolds c cfg ∧
+    ((rewardAt c cfg).targetMint = InitReward.wrappedSol →
+      (epochAt c e).totalBids.toNat < (c.acctOrEmpty (rewardAt c cfg).targetEscrow).lamports.toNat) ∧
+    (c.acctOrEmpty (rewardAt c cfg).targetEscrow).owner = splTokenProgId ∧
+    (c.acctOrEmpty (rewardAt c cfg).targetEscrow).data.size = 165 ∧
+    (c.acctOrEmpty (rewardAt c cfg).targetEscrow).splMint = (rewardAt c cfg).targetMint
 
-/-- 7. An epoch that is over can be settled, by anybody: `SettleEpoch` of the running epoch with the reward's escrow,
-    mint and authority succeeds, granted what the burn needs. `TokensReady` asks that neither token account is frozen
-    and that the burn fits the balance and the supply. -/
+/-- 7. An epoch that is over can be settled, by anybody: `SettleEpoch` of the running epoch with the reward's escrow and
+    authority, and as burn account `burnAccount`, succeeds, granted what the token program needs. `TokensReady` asks
+    that the escrow is not frozen (wrapped SOL may be) and that the amount fits the balances. -/
 def NeverStuck : Prop := ∀ (dep : Deployment) (d : SettleEpoch.Call), Backed dep d.config.key d.c →
   ProgramAddresses dep → d.pid = dep.progId → IsReward d.c dep.progId d.config.key →
   OwnAuthority d.c dep.progId d.config.key → d.config.before.activeQuote ≠ 0 →
   d.config.before.activeEpochAcc = d.epoch.key → d.epoch.before.endSlot.toNat ≤ d.c.slot.toNat →
   d.metas.length = Settle.count → d.Distinct → d.config.writable ∧ d.epoch.writable ∧ d.escrow.writable →
-  d.escrow.key = d.config.before.targetEscrow → d.mint.key = d.config.before.targetMint →
-  d.token.key = splTokenProgId →
+  d.escrow.key = d.config.before.targetEscrow →
+  d.burnTo.key = SettleEpoch.burnAccount d.config.before.targetMint → d.token.key = splTokenProgId →
   LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes d.config.key⟩⟩,
     ⟨⟨[d.config.before.pdaBump]⟩⟩] d.pid d.authority.key = true →
-  (d.epoch.before.totalBids ≠ 0 → d.mint.old.lamports ≠ 0) → d.Grants → d.TokensReady → d.ok
+  (¬ d.sol → d.epoch.before.totalBids ≠ 0 → d.burnTo.old.lamports ≠ 0) → d.Grants → d.TokensReady → d.ok
 
 /-- 8. A bidder can always collect: `ClaimQuote` of an open receipt of a settled epoch, signed by its bidder, with the
     reward's quote vault and mint, succeeds. `TokensReady` asks what the token program does of the three accounts.
@@ -179,8 +185,22 @@ def RateStaysInBounds : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey
   IsReward c dep.progId cfg →
   (rewardAt c cfg).minRate.toNat ≤ (rewardAt c cfg).rate.toNat ∧ (rewardAt c cfg).rate.toNat ≤ MAX_RATE_E6.toNat
 
+/-- 12. Bids in wrapped SOL are gone as SOL too: after the settlement the escrow is still there, with exactly the bids
+    less, and they went by a call to the incinerator. Of the incinerator's own balance nothing is said: the sentence
+    stops at the call. -/
+def SolBidsLeave : Prop := ∀ (dep : Deployment) (d : SettleEpoch.Call), Backed dep d.config.key d.c →
+  ProgramAddresses dep → d.pid = dep.progId → IsReward d.c dep.progId d.config.key →
+  OwnAuthority d.c dep.progId d.config.key → d.ok → d.sol → d.epoch.before.totalBids ≠ 0 →
+  (d.after.acctOrEmpty d.escrow.key).lamports ≠ 0 ∧
+  (d.after.acctOrEmpty d.escrow.key).lamports.toNat + d.epoch.before.totalBids.toNat =
+    (d.c.acctOrEmpty d.escrow.key).lamports.toNat ∧
+  ∃ made, d.calls = [made] ∧ made.Is d.token.key
+    (SplUnwrap.accounts d.escrow.key SettleEpoch.incinerator d.authority.key)
+    (SplUnwrap.data d.epoch.before.totalBids)
+
 def Promises : Prop :=
   RewardFixed ∧ EscrowNeverHanded ∧ BidsCounted ∧ SharesCovered ∧ VaultCoversDebts ∧ EscrowHoldsBids ∧ NeverStuck ∧
-    ClaimNeverStuck ∧ SettledEpochStays ∧ ClaimsWithinPot ∧ RateStaysInBounds
+    ClaimNeverStuck ∧ SettledEpochStays ∧ ClaimsWithinPot ∧ RateStaysInBounds ∧
+    SolBidsLeave
 
 end Percolator.Reward.Audit.History

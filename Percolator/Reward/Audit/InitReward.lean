@@ -16,8 +16,10 @@ program, the length of an epoch, the smallest batch and the lowest rate. Nobody 
 settlement, never below the lowest rate.
 That they stay so is `RewardFixed` in `History.lean`.
 
-WHAT IS BOUGHT AND BURNT: bidders pay in the target token, and what is bid is burned at settlement. They get quote
-tokens: the fees that the market pays to the reward authority.
+WHAT IS BOUGHT AND BURNT: bidders pay in the target token and get quote tokens: the fees that the market pays to the
+reward authority. What is bid is destroyed at settlement. A project's own token is burned, and its supply falls.
+Wrapped SOL is unwrapped and sent to the incinerator (1nc1nerator11111111111111111111111111111111), where Solana
+destroys it.
 
 THE LOWEST RATE, chosen by whoever sets the reward up: below it the reward never sells its fees. Too high and nobody
 buys; too low and a lone bidder after quiet epochs pays almost nothing.
@@ -79,18 +81,14 @@ def IsMint (a : ChainAcct) : Prop := TokenProgramAllowed a.owner ∧ a.data.size
 /-- The mint of wrapped SOL. -/
 def wrappedSol : Pubkey := ⟨SPL_NATIVE_MINT_W0, SPL_NATIVE_MINT_W1, SPL_NATIVE_MINT_W2, SPL_NATIVE_MINT_W3⟩
 
-/-- The one condition that refuses wrapped SOL as the token to buy: it cannot be burned. -/
-def TargetAllowed (mint : Pubkey) : Prop := mint ≠ wrappedSol
-
 /-- The mint has no freeze authority. -/
 def NoFreeze (a : ChainAcct) : Prop := byteArrayReadU32 a.data 46 = 0
 
-/-- An empty SPL Token account of `mint` that `owner` alone controls: no delegate, no close authority, not frozen, and
-    not of wrapped SOL (what such an account says it holds can change without a signature). -/
+/-- An empty SPL Token account of `mint` that `owner` alone controls: no delegate, no close authority, not frozen. -/
 def EmptyVault (a : ChainAcct) (mint owner : Pubkey) : Prop :=
   a.lamports ≠ 0 ∧ TokenProgramAllowed a.owner ∧ a.data.size = 165 ∧ a.splMint = mint ∧
   a.splOwner = owner ∧ a.splAmount = 0 ∧
-  a.splDelegateOpt = 0 ∧ a.splState = 1 ∧ byteArrayReadU32 a.data 129 = 0 ∧ a.splIsNative = 0
+  a.splDelegateOpt = 0 ∧ a.splState = 1 ∧ byteArrayReadU32 a.data 129 = 0
 
 /-- What the program asks of a setup. -/
 structure Allowed (d : Call) : Prop where
@@ -113,14 +111,15 @@ structure Allowed (d : Call) : Prop where
   authority : AtCanonical d.seeds d.pid d.authority.key
   /-- Nothing is in the reward's two token accounts, and only the reward can move what will be: the quote vault and
       the target escrow are two different, empty SPL Token accounts of their mints, owned by the reward authority.
-      Neither is of wrapped SOL, so no reward pays in SOL. The token program is SPL Token. -/
+      The quote vault is no wrapped SOL account, so no reward pays in SOL; the escrow may be one. The token program is
+      SPL Token. -/
   vaults : TokenProgramAllowed d.token.key ∧ d.quoteVault.key ≠ d.targetEscrow.key ∧
     EmptyVault d.quoteVault.old d.quoteMint.key d.authority.key ∧
-    EmptyVault d.targetEscrow.old d.targetMint.key d.authority.key
-  /-- The mints are real. Nobody can freeze the target token, and it is one that can be bought (`TargetAllowed`). The
-      quote mint has a freeze authority only if the dex allows that. -/
+    EmptyVault d.targetEscrow.old d.targetMint.key d.authority.key ∧ d.quoteVault.old.splIsNative = 0 ∧
+    (d.targetEscrow.old.splIsNative ≠ 0 ↔ d.targetMint.key = wrappedSol)
+  /-- The mints are real. Nobody can freeze the target token. The quote mint has a freeze authority only if the dex
+      allows that. -/
   mints : IsMint d.quoteMint.old ∧ IsMint d.targetMint.old ∧ NoFreeze d.targetMint.old ∧
-    TargetAllowed d.targetMint.key ∧
     (NoFreeze d.quoteMint.old ∨ d.dex.before.allowFreeze = 1)
   numbers : LimitsOk d.epochSlots d.minBatch d.rate d.minRate
 
@@ -128,10 +127,10 @@ structure Allowed (d : Call) : Prop where
 def OnlyIf : Prop := ∀ d : Call, d.ok → Allowed d
 
 /-- The config record: 368 bytes, in order. Nothing else is in it. -/
-def record (bump quoteDecimals targetDecimals : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow
+def record (bump quoteDecimals : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow
     token : Pubkey) (epochSlots minBatch rate marketId minRate : UInt64) :
     List UInt8 :=
-  u32ToLeBytes MAGIC_REWARD ++ [bump, 0 /- free -/, quoteDecimals, targetDecimals] ++
+  u32ToLeBytes MAGIC_REWARD ++ [bump, 0 /- free -/, quoteDecimals, 0 /- free -/] ++
   pubkeyToBytes core ++ pubkeyToBytes dex ++ pubkeyToBytes market ++ pubkeyToBytes quoteMint ++
   pubkeyToBytes quoteVault ++ pubkeyToBytes targetMint ++ pubkeyToBytes targetEscrow ++ pubkeyToBytes token ++
   pubkeyToBytes Pubkey.zero /- epoch: none yet -/ ++
@@ -143,7 +142,7 @@ def record (bump quoteDecimals targetDecimals : UInt8) (core dex market quoteMin
 /-- 2. The config holds exactly this record: what was checked, the four numbers, the canonical bump of the reward
     authority, and zero everywhere else. -/
 def ConfigRecords : Prop := ∀ d : Call, d.ok → ∃ bump, CanonicalBump d.seeds d.pid d.authority.key bump ∧
-  d.config.after.data.toList = record bump (decimals d.quoteMint.old) (decimals d.targetMint.old)
+  d.config.after.data.toList = record bump (decimals d.quoteMint.old)
     d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key d.targetMint.key d.targetEscrow.key
     d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId d.minRate
 

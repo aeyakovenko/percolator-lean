@@ -91,6 +91,13 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   history assume that every other program leaves its accounts alone, also the other programs here: that Insurance,
   Reward, Governance, Incentives, the oracles and the matchers change no account of Core is Solana's rule, not proved
   from their code. When one of them calls Core, Core's own promises say what Core does.
+* The balance of a wrapped SOL account changes only by transfers, wrapping, unwrapping and closing: the rent minimum
+  does not rise. The promises about a reward whose bids are in wrapped SOL
+  ([History](Percolator/Reward/Audit/History.lean)) rest on it.
+* Nobody holds the key of the incinerator: it is no bidder of a reward and no receipt
+  ([EveryBidderPaid](Percolator/Reward/Audit/EveryBidderPaid.lean)).
+* The token program does what p-token@v1.0.0 does: it has `UnwrapLamports`, and it ignores bytes after a `Burn`'s
+  amount.
 * The deployed bytes are the compiled Lean program. The build runs a validator on each compiled program; the Lean
   theorem that carries a promise over to the bytes is in `Percolator/Verify/TypedCertified*.lean`, with the pinned sizes
   and hashes in [TypedCertifiedIndex](Percolator/Verify/TypedCertifiedIndex.lean). It takes the checked program file as a

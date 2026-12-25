@@ -1,3 +1,4 @@
+import Percolator.Reward.Impl.InitReward
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.SignedHandlerForm
 import LeanSVM.Verify.DslWritesExt
@@ -21,7 +22,7 @@ open LeanSVM.Verify (Query Pubkey splTokenProgId)
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPubkeyQuery
 open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslMultiWrite
 
-accounts Settle := config, epoch, authority, escrow, mint, token
+accounts Settle := config, epoch, authority, escrow, burnTo, token
 
 structure SettleRead where
   pot : UInt64
@@ -33,12 +34,21 @@ structure SettleRead where
   rollover : UInt64
   pending : UInt64
   epochId : UInt64
+  sol : Bool
 
 structure SettlePlan where
   paid : UInt64
   rollover : UInt64
   pending : UInt64
   rate : UInt64
+  first : UInt8
+  word : UInt64
+  last : UInt8
+
+/-- The 10 bytes that destroy `total` tokens: `UnwrapLamports` `[45, 1, total]` for wrapped SOL, else `Burn`
+    `[8, total, 0]`, whose last byte the token program ignores. So one call site sends both. -/
+@[inline] def destroyData (sol : Bool) (total : UInt64) : UInt8 × UInt64 × UInt8 :=
+  (if sol then 45 else 8, if sol then total <<< 8 ||| 1 else total, if sol then (total >>> 56).toUInt8 else 0)
 
 open Settle LeanSVM.Verify.Query in
 @[inline] def settleRead : Query (Fin 6) 1 SettleRead := do
@@ -47,10 +57,15 @@ open Settle LeanSVM.Verify.Query in
   check (← same (.field epoch Rec.Epoch.cfgOff) (.account config)) RErr.epochMismatch
   check ((← byte epoch Rec.Epoch.settledOff) == 0) RErr.epochClosed
   check (← same (.account escrow) (.field config Rec.Reward.targetEscrowOff)) RErr.vaultMismatch
-  check (← same (.account mint) (.field config Rec.Reward.targetMintOff)) RErr.mintMismatch
+  let sol ← keyEqConst (.field config Rec.Reward.targetMintOff) wrappedSol
   check (LeanSVM.Verify.DslArith.pubkeyEq4 (← readKey token) splTokenProgId) PErr.invalidTokenProg
   let total ← word epoch Rec.Epoch.totalBidsOff
-  check (total == 0 || (← lamports mint) != 0) Err.accountNotRentExempt
+  -- The burn account: for wrapped SOL the incinerator, else the target mint, alive if something was bid.
+  let isMint ← same (.account burnTo) (.field config Rec.Reward.targetMintOff)
+  let burnsAt ← keyEqConst (.account burnTo) incinerator
+  check (sol || total == 0 || (← lamports burnTo) != 0) Err.accountNotRentExempt
+  check (sol || isMint) RErr.mintMismatch
+  check (!sol || burnsAt) RErr.mintMismatch
   return { pot := ← word epoch Rec.Epoch.potOff
            virtBids := ← word epoch Rec.Epoch.virtBidsOff
            total
@@ -59,7 +74,8 @@ open Settle LeanSVM.Verify.Query in
            minRate := ← word config Rec.Reward.minRateOff
            rollover := ← word config Rec.Reward.rolloverOff
            pending := ← word config Rec.Reward.pendingClaimsOff
-           epochId := ← word epoch Rec.Epoch.epochIdOff }
+           epochId := ← word epoch Rec.Epoch.epochIdOff
+           sol }
 
 open LeanSVM.Verify.Query in
 /-- The rate for the next epoch: what this one cleared at, never more than twice the old rate, and never below the
@@ -83,18 +99,20 @@ open LeanSVM.Verify.Query in
   let rollover ← Scalar.add a.rollover rest
   let pending ← Scalar.add a.pending paid
   let rate ← nextRate a
-  return { paid, rollover, pending, rate }
+  let (first, word, last) := destroyData a.sol a.total
+  return { paid, rollover, pending, rate, first, word, last }
 
 /-- The reward authority `["rewm", config]`, at the bump the config stores. It owns the escrow. -/
 def settleAuthority : PdaCheck (Fin 6) :=
   { tag := TAG_REW_AUTH, seed1 := .account Settle.config, account := Settle.authority }
 
 open Settle in
-/-- SPL Token `Burn` of all the tokens bid, from the escrow, signed by the reward authority. -/
+/-- Destroys all the tokens bid, from the escrow, signed by the reward authority: SPL Token `Burn` with the target mint,
+    or for wrapped SOL, which cannot be burned, `UnwrapLamports` to the incinerator. Both take the same accounts. -/
 @[inline] def burnCall : BoundCpiSpecExt (Fin 6) SettleRead SettlePlan :=
   .unsigned (.account token) token 256 16
-    (fun a _ _ => IxBytes.u8 8 (IxBytes.u64 a.total IxBytes.nil))
-    (fun _ _ _ => BoundEntries.cons escrow true false <| BoundEntries.cons mint true false <|
+    (fun _ _ b => IxBytes.u8 b.first (IxBytes.u64 b.word (IxBytes.u8 b.last IxBytes.nil)))
+    (fun _ _ _ => BoundEntries.cons escrow true false <| BoundEntries.cons burnTo true false <|
       BoundEntries.cons authority false true BoundEntries.nil)
 
 @[inline] def settleConfigWrites (b : SettlePlan) : Writes :=

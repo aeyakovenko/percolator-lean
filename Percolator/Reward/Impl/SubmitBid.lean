@@ -19,8 +19,9 @@ namespace Percolator.Reward.Handlers
 open LeanSVM LeanSVM.Input LeanSVM.CPI Percolator Percolator.Reward
 open LeanSVM.Verify (Query Pubkey)
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.VerifiedCpiHandler LeanSVM.Verify.DslPubkeyQuery
+open LeanSVM.Verify.DslBoundCpiExt
 
-accounts Bid := config, epoch, receipt, bidder, source, escrow, mint, token
+accounts Bid := config, epoch, receipt, bidder, source, escrow, token
 
 structure BidRead where
   amount : UInt64
@@ -32,7 +33,6 @@ structure BidRead where
   virtBids : UInt64
   endSlot : UInt64
   epochId : UInt64
-  decimals : UInt8
   configKey : Pubkey
   epochKey : Pubkey
   bidderKey : Pubkey
@@ -42,14 +42,13 @@ structure BidPlan where
   counted : UInt64
 
 open Bid LeanSVM.Verify.Query in
-@[inline] def bidRead : Query (Fin 8) 9 BidRead := do
+@[inline] def bidRead : Query (Fin 7) 9 BidRead := do
   check ((← word config Rec.Reward.activeQuoteOff) > 0) RErr.epochClosed
   check (← same (.account epoch) (.field config Rec.Reward.activeEpochAccOff)) RErr.epochMismatch
   check (← same (.field epoch Rec.Epoch.cfgOff) (.account config)) RErr.epochMismatch
   check ((← byte epoch Rec.Epoch.settledOff) == 0) RErr.epochClosed
   check (← same (.account escrow) (.field config Rec.Reward.targetEscrowOff)) RErr.vaultMismatch
-  check (← same (.account mint) (.field config Rec.Reward.targetMintOff)) RErr.mintMismatch
-  check (← same (.account token) (.field config Rec.Reward.targetTokProgOff)) Err.incorrectProgramId
+  check (LeanSVM.Verify.DslArith.pubkeyEq4 (← readKey token) LeanSVM.Verify.splTokenProgId) Err.incorrectProgramId
   let amount ← arg 1
   check (amount > 0) PErr.invalidParams
   let magic ← tag receipt 0
@@ -68,7 +67,6 @@ open Bid LeanSVM.Verify.Query in
            virtBids := ← word epoch Rec.Epoch.virtBidsOff
            endSlot := ← word epoch Rec.Epoch.endSlotOff
            epochId := ← word epoch Rec.Epoch.epochIdOff
-           decimals := ← byte config Rec.Reward.targetDecimalsOff
            configKey := ← readKey config
            epochKey := ← readKey epoch
            bidderKey := ← readKey bidder }
@@ -83,11 +81,13 @@ open LeanSVM.Verify.Query in
   return { total, counted }
 
 open Bid in
-/-- The bidder signs a transfer of `amount` target tokens into the escrow. Only SPL Token is accepted: this is the
-    one place that says so. -/
-@[inline] def bidTransfer : SplTransferCall (Fin 8) BidRead BidPlan :=
-  { tokProg := token, src := source, mint := mint, dst := escrow, auth := .signer bidder,
-    amount := fun a _ => a.amount, decimals := fun a => a.decimals, programs := .classic }
+/-- The bidder signs a transfer of `amount` target tokens into the escrow. SPL Token refuses two accounts of different
+    mints, and the escrow's was fixed when the reward was set up. -/
+@[inline] def bidTransfer : BoundCpiSpecExt (Fin 7) BidRead BidPlan :=
+  .unsigned (.account token) token 256 16
+    (fun a _ _ => IxBytes.u8 3 (IxBytes.u64 a.amount IxBytes.nil))
+    (fun _ _ _ => BoundEntries.cons source true false <| BoundEntries.cons escrow true false <|
+      BoundEntries.cons bidder false true BoundEntries.nil)
 
 @[inline] def bidEpochWrites (b : BidPlan) : Writes := .put Rec.Epoch.totalBidsOff b.total .nil
 
@@ -101,7 +101,7 @@ open Bid in
 open Bid in
 /-- Op 2 (`SubmitBid`): put `amount` target tokens into the escrow of the current epoch. No bid can be taken back.
     Ix data: `[2, amount:u64]`. An unused receipt also signs. -/
-@[inline] def submitBid : LeanSVM.Verify.Handler 2 (Fin 8) 9 BidRead BidPlan where
+@[inline] def submitBid : LeanSVM.Verify.Handler 2 (Fin 7) 9 BidRead BidPlan where
   targets := fun i => if i = 0 then epoch else receipt
   specs := [
     (config, { owner := .program, minSize := Rec.Reward.size, exactSize := some Rec.Reward.size,
@@ -117,7 +117,7 @@ open Bid in
   compute := bidCount
   fields := fun i a _ b => if i = 0 then bidEpochWrites b else bidReceiptWrites a b
   event := fun a _ b => ⟨EVT_SUBMIT_BID, a.epochId, a.amount, b.counted, b.total⟩
-  after := fun a _ b p => bidTransfer.run a b p
+  after := fun a slot b p => bidTransfer.toAfter a slot b p
 
 def handleSubmitBid (input : Ptr) : SolanaM Unit :=
   LeanSVM.Verify.CheckedDispatch.exactly Bid.count (fun input => do
