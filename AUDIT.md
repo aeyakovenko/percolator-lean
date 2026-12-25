@@ -8,13 +8,13 @@ is proofs, which a reader does not have to read.
 | Program | Code | Its promises |
 |---|---|---|
 | Core: markets, portfolios, trades | [Program](Percolator/Core/Program.lean) | parts 2 and 3 below |
-| Matcher PropAMM | [PropAmm](Percolator/PropAmm.lean) | [PropAmm](Percolator/Matchers/Audit/PropAmm.lean); [what it can cost a maker in Core](Percolator/Matchers/Audit/PropAmmWithCore.lean) |
-| Matcher limit order book | [LimitBook](Percolator/LimitBook.lean) | [LimitBook](Percolator/Matchers/Audit/LimitBook.lean) |
+| Matcher PropAMM | [Handlers](Percolator/PropAmm/Impl/Handlers.lean) | [PropAmm](Percolator/Matchers/Audit/PropAmm.lean); [what it can cost a maker in Core](Percolator/Matchers/Audit/PropAmmWithCore.lean) |
+| Matcher limit order book | [Handlers](Percolator/LimitBook/Impl/Handlers.lean) | [LimitBook](Percolator/Matchers/Audit/LimitBook.lean) |
 | Insurance and buffer pools | [InsuranceModule](Percolator/InsuranceModule.lean) | [all of them](Percolator/Insurance/Audit/InsuranceAll.lean) |
 | Reward auction | [Module](Percolator/Reward/Impl/Module.lean) | [each instruction](Percolator/Reward/Audit/InitReward.lean) and its neighbours, [History](Percolator/Reward/Audit/History.lean), [EveryBidderPaid](Percolator/Reward/Audit/EveryBidderPaid.lean), [Program](Percolator/Reward/Audit/Program.lean) |
 | Governance | [GovernanceModule](Percolator/GovernanceModule.lean) | [the list](Percolator/Governance/Audit/Governance.lean) |
 | Incentives | [Dispatch](Percolator/Incentives/Impl/Dispatch.lean) | [Audit/](Percolator/Incentives/Audit), one file per operation, [History](Percolator/Incentives/Audit/History.lean) |
-| Oracle adapter | [Adapter](Percolator/Oracle/Impl/Adapter.lean) | [Init](Percolator/Oracles/Audit/AdapterInit.lean), [Record](Percolator/Oracles/Audit/AdapterRecord.lean), [Crank](Percolator/Oracles/Audit/AdapterCrank.lean), [History](Percolator/Oracles/Audit/AdapterHistory.lean), [Price from the feed](Percolator/Oracles/Audit/PriceFromTheFeed.lean) |
+| Oracle adapter | [Adapter](Percolator/OracleAdapter.lean) | [Init](Percolator/Oracles/Audit/AdapterInit.lean), [Record](Percolator/Oracles/Audit/AdapterRecord.lean), [Crank](Percolator/Oracles/Audit/AdapterCrank.lean), [History](Percolator/Oracles/Audit/AdapterHistory.lean), [Price from the feed](Percolator/Oracles/Audit/PriceFromTheFeed.lean) |
 | EWMA oracle | [EwmaOracle](Percolator/EwmaOracle.lean) | [Init](Percolator/Oracles/Audit/EwmaInit.lean), [Crank](Percolator/Oracles/Audit/EwmaCrank.lean), [History](Percolator/Oracles/Audit/EwmaOracle.lean) |
 
 For all of them but the two test programs: no instruction's checks read past the end of an account

@@ -1,6 +1,6 @@
 import LeanSVM.Verify.HandlerMeets
 import LeanSVM.Verify.PromiseSyntax
-import Percolator.Oracle.Impl.Adapter
+import Percolator.OracleAdapter
 
 /-!
 # Oracle adapter Op 2 `Record`

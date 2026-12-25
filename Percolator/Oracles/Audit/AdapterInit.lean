@@ -1,7 +1,7 @@
 import LeanSVM.Verify.PromiseSyntax
 import LeanSVM.Verify.PromiseWords
 import Percolator.Records
-import Percolator.Oracle.Impl.Adapter
+import Percolator.OracleAdapter
 
 /-!
 # Percolator.Oracles.Audit.AdapterInit

@@ -1,6 +1,6 @@
 import LeanSVM.Verify.DslFeeds
 import LeanSVM.Verify.DslArithU128
-import Percolator.Oracle.Impl.Scale
+import Percolator.Oracle.Compiled
 import Percolator.Layout
 import Percolator.Oracle.Impl.Formats
 import Percolator.Oracle.Impl.AdapterCrankPlan

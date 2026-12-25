@@ -1,4 +1,3 @@
-import LeanSVM.Verify.CheckedDispatch
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.SignedHandlerForm
 import LeanSVM.Verify.TypedRecordForm
@@ -95,9 +94,5 @@ def authority : PdaCheck (Fin 5) where
 
 @[inline] def init (signer : PdaSigner (Fin 5)) (_now : UInt64) :=
   initHandler 0 2 3 (setup (1 : Fin 5) 2 3 4) signer
-
-def initOracle (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly 5 (fun input => do
-    unroll_entry (Handler.entryPda authority init (input := input))) (input := input)
 
 end Percolator.EwmaOracle

@@ -7,6 +7,12 @@ namespace Percolator.Oracles.Proofs.AdapterRead
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.OracleAdapter Percolator.Oracle
 open Percolator.Oracles.Audit.AdapterRead
 
+theorem scaleE6Shared_eval (v : UInt64) (expo : UInt32) (ceil : Bool) :
+    (scaleE6Shared v expo ceil).eval = (DslArithU128.scaleE6 v expo ceil).eval := rfl
+
+theorem scaleU128Shared_eval (hi lo : UInt64) (expo : UInt32) (ceil : Bool) :
+    (scaleU128Shared hi lo expo ceil).eval = (DslArithU128.scaleU128ToE6 hi lo expo ceil).eval := rfl
+
 /-- The program's test of an age is what the page says. -/
 theorem young (pyth : Bool) (now : Now) (maxAge time : UInt64) :
     freshAt pyth now time maxAge = true ↔ Young pyth now maxAge time := by

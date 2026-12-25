@@ -1,8 +1,6 @@
-import LeanSVM.Verify.CheckedDispatch
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.SignedHandlerForm
 import LeanSVM.Verify.TypedRecordForm
-import LeanSVM.Verify.TransactionHandler
 import Percolator.Oracle.Impl.AdapterCrank
 import Percolator.Records
 
@@ -149,13 +147,5 @@ def quoteAuthority : PdaCheck (Fin 6) where
 
 @[inline] def initQuote (signer : PdaSigner (Fin 6)) (_now : UInt64) :=
   initHandler 0 2 3 (adapterSetup (1 : Fin 6) 2 3 4 true (quotePins 5)) signer
-
-def initAdapterPlain (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly 5 (fun input => do
-    unroll_entry (Handler.entryPda plainAuthority initPlain (input := input))) (input := input)
-
-def initAdapterQuote (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly 6 (fun input => do
-    unroll_entry (Handler.entryPda quoteAuthority initQuote (input := input))) (input := input)
 
 end Percolator.Oracle

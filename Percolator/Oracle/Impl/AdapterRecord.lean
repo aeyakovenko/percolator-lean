@@ -1,4 +1,3 @@
-import LeanSVM.Verify.TransactionHandler
 import Percolator.Oracle.Impl.AdapterCrank
 import Percolator.Oracle.Impl.AdapterRead
 
@@ -95,45 +94,5 @@ records. `after_eq` states what it computes. -/
     putSide (if quote then Rec.Adapter.quoteSeenOff else Rec.Adapter.baseSeenOff) r.side <|
       Writes.nil |>.put Rec.Adapter.averageOff r.average.value |>.put Rec.Adapter.movedAtOff r.average.movedAt
   event := fun _ slot r => ⟨2, r.average.value, slot, r.side.price, r.side.seen⟩
-
-def recordCustomBase (input : Ptr) : SolanaM Unit := do
-  unroll_entry (Handler.entryTimed
-    (fun now => recordHandler false FEED_CUSTOM (judged false (seeCustom 1)) now.unixTime now.slot)
-    Handler.getClockNow PErr.aliasedAccounts input)
-
-def recordCustomQuote (input : Ptr) : SolanaM Unit := do
-  unroll_entry (Handler.entryTimed
-    (fun now => recordHandler true FEED_CUSTOM (judged false (seeCustom 1)) now.unixTime now.slot)
-    Handler.getClockNow PErr.aliasedAccounts input)
-
-def recordPythBase (input : Ptr) : SolanaM Unit := do
-  unroll_entry (Handler.entryTimed
-    (fun now => recordHandler false FEED_PYTH_V2 (fun lim => pythReading lim false) now.unixTime now.slot)
-    Handler.getClockNow PErr.aliasedAccounts input)
-
-def recordPythQuote (input : Ptr) : SolanaM Unit := do
-  unroll_entry (Handler.entryTimed
-    (fun now => recordHandler true FEED_PYTH_V2 (fun lim => pythReading lim true) now.unixTime now.slot)
-    Handler.getClockNow PErr.aliasedAccounts input)
-
-def recordChainlinkBase (input : Ptr) : SolanaM Unit := do
-  unroll_entry (Handler.entryTimed
-    (fun now => recordHandler false FEED_CHAINLINK (judged false (seeChainlink 1)) now.unixTime now.slot)
-    Handler.getClockNow PErr.aliasedAccounts input)
-
-def recordChainlinkQuote (input : Ptr) : SolanaM Unit := do
-  unroll_entry (Handler.entryTimed
-    (fun now => recordHandler true FEED_CHAINLINK (judged false (seeChainlink 1)) now.unixTime now.slot)
-    Handler.getClockNow PErr.aliasedAccounts input)
-
-def recordSwitchboardBase (input : Ptr) : SolanaM Unit := do
-  unroll_entry (Handler.entryTimed
-    (fun now => recordHandler false FEED_SWITCHBOARD (judged false (seeSwitchboard 1)) now.unixTime now.slot)
-    Handler.getClockNow PErr.aliasedAccounts input)
-
-def recordSwitchboardQuote (input : Ptr) : SolanaM Unit := do
-  unroll_entry (Handler.entryTimed
-    (fun now => recordHandler true FEED_SWITCHBOARD (judged false (seeSwitchboard 1)) now.unixTime now.slot)
-    Handler.getClockNow PErr.aliasedAccounts input)
 
 end Percolator.Oracle

@@ -262,7 +262,7 @@ theorem crank_accepted (d : Crank) (ok : d.ok) (linked : pubkeyToBytes d.core.ke
   obtain ⟨st, read⟩ := AdapterCrankPromises.read_ok d same
   obtain ⟨-, plan, -⟩ := AdapterCrankPromises.read_iff d read
   have program : (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 4 d.enough) 4).key
-      AdapterCrankPromises.updateCall.progSlot = d.core.key := rfl
+      Percolator.Oracle.updateCall.progSlot = d.core.key := rfl
   have timed : RanLinked d.linked d.cpi (Handler.entryTimed (fun now => adapterCrankHandler now.unixTime)
       Handler.getClockNow PErr.aliasedAccounts) d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
     obtain ⟨post, run⟩ := ok
@@ -277,8 +277,8 @@ theorem crank_accepted (d : Crank) (ok : d.ok) (linked : pubkeyToBytes d.core.ke
       committed, calls.symm⟩
   have run := Handler.untimed_linked (fun now => adapterCrankHandler now.unixTime) d.fits timed
   have all := Handler.accepted_all (fun _ => adapterCrankHandler d.c.unixTimestamp) (AdapterCrankPromises.safe _)
-    (AdapterCrankPromises.bounded _) (spec := AdapterCrankPromises.updateCall) AdapterCrankPromises.sized
-    (when_ := fun _ _ _ => true) (fun a slot new p => AdapterCrankPromises.after_eq d.c.unixTimestamp slot a slot new p)
+    (AdapterCrankPromises.bounded _) (spec := Percolator.Oracle.updateCall) AdapterCrankPromises.sized
+    (when_ := fun _ _ _ => true) (fun a slot new p => Percolator.Oracle.crank_after d.c.unixTimestamp a slot new p)
     rfl d.fits run d.enough read (plan.trans decided) rfl (by rw [program]; exact linked)
   dsimp only at all
   rw [program] at all

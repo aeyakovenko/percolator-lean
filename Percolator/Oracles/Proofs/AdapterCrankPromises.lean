@@ -20,17 +20,6 @@ open Percolator.Oracles.Audit.AdapterCrank
 
 /-! ### The handler -/
 
-/-- The call of `callAdapterUpdate`, as a declaration. -/
-def updateCall : BoundCpiSpecExt (Fin 4) CrankState UInt64 :=
-  .signed (.field 0 Rec.Adapter.percProgOff) 3 184 24
-    (fun _ _ u => IxBytes.u8 IxOp.updateOracle
-      (IxBytes.u64 u IxBytes.nil))
-    (fun _ _ _ => BoundEntries.cons 1 true false (BoundEntries.cons 2 false true BoundEntries.nil))
-    (fun s _ _ => { tag := TAG_ORAC_AUTH, seed1 := some (.account 0), bump := s.bump })
-
-theorem after_eq (time _now : UInt64) (s : CrankState) (slot : UInt64) (u : UInt64) (p : Query.Cursor (Fin 4)) :
-    (adapterCrankHandler time).after s slot u p = updateCall.toAfter s slot u p := rfl
-
 theorem safe (time : UInt64) : (adapterCrankHandler time).toUpdateN.Safe := by
   refine (adapterCrankHandler time).toVerifiedHandlerN.safe (tSpecs := fun i => i.elim0)
     (fun i => i.elim0) (fun i => i.elim0) (fun i => i.elim0) (fun i => i.elim0)
@@ -210,10 +199,10 @@ theorem did (d : Crank) (ok : d.ok) : ∃ u made, d.facts.decides = .ok u ∧ d.
     Handler.ran (fun _ => adapterCrankHandler d.c.unixTimestamp) (safe _) (bounded _) d.fits timed
   obtain ⟨_, s, u, _, sat, read, computed, _, called, wrote, _⟩ :=
     Handler.ran_call (fun _ => adapterCrankHandler d.c.unixTimestamp) (safe _) (bounded _) (spec := updateCall)
-      (when_ := fun _ _ _ => true) sized (fun a slot new p => after_eq d.c.unixTimestamp slot a slot new p) d.fits timed
+      (when_ := fun _ _ _ => true) sized (fun a slot new p => crank_after d.c.unixTimestamp a slot new p) d.fits timed
   obtain ⟨_, s', _, read', _, signs⟩ :=
     Handler.ran_call_signers (fun _ => adapterCrankHandler d.c.unixTimestamp) (safe _) (bounded _) (spec := updateCall)
-      (when_ := fun _ _ _ => true) sized (fun a slot new p => after_eq d.c.unixTimestamp slot a slot new p) rfl
+      (when_ := fun _ _ _ => true) sized (fun a slot new p => crank_after d.c.unixTimestamp a slot new p) rfl
       (j := 0) (tag := TAG_ORAC_AUTH) (bump := fun a _ _ => a.bump) (fun _ _ _ => rfl) d.fits timed
   obtain rfl : s = s' := Except.ok.inj (read.symm.trans read')
   obtain ⟨made, one, is⟩ := called
@@ -275,7 +264,7 @@ theorem works (d : Crank) (may : d.Allowed) (address : d.SignsAsItself) (accepts
     exact unique
   obtain ⟨_, _, _, _, _, post, ran, _⟩ := Handler.works_call_seeds
     (fun _ => adapterCrankHandler d.c.unixTimestamp) (safe _) (bounded _) (spec := updateCall)
-    (when_ := fun _ _ _ => true) sized (fun a slot new p => after_eq d.c.unixTimestamp slot a slot new p)
+    (when_ := fun _ _ _ => true) sized (fun a slot new p => crank_after d.c.unixTimestamp a slot new p)
     (signs := [d.authority.key])
     { progId := d.pid, isOffCurve := fun _ => False, isProgPda := fun _ => False, userSigns := fun _ => True,
       pdaSigns := fun _ => True, entrypoint := Handler.entry (fun _ => adapterCrankHandler d.c.unixTimestamp)

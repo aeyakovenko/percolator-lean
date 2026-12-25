@@ -1,26 +1,47 @@
-/-
-  Percolator.EwmaOracle
-  Zero-Key Standalone Feed-Agnostic EWMA Oracle (`ewma_oracle.so`).
-
-  Zero persistent admin/owner/pause/upgrade keys from birth.
-  Feed-agnostic: supports all standard feed kinds pinned at birth via `feedKind`
-  (`0 = Custom`, `1 = Pyth PriceUpdateV2`, `2 = Chainlink OCR2`, `3 = Switchboard 128b`).
-
-  The birth-pinned live feed drives `markPrice` whenever fresh and within `maxConfBps`. Whenever it is stale or
-  wide-conf (after-hours, weekend, outage), the EV≤0 `Market.premiumEwma` EWMA takes over, clamped inside the step
-  limit and the band around the last live price, and hands back when the live feed resumes.
-
-  Implementation: the opcode handlers, layout and constants are in `Percolator.Oracle.Impl.Ewma` (`LeanSVM.Svm`
-  declarative DSL). This module is the dispatcher.
--/
+import LeanSVM.Verify.DispatchRows
 import Percolator.Oracle.Impl.Ewma
 import Percolator.Oracle.Impl.EwmaInit
 
-namespace Percolator.EwmaOracle
+/-!
+# The EWMA oracle, as compiled
 
-open LeanSVM
-open LeanSVM.Input
-open Percolator
+Each entry is `Handler.entryPda`, `Handler.entry` or `Handler.entryTimed` of a handler in `Oracle/Impl`: `init_eq` in
+`Oracles/Proofs/EwmaInit.lean`, and the cranks in `Proofs/ChecksInsideEwmaOracle.lean`.
+-/
+set_option autoImplicit false
+
+namespace Percolator.EwmaOracle
+open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Oracle Percolator.OracleAdapter
+open LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslPdaQuery LeanSVM.Verify.DslBoundCpiExt
+
+def initOracle (input : Ptr) : SolanaM Unit :=
+  CheckedDispatch.exactly 5 (fun input => do
+    unroll_entry (Handler.entryPda authority init (input := input))) (input := input)
+
+def crankCustom (input : Ptr) : SolanaM Unit := do
+  unroll_entry [CallSigner.write, PdaSpecN.write,
+      keyPtrExt] (Handler.entry (crank customRead) getClockSlot PErr.aliasedAccounts input)
+
+def crankChainlink (input : Ptr) : SolanaM Unit := do
+  unroll_entry [CallSigner.write, PdaSpecN.write,
+      keyPtrExt] (Handler.entry (crank chainlinkRead) getClockSlot PErr.aliasedAccounts input)
+
+def crankSwitchboard (input : Ptr) : SolanaM Unit := do
+  unroll_entry [CallSigner.write, PdaSpecN.write,
+      keyPtrExt] (Handler.entry (crank switchboardRead) getClockSlot PErr.aliasedAccounts input)
+
+def crankPyth (input : Ptr) : SolanaM Unit := do
+  unroll_entry [CallSigner.write, PdaSpecN.write, keyPtrExt] (Handler.entryTimed
+    (fun now => crank (pythRead now.unixTime) now.slot) Handler.getClockNow PErr.aliasedAccounts input)
+
+/-- Op 1 (`Crank`, permissionless). Instruction: `[1, kind]`. -/
+@[inline] def handleCrank (input : Ptr) : SolanaM Unit := do
+  let (_, _, ix, _) ← parseIxOnly input
+  SolanaM.require (ix.len >= 2) Err.invalidInstructionData
+  let kind ← loadU8 ix.ptr 1
+  unroll_entry [CheckedDispatch.selectOp] (CheckedDispatch.selectOp
+    [(FEED_CUSTOM, crankCustom), (FEED_PYTH_V2, crankPyth), (FEED_CHAINLINK, crankChainlink),
+     (FEED_SWITCHBOARD, crankSwitchboard)] OErr.badFeedFormat kind input)
 
 def dispatch (input : Ptr) : SolanaM Unit :=
   unroll_entry [LeanSVM.Verify.CheckedDispatch.dispatchRows, LeanSVM.Verify.CheckedDispatch.selectOp]

@@ -110,7 +110,9 @@ import Percolator.Incentives.Proofs.VetoWeightWorks
 import Percolator.Incentives.Records
 import Percolator.CommitTx
 import Percolator.Verify.TypedCertifiedPropAmm
+import Percolator.Verify.ImplCheck.EwmaOracle
 import Percolator.Verify.ImplCheck.LimitBook
+import Percolator.Verify.ImplCheck.OracleAdapter
 import Percolator.Verify.ImplCheck.PropAmm
 import Percolator.Reward.Audit.StartEpoch
 import Percolator.Reward.Audit.ClaimArrives
@@ -201,7 +203,7 @@ import Percolator.Oracles.Proofs.AdapterCrankPromises
 import Percolator.Oracles.Proofs.AdapterCrankReal
 import Percolator.Oracles.Proofs.AdapterInit
 import Percolator.Oracles.Proofs.AdapterHistory
-import Percolator.Oracle.Impl.Adapter
+import Percolator.OracleAdapter
 import Percolator.Oracles.Proofs.AdapterReadU128
 import Percolator.Oracles.Proofs.AdapterRecord
 import Percolator.Oracles.Proofs.AdapterRecordHandler

@@ -6,7 +6,7 @@ import Percolator.InsuranceModule
 import Percolator.Reward.Impl.Module
 import Percolator.GovernanceModule
 import Percolator.IncentivesModule
-import Percolator.Oracle.Impl.Adapter
+import Percolator.OracleAdapter
 import Percolator.EwmaOracle
 
 /-!

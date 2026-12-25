@@ -90,3 +90,10 @@ namespace SwitchboardOff
 end SwitchboardOff
 
 end Percolator.OracleAdapter
+
+namespace Percolator.EwmaOracle
+
+/-- "ewma", the first signer seed. -/
+def TAG_EWMA_AUTH : UInt32 := 0x616D7765
+
+end Percolator.EwmaOracle

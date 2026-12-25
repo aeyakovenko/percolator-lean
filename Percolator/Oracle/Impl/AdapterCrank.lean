@@ -1,7 +1,8 @@
+import LeanSVM.Program
 import LeanSVM.Verify.DslBoundCpiExt
-import LeanSVM.Verify.TransactionHandler
 import Percolator.Records
 import Percolator.Oracle.Impl.AdapterCrankPlan
+import Percolator.Oracle.Compiled
 import Percolator.Oracle.Records
 
 /-!
@@ -96,26 +97,13 @@ structure CrankState where
   adapterCrank s.base s.basePyth ((s.flags &&& FLAG_HAS_QUOTE) != 0) s.quote s.quotePyth
     s.average ⟨s.maxAge, s.maxConf, s.alpha != 0 || hybrid, hybrid, s.horizon⟩ s.market now
 
-@[inline] def callSlots (adp mkt auth percProg : AccountView) (i : Fin 4) : AccountView :=
-  match i.val with
-  | 0 => adp
-  | 1 => mkt
-  | 2 => auth
-  | _ => percProg
-
 /-- `percolator::UpdateOracle(mkt, oracAuth, mark)`, signed by `["orac", adp, bump]`. -/
-@[noinline] def callAdapterUpdate (adp mkt auth percProg : AccountView) (mark : UInt64)
-    (bump : UInt8) : SolanaM Unit :=
-  let p : Query.Cursor (Fin 4) :=
-    LeanSVM.Verify.Query.Cursor.fixed
-      (callSlots adp mkt auth percProg)
-      ⟨0, 0⟩ 0
-  unroll_handler [invokeBoundExt, CallSigner.write, PdaSpecN.write, keyPtrExt, callSlots]
-    (invokeBoundExt (.field (0 : Fin 4) Rec.Adapter.percProgOff) 184 24 (p.slot 3)
-      (IxBytes.u8 IxOp.updateOracle
-        (IxBytes.u64 mark IxBytes.nil))
-      (BoundEntries.cons 1 true false (BoundEntries.cons 2 false true BoundEntries.nil))
-      (some (.seeds { tag := TAG_ORAC_AUTH, seed1 := some (.account 0), bump })) p Err.incorrectProgramId)
+def updateCall : BoundCpiSpecExt (Fin 4) CrankState UInt64 :=
+  .signed (.field 0 Rec.Adapter.percProgOff) 3 184 24
+    (fun _ _ u => IxBytes.u8 IxOp.updateOracle
+      (IxBytes.u64 u IxBytes.nil))
+    (fun _ _ _ => BoundEntries.cons 1 true false (BoundEntries.cons 2 false true BoundEntries.nil))
+    (fun s _ _ => { tag := TAG_ORAC_AUTH, seed1 := some (.account 0), bump := s.bump })
 
 /-- The crank. It writes nothing of its own. -/
 @[inline] def adapterCrankHandler (time : UInt64) :
@@ -134,8 +122,8 @@ structure CrankState where
   after := fun s _ u p =>
     callAdapterUpdate (p.slot 0) (p.slot 1) (p.slot 2) (p.slot 3) u s.bump
 
-def crankAdapter (input : Ptr) : SolanaM Unit := do
-  unroll_entry [CallSigner.write, PdaSpecN.write, keyPtrExt] (Handler.entryTimed
-    (fun now => adapterCrankHandler now.unixTime) Handler.getClockNow PErr.aliasedAccounts input)
+/-- The compiled call is the declared one. -/
+theorem crank_after (time : UInt64) (s : CrankState) (slot : UInt64) (u : UInt64) (p : Query.Cursor (Fin 4)) :
+    (adapterCrankHandler time).after s slot u p = updateCall.toAfter s slot u p := rfl
 
 end Percolator.Oracle

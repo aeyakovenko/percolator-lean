@@ -1,8 +1,7 @@
-import LeanSVM.Math
 import LeanSVM.Program
 import LeanSVM.Verify.DslPostStage
 import LeanSVM.Verify.DslBoundCpiExt
-import LeanSVM.Verify.TransactionHandler
+import Percolator.Oracle.Compiled
 import Percolator.Oracle.Records
 import Percolator.Records
 import Percolator.Oracle.Impl.Feed
@@ -11,12 +10,7 @@ import Percolator.Core.Impl.Funding
 import Percolator.Oracle.Impl.Formats
 
 /-!
-# Percolator.Oracle.Impl.Ewma
-
-`ewma_oracle.so` layout, constants and the opcode handlers on the `LeanSVM.Svm` declarative
-DSL. Static account guards are `Query` programs. Every write to `EwmaOracleCfg` state is the
-commit of a `VerifiedPostStage`, run after an imperative prefix (clock, feed parser, PDA hash,
-CPI).
+# The crank of the EWMA oracle
 -/
 
 set_option autoImplicit false
@@ -24,9 +18,6 @@ set_option autoImplicit false
 namespace Percolator.EwmaOracle
 
 open LeanSVM
-open LeanSVM.Input
-open LeanSVM.Math
-open LeanSVM.CPI
 open LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslEvent
 open LeanSVM.Verify.DslPostStage LeanSVM.Verify.DslBranch LeanSVM.Verify.DslBoundCpiExt
 open LeanSVM.Verify.DslIxSysvar (queryU16)
@@ -37,9 +28,6 @@ open Percolator.Oracle
 /-! ### Constants & Error Codes -/
 
 def MAGIC_EWMA_ORACLE : UInt32 := 0x4F415745 -- "EWAO"
-
-/-- "ewma", the first signer seed. -/
-def TAG_EWMA_AUTH : UInt32 := 0x616D7765
 
 def MAX_MARK_HORIZON_SLOTS : UInt64 := 10_000_000 -- ~46 days at 400ms/slot (overflow-free birth check!)
 
@@ -282,18 +270,6 @@ price is positive and at most `MAX_PRICE`. -/
     (fun _ _ _ => BoundEntries.cons 1 true false (BoundEntries.cons 3 false true BoundEntries.nil))
     (fun a _ _ => { tag := TAG_EWMA_AUTH, seed1 := some (.account 0), bump := a.cfg.bump })
 
-/-- The call in its own function: the compiler otherwise passes a stack size through a join. -/
-@[noinline] def callUpdateOracle (cfg mkt ewoPda percProg : AccountView) (price : UInt64) (bump : UInt8) :
-    SolanaM Unit :=
-  let p : Query.Cursor (Fin 5) :=
-    LeanSVM.Verify.Query.Cursor.fixed (slot5 cfg mkt mkt ewoPda percProg) ⟨0, 0⟩ 0
-  unroll_handler [invokeBoundExt, CallSigner.write, PdaSpecN.write, keyPtrExt, slot5]
-    (invokeBoundExt (.field (0 : Fin 5) Rec.Oracle.percProgOff) 184 24 (p.slot 4)
-      (IxBytes.u8 IxOp.updateOracle
-        (IxBytes.u64 price IxBytes.nil))
-      (BoundEntries.cons 1 true false (BoundEntries.cons 3 false true BoundEntries.nil))
-      (some (.seeds { tag := TAG_EWMA_AUTH, seed1 := some (.account 0), bump })) p Err.incorrectProgramId)
-
 /-- The crank over one way of reading the price. -/
 @[inline] def crank (read : UInt64 → Query (Fin 5) 2 CrankView) (now : UInt64) :
     Handler 1 (Fin 5) 2 CrankView CrankOut where
@@ -313,29 +289,9 @@ price is positive and at most `MAX_PRICE`. -/
   event := fun _ slot o => ⟨1, o.mark, slot, o.lastLive, 0⟩
   after := fun a _ o p => callUpdateOracle (p.slot 0) (p.slot 1) (p.slot 3) (p.slot 4) o.mark a.cfg.bump
 
-def crankCustom (input : Ptr) : SolanaM Unit := do
-  unroll_entry [CallSigner.write, PdaSpecN.write,
-      keyPtrExt] (Handler.entry (crank customRead) getClockSlot PErr.aliasedAccounts input)
-
-def crankChainlink (input : Ptr) : SolanaM Unit := do
-  unroll_entry [CallSigner.write, PdaSpecN.write,
-      keyPtrExt] (Handler.entry (crank chainlinkRead) getClockSlot PErr.aliasedAccounts input)
-
-def crankSwitchboard (input : Ptr) : SolanaM Unit := do
-  unroll_entry [CallSigner.write, PdaSpecN.write,
-      keyPtrExt] (Handler.entry (crank switchboardRead) getClockSlot PErr.aliasedAccounts input)
-
-def crankPyth (input : Ptr) : SolanaM Unit := do
-  unroll_entry [CallSigner.write, PdaSpecN.write, keyPtrExt] (Handler.entryTimed
-    (fun now => crank (pythRead now.unixTime) now.slot) Handler.getClockNow PErr.aliasedAccounts input)
-
-/-- Op 1 (`Crank`, permissionless). Instruction: `[1, kind]`. -/
-@[inline] def handleCrank (input : Ptr) : SolanaM Unit := do
-  let (_, _, ix, _) ← parseIxOnly input
-  SolanaM.require (ix.len >= 2) Err.invalidInstructionData
-  let kind ← loadU8 ix.ptr 1
-  unroll_entry [CheckedDispatch.selectOp] (CheckedDispatch.selectOp
-    [(FEED_CUSTOM, crankCustom), (FEED_PYTH_V2, crankPyth), (FEED_CHAINLINK, crankChainlink),
-     (FEED_SWITCHBOARD, crankSwitchboard)] OErr.badFeedFormat kind input)
+/-- The compiled call is the declared one. -/
+theorem crank_after (read : UInt64 → Query (Fin 5) 2 CrankView) (now : UInt64) (a : CrankView) (slot : UInt64)
+    (o : CrankOut) (p : Query.Cursor (Fin 5)) :
+    (crank read now).after a slot o p = updateOracleCall.toAfter a slot o p := rfl
 
 end Percolator.EwmaOracle
