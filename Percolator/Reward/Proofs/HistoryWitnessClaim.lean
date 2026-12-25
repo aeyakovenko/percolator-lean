@@ -63,7 +63,7 @@ theorem claiming (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
       claim.epoch.key = wEpoch ∧ claim.receipt.key = r ∧ Backed dep wConfig c ∧ IsReward c dep.progId wConfig ∧
       OwnAuthority c dep.progId wConfig ∧ IsEpochOf c dep.progId wConfig wEpoch ∧ (epochAt c wEpoch).settled = 1 ∧
       IsReceiptOf c dep.progId wConfig wEpoch r ∧ claim.pay = p ∧ claim.ok ∧
-      MoneyStep dep wConfig c (.ours claim.metas claim.sg claim.ix claim.calls) claim.committed ∧
+      MoneyStep dep wConfig wFloor c (.ours claim.metas claim.sg claim.ix claim.calls) claim.committed ∧
       State claim.committed 200 (cfg₄ rate (UInt64.ofNat (owed - p))) ep₄ (v - p) 0 500000 (q + p) ∧
       (∃ l' : UInt64, claim.committed.acctOrEmpty wBidder = { c₂.acctOrEmpty wBidder with lamports := l' } ∧
         l'.toNat = l.toNat + (c₂.acctOrEmpty r).lamports.toNat) ∧
@@ -263,7 +263,8 @@ theorem claiming (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
   refine ⟨claim, rfl, rfl, rfl, rfl, rfl, state.backed, reward, state.alone, isEpoch, settled, isReceipt, pays, ok,
     step, ?_, ⟨_, bidderKept, sum⟩, frame⟩
   exact
-    { path := path, time := time,
+    { path := path, time := time, rent := (keeps_rent claim ok).trans state.rent,
+      bump := by first | exact state.bump | rfl | kinds,
       sized := sized_of configIs epochIs vaultNow (state.escrow_.same (others _ (by simp)))
         (state.source_.same (others _ (by simp))) quoteNow fun k listed => by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
@@ -394,8 +395,8 @@ theorem premisesTogether (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds w
     (by decide) (by decide) (by decide)
   have together : second.c = first.committed := at₂
   have stepped (d : Audit.ClaimQuote.Call) (ours : d.pid = wPid)
-      (step : MoneyStep dep wConfig d.c (.ours d.metas d.sg d.ix d.calls) d.committed) : Stepped dep d :=
-    ⟨ours, EntryStepWhere.step step⟩
+      (step : MoneyStep dep wConfig wFloor d.c (.ours d.metas d.sg d.ix d.calls) d.committed) : Stepped dep d :=
+    ⟨ours, EntryStepWhere.step step.1⟩
   have row : InRow dep c₀ [first, second] second.committed := by
     obtain ⟨es, path⟩ := state₆.path
     rw [← at₁] at path step₁

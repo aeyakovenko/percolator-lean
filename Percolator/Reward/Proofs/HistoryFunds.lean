@@ -15,21 +15,40 @@ open Percolator Percolator.Reward Percolator.Reward Percolator.Reward.Handlers P
 
 /-- A classic token account of `mint` that only `auth` can take from. -/
 structure Held (a : ChainAcct) (mint auth : Pubkey) : Prop where
-  token : a.isInitSplTokenV1
+  token : IsLiveSplAccount a
   live : a.lamports ≠ 0
   mint_ : a.splMint = mint
   owner : a.splOwner = auth
   noDelegate : a.splDelegateOpt = 0
   noClose : a.splCloseAuthOpt = 0
 
-/-- A token account stays one of the same kind and owner, wrapped SOL or not, with no fewer tokens or lamports. -/
-def Grows (a b : ChainAcct) : Prop := ∀ mint auth, Held a mint auth →
-  Held b mint auth ∧ a.splAmount.toNat ≤ b.splAmount.toNat ∧ a.lamports.toNat ≤ b.lamports.toNat ∧
-    b.splIsNative = a.splIsNative
+/-- The balance does not fall, except that of wrapped SOL, which can be set to the lamports less a rent minimum of at
+most `m`. -/
+def AmountKept (m : Nat) (a b : ChainAcct) : Prop := a.splAmount.toNat ≤ b.splAmount.toNat ∨
+  a.splIsNative ≠ 0 ∧ min a.splAmount.toNat (a.lamports.toNat - m) ≤ b.splAmount.toNat
 
-theorem Grows.same {a b : ChainAcct} (same : b = a) : Grows a b := by
+theorem AmountKept.of_le {m : Nat} {a b : ChainAcct} (le : a.splAmount.toNat ≤ b.splAmount.toNat) : AmountKept m a b :=
+  .inl le
+
+theorem AmountKept.plain {m : Nat} {a b : ChainAcct} (kept : AmountKept m a b) (plain : a.splIsNative = 0) :
+    a.splAmount.toNat ≤ b.splAmount.toNat := kept.elim id fun h => absurd plain h.1
+
+/-- Bids that the balance covered, with `m` lamports to spare, stay covered. -/
+theorem AmountKept.covers {m n : Nat} {a b : ChainAcct} (kept : AmountKept m a b) (holds : n ≤ a.splAmount.toNat)
+    (spare : a.splIsNative ≠ 0 → n + m ≤ a.lamports.toNat) : n ≤ b.splAmount.toNat := by
+  rcases kept with le | ⟨native, le⟩
+  · omega
+  · have := spare native
+    omega
+
+/-- A token account stays one of the same kind and owner, wrapped SOL or not, with no fewer lamports and, as
+`AmountKept` says, tokens. -/
+def Grows (m : Nat) (a b : ChainAcct) : Prop := ∀ mint auth, Held a mint auth →
+  Held b mint auth ∧ AmountKept m a b ∧ a.lamports.toNat ≤ b.lamports.toNat ∧ b.splIsNative = a.splIsNative
+
+theorem Grows.same {m : Nat} {a b : ChainAcct} (same : b = a) : Grows m a b := by
   subst same
-  exact fun _ _ held => ⟨held, Nat.le_refl _, Nat.le_refl _, rfl⟩
+  exact fun _ _ held => ⟨held, .of_le (Nat.le_refl _), Nat.le_refl _, rfl⟩
 
 /-- Where only the balance changed. -/
 theorem Held.balance {a b : ChainAcct} {mint auth : Pubkey} (held : Held a mint auth)
@@ -48,7 +67,8 @@ theorem Held.balance {a b : ChainAcct} {mint auth : Pubkey} (held : Held a mint 
     unfold byteArrayReadPubkey
     rw [long o (by omega), long (o + 8) (by omega), long (o + 16) (by omega), long (o + 24) (by omega)]
   obtain ⟨⟨program, sized, state⟩, -, mint_, owned, delegate, close⟩ := held
-  exact ⟨⟨⟨owner.trans program, size.trans sized, (byte 108 (by omega)).trans state⟩, lives,
+  have stateNow : b.splState = a.splState := byte 108 (by omega)
+  exact ⟨⟨⟨owner.trans program, size.trans sized, stateNow ▸ state⟩, lives,
     (key 0 (by omega)).trans mint_, (key 32 (by omega)).trans owned, (word 72 (by omega)).trans delegate,
     (word 129 (by omega)).trans close⟩, word 109 (by omega)⟩
 
@@ -58,36 +78,44 @@ theorem lamports_live {a b : UInt64} (live : a ≠ 0) (more : a.toNat ≤ b.toNa
   rw [zero] at more
   exact Nat.le_zero.mp more
 
-theorem Grows.balance {a b : ChainAcct} (only : Percolator.Core.Audit.OnlyBalance a b)
-    (more : a.splAmount.toNat ≤ b.splAmount.toNat) (paid : a.lamports.toNat ≤ b.lamports.toNat) : Grows a b :=
+theorem Grows.balance {m : Nat} {a b : ChainAcct} (only : Percolator.Core.Audit.OnlyBalance a b)
+    (more : a.splAmount.toNat ≤ b.splAmount.toNat) (paid : a.lamports.toNat ≤ b.lamports.toNat) : Grows m a b :=
   fun _ _ held =>
     have kept := held.balance only (lamports_live held.live paid)
-    ⟨kept.1, more, paid, kept.2⟩
+    ⟨kept.1, .of_le more, paid, kept.2⟩
 
 /-- Where only the lamports changed, and did not fall. -/
-theorem Grows.lamports {a b : ChainAcct} {l : UInt64} (same : b = { a with lamports := l })
-    (more : a.lamports.toNat ≤ l.toNat) : Grows a b := by
+theorem Grows.lamports {m : Nat} {a b : ChainAcct} {l : UInt64} (same : b = { a with lamports := l })
+    (more : a.lamports.toNat ≤ l.toNat) : Grows m a b := by
   subst same
   intro mint auth held
   obtain ⟨token, live, mint_, owned, delegate, close⟩ := held
-  exact ⟨⟨token, lamports_live live more, mint_, owned, delegate, close⟩, Nat.le_refl _, more, rfl⟩
+  exact ⟨⟨token, lamports_live live more, mint_, owned, delegate, close⟩, .of_le (Nat.le_refl _), more, rfl⟩
 
-/-- The token program's rule, where the account's owner did not sign. -/
-theorem Grows.rule {signers : List Pubkey} {a b : ChainAcct} (rule : SplTokenV1AcctRuleFull signers a (some b))
-    (unsigned : a.splOwner ∉ signers) (mint auth : Pubkey) (held : Held a mint auth) :
-    Held b mint auth ∧ a.splAmount.toNat ≤ b.splAmount.toNat ∧ a.lamports.toNat ≤ b.lamports.toNat ∧
-      b.splIsNative = a.splIsNative := by
-  rcases rule with ⟨b', is, token, mint_, owned, delegate, -, close, -, more, lamports, plain⟩ | h | ⟨nz, -⟩ | ⟨nz, -⟩
+/-- The token program's rule, where the account's owner is nobody who signed. -/
+theorem Grows.rule {m rentMin : Nat} {look : Pubkey → ChainAcct} {signers : List Pubkey} {a b : ChainAcct}
+    (rule : TokenAccountRule look rentMin signers a (some b)) (unsigned : ¬ Authorizes look signers a.splOwner)
+    (ours : a.splOwner ≠ systemProgId ∧ a.splOwner ≠ incineratorId) (low : a.splIsNative ≠ 0 → rentMin ≤ m)
+    (mint auth : Pubkey) (held : Held a mint auth) :
+    Held b mint auth ∧ AmountKept m a b ∧ a.lamports.toNat ≤ b.lamports.toNat ∧ b.splIsNative = a.splIsNative := by
+  rcases rule with ⟨b', is, kept⟩ | h | ⟨nz, -⟩ | ⟨nz, -⟩ | h | h
   · cases is
     obtain ⟨_, live, mint', owned', delegate', close'⟩ := held
-    exact ⟨⟨token, lamports_live live lamports, mint_.trans mint', owned.trans owned', delegate.trans delegate',
-      close.trans close'⟩, more, lamports, plain⟩
+    refine ⟨⟨kept.still, lamports_live live kept.lamports, kept.mint.trans mint', kept.owner.trans owned',
+      kept.delegateOpt.trans delegate', kept.closeOpt.trans close'⟩, ?_, kept.lamports, kept.native⟩
+    rcases kept.amount with le | ⟨native, le⟩
+    · exact .inl le
+    · refine .inr ⟨native, ?_⟩
+      have := low native
+      omega
   · exact absurd h unsigned
   · exact absurd held.noDelegate nz
   · exact absurd held.noClose nz
+  · exact absurd h ours.1
+  · exact absurd h ours.2
 
 /-- What the money of the reward `cfg` is when it is in order. -/
-structure Funds (pid cfg : Pubkey) (c : Chain) : Prop where
+structure Funds (pid cfg : Pubkey) (m : Nat) (c : Chain) : Prop where
   accounts : ∃ auth, IsAuthority c pid cfg auth ∧
     Held (c.acctOrEmpty (rewardAt c cfg).quoteVault) (rewardAt c cfg).quoteMint auth ∧
     Held (c.acctOrEmpty (rewardAt c cfg).targetEscrow) (rewardAt c cfg).targetMint auth
@@ -98,24 +126,31 @@ structure Funds (pid cfg : Pubkey) (c : Chain) : Prop where
     (rewardAt c cfg).activeQuote.toNat ≤ vaultHolds c cfg
   bids : ∀ e, IsEpoch c pid e → (epochAt c e).cfg = cfg → (epochAt c e).settled = 0 →
     (epochAt c e).totalBids.toNat ≤ escrowHolds c cfg ∧ (epochAt c e).pot.toNat ≤ (rewardAt c cfg).activeQuote.toNat
-  /-- A wrapped SOL escrow keeps lamports above the bids, so that the transfer leaves it alive. -/
+  /-- A wrapped SOL escrow holds the rent minimum `m` of `SolRent`. -/
+  backing : (rewardAt c cfg).targetMint = Audit.InitReward.wrappedSol →
+    m ≤ (c.acctOrEmpty (rewardAt c cfg).targetEscrow).lamports.toNat
+  /-- A wrapped SOL escrow keeps lamports above the bids, so that the transfer leaves it alive, and `m` above them,
+  so that `SyncNative` leaves them in the balance. -/
   sol : ∀ e, IsEpoch c pid e → (epochAt c e).cfg = cfg → (epochAt c e).settled = 0 →
     (rewardAt c cfg).targetMint = Audit.InitReward.wrappedSol →
-    (epochAt c e).totalBids.toNat < (c.acctOrEmpty (rewardAt c cfg).targetEscrow).lamports.toNat
+    (epochAt c e).totalBids.toNat < (c.acctOrEmpty (rewardAt c cfg).targetEscrow).lamports.toNat ∧
+    (epochAt c e).totalBids.toNat + m ≤ (c.acctOrEmpty (rewardAt c cfg).targetEscrow).lamports.toNat
 
-variable {pid cfg : Pubkey} {c c' : Chain}
+variable {pid cfg : Pubkey} {m : Nat} {c c' : Chain}
 
 /-- Where the reward's record and its open epochs stay and its token accounts only grow. -/
-theorem Funds.mono (funds : Funds pid cfg c) (same : rewardAt c' cfg = rewardAt c cfg)
+theorem Funds.mono (funds : Funds pid cfg m c) (same : rewardAt c' cfg = rewardAt c cfg)
     (epochs : ∀ e, IsEpoch c' pid e → (epochAt c' e).cfg = cfg → (epochAt c' e).settled = 0 →
       IsEpoch c pid e ∧ epochAt c' e = epochAt c e)
-    (vault : Grows (c.acctOrEmpty (rewardAt c cfg).quoteVault) (c'.acctOrEmpty (rewardAt c cfg).quoteVault))
-    (escrow : Grows (c.acctOrEmpty (rewardAt c cfg).targetEscrow) (c'.acctOrEmpty (rewardAt c cfg).targetEscrow)) :
-    Funds pid cfg c' := by
+    (vault : Grows m (c.acctOrEmpty (rewardAt c cfg).quoteVault) (c'.acctOrEmpty (rewardAt c cfg).quoteVault))
+    (escrow : Grows m (c.acctOrEmpty (rewardAt c cfg).targetEscrow)
+      (c'.acctOrEmpty (rewardAt c cfg).targetEscrow)) :
+    Funds pid cfg m c' := by
   obtain ⟨auth, is, heldV, heldE⟩ := funds.accounts
   obtain ⟨newV, moreV, -, markV⟩ := vault _ _ heldV
   obtain ⟨newE, moreE, paidE, markE⟩ := escrow _ _ heldE
-  refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg open_ => ?_, fun e isE ofCfg open_ sol => ?_⟩
+  refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg open_ => ?_, fun sol => ?_,
+    fun e isE ofCfg open_ sol => ?_⟩
   · unfold IsAuthority at is ⊢
     rwa [same]
   · rw [same]
@@ -128,17 +163,21 @@ theorem Funds.mono (funds : Funds pid cfg c) (same : rewardAt c' cfg = rewardAt 
     exact funds.escrowKind
   · unfold vaultHolds
     rw [same]
-    exact Nat.le_trans funds.owed moreV
+    exact Nat.le_trans funds.owed (moreV.plain funds.vaultPlain)
   · obtain ⟨was, at_⟩ := epochs e isE ofCfg open_
     rw [at_] at ofCfg open_ ⊢
     unfold escrowHolds
     rw [same]
     have old := funds.bids e was ofCfg open_
-    exact ⟨Nat.le_trans old.1 moreE, old.2⟩
+    refine ⟨moreE.covers old.1 fun native => ?_, old.2⟩
+    exact (funds.sol e was ofCfg open_ (funds.escrowKind.mp native)).2
+  · rw [same] at sol ⊢
+    exact Nat.le_trans (funds.backing sol) paidE
   · obtain ⟨was, at_⟩ := epochs e isE ofCfg open_
     rw [at_] at ofCfg open_ ⊢
     rw [same] at sol ⊢
-    exact Nat.lt_of_lt_of_le (funds.sol e was ofCfg open_ sol) paidE
+    have old := funds.sol e was ofCfg open_ sol
+    exact ⟨Nat.lt_of_lt_of_le old.1 paidE, Nat.le_trans old.2 paidE⟩
 
 /-- Nobody but the program signs for a reward's address. -/
 theorem authority_alone {dep : Deployment} (addresses : ProgramAddresses dep) {auth : Pubkey}

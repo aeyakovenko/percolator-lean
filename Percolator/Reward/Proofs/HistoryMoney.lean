@@ -14,7 +14,7 @@ namespace Percolator.Reward.Proofs.History
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.Reward Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
 
-variable {cfg : Pubkey}
+variable {cfg : Pubkey} {m : Nat}
 
 /-! ### `InitReward` -/
 
@@ -60,9 +60,11 @@ theorem record_rest (bump q : UInt8) (core dex market quoteMint quoteVault targe
         [List.getD_eq_getElem?_getD, List.getElem?_append_right, l32, l8, lpk, l64, Nat.reduceAdd, Nat.reduceSub]
       rfl
 
-theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid cfg d.c)
-    (zeroed : Blank d.pid d.c d.committed) (reward : IsReward d.committed d.pid cfg) :
-    Funds d.pid cfg d.committed := by
+theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid cfg m d.c)
+    (zeroed : Blank d.pid d.c d.committed)
+    (rent : SolRent m d.pid cfg d.c d.committed)
+    (reward : IsReward d.committed d.pid cfg) :
+    Funds d.pid cfg m d.committed := by
   have only := InitReward.nothingElseChanges d ok
   have once := (InitReward.onlyIf d ok).config
   have vaults := (InitReward.onlyIf d ok).vaults
@@ -83,7 +85,7 @@ theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid
     have program_ : (d.c.acctOrEmpty w).owner = splTokenProgId := owner
     have other : w ≠ d.config.key := fun h => program (own.symm.trans (h ▸ program_))
     rw [unchanged w other]
-    exact ⟨⟨program_, size, state⟩, live, mint_, owned, delegate, close⟩
+    exact ⟨⟨program_, size, .inl state⟩, live, mint_, owned, delegate, close⟩
   by_cases mine : d.config.key = cfg
   case neg =>
     have notConfig : cfg ≠ d.config.key := Ne.symm mine
@@ -144,7 +146,7 @@ theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid
     rw [← at_, ofCfg] at home
     exact notReward home
   refine ⟨⟨d.authority.key, isAuth, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg _ => (noEpoch e isE ofCfg).elim,
-    fun e isE ofCfg _ _ => (noEpoch e isE ofCfg).elim⟩
+    fun wrapped => (rent reward wrapped).2 notReward, fun e isE ofCfg _ _ => (noEpoch e isE ofCfg).elim⟩
   · rw [quoteVault, quoteMint]
     exact token _ _ vaults.2.2.1
   · rw [escrow, targetMint]
@@ -177,11 +179,14 @@ theorem start_linked (d : Audit.StartEpoch.Call) (ok : d.ok) :
 
 /-- A call for another reward takes nothing from an account that this reward's address holds: the callee gets the other
 reward's signature, and nobody can give it this one's. -/
-theorem start_call {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (inv : Inv d.pid d.c)
-    (program : d.pid ≠ splTokenProgId) (good : CalleeKeepsTokenRule dep d.cpi) {auth mint : Pubkey}
+theorem start_call {dep : Deployment} {m : Nat} (d : Audit.StartEpoch.Call) (ok : d.ok) (inv : Inv d.pid d.c)
+    (program : d.pid ≠ splTokenProgId) (good : CalleeKeepsTokenRule dep d.c.rent d.cpi) {auth mint : Pubkey}
     (notTheirs : d.authority.key ≠ auth) (external : ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns auth)
-    {k : Pubkey} (held : Held (d.c.acctOrEmpty k) mint auth) :
-    Grows (d.c.acctOrEmpty k) (d.committed.acctOrEmpty k) := by
+    (pda : dep.isOffCurve auth ∧ dep.isProgPda auth)
+    (ours : auth ≠ systemProgId ∧ auth ≠ incineratorId) (noMultisig : ¬ MultisigShaped (d.c.acctOrEmpty auth))
+    {k : Pubkey} (held : Held (d.c.acctOrEmpty k) mint auth)
+    (low : (d.c.acctOrEmpty k).splIsNative ≠ 0 → rentExemptMinBalance d.c.rent 165 ≤ m) :
+    Grows m (d.c.acctOrEmpty k) (d.committed.acctOrEmpty k) := by
   have allowed := StartEpoch.onlyIf.1 d ok
   have claims := StartEpoch.claimsWhatAccrued d ok
   have other : d.core.key ≠ d.pid := by
@@ -217,11 +222,51 @@ theorem start_call {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (i
   intro mint' auth' held'
   have owners : auth' = auth := held'.owner.symm.trans held.owner
   subst owners
-  have rule := rules k (free ▸ held.token)
+  have rule := (rules k).account (free ▸ held.token)
   rw [free] at rule
-  refine Grows.rule rule (fun listed => ?_) mint' _ held'
-  rw [held'.owner] at listed
-  rcases signs _ listed with ⟨w, signer⟩ | can
+  have rentSame : c₁.rent = d.c.rent := congrArg (·.2.2) wrote.sysvars
+  refine Grows.rule rule (fun authorized => ?_) (held'.owner ▸ ours) (rentSame ▸ low) mint' _ held'
+  rw [held'.owner] at authorized
+  rcases authorized with listed | multisig
+  rotate_left
+  · -- the handler writes only its config and epoch, which keep their sizes, and neither is a multisig's size
+    refine noMultisig ?_
+    have shaped := multisig
+    rw [← inputs] at wrote
+    have shape : (c₁.acctOrEmpty auth').owner = (d.c.acctOrEmpty auth').owner ∧
+        (c₁.acctOrEmpty auth').data.size = (d.c.acctOrEmpty auth').data.size := by
+      by_cases written : ∃ p ∈ List.ofFn fun i => (x.key ((StartEpoch.startChecks d.c.slot).targets i),
+          ((StartEpoch.startChecks d.c.slot).fields i v d.c.slot new).words), p.1 = auth'
+      rotate_left
+      · have same : c₁.acctOrEmpty auth' = d.c.acctOrEmpty auth' := wrote.others auth' fun listed => by
+          obtain ⟨p, member, is⟩ := List.mem_map.mp listed
+          exact written ⟨p, member, is⟩
+        rw [same]
+        exact ⟨rfl, rfl⟩
+      obtain ⟨p, member, is⟩ := written
+      have there : (d.c.acctOrEmpty auth').data.size ≠ 0 := by
+        have at_ := is
+        obtain ⟨i, rfl⟩ := (List.mem_ofFn ..).mp member
+        revert at_
+        match i with
+        | 0 => exact fun h => by
+                rw [← show d.config.key = auth' from r.named.config.symm.trans h,
+                  show (d.c.acctOrEmpty d.config.key).data.size = _ from allowed.config.1.2.2.1]
+                decide
+        | 1 => exact fun h => by
+                rw [← show d.epoch.key = auth' from r.named.epoch.symm.trans h,
+                  show (d.c.acctOrEmpty d.epoch.key).data.size = _ from allowed.blank.2.2.1]
+                decide
+      cases get : d.c.accts auth' with
+      | none => exact absurd (by simp only [Chain.acctOrEmpty, get]; rfl) there
+      | some a =>
+        have after := wrote.written p member a (is ▸ get)
+        rw [is] at after
+        simp only [Chain.acctOrEmpty, get, after]
+        exact ⟨trivial, (LeanSVM.Verify.HandlerContract.Contract.metadata (LeanSVM.Verify.HandlerContract.Contract.words Pubkey.zero p.2) (fun _ => a) Pubkey.zero).2.2.2⟩
+    unfold MultisigShaped at shaped ⊢
+    rwa [shape.1, shape.2] at shaped
+  rcases signs _ listed with ⟨w, signer⟩ | can | ⟨-, notPda⟩
   · split at claims
     · rw [claims] at calls
       exact nomatch calls
@@ -238,13 +283,16 @@ theorem start_call {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (i
       | exact Bool.false_ne_true flag
       | exact notTheirs key
   · exact can external
+  · exact notPda pda
 
-theorem start_money {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (start : Before d.pid cfg d.c)
+theorem start_money {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (start : Before d.pid cfg m d.c)
     (inv : Inv d.pid d.c) (zeroed : Blank d.pid d.c d.committed)
-    (deployed : d.config.key = cfg → Audit.StartEpoch.CoreIsDeployed d) (good : CalleeKeepsTokenRule dep d.cpi)
+    (deployed : d.config.key = cfg → Audit.StartEpoch.CoreIsDeployed d) (good : CalleeKeepsTokenRule dep d.c.rent d.cpi)
     (external : ∀ auth, IsAuthority d.c d.pid cfg auth →
-      ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns auth)
-    (reward : IsReward d.committed d.pid cfg) : Funds d.pid cfg d.committed := by
+      ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns auth ∧
+        dep.isOffCurve auth ∧ dep.isProgPda auth)
+    (alone : AuthorityAlone d.c d.pid cfg) (rent : SolRent m d.pid cfg d.c d.committed)
+    (reward : IsReward d.committed d.pid cfg) : Funds d.pid cfg m d.committed := by
   have allowed := StartEpoch.onlyIf.1 d ok
   have changes := StartEpoch.nothingElseChanges d ok
   have opened := StartEpoch.opensTheNextEpoch d ok
@@ -280,9 +328,15 @@ theorem start_money {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (
     have record := out.reward (free cfg notConfig notEpoch)
     have notTheirs : d.authority.key ≠ auth := fun same =>
       mine (start.alone was _ _ allowed.config.1 (same ▸ allowed.authority) isAuth)
+    obtain ⟨notSystem, notIncinerator, noMultisig⟩ := alone was auth isAuth
+    have low : rewardAt d.committed cfg = rewardAt d.c cfg → (rewardAt d.c cfg).targetMint =
+        Audit.InitReward.wrappedSol → rentExemptMinBalance d.c.rent 165 ≤ m := fun same wrapped =>
+      (rent reward (same ▸ wrapped)).1 was
     refine funds.mono (record.2 was) (fun e isE ofCfg _ => ?_)
-      (start_call d ok inv start.program good notTheirs (external _ isAuth) heldV)
-      (start_call d ok inv start.program good notTheirs (external _ isAuth) heldE)
+      (start_call d ok inv start.program good notTheirs (external _ isAuth).1 (external _ isAuth).2
+        ⟨notSystem, notIncinerator⟩ noMultisig heldV fun native => absurd funds.vaultPlain native)
+      (start_call d ok inv start.program good notTheirs (external _ isAuth).1 (external _ isAuth).2
+        ⟨notSystem, notIncinerator⟩ noMultisig heldE fun native => low (record.2 was) (funds.escrowKind.mp native))
     by_cases isEpoch : e = d.epoch.key
     · subst isEpoch
       rw [epochAfter, opened.1] at ofCfg
@@ -362,7 +416,8 @@ theorem start_money {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (
     have running := (start.books.running e before_ open_).2.1
     rw [ofCfg, before] at running
     exact running activeZero
-  refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg open_ => ?_, fun e isE ofCfg open_ _ => ?_⟩
+  refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg open_ => ?_, fun wrapped => ?_,
+    fun e isE ofCfg open_ wrapped => ?_⟩
   · unfold IsAuthority at isAuth ⊢
     rw [after, changes.1]
     exact isAuth
@@ -400,11 +455,16 @@ theorem start_money {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (
       rw [UInt64.toNat_ofNat']
       exact Nat.mod_le ..
     exact (old e isE isEpoch ofCfg open_).elim
+  · rw [targetSame.1] at wrapped
+    rw [targetSame.2, escrowKept]
+    exact funds.backing wrapped
   · by_cases isEpoch : e = d.epoch.key
     · subst isEpoch
+      rw [targetSame.1] at wrapped
       rw [epochAfter, opened.1, targetSame.2, escrowKept]
-      change 0 < _
-      exact Nat.pos_of_ne_zero fun zero => heldE.live (UInt64.toNat_inj.mp zero)
+      change 0 < _ ∧ 0 + m ≤ _
+      rw [Nat.zero_add]
+      exact ⟨Nat.pos_of_ne_zero fun zero => heldE.live (UInt64.toNat_inj.mp zero), funds.backing wrapped⟩
     exact (old e isE isEpoch ofCfg open_).elim
 
 end Percolator.Reward.Proofs.History

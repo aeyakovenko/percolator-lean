@@ -84,6 +84,8 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   the pages of the other programs say what they ask).
 * No two rewards on the chain have the same authority address (that would be a SHA-256 collision). The promises about
   the money of one reward ([History](Percolator/Reward/Audit/History.lean), `OwnAuthority`) assume it.
+* The address of a reward authority is not the System program's or the incinerator's, and no multisig stands at it
+  (same page, `AuthorityAlone`): only its own signature could put one there.
 * No two oracle adapters sign with the same address (that would be a SHA-256 collision). The promises that a market's
   price comes from its adapter only ([PriceFromTheFeed](Percolator/Oracles/Audit/PriceFromTheFeed.lean), `own`) assume it.
 * A call into Percolator Core that would succeed does succeed (`CoreAnswers`). The sentences that a call works with the
@@ -94,9 +96,9 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   history assume that every other program leaves its accounts alone, also the other programs here: that Insurance,
   Reward, Governance, Incentives, the oracles and the matchers change no account of Core is Solana's rule, not proved
   from their code. When one of them calls Core, Core's own promises say what Core does.
-* The balance of a wrapped SOL account changes only by transfers, wrapping, unwrapping and closing: the rent minimum
-  does not rise. The promises about a reward whose bids are in wrapped SOL
-  ([History](Percolator/Reward/Audit/History.lean)) rest on it.
+* The promises about a reward whose bids are in wrapped SOL assume the rent: its escrow held the rent minimum of a
+  token account when the reward was set up, and that minimum did not rise above it at any later instruction
+  ([History](Percolator/Reward/Audit/History.lean), `SolRent`). Else the token program counts part of the bids as rent.
 * Nobody holds the key of the incinerator: it is no bidder of a reward and no receipt
   ([EveryBidderPaid](Percolator/Reward/Audit/EveryBidderPaid.lean)).
 * The token program does what p-token@v1.0.0 does: it has `UnwrapLamports`, and it ignores bytes after a `Burn`'s

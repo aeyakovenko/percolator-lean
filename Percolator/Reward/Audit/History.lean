@@ -84,11 +84,11 @@ def SharesCovered : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), B
 
 /-! ### The money
 
-For these, two things are assumed of what other programs do when this one calls them, and the reward names
-Percolator Core.
+For these, assumed of each instruction: what other programs do when this one calls them, that the reward names
+Percolator Core, what stands at the address of the reward authority, and for wrapped SOL the rent.
 
-The token rule includes that nobody freezes a token account. A quote mint like USDC has a freeze authority: a frozen
-vault cannot pay, and the sentences from here on say nothing about that. -/
+The token rule lets a freeze authority freeze a token account. A quote mint like USDC has one: a frozen vault cannot
+pay. The sentences below that do not speak of a payment hold for a frozen vault too: freezing takes nothing away. -/
 
 /-- The Core of the reward `cfg` is Percolator Core, in every instruction for that reward once it is set up. Before
     that the record names no program. -/
@@ -97,23 +97,38 @@ def CoreRuns (dep : Deployment) (cfg : Pubkey) (c : Chain) (e : TxEntry) (cpi : 
   ∀ ms sg data calls, e = .ours ms sg data calls → ms.head?.map (·.key) = some cfg →
     IsReward c dep.progId cfg → Deployed (rewardAt c cfg).percProg Percolator.Core.program cpi linked
 
+/-- `k` is the reward authority of the reward `g`: the program's address for `["rewm", g]`. -/
+def IsAuthority (c : Chain) (pid g k : Pubkey) : Prop := LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes
+  [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes g⟩⟩, ⟨⟨[(rewardAt c g).pdaBump]⟩⟩] pid k = true
+
+/-- ASSUMED: the reward authority is neither the System program nor the incinerator, whose tokens anybody can burn, and
+no multisig stands at its address, whose members could sign for it. Only its own signature
+could put one there, and `StartEpoch`, the one call that hands Core that signature, passes the address read-only. -/
+def AuthorityAlone (c : Chain) (pid cfg : Pubkey) : Prop := IsReward c pid cfg → ∀ k, IsAuthority c pid cfg k →
+  k ≠ systemProgId ∧ k ≠ incineratorId ∧ ¬ MultisigShaped (c.acctOrEmpty k)
+
+/-- ASSUMED, only for wrapped SOL: when the reward was set up its escrow held at least `m` lamports, and no later
+instruction ran with a rent minimum of a token account above `m`. If one did, the token program counts part of the bids
+as rent, and the escrow may then hold less than was bid. -/
+def SolRent (m : Nat) (pid cfg : Pubkey) (c c' : Chain) : Prop := IsReward c' pid cfg →
+  (rewardAt c' cfg).targetMint = InitReward.wrappedSol →
+  (IsReward c pid cfg → rentExemptMinBalance c.rent 165 ≤ m) ∧
+  (¬ IsReward c pid cfg → m ≤ (c'.acctOrEmpty (rewardAt c' cfg).targetEscrow).lamports.toNat)
+
 /-- An instruction in which every program that is called obeys the token program's signature rule. -/
-def MoneyStep (dep : Deployment) (cfg : Pubkey) (c : Chain) (e : TxEntry) (c' : Chain) : Prop :=
-  EntryStepWhere dep (fun cpi linked => CalleeKeepsTokenRule dep cpi ∧ CoreRuns dep cfg c e cpi linked) c e c'
+def MoneyStep (dep : Deployment) (cfg : Pubkey) (m : Nat) (c : Chain) (e : TxEntry) (c' : Chain) : Prop :=
+  EntryStepWhere dep (fun cpi linked => CalleeKeepsTokenRule dep c.rent cpi ∧ CoreRuns dep cfg c e cpi linked) c e c' ∧
+  AuthorityAlone c dep.progId cfg ∧ SolRent m dep.progId cfg c c'
 
 /-- Like `Began`, by a history of such instructions. -/
 def Backed (dep : Deployment) (cfg : Pubkey) (c : Chain) : Prop :=
   dep.entrypoint = entry ∧ dep.progId ≠ systemProgId ∧ dep.progId ≠ splTokenProgId ∧
-  ∃ c₀ history, (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) ∧ HistoryPath (MoneyStep dep cfg) c₀ history c
+  ∃ c₀ history m, (∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId) ∧ HistoryPath (MoneyStep dep cfg m) c₀ history c
 
 /-- Nobody outside the program signs for one of its addresses. -/
 def ProgramAddresses (dep : Deployment) : Prop := ∀ (seeds : List ByteArray) (k : Pubkey),
   LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes seeds dep.progId k = true →
     dep.isProgPda k ∧ dep.isOffCurve k ∧ ¬ dep.pdaSigns k
-
-/-- `k` is the reward authority of the reward `g`: the program's address for `["rewm", g]`. -/
-def IsAuthority (c : Chain) (pid g k : Pubkey) : Prop := LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes
-  [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes g⟩⟩, ⟨⟨[(rewardAt c g).pdaBump]⟩⟩] pid k = true
 
 /-- ASSUMED: no two rewards on the chain have the same authority address (that would be a SHA-256 collision). -/
 def OwnAuthority (c : Chain) (pid cfg : Pubkey) : Prop := ∀ g k, IsReward c pid g → IsAuthority c pid g k →

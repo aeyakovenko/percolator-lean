@@ -47,7 +47,7 @@ structure Holds {R : Type} (c : Chain) (k : Pubkey) (size : UInt64) (tag : UInt3
 
 structure State (c : Chain) (slot : Nat) (cfg : Rec.Reward) (ep : Rec.Epoch) (vault escrow source quote : Nat) :
     Prop where
-  path : ∃ es, HistoryPath (MoneyStep dep wConfig) c₀ es c
+  path : ∃ es, HistoryPath (MoneyStep dep wConfig wFloor) c₀ es c
   time : c.slot.toNat = slot
   sized : ∀ k ∈ fixedKeys, (c.acctOrEmpty k).data.size = (c₂.acctOrEmpty k).data.size
   owns : ∀ g, (c.acctOrEmpty g).owner = wPid → g ∈ ourKeys ∨ byteArrayReadU32 (c.acctOrEmpty g).data 0 = 0
@@ -58,10 +58,12 @@ structure State (c : Chain) (slot : Nat) (cfg : Rec.Reward) (ep : Rec.Epoch) (va
   escrow_ : Tok (c.acctOrEmpty wTargetEscrow) tMint wAuthority escrow flag
   source_ : Tok (c.acctOrEmpty wSource) tMint wBidder source flag
   /-- A wrapped SOL account holds its tokens as lamports too. -/
-  escrowLamports : (c.acctOrEmpty wTargetEscrow).lamports.toNat = 1000 + if K.wrapped then escrow else 0
+  escrowLamports : (c.acctOrEmpty wTargetEscrow).lamports.toNat = 1000000 + if K.wrapped then escrow else 0
   sourceLamports : (c.acctOrEmpty wSource).lamports.toNat = 1000 + if K.wrapped then source else 0
   quote_ : Tok (c.acctOrEmpty wBidderQuote) abiWMintKey wBidder quote
   kept : ∀ k ∈ [wAuthority, abiWMintKey], c.acctOrEmpty k = c₂.acctOrEmpty k
+  rent : c.rent = {}
+  bump : cfg.pdaBump = 253
 
 /-! ### What a call leaves -/
 
@@ -88,6 +90,12 @@ theorem keeps_executable (d : Attempt Handlers.dispatch op n) (ok : d.ok) (k : P
   obtain ⟨post, is⟩ := ExampleHistory.committed_eq ok
   rw [is]
   exact commit_executable ..
+
+omit K in
+theorem keeps_rent (d : Attempt Handlers.dispatch op n) (ok : d.ok) : d.committed.rent = d.c.rent := by
+  obtain ⟨post, is⟩ := ExampleHistory.committed_eq ok
+  rw [is]
+  rfl
 
 omit K in
 theorem keeps_slot (d : Attempt Handlers.dispatch op n) (ok : d.ok) : d.committed.slot = d.c.slot := by
@@ -147,27 +155,29 @@ theorem signs (k : Pubkey) (listed : k ∈ [wConfig, wEpoch, wBidder, wReceipt, 
       ¬ Ed25519.isOffCurveBytes (pubkeyToBytes k) = true := by kinds
   exact ⟨trivial, each k listed⟩
 
-omit K in
 /-- A call of this history that succeeds is a step of it: the calls it makes keep the token program's rule, and Core is
     deployed where the reward says. -/
 theorem step_of (d : Attempt Handlers.dispatch op n) (ok : d.ok)
     (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVaultKey ≠ true) (ours : d.pid = wPid)
     (handler : d.cpi = cpi) (linked : d.linked = [pubkeyToBytes abiVaultPid])
     (signed : ∀ k ∈ d.sg, k ∈ [wConfig, wEpoch, wBidder, wReceipt, wReceipt2])
-    (core : (rewardAt d.c wConfig).percProg = abiVaultPid) :
-    MoneyStep dep wConfig d.c (.ours d.metas d.sg d.ix d.calls) d.committed := by
-  have rule : CalleeKeepsTokenRule dep d.cpi := by
+    (core : (rewardAt d.c wConfig).percProg = abiVaultPid)
+    (was : IsReward d.c wPid wConfig) (bump : (rewardAt d.c wConfig).pdaBump = 253) (rent : d.c.rent = {})
+    (same : d.c.acctOrEmpty wAuthority = c₂.acctOrEmpty wAuthority) :
+    MoneyStep dep wConfig wFloor d.c (.ours d.metas d.sg d.ix d.calls) d.committed := by
+  have rule : CalleeKeepsTokenRule dep d.c.rent d.cpi := by
     rw [handler]
-    refine Percolator.Reward.Proofs.ClaimArrivesWitness.keeps_token_rule dep fun cannot => ?_
+    refine Percolator.Reward.Proofs.ClaimArrivesWitness.keeps_token_rule dep _ fun cannot => ?_
     rcases cannot with ⟨-, seeds, matched⟩ | ⟨_, no⟩
     · exact vault seeds matched
     · exact no trivial
-  refine (stepOf d ok ours ⟨rule, fun _ _ _ _ _ _ _ => ?_⟩ fun k listed => .inl (signs k (signed k listed))).1
+  refine (stepOf d ok ours ⟨rule, fun _ _ _ _ _ _ _ => ?_⟩ (fun k listed => .inl (signs k (signed k listed)))
+    was bump rent same).1
   rw [core, handler, linked]
   exact Percolator.Reward.Proofs.ClaimArrivesWitness.deployed
 
-theorem longer {c c' : Chain} {e : TxEntry} (path : ∃ es, HistoryPath (MoneyStep dep wConfig) c₀ es c)
-    (step : MoneyStep dep wConfig c e c') : ∃ es, HistoryPath (MoneyStep dep wConfig) c₀ es c' := by
+theorem longer {c c' : Chain} {e : TxEntry} (path : ∃ es, HistoryPath (MoneyStep dep wConfig wFloor) c₀ es c)
+    (step : MoneyStep dep wConfig wFloor c e c') : ∃ es, HistoryPath (MoneyStep dep wConfig wFloor) c₀ es c' := by
   obtain ⟨es, path⟩ := path
   exact ⟨_, path.append (.entry step (.nil _))⟩
 
@@ -197,7 +207,7 @@ theorem owns_after {c c' : Chain} {keys : List Pubkey} (blank : Percolator.Rewar
 theorem State.backed {c : Chain} {t : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} {v e s q : Nat}
     (state : State c t cfg ep v e s q) : Backed dep wConfig c := by
   obtain ⟨es, path⟩ := state.path
-  exact ⟨rfl, notSystem, notToken, c₀, es, nobody, path⟩
+  exact ⟨rfl, notSystem, notToken, c₀, es, wFloor, nobody, path⟩
 
 theorem State.alone {c : Chain} {t : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} {v e s q : Nat}
     (state : State c t cfg ep v e s q) : OwnAuthority c wPid wConfig := by
@@ -215,11 +225,11 @@ theorem State.alone {c : Chain} {t : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} {v
 
 omit K in
 /-- A history of money steps is a history. -/
-theorem forget {a b : Chain} {es : List TxEntry} (path : HistoryPath (MoneyStep dep wConfig) a es b) :
+theorem forget {a b : Chain} {es : List TxEntry} (path : HistoryPath (MoneyStep dep wConfig wFloor) a es b) :
     HistoryPath (EntryStep dep) a es b := by
   induction path with
   | nil => exact .nil _
-  | entry step _ ih => exact .entry (EntryStepWhere.step step) ih
+  | entry step _ ih => exact .entry (EntryStepWhere.step step.1) ih
   | reap _ ih => exact .reap ih
   | time slot accts _ ih => exact .time slot accts ih
 
@@ -232,17 +242,20 @@ theorem advance {t v e s q : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} (d : Attem
     (signed : ∀ k ∈ d.sg, k ∈ [wConfig, wEpoch, wBidder, wReceipt, wReceipt2]) (core : cfg.percProg = abiVaultPid)
     (keys : List Pubkey) (rest : ∀ g ∉ keys, d.committed.acctOrEmpty g = d.c.acctOrEmpty g)
     (mine : ∀ k ∈ keys, k ∈ ourKeys ∨ (d.c.acctOrEmpty k).owner ≠ wPid) :
-    MoneyStep dep wConfig d.c (.ours d.metas d.sg d.ix d.calls) d.committed ∧
-    (∃ es, HistoryPath (MoneyStep dep wConfig) c₀ es d.committed) ∧ d.committed.slot.toNat = t ∧
+    MoneyStep dep wConfig wFloor d.c (.ours d.metas d.sg d.ix d.calls) d.committed ∧
+    (∃ es, HistoryPath (MoneyStep dep wConfig wFloor) c₀ es d.committed) ∧ d.committed.slot.toNat = t ∧
     ∀ g, (d.committed.acctOrEmpty g).owner = wPid →
       g ∈ ourKeys ∨ byteArrayReadU32 (d.committed.acctOrEmpty g).data 0 = 0 := by
   have now : (rewardAt d.c wConfig).percProg = abiVaultPid := by
     rw [show rewardAt d.c wConfig = cfg from state.config.now]
     exact core
   have step := step_of d ok vault ours handler linked signed now
+    (show IsReward d.c wPid wConfig from state.config.is)
+    (by rw [show rewardAt d.c wConfig = cfg from state.config.now]; exact state.bump) state.rent
+    (state.kept _ List.mem_cons_self)
   obtain ⟨es, path⟩ := state.path
   have began : Began dep d.c := ⟨rfl, notSystem, notToken, c₀, es, nobody, forget path⟩
-  have blank := Percolator.Reward.Proofs.History.step_blank rfl notSystem (EntryStepWhere.step step)
+  have blank := Percolator.Reward.Proofs.History.step_blank rfl notSystem (EntryStepWhere.step step.1)
     (Percolator.Reward.Proofs.History.inv_of_began began)
   refine ⟨step, longer state.path step, ?_, owns_after blank rest mine state.owns⟩
   rw [keeps_slot d ok]
@@ -253,7 +266,7 @@ theorem State.wait {c : Chain} {t : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} {v 
     (state : State c t cfg ep v e s q) (later : UInt64) (after : t ≤ later.toNat) :
     State { c with slot := later } later.toNat cfg ep v e s q := by
   obtain ⟨es, path⟩ := state.path
-  have waited : HistoryPath (MoneyStep dep wConfig) c [] { c with slot := later } :=
+  have waited : HistoryPath (MoneyStep dep wConfig wFloor) c [] { c with slot := later } :=
     ExampleHistory.waited c (by
       rw [state.time]
       exact after) (.nil _)
@@ -262,7 +275,7 @@ theorem State.wait {c : Chain} {t : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} {v 
       notReward := state.notReward, config := ⟨state.config.is, state.config.now⟩,
       epoch := ⟨state.epoch.is, state.epoch.now⟩, vault_ := state.vault_, escrow_ := state.escrow_,
       source_ := state.source_, escrowLamports := state.escrowLamports, sourceLamports := state.sourceLamports,
-      quote_ := state.quote_, kept := state.kept }
+      quote_ := state.quote_, kept := state.kept, rent := state.rent, bump := state.bump }
 
 /-- The accounts of fixed length keep theirs. -/
 theorem sized_of {c : Chain} {v e s q : Nat}

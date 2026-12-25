@@ -69,7 +69,7 @@ def others : List ChainAcct :=
   [⟨abiVaultPid, Pubkey.zero, 1, ByteArray.empty, true⟩, exampleDex, market,
     ⟨wAuthority, Pubkey.zero, 0, ByteArray.empty, false⟩, abiMintAcct, openVaultAcct,
     mkTokAcct abiWDestKey wAuthority 0, ⟨tMint, splTokenProgId, 1000, targetData, false⟩,
-    ⟨wTargetEscrow, splTokenProgId, 1000, targetAccount wAuthority 0, false⟩,
+    ⟨wTargetEscrow, splTokenProgId, 1000000, targetAccount wAuthority 0, false⟩,
     ⟨wBidder, Pubkey.zero, 1000, ByteArray.empty, false⟩,
     ⟨wSource, splTokenProgId, if Kind.wrapped then 1001000 else 1000, targetAccount wBidder 1000000, false⟩,
     ⟨wBidderQuote, splTokenProgId, 1000, tokenData abiWMintKey wBidder 0, false⟩]
@@ -97,6 +97,32 @@ def dep : Deployment :=
 omit K in
 theorem addresses : ProgramAddresses dep := fun seeds _ matched =>
   ⟨⟨seeds, matched⟩, ((DslPdaQuery.pdaMatchesBytes_eq_true_iff ..).mp matched).2, fun h => h⟩
+
+/-- The lamports of the reward's escrow, more than the rent minimum of a token account. -/
+def wFloor : Nat := 1000000
+
+/-- The address of this reward's authority holds no multisig, and is no key whose tokens anybody can burn. -/
+theorem authorityAlone (c : Chain) (bump : (rewardAt c wConfig).pdaBump = 253)
+    (same : c.acctOrEmpty wAuthority = c₂.acctOrEmpty wAuthority) : AuthorityAlone c wPid wConfig := by
+  intro _ k is
+  have mine : IsAuthority c wPid wConfig wAuthority := by
+    unfold IsAuthority
+    rw [bump]
+    kinds
+  have key : k = wAuthority := by
+    unfold IsAuthority at is mine
+    exact pubkeyToBytes_injective (((DslPdaQuery.pdaMatchesBytes_eq_true_iff ..).mp is).1.symm.trans
+      ((DslPdaQuery.pdaMatchesBytes_eq_true_iff ..).mp mine).1)
+  subst key
+  refine ⟨by decide, by decide, fun shaped => ?_⟩
+  rw [same] at shaped
+  exact absurd shaped.2 (by kinds)
+
+omit K in
+/-- Where the reward already is and the rent is the default one. -/
+theorem solRent {c c' : Chain} (was : IsReward c wPid wConfig) (rent : c.rent = {}) :
+    SolRent wFloor wPid wConfig c c' := fun _ _ =>
+  ⟨fun _ => by rw [rent]; decide, fun no => absurd was no⟩
 
 /-! ### The accounts are made -/
 
@@ -262,20 +288,21 @@ theorem startOk : start.ok := by
         | (change metaIsWritable _ _ = true
            kinds)
   · exact Percolator.Reward.Proofs.ClaimArrivesWitness.accepts_of start rfl (by kinds) claims
-      (by kinds) rfl (fun a member => by
+      (by kinds) (by kinds) (fun a member => by
         simp only [claimAccounts, List.mem_cons, List.not_mem_nil, or_false] at member
         rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
         all_goals (cases K with | mk w => cases w <;> rfl)) (by kinds)
 
 /-! ### The history -/
 
-omit K in
 /-- A successful call of the program is a step, if what the sentences assume about other programs holds for it. -/
 theorem stepOf {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (ok : d.ok) (ours : d.pid = wPid)
-    (good : CalleeKeepsTokenRule dep d.cpi ∧
+    (good : CalleeKeepsTokenRule dep d.c.rent d.cpi ∧
       CoreRuns dep wConfig d.c (.ours d.metas d.sg d.ix d.calls) d.cpi d.linked)
-    (signers : ExtendedSignerOk dep.isOffCurve dep.userSigns dep.pdaSigns d.sg) :
-    MoneyStep dep wConfig d.c (.ours d.metas d.sg d.ix d.calls) d.committed ∧ d.committed.slot = d.c.slot := by
+    (signers : ExtendedSignerOk dep.isOffCurve dep.userSigns dep.pdaSigns d.sg)
+    (was : IsReward d.c wPid wConfig) (bump : (rewardAt d.c wConfig).pdaBump = 253) (rent : d.c.rent = {})
+    (same : d.c.acctOrEmpty wAuthority = c₂.acctOrEmpty wAuthority) :
+    MoneyStep dep wConfig wFloor d.c (.ours d.metas d.sg d.ix d.calls) d.committed ∧ d.committed.slot = d.c.slot := by
   obtain ⟨post, ran⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
@@ -288,8 +315,8 @@ theorem stepOf {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (ok : d.ok) (o
       linkedCalleeProgs := d.linked, cpiReturnDataHandler := d.returns } := rfl
   rw [start] at ran
   rw [ours] at ran policy
-  exact ⟨⟨d.cpi, d.linked, d.returns, post, good, policy, signers, d.fits, d.unlinked, ran, calls, committed⟩,
-    by rw [committed]; rfl⟩
+  refine ⟨⟨?_, authorityAlone d.c bump same, solRent was rent⟩, by rw [committed]; rfl⟩
+  exact ⟨d.cpi, d.linked, d.returns, post, good, policy, signers, d.fits, d.unlinked, ran, calls, committed⟩
 
 theorem nobody : ∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId := fun k => by
   have each : ∀ a ∈ others, a.owner ≠ wPid := by kinds

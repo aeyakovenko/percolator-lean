@@ -12,7 +12,7 @@ open Percolator.Reward.Audit.EveryBidderPaid
 
 /-! ### All of them -/
 
-theorem claims {pid cfg authority : Pubkey} {c : Chain} {all : Bidders} (ready : Good pid cfg authority c)
+theorem claims {pid cfg authority : Pubkey} {c : Chain} {all : Bidders} {floor : Nat} (ready : Good pid cfg authority floor c)
     (order : InOrder c cfg authority all)
     (open_ : ∀ b ∈ all, OpenBid c pid cfg b.1 ∧ (epochAt c (bidAt c b.1).epochAcc).settled = 1) :
     ∃ c', Claims pid cfg c all c' ∧ c'.slot = c.slot ∧ AllPaid c c' cfg all := by
@@ -98,11 +98,12 @@ theorem claims {pid cfg authority : Pubkey} {c : Chain} {all : Bidders} (ready :
 
 theorem everyShareIsPaid : EveryShareIsPaid :=
   fun _ _ _ _ _ backed addresses reward alone signer quote order open_ =>
-    claims (good backed addresses reward alone signer quote) order open_
+    have ⟨_, ready⟩ := good backed addresses reward alone signer quote
+    claims ready order open_
 
 theorem everyBidderIsPaid : EveryBidderIsPaid := by
   intro dep c cfg authority all backed addresses reward alone signer quote bids order open_ running over
-  obtain ⟨s, atC, pid, config, unsigned, ok, slot, good', order', vault, each⟩ :=
+  obtain ⟨s, atC, pid, config, unsigned, ok, slot, ⟨_, good'⟩, order', vault, each⟩ :=
     settles backed addresses reward alone signer quote bids order open_ running over
   have settled : ∀ b ∈ all, (epochAt s.after (bidAt s.after b.1).epochAcc).settled = 1 := fun b member => by
     rw [(each b member).2.1]

@@ -48,9 +48,9 @@ theorem writable_at (metas : List TxAccMeta) (i : Nat) (h : i < metas.length) (s
 
 /-- It does not ask for `Backed`: a claim is signed, and the signer of an `Attempt` need not be one that `dep`
 allows. -/
-structure Good (pid cfg authority : Pubkey) (c : Chain) : Prop where
+structure Good (pid cfg authority : Pubkey) (m : Nat) (c : Chain) : Prop where
   reward : IsReward c pid cfg
-  before : History.Before pid cfg c
+  before : History.Before pid cfg m c
   notSystem : pid ≠ systemProgId
   signer : IsAuthority c pid cfg authority
   order : QuoteInOrder c cfg
@@ -58,21 +58,21 @@ structure Good (pid cfg authority : Pubkey) (c : Chain) : Prop where
 theorem good {dep : Deployment} {c : Chain} {cfg authority : Pubkey} (backed : Backed dep cfg c)
     (addresses : ProgramAddresses dep) (reward : IsReward c dep.progId cfg) (alone : OwnAuthority c dep.progId cfg)
     (signer : IsAuthority c dep.progId cfg authority) (order : QuoteInOrder c cfg) :
-    Good dep.progId cfg authority c := by
-  obtain ⟨funds, books, inv⟩ := History.funds_of_backed backed addresses reward alone
+    ∃ m, Good dep.progId cfg authority m c := by
+  obtain ⟨m, funds, books, inv⟩ := History.funds_of_backed backed addresses reward alone
   have sound := (inv cfg).2 ((History.isReward_iff ..).mp reward).2
-  exact ⟨reward, ⟨books, fun _ => funds, fun _ => alone, fun _ => sound, backed.2.2.1⟩, backed.2.1, signer, order⟩
+  exact ⟨m, reward, ⟨books, fun _ => funds, fun _ => alone, fun _ => sound, backed.2.2.1⟩, backed.2.1, signer, order⟩
 
 /-- An instruction keeps a chain `Good`. `c` is the chain before it, `m` right after it, and `c'` once the accounts
 without lamports are gone. -/
-theorem Good.next {pid cfg authority : Pubkey} {c m c' : Chain} (ready : Good pid cfg authority c)
-    (books : History.Books pid m) (funds : IsReward m pid cfg → History.Funds pid cfg m)
+theorem Good.next {pid cfg authority : Pubkey} {floor : Nat} {c m c' : Chain} (ready : Good pid cfg authority floor c)
+    (books : History.Books pid m) (funds : IsReward m pid cfg → History.Funds pid cfg floor m)
     (live : ∀ k, (m.acctOrEmpty k).lamports ≠ 0 → c'.acctOrEmpty k = m.acctOrEmpty k)
     (dead : ∀ k, c'.acctOrEmpty k = m.acctOrEmpty k ∨
       (c'.acctOrEmpty k).owner ≠ pid ∧ (m.acctOrEmpty k).owner ≠ pid)
     (reward : IsReward c' pid cfg)
     (records : ∀ g, IsReward c' pid g → IsReward c pid g ∧ History.SameReward (rewardAt c g) (rewardAt c' g))
-    (rate : History.RateOk (rewardAt c' cfg)) (order : QuoteInOrder c' cfg) : Good pid cfg authority c' := by
+    (rate : History.RateOk (rewardAt c' cfg)) (order : QuoteInOrder c' cfg) : Good pid cfg authority floor c' := by
   have calm : ∀ k, History.Calm pid m c' k := fun k => by
     rcases dead k with same | ⟨now, was⟩
     · refine ⟨fun is => ⟨?_, by rw [same], ?_⟩, fun is => ?_⟩
@@ -95,8 +95,8 @@ theorem Good.next {pid cfg authority : Pubkey} {c m c' : Chain} (ready : Good pi
     rw [bump cfg reward] at mine
     exact ready.before.alone ready.reward g k (records g is).1 own mine
   have sound := (ready.before.sound ready.reward).same (records cfg reward).2 rate
-  have money : History.Funds pid cfg c' :=
-    History.funds_quiet books calm funds (fun k _ _ _ held => .same (live k held.live)) reward
+  have money : History.Funds pid cfg floor c' :=
+    History.funds_quiet books calm funds (fun _ _ k _ _ _ held _ => .same (live k held.live)) reward
   exact ⟨reward, ⟨History.books_calm books calm, fun _ => money, fun _ => alone, fun _ => sound,
     ready.before.program⟩, ready.notSystem, signer, order⟩
 
@@ -160,7 +160,7 @@ theorem after_keeps {op : UInt8} {n : Nat} {entry : Ptr → SolanaM Unit} (d : A
 
 /-! ### One claim -/
 
-theorem claim_works {c : Chain} {pid cfg authority r to : Pubkey} {rest : Bidders} (ready : Good pid cfg authority c)
+theorem claim_works {c : Chain} {pid cfg authority r to : Pubkey} {rest : Bidders} {floor : Nat} (ready : Good pid cfg authority floor c)
     (order : InOrder c cfg authority ((r, to) :: rest)) (is : OpenBid c pid cfg r)
     (settled : (epochAt c (bidAt c r).epochAcc).settled = 1) :
     ∃ d : ClaimQuote.Call, d.c = c ∧ d.pid = pid ∧ d.config.key = cfg ∧ d.receipt.key = r ∧ d.bidderTok.key = to ∧
@@ -243,7 +243,7 @@ theorem claim_works {c : Chain} {pid cfg authority r to : Pubkey} {rest : Bidder
     exact
       { srcOwner := held.token.1, mintOwner := mint.1, dstOwner := can.token.1.1,
         srcSize := held.token.2.1, mintSize := mint.2.1, dstSize := can.token.1.2.1,
-        mintInit := mint.2.2.1, mintDecimals := mint.2.2.2, srcInit := held.token.2.2,
+        mintInit := mint.2.2.1, mintDecimals := mint.2.2.2, srcInit := ready.order.unfrozen,
         dstInit := can.token.1.2.2, srcMint := held.mint_, dstMint := can.token.2.1,
         srcNative := funds.vaultPlain, dstNative := can.token.2.2, srcAuthority := same ▸ held.owner,
         noMatchingDelegate := .inl (by rw [held.noDelegate]; decide),
@@ -288,7 +288,7 @@ structure Effect (d : ClaimQuote.Call) (cfg r to : Pubkey) : Prop where
 
 theorem claim_effect {cfg authority r to : Pubkey} {rest : Bidders} (d : ClaimQuote.Call) (ok : d.ok)
     (here : d.config.key = cfg) (which : d.receipt.key = r) (into : d.bidderTok.key = to)
-    (signs : d.sg = [bidder d.c r]) (ready : Good d.pid cfg authority d.c)
+    (signs : d.sg = [bidder d.c r]) {floor : Nat} (ready : Good d.pid cfg authority floor d.c)
     (order : InOrder d.c cfg authority ((r, to) :: rest))
     (open_ : OpenBid d.c d.pid cfg r) : Effect d cfg r to := by
   have books := ready.before.books
@@ -590,11 +590,11 @@ theorem claim_effect {cfg authority r to : Pubkey} {rest : Bidders} (d : ClaimQu
 /-- After it the chain is as ready for the next claim as before, and one receipt is paid. -/
 theorem claim_leaves {pid cfg authority r to : Pubkey} {rest : Bidders} (d : ClaimQuote.Call) (ok : d.ok)
     (mine : d.pid = pid) (here : d.config.key = cfg) (which : d.receipt.key = r) (into : d.bidderTok.key = to)
-    (signs : d.sg = [bidder d.c r]) (ready : Good pid cfg authority d.c)
+    (signs : d.sg = [bidder d.c r]) {floor : Nat} (ready : Good pid cfg authority floor d.c)
     (order : InOrder d.c cfg authority ((r, to) :: rest))
     (open_ : ∀ b ∈ (r, to) :: rest, OpenBid d.c pid cfg b.1 ∧
       (epochAt d.c (bidAt d.c b.1).epochAcc).settled = 1) :
-    Good pid cfg authority d.after ∧ d.after.slot = d.c.slot ∧ Moved d.c d.after cfg [(r, to)] ∧
+    Good pid cfg authority floor d.after ∧ d.after.slot = d.c.slot ∧ Moved d.c d.after cfg [(r, to)] ∧
       InOrder d.after cfg authority rest ∧
       ∀ b ∈ rest, OpenBid d.after pid cfg b.1 ∧ bidAt d.after b.1 = bidAt d.c b.1 ∧
         lamports d.after b.1 = lamports d.c b.1 ∧ share d.after b.1 = share d.c b.1 ∧
@@ -699,7 +699,7 @@ theorem claim_leaves {pid cfg authority r to : Pubkey} {rest : Bidders} (d : Cla
     unfold rewardAt
     rw [data]
     exact .refl _
-  have good' : Good d.pid cfg authority d.after := by
+  have good' : Good d.pid cfg authority floor d.after := by
     have zeroed := History.claim_blank d ok
     have quiet : ∀ auth, IsAuthority d.c d.pid cfg auth → auth ∉ d.sg := fun auth is signed => by
       rw [signs, List.mem_singleton, authority_unique is ready.signer] at signed
@@ -723,11 +723,38 @@ theorem claim_leaves {pid cfg authority r to : Pubkey} {rest : Bidders} (d : Cla
         · cases List.mem_singleton.mp member
           rw [h] at keys
           simp at keys
-      refine ⟨?_, ?_⟩
+      -- a transfer leaves the vault as frozen as it was
+      have vaultState : (d.after.acctOrEmpty (rewardAt d.c cfg).quoteVault).splState =
+          (d.c.acctOrEmpty (rewardAt d.c cfg).quoteVault).splState := by
+        obtain ⟨_, _, held, _⟩ := (ready.before.funds ready.reward).accounts
+        have notR' : (rewardAt d.c cfg).quoteVault ≠ r := fun h => by
+          have own := vaultOwner
+          rw [h, rOwner] at own
+          exact program own
+        rw [eff.live _ notR']
+        have allowed := Proofs.ClaimQuote.onlyIf.1 d ok
+        have vaultIs' : (rewardAt d.c cfg).quoteVault = d.vault.key := by
+          rw [← here]
+          exact allowed.accounts.1.symm
+        rw [vaultIs'] at held ⊢
+        by_cases none : d.pay = 0
+        · refine congrArg ChainAcct.splState (Proofs.ClaimQuote.nothingElseChanges d ok _ fun listed => ?_)
+          rw [ite_eq_left none, List.append_nil] at listed
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+          rcases listed with h | h | h
+          · exact History.outside_keys held program allowed.config.2.1 h
+          · exact History.outside_keys held program allowed.receipt.1.2.1 h
+          · exact (d.apart_of_distinct allowed.count allowed.distinct (i := Percolator.Reward.Handlers.Claim.vault) (j := Percolator.Reward.Handlers.Claim.bidder)
+              (by decide)) h
+        · have only := (Proofs.ClaimQuote.tokensArrive d ok none).sourceByOwner held.noDelegate
+          exact only.2.2.2 108 (.inr (by decide))
+      refine ⟨?_, ?_, ?_⟩
       · rw [mintSame, mintNow, decimalsSame]
         exact mint
       · rw [vaultKey]
         exact (after_keeps d ok).2 _ ready.order.vault
+      · rw [vaultKey]
+        exact vaultState.trans ready.order.unfrozen
     refine ready.next (History.books_claim d ok program ready.notSystem books zeroed)
       (History.claim_money d ok ready.before zeroed quiet)
       (fun k alive => eff.live k fun h => alive (h ▸ eff.closed.2.1)) (fun k => ?_) eff.reward records ?_ order'
