@@ -64,7 +64,7 @@ theorem started : ∃ c : Chain, Start c ∧ ∀ {es : List TxEntry} {c' : Chain
   obtain ⟨c1, _, _, _, _, e1, s1, w1, built, free⟩ := afterInit
   obtain ⟨c2, _, _, _, _, e2, s2, w2, cf2, t2, chk2, pool2, voting⟩ := afterAdd c1 s1 w1 built (free _ (by decide))
   exact ⟨c2, ⟨s2, w2, cf2, t2, voting, chk2.trans (free _ (by decide)), pool2.trans (free _ (by decide))⟩,
-    fun rest => ⟨rfl, by decide, chain systemProgId, _, fresh, .entry assigned (.entry e1 (.entry e2 rest))⟩⟩
+    fun rest => ⟨rfl, by decide, chain systemProgId, _, starts_new, .entry assigned (.entry e1 (.entry e2 rest))⟩⟩
 
 theorem Start.atStart {c : Chain} (h : Start c) (k : Pubkey) (out : k ∉ [cfgKey, targetKey, chkKey, poolKey, user]) :
     c.acctOrEmpty k = (chain pid).acctOrEmpty k := h.world.rest k out
@@ -1565,7 +1565,7 @@ theorem twoPeople :
   have reach : ∀ {es : List TxEntry} {c' : Chain}, HistoryPath (EntryStep dep) { c4 with slot := 60 } es c' →
       Reached entry dep c' := fun rest => by
     obtain ⟨es', path⟩ := toSubmit rest
-    exact ⟨rfl, by decide, chain systemProgId, es', fresh, path⟩
+    exact ⟨rfl, by decide, chain systemProgId, es', starts_new, path⟩
   have stepA : EntryStep dep { c4 with slot := 60 } (.ours a.metas a.sg a.ix a.calls) a.committed := ac ▸ e5
   have stepB := stepped b bp bok
   have stepO := stepped o rfl ook

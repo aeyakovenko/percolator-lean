@@ -146,8 +146,8 @@ theorem votes : Reached dispatch dep vetoOpen ∧ Stepped dep vote1Call ∧ Step
   have later : Leads dep vote1Call.committed voted2 := by
     rw [vote1_leaves]
     exact ⟨_, .entry toVoted2 (.nil _)⟩
-  exact ⟨⟨rfl, by decide, _, _, unowned, toPassed.append toOpen⟩, first, second, third,
-    ⟨_, toOpen.append bothVotes⟩, ⟨rfl, by decide, _, _, unowned, toPassed⟩, between, later,
+  exact ⟨⟨rfl, by decide, _, _, starts_new, toPassed.append toOpen⟩, first, second, third,
+    ⟨_, toOpen.append bothVotes⟩, ⟨rfl, by decide, _, _, starts_new, toPassed⟩, between, later,
     vote1_ok, vote2_ok, veto_ok⟩
 
 /-- The premises of `AVetoHitsItsTarget`. -/
@@ -204,7 +204,7 @@ theorem tallyOfTwo : InRow dep (start systemProgId) [vote1Call, vote2Call] voted
     · change Leads dep vote2Call.committed voted2
       rw [vote2_leaves]
       exact ⟨_, .nil _⟩
-  have empty : OnChain dep (start systemProgId) := ⟨⟨rfl, by decide, _, _, unowned, .nil _⟩, by decide⟩
+  have empty : OnChain dep (start systemProgId) := ⟨⟨rfl, by decide, _, _, starts_new, .nil _⟩, by decide⟩
   have isProposal : IsProposal voted2 dep.progId vetoPropKey := by
     unfold IsProposal IsRecord
     decide +kernel

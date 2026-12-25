@@ -100,7 +100,8 @@ def dep : Deployment := Deployment.anyone abiGovPid dispatch
 theorem onlyItSigns : OnlyItSignsForTheVaults dep := by
   intro realm k ⟨bump, address⟩
   obtain ⟨-, -, -, -, off, -⟩ := tryFindPda_some_spec _ _ address
-  exact ⟨off, ⟨realm, bump, address⟩, fun signs => signs ⟨realm, bump, address⟩⟩
+  exact ⟨off, ⟨realm, bump, address⟩, fun signs => signs ⟨realm, bump, address⟩,
+    ?_, ?_⟩
 
 /-- A successful call that keys on the curve sign is a step of a history. -/
 theorem step {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (ours : d.pid = abiGovPid) (ok : d.ok)
@@ -192,6 +193,25 @@ theorem unowned (k : Pubkey) : ((start systemProgId).acctOrEmpty k).owner ≠ ab
         beq_false_of_ne (Ne.symm a5), beq_false_of_ne (Ne.symm a6), beq_false_of_ne (Ne.symm a8),
         beq_false_of_ne (Ne.symm a9), beq_false_of_ne (Ne.symm b1), beq_false_of_ne (Ne.symm b2),
         beq_false_of_ne (Ne.symm b3), beq_false_of_ne (Ne.symm b4)] at found
+
+/-- Every account has lamports before the first call. -/
+theorem funded {k : Pubkey} {a : ChainAcct} (found : (start systemProgId).accts k = some a) : a.lamports ≠ 0 := by
+  simp only [start, update, mkChain] at found
+  rcases Option.or_eq_some_iff.mp found with new | ⟨-, old⟩
+  · have all : ∀ x ∈ [blank abiRealmKey systemProgId GovRealm.size.toNat,
+        blank escrowKey systemProgId VoteEscrow.size.toNat, blank abiPropKey systemProgId GovProposal.size.toNat,
+        blank escrow2Key systemProgId VoteEscrow.size.toNat, blank vetoPropKey systemProgId GovProposal.size.toNat,
+        ⟨voter2Key, systemProgId, 5_000_000, mkZeroBytes 0, false⟩, mkSplTokAcct tok2Key voter2Key 400],
+        x.lamports ≠ 0 := by decide +kernel
+    exact all a (List.mem_of_find?_eq_some new)
+  · obtain ⟨e, seen, rfl⟩ := Option.map_eq_some_iff.mp old
+    have all : ∀ x ∈ [(abiOwnerKey, (⟨abiOwnerKey, systemProgId, 5_000_000, mkZeroBytes 0, false⟩ : ChainAcct)),
+        (abiOwnTokKey, mkSplTokAcct abiOwnTokKey abiOwnerKey 600), (abiMintKey, mkMintAcct 1000),
+        (abiVaultKey, mkSplTokAcct abiVaultKey abiEscAuthKey 0), (splTokenProgId, abiSplProgAcct),
+        (systemProgId, ⟨systemProgId, Pubkey.zero, 1, mkZeroBytes 0, true⟩)], x.2.lamports ≠ 0 := by decide +kernel
+    exact all e (List.mem_of_find?_eq_some seen)
+
+theorem starts_new : StartsNew abiGovPid (start systemProgId) := ⟨unowned, fun _ _ => funded⟩
 
 /-! ### The five calls -/
 
@@ -305,9 +325,9 @@ theorem historyPromisesNV : HistoryPromisesNV := by
   obtain ⟨voteStep, toVoted⟩ := move vote_ok vote_leaves rfl (by decide +kernel)
   have passStep : Stepped dep passCall := step _ rfl pass_ok nofun
   have reached : Reached dispatch dep opened :=
-    ⟨rfl, by decide, start systemProgId, _, unowned, .entry given (.entry toOpened (.nil _))⟩
+    ⟨rfl, by decide, start systemProgId, _, starts_new, .entry given (.entry toOpened (.nil _))⟩
   have reachedVote : Reached dispatch dep proposed :=
-    ⟨rfl, by decide, start systemProgId, _, unowned,
+    ⟨rfl, by decide, start systemProgId, _, starts_new,
       .entry given (.entry toOpened (.entry toLocked (.entry toProposed (.nil _))))⟩
   have toVote : ∃ between, HistoryPath (EntryStep dep) lockCall.committed between proposed := by
     rw [lock_leaves]

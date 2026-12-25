@@ -201,7 +201,7 @@ theorem kept_reached {P : ByteArray → Prop} (zeros : ∀ data, (∀ i, byteArr
               (rules.assignZeroInit dep.progId k a notOurs.symm (.inr ⟨b, before, ours⟩) found owned)
   have start : Kept P dep.progId c₀ := by
     intro k a found owned
-    refine absurd ?_ (fresh k)
+    refine absurd ?_ (fresh.unowned k)
     unfold Chain.acctOrEmpty
     rw [found]
     exact owned

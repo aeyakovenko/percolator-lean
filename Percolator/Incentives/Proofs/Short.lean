@@ -544,7 +544,7 @@ theorem short_of_reached (dep : Deployment) (c : Chain) (reached : Reached entry
   obtain ⟨same, notSystem, c₀, history, fresh, path⟩ := reached
   have start : Reached entry dep c₀ := ⟨same, notSystem, c₀, [], fresh, .nil c₀⟩
   have nothing : Short dep.progId c₀ :=
-    ⟨fun q pool => absurd pool.1 (fresh q), fun k chk => absurd chk.1 (fresh k)⟩
+    ⟨fun q pool => absurd pool.1 (fresh.unowned q), fun k chk => absurd chk.1 (fresh.unowned k)⟩
   have carry {a b es} (path : HistoryPath (EntryStep dep) a es b) :
       Reached entry dep a → Short dep.progId a → Short dep.progId b := by
     have one_ : ∀ {x y : Chain} {fs : List TxEntry}, Reached entry dep x → HistoryPath (EntryStep dep) x fs y →

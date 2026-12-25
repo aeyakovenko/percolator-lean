@@ -492,7 +492,7 @@ theorem theVaultHoldsEveryStake : TheVaultHoldsEveryStake := by
   intro dep c realm on alone is r vault
   have live := (OnChain.good on).1
   obtain ⟨⟨program, notSystem, c₀, _, fresh, path⟩, notToken⟩ := on
-  have none_ (k : Pubkey) : at_ dep.progId c₀ k = .none := look_foreign (fresh k)
+  have none_ (k : Pubkey) : at_ dep.progId c₀ k = .none := look_foreign (fresh.unowned k)
   have full : Full dep.progId c := full_of_path program notSystem notToken alone path
     (fun k there => absurd (none_ k) there)
     ⟨fun e _ there => (nomatch there.symm.trans (none_ e)), fun x _ there => (nomatch there.symm.trans (none_ x)),

@@ -765,6 +765,16 @@ theorem unowned (p : Pubkey) (notSystem : p = pid ∨ p = abiGovPid) (k : Pubkey
         rcases notSystem with rfl | rfl <;> rcases member with rfl | rfl | rfl | rfl | rfl | rfl <;>
           decide +kernel
 
+theorem starts_new (p : Pubkey) (notSystem : p = pid ∨ p = abiGovPid) :
+    StartsNew p (start systemProgId systemProgId) := by
+  refine ⟨unowned p notSystem, fun k a found => ?_⟩
+  change ((cfgAcct systemProgId :: others).find? fun x => x.key == k).or
+    ((Percolator.Governance.Proofs.Example.start systemProgId).accts k) = some a at found
+  rcases Option.or_eq_some_iff.mp found with here | ⟨-, there⟩
+  · have all : ∀ x ∈ cfgAcct systemProgId :: others, x.lamports ≠ 0 := by decide +kernel
+    exact all a (List.mem_of_find?_eq_some here)
+  · exact Percolator.Governance.Proofs.Example.funded there
+
 /-! ### After `AddTarget`: the rate proposal passes and is applied -/
 
 theorem clockOf {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) (ok : d.ok) :
@@ -1048,11 +1058,11 @@ theorem oneHistory : ∃ (inc gov : Deployment) (d₁ d₂ : AddTarget) (f : Per
   obtain ⟨⟨_, incLater⟩, ⟨_, govLater⟩⟩ := joinedSees applyAt
   exact ⟨I, G, d, d₂, f, r, again, start systemProgId systemProgId, _,
     fun k => ⟨unowned _ (.inl rfl) k, unowned _ (.inr rfl) k⟩, whole,
-    ⟨rfl, by decide, _, _, unowned _ (.inl rfl), incPath⟩,
-    ⟨⟨rfl, by decide, _, _, unowned _ (.inr rfl), govPath⟩, show abiGovPid ≠ splTokenProgId by decide⟩,
+    ⟨rfl, by decide, _, _, starts_new _ (.inl rfl), incPath⟩,
+    ⟨⟨rfl, by decide, _, _, starts_new _ (.inr rfl), govPath⟩, show abiGovPid ≠ splTokenProgId by decide⟩,
     names, passed, joined, .target d joined rfl names rfl, at_ ▸ taccts, fok, rfl, later, cfgKey_, sameNumber, rfl,
-    refused, rc, rc ▸ ⟨rfl, by decide, _, _, unowned _ (.inl rfl), incLater⟩,
-    rc ▸ ⟨⟨rfl, by decide, _, _, unowned _ (.inr rfl), govLater⟩, show abiGovPid ≠ splTokenProgId by decide⟩,
+    refused, rc, rc ▸ ⟨rfl, by decide, _, _, starts_new _ (.inl rfl), incLater⟩,
+    rc ▸ ⟨⟨rfl, by decide, _, _, starts_new _ (.inr rfl), govLater⟩, show abiGovPid ≠ splTokenProgId by decide⟩,
     .rate r rjoined (rcfg.trans cfgKey_.symm) rnames rfl,
     by rw [rnumber, zero]; decide, rc ▸ rpath, acfg.trans rcfg.symm, anumber.trans rnumber.symm, apid, arefused⟩
 

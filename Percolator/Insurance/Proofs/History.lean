@@ -285,7 +285,7 @@ theorem carry {dep : Deployment} (program : dep.entrypoint = dispatch) (notSyste
 
 theorem reached_good {dep : Deployment} (reached : Reached dispatch dep c) : Good dep.progId c := by
   obtain ⟨program, notSystem, c₀, _, fresh, path⟩ := reached
-  have none_ (k : Pubkey) : at_ dep.progId c₀ k = .none := look_foreign (fresh k)
+  have none_ (k : Pubkey) : at_ dep.progId c₀ k = .none := look_foreign (fresh.unowned k)
   refine (carry program notSystem (fun _ => True) (fun _ => True) (fun _ _ _ _ _ _ _ _ _ _ => trivial)
     (fun _ _ _ _ => trivial) path (fun _ _ => trivial) ⟨?_, ?_, ?_⟩ trivial).1
   · exact fun k there => absurd (none_ k) there
@@ -396,7 +396,7 @@ theorem poolRulesStay : PoolRulesStay := by
 theorem pool_real {dep : Deployment} {k : Pubkey} (reached : Reached dispatch dep c) (isPool : IsPool c dep.progId k) :
     k ≠ Pubkey.zero := by
   obtain ⟨program, notSystem, c₀, _, fresh, path⟩ := reached
-  have nothing (k : Pubkey) : at_ dep.progId c₀ k = .none := look_foreign (fresh k)
+  have nothing (k : Pubkey) : at_ dep.progId c₀ k = .none := look_foreign (fresh.unowned k)
   have good : Good dep.progId c₀ := by
     refine ⟨fun k there => absurd (nothing k) there, fun k R seen => ?_, fun k P seen => ?_⟩
     · cases (nothing k).symm.trans seen

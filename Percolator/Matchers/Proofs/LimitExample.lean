@@ -166,6 +166,13 @@ theorem fresh (k : Pubkey) : ((chain systemProgId).acctOrEmpty k).owner ≠ dep.
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl | rfl <;> (dsimp only; decide +kernel)
 
+/-- A history can start here: every account has lamports. -/
+theorem starts_new : StartsNew dep.progId (chain systemProgId) := by
+  refine ⟨fresh, fun k a found => ?_⟩
+  rw [chain, WitnessAuto.mkChain_accts] at found
+  have all : ∀ x ∈ [bookAcct systemProgId, dexAcct, portfolioAcct, sysvarAcct], x.lamports ≠ 0 := by decide +kernel
+  exact all a (List.mem_of_find?_eq_some found)
+
 def initCall : Init where
   c := chain pid
   pid := pid
@@ -335,7 +342,7 @@ theorem someQuote : Audit.SomeQuote := by
           (mostFor (Place.order (Request.readBytes placeData)) (MatcherRequest.row quoteData 0))
         decide +kernel
   have reached : Reached entry dep quoteCall.c :=
-    ⟨rfl, by decide, chain systemProgId, _, fresh,
+    ⟨rfl, by decide, chain systemProgId, _, starts_new,
       .entry assigned (.entry (stepped initCall rfl ok1) (.entry (stepped placeCall rfl ok2) (.nil _)))⟩
   have ok3 : quoteCall.ok := quoteWorks dep quoteCall reached rfl band allowed3
   obtain ⟨slot_, attributed, _⟩ := limitAndSize quoteCall ok3
