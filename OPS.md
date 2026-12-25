@@ -18,15 +18,15 @@ holds old and new code side by side, so it gets no number.
 | Programs | Done | Code | Promises |
 |---|---:|---:|---:|
 | Core | 23 of 23 | 4,107 | 3,809 |
-| Insurance | 9 of 9 | 991 | 1,161 |
+| Insurance | 9 of 9 | 992 | 1,164 |
 | Governance | 10 of 10 | 813 | 693 |
-| Incentives | 14 of 14 | 1,721 | 1,165 |
-| Reward | 5 of 5 | 1,105 | 1,153 |
+| Incentives | 14 of 14 | 1,742 | 1,197 |
+| Reward | 5 of 5 | 1,129 | 1,214 |
 | OracleAdapter, EwmaOracle | 5 of 5 | 2,042 | 1,284 |
 | PropAmm, LimitBook | 9 of 9 | 1,931 | 807 |
-| **All finished** | | **10,924** | **10,072** |
+| **All finished** | | **10,970** | **10,168** |
 
-For comparison, their proofs, which nobody has to read: 176,618 lines.
+For comparison, their proofs, which nobody has to read: 178,566 lines.
 <!-- end lines -->
 
 ## The operations
