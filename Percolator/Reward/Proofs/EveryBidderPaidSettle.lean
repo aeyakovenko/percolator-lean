@@ -138,7 +138,7 @@ theorem Flagged.step {dep : Deployment} (same : dep.entrypoint = Percolator.Rewa
 
 theorem flagged_of_backed {dep : Deployment} {c : Chain} {cfg : Pubkey} (backed : Backed dep cfg c) :
     Flagged dep.progId c := by
-  obtain ⟨same, notSystem, program, c₀, history, fresh, path⟩ := backed
+  obtain ⟨same, notSystem, program, c₀, history, _, fresh, path⟩ := backed
   have none : ∀ k, ¬ History.Tagged c₀ dep.progId k := fun k is => fresh k is.1
   have inv : History.Inv dep.progId c₀ := fun k =>
     ⟨fun own => absurd own (fresh k), fun looks => absurd looks.1 (fresh k)⟩
@@ -174,13 +174,13 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
     (open_ : ∀ b ∈ all, OpenBid c dep.progId cfg b.1) (running : (rewardAt c cfg).activeQuote ≠ 0)
     (over : (epochAt c (rewardAt c cfg).activeEpochAcc).endSlot.toNat ≤ c.slot.toNat) :
     ∃ s : SettleEpoch.Call, s.c = c ∧ s.pid = dep.progId ∧ s.config.key = cfg ∧ s.sg = [] ∧ s.ok ∧
-      s.after.slot = c.slot ∧ Good dep.progId cfg authority s.after ∧ InOrder s.after cfg authority all ∧
+      s.after.slot = c.slot ∧ (∃ m, Good dep.progId cfg authority m s.after) ∧ InOrder s.after cfg authority all ∧
       vaultHolds s.after cfg = vaultHolds c cfg ∧
       ∀ b ∈ all, OpenBid s.after dep.progId cfg b.1 ∧ bidAt s.after b.1 = bidAt c b.1 ∧
         (epochAt s.after (bidAt c b.1).epochAcc).settled = 1 ∧ share s.after b.1 = share c b.1 ∧
         (share c b.1 ≠ 0 → tokens s.after b.2 = tokens c b.2) := by
-  have ready := good backed addresses reward alone signer quote
-  obtain ⟨funds, books, -⟩ := History.funds_of_backed backed addresses reward alone
+  obtain ⟨floor, ready⟩ := good backed addresses reward alone signer quote
+  obtain ⟨_, funds, books, -⟩ := History.funds_of_backed backed addresses reward alone
   have sound := ready.before.sound reward
   have program := ready.before.program
   have apart : (rewardAt c cfg).targetMint = InitReward.wrappedSol →
@@ -246,27 +246,27 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
     · have solS : s.sol := sol
       rw [ite_eq_left solS]
       refine ⟨?_, (bids.incinerator sol).1⟩
-      have above := funds.sol e isEpoch ofCfg unsettled sol
+      have above := (funds.sol e isEpoch ofCfg unsettled sol).1
       change SplUnwrap.UnwrapReady c escrow burn authority s.epoch.before.totalBids
       rw [burnSol sol]
       exact
         { source := ⟨held.token.1, held.token.2.1, rfl⟩,
-          initialized := fun zero =>
-            absurd ((show byteArrayRead (c.acctOrEmpty escrow).data 108 = 1 from held.token.2.2).symm.trans zero)
-              (by decide),
+          initialized := fun zero => by
+            rcases held.token.2.2 with state | state <;>
+              exact absurd (state.symm.trans (show (c.acctOrEmpty escrow).splState = 0 from zero)) (by decide),
           native := funds.escrowKind.mpr sol, allowed := allowedBy,
           balance := UInt64.le_iff_toNat_le.mpr counted,
           lamports := ⟨UInt64.le_iff_toNat_le.mpr (Nat.le_of_lt above), (bids.incinerator sol).1.2.2⟩ }
     · have solS : ¬ s.sol := sol
       rw [ite_eq_right solS]
-      obtain ⟨mintOwner, mintSize, initialized, -, -, supply⟩ := bids.mint sol some_
+      obtain ⟨mintOwner, mintSize, initialized, -, -, supply, thawed⟩ := bids.mint sol some_
       change SplBurn.BurnReady c escrow burn authority s.epoch.before.totalBids
       rw [burnMint sol]
       have plain : (c.acctOrEmpty escrow).splIsNative = 0 :=
         Classical.byContradiction fun native => sol (funds.escrowKind.mp native)
       exact
         { source := ⟨held.token.1, held.token.2.1, held.mint_⟩, mintAccount := ⟨mintOwner, mintSize⟩,
-          initialized := ⟨initialized, held.token.2.2⟩, native := plain, allowed := allowedBy,
+          initialized := ⟨initialized, thawed⟩, native := plain, allowed := allowedBy,
           balance := UInt64.le_iff_toNat_le.mpr counted,
           supply := UInt64.le_iff_toNat_le.mpr (Nat.le_trans counted supply) }
   have allowed := Proofs.SettleEpoch.onlyIf s ok
@@ -358,7 +358,7 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
       · have isEscrow : k = escrow := which.elim id fun h => absurd sol h.1
         rw [isEscrow]
         have moved := unwrapped sol some_
-        have above := funds.sol e isEpoch ofCfg unsettled (solIs.mp sol)
+        have above := (funds.sol e isEpoch ofCfg unsettled (solIs.mp sol)).1
         change s.epoch.before.totalBids.toNat < (c.acctOrEmpty escrow).lamports.toNat at above
         have spent := moved.spent
         have alive : (s.committed.acctOrEmpty escrow).lamports ≠ 0 := fun zero => by
@@ -429,7 +429,7 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
     rw [vaultSame, vaultNow]
     rfl
   -- the chain is good for the claims
-  have good' : Good dep.progId cfg authority s.after := by
+  have good' : Good dep.progId cfg authority floor s.after := by
     have zeroed := History.settle_blank s ok
     have records : ∀ g, IsReward s.after dep.progId g →
         IsReward c dep.progId g ∧ History.SameReward (rewardAt c g) (rewardAt s.after g) := by
@@ -460,7 +460,7 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
       rw [now, lowest]
       exact ⟨bounds.1, bounds.2.1⟩
     have order' : QuoteInOrder s.after cfg := by
-      refine ⟨?_, ?_⟩
+      refine ⟨?_, ?_, ?_⟩
       · rw [mintSame, decimalsSame]
         have was := quote.mint
         dsimp only at was ⊢
@@ -483,6 +483,8 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
         exact was
       · rw [vaultSame, vaultNow]
         exact quote.vault
+      · rw [vaultSame, vaultNow]
+        exact quote.unfrozen
     exact ready.next (History.books_settle s ok program books zeroed)
       (History.settle_money s ok ready.before zeroed) (fun k _ => (looks k).2.2.1) (fun k => .inl (looks k).2.2.1)
       reward' records rate order'
@@ -588,7 +590,7 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
       unfold tokens at room ⊢
       rw [still, paid]
       exact room
-  refine ⟨s, rfl, rfl, rfl, rfl, ok, (after_keeps s ok).1, good', order', holds, fun b member => ?_⟩
+  refine ⟨s, rfl, rfl, rfl, rfl, ok, (after_keeps s ok).1, ⟨floor, good'⟩, order', holds, fun b member => ?_⟩
   obtain ⟨open', settled, shares⟩ := each b member
   refine ⟨open', said b member, settled, shares, fun owed => ?_⟩
   obtain ⟨l, still, -⟩ := receiving b member owed

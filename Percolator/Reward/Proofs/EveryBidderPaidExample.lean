@@ -91,7 +91,7 @@ theorem met {c : Chain} {s : Nat} (state : State c 200 cfg₃ (ep₃ 500000) 500
     · rw [cfg, fEscrow]
       cases K with | mk w => cases w <;> decide +kernel
   have isEpoch : IsEpochOf c dep.progId wConfig wEpoch := ⟨state.epoch.is, by rw [ep]; rfl⟩
-  refine ⟨⟨state.backed, addresses, state.config.is, state.alone, ?_, ⟨?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩,
+  refine ⟨⟨state.backed, addresses, state.config.is, state.alone, ?_, ⟨?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩,
     ⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩,
     by rw [cfg, fTarget], by rw [ep]; rfl, s₁, s₂⟩
   · unfold IsAuthority
@@ -101,6 +101,8 @@ theorem met {c : Chain} {s : Nat} (state : State c 200 cfg₃ (ep₃ 500000) 500
     cases K with | mk w => cases w <;> decide +kernel
   · rw [cfg, fVault]
     exact state.vault_.plain
+  · rw [cfg, fVault]
+    exact state.vault_.init
   · rw [cfg, fEpoch, fEscrow, fTarget]
     cases K with | mk w => cases w <;> decide +kernel
   · intro _
@@ -117,7 +119,7 @@ theorem met {c : Chain} {s : Nat} (state : State c 200 cfg₃ (ep₃ 500000) 500
         byteArrayRead (c₂.acctOrEmpty tMint).data 45 = 1 ∧ (c₂.acctOrEmpty tMint).lamports ≠ 0 ∧
         (c₂.acctOrEmpty tMint).executable = false ∧ 500000 ≤ (c₂.acctOrEmpty tMint).splSupply.toNat := by
       cases K with | mk v => cases v <;> decide +kernel
-    exact m
+    exact ⟨m.1, m.2.1, m.2.2.1, m.2.2.2.1, m.2.2.2.2.1, m.2.2.2.2.2, state.escrow_.init⟩
   · intro sol
     have w : K.wrapped = true := Classical.byContradiction fun w => by
       rw [cfg, fTarget, show tMint = InitReward.wTargetMint from ite_eq_right w] at sol

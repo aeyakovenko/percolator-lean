@@ -71,16 +71,19 @@ theorem ownedByUs₂ (g : Pubkey) (owned : (c₂.acctOrEmpty g).owner = wPid) : 
   exact absurd (this.symm.trans owned) (nobody g)
 
 theorem toSetUp (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVaultKey ≠ true) :
-    ∃ es, HistoryPath (MoneyStep dep wConfig) c₀ es c₂ := by
-  have rule : CalleeKeepsTokenRule dep cpi :=
-    Percolator.Reward.Proofs.ClaimArrivesWitness.keeps_token_rule dep fun cannot => by
+    ∃ es, HistoryPath (MoneyStep dep wConfig wFloor) c₀ es c₂ := by
+  have rule : CalleeKeepsTokenRule dep c₁.rent cpi :=
+    Percolator.Reward.Proofs.ClaimArrivesWitness.keeps_token_rule dep _ fun cannot => by
       rcases cannot with ⟨-, seeds, matched⟩ | ⟨_, no⟩
       · exact vault seeds matched
       · exact no trivial
+  have blankStart : ¬ IsReward c₀ wPid wConfig := by
+    unfold IsReward IsRecord
+    kinds
   have blankConfig : ¬ IsReward c₁ wPid wConfig := by
     unfold IsReward IsRecord
     kinds
-  have initStep : MoneyStep dep wConfig c₁ (.ours init.metas init.sg init.ix init.calls) c₂ := by
+  have initStep : MoneyStep dep wConfig wFloor c₁ (.ours init.metas init.sg init.ix init.calls) c₂ := by
     obtain ⟨post, ran⟩ := initOk
     have committed : init.committed = commitIx c₁ init.metas init.sg post := by
       unfold Attempt.committed
@@ -89,12 +92,17 @@ theorem toSetUp (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVa
     have calls : post.cpiCalls = init.calls := by
       unfold Attempt.calls
       rw [ran]
+    refine ⟨?_, fun reward => absurd reward blankConfig, fun _ _ => ⟨fun was => absurd was blankConfig, fun _ => by
+      change wFloor ≤ (c₂.acctOrEmpty (rewardAt c₂ wConfig).targetEscrow).lamports.toNat
+      unfold wFloor
+      kinds⟩⟩
     refine ⟨cpi, [], fun _ _ => none, post, ⟨rule, fun _ _ _ _ _ _ isReward => absurd isReward blankConfig⟩,
       init.policy, fun k listed => .inl (signs k ?_), init.fits, unlinked_nil, ran, calls,
       initLeaves.symm.trans committed⟩
     obtain rfl := List.mem_singleton.mp (show k ∈ [wConfig] from listed)
     exact List.mem_cons_self
-  exact ⟨_, .entry (show MoneyStep dep wConfig c₀ (.other systemProgId) c₁ from madeStep) <|
+  exact ⟨_, .entry (show MoneyStep dep wConfig wFloor c₀ (.other systemProgId) c₁ from
+      ⟨madeStep, fun reward => absurd reward blankStart, fun reward => absurd reward blankConfig⟩) <|
     .entry initStep (.nil _)⟩
 
 /-- `StartEpoch` opens the epoch: Core's 500,000 arrives in the vault, and the bidder's accounts stay. -/
@@ -147,9 +155,10 @@ theorem opened (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVau
   have step := step_of start startOk vault rfl rfl rfl (fun k listed => by
     obtain rfl := List.mem_singleton.mp (show k ∈ [wEpoch] from listed)
     exact List.mem_cons_of_mem _ List.mem_cons_self) old
+    (show IsReward c₂ wPid wConfig by unfold IsReward IsRecord; kinds) (by kinds) rfl rfl
   obtain ⟨es, path⟩ := toSetUp vault
   have began : Began dep c₂ := ⟨rfl, notSystem, notToken, c₀, es, nobody, forget path⟩
-  have blank := Percolator.Reward.Proofs.History.step_blank rfl notSystem (EntryStepWhere.step step)
+  have blank := Percolator.Reward.Proofs.History.step_blank rfl notSystem (EntryStepWhere.step step.1)
     (Percolator.Reward.Proofs.History.inv_of_began began)
   have mine : ∀ k ∈ [wConfig, wEpoch, abiDexKey, abiWMktKey, abiVaultKey, abiWDestKey],
       k ∈ ourKeys ∨ (c₂.acctOrEmpty k).owner ≠ wPid := by kinds
@@ -170,7 +179,7 @@ theorem opened (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVau
     kinds
   refine ⟨start.committed, ?_, fun k listed => others k ?_⟩
   · exact
-      { path := longer ⟨es, path⟩ step, time := slot,
+      { path := longer ⟨es, path⟩ step, time := slot, rent := keeps_rent start startOk, bump := by first | rfl | kinds,
         sized := sized_of configIs epochIs vaultNow escrow source bidderQuote fun k listed => by
           refine congrArg (·.data.size) (others k ?_)
           simp only [List.mem_cons, List.not_mem_nil, or_false] at listed ⊢
@@ -352,7 +361,7 @@ theorem bidding (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVa
     rwa [shape.sent.2, state.escrow_.mint_] at this
   have lamportsNow :
       (bid.committed.acctOrEmpty wSource).lamports.toNat = 1000 + (if K.wrapped then s - a.toNat else 0) ∧
-      (bid.committed.acctOrEmpty wTargetEscrow).lamports.toNat = 1000 + (if K.wrapped then e + a.toNat else 0) := by
+      (bid.committed.acctOrEmpty wTargetEscrow).lamports.toNat = 1000000 + (if K.wrapped then e + a.toNat else 0) := by
     have src := state.sourceLamports
     have dst := state.escrowLamports
     by_cases w : K.wrapped = true
@@ -448,7 +457,8 @@ theorem bidding (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVa
     exact was
   refine ⟨bid.committed, ?_, ⟨receiptIs, by rw [receiptKept]; exact receiptAfter⟩, ?_, frame⟩
   · exact
-      { path := path, time := time,
+      { path := path, time := time, rent := (keeps_rent bid ok).trans state.rent,
+        bump := by first | exact state.bump | rfl | kinds,
         sized := sized_of configIs epochIs vaultNow escrowNow sourceNow quoteNow fun k listed => by
           have inside : k ∈ [wConfig, tMint, splTokenProgId, wBidder, wAuthority, abiWMintKey, abiWDestKey,
               wBidderQuote] := by

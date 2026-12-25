@@ -12,7 +12,7 @@ namespace Percolator.Reward.Proofs.History
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.Reward Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
 
-variable {cfg : Pubkey}
+variable {cfg : Pubkey} {m : Nat}
 
 /-- The authority that pays a claim signed from outside, or is the address of this claim's reward. -/
 theorem paid_by (d : Audit.ClaimQuote.Call) (ok : d.ok) (some_ : d.pay ≠ 0) :
@@ -37,10 +37,10 @@ theorem paid_by (d : Audit.ClaimQuote.Call) (ok : d.ok) (some_ : d.pay ≠ 0) :
     pubkeyToBytes (x.key Claim.authority) at derived
   rwa [r.named.config, r.named.authority, r.saw.program, bump] at derived
 
-theorem claim_money (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pid cfg d.c)
+theorem claim_money (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pid cfg m d.c)
     (zeroed : Blank d.pid d.c d.committed)
     (quiet : ∀ auth, IsAuthority d.c d.pid cfg auth → auth ∉ d.sg)
-    (reward : IsReward d.committed d.pid cfg) : Funds d.pid cfg d.committed := by
+    (reward : IsReward d.committed d.pid cfg) : Funds d.pid cfg m d.committed := by
   have allowed := ClaimQuote.onlyIf.1 d ok
   have owes := ClaimQuote.owesLess d ok
   have closes := ClaimQuote.closesTheReceipt d ok
@@ -92,7 +92,7 @@ theorem claim_money (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pi
     exact derived
   -- a token account that the reward's address holds only grows, unless it is this reward's vault that pays
   have tokens : ∀ k mint, Held (d.c.acctOrEmpty k) mint auth → (d.pay ≠ 0 → k ≠ d.vault.key) →
-      Grows (d.c.acctOrEmpty k) (d.committed.acctOrEmpty k) := by
+      Grows m (d.c.acctOrEmpty k) (d.committed.acctOrEmpty k) := by
     intro k mint held notSource
     by_cases isBidder : k = d.bidder.key
     · subst isBidder
@@ -194,7 +194,7 @@ theorem claim_money (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pi
       heldV.live ((only.2.2.1 plain).symm.trans zero)
     have kept := heldV.balance only lives
     exact ⟨kept.1, left_, kept.2.trans plain⟩
-  have escrow : Grows (d.c.acctOrEmpty (rewardAt d.c d.config.key).targetEscrow)
+  have escrow : Grows m (d.c.acctOrEmpty (rewardAt d.c d.config.key).targetEscrow)
       (d.committed.acctOrEmpty (rewardAt d.c d.config.key).targetEscrow) :=
     tokens _ _ heldE fun _ same => sound.quoteVault (same.trans allowed.accounts.1)
   obtain ⟨newE, moreE, paidE, markE⟩ := escrow _ _ heldE
@@ -218,7 +218,8 @@ theorem claim_money (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pi
       exact absurd (one_kind (h ▸ isE : IsEpoch d.committed d.pid d.config.key) is) (by decide)
     have at_ := out.epoch (free e notConf notRec)
     exact ⟨at_.1.mp isE, at_.2 (at_.1.mp isE)⟩
-  refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg open_ => ?_, fun e isE ofCfg open_ sol => ?_⟩
+  refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg open_ => ?_, fun sol => ?_,
+    fun e isE ofCfg open_ sol => ?_⟩
   · unfold IsAuthority at isAuth ⊢
     rw [after, owes.1]
     exact isAuth
@@ -266,11 +267,16 @@ theorem claim_money (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pi
     refine ⟨?_, was_.2⟩
     unfold escrowHolds at was_ ⊢
     rw [targetSame.2]
-    exact Nat.le_trans was_.1 moreE
+    refine moreE.covers was_.1 fun native => ?_
+    exact (funds.sol e before_ ofCfg open_ (funds.escrowKind.mp native)).2
+  · rw [targetSame.1] at sol
+    rw [targetSame.2]
+    exact Nat.le_trans (funds.backing sol) paidE
   · obtain ⟨before_, at_⟩ := old e isE
     rw [at_] at ofCfg open_ ⊢
     rw [targetSame.1] at sol
     rw [targetSame.2]
-    exact Nat.lt_of_lt_of_le (funds.sol e before_ ofCfg open_ sol) paidE
+    have old_ := funds.sol e before_ ofCfg open_ sol
+    exact ⟨Nat.lt_of_lt_of_le old_.1 paidE, Nat.le_trans old_.2 paidE⟩
 
 end Percolator.Reward.Proofs.History

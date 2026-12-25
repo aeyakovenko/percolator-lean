@@ -15,9 +15,10 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.Core.Abi
 
 /-- Where only the balance rose, the rule holds whoever signed. -/
-theorem rule_of_balance {signers : List Pubkey} {a b : ChainAcct} (init : a.isInitSplTokenV1)
+theorem rule_of_balance {look : Pubkey → ChainAcct} {rentMin : Nat} {signers : List Pubkey} {a b : ChainAcct}
+    (init : a.isInitSplTokenV1)
     (only : Percolator.Core.Audit.OnlyBalance a b) (plain : a.splIsNative = 0)
-    (more : a.splAmount.toNat ≤ b.splAmount.toNat) : SplTokenV1AcctRuleFull signers a (some b) := by
+    (more : a.splAmount.toNat ≤ b.splAmount.toNat) : TokenAccountRule look rentMin signers a (some b) := by
   obtain ⟨owner, size, lamports, bytes⟩ := only
   have byte (i : Nat) (out : i < 64 ∨ 72 ≤ i) : byteArrayRead b.data i = byteArrayRead a.data i := bytes i out
   have word (o : Nat) (out : o + 4 ≤ 64 ∨ 72 ≤ o) : byteArrayReadU32 b.data o = byteArrayReadU32 a.data o := by
@@ -30,9 +31,11 @@ theorem rule_of_balance {signers : List Pubkey} {a b : ChainAcct} (init : a.isIn
       rw [word q (by omega), word (q + 4) (by omega)]
     unfold byteArrayReadPubkey
     rw [long o (by omega), long (o + 8) (by omega), long (o + 16) (by omega), long (o + 24) (by omega)]
-  refine .inl ⟨b, rfl, ⟨owner.trans init.1, size.trans init.2.1, (byte 108 (by omega)).trans init.2.2⟩,
-    key 0 (by omega), key 32 (by omega), word 72 (by omega), key 76 (by omega), word 129 (by omega),
-    key 133 (by omega), more, Nat.le_of_eq (congrArg UInt64.toNat (lamports plain).symm), word 109 (by omega)⟩
+  exact .inl ⟨b, rfl,
+    ⟨⟨owner.trans init.1, size.trans init.2.1, .inl ((byte 108 (by omega)).trans init.2.2)⟩, key 0 (by omega),
+      key 32 (by omega), word 72 (by omega), key 76 (by omega), word 129 (by omega), key 133 (by omega),
+      word 109 (by omega), Nat.le_of_eq (congrArg UInt64.toNat (lamports plain).symm), .inl (byte 108 (by omega)),
+      .inl more, fun native => absurd plain native⟩⟩
 
 theorem ofFn_memory (mem : UInt64 → UInt8) (n : Nat) (p : UInt64) :
     List.ofFn (fun i : Fin n => mem (p + UInt64.ofNat i.val)) = memReadBytes mem p n := by
@@ -69,9 +72,9 @@ theorem destPaid (d : Percolator.Core.Audit.PotPayout.Call .reward) (ok : d.ok)
   rw [destOld, destKey] at bytes arrived
   exact ⟨bytes, Nat.le_trans (Nat.le_add_right ..) (Nat.le_of_eq arrived.symm)⟩
 
-theorem keeps_token_rule (d : Deployment)
+theorem keeps_token_rule (d : Deployment) (rent : RentSysvar)
     (vaultSigns : ¬ ExternalCannotSign d.isOffCurve d.isProgPda d.userSigns abiVaultKey) :
-    CalleeKeepsTokenRule d cpi := by
+    CalleeKeepsTokenRule d rent cpi := by
   intro mem mem' inv known run
   unfold cpi at run
   by_cases here : memReadPubkey mem inv.progKeyPtr = abiVaultPid
@@ -87,8 +90,8 @@ theorem keeps_token_rule (d : Deployment)
     exact absurd (congrArg Prod.fst run) (show (1 : UInt64) ≠ 0 by decide)
   rw [ite_eq_left shown] at run
   obtain rfl : written mem inv = mem' := congrArg Prod.snd run
-  refine ⟨[abiVaultKey], fun s listed => .inr (List.mem_singleton.mp listed ▸ vaultSigns),
-    fun info member _ init => ?_⟩
+  refine ⟨[abiVaultKey], fun s listed => .inr (.inl (List.mem_singleton.mp listed ▸ vaultSigns)),
+    fun info member allows => ?_⟩
   obtain ⟨i, a, declared, at_i⟩ := indexed shown member
   have snapshot := at_ shown declared at_i
   have length := shown.lengths info member
@@ -122,11 +125,32 @@ theorem keeps_token_rule (d : Deployment)
     simp only [cpiSnapshot, CpiAccountSnapshot.of] at bytes
     refine ByteArray.ext (Array.toList_inj.mp ?_)
     rw [← bytes, show (cpiChainAcct mem info).data.data.toList = _ from Array.toList_ofFn, ofFn_memory, ← length]
-  have sized : (chain.acctOrEmpty a.1).data.size = 165 := dataWas ▸ init.2.1
+  -- the call may write no mint: the one mint it passes is read-only
+  have notMint : ∀ a ∈ claimAccounts, ∀ w ∈ claimAccounts, w.2.1 = true → w.1 = (chain.acctOrEmpty a.1).key →
+      (chain.acctOrEmpty a.1).data.size ≠ 82 := by decide +kernel
+  have mayWrite : ∃ w ∈ claimAccounts, w.2.1 = true ∧ w.1 = (chain.acctOrEmpty a.1).key := by
+    unfold cpiMetaAllowsWrite at allows
+    split at allows
+    · exact nomatch allows
+    obtain ⟨m, listed, both⟩ := List.any_eq_true.mp allows
+    rw [Bool.and_eq_true] at both
+    have inMetas := List.mem_map_of_mem
+      (f := fun m : CpiAccountMeta => (memReadBytes mem m.pubkeyPtr 32, m.isWritable, m.isSigner)) listed
+    rw [shown.metas] at inMetas
+    obtain ⟨w, inList, same⟩ := List.mem_map.mp inMetas
+    refine ⟨w, inList, (congrArg (·.2.1) same).trans both.1, pubkeyToBytes_injective ?_⟩
+    have key := congrArg (·.key) snapshot
+    simp only [cpiSnapshot, CpiAccountSnapshot.of] at key
+    rw [show pubkeyToBytes w.1 = _ from congrArg Prod.fst same, ← key, memReadBytes_32_eq_pubkeyToBytes_mem,
+      memReadBytes_32_eq_pubkeyToBytes_mem, (memEq32_iff_memReadPubkey ..).mp both.2]
+  obtain ⟨w, inList, writes, isKey⟩ := mayWrite
+  refine ⟨fun live => ?_, fun mint =>
+    absurd (dataWas ▸ mint.2.1) (notMint a (List.mem_of_getElem? declared) w inList writes isKey)⟩
+  have sized : (chain.acctOrEmpty a.1).data.size = 165 := dataWas ▸ live.2.1
   have which : ∀ a ∈ claimAccounts, (chain.acctOrEmpty a.1).data.size = 165 →
       ((chain.acctOrEmpty a.1).splOwner = abiVaultKey) ∨ (a.1 = abiWDestKey ∧ a.2.1 = true) := by decide +kernel
   rcases which a (List.mem_of_getElem? declared) sized with isVault | ⟨isDest, writable⟩
-  · refine .inr (.inl ?_)
+  · refine .inr (.inl (.inl ?_))
     change byteArrayReadPubkey (cpiChainAcct mem info).data 32 ∈ _
     rw [dataWas]
     exact List.mem_singleton.mpr isVault
@@ -149,6 +173,10 @@ theorem keeps_token_rule (d : Deployment)
     exact pubkeyToBytes_injective ((memReadBytes_32_eq_pubkeyToBytes_mem _ _).symm.trans owner)
   have lamportsWas : (cpiChainAcct mem info).lamports = (chain.acctOrEmpty a.1).lamports :=
     congrArg (·.lamports) snapshot
+  have init : (cpiChainAcct mem info).isInitSplTokenV1 := ⟨live.1, live.2.1, by
+    change byteArrayRead (cpiChainAcct mem info).data 108 = 1
+    rw [dataWas, isDest]
+    exact facts.1.2.2⟩
   refine rule_of_balance init ?_ ?_ ?_
   · obtain ⟨owner, size, lamports, same⟩ := bytes
     refine ⟨?_, ?_, fun plain => ?_, fun j out => ?_⟩

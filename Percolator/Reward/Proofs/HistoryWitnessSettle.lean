@@ -120,7 +120,7 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     unfold Audit.SettleEpoch.Call.sol
     rw [configNow, facts.2.2.2.1]
     cases K with | mk w => cases w <;> decide +kernel
-  have escrowLam : (c.acctOrEmpty wTargetEscrow).lamports.toNat = 1000 + (if K.wrapped then 500000 else 0) :=
+  have escrowLam : (c.acctOrEmpty wTargetEscrow).lamports.toNat = 1000000 + (if K.wrapped then 500000 else 0) :=
     state.escrowLamports
   have escrowPlain : ¬ K.wrapped = true → (c.acctOrEmpty wTargetEscrow).splIsNative = 0 := fun w =>
     state.escrow_.native_.trans (flag_own w)
@@ -234,10 +234,10 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     exact out
   -- the escrow after it, and the mint
   have after : Tok (settle.committed.acctOrEmpty wTargetEscrow) tMint wAuthority 0 flag ∧
-      (settle.committed.acctOrEmpty wTargetEscrow).lamports.toNat = 1000 ∧
+      (settle.committed.acctOrEmpty wTargetEscrow).lamports.toNat = 1000000 ∧
       (settle.committed.acctOrEmpty tMint).data.size = (c.acctOrEmpty tMint).data.size := by
     have burned := Percolator.Reward.Proofs.SettleEpoch.tokensAreBurned _ ok some
-    have alive (l : UInt64) (more : l.toNat = 1000) : l ≠ 0 := fun zero => by
+    have alive (l : UInt64) (more : l.toNat = 1000000) : l ≠ 0 := fun zero => by
       rw [zero] at more
       exact absurd more (by decide)
     have left (now : UInt64) (h : now.toNat + 500000 = 500000) : now.toNat = 0 := by omega
@@ -249,7 +249,7 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
           (c.acctOrEmpty wTargetEscrow).lamports.toNat := by
         have h := burned.spent
         rwa [total, five] at h
-      have lam : (settle.committed.acctOrEmpty wTargetEscrow).lamports.toNat = 1000 := by omega
+      have lam : (settle.committed.acctOrEmpty wTargetEscrow).lamports.toNat = 1000000 := by omega
       refine ⟨Tok.move settle ok state.escrow_ (alive _ lam) (burned.sourceByOwner state.escrow_.delegate) ?_, lam,
         ?_⟩
       · have h : (settle.committed.acctOrEmpty wTargetEscrow).splAmount.toNat + 500000 =
@@ -272,7 +272,7 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
         (settle.after_survivor ok (by rw [stays]; exact before)).symm
       have escrowKept := lives wTargetEscrow burned.lamports.1 state.escrow_.lives
       have mintKept := lives tMint burned.lamports.2 (by rw [mint]; exact mintFacts.1)
-      have lam : (settle.committed.acctOrEmpty wTargetEscrow).lamports.toNat = 1000 := by
+      have lam : (settle.committed.acctOrEmpty wTargetEscrow).lamports.toNat = 1000000 := by
         rw [escrowKept, burned.lamports.1]
         exact escrowLam
       refine ⟨Tok.move settle ok state.escrow_ (alive _ lam) ?_ ?_, lam, ?_⟩
@@ -322,7 +322,8 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     rfl, rfl, solIff,
     settle.config.after.rate, ?_, frame⟩
   exact
-    { path := path, time := time,
+    { path := path, time := time, rent := (keeps_rent settle ok).trans state.rent,
+      bump := by first | exact state.bump | rfl | kinds,
       sized := sized_of configIs epochIs vaultNow escrowNow sourceNow quoteNow fun k listed => by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
         rcases listed with rfl | rfl | rfl | rfl | rfl
