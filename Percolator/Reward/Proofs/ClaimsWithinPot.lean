@@ -1138,6 +1138,6 @@ theorem claimsWithinPot : ClaimsWithinPot := by
 theorem all : Promises :=
   open Percolator.Reward.Proofs.History in
   ⟨rewardFixed, escrowNeverHanded, bidsCounted, sharesCovered, vaultCoversDebts, escrowHoldsBids, neverStuck,
-    claimNeverStuck, settledEpochStays, claimsWithinPot, rateStaysInBounds⟩
+    claimNeverStuck, settledEpochStays, claimsWithinPot, rateStaysInBounds, solBidsLeave⟩
 
 end Percolator.Reward.Audit.History

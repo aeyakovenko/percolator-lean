@@ -33,6 +33,21 @@ def wBidder : Pubkey := ⟨40, 41, 42, 43⟩
 def wSource : Pubkey := ⟨150, 151, 152, 153⟩
 def wBidderQuote : Pubkey := ⟨160, 161, 162, 163⟩
 
+/-- The history is of one of two kinds: the bids are wrapped SOL, or a token of the project's own. -/
+class Kind where
+  wrapped : Bool
+variable [K : Kind]
+
+-- Decide it, for both kinds where the goal depends on the kind.
+set_option hygiene false in
+macro "kinds" : tactic => `(tactic| first
+  | decide +kernel
+  | (cases K with | mk w => cases w <;> decide +kernel))
+
+def tMint : Pubkey := if Kind.wrapped then Audit.InitReward.wrappedSol else wTargetMint
+/-- What a token account of the target says it is: wrapped SOL or not. -/
+def flag : UInt32 := if Kind.wrapped then 1 else 0
+
 /-- The target mint, with a supply of 1,000,000. -/
 def targetData : ByteArray :=
   ⟨⟨List.replicate 36 0 ++ u64ToLeBytes 1000000 ++ [6, 1] ++ List.replicate 36 0⟩⟩
@@ -42,15 +57,21 @@ def tokenData (mint owner : Pubkey) (amount : UInt64) : ByteArray :=
   ⟨⟨pubkeyToBytes mint ++ pubkeyToBytes owner ++ u64ToLeBytes amount ++ List.replicate 36 0 ++ [1] ++
     List.replicate 56 0⟩⟩
 
+/-- A token account of the target. A wrapped SOL one holds its reserve and as many lamports as tokens. -/
+def targetAccount (owner : Pubkey) (amount : UInt64) : ByteArray :=
+  if Kind.wrapped then ⟨⟨pubkeyToBytes tMint ++ pubkeyToBytes owner ++ u64ToLeBytes amount ++ List.replicate 36 0 ++
+    [1, 1, 0, 0, 0] ++ u64ToLeBytes 890 ++ List.replicate 44 0⟩⟩
+  else tokenData tMint owner amount
+
 /-- The accounts that others own: Core, its DEX, market and vault, the quote mint, the reward's two empty token
     accounts, and a bidder with 1,000,000 target tokens and an empty quote account. -/
 def others : List ChainAcct :=
   [⟨abiVaultPid, Pubkey.zero, 1, ByteArray.empty, true⟩, exampleDex, market,
     ⟨wAuthority, Pubkey.zero, 0, ByteArray.empty, false⟩, abiMintAcct, openVaultAcct,
-    mkTokAcct abiWDestKey wAuthority 0, ⟨wTargetMint, splTokenProgId, 1000, targetData, false⟩,
-    ⟨wTargetEscrow, splTokenProgId, 1000, vaultData wTargetMint, false⟩,
+    mkTokAcct abiWDestKey wAuthority 0, ⟨tMint, splTokenProgId, 1000, targetData, false⟩,
+    ⟨wTargetEscrow, splTokenProgId, 1000, targetAccount wAuthority 0, false⟩,
     ⟨wBidder, Pubkey.zero, 1000, ByteArray.empty, false⟩,
-    ⟨wSource, splTokenProgId, 1000, tokenData wTargetMint wBidder 1000000, false⟩,
+    ⟨wSource, splTokenProgId, if Kind.wrapped then 1001000 else 1000, targetAccount wBidder 1000000, false⟩,
     ⟨wBidderQuote, splTokenProgId, 1000, tokenData abiWMintKey wBidder 0, false⟩]
 
 def blankEpoch : ChainAcct := ⟨wEpoch, wPid, 1000, ⟨⟨List.replicate 96 0⟩⟩, false⟩
@@ -64,8 +85,8 @@ def withConfig (data : List UInt8) : Chain :=
 
 def c₀ : Chain := WitnessAuto.mkChain 60 others
 def c₁ : Chain := withConfig (List.replicate 368 0)
-def c₂ : Chain := withConfig (Audit.InitReward.record 253 6 6 abiVaultPid abiDexKey abiWMktKey abiWMintKey abiWDestKey
-  wTargetMint wTargetEscrow splTokenProgId 100 1000 1000000 0 1)
+def c₂ : Chain := withConfig (Audit.InitReward.record 253 6 abiVaultPid abiDexKey abiWMktKey abiWMintKey abiWDestKey
+  tMint wTargetEscrow splTokenProgId 100 1000 1000000 0 1)
 
 def dep : Deployment :=
   { progId := wPid, entrypoint := dispatch,
@@ -73,6 +94,7 @@ def dep : Deployment :=
     isProgPda := fun k => ∃ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid k = true,
     userSigns := fun _ => True, pdaSigns := fun _ => False }
 
+omit K in
 theorem addresses : ProgramAddresses dep := fun seeds _ matched =>
   ⟨⟨seeds, matched⟩, ((DslPdaQuery.pdaMatchesBytes_eq_true_iff ..).mp matched).2, fun h => h⟩
 
@@ -80,7 +102,7 @@ theorem addresses : ProgramAddresses dep := fun seeds _ matched =>
 
 theorem made : AgaveExternalIxStep systemProgId dep.isOffCurve dep.isProgPda dep.userSigns c₀ c₁ := by
   have apart : ∀ a ∈ others, a.key ≠ wConfig ∧ a.key ≠ wEpoch ∧ a.key ≠ wReceipt ∧ a.key ≠ wReceipt2 := by
-    decide +kernel
+    kinds
   have kept : ∀ k a, c₀.accts k = some a → c₁.accts k = some a := fun k a was => by
     have found : others.find? (fun a => a.key == k) = some a := was
     have key : a.key = k := c₀.keysConsistent k a was
@@ -120,7 +142,7 @@ theorem made : AgaveExternalIxStep systemProgId dep.isOffCurve dep.isProgPda dep
     subst key
     simp only [others, List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    all_goals rfl
+    all_goals (cases K with | mk w => cases w <;> rfl)
   rcases before with none_ | ⟨a, is, other⟩
   · exact absurd (none_.symm.trans was) (by simp)
   obtain rfl : a = a' := Option.some.inj (is.symm.trans was)
@@ -133,36 +155,36 @@ theorem madeStep : EntryStep dep c₀ (.other systemProgId) c₁ :=
 
 def initMetas : List TxAccMeta :=
   [⟨wConfig, true⟩, ⟨abiVaultPid, false⟩, ⟨abiDexKey, false⟩, ⟨abiWMktKey, false⟩, ⟨wAuthority, false⟩,
-    ⟨abiWMintKey, false⟩, ⟨abiWDestKey, false⟩, ⟨wTargetMint, false⟩, ⟨wTargetEscrow, false⟩,
+    ⟨abiWMintKey, false⟩, ⟨abiWDestKey, false⟩, ⟨tMint, false⟩, ⟨wTargetEscrow, false⟩,
     ⟨splTokenProgId, false⟩]
 
 noncomputable def init : Audit.InitReward.Call :=
   { c := c₁, pid := wPid, sg := [wConfig], ix := Percolator.Reward.Proofs.InitReward.initIx, metas := initMetas,
-    cpi := cpi, linked := [], returns := fun _ _ => none, enough := by decide,
-    fits := ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, opcode := by decide +kernel,
+    cpi := cpi, linked := [], returns := fun _ _ => none, enough := Nat.le_refl _,
+    fits := ⟨by kinds, by kinds, by kinds⟩, opcode := by kinds,
     policy := Percolator.Reward.Proofs.ClaimArrivesWitness.policy, unlinked := unlinked_nil }
 
 theorem initReady : Percolator.Reward.Audit.InitReward.Ready init := by
   refine
-    { lengths := ⟨rfl, by decide +kernel⟩
-      distinct := by unfold Attempt.Distinct; decide +kernel
+    { lengths := ⟨rfl, by kinds⟩
+      distinct := by unfold Attempt.Distinct; kinds
       funded := fun a listed => ?_
-      config := ⟨List.mem_singleton.mpr rfl, by change metaIsWritable initMetas wConfig = true; decide +kernel,
-        by decide +kernel, by decide +kernel, by decide +kernel⟩
-      dex := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
-      market := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
-      authority := ⟨253, by unfold CanonicalBump; decide +kernel⟩
-      vaults := ⟨by decide +kernel, by decide +kernel, ?_, ?_⟩
+      config := ⟨List.mem_singleton.mpr rfl, by change metaIsWritable initMetas wConfig = true; kinds,
+        by kinds, by kinds, by kinds⟩
+      dex := ⟨by kinds, by kinds, by kinds, by kinds⟩
+      market := ⟨by kinds, by kinds, by kinds, by kinds, by kinds⟩
+      authority := ⟨253, by unfold CanonicalBump; kinds⟩
+      vaults := ⟨by kinds, by kinds, ?_, ?_, by kinds, by kinds⟩
       mints := ?_
-      numbers := by unfold Audit.InitReward.LimitsOk; decide +kernel }
+      numbers := by unfold Audit.InitReward.LimitsOk; kinds }
   · unfold Audit.InitReward.EmptyVault
-    decide +kernel
+    kinds
   · unfold Audit.InitReward.EmptyVault
-    decide +kernel
-  · unfold Audit.InitReward.IsMint Audit.InitReward.NoFreeze Audit.InitReward.TargetAllowed
-    decide +kernel
+    kinds
+  · unfold Audit.InitReward.IsMint Audit.InitReward.NoFreeze
+    kinds
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
-    rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+    rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> kinds
 
 theorem initOk : init.ok := Percolator.Reward.Proofs.InitReward.setUpWorks _ initReady
 
@@ -170,7 +192,7 @@ theorem initOk : init.ok := Percolator.Reward.Proofs.InitReward.setUpWorks _ ini
 theorem leavesConfig (d : Audit.InitReward.Call) (ok : d.ok) (on : d.c = c₁) (metas : d.metas = initMetas)
     (configKey : d.config.key = wConfig) (known : CanonicalBump d.seeds d.pid d.authority.key 253)
     (bytes : Audit.InitReward.record 253 (Audit.InitReward.decimals d.quoteMint.old)
-      (Audit.InitReward.decimals d.targetMint.old) d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key
+      d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key
       d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots d.minBatch d.rate
         d.market.before.marketId d.minRate =
       (c₂.acctOrEmpty wConfig).data.data.toList) : d.committed = c₂ := by
@@ -182,7 +204,7 @@ theorem leavesConfig (d : Audit.InitReward.Call) (ok : d.ok) (on : d.c = c₁) (
   have lives : (d.committed.acctOrEmpty d.config.key).lamports ≠ 0 := by
     rw [shape, on, configKey]
     change (c₁.acctOrEmpty wConfig).lamports ≠ 0
-    decide +kernel
+    kinds
   have after : d.config.after = (d.committed.acctOrEmpty d.config.key).data :=
     congrArg (·.data) (Attempt.after_acct ok (.inl lives))
   rw [after, bytes] at data
@@ -206,18 +228,18 @@ theorem leavesConfig (d : Audit.InitReward.Call) (ok : d.ok) (on : d.c = c₁) (
 
 /-- What `InitReward` leaves is the chain with the record in the config. -/
 theorem initLeaves : init.committed = c₂ :=
-  leavesConfig init initOk rfl rfl rfl (by unfold CanonicalBump; decide +kernel) (by decide +kernel)
+  leavesConfig init initOk rfl rfl rfl (by unfold CanonicalBump; kinds) (by kinds)
 
 /-! ### `StartEpoch` -/
 
 noncomputable def start : Audit.StartEpoch.Call :=
   { c := c₂, pid := wPid, sg := [wEpoch], ix := ⟨⟨[1]⟩⟩, metas := Percolator.Reward.Proofs.ClaimArrivesWitness.metas,
-    cpi := cpi, linked := [pubkeyToBytes abiVaultPid], returns := fun _ _ => none, enough := by decide +kernel,
-    fits := ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, opcode := by decide +kernel,
+    cpi := cpi, linked := [pubkeyToBytes abiVaultPid], returns := fun _ _ => none, enough := by kinds,
+    fits := ⟨by kinds, by kinds, by kinds⟩, opcode := by kinds,
     policy := Percolator.Reward.Proofs.ClaimArrivesWitness.policy,
-    unlinked := by unfold PinnedUnlinked; decide +kernel }
+    unlinked := by unfold PinnedUnlinked; kinds }
 
-theorem claims : start.claim = 500000 := by decide +kernel
+theorem claims : start.claim = 500000 := by kinds
 
 theorem startOk : start.ok := by
   refine Percolator.Reward.Proofs.StartEpoch.works start ?_ (fun _ => ?_) ?_
@@ -225,28 +247,29 @@ theorem startOk : start.ok := by
       ⟨?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_⟩⟩
     all_goals
       first
-        | decide +kernel
+        | kinds
         | (unfold Attempt.Distinct
-           decide +kernel)
+           kinds)
         | (unfold IsRecord
-           decide +kernel)
+           kinds)
         | (change metaIsWritable _ _ = true
-           decide +kernel)
+           kinds)
         | exact List.mem_cons_self ..
   · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     all_goals
       first
-        | decide +kernel
+        | kinds
         | (change metaIsWritable _ _ = true
-           decide +kernel)
-  · exact Percolator.Reward.Proofs.ClaimArrivesWitness.accepts_of start rfl (by decide +kernel) claims
-      (by decide +kernel) (fun a member => by
+           kinds)
+  · exact Percolator.Reward.Proofs.ClaimArrivesWitness.accepts_of start rfl (by kinds) claims
+      (by kinds) (fun a member => by
         simp only [claimAccounts, List.mem_cons, List.not_mem_nil, or_false] at member
         rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-        all_goals rfl) (by decide +kernel)
+        all_goals (cases K with | mk w => cases w <;> rfl)) (by kinds)
 
 /-! ### The history -/
 
+omit K in
 /-- A successful call of the program is a step, if what the sentences assume about other programs holds for it. -/
 theorem stepOf {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (ok : d.ok) (ours : d.pid = wPid)
     (good : CalleeKeepsTokenRule dep d.cpi ∧
@@ -269,7 +292,7 @@ theorem stepOf {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (ok : d.ok) (o
     by rw [committed]; rfl⟩
 
 theorem nobody : ∀ k, (c₀.acctOrEmpty k).owner ≠ dep.progId := fun k => by
-  have each : ∀ a ∈ others, a.owner ≠ wPid := by decide +kernel
+  have each : ∀ a ∈ others, a.owner ≠ wPid := by kinds
   unfold Chain.acctOrEmpty
   cases found : c₀.accts k with
   | none => exact (by decide : (Pubkey.zero : Pubkey) ≠ wPid)

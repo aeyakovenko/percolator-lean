@@ -27,6 +27,8 @@ open Percolator.Reward.Proofs.ClaimArrivesWitness (cpi)
 /- Unfolding it would read the record out of the bytes. -/
 attribute [local irreducible] cfg₀
 
+variable [K : Kind]
+
 def claimMetas (r : Pubkey) : List TxAccMeta :=
   [⟨wConfig, true⟩, ⟨wEpoch, false⟩, ⟨r, true⟩, ⟨wBidder, true⟩, ⟨wAuthority, false⟩, ⟨abiWDestKey, true⟩,
     ⟨wBidderQuote, true⟩, ⟨abiWMintKey, false⟩, ⟨splTokenProgId, false⟩]
@@ -39,6 +41,13 @@ structure ClaimShape (r : Pubkey) : Prop where
     metaIsWritable (claimMetas r) wBidder = true ∧ metaIsWritable (claimMetas r) abiWDestKey = true ∧
     metaIsWritable (claimMetas r) wBidderQuote = true
   fits : AgaveTxBounds c₂ (claimMetas r) [wBidder] ⟨⟨[4]⟩⟩
+
+/-- What the reward and the authority are at the claim. -/
+theorem claimFacts : cfg₀.quoteDecimals = 6 ∧ cfg₃.quoteVault = abiWDestKey ∧ cfg₃.quoteMint = abiWMintKey ∧
+      cfg₃.quoteDecimals = 6 ∧ cfg₃.percProg = abiVaultPid ∧
+      DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes wConfig⟩⟩,
+        ⟨⟨[cfg₃.pdaBump]⟩⟩] wPid wAuthority = true := by
+  cases K with | mk w => cases w <;> decide +kernel
 
 /-- A claim on the settled epoch: it succeeds, pays its share, and closes the receipt. -/
 theorem claiming (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVaultKey ≠ true) {c : Chain}
@@ -60,46 +69,46 @@ theorem claiming (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
         l'.toNat = l.toNat + (c₂.acctOrEmpty r).lamports.toNat) ∧
       ∀ k ∉ [wConfig, r, wBidder, abiWDestKey, wBidderQuote], claim.committed.acctOrEmpty k = c.acctOrEmpty k := by
   have which := shape.receipt
-  have apart : r ∉ [wConfig, wEpoch, wSource, wTargetEscrow, wBidder, wTargetMint, splTokenProgId, wAuthority,
+  have apart : r ∉ [wConfig, wEpoch, wSource, wTargetEscrow, wBidder, tMint, splTokenProgId, wAuthority,
       abiWMintKey, abiWDestKey, wBidderQuote] ∧ r ∈ ourKeys := by
-    rcases which with rfl | rfl <;> decide +kernel
+    rcases which with rfl | rfl <;> kinds
   have rentNow : (c₂.acctOrEmpty r).lamports.toNat = 1000 := by
-    rcases which with rfl | rfl <;> decide +kernel
+    rcases which with rfl | rfl <;> kinds
   have size : ∀ m ∈ claimMetas r, (c.acctOrEmpty m.key).data.size = (c₂.acctOrEmpty m.key).data.size := by
     intro m listed
     simp only [claimMetas, List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | (refine receipt.is.2.2.1.trans ?_
-         rcases which with rfl | rfl <;> decide +kernel)
+         rcases which with rfl | rfl <;> kinds)
       | exact state.sized _ (by simp [fixedKeys])
   let claim : Audit.ClaimQuote.Call :=
     { c := c, pid := wPid, sg := [wBidder], ix := ⟨⟨[4]⟩⟩, metas := claimMetas r, cpi := cpi,
       linked := [pubkeyToBytes abiVaultPid], returns := fun _ _ => none, enough := Nat.le_refl _,
-      fits := fits_of size shape.fits, opcode := by decide +kernel,
+      fits := fits_of size shape.fits, opcode := by kinds,
       policy := Percolator.Reward.Proofs.ClaimArrivesWitness.policy,
-      unlinked := by unfold PinnedUnlinked; decide +kernel }
+      unlinked := by unfold PinnedUnlinked; kinds }
   have configNow : claim.config.before = cfg₄ rate (UInt64.ofNat owed) := state.config.now
   have epochNow : claim.epoch.before = ep₄ := state.epoch.now
   have receiptNow : claim.receipt.before =
       { cfg := wConfig, epochAcc := wEpoch, bidder := wBidder, epochId := cfg₀.activeEpochId + 1, amount := a } :=
     receipt.now
   have pays : claim.pay = p := by
+    have pot : ep₄.pot = 500000 := by simp only [ep₄, ep₃]
+    have bids : ep₄.totalBids = 500000 := by simp only [ep₄, ep₃]
+    have virtual : ep₄.virtBids = 500000 := by simp only [ep₄, ep₃]
+    have five : (500000 : UInt64).toNat = 500000 := rfl
     unfold Audit.ClaimQuote.Call.pay Audit.ClaimQuote.Call.share
-    rw [epochNow, receiptNow]
-    change (if (500000 : UInt64) = 0 then 0 else 500000 * a.toNat / 1000000) = p
-    rw [ite_eq_right (by decide)]
+    rw [epochNow, receiptNow, pot, bids, virtual, five, ite_eq_right (by decide)]
     exact share
-  have facts : cfg₀.quoteDecimals = 6 ∧ cfg₃.quoteVault = abiWDestKey ∧ cfg₃.quoteMint = abiWMintKey ∧
-      cfg₃.quoteDecimals = 6 ∧ cfg₃.percProg = abiVaultPid ∧
-      DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes wConfig⟩⟩,
-        ⟨⟨[cfg₃.pdaBump]⟩⟩] wPid wAuthority = true := by decide +kernel
+  have facts := claimFacts
   have mintFacts : (c₂.acctOrEmpty abiWMintKey).owner = splTokenProgId ∧
       (c₂.acctOrEmpty abiWMintKey).data.size = 82 ∧ byteArrayRead (c₂.acctOrEmpty abiWMintKey).data 45 = 1 ∧
       byteArrayRead (c₂.acctOrEmpty abiWMintKey).data 44 = 6 ∧
       (c₂.acctOrEmpty wAuthority).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat ∧
       (c₂.acctOrEmpty wBidder).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat ∧
-      (c₂.acctOrEmpty wBidder).owner ≠ wPid ∧ (c₂.acctOrEmpty wBidder).lamports ≠ 0 := by decide +kernel
+      (c₂.acctOrEmpty wBidder).owner ≠ wPid ∧ (c₂.acctOrEmpty wBidder).lamports ≠ 0 := by
+    cases K with | mk w => cases w <;> decide +kernel
   have mintNow : c.acctOrEmpty abiWMintKey = c₂.acctOrEmpty abiWMintKey := state.kept _ (by simp)
   have authorityNow : c.acctOrEmpty wAuthority = c₂.acctOrEmpty wAuthority := state.kept _ (by simp)
   have reward : IsReward c dep.progId wConfig := state.config.is
@@ -146,7 +155,7 @@ theorem claiming (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
           srcSize := state.vault_.size, mintSize := mintFacts.2.1, dstSize := state.quote_.size,
           mintInit := mintFacts.2.2.1, mintDecimals := mintFacts.2.2.2.1, srcInit := state.vault_.init,
           dstInit := state.quote_.init, srcMint := state.vault_.mint_, dstMint := state.quote_.mint_,
-          srcNative := state.vault_.native, dstNative := state.quote_.native,
+          srcNative := state.vault_.native_, dstNative := state.quote_.native_,
           srcAuthority := state.vault_.holder,
           noMatchingDelegate := .inl (by rw [state.vault_.delegate]; decide),
           debit := by rw [amount, state.vault_.amount_]; exact held,
@@ -166,13 +175,16 @@ theorem claiming (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     rw [ite_eq_right positive]
     exact out
   have vaultNow : Tok (claim.committed.acctOrEmpty abiWDestKey) abiWMintKey wAuthority (v - p) := by
-    refine Tok.move claim ok state.vault_ (moved.sourceByOwner state.vault_.delegate) ?_
+    refine Tok.move claim ok state.vault_ (fun zero => state.vault_.lives
+      (((moved.sourceByOwner state.vault_.delegate).2.2.1 state.vault_.native_).symm.trans zero))
+      (moved.sourceByOwner state.vault_.delegate) ?_
     have left : (claim.committed.acctOrEmpty abiWDestKey).splAmount.toNat + (UInt64.ofNat p).toNat =
         (c.acctOrEmpty abiWDestKey).splAmount.toNat := moved.left
     rw [amount, state.vault_.amount_] at left
     omega
   have quoteNow : Tok (claim.committed.acctOrEmpty wBidderQuote) abiWMintKey wBidder (q + p) :=
-    Tok.move claim ok state.quote_ moved.destinationBytes (by
+    Tok.move claim ok state.quote_ (fun zero => state.quote_.lives
+      ((moved.unwrapped state.vault_.native_).symm.trans zero)) moved.destinationBytes (by
       rw [moved.arrived, amount, state.quote_.amount_])
   have configKept := survives claim ok (k := wConfig) less.2.1.1 less.2.1.2.1
   have configIs : IsRecord (claim.committed.acctOrEmpty wConfig) wPid Rec.Reward.size Rec.Reward.marker := by
@@ -184,18 +196,18 @@ theorem claiming (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     rw [← UInt64.ofNat_sub due]
     rfl
   have epochSame : claim.committed.acctOrEmpty wEpoch = c.acctOrEmpty wEpoch := by
-    have out : wEpoch ∉ [wConfig, wBidder, abiWDestKey, wBidderQuote] := by decide +kernel
+    have out : wEpoch ∉ [wConfig, wBidder, abiWDestKey, wBidderQuote] := by kinds
     refine frame _ ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out ⊢
     exact ⟨out.1, fun same => apart.1 (same ▸ by simp), out.2.1, out.2.2.1, out.2.2.2⟩
   have epochIs : IsRecord (claim.committed.acctOrEmpty wEpoch) wPid Rec.Epoch.size Rec.Epoch.marker := by
     rw [epochSame]
     exact state.epoch.is
-  have others : ∀ k ∈ [wTargetMint, splTokenProgId, wAuthority, abiWMintKey, wSource, wTargetEscrow],
+  have others : ∀ k ∈ [tMint, splTokenProgId, wAuthority, abiWMintKey, wSource, wTargetEscrow],
       claim.committed.acctOrEmpty k = c.acctOrEmpty k := by
     intro k listed
-    have out : ∀ k ∈ [wTargetMint, splTokenProgId, wAuthority, abiWMintKey, wSource, wTargetEscrow],
-        k ∉ [wConfig, wBidder, abiWDestKey, wBidderQuote] := by decide +kernel
+    have out : ∀ k ∈ [tMint, splTokenProgId, wAuthority, abiWMintKey, wSource, wTargetEscrow],
+        k ∉ [wConfig, wBidder, abiWDestKey, wBidderQuote] := by kinds
     refine frame _ ?_
     have this := out k listed
     have notR : k ≠ r := fun same => apart.1 (same ▸ by
@@ -219,7 +231,7 @@ theorem claiming (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     rw [whole, bidder]
   have mine : ∀ k ∈ [wConfig, r, wBidder, abiWDestKey, wBidderQuote],
       k ∈ ourKeys ∨ (c.acctOrEmpty k).owner ≠ wPid := by
-    have spl : splTokenProgId ≠ wPid := by decide +kernel
+    have spl : splTokenProgId ≠ wPid := by kinds
     intro k listed
     simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl | rfl | rfl | rfl
@@ -240,7 +252,7 @@ theorem claiming (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     by_cases is : k = r
     · exact is ▸ closedNot
     have out : k ∉ [wConfig, wBidder, abiWDestKey, wBidderQuote] := by
-      rcases ourReceipt with rfl | rfl <;> decide +kernel
+      rcases ourReceipt with rfl | rfl <;> kinds
     have same : claim.committed.acctOrEmpty k = c.acctOrEmpty k := by
       refine frame _ ?_
       simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out ⊢
@@ -269,8 +281,14 @@ theorem claiming (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
       epoch := ⟨epochIs, by rw [epochSame]; exact state.epoch.now⟩
       vault_ := vaultNow, escrow_ := state.escrow_.same (others _ (by simp))
       source_ := state.source_.same (others _ (by simp)), quote_ := quoteNow
+      escrowLamports := by
+        rw [others wTargetEscrow (by simp)]
+        exact state.escrowLamports
+      sourceLamports := by
+        rw [others wSource (by simp)]
+        exact state.sourceLamports
       kept := fun k listed => by
-        have inside : k ∈ [wTargetMint, splTokenProgId, wAuthority, abiWMintKey, wSource, wTargetEscrow] := by
+        have inside : k ∈ [tMint, splTokenProgId, wAuthority, abiWMintKey, wSource, wTargetEscrow] := by
           simp only [List.mem_cons, List.not_mem_nil, or_false] at listed ⊢
           rcases listed with rfl | rfl <;> simp
         exact (others k inside).trans (state.kept k listed) }
@@ -278,26 +296,27 @@ theorem claiming (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
 /-! ### The whole history -/
 
 theorem bidShape₁ : BidShape wReceipt 300000 :=
-  { receipt := .inl rfl, nodup := by decide +kernel, writable := by decide +kernel,
-    fits := ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, opcode := by decide +kernel,
-    sent := by decide +kernel }
+  { receipt := .inl rfl, nodup := by kinds, writable := by kinds,
+    fits := ⟨by kinds, by kinds, by kinds⟩, opcode := by kinds,
+    sent := by kinds }
 
 theorem bidShape₂ : BidShape wReceipt2 200000 :=
-  { receipt := .inr rfl, nodup := by decide +kernel, writable := by decide +kernel,
-    fits := ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩, opcode := by decide +kernel,
-    sent := by decide +kernel }
+  { receipt := .inr rfl, nodup := by kinds, writable := by kinds,
+    fits := ⟨by kinds, by kinds, by kinds⟩, opcode := by kinds,
+    sent := by kinds }
 
 theorem claimShape₁ : ClaimShape wReceipt :=
-  { receipt := .inl rfl, nodup := by decide +kernel, writable := by decide +kernel,
-    fits := ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩ }
+  { receipt := .inl rfl, nodup := by kinds, writable := by kinds,
+    fits := ⟨by kinds, by kinds, by kinds⟩ }
 
 theorem claimShape₂ : ClaimShape wReceipt2 :=
-  { receipt := .inr rfl, nodup := by decide +kernel, writable := by decide +kernel,
-    fits := ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩ }
+  { receipt := .inr rfl, nodup := by kinds, writable := by kinds,
+    fits := ⟨by kinds, by kinds, by kinds⟩ }
 
 /-- One history of the deployed program on which the premises of `NeverStuck` hold while bids wait for their epoch, the
     premises of `ClaimNeverStuck` hold for each of two receipts, and both claims of that one epoch are paid, so the
-    premises of `ClaimsWithinPot` hold with a list that pays. -/
+    premises of `ClaimsWithinPot` hold with a list that pays. All of it for both kinds of token (`Kind`): for wrapped
+    SOL the settlement unwraps the bids, as in `SolBidsLeave`. -/
 theorem premisesTogether (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVaultKey ≠ true) :
     ∃ (dep : Deployment) (settle : Audit.SettleEpoch.Call) (first second : Audit.ClaimQuote.Call)
       (cfg e : Pubkey),
@@ -308,8 +327,10 @@ theorem premisesTogether (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds w
       Backed dep cfg settle.c ∧ IsReward settle.c dep.progId cfg ∧ OwnAuthority settle.c dep.progId cfg ∧
       IsEpochOf settle.c dep.progId cfg e ∧ (epochAt settle.c e).settled = 0 ∧
       (epochAt settle.c e).totalBids = 500000 ∧ (rewardAt settle.c cfg).activeEpochAcc = e ∧
+      (rewardAt settle.c cfg).targetMint = tMint ∧
       (rewardAt settle.c cfg).activeQuote ≠ 0 ∧ (epochAt settle.c e).endSlot.toNat ≤ settle.c.slot.toNat ∧
-      settle.ok ∧
+      settle.ok ∧ settle.pid = dep.progId ∧ settle.config.key = cfg ∧ settle.epoch.key = e ∧
+      (settle.sol ↔ K.wrapped = true) ∧
       -- two receipts to claim: `ClaimNeverStuck`
       (∀ d ∈ [first, second], Backed dep cfg d.c ∧ IsReward d.c dep.progId cfg ∧ OwnAuthority d.c dep.progId cfg ∧
         IsEpochOf d.c dep.progId cfg e ∧ (epochAt d.c e).settled = 1 ∧
@@ -318,26 +339,36 @@ theorem premisesTogether (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds w
       InRow dep c₀ [first, second] second.committed ∧ (∀ d ∈ [first, second], d.ok ∧ d.epoch.key = e) ∧
       first.pay = 150000 ∧ second.pay = 100000 := by
   obtain ⟨c₃, state₃, same₃⟩ := opened vault
-  have mint₃ := same₃ wTargetMint (by simp)
+  have mint₃ := same₃ tMint (by simp)
   have bidder₃ := same₃ wBidder (by simp)
   obtain ⟨c₄, state₄, receipt₄, rent₄, frame₄⟩ := bidding vault (r := wReceipt) (a := 300000) (t := 0) state₃
-    bidShape₁ (same₃ wReceipt (by simp)) bidder₃ mint₃ (by decide) (by decide) (by decide)
-  have out₄ : ∀ k ∈ [wReceipt2, wBidder, wTargetMint], k ∉ [wEpoch, wReceipt, wSource, wTargetEscrow] := by
-    decide +kernel
-  have still₄ (k : Pubkey) (listed : k ∈ [wReceipt2, wBidder, wTargetMint]) := frame₄ k (out₄ k listed)
+    bidShape₁ (same₃ wReceipt (by simp)) bidder₃ (by decide) (by decide) (by decide)
+  have out₄ : ∀ k ∈ [wReceipt2, wBidder, tMint], k ∉ [wEpoch, wReceipt, wSource, wTargetEscrow] := by
+    kinds
+  have still₄ (k : Pubkey) (listed : k ∈ [wReceipt2, wBidder, tMint]) := frame₄ k (out₄ k listed)
   obtain ⟨c₅, state₅, receipt₅, rent₅, frame₅⟩ := bidding vault (r := wReceipt2) (a := 200000) (t := 300000)
     state₄ bidShape₂ ((still₄ _ (by simp)).trans (same₃ wReceipt2 (by simp)))
-    ((still₄ _ (by simp)).trans bidder₃) ((still₄ _ (by simp)).trans mint₃) (by decide) (by decide) (by decide)
-  have out₅ : ∀ k ∈ [wReceipt, wBidder, wTargetMint], k ∉ [wEpoch, wReceipt2, wSource, wTargetEscrow] := by
-    decide +kernel
-  have still₅ (k : Pubkey) (listed : k ∈ [wReceipt, wBidder, wTargetMint]) := frame₅ k (out₅ k listed)
+    ((still₄ _ (by simp)).trans bidder₃) (by decide) (by decide) (by decide)
+  have out₅ : ∀ k ∈ [wReceipt, wBidder, tMint], k ∉ [wEpoch, wReceipt2, wSource, wTargetEscrow] := by
+    kinds
+  have still₅ (k : Pubkey) (listed : k ∈ [wReceipt, wBidder, tMint]) := frame₅ k (out₅ k listed)
   have waited := state₅.wait 200 (by decide)
-  obtain ⟨settle, atSettle, -, reward, alone, isEpoch, open_, bids, active, quoted, over, settleOk, rate, state₆,
+  obtain ⟨settle, atSettle, settleCfg, reward, alone, isEpoch, open_, bids, active, quoted, over, settleOk, settlePid,
+      settleEpoch, settleSol, rate, state₆,
       frame₆⟩ := settling vault (c := { c₅ with slot := 200 }) waited (by
-    change c₅.acctOrEmpty wTargetMint = _
-    exact (still₅ _ (by simp)).trans ((still₄ _ (by simp)).trans mint₃))
-  have out₆ : ∀ k ∈ [wReceipt, wReceipt2, wBidder], k ∉ [wConfig, wEpoch, wTargetEscrow, wTargetMint] := by
-    decide +kernel
+    change c₅.acctOrEmpty tMint = _
+    exact (still₅ _ (by simp)).trans ((still₄ _ (by simp)).trans mint₃)) (fun w => by
+    change c₅.acctOrEmpty Audit.SettleEpoch.incinerator = _
+    have apart : Audit.SettleEpoch.incinerator ∉ [wEpoch, wReceipt, wSource, wTargetEscrow] ∧
+        Audit.SettleEpoch.incinerator ∉ [wEpoch, wReceipt2, wSource, wTargetEscrow] := by kinds
+    exact (frame₅ _ apart.2).trans ((frame₄ _ apart.1).trans (same₃ _ (by simp))))
+  have target : (rewardAt settle.c wConfig).targetMint = tMint := by
+    rw [atSettle]
+    change (rewardAt c₅ wConfig).targetMint = tMint
+    rw [show rewardAt c₅ wConfig = cfg₃ from state₅.config.now]
+    cases K with | mk v => cases v <;> decide +kernel
+  have out₆ : ∀ k ∈ [wReceipt, wReceipt2, wBidder], k ∉ [wConfig, wEpoch, wTargetEscrow, bKey] := by
+    cases K with | mk v => cases v <;> decide +kernel
   have still₆ (k : Pubkey) (listed : k ∈ [wReceipt, wReceipt2, wBidder]) :
       settle.committed.acctOrEmpty k = c₅.acctOrEmpty k := frame₆ k (out₆ k listed)
   have first₆ : settle.committed.acctOrEmpty wReceipt = c₄.acctOrEmpty wReceipt :=
@@ -347,13 +378,13 @@ theorem premisesTogether (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds w
       { c₂.acctOrEmpty wBidder with lamports := (c₂.acctOrEmpty wBidder).lamports } :=
     (still₆ _ (by simp)).trans ((still₅ _ (by simp)).trans ((still₄ _ (by simp)).trans bidder₃))
   have wealth : (c₂.acctOrEmpty wBidder).lamports.toNat = 1000 ∧ (c₂.acctOrEmpty wReceipt).lamports.toNat = 1000 := by
-    decide +kernel
+    kinds
   obtain ⟨first, at₁, pid₁, -, epoch₁, key₁, backed₁, reward₁, alone₁, isEpoch₁, settled₁, isReceipt₁, pay₁, ok₁,
       step₁, state₇, ⟨l, bidder₇, lamports⟩, frame₇⟩ := claiming vault (r := wReceipt) (a := 300000) (p := 150000)
     (owed := 250000) state₆ claimShape₁
     ⟨by rw [first₆]; exact receipt₄.is, by rw [first₆]; exact receipt₄.now⟩ (by rw [first₆]; exact rent₄)
     bidder₆ (by rw [wealth.1]; decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-  have out₇ : wReceipt2 ∉ [wConfig, wReceipt, wBidder, abiWDestKey, wBidderQuote] := by decide +kernel
+  have out₇ : wReceipt2 ∉ [wConfig, wReceipt, wBidder, abiWDestKey, wBidderQuote] := by kinds
   have second₇ : first.committed.acctOrEmpty wReceipt2 = c₅.acctOrEmpty wReceipt2 :=
     (frame₇ _ out₇).trans second₆
   obtain ⟨second, at₂, pid₂, -, epoch₂, key₂, backed₂, reward₂, alone₂, isEpoch₂, settled₂, isReceipt₂, pay₂, ok₂,
@@ -375,7 +406,8 @@ theorem premisesTogether (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds w
   have backed : Backed dep wConfig settle.c := atSettle ▸ waited.backed
   rw [← atSettle] at reward alone isEpoch open_ bids active quoted over
   refine ⟨dep, settle, first, second, wConfig, wEpoch, rfl, notSystem, notToken, addresses, nobody,
-    backed, reward, alone, isEpoch, open_, bids, active, quoted, over, settleOk, ?_, row, ?_, pay₁, pay₂⟩
+    backed, reward, alone, isEpoch, open_, bids, active, target, quoted, over, settleOk,
+    settlePid, settleCfg, settleEpoch, settleSol, ?_, row, ?_, pay₁, pay₂⟩
   · intro d listed
     simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl

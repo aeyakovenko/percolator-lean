@@ -6,7 +6,8 @@ import Percolator.Reward.Proofs.SettleEpochWorks
 /-!
 # Percolator.Reward.Proofs.SettleEpochWitness
 
-Op 3 `SettleEpoch`: an epoch with no bids settles, and one with bids settles with a `Burn`.
+Op 3 `SettleEpoch`: an epoch with no bids settles, one with bids settles with a `Burn`, and one with bids in wrapped
+SOL settles with an `UnwrapLamports` to the incinerator.
 -/
 set_option autoImplicit false
 
@@ -40,7 +41,7 @@ def chain : Chain :=
     [⟨wConfig, wPid, 1000, configData, false⟩, ⟨wEpoch, wPid, 1000, epochData, false⟩,
      ⟨wAuthority, Pubkey.zero, 0, ByteArray.empty, false⟩,
      ⟨wEscrow, splTokenProgId, 1000, ⟨⟨List.replicate 165 0⟩⟩, false⟩,
-     ⟨wMint, splTokenProgId, 1000, ByteArray.empty, false⟩]
+     ⟨wMint, splTokenProgId, 1000, ⟨⟨List.replicate 82 0⟩⟩, false⟩]
 
 def metas : List TxAccMeta :=
   [⟨wConfig, true⟩, ⟨wEpoch, true⟩, ⟨wAuthority, false⟩, ⟨wEscrow, true⟩, ⟨wMint, true⟩, ⟨splTokenProgId, false⟩]
@@ -58,7 +59,7 @@ def quiet : Call :=
        ⟨createProgramAddress (u32ToLeBytes TAG_REW_AUTH ++ pubkeyToBytes wConfig ++ [253]) wPid, Pubkey.zero, 0,
          ByteArray.empty, false⟩,
        ⟨wEscrow, splTokenProgId, 1000, ⟨⟨List.replicate 165 0⟩⟩, false⟩,
-       ⟨wMint, splTokenProgId, 1000, ByteArray.empty, false⟩]
+       ⟨wMint, splTokenProgId, 1000, ⟨⟨List.replicate 82 0⟩⟩, false⟩]
     pid := wPid, sg := [], ix := settleIx
     metas := metas.set 2
       ⟨createProgramAddress (u32ToLeBytes TAG_REW_AUTH ++ pubkeyToBytes wConfig ++ [253]) wPid, false⟩
@@ -69,10 +70,24 @@ def quiet : Call :=
     opcode := by decide +kernel
     policy := defaultCpiHandler_satisfies_cpiPolicyNested wPid, unlinked := unlinked_nil }
 
+/-- With nothing bid, nothing is asked of the token accounts. -/
+private theorem quietly (d : Call) (none_ : d.epoch.before.totalBids = 0) : d.Grants ∧ d.TokensReady :=
+  ⟨fun some_ => absurd none_ some_, fun some_ => absurd none_ some_⟩
+
+/-- `works`, with the two premises together: said for any call, the elaborator does not unfold a concrete one. -/
+private theorem works_ready (d : Call) (allowed : d.Allowed) (ready : d.Grants ∧ d.TokensReady) : d.ok :=
+  works d allowed ready.1 ready.2
+
 theorem settles : quiet.ok ∧ quiet.epoch.before.pot = 100 ∧ quiet.epoch.before.totalBids = 0 ∧ quiet.paid = 0 := by
   have none_ : quiet.epoch.before.totalBids = 0 := by decide +kernel
-  refine ⟨works _ ?_ (fun some_ => absurd none_ some_) (fun some_ => absurd none_ some_), by decide +kernel⟩
+  have pot : quiet.epoch.before.pot = 100 := by decide +kernel
+  have paid : quiet.paid = 0 := by
+    unfold Call.paid
+    rw [none_, UInt64.toNat_zero, Nat.mul_zero, Nat.zero_div]
+  refine ⟨works_ready quiet ?_ (quietly quiet none_), pot, none_, paid⟩
   constructor
+  case mintLive => exact fun _ some_ => absurd none_ some_
+  case accounts => exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
   all_goals first
     | exact fun some_ => absurd none_ some_
     | facts!
@@ -110,8 +125,13 @@ private theorem burning_bids : burning.epoch.before.totalBids = 100 := by
 private theorem burning_paid : burning.paid = 50 := by
   decide +kernel
 
+private theorem ordinary : ¬ burning.sol := by
+  unfold Call.sol
+  decide +kernel
+
 theorem ready : burning.Grants ∧ burning.TokensReady := by
   refine ⟨fun _ => by facts!, fun _ => ?_⟩
+  rw [ite_eq_right ordinary]
   constructor
   all_goals first
     | decide +kernel
@@ -119,6 +139,61 @@ theorem ready : burning.Grants ∧ burning.TokensReady := by
 
 theorem allowed : burning.Allowed := by
   constructor
+  case mintLive => exact fun _ _ => by decide +kernel
+  case accounts => exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
+  all_goals first
+    | exact fun _ => by decide +kernel
+    | facts!
+
+/-- The same, with the bids in wrapped SOL: the escrow holds 100 wrapped lamports above its rent minimum of 10, and
+the burn account is the incinerator, which is not there. -/
+def solChain : Chain :=
+  WitnessAuto.mkChain 60
+    [⟨wConfig, wPid, 1000, ⟨⟨(configData.data.toList.set 4 253).take 168 ++ pubkeyToBytes Audit.InitReward.wrappedSol ++
+       configData.data.toList.drop 200⟩⟩, false⟩,
+     ⟨wEpoch, wPid, 1000, ⟨⟨epochData.data.toList.take 64 ++ u64ToLeBytes 100 ++ epochData.data.toList.drop 72⟩⟩,
+       false⟩,
+     ⟨wPda, Pubkey.zero, 0, ByteArray.empty, false⟩,
+     ⟨wEscrow, splTokenProgId, 110, ⟨⟨pubkeyToBytes Audit.InitReward.wrappedSol ++ pubkeyToBytes wPda ++ u64ToLeBytes 100 ++
+       List.replicate 36 0 ++ [1] ++ [1, 0, 0, 0] ++ u64ToLeBytes 10 ++ List.replicate 44 0⟩⟩, false⟩]
+
+def solMetas : List TxAccMeta := bidMetas.set 4 ⟨incinerator, true⟩
+
+theorem solFits : AgaveTxBounds solChain solMetas [] settleIx := by
+  unfold AgaveTxBounds
+  decide +kernel
+
+def unwrapping : Call :=
+  { c := solChain, pid := wPid, sg := [], ix := settleIx, metas := solMetas, cpi := defaultCpiHandler, linked := []
+    returns := fun _ _ => none, enough := by decide +kernel, fits := solFits, opcode := by decide +kernel
+    policy := defaultCpiHandler_satisfies_cpiPolicyNested wPid, unlinked := unlinked_nil }
+
+private theorem unwrapping_bids : unwrapping.epoch.before.totalBids = 100 := by
+  decide +kernel
+
+private theorem unwrapping_paid : unwrapping.paid = 50 := by
+  decide +kernel
+
+private theorem wrapped : unwrapping.sol := by
+  unfold Call.sol
+  decide +kernel
+
+theorem solReady : unwrapping.Grants ∧ unwrapping.TokensReady := by
+  refine ⟨fun _ => by facts!, fun _ => ?_⟩
+  rw [ite_eq_left wrapped]
+  refine ⟨?_, ?_⟩
+  · constructor
+    all_goals first
+      | decide +kernel
+      | facts! [IsTokenAccount]
+  · unfold IncineratorInOrder
+    refine ⟨?_, ?_, ?_⟩
+    all_goals decide +kernel
+
+theorem solAllowed : unwrapping.Allowed := by
+  constructor
+  case mintLive => exact fun no _ => absurd wrapped no
+  case accounts => exact ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
   all_goals first
     | exact fun _ => by decide +kernel
     | facts!
@@ -132,7 +207,13 @@ theorem one_call (d : Call) (ok : d.ok) (some_ : d.epoch.before.totalBids ≠ 0)
 
 /-- Half of the pot is owed to the bidders, and there is one call. -/
 theorem burns : burning.ok ∧ burning.epoch.before.totalBids = 100 ∧ burning.paid = 50 ∧ burning.calls.length = 1 :=
-  have ok : burning.ok := works _ allowed ready.1 ready.2
+  have ok : burning.ok := works_ready burning allowed ready
   ⟨ok, burning_bids, burning_paid, one_call _ ok (by rw [burning_bids]; decide)⟩
+
+/-- The same for wrapped SOL. -/
+theorem unwraps : unwrapping.ok ∧ unwrapping.sol ∧ unwrapping.epoch.before.totalBids = 100 ∧ unwrapping.paid = 50 ∧
+    unwrapping.calls.length = 1 :=
+  have ok : unwrapping.ok := works_ready unwrapping solAllowed solReady
+  ⟨ok, wrapped, unwrapping_bids, unwrapping_paid, one_call _ ok (by rw [unwrapping_bids]; decide)⟩
 
 end Percolator.Reward.Proofs.SettleEpoch

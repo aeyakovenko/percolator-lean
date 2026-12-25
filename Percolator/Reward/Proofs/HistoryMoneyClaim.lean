@@ -133,7 +133,13 @@ theorem claim_money (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pi
     subst isDest
     have moved := ClaimQuote.tokensArrive d ok some_
     have arrived := moved.arrived
-    exact .balance moved.destinationBytes (by omega)
+    have paid : (d.c.acctOrEmpty d.bidderTok.key).lamports.toNat ≤
+        (d.committed.acctOrEmpty d.bidderTok.key).lamports.toNat := by
+      by_cases native : (d.c.acctOrEmpty d.vault.key).splIsNative = 0
+      · exact Nat.le_of_eq (congrArg UInt64.toNat (moved.unwrapped native)).symm
+      · have more := (moved.wrapped native).2
+        omega
+    exact .balance moved.destinationBytes (by omega) paid
   by_cases mine : d.config.key = cfg
   case neg =>
     have notConfig : cfg ≠ d.config.key := Ne.symm mine
@@ -160,8 +166,10 @@ theorem claim_money (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pi
   have vaultIs : (rewardAt d.c d.config.key).quoteVault = d.vault.key := allowed.accounts.1.symm
   have vaultNow : Held (d.committed.acctOrEmpty d.vault.key) (rewardAt d.c d.config.key).quoteMint auth ∧
       (d.committed.acctOrEmpty d.vault.key).splAmount.toNat + d.pay =
-        (d.c.acctOrEmpty d.vault.key).splAmount.toNat := by
-    rw [vaultIs] at heldV
+        (d.c.acctOrEmpty d.vault.key).splAmount.toNat ∧
+      (d.committed.acctOrEmpty d.vault.key).splIsNative = 0 := by
+    have plain := funds.vaultPlain
+    rw [vaultIs] at heldV plain
     by_cases none : d.pay = 0
     · have same : d.committed.acctOrEmpty d.vault.key = d.c.acctOrEmpty d.vault.key := by
         refine ClaimQuote.nothingElseChanges d ok _ fun listed => ?_
@@ -174,22 +182,43 @@ theorem claim_money (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pi
             (i := Claim.vault) (j := Claim.bidder) (by decide)
           exact apart h
       rw [same, none]
-      exact ⟨heldV, rfl⟩
+      exact ⟨heldV, rfl, plain⟩
     have moved := ClaimQuote.tokensArrive d ok none
     have small : (UInt64.ofNat d.pay).toNat = d.pay := by
       rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt]
       exact Nat.lt_of_le_of_lt allowed.owed.2 (UInt64.toNat_lt _)
     have left_ := moved.left
     rw [small] at left_
-    exact ⟨heldV.balance (moved.sourceByOwner heldV.noDelegate), left_⟩
+    have only := moved.sourceByOwner heldV.noDelegate
+    have lives : (d.committed.acctOrEmpty d.vault.key).lamports ≠ 0 := fun zero =>
+      heldV.live ((only.2.2.1 plain).symm.trans zero)
+    have kept := heldV.balance only lives
+    exact ⟨kept.1, left_, kept.2.trans plain⟩
   have escrow : Grows (d.c.acctOrEmpty (rewardAt d.c d.config.key).targetEscrow)
       (d.committed.acctOrEmpty (rewardAt d.c d.config.key).targetEscrow) :=
     tokens _ _ heldE fun _ same => sound.quoteVault (same.trans allowed.accounts.1)
-  obtain ⟨newE, moreE⟩ := escrow _ _ heldE
+  obtain ⟨newE, moreE, paidE, markE⟩ := escrow _ _ heldE
   have activeSame : (rewardAt d.committed d.config.key).activeQuote = (rewardAt d.c d.config.key).activeQuote := by
     rw [after, owes.1]
     rfl
-  refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, fun e isE ofCfg open_ => ?_⟩
+  have targetSame : (rewardAt d.committed d.config.key).targetMint = (rewardAt d.c d.config.key).targetMint ∧
+      (rewardAt d.committed d.config.key).targetEscrow = (rewardAt d.c d.config.key).targetEscrow := by
+    rw [after, owes.1]
+    exact ⟨rfl, rfl⟩
+  have old (e : Pubkey) (isE : IsEpoch d.committed d.pid e) :
+      IsEpoch d.c d.pid e ∧ epochAt d.committed e = epochAt d.c e := by
+    have notRec : e ≠ d.receipt.key := fun h => by
+      have size := (h ▸ isE : IsEpoch d.committed d.pid d.receipt.key).2.2.1
+      rw [gone] at size
+      exact absurd size (by decide)
+    have notConf : e ≠ d.config.key := fun h => by
+      have is : IsRecord (d.committed.acctOrEmpty d.config.key) d.pid Rec.Reward.size Rec.Reward.marker := by
+        rw [configNow]
+        exact owes.2.2
+      exact absurd (one_kind (h ▸ isE : IsEpoch d.committed d.pid d.config.key) is) (by decide)
+    have at_ := out.epoch (free e notConf notRec)
+    exact ⟨at_.1.mp isE, at_.2 (at_.1.mp isE)⟩
+  refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg open_ => ?_, fun e isE ofCfg open_ sol => ?_⟩
   · unfold IsAuthority at isAuth ⊢
     rw [after, owes.1]
     exact isAuth
@@ -199,8 +228,14 @@ theorem claim_money (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pi
     exact vaultNow.1
   · rw [after, owes.1]
     exact newE
+  · rw [after, owes.1]
+    change (d.committed.acctOrEmpty (rewardAt d.c d.config.key).quoteVault).splIsNative = 0
+    rw [vaultIs]
+    exact vaultNow.2.2
+  · rw [targetSame.1, targetSame.2, markE]
+    exact funds.escrowKind
   · have owed := funds.owed
-    have left_ := vaultNow.2
+    have left_ := vaultNow.2.1
     unfold vaultHolds at owed ⊢
     have vaultSame : (rewardAt d.committed d.config.key).quoteVault = d.vault.key := by
       rw [after, owes.1]
@@ -224,27 +259,18 @@ theorem claim_money (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pi
     rw [before]
     have enough := allowed.owed.2
     omega
-  · have notRec : e ≠ d.receipt.key := fun h => by
-      have size := (h ▸ isE : IsEpoch d.committed d.pid d.receipt.key).2.2.1
-      rw [gone] at size
-      exact absurd size (by decide)
-    have notConf : e ≠ d.config.key := fun h => by
-      have is : IsRecord (d.committed.acctOrEmpty d.config.key) d.pid Rec.Reward.size Rec.Reward.marker := by
-        rw [configNow]
-        exact owes.2.2
-      exact absurd (one_kind (h ▸ isE : IsEpoch d.committed d.pid d.config.key) is) (by decide)
-    have at_ := out.epoch (free e notConf notRec)
-    have before_ := at_.1.mp isE
-    rw [at_.2 before_] at ofCfg open_ ⊢
-    have old := funds.bids e before_ ofCfg open_
+  · obtain ⟨before_, at_⟩ := old e isE
+    rw [at_] at ofCfg open_ ⊢
+    have was_ := funds.bids e before_ ofCfg open_
     rw [activeSame]
-    refine ⟨?_, old.2⟩
-    unfold escrowHolds at old ⊢
-    have escrowSame : (rewardAt d.committed d.config.key).targetEscrow =
-        (rewardAt d.c d.config.key).targetEscrow := by
-      rw [after, owes.1]
-      rfl
-    rw [escrowSame]
-    exact Nat.le_trans old.1 moreE
+    refine ⟨?_, was_.2⟩
+    unfold escrowHolds at was_ ⊢
+    rw [targetSame.2]
+    exact Nat.le_trans was_.1 moreE
+  · obtain ⟨before_, at_⟩ := old e isE
+    rw [at_] at ofCfg open_ ⊢
+    rw [targetSame.1] at sol
+    rw [targetSame.2]
+    exact Nat.lt_of_lt_of_le (funds.sol e before_ ofCfg open_ sol) paidE
 
 end Percolator.Reward.Proofs.History

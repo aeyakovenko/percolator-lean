@@ -231,7 +231,37 @@ theorem vaultCoversDebts : VaultCoversDebts := fun _ _ _ backed addresses reward
   (funds_of_backed backed addresses reward alone).1.owed
 
 theorem escrowHoldsBids : EscrowHoldsBids := fun _ _ _ e backed addresses reward alone epoch open_ =>
-  ((funds_of_backed backed addresses reward alone).1.bids e epoch.1 epoch.2 open_).1
+  have funds := (funds_of_backed backed addresses reward alone).1
+  have held : Held (_ : ChainAcct) _ _ := funds.accounts.choose_spec.2.2
+  ⟨(funds.bids e epoch.1 epoch.2 open_).1, funds.sol e epoch.1 epoch.2 open_, held.token.1, held.token.2.1,
+    held.mint_⟩
+
+theorem solBidsLeave : SolBidsLeave := by
+  intro dep d backed addresses self reward alone ok sol bids
+  have funds := (funds_of_backed backed addresses reward alone).1
+  have allowed := SettleEpoch.onlyIf d ok
+  have epoch : IsEpoch d.c dep.progId d.epoch.key := self ▸ allowed.epoch.1
+  have more := funds.sol _ epoch allowed.epoch.2.1 allowed.epoch.2.2.1 sol
+  change d.epoch.before.totalBids.toNat <
+    (d.c.acctOrEmpty d.config.before.targetEscrow).lamports.toNat at more
+  rw [← allowed.accounts.1] at more
+  have moved := SettleEpoch.tokensAreBurned d ok bids
+  rw [ite_eq_left sol] at moved
+  have spent := moved.spent
+  have alive : (d.committed.acctOrEmpty d.escrow.key).lamports ≠ 0 := fun zero => by
+    rw [zero] at spent
+    change 0 + _ = _ at spent
+    omega
+  have gone : d.after.acctOrEmpty d.escrow.key = d.committed.acctOrEmpty d.escrow.key := by
+    refine d.after_acct ok (.inl fun empty => alive ?_)
+    rw [empty]
+  have burnAt : d.burnTo.key = Audit.SettleEpoch.incinerator := by
+    rw [allowed.accounts.2.1]
+    exact ite_eq_left sol
+  have calls := SettleEpoch.burnsTheBids d ok
+  rw [ite_eq_right bids, ite_eq_left sol, burnAt] at calls
+  rw [gone]
+  exact ⟨alive, spent, calls⟩
 
 theorem neverStuck : NeverStuck := by
   intro dep d backed addresses self reward alone running current over count distinct writable escrowAt mintAt token

@@ -17,15 +17,17 @@ open Percolator.Reward.Proofs.StartEpoch (wPid wConfig wEpoch wAuthority)
 open Percolator.Reward.Proofs.InitReward (wTargetMint wTargetEscrow)
 open Percolator.Reward.Proofs.ClaimArrivesWitness (cpi)
 
+variable [K : Kind]
+
 /-- The accounts that the calls after `StartEpoch` name, but for the receipts. -/
 def fixedKeys : List Pubkey :=
-  [wConfig, wEpoch, wBidder, wSource, wTargetEscrow, wTargetMint, splTokenProgId, wAuthority, abiWDestKey,
+  [wConfig, wEpoch, wBidder, wSource, wTargetEscrow, tMint, splTokenProgId, wAuthority, abiWDestKey,
     wBidderQuote, abiWMintKey]
 
 def ourKeys : List Pubkey := [wConfig, wEpoch, wReceipt, wReceipt2]
 
 /-- A token account in order, with this much in it. -/
-structure Tok (a : ChainAcct) (mint owner : Pubkey) (amount : Nat) : Prop where
+structure Tok (a : ChainAcct) (mint owner : Pubkey) (amount : Nat) (native : UInt32 := 0) : Prop where
   program : a.owner = splTokenProgId
   size : a.data.size = 165
   lives : a.lamports ≠ 0
@@ -33,7 +35,7 @@ structure Tok (a : ChainAcct) (mint owner : Pubkey) (amount : Nat) : Prop where
   mint_ : a.splMint = mint
   holder : a.splOwner = owner
   init : byteArrayRead a.data 108 = 1
-  native : a.splIsNative = 0
+  native_ : a.splIsNative = native
   delegate : a.splDelegateOpt = 0
   amount_ : a.splAmount.toNat = amount
 
@@ -53,13 +55,17 @@ structure State (c : Chain) (slot : Nat) (cfg : Rec.Reward) (ep : Rec.Epoch) (va
   config : Holds c wConfig Rec.Reward.size Rec.Reward.marker Rec.Reward.readBytes cfg
   epoch : Holds c wEpoch Rec.Epoch.size Rec.Epoch.marker Rec.Epoch.readBytes ep
   vault_ : Tok (c.acctOrEmpty abiWDestKey) abiWMintKey wAuthority vault
-  escrow_ : Tok (c.acctOrEmpty wTargetEscrow) wTargetMint wAuthority escrow
-  source_ : Tok (c.acctOrEmpty wSource) wTargetMint wBidder source
+  escrow_ : Tok (c.acctOrEmpty wTargetEscrow) tMint wAuthority escrow flag
+  source_ : Tok (c.acctOrEmpty wSource) tMint wBidder source flag
+  /-- A wrapped SOL account holds its tokens as lamports too. -/
+  escrowLamports : (c.acctOrEmpty wTargetEscrow).lamports.toNat = 1000 + if K.wrapped then escrow else 0
+  sourceLamports : (c.acctOrEmpty wSource).lamports.toNat = 1000 + if K.wrapped then source else 0
   quote_ : Tok (c.acctOrEmpty wBidderQuote) abiWMintKey wBidder quote
   kept : ∀ k ∈ [wAuthority, abiWMintKey], c.acctOrEmpty k = c₂.acctOrEmpty k
 
 /-! ### What a call leaves -/
 
+omit K in
 /-- A call does not make an account executable, or stop it from being one. -/
 theorem commit_executable (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (post : SvmState) (k : Pubkey) :
     ((commitIx c ms sg post).acctOrEmpty k).executable = (c.acctOrEmpty k).executable := by
@@ -76,24 +82,28 @@ theorem commit_executable (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (
 
 variable {op : UInt8} {n : Nat}
 
+omit K in
 theorem keeps_executable (d : Attempt Handlers.dispatch op n) (ok : d.ok) (k : Pubkey) :
     (d.committed.acctOrEmpty k).executable = (d.c.acctOrEmpty k).executable := by
   obtain ⟨post, is⟩ := ExampleHistory.committed_eq ok
   rw [is]
   exact commit_executable ..
 
+omit K in
 theorem keeps_slot (d : Attempt Handlers.dispatch op n) (ok : d.ok) : d.committed.slot = d.c.slot := by
   obtain ⟨post, is⟩ := ExampleHistory.committed_eq ok
   rw [is]
   rfl
 
+omit K in
 /-- A token account of which a call changed the balance alone. -/
 theorem Tok.move (d : Attempt Handlers.dispatch op n) (ok : d.ok) {k mint owner : Pubkey} {before after : Nat}
-    (was : Tok (d.c.acctOrEmpty k) mint owner before)
+    {native : UInt32} (was : Tok (d.c.acctOrEmpty k) mint owner before native)
+    (lives : (d.committed.acctOrEmpty k).lamports ≠ 0)
     (only : OnlyBalance (d.c.acctOrEmpty k) (d.committed.acctOrEmpty k))
     (now : (d.committed.acctOrEmpty k).splAmount.toNat = after) :
-    Tok (d.committed.acctOrEmpty k) mint owner after := by
-  obtain ⟨sameOwner, sameSize, lamports, bytes⟩ := only
+    Tok (d.committed.acctOrEmpty k) mint owner after native := by
+  obtain ⟨sameOwner, sameSize, -, bytes⟩ := only
   have byte (i : Nat) (out : i < 64 ∨ 72 ≤ i) :
       byteArrayRead (d.committed.acctOrEmpty k).data i = byteArrayRead (d.c.acctOrEmpty k).data i := bytes i out
   have word (o : Nat) (out : o + 4 ≤ 64 ∨ 72 ≤ o) :
@@ -110,15 +120,17 @@ theorem Tok.move (d : Attempt Handlers.dispatch op n) (ok : d.ok) {k mint owner 
     rw [long o (by omega), long (o + 8) (by omega), long (o + 16) (by omega), long (o + 24) (by omega)]
   refine
     { program := sameOwner.trans was.program, size := sameSize.trans was.size,
-      lives := lamports was.native ▸ was.lives, plain := (keeps_executable d ok k).trans was.plain,
+      lives := lives, plain := (keeps_executable d ok k).trans was.plain,
       mint_ := (key 0 (by omega)).trans was.mint_, holder := (key 32 (by omega)).trans was.holder,
-      init := (byte 108 (by omega)).trans was.init, native := (word 109 (by omega)).trans was.native,
+      init := (byte 108 (by omega)).trans was.init, native_ := (word 109 (by omega)).trans was.native_,
       delegate := (word 72 (by omega)).trans was.delegate, amount_ := now }
 
+omit K in
 /-- A token account that a call did not name. -/
-theorem Tok.same {a b : ChainAcct} {mint owner : Pubkey} {amount : Nat} (was : Tok a mint owner amount)
-    (is : b = a) : Tok b mint owner amount := is ▸ was
+theorem Tok.same {a b : ChainAcct} {mint owner : Pubkey} {amount : Nat} {native : UInt32}
+    (was : Tok a mint owner amount native) (is : b = a) : Tok b mint owner amount native := is ▸ was
 
+omit K in
 /-- A record that a call rewrote: its account stays, with lamports. -/
 theorem survives (d : Attempt Handlers.dispatch op n) (ok : d.ok) {k : Pubkey}
     (lives : (d.c.acctOrEmpty k).lamports ≠ 0)
@@ -128,12 +140,14 @@ theorem survives (d : Attempt Handlers.dispatch op n) (ok : d.ok) {k : Pubkey}
 
 /-! ### A step of the history -/
 
+omit K in
 theorem signs (k : Pubkey) (listed : k ∈ [wConfig, wEpoch, wBidder, wReceipt, wReceipt2]) :
     dep.userSigns k ∧ ¬ dep.isOffCurve k := by
   have each : ∀ k ∈ [wConfig, wEpoch, wBidder, wReceipt, wReceipt2],
-      ¬ Ed25519.isOffCurveBytes (pubkeyToBytes k) = true := by decide +kernel
+      ¬ Ed25519.isOffCurveBytes (pubkeyToBytes k) = true := by kinds
   exact ⟨trivial, each k listed⟩
 
+omit K in
 /-- A call of this history that succeeds is a step of it: the calls it makes keep the token program's rule, and Core is
     deployed where the reward says. -/
 theorem step_of (d : Attempt Handlers.dispatch op n) (ok : d.ok)
@@ -157,14 +171,17 @@ theorem longer {c c' : Chain} {e : TxEntry} (path : ∃ es, HistoryPath (MoneySt
   obtain ⟨es, path⟩ := path
   exact ⟨_, path.append (.entry step (.nil _))⟩
 
+omit K in
 theorem notSystem : dep.progId ≠ systemProgId := by
   change wPid ≠ systemProgId
   decide
 
+omit K in
 theorem notToken : dep.progId ≠ splTokenProgId := by
   change wPid ≠ splTokenProgId
   decide
 
+omit K in
 /-- An instruction leaves the program no record but its own: what it changed was its own or somebody else's. -/
 theorem owns_after {c c' : Chain} {keys : List Pubkey} (blank : Percolator.Reward.Proofs.History.Blank wPid c c')
     (rest : ∀ g ∉ keys, c'.acctOrEmpty g = c.acctOrEmpty g)
@@ -196,6 +213,7 @@ theorem State.alone {c : Chain} {t : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} {v
 
 /-! ### From one state to the next -/
 
+omit K in
 /-- A history of money steps is a history. -/
 theorem forget {a b : Chain} {es : List TxEntry} (path : HistoryPath (MoneyStep dep wConfig) a es b) :
     HistoryPath (EntryStep dep) a es b := by
@@ -243,22 +261,23 @@ theorem State.wait {c : Chain} {t : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} {v 
     { path := ⟨_, path.append waited⟩, time := rfl, sized := state.sized, owns := state.owns,
       notReward := state.notReward, config := ⟨state.config.is, state.config.now⟩,
       epoch := ⟨state.epoch.is, state.epoch.now⟩, vault_ := state.vault_, escrow_ := state.escrow_,
-      source_ := state.source_, quote_ := state.quote_, kept := state.kept }
+      source_ := state.source_, escrowLamports := state.escrowLamports, sourceLamports := state.sourceLamports,
+      quote_ := state.quote_, kept := state.kept }
 
 /-- The accounts of fixed length keep theirs. -/
 theorem sized_of {c : Chain} {v e s q : Nat}
     (config : IsRecord (c.acctOrEmpty wConfig) wPid Rec.Reward.size Rec.Reward.marker)
     (epoch : IsRecord (c.acctOrEmpty wEpoch) wPid Rec.Epoch.size Rec.Epoch.marker)
     (vault : Tok (c.acctOrEmpty abiWDestKey) abiWMintKey wAuthority v)
-    (escrow : Tok (c.acctOrEmpty wTargetEscrow) wTargetMint wAuthority e)
-    (source : Tok (c.acctOrEmpty wSource) wTargetMint wBidder s)
+    (escrow : Tok (c.acctOrEmpty wTargetEscrow) tMint wAuthority e flag)
+    (source : Tok (c.acctOrEmpty wSource) tMint wBidder s flag)
     (quote : Tok (c.acctOrEmpty wBidderQuote) abiWMintKey wBidder q)
-    (rest : ∀ k ∈ [wTargetMint, splTokenProgId, wBidder, wAuthority, abiWMintKey],
+    (rest : ∀ k ∈ [tMint, splTokenProgId, wBidder, wAuthority, abiWMintKey],
       (c.acctOrEmpty k).data.size = (c₂.acctOrEmpty k).data.size) :
     ∀ k ∈ fixedKeys, (c.acctOrEmpty k).data.size = (c₂.acctOrEmpty k).data.size := by
   have each : (c₂.acctOrEmpty wConfig).data.size = 368 ∧ (c₂.acctOrEmpty wEpoch).data.size = 96 ∧
       ∀ k ∈ [abiWDestKey, wTargetEscrow, wSource, wBidderQuote], (c₂.acctOrEmpty k).data.size = 165 := by
-    decide +kernel
+    kinds
   intro k listed
   simp only [fixedKeys, List.mem_cons, List.not_mem_nil, or_false] at listed
   rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl

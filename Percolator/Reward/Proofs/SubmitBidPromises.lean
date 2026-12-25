@@ -18,9 +18,9 @@ open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward
 open Percolator.Reward.Audit.SubmitBid
 open Percolator.Reward.Proofs.Scalar (ofNat_eq_iff)
 
-variable {d : Call} {x : Query.Inputs (Fin 8)} {a : BidRead} {b : BidPlan}
+variable {d : Call} {x : Query.Inputs (Fin 7)} {a : BidRead} {b : BidPlan}
 
-theorem Ran.data (r : Ran d x a b) (i : Fin 8) : (x.acct i).data = (d.c.acctOrEmpty (x.key i)).data :=
+theorem Ran.data (r : Ran d x a b) (i : Fin 7) : (x.acct i).data = (d.c.acctOrEmpty (x.key i)).data :=
   congrArg ChainAcct.data (r.saw.acct i)
 
 theorem Ran.configData (r : Ran d x a b) : (x.acct Bid.config).data = d.config.old.data := by
@@ -38,12 +38,6 @@ theorem Ran.receiptData (r : Ran d x a b) : (x.acct Bid.receipt).data = d.receip
 theorem Ran.amount (r : Ran d x a b) : a.amount = d.sent := by
   rw [r.checks.read]
   exact congrArg (byteArrayReadU64 · 1) r.saw.data
-
-theorem Ran.decimals (r : Ran d x a b) : a.decimals = d.config.before.targetDecimals := by
-  rw [r.checks.read]
-  dsimp only
-  rw [r.configData]
-  rfl
 
 theorem Ran.configSat (r : Ran d x a b) : AccountSpec.Sat x Bid.config (submitBid.specs[0]'(by decide)).2 :=
   r.sat (submitBid.specs[0]'(by decide)) (List.getElem_mem (by decide))
@@ -73,7 +67,7 @@ theorem Ran.injective (r : Ran d x a b) : Function.Injective x.key := by
       exact same.symm)).elim
 
 /-- The data of a passed account is small enough for its length to fit a word. -/
-theorem small (d : Call) (i : Fin 8) : (d.c.acctOrEmpty (Attempt.key d i)).data.size < 2 ^ 64 :=
+theorem small (d : Call) (i : Fin 7) : (d.c.acctOrEmpty (Attempt.key d i)).data.size < 2 ^ 64 :=
   Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (d.fits.2.1 _ (List.getElem_mem _))
 
 theorem Ran.receiptSize (r : Ran d x a b) : d.receipt.old.data.size = 120 := by
@@ -87,7 +81,7 @@ theorem Ran.epochSize (r : Ran d x a b) : d.epoch.old.data.size = 96 := by
   exact (ofNat_eq_iff (small d Bid.epoch)).mp exact_
 
 /-- A written account of the program: the same account, with the words in its data. -/
-theorem Ran.written (r : Ran d x a b) {i : Fin 8} {spec : AccountSpec (Fin 8)} (sat : spec.Sat x i)
+theorem Ran.written (r : Ran d x a b) {i : Fin 7} {spec : AccountSpec (Fin 7)} (sat : spec.Sat x i)
     (program : spec.owner = .program) {words : Contract.Words}
     (listed : (x.key i, words) ∈ [(x.key Bid.epoch, (bidEpochWrites b).words),
       (x.key Bid.receipt, (bidReceiptWrites a b).words)])
@@ -211,13 +205,13 @@ theorem Ran.ownReceipt (r : Ran d x a b) : d.OwnReceipt := by
 
 private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
   obtain ⟨x, a, b, r⟩ := ran d ok
-  have flag : ∀ i : Fin 8, ∀ spec : AccountSpec (Fin 8), spec.Sat x i → spec.writable = true →
+  have flag : ∀ i : Fin 7, ∀ spec : AccountSpec (Fin 7), spec.Sat x i → spec.writable = true →
       metaIsWritable d.metas (x.key i) = true := fun i spec sat yes => (r.saw.writable i).symm.trans (sat.writable yes)
-  have funded : ∀ i : Fin 8, ∀ spec : AccountSpec (Fin 8), spec.Sat x i → spec.owner.needsLamports = true →
+  have funded : ∀ i : Fin 7, ∀ spec : AccountSpec (Fin 7), spec.Sat x i → spec.owner.needsLamports = true →
       (d.c.acctOrEmpty (x.key i)).lamports ≠ 0 := fun i spec sat yes => by
     rw [← r.saw.acct]
     exact sat.lamports yes
-  have record : ∀ i : Fin 8, ∀ spec : AccountSpec (Fin 8), spec.Sat x i → spec.owner.needsLamports = true →
+  have record : ∀ i : Fin 7, ∀ spec : AccountSpec (Fin 7), spec.Sat x i → spec.owner.needsLamports = true →
       (x.acct i).owner = d.pid → ∀ key, x.key i = key → ∀ (size : UInt64) (tag : UInt32),
       UInt64.ofNat (x.acct i).data.size = size → byteArrayReadU32 (x.acct i).data 0 = tag →
       IsRecord (d.c.acctOrEmpty key) d.pid size tag := fun i spec sat yes own key named size tag sized tagged => by
@@ -233,22 +227,18 @@ private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
   have unsettled := r.checks.unsettled
   have before := r.checks.before
   have escrow := r.checks.escrow
-  have mint := r.checks.mint
-  have token := r.checks.token
   have positive := r.checks.positive
-  rw [r.configData] at quote current escrow mint token
+  rw [r.configData] at quote current escrow
   rw [r.epochData] at parent unsettled before
   rw [r.named.epoch] at current
   rw [r.named.config] at parent
   rw [r.named.escrow] at escrow
-  rw [r.named.mint] at mint
-  rw [r.named.token] at token
   rw [r.saw.data] at positive
   have sent : (byteArrayReadU64 x.ix 1).toNat = d.amount := by
     rw [r.saw.data]
     rfl
   refine
-    { count := r.eight
+    { count := r.seven
       distinct := ?_
       signed := ?_
       writable := ⟨?_, ?_, ?_⟩
@@ -257,13 +247,13 @@ private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
         (r.configSat.tag 0 _ rfl), UInt64.lt_iff_toNat_lt.mp quote, current.symm⟩
       epoch := ⟨record _ _ r.epochSat rfl epoch _ r.named.epoch _ _ (r.epochSat.exactSize Rec.Epoch.size rfl)
         (r.epochSat.tag 0 _ rfl), parent, unsettled, UInt64.lt_iff_toNat_lt.mp before⟩
-      accounts := ⟨escrow, mint, token, r.named.token.symm.trans r.spl⟩
+      accounts := ⟨escrow, r.named.token.symm.trans r.spl⟩
       escrow := ⟨?_, ?_, ?_⟩
       receipt := r.ownReceipt
       room := ⟨?_, ?_⟩ }
-  · have all : d.metas.take 8 = d.metas := List.take_of_length_le (Nat.le_of_eq r.eight)
+  · have all : d.metas.take 7 = d.metas := List.take_of_length_le (Nat.le_of_eq r.seven)
     unfold Attempt.Distinct
-    rw [← all, show (d.metas.take 8).map TxAccMeta.key = List.ofFn x.key from r.saw.keys]
+    rw [← all, show (d.metas.take 7).map TxAccMeta.key = List.ofFn x.key from r.saw.keys]
     exact r.distinct
   · change d.bidder.key ∈ d.sg
     exact r.named.bidder ▸ r.saw.signed r.bidderSat rfl
@@ -299,8 +289,8 @@ private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
     rw [← counted]
     exact UInt64.toNat_lt _
 
-/-- A call with another number of accounts than eight is refused. -/
-private theorem eightOnly : Call.ExactlyThisManyAccounts := by
+/-- A call with another number of accounts than seven is refused. -/
+private theorem sevenOnly : Call.ExactlyThisManyAccounts := by
   intro d ok
   obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
     recorded⟩ := d.ran ok
@@ -309,21 +299,28 @@ private theorem eightOnly : Call.ExactlyThisManyAccounts := by
     ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after, recorded⟩
     (by decide)).1
 
-theorem onlyIf : OnlyIf := ⟨allowed, eightOnly⟩
+theorem onlyIf : OnlyIf := ⟨allowed, sevenOnly⟩
 
 theorem paysTheEscrow : PaysTheEscrow := by
   intro d ok
   obtain ⟨x, a, b, r⟩ := ran d ok
   have paid := r.paid
-  rw [r.named.token, r.named.source, r.named.mint, r.named.escrow, r.named.bidder, r.amount, r.decimals] at paid
+  rw [r.named.token, r.named.source, r.named.escrow, r.named.bidder, r.amount] at paid
   exact paid
 
 theorem tokensArrive : TokensArrive := by
   intro d ok
   obtain ⟨x, a, b, r⟩ := ran d ok
   have moved := r.moved
-  rw [r.named.mint, r.named.source, r.named.escrow, r.named.bidder, r.amount] at moved
+  rw [r.named.source, r.named.escrow, r.named.bidder, r.amount] at moved
   exact moved
+
+/-- A successful bid was between two wrapped SOL accounts or between two others. -/
+theorem marks (d : Call) (ok : d.ok) :
+    (d.c.acctOrEmpty d.source.key).splIsNative = 0 ↔ (d.c.acctOrEmpty d.escrow.key).splIsNative = 0 := by
+  obtain ⟨x, a, b, r⟩ := ran d ok
+  have both := r.alike
+  rwa [r.named.source, r.named.escrow] at both
 
 theorem countsTheBid : CountsTheBid := by
   intro d ok

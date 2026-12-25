@@ -92,24 +92,36 @@ theorem settle_blank (d : Audit.SettleEpoch.Call) (ok : d.ok) : Blank d.pid d.c 
     rw [ite_eq_left bids, List.append_nil] at listed
     exact records listed
   have burned := SettleEpoch.tokensAreBurned d ok bids
+  have unlisted : k ≠ d.escrow.key → k ≠ d.burnTo.key → (d.committed.acctOrEmpty k).owner = (d.c.acctOrEmpty k).owner :=
+    fun isEscrow isBurnTo => by
+      refine congrArg ChainAcct.owner (changes.2.2.2 k fun listed => ?_)
+      rw [ite_eq_right bids] at listed
+      rcases List.mem_append.mp listed with h | h
+      · exact records h
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+      exact h.elim isEscrow isBurnTo
+  by_cases sol : d.sol
+  · rw [ite_eq_left sol] at burned
+    by_cases isEscrow : k = d.escrow.key
+    · exact isEscrow ▸ burned.sourceBytes.1
+    by_cases isBurnTo : k = d.burnTo.key
+    · obtain ⟨l, -, now⟩ := SettleEpoch.incinerator_kept d ok sol bids
+      rw [isBurnTo, now]
+    exact unlisted isEscrow isBurnTo
+  rw [ite_eq_right sol] at burned
   by_cases isEscrow : k = d.escrow.key
   · subst isEscrow
     have alive : (d.after.acctOrEmpty d.escrow.key).lamports ≠ 0 :=
       fun zero => allowed.escrow.1 (burned.lamports.1.symm.trans zero)
     rw [← d.after_survivor ok alive]
     exact burned.sourceBytes.1
-  by_cases isMint : k = d.mint.key
-  · subst isMint
-    have alive : (d.after.acctOrEmpty d.mint.key).lamports ≠ 0 :=
-      fun zero => allowed.mintLive bids (burned.lamports.2.symm.trans zero)
+  by_cases isBurnTo : k = d.burnTo.key
+  · subst isBurnTo
+    have alive : (d.after.acctOrEmpty d.burnTo.key).lamports ≠ 0 :=
+      fun zero => allowed.mintLive sol bids (burned.lamports.2.symm.trans zero)
     rw [← d.after_survivor ok alive]
     exact burned.mintBytes.1
-  refine congrArg ChainAcct.owner (changes.2.2.2 k fun listed => ?_)
-  rw [ite_eq_right bids] at listed
-  rcases List.mem_append.mp listed with h | h
-  · exact records h
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-  exact h.elim isEscrow isMint
+  exact unlisted isEscrow isBurnTo
 
 theorem claim_blank (d : Audit.ClaimQuote.Call) (ok : d.ok) : Blank d.pid d.c d.committed := fun k before own => by
   have allowed := ClaimQuote.onlyIf.1 d ok

@@ -18,14 +18,14 @@ variable {cfg : Pubkey}
 
 /-! ### `InitReward` -/
 
-theorem record_rest (bump q t : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow token : Pubkey)
+theorem record_rest (bump q : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow token : Pubkey)
     (epochSlots minBatch rate marketId minRate : UInt64) :
-    let r := Reward.Rec.Reward.readBytes ⟨(Audit.InitReward.record bump q t core dex market quoteMint quoteVault
+    let r := Reward.Rec.Reward.readBytes ⟨(Audit.InitReward.record bump q core dex market quoteMint quoteVault
       targetMint targetEscrow token epochSlots minBatch rate marketId minRate).toArray⟩
     r.pdaBump = bump ∧ r.targetMint = targetMint ∧ r.activeQuote = 0 ∧ r.rollover = 0 ∧ r.pendingClaims = 0 := by
   intro r
   have l32 : ∀ v : UInt32, (u32ToLeBytes v).length = 4 := fun _ => rfl
-  have l8 : ([bump, 0, q, t] : List UInt8).length = 4 := rfl
+  have l8 : ([bump, 0, q, 0] : List UInt8).length = 4 := rfl
   have lpk : ∀ p : Pubkey, (pubkeyToBytes p).length = 32 := fun _ => rfl
   have l64 : ∀ v : UInt64, (u64ToLeBytes v).length = 8 := fun _ => rfl
   have each : ∀ b : ByteArray, let r := Reward.Rec.Reward.readBytes b
@@ -43,7 +43,7 @@ theorem record_rest (bump q t : UInt8) (core dex market quoteMint quoteVault tar
       show byteArrayRead ⟨l.toArray⟩ (o + 4 + 2) = 0 from at_ 6 (by omega),
       show byteArrayRead ⟨l.toArray⟩ (o + 4 + 3) = 0 from at_ 7 (by omega)]
     rfl
-  obtain ⟨bumpAt, mintAt, activeAt, rolledAt, pendingAt⟩ := each ⟨(Audit.InitReward.record bump q t core dex market
+  obtain ⟨bumpAt, mintAt, activeAt, rolledAt, pendingAt⟩ := each ⟨(Audit.InitReward.record bump q core dex market
     quoteMint quoteVault targetMint targetEscrow token epochSlots minBatch rate marketId minRate).toArray⟩
   dsimp only [r]
   rw [bumpAt, mintAt, activeAt, rolledAt, pendingAt]
@@ -79,11 +79,11 @@ theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid
   have token (w : Pubkey) (mint : Pubkey)
       (empty : Audit.InitReward.EmptyVault (d.c.acctOrEmpty w) mint d.authority.key) :
       Held (d.committed.acctOrEmpty w) mint d.authority.key := by
-    obtain ⟨live, owner, size, mint_, owned, -, delegate, state, close, plain⟩ := empty
+    obtain ⟨live, owner, size, mint_, owned, -, delegate, state, close⟩ := empty
     have program_ : (d.c.acctOrEmpty w).owner = splTokenProgId := owner
     have other : w ≠ d.config.key := fun h => program (own.symm.trans (h ▸ program_))
     rw [unchanged w other]
-    exact ⟨⟨program_, size, state⟩, live, mint_, owned, delegate, close, plain⟩
+    exact ⟨⟨program_, size, state⟩, live, mint_, owned, delegate, close⟩
   by_cases mine : d.config.key = cfg
   case neg =>
     have notConfig : cfg ≠ d.config.key := Ne.symm mine
@@ -102,13 +102,13 @@ theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid
     exact ⟨at_.1.mp isE, at_.2 (at_.1.mp isE)⟩
   subst mine
   have fields := record_fields bump (Audit.InitReward.decimals d.quoteMint.old)
-    (Audit.InitReward.decimals d.targetMint.old) d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key
+    d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key
     d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId d.minRate
   have rest := record_rest bump (Audit.InitReward.decimals d.quoteMint.old)
-    (Audit.InitReward.decimals d.targetMint.old) d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key
+    d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key
     d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId d.minRate
   have record : rewardAt d.committed d.config.key = Reward.Rec.Reward.readBytes ⟨(Audit.InitReward.record bump
-      (Audit.InitReward.decimals d.quoteMint.old) (Audit.InitReward.decimals d.targetMint.old) d.core.key d.dex.key
+      (Audit.InitReward.decimals d.quoteMint.old) d.core.key d.dex.key
       d.market.key d.quoteMint.key d.quoteVault.key d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots
       d.minBatch d.rate d.market.before.marketId d.minRate).toArray⟩ := by
     unfold rewardAt
@@ -124,14 +124,14 @@ theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid
     refine ⟨?_, offCurve⟩
     rw [digest]
     simp [LeanSVM.Verify.DslPdaQuery.flattenSeedBytes, Audit.InitReward.Call.seeds, List.append_assoc]
-  refine ⟨⟨d.authority.key, isAuth, ?_, ?_⟩, ?_, fun e isE ofCfg _ => ?_⟩
-  · rw [quoteVault, quoteMint]
-    exact token _ _ vaults.2.2.1
-  · rw [escrow, targetMint]
-    exact token _ _ vaults.2.2.2
-  · rw [pending, rolled, active]
-    exact Nat.zero_le _
-  · have notConf : e ≠ d.config.key := fun h =>
+  have own_ (w : Pubkey) (mint : Pubkey)
+      (empty : Audit.InitReward.EmptyVault (d.c.acctOrEmpty w) mint d.authority.key) :
+      d.committed.acctOrEmpty w = d.c.acctOrEmpty w :=
+    unchanged w fun h => program (own.symm.trans (h ▸ empty.2.1))
+  -- no epoch of this reward exists yet
+  have noEpoch (e : Pubkey) (isE : IsEpoch d.committed d.pid e) (ofCfg : (epochAt d.committed e).cfg = d.config.key) :
+      False := by
+    have notConf : e ≠ d.config.key := fun h =>
       absurd (one_kind (h ▸ isE : IsEpoch d.committed d.pid d.config.key) new.1) (by decide)
     have same : d.committed.acctOrEmpty e = d.c.acctOrEmpty e := unchanged e notConf
     have was : IsEpoch d.c d.pid e := by
@@ -142,7 +142,20 @@ theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid
       rw [same]
     have home := start.books.reward e was
     rw [← at_, ofCfg] at home
-    exact absurd home notReward
+    exact notReward home
+  refine ⟨⟨d.authority.key, isAuth, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg _ => (noEpoch e isE ofCfg).elim,
+    fun e isE ofCfg _ _ => (noEpoch e isE ofCfg).elim⟩
+  · rw [quoteVault, quoteMint]
+    exact token _ _ vaults.2.2.1
+  · rw [escrow, targetMint]
+    exact token _ _ vaults.2.2.2.1
+  · rw [quoteVault]
+    exact (congrArg ChainAcct.splIsNative (own_ _ _ vaults.2.2.1)).trans vaults.2.2.2.2.1
+  · rw [escrow, targetMint]
+    exact (Iff.of_eq (congrArg (fun a : ChainAcct => a.splIsNative ≠ 0) (own_ _ _ vaults.2.2.2.1))).trans
+      vaults.2.2.2.2.2
+  · rw [pending, rolled, active]
+    exact Nat.zero_le _
 
 /-! ### `StartEpoch` -/
 
@@ -311,7 +324,9 @@ theorem start_money {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (
   have vault : Held (d.committed.acctOrEmpty (rewardAt d.c d.config.key).quoteVault)
         (rewardAt d.c d.config.key).quoteMint auth ∧
       (d.c.acctOrEmpty (rewardAt d.c d.config.key).quoteVault).splAmount.toNat + d.claim.toNat ≤
-        (d.committed.acctOrEmpty (rewardAt d.c d.config.key).quoteVault).splAmount.toNat := by
+        (d.committed.acctOrEmpty (rewardAt d.c d.config.key).quoteVault).splAmount.toNat ∧
+      (d.committed.acctOrEmpty (rewardAt d.c d.config.key).quoteVault).splIsNative = 0 := by
+    have plain := funds.vaultPlain
     by_cases none : d.claim = 0
     · have same : d.committed.acctOrEmpty (rewardAt d.c d.config.key).quoteVault =
           d.c.acctOrEmpty (rewardAt d.c d.config.key).quoteVault := by
@@ -322,12 +337,32 @@ theorem start_money {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (
         · exact outside_keys heldV start.program allowed.config.1.2.1 h
         · exact outside_keys heldV start.program allowed.blank.2.1 h
       rw [same, none]
-      exact ⟨heldV, Nat.le_refl _⟩
+      exact ⟨heldV, Nat.le_refl _, plain⟩
     have arrives := StartEpoch.claimArrives d ok none (deployed rfl)
-    rw [vaultIs] at heldV ⊢
-    exact ⟨heldV.balance arrives.1, Nat.le_of_eq arrives.2.symm⟩
+    rw [vaultIs] at heldV plain ⊢
+    have lives : (d.committed.acctOrEmpty d.quoteVault.key).lamports ≠ 0 := fun zero =>
+      heldV.live ((arrives.1.2.2.1 plain).symm.trans zero)
+    have kept := heldV.balance arrives.1 lives
+    exact ⟨kept.1, Nat.le_of_eq arrives.2.symm, kept.2.trans plain⟩
   have activeZero : d.config.before.activeQuote = 0 := allowed.config.2
-  refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, fun e isE ofCfg open_ => ?_⟩
+  have targetSame : (rewardAt d.committed d.config.key).targetMint = (rewardAt d.c d.config.key).targetMint ∧
+      (rewardAt d.committed d.config.key).targetEscrow = (rewardAt d.c d.config.key).targetEscrow := by
+    rw [after, changes.1]
+    exact ⟨rfl, rfl⟩
+  have old (e : Pubkey) (isE : IsEpoch d.committed d.pid e) (notNew : e ≠ d.epoch.key)
+      (ofCfg : (epochAt d.committed e).cfg = d.config.key) (open_ : (epochAt d.committed e).settled = 0) : False := by
+    have notConf : e ≠ d.config.key := fun h => by
+      have is : IsRecord (d.committed.acctOrEmpty d.config.key) d.pid Rec.Reward.size Rec.Reward.marker := by
+        rw [configNow]
+        exact changes.2.2.1
+      exact absurd (one_kind (h ▸ isE : IsEpoch d.committed d.pid d.config.key) is) (by decide)
+    have at_ := out.epoch (free e notConf notNew)
+    have before_ := at_.1.mp isE
+    rw [at_.2 before_] at ofCfg open_
+    have running := (start.books.running e before_ open_).2.1
+    rw [ofCfg, before] at running
+    exact running activeZero
+  refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg open_ => ?_, fun e isE ofCfg open_ _ => ?_⟩
   · unfold IsAuthority at isAuth ⊢
     rw [after, changes.1]
     exact isAuth
@@ -338,8 +373,12 @@ theorem start_money {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (
       (rewardAt d.c d.config.key).targetMint auth
     rw [escrowKept]
     exact heldE
+  · rw [after, changes.1]
+    exact vault.2.2
+  · rw [targetSame.1, targetSame.2, escrowKept]
+    exact funds.escrowKind
   · have owed := funds.owed
-    have more := vault.2
+    have more := vault.2.1
     unfold vaultHolds at owed ⊢
     have vaultSame : (rewardAt d.committed d.config.key).quoteVault = (rewardAt d.c d.config.key).quoteVault := by
       rw [after, changes.1]
@@ -360,16 +399,12 @@ theorem start_money {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (
       change (UInt64.ofNat d.pot).toNat ≤ _
       rw [UInt64.toNat_ofNat']
       exact Nat.mod_le ..
-    have notConf : e ≠ d.config.key := fun h => by
-      have is : IsRecord (d.committed.acctOrEmpty d.config.key) d.pid Rec.Reward.size Rec.Reward.marker := by
-        rw [configNow]
-        exact changes.2.2.1
-      exact absurd (one_kind (h ▸ isE : IsEpoch d.committed d.pid d.config.key) is) (by decide)
-    have at_ := out.epoch (free e notConf isEpoch)
-    have before_ := at_.1.mp isE
-    rw [at_.2 before_] at ofCfg open_
-    have running := (start.books.running e before_ open_).2.1
-    rw [ofCfg, before] at running
-    exact absurd activeZero running
+    exact (old e isE isEpoch ofCfg open_).elim
+  · by_cases isEpoch : e = d.epoch.key
+    · subst isEpoch
+      rw [epochAfter, opened.1, targetSame.2, escrowKept]
+      change 0 < _
+      exact Nat.pos_of_ne_zero fun zero => heldE.live (UInt64.toNat_inj.mp zero)
+    exact (old e isE isEpoch ofCfg open_).elim
 
 end Percolator.Reward.Proofs.History

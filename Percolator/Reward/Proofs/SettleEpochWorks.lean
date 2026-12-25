@@ -2,6 +2,7 @@ import LeanSVM.Verify.DslAuto
 import LeanSVM.Verify.DslPdaQueryCore
 import LeanSVM.Verify.TransactionHandlerSignedWorks
 import LeanSVM.Verify.BurnAccepted
+import LeanSVM.Verify.UnwrapAccepted
 import Percolator.Reward.Proofs.SettleEpochPromises
 
 /-!
@@ -25,7 +26,8 @@ def readOf (d : Call) : SettleRead :=
   { pot := d.epoch.before.pot, virtBids := d.epoch.before.virtBids, total := d.epoch.before.totalBids,
     endSlot := d.epoch.before.endSlot, rate := d.config.before.rate, minRate := d.config.before.minRate,
     rollover := d.config.before.rollover,
-    pending := d.config.before.pendingClaims, epochId := d.epoch.before.epochId }
+    pending := d.config.before.pendingClaims, epochId := d.epoch.before.epochId,
+    sol := decide d.sol }
 
 private theorem read_ok {d : Call} (A : d.Allowed) {x : Query.Inputs (Fin 6)} (saw : Saw x d.c d.metas d.sg d.ix d.pid)
     (named : Keys d x) : settleRead.eval x = .ok (readOf d) := by
@@ -40,23 +42,47 @@ private theorem read_ok {d : Call} (A : d.Allowed) {x : Query.Inputs (Fin 6)} (s
   have parent : epCfg (d.epochData d.c) = d.config.key := A.epoch.2.1
   have unsettled : epSettled (d.epochData d.c) = 0 := A.epoch.2.2.1
   have escrow : d.escrow.key = rewTargetEscrow (d.cfgData d.c) := A.accounts.1
-  have mint : d.mint.key = rewTargetMint (d.cfgData d.c) := A.accounts.2.1
   have token : d.token.key = splTokenProgId := A.accounts.2.2
-  have mintAcct : (x.acct Settle.mint).lamports = d.mint.old.lamports := by
-    rw [saw.acct, named.mint]
+  have mintAcct : (x.acct Settle.burnTo).lamports = d.burnTo.old.lamports := by
+    rw [saw.acct, named.burnTo]
     rfl
-  have live' : (epTotalBids (d.epochData d.c) == 0 || (x.acct Settle.mint).lamports != 0) = true := by
-    rw [Bool.or_eq_true, beq_iff_eq, bne_iff_ne, mintAcct]
+  have target : (Query.Key.field Settle.config Rec.Reward.targetMintOff).get x = d.config.before.targetMint := by
+    change byteArrayReadPubkey (x.acct Settle.config).data Rec.Reward.targetMintOff.toNat = _
+    rw [cfg]
+    rfl
+  have is : decide ((Query.Key.field Settle.config Rec.Reward.targetMintOff).get x = wrappedSol) = decide d.sol := by
+    rw [target]
+    rfl
+  have at_ : d.burnTo.key = burnAccount d.config.before.targetMint := A.accounts.2.1
+  have live' : (decide ((Query.Key.field Settle.config Rec.Reward.targetMintOff).get x = wrappedSol) ||
+      epTotalBids (d.epochData d.c) == 0 || (x.acct Settle.burnTo).lamports != 0) = true := by
+    rw [is, Bool.or_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne, mintAcct]
+    by_cases sol : d.sol
+    · exact Or.inl (Or.inl sol)
     by_cases none : d.epoch.before.totalBids = 0
-    · exact Or.inl none
-    · exact Or.inr (A.mintLive none)
+    · exact Or.inl (Or.inr none)
+    · exact Or.inr (A.mintLive sol none)
+  have key : (Query.Key.account Settle.burnTo : Query.Key (Fin 6)).get x = d.burnTo.key := named.burnTo
+  have burns : (decide ((Query.Key.field Settle.config Rec.Reward.targetMintOff).get x = wrappedSol) ||
+      decide (d.burnTo.key = byteArrayReadPubkey (d.cfgData d.c) Rec.Reward.targetMintOff.toNat)) = true := by
+    rw [is, Bool.or_eq_true, decide_eq_true_eq, decide_eq_true_eq]
+    by_cases sol : d.sol
+    · exact Or.inl sol
+    · exact Or.inr (at_.trans (ite_eq_right sol))
+  have only : (!decide ((Query.Key.field Settle.config Rec.Reward.targetMintOff).get x = wrappedSol) ||
+      decide ((Query.Key.account Settle.burnTo : Query.Key (Fin 6)).get x = Percolator.Reward.incinerator)) = true := by
+    rw [is, key, Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, decide_eq_true_eq]
+    by_cases sol : d.sol
+    · exact Or.inr (at_.trans (ite_eq_left sol))
+    · exact Or.inl sol
   unfold settleRead
   svm_query_ok [LeanSVM.Verify.DslPubkeyQuery.readKey, LeanSVM.Verify.DslPubkeyQuery.pubkeyField]
-  simp only [cfg, epoch, named.config, named.epoch, named.escrow, named.mint, named.token]
-  refine ⟨live, decide_eq_true current, decide_eq_true parent, unsettled, decide_eq_true escrow,
-    decide_eq_true mint, ?_, (x.acct Settle.mint).lamports, rfl, live', rfl⟩
-  rw [token]
-  exact (LeanSVM.Verify.DslArith.pubkeyEq4_eq_true_iff _ _).mpr rfl
+  simp only [cfg, epoch, named.config, named.epoch, named.escrow, named.burnTo, named.token]
+  refine ⟨live, decide_eq_true current, decide_eq_true parent, unsettled, decide_eq_true escrow, _, rfl,
+    (LeanSVM.Verify.DslArith.pubkeyEq4_eq_true_iff _ _).mpr token, _, rfl, (x.acct Settle.burnTo).lamports, rfl, live', burns,
+    only, ?_⟩
+  rw [is]
+  rfl
 
 /-- The rate is computed without overflow from any record. -/
 private theorem rate_runs (a : SettleRead) : ∃ r, (nextRate a).eval = .ok r := by
@@ -155,7 +181,8 @@ private theorem plan_ok {d : Call} (A : d.Allowed) : ∃ b, (settlePlan (readOf 
     exact ite_eq_left (value.symm ▸ owed)
   obtain ⟨rate, next⟩ := rate_runs (readOf d)
   refine ⟨⟨UInt64.ofNat d.paid, (readOf d).rollover + ((readOf d).pot - UInt64.ofNat d.paid),
-    (readOf d).pending + UInt64.ofNat d.paid, rate⟩, ?_, value⟩
+    (readOf d).pending + UInt64.ofNat d.paid, rate, (destroyData (readOf d).sol (readOf d).total).1,
+    (destroyData (readOf d).sol (readOf d).total).2.1, (destroyData (readOf d).sol (readOf d).total).2.2⟩, ?_, value⟩
   unfold settlePlan
   exact Query.Scalar.eval_ok_bind.mpr ⟨(), Query.Scalar.eval_ok_require.mpr (decide_eq_true ended),
     Query.Scalar.eval_ok_bind.mpr ⟨_, added, Query.Scalar.eval_ok_bind.mpr ⟨_, paid,
@@ -172,7 +199,7 @@ theorem works : Works := by
   have keys : (d.metas.take 6).map TxAccMeta.key = List.ofFn x.key := saw.keys
   have named : Keys d x :=
     ⟨(d.key_eq saw Settle.config).symm, (d.key_eq saw Settle.epoch).symm, (d.key_eq saw Settle.authority).symm,
-      (d.key_eq saw Settle.escrow).symm, (d.key_eq saw Settle.mint).symm, (d.key_eq saw Settle.token).symm⟩
+      (d.key_eq saw Settle.escrow).symm, (d.key_eq saw Settle.burnTo).symm, (d.key_eq saw Settle.token).symm⟩
   have unique : ((d.metas.take 6).map TxAccMeta.key).Nodup := by
     rw [List.take_of_length_le (Nat.le_of_eq A.count)]
     exact A.distinct
@@ -315,21 +342,21 @@ theorem works : Works := by
             different := ?_
             writable := fun e listed flag_ => ?_
             signed := fun e listed flag_ => ?_ }
-        · change ([Settle.escrow, Settle.mint, Settle.authority].map x.key).Nodup
+        · change ([Settle.escrow, Settle.burnTo, Settle.authority].map x.key).Nodup
           refine List.pairwise_map.mpr (List.Pairwise.imp (fun {a b : Fin 6} (ne : a ≠ b) => apart a b ne) ?_)
           decide
-        · change e ∈ [(Settle.escrow, true, false), (Settle.mint, true, false), (Settle.authority, false, true)]
+        · change e ∈ [(Settle.escrow, true, false), (Settle.burnTo, true, false), (Settle.authority, false, true)]
             at listed
           simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
           rcases listed with rfl | rfl | rfl
           · refine ⟨flag _ _ named.escrow A.writable.2.2, ?_⟩
             rw [aEscrow]
             exact escrowPlain
-          · refine ⟨flag _ _ named.mint mintWritable, ?_⟩
-            rw [saw.acct, named.mint]
+          · refine ⟨flag _ _ named.burnTo mintWritable, ?_⟩
+            rw [saw.acct, named.burnTo]
             exact mintPlain
           · cases flag_
-        · change e ∈ [(Settle.escrow, true, false), (Settle.mint, true, false), (Settle.authority, false, true)]
+        · change e ∈ [(Settle.escrow, true, false), (Settle.burnTo, true, false), (Settle.authority, false, true)]
             at listed
           simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
           rcases listed with rfl | rfl | rfl
@@ -345,11 +372,54 @@ theorem works : Works := by
           exact ⟨apart _ _ one, apart _ _ two⟩
         have escrow : c₁.acctOrEmpty d.escrow.key = d.c.acctOrEmpty d.escrow.key :=
           named.escrow ▸ untouched _ (by decide) (by decide)
-        have mint : c₁.acctOrEmpty d.mint.key = d.c.acctOrEmpty d.mint.key :=
-          named.mint ▸ untouched _ (by decide) (by decide)
-        have held : SplBurn.BurnReady c₁ d.escrow.key d.mint.key d.authority.key d.epoch.before.totalBids := by
-          have r := ready (nonzero yes)
-          exact
+        have mint : c₁.acctOrEmpty d.burnTo.key = d.c.acctOrEmpty d.burnTo.key :=
+          named.burnTo ▸ untouched _ (by decide) (by decide)
+        have target : burnCall.target.eval x = splTokenProgId := named.token.trans A.accounts.2.2
+        have data : (burnCall.data (readOf d) d.c.slot b).toBytes =
+            if d.sol then SplUnwrap.data d.epoch.before.totalBids
+            else 8 :: u64ToLeBytes d.epoch.before.totalBids ++ [0] := by
+          change b.first :: u64ToLeBytes b.word ++ [b.last] = _
+          rw [(priced computed).bytes]
+          simp only [readOf, decide_eq_true_eq]
+        have accounts : Handler.calledWith x burnCall (readOf d) d.c.slot b =
+            SplBurn.accounts d.escrow.key d.burnTo.key d.authority.key := by
+          rw [← named.escrow, ← named.burnTo, ← named.authority]
+          rfl
+        have nodup : [d.escrow.key, d.burnTo.key, d.authority.key].Nodup := by
+          rw [← named.escrow, ← named.burnTo, ← named.authority]
+          change ([Settle.escrow, Settle.burnTo, Settle.authority].map x.key).Nodup
+          refine List.pairwise_map.mpr (List.Pairwise.imp (fun {a b : Fin 6} (ne : a ≠ b) => apart a b ne) ?_)
+          decide
+        rw [target, data, accounts]
+        have r := ready (nonzero yes)
+        by_cases sol : d.sol
+        · rw [ite_eq_left sol] at r ⊢
+          obtain ⟨ready_, incin⟩ := r
+          have held : SplUnwrap.UnwrapReady c₁ d.escrow.key d.burnTo.key d.authority.key
+              d.epoch.before.totalBids := by
+            have source : IsTokenAccount c₁ (c₁.acctOrEmpty d.escrow.key).splMint d.escrow.key := by
+              unfold IsTokenAccount
+              rw [escrow]
+              exact ready_.source
+            exact
+              { source := source
+                initialized := by rw [escrow]; exact ready_.initialized
+                native := by rw [escrow]; exact ready_.native
+                allowed := by rw [escrow]; exact ready_.allowed
+                balance := by rw [escrow]; exact ready_.balance
+                lamports := by rw [escrow, mint]; exact ready_.lamports }
+          have at_ : d.burnTo.key = Percolator.Reward.Audit.SettleEpoch.incinerator :=
+            A.accounts.2.1.trans (ite_eq_left sol)
+          have plain : (c₁.acctOrEmpty d.escrow.key).executable = false ∧
+              (c₁.acctOrEmpty d.burnTo.key).executable = false := by
+            rw [escrow, mint]
+            exact ⟨(grants (nonzero yes)).2.2, (grants (nonzero yes)).2.1⟩
+          have sized_ : (c₁.acctOrEmpty d.burnTo.key).data.size ≤ MAX_ACCOUNT_DATA_LEN.toNat := by
+            rw [mint, at_]
+            exact incin.2.1
+          exact SplUnwrap.accepts_of_ready d.policy nodup held plain sized_
+        · rw [ite_eq_right sol] at r ⊢
+          have held : SplBurn.BurnReady c₁ d.escrow.key d.burnTo.key d.authority.key d.epoch.before.totalBids :=
             { source := by
                 unfold IsTokenAccount
                 rw [escrow]
@@ -360,18 +430,7 @@ theorem works : Works := by
               allowed := by rw [escrow]; exact r.allowed
               balance := by rw [escrow]; exact r.balance
               supply := by rw [mint]; exact r.supply }
-        have target : burnCall.target.eval x = splTokenProgId := named.token.trans A.accounts.2.2
-        have data : (burnCall.data (readOf d) d.c.slot b).toBytes = SplBurn.data d.epoch.before.totalBids := rfl
-        have accounts : Handler.calledWith x burnCall (readOf d) d.c.slot b =
-            SplBurn.accounts d.escrow.key d.mint.key d.authority.key := by
-          rw [← named.escrow, ← named.mint, ← named.authority]
-          rfl
-        rw [target, data, accounts]
-        refine SplBurn.accepts_of_ready d.policy ?_ held
-        rw [← named.escrow, ← named.mint, ← named.authority]
-        change ([Settle.escrow, Settle.mint, Settle.authority].map x.key).Nodup
-        refine List.pairwise_map.mpr (List.Pairwise.imp (fun {a b : Fin 6} (ne : a ≠ b) => apart a b ne) ?_)
-        decide)
+          exact SplBurn.accepts_of_ready_trailing [0] d.policy nodup held)
   have run := routed.trans success
   exact ⟨post, run⟩
 

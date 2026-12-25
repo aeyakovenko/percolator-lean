@@ -120,7 +120,8 @@ theorem dispatch_eq (hB : AgaveTxBounds c ms sg ix) {st : SvmState} (hSt : st.me
 
 /-- A successful call ran the handler of Op 3, on exactly its six accounts. -/
 theorem handled (d : Call) (ok : d.ok) :
-    d.metas.length = Settle.count ∧ RanWith d.cpi settleSigned d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
+    d.metas.length = Settle.count ∧
+    RanLinked d.linked d.cpi settleSigned d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
   obtain ⟨post, run⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
@@ -140,8 +141,8 @@ theorem handled (d : Call) (ok : d.ok) :
   · rw [ite_eq_left many] at run
     cases run
   rw [ite_eq_right many, handle_eq] at run
-  exact ⟨Nat.le_antisymm (Nat.le_of_not_lt many) (Nat.le_of_not_lt few), d.start, post, rfl, same, rfl, rfl, rfl, rfl,
-    rfl, rfl, rfl, rfl, d.policy, d.unlinked, run, committed, calls.symm⟩
+  exact ⟨Nat.le_antisymm (Nat.le_of_not_lt many) (Nat.le_of_not_lt few), d.start, post, rfl, rfl, same, rfl, rfl, rfl,
+    rfl, rfl, rfl, rfl, rfl, d.policy, d.unlinked, run, committed, calls.symm⟩
 
 /-- The accounts the handler names are those of the call. -/
 structure Keys (d : Call) (x : Query.Inputs (Fin 6)) : Prop where
@@ -149,7 +150,7 @@ structure Keys (d : Call) (x : Query.Inputs (Fin 6)) : Prop where
   epoch : x.key Settle.epoch = d.epoch.key
   authority : x.key Settle.authority = d.authority.key
   escrow : x.key Settle.escrow = d.escrow.key
-  mint : x.key Settle.mint = d.mint.key
+  burnTo : x.key Settle.burnTo = d.burnTo.key
   token : x.key Settle.token = d.token.key
 
 /-- What a successful `SettleEpoch` saw, checked, called and wrote. -/
@@ -168,12 +169,17 @@ structure Ran (d : Call) (x : Query.Inputs (Fin 6)) (a : SettleRead) (b : Settle
     ((burnCall.entries a d.c.slot b).list.map fun e => (x.key e.1, e.2)) d.pid
     [(x.key Settle.config, (settleConfigWrites b).words), (x.key Settle.epoch, (settleEpochWrites b).words)] d.c
     d.committed
+  /-- The accounts of the `Burn` that the token program does not own keep their owner and data. -/
+  others : (a.total != 0) = true → ∃ c₁, Wrote d.c c₁ d.pid [(x.key Settle.config, (settleConfigWrites b).words),
+    (x.key Settle.epoch, (settleEpochWrites b).words)] ∧ ForeignKept (x.key burnCall.progSlot)
+    (Handler.calledWith x burnCall a d.c.slot b) c₁ d.committed
   wrote : WroteBut d.c d.committed d.pid [(x.key Settle.config, (settleConfigWrites b).words),
     (x.key Settle.epoch, (settleEpochWrites b).words)]
     (Handler.passedTo x (if a.total != 0 then some burnCall else none) a d.c.slot b)
 
 theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
-  obtain ⟨six, called⟩ := handled d ok
+  obtain ⟨six, linked⟩ := handled d ok
+  have called := linked.ranWith
   have apart : StrictInput.Prefix 6 d.c d.metas d.sg d.ix d.pid := by
     obtain ⟨st, post, _, same, _, _, _, _, _, _, _, _, _, _, run, _, _⟩ := called
     exact (HandlerContract.StrictInput.Prefix.of_ok PErr.aliasedAccounts d.fits same (by decide : 6 < 2 ^ 64)
@@ -187,8 +193,12 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
   have keys := saw.keys
   have named : Keys d (Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 6 count) 6) :=
     ⟨(d.key_eq saw Settle.config).symm, (d.key_eq saw Settle.epoch).symm, (d.key_eq saw Settle.authority).symm,
-      (d.key_eq saw Settle.escrow).symm, (d.key_eq saw Settle.mint).symm, (d.key_eq saw Settle.token).symm⟩
-  exact ⟨_, a, b, ⟨saw, six, named, keys ▸ apart.unique, address, sat, checked read, priced computed, made, took,
-    wrote⟩⟩
+      (d.key_eq saw Settle.escrow).symm, (d.key_eq saw Settle.burnTo).symm, (d.key_eq saw Settle.token).symm⟩
+  refine ⟨_, a, b, ⟨saw, six, named, keys ▸ apart.unique, address, sat, checked read, priced computed, made, took,
+    fun yes => ?_, wrote⟩⟩
+  refine Handler.kept_signed (n := Settle.count) settleEpoch (call := burnCall) (when_ := fun a _ _ => a.total != 0)
+    (dupErr := PErr.aliasedAccounts) (owned := rfl) (unsigned := fun _ _ _ => rfl) (settle_safe _) (settle_bounded _)
+    sized rfl d.fits linked count read computed yes ?_
+  exact (checked read).token.symm ▸ d.unlinked.1
 
 end Percolator.Reward.Proofs.SettleEpoch

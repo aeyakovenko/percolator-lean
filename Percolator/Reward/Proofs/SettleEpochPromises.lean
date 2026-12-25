@@ -65,7 +65,7 @@ private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
       epoch := ⟨record _ _ r.epochSat rfl epoch _ r.named.epoch _ _ epochSize epochTag, ?_, ?_, ?_⟩
       accounts := ⟨?_, ?_, token⟩
       escrow := ⟨?_, ?_, ?_⟩
-      mintLive := fun some_ => ?_
+      mintLive := fun ordinary some_ => ?_
       authority := ?_
       room := ⟨total ▸ virt ▸ r.priced.sum, rolled, owed⟩ }
   · have all : d.metas.take 6 = d.metas := List.take_of_length_le (Nat.le_of_eq r.six)
@@ -96,9 +96,9 @@ private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
   · change d.escrow.key = rewTargetEscrow (d.cfgData d.c)
     rw [← r.named.escrow, ← r.configData]
     exact r.read.escrow
-  · change d.mint.key = rewTargetMint (d.cfgData d.c)
-    rw [← r.named.mint, ← r.configData]
-    exact r.read.mint
+  · change d.burnTo.key = burnAccount (rewTargetMint (d.cfgData d.c))
+    rw [← r.named.burnTo, ← r.configData]
+    exact r.read.burnsTo
   · change (d.c.acctOrEmpty d.escrow.key).lamports ≠ 0
     exact r.named.escrow ▸ funded _ _ r.escrowSat rfl
   · change (d.c.acctOrEmpty d.escrow.key).owner = splTokenProgId
@@ -111,9 +111,13 @@ private theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
     exact Nat.le_trans size (by
       rw [UInt64.toNat_ofNat']
       exact Nat.mod_le _ _)
-  · change (d.c.acctOrEmpty d.mint.key).lamports ≠ 0
-    rw [← r.named.mint, ← r.saw.acct]
-    refine r.read.mintLive.resolve_left fun none => some_ ?_
+  · change (d.c.acctOrEmpty d.burnTo.key).lamports ≠ 0
+    rw [← r.named.burnTo, ← r.saw.acct]
+    have other : rewTargetMint (x.acct Settle.config).data ≠ wrappedSol := fun is => ordinary (by
+      change rewTargetMint (d.cfgData d.c) = wrappedSol
+      rw [← r.configData]
+      exact is)
+    refine (r.read.mintLive.resolve_left other).resolve_left fun none => some_ ?_
     change epTotalBids (d.epochData d.c) = 0
     rw [← r.epochData]
     exact none
@@ -190,6 +194,23 @@ theorem potIsShared : PotIsShared := by
   · rw [owed, r.priced.pending, r.paid, pend]
   · rw [rolled, ← r.paid, r.priced.rollover, roll, pot]
 
+/-- The bytes of the call: `UnwrapLamports` for wrapped SOL, else `Burn` with a zero byte after it. -/
+theorem _root_.Percolator.Reward.Proofs.SettleEpoch.Ran.bytes {d : Call} {x : Query.Inputs (Fin 6)} {a : SettleRead}
+    {b : SettlePlan} (r : Ran d x a b) : (burnCall.data a d.c.slot b).toBytes =
+      if d.sol then SplUnwrap.data d.epoch.before.totalBids
+      else 8 :: u64ToLeBytes d.epoch.before.totalBids ++ [0] := by
+  have same : rewTargetMint (x.acct Settle.config).data = d.config.before.targetMint := by
+    rw [r.configData]
+    rfl
+  have sol : a.sol = decide d.sol := by
+    rw [r.read.read]
+    change decide (rewTargetMint (x.acct Settle.config).data = wrappedSol) = _
+    rw [same]
+    rfl
+  change b.first :: u64ToLeBytes b.word ++ [b.last] = _
+  rw [r.priced.bytes, sol, r.fields.2.1]
+  simp only [decide_eq_true_eq]
+
 theorem burnsTheBids : BurnsTheBids := by
   intro d ok
   obtain ⟨x, a, b, r⟩ := ran d ok
@@ -207,17 +228,15 @@ theorem burnsTheBids : BurnsTheBids := by
     refine ⟨made, is, ?_⟩
     have program : x.key burnCall.progSlot = d.token.key := r.named.token
     have entries : Handler.calledWith x burnCall a d.c.slot b =
-        [(d.escrow.key, true, false), (d.mint.key, true, false), (d.authority.key, false, true)] := by
-      rw [← r.named.escrow, ← r.named.mint, ← r.named.authority]
+        [(d.escrow.key, true, false), (d.burnTo.key, true, false), (d.authority.key, false, true)] := by
+      rw [← r.named.escrow, ← r.named.burnTo, ← r.named.authority]
       rfl
-    have data : (burnCall.data a d.c.slot b).toBytes = 8 :: u64ToLeBytes d.epoch.before.totalBids := total ▸ rfl
-    rw [program, entries, data] at shape
+    rw [program, entries, r.bytes] at shape
     exact shape
 
 theorem tokensAreBurned : TokensAreBurned := by
   intro d ok some_
   have A := allowed d ok
-  have mintLive := A.mintLive some_
   obtain ⟨x, a, b, r⟩ := ran d ok
   obtain ⟨_, total, _⟩ := r.fields
   obtain ⟨c₁, mem, inv, mem', wrote, presents, accepted, answered⟩ := r.took (by
@@ -225,25 +244,15 @@ theorem tokensAreBurned : TokensAreBurned := by
     exact bne_iff_ne.mpr some_)
   have program : x.key burnCall.progSlot = splTokenProgId := r.read.token
   have entries : ((burnCall.entries a d.c.slot b).list.map fun e => (x.key e.1, e.2)) =
-      SplBurn.accounts d.escrow.key d.mint.key d.authority.key := by
-    rw [← r.named.escrow, ← r.named.mint, ← r.named.authority]
+      SplBurn.accounts d.escrow.key d.burnTo.key d.authority.key := by
+    rw [← r.named.escrow, ← r.named.burnTo, ← r.named.authority]
     rfl
-  have data : (burnCall.data a d.c.slot b).toBytes = SplBurn.data d.epoch.before.totalBids := total ▸ rfl
-  rw [program, entries, data] at presents
+  rw [program, entries, r.bytes] at presents
   rw [program, entries] at answered
-  have op : mem inv.dataPtr ∈ modelledTokenOps := by
-    obtain ⟨_, _, _, shown⟩ := SplBurn.shown presents
-    rw [shown.op]
-    decide
-  rw [d.policy.token_call presents.program op] at accepted
   have apart : ∀ i j : Fin 6, i ≠ j → x.key i ≠ x.key j := fun i j ne same => ne (r.injective same)
-  have burned := SplBurn.burned presents
-    (by
-      rw [← r.named.escrow, ← r.named.mint]
-      exact apart _ _ (by decide))
-    (by
-      rw [← r.named.mint, ← r.named.authority]
-      exact apart _ _ (by decide)) accepted answered
+  have different : d.escrow.key ≠ d.burnTo.key ∧ d.burnTo.key ≠ d.authority.key := by
+    rw [← r.named.escrow, ← r.named.burnTo, ← r.named.authority]
+    exact ⟨apart _ _ (by decide), apart _ _ (by decide)⟩
   have untouched : ∀ i : Fin 6, i ≠ Settle.config → i ≠ Settle.epoch →
       c₁.acctOrEmpty (x.key i) = d.c.acctOrEmpty (x.key i) := fun i one two => by
     refine wrote.others _ ?_
@@ -251,23 +260,72 @@ theorem tokensAreBurned : TokensAreBurned := by
     exact ⟨apart _ _ one, apart _ _ two⟩
   have escrow : c₁.acctOrEmpty d.escrow.key = d.c.acctOrEmpty d.escrow.key :=
     r.named.escrow ▸ untouched _ (by decide) (by decide)
-  have mint : c₁.acctOrEmpty d.mint.key = d.c.acctOrEmpty d.mint.key :=
-    r.named.mint ▸ untouched _ (by decide) (by decide)
-  obtain ⟨source, mintAccount, allowed, left, supply, sourceBytes, sourceKept, byOwner, mintBytes, lamports⟩ := burned
-  unfold IsTokenAccount at source
-  rw [escrow] at source allowed left sourceBytes sourceKept byOwner lamports
-  rw [mint] at mintAccount supply mintBytes lamports
-  have escrowAfter : d.after.acctOrEmpty d.escrow.key = d.committed.acctOrEmpty d.escrow.key :=
-    d.after_acct ok (.inl (by
-      rw [lamports.1]
-      exact A.escrow.1))
-  have mintAfter : d.after.acctOrEmpty d.mint.key = d.committed.acctOrEmpty d.mint.key :=
-    d.after_acct ok (.inl (by
-      rw [lamports.2]
-      exact mintLive))
-  rw [← escrowAfter] at left sourceBytes sourceKept byOwner lamports
-  rw [← mintAfter] at supply mintBytes lamports
-  exact ⟨source, mintAccount, allowed, left, supply, sourceBytes, sourceKept, byOwner, mintBytes, lamports⟩
+  have burnt : c₁.acctOrEmpty d.burnTo.key = d.c.acctOrEmpty d.burnTo.key :=
+    r.named.burnTo ▸ untouched _ (by decide) (by decide)
+  by_cases sol : d.sol
+  · simp only [sol, ↓reduceIte] at presents ⊢
+    have op : mem inv.dataPtr ∈ modelledTokenOps := by
+      obtain ⟨_, _, _, shown⟩ := SplUnwrap.shown presents
+      rw [shown.op]
+      decide
+    rw [d.policy.token_call presents.program op] at accepted
+    have done := SplUnwrap.unwrapped presents different.1 different.2 accepted answered
+    obtain ⟨source, native, allowed, left, spent, sourceBytes, byOwner, arrived, stays⟩ := done
+    unfold IsTokenAccount at source
+    rw [escrow] at source native allowed left spent sourceBytes byOwner
+    rw [burnt] at arrived stays
+    exact ⟨source, native, allowed, left, spent, sourceBytes, byOwner, arrived, stays⟩
+  · simp only [sol, ↓reduceIte] at presents ⊢
+    have mintLive := A.mintLive sol some_
+    have op : mem inv.dataPtr ∈ modelledTokenOps := by
+      obtain ⟨_, _, _, shown⟩ := SplBurn.shown_trailing (amount := d.epoch.before.totalBids) (rest := [0]) presents
+      rw [shown.op]
+      decide
+    rw [d.policy.token_call presents.program op] at accepted
+    have burned := SplBurn.burned_trailing (amount := d.epoch.before.totalBids) (rest := [0]) presents
+      different.1 different.2 accepted answered
+    obtain ⟨source, mintAccount, allowed, left, supply, sourceBytes, sourceKept, byOwner, mintBytes, lamports⟩ := burned
+    unfold IsTokenAccount at source
+    rw [escrow] at source allowed left sourceBytes sourceKept byOwner lamports
+    rw [burnt] at mintAccount supply mintBytes lamports
+    have escrowAfter : d.after.acctOrEmpty d.escrow.key = d.committed.acctOrEmpty d.escrow.key :=
+      d.after_acct ok (.inl (by
+        rw [lamports.1]
+        exact A.escrow.1))
+    have burnAfter : d.after.acctOrEmpty d.burnTo.key = d.committed.acctOrEmpty d.burnTo.key :=
+      d.after_acct ok (.inl (by
+        rw [lamports.2]
+        exact mintLive))
+    rw [← escrowAfter] at left sourceBytes sourceKept byOwner lamports
+    rw [← burnAfter] at supply mintBytes lamports
+    exact ⟨source, mintAccount, allowed, left, supply, sourceBytes, sourceKept, byOwner, mintBytes, lamports⟩
+
+/-- A burn account that the token program does not own (the incinerator) keeps its owner and data; its lamports
+only grow. (Of one that the token program owns, `TokensAreBurned` says that it stays its own.) -/
+theorem destination_kept (d : Call) (ok : d.ok) (bids : d.epoch.before.totalBids ≠ 0)
+    (own : (d.c.acctOrEmpty d.burnTo.key).owner ≠ splTokenProgId) :
+    ∃ l : UInt64, (d.c.acctOrEmpty d.burnTo.key).lamports.toNat ≤ l.toNat ∧
+      d.committed.acctOrEmpty d.burnTo.key = { d.c.acctOrEmpty d.burnTo.key with lamports := l } := by
+  obtain ⟨x, a, b, r⟩ := ran d ok
+  obtain ⟨_, total, _⟩ := r.fields
+  obtain ⟨c₁, wrote, kept⟩ := r.others (by
+    rw [total]
+    exact bne_iff_ne.mpr bids)
+  have program : x.key burnCall.progSlot = splTokenProgId := r.read.token
+  have apart : ∀ i j : Fin 6, i ≠ j → x.key i ≠ x.key j := fun i j ne same => ne (r.injective same)
+  have held : c₁.acctOrEmpty d.burnTo.key = d.c.acctOrEmpty d.burnTo.key := by
+    rw [← r.named.burnTo]
+    refine wrote.others _ ?_
+    simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false, not_or]
+    exact ⟨apart _ _ (by decide), apart _ _ (by decide)⟩
+  have member : (d.burnTo.key, true, false) ∈ Handler.calledWith x burnCall a d.c.slot b := by
+    rw [← r.named.burnTo]
+    exact List.mem_cons_of_mem _ (List.mem_cons_self ..)
+  have done := kept _ member rfl (by
+    rw [program, held]
+    exact own)
+  rw [held] at done
+  exact done
 
 theorem settlesTheEpoch : SettlesTheEpoch := by
   intro d ok
@@ -445,7 +503,7 @@ theorem nothingElseChanges : NothingElseChanges := by
       split
       · next yes =>
         rw [ite_eq_right (bne_iff_ne.mp yes)] at notPaid
-        rw [r.named.escrow, r.named.mint]
+        rw [r.named.escrow, r.named.burnTo]
         exact notPaid
       · exact List.not_mem_nil
 

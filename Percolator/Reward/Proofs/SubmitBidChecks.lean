@@ -1,5 +1,6 @@
 import LeanSVM.Verify.DslAuto
 import Percolator.Reward.Impl.SubmitBid
+import LeanSVM.Verify.DslArith
 
 /-!
 # Percolator.Reward.Proofs.SubmitBidChecks
@@ -15,14 +16,13 @@ open scoped LeanSVM.Verify LeanSVM.Verify.Query
 open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward
 
 /-- What a successful bid checked and priced, stated on the accounts it was given. -/
-structure Checked (x : Query.Inputs (Fin 8)) (slot : UInt64) (a : BidRead) (b : BidPlan) : Prop where
+structure Checked (x : Query.Inputs (Fin 7)) (slot : UInt64) (a : BidRead) (b : BidPlan) : Prop where
   quote : 0 < byteArrayReadU64 (x.acct Bid.config).data Rec.Reward.activeQuoteOff.toNat
   current : x.key Bid.epoch = byteArrayReadPubkey (x.acct Bid.config).data Rec.Reward.activeEpochAccOff.toNat
   parent : byteArrayReadPubkey (x.acct Bid.epoch).data Rec.Epoch.cfgOff.toNat = x.key Bid.config
   unsettled : byteArrayRead (x.acct Bid.epoch).data Rec.Epoch.settledOff.toNat = 0
   escrow : x.key Bid.escrow = byteArrayReadPubkey (x.acct Bid.config).data Rec.Reward.targetEscrowOff.toNat
-  mint : x.key Bid.mint = byteArrayReadPubkey (x.acct Bid.config).data Rec.Reward.targetMintOff.toNat
-  token : x.key Bid.token = byteArrayReadPubkey (x.acct Bid.config).data Rec.Reward.targetTokProgOff.toNat
+  spl : x.key Bid.token = splTokenProgId
   positive : 0 < byteArrayReadU64 x.ix 1
   before : slot < byteArrayReadU64 (x.acct Bid.epoch).data Rec.Epoch.endSlotOff.toNat
   receipt : if byteArrayReadU32 (x.acct Bid.receipt).data 0 = 0 then x.signer Bid.receipt = true
@@ -45,7 +45,6 @@ structure Checked (x : Query.Inputs (Fin 8)) (slot : UInt64) (a : BidRead) (b : 
                virtBids := byteArrayReadU64 (x.acct Bid.epoch).data Rec.Epoch.virtBidsOff.toNat,
                endSlot := byteArrayReadU64 (x.acct Bid.epoch).data Rec.Epoch.endSlotOff.toNat,
                epochId := byteArrayReadU64 (x.acct Bid.epoch).data Rec.Epoch.epochIdOff.toNat,
-               decimals := byteArrayRead (x.acct Bid.config).data Rec.Reward.targetDecimalsOff.toNat,
                configKey := x.key Bid.config, epochKey := x.key Bid.epoch, bidderKey := x.key Bid.bidder }
 
 theorem add_ok {p q r : UInt64} (h : (Query.Scalar.add p q).eval = .ok r) :
@@ -60,11 +59,11 @@ theorem add_ok {p q r : UInt64} (h : (Query.Scalar.add p q).eval = .ok r) :
 theorem branch_eval {ι α : Type} {l : Nat} (q : Bool) (yes no : Query ι l α) (x : Query.Inputs ι) :
     (Query.branch q yes no).eval x = if q then yes.eval x else no.eval x := rfl
 
-theorem checked {x : Query.Inputs (Fin 8)} {slot : UInt64} {a : BidRead} {b : BidPlan}
+theorem checked {x : Query.Inputs (Fin 7)} {slot : UInt64} {a : BidRead} {b : BidPlan}
     (hRead : bidRead.eval x = .ok a) (hComp : (bidCount a slot).eval = .ok b) : Checked x slot a b := by
   dsl_unpack bidRead at hRead
   dsl_unpack bidCount at hComp
-  obtain ⟨quote, current, parent, unsettled, escrow, mint, token, positive, branched, rfl⟩ := hRead
+  obtain ⟨quote, current, parent, unsettled, escrow, spl, positive, branched, rfl⟩ := hRead
   obtain ⟨before, total, hTotal, virt, hVirt, counted, hCounted, rfl⟩ := hComp
   simp only [UInt64.toNat_zero] at branched hCounted ⊢
   have hT := add_ok hTotal
@@ -86,7 +85,8 @@ theorem checked {x : Query.Inputs (Fin 8)} {slot : UInt64} {a : BidRead} {b : Bi
       simp only [branch_eval, beq_eq_false_iff_ne.mpr unused, Bool.false_eq_true, ↓reduceIte] at branched
       dsl_unpack bidRead at branched
       exact branched
-  refine ⟨quote, current, parent, unsettled, escrow, mint, token, positive, before, receipt, hT.1, hT.1 ▸ hV.2, ?_, rfl⟩
+  refine ⟨quote, current, parent, unsettled, escrow, (DslArith.pubkeyEq4_eq_true_iff _ _).mp spl, positive, before,
+    receipt, hT.1, hT.1 ▸ hV.2, ?_, rfl⟩
   rw [hC.1]
   by_cases unused : byteArrayReadU32 (x.acct Bid.receipt).data 0 = 0
   · simp only [unused, beq_self_eq_true, ↓reduceIte, UInt64.toNat_zero]

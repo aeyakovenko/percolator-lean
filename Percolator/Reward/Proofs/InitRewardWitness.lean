@@ -4,7 +4,8 @@ import Percolator.Reward.Proofs.InitRewardPromises
 /-!
 # Percolator.Reward.Proofs.InitRewardWitness
 
-Op 0 `InitReward`: a setup that works, and is refused without the config's signature.
+Op 0 `InitReward`: a setup that works, and is refused without the config's signature; and one whose bids are in wrapped
+SOL.
 -/
 set_option autoImplicit false
 
@@ -76,17 +77,65 @@ theorem ready : Ready (attempt [wConfig] (Or.inl rfl)) := by
       dex := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
       market := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
       authority := ⟨253, by unfold CanonicalBump; decide +kernel⟩
-      vaults := ⟨by decide +kernel, by decide +kernel, ?_, ?_⟩
+      vaults := ⟨by decide +kernel, by decide +kernel, ?_, ?_, by decide +kernel, by decide +kernel⟩
       mints := ?_
       numbers := by unfold LimitsOk; decide +kernel }
   · unfold EmptyVault
     decide +kernel
   · unfold EmptyVault
     decide +kernel
-  · unfold IsMint NoFreeze TargetAllowed
+  · unfold IsMint NoFreeze
     decide +kernel
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+
+/-! ### Bids in wrapped SOL -/
+
+def solChain : Chain :=
+  WitnessAuto.mkChain 60
+    [⟨wConfig, wPid, 1000, ⟨⟨List.replicate 368 0⟩⟩, false⟩, ⟨wCore, Pubkey.zero, 1, ByteArray.empty, true⟩,
+     ⟨wDex, wCore, 1000, dexData, false⟩, ⟨wMarket, wCore, 1000, marketData, false⟩,
+     ⟨wQuoteMint, splTokenProgId, 1000, mintData, false⟩,
+     ⟨wQuoteVault, splTokenProgId, 1000, vaultData wQuoteMint, false⟩,
+     ⟨wrappedSol, splTokenProgId, 1000, mintData, false⟩,
+     ⟨wTargetEscrow, splTokenProgId, 1000, ⟨⟨pubkeyToBytes wrappedSol ++ pubkeyToBytes wAuthority ++
+       List.replicate 44 0 ++ [1] ++ [1, 0, 0, 0] ++ u64ToLeBytes 10 ++ List.replicate 44 0⟩⟩, false⟩]
+
+def solMetas : List TxAccMeta := metas.set 7 ⟨wrappedSol, false⟩
+
+theorem solFits : AgaveTxBounds solChain solMetas [wConfig] initIx := by
+  unfold AgaveTxBounds
+  decide +kernel
+
+def solAttempt : Call :=
+  { c := solChain, pid := wPid, sg := [wConfig], ix := initIx, metas := solMetas, cpi := defaultCpiHandler,
+    linked := [], returns := fun _ _ => none, enough := by decide, fits := solFits, opcode := by decide +kernel,
+    policy := defaultCpiHandler_satisfies_cpiPolicyNested wPid, unlinked := unlinked_nil }
+
+theorem solReady : Ready solAttempt := by
+  refine
+    { lengths := ⟨rfl, by decide +kernel⟩
+      distinct := by unfold Attempt.Distinct; decide +kernel
+      funded := fun a listed => ?_
+      config := ⟨List.mem_singleton.mpr rfl, by change metaIsWritable solMetas wConfig = true; decide +kernel,
+        by decide +kernel, by decide +kernel, by decide +kernel⟩
+      dex := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+      market := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+      authority := ⟨253, by unfold CanonicalBump; decide +kernel⟩
+      vaults := ⟨by decide +kernel, by decide +kernel, ?_, ?_, by decide +kernel, by decide +kernel⟩
+      mints := ?_
+      numbers := by unfold LimitsOk; decide +kernel }
+  · unfold EmptyVault
+    decide +kernel
+  · unfold EmptyVault
+    decide +kernel
+  · unfold IsMint NoFreeze
+    decide +kernel
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+    rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide +kernel
+
+theorem solWorks : solAttempt.ok ∧ solAttempt.targetMint.key = wrappedSol :=
+  ⟨setUpWorks _ solReady, by decide +kernel⟩
 
 theorem promisesNV : PromisesNV := by
   refine ⟨attempt [wConfig] (Or.inl rfl), attempt [] (Or.inr rfl), ready, setUpWorks _ ready, rfl, rfl, rfl, rfl,

@@ -127,22 +127,21 @@ structure Checked (x : Query.Inputs (Fin 10)) (a : SetupRead) : Prop where
     byteArrayReadPubkey (x.acct Setup.quoteVault).data 0 = x.key Setup.quoteMint ∧
     byteArrayReadPubkey (x.acct Setup.quoteVault).data 32 = x.key Setup.authority ∧
     byteArrayReadU64 (x.acct Setup.quoteVault).data 64 = 0 ∧ byteArrayReadU32 (x.acct Setup.quoteVault).data 72 = 0 ∧
-    byteArrayRead (x.acct Setup.quoteVault).data 108 = 1 ∧ byteArrayReadU32 (x.acct Setup.quoteVault).data 129 = 0 ∧
-    byteArrayReadU32 (x.acct Setup.quoteVault).data 109 = 0
+    byteArrayRead (x.acct Setup.quoteVault).data 108 = 1 ∧ byteArrayReadU32 (x.acct Setup.quoteVault).data 129 = 0
   escrow : (Query.requireLamports Setup.targetEscrow RErr.vaultMismatch : Query (Fin 10) 33 Unit).eval x = .ok () ∧
     byteArrayReadPubkey (x.acct Setup.targetEscrow).data 0 = x.key Setup.targetMint ∧
     byteArrayReadPubkey (x.acct Setup.targetEscrow).data 32 = x.key Setup.authority ∧
     byteArrayReadU64 (x.acct Setup.targetEscrow).data 64 = 0 ∧
     byteArrayReadU32 (x.acct Setup.targetEscrow).data 72 = 0 ∧ byteArrayRead (x.acct Setup.targetEscrow).data 108 = 1 ∧
-    byteArrayReadU32 (x.acct Setup.targetEscrow).data 129 = 0 ∧
-    byteArrayReadU32 (x.acct Setup.targetEscrow).data 109 = 0
+    byteArrayReadU32 (x.acct Setup.targetEscrow).data 129 = 0
   quoteLive : byteArrayRead (x.acct Setup.quoteMint).data 45 = 1
   targetLive : byteArrayRead (x.acct Setup.targetMint).data 45 = 1
   noFreeze : byteArrayReadU32 (x.acct Setup.targetMint).data 46 = 0
-  read : a = { epochSlots := byteArrayReadU64 x.ix 1, minBatch := byteArrayReadU64 x.ix 9,
+  read : a = { quoteMark := byteArrayReadU32 (x.acct Setup.quoteVault).data 109,
+               escrowMark := byteArrayReadU32 (x.acct Setup.targetEscrow).data 109,
+               epochSlots := byteArrayReadU64 x.ix 1, minBatch := byteArrayReadU64 x.ix 9,
                rate := byteArrayReadU64 x.ix 17, minRate := byteArrayReadU64 x.ix 25,
                quoteDecimals := byteArrayRead (x.acct Setup.quoteMint).data 44,
-               targetDecimals := byteArrayRead (x.acct Setup.targetMint).data 44,
                quoteFreeze := byteArrayReadU32 (x.acct Setup.quoteMint).data 46,
                allowFreeze := byteArrayRead (x.acct Setup.dex).data Percolator.Rec.Dex.allowFreezeOff.toNat,
                marketId := byteArrayReadU64 (x.acct Setup.market).data Percolator.Rec.Market.marketIdOff.toNat,

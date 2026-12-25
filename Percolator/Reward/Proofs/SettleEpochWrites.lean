@@ -57,7 +57,7 @@ theorem Ran.fields (r : Ran d x a b) : a.pot = d.epoch.before.pot ∧ a.total = 
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem Ran.passed (_r : Ran d x a b) : Handler.passedTo x (if a.total != 0 then some burnCall else none) a d.c.slot b =
-    if a.total != 0 then [x.key Settle.escrow, x.key Settle.mint] else [] := by
+    if a.total != 0 then [x.key Settle.escrow, x.key Settle.burnTo] else [] := by
   split
   all_goals rfl
 
@@ -83,7 +83,7 @@ theorem Ran.written (r : Ran d x a b) {i : Fin 6} {spec : AccountSpec (Fin 6)} (
     (program : spec.owner = .program) {words : Contract.Words}
     (listed : (x.key i, words) ∈ [(x.key Settle.config, (settleConfigWrites b).words),
       (x.key Settle.epoch, (settleEpochWrites b).words)])
-    (notCalled : i ∉ [Settle.escrow, Settle.mint]) :
+    (notCalled : i ∉ [Settle.escrow, Settle.burnTo]) :
     ∃ old, d.c.accts (x.key i) = some old ∧ d.c.acctOrEmpty (x.key i) = old ∧
       d.committed.accts (x.key i) = some { old with data := patched old.data words } := by
   obtain ⟨old, found, same, _, _⟩ := r.saw.account sat program
@@ -166,7 +166,7 @@ theorem Ran.keptAll (r : Ran d x a b) {i : Fin 6} {spec : AccountSpec (Fin 6)} (
     (program : spec.owner = .program) {words : Contract.Words}
     (listed : (x.key i, words) ∈ [(x.key Settle.config, (settleConfigWrites b).words),
       (x.key Settle.epoch, (settleEpochWrites b).words)])
-    (notCalled : i ∉ [Settle.escrow, Settle.mint]) :
+    (notCalled : i ∉ [Settle.escrow, Settle.burnTo]) :
     d.committed.acctOrEmpty (x.key i) =
       { d.c.acctOrEmpty (x.key i) with data := (d.committed.acctOrEmpty (x.key i)).data } := by
   obtain ⟨old, _, before, after⟩ := r.written sat program listed notCalled

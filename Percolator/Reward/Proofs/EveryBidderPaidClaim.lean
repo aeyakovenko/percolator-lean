@@ -245,7 +245,7 @@ theorem claim_works {c : Chain} {pid cfg authority r to : Pubkey} {rest : Bidder
         srcSize := held.token.2.1, mintSize := mint.2.1, dstSize := can.token.1.2.1,
         mintInit := mint.2.2.1, mintDecimals := mint.2.2.2, srcInit := held.token.2.2,
         dstInit := can.token.1.2.2, srcMint := held.mint_, dstMint := can.token.2.1,
-        srcNative := held.plain, dstNative := can.token.2.2, srcAuthority := same ▸ held.owner,
+        srcNative := funds.vaultPlain, dstNative := can.token.2.2, srcAuthority := same ▸ held.owner,
         noMatchingDelegate := .inl (by rw [held.noDelegate]; decide),
         debit := by rw [amount]; exact holds,
         credit := by
@@ -357,7 +357,7 @@ theorem claim_effect {cfg authority r to : Pubkey} {rest : Bidders} (d : ClaimQu
     rw [toNat] at left arrived
     obtain ⟨can, -⟩ := order.receive _ first (pays ▸ some_)
     obtain ⟨_, _, held, _⟩ := (ready.before.funds ready.reward).accounts
-    exact ⟨left, arrived, source, vaultIs ▸ held.plain, target, can.token.2.2, owner⟩
+    exact ⟨left, arrived, source, vaultIs ▸ (ready.before.funds ready.reward).vaultPlain, target, can.token.2.2, owner⟩
   have rOwner : (d.c.acctOrEmpty r).owner = d.pid := isBid.2.1
   have vaultOwner : (d.c.acctOrEmpty (rewardAt d.c cfg).quoteVault).owner = splTokenProgId := by
     obtain ⟨_, _, held, _⟩ := (ready.before.funds ready.reward).accounts

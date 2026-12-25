@@ -60,23 +60,33 @@ private theorem market_ok (d : Call) (ok : d.ok) :
   case quote => exact facts.quote.symm
   case recipient => exact facts.recipient.symm
 
+theorem marked_iff {mark : UInt32} {mint : Pubkey} (same : (mark != 0) = (mint == wrappedSol)) :
+    mark ≠ 0 ↔ mint = wrappedSol := by
+  rw [← bne_iff_ne, same, beq_iff_eq]
+
+theorem marked_of_iff {mark : UInt32} {mint : Pubkey} (iff : mark ≠ 0 ↔ mint = wrappedSol) :
+    ((mark != 0) == (mint == wrappedSol)) = true := by
+  rw [beq_iff_eq, Bool.eq_iff_iff, bne_iff_ne, beq_iff_eq]
+  exact iff
+
 /-- What `setupCheck` asks of what was read. -/
 structure Priced (a : SetupRead) : Prop where
   token : a.tokenKey = splTokenProgId
-  target : isWrappedSol a.targetMintKey = false
+  marks : a.quoteMark = 0 ∧ (a.escrowMark != 0) = (a.targetMintKey == wrappedSol)
   quote : a.quoteFreeze = 0 ∨ a.allowFreeze = 1
   numbers : LimitsOk a.epochSlots a.minBatch a.rate a.minRate
 
 theorem priced {a : SetupRead} {slot : UInt64} (computed : (setupCheck a slot).eval = .ok ()) : Priced a := by
   dsl_unpack setupCheck at computed
-  obtain ⟨token, target, quote, slots, batch, rate⟩ := computed
-  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, Bool.not_eq_true'] at *
-  exact ⟨eq_of_beq token, target, quote, slots.1, slots.2, batch.1, batch.2, rate.1.1, rate.1.2, rate.2⟩
+  obtain ⟨token, marks, quote, slots, batch, rate⟩ := computed
+  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq] at *
+  exact ⟨eq_of_beq token, marks, quote, slots.1, slots.2, batch.1, batch.2, rate.1.1, rate.1.2, rate.2⟩
 
 private theorem vaults_ok (d : Call) (ok : d.ok) :
     TokenProgramAllowed d.token.key ∧ d.quoteVault.key ≠ d.targetEscrow.key ∧
     EmptyVault d.quoteVault.old d.quoteMint.key d.authority.key ∧
-    EmptyVault d.targetEscrow.old d.targetMint.key d.authority.key := by
+    EmptyVault d.targetEscrow.old d.targetMint.key d.authority.key ∧ d.quoteVault.old.splIsNative = 0 ∧
+    (d.targetEscrow.old.splIsNative ≠ 0 ↔ d.targetMint.key = wrappedSol) := by
   obtain ⟨a, r⟩ := ran d ok
   have facts := checked r.read
   have token : d.inputs.key Setup.token = splTokenProgId := by
@@ -87,18 +97,22 @@ private theorem vaults_ok (d : Call) (ok : d.ok) :
     (List.mem_cons_of_mem _ (List.mem_cons_self ..)))))
   have target := r.sat _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
     (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))))))
-  obtain ⟨qLive, qMint, qOwner, qAmount, qDelegate, qState, qClose, qNative⟩ := facts.vault
-  obtain ⟨tLive, tMint, tOwner, tAmount, tDelegate, tState, tClose, tNative⟩ := facts.escrow
+  obtain ⟨qLive, qMint, qOwner, qAmount, qDelegate, qState, qClose⟩ := facts.vault
+  obtain ⟨tLive, tMint, tOwner, tAmount, tDelegate, tState, tClose⟩ := facts.escrow
+  have marks := (priced r.computed).marks
+  rw [facts.read] at marks
   refine ⟨token, ?_, ⟨has_lamports qLive, quote.owner.trans token, size_of_exact d 6 (quote.exactSize _ rfl), qMint,
     qOwner, qAmount,
-    qDelegate, qState, qClose, qNative⟩, ⟨has_lamports tLive, target.owner.trans token,
+    qDelegate, qState, qClose⟩, ⟨has_lamports tLive, target.owner.trans token,
     size_of_exact d 8 (target.exactSize _ rfl), tMint, tOwner,
-    tAmount, tDelegate, tState, tClose, tNative⟩⟩
-  exact d.apart_of_distinct r.count r.distinct (i := 6) (j := 8) (by decide)
+    tAmount, tDelegate, tState, tClose⟩, marks.1, ?_⟩
+  · exact d.apart_of_distinct r.count r.distinct (i := 6) (j := 8) (by decide)
+  · have key : d.inputs.key Setup.targetMint = d.targetMint.key := key_eq d 7
+    exact key ▸ marked_iff marks.2
 
 private theorem mints_ok (d : Call) (ok : d.ok) :
     IsMint d.quoteMint.old ∧ IsMint d.targetMint.old ∧ NoFreeze d.targetMint.old ∧
-    TargetAllowed d.targetMint.key ∧ (NoFreeze d.quoteMint.old ∨ d.dex.before.allowFreeze = 1) := by
+    (NoFreeze d.quoteMint.old ∨ d.dex.before.allowFreeze = 1) := by
   obtain ⟨a, r⟩ := ran d ok
   have facts := checked r.read
   have p := priced r.computed
@@ -109,12 +123,8 @@ private theorem mints_ok (d : Call) (ok : d.ok) :
   have target := r.sat _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
     (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))))))
   refine ⟨⟨quote.owner.trans token, size_of_exact d 5 (quote.exactSize _ rfl), facts.quoteLive⟩,
-    ⟨target.owner.trans token, size_of_exact d 7 (target.exactSize _ rfl), facts.targetLive⟩, facts.noFreeze, ?_,
+    ⟨target.owner.trans token, size_of_exact d 7 (target.exactSize _ rfl), facts.targetLive⟩, facts.noFreeze,
     p.quote⟩
-  intro wrapped
-  have no : isWrappedSol (d.inputs.key Setup.targetMint) = false := p.target
-  rw [show d.inputs.key Setup.targetMint = wrappedSol from wrapped] at no
-  exact Bool.noConfusion (no.symm.trans (show isWrappedSol wrappedSol = true by decide))
 
 private theorem numbers_ok (d : Call) (ok : d.ok) :
     LimitsOk d.epochSlots d.minBatch d.rate d.minRate := by
@@ -235,7 +245,7 @@ theorem configRecords : ConfigRecords := by
   have marketData : (d.inputs.acct Setup.market).data = d.market.old.data := rfl
   have data : d.inputs.ix = d.ix := (saw d).data
   simp only [setupWrites, Writes.putU8sInWord, Writes.putPubkey, Writes.putPubkeyWords, Writes.put, Writes.nil,
-    List.flatMap_cons, List.flatMap_nil, bytes_of_word, quoteData, targetData, marketData, data]
+    List.flatMap_cons, List.flatMap_nil, bytes_of_word, quoteData, marketData, data]
   have key_core : d.inputs.key Setup.core = d.core.key := key_eq d 1
   have key_dex : d.inputs.key Setup.dex = d.dex.key := key_eq d 2
   have key_market : d.inputs.key Setup.market = d.market.key := key_eq d 3
@@ -284,10 +294,11 @@ theorem nothingLeftOut : NothingLeftOut := by
 
 /-- What the handler reads of a ready setup. -/
 def readOf (d : Call) : SetupRead :=
-  { epochSlots := byteArrayReadU64 d.inputs.ix 1, minBatch := byteArrayReadU64 d.inputs.ix 9,
+  { quoteMark := byteArrayReadU32 (d.inputs.acct Setup.quoteVault).data 109,
+    escrowMark := byteArrayReadU32 (d.inputs.acct Setup.targetEscrow).data 109,
+    epochSlots := byteArrayReadU64 d.inputs.ix 1, minBatch := byteArrayReadU64 d.inputs.ix 9,
     rate := byteArrayReadU64 d.inputs.ix 17, minRate := byteArrayReadU64 d.inputs.ix 25,
     quoteDecimals := byteArrayRead (d.inputs.acct Setup.quoteMint).data 44,
-    targetDecimals := byteArrayRead (d.inputs.acct Setup.targetMint).data 44,
     quoteFreeze := byteArrayReadU32 (d.inputs.acct Setup.quoteMint).data 46,
     allowFreeze := byteArrayRead (d.inputs.acct Setup.dex).data Percolator.Rec.Dex.allowFreezeOff.toNat,
     marketId := byteArrayReadU64 (d.inputs.acct Setup.market).data Percolator.Rec.Market.marketIdOff.toNat,
@@ -297,27 +308,27 @@ def readOf (d : Call) : SetupRead :=
     tokenKey := d.inputs.key Setup.token }
 
 theorem read_ok {d : Call} (R : Ready d) : setupRead.eval d.inputs = .ok (readOf d) := by
-  obtain ⟨qLive, -, -, qMint, qOwner, qAmount, qDelegate, qState, qClose, qNative⟩ := R.vaults.2.2.1
-  obtain ⟨tLive, -, -, tMint, tOwner, tAmount, tDelegate, tState, tClose, tNative⟩ := R.vaults.2.2.2
+  obtain ⟨qLive, -, -, qMint, qOwner, qAmount, qDelegate, qState, qClose⟩ := R.vaults.2.2.1
+  obtain ⟨tLive, -, -, tMint, tOwner, tAmount, tDelegate, tState, tClose⟩ := R.vaults.2.2.2.1
   svm_query_ok [setupRead, emptyVault, LeanSVM.Verify.DslPubkeyQuery.readKey,
     LeanSVM.Verify.DslPubkeyQuery.pubkeyField]
   exact ⟨decide_eq_true R.market.2.2.2.1, decide_eq_true R.dex.2.2.2,
     decide_eq_true R.market.2.2.2.2, ⟨lamports_ok qLive, decide_eq_true qMint, decide_eq_true qOwner,
     qAmount, qDelegate,
-    qState, qClose, qNative⟩, ⟨lamports_ok tLive, decide_eq_true tMint, decide_eq_true tOwner, tAmount, tDelegate,
+    qState, qClose⟩, ⟨lamports_ok tLive, decide_eq_true tMint, decide_eq_true tOwner, tAmount, tDelegate,
     tState,
-    tClose,
-    tNative⟩,
+    tClose⟩,
     R.mints.1.2.2, R.mints.2.1.2.2, R.mints.2.2.1, rfl⟩
 
 theorem count_ok {d : Call} (R : Ready d) : (setupCheck (readOf d) d.c.slot).eval = .ok () := by
   have data : d.inputs.ix = d.ix := (saw d).data
   have token : (readOf d).tokenKey = splTokenProgId := R.vaults.1
-  have target : isWrappedSol (readOf d).targetMintKey = false := by
-    have no := R.mints.2.2.2.1
-    exact Bool.eq_false_iff.mpr fun yes => no (eq_of_beq yes)
+  have quoteMark : (readOf d).quoteMark = 0 := R.vaults.2.2.2.2.1
+  have key : d.inputs.key Setup.targetMint = d.targetMint.key := key_eq d 7
+  have marked : (((readOf d).escrowMark != 0) == ((readOf d).targetMintKey == wrappedSol)) = true :=
+    marked_of_iff (R.vaults.2.2.2.2.2.trans (by rw [← key]; rfl))
   have quote : ((readOf d).quoteFreeze == 0 || (readOf d).allowFreeze == 1) = true := by
-    rcases R.mints.2.2.2.2 with free | allowed
+    rcases R.mints.2.2.2 with free | allowed
     · have h : (readOf d).quoteFreeze = 0 := free
       simp [h]
     · have h : (readOf d).allowFreeze = 1 := allowed
@@ -338,7 +349,7 @@ theorem count_ok {d : Call} (R : Ready d) : (setupCheck (readOf d) d.c.slot).eva
     rw [x, y]
     exact Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨decide_eq_true k, decide_eq_true f⟩, decide_eq_true g⟩
   unfold setupCheck
-  simp only [Bind.bind, Query.Scalar.bind, Query.Scalar.require, Except.bind, target, Bool.not_false, quote, slots,
+  simp only [Bind.bind, Query.Scalar.bind, Query.Scalar.require, Except.bind, quoteMark, BEq.rfl, marked, Bool.and_self, quote, slots,
     batch, rate, ↓reduceIte,
     show isAllowedTokenProgram (readOf d).tokenKey = true from beq_iff_eq.mpr token]
 
@@ -363,7 +374,7 @@ theorem setUpWorks : SetUpWorks := by
   have quoteSize := sizes 5 82 R.mints.1.2.1
   have vaultSize := sizes 6 165 R.vaults.2.2.1.2.2.1
   have targetSize := sizes 7 82 R.mints.2.1.2.1
-  have escrowSize := sizes 8 165 R.vaults.2.2.2.2.2.1
+  have escrowSize := sizes 8 165 R.vaults.2.2.2.1.2.2.1
   have token : d.inputs.key Setup.token = splTokenProgId := R.vaults.1
   have program : d.inputs.pid = d.pid := (saw d).program
   have spl : ∀ i : Fin 10, (d.inputs.acct i).owner = splTokenProgId →
@@ -440,7 +451,7 @@ theorem setUpWorks : SetUpWorks := by
       List.forall_mem_cons.2 ⟨
       { writable := fun h => (nomatch h), signer := fun h => (nomatch h), magic := fun _ _ h => (nomatch h)
         tag := fun _ _ h => (nomatch h)
-        owner := spl 8 R.vaults.2.2.2.2.1
+        owner := spl 8 R.vaults.2.2.2.1.2.1
         lamports := fun _ => R.funded _ (List.mem_cons_of_mem _ (by
           iterate 5 apply List.mem_cons_of_mem
           exact List.mem_cons_self ..))

@@ -1,5 +1,6 @@
 import Percolator.Reward.Proofs.ScalarFacts
 import Percolator.Reward.Proofs.SettleEpochCall
+import LeanSVM.Verify.UnwrapAccepted
 
 /-!
 # Percolator.Reward.Proofs.SettleEpochChecks
@@ -14,6 +15,7 @@ open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.VerifiedHandler
 open scoped LeanSVM.Verify LeanSVM.Verify.Query
 open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Records
 open Percolator.Reward.Proofs.Scalar (add_ok mulDiv_ok)
+open Percolator.Reward.Audit.SettleEpoch (burnAccount)
 
 /-- What the read of a successful run checked, and what it returned. -/
 structure Checked (x : Query.Inputs (Fin 6)) (a : SettleRead) : Prop where
@@ -22,9 +24,10 @@ structure Checked (x : Query.Inputs (Fin 6)) (a : SettleRead) : Prop where
   parent : epCfg (x.acct Settle.epoch).data = x.key Settle.config
   unsettled : epSettled (x.acct Settle.epoch).data = 0
   escrow : x.key Settle.escrow = rewTargetEscrow (x.acct Settle.config).data
-  mint : x.key Settle.mint = rewTargetMint (x.acct Settle.config).data
+  burnsTo : x.key Settle.burnTo = burnAccount (rewTargetMint (x.acct Settle.config).data)
   token : x.key Settle.token = splTokenProgId
-  mintLive : epTotalBids (x.acct Settle.epoch).data = 0 ∨ (x.acct Settle.mint).lamports ≠ 0
+  mintLive : rewTargetMint (x.acct Settle.config).data = wrappedSol ∨ epTotalBids (x.acct Settle.epoch).data = 0 ∨
+    (x.acct Settle.burnTo).lamports ≠ 0
   read : a = { pot := epQuotePot (x.acct Settle.epoch).data,
                virtBids := epVirtBids (x.acct Settle.epoch).data,
                total := epTotalBids (x.acct Settle.epoch).data,
@@ -33,16 +36,25 @@ structure Checked (x : Query.Inputs (Fin 6)) (a : SettleRead) : Prop where
                minRate := rewMinRate (x.acct Settle.config).data,
                rollover := rewRollover (x.acct Settle.config).data,
                pending := rewPending (x.acct Settle.config).data,
-               epochId := epEpochId (x.acct Settle.epoch).data }
+               epochId := epEpochId (x.acct Settle.epoch).data,
+               sol := decide (rewTargetMint (x.acct Settle.config).data = wrappedSol) }
 
 theorem checked {x : Query.Inputs (Fin 6)} {a : SettleRead} (h : settleRead.eval x = .ok a) : Checked x a := by
   dsl_unpack settleRead at h
-  obtain ⟨open_, current, parent, unsettled, escrow, mint, token, _, held, live, rfl⟩ := h
+  obtain ⟨open_, current, parent, unsettled, escrow, sol, isSol, token, inc, atInc, funds, held, live, burns, only,
+    rfl⟩ := h
   cases held
-  refine ⟨open_, current, parent, unsettled, escrow, mint, (DslArith.pubkeyEq4_eq_true_iff _ _).mp token, ?_,
-    rfl⟩
-  rw [Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at live
-  exact live
+  cases isSol
+  cases atInc
+  rw [Bool.or_eq_true, decide_eq_true_eq, decide_eq_true_eq] at burns
+  rw [Bool.or_eq_true, Bool.not_eq_true', decide_eq_false_iff_not, decide_eq_true_eq] at only
+  rw [Bool.or_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq] at live
+  refine ⟨open_, current, parent, unsettled, escrow, ?_, (DslArith.pubkeyEq4_eq_true_iff _ _).mp token,
+    or_assoc.mp live, rfl⟩
+  unfold burnAccount
+  split
+  · next is => exact only.resolve_left fun no => no is
+  · next no => exact burns.resolve_left no
 
 /-- The rate the handler computes is the one of the promises. -/
 def newRate (pot virtBids total rate lowest : Nat) : Nat :=
@@ -155,6 +167,23 @@ theorem rate_ok {a : SettleRead} {r : UInt64} (h : (nextRate a).eval = .ok r) :
         rw [ite_eq_right low]
         split <;> omega
 
+/-- What `destroyData` puts on the wire. -/
+theorem destroy_bytes (sol : Bool) (total : UInt64) :
+    (destroyData sol total).1 :: u64ToLeBytes (destroyData sol total).2.1 ++ [(destroyData sol total).2.2] =
+      if sol then SplUnwrap.data total else 8 :: u64ToLeBytes total ++ [0] := by
+  cases sol
+  · rfl
+  change (45 : UInt8) :: u64ToLeBytes (total <<< 8 ||| 1) ++ [(total >>> 56).toUInt8] =
+    45 :: 1 :: u64ToLeBytes total
+  unfold u64ToLeBytes
+  simp only [List.cons_append, List.nil_append, List.cons.injEq, true_and, and_true]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals
+    apply UInt8.toBitVec_inj.mp
+    refine BitVec.eq_of_getLsbD_eq fun i hi => ?_
+    match i, hi with
+    | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => simp
+
 /-- The plan of a successful run. -/
 structure Priced (a : SettleRead) (slot : UInt64) (b : SettlePlan) : Prop where
   ended : a.endSlot.toNat ≤ slot.toNat
@@ -164,6 +193,9 @@ structure Priced (a : SettleRead) (slot : UInt64) (b : SettlePlan) : Prop where
   pending : b.pending.toNat = a.pending.toNat + b.paid.toNat
   rate : (nextRate a).eval = .ok b.rate
   sum : a.total.toNat + a.virtBids.toNat < 2 ^ 64
+  /-- The 10 bytes of the call. -/
+  bytes : b.first :: u64ToLeBytes b.word ++ [b.last] =
+    if a.sol then SplUnwrap.data a.total else 8 :: u64ToLeBytes a.total ++ [0]
 
 theorem priced {a : SettleRead} {slot : UInt64} {b : SettlePlan} (h : (settlePlan a slot).eval = .ok b) :
     Priced a slot b := by
@@ -180,7 +212,7 @@ theorem priced {a : SettleRead} {slot : UInt64} {b : SettlePlan} (h : (settlePla
       rw [none, zero, Nat.mul_zero, Nat.zero_div]
     · rw [mulDiv_ok hPaid, hB.1]
   have le := UInt64.le_iff_toNat_le.mp least
-  refine ⟨UInt64.le_iff_toNat_le.mp ended, share, le, ?_, hP.1, hRate, hB.2⟩
+  refine ⟨UInt64.le_iff_toNat_le.mp ended, share, le, ?_, hP.1, hRate, hB.2, destroy_bytes a.sol a.total⟩
   have r := hR.1
   rw [UInt64.toNat_sub_of_le _ _ least] at r
   dsimp only

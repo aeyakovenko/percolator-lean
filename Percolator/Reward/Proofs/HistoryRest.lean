@@ -1,6 +1,6 @@
 import Percolator.Reward.Proofs.HistoryInit
 import Percolator.Reward.Proofs.SubmitBidPromises
-import Percolator.Reward.Proofs.SettleEpochPromises
+import Percolator.Reward.Proofs.SettleEpochDestination
 import Percolator.Reward.Proofs.ClaimQuotePromises
 
 /-!
@@ -70,6 +70,10 @@ theorem settle_rest (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid �
     (own : (d.c.acctOrEmpty k).owner = d.pid) (isConfig : k ≠ d.config.key) (isEpoch : k ≠ d.epoch.key) :
     Only d.c d.committed k := by
   have changes := SettleEpoch.nothingElseChanges d ok
+  by_cases paid : d.sol ∧ d.epoch.before.totalBids ≠ 0 ∧ k = d.burnTo.key
+  · obtain ⟨sol, bids, rfl⟩ := paid
+    obtain ⟨l, more, now⟩ := SettleEpoch.incinerator_kept d ok sol bids
+    exact ⟨l, more, now⟩
   refine .same (changes.2.2.2 k fun listed => ?_)
   rcases List.mem_append.mp listed with h | h
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
@@ -81,9 +85,15 @@ theorem settle_rest (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid �
   next bids =>
     have burned := SettleEpoch.tokensAreBurned d ok bids
     simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with h | h
-    · exact not_token program own (h ▸ burned.source.1)
-    · exact not_token program own (h ▸ burned.mintAccount.1)
+    by_cases sol : d.sol
+    · rw [ite_eq_left sol] at burned
+      rcases h with h | h
+      · exact not_token program own (h ▸ burned.source.1)
+      · exact paid ⟨sol, bids, h⟩
+    · rw [ite_eq_right sol] at burned
+      rcases h with h | h
+      · exact not_token program own (h ▸ burned.source.1)
+      · exact not_token program own (h ▸ burned.mintAccount.1)
 
 theorem settle_fine (d : Audit.SettleEpoch.Call) (ok : d.ok) (program : d.pid ≠ splTokenProgId) (k : Pubkey)
     (own : (d.c.acctOrEmpty k).owner = d.pid) : Fine d.pid d.c d.committed k := by

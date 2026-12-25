@@ -1,5 +1,6 @@
 import LeanSVM.Verify.DslAuto
-import LeanSVM.Verify.TransactionHandlerWorks
+import LeanSVM.Verify.TransactionHandlerCall
+import LeanSVM.Verify.TransferWrapped
 import LeanSVM.Verify.PromiseHandler
 import Percolator.Reward.Proofs.SubmitBidChecks
 import Percolator.Reward.Proofs.SubmitBidRun
@@ -29,10 +30,9 @@ def readOf (d : Call) : BidRead :=
     virtBids := d.epoch.before.virtBids
     endSlot := d.epoch.before.endSlot
     epochId := d.epoch.before.epochId
-    decimals := d.config.before.targetDecimals
     configKey := d.config.key, epochKey := d.epoch.key, bidderKey := d.bidder.key }
 
-theorem read_ok {d : Call} (A : d.Allowed) {x : Query.Inputs (Fin 8)} (saw : Saw x d.c d.metas d.sg d.ix d.pid)
+theorem read_ok {d : Call} (A : d.Allowed) {x : Query.Inputs (Fin 7)} (saw : Saw x d.c d.metas d.sg d.ix d.pid)
     (named : Keys d x) : bidRead.eval x = .ok (readOf d) := by
   have cfg : (x.acct Bid.config).data = d.config.old.data := by
     rw [saw.acct, named.config]
@@ -50,16 +50,14 @@ theorem read_ok {d : Call} (A : d.Allowed) {x : Query.Inputs (Fin 8)} (saw : Saw
   have parent : byteArrayReadPubkey d.epoch.old.data Rec.Epoch.cfgOff.toNat = d.config.key := A.epoch.2.1
   have unsettled : byteArrayRead d.epoch.old.data Rec.Epoch.settledOff.toNat = 0 := A.epoch.2.2.1
   have escrow : d.escrow.key = byteArrayReadPubkey d.config.old.data Rec.Reward.targetEscrowOff.toNat := A.accounts.1
-  have mint : d.mint.key = byteArrayReadPubkey d.config.old.data Rec.Reward.targetMintOff.toNat := A.accounts.2.1
-  have token : d.token.key = byteArrayReadPubkey d.config.old.data Rec.Reward.targetTokProgOff.toNat :=
-    A.accounts.2.2.1
+  have spl : d.token.key = splTokenProgId := A.accounts.2
   have positive : 0 < byteArrayReadU64 d.ix 1 := UInt64.lt_iff_toNat_lt.mpr A.data.2
   unfold bidRead
   svm_query_ok [LeanSVM.Verify.DslPubkeyQuery.readKey, LeanSVM.Verify.DslPubkeyQuery.pubkeyField]
-  simp only [saw.data, cfg, epoch, receipt, named.config, named.epoch, named.bidder, named.escrow, named.mint,
+  simp only [saw.data, cfg, epoch, receipt, named.config, named.epoch, named.bidder, named.escrow,
     named.token, branch_eval, UInt64.toNat_zero]
-  refine ⟨quote, decide_eq_true current, decide_eq_true parent, unsettled, decide_eq_true escrow, decide_eq_true mint,
-    decide_eq_true token, positive, ?_, rfl⟩
+  refine ⟨quote, decide_eq_true current, decide_eq_true parent, unsettled, decide_eq_true escrow,
+    (LeanSVM.Verify.DslArith.pubkeyEq4_eq_true_iff _ _).mpr spl, positive, ?_, rfl⟩
   by_cases blank : byteArrayReadU32 d.receipt.old.data 0 = 0
   · rw [show (byteArrayReadU32 d.receipt.old.data 0 == 0) = true from beq_iff_eq.mpr blank, ite_eq_left rfl]
     have signs : x.signer Bid.receipt = true := by
@@ -108,41 +106,38 @@ theorem count_ok {d : Call} (A : d.Allowed) : ∃ b, (bidCount (readOf d) d.c.sl
 
 theorem works : Works := by
   intro d A grants tokens
-  have count : 8 ≤ d.metas.length := d.enough
-  have distinct : ((d.metas.take 8).map TxAccMeta.key).Nodup := by
+  have count : 7 ≤ d.metas.length := d.enough
+  have distinct : ((d.metas.take 7).map TxAccMeta.key).Nodup := by
     rw [List.take_of_length_le (Nat.le_of_eq A.count)]
     exact A.distinct
-  let x := Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 8 count) 8
+  let x := Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 7 count) 7
   have saw : Saw x d.c d.metas d.sg d.ix d.pid := by
     have s := Saw.of_inputs (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix) (pid := d.pid) count
     exact ⟨s.keys, s.acct, s.writable, s.signer, s.data, s.program⟩
-  have keys : (d.metas.take 8).map TxAccMeta.key = List.ofFn x.key := saw.keys
+  have keys : (d.metas.take 7).map TxAccMeta.key = List.ofFn x.key := saw.keys
   have named : Keys d x :=
     ⟨(d.key_eq saw Bid.config).symm, (d.key_eq saw Bid.epoch).symm, (d.key_eq saw Bid.receipt).symm,
       (d.key_eq saw Bid.bidder).symm, (d.key_eq saw Bid.source).symm, (d.key_eq saw Bid.escrow).symm,
-      (d.key_eq saw Bid.mint).symm, (d.key_eq saw Bid.token).symm⟩
+      (d.key_eq saw Bid.token).symm⟩
   have config : x.key Bid.config = d.config.key := named.config
   have epoch : x.key Bid.epoch = d.epoch.key := named.epoch
   have receipt : x.key Bid.receipt = d.receipt.key := named.receipt
   have bidder : x.key Bid.bidder = d.bidder.key := named.bidder
   have source : x.key Bid.source = d.source.key := named.source
   have escrow : x.key Bid.escrow = d.escrow.key := named.escrow
-  have mint : x.key Bid.mint = d.mint.key := named.mint
   have token : x.key Bid.token = d.token.key := named.token
   have record : IsRecord d.receipt.old d.pid Rec.Bid.size (byteArrayReadU32 d.receipt.old.data 0) := by
     rcases A.receipt with ⟨record, _⟩ | ⟨record, _⟩
     all_goals exact ⟨record.1, record.2.1, record.2.2.1, rfl⟩
-  have facts : SplTransferFacts d.source.old d.mint.old d.escrow.old d.mint.key d.bidder.key d.sent
-    d.config.before.targetDecimals := tokens
-  have spl : d.token.key = splTokenProgId := A.accounts.2.2.2
+  obtain ⟨ready, sourcePlain, escrowPlain⟩ := tokens
+  have spl : d.token.key = splTokenProgId := A.accounts.2
   have aConfig : x.acct Bid.config = d.c.acctOrEmpty d.config.key := by rw [saw.acct, config]
   have aEpoch : x.acct Bid.epoch = d.c.acctOrEmpty d.epoch.key := by rw [saw.acct, epoch]
   have aReceipt : x.acct Bid.receipt = d.c.acctOrEmpty d.receipt.key := by rw [saw.acct, receipt]
   have aSource : x.acct Bid.source = d.c.acctOrEmpty d.source.key := by rw [saw.acct, source]
   have aEscrow : x.acct Bid.escrow = d.c.acctOrEmpty d.escrow.key := by rw [saw.acct, escrow]
-  have aMint : x.acct Bid.mint = d.c.acctOrEmpty d.mint.key := by rw [saw.acct, mint]
   have aBidder : x.acct Bid.bidder = d.c.acctOrEmpty d.bidder.key := by rw [saw.acct, bidder]
-  have exactly : ∀ (i : Fin 8) (w : UInt64), (x.acct i).data.size = w.toNat → UInt64.ofNat (x.acct i).data.size = w :=
+  have exactly : ∀ (i : Fin 7) (w : UInt64), (x.acct i).data.size = w.toNat → UInt64.ofNat (x.acct i).data.size = w :=
     fun i w h => by rw [h, UInt64.ofNat_toNat]
   have configSize : UInt64.ofNat (x.acct Bid.config).data.size = Rec.Reward.size :=
     exactly _ _ (by rw [aConfig]; exact A.config.1.2.2.1)
@@ -151,8 +146,8 @@ theorem works : Works := by
   have receiptSize : UInt64.ofNat (x.acct Bid.receipt).data.size = Rec.Bid.size :=
     exactly _ _ (by rw [aReceipt]; exact record.2.2.1)
   have escrowSize : UInt64.ofNat (x.acct Bid.escrow).data.size = 165 :=
-    exactly _ _ (by rw [aEscrow]; exact facts.dstSize)
-  have writable : ∀ i : Fin 8, x.key i ∈ [d.epoch.key, d.receipt.key, d.source.key, d.escrow.key] →
+    exactly _ _ (by rw [aEscrow]; exact ready.destination.2.1)
+  have writable : ∀ i : Fin 7, x.key i ∈ [d.epoch.key, d.receipt.key, d.source.key, d.escrow.key] →
       x.writable i = true := fun i listed => (saw.writable i).trans (by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
       rcases listed with h | h | h | h
@@ -237,7 +232,7 @@ theorem works : Works := by
         owner := by
           change (x.acct Bid.escrow).owner = x.key Bid.token
           rw [aEscrow, token, spl]
-          exact facts.dstOwner
+          exact ready.destination.1
         minSize := fun _ => by
           change 165 ≤ UInt64.ofNat (x.acct Bid.escrow).data.size
           rw [escrowSize]
@@ -256,24 +251,25 @@ theorem works : Works := by
   obtain ⟨b, hComp⟩ := count_ok A
   have hRead : bidRead.eval x = .ok (readOf d) := read_ok A saw named
   have long : 9 ≤ x.ix.size := saw.data ▸ A.data.1
-  have can : Handler.CanSend bidTransfer x d.sg (readOf d) b :=
-    { token := token.trans spl
-      facts := by
-        change SplTransferFacts (x.acct Bid.source) (x.acct Bid.mint) (x.acct Bid.escrow) (x.key Bid.mint)
-          (x.key Bid.bidder) _ _
-        rw [aSource, aMint, aEscrow, mint, bidder]
-        exact facts
-      signs := by
-        change x.key Bid.bidder ∈ d.sg
-        rw [bidder]
-        exact A.signed
-      sourceWritable := writable _ (source ▸ List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
-      destinationWritable := writable _ (escrow ▸ List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-        (List.mem_cons_of_mem _ (List.mem_cons_self ..))))
-      authoritySize := by
-        change (x.acct Bid.bidder).data.size ≤ _
-        rw [aBidder]
-        exact grants.2 }
+  have different : ∀ i j : Fin 7, i ≠ j → x.key i ≠ x.key j := fun i j ne same => by
+    have pairs := List.pairwise_iff_getElem.mp (keys ▸ distinct : (List.ofFn x.key).Nodup)
+    rcases Nat.lt_trichotomy i.val j.val with less | equal | more
+    · exact pairs i.val j.val (by simp) (by simp) less (by
+        rw [List.getElem_ofFn, List.getElem_ofFn]
+        exact same)
+    · exact ne (Fin.ext equal)
+    · exact pairs j.val i.val (by simp) (by simp) more (by
+        rw [List.getElem_ofFn, List.getElem_ofFn]
+        exact same.symm)
+  have sources : x.key Bid.source ∈ [d.epoch.key, d.receipt.key, d.source.key, d.escrow.key] :=
+    source ▸ List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
+  have escrows : x.key Bid.escrow ∈ [d.epoch.key, d.receipt.key, d.source.key, d.escrow.key] :=
+    escrow ▸ List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
+  have entries : (bidTransfer.entries (readOf d) d.c.slot b).list =
+      [(Bid.source, true, false), (Bid.escrow, true, false), (Bid.bidder, false, true)] := rfl
+  have apartEntries : [Bid.source, Bid.escrow, Bid.bidder].map x.key |>.Nodup := by
+    refine List.pairwise_map.mpr (List.Pairwise.imp (fun {a b : Fin 7} (ne : a ≠ b) => different a b ne) ?_)
+    decide
   let dep : Deployment :=
     { progId := d.pid, entrypoint := Handlers.dispatch, isOffCurve := fun _ => False, isProgPda := fun _ => False
       userSigns := fun _ => True, pdaSigns := fun _ => False }
@@ -287,22 +283,84 @@ theorem works : Works := by
     rw [dispatch_eq d.fits mem d.opcode.1 d.opcode.2, handle_eq, CheckedDispatch.exactly_run (pid := d.pid) d.fits mem,
       ite_eq_right (by simp [A.count, Bid.count]), ite_eq_right (by simp [A.count, Bid.count])]
     rfl
-  obtain ⟨_, _, _, _, post, success, _⟩ :=
-    Handler.works_transfer (fun _ => submitBid) bid_safe bid_bounded (spl := bidTransfer)
-      (when_ := fun _ _ _ => true) (fun _ _ _ _ => rfl) (dupErr := PErr.aliasedAccounts) dep
+  obtain ⟨_, _, _, _, _, post, success, _⟩ :=
+    Handler.works_call (fun _ => submitBid) bid_safe bid_bounded (spec := bidTransfer)
+      (when_ := fun _ _ _ => true) sized (fun _ _ _ _ => rfl) (fun _ _ _ => rfl) (dupErr := PErr.aliasedAccounts) dep
       (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy d.unlinked routed
       (fun _ _ => Or.inl ⟨trivial, id⟩) d.fits count distinct long (v := readOf d) (new := b) sat
       (fun q hq => by
         obtain rfl := List.mem_singleton.mp hq
         exact apart) hRead hComp
-      (by
-        change [Bid.source, Bid.mint, Bid.escrow, Bid.bidder].Nodup
-        decide)
-      (by
-        change ∀ i : Fin 2, submitBid.targets i ≠ Bid.source ∧ submitBid.targets i ≠ Bid.mint ∧
-          submitBid.targets i ≠ Bid.escrow
-        decide)
-      (fun _ => can)
+      (fun _ =>
+        { program := rfl
+          different := apartEntries
+          writable := fun e listed flag_ => by
+            change e ∈ [(Bid.source, true, false), (Bid.escrow, true, false), (Bid.bidder, false, true)] at listed
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+            rcases listed with rfl | rfl | rfl
+            · refine ⟨writable _ sources, ?_⟩
+              change (x.acct Bid.source).executable = false
+              rw [aSource]
+              exact sourcePlain
+            · refine ⟨writable _ escrows, ?_⟩
+              change (x.acct Bid.escrow).executable = false
+              rw [aEscrow]
+              exact escrowPlain
+            · cases flag_
+          signed := fun e listed flag_ => by
+            change e ∈ [(Bid.source, true, false), (Bid.escrow, true, false), (Bid.bidder, false, true)] at listed
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+            rcases listed with rfl | rfl | rfl
+            · cases flag_
+            · cases flag_
+            · change x.key Bid.bidder ∈ d.sg
+              rw [bidder]
+              exact A.signed })
+      (fun _ c₁ wrote => by
+        have untouched : ∀ i : Fin 7, i ≠ Bid.epoch → i ≠ Bid.receipt →
+            c₁.acctOrEmpty (x.key i) = d.c.acctOrEmpty (x.key i) := fun i one two => by
+          refine wrote.others _ ?_
+          change x.key i ∉ [x.key Bid.epoch, x.key Bid.receipt]
+          simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
+          exact ⟨different _ _ one, different _ _ two⟩
+        have src : c₁.acctOrEmpty d.source.key = d.c.acctOrEmpty d.source.key :=
+          source ▸ untouched _ (by decide) (by decide)
+        have dst : c₁.acctOrEmpty d.escrow.key = d.c.acctOrEmpty d.escrow.key :=
+          escrow ▸ untouched _ (by decide) (by decide)
+        have held : SplTransfer.TransferReady c₁ d.source.key d.escrow.key d.bidder.key d.sent := by
+          have sourceHeld : IsTokenAccount c₁ (c₁.acctOrEmpty d.source.key).splMint d.source.key := by
+            unfold IsTokenAccount
+            rw [src]
+            exact ready.source
+          refine
+            { source := sourceHeld
+              destination := ?_
+              initialized := by rw [src, dst]; exact ready.initialized
+              native := by rw [src, dst]; exact ready.native
+              allowed := by rw [src]; exact ready.allowed
+              balance := by rw [src]; exact ready.balance
+              room := by rw [dst]; exact ready.room
+              lamports := by rw [src, dst]; exact ready.lamports }
+          unfold IsTokenAccount
+          rw [src, dst]
+          exact ready.destination
+        have nodup : [d.source.key, d.escrow.key, d.bidder.key].Nodup := by
+          rw [← source, ← escrow, ← bidder]
+          exact apartEntries
+        have plain : (c₁.acctOrEmpty d.source.key).executable = false ∧
+            (c₁.acctOrEmpty d.escrow.key).executable = false := by
+          rw [src, dst]
+          exact ⟨sourcePlain, escrowPlain⟩
+        have target : bidTransfer.target.eval x = splTokenProgId := token.trans spl
+        have data : (bidTransfer.data (readOf d) d.c.slot b).toBytes = SplTransfer.data d.sent := by
+          change 3 :: u64ToLeBytes (byteArrayReadU64 d.ix 1) = _
+          rfl
+        have accounts : Handler.calledWith x bidTransfer (readOf d) d.c.slot b =
+            SplTransfer.accounts d.source.key d.escrow.key d.bidder.key := by
+          rw [← source, ← escrow, ← bidder]
+          rfl
+        rw [target, data, accounts]
+        exact SplTransfer.accepts_of_ready_any d.policy nodup held plain)
   exact ⟨post, routed.trans success⟩
 
 end Percolator.Reward.Proofs.SubmitBid

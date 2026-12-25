@@ -38,18 +38,16 @@ def MarketPaysThisReward : Prop := ∀ d : Call, d.ok →
   d.market.before.rewardRecipient = d.authority.key ∧ AtCanonical d.seeds d.pid d.authority.key
 
 /-- Nothing is in the reward's two token accounts, and only the reward can move what will be: the quote vault and the
-    target escrow are two different, empty SPL Token accounts of their mints, owned by the reward authority. Neither is
-    of wrapped SOL, so no reward pays in SOL. The token program is SPL Token. -/
+    target escrow are two different, empty SPL Token accounts of their mints, owned by the reward authority. The token
+    program is SPL Token. -/
 def VaultsAreEmpty : Prop := ∀ d : Call, d.ok →
   TokenProgramAllowed d.token.key ∧ d.quoteVault.key ≠ d.targetEscrow.key ∧
   EmptyVault d.quoteVault.old d.quoteMint.key d.authority.key ∧
   EmptyVault d.targetEscrow.old d.targetMint.key d.authority.key
 
-/-- The mints are real. Nobody can freeze the target token, and it is one that can be bought (`TargetAllowed`). The
-    quote mint has a freeze authority only if the dex allows that. -/
+/-- The mints are real. Nobody can freeze the target token. The quote mint has a freeze authority only if the dex allows that. -/
 def MintsAreUsable : Prop := ∀ d : Call, d.ok →
   IsMint d.quoteMint.old ∧ IsMint d.targetMint.old ∧ NoFreeze d.targetMint.old ∧
-  TargetAllowed d.targetMint.key ∧
   (NoFreeze d.quoteMint.old ∨ d.dex.before.allowFreeze = 1)
 
 /-- The four numbers are within their limits. -/
@@ -75,9 +73,9 @@ structure ReadyBefore (d : Call) : Prop where
     d.market.before.rewardRecipient = d.authority.key
   authority : AtCanonical d.seeds d.pid d.authority.key
   vaults : TokenProgramAllowed d.token.key ∧ EmptyVault d.quoteVault.old d.quoteMint.key d.authority.key ∧
-    EmptyVault d.targetEscrow.old d.targetMint.key d.authority.key
+    EmptyVault d.targetEscrow.old d.targetMint.key d.authority.key ∧ d.quoteVault.old.splIsNative = 0 ∧
+    (d.targetEscrow.old.splIsNative ≠ 0 ↔ d.targetMint.key = wrappedSol)
   mints : IsMint d.quoteMint.old ∧ IsMint d.targetMint.old ∧ NoFreeze d.targetMint.old ∧
-    TargetAllowed d.targetMint.key ∧
     (NoFreeze d.quoteMint.old ∨ d.dex.before.allowFreeze = 1)
   numbers : LimitsOk d.epochSlots d.minBatch d.rate d.minRate
 
@@ -92,7 +90,9 @@ theorem marketPaysThisReward_of (only : OnlyIf) : MarketPaysThisReward := fun d 
   obtain ⟨owner, size, marker, uses, recipient⟩ := all.market
   exact ⟨dexOwner, dexSize, dexMarker, owner, size, marker, uses, quote, recipient, all.authority⟩
 
-theorem vaultsAreEmpty_of (only : OnlyIf) : VaultsAreEmpty := fun d ok => (only d ok).vaults
+theorem vaultsAreEmpty_of (only : OnlyIf) : VaultsAreEmpty := fun d ok => by
+  obtain ⟨token, apart, quote, escrow, _⟩ := (only d ok).vaults
+  exact ⟨token, apart, quote, escrow⟩
 
 theorem mintsAreUsable_of (only : OnlyIf) : MintsAreUsable := fun d ok => (only d ok).mints
 

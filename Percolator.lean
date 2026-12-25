@@ -171,6 +171,7 @@ import Percolator.Reward.Proofs.ClaimQuoteWitness
 import Percolator.Reward.Proofs.ClaimsWithinPot
 import Percolator.Reward.Proofs.ScalarFacts
 import Percolator.Reward.Proofs.SettleEpochChecks
+import Percolator.Reward.Proofs.SettleEpochDestination
 import Percolator.Reward.Proofs.SettleEpochPromises
 import Percolator.Reward.Proofs.SettleEpochRun
 import Percolator.Reward.Proofs.SettleEpochWitness
