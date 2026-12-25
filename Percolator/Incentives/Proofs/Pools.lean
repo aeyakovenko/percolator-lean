@@ -114,13 +114,20 @@ theorem init_stays (d : Init) (h : d.ok) (k : Pubkey) : Stays d.pid d.c d.commit
 theorem openPool_stays (d : OpenPool) (program : d.pid ≠ systemProgId) (h : d.ok) (k : Pubkey) :
     Stays d.pid d.c d.committed k := by
   obtain ⟨new, -, -, -, -, -, -, -, -, paid, only⟩ := openPool_effect d h
+  obtain ⟨-, -, -, -, -, -, -, -, -, record, targetRecord, -⟩ := openPool_onlyIf d h
+  by_cases config : k = d.cfg.key
+  · subst config
+    exact stays_record record (by decide)
+  by_cases ofTarget : k = d.target.key
+  · subst ofTarget
+    exact stays_record targetRecord (by decide)
   by_cases pool : k = d.pool.key
   · subst pool
     exact stays_unused program new.1
   by_cases payer : k = d.payer.key
   · subst payer
     exact stays_paid paid (openPool_payer d h)
-  exact stays_rest only (by simp [pool, payer])
+  exact stays_rest only (by simp [config, ofTarget, pool, payer])
 
 theorem submit_stays (d : Submit) (h : d.ok) (k : Pubkey) : Stays d.pid d.c d.committed k := by
   obtain ⟨-, -, -, -, -, -, -, ready, -⟩ := submit_onlyIf d h

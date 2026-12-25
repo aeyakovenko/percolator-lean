@@ -54,7 +54,10 @@ theorem openPool_payer (d : OpenPool) (ok : d.ok) (short : 0 < missing d.c.rent 
     d.payer.old.data.size = 0 :=
   payer_empty d openPool (create := newPool) (rows := rows) entry_rows
     (show ((1 : UInt8), openPoolEntry) ∈ rows by simp [rows]) (pool_safe _) (pool_bounded _)
-    (fun i => i.elim0) ok id id (by decide) (by decide) short
+    (fun i => by
+      match i with
+      | 0 => exact ⟨show (0 : Fin 5) ≠ 3 by decide, show (0 : Fin 5) ≠ 2 by decide⟩
+      | 1 => exact ⟨show (1 : Fin 5) ≠ 3 by decide, show (1 : Fin 5) ≠ 2 by decide⟩) ok id id (by decide) (by decide) short
 
 theorem addFirst_payer (d : AddFirst) (ok : d.ok) (short : 0 < missing d.c.rent d.target IncentiveTarget.size) :
     d.payer.old.data.size = 0 :=
@@ -95,7 +98,10 @@ theorem openPool_wallet (d : OpenPool) (ok : d.ok) (short : 0 < missing d.c.rent
     d.payer.old.owner = systemProgId :=
   payer_system d openPool (create := newPool) (rows := rows) entry_rows
     (show ((1 : UInt8), openPoolEntry) ∈ rows by simp [rows]) (pool_safe _) (pool_bounded _)
-    (fun i => i.elim0) ok id id (by decide) (by decide) short
+    (fun i => by
+      match i with
+      | 0 => exact ⟨show (0 : Fin 5) ≠ 3 by decide, show (0 : Fin 5) ≠ 2 by decide⟩
+      | 1 => exact ⟨show (1 : Fin 5) ≠ 3 by decide, show (1 : Fin 5) ≠ 2 by decide⟩) ok id id (by decide) (by decide) short
 
 theorem addFirst_wallet (d : AddFirst) (ok : d.ok) (short : 0 < missing d.c.rent d.target IncentiveTarget.size) :
     d.payer.old.owner = systemProgId :=

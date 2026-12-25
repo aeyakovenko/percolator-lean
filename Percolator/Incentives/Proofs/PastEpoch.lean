@@ -338,22 +338,23 @@ theorem openPool_newPool_pool (d : OpenPool) (h : d.ok) : NewPoolRunning d.pid d
       Fin.val_zero, AttemptAccount.before]
   have h_use := (openPool_effect d h).2.2.2.1
   have h_use_1 := (openPool_effect d h).2.2.2.2.2.1
-  have h_use_2 := (openPool_onlyIf d h).2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have h_use_2 := (openPool_onlyIf d h).2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   simp_all only [OpenPool.epoch, epochNow]
 
 theorem openPool_newPool (d : OpenPool) (h : d.ok) (k : Pubkey) : NewPoolRunning d.pid d.c d.committed k := by
-  have h_use := openPool_newPool_pool d h
-  have h_use_1 := newPool_paid (openPool_effect d h).2.2.2.2.2.2.2.2.2.1
-  have h_use_2 :
-    ∀ {x_0 : Pubkey},
-      ¬x_0 ∈ [d.pool.key, d.payer.key] → NewPoolRunning d.pid d.c (Attempt.committed d) x_0 :=
-    newPool_rest (openPool_effect d h).2.2.2.2.2.2.2.2.2.2
-  simp_all only [List.mem_cons, List.not_mem_nil, or_false, not_or, and_imp]
-  (set_option tactic.hygienic false in cases h_case_16 : Decidable.em (k = d.pool.key))
-  · subst h_1
-    simp_all only [not_true_eq_false, or_false]
-  · simp_all only [not_false_eq_true, or_true]
-    (grind [])
+  have allowed := openPool_onlyIf d h
+  obtain ⟨-, -, -, -, -, -, -, -, -, record, targetRecord, -⟩ := allowed
+  obtain ⟨-, -, -, -, -, -, cfgData, -, tdata, -⟩ := openPool_both d h
+  have h_use : ∀ {x_0 : Pubkey}, NewPoolRunning d.pid d.c (Attempt.committed d) x_0 :=
+    dispatch4 (P := NewPoolRunning d.pid d.c d.committed)
+      (newPool_written_nonPool h record cfgData (by decide))
+      (newPool_written_nonPool h targetRecord tdata (by decide))
+      (openPool_newPool_pool d h)
+      (newPool_paid (openPool_effect d h).2.2.2.2.2.2.2.2.2.1)
+      (fun h1 h2 h3 h4 =>
+        newPool_rest (openPool_effect d h).2.2.2.2.2.2.2.2.2.2 (by simp [h1, h2, h3, h4]))
+  simp_all only
+
 theorem submit_newPool (d : Submit) (h : d.ok) (k : Pubkey) : NewPoolRunning d.pid d.c d.committed k := by
   have h_use := newPool_was_acc (submit_onlyIf d h).2.2.2.2.2.2.1.2.1
   have h_use_1 :=
@@ -709,12 +710,22 @@ theorem init_rate (d : Init) (h : d.ok) (k : Pubkey) : RateKept d.pid d.c d.comm
   simp_all only
 theorem openPool_rate (d : OpenPool) (program : d.pid ≠ systemProgId) (h : d.ok) (k : Pubkey) :
     RateKept d.pid d.c d.committed k := by
+  have allowed := openPool_onlyIf d h
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, targetRecord, -⟩ := allowed
+  obtain ⟨-, -, -, -, -, -, cfgData, -⟩ := openPool_both d h
+  have cfgAfter := (openPool_target_names d h).2.2
   have h_use : ∀ {x_0 : Pubkey}, RateKept d.pid d.c (Attempt.committed d) x_0 :=
-    dispatch2 (P := RateKept d.pid d.c d.committed)
+    dispatch4 (P := RateKept d.pid d.c d.committed)
+      (rateKept_written h cfgData
+        ⟨congrArg (·.activeMintBps) cfgAfter, congrArg (·.pendingMintBps) cfgAfter,
+          congrArg (·.pendingMintActivateEpoch) cfgAfter⟩)
+      (rateKept_record targetRecord (by decide))
       (rateKept_unused program (openPool_effect d h).1.1)
       (rateKept_paid (openPool_effect d h).2.2.2.2.2.2.2.2.2.1)
-      (fun h1 h2 => rateKept_rest (openPool_effect d h).2.2.2.2.2.2.2.2.2.2 (by simp [h1, h2]))
+      (fun h1 h2 h3 h4 =>
+        rateKept_rest (openPool_effect d h).2.2.2.2.2.2.2.2.2.2 (by simp [h1, h2, h3, h4]))
   simp_all only [ne_eq]
+
 theorem submit_rate (d : Submit) (h : d.ok) (k : Pubkey) : RateKept d.pid d.c d.committed k := by
   have h_use : ∀ {x_0 : Pubkey}, RateKept d.pid d.c (Attempt.committed d) x_0 :=
     dispatch2 (P := RateKept d.pid d.c d.committed)

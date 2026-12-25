@@ -113,16 +113,24 @@ theorem init_lives (d : Init) (h : d.ok) (k : Pubkey) : Lives Q d.pid d.c d.comm
     exact lives_record record (by decide)
   · exact lives_rest only (by simpa using cfg)
 
-theorem openPool_lives (d : OpenPool) (program : d.pid ≠ systemProgId) (h : d.ok) (k : Pubkey) :
-    Lives Q d.pid d.c d.committed k := by
+theorem openPool_lives (d : OpenPool) (program : d.pid ≠ systemProgId) (h : d.ok) (k : Pubkey)
+    (keep : k = d.target.key → Q d.target.old.data → Q d.target.new.data) : Lives Q d.pid d.c d.committed k := by
   obtain ⟨new, -, -, -, -, -, -, -, -, paid, only⟩ := openPool_effect d h
+  obtain ⟨-, -, -, -, -, -, -, -, tdata, -⟩ := openPool_both d h
+  obtain ⟨-, -, -, -, -, -, -, -, -, record, -⟩ := openPool_onlyIf d h
+  by_cases config : k = d.cfg.key
+  · subst config
+    exact lives_record record (by decide)
+  by_cases target : k = d.target.key
+  · subst target
+    exact lives_target h tdata (openPool_keeps d h).2 (keep rfl)
   by_cases pool : k = d.pool.key
   · subst pool
     exact lives_unused program new.1
   by_cases payer : k = d.payer.key
   · subst payer
     exact lives_paid paid (openPool_payer d h)
-  exact lives_rest only (by simp [pool, payer])
+  exact lives_rest only (by simp [config, target, pool, payer])
 
 theorem submit_lives (d : Submit) (h : d.ok) (k : Pubkey) : Lives Q d.pid d.c d.committed k := by
   obtain ⟨-, -, -, -, -, -, matching, ready, -⟩ := submit_onlyIf d h
@@ -289,6 +297,8 @@ theorem step_lives (dep : Deployment) (same : dep.entrypoint = entry) (notSystem
     (weight : ∀ d : ApplyWeight, d.c = c → d.pid = dep.progId → d.ok → k = d.target.key →
       Q d.target.old.data → Q d.target.new.data)
     (unweight : ∀ d : VetoWeight, d.c = c → d.pid = dep.progId → d.ok → k = d.target.key →
+      Q d.target.old.data → Q d.target.new.data)
+    (opened : ∀ d : OpenPool, d.c = c → d.pid = dep.progId → d.ok → k = d.target.key →
       Q d.target.old.data → Q d.target.new.data) :
     Lives Q dep.progId c c' k := by
   cases e with
@@ -297,10 +307,12 @@ theorem step_lives (dep : Deployment) (same : dep.entrypoint = entry) (notSystem
         (∀ d : ApplyWeight, d.c = a → d.pid = dep.progId → d.ok → k = d.target.key →
           Q d.target.old.data → Q d.target.new.data) →
         (∀ d : VetoWeight, d.c = a → d.pid = dep.progId → d.ok → k = d.target.key →
+          Q d.target.old.data → Q d.target.new.data) →
+        (∀ d : OpenPool, d.c = a → d.pid = dep.progId → d.ok → k = d.target.key →
           Q d.target.old.data → Q d.target.new.data) → Lives Q dep.progId a b k) same step
-      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ weight unweight
+      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ weight unweight opened
     case refine_12 =>
-      intro d metas data program ok _ _
+      intro d metas data program ok _ _ _
       rw [← program]
       refine vetoAdd_lives d ok k fun is => kept ⟨ms, sg, ix, calls, rfl, data ▸ d.opcode.2, ?_⟩
       have length := (vetoAdd_onlyIf d ok).2.1
@@ -308,14 +320,14 @@ theorem step_lives (dep : Deployment) (same : dep.entrypoint = entry) (notSystem
       rw [is, List.getElem?_eq_getElem (show 2 < d.metas.length by omega)]
       rfl
     all_goals
-      intro d _ _ program ok weight unweight
+      intro d _ _ program ok weight unweight opened
       have user : d.pid ≠ systemProgId := by
         rw [program]
         exact notSystem
       rw [← program]
       first
       | exact init_lives d ok k
-      | exact openPool_lives d user ok k
+      | exact openPool_lives d user ok k (opened d rfl program ok)
       | exact submit_lives d ok k
       | exact claim_lives d ok k
       | exact applyRate_lives d user ok k
@@ -354,7 +366,8 @@ theorem targetClosedOnlyByVeto : TargetClosedOnlyByVeto := by
   | nil => exact target
   | @entry a b _ e _ step _ ih =>
     exact ih (step_lives (Q := fun _ => True) dep same notSystem a b e step k (kept e List.mem_cons_self)
-        (fun _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ => trivial) target trivial).1
+        (fun _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ => trivial)
+        (fun _ _ _ _ _ _ => trivial) target trivial).1
       fun x listed => kept x (List.mem_cons_of_mem _ listed)
   | @reap a _ _ _ ih =>
     refine ih (lives_same (Q := fun _ => True) ?_ target trivial).1 kept

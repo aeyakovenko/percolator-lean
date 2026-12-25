@@ -161,10 +161,18 @@ theorem ours_step (dep : Deployment) (same : dep.entrypoint = entry) (notSystem 
   -- OpenPool
   · refine .pool d h program fun k pool => program ▸ ?_
     obtain ⟨-, -, -, -, -, -, -, -, -, paid, only⟩ := openPool_effect d h
+    obtain ⟨-, -, -, -, -, -, data, -, tdata, -⟩ := openPool_both d h
+    obtain ⟨-, -, -, -, -, -, -, -, -, record, targetRecord, -⟩ := openPool_onlyIf d h
+    by_cases config : k = d.cfg.key
+    · subst config
+      exact still_data h record data (by decide)
+    by_cases target : k = d.target.key
+    · subst target
+      exact still_data h targetRecord tdata (by decide)
     by_cases payer : k = d.payer.key
     · subst payer
       exact still_paid paid (openPool_payer d h)
-    exact still_rest only (by simp [pool, payer])
+    exact still_rest only (by simp [config, target, pool, payer])
   -- Submit
   · refine .submit d h program fun k chk pool => program ▸ ?_
     obtain ⟨-, -, -, -, -, -, ⟨-, poolRecord, -⟩, -⟩ := submit_onlyIf d h

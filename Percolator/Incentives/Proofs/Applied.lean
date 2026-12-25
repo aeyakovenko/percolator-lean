@@ -95,13 +95,20 @@ theorem init_marked (d : Init) (h : d.ok) (k : Pubkey) : Marked d.pid d.c d.comm
 theorem openPool_marked (d : OpenPool) (program : d.pid ≠ systemProgId) (h : d.ok) (k : Pubkey) :
     Marked d.pid d.c d.committed k := by
   obtain ⟨new, -, -, -, -, -, -, -, -, paid, only⟩ := openPool_effect d h
+  obtain ⟨-, -, -, -, -, -, -, -, -, record, targetRecord, -⟩ := openPool_onlyIf d h
+  by_cases config : k = d.cfg.key
+  · subst config
+    exact marked_record record (by decide)
+  by_cases ofTarget : k = d.target.key
+  · subst ofTarget
+    exact marked_record targetRecord (by decide)
   by_cases pool : k = d.pool.key
   · subst pool
     exact marked_unused program new.1
   by_cases payer : k = d.payer.key
   · subst payer
     exact marked_paid paid (openPool_payer d h)
-  exact marked_rest only (by simp [pool, payer])
+  exact marked_rest only (by simp [config, ofTarget, pool, payer])
 
 theorem submit_marked (d : Submit) (h : d.ok) (k : Pubkey) : Marked d.pid d.c d.committed k := by
   obtain ⟨-, -, -, -, -, -, ⟨-, poolRecord, -⟩, ready, -⟩ := submit_onlyIf d h

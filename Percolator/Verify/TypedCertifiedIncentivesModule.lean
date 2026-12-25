@@ -9,9 +9,9 @@ open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.MathSpecs
 open Percolator Percolator.Incentives LeanSVM.Verify.CheckedDispatch
 open Percolator.IncentivesModule (dispatch)
 
-def expectedElfSize : Nat := 66976
+def expectedElfSize : Nat := 68088
 
-def expectedSha256Hex : String := "e5bf7b8dd4e43b9d4018998b9c69e0f84afd26666767453d265ff92cb866e88b"
+def expectedSha256Hex : String := "85e72559dae0ac8793645dc19715e84d2503e24cfc21c949a9c6d38ac287da45"
 
 /-- The operations are those of `Percolator.Incentives.rows`: the numbers 9 to 13 are operations, and 5 is
 AddFirst. -/

@@ -64,6 +64,14 @@ structure RateProp (a : ChainAcct) (value number : UInt64) : Prop where
   number_ : (GovProposal.readBytes a.data).proposalId = number
   ends : (GovProposal.readBytes a.data).votingEndSlot = 10
 
+theorem Rates.of {a b : ChainAcct} {active pending activate number : UInt64}
+    (is : IsRecord a pid IncentiveConfig.size CONFIG) (same : cfgOf a = cfgOf b)
+    (h : Rates b active pending activate number) : Rates a active pending activate number := by
+  exact ⟨is, by rw [same]; exact h.init, by rw [same]; exact h.term, by rw [same]; exact h.ramp,
+    by rw [same]; exact h.len, by rw [same]; exact h.gen, by rw [same]; exact h.delay,
+    by rw [same]; exact h.program, by rw [same]; exact h.realm, by rw [same]; exact h.active,
+    by rw [same]; exact h.pending, by rw [same]; exact h.activate, by rw [same]; exact h.number⟩
+
 /-- `ApplyRate` of a proposal, in epoch `e`. -/
 theorem vote {c : Chain} {prop mark : Pubkey} {money active pending activate old value number : UInt64} {e : Nat}
     (rent : c.rent = {}) (slot : c.slot.toNat < 310) (start : 10 ≤ c.slot.toNat)
@@ -178,13 +186,13 @@ theorem vote {c : Chain} {prop mark : Pubkey} {money active pending activate old
 
 /-- `OpenPool` of the target's pool for epoch 1. -/
 def poolOneCall (c : Chain) (fits : AgaveTxBounds c
-    [⟨cfgKey, false⟩, ⟨targetKey, false⟩, ⟨pool1, true⟩, ⟨user, true⟩, ⟨systemProgId, false⟩] [user]
+    [⟨cfgKey, true⟩, ⟨targetKey, true⟩, ⟨pool1, true⟩, ⟨user, true⟩, ⟨systemProgId, false⟩] [user]
     (bytes ([1] ++ u64ToLeBytes 1))) : OpenPool where
   c := c
   pid := pid
   sg := [user]
   ix := bytes ([1] ++ u64ToLeBytes 1)
-  metas := [⟨cfgKey, false⟩, ⟨targetKey, false⟩, ⟨pool1, true⟩, ⟨user, true⟩, ⟨systemProgId, false⟩]
+  metas := [⟨cfgKey, true⟩, ⟨targetKey, true⟩, ⟨pool1, true⟩, ⟨user, true⟩, ⟨systemProgId, false⟩]
   cpi := defaultCpiHandler
   linked := []
   returns := fun _ _ => none
@@ -319,7 +327,7 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
   have userB : b.acctOrEmpty user = { userAcct with lamports := left1 } := user1
   have cfgB : b.acctOrEmpty cfgKey = d1.committed.acctOrEmpty cfgKey := rfl
   have fits : AgaveTxBounds b
-      [⟨cfgKey, false⟩, ⟨targetKey, false⟩, ⟨pool1, true⟩, ⟨user, true⟩, ⟨systemProgId, false⟩] [user]
+      [⟨cfgKey, true⟩, ⟨targetKey, true⟩, ⟨pool1, true⟩, ⟨user, true⟩, ⟨systemProgId, false⟩] [user]
       (bytes ([1] ++ u64ToLeBytes 1)) := by
     refine small (show 5 ≤ 8 by decide) (fun m hm => ?_) (by decide +kernel)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
@@ -359,7 +367,9 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
   have allowed : o.Allowed := by
     refine ⟨by change [cfgKey, targetKey, pool1, user, systemProgId].Nodup; decide, rfl,
       by change (bytes ([1] ++ u64ToLeBytes 1)).size = 9; decide +kernel, rfl, by rfl,
-      by change user ∈ [user]; decide, by rfl, cfg1.is, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      by change user ∈ [user]; decide, by rfl, by rfl, by rfl, cfg1.is, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+      fun due => absurd (show o.target.before.pendingActivateEpoch = 0 by rw [targetBefore]; exact h.voting.still)
+        due.1⟩
     · change IsRecord (b.acctOrEmpty targetKey) pid IncentiveTarget.size TARGET
       rw [target1]; exact h.target.is
     · rw [targetBefore]; exact h.target.cfg
@@ -375,7 +385,7 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
     · rw [epoch, cfgBefore, now1, at1']
     · rw [cfgBefore, cfg1.init, cfg1.term]; decide
     · rw [rate]; decide
-    · rw [weight]; decide
+    · exact .inl (by rw [weight]; decide)
     · rw [weight]; decide
   have amount : missing o.c.rent o.pool EpochPool.size ≤ 10000000 := cheap rent1 _ _ (by decide +kernel)
   have rich1' : 80000000 ≤ left1.toNat := by omega
@@ -388,9 +398,13 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
     allowed
   obtain ⟨new, live, tag, pcfg, -, pepoch, -, -, -, paid, only⟩ := openPool_effect _ ok2
   have pool : o.committed.acctOrEmpty pool1 = o.pool.new := stays o ok2 live
-  have out2 : ∀ k, k ∉ [pool1, user] → o.committed.acctOrEmpty k = b.acctOrEmpty k := only
+  have out2 : ∀ k, k ∉ [pool1, user, cfgKey, targetKey] → o.committed.acctOrEmpty k = b.acctOrEmpty k := only
+  obtain ⟨cfgRec2, cfgKept, targetRec2, -⟩ := poolKeeps o ok2 fun due =>
+    due.1 (show o.target.before.pendingActivateEpoch = 0 by rw [targetBefore]; exact h.voting.still)
   have slot2 : o.committed.slot = 110 := (clock o ok2).1
-  have cfg2 : o.committed.acctOrEmpty cfgKey = d1.committed.acctOrEmpty cfgKey := out2 _ (by decide)
+  change IsRecord (o.committed.acctOrEmpty cfgKey) pid IncentiveConfig.size CONFIG at cfgRec2
+  change IsRecord (o.committed.acctOrEmpty targetKey) pid IncentiveTarget.size TARGET at targetRec2
+  have cfg2 : cfgOf (o.committed.acctOrEmpty cfgKey) = cfgOf (d1.committed.acctOrEmpty cfgKey) := cfgKept
   have left2 : ∃ l : UInt64, o.committed.acctOrEmpty user = { userAcct with lamports := l } ∧
       70000000 ≤ l.toNat := by
     have sum : (o.committed.acctOrEmpty user).lamports.toNat + missing o.c.rent o.pool EpochPool.size =
@@ -420,9 +434,7 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
     change l2 = 0 at zero
     rw [zero] at rich2
     exact absurd rich2 (by decide)
-  have cfgLive : (o.committed.acctOrEmpty cfgKey).lamports ≠ 0 := by rw [cfg2]; exact cfg1.is.1
-  have targetSame : o.committed.acctOrEmpty targetKey = c0.acctOrEmpty targetKey :=
-    (out2 _ (by decide)).trans target1
+  have cfgLive : (o.committed.acctOrEmpty cfgKey).lamports ≠ 0 := cfgRec2.1
   have gone : r.accts rate2Prop = none := by
     refine reap_gone _ _ ?_
     rw [out2 _ (by decide)]
@@ -432,7 +444,7 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
   have same : ∀ k, k ≠ rate2Prop → (o.committed.acctOrEmpty k).lamports ≠ 0 →
       g.acctOrEmpty k = o.committed.acctOrEmpty k := fun k other alive_ =>
     (proposed_other r k other).trans (reap_live _ k alive_)
-  have cfgG : g.acctOrEmpty cfgKey = d1.committed.acctOrEmpty cfgKey := (same _ (by decide) cfgLive).trans cfg2
+  have cfgG : g.acctOrEmpty cfgKey = o.committed.acctOrEmpty cfgKey := same _ (by decide) cfgLive
   have userG : g.acctOrEmpty user = { userAcct with lamports := l2 } := (same _ (by decide) userLive).trans user2_
   have markG : Free (g.acctOrEmpty rate2Mark) := by
     rw [proposed_other r _ (by decide)]
@@ -454,7 +466,7 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
     · rw [reap_live _ _ zero, out2 _ (by decide)]
       exact sys1
   have targetG : (g.acctOrEmpty targetKey).data.size ≤ 1000 := by
-    rw [same _ (by decide) (by rw [targetSame]; exact h.target.is.1), targetSame, h.target.is.2.2.1]; decide
+    rw [same _ (by decide) targetRec2.1, targetRec2.2.2.1]; decide
   have slotG : g.slot = 110 := slot2
   have rentG : g.rent = {} := by
     change o.committed.rent = {}
@@ -462,7 +474,8 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
     exact rent1
   obtain ⟨d3, after3, at3, ours3, ok3, is3, cfg3, out3, -⟩ :=
     vote (c := g) (prop := rate2Prop) (mark := rate2Mark) (e := 1) rentG (by rw [slotG]; decide)
-      (by rw [slotG]; decide) (by rw [slotG]; decide) (cfgG ▸ cfg1) (number := 10) (by decide) (by decide) userG
+      (by rw [slotG]; decide) (by rw [slotG]; decide) (show Rates (g.acctOrEmpty cfgKey) _ _ _ _ by
+        rw [cfgG]; exact Rates.of cfgRec2 cfg2 cfg1) (number := 10) (by decide) (by decide) userG
       (Nat.le_trans (by decide) rich2) propG markG sysG targetG rate2MarkAt (by decide)
   have two : after3 = 2 := UInt64.toNat.inj is3
   subst two
@@ -489,10 +502,9 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
       (.entry (stepped o rfl ok2) (.nil _))))
   have cfgZ : z.acctOrEmpty cfgKey = d3.committed.acctOrEmpty cfgKey := rfl
   have atC : configAt o.committed cfgKey = cfgOf (d1.committed.acctOrEmpty cfgKey) := by
-    change cfgOf (o.committed.acctOrEmpty cfgKey) = _
-    rw [cfg2]
+    exact cfg2
   have atZ : configAt z cfgKey = cfgOf (d3.committed.acctOrEmpty cfgKey) := rfl
-  refine ⟨o.committed, z, _, reached, path, by rw [cfg2]; exact cfg1.is, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨o.committed, z, _, reached, path, cfgRec2, ?_, ?_, ?_, ?_, ?_⟩
   · rw [atC, slot2]; exact at1'
   · intro k listed
     simp only [List.mem_cons, List.not_mem_nil, or_false] at listed

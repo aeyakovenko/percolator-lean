@@ -248,6 +248,7 @@ structure TargetOk (a : ChainAcct) : Prop where
   prog : (targetOf a).receiptProgram = receiptProg
   key : (targetOf a).targetKey = rewarded
   weight : inForce (targetOf a).activeWeight (targetOf a).pendingWeight (targetOf a).pendingActivateEpoch 0 = 10000
+  still : (targetOf a).pendingActivateEpoch = 0
 
 structure PoolOk (a : ChainAcct) (total : Nat) : Prop where
   is : IsRecord a pid EpochPool.size POOL
@@ -528,7 +529,7 @@ theorem afterAdd (c : Chain) (slot : c.slot = 10) (w : World c 100000000) (b : B
       rw [← show d.target.committed = d.target.new from target]; exact new.2.1
     refine ⟨⟨live, owner, size, ttag⟩, tcfg,
       kind.trans (show byteArrayRead addData 1 = 0 by decide +kernel),
-      prog.trans (show byteArrayReadPubkey addData 2 = receiptProg by decide +kernel), tkey, ?_⟩
+      prog.trans (show byteArrayReadPubkey addData 2 = receiptProg by decide +kernel), tkey, ?_, pf⟩
     change inForce d.target.after.activeWeight d.target.after.pendingWeight d.target.after.pendingActivateEpoch 0 = _
     rw [weight, pw, pf, show d.weight = 10000 by change byteArrayReadU64 addData 34 = 10000; decide +kernel]
     decide
@@ -637,9 +638,43 @@ theorem afterChk (c : Chain) (slot : c.slot = 10) (w : World c 90000000) (cf : C
 
 /-! ### `OpenPool` -/
 
+/-- With no plan in force, a pool leaves the two records as they were. -/
+theorem poolKeeps (d : OpenPool) (ok : d.ok) (still : ¬d.Due) :
+    IsRecord (d.committed.acctOrEmpty d.cfg.key) d.pid IncentiveConfig.size CONFIG ∧
+    cfgOf (d.committed.acctOrEmpty d.cfg.key) = cfgOf d.cfg.old ∧
+    IsRecord (d.committed.acctOrEmpty d.target.key) d.pid IncentiveTarget.size TARGET ∧
+    targetOf (d.committed.acctOrEmpty d.target.key) = targetOf d.target.old := by
+  obtain ⟨-, unchanged, cfgData, targetData⟩ := openPool_settles d ok
+  have marks := openPool_keeps d ok
+  obtain ⟨-, -, -, -, -, -, -, -, -, cfgRec, targetRec, -⟩ := openPool_onlyIf d ok
+  have cfgLive : d.cfg.new.lamports ≠ 0 := by
+    rw [show d.cfg.new.lamports = d.cfg.old.lamports from congrArg (·.lamports) cfgData.2.1]
+    exact cfgRec.1
+  have targetLive : d.target.new.lamports ≠ 0 := by
+    rw [show d.target.new.lamports = d.target.old.lamports from congrArg (·.lamports) targetData.2.1]
+    exact targetRec.1
+  rw [show d.committed.acctOrEmpty d.cfg.key = d.cfg.new from stays d ok cfgLive,
+    show d.committed.acctOrEmpty d.target.key = d.target.new from stays d ok targetLive]
+  refine ⟨⟨cfgLive, ?_, cfgData.2.2.trans cfgRec.2.2.1, marks.1⟩, (unchanged still).2,
+    ⟨targetLive, ?_, targetData.2.2.trans targetRec.2.2.1, marks.2⟩, (unchanged still).1⟩
+  · rw [show d.cfg.new.owner = d.cfg.old.owner from congrArg (·.owner) cfgData.2.1]
+    exact cfgRec.2.1
+  · rw [show d.target.new.owner = d.target.old.owner from congrArg (·.owner) targetData.2.1]
+    exact targetRec.2.1
+
+theorem CfgOk.of {a b : ChainAcct} (is : IsRecord a pid IncentiveConfig.size CONFIG) (same : cfgOf a = cfgOf b)
+    (h : CfgOk b) : CfgOk a := by
+  exact ⟨is, by rw [same]; exact h.mint, by rw [same]; exact h.init, by rw [same]; exact h.term,
+    by rw [same]; exact h.ramp, by rw [same]; exact h.len, by rw [same]; exact h.gen, by rw [same]; exact h.rate⟩
+
+theorem TargetOk.of {a b : ChainAcct} (is : IsRecord a pid IncentiveTarget.size TARGET) (same : targetOf a = targetOf b)
+    (h : TargetOk b) : TargetOk a := by
+  exact ⟨is, by rw [same]; exact h.cfg, by rw [same]; exact h.kind, by rw [same]; exact h.prog,
+    by rw [same]; exact h.key, by rw [same]; exact h.weight, by rw [same]; exact h.still⟩
+
 abbrev poolIx : ByteArray := bytes ([1] ++ u64ToLeBytes 0)
 abbrev poolMetas : List TxAccMeta :=
-  [⟨cfgKey, false⟩, ⟨targetKey, false⟩, ⟨poolKey, true⟩, ⟨user, true⟩, ⟨systemProgId, false⟩]
+  [⟨cfgKey, true⟩, ⟨targetKey, true⟩, ⟨poolKey, true⟩, ⟨user, true⟩, ⟨systemProgId, false⟩]
 
 def poolCall (c : Chain) (fits : AgaveTxBounds c poolMetas [user] poolIx) : OpenPool where
   c := c
@@ -701,8 +736,8 @@ theorem afterPool (c : Chain) (slot : c.slot = 10) (w : World c 80000000) (cf : 
     decide
   have allowed : d.Allowed := by
     refine ⟨by change [cfgKey, targetKey, poolKey, user, systemProgId].Nodup; decide, rfl,
-      by change poolIx.size = 9; decide +kernel, rfl, by rfl, by change user ∈ [user]; decide, by rfl,
-      cf.is, t.is, t.cfg, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      by change poolIx.size = 9; decide +kernel, rfl, by rfl, by change user ∈ [user]; decide, by rfl, by rfl, by rfl,
+      cf.is, t.is, t.cfg, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fun due => absurd t.still due.1⟩
     · have zero : byteArrayReadU64 d.ix 1 = 0 := by
         change byteArrayReadU64 poolIx 1 = 0; decide +kernel
       rw [zero]
@@ -715,7 +750,7 @@ theorem afterPool (c : Chain) (slot : c.slot = 10) (w : World c 80000000) (cf : 
     · rw [epoch, cfgBefore, now, at0]
     · rw [cfgBefore, cf.init, cf.term]; decide
     · rw [rate]; decide
-    · rw [weight]; decide
+    · exact .inl (by rw [weight]; decide)
     · rw [weight]; decide
   have amount : missing d.c.rent d.pool EpochPool.size ≤ 10000000 := cheap rent _ _ (by decide +kernel)
   have ok : d.ok :=
@@ -725,14 +760,17 @@ theorem afterPool (c : Chain) (slot : c.slot = 10) (w : World c 80000000) (cf : 
       (canPay d.payer w oldUser (by change user ∈ [user]; decide) (by rfl) amount (by decide)) allowed
   obtain ⟨new, live, tag, pcfg, ptarget, pepoch, pcap, pscore, pminted, paid, only⟩ := openPool_effect _ ok
   have pool : d.committed.acctOrEmpty poolKey = d.pool.new := stays d ok live
-  have out : ∀ k, k ∉ [poolKey, user] → d.committed.acctOrEmpty k = c.acctOrEmpty k := only
+  have out : ∀ k, k ∉ [poolKey, user, cfgKey, targetKey] → d.committed.acctOrEmpty k = c.acctOrEmpty k := only
+  obtain ⟨cfgRec, cfgSame, targetRec, targetSame⟩ := poolKeeps d ok fun due => due.1 t.still
   refine ⟨d.committed, _, _, _, _, stepped d rfl ok, (clock d ok).1.trans slot, ?_,
-    by rw [out _ (by decide)]; exact cf, by rw [out _ (by decide)]; exact t, out _ (by decide), ?_⟩
+    CfgOk.of cfgRec cfgSame cf, TargetOk.of targetRec targetSame t, out _ (by decide), ?_⟩
   · refine paidWorld d.payer w oldUser rfl paid amount ((clock d ok).2.trans w.rent) fun k h => out k fun m => h ?_
     simp only [List.mem_cons, List.not_mem_nil, or_false] at m ⊢
-    rcases m with m | m
+    rcases m with m | m | m | m
     · exact .inr (.inr (.inr (.inl m)))
     · exact .inr (.inr (.inr (.inr m)))
+    · exact .inl m
+    · exact .inr (.inl m)
   · rw [pool]
     have size : d.pool.new.data.size = EpochPool.size.toNat := by
       rw [← show d.pool.committed = d.pool.new from pool]; exact new.2.2.1

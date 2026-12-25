@@ -127,13 +127,24 @@ theorem init_fixed (d : Init) (h : d.ok) (k : Pubkey) : Fixed d.pid d.c d.commit
 theorem openPool_fixed (d : OpenPool) (program : d.pid ≠ systemProgId) (h : d.ok) (k : Pubkey) :
     Fixed d.pid d.c d.committed k := by
   obtain ⟨new, -, -, -, -, -, -, -, -, paid, only⟩ := openPool_effect d h
+  obtain ⟨-, -, -, -, -, -, -, -, -, record, targetRecord, -⟩ := openPool_onlyIf d h
+  obtain ⟨-, -, -, -, -, -, cfgData, -⟩ := openPool_both d h
+  by_cases config : k = d.cfg.key
+  · subst config
+    refine fixed_written h cfgData (openPool_keeps d h).1 ?_
+    change Kept d.cfg.before d.cfg.after
+    rw [(openPool_target_names d h).2.2]
+    rfl
+  by_cases ofTarget : k = d.target.key
+  · subst ofTarget
+    exact fixed_record targetRecord (by decide)
   by_cases pool : k = d.pool.key
   · subst pool
     exact fixed_unused program new.1
   by_cases payer : k = d.payer.key
   · subst payer
     exact fixed_paid paid (openPool_payer d h)
-  exact fixed_rest only (by simp [pool, payer])
+  exact fixed_rest only (by simp [config, ofTarget, pool, payer])
 
 theorem submit_fixed (d : Submit) (h : d.ok) (k : Pubkey) : Fixed d.pid d.c d.committed k := by
   obtain ⟨-, -, -, -, -, -, ⟨-, poolRecord, -⟩, ready, -⟩ := submit_onlyIf d h

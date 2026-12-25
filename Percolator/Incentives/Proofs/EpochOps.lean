@@ -255,55 +255,178 @@ theorem applyRate_epoch (d : ApplyRate) (program : d.pid ≠ systemProgId) (h : 
 theorem openPool_epoch (d : OpenPool) (program : d.pid ≠ systemProgId) (h : d.ok)
     (one : OnePool d.pid d.committed) (inv : EpochInv d.pid d.c) : EpochInv d.pid d.committed := by
   have allowed := openPool_onlyIf d h
-  obtain ⟨-, -, -, -, -, -, -, cfgRecord, targetRecord, mine, -, unused, len, started, epoch, -, rate, weight, -⟩ :=
+  obtain ⟨-, -, -, -, -, -, -, -, -, cfgRecord, targetRecord, mine, -, unused, len, started, epoch, -, rate, -⟩ :=
     allowed
   obtain ⟨new, survives, marker, cfg, target, at_, cap, -, minted, paid, only⟩ := openPool_effect d h
+  obtain ⟨-, -, -, -, -, -, data, -, tdata, -⟩ := openPool_both d h
+  obtain ⟨settled, kept, -⟩ := openPool_settles d h
+  have written := rec_written h cfgRecord data (openPool_keeps d h).1
+  have twritten := rec_written h targetRecord tdata (openPool_keeps d h).2
   have apart := unused_apart (c := d.c) (k := d.pool.key) program unused.1
   have made := rec_new h new survives marker
-  have others : ∀ k, k ≠ d.pool.key → Quiet d.pid d.c d.committed k := by
+  -- first the config and the target, then the pool
+  let mid : Chain := { d.c with
+    accts := fun k => if k = d.cfg.key ∨ k = d.target.key then d.committed.accts k else d.c.accts k
+    keysConsistent := fun k a found => by
+      by_cases is : k = d.cfg.key ∨ k = d.target.key
+      · rw [ite_eq_left is] at found
+        exact d.committed.keysConsistent k a found
+      · rw [ite_eq_right is] at found
+        exact d.c.keysConsistent k a found }
+  have new_at (k : Pubkey) (is : k = d.cfg.key ∨ k = d.target.key) :
+      mid.acctOrEmpty k = d.committed.acctOrEmpty k := by
+    unfold Chain.acctOrEmpty
+    simp only [mid, ite_eq_left is]
+  have old_at (k : Pubkey) (a : k ≠ d.cfg.key) (b : k ≠ d.target.key) : mid.acctOrEmpty k = d.c.acctOrEmpty k := by
+    have no : ¬(k = d.cfg.key ∨ k = d.target.key) := fun h => h.elim a b
+    unfold Chain.acctOrEmpty
+    simp only [mid, ite_eq_right no]
+  have cfgAt := new_at d.cfg.key (.inl rfl)
+  have targetAt_ := new_at d.target.key (.inr rfl)
+  have now_cfg : configAt mid d.cfg.key = d.cfg.after := by
+    unfold configAt
+    rw [cfgAt, now_data h data]
+    rfl
+  have now_target : targetAt mid d.target.key = d.target.after := by
+    unfold targetAt
+    rw [targetAt_, now_data h tdata]
+    rfl
+  have was_cfg : configAt d.c d.cfg.key = d.cfg.before := rfl
+  have was_target : targetAt d.c d.target.key = d.target.before := rfl
+  have cfgAfter := (openPool_target_names d h).2.2
+  have names := (openPool_target_names d h).1
+  have current : d.epoch = epochNow d.c d.cfg.key := epoch
+  have midCfg : Rec d.pid mid d.cfg.key IncentiveConfig.size CONFIG := by
+    have r := written.1
+    unfold Rec at r ⊢
+    rw [cfgAt]
+    exact r
+  have midTarget : IsTarget d.pid mid d.target.key := by
+    have r := twritten.1
+    unfold IsTarget Rec at *
+    rw [targetAt_]
+    exact r
+  -- the weight of the current epoch stays
+  have sameWeight : weightAt mid d.target.key d.epoch = d.weight := by
+    unfold weightAt
+    rw [now_target]
+    change _ = (inForce d.target.before.activeWeight d.target.before.pendingWeight
+      d.target.before.pendingActivateEpoch d.epoch).toNat
+    by_cases due : d.Due
+    · have old : inForce d.target.before.activeWeight d.target.before.pendingWeight
+          d.target.before.pendingActivateEpoch d.epoch = d.target.before.pendingWeight := ite_eq_left due
+      have new : inForce d.target.before.pendingWeight 0 0 d.epoch = d.target.before.pendingWeight :=
+        ite_eq_right (fun x => x.1 rfl)
+      rw [(settled due).1, old]
+      exact congrArg UInt64.toNat new
+    · rw [(kept due).1]
+  -- what the record holds, before and after
+  have book : d.cfg.after.weightReserve.toNat + reserved d.target.before.activeWeight d.target.before.pendingWeight
+        d.target.before.pendingActivateEpoch = d.cfg.before.weightReserve.toNat +
+        reserved d.target.after.activeWeight d.target.after.pendingWeight d.target.after.pendingActivateEpoch ∧
+      d.cfg.after.weightReserve.toNat ≤ d.cfg.before.weightReserve.toNat := by
+    by_cases due : d.Due
+    · obtain ⟨target', sum, -⟩ := settled due
+      have new_held : reserved d.target.after.activeWeight d.target.after.pendingWeight
+          d.target.after.pendingActivateEpoch = d.target.before.pendingWeight.toNat := by
+        rw [target']
+        unfold reserved
+        rw [ite_eq_right (fun x => x.1 rfl)]
+      have le := pending_le_reserved d.target.before.activeWeight d.target.before.pendingWeight
+        d.target.before.pendingActivateEpoch due.1
+      rw [new_held]
+      exact ⟨sum, by omega⟩
+    · rw [(kept due).1, (kept due).2]
+      exact ⟨rfl, Nat.le_refl _⟩
+  have old_rsv := rsv_of (g := d.cfg.key) (rec_before targetRecord) (was_target ▸ mine)
+  have mine' : (targetAt mid d.target.key).cfg = d.cfg.key := by
+    rw [now_target, names]
+    exact mine
+  have new_rsv := rsv_of midTarget mine'
+  rw [was_target] at old_rsv
+  rw [now_target] at new_rsv
+  have midInv : EpochInv d.pid mid := by
+    refine keeps_cfg (c := d.c) (g := d.cfg.key) (t := d.target.key) ?_ inv
+    refine
+      { slot := rfl, others := fun k a b => quiet_same (old_at k a b), was := .inl (rec_before cfgRecord),
+        is := .inl midCfg, lamports := cfgAt ▸ written.2,
+        active := fun _ => ⟨midCfg, ?_, ?_⟩, apart := ?_, target := ?_, book := ?_,
+        bounds := fun r => by
+          rw [now_cfg, cfgAfter]
+          exact r }
+    · rw [now_cfg, was_cfg, cfgAfter]
+      exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+    · rw [now_cfg, was_cfg, cfgAfter]
+      rfl
+    · exact ⟨fun a => cfg_not_target a (rec_before targetRecord), target_not_pool (rec_before targetRecord),
+        fun a => cfg_not_target a midTarget, target_not_pool midTarget⟩
+    · refine .inr (.inl ⟨midTarget, targetAt_ ▸ twritten.2, mine', fun _ => ⟨was_target ▸ mine, ?_⟩⟩)
+      rw [← current, sameWeight]
+      rfl
+    · have most := (inv.reserve d.cfg.key (.inl (rec_before cfgRecord))).2
+      unfold wr at most ⊢
+      rw [was_cfg] at most ⊢
+      rw [now_cfg, old_rsv, new_rsv]
+      exact ⟨book.1, Nat.le_trans book.2 most⟩
+  -- the pool
+  have poolApart : d.pool.key ≠ d.cfg.key ∧ d.pool.key ≠ d.target.key :=
+    ⟨fun eq => apart.1 (eq ▸ .inl (rec_before cfgRecord)), fun eq => apart.2.1 (eq ▸ rec_before targetRecord)⟩
+  have poolMid : mid.acctOrEmpty d.pool.key = d.c.acctOrEmpty d.pool.key := old_at _ poolApart.1 poolApart.2
+  have unusedMid := unused_apart (c := mid) (k := d.pool.key) program (by rw [poolMid]; exact unused.1)
+  have others : ∀ k, k ≠ d.pool.key → Quiet d.pid mid d.committed k := by
     intro k ne
-    by_cases payer : k = d.payer.key
-    · subst payer
-      exact quiet_paid paid (openPool_payer d h)
-    exact quiet_rest only (by simp [ne, payer])
+    by_cases changed : k = d.cfg.key ∨ k = d.target.key
+    · exact quiet_same (new_at k changed).symm
+    have same := old_at k (fun e => changed (.inl e)) (fun e => changed (.inr e))
+    have before : Quiet d.pid d.c d.committed k := by
+      by_cases payer : k = d.payer.key
+      · subst payer
+        exact quiet_paid paid (openPool_payer d h)
+      exact quiet_rest only (by
+        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
+        exact ⟨ne, payer, fun e => changed (.inl e), fun e => changed (.inr e)⟩)
+    unfold Quiet Nothing at before ⊢
+    rw [same]
+    exact before
   have now : poolAt d.committed d.pool.key = d.pool.after := by
     unfold poolAt
     rw [show d.committed.acctOrEmpty d.pool.key = d.pool.new from (d.after_survivor h survives).symm]
     rfl
-  have cfgKept := (others d.cfg.key fun eq => apart.1 (eq ▸ .inl (rec_before cfgRecord))).keep counted_config
-    (rec_before cfgRecord)
-  have targetKept := (others d.target.key fun eq => apart.2.1 (eq ▸ rec_before targetRecord)).keep counted_target
-    (rec_before targetRecord)
-  have cfgSame : configAt d.committed d.cfg.key = d.cfg.before := (sameData cfgKept.2.1).1
-  have targetSame : targetAt d.committed d.target.key = d.target.before := (sameData targetKept.2.1).2.1
-  have current : d.epoch = epochNow d.committed d.cfg.key := by
-    unfold epochNow
-    rw [cfgSame, committed_slot]
-    exact epoch
+  have cfgKept := (others d.cfg.key (Ne.symm poolApart.1)).keep counted_config midCfg
+  have targetKept := (others d.target.key (Ne.symm poolApart.2)).keep counted_target midTarget
+  have cfgSame : configAt d.committed d.cfg.key = d.cfg.after := (sameData cfgKept.2.1).1.trans now_cfg
+  have targetSame : targetAt d.committed d.target.key = d.target.after := (sameData targetKept.2.1).2.1.trans now_target
+  have slot : d.committed.slot = d.c.slot := committed_slot d
   have epochNat : (poolAt d.committed d.pool.key).epoch.toNat = d.epoch := by
     rw [now, at_]
     rfl
-  refine keeps_pool (c := d.c) (p := d.pool.key) (committed_slot d) others ⟨apart.1, apart.2.1⟩ made.1 one (fun _ => ?_)
-    (fun was => absurd was apart.2.2) (fun _ => ?_) inv
+  have midNow : epochNow d.committed d.cfg.key = d.epoch := by
+    unfold epochNow
+    rw [cfgSame, slot, cfgAfter, current]
+    rfl
+  refine keeps_pool (c := mid) (p := d.pool.key) slot others ⟨unusedMid.1, unusedMid.2.1⟩ made.1 one (fun _ => ?_)
+    (fun was => absurd was unusedMid.2.2) (fun _ => ?_) midInv
   · have poolCfg : (poolAt d.committed d.pool.key).cfg = d.cfg.key := by rw [now, cfg]
     refine ⟨poolCfg ▸ cfgKept.1, ?_, ?_, fun _ _ => ?_,
-      by rw [poolCfg, cfgSame, committed_slot]
+      by rw [poolCfg, cfgSame, slot, cfgAfter]
          exact started⟩
     · rw [epochNat, poolCfg]
-      exact Nat.le_of_eq current
+      exact Nat.le_of_eq midNow.symm
     · rw [now, minted]
       exact Nat.zero_le _
     have poolTarget : (poolAt d.committed d.pool.key).target = d.target.key := by rw [now, target]
     refine ⟨poolTarget ▸ targetKept.1, ?_, ?_⟩
-    · rw [poolTarget, targetSame, poolCfg]
+    · rw [poolTarget, targetSame, poolCfg, names]
       exact mine
-    · rw [poolCfg, poolTarget, epochNat, cfgSame]
-      unfold weightAt
-      rw [targetSame, now, cap]
+    · have weight : weightAt d.committed d.target.key d.epoch = d.weight := by
+        rw [← sameWeight]
+        unfold weightAt
+        rw [targetSame, now_target]
+      rw [poolCfg, poolTarget, epochNat, cfgSame, weight, now, cap, cfgAfter]
       exact ⟨Nat.le_refl _, rate⟩
   · have poolCfg : (poolAt d.committed d.pool.key).cfg = d.cfg.key := by rw [now, cfg]
     rw [epochNat, poolCfg]
-    exact current
+    exact midNow.symm
 
 /-- A pool of which only the scores and the minted amount change. -/
 theorem keeps_written {pid : Pubkey} {c c' : Chain} {p : Pubkey} (slot : c'.slot = c.slot)

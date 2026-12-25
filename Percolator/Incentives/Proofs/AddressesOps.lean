@@ -100,10 +100,27 @@ theorem init_fine (d : Init) (h : d.ok) (k : Pubkey) : Fine d.pid d.c d.committe
 theorem openPool_fine (d : OpenPool) (h : d.ok) (k : Pubkey) : Fine d.pid d.c d.committed k := by
   have allowed := openPool_onlyIf d h
   obtain ⟨new, survives, -, -, target, epoch, -, -, -, paid, only⟩ := openPool_effect d h
+  obtain ⟨-, -, -, -, -, -, data, -, targetData, -⟩ := openPool_both d h
+  have names := openPool_target_names d h
+  have record : IsRecord d.cfg.old d.pid IncentiveConfig.size CONFIG := by
+    obtain ⟨-, -, -, -, -, -, -, -, -, record, -⟩ := allowed
+    exact record
+  have targetRecord : IsRecord d.target.old d.pid IncentiveTarget.size TARGET := by
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, record, -⟩ := allowed
+    exact record
+  by_cases config : k = d.cfg.key
+  · subst config
+    exact fine_config h record data
+  by_cases ofTarget : k = d.target.key
+  · subst ofTarget
+    refine fine_data h .target targetRecord targetData ?_
+    change u32ToLeBytes seedTarget ++ pubkeyToBytes d.target.after.cfg ++ pubkeyToBytes d.target.after.targetKey =
+      u32ToLeBytes seedTarget ++ pubkeyToBytes d.target.before.cfg ++ pubkeyToBytes d.target.before.targetKey
+    rw [names.1, names.2.1]
   by_cases pool : k = d.pool.key
   · subst pool
     refine fine_created h .pool new survives ?_
-    obtain ⟨-, -, -, -, -, -, -, -, -, -, canonical, -⟩ := allowed
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, canonical, -⟩ := allowed
     change AtCanonical (u32ToLeBytes seedPool ++ pubkeyToBytes d.pool.after.target ++
       u64ToLeBytes d.pool.after.epoch) d.pid d.pool.key
     rw [target, epoch]
@@ -111,7 +128,7 @@ theorem openPool_fine (d : OpenPool) (h : d.ok) (k : Pubkey) : Fine d.pid d.c d.
   by_cases payer : k = d.payer.key
   · subst payer
     exact fine_paid paid
-  exact fine_rest only (by simp [pool, payer])
+  exact fine_rest only (by simp [config, ofTarget, pool, payer])
 
 theorem submit_fine (d : Submit) (h : d.ok) (k : Pubkey) : Fine d.pid d.c d.committed k := by
   obtain ⟨-, -, -, -, -, -, ⟨-, poolRecord, -⟩, ready, -⟩ := submit_onlyIf d h

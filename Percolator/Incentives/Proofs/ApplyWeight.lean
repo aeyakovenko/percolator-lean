@@ -164,11 +164,6 @@ theorem weightApply_reads_iff (d : ApplyWeight) (v : ApplyWeightView) :
     IncentiveTarget.eval_q.pendingPropId, readKey]
   exact Iff.rfl
 
-theorem taken_eq (active pending activate : UInt64) :
-    (taken active pending activate).toNat = reserved active pending activate := by
-  unfold taken reserved
-  by_cases zero : activate = 0 <;> by_cases less : active < pending <;> simp [zero, less]
-
 /-- The values that the handler calculates. -/
 def weightOut (d : ApplyWeight) : ApplyWeightOut :=
   let c := d.cfg.before

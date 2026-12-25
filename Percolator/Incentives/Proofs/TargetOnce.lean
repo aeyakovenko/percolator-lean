@@ -231,7 +231,7 @@ theorem held_target (a : Added) (dep : Deployment) (same : dep.entrypoint = entr
       have := d.opcode.2
       rw [data, byte] at this
       exact absurd this (by decide)
-  refine step_lives (Q := a.Target c) dep same notSystem c c' e step a.target not_veto ?_ ?_ there fits
+  refine step_lives (Q := a.Target c) dep same notSystem c c' e step a.target not_veto ?_ ?_ ?_ there fits
   · intro d at_ program ok key was
     have allowed := applyWeight_onlyIf d ok
     obtain ⟨-, -, -, -, -, -, -, -, -, ⟨owner, size, live, magic, realm, passed, -⟩, -, -, -, -, -, -, -, kind, -,
@@ -279,6 +279,18 @@ theorem held_target (a : Added) (dep : Deployment) (same : dep.entrypoint = entr
     unfold Added.Target
     rw [← new, after, old]
     exact ⟨was.1, was.2.1, Or.inl rfl⟩
+  · intro d _ _ ok _ was
+    have settles := openPool_settles d ok
+    change a.Target c d.target.new.data
+    have new : d.target.after = IncentiveTarget.readBytes d.target.new.data := rfl
+    have old : d.target.before = IncentiveTarget.readBytes d.target.old.data := rfl
+    unfold Added.Target
+    rw [← new]
+    by_cases due : d.Due
+    · rw [(settles.1 due).1, old]
+      exact ⟨was.1, was.2.1, Or.inl rfl⟩
+    · rw [(settles.2.1 due).1, old]
+      exact was
 
 theorem held_step (a : Added) (dep : Deployment) (c c' : Chain) (e : TxEntry) (reached : Reached entry dep c)
     (step : EntryStep dep c e c') (keeps : GovernanceKeeps a.gov c c') (held : Held a dep.progId c) :

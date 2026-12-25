@@ -19,8 +19,27 @@ open LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPdaEx
 theorem openPoolCreate_eq : openPoolCreate = Handler.createEntry newPool openPool Err.invalidAccountData := rfl
 
 theorem pool_safe (now : UInt64) : (openPool now).toUpdateN.Safe := by
-  refine (openPool now).safe (tSpecs := nofun) (fun i => i.elim0) (fun i => i.elim0) (fun i => i.elim0)
-    (fun i => i.elim0) (fun _ _ _ _ _ _ _ _ _ i => i.elim0)
+  refine (openPool now).safe
+    (tSpecs := fun i => if i = 0 then IncentiveConfig.account { writable := true }
+      else IncentiveTarget.account { writable := true })
+    (fun i j ne => ?_) (fun i => ?_) (fun i => ?_) (fun i => ?_) (fun _ _ _ _ _ _ _ _ _ i => ?_)
+  · match i, j with
+    | 0, 0 => exact absurd rfl ne
+    | 0, 1 => exact .inl (List.Mem.head _)
+    | 1, 0 => exact .inr (List.Mem.head _)
+    | 1, 1 => exact absurd rfl ne
+  · match i with
+    | 0 => exact List.Mem.head _
+    | 1 => exact List.Mem.tail _ (List.Mem.head _)
+  · match i with
+    | 0 => rfl
+    | 1 => rfl
+  · match i with
+    | 0 => rfl
+    | 1 => rfl
+  · match i with
+    | 0 => exact fun f hf => IncentiveConfig.set_inside _ f hf
+    | 1 => exact fun f hf => IncentiveTarget.set_inside _ f hf
 
 theorem pool_bounded (now : UInt64) : (openPool now).toUpdateN.Bounded := by
   refine (openPool now).bounded (fun p hp => ?_) (fun x long sat _ => ?_)
@@ -80,6 +99,21 @@ theorem accepted_iff (x : Query.Inputs (Fin PoolAcc.count)) : newPool.address.ma
     exact found
 
 /-! ### The calculation -/
+
+theorem taken_eq (active pending activate : UInt64) :
+    (taken active pending activate).toNat = reserved active pending activate := by
+  unfold taken reserved
+  by_cases zero : activate = 0 <;> by_cases less : active < pending <;> simp [zero, less]
+
+/-- A planned weight is held in full, so what a pool gives back never wraps. -/
+theorem pending_le_reserved (active pending activate : UInt64) (planned : activate ≠ 0) :
+    pending.toNat ≤ reserved active pending activate := by
+  unfold reserved
+  by_cases less : active < pending
+  · rw [ite_eq_left ⟨planned, less⟩]
+    exact Nat.le_refl _
+  · rw [ite_eq_right (fun h => less h.2)]
+    exact UInt64.le_iff_toNat_le.mp (UInt64.not_lt.mp less)
 
 theorem inEffect_eq (active pending activate epoch : UInt64) :
     inEffect active pending activate epoch = inForce active pending activate epoch.toNat := by
