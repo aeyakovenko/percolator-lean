@@ -50,7 +50,8 @@ def mintTo : BoundCpiSpecExt (Fin 8) ClaimView ClaimOut :=
       (BoundEntries.cons 6 false true BoundEntries.nil)))
 
 open ClaimAcc in
-@[inline] def claim (_ : UInt64) : VerifiedHandlerN 2 (Fin ClaimAcc.count) 1 ClaimView ClaimOut where
+@[inline] def claim (signer : PdaSigner (Fin ClaimAcc.count)) (_ : UInt64) :
+    Handler 2 (Fin ClaimAcc.count) 1 ClaimView ClaimOut where
   targets := fun i => if i = 0 then pool else chk
   specs := [(owner, { signer := true }), (cfg, IncentiveConfig.account {}), (pool,
     EpochPool.account { writable := true }),
@@ -85,10 +86,11 @@ open ClaimAcc in
     return ⟨payout, minted⟩
   fields := fun i _ _ out =>
     if i = 0 then EpochPool.set [.totalMinted out.minted] else ReceiptCheckpoint.set [.header 1 0 0]
+  after := mintTo.toAfterSigned signer
   event := fun v slot out => ⟨3, v.epoch, slot, out.payout, 0⟩
 
 def claimSigned (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.signedEntry mintAuthority claim mintTo (input := input))
+  unroll_entry (Handler.entryPda mintAuthority claim (input := input))
 
 def claimEntry (input : Ptr) : SolanaM Unit := CheckedDispatch.exactly 8 claimSigned Err.invalidArgument input
 

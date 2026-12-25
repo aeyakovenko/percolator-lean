@@ -15,8 +15,13 @@ namespace Percolator.Incentives
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite
 open LeanSVM.Verify.DslBoundCpiExt LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslGenericEntry
 
-theorem signed_eq : claimSigned =
-    Handler.signedEntry mintAuthority claim mintTo (fun _ _ _ => true) := rfl
+/-- What `claim` checks, reads and writes: the same for every signer. -/
+abbrev claimAs (s : PdaSigner (Fin ClaimAcc.count)) (now : UInt64) :
+    VerifiedHandlerN 2 (Fin ClaimAcc.count) 1 ClaimView ClaimOut := (claim s now).toVerifiedHandlerN
+
+theorem claim_row (s : PdaSigner (Fin ClaimAcc.count)) : (3, CheckedDispatch.exactly 8
+    (Handler.signedEntry mintAuthority (claimAs s) mintTo (fun _ _ _ => true)) Err.invalidArgument) ∈ rows :=
+  .tail _ (.tail _ (.tail _ (.head _)))
 
 theorem sized : Handler.WellSized mintTo := by
   refine ⟨by decide, fun _ _ _ => ?_, by decide, fun _ _ _ => ?_, fun _ _ _ => ?_, by intro _ h; cases h⟩
@@ -26,8 +31,8 @@ theorem sized : Handler.WellSized mintTo := by
       | decide
       | exact Nat.le_of_ble_eq_true rfl
 
-theorem claim_safe (now : UInt64) : (claim now).toUpdateN.Safe := by
-  refine (claim now).safe
+theorem claim_safe (s : PdaSigner (Fin ClaimAcc.count)) (now : UInt64) : (claimAs s now).toUpdateN.Safe := by
+  refine (claimAs s now).safe
     (tSpecs := fun i => if i = 0 then EpochPool.account { writable := true } else ReceiptCheckpoint.account {
       writable := true })
     (fun i j ne => ?_) (fun i => ?_) (fun i => ?_) (fun i => ?_) (fun _ _ _ _ _ _ _ _ _ i => ?_)
@@ -49,9 +54,9 @@ theorem claim_safe (now : UInt64) : (claim now).toUpdateN.Safe := by
     | 0 => exact fun f hf => EpochPool.set_inside _ f hf
     | 1 => exact fun f hf => ReceiptCheckpoint.set_inside _ f hf
 
-theorem claim_bounded (now : UInt64) : (claim now).toUpdateN.Bounded := by
-  refine (claim now).bounded (fun p hp => ?_) (fun x long sat _ => ?_)
-  · simp only [claim, List.mem_cons, List.not_mem_nil, or_false] at hp
+theorem claim_bounded (s : PdaSigner (Fin ClaimAcc.count)) (now : UInt64) : (claimAs s now).toUpdateN.Bounded := by
+  refine (claimAs s now).bounded (fun p hp => ?_) (fun x long sat _ => ?_)
+  · simp only [claimAs, claim, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl | rfl | rfl | rfl | rfl
     · exact ⟨trivial, trivial⟩
     · exact ⟨trivial, show 0 + 4 ≤ 208 by decide⟩
@@ -66,7 +71,7 @@ theorem claim_bounded (now : UInt64) : (claim now).toUpdateN.Bounded := by
     have chkSize : UInt64.ofNat (x.acct ClaimAcc.chk).data.size = 160 :=
       (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))).exactSize 160 rfl
     change 1 ≤ x.ix.size at long
-    simp only [claim]
+    simp only [claimAs, claim]
     repeat' first
       | exact trivial
       | apply And.intro
@@ -100,7 +105,11 @@ def Ours (d : Claim) : Prop :=
   0 < p.epochMintCap.toNat ∧ p.epochMintCap ≤ c.terminalEpochMint ∧
   p.totalMinted.toNat + d.payout ≤ p.epochMintCap.toNat
 
-abbrev claimH (now : UInt64) : Handler 2 (Fin ClaimAcc.count) 1 ClaimView ClaimOut := { claim now with }
+/-- The signer that the check of the mint authority gives. -/
+noncomputable abbrev minter (d : Claim) : PdaSigner (Fin ClaimAcc.count) := mintAuthority.gate.signer d.inputs
+
+noncomputable abbrev claimH (d : Claim) : Handler 2 (Fin ClaimAcc.count) 1 ClaimView ClaimOut :=
+  { claimAs (minter d) d.c.slot with }
 
 theorem bind_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {c : β} :
     (x >>= f) = .ok c ↔ ∃ a, x = .ok a ∧ f a = .ok c := by
@@ -127,12 +136,12 @@ theorem mulDiv_ok {a b k c : UInt64} : (Scalar.mulDiv a b k).eval = .ok c ↔
 def opens (v : ClaimView) : Nat := v.genesis.toNat + (v.epoch.toNat + 1) * v.len.toNat + v.len.toNat / 2
 def pay (v : ClaimView) : Nat := v.score.toNat * v.cap.toNat / v.total.toNat
 
-theorem specs_iff (d : Claim) : (∀ p ∈ (claimH d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
+theorem specs_iff (d : Claim) : (∀ p ∈ (claimH d).specs, p.2.Sat d.inputs p.1) ↔
     d.owner.signed ∧ IsRecord d.cfg.old d.pid IncentiveConfig.size IncentiveConfig.marker ∧
     (d.pool.writable ∧ IsRecord d.pool.old d.pid EpochPool.size EpochPool.marker) ∧
     (d.chk.writable ∧ IsRecord d.chk.old d.pid ReceiptCheckpoint.size ReceiptCheckpoint.marker) ∧
     d.mint.writable ∧ d.dest.writable := by
-  spec_facts [claimH, claim, IncentiveConfig.account, IncentiveConfig.accountOf, EpochPool.account,
+  spec_facts [claimH, claimAs, claim, IncentiveConfig.account, IncentiveConfig.accountOf, EpochPool.account,
     EpochPool.accountOf, ReceiptCheckpoint.account,
     ReceiptCheckpoint.accountOf]
   exact Iff.rfl
@@ -141,12 +150,12 @@ def viewOf (d : Claim) : ClaimView :=
   ⟨d.cfg.before.genesisSlot, d.cfg.before.epochLenSlots, d.cfg.before.terminalEpochMint, d.pool.before.epoch,
     d.pool.before.epochMintCap, d.pool.before.totalScore, d.pool.before.totalMinted, d.chk.before.epochScore⟩
 
-theorem reads_iff (d : Claim) (v : ClaimView) : (claimH d.c.slot).read.eval d.inputs = .ok v ↔
+theorem reads_iff (d : Claim) (v : ClaimView) : (claimH d).read.eval d.inputs = .ok v ↔
     UInt64.ofNat d.ix.size = 1 ∧ d.pool.before.cfg = d.cfg.key ∧ d.chk.before.cfg = d.cfg.key ∧
     d.pool.before.target = d.chk.before.target ∧ d.chk.before.owner = d.owner.key ∧
     d.chk.before.lastEpoch = d.pool.before.epoch ∧ d.chk.before.hasClaimed = 0 ∧ d.chk.before.epochScore ≠ 0 ∧
     d.cfg.before.mint = d.mint.key ∧ viewOf d = v := by
-  simp only [claim]
+  simp only [claimAs, claim]
   query_ok [EpochPool.q.cfg, ReceiptCheckpoint.q.cfg, EpochPool.q.target, ReceiptCheckpoint.q.target,
     ReceiptCheckpoint.q.owner, IncentiveConfig.q.mint,
     ReceiptCheckpoint.eval_q.lastEpoch, EpochPool.eval_q.epoch, ReceiptCheckpoint.eval_q.hasClaimed,
@@ -156,7 +165,7 @@ theorem reads_iff (d : Claim) (v : ClaimView) : (claimH d.c.slot).read.eval d.in
   exact Iff.rfl
 
 theorem computed_iff (d : Claim) (v : ClaimView) (out : ClaimOut) :
-    ((claimH d.c.slot).compute v d.c.slot).eval = .ok out ↔
+    ((claimH d).compute v d.c.slot).eval = .ok out ↔
     opens v < 2 ^ 64 ∧ opens v ≤ d.c.slot.toNat ∧ v.cap ≠ 0 ∧ v.cap ≤ v.terminal ∧ v.total ≠ 0 ∧
     v.minted.toNat + pay v ≤ v.cap.toNat ∧
     out = ⟨UInt64.ofNat (pay v), UInt64.ofNat (v.minted.toNat + pay v)⟩ := by
@@ -169,7 +178,7 @@ theorem computed_iff (d : Claim) (v : ClaimView) (out : ClaimOut) :
   have capFits := v.cap.toNat_lt
   unfold opens pay
   rw [Nat.add_one_mul]
-  simp only [claim, Scalar.eval_bind, Scalar.eval_pure, bind_ok, Scalar.eval_ok_require, Except.ok.injEq]
+  simp only [claimAs, claim, Scalar.eval_bind, Scalar.eval_pure, bind_ok, Scalar.eval_ok_require, Except.ok.injEq]
   have capBool : (v.cap != 0 && decide (v.cap ≤ v.terminal)) = true ↔ v.cap ≠ 0 ∧ v.cap ≤ v.terminal := by
     rw [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq]
   have one (n : Nat) : n / (1 : UInt64).toNat = n := Nat.div_one n
@@ -226,7 +235,7 @@ theorem computed_iff (d : Claim) (v : ClaimView) (out : ClaimOut) :
           n5, n4]]
 
 theorem claim_iff (d : Claim) :
-    d.Meets (claimH d.c.slot) ∧ mintAuthority.matchesPda d.inputs = true ↔ Ours d := by
+    d.Meets (claimH d) ∧ mintAuthority.matchesPda d.inputs = true ↔ Ours d := by
   have pda : mintAuthority.matchesPda d.inputs = true ↔
       AtCanonical (u32ToLeBytes 0x6D636E69 ++ pubkeyToBytes d.cfg.key) d.pid d.auth.key := by
     have flat : mintAuthority.toPdaSeeds.flatBytes d.inputs = u32ToLeBytes 0x6D636E69 ++ pubkeyToBytes d.cfg.key := by

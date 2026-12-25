@@ -180,7 +180,8 @@ structure IncentivesOps : Prop where
   /-- 2 -/
   submit (now : UInt64) : (Incentives.submit now).IgnoresBehind
   /-- 3 -/
-  claim (now : UInt64) : (Incentives.claim now).IgnoresBehind
+  claim (signer : PdaSigner (Fin Incentives.ClaimAcc.count)) (now : UInt64) :
+    (Incentives.claim signer now).IgnoresBehind
   /-- 4 -/
   applyRate (now : UInt64) : (Incentives.applyRate now).IgnoresBehind
   /-- 5 -/
@@ -206,7 +207,8 @@ theorem incentivesOps : IncentivesOps where
   init := fun now => (Incentives.init now).behind_ignored (Incentives.init_bounded now)
   openPool := fun now => (Incentives.openPool now).behind_ignored (Incentives.pool_bounded now)
   submit := fun now => (Incentives.submit now).behind_ignored (Incentives.submit_bounded now)
-  claim := fun now => (Incentives.claim now).behind_ignored (Incentives.claim_bounded now)
+  claim := fun signer now =>
+    (Incentives.claim signer now).behind_ignored (Incentives.claim_bounded signer now)
   applyRate :=
     fun now => (Incentives.applyRate now).behind_ignored (Incentives.rateApply_bounded now)
   addFirst := fun now => (Incentives.addFirst now).behind_ignored (Incentives.first_bounded now)

@@ -29,9 +29,9 @@ theorem initRow : ChecksInside initEntry := by
 
 theorem claimRow : ChecksInside claimEntry := by
   have same : claimEntry = CheckedDispatch.exactly 8
-      (Handler.signedEntry mintAuthority claim mintTo) Err.invalidArgument := rfl
+      (Handler.entryPda mintAuthority claim) Err.invalidArgument := rfl
   rw [same]
-  exact .exactly _ _ (.signedCall _ _ _ _ _ _ _ claim_bounded)
+  exact .exactly _ _ (.signed _ _ _ _ claim_bounded)
 
 theorem openPoolRow : ChecksInside openPoolEntry := by
   have same : openPoolEntry = CheckedDispatch.exactly 5

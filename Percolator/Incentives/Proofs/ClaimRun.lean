@@ -26,12 +26,9 @@ def withData (a : ChainAcct) (w : HandlerContract.Contract.Words) : ChainAcct :=
 
 theorem claim_both (d : Claim) (h : d.ok) : Ours d ∧ d.token.key = splTokenProgId ∧ Claim.Did d ∧
     byteArrayReadU32 d.pool.new.data 0 = POOL ∧ byteArrayReadU32 d.chk.new.data 0 = CHECKPOINT := by
-  obtain ⟨meets, pda, made⟩ := d.met_signed claim
-    (show entry = CheckedDispatch.dispatchRows (rows.set 3 (3, CheckedDispatch.exactly 8
-        (Handler.signedEntry mintAuthority claim mintTo (fun _ _ _ => true)) Err.invalidArgument))
-        Err.invalidInstructionData by rw [entry_rows]; unfold rows claimEntry; rw [signed_eq]; rfl)
-    (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))) (claim_safe d.c.slot)
-    (claim_bounded d.c.slot) sized h
+  obtain ⟨meets, pda, made⟩ := d.met_signed (claimAs (minter d))
+    entry_rows (claim_row (minter d)) (claim_safe _ _)
+    (claim_bounded _ _) sized h
   have ours := (claim_iff d).mp ⟨meets, pda⟩
   obtain ⟨count, distinct, -, v, new, read, computed⟩ := meets
   obtain ⟨made, -⟩ := made v new read computed
@@ -48,7 +45,7 @@ theorem claim_both (d : Claim) (h : d.ok) : Ours d ∧ d.token.key = splTokenPro
   have changed (i : Fin ClaimAcc.count) (words : HandlerContract.Contract.Words)
       (record : (d.c.acctOrEmpty (d.key i)).lamports ≠ 0)
       (free : d.key i ∉ [d.key ClaimAcc.mint, d.key ClaimAcc.dest])
-      (listed : (d.key i, words) ∈ d.writes (claimH d.c.slot) (viewOf d)
+      (listed : (d.key i, words) ∈ d.writes (claimH d) (viewOf d)
         ⟨UInt64.ofNat (pay (viewOf d)), UInt64.ofNat ((viewOf d).minted.toNat + pay (viewOf d))⟩) :
       d.after.acctOrEmpty (d.key i) = withData (d.c.acctOrEmpty (d.key i)) words := by
     have get : d.c.accts (d.key i) = some (d.c.acctOrEmpty (d.key i)) := by
@@ -137,18 +134,15 @@ theorem claim_both (d : Claim) (h : d.ok) : Ours d ∧ d.token.key = splTokenPro
 /-- Works, with the token program's acceptance still a premise. -/
 theorem claim_works (d : Claim) (ours : Ours d) (token : d.token.key = splTokenProgId)
     (mintPlain : d.mint.old.executable = false) (destPlain : d.dest.old.executable = false)
-    (accepts : d.CalleeAccepts (claimH d.c.slot) mintTo (viewOf d)
+    (accepts : d.CalleeAccepts (claimH d) mintTo (viewOf d)
       ⟨UInt64.ofNat (pay (viewOf d)), UInt64.ofNat ((viewOf d).minted.toNat + pay (viewOf d))⟩) : d.ok := by
   have both := (claim_iff d).mpr ours
   obtain ⟨distinct, count, len, -, -, -, wm, wd, -⟩ := ours
-  refine d.meets_signed claim (authority := mintAuthority) (call := mintTo) (when_ := fun _ _ _ => true)
+  refine d.meets_signed (claimAs (minter d)) (authority := mintAuthority) (call := mintTo) (when_ := fun _ _ _ => true)
     (dupErr := Err.invalidAccountData) (op := 3) (tooMany := Err.invalidArgument) (bad := Err.invalidInstructionData)
     (owned := rfl) (unsigned := fun _ _ _ => rfl)
-    (show entry = CheckedDispatch.dispatchRows (rows.set 3 (3, CheckedDispatch.exactly 8
-        (Handler.signedEntry mintAuthority claim mintTo (fun _ _ _ => true)) Err.invalidArgument))
-        Err.invalidInstructionData by rw [entry_rows]; unfold rows claimEntry; rw [signed_eq]; rfl)
-    (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))) (claim_safe d.c.slot)
-    (claim_bounded d.c.slot) sized
+    entry_rows (claim_row (minter d)) (claim_safe _ _)
+    (claim_bounded _ _) sized
     (fun p listed => by
       rcases List.mem_singleton.mp listed with rfl
       decide)
