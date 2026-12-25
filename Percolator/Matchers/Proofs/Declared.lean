@@ -3,6 +3,7 @@ import LeanSVM.Verify.DslEvent
 import LeanSVM.Verify.PromiseHistory
 import LeanSVM.Verify.TransactionStepCpi
 import LeanSVM.Verify.PromiseSyntax
+import LeanSVM.Verify.TransactionHandlerWorks
 
 /-! # Facts about declared handlers that the matchers' proofs share -/
 set_option autoImplicit false
@@ -40,6 +41,79 @@ theorem long_of_ok {entryPoint : Ptr → SolanaM Unit} {op : UInt8} {n k : Nat} 
   obtain ⟨st, post, same, stack, now, -, none, -, -, -, -, -, -, run, -, -⟩ := ran
   obtain ⟨_, _, _, _, _, _, long, _⟩ := Handler.ran_from h safe bound d.fits same stack now none run fits
   exact long
+
+/-- A successful run of a declared handler brought the data that the handler asks for. -/
+theorem long_of_ran {n k : Nat} {len : UInt64} {α β : Type} (h : UInt64 → Handler k (Fin n) len α β)
+    {dupErr : UInt64} {c c' : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
+    {calls : List CpiCall} (safe : (h c.slot).toUpdateN.Safe) (bound : (h c.slot).toUpdateN.Bounded)
+    (bounds : AgaveTxBounds c ms sg ix) (ran : RanCalling (Handler.entry h getClockSlot dupErr) c ms sg ix pid c' calls)
+    (fits : n < 2 ^ 64) : len.toNat ≤ ix.size := by
+  obtain ⟨st, post, same, stack, now, -, none, -, -, -, -, -, -, run, -, -⟩ := ran
+  obtain ⟨_, _, _, _, _, _, long, _⟩ := Handler.ran_from h safe bound bounds same stack now none run fits
+  exact long
+
+/-- A successful run of a declared handler, on a call with exactly its accounts, met the handler. -/
+theorem met_of_ran {entryPoint : Ptr → SolanaM Unit} {op : UInt8} {n k : Nat} {len : UInt64} {α β : Type}
+    (d : Attempt entryPoint op n) (h : UInt64 → Handler k (Fin n) len α β) {dupErr : UInt64}
+    (safe : (h d.c.slot).toUpdateN.Safe) (bound : (h d.c.slot).toUpdateN.Bounded) (count : d.metas.length = n)
+    (ran : RanCalling (Handler.entry h getClockSlot dupErr) d.c d.metas d.sg d.ix d.pid d.committed d.calls)
+    (fits : n < 2 ^ 64) : d.Meets (h d.c.slot) := by
+  obtain ⟨_, v, new, b, _, _, _, sat, read, computed, _, slots, _⟩ := Handler.ran h safe bound d.fits ran fits
+  refine ⟨count, d.distinct_of_apart count fun i j ne same => ne ?_, sat, v, new, read, computed⟩
+  have ni := (slots i).1
+  have nj := (slots j).1
+  exact Fin.ext (txAccSpecs_nonDup_unique d.c d.metas d.sg (prefixIndex n d.enough i).isLt
+    (prefixIndex n d.enough j).isLt (b.hNonDup _ ni) (b.hNonDup _ nj) same)
+
+/-! ### A handler that reads the unix time -/
+
+section Timed
+open LeanSVM.Verify.Handler (ClockNow getClockNow)
+
+variable {entryPoint : Ptr → SolanaM Unit} {op : UInt8} {n k : Nat} {len : UInt64} {α β : Type}
+  (d : Attempt entryPoint op n) (h : ClockNow → Handler k (Fin n) len α β) {rows : CheckedDispatch.OpcodeRows}
+  {bad dupErr tooMany : UInt64}
+
+/-- A successful call took its `n` accounts and ran the handler at the chain's unix time. -/
+theorem ran_timed (table : entryPoint = CheckedDispatch.dispatchRows rows bad)
+    (member : (op, CheckedDispatch.exactly n (Handler.entryTimed h getClockNow dupErr) tooMany) ∈ rows) (ok : d.ok)
+    (fits : n < 2 ^ 64) (unique : (rows.map Prod.fst).Nodup) :
+    d.metas.length = n ∧ RanCalling (Handler.entry (fun slot => h ⟨slot, d.c.unixTimestamp⟩) getClockSlot dupErr)
+      d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
+  have ran := d.row table member ok unique
+  obtain ⟨count, ran⟩ := RanCalling.exactly d.fits ran fits
+  exact ⟨count, Handler.untimed h d.fits ran fits⟩
+
+/-- A call that meets the handler at the chain's time, without effects after its writes, succeeds. -/
+theorem meets_timed (table : entryPoint = CheckedDispatch.dispatchRows rows bad)
+    (member : (op, CheckedDispatch.exactly n (Handler.entryTimed h getClockNow dupErr) tooMany) ∈ rows)
+    (safe : (h ⟨d.c.slot, d.c.unixTimestamp⟩).toUpdateN.Safe)
+    (bound : (h ⟨d.c.slot, d.c.unixTimestamp⟩).toUpdateN.Bounded)
+    (quiet : ∀ v new p, (h ⟨d.c.slot, d.c.unixTimestamp⟩).after v d.c.slot new p = Pure.pure ())
+    (apart : ∀ p ∈ (h ⟨d.c.slot, d.c.unixTimestamp⟩).distinct, p.1 ≠ p.2) (long : len.toNat ≤ d.ix.size)
+    (met : d.Meets (h ⟨d.c.slot, d.c.unixTimestamp⟩)) (fits : n < 2 ^ 64) (unique : (rows.map Prod.fst).Nodup) :
+    d.ok := by
+  obtain ⟨count, distinct, sat, v, new, read, computed⟩ := met
+  have prefixUnique : ((d.metas.take n).map TxAccMeta.key).Nodup := by
+    rw [List.take_of_length_le (Nat.le_of_eq count)]
+    exact distinct
+  let dep : Deployment :=
+    { progId := d.pid, entrypoint := Handler.entry (fun slot => h ⟨slot, d.c.unixTimestamp⟩) getClockSlot dupErr,
+      isOffCurve := fun _ => False, isProgPda := fun _ => False, userSigns := fun _ => True,
+      pdaSigns := fun _ => True }
+  have works := Handler.works (fun slot => h ⟨slot, d.c.unixTimestamp⟩) safe bound (dupErr := dupErr) dep
+    (ms := d.metas) (sg := d.sg) (ix := d.ix) (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy
+    d.unlinked rfl (fun _ _ => Or.inl ⟨trivial, fun f => f⟩) d.fits d.enough prefixUnique long sat
+    (fun p listed => d.apart_of_distinct count distinct (apart p listed)) read computed
+    (fun s _ => ⟨s, by rw [quiet]; rfl⟩)
+  obtain ⟨_, _, _, post, _, _, _, run, _⟩ := works
+  refine ⟨post, ?_⟩
+  have routed := Attempt.Routes.of_rows table member unique
+  rw [d.at_start routed, CheckedDispatch.exactly_run (st := d.start) d.fits rfl fits, ite_eq_right (by omega),
+    ite_eq_right (by omega)]
+  exact (Handler.entryTimed_start h dupErr d.cpi d.linked d.returns d.fits d.enough prefixUnique).trans run
+
+end Timed
 
 /-! ### After a call, and over a history -/
 
