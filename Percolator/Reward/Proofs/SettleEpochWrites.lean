@@ -24,19 +24,19 @@ variable {d : Call} {x : Query.Inputs (Fin 6)} {a : SettleRead} {b : SettlePlan}
 theorem Ran.data (r : Ran d x a b) (i : Fin 6) : (x.acct i).data = (d.c.acctOrEmpty (x.key i)).data :=
   congrArg ChainAcct.data (r.saw.acct i)
 
-theorem Ran.configSat (r : Ran d x a b) : AccountSpec.Sat x Settle.config ((settleEpoch 0).specs[0]'(by decide)).2 :=
-  r.sat ((settleEpoch 0).specs[0]'(by decide)) (List.getElem_mem (by
-    show _ < (settleEpoch 0).specs.length
+theorem Ran.configSat (r : Ran d x a b) : AccountSpec.Sat x Settle.config ((settleChecks 0).specs[0]'(by decide)).2 :=
+  r.sat ((settleChecks 0).specs[0]'(by decide)) (List.getElem_mem (by
+    show _ < (settleChecks 0).specs.length
     decide))
 
-theorem Ran.epochSat (r : Ran d x a b) : AccountSpec.Sat x Settle.epoch ((settleEpoch 0).specs[1]'(by decide)).2 :=
-  r.sat ((settleEpoch 0).specs[1]'(by decide)) (List.getElem_mem (by
-    show _ < (settleEpoch 0).specs.length
+theorem Ran.epochSat (r : Ran d x a b) : AccountSpec.Sat x Settle.epoch ((settleChecks 0).specs[1]'(by decide)).2 :=
+  r.sat ((settleChecks 0).specs[1]'(by decide)) (List.getElem_mem (by
+    show _ < (settleChecks 0).specs.length
     decide))
 
-theorem Ran.escrowSat (r : Ran d x a b) : AccountSpec.Sat x Settle.escrow ((settleEpoch 0).specs[2]'(by decide)).2 :=
-  r.sat ((settleEpoch 0).specs[2]'(by decide)) (List.getElem_mem (by
-    show _ < (settleEpoch 0).specs.length
+theorem Ran.escrowSat (r : Ran d x a b) : AccountSpec.Sat x Settle.escrow ((settleChecks 0).specs[2]'(by decide)).2 :=
+  r.sat ((settleChecks 0).specs[2]'(by decide)) (List.getElem_mem (by
+    show _ < (settleChecks 0).specs.length
     decide))
 
 theorem Ran.configData (r : Ran d x a b) : (x.acct Settle.config).data = d.cfgData d.c := by

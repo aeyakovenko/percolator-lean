@@ -41,10 +41,10 @@ theorem submitBidRow : ChecksInside handleSubmitBid := by
 
 theorem settleEpochRow : ChecksInside settleEpochEntry := by
   have same : settleEpochEntry = CheckedDispatch.exactly Settle.count
-      (Handler.signedEntry (settleAuthority.storedBump Settle.config Rec.Reward.pdaBumpOff) settleEpoch burnCall
-        (fun a _ _ => a.total != 0) PErr.aliasedAccounts) Err.invalidArgument := rfl
+      (Handler.entryPda (settleAuthority.storedBump Settle.config Rec.Reward.pdaBumpOff) settleEpoch
+        PErr.aliasedAccounts) Err.invalidArgument := rfl
   rw [same]
-  exact .exactly _ _ (.signedCall _ _ _ _ _ _ _ SettleEpoch.settle_bounded)
+  exact .exactly _ _ (.signed _ _ _ _ fun _ => SettleEpoch.settle_bounded)
 
 theorem claimQuoteRow : ChecksInside claimQuoteEntry := by
   have same : claimQuoteEntry = CheckedDispatch.exactly Claim.count

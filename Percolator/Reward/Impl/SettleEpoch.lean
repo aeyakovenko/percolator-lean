@@ -124,8 +124,10 @@ open Settle in
   .put 0 (Rec.Epoch.marker.toUInt64 + 0x100000000) <| .put Rec.Epoch.quotePaidOff b.paid .nil
 
 open Settle in
-/-- Op 3 (`SettleEpoch`), open to anyone once the epoch is over. Ix data: `[3]`. -/
-@[inline] def settleEpoch (_now : UInt64) : VerifiedHandlerN 2 (Fin 6) 1 SettleRead SettlePlan where
+/-- Op 3 (`SettleEpoch`), open to anyone once the epoch is over. Ix data: `[3]`. After the writes it destroys the
+    tokens, if anything was bid. -/
+@[inline] def settleEpoch (signer : PdaSigner (Fin 6)) (_now : UInt64) :
+    LeanSVM.Verify.Handler 2 (Fin 6) 1 SettleRead SettlePlan where
   targets := fun i => if i = 0 then config else epoch
   specs := [
     (config, { writable := true, owner := .program, minSize := Rec.Reward.size, exactSize := some Rec.Reward.size,
@@ -138,12 +140,13 @@ open Settle in
   read := settleRead
   compute := settlePlan
   fields := fun i _ _ b => if i = 0 then settleConfigWrites b else settleEpochWrites b
+  after := fun a slot b p => do
+    if a.total != 0 then burnCall.toAfterSigned signer a slot b p
   event := fun a _ b => ⟨EVT_SETTLE_EPOCH, a.epochId, b.paid, a.total, b.rate⟩
 
-/-- `settleEpoch`, then `burnCall` signed for the reward authority, if anything was bid. -/
 def handleSettleEpoch (input : Ptr) : SolanaM Unit := do
-  unroll_entry (LeanSVM.Verify.Handler.signedEntry (settleAuthority.storedBump Settle.config Rec.Reward.pdaBumpOff)
-    settleEpoch burnCall (fun a _ _ => a.total != 0) PErr.aliasedAccounts (input := input))
+  unroll_entry (LeanSVM.Verify.Handler.entryPda (settleAuthority.storedBump Settle.config Rec.Reward.pdaBumpOff)
+    settleEpoch PErr.aliasedAccounts (input := input))
 
 /-- Op 3 takes exactly its six accounts. -/
 def settleEpochEntry : Ptr → SolanaM Unit := LeanSVM.Verify.CheckedDispatch.exactly Settle.count handleSettleEpoch

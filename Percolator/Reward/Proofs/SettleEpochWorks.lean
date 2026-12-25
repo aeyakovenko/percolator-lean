@@ -227,7 +227,7 @@ theorem works : Works := by
     exactly _ _ (by rw [aEpoch]; exact A.epoch.1.2.2.1)
   have flag : ∀ (i : Fin 6) (key : Pubkey), x.key i = key → metaIsWritable d.metas key = true → x.writable i = true :=
     fun i key named_ yes => (saw.writable i).trans (named_ ▸ yes)
-  have sat : ∀ q ∈ (settleEpoch d.c.slot).specs, q.2.Sat x q.1 := by
+  have sat : ∀ q ∈ (settleChecks d.c.slot).specs, q.2.Sat x q.1 := by
     refine List.forall_mem_cons.2 ⟨
       { signer := fun h => (nomatch h), magic := fun _ _ h => (nomatch h)
         writable := fun _ => flag _ _ named.config A.writable.1
@@ -324,7 +324,7 @@ theorem works : Works := by
       ite_eq_right (by simp [A.count, Settle.count]), handle_eq]
   have nonzero : ((readOf d).total != 0) = true → d.epoch.before.totalBids ≠ 0 := fun h => bne_iff_ne.mp h
   obtain ⟨_, _, _, _, _, post, success, _⟩ :=
-    Handler.works_signed (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix) settleEpoch (call := burnCall)
+    Handler.works_signed (c := d.c) (ms := d.metas) (sg := d.sg) (ix := d.ix) settleChecks (call := burnCall)
       (when_ := fun a _ _ => a.total != 0) (dupErr := PErr.aliasedAccounts) (settle_safe _) (settle_bounded _)
       sized dep (cpi := d.cpi) (linked := d.linked) (returns := d.returns) d.policy d.unlinked routed
       (fun _ _ => Or.inl ⟨trivial, id⟩) d.fits count unique

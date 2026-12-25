@@ -24,8 +24,15 @@ open LeanSVM.Verify.TxForward LeanSVM.Verify.FrameAuto
 open LeanSVM.Verify.ConstructiveChainAuto LeanSVM.Verify.HandlerContract
 open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.SettleEpoch
 
-theorem settle_safe (now : UInt64) : (settleEpoch now).toUpdateN.Safe := by
-  refine (settleEpoch now).safe
+/-- What `settleEpoch` checks, reads and writes. It is the same for every signer, so this one stands for all. -/
+noncomputable abbrev settleChecks (now : UInt64) : DslMultiWrite.VerifiedHandlerN 2 (Fin 6) 1 SettleRead SettlePlan :=
+  (settleEpoch ((settleAuthority.storedBump Settle.config Rec.Reward.pdaBumpOff).signer
+    ⟨fun _ => systemProgId, fun _ => ⟨systemProgId, systemProgId, 0, .empty, false⟩,
+      fun _ => false, fun _ => false, .empty, systemProgId, []⟩)
+    now).toVerifiedHandlerN
+
+theorem settle_safe (now : UInt64) : (settleChecks now).toUpdateN.Safe := by
+  refine (settleChecks now).safe
     (tSpecs := fun i => if i = 0 then
       { writable := true, owner := .program, minSize := Rec.Reward.size, exactSize := some Rec.Reward.size,
         tag := some (0, Rec.Reward.marker), errTag := PErr.invalidMagic }
@@ -49,7 +56,8 @@ theorem settle_safe (now : UInt64) : (settleEpoch now).toUpdateN.Safe := by
     | 1 => rfl
   · match i with
     | 0 =>
-      simp only [settleEpoch, settleConfigWrites, Writes.put, Writes.nil, HandlerContract.Contract.Fits, Fin.isValue,
+      simp only [settleChecks, settleEpoch, settleConfigWrites, Writes.put, Writes.nil, HandlerContract.Contract.Fits,
+        Fin.isValue,
         ↓reduceIte]
       repeat' apply And.intro
       all_goals
@@ -57,16 +65,16 @@ theorem settle_safe (now : UInt64) : (settleEpoch now).toUpdateN.Safe := by
           dsimp only
           decide
     | 1 =>
-      simp only [settleEpoch, settleEpochWrites, Writes.put, Writes.nil, HandlerContract.Contract.Fits]
+      simp only [settleChecks, settleEpoch, settleEpochWrites, Writes.put, Writes.nil, HandlerContract.Contract.Fits]
       repeat' apply And.intro
       all_goals
         dsl_each
           dsimp only
           decide
 
-theorem settle_bounded (now : UInt64) : (settleEpoch now).toUpdateN.Bounded := by
-  refine (settleEpoch now).bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
-  · simp only [settleEpoch, List.mem_cons, List.not_mem_nil, or_false] at hp
+theorem settle_bounded (now : UInt64) : (settleChecks now).toUpdateN.Bounded := by
+  refine (settleChecks now).bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
+  · simp only [settleChecks, settleEpoch, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl | rfl
     all_goals exact ⟨trivial, by decide⟩
   change settleRead.bounded x
@@ -88,8 +96,8 @@ theorem sized : Handler.WellSized burnCall := by
 variable {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {pid : Pubkey}
 
 /-- The instruction as `signedEntry` runs it. -/
-abbrev settleSigned : Ptr → SolanaM Unit :=
-  Handler.signedEntry (settleAuthority.storedBump Settle.config Rec.Reward.pdaBumpOff) settleEpoch burnCall
+noncomputable abbrev settleSigned : Ptr → SolanaM Unit :=
+  Handler.signedEntry (settleAuthority.storedBump Settle.config Rec.Reward.pdaBumpOff) settleChecks burnCall
     (fun a _ _ => a.total != 0) PErr.aliasedAccounts
 
 theorem handle_eq (input : Ptr) : handleSettleEpoch input = settleSigned input :=
@@ -160,7 +168,7 @@ structure Ran (d : Call) (x : Query.Inputs (Fin 6)) (a : SettleRead) (b : Settle
   named : Keys d x
   distinct : (List.ofFn x.key).Nodup
   address : (settleAuthority.storedBump Settle.config Rec.Reward.pdaBumpOff).matchesPda x = true
-  sat : ∀ q ∈ (settleEpoch d.c.slot).specs, q.2.Sat x q.1
+  sat : ∀ q ∈ (settleChecks d.c.slot).specs, q.2.Sat x q.1
   read : Checked x a
   priced : Priced a d.c.slot b
   called : Handler.Called x (if a.total != 0 then some burnCall else none) a d.c.slot b d.calls
@@ -187,7 +195,7 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
         unfold settleSigned Handler.signedEntry at run
         exact run)).2
   obtain ⟨count, a, b, saw, address, sat, read, computed, _, made, _, wrote, _, took⟩ :=
-    Handler.accepted_signed (n := Settle.count) settleEpoch (call := burnCall) (when_ := fun a _ _ => a.total != 0)
+    Handler.accepted_signed (n := Settle.count) settleChecks (call := burnCall) (when_ := fun a _ _ => a.total != 0)
       (dupErr := PErr.aliasedAccounts) (owned := rfl) (unsigned := fun _ _ _ => rfl) (settle_safe _)
       (settle_bounded _) sized d.fits called
   have keys := saw.keys
@@ -196,7 +204,7 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
       (d.key_eq saw Settle.escrow).symm, (d.key_eq saw Settle.burnTo).symm, (d.key_eq saw Settle.token).symm⟩
   refine ⟨_, a, b, ⟨saw, six, named, keys ▸ apart.unique, address, sat, checked read, priced computed, made, took,
     fun yes => ?_, wrote⟩⟩
-  refine Handler.kept_signed (n := Settle.count) settleEpoch (call := burnCall) (when_ := fun a _ _ => a.total != 0)
+  refine Handler.kept_signed (n := Settle.count) settleChecks (call := burnCall) (when_ := fun a _ _ => a.total != 0)
     (dupErr := PErr.aliasedAccounts) (owned := rfl) (unsigned := fun _ _ _ => rfl) (settle_safe _) (settle_bounded _)
     sized rfl d.fits linked count read computed yes ?_
   exact (checked read).token.symm ▸ d.unlinked.1
