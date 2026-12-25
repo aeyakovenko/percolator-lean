@@ -18,9 +18,9 @@ open Percolator.Core.Audit.Exit (free NoOpenPosition Leavers asking paidTo Leave
 
 /-- A portfolio is no token account. -/
 private theorem no_token {c : Chain} {pid dex p k : Pubkey} (is : PortfolioOf c pid dex p)
-    (token : (c.acctOrEmpty k).isInitSplTokenV1) : p ≠ k := by
+    (size : (c.acctOrEmpty k).data.size = 165) : p ≠ k := by
   rintro rfl
-  exact absurd (is.2.1.symm.trans token.2.1) (by decide)
+  exact absurd (is.2.1.symm.trans size) (by decide)
 
 theorem paidTo_cons (c : Chain) (p to k : Pubkey) (rest : Leavers) :
     paidTo c ((p, to) :: rest) k = (if to = k then free c p else 0) + paidTo c rest k := by
@@ -67,7 +67,7 @@ theorem everybodyCanLeave_of_payable {pid dex vault : Pubkey} (leavers : Leavers
     obtain ⟨is, flat⟩ := closed (p, to) (.head _)
     have closedRest := fun l member => closed l (.tail _ member)
     have locked := (nothing_locked ready.sane is flat).1
-    have noVault : p ≠ vault := no_token is (ready.named ▸ ready.usable.1)
+    have noVault : p ≠ vault := no_token is (show IsLiveSplAccount (c.acctOrEmpty vault) from ready.named ▸ ready.usable.1).2.1
     by_cases empty : free c p = 0
     · -- `p` has no free money and makes no call
       have asks : asking c ((p, to) :: rest) = asking c rest := List.filter_cons_of_neg (by simpa using empty)
@@ -75,7 +75,7 @@ theorem everybodyCanLeave_of_payable {pid dex vault : Pubkey} (leavers : Leavers
       obtain ⟨c', leave, slot, got, pays, left, others⟩ := ih ready onceRest closedRest each
       have kept : c'.acctOrEmpty p = c.acctOrEmpty p := others p out (fun member => by
         obtain ⟨l, inside, same⟩ := List.mem_map.mp member
-        exact no_token is (each l inside).1.token.1 same.symm) noVault
+        exact no_token is (each l inside).1.token.1.2.1 same.symm) noVault
       refine ⟨c', leave, slot, got, ?_, ?_, fun k no => others k fun member => no (.tail _ member)⟩
       · rw [List.map_cons, List.sum_cons, empty, Nat.zero_add]
         exact pays
@@ -104,10 +104,10 @@ theorem everybodyCanLeave_of_payable {pid dex vault : Pubkey} (leavers : Leavers
         omega
       obtain ⟨d, rfl, rfl, rfl, rfl, rfl, signs, all, ok, ready', slot, arrived, paid, record, legs, same⟩ :=
         one_leaves ready is flat empty can fits
-      have noTo := fun l member => no_token (closedRest l member).1 can.token.1
+      have noTo := fun l member => no_token (closedRest l member).1 can.token.1.2.1
       have next : ∀ l ∈ rest, d.after.acctOrEmpty l.1 = d.c.acctOrEmpty l.1 := fun l member =>
         same l.1 (fun eq => out (List.mem_map.mpr ⟨l, member, eq⟩)) (noTo l member)
-          (no_token (closedRest l member).1 (ready.named ▸ ready.usable.1))
+          (no_token (closedRest l member).1 (show IsLiveSplAccount (d.c.acctOrEmpty vault) from ready.named ▸ ready.usable.1).2.1)
       have frees : ∀ l ∈ rest, free d.after l.1 = free d.c l.1 := fun l member => by
         unfold free portfolioAt
         rw [next l member]
@@ -131,7 +131,7 @@ theorem everybodyCanLeave_of_payable {pid dex vault : Pubkey} (leavers : Leavers
         simp only [List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or] at differ
         exact differ.2.2.2.1.2.1
       have toNoPfl : ∀ l ∈ asking d.c rest, l.2 ≠ d.pfl.key := fun l member =>
-        (no_token is (eachRest l member).1.token.1).symm
+        (no_token is (eachRest l member).1.token.1.2.1).symm
       have dexSame : dexAt d.after d.dex.key = dexAt d.c d.dex.key := by
         have differ := can.differ
         rw [ready.named] at differ
@@ -143,7 +143,9 @@ theorem everybodyCanLeave_of_payable {pid dex vault : Pubkey} (leavers : Leavers
         (Withdraw.allowed_of_ok d ok).1.2.2.2.2.2.2.2.2.2.2.1.trans ready.named
       have lives := ready.lives
       rw [← vaultIs] at plain lives
-      have token := paid_same ok ⟨lives, can.lives.1, fun native => absurd plain native⟩ can.token.2.2
+      have funded_ : FundedTransfer d.vault.old d.dest.old d.amount :=
+        ⟨lives, can.lives.1, fun native => absurd plain native⟩
+      have token := paid_same ok funded_ can.token.2.2
       have receives : ∀ l ∈ asking d.c rest, CanReceive d.after d.dex.key l.1 l.2 := by
         intro l member
         obtain ⟨⟨init, mint, native⟩, lives, differ⟩ := (eachRest l member).1
@@ -154,7 +156,9 @@ theorem everybodyCanLeave_of_payable {pid dex vault : Pubkey} (leavers : Leavers
         · rw [dexSame]
           by_cases here : l.2 = d.dest.key
           · rw [here] at init mint native ⊢
-            exact ⟨token.init init, token.mint.trans mint, token.native.trans native⟩
+            exact ⟨⟨(token.live ⟨init.1, init.2.1, .inl init.2.2⟩).1, (token.live ⟨init.1, init.2.1, .inl init.2.2⟩).2.1,
+              ((Withdraw.tokensArrive d ok funded_).destinationBytes.2.2.2
+                108 (by omega)).trans init.2.2⟩, token.mint.trans mint, token.native.trans native⟩
           · rw [same l.2 (toNoPfl l member) here (toNoVault l member)]
             exact ⟨init, mint, native⟩
         · by_cases here : l.2 = d.dest.key
@@ -192,14 +196,14 @@ theorem everybodyCanLeave_of_payable {pid dex vault : Pubkey} (leavers : Leavers
         omega
       have noRest : ∀ k, (d.c.acctOrEmpty k).isInitSplTokenV1 → k ∉ rest.map (·.1) := fun k token member => by
         obtain ⟨l, inside, same⟩ := List.mem_map.mp member
-        exact no_token (closedRest l inside).1 token same
+        exact no_token (closedRest l inside).1 token.2.1 same
       have pflKept : c'.acctOrEmpty d.pfl.key = d.after.acctOrEmpty d.pfl.key := others _ out (fun member => by
         obtain ⟨l, inside, same⟩ := List.mem_map.mp member
         exact toNoPfl l inside same) noVault
       refine ⟨c', .step d rfl rfl rfl rfl signs all ok leave, slot'.trans slot, ?_, ?_, ?_, ?_⟩
       · intro l member
         have token := (each l member).1.token.1
-        refine sums l.2 (noRest _ token) (no_token is token).symm ?_
+        refine sums l.2 (noRest _ token) (no_token is token.2.1).symm ?_
         rcases List.mem_cons.mp member with rfl | member
         · have differ := can.differ
           rw [ready.named] at differ

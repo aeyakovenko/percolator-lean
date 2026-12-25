@@ -165,7 +165,8 @@ theorem onlyItSigns : OnlyItSigns dep vault ∧ OnlyItSigns dep otherVault := by
   have b : ConcreteIsOffCurvePda otherVault := by
     unfold ConcreteIsOffCurvePda
     decide +kernel
-  exact ⟨⟨a, .inl rfl, fun no => no (.inl rfl)⟩, ⟨b, .inr rfl, fun no => no (.inr rfl)⟩⟩
+  exact ⟨⟨a, .inl rfl, fun no => no (.inl rfl), by decide, by decide⟩,
+    ⟨b, .inr rfl, fun no => no (.inr rfl), by decide, by decide⟩⟩
 
 variable {op : UInt8} {n : Nat}
 

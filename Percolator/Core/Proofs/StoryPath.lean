@@ -200,6 +200,15 @@ theorem owns_nothing (k : Pubkey) : ((chain nothingYet).acctOrEmpty k).owner ≠
   · rw [empty in_]
     exact show Pubkey.zero ≠ program by decide
 
+theorem starts_new : StartsNew program (chain nothingYet) := by
+  refine ⟨owns_nothing, fun k a found => ?_⟩
+  by_cases in_ : k ∈ keys
+  · obtain ⟨x, member, rfl⟩ := exists_of (w := nothingYet) in_
+    have alive : ∀ y ∈ allAccounts nothingYet, y.lamports ≠ 0 := by decide +kernel
+    rw [← Option.some.inj ((accts_of member).symm.trans found)]
+    exact alive x member
+  · exact nomatch (nothing in_).symm.trans found
+
 /-! ### The way -/
 
 theorem way_blank : Way nothingYet blank :=
@@ -353,18 +362,18 @@ theorem all : Way nothingYet old := way_withMarket.trans way_old
 /-- Every stage is one that the program can reach. -/
 theorem reached {w : World} (way : Way nothingYet w) : Reached Percolator.Core.program dep (chain w) :=
   let ⟨_, path⟩ := way
-  ⟨rfl, show program ≠ systemProgId by decide, _, _, owns_nothing, path_mono (fun _ _ _ good => good.2) path⟩
+  ⟨rfl, show program ≠ systemProgId by decide, _, _, starts_new, path_mono (fun _ _ _ good => good.2) path⟩
 
 theorem reached_in_full {w : World} (way : Way nothingYet w) :
     Headline.ReachedWithLossesInFull dep dex market (chain w) :=
   let ⟨_, path⟩ := way
-  ⟨rfl, show program ≠ systemProgId by decide, _, _, owns_nothing,
+  ⟨rfl, show program ≠ systemProgId by decide, _, _, starts_new,
     path_mono (fun _ _ _ good => ⟨good.1.1, good.2⟩) path⟩
 
 theorem reached_in_full_second {w : World} (way : Way nothingYet w) :
     Headline.ReachedWithLossesInFull dep dex second (chain w) :=
   let ⟨_, path⟩ := way
-  ⟨rfl, show program ≠ systemProgId by decide, _, _, owns_nothing,
+  ⟨rfl, show program ≠ systemProgId by decide, _, _, starts_new,
     path_mono (fun _ _ _ good => ⟨good.1.2, good.2⟩) path⟩
 
 end Percolator.Core.Proofs.Story

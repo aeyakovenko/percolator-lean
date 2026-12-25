@@ -18,7 +18,7 @@ namespace Percolator.Core.Proofs.HistoryMoneyAll
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl
 open Percolator.Core.Audit Percolator.Core.Audit.Never Percolator.Core.Audit.InitDex
-open Percolator.Core.Audit.Headline (VaultUsable)
+open Percolator.Core.Audit.Headline (VaultIsThere)
 open Percolator.Core.Proofs.Never Percolator.Core.Proofs.Booked Percolator.Core.Proofs.InitDex
 
 /-- Bytes 0 to 31 of a new token account are its mint. -/
@@ -110,7 +110,7 @@ theorem initDex : OpMoney IxOp.initDex := by
   have both : ∀ x, DexOf d.c d.pid x → OnlyItSigns dep (vaultOf d.c x) → Safe d.c d.pid x →
       Safe d.committed d.pid x ∧ Booked d.pid x (vaultOf d.c x) d.c d.committed := by
     intro x was onlyIts old
-    have init : (d.c.acctOrEmpty (vaultOf d.c x)).isInitSplTokenV1 := old.1.1
+    have init : IsLiveSplAccount (d.c.acctOrEmpty (vaultOf d.c x)) := old.1.1
     have notVault : vaultOf d.c x ≠ d.vault.key := fun same =>
       sizes.1 (unused.symm.trans (same ▸ init.2.1))
     have notDex : vaultOf d.c x ≠ d.dex.key := fun same => by
@@ -154,8 +154,8 @@ theorem initDex : OpMoney IxOp.initDex := by
     rw [view, asked]
     exact ⟨rfl, rfl⟩
   have vaultIs : vaultOf d.committed d.dex.key = d.vault.key := keys.1
-  have usable : VaultUsable d.committed d.dex.key := by
-    change (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).isInitSplTokenV1 ∧
+  have usable : VaultIsThere d.committed d.dex.key := by
+    change IsLiveSplAccount (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)) ∧
       (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splMint =
         (dexAt d.committed d.dex.key).quoteMint ∧
       (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splOwner = vaultOf d.committed d.dex.key ∧
@@ -163,7 +163,7 @@ theorem initDex : OpMoney IxOp.initDex := by
       (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splCloseAuthOpt = 0 ∧
       (d.committed.acctOrEmpty (vaultOf d.committed d.dex.key)).splIsNative = 0
     rw [vaultIs, keys.2, vaultNow]
-    refine ⟨⟨rfl, rfl, rfl⟩, mint_back d.start _ _, authority_back d.start _ _, (tokenOptions _ _).1, ?_,
+    refine ⟨⟨rfl, rfl, .inl rfl⟩, mint_back d.start _ _, authority_back d.start _ _, (tokenOptions _ _).1, ?_,
       (tokenOptions _ _).2⟩
     change byteArrayReadU32 (tokenAccountData d.mint.key d.vault.key) 129 = 0
     have zero : ∀ i < 4, byteArrayRead (tokenAccountData d.mint.key d.vault.key) (129 + i) = 0 :=

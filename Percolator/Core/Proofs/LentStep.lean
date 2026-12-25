@@ -311,7 +311,7 @@ theorem owes_reached (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentO
       have now := owes_quiet (quiet_time accts) (sane dex) owes
       obtain ⟨e1, ne1, c1, h1, fresh1, before⟩ := reached
       exact ih ⟨e1, ne1, c1, _, fresh1, path_append before (.time slot accts (.nil _))⟩ now
-  exact forward _ _ _ path start fun is _ => absurd is.1 (fresh k)
+  exact forward _ _ _ path start fun is _ => absurd is.1 (fresh.unowned k)
 
 /-- A portfolio whose positions in market `k` are all settled has nothing left to book there. -/
 theorem due_settled {c : Chain} {p k : Pubkey}

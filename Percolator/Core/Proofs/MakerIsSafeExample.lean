@@ -447,9 +447,9 @@ theorem ok : trade.ok := by
     · cases writes
   · show Accepts real.cpi real.program (call.callData b trade.c.slot).data.toList real.accounts chain
     rw [sent]
-    exact real.accepts fun _ _ => rfl
+    exact real.accepts (fun _ _ => rfl) rfl
   · rw [sent] at after
-    have held := real.left_after (c₁ := chain) (fun _ _ => rfl) after (a := (key 41, true, false))
+    have held := real.left_after (c₁ := chain) (fun _ _ => rfl) rfl after (a := (key 41, true, false))
       List.mem_cons_self rfl ctx_is.1
     have now : real.left.acctOrEmpty (key 41) = quote.context.new := quote_keeps.1
     rw [now] at held

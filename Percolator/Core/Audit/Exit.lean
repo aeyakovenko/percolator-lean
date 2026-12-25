@@ -169,12 +169,16 @@ inductive Leave (pid dex : Pubkey) : Chain → Leavers → Chain → Prop where
       Leave pid dex d.c ((p, to) :: rest) c'
 
 /-- ASSUMED of the token of the DEX, as it is on Solana: the mint is a mint with the decimals that the DEX noted when
-it was made, the vault is no program, and no account is larger than Solana allows. -/
+it was made, the vault is no program, and no account is larger than Solana allows. And the vault is not frozen now:
+while it is frozen nobody is paid. The claims stay (`Headline.StaysSane` says so without this premise).
+WARNING: whoever holds the freeze authority of the mint (Circle, for USDC) can stop all payments for as long as it
+wants. -/
 structure TokenInOrder (c : Chain) (dex : Pubkey) : Prop where
   mint : let m := c.acctOrEmpty (dexAt c dex).quoteMint
     m.owner = splTokenProgId ∧ m.data.size = 82 ∧ byteArrayRead m.data 45 = 1 ∧
     byteArrayRead m.data 44 = (dexAt c dex).decimals
   vault : (c.acctOrEmpty (vaultOf c dex)).executable = false
+  unfrozen : (c.acctOrEmpty (vaultOf c dex)).splState = 1
   sizes : ∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH
 
 /-- The account `to` can receive the money of the portfolio `p`: a token account of the DEX's mint that is not frozen,
@@ -193,9 +197,7 @@ them succeeds, also the last. Each account gets exactly the free money of those 
 that, no free and no locked money is left in these portfolios, and no other account changes.
 Who has no free money needs no call, and nothing is asked of the account that they name.
 ASSUMED: only the program signs for the vault; `TokenInOrder`; `CanReceive`; and each account has room for the sum that
-it gets. (On Solana it always has: all tokens of a mint together are a 64 bit number.)
-WARNING: if the DEX was made with `allowFreeze`, the issuer of the token can freeze the vault, and then nobody is paid.
-The histories of `Reached` have no freezing. -/
+it gets. (On Solana it always has: all tokens of a mint together are a 64 bit number.) -/
 def EverybodyCanLeave : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey) (leavers : Leavers),
   Reached Percolator.Core.program dep c → DexOf c dep.progId dex → OnlyItSigns dep (vaultOf c dex) →
   TokenInOrder c dex → (leavers.map (·.1)).Nodup →

@@ -21,7 +21,7 @@ theorem to_withDex : Leads blank (initMetas dex vault) [dex, payer] ⟨⟨[0, 0]
     vault_in rfl ?_ ?_ ⟨rfl, rfl, by decide⟩ ⟨by decide +kernel, by decide +kernel⟩ 255 vault_is.2
     (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl (by decide +kernel) (by decide +kernel)
     p.1 p.2
-  · refine ⟨⟨by decide +kernel, by decide +kernel, .inr (by decide +kernel)⟩, ?_, ?_, ?_, ?_⟩
+  · refine ⟨⟨by decide +kernel, by decide +kernel, .inl (by decide +kernel)⟩, ?_, ?_, ?_, ?_⟩
     all_goals decide +kernel
   · refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_, fun _ => ?_⟩, rfl, rfl, ?_, ?_, ?_, ⟨255, vault_is.2⟩, ?_, ?_⟩
     all_goals decided
@@ -33,7 +33,7 @@ theorem to_withBoth : Leads withDex (initMetas otherDex otherVault) [otherDex, p
     ⟨by decide +kernel, by decide +kernel⟩ 253 otherVault_is
     (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl (by decide +kernel) (by decide +kernel)
     p.1 p.2
-  · refine ⟨⟨by decide +kernel, by decide +kernel, .inr (by decide +kernel)⟩, ?_, ?_, ?_, ?_⟩
+  · refine ⟨⟨by decide +kernel, by decide +kernel, .inl (by decide +kernel)⟩, ?_, ?_, ?_, ?_⟩
     all_goals decide +kernel
   · refine ⟨rfl, ?_, rfl, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_, fun _ => ?_⟩, rfl, rfl, ?_, ?_, ?_, ⟨253, otherVault_is⟩, ?_, ?_⟩
     all_goals decided

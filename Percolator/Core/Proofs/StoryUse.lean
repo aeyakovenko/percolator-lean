@@ -30,7 +30,7 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit
 /-! ### `Headline` -/
 
 /-- 0 -/
-example : VaultUsable (chain old) dex ∧ VaultCovers (chain old) program dex (dexAt (chain old) dex).vaultPda :=
+example : VaultIsThere (chain old) dex ∧ VaultCovers (chain old) program dex (dexAt (chain old) dex).vaultPda :=
   (Proofs.Never.staysSane _ _ _ shown0.1 shown0.2.1).2 shown0.2.2.1
 
 /-- 1a -/

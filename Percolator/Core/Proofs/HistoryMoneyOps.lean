@@ -238,9 +238,9 @@ theorem setPortfolioMatcher : OpMoney IxOp.setPortfolioMatcher := by
 /-- A closed record sends its SOL to an account that may be the vault; it stays the same token account. -/
 private theorem vault_paid {a b : ChainAcct} (same : b = { a with lamports := b.lamports })
     (more : a.lamports.toNat ≤ b.lamports.toNat) : SameVault a b := by
-  refine ⟨fun init => ?_, ?_, ?_, ?_, ?_, ?_, fun funded zero => funded ?_⟩
+  refine ⟨fun live => ?_, ?_, ?_, ?_, ?_, ?_, fun funded zero => funded ?_⟩
   · rw [same]
-    exact init
+    exact live
   iterate 5 (rw [same]; rfl)
   rw [zero] at more
   exact UInt64.toNat_inj.mp (Nat.le_zero.mp more)

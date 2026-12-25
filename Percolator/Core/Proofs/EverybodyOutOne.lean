@@ -27,7 +27,7 @@ structure Payable (c : Chain) (pid dex vault : Pubkey) : Prop where
   named : vaultOf c dex = vault
   sane : Sane c pid dex
   backed : VaultCovers c pid dex vault
-  usable : Headline.VaultUsable c dex
+  usable : Headline.VaultIsThere c dex
   lives : (c.acctOrEmpty vault).lamports ≠ 0
   address : CanonicalBump (InitDex.vaultSeeds dex) pid vault (dexAt c dex).vaultBump
   order : TokenInOrder c dex
@@ -138,12 +138,12 @@ private theorem works {c : Chain} {pid dex vault p to : Pubkey} (ready : Payable
     unfold vaultOf at covered
     rw [Booked.tokens_eq (.inl usable.1.1)] at covered
     rw [Booked.tokens_eq (.inl can.token.1.1)] at room
-    obtain ⟨⟨owner, size, state⟩, mint, authority, delegate, -, plain⟩ := usable
+    obtain ⟨⟨owner, size, -⟩, mint, authority, delegate, -, plain⟩ := usable
     obtain ⟨⟨owner', size', state'⟩, mint', plain'⟩ := can.token
     obtain ⟨mintOwner, mintSize, mintState, decimals⟩ := order.mint
     exact {
       srcOwner := owner, mintOwner, dstOwner := owner', srcSize := size, mintSize, dstSize := size'
-      mintInit := mintState, mintDecimals := decimals, srcInit := state, dstInit := state', srcMint := mint
+      mintInit := mintState, mintDecimals := decimals, srcInit := order.unfrozen, dstInit := state', srcMint := mint
       dstMint := mint', srcNative := plain, dstNative := plain', srcAuthority := authority
       noMatchingDelegate := .inl fun one => absurd (delegate.symm.trans one) (by decide)
       debit := covered, credit := room, srcNonExec := order.vault, dstNonExec := can.lives.2 }
@@ -202,7 +202,7 @@ theorem one_leaves {c : Chain} {pid dex vault p to : Pubkey} (ready : Payable c 
   rw [← vaultIs] at lives backed address ⊢
   have usable_ := usable
   obtain ⟨init, -, -, delegate, -, plain⟩ := usable
-  change (d.c.acctOrEmpty (vaultOf d.c d.dex.key)).isInitSplTokenV1 at init
+  change IsLiveSplAccount (d.c.acctOrEmpty (vaultOf d.c d.dex.key)) at init
   change (d.c.acctOrEmpty (vaultOf d.c d.dex.key)).splDelegateOpt = 0 at delegate
   change (d.c.acctOrEmpty (vaultOf d.c d.dex.key)).splIsNative = 0 at plain
   rw [← vaultIs] at init delegate plain
@@ -229,22 +229,24 @@ theorem one_leaves {c : Chain} {pid dex vault p to : Pubkey} (ready : Payable c 
   have livesNow := vault.funded lives
   refine ⟨d, rfl, rfl, rfl, rfl, rfl, signs, amount, ok, ⟨?_, vaultNow, Withdraw.keepsSane d ok _ sane,
     Booked.balanced_keeps (List.nodup_cons.mpr ⟨List.not_mem_nil, .nil⟩) (Withdraw.theMoneyIsThere d ok funded).1
-      backed, ?_, livesNow, dexNow ▸ address, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, others⟩
+      backed, ?_, livesNow, dexNow ▸ address, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, others⟩
   · unfold DexOf at dexIs ⊢
     rwa [dexSame]
-  · unfold Headline.VaultUsable at usable_ ⊢
+  · unfold Headline.VaultIsThere at usable_ ⊢
     unfold vaultOf at vaultIs
     dsimp only at usable_ ⊢
     rw [dexNow]
     rw [← vaultIs] at usable_ ⊢
     obtain ⟨init, mint, owner, delegate, close, native⟩ := usable_
-    exact ⟨vault.init init, vault.mint.trans mint, vault.owner.trans owner, vault.delegate.trans delegate,
+    exact ⟨vault.live init, vault.mint.trans mint, vault.owner.trans owner, vault.delegate.trans delegate,
       vault.close.trans close, vault.native.trans native⟩
   · dsimp only
     rw [dexNow, mintSame]
     exact order.mint
   · rw [vaultNow]
     exact no_program ok (vaultIs ▸ order.vault) livesNow
+  · rw [vaultNow]
+    exact ((moved.sourceByOwner delegate).2.2.2 108 (by omega)).trans (vaultIs ▸ order.unfrozen)
   · exact fun k => sizes_stay ok moved others k ▸ order.sizes k
   · rw [d.after_eq ok]
     unfold removeEmptied Attempt.committed
