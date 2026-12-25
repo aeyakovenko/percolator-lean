@@ -81,3 +81,5 @@ cert-scale-2
 meaning-arith
 cert-walk
 mono-sp
+stack-cell-alloc-wip
+lsvm-220
