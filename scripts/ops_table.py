@@ -48,7 +48,7 @@ ROWS = [
     ((6, 8, 24), 'pay in: collateral, insurance, buffer', 'PayIn', 'Deposit'),
     ((7,), 'withdraw collateral', 'WithdrawCollateral', 'WithdrawCollateral'),
     ((9, 25, 21), 'take out insurance, buffer or reward', 'PotPayout', 'PotPayout ClaimReward'),
-    ((10, 12), 'refresh a portfolio, close broke positions', 'Portfolio', 'PortfolioWalk PortfolioProgram'),
+    ((10, 12), 'refresh a portfolio, close broke positions', 'Portfolio', 'PortfolioWalk'),
     ((11, 23), 'trade: two signers, or a matcher', 'TradeOp11 TradeOp23', 'Trade TradeWithMatcher'),
     ((15,), 'take a position over', 'Takeover', 'TakeoverProgram'),
     ((13,), 'clear a dead position', 'ClearPosition', 'ClearPosition'),
@@ -92,7 +92,7 @@ def definitions(files, module):
                 mine = '.'.join(spaces).startswith('Percolator.' + module.split('.')[0])
                 (own if mine else out).setdefault(m[1].split('.')[-1], []).append(text[m.end():stop])
                 if spaces:          # `Deposit.insuranceEntry` and `PotPayout.insuranceEntry` are two
-                    last = spaces[-1].split('.')[-1] + '.' + m[1].split('.')[-1]
+                    last = '.'.join('.'.join([*spaces, m[1]]).split('.')[-2:])
                     qualified.setdefault(last, []).append(text[m.end():stop])
                 if text is files.get(module):
                     local.setdefault(m[1].split('.')[-1], []).append(text[m.end():stop])

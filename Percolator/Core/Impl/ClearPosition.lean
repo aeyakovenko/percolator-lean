@@ -2,7 +2,6 @@ import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.DslLoop
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
 import LeanSVM.Verify.DslArith
 import Percolator.Records
@@ -116,7 +115,5 @@ open Clear in
     else Portfolio.set [.capital n.capital, .totalLockedMm n.totalLocked, .totalMm n.totalMm, .totalIm n.totalIm]
       (placeAfter s .nil)
   event := fun s slot _ => ⟨13, slot, s.units, 0, 0⟩
-
-def clearEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly clear LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.Core.Impl.ClearPosition

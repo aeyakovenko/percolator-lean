@@ -1,4 +1,4 @@
-import Percolator.Core.Impl.TradeWithMatcherPointers
+import Percolator.Core.Compiled.Trade
 import LeanSVM.Verify.OfferCallProof
 import LeanSVM.Verify.OfferCallCopy
 

@@ -1,14 +1,13 @@
 import Percolator.Core.Impl.TradeWithMatcher
 import Percolator.Core.Impl.Trade
 import LeanSVM.Verify.OfferCallRun
-import LeanSVM.Compiler.CertifyDriver
 
 /-!
-# Op 23, as compiled
+# Ops 11 and 23, as compiled
 
 Written by hand for the compiler. Each calculation here copies what it needs into its room on the stack and does what
-its plain twin in `TradeWithMatcher` says; nothing in here has to be read. The proofs of that are to land with this
-file.
+its plain twin in `Impl/Trade.lean` or `Impl/TradeWithMatcher.lean` says: `Trade.direct` in `Proofs/TradeSigned.lean`
+and `TradeWithMatcher.compiled` in `Proofs/TradeWithMatcher.lean`. Nothing in here has to be read.
 -/
 set_option autoImplicit false
 

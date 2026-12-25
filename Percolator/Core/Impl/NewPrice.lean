@@ -3,7 +3,6 @@ import LeanSVM.Verify.DslArith
 import LeanSVM.Verify.DslBranch
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
 import Percolator.Records
 import Percolator.Core.Impl.Funding
@@ -118,7 +117,5 @@ open Oracle in
     [.kLong m.kLong, .kShort m.kShort, .remLong m.remLong, .remShort m.remShort,
       .fundingOwed m.owed, .markPrice s.price, .lastOracleSlot now]
   event := fun s now _ => ⟨4, now, s.price, 0, 0⟩
-
-def priceEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly newPrice LeanSVM.getClockSlot 1 input
 
 end Percolator.Core.Impl.NewPrice

@@ -1,7 +1,6 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DslArith
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.ExactAccounts
 import LeanSVM.Verify.HandlerForm
 import Percolator.Records
 
@@ -105,7 +104,5 @@ open Create in
   fields   := fun i s now next =>
     if i = 0 then Dex.set [.nextMarketId next] else Rec.Market.init (marketOf s now)
   event    := fun s now _ => ⟨IxOp.createMarket.toUInt64, now, s.number, 0, 0⟩
-
-def createEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly create LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.Core.Impl.CreateMarket

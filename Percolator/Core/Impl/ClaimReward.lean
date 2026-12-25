@@ -40,7 +40,4 @@ open PotPayout in
   event    := fun v _ _ => ⟨IxOp.claimReward.toUInt64, v.amount, 0, 0, 0⟩
   after    := splAfter payment
 
-def claimEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly claim LeanSVM.getClockSlot PErr.aliasedAccounts input
-
 end Percolator.Core.Impl.ClaimReward

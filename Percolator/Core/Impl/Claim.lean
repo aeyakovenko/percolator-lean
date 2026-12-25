@@ -1,7 +1,6 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
 import LeanSVM.Verify.DslArith
 import Percolator.Records
@@ -66,7 +65,5 @@ The position holds no locked margin: a flat position never does (`Audit.Position
     else Rec.Portfolio.Put.writes (.capital n.capital)
       (Rec.Leg.initAt v.base ⟨0, 0, 0, 0, 0, Pubkey.zero, 0, 0, 0, 0, 0, 0⟩)
   event := fun v slot _ => ⟨17, slot, v.gain, 0, 0⟩
-
-def claimEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly claim LeanSVM.getClockSlot 1 input
 
 end Percolator.Core.Impl.Claim

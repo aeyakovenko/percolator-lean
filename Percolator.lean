@@ -109,6 +109,7 @@ import Percolator.Incentives.Proofs.VetoWeightWorks
 import Percolator.Incentives.Records
 import Percolator.CommitTx
 import Percolator.Verify.TypedCertifiedPropAmm
+import Percolator.Verify.ImplCheck.Core
 import Percolator.Verify.ImplCheck.EwmaOracle
 import Percolator.Verify.ImplCheck.Governance
 import Percolator.Verify.ImplCheck.Incentives
@@ -252,7 +253,6 @@ import Percolator.Core.Proofs.PortfolioKeeps
 import Percolator.Core.Proofs.PortfolioRoom
 import Percolator.Core.Proofs.PortfolioPasses
 import Percolator.Core.Proofs.PortfolioWorks
-import Percolator.Core.Impl.PortfolioProgram
 import Percolator.Core.Audit.Portfolio
 import Percolator.Core.Proofs.PortfolioRan
 import Percolator.Core.Proofs.PortfolioMoney

@@ -29,7 +29,7 @@ open Percolator Percolator.Core
 open LeanSVM.Verify.CheckedDispatch
 open Percolator.Core.Impl Percolator.Core.Audit Percolator.Core.Audit.Positions
 def expectedElfSize : Nat := 265912
-def expectedSha256Hex : String := "02ac408ab31285572d2da7a64c628ac7b5432a99470f1c15376c1e3853fc26bf"
+def expectedSha256Hex : String := "c097679c158d55f2635958a0e56dfeea1d002f8550db669dcbed97aa1aeaa3de"
 theorem entry_ok_iff {input : Ptr} {s post : SvmState} :
     SolanaM.runEntry (Core.program input) s = (0, post) ↔ Core.program input s = .ok () post :=
   runEntry_ok_iff

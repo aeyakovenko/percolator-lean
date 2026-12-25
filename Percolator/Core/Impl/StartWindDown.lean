@@ -1,6 +1,5 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DslGenericEntry
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
 import Percolator.Records
 
@@ -34,7 +33,5 @@ open Down in
   compute := fun v slot => Scalar.require (v.last <= slot && v.maxAge < slot - v.last) PErr.oracleNotStale
   fields := fun _ v _ _ => Market.set [.header STATUS_WINDDOWN v.reserved v.maxFrontBps]
   event := fun v slot _ => ⟨14, slot, v.last, 0, 0⟩
-
-def windDownEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly windDown LeanSVM.getClockSlot 1 input
 
 end Percolator.Core.Impl.StartWindDown

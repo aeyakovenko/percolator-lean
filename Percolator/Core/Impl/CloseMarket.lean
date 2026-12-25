@@ -1,8 +1,7 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.DispatchRows
-import LeanSVM.Verify.HandlerCloses
+import LeanSVM.Verify.HandlerClosesForm
 import LeanSVM.Verify.HandlerForm
 import Percolator.Records
 
@@ -39,7 +38,5 @@ nothing is lent (`Sane`). -/
 
 @[inline] def closeMarket (now : UInt64) : Handler 1 (Fin CloseMarket.count) 1 Unit Unit :=
   (closeMarketBase now).closes 0 CloseMarket.dest
-
-def closeMarketEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly closeMarket LeanSVM.getClockSlot 1 input
 
 end Percolator.Core.Impl.CloseMarket

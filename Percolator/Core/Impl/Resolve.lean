@@ -1,7 +1,6 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
 import Percolator.Records
 import Percolator.Core.Impl.HandOn
@@ -47,7 +46,5 @@ open Resolve in
       .resolvedNum (if v.pool < v.gains then v.pool else v.gains), .resolvedDen v.gains, .realizedPool h.pool,
       .insurance h.insurance, .buffer h.buffer, .rewardAccrued h.rewards]
   event := fun v slot _ => ⟨16, slot, v.gains, 0, 0⟩
-
-def resolveEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly resolve LeanSVM.getClockSlot 1 input
 
 end Percolator.Core.Impl.Resolve

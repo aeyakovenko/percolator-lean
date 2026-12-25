@@ -1,7 +1,5 @@
-import LeanSVM.Compiler.CertifyDriver
 import LeanSVM.Program
 import LeanSVM.Verify.CreateHandlerForm
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.DslPubkeyQuery
 import Percolator.Records
 
@@ -10,7 +8,7 @@ import Percolator.Records
 
 Op 0: the dex record and its vault. The vault is a new token account of the mint at the one address of `"dvlt"` and the
 dex, and it is its own authority. Accounts: dex, payer, mint, vault, token program, System program. Data:
-`[0, allowFreeze]`. The sentences are in `Percolator.Core.Audit.InitDex`. Nothing dispatches to this file.
+`[0, allowFreeze]`. The sentences are in `Percolator.Core.Audit.InitDex`.
 -/
 set_option autoImplicit false
 
@@ -77,19 +75,5 @@ structure InitDexRead where
     Scalar.require (v.allowFreeze != 0 || v.freezeTag == 0) Err.invalidAccountData
   fields := fun _ v _ _ => newDex signer.bump v
   event := fun _ slot _ => ⟨0, slot, 0, 0, 0⟩
-
-def initDexBody (input : Ptr) : SolanaM Unit :=
-  unroll_entry (Handler.createAccountEntry (.token dexVault) initDex (input := input))
-
-/-- Exactly the six accounts: any other number is refused. -/
-def initDexEntry (input : Ptr) : SolanaM Unit :=
-  CheckedDispatch.exactly InitDexAcc.count initDexBody (input := input)
-
-#eval show Lean.Elab.Command.CommandElabM Unit from do
-  match LeanSVM.Compiler.compileEntrypointCertifiedStrict (← Lean.getEnv) ``initDexEntry with
-  | .ok res =>
-    if !res.lowerValid || res.heapBytes != 0 then throwError "initDexEntry: {res.lowerValid} {res.heapBytes}"
-    IO.println s!"[STRICT-CERT OK] initDexEntry: insns={res.insnCount}"
-  | .error err => throwError "initDexEntry does not certify: {err}"
 
 end Percolator.Core.Impl

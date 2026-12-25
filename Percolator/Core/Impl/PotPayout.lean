@@ -1,7 +1,6 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
 import LeanSVM.Verify.VerifiedCpiHandler
 import Percolator.Records
@@ -81,11 +80,5 @@ open PotPayout in
 @[inline] def buffer (now : UInt64) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 :=
   withdraw IxOp.withdrawBuffer (keyIsZero (Market.q.bufferAuth mkt))
     (same (Market.q.bufferAuth mkt) (.account auth)) (Market.q.buffer mkt) (fun v => Market.set [.buffer v]) now
-
-def insuranceEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly insurance LeanSVM.getClockSlot PErr.aliasedAccounts input
-
-def bufferEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly buffer LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.Core.Impl.PotPayout

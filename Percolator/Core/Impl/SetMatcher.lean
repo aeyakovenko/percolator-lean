@@ -1,7 +1,6 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
 import Percolator.Records
 
@@ -28,7 +27,5 @@ open SetMatcher in
   compute := fun _ _ => Pure.pure ()
   fields := fun _ matcher _ _ => Portfolio.set [.matcherCtx matcher]
   event := fun _ slot _ => ⟨22, slot, 0, 0, 0⟩
-
-def setMatcherEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly setMatcher LeanSVM.getClockSlot 1 input
 
 end Percolator.Core.Impl.SetMatcher

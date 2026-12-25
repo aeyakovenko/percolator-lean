@@ -141,7 +141,7 @@ theorem read_outside (i : Nat) : ∀ (fs : Contract.Words) (d : ByteArray), i < 
       rfl
     · exact ite_eq_right (by omega)
 
-theorem zero_offsets : ∀ (n : Nat) (off : UInt64), off.toNat + 8 * n < 2 ^ 64 → ∀ f ∈ zeroWordList n off,
+theorem zero_offsets : ∀ (n : Nat) (off : UInt64), off.toNat + 8 * n < 2 ^ 64 → ∀ f ∈ Writes.zeroWordList off n [],
     off.toNat ≤ f.1.toNat ∧ f.1.toNat + 8 ≤ off.toNat + 8 * n ∧ f.2 = 0
   | 0, _, _, _, h => nomatch h
   | n + 1, off, small, f, h => by
@@ -155,7 +155,7 @@ theorem zero_offsets : ∀ (n : Nat) (off : UInt64), off.toNat + 8 * n < 2 ^ 64 
 
 theorem read_zeroed (i : Nat) : ∀ (n : Nat) (off : UInt64) (d : ByteArray), off.toNat + 8 * n < 2 ^ 64 →
     off.toNat ≤ i → i < off.toNat + 8 * n → i < d.size →
-    byteArrayRead (DslLifecycle.applyWordsBytes d (zeroWordList n off)) i = 0
+    byteArrayRead (DslLifecycle.applyWordsBytes d (Writes.zeroWordList off n [])) i = 0
   | 0, _, _, _, low, high, _ => by omega
   | n + 1, off, d, small, low, high, inside => by
     have size : (patch d off.toNat (u64ToLeBytes 0)).size = d.size := patch_size _ _ _
@@ -163,7 +163,7 @@ theorem read_zeroed (i : Nat) : ∀ (n : Nat) (off : UInt64) (d : ByteArray), of
       rw [UInt64.toNat_add]
       exact Nat.mod_eq_of_lt (show off.toNat + 8 < 2 ^ 64 by omega)
     change byteArrayRead (DslLifecycle.applyWordsBytes (patch d off.toNat (u64ToLeBytes 0))
-      (zeroWordList n (off + 8))) i = 0
+      (Writes.zeroWordList (off + 8) n [])) i = 0
     by_cases later : off.toNat + 8 ≤ i
     · exact read_zeroed i n (off + 8) _ (by omega) (by omega) (by omega) (size.symm ▸ inside)
     · rw [read_outside i _ _ (size.symm ▸ inside)]
@@ -179,7 +179,7 @@ theorem read_zeroed (i : Nat) : ∀ (n : Nat) (off : UInt64) (d : ByteArray), of
 
 /-- The words of Op 5: the places are zeroed, then the header is written. -/
 theorem empty_words (s : Impl.NewPortfolio.Seen) : (emptyPortfolio s).words =
-    zeroWordList 96 Rec.Portfolio.size ++
+    Writes.zeroWordList Rec.Portfolio.size 96 [] ++
       (Rec.Portfolio.init { (default : Rec.Portfolio) with dex := s.dexKey, owner := s.ownerKey }).words := rfl
 
 theorem header_fits (r : Rec.Portfolio) (n : Nat) (big : 136 ≤ n) :
@@ -203,7 +203,8 @@ theorem emptied_header (d : ByteArray) (s : Impl.NewPortfolio.Seen) (size : d.si
     Rec.Portfolio.readBytes (emptied d s) =
       { (default : Rec.Portfolio) with dex := s.dexKey, owner := s.ownerKey } := by
   rw [emptied, empty_words, DslLifecycle.applyWordsBytes_append]
-  have big : Rec.Portfolio.size.toNat ≤ (DslLifecycle.applyWordsBytes d (zeroWordList 96 Rec.Portfolio.size)).size := by
+  have big : Rec.Portfolio.size.toNat ≤
+      (DslLifecycle.applyWordsBytes d (Writes.zeroWordList Rec.Portfolio.size 96 [])).size := by
     rw [DslLifecycle.applyWordsBytes_size, size]
     decide
   exact Rec.Portfolio.readBytes_init _ _ big
@@ -212,7 +213,7 @@ theorem emptied_places (d : ByteArray) (s : Impl.NewPortfolio.Seen) (size : d.si
     (low : 136 ≤ i) : byteArrayRead (emptied d s) i = 0 := by
   by_cases high : i < 904
   · rw [emptied, empty_words, DslLifecycle.applyWordsBytes_append]
-    have inside : i < (DslLifecycle.applyWordsBytes d (zeroWordList 96 Rec.Portfolio.size)).size := by
+    have inside : i < (DslLifecycle.applyWordsBytes d (Writes.zeroWordList Rec.Portfolio.size 96 [])).size := by
       rw [DslLifecycle.applyWordsBytes_size, size]
       exact high
     rw [read_outside i _ _ inside]

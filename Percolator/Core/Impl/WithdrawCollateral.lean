@@ -1,6 +1,7 @@
+import LeanSVM.Verify.HandlerForm
 import LeanSVM.Svm.AccountsMacro
-import LeanSVM.Verify.TransactionHandler
-import Percolator.Core.Impl.Position
+import LeanSVM.Verify.QueryShared
+import Percolator.Core.Compiled.Places
 import Percolator.Records
 
 /-! Core Op 7: the owner takes free money out of a portfolio. -/
@@ -40,6 +41,10 @@ open Withdraw
   Scalar.require (all >= v.margin) PErr.insufficientMargin
   return free
 
+/-- Every open position of the portfolio is ready. -/
+@[inline, dsl_unroll] def positionsReady {ι : Type} {l : Nat} (pfl : ι) (now : UInt64) : Query ι l Unit :=
+  Query.shared pfl (placesSpec now) (placesRun now) (placesRun_eq now)
+
 /-- Op 7. Data: `[7, amount : u64]`. -/
 @[inline] def withdraw (now : UInt64) : Handler 1 (Fin Withdraw.count) 9 Seen UInt64 where
   targets  := fun _ => pfl
@@ -64,7 +69,5 @@ open Withdraw
   fields   := fun _ _ _ free => Portfolio.set [.capital free]
   event    := fun v _ _ => ⟨IxOp.withdrawCollateral.toUInt64, v.amount, 0, 0, 0⟩
   after    := splAfter payment
-
-def withdrawEntry (input : Ptr) : SolanaM Unit := dsl_entry withdraw LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.Core.Impl.Withdraw

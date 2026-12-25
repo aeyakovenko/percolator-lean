@@ -1,7 +1,6 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.DispatchRows
 import LeanSVM.Verify.HandlerForm
 import LeanSVM.Verify.VerifiedCpiHandler
 import Percolator.Records
@@ -86,14 +85,5 @@ open Deposit in
 @[inline] def buffer (now : UInt64) : Handler 1 (Fin Deposit.count) 9 Seen UInt64 :=
   pay IxOp.depositBuffer (Market.account { writable := true }) (same (Market.q.dex goal) (.account dex))
     notResolved (Market.q.buffer goal) (fun v => Market.set [.buffer v]) now
-
-def collateralEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly collateral LeanSVM.getClockSlot PErr.aliasedAccounts input
-
-def insuranceEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly insurance LeanSVM.getClockSlot PErr.aliasedAccounts input
-
-def bufferEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly buffer LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.Core.Impl.Deposit

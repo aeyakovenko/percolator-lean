@@ -31,7 +31,7 @@ The call runs in this order.
 5. At the end (`atEnd`): each side's free money is settled, locks are filled up, and each side is checked once
    (`TradeFill.Purse.check`).
 
-The compiled program is in `TradeWithMatcherPointers`.
+The compiled program is in `Compiled/Trade.lean`.
 -/
 set_option autoImplicit false
 

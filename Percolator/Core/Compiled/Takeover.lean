@@ -1,11 +1,12 @@
 import Percolator.Core.Impl.TakeoverProgram
-import Percolator.Core.Impl.TradeWithMatcherPointers
+import Percolator.Core.Compiled.Trade
 
 /-!
 # Op 15, as compiled
 
 Written by hand for the compiler. Each calculation here copies what it needs into its room on the stack and does what
-its plain twin in `TakeoverProgram` says; nothing in here has to be read.
+its plain twin in `Impl/TakeoverProgram.lean` says: `TakeoverProgram.direct` in `Proofs/TakeoverDirect.lean`. Nothing in
+here has to be read.
 -/
 set_option autoImplicit false
 

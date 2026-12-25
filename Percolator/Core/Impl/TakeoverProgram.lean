@@ -21,7 +21,7 @@ The call runs in this order.
 3. The one market that is asked for (`stepCalc`, by `Takeover.takeOver`).
 4. At the end (`atEnd`): records with nothing in them are erased, and the two headers are written.
 
-The compiled program is in `TakeoverProgramPointers`.
+The compiled program is in `Compiled/Takeover.lean`.
 -/
 set_option autoImplicit false
 

@@ -1,9 +1,8 @@
 import LeanSVM.Svm.AccountsMacro
 import LeanSVM.Verify.DslGenericEntry
 import LeanSVM.Verify.DslPubkeyQuery
-import LeanSVM.Verify.DispatchRows
+import LeanSVM.Verify.DslWritesExt
 import LeanSVM.Verify.HandlerForm
-import Percolator.Core.Impl.ZeroWrites
 import Percolator.Records
 
 /-! Core Op 5: a trader makes an empty portfolio. -/
@@ -33,8 +32,8 @@ structure Seen where
 
 /-- Every place becomes empty, then the header is written. -/
 @[inline] def emptyPortfolio (s : Seen) : Writes :=
-  zeroWrites ((Portfolio.accountSize - Portfolio.size) / 8).toNat (by decide)
-    (Portfolio.init { (default : Portfolio) with dex := s.dexKey, owner := s.ownerKey }) Portfolio.size
+  Writes.putZeroWords Portfolio.size ((Portfolio.accountSize - Portfolio.size) / 8) <|
+    Portfolio.init { (default : Portfolio) with dex := s.dexKey, owner := s.ownerKey }
 
 open Init in
 /-- Op 5. -/
@@ -48,7 +47,5 @@ open Init in
   compute := fun _ _ => pure ()
   fields := fun _ s _ _ => emptyPortfolio s
   event := fun _ slot _ => ⟨5, slot, 0, 0, 0⟩
-
-def initEntry (input : Ptr) : SolanaM Unit := dsl_entry exactly init LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 end Percolator.Core.Impl.NewPortfolio

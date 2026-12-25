@@ -1,3 +1,4 @@
+import Percolator.Core.Impl.WithdrawCollateral
 import Percolator.Core.Impl.Position
 import Percolator.Core.Proofs.Words
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Core.Impl LeanSVM.Verify.DslArith
@@ -313,18 +314,15 @@ theorem placeReady_iff {x : Inputs Unit} {now start : UInt64} {j : Nat}
   · rename_i closed
     exact ⟨fun _ isOpen => absurd isOpen closed, fun _ => rfl⟩
 
-private theorem onePlace_eval (now start : UInt64) (x : Inputs Unit) :
-    (onePlace now start).eval x = (placeReady (l := 0) () now start).eval x := rfl
-
 /-- Every open position of the portfolio is ready. -/
 theorem positionsReady_iff {ι : Type} {l : Nat} {x : Inputs ι} {pfl : ι} {now : UInt64} :
-    (positionsReady (l := l) pfl now).eval x = .ok () ↔
+    (Impl.Withdraw.positionsReady (l := l) pfl now).eval x = .ok () ↔
       ∀ j < MAX_LEGS.toNat, isOpen (Audit.positionIn (x.acct pfl).data j) = true →
         HasReadyMarket now x.pid x.rest (Audit.positionIn (x.acct pfl).data j) := by
   have p {j : Nat} (hj : j < 8) {start : UInt64} (hs : start = Rec.Portfolio.placeOff (UInt64.ofNat j)) :=
-    placeReady_iff (x := Impl.onlyInputs x pfl) (now := now) hj hs
-  change (placesSpec now).eval (Impl.onlyInputs x pfl) = _ ↔ _
-  simp only [placesSpec, query_bind, exists_unit, onePlace_eval]
+    placeReady_iff (x := Query.onlyInputs x pfl) (now := now) hj hs
+  change (placesSpec now).eval (Query.onlyInputs x pfl) = _ ↔ _
+  simp only [placesSpec, query_bind, exists_unit]
   rw [p (j := 0) (start := Rec.Portfolio.placeOff 0) (by decide) rfl,
     p (j := 1) (start := Rec.Portfolio.placeOff 1) (by decide) rfl,
     p (j := 2) (start := Rec.Portfolio.placeOff 2) (by decide) rfl,
@@ -367,7 +365,7 @@ private theorem positionReady_bounded {ι : Type} {l : Nat} {x : Inputs (Option 
        split)
 
 private theorem placesSpec_bounded {x : Inputs Unit} {now : UInt64}
-    (each : ∀ j < 8, (onePlace now (Rec.Portfolio.placeOff (UInt64.ofNat j))).bounded x) :
+    (each : ∀ j < 8, (placeReady (l := 0) () now (Rec.Portfolio.placeOff (UInt64.ofNat j))).bounded x) :
     (placesSpec now).bounded x := by
   unfold placesSpec
   exact bound_bind (each 0 (by decide)) fun _ => bound_bind (each 1 (by decide)) fun _ =>
@@ -397,19 +395,15 @@ private theorem placeReady_bounded {x : Inputs Unit} {now start : UInt64} {j : N
     exact h
   · trivial
 
-private theorem onePlace_bounded (now start : UInt64) (x : Inputs Unit) :
-    (onePlace now start).bounded x = (placeReady (l := 0) () now start).bounded x := rfl
-
 private theorem positionsReady_bounded_eq {ι : Type} {l : Nat} (x : Inputs ι) (pfl : ι) (now : UInt64) :
-    (positionsReady (l := l) pfl now).bounded x = (placesSpec now).bounded (Impl.onlyInputs x pfl) := rfl
+    (Impl.Withdraw.positionsReady (l := l) pfl now).bounded x = (placesSpec now).bounded (Query.onlyInputs x pfl) := rfl
 
 /-- All reads of the check stay inside the portfolio and the market. -/
 theorem positionsReady_bounded {ι : Type} {l : Nat} {x : Inputs ι} {pfl : ι} {now : UInt64}
     (size : UInt64.ofNat (x.acct pfl).data.size = Rec.Portfolio.accountSize) :
-    (positionsReady (l := l) pfl now).bounded x := by
+    (Impl.Withdraw.positionsReady (l := l) pfl now).bounded x := by
   rw [positionsReady_bounded_eq]
   refine placesSpec_bounded fun j hj => ?_
-  rw [onePlace_bounded]
   exact placeReady_bounded hj rfl size
 
 end Percolator.Core.Proofs

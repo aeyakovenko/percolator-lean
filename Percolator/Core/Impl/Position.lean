@@ -2,7 +2,7 @@ import Percolator.Core.Impl.Portfolio
 import Percolator.Records
 import LeanSVM.Verify.DslArith
 import LeanSVM.Verify.DslGenericEntry
-import LeanSVM.Verify.QueryTrailingDecode
+import LeanSVM.Verify.QueryTrailing
 
 /-!
 # One position of a portfolio, checked against its market
@@ -66,86 +66,15 @@ variable {ι : Type} {l : Nat}
       (Rec.Market.account {}) (positionReady pfl now start))
     (Query.pure ())
 
-/-! ### One compiled copy for all eight places -/
-
-/-- Only account `i` and the accounts after the declared ones. -/
-@[inline, dsl_unroll] def onlyCursor (p : Cursor ι) (i : ι) : Cursor Unit :=
-  ⟨fun _ => p.slot i, ⟨0, 0⟩, p.pid, p.rest⟩
-def onlyInputs (x : Inputs ι) (i : ι) : Inputs Unit :=
-  ⟨fun _ => x.key i, fun _ => x.acct i, fun _ => x.writable i, fun _ => x.signer i, ByteArray.empty, x.pid, x.rest⟩
-
-theorem decodes_only {x : Inputs ι} {p : Cursor ι} {s : SvmState} (h : Decodes l x p s) (i : ι) :
-    Decodes 0 (onlyInputs x i) (onlyCursor p i) s where
-  key k fit := by
-    cases k with
-    | program => exact h.key .program trivial
-    | account _ => exact h.key (.account i) trivial
-    | owner _ => exact h.key (.owner i) trivial
-    | field _ o => exact h.key (.field i o) fit
-  writable _ := h.writable i
-  signer _ := h.signer i
-  size _ := h.size i
-  byte _ := h.byte i
-  tag _ := h.tag i
-  word _ := h.word i
-  arg o fit := by omega
-  ixLen := rfl
-  argByteAt o fit := by
-    change o.toNat + 1 ≤ 0 at fit
-    omega
-  argAt o fit := by
-    change o.toNat + 8 ≤ 0 at fit
-    omega
-  lamports _ := h.lamports i
-  restCount := h.restCount
-  restWalk := h.restWalk
-
-/-- `spec` about account `i`, where the program calls the one compiled copy `run`. -/
-@[inline, dsl_unroll] def shared {α : Type} (i : ι) (spec : Query Unit 0 α)
-    (run : (account pid first count : UInt64) → SolanaM α)
-    (same : ∀ a pid first count, run a pid first count = spec.run ⟨fun _ => a, ⟨0, 0⟩, pid, ⟨first, count⟩⟩) :
-    Query ι l α :=
-  ⟨fun p => run (p.slot i) p.pid p.rest.start p.rest.count, fun x => spec.eval (onlyInputs x i),
-    fun x => spec.bounded (onlyInputs x i),
-    fun h bound => (congrFun (same ..) _).trans (spec.valid (decodes_only h i) bound)⟩
-
-/-! `placeSpec` and `placesSpec` carry no `dsl_unroll`: where they are used, the program calls the compiled copy. -/
-
-def placeSpec (now start : UInt64) : Query Unit 0 Unit := placeReady () now start
-
-@[noinline] def placeRun (now start pfl pid first count : UInt64) : SolanaM Unit :=
-  unroll_entry_flat [LeanSVM.Math.mulDiv64Ceil]
-    ((placeReady (l := 0) () now start).run ⟨fun _ => pfl, ⟨0, 0⟩, pid, ⟨first, count⟩⟩)
-
-theorem placeRun_eq (now start pfl pid first count : UInt64) :
-    placeRun now start pfl pid first count = (placeSpec now start).run ⟨fun _ => pfl, ⟨0, 0⟩, pid, ⟨first, count⟩⟩ := by
-  unfold placeRun placeSpec
-  exact DslEvent.verifiedBody_eq _ _
-
-@[inline, dsl_unroll] def onePlace (now start : UInt64) : Query Unit 0 Unit :=
-  shared () (placeSpec now start) (placeRun now start) (placeRun_eq now start)
-
-/-- All eight places. -/
+/-- All eight places, for a function that gets only the portfolio and the markets. -/
 def placesSpec (now : UInt64) : Query Unit 0 Unit := do
-  onePlace now (Rec.Portfolio.placeOff 0)
-  onePlace now (Rec.Portfolio.placeOff 1)
-  onePlace now (Rec.Portfolio.placeOff 2)
-  onePlace now (Rec.Portfolio.placeOff 3)
-  onePlace now (Rec.Portfolio.placeOff 4)
-  onePlace now (Rec.Portfolio.placeOff 5)
-  onePlace now (Rec.Portfolio.placeOff 6)
-  onePlace now (Rec.Portfolio.placeOff 7)
-
-@[noinline] def placesRun (now pfl pid first count : UInt64) : SolanaM Unit :=
-  unroll_entry_flat [placesSpec] ((placesSpec now).run ⟨fun _ => pfl, ⟨0, 0⟩, pid, ⟨first, count⟩⟩)
-
-theorem placesRun_eq (now pfl pid first count : UInt64) :
-    placesRun now pfl pid first count = (placesSpec now).run ⟨fun _ => pfl, ⟨0, 0⟩, pid, ⟨first, count⟩⟩ := by
-  unfold placesRun
-  exact DslEvent.verifiedBody_eq _ _
-
-/-- Every open position of the portfolio is ready. -/
-@[inline, dsl_unroll] def positionsReady (pfl : ι) (now : UInt64) : Query ι l Unit :=
-  shared pfl (placesSpec now) (placesRun now) (placesRun_eq now)
+  placeReady () now (Rec.Portfolio.placeOff 0)
+  placeReady () now (Rec.Portfolio.placeOff 1)
+  placeReady () now (Rec.Portfolio.placeOff 2)
+  placeReady () now (Rec.Portfolio.placeOff 3)
+  placeReady () now (Rec.Portfolio.placeOff 4)
+  placeReady () now (Rec.Portfolio.placeOff 5)
+  placeReady () now (Rec.Portfolio.placeOff 6)
+  placeReady () now (Rec.Portfolio.placeOff 7)
 
 end Percolator.Core.Impl

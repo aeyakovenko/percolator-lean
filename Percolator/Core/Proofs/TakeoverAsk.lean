@@ -1,4 +1,4 @@
-import Percolator.Core.Impl.TakeoverProgramPointers
+import Percolator.Core.Compiled.Takeover
 import Percolator.Core.Proofs.TradeAsk
 
 /-!
