@@ -1,6 +1,7 @@
 import Percolator.Core.Audit.Never
 import Percolator.Core.Proofs.BufferRows
 import Percolator.Core.Proofs.LentSteps
+import Percolator.Core.Proofs.LockStep
 import Percolator.Core.Proofs.RowTables
 import Percolator.Core.Proofs.HistoryOps
 
@@ -1284,21 +1285,39 @@ theorem g3_missing {op : UInt8} (r : PortfolioText.Call op) (l : Rec.Leg) (broke
   unfold owes
   omega
 
+/-- A position that is there after a refresh or a closing was there before, with the same market, side and units, and it
+was not broke. -/
+theorem g3_back {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (h : r.Happened)
+    (once : ((positions r.after r.portfolio.key).map (·.marketId)).Nodup) (l' : Rec.Leg)
+    (inside : l' ∈ positions r.after r.portfolio.key) : ∃ l ∈ positions r.c r.portfolio.key, ¬ r.Broke l ∧
+      l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis ∧
+      OnlyMoneyMoved (r.m l) (marketAt r.after l.market) := by
+  obtain ⟨each, back⟩ := Proofs.PortfolioThen.positionsStay r which h
+  obtain ⟨l, member, number, whole, notDone⟩ := back l' inside
+  obtain ⟨moved, stays⟩ := each l member whole
+  obtain ⟨x, x_mem, x_is⟩ := stays notDone
+  have eq : l' = x := Lock.one_per_market.numbered_once once inside x_mem (by rw [x_is]; exact number.symm)
+  refine ⟨l, member, whole, ?_, ?_, ?_, moved⟩ <;> rw [eq, x_is]
+
 /-- A closing takes from the buffer no more than one portfolio owes beyond its own money, rounded up, and afterwards
-that portfolio owes nothing. -/
+that portfolio holds nothing in the market. -/
 theorem closing_pays (dep : Deployment) (dex k : Pubkey) (a b : Chain) (metas : List TxAccMeta)
     (sg : List Pubkey) (data : ByteArray) (calls : List CpiCall)
     (s : Step dep dex k a (.ours metas sg data calls) b) (_key : (marketAt a k).bufferAuth ∉ sg)
     (op : byteArrayRead data 0 = IxOp.liquidate) : (marketAt a k).buffer ≤ (marketAt b k).buffer ∨
-    ∃ p, PortfolioOf a dep.progId dex p ∧ PortfolioOf b dep.progId dex p ∧ short b k p = 0 ∧
+    ∃ p, PortfolioOf a dep.progId dex p ∧ PortfolioOf b dep.progId dex p ∧ held b p k = [] ∧
       (((marketAt a k).buffer.toNat : Int) - (marketAt b k).buffer.toNat) * scale ≤ short a k p + scale := by
-  refine g3_call dep dex k a b metas sg data calls s (.inr op) (Q := fun b =>
+  have saneB : Sane b dep.progId dex := by
+    obtain ⟨e, ne, c₀, history, fresh, old⟩ := s.reached
+    exact (Proofs.Never.reached_sane Proofs.Never.opsStep
+      ⟨e, ne, c₀, _, fresh, path_append old (.entry s.step (.nil _))⟩).2 dex
+  refine g3_call dep dex k a b metas sg data calls s (.inr op) (Q := fun b => Sane b dep.progId dex →
     MarketOf b dep.progId dex k → (marketAt a k).buffer ≤ (marketAt b k).buffer ∨
-      ∃ p, PortfolioOf a dep.progId dex p ∧ PortfolioOf b dep.progId dex p ∧ short b k p = 0 ∧
+      ∃ p, PortfolioOf a dep.progId dex p ∧ PortfolioOf b dep.progId dex p ∧ held b p k = [] ∧
         (((marketAt a k).buffer.toNat : Int) - (marketAt b k).buffer.toNat) * scale ≤ short a k p + scale)
-    (fun r which h pid same _ _ => ?_) s.after
+    (fun r which h pid same _ saneAfter _ => ?_) saneB s.after
   have was := s.before
-  rw [← pid] at was ⊢
+  rw [← pid] at was saneAfter ⊢
   rw [← same] at was ⊢
   have shown := g3_committed r which h.1
   obtain ⟨only, -, -⟩ := Proofs.PortfolioRan.onlyTheseAccounts r which h.1
@@ -1334,8 +1353,25 @@ theorem closing_pays (dep : Deployment) (dex k : Pubkey) (a b : Chain) (metas : 
     unfold PortfolioOf portfolioAt at now ⊢
     rw [shown, dex_]
     exact now
-  · unfold short
-    exact Proofs.Lent.sum_zero _ _ fun y inHeld => g3_settled _ _ (g3_after r which h k y inHeld)
+  · have is : PortfolioOf r.committed r.pid dex r.portfolio.key := by
+      have now := (Proofs.PortfolioSane.headerStays r which h).2.1
+      unfold PortfolioOf portfolioAt at now ⊢
+      rw [shown, dex_]
+      exact now
+    have positions_ : positions r.committed r.portfolio.key = positions r.after r.portfolio.key := by
+      unfold positions
+      rw [shown]
+    have once := (saneAfter.2.1 _ is).2.2.1
+    rw [positions_] at once
+    refine List.eq_nil_iff_forall_not_mem.mpr fun y inHeld => ?_
+    unfold held sided at inHeld
+    obtain ⟨inSided, atK⟩ := List.mem_filter.mp inHeld
+    have inAfter := (List.mem_filter.mp inSided).1
+    rw [positions_] at inAfter
+    obtain ⟨x, x_mem, whole_, at_, -⟩ := g3_back r which h once y inAfter
+    have eq : x = l := Lock.one_per_market h.2 whole.2.1 member x_mem
+      ((at_.symm.trans (of_decide_eq_true atK)).trans market.symm)
+    exact whole_ (eq ▸ Nat.pos_of_ne_zero none_)
   · have inHeld : l ∈ held r.c r.portfolio.key k := by
       unfold held sided
       exact List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨member, decide_eq_true side⟩, decide_eq_true market⟩
@@ -1643,7 +1679,7 @@ theorem within_call (dep : Deployment) (dex k : Pubkey) (a b : Chain) (metas : L
   by_cases close : byteArrayRead data 0 = IxOp.liquidate
   · have each := fun p (is : PortfolioOf b dep.progId dex p) =>
       settles_by_portfolio dep dex k a b metas sg data calls s (.inr close) p is
-    rcases closing_pays dep dex k a b metas sg data calls s key close with buf | ⟨p₀, was, _, zero, paid⟩
+    rcases closing_pays dep dex k a b metas sg data calls s key close with buf | ⟨p₀, was, _, gone, paid⟩
     · exact simple buf fun p is => .inr ⟨(each p is).1, less p is (each p is).2⟩
     intro ps once all
     have sum : (ps.map (short b k)).sum ≤ ((ps.filter fun p => decide (p ≠ p₀)).map (short a k)).sum := by
@@ -1652,7 +1688,9 @@ theorem within_call (dep : Deployment) (dex k : Pubkey) (a b : Chain) (metas : L
         exact less p (all p here) (each p (all p here)).2
       · intro p _ isNot
         have : p = p₀ := Classical.not_not.mp (of_decide_eq_false isNot)
-        rw [this, zero]
+        rw [this]
+        unfold short
+        rw [gone]
         exact Int.le_refl 0
     have old := within (p₀ :: ps.filter fun p => decide (p ≠ p₀))
       (List.nodup_cons.mpr ⟨fun h => of_decide_eq_true (List.mem_filter.mp h).2 rfl, List.filter_sublist.nodup once⟩)
@@ -1789,34 +1827,27 @@ theorem within_price (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEn
   rw [scaleIs] at before ⊢
   exact g6_price_arith _ _ _ _ _ _ _ sum fits before
 
-theorem oneStepPerUpdate : OneStepPerUpdate := by
-  intro dep dex k c c' es value reached market none m path keys end_ sameId open_
-  have plain : ∀ {a b fs}, HistoryPath (StepWithin dep k value) a fs b → HistoryPath (EntryStep dep) a fs b := by
-    intro a b fs h
-    induction h with
-    | nil => exact .nil _
-    | entry step _ ih => exact .entry step.1 ih
-    | reap _ ih => exact .reap ih
-    | time slot accts _ ih => exact .time slot accts ih
-  suffices run : ∀ a fs b, HistoryPath (StepWithin dep k value) a fs b → b = c' →
-      ∀ gone, HistoryPath (EntryStep dep) c gone a → (∀ e ∈ fs, e ∈ es) → ∀ allowed,
-      Within a dep.progId dex k m.buffer.toNat allowed →
-      Within b dep.progId dex k m.buffer.toNat
-        (allowed + (fs.filter (UpdatesPrice k)).length * oneStep value m + fs.length) by
-    have start : Within c dep.progId dex k m.buffer.toNat 0 := by
-      intro ps once all
-      have zero : (ps.map (short c k)).sum = 0 :=
-        Proofs.Lent.sum_zero _ _ fun p here => short_at_start dep dex k p c reached (all p here) (none p (all p here))
-      rw [zero]
-      change 0 + ((m.buffer.toNat : Int) - m.buffer.toNat) * scale ≤ (0 : Int) * scale
-      rw [Int.sub_self]
-      simp
-    have last := run c es c' path rfl [] (.nil _) (fun _ h => h) 0 start [] List.nodup_nil (by simp)
-    simp only [List.map_nil, List.sum_nil, Int.zero_add, Nat.zero_add] at last
-    have pos : (0 : Int) < scale := by decide
-    have := Int.le_of_mul_le_mul_right last pos
-    omega
+theorem plain_path {dep : Deployment} {k : Pubkey} {value : Nat} {a b : Chain} {fs : List TxEntry}
+    (h : HistoryPath (StepWithin dep k value) a fs b) : HistoryPath (EntryStep dep) a fs b := by
+  induction h with
+  | nil => exact .nil _
+  | entry step _ ih => exact .entry step.1 ih
+  | reap _ ih => exact .reap ih
+  | time slot accts _ ih => exact .time slot accts ih
+
+/-- The invariant along a history, one step of the price more for each update. `c` is where the market is known. -/
+theorem within_run (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (value start : Nat)
+    (reached : Reached Percolator.Core.program dep c) (market : MarketOf c dep.progId dex k)
+    (end_ : MarketOf c' dep.progId dex k) (sameId : (marketAt c' k).marketId = (marketAt c k).marketId)
+    (open_ : (marketAt c' k).status ≠ STATUS_RESOLVED) :
+    ∀ a fs b, HistoryPath (StepWithin dep k value) a fs b → b = c' →
+      ∀ gone, HistoryPath (EntryStep dep) c gone a → KeySignsNothing (marketAt c k).bufferAuth fs → ∀ allowed,
+      Within a dep.progId dex k start allowed →
+      Within b dep.progId dex k start
+        (allowed + (fs.filter (UpdatesPrice k)).length * oneStep value (marketAt c k) + fs.length) := by
   intro a fs b path
+  have plain : ∀ {a b fs}, HistoryPath (StepWithin dep k value) a fs b → HistoryPath (EntryStep dep) a fs b :=
+    plain_path
   induction path with
   | nil => intro _ _ _ _ allowed within; simpa using within
   | @entry a mid b e fs one rest ih =>
@@ -1830,11 +1861,11 @@ theorem oneStepPerUpdate : OneStepPerUpdate := by
     have thereB := still_there dep dex k c mid c' _ _ reached after (plain (isEnd ▸ rest)) market end_ sameId open_
     have s : Step dep dex k a e mid := ⟨reachedA, one.1, thereA.1, thereB.1, thereB.2.1.trans thereA.2.1.symm,
       thereB.2.2.1⟩
-    have size : oneStep value (marketAt a k) = oneStep value m := by
+    have size : oneStep value (marketAt a k) = oneStep value (marketAt c k) := by
       unfold oneStep
       rw [thereA.2.2.2.1]
-    have next : Within mid dep.progId dex k m.buffer.toNat
-        (allowed + (if UpdatesPrice k e then oneStep value m else 0) + 1) := by
+    have next : Within mid dep.progId dex k start
+        (allowed + (if UpdatesPrice k e then oneStep value (marketAt c k) else 0) + 1) := by
       by_cases price : UpdatesPrice k e
       · rw [ite_eq_left price]
         have := within_price dep dex k a mid e _ allowed value s price (one.2 price) within
@@ -1846,10 +1877,11 @@ theorem oneStepPerUpdate : OneStepPerUpdate := by
         | ours metas sg data calls =>
           have key : (marketAt a k).bufferAuth ∉ sg := by
             rw [thereA.2.2.2.2]
-            exact keys metas sg data calls (inside _ List.mem_cons_self)
+            exact inside metas sg data calls List.mem_cons_self
           exact within_call dep dex k a mid metas sg data calls _ _ s key price within
         | other other => exact within_other dep dex k a mid other _ _ s within
-    have done := ih isEnd _ after (fun x h => inside x (List.mem_cons_of_mem _ h)) _ next
+    have done := ih isEnd _ after
+      (fun metas sg data calls h => inside metas sg data calls (List.mem_cons_of_mem _ h)) _ next
     intro ps once all
     refine Int.le_trans (done ps once all) (Int.mul_le_mul_of_nonneg_right (Int.ofNat_le.mpr ?_) (by decide))
     rw [List.filter_cons]
@@ -1878,6 +1910,31 @@ theorem oneStepPerUpdate : OneStepPerUpdate := by
     have thereB := still_there dep dex k c mid c' gone _ reached after (plain (isEnd ▸ rest)) market end_ sameId open_
     exact ih isEnd gone after inside allowed
       (within_quiet dep dex k a _ _ _ reachedA thereA.1 (.inr ⟨slot, accts⟩) thereB.1 within)
+
+/-- What the invariant says of the buffer alone. -/
+theorem within_buffer {c : Chain} {pid dex k : Pubkey} {start allowed : Nat}
+    (within : Within c pid dex k start allowed) : start ≤ (marketAt c k).buffer.toNat + allowed := by
+  have last := within [] List.nodup_nil (by simp)
+  simp only [List.map_nil, List.sum_nil, Int.zero_add] at last
+  have pos : (0 : Int) < scale := by decide
+  have := Int.le_of_mul_le_mul_right last pos
+  omega
+
+theorem oneStepPerUpdate : OneStepPerUpdate := by
+  intro dep dex k c c' es value reached market none m path keys end_ sameId open_
+  have start : Within c dep.progId dex k m.buffer.toNat 0 := by
+    intro ps once all
+    have zero : (ps.map (short c k)).sum = 0 :=
+      Proofs.Lent.sum_zero _ _ fun p here => short_at_start dep dex k p c reached (all p here) (none p (all p here))
+    rw [zero]
+    change 0 + ((m.buffer.toNat : Int) - m.buffer.toNat) * scale ≤ (0 : Int) * scale
+    rw [Int.sub_self]
+    simp
+  have last := within_run dep dex k c c' value m.buffer.toNat reached market end_ sameId open_ c es c' path rfl []
+    (.nil _) keys 0 start
+  have := within_buffer last
+  rw [Nat.zero_add, ← Nat.add_assoc] at this
+  exact this
 
 end Percolator.Core.Proofs.LateKeeper
 

@@ -379,7 +379,7 @@ def oneStep (value : Nat) (m : Rec.Market) : Nat := value * m.maxMoveBps.toNat /
     So with $1M a side at the mark and 5 bps, an update costs the buffer at most $500, and $10,000 in it last about
     20 updates.
     `value` is a bound on the larger side at every update in the history.
-    It does NOT say that a keeper saves the buffer anything.
+    What a keeper saves the buffer is 4i.
     ASSUMED: the buffer's key signs nothing, and the market is not resolved.
     An example where all premises hold, with a price update: `Proofs.Story.shown4h`. -/
 def OneStepPerUpdate : Prop :=
@@ -390,6 +390,40 @@ def OneStepPerUpdate : Prop :=
   HistoryPath (StepWithin dep k value) c es c' → KeySignsNothing m.bufferAuth es →
   MarketOf c' dep.progId dex k → (marketAt c' k).marketId = m.marketId → (marketAt c' k).status ≠ STATUS_RESOLVED →
   m.buffer.toNat ≤ (marketAt c' k).buffer.toNat + (es.filter (UpdatesPrice k)).length * oneStep value m + es.length
+
+/-- A margin pays for `n` updates: `n` full moves of the price, each on top of the one before, take at most the
+maintenance margin. With 2.5% margin and moves of at most 0.05%, that is 49 updates. -/
+def MarginPays (m : Rec.Market) (n : Nat) : Prop :=
+  10000 * (10000 + m.maxMoveBps.toNat) ^ n ≤ (10000 + m.mmBps.toNat) * 10000 ^ n
+
+/-- Every position of the market is settled, and its lock is full. -/
+def LocksFull (c : Chain) (pid dex k : Pubkey) : Prop := ∀ p, PortfolioOf c pid dex p →
+  ∀ l ∈ sided c p, l.market = k → l.entryK = index (marketAt c k) l.side ∧ mm l (marketAt c k) ≤ l.lockedMm.toNat
+
+/-- No side of the market is cut: every unit stands for a contract. -/
+def Uncut (m : Rec.Market) : Prop := m.oiLong = m.rawBasisLong ∧ m.oiShort = m.rawBasisShort
+
+/-- **4i. The first updates after a keeper's visit cost the buffer nothing.** A keeper refreshed everybody and took over
+    every position whose lock was not full, so all locks are full. `quick` is what happens next: at most `free` price
+    updates, as many as a margin pays for, and no side of the market is cut before any of its steps. `late` is all that
+    happens after that, whatever it is. Then only the updates in `late` can cost the buffer something, each at most one
+    step as in 4h. Rounding can add eight of the smallest units for each instruction.
+    For who creates a market: after a visit, keepers have this many updates to come back before the buffer can lose,
+    apart from the rounding. With 2.5% margin and moves of at most 0.05% that is 49, so at least 49 slots. Funding is
+    in it: an update takes at most `maxMoveBps`, price move and funding together.
+    If a side is cut early, `quick` ends there, and all later updates count as late.
+    ASSUMED: as in 4h, the buffer's key signs nothing, and the market is not resolved.
+    An example where all premises hold, with a price update: `Proofs.Story.shown4i`. -/
+def AQuickKeeperSavesTheBuffer : Prop :=
+  ∀ (dep : Deployment) (dex k : Pubkey) (c c₁ c' : Chain) (quick late : List TxEntry) (free value : Nat),
+  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k → LocksFull c dep.progId dex k →
+  let m := marketAt c k
+  let updates (es : List TxEntry) := (es.filter (UpdatesPrice k)).length
+  MarginPays m free →
+  HistoryPath (fun a e b => StepWithin dep k value a e b ∧ Uncut (marketAt a k)) c quick c₁ → updates quick ≤ free →
+  HistoryPath (StepWithin dep k value) c₁ late c' → KeySignsNothing m.bufferAuth (quick ++ late) →
+  MarketOf c' dep.progId dex k → (marketAt c' k).marketId = m.marketId → (marketAt c' k).status ≠ STATUS_RESOLVED →
+  m.buffer.toNat ≤ (marketAt c' k).buffer.toNat + updates late * oneStep value m + 8 * (quick ++ late).length
 
 open Classical in
 /-- What the positions of `p` add to the money or take from it, with every result booked at the current prices. A gain
