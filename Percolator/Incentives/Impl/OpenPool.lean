@@ -67,7 +67,7 @@ structure PoolPlan where
       target := v.targetKey }
 
 open PoolAcc in
-@[inline] def openPool (_ : UInt64) : VerifiedHandlerN 2 (Fin PoolAcc.count) 9 PoolView PoolPlan where
+@[inline] def openPool (_ : UInt64) : Handler 2 (Fin PoolAcc.count) 9 PoolView PoolPlan where
   targets := fun i => if i = 0 then cfg else target
   specs := [(cfg, IncentiveConfig.account { writable := true }),
     (target, IncentiveTarget.account { writable := true }), (pool, { writable := true }),

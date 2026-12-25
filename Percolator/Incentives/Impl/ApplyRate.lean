@@ -47,7 +47,7 @@ structure ApplyRateOut where
     { cfg := v.cfgKey, proposalKey := v.propKey, proposalId := v.id, closeSlot := out.deadline, payer := v.payerKey }
 
 open RateApplyAcc in
-@[inline] def applyRate (_ : UInt64) : VerifiedHandlerN 1 (Fin RateApplyAcc.count) 1 ApplyRateView ApplyRateOut where
+@[inline] def applyRate (_ : UInt64) : Handler 1 (Fin RateApplyAcc.count) 1 ApplyRateView ApplyRateOut where
   targets := fun _ => cfg
   specs := [(cfg, IncentiveConfig.account { writable := true }), (prop, proposalSpec),
     (applied, { writable := true }), (payer, { signer := true, writable := true })]

@@ -55,7 +55,7 @@ structure InitDexRead where
                  quoteMint := v.quoteMint, vaultPda := v.vault, nextMarketId := 1 }
 
 @[inline] def initDex (signer : PdaSigner (Fin InitDexAcc.count)) (_now : UInt64) :
-    VerifiedHandlerN 1 (Fin InitDexAcc.count) 2 InitDexRead Unit where
+    Handler 1 (Fin InitDexAcc.count) 2 InitDexRead Unit where
   targets := fun _ => InitDexAcc.dex
   specs := [(InitDexAcc.dex, blankDex), (InitDexAcc.payer, { writable := true, signer := true }),
     (InitDexAcc.vault, { writable := true }), (InitDexAcc.mint, mintSpec)]

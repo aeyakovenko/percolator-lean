@@ -185,7 +185,7 @@ theorem computes_iff (d : InitPoolCall kind) (u : Unit) :
   rfl
 
 theorem meets_iff (d : InitPoolCall kind) :
-    d.Meets { initPool kind d.c.slot with after := fun _ _ _ _ => Pure.pure () } ↔
+    d.Meets (initPool kind d.c.slot) ↔
     d.metas.length = 7 ∧ d.Distinct ∧
     (d.pool.writable ∧ (d.payer.writable ∧ d.payer.signed) ∧
       IsRecord d.mkt.old d.core.key Percolator.Rec.Market.size Percolator.Rec.Market.marker ∧
@@ -206,7 +206,7 @@ theorem meets_iff (d : InitPoolCall kind) :
 /-! ### What a success did -/
 
 theorem success (d : InitPoolCall kind) (ok : d.ok) :
-    d.Meets { initPool kind d.c.slot with after := fun _ _ _ _ => Pure.pure () } ∧
+    d.Meets (initPool kind d.c.slot) ∧
     d.AccountMade (initPool kind d.c.slot) (newPool kind) (seen d) () := by
   obtain ⟨meets, made⟩ := d.met_create_routed (initPool kind) (create := newPool kind) (routes kind) (safe _ _)
     (bounded _ _) (fun i => i.elim0) ok (show 7 < 2 ^ 64 by decide)
