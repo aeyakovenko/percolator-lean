@@ -36,7 +36,7 @@ account, open an insurance pool.
 
 **B. Order, when there is not enough.** A market that cannot pay every gain pays in the order of the refreshes. If
 everybody is paid in the end, the order did not matter (`PaidMeansSameResult`), unless a market owes close to 2^64 - 1
-units, where gains are cut. A refresh can be refused in one order
+units (about 18 trillion USDC), where gains are cut. A refresh can be refused in one order
 and succeed in the other, for example for a hedge. When passed incentive proposals need the same room, the one that is
 applied first gets it (#453).
 
@@ -75,12 +75,13 @@ inductive Refreshes (pid dex : Pubkey) : Chain → List Pubkey → Chain → Pro
 later by `Claim`, once, at the ratio that `Resolve` fixes. -/
 def Paid (c : Chain) (p : Pubkey) : Prop :=
   ∀ l ∈ positions c p, (marketAt c l.market).status = STATUS_ACTIVE → l.posPnl = 0
-/-- What a position has won since it was last settled, and not booked: units times the move of the index. -/
-def rawGain (m : Rec.Market) (l : Rec.Leg) : Nat := if l.side = SIDE_FLAT then 0 else
-  l.rawBasis.toNat * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
-/-- No gain of these portfolios can be cut: with all that they have not booked yet, no market owes 2^64 or more. -/
+/-- No gain of these portfolios can be cut: what a market owes, with all that they have won and not booked yet, stays
+under 2^64 - 1 units, about 18 trillion USDC. -/
 def RoomForGains (c : Chain) (ps : List Pubkey) : Prop := ∀ k qs, qs.Nodup → (∀ q ∈ qs, q ∈ ps) →
-  (marketAt c k).totalPosPnl.toNat + heldIn c qs k (rawGain (marketAt c k)) ≤ most
+  let m := marketAt c k
+  (m.totalPosPnl.toNat + heldIn c qs k fun l => if l.side = SIDE_FLAT then 0 else
+    l.rawBasis.toNat * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)) ≤ most
+
 /-- **NEW.** From the same chain, two runs of refreshes of the same portfolios, any order and number. If at the end of
 both none of these has an unpaid gain, all accounts are the same. -/
 def PaidMeansSameResult : Prop := ∀ pid dex c c₁ c₂ ps qs,

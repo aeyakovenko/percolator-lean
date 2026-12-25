@@ -44,6 +44,10 @@ def lacksBelow (c : Chain) (p : Pubkey) (bound : Nat) : Nat :=
 /-- What the place gets of the spare money `E`. -/
 def filled (c : Chain) (p : Pubkey) (E j : Nat) : Nat := min (lacks c p j) (E - lacksBelow c p (number c p j))
 
+/-- What a position has won since it was last settled, and not booked: units times the move of the index. -/
+def rawGain (m : Rec.Market) (l : Rec.Leg) : Nat := if l.side = SIDE_FLAT then 0 else
+  l.rawBasis.toNat * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
+
 /-- The result of a place does not depend on what its market owes, as long as no gain is cut. -/
 theorem result_indep {m : Rec.Market} {l : Rec.Leg} {o o' : Nat} (le : l.posPnl.toNat ≤ o) (le' : l.posPnl.toNat ≤ o')
     (room : o + rawGain m l ≤ Positions.most) (room' : o' + rawGain m l ≤ Positions.most) :
