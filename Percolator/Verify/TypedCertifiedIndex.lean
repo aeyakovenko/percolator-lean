@@ -57,7 +57,7 @@ def CertifiedTarget.entry : CertifiedTarget → String
 def CertifiedTarget.expectedSize : CertifiedTarget → Nat
   | .core => 265912
   | .insuranceModule => 47160
-  | .rewardModule => 36752
+  | .rewardModule => 38000
   | .governanceModule => 30688
   | .incentivesModule => 66976
   | .oracleAdapter => 67784
@@ -69,7 +69,7 @@ def CertifiedTarget.expectedSize : CertifiedTarget → Nat
 def CertifiedTarget.expectedDigest : CertifiedTarget → String
   | .core => "02ac408ab31285572d2da7a64c628ac7b5432a99470f1c15376c1e3853fc26bf"
   | .insuranceModule => "c6ecb9d0f9c31bd3c69146a7e0e39c1c6e47f2a044c013ca5901531385fe18ec"
-  | .rewardModule => "c77eec54ac0dcab04bf337a2f08cfb0cac6e34c25ae08ebb0a7612c49ef8fb3f"
+  | .rewardModule => "a21cc4d9776c353a01e70adc3c1104e6333e7681b337767f4c05376b9ed8d308"
   | .governanceModule => "4097d42bd8d71b609a0f368597d4e6897f5e482eca1c8d7e46f70fe5992b64ce"
   | .incentivesModule => "e5bf7b8dd4e43b9d4018998b9c69e0f84afd26666767453d265ff92cb866e88b"
   | .oracleAdapter => "99bd4b17936941b51f25f30bbf4420c2120f8bb5f1cf3ce20e9fded940f1ff64"
