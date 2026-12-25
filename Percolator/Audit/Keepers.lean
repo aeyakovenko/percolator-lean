@@ -67,7 +67,8 @@ def OnlyTheirAccounts : Prop :=
   Reward.Audit.SettleEpoch.NothingElseChanges ∧ Reward.Audit.StartEpoch.NothingElseChanges ∧
   Oracles.Audit.AdapterRecord.NothingElse ∧ Oracles.Audit.AdapterCrank.NothingElse ∧
   Oracles.Audit.EwmaCrank.NothingElse ∧ PayIn.GoalGetsIt ∧ Insurance.Audit.InitPoolCall.PayerPaysTheRent
-/-- Refreshes of one dex in a row, from `c` to `c'`, of the portfolios `ps`. A refused one changes nothing. -/
+/-- Refreshes of one dex in a row, from `c` to `c'`, of the portfolios `ps`. Each succeeded: a refused one changes
+nothing, so it is not in the list. -/
 inductive Refreshes (pid dex : Pubkey) : Chain → List Pubkey → Chain → Prop where
   | none (c) : Refreshes pid dex c [] c
   | next (r : PortfolioText.Call IxOp.refreshLeg) {ps c'} : r.Happened → r.pid = pid → r.dex.key = dex →
@@ -83,17 +84,17 @@ def RoomForGains (c : Chain) (ps : List Pubkey) : Prop := ∀ k qs, qs.Nodup →
   (m.totalPosPnl.toNat + heldIn c qs k fun l => if l.side = SIDE_FLAT then 0 else
     l.rawBasis.toNat * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)) ≤ most
 
-/-- **NEW.** From the same chain, two runs of refreshes of the same portfolios, any order and number. If at the end of
-both none of these has an unpaid gain, all accounts are the same. -/
+/-- From the same chain, two runs of refreshes of the same portfolios, any order and number. If at the end of both none
+of these has an unpaid gain, all accounts are the same. `OrderExample` is a case with all of this. -/
 def PaidMeansSameResult : Prop := ∀ pid dex c c₁ c₂ ps qs,
   Refreshes pid dex c ps c₁ → Refreshes pid dex c qs c₂ → (∀ p, p ∈ ps ↔ p ∈ qs) → RoomForGains c ps →
   (∀ p ∈ ps, Paid c₁ p ∧ Paid c₂ p) → PortfolioText.SameAccounts c₁ c₂
-/-- **NEW.** The sentence above is about something: from one chain, two runs in different orders meet all it asks. Right
+/-- The sentence above is about something: from one chain, two runs in different orders meet all it asks. Right
 after the first refresh of the first run, that portfolio is not paid. -/
 def OrderExample : Prop := ∃ pid dex c c₁ c₂ d p ps qs,
   Refreshes pid dex c (p :: ps) c₁ ∧ Refreshes pid dex c qs c₂ ∧ Refreshes pid dex c [p] d ∧ p :: ps ≠ qs ∧
   (∀ x, x ∈ p :: ps ↔ x ∈ qs) ∧ RoomForGains c (p :: ps) ∧ (∀ x ∈ p :: ps, Paid c₁ x ∧ Paid c₂ x) ∧ ¬ Paid d p
-/-- **NEW.** After a price, another one for the market in the same slot is refused. -/
+/-- After a price, another one for the market in the same slot is refused. -/
 def OnePriceInASlot : Prop := ∀ d e : Cranks.Price, Positions.Limits d.mkt.before → d.ok →
   e.mkt.before = d.mkt.after → Positions.Limits e.mkt.before → e.c.slot = d.c.slot → ¬ e.ok
 
