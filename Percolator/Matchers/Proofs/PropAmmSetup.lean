@@ -141,7 +141,8 @@ theorem run_miss (base n : Nat) (v : Nat → UInt64) (small : base + 8 * n < 2 ^
   intro word member
   obtain ⟨k, below, rfl⟩ := List.mem_map.mp member
   have := List.mem_range.mp below
-  have place : (UInt64.ofNat (base + 8 * k)).toNat = base + 8 * k := UInt64.toNat_ofNat_of_lt' (show base + 8 * k < 2 ^ 64 by omega)
+  have place : (UInt64.ofNat (base + 8 * k)).toNat = base + 8 * k :=
+    UInt64.toNat_ofNat_of_lt' (show base + 8 * k < 2 ^ 64 by omega)
   dsimp only
   rw [place]
   omega
@@ -433,7 +434,8 @@ def setup : Audit.Init where
   fits := TxBuilderAuto.agaveTxBounds_of_slot_sizes (show 2 ≤ _ by decide) (by decide +kernel) fun m member =>
     Nat.le_trans (by
       revert m
-      decide +kernel : ((WitnessAuto.mkChain 10 [blankAcct, ownerAcct, adapterAcct]).acctOrEmpty m.key).data.size ≤ 10_000)
+      decide +kernel :
+        ((WitnessAuto.mkChain 10 [blankAcct, ownerAcct, adapterAcct]).acctOrEmpty m.key).data.size ≤ 10_000)
       (by decide)
   opcode := by decide +kernel
   policy := defaultCpiHandler_satisfies_cpiPolicyNested progKey

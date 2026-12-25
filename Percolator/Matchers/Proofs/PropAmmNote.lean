@@ -125,7 +125,8 @@ theorem noteEntry_eq : noteEntry = Handler.entryTimed (fun now => noteHandler �
   funext fun _ => DslEvent.verifiedBody_eq _ _
 
 theorem note_row : ((3 : UInt8), CheckedDispatch.exactly 2
-    (Handler.entryTimed (fun now => noteHandler ⟨now.slot, now.unixTime⟩) getClockNow PErr.aliasedAccounts)) ∈ rows := by
+    (Handler.entryTimed (fun now => noteHandler ⟨now.slot, now.unixTime⟩) getClockNow
+      PErr.aliasedAccounts)) ∈ rows := by
   rw [← noteEntry_eq]
   exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))
 

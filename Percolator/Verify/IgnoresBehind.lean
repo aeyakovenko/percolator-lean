@@ -296,7 +296,8 @@ structure PropAmmOps : Prop where
 theorem propAmmOps : PropAmmOps where
   init := PropAmm.initHandler.behind_ignored PropAmm.Proofs.init_bounded
   update := PropAmm.updateHandler.behind_ignored PropAmm.Proofs.update_bounded
-  quote := fun now => (PropAmm.quoteSteps now.time now.slot).behind_ignored (PropAmm.Steps.quote_bounded ⟨now.slot, now.time⟩)
+  quote := fun now =>
+    (PropAmm.quoteSteps now.time now.slot).behind_ignored (PropAmm.Steps.quote_bounded ⟨now.slot, now.time⟩)
   note := fun now => (PropAmm.noteHandler now).behind_ignored (PropAmm.Proofs.note_bounded now)
 
 /-- LimitMatcher -/

@@ -396,7 +396,8 @@ theorem quoteOne_eval (m : Held s d table) (q : Held s ix data) (size : table.si
     rw [← halfIs]
     unfold halfAfter
     split <;> omega
-  have nowIs : (if pyth then time else slot) = (if pyth then (⟨slot, time⟩ : Now).time else (⟨slot, time⟩ : Now).slot) :=
+  have nowIs : (if pyth then time else slot) =
+      (if pyth then (⟨slot, time⟩ : Now).time else (⟨slot, time⟩ : Now).slot) :=
     rfl
   have old_ := young_age pyth ⟨slot, time⟩ (byteArrayReadU64 table 272) published fresh
   rw [← nowIs] at old_ ⊢
