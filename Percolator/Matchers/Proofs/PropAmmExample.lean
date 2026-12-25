@@ -199,9 +199,8 @@ def noteCall (c : Chain) (context : (c.acctOrEmpty contextKey).data.size = 776)
 
 /-- What the adapter holds. -/
 private theorem adapter_holds :
-    Oracle.Rec.Adapter.readBytes adapterAcct.data = Oracle.Rec.Adapter.readBytes adapterAcct.data ∧
     IsRecord adapterAcct ⟨8, 8, 8, 8⟩ Oracle.Rec.Adapter.size Oracle.Rec.Adapter.marker := by
-  refine ⟨rfl, ?_, rfl, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨?_, rfl, ?_, ?_⟩ <;> decide +kernel
 
 theorem note_call_works (c : Chain) (fresh : Fresh (c.acctOrEmpty contextKey))
     (adapter : c.acctOrEmpty adapterKey = adapterAcct) :
@@ -241,7 +240,7 @@ theorem note_call_works (c : Chain) (fresh : Fresh (c.acctOrEmpty contextKey))
   · rw [index, settings, fresh.count]
     decide
   · rw [index, old, held, settings, fresh.adapter, fresh.program]
-    exact ⟨made ▸ rfl, adapter_holds.2⟩
+    exact ⟨made ▸ rfl, adapter_holds⟩
   · rw [before, index, old, fresh.market]
     decide +kernel
   · rw [before]

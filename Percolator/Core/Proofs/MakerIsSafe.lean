@@ -404,6 +404,27 @@ theorem makerPaysAtMostTheFee : MakerPaysAtMostTheFee := by
   obtain ⟨paid, price, -⟩ := side q
   exact ⟨price, q.active, q.young, q.limit, cost_le_fee f t.c t.maker.key paid⟩
 
+/-- `NeverWorseThanTheRealPrice` but for the clock: `now` is the time at which the matcher ran. `Deployed` does not say
+that this is the time of `t.c`. -/
+theorem neverWorseThanTheRealPriceAt (t : TradeOp23.Call) (happened : t.Happened)
+    (deployed : Deployed t.matcher.key PropAmm.entry t.cpi t.linked) (f : TradeText.Fill) (mem : f ∈ t.fills) :
+    ∃ (now : Percolator.Oracle.Now) (real : UInt64) (age : Nat),
+      PropAmm.Audit.Noted t.ctx.old.data now (f.m t.c).marketId real age ∧
+      let agePart := f.mark t.c * ((PropAmm.Audit.view t.ctx.old.data).staleCentiBps.toNat * age) / 1000000
+      (if f.seller = t.maker.key then max (f.mark t.c) real.toNat + agePart ≤ f.price
+       else f.price + agePart ≤ min (f.mark t.c) real.toNat) := by
+  have q := quoted t happened deployed f mem
+  obtain ⟨now, real, age, dist, noted, -, aged, sells, buys⟩ := q.price
+  refine ⟨now, real, age, noted, ?_⟩
+  dsimp only
+  rcases q.sides with ⟨seller, -⟩ | ⟨buyer, seller⟩
+  · rw [ite_eq_left seller]
+    have price := sells seller
+    omega
+  · rw [ite_eq_right seller]
+    have price := buys buyer
+    omega
+
 theorem spreadCoversTheFee : SpreadCoversTheFee := by
   intro t happened deployed f mem wide
   have q := quoted t happened deployed f mem

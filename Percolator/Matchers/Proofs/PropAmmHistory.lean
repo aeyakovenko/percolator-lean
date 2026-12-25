@@ -134,8 +134,6 @@ theorem context_step (dep : Deployment) (entryIs : dep.entrypoint = entry) (c c'
     IsContext (c'.acctOrEmpty k) dep.progId ∧ Keeps (c.acctOrEmpty k).data (c'.acctOrEmpty k).data ∧
       ∀ i < 8, noteOf (c'.acctOrEmpty k).data i = noteOf (c.acctOrEmpty k).data i ∨ ∃ d, Wrote dep c e c' k i d := by
   obtain ⟨live, owned, size, tagged⟩ := context
-  have same_ : ∀ data : ByteArray, ∀ i < 8, noteOf data i = noteOf data i ∨ ∃ d, Wrote dep c e c' k i d :=
-    fun _ _ _ => .inl rfl
   cases e with
   | other p =>
     cases step with

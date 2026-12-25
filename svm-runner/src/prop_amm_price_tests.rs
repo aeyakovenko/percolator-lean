@@ -43,6 +43,12 @@ fn trade(w: &mut World, m: &Maker, taker: &Owner, ask: Ask) -> Sent {
     w.send(ix, &[&taker.kp])
 }
 
+/// The matcher refuses with this code of `PErr`.
+fn refused(w: &mut World, m: &Maker, taker: &Owner, code: u32, why: &str) {
+    let error = trade(w, m, taker, buy(w.markets[0], U)).expect_err(why);
+    assert!(error.contains(&format!("Custom({code})")), "{why}: {error}");
+}
+
 /// Somebody else looks at the adapter's price of the slot and notes it.
 fn note(w: &mut World, m: &Maker, price: u64) -> Sent {
     let record = adapter_record(m.market, 0, price, get_slot(&w.svm));
@@ -58,7 +64,7 @@ fn nobody_trades_against_a_lagging_mark() {
     let btc = w.market();
     let m = maker(&mut w, btc, 50, 0);
     let ann = w.owner(300 * U);
-    trade(&mut w, &m, &ann, buy(btc, U)).expect_err("no real price yet");
+    refused(&mut w, &m, &ann, 106, "no real price yet");
     note(&mut w, &m, 103 * U).unwrap();
     trade(&mut w, &m, &ann, buy(btc, U)).unwrap();
     assert_eq!(quoted(&w, &m), 103 * U + U / 2);
@@ -66,7 +72,7 @@ fn nobody_trades_against_a_lagging_mark() {
     assert_eq!(quoted(&w, &m), 100 * U - U / 2);
     w.wait(1);
     note(&mut w, &m, 106 * U).unwrap();
-    trade(&mut w, &m, &ann, buy(btc, U)).expect_err("106.5 is outside the band around 100");
+    refused(&mut w, &m, &ann, 103, "106.5 is outside the band around 100");
     w.check();
 }
 
@@ -86,7 +92,7 @@ fn an_older_price_costs_more_and_then_nothing_is_quoted() {
     println!("       [core] a trade with a PropAmm after a note: {units} CU, {bytes} bytes");
     assert_eq!(quoted(&w, &m), 100 * U + 4 * U / 100);
     set_seconds(&mut w, 1_061);
-    trade(&mut w, &m, &ann, buy(btc, U)).expect_err("older than 60 seconds");
+    refused(&mut w, &m, &ann, 106, "older than 60 seconds");
     w.check();
 }
 

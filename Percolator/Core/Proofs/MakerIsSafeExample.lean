@@ -5,7 +5,7 @@ import Percolator.Core.Proofs.TradeWithMatcherAsked
 import Percolator.Matchers.Proofs.PropAmmQuote
 
 /-!
-# Issue #446: the premises of the two sentences about a maker with the PropAMM hold together
+# Issue #446: the premises of the sentences about a maker with the PropAMM hold together
 
 The chain and the accounts are those of `TradeOp23Chain`, with a PropAMM context in the matcher's account. The matcher
 is the real PropAMM (`RealCall`), half-spread 1% against a trading fee of 0.1%, and both orders are filled.
@@ -485,12 +485,11 @@ theorem some_fill {taker maker : Pubkey} {os : List OrderLine} {answer : ByteArr
     (List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem one)), UInt64.lt_iff_toNat_lt.mp positive⟩
 
 /-- A trade through the real PropAMM that fills something, where every filled market has a fee that the half-spread
-covers twice and a band with room for the fee. So the premises of `MakerPaysAtMostTheFee` and of `SpreadCoversTheFee`
-(`MakerIsSafe.lean`) hold together. -/
+covers twice. So the premises of `MakerPaysAtMostTheFee` and of `SpreadCoversTheFee` (`MakerIsSafe.lean`) hold
+together. -/
 theorem premises : ∃ t : Call, t.Happened ∧ Deployed t.matcher.key PropAmm.entry t.cpi t.linked ∧
     (∃ f ∈ t.fills, 0 < f.qty) ∧ ∀ f ∈ t.fills,
-      2 * (f.m t.c).tradeFeeBps.toNat ≤ (PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat ∧
-      (f.m t.c).tradeFeeBps.toNat + (f.m t.c).mmBps.toNat ≤ (f.m t.c).imBps.toNat := by
+      2 * (f.m t.c).tradeFeeBps.toNat ≤ (PropAmm.Audit.view t.ctx.old.data).halfSpreadBps.toNat := by
   refine ⟨trade, happened, deployed, ?_, fun f mem => ?_⟩
   · have good := (TradeWithMatcherPage.onlyGoodAnswers trade happened).1
     have some_ : 0 < trade.orders.length := by
@@ -504,9 +503,7 @@ theorem premises : ∃ t : Call, t.Happened ∧ Deployed t.matcher.key PropAmm.e
     have listed : o ∈ orders := orders_are ▸ List.fst_mem_of_mem_zipIdx here
     have facts : ∀ o ∈ orders,
         2 * (marketAt chain o.market).tradeFeeBps.toNat ≤
-          (PropAmm.Audit.view (chain.acctOrEmpty (key 41)).data).halfSpreadBps.toNat ∧
-        (marketAt chain o.market).tradeFeeBps.toNat + (marketAt chain o.market).mmBps.toNat ≤
-          (marketAt chain o.market).imBps.toNat := by
+          (PropAmm.Audit.view (chain.acctOrEmpty (key 41)).data).halfSpreadBps.toNat := by
       rw [orders_two]
       simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
       kernel_facts
