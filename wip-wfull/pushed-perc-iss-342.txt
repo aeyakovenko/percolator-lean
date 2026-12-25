@@ -156,3 +156,4 @@ wsol-native
 w137-210-pin
 wsol-land
 prop-clock
+wsol-230-proofs
