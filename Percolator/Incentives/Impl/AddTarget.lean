@@ -55,7 +55,7 @@ structure AddTargetOut where
       pendingActivateEpoch := out.activate, pendingPropId := v.id, payer := v.payerKey }
 
 open AddAcc in
-@[inline] def addTarget (_ : UInt64) : VerifiedHandlerN 1 (Fin AddAcc.count) 1 AddTargetView AddTargetOut where
+@[inline] def addTarget (_ : UInt64) : Handler 1 (Fin AddAcc.count) 1 AddTargetView AddTargetOut where
   targets := fun _ => cfg
   specs := [(cfg, IncentiveConfig.account { writable := true }), (prop, proposalSpec),
     (payer, { signer := true, writable := true }), (target, { writable := true })]

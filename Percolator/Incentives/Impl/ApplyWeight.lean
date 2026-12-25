@@ -49,7 +49,7 @@ structure ApplyWeightOut where
 
 open WeightApplyAcc in
 @[inline] def applyWeight (_ : UInt64) :
-    VerifiedHandlerN 2 (Fin WeightApplyAcc.count) 1 ApplyWeightView ApplyWeightOut where
+    Handler 2 (Fin WeightApplyAcc.count) 1 ApplyWeightView ApplyWeightOut where
   targets := fun i => if i = 0 then cfg else target
   specs := [(cfg, IncentiveConfig.account { writable := true }), (prop, proposalSpec),
     (applied, { writable := true }), (payer, { signer := true, writable := true }),

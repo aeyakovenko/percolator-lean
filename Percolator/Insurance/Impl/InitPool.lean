@@ -63,7 +63,7 @@ open InitPool in
 /-- The checks of `InitPool`: Core's market and DEX, and the market names this pool.
     Accounts: `pool (W), payer (W, S), mkt, dex, mint, core, sys`. Ix data: `[op, cooldown:u64, delay:u64]`,
     exactly 17 bytes. -/
-@[inline] def initPool (kind : PoolKind) (_ : UInt64) : VerifiedHandlerN 0 (Fin InitPool.count) 17 InitView Unit where
+@[inline] def initPool (kind : PoolKind) (_ : UInt64) : Handler 0 (Fin InitPool.count) 17 InitView Unit where
   targets := nofun
   specs := [(pool, { writable := true }), (payer, { signer := true, writable := true }),
     (mkt, { owner := .account core, minSize := Percolator.Rec.Market.size,

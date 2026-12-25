@@ -58,7 +58,7 @@ structure OpenChkView where
   check (if kind == 0 then vaultOwner else otherOwner) notOwner
 
 open OpenChkAcc in
-@[inline] def openCheckpoint (_ : UInt64) : VerifiedHandlerN 0 (Fin OpenChkAcc.count) 1 OpenChkView Unit where
+@[inline] def openCheckpoint (_ : UInt64) : Handler 0 (Fin OpenChkAcc.count) 1 OpenChkView Unit where
   targets := nofun
   specs := [(cfg, IncentiveConfig.account {}), (target, IncentiveTarget.account {}), (chk, { writable := true }),
     (receipt, { minSize := 128 }), (owner, { signer := true, writable := true })]

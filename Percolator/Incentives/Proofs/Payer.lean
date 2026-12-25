@@ -20,7 +20,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler 
 
 section
 variable {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) {k : Nat} {len : UInt64}
-  {α β : Type} (h : UInt64 → VerifiedHandlerN k (Fin n) len α β) {create : CreateCall (Fin n) α β}
+  {α β : Type} (h : UInt64 → Handler k (Fin n) len α β) {create : CreateCall (Fin n) α β}
 
 /-- A successful creation that had to add lamports took them from an account without data. -/
 theorem payer_empty {rows : CheckedDispatch.OpcodeRows} {bad dupErr tooMany : UInt64}
@@ -30,9 +30,11 @@ theorem payer_empty {rows : CheckedDispatch.OpcodeRows} {bad dupErr tooMany : UI
     (apart : ∀ i, (h d.c.slot).targets i ≠ create.payer ∧ (h d.c.slot).targets i ≠ create.address.account)
     (ok : d.ok) {P R : Type} (readPayer : ByteArray → P) (readRecord : ByteArray → R) (small : n < 2 ^ 64)
     (unique : (rows.map Prod.fst).Nodup)
-    (short : 0 < missing d.c.rent (d.account create.address.account readRecord) create.size) :
+    (short : 0 < missing d.c.rent (d.account create.address.account readRecord) create.size)
+    (nothing : (h d.c.slot).after = fun _ _ _ _ => Pure.pure () := by rfl) :
     (d.account create.payer readPayer).old.data.size = 0 := by
-  obtain ⟨⟨-, -, -, v, new, read, computed⟩, made⟩ := d.met_create h table member safe bound apart ok small unique
+  obtain ⟨⟨-, -, -, v, new, read, computed⟩, made⟩ :=
+    d.met_create h table member safe bound apart ok small unique nothing
   exact (made v new read computed).created.payerEmpty (Nat.lt_of_sub_pos short)
 
 /-- A successful creation that had to add lamports took them from a wallet of the System program. -/
@@ -43,9 +45,11 @@ theorem payer_system {rows : CheckedDispatch.OpcodeRows} {bad dupErr tooMany : U
     (apart : ∀ i, (h d.c.slot).targets i ≠ create.payer ∧ (h d.c.slot).targets i ≠ create.address.account)
     (ok : d.ok) {P R : Type} (readPayer : ByteArray → P) (readRecord : ByteArray → R) (small : n < 2 ^ 64)
     (unique : (rows.map Prod.fst).Nodup)
-    (short : 0 < missing d.c.rent (d.account create.address.account readRecord) create.size) :
+    (short : 0 < missing d.c.rent (d.account create.address.account readRecord) create.size)
+    (nothing : (h d.c.slot).after = fun _ _ _ _ => Pure.pure () := by rfl) :
     (d.account create.payer readPayer).old.owner = systemProgId := by
-  obtain ⟨⟨-, -, -, v, new, read, computed⟩, made⟩ := d.met_create h table member safe bound apart ok small unique
+  obtain ⟨⟨-, -, -, v, new, read, computed⟩, made⟩ :=
+    d.met_create h table member safe bound apart ok small unique nothing
   exact (made v new read computed).created.payerSystem (Nat.lt_of_sub_pos short)
 
 end

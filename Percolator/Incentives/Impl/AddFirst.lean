@@ -57,7 +57,7 @@ structure FirstOut where
     tag := some (0, 0x42434E49) }
 
 open FirstAcc in
-@[inline] def addFirst (_ : UInt64) : VerifiedHandlerN 1 (Fin FirstAcc.count) 43 FirstView FirstOut where
+@[inline] def addFirst (_ : UInt64) : Handler 1 (Fin FirstAcc.count) 43 FirstView FirstOut where
   targets := fun _ => cfg
   specs := [(cfg, buildingSpec), (target, { writable := true }), (payer, { signer := true, writable := true })]
   errAlias := Err.invalidAccountData
