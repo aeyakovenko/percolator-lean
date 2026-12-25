@@ -20,7 +20,8 @@ fn matchers() {
     let program = add(&mut w, "propamm.so");
     let context = Keypair::new();
     let id = w.of_market(btc, "marketId");
-    let init = ix_init_prop_amm(program, context.pubkey(), owner.pubkey(), 0, 10, 5, U, &[id]);
+    let init = ix_init_prop_amm(program, context.pubkey(), owner.pubkey(), 0, 10, 5, U, &[id],
+        Address::new_unique(), &[], 100, 0);
     w.needs_sol(&context, program, PROP_AMM_SIZE, init, &[&owner]);
 
     let program = add(&mut w, "limit_book.so");

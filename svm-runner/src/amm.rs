@@ -1,5 +1,6 @@
 //! The two real matchers for the tests of the new Core, and Op 23 with them.
-//! The PropAmm asks 0.5% from the mark, and 0.1% more per contract.
+//! The PropAmm asks 0.5% from the mark, and 0.1% more per contract. It needs a real price for each market: the helpers
+//! here note one equal to the mark right before a trade, from adapter records that they write themselves.
 use super::*;
 use crate::world::*;
 
@@ -16,11 +17,53 @@ pub(crate) fn prop_amm(w: &mut World, money: u64, markets: &[Address]) -> Amm {
     let owner = w.owner(money);
     let context = create_prog_acc_kp(&mut w.svm, &program, PROP_AMM_SIZE);
     let ids: Vec<u64> = markets.iter().map(|m| w.of_market(*m, "marketId")).collect();
-    let ix = ix_init_prop_amm(program, context.pubkey(), owner.kp.pubkey(), 0, 50, 10, 20 * U, &ids);
+    let adapters: Vec<Address> = markets.iter().map(|_| Address::new_unique()).collect();
+    let ix = ix_init_prop_amm(program, context.pubkey(), owner.kp.pubkey(), 0, 50, 10, 20 * U, &ids,
+        Address::new_unique(), &adapters, 1_000, 0);
     w.send(ix, &[&owner.kp, &context]).unwrap();
     let context = context.pubkey();
     w.send(ix_set_portfolio_matcher(w.core, owner.pfl, owner.kp.pubkey(), Some(context)), &[&owner.kp]).unwrap();
     Amm { program, context, owner }
+}
+
+/// What an adapter holds of its one feed, as far as `Note` reads it. `kind` 0 counts time in slots, 1 (Pyth) in
+/// seconds.
+pub(crate) fn adapter_record(market_id: u64, kind: u8, price: u64, published: u64) -> Vec<u8> {
+    let mut data = vec![0u8; 464];
+    data[0..4].copy_from_slice(b"OADP");
+    data[5] = kind;
+    for (at, word) in [(320, 1), (336, price), (352, published), (456, market_id)] {
+        data[at..at + 8].copy_from_slice(&u64::to_le_bytes(word));
+    }
+    data
+}
+
+pub(crate) fn set_record(w: &mut World, key: Address, program: Address, data: Vec<u8>) {
+    let account = Account { lamports: 10_000_000, data, owner: program, executable: false, rent_epoch: 0 };
+    w.svm.set_account(key, account).unwrap();
+}
+
+pub(crate) fn note_ix(amm: &Amm, adapter: Address, place: u8) -> Instruction {
+    let accounts = vec![AccountMeta::new(amm.context, false), AccountMeta::new_readonly(adapter, false)];
+    Instruction { program_id: amm.program, accounts, data: vec![3, place] }
+}
+
+/// For a PropAmm: each listed market's mark of now, noted as its real price of now.
+pub(crate) fn note_marks(w: &mut World, amm: &Amm) {
+    let context = w.data(amm.context);
+    if context.len() != PROP_AMM_SIZE || context[296..328] == [0u8; 32] {
+        return; // a limit book or another matcher
+    }
+    let word = |at: usize| u64::from_le_bytes(context[at..at + 8].try_into().unwrap());
+    let key = |at: usize| Address::new_from_array(context[at..at + 32].try_into().unwrap());
+    for place in 0..context[201] as usize {
+        let id = word(208 + 8 * place);
+        let Some(market) = w.markets.iter().copied().find(|m| w.of_market(*m, "marketId") == id) else { continue };
+        let adapter = key(328 + 32 * place);
+        let record = adapter_record(id, 0, w.of_market(market, "markPrice"), get_slot(&w.svm));
+        set_record(w, adapter, key(296), record);
+        w.send(note_ix(amm, adapter, place as u8), &[]).unwrap();
+    }
 }
 
 /// Bytes of a limit book.
@@ -107,6 +150,7 @@ pub(crate) fn fill_ix(w: &World, amm: &Amm, taker: &Owner, asks: &[Ask]) -> Inst
 }
 
 pub(crate) fn fill(w: &mut World, amm: &Amm, taker: &Owner, asks: &[Ask]) -> Sent {
+    note_marks(w, amm);
     let ix = fill_ix(w, amm, taker, asks);
     w.send(ix, &[&taker.kp])
 }

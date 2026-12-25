@@ -4,6 +4,7 @@
 
 mod amm;
 mod new_market;
+mod prop_amm_price_tests;
 mod world;
 mod incentives_kit;
 mod canonical_address_tests;
@@ -57,7 +58,7 @@ fn with_trailing_markets(mut ix: Instruction, mkts: &[Address]) -> Instruction {
 const REW_SIZE: usize = 336;
 const EPOCH_SIZE: usize = 96;
 const BID_SIZE: usize = 120;
-const PROP_AMM_SIZE: usize = 272;
+const PROP_AMM_SIZE: usize = 776;
 const MAX_LEGS: usize = 8;
 const POS_SCALE: u64 = 1_000_000;
 
@@ -291,9 +292,12 @@ fn ix_init_prop_amm(
     matcher_prog: Address, ctx: Address, owner: Address,
     paused: u8, half_spread_bps: u64, impact_bps: u64, max_fill_qty: u64,
     allowed_markets: &[u64],
+    // the adapter program and one adapter for each market; the longest age of a real price, and what each second or
+    // slot of age costs the taker, in hundredths of a basis point
+    adapter_prog: Address, adapters: &[Address], max_age: u64, stale_centi_bps: u64,
 ) -> Instruction {
-    assert!(!allowed_markets.is_empty() && allowed_markets.len() <= MAX_LEGS);
-    let mut data = vec![0u8; 92]; // all eight market slots, unused ones zero
+    assert!(!allowed_markets.is_empty() && allowed_markets.len() <= MAX_LEGS && adapters.len() <= MAX_LEGS);
+    let mut data = vec![0u8; 404]; // all eight market and adapter places, unused ones zero
     data[0] = 0;
     data[1] = paused;
     data[2] = allowed_markets.len() as u8;
@@ -303,6 +307,13 @@ fn ix_init_prop_amm(
     for (i, &mid) in allowed_markets.iter().enumerate() {
         let off = 28 + i * 8;
         data[off..off + 8].copy_from_slice(&mid.to_le_bytes());
+    }
+    data[92..100].copy_from_slice(&max_age.to_le_bytes());
+    data[100..108].copy_from_slice(&100u64.to_le_bytes()); // confidence, at most 1%
+    data[108..116].copy_from_slice(&stale_centi_bps.to_le_bytes());
+    data[116..148].copy_from_slice(adapter_prog.as_ref());
+    for (i, adapter) in adapters.iter().enumerate() {
+        data[148 + i * 32..180 + i * 32].copy_from_slice(adapter.as_ref());
     }
     Instruction {
         program_id: matcher_prog,

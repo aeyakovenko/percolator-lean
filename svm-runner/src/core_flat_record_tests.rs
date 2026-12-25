@@ -78,7 +78,9 @@ fn a_waiting_record_does_not_stop_a_maker() {
     w.svm.add_program(program, &elf("propamm.so")).unwrap();
     let context = create_prog_acc_kp(&mut w.svm, &program, PROP_AMM_SIZE);
     let ids = [w.of_market(b, "marketId")];
-    let ix = ix_init_prop_amm(program, context.pubkey(), p.kp.pubkey(), 0, 50, 10, 20 * U, &ids);
+    let adapters = [Address::new_unique()];
+    let ix = ix_init_prop_amm(program, context.pubkey(), p.kp.pubkey(), 0, 50, 10, 20 * U, &ids,
+        Address::new_unique(), &adapters, 1_000, 0);
     w.send(ix, &[&p.kp, &context]).unwrap();
     let context = context.pubkey();
     w.send(ix_set_portfolio_matcher(w.core, p.pfl, p.kp.pubkey(), Some(context)), &[&p.kp]).unwrap();
