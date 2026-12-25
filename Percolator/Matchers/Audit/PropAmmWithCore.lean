@@ -8,8 +8,8 @@ import Percolator.Matchers.Audit.PropAmm
 Your portfolio in Core names a PropAMM context (Op 22). From then on anybody can trade against you without your
 signature, in a trade with a matcher (Op 23). In every other call you are as safe as everybody (`Headline`, 1a and 2a).
 
-All three sentences are about every successful Op 23 in a sane DEX in which you are the maker, and in which the matcher of
-your account is the PropAMM: every call to it that succeeds runs one instruction of that program (`Deployed`).
+All three sentences are about every successful Op 23 in a sane DEX in which you are the maker, and in which the matcher
+of your account is the PropAMM: every call to it that succeeds runs one instruction of that program (`Deployed`).
 An example of a trade that meets all of this: `Core/Proofs/MakerIsSafeExample`.
 
 What a fill COSTS you: the difference of its price to the mark, plus your fee on what you open or take over.
