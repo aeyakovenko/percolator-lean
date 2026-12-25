@@ -130,10 +130,18 @@ theorem decides_here : (crank core core_policy).Decides decision := by
 
 theorem ready : Ready startHere := by ready!
 
+/-- What a crank decides does not depend on what Core answers. Said of any chain, so that the kernel does not run the
+checks of this one again. -/
+theorem decides_any {c : Chain} {kind : UInt8} {linked : List (List UInt8)} {cpi cpi' : VerifyCpiHandler}
+    {policy : CpiPolicyNested ewoPid cpi} (policy' : CpiPolicyNested ewoPid cpi') {unlinked : PinnedUnlinked linked}
+    {fits : AgaveTxBounds c ewoCrankMetas [] ⟨#[1, kind]⟩} {o : CrankOut}
+    (is : (crankOn c kind cpi linked policy unlinked fits).Decides o) :
+    (crankOn c kind cpi' linked policy' unlinked fits).Decides o := is
+
 section
 variable {cpi : VerifyCpiHandler} (policy : CpiPolicyNested ewoPid cpi)
 
-theorem decides : (crank cpi policy).Decides decision := decides_here
+theorem decides : (crank cpi policy).Decides decision := decides_any policy decides_here
 
 theorem allowed : (crank cpi policy).Allowed := crank_allowed (by decide) ready (decides policy)
 end

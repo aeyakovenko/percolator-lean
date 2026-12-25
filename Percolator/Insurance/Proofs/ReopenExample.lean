@@ -69,7 +69,8 @@ def forfeit : Audit.Forfeit where
   unlinked := unlinked_nil
 
 /-- The deposit of `DepositExamples` (5,000 units, at least 1,000 shares) on one of the two chains. -/
-def pay (c : Chain) (small : ∀ m ∈ DepositExamples.metas, (c.acctOrEmpty m.key).data.size ≤ 10_000) : Audit.Deposit where
+def pay (c : Chain) (small : ∀ m ∈ DepositExamples.metas, (c.acctOrEmpty m.key).data.size ≤ 10_000) :
+    Audit.Deposit where
   c := c
   pid := insPid
   sg := [insOwnerKey, insReceiptKey]
@@ -148,8 +149,8 @@ theorem left_by_forfeit : (pay openWorld smallOpen).pool.before = forfeit.pool.a
   decide +kernel
 
 theorem opensAgain : Deposit.OpensAgain :=
-  ⟨forfeit, pay shutWorld smallShut, pay openWorld smallOpen, forfeit_ok, by decide +kernel, by decide +kernel, shut.1, shut.2.1, shut.2.2.1,
-    shut.2.2.2, left_by_forfeit, by decide +kernel, DepositPromises.works_if _ again_allowed again_accepts⟩
+  ⟨forfeit, pay shutWorld smallShut, pay openWorld smallOpen, forfeit_ok, rfl, rfl, shut.1, shut.2.1, shut.2.2.1,
+    shut.2.2.2, left_by_forfeit, rfl, DepositPromises.works_if _ again_allowed again_accepts⟩
 
 end Percolator.Insurance.Proofs.ReopenExample
 

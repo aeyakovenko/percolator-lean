@@ -116,9 +116,10 @@ theorem unlinked : PinnedUnlinked [pubkeyToBytes core] := by
   unfold PinnedUnlinked
   decide +kernel
 
-/-- The crank of this chain, with Core behaving as `cpi`. -/
-def crank (cpi : VerifyCpiHandler) (policy : CpiPolicyNested pid cpi) : Crank where
-  c := start
+/-- A crank on the chain `c`, with Core behaving as `cpi`. -/
+def crankAt (c : Chain) (fits : AgaveTxBounds c crankMetas [] crankIx) (cpi : VerifyCpiHandler)
+    (policy : CpiPolicyNested pid cpi) : Crank where
+  c := c
   pid := pid
   sg := []
   ix := crankIx
@@ -131,6 +132,15 @@ def crank (cpi : VerifyCpiHandler) (policy : CpiPolicyNested pid cpi) : Crank wh
   opcode := ⟨by decide, rfl⟩
   policy := policy
   unlinked := unlinked
+
+/-- The crank of this chain, with Core behaving as `cpi`. -/
+abbrev crank (cpi : VerifyCpiHandler) (policy : CpiPolicyNested pid cpi) : Crank := crankAt start fits cpi policy
+
+/-- What a crank decides does not depend on what Core answers. Said of any chain, so that the kernel does not run the
+checks of this one again. -/
+theorem decided_any {c : Chain} {fits : AgaveTxBounds c crankMetas [] crankIx} {cpi cpi' : VerifyCpiHandler}
+    {policy : CpiPolicyNested pid cpi} (policy' : CpiPolicyNested pid cpi') {u : Except UInt64 UInt64}
+    (is : (crankAt c fits cpi policy).facts.decides = u) : (crankAt c fits cpi' policy').facts.decides = u := is
 
 deriving instance DecidableEq for Except
 
@@ -145,7 +155,8 @@ theorem market_here : IsRecord coreMarket core Percolator.Rec.Market.size Percol
 section
 variable {cpi : VerifyCpiHandler} (policy : CpiPolicyNested pid cpi)
 
-theorem decided : (crank cpi policy).facts.decides = .ok update := decided_here
+theorem decided : (crank cpi policy).facts.decides = .ok update :=
+  decided_any policy decided_here
 
 theorem allowed : (crank cpi policy).Allowed := by
   have market : (crank cpi policy).market.writable := by
@@ -178,7 +189,8 @@ theorem realExample : ∃ d : Crank, d.Allowed ∧
     decide +kernel
   refine ⟨crank real.cpi policy, allowed policy, ownAddress policy, ⟨rfl, fun u is => ?_⟩, ?_⟩
   · obtain rfl : update = u := Except.ok.inj ((decided policy).symm.trans is)
-    refine ⟨⟨show core ≠ pid by decide, priceCall, rfl, rfl, rfl, rfl, rfl, marketLimits, priceAllowed⟩, fun c₁ wrote _ _ => ?_⟩
+    refine ⟨⟨show core ≠ pid by decide, priceCall, rfl, rfl, rfl, rfl, rfl, marketLimits, priceAllowed⟩,
+      fun c₁ wrote _ _ => ?_⟩
     change Accepts real.cpi core (request update) (asked market authority) c₁
     rw [← isCore, ← isData, ← isAccounts]
     exact real.accepts (fun a _ => by

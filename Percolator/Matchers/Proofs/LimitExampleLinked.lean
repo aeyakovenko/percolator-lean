@@ -60,6 +60,15 @@ theorem placed (d : Place) (allowed : d.Allowed) (ours : d.pid = pid) (is : d.bo
   · rw [eq]; exact was.2.1
   · rw [size]; exact was.2.2.1
 
+/-- A quote leaves a book. Said of any quote, so that the kernel does not run this one to compare the first bytes. -/
+theorem still_book (d : Quoting) (old : IsBook d.book.old pid) (data : d.book.OnlyDataChanges)
+    (marker : byteArrayReadU32 d.book.new.data 0 = Head.marker) : IsBook d.book.new pid := by
+  obtain ⟨live, eq, size⟩ := data
+  refine ⟨?_, ?_, ?_, marker⟩
+  · rw [eq]; exact live
+  · rw [eq]; exact old.2.1
+  · rw [size]; exact old.2.2.1
+
 /-- A book of the program with a linked pair, one of which has fired. -/
 theorem linkedAndFired : ∃ c : Chain, Reached entry dep c ∧ IsBook (c.acctOrEmpty book) dep.progId ∧
     let s := (view (c.acctOrEmpty book).data).order
@@ -312,12 +321,7 @@ theorem linkedAndFired : ∃ c : Chain, Reached entry dep c ∧ IsBook (c.acctOr
     ?_, ?_⟩
   · change IsBook (quoteCall.committed.acctOrEmpty book) pid
     rw [book5]
-    obtain ⟨live, eq, size⟩ := data4
-    have was : IsBook quoteCall.book.old pid := old4 ▸ new3
-    refine ⟨?_, ?_, ?_, marker4⟩
-    · rw [eq]; exact live
-    · rw [eq]; exact was.2.1
-    · rw [size]; exact was.2.2.1
+    exact still_book quoteCall (old4 ▸ new3) data4 marker4
   · dsimp only
     rw [end_, filled0]
     generalize (view quoteCall.book.old.data).order = s at at0 at1 ⊢
