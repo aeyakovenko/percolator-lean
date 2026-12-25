@@ -154,3 +154,4 @@ core-386-wwalk-rows
 wfund-412-land
 wsol-native
 w137-210-pin
+wsol-land
