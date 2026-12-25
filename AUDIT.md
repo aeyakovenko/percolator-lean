@@ -3,19 +3,25 @@
 Start with the three pages of part 2, then take one program or operation: its promises, then its code. Everything else
 is proofs, which a reader does not have to read.
 
+The code to read is in the folders `Impl`: which accounts an operation takes, what it reads, computes, writes and pays.
+The file of the program itself holds its entries and the choice by the first data byte. Steps written for the compiler
+are in files of their own (`Core/Compiled`, `Oracle/Compiled`, `QuoteStep`), with a theorem that they do what `Impl`
+says. Each build checks with `#impl_check` ([`Verify/ImplCheck`](Percolator/Verify/ImplCheck)) that `Impl` contains no
+step that does not show there, and that every other file of a program is one of these.
+
 ## 1. The programs
 
 | Program | Code | Its promises |
 |---|---|---|
-| Core: markets, portfolios, trades | [Program](Percolator/Core/Program.lean) | parts 2 and 3 below |
+| Core: markets, portfolios, trades | [Impl/](Percolator/Core/Impl), [entries](Percolator/Core/Program.lean) | parts 2 and 3 below |
 | Matcher PropAMM | [Handlers](Percolator/PropAmm/Impl/Handlers.lean) | [PropAmm](Percolator/Matchers/Audit/PropAmm.lean); [what it can cost a maker in Core](Percolator/Matchers/Audit/PropAmmWithCore.lean) |
 | Matcher limit order book | [Handlers](Percolator/LimitBook/Impl/Handlers.lean) | [LimitBook](Percolator/Matchers/Audit/LimitBook.lean) |
-| Insurance and buffer pools | [InsuranceModule](Percolator/InsuranceModule.lean) | [all of them](Percolator/Insurance/Audit/InsuranceAll.lean) |
-| Reward auction | [RewardModule](Percolator/RewardModule.lean) | [each instruction](Percolator/Reward/Audit/InitReward.lean) and its neighbours, [History](Percolator/Reward/Audit/History.lean), [EveryBidderPaid](Percolator/Reward/Audit/EveryBidderPaid.lean), [Program](Percolator/Reward/Audit/Program.lean) |
-| Governance | [GovernanceModule](Percolator/GovernanceModule.lean) | [the list](Percolator/Governance/Audit/Governance.lean) |
-| Incentives | [IncentivesModule](Percolator/IncentivesModule.lean) | [Audit/](Percolator/Incentives/Audit), one file per operation, [History](Percolator/Incentives/Audit/History.lean) |
-| Oracle adapter | [Adapter](Percolator/OracleAdapter.lean) | [Init](Percolator/Oracles/Audit/AdapterInit.lean), [Record](Percolator/Oracles/Audit/AdapterRecord.lean), [Crank](Percolator/Oracles/Audit/AdapterCrank.lean), [History](Percolator/Oracles/Audit/AdapterHistory.lean), [Price from the feed](Percolator/Oracles/Audit/PriceFromTheFeed.lean) |
-| EWMA oracle | [EwmaOracle](Percolator/EwmaOracle.lean) | [Init](Percolator/Oracles/Audit/EwmaInit.lean), [Crank](Percolator/Oracles/Audit/EwmaCrank.lean), [History](Percolator/Oracles/Audit/EwmaOracle.lean) |
+| Insurance and buffer pools | [Impl/](Percolator/Insurance/Impl), [entries](Percolator/InsuranceModule.lean) | [all of them](Percolator/Insurance/Audit/InsuranceAll.lean) |
+| Reward auction | [Impl/](Percolator/Reward/Impl), [entries](Percolator/RewardModule.lean) | [each instruction](Percolator/Reward/Audit/InitReward.lean) and its neighbours, [History](Percolator/Reward/Audit/History.lean), [EveryBidderPaid](Percolator/Reward/Audit/EveryBidderPaid.lean), [Program](Percolator/Reward/Audit/Program.lean) |
+| Governance | [Impl/](Percolator/Governance/Impl), [entries](Percolator/GovernanceModule.lean) | [the list](Percolator/Governance/Audit/Governance.lean) |
+| Incentives | [Impl/](Percolator/Incentives/Impl), [entries](Percolator/IncentivesModule.lean) | [Audit/](Percolator/Incentives/Audit), one file per operation, [History](Percolator/Incentives/Audit/History.lean) |
+| Oracle adapter | [Init](Percolator/Oracle/Impl/AdapterInit.lean), [Record](Percolator/Oracle/Impl/AdapterRecord.lean), [Crank](Percolator/Oracle/Impl/AdapterCrank.lean), [entries](Percolator/OracleAdapter.lean) | [Init](Percolator/Oracles/Audit/AdapterInit.lean), [Record](Percolator/Oracles/Audit/AdapterRecord.lean), [Crank](Percolator/Oracles/Audit/AdapterCrank.lean), [History](Percolator/Oracles/Audit/AdapterHistory.lean), [Price from the feed](Percolator/Oracles/Audit/PriceFromTheFeed.lean) |
+| EWMA oracle | [Init](Percolator/Oracle/Impl/EwmaInit.lean), [Crank](Percolator/Oracle/Impl/Ewma.lean), [entries](Percolator/EwmaOracle.lean) | [Init](Percolator/Oracles/Audit/EwmaInit.lean), [Crank](Percolator/Oracles/Audit/EwmaCrank.lean), [History](Percolator/Oracles/Audit/EwmaOracle.lean) |
 
 For all of them but the two test programs: no instruction's checks read past the end of an account
 ([ChecksInside](Percolator/Audit/ChecksInside.lean)).
