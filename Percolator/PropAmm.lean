@@ -195,6 +195,7 @@ open Percolator.Oracle Percolator.OracleAdapter in
     Query.check (i < count && count <= 8) PErr.invalidParams
     Query.check (← Query.same (.account 1) (.field 0 (328 + i * 32))) PErr.marketMismatch
     Query.check (← Query.same (.owner 1) (.field 0 Percolator.PropAmm.Context.adapterProgOff)) Err.illegalOwner
+    Query.requireLamports 1
     Query.check ((← Query.word 1 Rec.Adapter.marketIdOff) == (← Query.word 0 (208 + i * 8))) PErr.marketMismatch
     let flags ← Query.byte 1 Rec.Adapter.flagsOff
     let alpha ← Query.word 1 Rec.Adapter.ewmaAlphaBpsOff

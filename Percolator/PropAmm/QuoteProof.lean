@@ -1,5 +1,5 @@
-import Percolator.PropAmm.Quote
-import Percolator.LimitBook.FillStore
+import Percolator.PropAmm.QuoteWalk
+import Percolator.Oracles.Proofs.AdapterRead
 
 /-!
 # The compiled loop does what `quoteE` says
@@ -10,292 +10,148 @@ namespace Percolator.PropAmm
 open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.PassedWalk LeanSVM.Verify.StepHandler Percolator
   LeanSVM.Verify.HandlerContract
 open Percolator.LimitBook (Held stored load_then)
+open Percolator.Oracle (Now freshAt)
+open Percolator.Oracles.Audit.AdapterRead (Young)
 
-theorem require_eval (c : Bool) (e : UInt64) (s : SvmState) :
-    SolanaM.require c e s = if c = true then .ok () s else .err e s := by
-  cases c <;> rfl
+/-- A young publication is at most `maxAge` old. -/
+theorem young_age (pyth : Bool) (now : Now) (maxAge time : UInt64) (young : freshAt pyth now time maxAge = true) :
+    (if pyth then now.time else now.slot).toNat - time.toNat ≤ maxAge.toNat := by
+  have h := (Percolator.Oracles.Proofs.AdapterRead.young pyth now maxAge time).mp young
+  unfold Young at h
+  cases pyth <;> simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢ <;> omega
 
-theorem checkedAdd_eval (a b : UInt64) (s : SvmState) : checkedAdd64 a b s =
-    if a.toNat + b.toNat < 2 ^ 64 then .ok (a + b) s else .err Err.arithmeticOverflow s := by
-  have wraps : (a + b ≥ a) ↔ a.toNat + b.toNat < 2 ^ 64 := by
-    rw [ge_iff_le, UInt64.le_iff_toNat_le, UInt64.toNat_add]
-    have := a.toNat_lt
-    have := b.toNat_lt
-    omega
-  by_cases fits : a.toNat + b.toNat < 2 ^ 64
-  · simp only [checkedAdd64, Bind.bind, SolanaM.bind, require_eval, decide_eq_true (wraps.mpr fits), ↓reduceIte, fits,
-      Pure.pure, SolanaM.pure]
-  · have no : ¬ a + b ≥ a := fun h => fits (wraps.mp h)
-    simp only [checkedAdd64, Bind.bind, SolanaM.bind, require_eval, decide_eq_false no, Bool.false_eq_true, ↓reduceIte,
-      fits]
-
-theorem require_then {α : Type} (c : Bool) (e : UInt64) (f : Unit → SolanaM α) (s : SvmState) :
-    (SolanaM.require c e >>= f) s = if c = true then f () s else .err e s := by
-  cases c <;> rfl
-
-theorem fail_then {α β : Type} {m : SolanaM α} {f : α → SolanaM β} {e : UInt64} {s t : SvmState} (h : m s = .err e t) :
-    (m >>= f) s = .err e t := by
-  change SolanaM.bind m f s = _
-  unfold SolanaM.bind
-  rw [h]
-
-/-- One ask adds at most this to a value. -/
-def most : Nat := 2 ^ 64 * MAX_PRICE.toNat
-
-theorem product_le (qty mark : UInt64) (good : mark ≤ MAX_PRICE) : qty.toNat * mark.toNat ≤ most :=
-  Nat.mul_le_mul (Nat.le_of_lt qty.toNat_lt) (UInt64.le_iff_toNat_le.mp good)
-
-theorem value_le (ix : ByteArray) (maxFill : UInt64) (pick : UInt8 → Bool) (n : Nat)
-    (marks : ∀ i < n, (itemAt ix i).mark ≤ MAX_PRICE) : value ix maxFill pick n ≤ n * most := by
-  induction n with
-  | zero => simp [value]
-  | succ n ih =>
-    have before := ih fun i h => marks i (Nat.lt_succ_of_lt h)
-    have product := product_le (capped (itemAt ix n).qty maxFill) _ (marks n (Nat.lt_succ_self n))
-    rw [value, Nat.add_mul, Nat.one_mul]
-    split <;> omega
-
-/-- Eight asks, times the largest discount factor, still fit. -/
-theorem room_128 : 9 * most * 5000 < 2 ^ 128 := by decide
+/-- The program's test says that no quote can overflow. -/
+theorem spreadFits_iff (half move maxAge rate : UInt64) (small : half.toNat ≤ 10000) :
+    spreadFits half move maxAge rate = true ↔
+      100 * (half.toNat + move.toNat) + rate.toNat * maxAge.toNat < 2 ^ 64 := by
+  have top : (0xFFFFFFFFFFFFFFFF : UInt64).toNat = 2 ^ 64 - 1 := rfl
+  have most : maxSpread.toNat = (2 ^ 64 - 1) / 100 := rfl
+  have hundred : (100 : UInt64).toNat = 100 := rfl
+  unfold spreadFits
+  rw [Bool.and_eq_true, Bool.and_eq_true, decide_eq_true_eq, decide_eq_true_eq, Bool.or_eq_true, beq_iff_eq,
+    decide_eq_true_eq, UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le]
+  by_cases one : move.toNat ≤ maxSpread.toNat
+  case neg => exact ⟨fun h => absurd h.1.1 one, fun h => by omega⟩
+  have sum : (half + move).toNat = half.toNat + move.toNat := by
+    rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+  by_cases two : (half + move).toNat ≤ maxSpread.toNat
+  case neg => exact ⟨fun h => absurd h.1.2 two, fun h => by omega⟩
+  have product : (100 * (half + move)).toNat = 100 * (half.toNat + move.toNat) := by
+    rw [UInt64.toNat_mul, hundred, sum, Nat.mod_eq_of_lt (by omega)]
+  have room : (0xFFFFFFFFFFFFFFFF - 100 * (half + move)).toNat = 2 ^ 64 - 1 - 100 * (half.toNat + move.toNat) := by
+    rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), top, product]
+  by_cases zero : rate = 0
+  · subst zero
+    simp only [UInt64.toNat_zero, Nat.zero_mul]
+    exact ⟨fun _ => by omega, fun _ => ⟨⟨one, two⟩, by simp⟩⟩
+  · have positive : 0 < rate.toNat := Nat.pos_of_ne_zero fun h => zero (UInt64.toNat_inj.mp h)
+    rw [UInt64.le_iff_toNat_le, UInt64.toNat_div, room, Nat.le_div_iff_mul_le positive, Nat.mul_comm maxAge.toNat]
+    constructor
+    · rintro ⟨_, h | h⟩
+      · exact absurd h zero
+      · omega
+    · exact fun h => ⟨⟨one, two⟩, .inr (by omega)⟩
 
 section
 variable {s : SvmState} {d ix : Ptr} {table data : ByteArray}
 
-theorem sides_eval (q : Held s ix data) (maxFill count : UInt64) (side : UInt8) (few : count.toNat ≤ 8)
-    (long : 16 + 48 * count.toNat ≤ data.size) :
-    ∀ (left : Nat) (i : UInt64) (mine other : Notional), count.toNat - i.toNat = left → i.toNat ≤ count.toNat →
-      (∀ k < i.toNat, (itemAt data k).mark ≤ MAX_PRICE) →
-      mine.nat = value data maxFill (· == side) i.toNat →
-      other.nat = value data maxFill (fun b => !(b == side)) i.toNat →
-      if ∀ k < count.toNat, (itemAt data k).mark ≤ MAX_PRICE then
-        ∃ mine' other', sides ix maxFill i count side mine other s = .ok (mine', other') s ∧
-          mine'.nat = value data maxFill (· == side) count.toNat ∧
-          other'.nat = value data maxFill (fun b => !(b == side)) count.toNat
-      else sides ix maxFill i count side mine other s = .err PErr.invalidParams s := by
-  intro left
-  induction left with
-  | zero =>
-    intro i mine other none_ le marks hm ho
-    have same : i.toNat = count.toNat := by omega
-    have done : ¬ i < count := fun h => by have := UInt64.lt_iff_toNat_lt.mp h; omega
-    rw [ite_eq_left (same ▸ marks)]
-    exact ⟨mine, other, by rw [sides, dite_eq_right done]; rfl, same ▸ hm, same ▸ ho⟩
-  | succ left ih =>
-    intro i mine other more le marks hm ho
-    have below : i < count := UInt64.lt_iff_toNat_lt.mpr (by omega)
-    have next := StepLoop.next_toNat below
-    have iNat : i.toNat < 8 := by omega
-    have at_ : (16 + i * 48 : UInt64).toNat = 16 + 48 * i.toNat := by
-      simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.reduceToNat, Nat.reducePow]
-      omega
-    have item : ix + 16 + i * 48 = ix + (16 + i * 48) := by rw [UInt64.add_assoc]
-    have field : ∀ k : UInt64, k.toNat ≤ 40 → ((16 + i * 48) + k).toNat = 16 + 48 * i.toNat + k.toNat := by
-      intro k h
-      rw [u64_add_toNat_noWrap (by omega), at_]
-    have side_ := q.load8 (16 + i * 48) 0 (by rw [field 0 (by decide)]; simp; omega)
-    have asked := q.load64 (16 + i * 48) 16 (by rw [field 16 (by decide)]; simp; omega)
-    have mark := q.load64 (16 + i * 48) 24 (by rw [field 24 (by decide)]; simp; omega)
-    rw [field 0 (by decide), UInt64.toNat_zero, Nat.add_zero] at side_
-    rw [field 16 (by decide)] at asked
-    rw [field 24 (by decide)] at mark
-    simp only [UInt64.reduceToNat] at asked mark
-    have isMark : byteArrayReadU64 data (16 + 48 * i.toNat + 24) = (itemAt data i.toNat).mark := rfl
-    have isAsked : byteArrayReadU64 data (16 + 48 * i.toNat + 16) = (itemAt data i.toNat).qty := rfl
-    have isSide : byteArrayRead data (16 + 48 * i.toNat) = (itemAt data i.toNat).takerBuys := rfl
-    rw [isMark] at mark
-    rw [isAsked] at asked
-    rw [isSide] at side_
-    by_cases good : (itemAt data i.toNat).mark ≤ MAX_PRICE
-    case neg =>
-      have bad : ¬ ∀ k < count.toNat, (itemAt data k).mark ≤ MAX_PRICE := fun all =>
-        good (all _ (UInt64.lt_iff_toNat_lt.mp below))
-      rw [ite_eq_right bad]
-      rw [sides, dite_eq_left below]
-      simp only [item, Bind.bind, SolanaM.bind, side_, asked, mark, require_eval, decide_eq_false good,
-        Bool.false_eq_true, ↓reduceIte]
-    have marks' : ∀ k < (i + 1).toNat, (itemAt data k).mark ≤ MAX_PRICE := by
-      intro k h
-      rcases Nat.lt_succ_iff_lt_or_eq.mp (next ▸ h) with h | h
-      · exact marks k h
-      · exact h ▸ good
-    have room : ∀ (pick : UInt8 → Bool) (n : Notional), n.nat = value data maxFill pick i.toNat →
-        n.nat + (capped (itemAt data i.toNat).qty maxFill).toNat * (itemAt data i.toNat).mark.toNat < 2 ^ 128 := by
-      intro pick n h
-      have old := value_le data maxFill pick i.toNat marks
-      have product := product_le (capped (itemAt data i.toNat).qty maxFill) _ good
-      have : i.toNat * most ≤ 7 * most := Nat.mul_le_mul_right _ (by omega)
-      have := room_128
-      omega
-    have run : sides ix maxFill i count side mine other s =
-        (if (itemAt data i.toNat).takerBuys == side then
-          sides ix maxFill (i + 1) count side
-            (mine.addProduct (capped (itemAt data i.toNat).qty maxFill) (itemAt data i.toNat).mark) other
-        else sides ix maxFill (i + 1) count side mine
-          (other.addProduct (capped (itemAt data i.toNat).qty maxFill) (itemAt data i.toNat).mark)) s := by
-      conv => lhs; rw [sides, dite_eq_left below]
-      simp only [item, Bind.bind, SolanaM.bind, side_, asked, mark, require_eval, decide_eq_true good, ↓reduceIte,
-        capped]
-    rw [run]
-    by_cases pick : (itemAt data i.toNat).takerBuys == side
-    · rw [ite_eq_left pick]
-      exact ih (i + 1) _ other (by omega) (by omega) marks'
-        (by rw [addProduct_nat _ _ _ (room _ _ hm), next, value, ite_eq_left pick, hm])
-        (by rw [next, value, ite_eq_right (by simp [pick]), Nat.add_zero, ho])
-    · rw [ite_eq_right pick]
-      exact ih (i + 1) mine _ (by omega) (by omega) marks'
-        (by rw [next, value, ite_eq_right pick, Nat.add_zero, hm])
-        (by rw [addProduct_nat _ _ _ (room _ _ ho), next, value, ite_eq_left (by simp [pick]), ho])
-
-theorem listed_eval (m : Held s d table) (size : table.size = 272) (market count : UInt64) (few : count.toNat ≤ 8) :
-    ∀ (left : Nat) (i : UInt64), count.toNat - i.toNat = left →
-      listed d market i count s =
-        if (List.range' i.toNat (count.toNat - i.toNat)).any (fun k => byteArrayReadU64 table (208 + 8 * k) == market)
-        then .ok () s else .err marketNotAllowed s := by
-  intro left
-  induction left with
-  | zero =>
-    intro i none_
-    have done : ¬ i < count := fun h => by have := UInt64.lt_iff_toNat_lt.mp h; omega
-    rw [listed, dite_eq_right done, none_]
-    rfl
-  | succ left ih =>
-    intro i more
-    have below : i < count := UInt64.lt_iff_toNat_lt.mpr (by omega)
-    have next := StepLoop.next_toNat below
-    have iNat : i.toNat < 8 := by omega
-    have at_ : (208 + i * 8 : UInt64).toNat = 208 + 8 * i.toNat := by
-      simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.reduceToNat, Nat.reducePow]
-      omega
-    have word := m.load64 0 (208 + i * 8) (by rw [UInt64.zero_add, at_]; omega)
-    rw [UInt64.zero_add, UInt64.add_zero, at_] at word
-    have rest := ih (i + 1) (by omega)
-    rw [next] at rest
-    rw [listed, dite_eq_left below, StepLoop.list_from _ _ (UInt64.lt_iff_toNat_lt.mp below), List.any_cons]
-    simp only [Bind.bind, SolanaM.bind, word]
-    by_cases hit : byteArrayReadU64 table (208 + 8 * i.toNat) == market
-    · simp only [hit, ↓reduceIte, Bool.true_or]
-      rfl
-    · simp only [hit, Bool.false_eq_true, ↓reduceIte, Bool.false_or, rest]
-
-theorem halfOf_eval (q : Held s ix data) (maxFill count halfSpread : UInt64) (side : UInt8) (few : count.toNat ≤ 8)
-    (long : 16 + 48 * count.toNat ≤ data.size) (spread : halfSpread.toNat ≤ 10000) :
-    halfOf ix maxFill count halfSpread side s =
-      if ∀ k < count.toNat, (itemAt data k).mark ≤ MAX_PRICE then
-        .ok (UInt64.ofNat (halfAfter halfSpread.toNat (value data maxFill (· == side) count.toNat)
-          (value data maxFill (fun b => !(b == side)) count.toNat))) s
-      else .err PErr.invalidParams s := by
-  have run := sides_eval q maxFill count side few long count.toNat 0 ⟨0, 0⟩ ⟨0, 0⟩ rfl (Nat.zero_le _)
-    (fun k h => absurd h (Nat.not_lt_zero k)) rfl rfl
-  unfold halfOf
-  by_cases good : ∀ k < count.toNat, (itemAt data k).mark ≤ MAX_PRICE
-  · rw [ite_eq_left good] at run ⊢
-    obtain ⟨mine, other, ran, hm, ho⟩ := run
-    have small : ∀ (pick : UInt8 → Bool), value data maxFill pick count.toNat * 5000 < 2 ^ 128 := by
-      intro pick
-      have le : value data maxFill pick count.toNat ≤ 9 * most :=
-        Nat.le_trans (value_le data maxFill pick _ good) (Nat.mul_le_mul_right _ (by omega))
-      exact Nat.lt_of_le_of_lt (Nat.mul_le_mul_right _ le) room_128
-    have nat := discounted_nat halfSpread mine other spread (hm ▸ small _) (ho ▸ small _)
-    have word : discounted halfSpread mine other = UInt64.ofNat (halfAfter halfSpread.toNat
-        (value data maxFill (· == side) count.toNat) (value data maxFill (fun b => !(b == side)) count.toNat)) := by
-      rw [← UInt64.ofNat_toNat (x := discounted halfSpread mine other), nat, hm, ho]
-      rfl
-    simp only [Bind.bind, SolanaM.bind, ran, Pure.pure, SolanaM.pure, word]
-  · rw [ite_eq_right good] at run ⊢
-    simp only [Bind.bind, SolanaM.bind, run]
-
-theorem priceAt_eval (mark distance : UInt64) (takerBuys : UInt8) (s : SvmState) :
-    priceAt mark distance takerBuys s =
-      let delta := mark.toNat * distance.toNat / BPS_DEN.toNat
+theorem priceAt_eval (mark real share : UInt64) (takerBuys : UInt8) (s : SvmState) :
+    priceAt mark real share takerBuys s =
+      let delta := mark.toNat * share.toNat / 1000000
       if ¬ delta < 2 ^ 64 then .err Err.arithmeticOverflow s
-      else if takerBuys ≠ 0 ∧ ¬ mark.toNat + delta < 2 ^ 64 then .err Err.arithmeticOverflow s
-      else .ok (UInt64.ofNat (if takerBuys ≠ 0 then mark.toNat + delta else max 1 (mark.toNat - delta))) s := by
-  have nonzero : BPS_DEN ≠ 0 := by decide
+      else if takerBuys ≠ 0 ∧ ¬ max mark.toNat real.toNat + delta < 2 ^ 64 then .err Err.arithmeticOverflow s
+      else .ok (UInt64.ofNat
+        (if takerBuys ≠ 0 then max mark.toNat real.toNat + delta else min mark.toNat real.toNat - delta)) s := by
+  have nonzero : (1000000 : UInt64) ≠ 0 := by decide
+  have scale : (1000000 : UInt64).toNat = 1000000 := rfl
   unfold priceAt
   dsimp only
-  generalize product : mark.toNat * distance.toNat / BPS_DEN.toNat = delta
+  generalize product : mark.toNat * share.toNat / 1000000 = delta
   by_cases fits : delta < 2 ^ 64
   case neg =>
     rw [ite_eq_left fits]
-    simp only [Bind.bind, SolanaM.bind, mulDiv64_eval, product, fits, and_false, ↓reduceIte]
+    simp only [Bind.bind, SolanaM.bind, mulDiv64_eval, scale, product, fits, and_false, ↓reduceIte]
   have word : (UInt64.ofNat delta).toNat = delta := UInt64.toNat_ofNat_of_lt' fits
   rw [ite_eq_right (not_not_intro fits)]
-  simp only [Bind.bind, SolanaM.bind, mulDiv64_eval, product, ne_eq, nonzero, not_false_eq_true, fits, and_self,
-    ↓reduceIte]
+  simp only [Bind.bind, SolanaM.bind, mulDiv64_eval, scale, product, ne_eq, nonzero, not_false_eq_true, fits,
+    and_self, ↓reduceIte]
+  have larger : (if real > mark then real else mark).toNat = max mark.toNat real.toNat := by
+    split
+    · next gt => have := UInt64.lt_iff_toNat_lt.mp gt; omega
+    · next le =>
+      have : ¬ mark.toNat < real.toNat := fun h => le (UInt64.lt_iff_toNat_lt.mpr h)
+      omega
+  have smaller : (if real < mark then real else mark).toNat = min mark.toNat real.toNat := by
+    split
+    · next lt => have := UInt64.lt_iff_toNat_lt.mp lt; omega
+    · next ge =>
+      have : ¬ real.toNat < mark.toNat := fun h => ge (UInt64.lt_iff_toNat_lt.mpr h)
+      omega
   by_cases buys : takerBuys = 0
   · simp only [buys, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, not_true_eq_false, false_and, Pure.pure,
       SolanaM.pure]
     congr 1
     apply UInt64.toNat_inj.mp
-    have less : max 1 (mark.toNat - delta) < 2 ^ 64 := by
+    have less : min mark.toNat real.toNat - delta < 2 ^ 64 := by
       have := mark.toNat_lt
       omega
     rw [UInt64.toNat_ofNat_of_lt' less]
-    by_cases above : UInt64.ofNat delta < mark
+    by_cases above : (if real < mark then real else mark) > UInt64.ofNat delta
     · have lt := UInt64.lt_iff_toNat_lt.mp above
-      rw [word] at lt
-      rw [ite_eq_left above, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega)), word]
-      omega
-    · have ge : ¬ delta < mark.toNat := fun h => above (UInt64.lt_iff_toNat_lt.mpr (by rwa [word]))
-      rw [ite_eq_right above, UInt64.toNat_one]
+      rw [word, smaller] at lt
+      rw [ite_eq_left above, UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [word, smaller]; omega)),
+        word, smaller]
+    · have le : ¬ delta < min mark.toNat real.toNat := fun h =>
+        above (UInt64.lt_iff_toNat_lt.mpr (by rwa [word, smaller]))
+      rw [ite_eq_right above, UInt64.toNat_zero]
       omega
   · have on : (takerBuys != 0) = true := by simpa using buys
-    simp only [on, ↓reduceIte, checkedAdd_eval, word, buys, not_false_eq_true, true_and]
-    by_cases room : mark.toNat + delta < 2 ^ 64
+    simp only [on, ↓reduceIte, checkedAdd_eval, word, larger, buys, not_false_eq_true, true_and]
+    by_cases room : max mark.toNat real.toNat + delta < 2 ^ 64
     · simp only [room, ↓reduceIte, not_true_eq_false]
       congr 1
       apply UInt64.toNat_inj.mp
-      rw [UInt64.toNat_add, word, Nat.mod_eq_of_lt room, UInt64.toNat_ofNat_of_lt' room]
+      rw [UInt64.toNat_add, word, larger, Nat.mod_eq_of_lt room, UInt64.toNat_ofNat_of_lt' room]
     · simp only [room, ↓reduceIte, not_false_eq_true]
 
 /-- The tail of a step: price, check, store. -/
-theorem answer_eval (d : Ptr) (s : SvmState) (j : UInt64) (jNat : j.toNat < 8) (room : d.toNat + 272 < 2 ^ 64)
-    (takerBuys : UInt8) (mark band qty impact : UInt64) (h : Nat) (hSmall : h ≤ 10000) :
-    match answerE takerBuys mark band qty impact h with
-    | .ok r => answer d j takerBuys mark band qty impact (UInt64.ofNat h) s =
+theorem answer_eval (d : Ptr) (s : SvmState) (j : UInt64) (jNat : j.toNat < 8) (room : d.toNat + 776 < 2 ^ 64)
+    (takerBuys : UInt8) (mark band qty impact : UInt64) (h : Nat) (hSmall : h ≤ 10000) (real age rate : UInt64)
+    (markOk : mark.toNat ≤ 1000000000000) (bandOk : band.toNat ≤ 10000)
+    (small : 100 * (h + qty.toNat * impact.toNat / POS_SCALE.toNat) + rate.toNat * age.toNat < 2 ^ 64) :
+    match answerE takerBuys mark band qty impact h real age.toNat rate.toNat with
+    | .ok r => answer d j takerBuys mark band qty impact (UInt64.ofNat h) real age rate s =
         .ok () (Contract.writeWords d s (quoteWords j r))
-    | .error e => answer d j takerBuys mark band qty impact (UInt64.ofNat h) s = .err e s := by
+    | .error e => answer d j takerBuys mark band qty impact (UInt64.ofNat h) real age rate s = .err e s := by
   have hWord : (UInt64.ofNat h).toNat = h := UInt64.toNat_ofNat_of_lt' (show h < 2 ^ 64 by omega)
   have scale : POS_SCALE ≠ 0 := by decide
   unfold answerE answer
   dsimp only
   simp only [Bind.bind, SolanaM.bind, require_eval]
-  generalize moveIs : qty.toNat * (impact).toNat / POS_SCALE.toNat = move
-  by_cases sum : h + move < 2 ^ 64
-  case neg =>
-    rw [ite_eq_left sum]
-    by_cases fits : move < 2 ^ 64
-    · have moveWord : (UInt64.ofNat move).toNat = move := UInt64.toNat_ofNat_of_lt' fits
-      simp only [mulDiv64_eval, moveIs, ne_eq, scale, not_false_eq_true, fits, and_self, ↓reduceIte, checkedAdd_eval,
-        hWord, moveWord, sum]
-    · simp only [mulDiv64_eval, moveIs, fits, and_false, ↓reduceIte]
+  generalize moveIs : qty.toNat * impact.toNat / POS_SCALE.toNat = move at small ⊢
   have fits : move < 2 ^ 64 := by omega
   have moveWord : (UInt64.ofNat move).toNat = move := UInt64.toNat_ofNat_of_lt' fits
-  rw [ite_eq_right (not_not_intro sum)]
+  have sum : h + move < 2 ^ 64 := by omega
+  have added : (UInt64.ofNat h + UInt64.ofNat move).toNat = h + move := by
+    rw [UInt64.toNat_add, hWord, moveWord, Nat.mod_eq_of_lt sum]
+  have hundred : (100 : UInt64).toNat = 100 := rfl
+  have share : (100 * (UInt64.ofNat h + UInt64.ofNat move) + rate * age).toNat =
+      100 * (h + move) + rate.toNat * age.toNat := by
+    rw [UInt64.toNat_add, UInt64.toNat_mul, UInt64.toNat_mul, hundred, added,
+      Nat.mod_eq_of_lt (show 100 * (h + move) < 2 ^ 64 by omega),
+      Nat.mod_eq_of_lt (show rate.toNat * age.toNat < 2 ^ 64 by omega), Nat.mod_eq_of_lt small]
   simp only [mulDiv64_eval, moveIs, ne_eq, scale, not_false_eq_true, fits, and_self, ↓reduceIte, checkedAdd_eval,
-    hWord, moveWord, sum]
-  have distance : (if UInt64.ofNat h + UInt64.ofNat move ≤ band then UInt64.ofNat h + UInt64.ofNat move
-      else band).toNat = min (h + move) band.toNat := by
-    have added : (UInt64.ofNat h + UInt64.ofNat move).toNat = h + move := by
-      rw [UInt64.toNat_add, hWord, moveWord, Nat.mod_eq_of_lt sum]
-    split
-    · next le =>
-      have := UInt64.le_iff_toNat_le.mp le
-      rw [added] at this ⊢
-      omega
-    · next gt =>
-      have : ¬ h + move ≤ band.toNat := fun x => gt (UInt64.le_iff_toNat_le.mpr (by rwa [added]))
-      omega
-  simp only [priceAt_eval, distance]
-  generalize deltaIs : mark.toNat * min (h + move) band.toNat / BPS_DEN.toNat = delta
+    hWord, moveWord, sum, priceAt_eval, share]
+  generalize deltaIs : mark.toNat * (100 * (h + move) + rate.toNat * age.toNat) / 1000000 = delta
   by_cases deltaFits : delta < 2 ^ 64
   case neg => simp only [deltaFits, not_false_eq_true, ↓reduceIte]
-  by_cases addFits : takerBuys ≠ 0 ∧ ¬ mark.toNat + delta < 2 ^ 64
+  by_cases addFits : takerBuys ≠ 0 ∧ ¬ max mark.toNat real.toNat + delta < 2 ^ 64
   · have buys := addFits.1
     have over := addFits.2
-    simp only [deltaFits, not_true_eq_false, ↓reduceIte, ne_eq, buys, over, not_false_eq_true, and_self]
+    simp only [deltaFits, not_true_eq_false, ↓reduceIte, buys, over, not_false_eq_true, and_self]
   simp only [deltaFits, not_true_eq_false, ↓reduceIte, addFits]
-  generalize priceIs : (if takerBuys ≠ 0 then mark.toNat + delta else max 1 (mark.toNat - delta)) = price
+  generalize priceIs : (if takerBuys ≠ 0 then max mark.toNat real.toNat + delta
+    else min mark.toNat real.toNat - delta) = price
   have priceFits : price < 2 ^ 64 := by
     rw [← priceIs]
     have := mark.toNat_lt
@@ -303,12 +159,44 @@ theorem answer_eval (d : Ptr) (s : SvmState) (j : UInt64) (jNat : j.toNat < 8) (
     · next buys => exact Classical.not_not.mp fun no => addFits ⟨buys, no⟩
     · omega
   have priceWord : (UInt64.ofNat price).toNat = price := UInt64.toNat_ofNat_of_lt' priceFits
-  have test : decide (UInt64.ofNat price ≤ MAX_PRICE) = decide (price ≤ MAX_PRICE.toNat) := by
-    rw [decide_eq_decide, UInt64.le_iff_toNat_le, priceWord]
+  have test : (decide (0 < UInt64.ofNat price) && decide (UInt64.ofNat price ≤ MAX_PRICE)) =
+      decide (0 < price ∧ price ≤ MAX_PRICE.toNat) := by
+    rw [Bool.decide_and]
+    congr 1
+    · rw [decide_eq_decide, UInt64.lt_iff_toNat_lt, priceWord, UInt64.toNat_zero]
+    · rw [decide_eq_decide, UInt64.le_iff_toNat_le, priceWord]
   simp only [test, decide_eq_true_eq]
-  by_cases within : price ≤ MAX_PRICE.toNat
+  by_cases within : 0 < price ∧ price ≤ MAX_PRICE.toNat
   case neg => simp only [within, ↓reduceIte, not_false_eq_true]
-  simp only [within, ↓reduceIte, not_true_eq_false]
+  rw [ite_eq_left within, ite_eq_right (not_not_intro within)]
+  have far : (if UInt64.ofNat price > mark then UInt64.ofNat price - mark else mark - UInt64.ofNat price).toNat =
+      (price - mark.toNat) + (mark.toNat - price) := by
+    split
+    · next gt =>
+      have := UInt64.lt_iff_toNat_lt.mp gt
+      rw [priceWord] at this
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [priceWord]; omega)), priceWord]
+      omega
+    · next le =>
+      have : ¬ mark.toNat < price := fun x => le (UInt64.lt_iff_toNat_lt.mpr (by rwa [priceWord]))
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [priceWord]; omega)), priceWord]
+      omega
+  have bps : BPS_DEN.toNat = 10000 := rfl
+  have nonzero : BPS_DEN ≠ 0 := by decide
+  have mostFits : mark.toNat * band.toNat / BPS_DEN.toNat < 2 ^ 64 := by
+    have : mark.toNat * band.toNat ≤ 1000000000000 * 10000 := Nat.mul_le_mul markOk bandOk
+    rw [bps]
+    omega
+  have mostWord : (UInt64.ofNat (mark.toNat * band.toNat / BPS_DEN.toNat)).toNat =
+      mark.toNat * band.toNat / BPS_DEN.toNat := UInt64.toNat_ofNat_of_lt' mostFits
+  have close : ((if UInt64.ofNat price > mark then UInt64.ofNat price - mark else mark - UInt64.ofNat price) ≤
+        UInt64.ofNat (mark.toNat * band.toNat / BPS_DEN.toNat)) =
+      ((price - mark.toNat) + (mark.toNat - price) ≤ mark.toNat * band.toNat / BPS_DEN.toNat) :=
+    propext (by rw [UInt64.le_iff_toNat_le, far, mostWord])
+  simp only [nonzero, not_false_eq_true, mostFits, and_self, ↓reduceIte, close]
+  by_cases inside : (price - mark.toNat) + (mark.toNat - price) ≤ mark.toNat * band.toNat / BPS_DEN.toNat
+  case neg => simp only [inside, ↓reduceIte, not_false_eq_true]
+  simp only [inside, ↓reduceIte, not_true_eq_false]
   have off : ∀ b : UInt64, b.toNat ≤ 24 → (b + j * 16).toNat = b.toNat + 16 * j.toNat := by
     intro b h
     simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.reduceToNat, Nat.reducePow]
@@ -327,12 +215,12 @@ theorem answer_eval (d : Ptr) (s : SvmState) (j : UInt64) (jNat : j.toNat < 8) (
   rfl
 
 /-- **One step of the loop does what `quoteE` says.** -/
-theorem quoteOne_eval (m : Held s d table) (q : Held s ix data) (size : table.size = 272)
-    (room : d.toNat + 272 < 2 ^ 64) (count j : UInt64) (below : j.toNat < count.toNat) (few : count.toNat ≤ 8)
-    (long : 16 + 48 * count.toNat ≤ data.size) :
-    match quoteE data table count j.toNat with
-    | .ok r => quoteOne d ix count j s = .ok () (Contract.writeWords d s (quoteWords j r))
-    | .error e => quoteOne d ix count j s = .err e s := by
+theorem quoteOne_eval (m : Held s d table) (q : Held s ix data) (size : table.size = 776)
+    (room : d.toNat + 776 < 2 ^ 64) (count j slot time : UInt64) (countIs : count = (byteArrayRead data 1).toUInt64)
+    (below : j.toNat < count.toNat) (few : count.toNat ≤ 8) (long : 16 + 48 * count.toNat ≤ data.size) :
+    match quoteE data table ⟨slot, time⟩ count j.toNat with
+    | .ok r => quoteOne d ix j slot time s = .ok () (Contract.writeWords d s (quoteWords j r))
+    | .error e => quoteOne d ix j slot time s = .err e s := by
   have jNat : j.toNat < 8 := by omega
   have at_ : (16 + j * 48 : UInt64).toNat = 16 + 48 * j.toNat := by
     simp only [UInt64.toNat_add, UInt64.toNat_mul, UInt64.reduceToNat, Nat.reducePow]
@@ -341,12 +229,15 @@ theorem quoteOne_eval (m : Held s d table) (q : Held s ix data) (size : table.si
   have field : ∀ k : UInt64, k.toNat ≤ 40 → ((16 + j * 48) + k).toNat = 16 + 48 * j.toNat + k.toNat := by
     intro k h
     rw [u64_add_toNat_noWrap (by omega), at_]
+  have c0 := q.load8 0 1 (by rw [UInt64.zero_add]; simp; omega)
   have b0 := q.load8 (16 + j * 48) 0 (by rw [field 0 (by decide)]; simp; omega)
   have b1 := q.load8 (16 + j * 48) 1 (by rw [field 1 (by decide)]; simp; omega)
   have w8 := q.load64 (16 + j * 48) 8 (by rw [field 8 (by decide)]; simp; omega)
   have w16 := q.load64 (16 + j * 48) 16 (by rw [field 16 (by decide)]; simp; omega)
   have w24 := q.load64 (16 + j * 48) 24 (by rw [field 24 (by decide)]; simp; omega)
   have w32 := q.load64 (16 + j * 48) 32 (by rw [field 32 (by decide)]; simp; omega)
+  rw [UInt64.add_zero] at c0
+  simp only [UInt64.zero_add, UInt64.reduceToNat] at c0
   rw [field 0 (by decide), UInt64.toNat_zero, Nat.add_zero] at b0
   rw [field 1 (by decide), UInt64.toNat_one] at b1
   rw [field 8 (by decide)] at w8
@@ -354,11 +245,18 @@ theorem quoteOne_eval (m : Held s d table) (q : Held s ix data) (size : table.si
   rw [field 24 (by decide)] at w24
   rw [field 32 (by decide)] at w32
   simp only [UInt64.reduceToNat] at w8 w16 w24 w32
+  have word : ∀ off : UInt64, off.toNat + 8 ≤ 776 →
+      loadU64 d off s = .ok (byteArrayReadU64 table off.toNat) s := by
+    intro off h
+    have := m.load64 0 off (by rw [UInt64.zero_add, size]; omega)
+    rwa [UInt64.zero_add, UInt64.add_zero] at this
   have c1 := m.load8 0 201 (by rw [UInt64.zero_add]; simp; omega)
-  have h1 := m.load64 0 176 (by rw [UInt64.zero_add]; simp; omega)
-  have h2 := m.load64 0 184 (by rw [UInt64.zero_add]; simp; omega)
-  have h3 := m.load64 0 192 (by rw [UInt64.zero_add]; simp; omega)
-  simp only [UInt64.zero_add, UInt64.add_zero, UInt64.reduceToNat] at c1 h1 h2 h3
+  have h1 := word 176 (by decide)
+  have h2 := word 184 (by decide)
+  have h3 := word 192 (by decide)
+  have h4 := word 272 (by decide)
+  have h5 := word 288 (by decide)
+  simp only [UInt64.zero_add, UInt64.add_zero, UInt64.reduceToNat] at c1 h1 h2 h3 h4 h5
   have e0 : byteArrayRead data (16 + 48 * j.toNat) = (itemAt data j.toNat).takerBuys := rfl
   have e1 : byteArrayRead data (16 + 48 * j.toNat + 1) = (itemAt data j.toNat).oldPrice := rfl
   have e8 : byteArrayReadU64 data (16 + 48 * j.toNat + 8) = (itemAt data j.toNat).marketId := rfl
@@ -375,7 +273,8 @@ theorem quoteOne_eval (m : Held s d table) (q : Held s ix data) (size : table.si
   unfold quoteOne
   dsimp only
   generalize itemAt data j.toNat = a at *
-  rw [item, load_then b0, load_then b1, load_then w8, load_then w16, load_then w24, load_then w32, require_then]
+  rw [load_then c0, ← countIs, item, load_then b0, load_then b1, load_then w8, load_then w16, load_then w24,
+    load_then w32, require_then]
   by_cases old : a.oldPrice = 0
   case neg =>
     rw [ite_eq_left old]
@@ -410,47 +309,136 @@ theorem quoteOne_eval (m : Held s d table) (q : Held s ix data) (size : table.si
   simp only [markets, ↓reduceIte, not_true_eq_false]
   have list := listed_eval m size a.marketId (byteArrayRead table 201).toUInt64 (by omega)
     (byteArrayRead table 201).toNat 0 (by rw [allowed]; rfl)
-  rw [UInt64.toNat_zero, Nat.sub_zero, ← List.range_eq_range', allowed] at list
+  rw [UInt64.toNat_zero, ← List.range_eq_range'] at list
   change listed d a.marketId 0 (byteArrayRead table 201).toUInt64 s =
-    if isListed table a.marketId = true then .ok () s else .err marketNotAllowed s at list
-  cases isIn : isListed table a.marketId
-  · rw [isIn] at list
-    rw [fail_then list]
-    simp only [↓reduceIte]
-  rw [isIn] at list
+    (match placeOf table a.marketId with
+    | some k => .ok (UInt64.ofNat k) s
+    | none => .err marketNotAllowed s) at list
+  cases found : placeOf table a.marketId with
+  | none =>
+    rw [found] at list
+    exact fail_then list
+  | some p =>
+  rw [found] at list
+  have pSmall : p < 8 := by
+    have := List.mem_range.mp (List.mem_of_find?_eq_some found)
+    omega
+  have pWord : (UInt64.ofNat p).toNat = p := UInt64.toNat_ofNat_of_lt' (show p < 2 ^ 64 by omega)
+  have spot : ∀ base : UInt64, base.toNat ≤ 712 →
+      loadU64 d (base + UInt64.ofNat p * 8) s = .ok (byteArrayReadU64 table (base.toNat + 8 * p)) s := by
+    intro base h
+    have address : (base + UInt64.ofNat p * 8).toNat = base.toNat + 8 * p := by
+      simp only [UInt64.toNat_add, UInt64.toNat_mul, pWord, UInt64.reduceToNat, Nat.reducePow]
+      omega
+    rw [← address]
+    exact word _ (by omega)
   have spreadTest : (byteArrayReadU64 table 176 ≤ BPS_DEN) = ((byteArrayReadU64 table 176).toNat ≤ 10000) :=
     propext UInt64.le_iff_toNat_le
-  simp only [Bool.true_eq_false, ↓reduceIte]
+  dsimp only
   rw [load_then list, load_then h1, require_then]
   simp only [decide_eq_true_eq, spreadTest]
   by_cases spread : (byteArrayReadU64 table 176).toNat ≤ 10000
   case neg => simp only [spread, ↓reduceIte, not_false_eq_true]
   simp only [spread, ↓reduceIte, not_true_eq_false]
-  rw [load_then h2, load_then h3]
+  rw [load_then h2, load_then h3, load_then h4, load_then h5]
+  have scale : POS_SCALE ≠ 0 := by decide
+  generalize mostIs : (byteArrayReadU64 table 192).toNat * (byteArrayReadU64 table 184).toNat / POS_SCALE.toNat = most
+  have run : mulDiv64 (byteArrayReadU64 table 192) (byteArrayReadU64 table 184) POS_SCALE s =
+      if most < 2 ^ 64 then .ok (UInt64.ofNat most) s else .err Err.arithmeticOverflow s := by
+    rw [mulDiv64_eval, mostIs]
+    simp only [ne_eq, scale, not_false_eq_true, true_and]
+  by_cases mostFits : most < 2 ^ 64
+  case neg =>
+    rw [ite_eq_right mostFits] at run
+    rw [ite_eq_left mostFits]
+    exact fail_then run
+  rw [ite_eq_left mostFits] at run
+  have mostWord : (UInt64.ofNat most).toNat = most := UInt64.toNat_ofNat_of_lt' mostFits
+  have test := spreadFits_iff (byteArrayReadU64 table 176) (UInt64.ofNat most) (byteArrayReadU64 table 272)
+    (byteArrayReadU64 table 288) spread
+  rw [mostWord] at test
+  rw [ite_eq_right (not_not_intro mostFits), load_then run, require_then]
+  by_cases fitting : 100 * ((byteArrayReadU64 table 176).toNat + most) +
+      (byteArrayReadU64 table 288).toNat * (byteArrayReadU64 table 272).toNat < 2 ^ 64
+  case neg =>
+    rw [ite_eq_left fitting, ite_eq_right (fun h => fitting (test.mp h))]
+  rw [ite_eq_right (not_not_intro fitting), ite_eq_left (test.mpr fitting)]
+  have r1 := spot 584 (by decide)
+  have r2 := spot 648 (by decide)
+  have r3 := spot 712 (by decide)
+  simp only [UInt64.reduceToNat] at r1 r2 r3
+  rw [load_then r1, require_then]
+  generalize realIs : byteArrayReadU64 table (584 + 8 * p) = real
+  by_cases noted : real = 0
+  · subst noted
+    simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
+  have on : (real != 0) = true := by simpa using noted
+  rw [ite_eq_right noted]
+  simp only [on, ↓reduceIte]
+  rw [load_then r2, load_then r3, require_then]
+  generalize publishedIs : byteArrayReadU64 table (648 + 8 * p) = published
+  generalize pythIs : (byteArrayReadU64 table (712 + 8 * p) != 0) = pyth
+  cases fresh : freshAt pyth ⟨slot, time⟩ published (byteArrayReadU64 table 272)
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+  simp only [Bool.true_eq_false, ↓reduceIte]
   have half := halfOf_eval q (byteArrayReadU64 table 192) count (byteArrayReadU64 table 176) a.takerBuys few long spread
   by_cases marks : ∀ k < count.toNat, (itemAt data k).mark ≤ MAX_PRICE
   case neg =>
     rw [ite_eq_right marks] at half
     rw [ite_eq_left marks]
-    rw [fail_then half]
+    exact fail_then half
   rw [ite_eq_left marks] at half
   rw [ite_eq_right (not_not_intro marks), load_then half]
   generalize halfIs : halfAfter (byteArrayReadU64 table 176).toNat
     (value data (byteArrayReadU64 table 192) (· == a.takerBuys) count.toNat)
     (value data (byteArrayReadU64 table 192) (fun b => !(b == a.takerBuys)) count.toNat) = h
-  have hSmall : h ≤ 10000 := by
+  have hLe : h ≤ (byteArrayReadU64 table 176).toNat := by
     rw [← halfIs]
     unfold halfAfter
     split <;> omega
-  exact answer_eval d s j jNat room a.takerBuys a.mark a.bandBps (capped a.qty (byteArrayReadU64 table 192))
-    (byteArrayReadU64 table 184) h hSmall
+  have nowIs : (if pyth then time else slot) = (if pyth then (⟨slot, time⟩ : Now).time else (⟨slot, time⟩ : Now).slot) :=
+    rfl
+  have old_ := young_age pyth ⟨slot, time⟩ (byteArrayReadU64 table 272) published fresh
+  rw [← nowIs] at old_ ⊢
+  generalize (if pyth then time else slot) = now at old_ ⊢
+  have ageNat : (if now > published then now - published else 0).toNat = now.toNat - published.toNat := by
+    split
+    · next gt =>
+      have := UInt64.lt_iff_toNat_lt.mp gt
+      rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by omega))]
+    · next le =>
+      have : ¬ published.toNat < now.toNat := fun x => le (UInt64.lt_iff_toNat_lt.mpr x)
+      rw [UInt64.toNat_zero]
+      omega
+  have filled : (capped a.qty (byteArrayReadU64 table 192)).toNat ≤ (byteArrayReadU64 table 192).toNat := by
+    unfold capped
+    split
+    · next le => exact UInt64.le_iff_toNat_le.mp le
+    · exact Nat.le_refl _
+  have move : (capped a.qty (byteArrayReadU64 table 192)).toNat * (byteArrayReadU64 table 184).toNat /
+      POS_SCALE.toNat ≤ most :=
+    mostIs ▸ Nat.div_le_div_right (Nat.mul_le_mul_right _ filled)
+  have small : 100 * (h + (capped a.qty (byteArrayReadU64 table 192)).toNat * (byteArrayReadU64 table 184).toNat /
+        POS_SCALE.toNat) + (byteArrayReadU64 table 288).toNat *
+        (if now > published then now - published else 0).toNat < 2 ^ 64 := by
+    have aged : (byteArrayReadU64 table 288).toNat * (if now > published then now - published else 0).toNat ≤
+        (byteArrayReadU64 table 288).toNat * (byteArrayReadU64 table 272).toNat :=
+      Nat.mul_le_mul_left _ (ageNat ▸ old_)
+    omega
+  have done := answer_eval d s j jNat room a.takerBuys a.mark a.bandBps (capped a.qty (byteArrayReadU64 table 192))
+    (byteArrayReadU64 table 184) h (by omega) real (if now > published then now - published else 0)
+    (byteArrayReadU64 table 288) (UInt64.le_iff_toNat_le.mp params.2.2.2.1)
+    (UInt64.le_iff_toNat_le.mp params.2.2.2.2) small
+  rw [ageNat] at done
+  exact done
 
 end
 
-theorem refines {n : Nat} {α : Type} (context : Fin n) (count : α → UInt64) : (quoteLoop context count).Refines := by
+theorem refines {n : Nat} {α : Type} (context : Fin n) (count : α → UInt64) (now : α → Now) :
+    (quoteLoop context count now).Refines := by
   intro a x p j valid below table s ready
-  obtain ⟨sized, few, long⟩ := valid
-  have size : table.size = 272 := by
+  obtain ⟨sized, few, long, countIs⟩ := valid
+  have size : table.size = 776 := by
     have whole : table.size < 2 ^ 64 := by have := ready.room; omega
     have low := congrArg UInt64.toNat sized
     rw [← show table.size = (x.acct context).data.size from ready.size, UInt64.toNat_ofNat',
@@ -460,16 +448,17 @@ theorem refines {n : Nat} {α : Type} (context : Fin n) (count : α → UInt64) 
   let d := AccountView.dataPtr (p.slot context)
   have m : Held s d table := ⟨ready.holds, Nat.le_of_lt ready.room⟩
   have q : Held s p.ix.ptr x.ix := ⟨ready.ix, ready.ixRoom⟩
-  have room : d.toNat + 272 < 2 ^ 64 := size ▸ ready.room
-  have run := quoteOne_eval m q size room (count a) j jc few long
-  change StepLoop.Runs _ (quoteOne d p.ix.ptr (count a) j) s (((quoteE x.ix table (count a) j.toNat).map _).map _)
+  have room : d.toNat + 776 < 2 ^ 64 := size ▸ ready.room
+  have run := quoteOne_eval m q size room (count a) j (now a).slot (now a).time countIs jc few long
+  change StepLoop.Runs _ (quoteOne d p.ix.ptr j (now a).slot (now a).time) s
+    (((quoteE x.ix table (now a) (count a) j.toNat).map _).map _)
   unfold StepLoop.Runs
-  cases result : quoteE x.ix table (count a) j.toNat with
+  cases result : quoteE x.ix table (now a) (count a) j.toNat with
   | error e =>
-    rw [result] at run
+    rw [show (⟨(now a).slot, (now a).time⟩ : Now) = now a from rfl, result] at run
     exact ⟨s, run⟩
   | ok r =>
-    rw [result] at run
+    rw [show (⟨(now a).slot, (now a).time⟩ : Now) = now a from rfl, result] at run
     dsimp only [Except.map]
     rw [UInt64.ofNat_toNat]
     refine ⟨_, run, stored m (size ▸ room) _ ?_⟩
