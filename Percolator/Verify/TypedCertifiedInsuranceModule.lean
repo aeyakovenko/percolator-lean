@@ -26,7 +26,7 @@ variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : 
 
 /-- A run of the program on a withdrawal that succeeds, from the serialized accounts of `c`, is one `Withdraw` in the
     words of the promises, it is allowed, and the state it commits is this run's. The called program behaves as Solana
-    allows (`CpiPolicyNested`). -/
+    allows (`CpiPolicyNested`). It takes as given that Solana accepts what the run leaves. -/
 theorem withdraw_of_run {kind : PoolKind} {pid : Pubkey} {signers : List Pubkey} {metas : List TxAccMeta}
     {data : ByteArray} {c : Chain} {cpi : VerifyCpiHandler} (policy : CpiPolicyNested pid cpi)
     (bounds : AgaveTxBounds c metas signers data) (opcode : 0 < data.size ∧ byteArrayRead data 0 = kind.withdrawOp)
@@ -49,7 +49,8 @@ theorem withdraw_of_run {kind : PoolKind} {pid : Pubkey} {signers : List Pubkey}
     (onlyAndAlways.2 d).1 ⟨post, run, accepted⟩⟩
 
 /-- Certified-ELF `Withdraw` (Op 2 for insurance, Op 8 for a buffer): the deployed program ends with the state of this
-    run, which is that of an allowed `Withdraw`. Everything else about it is in `Withdraw.Promises`. -/
+    run, which is that of an allowed `Withdraw`. Everything else about it is in `Withdraw.Promises`.
+It takes as given that Solana accepts what the run leaves. -/
 theorem certified_insuranceModule_withdraw_sound {kind : PoolKind}
     (obs : CheckedCursorRuntimeObligations art InsuranceModule.dispatch lowerPriv x s)
     {pid : Pubkey} {signers : List Pubkey} {metas : List TxAccMeta} {data : ByteArray} {c : Chain}

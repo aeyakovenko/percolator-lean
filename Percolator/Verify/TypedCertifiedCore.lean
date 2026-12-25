@@ -135,7 +135,7 @@ private theorem path_snoc {R : Chain → TxEntry → Chain → Prop} {c₀ c c' 
 /-- One instruction of its own, run by the checked ELF on a chain that the program can be in, is a step of a history of
 `Core.program` (`EntryStep`, then the end of the transaction) and leaves a chain that the program can be in. So every
 sentence of `Never` and `Headline` speaks of it. `live` says that no account without lamports is left over from
-before the transaction, as on a real chain. -/
+before the transaction, as on a real chain. It takes as given that Solana accepts what the run leaves. -/
 theorem certified_core_chain_step_history {lowerPriv : Input → Ptr → Prop} {dep : Deployment} {c : Chain}
     {metas : List TxAccMeta} {signers : List Pubkey} {ix : ByteArray} {cpi : VerifyCpiHandler} {initSp : UInt64}
     {x : Input} {sPost : SvmState} (reached : Reached Core.program dep c) (live : LiveChain c)

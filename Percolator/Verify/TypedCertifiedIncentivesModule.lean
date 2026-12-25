@@ -27,7 +27,7 @@ variable (art : CheckedArtifact expectedElfSize expectedSha256Hex) {lowerPriv : 
 
 /-- A run of the program on a claim that succeeds, from the serialized accounts of `c`, is one `Claim` in the words of
     the promises, it is allowed, and the state it commits is this run's. The called program behaves as Solana allows
-    (`CpiPolicyNested`). -/
+    (`CpiPolicyNested`). It takes as given that Solana accepts what the run leaves. -/
 theorem claim_of_run {pid : Pubkey} {signers : List Pubkey} {metas : List TxAccMeta} {data : ByteArray} {c : Chain}
     {cpi : VerifyCpiHandler} (policy : CpiPolicyNested pid cpi) (bounds : AgaveTxBounds c metas signers data)
     (opcode : 0 < data.size ∧ byteArrayRead data 0 = 3)
@@ -66,7 +66,8 @@ theorem claim_of_run {pid : Pubkey} {signers : List Pubkey} {metas : List TxAccM
     claim_onlyIf d ⟨post, run', accepted⟩⟩
 
 /-- Certified-ELF `ClaimEpoch` (Op 3): the deployed program ends with the state of this run, which is that of an
-    allowed `Claim`. Everything else about a succeeding claim is `Claim.Effect` and `Claim.Tokens`. -/
+    allowed `Claim`. Everything else about a succeeding claim is `Claim.Effect` and `Claim.Tokens`.
+It takes as given that Solana accepts what the run leaves. -/
 theorem certified_incentivesModule_claimEpoch_sound
     (obs : CheckedCursorRuntimeObligations art IncentivesModule.dispatch lowerPriv x s)
     {pid : Pubkey} {signers : List Pubkey} {metas : List TxAccMeta} {data : ByteArray} {c : Chain}
