@@ -434,7 +434,7 @@ theorem insurance_history : Reached InsuranceModule.dispatch ins after := by
       exact fun i inside => zeros i (size ▸ inside)
   have deposit : EntryStep ins before (.ours pays'.metas pays'.sg pays'.ix pays'.calls) after :=
     committed_after ▸ step_of_deposit pays' rfl ok' (by decide +kernel)
-  exact ⟨rfl, show insurer ≠ systemProgId by decide, _, _, ins_owns_nothing,
+  exact ⟨rfl, show insurer ≠ systemProgId by decide, _, _, ShareStory.ins_starts,
     path_append path (.entry first (.entry deposit (.nil _)))⟩
 
 theorem core_history : Reached Percolator.Core.program dep after := by
@@ -496,7 +496,7 @@ theorem two_leave : ∃ c', Leave .insurance insurer program insuranceKey after 
     unfold Paired PairedWith Percolator.Core.Audit.MarketOf
     decide +kernel
   have order : Percolator.Core.Audit.Exit.TokenInOrder after (poolAt after insuranceKey).dex :=
-    ⟨by decide +kernel, by decide +kernel, sizes⟩
+    ⟨by decide +kernel, by decide +kernel, by decide +kernel, sizes⟩
   have inOrder : InOrder after program insuranceKey both := by
     refine ⟨by decide +kernel, fun b member => ?_, fun b member => ?_⟩
     all_goals

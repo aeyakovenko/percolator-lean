@@ -294,7 +294,8 @@ structure InOrder (c : Chain) (core pool : Pubkey) (all : Leavers) : Prop where
     to.isInitSplTokenV1 ∧ to.splMint = (poolAt c pool).quoteMint ∧ to.splIsNative = 0 ∧ to.lamports ≠ 0 ∧
       to.executable = false ∧ tokens c b.2 + tokens c (Never.vaultOf c (poolAt c pool).dex) < 2 ^ 64
 
-/-- 10. Everybody can leave a pool one after the other, and the last one is still paid. -/
+/-- 10. Everybody can leave a pool one after the other, and the last one is still paid. `TokenInOrder` asks that the
+    vault is not frozen now: while it is frozen nobody is paid, and the shares stay. -/
 def EverybodyLeavesThePool : Prop := ∀ (kind : InsuranceModule.PoolKind) (ins core : Deployment) (c : Chain)
     (pool : Pubkey) (all : Leavers),
   Pooled ins core c pool → Paired core c pool → (poolAt c pool).poolKind = kind.byte →
