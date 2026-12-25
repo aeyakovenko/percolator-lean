@@ -49,7 +49,7 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
         ∀ k ∉ [wConfig, wEpoch, wTargetEscrow, bKey],
           settle.committed.acctOrEmpty k = c.acctOrEmpty k := by
   have facts : cfg₃.activeEpochAcc = wEpoch ∧ cfg₃.activeQuote ≠ 0 ∧ cfg₃.targetEscrow = wTargetEscrow ∧
-      cfg₃.targetMint = tMint ∧ cfg₃.targetTokProg = splTokenProgId ∧ cfg₃.percProg = abiVaultPid ∧
+      cfg₃.targetMint = tMint ∧ cfg₃.percProg = abiVaultPid ∧
       cfg₃.pendingClaims = 0 ∧ cfg₃.rollover = 0 ∧ (60 + cfg₀.epochSlots).toNat ≤ 200 ∧
       DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes wConfig⟩⟩,
         ⟨⟨[cfg₃.pdaBump]⟩⟩] wPid wAuthority = true := by
@@ -103,7 +103,7 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     exact facts.2.1
   have over : (epochAt c wEpoch).endSlot.toNat ≤ c.slot.toNat := by
     rw [recordNow, state.time]
-    exact facts.2.2.2.2.2.2.2.2.1
+    exact facts.2.2.2.2.2.2.2.1
   have mintFacts : (c₂.acctOrEmpty tMint).lamports ≠ 0 ∧ (c₂.acctOrEmpty tMint).executable = false ∧
       (c₂.acctOrEmpty tMint).owner = splTokenProgId ∧ (c₂.acctOrEmpty tMint).data.size = 82 ∧
       byteArrayRead (c₂.acctOrEmpty tMint).data 45 = 1 ∧
@@ -140,7 +140,7 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     · change DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes wConfig⟩⟩,
         ⟨⟨[settle.config.before.pdaBump]⟩⟩] wPid wAuthority = true
       rw [configNow]
-      exact facts.2.2.2.2.2.2.2.2.2
+      exact facts.2.2.2.2.2.2.2.2
     · have w : ¬ K.wrapped = true := fun w => notSol (solIff.mpr w)
       change (c.acctOrEmpty bKey).lamports ≠ 0
       rw [burnOwn w, mint]
@@ -198,13 +198,13 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
   have shared := Percolator.Reward.Proofs.SettleEpoch.potIsShared _ ok
   have owed : settle.config.after.pendingClaims = 250000 := by
     refine UInt64.toNat_inj.mp ?_
-    rw [shared.2.1, configNow, facts.2.2.2.2.2.2.1, paid]
+    rw [shared.2.1, configNow, facts.2.2.2.2.2.1, paid]
     rfl
   have rolled : settle.config.after.rollover = 250000 := by
     refine UInt64.toNat_inj.mp ?_
     have potNow : (ep₃ 500000).pot = 500000 := by simp only [ep₃]
     have sum := shared.2.2
-    rw [configNow, epochNow, potNow, facts.2.2.2.2.2.2.2.1, paid] at sum
+    rw [configNow, epochNow, potNow, facts.2.2.2.2.2.2.1, paid] at sum
     have zero : (0 : UInt64).toNat = 0 := rfl
     have whole : (500000 : UInt64).toNat = 250000 + 250000 := rfl
     have half : (250000 : UInt64).toNat = 250000 := rfl
@@ -306,7 +306,7 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     · exact .inr (state.escrow_.program ▸ spl)
     · exact .inr burnOwner
   obtain ⟨-, path, time, owns⟩ := advance settle state ok vault rfl rfl rfl
-    (fun _ listed => absurd listed List.not_mem_nil) facts.2.2.2.2.2.1 [wConfig, wEpoch, wTargetEscrow, bKey]
+    (fun _ listed => absurd listed List.not_mem_nil) facts.2.2.2.2.1 [wConfig, wEpoch, wTargetEscrow, bKey]
     frame mine
   have others : ∀ k ∈ [splTokenProgId, wBidder, wAuthority, abiWMintKey, abiWDestKey, wSource, wBidderQuote,
       wReceipt, wReceipt2], settle.committed.acctOrEmpty k = c.acctOrEmpty k := by

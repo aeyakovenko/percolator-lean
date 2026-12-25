@@ -198,7 +198,7 @@ theorem setup_laid (bump : UInt8) (a : SetupRead) : Laid 0 (setupWrites bump a).
   refine ⟨rfl, ?_⟩
   repeat' first | exact trivial | refine ⟨rfl, ?_⟩
 
-theorem setup_length (bump : UInt8) (a : SetupRead) : (setupWrites bump a).words.length = 46 := rfl
+theorem setup_length (bump : UInt8) (a : SetupRead) : (setupWrites bump a).words.length = 42 := rfl
 
 theorem bytes_of_word (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
     u64ToLeBytes (Writes.packU8s b0 b1 b2 b3 b4 b5 b6 b7) = [b0, b1, b2, b3, b4, b5, b6, b7] := by
@@ -216,7 +216,7 @@ theorem configRecords : ConfigRecords := by
   obtain ⟨a, r⟩ := ran d ok
   have facts := checked r.read
   have sat := r.sat _ (List.mem_cons_self ..)
-  have size : (d.c.acctOrEmpty d.config.key).data.size = 368 := size_of_exact d 0 (sat.exactSize _ rfl)
+  have size : (d.c.acctOrEmpty d.config.key).data.size = 336 := size_of_exact d 0 (sat.exactSize _ rfl)
   have live : (d.c.acctOrEmpty d.config.key).lamports ≠ 0 := sat.lamports rfl
   obtain ⟨found, has⟩ : ∃ found, d.c.accts d.config.key = some found := by
     cases h : d.c.accts d.config.key with
@@ -238,7 +238,7 @@ theorem configRecords : ConfigRecords := by
   refine ⟨_, canonical d r.address, ?_⟩
   rw [after, TypedRecord.afterWrites_eq, laid_toList _ _ 0 (setup_laid _ _) (by rw [setup_length, size]; decide),
     setup_length, List.take_zero, List.nil_append,
-    List.drop_of_length_le (by simp [show found.data.data.size = 368 from size]), List.append_nil]
+    List.drop_of_length_le (by simp [show found.data.data.size = 336 from size]), List.append_nil]
   rw [facts.read]
   have quoteData : (d.inputs.acct Setup.quoteMint).data = d.quoteMint.old.data := rfl
   have targetData : (d.inputs.acct Setup.targetMint).data = d.targetMint.old.data := rfl
@@ -253,13 +253,12 @@ theorem configRecords : ConfigRecords := by
   have key_quoteVault : d.inputs.key Setup.quoteVault = d.quoteVault.key := key_eq d 6
   have key_targetMint : d.inputs.key Setup.targetMint = d.targetMint.key := key_eq d 7
   have key_targetEscrow : d.inputs.key Setup.targetEscrow = d.targetEscrow.key := key_eq d 8
-  have key_token : d.inputs.key Setup.token = d.token.key := key_eq d 9
   have magic : u32ToLeBytes MAGIC_REWARD = [82, 69, 87, 77] := rfl
   have zero : pubkeyToBytes Pubkey.zero = u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 := rfl
   unfold record
   rw [magic, zero]
   simp only [pubkeyToBytes, key_core, key_dex, key_market, key_quoteMint, key_quoteVault,
-    key_targetMint, key_targetEscrow, key_token, List.append_assoc, List.append_nil,
+    key_targetMint, key_targetEscrow, List.append_assoc, List.append_nil,
     List.cons_append, List.nil_append]
   rfl
 

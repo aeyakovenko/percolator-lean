@@ -134,7 +134,7 @@ fn the_rate_stops_at_the_lowest() {
         r.epoch = create_prog_acc_kp(&mut r.w.svm, &r.program, EPOCH_SIZE);
         r.step(1);
         r.step(3);
-        rates.push(read_u64(&r.w.svm, &r.config.pubkey(), 312));
+        rates.push(read_u64(&r.w.svm, &r.config.pubkey(), 280));
     }
     assert_eq!(rates, [U / 2, LOWEST, LOWEST]);
 }

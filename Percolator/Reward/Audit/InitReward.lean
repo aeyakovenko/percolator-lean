@@ -11,8 +11,8 @@ Set up one reward: whoever holds the key of an unused config account binds it to
 vault, a target token and its escrow, once. The config account is the reward. Anybody can set up a reward, for any
 market that names it.
 
-WHAT IS FIXED FOR EVER: the core program, dex, market, both mints, the quote vault, the target escrow, the token
-program, the length of an epoch, the smallest batch and the lowest rate. Nobody can change them. The rate moves at each
+WHAT IS FIXED FOR EVER: the core program, dex, market, both mints, the quote vault, the target escrow, the length of
+an epoch, the smallest batch and the lowest rate. Nobody can change them. The rate moves at each
 settlement, never below the lowest rate.
 That they stay so is `RewardFixed` in `History.lean`.
 
@@ -126,13 +126,13 @@ structure Allowed (d : Call) : Prop where
 /-- 1. Nothing else succeeds. -/
 def OnlyIf : Prop := ∀ d : Call, d.ok → Allowed d
 
-/-- The config record: 368 bytes, in order. Nothing else is in it. -/
-def record (bump quoteDecimals : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow
-    token : Pubkey) (epochSlots minBatch rate marketId minRate : UInt64) :
+/-- The config record: 336 bytes, in order. Nothing else is in it. -/
+def record (bump quoteDecimals : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow : Pubkey)
+    (epochSlots minBatch rate marketId minRate : UInt64) :
     List UInt8 :=
-  u32ToLeBytes MAGIC_REWARD ++ [bump, 0 /- free -/, quoteDecimals, 0 /- free -/] ++
+  u32ToLeBytes MAGIC_REWARD ++ [bump, quoteDecimals, 0 /- free -/, 0 /- free -/] ++
   pubkeyToBytes core ++ pubkeyToBytes dex ++ pubkeyToBytes market ++ pubkeyToBytes quoteMint ++
-  pubkeyToBytes quoteVault ++ pubkeyToBytes targetMint ++ pubkeyToBytes targetEscrow ++ pubkeyToBytes token ++
+  pubkeyToBytes quoteVault ++ pubkeyToBytes targetMint ++ pubkeyToBytes targetEscrow ++
   pubkeyToBytes Pubkey.zero /- epoch: none yet -/ ++
   u64ToLeBytes epochSlots ++ u64ToLeBytes minBatch ++ u64ToLeBytes rate ++
   u64ToLeBytes 0 /- epoch number -/ ++ u64ToLeBytes 0 /- quote of the open epoch -/ ++
@@ -144,7 +144,7 @@ def record (bump quoteDecimals : UInt8) (core dex market quoteMint quoteVault ta
 def ConfigRecords : Prop := ∀ d : Call, d.ok → ∃ bump, CanonicalBump d.seeds d.pid d.authority.key bump ∧
   d.config.after.data.toList = record bump (decimals d.quoteMint.old)
     d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key d.targetMint.key d.targetEscrow.key
-    d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId d.minRate
+    d.epochSlots d.minBatch d.rate d.market.before.marketId d.minRate
 
 /-- 3. Nothing else changes: of the config only the data, not its length, owner or lamports, and no other account. No
     other program is called, so no tokens and no lamports move. -/

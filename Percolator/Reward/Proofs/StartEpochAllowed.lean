@@ -53,8 +53,8 @@ theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
     have held := pot.2.2.2.1
     have now : (rewActiveQuote (d.cfgData d.committed)).toNat = b.pot.toNat := by
       obtain ⟨after, size⟩ := r.configAfter
-      have word := config_word (d.cfgData d.c) size a b (328, b.pot) (by simp [configWords])
-      change (byteArrayReadU64 (d.cfgData d.committed) 328).toNat = _
+      have word := config_word (d.cfgData d.c) size a b (296, b.pot) (by simp [configWords])
+      change (byteArrayReadU64 (d.cfgData d.committed) 296).toNat = _
       rw [after]
       exact congrArg UInt64.toNat word
     rw [← held, now, ← r.configData, ← r.read.rate]

@@ -27,7 +27,6 @@ abbrev rewMinRate (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.minRateE
 abbrev rewMarketId (d : ByteArray) : UInt64 := byteArrayReadU64 d RewOff.marketId.toNat
 abbrev rewTargetMint (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.targetMint.toNat
 abbrev rewTargetEscrow (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.targetEscrow.toNat
-abbrev rewTargetTokProg (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.targetTokProg.toNat
 abbrev rewActiveEpochAcc (d : ByteArray) : Pubkey := byteArrayReadPubkey d RewOff.activeEpochAcc.toNat
 
 abbrev epMagic (d : ByteArray) : UInt32 := byteArrayReadU32 d EpochOff.magic.toNat

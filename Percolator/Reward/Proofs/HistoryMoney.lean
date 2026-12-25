@@ -18,20 +18,20 @@ variable {cfg : Pubkey}
 
 /-! ### `InitReward` -/
 
-theorem record_rest (bump q : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow token : Pubkey)
+theorem record_rest (bump q : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow : Pubkey)
     (epochSlots minBatch rate marketId minRate : UInt64) :
     let r := Reward.Rec.Reward.readBytes ⟨(Audit.InitReward.record bump q core dex market quoteMint quoteVault
-      targetMint targetEscrow token epochSlots minBatch rate marketId minRate).toArray⟩
+      targetMint targetEscrow epochSlots minBatch rate marketId minRate).toArray⟩
     r.pdaBump = bump ∧ r.targetMint = targetMint ∧ r.activeQuote = 0 ∧ r.rollover = 0 ∧ r.pendingClaims = 0 := by
   intro r
   have l32 : ∀ v : UInt32, (u32ToLeBytes v).length = 4 := fun _ => rfl
-  have l8 : ([bump, 0, q, 0] : List UInt8).length = 4 := rfl
+  have l8 : ([bump, q, 0, 0] : List UInt8).length = 4 := rfl
   have lpk : ∀ p : Pubkey, (pubkeyToBytes p).length = 32 := fun _ => rfl
   have l64 : ∀ v : UInt64, (u64ToLeBytes v).length = 8 := fun _ => rfl
   have each : ∀ b : ByteArray, let r := Reward.Rec.Reward.readBytes b
       r.pdaBump = byteArrayRead b 4 ∧ r.targetMint = byteArrayReadPubkey b 168 ∧
-      r.activeQuote = byteArrayReadU64 b 328 ∧ r.rollover = byteArrayReadU64 b 336 ∧
-      r.pendingClaims = byteArrayReadU64 b 344 := fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩
+      r.activeQuote = byteArrayReadU64 b 296 ∧ r.rollover = byteArrayReadU64 b 304 ∧
+      r.pendingClaims = byteArrayReadU64 b 312 := fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩
   have zero (l : List UInt8) (o : Nat) (zeros : ∀ i, i < 8 → l.getD (o + i) 0 = 0) :
       byteArrayReadU64 ⟨l.toArray⟩ o = 0 := by
     have at_ (i : Nat) (small : i < 8) : byteArrayRead ⟨l.toArray⟩ (o + i) = 0 :=
@@ -44,7 +44,7 @@ theorem record_rest (bump q : UInt8) (core dex market quoteMint quoteVault targe
       show byteArrayRead ⟨l.toArray⟩ (o + 4 + 3) = 0 from at_ 7 (by omega)]
     rfl
   obtain ⟨bumpAt, mintAt, activeAt, rolledAt, pendingAt⟩ := each ⟨(Audit.InitReward.record bump q core dex market
-    quoteMint quoteVault targetMint targetEscrow token epochSlots minBatch rate marketId minRate).toArray⟩
+    quoteMint quoteVault targetMint targetEscrow epochSlots minBatch rate marketId minRate).toArray⟩
   dsimp only [r]
   rw [bumpAt, mintAt, activeAt, rolledAt, pendingAt]
   unfold Audit.InitReward.record
@@ -103,13 +103,13 @@ theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid
   subst mine
   have fields := record_fields bump (Audit.InitReward.decimals d.quoteMint.old)
     d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key
-    d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId d.minRate
+    d.targetMint.key d.targetEscrow.key d.epochSlots d.minBatch d.rate d.market.before.marketId d.minRate
   have rest := record_rest bump (Audit.InitReward.decimals d.quoteMint.old)
     d.core.key d.dex.key d.market.key d.quoteMint.key d.quoteVault.key
-    d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots d.minBatch d.rate d.market.before.marketId d.minRate
+    d.targetMint.key d.targetEscrow.key d.epochSlots d.minBatch d.rate d.market.before.marketId d.minRate
   have record : rewardAt d.committed d.config.key = Reward.Rec.Reward.readBytes ⟨(Audit.InitReward.record bump
       (Audit.InitReward.decimals d.quoteMint.old) d.core.key d.dex.key
-      d.market.key d.quoteMint.key d.quoteVault.key d.targetMint.key d.targetEscrow.key d.token.key d.epochSlots
+      d.market.key d.quoteMint.key d.quoteVault.key d.targetMint.key d.targetEscrow.key d.epochSlots
       d.minBatch d.rate d.market.before.marketId d.minRate).toArray⟩ := by
     unfold rewardAt
     rw [new.2]

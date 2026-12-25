@@ -262,7 +262,7 @@ theorem bidding (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVa
     unfold IsRecord
     rcases which with rfl | rfl <;> kinds
   have facts : cfg₃.activeEpochAcc = wEpoch ∧ 0 < cfg₃.activeQuote.toNat ∧ cfg₃.targetEscrow = wTargetEscrow ∧
-      cfg₃.targetMint = tMint ∧ cfg₃.targetTokProg = splTokenProgId ∧
+      cfg₃.targetMint = tMint ∧
       cfg₃.percProg = abiVaultPid ∧ 60 < (60 + cfg₀.epochSlots).toNat := by kinds
   have ok : bid.ok := by
     refine Percolator.Reward.Proofs.SubmitBid.works bid ?_ ⟨shape.writable.2.2.2, ?_⟩ ?_
@@ -288,7 +288,7 @@ theorem bidding (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVa
         · rw [epochNow]
           change c.slot.toNat < (60 + cfg₀.epochSlots).toNat
           rw [state.time]
-          exact facts.2.2.2.2.2.2
+          exact facts.2.2.2.2.2
       case accounts =>
         rw [configNow]
         exact ⟨facts.2.2.1.symm, rfl⟩
@@ -412,7 +412,7 @@ theorem bidding (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVa
       rcases listed with rfl | rfl
       · exact .inr (.inr (.inl rfl))
       · exact .inr (.inr (.inr which)))
-    facts.2.2.2.2.2.1 [wEpoch, r, wSource, wTargetEscrow] frame mine
+    facts.2.2.2.2.1 [wEpoch, r, wSource, wTargetEscrow] frame mine
   have still (k : Pubkey) (out : k ∉ [wEpoch, wSource, wTargetEscrow]) (other : k ≠ r) :
       bid.committed.acctOrEmpty k = c.acctOrEmpty k := by
     refine frame k ?_

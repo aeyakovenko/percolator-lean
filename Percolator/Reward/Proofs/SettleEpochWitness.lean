@@ -26,8 +26,8 @@ abbrev wMint : Pubkey := ⟨70, 71, 72, 73⟩
 
 /-- A reward with epoch 1 open for a pot of 100, at one token per quote. -/
 def configData : ByteArray :=
-  ⟨⟨u32ToLeBytes MAGIC_REWARD ++ [255, 0, 6, 6] ++ List.replicate 160 0 ++ pubkeyToBytes wMint ++
-    pubkeyToBytes wEscrow ++ pubkeyToBytes splTokenProgId ++ pubkeyToBytes wEpoch ++
+  ⟨⟨u32ToLeBytes MAGIC_REWARD ++ [255, 6, 0, 0] ++ List.replicate 160 0 ++ pubkeyToBytes wMint ++
+    pubkeyToBytes wEscrow ++ pubkeyToBytes wEpoch ++
     u64ToLeBytes 100 ++ u64ToLeBytes 1 ++ u64ToLeBytes 1000000 ++ u64ToLeBytes 1 ++ u64ToLeBytes 100 ++
     u64ToLeBytes 0 ++ List.replicate 16 0 ++ u64ToLeBytes 1⟩⟩
 

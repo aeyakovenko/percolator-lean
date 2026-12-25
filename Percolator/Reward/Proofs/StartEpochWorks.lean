@@ -284,12 +284,12 @@ private theorem only_config (d : Call) (ok : d.ok) :
   have written := epochWritten d ok
   obtain ⟨_, _, _, _, number, _, _, _, _, _, _, _, named, current⟩ := written
   have h := (framed d ok).1
-  have outside : ∀ {j : Nat}, j < 264 ∨ (296 ≤ j ∧ j < 320) ∨ 344 ≤ j → ¬ cfgBytes j := fun {j} out => by
-    have bounds : Rec.Reward.activeEpochAccOff.toNat = 264 ∧ Rec.Reward.activeEpochIdOff.toNat = 320 ∧
-        Rec.Reward.rolloverOff.toNat = 336 ∧ Rec.Reward.pendingClaimsOff.toNat = 344 := by decide
+  have outside : ∀ {j : Nat}, j < 232 ∨ (264 ≤ j ∧ j < 288) ∨ 312 ≤ j → ¬ cfgBytes j := fun {j} out => by
+    have bounds : Rec.Reward.activeEpochAccOff.toNat = 232 ∧ Rec.Reward.activeEpochIdOff.toNat = 288 ∧
+        Rec.Reward.rolloverOff.toNat = 304 ∧ Rec.Reward.pendingClaimsOff.toNat = 312 := by decide
     simp only [cfgBytes, bounds.1, bounds.2.1, bounds.2.2.1, bounds.2.2.2]
     omega
-  have next : byteArrayReadU64 (d.cfgData d.committed) 320 = d.config.before.activeEpochId + 1 := by
+  have next : byteArrayReadU64 (d.cfgData d.committed) 288 = d.config.before.activeEpochId + 1 := by
     have small := (allowed d ok).room.2
     refine UInt64.toNat_inj.mp ?_
     rw [UInt64.toNat_add]
@@ -301,8 +301,7 @@ private theorem only_config (d : Call) (ok : d.ok) :
   rw [Rec.Reward.mk.injEq]
   refine ⟨h 4 (by unfold cfgBytes; decide),
     h 5 (by unfold cfgBytes; decide),
-    h 6 (by unfold cfgBytes; decide),
-    h 7 (by unfold cfgBytes; decide),
+    MemBytes.byteArrayReadU16_congr fun i hi => h (6 + i) (outside (by omega)),
     MemBytes.byteArrayReadPubkey_congr fun i hi => h (8 + i) (outside (by omega)),
     MemBytes.byteArrayReadPubkey_congr fun i hi => h (40 + i) (outside (by omega)),
     MemBytes.byteArrayReadPubkey_congr fun i hi => h (72 + i) (outside (by omega)),
@@ -310,17 +309,16 @@ private theorem only_config (d : Call) (ok : d.ok) :
     MemBytes.byteArrayReadPubkey_congr fun i hi => h (136 + i) (outside (by omega)),
     MemBytes.byteArrayReadPubkey_congr fun i hi => h (168 + i) (outside (by omega)),
     MemBytes.byteArrayReadPubkey_congr fun i hi => h (200 + i) (outside (by omega)),
-    MemBytes.byteArrayReadPubkey_congr fun i hi => h (232 + i) (outside (by omega)),
     ?_,
-    MemBytes.byteArrayReadU64_congr fun i hi => h (296 + i) (outside (by omega)),
-    MemBytes.byteArrayReadU64_congr fun i hi => h (304 + i) (outside (by omega)),
+    MemBytes.byteArrayReadU64_congr fun i hi => h (264 + i) (outside (by omega)),
+    MemBytes.byteArrayReadU64_congr fun i hi => h (272 + i) (outside (by omega)),
+    MemBytes.byteArrayReadU64_congr fun i hi => h (280 + i) (outside (by omega)),
+    ?_,
+    rfl,
+    rfl,
     MemBytes.byteArrayReadU64_congr fun i hi => h (312 + i) (outside (by omega)),
-    ?_,
-    rfl,
-    rfl,
-    MemBytes.byteArrayReadU64_congr fun i hi => h (344 + i) (outside (by omega)),
-    MemBytes.byteArrayReadU64_congr fun i hi => h (352 + i) (outside (by omega)),
-    MemBytes.byteArrayReadU64_congr fun i hi => h (360 + i) (outside (by omega))⟩
+    MemBytes.byteArrayReadU64_congr fun i hi => h (320 + i) (outside (by omega)),
+    MemBytes.byteArrayReadU64_congr fun i hi => h (328 + i) (outside (by omega))⟩
   · exact named
   · exact next
 
@@ -400,7 +398,7 @@ theorem nothingElseChanges : NothingElseChanges := by
     refine (MemBytes.byteArrayReadU32_congr fun i hi => ?_).trans A.config.1.2.2.2
     rw [Nat.zero_add]
     exact (framed d ok).1 i (by
-      have bounds : Rec.Reward.activeEpochAccOff.toNat = 264 ∧ Rec.Reward.activeEpochIdOff.toNat = 320 := by decide
+      have bounds : Rec.Reward.activeEpochAccOff.toNat = 232 ∧ Rec.Reward.activeEpochIdOff.toNat = 288 := by decide
       simp only [cfgBytes, bounds.1, bounds.2]
       omega)
   · rw [newEpoch]

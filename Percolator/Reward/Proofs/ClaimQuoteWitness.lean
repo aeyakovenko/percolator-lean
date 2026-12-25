@@ -31,8 +31,8 @@ def wPda : Pubkey :=
 
 /-- A reward that owes 50 quote. -/
 def configData : ByteArray :=
-  ⟨⟨u32ToLeBytes MAGIC_REWARD ++ [253, 0, 6, 6] ++ List.replicate 96 0 ++ pubkeyToBytes wMint ++
-    pubkeyToBytes wVault ++ List.replicate 176 0 ++ u64ToLeBytes 50 ++ List.replicate 8 0 ++ u64ToLeBytes 1⟩⟩
+  ⟨⟨u32ToLeBytes MAGIC_REWARD ++ [253, 6, 0, 0] ++ List.replicate 96 0 ++ pubkeyToBytes wMint ++
+    pubkeyToBytes wVault ++ List.replicate 144 0 ++ u64ToLeBytes 50 ++ List.replicate 8 0 ++ u64ToLeBytes 1⟩⟩
 
 /-- Epoch 1, settled: pot 100, reserve bid 100, 100 tokens bid. -/
 def epochData : ByteArray :=

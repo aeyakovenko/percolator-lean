@@ -45,13 +45,13 @@ namespace RErr
   def vaultMismatch  : UInt64 := 413
 end RErr
 
-/-! ### Exact Byte Offsets: `RewardCfg` (368B), `EpochState` (96B), `BidReceipt` (120B) -/
+/-! ### Exact Byte Offsets: `RewardCfg` (336B), `EpochState` (96B), `BidReceipt` (120B) -/
 
 namespace RewOff
-  def size              : UInt64 := 368
+  def size              : UInt64 := 336
   def magic             : UInt64 := 0   -- u32 ("REWM")
   def pdaBump           : UInt64 := 4   -- u8
-  def quoteDecimals     : UInt64 := 6   -- u8
+  def quoteDecimals     : UInt64 := 5   -- u8
   def percProg          : UInt64 := 8   -- Pubkey (32)
   def dex               : UInt64 := 40  -- Pubkey (32)
   def market            : UInt64 := 72  -- Pubkey (32)
@@ -59,17 +59,16 @@ namespace RewOff
   def quoteVault        : UInt64 := 136 -- Pubkey (32)
   def targetMint        : UInt64 := 168 -- Pubkey (32)
   def targetEscrow      : UInt64 := 200 -- Pubkey (32)
-  def targetTokProg     : UInt64 := 232 -- Pubkey (32)
-  def activeEpochAcc    : UInt64 := 264 -- Pubkey (32)
-  def epochSlots        : UInt64 := 296 -- u64
-  def minBatchQuote     : UInt64 := 304 -- u64
-  def reserveRateE6     : UInt64 := 312 -- u64
-  def activeEpochId     : UInt64 := 320 -- u64
-  def activeQuote       : UInt64 := 328 -- u64
-  def rolloverQuote     : UInt64 := 336 -- u64
-  def pendingClaims     : UInt64 := 344 -- u64
-  def marketId          : UInt64 := 352 -- u64 (Core Market.marketId bound at InitReward, reincarnation guard)
-  def minRateE6         : UInt64 := 360 -- u64 (the lowest rate, chosen at InitReward)
+  def activeEpochAcc    : UInt64 := 232 -- Pubkey (32)
+  def epochSlots        : UInt64 := 264 -- u64
+  def minBatchQuote     : UInt64 := 272 -- u64
+  def reserveRateE6     : UInt64 := 280 -- u64
+  def activeEpochId     : UInt64 := 288 -- u64
+  def activeQuote       : UInt64 := 296 -- u64
+  def rolloverQuote     : UInt64 := 304 -- u64
+  def pendingClaims     : UInt64 := 312 -- u64
+  def marketId          : UInt64 := 320 -- u64 (Core Market.marketId bound at InitReward, reincarnation guard)
+  def minRateE6         : UInt64 := 328 -- u64 (the lowest rate, chosen at InitReward)
 end RewOff
 
 namespace EpochOff

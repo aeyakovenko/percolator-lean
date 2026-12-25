@@ -29,8 +29,8 @@ abbrev wCore : Pubkey := ⟨90, 91, 92, 93⟩
 
 /-- A reward with no epoch running and 500 rolled over: 100 slots, batches from 1, one token per quote. -/
 def configData : ByteArray :=
-  ⟨⟨u32ToLeBytes MAGIC_REWARD ++ [253, 0, 6, 6] ++ pubkeyToBytes wCore ++ pubkeyToBytes wDex ++
-    pubkeyToBytes wMarket ++ pubkeyToBytes wQuoteMint ++ pubkeyToBytes wQuoteVault ++ List.replicate 128 0 ++
+  ⟨⟨u32ToLeBytes MAGIC_REWARD ++ [253, 6, 0, 0] ++ pubkeyToBytes wCore ++ pubkeyToBytes wDex ++
+    pubkeyToBytes wMarket ++ pubkeyToBytes wQuoteMint ++ pubkeyToBytes wQuoteVault ++ List.replicate 96 0 ++
     u64ToLeBytes 100 ++ u64ToLeBytes 1 ++ u64ToLeBytes 1000000 ++ u64ToLeBytes 0 ++ u64ToLeBytes 0 ++
     u64ToLeBytes 500 ++ List.replicate 16 0 ++ u64ToLeBytes 1⟩⟩
 
