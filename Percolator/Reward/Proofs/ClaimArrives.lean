@@ -129,7 +129,7 @@ private theorem claimRan : ∀ d : Call, d.ok → d.claim ≠ 0 → CoreIsDeploy
     rw [← r.claim]
     rfl
   rw [program, entries, data] at all
-  obtain ⟨c₁, c₀, after, wrote, same, run, holds⟩ := all.ran deployed
+  obtain ⟨c₁, c₀, after, wrote, same, -, run, holds⟩ := all.ran deployed
   refine ⟨c₀, after, run, fun k listed size bound => ?_⟩
   have passed : (k, true, false) ∈ [(d.dex.key, true, false), (d.market.key, true, false),
       (d.authority.key, false, true), (d.quoteVault.key, true, false), (d.quoteMint.key, false, false),
