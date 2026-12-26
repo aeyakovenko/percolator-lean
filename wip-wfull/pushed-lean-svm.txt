@@ -98,3 +98,5 @@ recur-fix
 emit-e2e2
 opt-bits
 wsol-dup-earlier
+opt-bits2
+spillcost
