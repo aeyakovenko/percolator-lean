@@ -106,3 +106,10 @@ nopack2
 lsvm-173-zerowords
 series
 w137-land
+jp-land
+stack-merge
+premises-main
+propamm-main
+wsol-spillsplit
+wsol-land
+lsvm-173-zerowords-main
