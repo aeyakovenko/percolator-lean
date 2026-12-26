@@ -151,3 +151,4 @@ wsol-refinewalk
 lsvm-173-nextchecked3
 wsol-findrun-count
 wsol-room0
+wmeasure-cpi-counts
