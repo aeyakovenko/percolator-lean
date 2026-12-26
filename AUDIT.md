@@ -110,8 +110,9 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
 * The token program does what p-token@v1.0.0 does: it has `UnwrapLamports`, and it ignores bytes after a `Burn`'s
   amount.
 * The deployed bytes are the compiled Lean program. The promises are proved about the Lean programs. The compiler
-  checks a certificate for each compile (`--certify`), and the sizes and hashes in [programs.json](programs.json) are
-  reproducible. There is at the moment no theorem here that ties a promise to the bytes: that is
+  runs its checks on each compile (`--certify`), as native code, and Lean's kernel checks nothing about that one
+  program. The sizes and hashes in [programs.json](programs.json) are reproducible. There is at the moment no theorem
+  here that ties a promise to the bytes: that is
   [lean-svm#173](https://github.com/aeyakovenko/lean-svm/issues/173) ([more](README.md#programs-and-bytes)).
 * A failed transaction changes no account, except the fee that Solana takes. This is how Solana works, and the model
   defines it so (`committed`), so no program has a theorem for it. No code controls which transactions reach a block.

@@ -4,7 +4,7 @@
 [Apache License 2.0](LICENSE), “AS IS”, without warranty.
 
 A cross-margin perpetuals engine written in Lean 4 and compiled to sBPF v3 with
-[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `21e3ec1997f6435fc78e1168d34cbedd9d8fc94d`).
+[`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `f2dc7945dbd2af8a30c18a4a1fa6e33911d49995`).
 
 ## What a human has to read
 
@@ -47,10 +47,11 @@ creators and bidders.
 
 ## Programs and bytes
 
-The promises are proved about the Lean programs. `scripts/build-and-test.sh` compiles 11 programs with
-`lean-svm build --certify`: for each compile the pinned compiler checks a certificate for what it emits. They are the 9
-programs of [`programs.json`](programs.json), the test program `TestMatcher` and `noop.so`. `programs.json` pins the
-size and SHA-256 of each of the 9, the compile reproduces them, and the script fails if one differs.
+The promises are proved about the Lean programs. `scripts/build-and-test.sh` compiles 11 programs with `lean-svm build
+--certify`: the pinned compiler runs its checks on each compile, as native code, and Lean's kernel checks nothing
+about that one program. They are the 9 programs of [`programs.json`](programs.json), the test program `TestMatcher`
+and `noop.so`. `programs.json` pins the size and SHA-256 of each of the 9, the compile reproduces them, and the script
+fails if one differs.
 
 **There is at the moment no theorem in this repository that ties a promise to the bytes.** That is
 [lean-svm#173](https://github.com/aeyakovenko/lean-svm/issues/173).
