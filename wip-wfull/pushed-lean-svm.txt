@@ -133,3 +133,6 @@ lb-run
 factsplit
 cpi-model-slots
 old3
+wrefuse-cpi
+pda-helpers
+wsol-bufwords
