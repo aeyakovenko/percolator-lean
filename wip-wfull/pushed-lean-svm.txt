@@ -144,3 +144,4 @@ cpi-b
 textpieces
 wmeasure-cpi-slots
 guard-form2
+wsol-inputrule
