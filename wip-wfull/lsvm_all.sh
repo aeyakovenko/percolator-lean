@@ -30,6 +30,7 @@ P
   grep -q 'ALL STEPS RUN' $L.bt || { echo "the script did not reach its end" | tee -a $L.new >>$O; tail -5 $L.bt >>$O; }
   nice -n 19 bash scripts/check-certify-kernel.sh >$L.certify 2>&1; k=$?; echo "check-certify-kernel exit $k" >>$O
   [ $k = 0 ] || { echo "check-certify-kernel failed" >>$L.new; grep -vE '^info|Replayed' $L.certify | tail -8 >>$O; }
+  CORE=only LIMIT=1800 bash $D/current.sh $c-core /home/ubuntu/lsvm-full/.lake/build/bin/lean-svm >>$O 2>&1 || v=1
   [ ! -s $L.new ] && [ $v = 0 ]; e=$?
 fi
 echo "lean-svm $c finished exit $e $(date +%T)" >>$O; [ $e = 0 ] || cp $O $W/RED-lsvm-$c
