@@ -159,3 +159,4 @@ comments4
 wsol-allocneed
 asmlabels
 query-only-reads
+cpi-lencheck
