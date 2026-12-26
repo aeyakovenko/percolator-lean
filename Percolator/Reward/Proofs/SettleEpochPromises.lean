@@ -308,7 +308,7 @@ theorem destination_kept (d : Call) (ok : d.ok) (bids : d.epoch.before.totalBids
       d.committed.acctOrEmpty d.burnTo.key = { d.c.acctOrEmpty d.burnTo.key with lamports := l } := by
   obtain ⟨x, a, b, r⟩ := ran d ok
   obtain ⟨_, total, _⟩ := r.fields
-  obtain ⟨c₁, wrote, kept⟩ := r.others (by
+  obtain ⟨c₁, wrote, kept, grew⟩ := r.others (by
     rw [total]
     exact bne_iff_ne.mpr bids)
   have program : x.key burnCall.progSlot = splTokenProgId := r.read.token
@@ -321,11 +321,14 @@ theorem destination_kept (d : Call) (ok : d.ok) (bids : d.epoch.before.totalBids
   have member : (d.burnTo.key, true, false) ∈ Handler.calledWith x burnCall a d.c.slot b := by
     rw [← r.named.burnTo]
     exact List.mem_cons_of_mem _ (List.mem_cons_self ..)
-  have done := kept _ member rfl (by
+  have notToken : (c₁.acctOrEmpty d.burnTo.key).owner ≠ x.key burnCall.progSlot := by
     rw [program, held]
-    exact own)
-  rw [held] at done
-  exact done
+    exact own
+  obtain ⟨l, done⟩ := kept _ member rfl notToken
+  have more := grew _ member rfl notToken
+  rw [done] at more
+  rw [held] at done more
+  exact ⟨l, more, done⟩
 
 theorem settlesTheEpoch : SettlesTheEpoch := by
   intro d ok

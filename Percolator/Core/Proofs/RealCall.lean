@@ -210,7 +210,7 @@ private theorem data_at {info : CpiAccountInfo} {a : Pubkey × Bool × Bool} {i 
     rfl
 
 private theorem limits : cpiDataLensValid mem (r.written mem inv) inv (cpiActiveInfos mem inv) = true ∧
-    cpiCommittedWritebackOk mem (r.written mem inv) inv = true ∧
+    cpiLamportsBalanced mem (r.written mem inv) inv = true ∧
     (cpiTotalDataIncrease mem (r.written mem inv) inv (cpiActiveInfos mem inv)).toNat ≤ MAX_TX_DATA_ALLOC.toNat := by
   refine shown.within_limits_moving (fun info member _ => ?_) (fun x clear => ?_)
     (CpiCommitAuto.cpiLamportsSumDedup_eq_of_pointwise _ fun info member _ => ?_).symm
