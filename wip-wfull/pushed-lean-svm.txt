@@ -128,3 +128,4 @@ wsol-ranges-throwaway
 lsvm-173-f8-limits
 finalsplit
 cpi-gap-tests
+lsvm-173-cursorentry
