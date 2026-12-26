@@ -6,7 +6,42 @@
 A cross-margin perpetuals engine written in Lean 4 and compiled to sBPF v3 with
 [`lean-svm`](https://github.com/aeyakovenko/lean-svm) (pinned at `21e3ec1997f6435fc78e1168d34cbedd9d8fc94d`).
 
-**To audit the program and its promises, read [AUDIT.md](AUDIT.md).**
+## What a human has to read
+
+Lean checks the proofs, about 190,000 lines in the folders `Proofs`. Nobody has to read them. Lean cannot check that a
+promise says what you want it to say, or that no promise is missing. That is the part for a human, and it is small.
+
+**Start here, about 900 lines:** three pages say what Core, the program that holds the money, promises to everybody.
+
+1. [Headline](Percolator/Core/Audit/Headline.lean): capital, isolation between markets, new markets, safe pools. The
+   text at the top of the page also says what is **not** promised.
+2. [Never](Percolator/Core/Audit/Never.lean): what never happens, whatever anybody does.
+3. [Exit](Percolator/Core/Audit/Exit.lean): nobody's money gets stuck.
+
+Then read [what is assumed about Solana](AUDIT.md#4-what-is-assumed-about-solana) and
+[what is not covered](AUDIT.md#5-what-is-not-covered). A promise is worth no more than its assumptions.
+
+**Go on only as far as you need:**
+
+| Your question | Read | Lines, about |
+|---|---|---|
+| What exactly does one operation of Core do? | its promises, then its code: [the table](AUDIT.md#3-core-one-operation-at-a-time) | 100 to 500 |
+| Is something missing in Core's promises? | all promises and all code of Core, same table | 3,800 + 4,000 |
+| Can I trust another program here? | its promises and its code: [the programs](AUDIT.md#1-the-programs) | 900 to 2,500 each |
+| Is the model of Solana right? | [lean-svm's own audit guide](https://github.com/aeyakovenko/lean-svm/blob/main/AUDIT.md), once for all programs | see there |
+
+How to read a promise page: a `def … : Prop` without parameters is a promise, with a comment in plain English above it.
+The other definitions are the words that it uses. If comment and definition differ, the definition counts. Two commands
+check that every promise has a proof:
+
+```bash
+lake build --wfail Percolator
+lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
+```
+
+**Still to be trusted, not proved:** that the compiled bytes do what the Lean programs do
+([below](#programs-and-bytes)). [AUDIT.md](AUDIT.md) is the full guide, with warnings for traders, investors, market
+creators and bidders.
 
 ---
 
