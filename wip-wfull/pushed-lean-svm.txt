@@ -127,3 +127,4 @@ wsol-spill2
 wsol-ranges-throwaway
 lsvm-173-f8-limits
 finalsplit
+cpi-gap-tests
