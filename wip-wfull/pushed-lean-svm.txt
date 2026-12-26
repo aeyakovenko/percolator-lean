@@ -141,3 +141,5 @@ comments2
 wrefuse-slots
 cpi-len2
 cpi-b
+textpieces
+wmeasure-cpi-slots
