@@ -10,22 +10,18 @@ A cross-margin perpetuals engine written in Lean 4 and compiled to sBPF v3 with
 
 ---
 
-## Certification & TCB Boundary
+## Programs and bytes
 
-`scripts/build-and-test.sh` compiles 11 programs with `lean-svm build --certify`, which makes the pinned compiler run
-its validators on what it emits: the 9 programs below, the test program `TestMatcher` and `noop.so`.
-[`TypedCertifiedIndex`](Percolator/Verify/TypedCertifiedIndex.lean) pins the byte size and SHA-256 digest of the 9:
-`Core`, `InsuranceModule`, `RewardModule`, `GovernanceModule`, `IncentivesModule`, `OracleAdapter`, `EwmaOracle`,
-`PropAmm`, `LimitBook`.
+The promises are proved about the Lean programs. `scripts/build-and-test.sh` compiles 11 programs with
+`lean-svm build --certify`: for each compile the pinned compiler checks a certificate for what it emits. They are the 9
+programs of [`programs.json`](programs.json), the test program `TestMatcher` and `noop.so`. `programs.json` pins the
+size and SHA-256 of each of the 9, the compile reproduces them, and the script fails if one differs.
 
-- **What the theorems say:** each program has a file `Percolator/Verify/TypedCertified*.lean`. There, with a
-  `CheckedArtifact` of the pinned size and digest and the runtime obligations of the input, what the Lean program does
-  is what the machine code does in the model. A `CheckedArtifact` says that the compiler's validators accepted an ELF;
-  it does not by itself say which Lean program the ELF came from (`SourceCorrespondenceOn`).
-- **What stays conditional:** no `CheckedArtifact` of a Percolator program is constructed in Lean. The artifact, the
-  replay certificate and the obligations are premises of every such theorem.
-- **Outside the model:** Agave's loader, interpreter and JIT, that the deployed bytes are these ELFs, that upgrade
-  authorities are removed, and what the issuer of a collateral mint may do.
+**There is at the moment no theorem in this repository that ties a promise to the bytes.** That is
+[lean-svm#173](https://github.com/aeyakovenko/lean-svm/issues/173).
+
+**Outside the model:** Agave's loader, interpreter and JIT, that the deployed bytes are these programs, that upgrade
+authorities are removed, and what the issuer of a collateral mint may do.
 
 ---
 
@@ -35,13 +31,16 @@ Uses the Lean toolchain in [`lean-toolchain`](lean-toolchain) and Rust/Cargo in 
 the repository root:
 
 ```bash
-# Build all Lean programs & proofs and run the hygiene / axiom audit
-lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck
+# Build all Lean programs & proofs
+lake build --wfail Percolator
+
+# The axioms of every declaration, and a proof for every sentence of the pages
+lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
 
 # Fresh independent kernel check of Percolator.Core.Proofs.Program via leanchecker
 ./scripts/check-kernel.sh
 
-# Check module reachability, certified ELF pins, and doc anchors
+# Check module reachability, the lean-svm pin, and doc anchors
 python3 -B scripts/check_orphans.py
 python3 -B scripts/check_certified_artifacts.py --no-build-dir
 python3 -B scripts/check_docs.py
@@ -49,7 +48,7 @@ python3 -B scripts/check_docs.py
 # Compile and --certify the 11 programs, then run the stories on LiteSVM
 ./scripts/build-and-test.sh
 
-# Verify built ELF digests against TypedCertifiedIndex pins
+# Compare the compiled programs with programs.json
 python3 -B scripts/check_certified_artifacts.py --check-build-dir build
 ```
 

@@ -109,10 +109,10 @@ Shared words of the promises: [Accounts](Percolator/Core/Audit/Accounts.lean) 10
   ([EveryBidderPaid](Percolator/Reward/Audit/EveryBidderPaid.lean)).
 * The token program does what p-token@v1.0.0 does: it has `UnwrapLamports`, and it ignores bytes after a `Burn`'s
   amount.
-* The deployed bytes are the compiled Lean program. The build runs a validator on each compiled program; the Lean
-  theorem that carries a promise over to the bytes is in `Percolator/Verify/TypedCertified*.lean`, with the pinned sizes
-  and hashes in [TypedCertifiedIndex](Percolator/Verify/TypedCertifiedIndex.lean). It takes the checked program file as a
-  premise: Lean does not construct it ([what exactly](README.md#certification--tcb-boundary)).
+* The deployed bytes are the compiled Lean program. The promises are proved about the Lean programs. The compiler
+  checks a certificate for each compile (`--certify`), and the sizes and hashes in [programs.json](programs.json) are
+  reproducible. There is at the moment no theorem here that ties a promise to the bytes: that is
+  [lean-svm#173](https://github.com/aeyakovenko/lean-svm/issues/173) ([more](README.md#programs-and-bytes)).
 * A failed transaction changes no account, except the fee that Solana takes. This is how Solana works, and the model
   defines it so (`committed`), so no program has a theorem for it. No code controls which transactions reach a block.
 
@@ -143,12 +143,12 @@ From the repository root, with the toolchain in [`lean-toolchain`](lean-toolchai
 
 ```bash
 # every program, promise and proof, with the axiom audit
-lake build --wfail Percolator Percolator.Verify.TypedHygieneCheck
+lake build --wfail Percolator
 # every sentence of the pages has a proof, on the three axioms
 lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
 # a second, fresh kernel on the Core theorems
 ./scripts/check-kernel.sh
-# no file left out, the pins of the compiled programs, the links, the list of operations in OPS.md
+# no file left out, the lean-svm pin, the links, the list of operations in OPS.md
 python3 -B scripts/check_orphans.py && python3 -B scripts/check_certified_artifacts.py --no-build-dir
 python3 -B scripts/check_docs.py && python3 -B scripts/ops_table.py
 # compile the programs with --certify and run the stories on LiteSVM
