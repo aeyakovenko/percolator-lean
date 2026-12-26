@@ -7,7 +7,7 @@ export CARGO_TARGET_DIR=$W/cargo-lsvm CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=4 
 bash $D/build_lsvm.sh >$O 2>&1; e=$?; cd /home/ubuntu/lsvm-full; c=$(git rev-parse --short=8 HEAD); L=$W/lsvm-$c
 if [ $e = 0 ]; then
   # first, because it takes two minutes and finds a slow or refusing compiler
-  bash $W/speed.sh $c /home/ubuntu/lsvm-full/.lake/build /home/ubuntu/lsvm-full >>$O 2>&1; v=$?
+  bash $D/speed.sh $c /home/ubuntu/lsvm-full/.lake/build /home/ubuntu/lsvm-full >>$O 2>&1; v=$?
   bash $D/current.sh $c /home/ubuntu/lsvm-full/.lake/build/bin/lean-svm >>$O 2>&1 || v=1
   rm -rf build; find svm-runner -name '*.rs' -not -path '*/target/*' -exec touch {} +
   python3 - $W/bt-steps.sh <<'P'
