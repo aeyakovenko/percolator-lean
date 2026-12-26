@@ -152,6 +152,15 @@ theorem handled (d : Call) (ok : d.ok) :
   exact ⟨Nat.le_antisymm (Nat.le_of_not_lt many) (Nat.le_of_not_lt few), d.start, post, rfl, rfl, same, rfl, rfl, rfl,
     rfl, rfl, rfl, rfl, rfl, d.policy, d.unlinked, run, committed, calls.symm⟩
 
+/-- The model states what the token program does with the call: it is a `Burn` or an `UnwrapLamports`. -/
+private theorem modelled {program : Pubkey} {a : SettleRead} {slot : UInt64} {b : SettlePlan}
+    (token : program = splTokenProgId) (priced : Priced a slot b) :
+    ModelledInstruction program (burnCall.data a slot b).toBytes := by
+  have sent : (burnCall.data a slot b).toBytes = b.first :: u64ToLeBytes b.word ++ [b.last] := rfl
+  refine .inr ⟨token, b.first, ?_, by rw [sent]; rfl⟩
+  have bytes := priced.bytes
+  cases sol : a.sol <;> simp [sol, SplUnwrap.data] at bytes <;> rw [bytes.1] <;> decide
+
 /-- The accounts the handler names are those of the call. -/
 structure Keys (d : Call) (x : Query.Inputs (Fin 6)) : Prop where
   config : x.key Settle.config = d.config.key
@@ -177,9 +186,11 @@ structure Ran (d : Call) (x : Query.Inputs (Fin 6)) (a : SettleRead) (b : Settle
     ((burnCall.entries a d.c.slot b).list.map fun e => (x.key e.1, e.2)) d.pid
     [(x.key Settle.config, (settleConfigWrites b).words), (x.key Settle.epoch, (settleEpochWrites b).words)] d.c
     d.committed
-  /-- The accounts of the `Burn` that the token program does not own keep their owner and data. -/
+  /-- The accounts of the `Burn` that the token program does not own keep their owner and data, and lose no
+  lamports. -/
   others : (a.total != 0) = true → ∃ c₁, Wrote d.c c₁ d.pid [(x.key Settle.config, (settleConfigWrites b).words),
     (x.key Settle.epoch, (settleEpochWrites b).words)] ∧ ForeignKept (x.key burnCall.progSlot)
+    (Handler.calledWith x burnCall a d.c.slot b) c₁ d.committed ∧ ForeignLamportsKept (x.key burnCall.progSlot)
     (Handler.calledWith x burnCall a d.c.slot b) c₁ d.committed
   wrote : WroteBut d.c d.committed d.pid [(x.key Settle.config, (settleConfigWrites b).words),
     (x.key Settle.epoch, (settleEpochWrites b).words)]
@@ -204,9 +215,10 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
       (d.key_eq saw Settle.escrow).symm, (d.key_eq saw Settle.burnTo).symm, (d.key_eq saw Settle.token).symm⟩
   refine ⟨_, a, b, ⟨saw, six, named, keys ▸ apart.unique, address, sat, checked read, priced computed, made, took,
     fun yes => ?_, wrote⟩⟩
-  refine Handler.kept_signed (n := Settle.count) settleChecks (call := burnCall) (when_ := fun a _ _ => a.total != 0)
-    (dupErr := PErr.aliasedAccounts) (owned := rfl) (unsigned := fun _ _ _ => rfl) (settle_safe _) (settle_bounded _)
-    sized rfl d.fits linked count read computed yes ?_
-  exact (checked read).token.symm ▸ d.unlinked.1
+  obtain ⟨c₁, wrote₁, kept, grew⟩ := Handler.kept_signed (n := Settle.count) settleChecks (call := burnCall)
+    (when_ := fun a _ _ => a.total != 0) (dupErr := PErr.aliasedAccounts) (owned := rfl)
+    (unsigned := fun _ _ _ => rfl) (settle_safe _) (settle_bounded _) sized rfl d.fits linked count read computed yes
+    (by exact (checked read).token.symm ▸ d.unlinked.1)
+  exact ⟨c₁, wrote₁, kept, grew (modelled (checked read).token (priced computed))⟩
 
 end Percolator.Reward.Proofs.SettleEpoch
