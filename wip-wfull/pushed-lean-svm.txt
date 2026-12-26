@@ -113,3 +113,16 @@ propamm-main
 wsol-spillsplit
 wsol-land
 lsvm-173-zerowords-main
+stack-replay
+lsvm-188-offercall-finish
+lsvm-188-askworks-above
+walk2
+survey
+nopack3
+takeover-spike-cert
+propamm-run5
+lsvm-188-offercall-work
+wsol-ranges-alloc
+wsol-spill2
+wsol-ranges-throwaway
+lsvm-173-f8-limits
