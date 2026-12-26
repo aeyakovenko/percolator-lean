@@ -153,3 +153,4 @@ wsol-findrun-count
 wsol-room0
 wmeasure-cpi-counts
 wsol-findrun-land
+cpi-ac
