@@ -130,3 +130,6 @@ finalsplit
 cpi-gap-tests
 lsvm-173-cursorentry
 lb-run
+factsplit
+cpi-model-slots
+old3
