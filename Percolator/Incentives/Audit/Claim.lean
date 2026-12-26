@@ -52,6 +52,10 @@ def Claim.Allowed (d : Claim) : Prop :=
   p.epochMintCap ≤ c.terminalEpochMint ∧ p.totalMinted.toNat + d.payout ≤ p.epochMintCap.toNat
 
 def Claim.OnlyIf : Prop := ∀ d : Claim, d.ok → d.Allowed
+
+/-- A claim with fewer or more than the eight accounts is refused. -/
+def Claim.AccountCounts : Prop := Claim.ExactlyThisManyAccounts
+
 /-- Needs the token program to accept the mint and the destination. The two accounts are
 not executable: true of every real mint and token account, which the model does not know. -/
 def Claim.Works : Prop := ∀ d : Claim,

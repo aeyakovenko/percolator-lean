@@ -25,6 +25,10 @@ theorem onlyFourCalls : Audit.OnlyFourCalls := by
   have : op = 0 ∨ op = 1 ∨ op = 2 ∨ op = 3 := by simpa [rows] using listed
   rcases this with rfl | rfl | rfl | rfl <;> exact absurd four (by decide)
 
+theorem emptyRefused : Audit.EmptyRefused := by
+  intro c c' ms sg ix pid bounds ran
+  exact (Ran.row bounds (table ▸ ran) unique).1
+
 theorem initEntry_eq :
     initEntry = Handler.entry (fun _ => initHandler) getClockSlot PErr.aliasedAccounts :=
   funext fun _ => DslEvent.verifiedBody_eq _ _

@@ -232,9 +232,14 @@ def Quoting.Effect (d : Quoting) : Prop :=
 
 /-! ### The sentences -/
 
-/-- Nothing but the six calls: data that does not start with 0 to 5 is refused. Empty data has no first byte and is
-not an `Attempt`, so this sentence does not speak of it. -/
+/-- Nothing but the six calls: data that does not start with 0 to 5 is refused. Empty data has no first byte:
+`EmptyRefused` speaks of it. -/
 def OnlySixCalls : Prop := ∀ (op : UInt8) (d : Attempt entry op 0), 6 ≤ op.toNat → ¬ d.ok
+
+/-- A call that succeeds has instruction data: an empty instruction is refused, whatever the accounts and the signers
+are. -/
+def EmptyRefused : Prop := ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey),
+  AgaveTxBounds c ms sg ix → Ran entry c ms sg ix pid c' → 0 < ix.size
 
 /-- A call with any other number of accounts is refused. -/
 def AccountCounts : Prop :=

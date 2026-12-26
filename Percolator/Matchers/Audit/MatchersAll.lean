@@ -12,7 +12,8 @@ namespace Percolator.Matchers.Audit
 open Percolator.PropAmm.Audit in
 /-- Every sentence of the PropAMM. -/
 def PropAmmPromises : Prop :=
-  OnlyFourCalls ∧ InitExactlyWhenAllowed ∧ InitEffect ∧ SomeInitSucceeds ∧ UpdateExactlyWhenAllowed ∧ UpdateEffect ∧
+  OnlyFourCalls ∧ EmptyRefused ∧ InitExactlyWhenAllowed ∧ InitEffect ∧ SomeInitSucceeds ∧
+  UpdateExactlyWhenAllowed ∧ UpdateEffect ∧
   UpdateLeavesQuotable ∧ SomeUpdateSucceeds ∧ QuoteExactlyWhenAllowed ∧ QuoteEffect ∧ QuoteGood ∧ QuoteGoodAnswer ∧
   SomeQuoteSucceeds ∧ NoteExactlyWhenAllowed ∧ NoteEffect ∧ SomeTradeAfterANote ∧ OlderIsNeverCheaper ∧
   TakerPaysAtMostTheWidestDistance ∧
@@ -21,7 +22,7 @@ def PropAmmPromises : Prop :=
 open Percolator.LimitBook.Audit in
 /-- Every sentence of the Limit order book. -/
 def LimitBookPromises : Prop :=
-  OnlySixCalls ∧ AccountCounts ∧ OnlyIf ∧ Effects ∧ Works ∧ QuoteWorks ∧ QuoteGoodAnswer ∧ SomeQuote ∧
+  OnlySixCalls ∧ EmptyRefused ∧ AccountCounts ∧ OnlyIf ∧ Effects ∧ Works ∧ QuoteWorks ∧ QuoteGoodAnswer ∧ SomeQuote ∧
   LimitAndSize ∧ LinksAreMutual ∧ OwnerStays ∧ NeverGrows ∧ NeverBeyondSize ∧ MarketOrderPrice
 
 /-- Master security bundle across both companion matchers. -/

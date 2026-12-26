@@ -149,6 +149,11 @@ def SomeInitSucceeds : Prop := ∃ d : Init, d.ok
 /-- There are four calls. -/
 def OnlyFourCalls : Prop := ∀ (op : UInt8) (d : Attempt entry op 0), 4 ≤ op.toNat → ¬ d.ok
 
+/-- A call that succeeds has instruction data: an empty instruction is refused, whatever the accounts and the signers
+are. -/
+def EmptyRefused : Prop := ∀ (c c' : Chain) (ms : List TxAccMeta) (sg : List Pubkey) (ix : ByteArray) (pid : Pubkey),
+  AgaveTxBounds c ms sg ix → Ran entry c ms sg ix pid c' → 0 < ix.size
+
 accounts UpdateAcc := context, owner
 
 svm_call Update accounts UpdateAcc entry entry opcode 1

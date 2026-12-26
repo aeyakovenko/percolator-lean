@@ -126,6 +126,10 @@ theorem claim_tokens (d : Claim) (mintLive : d.mint.old.lamports ≠ 0)
 theorem claim_onlyIf : Claim.OnlyIf := fun d h =>
   (allowed_iff d).mpr ⟨(claim_both d h).1, (claim_both d h).2.1⟩
 
+theorem claim_accountCounts : Claim.AccountCounts :=
+  Attempt.exactlyOf (inner := claimSigned) (tooMany := Err.invalidArgument) fun d ok =>
+    d.row entry_rows (by simp [rows] : ((3 : UInt8), claimEntry) ∈ rows) ok
+
 theorem claim_effect : Claim.Effect := fun d h => (claim_both d h).2.2.1
 theorem claim_poolStays : ∀ d : Claim, d.ok → byteArrayReadU32 d.pool.new.data 0 = POOL :=
   fun d h => (claim_both d h).2.2.2.1
@@ -141,6 +145,7 @@ theorem claim_tokenRefusal : Claim.TokenRefusal := fun d not => claim_refusal d 
 theorem claim_tokens_holds : Claim.Tokens := fun d mintLive destLive h => claim_tokens d mintLive destLive h
 
 #print axioms claim_onlyIf
+#print axioms claim_accountCounts
 #print axioms claim_effect
 #print axioms claim_works_holds
 #print axioms claim_tokenRefusal
