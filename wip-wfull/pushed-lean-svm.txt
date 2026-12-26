@@ -89,3 +89,4 @@ emit-e2e
 wsol-noframe-proofs
 stack-replay2
 cert-split
+wsol-cellclean2
