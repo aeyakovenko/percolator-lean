@@ -1,6 +1,6 @@
 #!/bin/bash
 # Everything of lean-svm (REV or newest main): modules, Examples, scripts/build-and-test.sh, svm-runner tests, speed list. A Percolator round waits for it.
-# Left out: `cargo run` (needs the Solana platform-tools) and, unless KERNEL=1, the leanchecker replay (an hour).
+# With `cargo run` (platform-tools v1.58 in ~/.cache/solana). Left out unless KERNEL=1: the leanchecker replay (an hour).
 # The script goes on past a failed step. Failures listed in known-red.txt do not count.
 D=/home/ubuntu/percolator-wip-backup-20261223/wfull-scripts; W=/tmp/claude-1000/s/816187769121/scratchpad/wfull; O=$W/round-lsvm.out
 export CARGO_TARGET_DIR=$W/cargo-lsvm CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=4 LEAN_NUM_THREADS=${JOBS:-12}
@@ -15,7 +15,6 @@ import os, sys
 s = open('scripts/build-and-test.sh').read()
 if not os.environ.get('KERNEL'):
     s = s[:s.index('echo "=== 1b.')] + s[s.index('echo "=== 2. Compile'):]
-s = s[:s.index('echo "=== 3.')]
 # the comparison of two builds must not end the script when a known program is refused
 s = s.replace('    exit 1\n', '    continue\n')
 s = s.replace('set -euo pipefail', 'set -uo pipefail\ntrap \'echo "STEP FAILED: $BASH_COMMAND"\' ERR')
