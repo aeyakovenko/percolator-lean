@@ -1,1 +1,0 @@
-import Percolator.Verify.TypedHygieneCheck

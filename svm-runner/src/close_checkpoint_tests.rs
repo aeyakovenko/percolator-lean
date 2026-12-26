@@ -1,4 +1,4 @@
-//! Incentives Op 6 (`CloseReceiptCheckpoint`) on the certified ELF.
+//! Incentives Op 6 (`CloseReceiptCheckpoint`) on the compiled program.
 //!
 //! Only the receipt owner can close a checkpoint, only once claims are open for its last epoch, and an unclaimed
 //! score is lost only with the explicit forfeit byte. The checkpoint's whole balance goes to the owner. The

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "=== 0. Check for orphaned Lean modules & certified artifact index ==="
+echo "=== 0. Check for orphaned Lean modules and the lean-svm pin ==="
 python3 -B scripts/check_orphans.py
 # build/ may still hold the previous round's files here; step 2b checks the new ones.
 python3 -B scripts/check_certified_artifacts.py --no-build-dir
@@ -11,8 +11,8 @@ lake build Percolator Percolator.Core.Program Percolator.PropAmm Percolator.Orac
   Percolator.RewardModule Percolator.InsuranceModule \
   Percolator.TestMatcher Percolator.LimitBook \
   Percolator.EwmaOracle Percolator.GovernanceModule Percolator.IncentivesModule \
-  Examples.Noop Percolator.Verify.TypedHygieneCheck
-# the hygiene audit reads two namespaces; this reads every declaration of every module
+  Examples.Noop
+# the axioms of every declaration of every module, and a proof for every sentence of the pages
 lake env lean -DwarningAsError=true scripts/AxiomAudit.lean
 lake build lean-svm:lean-svm
 
@@ -57,7 +57,7 @@ build Percolator.IncentivesModule Percolator.IncentivesModule.entrypoint -o buil
 build Examples.Noop Examples.Noop.entrypoint -o build/noop.so --certify
 EOF
 
-echo "=== 2b. Verify compiled ELF sizes and SHA-256 digests against TypedCertifiedIndex ==="
+echo "=== 2b. Verify compiled ELF sizes and SHA-256 digests against programs.json ==="
 python3 -B scripts/check_certified_artifacts.py --check-build-dir build
 
 echo "=== 3. Stories on the real virtual machine (LiteSVM) ==="

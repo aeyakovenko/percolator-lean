@@ -108,7 +108,6 @@ import Percolator.Incentives.Proofs.VetoWeightEffect
 import Percolator.Incentives.Proofs.VetoWeightWorks
 import Percolator.Incentives.Records
 import Percolator.CommitTx
-import Percolator.Verify.TypedCertifiedPropAmm
 import Percolator.Verify.ImplCheck.Core
 import Percolator.Verify.ImplCheck.EwmaOracle
 import Percolator.Verify.ImplCheck.Governance
@@ -414,6 +413,8 @@ import Percolator.Core.Proofs.BufferRows
 import Percolator.Core.Proofs.OwnerOnlyRows
 import Percolator.Core.Proofs.GrowthStep
 import Percolator.Core.Proofs.GrowthRows
+import Percolator.Core.Proofs.KeeperKeepsUp
+import Percolator.Core.Proofs.LateKeeperShown
 import Percolator.Core.Proofs.TradeCounts
 import Percolator.Core.Proofs.PaysStep
 import Percolator.Core.Proofs.PaysRows
@@ -429,6 +430,7 @@ import Percolator.Core.Proofs.LentPortfolio
 import Percolator.Core.Proofs.LentSteps
 import Percolator.Core.Proofs.LentTrade
 import Percolator.Core.Proofs.LentArith
+import Percolator.Core.Proofs.QuickKeeperShown
 import Percolator.Core.Proofs.TradeLock
 import Percolator.Core.Proofs.TradeBooked
 import Percolator.Core.Proofs.TradeKeeps
@@ -440,7 +442,6 @@ import Percolator.Core.Proofs.TradeGainsPaid
 import Percolator.Core.Proofs.TradePage
 import Percolator.Core.Proofs.TradeSignedWorks
 import Percolator.Core.Proofs.TradeWithMatcherPromises
-import Percolator.Verify.HygieneCheck
 import Percolator.Core.Proofs.TakeoverAllowed
 import Percolator.Core.Proofs.TakeoverAlways
 import Percolator.Core.Proofs.TakeoverHand

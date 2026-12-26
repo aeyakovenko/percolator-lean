@@ -4,19 +4,20 @@
     scripts/gate_scope.py importers BASE   modules that import a changed definition, however indirectly
     scripts/gate_scope.py implchecks BASE  the #impl_check files of the programs that contain a changed file
     scripts/gate_scope.py programs BASE    programs whose code changed since BASE while their hash in
-                                           Verify/TypedCertifiedIndex.lean did not; exit 1 if there is one
+                                           programs.json did not; exit 1 if there is one
 
 A definition is all that others can depend on: definitions, records, instances, notations, attributes, imports, and the
 statements of theorems. Comments, proofs, examples and #eval are not, and neither is a new definition or theorem.
 """
 from collections import Counter
+import json
 from pathlib import Path
 import re
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-INDEX = 'Percolator/Verify/TypedCertifiedIndex.lean'
+INDEX = 'programs.json'
 WORDS = 'private|protected|noncomputable|partial|unsafe|local|scoped|public|meta'
 HEAD = re.compile(rf'(?s)((?:@\[.*?\]\s*)?)(?:(?:{WORDS})\s+)*([\w#]+)')
 IMPORT = re.compile(r'^(?:public )?(?:meta )?import (?:all )?([\w.]+)', re.M)
@@ -145,12 +146,8 @@ def implchecks(base):
 
 
 def index(text):
-    """Hash by ELF file name, from the certified index."""
-    def table(name):
-        body = text.split(f'def CertifiedTarget.{name} ')[1].split('\n\n')[0]
-        return dict(re.findall(r'\| \.(\w+) => "([^"]*)"', body))
-    files, digests = table('elfFile'), table('expectedDigest')
-    return {files[t]: digests[t] for t in files}
+    """Hash by program file name, from the list."""
+    return {p['file']: p['sha256'] for p in json.loads(text)}
 
 
 def programs(base):

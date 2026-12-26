@@ -34,27 +34,6 @@ DECLARATION = re.compile(
     r"^\s*(?:@\[.*?\]\s*)?(?:(?:private|protected|noncomputable|unsafe|partial)\s+)*"
     r"(?:theorem|def|structure|inductive|abbrev|opaque|axiom|svm_struct|audit_alias|story_theorem)"
     r"\s+([\w.']+)")
-CERT_BOUNDARY_DOCS = frozenset({'README.md'})
-CERT_HEADING = re.compile(r'^#{2,4}\s+.*Certification & TCB Boundary\b', re.M)
-CERT_SYMBOLS = ('CheckedArtifact', 'SourceCorrespondenceOn')
-CERT_TARGETS = (
-    'Core', 'InsuranceModule', 'RewardModule', 'GovernanceModule', 'IncentivesModule', 'OracleAdapter',
-    'EwmaOracle', 'PropAmm', 'LimitBook',
-)
-
-
-def check_cert_boundary(doc_name, masked, errors):
-    """Ensure Certification & TCB Boundary heading, key TCB symbols, and the 9 targets do not drift."""
-    if doc_name not in CERT_BOUNDARY_DOCS:
-        return
-    if not CERT_HEADING.search(masked):
-        errors.append(f'{doc_name}:1: missing `Certification & TCB Boundary` heading')
-    for sym in CERT_SYMBOLS:
-        if sym not in masked:
-            errors.append(f'{doc_name}:1: missing `{sym}` in Certification & TCB Boundary')
-    for target in CERT_TARGETS:
-        if not re.search(rf'\b{re.escape(target)}\b', masked):
-            errors.append(f'{doc_name}:1: missing certified target `{target}`')
 
 
 def pinned_sha():
@@ -230,7 +209,6 @@ def main():
                         report(pos + tick.start(), f'unescaped pipe in table code span: `{tick.group(1)}`')
             pos += len(row)
         masked = mask_fences(source)
-        check_cert_boundary(doc.name, masked, errors)
         # Include wrapped prose and table entries, without treating unrelated
         # projects' revisions or hexadecimal constants as compiler pins.
         starts, seg_of, segments = sha_contexts(masked)

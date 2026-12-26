@@ -73,16 +73,13 @@ collect_both() {
 
 # Hygiene audit of the changed proof files that were built. The full audit imports a root: only the full build runs it.
 audit() {
-  local m ns names reviewed file ns_line='^namespace (Percolator\.(Verify|Core\.Kernels\.Specs)[A-Za-z0-9_.]*) *$'
-  # names that a person has checked
-  reviewed=$(sed -n '/def reviewedFor/,/filter/p' Percolator/Verify/TypedHygieneCheck.lean 2>/dev/null)
+  local m ns file ns_line='^namespace (Percolator\.(Verify|Core\.Kernels\.Specs)[A-Za-z0-9_.]*) *$'
   file=$(mktemp --suffix=.lean)
   for m in $(git diff --name-only --diff-filter=d "$base" -- 'Percolator/Verify/*.lean' | modules); do
     [[ " ${build[*]} " = *" $m "* ]] || continue
     { printf 'import %s\n' "$m" LeanSVM.Verify.Hygiene
       for ns in $(sed -nE "s/$ns_line/\1/p" "${m//.//}.lean" | sort -u); do
-        names=$(grep -oE "\`${ns//./\\.}\.[A-Za-z0-9_.]+" <<<"$reviewed" | paste -sd, || true)
-        echo "#eval LeanSVM.Verify.Hygiene.auditNamespace \"$ns.\" (allowEmpty := true) (reviewed := [$names])"
+        echo "#eval LeanSVM.Verify.Hygiene.auditNamespace \"$ns.\" (allowEmpty := true)"
       done; } >"$file"
     if ! grep -q '^#eval' "$file"; then echo "NOTE $m: no namespace that the audit knows"; continue; fi
     nice -n 10 lake build LeanSVM.Verify.Hygiene && nice -n 10 lake env lean "$file" ||
@@ -95,7 +92,6 @@ onto_main() { git rebase -q origin/main || { echo "conflict: resolve it, then ru
 
 # The checks that take no build.
 checks() {
-  local f
   ! git grep -nE '^(<{7}|>{7}) ' || { echo "conflict markers left in the files above"; exit 1; }
   if [ -f scripts/check_orphans.py ]; then
     python3 -B scripts/check_orphans.py || { echo "import the modules above in Percolator.lean"; exit 1; }
@@ -106,12 +102,6 @@ checks() {
   if [ -f scripts/ops_table.py ]; then
     python3 -B scripts/ops_table.py || { echo "OPS.md does not fit the code: scripts/ops_table.py --write"; exit 1; }
   fi
-  for f in $(git diff --name-only --diff-filter=M origin/main -- 'Percolator/Verify/TypedCertified*.lean'); do
-    if git diff origin/main -- "$f" | grep -q '^+def expectedElfSize' &&
-        ! git diff origin/main -- "$f" | grep -q '^+def expectedSha256Hex'; then
-      echo "$f: the size of the program changed, its hash did not"; exit 1
-    fi
-  done
   if [ $same = 0 ] && [ -f scripts/gate_scope.py ]; then
     python3 -B scripts/gate_scope.py programs origin/main ||
       { echo "if a program has the same bytes with --certify: scripts/gate.sh --same-bytes"; exit 1; }

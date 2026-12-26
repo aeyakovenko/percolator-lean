@@ -1,12 +1,7 @@
 #!/usr/bin/env python3
 """Check that every Lean module under Percolator/ is transitively imported.
 
-Verifies two closure properties (stdlib only):
-  1. Every `.lean` file under `Percolator/` is transitively reachable from
-     `Percolator.lean`.
-  2. Every `.lean` file under `Percolator/Verify/` (except `TypedHygieneCheck.lean`
-     and its one-line alias `HygieneCheck.lean`) is transitively reachable from
-     `Percolator/Verify/TypedHygieneCheck.lean`.
+Every `.lean` file under `Percolator/` is transitively reachable from `Percolator.lean` (stdlib only).
 
 Run from any directory: python3 -B /path/to/repo/scripts/check_orphans.py
 """
@@ -19,10 +14,6 @@ ROOT = Path(__file__).resolve().parents[1]
 IMPORT_RE = re.compile(
     r"^(?:(?:public|meta)\s+)*import\s+(?:all\s+)?([A-Za-z_][A-Za-z0-9_.']*)$"
 )
-VERIFY_SELF_EXCLUDED = frozenset({
-    "Percolator.Verify.TypedHygieneCheck",
-    "Percolator.Verify.HygieneCheck",
-})
 
 
 def path_to_module(path: Path) -> str:
@@ -130,53 +121,24 @@ def main() -> int:
         graph[mod] = deps
 
     percolator_modules = {m for m in mod_to_file if m != "Percolator"}
-    verify_modules = {
-        m for m in mod_to_file if m.startswith("Percolator.Verify.")
-    } - VERIFY_SELF_EXCLUDED
-
-    reachable_from_percolator = transitive_closure(graph, "Percolator")
-    reachable_from_hygiene = transitive_closure(
-        graph, "Percolator.Verify.TypedHygieneCheck"
-    )
-
-    orphans_percolator = sorted(percolator_modules - reachable_from_percolator)
-    orphans_hygiene = sorted(verify_modules - reachable_from_hygiene)
+    orphans = sorted(percolator_modules - transitive_closure(graph, "Percolator"))
 
     if missing_imports:
         print("Broken Percolator.* imports:")
         for mod, imp in missing_imports:
             print(f"  {mod} -> {imp} (missing file)")
 
-    if orphans_percolator:
-        print(f"Orphaned from Percolator.lean ({len(orphans_percolator)}):")
-        for mod in orphans_percolator:
+    if orphans:
+        print(f"Orphaned from Percolator.lean ({len(orphans)}):")
+        for mod in orphans:
             print(f"  {mod} ({mod_to_file[mod].relative_to(ROOT)})")
 
-    if orphans_hygiene:
-        print(
-            "Orphaned from Percolator/Verify/TypedHygieneCheck.lean "
-            f"({len(orphans_hygiene)}):"
-        )
-        for mod in orphans_hygiene:
-            print(f"  {mod} ({mod_to_file[mod].relative_to(ROOT)})")
-
-    total_orphans = len(orphans_percolator) + len(orphans_hygiene)
-    percolator_hit = len(percolator_modules) - len(orphans_percolator)
-    verify_hit = len(verify_modules) - len(orphans_hygiene)
-
-    if total_orphans or missing_imports:
-        print(
-            f"REACHABLE={percolator_hit}/{len(percolator_modules)}, "
-            f"VERIFY_REACHABLE={verify_hit}/{len(verify_modules)}, "
-            f"ORPHANS={total_orphans}, BROKEN_IMPORTS={len(missing_imports)}"
-        )
+    reachable = f"REACHABLE={len(percolator_modules) - len(orphans)}/{len(percolator_modules)}"
+    if orphans or missing_imports:
+        print(f"{reachable}, ORPHANS={len(orphans)}, BROKEN_IMPORTS={len(missing_imports)}")
         return 1
 
-    print(
-        f"REACHABLE={percolator_hit}/{len(percolator_modules)}, "
-        f"VERIFY_REACHABLE={verify_hit}/{len(verify_modules)}, "
-        f"ORPHANS=0"
-    )
+    print(f"{reachable}, ORPHANS=0")
     return 0
 
 
