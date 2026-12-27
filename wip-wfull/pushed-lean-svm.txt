@@ -217,3 +217,4 @@ wmeasure-jp-field
 spilltrie
 wmeasure-jt-const
 w137-core
+wsol-coverage
