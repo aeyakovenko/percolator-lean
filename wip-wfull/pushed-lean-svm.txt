@@ -164,3 +164,4 @@ lsvm-173-coresize2
 wsol-boxregion
 wrefuse-seeds
 signed-forms2
+wrefuse-offer
