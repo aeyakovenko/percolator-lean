@@ -196,3 +196,4 @@ cheap
 nodetable
 wsol-textinsns
 lsvm-173-progdata
+pin-prep
