@@ -194,3 +194,4 @@ wrefuse-stepone
 cellfacts-live
 cheap
 nodetable
+wsol-textinsns
