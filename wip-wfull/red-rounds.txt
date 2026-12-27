@@ -6,3 +6,4 @@
 2026-12-25 69db5ada stopped for a newer main
 2026-12-25 d26ec1ab stopped for a newer main
 2026-12-25 lsvm f047c161 stopped for fc9c88dc
+lsvm-ad65516b stopped by hand: red only in the two model_gaps tests repaired by a740ca74
