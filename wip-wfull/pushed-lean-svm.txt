@@ -162,3 +162,5 @@ query-only-reads
 cpi-lencheck
 lsvm-173-coresize2
 wsol-boxregion
+wrefuse-seeds
+signed-forms2
