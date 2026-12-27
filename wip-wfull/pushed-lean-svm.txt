@@ -173,3 +173,4 @@ wrefuse-offer3
 wsol-redeemtry
 accmem
 wsol-walkkeep
+wmeasure-transfer-land
