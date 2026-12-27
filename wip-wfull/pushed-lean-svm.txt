@@ -186,3 +186,7 @@ delcallee
 lsvm-173-certrender
 findrun
 wmeasure-loop-return-268
+wrefuse-readback
+chunkcost
+subst
+wsol-basesplit
