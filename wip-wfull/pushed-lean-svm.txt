@@ -215,3 +215,4 @@ label-lookup
 lsvm-173-stepdata
 wmeasure-jp-field
 spilltrie
+wmeasure-jt-const
