@@ -213,3 +213,5 @@ wrefuse-hcorder
 wrefuse-hg
 label-lookup
 lsvm-173-stepdata
+wmeasure-jp-field
+spilltrie
