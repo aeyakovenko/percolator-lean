@@ -190,3 +190,6 @@ wrefuse-readback
 chunkcost
 subst
 wsol-basesplit
+wrefuse-stepone
+cellfacts-live
+cheap
