@@ -160,3 +160,4 @@ wsol-allocneed
 asmlabels
 query-only-reads
 cpi-lencheck
+lsvm-173-coresize2
