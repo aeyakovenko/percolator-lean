@@ -254,3 +254,4 @@ askf-base
 wscale-truth
 askf-both
 wreplay-under
+askf-rules
