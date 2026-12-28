@@ -235,3 +235,4 @@ codewalk
 codewalk2
 wscale-instfail
 wrefuse-take
+wrefuse-bed
