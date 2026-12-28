@@ -262,3 +262,4 @@ askf-two
 wreplay-guard
 askf-land
 wreplay-words
+wseries-1196-pair
