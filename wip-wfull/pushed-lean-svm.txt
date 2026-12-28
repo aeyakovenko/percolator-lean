@@ -240,3 +240,5 @@ finalcure
 wrefuse-w36
 wrefuse-w6b
 wrefuse-places
+wrefuse-beside
+wrefuse-places-beside
