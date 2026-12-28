@@ -255,3 +255,4 @@ wscale-truth
 askf-both
 wreplay-under
 askf-rules
+wseries-1196
