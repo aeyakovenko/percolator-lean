@@ -219,3 +219,4 @@ wmeasure-jt-const
 w137-core
 wsol-coverage
 hnorm
+w137-named
