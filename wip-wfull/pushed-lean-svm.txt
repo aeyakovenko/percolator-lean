@@ -238,3 +238,4 @@ wrefuse-take
 wrefuse-bed
 finalcure
 wrefuse-w36
+wrefuse-w6b
