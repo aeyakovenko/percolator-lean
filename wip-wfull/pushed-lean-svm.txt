@@ -242,3 +242,4 @@ wrefuse-w6b
 wrefuse-places
 wrefuse-beside
 wrefuse-places-beside
+wreplay-fold
