@@ -221,3 +221,4 @@ wsol-coverage
 hnorm
 w137-named
 wrefuse-codes
+wmeasure-nattrie
