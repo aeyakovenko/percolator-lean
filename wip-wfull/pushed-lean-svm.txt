@@ -237,3 +237,4 @@ wscale-instfail
 wrefuse-take
 wrefuse-bed
 finalcure
+wrefuse-w36
