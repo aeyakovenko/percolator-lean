@@ -243,3 +243,4 @@ wrefuse-places
 wrefuse-beside
 wrefuse-places-beside
 wreplay-fold
+wscale-flagjoin
