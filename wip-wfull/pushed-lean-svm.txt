@@ -274,3 +274,4 @@ wscale-few
 wsol-wrap
 wreplay-cure-final
 wsol-stack
+wsol-land-wrap
