@@ -270,3 +270,5 @@ wreplay-notor-alone
 wreplay-cure2
 wreplay-notor-land
 askf-link
+wscale-few
+wsol-wrap
