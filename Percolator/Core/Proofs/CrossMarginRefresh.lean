@@ -576,13 +576,26 @@ theorem table_pair (r : Call IxOp.refreshLeg) (h : r.Happened) :
   have h_use := Proofs.PortfolioThen.table (.inl rfl) h
   simp_all only [Prod.exists]
 
+/-- A refresh closes nothing. -/
+theorem refresh_not_goes (r : Call IxOp.refreshLeg) {l : Rec.Leg} (fine : ¬ r.Broke l) : ¬ r.Goes l :=
+  fun goes => goes.elim (fun broke => fine broke.2)
+    (fun spent => absurd spent.1 (show IxOp.refreshLeg ≠ IxOp.liquidate by decide))
+
 theorem table_money_of (r : Call IxOp.refreshLeg) (h : r.Happened) {L A : List Rec.Leg}
     (t : Proofs.PortfolioThen.Table r L A) :
     Call.sum (·.posPnl.toNat) r.mine' = Call.sum (fun l => r.gain l - r.paid l) r.mine ∧
     r.h'.capital.toNat + r.h'.totalLockedMm.toNat + Call.sum r.loss r.mine =
       r.h.capital.toNat + r.h.totalLockedMm.toNat + Call.sum r.paid r.mine + Call.sum r.missing r.mine := by
   have h_use := (Proofs.PortfolioThen.Table.money (.inl rfl) h t).2
-  simp_all only [and_self]
+  have none : ∀ l, r.forfeit l = 0 := fun l => by
+    unfold Call.forfeit
+    exact ite_eq_right fun spent => absurd spent.1 (show IxOp.refreshLeg ≠ IxOp.liquidate by decide)
+  have zero : Call.sum r.forfeit r.mine = 0 := by
+    unfold Call.sum
+    induction r.mine <;> simp_all
+  refine ⟨h_use.1, ?_⟩
+  have := h_use.2
+  omega
 
 theorem call_table_money (r : Call IxOp.refreshLeg) (h : r.Happened) :
     Call.sum (·.posPnl.toNat) r.mine' = Call.sum (fun l => r.gain l - r.paid l) r.mine ∧
@@ -745,7 +758,7 @@ theorem call_onlyMoneyMoved_of_mem (r : Call IxOp.refreshLeg) (happ : r.Happened
   have mem : l ∈ r.mine := by
     have h_use := call_mine r
     simp_all only
-  have h_use := Proofs.PortfolioMoney.onlyMoneyMoves (.inl rfl) happ mem (none l mem)
+  have h_use := Proofs.PortfolioMoney.onlyMoneyMoves (.inl rfl) happ mem (refresh_not_goes r (none l mem))
   have fwd : ¬r.Broke l := none l mem
   simp_all only [Call.m, not_false_eq_true]
 
@@ -844,7 +857,7 @@ theorem call_positions_stay_fwd_of (r : Call IxOp.refreshLeg) (none : ∀ l ∈ 
       decide_eq_false_iff_not, not_false_eq_true, Call.Done, false_and]
   have ex : ∃ l' ∈ r.mine', Proofs.PortfolioThen.Now r l l' :=
     by
-    have h_use := Proofs.PortfolioThen.Table.forth t mem fine notDone
+    have h_use := Proofs.PortfolioThen.Table.forth t mem (refresh_not_goes r fine) notDone
     simp_all only [not_false_eq_true]
   have h_use := call_mine_after r
   set_option tactic.hygienic false in cases h_case_32 : ex
@@ -869,7 +882,7 @@ theorem call_positions_stay_bwd_of (r : Call IxOp.refreshLeg)
   have mem' : l' ∈ r.mine' := by
     have h_use := call_mine_after r
     simp_all only
-  have ex : ∃ l ∈ r.mine, ¬r.Broke l ∧ ¬r.Done l ∧ Proofs.PortfolioThen.Now r l l' :=
+  have ex : ∃ l ∈ r.mine, ¬r.Goes l ∧ ¬r.Done l ∧ Proofs.PortfolioThen.Now r l l' :=
     by
     have h_use := Proofs.PortfolioThen.Table.back t mem'
     simp_all only
@@ -1164,7 +1177,7 @@ theorem refresh_canPay (r : Call IxOp.refreshLeg) (happ : r.Happened)
       (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps :=
     by
     have h_use :=
-      onlyMoneyMoved_status_bps (Proofs.PortfolioMoney.onlyMoneyMoves (.inl rfl) happ member fine)
+      onlyMoneyMoved_status_bps (Proofs.PortfolioMoney.onlyMoneyMoves (.inl rfl) happ member (refresh_not_goes r fine))
     simp_all only [Nat.add_right_cancel_iff, and_self]
   have owed : l.posPnl.toNat ≤ (r.m l).totalPosPnl.toNat :=
     by

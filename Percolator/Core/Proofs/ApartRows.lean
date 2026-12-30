@@ -393,7 +393,7 @@ theorem withdraw : ApartOpStep IxOp.withdrawCollateral :=
       have owner : (portfolioAt call.c call.pfl.key).owner = call.owner.key := p.linked.ownerIs
       exact owner ▸ p.signed
     have less : portfolioAt call.committed call.pfl.key =
-        { call.pfl.before with capital := call.pfl.before.capital - call.amount } := by
+        { call.pfl.before with capital := call.pfl.before.capital - call.amount, bankrupt := 0 } := by
       unfold portfolioAt
       rw [there]
       exact pays

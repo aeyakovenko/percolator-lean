@@ -195,7 +195,7 @@ theorem deposit_growth (kind : Audit.PayIn.Goal) : GrowthOpStep kind.op :=
     · cases kind with
       | portfolio =>
         have gained : Rec.Portfolio.readBytes call.goal.new.data = { Rec.Portfolio.readBytes call.goal.old.data with
-            capital := (Rec.Portfolio.readBytes call.goal.old.data).capital + call.amount } := got
+            capital := (Rec.Portfolio.readBytes call.goal.old.data).capital + call.amount, bankrupt := 0 } := got
         refine .places (dex := (portfolioAt call.c call.goal.key).dex)
           ⟨takes.1.2.1, takes.1.2.2.1, takes.1.2.2.2, rfl⟩ ?_ fun j within => legs rfl j within
         change (Rec.Portfolio.readBytes call.goal.new.data).dex = (Rec.Portfolio.readBytes call.goal.old.data).dex
@@ -255,8 +255,8 @@ theorem portfolio_shrinks {op : UInt8} (r : PortfolioText.Call op) (which : r.is
     rw [first]
     refine .portfolio isP now.2.2.2 fun l' mem _ => ?_
     have stays := Proofs.PortfolioThen.positionsStay r which happ
-    obtain ⟨l, inside, number, fine, open_⟩ := stays.2 l' mem
-    obtain ⟨l'', member, eq⟩ := (stays.1 l inside fine).2 open_
+    obtain ⟨l, inside, number, fine, open_, unspent⟩ := stays.2 l' mem
+    obtain ⟨l'', member, eq⟩ := (stays.1 l inside fine unspent).2 open_
     have nodup := ((Proofs.PortfolioSane.sane_after which happ).2.1 _ now).2.2.1
     have number'' : l''.marketId = l'.marketId := by
       rw [eq]
