@@ -9,6 +9,16 @@ fee of taking the whole position over and one price step of it.
 It works only if, after settling, no money is free and nothing is broke: all free money went into losses. Otherwise
 refresh first, or use Op 12.
 
+Paying in a little does not keep a thin position: a refresh moves the money into its lock, and the refresh and this
+call go in one transaction. Only paying in enough to make the lock not thin does.
+
+**It takes nothing that `Headline` 1a or 1b protects.** After settling, each lock is at most its margin, and money is
+free only if every lock is full. Here none is free, so my paid money is the sum of the locks.
+- 1a: if that covers all my maintenance margins, every lock is at its margin, and none is thin (a thin lock is at most
+  a fifth of its margin, `Proofs/ThinLock.lean`).
+- 1b: a call may take my position if the position's own money is below three fifths of its margin. With nothing free,
+  its own money is its lock. A gain that another market has not paid does not count below that line, as at a takeover.
+
 A position is closed only if it has no unpaid gain, its market is active with a young price, and the market would not
 end with it. What is left of the lock goes to the market's buffer. The other side keeps its units and gives up as many
 contracts, as at a bankruptcy. Every other position stays, as after a refresh.

@@ -162,9 +162,7 @@ def placeWords (w : Written) : Writes :=
 
 /-! ### The three calls -/
 
-
-
-/-- The part that both calls share. `bytes` is the length of the data. -/
+/-- The part that the three calls share. `bytes` is the length of the data. -/
 @[reducible, inline] def walk (len : UInt64) (check_ : Query (Fin 2) len.toNat Unit) (decide_ : State → Scalar State)
     (compute : State → Seen → Place → Scalar Written) (marketWords : Written → Writes)
     (capital : State → UInt64) (mark : State → Writes → Writes) :
