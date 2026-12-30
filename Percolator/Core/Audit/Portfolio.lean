@@ -143,7 +143,8 @@ def GainsPaidOrKept : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.
 /-- 6. The rest of my portfolio stays: owner, dex and matcher. It is still a portfolio of this DEX, and the markets are
     still its markets. Op 12 marks it as bankrupt (`CloseEmptied`); the refresh leaves the mark. -/
 def HeaderStays : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
-  OnlySums r.h { r.h' with bankrupt := r.h.bankrupt } ∧ r.h'.bankrupt = (if op = IxOp.liquidate then 1 else r.h.bankrupt) ∧
+  OnlySums r.h { r.h' with bankrupt := r.h.bankrupt } ∧ 
+  r.h'.bankrupt = (if op = IxOp.liquidate then 1 else r.h.bankrupt) ∧
   PortfolioOf r.after r.pid r.dex.key r.portfolio.key ∧
   ∀ m ∈ r.markets, MarketOf r.after r.pid r.dex.key m.key
 

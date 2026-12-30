@@ -54,7 +54,8 @@ def Goal.holds (kind : Goal) (data : ByteArray) : UInt64 :=
 def Goal.Got (kind : Goal) (old new : ByteArray) (amount : UInt64) : Prop :=
   match kind with
   | .portfolio => Rec.Portfolio.readBytes new =
-      { Rec.Portfolio.readBytes old with capital := (Rec.Portfolio.readBytes old).capital + amount, bankrupt := 0 }
+      { Rec.Portfolio.readBytes old with
+        capital := (Rec.Portfolio.readBytes old).capital + amount, bankrupt := 0 }
   | .insurance => Rec.Market.readBytes new =
       { Rec.Market.readBytes old with insurance := (Rec.Market.readBytes old).insurance + amount }
   | .buffer => Rec.Market.readBytes new =
