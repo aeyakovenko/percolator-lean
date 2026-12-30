@@ -1,5 +1,6 @@
 import Percolator.Core.Audit.CloseThin
-import Percolator.Core.Proofs.OwnerOps
+import Percolator.Core.Proofs.ExactSteps
+import Percolator.Core.Proofs.OwnerSane
 
 /-! # Proofs of `CloseEmptiedText`: Op 27 -/
 set_option autoImplicit false
@@ -9,6 +10,7 @@ open LeanSVM LeanSVM.Input LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.Ch
 open LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslMultiWrite
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Impl Percolator.Core.Impl.ClosePortfolio
 open Percolator.Core.Audit.OwnerOps (places_iff)
+open Percolator.Core.Audit.Positions Percolator.Core.Audit.Exact
 
 /-- lean-svm's `query_ok` with `exists_unused` in place of `exists_const`. -/
 local macro "reads_ok" "[" defs:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
@@ -123,6 +125,66 @@ theorem effect : Effect := by
   intro d ok
   obtain ⟨shut, paid, sum, only⟩ := closed d ok
   exact ⟨shut, sum, paid, only⟩
+
+/-! What the rows of the tables over all instructions use. -/
+
+/-- The portfolio held no position. -/
+theorem positions_before (d : Call) (ok : d.ok) : positions d.c d.pfl.key = [] := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, free, -⟩ := onlyIf d ok
+  unfold positions
+  refine List.filter_eq_nil_iff.mpr fun l has => ?_
+  obtain ⟨j, within, rfl⟩ := List.mem_map.mp has
+  have zero : (positionIn (d.c.acctOrEmpty d.pfl.key).data j).active = 0 := free j (List.mem_range.mp within)
+  simpa using zero
+
+/-- The closed account holds none. -/
+theorem positions_empty {c : Chain} {p : Pubkey} (gone : (c.acctOrEmpty p).data.size = 0) : positions c p = [] := by
+  unfold positions
+  rw [ByteArray.size_eq_zero_iff.mp gone]
+  decide
+
+theorem staysSane (d : Call) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d.pid dex) : Sane d.after d.pid dex := by
+  have record : PortfolioAt d.pfl.old d.pid := (onlyIf d ok).2.2.2.2.2.1
+  obtain ⟨shut, paid, more, only⟩ := closed d ok
+  have rest := Proofs.OwnerSane.beside_close d ok only paid more
+  refine Proofs.OwnerSane.sane_without (later := Percolator.DexSol.later d ok) sane
+      (OwnerOps.gone d ok d.pfl.key shut.2.1 shut.2.2).1
+      (fun k ne => ⟨(rest k ne).1, (rest k ne).2.1⟩)
+    (fun k ne => (rest k ne).2.2) fun p hp x hx e => ?_
+  have market := ((sane.2.1 p hp).2.2.2 x hx).1
+  rw [e] at market
+  have size : (d.c.acctOrEmpty d.pfl.key).data.size = Rec.Portfolio.accountSize.toNat := record.2.2.1
+  exact absurd (size.symm.trans market.2.1) (by decide)
+
+theorem keepsExact (d : Call) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d.pid dex)
+    (was : ExactCounts d.c d.pid dex) : ExactCounts d.after d.pid dex := by
+  obtain ⟨shut, paid, -, only⟩ := closed d ok
+  refine Proofs.Exact.of_accounts was sane [d.pfl.key, d.taker.key]
+    (fun k out => d.after_of_onlyChanges ok only out) fun k m => ?_
+  rcases List.mem_cons.mp m with rfl | m
+  · have size := (OwnerOps.gone d ok _ shut.2.1 shut.2.2).1
+    exact .gone (fun _ => positions_before d ok) (fun h => absurd (size.symm.trans h) (by decide))
+      (fun h => absurd (size.symm.trans h) (by decide))
+  obtain rfl := List.mem_singleton.mp m
+  exact .lamports was paid
+
+theorem money (d : Call) (ok : d.ok) (dex vault : Pubkey) (apart : vault ≠ d.pfl.key) :
+    Proofs.MoneyBooked d.pid dex vault [d.pfl.key] d.c d.after := by
+  obtain ⟨shut, paid, -, only⟩ := closed d ok
+  obtain ⟨-, -, -, -, -, record, -, capital, locked, -⟩ := onlyIf d ok
+  have size : (d.c.acctOrEmpty d.pfl.key).data.size = 904 := record.2.2.1
+  refine OwnerOps.balanced_close d ok only paid shut.2.1 shut.2.2 (fun dex => ?_) dex vault apart
+  have m : ¬ MarketOf d.c d.pid dex d.pfl.key := fun h => by
+    have := h.2.1
+    rw [size] at this
+    exact absurd this (by decide)
+  unfold owedBy
+  rw [ite_eq_right m]
+  split
+  · change (d.pfl.before.capital.toNat + d.pfl.before.totalLockedMm.toNat) = 0
+    rw [capital, locked]
+    rfl
+  · rfl
 
 end Percolator.Core.Audit.CloseEmptiedText
 
