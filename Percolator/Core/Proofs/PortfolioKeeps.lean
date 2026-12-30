@@ -72,7 +72,8 @@ theorem close_did (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
       Did payOrClose (closeBroken.decide 0) closeBroken.step.accWords (fun _ => 0) (·.c != 0)
         PortfolioWritten.lastClose PortfolioBooked.closeTally d s1 state settled u r after ∧ (state 0).c = 0 ∧
       (∃ left, (payAll s1.a settled).eval = .ok (left, u)) ∧ (portfolioAt d.after (d.key 1)).capital = 0 := by
-  obtain ⟨s1, state, settled, u, r, after, h⟩ := did (cap := fun _ => 0) (marks := (·.c != 0)) payOrClose_turn (fun h => by
+  obtain ⟨s1, state, settled, u, r, after, h⟩ := did (cap := fun _ => 0) (marks := (·.c != 0)) payOrClose_turn
+      (fun h => by
     simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
     obtain ⟨_, -, rfl⟩ := h
     rfl) wf d ran ok sane

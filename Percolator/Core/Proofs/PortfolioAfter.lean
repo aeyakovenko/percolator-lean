@@ -43,7 +43,8 @@ theorem places_perm {t : ByteArray} {keys : List Pubkey} (once : keys.Nodup)
     if nothing is left. -/
 structure Did (comp : State → Seen → Place → Scalar Written) (dec : State → Scalar State)
     (words : Written → LeanSVM.Writes) (cap : State → UInt64) (marks : State → Bool) (last : PortfolioWritten.Last)
-    (tally : PortfolioBooked.Tally) (d : Attempt entry op 2) (s1 : State) (state : Nat → State) (settled u r : List Position) (after : List Rec.Leg) : Prop where
+    (tally : PortfolioBooked.Tally) (d : Attempt entry op 2) (s1 : State) (state : Nat → State) (settled u r : List
+        Position) (after : List Rec.Leg) : Prop where
   first : (settleAll ⟨(portfolioAt d.c (d.key 1)).capital, 0⟩ (mine d)).eval = .ok (⟨s1.a, s1.b⟩, settled)
   decided : (dec s1).eval = .ok (state 0)
   slots : ∀ p < (d.passed Rec.Market.readBytes).length, (state p).d = d.c.slot
@@ -68,7 +69,8 @@ structure Did (comp : State → Seen → Place → Scalar Written) (dec : State 
       after[p] = positionIn (d.after.acctOrEmpty (d.key 1)).data j
   header : let t' := (d.after.acctOrEmpty (d.key 1)).data
     ∃ free locked mm im : UInt64, portfolioAt d.after (d.key 1) = { portfolioAt d.c (d.key 1) with
-      bankrupt := if marks (state (d.passed Rec.Market.readBytes).length) then 1 else (portfolioAt d.c (d.key 1)).bankrupt
+      bankrupt := if marks (state (d.passed Rec.Market.readBytes).length) then 1 else (portfolioAt d.c (d.key
+          1)).bankrupt
       capital := free, totalLockedMm := locked, totalMm := mm, totalIm := im } ∧
     locked.toNat = summed t' (·.lockedMm) ∧ mm.toNat = summed t' (·.cachedMm) ∧ im.toNat = summed t' (·.cachedIm)
   still : portfolioAt d.after (d.key 1) = portfolioAt d.c (d.key 1) →

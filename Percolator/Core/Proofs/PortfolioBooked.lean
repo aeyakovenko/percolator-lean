@@ -136,7 +136,8 @@ theorem payOrClose_turn : Turn payOrClose (fun _ => 0) lastClose closeTally := f
 
 /-- What is written for the market `k` and its position: the numbers of the position `q'`, which `last` made of
     `q`. -/
-structure Booked (comp : State → Seen → Place → Scalar Written) (last : Last) (tally : Tally) (t : ByteArray) (k : Pubkey)
+structure Booked (comp : State → Seen → Place → Scalar Written) (last : Last) (tally : Tally) (t : ByteArray) (k :
+    Pubkey)
     (a : ChainAcct) (s : State) (q q' : Position) (v : Written) : Prop where
   computed : (comp s (seenAt t k a) (placeAt t (recordOf t k))).eval = .ok v
   written : ∃ shut free, (last s (seenAt t k a) (placeAt t (recordOf t k)) q).eval = .ok (q', shut) ∧
@@ -186,7 +187,8 @@ def mine (d : Attempt entry op 2) : List Position :=
   (d.passed Rec.Market.readBytes).map fun a => positionAt (tableOf d) d.c.slot a.key a.old
 
 theorem used_markets (t : ByteArray) :
-    (((List.range (walk len chk dec comp words cap mk).table.count.toNat).filter ((walk len chk dec comp words cap mk).inUse t)).map
+    (((List.range (walk len chk dec comp words cap mk).table.count.toNat).filter ((walk len chk dec comp words cap
+        mk).inUse t)).map
       fun j => byteArrayReadPubkey t ((walk len chk dec comp words cap mk).recAt j +
         (walk len chk dec comp words cap mk).table.key.toNat)) =
     ((List.range MAX_LEGS.toNat).filter fun j => (Audit.positionIn t j).active != 0).map
@@ -205,7 +207,8 @@ theorem booked {last : Last} {tally : Tally} (one : Turn comp cap last tally)
     ∃ (s1 : State) (state : Nat → State), ∃ settled free spare, ∃ u r : List Position,
       (settleAll ⟨byteArrayReadU64 (tableOf d) Rec.Portfolio.capitalOff.toNat, 0⟩ (mine d)).eval =
         .ok (⟨s1.a, s1.b⟩, settled) ∧ (seenBy d).rest.foldlM ((walk len chk dec comp words cap mk).lookOne (tableOf d))
-        ((walk len chk dec comp words cap mk).start (byteArrayReadU64 (tableOf d) Rec.Portfolio.capitalOff.toNat) d.c.slot) =
+        ((walk len chk dec comp words cap mk).start (byteArrayReadU64 (tableOf d) Rec.Portfolio.capitalOff.toNat)
+            d.c.slot) =
           .ok s1 ∧ (dec s1).eval = .ok (state 0) ∧
       (Portfolio.walk Scalar.pure (state 0).a (cap (state 0)) (mine d)).eval = .ok (free, spare, u) ∧
       spare = cap (state (d.passed Rec.Market.readBytes).length) ∧

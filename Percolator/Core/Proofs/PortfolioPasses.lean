@@ -36,7 +36,8 @@ structure Names (t : ByteArray) (e : TrailEntry) (j : Nat) : Prop where
   id : (positionIn t j).marketId = byteArrayReadU64 e.acct.data Rec.Market.marketIdOff.toNat
   market : (positionIn t j).market = e.key
 
-theorem recId_eq (t : ByteArray) (j : Nat) : byteArrayReadU64 t ((walk len chk dec comp words cap (markIf marks)).recAt j +
+theorem recId_eq (t : ByteArray) (j : Nat) : byteArrayReadU64 t ((walk len chk dec comp words cap (markIf marks)).recAt
+    j +
     (walk len chk dec comp words cap (markIf marks)).table.id.toNat) = (positionIn t j).marketId := by
   rw [Percolator.Core.Proofs.Words.positionIn_eq]
   rfl
@@ -44,11 +45,15 @@ theorem recId_eq (t : ByteArray) (j : Nat) : byteArrayReadU64 t ((walk len chk d
 theorem place_works {t : ByteArray} {e : TrailEntry} {j : Nat} (once : Once t) (n : Names t e j) :
     (walk len chk dec comp words cap (markIf marks)).place t e = .ok j := by
   have found : (List.range (walk len chk dec comp words cap (markIf marks)).table.count.toNat).find? (fun j =>
-      (walk len chk dec comp words cap (markIf marks)).inUse t j && byteArrayReadU64 t ((walk len chk dec comp words cap (markIf marks)).recAt j +
-        (walk len chk dec comp words cap (markIf marks)).table.id.toNat) == (walk len chk dec comp words cap (markIf marks)).idOf e) = some j := by
+      (walk len chk dec comp words cap (markIf marks)).inUse t j && byteArrayReadU64 t ((walk len chk dec comp words cap
+          (markIf marks)).recAt j +
+        (walk len chk dec comp words cap (markIf marks)).table.id.toNat) == (walk len chk dec comp words cap (markIf
+            marks)).idOf e) = some j := by
     have holds (i : Nat) : ((walk len chk dec comp words cap (markIf marks)).inUse t i && byteArrayReadU64 t
-        ((walk len chk dec comp words cap (markIf marks)).recAt i + (walk len chk dec comp words cap (markIf marks)).table.id.toNat) ==
-          (walk len chk dec comp words cap (markIf marks)).idOf e) = true ↔ (positionIn t i).active ≠ 0 ∧ (positionIn t i).marketId =
+        ((walk len chk dec comp words cap (markIf marks)).recAt i + (walk len chk dec comp words cap (markIf
+            marks)).table.id.toNat) ==
+          (walk len chk dec comp words cap (markIf marks)).idOf e) = true ↔ (positionIn t i).active ≠ 0 ∧ (positionIn t
+              i).marketId =
             byteArrayReadU64 e.acct.data Rec.Market.marketIdOff.toNat := by
       rw [inUse_eq, recId_eq, Bool.and_eq_true, bne_iff_ne, beq_iff_eq]
       exact Iff.rfl
@@ -72,7 +77,8 @@ abbrev entryPosition (t : ByteArray) (slot : UInt64) (e : TrailEntry) : Position
 /-! ### First pass -/
 
 theorem looks_fit {t : ByteArray} {slot : UInt64} : ∀ {es : List TrailEntry} {s : State}, s.d = slot →
-    (∀ e ∈ es, (walk len chk dec comp words cap (markIf marks)).place t e = .ok (recordOf t e.key) ∧ Room (entryPosition t slot e)) →
+    (∀ e ∈ es, (walk len chk dec comp words cap (markIf marks)).place t e = .ok (recordOf t e.key) ∧ Room (entryPosition
+        t slot e)) →
     s.a.toNat + total freedOf (es.map (entryPosition t slot)) < 2 ^ 64 →
     ∃ s', es.foldlM ((walk len chk dec comp words cap (markIf marks)).lookOne t) s = .ok s'
   | [], s, _, _, _ => ⟨s, rfl⟩
@@ -207,7 +213,8 @@ theorem writes_fit {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tally
     obtain ⟨names, same⟩ := each e (List.mem_cons_self ..)
     rw [List.map_cons, List.nodup_cons] at distinct
     obtain ⟨v, computed⟩ := computes [] e es rfl g.state now (Nat.sub_zero _).symm
-    obtain ⟨g1, step⟩ := step_ok (len := len) (chk := chk) (dec := dec) (words := words) (cap := cap) (marks := marks) once kept names same computed
+    obtain ⟨g1, step⟩ := step_ok (len := len) (chk := chk) (dec := dec) (words := words) (cap := cap) (marks :=
+        marks) once kept names same computed
     obtain ⟨size1, next, kept1, legK⟩ := step_did (cap := cap) (marks := marks) once size kept names same computed step
     obtain ⟨left, isSlot, -⟩ := turn_free one computed
     have free1 : g1.state.a.toNat = g.state.a.toNat - debtOf (entryPosition t slot e) := by
@@ -273,7 +280,8 @@ theorem sums_fit {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tally} 
     (free : ∀ k < 8, (positionIn t k).active = 0 → positionIn t k = noPosition)
     (each : ∀ e ∈ es, Names t e (recordOf t e.key) ∧ ∀ slot, Room (entryPosition t slot e))
     (all : ∀ k < 8, (positionIn t k).active ≠ 0 → ∃ e ∈ es, (positionIn t k).market = e.key)
-    (h : es.foldlM (walk len chk dec comp words cap (markIf marks)).writeStep g = .ok g') : ∀ k < 8, Small (positionIn g'.table k) := by
+    (h : es.foldlM (walk len chk dec comp words cap (markIf marks)).writeStep g = .ok g') : ∀ k < 8,
+        Small (positionIn g'.table k) := by
   subst table
   obtain ⟨state, js, w⟩ := turned (cap := cap) (marks := marks) es size distinct h
   have named (p : Nat) (lt : p < es.length) : js p = recordOf g.table es[p].key := by

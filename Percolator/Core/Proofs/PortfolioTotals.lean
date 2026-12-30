@@ -135,7 +135,8 @@ theorem gone_nothing {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Ha
 
 theorem Table.sum_now {r : Call op} {L A : List Rec.Leg} (t : Table r L A) {f g : Rec.Leg → Nat} (zero : f noPosition =
     0)
-    (gone : ∀ l ∈ r.mine, r.Goes l ∨ r.Done l → g l = 0) (stay : ∀ l ∈ r.mine, ¬ r.Goes l → ∀ l', Now r l l' → f l' = g l) :
+    (gone : ∀ l ∈ r.mine, r.Goes l ∨ r.Done l → g l = 0) (stay : ∀ l ∈ r.mine, ¬ r.Goes l → ∀ l',
+        Now r l l' → f l' = g l) :
     sum f r.mine' = sum g r.mine := by
   have each (i : Nat) (hi : i < L.length) (ha : i < A.length) :
       f A[i] = g L[i] ∧ (A[i].active = 0 → f A[i] = 0) := by
