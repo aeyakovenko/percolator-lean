@@ -1246,7 +1246,7 @@ theorem buffer_stands (dep : Deployment) (dex k : Pubkey) (a b : Chain) (metas :
   have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
   have sane := (Proofs.Never.reached_sane Proofs.Never.opsStep s.reached).2 dex
   have falls := (Proofs.Buffer.bufferOpStep_all _ listed dep dex k a b metas sg data calls entry sane rfl s.step
-    s.before key).1 fun resolved => absurd resolved s.open_yet
+    s.before (.inl key)).1 fun resolved => absurd resolved s.open_yet
   unfold Proofs.Buffer.payers at falls
   rw [ite_eq_right op] at falls
   exact UInt64.le_iff_toNat_le.mpr (Nat.le_of_sub_eq_zero (Nat.le_zero.mp falls))
