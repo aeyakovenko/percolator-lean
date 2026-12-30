@@ -113,10 +113,11 @@ section
 open Percolator.Core.Impl.PortfolioWalk (walk Seen Place Written)
 variable {len : UInt64} {chk : Query (Fin 2) len.toNat Unit} {dec : State → Scalar State}
   {comp : State → Seen → Place → Scalar Written} {words : Written → LeanSVM.Writes}
+  {cap : State → UInt64} {mk : State → LeanSVM.Writes → LeanSVM.Writes}
 
 theorem table_of {last : Position → Scalar Position} {closed : Position → Bool}
-    (wf : (walk len chk dec comp words).WellFormed) (r : Call op)
-    (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) r.c r.metas r.sg r.ix r.pid r.committed
+    (wf : (walk len chk dec comp words cap mk).WellFormed) (r : Call op)
+    (ran : RanCalling ((walk len chk dec comp words cap mk).entry getClockSlot) r.c r.metas r.sg r.ix r.pid r.committed
       r.calls) (sane : Sane r.c r.pid r.dex.key) {s1 s2 : State} {settled u q : List Position}
     {after : List Rec.Leg} (h : Did comp dec words last closed r s1 s2 settled u q after)
     (each : ∀ (i : Nat) (hi : i < (legs r).length) (hu : i < u.length) (hq : i < q.length),

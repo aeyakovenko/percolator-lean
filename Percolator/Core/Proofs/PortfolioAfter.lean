@@ -14,6 +14,7 @@ open Percolator.Core.Impl.PortfolioWalk (walk Seen Place Written seen)
 
 variable {len : UInt64} {chk : Query (Fin 2) len.toNat Unit} {dec : State → Scalar State}
   {comp : State → Seen → Place → Scalar Written} {words : Written → LeanSVM.Writes}
+  {cap : State → UInt64} {mk : State → LeanSVM.Writes → LeanSVM.Writes}
   {entry : Ptr → SolanaM Unit} {op : UInt8}
 
 /-- The records in use, by their places, are the records of the passed accounts. -/
@@ -75,12 +76,12 @@ structure Did (comp : State → Seen → Place → Scalar Written) (dec : State 
 
 theorem did {last : Position → Scalar Position} {closed : Position → Bool} (one : Turn comp last closed)
     (slot : ∀ {s s'}, (dec s).eval = .ok s' → s'.d = s.d)
-    (wf : (walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
-    (ran : RanCalling ((walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
+    (wf : (walk len chk dec comp words cap mk).WellFormed) (d : Attempt entry op 2)
+    (ran : RanCalling ((walk len chk dec comp words cap mk).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
       d.calls) (ok : d.ok) (sane : Sane d.c d.pid (d.key 0)) :
     ∃ s1 s2 settled u r after, Did comp dec words last closed d s1 s2 settled u r after := by
   have perm := markets_perm wf d ran sane
-  obtain ⟨once, -, -⟩ := (walk len chk dec comp words).attempt_each wf d ran Rec.Market.readBytes
+  obtain ⟨once, -, -⟩ := (walk len chk dec comp words cap mk).attempt_each wf d ran Rec.Market.readBytes
   obtain ⟨s1, state, settled, free, spare, u, r, first, looked, decided, before, second, isSpare, -, lu, lr, each⟩ :=
     booked one slot wf d ran ok
   obtain ⟨s1', state', js, looked', decided', now⟩ := table_after wf d ran ok
@@ -89,7 +90,7 @@ theorem did {last : Position → Scalar Position} {closed : Position → Bool} (
   have places := places_perm once perm
   have distinct : (((List.range MAX_LEGS.toNat).filter fun j => (positionIn (tableOf d) j).active != 0).map
       fun j => (positionIn (tableOf d) j).market).Nodup := by
-    have named := (walk len chk dec comp words).attempt_named wf d ran Rec.Market.readBytes
+    have named := (walk len chk dec comp words cap mk).attempt_named wf d ran Rec.Market.readBytes
     exact used_markets (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words) (tableOf d) ▸
       named.nodup_iff.mpr once
   have isAt (p : Nat) (lt : p < (d.passed Rec.Market.readBytes).length) :
