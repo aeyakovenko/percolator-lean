@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.PortfolioTotals
+import Percolator.Core.Proofs.ThinLock
 import Percolator.Core.Proofs.PortfolioWorkable
 import Percolator.Core.Proofs.PortfolioMoney
 import Percolator.Core.Proofs.PortfolioThen
@@ -240,6 +241,69 @@ theorem not_broke {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
   unfold PortfolioText.Call.Broke PortfolioText.Call.missing
   unfold PortfolioText.Call.sum at enough ⊢
   unfold PortfolioText.Call.older
+  omega
+
+/-- **Covered and no gain waiting: no position with a margin is spent.** Every lock is full then. -/
+theorem not_spent {op : UInt8} (r : PortfolioText.Call op) (h : r.Happened)
+    (free : NoGainWaits r.c r.portfolio.key)
+    (covered : (marginNow r.c r.portfolio.key : Int) ≤ worthNow r.c r.portfolio.key) {l : Rec.Leg}
+    (member : l ∈ r.mine) (margin : 0 < mm l (r.m l)) : ¬ r.Spent l := by
+  intro ⟨isC, thin, _⟩
+  have which : r.isRefresh ∨ r.isClose := .inr isC
+  have isP := (checked r which h.1).1
+  have held : ∀ x ∈ r.mine, x.posPnl.toNat ≤ (r.m x).totalPosPnl.toNat := by
+    intro x m
+    have is := ((h.2.2.1 _ isP).2.2.2 x m).1
+    have sum := (h.2.1 [r.portfolio.key] (List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩)
+      (fun p listed => (List.mem_singleton.mp listed) ▸ isP) x.market is).2.2.1
+    refine Nat.le_trans ?_ sum
+    simp only [heldIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    exact Proofs.PortfolioMoney.le_sum (f := fun x : Rec.Leg => x.posPnl.toNat) (List.mem_filter.mpr ⟨m, by simp⟩)
+  have paid : ∀ x ∈ r.mine, r.paid x = r.gain x := fun x m => all_paid r m (held x m) free
+  have flat : ∀ x ∈ r.mine, x.side = SIDE_FLAT → mm x (marketAt r.c x.market) = 0 := by
+    intro x m f
+    exact Proofs.PortfolioThen.flat_mm (((h.2.2.1 _ isP).2.2.2 x m).2.2.2.2.1.mp f) _
+  have locks : r.h.totalLockedMm.toNat = (r.mine.map (·.lockedMm.toNat)).sum := by
+    have exact_ := (h.2.2.1 _ isP).1.1
+    rw [Proofs.PortfolioThen.active_sum] at exact_
+    exact exact_
+  have margins : marginNow r.c r.portfolio.key = (r.mine.map fun x => mm x (marketAt r.c x.market)).sum :=
+    (sided_margin r.c r.mine flat).symm
+  have total := legs_sum r r.mine paid
+  have worth : worthNow r.c r.portfolio.key =
+      (r.h.capital.toNat : Int) + r.h.totalLockedMm.toNat + (r.mine.map (booked r.c)).sum := by
+    change ((r.h.capital.toNat + r.h.totalLockedMm.toNat : Nat) : Int) + _ = _
+    push_cast
+    rfl
+  have none : r.spare = 0 := by
+    cases isC
+    exact Proofs.PortfolioThen.spare_none h rfl
+  have nothing : r.free ≤ sum r.debt r.mine := by
+    unfold PortfolioText.Call.spare at none
+    omega
+  -- so the locks together are the margins together, and no lock is above its margin
+  have full : (r.mine.map fun x => mm x (marketAt r.c x.market)).sum ≤ (r.mine.map r.kept).sum := by
+    unfold PortfolioText.Call.free PortfolioText.Call.sum at nothing
+    omega
+  have same : r.kept l = mm l (r.m l) := by
+    refine Nat.le_antisymm (Nat.min_le_right _ _) ?_
+    have rest := with_one (fun x => mm x (marketAt r.c x.market) - r.kept x) (fun _ => false) (x := l) rfl member
+    have split : ∀ L : List Rec.Leg, (L.map r.kept).sum +
+        (L.map fun x => mm x (marketAt r.c x.market) - r.kept x).sum =
+        (L.map fun x => mm x (marketAt r.c x.market)).sum := fun L => by
+      induction L with
+      | nil => rfl
+      | cons x L ih =>
+        have : r.kept x ≤ mm x (marketAt r.c x.market) := Nat.min_le_right _ _
+        simp only [List.map_cons, List.sum_cons]
+        omega
+    have := split r.mine
+    change mm l (marketAt r.c l.market) - r.kept l + _ ≤ _ at rest
+    change mm l (marketAt r.c l.market) ≤ r.kept l
+    omega
+  obtain ⟨-, -, -, lock, -⟩ := thin
+  have below : r.least l ≤ mm l (r.m l) := Proofs.Thin.least_le_margin (r.m l) l (by
+    exact ((h.2.2.2.1 _ (((h.2.2.1 _ isP).2.2.2 l member).1)).1).2.2.2.2.2.2.2.2.1.1) margin
   omega
 
 theorem portfolio_stays {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (ok : r.ok)
