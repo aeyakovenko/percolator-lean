@@ -28,7 +28,7 @@ private theorem dead : DeadMarket dep (chain late) dex market := by
 private theorem order : TokenInOrder (chain late) dex := by
   have v : vaultOf (chain late) dex = vault := by decide +kernel
   have d : (dexAt (chain late) dex).quoteMint = mint ∧ (dexAt (chain late) dex).decimals = 6 := by decide +kernel
-  have m : (chain late).acctOrEmpty mint = (chain ended).acctOrEmpty mint := rfl
+  have m : (chain late).acctOrEmpty mint = (chain ended).acctOrEmpty mint := by decide +kernel
   refine ⟨?_, v ▸ by decide +kernel, v ▸ by decide +kernel, fun k => Nat.le_trans (size_le (small_climbed _ _ _) k) (by decide)⟩
   rw [d.1, d.2, m]
   decide +kernel
