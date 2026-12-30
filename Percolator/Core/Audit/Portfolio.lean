@@ -30,6 +30,18 @@ accounts Accounts := dex, portfolio
 svm_call Call (op : UInt8) accounts Accounts entry Core.program opcode op
   records dex : Rec.Dex, portfolio : Rec.Portfolio passed markets : Rec.Market
 
+/-- The smaller of the takeover fee and one price step, of the value of the position. -/
+def leastOf (m : Rec.Market) (l : Rec.Leg) : Nat :=
+  contractsUp l m * m.markPrice.toNat / POS_SCALE.toNat * min m.liqFeeBps.toNat m.maxMoveBps.toNat / BPS_DEN.toNat
+/-- The market stays active when the position goes and `lock` moves to the buffer: the buffer is not empty afterwards,
+    and no side is cut too far. -/
+def StaysWithout (m : Rec.Market) (l : Rec.Leg) (lock : Nat) : Prop :=
+  let long := l.side = SIDE_LONG
+  let own := if long then m.rawBasisLong.toNat else m.rawBasisShort.toNat
+  let other := if long then m.rawBasisShort.toNat else m.rawBasisLong.toNat
+  let had := if long then m.oiLong.toNat else m.oiShort.toNat
+  m.buffer.toNat + lock ≠ 0 ∧ (had ≠ 0 → ¬ CutTooFar (had - contracts l m) (own - l.rawBasis.toNat) other)
+
 namespace Call
 variable {op : UInt8} (r : Call op)
 def isRefresh (_ : Call op) : Prop := op = IxOp.refreshLeg
@@ -77,18 +89,12 @@ def Done (l : Rec.Leg) : Prop := l.side = SIDE_FLAT ∧ r.gain l = r.paid l
     step of it (`CloseThin`). -/
 
 /-- The smaller of the takeover fee and one price step, of the value of the position. -/
-def least (l : Rec.Leg) : Nat := let m := r.m l
-  contractsUp l m * m.markPrice.toNat / POS_SCALE.toNat * min m.liqFeeBps.toNat m.maxMoveBps.toNat / BPS_DEN.toNat
+def least (l : Rec.Leg) : Nat := leastOf (r.m l) l
 def Thin (l : Rec.Leg) : Prop :=
   l.side ≠ SIDE_FLAT ∧ r.debt l = 0 ∧ r.gain l = r.paid l ∧ (r.kept l = 0 ∨ r.kept l < r.least l) ∧
   (r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l)
-/-- The market stays active when the position goes: the buffer is not empty afterwards, and no side is cut too far. -/
-def MarketStays (l : Rec.Leg) : Prop :=
-  let m := r.m l; let long := l.side = SIDE_LONG
-  let own := if long then m.rawBasisLong.toNat else m.rawBasisShort.toNat
-  let other := if long then m.rawBasisShort.toNat else m.rawBasisLong.toNat
-  let had := if long then m.oiLong.toNat else m.oiShort.toNat
-  m.buffer.toNat + r.kept l ≠ 0 ∧ (had ≠ 0 → ¬ CutTooFar (had - contracts l m) (own - l.rawBasis.toNat) other)
+/-- The market stays active when the position goes (`StaysWithout`). -/
+def MarketStays (l : Rec.Leg) : Prop := StaysWithout (r.m l) l (r.kept l)
 /-- Op 12 closes it although nothing is missing. -/
 def Spent (l : Rec.Leg) : Prop := r.isClose ∧ r.Thin l ∧ r.MarketStays l
 /-- The positions that Op 12 closes. -/
@@ -212,7 +218,8 @@ def BrokeIsRefused : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh → r.H
 /-! ### Closing broke positions (Op 12) -/
 
 /-- 11. Op 12 closes exactly the broke positions and the spent ones, all of them in one call. It is refused if money is
-    left free. Of a closed position nothing is left, and I have no free money left either.
+    left free. Of a closed position nothing is left, and I have no free money left either. With nothing free and nothing
+    broke or thin it succeeds and does what a refresh does.
     So a position becomes bad debt only if its unpaid gain, its own locked money and my free money cannot pay its loss,
     after my free money has paid what my positions in older markets still owed.
     WARNING: because older markets come first, whoever holds positions in an old and a new market can leave
@@ -220,7 +227,7 @@ def BrokeIsRefused : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh → r.H
     WARNING: a hedge can lose one side while my worth is positive, if the gain is not paid yet. Anybody may refresh the
     losers of the winning market first, or I keep free money for the loss. A takeover can take the losing side even
     earlier: a position below three fifths of its margin does not count gains elsewhere. -/
-def ClosesExactlyTheBrokeAndTheSpent : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened →
+def ClosesExactlyWhatGoes : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened →
   r.free ≤ sum r.debt r.mine ∧ r.h'.capital.toNat = 0 ∧
   (∀ l ∈ r.mine, ¬ r.Done l → (r.Goes l ↔ ∀ l' ∈ r.mine', l'.marketId ≠ l.marketId)) ∧
   ∀ l ∈ r.mine, r.Broke l → r.gain l = 0 ∧ r.left l = 0

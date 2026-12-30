@@ -42,7 +42,7 @@ trader runs.
    it winds down. A portfolio with no position in it is not touched, except one that a bankruptcy emptied: anybody
    may close it and keep its rent (`CloseEmptied`).
 NOBODY STAYS OPEN FOR FREE. A position with nothing free behind it, no unpaid gain, and a lock that is empty or below
-   both the takeover fee and one price step, may be closed by anybody (`CloseThin`, Op 12). Its lock goes to the
+   both the takeover fee and one price step, may be closed by anybody (Op 12; `CloseThin.NoFreeRide`). Its lock goes to the
    market's buffer and the other side gives up as many contracts, as at a bankruptcy. It stays open if closing would
    end the market. A lock this small is far below three fifths of the margin, so 1a and 1b stay true.
 3. PERMISSIONLESS. Anybody can create a market, whatever markets exist already (`CreateMarket.Works`: the call succeeds

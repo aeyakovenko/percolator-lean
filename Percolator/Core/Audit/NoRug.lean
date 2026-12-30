@@ -23,7 +23,7 @@ gone. (`LockStays`. A position that is made smaller: sentence 4c, for each call.
 your own loss has taken the gain. The same for several traders together: one amount of money never stands behind two
 gains. (`GainsStayBacked`, until the market is resolved.) What "paid" and "lost" count is read from the positions; that
 a gain goes nowhere else says each operation's page: `PortfolioText.GainsPaidOrKept` and
-`ClosesExactlyTheBrokeAndTheSpent` (Ops 10, 12), `BothGainsOrNone` (trades), a takeover and a clearing leave every
+`ClosesExactlyWhatGoes` (Ops 10, 12), `BothGainsOrNone` (trades), a takeover and a clearing leave every
 unpaid gain (Ops 15, 13).
 
 **4. The buffer.** What your market's buffer holds, up to what the open positions ask of it (`bufferAsks`, on the page

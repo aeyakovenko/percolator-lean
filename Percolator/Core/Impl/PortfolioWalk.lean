@@ -181,7 +181,7 @@ def placeWords (w : Written) : Writes :=
             accWords := marketWords, recWords := placeWords, clear := (·.gone) }
   sums := [Rec.Leg.lockedMmOff, Rec.Leg.cachedMmOff, Rec.Leg.cachedImOff]
   finish
-    -- If something was broke, all free money went into debts: then `c` is 0.
+    -- `capital` and `mark` are each call's own: after Op 12 no money is free, and its `c` counts what it closed.
     | _, s, [locked, mm, im] => mark s <| .put Rec.Portfolio.capitalOff (capital s) <|
         .put Rec.Portfolio.totalLockedMmOff locked <| .put Rec.Portfolio.totalMmOff mm <|
         .put Rec.Portfolio.totalImOff im .nil

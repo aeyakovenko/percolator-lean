@@ -1,4 +1,4 @@
-import Percolator.Core.Audit.Portfolio
+import Percolator.Core.Audit.Headline
 
 /-! # A thin position is closed: nobody stays open for free
 
@@ -20,6 +20,28 @@ free only if every lock is full. Op 12 works only when none is free, so my paid 
 
 WARNING: this can close a position that its owner could still have saved by paying in before the call. A takeover can
 already do that, and takes the same lock. -/
+set_option autoImplicit false
+
+namespace Percolator.Core.Audit.CloseThinText
+open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Impl Percolator.Core.Audit.Positions
+open Percolator.Core.Audit.PortfolioText Percolator.Core.Audit.Exit
+open Percolator.Core.Audit.Headline
+
+/-- **No free ride.** A position either has something at stake, or anybody can close it: after at most two calls that
+    nobody signs, in the same slot, each position of mine in this market is gone, has an unpaid gain, has a lock that
+    is not thin, or would end the market. The calls are a refresh or Op 12, then Op 12.
+    NOT SAID: that anybody will call, as nobody is paid for it. Nothing about a market with an old price, or one that
+    winds down or is resolved. The other markets of my portfolio that are active need a young price too, because a broke
+    position in one of them blocks both calls until somebody winds it down. -/
+def NoFreeRide : Prop := ∀ (dep : Deployment) (dex k p : Pubkey) (c : Chain),
+  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k → PortfolioOf c dep.progId dex p →
+  (marketAt c k).status = STATUS_ACTIVE → Young c (marketAt c k) →
+  (∀ l ∈ positions c p, (marketAt c l.market).status = STATUS_ACTIVE → Young c (marketAt c l.market)) →
+  ∃ calls c', calls ≤ 2 ∧ Unsigned dep.progId c calls c' ∧ ∀ l ∈ sided c' p, l.market = k →
+    0 < l.posPnl ∨ (0 < l.lockedMm.toNat ∧ leastOf (marketAt c' k) l ≤ l.lockedMm.toNat) ∨
+    ¬ StaysWithout (marketAt c' k) l l.lockedMm.toNat
+
+end Percolator.Core.Audit.CloseThinText
 
 set_option autoImplicit false
 
