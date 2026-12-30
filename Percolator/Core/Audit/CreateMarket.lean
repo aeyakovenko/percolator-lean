@@ -15,11 +15,6 @@ set_option autoImplicit false
 
 namespace Percolator.Core.Audit
 
-/-- A margin covers five price moves in a row, each by the largest step, and then the fee of a takeover (all in parts of
-    10,000, rounded up). Five moves change the value of a position by at most `swing`. Funding is part of a step. -/
-def CoversFiveMoves (step fee margin : Nat) : Prop :=
-  let swing := 5 * step + divUp (12 * step ^ 2) 10000
-  swing + fee + divUp (fee * swing) 10000 ≤ margin
 /-- What a position outlasts because of this: sentence 4d in `Audit/Headline.lean`. -/
 def MarginRule (m : Rec.Market) : Prop :=
   m.maxMoveBps.toNat ≤ 1500 ∧ CoversFiveMoves m.maxMoveBps.toNat m.liqFeeBps.toNat m.mmBps.toNat

@@ -4,6 +4,19 @@ import Percolator.Core.Audit.Funding
 /-! # Words for the promises about positions
 
 What a position holds, when a portfolio is up to date, and what is always true in a DEX. -/
+namespace Percolator.Core.Audit
+open Percolator Percolator.Core
+
+/-- A margin covers five price moves in a row, each by the largest step, and then the fee of a takeover (all in parts of
+    10,000, rounded up). Five moves change the value of a position by at most `swing`. Funding is part of a step. -/
+def CoversFiveMoves (step fee margin : Nat) : Prop :=
+  let swing := 5 * step + divUp (12 * step ^ 2) 10000
+  swing + fee + divUp (fee * swing) 10000 ≤ margin
+instance (step fee margin : Nat) : Decidable (CoversFiveMoves step fee margin) := by
+  unfold CoversFiveMoves; infer_instance
+
+end Percolator.Core.Audit
+
 namespace Percolator.Core.Audit.Positions
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 
@@ -102,12 +115,14 @@ def Lending (m : Rec.Market) : Prop :=
 instance (m : Rec.Market) : Decidable (Lending m) := by unfold Lending; infer_instance
 
 /-- The limits of the program for one market: its two sides, its rules, its price, its premium, which is at most the
-    market's largest, and the funding owed (`Funding.lean`). -/
+    market's largest, and the funding owed (`Funding.lean`). The least margin is not 0, and the maintenance margin
+    covers five moves and a takeover (`CoversFiveMoves`): two rules of `CreateMarket`, which never change. -/
 def Limits (m : Rec.Market) : Prop :=
   (m.status = STATUS_ACTIVE → m.oiLong = m.oiShort) ∧ m.oiLong ≤ MAX_OI ∧ m.oiShort ≤ MAX_OI ∧
   m.oiLong ≤ m.rawBasisLong ∧ m.oiShort ≤ m.rawBasisShort ∧ m.rawBasisLong ≤ MAX_RAW ∧ m.rawBasisShort ≤ MAX_RAW ∧
   max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat ≤ MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat ∧
-  (m.liqFeeBps ≤ m.mmBps ∧ m.mmBps ≤ m.imBps) ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧
+  (m.liqFeeBps ≤ m.mmBps ∧ m.mmBps ≤ m.imBps ∧ 0 < m.minMm ∧
+    CoversFiveMoves m.maxMoveBps.toNat m.liqFeeBps.toNat m.mmBps.toNat) ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧
   m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
   m.minMm ≤ MAX_MKT_NOTIONAL ∧ m.maxMoveBps ≤ 1500 ∧ m.markPrice ≤ MAX_PRICE ∧
   (Funding.premium m).natAbs ≤ Funding.top m ∧
