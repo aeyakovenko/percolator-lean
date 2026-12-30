@@ -84,14 +84,14 @@ def lacks (l : Rec.Leg) : Nat := mm l (r.m l) - r.kept l
 /-- A flat position whose gain is paid now. Nothing is left of it. -/
 def Done (l : Rec.Leg) : Prop := l.side = SIDE_FLAT ∧ r.gain l = r.paid l
 
-/-! **Thin**: nothing stays at stake. No money is free and no debt takes the lock, the position has no unpaid gain,
-    and what is left of the lock is empty, or less than both the fee of taking the whole position over and one price
+/-! **Thin**: nothing stays at stake. No money is free, nothing of the position's loss is unpaid (the free money may
+    have paid what its lock could not), the position has no unpaid gain, and what is left of the lock is empty, or less than both the fee of taking the whole position over and one price
     step of it (`CloseThin`). -/
 
 /-- The smaller of the takeover fee and one price step, of the value of the position. -/
 def least (l : Rec.Leg) : Nat := leastOf (r.m l) l
 def Thin (l : Rec.Leg) : Prop :=
-  l.side ≠ SIDE_FLAT ∧ r.debt l = 0 ∧ r.gain l = r.paid l ∧ (r.kept l = 0 ∨ r.kept l < r.least l) ∧
+  l.side ≠ SIDE_FLAT ∧ r.missing l = 0 ∧ r.gain l = r.paid l ∧ (r.kept l = 0 ∨ r.kept l < r.least l) ∧
   (r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l)
 /-- The market stays active when the position goes (`StaysWithout`). -/
 def MarketStays (l : Rec.Leg) : Prop := StaysWithout (r.m l) l (r.kept l)

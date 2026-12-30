@@ -2,9 +2,10 @@ import Percolator.Core.Audit.Headline
 
 /-! # A thin position is closed: nobody stays open for free
 
-Op 12 closes the broke positions of a portfolio, and also every **spent** one: after settling, no money is free and no
-debt takes the lock, the position has no unpaid gain, and the lock is thin: empty, or less than both the fee of taking
-the whole position over and one price step of it. Its market is active with a young price, and would not end with it.
+Op 12 closes the broke positions of a portfolio, and also every **spent** one: after settling, no money is free, the
+position's loss is paid, it has no unpaid gain, and the lock is thin: empty, or less than both the fee of taking the
+whole position over and one price step of it. A loss that the lock could not pay, but the free money did, leaves an
+empty lock: such a position is spent too. Its market is active with a young price, and would not end with it.
 What is left of the lock goes to the market's buffer. The other side keeps its units and gives up as many contracts, as
 at a bankruptcy. Anybody may call, nobody signs. What the call promises is in `Portfolio` (sentences 8 to 13).
 
