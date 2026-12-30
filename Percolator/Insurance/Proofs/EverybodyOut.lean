@@ -102,6 +102,9 @@ structure Ready (kind : PoolKind) (ins : Pubkey) (c : Chain) (pool : Pubkey) (ls
   countable : Percolator.Core.Audit.PotPayout.Countable (mktAt c pool)
   /-- No gain needs the insurance. -/
   free : kind = .insurance → (mktAt c pool).status = STATUS_RESOLVED ∨ (mktAt c pool).totalPosPnl = 0
+  /-- The open positions ask nothing of the buffer. -/
+  nothing : kind = .buffer → Percolator.Core.Audit.Positions.bufferAsks (mktAt c pool) = 0 ∧
+    Percolator.Core.Audit.Positions.openWorth (mktAt c pool) ≤ Percolator.Core.Audit.Positions.most
 
 theorem tok {c : Chain} {k : Pubkey} (own : (c.acctOrEmpty k).owner = splTokenProgId) :
     tokens c k = (c.acctOrEmpty k).splAmount.toNat := by
@@ -249,7 +252,11 @@ theorem facts {d : Withdraw kind} (ready : Ready kind ins c pool (l :: ls)) (cha
       by rw [mktR, k0]; exact mktKey, by rw [k0]; exact pot.notZero, by rw [k7, dexB]; rfl,
       by rw [k6, dexB]; exact dexMint.symm, old5 ▸ intoLive, old7 ▸ pot.vault.1, ?_, ?_, ?_, pid ▸ pot.notToken, ?_⟩
     · rw [mktR]
-      refine ⟨fun open_ => ?_, fun _ => ready.countable⟩
+      have asked (isBuffer : potOf kind = .buffer) := by
+        have none_ := ready.nothing (by cases kind <;> first | rfl | exact nomatch isBuffer)
+        exact And.intro (show Percolator.Core.Audit.Positions.bufferAsks (mktAt c pool) ≤
+          (mktAt c pool).buffer.toNat - (UInt64.ofNat d.payout).toNat from none_.1 ▸ Nat.zero_le _) none_.2
+      refine ⟨fun open_ => ?_, fun _ => ready.countable, asked⟩
       have free := ready.free
       cases kind
       · rcases free rfl with resolved | none_
@@ -782,7 +789,7 @@ theorem one_leaves {d : Withdraw kind} (ready : Ready kind ins c pool (l :: ls))
     by_cases h7 : k = vaultOf c pool
     · rw [h7, ← k7, vaultLamports, chain, k7]; exact .inl pot.vault.1
     rw [chain]; exact .inr (only k h0 h1 h4 h5 h7)
-  refine ⟨⟨?_, ?_, fun l' h => (other l' h).1, ?_, ?_, ?_⟩, fun l' h => (other l' h).2.2, recGone, slot, recsKept,
+  refine ⟨⟨?_, ?_, fun l' h => (other l' h).1, ?_, ?_, ?_, ?_⟩, fun l' h => (other l' h).2.2, recGone, slot, recsKept,
     fun k own => (tokenOwner k own).1, fun k own no => (tokenOwner k own).2 no, vaultDrop, cashThen, vaultThen, fMkt,
     afterSame⟩
   · refine ⟨poolNew, ?_, ?_, pot.notZero, ?_, pot.notToken, ?_, ?_, ?_⟩
@@ -830,6 +837,21 @@ theorem one_leaves {d : Withdraw kind} (ready : Ready kind ins c pool (l :: ls))
     unfold OnlyCashChanges at only_
     rw [only_]
     exact ready.free rfl
+  · intro buffer
+    have only_ := onlyCash
+    rw [mktR, ← mktAtThen] at only_
+    subst buffer
+    unfold OnlyCashChanges at only_
+    rw [only_]
+    have same (m : Percolator.Rec.Market) (b : UInt64) :
+        Percolator.Core.Audit.Positions.bufferAsks { m with buffer := b } =
+          Percolator.Core.Audit.Positions.bufferAsks m ∧
+        Percolator.Core.Audit.Positions.openWorth { m with buffer := b } =
+          Percolator.Core.Audit.Positions.openWorth m := by
+      simp only [Percolator.Core.Audit.Positions.bufferAsks, Percolator.Core.Audit.Positions.openWorth,
+        and_self]
+    rw [(same _ _).1, (same _ _).2]
+    exact ready.nothing rfl
 
 /-! ### What the induction needs besides -/
 
@@ -854,8 +876,9 @@ theorem ready_congr {kind : PoolKind} {ins : Pubkey} {a b : Chain} {pool : Pubke
   have shares_ : sharesAt a = sharesAt b := by funext k; unfold sharesAt; rw [receipts]
   have owes : owed kind a = owed kind b := by funext k r; unfold owed; rw [pools, mkts, receipts, shares_]
   have metas : metasFor a = metasFor b := by funext k l; unfold metasFor; rw [pools, receipts, vaults]
-  obtain ⟨pot, once, each, held, countable, free⟩ := ready
-  refine ⟨?_, once, fun l member => ?_, by rw [shares_, pools]; exact held, mkts ▸ countable, mkts ▸ free⟩
+  obtain ⟨pot, once, each, held, countable, free, nothing⟩ := ready
+  refine ⟨?_, once, fun l member => ?_, by rw [shares_, pools]; exact held, mkts ▸ countable,
+    mkts ▸ free, mkts ▸ nothing⟩
   · obtain ⟨isPool, ofKind, signs, notZero, core, notToken, market, dex, vault⟩ := pot
     exact ⟨by unfold IsPool; rw [accts]; exact isPool, pools ▸ ofKind, pools ▸ signs, notZero, pools ▸ core,
       notToken, by rw [pools, mkts, accts]; exact market, by rw [pools, dexes, accts]; exact dex,

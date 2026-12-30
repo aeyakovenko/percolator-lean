@@ -76,6 +76,7 @@ theorem ready_of (kind : PoolKind) (ins core : Deployment) (c : Chain) (pool : P
     (inOrder : InOrder c core.progId pool all) (may : ∀ b ∈ all, MayLeave kind c ins.progId pool b.1)
     (free : kind = .insurance → (ShareValue.marketOf c pool).status = STATUS_RESOLVED ∨
       (ShareValue.marketOf c pool).totalPosPnl = 0)
+    (nothing : kind = .buffer → Percolator.Core.Audit.Positions.bufferAsks (ShareValue.marketOf c pool) = 0)
     (some_ : all ≠ []) : Ready kind ins.progId c pool (all.map leaver) := by
   obtain ⟨reachedIns, reachedCore, notCore, isPool, perc, _, _⟩ := pooled
   obtain ⟨⟨mktOwner, mktSize, mktMark, mktDex⟩, mktId, key⟩ := paired
@@ -202,7 +203,19 @@ theorem ready_of (kind : PoolKind) (ins core : Deployment) (c : Chain) (pool : P
       exact Nat.le_trans (Nat.add_le_add_left (Nat.min_le_left ..) _) held_
     · rw [Nat.mul_comm BPS_DEN.toNat]
       exact Nat.mul_le_mul (Nat.min_le_right ..) bps
-  refine ⟨pot, once, each, ?_, countable, free⟩
+  have notional : Percolator.Core.Audit.Positions.openWorth (mktAt c pool) ≤
+      Percolator.Core.Audit.Positions.most := by
+    have limit : max (mktAt c pool).oiLong.toNat (mktAt c pool).oiShort.toNat * (mktAt c pool).markPrice.toNat ≤
+        MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat := (payable.sane.2.2.1 _ marketOf_).1.2.2.2.2.2.2.2.1
+    have most_ : MAX_MKT_NOTIONAL.toNat + 1 ≤ Percolator.Core.Audit.Positions.most := by decide
+    have pos : 0 < POS_SCALE.toNat := by decide
+    unfold Percolator.Core.Audit.Positions.openWorth Percolator.Core.Audit.divUp
+    split
+    · exact Nat.zero_le _
+    · refine Nat.le_trans (Nat.le_of_lt_succ ?_) most_
+      rw [Nat.div_lt_iff_lt_mul pos, Nat.succ_mul, Nat.add_mul]
+      omega
+  refine ⟨pot, once, each, ?_, countable, free, fun buffer => ⟨nothing buffer, notional⟩⟩
   have cover := (History.sharesAreCovered ins c pool ((all.map leaver).map (·.receipt)) reachedIns isPool once
     (fun k member => by
       obtain ⟨l, listed, rfl⟩ := List.mem_map.mp member
@@ -338,13 +351,13 @@ theorem all_leave {kind : PoolKind} {ins pool : Pubkey} (ls : List Leaver) : ∀
 
 /-- **Everybody can leave a pool one after the other, and the last one is still paid.** -/
 theorem everybodyLeavesThePool : EverybodyLeavesThePool := by
-  intro kind ins core c pool all pooled paired isKind dex quote plain notToken only order inOrder may free
+  intro kind ins core c pool all pooled paired isKind dex quote plain notToken only order inOrder may free nothing
   by_cases empty : all = []
   · subst empty
     refine ⟨c, .done c, rfl, fun _ no => absurd no List.not_mem_nil, ?_⟩
     omega
   have ready := ready_of kind ins core c pool all pooled paired isKind quote plain notToken only order inOrder
-    may free empty
+    may free nothing empty
   have perc : (poolAt c pool).percolatorProg = core.progId := pooled.2.2.2.2.1
   have small : cashAt kind c pool < 2 ^ 64 := by
     unfold EverybodyOut.cashAt cashIn

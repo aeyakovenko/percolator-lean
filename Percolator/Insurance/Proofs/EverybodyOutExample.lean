@@ -537,7 +537,7 @@ theorem two_leave : ∃ c', Leave .insurance insurer program insuranceKey after 
     exact Percolator.Core.Proofs.Story.onlyItSigns.1
   obtain ⟨c', leave, slot, out, -⟩ := EverybodyOutPool.everybodyLeavesThePool .insurance ins dep after insuranceKey
     both pooled paired (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by decide) only order inOrder may (fun _ => .inr (by decide +kernel))
+    (by decide) only order inOrder may (fun _ => .inr (by decide +kernel)) (fun no => nomatch no)
   exact ⟨c', leave, slot, fun b member => (out b member).1, by decide +kernel⟩
 
 end Percolator.Insurance.Proofs.EverybodyOutExample
