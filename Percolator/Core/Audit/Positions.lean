@@ -32,6 +32,10 @@ def most : Nat := 2 ^ 64 - 1
 /-- What the market can pay winners: the money that losers paid, and insurance that it may still lend. -/
 def funds (m : Rec.Market) : Nat := m.realizedPool.toNat + min m.insurance.toNat
   (min (m.insurance.toNat + m.insFronted.toNat) most * m.maxFrontBps.toNat / BPS_DEN.toNat - m.insFronted.toNat)
+/-- What the open positions of the larger side are worth at the market's last price, rounded up. -/
+def worth (m : Rec.Market) : Nat := divUp (max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat) POS_SCALE.toNat
+/-- What the positions ask of the buffer: the market's share of their worth, rounded up. 0 once no contract is open. -/
+def asks (m : Rec.Market) : Nat := divUp (worth m * m.minBufferBps.toNat) BPS_DEN.toNat
 /-- The market can pay all gains that it owes now. -/
 def CanPay (m : Rec.Market) : Prop := m.status = STATUS_ACTIVE ∧ m.totalPosPnl.toNat ≤ funds m
 /-- What a refresh pays of a booked `gain`, when the market owes `owed` in all (`owed` includes this gain). All of

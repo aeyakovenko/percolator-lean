@@ -54,7 +54,9 @@ WARNING: 8 and 9 do not say that your withdrawal goes through (for one withdrawa
 And between the withdrawals nothing else happens: a trade or a refresh can lend insurance, and then who comes later
 gets less.
 
-CAN EVERYBODY GET OUT? Yes, both kinds, whether the market trades, winds down or is resolved.
+CAN EVERYBODY GET OUT? Yes, both kinds, whether the market trades, winds down or is resolved, once the market does not
+need the money: an insurance pool once the market is resolved or owes no gains, a buffer pool once its open positions
+ask nothing of the buffer (Core's page `PotPayout`): no contract is open, or the market's share is 0.
 10. Take any receipts whose waiting time is over (in a pool with a waiting time for withdrawals, after a request for
     all their shares), with something owed for each, in any order. One directly after the other, there is for each a
     withdrawal of all its shares, signed by its owner alone and naming a fitting least amount, that succeeds, also the
@@ -296,7 +298,8 @@ structure InOrder (c : Chain) (core pool : Pubkey) (all : Leavers) : Prop where
 
 /-- 10. Everybody can leave a pool one after the other, and the last one is still paid. `TokenInOrder` asks that the
     vault is not frozen now: while it is frozen nobody is paid, and the shares stay. An insurance pool: its market is
-    resolved or owes no gains. Core keeps the insurance that gains need. -/
+    resolved or owes no gains. Core keeps the insurance that gains need. A buffer pool: its market's open positions ask
+    nothing of the buffer. Core keeps what they ask. -/
 def EverybodyLeavesThePool : Prop := ∀ (kind : InsuranceModule.PoolKind) (ins core : Deployment) (c : Chain)
     (pool : Pubkey) (all : Leavers),
   Pooled ins core c pool → Paired core c pool → (poolAt c pool).poolKind = kind.byte →
@@ -306,6 +309,7 @@ def EverybodyLeavesThePool : Prop := ∀ (kind : InsuranceModule.PoolKind) (ins 
   OnlyItSigns core (Never.vaultOf c dex) → Exit.TokenInOrder c dex → InOrder c core.progId pool all →
   (∀ b ∈ all, MayLeave kind c ins.progId pool b.1) →
   (kind = .insurance → (marketOf c pool).status = STATUS_RESOLVED ∨ (marketOf c pool).totalPosPnl = 0) →
+  (kind = .buffer → Positions.asks (marketOf c pool) = 0) →
   ∃ c', Leave kind ins.progId core.progId pool c all c' ∧ c'.slot = c.slot ∧
     (∀ b ∈ all, held c' b.1 = 0 ∧ tokens c b.2 + dueTo kind c pool all b.2 ≤ tokens c' b.2) ∧
     tokens c' (Never.vaultOf c dex) + (cashIn kind (marketOf c pool) - cashIn kind (marketOf c' pool)) =

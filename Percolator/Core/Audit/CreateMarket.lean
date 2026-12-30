@@ -6,7 +6,7 @@ import Percolator.Core.Program
 # Core Op 2 `CreateMarket`
 
 Anybody can create a market in a dex, with rules that then never change. Nobody has to agree.
-Accounts: dex (writable), market (writable, signs), mint, price key. Data: `Terms`, 209 bytes.
+Accounts: dex (writable), market (writable, signs), mint, price key. Data: `Terms`, 217 bytes.
 The market account exists already: it belongs to this program, has the size of a market, and its first four bytes are
 0, which no record of this program has. Whatever stood in the rest before, sentence 2 says every byte after the call. It
 signs, so nobody else can use the account that you prepared.
@@ -49,6 +49,7 @@ def Call.terms (d : Call) : Terms where
   insuranceAuth := byteArrayReadPubkey d.ix 113
   bufferAuth := byteArrayReadPubkey d.ix 145
   rentTo := byteArrayReadPubkey d.ix 177
+  minBufferBps := byteArrayReadU64 d.ix 209
 
 /-! ### When it works -/
 
@@ -63,7 +64,7 @@ def Sound (t : Terms) : Prop :=
   1 ≤ t.maxStaleness ∧ t.maxStaleness ≤ MAX_STALENESS ∧
   0 < t.minMm ∧ t.minMm ≤ MAX_MKT_NOTIONAL ∧
   0 < t.maxOi ∧ t.maxOi ≤ MAX_OI ∧
-  t.tradeFeeBps ≤ 1000 ∧ t.maxFrontBps ≤ 10000 ∧
+  t.tradeFeeBps ≤ 1000 ∧ t.maxFrontBps ≤ 10000 ∧ t.minBufferBps ≤ 10000 ∧
   -- no funding, or a cap between 0.01% and 10% in eight hours, and a fade in slots (`Audit/Funding.lean`)
   (t.fundingCfg = 0 ∨ (let most := (t.fundingCfg >>> 32) &&& 0xFFFF; 1 ≤ most ∧ most ≤ MAX_FUND_8H_BPS)) ∧
   -- somebody receives the trading fees, and somebody receives what is left when the market ends
@@ -73,7 +74,7 @@ def Sound (t : Terms) : Prop :=
   t.rentTo ≠ Pubkey.zero
 
 def Call.Allowed (d : Call) : Prop :=
-  d.metas.length = Create.count ∧ d.Distinct ∧ d.ix.size = 209 ∧
+  d.metas.length = Create.count ∧ d.Distinct ∧ d.ix.size = 217 ∧
   d.dex.writable ∧ d.market.writable ∧ d.market.signed ∧
   IsRecord d.dex.old d.pid Rec.Dex.size Rec.Dex.marker ∧ d.mint.key = d.dex.before.quoteMint ∧
   -- the market account is this program's and was never used: every record starts with four bytes that are not 0
@@ -100,7 +101,7 @@ def ExactlyAsAsked : Prop := ∀ d : Call, d.ok → d.market.OnlyDataChanges ∧
     tradeFeeBps := d.terms.tradeFeeBps, maxMoveBps := d.terms.maxMoveBps, maxOi := d.terms.maxOi
     minMm := d.terms.minMm, fundingCfg := d.terms.fundingCfg, maxFrontBps := d.terms.maxFrontBps.toUInt16
     rewardRecipient := d.terms.rewardRecipient, insuranceAuth := d.terms.insuranceAuth
-    bufferAuth := d.terms.bufferAuth
+    bufferAuth := d.terms.bufferAuth, minBufferBps := d.terms.minBufferBps
     -- nothing has moved yet
     kLong := K_ZERO, kShort := K_ZERO, premiumEwma := PREM_ZERO, premiumSlot := 0, fundingOwed := PREM_ZERO }
 
@@ -123,8 +124,9 @@ These are choices of the creator, and the program does not judge them:
 - The price key decides the price. Nobody checks that it can work, and nothing limits its
   first price. `EwmaOracle` serves only a market with `maxMoveBps` of at least 2, funding, and a trading fee that is
   high enough for it.
-- The buffer key can take that money out completely at any time, also while positions are open. The insurance key can
-  take what the market does not need for the gains it owes (`PotPayout`), so all of it while no gain is owed. A
+- `minBufferBps`: the buffer key cannot take the buffer below this share of the open positions' worth
+  (`PotPayout`). With 0 THE BUFFER IS NOT PROTECTED: its key can take all of it while positions are open. The
+  insurance key can take what the market does not need for the gains it owes (`PotPayout`), so all of it while no gain is owed. A
   pool with a waiting time does not protect against a run: who asked early can leave just before a loss.
   Without a buffer, the next bankrupt position that is closed puts the market into wind-down.
 - `maxStaleness`: for this long the last price counts, for trades, takeovers and withdrawals, and nobody can wind the

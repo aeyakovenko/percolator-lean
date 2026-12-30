@@ -35,6 +35,10 @@ share of it. In a buffer pool, broke positions can cost all of the buffer.
 refused, all or in part. Try fewer shares. Anybody can refresh the winners, which pays them; else wait for them to be
 paid or to lose the gain, or for the market to be resolved.
 
+**WARNING.** Core keeps the market's share of the open positions' worth in the buffer (`PotPayout`). A withdrawal from
+a buffer pool that would take the buffer below it is refused, all or in part. Try fewer shares, or wait for positions to
+close. Only once no contract is open in the market can everything leave.
+
 Lent money does not lock you in by itself, unless all of the insurance is lent, or so much that your part is less than
 one unit.
 
@@ -190,7 +194,7 @@ def Withdraw.OnlyAndAlwaysIfAllowed : Prop := Withdraw.ExactlyThisManyAccounts �
   ∀ {kind} (d : Withdraw kind), (d.ok → d.Allowed) ∧ (d.Allowed → d.CoreAccepts → d.ok)
 
 /-- 1b. If Core is the real one, its own visible conditions are enough: it is a live market that names this pool,
-    there is enough in it, no gain needs that money (insurance only),
+    there is enough in it, no gain needs that money (insurance) and the open positions do not ask for it (buffer),
     the token accounts are in order. Then an allowed withdrawal succeeds. Nothing is assumed
     about what Core answers, only that Solana runs a call that would succeed. -/
 def Withdraw.SucceedsWithTheRealCore : Prop := ∀ {kind} (d : Withdraw kind),

@@ -12,9 +12,11 @@ Every market is paid for by its own capital. Its INSURANCE pays winners before t
 what a loser cannot. Anybody may open a market; it is as good as the capital behind it.
 
 **NO RUG.** While a position is open, nobody can withdraw the money it needs: not its owner, not another trader, and not
-whoever funded the insurance. That money can only go through price moves, trades and fees, or when a market ends.
-(`NoRug`, on the page `Audit/NoRug.lean`.)
-NOT COVERED: the BUFFER, whose key can still take all of it at any time (percolator-lean#485).
+whoever funded the insurance or the buffer. That money can only go through price moves, trades and fees, or when a
+market ends. (`NoRug`, on the page `Audit/NoRug.lean`.)
+NOT PROMISED: that the buffer is large enough. Its key cannot take it below the share of the open positions' worth that
+the market's creator chose (0 protects nothing). It can start below the share, and positions can open or the price can
+rise while it is below: they are not refused.
 NOT COVERED: the part above the maintenance margin can be lost through price moves in another market, also one that the
 trader runs.
 
@@ -60,7 +62,8 @@ other call 1a, 1b and 2a hold for it too (`CallWithout`). 2b and 4 hold for ever
 What Op 23 can cost a user of the PropAMM: `Matchers/Audit/PropAmmWithCore`.
 NOT OURS: whether settings, fees and capital are enough for a real asset, including a price that runs away faster than
 `maxMoveBps` lets the market follow.
-LEAVING: a market's settings never change. Its buffer key may take out the buffer at any time. Its insurance key may
+LEAVING: a market's settings never change. Its buffer key may take out the buffer at any time, above the market's share
+of the open positions' worth, and all of it once no contract is open. Its insurance key may
 take out insurance at any time, as far as the market does not need it for the gains it owes (NO RUG), and all that is
 not lent once the market is resolved.
 A trader reduces at the mark at any time if somebody takes the other side, or claims after the wind-down, or,

@@ -7,7 +7,7 @@ import Percolator.Core.Audit.WithdrawCollateral
 While a position is open, nobody can withdraw the money it needs. What that does not cover is at the top of `Headline`.
 
 When you open a position, you have the full initial margin for it, in paid money plus gains that your market can pay now
-(`MoreNeedsAll`, `Audit/Trade.lean`; `Headline` 1c). Afterwards three things hold, over any number of calls.
+(`MoreNeedsAll`, `Audit/Trade.lean`; `Headline` 1c). Afterwards four things hold, over any number of calls.
 
 **1. Your lock.** While your position keeps its side and is never made smaller, its lock stays, less the losses booked
 on it. It also goes down to what the margin of the position needs, if that falls: then the rest is your free money, not
@@ -21,6 +21,11 @@ your own loss has taken the gain. The same for several traders together: one amo
 gains. (`GainsStayBacked`, until the market is resolved.) What "paid" and "lost" count is read from the positions; that
 a gain goes nowhere else says each operation's page: `PortfolioText.GainsPaidOrKept` and `ClosesExactlyTheBroke`
 (Ops 10, 12), `BothGainsOrNone` (trades), a takeover and a clearing leave every unpaid gain (Ops 15, 13).
+
+**4. The buffer.** What your market's buffer holds, up to what the open positions ask of it (`asks`, on the page
+`Audit/Positions.lean`), falls only when a broke position is closed (by how much: `Headline` 4a), or as the positions
+become smaller or cheaper. (`BufferStays`, until the market is resolved.) NOT PROMISED: that the buffer is large
+enough, or that it keeps up when positions open or the price rises. A market with the share 0 asks nothing.
 
 NOT PROMISED: that you never fall below the initial margin later, by a price move or by your own losses. NOT PROMISED:
 that the share of your gain that counts as margin stays. When the market comes to owe others more, your share of the
@@ -92,7 +97,25 @@ def LockStays : Prop := ∀ (dep : Deployment) (dex k p : Pubkey) (floor : Nat) 
   Tallied dep (NotSmaller dep.progId dex k p floor) (fun a b => lockLoss a b k p) c gone c' →
   min (lockIn c k p) floor ≤ lockIn c' k p + gone
 
+/-- The same market is still there and not resolved, and its positions ask at least `floor` of the buffer. -/
+def AsksAtLeast (pid dex k : Pubkey) (floor : Nat) (a b : Chain) : Prop :=
+  MarketOf b pid dex k ∧ (marketAt b k).marketId = (marketAt a k).marketId ∧
+  (marketAt b k).status ≠ STATUS_RESOLVED ∧ floor ≤ asks (marketAt b k)
+
+/-- What left the buffer in an instruction that closed positions. -/
+def paidForBroke (k : Pubkey) (a b : Chain) : Nat :=
+  if (marketAt b k).activeLegs < (marketAt a k).activeLegs then (marketAt a k).buffer.toNat - (marketAt b k).buffer.toNat
+  else 0
+
+/-- **No rug, 4.** `floor`: the least that the positions ask on the way. -/
+def BufferStays : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (floor : Nat) (c c' : Chain) (gone : Nat),
+  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k → (marketAt c k).status ≠ STATUS_RESOLVED →
+  floor ≤ asks (marketAt c k) →
+  Tallied dep (AsksAtLeast dep.progId dex k floor) (paidForBroke k) c gone c' →
+  min (marketAt c k).buffer.toNat floor ≤ (marketAt c' k).buffer.toNat + gone
+
 /-- **NO RUG.** -/
-def NoRug : Prop := LockStays ∧ Percolator.Core.Audit.Withdraw.LeavesTheInitialMargin ∧ GainsStayBacked
+def NoRug : Prop :=
+  LockStays ∧ Percolator.Core.Audit.Withdraw.LeavesTheInitialMargin ∧ GainsStayBacked ∧ BufferStays
 
 end Percolator.Core.Audit.NoRugText
