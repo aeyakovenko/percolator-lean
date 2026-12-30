@@ -57,8 +57,8 @@ theorem walk_others {len : UInt64} {chk : Query (Fin 2) len.toNat Unit}
     {dec : PassedWalk.State → Scalar PassedWalk.State}
     {comp : PassedWalk.State → PortfolioWalk.Seen → PortfolioWalk.Place → Scalar PortfolioWalk.Written}
     {words : PortfolioWalk.Written → LeanSVM.Writes} {entry : Ptr → SolanaM Unit} {op : UInt8}
-    (wf : (PortfolioWalk.walk len chk dec comp words).WellFormed) (d : Attempt entry op 2)
-    (ran : RanCalling ((PortfolioWalk.walk len chk dec comp words).entry getClockSlot) d.c d.metas d.sg d.ix d.pid
+    (wf : (PortfolioWalk.walk len chk dec comp words cap mk).WellFormed) (d : Attempt entry op 2)
+    (ran : RanCalling ((PortfolioWalk.walk len chk dec comp words cap mk).entry getClockSlot) d.c d.metas d.sg d.ix d.pid
       d.committed d.calls) (ok : d.ok) (clear : ∀ v, Words.Clear (words v).words 8 96) :
     OthersStay d.c d.after d.pid (d.key 0) := by
   obtain ⟨facts, -⟩ := facts wf d ran
@@ -75,7 +75,7 @@ theorem walk_others {len : UInt64} {chk : Query (Fin 2) len.toNat Unit}
   · exact ⟨.inr facts.pfl, .inr ⟨now.size.trans facts.pfl.2.1.symm,
       fun long => absurd (long.symm.trans facts.pfl.2.1) (by decide), fun _ => (congrArg Rec.Portfolio.dex header :)⟩⟩
   · obtain ⟨a, member, rfl⟩ := List.mem_map.mp market
-    obtain ⟨v, new, -⟩ := (PortfolioWalk.walk len chk dec comp words).attempt_passed wf d ran ok _ member
+    obtain ⟨v, new, -⟩ := (PortfolioWalk.walk len chk dec comp words cap mk).attempt_passed wf d ran ok _ member
     obtain ⟨_, -, -, is⟩ := mem_passed member
     have old : d.c.acctOrEmpty a.key = a.old := by rw [is]; rfl
     have after : d.after.acctOrEmpty a.key = a.new := by rw [is]; rfl

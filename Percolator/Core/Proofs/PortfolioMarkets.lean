@@ -50,19 +50,24 @@ theorem refresh_markets (wf : refresh.WellFormed) (d : Attempt entry op 2)
       ∀ (p : Nat) (lt : p < (d.passed Rec.Market.readBytes).length) (lt' : p < r.length),
         let k := (d.passed Rec.Market.readBytes)[p].key
         marketAt d.after k = withPool (marketAt d.c k) r[p].pool := by
-  obtain ⟨s1, state, settled, free, spare, u, r, first, -, decided, before, second, -, -, _, length, each⟩ :=
-    booked pay_turn (fun h => by
+  obtain ⟨s1, state, settled, free, spare, u, r, first, -, decided, before, -, -, lu, length, each⟩ :=
+    booked (cap := (·.c)) (mk := fun _ next => next) pay_turn (fun h => by
       simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
       obtain ⟨_, -, rfl⟩ := h
       rfl) wf d ran ok
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at decided
   obtain ⟨_, covers, is⟩ := decided
-  rw [← is] at before second
+  rw [← is] at before
+  -- a refresh does nothing with a position after it paid its debt
+  have unchanged : r = u := by
+    refine List.ext_getElem (length.trans lu.symm) fun p hr hu => ?_
+    obtain ⟨_, ⟨-, _, _, done, -⟩, -⟩ := each p (by omega) hu hr
+    exact (Prod.mk.inj (Except.ok.inj done)).1.symm
   refine ⟨spare, r, Portfolio.refreshWalk_iff.mp ?_, length, fun p lt lt' => ?_⟩
   · simp only [Portfolio.refreshWalk, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
-    exact ⟨_, first, _, covers, _, second, rfl⟩
-  · obtain ⟨v, ⟨-, -, _, _, written⟩, -, new⟩ := each p lt (by omega) lt'
-    obtain ⟨facts, -⟩ := facts wf d ran
+    exact ⟨_, first, _, covers, _, unchanged ▸ before, rfl⟩
+  · obtain ⟨v, ⟨-, _, _, -, written⟩, -, new⟩ := each p lt (by omega) lt'
+    obtain ⟨facts, -⟩ := facts (cap := (·.c)) (mk := fun _ next => next) wf d ran
     have member := List.getElem_mem lt
     have size := (facts.market _ member).1.2.1
     obtain ⟨m, -, -, isAt⟩ := mem_passed member
