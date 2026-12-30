@@ -369,14 +369,15 @@ theorem portfolio_within {op : UInt8} (r : PortfolioText.Call op) (which : r.isR
   have money := Proofs.PortfolioMoney.marketMoney r which happ l inside
   have shape : (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps ∧
       SamePrices (r.m l) (marketAt r.after l.market) := by
-    by_cases broke : r.Broke l
-    · have close : r.isClose := which.resolve_left fun refresh =>
-        Proofs.PortfolioMoney.brokeIsRefused r refresh happ l inside broke
-      obtain ⟨moved, -⟩ := Proofs.PortfolioMoney.othersInTheMarket r close happ l inside broke
+    by_cases goes : r.Goes l
+    · have close : r.isClose := goes.elim And.left And.left
+      obtain ⟨moved, -⟩ := Proofs.PortfolioMoney.othersInTheMarket r close happ l inside goes
       unfold OnlyMoneyAndSides at moved
       rw [moved]
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-    · have moved := ((Proofs.PortfolioThen.positionsStay r which happ).1 l inside broke).1
+    · have broke : ¬ r.Broke l := fun broke => goes (.inl ⟨which.resolve_left fun refresh =>
+        Proofs.PortfolioMoney.brokeIsRefused r refresh happ l inside broke, broke⟩)
+      have moved := ((Proofs.PortfolioThen.positionsStay r which happ).1 l inside broke fun s => goes (.inr s)).1
       unfold OnlyMoneyMoved at moved
       rw [moved]
       exact ⟨rfl, rfl, rfl, rfl, rfl⟩

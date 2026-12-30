@@ -119,7 +119,7 @@ open Percolator.Core.Proofs.ClearPosition.Examples (key bytes fast)
 def resolved : ChainAcct :=
   ⟨key 11, key 1, 1, bytes Rec.Market.size.toNat [(0, 0x4D), (1, 0x4B), (2, 0x54), (3, 0x50), (4, STATUS_RESOLVED),
       (8, 7), (16, 10),
-    (112, 9), (280, 100), (303, 0x40), (455, 0x40), (360, 4), (376, 5), (408, 4), (416, 5)], false⟩
+    (112, 9), (280, 100), (303, 0x40), (455, 0x40), (360, 4), (376, 5), (408, 4), (416, 5), (256, 1)], false⟩
 
 /-- A closed position in that market, with a gain of 5 that is not paid yet. -/
 def owed : ChainAcct :=

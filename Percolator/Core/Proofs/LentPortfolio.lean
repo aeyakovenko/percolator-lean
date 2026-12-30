@@ -199,26 +199,31 @@ theorem portfolio_owes {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   obtain ⟨l, inside, rfl⟩ := (keys k).mp mine
   have clause := (sane.2.1 _ isP).2.2.2 l inside
   have was : MarketOf r.c r.pid r.dex.key l.market := clause.1
-  obtain ⟨cash, ins, front, buffer, books⟩ := PortfolioMoney.marketMoney r which h l inside
+  obtain ⟨cash, ins, front, buffer, -, books⟩ := PortfolioMoney.marketMoney r which h l inside
   have stays : ((marketAt r.after l.market).status = (r.m l).status ∨
         (marketAt r.after l.market).status = STATUS_WINDDOWN) ∧
       (marketAt r.after l.market).kLong = (r.m l).kLong ∧ (marketAt r.after l.market).kShort = (r.m l).kShort ∧
       r.missing l ≤ (r.m l).buffer.toNat ∧ (marketAt r.after l.market).remLong = (r.m l).remLong ∧
       (marketAt r.after l.market).remShort = (r.m l).remShort := by
-    by_cases broke : r.Broke l
+    by_cases goes : r.Goes l
     rotate_left
-    · have kept := ((PortfolioThen.positionsStay r which h).1 l inside broke).1
+    · have broke : ¬ r.Broke l := fun broke => goes (.inl ⟨which.resolve_left fun refresh =>
+        PortfolioMoney.brokeIsRefused r refresh h l inside broke, broke⟩)
+      have kept := ((PortfolioThen.positionsStay r which h).1 l inside broke fun s => goes (.inr s)).1
       unfold OnlyMoneyMoved at kept
       refine ⟨.inl (by rw [kept]), by rw [kept], by rw [kept], ?_, by rw [kept], by rw [kept]⟩
       have none : r.missing l = 0 := Nat.eq_zero_of_not_pos broke
       omega
-    have close : r.isClose := which.resolve_left fun refresh =>
-      PortfolioMoney.brokeIsRefused r refresh h l inside broke
-    have others_ := PortfolioMoney.othersInTheMarket r close h l inside broke
+    have close : r.isClose := goes.elim And.left And.left
+    have others_ := PortfolioMoney.othersInTheMarket r close h l inside goes
     dsimp only at others_
     obtain ⟨moved, -, status, -, down, -⟩ := others_
     unfold OnlyMoneyAndSides at moved
     refine ⟨status, by rw [moved], by rw [moved], ?_, by rw [moved], by rw [moved]⟩
+    by_cases spent : r.Spent l
+    · have := spent.2.1.2.1
+      omega
+    have buffer := buffer spent
     refine Nat.le_of_not_lt fun short => ?_
     have empty : (marketAt r.after l.market).buffer = 0 := UInt64.toNat_inj.mp (by
       change _ = 0

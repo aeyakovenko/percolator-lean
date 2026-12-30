@@ -252,7 +252,7 @@ theorem deposit_same (kind : Audit.PayIn.Goal) : SameOpStep kind.op :=
       | portfolio =>
         rw [first] at is ⊢
         have gained : portfolioAt d.after call.goal.key = { portfolioAt d.c call.goal.key with
-            capital := (portfolioAt d.c call.goal.key).capital + call.amount } := got
+            capital := (portfolioAt d.c call.goal.key).capital + call.amount, bankrupt := 0 } := got
         have room : (portfolioAt d.c call.goal.key).capital.toNat + call.amount.toNat < 2 ^ 64 := fits
         have size : (d.after.acctOrEmpty call.goal.key).data.size = 904 := after.1.2.2.1
         have eq := Pays.committed_after ok (k := call.goal.key) (by rw [size]; decide)
@@ -295,9 +295,10 @@ theorem potPayout_same (pot : Audit.PotPayout.Pot) : SameOpStep pot.op :=
 /-! ### The refresh and mode 0 -/
 
 /-- With no position before or after, the walk leaves the portfolio's money. -/
-private theorem only_capital (mine mine' : List Rec.Leg) (result : Rec.Leg → Int) (missing : Rec.Leg → Nat)
+private theorem only_capital (mine mine' : List Rec.Leg) (result : Rec.Leg → Int) (missing forfeit : Rec.Leg → Nat)
     (h h' : Rec.Portfolio) (none : mine = []) (none' : mine' = [])
-    (books : (h'.capital.toNat + h'.totalLockedMm.toNat + PortfolioText.Call.sum (·.posPnl.toNat) mine' : Int) =
+    (books : (h'.capital.toNat + h'.totalLockedMm.toNat + PortfolioText.Call.sum (·.posPnl.toNat) mine' : Int) +
+        PortfolioText.Call.sum forfeit mine =
       (h.capital.toNat + h.totalLockedMm.toNat + PortfolioText.Call.sum (·.posPnl.toNat) mine : Int) +
         (mine.map result).sum + PortfolioText.Call.sum missing mine) :
     h'.capital.toNat + h'.totalLockedMm.toNat = h.capital.toNat + h.totalLockedMm.toNat := by
@@ -354,7 +355,7 @@ theorem portfolio_left {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   have books := Proofs.PortfolioThen.booksOnlyTheResults r which happ
   dsimp only at books
   unfold PortfolioText.Call.mine' PortfolioText.Call.mine at books
-  have kept := only_capital _ _ r.result r.missing r.h r.h' none none' books
+  have kept := only_capital _ _ r.result r.missing r.forfeit r.h r.h' none none' books
   have now : (r.after.acctOrEmpty r.portfolio.key).data.size = 904 := data.2.2.trans facts.1.2.1
   have eq := Pays.committed_after ok (k := r.portfolio.key) (by rw [now]; decide)
   refine of_after (mid := r.after) eq ?_ ?_

@@ -148,13 +148,14 @@ theorem portfolio_gains {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
   have happ : r.Happened := happ0
   have money := Proofs.PortfolioMoney.marketMoney r which happ l inside
   have limit : (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps := by
-    by_cases broke : r.Broke l
-    · have close : r.isClose := which.resolve_left fun refresh =>
-        Proofs.PortfolioMoney.brokeIsRefused r refresh happ l inside broke
-      obtain ⟨moved, -⟩ := Proofs.PortfolioMoney.othersInTheMarket r close happ l inside broke
+    by_cases goes : r.Goes l
+    · have close : r.isClose := goes.elim And.left And.left
+      obtain ⟨moved, -⟩ := Proofs.PortfolioMoney.othersInTheMarket r close happ l inside goes
       unfold OnlyMoneyAndSides at moved
       rw [moved]
-    · have moved := ((Proofs.PortfolioThen.positionsStay r which happ).1 l inside broke).1
+    · have broke : ¬ r.Broke l := fun broke => goes (.inl ⟨which.resolve_left fun refresh =>
+        Proofs.PortfolioMoney.brokeIsRefused r refresh happ l inside broke, broke⟩)
+      have moved := ((Proofs.PortfolioThen.positionsStay r which happ).1 l inside broke fun s => goes (.inr s)).1
       unfold OnlyMoneyMoved at moved
       rw [moved]
   have size : (r.after.acctOrEmpty k).data.size = Rec.Market.size.toNat := by
@@ -220,7 +221,7 @@ theorem portfolio_gains {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
       rw [eqQ]
     obtain ⟨L, A, t⟩ := Proofs.PortfolioThen.table which happ
     have after : unpaidIn r.committed k r.portfolio.key = r.gain l - r.paid l := by
-      by_cases gone : r.Broke l ∨ r.Done l
+      by_cases gone : r.Goes l ∨ r.Done l
       · have none : legsIn r.committed r.portfolio.key k = [] := by
           refine List.filter_eq_nil_iff.mpr fun l' has at_ => ?_
           rw [held'] at has
@@ -230,8 +231,10 @@ theorem portfolio_gains {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
           subst this
           exact gone.elim fine stays
         have zero : r.gain l - r.paid l = 0 := by
-          rcases gone with broke | done
+          rcases gone with (⟨-, broke⟩ | spent) | done
           · have : 0 < r.loss l := Nat.lt_of_lt_of_le broke missingLe
+            omega
+          · have := spent.2.1.2.2.1
             omega
           · have := done.2
             omega

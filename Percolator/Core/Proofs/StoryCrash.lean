@@ -40,7 +40,7 @@ def broken : World := { lent with
     market := marketWith 1 1 [(280, 1713822), (288, 1022), (296, 2 ^ 62),
       (304, 2 ^ 62 + 17138220000), (312, 2 ^ 62 - 17138220000), (320, 1000000000), (336, 1000000000), (352, 1),
       (368, 1595178000), (384, 4822000), (400, 2000000), (440, 1001), (456, 1022)]
-    bob := portfolioOf 29 [] }
+    bob := portfolioOf 29 [(0, 5625366096)] }
 
 /-- Op 13: Ann's position is closed too. Her money is free. -/
 def cleared : World := { broken with

@@ -281,7 +281,7 @@ theorem payIn_owes {kind : Goal} (d : Audit.PayIn.Call kind) (ok : d.ok) (dex k 
   · cases kind with
     | portfolio =>
       have gained : Rec.Portfolio.readBytes d.goal.new.data = { Rec.Portfolio.readBytes d.goal.old.data with
-          capital := (Rec.Portfolio.readBytes d.goal.old.data).capital + d.amount } := got
+          capital := (Rec.Portfolio.readBytes d.goal.old.data).capital + d.amount, bankrupt := 0 } := got
       have same : positions d.after d.goal.key = positions d.c d.goal.key :=
         positions_of_places fun j within => legs rfl j within
       have dex' : (portfolioAt d.after d.goal.key).dex = (portfolioAt d.c d.goal.key).dex := by

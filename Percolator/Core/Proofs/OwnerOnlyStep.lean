@@ -94,7 +94,7 @@ theorem fall_portfolio {c c' : Chain} {pid x v : Pubkey} (was : PortfolioOf c pi
   refine fall_none (is.1.trans was.1.symm) ?_
   have owner : (portfolioAt c' v).owner = (portfolioAt c v).owner := by
     unfold Sums OnlySums at only
-    exact congrArg Rec.Portfolio.owner only
+    exact (congrArg Rec.Portfolio.owner only :)
   exact congrArg Pubkey.w3 owner
 
 theorem fall_market {c c' : Chain} {v : Pubkey}
