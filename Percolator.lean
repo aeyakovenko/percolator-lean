@@ -413,6 +413,8 @@ import Percolator.Core.Proofs.LendRows
 import Percolator.Core.Proofs.GainsTable
 import Percolator.Core.Proofs.ThinLock
 import Percolator.Core.Audit.CloseThin
+import Percolator.Core.Proofs.CleanWord
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Core.Proofs.LendTrade
 import Percolator.Core.Proofs.MarketTrade
 import Percolator.Core.Proofs.InTime
