@@ -97,6 +97,9 @@ def Thin (l : Rec.Leg) : Prop :=
 def MarketStays (l : Rec.Leg) : Prop := StaysWithout (r.m l) l (r.kept l)
 /-- Op 12 closes it although nothing is missing. -/
 def Spent (l : Rec.Leg) : Prop := r.isClose ∧ r.Thin l ∧ r.MarketStays l
+open Classical in
+/-- What Op 12 takes from a spent position: what was left of its lock. -/
+noncomputable def forfeit (l : Rec.Leg) : Nat := if r.Spent l then r.kept l else 0
 /-- The positions that Op 12 closes. -/
 def Goes (l : Rec.Leg) : Prop := r.isClose ∧ r.Broke l ∨ r.Spent l
 
@@ -146,12 +149,13 @@ def WholePortfolio : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.i
 def UpToDateAfterwards : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
   UpToDate r.after r.portfolio.key
 
-/-- 3. My money changes by exactly what the prices did already, plus the losses that I could not pay. Rounding is
-    against me, by less than 0.000001 for each position. -/
+/-- 3. My money changes by exactly what the prices did already, plus the losses that I could not pay. Only Op 12 takes
+    more: what was left of the lock of a spent position. That is empty, or less than one price step of the position
+    (sentence 11). Rounding is against me, by less than 0.000001 for each position. -/
 def BooksOnlyTheResults : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
   let worth (h : Rec.Portfolio) (ls : List Rec.Leg) : Int :=
     h.capital.toNat + h.totalLockedMm.toNat + sum (·.posPnl.toNat) ls
-  worth r.h' r.mine' = worth r.h r.mine + (r.mine.map r.result).sum + sum r.missing r.mine
+  worth r.h' r.mine' + sum r.forfeit r.mine = worth r.h r.mine + (r.mine.map r.result).sum + sum r.missing r.mine
 
 /-- 4. Money locked for one position never pays for another. After its own loss each position keeps its lock, except
     what its margin no longer needs. If free money is left when all debts are paid, it fills the locks up to the

@@ -141,7 +141,7 @@ theorem close_markets (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
     rw [Portfolio.fillLocks_zero, Portfolio.each_pure] at same
     obtain rfl : t = u := Except.ok.inj same
     exact ⟨_, paid⟩
-  · obtain ⟨v, ⟨-, shut, _, last, written⟩, -, new⟩ := each p lt lu lr
+  · obtain ⟨v, ⟨-, ⟨shut, _, last, written⟩, -⟩, -, new⟩ := each p lt lu lr
     obtain ⟨facts, -⟩ := facts (cap := fun _ => 0) (mk := PortfolioAttempt.markIf (·.c != 0)) wf d ran
     have member := List.getElem_mem lt
     have size := (facts.market _ member).1.2.1

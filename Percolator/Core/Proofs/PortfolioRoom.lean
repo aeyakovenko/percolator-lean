@@ -14,7 +14,7 @@ namespace Percolator.Core.Proofs.PortfolioRoom
 open LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslArith LeanSVM.Verify.DslArithU128 Percolator
 open Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio Percolator.Core.Proofs.Settle
 open Percolator.Core.Proofs.Portfolio Percolator.Core.Impl.PortfolioWalk
-open Percolator.Core.Proofs.PortfolioWritten (whole settle_whole)
+open Percolator.Core.Proofs.PortfolioWritten (lastClose spent_rest whole settle_whole)
 open LeanSVM.Verify.PassedWalk (State)
 
 /-- The limits of one position and its market. -/
@@ -378,22 +378,32 @@ theorem pay_fits {s : State} {m : Seen} {l : Place}
   exact ⟨_, _, h, rfl⟩
 
 theorem payOrClose_fits {s : State} {m : Seen} {l : Place} {r : UInt64 × UInt64 × Position}
-    (h : (settleAndPayOne s.a s.c (whole m s.d)).eval = .ok r)
-    (closes : r.2.2.debt ≠ 0 → ∃ q', (close r.2.2).eval = .ok q') : ∃ v, (payOrClose s m l).eval = .ok v := by
+    (h : (settleAndPayOne s.a 0 (whole m s.d)).eval = .ok r)
+    (closes : ∃ v, (lastClose s m l r.2.2).eval = .ok v) : ∃ v, (payOrClose s m l).eval = .ok v := by
   obtain ⟨f, p, q, h'⟩ := of_whole ⟨r, h⟩
   obtain rfl := Except.ok.inj (h.symm.trans (settle_whole (slot := s.d) h').1)
   dsimp only at closes
+  obtain ⟨v, done⟩ := closes
+  simp only [lastClose, spent_rest, Scalar.eval_ok_bind] at done
+  obtain ⟨t, isThin, done⟩ := done
   simp only [payOrClose, Scalar.eval_ok_bind]
-  suffices rest : ∃ v, (Scalar.ite (q.debt = 0) (Scalar.pure (paid s m l f p q)) _).eval = .ok v by
+  suffices rest : ∃ v, (Scalar.ite (q.debt == 0 && !t) (Scalar.pure (paid s m l f s.c q)) _).eval = .ok v by
     obtain ⟨v, rest⟩ := rest
-    exact ⟨v, _, h', rest⟩
-  rw [Scalar.eval_ite]
-  by_cases none : q.debt = 0
-  · rw [decide_eq_true none]
+    exact ⟨v, _, h', t, isThin, rest⟩
+  rw [Scalar.eval_ite] at done ⊢
+  by_cases keep : (q.debt == 0 && !t) = true
+  · rw [ite_eq_left keep]
     exact ⟨_, rfl⟩
-  · rw [decide_eq_false none]
-    obtain ⟨c, h2⟩ := closes none
-    simp only [Bool.false_eq_true, ↓reduceIte, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
-    exact ⟨_, c, h2, rfl⟩
+  rw [ite_eq_right keep] at done ⊢
+  simp only [Scalar.eval_ok_bind] at done ⊢
+  obtain ⟨buffer, added, c, closed, done⟩ := done
+  suffices rest : ∃ v, (Scalar.ite (q.debt == 0 && !c.terms.active) (Scalar.pure (paid s m l f s.c q)) _).eval =
+      .ok v by
+    obtain ⟨v, rest⟩ := rest
+    exact ⟨v, buffer, added, c, closed, rest⟩
+  rw [Scalar.eval_ite]
+  split
+  · exact ⟨_, rfl⟩
+  · exact ⟨_, rfl⟩
 
 end Percolator.Core.Proofs.PortfolioRoom

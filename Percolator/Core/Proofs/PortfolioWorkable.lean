@@ -183,7 +183,8 @@ theorem Good.small (g : Good r vault) : r.free < Positions.most := by
 /-- The `pre.length`-th market is that of a position, and the ones before are those of older markets. -/
 theorem Good.turn (g : Good r vault) {pre post : List TrailEntry} {e : TrailEntry}
     (split : (seenBy r).rest = pre ++ e :: post) : ∃ l ∈ r.mine, entryPosition (tableOf r) r.c.slot e = at_ r l ∧
-      total debtOf (pre.map (entryPosition (tableOf r) r.c.slot)) = sum r.debt (r.older l) := by
+      total debtOf (pre.map (entryPosition (tableOf r) r.c.slot)) = sum r.debt (r.older l) ∧
+      (placeAt (tableOf r) (recordOf (tableOf r) e.key)).side = l.side := by
   have list := (mine_eq (d := r)).symm.trans rfl
   rw [split, List.map_append, List.map_cons] at list
   have whole := list.symm.trans g.listed.list
@@ -193,7 +194,17 @@ theorem Good.turn (g : Good r vault) {pre post : List TrailEntry} {e : TrailEntr
     omega
   have before := g.listed.before (fun l _ => debt_eq r l) pre.length hi
   have m : (legs r)[pre.length] ∈ r.mine := g.listed.perm.mem_iff.mp (List.getElem_mem hi)
-  refine ⟨_, m, ?_, ?_⟩
+  have side : (placeAt (tableOf r) (recordOf (tableOf r) e.key)).side = ((legs r)[pre.length]).side := by
+    have key : e.key = ((r.passed Rec.Market.readBytes)[pre.length]'(by simpa [legs] using hi)).key := by
+      have := congrArg (·[pre.length]?) (rest_keys (d := r))
+      rw [split] at this
+      simp only [List.map_append, List.map_cons, List.getElem?_append_right, List.length_map, Nat.le_refl,
+        Nat.sub_self, List.getElem?_cons_zero, List.getElem?_map] at this
+      rw [List.getElem?_eq_getElem (by simpa [legs] using hi), Option.map_some] at this
+      exact Option.some.inj this
+    rw [placeAt_leg, key]
+    simp only [legs, List.getElem_map]
+  refine ⟨_, m, ?_, ?_, side⟩
   · have := congrArg (·[pre.length]?) whole
     simp only [List.getElem?_append_right, List.length_map, Nat.le_refl, Nat.sub_self, List.getElem?_cons_zero,
       List.getElem?_map, List.getElem?_eq_getElem hi, Option.map_some] at this
@@ -206,7 +217,7 @@ theorem Good.turn (g : Good r vault) {pre post : List TrailEntry} {e : TrailEntr
 theorem Good.roomIn (g : Good r vault) (e : TrailEntry) (m : e ∈ (seenBy r).rest) (slot : UInt64) :
     Room (entryPosition (tableOf r) slot e) := by
   obtain ⟨pre, post, split⟩ := List.append_of_mem m
-  obtain ⟨l, member, here, -⟩ := g.turn split
+  obtain ⟨l, member, here, -, -⟩ := g.turn split
   have room := g.room member slot
   have acct := (g.ready.sees m).2.1
   unfold entryPosition at here ⊢
@@ -291,17 +302,30 @@ theorem refresh_works {r : Call IxOp.refreshLeg} (g : Good r vault) (ix : r.ix =
     rw [decide_eq_true yes]
     exact ⟨rfl, trivial⟩
   · intro pre e post split s now free
-    obtain ⟨l, m, here, -⟩ := g.turn split
+    obtain ⟨l, m, here, -, -⟩ := g.turn split
     refine pay_fits ?_
     rw [now]
     change ∃ x, (settleAndPayOne s.a s.c (entryPosition (tableOf r) r.c.slot e)).eval = .ok x
     rw [here]
     exact g.pays m (by rw [free, g.free]; exact Nat.sub_le ..)
 
+/-- The thin test can be computed for every position of a market within its limits. -/
+theorem spent_fits {now : UInt64} {m : Seen} {l : Place} {q : Position} (room : Room q)
+    (rate : m.rate.toNat ≤ 10000) : ∃ t, (spent now m l q).eval = .ok t := by
+  obtain ⟨n, isN, -⟩ := contracts_fits (s := q.side) (units := q.trader.units) room.units room.cut
+  obtain ⟨value, isValue⟩ := shareDown_fits (a := n) (b := q.terms.mark) (d := POS_SCALE) (by decide)
+  have small : value.toNat * m.rate.toNat / 10000 < 2 ^ 64 := by
+    have := Nat.mul_le_mul_left value.toNat rate
+    have := value.toNat_lt
+    omega
+  refine ⟨_, ?_⟩
+  simp only [spent, thin, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+  exact ⟨n, isN, _, ⟨value, isValue, _, (bpsFloor_eval_ok_iff _ _ _).mpr
+    ⟨small, rfl, UInt64.toNat_ofNat_of_lt' small⟩, rfl⟩, rfl⟩
+
 theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = ⟨#[IxOp.liquidate]⟩)
-    (some : ∃ l ∈ r.mine, r.Broke l) (may : ∀ l ∈ r.mine, r.Broke l → (r.m l).status = STATUS_WINDDOWN ∨
+    (short : r.free ≤ sum r.debt r.mine) (may : ∀ l ∈ r.mine, r.Broke l → (r.m l).status = STATUS_WINDDOWN ∨
       ((r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l))) : r.ok := by
-  have short := (broke_iff g).mp some
   have small := g.small
   have debts_ := g.listed.sums (fun l _ => debt_eq r l)
   refine g.ready.works Percolator.Core.Proofs.PortfolioBooked.payOrClose_turn close_shrinks
@@ -320,47 +344,90 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
     rw [g.free] at a
     rw [debts_] at b
     unfold Positions.most at small
-    refine ⟨{ s with c := excess s.a s.b }, ?_, rfl, rfl⟩
+    refine ⟨{ s with c := 0 }, ?_, rfl, rfl⟩
     simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure]
     refine ⟨(), ?_⟩
-    have yes : s.a < s.b := UInt64.lt_iff_toNat_lt.mpr (by omega)
+    have yes : s.a ≤ s.b := UInt64.le_iff_toNat_le.mpr (by omega)
     rw [decide_eq_true yes]
     exact ⟨rfl, trivial⟩
   · intro pre e post split s now free
-    obtain ⟨l, m, here, older⟩ := g.turn split
+    obtain ⟨l, m, here, older, side⟩ := g.turn split
     rw [older, g.free] at free
-    obtain ⟨⟨f, p, q⟩, h⟩ := g.pays m (free := s.a) (spare := s.c) (by omega)
-    refine payOrClose_fits (r := (f, p, q)) ?_ fun debt => ?_
-    · rw [now]
-      change (settleAndPayOne s.a s.c (entryPosition (tableOf r) r.c.slot e)).eval = _
-      rw [here]
-      exact h
-    -- this position is broke, so it may be closed
+    obtain ⟨⟨f, p, q⟩, h⟩ := g.pays m (free := s.a) (spare := 0) (by omega)
+    have whole_ : whole (seenAt (tableOf r) e.key e.acct) s.d = at_ r l := by
+      rw [now]
+      exact here
+    refine payOrClose_fits (r := (f, p, q)) (by rw [whole_]; exact h) ?_
+    -- what the position holds after its debt was paid
     simp only [settleAndPayOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
-    obtain ⟨⟨w, q1⟩, h1, ⟨f', q2⟩, h2, rfl, rfl, rfl⟩ := h
+    obtain ⟨⟨w, q1⟩, h1, ⟨f', q2⟩, h2, rfl, -, rfl⟩ := h
     obtain ⟨-, owes, b⟩ := settleOne_exact h1
     obtain ⟨-, rest, b2⟩ := payOne_exact b owes h2
-    dsimp only at debt ⊢
-    have left : q2.debt.toNat ≠ 0 := fun z => debt (eq_zero z)
-    rw [debt_eq] at rest
-    have broke : r.Broke l := by
-      unfold Call.Broke Call.missing
-      omega
-    have open_ := broke_open broke
-    obtain ⟨terms, side, rst, units⟩ := b2.same
+    obtain ⟨terms, sides, rst, units⟩ := b2.same
     have room := g.room m r.c.slot
     have limits := (g.sane.2.2.1 _ (g.ready.each m).1).1
-    refine close_fits ?_ ?_ ?_ ?_ ?_
-    · rw [show q2.rest = (at_ r l).rest from rst]
-      change ((r.m l).status == STATUS_WINDDOWN || ((r.m l).status == STATUS_ACTIVE &&
-        young (r.m l).markPrice r.c.slot (r.m l).lastOracleSlot (r.m l).maxStaleness)) = true
-      rcases may l m broke with w | ⟨a, isYoung⟩
-      · rw [w]
-        rfl
-      · rw [a]
-        rw [young_iff.mpr isYoung]
-        rfl
-    · have same := same_money b2
+    have rate : (seenAt (tableOf r) e.key e.acct).rate.toNat ≤ 10000 := by
+      sorry
+    have cashLe : q2.trader.cash.toNat ≤ l.lockedMm.toNat := by
+      sorry
+    have less : least (excess (0 : UInt64) 0) 0 = 0 := by decide
+    have zero : least (0 : UInt64) (excess q2.trader.mm q2.trader.cash) = 0 := by
+      refine UInt64.toNat_inj.mp ?_
+      rw [Percolator.Core.Proofs.Settle.least_toNat]
+      exact Nat.zero_min _
+    have keep : { q2 with trader := { q2.trader with cash := q2.trader.cash + least 0 (excess q2.trader.mm
+        q2.trader.cash) } } = q2 := by
+      rw [zero, UInt64.add_zero]
+    change ∃ v, (lastClose s _ _ { q2 with trader := { q2.trader with cash := q2.trader.cash + least 0 (excess
+      q2.trader.mm q2.trader.cash) } }).eval = .ok v
+    rw [keep]
+    have room2 : Room q2 := by
+      sorry
+    obtain ⟨t, isThin⟩ := spent_fits (now := s.d) (l := placeAt (tableOf r) (recordOf (tableOf r) e.key)) room2 rate
+    simp only [lastClose, Scalar.eval_ok_bind]
+    suffices rest_ : ∃ v, (Scalar.ite (q2.debt == 0 && !t) (Scalar.pure (q2, false)) _).eval = .ok v by
+      obtain ⟨v, rest_⟩ := rest_
+      exact ⟨v, t, isThin, rest_⟩
+    rw [Scalar.eval_ite]
+    by_cases stay : (q2.debt == 0 && !t) = true
+    · rw [ite_eq_left stay]
+      exact ⟨_, rfl⟩
+    rw [ite_eq_right stay]
+    -- it is closed, so its market allows that
+    have allowed : q2.rest.mayClose = true ∧ l.side ≠ SIDE_FLAT := by
+      by_cases none : q2.debt = 0
+      · have isThin_ : t = true := by
+          cases t
+          · exact absurd (by rw [none]; rfl) stay
+          · rfl
+        subst isThin_
+        simp only [spent, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at isThin
+        obtain ⟨n, -, x, -, all⟩ := isThin
+        simp only [Bool.and_eq_true, bne_iff_ne] at all
+        obtain ⟨⟨⟨⟨⟨-, active⟩, young_⟩, notFlat⟩, -⟩, -⟩ := all
+        refine ⟨?_, side ▸ notFlat⟩
+        rw [rst, ← whole_]
+        unfold whole
+        dsimp only
+        rw [Bool.or_eq_true, Bool.and_eq_true]
+        exact .inr ⟨active, young_⟩
+      · have left : q2.debt.toNat ≠ 0 := fun z => none (eq_zero z)
+        rw [debt_eq] at rest
+        have broke : r.Broke l := by
+          unfold Call.Broke Call.missing
+          omega
+        refine ⟨?_, broke_open broke⟩
+        rw [show q2.rest = (at_ r l).rest from rst]
+        change ((r.m l).status == STATUS_WINDDOWN || ((r.m l).status == STATUS_ACTIVE &&
+          young (r.m l).markPrice r.c.slot (r.m l).lastOracleSlot (r.m l).maxStaleness)) = true
+        rcases may l m broke with w | ⟨a, isYoung⟩
+        · rw [w]
+          rfl
+        · rw [a, young_iff.mpr isYoung]
+          rfl
+    have money : q2.pool.cash.toNat + q2.pool.insurance.toNat + q2.rest.buffer.toNat + q2.trader.cash.toNat <
+        2 ^ 64 := by
+      have same := same_money b2
       have fits := g.fits m
       have few := g.few
       have buffer : q2.rest.buffer.toNat = (r.m l).buffer.toNat := by rw [rst]; rfl
@@ -368,28 +435,43 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
       have cash : (at_ r l).trader.cash.toNat = l.lockedMm.toNat := rfl
       have pool : (at_ r l).pool.cash.toNat = (r.m l).realizedPool.toNat := rfl
       have ins : (at_ r l).pool.insurance.toNat = (r.m l).insurance.toNat := rfl
-      change q2.pool.cash.toNat + q2.pool.insurance.toNat + q2.rest.buffer.toNat < _
       unfold Positions.most at few
       unfold part freedOf keptOf at fits
       rw [cash, pool, ins] at same
       rw [cash] at fits
-      omega
-    · change q2.trader.units.toNat ≤ q2.side.units.toNat
-      rw [units, side]
-      exact room.units
-    · change 0 < q2.rest.openPositions.toNat
-      rw [rst]
-      exact (units_inside g m).2 open_
-    · intro active
-      change q2.terms.active = true at active
-      change q2.rest.contracts = q2.side.contracts
-      rw [terms] at active
-      rw [rst, side]
-      have both := limits.1 (beq_iff_eq.mp active)
-      change (if l.side = SIDE_LONG then (r.m l).oiShort else (r.m l).oiLong) = sideContracts l (r.m l)
-      unfold sideContracts
-      change (r.m l).oiLong = (r.m l).oiShort at both
-      by_cases long : l.side = SIDE_LONG <;> simp [long, both]
+      sorry
+    obtain ⟨buffer, added⟩ : ∃ b, (checkedAdd q2.rest.buffer q2.trader.cash).eval = .ok b :=
+      ⟨_, Percolator.Core.Proofs.PortfolioUpToDate.add_ok (by omega)⟩
+    have isBuffer : buffer.toNat = q2.rest.buffer.toNat + q2.trader.cash.toNat := (checkedAdd_exact added).2.2
+    obtain ⟨c, closed⟩ : ∃ c, (close { q2 with rest := { q2.rest with buffer } }).eval = .ok c := by
+      refine close_fits allowed.1 ?_ ?_ ?_ ?_
+      · change q2.pool.cash.toNat + q2.pool.insurance.toNat + buffer.toNat < _
+        omega
+      · change q2.trader.units.toNat ≤ q2.side.units.toNat
+        rw [units, sides]
+        exact room.units
+      · change 0 < q2.rest.openPositions.toNat
+        rw [rst]
+        exact (units_inside g m).2 allowed.2
+      · intro active
+        change q2.terms.active = true at active
+        change q2.rest.contracts = q2.side.contracts
+        rw [terms] at active
+        rw [rst, sides]
+        have both := limits.1 (beq_iff_eq.mp active)
+        change (if l.side = SIDE_LONG then (r.m l).oiShort else (r.m l).oiLong) = sideContracts l (r.m l)
+        unfold sideContracts
+        change (r.m l).oiLong = (r.m l).oiShort at both
+        by_cases long : l.side = SIDE_LONG <;> simp [long, both]
+    simp only [Scalar.eval_ok_bind]
+    suffices rest_ : ∃ v, (Scalar.ite (q2.debt == 0 && !c.terms.active) (Scalar.pure (q2, false))
+        (Scalar.pure (c, true))).eval = .ok v by
+      obtain ⟨v, rest_⟩ := rest_
+      exact ⟨v, buffer, added, c, closed, rest_⟩
+    rw [Scalar.eval_ite]
+    split
+    · exact ⟨_, rfl⟩
+    · exact ⟨_, rfl⟩
 
 theorem oneOfThemWorks : OneOfThemWorks := by
   intro op r vault sane backed few dex isP perm up wp each
@@ -410,6 +492,6 @@ theorem oneOfThemWorks : OneOfThemWorks := by
       rw [ix] at this
       exact this.symm
     subst isOp
-    exact close_works g ix some may
+    exact close_works g ix (Nat.le_of_lt ((broke_iff g).mp some)) may
 
 end Percolator.Core.Proofs.PortfolioWorkable

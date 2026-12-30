@@ -84,7 +84,8 @@ theorem spent_rest (now : UInt64) (m : Seen) (l : Place) (q : Position) (r : Res
 /-- **Second pass of the closing call**: one position. -/
 theorem payOrClose_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (payOrClose s m l).eval = .ok w) :
     ∃ free spare q q' shut, (settleAndPayOne s.a 0 (whole m s.d)).eval = .ok (free, spare, q) ∧
-      (lastClose s m l q).eval = .ok (q', shut) ∧ Writes s m l free shut q' w ∧ spare = 0 := by
+      (lastClose s m l q).eval = .ok (q', shut) ∧ Writes s m l free shut q' w ∧ spare = 0 ∧
+      w.spare = (if shut then s.c + 1 else s.c) := by
   simp only [payOrClose, Scalar.eval_ok_bind] at h
   obtain ⟨⟨free, spare, q⟩, h1, thinLock, isThin, h⟩ := h
   obtain ⟨h2, -⟩ := settle_whole (slot := s.d) h1
@@ -101,7 +102,8 @@ theorem payOrClose_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay
   rw [Scalar.eval_ite] at h
   by_cases keep : (q.debt == 0 && !thinLock) = true
   · rw [ite_eq_left keep] at h
-    refine ⟨_, false, h2, ⟨thinLock, isThin, ?_⟩, stays w (Except.ok.inj h).symm, zero⟩
+    refine ⟨_, false, h2, ⟨thinLock, isThin, ?_⟩, stays w (Except.ok.inj h).symm, zero,
+      (Except.ok.inj h) ▸ rfl⟩
     rw [Scalar.eval_ite, ite_eq_left keep]
     rfl
   · rw [ite_eq_right keep] at h
@@ -110,7 +112,8 @@ theorem payOrClose_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay
     rw [Scalar.eval_ite] at h
     by_cases ends : (q.debt == 0 && !c.terms.active) = true
     · rw [ite_eq_left ends] at h
-      refine ⟨_, false, h2, ⟨thinLock, isThin, ?_⟩, stays w (Except.ok.inj h).symm, zero⟩
+      refine ⟨_, false, h2, ⟨thinLock, isThin, ?_⟩, stays w (Except.ok.inj h).symm, zero,
+        (Except.ok.inj h) ▸ rfl⟩
       rw [Scalar.eval_ite, ite_eq_right keep]
       simp only [Scalar.eval_ok_bind]
       refine ⟨buffer, added, c, closes, ?_⟩
@@ -118,7 +121,7 @@ theorem payOrClose_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay
       rfl
     · rw [ite_eq_right ends] at h
       obtain rfl := Except.ok.inj h
-      refine ⟨c, true, h2, ⟨thinLock, isThin, ?_⟩, ?_, zero⟩
+      refine ⟨c, true, h2, ⟨thinLock, isThin, ?_⟩, ?_, zero, rfl⟩
       · rw [Scalar.eval_ite, ite_eq_right keep]
         simp only [Scalar.eval_ok_bind]
         refine ⟨buffer, added, c, closes, ?_⟩
