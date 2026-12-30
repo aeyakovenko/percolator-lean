@@ -370,7 +370,7 @@ theorem withdraw : ApartOpStep IxOp.withdrawCollateral :=
       unfold PortfolioOf portfolioAt
       rw [there]
       exact ⟨owner.trans g.pid, stays.2.2.trans was.2.2.1,
-        Proofs.Withdraw.capital_marker (p.pflAfter done) was.2.2.2, dexNew⟩
+        Proofs.Withdraw.capital_marker (p.pflAfter done) was.2.1, dexNew⟩
     have signs : (portfolioAt call.c call.pfl.key).owner ∈ call.sg := by
       have owner : (portfolioAt call.c call.pfl.key).owner = call.owner.key := p.linked.ownerIs
       exact owner ▸ p.signed

@@ -384,7 +384,7 @@ theorem withdraw_owes (d : Audit.Withdraw.Call) (ok : d.ok) (dex k : Pubkey)
     have dex' : (portfolioAt d.after d.pfl.key).dex = (portfolioAt d.c d.pfl.key).dex := by
       change d.pfl.after.dex = d.pfl.before.dex
       rw [now]
-    exact .positions_ old.2.1 old.2.2.1 old.2.2.2 owner size (Withdraw.capital_marker new old.2.2.2) dex'
+    exact .positions_ old.2.1 old.2.2.1 old.2.2.2 owner size (Withdraw.capital_marker new old.2.1) dex'
       (due_of same index_)
   · exact .token ok p.paid.destination.2.1 (p.paid.destinationBytes.2.1.trans p.paid.destination.2.1)
   · exact .token ok p.paid.source.2.1 (p.paid.sourceBytes.2.1.trans p.paid.source.2.1)

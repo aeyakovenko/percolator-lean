@@ -179,7 +179,7 @@ theorem withdraw_record (d : Withdraw.Call) (ok : d.ok) :
   obtain ⟨p⟩ : Nonempty (Withdraw.Did d) := ⟨Withdraw.did ok⟩
   have new := p.pflAfter ok
   have only := (Withdraw.yourFreeMoneyPays d ok).2.1
-  refine ⟨?_, ?_, only.2.2.trans was.2.2.1, Withdraw.capital_marker new was.2.2.2⟩
+  refine ⟨?_, ?_, only.2.2.trans was.2.2.1, Withdraw.capital_marker new was.2.1⟩
   · rw [only.2.1]
     exact was.1
   · rw [only.2.1]

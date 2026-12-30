@@ -1,6 +1,7 @@
 import Percolator.Core.Proofs.PortfolioSane
 import Percolator.Core.Proofs.PortfolioWorks
 import Percolator.Core.Proofs.MoneyFits
+import Percolator.Core.Proofs.PortfolioUpToDate
 
 /-! # Refresh and Op 12: one of the two calls always works (sentence 15) -/
 namespace Percolator.Core.Proofs.PortfolioWorkable
@@ -9,7 +10,10 @@ open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator
 open Percolator.Core.Audit (positionIn sideContracts sideUnits)
 open Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio
 open Percolator.Core.Proofs.Portfolio Percolator.Core.Proofs.PortfolioLegs
-open Percolator.Core.Proofs.PortfolioBooked (mine tableOf)
+open Percolator.Core.Proofs.PortfolioBooked (mine tableOf placeAt recordOf seenAt)
+open Percolator.Core.Proofs.PortfolioWritten (whole lastClose)
+open LeanSVM.Verify.DslArith
+open Percolator.Core.Impl.PortfolioWalk (spent Seen Place)
 open Percolator.Core.Proofs.PortfolioAttempt (seenBy)
 open Percolator.Core.Proofs.PortfolioRoom Percolator.Core.Proofs.PortfolioPasses Percolator.Core.Proofs.PortfolioWorks
 open Percolator.Core.Audit.PortfolioText.Call (sum)
@@ -271,8 +275,8 @@ theorem refresh_works {r : Call IxOp.refreshLeg} (g : Good r vault) (ix : r.ix =
     exact none l m broke
   have small := g.small
   have debts_ := g.listed.sums (fun l _ => debt_eq r l)
-  refine g.ready.works Percolator.Core.Proofs.PortfolioBooked.pay_turn pure_shrinks
-    Impl.PortfolioProgram.refresh.wellFormed ?_ ?_ ?_ (g.roomIn) ?_ ?_ ?_
+  refine g.ready.works (marks := fun _ => false) Percolator.Core.Proofs.PortfolioBooked.pay_turn pure_shrinks
+    (by rw [← PortfolioKeeps.no_mark]; exact Impl.PortfolioProgram.refresh.wellFormed) ?_ ?_ ?_ (g.roomIn) ?_ ?_ ?_
   · exact refresh_start
   · rw [ix]
     decide
@@ -310,17 +314,17 @@ theorem refresh_works {r : Call IxOp.refreshLeg} (g : Good r vault) (ix : r.ix =
     exact g.pays m (by rw [free, g.free]; exact Nat.sub_le ..)
 
 /-- The thin test can be computed for every position of a market within its limits. -/
-theorem spent_fits {now : UInt64} {m : Seen} {l : Place} {q : Position} (room : Room q)
+theorem spent_fits {now : UInt64} {m : Seen} {l : Place} {q : Position}
+    (inside : q.trader.units.toNat ≤ q.side.units.toNat) (cut : q.side.contracts.toNat ≤ q.side.units.toNat)
     (rate : m.rate.toNat ≤ 10000) : ∃ t, (spent now m l q).eval = .ok t := by
-  obtain ⟨n, isN, -⟩ := contracts_fits (s := q.side) (units := q.trader.units) room.units room.cut
+  obtain ⟨n, isN, -⟩ := contracts_fits (s := q.side) (units := q.trader.units) inside cut
   obtain ⟨value, isValue⟩ := shareDown_fits (a := n) (b := q.terms.mark) (d := POS_SCALE) (by decide)
   have small : value.toNat * m.rate.toNat / 10000 < 2 ^ 64 := by
     have := Nat.mul_le_mul_left value.toNat rate
     have := value.toNat_lt
     omega
-  refine ⟨_, ?_⟩
   simp only [spent, thin, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
-  exact ⟨n, isN, _, ⟨value, isValue, _, (bpsFloor_eval_ok_iff _ _ _).mpr
+  exact ⟨_, n, isN, _, ⟨value, isValue, _, (bpsFloor_eval_ok_iff _ _ _).mpr
     ⟨small, rfl, UInt64.toNat_ofNat_of_lt' small⟩, rfl⟩, rfl⟩
 
 theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = ⟨#[IxOp.liquidate]⟩)
@@ -367,9 +371,18 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
     have room := g.room m r.c.slot
     have limits := (g.sane.2.2.1 _ (g.ready.each m).1).1
     have rate : (seenAt (tableOf r) e.key e.acct).rate.toNat ≤ 10000 := by
-      sorry
-    have cashLe : q2.trader.cash.toNat ≤ l.lockedMm.toNat := by
-      sorry
+      have member : e ∈ (seenBy r).rest := by
+        rw [split]
+        exact List.mem_append_right _ List.mem_cons_self
+      obtain ⟨key, acct, -⟩ := g.ready.sees member
+      have market : Limits (Rec.Market.readBytes (r.c.acctOrEmpty e.key).data) :=
+        (g.sane.2.2.1 _ (g.ready.market key)).1
+      obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, move, -⟩ := market
+      have few := UInt64.le_iff_toNat_le.mp move
+      have facts_ := (seen_facts (placeAt (tableOf r) (recordOf (tableOf r) e.key)) e.acct.data).2.2.2.2
+      unfold seenAt
+      rw [facts_, Percolator.Core.Proofs.Settle.least_toNat, acct]
+      exact Nat.le_trans (Nat.min_le_right ..) (Nat.le_trans few (by decide))
     have less : least (excess (0 : UInt64) 0) 0 = 0 := by decide
     have zero : least (0 : UInt64) (excess q2.trader.mm q2.trader.cash) = 0 := by
       refine UInt64.toNat_inj.mp ?_
@@ -381,9 +394,8 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
     change ∃ v, (lastClose s _ _ { q2 with trader := { q2.trader with cash := q2.trader.cash + least 0 (excess
       q2.trader.mm q2.trader.cash) } }).eval = .ok v
     rw [keep]
-    have room2 : Room q2 := by
-      sorry
-    obtain ⟨t, isThin⟩ := spent_fits (now := s.d) (l := placeAt (tableOf r) (recordOf (tableOf r) e.key)) room2 rate
+    obtain ⟨t, isThin⟩ := spent_fits (now := s.d) (l := placeAt (tableOf r) (recordOf (tableOf r) e.key)) (q := q2)
+      (by rw [units, sides]; exact room.units) (by rw [sides]; exact room.cut) rate
     simp only [lastClose, Scalar.eval_ok_bind]
     suffices rest_ : ∃ v, (Scalar.ite (q2.debt == 0 && !t) (Scalar.pure (q2, false)) _).eval = .ok v by
       obtain ⟨v, rest_⟩ := rest_
@@ -439,9 +451,12 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
       unfold part freedOf keptOf at fits
       rw [cash, pool, ins] at same
       rw [cash] at fits
-      sorry
+      have lock := b2.lock
+      have owed : r.debt l = lossOf (at_ r l) - l.lockedMm.toNat := by rw [← debt_eq]; rfl
+      have kept : keptOf (at_ r l) = Min.min (l.lockedMm.toNat - lossOf (at_ r l)) (needOf (at_ r l)) := rfl
+      omega
     obtain ⟨buffer, added⟩ : ∃ b, (checkedAdd q2.rest.buffer q2.trader.cash).eval = .ok b :=
-      ⟨_, Percolator.Core.Proofs.PortfolioUpToDate.add_ok (by omega)⟩
+      ⟨_, Percolator.Core.Proofs.Portfolio.add_ok (by omega)⟩
     have isBuffer : buffer.toNat = q2.rest.buffer.toNat + q2.trader.cash.toNat := (checkedAdd_exact added).2.2
     obtain ⟨c, closed⟩ : ∃ c, (close { q2 with rest := { q2.rest with buffer } }).eval = .ok c := by
       refine close_fits allowed.1 ?_ ?_ ?_ ?_

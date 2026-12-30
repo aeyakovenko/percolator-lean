@@ -129,7 +129,7 @@ theorem withdraw_keeps (d : Audit.Withdraw.Call) (ok : d.ok) (dex : Pubkey)
       unfold share
       rw [same]
     have full : positions d.after d.pfl.key ≠ [] → positions d.c d.pfl.key ≠ [] := fun has => same ▸ has
-    exact .samePositions old.2.1 old.2.2.1 old.2.2.2 owner size (Withdraw.capital_marker new old.2.2.2) dex' shares
+    exact .samePositions old.2.1 old.2.2.1 old.2.2.2 owner size (Withdraw.capital_marker new old.2.1) dex' shares
       full
   · exact .token ok p.paid.destination.2.1 (p.paid.destinationBytes.2.1.trans p.paid.destination.2.1)
   · exact .token ok p.paid.source.2.1 (p.paid.sourceBytes.2.1.trans p.paid.source.2.1)
