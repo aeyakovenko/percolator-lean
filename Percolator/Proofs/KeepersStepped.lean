@@ -49,12 +49,20 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
   have sane : Sane r.c pid dex := hpid ▸ hdex ▸ h.2
   obtain ⟨frame, outside, marketBytes⟩ := refresh_frame h
   obtain ⟨-, isP, -⟩ := Percolator.Core.Proofs.PortfolioRan.wholePortfolio r (.inl rfl) h
-  obtain ⟨headerOnly, isP', -⟩ := Percolator.Core.Proofs.PortfolioSane.headerStays r (.inl rfl) h
+  obtain ⟨headerOnly, -, sameMark, isP', -⟩ := Percolator.Core.Proofs.PortfolioSane.headerStays r (.inl rfl) h
   rw [hpid, hdex] at isP isP'
   obtain ⟨L, A, table⟩ := refresh_table h
   have notBroke (l) (m : l ∈ r.mine) : ¬ r.Broke l :=
     Percolator.Core.Proofs.PortfolioMoney.brokeIsRefused r rfl h l m
   have covered := (Percolator.Core.Proofs.PortfolioMoney.refresh_each h).1
+  have notSpent (l) : ¬ r.Spent l := fun spent =>
+    absurd spent.1 (show IxOp.refreshLeg ≠ IxOp.liquidate by decide)
+  have notGoes (l) (m : l ∈ r.mine) : ¬ r.Goes l := fun goes =>
+    goes.elim (fun broke => notBroke l m broke.2) (notSpent l)
+  have headerWhole : OnlySums r.h r.h' := by
+    have same : r.h' = { r.h' with bankrupt := r.h.bankrupt } := by rw [← sameMark notGoes]
+    rw [same]
+    exact headerOnly
   obtain ⟨p, hp⟩ : ∃ p, p = r.portfolio.key := ⟨_, rfl⟩
   rw [← hp] at isP isP' isP0 room ⊢
   have mineP : r.mine = positions r.c p := by rw [hp]; rfl
@@ -111,7 +119,7 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
   have movedNow (k : Pubkey) (out : k ∉ add S p) : OnlyMoneyMoved (marketAt r.c k) (marketAt r.after k) := by
     by_cases hit : ∃ l ∈ r.mine, l.market = k
     · obtain ⟨l, m, rfl⟩ := hit
-      exact ((positionsStay r (.inl rfl) h).1 l m (notBroke l m)).1
+      exact ((positionsStay r (.inl rfl) h).1 l m (notBroke l m) (notSpent l)).1
     · have same : r.after.acctOrEmpty k = r.c.acctOrEmpty k :=
         outside k (hp ▸ (notS k out).2) fun l m e => hit ⟨l, m, e⟩
       unfold marketAt OnlyMoneyMoved
@@ -329,7 +337,7 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
     have mem : L[i] ∈ r.mine := table.perm.mem_iff.mp (List.getElem_mem hi)
     by_cases done : r.Done (slot r.c p j)
     · exact .inl ⟨done, (isA.symm).trans (table.gone i hi ha (.inr (isL ▸ done)))⟩
-    · have now := table.stays i hi ha (notBroke _ mem) (isL ▸ done)
+    · have now := table.stays i hi ha (notGoes _ mem) (isL ▸ done)
       have a : A[i] = slot r.after p j := isA
       have b : L[i] = slot r.c p j := isL
       rw [a, b] at now
@@ -696,7 +704,7 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
     rw [h', mine', sum_mine] at locked totalMm totalIm
     refine ⟨isP', ?_, fun j lt t => (leNow j lt t).1, fun j lt t s => (leNow j lt t).2.2 s,
       fun j lt => (slotsNow j lt).1, fun j lt t => (slotsNow j lt).2 t, ?_, capitalNow, locked, totalMm, totalIm⟩
-    · have only : OnlySums r.h (portfolioAt r.after p) := h' ▸ headerOnly
+    · have only : OnlySums r.h (portfolioAt r.after p) := h' ▸ headerWhole
       have was : r.h = portfolioAt r.c p := by
         change portfolioAt r.c r.portfolio.key = _
         rw [← hp]

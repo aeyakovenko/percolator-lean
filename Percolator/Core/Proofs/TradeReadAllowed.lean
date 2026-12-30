@@ -66,7 +66,7 @@ theorem inLimits_of {m : Rec.Market} (limits : Limits m) : InLimits (termsOf m) 
   have i : m.imBps.toNat ≤ 10000 := UInt64.le_iff_toNat_le.mp im
   have top : max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat ≤ 10 ^ 23 :=
     Nat.le_trans value (by decide)
-  refine ⟨⟨Nat.le_trans o i, i, ?_⟩, order, UInt64.le_iff_toNat_le.mp floor, UInt64.le_iff_toNat_le.mp mark,
+  refine ⟨⟨Nat.le_trans o i, i, ?_⟩, order, UInt64.le_iff_toNat_le.mp floor.2, UInt64.le_iff_toNat_le.mp mark,
     ⟨UInt64.le_iff_toNat_le.mp l3, l5, UInt64.le_iff_toNat_le.mp l1, ?_⟩,
     UInt64.le_iff_toNat_le.mp l4, l6, UInt64.le_iff_toNat_le.mp l2, ?_⟩
   · change m.maxFrontBps.toUInt64.toNat ≤ _

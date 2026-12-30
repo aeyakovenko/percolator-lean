@@ -157,7 +157,7 @@ theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d
     | portfolio =>
       refine .portfolio takes.1 after.1 takes.2 ?_
       have gained : Rec.Portfolio.readBytes d.goal.new.data = { Rec.Portfolio.readBytes d.goal.old.data with
-          capital := (Rec.Portfolio.readBytes d.goal.old.data).capital + d.amount } := got
+          capital := (Rec.Portfolio.readBytes d.goal.old.data).capital + d.amount, bankrupt := 0 } := got
       have dexSame : (Rec.Portfolio.readBytes d.goal.new.data).dex = (Rec.Portfolio.readBytes d.goal.old.data).dex := by
         rw [gained]
       exact dexSame.trans takes.2

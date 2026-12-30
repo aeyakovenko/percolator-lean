@@ -36,7 +36,7 @@ def coreMarket : ChainAcct :=
     (Percolator.Rec.Market.kLongOff.toNat, u64 K_ZERO), (Percolator.Rec.Market.kShortOff.toNat, u64 K_ZERO),
     (Percolator.Rec.Market.insuranceAuthOff.toNat, key authority),
     (Percolator.Rec.Market.premiumEwmaOff.toNat, u64 PREM_ZERO),
-    (Percolator.Rec.Market.fundingOwedOff.toNat, u64 PREM_ZERO)], false⟩
+    (Percolator.Rec.Market.fundingOwedOff.toNat, u64 PREM_ZERO), (Percolator.Rec.Market.minMmOff.toNat, u64 1)], false⟩
 
 def start : Chain :=
   { chain [adapterAccount data, coreMarket, ⟨core, systemProgId, 1, ⟨⟨[]⟩⟩, true⟩,

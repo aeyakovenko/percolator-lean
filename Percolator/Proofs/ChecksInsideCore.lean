@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Audit.ChecksInside
 import Percolator.Core.Proofs.InitDex
 import Percolator.Core.Proofs.CreateMarket
@@ -62,7 +63,7 @@ theorem coreChecksInside : CoreChecksInside := by
   refine .table _ _ fun r member => ?_
   simp only [Core.rows, List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · have is : initDexEntry = exactly InitDexAcc.count initDexBody Err.invalidArgument := rfl
     rw [is, Core.Proofs.InitDex.body_eq]
     exact .exactly _ _ (.signed _ _ _ _ fun signer now => Core.Proofs.InitDex.bounded signer now)
@@ -96,5 +97,6 @@ theorem coreChecksInside : CoreChecksInside := by
   · exact row _ _ _ (unrolled fun _ => DslEvent.verifiedBody_eq ..) (Core.Audit.PayIn.bounded .buffer)
   · exact row _ _ _ Core.Audit.PotPayout.bufferEntry_eq (Core.Audit.PotPayout.bounded .buffer)
   · exact row _ _ _ Core.Audit.OwnerOps.marketEntry_eq Core.Audit.OwnerOps.market_bounded
+  · exact row _ _ _ Core.Audit.CloseEmptiedText.entry_eq_ Core.Audit.CloseEmptiedText.bounded
 
 end Percolator

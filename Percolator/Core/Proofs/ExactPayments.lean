@@ -57,7 +57,7 @@ theorem payIn_keeps {kind : Goal} (d : Audit.PayIn.Call kind) (ok : d.ok) (dex :
   · cases kind with
     | portfolio =>
       have gained : Rec.Portfolio.readBytes d.goal.new.data = { Rec.Portfolio.readBytes d.goal.old.data with
-          capital := (Rec.Portfolio.readBytes d.goal.old.data).capital + d.amount } := got
+          capital := (Rec.Portfolio.readBytes d.goal.old.data).capital + d.amount, bankrupt := 0 } := got
       have places : ∀ j < 8, positionIn (d.after.acctOrEmpty d.goal.key).data j =
           positionIn (d.c.acctOrEmpty d.goal.key).data j := fun j within => legs rfl j within
       have same : positions d.after d.goal.key = positions d.c d.goal.key := by
@@ -129,7 +129,7 @@ theorem withdraw_keeps (d : Audit.Withdraw.Call) (ok : d.ok) (dex : Pubkey)
       unfold share
       rw [same]
     have full : positions d.after d.pfl.key ≠ [] → positions d.c d.pfl.key ≠ [] := fun has => same ▸ has
-    exact .samePositions old.2.1 old.2.2.1 old.2.2.2 owner size (Withdraw.capital_marker new old.2.1) dex' shares
+    exact .samePositions old.2.1 old.2.2.1 old.2.2.2 owner size (Withdraw.capital_marker new old.2.2.1) dex' shares
       full
   · exact .token ok p.paid.destination.2.1 (p.paid.destinationBytes.2.1.trans p.paid.destination.2.1)
   · exact .token ok p.paid.source.2.1 (p.paid.sourceBytes.2.1.trans p.paid.source.2.1)

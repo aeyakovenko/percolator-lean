@@ -68,7 +68,7 @@ theorem needed_le (l : Rec.Leg) (m : Rec.Market) (bps : UInt64) (limits : Limits
     split
     · omega
     · omega
-  have floor := UInt64.le_iff_toNat_le.mp minm
+  have floor := UInt64.le_iff_toNat_le.mp minm.2
   unfold marginNeeded
   dsimp only
   split

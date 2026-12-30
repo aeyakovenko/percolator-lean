@@ -132,7 +132,7 @@ theorem Good.room (g : Good r vault) {l : Rec.Leg} (m : l ∈ r.mine) (slot : UI
     unfold sideContracts sideUnits
     have maxOi : MAX_OI.toNat = 10 ^ 13 := rfl
     split <;> (unfold Call.m; omega)
-  refine ⟨(held g.sane g.isP m).1, ?_, ?_, (units_inside g m).1, oi.2.1, oi.2.2, ?_, ?_, ?_, floor⟩
+  refine ⟨(held g.sane g.isP m).1, ?_, ?_, (units_inside g m).1, oi.2.1, oi.2.2, ?_, ?_, ?_, floor.2⟩
   · change l.lockedMm.toNat + (r.m l).realizedPool.toNat + (r.m l).insurance.toNat + (r.m l).buffer.toNat < _
     omega
   · change (r.m l).maxFrontBps.toUInt64.toNat ≤ _

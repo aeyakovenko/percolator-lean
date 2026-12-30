@@ -109,7 +109,7 @@ def Limits (m : Rec.Market) : Prop :=
   max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat ≤ MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat ∧
   (m.liqFeeBps ≤ m.mmBps ∧ m.mmBps ≤ m.imBps) ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧
   m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
-  m.minMm ≤ MAX_MKT_NOTIONAL ∧ m.maxMoveBps ≤ 1500 ∧ m.markPrice ≤ MAX_PRICE ∧
+  (0 < m.minMm ∧ m.minMm ≤ MAX_MKT_NOTIONAL) ∧ m.maxMoveBps ≤ 1500 ∧ m.markPrice ≤ MAX_PRICE ∧
   (Funding.premium m).natAbs ≤ Funding.top m ∧
   -- owed: at most what the last price update left (80 hours), and the time from it to the last trade
   (Funding.owed m).natAbs ≤ Funding.top m * (SLOTS_PER_8H.toNat * 10 +

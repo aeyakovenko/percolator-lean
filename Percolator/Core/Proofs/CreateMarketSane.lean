@@ -91,14 +91,14 @@ theorem sane_new {c c' : Chain} {pid dex new : Pubkey} (sane : Sane c pid dex)
 theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle : Pubkey) (numbered : number ≠ 0) :
     Limits (marketOf ⟨t, number, dex, oracle⟩ now) := by
   have mm := gap s
-  obtain ⟨-, one, im, -, move, -, -, -, minMm, -, -, fee, front, -, -, -, keys, -⟩ := s
+  obtain ⟨-, one, im, -, move, -, -, least, minMm, -, -, fee, front, -, -, -, keys, -⟩ := s
   have front' := UInt64.le_iff_toNat_le.mp front
   change _ ≤ 10000 at front'
   have zero (x : UInt64) : (0 : UInt64) ≤ x := UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)
   have premium (n : Nat) : ((PREM_ZERO.toNat : Int) - PREM_ZERO.toNat).natAbs ≤ n := by
     rw [Int.sub_self]
     exact Nat.zero_le _
-  refine ⟨fun _ => rfl, zero _, zero _, zero _, zero _, zero _, zero _, ?_, ?_, im, fee, ?_, minMm, move, zero _,
+  refine ⟨fun _ => rfl, zero _, zero _, zero _, zero _, zero _, zero _, ?_, ?_, im, fee, ?_, ⟨least, minMm⟩, move, zero _,
     premium _, premium _, fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩,
     fun _ => rfl, fun _ => ⟨.inl rfl, .inl rfl⟩, keys, numbered, .inl rfl, fun _ => rfl, zero _⟩
   · exact Nat.zero_le _
