@@ -203,7 +203,7 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
     unfold TradeDone.purseOf
     rfl
   have rate : h.m.liqFeeBps.toNat ≤ 10 ^ 4 := by
-    obtain ⟨-, -, -, -, -, -, -, -, ⟨fee, order⟩, top, -⟩ := sane.limits _ isM
+    obtain ⟨-, -, -, -, -, -, -, -, ⟨fee, order, -⟩, top, -⟩ := sane.limits _ isM
     exact UInt64.le_iff_toNat_le.mp (UInt64.le_trans fee (UInt64.le_trans order top))
   have mark : 0 < (termsOf h.m).mark := UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun e =>
     priced (UInt64.toNat_inj.mp e))
