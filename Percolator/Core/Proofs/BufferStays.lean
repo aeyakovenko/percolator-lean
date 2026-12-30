@@ -1,6 +1,7 @@
 import Percolator.Core.Impl.PotPayout
 import Percolator.Core.Proofs.Position
 import Percolator.Core.Audit.Positions
+import Percolator.Core.Audit.ExactCounts
 
 /-! # The buffer rule of one call
 
@@ -8,10 +9,12 @@ What the program's `bufferStays` asks is the page's `asks`, and one call keeps e
 set_option autoImplicit false
 
 namespace Percolator.Core.Proofs.BufferStays
-open LeanSVM LeanSVM.Verify LeanSVM.Verify.DslArith Percolator Percolator.Core.Impl Percolator.Core.Audit.Positions
+open LeanSVM LeanSVM.Verify LeanSVM.Verify.DslArith Percolator Percolator.Core.Impl
+open Percolator.Core.Audit Percolator.Core.Audit.Positions
 
-theorem rule_iff (v : PotPayout.Seen) (m : Rec.Market) (rest : UInt64) (price : v.mark = m.markPrice)
-    (long : v.longs = m.oiLong) (short : v.shorts = m.oiShort) (share : v.stayBps = m.minBufferBps) :
+theorem rule_iff (v : PotPayout.Seen) (m : Rec.Market) (rest : UInt64) (price : v.backing.mark = m.markPrice)
+    (long : v.backing.longs = m.oiLong) (short : v.backing.shorts = m.oiShort)
+    (share : v.backing.stayBps = m.minBufferBps) :
     (PotPayout.bufferStays v rest).eval = .ok () ↔ asks m ≤ rest.toNat ∧ worth m ≤ most := by
   have larger : (Settle.greatest m.oiLong m.oiShort).toNat = max m.oiLong.toNat m.oiShort.toNat := by
     unfold Settle.greatest
@@ -43,6 +46,43 @@ theorem rule_iff (v : PotPayout.Seen) (m : Rec.Market) (rest : UInt64) (price : 
         Audit.divUp (worth m * m.minBufferBps.toNat) BPS_DEN.toNat :=
       UInt64.toNat_ofNat_of_lt' (by have := rest.toNat_lt; unfold UInt64.size; omega)
     exact ⟨_, ⟨_, hw, by rw [hn, hw]⟩, UInt64.le_iff_toNat_le.mpr (by omega)⟩
+
+private theorem sum_zero : ∀ {l : List Nat}, (∀ n ∈ l, n = 0) → l.sum = 0
+  | [], _ => rfl
+  | a :: l, all => by
+    rw [List.sum_cons, all a (List.mem_cons_self ..), sum_zero fun n m => all n (List.mem_cons_of_mem _ m)]
+
+private theorem of_sum_zero : ∀ {l : List Nat}, l.sum = 0 → ∀ n ∈ l, n = 0
+  | a :: l, z, n, m => by
+    rw [List.sum_cons] at z
+    rcases List.mem_cons.mp m with rfl | m
+    · omega
+    · exact of_sum_zero (l := l) (by omega) n m
+
+/-- No position open, no contract open, so nothing is asked: in every state with exact counts and within the limits.
+    Every state that the program made is one (`Exact.reached_exact_of`, `reached_sane`). -/
+theorem nothing_asked {c : Chain} {pid dex k : Pubkey} (sane : Sane c pid dex)
+    (exact_ : Percolator.Core.Audit.Exact.ExactCounts c pid dex) (is : MarketOf c pid dex k)
+    (closed : (marketAt c k).activeLegs = 0) : asks (marketAt c k) = 0 := by
+  obtain ⟨⟨ps, -, -, -, counted⟩, -⟩ := exact_
+  obtain ⟨long, short, legs⟩ := counted k is
+  have none (side : UInt8) (open_ : SIDE_FLAT ≠ side) : heldIn c ps k (units side) = 0 := by
+    have z : heldIn c ps k (fun l => if l.side = SIDE_FLAT then 0 else 1) = 0 := by rw [legs, closed]; rfl
+    unfold heldIn at z ⊢
+    refine sum_zero fun n m => ?_
+    obtain ⟨p, mem, rfl⟩ := List.mem_map.mp m
+    refine sum_zero fun n m => ?_
+    obtain ⟨l, has, rfl⟩ := List.mem_map.mp m
+    have flat := of_sum_zero (of_sum_zero z _ (List.mem_map.mpr ⟨p, mem, rfl⟩)) _ (List.mem_map.mpr ⟨l, has, rfl⟩)
+    have flat : l.side = SIDE_FLAT := Decidable.byContradiction fun h => by simp [h] at flat
+    exact ite_eq_right (flat ▸ open_)
+  have limits := (sane.2.2.1 k is).1
+  obtain ⟨-, -, -, oiLong, oiShort, -⟩ := limits
+  have rawLong : (marketAt c k).rawBasisLong.toNat = 0 := long.symm.trans (none SIDE_LONG (by decide))
+  have rawShort : (marketAt c k).rawBasisShort.toNat = 0 := short.symm.trans (none SIDE_SHORT (by decide))
+  have a : (marketAt c k).oiLong.toNat = 0 := by have := UInt64.le_iff_toNat_le.mp oiLong; omega
+  have b : (marketAt c k).oiShort.toNat = 0 := by have := UInt64.le_iff_toNat_le.mp oiShort; omega
+  simp [asks, worth, a, b, Audit.divUp]
 
 /-- One call. `b`, `b'`: the buffer before and after, `a`, `a'`: what the positions ask. A call takes `paid` for broke
     positions, or nothing. If it takes something of its own, what is left is at least what they ask. -/

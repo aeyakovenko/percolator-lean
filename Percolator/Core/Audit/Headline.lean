@@ -63,7 +63,7 @@ What Op 23 can cost a user of the PropAMM: `Matchers/Audit/PropAmmWithCore`.
 NOT OURS: whether settings, fees and capital are enough for a real asset, including a price that runs away faster than
 `maxMoveBps` lets the market follow.
 LEAVING: a market's settings never change. Its buffer key may take out the buffer at any time, above the market's share
-of the open positions' worth, and all of it once no contract is open. Its insurance key may
+of the open positions' worth, and all of it once no position is open. Its insurance key may
 take out insurance at any time, as far as the market does not need it for the gains it owes (NO RUG), and all that is
 not lent once the market is resolved.
 A trader reduces at the mark at any time if somebody takes the other side, or claims after the wind-down, or,
