@@ -282,3 +282,4 @@ w137-likeshape
 w137-asked
 wrefuse-stand
 w137-samevalue
+wrefuse-loop
