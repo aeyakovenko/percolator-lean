@@ -1,6 +1,6 @@
 import Percolator.Core.Proofs.Portfolio
 
-/-! # What closing the broke positions does, proved for every input that it accepts -/
+/-! # Debts that free money does not pay, and what closing one position does -/
 namespace Percolator.Core.Proofs.Portfolio
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith
@@ -32,66 +32,6 @@ theorem payAll_ok {l : List Position} : ∀ {free free' : UInt64} {r : List Posi
     dsimp only at *
     simp only [debts, List.map_cons, List.sum_cons, missing] at c ⊢
     exact ⟨by omega, by rw [b, d, a]⟩
-
-/-- Exactly the positions with an unpaid debt are closed. All others stay as they are. -/
-theorem closeBroke_ok {l : List Position} : ∀ {r : List Position}, (closeBroke l).eval = .ok r →
-    ∃ h : r.length = l.length, ∀ (i : Nat) (hi : i < l.length),
-      (l[i].debt = 0 → r[i] = l[i]) ∧ (l[i].debt ≠ 0 → (close l[i]).eval = .ok r[i]) := by
-  induction l with
-  | nil =>
-    intro r h
-    obtain rfl := Except.ok.inj h
-    exact ⟨rfl, fun i hi => absurd hi (Nat.not_lt_zero i)⟩
-  | cons q l ih =>
-    intro r h
-    simp only [closeBroke, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
-    obtain ⟨q1, h1, r1, h2, rfl⟩ := h
-    obtain ⟨e, f⟩ := ih h2
-    refine ⟨congrArg (· + 1) e, fun i hi => ?_⟩
-    match i with
-    | 0 =>
-      by_cases hq : q.debt = 0
-      · rw [Scalar.eval_ite, decide_eq_true hq] at h1
-        exact ⟨fun _ => (Except.ok.inj h1).symm, fun hn => absurd hq hn⟩
-      · rw [Scalar.eval_ite, decide_eq_false hq] at h1
-        exact ⟨fun hn => absurd hn hq, fun _ => h1⟩
-    | i + 1 => exact f i (Nat.lt_of_succ_lt_succ hi)
-
-/-- The closing call works only if somebody is broke, and leaves no free money. -/
-theorem closeAll_ok {free free' : UInt64} {l r : List Position} (h : (closeAll free l).eval = .ok (free', r)) :
-    free' = 0 ∧ ∃ w s p, (settleAll ⟨free, 0⟩ l).eval = .ok (w, s) ∧ (payAll w.free s).eval = .ok (free', p) ∧
-      p.map (·.debt.toNat) = missing w.free.toNat s ∧ (∃ q ∈ p, q.debt ≠ 0) ∧ (closeBroke p).eval = .ok r := by
-  simp only [closeAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
-  obtain ⟨⟨w, s⟩, h1, u, h2, ⟨f, p⟩, h3, r1, h4, rfl, rfl⟩ := h
-  have hd := settleAll_debts h1
-  have hw := UInt64.lt_iff_toNat_lt.mp (require_ok h2)
-  obtain ⟨a, b⟩ := payAll_ok h3
-  have z : (0 : UInt64).toNat = 0 := rfl
-  dsimp only at *
-  refine ⟨UInt64.toNat_inj.mp (by omega), w, s, p, h1, h3, b, ?_, h4⟩
-  have total : ∀ (l : List Position) (n : Nat), n < debts l → 0 < (missing n l).sum := by
-    intro l
-    induction l with
-    | nil => intro n hn; exact absurd hn (Nat.not_lt_zero n)
-    | cons q l ih =>
-      intro n hn
-      simp only [debts, List.map_cons, List.sum_cons, missing] at hn ⊢
-      by_cases hq : n < q.debt.toNat
-      · omega
-      · have := ih (n - q.debt.toNat) (by unfold debts; omega)
-        omega
-  have pos := total s w.free.toNat (by omega)
-  rw [← b] at pos
-  apply Classical.byContradiction
-  intro hn
-  have all : ∀ q ∈ p, q.debt = 0 := fun q hq => Classical.byContradiction fun h => hn ⟨q, hq, h⟩
-  have : (p.map (·.debt.toNat)).sum = 0 := by
-    rw [List.sum_eq_zero_iff_forall_eq_nat]
-    intro x hx
-    obtain ⟨q, hq, rfl⟩ := List.mem_map.mp hx
-    rw [all q hq]
-    rfl
-  omega
 
 /-! ### What closing one position does to its market -/
 

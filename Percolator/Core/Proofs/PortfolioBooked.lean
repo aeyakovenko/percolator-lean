@@ -5,7 +5,7 @@ import Percolator.Core.Proofs.PortfolioAttempt
 # A successful refresh or mode 0 books what the pure steps compute
 
 `PortfolioAttempt` says which accounts a successful call has. Here the numbers come in: the call reads one `Position`
-for each passed market, and what it writes is the result of `refreshAll` or `closeAll` for the list of them.
+for each passed market, and what it writes is the result of `refreshAll`, or for mode 0 of the walk that closes, for the list of them.
 -/
 set_option autoImplicit false
 namespace Percolator.Core.Proofs.PortfolioBooked

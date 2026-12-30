@@ -4,8 +4,8 @@ import Percolator.Core.Proofs.PortfolioWalk
 /-! # What the two calls write is what the pure steps compute
 
 `payOrClose` hands on single numbers, because the compiler cannot hand on a whole `Position`. Here they are put
-together again: one pass of the walk over a position is one turn of `Portfolio.walk`, and `walk` is `refreshAll` and
-`closeAll` (`refreshWalk_iff`, `closeWalk_iff`). -/
+together again: one pass of the walk over a position is one turn of `Portfolio.walk`, and for the refresh `walk` is
+`refreshAll` (`refreshWalk_iff`). -/
 namespace Percolator.Core.Proofs.PortfolioWritten
 
 open LeanSVM.Verify.Query LeanSVM.Verify.DslArith LeanSVM.Verify.PassedWalk

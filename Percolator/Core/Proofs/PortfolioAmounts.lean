@@ -526,23 +526,4 @@ theorem refreshAll_exact {free free' : UInt64} {l r : List Position} (h : (refre
   rw [amount, lock, mm, left, lacks]
   rfl
 
-/-- **Closing in plain numbers.** The free money does not cover all debts, and nothing of it is left. A position with a
-    missing part is closed, every other one is as `paid_exact` says. -/
-theorem closeAll_exact {free free' : UInt64} {l r : List Position} (h : (closeAll free l).eval = .ok (free', r)) :
-    freeOf free l < total debtOf l ∧ free' = 0 ∧ ∃ same : r.length = l.length, ∀ (i : Nat) (hi : i < l.length),
-      ∃ q : Position, q.debt.toNat = missingOf free l i hi ∧
-        BookedTo l[i] q (lossOf l[i] - missingOf free l i hi) (keptOf l[i]) ∧
-        (q.debt = 0 → r[i] = q) ∧ (q.debt ≠ 0 → (close q).eval = .ok r[i]) := by
-  obtain ⟨none, w, s, t, h1, h2, -, broke, h3⟩ := closeAll_ok h
-  obtain ⟨isFree, -, left, len, each⟩ := paid_exact h1 h2
-  obtain ⟨len', closed⟩ := closeBroke_ok h3
-  refine ⟨?_, none, len'.trans len, fun i hi => ?_⟩
-  · refine Nat.lt_of_not_le fun enough => ?_
-    obtain ⟨q, member, owes⟩ := broke
-    obtain ⟨i, hi, rfl⟩ := List.mem_iff_getElem.mp member
-    refine owes (eq_zero ((each i (len ▸ hi)).1.trans (missing_none enough _ _)))
-  · obtain ⟨debt, b⟩ := each i hi
-    obtain ⟨stays, closes⟩ := closed i (len ▸ hi)
-    exact ⟨t[i], debt, b, stays, closes⟩
-
 end Percolator.Core.Proofs.Portfolio
