@@ -259,7 +259,8 @@ theorem turn {g g' : Walk.Done} {e : TrailEntry} (size : g.table.size = 904)
   cases one
   rw [inUse_eq] at used
   rw [recMarket_eq] at key
-  have both := row_eq (cap := cap) (marks := marks) (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words) j v
+  have both := row_eq (cap := cap) (marks := marks) (len := len) (chk := chk) (dec := dec) (comp := comp) (words :=
+      words) j v
   have table : g'.table = put g.table (row (136 + j * 96) v) := by
     cases h
     exact (applyWords_eq _ _).trans (congrArg (put g.table) both)
@@ -298,7 +299,8 @@ structure Turned (comp : State → Seen → Place → Scalar Written) (g g' : Wa
   still : (∀ p < es.length, positionIn g'.table (js p) = positionIn g.table (js p)) → g'.table = g.table
 
 theorem turned : ∀ (es : List TrailEntry) {g g' : Walk.Done}, g.table.size = 904 → (es.map (·.key)).Nodup →
-    es.foldlM (walk len chk dec comp words cap (markIf marks)).writeStep g = .ok g' → ∃ state js, Turned comp g g' es state js
+    es.foldlM (walk len chk dec comp words cap (markIf marks)).writeStep g = .ok g' → ∃ state js,
+        Turned comp g g' es state js
   | [], g, _, size, _, h => by
     cases h
     exact ⟨fun _ => g.state, fun _ => 0, rfl, rfl, size, ⟨[], by simp, rfl, fun _ m => nomatch m⟩,
@@ -415,14 +417,18 @@ structure After (comp : State → Seen → Place → Scalar Written) (cap : Stat
   still : Rec.Portfolio.readBytes t' = Rec.Portfolio.readBytes t → (∀ j < 8, positionIn t' j = positionIn t j) → t' = t
 
 theorem table_after (wf : (walk len chk dec comp words cap (markIf marks)).WellFormed) (d : Attempt entry op 2)
-    (ran : RanCalling ((walk len chk dec comp words cap (markIf marks)).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
+    (ran : RanCalling ((walk len chk dec comp words cap (markIf marks)).entry getClockSlot) d.c d.metas d.sg d.ix d.pid
+        d.committed
       d.calls) (ok : d.ok) :
     ∃ s1 state js, (seenBy d).rest.foldlM ((walk len chk dec comp words cap (markIf marks)).lookOne (tableOf d))
-        ((walk len chk dec comp words cap (markIf marks)).start (byteArrayReadU64 (tableOf d) Rec.Portfolio.capitalOff.toNat) d.c.slot) =
+        ((walk len chk dec comp words cap (markIf marks)).start (byteArrayReadU64 (tableOf d)
+            Rec.Portfolio.capitalOff.toNat) d.c.slot) =
           .ok s1 ∧ (dec s1).eval = .ok (state 0) ∧
-      After comp cap marks (d.passed Rec.Market.readBytes) (tableOf d) (d.after.acctOrEmpty (d.key 1)).data state js := by
+      After comp cap marks (d.passed Rec.Market.readBytes) (tableOf d) (d.after.acctOrEmpty (d.key 1)).data state js :=
+          by
   obtain ⟨facts, -⟩ := facts wf d ran
-  obtain ⟨out, saw, -, evaluated, wrote, keys, olds, once, -⟩ := (walk len chk dec comp words cap (markIf marks)).attempt wf d ran
+  obtain ⟨out, saw, -, evaluated, wrote, keys, olds, once, -⟩ := (walk len chk dec comp words cap (markIf
+      marks)).attempt wf d ran
   have size : (tableOf d).size = 904 := facts.pfl.2.1
   have after := eval_afterChecks evaluated
   rw [saw.acct, ← d.key_eq saw] at after
@@ -441,10 +447,13 @@ theorem table_after (wf : (walk len chk dec comp words cap (markIf marks)).WellF
       im.toNat = summed g.table (·.cachedIm) := by
     have value {off : UInt64} {f : Rec.Leg → UInt64} {v : UInt64} (same : ∀ j, byteArrayReadU64 g.table
         ((walk len chk dec comp words cap (markIf marks)).recAt j + off.toNat) = f (positionIn g.table j))
-        (h : (if ((List.range (walk len chk dec comp words cap (markIf marks)).table.count.toNat).map fun j => (byteArrayReadU64 g.table
+        (h : (if ((List.range (walk len chk dec comp words cap (markIf marks)).table.count.toNat).map fun j =>
+            (byteArrayReadU64 g.table
           ((walk len chk dec comp words cap (markIf marks)).recAt j + off.toNat)).toNat).sum < 2 ^ 64 then
-          .ok (UInt64.ofNat ((List.range (walk len chk dec comp words cap (markIf marks)).table.count.toNat).map fun j =>
-            (byteArrayReadU64 g.table ((walk len chk dec comp words cap (markIf marks)).recAt j + off.toNat)).toNat).sum)
+          .ok (UInt64.ofNat ((List.range (walk len chk dec comp words cap (markIf marks)).table.count.toNat).map fun j
+              =>
+            (byteArrayReadU64 g.table ((walk len chk dec comp words cap (markIf marks)).recAt j +
+                off.toNat)).toNat).sum)
           else .error Err.arithmeticOverflow : Except UInt64 UInt64) = .ok v) : v.toNat = summed g.table f := by
       refine (sum_ok h).trans (congrArg List.sum (List.map_congr_left fun j _ => ?_))
       rw [same]

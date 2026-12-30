@@ -62,7 +62,8 @@ structure Checked (x : Query.Inputs (Fin 2)) : Prop where
   data : chk.eval x = .ok ()
 
 theorem read_ok {x : Query.Inputs (Fin 2)} {a : UInt64}
-    (h : (guardedRead (walk len chk dec comp words cap mk).specs Err.invalidAccountData (walk len chk dec comp words cap mk).distinct
+    (h : (guardedRead (walk len chk dec comp words cap mk).specs Err.invalidAccountData (walk len chk dec comp words cap
+        mk).distinct
       (walk len chk dec comp words cap mk).read).eval x = .ok a) :
     Checked (chk := chk) x ∧ a = byteArrayReadU64 (x.acct 1).data Rec.Portfolio.capitalOff.toNat := by
   obtain ⟨sat, -, read⟩ := (guardedRead_eval_ok_iff ..).mp h
@@ -102,7 +103,8 @@ theorem admit_ok {x : Query.Inputs (Fin 2)} {e : TrailEntry}
   split at h
   · cases h
   obtain ⟨_, check, h⟩ := ok_bind h
-  have sat := (AccountSpec.check_eval_ok_iff (l := len.toNat) none (walk len chk dec comp words cap mk).passed _).mp check
+  have sat := (AccountSpec.check_eval_ok_iff (l := len.toNat) none (walk len chk dec comp words cap mk).passed _).mp
+      check
   have tag : byteArrayReadU32 e.acct.data (0 : UInt64).toNat = Rec.Market.marker := sat.tag _ _ rfl
   refine ⟨sat.owner, sat.exactSize _ rfl, tag, sat.lamports rfl, sat.writable rfl, ?_⟩
   by_cases same : byteArrayReadPubkey e.acct.data Rec.Market.dexOff.toNat = x.key 0
@@ -135,7 +137,8 @@ theorem facts (wf : (walk len chk dec comp words cap mk).WellFormed) (d : Attemp
   obtain ⟨out, saw, -, evaluated, -, -, -, -, -⟩ := (walk len chk dec comp words cap mk).attempt wf d ran
   obtain ⟨-, admits, rising, -⟩ := Walk.eval_passed evaluated
   have checked : ∃ a, (guardedRead (walk len chk dec comp words cap mk).specs Err.invalidAccountData
-      (walk len chk dec comp words cap mk).distinct (walk len chk dec comp words cap mk).read).eval (seenBy d) = .ok a := by
+      (walk len chk dec comp words cap mk).distinct (walk len chk dec comp words cap mk).read).eval (seenBy d) = .ok a
+          := by
     unfold Walk.eval at evaluated
     dsimp only at evaluated
     split at evaluated
@@ -320,7 +323,8 @@ theorem eval_afterChecks {x : Query.Inputs (Fin 2)} {slot : UInt64} {o : List (P
   split at h
   · cases h
   obtain ⟨a, read, h⟩ := ok_bind h
-  obtain ⟨-, rfl⟩ := read_ok (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words) (cap := cap) (mk := mk) read
+  obtain ⟨-, rfl⟩ := read_ok (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words) (cap := cap) (mk :=
+      mk) read
   split at h
   · cases h
   split at h
@@ -343,8 +347,10 @@ theorem out_keys {x : Query.Inputs (Fin 2)} {slot : UInt64} {o : List (Pubkey ×
 
 /-- Two successful calls on the same state leave the same. -/
 theorem state_decides (wf : (walk len chk dec comp words cap mk).WellFormed) (d e : Attempt entry op 2)
-    (rd : RanCalling ((walk len chk dec comp words cap mk).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed d.calls)
-    (re : RanCalling ((walk len chk dec comp words cap mk).entry getClockSlot) e.c e.metas e.sg e.ix e.pid e.committed e.calls)
+    (rd : RanCalling ((walk len chk dec comp words cap mk).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
+        d.calls)
+    (re : RanCalling ((walk len chk dec comp words cap mk).entry getClockSlot) e.c e.metas e.sg e.ix e.pid e.committed
+        e.calls)
     (sane : Sane d.c d.pid (d.key 0)) (sane' : Sane e.c e.pid (e.key 0)) (chain : e.c = d.c)
     (pfl : e.key 1 = d.key 1) (okd : d.ok) (oke : e.ok) :
     ∀ k, e.after.acctOrEmpty k = d.after.acctOrEmpty k := by

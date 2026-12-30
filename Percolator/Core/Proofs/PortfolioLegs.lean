@@ -238,13 +238,15 @@ theorem legs_of (d : Attempt entry op 2) (sane : Sane d.c d.pid (d.key 0))
 
 /-- **The call reads exactly my positions**, in ascending market number, each with its market. -/
 theorem mine_legs (wf : (Impl.PortfolioWalk.walk len chk dec comp words cap mk).WellFormed) (d : Attempt entry op 2)
-    (ran : RanCalling ((Impl.PortfolioWalk.walk len chk dec comp words cap mk).entry getClockSlot) d.c d.metas d.sg d.ix d.pid
+    (ran : RanCalling ((Impl.PortfolioWalk.walk len chk dec comp words cap mk).entry getClockSlot) d.c d.metas d.sg d.ix
+        d.pid
       d.committed d.calls) (sane : Sane d.c d.pid (d.key 0)) :
     mine d = (legs d).map (fun l => positionOf l (marketAt d.c l.market) d.c.slot) ∧
     (legs d).Perm (positions d.c (d.key 1)) ∧ (legs d).Pairwise (fun a b => a.marketId < b.marketId) ∧
     (legs d).map (·.market) = (d.passed Rec.Market.readBytes).map (·.key) := by
   obtain ⟨facts, -⟩ := PortfolioAttempt.facts wf d ran
-  obtain ⟨once, -, -⟩ := (Impl.PortfolioWalk.walk len chk dec comp words cap mk).attempt_each wf d ran Rec.Market.readBytes
+  obtain ⟨once, -, -⟩ := (Impl.PortfolioWalk.walk len chk dec comp words cap mk).attempt_each wf d ran
+      Rec.Market.readBytes
   exact legs_of d sane facts.pfl (PortfolioAttempt.markets_perm wf d ran sane) once facts.rising
 
 /-- The positions before the `i`-th are the ones in older markets. -/

@@ -228,7 +228,8 @@ theorem Ready.admits {e : TrailEntry} (m : e ∈ (seenBy d).rest) :
       cases some
       change UInt64.ofNat e.acct.data.size = Rec.Market.size
       rw [acct, size, UInt64.ofNat_toNat] }
-  have check := (AccountSpec.check_eval_ok_iff (l := len.toNat) none (walk len chk dec comp words cap (markIf marks)).passed _).mpr sat
+  have check := (AccountSpec.check_eval_ok_iff (l := len.toNat) none (walk len chk dec comp words cap (markIf
+      marks)).passed _).mpr sat
   have back : byteArrayReadPubkey e.acct.data Rec.Market.dexOff.toNat = (seenBy d).key 0 := by
     rw [acct]
     exact dex
@@ -255,7 +256,8 @@ theorem Ready.up : (walk len chk dec comp words cap (markIf marks)).rising (seen
     exact bne_iff_ne.mpr (h.number a member)
   · exact List.pairwise_map.mpr (List.pairwise_map.mp h.rising)
 
-theorem Ready.count : (seenBy d).rest.length = (List.range (walk len chk dec comp words cap (markIf marks)).table.count.toNat).countP
+theorem Ready.count : (seenBy d).rest.length = (List.range (walk len chk dec comp words cap (markIf
+    marks)).table.count.toNat).countP
     ((walk len chk dec comp words cap (markIf marks)).inUse (tableOf d)) := by
   have a := congrArg List.length (rest_keys (d := d))
   rw [List.length_map, h.markets.length_eq, List.length_map] at a
@@ -265,7 +267,8 @@ theorem Ready.count : (seenBy d).rest.length = (List.range (walk len chk dec com
   exact List.countP_congr fun j _ => by rw [inUse_eq]; simp
 
 theorem Ready.reads (data : chk.eval (seenBy d) = .ok ()) :
-    (guardedRead (walk len chk dec comp words cap (markIf marks)).specs Err.invalidAccountData (walk len chk dec comp words cap (markIf marks)).distinct
+    (guardedRead (walk len chk dec comp words cap (markIf marks)).specs Err.invalidAccountData (walk len chk dec comp
+        words cap (markIf marks)).distinct
       (walk len chk dec comp words cap (markIf marks)).read).eval (seenBy d) =
         .ok (byteArrayReadU64 (tableOf d) Rec.Portfolio.capitalOff.toNat) := by
   refine (guardedRead_eval_ok_iff ..).mpr ⟨fun p m => ?_,
@@ -331,7 +334,8 @@ theorem mine_eq : (seenBy d).rest.map (entryPosition (tableOf d) d.c.slot) = min
     money that the turns before left. -/
 theorem Ready.works {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tally} (one : Turn comp cap last tally)
     (shrinks : Shrinks last) (wf : (walk len chk dec comp words cap (markIf marks)).WellFormed)
-    (runs : entry ACC_MEM_LO d.start = (walk len chk dec comp words cap (markIf marks)).entry getClockSlot ACC_MEM_LO d.start)
+    (runs : entry ACC_MEM_LO d.start = (walk len chk dec comp words cap (markIf marks)).entry getClockSlot ACC_MEM_LO
+        d.start)
     (length : len.toNat ≤ d.ix.size) (data : chk.eval (seenBy d) = .ok ())
     (room : ∀ e ∈ (seenBy d).rest, ∀ slot, Room (entryPosition (tableOf d) slot e)) (small : freeIn d < 2 ^ 64)
     (decides : ∀ s : State, s.d = d.c.slot → s.a.toNat = freeIn d →
@@ -374,12 +378,14 @@ theorem Ready.works {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tall
     (fun e m => ⟨h.names m, room e m⟩) (fun k hk used => h.covers hk used) written
   have sums : ∀ off ∈ (walk len chk dec comp words cap (markIf marks)).sums,
       ((List.range (walk len chk dec comp words cap (markIf marks)).table.count.toNat).map fun j =>
-        (byteArrayReadU64 g.table ((walk len chk dec comp words cap (markIf marks)).recAt j + off.toNat)).toNat).sum < 2 ^ 64 := by
+        (byteArrayReadU64 g.table ((walk len chk dec comp words cap (markIf marks)).recAt j + off.toNat)).toNat).sum < 2
+            ^ 64 := by
     have value {off : UInt64} {f : Rec.Leg → UInt64} (at_ : ∀ j, byteArrayReadU64 g.table
         ((walk len chk dec comp words cap (markIf marks)).recAt j + off.toNat) = f (positionIn g.table j))
         (fits : ∀ k < 8, (f (positionIn g.table k)).toNat ≤ marginMost) :
         ((List.range (walk len chk dec comp words cap (markIf marks)).table.count.toNat).map fun j =>
-          (byteArrayReadU64 g.table ((walk len chk dec comp words cap (markIf marks)).recAt j + off.toNat)).toNat).sum < 2 ^ 64 := by
+          (byteArrayReadU64 g.table ((walk len chk dec comp words cap (markIf marks)).recAt j + off.toNat)).toNat).sum <
+              2 ^ 64 := by
       refine Nat.lt_of_le_of_lt (Nat.le_of_eq ?_) (summed_fits fits)
       exact congrArg List.sum (List.map_congr_left fun j _ => by rw [at_])
     intro off m
@@ -389,11 +395,13 @@ theorem Ready.works {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tall
     · exact value (f := (·.lockedMm)) (fun j => by rw [Words.positionIn_eq]; rfl) fun k hk => (records k hk).1
     · exact value (f := (·.cachedMm)) (fun j => by rw [Words.positionIn_eq]; rfl) fun k hk => (records k hk).2.1
     · exact value (f := (·.cachedIm)) (fun j => by rw [Words.positionIn_eq]; rfl) fun k hk => (records k hk).2.2
-  have count := h.count (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words) (cap := cap) (marks := marks)
+  have count := h.count (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words) (cap := cap) (marks :=
+      marks)
   have few : (seenBy d).rest.length ≤ (walk len chk dec comp words cap (markIf marks)).max.toNat := by
     rw [count]
     exact Nat.le_trans List.countP_le_length (Nat.le_of_eq List.length_range)
-  obtain ⟨out, evaluated⟩ := eval_ok (walk len chk dec comp words cap (markIf marks)) (x := seenBy d) (slot := d.c.slot) length
+  obtain ⟨out, evaluated⟩ := eval_ok (walk len chk dec comp words cap (markIf marks)) (x := seenBy d) (slot :=
+      d.c.slot) length
     (h.reads data) few count (fun e m => h.admits m) h.up looked decided written sums
   refine (walk len chk dec comp words cap (markIf marks)).attempt_ok wf d runs ?_ evaluated
   rw [List.map_take]

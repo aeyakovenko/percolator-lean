@@ -251,7 +251,8 @@ theorem refresh_table {r : Call IxOp.refreshLeg} (h : r.Happened) : ∃ L A, Tab
   have wf' : (Impl.PortfolioWalk.walk 1 (do check ((← ixLen) == 1) Err.invalidInstructionData)
       (fun s => do
         Scalar.require (s.b ≤ s.a ∧ s.b ≠ Impl.Settle.most) PErr.insufficientMargin
-        return { s with c := excess s.a s.b }) Impl.PortfolioWalk.pay (fun w => Impl.PortfolioWalk.poolWords w .nil) (·.c)
+        return { s with c := excess s.a s.b }) Impl.PortfolioWalk.pay (fun w => Impl.PortfolioWalk.poolWords w .nil)
+            (·.c)
       (markIf fun _ => false)).WellFormed := by
     rw [← no_mark]
     exact wf

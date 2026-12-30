@@ -156,7 +156,8 @@ theorem refresh_each {r : Call IxOp.refreshLeg} (h : r.Happened) :
   obtain ⟨ok, sane⟩ := h
   have ran := PortfolioRan.refresh_ran ok
   have isP := (facts (cap := (·.c)) (mk := fun _ next => next) Impl.PortfolioProgram.refresh.wellFormed r ran).1.pfl
-  obtain ⟨list, perm, up, markets⟩ := mine_legs (cap := (·.c)) (mk := fun _ next => next) Impl.PortfolioProgram.refresh.wellFormed r ran sane
+  obtain ⟨list, perm, up, markets⟩ := mine_legs (cap := (·.c)) (mk := fun _ next => next)
+      Impl.PortfolioProgram.refresh.wellFormed r ran sane
   obtain ⟨free, res, computed, length, each⟩ := refresh_markets Impl.PortfolioProgram.refresh.wellFormed r ran ok
   have listed : Listed r (legs r) (mine r) := ⟨perm, up, list⟩
   obtain ⟨enough, -, size, booked⟩ := refreshAll_exact computed
@@ -559,7 +560,8 @@ theorem marketMoney : MarketMoney := by
   rcases which with isR | isC
   · cases isR
     obtain ⟨none, q, after, b⟩ := (refresh_each h).2 l member
-    have p := (same r h.2 (facts (cap := (·.c)) (mk := fun _ next => next) Impl.PortfolioProgram.refresh.wellFormed r (PortfolioRan.refresh_ran h.1)).1.pfl
+    have p := (same r h.2 (facts (cap := (·.c)) (mk := fun _ next => next) Impl.PortfolioProgram.refresh.wellFormed r
+        (PortfolioRan.refresh_ran h.1)).1.pfl
       member).paid
     obtain ⟨⟨cash, insurance, lent⟩, owed, -⟩ := b
     rw [p] at cash insurance lent owed
@@ -693,7 +695,8 @@ theorem othersInTheMarket : OthersInTheMarket := by
     · exact closedAtAYoungPrice r isC h l member broke
     · exact .inr thin.2.2.2.2
   obtain ⟨rfl, -⟩ := id isC
-  have isP := (facts (cap := fun _ => 0) (mk := Percolator.Core.Proofs.PortfolioAttempt.markIf (·.c != 0)) Impl.PortfolioProgram.closeBroken.wellFormed r (PortfolioRan.close_ran h.1)).1.pfl
+  have isP := (facts (cap := fun _ => 0) (mk := Percolator.Core.Proofs.PortfolioAttempt.markIf (·.c != 0))
+      Impl.PortfolioProgram.closeBroken.wellFormed r (PortfolioRan.close_ran h.1)).1.pfl
   have limits := (h.2.2.2.1 _ ((h.2.2.1 _ isP).2.2.2 l member).1).1
   obtain ⟨equal, oiL, oiS, -⟩ := limits
   obtain ⟨q, q', debt, b, cases⟩ := (close_each h isC).2 l member

@@ -619,7 +619,8 @@ theorem headerStays : HeaderStays := by
   intro op r which h
   obtain ⟨L, A, t⟩ := table which h
   obtain ⟨-, isP, perm, -⟩ := PortfolioRan.wholePortfolio r which h
-  refine ⟨t.header, t.mark.1, t.mark.2, (portfolio_iff which h _).mpr isP, fun a member => (market_iff which h _).mpr ?_⟩
+  refine ⟨t.header, t.mark.1, t.mark.2, (portfolio_iff which h _).mpr isP,
+      fun a member => (market_iff which h _).mpr ?_⟩
   obtain ⟨l, m, is⟩ := List.mem_map.mp (perm.mem_iff.mp (List.mem_map_of_mem member))
   exact is ▸ ((h.2.2.1 _ isP).2.2.2 l m).1
 
