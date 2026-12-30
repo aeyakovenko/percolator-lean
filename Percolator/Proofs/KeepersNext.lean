@@ -49,7 +49,7 @@ theorem refresh_frame {r : Call IxOp.refreshLeg} (h : r.Happened) :
     have now : r.after.acctOrEmpty a.key = a.new := by rw [isAt]; rfl
     refine ⟨fun same => ?_, ?_, ?_, fun i off => ?_⟩
     · have x := (each a member).1
-      have market := (Percolator.Core.Proofs.PortfolioAttempt.facts wf r ran).1.market a member
+      have market := (Percolator.Core.Proofs.PortfolioAttempt.facts (cap := (·.c)) (mk := fun _ next => next) wf r ran).1.market a member
       have size := market.1.2.1
       rw [same, isP.2.1] at size
       exact absurd size (by decide)

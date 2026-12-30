@@ -1,7 +1,7 @@
-import Percolator.Core.Proofs.CleanWord
 import Percolator.Core.Proofs.WithdrawRan
 import Percolator.Core.Proofs.PassedMarket
 import Percolator.Core.Proofs.MarketWrites
+import Percolator.Core.Proofs.CleanWord
 
 /-! Proofs of the promises in `Audit/WithdrawCollateral.lean` that say what a successful withdrawal did. -/
 namespace Percolator.Core.Proofs.Withdraw
@@ -13,28 +13,28 @@ open Percolator.Core.Impl Percolator.Core.Impl.Withdraw Percolator.Core.Impl.Wit
 /-- The portfolio after its free money was written. -/
 theorem capital_written {a : ByteArray} {v : UInt64} (size : a.size = Rec.Portfolio.accountSize.toNat) :
     Rec.Portfolio.readBytes (Words.put a [(104, v), (0, Rec.Portfolio.cleanWord)]) =
-      { Rec.Portfolio.readBytes a with bankrupt := 0, capital := v } :=
-  (CleanWord.cleaned (by rw [size]; decide) v).1
+      { Rec.Portfolio.readBytes a with capital := v, bankrupt := 0 } :=
+  (CleanWord.clean (size ▸ (by decide)) v).1
 
 theorem capital_marker {a b : ChainAcct} {v : UInt64}
     (new : b = { a with data := Words.put a.data [(104, v), (0, Rec.Portfolio.cleanWord)] })
     (size : a.data.size = Rec.Portfolio.accountSize.toNat) :
     byteArrayReadU32 b.data 0 = Rec.Portfolio.marker := by
   rw [new]
-  exact (CleanWord.cleaned (by rw [size]; decide) v).2
+  exact (CleanWord.clean (size ▸ (by decide)) v).2
 
 theorem capital_legs {a : ByteArray} {v : UInt64} (j : Nat) :
     Audit.positionIn (Words.put a [(104, v), (0, Rec.Portfolio.cleanWord)]) j = Audit.positionIn a j := by
   rw [Words.positionIn_eq, Words.positionIn_eq]
   refine Words.leg_other (fun w hw => ?_) a
-  rcases List.mem_cons.mp hw with rfl | hw
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
+  rcases hw with rfl | rfl
   · refine .inr ?_
     change 104 + 8 ≤ 136 + j * 96
     omega
-  rcases List.mem_singleton.mp hw with rfl
-  refine .inr ?_
-  change 0 + 8 ≤ 136 + j * 96
-  omega
+  · refine .inr ?_
+    change 0 + 8 ≤ 136 + j * 96
+    omega
 
 theorem key_mem (d : Call) (i : Fin 7) : d.metas[i.val]'(Nat.lt_of_lt_of_le i.isLt d.enough) ∈ d.metas :=
   List.getElem_mem _

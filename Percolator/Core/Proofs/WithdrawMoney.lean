@@ -20,7 +20,7 @@ theorem theMoneyIsThere :
   have pflIs : PortfolioOf d.c d.pid d.dex.key d.pfl.key :=
     ⟨p.isPortfolio.2.1, pflSize, p.isPortfolio.2.2.2, p.linked.dexIs⟩
   have recordNow : portfolioAt d.after d.pfl.key =
-      { portfolioAt d.c d.pfl.key with bankrupt := 0, capital := d.pfl.before.capital - d.amount } := by
+      { portfolioAt d.c d.pfl.key with capital := d.pfl.before.capital - d.amount, bankrupt := 0 } := by
     change Rec.Portfolio.readBytes d.pfl.new.data = _
     rw [new]
     exact capital_written pflSize
