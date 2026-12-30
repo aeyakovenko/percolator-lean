@@ -109,31 +109,41 @@ theorem looks {t : ByteArray} : ∀ {es : List TrailEntry} {s s' : State},
     simp only [List.map_cons, settleAll, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
     exact ⟨_, one, _, all, rfl⟩
 
+/-- What a turn notes about whether it closed its position. -/
+abbrev Tally := State → Bool → Written → Prop
+
+/-- The refresh closes nothing. -/
+def noTally : Tally := fun _ _ _ => True
+
+/-- Op 12 counts what it closed. -/
+def closeTally : Tally := fun s shut v => v.spare = if shut then s.c + 1 else s.c
+
 /-- One turn of the second pass settles one position and then does `last` with it. `cap` is the money that the turn
     may put into the lock, and it is what is left of it for the next turn. -/
-def Turn (comp : State → Seen → Place → Scalar Written) (cap : State → UInt64) (last : Last) : Prop :=
+def Turn (comp : State → Seen → Place → Scalar Written) (cap : State → UInt64) (last : Last) (tally : Tally) : Prop :=
   ∀ {s : State} {m : Seen} {l : Place} {v : Written}, (comp s m l).eval = .ok v →
     ∃ free spare q q' shut, (settleAndPayOne s.a (cap s) (whole m s.d)).eval = .ok (free, spare, q) ∧
       (last s m l q).eval = .ok (q', shut) ∧ PortfolioWritten.Writes s m l free shut q' v ∧
-      cap ⟨v.free, v.debt, v.spare, v.slot⟩ = spare
+      cap ⟨v.free, v.debt, v.spare, v.slot⟩ = spare ∧ tally s shut v
 
-theorem pay_turn : Turn pay (·.c) lastPay := fun h => by
+theorem pay_turn : Turn pay (·.c) lastPay noTally := fun h => by
   obtain ⟨free, spare, q, one, written, next⟩ := pay_ok h
-  exact ⟨free, spare, q, q, false, one, rfl, written, next⟩
+  exact ⟨free, spare, q, q, false, one, rfl, written, next, trivial⟩
 
-theorem payOrClose_turn : Turn payOrClose (fun _ => 0) lastClose := fun h => by
-  obtain ⟨free, spare, q, q', shut, one, done, written, zero⟩ := payOrClose_ok h
-  exact ⟨free, spare, q, q', shut, one, done, written, zero.symm⟩
+theorem payOrClose_turn : Turn payOrClose (fun _ => 0) lastClose closeTally := fun h => by
+  obtain ⟨free, spare, q, q', shut, one, done, written, zero, count⟩ := payOrClose_ok h
+  exact ⟨free, spare, q, q', shut, one, done, written, zero.symm, count⟩
 
 /-- What is written for the market `k` and its position: the numbers of the position `q'`, which `last` made of
     `q`. -/
-structure Booked (comp : State → Seen → Place → Scalar Written) (last : Last) (t : ByteArray) (k : Pubkey)
+structure Booked (comp : State → Seen → Place → Scalar Written) (last : Last) (tally : Tally) (t : ByteArray) (k : Pubkey)
     (a : ChainAcct) (s : State) (q q' : Position) (v : Written) : Prop where
   computed : (comp s (seenAt t k a) (placeAt t (recordOf t k))).eval = .ok v
   written : ∃ shut free, (last s (seenAt t k a) (placeAt t (recordOf t k)) q).eval = .ok (q', shut) ∧
     PortfolioWritten.Writes s (seenAt t k a) (placeAt t (recordOf t k)) free shut q' v
+  counted : ∀ q2 shut, (last s (seenAt t k a) (placeAt t (recordOf t k)) q).eval = .ok (q2, shut) → tally s shut v
 
-theorem turns {last : Last} (one : Turn comp cap last) {t : ByteArray} :
+theorem turns {last : Last} {tally : Tally} (one : Turn comp cap last tally) {t : ByteArray} :
     ∀ (es : List (Pubkey × ChainAcct)) (state : Nat → State),
     (∀ (p : Nat) (lt : p < es.length), ∃ v,
       (comp (state p) (seenAt t es[p].1 es[p].2) (placeAt t (recordOf t es[p].1))).eval = .ok v ∧
@@ -142,12 +152,12 @@ theorem turns {last : Last} (one : Turn comp cap last) {t : ByteArray} :
         (es.map fun e => positionAt t (state 0).d e.1 e.2)).eval =
         .ok ((state es.length).a, cap (state es.length), u) ∧ u.length = es.length ∧ r.length = es.length ∧
       ∀ (p : Nat) (lt : p < es.length) (lu : p < u.length) (lr : p < r.length), ∃ v,
-        Booked comp last t es[p].1 es[p].2 (state p) u[p] r[p] v ∧
+        Booked comp last tally t es[p].1 es[p].2 (state p) u[p] r[p] v ∧
         state (p + 1) = ⟨v.free, v.debt, v.spare, v.slot⟩
   | [], state, _ => ⟨[], [], rfl, rfl, rfl, fun _ lt => absurd lt (Nat.not_lt_zero _)⟩
   | e :: es, state, h => by
     obtain ⟨v, computed, next⟩ := h 0 (Nat.zero_lt_succ _)
-    obtain ⟨free, spare, q, q', shut, settled, done, written, isSpare⟩ := one computed
+    obtain ⟨free, spare, q, q', shut, settled, done, written, isSpare, counted⟩ := one computed
     obtain ⟨u, r, before, lengths, length, each⟩ :=
       turns one es (fun p => state (p + 1)) fun p lt => h (p + 1) (Nat.succ_lt_succ lt)
     obtain ⟨isFree, isSlot, -⟩ := written.state
@@ -160,7 +170,10 @@ theorem turns {last : Last} (one : Turn comp cap last) {t : ByteArray} :
       simp only [List.map_cons, Portfolio.walk, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
       exact ⟨_, settled, _, rfl, _, before, rfl⟩
     · cases p with
-      | zero => exact ⟨v, ⟨computed, _, _, done, written⟩, next⟩
+      | zero =>
+        refine ⟨v, ⟨computed, ⟨_, _, done, written⟩, fun q2 shut2 again => ?_⟩, next⟩
+        obtain ⟨-, rfl⟩ := Prod.mk.inj (Except.ok.inj (done.symm.trans again))
+        exact counted
       | succ p => exact each p (Nat.lt_of_succ_lt_succ lt) (Nat.lt_of_succ_lt_succ lu) (Nat.lt_of_succ_lt_succ lr)
 
 /-! ### The whole call -/
@@ -184,7 +197,7 @@ theorem used_markets (t : ByteArray) :
 
 /-- Both passes of a successful call. The `p`-th passed market gets the numbers of `r[p]`, which
     `last` made of `u[p]`. -/
-theorem booked {last : Last} (one : Turn comp cap last)
+theorem booked {last : Last} {tally : Tally} (one : Turn comp cap last tally)
     (slot : ∀ {s s'}, (dec s).eval = .ok s' → s'.d = s.d)
     (wf : (walk len chk dec comp words cap mk).WellFormed) (d : Attempt entry op 2)
     (ran : RanCalling ((walk len chk dec comp words cap mk).entry getClockSlot) d.c d.metas d.sg d.ix d.pid d.committed
@@ -200,7 +213,7 @@ theorem booked {last : Last} (one : Turn comp cap last)
       u.length = (d.passed Rec.Market.readBytes).length ∧ r.length = (d.passed Rec.Market.readBytes).length ∧
       ∀ (p : Nat) (lt : p < (d.passed Rec.Market.readBytes).length) (lu : p < u.length) (lr : p < r.length), ∃ v,
         let a := (d.passed Rec.Market.readBytes)[p]
-        Booked comp last (tableOf d) a.key a.old (state p) u[p] r[p] v ∧
+        Booked comp last tally (tableOf d) a.key a.old (state p) u[p] r[p] v ∧
         state (p + 1) = ⟨v.free, v.debt, v.spare, v.slot⟩ ∧
         a.new = { a.old with data := afterWrites a.old (words v).words } := by
   have named := (walk len chk dec comp words cap mk).attempt_named wf d ran Rec.Market.readBytes

@@ -61,12 +61,12 @@ theorem refresh_markets (wf : refresh.WellFormed) (d : Attempt entry op 2)
   -- a refresh does nothing with a position after it paid its debt
   have unchanged : r = u := by
     refine List.ext_getElem (length.trans lu.symm) fun p hr hu => ?_
-    obtain ⟨_, ⟨-, _, _, done, -⟩, -⟩ := each p (by omega) hu hr
+    obtain ⟨_, ⟨-, ⟨_, _, done, -⟩, -⟩, -⟩ := each p (by omega) hu hr
     exact (Prod.mk.inj (Except.ok.inj done)).1.symm
   refine ⟨spare, r, Portfolio.refreshWalk_iff.mp ?_, length, fun p lt lt' => ?_⟩
   · simp only [Portfolio.refreshWalk, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
     exact ⟨_, first, _, covers, _, unchanged ▸ before, rfl⟩
-  · obtain ⟨v, ⟨-, _, _, -, written⟩, -, new⟩ := each p lt (by omega) lt'
+  · obtain ⟨v, ⟨-, ⟨_, _, -, written⟩, -⟩, -, new⟩ := each p lt (by omega) lt'
     obtain ⟨facts, -⟩ := facts (cap := (·.c)) (mk := fun _ next => next) wf d ran
     have member := List.getElem_mem lt
     have size := (facts.market _ member).1.2.1
