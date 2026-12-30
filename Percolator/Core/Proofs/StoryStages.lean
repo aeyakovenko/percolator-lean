@@ -393,7 +393,7 @@ theorem of_places {f g : Nat → Rec.Leg} (h : ((List.range 8).map f).map ofLeg 
   List.map_inj_left.mp (of_legs h) _ (List.mem_range.mpr low)
 
 def ofPortfolio (p : Rec.Portfolio) : List Nat :=
-  [p.reserved.toNat] ++ ofKey p.dex ++ ofKey p.owner ++ ofKey p.matcherCtx ++
+  [p.bankrupt.toNat] ++ ofKey p.dex ++ ofKey p.owner ++ ofKey p.matcherCtx ++
   [p.capital.toNat, p.totalLockedMm.toNat, p.totalMm.toNat, p.totalIm.toNat]
 
 theorem of_portfolio {a b : Rec.Portfolio} (h : ofPortfolio a = ofPortfolio b) : a = b := by

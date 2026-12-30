@@ -18,8 +18,11 @@ theorem safe (now : UInt64) : (withdraw now).toUpdateN.Safe := by
     (fun _ _ _ _ _ _ _ _ _ i => ?_)
   · exact .tail _ (.head _)
   · intro f hf
+    rcases List.mem_cons.mp hf with rfl | hf
+    · change (104 : UInt64).toNat + 8 ≤ Rec.Portfolio.accountSize.toNat
+      decide
     rcases List.mem_singleton.mp hf with rfl
-    change (104 : UInt64).toNat + 8 ≤ Rec.Portfolio.accountSize.toNat
+    change (0 : UInt64).toNat + 8 ≤ Rec.Portfolio.accountSize.toNat
     decide
 
 private theorem bound_bind {ι α β : Type} {l : Nat} {q : Query ι l α} {f : α → Query ι l β} {x : Inputs ι}
