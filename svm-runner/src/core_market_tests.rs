@@ -170,6 +170,46 @@ fn insurance_stays_for_a_gain() {
     w.check();
 }
 
+/// While positions are open the buffer keeps the market's share of their worth. What is above that can leave.
+#[test]
+fn the_buffer_keeps_its_share() {
+    let mut w = World::new();
+    let backer = Keypair::new();
+    let btc = w.market_with(&Terms { buffer_auth: backer.pubkey(), min_buffer_bps: 500, ..w.terms() });
+    w.donate(DEPOSIT_BUFFER, btc, 50 * U);
+    let (ann, bob) = (w.owner(200 * U), w.owner(200 * U));
+    w.trade(btc, &ann, &bob, 4 * U).unwrap();
+    // 5% of the $400 that are open
+    let tok = create_tok_acc(&mut w.svm, &w.mint, &backer.pubkey(), 0);
+    let take = |w: &World, amount| w.pay_ix(WITHDRAW_BUFFER, btc, backer.pubkey(), tok, amount);
+    w.refused(take(&w, 30 * U + 1), &[&backer], "below the share");
+    let (units, _) = w.send(take(&w, 30 * U), &[&backer]).unwrap();
+    println!("       [core] buffer above the share: {units} CU");
+    w.refused(take(&w, 1), &[&backer], "the share stays");
+    // a new position is not refused, though the buffer is now below the share
+    w.trade(btc, &ann, &bob, U).unwrap();
+    w.refused(take(&w, 1), &[&backer], "below the share, nothing leaves");
+    w.trade(btc, &bob, &ann, 5 * U).unwrap();
+    assert_eq!(w.of_market(btc, "activeLegs"), 0);
+    w.send(take(&w, 20 * U), &[&backer]).unwrap();
+    assert_eq!(w.of_market(btc, "buffer"), 0);
+    w.check();
+}
+
+/// A market with a share of 0 keeps nothing: the whole buffer leaves with positions open.
+#[test]
+fn a_share_of_nothing() {
+    let mut w = World::new();
+    let backer = Keypair::new();
+    let btc = w.market_with(&Terms { buffer_auth: backer.pubkey(), ..w.terms() });
+    w.donate(DEPOSIT_BUFFER, btc, 50 * U);
+    let (ann, bob) = (w.owner(200 * U), w.owner(200 * U));
+    w.trade(btc, &ann, &bob, 4 * U).unwrap();
+    let tok = create_tok_acc(&mut w.svm, &w.mint, &backer.pubkey(), 0);
+    w.send(w.pay_ix(WITHDRAW_BUFFER, btc, backer.pubkey(), tok, 50 * U), &[&backer]).unwrap();
+    w.check();
+}
+
 /// The loser is $80 short and there is no buffer. Both winners get the same share, whoever comes first.
 #[test]
 fn a_shortfall_is_shared() {
