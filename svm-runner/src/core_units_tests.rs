@@ -74,7 +74,8 @@ fn one_market(w: &mut World) {
     w.send(w.close_market_ix(old, key), &[]).unwrap();
     // the bankruptcy emptied Ann's portfolio; a new one is closed by its owner
     w.send(w.close_emptied_ix(ann.pfl, key), &[]).unwrap();
-    let cat = w.owner(0);
+    let cat = w.owner(U);
+    w.withdraw(&cat, U).unwrap();
     w.send(w.close_portfolio_ix(cat.pfl, cat.kp.pubkey()), &[&cat.kp]).unwrap();
 }
 

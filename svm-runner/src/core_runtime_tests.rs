@@ -149,7 +149,8 @@ fn a_token_program_that_does_nothing() {
 fn only_a_bankrupt_empty_portfolio_is_closed_by_anybody() {
     let mut w = World::new();
     let btc = w.market();
-    let (ann, bob, cat) = (w.owner(20 * U), w.owner(100 * U), w.owner(0));
+    let (ann, bob, cat) = (w.owner(20 * U), w.owner(100 * U), w.owner(U));
+    w.withdraw(&cat, U).unwrap();
     let taker = Keypair::new().pubkey();
     let fresh = w.close_emptied_ix(cat.pfl, taker);
     w.refused(fresh, &[], "an empty portfolio that no bankruptcy emptied");
