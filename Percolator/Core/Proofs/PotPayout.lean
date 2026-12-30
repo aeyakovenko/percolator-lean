@@ -164,7 +164,7 @@ theorem read_iff (pot : Pot) (now : UInt64) (x : Inputs (Fin 7)) (v : Seen) :
         Rec.Dex.q.vaultPda, Rec.Dex.q.decimals, Rec.Dex.q.vaultBump, DslPubkeyQuery.keyIsZero, Except.ok.injEq,
         insured, Rec.Market.q.status, Rec.Market.q.totalPosPnl, Rec.Market.q.maxFrontBps, Rec.Market.q.realizedPool,
         Rec.Market.q.insFronted, buffered, Rec.Market.q.markPrice, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
-        Rec.Market.q.minBufferBps, backingOf, maxFront, nothing,
+        Rec.Market.q.minBufferBps, backingOf, maxFront,
         exists_eq_left', exists_and_left, exists_unit_ok, decide_eq_true_eq,
         Bool.not_eq_true', decide_eq_false_iff_not, bne_iff_ne, beq_iff_eq, seen, Pot.key, Pot.held,
         Pot.taken]

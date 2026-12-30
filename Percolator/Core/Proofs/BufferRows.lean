@@ -215,7 +215,9 @@ theorem potPayout (pot : Audit.PotPayout.Pot) :
       cases pot with
       | buffer =>
         have named : (marketAt d.c call.mkt.key).bufferAuth = call.auth.key := key
-        exact absurd (named ▸ signed) unsigned
+        rcases unsigned with unsigned | other
+        · exact absurd (named ▸ signed) unsigned
+        · exact absurd rfl other
       | _ =>
         have now : marketAt d.after call.mkt.key = call.mkt.after := rfl
         have before : marketAt d.c call.mkt.key = call.mkt.before := rfl

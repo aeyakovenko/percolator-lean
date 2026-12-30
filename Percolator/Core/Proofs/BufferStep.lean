@@ -32,8 +32,8 @@ def payers (op : UInt8) (metas : List TxAccMeta) : List TxAccMeta := if op = IxO
 /-- One for each `IxOp`. -/
 def BufferOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg data calls,
   dep.entrypoint = Percolator.Core.program → Sane c dep.progId dex → byteArrayRead data 0 = op →
-  EntryStep dep c (.ours metas sg data calls) c' → MarketOf c dep.progId dex k → (marketAt c k).bufferAuth ∉ sg →
-  Falls c c' dep.progId dex k (payers op metas)
+  EntryStep dep c (.ours metas sg data calls) c' → MarketOf c dep.progId dex k →
+  ((marketAt c k).bufferAuth ∉ sg ∨ op ≠ IxOp.withdrawBuffer) → Falls c c' dep.progId dex k (payers op metas)
 
 /-- The buffer did not fall. -/
 theorem Falls.of_le {c c' : Chain} {pid dex k : Pubkey} {metas : List TxAccMeta}
@@ -92,7 +92,7 @@ theorem Falls.of_keys {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d :
 theorem of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
     (routed : Attempt.Routes Percolator.Core.program op run)
     (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex k, Sane d.c d.pid dex → MarketOf d.c d.pid dex k →
-      (marketAt d.c k).bufferAuth ∉ d.sg → Falls d.c d.committed d.pid dex k (payers op d.metas)) :
+      ((marketAt d.c k).bufferAuth ∉ d.sg ∨ op ≠ IxOp.withdrawBuffer) → Falls d.c d.committed d.pid dex k (payers op d.metas)) :
     BufferOpStep op := by
   intro dep dex k c c' metas sg data calls entry sane byte step is unsigned
   refine Pays.of_call routed (Q := fun b => Falls c b dep.progId dex k (payers op metas)) entry byte step
@@ -107,7 +107,7 @@ theorem bufferPaysOnlyPriceRisk (each : ∀ op ∈ Percolator.Core.rows.map Prod
   obtain ⟨bounds, ran⟩ := step.ran
   rw [entry] at ran
   have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
-  exact (each _ listed dep dex k c c' metas sg data calls entry sane rfl step is unsigned).weaken
+  exact (each _ listed dep dex k c c' metas sg data calls entry sane rfl step is (.inl unsigned)).weaken
 
 /-- In every operation but Op 12 a buffer whose key does not sign keeps its money. A buffer without a key goes home when
     its market is resolved. -/
@@ -120,7 +120,7 @@ theorem onlyOp12Pays (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, Buffe
   obtain ⟨bounds, ran⟩ := step.ran
   rw [entry] at ran
   have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
-  have falls := (each _ listed dep dex k c c' metas sg data calls entry sane rfl step is unsigned).1 fun _ => key
+  have falls := (each _ listed dep dex k c c' metas sg data calls entry sane rfl step is (.inl unsigned)).1 fun _ => key
   unfold payers at falls
   rw [ite_eq_right other] at falls
   exact UInt64.le_iff_toNat_le.mpr (Nat.le_of_sub_eq_zero (Nat.le_zero.mp falls))

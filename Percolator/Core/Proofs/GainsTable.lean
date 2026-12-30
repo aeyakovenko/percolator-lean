@@ -2,6 +2,7 @@ import Percolator.Core.Proofs.SettlesTable
 import Percolator.Core.Proofs.GainsRows
 import Percolator.Core.Proofs.GainsPortfolio
 import Percolator.Core.Proofs.WithdrawMargin
+import Percolator.Core.Proofs.BufferHistory
 
 /-!
 # `GainsStayBacked`, and the no-rug promise
@@ -62,7 +63,8 @@ theorem gainsStayBacked_holds : GainsStayBacked := gainsStayBacked Proofs.Never.
 
 /-- **NO RUG.** -/
 theorem noRug : Percolator.Core.Audit.NoRugText.NoRug :=
-  ⟨lockStays_holds, Proofs.Withdraw.leavesTheInitialMargin, gainsStayBacked_holds⟩
+  ⟨lockStays_holds, Proofs.Withdraw.leavesTheInitialMargin, gainsStayBacked_holds,
+    Proofs.BufferStays.bufferStays_holds⟩
 
 end Percolator.Core.Proofs.NoRug
 
