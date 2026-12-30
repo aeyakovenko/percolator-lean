@@ -92,8 +92,14 @@ def AMarketDoesNotEndInAMoment : Prop := ∀ (dep : Deployment) (dex k : Pubkey)
   HistoryPath (EntryStep dep) c es c' → MarketOf c' dep.progId dex k →
   (marketAt c' k).marketId = (marketAt c k).marketId → (marketAt c' k).status = STATUS_RESOLVED → c.slot < c'.slot
 
+/-- A bankruptcy marked the portfolio, and nothing is in it: no money and no place taken. -/
+def Emptied (c : Chain) (p : Pubkey) : Prop :=
+  let h := portfolioAt c p
+  h.bankrupt = 1 ∧ h.capital = 0 ∧ h.totalLockedMm = 0 ∧ h.totalMm = 0 ∧ h.totalIm = 0 ∧ positions c p = []
+
 /-- **3. Only I take my money out, and only I name who may trade for me.** Without my signature my portfolio stays,
-    with its owner and its matcher, and no token leaves the vault for what it records. A matcher that I named trades
+    with its owner and its matcher, and no token leaves the vault for what it records. The one exception: a portfolio
+    that a bankruptcy emptied may be closed by anybody, who keeps its rent (`CloseEmptied`). A matcher that I named trades
     for me without my signature. That is no withdrawal.
     So over every history that I sign nothing in, my portfolio stays mine: `Proofs.Never.portfolioStays_ever`.
     Not said here: money can move from my record to another's without a token. See `Headline.Untouched` and
@@ -101,7 +107,9 @@ def AMarketDoesNotEndInAMoment : Prop := ∀ (dep : Deployment) (dex k : Pubkey)
 def OnlyMeTakesOutAndNamesAMatcher : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (e : TxEntry),
   Next dep dex c e c' → PortfolioOf c dep.progId dex p →
   (∀ metas sg data calls, e = .ours metas sg data calls → (portfolioAt c p).owner ∉ sg) →
-  PortfolioOf c' dep.progId dex p ∧ OnlySums (portfolioAt c p) (portfolioAt c' p) ∧
+  (Emptied c p ∧ (c'.acctOrEmpty p).data.size = 0) ∨
+  PortfolioOf c' dep.progId dex p ∧
+  OnlySums (portfolioAt c p) { portfolioAt c' p with bankrupt := (portfolioAt c p).bankrupt } ∧
   (tokens c' (vaultOf c dex) < tokens c (vaultOf c dex) → owedBy c dep.progId dex p ≤ owedBy c' dep.progId dex p)
 
 /-- A record of this DEX: the DEX account, a market or a portfolio. -/

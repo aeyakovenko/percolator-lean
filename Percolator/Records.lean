@@ -74,7 +74,8 @@ svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
 
 /-- The header of a portfolio. The places for positions follow it. -/
 svm_struct Portfolio marker "PFLO" error Percolator.PErr.invalidMagic where
-  | reserved        : u32    @ 4
+  -- 1 once Op 12 or Op 27 closed a position of this portfolio; money that the owner moves clears it
+  | bankrupt        : u32    @ 4
   | dex             : pubkey @ 8
   | owner           : pubkey @ 40
   | matcherCtx      : pubkey @ 72
@@ -82,6 +83,10 @@ svm_struct Portfolio marker "PFLO" error Percolator.PErr.invalidMagic where
   | totalLockedMm   : u64    @ 112
   | totalMm         : u64    @ 120
   | totalIm         : u64    @ 128
+
+/-- The first word of a portfolio: its marker, then `bankrupt`. -/
+@[inline] def Portfolio.cleanWord : UInt64 := Portfolio.marker.toUInt64
+@[inline] def Portfolio.bankruptWord : UInt64 := Portfolio.cleanWord ||| ((1 : UInt64) <<< 32)
 
 /-- One position. -/
 svm_struct Leg unmarked where

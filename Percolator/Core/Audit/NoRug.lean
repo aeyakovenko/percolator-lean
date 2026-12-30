@@ -5,6 +5,9 @@ import Percolator.Core.Audit.WithdrawCollateral
 /-! # No rug
 
 While a position is open, nobody can withdraw the money it needs. What that does not cover is at the top of `Headline`.
+A position whose lock has become thin can be closed by anybody, and what is left of the lock goes to the buffer
+(`CloseThin`): after such a loss this is not a withdrawal of money the position needs, but it takes it from the
+owner.
 
 When you open a position, you have the full initial margin for it, in paid money plus gains that your market can pay now
 (`MoreNeedsAll`, `Audit/Trade.lean`; `Headline` 1c). Afterwards four things hold, over any number of calls.

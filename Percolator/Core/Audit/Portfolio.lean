@@ -141,9 +141,10 @@ def GainsPaidOrKept : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.
   ∀ l' ∈ r.mine', ∃ l ∈ r.mine, l.marketId = l'.marketId ∧ l'.posPnl.toNat = r.gain l - r.paid l
 
 /-- 6. The rest of my portfolio stays: owner, dex and matcher. It is still a portfolio of this DEX, and the markets are
-    still its markets. -/
+    still its markets. Op 12 marks it as bankrupt (`CloseEmptied`); the refresh leaves the mark. -/
 def HeaderStays : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
-  OnlySums r.h r.h' ∧ PortfolioOf r.after r.pid r.dex.key r.portfolio.key ∧
+  OnlySums r.h { r.h' with bankrupt := r.h.bankrupt } ∧ r.h'.bankrupt = (if op = IxOp.liquidate then 1 else r.h.bankrupt) ∧
+  PortfolioOf r.after r.pid r.dex.key r.portfolio.key ∧
   ∀ m ∈ r.markets, MarketOf r.after r.pid r.dex.key m.key
 
 /-- 7. No other account changes, not even the dex: no tokens move, and nobody is paid for the call. The accounts

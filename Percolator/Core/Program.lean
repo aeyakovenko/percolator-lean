@@ -81,6 +81,9 @@ def Impl.Claim.claimEntry (input : Ptr) : SolanaM Unit :=
 def Impl.ClosePortfolio.closePortfolioEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry exactly closePortfolio LeanSVM.getClockSlot 1 input
 
+def Impl.ClosePortfolio.closeEmptiedEntry (input : Ptr) : SolanaM Unit :=
+  dsl_entry exactly closeEmptied LeanSVM.getClockSlot 1 input
+
 def Impl.SetMatcher.setMatcherEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry exactly setMatcher LeanSVM.getClockSlot 1 input
 
@@ -110,7 +113,9 @@ def rows : OpcodeRows :=
    (IxOp.tradeWithMatcher, TradeWithMatcher.entry),
    (IxOp.depositBuffer, Deposit.bufferEntry),
    (IxOp.withdrawBuffer, PotPayout.bufferEntry),
-   (IxOp.closeMarket, CloseMarket.closeMarketEntry)]
+   (IxOp.closeMarket, CloseMarket.closeMarketEntry),
+   (IxOp.closeThin, PortfolioProgram.closeThin.entry),
+   (IxOp.closeEmptied, ClosePortfolio.closeEmptiedEntry)]
 
 def program (input : Ptr) : SolanaM Unit :=
   unroll_entry (dispatchRows rows Err.invalidInstructionData input)

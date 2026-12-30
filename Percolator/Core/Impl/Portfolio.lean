@@ -78,6 +78,13 @@ structure Purse where
   active && buffer ≠ 0 &&
     (had = 0 || (!cutTooFar contracts units && (contracts = 0 || !cutTooFar contracts otherUnits)))
 
+/-- **A thin lock**: nothing, or less than both the fee of taking the whole position over and one price step of it.
+    `rate` is the smaller of the two, in parts of 10,000. -/
+@[inline] def thin (mark contracts rate lock : UInt64) : Scalar Bool := do
+  let value ← shareDown contracts mark POS_SCALE
+  let least ← bpsFloor value rate
+  return lock == 0 || lock < least
+
 /-- Close a broke position. The buffer pays what it can of the debt; the rest is missing in the market. The other side
     gives up as many contracts and keeps its units. If the buffer is empty then, or a side is cut too far, the market
     winds down, and the other side keeps its contracts. -/

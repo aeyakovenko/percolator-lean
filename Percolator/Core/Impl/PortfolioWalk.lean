@@ -1,4 +1,5 @@
 import Percolator.Records
+import LeanSVM.Verify.DslBranch
 import LeanSVM.Verify.PassedWalk
 import Percolator.Core.Impl.Portfolio
 
@@ -20,6 +21,7 @@ what is written.
 namespace Percolator.Core.Impl.PortfolioWalk
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
+open LeanSVM.Verify.DslArith LeanSVM.Verify.DslBranch
 open Percolator Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio
 
 /-! ### What is read -/
@@ -42,6 +44,8 @@ structure Seen where
   since : UInt64
   /-- The first 8 bytes of the market: `status` is one of them. -/
   word0 : UInt64
+  /-- The smaller of the takeover fee and the largest price step, in parts of 10,000. -/
+  rate : UInt64
 
 /-- In a market, every number of the short side stands 8 bytes behind the same number of the long side. -/
 def seen (l : Place) : View Rec.Market.size.toNat Seen := do
@@ -54,6 +58,7 @@ def seen (l : Place) : View Rec.Market.size.toNat Seen := do
     maxAge := ← View.u64 Rec.Market.maxStalenessOff
     since := ← View.u64 Rec.Market.windDownSlotOff
     word0 := ← View.u64 0
+    rate := least (← View.u64 Rec.Market.liqFeeBpsOff) (← View.u64 Rec.Market.maxMoveBpsOff)
     p := {
       terms := {
         mark := ← View.u64 Rec.Market.markPriceOff, imBps := ← View.u64 Rec.Market.imBpsOff
@@ -121,6 +126,23 @@ def payOrClose (s : State) (m : Seen) (l : Place) : Scalar Written := do
     return ⟨free, spare, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, setByte m.word0 4 status, since, c.rest.buffer,
       c.rest.openPositions, c.side.contracts, c.side.units, c.rest.contracts, l.side, 0, 0, 0, 0, 0, true⟩)
 
+/-- Second pass of Op 27. Nothing is free, so `c` counts the closed positions. A position with a thin lock and no
+unpaid gain goes to nobody: its lock goes to the buffer, unless the market would end then. -/
+def payOrCloseThin (s : State) (m : Seen) (l : Place) : Scalar Written := do
+  let (free, _, q) ← settleAndPayOne s.a 0 m.p
+  let contracts ← contractsOf q.side q.trader.units
+  let isThin ← thin q.terms.mark contracts m.rate q.trader.cash
+  let current := m.status == STATUS_ACTIVE && young m.p.terms.mark s.d m.last m.maxAge
+  Scalar.ite (isThin && current && l.side != SIDE_FLAT && q.trader.unpaid == 0) (do
+    let buffer ← checkedAdd q.rest.buffer q.trader.cash
+    let c ← close { q with rest := { q.rest with buffer, mayClose := true } }
+    let p := c.pool
+    Scalar.ite c.terms.active
+      (Scalar.pure ⟨free, s.c + 1, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, m.word0, m.since, c.rest.buffer,
+        c.rest.openPositions, c.side.contracts, c.side.units, c.rest.contracts, l.side, 0, 0, 0, 0, 0, true⟩)
+      (Scalar.pure (paid s m l free s.c q)))
+    (Scalar.pure (paid s m l free s.c q))
+
 /-! ### What is written -/
 
 def poolWords (w : Written) (next : Writes) : Writes :=
@@ -138,11 +160,14 @@ def placeWords (w : Written) : Writes :=
   .put Rec.Leg.entryKOff w.entryK <| .put Rec.Leg.posPnlOff w.unpaid <| .put Rec.Leg.cachedMmOff w.mm <|
   .put Rec.Leg.cachedImOff w.im <| .put Rec.Leg.lockedMmOff w.lock .nil
 
-/-! ### The two calls -/
+/-! ### The three calls -/
+
+
 
 /-- The part that both calls share. `bytes` is the length of the data. -/
 @[reducible, inline] def walk (len : UInt64) (check_ : Query (Fin 2) len.toNat Unit) (decide_ : State → Scalar State)
-    (compute : State → Seen → Place → Scalar Written) (marketWords : Written → Writes) :
+    (compute : State → Seen → Place → Scalar Written) (marketWords : Written → Writes)
+    (capital : State → UInt64) (mark : State → Writes → Writes) :
     Walk 2 len Rec.Market.size.toNat Rec.Leg.size.toNat UInt64 Seen Place Written where
   specs := [(0, Rec.Dex.account {}), (1, Rec.Portfolio.accountOf Rec.Portfolio.accountSize { writable := true })]
   passed := Rec.Market.account { writable := true }
@@ -162,8 +187,9 @@ def placeWords (w : Written) : Writes :=
   sums := [Rec.Leg.lockedMmOff, Rec.Leg.cachedMmOff, Rec.Leg.cachedImOff]
   finish
     -- If something was broke, all free money went into debts: then `c` is 0.
-    | _, s, [locked, mm, im] => .put Rec.Portfolio.capitalOff s.c <| .put Rec.Portfolio.totalLockedMmOff locked <|
-        .put Rec.Portfolio.totalMmOff mm <| .put Rec.Portfolio.totalImOff im .nil
+    | _, s, [locked, mm, im] => mark s <| .put Rec.Portfolio.capitalOff (capital s) <|
+        .put Rec.Portfolio.totalLockedMmOff locked <| .put Rec.Portfolio.totalMmOff mm <|
+        .put Rec.Portfolio.totalImOff im .nil
     | _, _, _ => .nil
   errRecord := PErr.legNotFound
   errKey := PErr.marketMismatch
@@ -175,13 +201,21 @@ def refresh := walk 1 (do check ((← ixLen) == 1) Err.invalidInstructionData)
   (fun s => do
     Scalar.require (s.b ≤ s.a ∧ s.b ≠ most) PErr.insufficientMargin
     return { s with c := excess s.a s.b })
-  pay fun w => poolWords w .nil
+  pay (fun w => poolWords w .nil) (·.c) (fun _ next => next)
 
 /-- `[12]`: refused if no position is broke. -/
 def closeBroken := walk 1 (do check ((← ixLen) == 1) Err.invalidInstructionData)
   (fun s => do
     Scalar.require (s.a < s.b) PErr.positionHealthy
     return { s with c := excess s.a s.b })
-  payOrClose fun w => poolWords w (sideWords w)
+  payOrClose (fun w => poolWords w (sideWords w)) (·.c) (fun _ next => .put 0 Rec.Portfolio.bankruptWord next)
+
+/-- `[27]`: closes every position with a thin lock. Only when no money is free and none is broke. -/
+def closeThin := walk 1 (do check ((← ixLen) == 1) Err.invalidInstructionData)
+  (fun s => do
+    Scalar.require (s.a == s.b) PErr.positionHealthy
+    return { s with c := 0 })
+  payOrCloseThin (fun w => poolWords w (sideWords w)) (fun _ => 0)
+  (fun s next => condWrites (s.c != 0) (.put 0 Rec.Portfolio.bankruptWord next) next)
 
 end Percolator.Core.Impl.PortfolioWalk
