@@ -101,7 +101,8 @@ def Emptied (c : Chain) (p : Pubkey) : Prop :=
     with its owner and its matcher, and no token leaves the vault for what it records. The one exception: a portfolio
     that a bankruptcy emptied may be closed by anybody, who keeps its rent (`CloseEmptied`). A matcher that I
     named trades for me without my signature. That is no withdrawal.
-    So over every history that I sign nothing in, my portfolio stays mine: `Proofs.Never.portfolioStays_ever`.
+    So over every history that I sign nothing in, my portfolio stays mine, unless a bankruptcy empties it on the
+    way and somebody closes it: `Proofs.Never.portfolioStays_ever`.
     Not said here: money can move from my record to another's without a token. See `Headline.Untouched` and
     `Headline.NobodyTakesWhatIsCovered`. -/
 def OnlyMeTakesOutAndNamesAMatcher : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (e : TxEntry),

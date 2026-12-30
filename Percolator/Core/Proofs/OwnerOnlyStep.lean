@@ -27,9 +27,11 @@ def Sums (h h' : Rec.Portfolio) : Prop := OnlySums h { h' with bankrupt := h.ban
 
 theorem Sums.of {h h' : Rec.Portfolio} (only : OnlySums h h') : Sums h h' := by
   unfold Sums OnlySums at *
-  have mark : h'.bankrupt = h.bankrupt := by rw [only]
-  rw [← mark]
-  exact only
+  revert only
+  cases h
+  cases h'
+  intro only
+  simp_all
 
 /-- A bankruptcy emptied the portfolio `p`, and the step closed it. -/
 def Gone (c c' : Chain) (p : Pubkey) : Prop := Audit.Never.Emptied c p ∧ (c'.acctOrEmpty p).data.size = 0

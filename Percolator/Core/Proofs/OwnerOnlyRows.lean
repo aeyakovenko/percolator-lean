@@ -404,8 +404,8 @@ theorem portfolioStays_ever {dep : Deployment} {dex p : Pubkey} {c c' : Chain} {
     (reached : Reached Percolator.Core.program dep c) (is : PortfolioOf c dep.progId dex p)
     (path : HistoryPath (EntryStep dep) c es c')
     (unsigned : ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (portfolioAt c p).owner ∉ sg) :
-    WasClosed dep es p ∨
-      PortfolioOf c' dep.progId dex p ∧ OwnerOnly.Sums (portfolioAt c p) (portfolioAt c' p) :=
+    (PortfolioOf c' dep.progId dex p ∧ OwnerOnly.Sums (portfolioAt c p) (portfolioAt c' p)) ∨
+      ClosedOnTheWay dep c es p :=
   portfolio_stays_over_history opsStep opsPortfolio reached is
     (((reached_sane opsStep reached).2 dex).2.2.2 p (.inr (.inr is))) path unsigned
 

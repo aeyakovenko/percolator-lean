@@ -84,9 +84,17 @@ theorem insuranceStays_over_history (ops : OpsStep) (insured : OpsInsurance) {de
 
 /-! ### My portfolio -/
 
-/-- A step of the history closed a portfolio that a bankruptcy had emptied. -/
-def WasClosed (dep : Deployment) (es : List TxEntry) (p : Pubkey) : Prop := ∃ a b e, e ∈ es ∧
-  Reached Percolator.Core.program dep a ∧ EntryStep dep a e b ∧ OwnerOnly.Gone a b p
+/-- Somewhere on the history `p` is `Emptied`, and after the next step it is gone. -/
+def ClosedOnTheWay (dep : Deployment) (c : Chain) (es : List TxEntry) (p : Pubkey) : Prop := ∃ es₁ e es₂ a b,
+  es = es₁ ++ e :: es₂ ∧ HistoryPath (EntryStep dep) c es₁ a ∧ Audit.Never.Emptied a p ∧ EntryStep dep a e b ∧
+  (b.acctOrEmpty p).data.size = 0
+
+/-- What a path to `a` adds in front. -/
+private theorem ClosedOnTheWay.after {dep : Deployment} {c a : Chain} {fs es : List TxEntry} {p : Pubkey}
+    (first : HistoryPath (EntryStep dep) c fs a) (closed : ClosedOnTheWay dep a es p) :
+    ClosedOnTheWay dep c (fs ++ es) p := by
+  obtain ⟨es₁, e, es₂, x, y, same, path, rest⟩ := closed
+  exact ⟨fs ++ es₁, e, es₂, x, y, by rw [same, List.append_assoc], path_append first path, rest⟩
 
 /-- Without the owner's signature a call leaves a portfolio, with its owner, its matcher and its DEX, and with SOL,
     unless it closes one that a bankruptcy emptied. -/
@@ -97,6 +105,33 @@ def OpsPortfolio : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data c
   OwnerOnly.Gone c c' p ∨ PortfolioOf c' dep.progId d p ∧ (c'.acctOrEmpty p).lamports ≠ 0 ∧
   OwnerOnly.Sums (portfolioAt c p) (portfolioAt c' p)
 
+private theorem sums_trans {x y z : Rec.Portfolio} (a : OwnerOnly.Sums x y) (b : OwnerOnly.Sums y z) :
+    OwnerOnly.Sums x z := by
+  unfold OwnerOnly.Sums OnlySums at a b ⊢
+  revert a b
+  cases x
+  cases y
+  cases z
+  intro a b
+  simp_all
+
+/-- A step that only others sign, and that does not call the program on `p`. -/
+private theorem quiet_keeps {pid dex p : Pubkey} {a b : Chain} (quiet : Quiet pid a b)
+    (was : PortfolioOf a pid dex p) (lives : (a.acctOrEmpty p).lamports ≠ 0) :
+    PortfolioOf b pid dex p ∧ (b.acctOrEmpty p).lamports ≠ 0 ∧
+      OwnerOnly.Sums (portfolioAt a p) (portfolioAt b p) := by
+  obtain ⟨owner, same, alive⟩ := quiet.stays p was.1 lives
+  have record : portfolioAt b p = portfolioAt a p := by
+    unfold portfolioAt
+    rw [same]
+  refine ⟨⟨owner, ?_, ?_, ?_⟩, alive, record ▸ .of rfl⟩
+  · rw [same]
+    exact was.2.1
+  · rw [same]
+    exact was.2.2.1
+  · rw [record]
+    exact was.2.2.2
+
 /-- **My portfolio stays mine**, over any history that I sign nothing in: the same owner, matcher and DEX. Unless a
     bankruptcy empties it on the way and somebody closes it. -/
 theorem portfolio_stays_over_history (ops : OpsStep) (mine : OpsPortfolio) {dep : Deployment} {dex p : Pubkey}
@@ -104,47 +139,51 @@ theorem portfolio_stays_over_history (ops : OpsStep) (mine : OpsPortfolio) {dep 
     (is : PortfolioOf c dep.progId dex p) (funded : (c.acctOrEmpty p).lamports ≠ 0)
     (path : HistoryPath (EntryStep dep) c es c')
     (unsigned : ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (portfolioAt c p).owner ∉ sg) :
-    WasClosed dep es p ∨
-      PortfolioOf c' dep.progId dex p ∧ OwnerOnly.Sums (portfolioAt c p) (portfolioAt c' p) := by
-  have held := along ops (Inv := fun x => WasClosed dep es p ∨
-      PortfolioOf x dep.progId dex p ∧ (x.acctOrEmpty p).lamports ≠ 0 ∧
-      OwnerOnly.Sums (portfolioAt c p) (portfolioAt x p))
-    path reached (reached_numbered ops reached) (.inr ⟨is, funded, .of rfl⟩) (by
-      intro a b reachedA numbered _ what held
-      rcases held with closed | ⟨was, lives, kept⟩
-      · exact .inl closed
-      have trans : OwnerOnly.Sums (portfolioAt a p) (portfolioAt b p) →
-          OwnerOnly.Sums (portfolioAt c p) (portfolioAt b p) := by
-        intro more
-        unfold OwnerOnly.Sums OnlySums at kept more ⊢
-        revert kept more
-        generalize portfolioAt a p = x
-        generalize portfolioAt b p = y
-        generalize portfolioAt c p = z
-        intro kept more
-        cases x
-        cases y
-        cases z
-        simp_all
-      rcases what with quiet | ⟨metas, sg, data, calls, inside, one⟩
-      · obtain ⟨owner, same, alive⟩ := quiet.stays p was.1 lives
-        have record : portfolioAt b p = portfolioAt a p := by
-          unfold portfolioAt
-          rw [same]
-        refine .inr ⟨⟨owner, ?_, ?_, ?_⟩, alive, trans (record ▸ .of rfl)⟩
-        · rw [same]
-          exact was.2.1
-        · rw [same]
-          exact was.2.2.1
-        · rw [record]
-          exact was.2.2.2
-      have owner : (portfolioAt a p).owner = (portfolioAt c p).owner := by
-        unfold OwnerOnly.Sums OnlySums at kept
-        exact (congrArg Rec.Portfolio.owner kept :)
-      rcases mine dep a b metas sg data calls reachedA numbered one dex p was lives
-        (owner ▸ unsigned _ _ _ _ inside) with gone | ⟨now, alive, more⟩
-      · exact .inl ⟨a, b, _, inside, reachedA, one, gone⟩
-      exact .inr ⟨now, alive, trans more⟩)
-  exact held.2.imp id fun stays => ⟨stays.1, stays.2.2⟩
+    (PortfolioOf c' dep.progId dex p ∧ OwnerOnly.Sums (portfolioAt c p) (portfolioAt c' p)) ∨
+      ClosedOnTheWay dep c es p := by
+  have ours : dep.progId ≠ Pubkey.zero := reached.2.1
+  have owner_of {a b : Rec.Portfolio} (s : OwnerOnly.Sums a b) : b.owner = a.owner := by
+    unfold OwnerOnly.Sums OnlySums at s
+    exact (congrArg Rec.Portfolio.owner s :)
+  have later {a b : Chain} (before : Reached Percolator.Core.program dep a) {fs : List TxEntry}
+      (more : HistoryPath (EntryStep dep) a fs b) : Reached Percolator.Core.program dep b := by
+    obtain ⟨entry, ne, c₀, history, fresh, first⟩ := before
+    exact ⟨entry, ne, c₀, _, fresh, path_append first more⟩
+  suffices all : ∀ a es b, HistoryPath (EntryStep dep) a es b → Reached Percolator.Core.program dep a →
+      PortfolioOf a dep.progId dex p → (a.acctOrEmpty p).lamports ≠ 0 →
+      (∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (portfolioAt a p).owner ∉ sg) →
+      (PortfolioOf b dep.progId dex p ∧ OwnerOnly.Sums (portfolioAt a p) (portfolioAt b p)) ∨
+        ClosedOnTheWay dep a es p from all c es c' path reached is funded unsigned
+  intro a es b path
+  induction path with
+  | nil => exact fun _ is _ _ => .inl ⟨is, .of rfl⟩
+  | @entry a m b e rest one _ ih =>
+    intro reached was lives unsigned
+    have step : HistoryPath (EntryStep dep) a [e] m := .entry one (.nil _)
+    have here : OwnerOnly.Gone a m p ∨ PortfolioOf m dep.progId dex p ∧ (m.acctOrEmpty p).lamports ≠ 0 ∧
+        OwnerOnly.Sums (portfolioAt a p) (portfolioAt m p) := by
+      cases e with
+      | ours metas sg data calls =>
+        exact mine dep a m metas sg data calls reached (reached_numbered ops reached) one dex p was lives
+          (unsigned _ _ _ _ List.mem_cons_self)
+      | other q => exact .inr (quiet_keeps (quiet_other ours one) was lives)
+    rcases here with gone | ⟨now, alive, kept⟩
+    · exact .inr ⟨[], e, rest, a, m, rfl, .nil _, gone.1, one, gone.2⟩
+    rcases ih (later reached step) now alive (fun x sg y z inside =>
+        owner_of kept ▸ unsigned x sg y z (List.mem_cons_of_mem _ inside)) with ⟨still, more⟩ | closed
+    · exact .inl ⟨still, sums_trans kept more⟩
+    · exact .inr (closed.after step)
+  | @reap a b es _ ih =>
+    intro reached was lives unsigned
+    have step : HistoryPath (EntryStep dep) a [] (reapZeroLamportAccounts a) := .reap (.nil _)
+    obtain ⟨now, alive, kept⟩ := quiet_keeps (quiet_reap ours) was lives
+    exact (ih (later reached step) now alive fun x sg y z inside => owner_of kept ▸ unsigned x sg y z inside).imp
+      (fun ⟨still, more⟩ => ⟨still, sums_trans kept more⟩) (fun closed => closed.after step)
+  | @time a m b es slot accts _ ih =>
+    intro reached was lives unsigned
+    have step : HistoryPath (EntryStep dep) a [] m := .time slot accts (.nil _)
+    obtain ⟨now, alive, kept⟩ := quiet_keeps (quiet_time accts) was lives
+    exact (ih (later reached step) now alive fun x sg y z inside => owner_of kept ▸ unsigned x sg y z inside).imp
+      (fun ⟨still, more⟩ => ⟨still, sums_trans kept more⟩) (fun closed => closed.after step)
 
 end Percolator.Core.Proofs.Never
