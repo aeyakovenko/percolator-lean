@@ -14,7 +14,7 @@ def exampleMarket : ChainAcct :=
     List.replicate 32 0 ++ pubkeyToBytes abiWOwnerKey ++ pubkeyToBytes abiWOwnerKey ++ pubkeyToBytes abiWOwnerKey ++
     List.replicate 192 0 ++ u64ToLeBytes 500_000 ++ List.replicate 16 0 ++ u64ToLeBytes 500_000 ++
     u64ToLeBytes 500_000 ++ List.replicate 32 0 ++
-    u64ToLeBytes 0 ++ u64ToLeBytes PREM_ZERO ++ List.replicate 8 0⟩⟩, false⟩
+    u64ToLeBytes 0 ++ u64ToLeBytes PREM_ZERO ++ List.replicate 16 0⟩⟩, false⟩
 
 /-- A dex in the form without sums. -/
 def exampleDex : ChainAcct :=
@@ -58,13 +58,13 @@ theorem example_allowed {pot : Pot} {asked : UInt64} (asks : Asks pot asked) :
   all_goals
     unfold Call.Allowed Attempt.Distinct IsRecord Countable
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-      ?_, ?_, ?_⟩
+      ?_, ?_, ?_, ?_⟩
     all_goals
       first
         | decide +kernel
         | exact List.mem_singleton_self _
         | (intro h; cases h; done)
-        | (intro _; exact ⟨by decide +kernel, by decide +kernel⟩)
+        | (intro _; refine ⟨?_, ?_⟩ <;> decide +kernel)
         | (change metaIsWritable _ _ = true
            decide +kernel)
 

@@ -334,7 +334,7 @@ def marketBy (r : Nat → UInt8) (w : Nat → UInt64) : Rec.Market :=
     activeLegs := w 352, realizedPool := w 360, insurance := w 368, totalPosPnl := w 376,
     insFronted := w 384, buffer := w 392, rewardAccrued := w 400, resolvedNum := w 408,
     resolvedDen := w 416, remLong := w 424, remShort := w 432,
-    premiumSlot := w 440, fundingOwed := w 448, windDownSlot := w 456 }
+    premiumSlot := w 440, fundingOwed := w 448, windDownSlot := w 456, minBufferBps := w 464 }
 
 theorem market_read (l : List (Nat × Nat)) :
     Rec.Market.readBytes (words Rec.Market.size.toNat l) = marketBy (readOf Rec.Market.size.toNat l)
@@ -358,7 +358,8 @@ def numbers (m : Rec.Market) : List Nat :=
     m.premiumEwma.toNat, m.kLong.toNat, m.kShort.toNat, m.oiLong.toNat, m.oiShort.toNat, m.rawBasisLong.toNat,
     m.rawBasisShort.toNat, m.activeLegs.toNat, m.realizedPool.toNat, m.insurance.toNat, m.totalPosPnl.toNat,
     m.insFronted.toNat, m.buffer.toNat, m.rewardAccrued.toNat, m.resolvedNum.toNat, m.resolvedDen.toNat,
-    m.remLong.toNat, m.remShort.toNat, m.premiumSlot.toNat, m.fundingOwed.toNat, m.windDownSlot.toNat]
+    m.remLong.toNat, m.remShort.toNat, m.premiumSlot.toNat, m.fundingOwed.toNat, m.windDownSlot.toNat,
+    m.minBufferBps.toNat]
 
 theorem of_numbers {a b : Rec.Market} (h : numbers a = numbers b) : a = b := by
   cases a

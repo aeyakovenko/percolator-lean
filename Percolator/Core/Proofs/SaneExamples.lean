@@ -38,16 +38,18 @@ def reward : PotPayout.Call .reward :=
 theorem reward_allowed : reward.Allowed := by
   unfold PotPayout.Call.Allowed Attempt.Distinct IsRecord
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    ?_, ?_, ?_⟩
+    ?_, ?_, ?_, ?_⟩
   all_goals
     first
       | decide +kernel
       | exact List.mem_singleton_self _
       | (change metaIsWritable _ _ = true
          decide +kernel)
-      | (intro _
-         unfold PotPayout.Countable
-         decide +kernel)
+      | (intro h
+         first
+         | (cases h; done)
+         | (unfold PotPayout.Countable; decide +kernel)
+         | exact ⟨by decide +kernel, by decide +kernel⟩)
 
 theorem reward_ready : reward.TokensReady := by
   refine ⟨?_, show ed25519IsOffCurve vault = true by decide +kernel, by decide +kernel⟩
@@ -77,16 +79,18 @@ theorem payout_allowed (pot : PotPayout.Pot) : (payout pot).Allowed := by
   all_goals
     unfold PotPayout.Call.Allowed Attempt.Distinct IsRecord
     refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-      ?_, ?_, ?_⟩
+      ?_, ?_, ?_, ?_⟩
     all_goals
       first
         | decide +kernel
         | exact List.mem_singleton_self _
         | (change metaIsWritable _ _ = true
            decide +kernel)
-        | (intro _
-           unfold PotPayout.Countable
-           decide +kernel)
+        | (intro h
+           first
+           | (cases h; done)
+           | (unfold PotPayout.Countable; decide +kernel)
+           | exact ⟨by decide +kernel, by decide +kernel⟩)
 
 theorem payout_ready (pot : PotPayout.Pot) : (payout pot).TokensReady := by
   cases pot

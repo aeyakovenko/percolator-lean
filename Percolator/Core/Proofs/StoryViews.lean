@@ -94,7 +94,7 @@ theorem priced_cleo : positions (chain priced) cleo = [] :=
 def live (price slot long short legs insurance lent : UInt64) : Rec.Market :=
   { Rec.Market.readBytes ByteArray.empty with
     status := STATUS_ACTIVE, maxFrontBps := 5000, marketId := 1, dex := dex, oracleAuth := priceKey
-    rewardRecipient := rewardKey, insuranceAuth := insuranceKey, bufferAuth := bufferKey, rentTo := payer
+    rewardRecipient := rewardKey, insuranceAuth := insuranceKey, bufferAuth := bufferKey, rentTo := payer, minBufferBps := 0
     imBps := 6000, mmBps := 5000, liqFeeBps := 50, tradeFeeBps := 10, maxMoveBps := 800, maxOi := 1000000000000
     minMm := 1, maxStaleness := 100, markPrice := price, lastOracleSlot := slot, premiumEwma := 4611686018427387904, fundingOwed := 4611686018427387904
     kLong := long, kShort := short, oiLong := 1000000000, oiShort := 1000000000, rawBasisLong := 1000000000

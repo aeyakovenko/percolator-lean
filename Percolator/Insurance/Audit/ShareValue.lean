@@ -309,7 +309,7 @@ def EverybodyLeavesThePool : Prop := ∀ (kind : InsuranceModule.PoolKind) (ins 
   OnlyItSigns core (Never.vaultOf c dex) → Exit.TokenInOrder c dex → InOrder c core.progId pool all →
   (∀ b ∈ all, MayLeave kind c ins.progId pool b.1) →
   (kind = .insurance → (marketOf c pool).status = STATUS_RESOLVED ∨ (marketOf c pool).totalPosPnl = 0) →
-  (kind = .buffer → Positions.asks (marketOf c pool) = 0) →
+  (kind = .buffer → Positions.bufferAsks (marketOf c pool) = 0) →
   ∃ c', Leave kind ins.progId core.progId pool c all c' ∧ c'.slot = c.slot ∧
     (∀ b ∈ all, held c' b.1 = 0 ∧ tokens c b.2 + dueTo kind c pool all b.2 ≤ tokens c' b.2) ∧
     tokens c' (Never.vaultOf c dex) + (cashIn kind (marketOf c pool) - cashIn kind (marketOf c' pool)) =

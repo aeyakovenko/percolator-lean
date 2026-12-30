@@ -5,7 +5,7 @@ import Percolator.Core.Audit.ExactCounts
 
 /-! # The buffer rule of one call
 
-What the program's `bufferStays` asks is the page's `asks`, and one call keeps every floor of it. -/
+What the program's `bufferStays` asks is the page's `bufferAsks`, and one call keeps every floor of it. -/
 set_option autoImplicit false
 
 namespace Percolator.Core.Proofs.BufferStays
@@ -15,13 +15,13 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions
 theorem rule_iff (v : PotPayout.Seen) (m : Rec.Market) (rest : UInt64) (price : v.backing.mark = m.markPrice)
     (long : v.backing.longs = m.oiLong) (short : v.backing.shorts = m.oiShort)
     (share : v.backing.stayBps = m.minBufferBps) :
-    (PotPayout.bufferStays v rest).eval = .ok () ↔ asks m ≤ rest.toNat ∧ worth m ≤ most := by
+    (PotPayout.bufferStays v rest).eval = .ok () ↔ bufferAsks m ≤ rest.toNat ∧ openWorth m ≤ most := by
   have larger : (Settle.greatest m.oiLong m.oiShort).toNat = max m.oiLong.toNat m.oiShort.toNat := by
     unfold Settle.greatest
     simp only [UInt64.le_iff_toNat_le]
     split <;> omega
   have value (q : UInt64) : (mulDivCeil (Settle.greatest m.oiLong m.oiShort) m.markPrice POS_SCALE).eval = .ok q ↔
-      q.toNat = worth m := by
+      q.toNat = openWorth m := by
     rw [mulDivCeil_iff (by decide), larger]
     rfl
   have part (w q : UInt64) : (bpsCeil w m.minBufferBps).eval = .ok q ↔
@@ -33,7 +33,7 @@ theorem rule_iff (v : PotPayout.Seen) (m : Rec.Market) (rest : UInt64) (price : 
     cases b <;> simp
   simp only [PotPayout.bufferStays, Settle.shareOfValue, price, long, short, share, Query.Scalar.eval_ok_bind, value,
     part, test, decide_eq_true_eq]
-  unfold asks most
+  unfold bufferAsks most
   constructor
   · rintro ⟨need, ⟨w, hw, hn⟩, le⟩
     rw [hw] at hn
@@ -41,9 +41,9 @@ theorem rule_iff (v : PotPayout.Seen) (m : Rec.Market) (rest : UInt64) (price : 
     have := UInt64.le_iff_toNat_le.mp le
     omega
   · rintro ⟨le, fits⟩
-    have hw : (UInt64.ofNat (worth m)).toNat = worth m := UInt64.toNat_ofNat_of_lt' (by unfold UInt64.size; omega)
-    have hn : (UInt64.ofNat (Audit.divUp (worth m * m.minBufferBps.toNat) BPS_DEN.toNat)).toNat =
-        Audit.divUp (worth m * m.minBufferBps.toNat) BPS_DEN.toNat :=
+    have hw : (UInt64.ofNat (openWorth m)).toNat = openWorth m := UInt64.toNat_ofNat_of_lt' (by unfold UInt64.size; omega)
+    have hn : (UInt64.ofNat (Audit.divUp (openWorth m * m.minBufferBps.toNat) BPS_DEN.toNat)).toNat =
+        Audit.divUp (openWorth m * m.minBufferBps.toNat) BPS_DEN.toNat :=
       UInt64.toNat_ofNat_of_lt' (by have := rest.toNat_lt; unfold UInt64.size; omega)
     exact ⟨_, ⟨_, hw, by rw [hn, hw]⟩, UInt64.le_iff_toNat_le.mpr (by omega)⟩
 
@@ -63,7 +63,7 @@ private theorem of_sum_zero : ∀ {l : List Nat}, l.sum = 0 → ∀ n ∈ l, n =
     Every state that the program made is one (`Exact.reached_exact_of`, `reached_sane`). -/
 theorem nothing_asked {c : Chain} {pid dex k : Pubkey} (sane : Sane c pid dex)
     (exact_ : Percolator.Core.Audit.Exact.ExactCounts c pid dex) (is : MarketOf c pid dex k)
-    (closed : (marketAt c k).activeLegs = 0) : asks (marketAt c k) = 0 := by
+    (closed : (marketAt c k).activeLegs = 0) : bufferAsks (marketAt c k) = 0 := by
   obtain ⟨⟨ps, -, -, -, counted⟩, -⟩ := exact_
   obtain ⟨long, short, legs⟩ := counted k is
   have none (side : UInt8) (open_ : SIDE_FLAT ≠ side) : heldIn c ps k (units side) = 0 := by
@@ -82,7 +82,7 @@ theorem nothing_asked {c : Chain} {pid dex k : Pubkey} (sane : Sane c pid dex)
   have rawShort : (marketAt c k).rawBasisShort.toNat = 0 := short.symm.trans (none SIDE_SHORT (by decide))
   have a : (marketAt c k).oiLong.toNat = 0 := by have := UInt64.le_iff_toNat_le.mp oiLong; omega
   have b : (marketAt c k).oiShort.toNat = 0 := by have := UInt64.le_iff_toNat_le.mp oiShort; omega
-  simp [asks, worth, a, b, Audit.divUp]
+  simp [bufferAsks, openWorth, a, b, Audit.divUp]
 
 /-- One call. `b`, `b'`: the buffer before and after, `a`, `a'`: what the positions ask. A call takes `paid` for broke
     positions, or nothing. If it takes something of its own, what is left is at least what they ask. -/

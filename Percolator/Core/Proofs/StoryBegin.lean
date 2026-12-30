@@ -55,6 +55,7 @@ def terms : Impl.CreateMarket.Terms where
   insuranceAuth := insuranceKey
   bufferAuth := bufferKey
   rentTo := payer
+  minBufferBps := 0
 
 theorem to_withMarket : Leads withBoth (createMetas .one priceKey) [market] (CreateMarket.dataOf terms) withMarket := by
   refine create_step small_withBoth .one priceKey terms withMarket.dex withMarket.market (by decide +kernel) ?_

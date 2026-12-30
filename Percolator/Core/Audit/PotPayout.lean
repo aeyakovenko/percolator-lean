@@ -16,7 +16,7 @@ Accounts, exactly these seven: dex, market, key holder (signs), receiving token 
 Data: `[9, 25 or 21, amount : u64]`. ONLY FOR THE REWARD POT AMOUNT 0 TAKES EVERYTHING; for the other two it is refused.
 The dex is only read, so it need not be writable.
 
-THE BUFFER STAYS UP TO THE MARKET'S SHARE. Its key cannot lower it below `asks`: the share that was chosen when the
+THE BUFFER STAYS UP TO THE MARKET'S SHARE. Its key cannot lower it below `bufferAsks`: the share that was chosen when the
 market was created (`minBufferBps`, parts of 10,000) of what the open positions of the larger side are worth at the
 market's last price. All above that leaves at any time, also in parts. Nothing leaves a buffer that is already below
 it. Once no position is open, the positions ask nothing and all of it can leave (sentence 6). A MARKET WITH THE SHARE 0
@@ -100,7 +100,7 @@ def Call.Allowed {pot : Pot} (d : Call pot) : Prop :=
   (m.status ≠ STATUS_RESOLVED → min m.totalPosPnl.toNat (funds m) ≤ funds (pot.take m d.amount)) ∧
   (pot = .insurance → Countable m) ∧
   -- what the open positions ask of the buffer stays. Their worth fits its field in every market of the program.
-  (pot = .buffer → asks m ≤ m.buffer.toNat - d.amount.toNat ∧ worth m ≤ most)
+  (pot = .buffer → bufferAsks m ≤ m.buffer.toNat - d.amount.toNat ∧ openWorth m ≤ most)
 
 /-- `Payment.VaultReady`. That the vault holds enough is sentence 0 of `Headline`. -/
 def Call.TokensReady {pot : Pot} (d : Call pot) : Prop :=
@@ -138,7 +138,7 @@ def TokensArrive : Prop := ∀ (pot : Pot) (d : Call pot), d.ok →
 
 /-- 6. In every market that the program made: once no position is open, the positions ask nothing of the buffer. -/
 def NothingAskedWithoutPositions : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c : Chain),
-  Reached Core.program dep c → MarketOf c dep.progId dex k → (marketAt c k).activeLegs = 0 → asks (marketAt c k) = 0
+  Reached Core.program dep c → MarketOf c dep.progId dex k → (marketAt c k).activeLegs = 0 → bufferAsks (marketAt c k) = 0
 
 def Promises : Prop :=
   OnlyIf ∧ Works ∧ OnlyThisPotPays ∧ NothingElseChanges ∧ TokensArrive ∧ NothingAskedWithoutPositions

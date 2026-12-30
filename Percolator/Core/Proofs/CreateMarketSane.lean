@@ -91,7 +91,7 @@ theorem sane_new {c c' : Chain} {pid dex new : Pubkey} (sane : Sane c pid dex)
 theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle : Pubkey) (numbered : number ≠ 0) :
     Limits (marketOf ⟨t, number, dex, oracle⟩ now) := by
   have mm := gap s
-  obtain ⟨-, one, im, -, move, -, -, -, minMm, -, -, fee, front, -, -, keys, -⟩ := s
+  obtain ⟨-, one, im, -, move, -, -, -, minMm, -, -, fee, front, -, -, -, keys, -⟩ := s
   have front' := UInt64.le_iff_toNat_le.mp front
   change _ ≤ 10000 at front'
   have zero (x : UInt64) : (0 : UInt64) ≤ x := UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)

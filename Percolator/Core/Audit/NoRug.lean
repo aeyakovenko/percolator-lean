@@ -22,7 +22,7 @@ gains. (`GainsStayBacked`, until the market is resolved.) What "paid" and "lost"
 a gain goes nowhere else says each operation's page: `PortfolioText.GainsPaidOrKept` and `ClosesExactlyTheBroke`
 (Ops 10, 12), `BothGainsOrNone` (trades), a takeover and a clearing leave every unpaid gain (Ops 15, 13).
 
-**4. The buffer.** What your market's buffer holds, up to what the open positions ask of it (`asks`, on the page
+**4. The buffer.** What your market's buffer holds, up to what the open positions ask of it (`bufferAsks`, on the page
 `Audit/Positions.lean`), falls only when a broke position is closed (by how much: `Headline` 4a), or as the positions
 become smaller or cheaper. (`BufferStays`, until the market is resolved.) NOT PROMISED: that the buffer is large
 enough, or that it keeps up when positions open or the price rises. A market with the share 0 asks nothing.
@@ -100,7 +100,7 @@ def LockStays : Prop := ∀ (dep : Deployment) (dex k p : Pubkey) (floor : Nat) 
 /-- The same market is still there and not resolved, and its positions ask at least `floor` of the buffer. -/
 def AsksAtLeast (pid dex k : Pubkey) (floor : Nat) (a b : Chain) : Prop :=
   MarketOf b pid dex k ∧ (marketAt b k).marketId = (marketAt a k).marketId ∧
-  (marketAt b k).status ≠ STATUS_RESOLVED ∧ floor ≤ asks (marketAt b k)
+  (marketAt b k).status ≠ STATUS_RESOLVED ∧ floor ≤ bufferAsks (marketAt b k)
 
 /-- What left the buffer in an instruction that closed positions. -/
 def paidForBroke (k : Pubkey) (a b : Chain) : Nat :=
@@ -110,7 +110,7 @@ def paidForBroke (k : Pubkey) (a b : Chain) : Nat :=
 /-- **No rug, 4.** `floor`: the least that the positions ask on the way. -/
 def BufferStays : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (floor : Nat) (c c' : Chain) (gone : Nat),
   Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k → (marketAt c k).status ≠ STATUS_RESOLVED →
-  floor ≤ asks (marketAt c k) →
+  floor ≤ bufferAsks (marketAt c k) →
   Tallied dep (AsksAtLeast dep.progId dex k floor) (paidForBroke k) c gone c' →
   min (marketAt c k).buffer.toNat floor ≤ (marketAt c' k).buffer.toNat + gone
 

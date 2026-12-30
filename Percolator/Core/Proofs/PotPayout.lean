@@ -252,7 +252,7 @@ private theorem rule_iff (pot : Pot) (x : Inputs (Fin 7))
     Rule pot (seen pot x) ((seen pot x).held - (seen pot x).amount) ↔
       (m.status ≠ STATUS_RESOLVED → min m.totalPosPnl.toNat (funds m) ≤ funds (pot.take m (seen pot x).amount)) ∧
       (pot = .insurance → Countable m) ∧
-      (pot = .buffer → asks m ≤ m.buffer.toNat - (seen pot x).amount.toNat ∧ worth m ≤ most) := by
+      (pot = .buffer → bufferAsks m ≤ m.buffer.toNat - (seen pot x).amount.toNat ∧ openWorth m ≤ most) := by
   intro m
   cases pot with
   | insurance =>
