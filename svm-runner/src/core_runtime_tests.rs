@@ -143,6 +143,36 @@ fn a_token_program_that_does_nothing() {
     w.check();
 }
 
+/// Ann loses all they have, a bankruptcy closes what they hold, and anybody takes the SOL of what is left. A portfolio
+/// that its owner merely emptied stays, and so does one that its owner paid into since. (#457)
+#[test]
+fn only_a_bankrupt_empty_portfolio_is_closed_by_anybody() {
+    let mut w = World::new();
+    let btc = w.market();
+    let (ann, bob, cat) = (w.owner(20 * U), w.owner(100 * U), w.owner(0));
+    let taker = Keypair::new().pubkey();
+    let fresh = w.close_emptied_ix(cat.pfl, taker);
+    w.refused(fresh, &[], "an empty portfolio that no bankruptcy emptied");
+    w.trade(btc, &ann, &bob, U).unwrap();
+    w.prices_without_keeper(&[(btc, 70 * U)]);
+    let close = w.close_emptied_ix(ann.pfl, taker);
+    w.refused(close.clone(), &[], "not yet emptied");
+    w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap();
+    assert_eq!(w.money(&ann), 0);
+    // a payment in clears the mark, also when the money is taken out again
+    let owner = ann.kp.pubkey();
+    let tok = create_tok_acc(&mut w.svm, &w.mint, &owner, U);
+    let undo = [w.pay_ix(DEPOSIT, ann.pfl, owner, tok, U), w.pay_ix(WITHDRAW, ann.pfl, owner, tok, U), close.clone()];
+    let error = w.send_all(&undo, &[&ann.kp]).expect_err("the payment cleared the mark");
+    assert!(error.contains("InstructionError(2, "), "only the last one is refused: {error}");
+    let rent = w.svm.get_account(&ann.pfl).unwrap().lamports;
+    w.send(close, &[]).unwrap();
+    assert!(w.svm.get_account(&ann.pfl).map_or(true, |a| a.data.is_empty()));
+    assert_eq!(w.svm.get_account(&taker).unwrap().lamports, rent);
+    w.portfolios.retain(|p| *p != ann.pfl);
+    w.check();
+}
+
 /// Each account of the program is too short or too long, with the right bytes as far as it goes. The program says no;
 /// it does not crash. (#235)
 fn a_wrong_length(op: u8) {
@@ -180,6 +210,7 @@ fn a_wrong_length(op: u8) {
         w.market_ix(RESOLVE, btc),
         w.close_portfolio_ix(ann.pfl, owner),
         w.close_market_ix(btc, admin.pubkey()),
+        w.close_emptied_ix(ann.pfl, admin.pubkey()),
         ix_update_oracle(w.core, btc, admin.pubkey(), PRICE),
         w.trade_ix(btc, &ann, &bob, U, 0),
     ];
@@ -221,4 +252,5 @@ accounts_of_a_wrong_length! {
     wrong_length_op_24_deposit_buffer 24
     wrong_length_op_25_withdraw_buffer 25
     wrong_length_op_26_close_market 26
+    wrong_length_op_27_close_emptied 27
 }

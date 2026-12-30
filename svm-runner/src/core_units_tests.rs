@@ -5,7 +5,7 @@ use crate::core_takeover_tests::many_markets;
 use crate::new_market::{ix_new_market, Terms};
 use crate::world::*;
 
-const OPERATIONS: [(u8, &str); 23] = [
+const OPERATIONS: [(u8, &str); 24] = [
     (0, "new DEX"),
     (2, "new market"),
     (4, "price"),
@@ -29,6 +29,7 @@ const OPERATIONS: [(u8, &str); 23] = [
     (DEPOSIT_BUFFER, "pay into the buffer"),
     (WITHDRAW_BUFFER, "take from the buffer"),
     (26, "close a market"),
+    (27, "close an emptied portfolio"),
 ];
 
 /// Every operation, with at most one position.
@@ -71,11 +72,10 @@ fn one_market(w: &mut World) {
         w.send(w.pay_ix(op, old, key, tok, U), &[&admin]).unwrap();
     }
     w.send(w.close_market_ix(old, key), &[]).unwrap();
-    let all = w.money(&ann);
-    if all > 0 {
-        w.withdraw(&ann, all).unwrap();
-    }
-    w.send(w.close_portfolio_ix(ann.pfl, ann.kp.pubkey()), &[&ann.kp]).unwrap();
+    // the bankruptcy emptied Ann's portfolio; a new one is closed by its owner
+    w.send(w.close_emptied_ix(ann.pfl, key), &[]).unwrap();
+    let cat = w.owner(0);
+    w.send(w.close_portfolio_ix(cat.pfl, cat.kp.pubkey()), &[&cat.kp]).unwrap();
 }
 
 /// Ann and Bob have eight positions each, every market moved its own way, some up and some down, and with funding.

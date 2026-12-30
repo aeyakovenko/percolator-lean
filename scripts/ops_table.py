@@ -57,6 +57,7 @@ ROWS = [
     ((19,), 'close a portfolio', 'OwnerOps', 'ClosePortfolio'),
     ((22,), 'name a matcher', 'OwnerOps', 'SetMatcher'),
     ((26,), 'close a market', 'OwnerOps', 'CloseMarket'),
+    ((27,), 'close a portfolio that a bankruptcy emptied', 'CloseThin', 'ClosePortfolio'),
 ]
 # the pages of part 1 of the guide; every other promise file is found by import from these and from the rows
 PAGES = ['Headline', 'Never', 'Exit']

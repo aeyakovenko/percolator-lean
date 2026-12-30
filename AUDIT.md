@@ -71,6 +71,7 @@ failed transaction did, apart from the fee.
 | 19 close a portfolio | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 68 | [ClosePortfolio](Percolator/Core/Impl/ClosePortfolio.lean) 49 |
 | 22 name a matcher | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 68 | [SetMatcher](Percolator/Core/Impl/SetMatcher.lean) 31 |
 | 26 close a market | [OwnerOps](Percolator/Core/Audit/OwnerOps.lean) 68 | [CloseMarket](Percolator/Core/Impl/CloseMarket.lean) 42 |
+| 27 close a portfolio that a bankruptcy emptied | [CloseThin](Percolator/Core/Audit/CloseThin.lean) 73 | [ClosePortfolio](Percolator/Core/Impl/ClosePortfolio.lean) 49 |
 
 The three pages of part 1: [Exit](Percolator/Core/Audit/Exit.lean) 286, [Headline](Percolator/Core/Audit/Headline.lean) 453, [Never](Percolator/Core/Audit/Never.lean) 173.
 

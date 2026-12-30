@@ -452,6 +452,11 @@ impl World {
         self.ix(vec![19], vec![AccountMeta::new(pfl, false), AccountMeta::new(owner, true)])
     }
 
+    /// Op 27: anybody closes a portfolio that a bankruptcy emptied, and `taker` gets its SOL.
+    pub fn close_emptied_ix(&self, pfl: Address, taker: Address) -> Instruction {
+        self.ix(vec![27], vec![AccountMeta::new(pfl, false), AccountMeta::new(taker, false)])
+    }
+
     /// Op 26: the resolved, empty market goes, and its SOL goes to `rent_to`.
     pub fn close_market_ix(&self, mkt: Address, rent_to: Address) -> Instruction {
         self.ix(vec![26], vec![AccountMeta::new(mkt, false), AccountMeta::new(rent_to, false)])

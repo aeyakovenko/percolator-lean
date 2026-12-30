@@ -3,7 +3,7 @@
 What the deployed programs run, one line per operation. The test programs are left out.
 
 <!-- totals -->
-**76 of 76 operations are done.**
+**77 of 77 operations are done.**
 0 more are declared from the input on, but in an older handler form.
 0 more run a declared handler that still gets its accounts from code by hand.
 <!-- end -->
@@ -82,6 +82,7 @@ Vault (10 operations) and OracleAmm (4) come back after the port (percolator-lea
 | Core 24 | DepositBuffer | yes | - | 058f2d7b | all |
 | Core 25 | WithdrawBuffer | yes | - | 058f2d7b | all |
 | Core 26 | CloseMarket | yes | - | 058f2d7b | all |
+| Core 27 | CloseEmptied | yes | - | not yet | all |
 | Insurance 0 | InitPool | yes | - | 058f2d7b | all |
 | Insurance 1 | Deposit | yes | - | 058f2d7b | all |
 | Insurance 2 | Withdraw | yes | - | 058f2d7b | all |
