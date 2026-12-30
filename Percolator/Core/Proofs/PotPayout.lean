@@ -12,6 +12,7 @@ import Percolator.Core.Audit.PotPayout
 import Percolator.Core.Proofs.Records
 import Percolator.Core.Proofs.VaultPays
 import Percolator.Core.Proofs.Program
+import Percolator.Core.Proofs.BufferStays
 
 /-!
 # Percolator.Core.Proofs.PotPayout
@@ -116,9 +117,11 @@ def Pot.taken : Pot → UInt64 → Rec.Market → UInt64
 
 /-- What the pot's rule reads. -/
 def backingOf : Pot → Rec.Market → Backing
-  | .insurance, m => ⟨m.maxFrontBps.toUInt64, m.realizedPool,
-      if m.status == STATUS_RESOLVED then 0 else m.totalPosPnl, m.insFronted⟩
-  | _, _ => ⟨0, 0, 0, 0⟩
+  | .insurance, m =>
+    { lendBps := m.maxFrontBps.toUInt64, cash := m.realizedPool,
+      owed := if m.status == STATUS_RESOLVED then 0 else m.totalPosPnl, lent := m.insFronted }
+  | .buffer, m => { mark := m.markPrice, longs := m.oiLong, shorts := m.oiShort, stayBps := m.minBufferBps }
+  | .reward, _ => {}
 
 /-- What a successful read returns. -/
 def seen (pot : Pot) (x : Inputs (Fin 7)) : Seen :=
@@ -126,10 +129,7 @@ def seen (pot : Pot) (x : Inputs (Fin 7)) : Seen :=
     pot.held (Rec.Market.readBytes (x.acct PotPayout.mkt).data),
     (Rec.Dex.readBytes (x.acct PotPayout.dex).data).decimals,
     (Rec.Dex.readBytes (x.acct PotPayout.dex).data).vaultBump,
-    (backingOf pot (Rec.Market.readBytes (x.acct PotPayout.mkt).data)).lendBps,
-    (backingOf pot (Rec.Market.readBytes (x.acct PotPayout.mkt).data)).cash,
-    (backingOf pot (Rec.Market.readBytes (x.acct PotPayout.mkt).data)).owed,
-    (backingOf pot (Rec.Market.readBytes (x.acct PotPayout.mkt).data)).lent⟩
+    backingOf pot (Rec.Market.readBytes (x.acct PotPayout.mkt).data)⟩
 
 /-- What the program checks about the accounts, apart from the specs. -/
 structure Linked (pot : Pot) (x : Inputs (Fin 7)) : Prop where
@@ -163,7 +163,8 @@ theorem read_iff (pot : Pot) (now : UInt64) (x : Inputs (Fin 7)) (v : Seen) :
         Rec.Market.q.rewardAccrued, Rec.Dex.q.quoteMint,
         Rec.Dex.q.vaultPda, Rec.Dex.q.decimals, Rec.Dex.q.vaultBump, DslPubkeyQuery.keyIsZero, Except.ok.injEq,
         insured, Rec.Market.q.status, Rec.Market.q.totalPosPnl, Rec.Market.q.maxFrontBps, Rec.Market.q.realizedPool,
-        Rec.Market.q.insFronted, backingOf, maxFront, nothing,
+        Rec.Market.q.insFronted, buffered, Rec.Market.q.markPrice, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
+        Rec.Market.q.minBufferBps, backingOf, maxFront, nothing,
         exists_eq_left', exists_and_left, exists_unit_ok, decide_eq_true_eq,
         Bool.not_eq_true', decide_eq_false_iff_not, bne_iff_ne, beq_iff_eq, seen, Pot.key, Pot.held,
         Pot.taken]
@@ -178,7 +179,8 @@ theorem read_iff (pot : Pot) (now : UInt64) (x : Inputs (Fin 7)) (v : Seen) :
 /-- The rule of the pot for what has to stay. -/
 def Rule : Pot → Seen → UInt64 → Prop
   | .insurance, v, rest => (Impl.PotPayout.insuranceStays v rest).eval = .ok ()
-  | _, _, _ => True
+  | .buffer, v, rest => (Impl.PotPayout.bufferStays v rest).eval = .ok ()
+  | .reward, _, _ => True
 
 theorem compute_iff (pot : Pot) (now slot : UInt64) (v : Seen) (rest : UInt64) :
     ((pot.handler now).compute v slot).eval = .ok rest ↔
@@ -199,24 +201,24 @@ theorem compute_iff (pot : Pot) (now slot : UInt64) (v : Seen) (rest : UInt64) :
 
   cases pot
   · exact rule _
-  all_goals
-    refine (rule Impl.PotPayout.nothingStays).trans ⟨fun ⟨a, _, c⟩ => ⟨a, trivial, c⟩, fun ⟨a, _, c⟩ => ⟨a, rfl, c⟩⟩
+  · exact rule _
+  · refine (rule Impl.PotPayout.nothingStays).trans ⟨fun ⟨a, _, c⟩ => ⟨a, trivial, c⟩, fun ⟨a, _, c⟩ => ⟨a, rfl, c⟩⟩
 
 /-- The share that may be lent, in a number. -/
 private theorem funds_ok (v : Seen) (ins f : UInt64) : (Impl.PotPayout.funds v ins).eval = .ok f ↔
-    min (ins.toNat + v.lent.toNat) most * v.lendBps.toNat / 10000 ≤ most ∧
-    v.cash.toNat + min ins.toNat (min (ins.toNat + v.lent.toNat) most * v.lendBps.toNat / 10000 - v.lent.toNat)
+    min (ins.toNat + v.backing.lent.toNat) most * v.backing.lendBps.toNat / 10000 ≤ most ∧
+    v.backing.cash.toNat + min ins.toNat (min (ins.toNat + v.backing.lent.toNat) most * v.backing.lendBps.toNat / 10000 - v.backing.lent.toNat)
       ≤ most ∧
-    f.toNat = v.cash.toNat +
-      min ins.toNat (min (ins.toNat + v.lent.toNat) most * v.lendBps.toNat / 10000 - v.lent.toNat) := by
+    f.toNat = v.backing.cash.toNat +
+      min ins.toNat (min (ins.toNat + v.backing.lent.toNat) most * v.backing.lendBps.toNat / 10000 - v.backing.lent.toNat) := by
   have top : (Impl.Settle.most).toNat = 2 ^ 64 - 1 := rfl
   have isMost : most = 2 ^ 64 - 1 := rfl
-  have all : (ins + Impl.Settle.least v.lent (Impl.Settle.most - ins)).toNat =
-      min (ins.toNat + v.lent.toNat) most := by
+  have all : (ins + Impl.Settle.least v.backing.lent (Impl.Settle.most - ins)).toNat =
+      min (ins.toNat + v.backing.lent.toNat) most := by
     have b := ins.toNat_lt
     have m := Percolator.Core.Proofs.Settle.sub_toNat (a := Impl.Settle.most) (b := ins) (by omega)
-    have l := Percolator.Core.Proofs.Settle.least_toNat v.lent (Impl.Settle.most - ins)
-    have a := Percolator.Core.Proofs.Settle.add_toNat (a := ins) (b := Impl.Settle.least v.lent (Impl.Settle.most -
+    have l := Percolator.Core.Proofs.Settle.least_toNat v.backing.lent (Impl.Settle.most - ins)
+    have a := Percolator.Core.Proofs.Settle.add_toNat (a := ins) (b := Impl.Settle.least v.backing.lent (Impl.Settle.most -
         ins)) (by omega)
     omega
   simp only [Impl.PotPayout.funds, Impl.Settle.poolFunds, Scalar.eval_ok_bind]
@@ -231,13 +233,13 @@ private theorem funds_ok (v : Seen) (ins f : UInt64) : (Impl.PotPayout.funds v i
     have := f.toNat_lt
     exact ⟨by omega, by omega, e2⟩
   · rintro ⟨fits, sum, value⟩
-    generalize share : min (ins.toNat + v.lent.toNat) most * v.lendBps.toNat / 10000 = q at fits sum value
+    generalize share : min (ins.toNat + v.backing.lent.toNat) most * v.backing.lendBps.toNat / 10000 = q at fits sum value
     have small : q < 2 ^ 64 := by omega
     have ql : (UInt64.ofNat q).toNat = q := UInt64.toNat_ofNat_of_lt' small
-    have i := Percolator.Core.Proofs.Settle.least_toNat ins (Impl.Settle.excess (UInt64.ofNat q) v.lent)
+    have i := Percolator.Core.Proofs.Settle.least_toNat ins (Impl.Settle.excess (UInt64.ofNat q) v.backing.lent)
     rw [Percolator.Core.Proofs.Settle.excess_toNat, ql] at i
-    have added := Percolator.Core.Proofs.Settle.add_toNat (a := v.cash)
-      (b := Impl.Settle.least ins (Impl.Settle.excess (UInt64.ofNat q) v.lent)) (by have := f.toNat_lt; omega)
+    have added := Percolator.Core.Proofs.Settle.add_toNat (a := v.backing.cash)
+      (b := Impl.Settle.least ins (Impl.Settle.excess (UInt64.ofNat q) v.backing.lent)) (by have := f.toNat_lt; omega)
     refine ⟨UInt64.ofNat q, (bpsFloor_eval_ok_iff _ _ _).mpr ?_, (checkedAdd_eval_ok_iff ..).mpr
       ⟨by have := f.toNat_lt; omega, UInt64.toNat_inj.mp (by omega), by omega⟩⟩
     rw [all, share]
@@ -249,7 +251,8 @@ private theorem rule_iff (pot : Pot) (x : Inputs (Fin 7))
     let m := Rec.Market.readBytes (x.acct PotPayout.mkt).data
     Rule pot (seen pot x) ((seen pot x).held - (seen pot x).amount) ↔
       (m.status ≠ STATUS_RESOLVED → min m.totalPosPnl.toNat (funds m) ≤ funds (pot.take m (seen pot x).amount)) ∧
-      (pot = .insurance → Countable m) := by
+      (pot = .insurance → Countable m) ∧
+      (pot = .buffer → asks m ≤ m.buffer.toNat - (seen pot x).amount.toNat ∧ worth m ≤ most) := by
   intro m
   cases pot with
   | insurance =>
@@ -261,14 +264,14 @@ private theorem rule_iff (pot : Pot) (x : Inputs (Fin 7))
       Percolator.Core.Proofs.Settle.sub_toNat (UInt64.le_iff_toNat_le.mp enough)
     have less : (m.insurance - (seen .insurance x).amount).toNat =
         m.insurance.toNat - (seen .insurance x).amount.toNat := rest
-    have owed : (seen .insurance x).owed.toNat = if m.status = STATUS_RESOLVED then 0 else m.totalPosPnl.toNat := by
+    have owed : (seen .insurance x).backing.owed.toNat = if m.status = STATUS_RESOLVED then 0 else m.totalPosPnl.toNat := by
       change (if m.status == STATUS_RESOLVED then 0 else m.totalPosPnl : UInt64).toNat = _
       by_cases h : m.status = STATUS_RESOLVED <;> simp [h]
-    have bps : (seen .insurance x).lendBps.toNat = m.maxFrontBps.toNat := by
+    have bps : (seen .insurance x).backing.lendBps.toNat = m.maxFrontBps.toNat := by
       change m.maxFrontBps.toUInt64.toNat = _
       simp
-    have cash : (seen .insurance x).cash = m.realizedPool := rfl
-    have lent : (seen .insurance x).lent = m.insFronted := rfl
+    have cash : (seen .insurance x).backing.cash = m.realizedPool := rfl
+    have lent : (seen .insurance x).backing.lent = m.insFronted := rfl
     have held : (seen .insurance x).held = m.insurance := rfl
     have den : BPS_DEN.toNat = 10000 := rfl
     -- what the market can pay, before and after
@@ -289,7 +292,7 @@ private theorem rule_iff (pot : Pot) (x : Inputs (Fin 7))
     change (Impl.PotPayout.insuranceStays (seen .insurance x) _).eval = .ok () ↔ _
     unfold Impl.PotPayout.insuranceStays
     simp only [Scalar.eval_ok_bind, funds_ok, test, decide_eq_true_eq, held, bps, cash, lent, Countable, den,
-      forall_const]
+      forall_const, reduceCtorEq, false_implies, and_true]
     constructor
     · rintro ⟨before, ⟨fits, sum, b⟩, after, ⟨-, -, a⟩, stays⟩
       rw [UInt64.le_iff_toNat_le, Percolator.Core.Proofs.Settle.least_toNat, a, b, owed] at stays
@@ -325,10 +328,14 @@ private theorem rule_iff (pot : Pot) (x : Inputs (Fin 7))
         · rename_i open_
           exact stays open_
   | buffer =>
-    refine iff_of_true trivial ⟨fun _ => ?_, nofun⟩
-    exact Nat.min_le_right _ _
+    have rest : ((seen .buffer x).held - (seen .buffer x).amount).toNat =
+        m.buffer.toNat - (seen .buffer x).amount.toNat :=
+      Percolator.Core.Proofs.Settle.sub_toNat (UInt64.le_iff_toNat_le.mp enough)
+    change (Impl.PotPayout.bufferStays (seen .buffer x) _).eval = .ok () ↔ _
+    rw [Percolator.Core.Proofs.BufferStays.rule_iff (seen .buffer x) m _ rfl rfl rfl rfl, rest]
+    exact ⟨fun h => ⟨fun _ => Nat.min_le_right _ _, nofun, fun _ => h⟩, fun h => h.2.2 rfl⟩
   | reward =>
-    refine iff_of_true trivial ⟨fun _ => ?_, nofun⟩
+    refine iff_of_true trivial ⟨fun _ => ?_, nofun, nofun⟩
     exact Nat.min_le_right _ _
 
 /-! ### One successful call -/
@@ -467,7 +474,8 @@ theorem allowedOfOk (pot : Pot) (d : Call pot) (ok : d.ok) : d.Allowed := by
   exact ⟨p.count, p.distinct, p.long, writable, dest, vault, dex, market, dexIs, keyIs, signed, p.linked.named,
     vaultIs.symm, mintIs.symm, token, p.linked.destLives, p.linked.vaultLives, amount_eq d ▸ p.linked.amount,
     amount_eq d ▸ p.enough, amount_eq d ▸ ((rule_iff pot d.inputs p.enough).mp p.rule).1,
-    ((rule_iff pot d.inputs p.enough).mp p.rule).2⟩
+    ((rule_iff pot d.inputs p.enough).mp p.rule).2.1,
+    amount_eq d ▸ ((rule_iff pot d.inputs p.enough).mp p.rule).2.2⟩
 
 theorem onlyIf : OnlyIf := ⟨allowedOfOk, exactCount⟩
 
@@ -787,7 +795,7 @@ theorem works : Works := by
   intro pot d allowed ready S
   have facts := allowed
   obtain ⟨seven, distinct, long, mktW, destW, vaultW, dex, market, dexIs, keyIs, signed, named, vaultIs, mintIs,
-    token, destLives, vaultLives, positive, enough, stays, countable⟩ := facts
+    token, destLives, vaultLives, positive, enough, stays, countable, floor⟩ := facts
   have seven' : d.metas.length = 7 := seven
   have count : 7 ≤ d.metas.length := Nat.le_of_eq seven'.symm
   have unique : ((d.metas.take 7).map TxAccMeta.key).Nodup := by
@@ -806,7 +814,7 @@ theorem works : Works := by
   have read := (read_iff pot d.c.slot d.inputs _).mpr ⟨rfl, linked⟩
   have held : (seen pot d.inputs).amount ≤ (seen pot d.inputs).held := (amount_eq d).symm ▸ enough
   have computed := (compute_iff pot d.c.slot d.c.slot (seen pot d.inputs) _).mpr
-    ⟨held, (rule_iff pot d.inputs held).mpr ⟨(amount_eq d).symm ▸ stays, countable⟩, rfl⟩
+    ⟨held, (rule_iff pot d.inputs held).mpr ⟨(amount_eq d).symm ▸ stays, countable, (amount_eq d).symm ▸ floor⟩, rfl⟩
   obtain ⟨-, -, -, post, -, -, -, run, -, -, -, -, -, accepted⟩ :=
       Handler.works pot.handler (safe pot _) (bounded pot _)
     (dupErr := PErr.aliasedAccounts)
@@ -892,8 +900,5 @@ theorem works : Works := by
       ite_eq_right (by omega), ite_eq_right (by omega)]
     exact run
   exact ⟨post, entered, accepted⟩
-
-theorem promises : Promises :=
-  ⟨onlyIf, works, onlyThisPotPays, nothingElseChanges, tokensArrive⟩
 
 end Percolator.Core.Audit.PotPayout

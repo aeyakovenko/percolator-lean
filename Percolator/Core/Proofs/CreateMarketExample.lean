@@ -51,11 +51,11 @@ def exampleOf (t : Terms) : Call where
   returns := fun _ _ => none
   enough := by decide
   fits := ⟨by decide, by decide +kernel, by
-    have size : (dataOf t).size = 209 := rfl
+    have size : (dataOf t).size = 217 := rfl
     rw [size]
     decide +kernel⟩
   opcode := ⟨by
-    change 0 < 209
+    change 0 < 217
     decide, rfl⟩
   policy := defaultCpiHandler_satisfies_cpiPolicyNested _
   unlinked := unlinked_nil

@@ -217,7 +217,7 @@ theorem sane_resolved : Sane resolvedChain (key 1) (key 10) := by
     exact ⟨limits, by decide +kernel⟩
   · rcases hk with ⟨-, hk⟩ | hk | hk
     · exact rich (n := 79) hk.2.1
-    · exact rich (n := 463) hk.2.1
+    · exact rich (n := 471) hk.2.1
     · exact rich (n := 903) hk.2.1
 
 def claim : Resolve.ClaimCall where

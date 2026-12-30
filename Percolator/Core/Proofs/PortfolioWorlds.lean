@@ -98,6 +98,7 @@ def marketOf (s : Spec) : Rec.Market where
   premiumEwma := PREM_ZERO
   insFronted := 0
   windDownSlot := 0
+  minBufferBps := 0
   insuranceAuth := key 9
   buffer := s.buffer
   bufferAuth := key s.bufferKey
