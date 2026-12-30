@@ -8,6 +8,7 @@ import LeanSVM.Verify.ExactAccounts
 import Percolator.Core.Proofs.Committed
 import Percolator.Core.Proofs.Booked
 import Percolator.Core.Proofs.Words
+import Percolator.Core.Proofs.CleanWord
 import Percolator.Core.Audit.PayIn
 import Percolator.Core.Proofs.Records
 import Percolator.Core.Proofs.Program
@@ -92,7 +93,7 @@ theorem takes_iff (kind : Goal) (a : ChainAcct) (pid dex : Pubkey) :
 
 /-- The one word that a payment writes into the goal. -/
 def written : Goal → UInt64 → LeanSVM.Writes
-  | .portfolio, v => Rec.Portfolio.set [.capital v]
+  | .portfolio, v => Rec.Portfolio.Put.writes (.capital v) (.put 0 Rec.Portfolio.cleanWord .nil)
   | .insurance, v => Rec.Market.set [.insurance v]
   | .buffer, v => Rec.Market.set [.buffer v]
 
@@ -102,7 +103,14 @@ theorem safe (kind : Goal) (now : UInt64) : (kind.handler now).toUpdateN.Safe :=
       (tSpecs := fun _ => Rec.Portfolio.accountOf Rec.Portfolio.accountSize { writable := true })
       (fun i j ne => absurd (Subsingleton.elim (α := Fin 1) i j) ne) (fun _ => .tail _ (.tail _ (.head _)))
       (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => ?_)
-    exact Rec.Portfolio.set_fits _ _ (by decide)
+    intro f hf
+    change f ∈ [(Rec.Portfolio.capitalOff, _), (0, Rec.Portfolio.cleanWord)] at hf
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with rfl | rfl
+    · change (104 : UInt64).toNat + 8 ≤ Rec.Portfolio.accountSize.toNat
+      decide
+    · change (0 : UInt64).toNat + 8 ≤ Rec.Portfolio.accountSize.toNat
+      decide
   all_goals
     refine (Goal.handler _ now).toVerifiedHandlerN.safe
       (tSpecs := fun _ => Rec.Market.account { writable := true })
@@ -350,12 +358,12 @@ private theorem got (kind : Goal) (data : ByteArray) (amount : UInt64) (size : k
     kind.Got data new amount ∧ byteArrayReadU32 new 0 = kind.marker ∧ kind.dexOf new = kind.dexOf data ∧
       (kind.IsOpen data → kind.IsOpen new) := by
   cases kind
-  · have fit : Rec.Portfolio.size.toNat ≤ data.size := Nat.le_trans (by decide) size
-    have now : Rec.Portfolio.readBytes (Proofs.Words.put data
-        (written .portfolio (Goal.holds .portfolio data + amount)).words) =
-        { Rec.Portfolio.readBytes data with capital := (Rec.Portfolio.readBytes data).capital + amount } :=
-      (congrArg Rec.Portfolio.readBytes (put_eq ..)).trans (Rec.Portfolio.readBytes_set data _ fit)
-    exact ⟨now, put_eq .. ▸ Rec.Portfolio.set_marker data _ fit marker, congrArg (·.dex) now, fun _ => trivial⟩
+  · have fit : 136 ≤ data.size := Nat.le_trans (by decide) size
+    have clean := Percolator.Core.Proofs.CleanWord.clean fit ((Rec.Portfolio.readBytes data).capital + amount)
+    rw [show Proofs.Words.put data (written .portfolio (Goal.holds .portfolio data + amount)).words =
+      Proofs.Words.put data [(104, (Rec.Portfolio.readBytes data).capital + amount), (0, Rec.Portfolio.cleanWord)] from
+      rfl]
+    exact ⟨clean.1, clean.2, congrArg (·.dex) clean.1, fun _ => trivial⟩
   all_goals
     have fit : Rec.Market.size.toNat ≤ data.size := size
     first
@@ -381,9 +389,11 @@ private theorem legs_same (data : ByteArray) (v : UInt64) :
     positionIn (Proofs.Words.put data (written .portfolio v).words) = positionIn data := by
   funext j
   have clear : Proofs.Words.Clear (written .portfolio v).words (136 + j * 96) 96 := fun w hw => by
-    have : w = (104, v) := List.mem_singleton.mp hw
-    subst this
-    exact .inr (by change 104 + 8 ≤ _; omega)
+    change w ∈ [(Rec.Portfolio.capitalOff, v), (0, Rec.Portfolio.cleanWord)] at hw
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
+    rcases hw with rfl | rfl
+    · exact .inr (by change 104 + 8 ≤ _; omega)
+    · exact .inr (by change 0 + 8 ≤ _; omega)
   rw [Proofs.Words.positionIn_eq, Proofs.Words.positionIn_eq]
   exact Proofs.Words.leg_other clear data
 
