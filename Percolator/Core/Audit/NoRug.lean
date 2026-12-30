@@ -104,8 +104,8 @@ def AsksAtLeast (pid dex k : Pubkey) (floor : Nat) (a b : Chain) : Prop :=
 
 /-- What left the buffer in an instruction that closed positions. -/
 def paidForBroke (k : Pubkey) (a b : Chain) : Nat :=
-  if (marketAt b k).activeLegs < (marketAt a k).activeLegs then (marketAt a k).buffer.toNat - (marketAt b k).buffer.toNat
-  else 0
+  let (before, after) := (marketAt a k, marketAt b k)
+  if after.activeLegs < before.activeLegs then before.buffer.toNat - after.buffer.toNat else 0
 
 /-- **No rug, 4.** `floor`: the least that the positions ask on the way. -/
 def BufferStays : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (floor : Nat) (c c' : Chain) (gone : Nat),

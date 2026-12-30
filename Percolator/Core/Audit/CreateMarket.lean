@@ -126,9 +126,9 @@ These are choices of the creator, and the program does not judge them:
   high enough for it.
 - `minBufferBps`: the buffer key cannot take the buffer below this share of the open positions' worth
   (`PotPayout`). With 0 THE BUFFER IS NOT PROTECTED: its key can take all of it while positions are open. The
-  insurance key can take what the market does not need for the gains it owes (`PotPayout`), so all of it while no gain is owed. A
-  pool with a waiting time does not protect against a run: who asked early can leave just before a loss.
-  Without a buffer, the next bankrupt position that is closed puts the market into wind-down.
+  insurance key can take what the market does not need for the gains it owes (`PotPayout`), so all of it while no
+  gain is owed. A pool with a waiting time does not protect against a run: who asked early can leave just before a
+  loss. Without a buffer, the next bankrupt position that is closed puts the market into wind-down.
 - `maxStaleness`: for this long the last price counts, for trades, takeovers and withdrawals, and nobody can wind the
   market down. A long one also lets somebody who holds both sides keep a gain at the buffer's expense.
   After a long silence the price returns in steps of at most `maxMoveBps`. Until it has caught up, trades and takeovers
