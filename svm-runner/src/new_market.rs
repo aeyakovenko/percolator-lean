@@ -3,7 +3,7 @@
 use super::*;
 
 /// The size of a market account.
-pub(crate) const MARKET_SIZE: usize = 464;
+pub(crate) const MARKET_SIZE: usize = 472;
 /// No key: "nobody".
 pub(crate) const NOBODY: Address = Address::new_from_array([0; 32]);
 
@@ -24,6 +24,7 @@ pub(crate) struct Terms {
     pub insurance_auth: Address,
     pub buffer_auth: Address,
     pub rent_to: Address,
+    pub min_buffer_bps: u64,
 }
 
 impl Terms {
@@ -34,6 +35,7 @@ impl Terms {
             im_bps: 1000, mm_bps: 500, liq_fee_bps: 100, trade_fee_bps: 0, max_move_bps: 75,
             max_oi: 1_000_000 * POS_SCALE, max_staleness: 200, min_mm: 1, funding_cfg: 0, max_front_bps: 5000,
             reward_recipient: creator, insurance_auth: NOBODY, buffer_auth: NOBODY, rent_to: creator,
+            min_buffer_bps: 0,
         }
     }
 
@@ -48,6 +50,7 @@ impl Terms {
         for key in [self.reward_recipient, self.insurance_auth, self.buffer_auth, self.rent_to] {
             data.extend_from_slice(key.as_ref());
         }
+        data.extend_from_slice(&self.min_buffer_bps.to_le_bytes());
         data
     }
 }

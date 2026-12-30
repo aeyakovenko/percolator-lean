@@ -24,7 +24,7 @@ svm_struct Dex marker "PDEX" error Percolator.PErr.invalidMagic where
   | vaultPda        : pubkey @ 40
   | nextMarketId    : u64    @ 72
 
-/-- One market: who may do what, the rules, the price, both sides, the money. The last three words are the slot of the
+/-- One market: who may do what, the rules, the price, both sides, the money. The last four words are the slot of the
 trade that set the premium, the funding owed and not yet charged (`Core/Audit/Funding.lean`), the slot in which the
 wind-down started, 0 before it, and the share of the open positions' value that the buffer's key cannot take out. -/
 svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where

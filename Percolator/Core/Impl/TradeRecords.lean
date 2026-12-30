@@ -72,7 +72,7 @@ structure MarketAsk where
   (long short : Settle.Side)
   (cash insurance owed lent mark imBps mmBps minMargin word0 lastSlot maxStale : UInt64)
 
-def marketAsk : View 464 MarketAsk := do
+def marketAsk : View (Rec.Market.size.toNat) MarketAsk := do
   let long : Settle.Side := ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff,
     ← View.u64 Rec.Market.rawBasisLongOff⟩
   let short : Settle.Side := ⟨← View.u64 Rec.Market.kShortOff, ← View.u64 Rec.Market.oiShortOff,
@@ -89,7 +89,7 @@ structure Market where
   (cash insurance owed lent openLegs fees premium : UInt64)
   (mark imBps mmBps minMargin word0 feeBps maxContracts maxMoveBps fundingCfg lastSlot premiumSlot fundingOwed : UInt64)
 
-def market : View 464 Market := do
+def market : View (Rec.Market.size.toNat) Market := do
   return ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff, ← View.u64 Rec.Market.rawBasisLongOff,
     ← View.u64 Rec.Market.kShortOff, ← View.u64 Rec.Market.oiShortOff, ← View.u64 Rec.Market.rawBasisShortOff,
     ← View.u64 Rec.Market.realizedPoolOff, ← View.u64 Rec.Market.insuranceOff,

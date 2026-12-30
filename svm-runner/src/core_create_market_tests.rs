@@ -59,7 +59,7 @@ fn terms() -> Vec<u8> {
     for key in [1u8, 2, 0, 4] {
         data.extend_from_slice(&[key; 32]);
     }
-    assert_eq!(data.len(), 209);
+    assert_eq!(data.len(), 217);
     data
 }
 
