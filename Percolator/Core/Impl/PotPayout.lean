@@ -11,6 +11,7 @@ import Percolator.Core.Impl.Settle
 
 One handler for both; the pot is which key and which sum of the market. The dex is only read.
 While a market is not resolved, insurance that it needs to pay the gains it owes cannot leave.
+While positions are open, the buffer cannot fall below the market's share of what they are worth.
 -/
 set_option autoImplicit false
 
@@ -23,16 +24,19 @@ open Percolator.Rec (Dex Market)
 
 accounts PotPayout := dex, mkt, auth, dest, mint, vault, token
 
-/-- What the gains of a market need: what it owes, and what it has to pay them (`Settle.poolFunds`). Only insurance
-    is part of that. -/
+/-- What the rules of the pots read: each pot its own words, the others are 0. -/
 structure Backing where
+  /-- Insurance: what the gains of the market need, what it owes, and what it has to pay them (`Settle.poolFunds`). -/
   (lendBps cash owed lent : UInt64)
+  /-- Buffer: the price, the contracts of both sides, and the share of their value that stays. -/
+  (mark longs shorts stayBps : UInt64)
 
-/-- What the instruction reads. The last four words are for the rule of the pot. -/
+/-- What the instruction reads. The words after `bump` are `Backing`. -/
 structure Seen where
   (amount held : UInt64)
   (decimals bump : UInt8)
   (lendBps cash owed lent : UInt64)
+  (mark longs shorts stayBps : UInt64)
 
 /-- What the market can pay winners with `insurance` in it. -/
 @[inline] def funds (v : Seen) (insurance : UInt64) : Scalar UInt64 :=
@@ -46,7 +50,12 @@ structure Seen where
   let after ← funds v rest
   Scalar.require (Settle.least v.owed before <= after) PErr.insufficientFunds
 
-/-- Buffer and rewards: nothing has to stay. -/
+/-- Buffer: the market's share of what the open positions of the larger side are worth, rounded up. -/
+@[inline] def bufferStays (v : Seen) (rest : UInt64) : Scalar Unit := do
+  let need ← Settle.shareOfValue v.mark (Settle.greatest v.longs v.shorts) v.stayBps
+  Scalar.require (need <= rest) PErr.insufficientFunds
+
+/-- Rewards: nothing has to stay. -/
 @[inline] def nothingStays (_ : Seen) (_ : UInt64) : Scalar Unit := Scalar.pure ()
 
 /-- What is left in the pot, if the pot's rule allows it. -/
@@ -92,7 +101,8 @@ open PotPayout in
     let amount ← arg 1
     Query.check (amount > 0) PErr.invalidParams
     let b ← behind
-    return ⟨amount, ← held, ← Dex.q.decimals dex, ← Dex.q.vaultBump dex, b.lendBps, b.cash, b.owed, b.lent⟩
+    return ⟨amount, ← held, ← Dex.q.decimals dex, ← Dex.q.vaultBump dex, b.lendBps, b.cash, b.owed, b.lent,
+      b.mark, b.longs, b.shorts, b.stayBps⟩
   compute  := fun v _ => left stays v
   fields   := fun _ _ _ rest => set rest
   event    := fun v _ _ => ⟨op.toUInt64, v.amount, 0, 0, 0⟩
@@ -104,7 +114,13 @@ open PotPayout in
   let status ← Market.q.status mkt
   let owed ← Market.q.totalPosPnl mkt
   return ⟨(← Market.q.maxFrontBps mkt).toUInt64, ← Market.q.realizedPool mkt,
-    if status == STATUS_RESOLVED then 0 else owed, ← Market.q.insFronted mkt⟩
+    if status == STATUS_RESOLVED then 0 else owed, ← Market.q.insFronted mkt, 0, 0, 0, 0⟩
+
+open PotPayout in
+/-- The buffer stands behind the open positions of its market. -/
+@[inline] def buffered : Query (Fin PotPayout.count) 9 Backing := do
+  return ⟨0, 0, 0, 0, ← Market.q.markPrice mkt, ← Market.q.oiLong mkt, ← Market.q.oiShort mkt,
+    ← Market.q.minBufferBps mkt⟩
 
 open PotPayout in
 @[inline] def insurance (now : UInt64) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 :=
@@ -116,7 +132,6 @@ open PotPayout in
 @[inline] def buffer (now : UInt64) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 :=
   withdraw IxOp.withdrawBuffer (keyIsZero (Market.q.bufferAuth mkt))
     (same (Market.q.bufferAuth mkt) (.account auth)) (Market.q.buffer mkt)
-    -- the buffer's rule reads nothing
-    (Query.pure ⟨0, 0, 0, 0⟩) nothingStays (fun v => Market.set [.buffer v]) now
+    buffered bufferStays (fun v => Market.set [.buffer v]) now
 
 end Percolator.Core.Impl.PotPayout
