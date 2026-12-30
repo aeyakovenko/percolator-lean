@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.HistoryRun
+import Percolator.Core.Proofs.OwnerOnlyStep
 
 /-!
 # Insurance and portfolios over a history
@@ -83,29 +84,39 @@ theorem insuranceStays_over_history (ops : OpsStep) (insured : OpsInsurance) {de
 
 /-! ### My portfolio -/
 
-/-- Without the owner's signature a call leaves a portfolio, with its owner, its matcher and its DEX, and with SOL. -/
+/-- A step of the history closed a portfolio that a bankruptcy had emptied. -/
+def WasClosed (dep : Deployment) (es : List TxEntry) (p : Pubkey) : Prop := ∃ a b e, e ∈ es ∧
+  Reached Percolator.Core.program dep a ∧ EntryStep dep a e b ∧ OwnerOnly.Gone a b p
+
+/-- Without the owner's signature a call leaves a portfolio, with its owner, its matcher and its DEX, and with SOL,
+    unless it closes one that a bankruptcy emptied. -/
 def OpsPortfolio : Prop := ∀ (dep : Deployment) (c c' : Chain) metas sg data calls,
   Reached Percolator.Core.program dep c → Numbered c dep.progId →
   EntryStep dep c (.ours metas sg data calls) c' → ∀ d p, PortfolioOf c dep.progId d p →
   (c.acctOrEmpty p).lamports ≠ 0 → (portfolioAt c p).owner ∉ sg →
-  PortfolioOf c' dep.progId d p ∧ (c'.acctOrEmpty p).lamports ≠ 0 ∧
-  OnlySums (portfolioAt c p) (portfolioAt c' p)
+  OwnerOnly.Gone c c' p ∨ PortfolioOf c' dep.progId d p ∧ (c'.acctOrEmpty p).lamports ≠ 0 ∧
+  OwnerOnly.Sums (portfolioAt c p) (portfolioAt c' p)
 
-/-- **My portfolio stays mine**, over any history that I sign nothing in: the same owner, matcher and DEX. -/
+/-- **My portfolio stays mine**, over any history that I sign nothing in: the same owner, matcher and DEX. Unless a
+    bankruptcy empties it on the way and somebody closes it. -/
 theorem portfolio_stays_over_history (ops : OpsStep) (mine : OpsPortfolio) {dep : Deployment} {dex p : Pubkey}
     {c c' : Chain} {es : List TxEntry} (reached : Reached Percolator.Core.program dep c)
     (is : PortfolioOf c dep.progId dex p) (funded : (c.acctOrEmpty p).lamports ≠ 0)
     (path : HistoryPath (EntryStep dep) c es c')
     (unsigned : ∀ metas sg data calls, TxEntry.ours metas sg data calls ∈ es → (portfolioAt c p).owner ∉ sg) :
-    PortfolioOf c' dep.progId dex p ∧ OnlySums (portfolioAt c p) (portfolioAt c' p) := by
-  have held := along ops (Inv := fun x => PortfolioOf x dep.progId dex p ∧ (x.acctOrEmpty p).lamports ≠ 0 ∧
-      OnlySums (portfolioAt c p) (portfolioAt x p))
-    path reached (reached_numbered ops reached) ⟨is, funded, rfl⟩ (by
-      intro a b reachedA numbered _ what ⟨was, lives, kept⟩
-      have trans : OnlySums (portfolioAt a p) (portfolioAt b p) →
-          OnlySums (portfolioAt c p) (portfolioAt b p) := by
+    WasClosed dep es p ∨
+      PortfolioOf c' dep.progId dex p ∧ OwnerOnly.Sums (portfolioAt c p) (portfolioAt c' p) := by
+  have held := along ops (Inv := fun x => WasClosed dep es p ∨
+      PortfolioOf x dep.progId dex p ∧ (x.acctOrEmpty p).lamports ≠ 0 ∧
+      OwnerOnly.Sums (portfolioAt c p) (portfolioAt x p))
+    path reached (reached_numbered ops reached) (.inr ⟨is, funded, .of rfl⟩) (by
+      intro a b reachedA numbered _ what held
+      rcases held with closed | ⟨was, lives, kept⟩
+      · exact .inl closed
+      have trans : OwnerOnly.Sums (portfolioAt a p) (portfolioAt b p) →
+          OwnerOnly.Sums (portfolioAt c p) (portfolioAt b p) := by
         intro more
-        unfold OnlySums at kept more ⊢
+        unfold OwnerOnly.Sums OnlySums at kept more ⊢
         revert kept more
         generalize portfolioAt a p = x
         generalize portfolioAt b p = y
@@ -120,10 +131,7 @@ theorem portfolio_stays_over_history (ops : OpsStep) (mine : OpsPortfolio) {dep 
         have record : portfolioAt b p = portfolioAt a p := by
           unfold portfolioAt
           rw [same]
-        have now : portfolioAt b p = portfolioAt a p := by
-          unfold portfolioAt
-          rw [same]
-        refine ⟨⟨owner, ?_, ?_, ?_⟩, alive, trans (now ▸ rfl)⟩
+        refine .inr ⟨⟨owner, ?_, ?_, ?_⟩, alive, trans (record ▸ .of rfl)⟩
         · rw [same]
           exact was.2.1
         · rw [same]
@@ -131,11 +139,12 @@ theorem portfolio_stays_over_history (ops : OpsStep) (mine : OpsPortfolio) {dep 
         · rw [record]
           exact was.2.2.2
       have owner : (portfolioAt a p).owner = (portfolioAt c p).owner := by
-        unfold OnlySums at kept
-        rw [kept]
-      obtain ⟨now, alive, more⟩ := mine dep a b metas sg data calls reachedA numbered one dex p was lives
-        (owner ▸ unsigned _ _ _ _ inside)
-      exact ⟨now, alive, trans more⟩)
-  exact ⟨held.2.1, held.2.2.2⟩
+        unfold OwnerOnly.Sums OnlySums at kept
+        exact (congrArg Rec.Portfolio.owner kept :)
+      rcases mine dep a b metas sg data calls reachedA numbered one dex p was lives
+        (owner ▸ unsigned _ _ _ _ inside) with gone | ⟨now, alive, more⟩
+      · exact .inl ⟨a, b, _, inside, reachedA, one, gone⟩
+      exact .inr ⟨now, alive, trans more⟩)
+  exact held.2.imp id fun stays => ⟨stays.1, stays.2.2⟩
 
 end Percolator.Core.Proofs.Never

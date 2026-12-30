@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Core.Audit.Never
 import Percolator.Core.Proofs.BufferRows
 import Percolator.Core.Proofs.LentSteps
@@ -1109,6 +1110,23 @@ theorem g5_closePortfolio : g5_Row IxOp.closeAccount :=
     · exact g5_size_eq size (by decide)
     · exact g5_lamports paid
 
+open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps in
+theorem g5_closeEmptied : g5_Row IxOp.closeEmptied :=
+  g5_of_handler Percolator.Core.itself fun d ok _ dex p => by
+    obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed CloseEmptiedText.routes ok
+    have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
+    let call : CloseEmptiedText.Call := { d with enough := Nat.le_of_eq count.symm }
+    have done : call.ok := ok
+    obtain ⟨shut, paid, -, only⟩ := CloseEmptiedText.closed call done
+    have size := (gone call done _ shut.2.1 shut.2.2).1
+    by_cases mine : p ∈ [call.pfl.key, call.taker.key]
+    rotate_left
+    · exact g5_same (call.after_of_onlyChanges done only mine)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
+    rcases mine with rfl | rfl
+    · exact g5_size_eq size (by decide)
+    · exact g5_lamports paid
+
 open Percolator.Core.Audit.OwnerOps in
 theorem g5_closeMarket : g5_Row IxOp.closeMarket :=
   g5_of_handler Percolator.Core.itself fun d ok _ dex p => by
@@ -1165,7 +1183,8 @@ theorem g5_rows : ∀ byte ∈ Percolator.Core.rows.map Prod.fst, byte ∉ [IxOp
     IxOp.tradeWithMatcher, IxOp.takeover, IxOp.updateOracle] → g5_Row byte := by
   intro byte listed op
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
-  rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+  rcases listed with rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first
     | exact g5_initDex
@@ -1180,6 +1199,7 @@ theorem g5_rows : ∀ byte ∈ Percolator.Core.rows.map Prod.fst, byte ∉ [IxOp
     | exact g5_resolve
     | exact g5_claim
     | exact g5_closePortfolio
+    | exact g5_closeEmptied
     | exact g5_potPayout .reward
     | exact g5_matcher
     | exact g5_deposit .buffer

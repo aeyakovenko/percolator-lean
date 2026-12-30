@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Core.Proofs.MarketRows
 import Percolator.Core.Proofs.CoveredStays
 import Percolator.Core.Proofs.PaysStep
@@ -149,6 +150,22 @@ theorem closePortfolio_lend : LendStep IxOp.closeAccount :=
     have old := (portfolio_onlyIf call done).2.2.2.2.2.2.1
     obtain ⟨-, paid, -, only⟩ := portfolio_closed call done
     refine of_keys [call.pfl.key, call.owner.key]
+      (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
+    rcases List.mem_cons.mp m with here | m
+    · exact absurd here (not_size is old.2.2.1 sizes.2.1)
+    · rw [List.mem_singleton.mp m]
+      exact .data (congrArg (·.data) paid)
+
+open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps in
+theorem closeEmptied_lend : LendStep IxOp.closeEmptied :=
+  of_within Percolator.Core.itself fun d ok _ dex k is => by
+    obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed CloseEmptiedText.routes ok
+    have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
+    let call : CloseEmptiedText.Call := { d with enough := Nat.le_of_eq count.symm }
+    have done : call.ok := ok
+    have old := (CloseEmptiedText.onlyIf call done).2.2.2.2.2.1
+    obtain ⟨-, paid, -, only⟩ := CloseEmptiedText.closed call done
+    refine of_keys [call.pfl.key, call.taker.key]
       (fun x out => call.after_of_onlyChanges done only out) fun m => ?_
     rcases List.mem_cons.mp m with here | m
     · exact absurd here (not_size is old.2.2.1 sizes.2.1)

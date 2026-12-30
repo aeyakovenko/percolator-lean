@@ -15,6 +15,7 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit
 theorem matcher_lock : LockOpStep IxOp.setPortfolioMatcher := of_sub matcher_sub
 theorem withdraw_lock : LockOpStep IxOp.withdrawCollateral := of_sub withdraw_sub
 theorem closePortfolio_lock : LockOpStep IxOp.closeAccount := of_sub closePortfolio_sub
+theorem closeEmptied_lock : LockOpStep IxOp.closeEmptied := of_sub closeEmptied_sub
 theorem claim_lock : LockOpStep IxOp.claimResolved := of_sub claim_sub
 theorem clear_lock : LockOpStep IxOp.clearDeadLeg := of_sub clear_sub
 

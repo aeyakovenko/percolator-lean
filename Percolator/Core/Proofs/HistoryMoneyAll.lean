@@ -213,7 +213,8 @@ theorem opMoney_all (op : UInt8) : OpMoney op := by
   by_cases listed : ∃ run, (op, run) ∈ Percolator.Core.rows
   · obtain ⟨run, member⟩ := listed
     simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
-    rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
+    rcases member with ⟨rfl, -⟩ |
+      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
       ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
       ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
     all_goals first
@@ -234,6 +235,7 @@ theorem opMoney_all (op : UInt8) : OpMoney op := by
       | exact HistoryMoneyOps.resolve
       | exact HistoryMoneyOps.claimResolved
       | exact HistoryMoneyOps.closeAccount
+      | exact HistoryMoneyOps.closeEmptied
       | exact HistoryMoneyPayments.potPayout .reward
       | exact HistoryMoneyOps.setPortfolioMatcher
       | exact TradeWithMatcherAttempts.firstRows.money

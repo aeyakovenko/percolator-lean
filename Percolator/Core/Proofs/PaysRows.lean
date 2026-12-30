@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Core.Proofs.PaysStep
 import Percolator.Core.Proofs.MarketRows
 import Percolator.Core.Proofs.PortfolioRan
@@ -233,6 +234,27 @@ theorem closePortfolio_pays : PaysOpStep IxOp.closeAccount :=
         congrArg (·.data) paid
       have eq := committed_after ok (k := call.owner.key) (by rw [data, is.2.1]; decide)
       have owner : (d.after.acctOrEmpty call.owner.key).owner = (d.c.acctOrEmpty call.owner.key).owner :=
+        congrArg (·.owner) paid
+      exact Nat.le_of_eq (owed_same (c := d.c) (by rw [eq, data]) (by rw [eq, owner])).symm
+
+open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps in
+theorem closeEmptied_pays : PaysOpStep IxOp.closeEmptied :=
+  of_handler Percolator.Core.itself fun d ok dex k sane is falls => by
+    obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed CloseEmptiedText.routes ok
+    have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
+    let call : CloseEmptiedText.Call := { d with enough := Nat.le_of_eq count.symm }
+    have done : call.ok := ok
+    have old := (CloseEmptiedText.onlyIf call done).2.2.2.2.2.1
+    obtain ⟨-, paid, -, only⟩ := CloseEmptiedText.closed call done
+    refine of_keys (d := d) [call.pfl.key, call.taker.key] only falls fun m => .inl ?_
+    rcases List.mem_cons.mp m with first | m
+    · rw [first] at is
+      exact (no_market is old.2.2.1 (by decide)).elim
+    · rw [List.mem_singleton.mp m] at is ⊢
+      have data : (d.after.acctOrEmpty call.taker.key).data = (d.c.acctOrEmpty call.taker.key).data :=
+        congrArg (·.data) paid
+      have eq := committed_after ok (k := call.taker.key) (by rw [data, is.2.1]; decide)
+      have owner : (d.after.acctOrEmpty call.taker.key).owner = (d.c.acctOrEmpty call.taker.key).owner :=
         congrArg (·.owner) paid
       exact Nat.le_of_eq (owed_same (c := d.c) (by rw [eq, data]) (by rw [eq, owner])).symm
 

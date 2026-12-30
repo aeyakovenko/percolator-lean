@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Core.Proofs.LentStep
 import Percolator.Core.Proofs.ClearPositionSane
 
@@ -618,6 +619,27 @@ theorem closePortfolio_owes (d : ClosePfl) (ok : d.ok) (dex k : Pubkey) (owes : 
     fun a out => d.after_of_onlyChanges ok only out
   refine of_accounts owes [d.pfl.key, d.owner.key] rest ?_ fun index_ a m => ?_
   · by_cases mine : k ∈ [d.pfl.key, d.owner.key]
+    rotate_left
+    · exact .out (rest k mine)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
+    rcases mine with rfl | rfl
+    · exact .gone fun h => absurd (size.symm.trans h) (by decide)
+    · exact .lamports paid
+  rcases List.mem_cons.mp m with rfl | m
+  · exact ⟨fun _ full => absurd (due_free free) full, fun is => absurd (size.symm.trans is.2.1) (by decide)⟩
+  obtain rfl := List.mem_singleton.mp m
+  exact .lamports paid index_
+
+open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps in
+theorem closeEmptied_owes (d : CloseEmptiedText.Call) (ok : d.ok) (dex k : Pubkey) (owes : Owes d.c d.pid dex k) :
+    Owes d.after d.pid dex k := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, free, -⟩ := CloseEmptiedText.onlyIf d ok
+  obtain ⟨closed, paid, -, only⟩ := CloseEmptiedText.closed d ok
+  have size := (gone d ok _ closed.2.1 closed.2.2).1
+  have rest : ∀ a ∉ [d.pfl.key, d.taker.key], d.after.acctOrEmpty a = d.c.acctOrEmpty a :=
+    fun a out => d.after_of_onlyChanges ok only out
+  refine of_accounts owes [d.pfl.key, d.taker.key] rest ?_ fun index_ a m => ?_
+  · by_cases mine : k ∈ [d.pfl.key, d.taker.key]
     rotate_left
     · exact .out (rest k mine)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at mine

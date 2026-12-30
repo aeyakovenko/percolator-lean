@@ -49,6 +49,7 @@ theorem liquidate_settles : SettlesOpStep IxOp.liquidate :=
 theorem matcher_settles : SettlesOpStep IxOp.setPortfolioMatcher := settles_of_sub matcher_sub
 theorem withdraw_settles : SettlesOpStep IxOp.withdrawCollateral := settles_of_sub withdraw_sub
 theorem closePortfolio_settles : SettlesOpStep IxOp.closeAccount := settles_of_sub closePortfolio_sub
+theorem closeEmptied_settles : SettlesOpStep IxOp.closeEmptied := settles_of_sub closeEmptied_sub
 theorem claim_settles : SettlesOpStep IxOp.claimResolved := settles_of_sub claim_sub
 theorem clear_settles : SettlesOpStep IxOp.clearDeadLeg := settles_of_sub clear_sub
 

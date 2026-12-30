@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Core.Proofs.UntouchedStep
 import Percolator.Core.Proofs.PaysRows
 import Percolator.Core.Proofs.PortfolioSteps
@@ -158,6 +159,29 @@ theorem closePortfolio_left : UntouchedOpStep IxOp.closeAccount :=
     · rw [same] at stranger
       have named : (portfolioAt d.c call.pfl.key).owner = call.owner.key := owner
       exact absurd (named ▸ signed) stranger.1
+    · rw [List.mem_singleton.mp m] at is ⊢
+      exact after_same ok is (congrArg (·.data) paid)
+
+open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps in
+theorem closeEmptied_left : UntouchedOpStep IxOp.closeEmptied :=
+  of_handler Percolator.Core.itself fun d ok dex p sane is _ => by
+    obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed CloseEmptiedText.routes ok
+    have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
+    let call : CloseEmptiedText.Call := { d with enough := Nat.le_of_eq count.symm }
+    have done : call.ok := ok
+    obtain ⟨shut, paid, -, only⟩ := CloseEmptiedText.closed call done
+    refine of_keys (d := d) [call.pfl.key, call.taker.key] only fun m => ?_
+    rcases List.mem_cons.mp m with same | m
+    · rw [same]
+      have size : (d.committed.acctOrEmpty call.pfl.key).data.size = 0 := shut.2.1
+      obtain ⟨-, -, -, -, -, -, -, capital, locked, -⟩ := CloseEmptiedText.onlyIf call done
+      refine ⟨(CloseEmptiedText.positions_empty size).trans (CloseEmptiedText.positions_before call done).symm, ?_⟩
+      have zero : money d.c call.pfl.key = 0 := by
+        change call.pfl.before.capital.toNat + call.pfl.before.totalLockedMm.toNat = 0
+        rw [capital, locked]
+        rfl
+      rw [zero]
+      exact Nat.zero_le _
     · rw [List.mem_singleton.mp m] at is ⊢
       exact after_same ok is (congrArg (·.data) paid)
 

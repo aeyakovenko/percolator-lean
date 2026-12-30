@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Core.Proofs.TakeoverRow
 import Percolator.Core.Proofs.TradeSignedRow
 import Percolator.Core.Proofs.TradeWithMatcherRow
@@ -185,6 +186,23 @@ theorem closePortfolio : ApartOpStep IxOp.closeAccount :=
     rcases m with rfl | rfl
     · exact .inr ⟨old.2.2.1 ▸ sizes.2.2, .portfolio old.2.2.1 rfl,
         .none (.inr (gone call done _ closed.2.1 closed.2.2).1)⟩
+    · exact .inl ⟨congrArg (·.data) paid, congrArg (·.owner) paid⟩
+
+open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps in
+theorem closeEmptied : ApartOpStep IxOp.closeEmptied :=
+  of_each Percolator.Core.itself fun d ok _ => by
+    obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed CloseEmptiedText.routes ok
+    have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
+    let call : CloseEmptiedText.Call := { d with enough := Nat.le_of_eq count.symm }
+    have done : call.ok := ok
+    have old := (CloseEmptiedText.onlyIf call done).2.2.2.2.2.1
+    obtain ⟨shut, paid, -, only⟩ := CloseEmptiedText.closed call done
+    refine of_kinds (x := call.pfl.before.dex) (kinds [call.pfl.key, call.taker.key]
+      (fun k out => call.after_of_onlyChanges done only out) fun k m => ?_)
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    rcases m with rfl | rfl
+    · exact .inr ⟨old.2.2.1 ▸ sizes.2.2, .portfolio old.2.2.1 rfl,
+        .none (.inr (gone call done _ shut.2.1 shut.2.2).1)⟩
     · exact .inl ⟨congrArg (·.data) paid, congrArg (·.owner) paid⟩
 
 open Percolator.Core.Audit.OwnerOps in
@@ -394,7 +412,8 @@ theorem withdraw : ApartOpStep IxOp.withdrawCollateral :=
 theorem apartOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, ApartOpStep op := by
   intro op listed
   simp only [Percolator.Core.rows, List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false] at listed
-  rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+  rcases listed with rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals first
     | exact initDex
@@ -414,6 +433,7 @@ theorem apartOpStep_all : ∀ op ∈ Percolator.Core.rows.map Prod.fst, ApartOpS
     | exact resolve
     | exact claim
     | exact closePortfolio
+    | exact closeEmptied
     | exact potPayout .reward
     | exact matcher
     | exact TradeWithMatcherAttempts.laterRows.apart

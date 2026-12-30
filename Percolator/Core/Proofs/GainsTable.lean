@@ -23,7 +23,8 @@ theorem gainsOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, GainsOpStep
   intro op listed
   obtain ⟨⟨_, run⟩, member, rfl⟩ := List.mem_map.mp listed
   simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
-  rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
+  rcases member with ⟨rfl, -⟩ |
+      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
   all_goals first
@@ -44,6 +45,7 @@ theorem gainsOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, GainsOpStep
     | exact resolve_funds
     | exact claim_funds
     | exact closePortfolio_funds
+    | exact closeEmptied_funds
     | exact potPayout_funds .reward
     | exact matcher_funds
     | exact TradeWithMatcherAttempts.laterRows.gains

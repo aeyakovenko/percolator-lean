@@ -19,7 +19,8 @@ theorem settlesOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, SettlesOp
   intro op listed
   obtain ⟨⟨_, run⟩, member, rfl⟩ := List.mem_map.mp listed
   simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
-  rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
+  rcases member with ⟨rfl, -⟩ |
+      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
     ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
   all_goals first
@@ -40,6 +41,7 @@ theorem settlesOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, SettlesOp
     | exact settles_of_same Untouch.resolve_same
     | exact claim_settles
     | exact closePortfolio_settles
+    | exact closeEmptied_settles
     | exact settles_of_same (Untouch.potPayout_same .reward)
     | exact matcher_settles
     | exact TradeWithMatcherAttempts.laterRows.settles

@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Core.Proofs.Kept
 import Percolator.Core.Proofs.History
 import Percolator.Core.Proofs.Cranks
@@ -367,6 +368,20 @@ theorem closePortfolio_kept (d : Audit.OwnerOps.ClosePfl) (ok : d.ok) :
     exact .paid paid (sum ▸ Nat.le_add_right ..)
   exact .same (d.after_of_onlyChanges ok only (by simp [mine, owner]))
 
+/-- Op 27. -/
+theorem closeEmptied_kept (d : Audit.CloseEmptiedText.Call) (ok : d.ok) :
+    Kept d.pid d.pfl.before.dex d.sg d.c d.after := by
+  intro k
+  obtain ⟨-, -, -, -, -, was, -⟩ := Audit.CloseEmptiedText.onlyIf d ok
+  obtain ⟨closed, paid, sum, only⟩ := Audit.CloseEmptiedText.closed d ok
+  by_cases mine : k = d.pfl.key
+  · subst mine
+    exact .closedPortfolio was rfl (Audit.OwnerOps.gone d ok _ closed.2.1 closed.2.2).1
+  by_cases taker : k = d.taker.key
+  · subst taker
+    exact .paid paid (sum ▸ Nat.le_add_right ..)
+  exact .same (d.after_of_onlyChanges ok only (by simp [mine, taker]))
+
 /-- Op 26. `lent` is what `Sane` should say of every resolved market. The handler does not read it. -/
 theorem closeMarket_kept (d : Audit.OwnerOps.CloseMkt) (ok : d.ok) (lent : d.mkt.before.insFronted = 0) :
     Kept d.pid d.mkt.before.dex d.sg d.c d.after := by
@@ -394,6 +409,20 @@ theorem closeMarket_kept (d : Audit.OwnerOps.CloseMkt) (ok : d.ok) (lent : d.mkt
 theorem closePortfolio_noRemains (d : Audit.OwnerOps.ClosePfl) (ok : d.ok) : NoRemains d.c d.committed := by
   obtain ⟨-, -, -, -, -, -, was, -⟩ := Audit.OwnerOps.portfolio_onlyIf d ok
   obtain ⟨closed, -, sum, only⟩ := Audit.OwnerOps.portfolio_closed d ok
+  have funded : (d.c.acctOrEmpty d.pfl.key).lamports ≠ 0 := was.1
+  refine noRemains_of d ok only fun k member => ?_
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl
+  · exact .inr closed.2.1
+  · refine .inl fun zero => funded (UInt64.toNat_inj.mp ?_)
+    rw [zero] at sum
+    change 0 = _ at sum
+    change _ = 0
+    omega
+
+theorem closeEmptied_noRemains (d : Audit.CloseEmptiedText.Call) (ok : d.ok) : NoRemains d.c d.committed := by
+  obtain ⟨-, -, -, -, -, was, -⟩ := Audit.CloseEmptiedText.onlyIf d ok
+  obtain ⟨closed, -, sum, only⟩ := Audit.CloseEmptiedText.closed d ok
   have funded : (d.c.acctOrEmpty d.pfl.key).lamports ≠ 0 := was.1
   refine noRemains_of d ok only fun k member => ?_
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member

@@ -28,7 +28,8 @@ theorem saneOpStep_all (op : UInt8) : SaneOpStep op := by
   by_cases listed : ∃ run, (op, run) ∈ Percolator.Core.rows
   · obtain ⟨run, member⟩ := listed
     simp only [Percolator.Core.rows, List.mem_cons, List.not_mem_nil, or_false, Prod.mk.injEq] at member
-    rcases member with ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
+    rcases member with ⟨rfl, -⟩ |
+      ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
       ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ |
       ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩ | ⟨rfl, -⟩
     all_goals first
@@ -49,6 +50,7 @@ theorem saneOpStep_all (op : UInt8) : SaneOpStep op := by
       | exact Proofs.Resolve.resolve_opStep
       | exact Proofs.Resolve.claim_opStep
       | exact Proofs.OwnerStep.closePortfolio_opStep
+      | exact Proofs.OwnerStep.closeEmptied_opStep
       | exact Proofs.PotPayout.saneOpStep_claimReward
       | exact Proofs.OwnerStep.matcher_opStep
       | exact TradeWithMatcherAttempts.firstRows.sane

@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Core.Proofs.LockStep
 import Percolator.Core.Proofs.PaysStep
 import Percolator.Core.Proofs.ClearPositionPromises
@@ -134,6 +135,41 @@ theorem closePortfolio_sub : SubOpStep IxOp.closeAccount :=
       exact absurd mem List.not_mem_nil
     · have same : positions d.committed p = positions d.c p := by
         by_cases owner : p = call.owner.key
+        · subst owner
+          exact positions_after ok is (congrArg (·.data) paid)
+        · have eq : d.committed.acctOrEmpty p = d.c.acctOrEmpty p :=
+            only p (by simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]; exact ⟨mine, owner⟩)
+          unfold positions
+          rw [eq]
+      unfold sided at mem ⊢
+      rwa [same] at mem
+
+open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps in
+theorem closeEmptied_sub : SubOpStep IxOp.closeEmptied :=
+  sub_of_handler Percolator.Core.itself fun d ok dex p sane is => by
+    obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed CloseEmptiedText.routes ok
+    have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
+    let call : CloseEmptiedText.Call := { d with enough := Nat.le_of_eq count.symm }
+    have done : call.ok := ok
+    obtain ⟨closed, paid, -, only⟩ := CloseEmptiedText.closed call done
+    intro l' mem
+    by_cases mine : p = call.pfl.key
+    · subst mine
+      have size : (d.committed.acctOrEmpty call.pfl.key).data.size = 0 := closed.2.1
+      have none : positions d.committed call.pfl.key = [] := by
+        unfold positions
+        refine List.filter_eq_nil_iff.mpr fun l has => ?_
+        obtain ⟨j, within, rfl⟩ := List.mem_map.mp has
+        have zero : (d.committed.acctOrEmpty call.pfl.key).data = ByteArray.empty :=
+          ByteArray.size_eq_zero_iff.mp size
+        have empty : ∀ j < 8, positionIn ByteArray.empty j = noPosition := by decide
+        rw [zero, empty j (List.mem_range.mp within)]
+        decide
+      unfold sided at mem
+      rw [none] at mem
+      exact absurd mem List.not_mem_nil
+    · have same : positions d.committed p = positions d.c p := by
+        by_cases owner : p = call.taker.key
         · subst owner
           exact positions_after ok is (congrArg (·.data) paid)
         · have eq : d.committed.acctOrEmpty p = d.c.acctOrEmpty p :=

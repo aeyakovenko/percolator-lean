@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.CloseEmptied
 import Percolator.Core.Proofs.TakeoverRow
 import Percolator.Core.Proofs.TradeSignedRow
 import Percolator.Core.Proofs.TradeWithMatcherRow
@@ -186,6 +187,23 @@ theorem closePortfolio_quiet : QuietStep IxOp.closeAccount :=
     · rw [List.mem_singleton.mp m]
       exact .data (congrArg (·.data) paid)⟩
 
+open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps in
+theorem closeEmptied_quiet : QuietStep IxOp.closeEmptied :=
+  ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ => by
+    obtain ⟨st, post, mem, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed CloseEmptiedText.routes ok
+    have count := (CheckedDispatch.exactly_ok d.fits mem ran).1
+    let call : CloseEmptiedText.Call := { d with enough := Nat.le_of_eq count.symm }
+    have done : call.ok := ok
+    obtain ⟨shut, paid, -, only⟩ := CloseEmptiedText.closed call done
+    refine of_keys [call.pfl.key, call.taker.key]
+      (fun k out => call.after_of_onlyChanges done only out) fun m => ?_
+    rcases List.mem_cons.mp m with here | m
+    · rw [here]
+      refine .same ((CloseEmptiedText.positions_empty ?_).trans (CloseEmptiedText.positions_before call done).symm)
+      exact (gone call done _ shut.2.1 shut.2.2).1
+    · rw [List.mem_singleton.mp m]
+      exact .data (congrArg (·.data) paid)⟩
+
 open Percolator.Core.Audit.OwnerOps in
 theorem closeMarket_quiet : QuietStep IxOp.closeMarket :=
   ⟨_, Percolator.Core.itself, fun d ok dex p _ is _ => by
@@ -297,6 +315,7 @@ theorem quietSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, op ≠ IxOp.r
     | exact resolve_quiet
     | exact claim_quiet
     | exact closePortfolio_quiet
+    | exact closeEmptied_quiet
     | exact potPayout_quiet .reward
     | exact matcher_quiet
     | exact deposit_quiet .buffer
