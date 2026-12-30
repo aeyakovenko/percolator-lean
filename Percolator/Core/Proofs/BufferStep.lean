@@ -158,11 +158,11 @@ theorem portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
       ∀ a ∈ r.markets, (marketAt r.c a.key).dex = r.dex.key := by
     rcases which with h | h
     · cases h
-      obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.refresh.wellFormed r
+      obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts (cap := (·.c)) (mk := fun _ next => next) Impl.PortfolioProgram.refresh.wellFormed r
         (Proofs.PortfolioRan.refresh_ran ok)
       exact ⟨f.pfl, fun a m => (f.market a m).1.2.2.2⟩
     · cases h
-      obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.closeBroken.wellFormed r
+      obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts (cap := fun _ => 0) (mk := Percolator.Core.Proofs.PortfolioAttempt.markIf (·.c != 0)) Impl.PortfolioProgram.closeBroken.wellFormed r
         (Proofs.PortfolioRan.close_ran ok)
       exact ⟨f.pfl, fun a m => (f.market a m).1.2.2.2⟩
   refine .of_keys (d := r) (r.portfolio.key :: r.markets.map (·.key)) only fun m => ?_

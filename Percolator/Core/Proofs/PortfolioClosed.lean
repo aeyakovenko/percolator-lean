@@ -128,7 +128,7 @@ theorem close_markets (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
         ∃ shut, (lastClose ⟨0, 0, 0, d.c.slot⟩ (seenAt (tableOf d) a.key a.old) l u[p]).eval = .ok (r[p], shut) ∧
           Left (l.side == SIDE_LONG) d.c.slot (marketAt d.c a.key) shut r[p] (marketAt d.after a.key) := by
   obtain ⟨s1, state, settled, free, spare, u, r, first, -, decided, before, -, slots, lengths, length, each⟩ :=
-    booked (cap := fun _ => 0) (mk := PortfolioBooked.markIf (·.c != 0)) payOrClose_turn (fun h => by
+    booked (cap := fun _ => 0) (mk := PortfolioAttempt.markIf (·.c != 0)) payOrClose_turn (fun h => by
       simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
       obtain ⟨_, -, rfl⟩ := h
       rfl) wf d ran ok
@@ -142,7 +142,7 @@ theorem close_markets (wf : closeBroken.WellFormed) (d : Attempt entry op 2)
     obtain rfl : t = u := Except.ok.inj same
     exact ⟨_, paid⟩
   · obtain ⟨v, ⟨-, shut, _, last, written⟩, -, new⟩ := each p lt lu lr
-    obtain ⟨facts, -⟩ := facts (cap := fun _ => 0) (mk := PortfolioBooked.markIf (·.c != 0)) wf d ran
+    obtain ⟨facts, -⟩ := facts (cap := fun _ => 0) (mk := PortfolioAttempt.markIf (·.c != 0)) wf d ran
     have member := List.getElem_mem lt
     have size := (facts.market _ member).1.2.1
     have same : lastClose ⟨0, 0, 0, d.c.slot⟩ = lastClose (state p) := by

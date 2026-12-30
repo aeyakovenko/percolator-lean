@@ -14,7 +14,8 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanS
 open LeanSVM.Verify.HandlerContract LeanSVM.Verify.DslSubWordAndSize LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.Core.Audit.Positions Percolator.Core.Proofs.Words Percolator.Core.Proofs.PortfolioAttempt
 open Percolator.Core.Audit (positionIn noPosition)
-open Percolator.Core.Proofs.PortfolioBooked (placeAt tableOf markIf markWords markIf_words)
+open Percolator.Core.Proofs.PortfolioBooked (placeAt tableOf)
+open Percolator.Core.Proofs.PortfolioAttempt (markIf markWords markIf_words)
 open Percolator.Core.Proofs.PortfolioLegs (placeAt_leg)
 open Percolator.Core.Proofs.ClearPosition (clear_of apart_of put_append put_cons)
 open Percolator.Core.Impl.PortfolioWalk (walk Seen Place Written place seen placeWords)

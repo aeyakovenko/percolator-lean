@@ -635,11 +635,11 @@ theorem g3_portfolios {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefr
         have facts : ∀ a ∈ r.markets, MarketOf r.c r.pid r.dex.key a.key := by
           rcases which with w | w
           · cases w
-            obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.refresh.wellFormed r
+            obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts (cap := (·.c)) (mk := fun _ next => next) Impl.PortfolioProgram.refresh.wellFormed r
               (Proofs.PortfolioRan.refresh_ran h.1)
             exact fun a m => (f.market a m).1
           · cases w
-            obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts Impl.PortfolioProgram.closeBroken.wellFormed r
+            obtain ⟨f, -⟩ := Proofs.PortfolioAttempt.facts (cap := fun _ => 0) (mk := Percolator.Core.Proofs.PortfolioAttempt.markIf (·.c != 0)) Impl.PortfolioProgram.closeBroken.wellFormed r
               (Proofs.PortfolioRan.close_ran h.1)
             exact fun a m => (f.market a m).1
         exact key ▸ (facts a inside).2.1

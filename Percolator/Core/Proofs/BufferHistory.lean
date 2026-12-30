@@ -103,7 +103,7 @@ private theorem closed (entry : dep.entrypoint = Percolator.Core.program) (sane 
   have which : r.isRefresh ∨ r.isClose := .inr rfl
   have start : r.c = a := same
   obtain ⟨only, -, -⟩ := PortfolioRan.onlyTheseAccounts r which done
-  obtain ⟨f, -⟩ := PortfolioAttempt.facts Impl.PortfolioProgram.closeBroken.wellFormed r (PortfolioRan.close_ran done)
+  obtain ⟨f, -⟩ := PortfolioAttempt.facts (cap := fun _ => 0) (mk := Percolator.Core.Proofs.PortfolioAttempt.markIf (·.c != 0)) Impl.PortfolioProgram.closeBroken.wellFormed r (PortfolioRan.close_ran done)
   have market : MarketOf r.c r.pid dex k := by
     rw [start, show r.pid = dep.progId from pid]
     exact is

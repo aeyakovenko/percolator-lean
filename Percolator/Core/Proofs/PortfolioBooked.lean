@@ -20,19 +20,6 @@ variable {len : UInt64} {chk : Query (Fin 2) len.toNat Unit} {dec : State → Sc
   {comp : State → Seen → Place → Scalar Written} {words : Written → LeanSVM.Writes}
   {cap : State → UInt64} {mk : State → LeanSVM.Writes → LeanSVM.Writes} {entry : Ptr → SolanaM Unit} {op : UInt8}
 
-/-! ### The mark of a closed position -/
-
-/-- `walk`'s last writes: the word that says the call closed a position, if `marks` says so. -/
-def markIf (marks : State → Bool) : State → LeanSVM.Writes → LeanSVM.Writes :=
-  fun s next => LeanSVM.Verify.DslBranch.condWrites (marks s) (.put 0 Rec.Portfolio.bankruptWord next) next
-
-def markWords (b : Bool) : Contract.Words := if b then [(0, Rec.Portfolio.bankruptWord)] else []
-
-theorem markIf_words {marks : State → Bool} (s : State) (next : LeanSVM.Writes) :
-    (markIf marks s next).words = markWords (marks s) ++ next.words := by
-  unfold markIf markWords LeanSVM.Verify.DslBranch.condWrites
-  cases marks s <;> rfl
-
 /-- No call writes into the used byte, the number or the address of a position's market. -/
 theorem recordsKept : (walk len chk dec comp words cap mk).RecordsKept := by
   intro v f member
