@@ -707,6 +707,8 @@ theorem step {d : Chain} {S : List Pubkey} (x : At d S) (p : Pubkey) (m : p ∈ 
     obtain ⟨i, hi, ha, isL, isA⟩ := table.records 0 (by decide) taken
     have mem : L[i] ∈ r.mine := table.perm.mem_iff.mp (List.getElem_mem hi)
     have notBroke := Percolator.Core.Proofs.PortfolioMoney.brokeIsRefused r rfl happened _ mem
+    have notGoes : ¬ r.Goes L[i] := fun goes => goes.elim (fun broke => notBroke broke.2)
+      (fun spent => absurd spent.1 (show IxOp.refreshLeg ≠ IxOp.liquidate by decide))
     have isL : L[i] = slot d p 0 := isL
     have isA : A[i] = slot r.after p 0 := isA
     unfold unpaid
@@ -715,7 +717,7 @@ theorem step {d : Chain} {S : List Pubkey} (x : At d S) (p : Pubkey) (m : p ∈ 
       rw [← isA, none]
       change 0 = gn - pays cash (owed - unpaid d p 0 + gn) gn
       rw [← paid, ← result.1, ← isL, done.2, Nat.sub_self]
-    · have now := (table.stays i hi ha notBroke done).unpaid
+    · have now := (table.stays i hi ha notGoes done).unpaid
       rw [isA, isL] at now
       rw [now, result.1, paid]
       rfl

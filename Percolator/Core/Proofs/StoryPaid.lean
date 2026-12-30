@@ -11,7 +11,8 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit
 open Percolator.Core.Audit.PayIn
 
 theorem paid_portfolio {n : UInt64} {o b : Body} (will : IsBody b Rec.Portfolio.accountSize Rec.Portfolio.marker)
-    (record : { Rec.Portfolio.readBytes o.data with capital := (Rec.Portfolio.readBytes o.data).capital + n } =
+    (record : { Rec.Portfolio.readBytes o.data with
+      capital := (Rec.Portfolio.readBytes o.data).capital + n, bankrupt := 0 } =
       Rec.Portfolio.readBytes b.data)
     (places : ∀ j < 8, positionIn o.data j = positionIn b.data j) (x : ChainAcct)
     (got : Goal.portfolio.Got o.data x.data n) (takes : Goal.portfolio.Takes x program dex)

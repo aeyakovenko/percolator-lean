@@ -54,7 +54,7 @@ theorem row_works {d : ByteArray} (limits : Limits (Rec.Market.readBytes d)) {bu
   obtain ⟨had, contracts, sum, worth⟩ := worth_ok fresh
   have le : (marketAsk.eval d).mmBps ≤ (marketAsk.eval d).imBps := by
     rw [TradeLook.ask_eval]
-    exact limits.2.2.2.2.2.2.2.2.1.2
+    exact limits.2.2.2.2.2.2.2.2.1.2.1
   have sub := (checkedSub_eval_ok_iff (marketAsk.eval d).imBps (marketAsk.eval d).mmBps Err.arithmeticOverflow
     _).mpr ⟨UInt64.le_iff_toNat_le.mp le, rfl, Settle.sub_toNat (UInt64.le_iff_toNat_le.mp le)⟩
   simp only [offerCalc, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Scalar.eval_ok_require, bne_iff_ne]
