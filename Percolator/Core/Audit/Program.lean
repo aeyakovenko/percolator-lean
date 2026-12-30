@@ -17,7 +17,7 @@ def opcodes : List UInt8 :=
     IxOp.withdrawCollateral, IxOp.depositInsurance, IxOp.withdrawInsurance, IxOp.refreshLeg, IxOp.trade,
     IxOp.liquidate, IxOp.clearDeadLeg, IxOp.startWindDown, IxOp.takeover, IxOp.resolveMarket, IxOp.claimResolved,
     IxOp.closeAccount, IxOp.claimReward, IxOp.setPortfolioMatcher, IxOp.tradeWithMatcher, IxOp.depositBuffer,
-    IxOp.withdrawBuffer, IxOp.closeMarket, IxOp.closeThin, IxOp.closeEmptied]
+    IxOp.withdrawBuffer, IxOp.closeMarket, IxOp.closeEmptied]
 
 /-- A call that succeeds has instruction data, and its first byte is in the list. So an empty instruction and any
 other first byte are refused, whatever the accounts and the signers are. -/

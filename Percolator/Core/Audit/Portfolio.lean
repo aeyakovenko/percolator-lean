@@ -8,7 +8,8 @@ money has paid what my positions in older markets still owed.** Everything below
 
 Both calls settle a WHOLE portfolio. Only a trade settles too, and only the markets that it trades.
 Anybody may call them for anybody, nobody signs.
-If nothing is broke, only the refresh works. If something is broke, only Op 12 works, and it closes exactly that.
+If nothing is broke, the refresh works. If something is broke, only Op 12 works. Op 12 also works when nothing is
+broke and no money is free. It closes the broke positions and the spent ones (a thin lock, `CloseThin`).
 Accounts: dex, portfolio, then all markets of the portfolio in ascending market number, all but the dex writable.
 Data: `[10]` or `[12]`.
 Every sentence assumes a sane DEX (`Sane`). It stays sane, and its vault holds what it owes: `Headline` 0 and 0b. -/
@@ -70,6 +71,28 @@ def lacks (l : Rec.Leg) : Nat := mm l (r.m l) - r.kept l
 
 /-- A flat position whose gain is paid now. Nothing is left of it. -/
 def Done (l : Rec.Leg) : Prop := l.side = SIDE_FLAT ∧ r.gain l = r.paid l
+
+/-! **Thin**: nothing stays at stake. No money is free and no debt takes the lock, the position has no unpaid gain,
+    and what is left of the lock is empty, or less than both the fee of taking the whole position over and one price
+    step of it (`CloseThin`). -/
+
+/-- The smaller of the takeover fee and one price step, of the value of the position. -/
+def least (l : Rec.Leg) : Nat := let m := r.m l
+  contractsUp l m * m.markPrice.toNat / POS_SCALE.toNat * min m.liqFeeBps.toNat m.maxMoveBps.toNat / BPS_DEN.toNat
+def Thin (l : Rec.Leg) : Prop :=
+  l.side ≠ SIDE_FLAT ∧ r.debt l = 0 ∧ r.gain l = r.paid l ∧ (r.kept l = 0 ∨ r.kept l < r.least l) ∧
+  (r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l)
+/-- The market stays active when the position goes: the buffer is not empty afterwards, and no side is cut too far. -/
+def MarketStays (l : Rec.Leg) : Prop :=
+  let m := r.m l; let long := l.side = SIDE_LONG
+  let own := if long then m.rawBasisLong.toNat else m.rawBasisShort.toNat
+  let other := if long then m.rawBasisShort.toNat else m.rawBasisLong.toNat
+  let had := if long then m.oiLong.toNat else m.oiShort.toNat
+  m.buffer.toNat + r.kept l ≠ 0 ∧ (had ≠ 0 → ¬ CutTooFar (had - contracts l m) (own - l.rawBasis.toNat) other)
+/-- Op 12 closes it although nothing is missing. -/
+def Spent (l : Rec.Leg) : Prop := r.isClose ∧ r.Thin l ∧ r.MarketStays l
+/-- The positions that Op 12 closes. -/
+def Goes (l : Rec.Leg) : Prop := r.isClose ∧ r.Broke l ∨ r.Spent l
 
 /-- A call that succeeded, in a sane DEX. -/
 def Happened : Prop := r.ok ∧ Sane r.c r.pid r.dex.key
@@ -144,7 +167,7 @@ def GainsPaidOrKept : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.
     still its markets. Op 12 marks it as bankrupt (`CloseEmptied`); the refresh leaves the mark. -/
 def HeaderStays : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
   OnlySums r.h { r.h' with bankrupt := r.h.bankrupt } ∧
-  r.h'.bankrupt = (if op = IxOp.liquidate then 1 else r.h.bankrupt) ∧
+  ((∃ l ∈ r.mine, r.Goes l) → r.h'.bankrupt = 1) ∧ ((∀ l ∈ r.mine, ¬ r.Goes l) → r.h'.bankrupt = r.h.bankrupt) ∧
   PortfolioOf r.after r.pid r.dex.key r.portfolio.key ∧
   ∀ m ∈ r.markets, MarketOf r.after r.pid r.dex.key m.key
 
@@ -166,17 +189,20 @@ def MarketMoney : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isCl
   m'.realizedPool.toNat = pool - r.paid l ∧
   m'.insurance.toNat + lent = m.insurance.toNat + givenBack ∧
   m'.insFronted.toNat + givenBack = m.insFronted.toNat + lent ∧
-  m'.buffer.toNat + fromBuffer = m.buffer.toNat ∧
+  (¬ r.Spent l → m'.buffer.toNat + fromBuffer = m.buffer.toNat) ∧
+  -- what is left of a thin lock goes to the buffer
+  (r.Spent l → m'.buffer.toNat = m.buffer.toNat + r.kept l) ∧
   m'.totalPosPnl.toNat + l.posPnl.toNat = m.totalPosPnl.toNat + (r.gain l - r.paid l)
 
-/-- 9. A position that is not broke stays, in both calls: its market, its side and its units. Only its money, its
-    margins and its settled index change. In its market only money moves, so prices, rules, contracts and status stay.
+/-- 9. A position that is not broke and not spent stays, in both calls: its market, its side and its units. Only
+    its money, its margins and its settled index change. In its market only money moves, so prices, rules,
+    contracts and status stay.
     Only a flat position whose gain is paid now disappears. No position is new. -/
 def PositionsStay : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isClose → r.Happened →
-  (∀ l ∈ r.mine, ¬ r.Broke l → OnlyMoneyMoved (r.m l) (marketAt r.after l.market) ∧
+  (∀ l ∈ r.mine, ¬ r.Broke l → ¬ r.Spent l → OnlyMoneyMoved (r.m l) (marketAt r.after l.market) ∧
     (¬ r.Done l → ∃ l' ∈ r.mine', l' = { l with entryK := l'.entryK, posPnl := l'.posPnl, lockedMm := l'.lockedMm,
                                                 cachedMm := l'.cachedMm, cachedIm := l'.cachedIm })) ∧
-  ∀ l' ∈ r.mine', ∃ l ∈ r.mine, l.marketId = l'.marketId ∧ ¬ r.Broke l ∧ ¬ r.Done l
+  ∀ l' ∈ r.mine', ∃ l ∈ r.mine, l.marketId = l'.marketId ∧ ¬ r.Broke l ∧ ¬ r.Done l ∧ ¬ r.Spent l
 
 /-! ### Refresh -/
 
@@ -185,8 +211,8 @@ def BrokeIsRefused : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh → r.H
 
 /-! ### Closing broke positions (Op 12) -/
 
-/-- 11. Op 12 closes exactly the broke positions, all of them in one call. It is refused if none is broke. Of a closed
-    position nothing is left, and I have no free money left either.
+/-- 11. Op 12 closes exactly the broke positions and the spent ones, all of them in one call. It is refused if money is
+    left free. Of a closed position nothing is left, and I have no free money left either.
     So a position becomes bad debt only if its unpaid gain, its own locked money and my free money cannot pay its loss,
     after my free money has paid what my positions in older markets still owed.
     WARNING: because older markets come first, whoever holds positions in an old and a new market can leave
@@ -194,14 +220,15 @@ def BrokeIsRefused : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh → r.H
     WARNING: a hedge can lose one side while my worth is positive, if the gain is not paid yet. Anybody may refresh the
     losers of the winning market first, or I keep free money for the loss. A takeover can take the losing side even
     earlier: a position below three fifths of its margin does not count gains elsewhere. -/
-def ClosesExactlyTheBroke : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened →
-  (∃ l ∈ r.mine, r.Broke l) ∧ r.h'.capital.toNat = 0 ∧
-  ∀ l ∈ r.mine, r.Broke l → (∀ l' ∈ r.mine', l'.marketId ≠ l.marketId) ∧ r.gain l = 0 ∧ r.left l = 0
+def ClosesExactlyTheBrokeAndTheSpent : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened →
+  r.free ≤ sum r.debt r.mine ∧ r.h'.capital.toNat = 0 ∧
+  (∀ l ∈ r.mine, ¬ r.Done l → (r.Goes l ↔ ∀ l' ∈ r.mine', l'.marketId ≠ l.marketId)) ∧
+  ∀ l ∈ r.mine, r.Broke l → r.gain l = 0 ∧ r.left l = 0
 
 /-- 12. However large the losses of closed positions are, a healthy position keeps its lock, less its own loss and what
     its margin no longer needs. (Sentence 9: its units and its market stay too.) -/
 def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened →
-  ∀ l ∈ r.mine, ¬ r.Broke l → ¬ r.Done l →
+  ∀ l ∈ r.mine, ¬ r.Broke l → ¬ r.Done l → ¬ r.Spent l →
   ∃ l' ∈ r.mine', l'.marketId = l.marketId ∧
     l'.lockedMm.toNat = min (l.lockedMm.toNat - r.loss l) (mm l (r.m l))
 
@@ -215,7 +242,7 @@ def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
     WARNING: if the closed position held every contract of its side, the holders of the other side are out too. Their
     units are worth nothing, and the market takes no new position until every one of them is cleared (`ClearPosition`,
     anybody may). -/
-def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened → ∀ l ∈ r.mine, r.Broke l →
+def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened → ∀ l ∈ r.mine, r.Goes l →
   let m := r.m l; let m' := marketAt r.after l.market; let long := l.side = SIDE_LONG
   let own := if long then m'.rawBasisLong else m'.rawBasisShort
   let other := if long then m'.rawBasisShort else m'.rawBasisLong

@@ -114,7 +114,6 @@ def rows : OpcodeRows :=
    (IxOp.depositBuffer, Deposit.bufferEntry),
    (IxOp.withdrawBuffer, PotPayout.bufferEntry),
    (IxOp.closeMarket, CloseMarket.closeMarketEntry),
-   (IxOp.closeThin, PortfolioProgram.closeThin.entry),
    (IxOp.closeEmptied, ClosePortfolio.closeEmptiedEntry)]
 
 def program (input : Ptr) : SolanaM Unit :=

@@ -10,9 +10,9 @@ Accounts: dex, portfolio, then all markets of the portfolio in ascending market 
 Both calls are a `Walk`: it checks every market, and finds the position that names it.
 
 1. The first pass only reads. It adds up the free money and the debts.
-2. More debt than free money: something is broke. Then only `closeBroken` may go on, otherwise only `refresh`.
+2. `refresh` goes on if the free money pays all debts, `closeBroken` if the debts leave no money free.
 3. The second pass settles each position, pays its debt and fills its lock from what no debt needs. `closeBroken`
-   closes it if the free money was not enough.
+   closes it if the free money was not enough, or if its lock is thin (`Portfolio.thin`).
 4. The sums in the portfolio are added up again from its positions.
 
 What happens to the numbers is defined in `Impl/Settle.lean` and `Impl/Portfolio.lean`. Here is only what is read and
@@ -112,36 +112,33 @@ def pay (s : State) (m : Seen) (l : Place) : Scalar Written := do
   let (free, spare, q) ← settleAndPayOne s.a s.c m.p
   return paid s m l free spare q
 
-/-- Second pass of the closing call: a position with an unpaid debt is closed. -/
+/-- A thin lock that no debt takes: the position is settled, holds no unpaid gain, and its market is active with a
+young price. -/
+def spent (now : UInt64) (m : Seen) (l : Place) (q : Position) : Scalar Bool := do
+  let contracts ← contractsOf q.side q.trader.units
+  let isThin ← thin q.terms.mark contracts m.rate q.trader.cash
+  return isThin && m.status == STATUS_ACTIVE && young m.p.terms.mark now m.last m.maxAge &&
+    l.side != SIDE_FLAT && q.trader.unpaid == 0 && q.debt == 0
+
+/-- Second pass of the closing call. A position with an unpaid debt is closed. So is one with a thin lock: what is left
+of the lock goes to the buffer, and it stays if the market would end. Nothing is free here, so `c` counts the closed
+positions. -/
 def payOrClose (s : State) (m : Seen) (l : Place) : Scalar Written := do
-  let (free, spare, q) ← settleAndPayOne s.a s.c m.p
-  Scalar.ite (q.debt = 0) (Scalar.pure (paid s m l free spare q)) (do
+  let (free, _, q) ← settleAndPayOne s.a 0 m.p
+  let thinLock ← spent s.d m l q
+  Scalar.ite (q.debt == 0 && !thinLock) (Scalar.pure (paid s m l free s.c q)) (do
     let mayClose := m.status == STATUS_WINDDOWN ||
       (m.status == STATUS_ACTIVE && young m.p.terms.mark s.d m.last m.maxAge)
-    let c ← close { q with rest := { q.rest with mayClose } }
+    let buffer ← checkedAdd q.rest.buffer q.trader.cash
+    let c ← close { q with rest := { q.rest with buffer, mayClose } }
     let p := c.pool
     let status := if c.terms.active then STATUS_ACTIVE else STATUS_WINDDOWN
     -- a wind-down that starts here is dated; one that had started keeps its slot
     let since := if m.status == STATUS_ACTIVE && !c.terms.active then s.d else m.since
-    return ⟨free, spare, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, setByte m.word0 4 status, since, c.rest.buffer,
-      c.rest.openPositions, c.side.contracts, c.side.units, c.rest.contracts, l.side, 0, 0, 0, 0, 0, true⟩)
-
-/-- Second pass of Op 27. Nothing is free, so `c` counts the closed positions. A position with a thin lock and no
-unpaid gain goes to nobody: its lock goes to the buffer, unless the market would end then. -/
-def payOrCloseThin (s : State) (m : Seen) (l : Place) : Scalar Written := do
-  let (free, _, q) ← settleAndPayOne s.a 0 m.p
-  let contracts ← contractsOf q.side q.trader.units
-  let isThin ← thin q.terms.mark contracts m.rate q.trader.cash
-  let current := m.status == STATUS_ACTIVE && young m.p.terms.mark s.d m.last m.maxAge
-  Scalar.ite (isThin && current && l.side != SIDE_FLAT && q.trader.unpaid == 0) (do
-    let buffer ← checkedAdd q.rest.buffer q.trader.cash
-    let c ← close { q with rest := { q.rest with buffer, mayClose := true } }
-    let p := c.pool
-    Scalar.ite c.terms.active
-      (Scalar.pure ⟨free, s.c + 1, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, m.word0, m.since, c.rest.buffer,
-        c.rest.openPositions, c.side.contracts, c.side.units, c.rest.contracts, l.side, 0, 0, 0, 0, 0, true⟩)
-      (Scalar.pure (paid s m l free s.c q)))
-    (Scalar.pure (paid s m l free s.c q))
+    Scalar.ite (q.debt == 0 && !c.terms.active) (Scalar.pure (paid s m l free s.c q))
+      (Scalar.pure ⟨free, s.c + 1, s.d, s.b, p.cash, p.insurance, p.owed, p.lent, setByte m.word0 4 status, since,
+        c.rest.buffer, c.rest.openPositions, c.side.contracts, c.side.units, c.rest.contracts, l.side,
+        0, 0, 0, 0, 0, true⟩))
 
 /-! ### What is written -/
 
@@ -160,9 +157,9 @@ def placeWords (w : Written) : Writes :=
   .put Rec.Leg.entryKOff w.entryK <| .put Rec.Leg.posPnlOff w.unpaid <| .put Rec.Leg.cachedMmOff w.mm <|
   .put Rec.Leg.cachedImOff w.im <| .put Rec.Leg.lockedMmOff w.lock .nil
 
-/-! ### The three calls -/
+/-! ### The two calls -/
 
-/-- The part that the three calls share. `bytes` is the length of the data. -/
+/-- The part that both calls share. `bytes` is the length of the data. -/
 @[reducible, inline] def walk (len : UInt64) (check_ : Query (Fin 2) len.toNat Unit) (decide_ : State → Scalar State)
     (compute : State → Seen → Place → Scalar Written) (marketWords : Written → Writes)
     (capital : State → UInt64) (mark : State → Writes → Writes) :
@@ -201,19 +198,12 @@ def refresh := walk 1 (do check ((← ixLen) == 1) Err.invalidInstructionData)
     return { s with c := excess s.a s.b })
   pay (fun w => poolWords w .nil) (·.c) (fun _ next => next)
 
-/-- `[12]`: refused if no position is broke. -/
+/-- `[12]`: closes every broke position and every thin one. Refused if money is free: then refresh first. -/
 def closeBroken := walk 1 (do check ((← ixLen) == 1) Err.invalidInstructionData)
   (fun s => do
-    Scalar.require (s.a < s.b) PErr.positionHealthy
-    return { s with c := excess s.a s.b })
-  payOrClose (fun w => poolWords w (sideWords w)) (·.c) (fun _ next => .put 0 Rec.Portfolio.bankruptWord next)
-
-/-- `[27]`: closes every position with a thin lock. Only when no money is free and none is broke. -/
-def closeThin := walk 1 (do check ((← ixLen) == 1) Err.invalidInstructionData)
-  (fun s => do
-    Scalar.require (s.a == s.b) PErr.positionHealthy
+    Scalar.require (s.a ≤ s.b) PErr.positionHealthy
     return { s with c := 0 })
-  payOrCloseThin (fun w => poolWords w (sideWords w)) (fun _ => 0)
+  payOrClose (fun w => poolWords w (sideWords w)) (fun _ => 0)
   (fun s next => condWrites (s.c != 0) (.put 0 Rec.Portfolio.bankruptWord next) next)
 
 end Percolator.Core.Impl.PortfolioWalk

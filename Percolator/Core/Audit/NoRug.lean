@@ -22,8 +22,9 @@ gone. (`LockStays`. A position that is made smaller: sentence 4c, for each call.
 **3. The money behind your gain.** What the market has for your gain, it still has later, or it has paid it to you, or
 your own loss has taken the gain. The same for several traders together: one amount of money never stands behind two
 gains. (`GainsStayBacked`, until the market is resolved.) What "paid" and "lost" count is read from the positions; that
-a gain goes nowhere else says each operation's page: `PortfolioText.GainsPaidOrKept` and `ClosesExactlyTheBroke`
-(Ops 10, 12), `BothGainsOrNone` (trades), a takeover and a clearing leave every unpaid gain (Ops 15, 13).
+a gain goes nowhere else says each operation's page: `PortfolioText.GainsPaidOrKept` and
+`ClosesExactlyTheBrokeAndTheSpent` (Ops 10, 12), `BothGainsOrNone` (trades), a takeover and a clearing leave every
+unpaid gain (Ops 15, 13).
 
 **4. The buffer.** What your market's buffer holds, up to what the open positions ask of it (`bufferAsks`, on the page
 `Audit/Positions.lean`), falls only when a broke position is closed (by how much: `Headline` 4a), or as the positions

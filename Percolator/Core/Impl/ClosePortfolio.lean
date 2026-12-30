@@ -48,7 +48,7 @@ open ClosePortfolio in
   (closePortfolioBase now).closes 0 ClosePortfolio.owner
 
 open CloseEmptied in
-/-- Op 28: anybody closes an empty portfolio that a bankruptcy marked, and gets its lamports. Nobody signs. -/
+/-- Op 27: anybody closes an empty portfolio that a bankruptcy marked, and gets its lamports. Nobody signs. -/
 @[inline] def closeEmptiedBase (_ : UInt64) : Handler 1 (Fin CloseEmptied.count) 1 Unit Unit where
   targets := fun _ => pfl
   specs := [(pfl, Portfolio.accountOf Portfolio.accountSize { writable := true }), (taker, { writable := true })]
@@ -62,7 +62,7 @@ open CloseEmptied in
     check (← noPlaceTaken pfl) PErr.nonzeroState
   compute := fun _ _ => Pure.pure ()
   fields := fun _ _ _ _ => Writes.nil
-  event := fun _ slot _ => ⟨28, slot, 0, 0, 0⟩
+  event := fun _ slot _ => ⟨27, slot, 0, 0, 0⟩
 
 @[inline] def closeEmptied (now : UInt64) : Handler 1 (Fin CloseEmptied.count) 1 Unit Unit :=
   (closeEmptiedBase now).closes 0 CloseEmptied.taker

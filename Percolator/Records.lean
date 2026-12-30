@@ -72,7 +72,7 @@ svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | windDownSlot    : u64    @ 456
   | minBufferBps    : u64    @ 464
 
-/-- The header of a portfolio. The places for positions follow it. `bankrupt` is 1 once Op 12 or Op 27 closed a
+/-- The header of a portfolio. The places for positions follow it. `bankrupt` is 1 once Op 12 closed a
     position; money that the owner moves clears it. -/
 svm_struct Portfolio marker "PFLO" error Percolator.PErr.invalidMagic where
   | bankrupt        : u32    @ 4
