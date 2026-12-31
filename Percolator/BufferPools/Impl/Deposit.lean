@@ -86,9 +86,9 @@ open LeanSVM.Verify.Query in
       Scalar.require (a.amount > DEAD_POOL_SHARES) PErr.invalidParams
       return a.amount - DEAD_POOL_SHARES)
     (do
-      Scalar.require (a.nav > 0) IErr.poolWipedOut
-      -- losses left a share worth almost nothing: new money would get so many shares that they overflow
-      Scalar.require (a.total / DEAD_POOL_SHARES <= a.nav) IErr.poolWipedOut
+      -- `total ≤ DEAD_POOL_SHARES * nav`, without overflow: losses left a share worth almost nothing, so new money
+      -- would get so many shares that they overflow
+      Scalar.require ((a.total - 1) / DEAD_POOL_SHARES < a.nav) IErr.poolWipedOut
       Scalar.mulDiv a.amount a.total a.nav)
   Scalar.require (minted > 0) PErr.invalidParams
   Scalar.require (minted >= a.minShares) IErr.minSharesNotMet
