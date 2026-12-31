@@ -123,7 +123,8 @@ def backingOf : Pot → Rec.Market → Backing
       owed := if m.status == STATUS_RESOLVED then 0 else m.totalPosPnl, lent := m.crossMarginLent }
   | .bankruptcyBuffer, m => { mark := m.markPrice, longs := m.oiLong, shorts := m.oiShort,
                               stayBps := m.minBankruptcyBufferBps,
-                              uncleared := m.oiLong == 0 && m.rawBasisLong != 0 || m.oiShort == 0 && m.rawBasisShort != 0 }
+                              uncleared := m.oiLong == 0 && m.rawBasisLong != 0 ||
+                                m.oiShort == 0 && m.rawBasisShort != 0 }
   | .reward, _ => {}
 
 /-- What a successful read returns. -/
@@ -499,7 +500,8 @@ theorem allowedOfOk (pot : Pot) (d : Call pot) (ok : d.ok) : d.Allowed := by
   rw [← p.same] at keyIs vaultIs mintIs dexIs token
   exact ⟨p.count, p.distinct, p.long, writable, dest, vault, dex, market, dexIs, keyIs, signed, p.linked.named,
     vaultIs.symm, mintIs.symm, token, p.linked.destLives, p.linked.vaultLives, amount_eq d ▸ p.linked.amount,
-    amount_eq d ▸ p.enough, amount_eq d ▸ ((rule_iff pot d.inputs p.enough (UInt64.lt_iff_toNat_lt.mp p.linked.amount)).mp p.rule).1,
+    amount_eq d ▸ p.enough,
+    amount_eq d ▸ ((rule_iff pot d.inputs p.enough (UInt64.lt_iff_toNat_lt.mp p.linked.amount)).mp p.rule).1,
     ((rule_iff pot d.inputs p.enough (UInt64.lt_iff_toNat_lt.mp p.linked.amount)).mp p.rule).2.1,
     amount_eq d ▸ ((rule_iff pot d.inputs p.enough (UInt64.lt_iff_toNat_lt.mp p.linked.amount)).mp p.rule).2.2⟩
 
@@ -844,7 +846,8 @@ theorem works : Works := by
   have computed := (compute_iff pot d.c.slot d.c.slot (seen pot d.inputs) _).mpr
     ⟨held, (rule_iff pot d.inputs held (by
       change 0 < (seen pot d.inputs).amount.toNat
-      exact (amount_eq d).symm ▸ UInt64.lt_iff_toNat_lt.mp positive)).mpr ⟨(amount_eq d).symm ▸ stays, countable, (amount_eq d).symm ▸ floor⟩, rfl⟩
+      exact (amount_eq d).symm ▸ UInt64.lt_iff_toNat_lt.mp positive)).mpr
+      ⟨(amount_eq d).symm ▸ stays, countable, (amount_eq d).symm ▸ floor⟩, rfl⟩
   obtain ⟨-, -, -, post, -, -, -, run, -, -, -, -, -, accepted⟩ :=
       Handler.works pot.handler (safe pot _) (bounded pot _)
     (dupErr := PErr.aliasedAccounts)

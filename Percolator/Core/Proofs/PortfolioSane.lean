@@ -507,7 +507,8 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
           · obtain ⟨aL, aS⟩ := act a
             have same : m0.oiLong.toNat = m0.oiShort.toNat := congrArg _ (equal (was a))
             have le := fewer (m0.oiShort.toNat - (if m0.rawBasisShort ≤ m0.oiShort then l.rawBasis.toNat else
-              l.rawBasis.toNat * m0.oiShort.toNat / m0.rawBasisShort.toNat)) m'.rawBasisShort.toNat m'.rawBasisLong.toNat
+              l.rawBasis.toNat * m0.oiShort.toNat / m0.rawBasisShort.toNat)) m'.rawBasisShort.toNat
+              m'.rawBasisLong.toNat
             exact ⟨by omega, by omega, by omega, by omega, fun _ => aL.trans aS.symm⟩
           · obtain ⟨wS, wL⟩ := wind w
             have same : m'.oiLong.toNat = m0.oiLong.toNat := congrArg _ wL
