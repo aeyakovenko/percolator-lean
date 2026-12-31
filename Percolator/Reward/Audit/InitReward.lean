@@ -18,9 +18,9 @@ That they stay so is `RewardFixed` in `History.lean`.
 
 WHAT IS BOUGHT AND BURNT: bidders pay in the target token and get quote tokens: the fees that the market pays to the
 reward's claim address, this program's address for `["rewc", config]`. `InitReward` does not check that the market
-pays it: a reward whose market pays someone else never gets anything from it. What is bid is destroyed at settlement. A project's own token is burned, and its supply falls.
-Wrapped SOL is unwrapped and sent to the incinerator (1nc1nerator11111111111111111111111111111111), where Solana
-destroys it.
+pays it: a reward whose market pays someone else never gets anything from it. What is bid is destroyed at settlement.
+A project's own token is burned, and its supply falls. Wrapped SOL is unwrapped and sent to the incinerator
+(1nc1nerator11111111111111111111111111111111), where Solana destroys it.
 
 THE LOWEST RATE, chosen by whoever sets the reward up: below it the reward never sells its fees. Too high and nobody
 buys; too low and a lone bidder after quiet epochs pays almost nothing.
@@ -35,9 +35,10 @@ starting rate and the lowest rate (8 bytes each).
 
 THE RISK OF A BIDDER: WHICH core program the reward trusts is the choice of whoever sets it up. It is recorded, not
 checked. A made-up core can pay nothing, and can call a market over, so that money that is in the vault goes to the
-first bid without a reserve price. It cannot make the reward sell money that is not in the vault, or take what is
-owed (`History.lean`). Read the recorded core program and market before you bid. Whoever issues the target token can print more of it. If the quote mint has a freeze authority (only where the
-dex allows one), its issuer can freeze the vault, and then nobody can claim.
+first bid without a reserve price. It cannot make the reward sell money that is not in the vault, or take what is owed
+(`History.lean`). Read the recorded core program and market before you bid. Whoever issues the target token can print
+more of it. If the quote mint has a freeze authority (only where the dex allows one), its issuer can freeze the vault,
+and then nobody can claim.
 
 WARNING TO WHOEVER CREATES A MARKET: a reward belongs to one market number. A market that is closed and created again
 at the same address has a new number, and the old reward never claims from it. If the new market names the old claim

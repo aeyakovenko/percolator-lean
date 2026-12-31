@@ -47,7 +47,8 @@ def Call.CoreWouldTake (d : Call) : Prop :=
   d.quoteMint.key = dex.quoteMint ∧ d.dexVault.old.lamports ≠ 0 ∧
   Percolator.Core.Audit.Payment.VaultReady d.core.key d.dex.key dex.vaultBump dex.decimals d.dexVault.old
     d.quoteMint.old d.quoteVault.old d.dexVault.key d.quoteMint.key d.claim ∧
-  d.pid ≠ splTokenProgId ∧ d.quoteVault.old.lamports ≠ 0 ∧ ∀ a ∈ d.coreAccounts, (d.c.acctOrEmpty a.1).data.size ≤ MAX_PERMITTED_DATA_LENGTH
+  d.pid ≠ splTokenProgId ∧ d.quoteVault.old.lamports ≠ 0 ∧
+  ∀ a ∈ d.coreAccounts, (d.c.acctOrEmpty a.1).data.size ≤ MAX_PERMITTED_DATA_LENGTH
 
 /-- ASSUMED about Solana: a call of the real Core that would succeed does succeed (`AnswersIfRuns`), on the chain that
     Core is shown: `Collect` writes nothing, so it is the chain as it is. -/

@@ -14,6 +14,7 @@ import Percolator.Core.Proofs.TakeoverCallWorks
 import Percolator.Core.Proofs.PayIn
 import Percolator.Reward.Proofs.SettleEpochWorks
 import Percolator.Reward.Proofs.StartEpochWorks
+import Percolator.Reward.Proofs.CollectWorks
 import Percolator.Oracles.Proofs.AdapterRecordPromises
 import Percolator.Oracles.Proofs.AdapterCrankPromises
 import Percolator.Oracles.Proofs.EwmaCrankPromises
@@ -29,7 +30,7 @@ theorem nobodyIsNamed : NobodyIsNamed :=
   ⟨Core.Proofs.PortfolioRan.onlyTheStateDecides, Core.Proofs.ClearPosition.onlyIf,
     Core.Proofs.ClearPosition.itWorks, Cranks.windDown_works, Resolve.resolve_works, Resolve.claim_works,
     OwnerOps.market_works, Core.Proofs.TakeoverCalls.works, PayIn.works,
-    Reward.Proofs.SettleEpoch.works, Reward.Proofs.StartEpoch.works,
+    Reward.Proofs.SettleEpoch.works, Reward.Proofs.StartEpoch.works, Reward.Proofs.Collect.works,
     Oracles.Proofs.AdapterRecordPromises.whoCan, Oracles.Proofs.AdapterCrankPromises.whoCan,
     Oracles.Proofs.EwmaCrankPromises.whoCan, BufferPools.Proofs.InitPoolPromises.onlyAndAlways⟩
 
@@ -38,6 +39,7 @@ theorem onlyTheirAccounts : OnlyTheirAccounts :=
     Resolve.resolve_effect, Resolve.claim_effect, OwnerOps.market_effect,
     Core.Proofs.TakeoverCalls.onlyTheseAccounts,
     Reward.Proofs.SettleEpoch.nothingElseChanges, Reward.Proofs.StartEpoch.nothingElseChanges,
+    Reward.Proofs.Collect.nothingElseChanges,
     Oracles.Proofs.AdapterRecordPromises.nothingElse, Oracles.Proofs.AdapterCrankPromises.nothingElse,
     Oracles.Proofs.EwmaCrankPromises.nothingElse, PayIn.goalGetsIt, BufferPools.Proofs.InitPoolPromises.payerPays⟩
 

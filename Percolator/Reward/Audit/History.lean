@@ -92,7 +92,8 @@ def SharesCovered : Prop := ∀ (dep : Deployment) (c : Chain) (cfg : Pubkey), B
 
 /-! ### The money
 
-For these, assumed of each instruction: what other programs do when this one calls them, what stands at the address of the reward authority, and for wrapped SOL the rent.
+For these, assumed of each instruction: what other programs do when this one calls them, what stands at the address of
+the reward authority, and for wrapped SOL the rent.
 
 The token rule lets a freeze authority freeze a token account. A quote mint like USDC has one: a frozen vault cannot
 pay. The sentences below that do not speak of a payment hold for a frozen vault too: freezing takes nothing away. -/

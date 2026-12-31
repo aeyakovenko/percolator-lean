@@ -6,6 +6,7 @@ import Percolator.Core.Audit.OwnerOps
 import Percolator.Core.Audit.PayIn
 import Percolator.Core.Audit.Takeover
 import Percolator.Reward.Audit.StartEpoch
+import Percolator.Reward.Audit.Collect
 import Percolator.Reward.Audit.SettleEpoch
 import Percolator.BufferPools.Audit.BufferPoolsInitPool
 import Percolator.Oracles.Audit.AdapterRecord
@@ -20,9 +21,9 @@ that cannot pay everybody, who comes first.** The exceptions and the details fol
 
 A keeper is anybody who sends a call that nobody losing by it has to sign. Core: refresh (10), close a broke (12) or
 dead (13) position, wind a market down (14), resolve it (16), pay a resolved gain (17), close it (26), take over (15,
-only the taker signs). Also: record and crank a price, start and settle a reward epoch, decide and close a proposal,
-apply or veto an incentive proposal, open its pool, move a trailing watermark, ask a PropAMM for a quote, pay into any
-account, open a cross-margin buffer pool.
+only the taker signs). Also: record and crank a price, collect a reward and start and settle its epoch, decide and
+close a proposal, apply or veto an incentive proposal, open its pool, move a trailing watermark, ask a PropAMM for a
+quote, pay into any account, open a cross-margin buffer pool.
 
 **A. When.** Whoever lands first fixes the moment, also between two of your own transactions.
 * If a keeper closes your broke position (12) while the price is down, the position is gone. If nobody calls, it may
@@ -32,7 +33,8 @@ account, open a cross-margin buffer pool.
 * When a price is too old, anybody may start a wind-down, and the oracle's price may still arrive. The first of the two
   counts, and a wind-down cannot be undone.
 * The same holds elsewhere. The keeper chooses how often a price is cranked, which publications are recorded, at which
-  coin supply the votes are counted, what has accrued when an epoch starts, and which price a trailing order sees.
+  coin supply the votes are counted, what has been collected when an epoch starts, and which price a trailing order
+  sees.
 
 **B. Order, when there is not enough.** A market that cannot pay every gain pays in the order of the refreshes. If
 everybody is paid in the end, the order did not matter (`PaidMeansSameResult`), unless a market owes close to 2^64 - 1
@@ -57,14 +59,15 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core.Audit Percolator.Core.Aud
 def NobodyIsNamed : Prop :=
   PortfolioText.OnlyTheStateDecides ∧ ClearPosition.OnlyIf ∧ ClearPosition.ItWorks ∧ Cranks.WindDown.Works ∧
   Resolve.ResolveCall.Works ∧ Resolve.ClaimCall.Works ∧ OwnerOps.CloseMkt.Works ∧ TakeoverText.Works ∧ PayIn.Works ∧
-  Reward.Audit.SettleEpoch.Works ∧ Reward.Audit.StartEpoch.Works ∧ Oracles.Audit.AdapterRecord.WhoCan ∧
-  Oracles.Audit.AdapterCrank.WhoCan ∧ Oracles.Audit.EwmaCrank.WhoCan ∧
+  Reward.Audit.SettleEpoch.Works ∧ Reward.Audit.StartEpoch.Works ∧ Reward.Audit.Collect.Works ∧
+  Oracles.Audit.AdapterRecord.WhoCan ∧ Oracles.Audit.AdapterCrank.WhoCan ∧ Oracles.Audit.EwmaCrank.WhoCan ∧
   BufferPools.Audit.InitPoolCall.OnlyAndAlwaysIfAllowed
 /-- Each of these calls changes only the accounts that it is about. -/
 def OnlyTheirAccounts : Prop :=
   PortfolioText.OnlyTheseAccounts ∧ ClearPosition.ClosesOnePosition ∧ Cranks.WindDown.Effect ∧
   Resolve.ResolveCall.Effect ∧ Resolve.ClaimCall.Effect ∧ OwnerOps.CloseMkt.Effect ∧ TakeoverText.OnlyTheseAccounts ∧
   Reward.Audit.SettleEpoch.NothingElseChanges ∧ Reward.Audit.StartEpoch.NothingElseChanges ∧
+  Reward.Audit.Collect.NothingElseChanges ∧
   Oracles.Audit.AdapterRecord.NothingElse ∧ Oracles.Audit.AdapterCrank.NothingElse ∧
   Oracles.Audit.EwmaCrank.NothingElse ∧ PayIn.GoalGetsIt ∧ BufferPools.Audit.InitPoolCall.PayerPaysTheRent
 /-- Refreshes of one dex in a row, from `c` to `c'`, of the portfolios `ps`. Each succeeded: a refused one changes
