@@ -290,3 +290,4 @@ wzero-eqsplit
 wreplay-zero
 wseries-638-merge-gate
 wrefuse-model
+wreplay-pairs
