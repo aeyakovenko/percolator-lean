@@ -43,8 +43,8 @@ def createProposalIx (actionKind targetKind : UInt8) (newValue : UInt64)
     pubkeyToBytes targetKey ++
     pubkeyToBytes receiptProg)
 
-def castVoteMetas (prop escrow voteRec voter : Pubkey) : List TxAccMeta :=
-  [⟨prop, true⟩, ⟨escrow, true⟩, ⟨voteRec, true⟩, ⟨voter, true⟩, ⟨systemProgId, false⟩]
+def castVoteMetas (prop escrow voteRec voter realm : Pubkey) : List TxAccMeta :=
+  [⟨prop, true⟩, ⟨escrow, true⟩, ⟨voteRec, true⟩, ⟨voter, true⟩, ⟨systemProgId, false⟩, ⟨realm, false⟩]
 
 def castVoteIx : ByteArray := ByteArray.mk #[4]
 
@@ -190,22 +190,11 @@ def unlockMs : List TxAccMeta :=
   unlockVoteMetas abiRealmKey abiEscrowKey abiOwnerKey abiOwnTokKey abiMintKey
     abiVaultKey abiEscAuthKey
 
-/-! ### Ops 4 and 8: vote, and close the record -/
+/-! ### Ops 4 and 7: vote, and close the record -/
 
 /-- The one address of the record of this voter on this proposal: `["govr", abiPropKey, abiOwnerKey]`. -/
 abbrev abiVoteRecKey : Pubkey :=
   ⟨0x21bf4f2661f319b8, 0x47c9bef03364146b, 0x7522df4f2e151703, 0x77465f563ba6de0a⟩
-
-/-- 100 coins have voted on the proposal, voting ends at slot 100, and the voter has 500 coins in escrow. -/
-def voteChain (escrowOwner : Pubkey) (slot : UInt64) : Chain :=
-  mkChain
-    [ (abiPropKey, mkProposalAcct abiPropKey 0 0 0 1 abiOtherKey 100 1000 100)
-    , (abiEscrowKey, mkEscrowAcct escrowOwner 500 50)
-    , (abiOwnerKey, ⟨abiOwnerKey, systemProgId, 5_000_000, mkZeroBytes 0, false⟩)
-    , (systemProgId, ⟨systemProgId, Pubkey.zero, 1, mkZeroBytes 0, true⟩) ]
-    slot
-
-def voteMs : List TxAccMeta := castVoteMetas abiPropKey abiEscrowKey abiVoteRecKey abiOwnerKey
 
 /-- The record of a vote on proposal 1, at a slot, with an account at the address of the proposal. -/
 def recordChain (proposal : ChainAcct) (slot : UInt64) : Chain :=

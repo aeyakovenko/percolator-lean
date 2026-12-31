@@ -2,6 +2,7 @@ import LeanSVM.Verify.PromiseHistory
 import Percolator.Governance.Audit.History
 import Percolator.IncentivesModule
 import Percolator.Incentives.Audit.Vocabulary
+import Percolator.Incentives.Audit.Init
 import Percolator.Incentives.Audit.AddTarget
 import Percolator.Incentives.Audit.Claim
 import Percolator.Incentives.Audit.ApplyRate
@@ -296,6 +297,35 @@ def VetoStopsAdd : Prop := ∀ (inc gov : Deployment) (d₁ : AddTarget) (betwee
   d.metas.length = 4 → d.ix.size = 1 → d.Distinct → d.cfg.writable → d.target.writable → d.payer.writable →
   d.payer.old.lamports.toNat + d.target.old.lamports.toNat < 2 ^ 64 →
   d.ok ∨ ∃ e ∈ between, VetoesTarget d₁.target.key e
+
+/-! ### Two voting periods
+
+Coins that vote are locked for one voting period from the vote (`Vote.Effect` of Governance). A distributor is
+started with a delay of at least two voting periods (`Init.Allowed`). So a change starts at least two voting periods
+after it was applied: when the coins that passed it are free again, there is still at least one whole voting period
+to veto it and to bring the veto to the distributor.
+
+WARNING: whoever holds borrowed coins until the change starts keeps that majority. A veto needs more than half of all
+coins AND more votes than the proposal had, so the lenders alone cannot veto with just what they lent. -/
+
+/-- `slot` is at most two voting periods of the realm after `applied`. -/
+def WithinTwoVotingPeriods (r : Percolator.GovernanceModule.GovRealm) (applied slot : UInt64) : Prop :=
+  applied.toNat ≤ slot.toNat ∧ slot.toNat ≤ applied.toNat + 2 * r.votingPeriodSlots.toNat
+
+/-- A change of a rate, of a weight or a new target starts at least two voting periods after it was applied: every
+slot from the apply to two voting periods later comes before the start. `d₁` is the successful `Init` that started
+the distributor, and `d` comes after it. -/
+def TwoVotingPeriodsBeforeAChange : Prop := ∀ (inc gov : Deployment) (d₁ : Init) (between : List TxEntry),
+  let period (c : Chain) (cfg : IncentiveConfig) := Percolator.Governance.Audit.realmAt c cfg.govRealm
+  (∀ d : ApplyRate, d₁.ok → VetoedLater inc gov d₁ between d → d.ok → d.cfg.key = d₁.cfg.key →
+    d.cfg.before.govProgram = gov.progId → ∀ slot, WithinTwoVotingPeriods (period d.c d.cfg.before) d.c.slot slot →
+      epochAt d.cfg.before slot < d.cfg.after.pendingMintActivateEpoch.toNat) ∧
+  (∀ d : ApplyWeight, d₁.ok → VetoedLater inc gov d₁ between d → d.ok → d.cfg.key = d₁.cfg.key →
+    d.cfg.before.govProgram = gov.progId → ∀ slot, WithinTwoVotingPeriods (period d.c d.cfg.before) d.c.slot slot →
+      epochAt d.cfg.before slot < d.target.after.pendingActivateEpoch.toNat) ∧
+  (∀ d : AddTarget, d₁.ok → VetoedLater inc gov d₁ between d → d.ok → d.cfg.key = d₁.cfg.key →
+    d.cfg.before.govProgram = gov.progId → ∀ slot, WithinTwoVotingPeriods (period d.c d.cfg.before) d.c.slot slot →
+      epochAt d.cfg.before slot < d.target.after.pendingActivateEpoch.toNat)
 
 /-- No slot of a receipt is rewarded twice by a distributor, also after the checkpoint is closed and opened again:
 the slots that a later submission counts begin where an earlier one ended, or later. -/

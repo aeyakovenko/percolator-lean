@@ -1157,8 +1157,9 @@ theorem pastBound_entry (dep : Deployment) (c a b : Chain) (cfg : Pubkey) (epoch
       Kept (configAt a cfg) (configAt b cfg) :=
     by
     have h_use := step_fixed (Rel := fun _ _ => True) (fun _ _ _ => trivial) dep hsame hnotSys a b e step cfg
-      (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial) pb.active
-    simp_all only [ne_eq, and_self]
+      (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial) CONFIG (.inl rfl) pb.active
+    obtain ⟨t, -, stays, record, -, kept⟩ := h_use
+    exact ⟨stays rfl ▸ record, (kept rfl).1⟩
   have hschedAB : SameSchedule (configAt a cfg) (configAt b cfg) :=
     by
     have h_use := kept_sameSchedule hfixed.2

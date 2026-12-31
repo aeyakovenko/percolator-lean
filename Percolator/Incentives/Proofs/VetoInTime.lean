@@ -332,8 +332,9 @@ theorem vetoStopsRate : VetoStopsRate := by
         rw [cfgAfter₂]
         exact .inr ⟨rfl, rfl⟩
       have stepped_ := step_fixed (Rel := Rel) unchanged inc reached.1 reached.2.1 a b e mine d₁.cfg.key applied vetoes
-        here.1
-      exact ⟨stepped_.1, stepped_.2.2 here.2⟩
+        CONFIG (.inl rfl) here.1
+      obtain ⟨t, -, stays, record, -, kept⟩ := stepped_
+      exact ⟨stays rfl ▸ record, (kept rfl).2 here.2⟩
     · intro a b _ _ same here
       have kept := same d₁.cfg.key here.1.1
       unfold I configAt

@@ -101,6 +101,7 @@ import Percolator.Incentives.Proofs.Unknown
 import Percolator.Incentives.Proofs.VetoAdd
 import Percolator.Incentives.Proofs.VetoAddEffect
 import Percolator.Incentives.Proofs.VetoInTime
+import Percolator.Incentives.Proofs.TwoPeriods
 import Percolator.Incentives.Proofs.VetoAddWorks
 import Percolator.Incentives.Proofs.VetoRate
 import Percolator.Incentives.Proofs.VetoRateWorks

@@ -198,16 +198,17 @@ inductive Change (pid : Pubkey) (signers : List Pubkey) (c c' : Chain) : Prop wh
       (noVotes : p.yesVotes = 0)
       (now : at_ pid c' = put (put (at_ pid c) k (.proposal p)) r
         (.realm { R with nextProposalId := R.nextProposalId + 1 }))
-      (coins : CoinsStay c c')
-  | vote {k e v : Pubkey} {p : GovProposal} {E : VoteEscrow} (proposal : at_ pid c k = .proposal p)
+      (coins : CoinsStay c c') (ends : p.votingEndSlot.toNat ≤ c.slot.toNat + R.votingPeriodSlots.toNat)
+  | vote {k e v : Pubkey} {p : GovProposal} {E : VoteEscrow} {R : GovRealm} (proposal : at_ pid c k = .proposal p)
       (isOpen : c.slot < p.votingEndSlot) (escrow : at_ pid c e = .escrow E) (signed : E.owner ∈ signers)
       (inRealm : E.realm = p.realm)
       (sum : p.yesVotes.toNat + E.amount.toNat < 2 ^ 64) (free : at_ pid c v = .none)
       (address : AtCanonical (voteSeeds k E.owner) pid v)
       (now : at_ pid c' = put (put (put (at_ pid c) k (.proposal { p with yesVotes := p.yesVotes + E.amount })) e
-        (.escrow { E with unlockSlot := max E.unlockSlot p.votingEndSlot })) v
+        (.escrow { E with unlockSlot := max E.unlockSlot (c.slot + R.votingPeriodSlots) })) v
         (.vote { proposalId := p.proposalId, proposal := k, voter := E.owner, realm := p.realm }))
-      (coins : CoinsStay c c')
+      (coins : CoinsStay c c') (realm : at_ pid c p.realm = .realm R)
+      (fits : c.slot.toNat + R.votingPeriodSlots.toNat < 2 ^ 64)
   | decide {k : Pubkey} {p : GovProposal} (proposal : at_ pid c k = .proposal p) (undecided : p.passed = 0)
       (now : at_ pid c' = put (at_ pid c) k (.proposal { p with passed := 1 })) (coins : CoinsStay c c')
   | veto {j k : Pubkey} {q p : GovProposal} (byVeto : at_ pid c j = .proposal q) (isVeto : q.actionKind = VETO)
@@ -336,8 +337,8 @@ theorem propose_step (d : Audit.Propose) (ok : d.ok) (notToken : d.pid ≠ splTo
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
     exact ⟨notRealm, notProposal⟩)
   refine ⟨.propose (r := d.realm.key) (k := d.proposal.key) (R := d.realm.before) (p := d.proposal.after)
-    (look_realm isRealm) (free_of_unused unused) allowed.fits.2 ?_ ?_ ?_ ?_ ?_ ?_ (coins_stay notToken fun k => ?_),
-    fun k there => ?_⟩
+    (look_realm isRealm) (free_of_unused unused) allowed.fits.2 ?_ ?_ ?_ ?_ ?_ ?_ (coins_stay notToken fun k => ?_)
+    ?_, fun k there => ?_⟩
   · rw [after]
     exact allowed.data.2
   · rw [after]
@@ -367,6 +368,10 @@ theorem propose_step (d : Audit.Propose) (ok : d.ok) (notToken : d.pid ≠ splTo
     · subst isP
       exact .inl ⟨unused.2.1, fun token => notToken (now.1.1.symm.trans token)⟩
     · exact .inr (.same (rest k isR isP))
+  · rw [after]
+    change (d.c.slot + d.realm.before.votingPeriodSlots).toNat ≤ _
+    rw [UInt64.toNat_add]
+    exact Nat.mod_le _ _
   · by_cases isR : k = d.realm.key
     · subst isR
       exact written_live ok realmOnly
@@ -594,7 +599,7 @@ theorem vote_step (d : Audit.Vote) (ok : d.ok) (notToken : d.pid ≠ splTokenPro
     ((congrArg VoteEscrow.magic escrowAfter).trans escrowIs.2.2)
   have recordNew : d.after.acctOrEmpty d.record.key = d.committed.acctOrEmpty d.record.key :=
     d.after_survivor ok survives
-  have distinct {i j : Fin 5} (other : i ≠ j) : d.key i ≠ d.key j := distinct_keys allowed.accounts.2.1 other
+  have distinct {i j : Fin 6} (other : i ≠ j) : d.key i ≠ d.key j := distinct_keys allowed.accounts.2.1 other
   have voterSame : Untouched d.voter.old d.voter.committed := by
     refine ⟨paid.2, fun data => ?_⟩
     have free : d.price = 0 := Nat.eq_zero_of_not_pos fun some_ => data (made.created.payerEmpty (by
@@ -612,7 +617,8 @@ theorem vote_step (d : Audit.Vote) (ok : d.ok) (notToken : d.pid ≠ splTokenPro
     rw [allowed.own.1]
     exact allowed.record.1
   refine ⟨.vote (k := d.proposal.key) (e := d.escrow.key) (v := d.record.key) (look_proposal is) allowed.isOpen
-    (look_escrow escrowIs) (allowed.own.1 ▸ allowed.voter) allowed.own.2 allowed.coins.2 free address ?_ ?_,
+    (look_escrow escrowIs) (allowed.own.1 ▸ allowed.voter) allowed.own.2 allowed.coins.2 free address ?_ ?_
+    (allowed.realm.2 ▸ look_realm (Is.of_record allowed.realm.1)) allowed.lockFits,
     live.of_rest [d.proposal.key, d.escrow.key, d.record.key, d.voter.key] others fun k here there => ?_⟩
   · funext k
     by_cases isR : k = d.record.key

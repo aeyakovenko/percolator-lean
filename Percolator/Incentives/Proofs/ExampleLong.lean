@@ -501,7 +501,7 @@ structure Proposals (passed : UInt8) (c : Chain) : Prop where
   rate : c.acctOrEmpty rateProp = propAcct rateProp 1 SET_RATE rewarded 5000
   weight : c.acctOrEmpty weightProp = propAcct weightProp 1 SET_WEIGHT targetKey 6000
   add : c.acctOrEmpty addProp = propAcct addProp passed ADD_TARGET rewarded2 0
-  only : ∀ k, (c.acctOrEmpty k).owner = gov → k = rateProp ∨ k = weightProp ∨ k = addProp
+  only : ∀ k, IsGovProposal c gov k → k = rateProp ∨ k = weightProp ∨ k = addProp
 
 theorem unchanged (a : GovProposal) : SameProposal a a := ⟨by cases a; rfl, Nat.le_refl _, .inl rfl⟩
 
@@ -511,9 +511,9 @@ theorem keeps {before after : UInt8} {c c' : Chain} (h : Proposals before c) (h'
     (step : (before = 1 ∧ after = 1) ∨ (before = 1 ∧ after = 2) ∨ (before = 2 ∧ after = 2)) :
     GovernanceKeeps gov c c' := by
   have one : ∀ k, IsGovProposal c gov k → k = rateProp ∨ k = weightProp ∨ k = addProp :=
-    fun k is => h.only k is.2.1
+    h.only
   have one' : ∀ k, IsGovProposal c' gov k → k = rateProp ∨ k = weightProp ∨ k = addProp :=
-    fun k is => h'.only k is.2.1
+    h'.only
   have same : ∀ k, k = rateProp ∨ k = weightProp ∨ k = addProp →
       SameProposal (govProposalAt c k) (govProposalAt c' k) := by
     intro k which
@@ -605,10 +605,11 @@ theorem vetoed_step (c : Chain) (passed : c.acctOrEmpty addProp = propAcct addPr
       · cases Option.some.inj (was.symm.trans found)
         exact absurd owned other
 
-/-- At the start of the longer histories, only the proposals are the Governance program's. -/
+/-- At the start of the longer histories, the only proposals of the Governance program are these three. -/
 theorem Start.proposals {c : Chain} (h : Start c) : Proposals 1 c := by
   refine ⟨h.atStart rateProp (by decide), h.atStart weightProp (by decide), h.atStart addProp (by decide),
-    fun k owned => ?_⟩
+    fun k is => ?_⟩
+  have owned := is.2.1
   by_cases touched : k ∈ [cfgKey, targetKey, chkKey, poolKey, user]
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at touched
     rcases touched with rfl | rfl | rfl | rfl | rfl
@@ -623,22 +624,24 @@ theorem Start.proposals {c : Chain} (h : Start c) : Proposals 1 c := by
     · obtain ⟨l, is, -⟩ := h.world.money
       rw [is] at owned
       exact absurd owned (show systemProgId ≠ gov by decide)
-  · rw [h.atStart k touched] at owned
-    unfold Chain.acctOrEmpty chain at owned
-    rw [WitnessAuto.mkChain_accts] at owned
+  · have sized := is.2.2.1
+    rw [h.atStart k touched] at owned sized
+    unfold Chain.acctOrEmpty chain at owned sized
+    rw [WitnessAuto.mkChain_accts] at owned sized
     cases found : (cfgAcct pid :: others).find? (fun a => a.key == k) with
     | none =>
       rw [found] at owned
       exact absurd owned (show Pubkey.zero ≠ gov by decide)
     | some a =>
-      rw [found] at owned
+      rw [found] at owned sized
       have member := List.mem_of_find?_eq_some found
       have key : a.key = k := eq_of_beq (List.find?_some (p := fun a : ChainAcct => a.key == k) found)
       simp only [others, List.mem_cons, List.not_mem_nil, or_false] at member
-      rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       all_goals
-        dsimp only at owned
+        dsimp only at owned sized
         first
+        | exact absurd sized (by decide +kernel)
         | (subst key; first | exact .inl rfl | exact .inr (.inl rfl) | exact .inr (.inr rfl))
         | exact absurd owned (by decide)
 
@@ -648,11 +651,12 @@ theorem Proposals.same {passed : UInt8} {c c' : Chain} (h : Proposals passed c) 
     (free : ∀ k ∈ keys, (c'.acctOrEmpty k).owner ≠ gov)
     (apart : rateProp ∉ keys ∧ weightProp ∉ keys ∧ addProp ∉ keys) : Proposals passed c' := by
   refine ⟨(out _ apart.1).trans h.rate, (out _ apart.2.1).trans h.weight, (out _ apart.2.2).trans h.add,
-    fun k owned => ?_⟩
+    fun k is => ?_⟩
   by_cases changed : k ∈ keys
-  · exact absurd owned (free k changed)
-  · rw [out k changed] at owned
-    exact h.only k owned
+  · exact absurd is.2.1 (free k changed)
+  · unfold IsGovProposal at is
+    rw [out k changed] at is
+    exact h.only k is
 
 /-- A target is added. The realm vetoes the proposal that added it, anyone sends `VetoAdd` with that same proposal, and
 the target is gone. The same proposal cannot add it again, although its address is free. The premise of
@@ -882,11 +886,12 @@ theorem targetOnce : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reach
     · rw [show (d.committed.acctOrEmpty target2).owner = pid from new.2.1]
       decide
   have p3 : Proposals 2 w := by
-    refine ⟨(wsame _ (by decide)).trans p2.rate, (wsame _ (by decide)).trans p2.weight, wprop, fun k owned => ?_⟩
+    refine ⟨(wsame _ (by decide)).trans p2.rate, (wsame _ (by decide)).trans p2.weight, wprop, fun k proposal => ?_⟩
     by_cases is : k = addProp
     · exact .inr (.inr is)
-    · rw [wsame k is] at owned
-      exact p2.only k owned
+    · unfold IsGovProposal at proposal
+      rw [wsame k is] at proposal
+      exact p2.only k proposal
   have p4 : Proposals 2 v.committed := by
     refine p3.same [cfgKey, target2, user] vout (fun k changed => ?_) (by decide)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at changed

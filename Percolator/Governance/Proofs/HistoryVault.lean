@@ -382,7 +382,7 @@ theorem Full.after (full : Full pid c) (change : Change pid signers c c') (unsig
     rcases put_eq is with ⟨rfl, -⟩ | ⟨-, is⟩
     · exact was realm
     · exact was (realm_put (by nofun) is)
-  | @vote k e v p E proposal _ escrow _ _ _ _ _ now coins =>
+  | @vote k e v p E _ proposal _ escrow _ _ _ _ _ now coins =>
     refine full.quiet whole coins ?_ fun x X is => .inl (realms_same whole (fun x X is => ?_) x X is)
     · intro x F is
       rw [now] at is

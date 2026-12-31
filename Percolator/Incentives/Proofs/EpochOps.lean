@@ -134,7 +134,7 @@ theorem weight_le_reserved (c : Chain) (k : Pubkey) (e : Nat) :
 theorem init_epoch (d : Init) (h : d.ok) (inv : EpochInv d.pid d.c) : EpochInv d.pid d.committed := by
   obtain ⟨data, marker, -, -, -, -, -, -, -, -, -, -, -, max, -, active, pending, -, count, -, weight, only⟩ :=
     init_effect d h
-  obtain ⟨-, -, -, -, -, record, -, -, -, -, -, -, -, most⟩ := init_onlyIf d h
+  obtain ⟨-, -, -, -, -, record, -, -, -, -, -, -, -, most, -⟩ := init_onlyIf d h
   have written := rec_written h record data marker
   have now : configAt d.committed d.cfg.key = d.cfg.after := by
     unfold configAt

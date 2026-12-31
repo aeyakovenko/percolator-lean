@@ -22,7 +22,7 @@ open LeanSVM LeanSVM.Verify Percolator.Incentives
 namespace ChecksInside.Incentives
 
 theorem initRow : ChecksInside initEntry := by
-  have same : initEntry = CheckedDispatch.exactly 3
+  have same : initEntry = CheckedDispatch.exactly 4
       (Handler.entryPda initAuthority fun _ now => init now) refused := rfl
   rw [same]
   exact .exactly _ _ (.signed _ _ _ _ fun _ => init_bounded)

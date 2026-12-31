@@ -4,7 +4,8 @@ import Percolator.Incentives.Audit.Vocabulary
 # Percolator.Incentives.Audit.Init
 
 The promises of op 0: anybody can start a distributor, in a config account of their own, over a mint that only the
-program can mint. Op 0 creates the config with the tag `BUILDING`, which no other instruction but op 5 accepts.
+program can mint. A change of the rewards waits at least two voting periods of the realm that may change them. Op 0
+creates the config with the tag `BUILDING`, which no other instruction but op 5 accepts.
 -/
 set_option autoImplicit false
 
@@ -12,7 +13,8 @@ namespace Percolator.Incentives
 
 open LeanSVM LeanSVM.Verify
 
-svm_call Init accounts InitAcc entry entry opcode 0 records cfg : IncentiveConfig
+svm_call Init accounts InitAcc entry entry opcode 0
+  records cfg : IncentiveConfig, realm : Percolator.GovernanceModule.GovRealm
 
 /-! ### Op 0: make a config
 
@@ -29,11 +31,20 @@ def Init.MintReady (d : Init) : Prop :=
 def Init.Allowed (d : Init) : Prop :=
   let initMint := byteArrayReadU64 d.ix 1
   let maxTargets := byteArrayReadU64 d.ix 41
-  d.Distinct ∧ d.metas.length = 3 ∧ d.ix.size = 113 ∧ d.cfg.signed ∧ d.cfg.writable ∧
+  let len := byteArrayReadU64 d.ix 25
+  let delay := byteArrayReadU64 d.ix 33
+  let gov := byteArrayReadPubkey d.ix 49
+  d.Distinct ∧ d.metas.length = 4 ∧ d.ix.size = 113 ∧ d.cfg.signed ∧ d.cfg.writable ∧
   IsRecord d.cfg.old d.pid IncentiveConfig.size 0 ∧ d.MintReady ∧
   AtCanonical (u32ToLeBytes seedMint ++ pubkeyToBytes d.cfg.key) d.pid d.auth.key ∧
   0 < initMint.toNat ∧ initMint ≤ byteArrayReadU64 d.ix 17 ∧ 2 ≤ (byteArrayReadU64 d.ix 25).toNat ∧
-  1 ≤ (byteArrayReadU64 d.ix 33).toNat ∧ 1 ≤ maxTargets.toNat ∧ maxTargets.toNat ≤ 1024
+  1 ≤ (byteArrayReadU64 d.ix 33).toNat ∧ 1 ≤ maxTargets.toNat ∧ maxTargets.toNat ≤ 1024 ∧
+  -- the realm that the config names, of the governance program that it names
+  d.realm.key = byteArrayReadPubkey d.ix 81 ∧
+  d.realm.old.owner = gov ∧ d.realm.old.data.size = Percolator.GovernanceModule.GovRealm.size.toNat ∧
+  byteArrayReadU32 d.realm.old.data 0 = Percolator.GovernanceModule.GOV_REALM_MAGIC ∧
+  -- a change waits at least two of its voting periods
+  2 * d.realm.before.votingPeriodSlots.toNat ≤ delay.toNat * len.toNat ∧ delay.toNat * len.toNat < 2 ^ 64
 
 def Init.WhoCan : Prop := ∀ d : Init, d.ok ↔ d.Allowed
 

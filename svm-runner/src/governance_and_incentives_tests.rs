@@ -343,6 +343,7 @@ fn a_veto_stops_a_pending_change() {
                         AccountMeta::new(rec_pda, false),
                         AccountMeta::new(vkp.pubkey(), true),
                         AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+                        AccountMeta::new_readonly(realm_key, false),
                     ],
                 ),
                 &payer,
@@ -395,6 +396,20 @@ fn a_veto_stops_a_pending_change() {
     cast_votes(&mut svm, &p_pre, &[0, 1, 2, 3]); // 53+2+1+4 = 60
     finalize_prop(&mut svm, &p_pre);
     assert_eq!(read_u8(&svm, &p_pre, 4), 1, "p_pre passed");
+
+    // A vote on a proposal that has passed is refused, although voting time is left.
+    let (late_voter, _, late_escrow) = &voters[4];
+    let (late_record, _) = Address::find_program_address(
+        &[&TAG_GOVR, p_pre.as_ref(), late_voter.pubkey().as_ref()], &gov_id);
+    let late = Instruction::new_with_bytes(gov_id, &[4], vec![
+        AccountMeta::new(p_pre, false),
+        AccountMeta::new(*late_escrow, false),
+        AccountMeta::new(late_record, false),
+        AccountMeta::new(late_voter.pubkey(), true),
+        AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+        AccountMeta::new_readonly(realm_key, false),
+    ]);
+    send_err_custom(&mut svm, late, &payer, &[&payer, late_voter], 705, "vote after the proposal passed");
 
     let v_pre = create_prop(&mut svm, 3, 0, 0, &p_pre);
     cast_votes(&mut svm, &v_pre, &[0, 1, 2, 3]); // 60 == origYes
@@ -792,8 +807,8 @@ fn a_score_is_submitted_once() {
         owner: TOKEN_PROGRAM_ID, executable: false, rent_epoch: 0,
     }).unwrap();
     let schedule = Schedule { init_mint: 1_000, ramp: 0, terminal: 1_000, epoch_len: 100, delay: 2, max_targets: 1 };
-    init_with_targets(&mut svm, inc_id, &payer, &cfg, mint, &schedule, Address::default(), Address::default(),
-        &[first]);
+    let realm = set_realm(&mut svm, Address::default(), 100);
+    init_with_targets(&mut svm, inc_id, &payer, &cfg, mint, &schedule, Address::default(), realm, &[first]);
     let target = target_of(inc_id, cfg_key, first.key);
     let genesis = read_u64(&svm, &cfg_key, 136);
     let pool = pool_of(inc_id, target, 0);
@@ -854,8 +869,8 @@ fn queued_shares_earn_nothing() {
         owner: TOKEN_PROGRAM_ID, executable: false, rent_epoch: 0,
     }).unwrap();
     let schedule = Schedule { init_mint: 1_000, ramp: 0, terminal: 1_000, epoch_len: 100, delay: 2, max_targets: 1 };
-    init_with_targets(&mut svm, inc_id, &payer, &cfg, mint, &schedule, Address::default(), Address::default(),
-        &[first]);
+    let realm = set_realm(&mut svm, Address::default(), 100);
+    init_with_targets(&mut svm, inc_id, &payer, &cfg, mint, &schedule, Address::default(), realm, &[first]);
     let target = target_of(inc_id, cfg.pubkey(), first.key);
     let pool = pool_of(inc_id, target, 0);
     send_ok(&mut svm, ix_open_pool(inc_id, cfg.pubkey(), target, payer.pubkey(), 0), &payer, &[&payer]);

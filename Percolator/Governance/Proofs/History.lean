@@ -63,7 +63,8 @@ def Counted (f : Pubkey → Rec) (k : Pubkey) (p : GovProposal) (e : Pubkey) : P
     f v = .vote { proposalId := p.proposalId, proposal := k, voter := E.owner, realm := p.realm }
 
 structure Good (pid : Pubkey) (f : Pubkey → Rec) (s : Nat) : Prop where
-  number : ∀ k p, f k = .proposal p → ∃ R, f p.realm = .realm R ∧ p.proposalId.toNat < R.nextProposalId.toNat
+  number : ∀ k p, f k = .proposal p → ∃ R, f p.realm = .realm R ∧ p.proposalId.toNat < R.nextProposalId.toNat ∧
+    p.votingEndSlot.toNat ≤ s + R.votingPeriodSlots.toNat
   unique : ∀ k k' p q, f k = .proposal p → f k' = .proposal q → p.realm = q.realm → p.proposalId = q.proposalId →
     k = k'
   kind : ∀ k p, f k = .proposal p → IsKind p.actionKind
@@ -107,23 +108,31 @@ theorem Good.after (good : Good pid (at_ pid c) c.slot.toNat) (change : Change p
     Good pid (at_ pid c') c.slot.toNat := by
   constructor
   · intro k q seen
-    rcases change.proposal seen with ⟨p, was, moved⟩ | ⟨R, S, -, now, number, next, -⟩
-    · obtain ⟨R, realm, less⟩ := good.number k p was
+    rcases change.proposal seen with ⟨p, was, moved⟩ | ⟨R, S, realm, now, number, next, -, -, -, ends⟩
+    · obtain ⟨R, realm, less, ends⟩ := good.number k p was
       obtain ⟨S, now, onward⟩ := change.realm realm
-      obtain ⟨sameRealm, sameNumber, -⟩ := moved.content
+      obtain ⟨sameRealm, sameNumber, -, sameEnd⟩ := moved.content
+      have period : S.votingPeriodSlots = R.votingPeriodSlots := by rw [onward.1]
       exact ⟨S, by rw [sameRealm, now], by
         rw [sameNumber]
-        exact Nat.lt_of_lt_of_le less onward.2⟩
-    · refine ⟨S, now, ?_⟩
-      rw [number]
-      omega
+        exact Nat.lt_of_lt_of_le less onward.2, by
+        rw [sameEnd, period]
+        exact ends⟩
+    · obtain ⟨S', now', onward⟩ := change.realm realm
+      obtain rfl := Rec.realm.inj (now.symm.trans now')
+      have period : S.votingPeriodSlots = R.votingPeriodSlots := by rw [onward.1]
+      refine ⟨S, now, ?_, ?_⟩
+      · rw [number]
+        omega
+      · rw [period]
+        exact ends
   · intro k k' q q' seen seen' realms numbers
     refine Classical.byContradiction fun differ => ?_
     -- a proposal that was there has a smaller number than a new one
     have fresh {x y : Pubkey} {a b : GovProposal} (old : at_ pid c x = .proposal a) {R : GovRealm}
         (realm : at_ pid c b.realm = .realm R) (number : b.proposalId = R.nextProposalId) (same : a.realm = b.realm)
         (equal : a.proposalId = b.proposalId) : False := by
-      obtain ⟨R', realm', less⟩ := good.number x a old
+      obtain ⟨R', realm', less, -⟩ := good.number x a old
       rw [same, realm] at realm'
       obtain rfl := Rec.realm.inj realm'
       rw [equal, number] at less
@@ -146,7 +155,7 @@ theorem Good.after (good : Good pid (at_ pid c) c.slot.toNat) (change : Change p
     · exact good.address k V was
     · exact address
   · intro k q seen early
-    rcases change.proposal seen with ⟨p, was, moved⟩ | ⟨_, _, -, -, -, -, -, -, none⟩
+    rcases change.proposal seen with ⟨p, was, moved⟩ | ⟨_, _, -, -, -, -, -, -, none, -⟩
     · rw [moved.content.2.2.2] at early
       obtain ⟨escrows, distinct, counted, sum⟩ := good.coins k p was early
       have open_ : c.slot < p.votingEndSlot := UInt64.lt_iff_toNat_lt.mpr early
@@ -156,7 +165,10 @@ theorem Good.after (good : Good pid (at_ pid c) c.slot.toNat) (change : Change p
       · exact ⟨escrows, distinct, fun e listed => (kept e listed).1, by
           rw [same]
           exact Nat.le_trans sum more⟩
-      · obtain ⟨e, v, E, escrow, realm, free, address, total, now, vote⟩ := change.grew was seen same
+      · obtain ⟨e, v, E, escrow, realm, free, address, total, vote, R, there, fits, now⟩ :=
+          change.grew was seen same
+        obtain ⟨R', there', -, ends⟩ := good.number k p was
+        obtain rfl := Rec.realm.inj (there.symm.trans there')
         refine ⟨e :: escrows, List.nodup_cons.mpr ⟨fun listed => ?_, distinct⟩, fun x listed => ?_, ?_⟩
         · obtain ⟨E', v', escrow', -, -, vote'⟩ := counted e listed
           obtain rfl := Rec.escrow.inj (escrow.symm.trans escrow')
@@ -167,8 +179,8 @@ theorem Good.after (good : Good pid (at_ pid c) c.slot.toNat) (change : Change p
             refine ⟨_, v, now, realm.trans r.symm, ?_, by rw [vote, r, n]⟩
             rw [last, ← Vote.later]
             refine UInt64.le_iff_toNat_le.mpr ?_
-            rw [LeanSVM.Verify.maxU64_toNat]
-            exact Nat.le_max_right _ _
+            rw [LeanSVM.Verify.maxU64_toNat, UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+            exact Nat.le_trans ends (Nat.le_max_right _ _)
           · exact (kept x listed).1
         · have mine : coinsAt (at_ pid c') e = E.amount.toNat := by
             unfold coinsAt
@@ -181,7 +193,11 @@ theorem Good.after (good : Good pid (at_ pid c) c.slot.toNat) (change : Change p
         exact Nat.le_refl _⟩
 
 theorem Good.later {t : Nat} (good : Good pid f s) (more : s ≤ t) : Good pid f t :=
-  { good with coins := fun k p there early => good.coins k p there (Nat.lt_of_le_of_lt more early) }
+  { good with
+    coins := fun k p there early => good.coins k p there (Nat.lt_of_le_of_lt more early)
+    number := fun k p there => by
+      obtain ⟨R, realm, less, ends⟩ := good.number k p there
+      exact ⟨R, realm, less, Nat.le_trans ends (Nat.add_le_add_right more _)⟩ }
 
 /-- In every chain that the program can be in, the records are good and have lamports. -/
 theorem OnChain.good {dep : Deployment} (on : OnChain dep c) :
@@ -284,7 +300,9 @@ theorem onlyOne {dep : Deployment} (on : OnChain dep c) (leads : Leads dep c c')
     (there : at_ dep.progId c k = .proposal a) : OnlyOne k a (at_ dep.progId c') c'.slot.toNat := by
   have good := (OnChain.good on).2
   refine OnChain.keeps on leads (OnlyOne k a) (fun _ _ _ _ change one => one.after change) (fun _ _ _ _ one => one)
-    ⟨good.number k a there, fun k' q seen r n => ?_⟩
+    ⟨by
+      obtain ⟨R, realm, less, -⟩ := good.number k a there
+      exact ⟨R, realm, less⟩, fun k' q seen r n => ?_⟩
   obtain rfl := good.unique k' k q a seen there r n
   obtain rfl := Rec.proposal.inj (seen.symm.trans there)
   exact ⟨rfl, .refl _⟩
@@ -341,9 +359,26 @@ theorem everyCoinCountsOnce : EveryCoinCountsOnce := by
     exact Nat.le_refl _
 
 theorem votedCoinsStay : VotedCoinsStay := by
-  intro dep d c on step ok leads early voted now
+  intro dep d c on step ok leads lockedUntil
   obtain ⟨-, -, after, only, -⟩ := Vote.vote_effect d ok
   have allowed := Vote.vote_onlyIf d ok
+  have until_ : lockedUntil.toNat = d.c.slot.toNat + d.realm.before.votingPeriodSlots.toNat := by
+    change (d.c.slot + d.realm.before.votingPeriodSlots).toNat = _
+    rw [UInt64.toNat_add, Nat.mod_eq_of_lt allowed.lockFits]
+  have ends : d.proposal.before.votingEndSlot ≤ lockedUntil := by
+    have there : at_ dep.progId d.c d.proposal.key = .proposal d.proposal.before := by
+      rw [← step.1]
+      exact look_proposal (Is.of_record allowed.proposal.2)
+    have realm : at_ dep.progId d.c d.proposal.before.realm = .realm d.realm.before := by
+      rw [← step.1, allowed.realm.2]
+      exact look_realm (Is.of_record allowed.realm.1)
+    obtain ⟨R, seen, -, less⟩ := (OnChain.good on).2.number _ _ there
+    obtain rfl := Rec.realm.inj (realm.symm.trans seen)
+    refine UInt64.le_iff_toNat_le.mpr ?_
+    rw [until_]
+    exact less
+  refine ⟨ends, ?_⟩
+  intro early voted now
   have is := Is.of_record allowed.escrow.2
   have nowIs := written_is ok only (tag := GOV_ESCROW_MAGIC) is.1 is.2.1
     ((congrArg VoteEscrow.magic after).trans is.2.2)
@@ -353,9 +388,9 @@ theorem votedCoinsStay : VotedCoinsStay := by
     rw [nowIs.2]
     rfl
   have held := OnChain.keeps (after_step on step) leads
-    (fun f s => s < d.proposal.before.votingEndSlot.toNat → ∃ E, f d.escrow.key = .escrow E ∧
+    (fun f s => s < lockedUntil.toNat → ∃ E, f d.escrow.key = .escrow E ∧
       E.owner = voted.owner ∧ E.realm = voted.realm ∧ voted.amount.toNat ≤ E.amount.toNat ∧
-      d.proposal.before.votingEndSlot ≤ E.unlockSlot)
+      lockedUntil ≤ E.unlockSlot)
     (fun a b _ _ change held open_ => by
       obtain ⟨E, was, owner, realm, amount, locked⟩ := held open_
       obtain ⟨F, now, owner', realm', amount', locked'⟩ := change.escrowAfter was
@@ -389,7 +424,7 @@ theorem noDoubleVote : NoDoubleVote := by
   have first : at_ dep.progId d₁.c d₁.proposal.key = .proposal d₁.proposal.before := by
     rw [← step₁.1]
     exact look_proposal (Is.of_record allowed₁.proposal.2)
-  obtain ⟨R, realmThere, less⟩ := (OnChain.good on).2.number _ _ first
+  obtain ⟨R, realmThere, less, -⟩ := (OnChain.good on).2.number _ _ first
   obtain ⟨S, realmNow, onward⟩ := (stepped on step₁).realm realmThere
   have held := OnChain.keeps on' leads
     (fun f s => (∃ R, f V.realm = .realm R ∧ V.proposalId.toNat < R.nextProposalId.toNat) ∧

@@ -16,10 +16,11 @@ namespace Percolator.Incentives
 open LeanSVM LeanSVM.Verify ConstructiveChainAuto HandlerContract
 open LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler LeanSVM.Verify.DslPdaExt LeanSVM.Verify.DslPubkeyQuery
 open LeanSVM.Verify.DslMultiWrite
+open Percolator.GovernanceModule (GovRealm GOV_REALM_MAGIC)
 
 theorem initChecked_eq : initChecked = Handler.entryPda initAuthority (fun _ now => init now) := rfl
 
-theorem init_table : entry = CheckedDispatch.dispatchRows (rows.set 0 (0, CheckedDispatch.exactly 3
+theorem init_table : entry = CheckedDispatch.dispatchRows (rows.set 0 (0, CheckedDispatch.exactly 4
     (Handler.entryPda initAuthority (fun _ now => init now)) Err.invalidArgument)) Err.invalidInstructionData := by
   rw [entry_rows]
   unfold rows initEntry
@@ -63,21 +64,50 @@ theorem mint_sat_iff (d : Init) : AccountSpec.Sat d.inputs InitAcc.mint { minSiz
         cases same
         exact len }
 
+/-- What the check of the realm says about its size. -/
+theorem realm_sat_iff (d : Init) : AccountSpec.Sat d.inputs InitAcc.realm
+    { minSize := GovRealm.size, exactSize := some GovRealm.size } ↔ d.realm.old.data.size = GovRealm.size.toNat := by
+  have small : d.realm.old.data.size < 2 ^ 64 := by
+    have := d.fits.2.1 (d.metas[InitAcc.realm.val]'(Nat.lt_of_lt_of_le (by decide) d.enough))
+      (List.getElem_mem _)
+    exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) this
+  have length : UInt64.ofNat d.realm.old.data.size = GovRealm.size ↔ d.realm.old.data.size = GovRealm.size.toNat := by
+    rw [← UInt64.toNat_inj, UInt64.toNat_ofNat', Nat.mod_eq_of_lt small]
+  constructor
+  · intro sat
+    exact length.mp (sat.exactSize _ rfl)
+  · intro size
+    have len := length.mpr size
+    exact {
+      writable := nofun
+      signer := nofun
+      owner := trivial
+      minSize := fun _ => UInt64.le_of_eq len.symm
+      magic := nofun
+      tag := nofun
+      lamports := nofun
+      exactSize := fun _ same => by
+        cases same
+        exact len }
+
 theorem init_specs_iff (d : Init) : (∀ p ∈ (init d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
     (d.cfg.writable ∧ d.cfg.signed ∧ IsRecord d.cfg.old d.pid IncentiveConfig.size 0) ∧
-    d.mint.old.data.size = 82 := by
-  rw [← mint_sat_iff]
+    d.mint.old.data.size = 82 ∧ d.realm.old.data.size = GovRealm.size.toNat := by
+  rw [← mint_sat_iff, ← realm_sat_iff]
   spec_facts [init, freshSpec]
   exact Iff.rfl
 
 theorem init_bounded (now : UInt64) : (init now).toUpdateN.Bounded := by
   refine (init now).bounded (fun p hp => ?_) (fun x long sat _ => ?_)
   · simp only [init, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl
+    rcases hp with rfl | rfl | rfl
     · exact ⟨trivial, show 0 + 4 ≤ 208 by decide⟩
+    · exact ⟨trivial, trivial⟩
     · exact ⟨trivial, trivial⟩
   · have mintSize : UInt64.ofNat (x.acct InitAcc.mint).data.size = 82 :=
       (sat _ (List.Mem.tail _ (List.Mem.head _))).exactSize 82 rfl
+    have realmSize : UInt64.ofNat (x.acct InitAcc.realm).data.size = GovRealm.size :=
+      (sat _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _)))).exactSize _ rfl
     change 113 ≤ x.ix.size at long
     simp only [init]
     repeat' first
@@ -88,23 +118,28 @@ theorem init_bounded (now : UInt64) : (init now).toUpdateN.Bounded := by
       | (show (_ : Nat) ≤ (UInt64.ofNat (x.acct InitAcc.mint).data.size).toNat
          rw [mintSize]
          decide)
+      | (show (_ : Nat) ≤ (UInt64.ofNat (x.acct InitAcc.realm).data.size).toNat
+         rw [realmSize]
+         decide)
       | exact Nat.le_trans (show _ ≤ 113 by decide) long
 
 def initView (d : Init) : InitView :=
   ⟨byteArrayReadU64 d.ix 1, byteArrayReadU64 d.ix 9, byteArrayReadU64 d.ix 17, byteArrayReadU64 d.ix 25,
     byteArrayReadU64 d.ix 33, byteArrayReadU64 d.ix 41, byteArrayReadPubkey d.ix 49, byteArrayReadPubkey d.ix 81,
-    d.mint.key⟩
+    d.mint.key, d.realm.before.votingPeriodSlots⟩
 
 theorem init_reads_iff (d : Init) (v : InitView) : (init d.c.slot).read.eval d.inputs = .ok v ↔
     UInt64.ofNat d.ix.size = 113 ∧ d.mint.old.owner = splTokenProgId ∧ byteArrayRead d.mint.old.data 45 = 1 ∧
     byteArrayReadU32 d.mint.old.data 46 = 0 ∧ byteArrayReadU32 d.mint.old.data 0 = 1 ∧
-    byteArrayReadPubkey d.mint.old.data 4 = d.auth.key ∧ initView d = v := by
+    byteArrayReadPubkey d.mint.old.data 4 = d.auth.key ∧ d.realm.key = byteArrayReadPubkey d.ix 81 ∧
+    d.realm.old.owner = byteArrayReadPubkey d.ix 49 ∧
+    byteArrayReadU32 d.realm.old.data 0 = GOV_REALM_MAGIC ∧ initView d = v := by
   have word (o h) : (Query.arg (ι := Fin InitAcc.count) (l := 113) o h).eval d.inputs =
       .ok (byteArrayReadU64 d.ix o.toNat) := rfl
   have key (o h hL) : (argPubkey (ι := Fin InitAcc.count) (l := 113) o h hL).eval d.inputs =
       .ok (byteArrayReadPubkey d.ix o.toNat) := rfl
   simp only [init]
-  query_ok [readKey, keyEqConst, word, key]
+  query_ok [readKey, readOwner, keyEqConst, word, key]
   exact Iff.rfl
 
 private theorem bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α → Except ε β} {c : β} :
@@ -117,22 +152,41 @@ theorem init_computed_iff (d : Init) :
     ((init d.c.slot).compute (initView d) d.c.slot).eval = .ok () ↔
     0 < (byteArrayReadU64 d.ix 1).toNat ∧ byteArrayReadU64 d.ix 1 ≤ byteArrayReadU64 d.ix 17 ∧
     2 ≤ (byteArrayReadU64 d.ix 25).toNat ∧ 1 ≤ (byteArrayReadU64 d.ix 33).toNat ∧
-    1 ≤ (byteArrayReadU64 d.ix 41).toNat ∧ (byteArrayReadU64 d.ix 41).toNat ≤ 1024 := by
+    1 ≤ (byteArrayReadU64 d.ix 41).toNat ∧ (byteArrayReadU64 d.ix 41).toNat ≤ 1024 ∧
+    2 * d.realm.before.votingPeriodSlots.toNat ≤
+      (byteArrayReadU64 d.ix 33).toNat * (byteArrayReadU64 d.ix 25).toNat ∧
+    (byteArrayReadU64 d.ix 33).toNat * (byteArrayReadU64 d.ix 25).toNat < 2 ^ 64 := by
   have le (a b : UInt64) : a ≤ b ↔ a.toNat ≤ b.toNat := UInt64.le_iff_toNat_le
   have lt (a b : UInt64) : a < b ↔ a.toNat < b.toNat := UInt64.lt_iff_toNat_lt
   have zero : (0 : UInt64).toNat = 0 := rfl
   have one : (1 : UInt64).toNat = 1 := rfl
   have two : (2 : UInt64).toNat = 2 := rfl
   have most : (1024 : UInt64).toNat = 1024 := rfl
-  simp only [init, Scalar.eval_bind, bind_eq_ok, Scalar.eval_ok_require]
+  have half (p w : UInt64) : p ≤ w / 2 ↔ 2 * p.toNat ≤ w.toNat := by
+    rw [le, UInt64.toNat_div, two]
+    omega
+  have wait (w : UInt64) (fits : (byteArrayReadU64 d.ix 33).toNat * (byteArrayReadU64 d.ix 25).toNat < 2 ^ 64)
+      (is : w = UInt64.ofNat ((byteArrayReadU64 d.ix 33).toNat * (byteArrayReadU64 d.ix 25).toNat)) :
+      w.toNat = (byteArrayReadU64 d.ix 33).toNat * (byteArrayReadU64 d.ix 25).toNat := by
+    rw [is, UInt64.toNat_ofNat', Nat.mod_eq_of_lt fits]
+  simp only [init, Scalar.eval_bind, bind_eq_ok, Scalar.eval_ok_require, mulOne_ok]
   change (∃ _, (decide (0 < byteArrayReadU64 d.ix 1) && decide (byteArrayReadU64 d.ix 1 ≤ byteArrayReadU64 d.ix 17))
       = true ∧
     ∃ _, (decide (2 ≤ byteArrayReadU64 d.ix 25) && decide (1 ≤ byteArrayReadU64 d.ix 33)) = true ∧
-    (decide (1 ≤ byteArrayReadU64 d.ix 41) && decide (byteArrayReadU64 d.ix 41 ≤ 1024)) = true) ↔ _
+    ∃ _, (decide (1 ≤ byteArrayReadU64 d.ix 41) && decide (byteArrayReadU64 d.ix 41 ≤ 1024)) = true ∧
+    ∃ w, ((byteArrayReadU64 d.ix 33).toNat * (byteArrayReadU64 d.ix 25).toNat < 2 ^ 64 ∧
+        w = UInt64.ofNat ((byteArrayReadU64 d.ix 33).toNat * (byteArrayReadU64 d.ix 25).toNat)) ∧
+      decide (d.realm.before.votingPeriodSlots ≤ w / 2) = true) ↔ _
   simp only [Bool.and_eq_true, decide_eq_true_eq]
   rw [lt, le 2, le 1, le 1, le _ 1024, zero, one, two, most]
-  exact ⟨fun ⟨_, ⟨a, b⟩, _, ⟨c, e⟩, f, g⟩ => ⟨a, b, c, e, f, g⟩,
-    fun ⟨a, b, c, e, f, g⟩ => ⟨(), ⟨a, b⟩, (), ⟨c, e⟩, f, g⟩⟩
+  constructor
+  · rintro ⟨_, ⟨a, b⟩, _, ⟨c, e⟩, _, ⟨f, g⟩, w, ⟨fits, is⟩, enough⟩
+    rw [half, wait w fits is] at enough
+    exact ⟨a, b, c, e, f, g, enough, fits⟩
+  · rintro ⟨a, b, c, e, f, g, enough, fits⟩
+    refine ⟨(), ⟨a, b⟩, (), ⟨c, e⟩, (), ⟨f, g⟩, _, ⟨fits, rfl⟩, ?_⟩
+    rw [half, wait _ fits rfl]
+    exact enough
 
 theorem init_accepted_iff (x : Query.Inputs (Fin InitAcc.count)) : initAuthority.matchesPda x = true ↔
     AtCanonical (u32ToLeBytes seedMint ++ pubkeyToBytes (x.key InitAcc.cfg)) x.pid (x.key InitAcc.auth) := by
@@ -154,8 +208,8 @@ theorem init_accepted_iff (x : Query.Inputs (Fin InitAcc.count)) : initAuthority
     rw [same]
     exact found
 
-theorem init_row : (0, CheckedDispatch.exactly 3 (Handler.entryPda initAuthority (fun _ now => init now))
-    Err.invalidArgument) ∈ rows.set 0 (0, CheckedDispatch.exactly 3
+theorem init_row : (0, CheckedDispatch.exactly 4 (Handler.entryPda initAuthority (fun _ now => init now))
+    Err.invalidArgument) ∈ rows.set 0 (0, CheckedDispatch.exactly 4
       (Handler.entryPda initAuthority (fun _ now => init now)) Err.invalidArgument) := List.Mem.head _
 
 /-- Words from offset 4 on leave the marker. -/
@@ -184,17 +238,18 @@ theorem init_both (d : Init) (h : d.ok) : d.Allowed ∧
   obtain ⟨met, pda⟩ := d.met_pda (fun _ now => init now) init_table init_row (fun _ => init_safe _)
     (fun _ => init_bounded _) h
   have ran := d.ran_routed (Attempt.Routes.of_rows init_table init_row (by decide)) h
-  obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 3 < 2 ^ 64 by decide)
+  obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 4 < 2 ^ 64 by decide)
   obtain ⟨many, v, new, saw, _, sat, read, computed, _, _, wrote⟩ :=
     Handler.ran_pda_no_call (fun _ now => init now) (fun _ => init_safe _) (fun _ => init_bounded _)
-      (fun _ _ _ _ => rfl) d.fits ran (show 3 < 2 ^ 64 by decide)
+      (fun _ _ _ _ => rfl) d.fits ran (show 4 < 2 ^ 64 by decide)
   have key := d.key_eq saw
   have same : trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex InitAcc.count many) InitAcc.count
       = d.inputs := rfl
   simp only [same] at sat read computed wrote key
-  obtain ⟨⟨cfgW, cfgS, cfgRec⟩, mintSize⟩ := (init_specs_iff d).mp sat
-  obtain ⟨len, owner, initialized, freeze, some_, authority, rfl⟩ := (init_reads_iff d v).mp read
-  obtain ⟨pos, under, long, delay, one, most⟩ := (init_computed_iff d).mp computed
+  obtain ⟨⟨cfgW, cfgS, cfgRec⟩, mintSize, realmSize⟩ := (init_specs_iff d).mp sat
+  obtain ⟨len, owner, initialized, freeze, some_, authority, realmKey, realmOwner, realmTag, rfl⟩ :=
+    (init_reads_iff d v).mp read
+  obtain ⟨pos, under, long, delay, one, most, waits, waitFits⟩ := (init_computed_iff d).mp computed
   have size : d.ix.size = 113 := (d.ix_size_iff 113 (by decide)).mp len
   have at' := (init_accepted_iff d.inputs).mp pda
   have pid : d.inputs.pid = d.pid := saw.program ▸ by rw [same]
@@ -230,7 +285,8 @@ theorem init_both (d : Init) (h : d.ok) : d.Allowed ∧
   have distinct := met.distinct
   have count := met.count
   refine ⟨⟨distinct, count, size, cfgS, cfgW, cfgRec, ⟨owner, mintSize, initialized, freeze, some_, authority⟩, at',
-    pos, (UInt64.le_iff_toNat_le).mpr (UInt64.le_iff_toNat_le.mp under), long, delay, one, most⟩,
+    pos, (UInt64.le_iff_toNat_le).mpr (UInt64.le_iff_toNat_le.mp under), long, delay, one, most, realmKey,
+    realmOwner, realmSize, realmTag, waits, waitFits⟩,
     d.onlyData h writes listed (List.not_mem_nil) there _, ?_, ?_, ?_⟩
   · change byteArrayReadU32 (d.account InitAcc.cfg IncentiveConfig.readBytes).new.data 0 = _
     rw [newData]
@@ -258,13 +314,14 @@ theorem init_effect : Init.Effect := fun d h => by
 
 theorem init_works : ∀ d : Init, d.Allowed → d.ok := fun d allowed => by
   obtain ⟨distinct, count, size, cfgS, cfgW, cfgRec, ⟨owner, mintSize, initialized, freeze, some_, authority⟩,
-    address, pos, under, long, delay, one, most⟩ := allowed
+    address, pos, under, long, delay, one, most, realmKey, realmOwner, realmSize, realmTag, waits,
+    waitFits⟩ := allowed
   have len : UInt64.ofNat d.ix.size = 113 := by rw [size]; rfl
   refine d.meets_pda (fun _ now => init now) init_table init_row (fun _ => init_safe _) (fun _ => init_bounded _)
     (fun _ _ _ _ => rfl) (fun _ _ no => nomatch no) (by rw [size]; decide)
-    ⟨count, distinct, (init_specs_iff d).mpr ⟨⟨cfgW, cfgS, cfgRec⟩, mintSize⟩, initView d, (),
-      (init_reads_iff d _).mpr ⟨len, owner, initialized, freeze, some_, authority, rfl⟩,
-      (init_computed_iff d).mpr ⟨pos, under, long, delay, one, most⟩⟩
+    ⟨count, distinct, (init_specs_iff d).mpr ⟨⟨cfgW, cfgS, cfgRec⟩, mintSize, realmSize⟩, initView d, (),
+      (init_reads_iff d _).mpr ⟨len, owner, initialized, freeze, some_, authority, realmKey, realmOwner, realmTag, rfl⟩,
+      (init_computed_iff d).mpr ⟨pos, under, long, delay, one, most, waits, waitFits⟩⟩
     ⟨trivial, trivial, trivial, trivial⟩ ((init_accepted_iff d.inputs).mpr address)
 
 theorem init_whoCan : Init.WhoCan := fun d => ⟨init_onlyIf d, init_works d⟩

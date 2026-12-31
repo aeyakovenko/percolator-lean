@@ -3,7 +3,7 @@ import LeanSVM.Verify.HandlerClosesForm
 import Percolator.Governance.Impl.Decide
 
 /-!
-# Vote, and close the record of a vote (Ops 4 and 8)
+# Vote, and close the record of a vote (Ops 4 and 7)
 
 The record says that the vote was cast. It is at the one address of its proposal and voter, so nobody votes twice.
 -/
@@ -15,7 +15,7 @@ open LeanSVM.Verify.DslPubkeyQuery LeanSVM.Verify.DslMultiWrite
 
 /-! ### Op 4 `CastVote` -/
 
-accounts Vote := proposal, escrow, record, voter, sys
+accounts Vote := proposal, escrow, record, voter, sys, realm
 
 structure Voting where
   number   : UInt64
@@ -26,9 +26,14 @@ structure Voting where
   proposal : Pubkey
   voter    : Pubkey
   realm    : Pubkey
+  period   : UInt64
+
+structure Cast where
+  yes      : UInt64
+  until_   : UInt64
 
 /-- The new record. The voter pays its rent. -/
-@[inline] def voteRecord : CreateCall (Fin Vote.count) Voting UInt64 where
+@[inline] def voteRecord : CreateCall (Fin Vote.count) Voting Cast where
   address := { tag := TAG_GOV_VOTE, seed1 := .account Vote.proposal, seed2 := .account Vote.voter,
                account := Vote.record }
   payer := Vote.voter
@@ -38,30 +43,35 @@ structure Voting where
     VoteRecord.init { proposalId := v.number, proposal := v.proposal, voter := v.voter, realm := v.realm }
 
 open Vote in
-/-- Op 4. Data: `[4]`. All coins in the escrow vote yes, and they stay locked until voting ends. -/
-@[inline] def voteHandler (_now : UInt64) : Handler 2 (Fin count) 1 Voting UInt64 where
+/-- Op 4. Data: `[4]`. All coins in the escrow vote yes, on a proposal that has not passed, and they stay locked for
+    one whole voting period from now. -/
+@[inline] def voteHandler (_now : UInt64) : Handler 2 (Fin count) 1 Voting Cast where
   targets := DslBranch.vec2 proposal escrow
   specs := [(proposal, openProposalSpec), (escrow, { escrowSpec with
     tag := some (VoteEscrow.magicOff, GOV_ESCROW_MAGIC)
-    errTag := GErr.badMagic })]
+    errTag := GErr.badMagic }), (realm, realmSpec)]
   distinct := [(proposal, escrow)]
   errAlias := GErr.aliased
   read := do
     Query.check (← Query.same (.field escrow VoteEscrow.realmOff) (.field proposal GovProposal.realmOff))
       GErr.realmMismatch
     Query.check (← Query.same (.field escrow VoteEscrow.ownerOff) (.account voter)) GErr.notOwner
+    Query.check (← Query.same (.field proposal GovProposal.realmOff) (.account realm)) GErr.realmMismatch
+    Query.check ((← Query.byte proposal GovProposal.passedOff) == 0) GErr.alreadyPassed
     return ⟨← Query.word proposal GovProposal.proposalIdOff, ← Query.word proposal GovProposal.votingEndSlotOff,
       ← Query.word proposal GovProposal.yesVotesOff, ← Query.word escrow VoteEscrow.amountOff,
       ← Query.word escrow VoteEscrow.unlockSlotOff, ← readKey proposal, ← readKey voter,
-      ← pubkeyField proposal GovProposal.realmOff⟩
+      ← pubkeyField proposal GovProposal.realmOff, ← Query.word realm GovRealm.votingPeriodSlotsOff⟩
   compute := fun v slot => do
     Scalar.require (slot < v.endSlot) GErr.votingClosed
     Scalar.require (v.amount > 0) GErr.insufficient
-    Scalar.add v.yes v.amount
-  fields := fun i v _ yes => DslBranch.vec2
-    (Writes.put GovProposal.yesVotesOff yes Writes.nil)
-    (Writes.put VoteEscrow.unlockSlotOff (maxU64 v.until_ v.endSlot) Writes.nil) i
-  event := fun v _ yes => ⟨4, v.number, v.amount, yes, v.endSlot⟩
+    let yes ← Scalar.add v.yes v.amount
+    let until_ ← Scalar.add slot v.period
+    return ⟨yes, until_⟩
+  fields := fun i v _ new => DslBranch.vec2
+    (Writes.put GovProposal.yesVotesOff new.yes Writes.nil)
+    (Writes.put VoteEscrow.unlockSlotOff (maxU64 v.until_ new.until_) Writes.nil) i
+  event := fun v _ new => ⟨4, v.number, v.amount, new.yes, v.endSlot⟩
 
 /-! ### Op 7 `CloseVoteRecord` -/
 

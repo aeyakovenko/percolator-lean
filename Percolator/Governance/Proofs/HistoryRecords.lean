@@ -75,7 +75,8 @@ theorem Change.proposal (change : Change pid signers c c') {k : Pubkey} {q : Gov
     (∃ p, at_ pid c k = .proposal p ∧ Moved p q) ∨
       ∃ R S, at_ pid c q.realm = .realm R ∧ at_ pid c' q.realm = .realm S ∧ q.proposalId = R.nextProposalId ∧
         S.nextProposalId.toNat = R.nextProposalId.toNat + 1 ∧ IsKind q.actionKind ∧
-        (∀ x p, at_ pid c' x = .proposal p → x ≠ k → at_ pid c x = .proposal p) ∧ q.yesVotes = 0 := by
+        (∀ x p, at_ pid c' x = .proposal p → x ≠ k → at_ pid c x = .proposal p) ∧ q.yesVotes = 0 ∧
+        q.votingEndSlot.toNat ≤ c.slot.toNat + R.votingPeriodSlots.toNat := by
   have stays {x : Pubkey} {s : Rec} (now : at_ pid c' = put (at_ pid c) x s) (differs : s ≠ .proposal q) :
       ∃ p, at_ pid c k = .proposal p ∧ Moved p q := by
     rw [now] at seen
@@ -86,7 +87,7 @@ theorem Change.proposal (change : Change pid signers c c') {k : Pubkey} {q : Gov
   | openRealm _ _ now => exact .inl (stays now nofun)
   | lock _ _ _ _ _ _ now => exact .inl (stays now nofun)
   | unlock _ _ _ _ _ _ now => exact .inl (stays now nofun)
-  | @propose r x R p realm free fits kind inRealm number undecided noVotes now =>
+  | @propose r x R p realm free fits kind inRealm number undecided noVotes now _ ends =>
     have seen' := seen
     rw [now] at seen
     rcases put_eq seen with ⟨-, is⟩ | ⟨-, was⟩
@@ -94,13 +95,13 @@ theorem Change.proposal (change : Change pid signers c c') {k : Pubkey} {q : Gov
     rcases put_eq was with ⟨rfl, is⟩ | ⟨-, was⟩
     · obtain rfl := Rec.proposal.inj is
       refine .inr ⟨R, _, inRealm ▸ realm, by rw [now, inRealm, put_same], number,
-        MathAuto.toNat_add_eq (a := R.nextProposalId) (b := 1) fits, kind, fun y p' there other => ?_, noVotes⟩
+        MathAuto.toNat_add_eq (a := R.nextProposalId) (b := 1) fits, kind, fun y p' there other => ?_, noVotes, ends⟩
       rw [now] at there
       rcases put_eq there with ⟨-, is⟩ | ⟨-, was⟩
       · cases is
       · exact (put_eq was).resolve_left (fun here => other here.1) |>.2
     · exact .inl ⟨q, was, .refl q⟩
-  | @vote x e v p E proposal _ _ _ _ sum _ _ now =>
+  | @vote x e v p E _ proposal _ _ _ _ sum _ _ now =>
     rw [now] at seen
     rcases put_eq seen with ⟨-, is⟩ | ⟨-, seen⟩
     · cases is
@@ -150,7 +151,7 @@ theorem Change.proposalAfter (change : Change pid signers c c') {k : Pubkey} {p 
   | unlock _ old _ _ _ _ now => exact .inl (stays now (no old nofun))
   | propose realm free _ _ _ _ _ _ now =>
     exact .inl ⟨p, by rw [now, put_other _ _ (no realm nofun), put_other _ _ (no free nofun), was], .refl p⟩
-  | @vote x e v o E proposal _ escrow _ _ sum free _ now =>
+  | @vote x e v o E _ proposal _ escrow _ _ sum free _ now =>
     by_cases here : k = x
     · subst here
       obtain rfl := Rec.proposal.inj (was.symm.trans proposal)
@@ -291,7 +292,7 @@ theorem Change.escrowAfter (change : Change pid signers c c') {k : Pubkey} {E : 
   | propose realm free _ _ _ _ _ _ now =>
     exact ⟨E, by rw [now, put_other _ _ (no realm nofun), put_other _ _ (no free nofun), was], rfl, rfl, Nat.le_refl _,
       UInt64.le_refl _⟩
-  | @vote x e v p F proposal _ escrow _ _ _ free _ now =>
+  | @vote x e v p F _ proposal _ escrow _ _ _ free _ now =>
     by_cases here : k = e
     · subst here
       obtain rfl := Rec.escrow.inj (was.symm.trans escrow)
@@ -321,8 +322,9 @@ theorem Change.grew (change : Change pid signers c c') {k : Pubkey} {p q : GovPr
     (was : at_ pid c k = .proposal p) (seen : at_ pid c' k = .proposal q) (differs : q.yesVotes ≠ p.yesVotes) :
     ∃ e v E, at_ pid c e = .escrow E ∧ E.realm = p.realm ∧ at_ pid c v = .none ∧
       AtCanonical (voteSeeds k E.owner) pid v ∧ q.yesVotes.toNat = p.yesVotes.toNat + E.amount.toNat ∧
-      at_ pid c' e = .escrow { E with unlockSlot := max E.unlockSlot p.votingEndSlot } ∧
-      at_ pid c' v = .vote { proposalId := p.proposalId, proposal := k, voter := E.owner, realm := p.realm } := by
+      at_ pid c' v = .vote { proposalId := p.proposalId, proposal := k, voter := E.owner, realm := p.realm } ∧
+      ∃ R, at_ pid c p.realm = .realm R ∧ c.slot.toNat + R.votingPeriodSlots.toNat < 2 ^ 64 ∧
+        at_ pid c' e = .escrow { E with unlockSlot := max E.unlockSlot (c.slot + R.votingPeriodSlots) } := by
   have same (eq : at_ pid c' k = at_ pid c k) : False := by
     obtain rfl := Rec.proposal.inj (seen.symm.trans (eq.trans was))
     exact differs rfl
@@ -339,7 +341,7 @@ theorem Change.grew (change : Change pid signers c c') {k : Pubkey} {p q : GovPr
   | unlock _ old _ _ _ _ now => exact (stays now (no old nofun)).elim
   | propose realm free _ _ _ _ _ _ now =>
     exact (same (by rw [now, put_other _ _ (no realm nofun), put_other _ _ (no free nofun)])).elim
-  | @vote x e v o E proposal _ escrow _ inRealm sum free address now =>
+  | @vote x e v o E R proposal _ escrow _ inRealm sum free address now _ realm fits =>
     have notRecord : e ≠ v := fun here => nomatch (here ▸ escrow).symm.trans free
     by_cases here : k = x
     · subst here
@@ -348,8 +350,8 @@ theorem Change.grew (change : Change pid signers c c') {k : Pubkey} {p q : GovPr
         ((put_other _ _ (no escrow nofun)).trans (put_same _ _ _)))
       obtain rfl := Rec.proposal.inj (seen.symm.trans after)
       exact ⟨e, v, E, escrow, inRealm, free, address, MathAuto.toNat_add_eq sum,
-        (congrFun now e).trans ((put_other _ _ notRecord).trans (put_same _ _ _)),
-        (congrFun now v).trans (put_same _ _ _)⟩
+        (congrFun now v).trans (put_same _ _ _), R, realm, fits,
+        (congrFun now e).trans ((put_other _ _ notRecord).trans (put_same _ _ _))⟩
     · exact (same (by
         rw [now, put_other _ _ (no free nofun), put_other _ _ (no escrow nofun), put_other _ _ here])).elim
   | @decide x o proposal _ now =>
@@ -402,7 +404,7 @@ theorem Change.ownerSigned (change : Change pid signers c c') {k : Pubkey} {E : 
     exact signed
   | propose realm free _ _ _ _ _ _ now =>
     exact absurd (by rw [now, put_other _ _ (no realm nofun), put_other _ _ (no free nofun), was]) differs
-  | @vote x e v p F proposal _ escrow signed _ _ free _ now =>
+  | @vote x e v p F _ proposal _ escrow signed _ _ free _ now =>
     by_cases here : k = e
     · subst here
       obtain rfl := Rec.escrow.inj (was.symm.trans escrow)

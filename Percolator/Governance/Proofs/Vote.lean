@@ -28,10 +28,10 @@ theorem vote_safe (now : UInt64) : (voteHandler now).toUpdateN.Safe := by dsl_sa
 theorem vote_bounded (now : UInt64) : (voteHandler now).toUpdateN.Bounded := by dsl_bounded voteHandler now
 
 theorem vote_eq : handleCastVote =
-    exactly 5 (Handler.createEntry voteRecord voteHandler GErr.aliased) Err.invalidArgument :=
+    exactly 6 (Handler.createEntry voteRecord voteHandler GErr.aliased) Err.invalidArgument :=
   funext fun _ => DslEvent.verifiedBody_eq _ _
 
-theorem vote_member : ((4 : UInt8), exactly 5 (Handler.createEntry voteRecord voteHandler GErr.aliased)
+theorem vote_member : ((4 : UInt8), exactly 6 (Handler.createEntry voteRecord voteHandler GErr.aliased)
     Err.invalidArgument) ∈ rows := by
   rw [← vote_eq]
   exact List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))
@@ -39,8 +39,8 @@ theorem vote_member : ((4 : UInt8), exactly 5 (Handler.createEntry voteRecord vo
 theorem vote_apart (now : UInt64) (i : Fin 2) :
     (voteHandler now).targets i ≠ voteRecord.payer ∧ (voteHandler now).targets i ≠ voteRecord.address.account := by
   match i with
-  | 0 => exact ⟨show (0 : Fin 5) ≠ 3 by decide, show (0 : Fin 5) ≠ 2 by decide⟩
-  | 1 => exact ⟨show (1 : Fin 5) ≠ 3 by decide, show (1 : Fin 5) ≠ 2 by decide⟩
+  | 0 => exact ⟨show (0 : Fin 6) ≠ 3 by decide, show (0 : Fin 6) ≠ 2 by decide⟩
+  | 1 => exact ⟨show (1 : Fin 6) ≠ 3 by decide, show (1 : Fin 6) ≠ 2 by decide⟩
 
 theorem seeds_eq : voteRecord.address.flatBytes d.inputs = voteSeeds d.proposal.key d.voter.key :=
   List.append_nil _
@@ -48,51 +48,60 @@ theorem seeds_eq : voteRecord.address.flatBytes d.inputs = voteSeeds d.proposal.
 /-- What the handler reads. -/
 abbrev Read : Voting :=
   ⟨d.proposal.before.proposalId, d.proposal.before.votingEndSlot, d.proposal.before.yesVotes, d.escrow.before.amount,
-    d.escrow.before.unlockSlot, d.proposal.key, d.voter.key, d.proposal.before.realm⟩
+    d.escrow.before.unlockSlot, d.proposal.key, d.voter.key, d.proposal.before.realm,
+    d.realm.before.votingPeriodSlots⟩
 
 theorem vote_read (v : Voting) : (voteHandler d.c.slot).read.eval d.inputs = .ok v ↔
-    d.escrow.before.realm = d.proposal.before.realm ∧ d.escrow.before.owner = d.voter.key ∧ Read d = v := by
+    d.escrow.before.realm = d.proposal.before.realm ∧ d.escrow.before.owner = d.voter.key ∧
+      d.proposal.before.realm = d.realm.key ∧ d.proposal.before.passed = 0 ∧ Read d = v := by
   dsl_unpack voteHandler
   exact Iff.rfl
 
-theorem vote_compute (v : Voting) (now slot yes : UInt64) : ((voteHandler now).compute v slot).eval = .ok yes ↔
-    slot < v.endSlot ∧ 0 < v.amount ∧ v.yes.toNat + v.amount.toNat < 2 ^ 64 ∧ v.yes + v.amount = yes := by
+theorem vote_compute (v : Voting) (now slot : UInt64) (new : Cast) :
+    ((voteHandler now).compute v slot).eval = .ok new ↔
+    slot < v.endSlot ∧ 0 < v.amount ∧ v.yes.toNat + v.amount.toNat < 2 ^ 64 ∧
+      slot.toNat + v.period.toNat < 2 ^ 64 ∧ (⟨v.yes + v.amount, slot + v.period⟩ : Cast) = new := by
   dsl_unpack voteHandler
   constructor
-  · rintro ⟨before, some, sum⟩
+  · rintro ⟨before, some, yes, sum, until_, lock, rfl⟩
     obtain ⟨rfl, fits⟩ := add_ok sum
-    exact ⟨before, some, fits ▸ UInt64.toNat_lt _, rfl⟩
-  · rintro ⟨before, some, fits, rfl⟩
-    exact ⟨before, some, ite_eq_left fits⟩
+    obtain ⟨rfl, fits'⟩ := add_ok lock
+    exact ⟨before, some, fits ▸ UInt64.toNat_lt _, fits' ▸ UInt64.toNat_lt _, rfl⟩
+  · rintro ⟨before, some, fits, fits', rfl⟩
+    exact ⟨before, some, _, ite_eq_left fits, _, ite_eq_left fits', rfl⟩
 
 theorem vote_specs : (∀ p ∈ (voteHandler d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
     (d.proposal.writable ∧ IsRecord d.proposal.old d.pid GovProposal.size GOV_PROP_MAGIC) ∧
-    (d.escrow.writable ∧ IsRecord d.escrow.old d.pid VoteEscrow.size GOV_ESCROW_MAGIC) := by
-  have proposal := d.sat_record 0 (openProposalSpec : AccountSpec (Fin 5)) rfl rfl rfl rfl (by decide)
-  have escrow := d.sat_record 1 { (escrowSpec : AccountSpec (Fin 5)) with
+    (d.escrow.writable ∧ IsRecord d.escrow.old d.pid VoteEscrow.size GOV_ESCROW_MAGIC) ∧
+    IsRecord d.realm.old d.pid GovRealm.size GOV_REALM_MAGIC := by
+  have proposal := d.sat_record 0 (openProposalSpec : AccountSpec (Fin 6)) rfl rfl rfl rfl (by decide)
+  have realm := d.sat_record 5 (realmSpec : AccountSpec (Fin 6)) rfl rfl rfl rfl (by decide)
+  have escrow := d.sat_record 1 { (escrowSpec : AccountSpec (Fin 6)) with
     tag := some (VoteEscrow.magicOff, GOV_ESCROW_MAGIC), errTag := GErr.badMagic } rfl rfl rfl rfl (by decide)
   constructor
   · intro all
     have first := proposal.mp (all _ (List.Mem.head _))
     have second := escrow.mp (all _ (List.Mem.tail _ (List.Mem.head _)))
-    exact ⟨⟨first.1 rfl, first.2.2⟩, ⟨second.1 rfl, second.2.2⟩⟩
-  · rintro ⟨⟨writable, record⟩, ⟨writable', record'⟩⟩
+    have third := realm.mp (all _ (List.Mem.tail _ (List.Mem.tail _ (List.Mem.head _))))
+    exact ⟨⟨first.1 rfl, first.2.2⟩, ⟨second.1 rfl, second.2.2⟩, third.2.2⟩
+  · rintro ⟨⟨writable, record⟩, ⟨writable', record'⟩, record''⟩
     exact List.forall_mem_cons.mpr ⟨proposal.mpr ⟨fun _ => writable, nofun, record⟩,
-      List.forall_mem_cons.mpr ⟨escrow.mpr ⟨fun _ => writable', nofun, record'⟩, nofun⟩⟩
+      List.forall_mem_cons.mpr ⟨escrow.mpr ⟨fun _ => writable', nofun, record'⟩,
+        List.forall_mem_cons.mpr ⟨realm.mpr ⟨nofun, nofun, record''⟩, nofun⟩⟩⟩
 
 /-- What a vote that succeeds did, besides what it asked for. -/
 theorem vote_made (ok : d.ok) : d.Allowed ∧ d.AccountMade (voteHandler d.c.slot) voteRecord (Read d)
-    (d.proposal.before.yesVotes + d.escrow.before.amount) := by
+    ⟨d.proposal.before.yesVotes + d.escrow.before.amount, d.c.slot + d.realm.before.votingPeriodSlots⟩ := by
   obtain ⟨⟨count, distinct, sat, v, new, read, computed⟩, made⟩ := d.met_create voteHandler dispatch_eq vote_member
     (vote_safe _) (vote_bounded _) (vote_apart _) ok
-  obtain ⟨realm, owner, rfl⟩ := (vote_read d v).mp read
-  obtain ⟨before, some, fits, rfl⟩ := (vote_compute _ d.c.slot _ _).mp computed
-  obtain ⟨proposal, escrow⟩ := (vote_specs d).mp sat
+  obtain ⟨realm, owner, ours, notPassed, rfl⟩ := (vote_read d v).mp read
+  obtain ⟨before, some, fits, lock, rfl⟩ := (vote_compute _ d.c.slot _ _).mp computed
+  obtain ⟨proposal, escrow, realmRecord⟩ := (vote_specs d).mp sat
   have it := made _ _ read computed
   have address := (d.address_iff voteRecord.owned).mp it.address
   rw [seeds_eq] at address
-  exact ⟨⟨⟨count, distinct, it.system⟩, it.signed, proposal, before, escrow, ⟨owner, realm⟩, ⟨some, fits⟩, address,
-    it.created.unused⟩, it⟩
+  exact ⟨⟨⟨count, distinct, it.system⟩, it.signed, proposal, before, notPassed, ⟨realmRecord, ours⟩, lock, escrow,
+    ⟨owner, realm⟩, ⟨some, fits⟩, address, it.created.unused⟩, it⟩
 
 theorem vote_onlyIf : Vote.OnlyIf := fun d ok => (vote_made d ok).1
 
@@ -100,9 +109,11 @@ theorem vote_works : Vote.Works := by
   intro d allowed writable pays rent plain plainVoter
   refine d.meets_create voteHandler dispatch_eq vote_member (vote_safe _) (vote_bounded _)
     (fun p listed => List.mem_singleton.mp listed ▸ by decide) d.opcode.1
-    ⟨allowed.accounts.1, allowed.accounts.2.1, (vote_specs d).mpr ⟨allowed.proposal, allowed.escrow⟩, Read d, _,
-      (vote_read d _).mpr ⟨allowed.own.2, allowed.own.1, rfl⟩,
-      (vote_compute _ d.c.slot _ _).mpr ⟨allowed.isOpen, allowed.coins.1, allowed.coins.2, rfl⟩⟩ ?_
+    ⟨allowed.accounts.1, allowed.accounts.2.1,
+      (vote_specs d).mpr ⟨allowed.proposal, allowed.escrow, allowed.realm.1⟩, Read d, _,
+      (vote_read d _).mpr ⟨allowed.own.2, allowed.own.1, allowed.realm.2, allowed.notPassed, rfl⟩,
+      (vote_compute _ d.c.slot _ _).mpr
+        ⟨allowed.isOpen, allowed.coins.1, allowed.coins.2, allowed.lockFits, rfl⟩⟩ ?_
   refine d.can_create ?_ ⟨trivial, trivial, trivial, trivial⟩ allowed.accounts.2.2 ?_ allowed.record.2 writable pays
     plain plainVoter rent
   · rw [seeds_eq]
@@ -140,11 +151,12 @@ theorem vote_effect : Vote.Effect := by
   obtain ⟨fresh, paid, stays, bytes⟩ := d.created ok made.created id VoteRecord.readBytes
   have writes : WroteBut d.c d.committed d.pid
       [(d.proposal.key, [(136, d.proposal.before.yesVotes + d.escrow.before.amount)]),
-        (d.escrow.key, [(80, maxU64 d.escrow.before.unlockSlot d.proposal.before.votingEndSlot)])]
+        (d.escrow.key,
+          [(80, maxU64 d.escrow.before.unlockSlot (d.c.slot + d.realm.before.votingPeriodSlots))])]
       [d.voter.key, d.record.key] := made.wrote
-  have apart : ∀ i j : Fin 5, i ≠ j → d.key i ≠ d.key j := fun i j ne =>
+  have apart : ∀ i j : Fin 6, i ≠ j → d.key i ≠ d.key j := fun i j ne =>
     d.apart_of_distinct allowed.accounts.1 allowed.accounts.2.1 ne
-  have free : ∀ i : Fin 5, i ≠ 3 → i ≠ 2 → d.key i ∉ [d.voter.key, d.record.key] := fun i voter record listed => by
+  have free : ∀ i : Fin 6, i ≠ 3 → i ≠ 2 → d.key i ∉ [d.voter.key, d.record.key] := fun i voter record listed => by
     rcases List.mem_cons.mp listed with same | listed
     · exact apart i 3 voter same
     · exact apart i 2 record (List.mem_singleton.mp listed)

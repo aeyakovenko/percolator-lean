@@ -59,7 +59,20 @@ pub(crate) fn ix_init(inc: Address, cfg: Address, mint: Address, s: &Schedule, g
         AccountMeta::new(cfg, true),
         AccountMeta::new_readonly(mint, false),
         AccountMeta::new_readonly(mint_auth(inc, cfg), false),
+        AccountMeta::new_readonly(realm, false),
     ])
+}
+
+/// A realm of `gov` with this voting period, for tests that run no Governance program. Returns its address.
+pub(crate) fn set_realm(svm: &mut LiteSVM, gov: Address, period: u64) -> Address {
+    let realm = Keypair::new().pubkey();
+    let mut data = vec![0u8; 88];
+    data[0..4].copy_from_slice(&0x4C525647u32.to_le_bytes());
+    data[40..48].copy_from_slice(&period.to_le_bytes());
+    svm.set_account(realm, Account {
+        lamports: 10_000_000, data, owner: gov, executable: false, rent_epoch: 0,
+    }).unwrap();
+    realm
 }
 
 /// A first target: its key, kind, receipt program and weight.
