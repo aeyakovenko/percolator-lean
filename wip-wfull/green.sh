@@ -1,6 +1,7 @@
 #!/bin/bash
 # usage: green.sh <commit8 of a green round> ; writes Green and the line counts on the newest main and pushes. Only OPS.md and AUDIT.md.
 G=/home/ubuntu/perc-green; c=$1
+bash $(dirname $0)/snapshot.sh $c
 [ -d $G ] || git -C /home/ubuntu/perc-switch worktree add -q --detach $G origin/main || exit 2
 cd $G || exit 2
 for try in 1 2 3 4 5; do

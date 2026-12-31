@@ -1,7 +1,7 @@
 ewma_oracle 8.64
 governance_module 2.17
 incentives_module 6.28
-insurance_module 4.98
+buffer_pools 4.98
 limit_book 1.76
 oracle_adapter 5.43
 propamm 1.74
