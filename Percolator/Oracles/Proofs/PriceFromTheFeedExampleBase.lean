@@ -171,12 +171,12 @@ theorem same_adapter {a b : ByteArray} (sizeA : a.size = Rec.Adapter.size.toNat)
   refine same_data (sizeA.trans sizeB.symm) ?_
   rw [sizeB]
   simp only [Rec.Adapter.readBytes, Rec.Adapter.mk.injEq] at same
-  obtain ⟨h1, h2, h3, h4, k1, k2, k3, w1, w2, k4, k5, k6, k7, k8, v1, v2, v3, v4, b1, b2, b3, b4, b5, b6, b7, q1, q2, q3,
+  obtain ⟨h1, h2, h3, h4, k1, k2, k3, w1, w2, k4, k5, k6, k7, k8, v1, v2, v3, b1, b2, b3, b4, b5, b6, b7, q1, q2, q3,
     q4, q5, q6, q7, dex, number⟩ := same
   have head := ((((same32 marker).join (same8 h1)).join (same8 h2)).join (same8 h3)).join (same8 h4)
   have feed := ((((head.join (sameKey k1)).join (sameKey k2)).join (sameKey k3)).join (same64 w1)).join (same64 w2)
   have keys := ((((feed.join (sameKey k4)).join (sameKey k5)).join (sameKey k6)).join (sameKey k7)).join (sameKey k8)
-  have average := (((keys.join (same64 v1)).join (same64 v2)).join (same64 v3)).join (same64 v4)
+  have average := ((keys.join (same64 v1)).join (same64 v2)).join (same64 v3)
   have base := ((((((average.join (same64 b1)).join (same64 b2)).join (same64 b3)).join (same64 b4)).join
     (same64 b5)).join (same64 b6)).join (same64 b7)
   have quote := ((((((base.join (same64 q1)).join (same64 q2)).join (same64 q3)).join (same64 q4)).join

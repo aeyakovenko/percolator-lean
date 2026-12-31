@@ -29,10 +29,10 @@ pub(crate) fn prop_amm(w: &mut World, money: u64, markets: &[Address]) -> Amm {
 /// What an adapter holds of its one feed, as far as `Note` reads it. `kind` 0 counts time in slots, 1 (Pyth) in
 /// seconds.
 pub(crate) fn adapter_record(market_id: u64, kind: u8, price: u64, published: u64) -> Vec<u8> {
-    let mut data = vec![0u8; 464];
+    let mut data = vec![0u8; 456];
     data[0..4].copy_from_slice(b"OADP");
     data[5] = kind;
-    for (at, word) in [(320, 1), (336, price), (352, published), (456, market_id)] {
+    for (at, word) in [(312, 1), (328, price), (344, published), (448, market_id)] {
         data[at..at + 8].copy_from_slice(&u64::to_le_bytes(word));
     }
     data

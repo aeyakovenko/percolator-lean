@@ -97,8 +97,7 @@ theorem read_ok {time now : UInt64} {x : Query.Inputs (Fin 2)} {v : RecordView}
     x.key 1 = (Key.field 0 (if quote then Rec.Adapter.quoteFeedOff else Rec.Adapter.feedAccountOff)).get x ∧
     (x.acct 1).owner = (Key.field 0 (if quote then Rec.Adapter.quoteFeedOwnerOff else Rec.Adapter.feedOwnerOff)).get x ∧
     (read ⟨⟨now, time⟩, a.maxFeedAge, a.maxConfBps⟩).eval x = .ok v.reading ∧
-    v.before.side = side a quote ∧ v.before.average.value = a.average ∧
-    v.before.average.movedAt = a.movedAt ∧ v.alpha = a.ewmaAlphaBps ∧
+    v.before.side = side a quote ∧ v.before.average = a.average ∧ v.alpha = a.ewmaAlphaBps ∧
     v.maxDev = a.ewmaMaxDevBps := by
   unfold recordRead at h
   obtain ⟨flags, hflags, h⟩ := bind_inv h
@@ -111,7 +110,6 @@ theorem read_ok {time now : UInt64} {x : Query.Inputs (Fin 2)} {v : RecordView}
   obtain ⟨_, c4, h⟩ := bind_inv h
   obtain ⟨side, hside, h⟩ := bind_inv h
   obtain ⟨value, hvalue, h⟩ := bind_inv h
-  obtain ⟨movedAt, hmoved, h⟩ := bind_inv h
   obtain ⟨alpha, halpha, h⟩ := bind_inv h
   obtain ⟨maxDev, hdev, h⟩ := bind_inv h
   obtain ⟨maxAge, hage, h⟩ := bind_inv h
@@ -123,7 +121,6 @@ theorem read_ok {time now : UInt64} {x : Query.Inputs (Fin 2)} {v : RecordView}
   cases same_inv hs1
   cases same_inv hs2
   cases word_inv hvalue
-  cases word_inv hmoved
   cases word_inv halpha
   cases word_inv hdev
   cases word_inv hage
@@ -133,7 +130,7 @@ theorem read_ok {time now : UInt64} {x : Query.Inputs (Fin 2)} {v : RecordView}
   have k3 := check_inv c3
   have k4 := check_inv c4
   refine ⟨?_, by simpa using k2, of_decide_eq_true k3, of_decide_eq_true k4, hread, side_inv ?_,
-    rfl, rfl, rfl, rfl⟩
+    rfl, rfl, rfl⟩
   · intro q
     subst q
     simpa using k1
@@ -143,21 +140,20 @@ theorem read_ok {time now : UInt64} {x : Query.Inputs (Fin 2)} {v : RecordView}
 /-- The fields that a record writes. -/
 def puts (quote : Bool) (a : Rec.Adapter) (r : Reading) (slot : UInt64) : List Rec.Adapter.Put :=
   let s := record (side a quote) r slot
-  let before : Average := ⟨a.average, a.movedAt⟩
-  let after := if quote then before else average (side a quote) r before a.ewmaAlphaBps a.ewmaMaxDevBps slot
+  let after := if quote then a.average else average (side a quote) r a.average a.ewmaAlphaBps a.ewmaMaxDevBps
   let live := if s.live then 1 else 0
   (if quote then [.quoteLookedAt s.lookedAt, .quoteTime s.time, .quoteConf s.conf, .quotePrice s.price, .quoteId s.id,
     .quoteLive live, .quoteSeen s.seen]
   else [.baseLookedAt s.lookedAt, .baseTime s.time, .baseConf s.conf, .basePrice s.price, .baseId s.id,
-    .baseLive live, .baseSeen s.seen]) ++ [.movedAt after.movedAt, .average after.value]
+    .baseLive live, .baseSeen s.seen]) ++ [.average after]
 
 theorem fields_eq {time now : UInt64} {x : Query.Inputs (Fin 2)} {v : RecordView}
     (h : (recordRead quote format time now read).eval x = .ok v) :
     ((recordHandler quote format read time now).fields 0 v now (v.after quote now)).words =
       (Rec.Adapter.set (puts quote (Rec.Adapter.readBytes (x.acct 0).data) v.reading now)).words := by
-  obtain ⟨_, _, _, _, _, side_, value, movedAt, alpha, dev⟩ := read_ok h
+  obtain ⟨_, _, _, _, _, side_, value, alpha, dev⟩ := read_ok h
   simp only [recordHandler, putSide, Percolator.Oracles.Proofs.AdapterRecordImpl.after_eq, puts, average,
-    ← side_, ← value, ← movedAt, ← alpha, ← dev]
+    ← side_, ← value, ← alpha, ← dev]
   cases quote
   · simp only [Bool.false_eq_true, ↓reduceIte]
     cases moves v.before.side v.reading

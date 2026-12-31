@@ -31,7 +31,7 @@ maxAge, maxConfBps, staleCentiBps]`: changes the settings.
 
 `Note`, accounts `context, adapter`, instruction `[3, i]`: notes the price of market `i`. Anybody may call it.
 
-WARNING: only plain adapters serve: one feed, no quote feed, no after-hours, no average. A market whose adapter is
+WARNING: only plain adapters serve: one feed, no quote feed, no average. A market whose adapter is
 of another kind gets no quote.
 WARNING: the context names its markets and adapters by market number, and each DEX counts its own numbers. Init reads
 no adapter. So check yourself that adapter `i` is the one of market `i` of the DEX where you trade, and name the context
@@ -369,9 +369,9 @@ structure Note.Allowed (d : Note) : Prop where
     IsRecord d.adapter.old d.settings.adapterProg Percolator.Oracle.Rec.Adapter.size
       Percolator.Oracle.Rec.Adapter.marker
   market : d.adapter.before.marketId = marketOf d.context.old.data d.index
-  /-- One feed: no quote feed, no after-hours, no average. -/
+  /-- One feed: no quote feed, no average. -/
   plain : d.adapter.before.flags &&&
-      (Percolator.OracleAdapter.FLAG_HAS_QUOTE ||| Percolator.OracleAdapter.FLAG_HYBRID_AH) = 0 ∧
+      Percolator.OracleAdapter.FLAG_HAS_QUOTE = 0 ∧
     d.adapter.before.ewmaAlphaBps = 0
   /-- The newest publication that the adapter has seen can be used. -/
   live : d.adapter.before.baseLive ≠ 0

@@ -11,7 +11,7 @@ open LeanSVM.Verify.DslLifecycle (applyWordsBytes)
 open Percolator.Declared
 open LeanSVM.Verify.Handler (ClockNow getClockNow)
 open Percolator.Oracle (Now freshAt)
-open Percolator.OracleAdapter (FLAG_HAS_QUOTE FLAG_HYBRID_AH FEED_PYTH_V2)
+open Percolator.OracleAdapter (FLAG_HAS_QUOTE FEED_PYTH_V2)
 
 namespace Percolator.PropAmm.Steps
 
@@ -37,7 +37,7 @@ structure Noteable (at_ : Now) (x : Inputs (Fin 2)) : Prop where
   owner : (x.acct 1).owner = byteArrayReadPubkey (x.acct 0).data 296
   funded : (x.acct 1).lamports ≠ 0
   market : held x Oracle.Rec.Adapter.marketIdOff = byteArrayReadU64 (x.acct 0).data (208 + 8 * indexOf x)
-  plain : byteArrayRead (x.acct 1).data Oracle.Rec.Adapter.flagsOff.toNat &&& (FLAG_HAS_QUOTE ||| FLAG_HYBRID_AH) = 0 ∧
+  plain : byteArrayRead (x.acct 1).data Oracle.Rec.Adapter.flagsOff.toNat &&& FLAG_HAS_QUOTE = 0 ∧
     held x Oracle.Rec.Adapter.ewmaAlphaBpsOff = 0
   live : held x Oracle.Rec.Adapter.baseLiveOff ≠ 0
   price : 0 < held x Oracle.Rec.Adapter.basePriceOff ∧ held x Oracle.Rec.Adapter.basePriceOff ≤ MAX_PRICE
@@ -70,7 +70,7 @@ theorem note_read (at_ : Now) (x : Inputs (Fin 2)) (v : Noting) :
       (x.acct 1).owner = byteArrayReadPubkey (x.acct 0).data 296 ∧ (x.acct 1).lamports ≠ 0 ∧
       held x Oracle.Rec.Adapter.marketIdOff =
         byteArrayReadU64 (x.acct 0).data (208 + (byteArrayRead x.ix 1).toUInt64 * 8).toNat ∧
-      (byteArrayRead (x.acct 1).data Oracle.Rec.Adapter.flagsOff.toNat &&& (FLAG_HAS_QUOTE ||| FLAG_HYBRID_AH) = 0 ∧
+      (byteArrayRead (x.acct 1).data Oracle.Rec.Adapter.flagsOff.toNat &&& FLAG_HAS_QUOTE = 0 ∧
         held x Oracle.Rec.Adapter.ewmaAlphaBpsOff = 0) ∧
       ((held x Oracle.Rec.Adapter.baseLiveOff ≠ 0 ∧ 0 < held x Oracle.Rec.Adapter.basePriceOff) ∧
         held x Oracle.Rec.Adapter.basePriceOff ≤ MAX_PRICE) ∧
@@ -176,17 +176,17 @@ theorem note_bounded (at_ : Now) : (noteHandler at_).toUpdateN.Bounded := by
   · simp only [noteHandler, List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl
     · exact ⟨trivial, show 0 + 4 ≤ 776 by decide⟩
-    · exact ⟨trivial, show 0 + 4 ≤ 464 by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ 456 by decide⟩
   · have size : UInt64.ofNat (x.acct 0).data.size = 776 := (sat _ (List.Mem.head _)).exactSize 776 rfl
-    have size' : UInt64.ofNat (x.acct 1).data.size = 464 :=
-      (sat _ (List.Mem.tail _ (List.Mem.head _))).exactSize 464 rfl
+    have size' : UInt64.ofNat (x.acct 1).data.size = 456 :=
+      (sat _ (List.Mem.tail _ (List.Mem.head _))).exactSize 456 rfl
     have has : 2 ≤ x.ix.size := long
     have fit0 : ∀ (o : UInt64) (w : Nat), o.toNat + w ≤ 776 → Query.Fits x 0 o w := by
       intro o w h
       unfold Query.Fits
       rw [size]
       exact h
-    have fit1 : ∀ (o : UInt64) (w : Nat), o.toNat + w ≤ 464 → Query.Fits x 1 o w := by
+    have fit1 : ∀ (o : UInt64) (w : Nat), o.toNat + w ≤ 456 → Query.Fits x 1 o w := by
       intro o w h
       unfold Query.Fits
       rw [size']
@@ -226,7 +226,7 @@ theorem note_bounded (at_ : Now) : (noteHandler at_).toUpdateN.Bounded := by
 theorem note_specs (d : Audit.Note) (at_ : Now) :
     (∀ p ∈ (noteHandler at_).specs, p.2.Sat d.inputs p.1) ↔
       (metaIsWritable d.metas (d.key 0) = true ∧ IsContext (d.c.acctOrEmpty (d.key 0)) d.pid) ∧
-      (d.c.acctOrEmpty (d.key 1)).data.size = 464 ∧
+      (d.c.acctOrEmpty (d.key 1)).data.size = 456 ∧
         byteArrayReadU32 (d.c.acctOrEmpty (d.key 1)).data 0 = Oracle.Rec.Adapter.marker := by
   have one : contextSpec.Sat d.inputs (0 : Fin 2) ↔
       metaIsWritable d.metas (d.key 0) = true ∧ IsContext (d.c.acctOrEmpty (d.key 0)) d.pid := by
@@ -237,17 +237,17 @@ theorem note_specs (d : Audit.Note) (at_ : Now) :
     have := d.fits.2.1 (d.metas[1]'d.enough) (List.getElem_mem _)
     exact Nat.lt_of_le_of_lt (Nat.le_add_right _ _) this
   have two : adapterSpec.Sat d.inputs (1 : Fin 2) ↔
-      (d.c.acctOrEmpty (d.key 1)).data.size = 464 ∧
+      (d.c.acctOrEmpty (d.key 1)).data.size = 456 ∧
         byteArrayReadU32 (d.c.acctOrEmpty (d.key 1)).data 0 = Oracle.Rec.Adapter.marker := by
     constructor
     · intro sat
-      have sized : UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size = 464 := sat.exactSize 464 rfl
+      have sized : UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size = 456 := sat.exactSize 456 rfl
       have low := congrArg UInt64.toNat sized
       rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt small] at low
       exact ⟨low, sat.tag 0 _ rfl⟩
     · rintro ⟨size, tag⟩
-      have sized : UInt64.ofNat (d.inputs.acct 1).data.size = 464 := by
-        change UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size = 464
+      have sized : UInt64.ofNat (d.inputs.acct 1).data.size = 456 := by
+        change UInt64.ofNat (d.c.acctOrEmpty (d.key 1)).data.size = 456
         rw [size]
         rfl
       refine ⟨fun w => ?_, fun s => ?_, trivial, fun _ => ?_, fun off v e => ?_, fun off v e => ?_, fun need => ?_,

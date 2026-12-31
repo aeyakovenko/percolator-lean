@@ -40,7 +40,7 @@ structure Facts where
   /-- The feed is a Pyth feed. -/
   pyth       : Bool → Bool
   hasQuote   : Bool
-  average    : Average
+  average    : UInt64
   limits     : CrankLimits
   market     : CrankMarket
   now        : Now
@@ -61,14 +61,9 @@ def Good (quote : Bool) : Prop :=
   (0 < s.price.toNat ∧ s.price ≤ MAX_PRICE) ∧
   s.conf.toNat ≤ s.price.toNat * x.limits.maxConf.toNat / 10000
 
-/-- `b` is the base price: the recorded one, or its average if the adapter smooths. After hours (`hybrid`) it is the
-    average, also when the feed has stopped, but not longer than the market's own limit for old prices. -/
-def Base (b : UInt64) : Prop :=
-  let a := x.average
-  if x.limits.hybrid then
-    (x.side false).lookedAt = x.now.slot ∧ b = a.value ∧ a.value ≠ 0 ∧ a.movedAt ≤ x.now.slot ∧
-      x.now.slot - a.movedAt ≤ x.limits.horizon
-  else x.Good false ∧ b = if x.limits.smoothed then a.value else (x.side false).price
+/-- `b` is the base price, only while the base feed is `Good`: the recorded one, or its average if the adapter
+    smooths. So a feed that has stopped gives no price any more once its last publication is older than `maxAge`. -/
+def Base (b : UInt64) : Prop := x.Good false ∧ b = if x.limits.smoothed then x.average else (x.side false).price
 
 /-- `p` is the price now: the base price, in a ratio market over the quote price. -/
 def Price (p : UInt64) : Prop := ∃ b, x.Base b ∧ (0 < b.toNat ∧ b ≤ MAX_PRICE) ∧ (0 < p.toNat ∧ p ≤ MAX_PRICE) ∧
@@ -124,12 +119,10 @@ variable (d : Crank)
 def facts : Facts :=
   let a := d.adapter.before
   let m := d.market.before
-  let afterHours := a.flags &&& FLAG_HYBRID_AH != 0
   { side := side a, pyth := fun quote => (feedOf a quote).1 == FEED_PYTH_V2, hasQuote := a.flags &&& FLAG_HAS_QUOTE != 0
-    average := ⟨a.average, a.movedAt⟩, now := ⟨d.c.slot, d.c.unixTimestamp⟩
+    average := a.average, now := ⟨d.c.slot, d.c.unixTimestamp⟩
     limits := {
-      maxAge := a.maxFeedAge, maxConf := a.maxConfBps, smoothed := a.ewmaAlphaBps != 0 || afterHours
-      hybrid := afterHours, horizon := m.maxStaleness }
+      maxAge := a.maxFeedAge, maxConf := a.maxConfBps, smoothed := a.ewmaAlphaBps != 0 }
     market := {
       mark := m.markPrice, maxMove := m.maxMoveBps, lastSlot := m.lastOracleSlot
       empty := m.oiLong == 0 && m.oiShort == 0 && m.rawBasisLong == 0 && m.rawBasisShort == 0 } }
@@ -182,16 +175,13 @@ def AsksCoreForThePrice : Prop := ∀ d : Crank, d.ok → ∃ u made, d.facts.de
 /-- 6. Only the market changes, by Core's hand. The adapter does not. -/
 def NothingElse : Prop := ∀ d : Crank, d.ok → d.OnlyChanges [d.market.key]
 
-/-- 7. There are examples that work: with a custom feed, with a Pyth feed, and after hours with a price that is too old
-    otherwise. And one with the real Core that meets all that 4 asks. In all of them the adapter's address is the one
-    that Init asks for (`CanonicalBump`). It meets `SignsAsItself` (`of_canonical` in
-    `Proofs/AdapterCrankPromises.lean`). -/
+/-- 7. There are examples that work: with a custom feed and with a Pyth feed. And one with the real Core that meets all
+    that 4 asks. In all of them the adapter's address is the one that Init asks for (`CanonicalBump`). It meets
+    `SignsAsItself` (`of_canonical` in `Proofs/AdapterCrankPromises.lean`). -/
 def SomeCallSucceeds : Prop :=
   let ownAddress (d : Crank) :=
     CanonicalBump (AdapterInit.seeds d.adapter.key) d.pid d.authority.key d.adapter.before.pdaBump
-  (∀ k ∈ [(FEED_CUSTOM, false), (FEED_PYTH_V2, false), (FEED_CUSTOM, true)], ∃ d : Crank, d.ok ∧ ownAddress d ∧
-    d.adapter.before.feedType = k.1 ∧ d.facts.limits.hybrid = k.2 ∧
-    (Young (d.facts.pyth false) d.facts.now d.facts.limits.maxAge (d.facts.side false).time ↔ k.2 = false)) ∧
+  (∀ feed ∈ [FEED_CUSTOM, FEED_PYTH_V2], ∃ d : Crank, d.ok ∧ ownAddress d ∧ d.adapter.before.feedType = feed) ∧
   ∃ d : Crank, d.Allowed ∧ ownAddress d ∧ d.TheRealCoreTakesIt ∧
     Deployed d.core.key Percolator.Core.program d.cpi d.linked
 

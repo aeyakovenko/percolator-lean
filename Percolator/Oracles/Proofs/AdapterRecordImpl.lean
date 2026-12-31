@@ -25,7 +25,7 @@ theorem after_eq (quote : Bool) (v : RecordView) (slot : UInt64) :
     v.after quote slot =
       ⟨record v.before.side v.reading slot,
         if quote then v.before.average
-        else average v.before.side v.reading v.before.average v.alpha v.maxDev slot⟩ := by
+        else average v.before.side v.reading v.before.average v.alpha v.maxDev⟩ := by
   unfold RecordView.after average pick
   dsimp only
   rw [recordWords_eq]

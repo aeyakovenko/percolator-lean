@@ -48,22 +48,9 @@ theorem good_of {x : Facts} {quote : Bool}
 theorem base_of {x : Facts} {b : UInt64}
     (h : (basePrice (x.side false) (x.pyth false) x.average x.limits x.now).eval = .ok b) : x.Base b := by
   unfold basePrice at h
-  unfold Facts.Base
-  dsimp only
-  cases hy : x.limits.hybrid
-  · rw [hy] at h
-    rw [ite_eq_right (by simp)]
-    change (Scalar.bind _ _).eval = .ok b at h
-    obtain ⟨_, hr, h⟩ := Scalar.eval_ok_bind.mp h
-    exact ⟨good_of (Scalar.eval_ok_require.mp hr), (Scalar.eval_ok_pure.mp h).symm⟩
-  · rw [hy] at h
-    rw [ite_eq_left rfl]
-    change (Scalar.bind _ _).eval = .ok b at h
-    obtain ⟨_, hr, h⟩ := Scalar.eval_ok_bind.mp h
-    have hr := Scalar.eval_ok_require.mp hr
-    simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq, ge_iff_le] at hr
-    obtain ⟨⟨⟨looked, nz⟩, past⟩, near⟩ := hr
-    exact ⟨looked, (Scalar.eval_ok_pure.mp h).symm, nz, past, near⟩
+  change (Scalar.bind _ _).eval = .ok b at h
+  obtain ⟨_, hr, h⟩ := Scalar.eval_ok_bind.mp h
+  exact ⟨good_of (Scalar.eval_ok_require.mp hr), (Scalar.eval_ok_pure.mp h).symm⟩
 
 theorem allowed_nat {x : Facts} {al : UInt64} (ha : (Scalar.mulDiv x.market.mark
     (if x.now.slot == x.market.lastSlot + 1 && x.market.maxMove > 1 then x.market.maxMove >>> 1
@@ -265,22 +252,10 @@ theorem step_fits (x : Facts) (target : UInt64) (mark : x.market.mark ≤ MAX_PR
 
 theorem base_ok {x : Facts} {b : UInt64} (conf : x.limits.maxConf ≤ BPS_DEN) (h : x.Base b) :
     (basePrice (x.side false) (x.pyth false) x.average x.limits x.now).eval = .ok b := by
-  unfold Facts.Base at h
-  dsimp only at h
   unfold basePrice
-  cases hy : x.limits.hybrid
-  · rw [hy] at h
-    rw [ite_eq_right (by simp)] at h
-    change (Scalar.bind _ _).eval = .ok b
-    refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr (live_of conf h.1), ?_⟩
-    exact Scalar.eval_ok_pure.mpr h.2.symm
-  · rw [hy] at h
-    rw [ite_eq_left rfl] at h
-    obtain ⟨looked, rfl, nz, past, near⟩ := h
-    change (Scalar.bind _ _).eval = .ok x.average.value
-    refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr ?_, Scalar.eval_ok_pure.mpr rfl⟩
-    simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq, ge_iff_le]
-    exact ⟨⟨⟨looked, nz⟩, past⟩, near⟩
+  change (Scalar.bind _ _).eval = .ok b
+  refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr (live_of conf h.1), ?_⟩
+  exact Scalar.eval_ok_pure.mpr h.2.symm
 
 theorem alwaysWhenThereIsOne : AlwaysWhenThereIsOne := by
   intro x target ⟨conf, mark, move⟩ ⟨b, hb, ⟨b0, bm⟩, ⟨t0, tm⟩, hq⟩ ⟨fl, go⟩
@@ -324,26 +299,20 @@ theorem alwaysWhenThereIsOne : AlwaysWhenThereIsOne := by
 
 /-! ### What follows from the page -/
 
-/-- **No price before the feed's first publication:** with a smoothed or after-hours adapter there is none while the
-average is empty, otherwise none while nothing live has been recorded. -/
+/-- **No price before the feed's first publication:** with a smoothed adapter there is none while the average is
+empty, otherwise none while nothing live has been recorded. -/
 theorem notBeforeFirstPublication (x : Facts) (u : UInt64)
-    (none_ : if x.limits.hybrid || x.limits.smoothed then x.average.value = 0 else (x.side false).live = false) :
+    (none_ : if x.limits.smoothed then x.average = 0 else (x.side false).live = false) :
     x.decides ≠ .ok u := by
   intro h
   obtain ⟨_, ⟨b, base, ⟨some_, _⟩, _⟩, _⟩ := thePrice x u h
-  unfold Facts.Base at base
-  dsimp only at base
   have zero : b ≠ 0 := fun z => absurd (z ▸ some_) (by decide)
-  cases hy : x.limits.hybrid
-  · rw [hy] at base none_
-    rw [ite_eq_right Bool.false_ne_true] at base
-    cases sm : x.limits.smoothed
-    · rw [sm] at none_
-      exact Bool.false_ne_true (none_.symm.trans base.1.2.1)
-    · rw [sm] at none_ base
-      exact zero (base.2.trans none_)
-  · rw [hy] at base none_
-    exact base.2.2.1 none_
+  cases sm : x.limits.smoothed
+  · rw [sm] at none_
+    exact Bool.false_ne_true (none_.symm.trans base.1.2.1)
+  · have value := base.2
+    rw [sm] at none_ value
+    exact zero (value.trans none_)
 
 /-- **The first price of a market is exactly the price of the feed,** without a limit on the move.
 Below $0.01 it is refused, and so is a market with open positions and no price. -/

@@ -32,7 +32,7 @@ def EveryCallIsDescribed : Prop := ∀ (dep : Deployment) (c c' : Chain) (accoun
 
 /-- What Init chose: the record without its two sides and without the average. -/
 def settings (a : Rec.Adapter) : Rec.Adapter :=
-  { withSide (withSide a false empty) true empty with average := 0, movedAt := 0 }
+  { withSide (withSide a false empty) true empty with average := 0 }
 
 /-- 2. An adapter is never closed, and its settings never change: the market and its program, the feeds, their owners
     and formats, all limits, and the bump of the address that signs. -/

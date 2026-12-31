@@ -2,6 +2,7 @@
 //! What always holds is proved (`Percolator/*/Audit`). These are spot checks, and they show how the calls look.
 #![cfg(test)]
 
+mod adapter_old_price_tests;
 mod amm;
 mod new_market;
 mod prop_amm_price_tests;

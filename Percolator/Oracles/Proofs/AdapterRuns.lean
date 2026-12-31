@@ -106,7 +106,7 @@ theorem ok_of_run {op : UInt8} {n : Nat} (d : Attempt Adapter.dispatch op n)
 
 def initData (hasQuote : UInt8) : ByteArray :=
   ⟨⟨[0, hasQuote, FEED_CUSTOM, if hasQuote = 1 then FEED_CUSTOM else 0] ++ u64 50 ++ u64 100 ++
-    List.replicate 64 0 ++ [0] ++ u64 0 ++ u64 0⟩⟩
+    List.replicate 64 0 ++ u64 0 ++ u64 0⟩⟩
 
 def fresh : ByteArray := bytes Rec.Adapter.size.toNat []
 
@@ -322,33 +322,16 @@ private theorem accepting_accepts (data : List UInt8) (accounts : List (Pubkey �
   exact UInt64.le_iff_toNat_le.mpr (size ▸ small a among)
 
 /-- One example, from what is stored in the adapter. -/
-theorem runs {feed : UInt8} {afterHours : Bool} (data : ByteArray) (slot : UInt64)
+theorem runs {feed : UInt8} (data : ByteArray) (slot : UInt64)
     (fits : AgaveTxBounds (crankChain data slot) crankMetas [] crankIx)
     (good : (crankCall data slot fits).ok)
-    (stored : (Rec.Adapter.readBytes data).pdaBump = bump) (format : (Rec.Adapter.readBytes data).feedType = feed)
-    (hybrid : (crankCall data slot fits).facts.limits.hybrid = afterHours)
-    (old : let x := (crankCall data slot fits).facts
-      freshAt (x.pyth false) x.now (x.side false).time x.limits.maxAge = !afterHours) :
+    (stored : (Rec.Adapter.readBytes data).pdaBump = bump) (format : (Rec.Adapter.readBytes data).feedType = feed) :
     ∃ d : Crank, d.ok ∧ CanonicalBump (Audit.AdapterInit.seeds d.adapter.key) d.pid d.authority.key
-      d.adapter.before.pdaBump ∧ d.adapter.before.feedType = feed ∧ d.facts.limits.hybrid = afterHours ∧
-      (Young (d.facts.pyth false) d.facts.now d.facts.limits.maxAge (d.facts.side false).time ↔
-        afterHours = false) := by
-  refine ⟨crankCall data slot fits, good, ?_, format, hybrid, ?_⟩
-  · change CanonicalBump _ pid authority (Rec.Adapter.readBytes data).pdaBump
-    rw [stored]
-    exact authority_signs
-  · refine (AdapterRead.young _ _ _ _).symm.trans ?_
-    dsimp only at old
-    rw [old]
-    cases afterHours
-    all_goals decide
-
-/-- The average 100, moved in slot 100, and a look in slot 200 at the publication of slot 100. -/
-def hoursData : ByteArray :=
-  setup FEED_CUSTOM FLAG_HYBRID_AH ([(Rec.Adapter.averageOff.toNat, u64 100_000_000), (Rec.Adapter.movedAtOff.toNat, u64 100)] ++ recorded 0 100 100 200)
-
-theorem hours_fits : AgaveTxBounds (crankChain hoursData 200) crankMetas [] crankIx :=
-  ⟨by decide, by decide +kernel, by decide +kernel⟩
+      d.adapter.before.pdaBump ∧ d.adapter.before.feedType = feed := by
+  refine ⟨crankCall data slot fits, good, ?_, format⟩
+  change CanonicalBump _ pid authority (Rec.Adapter.readBytes data).pdaBump
+  rw [stored]
+  exact authority_signs
 
 /-- A Crank of these chains succeeds: it is allowed, and the stand-in Core accepts it. -/
 private theorem cranks (data : ByteArray) (slot : UInt64)
@@ -375,25 +358,20 @@ private theorem cranks (data : ByteArray) (slot : UInt64)
     rw [stored]
     exact AdapterCrankPromises.of_canonical authority_signs
 
-theorem crankExample : ∀ k ∈ [(FEED_CUSTOM, false), (FEED_PYTH_V2, false), (FEED_CUSTOM, true)], ∃ d : Crank,
+theorem crankExample : ∀ feed ∈ [FEED_CUSTOM, FEED_PYTH_V2], ∃ d : Crank,
     d.ok ∧ CanonicalBump (Audit.AdapterInit.seeds d.adapter.key) d.pid d.authority.key d.adapter.before.pdaBump ∧
-    d.adapter.before.feedType = k.1 ∧ d.facts.limits.hybrid = k.2 ∧
-    (Young (d.facts.pyth false) d.facts.now d.facts.limits.maxAge (d.facts.side false).time ↔ k.2 = false) := by
-  intro k listed
+    d.adapter.before.feedType = feed := by
+  intro feed listed
   simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
-  rcases listed with rfl | rfl | rfl
+  rcases listed with rfl | rfl
   · exact runs (setup FEED_CUSTOM 0 (recorded 1 100 100 100)) 100 ⟨by decide, by decide +kernel, by decide +kernel⟩
       (cranks _ _ _ (by decide +kernel) (by unfold IsRecord; decide +kernel) (by decide +kernel) (some_of (by decide +kernel))
         (by decide +kernel))
-      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel)
   · exact runs (setup FEED_PYTH_V2 0 (recorded 1 1000 1000 100)) 100 ⟨by decide, by decide +kernel, by decide +kernel⟩
       (cranks _ _ _ (by decide +kernel) (by unfold IsRecord; decide +kernel) (by decide +kernel) (some_of (by decide +kernel))
         (by decide +kernel))
-      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-  · exact runs hoursData 200 hours_fits
-      (cranks _ _ _ (by decide +kernel) (by unfold IsRecord; decide +kernel) (by decide +kernel) (some_of (by decide +kernel))
-        (by decide +kernel))
-      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel)
 
 #print axioms initExample
 #print axioms recordExample

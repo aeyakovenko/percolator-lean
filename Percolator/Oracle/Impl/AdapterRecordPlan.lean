@@ -69,11 +69,6 @@ structure Reading where
       lookedAt := slot }
   else { s with seen := r.id, live := false, lookedAt := slot }
 
-/-- The smoothed price and the slot of the last look that moved it. `value = 0`: never moved. -/
-structure Average where
-  value   : UInt64
-  movedAt : UInt64
-
 /-- `price`, but not further than `maxDevBps` of `prev` from `prev`, rounded up. Off at 0 and
 before the first average. -/
 @[inline] def limitDeviation (prev price maxDevBps : UInt64) : UInt64 :=
@@ -83,12 +78,10 @@ before the first average. -/
     if price > prev then (if price - prev > d then prev + d else price)
     else if prev - price > d then prev - d else price
 
-/-- The average after a look: a publication the side had not stored moves it, nothing else does. -/
-@[inline] def average (s : Side) (r : Reading) (a : Average) (alphaBps maxDevBps slot : UInt64) :
-    Average :=
-  if moves s r then
-    ⟨Percolator.OracleAdapter.ewmaBlendU64 a.value (limitDeviation a.value r.price maxDevBps) alphaBps,
-      slot⟩
+/-- The average after a look: a publication the side had not stored moves it, nothing else does.
+`a = 0`: never moved. -/
+@[inline] def average (s : Side) (r : Reading) (a alphaBps maxDevBps : UInt64) : UInt64 :=
+  if moves s r then Percolator.OracleAdapter.ewmaBlendU64 a (limitDeviation a r.price maxDevBps) alphaBps
   else a
 
 end Percolator.Oracle

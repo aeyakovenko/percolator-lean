@@ -84,10 +84,8 @@ def NotesTheFeed : Prop := ∀ d : Record, d.ok → ∃ r, d.Reads r ∧
   let old := d.adapter.before
   let s := side old d.quote
   let now := d.c.slot
-  let before : Average := ⟨old.average, old.movedAt⟩
-  let after := if d.quote then before else average s r before old.ewmaAlphaBps old.ewmaMaxDevBps now
-  d.adapter.after =
-    { withSide old d.quote (record s r now) with average := after.value, movedAt := after.movedAt }
+  let after := if d.quote then old.average else average s r old.average old.ewmaAlphaBps old.ewmaMaxDevBps
+  d.adapter.after = { withSide old d.quote (record s r now) with average := after }
 
 /-- 3. Nothing else changes: no money moves, no program is called, and of the adapter only the data changes. It is still
     an adapter. -/
@@ -117,20 +115,19 @@ def capped (a p dev : Nat) : Nat :=
   else max (a - (a * dev + 9999) / 10000) (min p (a + (a * dev + 9999) / 10000))
 
 /-- The average `a`, moved towards `c` by `alpha` basis points of the gap (rounded up). It becomes `c` itself for the
-    first publication, with `alpha` at 100% or more, and with `alpha = 0` (an after-hours market without smoothing). -/
+    first publication, with `alpha` at 100% or more, and with `alpha = 0`. -/
 def blended (a c alpha : Nat) : Nat :=
   if a = 0 ∨ alpha = 0 ∨ 10000 ≤ alpha then c
   else if a ≤ c then a + ((c - a) * alpha + 9999) / 10000
   else a - ((a - c) * alpha + 9999) / 10000
 
 /-- 6. By how much the average moves: first the price is limited (`capped`), then the average moves towards it
-    (`blended`), and the slot is noted. Any other publication leaves the average as it is. -/
-def TheNewAverage : Prop := ∀ (s : Side) (r : Reading) (a : Average) (alpha dev now : UInt64),
-  let new := average s r a alpha dev now
+    (`blended`). Any other publication leaves the average as it is. -/
+def TheNewAverage : Prop := ∀ (s : Side) (r : Reading) (a alpha dev : UInt64),
+  let new := average s r a alpha dev
   (moves s r = false → new = a) ∧
-  (moves s r = true → a.value ≤ MAX_PRICE → r.price ≤ MAX_PRICE → dev ≤ BPS_DEN →
-    new.value.toNat = blended a.value.toNat (capped a.value.toNat r.price.toNat dev.toNat) alpha.toNat ∧
-    new.movedAt = now)
+  (moves s r = true → a ≤ MAX_PRICE → r.price ≤ MAX_PRICE → dev ≤ BPS_DEN →
+    new.toNat = blended a.toNat (capped a.toNat r.price.toNat dev.toNat) alpha.toNat)
 
 /-- What holds of every side, from the empty one on: the stored publication is not newer than the newest one seen, and a
     live price is the newest one and not 0. -/

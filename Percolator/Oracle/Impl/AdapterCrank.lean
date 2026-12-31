@@ -52,11 +52,10 @@ structure CrankState where
   quotePyth : Bool
   base      : Side
   quote     : Side
-  average   : Average
+  average   : UInt64
   maxAge    : UInt64
   maxConf   : UInt64
   alpha     : UInt64
-  horizon   : UInt64
   market    : CrankMarket
   bump      : UInt8
 
@@ -75,11 +74,9 @@ structure CrankState where
   let base ← sideQ 0 Rec.Adapter.baseSeenOff
   let quote ← sideQ 0 Rec.Adapter.quoteSeenOff
   let value ← Query.word 0 Rec.Adapter.averageOff
-  let movedAt ← Query.word 0 Rec.Adapter.movedAtOff
   let maxAge ← Query.word 0 Rec.Adapter.maxFeedAgeOff
   let maxConf ← Query.word 0 Rec.Adapter.maxConfBpsOff
   let alpha ← Query.word 0 Rec.Adapter.ewmaAlphaBpsOff
-  let horizon ← Query.word 1 Percolator.Rec.Market.maxStalenessOff
   let mark ← Query.word 1 Percolator.Rec.Market.markPriceOff
   let lastSlot ← Query.word 1 Percolator.Rec.Market.lastOracleSlotOff
   let maxMove ← Query.word 1 Percolator.Rec.Market.maxMoveBpsOff
@@ -88,14 +85,13 @@ structure CrankState where
   let rL ← Query.word 1 Percolator.Rec.Market.rawBasisLongOff
   let rS ← Query.word 1 Percolator.Rec.Market.rawBasisShortOff
   return ⟨flags, feedType == FEED_PYTH_V2, quoteType == FEED_PYTH_V2, base, quote,
-    ⟨value, movedAt⟩, maxAge, maxConf, alpha, horizon,
+    value, maxAge, maxConf, alpha,
     ⟨mark, maxMove, lastSlot, oiL == 0 && oiS == 0 && rL == 0 && rS == 0⟩, bump⟩
 
 /-- The price decision on what was read. -/
 @[inline] def CrankState.plan (s : CrankState) (now : Now) : Query.Scalar UInt64 :=
-  let hybrid := (s.flags &&& FLAG_HYBRID_AH) != 0
   adapterCrank s.base s.basePyth ((s.flags &&& FLAG_HAS_QUOTE) != 0) s.quote s.quotePyth
-    s.average ⟨s.maxAge, s.maxConf, s.alpha != 0 || hybrid, hybrid, s.horizon⟩ s.market now
+    s.average ⟨s.maxAge, s.maxConf, s.alpha != 0⟩ s.market now
 
 /-- `percolator::UpdateOracle(mkt, oracAuth, mark)`, signed by `["orac", adp, bump]`. -/
 def updateCall : BoundCpiSpecExt (Fin 4) CrankState UInt64 :=

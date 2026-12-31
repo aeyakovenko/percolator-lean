@@ -24,7 +24,7 @@ svm_record_theorems Percolator.Oracle.Rec.Adapter
 
 /-! ### The handler -/
 
-variable {n : Nat} {adp percProg mkt : Fin n} {read : Query (Fin n) 101 AdapterSetup}
+variable {n : Nat} {adp percProg mkt : Fin n} {read : Query (Fin n) 100 AdapterSetup}
   {signer : PdaSigner (Fin n)}
 
 theorem safe : (initHandler adp percProg mkt read signer).toUpdateN.Safe := by
@@ -37,7 +37,7 @@ theorem safe : (initHandler adp percProg mkt read signer).toUpdateN.Safe := by
       fun f => decide (f.1.toNat + 8 ≤ Rec.Adapter.size.toNat)) = true := fun _ => rfl
   exact of_decide_eq_true (List.all_eq_true.mp (inside _) f hf)
 
-theorem bounded (inside : ∀ x : Query.Inputs (Fin n), 101 ≤ x.ix.size →
+theorem bounded (inside : ∀ x : Query.Inputs (Fin n), 100 ≤ x.ix.size →
       UInt64.ofNat (x.acct mkt).data.size = Percolator.Rec.Market.size → read.bounded x) :
     (initHandler adp percProg mkt read signer).toUpdateN.Bounded := by
   refine (initHandler adp percProg mkt read signer).toVerifiedHandlerN.bounded (fun p hp => ?_)
@@ -67,7 +67,7 @@ theorem check_inv {ι : Type} {l : Nat} {b : Bool} {err : UInt64} {x : Query.Inp
 /-- What the handler's checks say about its accounts `x`. -/
 structure Checked {n : Nat} (x : Query.Inputs (Fin n)) (auth percProg mkt feed : Fin n) (hasQuote : Bool)
     (s : AdapterSetup) : Prop where
-  length        : UInt64.ofNat x.ix.size = 101
+  length        : UInt64.ofNat x.ix.size = 100
   percProg      : s.percProg = x.key percProg
   market        : s.market = x.key mkt
   feedAccount   : s.feedAccount = x.key feed
@@ -85,16 +85,14 @@ structure Checked {n : Nat} (x : Query.Inputs (Fin n)) (auth percProg mkt feed :
   feedId        : s.feedId = byteArrayReadPubkey x.ix 20
   pinned        : s.feedType = FEED_PYTH_V2 → nonZero s.feedId = true
   quotePinned   : s.quoteFeedType = FEED_PYTH_V2 → nonZero s.quoteFeedId = true
-  hybrid        : byteArrayRead x.ix 84 ≤ 1
-  alpha         : s.alpha = byteArrayReadU64 x.ix 85 ∧ s.alpha ≤ BPS_DEN
-  maxDev        : s.maxDev = byteArrayReadU64 x.ix 93 ∧ s.maxDev ≤ BPS_DEN
-  noAverage     : s.alpha = 0 → byteArrayRead x.ix 84 = 0 → s.maxDev = 0
+  alpha         : s.alpha = byteArrayReadU64 x.ix 84 ∧ s.alpha ≤ BPS_DEN
+  maxDev        : s.maxDev = byteArrayReadU64 x.ix 92 ∧ s.maxDev ≤ BPS_DEN
+  noAverage     : s.alpha = 0 → s.maxDev = 0
   flags         : s.flags = (if hasQuote then FLAG_HAS_QUOTE else 0) |||
                     (if nonZero s.feedId then FLAG_PIN_FID else 0) |||
-                    (if nonZero s.quoteFeedId then FLAG_PIN_QFID else 0) |||
-                    (if byteArrayRead x.ix 84 != 0 then FLAG_HYBRID_AH else 0)
+                    (if nonZero s.quoteFeedId then FLAG_PIN_QFID else 0)
 
-theorem setup_ok {auth percProg mkt feed : Fin n} {hasQuote : Bool} {quote : Query (Fin n) 101 QuotePins}
+theorem setup_ok {auth percProg mkt feed : Fin n} {hasQuote : Bool} {quote : Query (Fin n) 100 QuotePins}
     {x : Query.Inputs (Fin n)} {s : AdapterSetup}
     (h : (adapterSetup auth percProg mkt feed hasQuote quote).eval x = .ok s) :
     ∃ q, quote.eval x = .ok q ∧ Checked x auth percProg mkt feed hasQuote s ∧
@@ -115,7 +113,6 @@ theorem setup_ok {auth percProg mkt feed : Fin n} {hasQuote : Bool} {quote : Que
   obtain ⟨_, h1, h⟩ := bind_inv h; have cLim := check_inv h1
   obtain ⟨fid, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
   obtain ⟨_, h1, h⟩ := bind_inv h; have cPyth := check_inv h1
-  obtain ⟨hyb, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
   obtain ⟨alpha, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
   obtain ⟨dev, h1, h⟩ := bind_inv h; cases Except.ok.inj h1
   obtain ⟨_, h1, h⟩ := bind_inv h; have cAvg := check_inv h1
@@ -132,27 +129,26 @@ theorem setup_ok {auth percProg mkt feed : Fin n} {hasQuote : Bool} {quote : Que
   simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, bne_iff_ne, beq_iff_eq, ge_iff_le,
     gt_iff_lt] at cLen cLive cNamed cFt cLim cAvg cPyth cQuotePyth
   obtain ⟨⟨age1, age2⟩, conf1⟩ := cLim
-  obtain ⟨⟨⟨hyb1, alpha1⟩, dev1⟩, avg⟩ := cAvg
+  obtain ⟨⟨alpha1, dev1⟩, avg⟩ := cAvg
   refine { length := cLen, percProg := rfl, market := rfl, feedAccount := rfl, dex := rfl, marketId := rfl,
            feedOwner := rfl, feedAlive := cLive, named := cNamed, feedType := ⟨rfl, cFt⟩,
            quoteFeedType := ⟨rfl, ?_⟩, maxFeedAge := ⟨rfl, age1, age2⟩, maxConfBps := ⟨rfl, conf1⟩,
            feedId := rfl, pinned := fun t => cPyth.resolve_left fun n => n t,
-           quotePinned := fun t => cQuotePyth.resolve_left fun n => n t, hybrid := hyb1, alpha := ⟨rfl, alpha1⟩,
+           quotePinned := fun t => cQuotePyth.resolve_left fun n => n t, alpha := ⟨rfl, alpha1⟩,
            maxDev := ⟨rfl, dev1⟩, noAverage := ?_, flags := rfl }
   · cases hasQuote
     · simpa using cQft
     · simpa using cQft
-  · intro a0 h0
-    change byteArrayReadU64 x.ix (85 : UInt64).toNat = 0 at a0
-    rcases avg with (pos | hy) | zero
+  · intro a0
+    change byteArrayReadU64 x.ix (84 : UInt64).toNat = 0 at a0
+    rcases avg with pos | zero
     · rw [a0] at pos; exact absurd pos (by decide)
-    · exact absurd h0 hy
     · exact zero
 
 /-- The read stays inside the accounts and the data. -/
-theorem setup_bounded {auth percProg mkt feed : Fin n} {hasQuote : Bool} {quote : Query (Fin n) 101 QuotePins}
-    (inside : ∀ x : Query.Inputs (Fin n), 101 ≤ x.ix.size → quote.bounded x) (x : Query.Inputs (Fin n))
-    (long : 101 ≤ x.ix.size) (size : UInt64.ofNat (x.acct mkt).data.size = Percolator.Rec.Market.size) :
+theorem setup_bounded {auth percProg mkt feed : Fin n} {hasQuote : Bool} {quote : Query (Fin n) 100 QuotePins}
+    (inside : ∀ x : Query.Inputs (Fin n), 100 ≤ x.ix.size → quote.bounded x) (x : Query.Inputs (Fin n))
+    (long : 100 ≤ x.ix.size) (size : UInt64.ofNat (x.acct mkt).data.size = Percolator.Rec.Market.size) :
     (adapterSetup auth percProg mkt feed hasQuote quote).bounded x := by
   unfold adapterSetup readDex
   repeat' first
@@ -161,7 +157,7 @@ theorem setup_bounded {auth percProg mkt feed : Fin n} {hasQuote : Bool} {quote 
     | apply And.intro
     | intro _ _
   all_goals first
-    | exact Nat.le_trans (show _ ≤ 101 by decide) long
+    | exact Nat.le_trans (show _ ≤ 100 by decide) long
     | (show (_ : Nat) ≤ (UInt64.ofNat (x.acct mkt).data.size).toNat
        rw [size]
        decide)
@@ -287,7 +283,7 @@ theorem record_eq (d : Init) (s : AdapterSetup) (bump : UInt8) (hasQuote : Bool)
     newAdapter s bump = d.record bump := by
   have data : d.inputs.ix = d.ix := rfl
   have flags : s.flags = flagsOf d.args := by
-    rw [checked.flags, data]
+    rw [checked.flags]
     unfold flagsOf
     have feed : nonZero s.feedId = true ↔ d.args.feedId ≠ default := by
       rw [checked.feedId, data]
@@ -303,8 +299,7 @@ theorem record_eq (d : Init) (s : AdapterSetup) (bump : UInt8) (hasQuote : Bool)
         rw [side.2.2, nonZero_iff]
         exact ⟨fun n => absurd rfl n, fun n => absurd n.1 h⟩
     have q : (hasQuote = true) = (d.args.hasQuote = 1) := by rw [which, decide_eq_true_eq]
-    have hyb : (byteArrayRead d.ix 84 != 0) = true ↔ d.args.hybrid ≠ 0 := bne_iff_ne
-    simp only [q, feed, quote, hyb]
+    simp only [q, feed, quote]
   have quoteFields : s.quoteFeed = (d.quote.map (·.key)).getD default ∧
       s.quoteFeedOwner = (d.quote.map (·.old.owner)).getD default ∧
       s.quoteFeedId = if d.args.hasQuote = 1 then d.args.quoteFeedId else default := by
@@ -337,7 +332,7 @@ theorem allowed_of (d : Init) (s : AdapterSetup) (hasQuote : Bool)
     (authority : AtCanonical (seeds d.adapter.key) d.pid d.authority.key) : d.Allowed := by
   have data : d.inputs.ix = d.ix := rfl
   have q : (hasQuote = true) = (d.args.hasQuote = 1) := by rw [which, decide_eq_true_eq]
-  have len : d.ix.size = 101 := by
+  have len : d.ix.size = 100 := by
     have h := congrArg UInt64.toNat checked.length
     rw [data] at h
     exact (CommitCoverage.fullBundle (progId := d.pid) d.fits).ixSlice_len_toNat.symm.trans h
@@ -346,7 +341,7 @@ theorem allowed_of (d : Init) (s : AdapterSetup) (hasQuote : Bool)
       named := checked.named, feed := checked.feedAlive, args := ?_, quote := ?_ }
   · refine
       { quoteByte := byte, feed := ?_, quoteFeed := ?_, age := ?_, conf := ?_,
-        hybridByte := checked.hybrid, alpha := ?_, deviation := ?_, pinned := ?_, quotePinned := ?_,
+        alpha := ?_, deviation := ?_, pinned := ?_, quotePinned := ?_,
         noAverage := ?_ }
     · have h := checked.feedType
       rw [show d.args.feedType = s.feedType from h.1.symm]
@@ -378,10 +373,10 @@ theorem allowed_of (d : Init) (s : AdapterSetup) (hasQuote : Bool)
       obtain ⟨_, _, _, _, _, id⟩ := side
       rw [id] at h
       exact (nonZero_iff _).mp h
-    · intro a0 h0
+    · intro a0
       have h := checked.noAverage
       rw [checked.alpha.1, checked.maxDev.1] at h
-      exact h a0 h0
+      exact h a0
   · intro h
     unfold QuoteSide at side
     rw [ite_eq_left h] at side
@@ -418,7 +413,7 @@ theorem nodup_of (metas : List TxAccMeta) {m : Nat} (count : metas.length = m)
 
 /-- One of the two handlers succeeded: what follows. -/
 theorem of_handler {m : Nat} (d : Init) (check : PdaGate (Fin m))
-    (h : PdaSigner (Fin m) → UInt64 → Handler 1 (Fin m) 101 AdapterSetup Unit)
+    (h : PdaSigner (Fin m) → UInt64 → Handler 1 (Fin m) 100 AdapterSetup Unit)
     {dupErr : UInt64} {owned : check.seeds.prog = .program}
     (safe : ∀ signer, (h signer d.c.slot).toUpdateN.Safe)
     (bound : ∀ signer, (h signer d.c.slot).toUpdateN.Bounded)
@@ -457,7 +452,7 @@ structure Accounts {n : Nat} (x : Query.Inputs (Fin n)) (adp percProg mkt : Fin 
   marketTag : byteArrayReadU32 (x.acct mkt).data (0 : UInt64).toNat = MAGIC_MARKET
 
 theorem accounts_of {n : Nat} {x : Query.Inputs (Fin n)} {adp percProg mkt : Fin n}
-    {read : Query (Fin n) 101 AdapterSetup} {signer : PdaSigner (Fin n)}
+    {read : Query (Fin n) 100 AdapterSetup} {signer : PdaSigner (Fin n)}
     (sat : ∀ p ∈ (initHandler adp percProg mkt read signer).specs, p.2.Sat x p.1) :
     Accounts x adp percProg mkt := by
   have a : (freshAdapter (ι := Fin n)).Sat x adp := sat _ (List.Mem.head _)
@@ -621,15 +616,15 @@ theorem check_run {ι : Type} {l : Nat} {b : Bool} {err : UInt64} {x : Query.Inp
   rfl
 
 /-- The checks of the handler pass on allowed arguments. -/
-theorem setup_run {n : Nat} {auth percProg mkt feed : Fin n} {hasQuote : Bool} {quote : Query (Fin n) 101 QuotePins}
+theorem setup_run {n : Nat} {auth percProg mkt feed : Fin n} {hasQuote : Bool} {quote : Query (Fin n) 100 QuotePins}
     {x : Query.Inputs (Fin n)} {q : QuotePins} (a : Args) (args : a.Allowed) (argsAre : a = argsOf x.ix)
-    (side : hasQuote = decide (a.hasQuote = 1)) (length : UInt64.ofNat x.ix.size = 101)
+    (side : hasQuote = decide (a.hasQuote = 1)) (length : UInt64.ofNat x.ix.size = 100)
     (live : (x.acct feed).lamports ≠ 0)
     (named : byteArrayReadPubkey (x.acct mkt).data Percolator.Rec.Market.oracleAuthOff.toNat = x.key auth)
     (quoted : quote.eval x = .ok q) (qpin : (a.quoteFeedType != FEED_PYTH_V2 || nonZero q.id) = true) :
     ∃ s, (adapterSetup auth percProg mkt feed hasQuote quote).eval x = .ok s := by
   subst argsAre
-  have c1 : (UInt64.ofNat x.ix.size == 101) = true := by rw [length]; rfl
+  have c1 : (UInt64.ofNat x.ix.size == 100) = true := by rw [length]; rfl
   have c2 : ((x.acct feed).lamports != 0) = true := bne_iff_ne.mpr live
   have c3 : (decide ((argsOf x.ix).feedType ≤ FEED_SWITCHBOARD)) = true := decide_eq_true args.feed
   have c4 : (if hasQuote then decide ((argsOf x.ix).quoteFeedType ≤ FEED_SWITCHBOARD)
@@ -664,16 +659,14 @@ theorem setup_run {n : Nat} {auth percProg mkt feed : Fin n} {hasQuote : Bool} {
     · rw [(nonZero_iff _).mpr (args.pinned t), Bool.or_true]
     · rw [bne_iff_ne.mpr t, Bool.true_or]
   apply bind_run; exact check_run c5
-  iterate 3 (apply bind_run; rfl)
+  iterate 2 (apply bind_run; rfl)
   apply bind_run
   · refine check_run ?_
-    simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne, gt_iff_lt]
-    refine ⟨⟨⟨args.hybridByte, args.alpha⟩, args.deviation⟩, ?_⟩
+    simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, beq_iff_eq, gt_iff_lt]
+    refine ⟨⟨args.alpha, args.deviation⟩, ?_⟩
     by_cases z : (argsOf x.ix).alphaBps = 0
-    · by_cases y : (argsOf x.ix).hybrid = 0
-      · exact .inr (args.noAverage z y)
-      · exact .inl (.inr y)
-    · refine .inl (.inl (UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun e => z ?_)))
+    · exact .inr (args.noAverage z)
+    · refine .inl (UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun e => z ?_))
       exact UInt64.toNat_inj.mp e
   apply bind_run; exact quoted
   apply bind_run; exact check_run qpin
@@ -681,14 +674,14 @@ theorem setup_run {n : Nat} {auth percProg mkt feed : Fin n} {hasQuote : Bool} {
 
 /-- The handler behind its address check accepts, so `Init` succeeds. -/
 theorem works_of {m : Nat} (d : Init) (check : PdaGate (Fin m))
-    (h : PdaSigner (Fin m) → UInt64 → Handler 1 (Fin m) 101 AdapterSetup Unit) {dupErr : UInt64}
+    (h : PdaSigner (Fin m) → UInt64 → Handler 1 (Fin m) 100 AdapterSetup Unit) {dupErr : UInt64}
     {owned : check.seeds.prog = .program}
     (safe : ∀ signer, (h signer d.c.slot).toUpdateN.Safe)
     (bound : ∀ signer, (h signer d.c.slot).toUpdateN.Bounded)
     (quiet : ∀ signer v new p, (h signer d.c.slot).after v d.c.slot new p = Pure.pure ())
     (start : Adapter.dispatch ACC_MEM_LO d.start =
       CheckedDispatch.exactly m (Handler.entryPda check h dupErr owned) Err.invalidArgument ACC_MEM_LO d.start)
-    (count : d.metas.length = m) (distinct : d.Distinct) (long : 101 ≤ d.ix.size) (fits : m < 2 ^ 64) :
+    (count : d.metas.length = m) (distinct : d.Distinct) (long : 100 ≤ d.ix.size) (fits : m < 2 ^ 64) :
     let x := trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex m (Nat.le_of_eq count.symm)) m
     let g := h (check.signer x) d.c.slot
     ∀ {v : AdapterSetup}, check.bounded x → check.matchesPda x = true → (∀ p ∈ g.specs, p.2.Sat x p.1) →
@@ -745,8 +738,8 @@ theorem works : Works := by
   intro d a
   have count := a.accounts.1
   have long : 2 ≤ d.ix.size := by rw [a.length]; decide
-  have long' : 101 ≤ d.ix.size := by rw [a.length]; exact Nat.le_refl _
-  have size : UInt64.ofNat d.ix.size = 101 := by rw [a.length]; rfl
+  have long' : 100 ≤ d.ix.size := by rw [a.length]; exact Nat.le_refl _
+  have size : UInt64.ofNat d.ix.size = 100 := by rw [a.length]; rfl
   have h0 : 0 < d.metas.length := by omega
   have h3 : 3 < d.metas.length := by omega
   have h4 : 4 < d.metas.length := by omega

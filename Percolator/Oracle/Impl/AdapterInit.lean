@@ -12,9 +12,9 @@ import Percolator.Records
 `5: quoteFeed`. `oracAuth` is the one address of `["orac", adapter]`, which the market names as its
 oracle authority.
 
-Data, 101 bytes: `[0, hasQuote, feedType, quoteFeedType, maxFeedAge@4, maxConfBps@12,
-feedId@20, quoteFeedId@52, hybrid@84, alphaBps@85, maxDevBps@93]`.
-An id of zeros pins nothing, which a Pyth feed does not allow; `alphaBps = 0` without `hybrid` means no average.
+Data, 100 bytes: `[0, hasQuote, feedType, quoteFeedType, maxFeedAge@4, maxConfBps@12,
+feedId@20, quoteFeedId@52, alphaBps@84, maxDevBps@92]`.
+An id of zeros pins nothing, which a Pyth feed does not allow; `alphaBps = 0` means no average.
 -/
 
 set_option autoImplicit false
@@ -63,8 +63,8 @@ structure QuotePins where
 
 /-- The checks on everything but the address. `hasQuote` and `quote` are fixed per handler. -/
 @[inline] def adapterSetup {ι : Type} (auth percProg mkt feed : ι) (hasQuote : Bool)
-    (quote : Query ι 101 QuotePins) : Query ι 101 AdapterSetup := do
-  Query.check ((← Query.ixLen) == 101) Err.invalidInstructionData
+    (quote : Query ι 100 QuotePins) : Query ι 100 AdapterSetup := do
+  Query.check ((← Query.ixLen) == 100) Err.invalidInstructionData
   Query.check ((← Query.lamports feed) != 0) Err.accountNotRentExempt
   -- the market takes its prices from this adapter; a market never changes its oracle authority
   Query.check (← Query.same (.field mkt Percolator.Rec.Market.oracleAuthOff) (.account auth)) PErr.unauthorized
@@ -79,17 +79,14 @@ structure QuotePins where
   let feedId ← argPubkey 20
   -- a Pyth price account can be rewritten to hold another feed: the id is what names the price
   Query.check (feedType != FEED_PYTH_V2 || nonZero feedId) OErr.badFeedId
-  let hybrid ← Query.argByteAt 84
-  let alpha ← Query.arg 85
-  let maxDev ← Query.arg 93
-  Query.check (hybrid <= 1 && alpha <= BPS_DEN && maxDev <= BPS_DEN &&
-    (alpha > 0 || hybrid != 0 || maxDev == 0)) PErr.invalidParams
+  let alpha ← Query.arg 84
+  let maxDev ← Query.arg 92
+  Query.check (alpha <= BPS_DEN && maxDev <= BPS_DEN && (alpha > 0 || maxDev == 0)) PErr.invalidParams
   let q ← quote
   Query.check (quoteFeedType != FEED_PYTH_V2 || nonZero q.id) OErr.badFeedId
   let flags := (if hasQuote then FLAG_HAS_QUOTE else 0) |||
     (if nonZero feedId then FLAG_PIN_FID else 0) |||
-    (if nonZero q.id then FLAG_PIN_QFID else 0) |||
-    (if hybrid != 0 then FLAG_HYBRID_AH else 0)
+    (if nonZero q.id then FLAG_PIN_QFID else 0)
   return { feedType, quoteFeedType, flags, percProg := ← readKey percProg,
            market := ← readKey mkt, feedAccount := ← readKey feed, maxFeedAge, maxConfBps,
            dex := ← readDex mkt, marketId := ← Percolator.Rec.Market.q.marketId mkt,
@@ -97,7 +94,7 @@ structure QuotePins where
            quoteFeedOwner := q.owner, quoteFeedId := q.id, alpha, maxDev }
 
 /-- The quote side's feed. -/
-@[inline] def quotePins {ι : Type} (quote : ι) : Query ι 101 QuotePins := do
+@[inline] def quotePins {ι : Type} (quote : ι) : Query ι 100 QuotePins := do
   Query.check ((← Query.lamports quote) != 0) Err.accountNotRentExempt
   return ⟨← readKey quote, ← readOwner quote, ← argPubkey 52⟩
 
@@ -108,7 +105,7 @@ structure QuotePins where
     maxFeedAge := s.maxFeedAge, maxConfBps := s.maxConfBps,
     feedOwner := s.feedOwner, feedId := s.feedId, quoteFeed := s.quoteFeed,
     quoteFeedOwner := s.quoteFeedOwner, quoteFeedId := s.quoteFeedId, ewmaAlphaBps := s.alpha,
-    average := 0, ewmaMaxDevBps := s.maxDev, movedAt := 0,
+    average := 0, ewmaMaxDevBps := s.maxDev,
     baseSeen := 0, baseLive := 0, baseId := 0, basePrice := 0, baseConf := 0, baseTime := 0,
     baseLookedAt := 0, quoteSeen := 0, quoteLive := 0, quoteId := 0, quotePrice := 0,
     quoteConf := 0, quoteTime := 0, quoteLookedAt := 0, dex := s.dex, marketId := s.marketId }
@@ -118,8 +115,8 @@ structure QuotePins where
   { writable := true, signer := true, owner := .program, minSize := Rec.Adapter.size,
     exactSize := some Rec.Adapter.size, tag := some (0, 0) }
 
-@[inline] def initHandler {n : Nat} (adp percProg mkt : Fin n) (read : Query (Fin n) 101 AdapterSetup)
-    (signer : PdaSigner (Fin n)) : LeanSVM.Verify.Handler 1 (Fin n) 101 AdapterSetup Unit where
+@[inline] def initHandler {n : Nat} (adp percProg mkt : Fin n) (read : Query (Fin n) 100 AdapterSetup)
+    (signer : PdaSigner (Fin n)) : LeanSVM.Verify.Handler 1 (Fin n) 100 AdapterSetup Unit where
   targets := fun _ => adp
   specs :=
     [(adp, freshAdapter),

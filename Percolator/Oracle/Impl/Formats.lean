@@ -33,7 +33,6 @@ def DISC_SWITCHBOARD : UInt64 := 0x28DBD70AC46C1BC4 -- sha256("account:PullFeedA
 def FLAG_HAS_QUOTE : UInt8 := 1
 def FLAG_PIN_FID   : UInt8 := 2
 def FLAG_PIN_QFID  : UInt8 := 4
-def FLAG_HYBRID_AH : UInt8 := 8  -- Hybrid after-hours EWMA fallback when base feed is stale/wide-conf
 
 namespace OErr
   def feedStale       : UInt64 := 300

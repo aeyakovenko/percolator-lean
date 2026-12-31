@@ -421,7 +421,7 @@ def initIx : ByteArray :=
 
 /-- A plain adapter of that program for market 7, with a Pyth price of 1000000 published at unix time 1000. -/
 def adapterAcct : ChainAcct :=
-  ⟨⟨9, 9, 9, 9⟩, ⟨8, 8, 8, 8⟩, 1, ⟨⟨u32ToLeBytes Oracle.Rec.Adapter.marker ++ [0, 1, 0, 0] ++ List.replicate 312 0 ++
+  ⟨⟨9, 9, 9, 9⟩, ⟨8, 8, 8, 8⟩, 1, ⟨⟨u32ToLeBytes Oracle.Rec.Adapter.marker ++ [0, 1, 0, 0] ++ List.replicate 304 0 ++
     u64ToLeBytes 1 ++ List.replicate 8 0 ++ u64ToLeBytes 1000000 ++ List.replicate 8 0 ++ u64ToLeBytes 1000 ++
     List.replicate 96 0 ++ u64ToLeBytes 7⟩⟩, false⟩
 
