@@ -149,13 +149,13 @@ def PiecesCostNoMore : Prop := ∀ r s : Call, r.Happened → s.Happened →
   fees ≤ (h.qty + g.qty) * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4 ∧
   fees * h.held ≤ h.x.lockedMm.toNat * (h.qty + g.qty)
 
-/-- **However many takeovers there are, together they take no more contracts than one would.** After a piece, what is
-    still needed is at most what was needed before, less the piece; so it is with the next piece, and the one after.
-    This holds as long as the price does not change, you do not trade and no bankruptcy cuts your side.
-    So a piece is refused if it would leave less than a smallest piece still needed, and now and then by rounding alone.
-    Ask for less, or for everything needed, which this never refuses.
-    For a taker with little money: pieces are possible when at least two smallest pieces are needed, and the last one
-    can be about one smallest piece. -/
+/-- **However many takeovers there are, together they take no more of your position than one would**, unless a price
+    update comes in between. After a piece, what is still needed is at most what was needed before, less the piece; so
+    it is with the next piece, and the one after. Your whole contracts fall by exactly what is taken, and each takeover
+    that leaves you a position costs at most a millionth of a contract besides (`TakesWhatIsNeeded`).
+    So a piece that would leave less than a smallest piece still needed is refused, and rounding refuses some other
+    sizes. This never refuses everything needed.
+    A trade of yours or a bankruptcy on your side in between changes what is needed; this sentence is not about that. -/
 def TogetherNoMoreThanOne : Prop := ∀ r : Call, r.Happened → let h := r.hit
   h.qty < h.needed → { h with before := r.after }.needed ≤ h.needed - h.qty
 
