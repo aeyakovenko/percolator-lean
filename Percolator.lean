@@ -449,6 +449,7 @@ import Percolator.Core.Proofs.LentPortfolio
 import Percolator.Core.Proofs.LentSteps
 import Percolator.Core.Proofs.LentTrade
 import Percolator.Core.Proofs.LentArith
+import Percolator.Core.Proofs.FundingUnderTheCap
 import Percolator.Core.Proofs.QuickKeeperShown
 import Percolator.Core.Proofs.TradeLock
 import Percolator.Core.Proofs.TradeBooked
