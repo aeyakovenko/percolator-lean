@@ -169,24 +169,24 @@ def OpenInterest (d : Deal) : Prop := ∀ f ∈ d.fills, let m := f.m d.before; 
 down) moves towards this fill's own premium, by a share: the contracts handed over or opened, divided by the open
 contracts, a quarter at most, rounded down. It starts from what is left of it after the fade. The premium is in parts
 of `PREM_FULL`; a fill's own premium is cut to millionths, and to the market's largest premium.
-**Funding is charged first:** `d.before` is the chain in which every traded market has its funding charged at the time
-of
-the call (`Funding.Charged`). So the old premium is charged to who held until now, and the new one counts only from now
-on. Neither side of this call pays or gets anything that added up before it held. A fill that only closes, and every
-fill
-of a market without a fee, leaves the premium as it is.
+**Funding is charged first** (`c`, `Funding.Charged`): the old premium is charged to who held until now, and the new
+one counts only from now on. A fill that only closes, and every fill of a market without a fee, leaves the premium as it
+is.
 WARNING: a quarter per fill, not per second. Somebody who receives the fees can push it for free by self-trading, and so
 decide who pays funding and how much, up to the cap. -/
 def PremiumMoves (d : Deal) : Prop := ∀ f ∈ d.fills,
   let m := f.m d.before; let m' := f.m d.after
-  let old : Int := Funding.premium m
-  let far : Int := min (f.far d.before * 1000000 / f.mark d.before) (Funding.top m / 1000000)
-  let own : Int := (if f.price = 0 then 0 else if f.mark d.before ≤ f.price then far else -far) * 1000000
-  let moved := f.handedOver d.before + f.bothOpen d.before
-  let part := min (moved * 1000000 / max m'.oiLong.toNat m'.oiShort.toNat) 250000
-  m'.premiumTime = m.premiumTime ∧ m'.fundingOwed = m.fundingOwed ∧
-  if m.tradeFeeBps = 0 ∨ moved = 0 then m'.premiumEwma = m.premiumEwma
-  else Funding.premium m' = old + ((own - old) * part).tdiv 1000000
+  -- the market with its funding charged at the time of the call
+  ∃ c, Funding.Charged m c d.before.unixTimestamp ∧ m'.kLong = c.kLong ∧ m'.kShort = c.kShort ∧
+    m'.remLong = c.remLong ∧ m'.remShort = c.remShort ∧ m'.premiumTime = c.premiumTime ∧
+    m'.fundingOwed = c.fundingOwed ∧
+    let old : Int := Funding.premium c
+    let far : Int := min (f.far d.before * 1000000 / f.mark d.before) (Funding.top m / 1000000)
+    let own : Int := (if f.price = 0 then 0 else if f.mark d.before ≤ f.price then far else -far) * 1000000
+    let moved := f.handedOver d.before + f.bothOpen d.before
+    let part := min (moved * 1000000 / max m'.oiLong.toNat m'.oiShort.toNat) 250000
+    if m.tradeFeeBps = 0 ∨ moved = 0 then m'.premiumEwma = c.premiumEwma
+    else Funding.premium m' = old + ((own - old) * part).tdiv 1000000
 
 /-- 9. **Each market pays only its own winners.** In each traded market by itself, pool and cross-margin buffer together
     get what
@@ -215,6 +215,7 @@ def NothingElseChanges (d : Deal) (written : List Pubkey) : Prop :=
                   holdersShort := m'.holdersShort, factorLong := m'.factorLong, factorShort := m'.factorShort,
                   activeLegs := m'.activeLegs, rewardAccrued := m'.rewardAccrued, premiumEwma := m'.premiumEwma,
                   premiumTime := m'.premiumTime, fundingOwed := m'.fundingOwed,
+                  kLong := m'.kLong, kShort := m'.kShort, remLong := m'.remLong, remShort := m'.remShort,
                   realizedPool := m'.realizedPool, totalPosPnl := m'.totalPosPnl,
                   crossMarginBuffer := m'.crossMarginBuffer,
                   crossMarginLent := m'.crossMarginLent } ∧

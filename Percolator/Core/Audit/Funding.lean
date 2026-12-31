@@ -13,9 +13,10 @@ sentence 8). What a premium of the whole market adds up to in eight hours is cha
 mark in eight hours, and in proportion for a shorter time. Example: the premium is 0.1%, as when people keep trading
 0.1% above the mark. Then somebody who is long $10,000 pays $10 in eight hours to the shorts.
 
-**When it is charged.** Every call that changes who holds what charges first what has added up so far: a trade, a
-takeover, closing a broke position. So does a price update. What a position is opened after is not its to pay, and what
-added up before it is closed is.
+**When it is charged.** Every call that settles or changes a position charges first what has added up so far: a
+refresh, a trade, a takeover, closing a broke position, a withdrawal. So does a price update. What a position is opened
+after is not its to pay, and what added up before it is closed is. In one transaction only the first such call has
+something to charge, so two refreshes and a takeover still go together.
 
 **What is never charged.** One such call charges at most what is left of one price step (`maxMoveBps`): a price update
 what its move leaves, another call the whole step. What does not fit is dropped, for both sides, and never charged
