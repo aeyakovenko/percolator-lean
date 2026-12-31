@@ -115,7 +115,7 @@ private theorem listed (r : Ran d x a b) :
     d.core.key = d.config.before.percProg ∧ d.dex.key = d.config.before.dex ∧
     d.market.key = d.config.before.market ∧ d.quoteMint.key = d.config.before.quoteMint ∧
     d.quoteVault.key = d.config.before.quoteVault ∧ d.token.key = splTokenProgId ∧
-    d.dexVault.key ≠ d.config.before.targetEscrow := by
+    d.dexVault.key ≠ d.config.before.targetEscrow ∧ d.authority.key ≠ d.config.before.targetEscrow := by
   have core := r.named.core.symm.trans r.read.core
   have dex := r.named.dex.symm.trans r.read.dex
   have market := r.named.market.symm.trans r.read.market
@@ -123,12 +123,14 @@ private theorem listed (r : Ran d x a b) :
   have quoteVault := r.named.quoteVault.symm.trans r.read.quoteVault
   have token := r.named.token.symm.trans r.read.token
   have escrow := r.read.notEscrow
+  have signer := r.read.signerNotEscrow
   rw [r.named.dexVault, r.configData] at escrow
+  rw [r.named.authority, r.configData] at signer
   rw [r.configData] at core dex market quoteMint quoteVault
   have record : d.config.before = Rec.Reward.readBytes d.cfgData := rfl
   rw [record]
-  generalize d.cfgData = data at core dex market quoteMint quoteVault escrow ⊢
-  exact ⟨core, dex, market, quoteMint, quoteVault, token, escrow⟩
+  generalize d.cfgData = data at core dex market quoteMint quoteVault escrow signer ⊢
+  exact ⟨core, dex, market, quoteMint, quoteVault, token, escrow, signer⟩
 
 theorem allowed (d : Call) (ok : d.ok) : d.Allowed := by
   obtain ⟨x, a, b, r⟩ := ran d ok

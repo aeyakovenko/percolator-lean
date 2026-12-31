@@ -53,8 +53,9 @@ structure Call.Allowed (d : Call) : Prop where
   accounts : d.core.key = d.config.before.percProg ∧ d.dex.key = d.config.before.dex ∧
     d.market.key = d.config.before.market ∧ d.quoteMint.key = d.config.before.quoteMint ∧
     d.quoteVault.key = d.config.before.quoteVault ∧ d.token.key = splTokenProgId
-  /-- The account given as the DEX's vault is not the reward's escrow: the Core never gets the bids. -/
-  notEscrow : d.dexVault.key ≠ d.config.before.targetEscrow
+  /-- Neither the account given as the DEX's vault nor the claim address is the reward's escrow: the Core never gets
+      the bids. -/
+  notEscrow : d.dexVault.key ≠ d.config.before.targetEscrow ∧ d.authority.key ≠ d.config.before.targetEscrow
   /-- The claim address is this program's address for `["rewc", config]`. -/
   authority : AtCanonical d.claimSeeds d.pid d.authority.key
 

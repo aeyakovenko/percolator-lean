@@ -30,7 +30,7 @@ noncomputable def attempt : Call :=
 private theorem claims : attempt.claim = 500000 := by decide +kernel
 
 private theorem allowed : attempt.Allowed := by
-  refine ⟨?_, ?_, ?_, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_⟩, ?_⟩
   all_goals
     first
       | decide +kernel

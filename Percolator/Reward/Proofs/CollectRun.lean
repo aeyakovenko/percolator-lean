@@ -37,16 +37,18 @@ structure Checked (x : Query.Inputs (Fin 9)) (a : MarketRead) : Prop where
   token : x.key Collect.token = splTokenProgId
   notEscrow : x.key Collect.dexVault ≠
     byteArrayReadPubkey (x.acct Collect.config).data Rec.Reward.targetEscrowOff.toNat
+  signerNotEscrow : x.key Collect.authority ≠
+    byteArrayReadPubkey (x.acct Collect.config).data Rec.Reward.targetEscrowOff.toNat
   claim : a.accrued = if Live Collect.config Collect.market Collect.authority x then
     byteArrayReadU64 (x.acct Collect.market).data Percolator.Rec.Market.rewardAccruedOff.toNat else 0
 
 theorem checked {x : Query.Inputs (Fin 9)} {a : MarketRead} (h : collectRead.eval x = .ok a)
     (size : (x.acct Collect.market).data.size < 2 ^ 64) : Checked x a := by
   dsl_unpack collectRead at h
-  obtain ⟨core, dex, market, quoteMint, quoteVault, token, notEscrow, hm⟩ := h
+  obtain ⟨core, dex, market, quoteMint, quoteVault, token, signerNotEscrow, notEscrow, hm⟩ := h
   have hM := market_ok _ _ _ hm size
   exact ⟨core, dex, market, quoteMint, quoteVault, (DslArith.pubkeyEq4_eq_true_iff _ _).mp token,
-    by simpa using notEscrow, hM.1⟩
+    by simpa using notEscrow, by simpa using signerNotEscrow, hM.1⟩
 
 theorem safe (now : UInt64) : (collect now).toUpdateN.Safe := by
   refine (collect now).safe (tSpecs := nofun) (fun i => nomatch i) (fun i => nomatch i) (fun i => nomatch i)

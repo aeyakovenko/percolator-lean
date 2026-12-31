@@ -89,13 +89,18 @@ theorem read_ok {d : Call} (A : d.Allowed) {x : Query.Inputs (Fin 9)} (saw : Saw
   have kEscrow : x.key Collect.dexVault ≠
       byteArrayReadPubkey (x.acct Collect.config).data Rec.Reward.targetEscrowOff.toNat := by
     rw [configData, named.dexVault]
-    exact A.notEscrow
+    exact A.notEscrow.1
+  have kSigner : x.key Collect.authority ≠
+      byteArrayReadPubkey (x.acct Collect.config).data Rec.Reward.targetEscrowOff.toNat := by
+    rw [configData, named.authority]
+    exact A.notEscrow.2
   unfold collectRead
   svm_query_ok [LeanSVM.Verify.DslPubkeyQuery.readKey, LeanSVM.Verify.DslPubkeyQuery.pubkeyField, hm]
   refine ⟨decide_eq_true kCore, decide_eq_true kDex, decide_eq_true kMarket, decide_eq_true kMint,
-    decide_eq_true kVault, ?_, ?_⟩
+    decide_eq_true kVault, ?_, ?_, ?_⟩
   · rw [named.token, A.accounts.2.2.2.2.2]
     exact (DslArith.pubkeyEq4_eq_true_iff _ _).mpr rfl
+  · exact (Bool.not_eq_true' _).mpr (decide_eq_false kSigner)
   · exact (Bool.not_eq_true' _).mpr (decide_eq_false kEscrow)
 
 theorem works : Works := by

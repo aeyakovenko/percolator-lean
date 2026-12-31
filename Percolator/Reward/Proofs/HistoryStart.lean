@@ -60,6 +60,19 @@ theorem start_fine (d : Call) (ok : d.ok) (k : Pubkey) : Fine d.pid d.c d.commit
 
 /-! ### `Collect` -/
 
+/-- What the runtime keeps of the program's accounts across the call of a `Collect`: the frame's own rule. -/
+theorem collect_ran (d : Audit.Collect.Call) (ok : d.ok) :
+    RanCalling Collect.collectRun d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
+  have routed : RanCalling collectEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
+    obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
+      recorded⟩ := d.ran ok
+    rw [Collect.dispatch_eq d.fits same d.opcode.1 d.opcode.2] at run
+    exact ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
+      recorded⟩
+  obtain ⟨-, inner⟩ := RanCalling.exactly d.fits routed (by decide)
+  rw [← show handleCollect = Collect.collectRun from funext Collect.handle_eq]
+  exact inner
+
 /-- What `Collect` does to an account of the program: at most its call takes lamports, and it takes none, because the
 Core that the config records is another program. -/
 theorem collect_rest (d : Audit.Collect.Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey)
@@ -69,22 +82,16 @@ theorem collect_rest (d : Audit.Collect.Call) (ok : d.ok) (inv : Inv d.pid d.c) 
     rw [allowed.accounts.1]
     exact ((inv d.config.key).2 ⟨allowed.config.2.1, allowed.config.2.2⟩).core
   obtain ⟨x, a, b, r⟩ := Collect.ran d ok
-  have routed : RanCalling collectEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
-    obtain ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
-      recorded⟩ := d.ran ok
-    rw [Collect.dispatch_eq d.fits same d.opcode.1 d.opcode.2] at run
-    exact ⟨st, post, same, stack, now, time, none, caller, privileges, lens, rent, policy, unlinked, run, after,
-      recorded⟩
-  obtain ⟨-, inner⟩ := RanCalling.exactly d.fits routed (by decide)
-  have called : RanCalling Collect.collectRun d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
-    rw [← show handleCollect = Collect.collectRun from funext Collect.handle_eq]
-    exact inner
   obtain ⟨count, v, new, -, -, kept⟩ := Handler.ran_signed_ours (fun _ => collect) (fun _ => Collect.safe _)
-    (fun _ => Collect.bounded _) Collect.claim_sized (unsigned := fun _ _ _ => rfl) d.fits called
+    (fun _ => Collect.bounded _) Collect.claim_sized (unsigned := fun _ _ _ => rfl) d.fits (collect_ran d ok)
   have inputs := r.isInputs count
   have program : x.key collectCall.progSlot = d.core.key := r.named.core
   obtain ⟨⟨c₁, wrote, ours, -⟩, -⟩ := kept (inputs ▸ program.symm ▸ other)
   refine Only.of_untouched wrote ours (fun listed => ?_) own
   simp at listed
+
+theorem collect_fine (d : Audit.Collect.Call) (ok : d.ok) (inv : Inv d.pid d.c) (k : Pubkey)
+    (own : (d.c.acctOrEmpty k).owner = d.pid) : Fine d.pid d.c d.committed k :=
+  (collect_rest d ok inv k own).fine
 
 end Percolator.Reward.Proofs.History
