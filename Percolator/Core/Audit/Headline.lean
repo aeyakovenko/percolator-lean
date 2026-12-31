@@ -93,11 +93,8 @@ COVERED: a market in which a bankruptcy has cut a side.
 
 A PORTFOLIO WITH A MATCHER: only its own matcher can trade for it without its owner's signature, in Op 23. In every
 other call 1a, 1b and 2a hold for it too (`CallWithout`). 2b and 4 hold for every portfolio.
-Every trade of the matcher writes its portfolio's position anew, and anybody can trade with it. That costs it at most a
-millionth of a contract (`Trade`, sentence 2). WARNING: except a trade that takes all its whole contracts: then its
-rest, under one contract, is gone. Somebody who takes a whole position and gives it back can do that after every
-bankruptcy, and with many small ones wear such a position down to nothing. It moves the whole position twice each time.
-The same holds for a takeover, below the margin.
+Every trade of the matcher writes its portfolio's position anew, and anybody can trade with it. What rounding can cost
+it is `CostsAtMostAMillionth`, with its warning.
 What Op 23 can cost a user of the PropAMM: `Matchers/Audit/PropAmmWithCore`.
 NOT OURS: whether settings, fees and capital are enough for a real asset, including a price that runs away faster than
 `maxMoveBps` lets the market follow.
@@ -306,12 +303,29 @@ def shortIn (c : Chain) (k p : Pubkey) : Nat := (((positions c p).filter (·.mar
 /-- **What others do never makes your position bigger.** A call without me leaves each of my positions with at most as
     many contracts as before, fraction and all, on the same side. Takeovers, closings and clearings can make it smaller,
     and so can a bankruptcy on my side, which takes the same share from everybody there.
-    A trade of my matcher or a takeover that leaves my position open costs at most a millionth of a contract beyond what
-    it takes (`Trade`, sentence 2, and `TakeoverText.TakesWhatIsNeeded`). -/
+    What rounding can cost in such a call is the next sentence. -/
 def NeverBigger : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
   CallWithout dep dex p c metas sg c' → PortfolioOf c dep.progId dex p →
   ∀ l' ∈ sided c' p, ∃ l ∈ sided c p, l.market = l'.market ∧ l.side = l'.side ∧
     exactOn l'.side (marketAt c' l'.market) l' ≤ exactOn l.side (marketAt c l.market) l
+
+/-- The fraction of a contract of a position: its exact size beyond its whole contracts. -/
+def fraction (c : Chain) (l : Rec.Leg) : Rat :=
+  exactOn l.side (marketAt c l.market) l - (contracts l (marketAt c l.market) : Rat)
+
+/-- **A call by others costs your position at most a millionth of a contract**, except that a call which takes all your
+    whole contracts, or clears what is under one, drops that rest. Every call that my owner did not sign counts here,
+    also a trade of my matcher. A position that stays open on its side keeps its fraction, up to a millionth, unless a
+    bankruptcy on that side cuts it in this call.
+    WARNING: a matcher portfolio can be traded empty and filled again, once after each bankruptcy on its side, and lose
+    the rest each time. It does not pay: one round moves the whole position twice for under one contract. Where the
+    market takes no trade fee, only the spread is paid. The same holds for a takeover, below the margin. -/
+def CostsAtMostAMillionth : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg data calls,
+  dep.entrypoint = Percolator.Core.program → Sane c dep.progId dex → PortfolioOf c dep.progId dex p →
+  (portfolioAt c p).owner ∉ sg → EntryStep dep c (.ours metas sg data calls) c' →
+  ∀ l ∈ sided c p, ∀ l' ∈ sided c' p, l'.market = l.market → l'.side = l.side →
+    sideFactor l' (marketAt c' l'.market) = sideFactor l (marketAt c l.market) →
+    fraction c l - 1 / (PARTS : Rat) ≤ fraction c' l'
 
 /-- **4a.** A bankruptcy buffer falls only by its key, or by no more than the positions in the call have lost beyond
     their own money, each portfolio counted once. Free money and other positions can only make that smaller. The same
