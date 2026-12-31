@@ -216,16 +216,31 @@ the change when it gets `VetoRate`, `VetoWeight` or `VetoAdd` (ops 8, 10, 11) fo
 these, and both instructions fit into one transaction. A veto of Governance that nobody brings to the distributor before
 the start does not stop the change.
 
-So: a veto sent before the change starts always stops it (the three `VetoStops` sentences), and what was stopped never
-takes effect (`VetoedNeverApplied`: no vetoed proposal is applied, again or for the first time).
+So: a veto sent before the change starts always stops it (the three `VetoStops` sentences), there is always at least one
+whole epoch to send it (`TimeToVeto`), and what was stopped never takes effect (`VetoedNeverApplied`: no vetoed proposal
+is applied, again or for the first time).
 
-These are for Percolator's Governance. "Before the start" means in an epoch before the one that the apply wrote down.
-With `activationDelayEpochs = 1` and an apply in the last slot of an epoch there is no later slot before it. -/
+These are for Percolator's Governance. "Before the start" means in an epoch before the one that the apply wrote down. -/
 
 /-- The record no longer names the proposal `number`: it names another one, or nothing is planned. (The realm's first
 proposal has the number 0, which is also what a record names when nothing is planned.) A change that has taken force
 keeps its number, so this does not count it. -/
 def Dropped (number id start : UInt64) : Prop := id ≠ number ∨ (id = 0 ∧ start = 0)
+
+/-- `slot` is at most `activationDelayEpochs` epochs' worth of slots after `applied`. -/
+def WithinDelay (c : IncentiveConfig) (applied slot : UInt64) : Prop :=
+  applied.toNat ≤ slot.toNat ∧ slot.toNat ≤ applied.toNat + c.activationDelayEpochs.toNat * c.epochLenSlots.toNat
+
+/-- There is always at least one whole epoch to send a veto: every slot from the apply to `activationDelayEpochs ≥ 1`
+epochs' worth of slots later comes before the start, also when the apply is in the last slot of an epoch. In all of
+those slots the three veto sentences below apply. -/
+def TimeToVeto : Prop :=
+  (∀ d : ApplyRate, d.ok → ∀ slot, WithinDelay d.cfg.before d.c.slot slot →
+    epochAt d.cfg.before slot < d.cfg.after.pendingMintActivateEpoch.toNat) ∧
+  (∀ d : ApplyWeight, d.ok → ∀ slot, WithinDelay d.cfg.before d.c.slot slot →
+    epochAt d.cfg.before slot < d.target.after.pendingActivateEpoch.toNat) ∧
+  (∀ d : AddTarget, d.ok → ∀ slot, WithinDelay d.cfg.before d.c.slot slot →
+    epochAt d.cfg.before slot < d.target.after.pendingActivateEpoch.toNat)
 
 /-- A proposal that was vetoed is never applied from then on: no rate, weight or new target of it. -/
 def VetoedNeverApplied : Prop := ∀ (inc gov : Deployment) (cfg k : Pubkey) (c c' c'' : Chain) (between : List TxEntry),

@@ -40,8 +40,11 @@ structure PoolView where
 @[inline] def inEffect (active pending activate epoch : UInt64) : UInt64 :=
   if activate != 0 && activate <= epoch then pending else active
 
-/-- The epoch at whose start a change applied in the epoch `now` takes force. The three applies ask here. -/
-@[inline] def startEpoch (now delay : UInt64) : Scalar UInt64 := Scalar.add now delay
+/-- The epoch at whose start a change applied in the epoch `now` takes force: `delay` whole epochs come between the two.
+The three applies ask here. -/
+@[inline] def startEpoch (now delay : UInt64) : Scalar UInt64 := do
+  let whole ← Scalar.add now delay
+  Scalar.add whole 1
 
 /-- What a weight pair takes of the reserve. -/
 @[inline] def taken (active pending activate : UInt64) : UInt64 :=

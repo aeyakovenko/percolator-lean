@@ -80,6 +80,10 @@ def scheduled (c : IncentiveConfig) (epoch : Nat) : Nat :=
 def inForce (active pending activate : UInt64) (epoch : Nat) : UInt64 :=
   if activate ≠ 0 ∧ activate.toNat ≤ epoch then pending else active
 
+/-- The epoch at whose start a change applied in the epoch `now` takes force: `activationDelayEpochs` whole epochs come
+between the two, also when it is applied in the last slot of `now`. -/
+def startAfter (c : IncentiveConfig) (now : Nat) : Nat := now + c.activationDelayEpochs.toNat + 1
+
 /-- The seed of the mark of an applied proposal, "inca". -/
 def seedMarker : UInt32 := 0x61636E69
 

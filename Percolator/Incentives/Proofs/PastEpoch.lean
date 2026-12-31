@@ -764,7 +764,7 @@ theorem applyRate_rate_cfg (d : ApplyRate) (h : d.ok) : RateKept d.pid d.c d.com
     simp_all only [inForce, ne_eq]
   have hpend :
     d.cfg.after.pendingMintActivateEpoch.toNat =
-      epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat :=
+      startAfter d.cfg.before (epochAt d.cfg.before d.c.slot) :=
     by
     have h_use := (applyRate_rate d h).2.2.1
     simp_all only [inForce, ne_eq]
@@ -772,6 +772,7 @@ theorem applyRate_rate_cfg (d : ApplyRate) (h : d.ok) : RateKept d.pid d.c d.com
     by
     have h_use := (applyRate_onlyIf d h).2.2.2.2.2.2.2.2.2.2.2.2.1
     simp_all only [inForce, ne_eq]
+  unfold startAfter at hpend
   simp_all only [inForce, ne_eq, rateIn, epochNow]
   (grind [RateKept, rateIn, inForce, epochNow])
 theorem applyRate_rate_op (d : ApplyRate) (program : d.pid ≠ systemProgId) (h : d.ok) (k : Pubkey) :

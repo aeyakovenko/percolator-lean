@@ -138,14 +138,14 @@ def rateOut (d : ApplyRate) : ApplyRateOut :=
   let c := d.cfg.before
   ⟨UInt64.ofNat (applyDeadline c d.prop.before),
     inForce c.activeMintBps c.pendingMintBps c.pendingMintActivateEpoch (epochAt c d.c.slot),
-    UInt64.ofNat (epochAt c d.c.slot + c.activationDelayEpochs.toNat)⟩
+    UInt64.ofNat (startAfter c (epochAt c d.c.slot))⟩
 
 theorem rateApply_computed_iff (d : ApplyRate) (out : ApplyRateOut) :
     ((applyRate d.c.slot).compute (rateView d) d.c.slot).eval = .ok out ↔
     1 ≤ d.cfg.before.activationDelayEpochs.toNat ∧ 0 < d.cfg.before.epochLenSlots.toNat ∧
     d.cfg.before.genesisSlot.toNat ≤ d.c.slot.toNat ∧ applyDeadline d.cfg.before d.prop.before < 2 ^ 64 ∧
     d.c.slot.toNat < applyDeadline d.cfg.before d.prop.before ∧
-    epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat < 2 ^ 64 ∧
+    startAfter d.cfg.before (epochAt d.cfg.before d.c.slot) < 2 ^ 64 ∧
     d.prop.before.newValue.toNat ≤ FULL ∧ out = rateOut d := by
   have le (a b : UInt64) : a ≤ b ↔ a.toNat ≤ b.toNat := UInt64.le_iff_toNat_le
   have lt (a b : UInt64) : a < b ↔ a.toNat < b.toNat := UInt64.lt_iff_toNat_lt
@@ -182,12 +182,12 @@ theorem rateApply_computed_iff (d : ApplyRate) (out : ApplyRateOut) :
     ∃ span, (Scalar.mulDiv epochs d.cfg.before.epochLenSlots 1).eval = .ok span ∧
     ∃ deadline, (Scalar.add d.prop.before.votingEndSlot span).eval = .ok deadline ∧
     ∃ _, decide (d.c.slot < deadline) = true ∧
-    ∃ activate, (Scalar.add ((d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots)
+    ∃ activate, (startEpoch ((d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots)
       d.cfg.before.activationDelayEpochs).eval = .ok activate ∧
     ∃ _, decide (d.prop.before.newValue ≤ 10000) = true ∧
     (⟨deadline, inEffect d.cfg.before.activeMintBps d.cfg.before.pendingMintBps d.cfg.before.pendingMintActivateEpoch
       ((d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots), activate⟩ : ApplyRateOut) = out) ↔ _
-  simp only [decide_eq_true_eq, le, lt, add_eq_ok, mulOne_eq_ok, one, two, zero, full, FULL]
+  simp only [decide_eq_true_eq, le, lt, add_eq_ok, startEpoch_ok, mulOne_eq_ok, one, two, zero, full, FULL]
   have value (len : 0 < d.cfg.before.epochLenSlots.toNat)
       (fits : applyDeadline d.cfg.before d.prop.before < 2 ^ 64) :
       d.prop.before.votingEndSlot + UInt64.ofNat
@@ -209,11 +209,16 @@ theorem rateApply_computed_iff (d : ApplyRate) (out : ApplyRateOut) :
     rw [sum _ _ (by rw [total]; exact fits), total]
     exact (nat _ fits).symm
   have next (start : d.cfg.before.genesisSlot ≤ d.c.slot)
-      (fits : epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat < 2 ^ 64) :
-      (d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots + d.cfg.before.activationDelayEpochs =
+      (fits : startAfter d.cfg.before (epochAt d.cfg.before d.c.slot) < 2 ^ 64) :
+      (d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots + d.cfg.before.activationDelayEpochs + 1 =
         (rateOut d).activate := by
+    unfold startAfter at fits
+    have first : ((d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots).toNat +
+        d.cfg.before.activationDelayEpochs.toNat < 2 ^ 64 := by
+      rw [now start]
+      omega
     refine UInt64.toNat_inj.mp ?_
-    rw [sum _ _ (by rw [now start]; exact fits), now start]
+    rw [sum _ _ (by rw [sum _ _ first, now start, one]; exact fits), sum _ _ first, now start, one]
     exact (nat _ fits).symm
   constructor
   · rintro ⟨_, delay, _, len, _, start, epochs, ⟨f1, rfl⟩, span, ⟨f2, rfl⟩, deadline, ⟨f3, rfl⟩, _, before, activate,
@@ -226,6 +231,7 @@ theorem rateApply_computed_iff (d : ApplyRate) (out : ApplyRateOut) :
       exact f3
     obtain ⟨same, total⟩ := value len fits
     rw [now start'] at f4
+    change startAfter d.cfg.before (epochAt d.cfg.before d.c.slot) < 2 ^ 64 at f4
     rw [sum _ _ f3, total] at before
     refine ⟨delay, len, start, fits, before, f4, part, ?_⟩
     rw [same, inNow start', next start' f4]

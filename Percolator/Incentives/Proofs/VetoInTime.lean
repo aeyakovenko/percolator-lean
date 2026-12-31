@@ -171,6 +171,35 @@ theorem target_strangers {inc : Deployment} {a b : Chain} {k : Pubkey} (run : St
   rw [kept.2]
   exact ⟨kept.1, rfl⟩
 
+/-! ### The time to veto -/
+
+theorem window {c : IncentiveConfig} {applied slot : UInt64} (within : WithinDelay c applied slot)
+    (started : c.genesisSlot.toNat ≤ applied.toNat) (len : 0 < c.epochLenSlots.toNat) :
+    epochAt c slot < startAfter c (epochAt c applied) := by
+  have most : epochAt c slot ≤ epochAt c applied + c.activationDelayEpochs.toNat := by
+    unfold epochAt
+    refine Nat.le_trans (Nat.div_le_div_right (c := c.epochLenSlots.toNat) (show slot.toNat - c.genesisSlot.toNat ≤
+      (applied.toNat - c.genesisSlot.toNat) + c.activationDelayEpochs.toNat * c.epochLenSlots.toNat by
+        have := within.2
+        omega)) ?_
+    rw [Nat.add_mul_div_right _ _ len]
+    exact Nat.le_refl _
+  unfold startAfter
+  omega
+
+theorem timeToVeto : TimeToVeto := by
+  refine ⟨fun d ok slot within => ?_, fun d ok slot within => ?_, fun d ok slot within => ?_⟩
+  · obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, len, started, -⟩ := applyRate_onlyIf d ok
+    rw [(applyRate_rate d ok).2.2.1]
+    exact window within started len
+  · obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, len, started, -⟩ := applyWeight_onlyIf d ok
+    rw [(applyWeight_weight d ok).2.2.1]
+    exact window within started len
+  · obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, len, started, -⟩ := addTarget_onlyIf d ok
+    obtain ⟨-, -, -, -, -, -, -, -, -, activate, -⟩ := addTarget_effect d ok
+    rw [activate]
+    exact window within started len
+
 /-! ### A vetoed proposal is not applied -/
 
 theorem vetoedNeverApplied : VetoedNeverApplied := by
@@ -953,5 +982,6 @@ theorem vetoStopsAdd : VetoStopsAdd := by
 #print axioms vetoStopsRate
 #print axioms vetoStopsWeight
 #print axioms vetoStopsAdd
+#print axioms timeToVeto
 
 end Percolator.Incentives

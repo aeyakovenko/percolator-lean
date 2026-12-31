@@ -247,7 +247,8 @@ theorem applyRate_epoch (d : ApplyRate) (program : d.pid ≠ systemProgId) (h : 
     unfold rateIn
     rw [now, was, current]
     have later : ¬(d.cfg.after.pendingMintActivateEpoch ≠ 0 ∧
-        d.cfg.after.pendingMintActivateEpoch.toNat ≤ epochAt d.cfg.before d.c.slot) := fun h => by omega
+        d.cfg.after.pendingMintActivateEpoch.toNat ≤ epochAt d.cfg.before d.c.slot) := fun h => by
+      unfold startAfter at activate; omega
     unfold inForce at activeEq ⊢
     rw [ite_eq_right later, activeEq]
   · rw [now]
@@ -614,6 +615,7 @@ theorem addTarget_epoch (d : AddTarget) (program : d.pid ≠ systemProgId) (h : 
     have nonzero : d.target.after.pendingActivateEpoch ≠ 0 := fun zero => by
       rw [zero] at activate
       have : (0 : UInt64).toNat = 0 := rfl
+      unfold startAfter at activate
       omega
     by_cases more : (0 : UInt64) < d.prop.before.newValue
     · rw [ite_eq_left ⟨nonzero, more⟩]
@@ -708,12 +710,13 @@ theorem applyWeight_epoch (d : ApplyWeight) (program : d.pid ≠ systemProgId) (
     unfold weightAt
     rw [tnow, twas, current]
     have later : ¬(d.target.after.pendingActivateEpoch ≠ 0 ∧
-        d.target.after.pendingActivateEpoch.toNat ≤ epochAt d.cfg.before d.c.slot) := fun h => by omega
+        d.target.after.pendingActivateEpoch.toNat ≤ epochAt d.cfg.before d.c.slot) := fun h => by
+      unfold startAfter at activate; omega
     show (inForce _ _ _ _).toNat = _
     unfold inForce at activeEq ⊢
     rw [ite_eq_right later, activeEq]
   · have at_ : d.target.after.pendingActivateEpoch =
-        UInt64.ofNat (epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat) := by
+        UInt64.ofNat (startAfter d.cfg.before (epochAt d.cfg.before d.c.slot)) := by
       rw [← activate, UInt64.ofNat_toNat]
     rw [← activeEq, ← pendingEq, ← at_] at fits
     refine ⟨?_, ?_⟩

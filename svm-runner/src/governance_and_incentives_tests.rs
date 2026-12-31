@@ -256,7 +256,7 @@ fn a_veto_stops_a_pending_change() {
         lamports: 100_000_000, data: vec![0u8; CFG_SIZE], owner: inc_id, executable: false, rent_epoch: 0,
     }).unwrap();
     let schedule = Schedule {
-        init_mint, ramp: 0, terminal: init_mint, epoch_len, delay: 2, max_targets: 4,
+        init_mint, ramp: 0, terminal: init_mint, epoch_len, delay: 1, max_targets: 4,
     };
     init_with_targets(&mut svm, inc_id, &payer, &cfg_kp, mint_key, &schedule, gov_id, realm_key, &[genesis_first]);
 
@@ -548,6 +548,21 @@ fn a_veto_stops_a_pending_change() {
     send_ok(&mut svm, ix_veto_rate(inc_id, cfg_key, p2), &payer, &[&payer]);
     assert_eq!(read_u64(&svm, &cfg_key, 176), 0, "P2 cleared");
 
+    // #458: applied in the last slot of epoch 0 with delay 1, a change starts with epoch 2, not with epoch 1. One whole
+    // epoch of slots later there is still time to veto it.
+    set_slot(&mut svm, 1999);
+    let p3 = create_prop(&mut svm, 2, 0, 400, &cfg_key);
+    cast_votes(&mut svm, &p3, &[0]);
+    finalize_prop(&mut svm, &p3);
+    send_ok(&mut svm, ix_apply_rate(inc_id, cfg_key, p3, pk), &payer, &[&payer]);
+    assert_eq!(read_u64(&svm, &cfg_key, 176), 2, "P3 pendingMintActivateEpoch = 0 + 1 + 1");
+    set_slot(&mut svm, 1999 + epoch_len);
+    let v3 = create_prop(&mut svm, 3, 0, 0, &p3);
+    cast_votes(&mut svm, &v3, &[0, 2]);
+    let both = [veto_ix(&v3, &p3), ix_veto_rate(inc_id, cfg_key, p3)];
+    send_ixs_ok(&mut svm, &both, &payer, &[&payer]);
+    assert_eq!(read_u64(&svm, &cfg_key, 176), 0, "P3 cleared");
+
     // Advance to epoch 2 (oldActivateEpoch): InitEpochPool uses activeMintBps (10_000)
     slot = 3000;
     set_slot(&mut svm, slot);
@@ -563,7 +578,7 @@ fn a_veto_stops_a_pending_change() {
     // -----------------------------------------------------------------------
     // Case 3: SetTargetWeight & AddTarget veto while pending + re-add
     // -----------------------------------------------------------------------
-    // 3a: SetTargetWeight pending at epoch 2 + delay = 4, vetoed at epoch 2
+    // 3a: SetTargetWeight pending at epoch 2 + delay + 1 = 4, vetoed at epoch 2
     let pw = create_prop(&mut svm, 1, 0, 9000, &gen_tgt_pda);
     cast_votes(&mut svm, &pw, &[0, 1]); // 55
     finalize_prop(&mut svm, &pw);
@@ -681,7 +696,7 @@ fn a_veto_stops_a_pending_change() {
     finalize_prop(&mut svm, &pu);
     let app_u = applied_of(inc_id, cfg_key, pu);
     send_ok(&mut svm, ix_apply_rate(inc_id, cfg_key, pu, pk), &payer, &[&payer]);
-    let act_epoch_u = read_u64(&svm, &cfg_key, 176); // epoch 2 + 2 = 4
+    let act_epoch_u = read_u64(&svm, &cfg_key, 176); // epoch 2 + delay + 1 = 4
 
     // 99/100 veto fails (706); 100/100 veto succeeds!
     let vu = create_prop(&mut svm, 3, 0, 0, &pu);

@@ -194,7 +194,7 @@ theorem rateOk {c : Chain} (h : Start c) (fits : AgaveTxBounds c (rateMetas rate
     · unfold applyDeadline
       rw [prop, cfg, h.voting.delay, h.cfg.len]; decide +kernel
     · unfold epochAt
-      rw [cfg, h.voting.delay, h.cfg.len, h.cfg.gen, now]; decide
+      unfold startAfter; rw [cfg, h.voting.delay, h.cfg.len, h.cfg.gen, now]; decide
     · rw [prop]; decide +kernel
     · rw [prop]; decide +kernel
     · rw [cfg, h.voting.nothing, prop]; decide +kernel
@@ -241,13 +241,14 @@ theorem weightOk {c : Chain} (h : Start c)
     · rw [cfg, h.cfg.gen, now]; decide
     · unfold applyDeadline
       rw [prop, cfg, h.voting.delay, h.cfg.len]; decide +kernel
-    · rw [epoch, cfg, h.voting.delay]; decide
+    · unfold startAfter; rw [epoch, cfg, h.voting.delay]; decide
     · rw [prop]; decide +kernel
     · rw [prop]; decide +kernel
     · change targetKey = d.prop.before.targetKey
       rw [prop]; decide +kernel
     · rw [held, cfg, h.voting.reserve]; decide
-    · rw [held, epoch, cfg, h.voting.reserve, h.voting.delay, target, h.voting.still, h.voting.active, prop]
+    · unfold startAfter; rw [held, epoch, cfg, h.voting.reserve, h.voting.delay, target,
+        h.voting.still, h.voting.active, prop]
       rw [show ∀ x, inForce 10000 x 0 0 = 10000 from fun x => by simp [inForce]]
       decide +kernel
     · rw [target, h.voting.none]
@@ -483,7 +484,7 @@ theorem addOk {c : Chain} {money : UInt64} (h : Addable 1 c money)
     · rw [cfg, h.gen, now]; decide
     · unfold applyDeadline
       rw [prop, cfg, h.delay, h.len]; decide +kernel
-    · unfold epochAt
+    · unfold startAfter epochAt
       rw [cfg, h.delay, h.len, h.gen, now]; decide
   have amount : missing d.c.rent d.target IncentiveTarget.size ≤ 10000000 := cheap h.rent _ _ (by decide +kernel)
   have can : CanPay d.payer (missing d.c.rent d.target IncentiveTarget.size) := by
@@ -734,12 +735,12 @@ theorem targetOnce : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reach
   have vprop : v.prop.old = propAcct addProp 2 ADD_TARGET rewarded2 0 := wprop
   have vpropRead : v.prop.before = GovProposal.readBytes (propAcct addProp 2 ADD_TARGET rewarded2 0).data := by
     rw [← vprop]; rfl
-  have pendingAt : d.target.after.pendingActivateEpoch.toNat = 1 := by
+  have pendingAt : d.target.after.pendingActivateEpoch.toNat = 2 := by
     rw [from_]
-    unfold epochAt
+    unfold startAfter epochAt
     rw [before, h.cfg.gen, h.cfg.len, h.voting.delay, show d.c.slot = 10 from h.slot]
     decide
-  have pendingIs : d.target.after.pendingActivateEpoch = 1 := UInt64.toNat.inj pendingAt
+  have pendingIs : d.target.after.pendingActivateEpoch = 2 := UInt64.toNat.inj pendingAt
   have heldNone : reserved d.target.after.activeWeight d.target.after.pendingWeight
       d.target.after.pendingActivateEpoch = 0 := by
     have value : d.target.after.pendingWeight = 0 := by
@@ -781,7 +782,7 @@ theorem targetOnce : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reach
     · unfold epochAt
       rw [vtarget, vcfg, vslot, pendingAt, cfgFields]
       change (_ - (cfgOf (c.acctOrEmpty cfgKey)).genesisSlot.toNat) /
-        (cfgOf (c.acctOrEmpty cfgKey)).epochLenSlots.toNat < 1
+        (cfgOf (c.acctOrEmpty cfgKey)).epochLenSlots.toNat < 2
       rw [h.cfg.gen, h.cfg.len]; decide
     · rw [vtarget, vpropRead]
       refine propId.trans ?_

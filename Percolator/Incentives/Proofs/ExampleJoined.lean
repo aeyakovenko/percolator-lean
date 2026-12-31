@@ -676,7 +676,7 @@ theorem targets : ∃ (d : AddTarget) (before : List TxEntry), HistoryPath (Join
     · rw [cfg, gen', now]; decide
     · unfold applyDeadline
       rw [prop, cfg, delay', len']; decide +kernel
-    · unfold epochAt
+    · unfold startAfter epochAt
       rw [cfg, delay', len', gen', now]; decide
   have amount2 : missing d.c.rent d.target IncentiveTarget.size ≤ 10000000 := cheap wrent _ _ (by decide +kernel)
   have can : CanPay d.payer (missing d.c.rent d.target IncentiveTarget.size) := by
@@ -938,7 +938,7 @@ theorem applied (g : Chain) (slot : g.slot = 110) (rent : g.rent = {}) (adopted 
     · rw [cfg, adopted.genesis, now]; decide
     · unfold applyDeadline
       rw [prop, cfg, adopted.delay, adopted.len]; decide +kernel
-    · unfold epochAt
+    · unfold startAfter epochAt
       rw [cfg, adopted.delay, adopted.len, adopted.genesis, now]; decide
     · rw [prop]; decide +kernel
     · rw [prop]; decide +kernel

@@ -2,6 +2,7 @@ import LeanSVM.Verify.HandlerMeets
 import LeanSVM.Verify.PromiseCreate
 import LeanSVM.Verify.TransactionHandlerCreate
 import Percolator.Incentives.Audit.AddTarget
+import Percolator.Incentives.Proofs.OpenPool
 import Percolator.Incentives.Proofs.Records
 import Percolator.Incentives.Proofs.Shared
 
@@ -145,7 +146,7 @@ private theorem bind_eq_ok {ε α β : Type} {x : Except ε α} {f : α → Exce
 /-- The values that the handler calculates. -/
 def addTargetOut (d : AddTarget) : AddTargetOut :=
   let c := d.cfg.before
-  ⟨UInt64.ofNat (epochAt c d.c.slot + c.activationDelayEpochs.toNat), c.targetCount + 1,
+  ⟨UInt64.ofNat (startAfter c (epochAt c d.c.slot)), c.targetCount + 1,
     c.weightReserve + d.prop.before.newValue⟩
 
 theorem addTarget_computed_iff (d : AddTarget) (out : AddTargetOut) :
@@ -153,7 +154,7 @@ theorem addTarget_computed_iff (d : AddTarget) (out : AddTargetOut) :
     1 ≤ d.cfg.before.activationDelayEpochs.toNat ∧ 0 < d.cfg.before.epochLenSlots.toNat ∧
     d.cfg.before.genesisSlot.toNat ≤ d.c.slot.toNat ∧ applyDeadline d.cfg.before d.prop.before < 2 ^ 64 ∧
     d.c.slot.toNat < applyDeadline d.cfg.before d.prop.before ∧
-    epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat < 2 ^ 64 ∧
+    startAfter d.cfg.before (epochAt d.cfg.before d.c.slot) < 2 ^ 64 ∧
     d.prop.before.newValue.toNat ≤ FULL ∧ d.prop.before.targetKind.toNat ≤ 2 ∧
     d.cfg.before.targetCount.toNat < d.cfg.before.maxTargets.toNat ∧ d.cfg.before.maxTargets.toNat ≤ 1024 ∧
     d.cfg.before.weightReserve.toNat + d.prop.before.newValue.toNat ≤ FULL ∧ out = addTargetOut d := by
@@ -199,7 +200,7 @@ theorem addTarget_computed_iff (d : AddTarget) (out : AddTargetOut) :
     ∃ span, (Scalar.mulDiv epochs d.cfg.before.epochLenSlots 1).eval = .ok span ∧
     ∃ deadline, (Scalar.add d.prop.before.votingEndSlot span).eval = .ok deadline ∧
     ∃ _, decide (d.c.slot < deadline) = true ∧
-    ∃ activate, (Scalar.add ((d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots)
+    ∃ activate, (startEpoch ((d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots)
       d.cfg.before.activationDelayEpochs).eval = .ok activate ∧
     ∃ _, (decide (d.prop.before.newValue ≤ 10000) && decide (d.prop.before.targetKind ≤ 2)) = true ∧
     ∃ _, (decide (d.cfg.before.targetCount < d.cfg.before.maxTargets) &&
@@ -208,7 +209,8 @@ theorem addTarget_computed_iff (d : AddTarget) (out : AddTargetOut) :
     ∃ reserve, (Scalar.add d.cfg.before.weightReserve d.prop.before.newValue).eval = .ok reserve ∧
     ∃ _, decide (reserve ≤ 10000) = true ∧
     Except.ok (AddTargetOut.mk activate count reserve) = .ok out) ↔ _
-  simp only [Bool.and_eq_true, decide_eq_true_eq, le, lt, byteLe, add_ok, mulOne_ok, one, two, two8, full, most, FULL]
+  simp only [Bool.and_eq_true, decide_eq_true_eq, le, lt, byteLe, add_ok, startEpoch_ok, mulOne_ok,
+    one, two, two8, full, most, FULL]
   constructor
   · rintro ⟨_, delay, _, len, _, start, epochs, ⟨epochFits, rfl⟩, span, ⟨spanFits, rfl⟩, dl, ⟨dlFits, rfl⟩, _, soon,
       activate, ⟨actFits, rfl⟩, _, ⟨value, kind⟩, _, ⟨room, max⟩, count, ⟨-, rfl⟩, reserve, ⟨resFits, rfl⟩, _, under,
@@ -224,14 +226,20 @@ theorem addTarget_computed_iff (d : AddTarget) (out : AddTargetOut) :
     refine ⟨delay, len, start, fits, ?_, ?_, value, kind, room, max, under, ?_⟩
     · rw [sum _ _ dlFits] at soon
       rwa [deadline len fits] at soon
-    · rwa [now start'] at actFits
+    · rw [now start'] at actFits
+      exact actFits
     · injection result with result
       rw [← result]
       unfold addTargetOut
       congr 1
-      refine UInt64.toNat_inj.mp ?_
       rw [now start'] at actFits
-      rw [sum _ _ (by rw [now start']; exact actFits), now start', nat _ actFits]
+      refine UInt64.toNat_inj.mp ?_
+      have first : ((d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots).toNat +
+          d.cfg.before.activationDelayEpochs.toNat < 2 ^ 64 := by
+        rw [now start']
+        omega
+      rw [sum _ _ (by rw [sum _ _ first, now start', one]; exact actFits), sum _ _ first, now start', one]
+      exact (nat _ actFits).symm
   · rintro ⟨delay, len, start, fits, soon, next, value, kind, room, max, under, rfl⟩
     have start' := (le _ _).mpr start
     obtain ⟨a, b⟩ := steps len fits
@@ -242,7 +250,7 @@ theorem addTarget_computed_iff (d : AddTarget) (out : AddTargetOut) :
       have : FULL = 10000 := rfl
       omega
     have actFits : ((d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots).toNat +
-        d.cfg.before.activationDelayEpochs.toNat < 2 ^ 64 := by
+        d.cfg.before.activationDelayEpochs.toNat + 1 < 2 ^ 64 := by
       rw [now start']
       exact next
     refine ⟨(), delay, (), len, (), start, _, ⟨a, rfl⟩, _, ⟨by rw [e]; exact b, rfl⟩, _,
@@ -255,7 +263,10 @@ theorem addTarget_computed_iff (d : AddTarget) (out : AddTargetOut) :
     · refine congrArg Except.ok ?_
       unfold addTargetOut
       congr 1
+      have first : ((d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots).toNat +
+          d.cfg.before.activationDelayEpochs.toNat < 2 ^ 64 := by omega
       refine UInt64.toNat_inj.mp ?_
-      rw [sum _ _ actFits, now start', nat _ next]
+      rw [sum _ _ (by rw [sum _ _ first, one]; exact actFits), sum _ _ first, now start', one, nat _ next]
+      rfl
 
 end Percolator.Incentives
