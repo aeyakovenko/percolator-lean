@@ -49,7 +49,7 @@ failed or was a veto, which goes to whoever closes it.
 
 **D. Rounding.** A refresh rounds against the holder by less than 0.000001 for each position. A second refresh with
 the same price and no funding in between costs nothing more. For a small position this can be more than its funding.
-Take 0.1 of a $100 coin and a premium of 0.1%: the funding of 8 hours is 0.01 USDC. 72,000 refreshes, each after a
+Take 0.1 of a $100 coin and a premium of 0.1%: the funding of 72,000 slots is 0.01 USDC. 72,000 refreshes, each after a
 price in a new slot, can cost the payer 0.072, and the receiver gets 0 of it. The keeper earns none of it; it stays in
 the market (#452).
 -/

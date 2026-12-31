@@ -39,7 +39,7 @@ svm_call Init accounts InitAcc entry Percolator.EwmaOracle.dispatch opcode 0
 
 /-! ### Which choices are accepted -/
 
-/-- The fade of the market's premium, in slots, and its funding cap, in basis points per 8 hours. -/
+/-- The fade of the market's premium, in slots, and its funding cap, in basis points per 72,000 slots. -/
 def decayOf (m : InitMkt) : UInt64 := m.funding >>> 48 &&& 0xFFFF
 def maxFundOf (m : InitMkt) : UInt64 := m.funding >>> 32 &&& 0xFFFF
 
@@ -69,7 +69,7 @@ structure Accepted (a : InitArgs) (m : InitMkt) : Prop where
   reach    : m.maxMove ≤ maxFundOf m
   funding  : m.funding ≠ 0 ∧ 1 ≤ decayOf m ∧ maxFundOf m ≤ MAX_FUND_8H_BPS
   /-- Moving the price while the feed is down must not pay. The trading fee covers what the funding cap, which is at
-      least `maxMove`, can move while a premium lasts. (72,000 slots are 8 hours.) -/
+      least `maxMove`, can move while a premium lasts. -/
   fee      : 0 < m.tradeFee ∧ m.tradeFee ≤ BPS_DEN ∧
     2 * (maxFundOf m).toNat * (decayOf m).toNat * (a.horizon.toNat + 72000) ≤
       m.tradeFee.toNat * 72000 * a.horizon.toNat
