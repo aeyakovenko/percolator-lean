@@ -10,7 +10,8 @@ import Percolator.Reward.Proofs.InitRewardWitness
 
 The start of one history on which the premises of the money sentences hold, so they are not empty: from a chain on which
 the program owns nothing, the accounts of a reward are made, `InitReward` sets it up, `Collect` claims 500,000 from
-Percolator Core and `StartEpoch` opens an epoch of them. `HistoryWitnessClaim` ends it with two bids, the settlement and two paid claims.
+Percolator Core and `StartEpoch` opens an epoch of them. `HistoryWitnessClaim` ends it with two bids, the settlement
+and two paid claims.
 
 One thing is assumed: the program's addresses do not include Core's vault. It is true unless SHA-256 has a collision,
 and no computation can show it.

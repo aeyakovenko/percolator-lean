@@ -10,9 +10,8 @@ import Percolator.Reward.Impl.Collect
 # The Reward program, as compiled
 
 Op 0 `InitReward`, Op 1 `StartEpoch`, Op 2 `SubmitBid`, Op 3 `SettleEpoch`, Op 4 `ClaimQuote`,
-Op 5 `Collect`. Each entry checks the
-number of accounts and runs the handler of that name in `Reward/Impl`; `dispatch` picks the entry by the first byte
-(`reward_rows` and `initRewardRow` to `claimQuoteRow` in `Proofs/ChecksInsideReward.lean`).
+Op 5 `Collect`. Each entry checks the number of accounts and runs the handler of that name in `Reward/Impl`; `dispatch`
+picks the entry by the first byte (`reward_rows` and the `…Row` theorems in `Proofs/ChecksInsideReward.lean`).
 -/
 set_option autoImplicit false
 

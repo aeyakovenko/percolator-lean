@@ -37,7 +37,7 @@ fn bid_in_sol() -> Reward {
     r.escrow = sol_account(&mut r.w, &authority, 0);
     r.source = sol_account(&mut r.w, &bidder, 100 * U);
     r.burn_to = INCINERATOR;
-    for op in 0..=2 {
+    for op in [0, 5, 1, 2] {
         r.step(op);
     }
     assert_eq!(token_amount(&r.w.svm, &r.escrow), BID);
