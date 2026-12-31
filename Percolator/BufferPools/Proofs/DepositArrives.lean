@@ -30,7 +30,7 @@ def goalOf : PoolKind → Goal
 theorem coreTakes (kind : PoolKind) {core dex market owner source mint vault token : Pubkey} {amount : UInt64}
     {c c' : Chain}
     (ran : CalleeRan core Percolator.Core.program ((goalOf kind).op :: u64ToLeBytes amount)
-      [(dex, true, false), (market, true, false), (owner, false, true), (source, true, false), (mint, false, false),
+      [(dex, false, false), (market, true, false), (owner, false, true), (source, true, false), (mint, false, false),
         (vault, true, false), (token, false, false)] c c') :
     Transferred c c' (Percolator.Rec.Dex.readBytes (c.acctOrEmpty dex).data).quoteMint source vault owner amount ∧
     mint = (Percolator.Rec.Dex.readBytes (c.acctOrEmpty dex).data).quoteMint ∧
@@ -44,7 +44,7 @@ theorem coreTakes (kind : PoolKind) {core dex market owner source mint vault tok
   obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, data, -, bounds, run, accepted, rfl⟩ := ran
   obtain ⟨amountIs, long, byte⟩ := askedIs data
   let d : Percolator.Core.Audit.PayIn.Call (goalOf kind) :=
-    ⟨c, core, signers, ix, metasOf [(dex, true, false), (market, true, false), (owner, false, true),
+    ⟨c, core, signers, ix, metasOf [(dex, false, false), (market, true, false), (owner, false, true),
         (source, true, false), (mint, false, false), (vault, true, false), (token, false, false)],
       inner, linked, returns, (by decide : 7 ≤ 7), bounds, ⟨long, byte⟩, policy, unlinked⟩
   have entry : Percolator.Core.program ACC_MEM_LO d.start = .ok () post := run
@@ -108,7 +108,7 @@ theorem coreRan (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeployed) :
       ∀ k ∈ [d.dex.key, d.mkt.key, d.src.key, d.vault.key], Same (d.c.acctOrEmpty k) (c₀.acctOrEmpty k) ∧
         ((after.acctOrEmpty k).data.size = (c₀.acctOrEmpty k).data.size → (c₀.acctOrEmpty k).data.size ≤ 1024 →
           Same (d.committed.acctOrEmpty k) (after.acctOrEmpty k)) := by
-  obtain ⟨may, _⟩ := did d ok
+  obtain ⟨may, made⟩ := did d ok
   obtain ⟨count, distinct, _, v, new, read, computed⟩ := ((allowed_iff d).mpr may).1
   obtain rfl : view d = v := ((reads_iff d v).mp read).2.2.2.2.2.2.2.2.2.2.2.2.2
   obtain rfl : new = plan d := ((price_iff d new).mp computed).2.2.2.2.2
@@ -127,9 +127,37 @@ theorem coreRan (d : Audit.Deposit) (ok : d.ok) (deployed : d.CoreIsDeployed) :
     all_goals
       rcases written with is | is
       all_goals exact different _ _ (by decide) is
+  by_cases isDex : k = d.dex.key
+  -- The dex is only read: neither this program nor Core changes it.
+  · subst isDex
+    have read : (d.dex.key, false, false) ∈ d.asked := .head _
+    have start := same_of (same _ read)
+    rw [untouched] at start
+    refine ⟨⟨start.1.symm, start.2.1.symm, start.2.2.symm⟩, fun _ _ => ?_⟩
+    have kept : d.committed.acctOrEmpty d.dex.key = d.c.acctOrEmpty d.dex.key := by
+      refine made.wrote.others _ (fun written => ?_) (fun passed => ?_)
+      · change d.key 3 ∈ [d.key 0, d.key 1] at written
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at written
+        rcases written with is | is
+        all_goals exact different _ _ (by decide) is
+      · change d.key 3 ∈ [d.key 4, d.key 5, d.key 7] at passed
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at passed
+        rcases passed with is | is | is
+        all_goals exact different _ _ (by decide) is
+    have request : d.request = (goalOf d.kind).op :: u64ToLeBytes (byteArrayReadU64 d.ix 1) := by
+      unfold Audit.Deposit.request Audit.Deposit.kind
+      split
+      all_goals rfl
+    have ran := run
+    rw [request] at ran
+    obtain ⟨-, -, -, -, -, -, -, -, -, still⟩ := coreTakes d.kind ran
+    have still' : after.acctOrEmpty d.dex.key = c₀.acctOrEmpty d.dex.key := still
+    rw [kept, still']
+    exact ⟨start.1.symm, start.2.1.symm, start.2.2.symm⟩
   have writable : (k, true, false) ∈ d.asked := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl | rfl
+    · exact absurd rfl isDex
     all_goals simp [Audit.Deposit.asked]
   have start := same_of (same _ writable)
   rw [untouched] at start

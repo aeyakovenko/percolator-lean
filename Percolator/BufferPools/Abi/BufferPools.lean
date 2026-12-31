@@ -328,7 +328,7 @@ private def depSrcTokKey : Pubkey := ⟨37, 38, 39, 40⟩
 private def depVaultKey : Pubkey := ⟨41, 42, 43, 44⟩
 
 private def depositMs : List TxAccMeta :=
-  [⟨poolsPoolKey, true⟩, ⟨poolsReceiptKey, true⟩, ⟨poolsOwnerKey, false⟩, ⟨poolsDexKey, true⟩,
+  [⟨poolsPoolKey, true⟩, ⟨poolsReceiptKey, true⟩, ⟨poolsOwnerKey, false⟩, ⟨poolsDexKey, false⟩,
    ⟨poolsMktKey, true⟩, ⟨depSrcTokKey, true⟩, ⟨poolsMintKey, false⟩, ⟨depVaultKey, true⟩,
    ⟨splTokenProgId, false⟩, ⟨poolsCoreProgKey, false⟩]
 

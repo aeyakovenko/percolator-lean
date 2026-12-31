@@ -111,7 +111,7 @@ theorem to_paid : Leads bankruptcyBacked (payMetas market cleoKey cleoTokens) [c
   exact ⟨market_in, cleoTokens_in, vault_in, fun _ no => absurd no List.not_mem_nil⟩
 
 def asked' : List (Pubkey × Bool × Bool) :=
-  [(dex, true, false), (market, true, false), (cleoKey, false, true), (cleoTokens, true, false), (mint, false, false),
+  [(dex, false, false), (market, true, false), (cleoKey, false, true), (cleoTokens, true, false), (mint, false, false),
     (vault, true, false), (splTokenProgId, false, false)]
 def request' : List UInt8 := (DepositArrives.goalOf .crossMarginBuffer).op :: u64ToLeBytes 500000000
 
@@ -139,7 +139,7 @@ noncomputable def real' : Percolator.Core.Proofs.RealCall where
 /-! ### The second deposit -/
 
 def metas' : List TxAccMeta :=
-  [⟨crossMarginBufferKey, true⟩, ⟨second, true⟩, ⟨cleoKey, false⟩, ⟨dex, true⟩, ⟨market, true⟩, ⟨cleoTokens, true⟩,
+  [⟨crossMarginBufferKey, true⟩, ⟨second, true⟩, ⟨cleoKey, false⟩, ⟨dex, false⟩, ⟨market, true⟩, ⟨cleoTokens, true⟩,
     ⟨mint, false⟩, ⟨vault, true⟩, ⟨splTokenProgId, false⟩, ⟨program, false⟩]
 
 theorem sizes_before : ∀ m ∈ metas', (before.acctOrEmpty m.key).data.size ≤ 1024 := by decide +kernel
@@ -172,7 +172,7 @@ theorem allowed' : pays'.Allowed := by
   have once : pays'.Distinct := show (metas'.map TxAccMeta.key).Nodup by decide +kernel
   unfold Deposit.Allowed Deposit.WellFormed Deposit.MarketTakesMoney IsMarketOf IsRecord
   exact ⟨⟨rfl, by decide +kernel, once, .head _, by decide +kernel, .inl fresh, by decide +kernel,
-    ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩, by decide +kernel, by decide +kernel, by decide +kernel,
+    ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl⟩, by decide +kernel, by decide +kernel, by decide +kernel,
     by decide +kernel, by decide +kernel, by decide +kernel⟩
 
 /-- But for `cleo`'s receipt, the accounts are those of `bankruptcyBacked`. -/
@@ -285,7 +285,7 @@ theorem same_core : ∀ k ∈ [dex, market, cleoTokens, vault],
     UInt64.toNat_inj.mp (by omega))
   have last := token_now pot moved.destinationBytes (show _ = (5810000000 : UInt64) from UInt64.toNat_inj.mp (by omega))
   obtain ⟨dexStays, owner, lamports⟩ := core_accounts pays' ok' real'.deployed
-    (sizes_before ⟨dex, true⟩ (.tail _ (.tail _ (.tail _ (.head _)))))
+    (sizes_before ⟨dex, false⟩ (.tail _ (.tail _ (.tail _ (.head _)))))
   have was : pays'.c.acctOrEmpty market = bankruptcyBacked.market.at_ market :=
     (old_at market (by decide)).trans (holds (w := bankruptcyBacked) market_in)
   have is := DepositArrives.marketStays pays' ok' real'.deployed
