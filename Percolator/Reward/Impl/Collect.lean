@@ -31,6 +31,8 @@ open Collect LeanSVM.Verify.Query in
   check (← same (.account quoteMint) (.field config Rec.Reward.quoteMintOff)) RErr.mintMismatch
   check (← same (.account quoteVault) (.field config Rec.Reward.quoteVaultOff)) RErr.vaultMismatch
   check (LeanSVM.Verify.DslArith.pubkeyEq4 (← readKey token) splTokenProgId) PErr.invalidTokenProg
+  -- the Core never gets the bids, not even to add to them
+  check (!(← same (.account dexVault) (.field config Rec.Reward.targetEscrowOff))) RErr.vaultMismatch
   marketRead config market authority
 
 /-- The claim address `["rewc", config]`, canonical. The market pays it; it owns no account. -/

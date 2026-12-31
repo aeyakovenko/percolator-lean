@@ -37,9 +37,9 @@ def ClaimEmptiesTheMarket : Prop := ∀ d : Call, d.ok → d.claim ≠ 0 → Cor
 
 /-- What the real Core asks of the claim and `Allowed` does not say. The dex is a record of Core, the market exists,
     and Core is another program than this one. The claim address is not the zero key. The DEX vault and the mint are
-    those of the dex, the token accounts are in order and the vault holds the claim. This program is not the token
-    program, and no account that Core is shown is larger than Solana allows. That the market is a record of this DEX
-    that pays this reward is in `claim`, which is 0 otherwise. -/
+    those of the dex, the token accounts are in order and exist, and the DEX vault holds the claim. This program is
+    not the token program, and no account that Core is shown is larger than Solana allows. That the market is a
+    record of this DEX that pays this reward is in `claim`, which is 0 otherwise. -/
 def Call.CoreWouldTake (d : Call) : Prop :=
   let dex := Percolator.Rec.Dex.readBytes d.dex.old.data
   IsRecord d.dex.old d.core.key Percolator.Rec.Dex.size Percolator.Rec.Dex.marker ∧ d.core.key ≠ d.pid ∧
@@ -47,7 +47,7 @@ def Call.CoreWouldTake (d : Call) : Prop :=
   d.quoteMint.key = dex.quoteMint ∧ d.dexVault.old.lamports ≠ 0 ∧
   Percolator.Core.Audit.Payment.VaultReady d.core.key d.dex.key dex.vaultBump dex.decimals d.dexVault.old
     d.quoteMint.old d.quoteVault.old d.dexVault.key d.quoteMint.key d.claim ∧
-  d.pid ≠ splTokenProgId ∧ ∀ a ∈ d.coreAccounts, (d.c.acctOrEmpty a.1).data.size ≤ MAX_PERMITTED_DATA_LENGTH
+  d.pid ≠ splTokenProgId ∧ d.quoteVault.old.lamports ≠ 0 ∧ ∀ a ∈ d.coreAccounts, (d.c.acctOrEmpty a.1).data.size ≤ MAX_PERMITTED_DATA_LENGTH
 
 /-- ASSUMED about Solana: a call of the real Core that would succeed does succeed (`AnswersIfRuns`), on the chain that
     Core is shown: `Collect` writes nothing, so it is the chain as it is. -/

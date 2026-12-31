@@ -22,6 +22,9 @@ abbrev wMarket : Pubkey := ⟨40, 41, 42, 43⟩
 /-- The claim address of `wConfig`: the address of `["rewc", wConfig]` at bump 252, the first off the curve. -/
 abbrev wClaim : Pubkey :=
   ⟨15722258745052873672, 12174127820822900895, 12467049713773204051, 9546153749358665583⟩
+/-- The vault authority of `wConfig`: the address of `["rewm", wConfig]` at bump 253, the first off the curve. -/
+abbrev wAuthority : Pubkey :=
+  ⟨10653506233550282813, 9284902548692422460, 9200712524847378019, 12734492362015448453⟩
 abbrev wQuoteMint : Pubkey := ⟨60, 61, 62, 63⟩
 abbrev wQuoteVault : Pubkey := ⟨80, 81, 82, 83⟩
 abbrev wCore : Pubkey := ⟨90, 91, 92, 93⟩
@@ -35,7 +38,7 @@ def wConfigData : ByteArray :=
 
 /-- The vault holds 500. -/
 def wVaultData : ByteArray :=
-  ⟨⟨pubkeyToBytes wQuoteMint ++ List.replicate 32 0 ++ u64ToLeBytes 500 ++ List.replicate 36 0 ++ [1] ++
+  ⟨⟨pubkeyToBytes wQuoteMint ++ pubkeyToBytes wAuthority ++ u64ToLeBytes 500 ++ List.replicate 36 0 ++ [1] ++
     List.replicate 56 0⟩⟩
 
 /-- The market account is gone: the system owns it again. -/
