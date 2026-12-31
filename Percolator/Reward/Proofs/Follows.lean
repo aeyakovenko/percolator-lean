@@ -1,5 +1,5 @@
 import Percolator.Reward.Audit.InitReward
-import Percolator.Reward.Audit.StartEpoch
+import Percolator.Reward.Audit.Collect
 import Percolator.Reward.Proofs.Fields
 import Percolator.Reward.Proofs.InitRewardSeen
 
@@ -25,17 +25,14 @@ def SetUpOnce : Prop := ∀ d : Call, d.ok →
   rewMagic d.config.before = 0
 
 /-- The market is real for the recorded core program: dex and market are its records, the market uses this dex, the
-    dex quotes in the quote mint, and the market pays its reward to the reward authority, which is this program's
-    address for `["rewm", config]`.
-    The market's admin does not sign, and does not need to: the market already names this config's authority as the one
-    it pays, so a stranger's config never gets this reward. -/
-def MarketPaysThisReward : Prop := ∀ d : Call, d.ok →
+    dex quotes in the quote mint, and the reward authority is this program's address for `["rewm", config]`.
+    Whom the market pays is not asked here: `Collect` claims only from a market that pays this reward. -/
+def MarketIsReal : Prop := ∀ d : Call, d.ok →
   d.dex.old.owner = d.core.key ∧ d.dex.old.data.size = Percolator.Rec.Dex.size.toNat ∧
     byteArrayReadU32 d.dex.old.data 0 = Percolator.Rec.Dex.marker ∧
   d.market.old.owner = d.core.key ∧ d.market.old.data.size = Percolator.Rec.Market.size.toNat ∧
     byteArrayReadU32 d.market.old.data 0 = Percolator.Rec.Market.marker ∧
-  d.market.before.dex = d.dex.key ∧ d.dex.before.quoteMint = d.quoteMint.key ∧
-  d.market.before.rewardRecipient = d.authority.key ∧ AtCanonical d.seeds d.pid d.authority.key
+  d.market.before.dex = d.dex.key ∧ d.dex.before.quoteMint = d.quoteMint.key ∧ AtCanonical d.seeds d.pid d.authority.key
 
 /-- Nothing is in the reward's two token accounts, and only the reward can move what will be: the quote vault and the
     target escrow are two different, empty SPL Token accounts of their mints, owned by the reward authority. The token
@@ -69,8 +66,7 @@ structure ReadyBefore (d : Call) : Prop where
     byteArrayReadU32 d.dex.old.data 0 = Percolator.Rec.Dex.marker ∧
     d.dex.before.quoteMint = d.quoteMint.key
   market : d.market.old.owner = d.core.key ∧ d.market.old.data.size = Percolator.Rec.Market.size.toNat ∧
-    byteArrayReadU32 d.market.old.data 0 = Percolator.Rec.Market.marker ∧ d.market.before.dex = d.dex.key ∧
-    d.market.before.rewardRecipient = d.authority.key
+    byteArrayReadU32 d.market.old.data 0 = Percolator.Rec.Market.marker ∧ d.market.before.dex = d.dex.key
   authority : AtCanonical d.seeds d.pid d.authority.key
   vaults : TokenProgramAllowed d.token.key ∧ EmptyVault d.quoteVault.old d.quoteMint.key d.authority.key ∧
     EmptyVault d.targetEscrow.old d.targetMint.key d.authority.key ∧ d.quoteVault.old.splIsNative = 0 ∧
@@ -84,11 +80,11 @@ def SetUpWorks : Prop := ∀ d : Call, ReadyBefore d → d.ok
 
 theorem setUpOnce_of (only : OnlyIf) : SetUpOnce := fun d ok => (only d ok).config
 
-theorem marketPaysThisReward_of (only : OnlyIf) : MarketPaysThisReward := fun d ok => by
+theorem marketIsReal_of (only : OnlyIf) : MarketIsReal := fun d ok => by
   have all := only d ok
   obtain ⟨dexOwner, dexSize, dexMarker, quote⟩ := all.dex
-  obtain ⟨owner, size, marker, uses, recipient⟩ := all.market
-  exact ⟨dexOwner, dexSize, dexMarker, owner, size, marker, uses, quote, recipient, all.authority⟩
+  obtain ⟨owner, size, marker, uses⟩ := all.market
+  exact ⟨dexOwner, dexSize, dexMarker, owner, size, marker, uses, quote, all.authority⟩
 
 theorem vaultsAreEmpty_of (only : OnlyIf) : VaultsAreEmpty := fun d ok => by
   obtain ⟨token, apart, quote, escrow, _⟩ := (only d ok).vaults
@@ -114,29 +110,29 @@ theorem setUpWorks_of (works : Audit.InitReward.SetUpWorks) : SetUpWorks := fun 
 
 end InitReward
 
-namespace StartEpoch
-open Percolator.Reward.Audit.StartEpoch
+namespace Collect
+open Percolator.Reward.Audit.Collect
 
 /-- A market that was closed and created again at the same address has a new number. The old reward claims nothing
     from it: with another number than the one recorded at setup, no call is made. -/
 def NothingFromAnotherMarket : Prop := ∀ d : Call, d.ok →
   d.market.before.marketId ≠ d.config.before.marketId → d.calls = []
 
-theorem nothingFromAnotherMarket_of (claims : Audit.StartEpoch.ClaimsWhatAccrued) : NothingFromAnotherMarket :=
+theorem nothingFromAnotherMarket_of (claims : Audit.Collect.ClaimsWhatAccrued) : NothingFromAnotherMarket :=
   fun d ok other => by
     have zero : d.claim = 0 := ite_eq_right fun live => other live.2.2.2.2.1
     have made := claims d ok
     rwa [ite_eq_left zero] at made
 
-end StartEpoch
+end Collect
 
 end Percolator.Reward.Proofs.Follows
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.Follows.InitReward.setUpOnce_of"
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.Follows.InitReward.marketPaysThisReward_of"
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.Follows.InitReward.marketIsReal_of"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.Follows.InitReward.vaultsAreEmpty_of"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.Follows.InitReward.mintsAreUsable_of"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.Follows.InitReward.numbersInRange_of"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.Follows.InitReward.nothingLeftOut_of"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.Follows.InitReward.setUpWorks_of"
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.Follows.StartEpoch.nothingFromAnotherMarket_of"
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Reward.Proofs.Follows.Collect.nothingFromAnotherMarket_of"

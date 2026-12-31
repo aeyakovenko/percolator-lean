@@ -10,9 +10,16 @@ import Percolator.Oracles.Audit.EwmaInit
 /-!
 # EWMA oracle Op 1 `Crank`
 
+**A market whose real price is below $0.01 can be wound down.** A good feed under $0.01 counts as $0.01. The crank that
+brings the mark there leaves the last good price at $0.01, and from then on only a good feed of $0.01 or more is taken
+(`UnderAPenny`). So the market's price gets old and anybody can start the wind-down (Core Op 14). Then whoever holds a
+position ends at $0.01, also if the token would come back later. Before the mark has reached $0.01, somebody who pays
+for a premium can delay it: between two publications of the feed the mark drifts up.
+
 Gives the market its next price, with a call of Percolator Core. Anybody can do it, once in a slot. There are two
 cases:
-* The feed is good: the mark goes to the feed's price.
+* The feed is good: the mark goes to the feed's price. One exception: at $0.01 with a last good price of $0.01, a
+  price under $0.01 is refused, and so is every drift.
 * The feed is down, that is, its price is too old, from the future or too uncertain. Then the mark drifts with the
   market's premium, which says how far people trade above or below the mark. It stays near the last good price: at
   first the market's mark at Init, and a crank with a good feed moves it only as far as it must to lie between the new
@@ -105,12 +112,13 @@ def Recent : Prop := x.slot - x.cfg.liveSlot ≤ x.cfg.maxDrift
 /-- The market can take a price. There is one crank in a slot. A market without a price (mark 0) must be empty, and its
     first price is at least $0.01. While the feed is down there must be open positions and a last good price, the
     drift must be `Recent`, and the mark must move: a crank that repeats the mark does not keep an old price
-    looking new. -/
+    looking new. And at $0.01 with a last good price of $0.01, only a good feed of $0.01 or more (`UnderAPenny`). -/
 def Takes : Prop :=
   let m := x.mkt
   m.lastSlot < x.slot ∧ m.mark ≤ MAX_PRICE ∧ 2 ≤ m.maxMove ∧ m.maxMove ≤ BPS_DEN ∧
   (m.mark = 0 ∧ m.empty = true ∧ BPS_DEN ≤ x.feed.price ∨ BPS_DEN ≤ m.mark) ∧
-  (x.Good ∨ m.empty = false ∧ x.cfg.lastLive ≠ 0 ∧ x.Recent ∧ x.drift ≠ m.mark.toNat)
+  (x.Good ∨ m.empty = false ∧ x.cfg.lastLive ≠ 0 ∧ x.Recent ∧ x.drift ≠ m.mark.toNat) ∧
+  (m.mark = BPS_DEN ∧ x.cfg.lastLive ≤ BPS_DEN → x.Good ∧ BPS_DEN ≤ x.feed.price)
 
 /-- The price from `a` to `b`, in either order, that is nearest to `p`. -/
 def nearest (p a b : UInt64) : UInt64 := max (min a b) (min p (max a b))
@@ -140,8 +148,9 @@ def ThePrice : Prop := ∀ (x : Facts) (o : CrankOut), x.decides = .ok o → x.T
 /-- 2. And whenever the market can take a price, it gets it. -/
 def AlwaysWhenItCan : Prop := ∀ x : Facts, x.InRange → x.Takes → ∃ o, x.decides = .ok o
 
-/-- 3. The mark does not stand still short of its target. In a market with open positions every crank moves it, until it
-    is at the price of a good feed. -/
+/-- 3. The mark does not stand still short of its target. In a market with open positions every crank that is taken
+    moves it, until it is at the price of a good feed. One under $0.01 counts as $0.01, and there cranks stop being
+    taken (`UnderAPenny`). -/
 def NeverStuck : Prop := ∀ (x : Facts) (o : CrankOut), x.decides = .ok o → x.mkt.empty = false →
   x.Good → x.mkt.mark ≠ max x.feed.price BPS_DEN → o.mark ≠ x.mkt.mark
 
@@ -276,7 +285,15 @@ def SomeCallSucceeds : Prop :=
 def FlatFeedStays : Prop := ∀ (x : Facts) (o : CrankOut),
   x.decides = .ok o → x.cfg.lastLive = max x.feed.price BPS_DEN → o.lastLive = x.cfg.lastLive
 
+/-- 11. **A market under $0.01 goes old.** From a mark and a last good price of $0.01, a crank is taken only with a good
+    feed of $0.01 or more. And the crank that brings the mark to $0.01 with a good feed under it leaves the last good
+    price there. A refused crank changes nothing, so after the market's age limit anybody can start the wind-down
+    (Core Op 14), and the market ends at $0.01. -/
+def UnderAPenny : Prop := ∀ (x : Facts) (o : CrankOut), x.decides = .ok o →
+  (x.mkt.mark = BPS_DEN ∧ x.cfg.lastLive ≤ BPS_DEN → x.Good ∧ BPS_DEN ≤ x.feed.price) ∧
+  (x.Good → x.feed.price < BPS_DEN → o.mark = BPS_DEN → o.lastLive = BPS_DEN)
+
 def Promises : Prop :=
   ThePrice ∧ AlwaysWhenItCan ∧ NeverStuck ∧ CranksAddUp ∧ WhoCan ∧ SucceedsWithTheRealCore ∧ AsksCoreForThePrice ∧
-  NothingElse ∧ SomeCallSucceeds ∧ FlatFeedStays
+  NothingElse ∧ SomeCallSucceeds ∧ FlatFeedStays ∧ UnderAPenny
 end Percolator.Oracles.Audit.EwmaCrank

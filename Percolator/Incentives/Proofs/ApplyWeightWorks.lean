@@ -209,8 +209,8 @@ theorem applyWeight_weight : ApplyWeight.Weight := fun d h => by
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, next, _, part, _, _, _, _, held, room, -⟩ := allowed
   dsimp only
   have activate : (weightOut d).activate.toNat =
-      epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat := by
-    change (UInt64.ofNat (epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat)).toNat = _
+      startAfter d.cfg.before (epochAt d.cfg.before d.c.slot) := by
+    change (UInt64.ofNat (startAfter d.cfg.before (epochAt d.cfg.before d.c.slot))).toNat = _
     rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt next]
   rw [after, cfgAfter]
   refine ⟨rfl, rfl, activate, rfl, ?_, rfl, cfgOnly, only, paid, changes⟩

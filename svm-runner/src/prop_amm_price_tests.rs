@@ -118,7 +118,7 @@ fn record_note_and_trade_in_one_transaction() {
     set_record(&mut w, feed, feed_owner, update);
     // an adapter for this feed that has not looked yet
     let mut record = adapter_record(m.market, 1, 0, 0);
-    record[320] = 0;
+    record[312] = 0;
     record[72..104].copy_from_slice(feed.as_ref());
     record[104..112].copy_from_slice(&60u64.to_le_bytes());
     record[112..120].copy_from_slice(&100u64.to_le_bytes());

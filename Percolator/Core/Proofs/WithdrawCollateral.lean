@@ -124,8 +124,6 @@ theorem destSize : d.dest.old.data.size = 165 := p.paid.destination.2.1
 theorem amounts : d.amount ≤ d.pfl.before.capital ∧ d.stays < 2 ^ 64 ∧ d.pfl.before.totalIm.toNat ≤ d.stays :=
   (left_iff.mp p.sums).2
 
-theorem some_ : 0 < d.amount.toNat := UInt64.lt_iff_toNat_lt.mp p.linked.amount
-
 /-- The portfolio is no token account. -/
 theorem notPaid : d.pfl.key ∉ [d.vault.key, d.dest.key] := by
   have size : (d.c.acctOrEmpty d.pfl.key).data.size = Rec.Portfolio.accountSize.toNat := p.isPortfolio.2.2.1
@@ -147,20 +145,6 @@ theorem positionIs {l : Rec.Leg} (h : l ∈ d.positions) :
     d.Passes l.market ∧ PositionIsReady d.c.slot l (Audit.marketAt d.c l.market) :=
   (positions_iff d (P := fun l => d.Passes l.market ∧ PositionIsReady d.c.slot l (Audit.marketAt d.c l.market))).mpr
     (fun j small isOpen => (ready_iff d p.unique _).mp (p.ready j small isOpen)) l h
-
-theorem vaultWritable (ok : d.ok) : d.vault.writable := writable_of_changed ok fun same => by
-  have left := p.paid.left
-  rw [show d.committed.acctOrEmpty d.vault.key = _ from same] at left
-  have left : d.vault.old.splAmount.toNat + d.amount.toNat = d.vault.old.splAmount.toNat := left
-  have := p.some_
-  omega
-
-theorem destWritable (ok : d.ok) : d.dest.writable := writable_of_changed ok fun same => by
-  have more := p.paid.arrived
-  rw [show d.committed.acctOrEmpty d.dest.key = _ from same] at more
-  have more : d.dest.old.splAmount.toNat = d.dest.old.splAmount.toNat + d.amount.toNat := more
-  have := p.some_
-  omega
 
 theorem only : d.OnlyChanges [d.pfl.key, d.dest.key, d.vault.key] :=
   d.onlyChanges p.wrote (fun w hw => by
@@ -189,7 +173,7 @@ theorem allowed_of_ok (d : Call) (ok : d.ok) : d.Allowed := by
   have p := did ok
   have mine {l : Rec.Leg} (h : l ∈ Audit.Positions.positions d.c d.pfl.key) (side : l.side ≠ SIDE_FLAT) :=
     p.positionIs (List.mem_filter.mpr ⟨h, decide_eq_true side⟩)
-  exact ⟨⟨p.unique, long ok, p.pflIs.writable rfl, p.destWritable ok, p.vaultWritable ok, p.isDex, p.isPortfolio,
+  exact ⟨⟨p.unique, long ok, p.pflIs.writable rfl, p.writableDest, p.writableVault, p.isDex, p.isPortfolio,
       p.linked.dexIs, p.linked.ownerIs, p.signed, p.linked.vaultIs.symm, p.linked.mintIs.symm, p.classic,
       p.linked.destLives, p.linked.vaultLives, p.linked.amount, p.amounts.1, p.amounts.2.1⟩, p.amounts.2.2,
     fun l h side => (mine h side).2.settled, fun l h side => (mine h side).2.young,

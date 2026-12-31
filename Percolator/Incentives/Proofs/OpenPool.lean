@@ -68,6 +68,33 @@ theorem pool_bounded (now : UInt64) : (openPool now).toUpdateN.Bounded := by
          decide)
       | exact Nat.le_trans (show _ ≤ 9 by decide) long
 
+theorem startEpoch_ok {now delay start : UInt64} : (startEpoch now delay).eval = .ok start ↔
+    now.toNat + delay.toNat + 1 < 2 ^ 64 ∧ start = now + delay + 1 := by
+  have add (a b c : UInt64) : (Scalar.add a b).eval = .ok c ↔ a.toNat + b.toNat < 2 ^ 64 ∧ c = a + b := by
+    change (if a.toNat + b.toNat < 2 ^ 64 then Except.ok (a + b) else Except.error _) = .ok c ↔ _
+    split
+    · simp [*, eq_comm]
+    · simp [*]
+  have split : (startEpoch now delay).eval = .ok start ↔
+      ∃ whole, (Scalar.add now delay).eval = .ok whole ∧ (Scalar.add whole 1).eval = .ok start := by
+    unfold startEpoch
+    rw [Scalar.eval_bind]
+    cases (Scalar.add now delay).eval
+    · exact ⟨fun h => (by cases h), fun ⟨_, h, _⟩ => (by cases h)⟩
+    · exact ⟨fun h => ⟨_, rfl, h⟩, fun ⟨_, e, h⟩ => by injection e with e; subst e; exact h⟩
+  rw [split]
+  constructor
+  · rintro ⟨whole, first, second⟩
+    obtain ⟨fits, rfl⟩ := (add _ _ _).mp first
+    obtain ⟨fits', rfl⟩ := (add _ _ _).mp second
+    rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits] at fits'
+    exact ⟨fits', rfl⟩
+  · rintro ⟨fits, rfl⟩
+    have first : now.toNat + delay.toNat < 2 ^ 64 := by omega
+    refine ⟨_, (add _ _ _).mpr ⟨first, rfl⟩, (add _ _ _).mpr ⟨?_, rfl⟩⟩
+    rw [UInt64.toNat_add, Nat.mod_eq_of_lt first]
+    exact fits
+
 /-- What the address of a pool is made of. -/
 def poolSeeds (target : Pubkey) (epoch : UInt64) : List UInt8 :=
   u32ToLeBytes seedPool ++ pubkeyToBytes target ++ u64ToLeBytes epoch

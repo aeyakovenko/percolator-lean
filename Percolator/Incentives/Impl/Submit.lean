@@ -7,7 +7,7 @@ import Percolator.Incentives.Impl.OpenCheckpoint
 
 Op 2 (`SubmitReceipt`) as one declared handler. Accounts `cfg, target, pool (W), chk (W), receipt, owner (S)`, data
 `[2, forfeit : u8]`. It adds the slots of the pool's epoch that are not counted yet, weighted by the receipt's shares,
-to the checkpoint and to the pool.
+to the checkpoint and to the pool. Queued shares count only the slots before they were asked for.
 -/
 set_option autoImplicit false
 
@@ -33,6 +33,10 @@ structure SubmitView where
   vaultShares : UInt64
   otherShares : UInt64
   queued : UInt64
+  /-- The slot at which the queued shares were asked for: a vault receipt and a pool receipt keep it in different
+  places. -/
+  vaultAsked : UInt64
+  otherAsked : UInt64
   start : UInt64
   forfeit : UInt8
   ownerKey : Pubkey
@@ -76,6 +80,8 @@ open SubmitAcc in
       ← ReceiptCheckpoint.q.lastCountedSlot chk, ← ReceiptCheckpoint.q.epochScore chk,
       ← IncentiveTarget.q.targetKind target, ← word receipt VaultReceipt.sharesOff,
       ← word receipt BufferPoolsModule.Rec.Receipt.sharesOff, ← word receipt VaultReceipt.pendingWithdrawSharesOff,
+      ← word receipt VaultReceipt.withdrawRequestSlotOff,
+      ← word receipt BufferPoolsModule.Rec.Receipt.withdrawRequestSlotOff,
       ← word receipt VaultReceipt.startSlotOff, ← argByteAt 1, ← readKey owner⟩
   compute := fun v slot => do
     Scalar.require (0 < v.len && 0 < v.cap) refused
@@ -88,7 +94,12 @@ open SubmitAcc in
     let from_ := later (later v.start start) v.seen
     let to_ := earlier slot end_
     let shares := if v.kind == 0 then v.vaultShares else v.otherShares
-    let added ← Scalar.mulDiv (since v.queued shares) (since from_ to_) v.len
+    -- Queued shares earn up to the slot in which they were asked for.
+    let asked := if v.kind == 0 then v.vaultAsked else v.otherAsked
+    let cut := earlier (later from_ asked) to_
+    let before ← Scalar.mulDiv shares (since from_ cut) v.len
+    let after ← Scalar.mulDiv (since v.queued shares) (since cut to_) v.len
+    let added ← Scalar.add before after
     let total ← Scalar.add v.total added
     let fresh := v.lastEpoch < v.epoch
     Scalar.require (fresh || (v.claimed == 0 && v.sameOwner)) refused

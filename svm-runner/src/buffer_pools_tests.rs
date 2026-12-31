@@ -110,7 +110,7 @@ impl Pool {
     fn deposit(&self, receipt: Address, who: Address, from: Address, amount: u64) -> Instruction {
         let w = &self.w;
         self.ix(1, &[amount, 0], vec![write(self.pool), AccountMeta::new(receipt, true),
-            AccountMeta::new_readonly(who, true), write(w.dex), write(self.mkt), write(from), read(w.mint),
+            AccountMeta::new_readonly(who, true), read(w.dex), write(self.mkt), write(from), read(w.mint),
             write(w.vault), read(TOKEN_PROGRAM_ID), read(w.core)])
     }
 
@@ -228,6 +228,7 @@ fn what_is_refused() {
         let worth = p.part(all);
         p.refused(p.withdraw(all, worth), &holder, "Custom(", "nothing was requested");
         p.done(p.request(all - 1));
+        assert_eq!(p.word(p.receipt, 96), crate::get_slot(&p.w.svm), "the receipt keeps the slot of asking");
         let limit = p.word(p.receipt, EXIT_CAP);
         p.w.wait(WAIT - 1);
         p.refused(p.withdraw(all - 1, limit), &holder, "Custom(", "one slot too early");
@@ -302,6 +303,28 @@ fn a_pool_that_lost_everything() {
     assert_eq!((p.shares(), p.word(p.pool, POOL_SHARES)), (0, total - all));
     p.done(p.close());
     p.w.check();
+}
+
+/// A pool takes a deposit while a share is worth a thousandth of a unit, and not with one share more. The number of
+/// shares is set by hand.
+#[test]
+fn a_share_worth_less_than_a_thousandth_takes_no_deposit() {
+    for kind in [Kind::CrossMarginBuffer, Kind::BankruptcyBuffer] {
+        for (over, taken) in [(0, true), (1, false)] {
+            let mut p = Pool::new(kind, 0);
+            let mut account = p.w.svm.get_account(&p.pool).unwrap();
+            let shares = 1_000 * p.cash() + over;
+            account.data[POOL_SHARES..POOL_SHARES + 8].copy_from_slice(&shares.to_le_bytes());
+            p.w.svm.set_account(p.pool, account).unwrap();
+            let who = Keypair::new();
+            let from = create_tok_acc(&mut p.w.svm, &p.w.mint, &who.pubkey(), U);
+            let receipt = create_prog_acc_kp(&mut p.w.svm, &p.ins, RECEIPT_SIZE);
+            let ix = p.deposit(receipt.pubkey(), who.pubkey(), from, U);
+            let sent = p.w.send(ix, &[&receipt, &who]);
+            assert_eq!(sent.is_ok(), taken, "{sent:?}");
+            assert_eq!(p.word(p.pool, POOL_SHARES), shares + if taken { 1_000 * U } else { 0 });
+        }
+    }
 }
 
 /// A new market at the address of the pool's market, on another DEX, has the same number: each DEX counts its own

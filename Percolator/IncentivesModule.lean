@@ -26,7 +26,7 @@ open LeanSVM LeanSVM.Verify
 def initChecked (input : Ptr) : SolanaM Unit :=
   unroll_entry (Handler.entryPda initAuthority (fun _ now => init now) (input := input))
 
-def initEntry (input : Ptr) : SolanaM Unit := CheckedDispatch.exactly 3 initChecked refused input
+def initEntry (input : Ptr) : SolanaM Unit := CheckedDispatch.exactly 4 initChecked refused input
 
 def openPoolCreate (input : Ptr) : SolanaM Unit :=
   unroll_entry (Handler.createEntry newPool openPool Err.invalidAccountData input)

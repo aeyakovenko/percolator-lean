@@ -5,8 +5,9 @@ import Percolator.Governance.Audit.OpenRealm
 /-!
 # Ops 4 and 7: CastVote and CloseVoteRecord
 
-All coins in an escrow vote yes on a proposal, once. The record of the vote prevents a second one; when the vote is
-over, the voter closes it and gets its rent back. Data of both: only the op.
+All coins in an escrow vote yes on a proposal, once, and only while it has not passed. A vote locks the coins for one
+whole voting period from the slot of the vote. The record of the vote prevents a second one; when the vote is over, the
+voter closes it and gets its rent back. Data of both: only the op.
 -/
 set_option autoImplicit false
 
@@ -14,7 +15,7 @@ namespace Percolator.Governance.Audit
 open LeanSVM LeanSVM.Verify Percolator.GovernanceModule
 
 svm_call Vote accounts GovernanceModule.Vote entry dispatch opcode 4
-  records proposal : GovProposal, escrow : VoteEscrow, record : VoteRecord
+  records proposal : GovProposal, escrow : VoteEscrow, record : VoteRecord, realm : GovRealm
 svm_call CloseRecord accounts GovernanceModule.CloseRecord entry dispatch opcode 7
   records record : VoteRecord, proposal : GovProposal
 
@@ -27,15 +28,19 @@ def voteSeeds (proposal voter : Pubkey) : List UInt8 :=
 /-- Lamports that the voter pays for the rent of the record. Lamports that were sent to its address first count. -/
 def Vote.price (d : Vote) : Nat := missing d.c.rent d.record VoteRecord.size
 
-/-- What the instruction asks for. The voter signs, voting is open, and the escrow is the voter's own and not empty.
+/-- What the instruction asks for. The voter signs, voting is open and the proposal has not passed, and the escrow is
+the voter's own and not empty. The realm is the proposal's.
 The record is at the one address for this proposal and this voter, and nothing is there yet: that prevents a second
 vote. If a record of an older proposal at this address is still there, the voter closes it first. That is always
 possible (`CloseRecord.WhoCan`). -/
 structure Vote.Allowed (d : Vote) : Prop where
-  accounts : d.metas.length = 5 ∧ d.Distinct ∧ d.sys.key = systemProgId
+  accounts : d.metas.length = 6 ∧ d.Distinct ∧ d.sys.key = systemProgId
   voter : d.voter.signed
   proposal : d.proposal.writable ∧ IsRecord d.proposal.old d.pid GovProposal.size GOV_PROP_MAGIC
   isOpen : d.c.slot < d.proposal.before.votingEndSlot
+  notPassed : d.proposal.before.passed = 0
+  realm : IsRecord d.realm.old d.pid GovRealm.size GOV_REALM_MAGIC ∧ d.proposal.before.realm = d.realm.key
+  lockFits : d.c.slot.toNat + d.realm.before.votingPeriodSlots.toNat < 2 ^ 64
   escrow : d.escrow.writable ∧ IsRecord d.escrow.old d.pid VoteEscrow.size GOV_ESCROW_MAGIC
   own : d.escrow.before.owner = d.voter.key ∧ d.escrow.before.realm = d.proposal.before.realm
   coins : 0 < d.escrow.before.amount ∧ d.proposal.before.yesVotes.toNat + d.escrow.before.amount.toNat < 2 ^ 64
@@ -49,14 +54,16 @@ account without a program in it is never executable; the model does not know tha
 def Vote.Works : Prop := ∀ d : Vote, d.Allowed → d.record.writable → CanPay d.voter d.price → UsualRent d.c.rent →
   d.record.old.executable = false → d.voter.old.executable = false → d.ok
 
-/-- 3. The yes votes grow by exactly the coins in the escrow. The escrow stays locked at least until voting ends. The
-record is new and says who voted on what. The voter pays its rent and nothing more. Nothing else changes, in particular
-not the coins in the escrow, and the only program that is called is the System program. -/
+/-- 3. The yes votes grow by exactly the coins in the escrow. The escrow is locked for one whole voting period from
+the slot of the vote, and longer if it already was. The record is new and says who voted on what. The voter pays its
+rent and nothing more. Nothing else changes, in particular not the coins in the escrow, and the only program that is
+called is the System program. -/
 def Vote.Effect : Prop := ∀ d : Vote, d.ok →
   let p := d.proposal.before
   let stake := d.escrow.before
   d.proposal.after = { p with yesVotes := p.yesVotes + stake.amount } ∧ d.proposal.OnlyDataChanges ∧
-  d.escrow.after = { stake with unlockSlot := max stake.unlockSlot p.votingEndSlot } ∧ d.escrow.OnlyDataChanges ∧
+  d.escrow.after = { stake with unlockSlot := max stake.unlockSlot (d.c.slot + d.realm.before.votingPeriodSlots) } ∧
+  d.escrow.OnlyDataChanges ∧
   New d.c.rent d.pid VoteRecord.size d.record ∧ d.record.Survives ∧
   byteArrayReadU32 d.record.new.data 0 = VoteRecord.marker ∧
   d.record.after =

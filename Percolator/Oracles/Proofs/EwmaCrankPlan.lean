@@ -64,12 +64,14 @@ structure Products (a limit per raw band : UInt64) : Prop where
   isRaw : Due x per raw
   isBand : (Scalar.mulDiv x.cfg.lastLive x.cfg.band.toUInt64 BPS_DEN).eval = .ok band
 
-/-- The four checks of the decision. -/
+/-- The five checks of the decision. -/
 structure Checks (a limit raw band : UInt64) : Prop where
   market : ((x.mkt.mark == 0 || x.mkt.mark >= BPS_DEN) && x.mkt.mark <= MAX_PRICE &&
     x.mkt.maxMove >= 2 && x.mkt.maxMove <= BPS_DEN) = true
   first  : (x.mkt.mark != 0 || (x.mkt.empty && x.feed.price >= BPS_DEN)) = true
   once   : decide (x.slot > x.mkt.lastSlot) = true
+  floor  : (!(x.mkt.mark == BPS_DEN && x.cfg.lastLive <= BPS_DEN &&
+    !(goodOf x limit && x.feed.price >= BPS_DEN))) = true
   moves  : (goodOf x limit || (!x.mkt.empty && x.cfg.lastLive != 0 && driftOf x a raw band != x.mkt.mark &&
     decide (x.slot - x.cfg.liveSlot <= x.cfg.maxDrift))) = true
 
@@ -84,6 +86,7 @@ theorem plan_iff {o : CrankOut} : x.decides = .ok o ↔
     obtain ⟨_, once, h⟩ := Scalar.eval_ok_bind.mp h
     obtain ⟨a, h1, h⟩ := Scalar.eval_ok_bind.mp h
     obtain ⟨limit, h2, h⟩ := Scalar.eval_ok_bind.mp h
+    obtain ⟨_, floor, h⟩ := Scalar.eval_ok_bind.mp h
     obtain ⟨per, h3, h⟩ := Scalar.eval_ok_bind.mp h
     obtain ⟨stop, h4, h⟩ := Scalar.eval_ok_bind.mp h
     obtain ⟨upTo, h6, h⟩ := Scalar.eval_ok_bind.mp h
@@ -92,15 +95,16 @@ theorem plan_iff {o : CrankOut} : x.decides = .ok o ↔
     obtain ⟨_, moves, h⟩ := Scalar.eval_ok_bind.mp h
     exact ⟨a, limit, per, _, band, ⟨h1, h2, h3, ⟨stop, upTo, before, h4, h6, h7, rfl⟩, h5⟩,
       ⟨Scalar.eval_ok_require.mp market, Scalar.eval_ok_require.mp first,
-        Scalar.eval_ok_require.mp once, Scalar.eval_ok_require.mp moves⟩,
+        Scalar.eval_ok_require.mp once, Scalar.eval_ok_require.mp floor, Scalar.eval_ok_require.mp moves⟩,
       Scalar.eval_ok_pure.mp h⟩
   · rintro ⟨a, limit, per, _, band, ⟨h1, h2, h3, ⟨stop, upTo, before, h4, h6, h7, rfl⟩, h5⟩,
-      ⟨market, first, once, moves⟩, is⟩
+      ⟨market, first, once, floor, moves⟩, is⟩
     refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr market, ?_⟩
     refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr first, ?_⟩
     refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr once, ?_⟩
     refine Scalar.eval_ok_bind.mpr ⟨a, h1, ?_⟩
     refine Scalar.eval_ok_bind.mpr ⟨limit, h2, ?_⟩
+    refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr floor, ?_⟩
     refine Scalar.eval_ok_bind.mpr ⟨per, h3, ?_⟩
     refine Scalar.eval_ok_bind.mpr ⟨stop, h4, ?_⟩
     refine Scalar.eval_ok_bind.mpr ⟨upTo, h6, ?_⟩
@@ -251,8 +255,13 @@ theorem checks_iff {a limit per raw band : UInt64} (p : Products x a limit per r
     refine and_congr_right fun held => and_congr_right fun _ => Iff.trans ?_ and_comm
     refine and_congr_left' (not_congr ?_)
     rw [← drift_eq p (mark held) market.1 market.2.1 market.2.2, UInt64.toNat_inj]
+  have floor : (!(x.mkt.mark == BPS_DEN && x.cfg.lastLive <= BPS_DEN &&
+      !(goodOf x limit && x.feed.price >= BPS_DEN))) = true ↔
+      (x.mkt.mark = BPS_DEN ∧ x.cfg.lastLive ≤ BPS_DEN → x.Good ∧ BPS_DEN ≤ x.feed.price) := by
+    rw [← good, Decidable.imp_iff_not_or, Decidable.not_and_iff_not_or_not, UInt64.not_le]
+    simp
   constructor
-  · rintro ⟨market, first, once, last⟩
+  · rintro ⟨market, first, once, under, last⟩
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq, ge_iff_le,
       gt_iff_lt] at market first once
     obtain ⟨⟨⟨known, high⟩, two⟩, small⟩ := market
@@ -261,10 +270,10 @@ theorem checks_iff {a limit per raw band : UInt64} (p : Products x a limit per r
       rcases known with zero | big
       · exact .inl ⟨zero, first.resolve_left fun n => n zero⟩
       · exact .inr big
-    refine ⟨once, high, two, small, mark, (moves ⟨high, small, once⟩ fun held => ?_).mp last⟩
+    refine ⟨once, high, two, small, mark, (moves ⟨high, small, once⟩ fun held => ?_).mp last, floor.mp under⟩
     exact mark.resolve_left fun z => Bool.noConfusion (held.symm.trans z.2.1)
-  · rintro ⟨once, high, two, small, mark, last⟩
-    refine ⟨?_, ?_, decide_eq_true once, (moves ⟨high, small, once⟩ fun held => ?_).mpr last⟩
+  · rintro ⟨once, high, two, small, mark, last, under⟩
+    refine ⟨?_, ?_, decide_eq_true once, floor.mpr under, (moves ⟨high, small, once⟩ fun held => ?_).mpr last⟩
     · simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, ge_iff_le]
       exact ⟨⟨⟨mark.imp And.left id, high⟩, two⟩, small⟩
     · simp only [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, decide_eq_true_eq, ge_iff_le]
@@ -291,7 +300,7 @@ theorem thePrice : ThePrice := by
   · have no : goodOf x limit = false := Bool.eq_false_iff.mpr fun h => g (good.mp h)
     unfold outOf
     simp only [no, Bool.false_eq_true, ite_false, and_true]
-    obtain ⟨once, high, _, small, mark, last⟩ := takes
+    obtain ⟨once, high, _, small, mark, last, _⟩ := takes
     have held := (last.resolve_left g).1
     exact drift_eq p (mark.resolve_left fun z => Bool.noConfusion (held.symm.trans z.2.1)) high small once
 
@@ -384,7 +393,7 @@ theorem allowed_pos (held : x.mkt.empty = false) : 1 ≤ x.allowed := by
 
 /-- **The mark stays between $0.01 and `MAX_PRICE`,** as long as the feed's price does. -/
 theorem inRange (feed : x.feed.fresh = true → x.feed.price ≤ MAX_PRICE) : BPS_DEN ≤ o.mark ∧ o.mark ≤ MAX_PRICE := by
-  obtain ⟨⟨_, high, _, _, _, moves⟩, good, down⟩ := thePrice x o decided
+  obtain ⟨⟨_, high, _, _, _, moves, _⟩, good, down⟩ := thePrice x o decided
   have held := mark_of_held decided
   have high := UInt64.le_iff_toNat_le.mp high
   have order : BPS_DEN.toNat ≤ MAX_PRICE.toNat := by decide
@@ -424,7 +433,7 @@ theorem inRange (feed : x.feed.fresh = true → x.feed.price ≤ MAX_PRICE) : BP
 
 /-- **A market without a price gets exactly the price of the feed.** -/
 theorem firstPrice (none_ : x.mkt.mark = 0) : x.Good ∧ BPS_DEN ≤ x.feed.price ∧ o.mark = x.feed.price := by
-  obtain ⟨⟨_, _, _, _, mark, moves⟩, good, _⟩ := thePrice x o decided
+  obtain ⟨⟨_, _, _, _, mark, moves, _⟩, good, _⟩ := thePrice x o decided
   obtain ⟨_, empty, low⟩ := mark.resolve_right fun low => by
     rw [none_] at low
     exact absurd low (by decide)
@@ -532,5 +541,27 @@ theorem cranksAddUp : CranksAddUp := by
   unfold Facts.due
   simp only [Facts.between, Facts.perHorizon, d1, d2, d3, next]
   exact phase_add _ _ _ _ _
+
+theorem nearest_at (a p : UInt64) : Facts.nearest a p p = p := by
+  have min_ (u v : UInt64) : Min.min u v = if u ≤ v then u else v := rfl
+  have max_ (u v : UInt64) : Max.max u v = if u ≤ v then v else u := rfl
+  simp only [Facts.nearest, min_, max_, ite_eq_left (UInt64.le_refl p)]
+  by_cases h : a ≤ p
+  · rw [ite_eq_left h]
+    split
+    · exact UInt64.le_antisymm h (by assumption)
+    · rfl
+  · rw [ite_eq_right h, ite_eq_left (UInt64.le_refl p)]
+
+theorem underAPenny : UnderAPenny := by
+  intro x o h
+  have takes := (thePrice x o h).1
+  refine ⟨takes.2.2.2.2.2.2, fun g low floor => ?_⟩
+  obtain ⟨a, limit, per, raw, band, p, _, rfl⟩ := (plan_iff x).mp h
+  have yes : goodOf x limit = true := (good_iff p).mpr g
+  have target : targetOf x = BPS_DEN := ite_eq_left low
+  unfold outOf at floor ⊢
+  simp only [yes, ite_true] at floor ⊢
+  rw [floor, target, nearest_at]
 
 end Percolator.Oracles.Proofs.EwmaCrankPlan

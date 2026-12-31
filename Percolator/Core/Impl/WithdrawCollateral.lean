@@ -22,6 +22,9 @@ structure Seen where
 
 open Withdraw
 
+/-- The amount word that asks for all the free money, also when there is none. -/
+@[inline] def ALL : UInt64 := 0xFFFFFFFFFFFFFFFF
+
 /-- The vault pays `amount` to `dest`. The vault is an address of this program, which signs for it. -/
 @[inline] def payment : SplTransferCall (Fin Withdraw.count) Seen UInt64 where
   tokProg  := token
@@ -45,11 +48,11 @@ open Withdraw
 @[inline, dsl_unroll] def positionsReady {ι : Type} {l : Nat} (pfl : ι) (now : UInt64) : Query ι l Unit :=
   Query.shared pfl (placesSpec now) (placesRun now) (placesRun_eq now)
 
-/-- Op 7. Data: `[7, amount : u64]`. -/
+/-- Op 7. Data: `[7, amount : u64]`; the amount `ALL` takes all the free money. -/
 @[inline] def withdraw (now : UInt64) : Handler 1 (Fin Withdraw.count) 9 Seen UInt64 where
   targets  := fun _ => pfl
   specs    := [(dex, Dex.account {}), (pfl, Portfolio.accountOf Rec.Portfolio.accountSize { writable := true }),
-    (owner, { signer := true })]
+    (owner, { signer := true }), (dest, { writable := true }), (vault, { writable := true })]
   distinct := []
   errAlias := PErr.aliasedAccounts
   read     := do
@@ -60,10 +63,11 @@ open Withdraw
     -- an account without lamports is gone after the transaction, with its tokens
     requireLamports dest
     requireLamports vault
-    let amount ← arg 1
-    Query.check (amount > 0) PErr.invalidParams
+    let word ← arg 1
+    Query.check (word > 0) PErr.invalidParams
     positionsReady pfl now
-    return ⟨amount, ← Portfolio.q.capital pfl, ← Portfolio.q.totalLockedMm pfl, ← Portfolio.q.totalIm pfl,
+    let capital ← Portfolio.q.capital pfl
+    return ⟨if word == ALL then capital else word, capital, ← Portfolio.q.totalLockedMm pfl, ← Portfolio.q.totalIm pfl,
       ← Dex.q.decimals dex, ← Dex.q.vaultBump dex⟩
   compute  := fun v _ => left v
   fields   := fun _ _ _ free => Portfolio.Put.writes (.capital free) (.put 0 Rec.Portfolio.cleanWord .nil)

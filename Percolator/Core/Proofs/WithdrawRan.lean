@@ -32,6 +32,8 @@ def writes (x : Inputs (Fin 7)) : List (Pubkey × HandlerContract.Contract.Words
 structure Did (d : Call) : Prop where
   unique : ((d.metas.take 7).map (·.key)).Nodup
   signed : d.owner.signed
+  writableDest : d.dest.writable
+  writableVault : d.vault.writable
   dexIs : (Rec.Dex.account {} : AccountSpec (Fin 7)).Sat (seenBy d) dex
   pflIs : pflSpec.Sat (seenBy d) pfl
   linked : Linked (seenBy d)
@@ -63,7 +65,11 @@ theorem did {d : Call} (ok : d.ok) : Did d := by
   have signed := (sat (owner, { signer := true }) (.tail _ (.tail _ (.head _)))).signer rfl
   rw [saw.signer] at signed
   have signed := of_decide_eq_true signed
-  refine ⟨unique, signed, sat _ (.head _), sat _ (.tail _ (.head _)), linked, ready, computed,
+  have writableDest := (sat (dest, { writable := true }) (.tail _ (.tail _ (.tail _ (.head _))))).writable rfl
+  have writableVault := (sat (vault, { writable := true })
+    (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))).writable rfl
+  refine ⟨unique, signed, writableDest, writableVault, sat _ (.head _), sat _ (.tail _ (.head _)), linked, ready,
+    computed,
     classic, ?_, paid, wrote⟩
   rw [← classic]
   exact called

@@ -136,6 +136,10 @@ already past the edge in the direction of the push stays where it is. -/
   let limit ← Query.Scalar.mulDiv i.feed.price i.cfg.maxConf BPS_DEN
   let usable := i.feed.fresh && i.feed.price > 0 && i.feed.conf <= limit
   let target := if i.feed.price < BPS_DEN then BPS_DEN else i.feed.price
+  -- At $0.01 with a last good price of $0.01, only a good price of $0.01 or more is taken. Otherwise a market under
+  -- $0.01 would be kept fresh for ever, and nobody could wind it down (#497).
+  Query.Scalar.require (!(m.mark == BPS_DEN && i.cfg.lastLive <= BPS_DEN && !(usable && i.feed.price >= BPS_DEN)))
+    OErr.feedStale
   -- The drift with the feed down: the premium, at most `maxMove` basis points, over `horizon`.
   let up := m.premium > PREM_ZERO
   let mag := if m.premium == 0 then 0 else

@@ -111,7 +111,9 @@ def submitView (d : Submit) : SubmitView :=
   ⟨c.genesisSlot, c.epochLenSlots, p.epoch, p.epochMintCap, p.totalScore, k.hasClaimed,
     decide (k.owner = d.owner.key), k.lastEpoch, k.lastCountedSlot, k.epochScore, d.target.before.targetKind,
     byteArrayReadU64 d.receipt.old.data 72, byteArrayReadU64 d.receipt.old.data 8,
-    byteArrayReadU64 d.receipt.old.data 88, byteArrayReadU64 d.receipt.old.data 104, byteArrayRead d.ix 1, d.owner.key⟩
+    byteArrayReadU64 d.receipt.old.data 88, byteArrayReadU64 d.receipt.old.data 112,
+    byteArrayReadU64 d.receipt.old.data 96, byteArrayReadU64 d.receipt.old.data 104, byteArrayRead d.ix 1,
+    d.owner.key⟩
 
 theorem submit_reads_iff (d : Submit) (v : SubmitView) : (submit d.c.slot).read.eval d.inputs = .ok v ↔
     UInt64.ofNat d.ix.size = 2 ∧ d.target.before.cfg = d.cfg.key ∧ d.target.before.targetKind.toNat ≤ 2 ∧
@@ -213,20 +215,52 @@ theorem shares_toNat (d : Submit) : (shares d).toNat = d.paper.shares := by
   · simp [h]
   · simp [h]
 
+/-- The slot of asking that the handler takes from the receipt, by its kind. -/
+def asked (d : Submit) : UInt64 :=
+  if d.target.before.targetKind == 0 then byteArrayReadU64 d.receipt.old.data 112
+  else byteArrayReadU64 d.receipt.old.data 96
+
+theorem asked_toNat (d : Submit) : (asked d).toNat = d.paper.asked := by
+  unfold asked Submit.paper receiptOf
+  by_cases h : d.target.before.targetKind = 0
+  · simp [h]
+  · simp [h]
+
+theorem submit_keepsEarned : Submit.KeepsEarned := fun _ _ => Nat.le_add_right _ _
+
+theorem added_le (d : Submit) : d.added ≤ d.points d.paper.shares (d.«to» - d.«from») := by
+  unfold Submit.added Submit.points
+  have split : (d.cut - d.«from») + (d.«to» - d.cut) ≤ d.«to» - d.«from» := by
+    unfold Submit.cut
+    omega
+  by_cases len : d.cfg.before.epochLenSlots.toNat = 0
+  · simp [len]
+  refine (Nat.le_div_iff_mul_le (Nat.pos_of_ne_zero len)).mpr ?_
+  rw [Nat.add_mul]
+  refine Nat.le_trans (Nat.add_le_add (Nat.div_mul_le_self _ _) (Nat.div_mul_le_self _ _)) ?_
+  refine Nat.le_trans (Nat.add_le_add (Nat.le_refl _) (Nat.mul_le_mul_right _ (Nat.sub_le _ _))) ?_
+  rw [← Nat.mul_add]
+  exact Nat.mul_le_mul_left _ split
+
+theorem submit_nothingAfterAsking : Submit.NothingAfterAsking := fun d _ all => by
+  unfold Submit.added Submit.points
+  rw [Nat.sub_eq_zero_of_le all, Nat.zero_mul, Nat.zero_div, Nat.add_zero]
+
 theorem added_small (d : Submit) (len : 0 < d.cfg.before.epochLenSlots.toNat)
     (_ : epochStart d.cfg.before (d.pool.before.epoch.toNat + 1) < 2 ^ 64) : d.added < 2 ^ 64 := by
-  have span : d.to - d.from ≤ d.cfg.before.epochLenSlots.toNat := by
+  have span : d.«to» - d.«from» ≤ d.cfg.before.epochLenSlots.toNat := by
     have next : epochStart d.cfg.before (d.pool.before.epoch.toNat + 1) =
         epochStart d.cfg.before d.pool.before.epoch.toNat + d.cfg.before.epochLenSlots.toNat := by
       unfold epochStart
       rw [Nat.add_mul, Nat.one_mul, Nat.add_assoc]
-    have low : epochStart d.cfg.before d.pool.before.epoch.toNat ≤ d.from :=
+    have low : epochStart d.cfg.before d.pool.before.epoch.toNat ≤ d.«from» :=
       Nat.le_trans (Nat.le_max_right _ _) (Nat.le_max_left _ _)
-    have high : d.to ≤ epochStart d.cfg.before (d.pool.before.epoch.toNat + 1) := Nat.min_le_right _ _
+    have high : d.«to» ≤ epochStart d.cfg.before (d.pool.before.epoch.toNat + 1) := Nat.min_le_right _ _
     omega
-  have le : d.added ≤ d.paper.shares - d.paper.queued := by
+  have le : d.added ≤ d.paper.shares := by
+    refine Nat.le_trans (added_le d) ?_
     have := Nat.div_le_div_right (c := d.cfg.before.epochLenSlots.toNat)
-      (Nat.mul_le_mul_left (d.paper.shares - d.paper.queued) span)
+      (Nat.mul_le_mul_left d.paper.shares span)
     rwa [Nat.mul_div_cancel _ len] at this
   have : d.paper.shares < 2 ^ 64 := by
     rw [← shares_toNat]
@@ -283,9 +317,16 @@ theorem submit_computed_iff (d : Submit) (out : SubmitOut) :
       end_.toNat = epochStart d.cfg.before (d.pool.before.epoch.toNat + 1) ∧
       (later (later (byteArrayReadU64 d.receipt.old.data 104) start) d.chk.before.lastCountedSlot).toNat = d.from ∧
       (earlier d.c.slot end_).toNat = d.to ∧
+      (shares d).toNat * (since (later (later (byteArrayReadU64 d.receipt.old.data 104) start)
+          d.chk.before.lastCountedSlot)
+        (earlier (later (later (later (byteArrayReadU64 d.receipt.old.data 104) start) d.chk.before.lastCountedSlot)
+          (asked d)) (earlier d.c.slot end_))).toNat / d.cfg.before.epochLenSlots.toNat =
+        d.points d.paper.shares (d.cut - d.«from») ∧
       (since (byteArrayReadU64 d.receipt.old.data 88) (shares d)).toNat *
-        (since (later (later (byteArrayReadU64 d.receipt.old.data 104) start) d.chk.before.lastCountedSlot)
-          (earlier d.c.slot end_)).toNat / d.cfg.before.epochLenSlots.toNat = d.added := by
+        (since (earlier (later (later (later (byteArrayReadU64 d.receipt.old.data 104) start)
+            d.chk.before.lastCountedSlot) (asked d)) (earlier d.c.slot end_))
+          (earlier d.c.slot end_)).toNat / d.cfg.before.epochLenSlots.toNat =
+        d.points (d.paper.shares - d.paper.queued) (d.«to» - d.cut) := by
     have spanNat : span.toNat = d.pool.before.epoch.toNat * d.cfg.before.epochLenSlots.toNat := by
       rw [s]
       exact nat _ (by omega)
@@ -301,9 +342,15 @@ theorem submit_computed_iff (d : Submit) (out : SubmitOut) :
     have toNat' : (earlier d.c.slot end_).toNat = d.to := by
       rw [earlier_toNat, endNat]
       rfl
-    refine ⟨startNat, endNat, fromNat, toNat', ?_⟩
-    rw [since_toNat, since_toNat, fromNat, toNat', shares_toNat]
-    rfl
+    have cutNat : (earlier (later (later (later (byteArrayReadU64 d.receipt.old.data 104) start)
+        d.chk.before.lastCountedSlot) (asked d)) (earlier d.c.slot end_)).toNat = d.cut := by
+      rw [earlier_toNat, later_toNat, fromNat, toNat', asked_toNat]
+      rfl
+    refine ⟨startNat, endNat, fromNat, toNat', ?_, ?_⟩
+    · rw [since_toNat, fromNat, cutNat, shares_toNat]
+      rfl
+    · rw [since_toNat, since_toNat, cutNat, toNat', shares_toNat]
+      rfl
   simp only [submit, Scalar.eval_bind, bind_eq_ok, Scalar.eval_ok_require]
   change (∃ _, (decide (0 < d.cfg.before.epochLenSlots) && decide (0 < d.pool.before.epochMintCap)) = true ∧
     ∃ span, (Scalar.mulDiv d.pool.before.epoch d.cfg.before.epochLenSlots 1).eval = .ok span ∧
@@ -312,9 +359,15 @@ theorem submit_computed_iff (d : Submit) (out : SubmitOut) :
     ∃ open_, (Scalar.add end_ (d.cfg.before.epochLenSlots >>> 1)).eval = .ok open_ ∧
     ∃ _, decide (d.c.slot < open_) = true ∧
     ∃ _, decide (d.chk.before.lastEpoch ≤ d.pool.before.epoch) = true ∧
-    ∃ added, (Scalar.mulDiv (since (byteArrayReadU64 d.receipt.old.data 88) (shares d))
+    ∃ before, (Scalar.mulDiv (shares d)
       (since (later (later (byteArrayReadU64 d.receipt.old.data 104) start) d.chk.before.lastCountedSlot)
-        (earlier d.c.slot end_)) d.cfg.before.epochLenSlots).eval = .ok added ∧
+        (earlier (later (later (later (byteArrayReadU64 d.receipt.old.data 104) start) d.chk.before.lastCountedSlot)
+          (asked d)) (earlier d.c.slot end_))) d.cfg.before.epochLenSlots).eval = .ok before ∧
+    ∃ after, (Scalar.mulDiv (since (byteArrayReadU64 d.receipt.old.data 88) (shares d))
+      (since (earlier (later (later (later (byteArrayReadU64 d.receipt.old.data 104) start)
+          d.chk.before.lastCountedSlot) (asked d)) (earlier d.c.slot end_))
+        (earlier d.c.slot end_)) d.cfg.before.epochLenSlots).eval = .ok after ∧
+    ∃ added, (Scalar.add before after).eval = .ok added ∧
     ∃ total, (Scalar.add d.pool.before.totalScore added).eval = .ok total ∧
     ∃ _, (decide (d.chk.before.lastEpoch < d.pool.before.epoch) ||
       (d.chk.before.hasClaimed == 0 && decide (d.chk.before.owner = d.owner.key))) = true ∧
@@ -357,7 +410,8 @@ theorem submit_computed_iff (d : Submit) (out : SubmitOut) :
     simp only [pos]
   constructor
   · rintro ⟨_, ⟨len, cap⟩, span, ⟨-, spanFits, s⟩, start, ⟨startFits, a⟩, end_, ⟨endFits, b⟩, open_,
-      ⟨openFits, o⟩, _, soon, _, last, added, ⟨-, -, ad⟩, total, ⟨totalFits, t⟩, _, c1, _, c2, score,
+      ⟨openFits, o⟩, _, soon, _, last, before, ⟨-, -, bf⟩, after, ⟨-, -, af⟩, added, ⟨addFits, ad⟩, total,
+      ⟨totalFits, t⟩, _, c1, _, c2, score,
       ⟨scoreFits, sc⟩, result⟩
     have len' : 0 < d.cfg.before.epochLenSlots.toNat := (lt _ _).mp len
     rw [one, Nat.div_one] at spanFits s
@@ -371,9 +425,12 @@ theorem submit_computed_iff (d : Submit) (out : SubmitOut) :
     have openNat : open_.toNat = claimOpen d.cfg.before d.pool.before.epoch.toNat := by
       rw [o, UInt64.toNat_add, Nat.mod_eq_of_lt openFits, endNat, startNat, spanNat, half, opens]
     have fits : claimOpen d.cfg.before d.pool.before.epoch.toNat < 2 ^ 64 := openNat ▸ open_.toNat_lt
-    obtain ⟨-, -, -, toIs, addedIs⟩ := values fits len' span start end_ s a b
+    obtain ⟨-, -, -, toIs, beforeIs, afterIs⟩ := values fits len' span start end_ s a b
+    have small := added_small d len' (by omega)
     have addedNat : added.toNat = d.added := by
-      rw [ad, addedIs, nat _ (added_small d len' (by omega))]
+      rw [ad, UInt64.toNat_add, Nat.mod_eq_of_lt addFits, bf, af, beforeIs, afterIs,
+        nat _ (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) small), nat _ (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) small)]
+      rfl
     have total' : d.pool.before.totalScore.toNat + d.added < 2 ^ 64 := addedNat ▸ totalFits
     have score' : scoreBefore d + d.added < 2 ^ 64 := by
       rw [base, addedNat] at scoreFits
@@ -391,8 +448,12 @@ theorem submit_computed_iff (d : Submit) (out : SubmitOut) :
       exact finish added total score _ addedNat t total' sc score' toIs
   · rintro ⟨len, cap, fits, soon, last, total', c1, c2, score', rfl⟩
     have spanFits : d.pool.before.epoch.toNat * d.cfg.before.epochLenSlots.toNat < 2 ^ 64 := by omega
-    obtain ⟨startNat, endNat, -, toIs, addedIs⟩ := values fits len _ _ _ rfl rfl rfl
+    obtain ⟨startNat, endNat, -, toIs, beforeIs, afterIs⟩ := values fits len _ _ _ rfl rfl rfl
     have small := added_small d len (by omega)
+    have beforeSmall : d.points d.paper.shares (d.cut - d.«from») < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt (Nat.le_add_right _ _) small
+    have afterSmall : d.points (d.paper.shares - d.paper.queued) (d.«to» - d.cut) < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt (Nat.le_add_left _ _) small
     have spanNat := nat _ spanFits
     have len0 : d.cfg.before.epochLenSlots ≠ 0 := fun h => by
       rw [h] at len
@@ -415,7 +476,14 @@ theorem submit_computed_iff (d : Submit) (out : SubmitOut) :
     have addedNat := nat _ small
     refine ⟨(), ⟨(lt _ _).mpr len, (lt _ _).mpr cap⟩, _, ⟨by decide, by rw [one, Nat.div_one]; exact spanFits,
       by rw [one, Nat.div_one]⟩, _, ⟨startFits, rfl⟩, _, ⟨endFits, rfl⟩, _, ⟨openFits, rfl⟩, (), ?_, (), last,
-      UInt64.ofNat d.added, ⟨len0, by rw [addedIs]; exact small, by rw [addedIs]⟩, _,
+      UInt64.ofNat (d.points d.paper.shares (d.cut - d.«from»)),
+      ⟨len0, by rw [beforeIs]; exact beforeSmall, by rw [beforeIs]⟩,
+      UInt64.ofNat (d.points (d.paper.shares - d.paper.queued) (d.«to» - d.cut)),
+      ⟨len0, by rw [afterIs]; exact afterSmall, by rw [afterIs]⟩, UInt64.ofNat d.added,
+      ⟨by rw [nat _ beforeSmall, nat _ afterSmall]; exact small, by
+        refine UInt64.toNat_inj.mp ?_
+        rw [addedNat, UInt64.toNat_add, nat _ beforeSmall, nat _ afterSmall]
+        exact (Nat.mod_eq_of_lt small).symm⟩, _,
       ⟨by rw [addedNat]; exact total', rfl⟩, (), c1, (), ?_, _, ⟨by rw [base, addedNat]; exact score', rfl⟩, ?_⟩
     · rw [lt, UInt64.toNat_add, Nat.mod_eq_of_lt openFits, endNat, half, nextStart]
       omega

@@ -12,7 +12,8 @@ import Percolator.Core.Program
 
 The owner takes free money out of a portfolio.
 Accounts: dex, portfolio, owner (signs), receiving token account, mint, vault, token program, then the markets of the
-open positions, in any order. Data: `[7, amount : u64]`.
+open positions, in any order. Data: `[7, amount : u64]`. The amount 2^64 - 1 (`ALL`) takes all your free money, also
+when that is none: so you can sign for it without knowing how much is there when it happens (`Exit.AlwaysCanClose`).
 How to read `Allowed`: AUDIT.md, part 3.
 -/
 set_option autoImplicit false
@@ -27,7 +28,10 @@ svm_call Call accounts Withdraw entry Core.program opcode IxOp.withdrawCollatera
 
 namespace Call
 variable (d : Call)
-def amount : UInt64 := byteArrayReadU64 d.ix 1
+/-- The amount word of the instruction. -/
+def word : UInt64 := byteArrayReadU64 d.ix 1
+/-- What is taken out: the word, or all your free money for `ALL`. -/
+def amount : UInt64 := if d.word = Withdraw.ALL then d.pfl.before.capital else d.word
 /-- The open positions. -/
 def positions : List Rec.Leg := (Positions.positions d.c d.pfl.key).filter (·.side ≠ SIDE_FLAT)
 /-- What stays in the portfolio, free and locked. -/
@@ -61,7 +65,7 @@ def Call.Basic (d : Call) : Prop :=
   d.vault.key = d.dex.before.vaultPda ∧ d.mint.key = d.dex.before.quoteMint ∧
   Payment.TokenProgramAllowed d.token.key ∧ d.dest.old.lamports ≠ 0 ∧ d.vault.old.lamports ≠ 0 ∧
   -- your free money pays all of it
-  0 < d.amount ∧ d.amount ≤ h.capital ∧ d.stays < 2 ^ 64
+  0 < d.word ∧ d.amount ≤ h.capital ∧ d.stays < 2 ^ 64
 
 def Call.Allowed (d : Call) : Prop :=
   d.Basic ∧

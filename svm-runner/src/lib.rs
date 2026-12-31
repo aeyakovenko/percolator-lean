@@ -2,6 +2,7 @@
 //! What always holds is proved (`Percolator/*/Audit`). These are spot checks, and they show how the calls look.
 #![cfg(test)]
 
+mod adapter_old_price_tests;
 mod amm;
 mod new_market;
 mod prop_amm_price_tests;
@@ -56,7 +57,7 @@ fn with_trailing_markets(mut ix: Instruction, mkts: &[Address]) -> Instruction {
     ix
 }
 
-const REW_SIZE: usize = 336;
+const REW_SIZE: usize = 328;
 const EPOCH_SIZE: usize = 96;
 const BID_SIZE: usize = 120;
 const PROP_AMM_SIZE: usize = 776;
@@ -368,22 +369,9 @@ pub(crate) fn repo_root() -> std::path::PathBuf {
         .to_path_buf()
 }
 
-// Finalized mainnet slot 483181481. LiteSVM 0.18.2 includes 252 of the 258
-// active gates known to Agave 4.3.2. Build the environment after installing all six.
+// Mainnet's features as this LiteSVM lists them.
 fn mainnet_svm() -> LiteSVM {
-    use agave_feature_set::*;
-    let mut features = LiteSVM::mainnet_feature_set();
-    for (gate, slot) in [
-        (virtual_address_space_adjustments::ID, 473_472_000),
-        (account_data_direct_mapping::ID, 473_904_000),
-        (direct_account_pointers_in_program_input::ID, 476_064_000),
-        (enable_sha512_syscall::ID, 476_496_000),
-        (set_lamports_per_byte_to_2575::ID, 479_520_000),
-        (disable_sbpf_v0_v1_v2_deployment::ID, 479_952_000),
-    ] {
-        features.activate(&gate, slot);
-    }
-    assert_eq!(features.active().len(), 258);
+    let features = LiteSVM::mainnet_feature_set();
     LiteSVM::default()
         .with_feature_set(features)
         .with_builtins()

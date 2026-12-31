@@ -19,8 +19,9 @@
     2 `UnlockVoteCoins`   `escrow.owner`-signed exit once `nowSlot >= escrow.unlockSlot` (PDA-signed transfer out of
                           the pinned vault into any distinct initialized token account of the realm mint)
     3 `CreateProposal`    snapshots the live mint supply and opens a bounded voting window
-    4 `CastVote`          one vote per `(proposal, voter)` while `nowSlot < votingEndSlot`: makes the `VoteRecord`,
-                          whose rent the voter pays, and extends the coin lock
+    4 `CastVote`          one vote per `(proposal, voter)` while `nowSlot < votingEndSlot` and the proposal has not
+                          passed: makes the `VoteRecord`, whose rent the voter pays, and locks the coins for one whole
+                          voting period
     5 `FinalizeProposal`  permissionless, through the bounded post-vote finalization window, needs a strict coin
                           majority
     6 `CloseVoteEscrow`   owner-signed close of an empty and unlocked escrow, its rent goes to the owner
@@ -31,8 +32,9 @@
 
   Record uniqueness: a `VoteRecord` lives at the canonical program address derived from
   `["govr", proposal.key, voter.key]`, so a voter cannot present a second fresh record for the same proposal.
-  Every voted coin stays locked until `votingEndSlot`, when `CastVote` is already closed, so coins cannot be
-  withdrawn, moved to another wallet and voted again on the same proposal, and a one-slot loan cannot vote.
+  Every voted coin stays locked for a whole voting period from its vote, so at least until `votingEndSlot`, when
+  `CastVote` is already closed. So coins cannot be withdrawn, moved to another wallet and voted again on the same
+  proposal, and coins borrowed for less than a voting period cannot vote.
 
   Full-reserve escrow: every lock and unlock of a realm moves coins through the one token account pinned in
   `GovRealm.escrowVault`, whose mint has no freeze authority, so the sum of all `VoteEscrow.amount` of a realm is

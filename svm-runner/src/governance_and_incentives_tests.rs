@@ -256,7 +256,7 @@ fn a_veto_stops_a_pending_change() {
         lamports: 100_000_000, data: vec![0u8; CFG_SIZE], owner: inc_id, executable: false, rent_epoch: 0,
     }).unwrap();
     let schedule = Schedule {
-        init_mint, ramp: 0, terminal: init_mint, epoch_len, delay: 2, max_targets: 4,
+        init_mint, ramp: 0, terminal: init_mint, epoch_len, delay: 1, max_targets: 4,
     };
     init_with_targets(&mut svm, inc_id, &payer, &cfg_kp, mint_key, &schedule, gov_id, realm_key, &[genesis_first]);
 
@@ -343,6 +343,7 @@ fn a_veto_stops_a_pending_change() {
                         AccountMeta::new(rec_pda, false),
                         AccountMeta::new(vkp.pubkey(), true),
                         AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+                        AccountMeta::new_readonly(realm_key, false),
                     ],
                 ),
                 &payer,
@@ -395,6 +396,20 @@ fn a_veto_stops_a_pending_change() {
     cast_votes(&mut svm, &p_pre, &[0, 1, 2, 3]); // 53+2+1+4 = 60
     finalize_prop(&mut svm, &p_pre);
     assert_eq!(read_u8(&svm, &p_pre, 4), 1, "p_pre passed");
+
+    // A vote on a proposal that has passed is refused, although voting time is left.
+    let (late_voter, _, late_escrow) = &voters[4];
+    let (late_record, _) = Address::find_program_address(
+        &[&TAG_GOVR, p_pre.as_ref(), late_voter.pubkey().as_ref()], &gov_id);
+    let late = Instruction::new_with_bytes(gov_id, &[4], vec![
+        AccountMeta::new(p_pre, false),
+        AccountMeta::new(*late_escrow, false),
+        AccountMeta::new(late_record, false),
+        AccountMeta::new(late_voter.pubkey(), true),
+        AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+        AccountMeta::new_readonly(realm_key, false),
+    ]);
+    send_err_custom(&mut svm, late, &payer, &[&payer, late_voter], 705, "vote after the proposal passed");
 
     let v_pre = create_prop(&mut svm, 3, 0, 0, &p_pre);
     cast_votes(&mut svm, &v_pre, &[0, 1, 2, 3]); // 60 == origYes
@@ -548,6 +563,21 @@ fn a_veto_stops_a_pending_change() {
     send_ok(&mut svm, ix_veto_rate(inc_id, cfg_key, p2), &payer, &[&payer]);
     assert_eq!(read_u64(&svm, &cfg_key, 176), 0, "P2 cleared");
 
+    // #458: applied in the last slot of epoch 0 with delay 1, a change starts with epoch 2, not with epoch 1. One whole
+    // epoch of slots later there is still time to veto it.
+    set_slot(&mut svm, 1999);
+    let p3 = create_prop(&mut svm, 2, 0, 400, &cfg_key);
+    cast_votes(&mut svm, &p3, &[0]);
+    finalize_prop(&mut svm, &p3);
+    send_ok(&mut svm, ix_apply_rate(inc_id, cfg_key, p3, pk), &payer, &[&payer]);
+    assert_eq!(read_u64(&svm, &cfg_key, 176), 2, "P3 pendingMintActivateEpoch = 0 + 1 + 1");
+    set_slot(&mut svm, 1999 + epoch_len);
+    let v3 = create_prop(&mut svm, 3, 0, 0, &p3);
+    cast_votes(&mut svm, &v3, &[0, 2]);
+    let both = [veto_ix(&v3, &p3), ix_veto_rate(inc_id, cfg_key, p3)];
+    send_ixs_ok(&mut svm, &both, &payer, &[&payer]);
+    assert_eq!(read_u64(&svm, &cfg_key, 176), 0, "P3 cleared");
+
     // Advance to epoch 2 (oldActivateEpoch): InitEpochPool uses activeMintBps (10_000)
     slot = 3000;
     set_slot(&mut svm, slot);
@@ -563,7 +593,7 @@ fn a_veto_stops_a_pending_change() {
     // -----------------------------------------------------------------------
     // Case 3: SetTargetWeight & AddTarget veto while pending + re-add
     // -----------------------------------------------------------------------
-    // 3a: SetTargetWeight pending at epoch 2 + delay = 4, vetoed at epoch 2
+    // 3a: SetTargetWeight pending at epoch 2 + delay + 1 = 4, vetoed at epoch 2
     let pw = create_prop(&mut svm, 1, 0, 9000, &gen_tgt_pda);
     cast_votes(&mut svm, &pw, &[0, 1]); // 55
     finalize_prop(&mut svm, &pw);
@@ -681,7 +711,7 @@ fn a_veto_stops_a_pending_change() {
     finalize_prop(&mut svm, &pu);
     let app_u = applied_of(inc_id, cfg_key, pu);
     send_ok(&mut svm, ix_apply_rate(inc_id, cfg_key, pu, pk), &payer, &[&payer]);
-    let act_epoch_u = read_u64(&svm, &cfg_key, 176); // epoch 2 + 2 = 4
+    let act_epoch_u = read_u64(&svm, &cfg_key, 176); // epoch 2 + delay + 1 = 4
 
     // 99/100 veto fails (706); 100/100 veto succeeds!
     let vu = create_prop(&mut svm, 3, 0, 0, &pu);
@@ -777,8 +807,8 @@ fn a_score_is_submitted_once() {
         owner: TOKEN_PROGRAM_ID, executable: false, rent_epoch: 0,
     }).unwrap();
     let schedule = Schedule { init_mint: 1_000, ramp: 0, terminal: 1_000, epoch_len: 100, delay: 2, max_targets: 1 };
-    init_with_targets(&mut svm, inc_id, &payer, &cfg, mint, &schedule, Address::default(), Address::default(),
-        &[first]);
+    let realm = set_realm(&mut svm, Address::default(), 100);
+    init_with_targets(&mut svm, inc_id, &payer, &cfg, mint, &schedule, Address::default(), realm, &[first]);
     let target = target_of(inc_id, cfg_key, first.key);
     let genesis = read_u64(&svm, &cfg_key, 136);
     let pool = pool_of(inc_id, target, 0);
@@ -817,9 +847,10 @@ fn a_score_is_submitted_once() {
     assert_eq!(read_u64(&svm, &pool, 64), 1_000);
 }
 
-/// Queued shares earn nothing and the other shares go on earning.
-#[test]
-fn queued_shares_earn_nothing() {
+/// The score of a receipt with 100 shares, 40 of them queued since the slot `asked`, submitted at `slot`. The pool's
+/// epoch is the slots 100 to 200, and it can be claimed from slot 250. The receipt has the layout of `kind`: 0 is a
+/// vault receipt, 1 a cross-margin buffer receipt of BufferPools.
+fn score_with_request(kind: u8, asked: u64, slot: u64) -> u64 {
     let incentives = &elf("incentives_module.so");
     let mut svm = mainnet_svm();
     let payer = Keypair::new();
@@ -831,7 +862,7 @@ fn queued_shares_earn_nothing() {
     set_slot(&mut svm, 100);
     let cfg = create_prog_acc_kp(&mut svm, &inc_id, CFG_SIZE);
     let first = First {
-        key: Keypair::new().pubkey(), kind: 0, program: Keypair::new().pubkey(), weight: 10_000,
+        key: Keypair::new().pubkey(), kind, program: Keypair::new().pubkey(), weight: 10_000,
     };
     let mint = Keypair::new().pubkey();
     svm.set_account(mint, Account {
@@ -839,25 +870,41 @@ fn queued_shares_earn_nothing() {
         owner: TOKEN_PROGRAM_ID, executable: false, rent_epoch: 0,
     }).unwrap();
     let schedule = Schedule { init_mint: 1_000, ramp: 0, terminal: 1_000, epoch_len: 100, delay: 2, max_targets: 1 };
-    init_with_targets(&mut svm, inc_id, &payer, &cfg, mint, &schedule, Address::default(), Address::default(),
-        &[first]);
+    let realm = set_realm(&mut svm, Address::default(), 100);
+    init_with_targets(&mut svm, inc_id, &payer, &cfg, mint, &schedule, Address::default(), realm, &[first]);
     let target = target_of(inc_id, cfg.pubkey(), first.key);
     let pool = pool_of(inc_id, target, 0);
     send_ok(&mut svm, ix_open_pool(inc_id, cfg.pubkey(), target, payer.pubkey(), 0), &payer, &[&payer]);
     let receipt = Keypair::new().pubkey();
-    // 10 shares, 4 of them queued, requested at the start of the epoch
-    set_vault_receipt(&mut svm, receipt, first.program, first.key, owner.pubkey(), 10, 4, 100);
+    if kind == 0 {
+        set_vault_receipt(&mut svm, receipt, first.program, first.key, owner.pubkey(), 100, 40, 100);
+    } else {
+        set_pool_receipt(&mut svm, receipt, first.program, first.key, owner.pubkey(), 100, 40, 100);
+    }
     let mut account = svm.get_account(&receipt).unwrap();
-    account.data[112..120].copy_from_slice(&101u64.to_le_bytes());
+    let at = if kind == 0 { 112 } else { 96 };
+    account.data[at..at + 8].copy_from_slice(&asked.to_le_bytes());
     svm.set_account(receipt, account).unwrap();
     let chk = checkpoint_of(inc_id, cfg.pubkey(), receipt);
     send_ok(&mut svm, ix_open_checkpoint(inc_id, cfg.pubkey(), target, receipt, owner.pubkey()),
         &payer, &[&payer, &owner]);
-    set_slot(&mut svm, 200);
+    set_slot(&mut svm, slot);
     send_ok(&mut svm, ix_submit(inc_id, cfg.pubkey(), target, pool, chk, receipt, owner.pubkey(), true),
         &payer, &[&payer, &owner]);
-    assert_eq!(read_u64(&svm, &chk, 152), 6, "6 unqueued shares over the whole epoch");
-    assert_eq!(read_u64(&svm, &pool, 56), 6);
+    let score = read_u64(&svm, &chk, 152);
+    assert_eq!(read_u64(&svm, &pool, 56), score);
+    score
+}
+
+/// Queued shares earn up to the slot in which they were asked for, and the other shares go on earning.
+#[test]
+fn queued_shares_earn_until_they_are_asked_for() {
+    for kind in [0, 1] {
+        assert_eq!(score_with_request(kind, 100, 200), 60, "asked at the start: the 60 others over the whole epoch");
+        assert_eq!(score_with_request(kind, 150, 200), 80, "asked in the middle: all 100 for half, then 60");
+        assert_eq!(score_with_request(kind, 150, 160), 56, "submitted soon after: 100 for 50 slots, 60 for 10");
+        assert_eq!(score_with_request(kind, 210, 220), 100, "asked after the epoch: nothing already earned is lost");
+    }
 }
 
 #[test]

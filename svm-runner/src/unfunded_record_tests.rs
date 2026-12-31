@@ -128,5 +128,12 @@ fn unfunded_realm_or_config_is_refused() {
     let [allocate, assign] = blank_unfunded(cfg.pubkey(), w.inc, CFG_SIZE);
     refused(&mut w, &[allocate, assign, init.clone()], &[&cfg], 2, &[cfg.pubkey()]);
     create_prog_acc_at(&mut w.svm, cfg.pubkey(), &w.inc, CFG_SIZE);
-    send(&mut w, &[init], &[&cfg]).unwrap();
+    // A change must wait two voting periods of 100 slots: one slot less is refused.
+    let edge = Schedule { epoch_len: 200, delay: 1, ..schedule };
+    let short = Schedule { epoch_len: 199, ..edge };
+    let refused_init = ix_init(w.inc, cfg.pubkey(), mint, &short, w.gov, realm.pubkey());
+    let err = send(&mut w, &[refused_init], &[&cfg]).expect_err("a delay under two voting periods");
+    assert_eq!(err, "InstructionError(0, InvalidArgument)");
+    let at_the_edge = ix_init(w.inc, cfg.pubkey(), mint, &edge, w.gov, realm.pubkey());
+    send(&mut w, &[at_the_edge], &[&cfg]).unwrap();
 }

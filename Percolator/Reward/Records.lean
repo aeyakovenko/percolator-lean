@@ -30,10 +30,9 @@ svm_struct Reward marker "REWM" error Percolator.PErr.invalidMagic where
   | rate              : u64    @ 280
   | activeEpochId     : u64    @ 288
   | activeQuote       : u64    @ 296
-  | rollover          : u64    @ 304
+  | minRate           : u64    @ 304
   | pendingClaims     : u64    @ 312
   | marketId          : u64    @ 320
-  | minRate           : u64    @ 328
 
 /-- One auction epoch. -/
 svm_struct Epoch marker "EPCH" error Percolator.PErr.invalidMagic where

@@ -7,7 +7,8 @@ import Percolator.BufferPools.Impl.Records
 # Percolator.BufferPools.Impl.Request
 
 Op 4 `RequestWithdraw`, as one declared handler: `requestRead` checks the pool, the receipt and the market,
-`requestPlan` computes the limit and the slot from which the shares can leave.
+`requestPlan` computes the limit and the slot from which the shares can leave. The receipt keeps the slot of asking: the
+waiting time is counted from it, and Incentives counts the asked shares up to it.
 -/
 
 namespace Percolator.BufferPoolsModule
@@ -74,8 +75,8 @@ open Request in
   errAlias := PErr.aliasedAccounts
   read := requestRead
   compute := requestPlan
-  fields := fun _ a _ b => Receipt.set
-    [.pendingWithdrawShares a.amount, .withdrawUnlockSlot b.unlock, .exitCapPayout b.limit]
+  fields := fun _ a slot b => Receipt.set
+    [.pendingWithdrawShares a.amount, .withdrawRequestSlot slot, .exitCapPayout b.limit]
   event := fun a slot b => ⟨EVT_POOL_REQ_WITHDRAW, a.amount, b.unlock, b.limit, slot⟩
 
 end Percolator.BufferPoolsModule

@@ -1,7 +1,7 @@
 import Percolator.Governance.Impl.Propose
 
 /-!
-# Decide a proposal (Ops 5 and 10)
+# Decide a proposal (Ops 5 and 9)
 
 Anyone can ask for the decision; the votes were given before. Op 5 marks a proposal as passed. Op 9 marks one that
 passed as vetoed.

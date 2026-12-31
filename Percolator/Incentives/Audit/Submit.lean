@@ -8,8 +8,14 @@ The promises of op 2 (`SubmitReceipt`): the owner of a receipt adds the slots of
 A receipt never changes its owner, except by closing and reopening it: neither BufferPools nor Vault can give
 one to another key. The checkpoint's stored owner leans on this.
 
-For the owner of a receipt: an open withdrawal request does not stop the count. The shares that are not queued go on
-earning.
+For the owner of a receipt: asking for a withdrawal does not cost you points you have already earned. Shares you asked
+to take out earn up to the slot in which you asked, not after. The others earn on. Cancelling the request, adding money
+and taking money out still drop what you have not collected: collect first.
+
+What a receipt's program has to keep: the number of queued shares at byte 88, and the slot in which they were asked for,
+0 without a request, at byte 96 of a cross-margin buffer or bankruptcy buffer receipt and at byte 112 of a vault
+receipt. BufferPools does. Another program that governance names keeps it too, or its asked shares earn too much or too
+little.
 -/
 set_option autoImplicit false
 
@@ -33,9 +39,21 @@ def Submit.«from» (d : Submit) : Nat :=
   max (max d.paper.start (epochStart d.cfg.before d.pool.before.epoch.toNat)) d.seen
 def Submit.«to» (d : Submit) : Nat :=
   min d.c.slot.toNat (epochStart d.cfg.before (d.pool.before.epoch.toNat + 1))
-/-- What it adds. Queued shares earn nothing; the other shares earn also while a request is open. -/
+/-- The counted slot at which the queued shares were asked for: the slots before it are `[from, cut)`. -/
+def Submit.cut (d : Submit) : Nat := min (max d.«from» d.paper.asked) d.«to»
+/-- What `shares` shares earn over `slots` slots. -/
+def Submit.points (d : Submit) (shares slots : Nat) : Nat := shares * slots / d.cfg.before.epochLenSlots.toNat
+/-- What it adds: all shares for the slots before the queued ones were asked for, and the others for the rest. -/
 def Submit.added (d : Submit) : Nat :=
-  (d.paper.shares - d.paper.queued) * (d.to - d.from) / d.cfg.before.epochLenSlots.toNat
+  d.points d.paper.shares (d.cut - d.«from») + d.points (d.paper.shares - d.paper.queued) (d.«to» - d.cut)
+
+/-- Asking costs nothing already earned: a submission adds at least what one in the slot of asking would have added. -/
+def Submit.KeepsEarned : Prop := ∀ d : Submit, d.ok → d.points d.paper.shares (d.cut - d.«from») ≤ d.added
+
+/-- Asked shares earn nothing after that slot: with every share asked for, a submission adds what the shares earned up
+to it, however late the submission comes. -/
+def Submit.NothingAfterAsking : Prop := ∀ d : Submit, d.ok → d.paper.shares ≤ d.paper.queued →
+  d.added = d.points d.paper.shares (d.cut - d.«from»)
 
 /-- The three records and the receipt belong together. -/
 def Submit.Matching (d : Submit) : Prop :=

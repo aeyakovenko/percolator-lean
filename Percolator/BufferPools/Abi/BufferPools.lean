@@ -44,7 +44,7 @@ def closeReceiptIx : ByteArray := ⟨#[3]⟩
 /-! ### The layouts, in plain numbers -/
 
 #guard [Rec.Receipt.size, Rec.Receipt.sharesOff, Rec.Receipt.poolOff, Rec.Receipt.ownerOff,
-    Rec.Receipt.lastDepositSlotOff, Rec.Receipt.pendingWithdrawSharesOff, Rec.Receipt.withdrawUnlockSlotOff,
+    Rec.Receipt.lastDepositSlotOff, Rec.Receipt.pendingWithdrawSharesOff, Rec.Receipt.withdrawRequestSlotOff,
     Rec.Receipt.startSlotOff, Rec.Receipt.exitCapPayoutOff, Rec.Receipt.minSharesOff] ==
   [128, 8, 16, 48, 80, 88, 96, 104, 112, 120]
 #guard [Rec.Pool.size, Rec.Pool.bumpOff, Rec.Pool.poolKindOff, Rec.Pool.cooldownSlotsOff, Rec.Pool.totalSharesOff,
@@ -111,7 +111,7 @@ def mkPoolAcct (totShares delay mktId : UInt64) : ChainAcct :=
       , (Rec.Pool.withdrawDelaySlotsOff.toNat, u64ToLeBytes delay)
       , (Rec.Pool.marketIdOff.toNat, u64ToLeBytes mktId) ], false⟩
 
-def mkPoolsReceiptAcct (owner : Pubkey) (shares pending unlock exitCap startSlot : UInt64)
+def mkPoolsReceiptAcct (owner : Pubkey) (shares pending asked exitCap startSlot : UInt64)
     (lamports : UInt64 := 1_500_000) : ChainAcct :=
   ⟨poolsReceiptKey, poolsPid, lamports,
     patchFieldList Rec.Receipt.size.toNat
@@ -120,7 +120,7 @@ def mkPoolsReceiptAcct (owner : Pubkey) (shares pending unlock exitCap startSlot
       , (Rec.Receipt.poolOff.toNat, pubkeyToBytes poolsPoolKey)
       , (Rec.Receipt.ownerOff.toNat, pubkeyToBytes owner)
       , (Rec.Receipt.pendingWithdrawSharesOff.toNat, u64ToLeBytes pending)
-      , (Rec.Receipt.withdrawUnlockSlotOff.toNat, u64ToLeBytes unlock)
+      , (Rec.Receipt.withdrawRequestSlotOff.toNat, u64ToLeBytes asked)
       , (Rec.Receipt.startSlotOff.toNat, u64ToLeBytes startSlot)
       , (Rec.Receipt.exitCapPayoutOff.toNat, u64ToLeBytes exitCap) ], false⟩
 
@@ -167,7 +167,7 @@ abbrev requestWithdrawAccts : List ChainAcct :=
   , mkPoolsMktAcct poolsMktId 10_000 2_000 ]
 
 abbrev cancelWithdrawAccts : List ChainAcct :=
-  [ mkPoolsReceiptAcct poolsOwnerKey 1_000 400 150 2_400 10
+  [ mkPoolsReceiptAcct poolsOwnerKey 1_000 400 50 2_400 10
   , mkSysAcct poolsOwnerKey 500_000 ]
 
 def mkPoolsChain (slot : UInt64) (accts : List ChainAcct) : Chain :=
@@ -255,14 +255,14 @@ private def closeMs : List TxAccMeta := closeReceiptMetas poolsReceiptKey poolsO
 private def reqMs : List TxAccMeta :=
   requestWithdrawMetas poolsPoolKey poolsReceiptKey poolsOwnerKey poolsMktKey
 
--- Happy live market request locks `pending = 400`, `unlock = 150`, `exitCap = 2400`, keeps `shares = 1000`
+-- Happy live market request locks `pending = 400`, `asked = 50`, `exitCap = 2400`, keeps `shares = 1000`
 #guard
   let c := mkPoolsChain 50 requestWithdrawAccts
   let (rc, c') := runEntry c reqMs [poolsOwnerKey] (requestWithdrawIx 400)
   match c'.accts poolsReceiptKey with
   | some r =>
     let rv := Rec.Receipt.readBytes r.data
-    rc == 0 && rv.pendingWithdrawShares == 400 && rv.withdrawUnlockSlot == 150 &&
+    rc == 0 && rv.pendingWithdrawShares == 400 && rv.withdrawRequestSlot == 50 &&
       rv.exitCapPayout == 2_400 && rv.shares == 1_000
   | none => false
 
@@ -285,7 +285,7 @@ private def reqMs : List TxAccMeta :=
 #guard
   let accts :=
     [ mkPoolAcct 2_000 poolDelay poolsMktId
-    , mkPoolsReceiptAcct poolsOwnerKey 1_000 100 150 600 10
+    , mkPoolsReceiptAcct poolsOwnerKey 1_000 100 50 600 10
     , mkSysAcct poolsOwnerKey 500_000
     , mkPoolsMktAcct poolsMktId 10_000 2_000 ]
   let c := mkPoolsChain 50 accts
@@ -307,7 +307,7 @@ private def cancelMs : List TxAccMeta := cancelWithdrawMetas poolsReceiptKey poo
   match c'.accts poolsReceiptKey with
   | some r =>
     let rv := Rec.Receipt.readBytes r.data
-    rc == 0 && rv.pendingWithdrawShares == 0 && rv.withdrawUnlockSlot == 0 &&
+    rc == 0 && rv.pendingWithdrawShares == 0 && rv.withdrawRequestSlot == 0 &&
       rv.exitCapPayout == 0 && rv.startSlot == 77 && rv.shares == 1_000
   | none => false
 
@@ -328,7 +328,7 @@ private def depSrcTokKey : Pubkey := ⟨37, 38, 39, 40⟩
 private def depVaultKey : Pubkey := ⟨41, 42, 43, 44⟩
 
 private def depositMs : List TxAccMeta :=
-  [⟨poolsPoolKey, true⟩, ⟨poolsReceiptKey, true⟩, ⟨poolsOwnerKey, false⟩, ⟨poolsDexKey, true⟩,
+  [⟨poolsPoolKey, true⟩, ⟨poolsReceiptKey, true⟩, ⟨poolsOwnerKey, false⟩, ⟨poolsDexKey, false⟩,
    ⟨poolsMktKey, true⟩, ⟨depSrcTokKey, true⟩, ⟨poolsMintKey, false⟩, ⟨depVaultKey, true⟩,
    ⟨splTokenProgId, false⟩, ⟨poolsCoreProgKey, false⟩]
 

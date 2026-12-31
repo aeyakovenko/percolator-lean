@@ -14,16 +14,12 @@ namespace Percolator.Oracle
 
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.DslArith
 
-/-- The limits the adapter was set up with, and the market's staleness limit. -/
+/-- The limits the adapter was set up with. -/
 structure CrankLimits where
   maxAge   : UInt64
   maxConf  : UInt64
-  /-- Smoothing or after-hours: the base price is the average. -/
+  /-- With smoothing the base price is the average. -/
   smoothed : Bool
-  /-- After-hours: the average is used even without a live base price. -/
-  hybrid   : Bool
-  /-- `market.maxStaleness`: how long an after-hours average is good. -/
-  horizon  : UInt64
 
 /-- The side was looked at in this slot, its newest publication is usable, and the stored one is
 still inside the limits now. -/
@@ -32,23 +28,16 @@ still inside the limits now. -/
     s.price != 0 && s.price <= MAX_PRICE && lim.maxConf <= BPS_DEN &&
     s.conf <= s.price * lim.maxConf / BPS_DEN
 
-/-- The base price. An after-hours market takes the average, after a look at the base in this slot,
-within `horizon` of the last publication that moved it. -/
-@[inline] def basePrice (base : Side) (pyth : Bool) (a : Average) (lim : CrankLimits) (now : Now) :
-    Query.Scalar UInt64 :=
-  Query.Scalar.ite lim.hybrid
-    (do
-      Query.Scalar.require (base.lookedAt == now.slot && a.value != 0 && now.slot >= a.movedAt &&
-        now.slot - a.movedAt <= lim.horizon) Percolator.OracleAdapter.OErr.feedStale
-      return a.value)
-    (do
-      Query.Scalar.require (liveNow base pyth lim now) Percolator.OracleAdapter.OErr.feedStale
-      return (if lim.smoothed then a.value else base.price))
+/-- The base price, only while the base feed's publication is live: the average if the adapter smooths. -/
+@[inline] def basePrice (base : Side) (pyth : Bool) (average : UInt64) (lim : CrankLimits) (now : Now) :
+    Query.Scalar UInt64 := do
+  Query.Scalar.require (liveNow base pyth lim now) Percolator.OracleAdapter.OErr.feedStale
+  return (if lim.smoothed then average else base.price)
 
 /-- The price the market should move to: the base price, or base over quote in E6. -/
 @[inline] def targetPrice (base : Side) (basePyth hasQuote : Bool) (quote : Side) (quotePyth : Bool)
-    (a : Average) (lim : CrankLimits) (now : Now) : Query.Scalar UInt64 := do
-  let b ← basePrice base basePyth a lim now
+    (average : UInt64) (lim : CrankLimits) (now : Now) : Query.Scalar UInt64 := do
+  let b ← basePrice base basePyth average lim now
   Query.Scalar.require (b != 0 && b <= MAX_PRICE) PErr.invalidParams
   Query.Scalar.ite hasQuote
     (do
@@ -80,8 +69,8 @@ of it in the next slot). Refused: a price away from the mark when that share of 
 
 /-- One crank. -/
 @[inline] def adapterCrank (base : Side) (basePyth hasQuote : Bool) (quote : Side) (quotePyth : Bool)
-    (a : Average) (lim : CrankLimits) (m : CrankMarket) (now : Now) : Query.Scalar UInt64 := do
-  let target ← targetPrice base basePyth hasQuote quote quotePyth a lim now
+    (average : UInt64) (lim : CrankLimits) (m : CrankMarket) (now : Now) : Query.Scalar UInt64 := do
+  let target ← targetPrice base basePyth hasQuote quote quotePyth average lim now
   -- without a price yet: only an empty market, and never a first price below $0.01
   Query.Scalar.require (m.mark != 0 || (m.empty && target >= BPS_DEN)) PErr.invalidParams
   step m target now.slot

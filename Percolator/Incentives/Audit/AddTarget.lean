@@ -35,7 +35,7 @@ def AddTarget.Allowed (d : AddTarget) : Prop :=
   c.targetCount.toNat < c.maxTargets.toNat ∧ c.maxTargets.toNat ≤ 1024 ∧
   c.weightReserve.toNat + p.newValue.toNat ≤ FULL ∧
   1 ≤ c.activationDelayEpochs.toNat ∧ 0 < c.epochLenSlots.toNat ∧ c.genesisSlot.toNat ≤ d.c.slot.toNat ∧
-  applyDeadline c p < 2 ^ 64 ∧ epochAt c d.c.slot + c.activationDelayEpochs.toNat < 2 ^ 64
+  applyDeadline c p < 2 ^ 64 ∧ startAfter c (epochAt c d.c.slot) < 2 ^ 64
 
 def AddTarget.OnlyIf : Prop := ∀ d : AddTarget, d.ok → d.Allowed
 /-- That the payer can pay the rent is asked here only: a success shows that they paid. -/
@@ -50,7 +50,7 @@ def AddTarget.Effect : Prop := ∀ d : AddTarget, d.ok →
   byteArrayReadU32 d.target.new.data 0 = TARGET ∧ t.cfg = d.cfg.key ∧ t.targetKey = d.rewarded.key ∧
   t.receiptProgram = p.receiptProgram ∧ t.targetKind = p.targetKind ∧ t.activeWeight = 0 ∧
   t.pendingWeight = p.newValue ∧
-  t.pendingActivateEpoch.toNat = epochAt c d.c.slot + c.activationDelayEpochs.toNat ∧
+  t.pendingActivateEpoch.toNat = startAfter c (epochAt c d.c.slot) ∧
   t.pendingPropId = p.proposalId ∧ t.payer = d.payer.key ∧
   d.cfg.after.targetCount.toNat = c.targetCount.toNat + 1 ∧
   d.cfg.after.weightReserve.toNat = c.weightReserve.toNat + p.newValue.toNat ∧

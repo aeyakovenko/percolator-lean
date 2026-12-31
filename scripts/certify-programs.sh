@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # `lean-svm certify --kernel-proof` for the programs of programs.json, one line per program.
 # Run from the repository root.
-#   scripts/certify-programs.sh [--core] [entry...]      (run in the order given)
+#   scripts/certify-programs.sh [--core] [--native] [entry...]      (run in the order given)
+# `--native` is given to `certify`: the tactics run as native code, which is faster. It needs a pinned lean-svm that has it.
 # Without entries: every program but the core. `--core` adds the core, which always runs last.
 # The module of an entry is read from the `build` lines of scripts/build-and-test.sh.
 # At most PARALLEL programs run at a time, and one starts only with MIN_GB of memory available.
@@ -14,6 +15,13 @@ PARALLEL="${PARALLEL:-2}"
 MIN_GB="${MIN_GB:-150}"
 LEAN_SVM_DIR="${LEAN_SVM_DIR:-.lake/packages/lean-svm}"
 out="build/certify-programs"
+
+native=()
+args=()
+for a in "$@"; do
+  if [ "$a" = --native ]; then native=(--native); else args+=("$a"); fi
+done
+set -- "${args[@]}"
 
 # `module entry sha256` of each program to run, the core last
 table="$(python3 -I - "$@" <<'PY'
@@ -37,7 +45,8 @@ for p in sorted(chosen, key=lambda p: (is_core(p["entry"]), wanted.index(p["entr
 PY
 )"
 
-lake build lean-svm:lean-svm $(cut -d' ' -f1 <<<"$table")
+# the native library is built once, here: the programs that run side by side find it built
+lake build lean-svm:lean-svm ${native:+LeanSVM:shared} $(cut -d' ' -f1 <<<"$table")
 bin="$LEAN_SVM_DIR/.lake/build/bin/lean-svm"
 [ -x "$bin" ] || { echo "no compiler at $bin" >&2; exit 1; }
 rm -rf "$out"
@@ -48,7 +57,7 @@ available_gb() { awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminf
 one() {
   local module=$1 entry=$2 expected=$3 log="$out/$2.log" times="$out/$2.time" status=0
   /usr/bin/time -o "$times" -f '%e %U %S %M' \
-    lake env "$bin" certify "$module" "$entry" --kernel-proof --jobs "$JOBS" >"$log" 2>&1 || status=$?
+    lake env "$bin" certify "$module" "$entry" --kernel-proof --jobs "$JOBS" "${native[@]}" >"$log" 2>&1 || status=$?
   local sha hash result wall user sys rss
   sha="$(sed -n 's/^\.so SHA-256 *: *\([0-9a-f]\{64\}\).*/\1/p' "$log" | head -n1)"
   if [ -z "$sha" ]; then hash="no-hash"; elif [ "$sha" = "$expected" ]; then hash="hash-equal"

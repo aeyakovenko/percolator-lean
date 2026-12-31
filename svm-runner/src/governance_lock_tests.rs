@@ -10,6 +10,7 @@ const PDA_MISMATCH: u32 = 708;
 const BAD_PARAMS: u32 = 709;
 const VAULT_MISMATCH: u32 = 710;
 const NOT_OWNER: u32 = 711;
+const REALM_MISMATCH: u32 = 702;
 const STILL_LOCKED: u32 = 712;
 const INSUFFICIENT: u32 = 713;
 
@@ -30,9 +31,10 @@ fn unlock_ix(w: &World, owner: Address, coins: Address, vault: Address, amount: 
     ])
 }
 
-/// A stake that voted stays until the voting ends. Then its owner alone takes it out, in parts if they want.
+/// A stake that voted stays for one voting period from its vote, also after the voting has ended. Then its owner
+/// alone takes it out, in parts if they want.
 #[test]
-fn voted_stake_is_locked_until_the_vote_ends() {
+fn voted_stake_is_locked_for_a_voting_period() {
     let mut w = World::new();
     let voter = w.voter.insecure_clone();
     let vault = Address::new_from_array(
@@ -44,8 +46,15 @@ fn voted_stake_is_locked_until_the_vote_ends() {
 
     let prop = w.create_proposal();
     let (record, _) = Address::find_program_address(&[b"govr", prop.as_ref(), voter.pubkey().as_ref()], &w.gov);
+    let voting_end = read_u64(&w.svm, &prop, PROP_VOTING_END);
+    set_slot(&mut w.svm, voting_end - 1);
+    // The lock is read from the proposal's realm: another realm of the same program is refused.
+    let mut other = w.cast_vote_ix(prop, record);
+    other.accounts[5].pubkey = crate::incentives_kit::set_realm(&mut w.svm, w.gov, 1);
+    w.rejects(other, &voter, REALM_MISMATCH, "a vote with another realm");
     w.accepts(w.cast_vote_ix(prop, record), &voter);
-    let end = read_u64(&w.svm, &prop, PROP_VOTING_END);
+    // The realm's voting period is 100 slots.
+    let end = voting_end - 1 + 100;
     assert_eq!(read_u64(&w.svm, &w.escrow, ESCROW_UNLOCK_SLOT), end);
 
     w.rejects(unlock_ix(&w, voter.pubkey(), coins, vault, VOTES), &voter, STILL_LOCKED, "unlock right after the vote");

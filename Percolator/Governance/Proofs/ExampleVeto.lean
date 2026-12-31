@@ -49,8 +49,8 @@ def voteRecord (k voter : Pubkey) : ChainAcct :=
     , (VoteRecord.voterOff.toNat, pubkeyToBytes voter)
     , (VoteRecord.realmOff.toNat, pubkeyToBytes abiRealmKey) ], false⟩
 
-def vote1Accounts : List TxAccMeta := castVoteMetas vetoPropKey escrowKey recordKey1 abiOwnerKey
-def vote2Accounts : List TxAccMeta := castVoteMetas vetoPropKey escrow2Key recordKey2 voter2Key
+def vote1Accounts : List TxAccMeta := castVoteMetas vetoPropKey escrowKey recordKey1 abiOwnerKey abiRealmKey
+def vote2Accounts : List TxAccMeta := castVoteMetas vetoPropKey escrow2Key recordKey2 voter2Key abiRealmKey
 def newVote1 : List ChainAcct :=
   [veto 0 600, escrow 110, voteRecord recordKey1 abiOwnerKey,
     ⟨abiOwnerKey, systemProgId, 3_764_000, mkZeroBytes 0, false⟩]
@@ -73,12 +73,12 @@ def lock2Call : LockCoins := call 1 7 passedChain lock2Accounts [voter2Key, escr
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 def openVetoCall : Propose := call 3 3 locked2 vetoProposeAccounts [vetoPropKey] vetoData (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
-def vote1Call : Vote := call 4 5 vetoOpen vote1Accounts [abiOwnerKey] castVoteIx (by decide)
+def vote1Call : Vote := call 4 6 vetoOpen vote1Accounts [abiOwnerKey] castVoteIx (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
-def vote2Call : Vote := call 4 5 voted1 vote2Accounts [voter2Key] castVoteIx (by decide)
+def vote2Call : Vote := call 4 6 voted1 vote2Accounts [voter2Key] castVoteIx (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 /-- The first voter tries to vote on the veto again. -/
-def againCall : Vote := call 4 5 voted2 vote1Accounts [abiOwnerKey] castVoteIx (by decide)
+def againCall : Vote := call 4 6 voted2 vote1Accounts [abiOwnerKey] castVoteIx (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 def vetoCall : Veto := call 9 4 voted2 vetoAccounts [] vetoProposalIx (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)

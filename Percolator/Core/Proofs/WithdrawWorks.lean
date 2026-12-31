@@ -31,13 +31,15 @@ theorem record {x : Inputs (Fin 7)} {i : Fin 7} {size : UInt64} {tag : UInt32} {
     exact sizeOf sized
 
 theorem specs (d : Call) (a : d.Allowed) : ∀ p ∈ (withdraw d.c.slot).specs, p.2.Sat (seenBy d) p.1 := by
-  obtain ⟨⟨-, -, writable, -, -, isDex, isPfl, -, -, signed, -⟩, -⟩ := a
+  obtain ⟨⟨-, -, writable, destWritable, vaultWritable, isDex, isPfl, -, -, signed, -⟩, -⟩ := a
   intro p hp
   simp only [withdraw, List.mem_cons, List.not_mem_nil, or_false] at hp
-  rcases hp with rfl | rfl | rfl
+  rcases hp with rfl | rfl | rfl | rfl | rfl
   · exact record (i := dex) isDex nofun rfl rfl rfl rfl rfl rfl
   · exact record (i := pfl) isPfl (fun _ => writable) rfl rfl rfl rfl rfl rfl
   · exact ⟨nofun, fun _ => decide_eq_true signed, trivial, fun h => absurd h (by decide), nofun, nofun, nofun, nofun⟩
+  · exact ⟨fun _ => destWritable, nofun, trivial, fun h => absurd h (by decide), nofun, nofun, nofun, nofun⟩
+  · exact ⟨fun _ => vaultWritable, nofun, trivial, fun h => absurd h (by decide), nofun, nofun, nofun, nofun⟩
 
 theorem works : Works := by
   intro d a tokens

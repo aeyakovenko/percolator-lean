@@ -30,10 +30,27 @@ def SamePending (a b : IncentiveConfig) : Prop :=
 
 /-- What one instruction has to show for one account. `Rel` is one more thing that holds of the config before and after:
 any relation that holds whenever the pending rate is as it was, and that the two ops which write it have to show. -/
+def SameWait (a b : IncentiveConfig) : Prop :=
+  b.govProgram = a.govProgram ∧ b.govRealm = a.govRealm ∧ b.activationDelayEpochs = a.activationDelayEpochs ∧
+  b.epochLenSlots = a.epochLenSlots
+
+theorem SameWait.refl (a : IncentiveConfig) : SameWait a a := ⟨rfl, rfl, rfl, rfl⟩
+
+theorem SameWait.trans {a b c : IncentiveConfig} (first : SameWait a b) (then_ : SameWait b c) : SameWait a c :=
+  ⟨then_.1.trans first.1, then_.2.1.trans first.2.1, then_.2.2.1.trans first.2.2.1,
+    then_.2.2.2.trans first.2.2.2⟩
+
+theorem Kept.wait {a b : IncentiveConfig} (kept : Kept a b) : SameWait a b := by
+  unfold Kept at kept
+  rw [kept]
+  exact .refl a
+
+/-- For a config that is being built as well as for an active one. Only an active one keeps all of `Kept`. -/
 def Fixed (Rel : IncentiveConfig → IncentiveConfig → Prop) (pid : Pubkey) (c c' : Chain) (k : Pubkey) : Prop :=
-  IsRecord (c.acctOrEmpty k) pid IncentiveConfig.size CONFIG →
-    IsRecord (c'.acctOrEmpty k) pid IncentiveConfig.size CONFIG ∧ Kept (configAt c k) (configAt c' k) ∧
-    Rel (configAt c k) (configAt c' k)
+  ∀ t, t = CONFIG ∨ t = BUILDING → IsRecord (c.acctOrEmpty k) pid IncentiveConfig.size t →
+    ∃ t', (t' = CONFIG ∨ t' = BUILDING) ∧ (t = CONFIG → t' = CONFIG) ∧
+      IsRecord (c'.acctOrEmpty k) pid IncentiveConfig.size t' ∧ SameWait (configAt c k) (configAt c' k) ∧
+      (t = CONFIG → Kept (configAt c k) (configAt c' k) ∧ Rel (configAt c k) (configAt c' k))
 
 variable {Rel : IncentiveConfig → IncentiveConfig → Prop} (hR : ∀ a b, SamePending a b → Rel a b)
 include hR
@@ -43,17 +60,17 @@ variable {pid : Pubkey} {c c' : Chain} {k : Pubkey}
 
 theorem fixed_lamports {l : UInt64} (only : c'.acctOrEmpty k = { c.acctOrEmpty k with lamports := l })
     (kept : (c.acctOrEmpty k).lamports ≠ 0 → l ≠ 0) : Fixed Rel pid c c' k := by
-  intro record
+  intro t either record
   unfold configAt IsRecord
   rw [only]
-  exact ⟨⟨kept record.1, record.2⟩, Kept.refl _, hR _ _ ⟨rfl, rfl, rfl⟩⟩
+  exact ⟨t, either, id, ⟨kept record.1, record.2⟩, .refl _, fun _ => ⟨Kept.refl _, hR _ _ ⟨rfl, rfl, rfl⟩⟩⟩
 
 theorem fixed_same (same : c'.acctOrEmpty k = c.acctOrEmpty k) : Fixed Rel pid c c' k :=
   fixed_lamports hR (l := (c.acctOrEmpty k).lamports) same id
 
 omit hR in
 theorem fixed_size {n : Nat} (size : (c.acctOrEmpty k).data.size = n) (other : n ≠ IncentiveConfig.size.toNat) :
-    Fixed Rel pid c c' k := fun record => absurd (size.symm.trans record.2.2.1) other
+    Fixed Rel pid c c' k := fun _ _ record => absurd (size.symm.trans record.2.2.1) other
 
 end
 
@@ -67,15 +84,17 @@ theorem fixed_record {size : UInt64} {tag : UInt32} (record : IsRecord (d.accoun
   fixed_size record.2.2.1 other
 
 omit hR in
-/-- A config that is not active yet, or not a config yet. -/
-theorem fixed_inactive {size : UInt64} {tag : UInt32} (record : IsRecord (d.account i read).old d.pid size tag)
-    (other : tag ≠ CONFIG) : Fixed Rel d.pid d.c d.committed (d.account i read).key := fun active =>
-  absurd (record.2.2.2.symm.trans active.2.2.2) other
+/-- An account that is not a config yet. -/
+theorem fixed_blank {size : UInt64} {tag : UInt32} (record : IsRecord (d.account i read).old d.pid size tag)
+    (other : tag ≠ CONFIG ∧ tag ≠ BUILDING) : Fixed Rel d.pid d.c d.committed (d.account i read).key := by
+  intro t either config
+  obtain rfl : tag = t := record.2.2.2.symm.trans config.2.2.2
+  exact either.elim (fun same => absurd same other.1) (fun same => absurd same other.2)
 
 omit hR in
 theorem fixed_unused (program : d.pid ≠ systemProgId) (unused : Unused (d.account i read)) :
     Fixed Rel d.pid d.c d.committed (d.account i read).key :=
-  fun record => absurd (record.2.1.symm.trans unused.1) program
+  fun _ _ record => absurd (record.2.1.symm.trans unused.1) program
 
 theorem fixed_paid {amount : Nat} (paid : Paid (d.account i read) amount)
     (empty : 0 < amount → (d.account i read).old.data.size = 0) :
@@ -95,7 +114,7 @@ theorem fixed_gained (h : d.ok)
     (more : (d.account i read).old.lamports.toNat ≤ (d.account i read).new.lamports.toNat) :
     Fixed Rel d.pid d.c d.committed (d.account i read).key := by
   by_cases kept : (d.account i read).new.lamports = 0
-  · intro record
+  · intro _ _ record
     refine absurd (UInt64.toNat_inj.mp ?_) record.1
     have z : (d.account i read).new.lamports.toNat = 0 := by rw [kept]; rfl
     show (d.account i read).old.lamports.toNat = 0
@@ -113,14 +132,15 @@ theorem fixed_written (h : d.ok) (only : (d.account i read).OnlyDataChanges)
       Rel (IncentiveConfig.readBytes (d.account i read).old.data)
         (IncentiveConfig.readBytes (d.account i read).new.data)) :
     Fixed Rel d.pid d.c d.committed (d.account i read).key := by
-  intro record
+  intro _ _ record
   have now := now_data h only
   unfold configAt IsRecord
   rw [now]
   have owner : (d.account i read).new.owner = (d.account i read).old.owner := congrArg (·.owner) only.2.1
   have lamports : (d.account i read).new.lamports = (d.account i read).old.lamports :=
     congrArg (·.lamports) only.2.1
-  refine ⟨⟨?_, ?_, only.2.2.trans record.2.2.1, marker⟩, fields⟩
+  refine ⟨CONFIG, .inl rfl, fun _ => rfl, ⟨?_, ?_, only.2.2.trans record.2.2.1, marker⟩, fields.1.wait,
+    fun _ => fields⟩
   · rw [lamports]
     exact record.1
   · rw [owner]
@@ -138,7 +158,7 @@ theorem init_fixed (d : Init) (h : d.ok) (k : Pubkey) : Fixed Rel d.pid d.c d.co
   by_cases cfg : k = d.cfg.key
   · subst cfg
     obtain ⟨-, -, -, -, -, record, -⟩ := init_onlyIf d h
-    exact fixed_inactive record (by decide)
+    exact fixed_blank record (by decide)
   · exact fixed_rest hR only (by simpa using cfg)
 
 theorem openPool_fixed (d : OpenPool) (program : d.pid ≠ systemProgId) (h : d.ok) (k : Pubkey) :
@@ -224,7 +244,24 @@ theorem addFirst_fixed (d : AddFirst) (program : d.pid ≠ systemProgId) (h : d.
   obtain ⟨new, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, paid, only⟩ := addFirst_effect d h
   by_cases config : k = d.cfg.key
   · subst config
-    exact fixed_inactive record (by decide)
+    have building : byteArrayReadU32 d.cfg.old.data 0 = BUILDING := record.2.2.2
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, marker, -, kept, only, -, -⟩ := addFirst_effect d h
+    intro t _ was
+    obtain rfl : BUILDING = t := building.symm.trans was.2.2.2
+    have now := now_data h only
+    unfold configAt IsRecord
+    rw [now]
+    have owner : d.cfg.new.owner = d.cfg.old.owner := congrArg (·.owner) only.2.1
+    have lamports : d.cfg.new.lamports = d.cfg.old.lamports := congrArg (·.lamports) only.2.1
+    refine ⟨byteArrayReadU32 d.cfg.new.data 0, ?_, fun no => absurd no (by decide),
+      ⟨lamports ▸ was.1, owner.trans was.2.1, only.2.2.trans was.2.2.1, rfl⟩, ?_, fun no => absurd no (by decide)⟩
+    · rw [marker]
+      split
+      · exact .inl rfl
+      · exact .inr rfl
+    · change SameWait d.cfg.before d.cfg.after
+      rw [kept]
+      exact ⟨rfl, rfl, rfl, rfl⟩
   by_cases target : k = d.target.key
   · subst target
     exact fixed_unused program new.1
@@ -401,14 +438,14 @@ theorem step_fixed (dep : Deployment) (same : dep.entrypoint = entry) (notSystem
   | other p =>
     cases step with
     | other notOurs rules _ =>
-      intro record
+      intro t either record
       cases had : c.accts k with
       | none => exact absurd (by simp [Chain.acctOrEmpty, had]) record.1
       | some a =>
         have old : c.acctOrEmpty k = a := by simp only [Chain.acctOrEmpty, had]
         have mine : a.owner = dep.progId := old ▸ record.2.1
         obtain ⟨lam, more, now⟩ := rules.ownerRule k a had (fun same => notOurs (same.symm.trans mine))
-        refine fixed_lamports hR (l := lam) ?_ (fun live zero => live (UInt64.toNat_inj.mp ?_)) record
+        refine fixed_lamports hR (l := lam) ?_ (fun live zero => live (UInt64.toNat_inj.mp ?_)) t either record
         · rw [old]
           simp only [Chain.acctOrEmpty, now]
         · have z : lam.toNat = 0 := by rw [zero]; rfl
@@ -421,18 +458,23 @@ theorem scheduleFixed : ScheduleFixed := by
   intro dep c c' history k reached path record
   obtain ⟨same, notSystem, -⟩ := reached
   change IsRecord (c'.acctOrEmpty k) dep.progId IncentiveConfig.size CONFIG ∧ Kept (configAt c k) (configAt c' k)
+  have active {a b : Chain} (step : Fixed (fun _ _ => True) dep.progId a b k)
+      (was : IsRecord (a.acctOrEmpty k) dep.progId IncentiveConfig.size CONFIG) :
+      IsRecord (b.acctOrEmpty k) dep.progId IncentiveConfig.size CONFIG ∧ Kept (configAt a k) (configAt b k) := by
+    obtain ⟨t, -, stays, record, -, kept⟩ := step CONFIG (.inl rfl) was
+    exact ⟨stays rfl ▸ record, (kept rfl).1⟩
   have any : ∀ a b, SamePending a b → (fun _ _ : IncentiveConfig => True) a b := fun _ _ _ => trivial
   induction path with
   | nil => exact ⟨record, Kept.refl _⟩
   | @entry a b _ e _ step _ ih =>
-    have first := step_fixed any dep same notSystem a b e step k
-      (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial) record
+    have first := active (step_fixed any dep same notSystem a b e step k
+      (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial)) record
     have then_ := ih first.1
-    exact ⟨then_.1, first.2.1.trans then_.2⟩
+    exact ⟨then_.1, first.2.trans then_.2⟩
   | @reap a _ _ _ ih =>
     have first : Fixed (fun _ _ => True) dep.progId a (reapZeroLamportAccounts a) k := by
-      intro was
-      refine fixed_same any ?_ was
+      intro t either was
+      refine fixed_same any ?_ t either was
       cases had : a.accts k with
       | none => exact absurd (by simp [Chain.acctOrEmpty, had]) was.1
       | some x =>
@@ -440,12 +482,44 @@ theorem scheduleFixed : ScheduleFixed := by
         have kept := reapZeroLamportAccounts_accts_some.mpr ⟨had, old ▸ was.1⟩
         rw [old]
         simp only [Chain.acctOrEmpty, kept]
-    have then_ := ih (first record).1
-    exact ⟨then_.1, (first record).2.1.trans then_.2⟩
+    have then_ := ih (active first record).1
+    exact ⟨then_.1, (active first record).2.trans then_.2⟩
   | @time a b _ _ _ accts _ ih =>
     have first : Fixed (fun _ _ => True) dep.progId a b k := fixed_same any (by simp only [Chain.acctOrEmpty, accts])
-    have then_ := ih (first record).1
-    exact ⟨then_.1, (first record).2.1.trans then_.2⟩
+    have then_ := ih (active first record).1
+    exact ⟨then_.1, (active first record).2.trans then_.2⟩
+
+omit hR in
+/-- The governance program, the realm and the delay of a config never change, also while it is being built. -/
+theorem waitKept (dep : Deployment) (c c' : Chain) (history : List TxEntry) (k : Pubkey)
+    (same : dep.entrypoint = entry) (notSystem : dep.progId ≠ systemProgId)
+    (path : HistoryPath (EntryStep dep) c history c') (t : UInt32) (either : t = CONFIG ∨ t = BUILDING)
+    (record : IsRecord (c.acctOrEmpty k) dep.progId IncentiveConfig.size t) :
+    SameWait (configAt c k) (configAt c' k) := by
+  have any : ∀ a b, SamePending a b → (fun _ _ : IncentiveConfig => True) a b := fun _ _ _ => trivial
+  induction path generalizing t with
+  | nil => exact .refl _
+  | @entry a b _ e _ step _ ih =>
+    obtain ⟨t', either', -, now, first, -⟩ := step_fixed any dep same notSystem a b e step k
+      (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial) t either record
+    exact first.trans (ih t' either' now)
+  | @reap a _ _ _ ih =>
+    have first : Fixed (fun _ _ => True) dep.progId a (reapZeroLamportAccounts a) k := by
+      intro t either was
+      refine fixed_same any ?_ t either was
+      cases had : a.accts k with
+      | none => exact absurd (by simp [Chain.acctOrEmpty, had]) was.1
+      | some x =>
+        have old : a.acctOrEmpty k = x := by simp only [Chain.acctOrEmpty, had]
+        have kept := reapZeroLamportAccounts_accts_some.mpr ⟨had, old ▸ was.1⟩
+        rw [old]
+        simp only [Chain.acctOrEmpty, kept]
+    obtain ⟨t', either', -, now, step, -⟩ := first t either record
+    exact step.trans (ih t' either' now)
+  | @time a b _ _ _ accts _ ih =>
+    have first : Fixed (fun _ _ => True) dep.progId a b k := fixed_same any (by simp only [Chain.acctOrEmpty, accts])
+    obtain ⟨t', either', -, now, step, -⟩ := first t either record
+    exact step.trans (ih t' either' now)
 
 #print axioms scheduleFixed
 

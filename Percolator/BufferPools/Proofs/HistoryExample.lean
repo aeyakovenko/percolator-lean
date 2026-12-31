@@ -155,7 +155,7 @@ theorem make_ok : make.ok := by
 /-! ### The deposit -/
 
 def metas : List TxAccMeta :=
-  [⟨newPoolKey, true⟩, ⟨receipt, true⟩, ⟨owner, false⟩, ⟨poolsDexKey, true⟩, ⟨poolsMktKey, true⟩, ⟨source, true⟩,
+  [⟨newPoolKey, true⟩, ⟨receipt, true⟩, ⟨owner, false⟩, ⟨poolsDexKey, false⟩, ⟨poolsMktKey, true⟩, ⟨source, true⟩,
    ⟨poolsMintKey, false⟩, ⟨vault, true⟩, ⟨splTokenProgId, false⟩, ⟨poolsCoreProgKey, false⟩]
 
 /-- `InitPool` changed only the pool and who paid for it. -/
@@ -235,11 +235,11 @@ theorem pay_allowed : pay.Allowed := by
   rw [minted, total, receipt', market', receipt_, market_, pool]
   exact ⟨⟨rfl, by decide +kernel, by decide +kernel, .head _, by decide +kernel,
       .inl ⟨by decide +kernel, .tail _ (.head _), by decide +kernel⟩,
-      ⟨is, rfl, rfl, rfl, rfl, show poolsCoreProgKey ≠ poolsPid by decide⟩, ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl⟩,
+      ⟨is, rfl, rfl, rfl, rfl, show poolsCoreProgKey ≠ poolsPid by decide⟩, ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl⟩,
     by
       dsimp only
       decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
-    by rw [none_, Nat.zero_div]; exact Nat.zero_le _⟩
+    by rw [none_]; exact Nat.zero_le _⟩
 
 theorem pay_accepted : pay.CoreAccepts := by
   refine ⟨?_, fun c₁ ⟨_, _, kept⟩ =>
@@ -259,7 +259,7 @@ theorem pay_accepted : pay.CoreAccepts := by
     exact plain k member
   · rw [(kept a.1).2]
     have passed : a.1 ∈ metas.map TxAccMeta.key := by
-      change a ∈ [(poolsDexKey, true, false), (poolsMktKey, true, false), (owner, false, true),
+      change a ∈ [(poolsDexKey, false, false), (poolsMktKey, true, false), (owner, false, true),
         (source, true, false), (poolsMintKey, false, false), (vault, true, false),
         (splTokenProgId, false, false)] at listed
       revert a

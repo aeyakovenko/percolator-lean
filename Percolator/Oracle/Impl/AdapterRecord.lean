@@ -19,7 +19,7 @@ open Percolator Percolator.OracleAdapter
 /-- One side and the average, before or after a record. -/
 structure Recorded where
   side    : Side
-  average : Average
+  average : UInt64
 
 structure RecordView where
   before  : Recorded
@@ -40,13 +40,12 @@ structure RecordView where
     (.field 0 (if quote then Rec.Adapter.quoteFeedOwnerOff else Rec.Adapter.feedOwnerOff))) Err.illegalOwner
   let side ← sideQ 0 (if quote then Rec.Adapter.quoteSeenOff else Rec.Adapter.baseSeenOff)
   let value ← Query.word 0 Rec.Adapter.averageOff
-  let movedAt ← Query.word 0 Rec.Adapter.movedAtOff
   let alpha ← Query.word 0 Rec.Adapter.ewmaAlphaBpsOff
   let maxDev ← Query.word 0 Rec.Adapter.ewmaMaxDevBpsOff
   let maxAge ← Query.word 0 Rec.Adapter.maxFeedAgeOff
   let maxConf ← Query.word 0 Rec.Adapter.maxConfBpsOff
   let reading ← read ⟨⟨slot, time⟩, maxAge, maxConf⟩
-  return ⟨⟨side, ⟨value, movedAt⟩⟩, alpha, maxDev, reading⟩
+  return ⟨⟨side, value⟩, alpha, maxDev, reading⟩
 
 /-! The record step, word by word: the certifier follows selects between words, not between
 records. `after_eq` states what it computes. -/
@@ -66,10 +65,10 @@ records. `after_eq` states what it computes. -/
 @[inline] def RecordView.after (quote : Bool) (v : RecordView) (slot : UInt64) : Recorded :=
   let b := v.before
   let moved := !quote && moves b.side v.reading
-  let next := Percolator.OracleAdapter.ewmaBlendU64 b.average.value
-    (limitDeviation b.average.value v.reading.price v.maxDev) v.alpha
+  let next := Percolator.OracleAdapter.ewmaBlendU64 b.average
+    (limitDeviation b.average v.reading.price v.maxDev) v.alpha
   ⟨recordWords b.side v.reading slot,
-    ⟨pick moved next b.average.value, pick moved slot b.average.movedAt⟩⟩
+    pick moved next b.average⟩
 
 @[inline] def putSide (at_ : UInt64) (s : Side) (w : Writes) : Writes :=
   w |>.put (at_ + SideOff.seen) s.seen
@@ -92,7 +91,7 @@ records. `after_eq` states what it computes. -/
   compute := fun v slot => Query.Scalar.pure (v.after quote slot)
   fields := fun _ _ _ r =>
     putSide (if quote then Rec.Adapter.quoteSeenOff else Rec.Adapter.baseSeenOff) r.side <|
-      Writes.nil |>.put Rec.Adapter.averageOff r.average.value |>.put Rec.Adapter.movedAtOff r.average.movedAt
-  event := fun _ slot r => ⟨2, r.average.value, slot, r.side.price, r.side.seen⟩
+      Writes.nil |>.put Rec.Adapter.averageOff r.average
+  event := fun _ slot r => ⟨2, r.average, slot, r.side.price, r.side.seen⟩
 
 end Percolator.Oracle

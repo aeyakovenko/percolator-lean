@@ -164,7 +164,7 @@ theorem applyRate_rate : ApplyRate.Rate := fun d h => by
   dsimp only
   rw [after]
   refine ⟨rfl, rfl, ?_, rfl, only, paid, changes⟩
-  change (UInt64.ofNat (epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat)).toNat = _
+  change (UInt64.ofNat (startAfter d.cfg.before (epochAt d.cfg.before d.c.slot))).toNat = _
   rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt next]
 
 theorem applyRate_works : ApplyRate.Works := fun d plain plainPayer usual pays allowed => by

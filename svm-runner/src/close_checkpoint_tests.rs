@@ -52,8 +52,8 @@ impl World {
         let schedule = Schedule {
             init_mint: 1_000, ramp: 0, terminal: 1_000, epoch_len: EPOCH_LEN, delay: 2, max_targets: 1,
         };
-        init_with_targets(&mut svm, inc, &payer, &cfg_kp, mint, &schedule, Address::default(), Address::default(),
-            &[first]);
+        let realm = set_realm(&mut svm, Address::default(), EPOCH_LEN);
+        init_with_targets(&mut svm, inc, &payer, &cfg_kp, mint, &schedule, Address::default(), realm, &[first]);
         let target = target_of(inc, cfg, first.key);
         let genesis = read_u64(&svm, &cfg, CFG_GENESIS_SLOT);
 

@@ -71,13 +71,11 @@ theorem bps : BPS_DEN.toNat = 10000 := by decide
 theorem maxp : MAX_PRICE.toNat = 1000000000000 := by decide
 
 theorem newAverage : TheNewAverage := by
-  intro s r a alpha dev slot
+  intro s r a alpha dev
   refine ⟨fun stays => by simp [average, stays], fun mv am rm dv => ?_⟩
-  have new : average s r a alpha dev slot = ⟨Percolator.OracleAdapter.ewmaBlendU64 a.value
-      (limitDeviation a.value r.price dev) alpha, slot⟩ := by simp [average, mv]
+  have new : average s r a alpha dev = Percolator.OracleAdapter.ewmaBlendU64 a
+      (limitDeviation a r.price dev) alpha := by simp [average, mv]
   rw [new]
-  refine ⟨?_, rfl⟩
-  dsimp only
   have a' := UInt64.le_iff_toNat_le.mp am
   have r' := UInt64.le_iff_toNat_le.mp rm
   have d' := UInt64.le_iff_toNat_le.mp dv
@@ -86,26 +84,26 @@ theorem newAverage : TheNewAverage := by
   have eq0 : ∀ x : UInt64, x = 0 ↔ x.toNat = 0 :=
     fun x => ⟨fun h => by simp [h], fun h => UInt64.toNat_inj.mp h⟩
   -- the limited price
-  have lim : (limitDeviation a.value r.price dev).toNat =
-      capped a.value.toNat r.price.toNat dev.toNat := by
+  have lim : (limitDeviation a r.price dev).toNat =
+      capped a.toNat r.price.toNat dev.toNat := by
     unfold limitDeviation capped
-    by_cases off : dev = 0 ∨ a.value = 0
-    · rw [ite_eq_left (show (dev == 0 || a.value == 0) = true by simpa using off),
-        ite_eq_left (show dev.toNat = 0 ∨ a.value.toNat = 0 by
+    by_cases off : dev = 0 ∨ a = 0
+    · rw [ite_eq_left (show (dev == 0 || a == 0) = true by simpa using off),
+        ite_eq_left (show dev.toNat = 0 ∨ a.toNat = 0 by
           rw [← eq0, ← eq0]
           exact off)]
-    · rw [ite_eq_right (show ¬ (dev == 0 || a.value == 0) = true by simpa using off),
-        ite_eq_right (show ¬ (dev.toNat = 0 ∨ a.value.toNat = 0) by
+    · rw [ite_eq_right (show ¬ (dev == 0 || a == 0) = true by simpa using off),
+        ite_eq_right (show ¬ (dev.toNat = 0 ∨ a.toNat = 0) by
           rw [← eq0, ← eq0]
           exact off)]
-      have prod : a.value.toNat * dev.toNat ≤ 1000000000000 * 10000 := Nat.mul_le_mul a' d'
-      have d : ((a.value * dev + (BPS_DEN - 1)) / BPS_DEN).toNat =
-          (a.value.toNat * dev.toNat + 9999) / 10000 := by
-        have small : a.value.toNat * dev.toNat < 2 ^ 64 := by omega
+      have prod : a.toNat * dev.toNat ≤ 1000000000000 * 10000 := Nat.mul_le_mul a' d'
+      have d : ((a * dev + (BPS_DEN - 1)) / BPS_DEN).toNat =
+          (a.toNat * dev.toNat + 9999) / 10000 := by
+        have small : a.toNat * dev.toNat < 2 ^ 64 := by omega
         rw [UInt64.toNat_div, UInt64.toNat_add, UInt64.toNat_mul, Nat.mod_eq_of_lt small,
           show (BPS_DEN - 1).toNat = 9999 by decide, Nat.mod_eq_of_lt (by omega), bps]
       dsimp only
-      generalize (a.value * dev + (BPS_DEN - 1)) / BPS_DEN = l at d ⊢
+      generalize (a * dev + (BPS_DEN - 1)) / BPS_DEN = l at d ⊢
       rw [← d]
       have small : l.toNat ≤ 1000000000000 := by
         rw [d]
@@ -133,21 +131,21 @@ theorem newAverage : TheNewAverage := by
         · rename_i near
           rw [gt_iff_lt, UInt64.not_lt, UInt64.le_iff_toNat_le] at near
           omega
-  have cm : capped a.value.toNat r.price.toNat dev.toNat ≤ 1000000000000 := by
+  have cm : capped a.toNat r.price.toNat dev.toNat ≤ 1000000000000 := by
     unfold capped
     split
     all_goals omega
   rw [← lim] at cm ⊢
-  generalize limitDeviation a.value r.price dev = c at cm ⊢
+  generalize limitDeviation a r.price dev = c at cm ⊢
   -- the blend
   unfold Percolator.OracleAdapter.ewmaBlendU64 blended
-  have plainNat : (a.value = 0 ∨ alpha = 0 ∨ alpha ≥ BPS_DEN) ↔
-      (a.value.toNat = 0 ∨ alpha.toNat = 0 ∨ 10000 ≤ alpha.toNat) := by
+  have plainNat : (a = 0 ∨ alpha = 0 ∨ alpha ≥ BPS_DEN) ↔
+      (a.toNat = 0 ∨ alpha.toNat = 0 ∨ 10000 ≤ alpha.toNat) := by
     rw [ge_iff_le, UInt64.le_iff_toNat_le, bps, eq0, eq0]
-  by_cases plain : a.value = 0 ∨ alpha = 0 ∨ alpha ≥ BPS_DEN
-  · rw [ite_eq_left (show (a.value == 0 || alpha == 0 || decide (alpha ≥ BPS_DEN)) = true by
+  by_cases plain : a = 0 ∨ alpha = 0 ∨ alpha ≥ BPS_DEN
+  · rw [ite_eq_left (show (a == 0 || alpha == 0 || decide (alpha ≥ BPS_DEN)) = true by
         simpa [or_assoc] using plain), ite_eq_left (plainNat.mp plain)]
-  · rw [ite_eq_right (show ¬ (a.value == 0 || alpha == 0 || decide (alpha ≥ BPS_DEN)) = true by
+  · rw [ite_eq_right (show ¬ (a == 0 || alpha == 0 || decide (alpha ≥ BPS_DEN)) = true by
         simpa [or_assoc] using plain), ite_eq_right (fun h => plain (plainNat.mpr h))]
     have al : alpha.toNat < 10000 := by
       have : ¬ BPS_DEN ≤ alpha := fun h => plain (.inr (.inr h))
@@ -176,22 +174,22 @@ theorem newAverage : TheNewAverage := by
     · rename_i gt
       have gt' := UInt64.lt_iff_toNat_lt.mp gt
       have sub := UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt gt)
-      have st := step (c - a.value) (by omega)
-      have := bound (c.toNat - a.value.toNat)
+      have st := step (c - a) (by omega)
+      have := bound (c.toNat - a.toNat)
       dsimp only
       rw [UInt64.toNat_add, st, sub, ite_eq_left (by omega), Nat.mod_eq_of_lt (by omega)]
     · rename_i ng
       rw [gt_iff_lt, UInt64.not_lt, UInt64.le_iff_toNat_le] at ng
       have sub := UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr ng)
-      have st := step (a.value - c) (by omega)
-      have b := bound (a.value.toNat - c.toNat)
+      have st := step (a - c) (by omega)
+      have b := bound (a.toNat - c.toNat)
       dsimp only
       rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by
         rw [st, sub]
         omega)), st, sub]
       split
       · rename_i le
-        have e : c.toNat = a.value.toNat := by omega
+        have e : c.toNat = a.toNat := by omega
         simp [e]
       · rfl
 

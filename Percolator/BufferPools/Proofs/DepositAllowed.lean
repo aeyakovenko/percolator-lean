@@ -86,13 +86,13 @@ theorem reads_iff (d : Deposit) (v : DepositRead) : (deposit d.c.slot).read.eval
     Pool.eval_q.marketId, Pool.eval_q.totalShares, Percolator.Rec.Market.eval_q.marketId,
         Percolator.Rec.Market.eval_q.status, Percolator.Rec.Market.eval_q.crossMarginLent, Receipt.q.pool,
     Receipt.q.owner, Receipt.eval_q.shares, Receipt.eval_q.minShares, Receipt.eval_q.pendingWithdrawShares,
-    Receipt.eval_q.withdrawUnlockSlot, Receipt.eval_q.exitCapPayout,
+    Receipt.eval_q.withdrawRequestSlot, Receipt.eval_q.exitCapPayout,
     Query.branch, Query.arg, keyEqConst, Bool.not_eq_true', decide_eq_false_iff_not, DslPubkeyQuery.readKey,
     Query.size, Pool.q.dex, Percolator.Rec.Market.q.dex]
   by_cases first : byteArrayReadU32 d.receipt.old.data 0 = 0
   · rw [ite_eq_left (show byteArrayReadU32 (d.inputs.acct BufferPoolsModule.Deposit.receipt).data (UInt64.toNat 0) = 0
       from first)]
-    query_ok [Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawUnlockSlot, Query.signer,
+    query_ok [Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawRequestSlot, Query.signer,
       Receipt.eval_q.exitCapPayout, zeros]
     refine (and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr eq_comm <| and_congr eq_comm <|
       and_congr eq_comm <| and_congr eq_comm <|
@@ -134,7 +134,7 @@ theorem cash_eq (d : Deposit) : (view d).nav.toNat = d.cash := rfl
 /-- What the price calculation asks, and what it gives. -/
 theorem price_iff (d : Deposit) (b : DepositPlan) : (depositPrice (view d) d.c.slot).eval = .ok b ↔
     0 < d.minted ∧ d.least ≤ d.minted ∧ d.newTotal < 2 ^ 64 ∧ d.receipt.before.shares.toNat + d.minted < 2 ^ 64 ∧
-    d.total / 1000 ≤ d.cash ∧
+    d.total ≤ 1000 * d.cash ∧
     b = ⟨UInt64.ofNat d.minted, UInt64.ofNat d.newTotal, UInt64.ofNat (d.receipt.before.shares.toNat + d.minted)⟩ := by
   have small : d.amount < 2 ^ 64 := UInt64.toNat_lt _
   have dead : DEAD_POOL_SHARES.toNat = 1000 := rfl
@@ -162,9 +162,17 @@ theorem price_iff (d : Deposit) (b : DepositPlan) : (depositPrice (view d) d.c.s
       · rw [is]
         exact room
       · rw [sum, ← t, UInt64.ofNat_toNat, ← m]
-  have ratio : decide ((view d).total / DEAD_POOL_SHARES ≤ (view d).nav) = true ↔ d.total / 1000 ≤ d.cash := by
-    rw [decide_eq_true_iff, UInt64.le_iff_toNat_le, UInt64.toNat_div, dead]
-    rfl
+  have ratio (some_ : (view d).total ≠ 0) :
+      decide (((view d).total - 1) / DEAD_POOL_SHARES < (view d).nav) = true ↔ d.total ≤ 1000 * d.cash := by
+    have pos : d.total ≠ 0 := fun h => some_ (zero.mpr h)
+    have one : (1 : UInt64) ≤ (view d).total := by
+      rw [UInt64.le_iff_toNat_le]
+      exact Nat.pos_of_ne_zero pos
+    have is : (view d).total.toNat = d.total := rfl
+    rw [decide_eq_true_iff, UInt64.lt_iff_toNat_lt, UInt64.toNat_div, UInt64.toNat_sub_of_le _ _ one, dead, is,
+      cash_eq]
+    change (d.total - 1) / 1000 < d.cash ↔ _
+    omega
   have swap (A B C D R E : Prop) : (A ∧ B ∧ C ∧ D ∧ R ∧ E) ↔ R ∧ A ∧ B ∧ C ∧ D ∧ E :=
     ⟨fun ⟨a, b, c, d, r, e⟩ => ⟨r, a, b, c, d, e⟩, fun ⟨r, a, b, c, d, e⟩ => ⟨a, b, c, d, r, e⟩⟩
   rw [swap]
@@ -182,7 +190,7 @@ theorem price_iff (d : Deposit) (b : DepositPlan) : (depositPrice (view d) d.c.s
         ((view d).amount - DEAD_POOL_SHARES).toNat = d.minted := by
       rw [UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt big), dead, mint]
       rfl
-    rw [and_iff_right (show d.total / 1000 ≤ d.cash by rw [none, Nat.zero_div]; exact Nat.zero_le _)]
+    rw [and_iff_right (show d.total ≤ 1000 * d.cash by rw [none]; exact Nat.zero_le _)]
     simp only [none', beq_self_eq_true, true_and, Bool.true_eq_false, false_and, or_false]
     constructor
     · rintro ⟨_, ⟨_, big, rfl⟩, _, some_, _, least, t, added, more⟩
@@ -208,10 +216,11 @@ theorem price_iff (d : Deposit) (b : DepositPlan) : (depositPrice (view d) d.c.s
   · have none' : ((view d).total == 0) = false := beq_eq_false_iff_ne.mpr fun e => none (zero.mp e)
     have mint : d.minted = d.amount * d.total / d.cash := ite_eq_right none
     have sum : d.newTotal = d.total + d.minted := ite_eq_right none
+    have some_total : (view d).total ≠ 0 := fun e => none (zero.mp e)
     simp only [none', Bool.false_eq_true, false_and, true_and, false_or]
     constructor
-    · rintro ⟨m, ⟨_, _, _, low, divided⟩, _, some_, _, least, t, added, more⟩
-      refine ⟨ratio.mp low, ?_⟩
+    · rintro ⟨m, ⟨_, low, divided⟩, _, some_, _, least, t, added, more⟩
+      refine ⟨(ratio some_total).mp low, ?_⟩
       obtain ⟨_, small, rfl⟩ := mulDiv_ok.mp divided
       obtain ⟨fits, rfl⟩ := add_ok.mp added
       have is : (UInt64.ofNat
@@ -242,8 +251,8 @@ theorem price_iff (d : Deposit) (b : DepositPlan) : (depositPrice (view d) d.c.s
         rw [UInt64.toNat_add, Nat.mod_eq_of_lt fits, is, sum]
         rfl
       obtain ⟨some_, least, _, _, more⟩ := (rest _ _ is).mpr ⟨t, may⟩
-      refine ⟨UInt64.ofNat d.minted, ⟨⟨⟩, UInt64.pos_iff_ne_zero.mpr cash,
-        ⟨⟩, ratio.mpr low, mulDiv_ok.mpr ⟨cash, ?_, congrArg _ mint⟩⟩, ⟨⟩, some_, ⟨⟩, least, _, add_ok.mpr ⟨fits, rfl⟩, more⟩
+      refine ⟨UInt64.ofNat d.minted, ⟨⟨⟩, (ratio some_total).mpr low, mulDiv_ok.mpr ⟨cash, ?_, congrArg _ mint⟩⟩, ⟨⟩,
+        some_, ⟨⟩, least, _, add_ok.mpr ⟨fits, rfl⟩, more⟩
       rw [mint] at small
       exact small
 

@@ -35,14 +35,14 @@ def ApplyWeight.Allowed (d : ApplyWeight) : Prop :=
   let now := epochAt c d.c.slot
   let held := reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch
   let held' := reserved (inForce t.activeWeight t.pendingWeight t.pendingActivateEpoch now) p.newValue
-    (UInt64.ofNat (now + c.activationDelayEpochs.toNat))
+    (UInt64.ofNat (startAfter c now))
   d.Distinct ∧ d.metas.length = 6 ∧ d.ix.size = 1 ∧ d.sys.key = systemProgId ∧ d.cfg.writable ∧ d.applied.writable ∧
   d.payer.signed ∧ d.payer.writable ∧ IsRecord d.cfg.old d.pid IncentiveConfig.size CONFIG ∧
   Passed d.cfg d.prop d.c.slot ∧
   AtCanonical (u32ToLeBytes seedMarker ++ pubkeyToBytes d.cfg.key ++ pubkeyToBytes d.prop.key) d.pid d.applied.key ∧
   Unused d.applied ∧
   1 ≤ c.activationDelayEpochs.toNat ∧ 0 < c.epochLenSlots.toNat ∧ c.genesisSlot.toNat ≤ d.c.slot.toNat ∧
-  applyDeadline c p < 2 ^ 64 ∧ now + c.activationDelayEpochs.toNat < 2 ^ 64 ∧
+  applyDeadline c p < 2 ^ 64 ∧ startAfter c now < 2 ^ 64 ∧
   p.actionKind = SET_WEIGHT ∧ p.newValue.toNat ≤ FULL ∧ d.target.writable ∧
   IsRecord d.target.old d.pid IncentiveTarget.size TARGET ∧ t.cfg = d.cfg.key ∧ d.target.key = p.targetKey ∧
   held ≤ c.weightReserve.toNat ∧ c.weightReserve.toNat - held + held' ≤ FULL ∧ t.pendingPropId ≤ p.proposalId ∧
@@ -63,7 +63,7 @@ def ApplyWeight.Marks : Prop := ∀ d : ApplyWeight, d.ok →
   d.applied.after.closeSlot.toNat = applyDeadline d.cfg.before d.prop.before ∧
   d.applied.after.payer = d.payer.key
 
-/-- A new weight takes force `activationDelayEpochs ≥ 1` epochs from now, and the reserve follows it. The record may
+/-- A new weight takes force after `activationDelayEpochs ≥ 1` whole epochs, and the reserve follows it. The record may
 then give another weight for the previous epoch than was in force in it. Nothing reads that: a pool takes the weight of
 its own epoch when it opens. -/
 def ApplyWeight.Weight : Prop := ∀ d : ApplyWeight, d.ok →
@@ -72,7 +72,7 @@ def ApplyWeight.Weight : Prop := ∀ d : ApplyWeight, d.ok →
   let t' := d.target.after
   let now := epochAt c d.c.slot
   t'.activeWeight = inForce t.activeWeight t.pendingWeight t.pendingActivateEpoch now ∧
-  t'.pendingWeight = d.prop.before.newValue ∧ t'.pendingActivateEpoch.toNat = now + c.activationDelayEpochs.toNat ∧
+  t'.pendingWeight = d.prop.before.newValue ∧ t'.pendingActivateEpoch.toNat = startAfter c now ∧
   t' = { t with activeWeight := t'.activeWeight, pendingWeight := t'.pendingWeight,
                 pendingActivateEpoch := t'.pendingActivateEpoch, pendingPropId := d.prop.before.proposalId } ∧
   d.cfg.after.weightReserve.toNat + reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch =

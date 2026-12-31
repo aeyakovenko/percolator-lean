@@ -31,7 +31,7 @@ structure WithdrawV where
   delay : UInt64
   lastDeposit : UInt64
   requested : UInt64
-  unlockSlot : UInt64
+  askedSlot : UInt64
   limit : UInt64
   oldMin : UInt64
 
@@ -39,7 +39,7 @@ structure WithdrawV where
 structure WithdrawOut where
   payout : UInt64
   requested : UInt64
-  unlockSlot : UInt64
+  askedSlot : UInt64
   limit : UInt64
 
 /-- The address that signs: the pool's, with the bump that `InitPool` stored. -/
@@ -94,7 +94,7 @@ open Withdraw in
              cooldown := ← Pool.q.cooldownSlots pool, delay := ← Pool.q.withdrawDelaySlots pool
              lastDeposit := ← Receipt.q.lastDepositSlot receipt
              requested := ← Receipt.q.pendingWithdrawShares receipt
-             unlockSlot := ← Receipt.q.withdrawUnlockSlot receipt, limit := ← Receipt.q.exitCapPayout receipt
+             askedSlot := ← Receipt.q.withdrawRequestSlot receipt, limit := ← Receipt.q.exitCapPayout receipt
              oldMin := ← Receipt.q.minShares receipt }
   compute := fun a slot => do
     Scalar.require (0 < a.shares && 0 < a.least) PErr.invalidParams
@@ -106,7 +106,8 @@ open Withdraw in
     let part ← Scalar.mulDiv a.shares a.cash a.total
     let most ← Scalar.ite (a.delay == 0) (return part) do
       Scalar.require (a.shares <= a.requested) IErr.withdrawExceedsRequest
-      Scalar.require (a.unlockSlot <= slot) IErr.withdrawTimerActive
+      let unlock ← Scalar.add a.askedSlot a.delay
+      Scalar.require (unlock <= slot) IErr.withdrawTimerActive
       Scalar.mulDiv a.shares a.limit a.requested
     let payout := if part <= most then part else most
     Scalar.require (a.least <= payout) IErr.minPayoutNotMet
@@ -114,11 +115,11 @@ open Withdraw in
     let left := if a.delay == 0 then a.requested else a.requested - a.shares
     let gone := a.delay != 0 && left == 0
     return { payout, requested := left
-             unlockSlot := if gone then 0 else a.unlockSlot
+             askedSlot := if gone then 0 else a.askedSlot
              limit := if a.delay == 0 then a.limit else if gone then 0 else a.limit - most }
   fields := fun i a _ b => if i = 0 then Pool.set [.totalShares (a.total - a.shares)] else
     let left := a.held - a.shares
-    Receipt.set [.shares left, .pendingWithdrawShares b.requested, .withdrawUnlockSlot b.unlockSlot,
+    Receipt.set [.shares left, .pendingWithdrawShares b.requested, .withdrawRequestSlot b.askedSlot,
       .exitCapPayout b.limit, .minShares (if a.oldMin <= left then a.oldMin else left)]
   after := (withdrawCpi kind).toAfterSigned signer
   event := fun a _ b => ⟨EVT_POOL_WITHDRAW, a.shares, b.payout, a.total - a.shares, a.cash⟩

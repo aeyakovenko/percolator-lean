@@ -170,16 +170,16 @@ def weightOut (d : ApplyWeight) : ApplyWeightOut :=
   let t := d.target.before
   let now := epochAt c d.c.slot
   let effective := inForce t.activeWeight t.pendingWeight t.pendingActivateEpoch now
-  ⟨UInt64.ofNat (applyDeadline c d.prop.before), effective, UInt64.ofNat (now + c.activationDelayEpochs.toNat),
+  ⟨UInt64.ofNat (applyDeadline c d.prop.before), effective, UInt64.ofNat (startAfter c now),
     UInt64.ofNat (c.weightReserve.toNat - reserved t.activeWeight t.pendingWeight t.pendingActivateEpoch +
-      reserved effective d.prop.before.newValue (UInt64.ofNat (now + c.activationDelayEpochs.toNat)))⟩
+      reserved effective d.prop.before.newValue (UInt64.ofNat (startAfter c now)))⟩
 
 theorem weightApply_computed_iff (d : ApplyWeight) (out : ApplyWeightOut) :
     ((applyWeight d.c.slot).compute (weightView d) d.c.slot).eval = .ok out ↔
     1 ≤ d.cfg.before.activationDelayEpochs.toNat ∧ 0 < d.cfg.before.epochLenSlots.toNat ∧
     d.cfg.before.genesisSlot.toNat ≤ d.c.slot.toNat ∧ applyDeadline d.cfg.before d.prop.before < 2 ^ 64 ∧
     d.c.slot.toNat < applyDeadline d.cfg.before d.prop.before ∧
-    epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat < 2 ^ 64 ∧
+    startAfter d.cfg.before (epochAt d.cfg.before d.c.slot) < 2 ^ 64 ∧
     d.prop.before.newValue.toNat ≤ FULL ∧
     (d.target.before.activeWeight = 0 →
       d.target.before.pendingActivateEpoch.toNat ≤ epochAt d.cfg.before d.c.slot) ∧
@@ -189,7 +189,7 @@ theorem weightApply_computed_iff (d : ApplyWeight) (out : ApplyWeightOut) :
         reserved d.target.before.activeWeight d.target.before.pendingWeight d.target.before.pendingActivateEpoch +
       reserved (inForce d.target.before.activeWeight d.target.before.pendingWeight
           d.target.before.pendingActivateEpoch (epochAt d.cfg.before d.c.slot)) d.prop.before.newValue
-        (UInt64.ofNat (epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat)) ≤ FULL ∧
+        (UInt64.ofNat (startAfter d.cfg.before (epochAt d.cfg.before d.c.slot))) ≤ FULL ∧
     out = weightOut d := by
   have le (a b : UInt64) : a ≤ b ↔ a.toNat ≤ b.toNat := UInt64.le_iff_toNat_le
   have lt (a b : UInt64) : a < b ↔ a.toNat < b.toNat := UInt64.lt_iff_toNat_lt
@@ -226,7 +226,7 @@ theorem weightApply_computed_iff (d : ApplyWeight) (out : ApplyWeightOut) :
     ∃ span, (Scalar.mulDiv epochs d.cfg.before.epochLenSlots 1).eval = .ok span ∧
     ∃ deadline, (Scalar.add d.prop.before.votingEndSlot span).eval = .ok deadline ∧
     ∃ _, decide (d.c.slot < deadline) = true ∧
-    ∃ activate, (Scalar.add ((d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots)
+    ∃ activate, (startEpoch ((d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots)
       d.cfg.before.activationDelayEpochs).eval = .ok activate ∧
     ∃ _, decide (d.prop.before.newValue ≤ 10000) = true ∧
     ∃ _, (d.target.before.activeWeight != 0 || decide (d.target.before.pendingActivateEpoch ≤
@@ -245,7 +245,8 @@ theorem weightApply_computed_iff (d : ApplyWeight) (out : ApplyWeightOut) :
   have pure_ok (a b : ApplyWeightOut) : (Scalar.pure a).eval = .ok b ↔ a = b :=
     ⟨fun h => Except.ok.inj h, fun h => h ▸ rfl⟩
   have sub_eq_ok {a b c : UInt64} : (Scalar.sub a b).eval = .ok c ↔ b.toNat ≤ a.toNat ∧ c = a - b := sub_ok
-  simp only [decide_eq_true_eq, le, lt, add_eq_ok, mulOne_eq_ok, sub_eq_ok, pure_ok, one, two, zero, full, FULL]
+  simp only [decide_eq_true_eq, le, lt, add_eq_ok, startEpoch_ok, mulOne_eq_ok, sub_eq_ok,
+    pure_ok, one, two, zero, full, FULL]
   have untouched (start : d.cfg.before.genesisSlot ≤ d.c.slot) :
       (d.target.before.activeWeight != 0 || decide (d.target.before.pendingActivateEpoch ≤
         (d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots)) = true ↔
@@ -276,15 +277,20 @@ theorem weightApply_computed_iff (d : ApplyWeight) (out : ApplyWeightOut) :
     rw [sum _ _ (by rw [total]; exact fits), total]
     exact (nat _ fits).symm
   have next (start : d.cfg.before.genesisSlot ≤ d.c.slot)
-      (fits : epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat < 2 ^ 64) :
-      (d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots + d.cfg.before.activationDelayEpochs =
+      (fits : startAfter d.cfg.before (epochAt d.cfg.before d.c.slot) < 2 ^ 64) :
+      (d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots + d.cfg.before.activationDelayEpochs + 1 =
         (weightOut d).activate := by
+    unfold startAfter at fits
+    have first : ((d.c.slot - d.cfg.before.genesisSlot) / d.cfg.before.epochLenSlots).toNat +
+        d.cfg.before.activationDelayEpochs.toNat < 2 ^ 64 := by
+      rw [now start]
+      omega
     refine UInt64.toNat_inj.mp ?_
-    rw [sum _ _ (by rw [now start]; exact fits), now start]
+    rw [sum _ _ (by rw [sum _ _ first, now start, one]; exact fits), sum _ _ first, now start, one]
     exact (nat _ fits).symm
   -- the new reserve
   have kept (start : d.cfg.before.genesisSlot ≤ d.c.slot)
-      (fits : epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat < 2 ^ 64)
+      (fits : startAfter d.cfg.before (epochAt d.cfg.before d.c.slot) < 2 ^ 64)
       (held : reserved d.target.before.activeWeight d.target.before.pendingWeight
         d.target.before.pendingActivateEpoch ≤ d.cfg.before.weightReserve.toNat) :
       (d.cfg.before.weightReserve - taken d.target.before.activeWeight d.target.before.pendingWeight
@@ -293,7 +299,7 @@ theorem weightApply_computed_iff (d : ApplyWeight) (out : ApplyWeightOut) :
       (taken (weightOut d).inForce d.prop.before.newValue (weightOut d).activate).toNat =
         reserved (inForce d.target.before.activeWeight d.target.before.pendingWeight
           d.target.before.pendingActivateEpoch (epochAt d.cfg.before d.c.slot)) d.prop.before.newValue
-          (UInt64.ofNat (epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat)) := by
+          (UInt64.ofNat (startAfter d.cfg.before (epochAt d.cfg.before d.c.slot))) := by
     refine ⟨?_, taken_eq _ _ _⟩
     rw [UInt64.toNat_sub_of_le _ _ ((le _ _).mpr (by rw [taken_eq]; exact held)), taken_eq]
   constructor
@@ -307,6 +313,7 @@ theorem weightApply_computed_iff (d : ApplyWeight) (out : ApplyWeightOut) :
       exact f3
     obtain ⟨same, total⟩ := value len fits
     rw [now start'] at f4
+    change startAfter d.cfg.before (epochAt d.cfg.before d.c.slot) < 2 ^ 64 at f4
     rw [sum _ _ f3, total] at before
     rw [inNow start', next start' f4] at f5 room
     rw [taken_eq] at held

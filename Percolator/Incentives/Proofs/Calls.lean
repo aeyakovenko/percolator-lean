@@ -37,10 +37,10 @@ private theorem silent {k n : Nat} {len : UInt64} {α β : Type} (h : UInt64 →
 
 theorem init_calls (d : Init) (h : d.ok) : d.calls = [] := by
   have ran := d.ran_routed (Attempt.Routes.of_rows init_table init_row (by decide)) h
-  obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 3 < 2 ^ 64 by decide)
+  obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 4 < 2 ^ 64 by decide)
   obtain ⟨_, _, _, _, _, _, _, _, _, none, _⟩ :=
     Handler.ran_pda_no_call (fun _ now => init now) (fun _ => init_safe _) (fun _ => init_bounded _)
-      (fun _ _ _ _ => rfl) d.fits ran (show 3 < 2 ^ 64 by decide)
+      (fun _ _ _ _ => rfl) d.fits ran (show 4 < 2 ^ 64 by decide)
   exact none
 
 theorem submit_calls (d : Submit) (h : d.ok) : d.calls = [] := by

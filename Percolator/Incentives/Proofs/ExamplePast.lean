@@ -5,8 +5,8 @@ import Percolator.Incentives.Proofs.PastEpoch
 # Percolator.Incentives.Proofs.ExamplePast
 
 A history on which every premise of `PastEpochAtItsRate` holds, with a vote that raises the rate afterwards. A vote
-lowers the rate to 5,000 from epoch 1. In epoch 1 a pool opens. Governance then writes a second proposal, it is applied,
-and from epoch 2 the rate is 10,000 again. The pool of epoch 1 is still there.
+in epoch 0 lowers the rate to 5,000 from epoch 2. In epoch 2 a pool opens. Governance then writes a second proposal, it
+is applied, and from epoch 4 the rate is 10,000 again. The pool of epoch 2 is still there.
 -/
 set_option autoImplicit false
 
@@ -15,13 +15,13 @@ namespace Percolator.Incentives.ExamplePast
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator.Incentives
   Percolator.Incentives.ExampleProof Percolator.Incentives.ExampleLong
 
-abbrev pool1 : Pubkey :=
-  ⟨2396688211364271821, 1373621729195159615, 17882108966614212102, 3149181240327874076⟩
+abbrev pool2 : Pubkey :=
+  ⟨5930994113284575479, 2767538427302104179, 7602724416876260312, 9231159015827338314⟩
 abbrev rate2Prop : Pubkey := ⟨20, 0, 0, 0⟩
 abbrev rate2Mark : Pubkey :=
   ⟨10814344421103022566, 10395868309403552482, 13175431465191422692, 12633167288061920690⟩
 
-theorem pool1At : AtCanonical (u32ToLeBytes seedPool ++ pubkeyToBytes targetKey ++ u64ToLeBytes 1) pid pool1 :=
+theorem pool2At : AtCanonical (u32ToLeBytes seedPool ++ pubkeyToBytes targetKey ++ u64ToLeBytes 2) pid pool2 :=
   ⟨253, by unfold CanonicalBump; decide +kernel⟩
 theorem rate2MarkAt : AtCanonical (u32ToLeBytes seedMarker ++ pubkeyToBytes cfgKey ++ pubkeyToBytes rate2Prop) pid
     rate2Mark := ⟨255, by unfold CanonicalBump; decide +kernel⟩
@@ -83,7 +83,7 @@ theorem vote {c : Chain} {prop mark : Pubkey} {money active pending activate old
     (target : (c.acctOrEmpty targetKey).data.size ≤ 1000)
     (canonical : AtCanonical (u32ToLeBytes seedMarker ++ pubkeyToBytes cfgKey ++ pubkeyToBytes prop) pid mark)
     (distinct : [cfgKey, prop, mark, ExampleProof.user, systemProgId].Nodup) :
-    ∃ (d : ApplyRate) (after : UInt64), d.c = c ∧ d.pid = pid ∧ d.ok ∧ after.toNat = e + 1 ∧
+    ∃ (d : ApplyRate) (after : UInt64), d.c = c ∧ d.pid = pid ∧ d.ok ∧ after.toNat = e + 2 ∧
       Rates (d.committed.acctOrEmpty cfgKey) (inForce active pending activate e) value after number ∧
       (∀ k, k ∉ [cfgKey, mark, ExampleProof.user] → d.committed.acctOrEmpty k = c.acctOrEmpty k) ∧
       ∃ left : UInt64, d.committed.acctOrEmpty ExampleProof.user = { userAcct with lamports := left } ∧
@@ -131,10 +131,11 @@ theorem vote {c : Chain} {prop mark : Pubkey} {money active pending activate old
     · unfold applyDeadline
       rw [before, cfgBefore, is.ends, cfg.delay, cfg.len]; decide
     · rw [cfgBefore]
-      change epochAt (cfgOf (c.acctOrEmpty cfgKey)) c.slot + _ < _
+      change startAfter (cfgOf (c.acctOrEmpty cfgKey)) (epochAt (cfgOf (c.acctOrEmpty cfgKey)) c.slot) < _
+      unfold startAfter
       rw [now, cfg.delay]
       have : e < 3 := by omega
-      show e + 1 < 2 ^ 64
+      show e + 1 + 1 < 2 ^ 64
       omega
     · rw [before]; exact is.kind
     · rw [before, is.value_]; exact full
@@ -163,7 +164,7 @@ theorem vote {c : Chain} {prop mark : Pubkey} {money active pending activate old
   have nowD : epochAt d.cfg.before d.c.slot = e := now
   refine ⟨d, d.cfg.after.pendingMintActivateEpoch, rfl, rfl, ok, ?_, ?_, only,
     (d.committed.acctOrEmpty ExampleProof.user).lamports, userNow, by omega⟩
-  · rw [from_, nowD, cfgBefore, cfg.delay]; rfl
+  · rw [from_, nowD]; unfold startAfter; rw [cfgBefore, cfg.delay]; rfl
   · rw [cfgAfter]
     have record : IsRecord d.cfg.new pid IncentiveConfig.size CONFIG :=
       ⟨alive _ cdata, (congrArg ChainAcct.owner cdata.2.1).trans cfg.is.2.1, cdata.2.2.trans cfg.is.2.2.1,
@@ -184,15 +185,15 @@ theorem vote {c : Chain} {prop mark : Pubkey} {money active pending activate old
       change (GovProposal.readBytes (c.acctOrEmpty prop).data).proposalId = _
       exact is.number_
 
-/-- `OpenPool` of the target's pool for epoch 1. -/
-def poolOneCall (c : Chain) (fits : AgaveTxBounds c
-    [⟨cfgKey, true⟩, ⟨targetKey, true⟩, ⟨pool1, true⟩, ⟨user, true⟩, ⟨systemProgId, false⟩] [user]
-    (bytes ([1] ++ u64ToLeBytes 1))) : OpenPool where
+/-- `OpenPool` of the target's pool for epoch 2. -/
+def poolTwoCall (c : Chain) (fits : AgaveTxBounds c
+    [⟨cfgKey, true⟩, ⟨targetKey, true⟩, ⟨pool2, true⟩, ⟨user, true⟩, ⟨systemProgId, false⟩] [user]
+    (bytes ([1] ++ u64ToLeBytes 2))) : OpenPool where
   c := c
   pid := pid
   sg := [user]
-  ix := bytes ([1] ++ u64ToLeBytes 1)
-  metas := [⟨cfgKey, true⟩, ⟨targetKey, true⟩, ⟨pool1, true⟩, ⟨user, true⟩, ⟨systemProgId, false⟩]
+  ix := bytes ([1] ++ u64ToLeBytes 2)
+  metas := [⟨cfgKey, true⟩, ⟨targetKey, true⟩, ⟨pool2, true⟩, ⟨user, true⟩, ⟨systemProgId, false⟩]
   cpi := defaultCpiHandler
   linked := []
   returns := fun _ _ => none
@@ -274,18 +275,18 @@ theorem reap_free (c : Chain) (k : Pubkey) (free : Free (c.acctOrEmpty k)) :
   · rw [reap_live c k live]
     exact free
 
-/-- Every premise of `PastEpochAtItsRate` holds, the pool of epoch 1 was opened at the rate 5,000, and at the end the
+/-- Every premise of `PastEpochAtItsRate` holds, the pool of epoch 2 was opened at the rate 5,000, and at the end the
 rate in force is 10,000. -/
 theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry dep c ∧
     HistoryPath (EntryStep dep) c history c' ∧
     IsRecord (c.acctOrEmpty cfgKey) pid IncentiveConfig.size CONFIG ∧
-    epochAt (configAt c cfgKey) c.slot = 1 ∧
-    (∀ k ∈ [pool1], PoolIn c' pid k ∧ (poolAt c' k).cfg = cfgKey ∧ (poolAt c' k).epoch = 1) ∧
-    epochAt (configAt c' cfgKey) c'.slot = 2 ∧
+    epochAt (configAt c cfgKey) c.slot = 2 ∧
+    (∀ k ∈ [pool2], PoolIn c' pid k ∧ (poolAt c' k).cfg = cfgKey ∧ (poolAt c' k).epoch = 2) ∧
+    epochAt (configAt c' cfgKey) c'.slot = 4 ∧
     inForce (configAt c cfgKey).activeMintBps (configAt c cfgKey).pendingMintBps
-      (configAt c cfgKey).pendingMintActivateEpoch 1 = 5000 ∧
+      (configAt c cfgKey).pendingMintActivateEpoch 2 = 5000 ∧
     inForce (configAt c' cfgKey).activeMintBps (configAt c' cfgKey).pendingMintBps
-      (configAt c' cfgKey).pendingMintActivateEpoch 2 = 10000 := by
+      (configAt c' cfgKey).pendingMintActivateEpoch 4 = 10000 := by
   obtain ⟨c0, h, reach⟩ := started
   obtain ⟨money, isUser, rich⟩ := h.world.money
   have cfg0 : Rates (c0.acctOrEmpty cfgKey) (cfgOf (c0.acctOrEmpty cfgKey)).activeMintBps
@@ -305,11 +306,11 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
       (free0 ExampleLong.rateMark (by decide) ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩)
       (by rw [h.atStart _ (by decide)]; decide +kernel) (by rw [h.target.is.2.2.1]; decide) ExampleLong.rateMarkAt
       (by decide)
-  have one : after1 = 1 := UInt64.toNat.inj is1
-  subst one
-  -- epoch 1: the pool opens at the rate 5,000
-  let b : Chain := { d1.committed with slot := 110 }
-  have slot1 : d1.committed.slot.toNat ≤ (110 : UInt64).toNat := by
+  have two_ : after1 = 2 := UInt64.toNat.inj is1
+  subst two_
+  -- epoch 2: the pool opens at the rate 5,000
+  let b : Chain := { d1.committed with slot := 210 }
+  have slot1 : d1.committed.slot.toNat ≤ (210 : UInt64).toNat := by
     rw [(clock d1 ok1).1, at1, h.slot]; decide
   have rent1 : b.rent = {} := by
     change d1.committed.rent = {}
@@ -318,8 +319,8 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
   have target1 : b.acctOrEmpty targetKey = c0.acctOrEmpty targetKey := by
     change d1.committed.acctOrEmpty targetKey = _
     exact out1 _ (by decide)
-  have pool0 : b.acctOrEmpty pool1 = (chain pid).acctOrEmpty pool1 := by
-    change d1.committed.acctOrEmpty pool1 = _
+  have pool0 : b.acctOrEmpty pool2 = (chain pid).acctOrEmpty pool2 := by
+    change d1.committed.acctOrEmpty pool2 = _
     rw [out1 _ (by decide), h.atStart _ (by decide)]
   have sys1 : (b.acctOrEmpty systemProgId).data.size ≤ 1000 := by
     change (d1.committed.acctOrEmpty systemProgId).data.size ≤ 1000
@@ -327,8 +328,8 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
   have userB : b.acctOrEmpty user = { userAcct with lamports := left1 } := user1
   have cfgB : b.acctOrEmpty cfgKey = d1.committed.acctOrEmpty cfgKey := rfl
   have fits : AgaveTxBounds b
-      [⟨cfgKey, true⟩, ⟨targetKey, true⟩, ⟨pool1, true⟩, ⟨user, true⟩, ⟨systemProgId, false⟩] [user]
-      (bytes ([1] ++ u64ToLeBytes 1)) := by
+      [⟨cfgKey, true⟩, ⟨targetKey, true⟩, ⟨pool2, true⟩, ⟨user, true⟩, ⟨systemProgId, false⟩] [user]
+      (bytes ([1] ++ u64ToLeBytes 2)) := by
     refine small (show 5 ≤ 8 by decide) (fun m hm => ?_) (by decide +kernel)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
     rcases hm with rfl | rfl | rfl | rfl | rfl
@@ -336,22 +337,22 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
       rw [cfgB, cfg1.is.2.2.1]; decide
     · change (b.acctOrEmpty targetKey).data.size ≤ 1000
       rw [target1, h.target.is.2.2.1]; decide
-    · change (b.acctOrEmpty pool1).data.size ≤ 1000
+    · change (b.acctOrEmpty pool2).data.size ≤ 1000
       rw [pool0]; decide +kernel
     · change (b.acctOrEmpty ExampleProof.user).data.size ≤ 1000
       rw [userB]; exact Nat.zero_le _
     · exact sys1
-  let o := poolOneCall b fits
-  have oldPool : o.pool.old = (chain pid).acctOrEmpty pool1 := pool0
+  let o := poolTwoCall b fits
+  have oldPool : o.pool.old = (chain pid).acctOrEmpty pool2 := pool0
   have oldUser : o.payer.old = { userAcct with lamports := left1 } := userB
   have cfgBefore : o.cfg.before = cfgOf (d1.committed.acctOrEmpty cfgKey) := rfl
   have targetBefore : o.target.before = targetOf (c0.acctOrEmpty targetKey) := by
     change targetOf (b.acctOrEmpty targetKey) = _
     rw [target1]
-  have now1 : o.c.slot = 110 := rfl
-  have epoch : o.epoch = 1 := by
-    change (byteArrayReadU64 (bytes ([1] ++ u64ToLeBytes 1)) 1).toNat = 1; decide +kernel
-  have at1' : epochAt (cfgOf (d1.committed.acctOrEmpty cfgKey)) 110 = 1 := by
+  have now1 : o.c.slot = 210 := rfl
+  have epoch : o.epoch = 2 := by
+    change (byteArrayReadU64 (bytes ([1] ++ u64ToLeBytes 2)) 1).toNat = 2; decide +kernel
+  have at2' : epochAt (cfgOf (d1.committed.acctOrEmpty cfgKey)) 210 = 2 := by
     unfold epochAt; rw [cfg1.gen, cfg1.len]; decide
   have weight : o.weight = 10000 := by
     unfold OpenPool.weight
@@ -365,24 +366,24 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
     rw [ite_eq_left (by decide)]
     rfl
   have allowed : o.Allowed := by
-    refine ⟨by change [cfgKey, targetKey, pool1, user, systemProgId].Nodup; decide, rfl,
-      by change (bytes ([1] ++ u64ToLeBytes 1)).size = 9; decide +kernel, rfl, by rfl,
+    refine ⟨by change [cfgKey, targetKey, pool2, user, systemProgId].Nodup; decide, rfl,
+      by change (bytes ([1] ++ u64ToLeBytes 2)).size = 9; decide +kernel, rfl, by rfl,
       by change user ∈ [user]; decide, by rfl, by rfl, by rfl, cfg1.is, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
       fun due => absurd (show o.target.before.pendingActivateEpoch = 0 by rw [targetBefore]; exact h.voting.still)
         due.1⟩
     · change IsRecord (b.acctOrEmpty targetKey) pid IncentiveTarget.size TARGET
       rw [target1]; exact h.target.is
     · rw [targetBefore]; exact h.target.cfg
-    · have number : byteArrayReadU64 o.ix 1 = 1 := by
-        change byteArrayReadU64 (bytes ([1] ++ u64ToLeBytes 1)) 1 = 1; decide +kernel
+    · have number : byteArrayReadU64 o.ix 1 = 2 := by
+        change byteArrayReadU64 (bytes ([1] ++ u64ToLeBytes 2)) 1 = 2; decide +kernel
       rw [number]
-      exact pool1At
+      exact pool2At
     · unfold Unused
       rw [oldPool]
       exact ⟨by decide +kernel, by decide +kernel⟩
     · rw [cfgBefore, cfg1.len]; decide
     · rw [cfgBefore, cfg1.gen, now1]; decide
-    · rw [epoch, cfgBefore, now1, at1']
+    · rw [epoch, cfgBefore, now1, at2']
     · rw [cfgBefore, cfg1.init, cfg1.term]; decide
     · rw [rate]; decide
     · exact .inl (by rw [weight]; decide)
@@ -397,11 +398,11 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
   have ok2 : o.ok := openPool_works _ (by rw [oldPool]; decide +kernel) (by rw [oldUser]; rfl) (usual rent1) can
     allowed
   obtain ⟨new, live, tag, pcfg, -, pepoch, -, -, -, paid, only⟩ := openPool_effect _ ok2
-  have pool : o.committed.acctOrEmpty pool1 = o.pool.new := stays o ok2 live
-  have out2 : ∀ k, k ∉ [pool1, user, cfgKey, targetKey] → o.committed.acctOrEmpty k = b.acctOrEmpty k := only
+  have pool : o.committed.acctOrEmpty pool2 = o.pool.new := stays o ok2 live
+  have out2 : ∀ k, k ∉ [pool2, user, cfgKey, targetKey] → o.committed.acctOrEmpty k = b.acctOrEmpty k := only
   obtain ⟨cfgRec2, cfgKept, targetRec2, -⟩ := poolKeeps o ok2 fun due =>
     due.1 (show o.target.before.pendingActivateEpoch = 0 by rw [targetBefore]; exact h.voting.still)
-  have slot2 : o.committed.slot = 110 := (clock o ok2).1
+  have slot2 : o.committed.slot = 210 := (clock o ok2).1
   change IsRecord (o.committed.acctOrEmpty cfgKey) pid IncentiveConfig.size CONFIG at cfgRec2
   change IsRecord (o.committed.acctOrEmpty targetKey) pid IncentiveTarget.size TARGET at targetRec2
   have cfg2 : cfgOf (o.committed.acctOrEmpty cfgKey) = cfgOf (d1.committed.acctOrEmpty cfgKey) := cfgKept
@@ -419,12 +420,12 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
     rw [← show o.pool.committed = o.pool.new from pool]; exact new.2.2.1
   have poolOwner : o.pool.new.owner = pid := by
     rw [← show o.pool.committed = o.pool.new from pool]; exact new.2.1
-  have there : PoolIn o.committed pid pool1 ∧ (poolAt o.committed pool1).cfg = cfgKey ∧
-      (poolAt o.committed pool1).epoch = 1 := by
+  have there : PoolIn o.committed pid pool2 ∧ (poolAt o.committed pool2).cfg = cfgKey ∧
+      (poolAt o.committed pool2).epoch = 2 := by
     unfold PoolIn poolAt
     rw [pool]
     exact ⟨⟨live, poolOwner, poolSize, tag⟩, pcfg,
-      pepoch.trans (show byteArrayReadU64 (bytes ([1] ++ u64ToLeBytes 1)) 1 = 1 by decide +kernel)⟩
+      pepoch.trans (show byteArrayReadU64 (bytes ([1] ++ u64ToLeBytes 2)) 1 = 2 by decide +kernel)⟩
   -- the empty accounts go, Governance writes a second proposal, and it is applied
   let r := reapZeroLamportAccounts o.committed
   obtain ⟨l2, user2_, rich2⟩ := left2
@@ -467,23 +468,23 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
       exact sys1
   have targetG : (g.acctOrEmpty targetKey).data.size ≤ 1000 := by
     rw [same _ (by decide) targetRec2.1, targetRec2.2.2.1]; decide
-  have slotG : g.slot = 110 := slot2
+  have slotG : g.slot = 210 := slot2
   have rentG : g.rent = {} := by
     change o.committed.rent = {}
     rw [(clock o ok2).2]
     exact rent1
   obtain ⟨d3, after3, at3, ours3, ok3, is3, cfg3, out3, -⟩ :=
-    vote (c := g) (prop := rate2Prop) (mark := rate2Mark) (e := 1) rentG (by rw [slotG]; decide)
+    vote (c := g) (prop := rate2Prop) (mark := rate2Mark) (e := 2) rentG (by rw [slotG]; decide)
       (by rw [slotG]; decide) (by rw [slotG]; decide) (show Rates (g.acctOrEmpty cfgKey) _ _ _ _ by
         rw [cfgG]; exact Rates.of cfgRec2 cfg2 cfg1) (number := 10) (by decide) (by decide) userG
       (Nat.le_trans (by decide) rich2) propG markG sysG targetG rate2MarkAt (by decide)
-  have two : after3 = 2 := UInt64.toNat.inj is3
-  subst two
-  -- epoch 2
-  let z : Chain := { d3.committed with slot := 210 }
-  have slot3 : d3.committed.slot = 110 := (clock d3 ok3).1.trans (by rw [at3]; exact slotG)
-  have poolZ : z.acctOrEmpty pool1 = o.committed.acctOrEmpty pool1 := by
-    change d3.committed.acctOrEmpty pool1 = _
+  have four : after3 = 4 := UInt64.toNat.inj is3
+  subst four
+  -- epoch 4
+  let z : Chain := { d3.committed with slot := 410 }
+  have slot3 : d3.committed.slot = 210 := (clock d3 ok3).1.trans (by rw [at3]; exact slotG)
+  have poolZ : z.acctOrEmpty pool2 = o.committed.acctOrEmpty pool2 := by
+    change d3.committed.acctOrEmpty pool2 = _
     rw [out3 _ (by decide)]
     refine same _ (by decide) ?_
     rw [pool]
@@ -495,17 +496,17 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
     rw [at3] at step
     refine .entry step (.time (c' := z) ?_ rfl (.nil _))
     rw [slot3]
-    change (110 : UInt64).toNat ≤ (210 : UInt64).toNat
+    change (210 : UInt64).toNat ≤ (410 : UInt64).toNat
     decide
   have reached : Reached entry dep o.committed :=
-    reach (.entry (stepped d1 ours1 ok1 |> (at1 ▸ ·)) (ExampleProof.later d1.committed 110 slot1
+    reach (.entry (stepped d1 ours1 ok1 |> (at1 ▸ ·)) (ExampleProof.later d1.committed 210 slot1
       (.entry (stepped o rfl ok2) (.nil _))))
   have cfgZ : z.acctOrEmpty cfgKey = d3.committed.acctOrEmpty cfgKey := rfl
   have atC : configAt o.committed cfgKey = cfgOf (d1.committed.acctOrEmpty cfgKey) := by
     exact cfg2
   have atZ : configAt z cfgKey = cfgOf (d3.committed.acctOrEmpty cfgKey) := rfl
   refine ⟨o.committed, z, _, reached, path, cfgRec2, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [atC, slot2]; exact at1'
+  · rw [atC, slot2]; exact at2'
   · intro k listed
     simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
     subst listed
@@ -515,7 +516,7 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
   · rw [atZ]
     unfold epochAt
     rw [cfg3.gen, cfg3.len]
-    change ((210 : UInt64).toNat - (10 : UInt64).toNat) / (100 : UInt64).toNat = 2
+    change ((410 : UInt64).toNat - (10 : UInt64).toNat) / (100 : UInt64).toNat = 4
     decide
   · rw [atC, cfg1.active, cfg1.pending, cfg1.activate]
     unfold inForce
@@ -524,10 +525,10 @@ theorem pastEpoch : ∃ (c c' : Chain) (history : List TxEntry), Reached entry d
     unfold inForce
     rw [ite_eq_left (by decide)]
 
-/-- The sentence applies to this history: at most 500 of epoch 1 may be minted, though the rate is 10,000 by now. -/
+/-- The sentence applies to this history: at most 500 of epoch 2 may be minted, though the rate is 10,000 by now. -/
 example : True := by
   obtain ⟨c, c', history, reached, path, record, now, pools, -⟩ := pastEpoch
-  have := Percolator.Incentives.pastEpochAtItsRate dep c c' history cfgKey 1 [pool1] reached path record
+  have := Percolator.Incentives.pastEpochAtItsRate dep c c' history cfgKey 2 [pool2] reached path record
     now.symm (List.nodup_cons.2 ⟨by decide, List.nodup_nil⟩) pools
   trivial
 

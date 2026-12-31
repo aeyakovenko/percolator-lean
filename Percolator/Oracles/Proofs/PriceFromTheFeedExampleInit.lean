@@ -48,7 +48,7 @@ def afterInit : ChainAcct :=
   Percolator.Oracles.Proofs.AdapterRuns.adapterAccount (Percolator.Oracles.Proofs.AdapterRuns.bytes Rec.Adapter.size.toNat
     [(0, [79, 65, 68, 80]), (4, [254]), (8, [1]), (40, [18]), (72, [40]), (80, [41]), (88, [42]), (96, [43]),
       (104, [50]),
-    (112, [100]), (120, [50]), (128, [51]), (136, [52]), (144, [53]), (424, [10]), (456, [1])])
+    (112, [100]), (120, [50]), (128, [51]), (136, [52]), (144, [53]), (416, [10]), (448, [1])])
 
 def set : Chain := put given_ afterInit
 

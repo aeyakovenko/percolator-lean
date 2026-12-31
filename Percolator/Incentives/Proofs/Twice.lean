@@ -131,8 +131,11 @@ theorem counted_step {dep : Deployment} {cfg receipt k : Pubkey} {e to : Nat} (c
       · rename_i added
         have more : d.«from» < d.«to» := by
           refine Nat.lt_of_not_le fun le => Nat.not_lt_of_le (Nat.le_of_eq ?_) added
-          unfold Submit.added
-          rw [Nat.sub_eq_zero_of_le le, Nat.mul_zero, Nat.zero_div]
+          have none : d.cut - d.«from» = 0 ∧ d.«to» - d.cut = 0 := by
+            unfold Submit.cut
+            omega
+          unfold Submit.added Submit.points
+          rw [none.1, none.2, Nat.mul_zero, Nat.mul_zero, Nat.zero_div]
         have : d.seen ≤ d.«from» := Nat.le_max_right _ _
         omega
       · exact seen

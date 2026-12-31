@@ -52,6 +52,8 @@ structure Receipt where
   owner : Pubkey
   shares : Nat
   queued : Nat
+  /-- The slot at which the queued shares were asked for. -/
+  asked : Nat
   start : Nat
 
 def receiptOf (kind : UInt8) (data : ByteArray) : Receipt :=
@@ -59,6 +61,7 @@ def receiptOf (kind : UInt8) (data : ByteArray) : Receipt :=
     owner := byteArrayReadPubkey data (if kind = 0 then 40 else 48)
     shares := (byteArrayReadU64 data (if kind = 0 then 72 else 8)).toNat
     queued := (byteArrayReadU64 data 88).toNat
+    asked := (byteArrayReadU64 data (if kind = 0 then 112 else 96)).toNat
     start := (byteArrayReadU64 data 104).toNat }
 
 /-- The config, the target and the receipt belong together, and the signer is the receipt's owner. -/
@@ -79,6 +82,10 @@ def scheduled (c : IncentiveConfig) (epoch : Nat) : Nat :=
 /-- The value in force at `epoch`: `pending` once its activation epoch is reached. -/
 def inForce (active pending activate : UInt64) (epoch : Nat) : UInt64 :=
   if activate ≠ 0 ∧ activate.toNat ≤ epoch then pending else active
+
+/-- The epoch at whose start a change applied in the epoch `now` takes force: `activationDelayEpochs` whole epochs come
+between the two, also when it is applied in the last slot of `now`. -/
+def startAfter (c : IncentiveConfig) (now : Nat) : Nat := now + c.activationDelayEpochs.toNat + 1
 
 /-- The seed of the mark of an applied proposal, "inca". -/
 def seedMarker : UInt32 := 0x61636E69

@@ -32,7 +32,7 @@ accounts InitAcc := adapter, authority, core, market, feed
 svm_call Init accounts InitAcc entry Percolator.Oracle.Adapter.dispatch opcode 0
   records adapter : Percolator.Oracle.Rec.Adapter, market : Percolator.Rec.Market
 
-/-! ### The instruction data: 101 bytes -/
+/-! ### The instruction data: 100 bytes -/
 
 structure Args where
   /-- 0 or 1. With 1, account 5 is the quote feed: the price is feed over quote feed. -/
@@ -44,16 +44,14 @@ structure Args where
   /-- Zeros pin no id, which a Pyth feed does not allow. -/
   feedId        : Pubkey
   quoteFeedId   : Pubkey
-  /-- After-hours: the average is used when the feed has stopped. -/
-  hybrid        : UInt8
-  /-- Weight of a new publication in the average; 0 without `hybrid` keeps no average. -/
+  /-- Weight of a new publication in the average; 0 keeps no average. -/
   alphaBps      : UInt64
   maxDevBps     : UInt64
 
 def argsOf (ix : ByteArray) : Args :=
   ⟨byteArrayRead ix 1, byteArrayRead ix 2, byteArrayRead ix 3, byteArrayReadU64 ix 4,
    byteArrayReadU64 ix 12, byteArrayReadPubkey ix 20,
-   byteArrayReadPubkey ix 52, byteArrayRead ix 84, byteArrayReadU64 ix 85, byteArrayReadU64 ix 93⟩
+   byteArrayReadPubkey ix 52, byteArrayReadU64 ix 84, byteArrayReadU64 ix 92⟩
 
 /-- The limits on the arguments. -/
 structure Args.Allowed (a : Args) : Prop where
@@ -62,7 +60,6 @@ structure Args.Allowed (a : Args) : Prop where
   quoteFeed  : if a.hasQuote = 1 then a.quoteFeedType ≤ FEED_SWITCHBOARD else a.quoteFeedType = 0
   age        : 1 ≤ a.maxFeedAge ∧ a.maxFeedAge ≤ MAX_ORACLE_STALENESS
   conf       : a.maxConfBps ≤ BPS_DEN
-  hybridByte : a.hybrid ≤ 1
   alpha      : a.alphaBps ≤ BPS_DEN
   deviation  : a.maxDevBps ≤ BPS_DEN
   /-- A Pyth feed is pinned by its id, not only by its account: the account can be rewritten to hold
@@ -70,7 +67,7 @@ structure Args.Allowed (a : Args) : Prop where
   pinned     : a.feedType = FEED_PYTH_V2 → a.feedId ≠ default
   quotePinned : a.hasQuote = 1 → a.quoteFeedType = FEED_PYTH_V2 → a.quoteFeedId ≠ default
   /-- Without an average there is nothing to configure for one. -/
-  noAverage  : a.alphaBps = 0 → a.hybrid = 0 → a.maxDevBps = 0
+  noAverage  : a.alphaBps = 0 → a.maxDevBps = 0
 
 /-! ### The accounts -/
 
@@ -89,7 +86,7 @@ def seeds (adapter : Pubkey) : List UInt8 := u32ToLeBytes TAG_ORAC_AUTH ++ pubke
 structure Init.Allowed (d : Init) : Prop where
   /-- Five accounts, six with a quote feed, all different. -/
   accounts  : d.metas.length = 5 + (if d.args.hasQuote = 1 then 1 else 0) ∧ d.Distinct
-  length    : d.ix.size = 101
+  length    : d.ix.size = 100
   args      : d.args.Allowed
   /-- The adapter signs, and is an account of this program of the record's size that was never
   written: its marker is 0. So an adapter is set up once. -/
@@ -110,8 +107,7 @@ structure Init.Allowed (d : Init) : Prop where
 def flagsOf (a : Args) : UInt8 :=
   (if a.hasQuote = 1 then FLAG_HAS_QUOTE else 0) |||
   (if a.feedId ≠ default then FLAG_PIN_FID else 0) |||
-  (if a.hasQuote = 1 ∧ a.quoteFeedId ≠ default then FLAG_PIN_QFID else 0) |||
-  (if a.hybrid ≠ 0 then FLAG_HYBRID_AH else 0)
+  (if a.hasQuote = 1 ∧ a.quoteFeedId ≠ default then FLAG_PIN_QFID else 0)
 
 /-- The adapter's record after a successful Init, with the bump `bump`. Both sides are empty: no
 publication seen, no price. -/
@@ -125,7 +121,6 @@ def Init.record (d : Init) (bump : UInt8) : Percolator.Oracle.Rec.Adapter :=
     quoteFeedOwner := (d.quote.map (·.old.owner)).getD default,
     quoteFeedId := if a.hasQuote = 1 then a.quoteFeedId else default,
     ewmaAlphaBps := a.alphaBps, average := 0, ewmaMaxDevBps := a.maxDevBps,
-    movedAt := 0,
     dex := d.market.before.dex, marketId := d.market.before.marketId,
     baseSeen := 0, baseLive := 0, baseId := 0, basePrice := 0, baseConf := 0, baseTime := 0,
     baseLookedAt := 0, quoteSeen := 0, quoteLive := 0, quoteId := 0, quotePrice := 0,

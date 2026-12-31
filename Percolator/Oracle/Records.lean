@@ -4,7 +4,7 @@ import Percolator.Layout
 /-!
 # Percolator.Oracle.Records
 
-The account of an adapter, as a record of 464 bytes, which Init writes whole.
+The account of an adapter, as a record of 456 bytes, which Init writes whole.
 
 The adapter's oracle authority is the canonical program address of `["orac", this account's key]` under the adapter
 program. Init checks it and writes its bump, `pdaBump`. A market is served by this adapter when its `oracleAuth` equals
@@ -37,25 +37,24 @@ svm_struct Adapter marker "OADP" error Percolator.PErr.invalidMagic where
   | ewmaAlphaBps   : u64    @ 280
   | average        : u64    @ 288
   | ewmaMaxDevBps  : u64    @ 296
-  | movedAt        : u64    @ 304
-  | baseSeen       : u64    @ 312
-  | baseLive       : u64    @ 320
-  | baseId         : u64    @ 328
-  | basePrice      : u64    @ 336
-  | baseConf       : u64    @ 344
-  | baseTime       : u64    @ 352
-  | baseLookedAt   : u64    @ 360
-  | quoteSeen      : u64    @ 368
-  | quoteLive      : u64    @ 376
-  | quoteId        : u64    @ 384
-  | quotePrice     : u64    @ 392
-  | quoteConf      : u64    @ 400
-  | quoteTime      : u64    @ 408
-  | quoteLookedAt  : u64    @ 416
-  | dex              : pubkey @ 424
-  | marketId         : u64    @ 456
+  | baseSeen       : u64    @ 304
+  | baseLive       : u64    @ 312
+  | baseId         : u64    @ 320
+  | basePrice      : u64    @ 328
+  | baseConf       : u64    @ 336
+  | baseTime       : u64    @ 344
+  | baseLookedAt   : u64    @ 352
+  | quoteSeen      : u64    @ 360
+  | quoteLive      : u64    @ 368
+  | quoteId        : u64    @ 376
+  | quotePrice     : u64    @ 384
+  | quoteConf      : u64    @ 392
+  | quoteTime      : u64    @ 400
+  | quoteLookedAt  : u64    @ 408
+  | dex              : pubkey @ 416
+  | marketId         : u64    @ 448
 
-example : Adapter.size = 464 := by decide
+example : Adapter.size = 456 := by decide
 
 end Percolator.Oracle.Rec
 

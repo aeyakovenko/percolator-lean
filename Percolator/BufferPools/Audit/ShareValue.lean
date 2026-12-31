@@ -292,7 +292,8 @@ structure MayLeave (kind : BufferPoolsModule.PoolKind) (c : Chain) (pid pool r :
   deposit : (poolAt c pool).cooldownSlots ≠ 0 →
     (receiptAt c r).lastDepositSlot.toNat + (poolAt c pool).cooldownSlots.toNat ≤ c.slot.toNat
   request : (poolAt c pool).withdrawDelaySlots ≠ 0 →
-    (receiptAt c r).pendingWithdrawShares = (receiptAt c r).shares ∧ (receiptAt c r).withdrawUnlockSlot ≤ c.slot
+    (receiptAt c r).pendingWithdrawShares = (receiptAt c r).shares ∧
+      (receiptAt c r).withdrawRequestSlot.toNat + (poolAt c pool).withdrawDelaySlots.toNat ≤ c.slot.toNat
 
 /-- ASSUMED of the accounts, as they are on Solana: the ten accounts of each withdrawal differ, and each token account
     can receive the money and has room for it. -/

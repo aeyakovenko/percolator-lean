@@ -95,8 +95,13 @@ def propBytes (number : UInt64) (passed kind : UInt8) (named : Pubkey) (value : 
 def propAcct (k : Pubkey) (passed kind : UInt8) (named : Pubkey) (value : UInt64) : ChainAcct :=
   ⟨k, gov, 10000000, bytes (propBytes (numberOf k) passed kind named value), false⟩
 
+/-- The realm that the distributor names, owned by the governance program: its voting period is 50 slots. -/
+def realmAcct : ChainAcct :=
+  ⟨gov, gov, 10000000, bytes (u32ToLeBytes Percolator.GovernanceModule.GOV_REALM_MAGIC ++ zeros 36 ++
+    u64ToLeBytes 50 ++ zeros 40), false⟩
+
 def others : List ChainAcct :=
-  [mintAcct, userAcct, receiptAcct, destAcct, user2Acct, receipt2Acct, dest2Acct,
+  [realmAcct, mintAcct, userAcct, receiptAcct, destAcct, user2Acct, receipt2Acct, dest2Acct,
     propAcct rateProp 1 SET_RATE rewarded 5000, propAcct weightProp 1 SET_WEIGHT targetKey 6000,
     propAcct addProp 1 ADD_TARGET rewarded2 0]
 
@@ -329,21 +334,21 @@ def initCall : Init where
   pid := pid
   sg := [cfgKey]
   ix := initData
-  metas := [⟨cfgKey, true⟩, ⟨mintKey, false⟩, ⟨authKey, false⟩]
+  metas := [⟨cfgKey, true⟩, ⟨mintKey, false⟩, ⟨authKey, false⟩, ⟨gov, false⟩]
   cpi := defaultCpiHandler
   linked := []
   returns := fun _ _ => none
-  enough := Nat.le_refl 3
+  enough := Nat.le_refl 4
   fits := by
     refine small (by decide) (fun m hm => ?_) (by decide +kernel)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-    rcases hm with rfl | rfl | rfl <;> decide +kernel
+    rcases hm with rfl | rfl | rfl | rfl <;> decide +kernel
   opcode := by decide +kernel
   policy := defaultCpiHandler_satisfies_cpiPolicyNested _
   unlinked := unlinked_nil
 
 theorem init_allowed : initCall.Allowed := by
-  refine ⟨by change [cfgKey, mintKey, authKey].Nodup; decide, rfl, by change initData.size = 113; decide +kernel,
+  refine ⟨by change [cfgKey, mintKey, authKey, gov].Nodup; decide, rfl, by change initData.size = 113; decide +kernel,
     by change cfgKey ∈ [cfgKey]; decide, by rfl, ?_, ?_, authAt, ?_⟩
   · change IsRecord (cfgAcct pid) pid IncentiveConfig.size 0
     exact ⟨by decide, rfl, by decide +kernel, by decide +kernel⟩
@@ -353,8 +358,30 @@ theorem init_allowed : initCall.Allowed := by
     decide +kernel
   · change 0 < (byteArrayReadU64 initData 1).toNat ∧ byteArrayReadU64 initData 1 ≤ byteArrayReadU64 initData 17 ∧
       2 ≤ (byteArrayReadU64 initData 25).toNat ∧ 1 ≤ (byteArrayReadU64 initData 33).toNat ∧
-      1 ≤ (byteArrayReadU64 initData 41).toNat ∧ (byteArrayReadU64 initData 41).toNat ≤ 1024
-    decide +kernel
+      1 ≤ (byteArrayReadU64 initData 41).toNat ∧ (byteArrayReadU64 initData 41).toNat ≤ 1024 ∧ _
+    refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+      by decide +kernel, ?_⟩
+    have old : initCall.realm.old = realmAcct := by
+      change (chain pid).acctOrEmpty gov = realmAcct
+      unfold Chain.acctOrEmpty
+      rw [chain, WitnessAuto.mkChain_accts]
+      rfl
+    have period : initCall.realm.before.votingPeriodSlots = 50 := by
+      change byteArrayReadU64 initCall.realm.old.data 40 = 50
+      rw [old]
+      decide +kernel
+    have delay : (byteArrayReadU64 initCall.ix 33).toNat = 1 := by
+      change (byteArrayReadU64 initData 33).toNat = 1
+      decide +kernel
+    have len : (byteArrayReadU64 initCall.ix 25).toNat = 100 := by
+      change (byteArrayReadU64 initData 25).toNat = 100
+      decide +kernel
+    rw [old, period, delay, len]
+    refine ⟨?_, ?_, by decide +kernel, by decide +kernel, by decide, by decide⟩
+    · change gov = byteArrayReadPubkey initData 81
+      decide +kernel
+    · change gov = byteArrayReadPubkey initData 49
+      decide +kernel
 
 /-- The config after `Init`: still being built, with no target. -/
 structure Built (a : ChainAcct) : Prop where
@@ -852,11 +879,12 @@ theorem afterSubmit (c : Chain) (slot : c.slot = 60) (w : World c 70000000) (cf 
     unfold Submit.paper
     rw [targetBefore, t.kind, oldReceipt]
   have added : d.added = 500 := by
-    unfold Submit.added Submit.to Submit.from Submit.seen
+    unfold Submit.added Submit.points Submit.cut Submit.to Submit.from Submit.seen
     rw [paper, cfgBefore, poolBefore, chkBefore, p.epoch, counted, cf.len, now]
     rw [show (0 : UInt64).toNat = 0 from rfl, show (0 : Nat) + 1 = 1 from rfl, start, stop,
       show (receiptOf 0 receiptAcct.data).shares = 1000 by decide +kernel,
       show (receiptOf 0 receiptAcct.data).queued = 0 by decide +kernel,
+      show (receiptOf 0 receiptAcct.data).asked = 0 by decide +kernel,
       show (receiptOf 0 receiptAcct.data).start = 0 by decide +kernel]
     decide
   have allowed : d.Allowed := by

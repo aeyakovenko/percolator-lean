@@ -1,7 +1,7 @@
 //! A DEX whose money is a token like USDC: 6 decimals, and its issuer can freeze accounts. `InitDex` takes such a mint
 //! only with `allowFreeze = 1`.
 use super::*;
-use crate::core_reward_tests::Reward;
+use crate::core_reward_tests::{Reward, STORY};
 use crate::buffer_pools_tests::{Kind, Pool};
 use crate::world::*;
 
@@ -49,7 +49,7 @@ fn a_pool_takes_it() {
 #[test]
 fn a_reward_sells_it_for_one_epoch() {
     let mut r = Reward::new_in(usdc_like());
-    for op in 0..=4 {
+    for op in STORY {
         r.step(op);
     }
     r.w.check();

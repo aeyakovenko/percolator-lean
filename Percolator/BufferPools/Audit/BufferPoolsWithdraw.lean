@@ -139,7 +139,8 @@ def Due : Prop :=
   0 < d.shares ∧ d.shares ≤ d.receipt.before.shares.toNat ∧ d.receipt.before.shares.toNat ≤ d.total ∧
   (d.pool.before.cooldownSlots ≠ 0 →
     d.receipt.before.lastDepositSlot.toNat + d.pool.before.cooldownSlots.toNat ≤ d.c.slot.toNat) ∧
-  (d.waits → d.shares ≤ d.requested ∧ d.receipt.before.withdrawUnlockSlot ≤ d.c.slot)
+  (d.waits → d.shares ≤ d.requested ∧
+    d.receipt.before.withdrawRequestSlot.toNat + d.pool.before.withdrawDelaySlots.toNat ≤ d.c.slot.toNat)
 
 /-- Who may withdraw, and when. The least that you accept is at least 1. The state of the market and its price do not
     matter, and nobody else has to agree. -/
@@ -224,7 +225,7 @@ def Withdraw.ReceiptHasFewer : Prop := ∀ {kind} (d : Withdraw kind), d.ok →
   (d.waits → new.pendingWithdrawShares.toNat + d.shares = d.requested ∧
     new = { rest with
       pendingWithdrawShares := new.pendingWithdrawShares, exitCapPayout := new.exitCapPayout
-      withdrawUnlockSlot := if used then 0 else old.withdrawUnlockSlot } ∧
+      withdrawRequestSlot := if used then 0 else old.withdrawRequestSlot } ∧
     new.exitCapPayout.toNat = if used then 0 else
       old.exitCapPayout.toNat - d.shares * old.exitCapPayout.toNat / d.requested)
 

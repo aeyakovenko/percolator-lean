@@ -764,7 +764,7 @@ theorem applyRate_rate_cfg (d : ApplyRate) (h : d.ok) : RateKept d.pid d.c d.com
     simp_all only [inForce, ne_eq]
   have hpend :
     d.cfg.after.pendingMintActivateEpoch.toNat =
-      epochAt d.cfg.before d.c.slot + d.cfg.before.activationDelayEpochs.toNat :=
+      startAfter d.cfg.before (epochAt d.cfg.before d.c.slot) :=
     by
     have h_use := (applyRate_rate d h).2.2.1
     simp_all only [inForce, ne_eq]
@@ -772,6 +772,7 @@ theorem applyRate_rate_cfg (d : ApplyRate) (h : d.ok) : RateKept d.pid d.c d.com
     by
     have h_use := (applyRate_onlyIf d h).2.2.2.2.2.2.2.2.2.2.2.2.1
     simp_all only [inForce, ne_eq]
+  unfold startAfter at hpend
   simp_all only [inForce, ne_eq, rateIn, epochNow]
   (grind [RateKept, rateIn, inForce, epochNow])
 theorem applyRate_rate_op (d : ApplyRate) (program : d.pid ≠ systemProgId) (h : d.ok) (k : Pubkey) :
@@ -1156,8 +1157,9 @@ theorem pastBound_entry (dep : Deployment) (c a b : Chain) (cfg : Pubkey) (epoch
       Kept (configAt a cfg) (configAt b cfg) :=
     by
     have h_use := step_fixed (Rel := fun _ _ => True) (fun _ _ _ => trivial) dep hsame hnotSys a b e step cfg
-      (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial) pb.active
-    simp_all only [ne_eq, and_self]
+      (fun _ _ _ _ _ => trivial) (fun _ _ _ _ _ => trivial) CONFIG (.inl rfl) pb.active
+    obtain ⟨t, -, stays, record, -, kept⟩ := h_use
+    exact ⟨stays rfl ▸ record, (kept rfl).1⟩
   have hschedAB : SameSchedule (configAt a cfg) (configAt b cfg) :=
     by
     have h_use := kept_sameSchedule hfixed.2

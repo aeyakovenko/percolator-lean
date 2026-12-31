@@ -29,7 +29,7 @@ open Cancel LeanSVM.Verify.Query in
     check ((← Receipt.q.pendingWithdrawShares receipt) != 0) IErr.withdrawNotRequested
   compute := fun _ _ => return ()
   fields := fun _ _ slot _ => Receipt.set
-    [.pendingWithdrawShares 0, .withdrawUnlockSlot 0, .exitCapPayout 0, .startSlot slot]
+    [.pendingWithdrawShares 0, .withdrawRequestSlot 0, .exitCapPayout 0, .startSlot slot]
   event := fun _ slot _ => ⟨EVT_POOL_CANCEL_WITHDRAW, slot, 0, 0, 0⟩
 
 end Percolator.BufferPoolsModule

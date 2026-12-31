@@ -47,7 +47,7 @@ def Forfeit.OnlyAndAlwaysIfAllowed : Prop := Forfeit.ExactlyThisManyAccounts ∧
     one unit for each share that is left. So if only the 1,000 locked first shares are left, at most 1,000 units stay
     with them (`little_is_lost` in `Proofs/ForfeitPromises.lean`). -/
 def Forfeit.ReceiptIsEmpty : Prop := ∀ d : Forfeit, d.ok → d.receipt.after = { d.receipt.before with
-  shares := 0, minShares := 0, pendingWithdrawShares := 0, withdrawUnlockSlot := 0, exitCapPayout := 0 }
+  shares := 0, minShares := 0, pendingWithdrawShares := 0, withdrawRequestSlot := 0, exitCapPayout := 0 }
 
 /-- 3. The pool has exactly these shares fewer, and nothing else in it changes. So nobody else's part gets smaller. -/
 def Forfeit.PoolHasFewer : Prop := ∀ d : Forfeit, d.ok →

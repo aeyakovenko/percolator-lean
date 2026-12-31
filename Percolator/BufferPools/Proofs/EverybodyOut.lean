@@ -85,7 +85,7 @@ structure Fit (kind : PoolKind) (poolsDep : Pubkey) (c : Chain) (pool : Pubkey) 
     (receiptAt c l.receipt).lastDepositSlot.toNat + (poolAt c pool).cooldownSlots.toNat ≤ c.slot.toNat
   requested : (poolAt c pool).withdrawDelaySlots ≠ 0 →
     (receiptAt c l.receipt).pendingWithdrawShares = (receiptAt c l.receipt).shares ∧
-    (receiptAt c l.receipt).withdrawUnlockSlot ≤ c.slot
+    (receiptAt c l.receipt).withdrawRequestSlot.toNat + (poolAt c pool).withdrawDelaySlots.toNat ≤ c.slot.toNat
   asks : 0 < l.least.toNat ∧ l.least.toNat ≤ owed kind c pool l.receipt
   apart : ((metasFor c pool l).map (·.key)).Nodup
   receives : let p := poolAt c pool
@@ -226,7 +226,7 @@ theorem facts {d : Withdraw kind} (ready : Ready kind poolsDep c pool (l :: ls))
       unfold Withdraw.waits at waits
       rw [poolR] at waits
       obtain ⟨all, time⟩ := may.requested waits
-      refine ⟨?_, by rw [recR, chain]; exact time⟩
+      refine ⟨?_, by rw [recR, poolR, chain]; exact time⟩
       change d.shares ≤ d.receipt.before.pendingWithdrawShares.toNat
       rw [recR, all, shares]; exact Nat.le_refl _
   have allowed : d.Allowed := ⟨formed, lives, due, asksPos, enough⟩

@@ -57,17 +57,16 @@ end Request
 /-- 1. A request succeeds exactly when it is allowed. So only the owner can request, and nothing else can stop them. -/
 def Request.OnlyAndAlwaysIfAllowed : Prop := Request.ExactlyThisManyAccounts ∧ ∀ d : Request, d.ok ↔ d.Allowed
 
-/-- 2. The receipt holds the request, the slot at which the waiting time ends, and as a limit what the shares
-    are worth now. The withdrawal pays at most the limit: gains after the request go to the others, while losses until
-    the withdrawal are still yours. Everything else in the receipt stays, also the shares.
+/-- 2. The receipt holds the request, the slot in which it was asked, from which the waiting time counts, and as a limit
+    what the shares are worth now. The withdrawal pays at most the limit: gains after the request go to the others,
+    while losses until the withdrawal are still yours. Everything else in the receipt stays, also the shares.
     WARNING: "the others" are whoever holds shares when you withdraw, also somebody who deposits just before and so
     takes part of what you leave. -/
 def Request.IsQueued : Prop := ∀ d : Request, d.ok →
   let new := d.receipt.after
   new = { d.receipt.before with
     pendingWithdrawShares := d.amount
-    withdrawUnlockSlot := new.withdrawUnlockSlot, exitCapPayout := new.exitCapPayout } ∧
-  new.withdrawUnlockSlot.toNat = d.c.slot.toNat + d.pool.before.withdrawDelaySlots.toNat ∧
+    withdrawRequestSlot := d.c.slot, exitCapPayout := new.exitCapPayout } ∧
   new.exitCapPayout.toNat = d.worth
 
 /-- 3. Nothing else changes: no money moves, no program is called, and of the receipt only the data changes. It is still
@@ -101,10 +100,10 @@ def Cancel.Allowed (d : Cancel) : Prop :=
 def Cancel.OnlyAndAlwaysIfAllowed : Prop := Cancel.ExactlyThisManyAccounts ∧ ∀ d : Cancel, d.ok ↔ d.Allowed
 
 /-- 2. The request is gone, and a new one has to wait the full time again. `startSlot` becomes now: whoever cancels
-    loses the reward time that was not claimed yet, so collect from the Incentives program first. Shares, pool, owner and
-    the slot of the last deposit stay. -/
+    loses the reward time that was not claimed yet, so collect from the Incentives program first. Shares, pool, owner
+    and the slot of the last deposit stay. -/
 def Cancel.RequestIsGone : Prop := ∀ d : Cancel, d.ok → d.receipt.after = { d.receipt.before with
-  pendingWithdrawShares := 0, withdrawUnlockSlot := 0, exitCapPayout := 0
+  pendingWithdrawShares := 0, withdrawRequestSlot := 0, exitCapPayout := 0
   startSlot := d.c.slot }
 
 /-- 3. Nothing else changes: no money moves, no program is called, and of the receipt only the data changes. It is still

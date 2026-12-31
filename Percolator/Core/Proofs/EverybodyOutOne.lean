@@ -72,13 +72,13 @@ theorem nothing_locked {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) 
 
 /-! ### The call -/
 
-/-- The owner of `p` asks for all of its free money, to `to`. -/
+/-- The owner of `p` signs a withdrawal to `to` with this amount word. -/
 private def withdrawal {c : Chain} {dex p to : Pubkey} (pid : Pubkey) (order : TokenInOrder c dex)
-    (can : CanReceive c dex p to) : Withdraw.Call where
+    (can : CanReceive c dex p to) (word : UInt64) : Withdraw.Call where
   c := c
   pid := pid
   sg := [(portfolioAt c p).owner]
-  ix := ⟨⟨IxOp.withdrawCollateral :: u64ToLeBytes (portfolioAt c p).capital⟩⟩
+  ix := ⟨⟨IxOp.withdrawCollateral :: u64ToLeBytes word⟩⟩
   metas := [⟨dex, false⟩, ⟨p, true⟩, ⟨(portfolioAt c p).owner, false⟩, ⟨to, true⟩, ⟨(dexAt c dex).quoteMint, false⟩,
     ⟨vaultOf c dex, true⟩, ⟨splTokenProgId, false⟩]
   cpi := defaultCpiHandler
@@ -96,10 +96,21 @@ private def withdrawal {c : Chain} {dex p to : Pubkey} (pid : Pubkey) (order : T
   policy := defaultCpiHandler_satisfies_cpiPolicyNested _
   unlinked := unlinked_nil
 
-private theorem amount_is {c : Chain} {pid dex p to : Pubkey} (order : TokenInOrder c dex)
-    (can : CanReceive c dex p to) : (withdrawal pid order can).amount = (portfolioAt c p).capital :=
-  InitDex.word_back (withdrawal pid order can).start _ _ _ fun i small => match i, small with
+private theorem word_is {c : Chain} {pid dex p to : Pubkey} (order : TokenInOrder c dex)
+    (can : CanReceive c dex p to) (word : UInt64) : (withdrawal pid order can word).word = word :=
+  InitDex.word_back (withdrawal pid order can word).start _ _ _ fun i small => match i, small with
     | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl
+
+/-- The word that asks for all the free money: its number, or `ALL`. -/
+private theorem amount_is {c : Chain} {pid dex p to : Pubkey} (order : TokenInOrder c dex)
+    (can : CanReceive c dex p to) {word : UInt64}
+    (asks : word = (portfolioAt c p).capital ∨ word = Impl.Withdraw.ALL) :
+    (withdrawal pid order can word).amount = (portfolioAt c p).capital := by
+  unfold Withdraw.Call.amount
+  rw [word_is order can word]
+  split
+  · rfl
+  · next no => exact asks.resolve_right no
 
 /-- The vault holds the free money of each portfolio. -/
 private theorem covered {c : Chain} {pid dex vault p : Pubkey} (ready : Payable c pid dex vault)
@@ -111,23 +122,23 @@ private theorem covered {c : Chain} {pid dex vault p : Pubkey} (ready : Payable 
   omega
 
 private theorem works {c : Chain} {pid dex vault p to : Pubkey} (ready : Payable c pid dex vault)
-    (is : PortfolioOf c pid dex p) (closed : NoOpenPosition c p) (some_ : free c p ≠ 0)
-    (can : CanReceive c dex p to) (room : tokens c to + free c p < 2 ^ 64) :
-    (withdrawal pid ready.order can).ok := by
+    (is : PortfolioOf c pid dex p) (closed : NoOpenPosition c p)
+    (can : CanReceive c dex p to) (room : tokens c to + free c p < 2 ^ 64) {word : UInt64} (positive : 0 < word)
+    (asks : word = (portfolioAt c p).capital ∨ word = Impl.Withdraw.ALL) :
+    (withdrawal pid ready.order can word).ok := by
   have covered := covered ready is
   obtain ⟨dexIs, rfl, sane, -, usable, lives, address, order⟩ := ready
   obtain ⟨locked, margin⟩ := nothing_locked sane is closed
-  have amount := amount_is (pid := pid) order can
-  have writable : ∀ k ∈ [p, to, vaultOf c dex], metaIsWritable (withdrawal pid order can).metas k = true := by
+  have amount := amount_is (pid := pid) order can asks
+  have writable : ∀ k ∈ [p, to, vaultOf c dex], metaIsWritable (withdrawal pid order can word).metas k = true := by
     intro k member
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl | rfl
     all_goals simp [metaIsWritable, withdrawal]
-  have positive : 0 < (portfolioAt c p).capital := UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero some_)
   refine Withdraw.worksWithoutPositions _ ⟨can.differ, Nat.le_refl 9, writable p (by simp), writable to (by simp),
     writable (vaultOf c dex) (by simp), ⟨sane.2.2.2 dex (.inl ⟨rfl, dexIs⟩), dexIs⟩,
     ⟨sane.2.2.2 p (.inr (.inr is)), is.1, is.2.1, is.2.2.1⟩, is.2.2.2, rfl, List.mem_singleton.mpr rfl, rfl, rfl, rfl,
-    can.lives.1, lives, amount ▸ positive, amount ▸ UInt64.le_refl _, ?_⟩ ⟨?_, address_ready address⟩ ?_ margin
+    can.lives.1, lives, (word_is (pid := pid) order can word).symm ▸ positive, amount ▸ UInt64.le_refl _, ?_⟩ ⟨?_, address_ready address⟩ ?_ margin
   · unfold Withdraw.Call.stays
     rw [amount]
     change (portfolioAt c p).capital.toNat - (portfolioAt c p).capital.toNat +
@@ -176,21 +187,29 @@ private theorem sizes_stay {d : Withdraw.Call} (ok : d.ok)
   · exact vault ▸ moved.sourceBytes.2.1
   rw [others k pfl dest vault]
 
-/-- One owner leaves, and the chain is as ready for the next one as before. -/
-theorem one_leaves {c : Chain} {pid dex vault p to : Pubkey} (ready : Payable c pid dex vault)
-    (is : PortfolioOf c pid dex p) (closed : NoOpenPosition c p) (some_ : free c p ≠ 0)
-    (can : CanReceive c dex p to) (room : tokens c to + free c p < 2 ^ 64) :
+/-- One owner takes out all the free money, with the number or with `ALL`, and the chain is as ready for the next
+call as before. -/
+theorem takes_all {c : Chain} {pid dex vault p to : Pubkey} (ready : Payable c pid dex vault)
+    (is : PortfolioOf c pid dex p) (closed : NoOpenPosition c p)
+    (can : CanReceive c dex p to) (room : tokens c to + free c p < 2 ^ 64) {word : UInt64} (positive : 0 < word)
+    (asks : word = (portfolioAt c p).capital ∨ word = Impl.Withdraw.ALL) :
     ∃ d : Withdraw.Call, d.c = c ∧ d.pid = pid ∧ d.dex.key = dex ∧ d.pfl.key = p ∧ d.dest.key = to ∧
       d.sg = [(portfolioAt c p).owner] ∧ d.amount = (portfolioAt c p).capital ∧ d.ok ∧
       Payable d.after pid dex vault ∧ d.after.slot = c.slot ∧
       tokens d.after to = tokens c to + free c p ∧ tokens d.after vault + free c p = tokens c vault ∧
       portfolioAt d.after p = { portfolioAt c p with capital := 0, bankrupt := 0 } ∧ positions d.after p = positions c
           p ∧
-      ∀ k, k ≠ p → k ≠ to → k ≠ vault → d.after.acctOrEmpty k = c.acctOrEmpty k := by
-  have ok := works ready is closed some_ can room
-  have amount := amount_is (pid := pid) ready.order can
+      (∀ k, k ≠ p → k ≠ to → k ≠ vault → d.after.acctOrEmpty k = c.acctOrEmpty k) ∧
+      d.ix = ⟨⟨IxOp.withdrawCollateral :: u64ToLeBytes word⟩⟩ ∧
+      d.metas = [⟨dex, false⟩, ⟨p, true⟩, ⟨(portfolioAt c p).owner, false⟩, ⟨to, true⟩,
+        ⟨(dexAt c dex).quoteMint, false⟩, ⟨vaultOf c dex, true⟩, ⟨splTokenProgId, false⟩] := by
+  have ok := works ready is closed can room positive asks
+  have amount := amount_is (pid := pid) ready.order can asks
   obtain ⟨dexIs, rfl, sane, backed, usable, lives, address, order⟩ := ready
-  generalize same : withdrawal pid order can = d at ok amount
+  have data : (withdrawal pid order can word).ix = ⟨⟨IxOp.withdrawCollateral :: u64ToLeBytes word⟩⟩ := rfl
+  have passed : (withdrawal pid order can word).metas = [⟨dex, false⟩, ⟨p, true⟩, ⟨(portfolioAt c p).owner, false⟩,
+    ⟨to, true⟩, ⟨(dexAt c dex).quoteMint, false⟩, ⟨vaultOf c dex, true⟩, ⟨splTokenProgId, false⟩] := rfl
+  generalize same : withdrawal pid order can word = d at ok amount data passed
   have onChain : d.c = c ∧ d.pid = pid ∧ d.sg = [(portfolioAt c p).owner] := by
     subst same
     exact ⟨rfl, rfl, rfl⟩
@@ -230,7 +249,7 @@ theorem one_leaves {c : Chain} {pid dex vault p to : Pubkey} (ready : Payable c 
   have livesNow := vault.funded lives
   refine ⟨d, rfl, rfl, rfl, rfl, rfl, signs, amount, ok, ⟨?_, vaultNow, Withdraw.keepsSane d ok _ sane,
     Booked.balanced_keeps (List.nodup_cons.mpr ⟨List.not_mem_nil, .nil⟩) (Withdraw.theMoneyIsThere d ok funded).1
-      backed, ?_, livesNow, dexNow ▸ address, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, others⟩
+      backed, ?_, livesNow, dexNow ▸ address, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, others, data, by rw [vaultIs]; exact passed⟩
   · unfold DexOf at dexIs ⊢
     rwa [dexSame]
   · unfold Headline.VaultIsThere at usable_ ⊢
@@ -264,5 +283,20 @@ theorem one_leaves {c : Chain} {pid dex vault p to : Pubkey} (ready : Payable c 
     rw [UInt64.sub_self]
   · unfold positions
     exact congrArg _ (List.map_congr_left fun j small => legs j (List.mem_range.mp small))
+
+/-- One owner leaves, and the chain is as ready for the next one as before. -/
+theorem one_leaves {c : Chain} {pid dex vault p to : Pubkey} (ready : Payable c pid dex vault)
+    (is : PortfolioOf c pid dex p) (closed : NoOpenPosition c p) (some_ : free c p ≠ 0)
+    (can : CanReceive c dex p to) (room : tokens c to + free c p < 2 ^ 64) :
+    ∃ d : Withdraw.Call, d.c = c ∧ d.pid = pid ∧ d.dex.key = dex ∧ d.pfl.key = p ∧ d.dest.key = to ∧
+      d.sg = [(portfolioAt c p).owner] ∧ d.amount = (portfolioAt c p).capital ∧ d.ok ∧
+      Payable d.after pid dex vault ∧ d.after.slot = c.slot ∧
+      tokens d.after to = tokens c to + free c p ∧ tokens d.after vault + free c p = tokens c vault ∧
+      portfolioAt d.after p = { portfolioAt c p with capital := 0, bankrupt := 0 } ∧ positions d.after p = positions c
+          p ∧
+      ∀ k, k ≠ p → k ≠ to → k ≠ vault → d.after.acctOrEmpty k = c.acctOrEmpty k := by
+  obtain ⟨d, a, b, e, f, g, h, i, j, k, l, m, n, o, q, r, -, -⟩ :=
+    takes_all ready is closed can room (UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero some_)) (.inl rfl)
+  exact ⟨d, a, b, e, f, g, h, i, j, k, l, m, n, o, q, r⟩
 
 end Percolator.Core.Proofs.EverybodyOut

@@ -113,7 +113,7 @@ theorem found {r : Reading} (flags : d.quote = true → d.adapter.before.flags &
       intro feed
       exact ⟨congrArg Prod.fst feed, (congrArg (·.2.1) feed).symm, (congrArg (·.2.2) feed).symm⟩
   let a := d.adapter.before
-  refine ⟨⟨⟨side a d.quote, ⟨a.average, a.movedAt⟩⟩, a.ewmaAlphaBps, a.ewmaMaxDevBps, r⟩, ?_⟩
+  refine ⟨⟨⟨side a d.quote, a.average⟩, a.ewmaAlphaBps, a.ewmaMaxDevBps, r⟩, ?_⟩
   change (recordRead d.quote d.format d.c.unixTimestamp d.c.slot (reader d.quote d.format)).eval d.inputs = _
   unfold recordRead
   refine Query.query_bind.mpr ⟨_, rfl, ?_⟩
@@ -130,7 +130,7 @@ theorem found {r : Reading} (flags : d.quote = true → d.adapter.before.flags &
   refine Query.query_bind.mpr ⟨_, rfl, ?_⟩
   refine Query.query_bind.mpr ⟨(), Query.check_ok.mpr (decide_eq_true feed.2.2), ?_⟩
   refine Query.query_bind.mpr ⟨_, side_run d.quote d.inputs, ?_⟩
-  iterate 6 (refine Query.query_bind.mpr ⟨_, rfl, ?_⟩)
+  iterate 5 (refine Query.query_bind.mpr ⟨_, rfl, ?_⟩)
   exact Query.query_bind.mpr ⟨r, reads, rfl⟩
 end
 

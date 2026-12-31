@@ -291,7 +291,7 @@ theorem Tallied.ours {dep : Deployment} {c₀ a b : Chain} {ms : List TxAccMeta}
     · have was := others k q here (by rw [pid, stop]; exact seen)
       rw [pid, start] at was
       exact keep was rfl rfl rfl
-  · rcases change.proposal seen with ⟨p, was, moved⟩ | ⟨_, _, -, -, -, -, -, -, none⟩
+  · rcases change.proposal seen with ⟨p, was, moved⟩ | ⟨_, _, -, -, -, -, -, -, none, -⟩
     · exact keep was moved.content.1 moved.content.2.1 (same k p q was seen)
     · exact new none
 

@@ -194,7 +194,7 @@ theorem rateOk {c : Chain} (h : Start c) (fits : AgaveTxBounds c (rateMetas rate
     · unfold applyDeadline
       rw [prop, cfg, h.voting.delay, h.cfg.len]; decide +kernel
     · unfold epochAt
-      rw [cfg, h.voting.delay, h.cfg.len, h.cfg.gen, now]; decide
+      unfold startAfter; rw [cfg, h.voting.delay, h.cfg.len, h.cfg.gen, now]; decide
     · rw [prop]; decide +kernel
     · rw [prop]; decide +kernel
     · rw [cfg, h.voting.nothing, prop]; decide +kernel
@@ -241,13 +241,14 @@ theorem weightOk {c : Chain} (h : Start c)
     · rw [cfg, h.cfg.gen, now]; decide
     · unfold applyDeadline
       rw [prop, cfg, h.voting.delay, h.cfg.len]; decide +kernel
-    · rw [epoch, cfg, h.voting.delay]; decide
+    · unfold startAfter; rw [epoch, cfg, h.voting.delay]; decide
     · rw [prop]; decide +kernel
     · rw [prop]; decide +kernel
     · change targetKey = d.prop.before.targetKey
       rw [prop]; decide +kernel
     · rw [held, cfg, h.voting.reserve]; decide
-    · rw [held, epoch, cfg, h.voting.reserve, h.voting.delay, target, h.voting.still, h.voting.active, prop]
+    · unfold startAfter; rw [held, epoch, cfg, h.voting.reserve, h.voting.delay, target,
+        h.voting.still, h.voting.active, prop]
       rw [show ∀ x, inForce 10000 x 0 0 = 10000 from fun x => by simp [inForce]]
       decide +kernel
     · rw [target, h.voting.none]
@@ -483,7 +484,7 @@ theorem addOk {c : Chain} {money : UInt64} (h : Addable 1 c money)
     · rw [cfg, h.gen, now]; decide
     · unfold applyDeadline
       rw [prop, cfg, h.delay, h.len]; decide +kernel
-    · unfold epochAt
+    · unfold startAfter epochAt
       rw [cfg, h.delay, h.len, h.gen, now]; decide
   have amount : missing d.c.rent d.target IncentiveTarget.size ≤ 10000000 := cheap h.rent _ _ (by decide +kernel)
   have can : CanPay d.payer (missing d.c.rent d.target IncentiveTarget.size) := by
@@ -500,7 +501,7 @@ structure Proposals (passed : UInt8) (c : Chain) : Prop where
   rate : c.acctOrEmpty rateProp = propAcct rateProp 1 SET_RATE rewarded 5000
   weight : c.acctOrEmpty weightProp = propAcct weightProp 1 SET_WEIGHT targetKey 6000
   add : c.acctOrEmpty addProp = propAcct addProp passed ADD_TARGET rewarded2 0
-  only : ∀ k, (c.acctOrEmpty k).owner = gov → k = rateProp ∨ k = weightProp ∨ k = addProp
+  only : ∀ k, IsGovProposal c gov k → k = rateProp ∨ k = weightProp ∨ k = addProp
 
 theorem unchanged (a : GovProposal) : SameProposal a a := ⟨by cases a; rfl, Nat.le_refl _, .inl rfl⟩
 
@@ -510,9 +511,9 @@ theorem keeps {before after : UInt8} {c c' : Chain} (h : Proposals before c) (h'
     (step : (before = 1 ∧ after = 1) ∨ (before = 1 ∧ after = 2) ∨ (before = 2 ∧ after = 2)) :
     GovernanceKeeps gov c c' := by
   have one : ∀ k, IsGovProposal c gov k → k = rateProp ∨ k = weightProp ∨ k = addProp :=
-    fun k is => h.only k is.2.1
+    h.only
   have one' : ∀ k, IsGovProposal c' gov k → k = rateProp ∨ k = weightProp ∨ k = addProp :=
-    fun k is => h'.only k is.2.1
+    h'.only
   have same : ∀ k, k = rateProp ∨ k = weightProp ∨ k = addProp →
       SameProposal (govProposalAt c k) (govProposalAt c' k) := by
     intro k which
@@ -604,10 +605,11 @@ theorem vetoed_step (c : Chain) (passed : c.acctOrEmpty addProp = propAcct addPr
       · cases Option.some.inj (was.symm.trans found)
         exact absurd owned other
 
-/-- At the start of the longer histories, only the proposals are the Governance program's. -/
+/-- At the start of the longer histories, the only proposals of the Governance program are these three. -/
 theorem Start.proposals {c : Chain} (h : Start c) : Proposals 1 c := by
   refine ⟨h.atStart rateProp (by decide), h.atStart weightProp (by decide), h.atStart addProp (by decide),
-    fun k owned => ?_⟩
+    fun k is => ?_⟩
+  have owned := is.2.1
   by_cases touched : k ∈ [cfgKey, targetKey, chkKey, poolKey, user]
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at touched
     rcases touched with rfl | rfl | rfl | rfl | rfl
@@ -622,22 +624,24 @@ theorem Start.proposals {c : Chain} (h : Start c) : Proposals 1 c := by
     · obtain ⟨l, is, -⟩ := h.world.money
       rw [is] at owned
       exact absurd owned (show systemProgId ≠ gov by decide)
-  · rw [h.atStart k touched] at owned
-    unfold Chain.acctOrEmpty chain at owned
-    rw [WitnessAuto.mkChain_accts] at owned
+  · have sized := is.2.2.1
+    rw [h.atStart k touched] at owned sized
+    unfold Chain.acctOrEmpty chain at owned sized
+    rw [WitnessAuto.mkChain_accts] at owned sized
     cases found : (cfgAcct pid :: others).find? (fun a => a.key == k) with
     | none =>
       rw [found] at owned
       exact absurd owned (show Pubkey.zero ≠ gov by decide)
     | some a =>
-      rw [found] at owned
+      rw [found] at owned sized
       have member := List.mem_of_find?_eq_some found
       have key : a.key = k := eq_of_beq (List.find?_some (p := fun a : ChainAcct => a.key == k) found)
       simp only [others, List.mem_cons, List.not_mem_nil, or_false] at member
-      rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+      rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       all_goals
-        dsimp only at owned
+        dsimp only at owned sized
         first
+        | exact absurd sized (by decide +kernel)
         | (subst key; first | exact .inl rfl | exact .inr (.inl rfl) | exact .inr (.inr rfl))
         | exact absurd owned (by decide)
 
@@ -647,11 +651,12 @@ theorem Proposals.same {passed : UInt8} {c c' : Chain} (h : Proposals passed c) 
     (free : ∀ k ∈ keys, (c'.acctOrEmpty k).owner ≠ gov)
     (apart : rateProp ∉ keys ∧ weightProp ∉ keys ∧ addProp ∉ keys) : Proposals passed c' := by
   refine ⟨(out _ apart.1).trans h.rate, (out _ apart.2.1).trans h.weight, (out _ apart.2.2).trans h.add,
-    fun k owned => ?_⟩
+    fun k is => ?_⟩
   by_cases changed : k ∈ keys
-  · exact absurd owned (free k changed)
-  · rw [out k changed] at owned
-    exact h.only k owned
+  · exact absurd is.2.1 (free k changed)
+  · unfold IsGovProposal at is
+    rw [out k changed] at is
+    exact h.only k is
 
 /-- A target is added. The realm vetoes the proposal that added it, anyone sends `VetoAdd` with that same proposal, and
 the target is gone. The same proposal cannot add it again, although its address is free. The premise of
@@ -734,12 +739,12 @@ theorem targetOnce : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reach
   have vprop : v.prop.old = propAcct addProp 2 ADD_TARGET rewarded2 0 := wprop
   have vpropRead : v.prop.before = GovProposal.readBytes (propAcct addProp 2 ADD_TARGET rewarded2 0).data := by
     rw [← vprop]; rfl
-  have pendingAt : d.target.after.pendingActivateEpoch.toNat = 1 := by
+  have pendingAt : d.target.after.pendingActivateEpoch.toNat = 2 := by
     rw [from_]
-    unfold epochAt
+    unfold startAfter epochAt
     rw [before, h.cfg.gen, h.cfg.len, h.voting.delay, show d.c.slot = 10 from h.slot]
     decide
-  have pendingIs : d.target.after.pendingActivateEpoch = 1 := UInt64.toNat.inj pendingAt
+  have pendingIs : d.target.after.pendingActivateEpoch = 2 := UInt64.toNat.inj pendingAt
   have heldNone : reserved d.target.after.activeWeight d.target.after.pendingWeight
       d.target.after.pendingActivateEpoch = 0 := by
     have value : d.target.after.pendingWeight = 0 := by
@@ -781,7 +786,7 @@ theorem targetOnce : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reach
     · unfold epochAt
       rw [vtarget, vcfg, vslot, pendingAt, cfgFields]
       change (_ - (cfgOf (c.acctOrEmpty cfgKey)).genesisSlot.toNat) /
-        (cfgOf (c.acctOrEmpty cfgKey)).epochLenSlots.toNat < 1
+        (cfgOf (c.acctOrEmpty cfgKey)).epochLenSlots.toNat < 2
       rw [h.cfg.gen, h.cfg.len]; decide
     · rw [vtarget, vpropRead]
       refine propId.trans ?_
@@ -881,11 +886,12 @@ theorem targetOnce : ∃ (d₁ d₂ : AddTarget) (between : List TxEntry), Reach
     · rw [show (d.committed.acctOrEmpty target2).owner = pid from new.2.1]
       decide
   have p3 : Proposals 2 w := by
-    refine ⟨(wsame _ (by decide)).trans p2.rate, (wsame _ (by decide)).trans p2.weight, wprop, fun k owned => ?_⟩
+    refine ⟨(wsame _ (by decide)).trans p2.rate, (wsame _ (by decide)).trans p2.weight, wprop, fun k proposal => ?_⟩
     by_cases is : k = addProp
     · exact .inr (.inr is)
-    · rw [wsame k is] at owned
-      exact p2.only k owned
+    · unfold IsGovProposal at proposal
+      rw [wsame k is] at proposal
+      exact p2.only k proposal
   have p4 : Proposals 2 v.committed := by
     refine p3.same [cfgKey, target2, user] vout (fun k changed => ?_) (by decide)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at changed
@@ -1006,6 +1012,7 @@ structure Good (p : Person) : Prop where
   holder : byteArrayReadPubkey p.paper.data 40 = p.owner
   shares : (receiptOf 0 p.paper.data).shares = 1000
   queued : (receiptOf 0 p.paper.data).queued = 0
+  asked : (receiptOf 0 p.paper.data).asked = 0
   start : (receiptOf 0 p.paper.data).start = 0
 
 theorem oneGood : Good one := by
@@ -1103,8 +1110,13 @@ theorem submitAt {c : Chain} {total score counted lo add : Nat} {p : Person} (wh
       show (0 : Nat) + 1 = 1 from rfl, stop]
     decide
   have added : d.added = add := by
-    unfold Submit.added
-    rw [fromIs, toIs, paper_, cfgBefore, r.cfg.len, good.shares, good.queued]
+    have cutIs : d.cut = min lo 80 := by
+      unfold Submit.cut
+      rw [fromIs, toIs, paper_, good.asked, Nat.max_zero]
+    have none : min lo 80 - lo = 0 ∧ 80 - min lo 80 = 80 - lo := by omega
+    unfold Submit.added Submit.points
+    rw [fromIs, toIs, cutIs, paper_, cfgBefore, r.cfg.len, good.shares, good.queued, none.1, none.2, Nat.mul_zero,
+      Nat.zero_div, Nat.zero_add]
     exact amount
   have allowed : d.Allowed := by
     refine ⟨distinct, rfl, by change (bytes [2, 0]).size = 2; decide +kernel,

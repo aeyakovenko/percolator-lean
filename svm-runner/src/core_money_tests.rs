@@ -26,6 +26,30 @@ fn money_in_and_out() {
     assert_eq!(token_amount(&w.svm, &w.vault), 50 * U);
 }
 
+/// A stranger who pays into your portfolio does not stop you from closing it: the amount "all" takes what they paid too.
+#[test]
+fn a_payment_by_a_stranger_does_not_stop_a_close() {
+    let mut w = World::new();
+    let ann = w.owner(100 * U);
+    let sol = |w: &World| w.svm.get_account(&ann.kp.pubkey()).unwrap().lamports;
+    // both ways are fixed before the stranger pays
+    let close = w.close_portfolio_ix(ann.pfl, ann.kp.pubkey());
+    let take = |w: &World, amount| w.pay_ix(WITHDRAW, ann.pfl, ann.kp.pubkey(), ann.tok, amount);
+    let (by_amount, all) = ([take(&w, 100 * U), close.clone()], [take(&w, u64::MAX), close]);
+    w.donate(DEPOSIT, ann.pfl, 1);
+    w.send_all(&by_amount, &[&ann.kp]).expect_err("the stranger's money is left");
+    let (before, rent) = (sol(&w), w.svm.get_account(&ann.pfl).unwrap().lamports);
+    w.send_all(&all, &[&ann.kp]).unwrap();
+    assert_eq!((token_amount(&w.svm, &ann.tok), sol(&w)), (100 * U + 1, before + rent));
+    // "all" of nothing is a transfer of 0, and the same two calls close
+    let bea = w.owner(U);
+    w.withdraw(&bea, U).unwrap();
+    let both = [w.pay_ix(WITHDRAW, bea.pfl, bea.kp.pubkey(), bea.tok, u64::MAX),
+        w.close_portfolio_ix(bea.pfl, bea.kp.pubkey())];
+    w.send_all(&both, &[&bea.kp]).unwrap();
+    assert_eq!(token_amount(&w.svm, &bea.tok), U);
+}
+
 /// The price dies. Anybody ends the market, each pot goes to the one it belongs to, and the SOL of the account too.
 #[test]
 fn an_empty_market_ends() {

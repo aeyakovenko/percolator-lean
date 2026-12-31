@@ -59,7 +59,6 @@ open Setup LeanSVM.Verify.Query in
 @[inline] def setupRead : Query (Fin 10) 33 SetupRead := do
   check (← same (.field market Percolator.Rec.Market.dexOff) (.account dex)) RErr.mktMismatch
   check (← same (.field dex Percolator.Rec.Dex.quoteMintOff) (.account quoteMint)) RErr.mintMismatch
-  check (← same (.field market Percolator.Rec.Market.rewardRecipientOff) (.account authority)) RErr.recipientBad
   emptyVault quoteVault quoteMint
   emptyVault targetEscrow targetMint
   let quoteMark ← tag quoteVault 109
@@ -94,7 +93,7 @@ open LeanSVM.Verify.Query in
   Scalar.require (1 ≤ a.minBatch && a.minBatch ≤ 4611686018427) PErr.invalidParams
   Scalar.require (1 ≤ a.minRate && a.minRate ≤ a.rate && a.rate ≤ MAX_RATE_E6) PErr.invalidParams
 
-/-- The whole config record, all 336 bytes: what is not named here is written as zero. -/
+/-- The whole config record, all 328 bytes: what is not named here is written as zero. -/
 @[inline] def setupWrites (bump : UInt8) (a : SetupRead) : Writes :=
   Writes.putU8sInWord RewOff.magic 0x52 0x45 0x57 0x4D bump a.quoteDecimals 0 0 <|
   .putPubkey RewOff.percProg a.coreKey <| .putPubkey RewOff.dex a.dexKey <|
@@ -106,9 +105,8 @@ open LeanSVM.Verify.Query in
   .put RewOff.epochSlots a.epochSlots <| .put RewOff.minBatchQuote a.minBatch <|
   .put RewOff.reserveRateE6 a.rate <|
   /- epoch number and the running sums -/
-  .put 288 0 <| .put 296 0 <| .put 304 0 <| .put 312 0 <|
-  .put RewOff.marketId a.marketId <|
-  .put RewOff.minRateE6 a.minRate .nil
+  .put 288 0 <| .put 296 0 <| .put RewOff.minRateE6 a.minRate <| .put 312 0 <|
+  .put RewOff.marketId a.marketId .nil
 
 open Setup in
 /-- The reward authority: the canonical address for `["rewm", config]`. -/

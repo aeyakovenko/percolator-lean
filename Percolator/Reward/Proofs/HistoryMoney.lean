@@ -1,11 +1,11 @@
 import Percolator.MintStays
 import Percolator.Reward.Proofs.HistoryMoneyOps
-import Percolator.Reward.Proofs.ClaimArrives
+import Percolator.Reward.Proofs.CollectPromises
 
 /-!
 # Percolator.Reward.Proofs.HistoryMoney
 
-`InitReward`, `StartEpoch`, what other programs do and the passing of time keep the money of every reward in order, so
+`InitReward`, `StartEpoch`, `Collect`, what other programs do and the passing of time keep the money of every reward in order, so
 histories do: `VaultCoversDebts` and `EscrowHoldsBids`, and with them all sentences about histories.
 -/
 set_option autoImplicit false
@@ -23,7 +23,7 @@ theorem record_rest (bump q : UInt8) (core dex market quoteMint quoteVault targe
     (epochSlots minBatch rate marketId minRate : UInt64) :
     let r := Reward.Rec.Reward.readBytes ⟨(Audit.InitReward.record bump q core dex market quoteMint quoteVault
       targetMint targetEscrow epochSlots minBatch rate marketId minRate).toArray⟩
-    r.pdaBump = bump ∧ r.targetMint = targetMint ∧ r.activeQuote = 0 ∧ r.rollover = 0 ∧ r.pendingClaims = 0 := by
+    r.pdaBump = bump ∧ r.targetMint = targetMint ∧ r.activeQuote = 0 ∧ r.pendingClaims = 0 := by
   intro r
   have l32 : ∀ v : UInt32, (u32ToLeBytes v).length = 4 := fun _ => rfl
   have l8 : ([bump, q, 0, 0] : List UInt8).length = 4 := rfl
@@ -31,8 +31,8 @@ theorem record_rest (bump q : UInt8) (core dex market quoteMint quoteVault targe
   have l64 : ∀ v : UInt64, (u64ToLeBytes v).length = 8 := fun _ => rfl
   have each : ∀ b : ByteArray, let r := Reward.Rec.Reward.readBytes b
       r.pdaBump = byteArrayRead b 4 ∧ r.targetMint = byteArrayReadPubkey b 168 ∧
-      r.activeQuote = byteArrayReadU64 b 296 ∧ r.rollover = byteArrayReadU64 b 304 ∧
-      r.pendingClaims = byteArrayReadU64 b 312 := fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩
+      r.activeQuote = byteArrayReadU64 b 296 ∧ r.pendingClaims = byteArrayReadU64 b 312 :=
+    fun _ => ⟨rfl, rfl, rfl, rfl⟩
   have zero (l : List UInt8) (o : Nat) (zeros : ∀ i, i < 8 → l.getD (o + i) 0 = 0) :
       byteArrayReadU64 ⟨l.toArray⟩ o = 0 := by
     have at_ (i : Nat) (small : i < 8) : byteArrayRead ⟨l.toArray⟩ (o + i) = 0 :=
@@ -44,13 +44,13 @@ theorem record_rest (bump q : UInt8) (core dex market quoteMint quoteVault targe
       show byteArrayRead ⟨l.toArray⟩ (o + 4 + 2) = 0 from at_ 6 (by omega),
       show byteArrayRead ⟨l.toArray⟩ (o + 4 + 3) = 0 from at_ 7 (by omega)]
     rfl
-  obtain ⟨bumpAt, mintAt, activeAt, rolledAt, pendingAt⟩ := each ⟨(Audit.InitReward.record bump q core dex market
+  obtain ⟨bumpAt, mintAt, activeAt, pendingAt⟩ := each ⟨(Audit.InitReward.record bump q core dex market
     quoteMint quoteVault targetMint targetEscrow epochSlots minBatch rate marketId minRate).toArray⟩
   dsimp only [r]
-  rw [bumpAt, mintAt, activeAt, rolledAt, pendingAt]
+  rw [bumpAt, mintAt, activeAt, pendingAt]
   unfold Audit.InitReward.record
   simp only [List.append_assoc]
-  refine ⟨rfl, ?_, zero _ _ fun i small => ?_, zero _ _ fun i small => ?_, zero _ _ fun i small => ?_⟩
+  refine ⟨rfl, ?_, zero _ _ fun i small => ?_, zero _ _ fun i small => ?_⟩
   · simp (discharger := simp only [l32, l8, lpk, Nat.reduceSub, Nat.reduceLeDiff]) only
       [readPubkey_skip, l32, l8, lpk, Nat.reduceSub, readPubkey_head]
   all_goals
@@ -118,7 +118,7 @@ theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid
     rw [new.2]
   rw [← record] at fields rest
   obtain ⟨-, -, -, quoteMint, quoteVault, escrow⟩ := fields
-  obtain ⟨pdaBump, targetMint, active, rolled, pending⟩ := rest
+  obtain ⟨pdaBump, targetMint, active, pending⟩ := rest
   have isAuth : IsAuthority d.committed d.pid d.config.key d.authority.key := by
     unfold IsAuthority
     rw [pdaBump, LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes_eq_true_iff]
@@ -157,13 +157,13 @@ theorem init_money (d : Audit.InitReward.Call) (ok : d.ok) (start : Before d.pid
   · rw [escrow, targetMint]
     exact (Iff.of_eq (congrArg (fun a : ChainAcct => a.splIsNative ≠ 0) (own_ _ _ vaults.2.2.2.1))).trans
       vaults.2.2.2.2.2
-  · rw [pending, rolled, active]
+  · rw [pending, active]
     exact Nat.zero_le _
 
-/-! ### `StartEpoch` -/
+/-! ### `Collect` -/
 
-theorem start_linked (d : Audit.StartEpoch.Call) (ok : d.ok) :
-    RanLinked d.linked d.cpi StartEpoch.startEntry d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
+theorem collect_linked (d : Audit.Collect.Call) (ok : d.ok) :
+    RanLinked d.linked d.cpi Collect.collectRun d.c d.metas d.sg d.ix d.pid d.committed d.calls := by
   obtain ⟨post, run, accepted⟩ := ok
   have committed : d.committed = commitIx d.c d.metas d.sg post := by
     unfold Attempt.committed
@@ -171,30 +171,30 @@ theorem start_linked (d : Audit.StartEpoch.Call) (ok : d.ok) :
   have calls : d.calls = post.cpiCalls := by
     unfold Attempt.calls
     rw [Attempt.result_of_run _ run accepted]
-  rw [StartEpoch.dispatch_eq (st := d.start) d.fits rfl d.opcode.1 d.opcode.2] at run
-  unfold startEpochEntry at run
+  rw [Collect.dispatch_eq (st := d.start) d.fits rfl d.opcode.1 d.opcode.2] at run
+  unfold collectEntry at run
   have inner := (CheckedDispatch.exactly_ok (st := d.start) d.fits rfl run (by decide)).2
-  rw [StartEpoch.handle_eq] at inner
+  rw [Collect.handle_eq] at inner
   exact ⟨d.start, post, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, d.policy, d.unlinked, inner,
     committed, calls.symm⟩
 
-/-- The two records written, the core called: `c₁` is the chain at the call. -/
-theorem start_called {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (inv : Inv d.pid d.c)
-    (good : CalleeKeepsTokenRule dep d.c.rent d.cpi) : ∃ c₁ writes, Wrote d.c c₁ d.pid writes ∧
-      (∀ p ∈ writes, p.1 = d.config.key ∨ p.1 = d.epoch.key) ∧
+/-- Nothing written, the core called: `c₁` is the chain at the call. -/
+theorem collect_called {dep : Deployment} (d : Audit.Collect.Call) (ok : d.ok) (inv : Inv d.pid d.c)
+    (good : CalleeKeepsTokenRule dep d.c.rent d.cpi) : ∃ c₁ : Chain, (∀ k, c₁.acctOrEmpty k = d.c.acctOrEmpty k) ∧
+      c₁.rent = d.c.rent ∧
       ((∀ k, d.committed.acctOrEmpty k = c₁.acctOrEmpty k) ∨
         ∃ made, d.calls = [made] ∧ TokensRuled dep made c₁ d.committed) := by
-  have allowed := StartEpoch.onlyIf.1 d ok
-  have claims := StartEpoch.claimsWhatAccrued d ok
+  have allowed := Collect.onlyIf.1 d ok
+  have claims := Collect.claimsWhatAccrued d ok
   have other : d.core.key ≠ d.pid := by
     rw [allowed.accounts.1]
-    exact ((inv d.config.key).2 ⟨allowed.config.1.2.1, allowed.config.1.2.2⟩).core
-  obtain ⟨x, a, b, r⟩ := StartEpoch.ran d ok
-  obtain ⟨count, v, new, -, -, kept⟩ := Handler.ran_signed_tokens (d := dep) (fun _ => StartEpoch.startChecks)
-    (fun _ => StartEpoch.start_safe _) (fun _ => StartEpoch.start_bounded _) StartEpoch.claim_sized
-    (unsigned := fun _ _ _ => rfl) d.fits (start_linked d ok) good
+    exact ((inv d.config.key).2 ⟨allowed.config.2.1, allowed.config.2.2⟩).core
+  obtain ⟨x, a, b, r⟩ := Collect.ran d ok
+  obtain ⟨count, v, new, -, -, kept⟩ := Handler.ran_signed_tokens (d := dep) (fun _ now => (collect now).toVerifiedHandlerN)
+    (fun _ => Collect.safe _) (fun _ => Collect.bounded _) Collect.claim_sized
+    (unsigned := fun _ _ _ => rfl) d.fits (collect_linked d ok) good
   have inputs := r.isInputs count
-  have slot : x.key claimCall.progSlot = d.core.key := r.named.core
+  have slot : x.key collectCall.progSlot = d.core.key := r.named.core
   have builtin : ∀ made ∈ d.calls, ∃ op, made.data.head? = some op ∧ op ∉ modelledTokenOps ∧
       op.toUInt32 ∉ modelledSystemOps := fun made member => by
     split at claims
@@ -205,17 +205,18 @@ theorem start_called {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) 
     subst member
     exact ⟨IxOp.claimReward, by rw [data]; rfl, by decide, by decide⟩
   obtain ⟨c₁, wrote, done⟩ := kept (inputs ▸ slot.symm ▸ other) (fun _ => builtin)
-  rw [← inputs] at wrote
-  refine ⟨c₁, _, wrote, fun p member => ?_, done.imp And.right id⟩
-  obtain ⟨i, rfl⟩ := (List.mem_ofFn ..).mp member
-  match i with
-  | 0 => exact .inl r.named.config
-  | 1 => exact .inr r.named.epoch
+  exact ⟨c₁, fun k => wrote.others k (by simp), congrArg (·.2.2) wrote.sysvars, done.imp And.right id⟩
 
-/-- What a call for another reward does to an account that this reward's address holds: the callee gets the other
-reward's signature, and nobody can give it this one's. -/
-theorem start_call {dep : Deployment} {m : Nat} (d : Audit.StartEpoch.Call) (ok : d.ok) (inv : Inv d.pid d.c)
-    (program : d.pid ≠ splTokenProgId) (good : CalleeKeepsTokenRule dep d.c.rent d.cpi) {auth mint : Pubkey}
+/-- The claim address that signs is not the vault authority of a reward. -/
+theorem claim_not_authority (d : Audit.Collect.Call) (ok : d.ok) {cfg auth : Pubkey}
+    (own : OwnAuthority d.c d.pid cfg) (is : IsAuthority d.c d.pid cfg auth) : d.authority.key ≠ auth := fun same =>
+  have allowed := Collect.onlyIf.1 d ok
+  own.2 d.config.key auth allowed.config is (same ▸ allowed.authority)
+
+/-- What the call of a `Collect` does to an account that a reward's address holds: the callee gets the claim
+address's signature, and nobody can give it the vault authority's. -/
+theorem collect_call {dep : Deployment} {m : Nat} (d : Audit.Collect.Call) (ok : d.ok) (inv : Inv d.pid d.c)
+    (good : CalleeKeepsTokenRule dep d.c.rent d.cpi) {auth mint : Pubkey}
     (notTheirs : d.authority.key ≠ auth) (external : ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns auth)
     (pda : dep.isOffCurve auth ∧ dep.isProgPda auth)
     (ours : auth ≠ systemProgId ∧ auth ≠ incineratorId) (noMultisig : ¬ MultisigShaped (d.c.acctOrEmpty auth))
@@ -224,64 +225,27 @@ theorem start_call {dep : Deployment} {m : Nat} (d : Audit.StartEpoch.Call) (ok 
       Grows m (d.c.acctOrEmpty k) (d.committed.acctOrEmpty k)) ∧
     (NobodyCanFreeze (d.c.acctOrEmpty mint) →
       (d.committed.acctOrEmpty k).splState = (d.c.acctOrEmpty k).splState) := by
-  have allowed := StartEpoch.onlyIf.1 d ok
-  have claims := StartEpoch.claimsWhatAccrued d ok
-  obtain ⟨c₁, writes, wrote, named, done⟩ := start_called d ok inv good
-  have records (k : Pubkey) (notConfig : k ≠ d.config.key) (notEpoch : k ≠ d.epoch.key) :
-      c₁.acctOrEmpty k = d.c.acctOrEmpty k := by
-    refine wrote.others k fun listed => ?_
-    obtain ⟨p, member, rfl⟩ := List.mem_map.mp listed
-    exact (named p member).elim notConfig notEpoch
-  have free := records k (outside_keys held program allowed.config.1.2.1) (outside_keys held program allowed.blank.2.1)
+  have claims := Collect.claimsWhatAccrued d ok
+  obtain ⟨c₁, atCall, rentSame, done⟩ := collect_called d ok inv good
   rcases done with same | ⟨made, calls, ⟨⟨signers, signs, rules⟩, -⟩⟩
-  · rw [(same k).trans free]
+  · rw [(same k).trans (atCall k)]
     exact ⟨fun _ => .same rfl, fun _ => rfl⟩
-  have rule := (rules k).account (free ▸ held.token)
-  rw [free] at rule
-  have rentSame : c₁.rent = d.c.rent := congrArg (·.2.2) wrote.sysvars
+  have rule := (rules k).account ((atCall k).symm ▸ held.token)
+  rw [atCall k] at rule
   rw [rentSame] at rule
   suffices unsigned : ¬ Authorizes c₁.acctOrEmpty signers (d.c.acctOrEmpty k).splOwner by
     refine ⟨fun low mint' _ held' => Grows.rule rule unsigned (held.owner.symm ▸ ours) low mint' _ held', fun none_ =>
       state_of_rule rule unsigned (held.owner.symm ▸ ours) held.noDelegate held.noClose ?_⟩
-    rw [held.mint_, records mint (fun h => ?_) fun h => ?_]
-    · exact none_
-    · subst h
-      exact program (allowed.config.1.2.1.symm.trans none_.1)
-    · subst h
-      exact program (allowed.blank.2.1.symm.trans none_.1)
+    rw [held.mint_, atCall mint]
+    exact none_
   intro authorized
   rw [held.owner] at authorized
   rcases authorized with listed | multisig
   rotate_left
-  · -- the handler writes only its config and epoch, which keep their sizes, and neither is a multisig's size
-    refine noMultisig ?_
-    have shaped := multisig
-    have shape : (c₁.acctOrEmpty auth).owner = (d.c.acctOrEmpty auth).owner ∧
-        (c₁.acctOrEmpty auth).data.size = (d.c.acctOrEmpty auth).data.size := by
-      by_cases written : ∃ p ∈ writes, p.1 = auth
-      rotate_left
-      · have same : c₁.acctOrEmpty auth = d.c.acctOrEmpty auth := wrote.others auth fun listed => by
-          obtain ⟨p, member, is⟩ := List.mem_map.mp listed
-          exact written ⟨p, member, is⟩
-        rw [same]
-        exact ⟨rfl, rfl⟩
-      obtain ⟨p, member, is⟩ := written
-      have there : (d.c.acctOrEmpty auth).data.size ≠ 0 := by
-        rcases named p member with h | h
-        · rw [← is, h, show (d.c.acctOrEmpty d.config.key).data.size = _ from allowed.config.1.2.2.1]
-          decide
-        · rw [← is, h, show (d.c.acctOrEmpty d.epoch.key).data.size = _ from allowed.blank.2.2.1]
-          decide
-      cases get : d.c.accts auth with
-      | none => exact absurd (by simp only [Chain.acctOrEmpty, get]; rfl) there
-      | some a =>
-        have after := wrote.written p member a (is ▸ get)
-        rw [is] at after
-        simp only [Chain.acctOrEmpty, get, after]
-        exact ⟨trivial, (HandlerContract.Contract.metadata (HandlerContract.Contract.words Pubkey.zero p.2)
-          (fun _ => a) Pubkey.zero).2.2.2⟩
-    unfold MultisigShaped at shaped ⊢
-    rwa [shape.1, shape.2] at shaped
+  · have shaped := multisig
+    unfold MultisigShaped at shaped noMultisig
+    rw [atCall auth] at shaped
+    exact noMultisig shaped
   rcases signs _ listed with ⟨w, signer⟩ | can | ⟨-, notPda⟩
   · split at claims
     · rw [claims] at calls
@@ -293,7 +257,7 @@ theorem start_call {dep : Deployment} {m : Nat} (d : Audit.StartEpoch.Call) (ok 
     obtain ⟨a, inList, same⟩ := List.mem_map.mp signer
     have key : a.1 = _ := pubkeyToBytes_injective (congrArg Prod.fst same)
     have flag : a.2.2 = true := congrArg (·.2.2) same
-    simp only [Audit.StartEpoch.Call.coreAccounts, List.mem_cons, List.not_mem_nil, or_false] at inList
+    simp only [Audit.Collect.Call.coreAccounts, List.mem_cons, List.not_mem_nil, or_false] at inList
     rcases inList with rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals first
       | exact Bool.false_ne_true flag
@@ -301,18 +265,39 @@ theorem start_call {dep : Deployment} {m : Nat} (d : Audit.StartEpoch.Call) (ok 
   · exact can external
   · exact notPda pda
 
-theorem start_money {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (start : Before d.pid cfg m d.c)
-    (inv : Inv d.pid d.c) (zeroed : Blank d.pid d.c d.committed)
-    (deployed : d.config.key = cfg → Audit.StartEpoch.CoreIsDeployed d) (good : CalleeKeepsTokenRule dep d.c.rent d.cpi)
+theorem collect_money {dep : Deployment} (d : Audit.Collect.Call) (ok : d.ok) (start : Before d.pid cfg m d.c)
+    (inv : Inv d.pid d.c) (zeroed : Blank d.pid d.c d.committed) (good : CalleeKeepsTokenRule dep d.c.rent d.cpi)
     (external : ∀ auth, IsAuthority d.c d.pid cfg auth →
       ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns auth ∧
         dep.isOffCurve auth ∧ dep.isProgPda auth)
     (alone : AuthorityAlone d.c d.pid cfg) (rent : SolRent m d.pid cfg d.c d.committed)
     (reward : IsReward d.committed d.pid cfg) : Funds d.pid cfg m d.committed := by
+  have out : Outside d.pid d.c d.committed [] :=
+    outside start.books zeroed fun k _ own => collect_rest d ok inv k own
+  have record := out.reward (k := cfg) List.not_mem_nil
+  have was := record.1.mp reward
+  have funds := start.funds was
+  obtain ⟨auth, isAuth, heldV, heldE⟩ := funds.accounts
+  have notTheirs := claim_not_authority d ok (start.alone was) isAuth
+  obtain ⟨notSystem, notIncinerator, noMultisig⟩ := alone was auth isAuth
+  refine funds.mono (record.2 was) (fun e isE _ _ => ?_)
+    ((collect_call d ok inv good notTheirs (external _ isAuth).1 (external _ isAuth).2
+      ⟨notSystem, notIncinerator⟩ noMultisig heldV).1 fun native => absurd funds.vaultPlain native)
+    ((collect_call d ok inv good notTheirs (external _ isAuth).1 (external _ isAuth).2
+      ⟨notSystem, notIncinerator⟩ noMultisig heldE).1 fun native =>
+        (rent reward ((record.2 was).symm ▸ funds.escrowKind.mp native)).1 was)
+  have at_ := out.epoch (k := e) List.not_mem_nil
+  exact ⟨at_.1.mp isE, at_.2 (at_.1.mp isE)⟩
+
+/-! ### `StartEpoch` -/
+
+theorem start_money (d : Audit.StartEpoch.Call) (ok : d.ok) (start : Before d.pid cfg m d.c)
+    (zeroed : Blank d.pid d.c d.committed)
+    (reward : IsReward d.committed d.pid cfg) : Funds d.pid cfg m d.committed := by
   have allowed := StartEpoch.onlyIf.1 d ok
   have changes := StartEpoch.nothingElseChanges d ok
   have opened := StartEpoch.opensTheNextEpoch d ok
-  have conserved := StartEpoch.potIsConserved d ok
+  have sells := StartEpoch.sellsOnlyWhatIsThere d ok
   have configNow : d.committed.acctOrEmpty d.config.key = d.config.new := (d.after_survivor ok changes.2.2.1.1).symm
   have epochNow : d.committed.acctOrEmpty d.epoch.key = d.epoch.new := (d.after_survivor ok opened.2.1).symm
   have epochNew : IsEpoch d.committed d.pid d.epoch.key := by
@@ -324,9 +309,9 @@ theorem start_money {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (
     rw [epochNow]
     rfl
   have out : Outside d.pid d.c d.committed [d.config.key, d.epoch.key] :=
-    outside start.books zeroed fun k free own => by
+    outside start.books zeroed fun k free _ => by
       simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at free
-      exact start_rest d ok inv k own free.1 free.2
+      exact start_rest d ok k free.1 free.2
   have free : ∀ k, k ≠ d.config.key → k ≠ d.epoch.key → k ∉ [d.config.key, d.epoch.key] := fun k a b => by
     simp only [List.mem_cons, List.not_mem_nil, or_false, not_or]
     exact ⟨a, b⟩
@@ -338,82 +323,36 @@ theorem start_money {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (
     exact (out.reward (free cfg isConfig notEpoch)).1.mp reward
   have funds := start.funds was
   obtain ⟨auth, isAuth, heldV, heldE⟩ := funds.accounts
+  -- the token accounts are not among the two that change
+  have kept (k mint : Pubkey) (held : Held (d.c.acctOrEmpty k) mint auth) :
+      d.committed.acctOrEmpty k = d.c.acctOrEmpty k := by
+    refine changes.2.2.2.2.1 _ fun listed => ?_
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+    rcases listed with h | h
+    · exact outside_keys held start.program allowed.config.1.2.1 h
+    · exact outside_keys held start.program allowed.blank.2.1 h
+  have configKept : IsRecord (d.committed.acctOrEmpty d.config.key) d.pid Rec.Reward.size Rec.Reward.marker := by
+    rw [configNow]
+    exact changes.2.2.1
+  have notConfigEpoch (e : Pubkey) (isE : IsEpoch d.committed d.pid e) : e ≠ d.config.key := fun h =>
+    absurd (one_kind (h ▸ isE : IsEpoch d.committed d.pid d.config.key) configKept) (by decide)
   by_cases mine : d.config.key = cfg
   case neg =>
     have notConfig : cfg ≠ d.config.key := Ne.symm mine
     have record := out.reward (free cfg notConfig notEpoch)
-    have notTheirs : d.authority.key ≠ auth := fun same =>
-      mine (start.alone was _ _ allowed.config.1 (same ▸ allowed.authority) isAuth)
-    obtain ⟨notSystem, notIncinerator, noMultisig⟩ := alone was auth isAuth
-    have low : rewardAt d.committed cfg = rewardAt d.c cfg → (rewardAt d.c cfg).targetMint =
-        Audit.InitReward.wrappedSol → rentExemptMinBalance d.c.rent 165 ≤ m := fun same wrapped =>
-      (rent reward (same ▸ wrapped)).1 was
-    refine funds.mono (record.2 was) (fun e isE ofCfg _ => ?_)
-      ((start_call d ok inv start.program good notTheirs (external _ isAuth).1 (external _ isAuth).2
-        ⟨notSystem, notIncinerator⟩ noMultisig heldV).1 fun native => absurd funds.vaultPlain native)
-      ((start_call d ok inv start.program good notTheirs (external _ isAuth).1 (external _ isAuth).2
-        ⟨notSystem, notIncinerator⟩ noMultisig heldE).1 fun native => low (record.2 was) (funds.escrowKind.mp native))
+    refine funds.mono (record.2 was) (fun e isE ofCfg _ => ?_) (.same (kept _ _ heldV)) (.same (kept _ _ heldE))
     by_cases isEpoch : e = d.epoch.key
     · subst isEpoch
       rw [epochAfter, opened.1] at ofCfg
       exact absurd ofCfg mine
-    have notConf : e ≠ d.config.key := fun h => by
-      have is : IsRecord (d.committed.acctOrEmpty d.config.key) d.pid Rec.Reward.size Rec.Reward.marker := by
-        rw [configNow]
-        exact changes.2.2.1
-      exact absurd (one_kind (h ▸ isE : IsEpoch d.committed d.pid d.config.key) is) (by decide)
-    have at_ := out.epoch (free e notConf isEpoch)
+    have at_ := out.epoch (free e (notConfigEpoch e isE) isEpoch)
     exact ⟨at_.1.mp isE, at_.2 (at_.1.mp isE)⟩
   subst mine
-  have sound := start.sound was
   have after : rewardAt d.committed d.config.key = d.config.after := by
     unfold rewardAt
     rw [configNow]
     rfl
   have before : rewardAt d.c d.config.key = d.config.before := rfl
-  rw [before] at sound
-  have accounts := allowed.accounts
-  have vaultIs : (rewardAt d.c d.config.key).quoteVault = d.quoteVault.key := accounts.2.2.2.2.1.symm
-  -- the escrow is not one of the accounts that change
-  have escrowKept : d.committed.acctOrEmpty (rewardAt d.c d.config.key).targetEscrow =
-      d.c.acctOrEmpty (rewardAt d.c d.config.key).targetEscrow := by
-    refine changes.2.2.2.2 _ fun listed => ?_
-    rcases List.mem_append.mp listed with h | h
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-      rcases h with h | h
-      · exact outside_keys heldE start.program allowed.config.1.2.1 h
-      · exact outside_keys heldE start.program allowed.blank.2.1 h
-    split at h
-    · exact nomatch h
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with h | h | h | h
-    · exact sound.dex (h.trans accounts.2.1)
-    · exact sound.market (h.trans accounts.2.2.1)
-    · exact allowed.notEscrow h.symm
-    · exact sound.quoteVault (h.trans accounts.2.2.2.2.1)
-  have vault : Held (d.committed.acctOrEmpty (rewardAt d.c d.config.key).quoteVault)
-        (rewardAt d.c d.config.key).quoteMint auth ∧
-      (d.c.acctOrEmpty (rewardAt d.c d.config.key).quoteVault).splAmount.toNat + d.claim.toNat ≤
-        (d.committed.acctOrEmpty (rewardAt d.c d.config.key).quoteVault).splAmount.toNat ∧
-      (d.committed.acctOrEmpty (rewardAt d.c d.config.key).quoteVault).splIsNative = 0 := by
-    have plain := funds.vaultPlain
-    by_cases none : d.claim = 0
-    · have same : d.committed.acctOrEmpty (rewardAt d.c d.config.key).quoteVault =
-          d.c.acctOrEmpty (rewardAt d.c d.config.key).quoteVault := by
-        refine changes.2.2.2.2 _ fun listed => ?_
-        rw [ite_eq_left none, List.append_nil] at listed
-        simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
-        rcases listed with h | h
-        · exact outside_keys heldV start.program allowed.config.1.2.1 h
-        · exact outside_keys heldV start.program allowed.blank.2.1 h
-      rw [same, none]
-      exact ⟨heldV, Nat.le_refl _, plain⟩
-    have arrives := StartEpoch.claimArrives d ok none (deployed rfl)
-    rw [vaultIs] at heldV plain ⊢
-    have lives : (d.committed.acctOrEmpty d.quoteVault.key).lamports ≠ 0 := fun zero =>
-      heldV.live ((arrives.1.2.2.1 plain).symm.trans zero)
-    have kept := heldV.balance arrives.1 lives
-    exact ⟨kept.1, Nat.le_of_eq arrives.2.symm, kept.2.trans plain⟩
   have activeZero : d.config.before.activeQuote = 0 := allowed.config.2
   have targetSame : (rewardAt d.committed d.config.key).targetMint = (rewardAt d.c d.config.key).targetMint ∧
       (rewardAt d.committed d.config.key).targetEscrow = (rewardAt d.c d.config.key).targetEscrow := by
@@ -421,51 +360,47 @@ theorem start_money {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (
     exact ⟨rfl, rfl⟩
   have old (e : Pubkey) (isE : IsEpoch d.committed d.pid e) (notNew : e ≠ d.epoch.key)
       (ofCfg : (epochAt d.committed e).cfg = d.config.key) (open_ : (epochAt d.committed e).settled = 0) : False := by
-    have notConf : e ≠ d.config.key := fun h => by
-      have is : IsRecord (d.committed.acctOrEmpty d.config.key) d.pid Rec.Reward.size Rec.Reward.marker := by
-        rw [configNow]
-        exact changes.2.2.1
-      exact absurd (one_kind (h ▸ isE : IsEpoch d.committed d.pid d.config.key) is) (by decide)
-    have at_ := out.epoch (free e notConf notNew)
+    have at_ := out.epoch (free e (notConfigEpoch e isE) notNew)
     have before_ := at_.1.mp isE
     rw [at_.2 before_] at ofCfg open_
     have running := (start.books.running e before_ open_).2.1
     rw [ofCfg, before] at running
     exact running activeZero
+  have vaultKept := kept _ _ heldV
+  have escrowKept := kept _ _ heldE
   refine ⟨⟨auth, ?_, ?_, ?_⟩, ?_, ?_, ?_, fun e isE ofCfg open_ => ?_, fun wrapped => ?_,
     fun e isE ofCfg open_ wrapped => ?_⟩
   · unfold IsAuthority at isAuth ⊢
     rw [after, changes.1]
     exact isAuth
   · rw [after, changes.1]
-    exact vault.1
+    change Held (d.committed.acctOrEmpty (rewardAt d.c d.config.key).quoteVault)
+      (rewardAt d.c d.config.key).quoteMint auth
+    rw [vaultKept]
+    exact heldV
   · rw [after, changes.1]
     change Held (d.committed.acctOrEmpty (rewardAt d.c d.config.key).targetEscrow)
       (rewardAt d.c d.config.key).targetMint auth
     rw [escrowKept]
     exact heldE
   · rw [after, changes.1]
-    exact vault.2.2
+    change (d.committed.acctOrEmpty (rewardAt d.c d.config.key).quoteVault).splIsNative = 0
+    rw [vaultKept]
+    exact funds.vaultPlain
   · rw [targetSame.1, targetSame.2, escrowKept]
     exact funds.escrowKind
-  · have owed := funds.owed
-    have more := vault.2.1
-    unfold vaultHolds at owed ⊢
+  · have vaultIs : (rewardAt d.c d.config.key).quoteVault = d.quoteVault.key := allowed.accounts.2.1.symm
     have vaultSame : (rewardAt d.committed d.config.key).quoteVault = (rewardAt d.c d.config.key).quoteVault := by
       rw [after, changes.1]
       rfl
     have pending : d.config.after.pendingClaims = d.config.before.pendingClaims := by
       rw [changes.1]
-    rw [vaultSame, after, pending, conserved.1]
-    rw [before] at owed more ⊢
-    have total : d.total = d.config.before.rollover.toNat + d.claim.toNat := rfl
-    have split := conserved.2
-    rw [activeZero] at owed
-    change _ + _ + 0 ≤ _ at owed
-    omega
+    unfold vaultHolds
+    rw [vaultSame, vaultKept, after, pending, vaultIs]
+    exact sells.2
   · by_cases isEpoch : e = d.epoch.key
     · subst isEpoch
-      rw [epochAfter, opened.1, after, conserved.1]
+      rw [epochAfter, opened.1, after, sells.1]
       refine ⟨Nat.zero_le _, ?_⟩
       change (UInt64.ofNat d.pot).toNat ≤ _
       rw [UInt64.toNat_ofNat']

@@ -62,7 +62,7 @@ open Deposit LeanSVM.Verify.Query in
     (do -- First use: the receipt signs, and every balance and exit field is still zero.
       check (← signer receipt) Err.missingRequiredSignature
       check ((shares ||| (← Receipt.q.pendingWithdrawShares receipt) |||
-        (← Receipt.q.withdrawUnlockSlot receipt) ||| (← Receipt.q.exitCapPayout receipt)) == 0) Err.invalidAccountData)
+        (← Receipt.q.withdrawRequestSlot receipt) ||| (← Receipt.q.exitCapPayout receipt)) == 0) Err.invalidAccountData)
     (do
       check (magic == Receipt.marker) PErr.invalidMagic
       check (← same (Receipt.q.pool receipt) (.account pool)) IErr.poolMismatch
@@ -86,9 +86,9 @@ open LeanSVM.Verify.Query in
       Scalar.require (a.amount > DEAD_POOL_SHARES) PErr.invalidParams
       return a.amount - DEAD_POOL_SHARES)
     (do
-      Scalar.require (a.nav > 0) IErr.poolWipedOut
-      -- losses left a share worth almost nothing: new money would get so many shares that they overflow
-      Scalar.require (a.total / DEAD_POOL_SHARES <= a.nav) IErr.poolWipedOut
+      -- `total ≤ DEAD_POOL_SHARES * nav`, without overflow: losses left a share worth almost nothing, so new money
+      -- would get so many shares that they overflow
+      Scalar.require ((a.total - 1) / DEAD_POOL_SHARES < a.nav) IErr.poolWipedOut
       Scalar.mulDiv a.amount a.total a.nav)
   Scalar.require (minted > 0) PErr.invalidParams
   Scalar.require (minted >= a.minShares) IErr.minSharesNotMet
@@ -104,14 +104,14 @@ open Deposit in
   .unsigned (.field pool Pool.percolatorProgOff) core 544 72
     (fun a _ _ => .u8 a.op <| .u64 a.amount .nil)
     (fun _ _ _ =>
-      .cons dex true false <| .cons mkt true false <| .cons owner false true <|
+      .cons dex false false <| .cons mkt true false <| .cons owner false true <|
       .cons src true false <| .cons mint false false <| .cons vault true false <|
       .cons token false false .nil)
     IErr.progMismatch
 
 open Deposit in
 /-- Op 1 (`Deposit`): deposit `amount` quote tokens for at least `minShares` pool shares.
-    Accounts: `pool (W), receipt (W), owner (S), dex (W), mkt (W), src (W), mint, vault (W), token, core`.
+    Accounts: `pool (W), receipt (W), owner (S), dex, mkt (W), src (W), mint, vault (W), token, core`.
     Ix data: `[1, amount:u64, minShares:u64]`. An unused receipt also signs. More than ten accounts are refused. -/
 @[inline] def deposit (_ : UInt64) : Handler 2 (Fin Deposit.count) 17 DepositRead DepositPlan where
   targets := fun i => if i = 0 then pool else receipt
@@ -119,7 +119,6 @@ open Deposit in
     (pool, Pool.account { writable := true }),
     (receipt, { writable := true, owner := .program, minSize := Receipt.size }),
     (owner, { signer := true }),
-    (dex, { writable := true }),
     (mkt, { writable := true, owner := .account core, minSize := Percolator.Rec.Market.size,
             tag := some (0, Percolator.Rec.Market.marker), errTag := PErr.invalidMagic }),
     (src, { writable := true }),

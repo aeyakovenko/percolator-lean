@@ -227,8 +227,8 @@ theorem after_eq {op : UInt8} {n : Nat} {entry : Ptr → SolanaM Unit} (d : Atte
     · rw [ite_eq_right gone]
 
 theorem settle_money (d : Audit.SettleEpoch.Call) (ok : d.ok) (start : Before d.pid cfg m d.c)
-    (zeroed : Blank d.pid d.c d.committed) (reward : IsReward d.committed d.pid cfg) :
-    Funds d.pid cfg m d.committed := by
+    (zeroed : Blank d.pid d.c d.committed) (alone : d.config.key ≠ cfg → AuthorityAlone d.c d.pid cfg)
+    (reward : IsReward d.committed d.pid cfg) : Funds d.pid cfg m d.committed := by
   have allowed := SettleEpoch.onlyIf d ok
   have changes := SettleEpoch.nothingElseChanges d ok
   have settles := SettleEpoch.settlesTheEpoch d ok
@@ -302,16 +302,21 @@ theorem settle_money (d : Audit.SettleEpoch.Call) (ok : d.ok) (start : Before d.
       have allowedBy : (d.c.acctOrEmpty d.escrow.key).splOwner = d.authority.key ∨
           ((d.c.acctOrEmpty d.escrow.key).splDelegateOpt = 1 ∧
             (d.c.acctOrEmpty d.escrow.key).splDelegateKey = d.authority.key ∧
-            d.epoch.before.totalBids.toNat ≤ (d.c.acctOrEmpty d.escrow.key).splAllowance.toNat) := by
+            d.epoch.before.totalBids.toNat ≤ (d.c.acctOrEmpty d.escrow.key).splAllowance.toNat) ∨
+          FreeToBurn (d.c.acctOrEmpty d.escrow.key) := by
         by_cases sol : d.sol
         · rw [ite_eq_left sol] at burned
-          exact burned.allowed
+          exact burned.allowed.imp_right .inl
         · rw [ite_eq_right sol] at burned
           exact burned.allowed
-      rcases allowedBy with owner | ⟨delegate, -⟩
+      rcases allowedBy with owner | ⟨delegate, -⟩ | free
       · have key : auth = d.authority.key := held.owner.symm.trans owner
-        exact mine (start.alone was _ _ allowed.config.1 isMine (key ▸ isAuth))
+        exact mine ((start.alone was).1 _ _ allowed.config.1 isMine (key ▸ isAuth))
       · exact absurd (held.noDelegate.symm.trans delegate) (by decide)
+      · obtain ⟨notSystem, notIncinerator, -⟩ := alone mine was auth isAuth
+        unfold FreeToBurn at free
+        rw [held.owner] at free
+        exact free.elim notSystem notIncinerator
     refine funds.mono (record.2 was) (fun e isE ofCfg open_ => ?_)
       (grown _ _ heldV (notBurned _ _ heldV)) (grown _ _ heldE (notBurned _ _ heldE))
     by_cases isEpoch : e = d.epoch.key

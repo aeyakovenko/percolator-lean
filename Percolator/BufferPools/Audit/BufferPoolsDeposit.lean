@@ -15,7 +15,7 @@ WARNING: a pool can name any program as Core, and this promise cannot tell a rea
 WARNING: a deposit into an old receipt starts the time for which the Incentives program pays it anew, for all its
 shares. So collect there first.
 
-WARNING: a pool whose share is worth less than a thousandth of a unit takes no deposit (`total / 1000 ≤ cash`). Only a
+WARNING: a pool whose share is worth less than a thousandth of a unit takes no deposit (`total ≤ 1000 * cash`). Only a
 bankruptcy buffer pool that paid large losses gets there: a cross-margin buffer pool's share never loses value while its
 market is not resolved (`ShareValue`, 1). It takes deposits again when holders forfeit their worthless shares
 (`Forfeit`), or somebody pays the market's bankruptcy buffer directly (Core's `DepositBankruptcyBuffer`; that money goes
@@ -52,7 +52,7 @@ def worth : Nat := d.minted * (d.cash + d.amount) / d.newTotal
 def FirstUse : Prop :=
   let r := d.receipt.before
   byteArrayReadU32 d.receipt.old.data 0 = 0 ∧ d.receipt.signed ∧ r.shares = 0 ∧ r.pendingWithdrawShares = 0 ∧
-  r.withdrawUnlockSlot = 0 ∧ r.exitCapPayout = 0
+  r.withdrawRequestSlot = 0 ∧ r.exitCapPayout = 0
 
 /-- The receipt is in use, for this pool and this owner. -/
 def InUse : Prop :=
@@ -68,7 +68,7 @@ def WellFormed : Prop :=
   (IsRecord d.pool.old d.pid Pool.size Pool.marker ∧ d.pool.before.dex = d.dex.key ∧
     d.pool.before.market = d.mkt.key ∧ d.pool.before.quoteMint = d.mint.key ∧
     d.pool.before.percolatorProg = d.core.key ∧ d.core.key ≠ d.pid) ∧
-  (d.pool.writable ∧ d.receipt.writable ∧ d.dex.writable ∧ d.mkt.writable ∧ d.src.writable ∧ d.vault.writable) ∧
+  (d.pool.writable ∧ d.receipt.writable ∧ d.mkt.writable ∧ d.src.writable ∧ d.vault.writable) ∧
   d.token.key = poolTokenProg
 
 /-- The pool's market is there and active: not closed, and not replaced by a new one at the same address. For an
@@ -82,11 +82,11 @@ def MarketTakesMoney : Prop :=
     takes no deposit: `minted` is 0 then.) -/
 def Allowed : Prop :=
   d.WellFormed ∧ d.MarketTakesMoney ∧ 0 < d.minted ∧ d.least ≤ d.minted ∧ d.newTotal < 2 ^ 64 ∧
-  d.receipt.before.shares.toNat + d.minted < 2 ^ 64 ∧ d.total / 1000 ≤ d.cash
+  d.receipt.before.shares.toNat + d.minted < 2 ^ 64 ∧ d.total ≤ 1000 * d.cash
 
 /-- What Core is asked: the accounts (writable, signer) and the data. Only the owner signs. -/
 def asked : List (Pubkey × Bool × Bool) :=
-  [(d.dex.key, true, false), (d.mkt.key, true, false), (d.owner.key, false, true), (d.src.key, true, false),
+  [(d.dex.key, false, false), (d.mkt.key, true, false), (d.owner.key, false, true), (d.src.key, true, false),
    (d.mint.key, false, false), (d.vault.key, true, false), (d.token.key, false, false)]
 def request : List UInt8 :=
   (if d.pool.before.poolKind = 0 then 8 else 24) :: u64ToLeBytes (byteArrayReadU64 d.ix 1)

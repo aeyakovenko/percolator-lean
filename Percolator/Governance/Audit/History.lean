@@ -96,15 +96,17 @@ def NoDoubleVote : Prop := ∀ (dep : Deployment) (d₁ d₂ : Vote), dep.progId
   d₁.proposal.before.realm = d₂.proposal.before.realm →
   d₁.proposal.before.proposalId = d₂.proposal.before.proposalId → False
 
-/-- 5. A coin that voted cannot move while voting is open, so it cannot vote again through another voter. The escrow
-that voted is there, has the same owner and realm and at least the coins that voted, and is locked until voting
-ends. -/
+/-- 5. A vote locks the coins for one whole voting period from the slot of the vote, which is at least until voting
+ends. So a coin that voted cannot vote again through another voter. Until the lock is over, the escrow that voted is
+there, has the same owner and realm and at least the coins that voted, and stays locked. -/
 def VotedCoinsStay : Prop := ∀ (dep : Deployment) (d : Vote) (c : Chain), OnChain dep d.c → Stepped dep d → d.ok →
-  Leads dep d.committed c → c.slot < d.proposal.before.votingEndSlot →
+  Leads dep d.committed c →
+  let lockedUntil := d.c.slot + d.realm.before.votingPeriodSlots
+  d.proposal.before.votingEndSlot ≤ lockedUntil ∧ (c.slot < lockedUntil →
   let voted := d.escrow.before
   let now := escrowAt c d.escrow.key
   IsEscrow c dep.progId d.escrow.key ∧ now.owner = voted.owner ∧ now.realm = voted.realm ∧
-  voted.amount ≤ now.amount ∧ d.proposal.before.votingEndSlot ≤ now.unlockSlot
+  voted.amount ≤ now.amount ∧ lockedUntil ≤ now.unlockSlot)
 
 /-- 6. Every coin counts at most once. While voting on a proposal is open, its yes votes are at most the coins that lie
 now in some escrows, each counted once. Each of them is locked until voting ends, and its owner has a record of a vote

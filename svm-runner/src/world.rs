@@ -354,7 +354,7 @@ impl World {
         self.send(self.pay_ix(WITHDRAW, o.pfl, o.kp.pubkey(), o.tok, amount), &[&o.kp])
     }
 
-    /// Somebody new pays `amount` into the cross-margin buffer or the bankruptcy buffer of a market.
+    /// Somebody new pays `amount` into a portfolio, or into the cross-margin buffer or the bankruptcy buffer of a market.
     pub fn donate(&mut self, op: u8, mkt: Address, amount: u64) {
         let kp = Keypair::new();
         let tok = create_tok_acc(&mut self.svm, &self.mint, &kp.pubkey(), amount);

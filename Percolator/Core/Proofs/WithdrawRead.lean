@@ -32,9 +32,11 @@ private theorem bound_bind {ι α β : Type} {l : Nat} {q : Query ι l α} {f : 
 theorem bounded (now : UInt64) : (withdraw now).toUpdateN.Bounded := by
   refine (withdraw now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x long sat _ => ?_)
   · simp only [withdraw, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl | rfl
+    rcases hp with rfl | rfl | rfl | rfl | rfl
     · exact ⟨trivial, (by decide : (0 : UInt64).toNat + 4 ≤ Rec.Dex.size.toNat)⟩
     · exact ⟨trivial, (by decide : (0 : UInt64).toNat + 4 ≤ Rec.Portfolio.accountSize.toNat)⟩
+    · exact ⟨trivial, trivial⟩
+    · exact ⟨trivial, trivial⟩
     · exact ⟨trivial, trivial⟩
   have dexSize : UInt64.ofNat (x.acct dex).data.size = Rec.Dex.size :=
     (sat (dex, Rec.Dex.account {}) (.head _)).exactSize _ rfl
@@ -77,7 +79,7 @@ structure Linked (x : Inputs (Fin 7)) : Prop where
 
 /-- What a successful read returns. -/
 def seen (x : Inputs (Fin 7)) : Seen where
-  amount := byteArrayReadU64 x.ix 1
+  amount := if byteArrayReadU64 x.ix 1 = ALL then (portfolio x).capital else byteArrayReadU64 x.ix 1
   free := (portfolio x).capital
   locked := (portfolio x).totalLockedMm
   margin := (portfolio x).totalIm
@@ -95,7 +97,7 @@ theorem read_iff {x : Inputs (Fin 7)} {now : UInt64} {r : Seen} :
     Rec.Dex.q.vaultBump]
   simp only [query_bind, Query.same, Query.check, Query.arg, Query.word, Query.byte, Key.get, Query.requireLamports,
     Query.lamports, Except.ok.injEq, exists_eq_left', exists_unit, succeeds_test, and_true, decide_eq_true_eq,
-    bne_iff_ne]
+    bne_iff_ne, beq_iff_eq]
   constructor
   · rintro ⟨h1, h2, h3, h4, h5, h6, h7, h8, h⟩
     exact ⟨(Except.ok.inj h).symm, ⟨of_decide_eq_true h1, of_decide_eq_true h2, of_decide_eq_true h3,

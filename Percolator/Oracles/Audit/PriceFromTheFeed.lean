@@ -9,8 +9,13 @@ new mark price is what the adapter decides from its feed. As long as the market 
 instruction of Core, of the adapter or of anybody else moves the price in any other way, and none of them ties the
 market to another feed or changes the adapter's settings.
 
+Once the feed stops (for a market with two feeds: either of them), its last price counts for at most the market's limit
+plus the feed's own age limit, however often anyone sends it again: a price is given only while the publication of each
+of the adapter's feeds is at most `maxFeedAge` old (`ThePrice` in `AdapterCrank`; `ThePriceIsTheFeeds` says it for the
+base feed), and Core counts it for the market's `maxStaleness` after that. For a Pyth feed `maxFeedAge` is in seconds.
+
 What this does not say:
-* when anybody cranks: the price can be as old as the market's own limit on age allows;
+* when anybody cranks: the price can be that old;
 * that the feed is right: the adapter trusts what its feed account holds, within the limits set at `Init`;
 * anything about funding.
 
@@ -24,6 +29,7 @@ set_option autoImplicit false
 namespace Percolator.Oracles.Audit.PriceFromTheFeed
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.DslPdaExt Percolator Percolator.Oracles.Audit
 open Percolator.Core.Audit Percolator.Oracles.Audit.AdapterHistory Percolator.Oracles.Audit.AdapterCrank
+open Percolator.Oracles.Audit.AdapterRead (Young)
 open Percolator.BufferPools.Audit.ShareValue (Step)
 
 /-- The market `mkt` of the real Core gets its price from the adapter `a`: they name each other, and the market's price
@@ -41,15 +47,17 @@ structure Fed (ada core : Deployment) (c : Chain) (dex mkt a : Pubkey) : Prop wh
   own : ∀ b bump, IsProgramAddress (AdapterInit.seeds b) bump ada.progId (marketAt c mkt).oracleAuth → b = a
 
 /-- In any step, the market's price (mark, its slot, and the two indexes that it moves) stays, or the adapter was
-cranked
-and the new mark is what it decided, at the current slot. -/
+cranked and the new mark is what it decided, at the current slot, from a publication that was looked at in this slot
+and is at most `maxFeedAge` old. -/
 def ThePriceIsTheFeeds : Prop := ∀ (ada core : Deployment) (c c' : Chain) (dex mkt a : Pubkey) (e : TxEntry) runs,
   Fed ada core c dex mkt a → Step ada core c e runs c' → MarketOf c' core.progId dex mkt →
   (marketAt c' mkt).marketId = (marketAt c mkt).marketId →
   let m := marketAt c mkt; let m' := marketAt c' mkt
   (m'.markPrice = m.markPrice ∧ m'.lastOracleSlot = m.lastOracleSlot ∧ m'.kLong = m.kLong ∧ m'.kShort = m.kShort) ∨
   ∃ (d : Crank) (u : UInt64), Ran d ada c e c' ∧ d.adapter.key = a ∧ d.market.key = mkt ∧
-    d.facts.decides = .ok u ∧ m'.markPrice = u ∧ m'.lastOracleSlot = c.slot
+    d.facts.decides = .ok u ∧ m'.markPrice = u ∧ m'.lastOracleSlot = c.slot ∧
+    (d.facts.side false).lookedAt = c.slot ∧
+    Young (d.facts.pyth false) d.facts.now d.facts.limits.maxAge (d.facts.side false).time
 
 /-- After any step the market still gets its price from the adapter. -/
 def ItStaysFed : Prop := ∀ (ada core : Deployment) (c c' : Chain) (dex mkt a : Pubkey) (e : TxEntry) runs,

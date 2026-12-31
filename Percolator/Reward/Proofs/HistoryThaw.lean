@@ -337,35 +337,23 @@ theorem claim_thaw (d : Audit.ClaimQuote.Call) (ok : d.ok) (start : Before d.pid
       rw [gone] at size
       exact absurd size (by decide)
 
-/-! ### `StartEpoch`, which calls the core -/
+/-! ### `StartEpoch`, which calls nobody -/
 
-theorem start_thaw {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (start : Before d.pid cfg m d.c)
-    (inv : Inv d.pid d.c) (notSystem : d.pid ≠ systemProgId) (good : CalleeKeepsTokenRule dep d.c.rent d.cpi)
-    (external : ∀ auth, IsAuthority d.c d.pid cfg auth →
-      ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns auth ∧
-        dep.isOffCurve auth ∧ dep.isProgPda auth)
-    (alone : AuthorityAlone d.c d.pid cfg) (thaw : Thaw d.pid cfg d.c)
-    (kept : IsReward d.c d.pid cfg → SameReward (rewardAt d.c cfg) (rewardAt d.committed cfg)) :
-    Thaw d.pid cfg d.committed := by
+theorem start_thaw (d : Audit.StartEpoch.Call) (ok : d.ok) (start : Before d.pid cfg m d.c)
+    (notSystem : d.pid ≠ systemProgId) (thaw : Thaw d.pid cfg d.c) : Thaw d.pid cfg d.committed := by
   have allowed := StartEpoch.onlyIf.1 d ok
   have changes := StartEpoch.nothingElseChanges d ok
   have opened := StartEpoch.opensTheNextEpoch d ok
-  obtain ⟨c₁, writes, wrote, named, done⟩ := start_called d ok inv good
-  have mintedMid : MintsFunded c₁ := thaw.minted.wrote wrote start.program notSystem
-  refine ⟨?_, fun reward notSol => ?_⟩
-  · rcases done with same | ⟨made, -, ruled⟩
-    · intro k
-      rw [same k]
-      exact mintedMid k
-    · exact mintedMid.called ruled
+  obtain ⟨a, b, r⟩ := StartEpoch.ran d ok
+  refine ⟨thaw.minted.wrote r.wrote start.program notSystem, fun reward notSol => ?_⟩
   have epochNew : IsEpoch d.committed d.pid d.epoch.key := by
     unfold IsEpoch
     rw [show d.committed.acctOrEmpty d.epoch.key = d.epoch.new from (d.after_survivor ok opened.2.1).symm]
     exact opened.2
   have out : Outside d.pid d.c d.committed [d.config.key, d.epoch.key] :=
-    outside start.books (start_blank d ok inv) fun k free own => by
+    outside start.books (start_blank d ok) fun k free _ => by
       simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at free
-      exact start_rest d ok inv k own free.1 free.2
+      exact start_rest d ok k free.1 free.2
   have was : IsReward d.c d.pid cfg := by
     by_cases isConfig : cfg = d.config.key
     · exact isConfig ▸ allowed.config.1
@@ -374,23 +362,76 @@ theorem start_thaw {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (s
     rcases listed with h | h
     · exact isConfig h
     · exact absurd (one_kind (h ▸ reward : IsReward d.committed d.pid d.epoch.key) epochNew) (by decide)
+  have same : SameReward (rewardAt d.c cfg) (rewardAt d.committed cfg) := by
+    by_cases isConfig : cfg = d.config.key
+    · subst isConfig
+      have after : rewardAt d.committed d.config.key = d.config.after := by
+        unfold rewardAt
+        rw [show d.committed.acctOrEmpty d.config.key = d.config.new from
+          (d.after_survivor ok changes.2.2.1.1).symm]
+        rfl
+      have before : rewardAt d.c d.config.key = d.config.before := rfl
+      unfold SameReward
+      rw [after, before, changes.1]
+    have epochKey : cfg ≠ d.epoch.key := fun h =>
+      absurd (one_kind (h ▸ reward : IsReward d.committed d.pid d.epoch.key) epochNew) (by decide)
+    have record := out.reward (k := cfg) fun listed => by
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+      exact listed.elim isConfig epochKey
+    rw [record.2 was]
+    exact SameReward.refl _
+  have mint : (rewardAt d.committed cfg).targetMint = (rewardAt d.c cfg).targetMint := by rw [same]
+  have escrow : (rewardAt d.committed cfg).targetEscrow = (rewardAt d.c cfg).targetEscrow := by rw [same]
+  rw [mint] at notSol ⊢
+  rw [escrow]
+  obtain ⟨none_, thawed⟩ := thaw.escrow was notSol
+  obtain ⟨auth, -, -, held⟩ := (start.funds was).accounts
+  have kept (k : Pubkey) (token : (d.c.acctOrEmpty k).owner = splTokenProgId) :
+      d.committed.acctOrEmpty k = d.c.acctOrEmpty k := by
+    refine changes.2.2.2.2.1 _ fun listed => ?_
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
+    rcases listed with h | h
+    · rw [h] at token
+      exact start.program (allowed.config.1.2.1.symm.trans token)
+    · rw [h] at token
+      exact start.program (allowed.blank.2.1.symm.trans token)
+  refine ⟨?_, ?_⟩
+  · rw [kept _ none_.1]
+    exact none_
+  · rw [kept _ held.token.1]
+    exact thawed
+
+/-! ### `Collect`, which calls the core -/
+
+theorem collect_thaw {dep : Deployment} (d : Audit.Collect.Call) (ok : d.ok) (start : Before d.pid cfg m d.c)
+    (inv : Inv d.pid d.c) (good : CalleeKeepsTokenRule dep d.c.rent d.cpi)
+    (external : ∀ auth, IsAuthority d.c d.pid cfg auth →
+      ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns auth ∧
+        dep.isOffCurve auth ∧ dep.isProgPda auth)
+    (alone : AuthorityAlone d.c d.pid cfg) (thaw : Thaw d.pid cfg d.c)
+    (kept : IsReward d.c d.pid cfg → SameReward (rewardAt d.c cfg) (rewardAt d.committed cfg)) :
+    Thaw d.pid cfg d.committed := by
+  obtain ⟨c₁, atCall, -, done⟩ := collect_called d ok inv good
+  have mintedMid : MintsFunded c₁ := fun k => by
+    rw [atCall k]
+    exact thaw.minted k
+  refine ⟨?_, fun reward notSol => ?_⟩
+  · rcases done with same | ⟨made, -, ruled⟩
+    · intro k
+      rw [same k]
+      exact mintedMid k
+    · exact mintedMid.called ruled
+  have out : Outside d.pid d.c d.committed [] :=
+    outside start.books (collect_blank d ok inv) fun k _ own => collect_rest d ok inv k own
+  have was : IsReward d.c d.pid cfg := (out.reward (k := cfg) List.not_mem_nil).1.mp reward
   have mint : (rewardAt d.committed cfg).targetMint = (rewardAt d.c cfg).targetMint := by rw [kept was]
   have escrow : (rewardAt d.committed cfg).targetEscrow = (rewardAt d.c cfg).targetEscrow := by rw [kept was]
   rw [mint] at notSol ⊢
   rw [escrow]
   obtain ⟨none_, thawed⟩ := thaw.escrow was notSol
   obtain ⟨auth, isAuth, -, held⟩ := (start.funds was).accounts
-  have records (k : Pubkey) (token : (d.c.acctOrEmpty k).owner = splTokenProgId) :
-      c₁.acctOrEmpty k = d.c.acctOrEmpty k := by
-    refine wrote.others k fun listed => ?_
-    obtain ⟨p, member, rfl⟩ := List.mem_map.mp listed
-    rcases named p member with h | h
-    · rw [h] at token
-      exact start.program (allowed.config.1.2.1.symm.trans token)
-    · rw [h] at token
-      exact start.program (allowed.blank.2.1.symm.trans token)
   constructor
-  · have mid := records _ none_.1
+  · have mid := atCall (rewardAt d.c cfg).targetMint
     rcases done with same | ⟨made, -, ⟨⟨_, -, rules⟩, -⟩⟩
     · rw [same, mid]
       exact none_
@@ -398,30 +439,9 @@ theorem start_thaw {dep : Deployment} (d : Audit.StartEpoch.Call) (ok : d.ok) (s
       cases is
       rw [mid] at keeps
       exact ⟨keeps.still.1, keeps.still.2.1, keeps.still.2.2, keeps.noFreeze none_.2.2.2⟩
-  by_cases mine : d.config.key = cfg
-  · subst mine
-    have accounts := allowed.accounts
-    have sound := start.sound was
-    rw [show rewardAt d.c d.config.key = d.config.before from rfl] at sound
-    rw [changes.2.2.2.2 _ fun listed => ?_]
-    · exact thawed
-    rcases List.mem_append.mp listed with h | h
-    · simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-      rcases h with h | h
-      · exact outside_keys held start.program allowed.config.1.2.1 h
-      · exact outside_keys held start.program allowed.blank.2.1 h
-    split at h
-    · exact nomatch h
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with h | h | h | h
-    · exact sound.dex (h.trans accounts.2.1)
-    · exact sound.market (h.trans accounts.2.2.1)
-    · exact allowed.notEscrow h.symm
-    · exact sound.quoteVault (h.trans accounts.2.2.2.2.1)
-  have notTheirs : d.authority.key ≠ auth := fun same =>
-    mine (start.alone was _ _ allowed.config.1 (same ▸ allowed.authority) isAuth)
+  have notTheirs := claim_not_authority d ok (start.alone was) isAuth
   obtain ⟨notSystem_, notIncinerator, noMultisig⟩ := alone was auth isAuth
-  exact ((start_call (m := m) d ok inv start.program good notTheirs (external _ isAuth).1 (external _ isAuth).2
+  exact ((collect_call (m := m) d ok inv good notTheirs (external _ isAuth).1 (external _ isAuth).2
     ⟨notSystem_, notIncinerator⟩ noMultisig held).2 none_).trans thawed
 
 /-! ### Every entry of a history -/
@@ -441,15 +461,13 @@ theorem step_thaw {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.
     refine ours_cases (P := fun c c' => Inv dep.progId c → Before dep.progId cfg m c →
       AuthorityAlone c dep.progId cfg → Thaw dep.progId cfg c →
       (IsReward c dep.progId cfg → SameReward (rewardAt c cfg) (rewardAt c' cfg)) → Thaw dep.progId cfg c')
-      same run fun _ => ⟨?_, ?_, ?_, ?_, ?_⟩
+      same run fun _ => ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro d _ is ok _ start _ thaw kept
       rw [← is] at start thaw kept ⊢
       exact init_thaw d ok start thaw kept
-    · intro d _ is sameChain good ok inv start alone thaw kept
-      rw [← is] at inv start alone thaw kept ⊢
-      refine start_thaw d ok start inv (is ▸ notSystem) (sameChain ▸ good.1) (fun auth h => ?_) alone thaw kept
-      rw [is] at h
-      exact ⟨not_external addresses h, (authority_alone addresses h).2.1, (authority_alone addresses h).1⟩
+    · intro d _ is ok _ start _ thaw _
+      rw [← is] at start thaw ⊢
+      exact start_thaw d ok start (is ▸ notSystem) thaw
     · intro d _ is _ ok _ start _ thaw kept
       rw [← is] at start thaw kept ⊢
       exact bid_thaw d ok start thaw kept
@@ -459,6 +477,11 @@ theorem step_thaw {dep : Deployment} (same : dep.entrypoint = Percolator.Reward.
     · intro d _ is _ ok _ start _ thaw kept
       rw [← is] at start thaw kept ⊢
       exact claim_thaw d ok start thaw kept
+    · intro d _ is sameChain good ok inv start alone thaw kept
+      rw [← is] at inv start alone thaw kept ⊢
+      refine collect_thaw d ok start inv (sameChain ▸ good) (fun auth h => ?_) alone thaw kept
+      rw [is] at h
+      exact ⟨not_external addresses h, (authority_alone addresses h).2.1, (authority_alone addresses h).1⟩
   | other p =>
     have entry : EntryStep dep c (.other p) c' := run
     cases entry with

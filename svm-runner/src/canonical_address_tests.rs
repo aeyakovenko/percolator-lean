@@ -160,6 +160,7 @@ impl World {
             AccountMeta::new(record, false),
             AccountMeta::new(self.voter.pubkey(), true),
             AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+            AccountMeta::new_readonly(self.realm, false),
         ])
     }
 

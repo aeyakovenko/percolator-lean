@@ -376,7 +376,11 @@ theorem thePriceIsTheFeeds : ThePriceIsTheFeeds := by
       unfold marketAt
       rw [← after_data, ran.2.2.2.1, isM]
     rw [new] at mark
-    exact ⟨d, u, ran, isA, isM, decided, mark, slot⟩
+    -- the crank decided from a base feed that is good now
+    obtain ⟨_, ⟨_, base, _⟩, _⟩ := AdapterCrank.thePrice _ _ decided
+    obtain ⟨⟨looked, _, fresh, _⟩, _⟩ := base
+    have now : d.facts.now.slot = c.slot := congrArg Chain.slot ran.2.2.1
+    exact ⟨d, u, ran, isA, isM, decided, mark, slot, looked.trans now, fresh⟩
 
 theorem itStaysFed : ItStaysFed := by
   intro ada core c c' dex mkt a e runs fed step is same

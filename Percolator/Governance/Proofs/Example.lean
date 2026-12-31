@@ -89,7 +89,7 @@ def ended : Chain := { voted with slot := 60 }
 
 def lockAccounts : List TxAccMeta :=
   lockVoteMetas abiRealmKey escrowKey abiOwnerKey abiOwnTokKey abiMintKey abiVaultKey
-def voteAccounts : List TxAccMeta := castVoteMetas abiPropKey escrowKey abiVoteRecKey abiOwnerKey
+def voteAccounts : List TxAccMeta := castVoteMetas abiPropKey escrowKey abiVoteRecKey abiOwnerKey abiRealmKey
 def proposeData : ByteArray := createProposalIx SET_RATE 0 77 abiOtherKey Pubkey.zero
 
 /-- Everybody can sign, except for the owners of the vaults: only the program signs for those. -/
@@ -272,7 +272,7 @@ def lockCall : LockCoins := call 1 7 opened lockAccounts [abiOwnerKey, escrowKey
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 def proposeCall : Propose := call 3 3 locked proposeMs [abiPropKey] proposeData (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
-def voteCall : Vote := call 4 5 proposed voteAccounts [abiOwnerKey] castVoteIx (by decide)
+def voteCall : Vote := call 4 6 proposed voteAccounts [abiOwnerKey] castVoteIx (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 def passCall : Finalize := call 5 3 ended finMs [] finalizeProposalIx (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
@@ -334,7 +334,7 @@ theorem propose_leaves : proposeCall.committed = proposed := by
 
 /-- A concrete vote succeeds. -/
 macro "votes!" : tactic => `(tactic| (
-  refine Vote.vote_works _ ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, canonical ?_, ?_⟩ ?_ ⟨?_, ?_, fun _ => ?_⟩ ?_ ?_ ?_
+  refine Vote.vote_works _ ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, canonical ?_, ?_⟩ ?_ ⟨?_, ?_, fun _ => ?_⟩ ?_ ?_ ?_
   all_goals reads!))
 
 /-- What a concrete vote leaves: the proposal, the escrow, the new record and its payer. -/

@@ -1,3 +1,4 @@
+import Percolator.Core.Audit.Plain
 import Percolator.Reward.Proofs.History
 
 /-!
@@ -122,8 +123,7 @@ structure Funds (pid cfg : Pubkey) (m : Nat) (c : Chain) : Prop where
   vaultPlain : (c.acctOrEmpty (rewardAt c cfg).quoteVault).splIsNative = 0
   escrowKind : (c.acctOrEmpty (rewardAt c cfg).targetEscrow).splIsNative ≠ 0 ↔
     (rewardAt c cfg).targetMint = Audit.InitReward.wrappedSol
-  owed : (rewardAt c cfg).pendingClaims.toNat + (rewardAt c cfg).rollover.toNat +
-    (rewardAt c cfg).activeQuote.toNat ≤ vaultHolds c cfg
+  owed : (rewardAt c cfg).pendingClaims.toNat + (rewardAt c cfg).activeQuote.toNat ≤ vaultHolds c cfg
   bids : ∀ e, IsEpoch c pid e → (epochAt c e).cfg = cfg → (epochAt c e).settled = 0 →
     (epochAt c e).totalBids.toNat ≤ escrowHolds c cfg ∧ (epochAt c e).pot.toNat ≤ (rewardAt c cfg).activeQuote.toNat
   /-- A wrapped SOL escrow holds the rent minimum `m` of `SolRent`. -/

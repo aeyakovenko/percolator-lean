@@ -197,7 +197,7 @@ open Percolator.Oracle Percolator.OracleAdapter in
     Query.check ((← Query.word 1 Rec.Adapter.marketIdOff) == (← Query.word 0 (208 + i * 8))) PErr.marketMismatch
     let flags ← Query.byte 1 Rec.Adapter.flagsOff
     let alpha ← Query.word 1 Rec.Adapter.ewmaAlphaBpsOff
-    Query.check ((flags &&& (FLAG_HAS_QUOTE ||| FLAG_HYBRID_AH)) == 0 && alpha == 0) PErr.invalidParams
+    Query.check ((flags &&& FLAG_HAS_QUOTE) == 0 && alpha == 0) PErr.invalidParams
     let live ← Query.word 1 Rec.Adapter.baseLiveOff
     let price ← Query.word 1 Rec.Adapter.basePriceOff
     Query.check (live != 0 && 0 < price && price <= MAX_PRICE) PErr.oracleStale

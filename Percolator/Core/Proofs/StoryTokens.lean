@@ -105,7 +105,7 @@ theorem amount_reads (op : UInt8) (n : UInt64) : byteArrayReadU64 (amountData op
     | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ => rfl
 
 def payMetas (goal who from_ : Pubkey) : List TxAccMeta :=
-  [⟨dex, true⟩, ⟨goal, true⟩, ⟨who, false⟩, ⟨from_, true⟩, ⟨mint, false⟩, ⟨vault, true⟩, ⟨splTokenProgId, false⟩]
+  [⟨dex, false⟩, ⟨goal, true⟩, ⟨who, false⟩, ⟨from_, true⟩, ⟨mint, false⟩, ⟨vault, true⟩, ⟨splTokenProgId, false⟩]
 
 /-- `who` pays `n` tokens from `from_` into `goal`. -/
 def payCall (small : Small w) (kind : Goal) (goal who from_ : Pubkey) (n : UInt64)
@@ -185,7 +185,7 @@ theorem withdraw_record (d : Withdraw.Call) (ok : d.ok) :
   · rw [only.2.1]
     exact was.2.1
 
-theorem withdraw_step (small : Small w) (who : Who) (to owner : Pubkey) (n : UInt64)
+theorem withdraw_step (small : Small w) (who : Who) (to owner : Pubkey) (n : UInt64) (plain : n ≠ Impl.Withdraw.ALL)
     (once : ((withdrawMetas who to).map TxAccMeta.key).Nodup) (b : Body) (had now_ held left : UInt64)
     (dest : (tokensOf owner had).at_ to ∈ allAccounts w)
     (pool : (tokensOf vault held).at_ vault ∈ allAccounts w)
@@ -207,7 +207,10 @@ theorem withdraw_step (small : Small w) (who : Who) (to owner : Pubkey) (n : UIn
   have ok : d.ok := Withdraw.works d allowed ready
   obtain ⟨after, onlyData, samePlaces, -⟩ := Withdraw.yourFreeMoneyPays d ok
   have before : d.pfl.old = (w.of who).at_ who.place := holds (of_in who)
-  have amount : d.amount = n := amount_reads _ _
+  have amount : d.amount = n := by
+    have word : d.word = n := amount_reads _ _
+    unfold Withdraw.Call.amount
+    rw [word, ite_eq_right plain]
   have newRecord : Rec.Portfolio.readBytes d.pfl.new.data = Rec.Portfolio.readBytes b.data := by
     rw [← record, ← amount]
     refine Eq.trans after ?_

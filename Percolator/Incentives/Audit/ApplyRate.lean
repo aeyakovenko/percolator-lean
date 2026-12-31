@@ -29,7 +29,7 @@ def ApplyRate.Allowed (d : ApplyRate) : Prop :=
   AtCanonical (u32ToLeBytes seedMarker ++ pubkeyToBytes d.cfg.key ++ pubkeyToBytes d.prop.key) d.pid d.applied.key ∧
   Unused d.applied ∧
   1 ≤ c.activationDelayEpochs.toNat ∧ 0 < c.epochLenSlots.toNat ∧ c.genesisSlot.toNat ≤ d.c.slot.toNat ∧
-  applyDeadline c p < 2 ^ 64 ∧ epochAt c d.c.slot + c.activationDelayEpochs.toNat < 2 ^ 64 ∧
+  applyDeadline c p < 2 ^ 64 ∧ startAfter c (epochAt c d.c.slot) < 2 ^ 64 ∧
   p.actionKind = SET_RATE ∧ p.newValue.toNat ≤ FULL ∧ c.pendingMintPropId ≤ p.proposalId
 
 def ApplyRate.OnlyIf : Prop := ∀ d : ApplyRate, d.ok → d.Allowed
@@ -46,7 +46,7 @@ def ApplyRate.Marks : Prop := ∀ d : ApplyRate, d.ok →
   d.applied.after.closeSlot.toNat = applyDeadline d.cfg.before d.prop.before ∧
   d.applied.after.payer = d.payer.key
 
-/-- A new rate takes force `activationDelayEpochs ≥ 1` epochs from now, never in a running epoch. The record may then
+/-- A new rate takes force after `activationDelayEpochs ≥ 1` whole epochs, never in a running epoch. The record may then
 give another rate for the previous epoch than was in force in it. Nothing reads that: a pool takes the rate of its own
 epoch when it opens. -/
 def ApplyRate.Rate : Prop := ∀ d : ApplyRate, d.ok →
@@ -55,7 +55,7 @@ def ApplyRate.Rate : Prop := ∀ d : ApplyRate, d.ok →
   let c' := d.cfg.after
   c'.activeMintBps = inForce c.activeMintBps c.pendingMintBps c.pendingMintActivateEpoch now ∧
   c'.pendingMintBps = d.prop.before.newValue ∧
-  c'.pendingMintActivateEpoch.toNat = now + c.activationDelayEpochs.toNat ∧
+  c'.pendingMintActivateEpoch.toNat = startAfter c now ∧
   c' = { c with activeMintBps := c'.activeMintBps, pendingMintBps := c'.pendingMintBps,
                 pendingMintActivateEpoch := c'.pendingMintActivateEpoch,
                 pendingMintPropId := d.prop.before.proposalId } ∧

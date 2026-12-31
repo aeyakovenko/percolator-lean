@@ -9,8 +9,9 @@ import Percolator.Reward.Proofs.InitRewardWitness
 # Percolator.Reward.Proofs.HistoryWitness
 
 The start of one history on which the premises of the money sentences hold, so they are not empty: from a chain on which
-the program owns nothing, the accounts of a reward are made, `InitReward` sets it up and `StartEpoch` claims 500,000
-from Percolator Core. `HistoryWitnessClaim` ends it with two bids, the settlement and two paid claims.
+the program owns nothing, the accounts of a reward are made, `InitReward` sets it up, `Collect` claims 500,000 from
+Percolator Core and `StartEpoch` opens an epoch of them. `HistoryWitnessClaim` ends it with two bids, the settlement
+and two paid claims.
 
 One thing is assumed: the program's addresses do not include Core's vault. It is true unless SHA-256 has a collision,
 and no computation can show it.
@@ -23,7 +24,7 @@ open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.Reward Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
 open Percolator.Core.Abi
 open Percolator.Core.Audit.PotPayout (exampleDex)
-open Percolator.Reward.Proofs.StartEpoch (wPid wConfig wEpoch wAuthority)
+open Percolator.Reward.Proofs.StartEpoch (wPid wConfig wEpoch wAuthority wClaim)
 open Percolator.Reward.Proofs.InitReward (wTargetMint wTargetEscrow vaultData)
 open Percolator.Reward.Proofs.ClaimArrivesWitness (market cpi claimAccounts)
 
@@ -84,7 +85,7 @@ def withConfig (data : List UInt8) : Chain :=
     blankReceipt wReceipt2 :: others)
 
 def c₀ : Chain := WitnessAuto.mkChain 60 others
-def c₁ : Chain := withConfig (List.replicate 336 0)
+def c₁ : Chain := withConfig (List.replicate 328 0)
 def c₂ : Chain := withConfig (Audit.InitReward.record 253 6 abiVaultPid abiDexKey abiWMktKey abiWMintKey abiWDestKey
   tMint wTargetEscrow 100 1000 1000000 0 1)
 
@@ -152,7 +153,7 @@ theorem made : AgaveExternalIxStep systemProgId dep.isOffCurve dep.isProgPda dep
     · exact List.getElem_replicate ..
     · rfl
   rcases List.mem_cons.mp listed with rfl | listed
-  · exact zeros 336 i
+  · exact zeros 328 i
   rcases List.mem_cons.mp listed with rfl | listed
   · exact zeros 96 i
   rcases List.mem_cons.mp listed with rfl | listed
@@ -161,10 +162,10 @@ theorem made : AgaveExternalIxStep systemProgId dep.isOffCurve dep.isProgPda dep
   · exact zeros 120 i
   have was : c₀.accts k = some a' := by
     have key : a'.key = k := by
-      have at_ : (withConfig (List.replicate 336 0)).accts k = some a' := by
+      have at_ : (withConfig (List.replicate 328 0)).accts k = some a' := by
         rw [withConfig, WitnessAuto.mkChain_accts]
         exact now
-      exact (withConfig (List.replicate 336 0)).keysConsistent k a' at_
+      exact (withConfig (List.replicate 328 0)).keysConsistent k a' at_
     subst key
     simp only [others, List.mem_cons, List.not_mem_nil, or_false] at listed
     rcases listed with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -198,7 +199,7 @@ theorem initReady : Percolator.Reward.Audit.InitReward.Ready init := by
       config := ⟨List.mem_singleton.mpr rfl, by change metaIsWritable initMetas wConfig = true; kinds,
         by kinds, by kinds, by kinds⟩
       dex := ⟨by kinds, by kinds, by kinds, by kinds⟩
-      market := ⟨by kinds, by kinds, by kinds, by kinds, by kinds⟩
+      market := ⟨by kinds, by kinds, by kinds, by kinds⟩
       authority := ⟨253, by unfold CanonicalBump; kinds⟩
       vaults := ⟨by kinds, by kinds, ?_, ?_, by kinds, by kinds⟩
       mints := ?_
@@ -256,21 +257,20 @@ theorem leavesConfig (d : Audit.InitReward.Call) (ok : d.ok) (on : d.c = c₁) (
 theorem initLeaves : init.committed = c₂ :=
   leavesConfig init initOk rfl rfl rfl (by unfold CanonicalBump; kinds) (by kinds)
 
-/-! ### `StartEpoch` -/
+/-! ### `Collect` -/
 
-noncomputable def start : Audit.StartEpoch.Call :=
-  { c := c₂, pid := wPid, sg := [wEpoch], ix := ⟨⟨[1]⟩⟩, metas := Percolator.Reward.Proofs.ClaimArrivesWitness.metas,
+noncomputable def collect : Audit.Collect.Call :=
+  { c := c₂, pid := wPid, sg := [], ix := ⟨⟨[5]⟩⟩, metas := Percolator.Reward.Proofs.ClaimArrivesWitness.metas,
     cpi := cpi, linked := [pubkeyToBytes abiVaultPid], returns := fun _ _ => none, enough := by kinds,
     fits := ⟨by kinds, by kinds, by kinds⟩, opcode := by kinds,
     policy := Percolator.Reward.Proofs.ClaimArrivesWitness.policy,
     unlinked := by unfold PinnedUnlinked; kinds }
 
-theorem claims : start.claim = 500000 := by kinds
+theorem claims : collect.claim = 500000 := by kinds
 
-theorem startOk : start.ok := by
-  refine Percolator.Reward.Proofs.StartEpoch.works start ?_ (fun _ => ?_) ?_
-  · refine ⟨?_, ?_, ⟨?_, ?_, ?_⟩, ?_, ⟨?_, ?_⟩, ?_, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_,
-      ⟨?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_⟩⟩
+theorem collectOk : collect.ok := by
+  refine Percolator.Reward.Proofs.Collect.works collect ?_ (fun _ => ?_) ?_
+  · refine ⟨?_, ?_, ?_, ⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨?_, ?_⟩, ?_⟩
     all_goals
       first
         | kinds
@@ -278,27 +278,24 @@ theorem startOk : start.ok := by
            kinds)
         | (unfold IsRecord
            kinds)
-        | (change metaIsWritable _ _ = true
-           kinds)
-        | exact List.mem_cons_self ..
-  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+        | exact ⟨252, by unfold CanonicalBump; kinds⟩
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     all_goals
       first
         | kinds
         | (change metaIsWritable _ _ = true
            kinds)
-  · exact Percolator.Reward.Proofs.ClaimArrivesWitness.accepts_of start rfl (by kinds) claims
+  · exact Percolator.Reward.Proofs.ClaimArrivesWitness.accepts_of collect rfl (by kinds) claims
       (by kinds) (by kinds) (fun a member => by
         simp only [claimAccounts, List.mem_cons, List.not_mem_nil, or_false] at member
         rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-        all_goals (cases K with | mk w => cases w <;> rfl)) (by kinds)
+        all_goals (cases K with | mk w => cases w <;> rfl))
 
 /-! ### The history -/
 
 /-- A successful call of the program is a step, if what the sentences assume about other programs holds for it. -/
 theorem stepOf {op : UInt8} {n : Nat} (d : Attempt dispatch op n) (ok : d.ok) (ours : d.pid = wPid)
-    (good : CalleeKeepsTokenRule dep d.c.rent d.cpi ∧
-      CoreRuns dep wConfig d.c (.ours d.metas d.sg d.ix d.calls) d.cpi d.linked)
+    (good : CalleeKeepsTokenRule dep d.c.rent d.cpi)
     (signers : ExtendedSignerOk dep.isOffCurve dep.userSigns dep.pdaSigns d.sg)
     (was : IsReward d.c wPid wConfig) (bump : (rewardAt d.c wConfig).pdaBump = 253) (rent : d.c.rent = {})
     (same : d.c.acctOrEmpty wAuthority = c₂.acctOrEmpty wAuthority) :

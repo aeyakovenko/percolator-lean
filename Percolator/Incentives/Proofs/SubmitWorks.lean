@@ -211,5 +211,7 @@ theorem submit_whoCan : Submit.WhoCan := fun d => ⟨submit_onlyIf d, submit_wor
 
 #print axioms submit_whoCan
 #print axioms submit_scores
+#print axioms submit_keepsEarned
+#print axioms submit_nothingAfterAsking
 
 end Percolator.Incentives

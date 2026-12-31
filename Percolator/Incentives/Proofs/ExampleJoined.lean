@@ -161,7 +161,7 @@ def lockCall : Percolator.Governance.Audit.LockCoins := gcall 1 7 opened
 def proposeCall : Percolator.Governance.Audit.Propose := gcall 3 3 locked proposeMs [abiPropKey]
   (createProposalIx ADD_TARGET 0 0 rewarded2 receiptProg) (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
-def voteCall : Percolator.Governance.Audit.Vote := gcall 4 5 proposed
+def voteCall : Percolator.Governance.Audit.Vote := gcall 4 6 proposed
   Percolator.Governance.Proofs.Example.voteAccounts [abiOwnerKey] castVoteIx (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 def passCall : Percolator.Governance.Audit.Finalize := gcall 5 3 ended finMs [] finalizeProposalIx (by decide)
@@ -364,7 +364,7 @@ def backed : Chain := update asked
 def askCall : Percolator.Governance.Audit.Propose := gcall 3 3 passedChain vetoProposeAccounts [ratePropKey]
   (createProposalIx SET_RATE 0 5000 abiOtherKey Pubkey.zero) (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
-def backCall : Percolator.Governance.Audit.Vote := gcall 4 5 asked vote1Accounts [abiOwnerKey] castVoteIx (by decide)
+def backCall : Percolator.Governance.Audit.Vote := gcall 4 6 asked vote1Accounts [abiOwnerKey] castVoteIx (by decide)
   ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide +kernel)
 
 open Percolator.Governance.Proofs in
@@ -394,21 +394,21 @@ def initCall' : Init where
   pid := pid
   sg := [cfgKey]
   ix := initData'
-  metas := [⟨cfgKey, true⟩, ⟨mintKey, false⟩, ⟨authKey, false⟩]
+  metas := [⟨cfgKey, true⟩, ⟨mintKey, false⟩, ⟨authKey, false⟩, ⟨abiRealmKey, false⟩]
   cpi := defaultCpiHandler
   linked := []
   returns := fun _ _ => none
-  enough := Nat.le_refl 3
+  enough := Nat.le_refl 4
   fits := by
     refine small (by decide) (fun m hm => ?_) (by decide +kernel)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hm
-    rcases hm with rfl | rfl | rfl <;> decide +kernel
+    rcases hm with rfl | rfl | rfl | rfl <;> decide +kernel
   opcode := by decide +kernel
   policy := defaultCpiHandler_satisfies_cpiPolicyNested _
   unlinked := unlinked_nil
 
 theorem init_ok : initCall'.ok := by
-  refine init_works _ ⟨by change [cfgKey, mintKey, authKey].Nodup; decide, rfl,
+  refine init_works _ ⟨by change [cfgKey, mintKey, authKey, abiRealmKey].Nodup; decide, rfl,
     by change initData'.size = 113; decide +kernel, by change cfgKey ∈ [cfgKey]; decide, by rfl, ?_, ?_, authAt, ?_⟩
   · change IsRecord (cfgAcct pid) pid IncentiveConfig.size 0
     exact ⟨by decide, rfl, by decide +kernel, by decide +kernel⟩
@@ -418,8 +418,25 @@ theorem init_ok : initCall'.ok := by
     decide +kernel
   · change 0 < (byteArrayReadU64 initData' 1).toNat ∧ byteArrayReadU64 initData' 1 ≤ byteArrayReadU64 initData' 17 ∧
       2 ≤ (byteArrayReadU64 initData' 25).toNat ∧ 1 ≤ (byteArrayReadU64 initData' 33).toNat ∧
-      1 ≤ (byteArrayReadU64 initData' 41).toNat ∧ (byteArrayReadU64 initData' 41).toNat ≤ 1024
-    decide +kernel
+      1 ≤ (byteArrayReadU64 initData' 41).toNat ∧ (byteArrayReadU64 initData' 41).toNat ≤ 1024 ∧ _
+    refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel,
+      by decide +kernel, ?_⟩
+    have old : initCall'.realm.old = backed.acctOrEmpty abiRealmKey := rfl
+    have period : initCall'.realm.before.votingPeriodSlots = 50 := by
+      change byteArrayReadU64 (backed.acctOrEmpty abiRealmKey).data 40 = 50
+      decide +kernel
+    have delay : (byteArrayReadU64 initCall'.ix 33).toNat = 1 := by
+      change (byteArrayReadU64 initData' 33).toNat = 1
+      decide +kernel
+    have len : (byteArrayReadU64 initCall'.ix 25).toNat = 100 := by
+      change (byteArrayReadU64 initData' 25).toNat = 100
+      decide +kernel
+    rw [old, period, delay, len]
+    refine ⟨?_, ?_, by decide +kernel, by decide +kernel, by decide, by decide⟩
+    · change abiRealmKey = byteArrayReadPubkey initData' 81
+      decide +kernel
+    · change (backed.acctOrEmpty abiRealmKey).owner = byteArrayReadPubkey initData' 49
+      decide +kernel
 
 abbrev votedMetas : List TxAccMeta :=
   [⟨cfgKey, true⟩, ⟨abiPropKey, false⟩, ⟨user, true⟩, ⟨systemProgId, false⟩, ⟨target2, true⟩, ⟨rewarded2, false⟩]
@@ -471,7 +488,8 @@ theorem targets : ∃ (d : AddTarget) (before : List TxEntry), HistoryPath (Join
     · rw [show initCall'.committed.acctOrEmpty cfgKey = initCall'.cfg.new from stays initCall' init_ok (alive _ data)]
       exact (congrArg ChainAcct.owner data.2.1).trans (by decide +kernel)
     · refine List.forall_mem_cons.mpr ⟨fun w => Bool.noConfusion w, List.forall_mem_cons.mpr
-        ⟨fun w => Bool.noConfusion w, fun _ h => absurd h List.not_mem_nil⟩⟩
+        ⟨fun w => Bool.noConfusion w, List.forall_mem_cons.mpr
+        ⟨fun w => Bool.noConfusion w, fun _ h => absurd h List.not_mem_nil⟩⟩⟩
   obtain ⟨data, tag, -, -, -, mint, program, realm, init, ramp, term, len, delay, max, -, bps, pend, from_, count,
     propId, reserve, only⟩ := init_effect _ init_ok
   obtain ⟨c, c_is⟩ : ∃ c, c = initCall'.committed := ⟨_, rfl⟩
@@ -676,7 +694,7 @@ theorem targets : ∃ (d : AddTarget) (before : List TxEntry), HistoryPath (Join
     · rw [cfg, gen', now]; decide
     · unfold applyDeadline
       rw [prop, cfg, delay', len']; decide +kernel
-    · unfold epochAt
+    · unfold startAfter epochAt
       rw [cfg, delay', len', gen', now]; decide
   have amount2 : missing d.c.rent d.target IncentiveTarget.size ≤ 10000000 := cheap wrent _ _ (by decide +kernel)
   have can : CanPay d.payer (missing d.c.rent d.target IncentiveTarget.size) := by
@@ -938,7 +956,7 @@ theorem applied (g : Chain) (slot : g.slot = 110) (rent : g.rent = {}) (adopted 
     · rw [cfg, adopted.genesis, now]; decide
     · unfold applyDeadline
       rw [prop, cfg, adopted.delay, adopted.len]; decide +kernel
-    · unfold epochAt
+    · unfold startAfter epochAt
       rw [cfg, adopted.delay, adopted.len, adopted.genesis, now]; decide
     · rw [prop]; decide +kernel
     · rw [prop]; decide +kernel

@@ -9,37 +9,45 @@ import LeanSVM.Verify.TokenWords
 
 Set up one reward: whoever holds the key of an unused config account binds it to a market of a core program, a quote
 vault, a target token and its escrow, once. The config account is the reward. Anybody can set up a reward, for any
-market that names it.
+market.
 
 WHAT IS FIXED FOR EVER: the core program, dex, market, both mints, the quote vault, the target escrow, the length of
 an epoch, the smallest batch and the lowest rate. Nobody can change them. The rate moves at each
 settlement, never below the lowest rate.
 That they stay so is `RewardFixed` in `History.lean`.
 
-WHAT IS BOUGHT AND BURNT: bidders pay in the target token and get quote tokens: the fees that the market pays to the
-reward authority. What is bid is destroyed at settlement. A project's own token is burned, and its supply falls.
-Wrapped SOL is unwrapped and sent to the incinerator (1nc1nerator11111111111111111111111111111111), where Solana
-destroys it.
+WHAT IS BOUGHT AND BURNT: bidders pay in the target token and get quote tokens: the fees of the market. What is bid is
+destroyed at settlement. A project's own token is burned, and its supply falls. Wrapped SOL is unwrapped and sent to the
+incinerator (1nc1nerator11111111111111111111111111111111), where Solana destroys it.
+
+WHOM THE MARKET MUST PAY: the market must name as its reward recipient the reward's claim address, this program's
+address for `["rewc", config]`. `InitReward` DOES NOT CHECK IT. A reward whose market names another address never
+receives anything from it; nobody's money is at risk by that. To this reward such a market counts as gone: money that
+somebody else sends to the vault is still sold, and less than the smallest batch goes to the first bid without a reserve
+price (`StartEpoch`).
 
 THE LOWEST RATE, chosen by whoever sets the reward up: below it the reward never sells its fees. Too high and nobody
 buys; too low and a lone bidder after quiet epochs pays almost nothing.
 
-WHERE THE MONEY IS: the quote in the quote vault and the bids in the target escrow. Only the reward authority, an
-address of this program, can move them.
+WHERE THE MONEY IS: the quote in the quote vault and the bids in the target escrow. Only the reward authority, this
+program's address for `["rewm", config]`, can move them. The claim address is another one: it only asks Core to pay,
+and no call to the core program carries the reward authority's signature.
 
 Accounts, exactly ten: config (writable, signs), core program, dex, market, reward authority, quote mint, quote vault,
 target mint, target escrow, token program (SPL Token). Data: `[0]`, then the epoch length, the smallest batch, the
 starting rate and the lowest rate (8 bytes each).
 
 THE RISK OF A BIDDER: WHICH core program the reward trusts is the choice of whoever sets it up. It is recorded, not
-checked. A made-up core can promise a reward that does not exist. Read the recorded core program and market before you
-bid. Whoever issues the target token can print more of it. If the quote mint has a freeze authority (only where the
-dex allows one), its issuer can freeze the vault, and then nobody can claim.
+checked. A made-up core can pay nothing, and can call a market over, so that money that is in the vault goes to the
+first bid without a reserve price. It cannot make the reward sell money that is not in the vault, or take what is owed
+(`History.lean`). Read the recorded core program and market before you bid. Whoever issues the target token can print
+more of it. If the quote mint has a freeze authority (only where the dex allows one), its issuer can freeze the vault,
+and then nobody can claim.
 
 WARNING TO WHOEVER CREATES A MARKET: a reward belongs to one market number. A market that is closed and created again
-at the same address has a new number, and the old reward never claims from it. If the new market names the old reward
-authority, what it accrues for the reward stays in Core for ever. Set up a new reward instead: take a new config key,
-create the market with that config's reward authority as reward recipient, then call `InitReward`.
+at the same address has a new number, and the old reward never claims from it. If the new market names the old claim
+address, what it accrues for the reward stays in Core for ever. Set up a new reward instead: take a new config key,
+create the market with that config's claim address as reward recipient, then call `InitReward`.
 
 NOT COVERED: a setup that another program makes for you, and what the rest of the transaction does.
 -/
@@ -102,11 +110,10 @@ structure Allowed (d : Call) : Prop where
   dex : d.dex.old.owner = d.core.key ∧ d.dex.old.data.size = Percolator.Rec.Dex.size.toNat ∧
     byteArrayReadU32 d.dex.old.data 0 = Percolator.Rec.Dex.marker ∧
     d.dex.before.quoteMint = d.quoteMint.key
-  /-- The market pays its reward to the reward authority. Its admin does not sign, and does not need to: the market
-      already names this config's authority as the one it pays, so a stranger's config never gets this reward. -/
+  /-- The market's admin does not sign, and does not need to: which reward a market pays is the recipient that the
+      market itself names (`Collect`), so a stranger's config never gets this reward. -/
   market : d.market.old.owner = d.core.key ∧ d.market.old.data.size = Percolator.Rec.Market.size.toNat ∧
-    byteArrayReadU32 d.market.old.data 0 = Percolator.Rec.Market.marker ∧ d.market.before.dex = d.dex.key ∧
-    d.market.before.rewardRecipient = d.authority.key
+    byteArrayReadU32 d.market.old.data 0 = Percolator.Rec.Market.marker ∧ d.market.before.dex = d.dex.key
   /-- The reward authority is this program's address for `["rewm", config]`. -/
   authority : AtCanonical d.seeds d.pid d.authority.key
   /-- Nothing is in the reward's two token accounts, and only the reward can move what will be: the quote vault and
@@ -126,7 +133,7 @@ structure Allowed (d : Call) : Prop where
 /-- 1. Nothing else succeeds. -/
 def OnlyIf : Prop := ∀ d : Call, d.ok → Allowed d
 
-/-- The config record: 336 bytes, in order. Nothing else is in it. -/
+/-- The config record: 328 bytes, in order. Nothing else is in it. -/
 def record (bump quoteDecimals : UInt8) (core dex market quoteMint quoteVault targetMint targetEscrow : Pubkey)
     (epochSlots minBatch rate marketId minRate : UInt64) :
     List UInt8 :=
@@ -136,8 +143,7 @@ def record (bump quoteDecimals : UInt8) (core dex market quoteMint quoteVault ta
   pubkeyToBytes Pubkey.zero /- epoch: none yet -/ ++
   u64ToLeBytes epochSlots ++ u64ToLeBytes minBatch ++ u64ToLeBytes rate ++
   u64ToLeBytes 0 /- epoch number -/ ++ u64ToLeBytes 0 /- quote of the open epoch -/ ++
-  u64ToLeBytes 0 /- rolled over -/ ++ u64ToLeBytes 0 /- claims not yet paid -/ ++
-  u64ToLeBytes marketId ++ u64ToLeBytes minRate
+  u64ToLeBytes minRate ++ u64ToLeBytes 0 /- claims not yet paid -/ ++ u64ToLeBytes marketId
 
 /-- 2. The config holds exactly this record: what was checked, the four numbers, the canonical bump of the reward
     authority, and zero everywhere else. -/

@@ -165,3 +165,94 @@ fn ewma_custom_and_pyth_cranks() {
     w.send(crank(cfg, m, live, pda, vec![1, PYTH]), &[]).unwrap();
     assert_eq!(w.of_market(m, "markPrice"), 102 * U, "1e-8 scaled to 1e-6");
 }
+
+/// A market on a token under $0.01 (#497): the mark steps down to $0.01, and there only a good price of $0.01 or more
+/// is taken. So the market goes old and can be wound down. A feed that comes back before that revives it.
+#[test]
+fn a_market_under_a_penny_can_be_wound_down() {
+    const PENNY: u64 = 10_000;
+    let mut w = World::new();
+    let ewo = Address::new_unique();
+    w.svm.add_program(ewo, &elf("ewma_oracle.so")).unwrap();
+    let publisher = Address::new_unique();
+    let live = create_prog_acc(&mut w.svm, &publisher, 32);
+    let kp = create_prog_acc_kp(&mut w.svm, &ewo, EWO_SIZE);
+    let cfg = kp.pubkey();
+    let (pda, _) = Address::find_program_address(&[b"ewma", cfg.as_ref()], &ewo);
+    // a premium that lasts 1000 slots, so that the drift check below has one left
+    let funding_cfg = pack_funding_cfg(100, 500, 80, 1000);
+    let terms = Terms { trade_fee_bps: 20, max_move_bps: 80, funding_cfg, ..w.terms() };
+    let m = market_without_price(&mut w.svm, &w.payer, w.core, w.dex, w.mint, pda, &terms);
+    w.markets.push(m);
+    publish(&mut w, live, publisher, 10_200);
+    // band, feed age, feed confidence, horizon, slots of drift. The test feed's confidence is 0.1 cent.
+    let data = init_data(CUSTOM, [300, 60, 10_000, 10_000, 10_000], [0; 32]);
+    let accounts = vec![
+        AccountMeta::new(cfg, true),
+        AccountMeta::new_readonly(pda, false),
+        AccountMeta::new_readonly(w.core, false),
+        AccountMeta::new_readonly(m, false),
+        AccountMeta::new_readonly(live, false),
+    ];
+    w.send(Instruction { program_id: ewo, accounts, data }, &[&kp]).unwrap();
+    let crank = Instruction {
+        program_id: ewo,
+        accounts: vec![
+            AccountMeta::new(cfg, false),
+            AccountMeta::new(m, false),
+            AccountMeta::new_readonly(live, false),
+            AccountMeta::new_readonly(pda, false),
+            AccountMeta::new_readonly(w.core, false),
+        ],
+        data: vec![1, CUSTOM],
+    };
+    w.wait(1);
+    w.send(crank.clone(), &[]).unwrap();
+    let (ann, bob) = (w.owner(5_000 * U), w.owner(5_000 * U));
+    w.trade(m, &ann, &bob, 10 * U).unwrap();
+
+    // the feed says half a cent: steps down to $0.01, no lower, and then no crank is taken
+    let to_the_floor = |w: &mut World, price: u64| {
+        for _ in 0..10 {
+            w.wait(2);
+            publish(w, live, publisher, price);
+            w.send(crank.clone(), &[]).unwrap();
+            if w.of_market(m, "markPrice") == PENNY {
+                break;
+            }
+        }
+        assert_eq!(w.of_market(m, "markPrice"), PENNY);
+        w.wait(2);
+        publish(w, live, publisher, price);
+        let before = (w.data(m), w.data(cfg));
+        w.send(crank.clone(), &[]).expect_err("a price under $0.01 at the floor");
+        assert_eq!((w.data(m), w.data(cfg)), before, "a refused crank changes nothing");
+    };
+    to_the_floor(&mut w, PENNY / 2);
+    w.send(w.market_ix(START_WIND_DOWN, m), &[]).expect_err("the price is not old yet");
+
+    // the feed comes back before anybody winds the market down: it goes on
+    w.wait(2);
+    publish(&mut w, live, publisher, 12_000);
+    w.send(crank.clone(), &[]).unwrap();
+    assert_eq!(w.of_market(m, "markPrice"), 10_080, "80 bps up from $0.01");
+
+    // and under again, with a last good price above $0.01 at first
+    to_the_floor(&mut w, PENNY / 2);
+
+    // the feed gets old and somebody pays 1% over the mark: the mark does not drift up from $0.01
+    for _ in 0..4 {
+        w.send(w.trade_ix(m, &ann, &bob, 10 * U, 10_100), &[&ann.kp, &bob.kp]).unwrap();
+        w.wait(1);
+    }
+    w.wait(400);
+    w.send(crank.clone(), &[]).expect_err("no drift from $0.01");
+
+    // the feed goes on under $0.01 and somebody keeps cranking: the market goes old all the same
+    for _ in 0..MAX_STALENESS / 10 {
+        w.wait(10);
+        publish(&mut w, live, publisher, PENNY / 2);
+        w.send(crank.clone(), &[]).expect_err("a fresh price under $0.01 at the floor");
+    }
+    w.send(w.market_ix(START_WIND_DOWN, m), &[]).unwrap();
+}

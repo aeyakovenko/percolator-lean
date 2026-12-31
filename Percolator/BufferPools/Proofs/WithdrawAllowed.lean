@@ -37,14 +37,15 @@ def pay (v : WithdrawV) : Nat := if v.delay = 0 then part v else min (part v) (m
 def Fine (v : WithdrawV) (slot : UInt64) : Prop :=
   0 < v.shares.toNat ∧ 0 < v.least.toNat ∧ v.shares.toNat ≤ v.held.toNat ∧ v.held.toNat ≤ v.total.toNat ∧
   (v.cooldown ≠ 0 → v.lastDeposit.toNat + v.cooldown.toNat ≤ slot.toNat) ∧
-  (v.delay ≠ 0 → v.shares.toNat ≤ v.requested.toNat ∧ v.unlockSlot ≤ slot) ∧ v.least.toNat ≤ pay v
+  (v.delay ≠ 0 → v.shares.toNat ≤ v.requested.toNat ∧ v.askedSlot.toNat + v.delay.toNat ≤ slot.toNat) ∧
+  v.least.toNat ≤ pay v
 
 /-- What it gives. -/
 def outOf (v : WithdrawV) : WithdrawOut :=
   let left := if v.delay = 0 then v.requested else v.requested - v.shares
   let gone := v.delay ≠ 0 ∧ left = 0
   { payout := UInt64.ofNat (pay v), requested := left
-    unlockSlot := if gone then 0 else v.unlockSlot
+    askedSlot := if gone then 0 else v.askedSlot
     limit := if v.delay = 0 then v.limit else if gone then 0 else v.limit - UInt64.ofNat (most v) }
 
 theorem share_le {a b k : Nat} (le : a ≤ k) : a * b / k ≤ b := by
@@ -133,7 +134,10 @@ theorem compute_iff (kind : PoolKind) (s : PdaSigner (Fin BufferPoolsModule.With
     unfold Fine outOf
     simp only [none, ite_false, ne_eq, not_false_eq_true, true_and, true_implies]
     constructor
-    · rintro ⟨⟨few, least, held, total, over⟩, _, ⟨_, asked, _, due, divided⟩, _, enough, rfl⟩
+    · rintro ⟨⟨few, least, held, total, over⟩, _, ⟨_, asked, unlock, added, _, waited, divided⟩, _, enough, rfl⟩
+      have due : v.askedSlot.toNat + v.delay.toNat ≤ slot.toNat := by
+        obtain ⟨fits, rfl⟩ := add_ok.mp added
+        rwa [UInt64.le_iff_toNat_le, UInt64.toNat_add, Nat.mod_eq_of_lt fits] at waited
       obtain ⟨_, _, limited⟩ := mulDiv_ok.mp divided
       obtain rfl : _ = UInt64.ofNat (most v) := limited
       rw [UInt64.le_iff_toNat_le] at asked
@@ -142,7 +146,11 @@ theorem compute_iff (kind : PoolKind) (s : PdaSigner (Fin BufferPoolsModule.With
       exact ⟨⟨few, least, held, total, over, ⟨asked, due⟩, enough⟩, by rw [← same]⟩
     · rintro ⟨⟨few, least, held, total, over, ⟨asked, due⟩, enough⟩, rfl⟩
       obtain ⟨same, is⟩ := small held total asked
-      refine ⟨⟨few, least, held, total, over⟩, UInt64.ofNat (most v), ⟨(), UInt64.le_iff_toNat_le.mpr asked, (), due,
+      have fits := Nat.lt_of_le_of_lt due slot.toNat_lt
+      have waited : v.askedSlot + v.delay ≤ slot := by
+        rwa [UInt64.le_iff_toNat_le, UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+      refine ⟨⟨few, least, held, total, over⟩, UInt64.ofNat (most v), ⟨(), UInt64.le_iff_toNat_le.mpr asked, _,
+        add_ok.mpr ⟨fits, rfl⟩, (), waited,
         mulDiv_ok.mpr ⟨some_ few asked, Nat.lt_of_le_of_lt (share_le asked) v.limit.toNat_lt, rfl⟩⟩, (), ?_, ?_⟩
       · rwa [same, UInt64.le_iff_toNat_le, is]
       · rw [← same]
@@ -270,7 +278,7 @@ def view {kind : PoolKind} (d : Audit.Withdraw kind) : WithdrawV where
   delay := d.pool.before.withdrawDelaySlots
   lastDeposit := d.receipt.before.lastDepositSlot
   requested := d.receipt.before.pendingWithdrawShares
-  unlockSlot := d.receipt.before.withdrawUnlockSlot
+  askedSlot := d.receipt.before.withdrawRequestSlot
   limit := d.receipt.before.exitCapPayout
   oldMin := d.receipt.before.minShares
 
@@ -286,7 +294,7 @@ theorem reads_iff {kind : PoolKind} (d : Audit.Withdraw kind) (v : WithdrawV) :
     Pool.eval_q.marketId, Percolator.Rec.Market.eval_q.marketId, Percolator.Rec.Market.q.dex, Receipt.q.pool, Receipt.q.owner,
     Query.arg, Receipt.eval_q.shares, Pool.eval_q.totalShares, Pool.eval_q.cooldownSlots,
     Pool.eval_q.withdrawDelaySlots, Receipt.eval_q.lastDepositSlot,
-    Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawUnlockSlot,
+    Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawRequestSlot,
     Receipt.eval_q.exitCapPayout, Receipt.eval_q.minShares, keyEqConst, Bool.not_eq_true', decide_eq_false_iff_not]
   exact Iff.rfl
 
