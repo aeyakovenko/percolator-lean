@@ -4,9 +4,9 @@ import Percolator.Oracles.Audit.EwmaOracle
 /-!
 # While the feed is down, the mark moves by the premium of exactly the slots in which it stood, each once
 
-`TheDriftIsThePremium` is this as one equation over a history of the real Core and the EWMA oracle. Every time some slots
-pass, the premium of each of them, as the last trade left it, counts once, at the mark that stands then. Who trades,
-and who cranks and how often, changes nothing else.
+`TheDriftIsThePremium` is this as one equation over a history of the real Core and the EWMA oracle. Every time some
+slots pass, the premium of each of them, as the last trade left it, counts once, at the mark that stands then. Who
+trades, and who cranks and how often, changes nothing else.
 
 What "exactly" leaves out:
 * premiums of opposite signs cancel;

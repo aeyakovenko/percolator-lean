@@ -25,9 +25,9 @@ The most that funding can cost over any time, with whatever trades and updates: 
 `FundingUnderTheCap`.
 
 **The sum since the last price.** Each market also adds up the premium of every slot since its last price, for the
-EWMA oracle, which moves the mark by it while the live feed is down (`Oracles/Audit/EwmaDrift.lean`). A trade that writes
-down what is owed adds the same to this sum (`premiumStood`), and a price update starts it again. A charge for funding
-does not touch it.
+EWMA oracle, which moves the mark by it while the live feed is down (`Oracles/Audit/EwmaDrift.lean`). A trade that
+writes down what is owed adds the same to this sum (`premiumStood`), and a price update starts it again. A charge for
+funding does not touch it.
 
 WARNING: the price is paid by who holds the position when the update comes, not by who held it while the premium
 stood. Who opens shortly before a late update pays for the whole wait; who closes before it pays nothing.
