@@ -52,6 +52,8 @@ structure Receipt where
   owner : Pubkey
   shares : Nat
   queued : Nat
+  /-- The slot at which the queued shares were asked for. -/
+  asked : Nat
   start : Nat
 
 def receiptOf (kind : UInt8) (data : ByteArray) : Receipt :=
@@ -59,6 +61,7 @@ def receiptOf (kind : UInt8) (data : ByteArray) : Receipt :=
     owner := byteArrayReadPubkey data (if kind = 0 then 40 else 48)
     shares := (byteArrayReadU64 data (if kind = 0 then 72 else 8)).toNat
     queued := (byteArrayReadU64 data 88).toNat
+    asked := (byteArrayReadU64 data (if kind = 0 then 112 else 96)).toNat
     start := (byteArrayReadU64 data 104).toNat }
 
 /-- The config, the target and the receipt belong together, and the signer is the receipt's owner. -/

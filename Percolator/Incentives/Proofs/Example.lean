@@ -852,11 +852,12 @@ theorem afterSubmit (c : Chain) (slot : c.slot = 60) (w : World c 70000000) (cf 
     unfold Submit.paper
     rw [targetBefore, t.kind, oldReceipt]
   have added : d.added = 500 := by
-    unfold Submit.added Submit.to Submit.from Submit.seen
+    unfold Submit.added Submit.points Submit.cut Submit.to Submit.from Submit.seen
     rw [paper, cfgBefore, poolBefore, chkBefore, p.epoch, counted, cf.len, now]
     rw [show (0 : UInt64).toNat = 0 from rfl, show (0 : Nat) + 1 = 1 from rfl, start, stop,
       show (receiptOf 0 receiptAcct.data).shares = 1000 by decide +kernel,
       show (receiptOf 0 receiptAcct.data).queued = 0 by decide +kernel,
+      show (receiptOf 0 receiptAcct.data).asked = 0 by decide +kernel,
       show (receiptOf 0 receiptAcct.data).start = 0 by decide +kernel]
     decide
   have allowed : d.Allowed := by

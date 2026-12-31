@@ -197,7 +197,8 @@ checks that a program's `.so` does what its Lean entry does: where the `.so` suc
 account memory and calls, and where the entry succeeds, so does the `.so`, given enough compute units (they are not
 counted), on lean-svm's model of the runtime and of the programs it calls. No program has passed it on its present
 bytes: PropAMM, Governance, Incentives, BufferPools, Reward, both oracles and the limit order book had passed it, but
-their bytes changed with #456, #458, #464, #478, #485 and #492; the run on the new bytes follows. Core is open work
+their bytes changed with #456, #458, #459, #464, #478, #485 and #492; the run on the new bytes follows. Core is open
+work
 ([lean-svm#173](https://github.com/aeyakovenko/lean-svm/issues/173)). It takes 10 to 45 minutes a
 program on a 64-core machine, and up to 14 GB a process.
 

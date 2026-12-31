@@ -31,7 +31,7 @@ theorem leadsOut : ∀ {kind : PoolKind} (r : Request) (w : Audit.Withdraw kind)
     0 < w.least → w.least ≤ w.payout → w.ok := fun {kind} r w asked follows formed lives accepts some_ few held cool
     least enough => by
   obtain ⟨_, _, _, le, _, _, waits, _⟩ := (RequestPromises.only_and_always.2 r).mp asked
-  obtain ⟨queued, unlock, _⟩ := RequestPromises.is_queued r asked
+  obtain ⟨queued, _⟩ := RequestPromises.is_queued r asked
   obtain ⟨_, same, wait, over⟩ := follows
   have requested : w.receipt.before.pendingWithdrawShares = r.amount := by
     rw [same, queued]
@@ -43,7 +43,9 @@ theorem leadsOut : ∀ {kind : PoolKind} (r : Request) (w : Audit.Withdraw kind)
   · unfold Audit.Withdraw.requested
     rw [requested]
     exact few
-  · rw [UInt64.le_iff_toNat_le, same, unlock]
+  · have slot : w.receipt.before.withdrawRequestSlot = r.c.slot := by
+      rw [same, queued]
+    rw [slot, wait]
     exact over
 
 /-! ### The request before the second example of `WithdrawExamples` -/
@@ -82,13 +84,12 @@ theorem requested : request.ok := by
   decide +kernel
 
 theorem follows : Follows (attempt .crossMarginBuffer true false) request := by
-  obtain ⟨queued, unlock, limit⟩ := RequestPromises.is_queued request requested
+  obtain ⟨queued, limit⟩ := RequestPromises.is_queued request requested
   refine ⟨by decide +kernel, ?_, by decide +kernel, by decide +kernel⟩
-  have unlock' : request.receipt.after.withdrawUnlockSlot = 150 :=
-    UInt64.toNat_inj.mp (unlock.trans (by decide +kernel))
+  have asked' : request.c.slot = 50 := by decide +kernel
   have limit' : request.receipt.after.exitCapPayout = 2_400 :=
     UInt64.toNat_inj.mp (limit.trans (by decide +kernel))
-  rw [queued, unlock', limit']
+  rw [queued, asked', limit']
   decide +kernel
 
 theorem example_ : ∃ (r : Request) (w : Audit.Withdraw .crossMarginBuffer), r.ok ∧ Follows w r ∧ w.CoreAccepts ∧ w.ok :=

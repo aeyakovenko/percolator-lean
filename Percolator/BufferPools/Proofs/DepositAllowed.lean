@@ -86,13 +86,13 @@ theorem reads_iff (d : Deposit) (v : DepositRead) : (deposit d.c.slot).read.eval
     Pool.eval_q.marketId, Pool.eval_q.totalShares, Percolator.Rec.Market.eval_q.marketId,
         Percolator.Rec.Market.eval_q.status, Percolator.Rec.Market.eval_q.crossMarginLent, Receipt.q.pool,
     Receipt.q.owner, Receipt.eval_q.shares, Receipt.eval_q.minShares, Receipt.eval_q.pendingWithdrawShares,
-    Receipt.eval_q.withdrawUnlockSlot, Receipt.eval_q.exitCapPayout,
+    Receipt.eval_q.withdrawRequestSlot, Receipt.eval_q.exitCapPayout,
     Query.branch, Query.arg, keyEqConst, Bool.not_eq_true', decide_eq_false_iff_not, DslPubkeyQuery.readKey,
     Query.size, Pool.q.dex, Percolator.Rec.Market.q.dex]
   by_cases first : byteArrayReadU32 d.receipt.old.data 0 = 0
   · rw [ite_eq_left (show byteArrayReadU32 (d.inputs.acct BufferPoolsModule.Deposit.receipt).data (UInt64.toNat 0) = 0
       from first)]
-    query_ok [Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawUnlockSlot, Query.signer,
+    query_ok [Receipt.eval_q.pendingWithdrawShares, Receipt.eval_q.withdrawRequestSlot, Query.signer,
       Receipt.eval_q.exitCapPayout, zeros]
     refine (and_congr Iff.rfl <| and_congr Iff.rfl <| and_congr eq_comm <| and_congr eq_comm <|
       and_congr eq_comm <| and_congr eq_comm <|

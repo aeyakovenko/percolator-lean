@@ -76,7 +76,7 @@ theorem only_and_always : Request.OnlyAndAlwaysIfAllowed :=
 
 /-- The three fields that a request writes. -/
 def fields (d : Request) (b : RequestPlan) : List Receipt.Put :=
-  [.pendingWithdrawShares d.amount, .withdrawUnlockSlot b.unlock, .exitCapPayout b.limit]
+  [.pendingWithdrawShares d.amount, .withdrawRequestSlot d.c.slot, .exitCapPayout b.limit]
 
 theorem wrote (d : Request) (ok : d.ok) : ∃ b, (requestPlan (view d) d.c.slot).eval = .ok b ∧
     WroteBut d.c d.committed d.pid [(d.receipt.key, (Receipt.set (fields d b)).words)] [] ∧ d.calls = [] := by
@@ -97,17 +97,17 @@ theorem data_eq (d : Request) (ok : d.ok) {b : RequestPlan}
 
 theorem is_queued : Request.IsQueued := fun d ok => by
   obtain ⟨b, plan, wrote, _⟩ := wrote d ok
-  obtain ⟨_, limit, _, unlock⟩ := (plan_iff' d b).mp plan
+  obtain ⟨_, limit, _, _⟩ := (plan_iff' d b).mp plan
   have size := ((only_and_always.2 d).mp ok).1.2.2.2.2.2.1.2.2.1
   have after : d.receipt.after = { d.receipt.before with
-      pendingWithdrawShares := d.amount, withdrawUnlockSlot := b.unlock
+      pendingWithdrawShares := d.amount, withdrawRequestSlot := d.c.slot
       exitCapPayout := b.limit } := by
     change Receipt.readBytes d.receipt.new.data = _
     rw [data_eq d ok wrote]
     exact Receipt.readBytes_set _ _ (Nat.le_of_eq size.symm)
   dsimp only
   rw [after]
-  exact ⟨rfl, unlock, limit⟩
+  exact ⟨rfl, limit⟩
 
 theorem nothing_else : Request.NothingElse := fun d ok => by
   obtain ⟨b, _, wrote, calls⟩ := wrote d ok

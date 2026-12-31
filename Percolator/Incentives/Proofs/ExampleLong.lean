@@ -1007,6 +1007,7 @@ structure Good (p : Person) : Prop where
   holder : byteArrayReadPubkey p.paper.data 40 = p.owner
   shares : (receiptOf 0 p.paper.data).shares = 1000
   queued : (receiptOf 0 p.paper.data).queued = 0
+  asked : (receiptOf 0 p.paper.data).asked = 0
   start : (receiptOf 0 p.paper.data).start = 0
 
 theorem oneGood : Good one := by
@@ -1104,8 +1105,13 @@ theorem submitAt {c : Chain} {total score counted lo add : Nat} {p : Person} (wh
       show (0 : Nat) + 1 = 1 from rfl, stop]
     decide
   have added : d.added = add := by
-    unfold Submit.added
-    rw [fromIs, toIs, paper_, cfgBefore, r.cfg.len, good.shares, good.queued]
+    have cutIs : d.cut = min lo 80 := by
+      unfold Submit.cut
+      rw [fromIs, toIs, paper_, good.asked, Nat.max_zero]
+    have none : min lo 80 - lo = 0 ∧ 80 - min lo 80 = 80 - lo := by omega
+    unfold Submit.added Submit.points
+    rw [fromIs, toIs, cutIs, paper_, cfgBefore, r.cfg.len, good.shares, good.queued, none.1, none.2, Nat.mul_zero,
+      Nat.zero_div, Nat.zero_add]
     exact amount
   have allowed : d.Allowed := by
     refine ⟨distinct, rfl, by change (bytes [2, 0]).size = 2; decide +kernel,

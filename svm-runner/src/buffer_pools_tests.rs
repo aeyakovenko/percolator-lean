@@ -228,6 +228,7 @@ fn what_is_refused() {
         let worth = p.part(all);
         p.refused(p.withdraw(all, worth), &holder, "Custom(", "nothing was requested");
         p.done(p.request(all - 1));
+        assert_eq!(p.word(p.receipt, 96), crate::get_slot(&p.w.svm), "the receipt keeps the slot of asking");
         let limit = p.word(p.receipt, EXIT_CAP);
         p.w.wait(WAIT - 1);
         p.refused(p.withdraw(all - 1, limit), &holder, "Custom(", "one slot too early");

@@ -241,3 +241,18 @@ pub(crate) fn set_vault_receipt(svm: &mut LiteSVM, receipt: Address, program: Ad
         lamports: 10_000_000, data, owner: program, executable: false, rent_epoch: 0,
     }).unwrap();
 }
+
+/// A live cross-margin buffer receipt (kind 1) of `shares` of the pool `pool` since `start`, owned by `program`.
+pub(crate) fn set_pool_receipt(svm: &mut LiteSVM, receipt: Address, program: Address, pool: Address, owner: Address,
+    shares: u64, queued: u64, start: u64) {
+    let mut data = vec![0u8; 128];
+    data[0..4].copy_from_slice(&0x52534E49u32.to_le_bytes());
+    data[8..16].copy_from_slice(&shares.to_le_bytes());
+    data[16..48].copy_from_slice(pool.as_ref());
+    data[48..80].copy_from_slice(owner.as_ref());
+    data[88..96].copy_from_slice(&queued.to_le_bytes());
+    data[104..112].copy_from_slice(&start.to_le_bytes());
+    svm.set_account(receipt, Account {
+        lamports: 10_000_000, data, owner: program, executable: false, rent_epoch: 0,
+    }).unwrap();
+}

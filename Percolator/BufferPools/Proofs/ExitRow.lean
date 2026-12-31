@@ -21,22 +21,22 @@ open Percolator.BufferPools.Proofs
 def pool : Pubkey := (WithdrawExamples.address .crossMarginBuffer true).1
 
 /-- A receipt of 1,000 shares with this request, earning since `start`. -/
-def receipt (pending unlock cap start : UInt64) : ChainAcct :=
+def receipt (pending asked cap start : UInt64) : ChainAcct :=
   ⟨poolsReceiptKey, poolsPid, 1_500_000, patchFieldList Receipt.size.toNat
     [(0, u32ToLeBytes Receipt.marker), (Receipt.sharesOff.toNat, u64ToLeBytes 1_000),
      (Receipt.poolOff.toNat, pubkeyToBytes pool), (Receipt.ownerOff.toNat, pubkeyToBytes poolsOwnerKey),
      (Receipt.lastDepositSlotOff.toNat, u64ToLeBytes 20),
      (Receipt.pendingWithdrawSharesOff.toNat, u64ToLeBytes pending),
-     (Receipt.withdrawUnlockSlotOff.toNat, u64ToLeBytes unlock),
+     (Receipt.withdrawRequestSlotOff.toNat, u64ToLeBytes asked),
      (Receipt.exitCapPayoutOff.toNat, u64ToLeBytes cap), (Receipt.startSlotOff.toNat, u64ToLeBytes start)], false⟩
 
 def accounts (r : ChainAcct) : List ChainAcct :=
   [WithdrawExamples.poolAccount .crossMarginBuffer true 2_000, r, mkSysAcct poolsOwnerKey 500_000, exampleDex,
    WithdrawExamples.marketAccount pool 0, openDestAcct, abiMintAcct, openVaultAcct]
 
-def atStart : Chain := mkPoolsChain 80 (accounts (receipt 400 150 2_400 0))
+def atStart : Chain := mkPoolsChain 80 (accounts (receipt 400 50 2_400 0))
 def atRequest : Chain := mkPoolsChain 80 (accounts (receipt 0 0 0 80))
-def atWithdraw : Chain := mkPoolsChain 200 (accounts (receipt 1_000 180 5_000 80))
+def atWithdraw : Chain := mkPoolsChain 200 (accounts (receipt 1_000 80 5_000 80))
 
 def cancel : Audit.Cancel where
   c := atStart
@@ -151,7 +151,7 @@ theorem leaves : ∃ (w : Audit.Withdraw .crossMarginBuffer) (f : Forfeit), w.Le
     exact ⟨rfl, by decide +kernel, .head _, rfl, rfl, by decide +kernel, by decide +kernel, by decide +kernel,
       by decide +kernel, by decide +kernel⟩
   have live : LiveChain atWithdraw := fun k a get => by
-    have all : ∀ a ∈ accounts (receipt 1_000 180 5_000 80), a.lamports ≠ 0 := by decide +kernel
+    have all : ∀ a ∈ accounts (receipt 1_000 80 5_000 80), a.lamports ≠ 0 := by decide +kernel
     exact all a (WithdrawPremises.found get)
   refine ⟨withdraw, forfeit, ⟨rfl, formed, forfeit_formed, due, by decide +kernel, by decide +kernel, fun _ => ?_,
     fun _ => accepts, live⟩, ?_, by decide +kernel⟩
@@ -183,9 +183,8 @@ theorem concrete_row : ∃ (a : Cancel) (r : Request) (w : Withdraw .crossMargin
     rw [cancels.2.1 cancel first]
     decide +kernel
   have queued : withdraw.receipt.before = request.receipt.after := by
-    obtain ⟨now, unlock, limit⟩ := requests.2.1 request second
-    have u : request.receipt.after.withdrawUnlockSlot = 180 :=
-      UInt64.toNat_inj.mp (unlock.trans (by decide +kernel))
+    obtain ⟨now, limit⟩ := requests.2.1 request second
+    have u : request.c.slot = 80 := by decide +kernel
     have l : request.receipt.after.exitCapPayout = 5_000 :=
       UInt64.toNat_inj.mp (limit.trans (by decide +kernel))
     rw [now, u, l]

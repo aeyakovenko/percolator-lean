@@ -832,9 +832,10 @@ fn a_score_is_submitted_once() {
     assert_eq!(read_u64(&svm, &pool, 64), 1_000);
 }
 
-/// Queued shares earn nothing and the other shares go on earning.
-#[test]
-fn queued_shares_earn_nothing() {
+/// The score of a receipt with 100 shares, 40 of them queued since the slot `asked`, submitted at `slot`. The pool's
+/// epoch is the slots 100 to 200, and it can be claimed from slot 250. The receipt has the layout of `kind`: 0 is a
+/// vault receipt, 1 a cross-margin buffer receipt of BufferPools.
+fn score_with_request(kind: u8, asked: u64, slot: u64) -> u64 {
     let incentives = &elf("incentives_module.so");
     let mut svm = mainnet_svm();
     let payer = Keypair::new();
@@ -846,7 +847,7 @@ fn queued_shares_earn_nothing() {
     set_slot(&mut svm, 100);
     let cfg = create_prog_acc_kp(&mut svm, &inc_id, CFG_SIZE);
     let first = First {
-        key: Keypair::new().pubkey(), kind: 0, program: Keypair::new().pubkey(), weight: 10_000,
+        key: Keypair::new().pubkey(), kind, program: Keypair::new().pubkey(), weight: 10_000,
     };
     let mint = Keypair::new().pubkey();
     svm.set_account(mint, Account {
@@ -860,19 +861,35 @@ fn queued_shares_earn_nothing() {
     let pool = pool_of(inc_id, target, 0);
     send_ok(&mut svm, ix_open_pool(inc_id, cfg.pubkey(), target, payer.pubkey(), 0), &payer, &[&payer]);
     let receipt = Keypair::new().pubkey();
-    // 10 shares, 4 of them queued, requested at the start of the epoch
-    set_vault_receipt(&mut svm, receipt, first.program, first.key, owner.pubkey(), 10, 4, 100);
+    if kind == 0 {
+        set_vault_receipt(&mut svm, receipt, first.program, first.key, owner.pubkey(), 100, 40, 100);
+    } else {
+        set_pool_receipt(&mut svm, receipt, first.program, first.key, owner.pubkey(), 100, 40, 100);
+    }
     let mut account = svm.get_account(&receipt).unwrap();
-    account.data[112..120].copy_from_slice(&101u64.to_le_bytes());
+    let at = if kind == 0 { 112 } else { 96 };
+    account.data[at..at + 8].copy_from_slice(&asked.to_le_bytes());
     svm.set_account(receipt, account).unwrap();
     let chk = checkpoint_of(inc_id, cfg.pubkey(), receipt);
     send_ok(&mut svm, ix_open_checkpoint(inc_id, cfg.pubkey(), target, receipt, owner.pubkey()),
         &payer, &[&payer, &owner]);
-    set_slot(&mut svm, 200);
+    set_slot(&mut svm, slot);
     send_ok(&mut svm, ix_submit(inc_id, cfg.pubkey(), target, pool, chk, receipt, owner.pubkey(), true),
         &payer, &[&payer, &owner]);
-    assert_eq!(read_u64(&svm, &chk, 152), 6, "6 unqueued shares over the whole epoch");
-    assert_eq!(read_u64(&svm, &pool, 56), 6);
+    let score = read_u64(&svm, &chk, 152);
+    assert_eq!(read_u64(&svm, &pool, 56), score);
+    score
+}
+
+/// Queued shares earn up to the slot in which they were asked for, and the other shares go on earning.
+#[test]
+fn queued_shares_earn_until_they_are_asked_for() {
+    for kind in [0, 1] {
+        assert_eq!(score_with_request(kind, 100, 200), 60, "asked at the start: the 60 others over the whole epoch");
+        assert_eq!(score_with_request(kind, 150, 200), 80, "asked in the middle: all 100 for half, then 60");
+        assert_eq!(score_with_request(kind, 150, 160), 56, "submitted soon after: 100 for 50 slots, 60 for 10");
+        assert_eq!(score_with_request(kind, 210, 220), 100, "asked after the epoch: nothing already earned is lost");
+    }
 }
 
 #[test]

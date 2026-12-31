@@ -5,7 +5,7 @@ import Percolator.Layout
 # Percolator.Incentives.VaultReceipt
 
 The receipt that a target of kind 0 counts: the shares of one depositor in a vault. The program that writes it is not
-in this repository at present (percolator-lean#409), so the layout stands here. Bytes 4 to 7 are not read.
+in this repository at present (percolator-lean#409), so the layout stands here. Bytes that no field names are not read.
 -/
 set_option autoImplicit false
 
@@ -19,7 +19,6 @@ svm_struct VaultReceipt marker "PVLR" error Percolator.PErr.invalidMagic where
   | shares                : u64    @ 72
   | lastDepositSlot       : u64    @ 80
   | pendingWithdrawShares : u64    @ 88
-  | withdrawUnlockSlot    : u64    @ 96
   | startSlot             : u64    @ 104
   | withdrawRequestSlot   : u64    @ 112
   | exitCapPayout         : u64    @ 120
