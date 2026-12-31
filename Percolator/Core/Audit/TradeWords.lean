@@ -1,6 +1,5 @@
 import Percolator.Core.Audit.Accounts
 import Percolator.Core.Audit.Portfolio
-import Percolator.Core.Audit.Funding
 
 /-! # The words of a trade (Op 11 and Op 23)
 
@@ -97,10 +96,6 @@ def debt (p : Pubkey) : Nat := f.loss c p - ((legsIn c p f.market).map (·.locke
 /-- No side of this market is cut: both factors are one. -/
 def Uncut : Prop := (f.m c).factorLong.toNat = FACTOR_ONE ∧ (f.m c).factorShort.toNat = FACTOR_ONE
 
-/-- The most funding, in premium-slots, that may wait when somebody gets contracts on the side that pays it: what the
-    largest premium adds up to in as many slots as a price may be old. -/
-def mostOwed : Int := (Funding.top (f.m c) * (f.m c).maxStaleness.toNat : Nat)
-
 /-- **What the order and the market must allow.** Every trade that happens satisfies it, and one that satisfies it
     works if the two traders can afford it (17, 18). -/
 def Fits : Prop :=
@@ -116,10 +111,6 @@ def Fits : Prop :=
   (0 < f.bothOpen c → (f.m c).factorLong ≠ 0 ∧ (f.m c).factorShort ≠ 0) ∧
   -- unless both only close, an active market's price is young
   (f.bothClose c < f.qty → (f.m c).status = STATUS_ACTIVE → Young c (f.m c)) ∧
-  -- in an active market nobody gets contracts, new or handed over, on the side that pays funding while more than
-  -- `mostOwed` waits (`Funding.owedAt`). The buyer gets long contracts, the seller short ones.
-  ((f.m c).status = STATUS_ACTIVE → 0 < f.adds c f.buyer → Funding.owedAt (f.m c) c.slot.toNat ≤ f.mostOwed c) ∧
-  ((f.m c).status = STATUS_ACTIVE → 0 < f.adds c f.seller → -Funding.owedAt (f.m c) c.slot.toNat ≤ f.mostOwed c) ∧
   -- a stated price is at most initial minus maintenance margin from the mark, unless both only close
   (f.price ≠ 0 → f.bothClose c < f.qty →
     f.far c ≤ f.mark c * ((f.m c).imBps.toNat - (f.m c).mmBps.toNat) / BPS_DEN.toNat) ∧
