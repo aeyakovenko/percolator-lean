@@ -16,7 +16,8 @@ def MAGIC_BID       : UInt32 := 0x52444942 -- "BIDR"
 /-- `1nc1nerator11111111111111111111111111111111`, where Solana destroys SOL. -/
 def incinerator : LeanSVM.Verify.Pubkey :=
   ⟨0x6011348d72903300, 0xdb00ffbf11c9bd79, 0xa69cf7cccd2e4dd4, 0x00000000e13800e1⟩
-def TAG_REW_AUTH    : UInt32 := 0x6D776572 -- "rewm"
+def TAG_REW_AUTH    : UInt32 := 0x6D776572 -- "rewm", owns the quote vault and the target escrow
+def TAG_REW_CLAIM   : UInt32 := 0x63776572 -- "rewc", the market's reward recipient: signs `ClaimReward` only
 def MAX_RATE_E6     : UInt64 := 1_000_000_000_000 -- 10^6 target-atoms per 1 quote-atom (at E6 scale)
 def MAX_VIRT_BIDS   : UInt64 := 0x3FFFFFFFFFFFFFFF -- 2^62 - 1 (virtBids + totalBids never bricks StartEpoch)
 def MIN_EPOCH_SLOTS : UInt64 := 32                -- >= 8x Solana K=4 leader window
@@ -41,10 +42,10 @@ namespace RErr
   def vaultMismatch  : UInt64 := 413
 end RErr
 
-/-! ### Exact Byte Offsets: `RewardCfg` (336B), `EpochState` (96B), `BidReceipt` (120B) -/
+/-! ### Exact Byte Offsets: `RewardCfg` (328B), `EpochState` (96B), `BidReceipt` (120B) -/
 
 namespace RewOff
-  def size              : UInt64 := 336
+  def size              : UInt64 := 328
   def magic             : UInt64 := 0   -- u32 ("REWM")
   def pdaBump           : UInt64 := 4   -- u8
   def quoteDecimals     : UInt64 := 5   -- u8
@@ -61,10 +62,9 @@ namespace RewOff
   def reserveRateE6     : UInt64 := 280 -- u64
   def activeEpochId     : UInt64 := 288 -- u64
   def activeQuote       : UInt64 := 296 -- u64
-  def rolloverQuote     : UInt64 := 304 -- u64
+  def minRateE6         : UInt64 := 304 -- u64 (the lowest rate, chosen at InitReward)
   def pendingClaims     : UInt64 := 312 -- u64
   def marketId          : UInt64 := 320 -- u64 (Core Market.marketId bound at InitReward, reincarnation guard)
-  def minRateE6         : UInt64 := 328 -- u64 (the lowest rate, chosen at InitReward)
 end RewOff
 
 namespace EpochOff

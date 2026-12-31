@@ -44,7 +44,7 @@ def vaultData (mint : Pubkey) : ByteArray :=
 
 def chain : Chain :=
   WitnessAuto.mkChain 60
-    [⟨wConfig, wPid, 1000, ⟨⟨List.replicate 336 0⟩⟩, false⟩, ⟨wCore, Pubkey.zero, 1, ByteArray.empty, true⟩,
+    [⟨wConfig, wPid, 1000, ⟨⟨List.replicate 328 0⟩⟩, false⟩, ⟨wCore, Pubkey.zero, 1, ByteArray.empty, true⟩,
      ⟨wDex, wCore, 1000, dexData, false⟩, ⟨wMarket, wCore, 1000, marketData, false⟩,
      ⟨wQuoteMint, splTokenProgId, 1000, mintData, false⟩,
      ⟨wQuoteVault, splTokenProgId, 1000, vaultData wQuoteMint, false⟩,
@@ -75,7 +75,7 @@ theorem ready : Ready (attempt [wConfig] (Or.inl rfl)) := by
       config := ⟨List.mem_singleton.mpr rfl, by change metaIsWritable metas wConfig = true; decide +kernel,
         by decide +kernel, by decide +kernel, by decide +kernel⟩
       dex := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
-      market := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+      market := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
       authority := ⟨253, by unfold CanonicalBump; decide +kernel⟩
       vaults := ⟨by decide +kernel, by decide +kernel, ?_, ?_, by decide +kernel, by decide +kernel⟩
       mints := ?_
@@ -93,7 +93,7 @@ theorem ready : Ready (attempt [wConfig] (Or.inl rfl)) := by
 
 def solChain : Chain :=
   WitnessAuto.mkChain 60
-    [⟨wConfig, wPid, 1000, ⟨⟨List.replicate 336 0⟩⟩, false⟩, ⟨wCore, Pubkey.zero, 1, ByteArray.empty, true⟩,
+    [⟨wConfig, wPid, 1000, ⟨⟨List.replicate 328 0⟩⟩, false⟩, ⟨wCore, Pubkey.zero, 1, ByteArray.empty, true⟩,
      ⟨wDex, wCore, 1000, dexData, false⟩, ⟨wMarket, wCore, 1000, marketData, false⟩,
      ⟨wQuoteMint, splTokenProgId, 1000, mintData, false⟩,
      ⟨wQuoteVault, splTokenProgId, 1000, vaultData wQuoteMint, false⟩,
@@ -120,7 +120,7 @@ theorem solReady : Ready solAttempt := by
       config := ⟨List.mem_singleton.mpr rfl, by change metaIsWritable solMetas wConfig = true; decide +kernel,
         by decide +kernel, by decide +kernel, by decide +kernel⟩
       dex := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
-      market := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
+      market := ⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩
       authority := ⟨253, by unfold CanonicalBump; decide +kernel⟩
       vaults := ⟨by decide +kernel, by decide +kernel, ?_, ?_, by decide +kernel, by decide +kernel⟩
       mints := ?_

@@ -49,12 +49,12 @@ theorem Ran.epochData (r : Ran d x a b) : (x.acct Settle.epoch).data = d.epochDa
 
 theorem Ran.fields (r : Ran d x a b) : a.pot = d.epoch.before.pot ∧ a.total = d.epoch.before.totalBids ∧
     a.virtBids = d.epoch.before.virtBids ∧
-    a.rate = rewRate (d.cfgData d.c) ∧ a.rollover = rewRollover (d.cfgData d.c) ∧
+    a.rate = rewRate (d.cfgData d.c) ∧
     a.pending = rewPending (d.cfgData d.c) ∧ a.endSlot = epEndSlot (d.epochData d.c) := by
   rw [r.read.read]
   dsimp only
   rw [r.configData, r.epochData]
-  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem Ran.passed (_r : Ran d x a b) : Handler.passedTo x (if a.total != 0 then some burnCall else none) a d.c.slot b =
     if a.total != 0 then [x.key Settle.escrow, x.key Settle.burnTo] else [] := by
@@ -100,12 +100,12 @@ theorem Ran.written (r : Ran d x a b) {i : Fin 6} {spec : AccountSpec (Fin 6)} (
   exact ⟨old, found, (r.saw.acct i).symm.trans same, after⟩
 
 def configWords (b : SettlePlan) : Contract.Words :=
-  [(280, b.rate), (296, 0), (304, b.rollover), (312, b.pending)]
+  [(280, b.rate), (296, 0), (312, b.pending)]
 
 def epochWords (b : SettlePlan) : Contract.Words := [(0, Rec.Epoch.marker.toUInt64 + 0x100000000), (72, b.paid)]
 
 theorem Ran.configAfter (r : Ran d x a b) :
-    d.cfgData d.committed = patched (d.cfgData d.c) (configWords b) ∧ (d.cfgData d.c).size = 336 := by
+    d.cfgData d.committed = patched (d.cfgData d.c) (configWords b) ∧ (d.cfgData d.c).size = 328 := by
   have words : (settleConfigWrites b).words = configWords b := rfl
   obtain ⟨old, _, before, after⟩ := r.written r.configSat rfl
     (by
@@ -136,14 +136,14 @@ theorem Ran.epochAfter (r : Ran d x a b) :
   rw [r.epochData] at exact_
   exact (ofNat_eq_iff (d.small Settle.epoch)).mp exact_
 
-theorem config_word (data : ByteArray) (size : data.size = 336) (b : SettlePlan) :
+theorem config_word (data : ByteArray) (size : data.size = 328) (b : SettlePlan) :
     ∀ word ∈ configWords b, byteArrayReadU64 (patched data (configWords b)) word.1.toNat = word.2 := by
   refine word_patched data _ ?_ fun word listed => ?_
   · simp only [configWords, List.pairwise_cons, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
       forall_eq, UInt64.toNat_ofNat]
-    exact ⟨by decide, by decide, by decide, fun _ h => h.elim, List.Pairwise.nil⟩
+    exact ⟨by decide, by decide, fun _ h => h.elim, List.Pairwise.nil⟩
   · simp only [configWords, List.mem_cons, List.not_mem_nil, or_false] at listed
-    rcases listed with rfl | rfl | rfl | rfl
+    rcases listed with rfl | rfl | rfl
     all_goals
       rw [size]
       dsimp only

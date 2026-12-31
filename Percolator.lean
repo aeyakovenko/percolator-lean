@@ -119,6 +119,7 @@ import Percolator.Verify.ImplCheck.OracleAdapter
 import Percolator.Verify.ImplCheck.PropAmm
 import Percolator.Verify.ImplCheck.Reward
 import Percolator.Reward.Audit.StartEpoch
+import Percolator.Reward.Audit.Collect
 import Percolator.Reward.Audit.ClaimArrives
 import Percolator.Reward.Impl.StartEpoch
 import Percolator.Reward.Proofs.StartEpochChecks
