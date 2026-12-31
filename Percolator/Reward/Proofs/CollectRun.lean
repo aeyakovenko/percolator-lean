@@ -96,7 +96,7 @@ variable {c : Chain} {ms : List TxAccMeta} {sg : List Pubkey} {ix : ByteArray} {
 
 /-- The instruction as `signedEntry` runs it. -/
 noncomputable abbrev collectRun : Ptr → SolanaM Unit :=
-  Handler.signedEntry collectAuthority collect collectCall (fun a _ _ => a.accrued != 0) PErr.aliasedAccounts
+  Handler.signedEntry collectAuthority (fun now => (collect now).toVerifiedHandlerN) collectCall (fun a _ _ => a.accrued != 0) PErr.aliasedAccounts
 
 theorem handle_eq (input : Ptr) : handleCollect input = collectRun input :=
   DslEvent.verifiedBody_eq _ _
@@ -171,7 +171,7 @@ theorem ran (d : Call) (ok : d.ok) : ∃ x a b, Ran d x a b := by
         unfold collectRun Handler.signedEntry at run
         exact run)).2
   obtain ⟨count, a, b, saw, address, sat, read, computed, _, made, _, wrote, -⟩ :=
-    Handler.ran_signed collect (safe _) (bounded _) claim_sized d.fits called
+    Handler.ran_signed (fun now => (collect now).toVerifiedHandlerN) (safe _) (bounded _) claim_sized d.fits called
   have keys := saw.keys
   have named : Keys d (Query.trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 9 count) 9) :=
     ⟨(d.key_eq saw Collect.config).symm, (d.key_eq saw Collect.market).symm, (d.key_eq saw Collect.authority).symm,

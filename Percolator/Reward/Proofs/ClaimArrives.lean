@@ -113,7 +113,7 @@ private theorem claimRan : ∀ d : Call, d.ok → d.claim ≠ 0 → CoreIsDeploy
   have program : x.key collectCall.progSlot = d.core.key := r.named.core
   have claimed : (a.accrued != 0) = true := bne_iff_ne.mpr (r.claim.symm ▸ some_)
   have inputs := r.isInputs count
-  have all := Handler.accepted_signed_all collect (call := collectCall) (safe _) (bounded _)
+  have all := Handler.accepted_signed_all (fun now => (collect now).toVerifiedHandlerN) (call := collectCall) (safe _) (bounded _)
     claim_sized rfl d.fits linkedRun count (inputs ▸ r.readEval) r.computed claimed
     (inputs ▸ program.symm ▸ deployed.1)
   dsimp only at all

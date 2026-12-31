@@ -53,7 +53,7 @@ open Collect in
 
 open Collect in
 /-- Op 5 (`Collect`), open to anyone. Ix data: `[5]`. With nothing accrued it succeeds and calls nobody. -/
-@[inline] def collect (_now : UInt64) : VerifiedHandlerN 0 (Fin 9) 1 MarketRead Unit where
+@[inline] def collect (_now : UInt64) : LeanSVM.Verify.Handler 0 (Fin 9) 1 MarketRead Unit where
   targets := nofun
   specs := [(config, { owner := .program, minSize := Rec.Reward.size, exactSize := some Rec.Reward.size,
                        tag := some (0, MAGIC_REWARD), errTag := PErr.invalidMagic })]

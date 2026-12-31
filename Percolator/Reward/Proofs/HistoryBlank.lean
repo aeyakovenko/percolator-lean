@@ -179,7 +179,7 @@ theorem collect_blank (d : Audit.Collect.Call) (ok : d.ok) (inv : Inv d.pid d.c)
     rw [allowed.accounts.1]
     exact ((inv d.config.key).2 ⟨allowed.config.2.1, allowed.config.2.2⟩).core
   obtain ⟨x, a, b, r⟩ := Collect.ran d ok
-  obtain ⟨count, v, new, -, -, kept⟩ := Handler.ran_signed_ours (fun _ => collect) (fun _ => Collect.safe _)
+  obtain ⟨count, v, new, -, -, kept⟩ := Handler.ran_signed_ours (fun _ now => (collect now).toVerifiedHandlerN) (fun _ => Collect.safe _)
     (fun _ => Collect.bounded _) Collect.claim_sized (unsigned := fun _ _ _ => rfl) d.fits (collect_ran d ok)
   have inputs := r.isInputs count
   have program : x.key collectCall.progSlot = d.core.key := r.named.core

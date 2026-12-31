@@ -190,7 +190,7 @@ theorem collect_called {dep : Deployment} (d : Audit.Collect.Call) (ok : d.ok) (
     rw [allowed.accounts.1]
     exact ((inv d.config.key).2 ⟨allowed.config.2.1, allowed.config.2.2⟩).core
   obtain ⟨x, a, b, r⟩ := Collect.ran d ok
-  obtain ⟨count, v, new, -, -, kept⟩ := Handler.ran_signed_tokens (d := dep) (fun _ => collect)
+  obtain ⟨count, v, new, -, -, kept⟩ := Handler.ran_signed_tokens (d := dep) (fun _ now => (collect now).toVerifiedHandlerN)
     (fun _ => Collect.safe _) (fun _ => Collect.bounded _) Collect.claim_sized
     (unsigned := fun _ _ _ => rfl) d.fits (collect_linked d ok) good
   have inputs := r.isInputs count

@@ -50,7 +50,7 @@ def handleClaimQuote (input : Ptr) : SolanaM Unit := do
 def claimQuoteEntry : Ptr → SolanaM Unit := CheckedDispatch.exactly Claim.count handleClaimQuote
 
 def handleCollect (input : Ptr) : SolanaM Unit := do
-  unroll_entry (Handler.signedEntry collectAuthority collect collectCall (fun a _ _ => a.accrued != 0)
+  unroll_entry (Handler.signedEntry collectAuthority (fun now => (collect now).toVerifiedHandlerN) collectCall (fun a _ _ => a.accrued != 0)
     PErr.aliasedAccounts (input := input))
 
 /-- Op 5 takes exactly its nine accounts. -/
