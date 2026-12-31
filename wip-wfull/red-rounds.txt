@@ -7,3 +7,4 @@
 2026-12-25 d26ec1ab stopped for a newer main
 2026-12-25 lsvm f047c161 stopped for fc9c88dc
 lsvm-ad65516b stopped by hand: red only in the two model_gaps tests repaired by a740ca74
+lsvm-7ad9b65b: green; buffer_pools and incentives were not checked in the round (library incomplete), repeated by hand 2026-12-31: ok, pinned bytes
