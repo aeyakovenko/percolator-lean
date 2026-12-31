@@ -50,7 +50,7 @@ def OnlyMarketCounters (a b : Rec.Market) : Prop := b = { a with
   kLong := b.kLong, kShort := b.kShort, resolvedNum := b.resolvedNum, resolvedDen := b.resolvedDen,
   activeLegs := b.activeLegs, rewardAccrued := b.rewardAccrued, premiumEwma := b.premiumEwma,
   crossMarginLent := b.crossMarginLent, bankruptcyBuffer := b.bankruptcyBuffer, reserved := b.reserved,
-  premiumSlot := b.premiumSlot, fundingOwed := b.fundingOwed,
+  premiumTime := b.premiumTime, fundingOwed := b.fundingOwed,
   remLong := b.remLong, remShort := b.remShort, windDownSlot := b.windDownSlot }
 
 /-- **2a. A market's rules never change**, from its creation until it is closed. -/

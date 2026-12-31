@@ -146,9 +146,8 @@ def Limits (m : Rec.Market) : Prop :=
   m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
   m.minMm ≤ MAX_MKT_NOTIONAL ∧ m.maxMoveBps ≤ 1500 ∧ m.markPrice ≤ MAX_PRICE ∧
   (Funding.premium m).natAbs ≤ Funding.top m ∧
-  -- owed: at most what the last price update left (80 hours), and the time from it to the last trade
-  (Funding.owed m).natAbs ≤ Funding.top m * (SLOTS_PER_8H.toNat * 10 +
-    min (SLOTS_PER_8H.toNat * 10) (m.premiumSlot.toNat - m.lastOracleSlot.toNat)) ∧
+  -- owed: only a remainder too small to charge (one step of the index, at the price before the last update)
+  (Funding.owed m).natAbs * m.markPrice.toNat < 2 * PREM_FULL.toNat * SECONDS_PER_8H.toNat / K_SCALE.toNat ∧
   -- while a market has no price, nobody has a position there, and it owes no gains
   (m.markPrice = 0 → m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.holdersLong = 0 ∧ m.holdersShort = 0 ∧ m.activeLegs = 0 ∧
     m.totalPosPnl = 0) ∧
@@ -186,8 +185,8 @@ def Sane (c : Chain) (pid dex : Pubkey) : Prop :=
       (l.side ≠ SIDE_FLAT → (marketAt c l.market).status ≠ STATUS_RESOLVED) ∧
       -- recorded margins are those of a value within the limits, so their sums cannot overflow
       l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57) ∧
-  -- markets are within the program's limits, and no premium was set in the future
-  (∀ k, MarketOf c pid dex k → Limits (marketAt c k) ∧ (marketAt c k).premiumSlot.toNat ≤ c.slot.toNat) ∧
+  -- markets are within the program's limits
+  (∀ k, MarketOf c pid dex k → Limits (marketAt c k)) ∧
   -- the DEX (if `dex` is one: `Sane` is also asked of other keys), each market and each portfolio holds SOL:
   -- Solana removes an account without any
   ∀ k, k = dex ∧ DexOf c pid k ∨ MarketOf c pid dex k ∨ PortfolioOf c pid dex k → (c.acctOrEmpty k).lamports ≠ 0

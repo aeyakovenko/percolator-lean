@@ -75,7 +75,9 @@ holder, and below 0 when the price moved against the holders. (Formally: `Roundi
    WON (above), and 4b has one more exception. The loser's own money pays
    first. The bankruptcy buffer pays only for the price moves after that money is gone, and each price update adds at
    most one step of the market's larger side (4a, 4h). So the later the keeper, the more it can cost. (An update moves
-   price and funding together at most `maxMoveBps`, half of it in the slot after the last one.)
+   price and funding together at most `maxMoveBps`, half of it in the slot after the last one. A trade or takeover in
+   between charges the funding that added up since the last charge, also at most one step; with frequent calls that is a
+   tiny part of one.)
    The cross-margin buffer is lent against the limit above only, whoever owes the money. It is lost only if the market
    winds down with debts beyond its bankruptcy buffer.
    WARNING: a market's losers may not be able to pay its winners in full. What a loser cannot pay from their own
@@ -85,11 +87,12 @@ holder, and below 0 when the price moved against the holders. (Formally: `Roundi
    what losers and the bankruptcy buffer paid in and no winner has got yet, less what repaid the loan. Cross-margin
    buffer that was not lent is not shared out.
 
-FUNDING HAS A CEILING (4j). Example: a position of $10,000, a funding cap of 0.1%. Over 72,000 slots (8 hours at 400 ms
-a slot) funding costs at most $10, or a little more if the price rises on the way, plus what the market already owed
-when I started. The rule: over any time, funding costs a contract at most the market's cap for that time, on the highest
-price of that time, plus what was owed at the start. The cap is the smaller of the funding cap and `maxMoveBps`. NOT
-COVERED: a market in which a bankruptcy has cut a side.
+FUNDING IS FOR THE TIME YOU HOLD (4k). What added up before you opened is not yours to pay, and what added up before
+you closed is. Time is that of Solana's clock, in seconds.
+FUNDING HAS A CEILING (4j). Example: a position of $10,000, a funding cap of 0.1%. Over 8 hours of Solana's clock
+funding costs at most $10, or a little more if the price rises on the way. The rule: over any time, funding costs a
+contract at most the market's cap for that time, on the highest price of that time. The cap is the smaller of the
+funding cap and `maxMoveBps`. NOT COVERED: a market in which a bankruptcy has cut a side.
 
 A PORTFOLIO WITH A MATCHER: only its own matcher can trade for it without its owner's signature, in Op 23. In every
 other call 1a, 1b and 2a hold for it too (`CallWithout`). 2b and 4 hold for every portfolio.
@@ -613,31 +616,36 @@ def sideSign (side : UInt8) : Int := if side = SIDE_LONG then 1 else -1
     `Price.gain`), so this is the price minus the index. -/
 def fundingTaken (m : Rec.Market) (side : UInt8) : Int :=
   sideSign side * (K_SCALE.toNat * m.markPrice.toNat : Nat) - (index m side).toNat
-/-- What this side owes at `slot` and has not been charged yet, in premium-slots (`Funding.owedAt`). It is what the
-    price moves of earlier updates left no room for, and the premium of every slot since the last price. -/
-def fundingOwedBy (m : Rec.Market) (side : UInt8) (slot : Nat) : Int := max (sideSign side * Funding.owedAt m slot) 0
-
 /-- **4j. Funding has a ceiling.** Over any history, with whatever trades and however many or few price updates: what
-    funding takes from a contract is at most the highest price of that time, times what was owed at the start plus the
-    largest premium (`Funding.top`: the smaller of the funding cap and `maxMoveBps`) for every slot that passed.
-    `Cranks.Price.perUnit` turns premium-slots times a price into index units.
-    What is owed at the start is paid on top. It is what to look at before opening: all four numbers for it are in the
-    market's account. After a price update whose move left room for all of it, what stays owed is worth less than one
-    index unit per contract. A price update needs the market's price key; where that key is an oracle program of this
-    repository, anybody can send one. After a long time without a price, what is owed can be up to twenty times what the
-    cap charges in 8 hours (`Positions.Limits`).
+    funding takes from a contract is at most the highest price of that time, times the largest premium (`Funding.top`:
+    the smaller of the funding cap and `maxMoveBps`) for every second that the clock moved on, plus one step of the
+    index. `latest` is any time that the clock showed no time above, from `c` to `c'`.
     This is about what funding takes through the index. What a position is charged when it is settled is rounded to the
     smallest units of money, which this sentence does not count.
     ASSUMED: no side is cut. After a bankruptcy has cut one, an index there moves by less than a full step for each
     written contract (`Cranks`, `Price.exact`), and this sentence says nothing about the market any more. -/
 def FundingUnderTheCap : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (es : List TxEntry)
-  (highest : Nat) (side : UInt8), Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k →
-  HistoryPath (fun a e b => EntryStep dep a e b ∧ Uncut (marketAt a k) ∧ (marketAt a k).markPrice.toNat ≤ highest)
-    c es c' →
+  (highest latest : Nat) (side : UInt8), Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k →
+  HistoryPath (fun a e b => EntryStep dep a e b ∧ Uncut (marketAt a k) ∧ (marketAt a k).markPrice.toNat ≤ highest ∧
+      a.unixTimestamp.toNat ≤ latest) c es c' →
   MarketOf c' dep.progId dex k → (marketAt c' k).marketId = (marketAt c k).marketId →
   (fundingTaken (marketAt c' k) side - fundingTaken (marketAt c k) side) * (Cranks.Price.perUnit : Int) ≤
-    highest * (fundingOwedBy (marketAt c k) side c.slot.toNat +
-      (Funding.top (marketAt c k) * (c'.slot.toNat - c.slot.toNat) : Nat))
+    highest * (Funding.top (marketAt c k) * (latest - (marketAt c k).premiumTime.toNat) : Nat) + Cranks.Price.perUnit
+
+/-- The positions of `p` in market `k` that are worth a contract: their side and their written size. -/
+def held (c : Chain) (p k : Pubkey) : List (UInt8 × UInt64) :=
+  ((sided c p).filter fun l => l.market = k ∧ contracts l (marketAt c k) ≠ 0).map fun l => (l.side, l.qty)
+
+/-- **4k. You pay funding only for the time you hold the position.** Every successful step that changes what somebody
+    holds in an active market has first charged what had added up until then: afterwards the market owes less than
+    one step of the index, and it counts from the time of the step on. So what a position pays from then on added up
+    while it was held, but for that remainder.
+    What does not fit into one price step is dropped, not kept for later (`Funding.Charged`). -/
+def NothingOldIsOwed : Prop := ∀ (dep : Deployment) (dex k p : Pubkey) (c c' : Chain) (e : TxEntry),
+  Reached Percolator.Core.program dep c → EntryStep dep c e c' → MarketOf c dep.progId dex k →
+  MarketOf c' dep.progId dex k → (marketAt c' k).status = STATUS_ACTIVE → held c p k ≠ held c' p k →
+  (Funding.owed (marketAt c' k)).natAbs * (marketAt c' k).markPrice.toNat < Funding.perUnit ∧
+  c.unixTimestamp ≤ (marketAt c' k).premiumTime
 
 /-- **1b.** A call without me succeeds, and my paid money with the results that count covers all my maintenance
     margins. Then each position of mine that holds contracts in an active market is still there

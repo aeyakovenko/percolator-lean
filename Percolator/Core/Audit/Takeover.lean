@@ -16,6 +16,8 @@ nothing else from it (sentence 6 there). A position whose owner is broke is clos
 
 There is one predicate `Allowed`: every successful call meets it (1), and a call that meets it succeeds if the taker has
 the money (2). Then what the call does.
+A takeover first charges the funding of the market whose position it moves (`Funding.Charged`); `before` in the
+sentences is the chain after that charge. So the loser pays up to now, and the taker only from now on.
 Every sentence assumes a sane DEX (`Sane`). It stays sane, and its vault holds what it owes: `Headline` 0 and 0b. -/
 set_option autoImplicit false
 namespace Percolator.Core.Audit.TakeoverText
