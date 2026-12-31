@@ -78,6 +78,85 @@ theorem grows (m : Rec.Market) {slot later : Nat} (le : slot ≤ later) :
   · rw [Int.sign_eq_one_of_pos h]
     decide
 
+/-! ### A write in between changes nothing: the fade's sum splits exactly -/
+
+/-- `m'` is `m` after a write at `t` that leaves the premium as it is then. -/
+structure Written (m m' : Rec.Market) (t : Nat) : Prop where
+  prem  : premium m' = premiumAt m t
+  since : m'.premiumSlot.toNat = t
+  due   : owed m' = owedAt m t
+  last  : m'.lastOracleSlot = m.lastOracleSlot
+  cfg   : m'.fundingCfg = m.fundingCfg
+  move  : m'.maxMoveBps = m.maxMoveBps
+
+theorem speed_same {m m' : Rec.Market} {t : Nat} (w : Written m m' t) : speed m' = speed m := by
+  unfold speed top capBps fadeSlots
+  rw [w.cfg, w.move]
+
+theorem premium_abs {m m' : Rec.Market} {t : Nat} (w : Written m m' t) :
+    (premium m').natAbs = size m (t - m.premiumSlot.toNat) := by
+  rw [w.prem]
+  unfold premiumAt
+  rw [Int.natAbs_mul, Int.natAbs_natCast]
+  rcases Int.lt_trichotomy (premium m) 0 with h | h | h
+  · rw [Int.sign_eq_neg_one_of_neg h]; simp
+  · simp [h, size]
+  · rw [Int.sign_eq_one_of_pos h]; simp
+
+theorem size_later {m m' : Rec.Market} {t : Nat} (w : Written m m' t) (i : Nat) :
+    size m' i = size m (t - m.premiumSlot.toNat + i) := by
+  unfold size
+  rw [premium_abs w, speed_same w]
+  unfold size
+  rw [Nat.mul_add, Nat.sub_add_eq]
+
+/-- The later slots count with the same sign: the sign only goes when nothing is left. -/
+theorem signed_sum {m m' : Rec.Market} {t : Nat} (w : Written m m' t) (l : List Nat) :
+    (premium m').sign * (((l.map (size m')).sum : Nat) : Int) =
+      (premium m).sign * (((l.map (fun i => size m (t - m.premiumSlot.toNat + i))).sum : Nat) : Int) := by
+  rw [show size m' = fun i => size m (t - m.premiumSlot.toNat + i) from funext (size_later w)]
+  by_cases z : size m (t - m.premiumSlot.toNat) = 0
+  · have none : (l.map (fun i => size m (t - m.premiumSlot.toNat + i))).sum = 0 := by
+      refine List.sum_eq_zero_iff_forall_eq_nat.mpr fun x hx => ?_
+      obtain ⟨i, _, rfl⟩ := List.mem_map.mp hx
+      unfold size at z ⊢
+      rw [Nat.mul_add]
+      omega
+    simp [none]
+  · have : (premium m').sign = (premium m).sign := by
+      rw [w.prem]
+      unfold premiumAt
+      rw [Int.sign_mul, Int.sign_sign,
+        Int.sign_eq_one_of_pos (show (0 : Int) < size m (t - m.premiumSlot.toNat) by omega), Int.mul_one]
+    rw [this]
+
+theorem written (m m' : Rec.Market) (t later : Nat) (w : Written m m' t) (set_ : m.premiumSlot.toNat ≤ t)
+    (priced : m.lastOracleSlot.toNat ≤ t) (le : t ≤ later) : owedAt m' later = owedAt m later := by
+  have due := w.due
+  unfold owedAt at due ⊢
+  dsimp only at due ⊢
+  rw [due, signed_sum w, Int.add_assoc, ← Int.mul_add, ← Int.natCast_add]
+  congr 3
+  have cap : SLOTS_PER_8H.toNat * 10 = 720000 := by decide
+  unfold counted
+  rw [w.since, w.last, cap]
+  generalize m.premiumSlot.toNat = s at *
+  generalize m.lastOracleSlot.toNat = p at *
+  have shift : ∀ n, (List.range' 0 n).map (fun i => size m (t - s + i)) = (List.range' (t - s) n).map (size m) := by
+    intro n
+    rw [List.range'_eq_map_range, List.range'_eq_map_range, List.map_map, List.map_map]
+    exact List.map_congr_left fun i _ => by simp
+  rw [show max p t - t = 0 by omega, Nat.sub_zero, shift]
+  by_cases far : t ≤ p + 720000
+  · rw [← List.sum_append_nat, ← List.map_append]
+    congr 2
+    rw [show t - s = (max p s - s) + (p + min (t - p) 720000 - s - (max p s - s)) by omega, List.range'_append_1]
+    congr 1
+    omega
+  · rw [show p + min (later - p) 720000 - t = 0 by omega]
+    simp only [List.range'_zero, List.map_nil, List.sum_nil, Nat.add_zero]
+    rw [show min (t - p) 720000 = min (later - p) 720000 by omega]
+
 end Percolator.Core.Proofs.FundingOwedAt
 
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.FundingOwedAt."
