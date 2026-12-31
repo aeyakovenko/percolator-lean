@@ -171,7 +171,7 @@ theorem alone_before {pid cfg : Pubkey} {c last : Chain} (alone : OwnAuthority l
     unfold IsAuthority at is ⊢
     rwa [bump r h]
   exact ⟨fun g k is theirs mine => alone.1 g k (stays g is).1 (carried g is k theirs) (carried cfg reward k mine),
-    fun k mine => alone.2 k (carried cfg reward k mine)⟩
+    fun g k is mine => alone.2 g k (stays g is).1 (carried cfg reward k mine)⟩
 
 theorem path_of_money {dep : Deployment} {a b : Chain} {es : List TxEntry}
     (path : HistoryPath (MoneyStep dep cfg m) a es b) : HistoryPath (EntryStep dep) a es b := by

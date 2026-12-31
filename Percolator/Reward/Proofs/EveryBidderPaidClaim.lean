@@ -95,7 +95,7 @@ theorem Good.next {pid cfg authority : Pubkey} {floor : Nat} {c m c' : Chain} (r
   have alone : OwnAuthority c' pid cfg :=
     ⟨fun g k is own mine => (ready.before.alone ready.reward).1 g k (records g is).1 (carried g is k own)
       (carried cfg reward k mine),
-    fun k mine => (ready.before.alone ready.reward).2 k (carried cfg reward k mine)⟩
+    fun g k is mine => (ready.before.alone ready.reward).2 g k (records g is).1 (carried cfg reward k mine)⟩
   have sound := (ready.before.sound ready.reward).same (records cfg reward).2 rate
   have money : History.Funds pid cfg floor c' :=
     History.funds_quiet books calm funds (fun _ _ k _ _ _ held _ => .same (live k held.live)) reward

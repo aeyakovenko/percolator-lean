@@ -207,20 +207,11 @@ theorem collect_called {dep : Deployment} (d : Audit.Collect.Call) (ok : d.ok) (
   obtain ⟨c₁, wrote, done⟩ := kept (inputs ▸ slot.symm ▸ other) (fun _ => builtin)
   exact ⟨c₁, fun k => wrote.others k (by simp), congrArg (·.2.2) wrote.sysvars, done.imp And.right id⟩
 
-/-- The claim address of a reward is not the vault authority of any. -/
+/-- The claim address that signs is not the vault authority of a reward. -/
 theorem claim_not_authority (d : Audit.Collect.Call) (ok : d.ok) {cfg auth : Pubkey}
-    (own : OwnAuthority d.c d.pid cfg) (is : IsAuthority d.c d.pid cfg auth) : d.authority.key ≠ auth := by
-  intro same
-  obtain ⟨bump, found⟩ := (Collect.onlyIf.1 d ok).authority
-  have no := own.2 auth is d.config.key bump
-  obtain ⟨-, -, digest, -, offCurve, -⟩ := tryFindPda_some_spec d.claimSeeds (pubkeyToBytes d.pid) found
-  have yes : LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes
-      [⟨⟨u32ToLeBytes TAG_REW_CLAIM⟩⟩, ⟨⟨pubkeyToBytes d.config.key⟩⟩, ⟨⟨[bump]⟩⟩] d.pid auth = true := by
-    rw [LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes_eq_true_iff, ← same]
-    refine ⟨?_, offCurve⟩
-    rw [digest]
-    simp [LeanSVM.Verify.DslPdaQuery.flattenSeedBytes, Audit.Collect.Call.claimSeeds, List.append_assoc]
-  exact Bool.false_ne_true (no.symm.trans yes)
+    (own : OwnAuthority d.c d.pid cfg) (is : IsAuthority d.c d.pid cfg auth) : d.authority.key ≠ auth := fun same =>
+  have allowed := Collect.onlyIf.1 d ok
+  own.2 d.config.key auth allowed.config is (same ▸ allowed.authority)
 
 /-- What the call of a `Collect` does to an account that a reward's address holds: the callee gets the claim
 address's signature, and nobody can give it the vault authority's. -/

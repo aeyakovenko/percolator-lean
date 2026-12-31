@@ -130,12 +130,12 @@ def ProgramAddresses (dep : Deployment) : Prop := ∀ (seeds : List ByteArray) (
   LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes seeds dep.progId k = true →
     dep.isProgPda k ∧ dep.isOffCurve k ∧ ¬ dep.pdaSigns k
 
-/-- ASSUMED: no two rewards on the chain have the same authority address, and the authority address of `cfg` is nobody's
-claim address, which `Collect` signs for (either would be a SHA-256 collision). -/
+/-- ASSUMED: no two rewards on the chain have the same authority address, and the authority address of `cfg` is not the
+claim address of any reward on the chain, which `Collect` signs for (either would be a SHA-256 collision). -/
 def OwnAuthority (c : Chain) (pid cfg : Pubkey) : Prop :=
   (∀ g k, IsReward c pid g → IsAuthority c pid g k → IsAuthority c pid cfg k → g = cfg) ∧
-  ∀ k, IsAuthority c pid cfg k → ∀ (g : Pubkey) (bump : UInt8), LeanSVM.Verify.DslPdaQuery.pdaMatchesBytes
-    [⟨⟨u32ToLeBytes TAG_REW_CLAIM⟩⟩, ⟨⟨pubkeyToBytes g⟩⟩, ⟨⟨[bump]⟩⟩] pid k = false
+  ∀ g k, IsReward c pid g → IsAuthority c pid cfg k →
+    ¬ AtCanonical (u32ToLeBytes TAG_REW_CLAIM ++ pubkeyToBytes g) pid k
 
 def escrowHolds (c : Chain) (cfg : Pubkey) : Nat := (c.acctOrEmpty (rewardAt c cfg).targetEscrow).splAmount.toNat
 def vaultHolds (c : Chain) (cfg : Pubkey) : Nat := (c.acctOrEmpty (rewardAt c cfg).quoteVault).splAmount.toNat
