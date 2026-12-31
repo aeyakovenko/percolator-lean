@@ -45,19 +45,15 @@ theorem short_stays_active : ∃ r : Call IxOp.liquidate, r.isClose ∧ r.Happen
     have none := spent.2.1.2.1
     unfold Call.Broke at broke
     omega
-  obtain ⟨-, -, status, -, ends, -, own, -⟩ := PortfolioMoney.othersInTheMarket r close happened _ mine (.inl ⟨close,
+  obtain ⟨-, -, status, -, ends, -⟩ := PortfolioMoney.othersInTheMarket r close happened _ mine (.inl ⟨close,
       broke⟩)
   rw [m, lost] at bankruptcyBuffer
-  rw [m] at status ends own
+  rw [m] at status ends
   refine ⟨r, close, happened, _, mine, broke, rfl, status.resolve_right fun down => ?_⟩
-  have gone : (marketAt r.after (legOf shortSide).market).rawBasisShort.toNat = 0 := own
-  rcases ends.mp down with was | empty | ⟨-, cut⟩
+  rcases ends.mp down with was | empty
   · exact absurd was (by decide)
   · rw [empty] at bankruptcyBuffer
     exact absurd bankruptcyBuffer (by decide)
-  · rcases cut with ⟨-, some⟩ | ⟨some, -⟩
-    · exact Nat.ne_of_gt some gone
-    · exact absurd some (by decide)
 
 /-- There is no bankruptcy buffer, and the market winds down. -/
 theorem short_winds_down : ∃ r : Call IxOp.liquidate, r.isClose ∧ r.Happened ∧ ∃ l ∈ r.mine, r.Broke l ∧
@@ -72,7 +68,7 @@ theorem short_winds_down : ∃ r : Call IxOp.liquidate, r.isClose ∧ r.Happened
   have ends := (PortfolioMoney.othersInTheMarket r close happened _ mine (.inl ⟨close, broke⟩)).2.2.2.2.1
   rw [m] at bankruptcyBuffer
   refine ⟨r, close, happened, _, mine, broke, rfl, (congrArg Rec.Market.status m).trans rfl,
-    ends.mpr (.inr (.inl (UInt64.toNat_inj.mp ?_)))⟩
+    ends.mpr (.inr (UInt64.toNat_inj.mp ?_))⟩
   exact (Nat.add_eq_zero_iff.mp (bankruptcyBuffer.trans rfl)).1
 
 /-! ### A claim in a resolved market whose bankruptcy buffer has a key -/

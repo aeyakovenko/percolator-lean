@@ -68,15 +68,8 @@ structure Purse where
     let (free, rest) ← payAll free rest
     return (free, q :: rest)
 
-/-- Too few contracts for so many units: less than one thousandth, or none at all. -/
-@[inline] def cutTooFar (contracts units : UInt64) : Bool :=
-  if contracts = 0 then units ≠ 0 else contracts * 1000 < units
-
-/-- The market stays active only if some bankruptcy buffer is left and neither side is cut too far. `had` counts the
-    contracts of the closed position's side before the closing: a side that had none cannot be cut. -/
-@[inline] def staysActive (active : Bool) (bankruptcyBuffer had contracts units otherUnits : UInt64) : Bool :=
-  active && bankruptcyBuffer ≠ 0 &&
-    (had = 0 || (!cutTooFar contracts units && (contracts = 0 || !cutTooFar contracts otherUnits)))
+/-- Too few contracts for so many units: less than one thousandth. -/
+@[inline] def tooFew (contracts units : UInt64) : Bool := contracts * 1000 < units
 
 /-- **A thin lock**: nothing, or less than both the fee of taking the whole position over and one price step of it.
     `rate` is the smaller of the two, in parts of 10,000. -/
@@ -86,8 +79,9 @@ structure Purse where
   return lock == 0 || lock < least
 
 /-- Close a broke position. The bankruptcy buffer pays what it can of the debt; the rest is missing in the market. The
-    other side gives up as many contracts and keeps its units. If the bankruptcy buffer is empty then, or a side is cut
-    too far, the market winds down, and the other side keeps its contracts. -/
+    other side gives up as many contracts and keeps its units. If that would leave a side with too few contracts for its
+    units, neither side keeps any. The market winds down only if the bankruptcy buffer is empty, and then the other side
+    keeps its contracts. -/
 @[inline] def close (q : Position) : Scalar Position := do
   Scalar.require (q.rest.mayClose = true) PErr.oracleStale
   let fromBankruptcyBuffer := least q.debt q.rest.bankruptcyBuffer
@@ -98,10 +92,13 @@ structure Purse where
   let contracts ← checkedSub q.side.contracts closed
   let units ← checkedSub q.side.units q.trader.units
   let openPositions ← checkedSub q.rest.openPositions 1
-  let active := staysActive q.terms.active bankruptcyBuffer q.side.contracts contracts units q.rest.units
-  let others ← checkedSub q.rest.contracts (if active then closed else 0)
+  let active := q.terms.active && bankruptcyBuffer != 0
+  let putOut := active && (tooFew contracts units || tooFew contracts q.rest.units)
+  let kept := if putOut then 0 else contracts
+  -- in an active market both sides have the same contracts
+  let others := if active then kept else q.rest.contracts
   return { q with
-    terms := { q.terms with active }, side := { q.side with contracts, units }, pool
+    terms := { q.terms with active }, side := { q.side with contracts := kept, units }, pool
     rest := { q.rest with contracts := others, bankruptcyBuffer, openPositions }
     trader := ⟨0, 0, 0, 0, 0, 0⟩, debt := q.debt - fromBankruptcyBuffer }
 

@@ -33,14 +33,6 @@ svm_call Call (op : UInt8) accounts Accounts entry Core.program opcode op
 /-- The smaller of the takeover fee and one price step, of the value of the position. -/
 def leastOf (m : Rec.Market) (l : Rec.Leg) : Nat :=
   contractsUp l m * m.markPrice.toNat / POS_SCALE.toNat * min m.liqFeeBps.toNat m.maxMoveBps.toNat / BPS_DEN.toNat
-/-- The market stays active when the position goes and `lock` moves to the bankruptcy buffer: the bankruptcy buffer is
-    not empty afterwards, and no side is cut too far. -/
-def StaysWithout (m : Rec.Market) (l : Rec.Leg) (lock : Nat) : Prop :=
-  let long := l.side = SIDE_LONG
-  let own := if long then m.rawBasisLong.toNat else m.rawBasisShort.toNat
-  let other := if long then m.rawBasisShort.toNat else m.rawBasisLong.toNat
-  let had := if long then m.oiLong.toNat else m.oiShort.toNat
-  m.bankruptcyBuffer.toNat + lock ≠ 0 ∧ (had ≠ 0 → ¬ CutTooFar (had - contracts l m) (own - l.rawBasis.toNat) other)
 
 namespace Call
 variable {op : UInt8} (r : Call op)
@@ -93,8 +85,8 @@ def least (l : Rec.Leg) : Nat := leastOf (r.m l) l
 def Thin (l : Rec.Leg) : Prop :=
   l.side ≠ SIDE_FLAT ∧ r.missing l = 0 ∧ r.gain l = r.paid l ∧ (r.kept l = 0 ∨ r.kept l < r.least l) ∧
   (r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l)
-/-- The market stays active when the position goes (`StaysWithout`). -/
-def MarketStays (l : Rec.Leg) : Prop := StaysWithout (r.m l) l (r.kept l)
+/-- The bankruptcy buffer is not empty once what is left of the lock is in it. -/
+def MarketStays (l : Rec.Leg) : Prop := (r.m l).bankruptcyBuffer.toNat + r.kept l ≠ 0
 /-- Op 12 closes it although nothing is missing. -/
 def Spent (l : Rec.Leg) : Prop := r.isClose ∧ r.Thin l ∧ r.MarketStays l
 open Classical in
@@ -247,30 +239,32 @@ def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
 
 /-- 13. What the others in the market of a closed position notice. The bankruptcy buffer pays first (sentence 8). The
     rest is missing when the market pays its winners. The other side keeps its units, but in an active market its
-    contracts fall by as many as were closed. If the bankruptcy buffer is empty afterwards, or a side is cut too far,
-    the market winds down, for no other reason, and then only my side falls. A wind-down that starts here is dated
-    with this slot; one that had started keeps its date. A side that had no contract before cannot be cut further.
-    Closing one of its positions can still cost the bankruptcy buffer, and only an empty bankruptcy buffer ends the
-    market then. Prices and the market's rules stay.
-    WARNING: if the closed position held every contract of its side, the holders of the other side are out too. Their
-    units are worth nothing, and the market takes no new position until every one of them is cleared (`ClearPosition`,
-    anybody may). -/
+    contracts fall by as many as were closed.
+    **A bankruptcy ends a market only if its bankruptcy buffer is empty afterwards.** Then the market winds down, and
+    only my side falls. A wind-down that starts here is dated with this slot; one that had started keeps its date.
+    A market that stays active keeps a contract for every thousand units of each side. If the closing would leave
+    fewer, no contract is left at all: everybody in the market is out, at the last price. Prices and the market's
+    rules stay.
+    WARNING: so a closing can end the positions of everybody in the market, on both sides, although they did nothing.
+    Their units are worth nothing from then on. Results up to the last price are still booked, and `ClearPosition`,
+    which anybody may call, frees the lock and keeps the unpaid gain. No position is opened until all are cleared,
+    and the bankruptcy buffer's key takes nothing out until then (`PotPayout`). -/
 def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened → ∀ l ∈ r.mine, r.Goes l →
   let m := r.m l; let m' := marketAt r.after l.market; let long := l.side = SIDE_LONG
   let own := if long then m'.rawBasisLong else m'.rawBasisShort
   let other := if long then m'.rawBasisShort else m'.rawBasisLong
+  let left := (if long then m.oiLong else m.oiShort).toNat - contracts l m
+  let kept := if left * UNITS_PER_CONTRACT < max own.toNat other.toNat then 0 else left
   OnlyMoneyAndSides m m' ∧ m'.activeLegs.toNat + 1 = m.activeLegs.toNat ∧
   (m'.status = m.status ∨ m'.status = STATUS_WINDDOWN) ∧
   m'.windDownSlot = (if m.status = STATUS_ACTIVE ∧ m'.status = STATUS_WINDDOWN then r.c.slot else m.windDownSlot) ∧
-  (m'.status = STATUS_WINDDOWN ↔ m.status = STATUS_WINDDOWN ∨ m'.bankruptcyBuffer = 0 ∨
-    (if long then m.oiLong else m.oiShort) ≠ 0 ∧
-      CutTooFar (m.oiLong.toNat - contracts l m) own.toNat other.toNat) ∧
+  (m'.status = STATUS_WINDDOWN ↔ m.status = STATUS_WINDDOWN ∨ m'.bankruptcyBuffer = 0) ∧
   m'.rawBasisLong.toNat = m.rawBasisLong.toNat - (if long then l.rawBasis.toNat else 0) ∧
   m'.rawBasisShort.toNat = m.rawBasisShort.toNat - (if long then 0 else l.rawBasis.toNat) ∧
-  (long ∨ m'.status = STATUS_ACTIVE → m'.oiLong.toNat = m.oiLong.toNat - contracts l m) ∧
-  (¬ long ∨ m'.status = STATUS_ACTIVE → m'.oiShort.toNat = m.oiShort.toNat - contracts l m) ∧
-  (long → m'.status = STATUS_WINDDOWN → m'.oiShort = m.oiShort) ∧
-  (¬ long → m'.status = STATUS_WINDDOWN → m'.oiLong = m.oiLong)
+  (m'.status = STATUS_ACTIVE → m'.oiLong.toNat = kept ∧ m'.oiShort.toNat = kept) ∧
+  (m'.status = STATUS_WINDDOWN →
+    if long then m'.oiLong.toNat = left ∧ m'.oiShort = m.oiShort
+    else m'.oiShort.toNat = left ∧ m'.oiLong = m.oiLong)
 
 /-- 14. A position is closed only at a young price, or in a market that winds down. This never blocks: the market's own
     `maxStaleness` decides both, so a price is either young, or old enough that anybody may start the wind-down at once

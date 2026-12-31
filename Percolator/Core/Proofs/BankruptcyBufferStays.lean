@@ -15,7 +15,8 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions
 
 theorem rule_iff (v : PotPayout.Seen) (m : Rec.Market) (rest : UInt64) (price : v.backing.mark = m.markPrice)
     (long : v.backing.longs = m.oiLong) (short : v.backing.shorts = m.oiShort)
-    (share : v.backing.stayBps = m.minBankruptcyBufferBps) :
+    (share : v.backing.stayBps = m.minBankruptcyBufferBps) (cleared : v.backing.uncleared = decide (Uncleared m))
+    (less : rest.toNat < m.bankruptcyBuffer.toNat) :
     (PotPayout.bankruptcyBufferStays v rest).eval = .ok () ↔
         bankruptcyBufferAsks m ≤ rest.toNat ∧ openWorth m ≤ most := by
   have larger : (Settle.greatest m.oiLong m.oiShort).toNat = max m.oiLong.toNat m.oiShort.toNat := by
@@ -33,12 +34,15 @@ theorem rule_iff (v : PotPayout.Seen) (m : Rec.Market) (rest : UInt64) (price : 
     by
     rw [Query.Scalar.eval_require]
     cases b <;> simp
-  simp only [PotPayout.bankruptcyBufferStays, Settle.shareOfValue, price, long, short, share,
-      Query.Scalar.eval_ok_bind, value,
-    part, test, decide_eq_true_eq]
+  simp only [PotPayout.bankruptcyBufferStays, Settle.shareOfValue, price, long, short, share, cleared,
+    Query.Scalar.eval_ok_bind, value, part, test, decide_eq_true_eq, decide_eq_false_iff_not]
   unfold bankruptcyBufferAsks most
+  by_cases held : Uncleared m
+  · rw [ite_eq_left held]
+    exact ⟨fun ⟨_, no, _⟩ => absurd held no, fun h => by omega⟩
+  rw [ite_eq_right held]
   constructor
-  · rintro ⟨need, ⟨w, hw, hn⟩, le⟩
+  · rintro ⟨_, -, need, ⟨w, hw, hn⟩, le⟩
     rw [hw] at hn
     have := w.toNat_lt
     have := UInt64.le_iff_toNat_le.mp le
@@ -48,7 +52,7 @@ theorem rule_iff (v : PotPayout.Seen) (m : Rec.Market) (rest : UInt64) (price : 
     have hn : (UInt64.ofNat (Audit.divUp (openWorth m * m.minBankruptcyBufferBps.toNat) BPS_DEN.toNat)).toNat =
         Audit.divUp (openWorth m * m.minBankruptcyBufferBps.toNat) BPS_DEN.toNat :=
       UInt64.toNat_ofNat_of_lt' (by have := rest.toNat_lt; unfold UInt64.size; omega)
-    exact ⟨_, ⟨_, hw, by rw [hn, hw]⟩, UInt64.le_iff_toNat_le.mpr (by omega)⟩
+    exact ⟨(), held, _, ⟨_, hw, by rw [hn, hw]⟩, UInt64.le_iff_toNat_le.mpr (by omega)⟩
 
 private theorem sum_zero : ∀ {l : List Nat}, (∀ n ∈ l, n = 0) → l.sum = 0
   | [], _ => rfl
@@ -85,7 +89,11 @@ theorem nothing_asked {c : Chain} {pid dex k : Pubkey} (sane : Sane c pid dex)
   have rawShort : (marketAt c k).rawBasisShort.toNat = 0 := short.symm.trans (none SIDE_SHORT (by decide))
   have a : (marketAt c k).oiLong.toNat = 0 := by have := UInt64.le_iff_toNat_le.mp oiLong; omega
   have b : (marketAt c k).oiShort.toNat = 0 := by have := UInt64.le_iff_toNat_le.mp oiShort; omega
-  simp [bankruptcyBufferAsks, openWorth, a, b, Audit.divUp]
+  have cleared : ¬ Uncleared (marketAt c k) := by
+    have l : (marketAt c k).rawBasisLong = 0 := UInt64.toNat_inj.mp rawLong
+    have s : (marketAt c k).rawBasisShort = 0 := UInt64.toNat_inj.mp rawShort
+    simp [Uncleared, l, s]
+  simp [bankruptcyBufferAsks, cleared, openWorth, a, b, Audit.divUp]
 
 /-- One call. `b`, `b'`: the bankruptcy buffer before and after, `a`, `a'`: what the positions ask. A call takes `paid`
     for broke positions, or nothing. If it takes something of its own, what is left is at least what they ask. -/

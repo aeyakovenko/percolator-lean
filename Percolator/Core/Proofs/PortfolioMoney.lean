@@ -271,66 +271,27 @@ theorem contracts_up {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} {n : UInt64}
   simp only [UInt64.le_iff_toNat_le]
   rfl
 
-/-- **The market stays** (`StaysWithout`) exactly if closing a spent position leaves it active. -/
+/-- **The market stays** (`Call.MarketStays`) exactly if closing a spent position leaves it active. -/
 theorem stays_iff {r : Call IxOp.liquidate} {l : Rec.Leg} {q c : Position} (terms : q.terms = (at_ r l).terms)
-    (sideIs : q.side = (at_ r l).side) (rest : q.rest = (at_ r l).rest) (units : q.trader.units = l.rawBasis)
+    (_sideIs : q.side = (at_ r l).side) (rest : q.rest = (at_ r l).rest) (_units : q.trader.units = l.rawBasis)
     (lock : q.trader.cash.toNat = r.kept l) (none : q.debt.toNat = 0)
     (room : q.rest.bankruptcyBuffer.toNat + q.trader.cash.toNat < 2 ^ 64) (spent_ : r.Thin l)
     (few : q.side.contracts.toNat < 2 ^ 50)
     (closes : (close { q with rest := { q.rest with bankruptcyBuffer :=
         q.rest.bankruptcyBuffer + q.trader.cash } }).eval = .ok c) :
     r.MarketStays l ↔ c.terms.active = true := by
-  obtain ⟨-, -, -, bankruptcyBuffer, -, -, -, -, -, -, raw, -, -, -, active, -⟩ :=
+  obtain ⟨-, -, -, bankruptcyBuffer, -, -, -, -, -, -, -, -, -, -, active, -⟩ :=
     close_ok (q := { q with rest := { q.rest with bankruptcyBuffer :=
         q.rest.bankruptcyBuffer + q.trader.cash } }) few closes
-  dsimp only at bankruptcyBuffer raw active
+  dsimp only at bankruptcyBuffer active
   have on : q.terms.active = true := by
     rw [terms]
     exact beq_iff_eq.mpr spent_.2.2.2.2.1
   have held : c.rest.bankruptcyBuffer.toNat = (r.m l).bankruptcyBuffer.toNat + r.kept l := by
     rw [bankruptcyBuffer, none, Nat.zero_min, Nat.sub_zero, UInt64.toNat_add, Nat.mod_eq_of_lt room, lock, rest]
     rfl
-  have gone : contractsDown q.side q.trader.units = contracts l (r.m l) := by
-    rw [sideIs, units]
-    unfold contractsDown Audit.Positions.contracts
-    change (if sideUnits l (r.m l) ≤ sideContracts l (r.m l) then _ else _) = _
-    rfl
-  have cut (n own other : Nat) : CutTooFar n own other ↔ TooFar n own other := by
-    unfold CutTooFar TooFar
-    rw [show ADL_ONE.toNat = 1000000000 by decide, show ADL_MIN.toNat = 1000000 by decide]
-    omega
-  have own : c.side.units.toNat = q.side.units.toNat - l.rawBasis.toNat := by
-    rw [units] at raw
-    omega
-  have had : q.side.contracts.toNat = (if l.side = SIDE_LONG then (r.m l).oiLong.toNat else (r.m l).oiShort.toNat) := by
-    rw [sideIs]
-    change (sideContracts l (r.m l)).toNat = _
-    unfold sideContracts
-    by_cases long : l.side = SIDE_LONG
-    · simp [long]
-    · simp [long]
-  have ownUnits : q.side.units.toNat =
-      (if l.side = SIDE_LONG then (r.m l).rawBasisLong.toNat else (r.m l).rawBasisShort.toNat) := by
-    rw [sideIs]
-    change (sideUnits l (r.m l)).toNat = _
-    unfold sideUnits
-    by_cases long : l.side = SIDE_LONG
-    · simp [long]
-    · simp [long]
-  have other : q.rest.units.toNat =
-      (if l.side = SIDE_LONG then (r.m l).rawBasisShort.toNat else (r.m l).rawBasisLong.toNat) := by
-    rw [rest]
-    by_cases long : l.side = SIDE_LONG
-    · rw [ite_eq_left long]
-      exact congrArg UInt64.toNat (ite_eq_left long)
-    · rw [ite_eq_right long]
-      exact congrArg UInt64.toNat (ite_eq_right long)
-  rw [active, held, gone, own]
-  unfold Call.MarketStays StaysWithout
-  dsimp only
-  rw [had, ownUnits, other]
-  simp only [on, true_and, ne_eq]
-  exact and_congr_right fun _ => by rw [cut, not_and]
+  rw [active, held]
+  simp only [Call.MarketStays, on, true_and]
 
 /-- **What Op 12 does with one position.** `q` is the position after its debt was paid as far as possible. It is closed
     exactly if the audit's `Goes` holds, with what is left of its lock in the bankruptcy buffer. -/
@@ -730,15 +691,13 @@ theorem othersInTheMarket : OthersInTheMarket := by
   have gone : contractsDown q.side q.trader.units = contracts l (r.m l) := by
     rw [side, units]
     rfl
-  rw [gone] at le contractsLeft active others
-  rw [side] at le contractsLeft unitsLeft active
+  rw [gone] at le contractsLeft others
+  rw [side] at le contractsLeft unitsLeft others
   rw [units, show (at_ r l).trader.units = l.rawBasis from rfl] at unitsLeft
-  rw [rest] at openLeft otherUnits active others bankruptcyBuffer
+  rw [rest] at openLeft otherUnits contractsLeft others bankruptcyBuffer
   rw [terms] at active
   have wasActive : (at_ r l).terms.active = true ↔ (r.m l).status = STATUS_ACTIVE := beq_iff_eq
   rw [wasActive] at active
-  have one : ADL_ONE.toNat = 1000000000 := by decide
-  have least : ADL_MIN.toNat = 1000000 := by decide
   have differ : STATUS_ACTIVE ≠ STATUS_WINDDOWN := by decide
   have zero : (marketAt r.after l.market).bankruptcyBuffer = 0 ↔ q'.rest.bankruptcyBuffer.toNat = 0 := by
     rw [money.2.1]
@@ -766,10 +725,6 @@ theorem othersInTheMarket : OthersInTheMarket := by
     · exact .inr (ends.mpr a)
   have was : (r.m l).status = STATUS_WINDDOWN ↔ ¬ (r.m l).status = STATUS_ACTIVE :=
     ⟨fun h g => differ (g.symm.trans h), fun h => age.resolve_right fun g => h g.1⟩
-  have cut (n own other : Nat) : CutTooFar n own other ↔ TooFar n own other := by
-    unfold CutTooFar TooFar
-    rw [one, least]
-    omega
   have dated : (marketAt r.after l.market).windDownSlot =
       if (r.m l).status = STATUS_ACTIVE ∧ ¬ q'.terms.active = true then r.c.slot else (r.m l).windDownSlot := by
     have kept : (marketAt r.after l.market).windDownSlot = Proofs.PortfolioMarkets.since r.c.slot (r.m l) q' := by
@@ -777,8 +732,12 @@ theorem othersInTheMarket : OthersInTheMarket := by
     rw [kept]
     unfold Proofs.PortfolioMarkets.since
     cases q'.terms.active <;> simp
-  simp only [stays, ends, was, cut]
-  refine ⟨?_, legsLeft, by rw [← ends]; exact either, dated, ?_⟩
+  have status_ : (marketAt r.after l.market).status = STATUS_WINDDOWN ↔
+      (r.m l).status = STATUS_WINDDOWN ∨ q'.rest.bankruptcyBuffer.toNat = 0 := by
+    rw [ends, active, was]
+    by_cases a : (r.m l).status = STATUS_ACTIVE <;> simp [a]
+  simp only [stays]
+  refine ⟨?_, legsLeft, either, by rw [dated]; simp only [ends], status_, ?_⟩
   · rw [after]
     cases l.side == SIDE_LONG <;> rfl
   by_cases long : l.side = SIDE_LONG
@@ -796,27 +755,20 @@ theorem othersInTheMarket : OthersInTheMarket := by
       rfl
     have oo : (at_ r l).rest.contracts = (r.m l).oiShort := ite_eq_left long
     have ou : (at_ r l).rest.units = (r.m l).rawBasisShort := ite_eq_left long
-    rw [oi] at le contractsLeft active
+    rw [oi] at contractsLeft others
     rw [raw] at unitsLeft
     rw [oo] at others
-    rw [ou] at active otherUnits
-    simp only [long, ↓reduceIte, not_true_eq_false, false_or, true_or, true_implies, false_implies, and_true]
-    rw [after]
-    simp only [withSides, withPool, ↓reduceIte]
-    refine ⟨?_, by omega, rfl, by omega, ?_, ?_⟩
-    · rw [active]
-      by_cases a : (r.m l).status = STATUS_ACTIVE
-      · have same : (r.m l).oiLong.toNat = (r.m l).oiShort.toNat := congrArg _ (equal a)
-        simp only [a, true_and, not_true_eq_false, false_or, same]
-        rw [show (r.m l).oiLong ≠ 0 ↔ (r.m l).oiShort.toNat ≠ 0 from same ▸ nonzero _]
-        exact not_both
-      · simp only [a, false_and, not_false_eq_true, true_or]
-    · intro on
-      rw [ite_eq_left on] at others
-      omega
-    · intro off
-      rw [ite_eq_right off] at others
-      exact UInt64.toNat_inj.mp others
+    rw [ou] at contractsLeft others otherUnits
+    simp only [long, ↓reduceIte]
+    rw [ends]
+    simp only [after, withSides, withPool, ↓reduceIte]
+    refine ⟨by omega, by omega, fun on => ?_, fun off => ?_⟩
+    · rw [ite_eq_left on] at contractsLeft others
+      unfold bothKeep at contractsLeft others
+      unfold Percolator.Core.Audit.Positions.UNITS_PER_CONTRACT
+      exact ⟨contractsLeft, others⟩
+    · rw [ite_eq_right off] at contractsLeft others
+      exact ⟨contractsLeft, UInt64.toNat_inj.mp others⟩
   · have side : (l.side == SIDE_LONG) = false := beq_eq_false_iff_ne.mpr long
     rw [side] at after
     have oi : (at_ r l).side.contracts = (r.m l).oiShort := by
@@ -831,26 +783,19 @@ theorem othersInTheMarket : OthersInTheMarket := by
       rfl
     have oo : (at_ r l).rest.contracts = (r.m l).oiLong := ite_eq_right long
     have ou : (at_ r l).rest.units = (r.m l).rawBasisLong := ite_eq_right long
-    rw [oi] at le contractsLeft active
+    rw [oi] at contractsLeft others
     rw [raw] at unitsLeft
     rw [oo] at others
-    rw [ou] at active otherUnits
-    simp only [long, ↓reduceIte, not_false_eq_true, false_or, true_or, true_implies, false_implies, true_and]
-    rw [after]
-    simp only [withSides, withPool, Bool.false_eq_true, ↓reduceIte]
-    refine ⟨?_, rfl, by omega, ?_, by omega, ?_⟩
-    · rw [active]
-      by_cases a : (r.m l).status = STATUS_ACTIVE
-      · have same : (r.m l).oiLong.toNat = (r.m l).oiShort.toNat := congrArg _ (equal a)
-        simp only [a, true_and, not_true_eq_false, false_or, same]
-        rw [show (r.m l).oiShort ≠ 0 ↔ (r.m l).oiShort.toNat ≠ 0 from nonzero _]
-        exact not_both
-      · simp only [a, false_and, not_false_eq_true, true_or]
-    · intro on
-      rw [ite_eq_left on] at others
-      omega
-    · intro off
-      rw [ite_eq_right off] at others
-      exact UInt64.toNat_inj.mp others
+    rw [ou] at contractsLeft others otherUnits
+    simp only [long, ↓reduceIte]
+    rw [ends]
+    simp only [after, withSides, withPool, Bool.false_eq_true, ↓reduceIte]
+    refine ⟨rfl, by omega, fun on => ?_, fun off => ?_⟩
+    · rw [ite_eq_left on] at contractsLeft others
+      unfold bothKeep at contractsLeft others
+      unfold Percolator.Core.Audit.Positions.UNITS_PER_CONTRACT
+      exact ⟨others, contractsLeft⟩
+    · rw [ite_eq_right off] at contractsLeft others
+      exact ⟨contractsLeft, UInt64.toNat_inj.mp others⟩
 
 end Percolator.Core.Proofs.PortfolioMoney

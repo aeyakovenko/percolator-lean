@@ -48,9 +48,14 @@ def funds (m : Rec.Market) : Nat := m.realizedPool.toNat + min m.crossMarginBuff
       m.crossMarginLent.toNat)
 /-- What the open positions of the larger side are worth at the market's last price, rounded up. -/
 def openWorth (m : Rec.Market) : Nat := divUp (max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat) POS_SCALE.toNat
-/-- What the positions ask of the bankruptcy buffer: the market's share of their worth, rounded up. 0 once no contract
-    is open. -/
-def bankruptcyBufferAsks (m : Rec.Market) : Nat := divUp (openWorth m * m.minBankruptcyBufferBps.toNat) BPS_DEN.toNat
+/-- A side has units but no contract: a closing left nobody there with a contract, and not all of these positions are
+    cleared yet (`ClearPosition`). -/
+@[reducible] def Uncleared (m : Rec.Market) : Prop :=
+  (m.oiLong = 0 ∧ m.rawBasisLong ≠ 0) ∨ (m.oiShort = 0 ∧ m.rawBasisShort ≠ 0)
+/-- What the positions ask of the bankruptcy buffer: the market's share of their worth, rounded up; 0 once no position
+    is open. While positions are `Uncleared` they ask all of it: their losses may not be booked yet. -/
+def bankruptcyBufferAsks (m : Rec.Market) : Nat :=
+  if Uncleared m then m.bankruptcyBuffer.toNat else divUp (openWorth m * m.minBankruptcyBufferBps.toNat) BPS_DEN.toNat
 /-- The market can pay all gains that it owes now. -/
 def CanPay (m : Rec.Market) : Prop := m.status = STATUS_ACTIVE ∧ m.totalPosPnl.toNat ≤ funds m
 /-- What a refresh pays of a booked `gain`, when the market owes `owed` in all (`owed` includes this gain). All of
@@ -88,10 +93,6 @@ def OnlyMoneyAndSides (m m' : Rec.Market) : Prop :=
 def OnlySums (h h' : Rec.Portfolio) : Prop :=
   h' = { h with capital := h'.capital, totalLockedMm := h'.totalLockedMm, totalMm := h'.totalMm,
                 totalIm := h'.totalIm }
-/-- With `n` contracts left in the market, `own` units on the closed position's side and `other` units on the other:
-    contracts are gone while the own side still has units, or a side keeps too small a share of its contracts. -/
-def CutTooFar (n own other : Nat) : Prop :=
-  (n = 0 ∧ 0 < own) ∨ (0 < n ∧ (n * ADL_ONE.toNat < ADL_MIN.toNat * own ∨ n * ADL_ONE.toNat < ADL_MIN.toNat * other))
 /-- How many units one contract of a side may at most be split into. -/
 def UNITS_PER_CONTRACT : Nat := 1000
 /-- A side has at most `UNITS_PER_CONTRACT` units for a contract, unless it has no contract left at all. -/

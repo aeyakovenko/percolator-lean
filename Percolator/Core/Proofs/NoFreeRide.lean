@@ -17,7 +17,7 @@ open Percolator.Core.Audit.Headline Percolator.Core.Proofs.Exit
 /-- What holds of a position that is not a free rider. -/
 def AtStake (c : Chain) (k : Pubkey) (l : Rec.Leg) : Prop :=
   0 < l.posPnl ∨ (0 < l.lockedMm.toNat ∧ leastOf (marketAt c k) l ≤ l.lockedMm.toNat) ∨
-  ¬ StaysWithout (marketAt c k) l l.lockedMm.toNat
+  (marketAt c k).bankruptcyBuffer.toNat + l.lockedMm.toNat = 0
 
 /-- No money is left free: what Op 12 asks. -/
 def Short (r : Call IxOp.liquidate) : Prop := r.free ≤ PortfolioText.Call.sum r.debt r.mine
@@ -145,9 +145,9 @@ private theorem closes {c : Chain} {pid dex vault p k : Pubkey} (h : Holder c pi
     unfold Call.least PortfolioText.leastOf contractsUp
     rw [after, made2]
     rfl
-  have stays : StaysWithout (marketAt r.after k) l' l'.lockedMm.toNat ↔ StaysWithout (r.m l) l (r.kept l) := by
-    rw [lock, after, made2]
-    rfl
+  have stays : (marketAt r.after k).bankruptcyBuffer.toNat + l'.lockedMm.toNat ≠ 0 ↔ r.MarketStays l := by
+    unfold Call.MarketStays
+    rw [lock, after]
   by_cases none : l'.posPnl = 0
   rotate_left
   · refine .inl (UInt64.lt_iff_toNat_lt.mpr (Nat.pos_of_ne_zero fun zero => none ?_))
@@ -157,7 +157,8 @@ private theorem closes {c : Chain} {pid dex vault p k : Pubkey} (h : Holder c pi
     have le := PortfolioThen.paid_le_gain r l
     omega
   by_cases thin : r.kept l = 0 ∨ r.kept l < r.least l
-  · refine .inr (.inr fun held => unspent ⟨isC, ⟨side, nothing, paid, thin, ?_, ?_⟩, stays.mp held⟩)
+  · refine .inr (.inr (Classical.byContradiction fun held => unspent ⟨isC, ⟨side, nothing, paid, thin, ?_, ?_⟩,
+      stays.mp held⟩))
     · rw [at_k]; exact active
     · rw [at_k, rc]; exact young
   · refine .inr (.inl ?_)

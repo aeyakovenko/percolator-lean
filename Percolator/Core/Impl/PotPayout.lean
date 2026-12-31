@@ -11,7 +11,8 @@ import Percolator.Core.Impl.Settle
 
 One handler for both; the pot is which key and which sum of the market. The dex is only read.
 While a market is not resolved, cross-margin buffer that it needs to pay the gains it owes cannot leave.
-While positions are open, the bankruptcy buffer cannot fall below the market's share of what they are worth.
+While positions are open, the bankruptcy buffer cannot fall below the market's share of what they are worth, and none of
+it leaves while a side has units but no contract.
 -/
 set_option autoImplicit false
 
@@ -31,6 +32,8 @@ structure Backing where
   (lendBps cash owed lent : UInt64 := 0)
   /-- Bankruptcy buffer: the price, the contracts of both sides, and the share of their value that stays. -/
   (mark longs shorts stayBps : UInt64 := 0)
+  /-- Bankruptcy buffer: a side has units but no contract. Those positions are not cleared yet (`ClearPosition`). -/
+  (uncleared : Bool := false)
 
 /-- What the instruction reads. -/
 structure Seen where
@@ -51,9 +54,11 @@ structure Seen where
   let after ← funds v rest
   Scalar.require (Settle.least v.backing.owed before <= after) PErr.insufficientFunds
 
-/-- Bankruptcy buffer: the market's share of what the open positions of the larger side are worth, rounded up. -/
+/-- Bankruptcy buffer: the market's share of what the open positions of the larger side are worth, rounded up. All of it
+    stays while positions without a contract are not cleared: their losses may not be booked yet. -/
 @[inline] def bankruptcyBufferStays (v : Seen) (rest : UInt64) : Scalar Unit := do
   let b := v.backing
+  Scalar.require (b.uncleared = false) PErr.insufficientFunds
   let need ← Settle.shareOfValue b.mark (Settle.greatest b.longs b.shorts) b.stayBps
   Scalar.require (need <= rest) PErr.insufficientFunds
 
@@ -120,8 +125,12 @@ open PotPayout in
 open PotPayout in
 /-- The bankruptcy buffer stands behind the open positions of its market. -/
 @[inline] def bankruptcyBacked : Query (Fin PotPayout.count) 9 Backing := do
-  return { mark := ← Market.q.markPrice mkt, longs := ← Market.q.oiLong mkt, shorts := ← Market.q.oiShort mkt,
-           stayBps := ← Market.q.minBankruptcyBufferBps mkt }
+  let longs ← Market.q.oiLong mkt
+  let shorts ← Market.q.oiShort mkt
+  let rawLong ← Market.q.rawBasisLong mkt
+  let rawShort ← Market.q.rawBasisShort mkt
+  return { mark := ← Market.q.markPrice mkt, longs, shorts, stayBps := ← Market.q.minBankruptcyBufferBps mkt,
+           uncleared := longs == 0 && rawLong != 0 || shorts == 0 && rawShort != 0 }
 
 open PotPayout in
 @[inline] def crossMarginBuffer (now : UInt64) : Handler 1 (Fin PotPayout.count) 9 Seen UInt64 :=

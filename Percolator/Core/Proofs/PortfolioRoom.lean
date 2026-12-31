@@ -325,8 +325,7 @@ theorem payOne_fits {free spare : UInt64} {q : Position} {T : Nat} (room : Room 
 theorem close_fits {q : Position} (may : q.rest.mayClose = true)
     (money : q.pool.cash.toNat + q.pool.crossMarginBuffer.toNat + q.rest.bankruptcyBuffer.toNat < 2 ^ 64)
     (units : q.trader.units.toNat ≤ q.side.units.toNat)
-    (open_ : 0 < q.rest.openPositions.toNat)
-    (both : q.terms.active = true → q.rest.contracts = q.side.contracts) : ∃ q', (close q).eval = .ok q' := by
+    (open_ : 0 < q.rest.openPositions.toNat) : ∃ q', (close q).eval = .ok q' := by
   have m := least_toNat q.debt q.rest.bankruptcyBuffer
   obtain ⟨p, h1⟩ := collect_fits (p := q.pool) (money := least q.debt q.rest.bankruptcyBuffer) (by omega)
   obtain ⟨closed, h2, le⟩ : ∃ n, (Scalar.ite (q.side.units ≤ q.side.contracts) (Scalar.pure q.trader.units)
@@ -346,14 +345,7 @@ theorem close_fits {q : Position} (may : q.rest.mayClose = true)
         (UInt64.toNat_ofNat_of_lt' lt).symm ▸ le⟩
   simp only [close, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
   refine ⟨_, (), by rw [may]; rfl, p, h1, closed, h2, _, sub_ok le, _, sub_ok units, _,
-    sub_ok (by change 1 ≤ _; omega), _, sub_ok ?_, rfl⟩
-  split
-  · next h =>
-    unfold staysActive at h
-    simp only [Bool.and_eq_true] at h
-    rw [both h.1.1]
-    exact le
-  · exact Nat.zero_le _
+    sub_ok (by change 1 ≤ _; omega), rfl⟩
 
 /-! ### The steps of the walk -/
 

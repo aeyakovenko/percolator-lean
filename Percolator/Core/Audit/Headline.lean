@@ -39,9 +39,9 @@ trader runs.
        my gain - (totalPosPnl - realizedPool), or nothing if that is not above 0
    What is not paid stays booked for me (`PortfolioText.GainsPaidOrKept`). Until it is paid it counts as credit for
    opening, up to what its market can pay now, and never for a withdrawal.
-2. ISOLATION. A market pays only out of its own money. When a loser cannot pay, its bankruptcy buffer pays; when that is
-   empty, it winds down. A portfolio with no position in it is not touched, except one that a bankruptcy emptied:
-   anybody may close it and keep its rent (`CloseEmptied`).
+2. ISOLATION. A market pays only out of its own money. When a loser cannot pay, its bankruptcy buffer pays; a bankruptcy
+   ends the market only if its bankruptcy buffer is empty afterwards: then it winds down. A portfolio with no position
+   in it is not touched, except one that a bankruptcy emptied: anybody may close it and keep its rent (`CloseEmptied`).
 NO FREE RIDE. Below its required margin, anybody can take a position over. Once less than one price step is left at
    stake, anybody can close it (`Takeover.Works`, sentence 2, with `CanBeTaken`; `CloseThin.NoFreeRide`).
    A takeover needs a lock that is not full, and too little money and unpaid gain behind it (`CanBeTaken`); money or a
@@ -49,8 +49,9 @@ NO FREE RIDE. Below its required margin, anybody can take a position over. Once 
    of its margin. It also needs somebody with the money for it.
    A close (Op 12) needs no money. It happens only if no money is left free and the position has no unpaid gain. "One
    price step" is the smaller of one price step and the takeover fee, of the position's value. The price is young, and
-   the market would not end with it. The lock goes to the market's bankruptcy buffer and the other side gives up as many
-   contracts, as at a bankruptcy. A lock this small is far below three fifths of the margin, so 1a and 1b stay true.
+   the close does not leave the bankruptcy buffer empty. The lock goes to that bankruptcy buffer and the other side
+   gives up as many contracts, as at a bankruptcy. A lock this small is far below three fifths of the margin, so 1a and
+   1b stay true.
 3. PERMISSIONLESS. Anybody can create a market, whatever markets exist already (`CreateMarket.Works`: the call succeeds
    exactly when allowed, and what is allowed asks nothing about any other market or any admin's key).
 4. SAFE POOLS. Only price risk costs a market's capital, no trader's trick. The bankruptcy buffer pays only the part of

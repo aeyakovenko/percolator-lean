@@ -5,9 +5,11 @@ import Percolator.Core.Audit.Headline
 Op 12 closes the broke positions of a portfolio, and also every **spent** one: after settling, no money is free, the
 position's loss is paid, it has no unpaid gain, and the lock is thin: empty, or less than both the fee of taking the
 whole position over and one price step of it. A loss that the lock could not pay, but the free money did, leaves an
-empty lock: such a position is spent too. Its market is active with a young price, and would not end with it.
+empty lock: such a position is spent too. Its market is active with a young price, and the close does not leave the
+bankruptcy buffer empty.
 What is left of the lock goes to the market's bankruptcy buffer. The other side keeps its units and gives up as many
-contracts, as at a bankruptcy. Anybody may call, nobody signs. What the call promises is in `Portfolio` (sentences 8 to
+contracts, as at a bankruptcy; so it too can leave nobody in the market with a contract (`Portfolio`, sentence 13).
+Anybody may call, nobody signs. What the call promises is in `Portfolio` (sentences 8 to
 13).
 
 Paying in a little does not keep a thin position: a refresh moves the money into its lock, and the refresh and Op 12 go
@@ -39,10 +41,11 @@ open Percolator.Core.Audit.Headline
     somebody with the money for it.
     A close needs no money. It happens only if no money is left free and the position has no unpaid gain. "One price
     step" is the smaller of one price step and the takeover fee, of the position's value. The price is young, and the
-    market would not end with the close.
+    close does not leave the bankruptcy buffer empty.
 
     The formal sentence below says the second half: after at most two calls that nobody signs, in the same slot, each
-    position of mine in this market is gone, has an unpaid gain, has a lock that is not thin, or would end the market.
+    position of mine in this market is gone, has an unpaid gain, has a lock that is not thin, or has an empty lock
+    beside an empty bankruptcy buffer.
     The calls are a refresh or Op 12, then Op 12.
     ASSUMED, as for the way out of a dead market (`Exit`): nobody but the program can sign for the vault, it holds
     fewer than 2^64 - 1 tokens and no account is larger than Solana allows.
@@ -58,7 +61,7 @@ def NoFreeRide : Prop := ∀ (dep : Deployment) (dex k p : Pubkey) (c : Chain),
     ((marketAt c l.market).status = STATUS_ACTIVE ∧ Young c (marketAt c l.market))) →
   ∃ calls c', calls ≤ 2 ∧ Unsigned dep.progId c calls c' ∧ ∀ l ∈ sided c' p, l.market = k →
     0 < l.posPnl ∨ (0 < l.lockedMm.toNat ∧ leastOf (marketAt c' k) l ≤ l.lockedMm.toNat) ∨
-    ¬ StaysWithout (marketAt c' k) l l.lockedMm.toNat
+    (marketAt c' k).bankruptcyBuffer.toNat + l.lockedMm.toNat = 0
 
 end Percolator.Core.Audit.CloseThinText
 

@@ -122,7 +122,8 @@ def backingOf : Pot → Rec.Market → Backing
     { lendBps := m.maxFrontBps.toUInt64, cash := m.realizedPool,
       owed := if m.status == STATUS_RESOLVED then 0 else m.totalPosPnl, lent := m.crossMarginLent }
   | .bankruptcyBuffer, m => { mark := m.markPrice, longs := m.oiLong, shorts := m.oiShort,
-                              stayBps := m.minBankruptcyBufferBps }
+                              stayBps := m.minBankruptcyBufferBps,
+                              uncleared := m.oiLong == 0 && m.rawBasisLong != 0 || m.oiShort == 0 && m.rawBasisShort != 0 }
   | .reward, _ => {}
 
 /-- What a successful read returns. -/
@@ -170,7 +171,7 @@ theorem read_iff (pot : Pot) (now : UInt64) (x : Inputs (Fin 7)) (v : Seen) :
             Rec.Market.q.realizedPool,
         Rec.Market.q.crossMarginLent, bankruptcyBacked, Rec.Market.q.markPrice, Rec.Market.q.oiLong,
             Rec.Market.q.oiShort,
-        Rec.Market.q.minBankruptcyBufferBps, backingOf, maxFront,
+        Rec.Market.q.minBankruptcyBufferBps, Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, backingOf, maxFront,
         exists_eq_left', exists_and_left, exists_unit_ok, decide_eq_true_eq,
         Bool.not_eq_true', decide_eq_false_iff_not, bne_iff_ne, beq_iff_eq, seen, Pot.key, Pot.held,
         Pot.taken]
@@ -253,7 +254,7 @@ private theorem funds_ok (v : Seen) (ins f : UInt64) : (Impl.PotPayout.funds v i
 
 /-- What the rule of a pot asks, in the words of the promise. -/
 private theorem rule_iff (pot : Pot) (x : Inputs (Fin 7))
-    (enough : (seen pot x).amount ≤ (seen pot x).held) :
+    (enough : (seen pot x).amount ≤ (seen pot x).held) (some_ : 0 < (seen pot x).amount.toNat) :
     let m := Rec.Market.readBytes (x.acct PotPayout.mkt).data
     Rule pot (seen pot x) ((seen pot x).held - (seen pot x).amount) ↔
       (m.status ≠ STATUS_RESOLVED → min m.totalPosPnl.toNat (funds m) ≤ funds (pot.take m (seen pot x).amount)) ∧
@@ -345,7 +346,18 @@ private theorem rule_iff (pot : Pot) (x : Inputs (Fin 7))
         m.bankruptcyBuffer.toNat - (seen .bankruptcyBuffer x).amount.toNat :=
       Percolator.Core.Proofs.Settle.sub_toNat (UInt64.le_iff_toNat_le.mp enough)
     change (Impl.PotPayout.bankruptcyBufferStays (seen .bankruptcyBuffer x) _).eval = .ok () ↔ _
-    rw [Percolator.Core.Proofs.BankruptcyBufferStays.rule_iff (seen .bankruptcyBuffer x) m _ rfl rfl rfl rfl, rest]
+    have less : ((seen .bankruptcyBuffer x).held - (seen .bankruptcyBuffer x).amount).toNat < m.bankruptcyBuffer.toNat
+        := by
+      have le : (seen .bankruptcyBuffer x).amount.toNat ≤ m.bankruptcyBuffer.toNat := UInt64.le_iff_toNat_le.mp enough
+      rw [rest]
+      omega
+    have unc : (seen .bankruptcyBuffer x).backing.uncleared = decide (Uncleared m) := by
+      change (m.oiLong == 0 && m.rawBasisLong != 0 || m.oiShort == 0 && m.rawBasisShort != 0) = _
+      unfold Uncleared
+      rw [Bool.eq_iff_iff]
+      simp
+    rw [Percolator.Core.Proofs.BankruptcyBufferStays.rule_iff (seen .bankruptcyBuffer x) m _ rfl rfl rfl rfl unc less,
+        rest]
     exact ⟨fun h => ⟨fun _ => Nat.min_le_right _ _, nofun, fun _ => h⟩, fun h => h.2.2 rfl⟩
   | reward =>
     refine iff_of_true trivial ⟨fun _ => ?_, nofun, nofun⟩
@@ -487,9 +499,9 @@ theorem allowedOfOk (pot : Pot) (d : Call pot) (ok : d.ok) : d.Allowed := by
   rw [← p.same] at keyIs vaultIs mintIs dexIs token
   exact ⟨p.count, p.distinct, p.long, writable, dest, vault, dex, market, dexIs, keyIs, signed, p.linked.named,
     vaultIs.symm, mintIs.symm, token, p.linked.destLives, p.linked.vaultLives, amount_eq d ▸ p.linked.amount,
-    amount_eq d ▸ p.enough, amount_eq d ▸ ((rule_iff pot d.inputs p.enough).mp p.rule).1,
-    ((rule_iff pot d.inputs p.enough).mp p.rule).2.1,
-    amount_eq d ▸ ((rule_iff pot d.inputs p.enough).mp p.rule).2.2⟩
+    amount_eq d ▸ p.enough, amount_eq d ▸ ((rule_iff pot d.inputs p.enough (UInt64.lt_iff_toNat_lt.mp p.linked.amount)).mp p.rule).1,
+    ((rule_iff pot d.inputs p.enough (UInt64.lt_iff_toNat_lt.mp p.linked.amount)).mp p.rule).2.1,
+    amount_eq d ▸ ((rule_iff pot d.inputs p.enough (UInt64.lt_iff_toNat_lt.mp p.linked.amount)).mp p.rule).2.2⟩
 
 theorem onlyIf : OnlyIf := ⟨allowedOfOk, exactCount⟩
 
@@ -830,7 +842,9 @@ theorem works : Works := by
   have read := (read_iff pot d.c.slot d.inputs _).mpr ⟨rfl, linked⟩
   have held : (seen pot d.inputs).amount ≤ (seen pot d.inputs).held := (amount_eq d).symm ▸ enough
   have computed := (compute_iff pot d.c.slot d.c.slot (seen pot d.inputs) _).mpr
-    ⟨held, (rule_iff pot d.inputs held).mpr ⟨(amount_eq d).symm ▸ stays, countable, (amount_eq d).symm ▸ floor⟩, rfl⟩
+    ⟨held, (rule_iff pot d.inputs held (by
+      change 0 < (seen pot d.inputs).amount.toNat
+      exact (amount_eq d).symm ▸ UInt64.lt_iff_toNat_lt.mp positive)).mpr ⟨(amount_eq d).symm ▸ stays, countable, (amount_eq d).symm ▸ floor⟩, rfl⟩
   obtain ⟨-, -, -, post, -, -, -, run, -, -, -, -, -, accepted⟩ :=
       Handler.works pot.handler (safe pot _) (bounded pot _)
     (dupErr := PErr.aliasedAccounts)

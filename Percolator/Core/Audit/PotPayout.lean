@@ -20,10 +20,11 @@ THE BANKRUPTCY BUFFER STAYS UP TO THE MARKET'S SHARE. Its key cannot lower it be
 that was chosen when the market was created (`minBankruptcyBufferBps`, parts of 10,000) of what the open positions of
 the larger side are worth at the market's last price. All above that leaves at any time, also in parts. Nothing leaves a
 bankruptcy buffer that is already below it. Once no position is open, the positions ask nothing and all of it can leave
-(sentence 6). A MARKET WITH THE SHARE 0 DOES NOT PROTECT ITS BANKRUPTCY BUFFER. The share is no guarantee: a price can
-move by more, the price can be old (in a market that winds down it often is), and new positions are not refused while
-the bankruptcy buffer is below the share. On a side that was cut to no contracts, what is left of its positions is worth
-nothing and asks nothing, also if an old loss of theirs is not booked yet.
+(sentence 6). A MARKET WITH THE SHARE 0 DOES NOT PROTECT ITS BANKRUPTCY BUFFER. But WHILE A SIDE HAS UNITS AND NO
+CONTRACT, NOTHING LEAVES, whatever the share: the losses of those positions may not be booked yet. Anybody may clear
+them (`ClearPosition`), also in a market that winds down, where no price is needed; a resolved market has no position
+left. So the money is not stuck. The share is no guarantee: a price can move by more, the price can be old (in a market
+that winds down it often is), and new positions are not refused while the bankruptcy buffer is below the share.
 THE REWARD RECIPIENT CAN TAKE ITS WHOLE POT AT ANY TIME.
 CROSS-MARGIN BUFFER LEAVES ONLY WHEN NO GAIN NEEDS IT. While the market is not resolved, its key cannot lower what the
 market can pay toward the gains it owes: with O all gains owed and F what it can pay now (`funds`), it can still pay at

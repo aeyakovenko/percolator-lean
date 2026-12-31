@@ -462,7 +462,7 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
     have isBankruptcyBuffer : bankruptcyBuffer.toNat = q2.rest.bankruptcyBuffer.toNat + q2.trader.cash.toNat :=
         (checkedAdd_exact added).2.2
     obtain ⟨c, closed⟩ : ∃ c, (close { q2 with rest := { q2.rest with bankruptcyBuffer } }).eval = .ok c := by
-      refine close_fits allowed.1 ?_ ?_ ?_ ?_
+      refine close_fits allowed.1 ?_ ?_ ?_
       · change q2.pool.cash.toNat + q2.pool.crossMarginBuffer.toNat + bankruptcyBuffer.toNat < _
         omega
       · change q2.trader.units.toNat ≤ q2.side.units.toNat
@@ -471,16 +471,6 @@ theorem close_works {r : Call IxOp.liquidate} (g : Good r vault) (ix : r.ix = �
       · change 0 < q2.rest.openPositions.toNat
         rw [rst]
         exact (units_inside g m).2 allowed.2
-      · intro active
-        change q2.terms.active = true at active
-        change q2.rest.contracts = q2.side.contracts
-        rw [terms] at active
-        rw [rst, sides]
-        have both := limits.1 (beq_iff_eq.mp active)
-        change (if l.side = SIDE_LONG then (r.m l).oiShort else (r.m l).oiLong) = sideContracts l (r.m l)
-        unfold sideContracts
-        change (r.m l).oiLong = (r.m l).oiShort at both
-        by_cases long : l.side = SIDE_LONG <;> simp [long, both]
     simp only [Scalar.eval_ok_bind]
     suffices rest_ : ∃ v, (Scalar.ite (q2.debt == 0 && !c.terms.active) (Scalar.pure (q2, false))
         (Scalar.pure (c, true))).eval = .ok v by

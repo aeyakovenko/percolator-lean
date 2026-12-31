@@ -30,7 +30,7 @@ unpaid gain (Ops 15, 13).
 (`bankruptcyBufferAsks`, on the page `Audit/Positions.lean`), falls only when a broke position is closed (by how much:
 `Headline` 4a), or as the positions become smaller or cheaper. (`BankruptcyBufferStays`, until the market is resolved.)
 NOT PROMISED: that the bankruptcy buffer is large enough, or that it keeps up when positions open or the price rises. A
-market with the share 0 asks nothing.
+market with the share 0 asks nothing, except while a side has units and no contract: then the positions ask all of it.
 
 NOT PROMISED: that you never fall below the initial margin later, by a price move or by your own losses. NOT PROMISED:
 that the share of your gain that counts as margin stays. When the market comes to owe others more, your share of the

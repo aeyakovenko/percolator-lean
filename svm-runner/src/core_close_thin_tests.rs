@@ -58,6 +58,28 @@ fn it_stays_when_the_market_would_end() {
     w.check();
 }
 
+/// Nobody is broke. Ann has $4 left, and Dan is long one unit beside her. Without Ann the one unit would be too few for
+/// Bob's side, so nobody keeps a contract: everybody is out, and the market stays open (#481). After the units are
+/// cleared, positions open again.
+#[test]
+fn a_thin_close_puts_everybody_out() {
+    let mut w = World::new();
+    let btc = w.market();
+    let (ann, bob, dan) = (w.owner(100 * U), w.owner(2_000 * U), w.owner(10 * U));
+    w.trade(btc, &ann, &bob, 10 * U).unwrap();
+    w.trade(btc, &dan, &bob, 1).unwrap();
+    w.prices(&[(btc, 90_400_000)]);
+    assert_eq!(w.money(&ann), 4 * U);
+    w.send(close_broken(&w, &ann), &[]).unwrap();
+    assert_eq!(["status", "bankruptcyBuffer", "oiLong", "oiShort"].map(|p| w.of_market(btc, p)), [ACTIVE, 4 * U, 0, 0]);
+    for o in [&dan, &bob] {
+        w.refresh(o.pfl);
+        w.send(w.clear_ix(btc, o.pfl), &[]).unwrap();
+    }
+    w.trade(btc, &dan, &bob, U / 100).unwrap();
+    w.check();
+}
+
 /// Three millionths of a contract. Its margin is a few millionths of a dollar.
 #[test]
 fn dust_is_closed() {

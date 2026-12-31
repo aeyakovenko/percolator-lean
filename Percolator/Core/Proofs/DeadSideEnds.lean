@@ -74,22 +74,20 @@ theorem stays_or_winds {op : UInt8} (r : Call op) (which : r.isRefresh ∨ r.isC
   have all := Proofs.PortfolioMoney.othersInTheMarket r close h l inside goes
   dsimp only at all
   rw [before, here] at all
-  obtain ⟨-, -, status, -, down, -, -, long, short, -⟩ := all
+  obtain ⟨-, -, status, -, down, -, -, on, -⟩ := all
   by_cases winds : (marketAt r.after mkt).status = STATUS_WINDDOWN
   · refine .inr ⟨winds, ?_⟩
-    rcases down.mp winds with was | empty | ⟨contract, -⟩
+    rcases down.mp winds with was | empty
     · exact absurd (none.1.symm.trans was) (by decide)
     · exact empty
-    · refine absurd ?_ contract
+  · have active : (marketAt r.after mkt).status = STATUS_ACTIVE := (status.resolve_right winds).trans none.1
+    obtain ⟨long, short⟩ := on active
+    have zero : (if l.side = SIDE_LONG then (marketAt r.c mkt).oiLong else (marketAt r.c mkt).oiShort) = 0 := by
       split
       · exact none.2.1
       · exact none.2.2
-  · have active : (marketAt r.after mkt).status = STATUS_ACTIVE := (status.resolve_right winds).trans none.1
-    refine .inl ⟨active, UInt64.toNat_inj.mp ?_, UInt64.toNat_inj.mp ?_⟩
-    · rw [long (.inr active), none.2.1]
-      simp
-    · rw [short (.inr active), none.2.2]
-      simp
+    refine .inl ⟨active, UInt64.toNat_inj.mp (long.trans ?_), UInt64.toNat_inj.mp (short.trans ?_)⟩ <;>
+      simp [zero]
 
 /-- A settled position in a market without contracts can be cleared by anybody. -/
 theorem clear_worthless {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid dex vault p)

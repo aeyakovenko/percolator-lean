@@ -215,6 +215,37 @@ fn a_share_of_nothing() {
     w.check();
 }
 
+/// Ann is long 4 coins and broke, and Dan is long one unit beside her. The one unit that would be left is too few for
+/// Bob's side, so nobody keeps a contract, and the market stays open: the bankruptcy buffer is not empty (#481).
+/// Nothing leaves the bankruptcy buffer until the units are cleared. Then positions open again.
+#[test]
+fn a_speck_does_not_end_the_market() {
+    let mut w = World::new();
+    let backer = Keypair::new();
+    let btc = w.market_with(&Terms { bankruptcy_buffer_auth: backer.pubkey(), ..w.terms() });
+    w.donate(DEPOSIT_BANKRUPTCY_BUFFER, btc, 50 * U);
+    w.prices(&[(btc, 130 * U)]);
+    let (ann, bob, dan) = (w.owner(52 * U), w.owner(1_000 * U), w.owner(10 * U));
+    w.trade(btc, &ann, &bob, 4 * U).unwrap();
+    w.trade(btc, &dan, &bob, 1).unwrap();
+    w.prices_without_keeper(&[(btc, 112 * U)]);
+    w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap();
+    let left = w.of_market(btc, "bankruptcyBuffer");
+    assert_eq!(["status", "oiLong", "oiShort"].map(|p| w.of_market(btc, p)), [ACTIVE, 0, 0]);
+    assert!(left > 0);
+    let tok = create_tok_acc(&mut w.svm, &w.mint, &backer.pubkey(), 0);
+    let take = |w: &World, amount| w.pay_ix(WITHDRAW_BANKRUPTCY_BUFFER, btc, backer.pubkey(), tok, amount);
+    w.refused(take(&w, 1), &[&backer], "units without a contract are not cleared");
+    for o in [&dan, &bob] {
+        w.refresh(o.pfl);
+        w.send(w.clear_ix(btc, o.pfl), &[]).unwrap();
+    }
+    w.trade(btc, &dan, &bob, U / 100).unwrap();
+    assert_eq!((w.of_market(btc, "status"), w.of_market(btc, "bankruptcyBuffer")), (ACTIVE, left));
+    w.send(take(&w, left), &[&backer]).unwrap();
+    w.check();
+}
+
 /// The loser is $80 short and there is no bankruptcy buffer. Both winners get the same share, whoever comes first.
 #[test]
 fn a_shortfall_is_shared() {
