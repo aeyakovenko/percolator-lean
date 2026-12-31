@@ -10,3 +10,4 @@ lsvm-ad65516b stopped by hand: red only in the two model_gaps tests repaired by 
 lsvm-7ad9b65b: green; buffer_pools and incentives were not checked in the round (library incomplete), repeated by hand 2026-12-31: ok, pinned bytes
 2026-12-31 4fa84501 stopped for a newer main
 2026-12-31 lsvm 39bf361a red only because the speed library was deleted (own mistake); repeated, green
+2026-12-31 3a148094 stopped before it built anything, for the newer main
