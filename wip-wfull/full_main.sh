@@ -10,7 +10,10 @@ mods=$(git ls-files 'Percolator/*.lean' Percolator.lean | sed 's/\.lean$//; s#/#
 echo "started $c $(date +%T) modules $(echo "$mods" | wc -l)"
 rm -rf build; nice -n 19 lake build --wfail $mods >$W/fm-$c.log 2>&1; a=$?; echo "modules exit $a $(( $(date +%s)-s ))s"; grep -E '^✖|^error|^warning' $W/fm-$c.log | cut -c1-250 | sort -u | head -40; s=$(date +%s)
 if [ $a != 0 ]; then { date; grep -A12 -E '^(error|warning)' $W/fm-$c.log | cut -c1-400 | head -80; } >$W/RED-$c; echo "red: tests and kernel check skipped"; exit $a; fi
-nice -n 19 bash scripts/build-and-test.sh >$W/fm-$c.bt 2>&1; b=$?; echo "build-and-test exit $b $(( $(date +%s)-s ))s"
+find svm-runner -name '*.rs' -not -path '*/target/*' -exec touch {} +
+nice -n 19 bash scripts/build-and-test.sh >$W/fm-$c.bt 2>&1; b=$?
+if [ $b = 0 ]; then python3 -B /home/ubuntu/percolator-wip-backup-20261223/wfull-scripts/tests_ran.py . $W/fm-$c.bt >$W/fm-$c.ran 2>&1; b=$?; cat $W/fm-$c.ran; cat $W/fm-$c.ran >>$W/fm-$c.bt; fi
+echo "build-and-test exit $b $(( $(date +%s)-s ))s"
 grep -E '^ERROR|^error|FAILED|panicked|CERTIFIED_ARTIFACTS|test result|ORPHANS|sentences|rest on|\[certify\] OK' $W/fm-$c.bt | cut -c1-220; [ $b = 0 ] || tail -5 $W/fm-$c.bt | cut -c1-300; s=$(date +%s)
 if [ $b != 0 ]; then { date; tail -60 $W/fm-$c.bt | cut -c1-400; } >$W/RED-$c; echo "red: kernel check skipped"; exit $b; fi
 nice -n 19 bash scripts/check-kernel.sh >$W/fm-$c.kernel 2>&1; k=$?; echo "check-kernel exit $k $(( $(date +%s)-s ))s"; tail -3 $W/fm-$c.kernel | cut -c1-300

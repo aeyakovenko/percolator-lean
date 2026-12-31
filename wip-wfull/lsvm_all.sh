@@ -26,6 +26,7 @@ P
   grep -vF -f $D/known-red.txt $L.failures >$L.new
   echo "known red: $(grep -cF -f $D/known-red.txt $L.failures) lines; other failures: $(wc -l <$L.new)" >>$O; cat $L.new >>$O
   echo "runner: $(grep -hoE '[0-9]+ passed; [0-9]+ failed' $L.tests | awk '{p+=$1;f+=$3}END{print p" passed, "f" failed"}')" >>$O
+  python3 -B $D/tests_ran.py /home/ubuntu/lsvm-full $L.tests >$L.ran 2>&1 || cat $L.ran >>$L.new; cat $L.ran >>$O
   grep -q 'ALL STEPS RUN' $L.bt || { echo "the script did not reach its end" | tee -a $L.new >>$O; tail -5 $L.bt >>$O; }
   nice -n 19 bash scripts/check-certify-kernel.sh >$L.certify 2>&1; k=$?; echo "check-certify-kernel exit $k" >>$O
   [ $k = 0 ] || { echo "check-certify-kernel failed" >>$L.new; grep -vE '^info|Replayed' $L.certify | tail -8 >>$O; }
