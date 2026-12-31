@@ -318,8 +318,7 @@ def fraction (c : Chain) (l : Rec.Leg) : Rat :=
     also a trade of my matcher. A position that stays open on its side keeps its fraction, up to a millionth, unless a
     bankruptcy on that side cuts it in this call.
     WARNING: a matcher portfolio can be traded empty and filled again, once after each bankruptcy on its side, and lose
-    the rest each time. It does not pay: one round moves the whole position twice for under one contract. Where the
-    market takes no trade fee, only the spread is paid. The same holds for a takeover, below the margin. -/
+    the rest, under one contract, each time. The same holds for a takeover, below the margin. -/
 def CostsAtMostAMillionth : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg data calls,
   dep.entrypoint = Percolator.Core.program → Sane c dep.progId dex → PortfolioOf c dep.progId dex p →
   (portfolioAt c p).owner ∉ sg → EntryStep dep c (.ours metas sg data calls) c' →
