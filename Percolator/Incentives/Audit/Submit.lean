@@ -50,8 +50,10 @@ def Submit.added (d : Submit) : Nat :=
 /-- Asking costs nothing already earned: a submission adds at least what one in the slot of asking would have added. -/
 def Submit.KeepsEarned : Prop := ∀ d : Submit, d.ok → d.points d.paper.shares (d.cut - d.«from») ≤ d.added
 
-/-- Asked shares earn nothing after that slot: no submission adds more than the shares would without a request. -/
-def Submit.NothingAfterAsking : Prop := ∀ d : Submit, d.ok → d.added ≤ d.points d.paper.shares (d.«to» - d.«from»)
+/-- Asked shares earn nothing after that slot: with every share asked for, a submission adds what the shares earned up to
+it, however late the submission comes. -/
+def Submit.NothingAfterAsking : Prop := ∀ d : Submit, d.ok → d.paper.shares ≤ d.paper.queued →
+  d.added = d.points d.paper.shares (d.cut - d.«from»)
 
 /-- The three records and the receipt belong together. -/
 def Submit.Matching (d : Submit) : Prop :=

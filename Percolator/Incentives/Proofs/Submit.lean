@@ -242,7 +242,9 @@ theorem added_le (d : Submit) : d.added ≤ d.points d.paper.shares (d.«to» - 
   rw [← Nat.mul_add]
   exact Nat.mul_le_mul_left _ split
 
-theorem submit_nothingAfterAsking : Submit.NothingAfterAsking := fun d _ => added_le d
+theorem submit_nothingAfterAsking : Submit.NothingAfterAsking := fun d _ all => by
+  unfold Submit.added Submit.points
+  rw [Nat.sub_eq_zero_of_le all, Nat.zero_mul, Nat.zero_div, Nat.add_zero]
 
 theorem added_small (d : Submit) (len : 0 < d.cfg.before.epochLenSlots.toNat)
     (_ : epochStart d.cfg.before (d.pool.before.epoch.toNat + 1) < 2 ^ 64) : d.added < 2 ^ 64 := by
