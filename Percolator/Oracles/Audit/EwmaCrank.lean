@@ -97,6 +97,14 @@ def drift : Nat :=
   if 0 ≤ x.sum then max mark (min (mark + min x.allowed x.due.toNat) (min (last + band) MAX_PRICE.toNat))
   else min mark (max (mark - min x.allowed (-x.due).toNat) (max (last - band) BPS_DEN.toNat))
 
+/-- Neither `allowed` nor the band, nor the range from $0.01 to `MAX_PRICE`, cuts what is due. -/
+def Uncut : Prop :=
+  let mark := (x.mkt.mark.toNat : Int)
+  let last := x.cfg.lastLive.toNat
+  let band := last * x.cfg.band.toNat / 10000
+  x.due.natAbs ≤ x.allowed ∧ (0 < x.due → mark + x.due ≤ (min (last + band) MAX_PRICE.toNat : Nat)) ∧
+  (x.due < 0 → ((max (last - band) BPS_DEN.toNat : Nat) : Int) ≤ mark + x.due)
+
 /-- A crank with a good feed, or Init, was at most `maxDrift` slots ago. -/
 def Recent : Prop := x.slot - x.cfg.liveSlot ≤ x.cfg.maxDrift
 
@@ -146,8 +154,8 @@ def NeverStuck : Prop := ∀ (x : Facts) (o : CrankOut), x.decides = .ok o → x
     nor the band cuts the move, the mark takes all of the sum: what it moved, in parts, and what is left are the mark
     times the sum and what was left before. So the mark is always less than one price unit from the exact drift. A
     crank that would not move the mark is refused (`Takes`) and changes nothing: the sum goes on growing. -/
-def NothingLost : Prop := ∀ (x : Facts) (o : CrankOut), x.InRange → x.decides = .ok o → ¬ x.Good →
-  (o.mark.toNat : Int) = x.mkt.mark.toNat + x.due →
+def NothingLost : Prop := ∀ (x : Facts) (o : CrankOut), x.InRange → x.decides = .ok o → ¬ x.Good → x.Uncut →
+  (o.mark.toNat : Int) = x.mkt.mark.toNat + x.due ∧
   x.parts * ((o.mark.toNat : Int) - x.mkt.mark.toNat) + o.rem.toNat - x.cfg.rem.toNat = x.mkt.mark.toNat * x.sum
 
 /-! ### The feed -/
@@ -205,9 +213,14 @@ def facts (q : Quote) : Facts :=
 /-- The feed says something, and from that the program decides `o`. -/
 def Decides (o : CrankOut) : Prop := ∃ q, d.Reads q ∧ (d.facts q).decides = .ok o
 
+/-- The premium of the market is at most 100%, and what it wrote down since the last price at most `MAX_STOOD`: then
+    the sum stays within 64 bits. A market of Core is always far inside. -/
+def Room : Prop := let m := d.market.before
+  (Funding.premium m).natAbs ≤ PREM_FULL.toNat ∧ (Funding.stood m).natAbs ≤ MAX_STOOD.toNat
+
 /-- Five different accounts: an oracle and the market that it was set up for, not only by its address but also by its
     DEX and its number. The market belongs to the Core that the oracle names.
-    And there is a price for it. -/
+    The sum has `Room`, and there is a price for it. -/
 def Allowed : Prop :=
   let o := d.oracle.before
   let m := d.market.before
@@ -216,7 +229,7 @@ def Allowed : Prop :=
   IsRecord d.oracle.old d.pid Rec.Oracle.size Rec.Oracle.marker ∧ d.oracle.writable ∧
   IsRecord d.market.old d.core.key Percolator.Rec.Market.size Percolator.Rec.Market.marker ∧
   (o.percProg, o.market, o.dex, o.marketId) = (d.core.key, d.market.key, m.dex, m.marketId) ∧
-  ∃ u, d.Decides u
+  d.Room ∧ ∃ u, d.Decides u
 
 /-- The fourth account is the oracle's own address, made with the bump that Init stored. -/
 def SignsAsItself : Prop :=

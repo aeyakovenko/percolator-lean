@@ -31,6 +31,10 @@ def MAGIC_EWMA_ORACLE : UInt32 := 0x4F415745 -- "EWAO"
 
 def MAX_MARK_HORIZON_SLOTS : UInt64 := 10_000_000 -- ~46 days at 400ms/slot (overflow-free birth check!)
 
+/-- The most that a crank takes of the sum that the market wrote down, and of the size of its premium. A market of Core
+stays far inside both. With them no step of the sum leaves 64 bits. -/
+def MAX_STOOD : UInt64 := 1_000_000_000_000_000_000
+
 namespace EErr
   def badFeeBudget    : UInt64 := 704
   def badPda          : UInt64 := 705
@@ -39,14 +43,14 @@ end EErr
 /-! ### Pure Step & Birth-Check Specifications (shared by runtime & formal proofs!) -/
 
 /-- Exact integer EV≤0 birth-check predicate (zero overflow in `UInt64` when
-    `maxMoveBps ≤ BPS_DEN`, `maxFundBps ≤ MAX_FUND_8H_BPS`, `decaySlots ≤ 65535`,
+    `maxMoveBps ≤ BPS_DEN`, `maxFundBps ≤ MAX_FUND_8H_BPS`, `fadeSlots ≤ 65535`,
     `irrecFeeBps ≤ BPS_DEN`, `markHorizonSlots ≤ MAX_MARK_HORIZON_SLOTS`):
-    `2 * max(maxFundBps, maxMoveBps) * decaySlots * (markHorizonSlots + 72_000)
+    `2 * max(maxFundBps, maxMoveBps) * fadeSlots * (markHorizonSlots + 72_000)
        ≤ irrecFeeBps * 72_000 * markHorizonSlots`. -/
 @[inline] def evBudgetOkU64
-    (maxMoveBps maxFundBps decaySlots irrecFeeBps markHorizonSlots : UInt64) : Bool :=
+    (maxMoveBps maxFundBps fadeSlots irrecFeeBps markHorizonSlots : UInt64) : Bool :=
   let effRate := if maxFundBps > maxMoveBps then maxFundBps else maxMoveBps
-  let lhs := 2 * effRate * decaySlots * (markHorizonSlots + SLOTS_PER_8H)
+  let lhs := 2 * effRate * fadeSlots * (markHorizonSlots + SLOTS_PER_8H)
   let rhs := irrecFeeBps * SLOTS_PER_8H * markHorizonSlots
   lhs <= rhs
 
@@ -209,6 +213,8 @@ variable {ι : Type} {l : Nat}
   let since ← Query.word 1 Percolator.Rec.Market.premiumSlotOff
   let cfg ← Query.word 1 Percolator.Rec.Market.fundingCfgOff
   let written ← Query.word 1 Percolator.Rec.Market.premiumStoodOff
+  Query.check (Percolator.Core.Impl.Funding.sizeOf stored <= PREM_FULL &&
+    Percolator.Core.Impl.Funding.sizeOf written <= MAX_STOOD) PErr.invalidParams
   let speed := Percolator.Core.Impl.Funding.speed cfg (Percolator.Core.Impl.Funding.top cfg maxMove)
   return { mark, lastSlot, maxMove, empty := oiL == 0 && oiS == 0 && rL == 0 && rS == 0,
            stood := Percolator.Core.Impl.Funding.owedAt speed stored since written lastSlot now }

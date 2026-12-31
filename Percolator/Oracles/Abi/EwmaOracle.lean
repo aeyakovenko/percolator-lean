@@ -59,7 +59,7 @@ def mkInitEwmaAcct (maxAge maxConf : UInt64 := 100) (lastPrice : UInt64 := 100_0
     , (Rec.Oracle.lastLivePriceOff.toNat,    u64ToLeBytes lastPrice) ]
   ⟨ewoCfgKey, ewoPid, 1, data, false⟩
 
-/-- Canonical `fundingCfg` (`decaySlots = 200`, `maxFundBps = 500`, nonzero). -/
+/-- Canonical `fundingCfg` (a fade of 200 slots, `maxFundBps = 500`, nonzero). -/
 def ewoFundingCfg : UInt64 := ((200 : UInt64) <<< 48) ||| ((500 : UInt64) <<< 32) ||| 1
 
 /-- Build an active Percolator `Market` bound to `ewoPdaKey`. -/
@@ -74,6 +74,7 @@ def mkEwoMarketAcct (markPrice lastSlot : UInt64) : ChainAcct :=
     , (Percolator.Rec.Market.maxMoveBpsOff.toNat,     u64ToLeBytes 100)
     , (Percolator.Rec.Market.maxStalenessOff.toNat,   u64ToLeBytes 500)
     , (Percolator.Rec.Market.premiumStoodOff.toNat,   u64ToLeBytes PREM_ZERO)
+    , (Percolator.Rec.Market.premiumEwmaOff.toNat,    u64ToLeBytes PREM_ZERO)
     , (Percolator.Rec.Market.fundingCfgOff.toNat,     u64ToLeBytes ewoFundingCfg)
     , (Percolator.Rec.Market.imBpsOff.toNat,          u64ToLeBytes 2000)
     , (Percolator.Rec.Market.mmBpsOff.toNat,          u64ToLeBytes 500) ]

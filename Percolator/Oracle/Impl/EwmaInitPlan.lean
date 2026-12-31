@@ -34,8 +34,8 @@ structure InitMkt where
 @[inline] def hasHandler (kind : UInt8) : Bool :=
   kind == FEED_CUSTOM || kind == FEED_PYTH_V2 || kind == FEED_CHAINLINK || kind == FEED_SWITCHBOARD
 
-/-- Accepts the choices for this market, and returns the funding decay in slots. -/
-@[inline] def initPlan (a : InitArgs) (m : InitMkt) : Query.Scalar UInt64 := do
+/-- Accepts the choices for this market. -/
+@[inline] def initPlan (a : InitArgs) (m : InitMkt) : Query.Scalar Unit := do
   -- the market: no price yet (0), or price and step in the range a crank accepts
   Query.Scalar.require ((m.mark == 0 || m.mark >= BPS_DEN) && m.mark <= MAX_PRICE &&
     m.maxMove >= 2 && m.maxMove <= BPS_DEN) PErr.invalidParams
@@ -49,10 +49,9 @@ structure InitMkt where
     a.horizon >= 1 && a.horizon <= MAX_MARK_HORIZON_SLOTS && a.maxDrift <= MAX_STALENESS) PErr.invalidParams
   -- moving the price with the feed down must not pay, after fees
   let maxFund := (m.funding >>> 32) &&& 0xFFFF
-  let decay := (m.funding >>> 48) &&& 0xFFFF
-  Query.Scalar.require (m.funding != 0 && m.tradeFee > 0 && m.tradeFee <= BPS_DEN && decay >= 1 &&
+  let fade := (m.funding >>> 48) &&& 0xFFFF
+  Query.Scalar.require (m.funding != 0 && m.tradeFee > 0 && m.tradeFee <= BPS_DEN && fade >= 1 &&
     m.maxMove <= maxFund && maxFund <= MAX_FUND_8H_BPS) EErr.badFeeBudget
-  Query.Scalar.require (evBudgetOkU64 m.maxMove maxFund decay m.tradeFee a.horizon) EErr.badFeeBudget
-  return decay
+  Query.Scalar.require (evBudgetOkU64 m.maxMove maxFund fade m.tradeFee a.horizon) EErr.badFeeBudget
 
 end Percolator.EwmaOracle

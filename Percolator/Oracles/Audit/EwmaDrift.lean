@@ -17,6 +17,9 @@ What "exactly" leaves out:
 * the oracle drifts only for `maxDrift` slots after the last good feed;
 * slots more than 80 hours after the last price do not count.
 
+This is bookkeeping: what the mark has moved, with what it still owes, is what stood. It holds even if no crank
+succeeds. That the mark moves is `ThePrice` and `AlwaysWhenItCan` on `EwmaCrank`.
+
 And the drift starts with the last price: a crank with a good feed sets the mark and starts the sum and the remainder
 again.
 -/
@@ -46,14 +49,14 @@ inductive Drifts (ewma core : Deployment) (dex mkt o : Pubkey) : Chain → List 
         (marketAt b mkt).lastOracleSlot = (marketAt c mkt).lastOracleSlot)
       (record : oracleAt b o = oracleAt c o) (rest : Drifts ewma core dex mkt o b es c' total) :
       Drifts ewma core dex mkt o c (e :: es) c' total
-  /-- A crank of `o` for this market while its feed is not good, which moves the mark by all that is due. -/
+  /-- A crank of `o` for this market while its feed is not good, in which nothing cuts what is due (`Uncut`). -/
   | crank {c c' es total} (d : Crank) (q : Quote) (ran : EwmaOracle.Ran d ewma c (.ours d.metas d.sg d.ix d.calls)
         d.committed)
       (core_ : Deployed d.core.key core.entrypoint d.cpi d.linked) (named : d.core.key = core.progId)
       (step : AnyStep ewma core c (.ours d.metas d.sg d.ix d.calls) d.committed)
       (ours : d.oracle.key = o ∧ d.market.key = mkt) (keeps : Keeps core dex mkt o ewma c d.committed)
       (down : d.Reads q ∧ ¬ (d.facts q).Good)
-      (uncut : ((marketAt d.committed mkt).markPrice.toNat : Int) = (marketAt c mkt).markPrice.toNat + (d.facts q).due)
+      (uncut : (d.facts q).Uncut)
       (rest : Drifts ewma core dex mkt o d.committed es c' total) :
       Drifts ewma core dex mkt o c (.ours d.metas d.sg d.ix d.calls :: es) c' total
   | reap {c c' es total} (rest : Drifts ewma core dex mkt o (reapZeroLamportAccounts c) es c' total) :

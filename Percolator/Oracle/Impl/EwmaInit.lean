@@ -74,7 +74,7 @@ structure Setup where
     lastLivePrice := s.mkt.mark, dex := s.dex, marketId := s.marketId }
 
 @[inline] def initHandler {n : Nat} (oracle core mkt : Fin n) (read : Query (Fin n) 74 Setup)
-    (signer : PdaSigner (Fin n)) : LeanSVM.Verify.Handler 1 (Fin n) 74 Setup UInt64 where
+    (signer : PdaSigner (Fin n)) : LeanSVM.Verify.Handler 1 (Fin n) 74 Setup Unit where
   targets := fun _ => oracle
   specs :=
     [(oracle, { writable := true, signer := true, owner := .program, minSize := Rec.Oracle.size,
