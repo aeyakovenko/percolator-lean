@@ -127,7 +127,7 @@ def record (bump : UInt8) : Percolator.EwmaOracle.Rec.Oracle :=
   { pdaBump := bump, feedKind := a.feedKind, ahBandBps := a.band, percProg := d.core.key, market := d.market.key
     liveFeed := d.feed.key, liveFeedOwner := d.feed.old.owner, liveFeedId := d.feedId, maxFeedAge := a.maxAge
     maxConfBps := a.maxConf, markHorizonSlots := a.horizon, maxDriftSlots := a.maxDrift
-    lastLiveSlot := d.c.slot, decaySlots := decayOf d.mkt, lastLivePrice := m.markPrice, dex := m.dex
+    lastLiveSlot := d.c.slot, driftRemainder := 0, lastLivePrice := m.markPrice, dex := m.dex
     marketId := m.marketId }
 end Init
 

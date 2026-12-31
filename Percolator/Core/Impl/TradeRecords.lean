@@ -87,7 +87,7 @@ def marketAsk : View (Rec.Market.size.toNat) MarketAsk := do
 structure Market where
   (kL cL uL kS cS uS : UInt64)
   (cash crossMarginBuffer owed lent openLegs fees premium : UInt64)
-  (mark imBps mmBps minMargin word0 feeBps maxContracts maxMoveBps fundingCfg lastSlot premiumSlot fundingOwed : UInt64)
+  (mark imBps mmBps minMargin word0 feeBps maxContracts maxMoveBps fundingCfg lastSlot premiumSlot fundingOwed premiumStood : UInt64)
 
 def market : View (Rec.Market.size.toNat) Market := do
   return ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff, ← View.u64 Rec.Market.rawBasisLongOff,
@@ -100,7 +100,8 @@ def market : View (Rec.Market.size.toNat) Market := do
     ← View.u64 Rec.Market.minMmOff, ← View.u64 MARKET_HEAD, ← View.u64 Rec.Market.tradeFeeBpsOff,
     ← View.u64 Rec.Market.maxOiOff,
     ← View.u64 Rec.Market.maxMoveBpsOff, ← View.u64 Rec.Market.fundingCfgOff, ← View.u64 Rec.Market.lastOracleSlotOff,
-    ← View.u64 Rec.Market.premiumSlotOff, ← View.u64 Rec.Market.fundingOwedOff⟩
+    ← View.u64 Rec.Market.premiumSlotOff, ← View.u64 Rec.Market.fundingOwedOff,
+    ← View.u64 Rec.Market.premiumStoodOff⟩
 
 /-- A position record. The second byte of its first word is the side (1 long, 2 short), the units are one number. -/
 @[inline] def positionOf (word0 units entryK unpaid mm im lock : UInt64) : Position :=
@@ -177,7 +178,7 @@ record with a gain that is still to be paid must not stop the trader from tradin
 /-- The numbers of a market that a fill changes. -/
 @[inline] def bookOf (w : Market) : Book :=
   ⟨⟨w.kL, w.cL, w.uL⟩, ⟨w.kS, w.cS, w.uS⟩, ⟨w.cash, w.crossMarginBuffer, w.owed, w.lent⟩, w.openLegs, w.fees, w.premium,
-    w.premiumSlot, w.fundingOwed⟩
+    w.premiumSlot, w.fundingOwed, w.premiumStood⟩
 
 /-- What a fill gives: the market, both positions, both tallies and the two credits. -/
 structure Filled where
@@ -218,7 +219,7 @@ def tally (s : St) (v : Filled) : Scalar Stepped := do
     .put Rec.Market.totalPosPnlOff m.pool.owed <| .put Rec.Market.crossMarginLentOff m.pool.lent <|
   .put Rec.Market.activeLegsOff m.openLegs <| .put Rec.Market.rewardAccruedOff m.fees <|
     .put Rec.Market.premiumEwmaOff m.premium <| .put Rec.Market.premiumSlotOff m.premiumSlot <|
-    .put Rec.Market.fundingOwedOff m.fundingOwed .nil
+    .put Rec.Market.fundingOwedOff m.fundingOwed <| .put Rec.Market.premiumStoodOff m.premiumStood .nil
 
 /-! ### The end -/
 

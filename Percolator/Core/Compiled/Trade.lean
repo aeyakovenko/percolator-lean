@@ -42,7 +42,7 @@ Words of the input of `calcF`: 0.. the market, 20.. the taker's record, 30.. the
 @[inline] def marketAt (i : Ptr) : SolanaM Market := do
   return ⟨← w i 0, ← w i 1, ← w i 2, ← w i 3, ← w i 4, ← w i 5, ← w i 10, ← w i 11, ← w i 12, ← w i 13, ← w i 16,
     ← w i 17, ← w i 18, ← w i 40, ← w i 41, ← w i 42, ← w i 43, ← w i 44, ← w i 46, ← w i 47, ← w i 48,
-    ← w i 6, ← w i 50, ← w i 7, ← w i 8⟩
+    ← w i 6, ← w i 50, ← w i 7, ← w i 8, ← w i 14⟩
 @[inline] def putPosition (o : Ptr) (n : UInt64) (x : Position) : SolanaM Unit := do
   p o n (1 + TradeFill.pick x.long 256 (TradeFill.pick x.short 512 0)); p o (n+1) (x.long + x.short); p o (n+2) x.entryK
   p o (n+3) x.unpaid; p o (n+4) x.mm; p o (n+5) x.im; p o (n+6) x.lock
@@ -56,6 +56,7 @@ Words of the input of `calcF`: 0.. the market, 20.. the taker's record, 30.. the
   p o 0 v.book.long.contracts; p o 1 v.book.long.units; p o 2 v.book.short.contracts; p o 3 v.book.short.units
   p o 4 v.book.pool.cash; p o 5 v.book.pool.crossMarginBuffer; p o 6 v.book.pool.owed; p o 7 v.book.pool.lent
   p o 8 v.book.openLegs; p o 9 v.book.fees; p o 10 v.book.premium; p o 11 v.book.premiumSlot; p o 12 v.book.fundingOwed
+  p o 13 v.book.premiumStood
   putPosition o 20 v.a; putPosition o 30 v.b
   p o 40 v.n.debt; p o 41 v.n.freed; p o 42 v.n.gets; p o 43 v.n.pays
   p o 44 ((if v.n.needsInitial then 1 else 0) + (if v.k.needsInitial then 65536 else 0))
@@ -121,7 +122,7 @@ Words of the input of `calcF`: 0.. the market, 20.. the taker's record, 30.. the
   copyWords d room
     [(304, 0), (320, 8), (336, 16), (312, 24), (328, 32), (344, 40), (360, 80), (368, 88), (376, 96), (384, 104),
     (352, 128), (400, 136), (296, 144), (280, 320), (208, 328), (216, 336), (256, 344), (0, 352), (232, 368),
-    (248, 376), (240, 384), (288, 400), (264, 408), (272, 48), (440, 56), (448, 64)]
+    (248, 376), (240, 384), (288, 400), (264, 408), (272, 48), (440, 56), (448, 64), (472, 112)]
   copyWords run room [(264, 72)]
   copyWords rt room [(0, 160), (48, 168), (56, 176), (64, 184), (72, 192), (80, 200), (88, 208)]
   copyWords rm room [(0, 240), (48, 248), (56, 256), (64, 264), (72, 272), (80, 280), (88, 288)]
@@ -134,7 +135,7 @@ Words of the input of `calcF`: 0.. the market, 20.. the taker's record, 30.. the
   calcF room out
   copyWords out d
     [(0, 320), (8, 336), (16, 328), (24, 344), (32, 360), (40, 368), (48, 376), (56, 384), (64, 352), (72, 400),
-    (80, 296), (88, 440), (96, 448)]
+    (80, 296), (88, 440), (96, 448), (104, 472)]
   copyWords out rt [(160, 0), (168, 48), (176, 56), (184, 64), (192, 72), (200, 80), (208, 88)]
   copyWords out rm [(240, 0), (248, 48), (256, 56), (264, 64), (272, 72), (280, 80), (288, 88)]
   addWords run out [(192, 320), (200, 328), (208, 336), (216, 344), (224, 352), (232, 360), (240, 368), (248, 376),

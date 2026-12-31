@@ -80,7 +80,7 @@ svm_struct Oracle marker "EWAO" error Percolator.PErr.invalidMagic where
   | markHorizonSlots : u64    @ 184
   | maxDriftSlots    : u64    @ 192
   | lastLiveSlot     : u64    @ 200
-  | decaySlots       : u64    @ 208
+  | driftRemainder   : u64    @ 208
   | lastLivePrice    : u64    @ 216
   | dex              : pubkey @ 224
   | marketId         : u64    @ 256

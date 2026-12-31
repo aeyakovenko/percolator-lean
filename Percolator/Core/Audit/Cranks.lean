@@ -107,11 +107,12 @@ def Price.Allowed (d : Price) : Prop :=
   -- the numbers stay in their fields
   Fits d.step ∧ 0 ≤ d.kLong ∧ 0 ≤ d.kShort ∧ Fits d.kLong.toNat ∧ Fits d.kShort.toNat
 def Price.Works : Prop := ∀ d : Price, Positions.Limits d.mkt.before → (d.ok ↔ d.Allowed)
-/-- The premium stays as it is: only trades write it. -/
+/-- The premium stays as it is: only trades write it. The sum of what stood since the last price starts again. -/
 def Price.Effect : Prop := ∀ d : Price, Positions.Limits d.mkt.before → d.ok →
   d.mkt.after = { d.mkt.before with
     markPrice := d.new, lastOracleSlot := d.c.slot
     fundingOwed := UInt64.ofNat (PREM_ZERO.toNat + d.left).toNat
+    premiumStood := PREM_ZERO
     kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat
     remLong := UInt64.ofNat d.remLong.toNat, remShort := UInt64.ofNat d.remShort.toNat } ∧
   d.mkt.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧ d.OnlyChanges [d.mkt.key]

@@ -24,10 +24,10 @@ svm_struct Dex marker "PDEX" error Percolator.PErr.invalidMagic where
   | vaultPda        : pubkey @ 40
   | nextMarketId    : u64    @ 72
 
-/-- One market: who may do what, the rules, the price, both sides, the money. The last four words are the slot of the
+/-- One market: who may do what, the rules, the price, both sides, the money. The last five words are the slot of the
 trade that set the premium, the funding owed and not yet charged (`Core/Audit/Funding.lean`), the slot in which the
-wind-down started, 0 before it, and the share of the open positions' value that the bankruptcy buffer's key cannot take
-out. -/
+wind-down started, 0 before it, the share of the open positions' value that the bankruptcy buffer's key cannot take
+out, and the premium that trades wrote down since the last price. -/
 svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | status          : u8     @ 4
   | reserved        : u8     @ 5
@@ -72,6 +72,7 @@ svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | fundingOwed     : u64    @ 448
   | windDownSlot    : u64    @ 456
   | minBankruptcyBufferBps    : u64    @ 464
+  | premiumStood    : u64    @ 472
 
 /-- The header of a portfolio. The places for positions follow it. `bankrupt` is 1 once Op 12 closed a
     position; money that the owner moves clears it. -/

@@ -162,8 +162,9 @@ def OpenInterest (d : Deal) : Prop := ∀ f ∈ d.fills, let m := f.m d.before; 
 down) moves towards this fill's own premium, by a share: the contracts handed over or opened, divided by the open
 contracts, a quarter at most, rounded down. It starts from what is left of it after the fade. The premium is in parts
 of `PREM_FULL`; a fill's own premium is cut to millionths, and to the market's largest premium. What the old premium
-added up to until now is written down, so the new one counts only from this slot on. Into a market where nobody held a
-unit, nothing is owed. A fill that only closes, and every fill of a market without a fee, changes none of this.
+added up to until now is written down, so the new one counts only from this slot on. It is also added to the sum of
+what stood since the last price (`stood`). Into a market where nobody held a unit, nothing is owed and nothing has
+stood. A fill that only closes, and every fill of a market without a fee, changes none of this.
 WARNING: a quarter per fill, not per slot. Somebody who receives the fees can push it for free by self-trading, and so
 decide who pays funding and how much, up to the cap. -/
 def PremiumMoves (d : Deal) : Prop := ∀ f ∈ d.fills,
@@ -174,10 +175,12 @@ def PremiumMoves (d : Deal) : Prop := ∀ f ∈ d.fills,
   let moved := f.handedOver d.before + f.bothOpen d.before
   let part := min (moved * 1000000 / max m'.oiLong.toNat m'.oiShort.toNat) 250000
   if m.tradeFeeBps = 0 ∨ moved = 0 then
-    m'.premiumEwma = m.premiumEwma ∧ m'.premiumSlot = m.premiumSlot ∧ m'.fundingOwed = m.fundingOwed
+    m'.premiumEwma = m.premiumEwma ∧ m'.premiumSlot = m.premiumSlot ∧ m'.fundingOwed = m.fundingOwed ∧
+    m'.premiumStood = m.premiumStood
   else
     Funding.premium m' = old + ((own - old) * part).tdiv 1000000 ∧ m'.premiumSlot = d.before.slot ∧
-    Funding.owed m' = if m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 then 0 else Funding.owedAt m slot
+    Funding.owed m' = (if m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 then 0 else Funding.owedAt m slot) ∧
+    Funding.stood m' = if m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 then 0 else Funding.stoodAt m slot
 
 /-- 9. **Each market pays only its own winners.** In each traded market by itself, pool and cross-margin buffer together
     get what
@@ -216,7 +219,7 @@ def NothingElseChanges (d : Deal) (written : List Pubkey) : Prop :=
     m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
                   rawBasisShort := m'.rawBasisShort,
                   activeLegs := m'.activeLegs, rewardAccrued := m'.rewardAccrued, premiumEwma := m'.premiumEwma,
-                  premiumSlot := m'.premiumSlot, fundingOwed := m'.fundingOwed,
+                  premiumSlot := m'.premiumSlot, fundingOwed := m'.fundingOwed, premiumStood := m'.premiumStood,
                   realizedPool := m'.realizedPool, totalPosPnl := m'.totalPosPnl,
                   crossMarginBuffer := m'.crossMarginBuffer,
                   crossMarginLent := m'.crossMarginLent } ∧

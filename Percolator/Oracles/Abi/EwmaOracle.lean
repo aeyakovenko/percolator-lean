@@ -55,7 +55,7 @@ def mkInitEwmaAcct (maxAge maxConf : UInt64 := 100) (lastPrice : UInt64 := 100_0
     , (Rec.Oracle.markHorizonSlotsOff.toNat, u64ToLeBytes 100_000)
     , (Rec.Oracle.maxDriftSlotsOff.toNat,    u64ToLeBytes maxDrift)
     , (Rec.Oracle.lastLiveSlotOff.toNat,     u64ToLeBytes 100)
-    , (Rec.Oracle.decaySlotsOff.toNat,       u64ToLeBytes 200)
+    , (Rec.Oracle.driftRemainderOff.toNat,   u64ToLeBytes 0)
     , (Rec.Oracle.lastLivePriceOff.toNat,    u64ToLeBytes lastPrice) ]
   ⟨ewoCfgKey, ewoPid, 1, data, false⟩
 
@@ -73,6 +73,7 @@ def mkEwoMarketAcct (markPrice lastSlot : UInt64) : ChainAcct :=
     , (Percolator.Rec.Market.tradeFeeBpsOff.toNat,    u64ToLeBytes 50)
     , (Percolator.Rec.Market.maxMoveBpsOff.toNat,     u64ToLeBytes 100)
     , (Percolator.Rec.Market.maxStalenessOff.toNat,   u64ToLeBytes 500)
+    , (Percolator.Rec.Market.premiumStoodOff.toNat,   u64ToLeBytes PREM_ZERO)
     , (Percolator.Rec.Market.fundingCfgOff.toNat,     u64ToLeBytes ewoFundingCfg)
     , (Percolator.Rec.Market.imBpsOff.toNat,          u64ToLeBytes 2000)
     , (Percolator.Rec.Market.mmBpsOff.toNat,          u64ToLeBytes 500) ]

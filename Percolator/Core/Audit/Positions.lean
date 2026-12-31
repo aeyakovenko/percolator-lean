@@ -135,6 +135,9 @@ def Limits (m : Rec.Market) : Prop :=
   -- owed: at most what the last price update left (80 hours), and the time from it to the last trade
   (Funding.owed m).natAbs ≤ Funding.top m * (SLOTS_PER_8H.toNat * 10 +
     min (SLOTS_PER_8H.toNat * 10) (m.premiumSlot.toNat - m.lastOracleSlot.toNat)) ∧
+  -- what stood since the last price: at most the largest premium, from that price to the last trade
+  (Funding.stood m).natAbs ≤ Funding.top m * min (SLOTS_PER_8H.toNat * 10)
+    (m.premiumSlot.toNat - m.lastOracleSlot.toNat) ∧
   -- while a market has no price, nobody has a position there, and it owes no gains
   (m.markPrice = 0 → m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 ∧ m.activeLegs = 0 ∧
     m.totalPosPnl = 0) ∧

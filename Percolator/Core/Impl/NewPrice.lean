@@ -115,7 +115,8 @@ open Oracle in
   compute := move
   fields := fun _ s now m => Market.set
     [.kLong m.kLong, .kShort m.kShort, .remLong m.remLong, .remShort m.remShort,
-      .fundingOwed m.owed, .markPrice s.price, .lastOracleSlot now]
+      .fundingOwed m.owed, .markPrice s.price, .lastOracleSlot now,
+      .premiumStood PREM_ZERO]
   event := fun s now _ => ⟨4, now, s.price, 0, 0⟩
 
 end Percolator.Core.Impl.NewPrice
