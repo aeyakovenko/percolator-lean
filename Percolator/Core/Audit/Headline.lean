@@ -58,10 +58,11 @@ NO FREE RIDE. Below its required margin, anybody can take a position over. Once 
    exactly when allowed, and what is allowed asks nothing about any other market or any admin's key).
 ROUNDING WON, the one term of the three exceptions (1d, 4b, 4g). In a market that never had a bankruptcy it is not
 there: nothing is lent or owed beyond what these sentences say without it. A bankruptcy takes the same share from every
-position of the other side, and writes none of them. A position is written when it is traded or taken over, as a whole
-number of contracts, and the fraction is dropped. A position that is cleared or closed leaves its fraction too. The
-market still counts these fractions: they are its CONTRACTS WITHOUT A HOLDER, under one contract for each time a
-position on a cut side was written, cleared or closed. They stay until neither side has a position. The other side's
+position of the other side, and writes none of them. A position is written when it is traded or taken over, with its
+size in millionths of a contract: at most a millionth is dropped. Its REST under one contract is dropped when a trade or
+takeover takes all its whole contracts, when it is cleared, and when it is closed. The market still counts what was
+dropped: these are its CONTRACTS WITHOUT A HOLDER, at most a millionth for each write of a position on a cut side and
+under one contract for each dropped rest. They stay until neither side has a position. The other side's
 contracts still have holders, so at each price update some results have nobody to meet them. ROUNDING WON is the sum of
 those over all price updates: what the holders, all together, won more than they lost. It is 0 if every contract has a
 holder, and below 0 when the price moved against the holders. (Formally: `RoundingWon`.)
@@ -92,10 +93,11 @@ COVERED: a market in which a bankruptcy has cut a side.
 
 A PORTFOLIO WITH A MATCHER: only its own matcher can trade for it without its owner's signature, in Op 23. In every
 other call 1a, 1b and 2a hold for it too (`CallWithout`). 2b and 4 hold for every portfolio.
-WARNING: every trade of the matcher writes its portfolio's position anew, and anybody can trade with it. So on a side
-that was cut, anybody can make it drop the fraction again after each bankruptcy, under one contract each time. With many
-small bankruptcies and a trade after each, such a position can be worn down to nothing. A takeover does the same to a
-position below its margin.
+Every trade of the matcher writes its portfolio's position anew, and anybody can trade with it. That costs it at most a
+millionth of a contract (`Trade`, sentence 2). WARNING: except a trade that takes all its whole contracts: then its
+rest, under one contract, is gone. Somebody who takes a whole position and gives it back can do that after every
+bankruptcy, and with many small ones wear such a position down to nothing. It moves the whole position twice each time.
+The same holds for a takeover, below the margin.
 What Op 23 can cost a user of the PropAMM: `Matchers/Audit/PropAmmWithCore`.
 NOT OURS: whether settings, fees and capital are enough for a real asset, including a price that runs away faster than
 `maxMoveBps` lets the market follow.
@@ -199,7 +201,7 @@ def sided (c : Chain) (p : Pubkey) : List Rec.Leg := (positions c p).filter (·.
 def LossesFit (c : Chain) (pid dex k : Pubkey) : Prop := ∀ p, PortfolioOf c pid dex p →
   ∀ l ∈ sided c p, l.market = k →
     -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat : Int) * moved l (index (marketAt c k) l.side) /
-      (POS_SCALE.toNat * K_SCALE.toNat)
+      (POS_SCALE.toNat * K_SCALE.toNat * PARTS)
 
 /-- `Reached`, on a way where before every step every loss in market `k` still fits (`LossesFit`). -/
 def ReachedWithLossesInFull (dep : Deployment) (dex k : Pubkey) (c : Chain) : Prop :=
@@ -265,7 +267,7 @@ not rounded. 0 for an account that is no portfolio of this DEX. -/
 def unrounded (c : Chain) (pid dex k p : Pubkey) : Rat :=
   if ¬ PortfolioOf c pid dex p then 0 else (((positions c p).filter (·.market = k)).map fun l =>
   (l.qty.toNat * FACTOR_ONE : Rat) / l.factor.toNat *
-    (((index (marketAt c k) l.side).toNat : Int) - l.entryK.toNat : Int) / (POS_SCALE.toNat * K_SCALE.toNat)).sum
+    (((index (marketAt c k) l.side).toNat : Int) - l.entryK.toNat : Int) / (POS_SCALE.toNat * K_SCALE.toNat * PARTS)).sum
 
 /-- `w` is what all holders together have won (negative: lost) at the price updates of market `k` on the way from `c` to
 `c'`. `ps` are all portfolios that hold a position in it on the way. If every contract had a holder, the gains and the
@@ -302,7 +304,9 @@ def shortIn (c : Chain) (k p : Pubkey) : Nat := (((positions c p).filter (·.mar
 
 /-- **What others do never makes your position bigger.** A call without me leaves each of my positions with at most as
 many contracts as before, on the same side. Takeovers, closings and clearings can make it smaller, and so can a
-bankruptcy on my side, which takes the same share from everybody there. -/
+bankruptcy on my side, which takes the same share from everybody there.
+    A trade of my matcher or a takeover that leaves my position open costs at most a millionth of a contract beyond what
+    it takes (`Trade`, sentence 2, and `TakeoverText.TakesWhatIsNeeded`). -/
 def NeverBigger : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
   CallWithout dep dex p c metas sg c' → PortfolioOf c dep.progId dex p →
   ∀ l' ∈ sided c' p, ∃ l ∈ sided c p, l.market = l'.market ∧ l.side = l'.side ∧
@@ -432,7 +436,7 @@ def SettledInTimeLosesInFull : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (
   HistoryPath (fun a e b => EntryStep dep a e b ∧ Unsettled b dep.progId dex p l) c es c' →
   (es.filter (UpdatesPrice l.market)).length ≤ 1229 →
   -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat : Int) * moved l (index (marketAt c' l.market) l.side) /
-    (POS_SCALE.toNat * K_SCALE.toNat)
+    (POS_SCALE.toNat * K_SCALE.toNat * PARTS)
 
 /-- The paid money of `p` alone pays all losses of `p` at the current prices: no gain elsewhere is needed. -/
 def PaysOwnLosses (c : Chain) (p : Pubkey) : Prop :=

@@ -42,6 +42,9 @@ def credit (c : Chain) (p : Pubkey) : Nat := ((positions c p).map fun l =>
 /-- The initial margins of all open positions of `p`, each at its market's mark price. -/
 def initialMargins (c : Chain) (p : Pubkey) : Nat :=
   (((positions c p).filter (·.side ≠ SIDE_FLAT)).map fun l => im l (marketAt c l.market)).sum
+/-- The size with its fraction, long or short. -/
+def exactSize (c : Chain) (p k : Pubkey) : Rat := ((legsIn c p k).map fun l =>
+  Positions.exactOn SIDE_LONG (marketAt c k) l + Positions.exactOn SIDE_SHORT (marketAt c k) l).sum
 /-- How many open positions `p` has in market `k`. -/
 def openIn (c : Chain) (p k : Pubkey) : Nat := ((legsIn c p k).filter (·.side ≠ SIDE_FLAT)).length
 /-- From `c` to `c'`, market `k` counts what the positions of `a` and `b` in it changed: open positions and units. If it

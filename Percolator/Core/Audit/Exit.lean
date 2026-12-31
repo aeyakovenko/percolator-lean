@@ -83,7 +83,7 @@ def gainKept (c : Chain) (mkt p : Pubkey) : Nat :=
 
 /-- A result before it is capped (`Portfolio.resultOf`). -/
 def rawResult (m : Rec.Market) (l : Rec.Leg) : Int := if l.side = SIDE_FLAT then 0 else
-  (l.qty.toNat : Int) * moved l (index m l.side) / (POS_SCALE.toNat * K_SCALE.toNat)
+  (l.qty.toNat : Int) * moved l (index m l.side) / (POS_SCALE.toNat * K_SCALE.toNat * PARTS)
 /-- No gain of these holders in this market is cut: what it owes, with all their gains booked, stays below 18 trillion
     dollars. Above that the program drops what does not fit. -/
 def NoGainCut (c : Chain) (mkt : Pubkey) (holders : List Pubkey) : Prop :=

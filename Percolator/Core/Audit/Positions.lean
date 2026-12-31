@@ -29,7 +29,8 @@ def positions (c : Chain) (p : Pubkey) : List Rec.Leg :=
 def index (m : Rec.Market) (side : UInt8) : UInt64 := if side = SIDE_LONG then m.kLong else m.kShort
 /-- The size of a position in contracts: its exact size rounded down. A call for somebody else never makes it larger:
     between two writes of the position only the side's factor changes, and it only falls. -/
-def contracts (l : Rec.Leg) (m : Rec.Market) : Nat := l.qty.toNat * (sideFactor l m).toNat / l.factor.toNat
+def contracts (l : Rec.Leg) (m : Rec.Market) : Nat :=
+  l.qty.toNat * (sideFactor l m).toNat / (l.factor.toNat * PARTS)
 def mm (l : Rec.Leg) (m : Rec.Market) : Nat := marginNeeded l m m.mmBps
 def im (l : Rec.Leg) (m : Rec.Market) : Nat := marginNeeded l m m.imBps
 
@@ -110,11 +111,11 @@ def Priced (c : Chain) (p : Pubkey) : Prop := ∀ l ∈ positions c p, l.side �
 def holds (side : UInt8) (l : Rec.Leg) : Nat := if l.side = side then 1 else 0
 /-- The exact size of a position on this side, and 0 for any other. -/
 def exactOn (side : UInt8) (m : Rec.Market) (l : Rec.Leg) : Rat :=
-  if l.side = side then (l.qty.toNat * (sideFactor l m).toNat : Rat) / l.factor.toNat else 0
+  if l.side = side then (l.qty.toNat * (sideFactor l m).toNat : Rat) / (l.factor.toNat * PARTS : Nat) else 0
 /-- **Contracts without a holder** on one side: what the market counts there, minus the exact sizes of the positions
-    that these portfolios hold there. Rounding leaves them: a position is written as a whole number of contracts, so
-    on a side that a bankruptcy cut, the fraction is dropped when a position is traded, taken over, cleared or closed,
-under one contract each time. -/
+    that these portfolios hold there. Rounding leaves them, on a side that a bankruptcy cut: a write drops at most a
+    millionth of a contract; a trade or takeover that takes all of a position's whole contracts, a clearing and a
+    closing drop its rest, under one contract. -/
 def withoutHolder (c : Chain) (ps : List Pubkey) (mkt : Pubkey) (side : UInt8) : Rat :=
   let m := marketAt c mkt
   (if side = SIDE_LONG then m.oiLong else m.oiShort).toNat -

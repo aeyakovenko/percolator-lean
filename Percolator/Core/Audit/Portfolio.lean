@@ -23,7 +23,7 @@ open Percolator.Core.Impl.PortfolioProgram
     market are, they never keep a broke position in another market from being closed (15). -/
 def resultOf (m : Rec.Market) (owed : Nat) (l : Rec.Leg) : Int := if l.side = SIDE_FLAT then 0 else
   -- `moved` first, so that no number leaves 128 bits
-  let x := (l.qty.toNat : Int) * moved l (index m l.side) / (POS_SCALE.toNat * K_SCALE.toNat)
+  let x := (l.qty.toNat : Int) * moved l (index m l.side) / (POS_SCALE.toNat * K_SCALE.toNat * PARTS)
   max (-(most : Int)) (min x (most - max owed l.posPnl.toNat : Nat))
 
 accounts Accounts := dex, portfolio

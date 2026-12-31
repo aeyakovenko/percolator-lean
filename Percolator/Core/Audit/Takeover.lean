@@ -21,7 +21,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Audit.TakeoverText
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.Core Percolator.Core.Impl
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
-open Percolator.Core.Audit.TradeText (onSide CountsFollow position)
+open Percolator.Core.Audit.TradeText (onSide CountsFollow position exactSize)
 
 accounts Accounts := dex, loser, taker, owner
 svm_call Call accounts Accounts entry Percolator.Core.program opcode IxOp.takeover
@@ -105,12 +105,15 @@ def Works : Prop := ∀ (r : Call) (vault : Pubkey), Sane r.c r.pid r.dex.key �
 /-! ## What it does to the one who is taken over -/
 
 /-- 3. Exactly `qty` contracts go.
-    WARNING: a takeover writes your position anew, although somebody else made the call. On a side that was cut since
-    your position was last written, the fraction of a contract is dropped: under one contract, and only future results
-    are lost, because what it has won or lost is booked first. It needs you below your margin. A second takeover with no
-    cut in between drops nothing. -/
+    A takeover writes your position anew, although somebody else made the call: a position that keeps contracts loses
+    at most a millionth of a contract more than what is taken (`exactSize`).
+    WARNING: one that takes all your whole contracts drops the rest, under one contract. Only future results are lost,
+    because what it has won or lost is booked first. It needs you below your margin. -/
 def TakesWhatIsNeeded : Prop := ∀ r : Call, r.Happened → let h := r.hit
-  h.qty ≤ h.held ∧ contracts h.x' h.m' + h.qty = h.held ∧ (h.x'.side = SIDE_FLAT ↔ h.qty = h.held)
+  h.qty ≤ h.held ∧ contracts h.x' h.m' + h.qty = h.held ∧ (h.x'.side = SIDE_FLAT ↔ h.qty = h.held) ∧
+  (h.qty < h.held → let kept : Rat := exactSize r.c r.loser.key h.market - (h.qty : Rat)
+    kept - 1 / (PARTS : Rat) ≤ exactSize r.after r.loser.key h.market ∧
+    exactSize r.after r.loser.key h.market ≤ kept)
 
 /-- 4. Every takeover leaves you closer to a full lock: the position is gone, or less is missing than before, also after
     the fee. If the taker asked for everything needed, nothing is missing. -/

@@ -94,12 +94,18 @@ def OnlyWhatFits (d : Deal) : Prop := ∀ f ∈ d.fills, f.Fits d.before ∧
   (f.buyerOnlyReduces → position d.after f.buyer f.market ≤ 0) ∧
   (f.sellerOnlyReduces → 0 ≤ position d.after f.seller f.market)
 
-/-- 2. **Positions move by the quantity**, exactly, in every market. A position that a trade changes is written anew as
-a whole number of contracts: on a side that was cut the fraction is dropped, under one contract. A position left with
-less than one contract can be cleared by anybody at once (`ClearPosition`). -/
+/-- 2. **Positions move by the quantity**, exactly, in every market. A position that a trade changes is written anew, in
+millionths of a contract: one that stays on its side loses at most a millionth. One that the trade takes all whole
+contracts of drops its rest, under one contract. A position left with less than one contract can be cleared by anybody
+at once (`ClearPosition`). -/
 def PositionsMove (d : Deal) : Prop := ∀ f ∈ d.fills,
   position d.after f.buyer f.market = position d.before f.buyer f.market + f.qty ∧
-  position d.after f.seller f.market = position d.before f.seller f.market - f.qty
+  position d.after f.seller f.market = position d.before f.seller f.market - f.qty ∧
+  ∀ pq ∈ [(f.buyer, (f.qty : Int)), (f.seller, -(f.qty : Int))],
+    0 < position d.before pq.1 f.market * position d.after pq.1 f.market →
+    let want : Rat := exactSize d.before pq.1 f.market +
+      ((if 0 < position d.before pq.1 f.market then pq.2 else -pq.2 : Int) : Rat)
+    want - 1 / (PARTS : Rat) ≤ exactSize d.after pq.1 f.market ∧ exactSize d.after pq.1 f.market ≤ want
 
 /-- 3. **What it costs.** Both sides are first settled in the traded markets, as a refresh would. Then a side pays the
 price difference on the whole quantity and its own fee, nothing else. The fee is on the value at the mark of what it

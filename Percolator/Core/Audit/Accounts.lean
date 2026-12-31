@@ -61,13 +61,16 @@ def FACTOR_ONE : Nat := 1_000_000_000_000_000_000
 def sideContracts (l : Rec.Leg) (m : Rec.Market) : UInt64 := if l.side == SIDE_LONG then m.oiLong else m.oiShort
 def sideFactor (l : Rec.Leg) (m : Rec.Market) : UInt64 := if l.side == SIDE_LONG then m.factorLong else m.factorShort
 
+/-- A position's size is written in millionths of a contract. -/
+def PARTS : Nat := 1_000_000
+
 /-- `a / d`, rounded up. -/
 def divUp (a d : Nat) : Nat := if a = 0 ∨ d = 0 then 0 else (a + d - 1) / d
 
-/-- **The exact size** of a position, in contracts, is `qty * sideFactor / factor`: `qty` and `factor` are written
-    when the position is traded or taken over, and only then. Here rounded up. -/
+/-- **The exact size** of a position, in contracts, is `qty * sideFactor / (factor * PARTS)`: `qty` (in millionths of a
+    contract) and `factor` are written when the position is traded or taken over, and only then. Here rounded up. -/
 def contractsUp (l : Rec.Leg) (m : Rec.Market) : Nat :=
-  divUp (l.qty.toNat * (sideFactor l m).toNat) l.factor.toNat
+  divUp (l.qty.toNat * (sideFactor l m).toNat) (l.factor.toNat * PARTS)
 
 /-- What one written contract of a position stands for in index units since it was last settled: the change of the
     index, divided by the position's factor. Rounded down, so a gain is never too large and a loss never too small. -/
