@@ -25,12 +25,17 @@ The most that funding can cost over any time, with whatever trades and updates: 
 `FundingUnderTheCap`.
 
 WARNING: funding that is not yet charged is paid by whoever holds when a price update charges it, not by who held while
-the premium stood. Who closes before the update pays nothing. Who opens before it pays for slots before they opened:
-at most what the cap charges in 720,000 slots plus as many slots as the last price is old. The cap here is the funding
-cap or `maxMoveBps`, whichever is less, and the price is at most `maxStaleness` slots old where somebody opens. With a
-cap of 5 bps and a `maxStaleness` of 9,000 slots that is $50.60 on a position of $10,000. It takes a long time in which
-no price update came, or every update moved the price as far as it may. Without that, what waits is the premium of the
-slots since the last price: with the same cap, at most $0.63 at the oldest price.
+the premium stood. Who closes before the update pays nothing. If you open now by a trade, you pay at most what the cap
+charges in `maxStaleness` slots for the time before you: with a cap of 5 bps and a `maxStaleness` of 9,000 slots, $0.63
+on a position of $10,000. The cap here is the funding cap or `maxMoveBps`, whichever is less.
+
+For this a trade is refused that gives contracts, new or handed over, to the side that pays while more than that is
+waiting (`TradeText.Fill.Fits`). That takes more than `maxStaleness` slots of premium that found no room: every price
+update moved the price as far as it may, or nearly, or none came. The first update that leaves room ends it. While it
+lasts, no new contract can be opened. A position of the paying side can be closed only against somebody who closes a
+position of the other side, not handed to somebody else.
+
+WARNING: a takeover is not refused. Who takes a position over can pay for up to 720,000 slots more than that.
 
 WARNING: somebody can move the premium by trading with themself. Only the trading fee deters it, and whoever receives
 the fees pays nothing. Look at who that is, at the cap and at the fade (`CreateMarket`, "Before you use somebody's

@@ -125,7 +125,9 @@ def ExactCost (d : Deal) : Prop :=
 So who only reduces at a price inside the band needs no initial margin: that frees at least the initial margin that it
 costs, apart from rounding. Credit never counts for a loss, a maintenance margin that has to be locked, or a
 withdrawal. A portfolio has eight places: a ninth market is refused.
-WARNING: one silent market stops you from opening anywhere, until its price returns or you leave it at the mark. -/
+WARNING: one silent market stops you from opening anywhere, until its price returns or you leave it at the mark.
+WARNING: while much funding waits that no price update had room for, the side that pays can get out only against
+somebody who closes a position of the other side (`Fill.Fits`; `Audit/Funding.lean`). -/
 def MoreNeedsAll (d : Deal) : Prop := ∀ p ∈ [d.a, d.b],
   (NeedsInitial d.before p d.fills ∨ 0 < (d.fills.map (·.cost d.before p)).sum →
     Priced d.before p ∧ Priced d.after p ∧ ∀ l ∈ positions d.after p, l.cachedMm ≤ l.lockedMm) ∧
