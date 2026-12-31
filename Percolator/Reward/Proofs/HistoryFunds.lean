@@ -1,3 +1,4 @@
+import Percolator.Core.Audit.Plain
 import Percolator.Reward.Proofs.History
 
 /-!

@@ -310,7 +310,7 @@ theorem settle_money (d : Audit.SettleEpoch.Call) (ok : d.ok) (start : Before d.
           exact burned.allowed
       rcases allowedBy with owner | ⟨delegate, -⟩
       · have key : auth = d.authority.key := held.owner.symm.trans owner
-        exact mine (start.alone was _ _ allowed.config.1 isMine (key ▸ isAuth))
+        exact mine ((start.alone was).1 _ _ allowed.config.1 isMine (key ▸ isAuth))
       · exact absurd (held.noDelegate.symm.trans delegate) (by decide)
     refine funds.mono (record.2 was) (fun e isE ofCfg open_ => ?_)
       (grown _ _ heldV (notBurned _ _ heldV)) (grown _ _ heldE (notBurned _ _ heldE))
