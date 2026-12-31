@@ -56,6 +56,21 @@ def needed : Nat := let n := max h.smallest h.enough; if h.held - n ≤ h.smalle
 /-- **What is taken**: what the taker asks for, but never more than needed. -/
 def qty : Nat := min h.asks.toNat h.needed
 
+/-! ### What is still needed after a piece -/
+
+/-- The fee of this takeover (`TheFee`). -/
+def fee : Nat := min (h.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
+  (h.x.lockedMm.toNat * h.qty / h.held)
+/-- The position without the piece, written anew. -/
+def rest : Rec.Leg := { h.x with
+  qty := (h.x.qty.toNat * (sideFactor h.x h.m).toNat / h.x.factor.toNat - h.qty * PARTS).toUInt64
+  factor := sideFactor h.x h.m }
+/-- What would be needed right after the piece: the margin of the rest, less the lock without the fee. -/
+def neededAfter : Nat :=
+  let short := marginNeeded h.rest h.m h.m.mmBps - (h.x.lockedMm.toNat - h.fee)
+  let n := max h.smallest (number (Takeover.enoughFor h.terms h.m.liqFeeBps h.side short.toUInt64))
+  if h.held - h.qty - n ≤ h.smallest then h.held - h.qty else n
+
 open Classical in
 /-- The unpaid gains of `p` that hold off a takeover: in full, in every active market with a young price. -/
 noncomputable def gains (p : Pubkey) : Nat := ((positions h.before p).map fun l =>

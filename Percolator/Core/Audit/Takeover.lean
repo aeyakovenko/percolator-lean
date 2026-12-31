@@ -7,8 +7,8 @@ fee out of that lock. A takeover settles nothing: both portfolios are up to date
 takeover go into one transaction.
 Accounts: dex, loser, taker, the taker's owner (signs), then every market in which one of the two has a position, in
 ascending market number, at most 16. Data: `[15]`, then for each passed market 8 bytes: 0 in all but one, and there
-the contracts asked for. Exactly one market may have a number that is not 0. Nobody gets more than needed: for
-everything needed, ask for the largest number.
+the contracts asked for. Exactly one market may have a number that is not 0. Nobody gets more than needed, in one
+takeover or in many (`TogetherNoMoreThanOne`): for everything needed, ask for the largest number.
 
 WHO TAKES OVER MUST NOT HOLD THE OPPOSITE SIDE IN THIS MARKET. Use a portfolio without that position.
 A position worth less than one contract cannot be taken over. Anybody closes it with ClearDeadLeg (Op 13), which needs
@@ -83,8 +83,10 @@ def Allowed : Prop := let h := r.hit
   r.CanBeTaken ∧ 0 < h.held ∧
   -- the taker holds nothing in this market, or a position on the same side
   (h.y.side = SIDE_FLAT ∨ h.y.side = h.x.side) ∧
-  -- who asks for less than needed: neither the piece nor half of the rest may be too small
-  (h.qty = h.needed ∨ (h.smallest ≤ h.qty ∧ h.smallest ≤ (h.held - h.qty) / 2))
+  -- who asks for less than needed: neither the piece nor half of the rest may be too small, and what is needed
+  -- afterwards must be smaller by at least the piece
+  (h.qty = h.needed ∨
+    (h.smallest ≤ h.qty ∧ h.smallest ≤ (h.held - h.qty) / 2 ∧ h.neededAfter ≤ h.needed - h.qty))
 
 /-- Enough to take over, not the exact limit (that is 11): nothing in this market yet, a free place, all locks full,
     and money without any credit for the initial margin that the whole position needs now. -/
@@ -147,6 +149,16 @@ def PiecesCostNoMore : Prop := ∀ r s : Call, r.Happened → s.Happened →
   fees ≤ (h.qty + g.qty) * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4 ∧
   fees * h.held ≤ h.x.lockedMm.toNat * (h.qty + g.qty)
 
+/-- **However many takeovers there are, together they take no more contracts than one would.** After a piece, what is
+    still needed is at most what was needed before, less the piece; so it is with the next piece, and the one after.
+    This holds as long as the price does not change, you do not trade and no bankruptcy cuts your side.
+    So a piece is refused if it would leave less than a smallest piece still needed, and now and then by rounding alone.
+    Ask for less, or for everything needed, which this never refuses.
+    For a taker with little money: pieces are possible when at least two smallest pieces are needed, and the last one
+    can be about one smallest piece. -/
+def TogetherNoMoreThanOne : Prop := ∀ r : Call, r.Happened → let h := r.hit
+  h.qty < h.needed → { h with before := r.after }.needed ≤ h.needed - h.qty
+
 /-! ## What it does to everybody else -/
 
 /-- 8. The taker gets exactly the contracts that you lose, on your side. What you both held in other markets stays, to
@@ -187,7 +199,8 @@ def OnlyTheseAccounts : Prop := ∀ r : Call, r.Happened →
   PortfolioOf r.after r.pid r.dex.key r.loser.key ∧ PortfolioOf r.after r.pid r.dex.key r.taker.key
 
 def Promises : Prop := OnlyIf ∧ Works ∧ TakesWhatIsNeeded ∧ EveryPieceHelps ∧ NoTinyPieces ∧ TheFee ∧
-  PiecesCostNoMore ∧ OnlyThisPositionMoves ∧ MarketStays ∧ OthersKeepTheirs ∧ TakerCanCarryIt ∧ OnlyTheseAccounts
+  PiecesCostNoMore ∧ TogetherNoMoreThanOne ∧ OnlyThisPositionMoves ∧ MarketStays ∧ OthersKeepTheirs ∧
+  TakerCanCarryIt ∧ OnlyTheseAccounts
 
 /-- **The sentences are about something.** Successful calls, and one refused state, with real numbers. None of them is
     on a side that was cut. -/
