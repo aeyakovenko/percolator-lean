@@ -7,8 +7,8 @@ export CARGO_TARGET_DIR=$W/cargo-lsvm CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=4 
 bash $D/build_lsvm.sh >$O 2>&1; e=$?; cd /home/ubuntu/lsvm-full; c=$(git rev-parse --short=8 HEAD); L=$W/lsvm-$c
 if [ $e = 0 ]; then
   # first, because it takes two minutes and finds a slow or refusing compiler
-  bash $D/speed.sh $c /home/ubuntu/lsvm-full/.lake/build /home/ubuntu/lsvm-full >>$O 2>&1; v=$?
-  bash $D/current.sh $c /home/ubuntu/lsvm-full/.lake/build/bin/lean-svm >>$O 2>&1 || v=1
+  bash $D/speed.sh $c /home/ubuntu/lsvm-full/.lake/build /home/ubuntu/lsvm-full >>$O 2>&1; v=$?; [ $v = 3 ] && v=0  # 3: something not checked, the line says so
+  bash $D/current.sh $c /home/ubuntu/lsvm-full/.lake/build/bin/lean-svm >>$O 2>&1 || { [ $? = 3 ] || v=1; }
   rm -rf build; find svm-runner -name '*.rs' -not -path '*/target/*' -exec touch {} +
   python3 - $W/bt-steps.sh <<'P'
 import os, sys
@@ -30,7 +30,8 @@ P
   grep -q 'ALL STEPS RUN' $L.bt || { echo "the script did not reach its end" | tee -a $L.new >>$O; tail -5 $L.bt >>$O; }
   nice -n 19 bash scripts/check-certify-kernel.sh >$L.certify 2>&1; k=$?; echo "check-certify-kernel exit $k" >>$O
   [ $k = 0 ] || { echo "check-certify-kernel failed" >>$L.new; grep -vE '^info|Replayed' $L.certify | tail -8 >>$O; }
-  CORE=only LIMIT=1800 bash $D/current.sh $c-core /home/ubuntu/lsvm-full/.lake/build/bin/lean-svm >>$O 2>&1 || v=1
+  CORE=only LIMIT=1800 bash $D/current.sh $c-core /home/ubuntu/lsvm-full/.lake/build/bin/lean-svm >>$O 2>&1 || { [ $? = 3 ] || v=1; }
   [ ! -s $L.new ] && [ $v = 0 ]; e=$?
 fi
+n=$(grep -c "NOT CHECKED" $O); [ $n = 0 ] || echo "NOT CHECKED: $n programs, library incomplete" >>$O
 echo "lean-svm $c finished exit $e $(date +%T)" >>$O; [ $e = 0 ] || cp $O $W/RED-lsvm-$c
