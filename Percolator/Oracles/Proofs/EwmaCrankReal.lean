@@ -208,7 +208,8 @@ theorem promises : Audit.EwmaCrank.Promises :=
   ⟨EwmaCrankPlan.thePrice, EwmaCrankPlan.alwaysWhenItCan, EwmaCrankPlan.neverStuck, EwmaCrankPlan.cranksAddUp,
     EwmaCrankPromises.whoCan, EwmaCrankPromises.succeedsWithTheRealCore, EwmaCrankPromises.asksCoreForThePrice,
     EwmaCrankPromises.nothingElse,
-    someCallSucceeds, EwmaCrankPlan.flatFeedStays⟩
+    someCallSucceeds, EwmaCrankPlan.flatFeedStays,
+    EwmaCrankPlan.underAPenny⟩
 
 #print axioms promises
 

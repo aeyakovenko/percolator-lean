@@ -19,6 +19,10 @@ WARNING: no instruction of this program checks who owns a feed. A crank takes th
 Init, so a "Pyth" feed may be any program's account in Pyth's format. Whoever uses a market has to look at `liveFeed`,
 `liveFeedOwner` and `liveFeedId` in the oracle's record.
 
+WARNING: a market on a token whose price is near $0.01 is a bad idea. This oracle cannot say a price under $0.01: the
+market then goes old and can be wound down, and whoever holds a position ends at $0.01, also if the token would come
+back later (`EwmaCrank`, `UnderAPenny`).
+
 `authority` does not sign Init, and nobody can sign for it outside this program: it is a program address. Anybody can
 name a program of their own as `core`: an oracle says nothing about a market of another Core, and a Core listens only
 to the authority that its market names.
