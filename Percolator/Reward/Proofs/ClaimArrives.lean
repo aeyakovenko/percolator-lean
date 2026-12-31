@@ -168,6 +168,14 @@ theorem claimArrives : ClaimArrives := by
   rw [later.2.2, later.2.1, later.1, ← before.2.2, ← before.2.1, ← before.1]
   exact ⟨balance, arrived⟩
 
+/-- The claim does not resize the market. -/
+theorem marketSized (d : Call) (ok : d.ok) (some_ : d.claim ≠ 0) (deployed : CoreIsDeployed d) :
+    (d.committed.acctOrEmpty d.market.key).data.size = (d.c.acctOrEmpty d.market.key).data.size := by
+  obtain ⟨c₀, after, run, carried⟩ := claimRan d ok some_ deployed
+  obtain ⟨-, -, -, -, -, -, marketSize, marketKept, -⟩ := corePays run some_
+  obtain ⟨before, later⟩ := carried d.market.key (by simp) marketKept (by rw [marketSize]; decide)
+  rw [later.2.2, marketKept, before.2.2]
+
 theorem claimEmptiesTheMarket : ClaimEmptiesTheMarket := by
   intro d ok some_ deployed
   obtain ⟨c₀, after, run, carried⟩ := claimRan d ok some_ deployed
