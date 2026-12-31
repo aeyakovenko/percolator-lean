@@ -83,8 +83,7 @@ def gainKept (c : Chain) (mkt p : Pubkey) : Nat :=
 
 /-- A result before it is capped (`Portfolio.resultOf`). -/
 def rawResult (m : Rec.Market) (l : Rec.Leg) : Int := if l.side = SIDE_FLAT then 0 else
-  (l.qty.toNat * FACTOR_ONE : Int) * ((index m l.side).toNat - l.entryK.toNat) /
-    (l.factor.toNat * POS_SCALE.toNat * K_SCALE.toNat)
+  (l.qty.toNat : Int) * moved l (index m l.side) / (POS_SCALE.toNat * K_SCALE.toNat)
 /-- No gain of these holders in this market is cut: what it owes, with all their gains booked, stays below 18 trillion
     dollars. Above that the program drops what does not fit. -/
 def NoGainCut (c : Chain) (mkt : Pubkey) (holders : List Pubkey) : Prop :=
@@ -297,14 +296,13 @@ def gainsPaid (c c' : Chain) (markets : List Pubkey) (p : Pubkey) : Nat :=
 nobody has to sign resolve every market and close every position: now they start the wind-downs, at most one for each
 market, and everything else happens in any slot `later` (this one, if every wind-down started before it). Then each
 holder takes out all their money with one withdrawal, in any order, in that slot, and the last one is still paid.
-If no gain is cut in any market (`NoGainCut`), all their money is then at least what they had, less `lossNow`, plus their
-gain in each market at that market's fixed ratio, rounded down. For a market that is not resolved yet, the ratio is at
-least what its pool holds now over all that it owes (`owedThen`), so a lower bound is known before the first call. A
-market that is resolved already keeps the ratio that it has.
-ASSUMED: nobody but the program can sign for the vault, the vault holds fewer than 2^64 - 1 tokens, no account is larger
-than Solana allows, and every holder can receive the money at `into` (as at `EverybodyLeavesADeadMarket`).
-`Proofs/EverybodyOutDexExample.lean` meets the premises on a chain that the program reached: two dead markets, three
-holders, two of them with a position in both. -/
+If no gain is cut in any market (`NoGainCut`), all their money is then at least what they had, less `lossNow`, plus
+their gain in each market at that market's fixed ratio, rounded down. For a market that is not resolved yet, the ratio
+is at least what its pool holds now over all that it owes (`owedThen`), so a lower bound is known before the first
+call. A market that is resolved already keeps the ratio that it has. ASSUMED: nobody but the program can sign for the
+vault, the vault holds fewer than 2^64 - 1 tokens, no account is larger than Solana allows, and every holder can
+receive the money at `into` (as at `EverybodyLeavesADeadMarket`). `Proofs/EverybodyOutDexExample.lean` meets the
+premises on a chain that the program reached: two dead markets, three holders, two of them with a position in both. -/
 def EverybodyLeavesTheDex : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey) (markets holders : List Pubkey)
     (into : Pubkey → Pubkey) (later : UInt64),
   Reached Percolator.Core.program dep c → DexOf c dep.progId dex → OnlyItSigns dep (vaultOf c dex) →

@@ -22,9 +22,8 @@ open Percolator.Core.Impl.PortfolioProgram
     all that the market owes, gets larger than that. What is above is dropped. So however large the numbers of one
     market are, they never keep a broke position in another market from being closed (15). -/
 def resultOf (m : Rec.Market) (owed : Nat) (l : Rec.Leg) : Int := if l.side = SIDE_FLAT then 0 else
-  -- one division of the whole product: the size is not rounded before the result is
-  let x := (l.qty.toNat * FACTOR_ONE : Int) * ((index m l.side).toNat - l.entryK.toNat) /
-    (l.factor.toNat * POS_SCALE.toNat * K_SCALE.toNat)
+  -- `moved` first, so that no number leaves 128 bits
+  let x := (l.qty.toNat : Int) * moved l (index m l.side) / (POS_SCALE.toNat * K_SCALE.toNat)
   max (-(most : Int)) (min x (most - max owed l.posPnl.toNat : Nat))
 
 accounts Accounts := dex, portfolio
@@ -261,8 +260,8 @@ def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.
   let out := cut * FACTOR_FLOOR < FACTOR_ONE
   let longs := m.holdersLong.toNat - (if long then 1 else 0)
   let shorts := m.holdersShort.toNat - (if long then 0 else 1)
-  let none := longs = 0 ∧ shorts = 0
-  let kept := if out ∨ none then 0 else left
+  let empty := longs = 0 ∧ shorts = 0
+  let kept := if out ∨ empty then 0 else left
   let mine := (if long then m.factorLong else m.factorShort).toNat
   let longFactor := if longs = 0 then FACTOR_ONE else
     if m'.status ≠ STATUS_ACTIVE then m.factorLong.toNat else if out then 0 else if long then mine else cut
@@ -276,7 +275,7 @@ def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.
   m'.factorLong.toNat = longFactor ∧ m'.factorShort.toNat = shortFactor ∧
   (m'.status = STATUS_ACTIVE → m'.oiLong.toNat = kept ∧ m'.oiShort.toNat = kept) ∧
   (m'.status = STATUS_WINDDOWN →
-    if none then m'.oiLong = 0 ∧ m'.oiShort = 0
+    if empty then m'.oiLong = 0 ∧ m'.oiShort = 0
     else if long then m'.oiLong.toNat = left ∧ m'.oiShort = m.oiShort
     else m'.oiShort.toNat = left ∧ m'.oiLong = m.oiLong)
 

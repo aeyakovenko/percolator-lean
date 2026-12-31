@@ -34,7 +34,7 @@ holds a position it can set any price.
 WARNING: the gains and losses of a side are counted in an index of 64 bits. It starts in the middle, 2^62 above zero,
 and one unit of price is 10,000 units of index (`K_SCALE`). An update that would take an index out of its field is
 refused; if the price key cannot give any other price, the market goes stale and can only be wound down. Price moves up
-and down cancel in the index while no contract and no unit is opened, closed or taken over (`Price.DownAndUpCancel`,
+and down cancel in the index while no contract is opened, closed or taken over (`Price.DownAndUpCancel`,
 without funding); funding in one direction adds up. At the highest price (1,000,000 dollars) and the highest funding
 (10% in eight hours), always in one direction, the room lasts about four years; at 100 dollars, tens of thousands.
 

@@ -163,8 +163,8 @@ def OpenInterest (d : Deal) : Prop := ∀ f ∈ d.fills, let m := f.m d.before; 
 down) moves towards this fill's own premium, by a share: the contracts handed over or opened, divided by the open
 contracts, a quarter at most, rounded down. It starts from what is left of it after the fade. The premium is in parts
 of `PREM_FULL`; a fill's own premium is cut to millionths, and to the market's largest premium. What the old premium
-added up to until now is written down, so the new one counts only from this slot on. Into a market where nobody held a
-unit, nothing is owed. A fill that only closes, and every fill of a market without a fee, changes none of this.
+added up to until now is written down, so the new one counts only from this slot on. Into a market where nobody had a
+position, nothing is owed. A fill that only closes, and every fill of a market without a fee, changes none of this.
 WARNING: a quarter per fill, not per slot. Somebody who receives the fees can push it for free by self-trading, and so
 decide who pays funding and how much, up to the cap. -/
 def PremiumMoves (d : Deal) : Prop := ∀ f ∈ d.fills,

@@ -113,7 +113,8 @@ def exactOn (side : UInt8) (m : Rec.Market) (l : Rec.Leg) : Rat :=
   if l.side = side then (l.qty.toNat * (sideFactor l m).toNat : Rat) / l.factor.toNat else 0
 /-- **Contracts without a holder** on one side: what the market counts there, minus the exact sizes of the positions
     that these portfolios hold there. Rounding leaves them: a position is written as a whole number of contracts, so
-    one that is traded or taken over after a bankruptcy cut its side drops the fraction, under one contract. -/
+    on a side that a bankruptcy cut, the fraction is dropped when a position is traded, taken over, cleared or closed,
+under one contract each time. -/
 def withoutHolder (c : Chain) (ps : List Pubkey) (mkt : Pubkey) (side : UInt8) : Rat :=
   let m := marketAt c mkt
   (if side = SIDE_LONG then m.oiLong else m.oiShort).toNat -

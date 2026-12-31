@@ -59,7 +59,9 @@ NO FREE RIDE. Below its required margin, anybody can take a position over. Once 
 ROUNDING AFTER A BANKRUPTCY. In a market that never had a bankruptcy, nothing here applies, and 1d, 4b and 4g hold
 without a limit. A bankruptcy takes the same share from every position of the other side, and writes none of them. A
 position is written when it is traded or taken over, as a whole number of contracts: the fraction is dropped, under one
-contract. The market still counts it, as a CONTRACT WITHOUT A HOLDER, until neither side has a position. Its partner on
+contract. So does a position that is cleared while it is worth less than one contract, and a broke position that is
+closed. The market still counts the fraction, as part of a CONTRACT WITHOUT A HOLDER, until neither side has a
+position. Its partner on
 the other side has a holder. So at each price update one side's results have no counterpart. ROUNDING WON is what the
 holders have won on balance in that way, over all price updates (`RoundingWon`): 0 or less as often as the price moves
 for the market as against it. It adds up over trades and takeovers after bankruptcies, at most one contract each.
@@ -89,6 +91,10 @@ COVERED: a market in which a bankruptcy has cut a side.
 
 A PORTFOLIO WITH A MATCHER: only its own matcher can trade for it without its owner's signature, in Op 23. In every
 other call 1a, 1b and 2a hold for it too (`CallWithout`). 2b and 4 hold for every portfolio.
+WARNING: every trade of the matcher writes its portfolio's position anew, and anybody can trade with it. So on a side
+that was cut, anybody can make it drop the fraction again after each bankruptcy, under one contract each time. With many
+small bankruptcies and a trade after each, such a position can be worn down to nothing. A takeover does the same to a
+position below its margin.
 What Op 23 can cost a user of the PropAMM: `Matchers/Audit/PropAmmWithCore`.
 NOT OURS: whether settings, fees and capital are enough for a real asset, including a price that runs away faster than
 `maxMoveBps` lets the market follow.
@@ -119,8 +125,8 @@ WHAT IS LEFT, and is not a bug:
   until that position has less than three fifths of its margin. Traders of that other market carry this.
 * What rounding after a bankruptcy leaves without a holder (ROUNDING, above) can cost the cross-margin buffer, leave a
   gain booked, or make the winners' share of a resolved market smaller. When the price goes the other way it stays in
-  the pool. Each trade or takeover of a position on a cut side leaves under one contract; somebody with accounts of
-  their own can do that on purpose, at a transaction each, and wins nothing by it.
+  the pool. Each trade, takeover, clearing or closing of a position on a cut side leaves under one contract; somebody
+  with accounts of their own can do that on purpose, at a transaction each, and wins nothing by it.
 * If a closed broke position held every contract of its side, the other side is out too: its positions are worth
   nothing, and the market takes no new position until every one of them is cleared. Anybody may clear them, after a
   refresh. A side on which nobody holds a position is whole again.
@@ -192,9 +198,8 @@ def sided (c : Chain) (p : Pubkey) : List Rec.Leg := (positions c p).filter (·.
 /-- No position in market `k` has lost more, since it was last settled, than one booking can take. -/
 def LossesFit (c : Chain) (pid dex k : Pubkey) : Prop := ∀ p, PortfolioOf c pid dex p →
   ∀ l ∈ sided c p, l.market = k →
-    -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat * FACTOR_ONE : Int) *
-      ((index (marketAt c k) l.side).toNat - l.entryK.toNat) /
-        (l.factor.toNat * POS_SCALE.toNat * K_SCALE.toNat)
+    -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat : Int) * moved l (index (marketAt c k) l.side) /
+      (POS_SCALE.toNat * K_SCALE.toNat)
 
 /-- `Reached`, on a way where before every step every loss in market `k` still fits (`LossesFit`). -/
 def ReachedWithLossesInFull (dep : Deployment) (dex k : Pubkey) (c : Chain) : Prop :=
@@ -247,33 +252,59 @@ def PaysOnlyItsOwn : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Cha
 
 /-! ## 4. Safe pools -/
 
+/-- An update of the price of the market at `k`. -/
+def UpdatesPrice (k : Pubkey) : TxEntry → Bool
+  | .ours metas _ data _ => byteArrayRead data 0 = IxOp.updateOracle ∧ ∃ m ∈ metas, m.key = k
+  | _ => false
+
+/-- No side of the market is cut: both factors are one. -/
+def Uncut (m : Rec.Market) : Prop := m.factorLong.toNat = FACTOR_ONE ∧ m.factorShort.toNat = FACTOR_ONE
+
 /-- What the positions of `p` in market `k` have won (negative: lost) since each was last settled, at the current index,
-not rounded. -/
-def unrounded (c : Chain) (k p : Pubkey) : Rat := (((positions c p).filter (·.market = k)).map fun l =>
+not rounded. 0 for an account that is no portfolio of this DEX. -/
+def unrounded (c : Chain) (pid dex k p : Pubkey) : Rat :=
+  if ¬ PortfolioOf c pid dex p then 0 else (((positions c p).filter (·.market = k)).map fun l =>
   (l.qty.toNat * FACTOR_ONE : Rat) / l.factor.toNat *
     (((index (marketAt c k) l.side).toNat : Int) - l.entryK.toNat : Int) / (POS_SCALE.toNat * K_SCALE.toNat)).sum
 
 /-- `w` is what all holders together have won (negative: lost) at the price updates of market `k` on the way from `c` to
 `c'`. `ps` are all portfolios that hold a position in it on the way. If every contract had a holder, the gains and the
-losses of one update would cancel. -/
+losses of one update would cancel, because both sides count the same contracts. What is left is the short side's
+contracts without a holder (`Positions.withoutHolder`) minus the long side's, times what a long contract won. -/
 inductive Won (dep : Deployment) (dex k : Pubkey) (ps : List Pubkey) : Chain → List TxEntry → Chain → Rat → Prop where
   | nil (c : Chain) : Won dep dex k ps c [] c 0
   | entry {c c' c'' e es w} (step : EntryStep dep c e c')
       (all : ∀ p, PortfolioOf c dep.progId dex p → (∃ l ∈ positions c p, l.market = k) → p ∈ ps)
       (rest : Won dep dex k ps c' es c'' w) : Won dep dex k ps c (e :: es) c''
-        ((if UpdatesPrice k e then (ps.map (unrounded c' k)).sum - (ps.map (unrounded c k)).sum else 0) + w)
+        ((if UpdatesPrice k e then
+          (ps.map (unrounded c' dep.progId dex k)).sum - (ps.map (unrounded c dep.progId dex k)).sum else 0) + w)
   | reap {c c'' es w} (rest : Won dep dex k ps (reapZeroLamportAccounts c) es c'' w) : Won dep dex k ps c es c'' w
   | time {c c' c'' es w} (slot : c.slot.toNat ≤ c'.slot.toNat) (accts : c'.accts = c.accts)
       (rest : Won dep dex k ps c' es c'' w) : Won dep dex k ps c es c'' w
 
 /-- **Rounding won** in market `k`, on a way that leads from a new chain to `c`. It is 0 in a market that never had a
-bankruptcy, up to the index's rounding, which is never in the holders' favour. -/
+bankruptcy (`NoCutNoRoundingWon`). -/
 def RoundingWon (dep : Deployment) (dex k : Pubkey) (c : Chain) (w : Rat) : Prop :=
   ∃ ps c₀ history, ps.Nodup ∧ StartsNew dep.progId c₀ ∧ Won dep dex k ps c₀ history c w
+
+/-- **A market that never had a bankruptcy has no rounding won.** With 4b, 4g and 1d this gives them without a limit:
+on a way where neither side of the market was ever cut, `w` is 0. -/
+def NoCutNoRoundingWon : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (ps : List Pubkey) (c₀ c : Chain) history w,
+  dep.entrypoint = Percolator.Core.program → dep.progId ≠ systemProgId → ps.Nodup → StartsNew dep.progId c₀ →
+  HistoryPath (fun a e b => EntryStep dep a e b ∧ Uncut (marketAt a k) ∧ Uncut (marketAt b k)) c₀ history c →
+  Won dep dex k ps c₀ history c w → w = 0
 
 /-- What a position has lost beyond the money that only it can use: its unpaid gain and its lock. -/
 def shortBy (c : Chain) (l : Rec.Leg) : Nat := (-(booked c l)).toNat - l.lockedMm.toNat
 def shortIn (c : Chain) (k p : Pubkey) : Nat := (((positions c p).filter (·.market = k)).map (shortBy c)).sum
+
+/-- **What others do never makes your position bigger.** A call without me leaves each of my positions with at most as
+many contracts as before, on the same side. Takeovers, closings and clearings can make it smaller, and so can a
+bankruptcy on my side, which takes the same share from everybody there. -/
+def NeverBigger : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
+  CallWithout dep dex p c metas sg c' → PortfolioOf c dep.progId dex p →
+  ∀ l' ∈ sided c' p, ∃ l ∈ sided c p, l.market = l'.market ∧ l.side = l'.side ∧
+    contracts l' (marketAt c' l'.market) ≤ contracts l (marketAt c l.market)
 
 /-- **4a.** A bankruptcy buffer falls only by its key, or by no more than the positions in the call have lost beyond
     their own money, each portfolio counted once. Free money and other positions can only make that smaller. The same
@@ -369,10 +400,6 @@ def CrossMarginBufferStays (sg : List Pubkey) (m m' : Rec.Market) : Prop :=
 def CrossMarginBufferFallsOnlyByItsKey : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg,
   Call dep dex c metas sg c' → MarketOf c dep.progId dex k → CrossMarginBufferStays sg (marketAt c k) (marketAt c' k)
 
-/-- An update of the price of the market at `k`. -/
-def UpdatesPrice (k : Pubkey) : TxEntry → Bool
-  | .ours metas _ data _ => byteArrayRead data 0 = IxOp.updateOracle ∧ ∃ m ∈ metas, m.key = k
-  | _ => false
 /-- Between two settlings: the portfolio `p` of the DEX has a position with the market, side, size, factor and
 settled index
     of `l`. -/
@@ -389,9 +416,8 @@ def SettledInTimeLosesInFull : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (
   ∀ l ∈ sided c p, l.entryK = index (marketAt c l.market) l.side →
   HistoryPath (fun a e b => EntryStep dep a e b ∧ Unsettled b dep.progId dex p l) c es c' →
   (es.filter (UpdatesPrice l.market)).length ≤ 1229 →
-  -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat * FACTOR_ONE : Int) *
-    ((index (marketAt c' l.market) l.side).toNat - l.entryK.toNat) /
-      (l.factor.toNat * POS_SCALE.toNat * K_SCALE.toNat)
+  -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat : Int) * moved l (index (marketAt c' l.market) l.side) /
+    (POS_SCALE.toNat * K_SCALE.toNat)
 
 /-- The paid money of `p` alone pays all losses of `p` at the current prices: no gain elsewhere is needed. -/
 def PaysOwnLosses (c : Chain) (p : Pubkey) : Prop :=
@@ -486,9 +512,6 @@ def MarginPays (m : Rec.Market) (n : Nat) : Prop :=
 def LocksFull (c : Chain) (pid dex k : Pubkey) : Prop := ∀ p, PortfolioOf c pid dex p →
   ∀ l ∈ sided c p, l.market = k → l.entryK = index (marketAt c k) l.side ∧ mm l (marketAt c k) ≤ l.lockedMm.toNat
 
-/-- No side of the market is cut: both factors are one. -/
-def Uncut (m : Rec.Market) : Prop := m.factorLong.toNat = FACTOR_ONE ∧ m.factorShort.toNat = FACTOR_ONE
-
 /-- **4i. The first updates after a keeper's visit cost the bankruptcy buffer nothing.** A keeper refreshed everybody
     and took over every position whose lock was not full, so all locks are full. `quick` is what happens next: at most
     `free` price updates, as many as a margin pays for, and no side of the market is cut before any of its steps. `late`
@@ -548,8 +571,8 @@ def fundingOwedBy (m : Rec.Market) (side : UInt8) (slot : Nat) : Int := max (sid
     cap charges in 8 hours (`Positions.Limits`).
     This is about what funding takes through the index. What a position is charged when it is settled is rounded to the
     smallest units of money, which this sentence does not count.
-    ASSUMED: no side is cut. After a bankruptcy has cut one, a unit on it is charged less at each update (`Cranks`,
-    `Price.exact`), and this sentence says nothing about the market any more. -/
+    ASSUMED: no side is cut. After a bankruptcy has cut one, an index there moves by less than a full step for each
+    written contract (`Cranks`, `Price.exact`), and this sentence says nothing about the market any more. -/
 def FundingUnderTheCap : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (es : List TxEntry)
   (highest : Nat) (side : UInt8), Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k →
   HistoryPath (fun a e b => EntryStep dep a e b ∧ Uncut (marketAt a k) ∧ (marketAt a k).markPrice.toNat ≤ highest)

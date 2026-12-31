@@ -69,6 +69,11 @@ def divUp (a d : Nat) : Nat := if a = 0 ∨ d = 0 then 0 else (a + d - 1) / d
 def contractsUp (l : Rec.Leg) (m : Rec.Market) : Nat :=
   divUp (l.qty.toNat * (sideFactor l m).toNat) l.factor.toNat
 
+/-- What one written contract of a position stands for in index units since it was last settled: the change of the
+    index, divided by the position's factor. Rounded down, so a gain is never too large and a loss never too small. -/
+def moved (l : Rec.Leg) (index : UInt64) : Int :=
+  ((index.toNat : Int) - l.entryK.toNat) * FACTOR_ONE / l.factor.toNat
+
 /-- The margin that a position needs at the market's price: `bps` of its value, rounded up, and at least the market's
     `minMm`. -/
 def marginNeeded (l : Rec.Leg) (m : Rec.Market) (bps : UInt64) : Nat :=
