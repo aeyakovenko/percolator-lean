@@ -132,7 +132,7 @@ def facts : Facts :=
       hybrid := afterHours, horizon := m.maxStaleness }
     market := {
       mark := m.markPrice, maxMove := m.maxMoveBps, lastSlot := m.lastOracleSlot
-      empty := m.oiLong == 0 && m.oiShort == 0 && m.rawBasisLong == 0 && m.rawBasisShort == 0 } }
+      empty := m.oiLong == 0 && m.oiShort == 0 && m.holdersLong == 0 && m.holdersShort == 0 } }
 
 /-- Four different accounts: an adapter, and the market that it was set up for, not only by its address but also by its
     DEX and its number. The market belongs to the Core that the adapter names. And there is a price for it. -/

@@ -82,7 +82,8 @@ under 2^64 - 1 units, about 18 trillion USDC. -/
 def RoomForGains (c : Chain) (ps : List Pubkey) : Prop := ∀ k qs, qs.Nodup → (∀ q ∈ qs, q ∈ ps) →
   let m := marketAt c k
   (m.totalPosPnl.toNat + heldIn c qs k fun l => if l.side = SIDE_FLAT then 0 else
-    l.rawBasis.toNat * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)) ≤ most
+    l.qty.toNat * FACTOR_ONE * ((index m l.side).toNat - l.entryK.toNat) /
+      (l.factor.toNat * POS_SCALE.toNat * K_SCALE.toNat)) ≤ most
 
 /-- From the same chain, two runs of refreshes of the same portfolios, any order and number. If at the end of both none
 of these has an unpaid gain, all accounts are the same. `OrderExample` is a case with all of this. -/

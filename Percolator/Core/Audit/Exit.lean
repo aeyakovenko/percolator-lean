@@ -61,19 +61,18 @@ instance (c : Chain) (m : Rec.Market) : Decidable (Young c m) := by
 only if the portfolio has no free money left. So a broke trader also loses what is left of the locks of thin positions,
 each less than one price step. Anybody's Op 12 could take them already before.
 What Op 12 really takes is less than one price step of what the position is worth at that moment (`Portfolio`,
-sentence 3). The bound here counts its value before any cut, because rounding at other people's closes can raise my
-contracts a little. -/
+sentence 3). The bound here counts its value at its exact size, rounded up. -/
 
 /-- The most that this can cost `p`. Nothing, if the free money covers what each loss exceeds its lock by: then `p` is
     not broke, and the way out needs no Op 12. Else, for each position in an active market with a young price, the
-    smaller of the takeover fee and one price step of its value, counted before any cut. -/
+    smaller of the takeover fee and one price step of its value. -/
 def lockAtRisk (c : Chain) (p : Pubkey) : Nat :=
   if ((positions c p).map fun l => (-(Headline.booked c l)).toNat - l.lockedMm.toNat).sum ≤
       (portfolioAt c p).capital.toNat then 0
   else (((positions c p).filter fun l =>
       (marketAt c l.market).status = STATUS_ACTIVE ∧ Young c (marketAt c l.market)).map fun l =>
     let m := marketAt c l.market
-    l.rawBasis.toNat * m.markPrice.toNat / POS_SCALE.toNat * min m.liqFeeBps.toNat m.maxMoveBps.toNat /
+    contractsUp l m * m.markPrice.toNat / POS_SCALE.toNat * min m.liqFeeBps.toNat m.maxMoveBps.toNat /
       BPS_DEN.toNat).sum
 /-- What `p` gains in this market: the unpaid gain with the result at the last price booked. -/
 def gainNow (c : Chain) (mkt p : Pubkey) : Nat :=
@@ -82,9 +81,10 @@ def gainNow (c : Chain) (mkt p : Pubkey) : Nat :=
 def gainKept (c : Chain) (mkt p : Pubkey) : Nat :=
   (((positions c p).filter (·.market = mkt)).map (·.posPnl.toNat)).sum
 
-/-- A result before it is cut (`Portfolio.resultOf`). -/
+/-- A result before it is capped (`Portfolio.resultOf`). -/
 def rawResult (m : Rec.Market) (l : Rec.Leg) : Int := if l.side = SIDE_FLAT then 0 else
-  (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
+  (l.qty.toNat * FACTOR_ONE : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+    (l.factor.toNat * POS_SCALE.toNat * K_SCALE.toNat)
 /-- No gain of these holders in this market is cut: what it owes, with all their gains booked, stays below 18 trillion
     dollars. Above that the program drops what does not fit. -/
 def NoGainCut (c : Chain) (mkt : Pubkey) (holders : List Pubkey) : Prop :=
@@ -144,25 +144,26 @@ def OwnExitEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt p : Pubkey
 
 /-! ### A market that ran out of contracts -/
 
-/-- An active market in which nobody has a contract. Holders can still have units there. -/
+/-- An active market in which nobody has a contract. There can still be positions there. -/
 def NoContracts (m : Rec.Market) : Prop := m.status = STATUS_ACTIVE ∧ m.oiLong = 0 ∧ m.oiShort = 0
 
-/-- `holders` are all portfolios with units in `mkt`. -/
+/-- `holders` are all portfolios with an open position in `mkt`. -/
 def UnitHolders (c : Chain) (pid dex mkt : Pubkey) (holders : List Pubkey) : Prop :=
   holders.Nodup ∧ (∀ p ∈ holders, PortfolioOf c pid dex p) ∧
   ∀ p, PortfolioOf c pid dex p → (∃ l ∈ positions c p, l.market = mkt ∧ l.side ≠ SIDE_FLAT) → p ∈ holders
 
-/-- Positions can be opened in `mkt` again: it is active, its price is young and neither side has units. -/
+/-- Positions can be opened in `mkt` again: it is active, its price is young and neither side is put out. -/
 def Reopened (c : Chain) (mkt : Pubkey) : Prop :=
   let m := marketAt c mkt
-  m.status = STATUS_ACTIVE ∧ Young c m ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0
+  m.status = STATUS_ACTIVE ∧ Young c m ∧ ¬ Uncleared m
 
 /-- `mkt` winds down because its bankruptcy buffer is empty. -/
 def WindsDown (c : Chain) (mkt : Pubkey) : Prop :=
   (marketAt c mkt).status = STATUS_WINDDOWN ∧ (marketAt c mkt).bankruptcyBuffer = 0
 
-/-- **A market without contracts opens again.** While units are left with no contract behind them, no trade can open a
-position there. At most two calls per holder, in one slot, signed by nobody, clear these units, and positions can be
+/-- **A market without contracts opens again.** While positions are left with no contract behind them, no trade can
+open a
+position there. At most two calls per holder, in one slot, signed by nobody, clear these positions, and positions can be
 opened again; or a loss on the way empties the bankruptcy buffer and the market winds down. No holder's money falls by
 more than `lossNow` and, if they are broke, `lockAtRisk`; unpaid gains are not spoken of here.
 ASSUMED: nobody but the program can sign for the vault, it holds fewer than 2^64 - 1 tokens, no account is larger than

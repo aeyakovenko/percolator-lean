@@ -94,13 +94,12 @@ def OnlyWhatFits (d : Deal) : Prop := ∀ f ∈ d.fills, f.Fits d.before ∧
   (f.buyerOnlyReduces → position d.after f.buyer f.market ≤ 0) ∧
   (f.sellerOnlyReduces → 0 ≤ position d.after f.seller f.market)
 
-/-- 2. **Positions move by the quantity.** Exactly in a market that no liquidation has cut, otherwise at most 1 of the
-smallest units (0.000001) off. In a cut market a partial close can leave units that are worth no contract; anybody can
-clear them at once (`ClearPosition`). -/
-def PositionsMove (d : Deal) : Prop := ∀ f ∈ d.fills, ∃ slackB slackS : Int,
-  position d.after f.buyer f.market = position d.before f.buyer f.market + f.qty + slackB ∧
-  position d.after f.seller f.market = position d.before f.seller f.market - f.qty + slackS ∧
-  slackB.natAbs ≤ 1 ∧ slackS.natAbs ≤ 1 ∧ (f.Uncut d.before → slackB = 0 ∧ slackS = 0)
+/-- 2. **Positions move by the quantity**, exactly, in every market. A position that a trade changes is written anew as
+a whole number of contracts: on a side that was cut the fraction is dropped, under one contract. A position left with
+less than one contract can be cleared by anybody at once (`ClearPosition`). -/
+def PositionsMove (d : Deal) : Prop := ∀ f ∈ d.fills,
+  position d.after f.buyer f.market = position d.before f.buyer f.market + f.qty ∧
+  position d.after f.seller f.market = position d.before f.seller f.market - f.qty
 
 /-- 3. **What it costs.** Both sides are first settled in the traded markets, as a refresh would. Then a side pays the
 price difference on the whole quantity and its own fee, nothing else. The fee is on the value at the mark of what it
@@ -150,13 +149,15 @@ def BothGainsOrNone (d : Deal) : Prop := ∀ f ∈ d.fills,
   (f.m d.after).totalPosPnl.toNat + unpaid d.before f.buyer f.market + unpaid d.before f.seller f.market =
     (f.m d.before).totalPosPnl.toNat + unpaid d.after f.buyer f.market + unpaid d.after f.seller f.market
 
-/-- 7. **Open interest** changes by what was opened minus what both sides closed. A trade cuts nobody: a market that no
-liquidation has cut stays so. There a position that is closed in full and has no unpaid gain leaves its place
-free. -/
+/-- 7. **Open interest** changes by what was opened minus what both sides closed. When the trade leaves no position on
+either side, no contract is counted any more. A trade cuts nobody: it changes no factor, except that a side left without
+positions is at one again. -/
 def OpenInterest (d : Deal) : Prop := ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after
-  m'.oiLong.toNat + f.bothClose d.before = m.oiLong.toNat + f.bothOpen d.before ∧
-  m'.oiShort.toNat + f.bothClose d.before = m.oiShort.toNat + f.bothOpen d.before ∧
-  (f.Uncut d.before → f.Uncut d.after)
+  (if m'.holdersLong = 0 ∧ m'.holdersShort = 0 then m'.oiLong = 0 ∧ m'.oiShort = 0 else
+    m'.oiLong.toNat + f.bothClose d.before = m.oiLong.toNat + f.bothOpen d.before ∧
+    m'.oiShort.toNat + f.bothClose d.before = m.oiShort.toNat + f.bothOpen d.before) ∧
+  m'.factorLong.toNat = (if m'.holdersLong = 0 then FACTOR_ONE else m.factorLong.toNat) ∧
+  m'.factorShort.toNat = (if m'.holdersShort = 0 then FACTOR_ONE else m.factorShort.toNat)
 
 /-- 8. **The premium** (`Audit/Funding.lean`; through the EWMA oracle it also moves the mark while the live feed is
 down) moves towards this fill's own premium, by a share: the contracts handed over or opened, divided by the open
@@ -177,7 +178,7 @@ def PremiumMoves (d : Deal) : Prop := ∀ f ∈ d.fills,
     m'.premiumEwma = m.premiumEwma ∧ m'.premiumSlot = m.premiumSlot ∧ m'.fundingOwed = m.fundingOwed
   else
     Funding.premium m' = old + ((own - old) * part).tdiv 1000000 ∧ m'.premiumSlot = d.before.slot ∧
-    Funding.owed m' = if m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 then 0 else Funding.owedAt m slot
+    Funding.owed m' = if m.holdersLong = 0 ∧ m.holdersShort = 0 then 0 else Funding.owedAt m slot
 
 /-- 9. **Each market pays only its own winners.** In each traded market by itself, pool and cross-margin buffer together
     get what
@@ -188,20 +189,9 @@ def MarketMoney (d : Deal) : Prop := ∀ f ∈ d.fills, let m := f.m d.before; l
   (m'.realizedPool.toNat + m'.crossMarginBuffer.toNat : Int) = m.realizedPool.toNat + m.crossMarginBuffer.toNat +
     f.loss d.before f.buyer + f.loss d.before f.seller - paid f.buyer - paid f.seller
 
-/-- 10. **Nobody else loses a contract.** In a cut market a trade can make another's position grow, by at most 2 of the
-smallest units, never above its units; all others on a side together by at most 2.
-WARNING: this adds up, and can be done on purpose with two own accounts. It is worth nothing at the mark, but it needs
-margin; who is very close to the limit can become liquidatable by it. -/
-def OthersKeepTheirs (d : Deal) : Prop := ∀ ps : List Pubkey, ps.Nodup →
-  (∀ p ∈ ps, PortfolioOf d.before d.pid d.dex p ∧ p ≠ d.a ∧ p ≠ d.b) → ∀ f ∈ d.fills,
-  (∀ p ∈ ps, let old := (position d.before p f.market).natAbs; let new := (position d.after p f.market).natAbs
-    old ≤ new ∧ new ≤ old + 2 ∧
-    new ≤ onSide d.before SIDE_LONG f.market p + onSide d.before SIDE_SHORT f.market p ∧
-    (f.Uncut d.before → new = old)) ∧
-  ∀ side ∈ [SIDE_LONG, SIDE_SHORT],
-    let all := (ps.map (onSide d.before side f.market)).sum
-    let worth (m : Rec.Market) : Nat := contracts { noPosition with side, rawBasis := UInt64.ofNat all } m
-    worth (f.m d.after) ≤ worth (f.m d.before) + 2
+/-- 10. **Nobody else's position changes.** Not by one smallest unit, in a cut market either. -/
+def OthersKeepTheirs (d : Deal) : Prop := ∀ p, PortfolioOf d.before d.pid d.dex p → p ≠ d.a → p ≠ d.b →
+  ∀ f ∈ d.fills, position d.after p f.market = position d.before p f.market
 
 /-- 11. **Nothing else changes.** Only the two portfolios, the traded markets and, in Op 23, the matcher's account
 (`written`), which is no token account (13): a trade moves no tokens. In a portfolio only money, margins and the
@@ -213,8 +203,8 @@ def NothingElseChanges (d : Deal) (written : List Pubkey) : Prop :=
     ∀ l, l.market ∉ d.fills.map (·.market) → (l ∈ positions d.before p ↔ l ∈ positions d.after p)) ∧
   ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after
     CountsFollow d.before d.after d.a d.b f.market ∧
-    m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
-                  rawBasisShort := m'.rawBasisShort,
+    m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, holdersLong := m'.holdersLong,
+                  holdersShort := m'.holdersShort, factorLong := m'.factorLong, factorShort := m'.factorShort,
                   activeLegs := m'.activeLegs, rewardAccrued := m'.rewardAccrued, premiumEwma := m'.premiumEwma,
                   premiumSlot := m'.premiumSlot, fundingOwed := m'.fundingOwed,
                   realizedPool := m'.realizedPool, totalPosPnl := m'.totalPosPnl,

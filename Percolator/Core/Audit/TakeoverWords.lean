@@ -31,9 +31,8 @@ def x : Rec.Leg := positionAt h.before h.loser h.market
 def x' : Rec.Leg := positionAt h.after h.loser h.market
 def y : Rec.Leg := positionAt h.before h.taker h.market
 def y' : Rec.Leg := positionAt h.after h.taker h.market
-/-- Contracts of the position before, and how many units of it are gone. -/
+/-- Contracts of the position before. -/
 def held : Nat := contracts h.x h.m
-def gone : Nat := h.x.rawBasis.toNat - h.x'.rawBasis.toNat
 
 /-! ### How much is taken
 
@@ -42,7 +41,7 @@ The two numbers `smallest` and `enough` come from the program's own calculation.
 def terms : TradeStep.Terms := {
   mark := h.m.markPrice, imBps := h.m.imBps, mmBps := h.m.mmBps, minMargin := h.m.minMm, lendBps := 0, active := true
   feeBps := 0, maxContracts := 0, premTop := 0, premSpeed := 0, lastSlot := 0, premium := false }
-def side : Settle.Side := ⟨0, sideContracts h.x h.m, sideUnits h.x h.m⟩
+def side : Settle.Side := ⟨0, sideContracts h.x h.m, sideFactor h.x h.m⟩
 def number (n : Query.Scalar UInt64) : Nat := match n.eval with
   | .ok n => n.toNat
   | .error _ => most

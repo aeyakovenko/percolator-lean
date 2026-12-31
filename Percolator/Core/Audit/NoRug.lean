@@ -30,7 +30,8 @@ unpaid gain (Ops 15, 13).
 (`bankruptcyBufferAsks`, on the page `Audit/Positions.lean`), falls only when a broke position is closed (by how much:
 `Headline` 4a), or as the positions become smaller or cheaper. (`BankruptcyBufferStays`, until the market is resolved.)
 NOT PROMISED: that the bankruptcy buffer is large enough, or that it keeps up when positions open or the price rises. A
-market with the share 0 asks nothing, except while a side has units and no contract: then the positions ask all of it.
+market with the share 0 asks nothing, except while a side has positions and no contract: then the positions ask all
+of it.
 
 NOT PROMISED: that you never fall below the initial margin later, by a price move or by your own losses. NOT PROMISED:
 that the share of your gain that counts as margin stays. When the market comes to owe others more, your share of the
@@ -93,7 +94,7 @@ def lockLoss (a b : Chain) (k p : Pubkey) : Nat :=
 def NotSmaller (pid dex k p : Pubkey) (floor : Nat) (a b : Chain) : Prop :=
   MarketOf b pid dex k ∧ (marketAt b k).marketId = (marketAt a k).marketId ∧ PortfolioOf b pid dex p ∧
   ∀ l ∈ sided a p, l.market = k →
-    ∃ l' ∈ sided b p, l'.market = k ∧ l'.side = l.side ∧ l.rawBasis ≤ l'.rawBasis ∧ floor ≤ l'.cachedMm.toNat
+    ∃ l' ∈ sided b p, l'.market = k ∧ l'.side = l.side ∧ l.qty ≤ l'.qty ∧ floor ≤ l'.cachedMm.toNat
 
 /-- **No rug, 1.** `floor`: the lowest margin that the position has on the way. -/
 def LockStays : Prop := ∀ (dep : Deployment) (dex k p : Pubkey) (floor : Nat) (c c' : Chain) (gone : Nat),

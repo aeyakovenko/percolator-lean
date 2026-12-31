@@ -45,7 +45,8 @@ def VaultFallsOnlyForSigners : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c 
 def OnlyMarketCounters (a b : Rec.Market) : Prop := b = { a with
   status := b.status, markPrice := b.markPrice, lastOracleSlot := b.lastOracleSlot, realizedPool := b.realizedPool,
   crossMarginBuffer := b.crossMarginBuffer, totalPosPnl := b.totalPosPnl, oiLong := b.oiLong, oiShort := b.oiShort,
-  rawBasisLong := b.rawBasisLong, rawBasisShort := b.rawBasisShort,
+  holdersLong := b.holdersLong, holdersShort := b.holdersShort, factorLong := b.factorLong,
+  factorShort := b.factorShort,
   kLong := b.kLong, kShort := b.kShort, resolvedNum := b.resolvedNum, resolvedDen := b.resolvedDen,
   activeLegs := b.activeLegs, rewardAccrued := b.rewardAccrued, premiumEwma := b.premiumEwma,
   crossMarginLent := b.crossMarginLent, bankruptcyBuffer := b.bankruptcyBuffer, reserved := b.reserved,
@@ -134,10 +135,10 @@ def RecordsFollowTheVault : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c c' 
     owedByAll c dep.progId dex mine + tokens c' (vaultOf c dex) ∧
   ∀ k, k ∉ mine → owedBy c' dep.progId dex k ≤ owedBy c dep.progId dex k
 
-/-- A position of `p` after the step is new, has turned its side, or has more units than before. -/
+/-- A position of `p` after the step is new, has turned its side, or has a larger size written in it than before. -/
 def Grew (c c' : Chain) (p : Pubkey) : Prop := ∃ l' ∈ positions c' p, l'.side ≠ SIDE_FLAT ∧
   ¬ ∃ l ∈ positions c p, l.market = l'.market ∧ l.marketId = l'.marketId ∧ l.side = l'.side ∧
-    l'.rawBasis.toNat ≤ l.rawBasis.toNat
+    l'.qty.toNat ≤ l.qty.toNat
 
 /-- The owner of `p` signed the step, or the matcher that `p` names was called in it (both as recorded before). -/
 def Consented (c : Chain) (p : Pubkey) (e : TxEntry) : Prop := ∃ metas sg data calls, e = .ours metas sg data calls ∧
@@ -147,10 +148,11 @@ def Consented (c : Chain) (p : Pubkey) (e : TxEntry) : Prop := ∃ metas sg data
      call.programIs (c.acctOrEmpty ctx).owner)
 
 /-- **6. Your positions grow only with your consent.** If after a step a portfolio has a position that is new, has
-    turned its side, or has more units than before (a flat one that only holds an unpaid gain is not counted), then
+    turned its side, or has a larger size written in it than before (a flat one that only holds an unpaid gain is not
+    counted), then
     the owner recorded before the step signed, or the matcher recorded before the step was called and Core accepted
     its answer (the step succeeded). In a takeover it is the taker who signs; whoever is taken over can only lose
-    units, never get new ones or a turned side. -/
+    positions, never make one larger or turn its side. -/
 def PositionsGrowOnlyWithConsent : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (e : TxEntry),
   Next dep dex c e c' → PortfolioOf c' dep.progId dex p → Grew c c' p →
   PortfolioOf c dep.progId dex p ∧ Consented c p e
@@ -176,7 +178,7 @@ def PricesMoveOnlyInAPriceUpdate : Prop := ∀ (dep : Deployment) (dex k : Pubke
   ∃ metas sg data calls, e = .ours metas sg data calls ∧ byteArrayRead data 0 = IxOp.updateOracle ∧
     m.oracleAuth ∈ sg ∧ m.status = STATUS_ACTIVE
 
-/-- **9. The markets count exactly what the portfolios hold.** In every history, whatever anybody does: the units on
+/-- **9. The markets count exactly what the portfolios hold.** In every history, whatever anybody does: the positions on
     each side of a market and its number of positions are the sums over the portfolios, neither more nor less. So a
     market that no portfolio holds a position in counts none. And a resolved market can pay every gain at its ratio. -/
 def CountsAreExact : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey), Reached Percolator.Core.program dep c →

@@ -22,7 +22,9 @@ open Percolator.Core.Impl.PortfolioProgram
     all that the market owes, gets larger than that. What is above is dropped. So however large the numbers of one
     market are, they never keep a broke position in another market from being closed (15). -/
 def resultOf (m : Rec.Market) (owed : Nat) (l : Rec.Leg) : Int := if l.side = SIDE_FLAT then 0 else
-  let x := (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
+  -- one division of the whole product: the size is not rounded before the result is
+  let x := (l.qty.toNat * FACTOR_ONE : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+    (l.factor.toNat * POS_SCALE.toNat * K_SCALE.toNat)
   max (-(most : Int)) (min x (most - max owed l.posPnl.toNat : Nat))
 
 accounts Accounts := dex, portfolio
@@ -198,7 +200,8 @@ def MarketMoney : Prop := ∀ {op : UInt8} (r : Call op), r.isRefresh ∨ r.isCl
   (r.Spent l → m'.bankruptcyBuffer.toNat = m.bankruptcyBuffer.toNat + r.kept l) ∧
   m'.totalPosPnl.toNat + l.posPnl.toNat = m.totalPosPnl.toNat + (r.gain l - r.paid l)
 
-/-- 9. A position that is not broke and not spent stays, in both calls: its market, its side and its units. Only
+/-- 9. A position that is not broke and not spent stays, in both calls: its market, its side, its size and its
+factor. Only
     its money, its margins and its settled index change. In its market only money moves, so prices, rules,
     contracts and status stay.
     Only a flat position whose gain is paid now disappears. No position is new. -/
@@ -231,39 +234,50 @@ def ClosesExactlyWhatGoes : Prop := ∀ {op : UInt8} (r : Call op), r.isClose �
   ∀ l ∈ r.mine, r.Broke l → r.gain l = 0 ∧ r.left l = 0
 
 /-- 12. However large the losses of closed positions are, a healthy position keeps its lock, less its own loss and what
-    its margin no longer needs. (Sentence 9: its units and its market stay too.) -/
+    its margin no longer needs. (Sentence 9: its size and its market stay too.) -/
 def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened →
   ∀ l ∈ r.mine, ¬ r.Broke l → ¬ r.Done l → ¬ r.Spent l →
   ∃ l' ∈ r.mine', l'.marketId = l.marketId ∧
     l'.lockedMm.toNat = min (l.lockedMm.toNat - r.loss l) (mm l (r.m l))
 
 /-- 13. What the others in the market of a closed position notice. The bankruptcy buffer pays first (sentence 8). The
-    rest is missing when the market pays its winners. The other side keeps its units, but in an active market its
-    contracts fall by as many as were closed.
+    rest is missing when the market pays its winners. In an active market the other side gives up as many contracts as
+    were closed: its factor falls by that share, so EVERY position there loses the same share. No position is written.
     **A bankruptcy ends a market only if its bankruptcy buffer is empty afterwards.** Then the market winds down, and
     only my side falls. A wind-down that starts here is dated with this slot; one that had started keeps its date.
-    A market that stays active keeps a contract for every thousand units of each side. If the closing would leave
-    fewer, no contract is left at all: everybody in the market is out, at the last price. Prices and the market's
-    rules stay.
+    If the factor would fall below a thousandth of one, everybody in the market is out, at the last price: both factors
+    are 0 and no contract is left. Prices and the market's rules stay.
+    A side without positions has factor one, and without positions on either side the market counts no contract.
     WARNING: so a closing can end the positions of everybody in the market, on both sides, although they did nothing.
-    Their units are worth nothing from then on. Results up to the last price are still booked, and `ClearPosition`,
-    which anybody may call, frees the lock and keeps the unpaid gain. No position is opened until all are cleared,
-    and the bankruptcy buffer's key takes nothing out until then (`PotPayout`). -/
+    Results up to the last price are still booked, and `ClearPosition`, which anybody may call, frees the lock and
+    keeps the unpaid gain. No position is opened until all are cleared, and the bankruptcy buffer's key takes nothing
+    out until then (`PotPayout`). -/
 def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened → ∀ l ∈ r.mine, r.Goes l →
   let m := r.m l; let m' := marketAt r.after l.market; let long := l.side = SIDE_LONG
-  let own := if long then m'.rawBasisLong else m'.rawBasisShort
-  let other := if long then m'.rawBasisShort else m'.rawBasisLong
-  let left := (if long then m.oiLong else m.oiShort).toNat - contracts l m
-  let kept := if left * UNITS_PER_CONTRACT < max own.toNat other.toNat then 0 else left
+  let all := (if long then m.oiLong else m.oiShort).toNat
+  let left := all - contracts l m
+  -- the other side's factor after giving up the closed contracts
+  let cut := (if long then m.factorShort else m.factorLong).toNat * left / all
+  let out := cut * FACTOR_FLOOR < FACTOR_ONE
+  let longs := m.holdersLong.toNat - (if long then 1 else 0)
+  let shorts := m.holdersShort.toNat - (if long then 0 else 1)
+  let none := longs = 0 ∧ shorts = 0
+  let kept := if out ∨ none then 0 else left
+  let mine := (if long then m.factorLong else m.factorShort).toNat
+  let longFactor := if longs = 0 then FACTOR_ONE else
+    if m'.status ≠ STATUS_ACTIVE then m.factorLong.toNat else if out then 0 else if long then mine else cut
+  let shortFactor := if shorts = 0 then FACTOR_ONE else
+    if m'.status ≠ STATUS_ACTIVE then m.factorShort.toNat else if out then 0 else if long then cut else mine
   OnlyMoneyAndSides m m' ∧ m'.activeLegs.toNat + 1 = m.activeLegs.toNat ∧
   (m'.status = m.status ∨ m'.status = STATUS_WINDDOWN) ∧
   m'.windDownSlot = (if m.status = STATUS_ACTIVE ∧ m'.status = STATUS_WINDDOWN then r.c.slot else m.windDownSlot) ∧
   (m'.status = STATUS_WINDDOWN ↔ m.status = STATUS_WINDDOWN ∨ m'.bankruptcyBuffer = 0) ∧
-  m'.rawBasisLong.toNat = m.rawBasisLong.toNat - (if long then l.rawBasis.toNat else 0) ∧
-  m'.rawBasisShort.toNat = m.rawBasisShort.toNat - (if long then 0 else l.rawBasis.toNat) ∧
+  m'.holdersLong.toNat = longs ∧ m'.holdersShort.toNat = shorts ∧
+  m'.factorLong.toNat = longFactor ∧ m'.factorShort.toNat = shortFactor ∧
   (m'.status = STATUS_ACTIVE → m'.oiLong.toNat = kept ∧ m'.oiShort.toNat = kept) ∧
   (m'.status = STATUS_WINDDOWN →
-    if long then m'.oiLong.toNat = left ∧ m'.oiShort = m.oiShort
+    if none then m'.oiLong = 0 ∧ m'.oiShort = 0
+    else if long then m'.oiLong.toNat = left ∧ m'.oiShort = m.oiShort
     else m'.oiShort.toNat = left ∧ m'.oiLong = m.oiLong)
 
 /-- 14. A position is closed only at a young price, or in a market that winds down. This never blocks: the market's own
