@@ -404,7 +404,9 @@ def CoversExactly (m : Rec.Market) (slots : Nat) : Prop := Covers m slots ∧ ¬
     update in every one of them, whenever `slots + 1` half moves, enlarged by the room itself, fit into the room for the
     price that the margin leaves after the fee. (c) With 10% margin and 0.5% fee, a move limit of 0.25 / 0.20 / 0.12 /
     0.08% covers 71 / 89 / 149 / 224 slots. These windows cannot be longer: with one slot more there is a price path
-    on which loss and fee exceed the margin. Funding is in all of this: `Takes` counts it within the limit. -/
+    on which loss and fee exceed the margin. In these numbers funding counts within the limit of an update (`Takes`).
+    What trades and takeovers charge between two updates comes on top: at most the funding cap for that time, at a cap
+    of 5 bps 0.01 bps of the position a minute. A margin with no room to spare is short by that much. -/
 def MarginCoversMoves : Prop := ∀ (m : Rec.Market),
   (MarginRule m → Outlasts m (List.replicate 5 m.maxMoveBps.toNat) ∧
     5 * (10000 + m.maxMoveBps.toNat) ^ 3 ≤ (50000 + 3 * m.mmBps.toNat) * 10000 ^ 2) ∧
@@ -542,31 +544,46 @@ def StepWithin (dep : Deployment) (k : Pubkey) (value : Nat) (a : Chain) (e : Tx
 
 /-- The most that one price update takes from a side that is worth `value`. -/
 def oneStep (value : Nat) (m : Rec.Market) : Nat := value * m.maxMoveBps.toNat / 10000 + 1
+/-- The most that funding takes from a side that is worth `value`, from the last charge of `m` to the time `latest`: the
+largest premium (the funding cap, at most `maxMoveBps`) for that time. -/
+def fundingFor (value : Nat) (m : Rec.Market) (latest : Nat) : Nat :=
+  value * Funding.top m * (latest - m.premiumTime.toNat) / (PREM_FULL.toNat * SECONDS_PER_8H.toNat) + 1
 
-/-- **4h. Each price update costs the bankruptcy buffer at most one step.** Start where no position of the market owes
+/-- **4h. Each price update costs the bankruptcy buffer at most one step, and funding costs it at most the cap for the
+    time that passed.** Start where no position of the market owes
     more than its unpaid gain and locked money: for example right after every position was refreshed, or in a new
     market. From there, whatever anybody does or leaves undone, the bankruptcy buffer pays at most, per price update,
-    `maxMoveBps` of what the larger side is worth at the mark, plus one smallest unit per instruction. A market takes
-    one update per slot. So with $1M a side at the mark and 5 bps, an update costs the bankruptcy buffer at most $500,
-    and $10,000 in it last about 20 updates.
+    `maxMoveBps` of what the larger side is worth at the mark, plus one smallest unit per instruction, and over the
+    whole history the funding cap on that worth for the time that the clock moved on. Funding that a price update
+    charges is part of its step; the funding term is for what trades and takeovers charge between updates. With $1M a
+    side and a cap of 5 bps that is at most about $1 a minute. A market takes one update per slot. So with $1M a side
+    at the mark and 5 bps, an update costs the bankruptcy buffer at most $500, and $10,000 in it last about 20
+    updates.
     `value` is a bound on the larger side at every update in the history.
     What a keeper saves the bankruptcy buffer is 4i.
     ASSUMED: the bankruptcy buffer's key signs nothing, and the market is not resolved.
     An example where all premises hold, with a price update: `Proofs.Story.shown4h`. -/
 def OneStepPerUpdate : Prop :=
-  ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (es : List TxEntry) (value : Nat),
+  ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (es : List TxEntry) (value latest : Nat),
   Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k →
   (∀ p, PortfolioOf c dep.progId dex p → shortIn c k p = 0) →
   let m := marketAt c k
-  HistoryPath (StepWithin dep k value) c es c' → KeySignsNothing m.bankruptcyBufferAuth es →
+  HistoryPath (fun a e b => StepWithin dep k value a e b ∧ a.unixTimestamp.toNat ≤ latest) c es c' →
+  KeySignsNothing m.bankruptcyBufferAuth es →
   MarketOf c' dep.progId dex k → (marketAt c' k).marketId = m.marketId → (marketAt c' k).status ≠ STATUS_RESOLVED →
   m.bankruptcyBuffer.toNat ≤ (marketAt c' k).bankruptcyBuffer.toNat + (es.filter (UpdatesPrice k)).length * oneStep
-      value m + es.length
+      value m + es.length +
+      fundingFor value m latest
 
 /-- A margin pays for `n` updates: `n` full moves of the price, each on top of the one before, take at most the
 maintenance margin. With 2.5% margin and moves of at most 0.05%, that is 49 updates. -/
 def MarginPays (m : Rec.Market) (n : Nat) : Prop :=
   10000 * (10000 + m.maxMoveBps.toNat) ^ n ≤ (10000 + m.mmBps.toNat) * 10000 ^ n
+/-- The same, and also the funding of `seconds` at the largest premium. -/
+def MarginPaysWithFunding (m : Rec.Market) (n seconds : Nat) : Prop :=
+  let whole := PREM_FULL.toNat * SECONDS_PER_8H.toNat
+  10000 * (10000 + m.maxMoveBps.toNat) ^ n * (whole + Funding.top m * seconds) ≤
+    (10000 + m.mmBps.toNat) * 10000 ^ n * whole
 
 /-- Every position of the market is settled, and its lock is full. -/
 def LocksFull (c : Chain) (pid dex k : Pubkey) : Prop := ∀ p, PortfolioOf c pid dex p →
@@ -579,21 +596,25 @@ def LocksFull (c : Chain) (pid dex k : Pubkey) : Prop := ∀ p, PortfolioOf c pi
     something, each at most one step as in 4h. Rounding can add eight of the smallest units for each instruction.
     For who creates a market: after a visit, keepers have this many updates to come back before the bankruptcy buffer
     can lose, apart from the rounding. With 2.5% margin and moves of at most 0.05% that is 49, so at least 49 slots.
-    Funding is in it: an update takes at most `maxMoveBps`, price move and funding together.
+    Funding counts too: what an update charges is within its `maxMoveBps`, and what trades and takeovers charge between
+    updates is at most the funding cap for the time that passed. So the keepers' updates are free only as far as the
+    margin pays for them and for that funding (`MarginPaysWithFunding`): a little less than the 49 above.
     If a side is cut early, `quick` ends there, and all later updates count as late.
     ASSUMED: as in 4h, the bankruptcy buffer's key signs nothing, and the market is not resolved.
     An example where all premises hold, with a price update: `Proofs.Story.shown4i`. -/
 def AQuickKeeperSavesTheBankruptcyBuffer : Prop :=
-  ∀ (dep : Deployment) (dex k : Pubkey) (c c₁ c' : Chain) (quick late : List TxEntry) (free value : Nat),
+  ∀ (dep : Deployment) (dex k : Pubkey) (c c₁ c' : Chain) (quick late : List TxEntry) (free value latest : Nat),
   Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k → LocksFull c dep.progId dex k →
   let m := marketAt c k
   let updates (es : List TxEntry) := (es.filter (UpdatesPrice k)).length
-  MarginPays m free →
-  HistoryPath (fun a e b => StepWithin dep k value a e b ∧ Uncut (marketAt a k)) c quick c₁ → updates quick ≤ free →
-  HistoryPath (StepWithin dep k value) c₁ late c' → KeySignsNothing m.bankruptcyBufferAuth (quick ++ late) →
+  MarginPaysWithFunding m free (latest - m.premiumTime.toNat) →
+  HistoryPath (fun a e b => StepWithin dep k value a e b ∧ Uncut (marketAt a k) ∧ a.unixTimestamp.toNat ≤ latest)
+    c quick c₁ → updates quick ≤ free →
+  HistoryPath (fun a e b => StepWithin dep k value a e b ∧ a.unixTimestamp.toNat ≤ latest) c₁ late c' →
+  KeySignsNothing m.bankruptcyBufferAuth (quick ++ late) →
   MarketOf c' dep.progId dex k → (marketAt c' k).marketId = m.marketId → (marketAt c' k).status ≠ STATUS_RESOLVED →
   m.bankruptcyBuffer.toNat ≤ (marketAt c' k).bankruptcyBuffer.toNat + updates late * oneStep value m + 8 * (quick ++
-      late).length
+      late).length + fundingFor value m latest
 
 open Classical in
 /-- What the positions of `p` add to the money or take from it, with every result booked at the current prices. A gain
