@@ -24,7 +24,7 @@ def bKey : Pubkey := if K.wrapped then Audit.SettleEpoch.incinerator else wTarge
 
 /-- The reward once the epoch is settled: the next rate, and this much owed. -/
 def cfg₄ (rate : UInt64) (owed : UInt64) : Rec.Reward :=
-  { cfg₃ with rate := rate, activeQuote := 0, rollover := 250000, pendingClaims := owed }
+  { cfg₃ with rate := rate, activeQuote := 0, pendingClaims := owed }
 
 /-- The settled epoch. -/
 def ep₄ : Rec.Epoch := { ep₃ 500000 with settled := 1, reserved := 0, reserved2 := 0, quotePaid := 250000 }
@@ -50,7 +50,7 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
           settle.committed.acctOrEmpty k = c.acctOrEmpty k := by
   have facts : cfg₃.activeEpochAcc = wEpoch ∧ cfg₃.activeQuote ≠ 0 ∧ cfg₃.targetEscrow = wTargetEscrow ∧
       cfg₃.targetMint = tMint ∧ cfg₃.percProg = abiVaultPid ∧
-      cfg₃.pendingClaims = 0 ∧ cfg₃.rollover = 0 ∧ (60 + cfg₀.epochSlots).toNat ≤ 200 ∧
+      cfg₃.pendingClaims = 0 ∧ (60 + cfg₀.epochSlots).toNat ≤ 200 ∧
       DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes wConfig⟩⟩,
         ⟨⟨[cfg₃.pdaBump]⟩⟩] wPid wAuthority = true := by
     cases K with | mk w => cases w <;> decide +kernel
@@ -103,7 +103,7 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     exact facts.2.1
   have over : (epochAt c wEpoch).endSlot.toNat ≤ c.slot.toNat := by
     rw [recordNow, state.time]
-    exact facts.2.2.2.2.2.2.2.1
+    exact facts.2.2.2.2.2.2.1
   have mintFacts : (c₂.acctOrEmpty tMint).lamports ≠ 0 ∧ (c₂.acctOrEmpty tMint).executable = false ∧
       (c₂.acctOrEmpty tMint).owner = splTokenProgId ∧ (c₂.acctOrEmpty tMint).data.size = 82 ∧
       byteArrayRead (c₂.acctOrEmpty tMint).data 45 = 1 ∧
@@ -140,7 +140,7 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     · change DslPdaQuery.pdaMatchesBytes [⟨⟨u32ToLeBytes TAG_REW_AUTH⟩⟩, ⟨⟨pubkeyToBytes wConfig⟩⟩,
         ⟨⟨[settle.config.before.pdaBump]⟩⟩] wPid wAuthority = true
       rw [configNow]
-      exact facts.2.2.2.2.2.2.2.2
+      exact facts.2.2.2.2.2.2.2
     · change metaIsWritable settleMetas bKey = true ∧ (c.acctOrEmpty bKey).executable = false ∧
         (c.acctOrEmpty wTargetEscrow).executable = false
       refine ⟨by cases K with | mk w => cases w <;> decide +kernel, ?_, state.escrow_.plain⟩
@@ -196,20 +196,9 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     refine UInt64.toNat_inj.mp ?_
     rw [shared.2.1, configNow, facts.2.2.2.2.2.1, paid]
     rfl
-  have rolled : settle.config.after.rollover = 250000 := by
-    refine UInt64.toNat_inj.mp ?_
-    have potNow : (ep₃ 500000).pot = 500000 := by simp only [ep₃]
-    have sum := shared.2.2
-    rw [configNow, epochNow, potNow, facts.2.2.2.2.2.2.1, paid] at sum
-    have zero : (0 : UInt64).toNat = 0 := rfl
-    have whole : (500000 : UInt64).toNat = 250000 + 250000 := rfl
-    have half : (250000 : UInt64).toNat = 250000 := rfl
-    rw [zero, whole, Nat.zero_add] at sum
-    rw [half]
-    exact Nat.add_right_cancel sum
   have configAfter : settle.config.after = cfg₄ settle.config.after.rate 250000 := by
     refine kept.1.trans ?_
-    rw [configNow, owed, rolled]
+    rw [configNow, owed]
     rfl
   have epochAfter : settle.epoch.after = ep₄ := by
     rw [closed.1, epochNow, paid]
@@ -301,8 +290,8 @@ theorem settling (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiV
     · exact .inl (by simp [ourKeys])
     · exact .inr (state.escrow_.program ▸ spl)
     · exact .inr burnOwner
-  obtain ⟨-, path, time, owns⟩ := advance settle state ok vault rfl rfl rfl
-    (fun _ listed => absurd listed List.not_mem_nil) facts.2.2.2.2.1 [wConfig, wEpoch, wTargetEscrow, bKey]
+  obtain ⟨-, path, time, owns⟩ := advance settle state ok vault rfl rfl
+    (fun _ listed => absurd listed List.not_mem_nil) [wConfig, wEpoch, wTargetEscrow, bKey]
     frame mine
   have others : ∀ k ∈ [splTokenProgId, wBidder, wAuthority, abiWMintKey, abiWDestKey, wSource, wBidderQuote,
       wReceipt, wReceipt2], settle.committed.acctOrEmpty k = c.acctOrEmpty k := by

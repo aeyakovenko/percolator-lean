@@ -35,7 +35,7 @@ theorem Flagged.step {dep : Deployment} (same : dep.entrypoint = Percolator.Rewa
     revert inv books was
     refine History.ours_cases (P := fun c c' => History.Inv dep.progId c → History.Books dep.progId c →
       Flagged dep.progId c → Flagged dep.progId c') same (entryStepWhere_true.mpr run)
-      fun _ => ⟨?_, ?_, ?_, ?_, ?_⟩
+      fun _ => ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro d _ is ok inv books was
       rw [← is] at books was reward ⊢
       have out : History.Outside d.pid d.c d.committed [d.config.key] :=
@@ -45,12 +45,12 @@ theorem Flagged.step {dep : Deployment} (same : dep.entrypoint = Percolator.Rewa
       cases List.mem_singleton.mp member
       exact absurd epoch (reward (History.init_record d ok (Proofs.InitReward.configRecords d ok).choose
         (Proofs.InitReward.configRecords d ok).choose_spec.2).1)
-    · intro d _ is _ _ ok inv books was
-      rw [← is] at inv books was reward ⊢
+    · intro d _ is ok inv books was
+      rw [← is] at books was reward ⊢
       have out : History.Outside d.pid d.c d.committed [d.config.key, d.epoch.key] :=
-        History.outside books (History.start_blank d ok inv) fun k free own => by
+        History.outside books (History.start_blank d ok) fun k free _ => by
           simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at free
-          exact History.start_rest d ok inv k own free.1 free.2
+          exact History.start_rest d ok k free.1 free.2
       have changes := Proofs.StartEpoch.nothingElseChanges d ok
       have opened := Proofs.StartEpoch.opensTheNextEpoch d ok
       refine was.outside out fun k member epoch => ?_
@@ -118,6 +118,11 @@ theorem Flagged.step {dep : Deployment} (same : dep.entrypoint = Percolator.Rewa
         rw [show d.committed.acctOrEmpty d.config.key = d.config.new from (d.after_survivor ok owes.2.2.1).symm]
         exact owes.2.2
       · exact absurd (epoch.2.1.symm.trans closes.1.2.2) notSystem
+    · intro d _ is _ _ ok inv books was
+      rw [← is] at inv books was ⊢
+      have out : History.Outside d.pid d.c d.committed [] :=
+        History.outside books (History.collect_blank d ok inv) fun k _ own => History.collect_rest d ok inv k own
+      exact was.outside out fun k member _ => nomatch member
   | other p =>
     cases run with
     | other notOurs rules _ =>
@@ -398,7 +403,7 @@ theorem settles {dep : Deployment} {c : Chain} {cfg authority : Pubkey} {all : B
           exact program own.symm
       exact ⟨l, now, more, stays⟩
   have configNew : rewardAt s.after cfg = { rewardAt c cfg with
-      rate := (rewardAt s.after cfg).rate, activeQuote := 0, rollover := (rewardAt s.after cfg).rollover,
+      rate := (rewardAt s.after cfg).rate, activeQuote := 0,
       pendingClaims := (rewardAt s.after cfg).pendingClaims } := changes.1
   have vaultSame : (rewardAt s.after cfg).quoteVault = (rewardAt c cfg).quoteVault := by rw [configNew]
   have mintSame : (rewardAt s.after cfg).quoteMint = (rewardAt c cfg).quoteMint := by rw [configNew]

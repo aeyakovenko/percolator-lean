@@ -52,34 +52,13 @@ theorem step_funds {dep : Deployment} (same : dep.entrypoint = Percolator.Reward
     clear inv start reward alone rent
     refine ours_cases (P := fun c c' => Inv dep.progId c → Before dep.progId cfg m c →
       AuthorityAlone c dep.progId cfg → SolRent m dep.progId cfg c c' → IsReward c' dep.progId cfg →
-      Funds dep.progId cfg m c') same run fun signed => ⟨?_, ?_, ?_, ?_, ?_⟩
+      Funds dep.progId cfg m c') same run fun signed => ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro d _ is ok inv start _ rent reward
       rw [← is] at start rent reward ⊢
       exact init_money d ok start (init_blank d ok) rent reward
-    · intro d metas is sameChain good ok inv start alone rent reward
-      rw [← is] at inv start alone rent reward ⊢
-      have external : ∀ auth, IsAuthority d.c d.pid cfg auth →
-          ExternalCannotSign dep.isOffCurve dep.isProgPda dep.userSigns auth ∧
-            dep.isOffCurve auth ∧ dep.isProgPda auth := fun auth h => by
-        rw [is] at h
-        exact ⟨not_external addresses h, (authority_alone addresses h).2.1, (authority_alone addresses h).1⟩
-      refine start_money d ok start inv (start_blank d ok inv) (fun mine => ?_) (sameChain ▸ good.1) external
-        (sameChain ▸ alone) (sameChain ▸ rent) reward
-      have head : ms.head?.map (·.key) = some cfg := by
-        have ten : 0 < ms.length := by
-          rw [← metas]
-          exact Nat.lt_of_lt_of_le (by decide : 0 < 10) d.enough
-        subst metas
-        rw [List.head?_eq_getElem?, List.getElem?_eq_getElem ten]
-        exact congrArg some mine
-      have was : (rewardAt d.c cfg).percProg = d.core.key :=
-        mine ▸ (StartEpoch.onlyIf.1 d ok).accounts.1.symm
-      have isReward : IsReward c dep.progId cfg := by
-        rw [← sameChain, ← is, ← mine]
-        exact (StartEpoch.onlyIf.1 d ok).config.1
-      have runs := good.2 ms sg ix calls rfl head isReward
-      rw [← sameChain, was] at runs
-      exact runs
+    · intro d _ is ok _ start _ _ reward
+      rw [← is] at start reward ⊢
+      exact start_money d ok start (start_blank d ok) reward
     · intro d _ is signers ok inv start _ _ reward
       rw [← is] at start reward ⊢
       refine bid_money d ok start (bid_blank d ok) (fun auth h => ?_) reward
@@ -95,6 +74,12 @@ theorem step_funds {dep : Deployment} (same : dep.entrypoint = Percolator.Reward
       rw [is] at h
       rw [signers]
       exact not_signed addresses h signed
+    · intro d _ is sameChain good ok inv start alone rent reward
+      rw [← is] at inv start alone rent reward ⊢
+      refine collect_money d ok start inv (collect_blank d ok inv) (sameChain ▸ good) (fun auth h => ?_)
+        (sameChain ▸ alone) (sameChain ▸ rent) reward
+      rw [is] at h
+      exact ⟨not_external addresses h, (authority_alone addresses h).2.1, (authority_alone addresses h).1⟩
   | other p =>
     have entry : EntryStep dep c (.other p) c' := run
     cases entry with
@@ -180,14 +165,13 @@ structure Way (pid cfg : Pubkey) (m : Nat) (last c : Chain) : Prop where
 theorem alone_before {pid cfg : Pubkey} {c last : Chain} (alone : OwnAuthority last pid cfg)
     (stays : ∀ k, IsReward c pid k → IsReward last pid k ∧ SameReward (rewardAt c k) (rewardAt last k))
     (reward : IsReward c pid cfg) : OwnAuthority c pid cfg := by
-  intro g k is theirs mine
   have bump : ∀ r, IsReward c pid r → (rewardAt last r).pdaBump = (rewardAt c r).pdaBump := fun r h => by
     rw [(stays r h).2]
-  refine alone g k (stays g is).1 ?_ ?_
-  · unfold IsAuthority at theirs ⊢
-    rwa [bump g is]
-  · unfold IsAuthority at mine ⊢
-    rwa [bump cfg reward]
+  have carried : ∀ r, IsReward c pid r → ∀ k, IsAuthority c pid r k → IsAuthority last pid r k := fun r h k is => by
+    unfold IsAuthority at is ⊢
+    rwa [bump r h]
+  exact ⟨fun g k is theirs mine => alone.1 g k (stays g is).1 (carried g is k theirs) (carried cfg reward k mine),
+    fun g k is mine => alone.2 g k (stays g is).1 (carried cfg reward k mine)⟩
 
 theorem path_of_money {dep : Deployment} {a b : Chain} {es : List TxEntry}
     (path : HistoryPath (MoneyStep dep cfg m) a es b) : HistoryPath (EntryStep dep) a es b := by
@@ -298,8 +282,8 @@ theorem neverStuck : NeverStuck := by
   have quote : 0 < d.config.before.activeQuote.toNat := Nat.pos_of_ne_zero fun zero =>
     running (UInt64.toNat_inj.mp zero)
   have room := (books.running _ epoch open_).2.2
-  have covered : d.config.before.pendingClaims.toNat + d.config.before.rollover.toNat +
-      d.config.before.activeQuote.toNat < 2 ^ 64 := Nat.lt_of_le_of_lt funds.owed (UInt64.toNat_lt _)
+  have covered : d.config.before.pendingClaims.toNat + d.config.before.activeQuote.toNat < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt funds.owed (UInt64.toNat_lt _)
   have pot : d.epoch.before.pot.toNat ≤ d.config.before.activeQuote.toNat :=
     (funds.bids _ epoch ofCfg open_).2
   have paid : d.paid ≤ d.epoch.before.pot.toNat := by
@@ -315,7 +299,7 @@ theorem neverStuck : NeverStuck := by
   refine Percolator.Reward.Proofs.SettleEpoch.works d ⟨count, distinct, writable, ⟨config, quote, current⟩,
     ⟨self.symm ▸ epoch, ofCfg, open_, over⟩, ⟨escrowAt, mintAt, token⟩,
     ⟨escrow.live, escrow.token.1, Nat.le_of_eq escrow.token.2.1.symm⟩, fun notSol _ => ?_, authority,
-    ⟨room, by omega, by omega⟩⟩ grants (ready fun notSol => ?_)
+    ⟨room, by omega⟩⟩ grants (ready fun notSol => ?_)
   · have burns : d.burnTo.key = d.config.before.targetMint := mintAt.trans (ite_eq_right notSol)
     change (d.c.acctOrEmpty d.burnTo.key).lamports ≠ 0
     rw [burns]

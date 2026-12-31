@@ -43,13 +43,13 @@ private theorem market_ok (d : Call) (ok : d.ok) :
     d.market.old.owner = d.core.key ∧ d.market.old.data.size = Percolator.Rec.Market.size.toNat ∧
       byteArrayReadU32 d.market.old.data 0 = Percolator.Rec.Market.marker ∧
     d.market.before.dex = d.dex.key ∧ d.dex.before.quoteMint = d.quoteMint.key ∧
-    d.market.before.rewardRecipient = d.authority.key ∧ AtCanonical d.seeds d.pid d.authority.key := by
+    AtCanonical d.seeds d.pid d.authority.key := by
   obtain ⟨a, r⟩ := ran d ok
   have facts := checked r.read
   have dex := r.sat _ (List.mem_cons_of_mem _ (List.mem_cons_self ..))
   have market := r.sat _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_self ..)))
   refine ⟨dex.owner, size_of_exact d 2 (dex.exactSize _ rfl), ?magicDex, market.owner,
-    size_of_exact d 3 (market.exactSize _ rfl), ?magicMarket, ?uses, ?quote, ?recipient, _, canonical d r.address⟩
+    size_of_exact d 3 (market.exactSize _ rfl), ?magicMarket, ?uses, ?quote, _, canonical d r.address⟩
   case magicDex =>
     have word : byteArrayReadU32 (d.inputs.acct 2).data 0 = MAGIC_DEX := dex.tag 0 MAGIC_DEX rfl
     exact word.trans (show MAGIC_DEX = Percolator.Rec.Dex.marker by decide)
@@ -58,7 +58,6 @@ private theorem market_ok (d : Call) (ok : d.ok) :
     exact word.trans (show MAGIC_MARKET = Percolator.Rec.Market.marker by decide)
   case uses => exact facts.usesDex.symm
   case quote => exact facts.quote.symm
-  case recipient => exact facts.recipient.symm
 
 theorem marked_iff {mark : UInt32} {mint : Pubkey} (same : (mark != 0) = (mint == nativeMintPubkey)) :
     mark ≠ 0 ↔ mint = nativeMintPubkey := by
@@ -139,10 +138,10 @@ private theorem numbers_ok (d : Call) (ok : d.ok) :
 theorem onlyIf : OnlyIf := by
   intro d ok
   obtain ⟨a, r⟩ := ran d ok
-  obtain ⟨dexOwner, dexSize, dexMarker, marketOwner, marketSize, marketMarker, uses, quote, recipient, address⟩ :=
+  obtain ⟨dexOwner, dexSize, dexMarker, marketOwner, marketSize, marketMarker, uses, quote, address⟩ :=
     market_ok d ok
   exact ⟨⟨r.count, r.long⟩, config_ok d ok, ⟨dexOwner, dexSize, dexMarker, quote⟩,
-    ⟨marketOwner, marketSize, marketMarker, uses, recipient⟩, address, vaults_ok d ok, mints_ok d ok, numbers_ok d ok⟩
+    ⟨marketOwner, marketSize, marketMarker, uses⟩, address, vaults_ok d ok, mints_ok d ok, numbers_ok d ok⟩
 
 /-! ### The record -/
 
@@ -198,7 +197,7 @@ theorem setup_laid (bump : UInt8) (a : SetupRead) : Laid 0 (setupWrites bump a).
   refine ⟨rfl, ?_⟩
   repeat' first | exact trivial | refine ⟨rfl, ?_⟩
 
-theorem setup_length (bump : UInt8) (a : SetupRead) : (setupWrites bump a).words.length = 42 := rfl
+theorem setup_length (bump : UInt8) (a : SetupRead) : (setupWrites bump a).words.length = 41 := rfl
 
 theorem bytes_of_word (b0 b1 b2 b3 b4 b5 b6 b7 : UInt8) :
     u64ToLeBytes (Writes.packU8s b0 b1 b2 b3 b4 b5 b6 b7) = [b0, b1, b2, b3, b4, b5, b6, b7] := by
@@ -216,7 +215,7 @@ theorem configRecords : ConfigRecords := by
   obtain ⟨a, r⟩ := ran d ok
   have facts := checked r.read
   have sat := r.sat _ (List.mem_cons_self ..)
-  have size : (d.c.acctOrEmpty d.config.key).data.size = 336 := size_of_exact d 0 (sat.exactSize _ rfl)
+  have size : (d.c.acctOrEmpty d.config.key).data.size = 328 := size_of_exact d 0 (sat.exactSize _ rfl)
   have live : (d.c.acctOrEmpty d.config.key).lamports ≠ 0 := sat.lamports rfl
   obtain ⟨found, has⟩ : ∃ found, d.c.accts d.config.key = some found := by
     cases h : d.c.accts d.config.key with
@@ -238,7 +237,7 @@ theorem configRecords : ConfigRecords := by
   refine ⟨_, canonical d r.address, ?_⟩
   rw [after, TypedRecord.afterWrites_eq, laid_toList _ _ 0 (setup_laid _ _) (by rw [setup_length, size]; decide),
     setup_length, List.take_zero, List.nil_append,
-    List.drop_of_length_le (by simp [show found.data.data.size = 336 from size]), List.append_nil]
+    List.drop_of_length_le (by simp [show found.data.data.size = 328 from size]), List.append_nil]
   rw [facts.read]
   have quoteData : (d.inputs.acct Setup.quoteMint).data = d.quoteMint.old.data := rfl
   have targetData : (d.inputs.acct Setup.targetMint).data = d.targetMint.old.data := rfl
@@ -311,8 +310,7 @@ theorem read_ok {d : Call} (R : Ready d) : setupRead.eval d.inputs = .ok (readOf
   obtain ⟨tLive, -, -, tMint, tOwner, tAmount, tDelegate, tState, tClose⟩ := R.vaults.2.2.2.1
   svm_query_ok [setupRead, emptyVault, LeanSVM.Verify.DslPubkeyQuery.readKey,
     LeanSVM.Verify.DslPubkeyQuery.pubkeyField]
-  exact ⟨decide_eq_true R.market.2.2.2.1, decide_eq_true R.dex.2.2.2,
-    decide_eq_true R.market.2.2.2.2, ⟨lamports_ok qLive, decide_eq_true qMint, decide_eq_true qOwner,
+  exact ⟨decide_eq_true R.market.2.2.2, decide_eq_true R.dex.2.2.2, ⟨lamports_ok qLive, decide_eq_true qMint, decide_eq_true qOwner,
     qAmount, qDelegate,
     qState, qClose⟩, ⟨lamports_ok tLive, decide_eq_true tMint, decide_eq_true tOwner, tAmount, tDelegate,
     tState,

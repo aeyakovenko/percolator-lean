@@ -89,11 +89,13 @@ theorem Good.next {pid cfg authority : Pubkey} {floor : Nat} {c m c' : Chain} (r
     unfold IsAuthority
     rw [bump cfg reward]
     exact ready.signer
-  have alone : OwnAuthority c' pid cfg := fun g k is own mine => by
-    unfold IsAuthority at own mine
-    rw [bump g is] at own
-    rw [bump cfg reward] at mine
-    exact ready.before.alone ready.reward g k (records g is).1 own mine
+  have carried : ∀ g, IsReward c' pid g → ∀ k, IsAuthority c' pid g k → IsAuthority c pid g k := fun g is k own => by
+    unfold IsAuthority at own ⊢
+    rwa [bump g is] at own
+  have alone : OwnAuthority c' pid cfg :=
+    ⟨fun g k is own mine => (ready.before.alone ready.reward).1 g k (records g is).1 (carried g is k own)
+      (carried cfg reward k mine),
+    fun g k is mine => (ready.before.alone ready.reward).2 g k (records g is).1 (carried cfg reward k mine)⟩
   have sound := (ready.before.sound ready.reward).same (records cfg reward).2 rate
   have money : History.Funds pid cfg floor c' :=
     History.funds_quiet books calm funds (fun _ _ k _ _ _ held _ => .same (live k held.live)) reward

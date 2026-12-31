@@ -13,7 +13,7 @@ namespace Percolator.Reward.Proofs.HistoryWitness
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto
 open Percolator Percolator.Reward Percolator.Reward.Handlers Percolator.Reward.Audit.History
 open Percolator.Core.Abi
-open Percolator.Reward.Proofs.StartEpoch (wPid wConfig wEpoch wAuthority)
+open Percolator.Reward.Proofs.StartEpoch (wPid wConfig wEpoch wAuthority wClaim)
 open Percolator.Reward.Proofs.InitReward (wTargetMint wTargetEscrow)
 open Percolator.Reward.Proofs.ClaimArrivesWitness (cpi)
 
@@ -155,13 +155,11 @@ theorem signs (k : Pubkey) (listed : k ∈ [wConfig, wEpoch, wBidder, wReceipt, 
       ¬ Ed25519.isOffCurveBytes (pubkeyToBytes k) = true := by kinds
   exact ⟨trivial, each k listed⟩
 
-/-- A call of this history that succeeds is a step of it: the calls it makes keep the token program's rule, and Core is
-    deployed where the reward says. -/
+/-- A call of this history that succeeds is a step of it: the calls it makes keep the token program's rule. -/
 theorem step_of (d : Attempt Handlers.dispatch op n) (ok : d.ok)
     (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVaultKey ≠ true) (ours : d.pid = wPid)
-    (handler : d.cpi = cpi) (linked : d.linked = [pubkeyToBytes abiVaultPid])
+    (handler : d.cpi = cpi)
     (signed : ∀ k ∈ d.sg, k ∈ [wConfig, wEpoch, wBidder, wReceipt, wReceipt2])
-    (core : (rewardAt d.c wConfig).percProg = abiVaultPid)
     (was : IsReward d.c wPid wConfig) (bump : (rewardAt d.c wConfig).pdaBump = 253) (rent : d.c.rent = {})
     (same : d.c.acctOrEmpty wAuthority = c₂.acctOrEmpty wAuthority) :
     MoneyStep dep wConfig wFloor d.c (.ours d.metas d.sg d.ix d.calls) d.committed := by
@@ -171,10 +169,7 @@ theorem step_of (d : Attempt Handlers.dispatch op n) (ok : d.ok)
     rcases cannot with ⟨-, seeds, matched⟩ | ⟨_, no⟩
     · exact vault seeds matched
     · exact no trivial
-  refine (stepOf d ok ours ⟨rule, fun _ _ _ _ _ _ _ => ?_⟩ (fun k listed => .inl (signs k (signed k listed)))
-    was bump rent same).1
-  rw [core, handler, linked]
-  exact Percolator.Reward.Proofs.ClaimArrivesWitness.deployed
+  exact (stepOf d ok ours rule (fun k listed => .inl (signs k (signed k listed))) was bump rent same).1
 
 theorem longer {c c' : Chain} {e : TxEntry} (path : ∃ es, HistoryPath (MoneyStep dep wConfig wFloor) c₀ es c)
     (step : MoneyStep dep wConfig wFloor c e c') : ∃ es, HistoryPath (MoneyStep dep wConfig wFloor) c₀ es c' := by
@@ -211,15 +206,35 @@ theorem State.backed {c : Chain} {t : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} {
 
 theorem State.alone {c : Chain} {t : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} {v e s q : Nat}
     (state : State c t cfg ep v e s q) : OwnAuthority c wPid wConfig := by
-  intro g _ isReward _ _
-  have mine : g ∈ ourKeys := (state.owns g isReward.2.1).resolve_right fun zero =>
-    absurd (isReward.2.2.2.symm.trans zero) (by decide)
-  simp only [ourKeys, List.mem_cons, List.not_mem_nil, or_false] at mine
-  rcases mine with rfl | rfl | rfl | rfl
-  · rfl
-  · exact absurd (isReward.2.2.2.symm.trans state.epoch.is.2.2.2) (by decide)
-  · exact absurd isReward state.notReward.1
-  · exact absurd isReward state.notReward.2
+  have only : ∀ g, IsReward c wPid g → g = wConfig := fun g isReward => by
+    have mine : g ∈ ourKeys := (state.owns g isReward.2.1).resolve_right fun zero =>
+      absurd (isReward.2.2.2.symm.trans zero) (by decide)
+    simp only [ourKeys, List.mem_cons, List.not_mem_nil, or_false] at mine
+    rcases mine with rfl | rfl | rfl | rfl
+    · rfl
+    · exact absurd (isReward.2.2.2.symm.trans state.epoch.is.2.2.2) (by decide)
+    · exact absurd isReward state.notReward.1
+    · exact absurd isReward state.notReward.2
+  refine ⟨fun g _ isReward _ _ => only g isReward, fun g k isReward is claim => ?_⟩
+  have bump : (rewardAt c wConfig).pdaBump = 253 := by
+    change (Rec.Reward.readBytes (c.acctOrEmpty wConfig).data).pdaBump = 253
+    rw [state.config.now]
+    exact state.bump
+  have mine : IsAuthority c wPid wConfig wAuthority := by
+    unfold IsAuthority
+    rw [bump]
+    kinds
+  have key : k = wAuthority := by
+    unfold IsAuthority at is mine
+    exact pubkeyToBytes_injective (((DslPdaQuery.pdaMatchesBytes_eq_true_iff ..).mp is).1.symm.trans
+      ((DslPdaQuery.pdaMatchesBytes_eq_true_iff ..).mp mine).1)
+  subst key
+  rw [only g isReward] at claim
+  obtain ⟨b, found⟩ := claim
+  have known : tryFindPda (u32ToLeBytes TAG_REW_CLAIM ++ pubkeyToBytes wConfig) (pubkeyToBytes wPid) =
+      some (pubkeyToBytes wClaim, 252) := by decide +kernel
+  exact absurd (pubkeyToBytes_injective (Prod.mk.inj (Option.some.inj (found.symm.trans known))).1)
+    (by decide : (wAuthority : Pubkey) ≠ wClaim)
 
 /-! ### From one state to the next -/
 
@@ -238,18 +253,15 @@ theorem forget {a b : Chain} {es : List TxEntry} (path : HistoryPath (MoneyStep 
 theorem advance {t v e s q : Nat} {cfg : Rec.Reward} {ep : Rec.Epoch} (d : Attempt Handlers.dispatch op n)
     (state : State d.c t cfg ep v e s q) (ok : d.ok)
     (vault : ∀ seeds, DslPdaQuery.pdaMatchesBytes seeds wPid abiVaultKey ≠ true) (ours : d.pid = wPid)
-    (handler : d.cpi = cpi) (linked : d.linked = [pubkeyToBytes abiVaultPid])
-    (signed : ∀ k ∈ d.sg, k ∈ [wConfig, wEpoch, wBidder, wReceipt, wReceipt2]) (core : cfg.percProg = abiVaultPid)
+    (handler : d.cpi = cpi)
+    (signed : ∀ k ∈ d.sg, k ∈ [wConfig, wEpoch, wBidder, wReceipt, wReceipt2])
     (keys : List Pubkey) (rest : ∀ g ∉ keys, d.committed.acctOrEmpty g = d.c.acctOrEmpty g)
     (mine : ∀ k ∈ keys, k ∈ ourKeys ∨ (d.c.acctOrEmpty k).owner ≠ wPid) :
     MoneyStep dep wConfig wFloor d.c (.ours d.metas d.sg d.ix d.calls) d.committed ∧
     (∃ es, HistoryPath (MoneyStep dep wConfig wFloor) c₀ es d.committed) ∧ d.committed.slot.toNat = t ∧
     ∀ g, (d.committed.acctOrEmpty g).owner = wPid →
       g ∈ ourKeys ∨ byteArrayReadU32 (d.committed.acctOrEmpty g).data 0 = 0 := by
-  have now : (rewardAt d.c wConfig).percProg = abiVaultPid := by
-    rw [show rewardAt d.c wConfig = cfg from state.config.now]
-    exact core
-  have step := step_of d ok vault ours handler linked signed now
+  have step := step_of d ok vault ours handler signed
     (show IsReward d.c wPid wConfig from state.config.is)
     (by rw [show rewardAt d.c wConfig = cfg from state.config.now]; exact state.bump) state.rent
     (state.kept _ List.mem_cons_self)
@@ -288,7 +300,7 @@ theorem sized_of {c : Chain} {v e s q : Nat}
     (rest : ∀ k ∈ [tMint, splTokenProgId, wBidder, wAuthority, abiWMintKey],
       (c.acctOrEmpty k).data.size = (c₂.acctOrEmpty k).data.size) :
     ∀ k ∈ fixedKeys, (c.acctOrEmpty k).data.size = (c₂.acctOrEmpty k).data.size := by
-  have each : (c₂.acctOrEmpty wConfig).data.size = 336 ∧ (c₂.acctOrEmpty wEpoch).data.size = 96 ∧
+  have each : (c₂.acctOrEmpty wConfig).data.size = 328 ∧ (c₂.acctOrEmpty wEpoch).data.size = 96 ∧
       ∀ k ∈ [abiWDestKey, wTargetEscrow, wSource, wBidderQuote], (c₂.acctOrEmpty k).data.size = 165 := by
     kinds
   intro k listed

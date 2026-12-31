@@ -1,5 +1,6 @@
 import Percolator.Audit.ChecksInside
 import Percolator.Reward.Proofs.ClaimQuoteRun
+import Percolator.Reward.Proofs.CollectRun
 import Percolator.Reward.Proofs.InitRewardSeen
 import Percolator.Reward.Proofs.SettleEpochRun
 import Percolator.Reward.Proofs.StartEpochRun
@@ -12,7 +13,7 @@ open LeanSVM LeanSVM.Verify Percolator.Reward Percolator.Reward.Handlers Percola
 
 /-- The program is this table. -/
 theorem reward_rows : dispatch = CheckedDispatch.dispatchRows [(0, handleInitReward), (1, startEpochEntry),
-    (2, handleSubmitBid), (3, settleEpochEntry), (4, claimQuoteEntry)] PErr.invalidInstruction := rfl
+    (2, handleSubmitBid), (3, settleEpochEntry), (4, claimQuoteEntry), (5, collectEntry)] PErr.invalidInstruction := rfl
 
 namespace ChecksInside.Reward
 
@@ -26,10 +27,10 @@ theorem initRewardRow : ChecksInside handleInitReward := by
 
 theorem startEpochRow : ChecksInside startEpochEntry := by
   have same : startEpochEntry = CheckedDispatch.exactly Start.count
-      (Handler.entryPda (startAuthority.storedBump Start.config Rec.Reward.pdaBumpOff) startEpoch
+      (Handler.entryPda startAuthority startEpoch
         PErr.aliasedAccounts) Err.invalidArgument := rfl
   rw [same]
-  exact .exactly _ _ (.signed _ _ _ _ fun _ => StartEpoch.start_bounded)
+  exact .exactly _ _ (.signed _ _ _ _ fun signer => StartEpoch.start_bounded signer)
 
 theorem submitBidRow : ChecksInside handleSubmitBid := by
   have same : handleSubmitBid = CheckedDispatch.exactly Bid.count
@@ -54,6 +55,12 @@ theorem claimQuoteRow : ChecksInside claimQuoteEntry := by
   rw [same]
   exact .exactly _ _ (.handler _ _ ClaimQuote.claim_bounded)
 
+theorem collectRow : ChecksInside collectEntry := by
+  have same : collectEntry = CheckedDispatch.exactly Collect.count Collect.collectRun Err.invalidArgument :=
+    congrArg (fun run => CheckedDispatch.exactly Collect.count run Err.invalidArgument) (funext Collect.handle_eq)
+  rw [same]
+  exact .exactly _ _ (.signed _ _ _ _ fun _ slot => Collect.bounded slot)
+
 end ChecksInside.Reward
 
 theorem rewardChecksInside : RewardChecksInside := by
@@ -61,11 +68,12 @@ theorem rewardChecksInside : RewardChecksInside := by
   rw [reward_rows]
   refine .table _ _ fun r member => ?_
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl | rfl | rfl | rfl
+  rcases member with rfl | rfl | rfl | rfl | rfl | rfl
   · exact ChecksInside.Reward.initRewardRow
   · exact ChecksInside.Reward.startEpochRow
   · exact ChecksInside.Reward.submitBidRow
   · exact ChecksInside.Reward.settleEpochRow
   · exact ChecksInside.Reward.claimQuoteRow
+  · exact ChecksInside.Reward.collectRow
 
 end Percolator
