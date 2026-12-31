@@ -267,7 +267,8 @@ not rounded. 0 for an account that is no portfolio of this DEX. -/
 def unrounded (c : Chain) (pid dex k p : Pubkey) : Rat :=
   if ¬ PortfolioOf c pid dex p then 0 else (((positions c p).filter (·.market = k)).map fun l =>
   (l.qty.toNat * FACTOR_ONE : Rat) / l.factor.toNat *
-    (((index (marketAt c k) l.side).toNat : Int) - l.entryK.toNat : Int) / (POS_SCALE.toNat * K_SCALE.toNat * PARTS)).sum
+    (((index (marketAt c k) l.side).toNat : Int) - l.entryK.toNat : Int) /
+      (POS_SCALE.toNat * K_SCALE.toNat * PARTS)).sum
 
 /-- `w` is what all holders together have won (negative: lost) at the price updates of market `k` on the way from `c` to
 `c'`. `ps` are all portfolios that hold a position in it on the way. If every contract had a holder, the gains and the
@@ -303,14 +304,14 @@ def shortBy (c : Chain) (l : Rec.Leg) : Nat := (-(booked c l)).toNat - l.lockedM
 def shortIn (c : Chain) (k p : Pubkey) : Nat := (((positions c p).filter (·.market = k)).map (shortBy c)).sum
 
 /-- **What others do never makes your position bigger.** A call without me leaves each of my positions with at most as
-many contracts as before, on the same side. Takeovers, closings and clearings can make it smaller, and so can a
-bankruptcy on my side, which takes the same share from everybody there.
+    many contracts as before, fraction and all, on the same side. Takeovers, closings and clearings can make it smaller,
+    and so can a bankruptcy on my side, which takes the same share from everybody there.
     A trade of my matcher or a takeover that leaves my position open costs at most a millionth of a contract beyond what
     it takes (`Trade`, sentence 2, and `TakeoverText.TakesWhatIsNeeded`). -/
 def NeverBigger : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
   CallWithout dep dex p c metas sg c' → PortfolioOf c dep.progId dex p →
   ∀ l' ∈ sided c' p, ∃ l ∈ sided c p, l.market = l'.market ∧ l.side = l'.side ∧
-    contracts l' (marketAt c' l'.market) ≤ contracts l (marketAt c l.market)
+    exactOn l'.side (marketAt c' l'.market) l' ≤ exactOn l.side (marketAt c l.market) l
 
 /-- **4a.** A bankruptcy buffer falls only by its key, or by no more than the positions in the call have lost beyond
     their own money, each portfolio counted once. Free money and other positions can only make that smaller. The same

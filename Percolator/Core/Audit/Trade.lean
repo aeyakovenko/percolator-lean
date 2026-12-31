@@ -96,8 +96,8 @@ def OnlyWhatFits (d : Deal) : Prop := ∀ f ∈ d.fills, f.Fits d.before ∧
 
 /-- 2. **Positions move by the quantity**, exactly, in every market. A position that a trade changes is written anew, in
 millionths of a contract: one that stays on its side loses at most a millionth. One that the trade takes all whole
-contracts of drops its rest, under one contract. A position left with less than one contract can be cleared by anybody
-at once (`ClearPosition`). -/
+contracts of drops its rest, under one contract. A bankruptcy can leave a position with less than one contract:
+anybody can clear it at once (`ClearPosition`). -/
 def PositionsMove (d : Deal) : Prop := ∀ f ∈ d.fills,
   position d.after f.buyer f.market = position d.before f.buyer f.market + f.qty ∧
   position d.after f.seller f.market = position d.before f.seller f.market - f.qty ∧
