@@ -122,11 +122,11 @@ import Percolator.Reward.Audit.StartEpoch
 import Percolator.Reward.Audit.Collect
 import Percolator.Reward.Audit.ClaimArrives
 import Percolator.Reward.Impl.StartEpoch
+import Percolator.Reward.Proofs.Market
 import Percolator.Reward.Proofs.StartEpochChecks
 import Percolator.Reward.Proofs.StartEpochRun
 import Percolator.Reward.Proofs.StartEpochPromises
 import Percolator.Reward.Proofs.StartEpochWitness
-import Percolator.Reward.Proofs.StartEpochAllowed
 import Percolator.Reward.Proofs.StartEpochWorks
 import Percolator.Reward.Proofs.StartEpochRealCore
 import Percolator.Reward.Proofs.ClaimArrives
