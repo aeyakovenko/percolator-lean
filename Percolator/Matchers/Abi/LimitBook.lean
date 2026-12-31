@@ -167,10 +167,10 @@ private def runLEntry (c : Chain) (ms : List TxAccMeta) (sg : List Pubkey)
       (b.quote 0).price == 1_000_000 && (b.quote 0).qty == 300 && (b.order 0).remaining == 200
   | none => false
 
--- Op 2 does not take an expired order: the clock is at slot 10.
+-- Op 2 does not take an expired order: the clock is at second 10, in slot 3.
 #guard
   let ctxA := mkLimitCtxWithSlot 0 LIMIT 0 0 NONE 1 1_000_000 0 500 5 0
-  let c := WitnessAuto.mkChain 10 [ctxA, mkLimitPflAcct, mkLimitSysvarIxAcct]
+  let c := WitnessAuto.mkChain 3 [ctxA, mkLimitPflAcct, mkLimitSysvarIxAcct] (unixTimestamp := 10)
   (runLEntry c lQuoteMetas [] (quoteIx1 77 300 1_000_000 500)).1 == noMatchingOrder
 
 -- Op 2 rejects wrong sysvar key.

@@ -4,6 +4,7 @@ import Percolator.Matchers.Proofs.LimitBookSteps
 set_option autoImplicit false
 
 namespace Percolator.LimitBook.Proofs
+open LeanSVM.Verify.Handler (ClockNow)
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler Percolator Percolator.LimitBook Percolator.LimitBook.Audit
 
 /-- A linked order names a different live order of the same market that names it back. -/
@@ -186,11 +187,11 @@ theorem filled_mutual (now : UInt64) (s : Orders) (i : Nat) (small : i < 8) (q :
       refine ⟨?_, ?_, rfl⟩ <;> simp
     · exact ⟨rfl, rfl, rfl⟩
 
-theorem answers_mutual (now : UInt64) : ∀ (rows : List MatcherRow) (answers : List LimitBook.Quote) (s s' : Orders),
+theorem answers_mutual (now : ClockNow) : ∀ (rows : List MatcherRow) (answers : List LimitBook.Quote) (s s' : Orders),
     Answers now s rows answers s' → Mutual s → Mutual s'
   | [], [], _, _, same, m => same ▸ m
   | _ :: os, _ :: as, s, s', ⟨mid, ⟨_, _, _, i, small, eligible, _, _, _, after⟩, more⟩, m =>
-    answers_mutual now os as mid s' more (after ▸ filled_mutual now s i small _ eligible.1 m)
+    answers_mutual now os as mid s' more (after ▸ filled_mutual now.slot s i small _ eligible.1 m)
   | [], _ :: _, _, _, no, _ => no.elim
   | _ :: _, [], _, _, no, _ => no.elim
 

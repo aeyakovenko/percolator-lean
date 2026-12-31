@@ -16,7 +16,8 @@ open LeanSVM LeanSVM.Verify Percolator
 def initEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry (fun _ => initHandler) getClockSlot PErr.aliasedAccounts input
 def quoteEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry quoteSteps getClockSlot PErr.aliasedAccounts input
+  dsl_entry (fun now : Handler.ClockNow => quoteSteps now.unixTime now.slot)
+      Handler.getClockNow PErr.aliasedAccounts input
 def cancelEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry (fun _ => cancelHandler) getClockSlot PErr.aliasedAccounts input
 def cancelAllEntry (input : Ptr) : SolanaM Unit :=

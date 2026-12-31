@@ -23,7 +23,7 @@ open Percolator.LimitBook.Audit in
 /-- Every sentence of the Limit order book. -/
 def LimitBookPromises : Prop :=
   OnlySixCalls ∧ EmptyRefused ∧ AccountCounts ∧ OnlyIf ∧ Effects ∧ Works ∧ QuoteWorks ∧ QuoteGoodAnswer ∧ SomeQuote ∧
-  LimitAndSize ∧ LinksAreMutual ∧ OwnerStays ∧ NeverGrows ∧ NeverBeyondSize ∧ MarketOrderPrice
+  LimitAndSize ∧ NeverAfterItsTime ∧ LinksAreMutual ∧ OwnerStays ∧ NeverGrows ∧ NeverBeyondSize ∧ MarketOrderPrice
 
 /-- Master security bundle across both companion matchers. -/
 def MatchersAllPromises : Prop :=

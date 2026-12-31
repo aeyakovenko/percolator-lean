@@ -16,8 +16,8 @@ theorem side_iff (x y : UInt8) : ((x != 0) != (y != 0)) = true ↔ (x ≠ 0) ≠
   rw [hx, hy]
   cases (x != 0) <;> cases (y != 0) <;> decide
 
-theorem openQ_iff (now : UInt64) (r : Order) (a : MatcherRow) : openQ now r a = true ↔
-    r.active ≠ 0 ∧ r.market = a.marketId ∧ r.remaining ≠ 0 ∧ (r.expiry = 0 ∨ now ≤ r.expiry) ∧
+theorem openQ_iff (time : UInt64) (r : Order) (a : MatcherRow) : openQ time r a = true ↔
+    r.active ≠ 0 ∧ r.market = a.marketId ∧ r.remaining ≠ 0 ∧ (r.expiry = 0 ∨ time ≤ r.expiry) ∧
     (r.buys ≠ 0) ≠ (a.takerBuys ≠ 0) ∧
     (r.flags &&& REDUCE_ONLY ≠ 0 → a.makerSide = (if r.buys ≠ 0 then SIDE_SHORT else SIDE_LONG)) ∧
     a.oldPrice = 0 ∧
@@ -123,12 +123,13 @@ theorem mostFor_ne {now : UInt64} {r : Order} {a : MatcherRow} {p : Nat} (left :
   · exact nonzero
 
 /-- The check of the model is the promise's `CanAnswer`. -/
-theorem gateQ_iff {now : UInt64} {r : Order} {a : MatcherRow} {v : UInt64} (h : gateQ now r a = .ok v) (p : Nat) :
-    CanAnswer now r a p ↔ v.toNat = p ∧ v ≠ 0 := by
-  have opened := openQ_iff now r a
+theorem gateQ_iff {now time : UInt64} {r : Order} {a : MatcherRow} {v : UInt64} (h : gateQ now time r a = .ok v)
+    (p : Nat) :
+    CanAnswer ⟨now, time⟩ r a p ↔ v.toNat = p ∧ v ≠ 0 := by
+  have opened := openQ_iff time r a
   have zero : ∀ x : UInt64, (x = 0) = (x.toNat = 0) := fun x => propext UInt64.toNat_inj.symm
   unfold gateQ at h
-  cases isOpen : openQ now r a
+  cases isOpen : openQ time r a
   · simp only [isOpen, Bool.not_false, ↓reduceIte, Except.ok.injEq] at h
     subst h
     refine iff_of_false (fun c => ?_) (fun c => c.2 rfl)
@@ -144,7 +145,7 @@ theorem gateQ_iff {now : UInt64} {r : Order} {a : MatcherRow} {v : UInt64} (h : 
   change (if (price == 0 || decide (price > MAX_PRICE)) = true then _ else _) = _ at h
   have inRange : ∀ p, 0 < p → p ≤ MAX_PRICE.toNat → Audit.Price now r a.mark a.bandBps p → price.toNat = p :=
     fun p a b c => (price_iff priced p a b).mp c
-  have out_ : (price == 0 || decide (price > MAX_PRICE)) = true → ¬CanAnswer now r a p := by
+  have out_ : (price == 0 || decide (price > MAX_PRICE)) = true → ¬CanAnswer ⟨now, time⟩ r a p := by
     intro out c
     have pos : 0 < p := c.2.2.2.2.2.2.2.2.2.1
     have most : p ≤ MAX_PRICE.toNat := c.2.2.2.2.2.2.2.2.2.2.1
@@ -236,10 +237,10 @@ theorem gateQ_iff {now : UInt64} {r : Order} {a : MatcherRow} {v : UInt64} (h : 
     exact ⟨c1, c2, c3, c4, c5, closes, c7, c8, meets, positive, bounded, within, whole, slice⟩
 
 /-- One row. `s` is the orders as the promise has them so far. -/
-theorem answer_quote (now : UInt64) (a : MatcherRow) (book new : ByteArray) (j : Nat) (small : j < 8)
+theorem answer_quote (now time : UInt64) (a : MatcherRow) (book new : ByteArray) (j : Nat) (small : j < 8)
     (size : book.size = 896) (s : Orders) (agree : ∀ n < 8, (view book).order n = s n)
-    (ran : answerQ now a (16 + 16 * UInt64.ofNat j) book = .ok new) :
-    ∃ q s', Answer now s a q s' ∧ new.size = 896 ∧ (∀ n < 8, (view new).order n = s' n) ∧
+    (ran : answerQ now time a (16 + 16 * UInt64.ofNat j) book = .ok new) :
+    ∃ q s', Answer ⟨now, time⟩ s a q s' ∧ new.size = 896 ∧ (∀ n < 8, (view new).order n = s' n) ∧
       (∀ n < 8, (view new).quote n = if n = j then q else (view book).quote n) ∧
       byteArrayReadU32 new 0 = byteArrayReadU32 book 0 ∧ (view new).head = (view book).head := by
   unfold answerQ at ran
@@ -253,7 +254,7 @@ theorem answer_quote (now : UInt64) (a : MatcherRow) (book new : ByteArray) (j :
   have asked := formed.2.1
   -- the eight orders, as the promise has them
   have at_ : ∀ n < 8, Order.readBytesAt book (orderAt (UInt64.ofNat n)) = s n := fun n hn => agree n hn
-  cases found : bestE a.takerBuys (fun n => gateQ now (Order.readBytesAt book (orderAt (UInt64.ofNat n))) a) 8 with
+  cases found : bestE a.takerBuys (fun n => gateQ now time (Order.readBytesAt book (orderAt (UInt64.ofNat n))) a) 8 with
   | error e => rw [found] at ran; cases ran
   | ok best =>
   obtain ⟨all, which⟩ := bestE_isBest _ _ _ _ found
@@ -270,8 +271,8 @@ theorem answer_quote (now : UInt64) (a : MatcherRow) (book new : ByteArray) (j :
   obtain ⟨i, idef⟩ : ∃ i, UInt64.ofNat best.1 = i := ⟨_, rfl⟩
   simp only [idef] at ran iNat
   rw [← iNat] at i8 gate least
-  have gate : gateQ now (Order.readBytesAt book (orderAt i)) a = .ok best.2 := by
-    change gateQ now (Order.readBytesAt book (orderAt (UInt64.ofNat i.toNat))) a = .ok best.2 at gate
+  have gate : gateQ now time (Order.readBytesAt book (orderAt i)) a = .ok best.2 := by
+    change gateQ now time (Order.readBytesAt book (orderAt (UInt64.ofNat i.toNat))) a = .ok best.2 at gate
     rw [UInt64.ofNat_toNat] at gate
     exact gate
   have i_lt : i < 8 := UInt64.lt_iff_toNat_lt.mpr i8
@@ -293,7 +294,7 @@ theorem answer_quote (now : UInt64) (a : MatcherRow) (book new : ByteArray) (j :
     change _ = Order.readBytesAt book (orderAt (UInt64.ofNat _))
     rw [UInt64.ofNat_toNat]
   rw [t_] at ran
-  have eligible : CanAnswer now (s i.toNat) a best.2.toNat := (gateQ_iff gate _).mpr ⟨rfl, none⟩
+  have eligible : CanAnswer ⟨now, time⟩ (s i.toNat) a best.2.toNat := (gateQ_iff gate _).mpr ⟨rfl, none⟩
   have gives : capQ (s i.toNat) a ≠ 0 := by
     obtain ⟨_, _, rem, _, _, reduce, _, _, price_, _, _, _, whole, slice⟩ := eligible
     exact (capQ_ne _ a).mpr ⟨mostFor_ne rem price_ reduce, whole, slice⟩
@@ -354,7 +355,7 @@ theorem answer_quote (now : UInt64) (a : MatcherRow) (book new : ByteArray) (j :
   · refine ⟨formed.1, formed.2.1, formed.2.2, i.toNat, i8, price_.symm ▸ eligible, fun m hm p c => ?_, qty_,
       qtyNonzero, rfl⟩
     obtain ⟨w, gate'⟩ := all m hm
-    have asked_ : gateQ now (s m) a = .ok w := by
+    have asked_ : gateQ now time (s m) a = .ok w := by
       rw [← at_ m hm]
       exact gate'
     obtain ⟨value, nonzero⟩ := (gateQ_iff asked_ p).mp c
@@ -381,11 +382,11 @@ theorem answer_quote (now : UInt64) (a : MatcherRow) (book new : ByteArray) (j :
     exact at_
 
 /-- The rows of one request, one after the other. -/
-theorem answers_from (now : UInt64) (ix : ByteArray) : ∀ (count start : Nat) (book new : ByteArray),
+theorem answers_from (now time : UInt64) (ix : ByteArray) : ∀ (count start : Nat) (book new : ByteArray),
     start + count ≤ 8 → book.size = 896 → ∀ s : Orders, (∀ n < 8, (view book).order n = s n) →
     (List.range' start count).foldlM
-      (fun t j => answerQ now (MatcherRequest.row ix j) (16 + 16 * UInt64.ofNat j) t) book = .ok new →
-    ∃ quotes s', Answers now s ((List.range' start count).map (MatcherRequest.row ix)) quotes s' ∧
+      (fun t j => answerQ now time (MatcherRequest.row ix j) (16 + 16 * UInt64.ofNat j) t) book = .ok new →
+    ∃ quotes s', Answers ⟨now, time⟩ s ((List.range' start count).map (MatcherRequest.row ix)) quotes s' ∧
       (∀ n < 8, (view new).order n = s' n) ∧
       (∀ j < count, quotes[j]? = some ((view new).quote (start + j))) ∧
       (∀ j < 8, j < start ∨ start + count ≤ j → (view new).quote j = (view book).quote j) ∧
@@ -400,12 +401,12 @@ theorem answers_from (now : UInt64) (ix : ByteArray) : ∀ (count start : Nat) (
   | succ count ih =>
     intro start book new inside size s agree ran
     rw [List.range'_succ, List.foldlM_cons] at ran
-    cases one : answerQ now (MatcherRequest.row ix start) (16 + 16 * UInt64.ofNat start) book with
+    cases one : answerQ now time (MatcherRequest.row ix start) (16 + 16 * UInt64.ofNat start) book with
     | error e => rw [one] at ran; cases ran
     | ok mid =>
     rw [one] at ran
     obtain ⟨a, s1, first, midSize, orders, quotes, marker, head⟩ :=
-      answer_quote now _ book mid start (by omega) size s agree one
+      answer_quote now time _ book mid start (by omega) size s agree one
     obtain ⟨rest, s', more, orders', quotes', kept, marker', head', size'⟩ :=
       ih (start + 1) mid new (by omega) midSize s1 orders ran
     refine ⟨a :: rest, s', ?_, orders', fun j hj => ?_, fun j hj away => ?_, marker'.trans marker,

@@ -24,8 +24,13 @@ Spoken of `Percolator.LimitBook.entry`, the program's six operations.
    quotes together. This holds whatever the request says. The taker's own limit is not in the request: Core does not
    pass it on, but a matcher can read it in the instructions sysvar, where the taker's instruction stands. Core still
    refuses every quote that is worse than it.
-6. Expiry and TWAP interval are checked against Solana's clock. Trigger and the price of an order without a limit
-   hold for the mark and the band IN THE REQUEST. They are as good as what Percolator's Core writes there.
+6. An order never trades after the time you set. `expiry` is a time in seconds of Unix time, or 0 for no end. A quote
+   fills an order only while Solana's clock shows that second or an earlier one (`NeverAfterItsTime`). A fill of an
+   order can still cut its linked partner, also one past its time: that is no trade of the partner.
+   WARNING: this is the chain's clock, not your watch. After a halt of the chain it can be hours behind, and until it
+   has caught up an order can still trade.
+   The interval of a TWAP order is in slots, so a halt does not count for it. Trigger and the price of an order without
+   a limit hold for the mark and the band IN THE REQUEST. They are as good as what Percolator's Core writes there.
 7. A TWAP order is taken only by a row that takes the whole slice, so nobody can restart its waiting time with a
    small fill. An all-or-nothing order is taken whole.
 8. Each row is answered by ONE order: of all that can, the one with the best price for the taker, at equal prices the
@@ -55,7 +60,7 @@ Limits of the statements:
 set_option autoImplicit false
 
 namespace Percolator.LimitBook.Audit
-open LeanSVM LeanSVM.Math LeanSVM.Verify Percolator Percolator.LimitBook
+open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.Handler Percolator Percolator.LimitBook
 
 def IsBook (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid 896 Head.marker
 
@@ -190,6 +195,9 @@ def Quoting.number (d : Quoting) : UInt64 := byteArrayReadU64 d.ix MatcherHead.n
 /-- The rows that Percolator asks. -/
 def Quoting.rows (d : Quoting) : List MatcherRow := (List.range d.count).map (MatcherRequest.row d.ix)
 
+/-- What the quote sees of Solana's clock: the slot and the Unix time. -/
+def Quoting.clock (d : Quoting) : ClockNow := ⟨d.c.slot, d.c.unixTimestamp⟩
+
 /-- What the instructions account says about the transaction's running TOP-LEVEL instruction: the program is
 `prog`, it is `TradeWithMatcher`, and it names `dex`, the maker's `portfolio` and `bookKey` at accounts 0, 3 and 5. -/
 def CallerIs (sys : ByteArray) (prog dex portfolio bookKey : Pubkey) : Prop :=
@@ -221,12 +229,12 @@ def Quoting.FromPercolator (d : Quoting) : Prop :=
 def Quoting.Allowed (d : Quoting) : Prop :=
   d.metas.length = QuotingAcc.count ∧ d.Distinct ∧ 1 ≤ d.count ∧ d.count ≤ 8 ∧ 16 + d.count * 48 ≤ d.ix.size ∧
   d.book.writable ∧ IsBook d.book.old d.pid ∧ d.FromPercolator ∧
-  ∃ quotes s', Answers d.c.slot (view d.book.old.data).order d.rows quotes s'
+  ∃ quotes s', Answers d.clock (view d.book.old.data).order d.rows quotes s'
 
 def Quoting.Effect (d : Quoting) : Prop :=
   let old := view d.book.old.data
   let new := view d.book.new.data
-  ∃ quotes s', Answers d.c.slot old.order d.rows quotes s' ∧
+  ∃ quotes s', Answers d.clock old.order d.rows quotes s' ∧
     byteArrayReadU32 d.book.new.data 0 = Head.marker ∧
     new.head = { old.head with status := 0, seq := d.number } ∧ (∀ i < 8, new.order i = s' i) ∧
     (∀ j < d.count, quotes[j]? = some (new.quote j)) ∧ (∀ j < 8, d.count ≤ j → new.quote j = old.quote j)
@@ -300,6 +308,24 @@ def Attributes (d : Quoting) (slot : Nat → Nat) : Prop :=
 
 def LimitAndSize : Prop := ∀ d : Quoting, d.ok → ∃ slot, Attributes d slot
 
+/-- The orders after are the orders before with one fill for each row, one after the other: each of an order whose
+time has not passed, at its price (`filled` also cuts its linked partner). -/
+def FilledInTime (now : ClockNow) : Orders → List MatcherRow → List LimitBook.Quote → Orders → Prop
+  | s, [], [], s' => s' = s
+  | s, a :: rows, q :: quotes, s' => ∃ i < 8, InTime now.unixTime (s i) ∧
+      Price now.slot (s i) a.mark a.bandBps q.price.toNat ∧ q.qty ≠ 0 ∧
+      FilledInTime now (filled now.slot s i q.qty) rows quotes s'
+  | _, _, _, _ => False
+
+/-- A quote changes orders only by filling orders in time. So an order past its time stays as it was, unless an order
+in time that names it as its linked partner was filled. -/
+def NeverAfterItsTime : Prop := ∀ d : Quoting, d.ok →
+  let old := (view d.book.old.data).order
+  let new := view d.book.new.data
+  (∃ s', FilledInTime d.clock old d.rows ((List.range d.count).map new.quote) s' ∧ ∀ k < 8, new.order k = s' k) ∧
+  ∀ k < 8, ¬InTime d.c.unixTimestamp (old k) → new.order k = old k ∨
+    ∃ i < 8, InTime d.c.unixTimestamp (old i) ∧ (old i).link.toNat = k ∧ (new.order i).remaining < (old i).remaining
+
 /-- Links are mutual: a linked order names a different live order of the same market that names it back. So a fill
 of a linked order can only cut its partner. -/
 def LinksAreMutual : Prop := ∀ (dep : Deployment) (c : Chain), Reached entry dep c → ∀ k : Pubkey,
@@ -349,7 +375,7 @@ def NeverBeyondSize : Prop := ∀ (dep : Deployment) (c c' : Chain) (k : Pubkey)
 /-- For the time, mark and band in the request: an order without a limit price trades within its slippage of the
 mark and within the market's band.
 Trailing and TWAP orders trade at the mark. -/
-def MarketOrderPrice : Prop := ∀ (now : UInt64) (r : Order) (a : MatcherRow) (p : Nat), 0 < a.mark →
+def MarketOrderPrice : Prop := ∀ (now : ClockNow) (r : Order) (a : MatcherRow) (p : Nat), 0 < a.mark →
   CanAnswer now r a p → r.limit = 0 →
   let off := (p - a.mark.toNat) + (a.mark.toNat - p)
   off ≤ bps a.mark a.bandBps ∧

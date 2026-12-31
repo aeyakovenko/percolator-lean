@@ -4,6 +4,7 @@ import Percolator.Matchers.Proofs.LimitHistory
 set_option autoImplicit false
 
 namespace Percolator.LimitBook.Proofs
+open LeanSVM.Verify.Handler (ClockNow)
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.VerifiedHandler Percolator Percolator.LimitBook Percolator.LimitBook.Audit
 
 theorem onlySixCalls : Audit.OnlySixCalls := by
@@ -25,7 +26,7 @@ theorem emptyRefused : Audit.EmptyRefused := by
 theorem marketOrderPrice : Audit.MarketOrderPrice := by
   intro now r a p positive eligible none off
   have mark : 0 < a.mark.toNat := UInt64.lt_iff_toNat_lt.mp positive
-  have price : Price now r a.mark a.bandBps p := eligible.2.2.2.2.2.2.2.2.1
+  have price : Price now.slot r a.mark a.bandBps p := eligible.2.2.2.2.2.2.2.2.1
   -- the raw price is within `slip` of the mark
   have within : ∀ (buys : Bool) (slip : Nat),
       p = marketPrice buys a.mark r.limit slip →
@@ -215,9 +216,10 @@ theorem price_within (now : UInt64) (r : Order) (mark band : UInt64) (p : Nat) (
   · exact market _ price.2.2.2
 
 /-- One row takes from one order, within its terms. -/
-theorem answer_takes (now : UInt64) (s s' : Orders) (a : MatcherRow) (q : LimitBook.Quote)
+theorem answer_takes (now : ClockNow) (s s' : Orders) (a : MatcherRow) (q : LimitBook.Quote)
     (one : Answer now s a q s') :
-    ∃ i < 8, Within (s i) q ∧ Shrinks s s' ∧ q.qty.toNat + (s' i).remaining.toNat = (s i).remaining.toNat := by
+    ∃ i < 8, CanAnswer now (s i) a q.price.toNat ∧ Within (s i) q ∧ Shrinks s s' ∧
+      q.qty.toNat + (s' i).remaining.toNat = (s i).remaining.toNat ∧ s' = Audit.filled now.slot s i q.qty := by
   obtain ⟨-, -, -, i, small, eligible, -, qty, nonzero, after⟩ := one
   have capped : mostFor (s i) a ≤ (s i).remaining := by
     have whole : cap (s i) ≤ (s i).remaining := by
@@ -237,11 +239,11 @@ theorem answer_takes (now : UInt64) (s s' : Orders) (a : MatcherRow) (q : LimitB
     rw [qty]
     refine UInt64.le_trans ?_ capped
     exact min_le_right' _ _
-  obtain ⟨shrinks, left⟩ := filled_shrinks now s i q.qty enough
+  obtain ⟨shrinks, left⟩ := filled_shrinks now.slot s i q.qty enough
   have positive : 0 < q.price.toNat := eligible.2.2.2.2.2.2.2.2.2.1
-  refine ⟨i, small, ⟨eligible.1, ?_, fun limited => ?_⟩, after ▸ shrinks, ?_⟩
+  refine ⟨i, small, eligible, ⟨eligible.1, ?_, fun limited => ?_⟩, after ▸ shrinks, ?_, after⟩
   · exact UInt64.pos_iff_ne_zero.mpr nonzero
-  · have := price_within now (s i) a.mark a.bandBps _ positive eligible.2.2.2.2.2.2.2.2.1 limited
+  · have := price_within now.slot (s i) a.mark a.bandBps _ positive eligible.2.2.2.2.2.2.2.2.1 limited
     split
     · next buys =>
       rw [ite_eq_left buys] at this
@@ -257,22 +259,22 @@ theorem answer_takes (now : UInt64) (s s' : Orders) (a : MatcherRow) (q : LimitB
 def takenFrom (answers : List LimitBook.Quote) (slots : List Nat) (i : Nat) : Nat :=
   (((answers.zip slots).filter (·.2 = i)).map (·.1.qty.toNat)).sum
 
-theorem answers_take (now : UInt64) : ∀ (rows : List MatcherRow) (answers : List LimitBook.Quote) (s s' : Orders),
+theorem answers_take (now : ClockNow) : ∀ (rows : List MatcherRow) (answers : List LimitBook.Quote) (s s' : Orders),
     Answers now s rows answers s' → ∃ slots : List Nat, slots.length = answers.length ∧
-      (∀ x ∈ answers.zip slots, x.2 < 8 ∧ Within (s x.2) x.1) ∧ Shrinks s s' ∧
+      (∀ x ∈ answers.zip slots, x.2 < 8 ∧ InTime now.unixTime (s x.2) ∧ Within (s x.2) x.1) ∧ Shrinks s s' ∧
       ∀ i, takenFrom answers slots i + (s' i).remaining.toNat ≤ (s i).remaining.toNat
   | [], [], s, s', same => by
     subst same
     exact ⟨[], rfl, (fun _ m => nomatch m), Shrinks.refl _, fun i => by simp [takenFrom]⟩
   | _ :: os, a :: as, s, s', ⟨mid, one, more⟩ => by
-    obtain ⟨i, small, within, first, took⟩ := answer_takes now s mid _ a one
+    obtain ⟨i, small, can, within, first, took, -⟩ := answer_takes now s mid _ a one
     obtain ⟨slots, length, each, rest, sums⟩ := answers_take now os as mid s' more
     refine ⟨i :: slots, congrArg (· + 1) length, fun x member => ?_, first.trans rest, fun k => ?_⟩
     · rcases List.mem_cons.mp member with rfl | member
-      · exact ⟨small, within⟩
-      obtain ⟨lt, live, positive, price⟩ := each x member
-      obtain ⟨-, buys, -, limit, -, -, -, -, alive, -, -⟩ := first x.2
-      refine ⟨lt, alive live, positive, fun limited => ?_⟩
+      · exact ⟨small, can.2.2.2.1, within⟩
+      obtain ⟨lt, inTime, live, positive, price⟩ := each x member
+      obtain ⟨-, buys, -, limit, expiry, -, -, -, alive, -, -⟩ := first x.2
+      refine ⟨lt, by unfold InTime at inTime ⊢; rwa [expiry] at inTime, alive live, positive, fun limited => ?_⟩
       rw [← buys, ← limit]
       exact price (limit.symm ▸ limited)
     · have tail := sums k
@@ -288,7 +290,7 @@ theorem answers_take (now : UInt64) : ∀ (rows : List MatcherRow) (answers : Li
   | [], _ :: _, _, _, no => no.elim
   | _ :: _, [], _, _, no => no.elim
 
-theorem answers_length (now : UInt64) : ∀ (rows : List MatcherRow) (answers : List LimitBook.Quote) (s s' : Orders),
+theorem answers_length (now : ClockNow) : ∀ (rows : List MatcherRow) (answers : List LimitBook.Quote) (s s' : Orders),
     Answers now s rows answers s' → answers.length = rows.length
   | [], [], _, _, _ => rfl
   | _ :: os, _ :: as, _, _, ⟨mid, _, more⟩ => congrArg (· + 1) (answers_length now os as mid _ more)
@@ -315,16 +317,110 @@ theorem limitAndSize : Audit.LimitAndSize := by
       (List.range d.count).map fun j => ((view d.book.new.data).quote j, slots.getD j 0) := by
     conv => lhs; rw [listed, picked]
     rw [List.zip_map']
+  have of_row : ∀ j < d.count, ((view d.book.new.data).quote j, slots.getD j 0) ∈ answers.zip slots :=
+    fun j small => pairs ▸ List.mem_map.mpr ⟨j, List.mem_range.mpr small, rfl⟩
   refine ⟨fun j => slots.getD j 0, fun j small => ?_, fun i small => ?_⟩
-  · exact each _ (pairs ▸ List.mem_map.mpr ⟨j, List.mem_range.mpr small, rfl⟩)
+  · exact ⟨(each _ (of_row j small)).1, (each _ (of_row j small)).2.2⟩
   · have := sums i
     unfold takenFrom at this
     rw [pairs, List.filter_map, List.map_map] at this
     rw [orders i small]
     exact this
 
+/-! ### Orders past their time -/
+
+/-- A fill writes the order it takes and that order's linked partner, and no link is ever made. -/
+theorem filled_links (now : UInt64) (s : Orders) (i : Nat) (q : UInt64) :
+    (∀ k, k ≠ i → k ≠ (s i).link.toNat → Audit.filled now s i q k = s k) ∧
+    ∀ k, (Audit.filled now s i q k).link = (s k).link ∨ (Audit.filled now s i q k).link = NONE := by
+  have kept : ∀ (c : Prop) [Decidable c] (x : UInt8), (if c then NONE else x) = x ∨ (if c then NONE else x) = NONE := by
+    intro c _ x
+    split
+    · exact .inr rfl
+    · exact .inl rfl
+  unfold Audit.filled
+  dsimp only
+  constructor
+  · intro k hi hj
+    repeat' split
+    all_goals simp [Audit.set, hi, hj]
+  · intro k
+    repeat' split
+    all_goals
+      simp only [Audit.set]
+      repeat' split
+      all_goals try subst_vars
+      all_goals try dsimp only
+      all_goals first
+        | exact .inr rfl
+        | exact .inl rfl
+        | exact kept _ _
+        | (exfalso; simp_all)
+
+/-- What the quote leaves of an order past its time. -/
+def PastKept (time : UInt64) (s s' : Orders) : Prop :=
+  ∀ k < 8, ¬InTime time (s k) → s' k = s k ∨
+    ∃ i < 8, InTime time (s i) ∧ (s i).link.toNat = k ∧ (s' i).remaining < (s i).remaining
+
+theorem answers_in_time (now : ClockNow) : ∀ (rows : List MatcherRow) (answers : List LimitBook.Quote) (s s' : Orders),
+    Answers now s rows answers s' → Audit.FilledInTime now s rows answers s' ∧ PastKept now.unixTime s s'
+  | [], [], s, s', same => by
+    subst same
+    exact ⟨rfl, fun _ _ _ => .inl rfl⟩
+  | _ :: os, a :: as, s, s', ⟨mid, one, more⟩ => by
+    obtain ⟨filledRest, kept⟩ := answers_in_time now os as mid s' more
+    obtain ⟨i, small, can, within, shrinks, took, after⟩ := answer_takes now s mid _ a one
+    obtain ⟨-, -, -, later, -⟩ := answers_take now os as mid s' more
+    have inTime : InTime now.unixTime (s i) := can.2.2.2.1
+    have some_ : a.qty ≠ 0 := UInt64.pos_iff_ne_zero.mp within.2.1
+    have timely : ∀ n, InTime now.unixTime (mid n) ↔ InTime now.unixTime (s n) := fun n => by
+      obtain ⟨-, -, -, -, expiry, -⟩ := shrinks n
+      unfold InTime
+      rw [expiry]
+    refine ⟨⟨i, small, inTime, can.2.2.2.2.2.2.2.2.1, some_, after ▸ filledRest⟩, fun k lt past => ?_⟩
+    obtain ⟨others, links⟩ := filled_links now.slot s i a.qty
+    rw [← after] at others links
+    have took_ : (mid i).remaining.toNat < (s i).remaining.toNat := by
+      have : 0 < a.qty.toNat := UInt64.lt_iff_toNat_lt.mp within.2.1
+      omega
+    rcases kept k lt (fun t => past ((timely k).mp t)) with same | ⟨j, few, jTime, names, less⟩
+    · by_cases untouched : mid k = s k
+      · exact .inl (same.trans untouched)
+      have partner : k = (s i).link.toNat :=
+        Classical.byContradiction fun no => untouched (others k (fun e => past (e ▸ inTime)) no)
+      have rest := UInt64.le_iff_toNat_le.mp (later i).2.2.2.2.2.2.2.1
+      exact .inr ⟨i, small, inTime, partner.symm, UInt64.lt_iff_toNat_lt.mpr (by omega)⟩
+    · refine .inr ⟨j, few, (timely j).mp jTime, ?_, ?_⟩
+      · rcases links j with same | none_
+        · rw [← same]; exact names
+        · rw [none_] at names
+          exact absurd (names ▸ lt) (by decide)
+      · have one := UInt64.lt_iff_toNat_lt.mp less
+        have two := UInt64.le_iff_toNat_le.mp (shrinks j).2.2.2.2.2.2.2.1
+        exact UInt64.lt_iff_toNat_lt.mpr (by omega)
+  | [], _ :: _, _, _, no => no.elim
+  | _ :: _, [], _, _, no => no.elim
+
+theorem neverAfterItsTime : Audit.NeverAfterItsTime := by
+  intro d ok
+  obtain ⟨-, ⟨answers, s', promised, -, -, orders, quotes, -⟩, -⟩ := quote_both d ok
+  have many : answers.length = d.count := by
+    rw [answers_length _ _ _ _ _ promised]
+    simp [Audit.Quoting.rows]
+  have listed : answers = (List.range d.count).map (view d.book.new.data).quote := by
+    refine List.ext_getElem? fun j => ?_
+    by_cases small : j < d.count
+    · rw [quotes j small, List.getElem?_map, List.getElem?_range small]
+      rfl
+    · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by simp; omega)]
+  obtain ⟨fills, kept⟩ := answers_in_time _ _ _ _ _ promised
+  refine ⟨⟨s', listed ▸ fills, orders⟩, fun k small past => ?_⟩
+  rcases kept k small past with same | ⟨i, few, inTime, names, less⟩
+  · exact .inl ((orders k small).trans same)
+  · exact .inr ⟨i, few, inTime, names, by rw [orders i few]; exact less⟩
+
 /-- The quantity and price that one row gets are ones Percolator accepts. -/
-theorem answers_good (now : UInt64) : ∀ (rows : List MatcherRow) (quotes : List LimitBook.Quote) (s s' : Orders),
+theorem answers_good (now : ClockNow) : ∀ (rows : List MatcherRow) (quotes : List LimitBook.Quote) (s s' : Orders),
     Answers now s rows quotes s' → ∀ (j : Nat) (a : MatcherRow) (q : LimitBook.Quote), rows[j]? = some a →
       quotes[j]? = some q → 0 < q.price ∧ q.price ≤ MAX_PRICE ∧ 0 < q.qty ∧ q.qty ≤ a.qty
   | [], [], _, _, _, _, _, _, row, _ => nomatch row

@@ -6,6 +6,7 @@ import Percolator.Matchers.Proofs.LimitQuoteWorks
 set_option autoImplicit false
 
 namespace Percolator.LimitBook.Proofs
+open LeanSVM.Verify.Handler (ClockNow)
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.VerifiedHandler
 open LeanSVM.Verify.HandlerContract Percolator Percolator.LimitBook Percolator.LimitBook.Audit
 open Percolator.Declared
@@ -46,11 +47,11 @@ theorem set_safe (s : Orders) (i : Nat) (o : Order) (safe : SafeOrders s)
   · exact good
   · exact safe n hn
 
-theorem answers_safe (now : UInt64) : ∀ (rows : List MatcherRow) (answers : List LimitBook.Quote) (s s' : Orders),
+theorem answers_safe (now : ClockNow) : ∀ (rows : List MatcherRow) (answers : List LimitBook.Quote) (s s' : Orders),
     Answers now s rows answers s' → SafeOrders s → SafeOrders s'
   | [], [], _, _, same, safe => same ▸ safe
   | _ :: os, _ :: as, s, s', ⟨mid, ⟨_, _, _, i, small, _, _, _, _, after⟩, more⟩, safe =>
-    answers_safe now os as mid s' more (after ▸ filled_safe now s i _ safe small)
+    answers_safe now os as mid s' more (after ▸ filled_safe now.slot s i _ safe small)
   | [], _ :: _, _, _, no, _ => no.elim
   | _ :: _, [], _, _, no, _ => no.elim
 

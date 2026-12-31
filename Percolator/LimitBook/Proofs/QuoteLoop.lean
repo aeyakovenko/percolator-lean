@@ -119,12 +119,32 @@ theorem enc_slot (takerBuys : UInt8) (b : Nat × UInt64) (some_ : b.2 ≠ 0) (sl
 
 /-! ## The search -/
 
-theorem gateQ_le {now : UInt64} {r : Order} {a : MatcherRow} {v : UInt64} (h : gateQ now r a = .ok v) :
+theorem gateQ_le {now time : UInt64} {r : Order} {a : MatcherRow} {v : UInt64} (h : gateQ now time r a = .ok v) :
     v ≤ MAX_PRICE := by
   by_cases zero : v = 0
   · subst zero; decide
   have can := (gateQ_iff h v.toNat).mpr ⟨rfl, zero⟩
   exact UInt64.le_iff_toNat_le.mpr can.2.2.2.2.2.2.2.2.2.2.1
+
+/-- The price of an order that passed the check: what the fill asks for again. -/
+theorem gateQ_price {now time : UInt64} {r : Order} {a : MatcherRow} {v : UInt64} (h : gateQ now time r a = .ok v)
+    (some_ : v ≠ 0) : priceE now r a.mark a.bandBps = .ok v := by
+  unfold gateQ at h
+  cases isOpen : openQ time r a
+  · simp only [isOpen, Bool.not_false, ↓reduceIte, Except.ok.injEq] at h
+    exact absurd h.symm some_
+  simp only [isOpen, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind, Pure.pure,
+    Except.pure] at h
+  cases priced : priceE now r a.mark a.bandBps with
+  | error e => rw [priced] at h; cases h
+  | ok price =>
+    rw [priced] at h
+    dsimp only at h
+    repeat' split at h
+    all_goals first
+      | exact absurd (Except.ok.inj h).symm some_
+      | exact congrArg Except.ok (Except.ok.inj h)
+      | cases h
 
 theorem bestE_error (takerBuys : UInt8) (price : Nat → Except UInt64 UInt64) (n m : Nat) (e : UInt64) (le : n ≤ m)
     (h : bestE takerBuys price n = .error e) : bestE takerBuys price m = .error e := by
@@ -136,20 +156,20 @@ section one
 variable {s : SvmState} {d item : Ptr} {book : ByteArray} {row : MatcherRow}
 
 /-- What slot `n` of the book says to the row. -/
-def says (now : UInt64) (book : ByteArray) (row : MatcherRow) (n : Nat) : Except UInt64 UInt64 :=
-  gateQ now (Order.readBytesAt book (orderAt (UInt64.ofNat n))) row
+def says (now time : UInt64) (book : ByteArray) (row : MatcherRow) (n : Nat) : Except UInt64 UInt64 :=
+  gateQ now time (Order.readBytesAt book (orderAt (UInt64.ofNat n))) row
 
-theorem best_eval (m : Held s d book) (size : book.size = 896) (w : Loads s item row) (now : UInt64)
+theorem best_eval (m : Held s d book) (size : book.size = 896) (w : Loads s item row) (now time : UInt64)
     (i : UInt64) (b : Nat × UInt64) (le : i.toNat ≤ 8)
-    (found : bestE row.takerBuys (says now book row) i.toNat = .ok b) (kept : Kept b i.toNat) :
-    best d item now row.takerBuys i (enc row.takerBuys b) s =
-      match bestE row.takerBuys (says now book row) 8 with
+    (found : bestE row.takerBuys (says now time book row) i.toNat = .ok b) (kept : Kept b i.toNat) :
+    best d item now time row.takerBuys i (enc row.takerBuys b) s =
+      match bestE row.takerBuys (says now time book row) 8 with
       | .ok last => .ok (enc row.takerBuys last) s
       | .error e => .err e s := by
   have all : ∀ (left : Nat) (i : UInt64) (b : Nat × UInt64), i.toNat + left = 8 →
-      bestE row.takerBuys (says now book row) i.toNat = .ok b → Kept b i.toNat →
-      best d item now row.takerBuys i (enc row.takerBuys b) s =
-        match bestE row.takerBuys (says now book row) 8 with
+      bestE row.takerBuys (says now time book row) i.toNat = .ok b → Kept b i.toNat →
+      best d item now time row.takerBuys i (enc row.takerBuys b) s =
+        match bestE row.takerBuys (says now time book row) 8 with
         | .ok last => .ok (enc row.takerBuys last) s
         | .error e => .err e s := by
     intro left
@@ -169,21 +189,22 @@ theorem best_eval (m : Held s d book) (size : book.size = 896) (w : Loads s item
       have below : i < 8 := UInt64.lt_iff_toNat_lt.mpr (by simp only [UInt64.reduceToNat]; omega)
       have few : i.toNat < 8 := by omega
       have next := StepLoop.next_toNat below
-      have tried := gate_eval m size now i below w
-      have here : says now book row i.toNat = gateQ now (Order.readBytesAt book (orderAt i)) row := by
+      have tried := gate_eval m size now time i below w
+      have here : says now time book row i.toNat = gateQ now time (Order.readBytesAt book (orderAt i)) row := by
         unfold says
         rw [UInt64.ofNat_toNat]
       rw [best, dite_eq_left below]
       simp only [Bind.bind, SolanaM.bind, tried]
-      cases result : gateQ now (Order.readBytesAt book (orderAt i)) row with
+      cases result : gateQ now time (Order.readBytesAt book (orderAt i)) row with
       | error e =>
-        have failed : bestE row.takerBuys (says now book row) (i.toNat + 1) = .error e := by
+        have failed : bestE row.takerBuys (says now time book row) (i.toNat + 1) = .error e := by
           rw [bestE, found, here, result]
           rfl
         rw [bestE_error _ _ _ 8 e (by omega) failed]
       | ok p =>
         have price := gateQ_le result
-        have step : bestE row.takerBuys (says now book row) (i + 1).toNat = .ok (pick row.takerBuys b i.toNat p) := by
+        have step : bestE row.takerBuys (says now time book row) (i + 1).toNat
+            = .ok (pick row.takerBuys b i.toNat p) := by
           rw [next, bestE, found, here, result]
           rfl
         have same := bigger_pick row.takerBuys b i.toNat p few kept price
@@ -196,8 +217,8 @@ theorem best_eval (m : Held s d book) (size : book.size = 896) (w : Loads s item
 /-! ## The fill -/
 
 theorem fillAt_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : book.size = 896)
-    (w : Loads s item row) (now i quoteAt p : UInt64) (below : i < 8) (quoteIn : quoteAt.toNat + 16 ≤ 896)
-    (gated : gateQ now (Order.readBytesAt book (orderAt i)) row = .ok p) (some_ : p ≠ 0) :
+    (w : Loads s item row) (now time i quoteAt p : UInt64) (below : i < 8) (quoteIn : quoteAt.toNat + 16 ≤ 896)
+    (gated : gateQ now time (Order.readBytesAt book (orderAt i)) row = .ok p) (some_ : p ≠ 0) :
     let r := Order.readBytesAt book (orderAt i)
     let k := if r.link.toUInt64 < 8 then r.link.toUInt64 else i
     let capped := capQ r row
@@ -240,8 +261,9 @@ theorem fillAt_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : 
     below quoteIn (r.kind == TWAP) rfl
   dsimp only at done
   rw [taken] at done
-  have gate := gate_eval m size now i below w
-  rw [gated] at gate
+  have priced := gateQ_price gated some_
+  have price := priceAt_eval m size now i below row row.qty
+  rw [priced] at price
   have capping := capFor_eval m size i below w
   have l1 := m.load8 (orderAt i) 1 (o8 1 (by decide))
   have l3 := m.load8 (orderAt i) 3 (o8 3 (by decide))
@@ -250,7 +272,9 @@ theorem fillAt_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : 
   obtain ⟨post, ran, stepped⟩ := done
   refine ⟨post, ?_, stepped⟩
   unfold fillAt
-  refine (load_then gate).trans ?_
+  refine (load_then w.mark).trans ?_
+  refine (load_then w.bandBps).trans ?_
+  refine (load_then price).trans ?_
   refine (load_then capping).trans ?_
   refine (load_then w.qty).trans ?_
   refine (load_then l32).trans ?_
@@ -275,11 +299,11 @@ theorem row_eq (ix : ByteArray) (j : Nat) (at_ : UInt64) (place : at_.toNat = 16
   rfl
 
 theorem answerRow_eval {s : SvmState} {d ix : Ptr} {book data : ByteArray} (room : d.toNat + 896 < 2 ^ 64)
-    (m : Held s d book) (q : Held s ix data) (size : book.size = 896) (now j : UInt64) (few : j.toNat < 8)
+    (m : Held s d book) (q : Held s ix data) (size : book.size = 896) (now time j : UInt64) (few : j.toNat < 8)
     (inside : 16 + 48 * j.toNat + 48 ≤ data.size) :
-    match answerQ now (MatcherRequest.row data j.toNat) (16 + 16 * j) book with
-    | .ok next => ∃ post, answerRow d ix now j s = .ok () post ∧ Stepped d book next s post
-    | .error e => answerRow d ix now j s = .err e s := by
+    match answerQ now time (MatcherRequest.row data j.toNat) (16 + 16 * j) book with
+    | .ok next => ∃ post, answerRow d ix now time j s = .ok () post ∧ Stepped d book next s post
+    | .error e => answerRow d ix now time j s = .err e s := by
   let at_ : UInt64 := 16 + 48 * j
   have atNat : at_.toNat = 16 + 48 * j.toNat := by
     simp only [at_, UInt64.toNat_add, UInt64.toNat_mul, UInt64.reduceToNat, Nat.reducePow]
@@ -296,10 +320,10 @@ theorem answerRow_eval {s : SvmState} {d ix : Ptr} {book data : ByteArray} (room
   rw [rows]
   generalize rowdef : rowAt data at_ = row at w ⊢
   unfold answerQ
-  have body : answerRow d ix now j s =
+  have body : answerRow d ix now time j s =
       if (row.takerBuys <= 1 && row.qty > 0 && row.mark > 0) = true then
         (do
-          let found ← best d (ix + at_) now row.takerBuys 0 0
+          let found ← best d (ix + at_) now time row.takerBuys 0 0
           SolanaM.require (found != 0) noMatchingOrder
           let i := 8 - ((found - 1) &&& 15)
           SolanaM.require (i < 8) Percolator.PErr.invalidParams
@@ -313,12 +337,14 @@ theorem answerRow_eval {s : SvmState} {d ix : Ptr} {book data : ByteArray} (room
   cases accept : (row.takerBuys <= 1 && row.qty > 0 && row.mark > 0 : Bool)
   · rfl
   simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  have searched := best_eval (d := d) (item := ix + at_) (row := row) m size w now 0 (0, 0) (by decide) rfl (.inl rfl)
+  have searched := best_eval (d := d) (item := ix + at_) (row := row) m size w now time 0 (0, 0)
+      (by decide) rfl (.inl rfl)
   have start : enc row.takerBuys (0, 0) = 0 := score_zero _ _
   rw [start] at searched
-  rw [show (fun n => gateQ now (Order.readBytesAt book (orderAt (UInt64.ofNat n))) row) = says now book row from rfl]
+  rw [show (fun n => gateQ now time (Order.readBytesAt book (orderAt (UInt64.ofNat n))) row)
+      = says now time book row from rfl]
   simp only [Bind.bind]
-  cases found : bestE row.takerBuys (says now book row) 8 with
+  cases found : bestE row.takerBuys (says now time book row) 8 with
   | error e =>
     rw [found] at searched
     dsimp only [Except.bind]
@@ -334,11 +360,11 @@ theorem answerRow_eval {s : SvmState} {d ix : Ptr} {book data : ByteArray} (room
       rfl
     rw [ite_eq_right (fun c => none (beq_iff_eq.mp c))]
     obtain ⟨_, i8, gate, _⟩ := which.resolve_left fun c => none c.1
-    have gated : gateQ now (Order.readBytesAt book (orderAt (UInt64.ofNat b.1))) row = .ok b.2 := gate
+    have gated : gateQ now time (Order.readBytesAt book (orderAt (UInt64.ofNat b.1))) row = .ok b.2 := gate
     obtain ⟨nonzero, slot⟩ := enc_slot row.takerBuys b none i8 (gateQ_le gated)
     have below : UInt64.ofNat b.1 < 8 := UInt64.lt_iff_toNat_lt.mpr (by
       rw [small_slot b.1 i8]; exact i8)
-    obtain ⟨post, ran, stepped⟩ := fillAt_eval (item := ix + at_) room m size w now (UInt64.ofNat b.1)
+    obtain ⟨post, ran, stepped⟩ := fillAt_eval (item := ix + at_) room m size w now time (UInt64.ofNat b.1)
       (16 + 16 * j) b.2 below (by omega) gated none
     refine ⟨post, ?_, stepped⟩
     refine (load_then searched).trans ?_
@@ -346,8 +372,8 @@ theorem answerRow_eval {s : SvmState} {d ix : Ptr} {book data : ByteArray} (room
     simp only [SolanaM.bind, SolanaM.require, yes, ↓reduceIte, SolanaM.pure, slot,
       decide_eq_true below, ran]
 
-theorem quote_refines {n : Nat} {α : Type} (book : Fin n) (now count : α → UInt64) :
-    (quoteLoop book now count).Refines := by
+theorem quote_refines {n : Nat} {α : Type} (book : Fin n) (now time count : α → UInt64) :
+    (quoteLoop book now time count).Refines := by
   intro a x p j valid below table s ready
   obtain ⟨sized, few, rows⟩ := valid
   have size : table.size = 896 := by
@@ -360,13 +386,14 @@ theorem quote_refines {n : Nat} {α : Type} (book : Fin n) (now count : α → U
   have m : Held s (AccountView.dataPtr (p.slot book)) table := ⟨ready.holds, Nat.le_of_lt ready.room⟩
   have q : Held s p.ix.ptr x.ix := ⟨ready.ix, ready.ixRoom⟩
   have room : (AccountView.dataPtr (p.slot book)).toNat + 896 < 2 ^ 64 := size ▸ ready.room
-  have done := answerRow_eval (d := AccountView.dataPtr (p.slot book)) (ix := p.ix.ptr) room m q size (now a) j j8
+  have done := answerRow_eval (d := AccountView.dataPtr (p.slot book)) (ix := p.ix.ptr) room m q size (now a) (time a)
+      j j8
     (by omega)
-  change StepLoop.Runs _ (answerRow (AccountView.dataPtr (p.slot book)) p.ix.ptr (now a) j) s
-    ((answerQ (now a) (MatcherRequest.row x.ix j.toNat) (16 + 16 * UInt64.ofNat j.toNat) table).map _)
+  change StepLoop.Runs _ (answerRow (AccountView.dataPtr (p.slot book)) p.ix.ptr (now a) (time a) j) s
+    ((answerQ (now a) (time a) (MatcherRequest.row x.ix j.toNat) (16 + 16 * UInt64.ofNat j.toNat) table).map _)
   rw [UInt64.ofNat_toNat]
   unfold StepLoop.Runs
-  cases result : answerQ (now a) (MatcherRequest.row x.ix j.toNat) (16 + 16 * j) table with
+  cases result : answerQ (now a) (time a) (MatcherRequest.row x.ix j.toNat) (16 + 16 * j) table with
   | error e =>
     rw [result] at done
     exact ⟨s, done⟩
