@@ -87,7 +87,8 @@ def marketAsk : View (Rec.Market.size.toNat) MarketAsk := do
 structure Market where
   (kL cL uL kS cS uS : UInt64)
   (cash crossMarginBuffer owed lent openLegs fees premium : UInt64)
-  (mark imBps mmBps minMargin word0 feeBps maxContracts maxMoveBps fundingCfg lastSlot premiumSlot fundingOwed premiumStood : UInt64)
+  (mark imBps mmBps minMargin word0 feeBps maxContracts maxMoveBps fundingCfg lastSlot premiumSlot fundingOwed
+    premiumStood : UInt64)
 
 def market : View (Rec.Market.size.toNat) Market := do
   return ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff, ← View.u64 Rec.Market.rawBasisLongOff,

@@ -144,6 +144,8 @@ already past the edge in the direction of the push stays where it is. -/
   let up := m.stood >= PREM_ZERO
   let mag := if up then m.stood - PREM_ZERO else PREM_ZERO - m.stood
   let parts := PREM_FULL * i.cfg.horizon
+  -- what Init and a crank store: a horizon whose parts fit a word, and less than one unit left over
+  Query.Scalar.require (i.cfg.horizon <= MAX_MARK_HORIZON_SLOTS && i.cfg.rem < parts) PErr.invalidParams
   let whole ← Query.Scalar.mulDiv m.mark mag parts
   let part := m.mark * mag - whole * parts
   let rem := i.cfg.rem
