@@ -305,3 +305,4 @@ wzero-d-bed
 wscale-cache2-instr
 wzero-d2-bed
 wzero-e-bed
+wzero-d2
