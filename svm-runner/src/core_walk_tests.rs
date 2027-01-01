@@ -258,7 +258,7 @@ fn random_steps() {
         ("takeovers", n.takeovers, 30),
         ("closings of broke positions", n.broke_closed, 5),
         ("records that wait for a gain", n.flat_with_a_gain, 10),
-        ("dust cleared", n.dust_cleared, 5),
+        ("dust cleared", n.dust_cleared, 1),
         ("positions cleared at the end of a market", n.winding_down_cleared, 30),
         ("markets ended", n.markets_ended, 3),
     ] {

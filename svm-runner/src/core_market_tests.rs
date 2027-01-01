@@ -346,8 +346,11 @@ fn dust_keeps_its_margin() {
     w.trade(btc, &eve, &cat, 2).unwrap(); // two of the three contracts that Eve has left
     w.trade(btc, &bob, &fay, 2).unwrap(); // Fay closes everything
     assert!(w.markets_of(fay.pfl).is_empty());
-    for o in [&dan, &eve] {
-        assert_eq!(w.contracts(o, btc), 1);
+    // Dan's one is now worth less than a contract; Eve has one whole contract left
+    assert_eq!(w.contracts(&eve, btc), 1);
+    w.refused(w.clear_ix(btc, eve.pfl), &[], "to clear a position that is worth something");
+    for o in [&dan] {
+        assert_eq!(w.contracts(o, btc), 0);
         assert_eq!(w.of_portfolio(o.pfl, "totalLockedMm"), U);
         let free = w.of_portfolio(o.pfl, "capital");
         w.withdraw(o, free + 1).expect_err("the least margin");

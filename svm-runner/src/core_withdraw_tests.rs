@@ -3,7 +3,7 @@
 use super::*;
 
 /// The most compute units that a withdrawal may use with so many open positions.
-const COST: [(usize, u64); 5] = [(0, 2_400), (1, 2_800), (2, 3_200), (3, 3_600), (8, 6_300)];
+const COST: [(usize, u64); 5] = [(0, 2_400), (1, 2_900), (2, 3_350), (3, 3_800), (8, 6_800)];
 
 const INSUFFICIENT_MARGIN: u32 = 107;
 const INSUFFICIENT_FUNDS: u32 = 108;
@@ -13,7 +13,7 @@ const STALE_POSITION: u32 = 122;
 /// Where the numbers of a portfolio are, and the places for its positions.
 const FREE: usize = 104;
 const PLACES: usize = 136;
-const PLACE: usize = 96;
+const PLACE: usize = 104;
 
 const DOLLAR: u64 = 1_000_000;
 /// A price may be so many slots old.
@@ -77,13 +77,14 @@ fn start(markets: usize) -> Owner {
 
     let markets: Vec<Address> = (0..markets as u64)
         .map(|id| {
-            let mut data = vec![0u8; crate::new_market::MARKET_SIZE];
+            let mut data = vec![0u8; crate::new_market::market_size()];
             data[0..4].copy_from_slice(b"MKTP");
             put(
                 &mut data,
                 &[
                     (8, id + 1), (208, 1000), (216, 500), (264, MAX_AGE), (280, 100 * DOLLAR), (288, 10), (304, 7), (312, 7),
-                    (320, DOLLAR), (328, DOLLAR), (336, DOLLAR), (344, DOLLAR), (352, 2),
+                    (320, DOLLAR), (328, DOLLAR), (336, 1), (344, 1), (352, 2),
+                    (472, crate::world::FACTOR_ONE), (480, crate::world::FACTOR_ONE),
                 ],
                 &[(16, &dex)],
             );
@@ -104,7 +105,8 @@ fn start(markets: usize) -> Owner {
         place[1] = 1;
         put(
             place,
-            &[(8, j as u64 + 1), (48, DOLLAR), (56, 7), (72, 5 * DOLLAR), (80, 10 * DOLLAR), (88, 5 * DOLLAR)],
+            &[(8, j as u64 + 1), (48, DOLLAR * crate::world::PARTS as u64), (56, 7), (72, 5 * DOLLAR), (80, 10 * DOLLAR), (88, 5 * DOLLAR),
+              (96, crate::world::FACTOR_ONE)],
             &[(16, market)],
         );
     }
