@@ -7,8 +7,8 @@ fee out of that lock. A takeover settles nothing: both portfolios are up to date
 takeover go into one transaction.
 Accounts: dex, loser, taker, the taker's owner (signs), then every market in which one of the two has a position, in
 ascending market number, at most 16. Data: `[15]`, then for each passed market 8 bytes: 0 in all but one, and there
-the contracts asked for. Exactly one market may have a number that is not 0. Nobody gets more than needed: for
-everything needed, ask for the largest number.
+the contracts asked for. Exactly one market may have a number that is not 0. Nobody gets more than needed, in one
+takeover or in many (`TogetherNoMoreThanOne`): for everything needed, ask for the largest number.
 
 WHO TAKES OVER MUST NOT HOLD THE OPPOSITE SIDE IN THIS MARKET. Use a portfolio without that position.
 A position worth less than one contract cannot be taken over. Anybody closes it with ClearDeadLeg (Op 13), which needs
@@ -21,7 +21,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Audit.TakeoverText
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.ConstructiveChainAuto Percolator Percolator.Core Percolator.Core.Impl
 open Percolator.Core.Audit Percolator.Core.Audit.Positions
-open Percolator.Core.Audit.TradeText (onSide CountsFollow position)
+open Percolator.Core.Audit.TradeText (onSide CountsFollow position exactSize)
 
 accounts Accounts := dex, loser, taker, owner
 svm_call Call accounts Accounts entry Percolator.Core.program opcode IxOp.takeover
@@ -83,8 +83,10 @@ def Allowed : Prop := let h := r.hit
   r.CanBeTaken ∧ 0 < h.held ∧
   -- the taker holds nothing in this market, or a position on the same side
   (h.y.side = SIDE_FLAT ∨ h.y.side = h.x.side) ∧
-  -- who asks for less than needed: neither the piece nor half of the rest may be too small
-  (h.qty = h.needed ∨ (h.smallest ≤ h.qty ∧ h.smallest ≤ (h.held - h.qty) / 2))
+  -- who asks for less than needed: neither the piece nor half of the rest may be too small, and what is needed
+  -- afterwards must be smaller by at least the piece
+  (h.qty = h.needed ∨
+    (h.smallest ≤ h.qty ∧ h.smallest ≤ (h.held - h.qty) / 2 ∧ h.neededAfter ≤ h.needed - h.qty))
 
 /-- Enough to take over, not the exact limit (that is 11): nothing in this market yet, a free place, all locks full,
     and money without any credit for the initial margin that the whole position needs now. -/
@@ -104,71 +106,80 @@ def Works : Prop := ∀ (r : Call) (vault : Pubkey), Sane r.c r.pid r.dex.key �
 
 /-! ## What it does to the one who is taken over -/
 
-/-- 3. Exactly `qty` contracts go. On a side that was cut, what is left can be one contract off. -/
+/-- 3. Exactly `qty` contracts go.
+    A takeover writes your position anew, although somebody else made the call: a position that keeps contracts loses
+    at most a millionth of a contract more than what is taken (`exactSize`).
+    WARNING: one that takes all your whole contracts drops the rest, under one contract. Only future results are lost,
+    because what it has won or lost is booked first. It needs you below your margin. -/
 def TakesWhatIsNeeded : Prop := ∀ r : Call, r.Happened → let h := r.hit
-  h.qty ≤ h.held ∧
-  h.held ≤ contracts h.x' h.m' + h.qty + 1 ∧ contracts h.x' h.m' + h.qty ≤ h.held + 1 ∧
-  (h.x'.side = SIDE_FLAT ↔ h.qty = h.held)
+  h.qty ≤ h.held ∧ contracts h.x' h.m' + h.qty = h.held ∧ (h.x'.side = SIDE_FLAT ↔ h.qty = h.held) ∧
+  (h.qty < h.held → let kept : Rat := exactSize r.c r.loser.key h.market - (h.qty : Rat)
+    kept - 1 / (PARTS : Rat) ≤ exactSize r.after r.loser.key h.market ∧
+    exactSize r.after r.loser.key h.market ≤ kept)
 
 /-- 4. Every takeover leaves you closer to a full lock: the position is gone, or less is missing than before, also after
     the fee. If the taker asked for everything needed, nothing is missing. -/
 def EveryPieceHelps : Prop := ∀ r : Call, r.Happened → let h := r.hit
   h.x'.side = SIDE_FLAT ∨ (lacks h.x' < lacks h.x ∧ (h.needed ≤ h.asks.toNat → h.x'.lockedMm = h.x'.cachedMm))
 
-/-- 5. Nothing too small is taken and nothing too small is left, unless the whole position goes. "Up to one contract" is
-    the rounding on a side that was cut.
+/-- 5. Nothing too small is taken and nothing too small is left, unless the whole position goes.
     The creator sets `minMm` so that the fee on the smallest piece, about `minMm * liqFeeBps / mmBps`, pays for a
     liquidator's transaction. If it is set lower, small pieces are allowed but nobody has a reason to take them. -/
 def NoTinyPieces : Prop := ∀ r : Call, r.Happened → let h := r.hit
   h.x'.side ≠ SIDE_FLAT → h.smallest ≤ h.qty ∧ h.smallest ≤ contracts h.x' h.m'
 
-/-- 6. The fee is the market's share of the value taken, but no larger part of the lock than the part of the units that
+/-- 6. The fee is the market's share of the value taken, but no larger part of the lock than the part of the position
+that
     goes. Both are rounded down. You pay it out of the lock, the taker gets it as free money, and nobody else is paid.
     WARNING: an empty or nearly empty lock pays no fee. Then nobody has a reason to come. -/
 def TheFee : Prop := ∀ r : Call, r.Happened → let h := r.hit
   let fee := min (h.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
-    (h.x.lockedMm.toNat * h.gone / h.x.qty.toNat)
+    (h.x.lockedMm.toNat * h.qty / h.held)
   cash r.loser.after + fee = cash r.loser.before ∧
   cash r.taker.after = cash r.taker.before + fee
 
 /-- 7. **Pieces cost no more fee.** Two takeovers, one after the other, cost together at most the market's share of the
-    value of all contracts taken, and at most the part of the first lock that all units taken were of the position. So
+    value of all contracts taken, and at most the part of the first lock that all contracts taken were of the
+    position. So
     it is with any number of pieces. -/
 def PiecesCostNoMore : Prop := ∀ r s : Call, r.Happened → s.Happened →
   s.c = r.after → s.pid = r.pid → s.dex.key = r.dex.key → s.hit.market = r.hit.market → s.loser.key = r.loser.key →
   let h := r.hit; let g := s.hit
   let fees := cash r.loser.before - cash s.loser.after
   fees ≤ (h.qty + g.qty) * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4 ∧
-  fees * h.x.qty.toNat ≤ h.x.lockedMm.toNat * (h.gone + g.gone)
+  fees * h.held ≤ h.x.lockedMm.toNat * (h.qty + g.qty)
+
+/-- **However many takeovers there are, together they take no more of your position than one would**, unless a price
+    update comes in between. After a piece, what is still needed is at most what was needed before, less the piece; so
+    it is with the next piece, and the one after. Your whole contracts fall by exactly what is taken, and each takeover
+    that leaves you a position costs at most a millionth of a contract besides (`TakesWhatIsNeeded`).
+    So a piece that would leave less than a smallest piece still needed is refused, and rounding refuses some other
+    sizes. This never refuses everything needed.
+    A trade of yours or a bankruptcy on your side in between changes what is needed; this sentence is not about that. -/
+def TogetherNoMoreThanOne : Prop := ∀ r : Call, r.Happened → let h := r.hit
+  h.qty < h.needed → { h with before := r.after }.needed ≤ h.needed - h.qty
 
 /-! ## What it does to everybody else -/
 
-/-- 8. The taker gets the contracts that you lose, on your side, up to one contract of rounding on a side that was cut,
-    and never more units than you lose. What you both held in other markets stays, to the last byte. Neither of you
-    gets an unpaid gain or a loss from the takeover. Afterwards both are settled at the market's current value: nobody
-    has a hidden gain or loss from it, which the next refresh would book. -/
+/-- 8. The taker gets exactly the contracts that you lose, on your side. What you both held in other markets stays, to
+    the last byte. Neither of you gets an unpaid gain or a loss from the takeover. Afterwards both are settled at the
+    market's current value: nobody has a hidden gain or loss from it, which the next refresh would book. -/
 def OnlyThisPositionMoves : Prop := ∀ r : Call, r.Happened → let h := r.hit
-  h.y'.side = h.x.side ∧ h.y'.qty.toNat ≤ h.y.qty.toNat + h.gone ∧
-  contracts h.y' h.m' ≤ contracts h.y h.m + h.qty + 1 ∧ contracts h.y h.m + h.qty ≤ contracts h.y' h.m' + 1 ∧
+  h.y'.side = h.x.side ∧ contracts h.y' h.m' = contracts h.y h.m + h.qty ∧
   h.x'.posPnl = h.x.posPnl ∧ h.y'.posPnl = h.y.posPnl ∧
   (∀ p ∈ [r.loser.key, r.taker.key], ∀ l, l.market ≠ r.hit.market → (l ∈ positions r.c p ↔ l ∈ positions r.after p)) ∧
   Settled r.after r.loser.key ∧ Settled r.after r.taker.key
 
-/-- 9. The market keeps its contracts, prices, rules and money. Only the units of your side can fall, by the rounding.
-    Its counts follow your two positions exactly. -/
+/-- 9. The market keeps its contracts, factors, prices, rules and money. Its counts of positions follow your two
+    positions exactly. -/
 def MarketStays : Prop := ∀ r : Call, r.Happened → let h := r.hit
   h.m' = { h.m with holdersLong := h.m'.holdersLong, holdersShort := h.m'.holdersShort
                     activeLegs := h.m'.activeLegs } ∧
-  h.m'.holdersLong ≤ h.m.holdersLong ∧ h.m'.holdersShort ≤ h.m.holdersShort ∧
   CountsFollow r.c r.after r.loser.key r.taker.key r.hit.market
 
-/-- 10. Nobody else loses a contract: on a side that was cut, the position of anybody else can grow by the rounding, at
-    most 2 of the smallest units, and never above its units. -/
+/-- 10. Nobody else's position changes. -/
 def OthersKeepTheirs : Prop := ∀ r : Call, r.Happened → ∀ p, PortfolioOf r.c r.pid r.dex.key p →
-  p ≠ r.loser.key → p ≠ r.taker.key →
-  let old := (position r.c p r.hit.market).natAbs; let new := (position r.after p r.hit.market).natAbs
-  old ≤ new ∧ new ≤ old + 2 ∧
-    new ≤ onSide r.c SIDE_LONG r.hit.market p + onSide r.c SIDE_SHORT r.hit.market p
+  p ≠ r.loser.key → p ≠ r.taker.key → position r.after p r.hit.market = position r.c p r.hit.market
 
 /-- 11. The taker needs what somebody who opens a position needs: afterwards all the taker's locks are full with paid
     money, and the initial margins of all positions are covered by money and by the credit for unpaid gains, the same
@@ -188,10 +199,11 @@ def OnlyTheseAccounts : Prop := ∀ r : Call, r.Happened →
   PortfolioOf r.after r.pid r.dex.key r.loser.key ∧ PortfolioOf r.after r.pid r.dex.key r.taker.key
 
 def Promises : Prop := OnlyIf ∧ Works ∧ TakesWhatIsNeeded ∧ EveryPieceHelps ∧ NoTinyPieces ∧ TheFee ∧
-  PiecesCostNoMore ∧ OnlyThisPositionMoves ∧ MarketStays ∧ OthersKeepTheirs ∧ TakerCanCarryIt ∧ OnlyTheseAccounts
+  PiecesCostNoMore ∧ TogetherNoMoreThanOne ∧ OnlyThisPositionMoves ∧ MarketStays ∧ OthersKeepTheirs ∧
+  TakerCanCarryIt ∧ OnlyTheseAccounts
 
 /-- **The sentences are about something.** Successful calls, and one refused state, with real numbers. None of them is
-    on a side that was cut, so the rounding of one contract does not occur in them. -/
+    on a side that was cut. -/
 def PromisesNV : Prop :=
   -- a piece: less than needed is taken, a position is left, and the taker has more money
   (∃ r : Call, r.Happened ∧ r.hit.qty < r.hit.needed ∧ r.hit.x'.side ≠ SIDE_FLAT ∧

@@ -103,7 +103,7 @@ def ExactlyAsAsked : Prop := ∀ d : Call, d.ok → d.market.OnlyDataChanges ∧
     bankruptcyBufferAuth := d.terms.bankruptcyBufferAuth, minBankruptcyBufferBps := d.terms.minBankruptcyBufferBps
     -- nothing has moved yet
     kLong := K_ZERO, kShort := K_ZERO, premiumEwma := PREM_ZERO, premiumSlot := 0, fundingOwed := PREM_ZERO
-    factorLong := 0, factorShort := 0, premiumStood := 0 }
+    factorLong := UInt64.ofNat FACTOR_ONE, factorShort := UInt64.ofNat FACTOR_ONE, premiumStood := 0 }
 
 /-- 3. **The maintenance margin covers five price moves in a row, each by the largest step, and then the fee of a
     takeover.** This counts one full margin. It does not say how many updates a keeper has: a lock can be short of the

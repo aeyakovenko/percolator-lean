@@ -46,22 +46,26 @@ def MyMoneyIsFree (r : Call) (l : Rec.Leg) : Prop :=
   ∀ x, x ∈ positions r.after r.pfl.key ↔
     (x ∈ positions r.c r.pfl.key ∧ x.marketId ≠ l.marketId) ∨ (x = flat ∧ 0 < l.posPnl)
 
-/-- 3. What the others in the market notice: my side has fewer units, by mine. In an active market it keeps all its
-    contracts, so the units of the others there become worth slightly more. In a market that winds down it has
-    fewer, by those that I held. The other side, all money, the price, the rules and the status stay. -/
+/-- 3. What the others in the market notice: nothing about their positions. My side counts one position less. In an
+    active market it keeps all its contracts; in a market that winds down it has fewer, by those that I held. When my
+    side has no position left its factor is one again, and when neither side has one the market counts no contract. The
+    other side, all money, the price, the rules and the status stay. -/
 def OthersKeepTheirs (r : Call) (l : Rec.Leg) : Prop :=
   let m := r.m
   let m' := r.m'
   let long := l.side = SIDE_LONG
   let gone := if m.status = STATUS_WINDDOWN then contracts l m else 0
+  let longs := m.holdersLong.toNat - (if long then 1 else 0)
+  let shorts := m.holdersShort.toNat - (if long then 0 else 1)
   m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, holdersLong := m'.holdersLong,
-                holdersShort := m'.holdersShort, activeLegs := m'.activeLegs } ∧
+                holdersShort := m'.holdersShort, factorLong := m'.factorLong, factorShort := m'.factorShort,
+                activeLegs := m'.activeLegs } ∧
   m'.activeLegs.toNat + 1 = m.activeLegs.toNat ∧
-  (if long then m'.oiLong.toNat + gone = m.oiLong.toNat ∧
-      m'.holdersLong.toNat + l.qty.toNat = m.holdersLong.toNat ∧
-      m'.oiShort = m.oiShort ∧ m'.holdersShort = m.holdersShort
-    else m'.oiShort.toNat + gone = m.oiShort.toNat ∧ m'.holdersShort.toNat + l.qty.toNat = m.holdersShort.toNat ∧
-      m'.oiLong = m.oiLong ∧ m'.holdersLong = m.holdersLong)
+  m'.holdersLong.toNat = longs ∧ m'.holdersShort.toNat = shorts ∧
+  m'.factorLong.toNat = (if longs = 0 then FACTOR_ONE else m.factorLong.toNat) ∧
+  m'.factorShort.toNat = (if shorts = 0 then FACTOR_ONE else m.factorShort.toNat) ∧
+  m'.oiLong.toNat = (if longs = 0 ∧ shorts = 0 then 0 else m.oiLong.toNat - (if long then gone else 0)) ∧
+  m'.oiShort.toNat = (if longs = 0 ∧ shorts = 0 then 0 else m.oiShort.toNat - (if long then 0 else gone))
 
 /-- **What a call that succeeded did**: sentences 1 to 3 about one position. 4. The two accounts are still a market
     and a portfolio of this DEX, only their data changes, no other account changes, no tokens move, and the DEX is still

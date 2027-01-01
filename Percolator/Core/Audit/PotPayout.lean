@@ -11,7 +11,7 @@ import Percolator.Core.Program
 
 Each market has three pots: the cross-margin buffer, the bankruptcy buffer, and the part of the trading fees that is
 kept for the reward recipient. The key that was chosen for a pot when the market was created takes money out of it,
-alone. The reward recipient is usually a program, which signs for itself (Reward `StartEpoch`).
+alone. The reward recipient is usually a program, which signs for itself (Reward `Collect`).
 Accounts, exactly these seven: dex, market, key holder (signs), receiving token account, mint, vault, token program.
 Data: `[9, 25 or 21, amount : u64]`. ONLY FOR THE REWARD POT AMOUNT 0 TAKES EVERYTHING; for the other two it is refused.
 The dex is only read, so it need not be writable.

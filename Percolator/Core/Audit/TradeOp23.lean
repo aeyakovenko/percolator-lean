@@ -178,7 +178,9 @@ def OnlyGoodAnswers : Prop := ∀ t : Call, t.Happened →
   Answered t.c t.maker.key t.ctx.key t.orders t.ctx.new.data ∧ WithinLimits t.orders t.ctx.new.data
 
 /-- 18. **A call succeeds if the matcher answers well** and both can afford the answer (`CanTrade`), as in 17: also in a
-market that a liquidation has cut, with the same `cushion` and the same exception. -/
+market that a liquidation has cut, with the same exception.
+WARNING: the maker does not sign. A fill that takes all the maker's whole contracts drops the rest of the position,
+under one contract (`Headline`, A PORTFOLIO WITH A MATCHER). -/
 def AnsweredTradesWork : Prop := ∀ (t : Call) (vault : Pubkey), t.Allowed → Sane t.c t.pid t.dex.key →
   VaultCovers t.c t.pid t.dex.key vault → LocalTxSetup t.c t.metas t.sg t.ix t.pid →
   MatcherAnswers t.cpi t.c t.matcher.key t.ctx.key t.taker.key t.maker.key t.instructions.key t.orders → t.ok
