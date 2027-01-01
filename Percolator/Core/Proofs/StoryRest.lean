@@ -65,7 +65,7 @@ theorem to_helped : Leads taken (payMetas ann cleoKey cleoTokens) [cleoKey] (amo
     helped := by
   have p := put_help taken helped.ann helped.vault 2995000000
   refine pay_step small_taken .portfolio ann cleoKey cleoTokens 5000000 (by decide +kernel) taken.ann
-    helped.ann 3000000000 2995000000 5310000000 5315000000
+    helped.ann 3000000000 2995000000 5330000000 5335000000
     (of_in (w := taken) .one) cleoTokens_in vault_in (by may_pay) (by has_tokens) ⟨rfl, rfl, by decide⟩
     (paid_portfolio ⟨by decide +kernel, by decide +kernel⟩ (by looked_up) (by looked_up))
     (by decide) rfl (by decide +kernel) (by decide +kernel) p.1 p.2
@@ -126,7 +126,7 @@ theorem to_annOut : Leads helped (withdrawMetas .one annTokens) [annKey]
     (amountData IxOp.withdrawCollateral 100000000) annOut := by
   have p := put_ann helped annOut.ann annOut.vault 4100000000
   refine withdraw_step small_helped .one annTokens annKey 100000000 (by decide) out_once annOut.ann
-    4000000000 4100000000 5315000000 5215000000 annTokens_in vault_in out_allowed out_ready ⟨rfl, rfl, by decide⟩
+    4000000000 4100000000 5335000000 5235000000 annTokens_in vault_in out_allowed out_ready ⟨rfl, rfl, by decide⟩
     ⟨by decide +kernel, by decide +kernel⟩ ?_ ?_ (by decide) rfl (by decide +kernel) p.1 p.2
   · simp only [World.of]
     looked_up

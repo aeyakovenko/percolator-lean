@@ -256,7 +256,7 @@ theorem shown4f : ∃ es, Reached Percolator.Core.program dep (chain traded) ∧
 
 theorem shown_covers : [market, second, ann, bob, cleo].Nodup ∧
     owedByAll (chain old) program dex [market, second, ann, bob, cleo] = tokens (chain old) vault ∧
-    tokens (chain old) vault = 5215000000 := by
+    tokens (chain old) vault = 5235000000 := by
   refine ⟨by decide +kernel, ?_, by decide +kernel⟩
   unfold owedByAll owedBy
   decide +kernel

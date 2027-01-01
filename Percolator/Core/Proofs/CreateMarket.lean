@@ -122,6 +122,19 @@ theorem isKey_iff (k : Pubkey) : isKey k = true ↔ k ≠ Pubkey.zero := by
   unfold isKey
   rw [Bool.not_eq_true', beq_eq_false_iff_ne]
 
+/-- The last term of the rule for a new position. -/
+theorem growth {mm move : UInt64} (a : mm.toNat ≤ 10000) (b : move.toNat ≤ 1500) :
+    (bpsUp (mm * move)).toNat = divUp (mm.toNat * move.toNat) 10000 ∧ divUp (mm.toNat * move.toNat) 10000 ≤ 1500 := by
+  have product : mm.toNat * move.toNat ≤ 10000 * 1500 := Nat.mul_le_mul a b
+  have times : (mm * move).toNat = mm.toNat * move.toNat := by
+    rw [UInt64.toNat_mul]
+    exact Nat.mod_eq_of_lt (by omega)
+  have up := bpsUp_toNat (x := mm * move) (by omega)
+  rw [times] at up
+  refine ⟨up, ?_⟩
+  simp only [up_eq]
+  omega
+
 /-- The calculation of the handler is the list in the text. -/
 theorem sound_iff (t : Terms) (u : Unit) : (sound t).eval = .ok u ↔ Sound t := by
   unfold sound
@@ -154,7 +167,9 @@ theorem sound_iff (t : Terms) (u : Unit) : (sound t).eval = .ok u ↔ Sound t :=
       rw [UInt64.toNat_add, UInt64.toNat_add, up, Nat.mod_eq_of_lt (a := (fiveSteps _).toNat + _) (by omega),
         Nat.mod_eq_of_lt (by omega)] at five
       exact five
-    · rw [UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)] at one
+    · obtain ⟨up', less⟩ := growth (move := t.maxMoveBps) (Nat.le_trans mm im') hi'
+      rw [UInt64.toNat_add, UInt64.toNat_add, up', Nat.mod_eq_of_lt (a := t.mmBps.toNat + _) (by omega),
+        Nat.mod_eq_of_lt (by omega)] at one
       exact one
   · rintro ⟨five, one, im, lo, hi, s1, s2, m1, m2, o1, o2, tradeFee, front, stays, fund, r1, r2, rent⟩
     have im' := UInt64.le_iff_toNat_le.mp im
@@ -178,7 +193,9 @@ theorem sound_iff (t : Terms) (u : Unit) : (sound t).eval = .ok u ↔ Sound t :=
     · rw [UInt64.le_iff_toNat_le, UInt64.toNat_add, UInt64.toNat_add, up,
         Nat.mod_eq_of_lt (a := (fiveSteps _).toNat + _) (by omega), Nat.mod_eq_of_lt (by omega)]
       exact five
-    · rw [UInt64.le_iff_toNat_le, UInt64.toNat_add, Nat.mod_eq_of_lt (by omega)]
+    · obtain ⟨up', less⟩ := growth (mm := t.mmBps) (move := t.maxMoveBps) (by omega) hi'
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_add, UInt64.toNat_add, up',
+        Nat.mod_eq_of_lt (a := t.mmBps.toNat + _) (by omega), Nat.mod_eq_of_lt (by omega)]
       exact one
     · exact r1.elim (fun free => r2.elim (fun key => .inr ⟨free, key⟩) .inl) .inl
 

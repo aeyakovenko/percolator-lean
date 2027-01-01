@@ -62,11 +62,11 @@ theorem to_annPaid : Leads withCleo (payMetas ann annKey annTokens) [annKey] (am
 
 theorem small_annPaid : Small annPaid := small_of (by decide +kernel)
 
-theorem to_bobPaid : Leads annPaid (payMetas bob bobKey bobTokens) [bobKey] (amountData Goal.portfolio.op 610000000)
+theorem to_bobPaid : Leads annPaid (payMetas bob bobKey bobTokens) [bobKey] (amountData Goal.portfolio.op 630000000)
     bobPaid := by
-  have p := put_bob annPaid bobPaid.bob bobPaid.vault 4390000000
-  refine pay_step small_annPaid .portfolio bob bobKey bobTokens 610000000 (by decide +kernel) annPaid.bob
-    bobPaid.bob 5000000000 4390000000 1000000000 1610000000 (of_in (w := annPaid) .two)
+  have p := put_bob annPaid bobPaid.bob bobPaid.vault 4370000000
+  refine pay_step small_annPaid .portfolio bob bobKey bobTokens 630000000 (by decide +kernel) annPaid.bob
+    bobPaid.bob 5000000000 4370000000 1000000000 1630000000 (of_in (w := annPaid) .two)
     bobTokens_in vault_in (by may_pay) (by has_tokens) ⟨rfl, rfl, by decide⟩
     (paid_portfolio ⟨by decide +kernel, by decide +kernel⟩ (by looked_up) (by looked_up))
     (by decide) rfl (by decide +kernel) (by decide +kernel) p.1 p.2
@@ -78,7 +78,7 @@ theorem to_cleoPaid : Leads bobPaid (payMetas cleo cleoKey cleoTokens) [cleoKey]
     cleoPaid := by
   have p := put_cleo bobPaid cleoPaid.cleo cleoPaid.vault 3000000000
   refine pay_step small_bobPaid .portfolio cleo cleoKey cleoTokens 2000000000 (by decide +kernel) bobPaid.cleo
-    cleoPaid.cleo 5000000000 3000000000 1610000000 3610000000 (of_in (w := bobPaid) .three)
+    cleoPaid.cleo 5000000000 3000000000 1630000000 3630000000 (of_in (w := bobPaid) .three)
     cleoTokens_in vault_in (by may_pay) (by has_tokens) ⟨rfl, rfl, by decide⟩
     (paid_portfolio ⟨by decide +kernel, by decide +kernel⟩ (by looked_up) (by looked_up))
     (by decide) rfl (by decide +kernel) (by decide +kernel) p.1 p.2
@@ -102,7 +102,7 @@ theorem to_crossMarginBacked : Leads crossMarginBufferShared (payMetas market sa
   refine pay_step small_crossMarginBufferShared .crossMarginBuffer market saver poolTokens 1600000000
       (by decide +kernel)
     crossMarginBufferShared.market
-    crossMarginBacked.market 5000000000 3400000000 3610000000 5210000000 market_in
+    crossMarginBacked.market 5000000000 3400000000 3630000000 5230000000 market_in
     poolTokens_in vault_in crossMarginBacked_allowed (by has_tokens) ⟨rfl, rfl, by decide⟩
     (paid_crossMarginBuffer ⟨by decide +kernel, by decide +kernel⟩ crossMarginBacked_record)
     (by decide) rfl (by decide +kernel) (by decide +kernel) p.1 p.2
@@ -125,7 +125,7 @@ theorem to_bankruptcyBacked : Leads bankruptcyBufferShared (payMetas market save
   have p := put_market bankruptcyBufferShared bankruptcyBacked.market bankruptcyBacked.vault 3300000000
   refine pay_step small_bankruptcyBufferShared .bankruptcyBuffer market saver poolTokens 100000000 (by decide +kernel)
       bankruptcyBufferShared.market
-    bankruptcyBacked.market 3400000000 3300000000 5210000000 5310000000 market_in
+    bankruptcyBacked.market 3400000000 3300000000 5230000000 5330000000 market_in
     poolTokens_in vault_in bankruptcyBacked_allowed (by has_tokens) ⟨rfl, rfl, by decide⟩
     (paid_bankruptcyBuffer ⟨by decide +kernel, by decide +kernel⟩ bankruptcyBacked_record)
     (by decide) rfl (by decide +kernel) (by decide +kernel) p.1 p.2
