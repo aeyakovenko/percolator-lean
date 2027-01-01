@@ -12,7 +12,12 @@ market to another feed or changes the adapter's settings.
 Once the feed stops (for a market with two feeds: either of them), its last price counts for at most the market's limit
 plus the feed's own age limit, however often anyone sends it again: a price is given only while the publication of each
 of the adapter's feeds is at most `maxFeedAge` old (`ThePrice` in `AdapterCrank`; `ThePriceIsTheFeeds` says it for the
-base feed), and Core counts it for the market's `maxStaleness` after that. For a Pyth feed `maxFeedAge` is in seconds.
+base feed), and Core counts it for the market's `maxStaleness` after that. For a Pyth or Chainlink feed `maxFeedAge` is
+in seconds, for a Switchboard or custom feed in slots. A Chainlink price counts its age in seconds, from the report's own
+time, by Solana's clock, as a Pyth price does. So a halt of the chain counts.
+
+WARNING: After a halt of the chain a Switchboard or custom price looks as young as before the halt: its age is counted in
+slots.
 
 What this does not say:
 * when anybody cranks: the price can be that old;
@@ -57,7 +62,7 @@ def ThePriceIsTheFeeds : Prop := ∀ (ada core : Deployment) (c c' : Chain) (dex
   ∃ (d : Crank) (u : UInt64), Ran d ada c e c' ∧ d.adapter.key = a ∧ d.market.key = mkt ∧
     d.facts.decides = .ok u ∧ m'.markPrice = u ∧ m'.lastOracleSlot = c.slot ∧
     (d.facts.side false).lookedAt = c.slot ∧
-    Young (d.facts.pyth false) d.facts.now d.facts.limits.maxAge (d.facts.side false).time
+    Young (d.facts.inSeconds false) d.facts.now d.facts.limits.maxAge (d.facts.side false).time
 
 /-- After any step the market still gets its price from the adapter. -/
 def ItStaysFed : Prop := ∀ (ada core : Deployment) (c c' : Chain) (dex mkt a : Pubkey) (e : TxEntry) runs,

@@ -206,7 +206,7 @@ private theorem adapter_holds :
 theorem note_call_works (c : Chain) (fresh : Fresh (c.acctOrEmpty contextKey))
     (adapter : c.acctOrEmpty adapterKey = adapterAcct) :
     (noteCall c fresh.size adapter).ok ∧ (noteCall c fresh.size adapter).price = 1000000 ∧
-      (noteCall c fresh.size adapter).time = 1000 ∧ (noteCall c fresh.size adapter).pyth = true := by
+      (noteCall c fresh.size adapter).time = 1000 ∧ (noteCall c fresh.size adapter).inSeconds = true := by
   generalize made : noteCall c fresh.size adapter = n
   have old : n.context.old = c.acctOrEmpty contextKey := made ▸ rfl
   have held : n.adapter.old = adapterAcct := by rw [← made]; exact adapter
@@ -221,12 +221,12 @@ theorem note_call_works (c : Chain) (fresh : Fresh (c.acctOrEmpty contextKey))
     change n.adapter.before.baseTime = _
     rw [before]
     decide +kernel
-  have pyth : n.pyth = true := by
-    change (n.adapter.before.feedType == Percolator.OracleAdapter.FEED_PYTH_V2) = true
+  have inSeconds : n.inSeconds = true := by
+    change Percolator.OracleAdapter.countsSeconds n.adapter.before.feedType = true
     rw [before]
     decide +kernel
   have settings : n.settings = view (c.acctOrEmpty contextKey).data := congrArg (fun a : ChainAcct => view a.data) old
-  refine ⟨note_works n ?_, price, time, pyth⟩
+  refine ⟨note_works n ?_, price, time, inSeconds⟩
   refine
     { accounts := ?_, length := ?_, context := ?_, listed := ?_, adapter := ?_, market := ?_, plain := ?_,
       live := ?_, price := ?_, conf := ?_, young := ?_, forward := ?_ }
@@ -252,7 +252,7 @@ theorem note_call_works (c : Chain) (fresh : Fresh (c.acctOrEmpty contextKey))
     decide
   · rw [before, settings, fresh.maxConf, price]
     decide +kernel
-  · rw [pyth, time, settings, fresh.maxAge]
+  · rw [inSeconds, time, settings, fresh.maxAge]
     have slot : n.c.slot = 11 := made ▸ rfl
     have unix : n.c.unixTimestamp = 1000 := made ▸ rfl
     rw [slot, unix]
@@ -429,11 +429,11 @@ theorem note_leaves (c : Chain) (fresh : Fresh (c.acctOrEmpty contextKey))
       n.committed.acctOrEmpty ownerKey = c.acctOrEmpty ownerKey ∧
       n.committed.acctOrEmpty adapterKey = adapterAcct := by
   intro n
-  obtain ⟨ok, price, time, pyth⟩ := note_call_works c fresh adapter
+  obtain ⟨ok, price, time, inSeconds⟩ := note_call_works c fresh adapter
   change n.ok at ok
   change n.price = 1000000 at price
   change n.time = 1000 at time
-  change n.pyth = true at pyth
+  change n.inSeconds = true at inSeconds
   have made : noteCall c fresh.size adapter = n := rfl
   clear_value n
   have old : n.context.old = c.acctOrEmpty contextKey := made ▸ rfl
@@ -472,31 +472,31 @@ theorem note_leaves (c : Chain) (fresh : Fresh (c.acctOrEmpty contextKey))
   · exact (congrArg Context.market0 state).trans fresh.market
   · rw [state]; exact fresh.maxAge
   · rw [state]; exact fresh.rate
-  · rw [newClock, pyth]
+  · rw [newClock, inSeconds]
     rfl
 
 /-- A note and, some slots later, a trade, from any chain with a fresh context. -/
 theorem note_then_trade (c : Chain) (fresh : Fresh (c.acctOrEmpty contextKey))
     (owner : c.acctOrEmpty ownerKey = ownerAcct) (adapter : c.acctOrEmpty adapterKey = adapterAcct) :
-    ∃ (n : Audit.Note) (q : Audit.Quote), n.ok ∧ q.ok ∧ n.pyth = true ∧ n.c.accts = c.accts ∧ n.pid = progKey ∧
+    ∃ (n : Audit.Note) (q : Audit.Quote), n.ok ∧ q.ok ∧ n.inSeconds = true ∧ n.c.accts = c.accts ∧ n.pid = progKey ∧
       n.context.key = contextKey ∧ q.c.accts = n.committed.accts ∧ n.c.slot < q.c.slot ∧ q.pid = n.pid ∧
       q.context.key = n.context.key ∧ q.count = 1 ∧ (q.ask 0).takerBuys ≠ 0 ∧ (q.ask 0).mark < 1000000 ∧
       Noted q.context.old.data q.now (q.ask 0).marketId 1000000 4 ∧
       (quotePrice q.context.new.data 0).toNat = (1000000 : UInt64).toNat + (q.ask 0).mark.toNat * 4 / 10000 := by
-  obtain ⟨noted, -, -, pyth⟩ := note_call_works c fresh adapter
+  obtain ⟨noted, -, -, inSeconds⟩ := note_call_works c fresh adapter
   obtain ⟨priced, size, owner', adapter'⟩ := note_leaves c fresh adapter
   obtain ⟨traded, one, buys, mark, at_, price⟩ := trade_works _ priced size (owner'.trans owner) adapter'
-  exact ⟨_, _, noted, traded, pyth, rfl, rfl, rfl, rfl, show (11 : UInt64) < 20 by decide, rfl, rfl, one, buys, mark,
+  exact ⟨_, _, noted, traded, inSeconds, rfl, rfl, rfl, rfl, show (11 : UInt64) < 20 by decide, rfl, rfl, one, buys, mark,
     at_, price⟩
 
 /-- A trade after a note: the request's mark is 990000, the noted price 1000000 is 4 s old. -/
 theorem someTradeAfterANote : Audit.SomeTradeAfterANote := by
   obtain ⟨fresh, owner, adapter⟩ := set_up_left
-  obtain ⟨n, q, noted, traded, pyth, accts, pid, key, then_, later_, samePid, sameKey, one, buys, mark, at_, price⟩ :=
+  obtain ⟨n, q, noted, traded, inSeconds, accts, pid, key, then_, later_, samePid, sameKey, one, buys, mark, at_, price⟩ :=
     note_then_trade setup.committed fresh owner adapter
   have ours : setup.pid = progKey := rfl
   have context : setup.context.key = contextKey := rfl
-  exact ⟨setup, n, q, 1000000, set_up, noted, traded, asked.halfSpread, asked.impact, asked.rate, pyth, accts,
+  exact ⟨setup, n, q, 1000000, set_up, noted, traded, asked.halfSpread, asked.impact, asked.rate, inSeconds, accts,
     pid.trans ours.symm, key.trans context.symm, then_, later_, samePid, sameKey, one, buys, mark, at_, price⟩
 
 /-- The premises of `OwnerStays`, for a context that `InitPropAmm` made from a blank account, over a history in which

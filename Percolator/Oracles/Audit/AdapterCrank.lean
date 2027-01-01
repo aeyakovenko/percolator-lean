@@ -37,8 +37,8 @@ svm_call Crank accounts CrankAccounts entry Percolator.Oracle.Adapter.dispatch o
 /-- All that decides the price. For the sides `false` is the base and `true` the quote. -/
 structure Facts where
   side       : Bool → Side
-  /-- The feed is a Pyth feed. -/
-  pyth       : Bool → Bool
+  /-- The feed counts its age in seconds: a Pyth or Chainlink feed. -/
+  inSeconds  : Bool → Bool
   hasQuote   : Bool
   average    : UInt64
   limits     : CrankLimits
@@ -50,14 +50,14 @@ variable (x : Facts)
 
 /-- What the program decides: the new mark for the market, or an error. -/
 def decides : Except UInt64 UInt64 :=
-  (adapterCrank (x.side false) (x.pyth false) x.hasQuote (x.side true) (x.pyth true) x.average x.limits x.market
+  (adapterCrank (x.side false) (x.inSeconds false) x.hasQuote (x.side true) (x.inSeconds true) x.average x.limits x.market
     x.now).eval
 
 /-- The recorded price of this side can be used now. It is live, so it is the newest one that was ever seen
     (`liveIsNewest` in `Proofs/AdapterCrank.lean`). -/
 def Good (quote : Bool) : Prop :=
   let s := x.side quote
-  s.lookedAt = x.now.slot ∧ s.live = true ∧ Young (x.pyth quote) x.now x.limits.maxAge s.time ∧
+  s.lookedAt = x.now.slot ∧ s.live = true ∧ Young (x.inSeconds quote) x.now x.limits.maxAge s.time ∧
   (0 < s.price.toNat ∧ s.price ≤ MAX_PRICE) ∧
   s.conf.toNat ≤ s.price.toNat * x.limits.maxConf.toNat / 10000
 
@@ -119,7 +119,7 @@ variable (d : Crank)
 def facts : Facts :=
   let a := d.adapter.before
   let m := d.market.before
-  { side := side a, pyth := fun quote => (feedOf a quote).1 == FEED_PYTH_V2, hasQuote := a.flags &&& FLAG_HAS_QUOTE != 0
+  { side := side a, inSeconds := fun quote => countsSeconds (feedOf a quote).1, hasQuote := a.flags &&& FLAG_HAS_QUOTE != 0
     average := a.average, now := ⟨d.c.slot, d.c.unixTimestamp⟩
     limits := {
       maxAge := a.maxFeedAge, maxConf := a.maxConfBps, smoothed := a.ewmaAlphaBps != 0 }

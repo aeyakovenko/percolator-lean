@@ -204,13 +204,13 @@ open Percolator.Oracle Percolator.OracleAdapter in
     let maxConf ← Context.q.maxConfBps 0
     Query.check (maxConf <= BPS_DEN) PErr.invalidParams
     Query.check ((← Query.word 1 Rec.Adapter.baseConfOff) <= price * maxConf / BPS_DEN) PErr.oracleStale
-    let pyth := (← Query.byte 1 Rec.Adapter.feedTypeOff) == FEED_PYTH_V2
+    let inSeconds := countsSeconds (← Query.byte 1 Rec.Adapter.feedTypeOff)
     let published ← Query.word 1 Rec.Adapter.baseTimeOff
-    Query.check (freshAt pyth at_ published (← Context.q.maxAge 0)) PErr.oracleStale
+    Query.check (freshAt inSeconds at_ published (← Context.q.maxAge 0)) PErr.oracleStale
     let noted ← Query.word 0 (584 + i * 8)
     let before ← Query.word 0 (648 + i * 8)
     Query.check (noted == 0 || before <= published) PErr.oracleStale
-    return ⟨i, price, published, if pyth then 1 else 0⟩
+    return ⟨i, price, published, if inSeconds then 1 else 0⟩
   compute := fun r _ => Pure.pure r
   fields := fun _ _ _ r =>
     Writes.put (584 + r.index * 8) r.price <| Writes.put (648 + r.index * 8) r.published <|

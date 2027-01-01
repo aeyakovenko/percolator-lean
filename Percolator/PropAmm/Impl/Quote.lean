@@ -80,14 +80,14 @@ def quoteE (ix table : ByteArray) (now : Now) (count : UInt64) (j : Nat) : Excep
     else
       let real := byteArrayReadU64 table (584 + 8 * i)
       let published := byteArrayReadU64 table (648 + 8 * i)
-      let pyth := byteArrayReadU64 table (712 + 8 * i) != 0
+      let inSeconds := byteArrayReadU64 table (712 + 8 * i) != 0
       if real = 0 then .error PErr.oracleStale
-      else if freshAt pyth now published maxAge = false then .error PErr.oracleStale
+      else if freshAt inSeconds now published maxAge = false then .error PErr.oracleStale
       else if ¬ ∀ k < count.toNat, (itemAt ix k).mark ≤ MAX_PRICE then .error PErr.invalidParams
       else
         let half := halfAfter halfSpread.toNat (value ix maxFill (· == a.takerBuys) count.toNat)
           (value ix maxFill (fun s => !(s == a.takerBuys)) count.toNat)
-        let age := (if pyth then now.time else now.slot).toNat - published.toNat
+        let age := (if inSeconds then now.time else now.slot).toNat - published.toNat
         answerE a.takerBuys a.mark a.bandBps (capped a.qty maxFill) impact half real age rate.toNat
 
 /-- The two words of quote `j`. -/

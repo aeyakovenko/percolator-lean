@@ -146,9 +146,9 @@ theorem apart {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt
 
 /-! ### What a reading is worth -/
 
-theorem quote_iff {n l : Nat} {see : Now → Query (Fin n) l Seen} {pyth : Bool} {now : Now} {maxAge : UInt64}
+theorem quote_iff {n l : Nat} {see : Now → Query (Fin n) l Seen} {inSeconds : Bool} {now : Now} {maxAge : UInt64}
     {x : Query.Inputs (Fin n)} {q : Quote} :
-    (quoteOf pyth now maxAge see).eval x = .ok q ↔ ∃ s, (see now).eval x = .ok s ∧ Judged pyth now maxAge s q := by
+    (quoteOf inSeconds now maxAge see).eval x = .ok q ↔ ∃ s, (see now).eval x = .ok s ∧ Judged inSeconds now maxAge s q := by
   unfold quoteOf Judged
   constructor
   · intro h
@@ -157,14 +157,14 @@ theorem quote_iff {n l : Nat} {see : Now → Query (Fin n) l Seen} {pyth : Bool}
     refine ⟨s, read, formed, rfl, rfl, ?_, fun fresh => ?_⟩
     · rw [← AdapterRead.young]
       exact Bool.and_eq_true_iff
-    · rw [show (s.dated && freshAt pyth now s.time maxAge) = true from fresh] at sound
+    · rw [show (s.dated && freshAt inSeconds now s.time maxAge) = true from fresh] at sound
       simpa only [Bool.not_true, Bool.false_or, Bool.and_eq_true, decide_eq_true_eq, gt_iff_lt] using sound
   · rintro ⟨s, read, formed, price, conf, fresh, fits⟩
     rw [← AdapterRead.young] at fresh
     refine Query.query_bind.mpr ⟨s, read, ?_⟩
-    have same : q.fresh = (s.dated && freshAt pyth now s.time maxAge) :=
+    have same : q.fresh = (s.dated && freshAt inSeconds now s.time maxAge) :=
       Bool.eq_iff_iff.mpr (fresh.trans Bool.and_eq_true_iff.symm)
-    have sound : (!(s.dated && freshAt pyth now s.time maxAge) ||
+    have sound : (!(s.dated && freshAt inSeconds now s.time maxAge) ||
         (decide (s.price > 0) && decide (s.price ≤ Percolator.MAX_PRICE))) = true := by
       rw [← same]
       cases f : q.fresh

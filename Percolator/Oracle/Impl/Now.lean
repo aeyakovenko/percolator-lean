@@ -10,12 +10,15 @@ structure Now where
   slot : UInt64
   time : UInt64
 
-/-- Age by the feed's own time: seconds for Pyth (at most 30 ahead), slots for the other formats. -/
-@[inline] def freshAt (pyth : Bool) (now : Now) (time maxAge : UInt64) : Bool :=
-  if pyth then
-    let ahead := if time > now.time then time - now.time else 0
+/-- A time in seconds is at most 30 ahead of Solana's clock. -/
+@[inline] def notFarAhead (now : Now) (time : UInt64) : Bool :=
+  (if time > now.time then time - now.time else 0) <= 30
+
+/-- Age by the feed's own time: in seconds (at most 30 ahead) or in slots. -/
+@[inline] def freshAt (inSeconds : Bool) (now : Now) (time maxAge : UInt64) : Bool :=
+  if inSeconds then
     let age := if time > now.time then 0 else now.time - time
-    ahead <= 30 && age <= maxAge
+    notFarAhead now time && age <= maxAge
   else now.slot >= time && now.slot - time <= maxAge
 
 end Percolator.Oracle

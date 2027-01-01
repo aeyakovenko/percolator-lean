@@ -174,9 +174,9 @@ def reader {n : Nat} (format : UInt8) (feed : Fin n) (id : Query.Key (Fin n)) (n
 
 /-- What the reading `s` is worth. It must be a publication of its format. It is fresh if it is not from the future and
     at most `maxAge` old. A fresh price must be above 0 and at most `MAX_PRICE`. -/
-def Judged (pyth : Bool) (now : Now) (maxAge : UInt64) (s : Seen) (q : Quote) : Prop :=
+def Judged (inSeconds : Bool) (now : Now) (maxAge : UInt64) (s : Seen) (q : Quote) : Prop :=
   s.formed = true ∧ q.price = s.price ∧ q.conf = s.conf ∧
-  (q.fresh = true ↔ s.dated = true ∧ Young pyth now maxAge s.time) ∧
+  (q.fresh = true ↔ s.dated = true ∧ Young inSeconds now maxAge s.time) ∧
   (q.fresh = true → 0 < q.price ∧ q.price ≤ MAX_PRICE)
 
 /-! ### The program -/
@@ -196,7 +196,7 @@ def Reads (q : Quote) : Prop :=
   let now : Now := ⟨d.c.slot, d.c.unixTimestamp⟩
   (o.feedKind, o.liveFeed, o.liveFeedOwner) = (d.kind, d.feed.key, d.feed.old.owner) ∧
     ∃ s, (reader d.kind 2 (.field 0 Rec.Oracle.liveFeedIdOff) now).eval d.inputs = .ok s ∧
-      Judged (d.kind == FEED_PYTH_V2) now o.maxFeedAge s q
+      Judged (countsSeconds d.kind) now o.maxFeedAge s q
 
 /-- What it reads in the oracle and in the market, with what the feed says. The premium is what is left of it at this
     slot after the market's fade. -/

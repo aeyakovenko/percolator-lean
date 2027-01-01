@@ -136,9 +136,9 @@ decreasing_by all_goals
   let real ← loadU64 d (584 + place * 8)
   SolanaM.require (real != 0) PErr.oracleStale
   let published ← loadU64 d (648 + place * 8)
-  let pyth := (← loadU64 d (712 + place * 8)) != 0
-  SolanaM.require (freshAt pyth ⟨slot, time⟩ published maxAge) PErr.oracleStale
-  let now := if pyth then time else slot
+  let inSeconds := (← loadU64 d (712 + place * 8)) != 0
+  SolanaM.require (freshAt inSeconds ⟨slot, time⟩ published maxAge) PErr.oracleStale
+  let now := if inSeconds then time else slot
   let age := if now > published then now - published else 0
   let half ← halfOf ix maxFill count halfSpread takerBuys
   answer d j takerBuys mark band (if asked <= maxFill then asked else maxFill) impact half real age rate

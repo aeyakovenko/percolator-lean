@@ -48,8 +48,8 @@ variable {ι : Type} {l : Nat}
 /-- What a crank reads: the setup, both sides, the average and the market. -/
 structure CrankState where
   flags     : UInt8
-  basePyth  : Bool
-  quotePyth : Bool
+  baseInSeconds  : Bool
+  quoteInSeconds : Bool
   base      : Side
   quote     : Side
   average   : UInt64
@@ -84,13 +84,13 @@ structure CrankState where
   let oiS ← Query.word 1 Percolator.Rec.Market.oiShortOff
   let rL ← Query.word 1 Percolator.Rec.Market.rawBasisLongOff
   let rS ← Query.word 1 Percolator.Rec.Market.rawBasisShortOff
-  return ⟨flags, feedType == FEED_PYTH_V2, quoteType == FEED_PYTH_V2, base, quote,
+  return ⟨flags, countsSeconds feedType, countsSeconds quoteType, base, quote,
     value, maxAge, maxConf, alpha,
     ⟨mark, maxMove, lastSlot, oiL == 0 && oiS == 0 && rL == 0 && rS == 0⟩, bump⟩
 
 /-- The price decision on what was read. -/
 @[inline] def CrankState.plan (s : CrankState) (now : Now) : Query.Scalar UInt64 :=
-  adapterCrank s.base s.basePyth ((s.flags &&& FLAG_HAS_QUOTE) != 0) s.quote s.quotePyth
+  adapterCrank s.base s.baseInSeconds ((s.flags &&& FLAG_HAS_QUOTE) != 0) s.quote s.quoteInSeconds
     s.average ⟨s.maxAge, s.maxConf, s.alpha != 0⟩ s.market now
 
 /-- `percolator::UpdateOracle(mkt, oracAuth, mark)`, signed by `["orac", adp, bump]`. -/

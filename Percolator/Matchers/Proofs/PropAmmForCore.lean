@@ -71,10 +71,10 @@ theorem distance_le_widest (d : Quote) (a : MatcherRow) (table : ByteArray) (now
     rw [aged, ← same]
     unfold Percolator.Oracles.Audit.AdapterRead.Young at young
     unfold Audit.age
-    split at young <;> rename_i pyth
-    · rw [ite_eq_left pyth]
+    split at young <;> rename_i inSeconds
+    · rw [ite_eq_left inSeconds]
       omega
-    · rw [ite_eq_right pyth]
+    · rw [ite_eq_right inSeconds]
       omega
   exact Nat.le_trans (distance_le d a age)
     (Nat.div_le_div_right (Nat.mul_le_mul_left _ (Nat.add_le_add_left (Nat.mul_le_mul_left _ old) _)))

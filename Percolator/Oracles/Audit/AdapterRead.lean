@@ -8,6 +8,9 @@ What both oracle programs read from a feed account, per format: `see…` gives a
 the account's bytes say. Each sentence also says that reading never fails once the account is large
 enough, so no content can block a record. `judge` and the last two sentences are the adapter's; its
 account is 0 and its feed account 1.
+
+WARNING: After a halt of the chain a Switchboard or custom price looks as young as before the halt: its age is counted
+in slots.
 -/
 
 set_option autoImplicit false
@@ -66,8 +69,8 @@ def Pyth : Prop :=
         (DslArithU128.scaleE6SpecNat conf.toNat expo true)
 
 /-- The newest report of a Chainlink ring buffer: version 2, a positive answer with at most 18
-decimals. In time: published by now. Its number is the round; it has no confidence. The account has
-to hold that report. -/
+decimals. In time: its slot is not after now, and its own time, in Unix seconds, is at most 30 s ahead.
+Its number is the round; it has no confidence. The account has to hold that report. -/
 def Chainlink : Prop :=
   ∀ (n l : Nat) (i : Fin n) (now : Now) (x : Inputs (Fin n)),
     let data := (x.acct i).data
@@ -78,13 +81,14 @@ def Chainlink : Prop :=
     let dec := byteArrayRead data 138
     let round := byteArrayReadU32 data 143
     let slot := byteArrayReadU64 data entry.toNat
+    let time := (byteArrayReadU32 data (entry + 8).toNat).toUInt64
     let lo := byteArrayReadU64 data (entry + 16).toNat
     let hi := byteArrayReadU64 data (entry + 24).toNat
     ∃ s, (seeChainlink (l := l) i now).eval x = .ok s ∧
       Says s
         (byteArrayReadU64 data 0 = DISC_CHAINLINK ∧ byteArrayRead data 8 = 2 ∧ round ≠ 0 ∧
           len ≠ 0 ∧ hi.toNat < 2 ^ 63 ∧ (hi ≠ 0 ∨ lo ≠ 0) ∧ dec ≤ 18)
-        (slot ≤ now.slot) round.toUInt64 slot
+        (slot ≤ now.slot ∧ time.toNat ≤ now.time.toNat + 30) round.toUInt64 time
         (DslArithU128.scaleE6SpecNat (hi.toNat * 2 ^ 64 + lo.toNat) (0 - dec.toUInt32) false) 0
 
 /-- A Switchboard result: samples, a positive value and a non-negative deviation in 18 decimals,
@@ -105,25 +109,26 @@ def Switchboard : Prop :=
         (slot ≤ now.slot) slot slot ((hi.toNat * 2 ^ 64 + lo.toNat) / 10 ^ 12)
         ((stdHi.toNat * 2 ^ 64 + stdLo.toNat + 10 ^ 12 - 1) / 10 ^ 12)
 
-/-- A price of this time is at most `maxAge` old. A Pyth feed counts in seconds, and may be 30 ahead. The others count
-in slots, and are never ahead. -/
-def Young (pyth : Bool) (now : Now) (maxAge time : UInt64) : Prop :=
-  if pyth then time.toNat ≤ now.time.toNat + 30 ∧ now.time.toNat ≤ time.toNat + maxAge.toNat
+/-- A price of this time is at most `maxAge` old. A Chainlink price counts its age in seconds, from the report's own
+time, by Solana's clock, as a Pyth price does. So a halt of the chain counts. A time in seconds may be 30 ahead. A
+Switchboard or custom price counts in slots, and is never ahead. -/
+def Young (inSeconds : Bool) (now : Now) (maxAge time : UInt64) : Prop :=
+  if inSeconds then time.toNat ≤ now.time.toNat + 30 ∧ now.time.toNat ≤ time.toNat + maxAge.toNat
   else time.toNat ≤ now.slot.toNat ∧ now.slot.toNat ≤ time.toNat + maxAge.toNat
 
 /-- Usable by the adapter: a usable price, young enough by the feed's own time, narrow enough. -/
-def Usable (pyth : Bool) (lim : Limits) (time : UInt64) (price conf : Nat) : Prop :=
-  Priced price ∧ Young pyth lim.now lim.maxAge time ∧
+def Usable (inSeconds : Bool) (lim : Limits) (time : UInt64) (price conf : Nat) : Prop :=
+  Priced price ∧ Young inSeconds lim.now lim.maxAge time ∧
     lim.maxConf ≤ 10000 ∧ conf ≤ price * lim.maxConf.toNat / 10000
 
 /-- How the adapter judges what it saw: the reading is `ok` if formed and in time, and an `ok` one
 carries the values and is usable if `Usable`. -/
 def Judged : Prop :=
-  ∀ (pyth : Bool) (lim : Limits) (s : Seen),
-    let r := judge pyth lim s
+  ∀ (inSeconds : Bool) (lim : Limits) (s : Seen),
+    let r := judge inSeconds lim s
     (r.ok = true ↔ s.formed = true ∧ s.dated = true) ∧
     (r.ok = true → r.id = s.id ∧ r.time = s.time ∧ r.price = s.price ∧ r.conf = s.conf ∧
-      (r.usable = true ↔ Usable pyth lim s.time s.price.toNat s.conf.toNat))
+      (r.usable = true ↔ Usable inSeconds lim s.time s.price.toNat s.conf.toNat))
 
 /-- A reading is its feed account seen and judged. A Pyth side pins the id in its own field, if its
 pin flag is set. -/
@@ -131,8 +136,8 @@ def Reads : Prop :=
   ∀ (l : Nat) (lim : Limits) (x : Inputs (Fin 2)),
     (judged (l := l) false (seeCustom 1) lim).eval x =
       ((seeCustom (l := l) 1 lim.now).eval x).map (judge false lim) ∧
-    (judged (l := l) false (seeChainlink 1) lim).eval x =
-      ((seeChainlink (l := l) 1 lim.now).eval x).map (judge false lim) ∧
+    (judged (l := l) true (seeChainlink 1) lim).eval x =
+      ((seeChainlink (l := l) 1 lim.now).eval x).map (judge true lim) ∧
     (judged (l := l) false (seeSwitchboard 1) lim).eval x =
       ((seeSwitchboard (l := l) 1 lim.now).eval x).map (judge false lim) ∧
     ∀ quote : Bool,

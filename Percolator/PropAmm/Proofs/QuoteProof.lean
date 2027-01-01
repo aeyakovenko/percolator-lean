@@ -15,11 +15,11 @@ open Percolator.Oracle (Now freshAt)
 open Percolator.Oracles.Audit.AdapterRead (Young)
 
 /-- A young publication is at most `maxAge` old. -/
-theorem young_age (pyth : Bool) (now : Now) (maxAge time : UInt64) (young : freshAt pyth now time maxAge = true) :
-    (if pyth then now.time else now.slot).toNat - time.toNat ≤ maxAge.toNat := by
-  have h := (Percolator.Oracles.Proofs.AdapterRead.young pyth now maxAge time).mp young
+theorem young_age (inSeconds : Bool) (now : Now) (maxAge time : UInt64) (young : freshAt inSeconds now time maxAge = true) :
+    (if inSeconds then now.time else now.slot).toNat - time.toNat ≤ maxAge.toNat := by
+  have h := (Percolator.Oracles.Proofs.AdapterRead.young inSeconds now maxAge time).mp young
   unfold Young at h
-  cases pyth <;> simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢ <;> omega
+  cases inSeconds <;> simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢ <;> omega
 
 /-- The program's test says that no quote can overflow. -/
 theorem spreadFits_iff (half move maxAge rate : UInt64) (small : half.toNat ≤ 10000) :
@@ -378,8 +378,8 @@ theorem quoteOne_eval (m : Held s d table) (q : Held s ix data) (size : table.si
   simp only [on, ↓reduceIte]
   rw [load_then r2, load_then r3, require_then]
   generalize publishedIs : byteArrayReadU64 table (648 + 8 * p) = published
-  generalize pythIs : (byteArrayReadU64 table (712 + 8 * p) != 0) = pyth
-  cases fresh : freshAt pyth ⟨slot, time⟩ published (byteArrayReadU64 table 272)
+  generalize secondsIs : (byteArrayReadU64 table (712 + 8 * p) != 0) = inSeconds
+  cases fresh : freshAt inSeconds ⟨slot, time⟩ published (byteArrayReadU64 table 272)
   · simp only [Bool.false_eq_true, ↓reduceIte]
   simp only [Bool.true_eq_false, ↓reduceIte]
   have half := halfOf_eval q (byteArrayReadU64 table 192) count (byteArrayReadU64 table 176) a.takerBuys few long spread
@@ -397,12 +397,12 @@ theorem quoteOne_eval (m : Held s d table) (q : Held s ix data) (size : table.si
     rw [← halfIs]
     unfold halfAfter
     split <;> omega
-  have nowIs : (if pyth then time else slot) =
-      (if pyth then (⟨slot, time⟩ : Now).time else (⟨slot, time⟩ : Now).slot) :=
+  have nowIs : (if inSeconds then time else slot) =
+      (if inSeconds then (⟨slot, time⟩ : Now).time else (⟨slot, time⟩ : Now).slot) :=
     rfl
-  have old_ := young_age pyth ⟨slot, time⟩ (byteArrayReadU64 table 272) published fresh
+  have old_ := young_age inSeconds ⟨slot, time⟩ (byteArrayReadU64 table 272) published fresh
   rw [← nowIs] at old_ ⊢
-  generalize (if pyth then time else slot) = now at old_ ⊢
+  generalize (if inSeconds then time else slot) = now at old_ ⊢
   have ageNat : (if now > published then now - published else 0).toNat = now.toNat - published.toNat := by
     split
     · next gt =>

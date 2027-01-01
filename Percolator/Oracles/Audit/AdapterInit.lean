@@ -19,6 +19,13 @@ nothing. With open positions, a mark whose share rounds to 0 (`mark` times `maxM
 millionths) cannot be moved: the market goes stale and can only be wound down at that mark. So `maxMoveBps` must be
 large enough that 10,000 / `maxMoveBps` millionths is far below any price the token can fall to. With 100, 1% a crank,
 that is $0.0001.
+
+`maxFeedAge` is in seconds for a Pyth or Chainlink feed, in slots for a Switchboard or custom feed. A Chainlink price
+counts its age in seconds, from the report's own time, by Solana's clock, as a Pyth price does. So a halt of the chain
+counts. It is one number for both feeds: with a feed of each kind it means two different lengths of time.
+
+WARNING: After a halt of the chain a Switchboard or custom price looks as young as before the halt: its age is counted in
+slots.
 -/
 
 set_option autoImplicit false

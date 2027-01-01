@@ -11,7 +11,7 @@ open LeanSVM.Verify.DslLifecycle (applyWordsBytes)
 open Percolator.Declared
 open LeanSVM.Verify.Handler (ClockNow getClockNow)
 open Percolator.Oracle (Now freshAt)
-open Percolator.OracleAdapter (FLAG_HAS_QUOTE FEED_PYTH_V2)
+open Percolator.OracleAdapter (FLAG_HAS_QUOTE countsSeconds)
 
 namespace Percolator.PropAmm.Steps
 
@@ -22,13 +22,13 @@ abbrev indexOf (x : Inputs (Fin 2)) : Nat := (byteArrayRead x.ix 1).toNat
 abbrev held (x : Inputs (Fin 2)) (off : UInt64) : UInt64 := byteArrayReadU64 (x.acct 1).data off.toNat
 
 /-- Whether the adapter's base feed is a Pyth feed. -/
-abbrev pythOf (x : Inputs (Fin 2)) : Bool :=
-  byteArrayRead (x.acct 1).data Oracle.Rec.Adapter.feedTypeOff.toNat == FEED_PYTH_V2
+abbrev inSecondsOf (x : Inputs (Fin 2)) : Bool :=
+  countsSeconds (byteArrayRead (x.acct 1).data Oracle.Rec.Adapter.feedTypeOff.toNat)
 
 /-- What the read gives. -/
 def notingOf (x : Inputs (Fin 2)) : Noting :=
   ⟨(byteArrayRead x.ix 1).toUInt64, held x Oracle.Rec.Adapter.basePriceOff, held x Oracle.Rec.Adapter.baseTimeOff,
-    if pythOf x then 1 else 0⟩
+    if inSecondsOf x then 1 else 0⟩
 
 /-- The checks of the read. -/
 structure Noteable (at_ : Now) (x : Inputs (Fin 2)) : Prop where
@@ -43,7 +43,7 @@ structure Noteable (at_ : Now) (x : Inputs (Fin 2)) : Prop where
   price : 0 < held x Oracle.Rec.Adapter.basePriceOff ∧ held x Oracle.Rec.Adapter.basePriceOff ≤ MAX_PRICE
   conf : byteArrayReadU64 (x.acct 0).data 280 ≤ BPS_DEN ∧ held x Oracle.Rec.Adapter.baseConfOff ≤
     held x Oracle.Rec.Adapter.basePriceOff * byteArrayReadU64 (x.acct 0).data 280 / BPS_DEN
-  young : freshAt (pythOf x) at_ (held x Oracle.Rec.Adapter.baseTimeOff) (byteArrayReadU64 (x.acct 0).data 272) = true
+  young : freshAt (inSecondsOf x) at_ (held x Oracle.Rec.Adapter.baseTimeOff) (byteArrayReadU64 (x.acct 0).data 272) = true
   forward : byteArrayReadU64 (x.acct 0).data (584 + 8 * indexOf x) = 0 ∨
     byteArrayReadU64 (x.acct 0).data (648 + 8 * indexOf x) ≤ held x Oracle.Rec.Adapter.baseTimeOff
 
@@ -77,21 +77,14 @@ theorem note_read (at_ : Now) (x : Inputs (Fin 2)) (v : Noting) :
       byteArrayReadU64 (x.acct 0).data 280 ≤ BPS_DEN ∧
       held x Oracle.Rec.Adapter.baseConfOff ≤
         held x Oracle.Rec.Adapter.basePriceOff * byteArrayReadU64 (x.acct 0).data 280 / BPS_DEN ∧
-      freshAt (pythOf x) at_ (held x Oracle.Rec.Adapter.baseTimeOff) (byteArrayReadU64 (x.acct 0).data 272) = true ∧
+      freshAt (inSecondsOf x) at_ (held x Oracle.Rec.Adapter.baseTimeOff) (byteArrayReadU64 (x.acct 0).data 272) = true ∧
       (byteArrayReadU64 (x.acct 0).data (584 + (byteArrayRead x.ix 1).toUInt64 * 8).toNat = 0 ∨
         byteArrayReadU64 (x.acct 0).data (648 + (byteArrayRead x.ix 1).toUInt64 * 8).toNat ≤
           held x Oracle.Rec.Adapter.baseTimeOff) ∧
       { index := (byteArrayRead x.ix 1).toUInt64, price := held x Oracle.Rec.Adapter.basePriceOff,
         published := held x Oracle.Rec.Adapter.baseTimeOff,
-        clock := if byteArrayRead (x.acct 1).data Oracle.Rec.Adapter.feedTypeOff.toNat = FEED_PYTH_V2 then 1
-          else 0 } = v) ↔ Noteable at_ x ∧ v = notingOf x
-  have clock : (if byteArrayRead (x.acct 1).data Oracle.Rec.Adapter.feedTypeOff.toNat = FEED_PYTH_V2 then (1 : UInt64)
-      else 0) = if pythOf x then 1 else 0 := by
-    unfold pythOf
-    by_cases h : byteArrayRead (x.acct 1).data Oracle.Rec.Adapter.feedTypeOff.toNat = FEED_PYTH_V2
-    · simp [h]
-    · simp [h]
-  rw [counted, clock]
+        clock := if inSecondsOf x then 1 else 0 } = v) ↔ Noteable at_ x ∧ v = notingOf x
+  rw [counted]
   -- with a listed place, the program's addresses are the page's
   have addresses : indexOf x < 8 →
       (328 + (byteArrayRead x.ix 1).toUInt64 * 32).toNat = 328 + 32 * indexOf x ∧
@@ -280,7 +273,7 @@ theorem note_allowed (d : Audit.Note) (count : d.metas.length = 2) (distinct : d
     have product : d.price.toNat * d.settings.maxConfBps.toNat < 2 ^ 64 :=
       Nat.lt_of_le_of_lt (Nat.mul_le_mul price share) (by decide)
     rw [UInt64.le_iff_toNat_le, UInt64.toNat_div, UInt64.toNat_mul, Nat.mod_eq_of_lt product]
-  have young := Percolator.Oracles.Proofs.AdapterRead.young d.pyth ⟨d.c.slot, d.c.unixTimestamp⟩ d.settings.maxAge
+  have young := Percolator.Oracles.Proofs.AdapterRead.young d.inSeconds ⟨d.c.slot, d.c.unixTimestamp⟩ d.settings.maxAge
     d.time
   constructor
   · intro a

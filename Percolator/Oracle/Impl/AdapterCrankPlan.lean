@@ -23,25 +23,25 @@ structure CrankLimits where
 
 /-- The side was looked at in this slot, its newest publication is usable, and the stored one is
 still inside the limits now. -/
-@[inline] def liveNow (s : Side) (pyth : Bool) (lim : CrankLimits) (now : Now) : Bool :=
-  s.lookedAt == now.slot && s.live && freshAt pyth now s.time lim.maxAge &&
+@[inline] def liveNow (s : Side) (inSeconds : Bool) (lim : CrankLimits) (now : Now) : Bool :=
+  s.lookedAt == now.slot && s.live && freshAt inSeconds now s.time lim.maxAge &&
     s.price != 0 && s.price <= MAX_PRICE && lim.maxConf <= BPS_DEN &&
     s.conf <= s.price * lim.maxConf / BPS_DEN
 
 /-- The base price, only while the base feed's publication is live: the average if the adapter smooths. -/
-@[inline] def basePrice (base : Side) (pyth : Bool) (average : UInt64) (lim : CrankLimits) (now : Now) :
+@[inline] def basePrice (base : Side) (inSeconds : Bool) (average : UInt64) (lim : CrankLimits) (now : Now) :
     Query.Scalar UInt64 := do
-  Query.Scalar.require (liveNow base pyth lim now) Percolator.OracleAdapter.OErr.feedStale
+  Query.Scalar.require (liveNow base inSeconds lim now) Percolator.OracleAdapter.OErr.feedStale
   return (if lim.smoothed then average else base.price)
 
 /-- The price the market should move to: the base price, or base over quote in E6. -/
-@[inline] def targetPrice (base : Side) (basePyth hasQuote : Bool) (quote : Side) (quotePyth : Bool)
+@[inline] def targetPrice (base : Side) (baseInSeconds hasQuote : Bool) (quote : Side) (quoteInSeconds : Bool)
     (average : UInt64) (lim : CrankLimits) (now : Now) : Query.Scalar UInt64 := do
-  let b ← basePrice base basePyth average lim now
+  let b ← basePrice base baseInSeconds average lim now
   Query.Scalar.require (b != 0 && b <= MAX_PRICE) PErr.invalidParams
   Query.Scalar.ite hasQuote
     (do
-      Query.Scalar.require (liveNow quote quotePyth lim now) Percolator.OracleAdapter.OErr.feedStale
+      Query.Scalar.require (liveNow quote quoteInSeconds lim now) Percolator.OracleAdapter.OErr.feedStale
       let ratio := b * POS_SCALE / quote.price
       Query.Scalar.require (ratio > 0 && ratio <= MAX_PRICE) PErr.invalidParams
       return ratio)
@@ -68,9 +68,9 @@ of it in the next slot). Refused: a price away from the mark when that share of 
     return (if target >= m.mark then m.mark + s else m.mark - s)
 
 /-- One crank. -/
-@[inline] def adapterCrank (base : Side) (basePyth hasQuote : Bool) (quote : Side) (quotePyth : Bool)
+@[inline] def adapterCrank (base : Side) (baseInSeconds hasQuote : Bool) (quote : Side) (quoteInSeconds : Bool)
     (average : UInt64) (lim : CrankLimits) (m : CrankMarket) (now : Now) : Query.Scalar UInt64 := do
-  let target ← targetPrice base basePyth hasQuote quote quotePyth average lim now
+  let target ← targetPrice base baseInSeconds hasQuote quote quoteInSeconds average lim now
   -- without a price yet: only an empty market, and never a first price below $0.01
   Query.Scalar.require (m.mark != 0 || (m.empty && target >= BPS_DEN)) PErr.invalidParams
   step m target now.slot

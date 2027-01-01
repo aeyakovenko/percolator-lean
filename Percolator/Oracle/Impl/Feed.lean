@@ -66,7 +66,7 @@ its publish time. -/
   let formed := disc == DISC_PYTH_V2 && level == 1 && (sameId || !pin) && price != 0 && (price >>> 63) == 0 &&
     size <= (if neg then 18 else 6)
   let dated := (time >>> 63) == 0 && (now.time >>> 63) == 0 &&
-    (if time > now.time then time - now.time else 0) <= 30 && posted <= now.slot
+    notFarAhead now time && posted <= now.slot
   -- the scaled price is at most `MAX_PRICE` or too big to use; then it is not scaled at all
   -- the decimal shift of the scaling, 0 when it only divides
   let shift := if neg then (if size > 6 then 0 else 6 - size) else 6 + size
@@ -92,6 +92,7 @@ its publish time. -/
   let entry := ChainlinkOff.headerTotal + index * ChainlinkOff.entrySize
   Query.check (size >= entry + ChainlinkOff.entrySize) Err.accountDataTooSmall
   let pub ← Query.word i (entry + ChainlinkOff.entrySlot)
+  let time := (← Query.tag i (entry + ChainlinkOff.entryTime)).toUInt64
   let lo ← Query.word i (entry + ChainlinkOff.entryAnswerLo)
   let hi ← Query.word i (entry + ChainlinkOff.entryAnswerHi)
   let formed := disc == DISC_CHAINLINK && version == 2 && round != 0 && len != 0 && (hi >>> 63) == 0 &&
@@ -100,7 +101,7 @@ its publish time. -/
   let fits := formed && (if d <= 6 then hi == 0 && lo <= pow10 (6 + d) else hi < pow10 (d - 6))
   let p ← (scaleU128Shared (if fits then hi else 0) (if fits then lo else 0)
     (0 - dec.toUInt32) false).query
-  return ⟨formed, pub <= now.slot, round.toUInt64, pub, p, 0⟩
+  return ⟨formed, pub <= now.slot && notFarAhead now time, round.toUInt64, time, p, 0⟩
 
 /-- A result with 18 decimals; its number is its slot. -/
 @[inline] def seeSwitchboard (i : ι) (now : Now) : Query ι l Seen := do

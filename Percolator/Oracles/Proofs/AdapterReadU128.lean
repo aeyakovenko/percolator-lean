@@ -164,10 +164,12 @@ theorem chainlink : Chainlink := by
   generalize (if len.toUInt64 = 0 then (0 : UInt64)
     else (cur.toUInt64 + len.toUInt64 - 1) % len.toUInt64) = idx at fits' ⊢
   generalize entryE : (200 : UInt64) + idx * 48 = entry at fits' ⊢
-  rw [check_step x (decide_eq_true fits'), word_step, word_step, word_step]
-  rw [show ChainlinkOff.entrySlot = 0 by decide, show ChainlinkOff.entryAnswerLo = 16 by decide,
+  rw [check_step x (decide_eq_true fits'), word_step, tag_step, word_step, word_step]
+  rw [show ChainlinkOff.entrySlot = 0 by decide, show ChainlinkOff.entryTime = 8 by decide,
+    show ChainlinkOff.entryAnswerLo = 16 by decide,
     show ChainlinkOff.entryAnswerHi = 24 by decide, show entry + 0 = entry from UInt64.add_zero entry]
   generalize byteArrayReadU64 (x.acct i).data entry.toNat = slot
+  generalize byteArrayReadU32 (x.acct i).data (entry + 8).toNat = stamp
   generalize byteArrayReadU64 (x.acct i).data (entry + 16).toNat = lo
   generalize byteArrayReadU64 (x.acct i).data (entry + 24).toNat = hi
   generalize byteArrayReadU64 (x.acct i).data 0 = disc
@@ -210,7 +212,10 @@ theorem chainlink : Chainlink := by
     · simp [spec_zero]
     · exact (facts (noFit h)).2 h
   rw [scalar_step x _ ((scaleU128Shared_eval _ _ _ _).trans (scaleU128_eval pv)), pure_step]
-  refine ⟨_, rfl, ⟨okIff, fun _ => decide_eq_true_iff, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_⟩⟩
+  have inTime : (decide (slot ≤ now.slot) && notFarAhead now stamp.toUInt64) = true ↔
+      slot ≤ now.slot ∧ stamp.toUInt64.toNat ≤ now.time.toNat + 30 := by
+    rw [Bool.and_eq_true, decide_eq_true_eq, AdapterRead.notFarAhead_iff]
+  refine ⟨_, rfl, ⟨okIff, fun _ => inTime, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_⟩⟩
   · have o := okIff.mpr w
     cases h : fit
     · simp only [Bool.false_eq_true, ↓reduceIte, UInt64.toNat_zero, Nat.zero_mul, Nat.add_zero, spec_zero]

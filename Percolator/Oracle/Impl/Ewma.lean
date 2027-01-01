@@ -237,11 +237,11 @@ variable {ι : Type} {l : Nat}
 /-- What a feed says, against an age limit. `see` is the reader of its format: the account must be a
 publication of that format, and it is fresh if it is not dated in the future and young enough. A fresh
 price is positive and at most `MAX_PRICE`. -/
-@[inline] def quoteOf (pyth : Bool) (now : Now) (maxAge : UInt64) (see : Now → Query ι l Seen) :
+@[inline] def quoteOf (inSeconds : Bool) (now : Now) (maxAge : UInt64) (see : Now → Query ι l Seen) :
     Query ι l Quote := do
   let s ← see now
   Query.check s.formed OErr.badFeedFormat
-  let fresh := s.dated && freshAt pyth now s.time maxAge
+  let fresh := s.dated && freshAt inSeconds now s.time maxAge
   Query.check (!fresh || (s.price > 0 && s.price <= MAX_PRICE)) PErr.invalidParams
   return ⟨fresh, s.price, s.conf⟩
 
@@ -250,10 +250,11 @@ price is positive and at most `MAX_PRICE`. -/
     liveFeedQ FEED_CUSTOM
     quoteOf false ⟨now, 0⟩ c.maxAge (seeCustom (2 : Fin 5))
 
-@[inline] def chainlinkRead (now : UInt64) : Query (Fin 5) 2 CrankView :=
+/-- Chainlink ages are in seconds, so the read takes the unix time. -/
+@[inline] def chainlinkRead (ts now : UInt64) : Query (Fin 5) 2 CrankView :=
   crankViewQ now fun c => do
     liveFeedQ FEED_CHAINLINK
-    quoteOf false ⟨now, 0⟩ c.maxAge (seeChainlink (2 : Fin 5))
+    quoteOf true ⟨now, ts⟩ c.maxAge (seeChainlink (2 : Fin 5))
 
 @[inline] def switchboardRead (now : UInt64) : Query (Fin 5) 2 CrankView :=
   crankViewQ now fun c => do

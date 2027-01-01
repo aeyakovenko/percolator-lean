@@ -124,7 +124,7 @@ structure Wrote (dep : Deployment) (a : Chain) (e : TxEntry) (b : Chain) (k : Pu
   start : d.c = a
   entry_ : e = .ours d.metas d.sg d.ix d.calls
   done : d.committed = b
-  value : noteOf (b.acctOrEmpty k).data i = (d.price, d.time, if d.pyth then 1 else 0)
+  value : noteOf (b.acctOrEmpty k).data i = (d.price, d.time, if d.inSeconds then 1 else 0)
   forward : notedPrice (a.acctOrEmpty k).data i = 0 ∨ notedTime (a.acctOrEmpty k).data i ≤ d.time
   priced : d.price ≠ 0
 
@@ -247,7 +247,7 @@ theorem traced {dep : Deployment} (entryIs : dep.entrypoint = entry) (k : Pubkey
     IsContext (c.acctOrEmpty k) dep.progId →
       noteOf (c'.acctOrEmpty k).data i = noteOf (c.acctOrEmpty k).data i ∨
         ∃ d, NotedIn dep c history c' k i d ∧
-          noteOf (c'.acctOrEmpty k).data i = (d.price, d.time, if d.pyth then 1 else 0) := by
+          noteOf (c'.acctOrEmpty k).data i = (d.price, d.time, if d.inSeconds then 1 else 0) := by
   induction path with
   | nil _ => exact fun _ => .inl rfl
   | @entry c m c' e es step rest ih =>

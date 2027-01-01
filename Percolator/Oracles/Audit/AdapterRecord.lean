@@ -48,7 +48,7 @@ def feedOf (a : Rec.Adapter) (quote : Bool) : UInt8 × Pubkey × Pubkey :=
 def reader (quote : Bool) (format : UInt8) (limits : Limits) : Query (Fin 2) 2 Reading :=
   if format = 0 then judged false (seeCustom 1) limits
   else if format = 1 then pythReading limits quote
-  else if format = 2 then judged false (seeChainlink 1) limits
+  else if format = 2 then judged true (seeChainlink 1) limits
   else judged false (seeSwitchboard 1) limits
 
 namespace Record

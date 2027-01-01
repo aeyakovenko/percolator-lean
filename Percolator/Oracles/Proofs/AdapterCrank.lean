@@ -31,7 +31,7 @@ theorem mulDiv_ok {a b d r : UInt64} (h : (Scalar.mulDiv a b d).eval = .ok r) :
 theorem pos : POS_SCALE.toNat = 1000000 := by decide
 
 theorem good_of {x : Facts} {quote : Bool}
-    (h : liveNow (x.side quote) (x.pyth quote) x.limits x.now = true) : x.Good quote := by
+    (h : liveNow (x.side quote) (x.inSeconds quote) x.limits x.now = true) : x.Good quote := by
   simp only [liveNow, Bool.and_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq] at h
   obtain ⟨⟨⟨⟨⟨⟨looked, live⟩, fresh⟩, nz⟩, le⟩, conf⟩, narrow⟩ := h
   have le' := UInt64.le_iff_toNat_le.mp le
@@ -46,7 +46,7 @@ theorem good_of {x : Facts} {quote : Bool}
   rwa [UInt64.toNat_div, UInt64.toNat_mul, Nat.mod_eq_of_lt prod, bps] at h
 
 theorem base_of {x : Facts} {b : UInt64}
-    (h : (basePrice (x.side false) (x.pyth false) x.average x.limits x.now).eval = .ok b) : x.Base b := by
+    (h : (basePrice (x.side false) (x.inSeconds false) x.average x.limits x.now).eval = .ok b) : x.Base b := by
   unfold basePrice at h
   change (Scalar.bind _ _).eval = .ok b at h
   obtain ⟨_, hr, h⟩ := Scalar.eval_ok_bind.mp h
@@ -202,7 +202,7 @@ theorem mulDiv_fits {a b d : UInt64} (nz : d ≠ 0) (small : a.toNat * b.toNat /
   rw [ite_eq_left ⟨nz, small⟩]
 
 theorem live_of {x : Facts} {quote : Bool} (conf : x.limits.maxConf ≤ BPS_DEN)
-    (g : x.Good quote) : liveNow (x.side quote) (x.pyth quote) x.limits x.now = true := by
+    (g : x.Good quote) : liveNow (x.side quote) (x.inSeconds quote) x.limits x.now = true := by
   obtain ⟨looked, live, fresh, ⟨priced, le⟩, narrow⟩ := g
   have le' := UInt64.le_iff_toNat_le.mp le
   have conf' := UInt64.le_iff_toNat_le.mp conf
@@ -251,7 +251,7 @@ theorem step_fits (x : Facts) (target : UInt64) (mark : x.market.mark ≤ MAX_PR
   exact ⟨_, rfl⟩
 
 theorem base_ok {x : Facts} {b : UInt64} (conf : x.limits.maxConf ≤ BPS_DEN) (h : x.Base b) :
-    (basePrice (x.side false) (x.pyth false) x.average x.limits x.now).eval = .ok b := by
+    (basePrice (x.side false) (x.inSeconds false) x.average x.limits x.now).eval = .ok b := by
   unfold basePrice
   change (Scalar.bind _ _).eval = .ok b
   refine Scalar.eval_ok_bind.mpr ⟨(), Scalar.eval_ok_require.mpr (live_of conf h.1), ?_⟩

@@ -13,9 +13,23 @@ theorem scaleE6Shared_eval (v : UInt64) (expo : UInt32) (ceil : Bool) :
 theorem scaleU128Shared_eval (hi lo : UInt64) (expo : UInt32) (ceil : Bool) :
     (scaleU128Shared hi lo expo ceil).eval = (DslArithU128.scaleU128ToE6 hi lo expo ceil).eval := rfl
 
+/-- The program's test of a time ahead is a comparison of numbers. -/
+theorem notFarAhead_iff (now : Now) (time : UInt64) : notFarAhead now time = true ↔ time.toNat ≤ now.time.toNat + 30 := by
+  have t30 : (30 : UInt64).toNat = 30 := by decide
+  unfold notFarAhead
+  rw [decide_eq_true_eq]
+  by_cases h : time > now.time
+  · have h' := UInt64.lt_iff_toNat_lt.mp h
+    rw [ite_eq_left h, UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt h), t30]
+    omega
+  · rw [ite_eq_right h]
+    rw [gt_iff_lt, UInt64.not_lt] at h
+    have := UInt64.le_iff_toNat_le.mp h
+    exact ⟨fun _ => by omega, fun _ => by decide⟩
+
 /-- The program's test of an age is what the page says. -/
-theorem young (pyth : Bool) (now : Now) (maxAge time : UInt64) :
-    freshAt pyth now time maxAge = true ↔ Young pyth now maxAge time := by
+theorem young (inSeconds : Bool) (now : Now) (maxAge time : UInt64) :
+    freshAt inSeconds now time maxAge = true ↔ Young inSeconds now maxAge time := by
   have past : ∀ a b m : UInt64, (decide (a ≥ b) && decide (a - b ≤ m)) = true ↔
       b.toNat ≤ a.toNat ∧ a.toNat - b.toNat ≤ m.toNat := by
     intro a b m
@@ -28,26 +42,23 @@ theorem young (pyth : Bool) (now : Now) (maxAge time : UInt64) :
       have h' : b ≤ a := UInt64.le_iff_toNat_le.mpr h
       exact ⟨h', by rwa [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h']⟩
   unfold freshAt Young
-  cases pyth
+  cases inSeconds
   · simpa [Nat.add_comm] using past now.slot time maxAge
-  · simp only [↓reduceIte, Bool.and_eq_true, decide_eq_true_eq]
-    have t30 : (30 : UInt64).toNat = 30 := by decide
+  · simp only [↓reduceIte, Bool.and_eq_true, decide_eq_true_eq, notFarAhead_iff]
     by_cases h : time > now.time
     · have h' := UInt64.lt_iff_toNat_lt.mp h
-      rw [ite_eq_left h, ite_eq_left h, UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le,
-        UInt64.toNat_sub_of_le _ _ (UInt64.le_of_lt h), t30, UInt64.toNat_zero]
+      rw [ite_eq_left h, UInt64.le_iff_toNat_le, UInt64.toNat_zero]
       omega
-    · rw [ite_eq_right h, ite_eq_right h]
+    · rw [ite_eq_right h]
       rw [gt_iff_lt, UInt64.not_lt] at h
       have h' := UInt64.le_iff_toNat_le.mp h
-      rw [UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h, t30,
-        UInt64.toNat_zero]
+      rw [UInt64.le_iff_toNat_le, UInt64.toNat_sub_of_le _ _ h]
       omega
 
-theorem usable_iff (pyth : Bool) (lim : Limits) (time price conf : UInt64) :
-    (freshAt pyth lim.now time lim.maxAge && price != 0 && price <= MAX_PRICE &&
+theorem usable_iff (inSeconds : Bool) (lim : Limits) (time price conf : UInt64) :
+    (freshAt inSeconds lim.now time lim.maxAge && price != 0 && price <= MAX_PRICE &&
       lim.maxConf <= BPS_DEN && conf <= price * lim.maxConf / BPS_DEN) = true ↔
-    Usable pyth lim time price.toNat conf.toNat := by
+    Usable inSeconds lim time price.toNat conf.toNat := by
   have eq0 : price ≠ 0 ↔ 0 < price.toNat :=
     ⟨fun h => Nat.pos_of_ne_zero fun z => h (UInt64.toNat_inj.mp z), fun h z => by simp [z] at h⟩
   have maxp : MAX_PRICE.toNat = 1000000000000 := by decide
@@ -70,7 +81,7 @@ theorem usable_iff (pyth : Bool) (lim : Limits) (time price conf : UInt64) :
     exact ⟨⟨⟨⟨f, p⟩, m⟩, c⟩, by rwa [narrow m c]⟩
 
 theorem judged : Judged := by
-  intro pyth lim t
+  intro inSeconds lim t
   dsimp only
   unfold judge
   cases h : t.formed && t.dated
@@ -218,7 +229,7 @@ theorem pyth : Pyth := by
   intro n l i now pin fid x size
   dsimp only
   have size' : decide (UInt64.ofNat (x.acct i).data.size ≥ PythOff.minSize) = true := decide_eq_true size
-  unfold seePyth
+  unfold seePyth notFarAhead
   dsimp only [Bind.bind, Query.bind, Query.check, Query.size, Query.word, Query.tag, Query.byte,
     Query.same, Scalar.query, Pure.pure, Query.pure, Except.bind]
   rw [ite_eq_left size']

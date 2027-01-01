@@ -29,16 +29,16 @@ structure Limits where
 @[inline] def broken : Reading := ⟨false, 0, 0, 0, 0, false⟩
 
 /-- A publication that is formed and not dated in the future. -/
-@[inline] def judge (pyth : Bool) (lim : Limits) (s : Seen) : Reading :=
+@[inline] def judge (inSeconds : Bool) (lim : Limits) (s : Seen) : Reading :=
   if s.formed && s.dated then
     ⟨true, s.id, s.price, s.conf, s.time,
-      freshAt pyth lim.now s.time lim.maxAge && s.price != 0 && s.price <= MAX_PRICE &&
+      freshAt inSeconds lim.now s.time lim.maxAge && s.price != 0 && s.price <= MAX_PRICE &&
         lim.maxConf <= BPS_DEN && s.conf <= s.price * lim.maxConf / BPS_DEN⟩
   else broken
 
 /-- A feed account seen by the reader `see` of its format, and judged. -/
-@[inline] def judged (pyth : Bool) (see : Now → Query (Fin 2) l Seen) (lim : Limits) : Query (Fin 2) l Reading := do
-  return judge pyth lim (← see lim.now)
+@[inline] def judged (inSeconds : Bool) (see : Now → Query (Fin 2) l Seen) (lim : Limits) : Query (Fin 2) l Reading := do
+  return judge inSeconds lim (← see lim.now)
 
 /-- Pyth: a side pins the id in its own field, if its pin flag is set. -/
 @[inline] def pythReading (lim : Limits) (quote : Bool) : Query (Fin 2) l Reading := do

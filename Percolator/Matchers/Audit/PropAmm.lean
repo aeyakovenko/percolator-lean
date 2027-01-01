@@ -12,8 +12,8 @@ A liquidity provider's context holds the settings that its quotes are computed f
 each of its markets. A quote is made from two prices: the mark that the request carries, and the real price that an
 oracle adapter recorded from a feed. Who trades with you gets the worse of the two, and then your spread.
 
-The spread grows with the age of the noted price: `staleCentiBps` hundredths of a basis point for each second of a Pyth
-feed, for each slot of another feed. Example: with a half-spread of 2 basis points and `staleCentiBps = 50` (that is,
+The spread grows with the age of the noted price: `staleCentiBps` hundredths of a basis point for each second of a Pyth or
+Chainlink feed, for each slot of another feed. Example: with a half-spread of 2 basis points and `staleCentiBps = 50` (that is,
 0.5), a price that is 4 seconds old costs 2 + 0.5 * 4 = 4 basis points.
 
 Whoever trades may note a price in any earlier transaction. A fresh one costs less: post the Pyth price, record it in
@@ -43,10 +43,13 @@ serves, with its age added to the spread, until it is older than `maxAge`. A pri
 uncertain or stopped serves that long too. Your protection is the age part of the spread and a short `maxAge`.
 WARNING: two publications can be used one after the other. That gains only if the price moved by more than both
 half-spreads and the age part.
-WARNING: ages are as exact as Solana's clock, which can be some seconds off. A Pyth publication dated ahead of that
-clock counts as 0 seconds old.
-WARNING: `maxAge` and `staleCentiBps` count seconds for a Pyth feed and slots for the others. With both kinds of feed
-in one context, one number means two different lengths of time.
+WARNING: ages are as exact as Solana's clock, which can be some seconds off. A Pyth or Chainlink publication dated ahead of
+that clock counts as 0 seconds old.
+WARNING: `maxAge` and `staleCentiBps` count seconds for a Pyth or Chainlink feed and slots for the others. With both
+kinds of feed in one context, one number means two different lengths of time. A Chainlink price counts its age in
+seconds, from the report's own time, by Solana's clock, as a Pyth price does. So a halt of the chain counts.
+WARNING: After a halt of the chain a Switchboard or custom price looks as young as before the halt: its age is counted in
+slots.
 -/
 
 set_option autoImplicit false
@@ -66,13 +69,13 @@ def IsContext (a : ChainAcct) (pid : Pubkey) : Prop := IsRecord a pid 776 Contex
 def marketOf (data : ByteArray) (i : Nat) : UInt64 := byteArrayReadU64 data (208 + 8 * i)
 def adapterOf (data : ByteArray) (i : Nat) : Pubkey := byteArrayReadPubkey data (328 + 32 * i)
 def notedPrice (data : ByteArray) (i : Nat) : UInt64 := byteArrayReadU64 data (584 + 8 * i)
-/-- The publication's own time: a Unix time in seconds for a Pyth feed, a slot for the others. -/
+/-- The publication's own time: a Unix time in seconds for a Pyth or Chainlink feed, a slot for the others. -/
 def notedTime (data : ByteArray) (i : Nat) : UInt64 := byteArrayReadU64 data (648 + 8 * i)
-/-- 1 if that time counts in seconds (a Pyth feed), 0 if in slots. -/
+/-- 1 if that time counts in seconds (a Pyth or Chainlink feed), 0 if in slots. -/
 def notedClock (data : ByteArray) (i : Nat) : UInt64 := byteArrayReadU64 data (712 + 8 * i)
 
 /-- **The age** of a publication: now, on its clock, minus its own time; 0 if that time is ahead. -/
-def age (pyth : Bool) (now : Now) (time : UInt64) : Nat := (if pyth then now.time else now.slot).toNat - time.toNat
+def age (inSeconds : Bool) (now : Now) (time : UInt64) : Nat := (if inSeconds then now.time else now.slot).toNat - time.toNat
 
 /-- The place of a market in the list: the first one that names it. (`InitPropAmm` lists no market twice.) -/
 def place (data : ByteArray) (market : UInt64) : Option Nat :=
@@ -351,10 +354,10 @@ svm_call Note accounts NoteAcc entry entry opcode 3 records adapter : Percolator
 def Note.index (d : Note) : Nat := (byteArrayRead d.ix 1).toNat
 def Note.settings (d : Note) : Context := view d.context.old.data
 /-- What the adapter holds of its base feed: price, the publication's own time, and whether that time counts in seconds
-(a Pyth feed) or in slots. -/
+(a Pyth or Chainlink feed) or in slots. -/
 def Note.price (d : Note) : UInt64 := d.adapter.before.basePrice
 def Note.time (d : Note) : UInt64 := d.adapter.before.baseTime
-def Note.pyth (d : Note) : Bool := d.adapter.before.feedType == Percolator.OracleAdapter.FEED_PYTH_V2
+def Note.inSeconds (d : Note) : Bool := Percolator.OracleAdapter.countsSeconds d.adapter.before.feedType
 
 /-- **When a price can be noted.** The adapter is the one listed at that place, and its account holds a plain
 adapter of the context's adapter program for that market. Its price is live, meets the context's own limits of
@@ -378,7 +381,7 @@ structure Note.Allowed (d : Note) : Prop where
   price : 0 < d.price ∧ d.price ≤ MAX_PRICE
   conf : d.settings.maxConfBps ≤ BPS_DEN ∧
     d.adapter.before.baseConf.toNat ≤ d.price.toNat * d.settings.maxConfBps.toNat / BPS_DEN.toNat
-  young : Young d.pyth ⟨d.c.slot, d.c.unixTimestamp⟩ d.settings.maxAge d.time
+  young : Young d.inSeconds ⟨d.c.slot, d.c.unixTimestamp⟩ d.settings.maxAge d.time
   /-- Never back to an older publication. -/
   forward : notedPrice d.context.old.data d.index = 0 ∨ notedTime d.context.old.data d.index ≤ d.time
 
@@ -387,7 +390,7 @@ def Note.Effect (d : Note) : Prop :=
   let old := d.context.old.data
   let new := d.context.new.data
   notedPrice new d.index = d.price ∧ notedTime new d.index = d.time ∧
-  notedClock new d.index = (if d.pyth then 1 else 0) ∧
+  notedClock new d.index = (if d.inSeconds then 1 else 0) ∧
   byteArrayReadU32 new 0 = byteArrayReadU32 old 0 ∧ view new = view old ∧
   (∀ i < 16, byteArrayReadU64 new (16 + 8 * i) = byteArrayReadU64 old (16 + 8 * i)) ∧
   ∀ i < 8, adapterOf new i = adapterOf old i ∧ (i ≠ d.index →
@@ -404,7 +407,7 @@ def NoteEffect : Prop := ∀ d : Note, d.ok →
 `staleCentiBps = 50`, a Pyth price noted, and, some slots later, a buy at a price that is by then 4 seconds old.
 The buyer's mark is below the real price. The buyer pays the real price and 4 basis points of the mark. -/
 def SomeTradeAfterANote : Prop := ∃ (i : Init) (n : Note) (q : Quote) (real : UInt64), i.ok ∧ n.ok ∧ q.ok ∧
-  i.halfSpread = 2 ∧ i.impact = 0 ∧ i.staleCentiBps = 50 ∧ n.pyth = true ∧
+  i.halfSpread = 2 ∧ i.impact = 0 ∧ i.staleCentiBps = 50 ∧ n.inSeconds = true ∧
   n.c.accts = i.committed.accts ∧ n.pid = i.pid ∧ n.context.key = i.context.key ∧
   q.c.accts = n.committed.accts ∧ n.c.slot < q.c.slot ∧ q.pid = n.pid ∧ q.context.key = n.context.key ∧
   q.count = 1 ∧ (q.ask 0).takerBuys ≠ 0 ∧ (q.ask 0).mark < real ∧
@@ -440,7 +443,7 @@ def OnlyNotesWritePrices : Prop := ∀ (dep : Deployment) (c c' : Chain) history
   let new := (c'.acctOrEmpty k).data
   (notedPrice new i = notedPrice old i ∧ notedTime new i = notedTime old i ∧ notedClock new i = notedClock old i) ∨
     ∃ d : Note, NotedIn dep c history c' k i d ∧ notedPrice new i = d.price ∧ notedTime new i = d.time ∧
-      notedClock new i = (if d.pyth then 1 else 0)
+      notedClock new i = (if d.inSeconds then 1 else 0)
 
 /-- **Never back.** Once a place has a price, it keeps one, and its publication's time never gets earlier. -/
 def NotedTimesOnlyMoveForward : Prop := ∀ (dep : Deployment) (c c' : Chain) history, dep.entrypoint = entry →

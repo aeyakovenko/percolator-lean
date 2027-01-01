@@ -51,8 +51,8 @@ theorem seeSwitchboard_bounded (now : Now) : (seeSwitchboard (l := l) i now).bou
   unfold seeSwitchboard
   svm_query_bounds [Nat.add_zero]
 
-theorem quoteOf_bounded (pyth : Bool) (now : Now) (maxAge : UInt64) (see : Now → Query (Fin n) l Seen)
-    (read : (see now).bounded x) : (quoteOf pyth now maxAge see).bounded x := by
+theorem quoteOf_bounded (inSeconds : Bool) (now : Now) (maxAge : UInt64) (see : Now → Query (Fin n) l Seen)
+    (read : (see now).bounded x) : (quoteOf inSeconds now maxAge see).bounded x := by
   refine ⟨read, fun s _ => ?_⟩
   svm_query_bounds [Nat.add_zero]
 
@@ -60,8 +60,8 @@ theorem customQuote_bounded (now maxAge : UInt64) :
     (quoteOf (l := l) false ⟨now, 0⟩ maxAge (seeCustom i)).bounded x :=
   quoteOf_bounded x _ _ _ _ (seeCustom_bounded x i _)
 
-theorem chainlinkQuote_bounded (now maxAge : UInt64) :
-    (quoteOf (l := l) false ⟨now, 0⟩ maxAge (seeChainlink i)).bounded x :=
+theorem chainlinkQuote_bounded (now ts maxAge : UInt64) :
+    (quoteOf (l := l) true ⟨now, ts⟩ maxAge (seeChainlink i)).bounded x :=
   quoteOf_bounded x _ _ _ _ (seeChainlink_bounded x i _)
 
 theorem switchboardQuote_bounded (now maxAge : UInt64) :

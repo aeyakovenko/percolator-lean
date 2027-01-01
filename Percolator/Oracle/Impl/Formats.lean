@@ -15,7 +15,8 @@ def MAGIC_ADAPTER : UInt32 := 0x5044414F -- "OADP"
 def MAGIC_FEED    : UInt32 := 0x44454546 -- "FEED"
 def TAG_ORAC_AUTH : UInt32 := 0x6361726F -- "orac"
 
-/-- Upper bound on adapter `maxFeedAge` (slots/seconds). `Market.maxStaleness` has its own, larger bound. -/
+/-- Upper bound on `maxFeedAge`: seconds for a Pyth or Chainlink feed, slots for the others. `Market.maxStaleness`
+has its own, larger bound. -/
 def MAX_ORACLE_STALENESS : UInt64 := 9_000
 
 /-- Supported on-chain oracle account formats. -/
@@ -23,6 +24,9 @@ def FEED_CUSTOM      : UInt8 := 0
 def FEED_PYTH_V2     : UInt8 := 1
 def FEED_CHAINLINK   : UInt8 := 2
 def FEED_SWITCHBOARD : UInt8 := 3
+
+/-- A Pyth or Chainlink price counts its age in seconds; the other formats count slots. -/
+@[inline] def countsSeconds (format : UInt8) : Bool := format == FEED_PYTH_V2 || format == FEED_CHAINLINK
 
 /-- Exact Anchor 8-byte account discriminators (`sha256("account:<Name>")[..8]` LE). -/
 def DISC_PYTH_V2     : UInt64 := 0xCDF47E9D6323F122 -- sha256("account:PriceUpdateV2")[..8]
@@ -73,6 +77,7 @@ namespace ChainlinkOff
   def liveLength    : UInt64 := 148 -- u32
   def liveCursor    : UInt64 := 152 -- u32
   def entrySlot     : UInt64 := 0   -- u64 inside Transmission
+  def entryTime     : UInt64 := 8   -- u32, Unix seconds, the report's own time
   def entryAnswerLo : UInt64 := 16  -- i128 low 64 bits
   def entryAnswerHi : UInt64 := 24  -- i128 high 64 bits
 end ChainlinkOff
