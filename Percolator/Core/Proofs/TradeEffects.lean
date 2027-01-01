@@ -417,6 +417,16 @@ theorem fill_settled {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m
   · have := pb.lock
     omega
 
+/-- A fill locks no more than the maintenance margin of the position that it leaves (9). -/
+theorem fill_locks {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
+    {ta tb : Tally}
+    (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) :
+    a'.lock.toNat ≤ a'.mm.toNat ∧ b'.lock.toNat ≤ b'.mm.toNat := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, -, -, -, -, -, -, -, -, -, -, -, pa, pb, -⟩ := (fill_ok h).parts
+  have := pa.lock
+  have := pb.lock
+  omega
+
 /-- The money in a fill: the market's two pots and its fees, and what the two traders have locked, freed, gained and
     owed. -/
 def Conserved (m m' : Book) (a b a' b' : Position) (ta tb : Tally) : Prop :=

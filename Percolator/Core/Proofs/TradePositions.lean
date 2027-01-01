@@ -170,7 +170,7 @@ private theorem split_cross (qty short long : UInt64) (buyer : Bool) : let s := 
     (try rw [add_toNat (a := s.closes) (b := s.over) (by omega)]) <;>
     (try rw [add_toNat (a := s.opens) (b := s.over) (by omega)]) <;> omega
 
-private theorem recount_some {n a b a' b' r : UInt64} (h : (recount n a b a' b').eval = .ok r)
+theorem recount_some {n a b a' b' r : UInt64} (h : (recount n a b a' b').eval = .ok r)
     (some : a' ≠ 0 ∨ b' ≠ 0) : r ≠ 0 := by
   simp only [recount, Scalar.eval_ok_bind] at h
   obtain ⟨fewer, -, h⟩ := h
