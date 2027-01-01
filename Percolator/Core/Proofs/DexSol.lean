@@ -28,7 +28,7 @@ theorem dex_rich {c c' : Chain} {pid dex k : Pubkey} {P : Prop}
 /-- No market has the number 0. -/
 theorem numbered {c : Chain} {pid dex k : Pubkey} (sane : Positions.Sane c pid dex)
     (is : MarketOf c pid dex k) : (marketAt c k).marketId ≠ 0 :=
-  (sane.2.2.1 k is).1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  (sane.2.2.1 k is).1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 
 /-- A call does not turn back the clock: so no premium is set in the future after it either. -/
 theorem later {entry : LeanSVM.Ptr → LeanSVM.SolanaM Unit} {op : UInt8} {n : Nat}

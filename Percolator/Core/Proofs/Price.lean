@@ -58,7 +58,8 @@ private theorem price_reads (d : Price) (v : Impl.NewPrice.Seen)
   simp only [newPrice] at read
   reads_ok [Rec.Market.q.status, Rec.Market.q.oracleAuth, Rec.Market.q.lastOracleSlot, Rec.Market.q.markPrice,
     Rec.Market.q.maxMoveBps, Rec.Market.q.fundingCfg, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
-    Rec.Market.q.holdersLong, Rec.Market.q.holdersShort, Rec.Market.q.kLong, Rec.Market.q.kShort,
+    Rec.Market.q.holdersLong, Rec.Market.q.holdersShort, Rec.Market.q.factorLong, Rec.Market.q.factorShort,
+    Rec.Market.q.kLong, Rec.Market.q.kShort,
     Rec.Market.q.remLong, Rec.Market.q.remShort, Rec.Market.q.premiumEwma, Rec.Market.q.premiumSlot,
     Rec.Market.q.fundingOwed, Query.arg] at read
   obtain ⟨len, status, auth, _, _, _, value⟩ := read
@@ -70,7 +71,8 @@ private theorem price_reads_ok (d : Price) (len : UInt64.ofNat d.ix.size = 9)
   simp only [newPrice]
   reads_ok [Rec.Market.q.status, Rec.Market.q.oracleAuth, Rec.Market.q.lastOracleSlot, Rec.Market.q.markPrice,
     Rec.Market.q.maxMoveBps, Rec.Market.q.fundingCfg, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
-    Rec.Market.q.holdersLong, Rec.Market.q.holdersShort, Rec.Market.q.kLong, Rec.Market.q.kShort,
+    Rec.Market.q.holdersLong, Rec.Market.q.holdersShort, Rec.Market.q.factorLong, Rec.Market.q.factorShort,
+    Rec.Market.q.kLong, Rec.Market.q.kShort,
     Rec.Market.q.remLong, Rec.Market.q.remShort, Rec.Market.q.premiumEwma, Rec.Market.q.premiumSlot,
     Rec.Market.q.fundingOwed, Query.arg]
   exact ⟨len, status, auth, (), (), (), rfl⟩
@@ -203,9 +205,17 @@ theorem limits_after (d : Price) (lim : Limits d.mkt.before) (ok : d.ok) : Limit
   obtain ⟨-, -, -, -, -, -, -, -, -, positive, most, -, notional, -⟩ := allowed
   have left := left_le d
   have stored := stored_owed d.left (Nat.le_trans left (cap_le_word lim))
+  -- what is left over is the rest of a division by `FACTOR_ONE`
+  have under : ∀ t : Int, (UInt64.ofNat (t % (FACTOR_ONE : Int)).toNat).toNat < FACTOR_ONE := fun t => by
+    have some : (0 : Int) < (FACTOR_ONE : Int) := by decide
+    have low := Int.emod_nonneg t (Int.ne_of_gt some)
+    have high := Int.emod_lt_of_pos t some
+    have wide : FACTOR_ONE < 2 ^ 64 := by decide
+    rw [ofNat_toNat' (by omega)]
+    omega
   rw [(price_effect d lim ok).1]
-  obtain ⟨a, b, c, e, f, g, i, _, k, l, m, n, o, p, _, premium, _, _, resolved, share, authority, id_, lent⟩ := lim
-  refine ⟨a, b, c, e, f, g, i, ?_, k, l, m, n, o, p, most, premium, ?_, fun zero => ?_, resolved, share,
+  obtain ⟨a, b, c, e, f, _, _, h8, h9, h10, _, k, l, m, n, o, p, _, premium, _, _, resolved, share, authority, id_, lent⟩ := lim
+  refine ⟨a, b, c, e, f, under d.long, under d.short, h8, h9, h10, ?_, k, l, m, n, o, p, most, premium, ?_, fun zero => ?_, resolved, share,
     authority, id_, lent⟩
   · have scale : POS_SCALE.toNat = 1000000 := rfl
     change max d.mkt.before.oiLong.toNat d.mkt.before.oiShort.toNat * d.new.toNat ≤ _
@@ -241,6 +251,6 @@ theorem price_sane (d : Price) (ok : d.ok) (dex : Pubkey) (sane : Positions.Sane
   have kept := limits_after d lim ok
   refine ⟨same.mpr h, record'.1, ?_⟩
   rw [now]
-  exact ⟨rfl, rfl, rfl, rfl, rfl, id, rfl, (show d.mkt.after = priceStored d w from after) ▸ kept⟩
+  exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, id, rfl, (show d.mkt.after = priceStored d w from after) ▸ kept⟩
 
 end Percolator.Core.Audit.Cranks

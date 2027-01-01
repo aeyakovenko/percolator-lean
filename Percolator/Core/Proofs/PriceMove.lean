@@ -14,7 +14,8 @@ open Percolator.Core.Proofs.Settle Percolator.Core.Proofs.FundingArith Percolato
 def priceSeen (d : Price) : Impl.NewPrice.Seen :=
   let m := d.mkt.before
   ⟨d.new, m.lastOracleSlot, m.markPrice, m.maxMoveBps, m.fundingCfg,
-    m.oiLong, m.oiShort, m.holdersLong, m.holdersShort, m.kLong, m.kShort, m.remLong, m.remShort, m.premiumEwma,
+    m.oiLong, m.oiShort, m.holdersLong, m.holdersShort, m.factorLong, m.factorShort, m.kLong, m.kShort, m.remLong,
+    m.remShort, m.premiumEwma,
     m.premiumSlot, m.fundingOwed⟩
 
 /-- The arithmetic of `Allowed`. -/
@@ -525,7 +526,7 @@ theorem move_iff (d : Price) (lim : Limits d.mkt.before) (r : Impl.NewPrice.Move
       exact UInt64.toNat_lt _
     have stepIs := UInt64.toNat_inj.mp (facts.1.trans (ofNat_toNat' fits).symm)
     erw [stepIs] at rest
-    obtain ⟨⟨a, b, c, e⟩, rfl⟩ := (sides d fits _ facts.2 _ r).mp
+    obtain ⟨⟨a, b, c, e⟩, rfl⟩ := (sides d lim fits _ facts.2 _ r).mp
       (by simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at rest ⊢; exact rest)
     exact ⟨⟨later, priced.1, priced.2, spent, notional, fits, a, b, c, e⟩, rfl⟩
   · rintro ⟨⟨later, positive, most, budget, notional, fits, longLow, shortLow, longHigh, shortHigh⟩, rfl⟩
@@ -546,7 +547,7 @@ theorem move_iff (d : Price) (lim : Limits d.mkt.before) (r : Impl.NewPrice.Move
     erw [shortsPay_eq d lim, left_word d lim]
     have stepIs := UInt64.toNat_inj.mp (facts.1.trans (ofNat_toNat' fits).symm)
     erw [stepIs]
-    have done := (sides d fits _ facts.2 (UInt64.ofNat (PREM_ZERO.toNat + d.left).toNat) _).mpr
+    have done := (sides d lim fits _ facts.2 (UInt64.ofNat (PREM_ZERO.toNat + d.left).toNat) _).mpr
       ⟨⟨longLow, shortLow, longHigh, shortHigh⟩, rfl⟩
     simp only [Scalar.eval_ok_bind, Scalar.eval_ok_pure] at done ⊢
     exact done
