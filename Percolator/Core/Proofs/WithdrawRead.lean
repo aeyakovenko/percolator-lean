@@ -86,12 +86,10 @@ def seen (x : Inputs (Fin 7)) : Seen where
   decimals := (dexAt x).decimals
   bump := (dexAt x).vaultBump
 
-/-- The read succeeds exactly when the accounts belong together and every open position is ready. -/
-theorem read_iff {x : Inputs (Fin 7)} {now : UInt64} {r : Seen} :
+/-- The read succeeds exactly when the accounts belong together and the check of the positions passes. -/
+theorem read_places {x : Inputs (Fin 7)} {now : UInt64} {r : Seen} :
     (withdraw now).read.eval x = .ok r ↔ r = seen x ∧ Linked x ∧
-      ∀ j < MAX_LEGS.toNat, isOpen (Audit.positionIn (x.acct pfl).data j) = true →
-        HasReadyMarket now x.pid x.rest (Audit.positionIn (x.acct pfl).data j) := by
-  rw [← positionsReady_iff (l := (9 : UInt64).toNat)]
+      (positionsReady (l := (9 : UInt64).toNat) pfl now).eval x = .ok () := by
   dsimp only [withdraw, Rec.Portfolio.q.dex, Rec.Portfolio.q.owner, Rec.Dex.q.quoteMint, Rec.Dex.q.vaultPda,
     Rec.Portfolio.q.capital, Rec.Portfolio.q.totalLockedMm, Rec.Portfolio.q.totalIm, Rec.Dex.q.decimals,
     Rec.Dex.q.vaultBump]
@@ -104,6 +102,14 @@ theorem read_iff {x : Inputs (Fin 7)} {now : UInt64} {r : Seen} :
       of_decide_eq_true h4, h5, h6, h7⟩, h8⟩
   · rintro ⟨rfl, ⟨h1, h2, h3, h4, h5, h6, h7⟩, h8⟩
     exact ⟨decide_eq_true h1, decide_eq_true h2, decide_eq_true h3, decide_eq_true h4, h5, h6, h7, h8, rfl⟩
+
+/-- For positions that a call can write, that check passes exactly when every open position is ready. -/
+theorem read_iff {x : Inputs (Fin 7)} {now : UInt64} {r : Seen}
+    (sound : ∀ j < MAX_LEGS.toNat, SoundPlace x.rest (Audit.positionIn (x.acct pfl).data j)) :
+    (withdraw now).read.eval x = .ok r ↔ r = seen x ∧ Linked x ∧
+      ∀ j < MAX_LEGS.toNat, isOpen (Audit.positionIn (x.acct pfl).data j) = true →
+        HasReadyMarket now x.pid x.rest (Audit.positionIn (x.acct pfl).data j) := by
+  rw [read_places, positionsReady_iff sound]
 
 private theorem scalar_bind {α β : Type} {a : Scalar α} {f : α → Scalar β} {b : β} :
     (a >>= f).eval = .ok b ↔ ∃ v, a.eval = .ok v ∧ (f v).eval = .ok b := succeeds_bind

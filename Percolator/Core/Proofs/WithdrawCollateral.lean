@@ -104,6 +104,22 @@ theorem writable_of_changed {d : Call} (ok : d.ok) {k : Pubkey}
   unfold Chain.acctOrEmpty
   rw [commitIx_readOnly_eq _ _ _ _ no]
 
+/-- In a sane DEX, every open position of the caller was written at a factor that the check can use. -/
+theorem sound_of (d : Call) (unique : ((d.metas.take 7).map (·.key)).Nodup) {dex : Pubkey}
+    (sane : Sane d.c d.pid dex) (mine : Audit.PortfolioOf d.c d.pid dex d.pfl.key) :
+    ∀ j < MAX_LEGS.toNat, SoundPlace (seenBy d).rest (Audit.positionIn d.pfl.old.data j) := by
+  intro j small open_ e found
+  have one : Audit.positionIn d.pfl.old.data j ∈ d.positions :=
+    (positions_iff d (P := (· ∈ d.positions))).mp (fun _ h => h) j small open_
+  obtain ⟨held, side⟩ := List.mem_filter.mp one
+  have side := of_decide_eq_true side
+  have written := ((sane.2.1 d.pfl.key mine).2.2.2 _ held).2.2.2.2.2.1 side
+  obtain ⟨i, after, rfl, key, -⟩ := PassedMarket.find_iff.mp found
+  refine .inr ?_
+  change _ ∧ (Audit.sideFactor _ (Rec.Market.readBytes (d.c.acctOrEmpty d.metas[i].key).data)).toNat ≤ _
+  rw [key]
+  exact ⟨UInt64.lt_iff_toNat_lt.mp written.1, UInt64.le_iff_toNat_le.mp written.2⟩
+
 namespace Did
 variable {d : Call} (p : Did d)
 include p
@@ -141,10 +157,13 @@ theorem pflAfter (ok : d.ok) : d.pfl.new = { d.pfl.old with
     p.isPortfolio.1 Rec.Portfolio.readBytes).trans ?_
   rw [Words.afterWrites_eq]
 
-theorem positionIs {l : Rec.Leg} (h : l ∈ d.positions) :
+theorem positionIs
+    (sound : ∀ j < MAX_LEGS.toNat, SoundPlace (seenBy d).rest (Audit.positionIn d.pfl.old.data j))
+    {l : Rec.Leg} (h : l ∈ d.positions) :
     d.Passes l.market ∧ PositionIsReady d.c.slot l (Audit.marketAt d.c l.market) :=
   (positions_iff d (P := fun l => d.Passes l.market ∧ PositionIsReady d.c.slot l (Audit.marketAt d.c l.market))).mpr
-    (fun j small isOpen => (ready_iff d p.unique _).mp (p.ready j small isOpen)) l h
+    (fun j small isOpen => (ready_iff d p.unique _).mp
+      ((positionsReady_iff (x := seenBy d) (pfl := pfl) sound).mp p.places j small isOpen)) l h
 
 theorem only : d.OnlyChanges [d.pfl.key, d.dest.key, d.vault.key] :=
   d.onlyChanges p.wrote (fun w hw => by
@@ -169,15 +188,21 @@ theorem long {d : Call} (ok : d.ok) : 9 ≤ d.ix.size := by
     Handler.ran_from withdraw (safe _) (bounded _) d.fits same stack now silent run
   exact long
 
-theorem allowed_of_ok (d : Call) (ok : d.ok) : d.Allowed := by
+/-- What every successful call had of the caller. -/
+theorem basic_of_ok (d : Call) (ok : d.ok) : d.Basic := by
   have p := did ok
+  exact ⟨p.unique, long ok, p.pflIs.writable rfl, p.writableDest, p.writableVault, p.isDex, p.isPortfolio,
+    p.linked.dexIs, p.linked.ownerIs, p.signed, p.linked.vaultIs.symm, p.linked.mintIs.symm, p.classic,
+    p.linked.destLives, p.linked.vaultLives, p.linked.amount, p.amounts.1, p.amounts.2.1⟩
+
+theorem allowed_of_ok (d : Call) (sane : Sane d.c d.pid d.pfl.before.dex) (ok : d.ok) : d.Allowed := by
+  have p := did ok
+  have sound := sound_of d p.unique sane ⟨p.isPortfolio.2.1, p.isPortfolio.2.2.1, p.isPortfolio.2.2.2, rfl⟩
   have mine {l : Rec.Leg} (h : l ∈ Audit.Positions.positions d.c d.pfl.key) (side : l.side ≠ SIDE_FLAT) :=
-    p.positionIs (List.mem_filter.mpr ⟨h, decide_eq_true side⟩)
-  exact ⟨⟨p.unique, long ok, p.pflIs.writable rfl, p.writableDest, p.writableVault, p.isDex, p.isPortfolio,
-      p.linked.dexIs, p.linked.ownerIs, p.signed, p.linked.vaultIs.symm, p.linked.mintIs.symm, p.classic,
-      p.linked.destLives, p.linked.vaultLives, p.linked.amount, p.amounts.1, p.amounts.2.1⟩, p.amounts.2.2,
-    fun l h side => (mine h side).2.settled, fun l h side => (mine h side).2.young,
-    fun l h => ⟨(p.positionIs h).1, (p.positionIs h).2.locked, (p.positionIs h).2.fits⟩⟩
+    p.positionIs sound (List.mem_filter.mpr ⟨h, decide_eq_true side⟩)
+  exact ⟨basic_of_ok d ok, p.amounts.2.2, fun l h side => (mine h side).2.settled,
+    fun l h side => (mine h side).2.young,
+    fun l h => ⟨(p.positionIs sound h).1, (p.positionIs sound h).2.locked, (p.positionIs sound h).2.fits⟩⟩
 
 theorem yourFreeMoneyPays : YourFreeMoneyPays := by
   intro d ok

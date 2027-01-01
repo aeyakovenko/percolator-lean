@@ -41,8 +41,9 @@ theorem specs (d : Call) (a : d.Allowed) : ∀ p ∈ (withdraw d.c.slot).specs, 
   · exact ⟨fun _ => destWritable, nofun, trivial, fun h => absurd h (by decide), nofun, nofun, nofun, nofun⟩
   · exact ⟨fun _ => vaultWritable, nofun, trivial, fun h => absurd h (by decide), nofun, nofun, nofun, nofun⟩
 
-theorem works : Works := by
-  intro d a tokens
+theorem works_of (d : Call) (a : d.Allowed) (tokens : d.TokensReady)
+    (sound : ((d.metas.take 7).map (·.key)).Nodup →
+      ∀ j < MAX_LEGS.toNat, SoundPlace (seenBy d).rest (Audit.positionIn d.pfl.old.data j)) : d.ok := by
   have a' := a
   obtain ⟨⟨unique, long, -, destWritable, vaultWritable, -, -, dexIs, ownerIs, -, vaultIs, mintIs, tokenIs, destLives,
     vaultLives, some_, free, room⟩, margin, settled, priced, places⟩ := a
@@ -66,7 +67,7 @@ theorem works : Works := by
     (cpi := d.cpi) (linked := d.linked) (returns := d.returns)
     d.policy d.unlinked rfl (fun _ _ => .inl ⟨trivial, id⟩) d.fits
     d.enough unique long (specs d a') (fun p hp => absurd hp List.not_mem_nil)
-    (read_iff.mpr ⟨rfl, linked, ready⟩) sums
+    ((read_iff (sound unique)).mpr ⟨rfl, linked, ready⟩) sums
     (fun s at_ => by
       let b := canonical (ix := d.ix) (sg := d.sg) d.fits d.pid
       have whole : StrictInput.Prefix 7 d.c d.metas d.sg d.ix d.pid := ⟨d.fits, unique⟩
@@ -116,17 +117,27 @@ theorem works : Works := by
         full run).1.endAccepted⟩)
   exact ⟨post, (d.at_start routed).trans run, accepted⟩
 
+theorem works : Works := by
+  intro d sane a tokens
+  have mine := a.1.2.2.2.2.2.2.1
+  exact works_of d a tokens fun unique =>
+    sound_of d unique sane ⟨mine.2.1, mine.2.2.1, mine.2.2.2, rfl⟩
+
 theorem worksWithoutPositions : WorksWithoutPositions := by
   intro d a tokens none zero
   have closed {l : Rec.Leg} (h : l ∈ Audit.Positions.positions d.c d.pfl.key) (side : l.side ≠ SIDE_FLAT) : False := by
     have mine : l ∈ d.positions := List.mem_filter.mpr ⟨h, decide_eq_true side⟩
     rw [none] at mine
     cases mine
-  refine works d ⟨a, ?_, fun l h side => (closed h side).elim, fun l h side => (closed h side).elim,
-    fun l h => ?_⟩ tokens
+  refine works_of d ⟨a, ?_, fun l h side => (closed h side).elim, fun l h side => (closed h side).elim,
+    fun l h => ?_⟩ tokens fun _ j small open_ => ?_
   · rw [zero]
     exact Nat.zero_le _
   · rw [none] at h
     cases h
+  · have one : Audit.positionIn d.pfl.old.data j ∈ d.positions :=
+      (positions_iff d (P := (· ∈ d.positions))).mp (fun _ h => h) j small open_
+    rw [none] at one
+    cases one
 
 end Percolator.Core.Proofs.Withdraw
