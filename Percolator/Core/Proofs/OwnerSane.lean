@@ -11,6 +11,7 @@ namespace Percolator.Core.Proofs.OwnerSane
 open LeanSVM LeanSVM.Verify
 open Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.OwnerOps
+open Percolator.Core.Proofs.SaneStep (unheld_same)
 
 theorem positions_of_data {c c' : Chain} {p : Pubkey} (h : (c'.acctOrEmpty p).data = (c.acctOrEmpty p).data) :
     positions c' p = positions c p := by
@@ -50,7 +51,9 @@ theorem sane_without {c c' : Chain} {pid dex t : Pubkey} (sane : Sane c pid dex)
   · have held : ∀ f, heldIn c' ps k f = heldIn c ps k f := fun f => by
       unfold heldIn
       exact congrArg List.sum (List.map_congr_left fun p hp => by rw [(portfolio p (all p hp)).2])
-    simp only [held, (market k hk).2]
+    have unheld : ∀ side, withoutHolder c' ps k side = withoutHolder c ps k side := fun side =>
+      unheld_same side (fun p hp => (portfolio p (all p hp)).2) (by rw [(market k hk).2]; exact ⟨rfl, rfl, rfl, rfl⟩)
+    simp only [held, unheld, (market k hk).2]
     exact sums ps once (fun p hp => (portfolio p (all p hp)).1) k (market k hk).1
   · have hp' := portfolio p hp
     obtain ⟨exact_, free, once, each⟩ := shapes p hp'.1
@@ -159,7 +162,9 @@ theorem matcher_sane (d : Matcher) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
     have held : ∀ f, heldIn d.after ps k f = heldIn d.c ps k f := fun f => by
       unfold heldIn
       exact congrArg List.sum (List.map_congr_left fun p _ => by rw [places_ p])
-    simp only [held, marketSame k hk']
+    have unheld : ∀ side, withoutHolder d.after ps k side = withoutHolder d.c ps k side := fun side =>
+      unheld_same side (fun p _ => places_ p) (by rw [marketSame k hk']; exact ⟨rfl, rfl, rfl, rfl⟩)
+    simp only [held, unheld, marketSame k hk']
     exact sums ps once (fun p hp => (portfolios p).mp (all p hp)) k hk'
   · have hp' := (portfolios p).mp hp
     obtain ⟨exact_, free, once, each⟩ := shapes p hp'
@@ -247,10 +252,10 @@ theorem market_sane (d : CloseMkt) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
   have gains : (marketAt d.c d.mkt.key).totalPosPnl = 0 := by
     exact noGains
   rcases holds with notFlat | gain
-  · have one := Nat.le_trans (listed fun l => if l.side = SIDE_FLAT then 0 else 1) held.2.2.2
+  · have one := Nat.le_trans (listed fun l => if l.side = SIDE_FLAT then 0 else 1) held.2.2.2.2.2
     rw [legs, ite_eq_right notFlat] at one
     exact absurd one (by decide)
-  · have some_ := Nat.le_trans (listed (·.posPnl.toNat)) held.2.2.1
+  · have some_ := Nat.le_trans (listed (·.posPnl.toNat)) held.2.2.2.2.1
     rw [gains] at some_
     have pos : 0 < x.posPnl.toNat := UInt64.lt_iff_toNat_lt.mp gain
     exact absurd (Nat.lt_of_lt_of_le pos some_) (by decide)

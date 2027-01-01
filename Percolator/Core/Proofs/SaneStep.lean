@@ -11,6 +11,40 @@ def own (c : Chain) (p k : Pubkey) (f : Rec.Leg → Nat) : Nat := (((positions c
 theorem heldIn_eq (c : Chain) (ps : List Pubkey) (k : Pubkey) (f : Rec.Leg → Nat) :
     heldIn c ps k f = (ps.map (own c · k f)).sum := rfl
 
+/-- The exact sizes that a portfolio holds in a market, place by place. -/
+theorem exact_eq (c : Chain) (p k : Pubkey) (g : Rec.Leg → Rat) :
+    (((positions c p).filter (·.market = k)).map g).sum = ((List.range 8).map fun j =>
+      let l := positionIn (c.acctOrEmpty p).data j
+      if l.active ≠ 0 ∧ l.market = k then g l else 0).sum := by
+  unfold positions
+  generalize List.range 8 = xs
+  induction xs with
+  | nil => rfl
+  | cons j xs ih =>
+    rw [List.map_cons, List.map_cons, List.sum_cons, ← ih, List.filter_cons]
+    by_cases used : (positionIn (c.acctOrEmpty p).data j).active ≠ 0
+    · rw [ite_eq_left (decide_eq_true used), List.filter_cons]
+      by_cases here : (positionIn (c.acctOrEmpty p).data j).market = k
+      · rw [ite_eq_left (decide_eq_true here), List.map_cons, List.sum_cons, ite_eq_left ⟨used, here⟩]
+      · rw [ite_eq_right (by rw [decide_eq_true_eq]; exact here), ite_eq_right (fun h => here h.2), Rat.zero_add]
+    · rw [ite_eq_right (by rw [decide_eq_true_eq]; exact used), ite_eq_right (fun h => used h.1), Rat.zero_add]
+
+/-- The contracts without a holder stay, if the positions and the market's sizes and factors stay. -/
+theorem unheld_same {c c' : Chain} {ps : List Pubkey} {k : Pubkey} (side : UInt8)
+    (legs : ∀ p ∈ ps, positions c' p = positions c p)
+    (same : (marketAt c' k).oiLong = (marketAt c k).oiLong ∧ (marketAt c' k).oiShort = (marketAt c k).oiShort ∧
+      (marketAt c' k).factorLong = (marketAt c k).factorLong ∧
+      (marketAt c' k).factorShort = (marketAt c k).factorShort) :
+    withoutHolder c' ps k side = withoutHolder c ps k side := by
+  obtain ⟨o1, o2, f1, f2⟩ := same
+  have exact_ : exactOn side (marketAt c' k) = exactOn side (marketAt c k) := funext fun l => by
+    unfold exactOn sideFactor
+    rw [f1, f2]
+  unfold withoutHolder
+  simp only [o1, o2, exact_]
+  rw [List.map_congr_left fun p hp => by rw [legs p hp]]
+
+
 theorem sum_erase {α : Type} [BEq α] [LawfulBEq α] (f : α → Nat) (p : α) (ps : List α) :
     (ps.map f).sum ≤ f p + ((ps.erase p).map f).sum := by
   induction ps with

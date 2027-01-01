@@ -73,7 +73,7 @@ theorem nothing_asked {c : Chain} {pid dex k : Pubkey} (sane : Sane c pid dex)
     (closed : (marketAt c k).activeLegs = 0) : bankruptcyBufferAsks (marketAt c k) = 0 := by
   obtain ⟨⟨ps, -, -, -, counted⟩, -⟩ := exact_
   obtain ⟨long, short, legs⟩ := counted k is
-  have none (side : UInt8) (open_ : SIDE_FLAT ≠ side) : heldIn c ps k (units side) = 0 := by
+  have none (side : UInt8) (open_ : SIDE_FLAT ≠ side) : heldIn c ps k (holds side) = 0 := by
     have z : heldIn c ps k (fun l => if l.side = SIDE_FLAT then 0 else 1) = 0 := by rw [legs, closed]; rfl
     unfold heldIn at z ⊢
     refine sum_zero fun n m => ?_
@@ -84,14 +84,15 @@ theorem nothing_asked {c : Chain} {pid dex k : Pubkey} (sane : Sane c pid dex)
     have flat : l.side = SIDE_FLAT := Decidable.byContradiction fun h => by simp [h] at flat
     exact ite_eq_right (flat ▸ open_)
   have limits := (sane.2.2.1 k is).1
-  obtain ⟨-, -, -, oiLong, oiShort, -⟩ := limits
+  obtain ⟨-, -, -, -, -, -, -, -, -, both, -⟩ := limits
   have rawLong : (marketAt c k).holdersLong.toNat = 0 := long.symm.trans (none SIDE_LONG (by decide))
   have rawShort : (marketAt c k).holdersShort.toNat = 0 := short.symm.trans (none SIDE_SHORT (by decide))
-  have a : (marketAt c k).oiLong.toNat = 0 := by have := UInt64.le_iff_toNat_le.mp oiLong; omega
-  have b : (marketAt c k).oiShort.toNat = 0 := by have := UInt64.le_iff_toNat_le.mp oiShort; omega
+  have l : (marketAt c k).holdersLong = 0 := UInt64.toNat_inj.mp rawLong
+  have s : (marketAt c k).holdersShort = 0 := UInt64.toNat_inj.mp rawShort
+  obtain ⟨a, b⟩ := both ⟨l, s⟩
+  have a : (marketAt c k).oiLong.toNat = 0 := by rw [a]; rfl
+  have b : (marketAt c k).oiShort.toNat = 0 := by rw [b]; rfl
   have cleared : ¬ Uncleared (marketAt c k) := by
-    have l : (marketAt c k).holdersLong = 0 := UInt64.toNat_inj.mp rawLong
-    have s : (marketAt c k).holdersShort = 0 := UInt64.toNat_inj.mp rawShort
     simp [Uncleared, l, s]
   simp [bankruptcyBufferAsks, cleared, openWorth, a, b, Audit.divUp]
 

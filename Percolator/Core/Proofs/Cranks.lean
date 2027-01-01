@@ -107,15 +107,8 @@ theorem sane_market {c c' : Chain} {pid dex m : Pubkey} (sane : Sane c pid dex) 
       unfold heldIn
       refine congrArg List.sum (List.map_congr_left fun p hp => ?_)
       rw [(records p (portfolio p (all p hp)).2).2.2.2]
-    have unheld : ∀ side, withoutHolder c' ps k side = withoutHolder c ps k side := fun side => by
-      have same : exactOn side (marketAt c' k) = exactOn side (marketAt c k) := funext fun l => by
-        unfold exactOn sideFactor
-        rw [f1, f2]
-      have legs : ∀ p ∈ ps, positions c' p = positions c p := fun p hp =>
-        (records p (portfolio p (all p hp)).2).2.2.2
-      unfold withoutHolder
-      simp only [o1, o2, same]
-      rw [List.map_congr_left fun p hp => by rw [legs p hp]]
+    have unheld : ∀ side, withoutHolder c' ps k side = withoutHolder c ps k side := fun side =>
+      unheld_same side (fun p hp => (records p (portfolio p (all p hp)).2).2.2.2) ⟨o1, o2, f1, f2⟩
     simp only [held, unheld, b, c1, d, e1]
     exact sums ps once (fun p hp => (portfolio p (all p hp)).1) k old
   · obtain ⟨old, same⟩ := portfolio p hp
