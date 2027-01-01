@@ -309,3 +309,4 @@ wzero-d2
 wscale-cde-fj
 wzero-de
 wzero-push-c
+wzero-push-c2
