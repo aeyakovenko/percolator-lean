@@ -234,12 +234,12 @@ theorem resolve_keeps (d : ResolveCall) (ok : d.ok) (dex : Pubkey) (sane : Sane 
 
 /-- A position that is flat and empty, or an empty place, adds nothing. -/
 private theorem adds_nothing {f : Rec.Leg → Nat}
-    (listed : f ∈ [units SIDE_LONG, units SIDE_SHORT, fun l => if l.side = SIDE_FLAT then 0 else 1])
+    (listed : f ∈ [holds SIDE_LONG, holds SIDE_SHORT, fun l => if l.side = SIDE_FLAT then 0 else 1])
     {l : Rec.Leg} (flat : l.side = SIDE_FLAT) : f l = 0 := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
   have long : SIDE_FLAT ≠ SIDE_LONG := by decide
   have short : SIDE_FLAT ≠ SIDE_SHORT := by decide
-  rcases listed with rfl | rfl | rfl <;> simp [units, flat, long, short]
+  rcases listed with rfl | rfl | rfl <;> simp [holds, flat, long, short]
 
 /-- A share, place by place. -/
 theorem share_places (c : Chain) (p k : Pubkey) (f : Rec.Leg → Nat) : share c p k f =
@@ -366,8 +366,8 @@ theorem clear_keeps (r : Call) (h : r.Happened) (was : ExactCounts r.c r.pid r.d
     have old := counted q before
     unfold Counted at old ⊢
     obtain ⟨oldL, oldS, oldN⟩ := old
-    have long := sum q (units SIDE_LONG)
-    have short := sum q (units SIDE_SHORT)
+    have long := sum q (holds SIDE_LONG)
+    have short := sum q (holds SIDE_SHORT)
     have count := sum q (fun l => if l.side = SIDE_FLAT then 0 else 1)
     by_cases e : q = r.mkt.key
     · subst e
@@ -375,16 +375,16 @@ theorem clear_keeps (r : Call) (h : r.Happened) (was : ExactCounts r.c r.pid r.d
       unfold OthersKeepTheirs at t
       obtain ⟨-, legs, sides⟩ := t
       have oL : share r.after r.pfl.key r.mkt.key _ + _ = share r.c r.pfl.key r.mkt.key _ + _ :=
-        own_here f (units SIDE_LONG)
+        own_here f (holds SIDE_LONG)
       have oS : share r.after r.pfl.key r.mkt.key _ + _ = share r.c r.pfl.key r.mkt.key _ + _ :=
-        own_here f (units SIDE_SHORT)
+        own_here f (holds SIDE_SHORT)
       have oN : share r.after r.pfl.key r.mkt.key _ + _ = share r.c r.pfl.key r.mkt.key _ + _ :=
         own_here f (fun l => if l.side = SIDE_FLAT then 0 else 1)
-      have zL : stays l (units SIDE_LONG) = 0 := by
-        unfold stays units
+      have zL : stays l (holds SIDE_LONG) = 0 := by
+        unfold stays holds
         split <;> rfl
-      have zS : stays l (units SIDE_SHORT) = 0 := by
-        unfold stays units
+      have zS : stays l (holds SIDE_SHORT) = 0 := by
+        unfold stays holds
         split <;> rfl
       have zN : stays l (fun l => if l.side = SIDE_FLAT then 0 else 1) = 0 := by
         unfold stays
@@ -396,29 +396,26 @@ theorem clear_keeps (r : Call) (h : r.Happened) (was : ExactCounts r.c r.pid r.d
       change _ = r.m.holdersShort.toNat at oldS
       change _ = r.m.activeLegs.toNat at oldN
       change _ = r.m'.holdersLong.toNat ∧ _ = r.m'.holdersShort.toNat ∧ _ = r.m'.activeLegs.toNat
+      obtain ⟨hl, hs, -⟩ := sides
       refine ⟨?_, ?_, by omega⟩
       · by_cases s : l.side = SIDE_LONG
-        · simp only [s, ↓reduceIte] at sides
-          simp only [units, s, ↓reduceIte] at oL long ⊢
-          have := sides.2.1
+        · simp only [s, ↓reduceIte] at hl
+          simp only [holds, s, ↓reduceIte] at oL long ⊢
           omega
-        · simp only [s, ↓reduceIte] at sides
-          simp only [units, s, ↓reduceIte] at oL long ⊢
-          rw [sides.2.2.2]
+        · simp only [s, ↓reduceIte] at hl
+          simp only [holds, s, ↓reduceIte] at oL long ⊢
           omega
       · by_cases s : l.side = SIDE_LONG
         · have n : l.side ≠ SIDE_SHORT := by
             rw [s]
             decide
-          simp only [s, ↓reduceIte] at sides
-          simp only [units, n, ↓reduceIte] at oS short ⊢
-          rw [sides.2.2.2]
+          simp only [s, ↓reduceIte] at hs
+          simp only [holds, n, ↓reduceIte] at oS short ⊢
           omega
         · have n : l.side = SIDE_SHORT :=
             (((f.sane.2.1 r.pfl.key f.ours).2.2.2 l member).2.2.2.1.resolve_left f.open_).resolve_left s
-          simp only [s, ↓reduceIte] at sides
-          simp only [units, n, ↓reduceIte] at oS short ⊢
-          have := sides.2.1
+          simp only [s, ↓reduceIte] at hs
+          simp only [holds, n, ↓reduceIte] at oS short ⊢
           omega
     · have same : marketAt r.after q = marketAt r.c q := by
         unfold marketAt
