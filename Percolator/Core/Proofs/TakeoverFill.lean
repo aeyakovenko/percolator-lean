@@ -132,7 +132,9 @@ theorem fill_free {t : Terms} {o : Order} {slot : UInt64} {m : Book} {a b : Posi
     (legs : (count (a.long + a.short) + count (b.long + b.short)).toNat ≤ m.openLegs.toNat)
     (room : m.openLegs.toNat < 2 ^ 63) :
     ∃ m' a' fa b' fb, m'.long.contracts.toNat ≤ long.contracts.toNat ∧
-      m'.short.contracts.toNat ≤ short.contracts.toNat ∧ (fill t o slot m a b).eval = .ok (m',
+      m'.short.contracts.toNat ≤ short.contracts.toNat ∧
+      (bought ≠ 0 ∨ sold ≠ 0 → m'.long.factor = long.factor) ∧
+      (covered ≠ 0 ∨ shorted ≠ 0 → m'.short.factor = short.factor) ∧ (fill t o slot m a b).eval = .ok (m',
         (a', ⟨dA, fa, 0, 0, (split o.qty heldShort heldLong).charged true != 0⟩),
         (b', ⟨dB, fb, 0, 0, (split o.qty heldShort heldLong).charged false != 0⟩)) ∧
       Placed t m' a.lock x.cash x.unpaid bought covered a' fa ∧
@@ -248,7 +250,13 @@ theorem fill_free {t : Terms} {o : Order} {slot : UInt64} {m : Book} {a b : Posi
   -- nobody pays, so nobody needs initial margin for the price
   have unpaid (c : UInt64) (far : Bool) : (c != 0 || (far && decide ((0 : UInt64) < 0))) = (c != 0) := by simp
   refine ⟨⟨L, S, pool, hL, hS, openCount, m.fees, m.premium, m.premiumSlot, m.fundingOwed⟩, a', fa, b', fb, cL, cS,
-      ?_, pA, pB, ⟨mA, iA⟩, mB, iB⟩
+      fun e => ?_, fun e => ?_, ?_, pA, pB, ⟨mA, iA⟩, mB, iB⟩
+  · rw [← hLong]
+    dsimp only
+    rw [pick_eq, ite_eq_right (TakeoverPiece.holder_after h8 e)]
+  · rw [← hShort]
+    dsimp only
+    rw [pick_eq, ite_eq_right (TakeoverPiece.holder_after h9 e)]
   -- without a fee the premium's three words stay
   have stays : (if (split o.qty heldShort heldLong).over + (split o.qty heldShort heldLong).opens != 0 &&
       t.feeBps != 0 then (1 : UInt64) else 0) = 0 := by
