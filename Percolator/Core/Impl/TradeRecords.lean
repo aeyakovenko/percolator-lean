@@ -61,7 +61,7 @@ structure Top (σ : Type) where
 
 /-! ### The records on chain -/
 
-/-- Each portfolio has a table of 8 positions of 96 bytes. -/
+/-- Each portfolio has a table of 8 positions of 104 bytes. -/
 def holdings {n : Nat} (account : Fin n) : Table n :=
   { acc := account, first := Rec.Portfolio.size, size := Rec.Leg.size, count := MAX_LEGS, used := Rec.Leg.activeOff,
     id := Rec.Leg.marketIdOff, key := Rec.Leg.marketOff, accId := Rec.Market.marketIdOff }
@@ -107,7 +107,7 @@ def market : View (Rec.Market.size.toNat) Market := do
   let side := (word0 >>> 8) &&& 0xFF
   ⟨pick (side ^^^ 1) 0 units, pick (side ^^^ 2) 0 units, entryK, unpaid, mm, im, lock⟩
 
-def position : View 96 Position := do
+def position : View Rec.Leg.size.toNat Position := do
   return positionOf (← View.u64 Rec.Leg.activeOff) (← View.u64 Rec.Leg.qtyOff) (← View.u64 Rec.Leg.entryKOff)
     (← View.u64 Rec.Leg.posPnlOff) (← View.u64 Rec.Leg.cachedMmOff) (← View.u64 Rec.Leg.cachedImOff)
     (← View.u64 Rec.Leg.lockedMmOff)
@@ -222,7 +222,7 @@ def tally (s : St) (v : Filled) : Scalar Stepped := do
 
 /-! ### The end -/
 
-def held : View 96 Held := do
+def held : View Rec.Leg.size.toNat Held := do
   return ⟨← View.u64 Rec.Leg.lockedMmOff, ← View.u64 Rec.Leg.cachedMmOff, ← View.u64 Rec.Leg.qtyOff,
     ← View.u64 Rec.Leg.posPnlOff⟩
 
@@ -241,7 +241,7 @@ def legSums : List Nat := [Rec.Leg.lockedMmOff.toNat, Rec.Leg.cachedMmOff.toNat,
 
 /-- Fill up the lock of one traded position from the free money (`TradeFill.topUp`). A record with nothing in it is
 erased. -/
-def topUp : TopUp 96 St Held (Top St) where
+def topUp : TopUp Rec.Leg.size.toNat St Held (Top St) where
   view := held
   compute maker s p := do
     let free := if maker then s.fM else s.fT
@@ -259,7 +259,7 @@ def topUp : TopUp 96 St Held (Top St) where
 
 /-- Both sides are settled, the locks are filled up, both are checked, and the header of each portfolio gets its free
 money and its three sums over the records. -/
-def atEnd : AtEnd 96 Read Held Unit St (Top St) Sums where
+def atEnd : AtEnd Rec.Leg.size.toNat Read Held Unit St (Top St) Sums where
   settle s a _ := do
     let t ← settled a.capT s.dT s.fT s.gT s.pT
     let m ← settled a.capM s.dM s.fM s.gM s.pM
