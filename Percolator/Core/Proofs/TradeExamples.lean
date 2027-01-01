@@ -2,6 +2,7 @@ import LeanSVM.Verify.OfferCallWorks
 import Percolator.Core.Audit.TradeOp11
 import LeanSVM.Verify.WitnessAuto
 import LeanSVM.Verify.OfferCall
+import Percolator.Core.Proofs.ExactSums
 
 /-!
 # What the trade examples share
@@ -25,17 +26,21 @@ def blank (n : Nat) : List UInt8 := List.replicate n 0
 
 def dex : ChainAcct := ⟨key 10, key 1, 1, ⟨⟨[0x50, 0x44, 0x45, 0x58] ++ blank (Rec.Dex.size.toNat - 4)⟩⟩, false⟩
 
+/-- A factor of one. -/
+def one : UInt64 := 1000000000000000000
+
 /-- A market at 100 with margins of 10% and 5% and a fee of 0.1%. Without `cfg` it has no funding. -/
 def market (k id oi raw legs cash owed : UInt64) (cfg : UInt64 := 0) : ChainAcct :=
   ⟨key k, key 1, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50, 0, 0, 0, 0] ++ u64 id ++ pk 10 ++ blank 32 ++ pk 32 ++ blank 96 ++
     u64 1000 ++ u64 500 ++ u64 100 ++ u64 10 ++ u64 75 ++ u64 1000000000000 ++ u64 1 ++ u64 200 ++ u64 cfg ++
     u64 100000000 ++ u64 1 ++ u64 PREM_ZERO ++ u64 K_ZERO ++ u64 K_ZERO ++ u64 oi ++ u64 oi ++ u64 raw ++
-    u64 raw ++ u64 legs ++ u64 cash ++ u64 0 ++ u64 owed ++ blank 56 ++ u64 0 ++ u64 PREM_ZERO ++ blank 40⟩⟩, false⟩
+    u64 raw ++ u64 legs ++ u64 cash ++ u64 0 ++ u64 owed ++ blank 56 ++ u64 0 ++ u64 PREM_ZERO ++ blank 16 ++
+    u64 one ++ u64 one ++ blank 8⟩⟩, false⟩
 
-/-- A record of a position. -/
-def leg (side : UInt8) (id market raw gain mm im lock : UInt64) : List UInt8 :=
-  [1, side, 0, 0, 0, 0, 0, 0] ++ u64 id ++ pk market ++ u64 raw ++ u64 K_ZERO ++ u64 gain ++ u64 mm ++ u64 im ++
-    u64 lock ++ u64 0
+/-- A record of a position of `size` contracts, written at a factor of one. -/
+def leg (side : UInt8) (id market size gain mm im lock : UInt64) : List UInt8 :=
+  [1, side, 0, 0, 0, 0, 0, 0] ++ u64 id ++ pk market ++ u64 (size * 1000000) ++ u64 K_ZERO ++ u64 gain ++ u64 mm ++ u64 im ++
+    u64 lock ++ u64 one
 
 def portfolio (k owner capital locked mm im : UInt64) (legs : List UInt8) : ChainAcct :=
   ⟨key k, key 1, 1, ⟨⟨[0x50, 0x46, 0x4C, 0x4F, 0, 0, 0, 0] ++ pk 10 ++ pk owner ++ blank 32 ++ u64 capital ++
@@ -93,13 +98,34 @@ theorem both {c : Chain} {k : Pubkey} (f : Rec.Leg → Nat)
     have hr := are r (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
     grind
 
+/-- Over some of the keys of a list, each once, a sum of parts that are not negative is at most that over the list. -/
+theorem within {f : Pubkey → Rat} (nonneg : ∀ k, 0 ≤ f k) : ∀ (all ks : List Pubkey), ks.Nodup →
+    (∀ k ∈ ks, k ∈ all) → (ks.map f).sum ≤ (all.map f).sum
+  | [], ks, _, sub => by
+    rw [List.eq_nil_iff_forall_not_mem.mpr fun k m => List.not_mem_nil (sub k m)]
+    exact Rat.le_refl
+  | a :: all, ks, once, sub => by
+    have rest (qs : List Pubkey) (once' : qs.Nodup) (sub' : ∀ k ∈ qs, k ∈ ks) (no : a ∉ qs) :
+        (qs.map f).sum ≤ (all.map f).sum :=
+      within nonneg all qs once' fun k m =>
+        (List.mem_cons.mp (sub k (sub' k m))).resolve_left fun e => no (e ▸ m)
+    rw [List.map_cons, List.sum_cons]
+    have := nonneg a
+    by_cases mine : a ∈ ks
+    · have := rest (ks.erase a) (once.erase a) (fun _ => List.mem_of_mem_erase) once.not_mem_erase
+      rw [ExactSums.sum_erase f a ks mine]
+      grind
+    · have := rest ks once (fun _ m => m) mine
+      grind
+
 /-- What is always true holds on any chain that has these two portfolios and three markets. -/
 theorem sane_of {c : Chain}
     (isMarket : ∀ k, MarketOf c (key 1) (key 10) k → k ∈ [key 11, key 12, key 13])
     (isPortfolio : ∀ k, PortfolioOf c (key 1) (key 10) k → k = key 20 ∨ k = key 21)
     (sums : ∀ k ∈ [key 11, key 12, key 13], let m := marketAt c k
-      heldIn c [key 20, key 21] k (Positions.units SIDE_LONG) ≤ m.holdersLong.toNat ∧
-      heldIn c [key 20, key 21] k (Positions.units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
+      heldIn c [key 20, key 21] k (holds SIDE_LONG) ≤ m.holdersLong.toNat ∧
+      heldIn c [key 20, key 21] k (holds SIDE_SHORT) ≤ m.holdersShort.toNat ∧
+      0 ≤ withoutHolder c [key 20, key 21] k SIDE_LONG ∧ 0 ≤ withoutHolder c [key 20, key 21] k SIDE_SHORT ∧
       heldIn c [key 20, key 21] k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
       heldIn c [key 20, key 21] k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat)
     (totals : ∀ p ∈ [key 20, key 21], SumsExact (c.acctOrEmpty p).data)
@@ -110,6 +136,7 @@ theorem sane_of {c : Chain}
       MarketOf c (key 1) (key 10) l.market ∧ l.marketId = (marketAt c l.market).marketId ∧
       (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧ (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧
       (l.side = SIDE_FLAT ↔ l.qty = 0) ∧
+      (l.side ≠ SIDE_FLAT → 0 < l.factor ∧ sideFactor l (marketAt c l.market) ≤ l.factor) ∧
       (l.side ≠ SIDE_FLAT → (marketAt c l.market).status ≠ STATUS_RESOLVED) ∧
       l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57)
     (limits : ∀ k ∈ [key 11, key 12, key 13],
@@ -118,8 +145,17 @@ theorem sane_of {c : Chain}
     Sane c (key 1) (key 10) := by
   refine ⟨fun ps once' all k hk => ?_, fun p hp => ?_, fun k hk => ?_, fun k hk => ?_⟩
   · have are := fun p h => isPortfolio p (all p h)
-    obtain ⟨a, b, d, e⟩ := sums k (isMarket k hk)
-    exact ⟨both _ a ps once' are, both _ b ps once' are, both _ d ps once' are, both _ e ps once' are⟩
+    obtain ⟨a, b, long, short, d, e⟩ := sums k (isMarket k hk)
+    have unheld (side : UInt8) (all : 0 ≤ withoutHolder c [key 20, key 21] k side) :
+        0 ≤ withoutHolder c ps k side := by
+      rw [ExactSums.withoutHolder_eq] at all ⊢
+      have less : ExactSums.held c ps k (exactOn side (marketAt c k)) ≤
+          ExactSums.held c [key 20, key 21] k (exactOn side (marketAt c k)) :=
+        within (fun p => ExactSums.own_nonneg c p k side _) _ ps once' fun p m => by
+          rcases are p m with rfl | rfl <;> decide
+      grind
+    exact ⟨both _ a ps once' are, both _ b ps once' are, unheld _ long, unheld _ short, both _ d ps once' are,
+      both _ e ps once' are⟩
   · have mem : p ∈ [key 20, key 21] := by
       rcases isPortfolio p hp with rfl | rfl <;> decide
     exact ⟨totals p mem, free p mem, once p mem, real p mem⟩
