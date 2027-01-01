@@ -165,12 +165,12 @@ theorem quote_iff {n l : Nat} {see : Now → Query (Fin n) l Seen} {inSeconds : 
     have same : q.fresh = (s.dated && freshAt inSeconds now s.time maxAge) :=
       Bool.eq_iff_iff.mpr (fresh.trans Bool.and_eq_true_iff.symm)
     have sound : (!(s.dated && freshAt inSeconds now s.time maxAge) ||
-        (decide (s.price > 0) && decide (s.price ≤ Percolator.MAX_PRICE))) = true := by
-      rw [← same]
+        (decide ((if s.tiny = true then 1 else s.price) > 0) &&
+          decide ((if s.tiny = true then 1 else s.price) ≤ Percolator.MAX_PRICE))) = true := by
+      rw [← same, ← price]
       cases f : q.fresh
       · rfl
       · have := fits f
-        rw [price] at this
         simp [this.1, this.2]
     refine Query.query_bind.mpr ⟨(), Query.check_ok.mpr formed, ?_⟩
     refine Query.query_bind.mpr ⟨(), Query.check_ok.mpr sound, ?_⟩

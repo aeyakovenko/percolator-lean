@@ -107,7 +107,7 @@ theorem custom : Custom := by
   rw [show FeedOff.magic.toNat = 0 by decide, show FeedOff.price.toNat = 8 by decide,
     show FeedOff.conf.toNat = 16 by decide, show FeedOff.publishSlot.toNat = 24 by decide]
   exact ⟨beq_iff_eq, fun _ => decide_eq_true_iff, fun _ => ⟨rfl, rfl⟩, fun _ => Iff.rfl,
-    fun _ _ => ⟨rfl, fun _ => rfl, id⟩⟩
+    fun _ _ => ⟨rfl, fun _ => rfl, id⟩, fun _ => ⟨fun h => Bool.noConfusion h, False.elim⟩⟩
 
 open LeanSVM.Verify.DslArithU128
 
@@ -123,6 +123,16 @@ theorem spec_zero (expo : UInt32) (ceil : Bool) : scaleE6SpecNat 0 expo ceil = 0
 
 theorem toNat_ofNat_lt {n : Nat} (h : n < 2 ^ 64) : (UInt64.ofNat n).toNat = n :=
   UInt64.toNat_ofNat_of_lt' h
+
+/-- A price reads as tiny exactly if it scales to 0: one too big to scale does not. -/
+theorem tiny_iff {fit : Bool} {p n : Nat} (low : n ≤ 1000000000000 → fit = true) (high : fit = true → n < 2 ^ 64)
+    (is : fit = true → p = n) : (fit && UInt64.ofNat p == 0) = true ↔ n = 0 := by
+  cases h : fit
+  · simp only [Bool.false_and, Bool.false_eq_true, false_iff]
+    intro z
+    rw [low (by omega)] at h
+    cases h
+  · rw [Bool.true_and, beq_iff_eq, is h, ← UInt64.toNat_inj, toNat_ofNat_lt (high h), UInt64.toNat_zero]
 
 /-- A ceiling quotient is at most the floor quotient only if the numerator is at most. -/
 theorem le_of_ceil_le_floor {a b d : Nat} (dp : 0 < d) (h : (a + d - 1) / d ≤ b / d) : a ≤ b := by
@@ -420,7 +430,7 @@ theorem pyth : Pyth := by
   rw [scaleE6Shared_eval, scaleE6_eval pv]
   dsimp only
   rw [scaleE6Shared_eval, scaleE6_eval cv]
-  refine ⟨_, rfl, ⟨okIff, fun _ => datedIff, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_⟩⟩
+  refine ⟨_, rfl, ⟨okIff, fun _ => datedIff, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_, fun w => ?_⟩⟩
   · have o := okIff.mpr w
     cases h : fits
     · simp only [Bool.false_eq_true, ↓reduceIte, UInt64.toNat_zero, spec_zero]
@@ -442,5 +452,7 @@ theorem pyth : Pyth := by
       have := u.2
       rw [ite_eq_right c, show WIDE.toNat = 2 ^ 64 - 1 by decide]
       omega
+  · have o := okIff.mpr w
+    exact tiny_iff (facts o).1 (fun h => ((facts o).2 h).1) (fun h => by rw [ite_eq_left h])
 
 end Percolator.Oracles.Proofs.AdapterRead

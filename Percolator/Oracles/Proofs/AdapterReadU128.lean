@@ -215,7 +215,7 @@ theorem chainlink : Chainlink := by
   have inTime : (decide (slot ≤ now.slot) && notFarAhead now stamp.toUInt64) = true ↔
       slot ≤ now.slot ∧ stamp.toUInt64.toNat ≤ now.time.toNat + 30 := by
     rw [Bool.and_eq_true, decide_eq_true_eq, AdapterRead.notFarAhead_iff]
-  refine ⟨_, rfl, ⟨okIff, fun _ => inTime, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_⟩⟩
+  refine ⟨_, rfl, ⟨okIff, fun _ => inTime, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_, fun w => ?_⟩⟩
   · have o := okIff.mpr w
     cases h : fit
     · simp only [Bool.false_eq_true, ↓reduceIte, UInt64.toNat_zero, Nat.zero_mul, Nat.add_zero, spec_zero]
@@ -226,6 +226,8 @@ theorem chainlink : Chainlink := by
   · have h := (facts (okIff.mpr w)).1 u.2
     simp only [h, ↓reduceIte, toNat_ofNat_lt ((facts (okIff.mpr w)).2 h), UInt64.toNat_zero, true_and]
     exact ⟨fun _ => trivial, fun no => absurd no (Nat.not_lt_zero _)⟩
+  · have o := okIff.mpr w
+    exact tiny_iff (facts o).1 (facts o).2 (fun h => by rw [ite_eq_left h, ite_eq_left h])
 
 theorem spec18 (n : Nat) (ceil : Bool) : scaleE6SpecNat n (0 - 18) ceil =
     if ceil = true then (n + 10 ^ 12 - 1) / 10 ^ 12 else n / 10 ^ 12 := by
@@ -325,7 +327,7 @@ theorem switchboard : Switchboard := by
       exact small h
   rw [scalar_step x _ ((scaleU128Shared_eval _ _ _ _).trans (scaleU128_eval pv)),
     scalar_step x _ ((scaleU128Shared_eval _ _ _ _).trans (scaleU128_eval cv)), pure_step]
-  refine ⟨_, rfl, ⟨okIff, fun _ => decide_eq_true_iff, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_⟩⟩
+  refine ⟨_, rfl, ⟨okIff, fun _ => decide_eq_true_iff, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_, fun w => ?_⟩⟩
   · have o := okIff.mpr w
     cases h : fit
     · simp only [Bool.false_eq_true, ↓reduceIte, UInt64.toNat_zero, Nat.zero_mul, Nat.add_zero, spec_zero]
@@ -351,6 +353,8 @@ theorem switchboard : Switchboard := by
       have ce := toNat_ofNat_lt (small both)
       simp only [h, Bool.and_self, ↓reduceIte, p6, c6, pe, ce, true_and]
       exact ⟨fun _ => trivial, id⟩
+  · have o := okIff.mpr w
+    exact tiny_iff (facts o).1 (facts o).2 (fun h => by rw [ite_eq_left h, ite_eq_left h, p6])
 
 theorem readPromises : ReadPromises := { custom, pyth, chainlink, switchboard, judged, reads }
 

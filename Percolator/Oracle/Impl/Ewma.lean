@@ -235,15 +235,17 @@ variable {ι : Type} {l : Nat}
   return ⟨cfg, mkt, feed⟩
 
 /-- What a feed says, against an age limit. `see` is the reader of its format: the account must be a
-publication of that format, and it is fresh if it is not dated in the future and young enough. A fresh
-price is positive and at most `MAX_PRICE`. -/
+publication of that format, and it is fresh if it is not dated in the future and young enough. A price
+under $0.000001 reads as $0.000001; the crank counts everything under $0.01 as $0.01. A fresh price is
+positive and at most `MAX_PRICE`. -/
 @[inline] def quoteOf (inSeconds : Bool) (now : Now) (maxAge : UInt64) (see : Now → Query ι l Seen) :
     Query ι l Quote := do
   let s ← see now
   Query.check s.formed OErr.badFeedFormat
   let fresh := s.dated && freshAt inSeconds now s.time maxAge
-  Query.check (!fresh || (s.price > 0 && s.price <= MAX_PRICE)) PErr.invalidParams
-  return ⟨fresh, s.price, s.conf⟩
+  let price := if s.tiny then 1 else s.price
+  Query.check (!fresh || (price > 0 && price <= MAX_PRICE)) PErr.invalidParams
+  return ⟨fresh, price, s.conf⟩
 
 @[inline] def customRead (now : UInt64) : Query (Fin 5) 2 CrankView :=
   crankViewQ now fun c => do

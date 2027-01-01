@@ -10,7 +10,9 @@ import Percolator.Oracles.Audit.EwmaInit
 /-!
 # EWMA oracle Op 1 `Crank`
 
-**A market whose real price is below $0.01 can be wound down.** A good feed under $0.01 counts as $0.01. The crank that
+**A market whose real price is below $0.01 can be wound down.** A good feed under $0.01 counts as $0.01, however small its price is. The
+confidence is compared in millionths of a dollar, rounded up, so far under $0.01 a feed with any confidence can count as
+too uncertain. The crank that
 brings the mark there leaves the last good price at $0.01, and from then on only a good feed of $0.01 or more is taken
 (`UnderAPenny`). So the market's price gets old and anybody can start the wind-down (Core Op 14). Then whoever holds a
 position ends at $0.01, also if the token would come back later. Before the mark has reached $0.01, somebody who pays
@@ -173,9 +175,10 @@ def reader {n : Nat} (format : UInt8) (feed : Fin n) (id : Query.Key (Fin n)) (n
   else seeCustom feed now
 
 /-- What the reading `s` is worth. It must be a publication of its format. It is fresh if it is not from the future and
-    at most `maxAge` old. A fresh price must be above 0 and at most `MAX_PRICE`. -/
+    at most `maxAge` old. A price above 0 but under $0.000001 is read as $0.000001. A fresh price must be above 0 and at
+    most `MAX_PRICE`. -/
 def Judged (inSeconds : Bool) (now : Now) (maxAge : UInt64) (s : Seen) (q : Quote) : Prop :=
-  s.formed = true ∧ q.price = s.price ∧ q.conf = s.conf ∧
+  s.formed = true ∧ q.price = (if s.tiny = true then 1 else s.price) ∧ q.conf = s.conf ∧
   (q.fresh = true ↔ s.dated = true ∧ Young inSeconds now maxAge s.time) ∧
   (q.fresh = true → 0 < q.price ∧ q.price ≤ MAX_PRICE)
 

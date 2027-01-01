@@ -24,7 +24,7 @@ open Percolator Percolator.OracleAdapter
 /-- What a feed account holds. `formed`: it is a publication of the format. `dated`: it is not dated
 in the future. `id` numbers the publication; `time` is the feed's own. `price` and `conf` are in E6:
 a price that cannot be scaled below `MAX_PRICE` may read as 0, and a confidence above the price
-reads as above it. -/
+reads as above it. `tiny`: the price is above 0 but under $0.000001, so `price` reads 0 too. -/
 structure Seen where
   formed : Bool
   dated  : Bool
@@ -32,6 +32,7 @@ structure Seen where
   time   : UInt64
   price  : UInt64
   conf   : UInt64
+  tiny   : Bool
 
 variable {ι : Type} {l : Nat}
 
@@ -47,7 +48,7 @@ def WIDE : UInt64 := 0xFFFFFFFFFFFFFFFF
   let price ← Query.word i FeedOff.price
   let conf ← Query.word i FeedOff.conf
   let pub ← Query.word i FeedOff.publishSlot
-  return ⟨magic == MAGIC_FEED, pub <= now.slot, pub, pub, price, conf⟩
+  return ⟨magic == MAGIC_FEED, pub <= now.slot, pub, pub, price, conf, false⟩
 
 /-- With `pin` the account's feed id has to be the 32 bytes at `fid`. The number of a publication is
 its publish time. -/
@@ -76,7 +77,7 @@ its publish time. -/
   let fits := decide (price - 1 < (if formed then bound else 0))
   let p ← (scaleE6Shared (if fits then price else 0) expo false).query
   let c ← (scaleE6Shared (if conf <= price then (if fits then conf else 0) else 0) expo true).query
-  return ⟨formed, dated, time, time, p, if conf <= price then c else WIDE⟩
+  return ⟨formed, dated, time, time, p, if conf <= price then c else WIDE, fits && p == 0⟩
 
 /-- The latest transmission of the ring buffer. It has no confidence; its number is the round. -/
 @[inline] def seeChainlink (i : ι) (now : Now) : Query ι l Seen := do
@@ -101,7 +102,7 @@ its publish time. -/
   let fits := formed && (if d <= 6 then hi == 0 && lo <= pow10 (6 + d) else hi < pow10 (d - 6))
   let p ← (scaleU128Shared (if fits then hi else 0) (if fits then lo else 0)
     (0 - dec.toUInt32) false).query
-  return ⟨formed, pub <= now.slot && notFarAhead now time, round.toUInt64, time, p, 0⟩
+  return ⟨formed, pub <= now.slot && notFarAhead now time, round.toUInt64, time, p, 0, fits && p == 0⟩
 
 /-- A result with 18 decimals; its number is its slot. -/
 @[inline] def seeSwitchboard (i : ι) (now : Now) : Query ι l Seen := do
@@ -121,6 +122,6 @@ its publish time. -/
     (0 - 18) false).query
   let c ← (scaleU128Shared (if fits && narrow then stdHi else 0) (if fits && narrow then stdLo else 0)
     (0 - 18) true).query
-  return ⟨formed, pub <= now.slot, pub, pub, p, if narrow then c else WIDE⟩
+  return ⟨formed, pub <= now.slot, pub, pub, p, if narrow then c else WIDE, fits && p == 0⟩
 
 end Percolator.Oracle
