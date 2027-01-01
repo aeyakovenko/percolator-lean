@@ -200,11 +200,12 @@ theorem book_is_settle {k : UInt64} {p p' : Pool} {x x' : Trader} {debt extra : 
   simp only [Prod.mk.injEq] at h
   obtain ⟨rfl, rfl, rfl⟩ := h
   simp only [settle, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h1 ⊢
-  obtain ⟨won, w, lost, l, owed, o, p3, c, rfl, rfl, rfl⟩ := h1
+  obtain ⟨up, hu, down, hd, won, w, lost, l, owed, o, p3, c, rfl, rfl, rfl⟩ := h1
   dsimp only at h2 can ⊢
-  refine ⟨won, w, lost, l, owed, o, p2, ?_⟩
-  generalize least lost (x.unpaid + _) = fromGains at *
-  generalize lost - fromGains = rest at *
+  refine ⟨up, hu, down, hd, won, w, lost, l, owed, o, p2, ?_⟩
+  generalize (if down = most then if x.qty = 0 then 0 else most else lost) = full at *
+  generalize least full (x.unpaid + _) = fromGains at *
+  generalize full - fromGains = rest at *
   have m1 := least_toNat rest x.cash
   have s1 := sub_toNat (a := rest) (b := least rest x.cash) (by omega)
   have s2 := sub_toNat (a := x.cash) (b := least rest x.cash) (by omega)
