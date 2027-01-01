@@ -428,11 +428,11 @@ def Conserved (m m' : Book) (a b a' b' : Position) (ta tb : Tally) : Prop :=
 /-- **The money is there** (9): a fill moves money between the two traders and the market and makes none. -/
 theorem fill_conserves {t : Impl.TradeStep.Terms} {o : Order} {slot : UInt64} {m m' : Book} {a b a' b' : Position}
     {ta tb : Tally}
-    (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb))) (sound : Sound m a b) :
+    (h : (fill t o slot m a b).eval = .ok (m', (a', ta), (b', tb)))
+    (wa : Written (a.long + a.short) a.factor) (wb : Written (b.long + b.short) b.factor) :
     Conserved m m' a b a' b' ta tb := by
   obtain ⟨_, _, x, y, _, _, _, _, _, _, _, -, -, -, -, -, -, h10, -, -, paid, fees, -, -, pa, pb, gb, ps, -, gs, ss,
     -⟩ := (fill_ok h).parts
-  obtain ⟨wa, wb⟩ := sound.written
   change (Impl.TradeBook.bookBoth t.toTerms (indexOf m a) (indexOf m b) m.pool (asTrader a) (asTrader b)).eval =
     .ok (m'.pool, x, y, ta.debt, tb.debt) at h10
   have money := (book_both wa wb h10).1
