@@ -249,8 +249,10 @@ instance (w : World) (ix : ByteArray) : Decidable (AgaveTxBounds (chain w) (meta
   unfold AgaveTxBounds
   infer_instance
 
+instance (m : Rec.Market) : Decidable (Limits m) := by unfold Limits; infer_instance
+
 local macro "holds!" : term => `(⟨by decide +kernel, by
-    simp only [marketHolds, Limits, Rec.Market.readBytes, word_fast, byteArrayReadPubkey, byteArrayReadU32,
+    simp only [marketHolds, Rec.Market.readBytes, word_fast, byteArrayReadPubkey, byteArrayReadU32,
       byteArrayReadU16, read_byte]
     decide +kernel, by decide +kernel, by decide +kernel, by
     simp only [Rec.Portfolio.readBytes, byteArrayReadPubkey, word_fast, byteArrayReadU32, read_byte]

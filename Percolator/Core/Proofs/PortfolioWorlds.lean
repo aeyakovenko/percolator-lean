@@ -34,12 +34,12 @@ theorem read_byte (size : Nat) (ws : List (Nat × UInt64)) (i : Nat) :
     unfold byte
     rw [ite_eq_right h]
 
-/-- One position and its market. Each side of the market has the contracts of this position, at factor one. -/
+/-- One position, in millionths of a contract, and its market. Each side of the market has the contracts of this position, at factor one. -/
 structure Spec where
   id : UInt64
   status : UInt8 := STATUS_ACTIVE
   side : UInt8 := SIDE_LONG
-  units : UInt64 := 1000000
+  units : UInt64 := 1000000000000
   /-- The market's value index is 10^8; this is the one at which the position was last settled. -/
   entryK : UInt64 := 100000000
   unpaid : UInt64 := 0
@@ -60,7 +60,7 @@ def marketWords (s : Spec) : List (Nat × UInt64) :=
   [(0, MAGIC_MARKET.toUInt64 ||| (s.status.toUInt64 <<< 32)), (8, s.id), (16, 10), (112, 9), (144,
       s.bankruptcyBufferKey),
     (256, 5), (264, 10), (280, 1000000), (288, s.last), (296, PREM_ZERO), (304, 100000000), (312, 100000000),
-    (320, if flat s then 0 else 1), (328, if flat s then 0 else 1), (336, if flat s then 0 else 1),
+    (320, if flat s then 0 else 1000000), (328, if flat s then 0 else 1000000), (336, if flat s then 0 else 1),
     (344, if flat s then 0 else 1), (352, if flat s then 0 else 1), (360, s.pool),
     (376, s.unpaid), (392, s.bankruptcyBuffer), (408, s.num), (416, s.den), (448, PREM_ZERO),
     (472, FACTOR_ONE), (480, FACTOR_ONE)]
@@ -85,8 +85,8 @@ def marketOf (s : Spec) : Rec.Market where
   realizedPool := s.pool
   crossMarginBuffer := 0
   totalPosPnl := s.unpaid
-  oiLong := if flat s then 0 else 1
-  oiShort := if flat s then 0 else 1
+  oiLong := if flat s then 0 else 1000000
+  oiShort := if flat s then 0 else 1000000
   holdersLong := if flat s then 0 else 1
   holdersShort := if flat s then 0 else 1
   kLong := 100000000
@@ -147,7 +147,7 @@ def chain : Chain := WitnessAuto.mkChain 100 (accounts w)
 def positionHolds (s : Spec) : Prop :=
   (s.side = SIDE_FLAT ∨ s.side = SIDE_LONG ∨ s.side = SIDE_SHORT) ∧ (s.side = SIDE_FLAT ↔ s.units = 0) ∧
   (s.side ≠ SIDE_FLAT ∨ 0 < s.unpaid) ∧ (s.side ≠ SIDE_FLAT → s.status ≠ STATUS_RESOLVED) ∧
-  (s.side = SIDE_FLAT → s.lock = 0) ∧ (s.side ≠ SIDE_FLAT → s.units = 1000000)
+  (s.side = SIDE_FLAT → s.lock = 0) ∧ (s.side ≠ SIDE_FLAT → s.units = 1000000000000)
 instance (s : Spec) : Decidable (positionHolds s) := by unfold positionHolds; infer_instance
 
 def marketHolds (s : Spec) : Prop :=
