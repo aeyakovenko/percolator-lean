@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.HeldMembers
 import Percolator.Core.Proofs.LentRows
 import Percolator.Core.Proofs.PortfolioSteps
 import Percolator.Core.Proofs.PortfolioThen
@@ -17,32 +18,6 @@ namespace Percolator.Core.Proofs.Lent
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
 open Percolator.Core.Audit.PortfolioText
-
-/-- A list without repeats whose entries are all `x` is empty or `[x]`. -/
-private theorem only_one {α : Type} {x : α} : ∀ {L : List α}, L.Nodup → (∀ y ∈ L, y = x) → x ∈ L → L = [x]
-  | [], _, _, inside => absurd inside List.not_mem_nil
-  | [a], _, all, _ => by rw [all a List.mem_cons_self]
-  | a :: b :: L, once, all, _ => by
-    have first := all a List.mem_cons_self
-    have second := all b (List.mem_cons_of_mem _ List.mem_cons_self)
-    exact absurd (List.mem_cons.mpr (.inl (first.trans second.symm))) (List.nodup_cons.mp once).1
-
-private theorem nodup_of_map {α β : Type} (f : α → β) : ∀ {L : List α}, (L.map f).Nodup → L.Nodup
-  | [], _ => List.nodup_nil
-  | a :: L, once => by
-    rw [List.map_cons, List.nodup_cons] at once
-    exact List.nodup_cons.mpr ⟨fun inside => once.1 (List.mem_map_of_mem inside), nodup_of_map f once.2⟩
-
-private theorem same_id {α β : Type} (f : α → β) : ∀ {L : List α}, (L.map f).Nodup →
-    ∀ x ∈ L, ∀ y ∈ L, f x = f y → x = y
-  | [], _, x, inside, _, _, _ => absurd inside List.not_mem_nil
-  | a :: L, once, x, hx, y, hy, eq => by
-    rw [List.map_cons, List.nodup_cons] at once
-    rcases List.mem_cons.mp hx with rfl | hx' <;> rcases List.mem_cons.mp hy with rfl | hy'
-    · rfl
-    · exact absurd (eq ▸ List.mem_map_of_mem hy') once.1
-    · exact absurd (eq ▸ List.mem_map_of_mem hx') once.1
-    · exact same_id f once.2 x hx' y hy' eq
 
 /-- What the position in market `k` has not booked, if the portfolio has one there. -/
 theorem due_one {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)

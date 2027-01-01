@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.HeldClear
+import Percolator.Core.Proofs.HeldRefresh
 import Percolator.Core.Proofs.HeldHistory
 import Percolator.Core.Proofs.InitDex
 import Percolator.Core.Proofs.WithdrawSane
@@ -119,6 +120,11 @@ theorem clear_heldStep : HeldOpStep IxOp.clearDeadLeg :=
   held_of_handler Percolator.Core.itself fun d ok dex k sane old _ was =>
     clear_held { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm } ⟨ok, sane _⟩ dex k
       (sane dex) old was
+
+theorem refresh_heldStep : HeldOpStep IxOp.refreshLeg :=
+  held_of_handler Percolator.Core.itself fun d ok dex k sane old new was => by
+    let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
+    exact refresh_held r ⟨ok, sane _⟩ dex k (sane dex) old new was
 
 theorem deposit_held (kind : Audit.PayIn.Goal) : HeldOpStep kind.op :=
   held_of_still Percolator.Core.itself fun d ok dex k _ =>
