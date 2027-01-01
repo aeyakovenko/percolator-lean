@@ -270,7 +270,7 @@ theorem run_short {f : Offer} {r : Result} (h : f.run.eval = .ok r) : r.x.lock �
   cases e : f.buys
   all_goals
     simp only [e, ite_true, ite_false, Bool.false_eq_true] at done
-    obtain ⟨_, _, _, _, _, _, _, _, _, -, -, -, -, -, -, -, -, -, -, -, -, -, pa, pb, -⟩ := done
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, -, -, -, -, -, -, -, -, -, -, -, -, -, pa, pb, -⟩ := done
     have la := pa.lock
     have lb := pb.lock
     omega
