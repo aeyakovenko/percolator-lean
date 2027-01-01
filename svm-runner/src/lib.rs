@@ -27,6 +27,7 @@ mod core_walk_tests;
 mod core_withdraw_tests;
 mod ewma_band_tests;
 mod ewma_crank_tests;
+mod ewma_tiny_price_tests;
 mod governance_and_incentives_tests;
 mod buffer_pools_tests;
 mod sol_bid_tests;
