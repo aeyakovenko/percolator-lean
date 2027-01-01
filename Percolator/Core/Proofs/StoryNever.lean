@@ -27,7 +27,7 @@ theorem next_at (way : Way nothingYet w) (is : DexOf (chain w) program dex) (ste
 
 theorem shown1 : ∃ e, Next dep dex (chain helped) e (chain annOut) ∧ OnlyItSigns dep (vaultOf (chain helped) dex) ∧
     tokens (chain annOut) (vaultOf (chain helped) dex) < tokens (chain helped) (vaultOf (chain helped) dex) := by
-  obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_helped) (by decide +kernel) to_annOut
+  obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_helped) (by decide +kernel) (to_annOut sane_helped)
   have at_ : vaultOf (chain helped) dex = vault := by decide +kernel
   refine ⟨_, next, ?_, ?_⟩
   · rw [at_]
@@ -39,7 +39,7 @@ theorem shown3 : ∃ e, Next dep dex (chain helped) e (chain annOut) ∧ Portfol
     (∀ metas sg data calls, e = .ours metas sg data calls → (portfolioAt (chain helped) cleo).owner ∉ sg) ∧
     tokens (chain annOut) (vaultOf (chain helped) dex) < tokens (chain helped) (vaultOf (chain helped) dex) ∧
     0 < owedBy (chain helped) program dex cleo := by
-  obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_helped) (by decide +kernel) to_annOut
+  obtain ⟨calls, next⟩ := next_at (way_withMarket.trans way_helped) (by decide +kernel) (to_annOut sane_helped)
   refine ⟨_, next, by decide +kernel, ?_, ?_, ?_⟩
   · intro metas sg data calls same
     cases same

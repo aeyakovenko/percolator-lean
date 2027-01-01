@@ -139,12 +139,12 @@ theorem settled_both : ∀ who : Who, ∀ l ∈ legsOf [annSettled] [bobSettled]
   each
 
 theorem shown4b : (marketAt (chain annFresh) market).crossMarginLent = 80000000 ∧
-    ReachedWithLossesInFull dep dex market (chain bobFresh) ∧ MarketOf (chain bobFresh) program dex market ∧
+    (∃ w cut, History dep dex market (chain bobFresh) w cut) ∧ MarketOf (chain bobFresh) program dex market ∧
     (marketAt (chain bobFresh) market).status = STATUS_ACTIVE ∧ sided (chain bobFresh) ann = [annSettled] ∧
     sided (chain bobFresh) bob = [bobSettled] ∧
     ∀ p, PortfolioOf (chain bobFresh) program dex p → ∀ l ∈ sided (chain bobFresh) p, l.market = market →
       l.entryK = index (marketAt (chain bobFresh) market) l.side := by
-  refine ⟨congrArg Rec.Market.crossMarginLent annFresh_market, reached_in_full (way_withMarket.trans way_bobFresh),
+  refine ⟨congrArg Rec.Market.crossMarginLent annFresh_market, history_market (way_withMarket.trans way_bobFresh),
     by decide +kernel, congrArg Rec.Market.status bobFresh_market, ?_, ?_, ?_⟩
   · unfold sided
     rw [bobFresh_ann]
@@ -162,7 +162,7 @@ theorem shown4b : (marketAt (chain annFresh) market).crossMarginLent = 80000000 
 /-! ### 4g: at the same place every portfolio is up to date, and Ann's gain of 80 has been paid -/
 
 theorem shown4g : Reached Percolator.Core.program dep (chain bobFresh) ∧
-    (∀ k, MarketOf (chain bobFresh) program dex k → ReachedWithLossesInFull dep dex k (chain bobFresh)) ∧
+    (∀ k, MarketOf (chain bobFresh) program dex k → ∃ w cut, History dep dex k (chain bobFresh) w cut) ∧
     (∀ p, PortfolioOf (chain bobFresh) program dex p → UpToDate (chain bobFresh) p) ∧
     PortfolioOf (chain bobFresh) program dex ann ∧ annSettled ∈ positions (chain bobFresh) ann ∧
     (marketAt (chain bobFresh) market).status = STATUS_ACTIVE ∧ booked (chain moved) annHeld = 80000000 ∧
@@ -182,8 +182,8 @@ theorem shown4g : Reached Percolator.Core.program dep (chain bobFresh) ∧
     have either := only a member (at_ ▸ is.1) (at_ ▸ is.2.1)
     simp only [List.mem_cons, List.not_mem_nil, or_false] at either
     rcases either with h | h <;> rw [h]
-    · exact reached_in_full (way_withMarket.trans way_bobFresh)
-    · exact reached_in_full_second (way_withMarket.trans way_bobFresh)
+    · exact history_market (way_withMarket.trans way_bobFresh)
+    · exact history_second (way_withMarket.trans way_bobFresh)
   · obtain ⟨who, rfl⟩ := who_of (by decide +kernel) is
     have mine := three_are bobFresh_ann bobFresh_bob (no_cleo rfl) who
     unfold UpToDate Settled

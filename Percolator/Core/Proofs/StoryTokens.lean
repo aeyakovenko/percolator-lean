@@ -175,7 +175,7 @@ def withdrawCall (small : Small w) (who : Who) (to : Pubkey) (n : UInt64)
 /-- The portfolio is one after a withdrawal too. -/
 theorem withdraw_record (d : Withdraw.Call) (ok : d.ok) :
     IsRecord d.pfl.new d.pid Rec.Portfolio.accountSize Rec.Portfolio.marker := by
-  have was := (Withdraw.allowed_of_ok d ok).1.2.2.2.2.2.2.1
+  have was := (Withdraw.basic_of_ok d ok).2.2.2.2.2.2.1
   obtain ⟨p⟩ : Nonempty (Withdraw.Did d) := ⟨Withdraw.did ok⟩
   have new := p.pflAfter ok
   have only := (Withdraw.yourFreeMoneyPays d ok).2.1
@@ -185,7 +185,7 @@ theorem withdraw_record (d : Withdraw.Call) (ok : d.ok) :
   · rw [only.2.1]
     exact was.2.1
 
-theorem withdraw_step (small : Small w) (who : Who) (to owner : Pubkey) (n : UInt64) (plain : n ≠ Impl.Withdraw.ALL)
+theorem withdraw_step (small : Small w) (sane : Sane (chain w) Story.program dex) (who : Who) (to owner : Pubkey) (n : UInt64) (plain : n ≠ Impl.Withdraw.ALL)
     (once : ((withdrawMetas who to).map TxAccMeta.key).Nodup) (b : Body) (had now_ held left : UInt64)
     (dest : (tokensOf owner had).at_ to ∈ allAccounts w)
     (pool : (tokensOf vault held).at_ vault ∈ allAccounts w)
@@ -204,7 +204,7 @@ theorem withdraw_step (small : Small w) (who : Who) (to owner : Pubkey) (n : UIn
       a ∈ allAccounts w') :
     Leads w (withdrawMetas who to) [who.key] (amountData IxOp.withdrawCollateral n) w' := by
   let d := withdrawCall small who to n once
-  have ok : d.ok := Withdraw.works d allowed ready
+  have ok : d.ok := Withdraw.works d sane allowed ready
   obtain ⟨after, onlyData, samePlaces, -⟩ := Withdraw.yourFreeMoneyPays d ok
   have before : d.pfl.old = (w.of who).at_ who.place := holds (of_in who)
   have amount : d.amount = n := by

@@ -59,9 +59,10 @@ example : True := by
   trivial
 
 /-- 4b -/
-example : (marketAt (chain bobFresh) market).crossMarginLent = 0 :=
-  let ⟨_, way, is, active, _, _, settled⟩ := shown4b
-  Lent.lentCrossMarginBufferComesBack_holds _ _ _ _ way is active settled
+example : True := by
+  obtain ⟨_, ⟨_, _, history⟩, is, active, _, _, settled⟩ := shown4b
+  have := Lent.lentCrossMarginBufferComesBack_holds _ _ _ _ _ _ history is active settled
+  trivial
 
 /-- 4c -/
 example := let ⟨call, is, mem, mem', market, side, _⟩ := shown4c

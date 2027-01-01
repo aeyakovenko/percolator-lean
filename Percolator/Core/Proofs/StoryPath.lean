@@ -1,3 +1,4 @@
+import Percolator.Core.Proofs.HistoryOps
 import Percolator.Core.Proofs.StoryOthers
 import Percolator.Core.Proofs.StoryRest
 import Percolator.Core.Proofs.StorySecond
@@ -38,7 +39,8 @@ theorem who_of {w : World} (three : OnlyThree w) {p : Pubkey} (is : PortfolioOf 
   · exact ⟨.three, h⟩
 
 /-- Every loss still fits, in both markets. -/
-def Fits (c : Chain) : Prop := LossesFit c program dex market ∧ LossesFit c program dex second
+def Fits (c : Chain) : Prop := LossesFit c program dex market ∧ LossesFit c program dex second ∧
+  ∀ p, PortfolioOf c program dex p → p ∈ [ann, bob, cleo]
 
 /-- A position of at most this size (10,000 units) never loses more than one booking takes, at whatever price. -/
 theorem fits_tiny {c : Chain} {k : Pubkey}
@@ -71,7 +73,10 @@ theorem fits_of {w : World} (three : OnlyThree w) {m : Rec.Market} (market_ : ma
     have member := (List.mem_filter.mp member).1
     rw [are who] at member
     exact ⟨who, member⟩
-  refine ⟨fun p is l member there => ?_, fits_tiny fun p is l member _ => ?_⟩
+  have three' : ∀ p, PortfolioOf (chain w) program dex p → p ∈ [ann, bob, cleo] := fun p is => by
+    obtain ⟨who, rfl⟩ := who_of three is
+    cases who <;> simp [Who.place]
+  refine ⟨fun p is l member there => ?_, fits_tiny fun p is l member _ => ?_, three'⟩
   · obtain ⟨who, inside⟩ := here p is l member
     rw [market_]
     exact (small who l inside).1 there
@@ -344,7 +349,17 @@ theorem way_annFresh : Way withMarket annFresh := way_moved.step fits_moved to_a
 theorem way_bobFresh : Way withMarket bobFresh := way_annFresh.step fits_annFresh to_bobFresh
 theorem way_taken : Way withMarket taken := way_bobFresh.step fits_bobFresh to_taken
 theorem way_helped : Way withMarket helped := way_taken.step fits_taken to_helped
-theorem way_annOut : Way withMarket annOut := way_helped.step fits_helped to_annOut
+/-- Every stage is one that the program can reach. -/
+theorem reached {w : World} (way : Way nothingYet w) : Reached Percolator.Core.program dep (chain w) :=
+  let ⟨_, path⟩ := way
+  ⟨rfl, show program ≠ systemProgId by decide, _, _, starts_new, path_mono (fun _ _ _ good => good.2) path⟩
+
+theorem sane_helped : Sane (chain helped) Story.program dex :=
+  (Proofs.Never.staysSane dep _ dex (reached (way_withMarket.trans way_helped)) (by
+    unfold DexOf
+    decide +kernel)).1
+
+theorem way_annOut : Way withMarket annOut := way_helped.step fits_helped (to_annOut sane_helped)
 theorem way_withSecond : Way withMarket withSecond := way_annOut.step fits_annOut to_withSecond
 theorem way_soon : Way withMarket soon := way_withSecond.wait (by decide) rfl
 theorem way_bothPriced : Way withMarket bothPriced :=
@@ -359,22 +374,40 @@ theorem way_old : Way withMarket old := way_silent.step fits_silent to_old
 /-- **The whole history.** -/
 theorem all : Way nothingYet old := way_withMarket.trans way_old
 
-/-- Every stage is one that the program can reach. -/
-theorem reached {w : World} (way : Way nothingYet w) : Reached Percolator.Core.program dep (chain w) :=
-  let ⟨_, path⟩ := way
-  ⟨rfl, show program ≠ systemProgId by decide, _, _, starts_new, path_mono (fun _ _ _ good => good.2) path⟩
+/-- A history on which every loss fits is also one that counts the ROUNDING WON. -/
+theorem counted {k : Pubkey} (fit : ∀ a, Fits a → LossesFit a program dex k) {c c' : Chain} {es : List TxEntry}
+    (path : HistoryPath Good c es c') : ∀ w cut, ∃ w' cut',
+      Headline.CountedHistory dep dex k [ann, bob, cleo] c w cut es c' w' cut' := by
+  induction path with
+  | nil c => exact fun w cut => ⟨w, cut, .nil c w cut⟩
+  | entry good _ ih =>
+    intro w cut
+    obtain ⟨_, _, rest⟩ := ih _ _
+    exact ⟨_, _, .entry (fit _ good.1) good.2 (fun p is _ => good.1.2.2 p is) rest⟩
+  | reap _ ih =>
+    intro w cut
+    obtain ⟨_, _, rest⟩ := ih w cut
+    exact ⟨_, _, .reap rest⟩
+  | time slot accts _ ih =>
+    intro w cut
+    obtain ⟨_, _, rest⟩ := ih w cut
+    exact ⟨_, _, .time slot accts rest⟩
 
-theorem reached_in_full {w : World} (way : Way nothingYet w) :
-    Headline.ReachedWithLossesInFull dep dex market (chain w) :=
+theorem history_of {w : World} (way : Way nothingYet w) (k : Pubkey)
+    (fit : ∀ a, Fits a → LossesFit a program dex k) :
+    ∃ won cut, Headline.History dep dex k (chain w) won cut :=
   let ⟨_, path⟩ := way
-  ⟨rfl, show program ≠ systemProgId by decide, _, _, starts_new,
-    path_mono (fun _ _ _ good => ⟨good.1.1, good.2⟩) path⟩
+  let ⟨_, _, rest⟩ := counted fit path 0 false
+  ⟨_, _, rfl, show program ≠ systemProgId by decide, _, _, _, (by decide +kernel : [ann, bob, cleo].Nodup),
+    starts_new, rest⟩
 
-theorem reached_in_full_second {w : World} (way : Way nothingYet w) :
-    Headline.ReachedWithLossesInFull dep dex second (chain w) :=
-  let ⟨_, path⟩ := way
-  ⟨rfl, show program ≠ systemProgId by decide, _, _, starts_new,
-    path_mono (fun _ _ _ good => ⟨good.1.2, good.2⟩) path⟩
+theorem history_market {w : World} (way : Way nothingYet w) :
+    ∃ won cut, Headline.History dep dex market (chain w) won cut :=
+  history_of way market fun _ good => good.1
+
+theorem history_second {w : World} (way : Way nothingYet w) :
+    ∃ won cut, Headline.History dep dex second (chain w) won cut :=
+  history_of way second fun _ good => good.2.1
 
 end Percolator.Core.Proofs.Story
 

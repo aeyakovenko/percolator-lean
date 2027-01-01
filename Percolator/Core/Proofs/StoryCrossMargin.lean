@@ -33,10 +33,11 @@ theorem active (who : Who) : ∀ l ∈ positions (chain apart) who.place,
   rw [apart_positions who]
   cases who <;> decide +kernel
 
-/-- Three traders, two markets: at most six unsigned refreshes pay every gain, and each of the three then holds in cash
-    all that they were worth. -/
-theorem cashed : ∃ calls c', calls ≤ 6 ∧ Exit.Unsigned dep.progId (chain apart) calls c' ∧ ∀ p ∈ [ann, bob, cleo],
-    (money c' p : Int) = worthNow (chain apart) p ∧ ∀ l ∈ positions c' p, l.posPnl = 0 := by
+/-- Three traders, two markets: at most six unsigned refreshes bring each of the three up to date. Their cash and unpaid
+    gains are then all that they were worth, and a market with no ROUNDING WON (`won`) leaves no gain unpaid. -/
+theorem cashed : ∃ won : Pubkey → Rat, ∃ calls c', calls ≤ 6 ∧ Exit.Unsigned dep.progId (chain apart) calls c' ∧
+    ∀ p ∈ [ann, bob, cleo], (money c' p + ((positions c' p).map (·.posPnl.toNat)).sum : Int) = worthNow (chain apart) p ∧
+      ∀ l ∈ positions c' p, won l.market ≤ 0 → l.posPnl = 0 := by
   have vaultIs : (dexAt (chain apart) dex).vaultPda = vault := by decide +kernel
   have is : ∀ p ∈ [ann, bob, cleo], ∃ who : Who, p = who.place := by
     intro p member
@@ -46,8 +47,19 @@ theorem cashed : ∃ calls c', calls ≤ 6 ∧ Exit.Unsigned dep.progId (chain a
     · exact ⟨.two, rfl⟩
     · exact ⟨.three, rfl⟩
   have reached_ := way_withMarket.trans way_apart
+  have histories : ∀ k, k = market ∨ k = second → ∃ won cut, History dep dex k (chain apart) won cut := by
+    rintro k (rfl | rfl)
+    · exact history_market reached_
+    · exact history_second reached_
+  let won : Pubkey → Rat := fun k =>
+    open Classical in if h : k = market ∨ k = second then (histories k h).choose else 0
+  have counted : ∀ k, k = market ∨ k = second → ∃ cut, History dep dex k (chain apart) (won k) cut := by
+    intro k h
+    have same : won k = (histories k h).choose := dif_pos h
+    rw [same]
+    exact (histories k h).choose_spec
   obtain ⟨calls, c', few, unsigned, each_⟩ := CrossMarginFull.everyGainBecomesCash dep (chain apart) dex
-    [ann, bob, cleo] apart_reached
+    [ann, bob, cleo] won apart_reached
     (show (_ ∧ _ ∧ _) by decide +kernel) (vaultIs ▸ onlyItSigns.1)
     (by rw [vaultIs]; decide +kernel)
     (fun k => Nat.le_trans (size_le small_apart k) (by decide))
@@ -63,15 +75,16 @@ theorem cashed : ∃ calls c', calls ≤ 6 ∧ Exit.Unsigned dep.progId (chain a
       refine ⟨pays who, fun l inside => ?_⟩
       obtain ⟨on, -, which⟩ := active who l inside
       refine ⟨on, ?_⟩
+      refine ⟨counted _ which, ?_⟩
       rcases which with h | h <;> rw [h]
-      · exact ⟨reached_in_full reached_, fits_apart.1⟩
-      · exact ⟨reached_in_full_second reached_, fits_apart.2⟩)
+      · exact fits_apart.1
+      · exact fits_apart.2.1)
     (fun p member l inside => by
       obtain ⟨who, rfl⟩ := is p member
       rw [vaultIs]
       exact (active who l inside).2.1)
-  exact ⟨calls, c', few, unsigned, fun p member =>
-    ⟨(each_ p member).2.2.1, (each_ p member).2.1⟩⟩
+  exact ⟨won, calls, c', few, unsigned, fun p member =>
+    ⟨(each_ p member).2.1, fun l inside => ((each_ p member).2.2.1 l inside).2⟩⟩
 
 end Percolator.Core.Proofs.StoryCrossMargin
 

@@ -66,7 +66,7 @@ theorem payIn (kind : PayIn.Goal) : ∃ d : PayIn.Call kind, d.ok ∧
 
 theorem withdraw : ∃ d : Withdraw.Call, d.ok ∧ FundedTransfer d.vault.old d.dest.old d.amount ∧
     NextToAnother d d.dex.key d.vault.key d.dest.key := by
-  refine ⟨withdrawCall small_helped .one annTokens 100000000 out_once, Withdraw.works _ out_allowed out_ready,
+  refine ⟨withdrawCall small_helped .one annTokens 100000000 out_once, Withdraw.works _ sane_helped out_allowed out_ready,
     ⟨by decide +kernel, by decide +kernel, fun no => absurd (by decide +kernel) no⟩,
     otherDex, otherVault, another.1, another.2, ?_, ?_, locked ?_, ?_⟩
   all_goals decide +kernel
