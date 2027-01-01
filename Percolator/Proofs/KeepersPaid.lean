@@ -15,7 +15,7 @@ theorem inv_start {pid dex : Pubkey} {c : Chain} (start : Sane c pid dex) : Inv 
   refine ⟨List.nodup_nil, fun _ m => (List.not_mem_nil m).elim, fun k => rfl, fun _ _ _ => rfl, fun _ _ => rfl,
     fun _ _ _ _ => rfl, fun k _ => ?_, fun _ m => (List.not_mem_nil m).elim⟩
   refine ⟨rfl, rfl, by simp only [total_nil]; omega, by simp only [total_nil], fun isM => ?_⟩
-  exact (start.2.2.1 k isM).1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  exact (start.2.2.1 k isM).1.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
 
 /-- A portfolio that a call of the run finds was one at the start. -/
 theorem was_portfolio {pid dex p : Pubkey} {c d : Chain} {S : List Pubkey} (start : Sane c pid dex)

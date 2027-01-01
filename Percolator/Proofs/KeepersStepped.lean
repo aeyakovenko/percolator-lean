@@ -83,7 +83,8 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
   have keeps (j : Nat) (lt : j < 8) (t : (slot r.c p j).active ≠ 0) :
       (slot c p j).active ≠ 0 ∧ (slot r.c p j).market = (slot c p j).market ∧
       (slot r.c p j).side = (slot c p j).side ∧ (slot r.c p j).qty = (slot c p j).qty ∧
-      (slot r.c p j).marketId = (slot c p j).marketId ∧ (slot r.c p j).active = (slot c p j).active := by
+      (slot r.c p j).marketId = (slot c p j).marketId ∧ (slot r.c p j).active = (slot c p j).active ∧
+      (slot r.c p j).factor = (slot c p j).factor := by
     by_cases again : p ∈ S
     · have is := (old again).slots j lt
       by_cases t0 : (slot c p j).active ≠ 0
@@ -91,11 +92,11 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
         unfold slotAfter at is
         split at is
         · exact absurd (is ▸ rfl) t
-        · exact ⟨t0, by rw [is], by rw [is], by rw [is], by rw [is], by rw [is]⟩
+        · exact ⟨t0, by rw [is], by rw [is], by rw [is], by rw [is], by rw [is], by rw [is]⟩
       · rw [ite_eq_right t0] at is
         exact absurd (is ▸ Classical.not_not.mp t0) t
     · rw [freshSlot again] at t ⊢
-      exact ⟨t, rfl, rfl, rfl, rfl, rfl⟩
+      exact ⟨t, rfl, rfl, rfl, rfl, rfl, rfl⟩
   have member (j : Nat) (lt : j < 8) (t : (slot r.c p j).active ≠ 0) : slot r.c p j ∈ r.mine := by
     rw [mineP]
     exact mine_slot.mpr ⟨j, lt, rfl, t⟩
@@ -184,7 +185,7 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
       r.lacks l = (if p ∈ S then lacks c p j - filled c p (spare c r.c p) j else lacks c p j) ∧
       r.left l - r.kept l = (if p ∈ S then 0 else left c p j - kept c p j) := by
     intro l
-    obtain ⟨t0, market, side, raw, -, -⟩ := keeps j lt t
+    obtain ⟨t0, market, side, raw, -, -, factor⟩ := keeps j lt t
     have out : (slot c p j).market ∉ S := by
       intro m
       have size := (marketOf j lt t0).2.1
@@ -196,8 +197,9 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
     have margins (bps : UInt64) (m : Rec.Market) : marginNeeded l m bps = marginNeeded (slot c p j) m bps := by
       have a : l.side = (slot c p j).side := side
       have b : l.qty = (slot c p j).qty := raw
-      unfold marginNeeded contractsUp sideContracts sideUnits
-      rw [a, b]
+      have f : l.factor = (slot c p j).factor := factor
+      unfold marginNeeded contractsUp sideFactor
+      rw [a, b, f]
     have mk : r.m l = marketAt r.c (slot c p j).market := by
       unfold Call.m
       rw [show l.market = (slot c p j).market from market]

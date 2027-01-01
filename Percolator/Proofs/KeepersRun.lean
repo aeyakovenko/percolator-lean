@@ -114,26 +114,12 @@ theorem result_le_raw (m : Rec.Market) (owed : Nat) (l : Rec.Leg) : resultOf m o
   by_cases flat : l.side = SIDE_FLAT
   · simp [flat]
   simp only [flat, ↓reduceIte]
-  have scale : (POS_SCALE.toNat : Int) * (K_SCALE.toNat : Int) = ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) := by
-    norm_cast
-  by_cases up : l.entryK.toNat ≤ (index m l.side).toNat
-  · have x : (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
-        (POS_SCALE.toNat * K_SCALE.toNat) =
-        ((l.qty.toNat * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat) : Nat)
-          : Int) := by
-      rw [Int.natCast_ediv, Int.natCast_mul, Int.ofNat_sub up, scale]
-    rw [x]
-    generalize l.qty.toNat * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat) = g
-    omega
-  · have x : (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
-        (POS_SCALE.toNat * K_SCALE.toNat) ≤ 0 := by
-      refine Int.ediv_nonpos_of_nonpos_of_neg ?_ (by decide)
-      exact Int.mul_nonpos_of_nonneg_of_nonpos (by omega) (by omega)
-    generalize (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
-      (POS_SCALE.toNat * K_SCALE.toNat) = g at x ⊢
-    have zero : (index m l.side).toNat - l.entryK.toNat = 0 := by omega
-    simp only [zero, Nat.mul_zero, Nat.zero_div]
-    omega
+  have parts : (PARTS.toNat : Int) = (Core.Audit.PARTS : Int) := rfl
+  rw [parts]
+  generalize (l.qty.toNat : Int) * moved l (index m l.side) /
+    (POS_SCALE.toNat * K_SCALE.toNat * Core.Audit.PARTS) = g
+  unfold Positions.most
+  omega
 
 /-- A position that was settled at the index of the market has no result. -/
 theorem result_zero {m : Rec.Market} {owed : Nat} {l : Rec.Leg}
@@ -142,7 +128,11 @@ theorem result_zero {m : Rec.Market} {owed : Nat} {l : Rec.Leg}
   by_cases flat : l.side = SIDE_FLAT
   · simp [flat]
   simp only [flat, ↓reduceIte]
-  rw [settled flat, Int.sub_self, Int.mul_zero, Int.zero_ediv]
+  have none : moved l l.entryK = 0 := by
+    unfold moved
+    simp only [Int.sub_self, Int.zero_mul, Int.zero_ediv]
+    decide
+  rw [← settled flat, none, Int.mul_zero, Int.zero_ediv]
   omega
 
 /-- What a market holds does not change what it says about margins, indexes and status. -/
