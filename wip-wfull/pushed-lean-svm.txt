@@ -301,3 +301,4 @@ wzero-580
 wscale-C-instr
 wscale-C3-instr
 wreplay-family2
+wzero-d-bed
