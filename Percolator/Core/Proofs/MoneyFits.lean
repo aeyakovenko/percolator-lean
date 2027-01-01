@@ -38,7 +38,7 @@ theorem position_fits (b : VaultCovers c pid dex vault) {k : Pubkey} (h : Market
     (limits : Limits (marketAt c k)) (l : Place) :
     Portfolio.Fits ((seen l).eval (c.acctOrEmpty k).data).p := by
   refine ⟨market_fits b h, ?_⟩
-  have := limits.2.2.2.2.2.2.2.2.2.2.2.1
+  have := limits.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   change (marketAt c k).maxFrontBps.toUInt64.toNat ≤ 10000
   rw [UInt16.toNat_toUInt64]
   exact this

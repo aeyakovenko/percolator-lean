@@ -22,7 +22,8 @@ structure Writes (s : State) (m : Seen) (l : Place) (free : UInt64) (closed : Bo
     (w : Written) : Prop where
   state : w.free = free ∧ w.slot = s.d ∧ w.debt = s.b
   pool : q.pool = ⟨w.cash, w.crossMarginBuffer, w.owed, w.lent⟩
-  side : w.ownContracts = q.side.contracts ∧ w.ownUnits = q.side.units ∧ w.side = l.side
+  side : w.ownContracts = q.side.contracts ∧ w.ownFactor = q.side.factor ∧ w.side = l.side
+  holders : w.ownHolders = q.rest.ownHolders ∧ w.otherFactor = q.rest.factor
   rest : w.otherContracts = q.rest.contracts ∧ w.bankruptcyBuffer = q.rest.bankruptcyBuffer ∧
     w.openPositions = q.rest.openPositions
   trader : w.entryK = q.trader.entryK ∧ w.unpaid = q.trader.unpaid ∧ w.mm = q.trader.mm ∧ w.im = q.trader.im ∧
@@ -33,7 +34,7 @@ structure Writes (s : State) (m : Seen) (l : Place) (free : UInt64) (closed : Bo
   /-- A wind-down that starts here is dated with this slot. -/
   since : w.since = if closed && m.status == STATUS_ACTIVE && !q.terms.active then s.d else m.since
   /-- The place is free again if the position was closed, or if nothing is left of it. -/
-  gone : w.gone = (closed || (l.side == SIDE_FLAT && l.units == 0 && q.trader.unpaid == 0 && q.trader.cash == 0))
+  gone : w.gone = (closed || (l.side == SIDE_FLAT && l.qty == 0 && q.trader.unpaid == 0 && q.trader.cash == 0))
 
 /-- Settling and paying does not look at `mayClose`. -/
 theorem settle_whole {free spare f p : UInt64} {m : Seen} {slot : UInt64} {q : Position} :
@@ -98,7 +99,7 @@ theorem payOrClose_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay
   have stays (w : Written) (is : w = paid s m l free s.c q) : Writes s m l free false
       { q with rest := { q.rest with mayClose := (whole m s.d).rest.mayClose } } w := by
     subst is
-    exact ⟨⟨rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
+    exact ⟨⟨rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
   rw [Scalar.eval_ite] at h
   by_cases keep : (q.debt == 0 && !thinLock) = true
   · rw [ite_eq_left keep] at h
@@ -127,12 +128,12 @@ theorem payOrClose_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay
         refine ⟨bankruptcyBuffer, added, c, closes, ?_⟩
         rw [Scalar.eval_ite, ite_eq_right ends]
         rfl
-      · have empty : c.trader = ⟨0, 0, 0, 0, 0, 0⟩ := by
+      · have empty : c.trader = ⟨0, 0, 0, 0, 0, 0, 0⟩ := by
           have h3 := closes
           simp only [close, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h3
           obtain ⟨_, -, _, -, _, -, _, -, _, -, _, -, _, -, rfl⟩ := h3
           rfl
-        refine ⟨⟨rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, ?_, rfl, rfl, rfl⟩
+        refine ⟨⟨rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩, ?_, rfl, rfl, rfl⟩
         rw [empty]
         exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
@@ -142,7 +143,7 @@ theorem pay_ok {s : State} {m : Seen} {l : Place} {w : Written} (h : (pay s m l)
       Writes s m l free false q w ∧ w.spare = spare := by
   simp only [pay, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h
   obtain ⟨⟨free, spare, q⟩, h1, rfl⟩ := h
-  exact ⟨free, spare, _, (settle_whole h1).1, ⟨⟨rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩,
+  exact ⟨free, spare, _, (settle_whole h1).1, ⟨⟨rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl, rfl⟩,
     ⟨rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl⟩, rfl⟩
 
 end Percolator.Core.Proofs.PortfolioWritten
