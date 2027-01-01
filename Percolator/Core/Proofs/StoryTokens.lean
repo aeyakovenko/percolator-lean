@@ -185,7 +185,7 @@ theorem withdraw_record (d : Withdraw.Call) (ok : d.ok) :
   · rw [only.2.1]
     exact was.2.1
 
-theorem withdraw_step (small : Small w) (sane : Sane (chain w) Story.program dex) (who : Who) (to owner : Pubkey) (n : UInt64) (plain : n ≠ Impl.Withdraw.ALL)
+theorem withdraw_step (small : Small w) (sane : Audit.Positions.Sane (chain w) Story.program dex) (who : Who) (to owner : Pubkey) (n : UInt64) (plain : n ≠ Impl.Withdraw.ALL)
     (once : ((withdrawMetas who to).map TxAccMeta.key).Nodup) (b : Body) (had now_ held left : UInt64)
     (dest : (tokensOf owner had).at_ to ∈ allAccounts w)
     (pool : (tokensOf vault held).at_ vault ∈ allAccounts w)
@@ -204,7 +204,8 @@ theorem withdraw_step (small : Small w) (sane : Sane (chain w) Story.program dex
       a ∈ allAccounts w') :
     Leads w (withdrawMetas who to) [who.key] (amountData IxOp.withdrawCollateral n) w' := by
   let d := withdrawCall small who to n once
-  have ok : d.ok := Withdraw.works d sane allowed ready
+  have ok : d.ok := Withdraw.works d (by rw [show d.pfl.before.dex = dex from allowed.1.2.2.2.2.2.2.2.1]; exact sane)
+    allowed ready
   obtain ⟨after, onlyData, samePlaces, -⟩ := Withdraw.yourFreeMoneyPays d ok
   have before : d.pfl.old = (w.of who).at_ who.place := holds (of_in who)
   have amount : d.amount = n := by
