@@ -32,7 +32,7 @@ theorem portfolio_settles {op : UInt8} (r : PortfolioText.Call op) (which : r.is
   have before : l₀ = l := one_per_market sane is (List.mem_filter.mp first).1 member (n.id.2.1.trans market)
   subst before
   have open₀ : l₀.side ≠ SIDE_FLAT := of_decide_eq_true (List.mem_filter.mp first).2
-  refine .inr (n.index.trans ?_)
+  refine .inr ⟨n.index.trans ?_, Nat.le_of_eq (by rw [n.same])⟩
   simp only [Proofs.PortfolioMoney.at_, Proofs.PortfolioLegs.positionOf, ite_eq_right open₀]
   rfl
 

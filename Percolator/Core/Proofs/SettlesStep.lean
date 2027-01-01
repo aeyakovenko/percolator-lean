@@ -35,15 +35,18 @@ theorem settles_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
   have := each d ok dex p (by rw [pid, same]; exact sane) (by rw [pid, same]; exact is)
   rwa [same] at this
 
-/-- Each position that `p` holds afterwards on a side was there before, or is at the index its market had. -/
+/-- Each position that `p` holds afterwards on a side was there before, or is at the index its market had, at a
+factor no larger than it had. -/
 theorem settles_of_now {a b : Chain} {pid dex p : Pubkey} (sane : Sane a pid dex) (is : PortfolioOf a pid dex p)
     (each : ∀ l' ∈ positions b p, l'.side ≠ SIDE_FLAT →
-      l' ∈ positions a p ∨ l'.entryK = index (marketAt a l'.market) l'.side) : Settles a b p := by
+      l' ∈ positions a p ∨ l'.entryK = index (marketAt a l'.market) l'.side ∧
+        ∀ l ∈ positions a p, l.market = l'.market → l.side = l'.side → l'.factor.toNat ≤ l.factor.toNat) :
+    Settles a b p := by
   intro l first l' second market side
   obtain ⟨has, open_⟩ := List.mem_filter.mp second
   rcases each l' has (of_decide_eq_true open_) with held | now
   · exact .inl (Proofs.Lock.one_per_market sane is (List.mem_filter.mp first).1 held market)
-  · exact .inr (by rw [now, market, side])
+  · exact .inr ⟨by rw [now.1, market, side], now.2 l (List.mem_filter.mp first).1 market.symm side.symm⟩
 
 theorem settles_of_subset {a b : Chain} {pid dex p : Pubkey} (sane : Sane a pid dex) (is : PortfolioOf a pid dex p)
     (held : ∀ l' ∈ sided b p, l' ∈ sided a p) : Settles a b p :=
