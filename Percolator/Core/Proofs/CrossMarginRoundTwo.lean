@@ -81,7 +81,7 @@ theorem onlyMoneyMoved_mm_im {m m' : Rec.Market} (h : OnlyMoneyMoved m m') (l : 
   have h_use :
     ∀ {x_0 : Rec.Leg},
       mm x_0 m' = mm x_0 m ∧ im x_0 m' = im x_0 m ∧ index m' x_0.side = index m x_0.side :=
-    Proofs.PortfolioThen.margin_moved h rfl rfl
+    Proofs.PortfolioThen.margin_moved h rfl rfl rfl
   have fwd : index m' s = index m s := onlyMoneyMoved_index h s
   simp_all only [and_self]
 
