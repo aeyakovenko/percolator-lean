@@ -1,14 +1,13 @@
 import Percolator.Core.Audit.Headline
-import Percolator.Core.Proofs.ExactEach
-import Percolator.Core.Proofs.HistoryOps
-import Percolator.Core.Proofs.PaysStep
+import Percolator.Core.Audit.Portfolio
 
 /-!
 # `LentCrossMarginBufferComesBack` (4b of the headline page) over the rows of the table
 
-In an active market `S * (pool - lent - owed)` is at least what the open positions have not booked:
-`units * (index - entryK)`, summed, plus the remainders of the price steps. Each operation owes that it keeps this (`Balanced`). With every position settled
-the sum is 0, so the pool is at least what is lent; lending only happens from an empty pool, so nothing is lent.
+In an active market `pool - lent - owed`, plus the ROUNDING WON `w`, is at least what the open positions have not
+booked, not rounded (`Headline.unrounded`), summed. Each operation owes that it keeps this for the same `w`
+(`Balanced`); a price update keeps it for `w` plus what the positions won in it. With every position settled the sum
+is 0, so what is lent is at most `w`: lending only happens from an empty pool.
 -/
 set_option autoImplicit false
 
@@ -16,55 +15,118 @@ namespace Percolator.Core.Proofs.Lent
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
-open Percolator.Core.Audit.Exact Percolator.Core.Proofs.Never
 
 /-- The positions of a portfolio on a side in market `k`. -/
 def held (c : Chain) (p k : Pubkey) : List Rec.Leg := (sided c p).filter (·.market = k)
 
-/-- What a position has not booked, scaled by `S = POS_SCALE * K_SCALE`. -/
-def open_ (m : Rec.Market) (l : Rec.Leg) : Int :=
-  (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat)
+/-- What a position has not booked, not rounded. -/
+def open_ (m : Rec.Market) (l : Rec.Leg) : Rat :=
+  (l.qty.toNat * Audit.FACTOR_ONE : Rat) / l.factor.toNat *
+    (((index m l.side).toNat : Int) - l.entryK.toNat : Int) / (POS_SCALE.toNat * K_SCALE.toNat * Audit.PARTS)
 
-def due (c : Chain) (p k : Pubkey) : Int := ((held c p k).map (open_ (marketAt c k))).sum
+attribute [irreducible] open_
 
-def dues (c : Chain) (ps : List Pubkey) (k : Pubkey) : Int := (ps.map fun p => due c p k).sum
+def due (c : Chain) (p k : Pubkey) : Rat := ((held c p k).map (open_ (marketAt c k))).sum
 
-/-- The market's money that no winner is owed and nobody has lent, scaled the same way, less what the price steps
-have left over. -/
-def room (m : Rec.Market) : Int :=
-  (POS_SCALE.toNat * K_SCALE.toNat : Nat) *
-    ((m.realizedPool.toNat : Int) - m.crossMarginLent.toNat - m.totalPosPnl.toNat) -
-    ((m.remLong.toNat : Int) + m.remShort.toNat)
+def dues (c : Chain) (ps : List Pubkey) (k : Pubkey) : Rat := (ps.map fun p => due c p k).sum
+
+/-- The market's money that no winner is owed and nobody has lent. Below 0 while money is lent. -/
+def room (m : Rec.Market) : Rat :=
+  (((m.realizedPool.toNat : Int) - m.crossMarginLent.toNat - m.totalPosPnl.toNat : Int) : Rat)
 
 /-- The invariant of one market. `ps` holds every portfolio that has something unbooked there. -/
-def Balanced (c : Chain) (pid dex k : Pubkey) : Prop :=
+def Balanced (c : Chain) (pid dex k : Pubkey) (w : Rat) : Prop :=
   ∃ ps : List Pubkey, ps.Nodup ∧ (∀ p ∈ ps, PortfolioOf c pid dex p) ∧
-    (∀ p, PortfolioOf c pid dex p → due c p k ≠ 0 → p ∈ ps) ∧ dues c ps k ≤ room (marketAt c k)
+    (∀ p, PortfolioOf c pid dex p → due c p k ≠ 0 → p ∈ ps) ∧ dues c ps k ≤ room (marketAt c k) + w
 
 /-- What is kept: an active market is balanced. -/
-def Owes (c : Chain) (pid dex k : Pubkey) : Prop :=
-  MarketOf c pid dex k → (marketAt c k).status = STATUS_ACTIVE → Balanced c pid dex k
+def Owes (c : Chain) (pid dex k : Pubkey) (w : Rat) : Prop :=
+  MarketOf c pid dex k → (marketAt c k).status = STATUS_ACTIVE → Balanced c pid dex k w
+
+/-! ## Booking rounds for the market -/
+
+private theorem moved_le (l : Rec.Leg) (i : UInt64) (some : 0 < l.factor.toNat) :
+    moved l i * (l.factor.toNat : Int) ≤ ((i.toNat : Int) - l.entryK.toNat) * (Audit.FACTOR_ONE : Nat) := by
+  have one : (Audit.FACTOR_ONE : Nat) = 1000000000000000000 := by decide +kernel
+  unfold moved
+  have pos : (0 : Int) < l.factor.toNat := by omega
+  have down := Int.ediv_mul_le (((i.toNat : Int) - l.entryK.toNat) * (Audit.FACTOR_ONE : Nat)) (Int.ne_of_gt pos)
+  have low : -(2 ^ 128 : Int) ≤
+      ((i.toNat : Int) - l.entryK.toNat) * (Audit.FACTOR_ONE : Nat) / (l.factor.toNat : Int) := by
+    refine (Int.le_ediv_iff_mul_le pos).mpr ?_
+    have := l.entryK.toNat_lt
+    rw [one]
+    omega
+  dsimp only
+  refine Int.le_trans (Int.mul_le_mul_of_nonneg_right ?_ (Int.le_of_lt pos)) down
+  split
+  · exact low
+  · exact Int.min_le_left _ _
+
+/-- What a booking computes for a position is at most what the position has not booked. -/
+theorem booked_due (m : Rec.Market) (l : Rec.Leg) :
+    (((l.qty.toNat : Int) * moved l (index m l.side) / (POS_SCALE.toNat * K_SCALE.toNat * Audit.PARTS) : Int) : Rat) ≤
+      open_ m l := by
+  have positive : (0 : Int) < (POS_SCALE.toNat : Int) * K_SCALE.toNat * (Audit.PARTS : Nat) := by decide +kernel
+  have down := Int.ediv_mul_le ((l.qty.toNat : Int) * moved l (index m l.side)) (Int.ne_of_gt positive)
+  generalize shown : (l.qty.toNat : Int) * moved l (index m l.side) /
+    ((POS_SCALE.toNat : Int) * K_SCALE.toNat * (Audit.PARTS : Nat)) = x at down ⊢
+  have scale : (0 : Rat) < (POS_SCALE.toNat : Rat) * (K_SCALE.toNat : Rat) * (Audit.PARTS : Rat) := by
+    have := Rat.intCast_lt_intCast.mpr positive
+    simpa only [Rat.intCast_mul, Rat.intCast_natCast, Rat.intCast_zero] using this
+  unfold open_
+  by_cases none : l.factor.toNat = 0
+  · have still : moved l (index m l.side) = 0 := by
+      unfold moved
+      rw [none]
+      simp
+      decide
+    rw [still, Int.mul_zero, Int.zero_ediv] at shown
+    subst shown
+    simp [none, Rat.div_def, Rat.zero_mul]
+  have some : 0 < l.factor.toNat := Nat.pos_of_ne_zero none
+  have booked : x * ((POS_SCALE.toNat : Int) * K_SCALE.toNat * (Audit.PARTS : Nat)) * l.factor.toNat ≤
+      (l.qty.toNat : Int) * (((index m l.side).toNat : Int) - l.entryK.toNat) * (Audit.FACTOR_ONE : Nat) := by
+    refine Int.le_trans (Int.mul_le_mul_of_nonneg_right down (Int.natCast_nonneg _)) ?_
+    rw [Int.mul_assoc, Int.mul_assoc]
+    exact Int.mul_le_mul_of_nonneg_left (moved_le l _ some) (Int.natCast_nonneg _)
+  have cast := Rat.intCast_le_intCast.mpr booked
+  simp only [Rat.intCast_mul, Rat.intCast_natCast] at cast
+  have factor : (0 : Rat) < (l.factor.toNat : Rat) := Rat.natCast_pos.mpr some
+  refine Rat.le_of_mul_le_mul_right (c := (l.factor.toNat : Rat) *
+    ((POS_SCALE.toNat : Rat) * (K_SCALE.toNat : Rat) * (Audit.PARTS : Rat))) ?_ (Rat.mul_pos factor scale)
+  generalize (((index m l.side).toNat : Int) - l.entryK.toNat) = step at cast ⊢
+  grind
+
+/-- So the result that is booked for a position is at most that, if its loss fits. -/
+theorem result_due (m : Rec.Market) (owed : Nat) (l : Rec.Leg) (open_side : l.side ≠ SIDE_FLAT)
+    (fit : -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat : Int) * moved l (index m l.side) /
+      (POS_SCALE.toNat * K_SCALE.toNat * Audit.PARTS)) : (Audit.PortfolioText.resultOf m owed l : Rat) ≤ open_ m l := by
+  refine Rat.le_trans (Rat.intCast_le_intCast.mpr ?_) (booked_due m l)
+  unfold Audit.PortfolioText.resultOf
+  rw [ite_eq_right open_side]
+  exact Int.max_le.mpr ⟨fit, Int.min_le_left _ _⟩
 
 /-! ## The sum does not depend on the list -/
 
-private theorem sum_nonzero (f : Pubkey → Int) : ∀ ps : List Pubkey,
+private theorem sum_nonzero (f : Pubkey → Rat) : ∀ ps : List Pubkey,
     (ps.map f).sum = ((ps.filter (f · ≠ 0)).map f).sum
   | [] => rfl
   | p :: ps => by
     rw [List.map_cons, List.sum_cons, sum_nonzero f ps]
     by_cases zero : f p = 0
-    · rw [List.filter_cons_of_neg (by simpa using zero), zero, Int.zero_add]
+    · rw [List.filter_cons_of_neg (by simpa using zero), zero, Rat.zero_add]
     · rw [List.filter_cons_of_pos (by simpa using zero), List.map_cons, List.sum_cons]
 
-private theorem perm_sum {l l' : List Int} (h : l.Perm l') : l.sum = l'.sum := by
+private theorem perm_sum {l l' : List Rat} (h : l.Perm l') : l.sum = l'.sum := by
   induction h with
   | nil => rfl
   | cons _ _ ih => simp only [List.sum_cons, ih]
-  | swap _ _ _ => simp only [List.sum_cons]; omega
+  | swap _ _ _ => simp only [List.sum_cons]; grind
   | trans _ _ first second => exact first.trans second
 
 /-- Two lists that name the same portfolios with something unbooked have the same sum. -/
-theorem sums_agree {f : Pubkey → Int} {ps qs : List Pubkey} (p : ps.Nodup) (q : qs.Nodup)
+theorem sums_agree {f : Pubkey → Rat} {ps qs : List Pubkey} (p : ps.Nodup) (q : qs.Nodup)
     (there : ∀ a ∈ ps, f a ≠ 0 → a ∈ qs) (back : ∀ a ∈ qs, f a ≠ 0 → a ∈ ps) :
     (ps.map f).sum = (qs.map f).sum := by
   rw [sum_nonzero f ps, sum_nonzero f qs]
@@ -73,26 +135,36 @@ theorem sums_agree {f : Pubkey → Int} {ps qs : List Pubkey} (p : ps.Nodup) (q 
   simp only [List.mem_filter, decide_eq_true_eq]
   exact ⟨fun h => ⟨there a h.1 h.2, h.2⟩, fun h => ⟨back a h.1 h.2, h.2⟩⟩
 
-theorem sum_zero {α : Type} (f : α → Int) : ∀ l : List α, (∀ a ∈ l, f a = 0) → (l.map f).sum = 0
+theorem sum_zero {α : Type} (f : α → Rat) : ∀ l : List α, (∀ a ∈ l, f a = 0) → (l.map f).sum = 0
   | [], _ => rfl
   | a :: l, zero => by
     rw [List.map_cons, List.sum_cons, zero a List.mem_cons_self,
-      sum_zero f l fun b m => zero b (List.mem_cons_of_mem _ m), Int.add_zero]
+      sum_zero f l fun b m => zero b (List.mem_cons_of_mem _ m), Rat.add_zero]
+
+private theorem sum_append (f : Pubkey → Rat) (r : List Pubkey) : ∀ l : List Pubkey,
+    ((l ++ r).map f).sum = (l.map f).sum + (r.map f).sum
+  | [] => (Rat.zero_add _).symm
+  | a :: l => by
+    rw [List.cons_append, List.map_cons, List.sum_cons, sum_append f r l, List.map_cons, List.sum_cons,
+      Rat.add_assoc]
 
 /-! ## The two ways a call keeps the balance -/
 
 /-- Nothing unbooked changes, and the market keeps at least its room. -/
-theorem Balanced.frame {c c' : Chain} {pid dex k : Pubkey} (bal : Balanced c pid dex k)
+theorem Balanced.frame {c c' : Chain} {pid dex k : Pubkey} {w : Rat} (bal : Balanced c pid dex k w)
     (money : room (marketAt c k) ≤ room (marketAt c' k))
     (there : ∀ p, PortfolioOf c pid dex p → due c p k ≠ 0 → PortfolioOf c' pid dex p ∧ due c' p k = due c p k)
     (back : ∀ p, PortfolioOf c' pid dex p → due c' p k ≠ 0 → PortfolioOf c pid dex p ∧ due c' p k = due c p k) :
-    Balanced c' pid dex k := by
+    Balanced c' pid dex k w := by
   obtain ⟨ps, nodup, all, complete, le⟩ := bal
   refine ⟨ps.filter (PortfolioOf c' pid dex ·), nodup.sublist List.filter_sublist,
     fun p m => of_decide_eq_true (List.mem_filter.mp m).2, fun p is some => ?_, ?_⟩
   · obtain ⟨was, same⟩ := back p is some
     exact List.mem_filter.mpr ⟨complete p was (same ▸ some), decide_eq_true is⟩
-  refine Int.le_trans (Int.le_of_eq ?_) (Int.le_trans le money)
+  have more : room (marketAt c k) + w ≤ room (marketAt c' k) + w := by grind
+  suffices same : dues c' (ps.filter (PortfolioOf c' pid dex ·)) k = dues c ps k by
+    rw [same]
+    exact Rat.le_trans le more
   unfold dues
   have filtered : ((ps.filter (PortfolioOf c' pid dex ·)).map fun p => due c' p k) =
       (ps.filter (PortfolioOf c' pid dex ·)).map fun p => due c p k := by
@@ -110,11 +182,12 @@ theorem Balanced.frame {c c' : Chain} {pid dex k : Pubkey} (bal : Balanced c pid
   exact List.mem_filter.mpr ⟨m, decide_eq_true (there p (all p m) some).1⟩
 
 /-- Some portfolios book all they had: the market's room falls by no more than that. -/
-theorem Balanced.booked {c c' : Chain} {pid dex k : Pubkey} (bal : Balanced c pid dex k) (bs : List Pubkey)
+theorem Balanced.booked {c c' : Chain} {pid dex k : Pubkey} {w : Rat} (bal : Balanced c pid dex k w)
+    (bs : List Pubkey)
     (bs_nodup : bs.Nodup) (was : ∀ p ∈ bs, PortfolioOf c pid dex p) (is : ∀ p ∈ bs, PortfolioOf c' pid dex p)
     (gone : ∀ p ∈ bs, due c' p k = 0) (money : room (marketAt c k) - dues c bs k ≤ room (marketAt c' k))
     (others : ∀ p, p ∉ bs → (PortfolioOf c pid dex p ↔ PortfolioOf c' pid dex p) ∧
-      (PortfolioOf c pid dex p → due c' p k = due c p k)) : Balanced c' pid dex k := by
+      (PortfolioOf c pid dex p → due c' p k = due c p k)) : Balanced c' pid dex k w := by
   obtain ⟨ps, nodup, all, complete, le⟩ := bal
   have rest : ∀ p ∈ ps.filter (· ∉ bs), p ∉ bs ∧ p ∈ ps := fun p m =>
     ⟨of_decide_eq_true (List.mem_filter.mp m).2, (List.mem_filter.mp m).1⟩
@@ -128,9 +201,8 @@ theorem Balanced.booked {c c' : Chain} {pid dex k : Pubkey} (bal : Balanced c pi
     · rcases List.mem_append.mp m with one | m
       · exact complete p (was p one) some
       · exact (rest p m).2
-  have split_ : ∀ (x : Chain) (l r : List Pubkey), dues x (l ++ r) k = dues x l k + dues x r k := fun x l r => by
-    unfold dues
-    rw [List.map_append, List.sum_append]
+  have split_ : ∀ (x : Chain) (l r : List Pubkey), dues x (l ++ r) k = dues x l k + dues x r k := fun x l r =>
+    sum_append _ r l
   have zero : dues c' bs k = 0 := sum_zero _ _ gone
   have after : dues c' (ps.filter (· ∉ bs)) k = dues c (ps.filter (· ∉ bs)) k := by
     unfold dues
@@ -148,170 +220,22 @@ theorem Balanced.booked {c c' : Chain} {pid dex k : Pubkey} (bal : Balanced c pi
         ⟨complete p before (eq before ▸ some), decide_eq_true one⟩)
   · rw [split_, zero, after]
     rw [split_] at same
-    omega
+    grind
 
 /-- A market in which nobody has anything unbooked and whose money is not short. -/
-theorem Balanced.fresh {c : Chain} {pid dex k : Pubkey} (none : ∀ p, PortfolioOf c pid dex p → due c p k = 0)
-    (money : 0 ≤ room (marketAt c k)) : Balanced c pid dex k :=
+theorem Balanced.fresh {c : Chain} {pid dex k : Pubkey} {w : Rat} (none : ∀ p, PortfolioOf c pid dex p → due c p k = 0)
+    (money : 0 ≤ room (marketAt c k) + w) : Balanced c pid dex k w :=
   ⟨[], List.nodup_nil, fun _ m => absurd m List.not_mem_nil, fun p is some => absurd (none p is) some, money⟩
 
-/-! ## The obligation, and the history -/
-
-/-- One for each `IxOp`. -/
-def LentOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg data calls,
-  dep.entrypoint = Percolator.Core.program → (∀ x, Sane c dep.progId x) → (∀ x, Sane c' dep.progId x) →
-  ExactCounts c dep.progId dex →
-  LossesFit c dep.progId dex k → byteArrayRead data 0 = op → EntryStep dep c (.ours metas sg data calls) c' →
-  Owes c dep.progId dex k → Owes c' dep.progId dex k
-
-/-- The end of a transaction removes accounts without SOL; `Sane` says no record is one. -/
-theorem owes_committed {c c' : Chain} {pid dex k : Pubkey} (sane : Sane c' pid dex)
-    (was : Owes (removeEmptied c c') pid dex k) : Owes c' pid dex k := by
-  have each : ∀ a, (removeEmptied c c').acctOrEmpty a = c'.acctOrEmpty a ∨
-      ((removeEmptied c c').acctOrEmpty a).data.size = 0 ∧ (c'.acctOrEmpty a).lamports = 0 := by
-    intro a
-    cases get : c'.accts a with
-    | none => exact .inl (by simp only [Chain.acctOrEmpty, removeEmptied, get])
-    | some x =>
-      by_cases gone : x.lamports = 0 ∧ ¬ SameAcct (c'.acctOrEmpty a) (c.acctOrEmpty a)
-      · have removed : (removeEmptied c c').accts a = none := by
-          simp only [removeEmptied, get, gone, not_false_eq_true, and_self, ↓reduceIte]
-        refine .inr ⟨by simp only [Chain.acctOrEmpty, removed]; rfl, ?_⟩
-        have now : c'.acctOrEmpty a = x := by simp only [Chain.acctOrEmpty, get]
-        rw [now]
-        exact gone.1
-      · have found : (removeEmptied c c').accts a = some x := by
-          simp only [removeEmptied, get, gone, ↓reduceIte]
-        exact .inl (by simp only [Chain.acctOrEmpty, found, get])
-  have same : ∀ a, MarketOf c' pid dex a ∨ PortfolioOf c' pid dex a ∨ MarketOf (removeEmptied c c') pid dex a ∨
-      PortfolioOf (removeEmptied c c') pid dex a → c'.acctOrEmpty a = (removeEmptied c c').acctOrEmpty a := by
-    intro a is
-    rcases each a with eq | ⟨empty, broke⟩
-    · exact eq.symm
-    have none : ∀ n : Nat, ((removeEmptied c c').acctOrEmpty a).data.size = n → n = 0 := fun n h => h.symm.trans empty
-    rcases is with h | h | h | h
-    · exact absurd broke (sane.2.2.2 a (.inr (.inl h)))
-    · exact absurd broke (sane.2.2.2 a (.inr (.inr h)))
-    · exact absurd (none _ h.2.1) (by decide)
-    · exact absurd (none _ h.2.1) (by decide)
-  intro is active
-  have eq := same k (.inl is)
-  have market : marketAt c' k = marketAt (removeEmptied c c') k := by
-    unfold marketAt
-    rw [eq]
-  have before : MarketOf (removeEmptied c c') pid dex k := by
-    unfold MarketOf at is ⊢
-    rwa [eq, market] at is
-  have records : ∀ a, PortfolioOf c' pid dex a ∨ PortfolioOf (removeEmptied c c') pid dex a →
-      (PortfolioOf c' pid dex a ∧ PortfolioOf (removeEmptied c c') pid dex a) ∧
-      due c' a k = due (removeEmptied c c') a k := by
-    intro a either
-    have eq := same a (either.elim (fun h => .inr (.inl h)) (fun h => .inr (.inr (.inr h))))
-    have iff : PortfolioOf c' pid dex a ↔ PortfolioOf (removeEmptied c c') pid dex a := by
-      unfold PortfolioOf portfolioAt
-      rw [eq]
-    refine ⟨either.elim (fun h => ⟨h, iff.mp h⟩) (fun h => ⟨iff.mpr h, h⟩), ?_⟩
-    unfold due held sided positions
-    rw [eq, market]
-  refine (was before (market ▸ active)).frame (Int.le_of_eq (by rw [market])) (fun a is_ _ => ?_) fun a is_ _ => ?_
-  · have both := records a (.inr is_)
-    exact ⟨both.1.1, both.2⟩
-  · have both := records a (.inl is_)
-    exact ⟨both.1.2, both.2⟩
-
-theorem of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
-    (routed : Attempt.Routes Percolator.Core.program op run)
-    (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex k, (∀ x, Sane d.c d.pid x) → ExactCounts d.c d.pid dex →
-      LossesFit d.c d.pid dex k → Owes d.c d.pid dex k → Owes d.after d.pid dex k) :
-    LentOpStep op := by
-  intro dep dex k c c' metas sg data calls entry sane sane' exact_ fits byte step owes
-  refine Pays.of_call routed (Q := fun b => (∀ x, Sane b dep.progId x) → Owes b dep.progId dex k) entry byte step
-    (fun d ok pid same _ _ saneAfter => ?_) sane'
-  have := each d ok dex k (fun x => by rw [pid, same]; exact sane x) (by rw [pid, same]; exact exact_)
-    (by rw [pid, same]; exact fits) (by rw [pid, same]; exact owes)
-  rw [d.after_eq ok, pid] at this
-  exact owes_committed (saneAfter dex) this
-
-/-- A step without a call of this program. -/
-theorem owes_quiet {pid dex k : Pubkey} {c c' : Chain} (quiet : Quiet pid c c') (sane : Sane c pid dex)
-    (owes : Owes c pid dex k) : Owes c' pid dex k := by
-  intro is active
-  have market : MarketOf c pid dex k ∧ marketAt c' k = marketAt c k := by
-    have owner := (quiet.records dex k (.inl is)).symm.trans is.1
-    have data := quiet.data k owner is.1
-    have same : marketAt c' k = marketAt c k := by
-      unfold marketAt
-      rw [data]
-    refine ⟨⟨owner, ?_, ?_, same ▸ is.2.2.2⟩, same⟩
-    · rw [← data]
-      exact is.2.1
-    · rw [← data]
-      exact is.2.2.1
-  have records : ∀ p, PortfolioOf c pid dex p → PortfolioOf c' pid dex p ∧ due c' p k = due c p k := by
-    intro p was
-    obtain ⟨owner, data, -⟩ := quiet.stays p was.1 (sane.2.2.2 p (.inr (.inr was)))
-    have header : portfolioAt c' p = portfolioAt c p := by
-      unfold portfolioAt
-      rw [data]
-    refine ⟨⟨owner, by rw [data]; exact was.2.1, by rw [data]; exact was.2.2.1, header ▸ was.2.2.2⟩, ?_⟩
-    unfold due held sided positions
-    rw [data, market.2]
-  refine (owes market.1 (market.2 ▸ active)).frame (Int.le_of_eq (by rw [market.2]))
-    (fun p was _ => records p was) fun p now _ => ?_
-  have old : PortfolioOf c pid dex p := by
-    have owner := (quiet.records dex p (.inr (.inl now))).symm.trans now.1
-    have data := quiet.data p owner now.1
-    have header : portfolioAt c' p = portfolioAt c p := by
-      unfold portfolioAt
-      rw [data]
-    exact ⟨owner, by rw [← data]; exact now.2.1, by rw [← data]; exact now.2.2.1, header ▸ now.2.2.2⟩
-  exact ⟨old, (records p old).2⟩
-
-/-- On a way where every loss fits, an active market's money covers what is owed and not yet booked. -/
-theorem owes_reached (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep op) {dep : Deployment}
-    {dex k : Pubkey} {c : Chain} (way : ReachedWithLossesInFull dep dex k c) :
-    Reached Percolator.Core.program dep c ∧ Owes c dep.progId dex k := by
-  obtain ⟨entry, ne, c₀, history, fresh, path⟩ := way
-  have ours : dep.progId ≠ Pubkey.zero := ne
-  have start : Reached Percolator.Core.program dep c₀ := ⟨entry, ne, c₀, [], fresh, .nil _⟩
-  have forward : ∀ a es b, HistoryPath (fun a e b => LossesFit a dep.progId dex k ∧ EntryStep dep a e b) a es b →
-      Reached Percolator.Core.program dep a → Owes a dep.progId dex k →
-      Reached Percolator.Core.program dep b ∧ Owes b dep.progId dex k := by
-    intro a es b path
-    induction path with
-    | nil => exact fun reached owes => ⟨reached, owes⟩
-    | @entry a b _ e rest one _ ih =>
-      intro reached owes
-      obtain ⟨fits, one⟩ := one
-      have after : Reached Percolator.Core.program dep b := by
-        obtain ⟨e1, ne1, c1, h1, fresh1, before⟩ := reached
-        exact ⟨e1, ne1, c1, _, fresh1, path_append before (.entry one (.nil _))⟩
-      have sane := (Never.reached_sane Never.opsStep reached).2
-      have sane' := (Never.reached_sane Never.opsStep after).2
-      have exact_ := Exact.reached_exact_of Never.opsStep reached
-      have now : Owes b dep.progId dex k := by
-        cases e with
-        | ours metas sg data calls =>
-          obtain ⟨bounds, ran⟩ := one.ran
-          rw [entry] at ran
-          have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
-          exact each _ listed dep dex k a b metas sg data calls entry sane sane' (exact_ dex) fits rfl one
-            owes
-        | other p => exact owes_quiet (quiet_other ours one) (sane dex) owes
-      exact ih after now
-    | reap _ ih =>
-      intro reached owes
-      have sane := (Never.reached_sane Never.opsStep reached).2
-      have now := owes_quiet (quiet_reap ours) (sane dex) owes
-      obtain ⟨e1, ne1, c1, h1, fresh1, before⟩ := reached
-      exact ih ⟨e1, ne1, c1, _, fresh1, path_append before (.reap (.nil _))⟩ now
-    | time slot accts _ ih =>
-      intro reached owes
-      have sane := (Never.reached_sane Never.opsStep reached).2
-      have now := owes_quiet (quiet_time accts) (sane dex) owes
-      obtain ⟨e1, ne1, c1, h1, fresh1, before⟩ := reached
-      exact ih ⟨e1, ne1, c1, _, fresh1, path_append before (.time slot accts (.nil _))⟩ now
-  exact forward _ _ _ path start fun is _ => absurd is.1 (fresh.unowned k)
+/-- No position in market `k`, nothing to book there. -/
+theorem due_none {c : Chain} {p k : Pubkey} (none : ∀ l ∈ positions c p, l.market ≠ k) : due c p k = 0 := by
+  have empty : held c p k = [] := by
+    refine List.eq_nil_iff_forall_not_mem.mpr fun x member => ?_
+    obtain ⟨side, at_⟩ := List.mem_filter.mp member
+    exact none x (List.mem_filter.mp side).1 (of_decide_eq_true at_)
+  unfold due
+  rw [empty]
+  rfl
 
 /-- A portfolio whose positions in market `k` are all settled has nothing left to book there. -/
 theorem due_settled {c : Chain} {p k : Pubkey}
@@ -320,31 +244,60 @@ theorem due_settled {c : Chain} {p k : Pubkey}
   obtain ⟨side, at_⟩ := List.mem_filter.mp inside
   have now := settled l side (of_decide_eq_true at_)
   unfold open_
-  rw [now, Int.sub_self, Int.mul_zero]
+  rw [now, Int.sub_self]
+  grind
 
-/-- When nothing is left to book, the pool holds what the market has lent and every gain that it owes. -/
-theorem Balanced.covers {c : Chain} {pid dex k : Pubkey} (bal : Balanced c pid dex k)
-    (none : ∀ p, PortfolioOf c pid dex p → due c p k = 0) :
-    (marketAt c k).crossMarginLent.toNat + (marketAt c k).totalPosPnl.toNat ≤ (marketAt c k).realizedPool.toNat := by
+/-- When nothing is left to book, what is lent is at most the ROUNDING WON. -/
+theorem Balanced.covers {c : Chain} {pid dex k : Pubkey} {w : Rat} (bal : Balanced c pid dex k w)
+    (none : ∀ p, PortfolioOf c pid dex p → due c p k = 0)
+    (nothing : (marketAt c k).realizedPool = 0 ∨ (marketAt c k).crossMarginLent = 0) :
+    ((marketAt c k).crossMarginLent.toNat : Rat) ≤ max w 0 := by
   obtain ⟨ps, -, all, -, le⟩ := bal
   have zero : dues c ps k = 0 := sum_zero _ _ fun p m => none p (all p m)
   rw [zero] at le
-  unfold room at le
-  rw [show (POS_SCALE.toNat * K_SCALE.toNat : Nat) = 10000000000 by decide] at le
-  omega
-
-/-- **4b of the headline page.** -/
-theorem lentCrossMarginBufferComesBack (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LentOpStep op) :
-    LentCrossMarginBufferComesBack := by
-  intro dep dex k c way is active settled
-  obtain ⟨reached, owes⟩ := owes_reached each way
-  have held := (owes is active).covers fun p isP => due_settled (settled p isP)
-  have lending := (((Never.reached_sane Never.opsStep reached).2 dex).2.2.1 k is).1
-  have nothing : (marketAt c k).realizedPool = 0 ∨ (marketAt c k).crossMarginLent = 0 :=
-    lending.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   rcases nothing with empty | done
-  · rw [empty, UInt64.toNat_zero] at held
-    exact UInt64.toNat_inj.mp (show (marketAt c k).crossMarginLent.toNat = 0 by omega)
-  · exact done
+  · refine Rat.le_trans ?_ (show w ≤ max w 0 by grind)
+    have owed : (0 : Rat) ≤ ((marketAt c k).totalPosPnl.toNat : Rat) := Rat.natCast_nonneg
+    unfold room at le
+    rw [empty, UInt64.toNat_zero, Rat.intCast_sub, Rat.intCast_sub] at le
+    simp only [Rat.intCast_natCast] at le
+    grind
+  · rw [done, UInt64.toNat_zero]
+    exact show (0 : Rat) ≤ max w 0 by grind
+
+/-! ## What `NothingWonWithoutABankruptcy` rests on -/
+
+/-- In a market that was never cut every contract has a holder, and every position is written at factor one. -/
+def Held (c : Chain) (pid dex k : Pubkey) : Prop := MarketOf c pid dex k →
+  (∀ p, PortfolioOf c pid dex p → ∀ l ∈ sided c p, l.market = k → l.factor.toNat = Audit.FACTOR_ONE) ∧
+  ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf c pid dex p) →
+    (∀ p, PortfolioOf c pid dex p → held c p k ≠ [] → p ∈ ps) →
+    withoutHolder c ps k SIDE_LONG = 0 ∧ withoutHolder c ps k SIDE_SHORT = 0
+
+/-- One for each `IxOp`: it keeps that, unless it cuts a side. -/
+def HeldOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg data calls,
+  dep.entrypoint = Percolator.Core.program → (∀ x, Sane c dep.progId x) → (∀ x, Sane c' dep.progId x) →
+  byteArrayRead data 0 = op → EntryStep dep c (.ours metas sg data calls) c' →
+  (MarketOf c dep.progId dex k → Uncut (marketAt c k)) →
+  (MarketOf c' dep.progId dex k → Uncut (marketAt c' k)) → Held c dep.progId dex k → Held c' dep.progId dex k
+
+/-! ## Along a history -/
+
+/-- What every entry, every removal of empty accounts and the passing of time keep, holds at the end of a history. -/
+theorem counted_keeps {dep : Deployment} {dex k : Pubkey} {ps : List Pubkey} {P : Chain → Rat → Bool → Prop}
+    (entry : ∀ c e c' w cut, LossesFit c dep.progId dex k → EntryStep dep c e c' →
+      (∀ p, PortfolioOf c dep.progId dex p → (∃ l ∈ positions c p, l.market = k) → p ∈ ps) → P c w cut →
+      P c' (if MarketOf c' dep.progId dex k then w + (if UpdatesPrice k e then
+          (ps.map (unrounded c' dep.progId dex k)).sum - (ps.map (unrounded c dep.progId dex k)).sum else 0) else 0)
+        (if MarketOf c' dep.progId dex k then cut || !decide (Uncut (marketAt c' k)) else false))
+    (reap : ∀ c w cut, P c w cut → P (reapZeroLamportAccounts c) w cut)
+    (time : ∀ c c' w cut, c.slot.toNat ≤ c'.slot.toNat → c'.accts = c.accts → P c w cut → P c' w cut)
+    {c c'' es w w'' cut cut''} (way : CountedHistory dep dex k ps c w cut es c'' w'' cut'') (start : P c w cut) :
+    P c'' w'' cut'' := by
+  induction way with
+  | nil => exact start
+  | entry fits step all _ ih => exact ih (entry _ _ _ _ _ fits step all start)
+  | reap _ ih => exact ih (reap _ _ _ start)
+  | time slot accts _ ih => exact ih (time _ _ _ _ slot accts start)
 
 end Percolator.Core.Proofs.Lent

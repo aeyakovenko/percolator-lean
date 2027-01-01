@@ -1,12 +1,11 @@
 import Percolator.Core.Proofs.LentRows
-import Percolator.Core.Proofs.LentArith
 import Percolator.Core.Proofs.Price
 
 /-!
 # A price step keeps the balance of `LentCrossMarginBufferComesBack`
 
-The long side holds exactly `holdersLong` units and the short side `holdersShort`, both sides have the same number
-of open contracts, so the step raises what the positions have not booked, with the two remainders, by at most 0.
+A price step moves no money. What the positions have not booked changes by what they won in it, and that is what the
+ROUNDING WON `w` takes up.
 -/
 set_option autoImplicit false
 
@@ -14,147 +13,82 @@ namespace Percolator.Core.Proofs.Lent
 
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
-open Percolator.Core.Audit.Exact Percolator.Core.Audit.Cranks
+open Percolator.Core.Audit.Cranks
 
-/-- A new index on each side adds, to what some positions have not booked, their units times the change. -/
-private theorem open_shift (m m' : Rec.Market) : ∀ L : List Rec.Leg,
-    (∀ l ∈ L, l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) →
-    (((L.filter (·.side ≠ SIDE_FLAT)).map (open_ m')).sum) =
-      ((L.filter (·.side ≠ SIDE_FLAT)).map (open_ m)).sum +
-      ((L.map (units SIDE_LONG)).sum : Nat) * ((m'.kLong.toNat : Int) - m.kLong.toNat) +
-      ((L.map (units SIDE_SHORT)).sum : Nat) * ((m'.kShort.toNat : Int) - m.kShort.toNat)
-  | [], _ => by simp
-  | l :: L, sides => by
-    have rest := open_shift m m' L fun x h => sides x (List.mem_cons_of_mem _ h)
-    have long : SIDE_LONG ≠ SIDE_FLAT := by decide
-    have short : SIDE_SHORT ≠ SIDE_FLAT := by decide
-    have two : SIDE_SHORT ≠ SIDE_LONG := by decide
-    rw [List.map_cons, List.map_cons, List.sum_cons, List.sum_cons]
-    rcases sides l List.mem_cons_self with side | side | side
-    · rw [List.filter_cons_of_neg (by simp [side])]
-      have none : units SIDE_LONG l = 0 ∧ units SIDE_SHORT l = 0 := by
-        simp [units, side, long.symm, short.symm]
-      rw [none.1, none.2, Nat.zero_add, Nat.zero_add]
-      exact rest
-    all_goals
-      rw [List.filter_cons_of_pos (by simp [side, long, short]), List.map_cons, List.map_cons, List.sum_cons,
-        List.sum_cons, rest]
-    · have one : units SIDE_LONG l = l.qty.toNat ∧ units SIDE_SHORT l = 0 := by
-        simp [units, side, two.symm]
-      rw [one.1, one.2, Nat.zero_add]
-      unfold open_ index
-      rw [ite_eq_left side, ite_eq_left side]
-      push_cast
-      simp only [Int.mul_sub, Int.add_mul]
-      omega
-    · have one : units SIDE_LONG l = 0 ∧ units SIDE_SHORT l = l.qty.toNat := by
-        simp [units, side, two]
-      have not : l.side ≠ SIDE_LONG := side ▸ two
-      rw [one.1, one.2, Nat.zero_add]
-      unfold open_ index
-      rw [ite_eq_right not, ite_eq_right not]
-      push_cast
-      simp only [Int.mul_sub, Int.add_mul]
-      omega
+/-- `unrounded` of a portfolio is what the portfolio has not booked: a flat place has no size. -/
+theorem unrounded_due {c : Chain} {pid dex p : Pubkey} (k : Pubkey) (is : PortfolioOf c pid dex p)
+    (empty : ∀ l ∈ positions c p, l.side = SIDE_FLAT → l.qty = 0) : unrounded c pid dex k p = due c p k := by
+  have flat : ∀ l ∈ positions c p, l.side = SIDE_FLAT → open_ (marketAt c k) l = 0 := by
+    intro l member side
+    have none : l.qty = 0 := empty l member side
+    unfold open_
+    simp [none, Rat.div_def, Rat.zero_mul]
+  have same : ∀ L : List Rec.Leg, (∀ l ∈ L, l ∈ positions c p) →
+      ((L.filter (·.market = k)).map (open_ (marketAt c k))).sum =
+      (((L.filter (·.side ≠ SIDE_FLAT)).filter (·.market = k)).map (open_ (marketAt c k))).sum := by
+    intro L
+    induction L with
+    | nil => intro _; rfl
+    | cons l L ih =>
+      intro inside
+      have rest := ih fun x h => inside x (List.mem_cons_of_mem _ h)
+      by_cases side : l.side = SIDE_FLAT
+      · rw [List.filter_cons_of_neg (p := fun x : Rec.Leg => decide (x.side ≠ SIDE_FLAT)) (by simp [side])]
+        by_cases here : l.market = k
+        · rw [List.filter_cons_of_pos (by simpa using here), List.map_cons, List.sum_cons,
+            flat l (inside l List.mem_cons_self) side, Rat.zero_add, rest]
+        · rw [List.filter_cons_of_neg (by simpa using here), rest]
+      · rw [List.filter_cons_of_pos (p := fun x : Rec.Leg => decide (x.side ≠ SIDE_FLAT)) (by simpa using side)]
+        by_cases here : l.market = k
+        · rw [List.filter_cons_of_pos (by simpa using here), List.filter_cons_of_pos (by simpa using here),
+            List.map_cons, List.map_cons, List.sum_cons, List.sum_cons, rest]
+        · rw [List.filter_cons_of_neg (by simpa using here), List.filter_cons_of_neg (by simpa using here), rest]
+  unfold unrounded
+  rw [ite_eq_right (not_not_intro is)]
+  unfold due held sided
+  rw [← same _ fun _ h => h]
+  unfold open_
+  rfl
 
-/-- The same over all portfolios of a list. -/
-private theorem dues_shift {c c' : Chain} {k : Pubkey} : ∀ qs : List Pubkey,
-    (∀ p ∈ qs, positions c' p = positions c p) →
-    (∀ p ∈ qs, ∀ l ∈ positions c p, l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) →
-    dues c' qs k = dues c qs k +
-      (heldIn c qs k (units SIDE_LONG) : Int) * (((marketAt c' k).kLong.toNat : Int) - (marketAt c k).kLong.toNat) +
-      (heldIn c qs k (units SIDE_SHORT) : Int) * (((marketAt c' k).kShort.toNat : Int) - (marketAt c k).kShort.toNat)
-  | [], _, _ => by simp [dues, heldIn]
-  | p :: qs, same, sides => by
-    have rest := dues_shift (c := c) (c' := c') (k := k) qs (fun x h => same x (List.mem_cons_of_mem _ h))
-      fun x h => sides x (List.mem_cons_of_mem _ h)
-    have one : due c' p k = due c p k +
-        (((((positions c p).filter (·.market = k)).map (units SIDE_LONG)).sum : Nat) : Int) *
-          (((marketAt c' k).kLong.toNat : Int) - (marketAt c k).kLong.toNat) +
-        (((((positions c p).filter (·.market = k)).map (units SIDE_SHORT)).sum : Nat) : Int) *
-          (((marketAt c' k).kShort.toNat : Int) - (marketAt c k).kShort.toNat) := by
-      have swap : ∀ L : List Rec.Leg, (L.filter (·.side ≠ SIDE_FLAT)).filter (·.market = k) =
-          (L.filter (·.market = k)).filter (·.side ≠ SIDE_FLAT) := fun L => by
-        rw [List.filter_filter, List.filter_filter]
-        exact List.filter_congr fun _ _ => Bool.and_comm _ _
-      unfold due held sided
-      rw [same p List.mem_cons_self, swap]
-      exact open_shift _ _ _ fun l h => sides p List.mem_cons_self l (List.mem_filter.mp h).1
-    have cons : dues c' (p :: qs) k = due c' p k + dues c' qs k := by simp [dues]
-    have cons0 : dues c (p :: qs) k = due c p k + dues c qs k := by simp [dues]
-    have held0 : ∀ f, heldIn c (p :: qs) k f =
-        (((positions c p).filter (·.market = k)).map f).sum + heldIn c qs k f := fun f => by simp [heldIn]
-    rw [cons, cons0, held0, held0, one, rest]
-    push_cast
-    simp only [Int.add_mul]
-    omega
+/-- What the portfolios of `ps` won in a step from `c` to `c'`, as `Headline.Won` counts it. -/
+def gained (c c' : Chain) (pid dex k : Pubkey) (ps : List Pubkey) : Rat :=
+  (ps.map (unrounded c' pid dex k)).sum - (ps.map (unrounded c pid dex k)).sum
 
-/-- One side: what its units gain, with the change of what is left over, is at most its open contracts' step. -/
-private theorem side_money (d : Price) (wins : Bool) (oi raw k rem : UInt64) (within : oi ≤ raw) :
-    let t := d.exact wins oi raw k rem
-    let u : Int := (max 1 raw.toNat : Nat)
-    (raw.toNat : Int) * (t / u - k.toNat) + (t % u - rem.toNat) ≤
-      (if wins then 1 else -1) * (oi.toNat : Int) * d.step := by
-  intro t u
-  have le := UInt64.le_iff_toNat_le.mp within
-  by_cases none : raw = 0
-  · subst none
-    have zero : oi.toNat = 0 := Nat.le_zero.mp (by simpa using le)
-    have one : u = 1 := rfl
-    rw [one, Int.emod_one, zero]
-    simp only [UInt64.toNat_zero, Int.natCast_zero, Int.zero_mul, Int.mul_zero]
-    omega
-  have some : raw.toNat ≠ 0 := fun z => none (UInt64.toNat_inj.mp z)
-  have units : max 1 raw.toNat = raw.toNat := by omega
-  have contracts : ¬ (raw = 0 ∨ (wins = true ∧ raw < oi)) := fun h => by
-    rcases h with h | ⟨-, h⟩
-    · exact none h
-    · have := UInt64.lt_iff_toNat_lt.mp h
-      omega
-  have number : t = (raw.toNat : Int) * k.toNat + (min rem.toNat (raw.toNat - 1) : Nat) +
-      (if wins then 1 else -1) * ((oi.toNat : Int) * d.step) := by
-    change ((max 1 raw.toNat * k.toNat + min rem.toNat (max 1 raw.toNat - 1) : Nat) : Int) +
-      (if wins = true then 1 else -1) *
-        (((if raw = 0 ∨ (wins = true ∧ raw < oi) then max 1 raw.toNat else oi.toNat) * d.step : Nat) : Int) = _
-    rw [ite_eq_right contracts, units]
-    simp only [Int.natCast_add, Int.natCast_mul]
-  have whole := Int.mul_ediv_add_emod t u
-  have uIs : u = (raw.toNat : Int) := by
-    change ((max 1 raw.toNat : Nat) : Int) = _
-    rw [units]
-  rw [uIs] at whole ⊢
-  rw [Int.mul_sub, Int.mul_assoc]
-  omega
+/-- A price step of another market wins nothing in market `k`. -/
+theorem gained_other (d : Price) (ok : d.ok) (dex : Pubkey) {k : Pubkey} (ne : k ≠ d.mkt.key) (ps : List Pubkey) :
+    gained d.c d.after d.pid dex k ps = 0 := by
+  have old : Audit.MarketAt d.mkt.old d.pid := (price_checks d ok).2.2.2.2.2.1
+  obtain ⟨_, -, -, -, is, only⟩ := price_written d ok
+  have rest : ∀ a ∉ [d.mkt.key], d.after.acctOrEmpty a = d.c.acctOrEmpty a :=
+    fun a out => d.after_of_onlyChanges ok only out
+  have values : ∀ p, unrounded d.after d.pid dex k p = unrounded d.c d.pid dex k p := by
+    intro p
+    have market : marketAt d.after k = marketAt d.c k := by
+      unfold marketAt
+      rw [rest k (by simpa using ne)]
+    have same : p ≠ d.mkt.key → d.after.acctOrEmpty p = d.c.acctOrEmpty p := fun h => rest p (by simpa using h)
+    have apart : Rec.Market.size.toNat ≠ Rec.Portfolio.accountSize.toNat := by decide
+    by_cases mine : p = d.mkt.key
+    · subst mine
+      have before : ¬ PortfolioOf d.c d.pid dex d.mkt.key := fun h => apart (old.2.2.1.symm.trans h.2.1)
+      have later : ¬ PortfolioOf d.after d.pid dex d.mkt.key := fun h => apart (is.2.2.1.symm.trans h.2.1)
+      exact (ite_eq_left later).trans (ite_eq_left before).symm
+    have eq := same mine
+    unfold unrounded PortfolioOf portfolioAt positions
+    rw [eq, market]
+  unfold gained
+  rw [funext values, Rat.sub_self]
 
-theorem price_owes (d : Price) (ok : d.ok) (dex k : Pubkey) (sane : Sane d.c d.pid dex)
-    (exact_ : ExactCounts d.c d.pid dex) (owes : Owes d.c d.pid dex k) : Owes d.after d.pid dex k := by
+theorem price_owes (d : Price) (ok : d.ok) (dex k : Pubkey) {w : Rat} (sane : Sane d.c d.pid dex)
+    (ps : List Pubkey) (once : ps.Nodup)
+    (covers : ∀ p, PortfolioOf d.c d.pid dex p → (∃ l ∈ positions d.c p, l.market = k) → p ∈ ps)
+    (owes : Owes d.c d.pid dex k w) : Owes d.after d.pid dex k (w + gained d.c d.after d.pid dex k ps) := by
   have checks := price_checks d ok
   have old : Audit.MarketAt d.mkt.old d.pid := checks.2.2.2.2.2.1
   have live : d.mkt.before.status = STATUS_ACTIVE := checks.2.2.2.2.2.2.1
   obtain ⟨_, -, written, -, is, only⟩ := price_written d ok
   have rest : ∀ a ∉ [d.mkt.key], d.after.acctOrEmpty a = d.c.acctOrEmpty a :=
     fun a out => d.after_of_onlyChanges ok only out
-  by_cases here : k = d.mkt.key
-  rotate_left
-  · refine of_accounts owes [d.mkt.key] rest (.out (rest k (by simp [here]))) fun _ a m => ?_
-    obtain rfl := List.mem_singleton.mp m
-    exact .market old.2.2.1 is.2.2.1
-  subst here
-  intro after _
-  have eq : marketAt d.after d.mkt.key = d.mkt.after := rfl
-  have before : marketAt d.c d.mkt.key = d.mkt.before := rfl
-  have was : MarketOf d.c d.pid dex d.mkt.key := by
-    refine ⟨old.2.1, old.2.2.1, old.2.2.2, ?_⟩
-    have dex' := after.2.2.2
-    rw [eq, written] at dex'
-    exact dex'
-  have lim := sane.limits _ was
-  have fits := (price_works d lim).mp ok
-  unfold Price.Allowed at fits
-  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, nonneg, nonnegS, fitsL, fitsS⟩ := fits
-  have now := (price_effect d lim ok).1
-  obtain ⟨ps, nodup, all, complete, le⟩ := owes was (before ▸ live)
-  obtain ⟨⟨qs, once, are, has, counted⟩, -⟩ := exact_
   have pos : ∀ p, PortfolioOf d.c d.pid dex p → positions d.after p = positions d.c p := fun p is_ => by
     have ne : p ≠ d.mkt.key := fun e => by
       have apart : Rec.Market.size.toNat ≠ Rec.Portfolio.accountSize.toNat := by decide
@@ -182,81 +116,66 @@ theorem price_owes (d : Price) (ok : d.ok) (dex k : Pubkey) (sane : Sane d.c d.p
       exact apart (old.2.2.1.symm.trans size)
     unfold PortfolioOf portfolioAt at is_ ⊢
     rwa [rest p (by simp [ne])]
-  have full : ∀ (c : Chain) p, due c p d.mkt.key ≠ 0 → positions c p ≠ [] := fun c p some none => by
-    refine some ?_
-    unfold due held sided
-    rw [none]
-    rfl
-  have listed : ∀ p, PortfolioOf d.c d.pid dex p → due d.c p d.mkt.key ≠ 0 → p ∈ qs :=
-    fun p is_ some => has p is_ (full _ _ some)
-  have shift := dues_shift (c := d.c) (c' := d.after) (k := d.mkt.key) qs (fun p m => pos p (are p m))
-    fun p m l h => (((sane.2.1 p (are p m)).2.2.2 l h).2.2.2.1)
-  have same : dues d.c ps d.mkt.key = dues d.c qs d.mkt.key :=
-    sums_agree nodup once (fun p m some => listed p (all p m) some) fun p m some => complete p (are p m) some
-  obtain ⟨long, short, -⟩ := counted d.mkt.key was
-  have limits := (sane.2.2.1 d.mkt.key was).1
-  rw [before] at limits long short shift
-  have sides : d.mkt.before.oiLong = d.mkt.before.oiShort := limits.1 live
-  have within := limits.2.2.2.1
-  have withinS' := limits.2.2.2.2.1
-  have kLong : ((marketAt d.after d.mkt.key).kLong.toNat : Int) = d.kLong := by
-    rw [eq, now]
-    change ((UInt64.ofNat d.kLong.toNat).toNat : Int) = d.kLong
-    rw [UInt64.toNat_ofNat_of_lt' fitsL, Int.toNat_of_nonneg nonneg]
-  have kShort : ((marketAt d.after d.mkt.key).kShort.toNat : Int) = d.kShort := by
-    rw [eq, now]
-    change ((UInt64.ofNat d.kShort.toNat).toNat : Int) = d.kShort
-    rw [UInt64.toNat_ofNat_of_lt' fitsS, Int.toNat_of_nonneg nonnegS]
-  have remL : ((marketAt d.after d.mkt.key).remLong.toNat : Int) = d.remLong := by
-    rw [eq, now]
-    change ((UInt64.ofNat d.remLong.toNat).toNat : Int) = d.remLong
-    have pos : (0 : Int) < (max 1 d.mkt.before.holdersLong.toNat : Nat) := by omega
-    have low : 0 ≤ d.remLong := Int.emod_nonneg _ (by omega)
-    have high : d.remLong < (max 1 d.mkt.before.holdersLong.toNat : Nat) := Int.emod_lt_of_pos _ pos
-    have := UInt64.toNat_lt d.mkt.before.holdersLong
-    rw [UInt64.toNat_ofNat_of_lt' (show d.remLong.toNat < 2 ^ 64 by omega), Int.toNat_of_nonneg low]
-  have remS : ((marketAt d.after d.mkt.key).remShort.toNat : Int) = d.remShort := by
-    rw [eq, now]
-    change ((UInt64.ofNat d.remShort.toNat).toNat : Int) = d.remShort
-    have pos : (0 : Int) < (max 1 d.mkt.before.holdersShort.toNat : Nat) := by omega
-    have low : 0 ≤ d.remShort := Int.emod_nonneg _ (by omega)
-    have high : d.remShort < (max 1 d.mkt.before.holdersShort.toNat : Nat) := Int.emod_lt_of_pos _ pos
-    have := UInt64.toNat_lt d.mkt.before.holdersShort
-    rw [UInt64.toNat_ofNat_of_lt' (show d.remShort.toNat < 2 ^ 64 by omega), Int.toNat_of_nonneg low]
-  have long_ : (d.mkt.before.holdersLong.toNat : Int) * (d.kLong - d.mkt.before.kLong.toNat) +
-      (d.remLong - d.mkt.before.remLong.toNat) ≤
-      (if decide (0 ≤ d.gain) then 1 else -1) * (d.mkt.before.oiLong.toNat : Int) * d.step :=
-    side_money d _ _ _ _ _ within
-  have short_ : (d.mkt.before.holdersShort.toNat : Int) * (d.kShort - d.mkt.before.kShort.toNat) +
-      (d.remShort - d.mkt.before.remShort.toNat) ≤
-      (if decide (d.gain < 0) then 1 else -1) * (d.mkt.before.oiShort.toNat : Int) * d.step :=
-    side_money d _ _ _ _ _ withinS'
-  have cancel : (if decide (0 ≤ d.gain) then (1 : Int) else -1) * (d.mkt.before.oiLong.toNat : Int) * d.step +
-      (if decide (d.gain < 0) then 1 else -1) * (d.mkt.before.oiShort.toNat : Int) * d.step = 0 := by
-    rw [← sides]
-    by_cases h : 0 ≤ d.gain
-    · rw [decide_eq_true h, decide_eq_false (show ¬ d.gain < 0 by omega)]
-      simp only [↓reduceIte, Bool.false_eq_true, Int.neg_mul]
-      omega
-    · rw [decide_eq_false h, decide_eq_true (show d.gain < 0 by omega)]
-      simp only [↓reduceIte, Bool.false_eq_true, Int.neg_mul]
-      omega
-  rw [kLong, kShort, long, short] at shift
-  have money : room (marketAt d.after d.mkt.key) = room (marketAt d.c d.mkt.key) +
-      ((d.mkt.before.remLong.toNat : Int) - d.remLong) + ((d.mkt.before.remShort.toNat : Int) - d.remShort) := by
+  have unmoved : ∀ p, (PortfolioOf d.c d.pid dex p ↔ PortfolioOf d.after d.pid dex p) :=
+    fun p => ⟨records' p, records p⟩
+  by_cases here : k = d.mkt.key
+  rotate_left
+  · rw [gained_other d ok dex here, Rat.add_zero]
+    refine of_accounts owes [d.mkt.key] rest (.out (rest k (by simp [here]))) fun _ a m => ?_
+    obtain rfl := List.mem_singleton.mp m
+    exact .market old.2.2.1 is.2.2.1
+  subst here
+  intro after _
+  have was : MarketOf d.c d.pid dex d.mkt.key := by
+    refine ⟨old.2.1, old.2.2.1, old.2.2.2, ?_⟩
+    have dex' := after.2.2.2
+    rw [show marketAt d.after d.mkt.key = d.mkt.after from rfl, written] at dex'
+    exact dex'
+  obtain ⟨qs, qsOnce, all, complete, le⟩ := owes was live
+  have lim := sane.limits _ was
+  have now := (price_effect d lim ok).1
+  have money : room (marketAt d.after d.mkt.key) = room (marketAt d.c d.mkt.key) := by
     unfold room
-    rw [remL, remS, eq, before, now]
-    change ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) * ((d.mkt.before.realizedPool.toNat : Int) -
-          d.mkt.before.crossMarginLent.toNat - d.mkt.before.totalPosPnl.toNat) - (d.remLong + d.remShort) =
-      ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) * ((d.mkt.before.realizedPool.toNat : Int) -
-          d.mkt.before.crossMarginLent.toNat - d.mkt.before.totalPosPnl.toNat) -
-        ((d.mkt.before.remLong.toNat : Int) + d.mkt.before.remShort.toNat) +
-        ((d.mkt.before.remLong.toNat : Int) - d.remLong) + ((d.mkt.before.remShort.toNat : Int) - d.remShort)
-    omega
-  refine ⟨qs, once, fun p m => records' p (are p m), fun p is_ some => ?_, ?_⟩
+    rw [show marketAt d.after d.mkt.key = d.mkt.after from rfl, now]
+    rfl
+  have theirs : ∀ p ∈ ps.filter (PortfolioOf d.c d.pid dex ·), PortfolioOf d.c d.pid dex p :=
+    fun p m => of_decide_eq_true (List.mem_filter.mp m).2
+  have some_ : ∀ (c : Chain) p, due c p d.mkt.key ≠ 0 → ∃ l ∈ positions c p, l.market = d.mkt.key := by
+    intro c p nonzero
+    refine Classical.byContradiction fun none => nonzero (due_none fun l inside at_ => none ⟨l, inside, at_⟩)
+  have listed : ∀ p, PortfolioOf d.c d.pid dex p → (∃ l ∈ positions d.c p, l.market = d.mkt.key) →
+      p ∈ ps.filter (PortfolioOf d.c d.pid dex ·) :=
+    fun p is_ has => List.mem_filter.mpr ⟨covers p is_ has, decide_eq_true is_⟩
+  have same : dues d.c qs d.mkt.key = dues d.c (ps.filter (PortfolioOf d.c d.pid dex ·)) d.mkt.key :=
+    sums_agree qsOnce (once.sublist List.filter_sublist)
+      (fun p m nonzero => listed p (all p m) (some_ _ _ nonzero))
+      fun p m nonzero => complete p (theirs p m) nonzero
+  have flat : ∀ p, PortfolioOf d.c d.pid dex p → ∀ l ∈ positions d.c p, l.side = SIDE_FLAT → l.qty = 0 :=
+    fun p is_ l member => (((sane.2.1 p is_).2.2.2 l member).2.2.2.2.1.1)
+  have values : ∀ L : List Pubkey, gained d.c d.after d.pid dex d.mkt.key L =
+      dues d.after (L.filter (PortfolioOf d.c d.pid dex ·)) d.mkt.key -
+      dues d.c (L.filter (PortfolioOf d.c d.pid dex ·)) d.mkt.key := by
+    intro L
+    induction L with
+    | nil => simp [gained, dues, Rat.sub_self]
+    | cons p L ih =>
+      unfold gained dues at ih ⊢
+      rw [List.map_cons, List.map_cons, List.sum_cons, List.sum_cons]
+      by_cases is_ : PortfolioOf d.c d.pid dex p
+      · rw [List.filter_cons_of_pos (by simpa using is_), List.map_cons, List.map_cons, List.sum_cons,
+          List.sum_cons, unrounded_due _ (records' p is_) (pos p is_ ▸ flat p is_), unrounded_due _ is_ (flat p is_)]
+        grind
+      · rw [List.filter_cons_of_neg (by simpa using is_)]
+        have before : unrounded d.c d.pid dex d.mkt.key p = 0 := ite_eq_left is_
+        have later : unrounded d.after d.pid dex d.mkt.key p = 0 := ite_eq_left fun h => is_ (records p h)
+        rw [before, later]
+        grind
+  refine ⟨ps.filter (PortfolioOf d.c d.pid dex ·), once.sublist List.filter_sublist,
+    fun p m => records' p (theirs p m), fun p is_ nonzero => ?_, ?_⟩
   · have was_ := records p is_
-    exact has p was_ (pos p was_ ▸ full _ _ some)
-  · rw [money]
-    omega
+    exact listed p was_ (pos p was_ ▸ some_ _ _ nonzero)
+  · rw [money, values]
+    rw [same] at le
+    grind
 
 end Percolator.Core.Proofs.Lent

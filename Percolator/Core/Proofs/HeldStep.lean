@@ -1,0 +1,635 @@
+import Percolator.Core.Proofs.CloseEmptied
+import Percolator.Core.Proofs.CreateMarket
+import Percolator.Core.Proofs.EndSane
+import Percolator.Core.Proofs.LentStep
+import Percolator.Core.Proofs.OwnerSane
+import Percolator.Core.Proofs.PayIn
+import Percolator.Core.Proofs.PotPayout
+import Percolator.Core.Proofs.Price
+import Percolator.Core.Proofs.SaneStep
+
+/-!
+# In a market that was never cut every contract has a holder (`NothingWonWithoutABankruptcy`)
+
+`Held` is kept by every operation. This file has the operations that leave every size and the market's counts of
+contracts alone.
+-/
+set_option autoImplicit false
+
+namespace Percolator.Core.Proofs.Lent
+
+open LeanSVM LeanSVM.Verify Percolator Percolator.Core
+open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
+
+/-- A portfolio keeps what it holds in market `k`, both ways. -/
+structure Keeps (c c' : Chain) (pid dex k a : Pubkey) : Prop where
+  there : PortfolioOf c pid dex a → held c a k ≠ [] → PortfolioOf c' pid dex a ∧ held c' a k = held c a k
+  back : PortfolioOf c' pid dex a → held c' a k ≠ [] → PortfolioOf c pid dex a ∧ held c' a k = held c a k
+
+/-- Market `k` was there before, with the same contracts on both sides. -/
+def Counts (c c' : Chain) (pid dex k : Pubkey) : Prop := MarketOf c' pid dex k →
+  MarketOf c pid dex k ∧ (marketAt c' k).oiLong = (marketAt c k).oiLong ∧
+    (marketAt c' k).oiShort = (marketAt c k).oiShort
+
+private theorem factors_one {m : Rec.Market} (uncut : Uncut m) :
+    m.factorLong.toNat = Audit.FACTOR_ONE ∧ m.factorShort.toNat = Audit.FACTOR_ONE := uncut
+
+/-- The sum over the portfolios of a list is the sum over those of them that `q` keeps, if the others add nothing. -/
+private theorem sum_filter_of {α : Type} (q : α → Bool) (f g : α → Rat) :
+    ∀ l : List α, (∀ a ∈ l, if q a then f a = g a else f a = 0) → (l.map f).sum = ((l.filter q).map g).sum
+  | [], _ => rfl
+  | a :: l, each => by
+    have rest := sum_filter_of q f g l fun b m => each b (List.mem_cons_of_mem _ m)
+    have here := each a List.mem_cons_self
+    rw [List.map_cons, List.sum_cons, rest]
+    by_cases yes : q a
+    · rw [ite_eq_left yes] at here
+      rw [List.filter_cons_of_pos yes, List.map_cons, List.sum_cons, here]
+    · rw [ite_eq_right yes] at here
+      rw [List.filter_cons_of_neg yes, here, Rat.zero_add]
+
+/-- Only the positions on a side count, not the flat ones. -/
+theorem sum_held (c : Chain) (p k : Pubkey) (side : UInt8) (notFlat : SIDE_FLAT ≠ side) (m : Rec.Market) :
+    (((positions c p).filter (·.market = k)).map (exactOn side m)).sum = ((held c p k).map (exactOn side m)).sum := by
+  unfold held sided
+  induction positions c p with
+  | nil => rfl
+  | cons l L ih =>
+    by_cases flat : l.side = SIDE_FLAT
+    · have nothing : exactOn side m l = 0 := by
+        unfold exactOn
+        exact ite_eq_right fun h => notFlat (flat.symm.trans h)
+      rw [List.filter_cons_of_neg (p := fun x : Rec.Leg => decide (x.side ≠ SIDE_FLAT)) (by simp [flat])]
+      by_cases here : l.market = k
+      · rw [List.filter_cons_of_pos (by simpa using here), List.map_cons, List.sum_cons, nothing, Rat.zero_add, ih]
+      · rw [List.filter_cons_of_neg (by simpa using here), ih]
+    · rw [List.filter_cons_of_pos (p := fun x : Rec.Leg => decide (x.side ≠ SIDE_FLAT)) (by simpa using flat)]
+      by_cases here : l.market = k
+      · rw [List.filter_cons_of_pos (by simpa using here), List.filter_cons_of_pos (by simpa using here),
+          List.map_cons, List.map_cons, List.sum_cons, List.sum_cons, ih]
+      · rw [List.filter_cons_of_neg (by simpa using here), List.filter_cons_of_neg (by simpa using here), ih]
+
+private theorem exact_factors {m m' : Rec.Market} (long : m'.factorLong = m.factorLong)
+    (short : m'.factorShort = m.factorShort) (side : UInt8) (l : Rec.Leg) : exactOn side m' l = exactOn side m l := by
+  unfold exactOn sideFactor
+  rw [long, short]
+
+attribute [local irreducible] exactOn
+
+/-- Nothing that counts changes: every contract still has a holder. -/
+theorem held_keeps {c c' : Chain} {pid dex k : Pubkey} (was : Held c pid dex k) (counts : Counts c c' pid dex k)
+    (old : MarketOf c pid dex k → Uncut (marketAt c k)) (new : MarketOf c' pid dex k → Uncut (marketAt c' k))
+    (each : ∀ a, Keeps c c' pid dex k a) : Held c' pid dex k := by
+  intro is
+  obtain ⟨before, long, short⟩ := counts is
+  obtain ⟨one, sums⟩ := was before
+  refine ⟨fun p pfl l inside here => ?_, fun ps once all complete => ?_⟩
+  · have mine : l ∈ held c' p k := List.mem_filter.mpr ⟨inside, decide_eq_true here⟩
+    obtain ⟨pflOld, same⟩ := (each p).back pfl (List.ne_nil_of_mem mine)
+    rw [same] at mine
+    obtain ⟨side, at_⟩ := List.mem_filter.mp mine
+    exact one p pflOld l side (of_decide_eq_true at_)
+  have qs := sums (ps.filter (PortfolioOf c pid dex ·)) (once.sublist List.filter_sublist)
+    (fun p m => of_decide_eq_true (List.mem_filter.mp m).2) fun p pfl some => by
+      obtain ⟨pflNew, same⟩ := (each p).there pfl some
+      exact List.mem_filter.mpr ⟨complete p pflNew (by rw [same]; exact some), decide_eq_true pfl⟩
+  have factors : (marketAt c' k).factorLong = (marketAt c k).factorLong ∧
+      (marketAt c' k).factorShort = (marketAt c k).factorShort := by
+    have a := factors_one (old before)
+    have b := factors_one (new is)
+    exact ⟨UInt64.toNat_inj.mp (b.1.trans a.1.symm), UInt64.toNat_inj.mp (b.2.trans a.2.symm)⟩
+  have exact_ : ∀ side, exactOn side (marketAt c' k) = exactOn side (marketAt c k) := fun side => funext fun l =>
+    exact_factors factors.1 factors.2 side l
+  have total : ∀ side, SIDE_FLAT ≠ side → withoutHolder c' ps k side =
+      withoutHolder c (ps.filter (PortfolioOf c pid dex ·)) k side := by
+    intro side notFlat
+    unfold withoutHolder
+    simp only [long, short, exact_ side]
+    refine congrArg _ (sum_filter_of _ _ _ ps fun p m => ?_)
+    have pfl := all p m
+    rw [sum_held c' p k side notFlat, sum_held c p k side notFlat]
+    by_cases pflOld : PortfolioOf c pid dex p
+    · rw [ite_eq_left (decide_eq_true pflOld)]
+      by_cases none : held c' p k = []
+      · by_cases none' : held c p k = []
+        · rw [none, none']
+        · rw [((each p).there pflOld none').2]
+      · rw [((each p).back pfl none).2]
+    · rw [ite_eq_right (by simpa using pflOld)]
+      by_cases none : held c' p k = []
+      · rw [none]
+        rfl
+      · exact absurd ((each p).back pfl none).1 pflOld
+  rw [total SIDE_LONG (by decide), total SIDE_SHORT (by decide)]
+  exact qs
+
+/-! ## Accounts that keep what they hold -/
+
+theorem held_of {c c' : Chain} {a k : Pubkey} (same : positions c' a = positions c a) : held c' a k = held c a k := by
+  unfold held sided
+  rw [same]
+
+theorem Keeps.unchanged {c c' : Chain} {pid dex k a : Pubkey} (eq : c'.acctOrEmpty a = c.acctOrEmpty a) :
+    Keeps c c' pid dex k a := by
+  have pfl : PortfolioOf c' pid dex a ↔ PortfolioOf c pid dex a := by
+    unfold PortfolioOf portfolioAt
+    rw [eq]
+  have same : held c' a k = held c a k := held_of (by unfold positions; rw [eq])
+  exact ⟨fun is _ => ⟨pfl.mpr is, same⟩, fun is _ => ⟨pfl.mp is, same⟩⟩
+
+theorem Keeps.notPortfolio {c c' : Chain} {pid dex k a : Pubkey}
+    (before : (c.acctOrEmpty a).data.size ≠ Rec.Portfolio.accountSize.toNat)
+    (after : (c'.acctOrEmpty a).data.size ≠ Rec.Portfolio.accountSize.toNat) : Keeps c c' pid dex k a :=
+  ⟨fun is => absurd is.2.1 before, fun is => absurd is.2.1 after⟩
+
+theorem Keeps.lamports {c c' : Chain} {pid dex k a : Pubkey} {n : UInt64}
+    (eq : c'.acctOrEmpty a = { c.acctOrEmpty a with lamports := n }) : Keeps c c' pid dex k a := by
+  have data : (c'.acctOrEmpty a).data = (c.acctOrEmpty a).data := by rw [eq]
+  have owner : (c'.acctOrEmpty a).owner = (c.acctOrEmpty a).owner := by rw [eq]
+  have pfl : PortfolioOf c' pid dex a ↔ PortfolioOf c pid dex a := by
+    unfold PortfolioOf portfolioAt
+    rw [data, owner]
+  have same : held c' a k = held c a k := held_of (by unfold positions; rw [data])
+  exact ⟨fun is _ => ⟨pfl.mpr is, same⟩, fun is _ => ⟨pfl.mp is, same⟩⟩
+
+/-- An account that the end of the transaction removes has no data. -/
+private theorem emptied (old new : Chain) (k : Pubkey) :
+    (removeEmptied old new).acctOrEmpty k = new.acctOrEmpty k ∨
+      ((removeEmptied old new).acctOrEmpty k).data.size = 0 := by
+  cases get : new.accts k with
+  | none => exact .inl (by simp only [Chain.acctOrEmpty, removeEmptied, get])
+  | some a =>
+    by_cases gone : a.lamports = 0 ∧ ¬ SameAcct (new.acctOrEmpty k) (old.acctOrEmpty k)
+    · have removed : (removeEmptied old new).accts k = none := by
+        simp only [removeEmptied, get, gone, not_false_eq_true, and_self, ↓reduceIte]
+      refine .inr ?_
+      simp only [Chain.acctOrEmpty, removed]
+      rfl
+    · have found : (removeEmptied old new).accts k = some a := by
+        simp only [removeEmptied, get, gone, ↓reduceIte]
+      exact .inl (by simp only [Chain.acctOrEmpty, found, get])
+
+/-- A token account of a payment. -/
+theorem Keeps.token {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : Attempt entry op n} (ok : d.ok)
+    {pid dex k a : Pubkey} (before : (d.c.acctOrEmpty a).data.size = 165)
+    (now : (d.committed.acctOrEmpty a).data.size = 165) : Keeps d.c d.after pid dex k a := by
+  refine .notPortfolio (by rw [before]; decide) ?_
+  have size : (d.after.acctOrEmpty a).data.size = 165 ∨ (d.after.acctOrEmpty a).data.size = 0 := by
+    rw [d.after_eq ok]
+    exact (emptied d.c d.committed a).imp_left fun eq => by rw [eq]; exact now
+  rcases size with h | h <;> rw [h] <;> decide
+
+/-! ## The market -/
+
+theorem Counts.unchanged {c c' : Chain} {pid dex k : Pubkey} (eq : c'.acctOrEmpty k = c.acctOrEmpty k) :
+    Counts c c' pid dex k := by
+  have market : marketAt c' k = marketAt c k := by
+    unfold marketAt
+    rw [eq]
+  intro is
+  refine ⟨?_, by rw [market], by rw [market]⟩
+  unfold MarketOf at is ⊢
+  rwa [eq, market] at is
+
+theorem Counts.gone {c c' : Chain} {pid dex k : Pubkey}
+    (size : (c'.acctOrEmpty k).data.size ≠ Rec.Market.size.toNat) : Counts c c' pid dex k :=
+  fun is => absurd is.2.1 size
+
+/-- A market that keeps its dex and its contracts. -/
+theorem Counts.kept {c c' : Chain} {pid dex k : Pubkey}
+    (owner : (c.acctOrEmpty k).owner = pid) (size : (c.acctOrEmpty k).data.size = Rec.Market.size.toNat)
+    (marker : byteArrayReadU32 (c.acctOrEmpty k).data 0 = Rec.Market.marker)
+    (dex' : (marketAt c' k).dex = (marketAt c k).dex)
+    (long : (marketAt c' k).oiLong = (marketAt c k).oiLong)
+    (short : (marketAt c' k).oiShort = (marketAt c k).oiShort) : Counts c c' pid dex k :=
+  fun is => ⟨⟨owner, size, marker, dex' ▸ is.2.2.2⟩, long, short⟩
+
+theorem Counts.lamports {c c' : Chain} {pid dex k : Pubkey} {n : UInt64}
+    (eq : c'.acctOrEmpty k = { c.acctOrEmpty k with lamports := n }) : Counts c c' pid dex k := by
+  have data : (c'.acctOrEmpty k).data = (c.acctOrEmpty k).data := by rw [eq]
+  have owner : (c'.acctOrEmpty k).owner = (c.acctOrEmpty k).owner := by rw [eq]
+  have market : marketAt c' k = marketAt c k := by
+    unfold marketAt
+    rw [data]
+  intro is
+  refine ⟨?_, by rw [market], by rw [market]⟩
+  unfold MarketOf at is ⊢
+  rwa [data, owner, market] at is
+
+/-- Only the accounts in `keys` change. -/
+theorem of_keys {c c' : Chain} {pid dex k : Pubkey} (keys : List Pubkey)
+    (rest : ∀ a ∉ keys, c'.acctOrEmpty a = c.acctOrEmpty a) (market : k ∈ keys → Counts c c' pid dex k)
+    (each : ∀ a ∈ keys, Keeps c c' pid dex k a) :
+    Counts c c' pid dex k ∧ ∀ a, Keeps c c' pid dex k a := by
+  refine ⟨?_, fun a => ?_⟩
+  · by_cases mine : k ∈ keys
+    · exact market mine
+    exact .unchanged (rest k mine)
+  by_cases mine : a ∈ keys
+  · exact each a mine
+  exact .unchanged (rest a mine)
+
+/-! ## The operations -/
+
+/-- A call keeps the counts of market `k` and what every portfolio holds there. -/
+def Still (c c' : Chain) (pid dex k : Pubkey) : Prop := Counts c c' pid dex k ∧ ∀ a, Keeps c c' pid dex k a
+
+theorem Still.held {c c' : Chain} {pid dex k : Pubkey} (still : Still c c' pid dex k) (was : Held c pid dex k)
+    (old : MarketOf c pid dex k → Uncut (marketAt c k)) (new : MarketOf c' pid dex k → Uncut (marketAt c' k)) :
+    Held c' pid dex k := held_keeps was still.1 old new still.2
+
+open Percolator.Core.Audit.PayIn in
+theorem payIn_still {kind : Goal} (d : Audit.PayIn.Call kind) (ok : d.ok) (dex k : Pubkey) :
+    Still d.c d.after d.pid dex k := by
+  have allowed := Audit.PayIn.onlyIf.1 kind d ok
+  obtain ⟨-, -, -, -, -, -, -, takes, -⟩ := allowed
+  obtain ⟨got, data, after, legs⟩ := Audit.PayIn.goalGetsIt kind d ok
+  obtain ⟨only, -⟩ := Audit.PayIn.nothingElseChanges kind d ok
+  have moves := Audit.PayIn.tokensArrive kind d ok
+  have out : ∀ a ∉ [d.goal.key, d.source.key, d.vault.key], d.after.acctOrEmpty a = d.c.acctOrEmpty a :=
+    fun a not => d.after_of_onlyChanges ok only not
+  have token : ∀ a, (d.c.acctOrEmpty a).data.size = 165 → (d.committed.acctOrEmpty a).data.size = 165 →
+      Counts d.c d.after d.pid dex a := fun a _ now => .gone (by
+    rw [d.after_eq ok]
+    rcases emptied d.c d.committed a with eq | eq
+    · rw [eq, now]
+      decide
+    · rw [eq]
+      decide)
+  have source := moves.sourceBytes.2.1.trans moves.source.2.1
+  have vault := moves.destinationBytes.2.1.trans moves.destination.2.1
+  refine of_keys [d.goal.key, d.source.key, d.vault.key] out (fun mine => ?_) fun a m => ?_
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
+    rcases mine with rfl | rfl | rfl
+    · cases kind with
+      | portfolio =>
+        refine .gone ?_
+        rw [show (d.after.acctOrEmpty d.goal.key).data.size = Rec.Portfolio.accountSize.toNat from after.1.2.2.1]
+        decide
+      | crossMarginBuffer =>
+        have gained : marketAt d.after d.goal.key = { marketAt d.c d.goal.key with
+            crossMarginBuffer := (marketAt d.c d.goal.key).crossMarginBuffer + d.amount } := got
+        exact .kept takes.1.2.1 takes.1.2.2.1 takes.1.2.2.2 (by rw [gained]) (by rw [gained]) (by rw [gained])
+      | bankruptcyBuffer =>
+        have gained : marketAt d.after d.goal.key = { marketAt d.c d.goal.key with
+            bankruptcyBuffer := (marketAt d.c d.goal.key).bankruptcyBuffer + d.amount } := got
+        exact .kept takes.1.2.1 takes.1.2.2.1 takes.1.2.2.2 (by rw [gained]) (by rw [gained]) (by rw [gained])
+    · exact token _ moves.source.2.1 source
+    · exact token _ moves.destination.2.1 vault
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with rfl | rfl | rfl
+  · cases kind with
+    | portfolio =>
+      have same : positions d.after d.goal.key = positions d.c d.goal.key := by
+        unfold positions
+        exact congrArg _ (List.map_congr_left fun j within => legs rfl j (List.mem_range.mp within))
+      have gained : Rec.Portfolio.readBytes d.goal.new.data = { Rec.Portfolio.readBytes d.goal.old.data with
+          capital := (Rec.Portfolio.readBytes d.goal.old.data).capital + d.amount, bankrupt := 0 } := got
+      have dex' : (portfolioAt d.after d.goal.key).dex = (portfolioAt d.c d.goal.key).dex := by
+        change (Rec.Portfolio.readBytes d.goal.new.data).dex = (Rec.Portfolio.readBytes d.goal.old.data).dex
+        rw [gained]
+      have old := takes.1
+      exact ⟨fun is _ => ⟨⟨after.1.2.1, after.1.2.2.1, after.1.2.2.2, dex'.trans is.2.2.2⟩, held_of same⟩,
+        fun is _ => ⟨⟨old.2.1, old.2.2.1, old.2.2.2, dex' ▸ is.2.2.2⟩, held_of same⟩⟩
+    | crossMarginBuffer =>
+      exact .notPortfolio (by rw [show (d.c.acctOrEmpty d.goal.key).data.size = _ from takes.1.2.2.1]; decide)
+        (by rw [show (d.after.acctOrEmpty d.goal.key).data.size = _ from after.1.2.2.1]; decide)
+    | bankruptcyBuffer =>
+      exact .notPortfolio (by rw [show (d.c.acctOrEmpty d.goal.key).data.size = _ from takes.1.2.2.1]; decide)
+        (by rw [show (d.after.acctOrEmpty d.goal.key).data.size = _ from after.1.2.2.1]; decide)
+  · exact .token ok moves.source.2.1 source
+  · exact .token ok moves.destination.2.1 vault
+
+open Percolator.Core.Audit.PotPayout in
+theorem potPayout_still {pot : Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok) (dex k : Pubkey) :
+    Still d.c d.after d.pid dex k := by
+  obtain ⟨-, -, -, -, -, -, -, isMkt, -⟩ := Audit.PotPayout.onlyIf.1 pot d ok
+  obtain ⟨now, -, after⟩ := Audit.PotPayout.onlyThisPotPays pot d ok
+  obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot d ok
+  have moves := Audit.PotPayout.tokensArrive pot d ok
+  have moved : marketAt d.after d.mkt.key = pot.take (marketAt d.c d.mkt.key) d.amount := now
+  have first : (d.committed.acctOrEmpty d.dest.key).data.size = 165 :=
+    moves.destinationBytes.2.1.trans moves.destination.2.1
+  have second : (d.committed.acctOrEmpty d.vault.key).data.size = 165 :=
+    moves.sourceBytes.2.1.trans moves.source.2.1
+  have token : ∀ a, (d.committed.acctOrEmpty a).data.size = 165 → Counts d.c d.after d.pid dex a :=
+    fun a now => .gone (by
+      rw [d.after_eq ok]
+      rcases emptied d.c d.committed a with eq | eq
+      · rw [eq, now]
+        decide
+      · rw [eq]
+        decide)
+  refine of_keys [d.mkt.key, d.dest.key, d.vault.key] (fun a not => d.after_of_onlyChanges ok only not)
+    (fun mine => ?_) fun a m => ?_
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
+    rcases mine with rfl | rfl | rfl
+    · refine .kept isMkt.2.1 isMkt.2.2.1 isMkt.2.2.2 ?_ ?_ ?_ <;> rw [moved] <;> cases pot <;> rfl
+    · exact token _ first
+    · exact token _ second
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+  rcases m with rfl | rfl | rfl
+  · exact .notPortfolio (by rw [show (d.c.acctOrEmpty d.mkt.key).data.size = _ from isMkt.2.2.1]; decide)
+      (by rw [show (d.after.acctOrEmpty d.mkt.key).data.size = _ from after.2.2.1]; decide)
+  · exact .token ok moves.destination.2.1 first
+  · exact .token ok moves.source.2.1 second
+
+open Percolator.Core.Audit.Cranks in
+theorem newPfl_still (d : NewPfl) (ok : d.ok) (dex k : Pubkey) : Still d.c d.after d.pid dex k := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, unused⟩ := (init_works d).mp ok
+  obtain ⟨-, empty, record, -, only⟩ := init_effect d ok
+  refine of_keys [d.pfl.key] (fun a out => d.after_of_onlyChanges ok only out) (fun mine => ?_) fun a m => ?_
+  · obtain rfl := List.mem_singleton.mp mine
+    refine .gone ?_
+    rw [show (d.after.acctOrEmpty d.pfl.key).data.size = Rec.Portfolio.accountSize.toNat from record.2.2.1]
+    decide
+  obtain rfl := List.mem_singleton.mp m
+  refine ⟨fun is => absurd (is.2.2.1.symm.trans unused) (by decide), fun _ some => absurd ?_ some⟩
+  have none : positions d.after d.pfl.key = [] := by
+    unfold positions
+    refine List.filter_eq_nil_iff.mpr fun l has => ?_
+    obtain ⟨j, within, rfl⟩ := List.mem_map.mp has
+    have zero : positionIn (d.after.acctOrEmpty d.pfl.key).data j = noPosition := empty j (List.mem_range.mp within)
+    rw [zero]
+    decide
+  unfold held sided
+  rw [none]
+  rfl
+
+open Percolator.Core.Audit.Cranks in
+theorem windDown_still (d : WindDown) (ok : d.ok) (dex k : Pubkey) : Still d.c d.after d.pid dex k := by
+  have old := ((windDown_works d).mp ok).2.2.2.1
+  obtain ⟨now, -, is, only⟩ := windDown_effect d ok
+  refine of_keys [d.mkt.key] (fun a out => d.after_of_onlyChanges ok only out) (fun mine => ?_) fun a m => ?_
+  · obtain rfl := List.mem_singleton.mp mine
+    have eq : marketAt d.after d.mkt.key = d.mkt.after := rfl
+    refine .kept old.2.1 old.2.2.1 old.2.2.2 ?_ ?_ ?_ <;> rw [eq, now] <;> rfl
+  obtain rfl := List.mem_singleton.mp m
+  exact .notPortfolio (by rw [show (d.c.acctOrEmpty d.mkt.key).data.size = _ from old.2.2.1]; decide)
+    (by rw [show (d.after.acctOrEmpty d.mkt.key).data.size = _ from is.2.2.1]; decide)
+
+open Percolator.Core.Audit.OwnerOps in
+theorem matcher_still (d : Matcher) (ok : d.ok) (dex k : Pubkey) : Still d.c d.after d.pid dex k := by
+  have old := (matcher_onlyIf d ok).2.2.2.2.2.1
+  obtain ⟨now, places, -, is, only⟩ := matcher_effect d ok
+  refine of_keys [d.pfl.key] (fun a out => d.after_of_onlyChanges ok only out) (fun mine => ?_) fun a m => ?_
+  · obtain rfl := List.mem_singleton.mp mine
+    refine .gone ?_
+    rw [show (d.after.acctOrEmpty d.pfl.key).data.size = Rec.Portfolio.accountSize.toNat from is.2.2.1]
+    decide
+  obtain rfl := List.mem_singleton.mp m
+  have same : positions d.after d.pfl.key = positions d.c d.pfl.key := by
+    unfold positions
+    exact congrArg _ (List.map_congr_left fun j within => places j (List.mem_range.mp within))
+  have dex' : (portfolioAt d.after d.pfl.key).dex = (portfolioAt d.c d.pfl.key).dex := by
+    change d.pfl.after.dex = d.pfl.before.dex
+    rw [now]
+  exact ⟨fun h _ => ⟨⟨is.2.1, is.2.2.1, is.2.2.2, dex'.trans h.2.2.2⟩, held_of same⟩,
+    fun h _ => ⟨⟨old.2.1, old.2.2.1, old.2.2.2, dex' ▸ h.2.2.2⟩, held_of same⟩⟩
+
+open Percolator.Core.Audit.Cranks in
+theorem price_still (d : Price) (ok : d.ok) (dex k : Pubkey) : Still d.c d.after d.pid dex k := by
+  have old : Audit.MarketAt d.mkt.old d.pid := (price_checks d ok).2.2.2.2.2.1
+  obtain ⟨_, -, written, -, is, only⟩ := price_written d ok
+  refine of_keys [d.mkt.key] (fun a out => d.after_of_onlyChanges ok only out) (fun mine => ?_) fun a m => ?_
+  · obtain rfl := List.mem_singleton.mp mine
+    have eq : marketAt d.after d.mkt.key = d.mkt.after := rfl
+    refine .kept old.2.1 old.2.2.1 old.2.2.2 ?_ ?_ ?_ <;> rw [eq, written] <;> rfl
+  obtain rfl := List.mem_singleton.mp m
+  exact .notPortfolio (by rw [show (d.c.acctOrEmpty d.mkt.key).data.size = _ from old.2.2.1]; decide)
+    (by rw [show (d.after.acctOrEmpty d.mkt.key).data.size = _ from is.2.2.1]; decide)
+
+open Percolator.Core.Audit.Resolve in
+theorem resolve_still (d : ResolveCall) (ok : d.ok) (dex k : Pubkey) : Still d.c d.after d.pid dex k := by
+  have old := (resolve_onlyIf d ok).2.2.2.1
+  obtain ⟨now, -, is, only⟩ := resolve_effect d ok
+  refine of_keys [d.mkt.key] (fun a out => d.after_of_onlyChanges ok only out) (fun mine => ?_) fun a m => ?_
+  · obtain rfl := List.mem_singleton.mp mine
+    have eq : marketAt d.after d.mkt.key = d.mkt.after := rfl
+    refine .kept old.2.1 old.2.2.1 old.2.2.2 ?_ ?_ ?_ <;> rw [eq, now] <;>
+      unfold settled handOn ResolveCall.resolved <;> split <;> (try split) <;> rfl
+  obtain rfl := List.mem_singleton.mp m
+  exact .notPortfolio (by rw [show (d.c.acctOrEmpty d.mkt.key).data.size = _ from old.2.2.1]; decide)
+    (by rw [show (d.after.acctOrEmpty d.mkt.key).data.size = _ from is.2.2.1]; decide)
+
+open Percolator.Core.Audit.OwnerOps in
+theorem closePortfolio_still (d : ClosePfl) (ok : d.ok) (dex k : Pubkey) : Still d.c d.after d.pid dex k := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, free, -⟩ := portfolio_onlyIf d ok
+  obtain ⟨closed, paid, -, only⟩ := portfolio_closed d ok
+  have size := (gone d ok _ closed.2.1 closed.2.2).1
+  have nothing : held d.c d.pfl.key k = [] := by
+    have none : positions d.c d.pfl.key = [] := by
+      unfold positions
+      refine List.filter_eq_nil_iff.mpr fun l has => ?_
+      obtain ⟨j, within, rfl⟩ := List.mem_map.mp has
+      have zero : (positionIn (d.c.acctOrEmpty d.pfl.key).data j).active = 0 := free j (List.mem_range.mp within)
+      simpa using zero
+    unfold held sided
+    rw [none]
+    rfl
+  refine of_keys [d.pfl.key, d.owner.key] (fun a out => d.after_of_onlyChanges ok only out) (fun mine => ?_)
+    fun a m => ?_
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
+    rcases mine with rfl | rfl
+    · exact .gone fun h => absurd (size.symm.trans h) (by decide)
+    · exact .lamports paid
+  rcases List.mem_cons.mp m with rfl | m
+  · exact ⟨fun _ some => absurd nothing some, fun is => absurd (size.symm.trans is.2.1) (by decide)⟩
+  obtain rfl := List.mem_singleton.mp m
+  exact .lamports paid
+
+open Percolator.Core.Audit Percolator.Core.Audit.OwnerOps in
+theorem closeEmptied_still (d : CloseEmptiedText.Call) (ok : d.ok) (dex k : Pubkey) :
+    Still d.c d.after d.pid dex k := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, free, -⟩ := CloseEmptiedText.onlyIf d ok
+  obtain ⟨closed, paid, -, only⟩ := CloseEmptiedText.closed d ok
+  have size := (gone d ok _ closed.2.1 closed.2.2).1
+  have nothing : held d.c d.pfl.key k = [] := by
+    have none : positions d.c d.pfl.key = [] := by
+      unfold positions
+      refine List.filter_eq_nil_iff.mpr fun l has => ?_
+      obtain ⟨j, within, rfl⟩ := List.mem_map.mp has
+      have zero : (positionIn (d.c.acctOrEmpty d.pfl.key).data j).active = 0 := free j (List.mem_range.mp within)
+      simpa using zero
+    unfold held sided
+    rw [none]
+    rfl
+  refine of_keys [d.pfl.key, d.taker.key] (fun a out => d.after_of_onlyChanges ok only out) (fun mine => ?_)
+    fun a m => ?_
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
+    rcases mine with rfl | rfl
+    · exact .gone fun h => absurd (size.symm.trans h) (by decide)
+    · exact .lamports paid
+  rcases List.mem_cons.mp m with rfl | m
+  · exact ⟨fun _ some => absurd nothing some, fun is => absurd (size.symm.trans is.2.1) (by decide)⟩
+  obtain rfl := List.mem_singleton.mp m
+  exact .lamports paid
+
+open Percolator.Core.Audit.OwnerOps in
+theorem closeMarket_still (d : CloseMkt) (ok : d.ok) (dex k : Pubkey) : Still d.c d.after d.pid dex k := by
+  have old := (market_onlyIf d ok).2.2.2.2.2.1
+  obtain ⟨closed, paid, -, only⟩ := market_closed d ok
+  have size := (gone d ok _ closed.2.1 closed.2.2).1
+  refine of_keys [d.mkt.key, d.dest.key] (fun a out => d.after_of_onlyChanges ok only out) (fun mine => ?_)
+    fun a m => ?_
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
+    rcases mine with rfl | rfl
+    · exact .gone fun h => absurd (size.symm.trans h) (by decide)
+    · exact .lamports paid
+  rcases List.mem_cons.mp m with rfl | m
+  · refine .notPortfolio ?_ fun h => absurd (size.symm.trans h) (by decide)
+    rw [show (d.c.acctOrEmpty d.mkt.key).data.size = Rec.Market.size.toNat from old.2.2.1]
+    decide
+  obtain rfl := List.mem_singleton.mp m
+  exact .lamports paid
+
+private theorem filters_same (f g : Nat → Rec.Leg) (k : Pubkey) : ∀ xs : List Nat,
+    (∀ j ∈ xs, f j = g j ∨ ((f j).active = 0 ∧ (g j).side = SIDE_FLAT)) →
+    (((xs.map f).filter (·.active ≠ 0)).filter (·.side ≠ SIDE_FLAT)).filter (·.market = k) =
+    (((xs.map g).filter (·.active ≠ 0)).filter (·.side ≠ SIDE_FLAT)).filter (·.market = k)
+  | [], _ => rfl
+  | j :: xs, each => by
+    have rest := filters_same f g k xs fun i m => each i (List.mem_cons_of_mem _ m)
+    simp only [List.filter_filter, List.map_cons] at rest ⊢
+    rcases each j List.mem_cons_self with same | ⟨free, flat⟩
+    · rw [List.filter_cons, List.filter_cons, same, rest]
+    · rw [List.filter_cons_of_neg (by simp [free]), List.filter_cons_of_neg (by simp [flat]), rest]
+
+/-- Places that are the same, or hold nothing of any market either way, give the same positions in market `k`. -/
+theorem held_places {c c' : Chain} {a k : Pubkey}
+    (places : ∀ j < 8, positionIn (c'.acctOrEmpty a).data j = positionIn (c.acctOrEmpty a).data j ∨
+      ((positionIn (c'.acctOrEmpty a).data j).active = 0 ∧ (positionIn (c.acctOrEmpty a).data j).side = SIDE_FLAT)) :
+    held c' a k = held c a k := by
+  unfold held sided positions
+  exact filters_same _ _ k _ fun j m => places j (List.mem_range.mp m)
+
+open Percolator.Core.Audit.Resolve in
+theorem claim_still (d : ClaimCall) (ok : d.ok) (dex k : Pubkey) : Still d.c d.after d.pid dex k := by
+  have allowed := claim_onlyIf d ok
+  obtain ⟨-, -, -, -, -, oldM, oldP, -, -, -, -, -, flat, -⟩ := allowed
+  obtain ⟨pflNow, mktNow, taken, others, -, -, mktRec, pflRec, only⟩ := claim_effect d ok
+  refine of_keys [d.mkt.key, d.pfl.key] (fun a out => d.after_of_onlyChanges ok only out) (fun mine => ?_)
+    fun a m => ?_
+  · simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
+    rcases mine with rfl | rfl
+    · have eq : marketAt d.after d.mkt.key = d.mkt.after := rfl
+      refine .kept oldM.2.1 oldM.2.2.1 oldM.2.2.2 ?_ ?_ ?_ <;> rw [eq, mktNow] <;>
+        unfold settled handOn ClaimCall.paid <;> split <;> (try split) <;> rfl
+    · refine .gone ?_
+      rw [show (d.after.acctOrEmpty d.pfl.key).data.size = Rec.Portfolio.accountSize.toNat from pflRec.2.2.1]
+      decide
+  rcases List.mem_cons.mp m with rfl | m
+  · exact .notPortfolio (by rw [show (d.c.acctOrEmpty d.mkt.key).data.size = _ from oldM.2.2.1]; decide)
+      (by rw [show (d.after.acctOrEmpty d.mkt.key).data.size = _ from mktRec.2.2.1]; decide)
+  obtain rfl := List.mem_singleton.mp m
+  have dex' : (portfolioAt d.after d.pfl.key).dex = (portfolioAt d.c d.pfl.key).dex := by
+    change d.pfl.after.dex = d.pfl.before.dex
+    rw [pflNow]
+  have same : held d.after d.pfl.key k = held d.c d.pfl.key k := by
+    refine held_places fun j within => ?_
+    by_cases mine : j = d.index
+    · subst mine
+      have now : positionIn (d.after.acctOrEmpty d.pfl.key).data d.index = noPosition := taken
+      have before : positionIn (d.c.acctOrEmpty d.pfl.key).data d.index = d.leg := rfl
+      exact .inr ⟨by rw [now]; decide, by rw [before]; exact flat⟩
+    · exact .inl (others j within mine)
+  exact ⟨fun h _ => ⟨⟨pflRec.2.1, pflRec.2.2.1, pflRec.2.2.2, dex'.trans h.2.2.2⟩, same⟩,
+    fun h _ => ⟨⟨oldP.2.1, oldP.2.2.1, oldP.2.2.2, dex' ▸ h.2.2.2⟩, same⟩⟩
+
+/-- A market in which nobody holds anything and which counts no contract. -/
+theorem held_empty {c : Chain} {pid dex k : Pubkey} (nothing : ∀ p, PortfolioOf c pid dex p → held c p k = [])
+    (long : (marketAt c k).oiLong = 0) (short : (marketAt c k).oiShort = 0) : Held c pid dex k := by
+  refine fun _ => ⟨fun p pfl l inside here => ?_, fun ps _ all _ => ?_⟩
+  · have mine : l ∈ held c p k := List.mem_filter.mpr ⟨inside, decide_eq_true here⟩
+    rw [nothing p pfl] at mine
+    exact absurd mine List.not_mem_nil
+  have none : ∀ side, SIDE_FLAT ≠ side → withoutHolder c ps k side = 0 := by
+    intro side notFlat
+    unfold withoutHolder
+    dsimp only
+    have zero : (ps.map fun p => (((positions c p).filter (·.market = k)).map
+        (exactOn side (marketAt c k))).sum).sum = 0 := by
+      have each : ∀ xs : List Pubkey, (∀ p ∈ xs, PortfolioOf c pid dex p) →
+          (xs.map fun p => (((positions c p).filter (·.market = k)).map (exactOn side (marketAt c k))).sum).sum = 0 := by
+        intro xs
+        induction xs with
+        | nil => exact fun _ => rfl
+        | cons p xs ih =>
+          intro pfl
+          rw [List.map_cons, List.sum_cons, ih fun q m => pfl q (List.mem_cons_of_mem _ m),
+            sum_held c p k side notFlat, nothing p (pfl p List.mem_cons_self), List.map_nil, List.sum_nil,
+            Rat.add_zero]
+      exact each ps all
+    rw [zero, long, short, ite_self]
+    decide +kernel
+  exact ⟨none SIDE_LONG (by decide), none SIDE_SHORT (by decide)⟩
+
+open Percolator.Core.Audit.CreateMarket in
+theorem createMarket_held (d : Audit.CreateMarket.Call) (ok : d.ok) (dex k : Pubkey) (sane : Sane d.c d.pid dex)
+    (was : Held d.c d.pid dex k) (old : MarketOf d.c d.pid dex k → Uncut (marketAt d.c k))
+    (new : MarketOf d.after d.pid dex k → Uncut (marketAt d.after k)) : Held d.after d.pid dex k := by
+  have allowed := (Proofs.CreateMarket.works d).mp ok
+  obtain ⟨-, -, -, -, -, -, isDex, -, unused, -⟩ := allowed
+  obtain ⟨-, record, now⟩ := Proofs.CreateMarket.exactlyAsAsked d ok
+  obtain ⟨only, -, dexData, -⟩ := Proofs.CreateMarket.nothingElseChanges d ok
+  have rest : ∀ a ∉ [d.dex.key, d.market.key], d.after.acctOrEmpty a = d.c.acctOrEmpty a :=
+    fun a not => d.after_of_onlyChanges ok only not
+  have dexSize : (d.after.acctOrEmpty d.dex.key).data.size = Rec.Dex.size.toNat := dexData.2.2.trans isDex.2.2.1
+  have after : (d.after.acctOrEmpty d.market.key).data.size = Rec.Market.size.toNat := record.2.2.1
+  have keeps : ∀ a, Keeps d.c d.after d.pid dex k a := by
+    intro a
+    by_cases mine : a ∈ [d.dex.key, d.market.key]
+    rotate_left
+    · exact .unchanged (rest a mine)
+    refine .notPortfolio ?_ ?_ <;>
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at mine <;> rcases mine with rfl | rfl
+    · rw [show (d.c.acctOrEmpty d.dex.key).data.size = Rec.Dex.size.toNat from isDex.2.2.1]
+      decide
+    · rw [show (d.c.acctOrEmpty d.market.key).data.size = Rec.Market.size.toNat from unused.2.2.1]
+      decide
+    · rw [dexSize]
+      decide
+    · rw [after]
+      decide
+  by_cases fresh : k = d.market.key
+  rotate_left
+  · refine held_keeps was ?_ old new keeps
+    by_cases mine : k = d.dex.key
+    · subst mine
+      exact .gone (by rw [dexSize]; decide)
+    exact .unchanged (rest k (by simp [mine, fresh]))
+  subst fresh
+  have zero : (Rec.Market.readBytes ByteArray.empty).oiLong = 0 ∧
+      (Rec.Market.readBytes ByteArray.empty).oiShort = 0 := by decide
+  have none : d.market.after.oiLong = 0 ∧ d.market.after.oiShort = 0 := by
+    rw [now]
+    exact zero
+  refine held_empty (fun p pfl => ?_) none.1 none.2
+  have before : PortfolioOf d.c d.pid dex p ∧ held d.after p d.market.key = held d.c p d.market.key := by
+    by_cases nothing : held d.after p d.market.key = []
+    · have pflOld : PortfolioOf d.c d.pid dex p := by
+        by_cases mine : p ∈ [d.dex.key, d.market.key]
+        · refine absurd pfl.2.1 ?_
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at mine
+          rcases mine with rfl | rfl
+          · rw [dexSize]
+            decide
+          · rw [after]
+            decide
+        have eq := rest p mine
+        unfold PortfolioOf portfolioAt at pfl ⊢
+        rwa [eq] at pfl
+      refine ⟨pflOld, ?_⟩
+      by_cases gone : held d.c p d.market.key = []
+      · rw [nothing, gone]
+      · exact ((keeps p).there pflOld gone).2
+    · exact (keeps p).back pfl nothing
+  rw [before.2]
+  refine List.filter_eq_nil_iff.mpr fun l has => ?_
+  have known := ((sane.2.1 p before.1).2.2.2 l (List.mem_filter.mp has).1).1
+  intro eq
+  rw [of_decide_eq_true eq] at known
+  have blank : (0 : UInt32) = Rec.Market.marker := unused.2.2.2.symm.trans known.2.2.1
+  exact absurd blank (by decide)
+
+end Percolator.Core.Proofs.Lent
