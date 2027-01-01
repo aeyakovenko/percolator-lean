@@ -298,3 +298,4 @@ wzero-count-557base3
 wzero-557ab
 wzero-full-AB
 wzero-580
+wscale-C-instr
