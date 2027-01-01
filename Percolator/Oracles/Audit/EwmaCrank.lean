@@ -10,13 +10,13 @@ import Percolator.Oracles.Audit.EwmaInit
 /-!
 # EWMA oracle Op 1 `Crank`
 
-**A market whose real price is below $0.01 can be wound down.** A good feed under $0.01 counts as $0.01, however small its price is. The
-confidence is compared in millionths of a dollar, rounded up, so far under $0.01 a feed with any confidence can count as
-too uncertain. The crank that
-brings the mark there leaves the last good price at $0.01, and from then on only a good feed of $0.01 or more is taken
-(`UnderAPenny`). So the market's price gets old and anybody can start the wind-down (Core Op 14). Then whoever holds a
-position ends at $0.01, also if the token would come back later. Before the mark has reached $0.01, somebody who pays
-for a premium can delay it: between two publications of the feed the mark drifts up.
+**A market whose real price is below $0.01 can be wound down.** A good feed under $0.01 counts as $0.01, however small
+its price is. The confidence is compared in millionths of a dollar, rounded up, so far under $0.01 a feed with any
+confidence can count as too uncertain. The crank that brings the mark there leaves the last good price at $0.01, and
+from then on only a good feed of $0.01 or more is taken (`UnderAPenny`). So the market's price gets old and anybody can
+start the wind-down (Core Op 14). Then whoever holds a position ends at $0.01, also if the token would come back later.
+Before the mark has reached $0.01, somebody who pays for a premium can delay it: between two publications of the feed
+the mark drifts up.
 
 Gives the market its next price, with a call of Percolator Core. Anybody can do it, once in a slot. There are two
 cases:
