@@ -7,14 +7,28 @@
 # The module of an entry is read from the `build` lines of scripts/build-and-test.sh.
 # At most PARALLEL programs run at a time, and one starts only with MIN_GB of memory available.
 # `peak` is the largest single process, not the sum of the processes.
+# CERTIFY_JOBS and CERTIFY_THREADS are given to `certify` as `--jobs` and `--threads`, 4 and 1 if not set.
+# The logs are in build/certify-programs, which a run empties first. It refuses if another run uses it, or if the
+# folder is not from this script.
 # LEAN_SVM_DIR names the lean-svm tree the project is built with, if it is not the fetched package.
 set -euo pipefail
 
 JOBS="${CERTIFY_JOBS:-4}"
+THREADS="${CERTIFY_THREADS:-1}"
 PARALLEL="${PARALLEL:-2}"
 MIN_GB="${MIN_GB:-150}"
 LEAN_SVM_DIR="${LEAN_SVM_DIR:-.lake/packages/lean-svm}"
 out="build/certify-programs"
+marker="$out/from-certify-programs"
+
+# The lock is held until this script and every program it started have ended.
+mkdir -p build
+exec 9>"$out.lock"
+flock -n 9 || { echo "another run uses $out" >&2; exit 1; }
+if [ -e "$out" ] && [ ! -e "$marker" ]; then
+  echo "$out is not from this script: move it away first" >&2
+  exit 1
+fi
 
 native=()
 args=()
@@ -51,13 +65,15 @@ bin="$LEAN_SVM_DIR/.lake/build/bin/lean-svm"
 [ -x "$bin" ] || { echo "no compiler at $bin" >&2; exit 1; }
 rm -rf "$out"
 mkdir -p "$out"
+touch "$marker"
 
 available_gb() { awk '/^MemAvailable:/ { print int($2 / 1048576) }' /proc/meminfo; }
 
 one() {
   local module=$1 entry=$2 expected=$3 log="$out/$2.log" times="$out/$2.time" status=0
   /usr/bin/time -o "$times" -f '%e %U %S %M' \
-    lake env "$bin" certify "$module" "$entry" --kernel-proof --jobs "$JOBS" "${native[@]}" >"$log" 2>&1 || status=$?
+    lake env "$bin" certify "$module" "$entry" --kernel-proof --jobs "$JOBS" --threads "$THREADS" "${native[@]}" \
+      >"$log" 2>&1 || status=$?
   local sha hash result wall user sys rss
   sha="$(sed -n 's/^\.so SHA-256 *: *\([0-9a-f]\{64\}\).*/\1/p' "$log" | head -n1)"
   if [ -z "$sha" ]; then hash="no-hash"; elif [ "$sha" = "$expected" ]; then hash="hash-equal"
