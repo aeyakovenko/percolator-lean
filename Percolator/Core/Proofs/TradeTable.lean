@@ -115,7 +115,7 @@ def sideByte (y : Position) : UInt8 := if y.long ≠ 0 then SIDE_LONG else if y.
 /-- The record `l` with the numbers of `y`. -/
 def filled (l : Rec.Leg) (y : Position) : Rec.Leg :=
   { l with active := 1, side := sideByte y, reserved := 0, reserved2 := 0, qty := y.long + y.short
-           entryK := y.entryK, posPnl := y.unpaid, cachedMm := y.mm, cachedIm := y.im, lockedMm := y.lock }
+           factor := y.factor, entryK := y.entryK, posPnl := y.unpaid, cachedMm := y.mm, cachedIm := y.im, lockedMm := y.lock }
 
 theorem u64_from {d d' : ByteArray} {o : Nat} {v : UInt64} (h : byteArrayReadU64 d o = v)
     (h' : byteArrayReadU64 d' 0 = v) :
@@ -147,7 +147,7 @@ theorem first_word {d : ByteArray} {o : Nat} {y : Position}
 /-- What is written of a position, in a record whose offset is `p`. -/
 def wordsAt (p : UInt64) (y : Position) : Contract.Words :=
   [(0 + p, 1 + TradeFill.pick y.long 256 (TradeFill.pick y.short 512 0)), (48 + p, y.long + y.short),
-    (56 + p, y.entryK), (64 + p, y.unpaid), (72 + p, y.mm), (80 + p, y.im), (88 + p, y.lock)]
+    (96 + p, y.factor), (56 + p, y.entryK), (64 + p, y.unpaid), (72 + p, y.mm), (80 + p, y.im), (88 + p, y.lock)]
 
 /-- **A fill's result is written**: the record holds the new numbers, its market stays. -/
 theorem put_position {d : ByteArray} (size : d.size = 968) {j : Nat} (lt : j < 8) (y : Position) :
@@ -156,6 +156,7 @@ theorem put_position {d : ByteArray} (size : d.size = 968) {j : Nat} (lt : j < 8
   change Upd d (Words.put d (wordsAt (UInt64.ofNat (136 + j * 104)) y)) j _
   have a0 := at_ lt (k := 0) (by decide)
   have a1 := at_ lt (k := 48) (by decide)
+  have a7 := at_ lt (k := 96) (by decide)
   have a2 := at_ lt (k := 56) (by decide)
   have a3 := at_ lt (k := 64) (by decide)
   have a4 := at_ lt (k := 72) (by decide)
@@ -166,17 +167,17 @@ theorem put_position {d : ByteArray} (size : d.size = 968) {j : Nat} (lt : j < 8
   rw [positionIn_eq d j]
   generalize 136 + j * 104 = o at *
   generalize UInt64.ofNat o = p at *
-  simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Nat.add_zero] at a0 a1 a2 a3 a4 a5 a6
+  simp only [UInt64.toNat_ofNat, Nat.reducePow, Nat.reduceMod, Nat.add_zero] at a0 a1 a2 a3 a4 a5 a6 a7
   have inside : InRecord o (wordsAt p y) := by
     simp only [InRecord, wordsAt, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, a0, a1,
-      a2, a3, a4, a5, a6]
+      a2, a3, a4, a5, a6, a7]
     omega
   have upd := base inside
   refine ⟨upd.size, upd.head, upd.others, upd.now.trans ?_⟩
-  have rd (k : Nat) (hk : k = 0 ∨ k = 48 ∨ k = 56 ∨ k = 64 ∨ k = 72 ∨ k = 80 ∨ k = 88) :=
+  have rd (k : Nat) (hk : k = 0 ∨ k = 48 ∨ k = 56 ∨ k = 64 ∨ k = 72 ∨ k = 80 ∨ k = 88 ∨ k = 96) :=
     u64_put (d := d) (ws := wordsAt p y) (o := o + k) (by
       simp only [wordsAt, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, a0, a1, a2, a3,
-        a4, a5, a6]
+        a4, a5, a6, a7]
       omega) (by omega)
   have r0 := rd 0 (by omega)
   have r1 := rd 48 (by omega)
@@ -185,21 +186,19 @@ theorem put_position {d : ByteArray} (size : d.size = 968) {j : Nat} (lt : j < 8
   have r4 := rd 72 (by omega)
   have r5 := rd 80 (by omega)
   have r6 := rd 88 (by omega)
+  have r7 := rd 96 (by omega)
   have apart (n : Nat) (hn : n = 8 ∨ n = 32) (k : Nat) (hk : k = n / 32 * 8 + 8) : Clear (wordsAt p y) (o + k) n := by
     simp only [Clear, wordsAt, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, a0, a1,
-      a2, a3, a4, a5, a6]
+      a2, a3, a4, a5, a6, a7]
     omega
   have id_ := u64_other (apart 8 (.inl rfl) 8 rfl) d
-  have fac := u64_other (ws := wordsAt p y) (o := o + 96) (by
-    simp only [Clear, wordsAt, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true, a0, a1,
-      a2, a3, a4, a5, a6]
-    omega) d
   have key_ := key_other (apart 32 (.inr rfl) 16 rfl) d
-  simp only [last, wordsAt, List.foldl_cons, List.foldl_nil, a0, a1, a2, a3, a4, a5, a6, Nat.add_right_inj,
-    Nat.reduceEqDiff, Nat.add_eq_left, Nat.left_eq_add, Nat.add_zero, ite_true, ite_false] at r0 r1 r2 r3 r4 r5 r6
+  simp only [last, wordsAt, List.foldl_cons, List.foldl_nil, a0, a1, a2, a3, a4, a5, a6, a7,
+    Nat.add_right_inj, Nat.reduceEqDiff, Nat.add_eq_left, Nat.left_eq_add, Nat.add_zero, ite_true, ite_false]
+    at r0 r1 r2 r3 r4 r5 r6 r7
   obtain ⟨b0, b1, b2, b3⟩ := first_word r0
-  unfold wordsAt at id_ key_ fac ⊢
-  simp only [legFrom, filled, b0, b1, b2, b3, r1, r2, r3, r4, r5, r6, id_, key_, fac]
+  unfold wordsAt at id_ key_ ⊢
+  simp only [legFrom, filled, b0, b1, b2, b3, r1, r2, r3, r4, r5, r6, r7, id_, key_]
 
 /-- The record `l` with this lock. -/
 def locked (l : Rec.Leg) (lock : UInt64) : Rec.Leg := { l with lockedMm := lock }

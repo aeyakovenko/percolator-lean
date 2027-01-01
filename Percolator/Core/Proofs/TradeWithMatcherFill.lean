@@ -47,8 +47,8 @@ structure FilledWell (buys onlyReduce most limit price size slot : UInt64) (w : 
     (v : Filled) : Prop where
   /-- The market has a price, and it is active (0) or winds down (1). -/
   market : w.mark ≠ 0 ∧ (w.word0 >>> 32) &&& 0xFF ≤ 1
-  order : ∃ had, (worth ⟨pick buys w.kS w.kL, pick buys w.cS w.cL, pick buys w.uS w.uL⟩
-    (pick buys x.short x.long)).eval = .ok had ∧ Accepted buys onlyReduce most limit price size had
+  order : ∃ had, (Settle.contractsDown (pick buys w.fS w.fL) (pick buys x.short x.long) x.factor).eval = .ok had ∧
+    Accepted buys onlyReduce most limit price size had
   run : (offerOf buys price size slot w x y).run.eval = .ok (resultOf v)
   creditA : ((resultOf v).credit (offerOf buys price size slot w x y) v.a).eval = .ok v.creditA
   creditB : ((resultOf v).credit (offerOf buys price size slot w x y) v.b).eval = .ok v.creditB
