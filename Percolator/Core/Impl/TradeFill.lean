@@ -134,7 +134,8 @@ that the market paid. As much of the lock stays as the maintenance margin needs;
 /-- `x` if `b` is not 0, otherwise `y`. Number by number, because the compiler cannot yet choose between two whole
     records. -/
 @[inline] def pickPosition (b : UInt64) (x y : Position) : Position :=
-  ⟨pick b x.long y.long, pick b x.short y.short, pick b x.factor y.factor, pick b x.entryK y.entryK, pick b x.unpaid y.unpaid, pick b x.mm y.mm,
+  ⟨pick b x.long y.long, pick b x.short y.short, pick b x.factor y.factor, pick b x.entryK y.entryK,
+    pick b x.unpaid y.unpaid, pick b x.mm y.mm,
     pick b x.im y.im, pick b x.lock y.lock⟩
 
 @[inline] def pickTally (b : UInt64) (x y : Tally) : Tally :=

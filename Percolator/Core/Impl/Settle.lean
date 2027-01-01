@@ -64,10 +64,10 @@ structure Trader where
   let cash ← checkedAdd p.cash (money - repaid)
   return { p with cash, crossMarginBuffer, lent := p.lent - repaid }
 
-/-- The position at its side's factor, in millionths of a contract, rounded down. 0 for none. -/
+/-- The position at its side's factor, in millionths of a contract, rounded down. 0 for none. It divides always,
+    also on a side that was never cut: with a branch here the compiler cannot build Op 11. -/
 @[inline] def partsAt (sideFactor qty factor : UInt64) : Scalar UInt64 :=
-  Scalar.ite (qty = 0) (Scalar.pure 0)
-    (Scalar.ite (sideFactor = factor) (Scalar.pure qty) (mulDivFloor qty sideFactor factor))
+  mulDivFloor qty sideFactor (greatest factor 1)
 
 /-- Book the position's gain or loss up to counter `k`. A loss uses up unpaid gains, then cash. The third result is
     the part of the loss that the trader cannot pay. -/

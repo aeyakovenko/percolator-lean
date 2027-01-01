@@ -78,7 +78,8 @@ def seen (l : Place) : View Rec.Market.size.toNat Seen := do
         bankruptcyBuffer := ← View.u64 Rec.Market.bankruptcyBufferOff,
             openPositions := ← View.u64 Rec.Market.activeLegsOff
         mayClose := false }
-      trader := { cash := l.lock, qty := l.qty, factor := l.factor, entryK := l.entryK, unpaid := l.unpaid, im := 0, mm := 0 }
+      trader := { cash := l.lock, qty := l.qty, factor := l.factor,
+                  entryK := l.entryK, unpaid := l.unpaid, im := 0, mm := 0 }
       debt := 0 } }
 
 /-! ### What is computed

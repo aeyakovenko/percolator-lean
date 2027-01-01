@@ -178,7 +178,8 @@ record with a gain that is still to be paid must not stop the trader from tradin
 
 /-- The numbers of a market that a fill changes. -/
 @[inline] def bookOf (w : Market) : Book :=
-  ⟨⟨w.kL, w.cL, w.fL⟩, ⟨w.kS, w.cS, w.fS⟩, ⟨w.cash, w.crossMarginBuffer, w.owed, w.lent⟩, w.hL, w.hS, w.openLegs, w.fees,
+  ⟨⟨w.kL, w.cL, w.fL⟩, ⟨w.kS, w.cS, w.fS⟩, ⟨w.cash, w.crossMarginBuffer, w.owed, w.lent⟩, w.hL, w.hS,
+    w.openLegs, w.fees,
     w.premium, w.premiumSlot, w.fundingOwed⟩
 
 /-- What a fill gives: the market, both positions, both tallies and the two credits. -/
