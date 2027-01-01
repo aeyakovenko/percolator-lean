@@ -60,7 +60,7 @@ def Sound (t : Terms) : Prop :=
   0 < t.minMm ∧ t.minMm ≤ MAX_MKT_NOTIONAL ∧
   0 < t.maxOi ∧ t.maxOi ≤ MAX_OI ∧
   t.tradeFeeBps ≤ 1000 ∧ t.maxFrontBps ≤ 10000 ∧ t.minBankruptcyBufferBps ≤ 10000 ∧
-  -- no funding, or a cap between 0.01% and 10% in eight hours, and a fade in slots (`Audit/Funding.lean`)
+  -- no funding, or a cap between 0.01% and 10% in 72,000 slots, and a fade in slots (`Audit/Funding.lean`)
   (t.fundingCfg = 0 ∨ (let most := (t.fundingCfg >>> 32) &&& 0xFFFF; 1 ≤ most ∧ most ≤ MAX_FUND_8H_BPS)) ∧
   -- somebody receives the trading fees, and somebody receives what is left when the market ends
   (t.tradeFeeBps = 0 ∨ t.rewardRecipient ≠ Pubkey.zero) ∧
@@ -128,15 +128,16 @@ These are choices of the creator, and the program does not judge them:
 - `maxStaleness`: for this long the last price counts, for trades, takeovers and withdrawals, and nobody can wind the
   market down. A long one also lets somebody who holds both sides keep a gain at the bankruptcy buffer's expense.
   After a long silence the price returns in steps of at most `maxMoveBps`. Until it has caught up, trades and takeovers
-  happen at a price that is behind the real one. Funding is charged for at most 80 hours of a silence.
+  happen at a price that is behind the real one. Funding is charged for at most 720,000 slots of a silence.
+  `maxStaleness` counts slots, not time: how long it is depends on how fast Solana runs.
 - `maxMoveBps` against `mmBps`: the faster the price may move compared with the margin, the less time there is to take
   a position over before it is broke.
 - `fundingCfg`, the funding cap and the fade (`Audit/Funding.lean`): the trading fee is all that deters moving the
   premium by trading with oneself. As a rule of thumb it pays only if `min(cap, maxMoveBps) × fade` is above `144,000 ×
   tradeFeeBps` (basis points and slots); a fade of 0 never ends, so there it always pays for somebody patient enough.
   Example: $100,000 open on each side, a fee of 0.1%. Moving the premium to nine tenths of a cap of 5 bps costs about
-  $500 in fees and then earns at most $45 per eight hours, less as it fades. With a cap and a `maxMoveBps` of 10% it
-  earns $9,000 per eight hours. Nothing in the program checks this rule. Whoever receives the fees pays nothing.
+  $500 in fees and then earns at most $45 per 72,000 slots, less as it fades. With a cap and a `maxMoveBps` of 10% it
+  earns $9,000 per 72,000 slots. Nothing in the program checks this rule. Whoever receives the fees pays nothing.
 - `minMm` is the smallest margin of a position. A large one keeps small traders and small liquidators out.
 -/
 def Promises : Prop := Works ∧ ExactlyAsAsked ∧ MarginCoversFiveMoves ∧ NothingElseChanges ∧

@@ -48,9 +48,9 @@ over, which position and how much, and so also which side of a hedge goes. The s
 failed or was a veto, which goes to whoever closes it.
 
 **D. Rounding.** A refresh rounds against the holder by less than 0.000001 for each position, which is at most about
-0.2 USDC a day. For a small position this can be more than its funding. Take 0.1 of a $100 coin and a premium of 0.1%:
-the funding of 8 hours is 0.01 USDC. Refreshed after a price in every slot, the payer pays 0.072 and the receiver gets
-0. The keeper earns none of it; it stays in the market (#452).
+0.2 USDC for 216,000 refreshes. For a small position this can be more than its funding. Take 0.1 of a $100 coin and a
+premium of 0.1%: the funding of 72,000 slots is 0.01 USDC. Refreshed after a price in every slot, the payer pays 0.072
+and the receiver gets 0. The keeper earns none of it; it stays in the market (#452).
 -/
 set_option autoImplicit false
 namespace Percolator.Audit.Keepers

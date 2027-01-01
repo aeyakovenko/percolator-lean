@@ -68,8 +68,8 @@ def seeds : List UInt8 := u32ToLeBytes TAG_REW_AUTH ++ pubkeyToBytes d.config.ke
 end Call
 
 /-- The limits of the four numbers.
-    Epoch length: at least 32 slots, so that a bid can land at all (several leaders); at most 216000, about a day, so
-    that bids are not locked for long.
+    Epoch length: at least 32 slots, so that a bid can land at all (several leaders); at most 216000, so that bids
+    are not locked for long.
     Smallest batch: at least one quote atom; at most 2^62 / 10^6, so that the reserve bid that the next instruction
     derives from it and the rate stays below 2^62.
     Rates (target atoms per quote atom, times 10^6): the lowest rate is at least 1, and the starting rate is from the

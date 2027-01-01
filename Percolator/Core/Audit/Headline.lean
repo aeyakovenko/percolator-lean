@@ -71,11 +71,11 @@ NO FREE RIDE. Below its required margin, anybody can take a position over. Once 
    what losers and the bankruptcy buffer paid in and no winner has got yet, less what repaid the loan. Cross-margin
    buffer that was not lent is not shared out.
 
-FUNDING HAS A CEILING (4j). Example: a position of $10,000, a funding cap of 0.1%. Over 72,000 slots (8 hours at 400 ms
-a slot) funding costs at most $10, or a little more if the price rises on the way, plus what the market already owed
-when I started. The rule: over any time, funding costs a contract at most the market's cap for that time, on the highest
-price of that time, plus what was owed at the start. The cap is the smaller of the funding cap and `maxMoveBps`. NOT
-COVERED: a market in which a bankruptcy has cut a side.
+FUNDING HAS A CEILING (4j). Example: a position of $10,000, a funding cap of 0.1%. Over 72,000 slots funding costs at
+most $10, or a little more if the price rises on the way, plus what the market already owed when I started. The rule:
+over any time, funding costs a contract at most the market's cap for that time, on the highest price of that time,
+plus what was owed at the start. The cap is the smaller of the funding cap and `maxMoveBps`. NOT COVERED: a market in
+which a bankruptcy has cut a side.
 
 A PORTFOLIO WITH A MATCHER: only its own matcher can trade for it without its owner's signature, in Op 23. In every
 other call 1a, 1b and 2a hold for it too (`CallWithout`). 2b and 4 hold for every portfolio.
@@ -495,7 +495,7 @@ def fundingOwedBy (m : Rec.Market) (side : UInt8) (slot : Nat) : Int := max (sid
     market's account. After a price update whose move left room for all of it, what stays owed is worth less than one
     index unit per contract. A price update needs the market's price key; where that key is an oracle program of this
     repository, anybody can send one. After a long time without a price, what is owed can be up to twenty times what the
-    cap charges in 8 hours (`Positions.Limits`).
+    cap charges in 72,000 slots (`Positions.Limits`).
     This is about what funding takes through the index. What a position is charged when it is settled is rounded to the
     smallest units of money, which this sentence does not count.
     ASSUMED: no side is cut. After a bankruptcy has cut one, a unit on it is charged less at each update (`Cranks`,

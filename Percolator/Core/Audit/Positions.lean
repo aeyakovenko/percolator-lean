@@ -132,7 +132,7 @@ def Limits (m : Rec.Market) : Prop :=
   m.maxFrontBps.toNat ≤ BPS_DEN.toNat ∧
   m.minMm ≤ MAX_MKT_NOTIONAL ∧ m.maxMoveBps ≤ 1500 ∧ m.markPrice ≤ MAX_PRICE ∧
   (Funding.premium m).natAbs ≤ Funding.top m ∧
-  -- owed: at most what the last price update left (80 hours), and the time from it to the last trade
+  -- owed: at most what the last price update left (720,000 slots), and the time from it to the last trade
   (Funding.owed m).natAbs ≤ Funding.top m * (SLOTS_PER_8H.toNat * 10 +
     min (SLOTS_PER_8H.toNat * 10) (m.premiumSlot.toNat - m.lastOracleSlot.toNat)) ∧
   -- while a market has no price, nobody has a position there, and it owes no gains

@@ -270,7 +270,7 @@ def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.
     `maxStaleness` decides both, so a price is either young, or old enough that anybody may start the wind-down at once
     and then call Op 12. The prices of my other markets may be old.
     A market that never had a price has no young one. Nobody can have opened a position there.
-    WARNING: young means what the market's creator chose: at most `MAX_STALENESS`, about a week. A position can be
+    WARNING: young means what the market's creator chose: at most `MAX_STALENESS`, 1,512,000 slots. A position can be
     closed at a last price of that age, even if the real price has recovered. In a market that already winds down, the
     last price has no age limit at all. -/
 def ClosedAtAYoungPrice : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened → ∀ l ∈ r.mine, r.Broke l →

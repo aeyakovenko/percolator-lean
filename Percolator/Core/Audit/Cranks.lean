@@ -36,7 +36,8 @@ and one unit of price is 10,000 units of index (`K_SCALE`). An update that would
 refused; if the price key cannot give any other price, the market goes stale and can only be wound down. Price moves up
 and down cancel in the index while no contract and no unit is opened, closed or taken over (`Price.DownAndUpCancel`,
 without funding); funding in one direction adds up. At the highest price (1,000,000 dollars) and the highest funding
-(10% in eight hours), always in one direction, the room lasts about four years; at 100 dollars, tens of thousands.
+(10% in 72,000 slots), always in one direction, the room lasts more than 300 million slots;
+at 100 dollars, ten thousand times as many.
 
 On a side that was cut, one unit's share of a step is not a whole number of index. What is left over is kept for the
 side (`remLong`, `remShort`) and counts at the next price. It belongs to no position and stays in the pool: once the
@@ -58,7 +59,8 @@ def Price.budget (d : Price) : Nat :=
   m.markPrice.toNat * step / 10000
 /-- Owed now, in premium-slots. Above 0 the longs pay. -/
 def Price.owed (d : Price) : Int := Funding.owedAt d.mkt.before d.c.slot.toNat
-/-- Premium-slots for one index unit, times the mark: 10,000 index units are a price unit, 72,000 slots eight hours. -/
+/-- Premium-slots for one index unit, times the mark: 10,000 index units are a price unit, and funding is a share
+per 72,000 slots. -/
 def Price.perUnit : Nat := PREM_FULL.toNat * SLOTS_PER_8H.toNat / K_SCALE.toNat
 /-- The funding that this update charges a long of one coin, in index units: all that is owed, but no more than the
     price move leaves of the step. Nobody holds anything: none. -/
@@ -67,7 +69,7 @@ def Price.funding (d : Price) : Nat := if d.empty then 0 else
 /-- Its premium-slots, rounded up. -/
 def Price.charged (d : Price) : Nat := let mark := d.mkt.before.markPrice.toNat
   (d.funding * Price.perUnit + mark - 1) / mark
-/-- What is owed afterwards: the rest, at most 80 hours of the largest premium. Nobody holds anything: nothing. -/
+/-- What is owed afterwards: the rest, at most 720,000 slots of the largest premium. Nobody holds anything: nothing. -/
 def Price.left (d : Price) : Int := if d.empty then 0 else
   d.owed.sign * min (d.owed.natAbs - d.charged) (Funding.top d.mkt.before * (SLOTS_PER_8H.toNat * 10))
 /-- What a long position of one coin wins (negative: loses), in index units: the price change, and the funding. -/
@@ -138,7 +140,7 @@ def Price.took (d : Price) : Int := if d.empty then 0 else d.owed.sign * d.charg
 /-- **Who sends price updates, and how often, does not change what is owed.** One update `f`, or first `d`, which leaves
 the price, and then `e`: what is charged and what stays owed add up to the same. This holds however far the
 price moves in the last one: what does not fit beside a move stays owed. No trade in between, and the wait is at most
-80 hours, in time and in what is owed. -/
+720,000 slots, in slots and in what is owed. -/
 def Price.UpdatesAddUp : Prop := ∀ d e f : Price,
   Positions.Limits d.mkt.before → d.ok → e.ok → f.ok → ¬ d.empty →
   f.mkt.before = d.mkt.before → d.new = d.mkt.before.markPrice → e.mkt.before = d.mkt.after →
