@@ -15,7 +15,7 @@ def bytes (size : Nat) (at_ : List (Nat × UInt8)) : ByteArray :=
 
 /-- A portfolio of the key `12`: no money, no place taken. Its owner is at byte 40. -/
 def portfolio : ChainAcct :=
-  ⟨key 11, key 1, 7, bytes 904 [(0, 0x50), (1, 0x46), (2, 0x4C), (3, 0x4F), (40, 12)], false⟩
+  ⟨key 11, key 1, 7, bytes 968 [(0, 0x50), (1, 0x46), (2, 0x4C), (3, 0x4F), (40, 12)], false⟩
 def owner : ChainAcct := ⟨key 12, systemProgId, 5, ByteArray.empty, false⟩
 /-- A resolved market that holds and owes nothing, and names `12` for its lamports. -/
 def market : ChainAcct :=

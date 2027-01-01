@@ -92,7 +92,7 @@ theorem market_eq (f : Facts r i l n') : r.m' = if l.side = SIDE_LONG
 theorem others_keep (f : Facts r i l n') : OthersKeepTheirs r l := by
   have c := f.closed
   have m := market_eq f
-  have gone : held (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 96)))
+  have gone : held (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 104)))
       (numbersOf l r.m r.h) = if r.m.status = STATUS_WINDDOWN then contracts l r.m else 0 := by
     split
     · rfl

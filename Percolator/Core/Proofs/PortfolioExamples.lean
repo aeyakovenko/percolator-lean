@@ -235,9 +235,9 @@ def legAt (o : Nat) : Rec.Leg :=
   let w := wordOf size ws
   ⟨g o, g (o + 1), (g (o + 2)).toUInt16 ||| ((g (o + 3)).toUInt16 <<< 8), half g (o + 4), w (o + 8),
     ⟨w (o + 16), w (o + 24), w (o + 32), w (o + 40)⟩, w (o + 48), w (o + 56), w (o + 64), w (o + 72), w (o + 80),
-    w (o + 88)⟩
+    w (o + 88), w (o + 96)⟩
 
-theorem leg_fast (j : Nat) : positionIn (bytes size ws) j = legAt size ws (136 + j * 96) := by
+theorem leg_fast (j : Nat) : positionIn (bytes size ws) j = legAt size ws (136 + j * 104) := by
   have h (o : Nat) : byteArrayReadU32 (bytes size ws) o = half (byte size ws) o := by
     simp only [byteArrayReadU32, read_byte, half]
   rw [Percolator.Core.Proofs.Words.positionIn_eq]

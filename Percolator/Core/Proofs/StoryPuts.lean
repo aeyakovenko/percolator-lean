@@ -102,7 +102,7 @@ theorem bobTokens_in : (tokensOf bobKey w.bobHas).at_ bobTokens ∈ allAccounts 
 theorem cleoTokens_in : (tokensOf cleoKey w.cleoHas).at_ cleoTokens ∈ allAccounts w := by stands
 theorem poolTokens_in : (tokensOf saver w.poolHas).at_ poolTokens ∈ allAccounts w := by stands
 
-theorem small_of (h : (allAccounts w).all (fun a => decide (a.data.size ≤ 904)) = true) : Small w :=
+theorem small_of (h : (allAccounts w).all (fun a => decide (a.data.size ≤ 968)) = true) : Small w :=
   fun a member => of_decide_eq_true (List.all_eq_true.mp h a member)
 
 end Percolator.Core.Proofs.Story

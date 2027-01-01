@@ -19,7 +19,7 @@ open Percolator.Core.Audit.Headline (LossesFit)
 
 /-- Every account of the program with the size of a portfolio is one of the three. -/
 def OnlyThree (w : World) : Prop :=
-  ∀ a ∈ allAccounts w, a.owner = program → a.data.size = 904 → a.key ∈ [ann, bob, cleo]
+  ∀ a ∈ allAccounts w, a.owner = program → a.data.size = 968 → a.key ∈ [ann, bob, cleo]
 
 theorem who_of {w : World} (three : OnlyThree w) {p : Pubkey} (is : PortfolioOf (chain w) program dex p) :
     ∃ who : Who, p = who.place := by
@@ -188,8 +188,8 @@ theorem given : EntryStep dep (chain nothingYet) (.other systemProgId) (chain bl
     ⟨rfl, .inl is, fun _ => .inr (all_zero size)⟩
   simp only [List.forall_mem_cons]
   exact ⟨new 80 _ _ rfl, new 80 _ _ rfl, new Rec.Market.size.toNat _ _ rfl, new Rec.Market.size.toNat _ _ rfl,
-      new 904 _ _ rfl, new 904 _ _ rfl,
-    new 904 _ _ rfl, fun _ no => absurd no List.not_mem_nil⟩
+      new 968 _ _ rfl, new 968 _ _ rfl,
+    new 968 _ _ rfl, fun _ no => absurd no List.not_mem_nil⟩
 
 theorem owns_nothing (k : Pubkey) : ((chain nothingYet).acctOrEmpty k).owner ≠ program := by
   by_cases in_ : k ∈ keys

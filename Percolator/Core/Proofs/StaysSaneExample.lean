@@ -140,7 +140,7 @@ theorem sane (t : UInt8) (t12 : t = 12 ∨ t = 11) : Sane (chain t) (key 1) (key
   · rcases hk with ⟨-, hk⟩ | hk | hk
     · exact rich_of (n := 79) hk.2.1
     · exact rich_of (n := Rec.Market.size.toNat - 1) hk.2.1
-    · exact rich_of (n := 903) hk.2.1
+    · exact rich_of (n := 967) hk.2.1
 
 /-- With 12 tokens the vault covers all that is recorded. -/
 theorem covered : Sane (chain 12) (key 1) (key 10) ∧ VaultCovers (chain 12) (key 1) (key 10) (key 13) := by

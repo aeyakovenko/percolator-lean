@@ -107,8 +107,11 @@ def marketOf (s : Spec) : Rec.Market where
   remShort := 0
   premiumSlot := 0
   fundingOwed := PREM_ZERO
+  factorLong := 0
+  factorShort := 0
+  premiumStood := 0
 
-def legOf (s : Spec) : Rec.Leg := ⟨1, s.side, 0, 0, s.id, place s, s.units, s.entryK, s.unpaid, 0, 0, s.lock⟩
+def legOf (s : Spec) : Rec.Leg := ⟨1, s.side, 0, 0, s.id, place s, s.units, s.entryK, s.unpaid, 0, 0, s.lock, 0⟩
 def legWords (o : Nat) (s : Spec) : List (Nat × UInt64) :=
   [(o, (1 : UInt64) ||| (s.side.toUInt64 <<< 8)), (o + 8, s.id), (o + 16, 100 + s.id), (o + 48, s.units),
     (o + 56, s.entryK), (o + 64, s.unpaid), (o + 88, s.lock)]
@@ -124,12 +127,12 @@ def locks : UInt64 := w.specs.foldl (fun a s => a + s.lock) 0
 def headerWords : List (Nat × UInt64) :=
   [(0, MAGIC_PORTFOLIO.toUInt64), (8, 10), (104, w.capital), (112, locks w)]
 def portfolioWords : List (Nat × UInt64) :=
-  headerWords w ++ (w.specs.zipIdx.map fun p => legWords (136 + p.2 * 96) p.1).flatten
+  headerWords w ++ (w.specs.zipIdx.map fun p => legWords (136 + p.2 * 104) p.1).flatten
 def headerOf : Rec.Portfolio :=
   ⟨0, key 10, Pubkey.zero, Pubkey.zero, w.capital, locks w, 0, 0⟩
 
 def dex : ChainAcct := ⟨key 10, key 1, 1, bytes 80 [(0, MAGIC_DEX.toUInt64)], false⟩
-def portfolio : ChainAcct := ⟨key 12, key 1, 1, bytes 904 (portfolioWords w), false⟩
+def portfolio : ChainAcct := ⟨key 12, key 1, 1, bytes 968 (portfolioWords w), false⟩
 /-- The DEX's vault with 1000 tokens. -/
 def vault : ChainAcct := ⟨key 13, splTokenProgId, 1, bytes 165 [(64, 1000)], false⟩
 def market (s : Spec) : ChainAcct := ⟨place s, key 1, 1, bytes Rec.Market.size.toNat (marketWords s), false⟩
@@ -156,9 +159,9 @@ structure Holds : Prop where
   each : ∀ s ∈ w.specs, marketHolds s
   up : (w.specs.map (·.id.toNat)).Pairwise (· < ·)
   names : (w.specs.map place).Nodup
-  header : Rec.Portfolio.readBytes (bytes 904 (portfolioWords w)) = headerOf w
-  marker : byteArrayReadU32 (bytes 904 (portfolioWords w)) 0 = Rec.Portfolio.marker
-  legs : ∀ j < 8, positionIn (bytes 904 (portfolioWords w)) j = (w.specs[j]?.map legOf).getD noPosition
+  header : Rec.Portfolio.readBytes (bytes 968 (portfolioWords w)) = headerOf w
+  marker : byteArrayReadU32 (bytes 968 (portfolioWords w)) 0 = Rec.Portfolio.marker
+  legs : ∀ j < 8, positionIn (bytes 968 (portfolioWords w)) j = (w.specs[j]?.map legOf).getD noPosition
   few : w.specs.length ≤ 8
   locked : (locks w).toNat = (w.specs.map (·.lock.toNat)).sum
   money : w.capital.toNat + (locks w).toNat + (w.specs.map fun s => s.pool.toNat + s.bankruptcyBuffer.toNat).sum ≤ 1000

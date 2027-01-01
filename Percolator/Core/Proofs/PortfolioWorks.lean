@@ -345,7 +345,7 @@ theorem Ready.works {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tall
       ∃ v, (comp s (seenAt (tableOf d) e.key e.acct) (placeAt (tableOf d) (recordOf (tableOf d) e.key))).eval =
         .ok v) : d.ok := by
   have once := h.once
-  have size : (tableOf d).size = 904 := h.pfl.2.1
+  have size : (tableOf d).size = 968 := h.pfl.2.1
   have keys : ((seenBy d).rest.map (·.key)).Nodup := rest_keys (d := d) ▸ h.keysOnce
   -- the first pass
   obtain ⟨s1, looked⟩ := looks_fit (len := len) (chk := chk) (dec := dec) (comp := comp) (words := words)

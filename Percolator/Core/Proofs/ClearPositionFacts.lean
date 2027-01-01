@@ -17,7 +17,7 @@ def numbersOf (l : Rec.Leg) (m : Rec.Market) (h : Rec.Portfolio) : Numbers :=
   ⟨sideContracts l m, sideUnits l m, m.activeLegs, h.capital, h.totalLockedMm, h.totalMm, h.totalIm⟩
 
 /-- Clearing byte 1 of the first word of a position leaves its other bytes, and makes the side flat. -/
-theorem flat_word (d : ByteArray) (o : UInt64) (small : o.toNat < 136 + 8 * 96) :
+theorem flat_word (d : ByteArray) (o : UInt64) (small : o.toNat < 136 + 8 * 104) :
     let w := byteArrayReadU64 d o.toNat &&& ~~~((0xFF : UInt64) <<< 8)
     w.toUInt8 = byteArrayRead d o.toNat ∧ (w >>> 8).toUInt8 = 0 ∧
     (w >>> 16).toUInt16 = byteArrayReadU16 d (o + 2).toNat ∧ (w >>> 32).toUInt32 = byteArrayReadU32 d (o + 4).toNat :=
@@ -89,13 +89,13 @@ structure Facts (r : Call) (i : Nat) (l : Rec.Leg) (n' : Numbers) : Prop where
   marketOwner : (r.c.acctOrEmpty r.mkt.key).owner = r.pid
   marketMarker : byteArrayReadU32 (r.c.acctOrEmpty r.mkt.key).data 0 = Rec.Market.marker
   marketSize : (r.c.acctOrEmpty r.mkt.key).data.size = Rec.Market.size.toNat
-  portfolioSize : (r.c.acctOrEmpty r.pfl.key).data.size = 904
-  closed : Closed (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 96)))
+  portfolioSize : (r.c.acctOrEmpty r.pfl.key).data.size = 968
+  closed : Closed (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 104)))
     (numbersOf l r.m r.h) n'
   /-- Only the data of the two accounts changes, not their lengths. -/
   marketData : ∃ data, data.size = Rec.Market.size.toNat ∧ byteArrayReadU32 data 0 = Rec.Market.marker ∧
     r.after.acctOrEmpty r.mkt.key = { r.c.acctOrEmpty r.mkt.key with data := data }
-  portfolioData : ∃ data, data.size = 904 ∧
+  portfolioData : ∃ data, data.size = 968 ∧
     byteArrayReadU32 data 0 = byteArrayReadU32 (r.c.acctOrEmpty r.pfl.key).data 0 ∧
     r.after.acctOrEmpty r.pfl.key = { r.c.acctOrEmpty r.pfl.key with data := data }
   newMarket : r.m' = if l.side = SIDE_LONG
@@ -144,7 +144,7 @@ theorem seen_eq {x : Query.Inputs (Fin Impl.ClearPosition.Clear.count)} {c : Cha
     (a0 : x.acct Impl.ClearPosition.Clear.mkt = c.acctOrEmpty k0)
     (a1 : x.acct Impl.ClearPosition.Clear.pfl = c.acctOrEmpty k1) (hj : j.toNat < 8) :
     mineSeen (seenOf x j) = mineOf (positionIn (c.acctOrEmpty k1).data j.toNat) (marketAt c k0)
-        (byteArrayReadU64 (c.acctOrEmpty k1).data (136 + j.toNat * 96)) ∧
+        (byteArrayReadU64 (c.acctOrEmpty k1).data (136 + j.toNat * 104)) ∧
       numbersSeen (seenOf x j) = numbersOf (positionIn (c.acctOrEmpty k1).data j.toNat) (marketAt c k0)
         (portfolioAt c k1) := by
   rw [position_at _ hj, marketAt, portfolioAt]
@@ -286,7 +286,7 @@ theorem facts (r : Call) (done : r.Happened) : ∃ i l n', Facts r i l n' := by
   rw [eb] at isb afterPfl h
   have owna : a.owner = r.pid := ea ▸ isMkt.2.1
   have sa : a.data.size = Rec.Market.size.toNat := ea ▸ isMkt.2.2.1
-  have sb : b.data.size = 904 := eb ▸ isPfl.2.2.1
+  have sb : b.data.size = 968 := eb ▸ isPfl.2.2.1
   have marker : byteArrayReadU32 a.data 0 = Rec.Market.marker := ea ▸ isMkt.2.2.2
   have rs := read.status
   have rf := read.first
@@ -300,7 +300,7 @@ theorem facts (r : Call) (done : r.Happened) : ∃ i l n', Facts r i l n' := by
   obtain ⟨settled, closed, other⟩ := closeOne_ok compute
   have here := position_at b.data hj
   have seenClosed : mineSeen (seenOf x j) = mineOf (positionIn b.data j.toNat) r.m
-        (byteArrayReadU64 b.data (136 + j.toNat * 96)) ∧
+        (byteArrayReadU64 b.data (136 + j.toNat * 104)) ∧
       numbersSeen (seenOf x j) = numbersOf (positionIn b.data j.toNat) r.m r.h := by
     have := seen_eq (c := r.c) (k0 := r.mkt.key) (k1 := r.pfl.key) (j := j) (isa.trans ea.symm) (isb.trans eb.symm) hj
     rwa [eb] at this
@@ -316,14 +316,14 @@ theorem facts (r : Call) (done : r.Happened) : ∃ i l n', Facts r i l n' := by
     change (Rec.Leg.readBytesAt (x.acct Clear.pfl).data (Rec.Portfolio.placeOff j)).posPnl = _
     rw [isb]
   have low : 136 ≤ (Rec.Portfolio.placeOff j).toNat := by omega
-  have high : (Rec.Portfolio.placeOff j).toNat + 96 ≤ 904 := by omega
-  have room : (Rec.Portfolio.placeOff j).toNat + 96 < 2 ^ 64 := by omega
+  have high : (Rec.Portfolio.placeOff j).toNat + 104 ≤ 968 := by omega
+  have room : (Rec.Portfolio.placeOff j).toNat + 104 < 2 ^ 64 := by omega
   let header := (Rec.Portfolio.set [.capital new.capital, .totalLockedMm new.totalLocked, .totalMm new.totalMm,
     .totalIm new.totalIm]).words
   let place := (placeAfter (seenOf x j) .nil).words
   have words : (portfolioPuts (seenOf x j) new).words = header ++ place := rfl
   let mid := DslLifecycle.applyWordsBytes b.data header
-  have midSize : mid.size = 904 := by rw [DslLifecycle.applyWordsBytes_size, sb]
+  have midSize : mid.size = 968 := by rw [DslLifecycle.applyWordsBytes_size, sb]
   have newData : DslLifecycle.applyWordsBytes b.data (portfolioPuts (seenOf x j) new).words =
       DslLifecycle.applyWordsBytes mid place := by
     rw [words, DslLifecycle.applyWordsBytes_append]
@@ -332,7 +332,7 @@ theorem facts (r : Call) (done : r.Happened) : ∃ i l n', Facts r i l n' := by
       else (Rec.Leg.setAt (Rec.Portfolio.placeOff j) [.raw0 ((seenOf x j).word0 &&& ~~~((0xFF : UInt64) <<< 8)),
           .qty 0,
         .lockedMm 0, .cachedMm 0, .cachedIm 0]).words := rfl
-  have miss : ∀ o n : Nat, o + n ≤ (Rec.Portfolio.placeOff j).toNat ∨ (Rec.Portfolio.placeOff j).toNat + 96 ≤ o →
+  have miss : ∀ o n : Nat, o + n ≤ (Rec.Portfolio.placeOff j).toNat ∨ (Rec.Portfolio.placeOff j).toNat + 104 ≤ o →
       TypedRecord.Miss place o n := by
     intro o n out
     rw [placeWords]
@@ -462,7 +462,7 @@ theorem facts (r : Call) (done : r.Happened) : ∃ i l n', Facts r i l n' := by
   case places =>
     have target : Rec.Leg.readBytesAt mid (Rec.Portfolio.placeOff j) = Rec.Leg.readBytesAt b.data
         (Rec.Portfolio.placeOff j) := midLeg j hj
-    have jRoom : (Rec.Portfolio.placeOff j).toNat + 96 ≤ mid.size := by omega
+    have jRoom : (Rec.Portfolio.placeOff j).toNat + 104 ≤ mid.size := by omega
     refine ⟨fun k hk ne => ?_, fun paid => ?_, fun unpaid => ?_⟩
     · rw [legNew k hk, eb, positionIn_at _ (Nat.lt_trans hk (by decide))]
       have nat : (UInt64.ofNat k).toNat = k := UInt64.toNat_ofNat_of_lt' (Nat.lt_trans hk (by decide))

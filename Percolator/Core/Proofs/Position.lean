@@ -177,9 +177,9 @@ def isOpen (l : Rec.Leg) : Bool := l.active != 0 && l.side != SIDE_FLAT
 
 /-- Byte `off` of place `j`. -/
 private theorem placeOff {j : Nat} (hj : j < 8) {start off : UInt64}
-    (hs : start = Rec.Portfolio.placeOff (UInt64.ofNat j)) (ho : off.toNat < 96) :
-    (start + off).toNat = 136 + j * 96 + off.toNat := by
-  have h : start.toNat = 136 + j * 96 := by
+    (hs : start = Rec.Portfolio.placeOff (UInt64.ofNat j)) (ho : off.toNat < 104) :
+    (start + off).toNat = 136 + j * 104 + off.toNat := by
+  have h : start.toNat = 136 + j * 104 := by
     subst hs
     have hj8 : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by omega
     rcases hj8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -352,7 +352,7 @@ private theorem bound_bind {ι α β : Type} {l : Nat} {q : Query ι l α} {f : 
     (first : q.bounded x) (rest : ∀ a, (f a).bounded x) : (q >>= f).bounded x := ⟨first, fun a _ => rest a⟩
 
 private theorem positionReady_bounded {ι : Type} {l : Nat} {x : Inputs (Option ι)} {pfl : ι} {now start : UInt64}
-    (leg : ∀ (off : UInt64) (n : Nat), off.toNat + n ≤ 96 → 0 < n → Fits x (some pfl) (start + off) n)
+    (leg : ∀ (off : UInt64) (n : Nat), off.toNat + n ≤ 104 → 0 < n → Fits x (some pfl) (start + off) n)
     (mkt : ∀ (off : UInt64) (n : Nat), off.toNat + n ≤ Rec.Market.size.toNat → Fits x none off n) :
     (positionReady (l := l) pfl now start).bounded x := by
   unfold positionReady
@@ -377,12 +377,12 @@ private theorem placeReady_bounded {x : Inputs Unit} {now start : UInt64} {j : N
     (hs : start = Rec.Portfolio.placeOff (UInt64.ofNat j))
     (size : UInt64.ofNat (x.acct ()).data.size = Rec.Portfolio.accountSize) :
     (placeReady (l := 0) () now start).bounded x := by
-  have fit (off : UInt64) (n : Nat) (h : off.toNat + n ≤ 96) (pos : 0 < n) :
+  have fit (off : UInt64) (n : Nat) (h : off.toNat + n ≤ 104) (pos : 0 < n) :
       AccountRegion.fits (UInt64.ofNat (x.acct ()).data.size).toNat (start + off).toNat n := by
     rw [size]
     change (start + off).toNat + n ≤ _
     rw [placeOff hj hs (by omega)]
-    exact Nat.le_trans (by omega : _ ≤ 904) (by decide)
+    exact Nat.le_trans (by omega : _ ≤ 968) (by decide)
   refine bound_bind (fit _ _ (by decide) (by decide)) fun _ => bound_bind (fit _ _ (by decide) (by decide)) fun _ => ?_
   simp only [Query.branch]
   split

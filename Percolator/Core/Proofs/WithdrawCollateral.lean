@@ -30,10 +30,10 @@ theorem capital_legs {a : ByteArray} {v : UInt64} (j : Nat) :
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
   rcases hw with rfl | rfl
   · refine .inr ?_
-    change 104 + 8 ≤ 136 + j * 96
+    change 104 + 8 ≤ 136 + j * 104
     omega
   · refine .inr ?_
-    change 0 + 8 ≤ 136 + j * 96
+    change 0 + 8 ≤ 136 + j * 104
     omega
 
 theorem key_mem (d : Call) (i : Fin 7) : d.metas[i.val]'(Nat.lt_of_lt_of_le i.isLt d.enough) ∈ d.metas :=

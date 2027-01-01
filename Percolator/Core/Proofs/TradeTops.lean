@@ -57,7 +57,7 @@ theorem top_one {maker : Bool} {d₀ d d' : ByteArray} {s s' : Impl.TradeRecords
     let r := Impl.TradeFill.topUp (loose (freeOf maker s)) x
     s' = withFree maker s r.1.free ∧ Rows d₀ d' (A' ++ ⟨key, id, keep r.2⟩ :: B') ∧
       ∀ f g, Reads f g → sumRec f d' + (g x).toNat = sumRec f d + (g r.2).toNat := by
-  obtain ⟨j, lt, is⟩ := rows.each ⟨key, id, some x⟩ (List.mem_append_right _ List.mem_cons_self)
+  obtain ⟨j, lt, factor, is⟩ := rows.each ⟨key, id, some x⟩ (List.mem_append_right _ List.mem_cons_self)
   dsimp only at is
   unfold OfferCall.topOne at run
   rw [find_there rows.toGood lt is] at run
@@ -102,19 +102,19 @@ theorem top_one {maker : Bool} {d₀ d d' : ByteArray} {s s' : Impl.TradeRecords
   rw [is] at wrote
   have eq := Except.ok.inj run
   rw [recAt_eq] at eq
-  change (if Impl.TradeRecords.topUp.empty t = true then (List.range 96).foldl (fun d k => d.set! (136 + j * 96 + k) 0)
-    (OfferCall.put d (136 + j * 96) (.put Rec.Leg.lockedMmOff t.lock .nil)) else
-      OfferCall.put d (136 + j * 96) (.put Rec.Leg.lockedMmOff t.lock .nil), t.s) = _ at eq
+  change (if Impl.TradeRecords.topUp.empty t = true then (List.range 104).foldl (fun d k => d.set! (136 + j * 104 + k) 0)
+    (OfferCall.put d (136 + j * 104) (.put Rec.Leg.lockedMmOff t.lock .nil)) else
+      OfferCall.put d (136 + j * 104) (.put Rec.Leg.lockedMmOff t.lock .nil), t.s) = _ at eq
   have eq1 := congrArg Prod.fst eq
   have eq2 := congrArg Prod.snd eq
   dsimp only at eq1 eq2
   refine ⟨by rw [← eq2, t_is], ?_⟩
   have lock_is : t.lock = r.2.lock := by rw [t_is]
-  have record : locked (recordOf key id x) t.lock = recordOf key id r.2 := by
+  have record : locked (recordOf key id x factor) t.lock = recordOf key id r.2 factor := by
     rw [lock_is, shape]
     rfl
   rw [record] at wrote
-  have upd : Upd d d' j (leftOf key id (keep r.2)) := by
+  have upd : Upd d d' j (leftOf key id factor (keep r.2)) := by
     rw [← eq1]
     have longs : r.2.long = x.long ∧ r.2.short = x.short ∧ r.2.unpaid = x.unpaid := by
       rw [shape]

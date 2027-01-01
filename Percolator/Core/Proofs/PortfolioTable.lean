@@ -35,7 +35,7 @@ def written (l : Rec.Leg) (v : Written) : Rec.Leg :=
 def five (o : Nat) (v : Written) : Contract.Words :=
   Walk.shift o [(56, v.entryK), (64, v.unpaid), (72, v.mm), (80, v.im), (88, v.lock)]
 def zeros (o : Nat) : Contract.Words :=
-  Walk.shift o ((List.range 12).map fun k => (UInt64.ofNat (8 * k), 0))
+  Walk.shift o ((List.range 13).map fun k => (UInt64.ofNat (8 * k), 0))
 /-- All words that the call writes for one record. -/
 def row (o : Nat) (v : Written) : Contract.Words := five o v ++ if v.gone then zeros o else []
 
@@ -53,8 +53,8 @@ theorem five_places {o : Nat} (h : o < 2 ^ 32) (v : Written) :
   shift_places o h _ (by simp)
 
 theorem zeros_places {o : Nat} (h : o < 2 ^ 32) :
-    (zeros o).map (·.1.toNat) = (List.range 12).map fun k => 8 * k + o := by
-  have small : ∀ w ∈ (List.range 12).map fun k => ((UInt64.ofNat (8 * k), 0) : UInt64 × UInt64),
+    (zeros o).map (·.1.toNat) = (List.range 13).map fun k => 8 * k + o := by
+  have small : ∀ w ∈ (List.range 13).map fun k => ((UInt64.ofNat (8 * k), 0) : UInt64 × UInt64),
       w.1.toNat < 2 ^ 32 := by decide
   refine (shift_places o h _ small).trans ?_
   rw [List.map_map]
@@ -70,7 +70,7 @@ theorem zeros_zero {o : Nat} : ∀ w ∈ zeros o, w.2 = 0 := fun w m => by
 
 /-- The words of a record stay inside it. -/
 theorem row_inside {o : Nat} (h : o < 2 ^ 32) (v : Written) :
-    ∀ w ∈ row o v, o ≤ w.1.toNat ∧ w.1.toNat + 8 ≤ o + 96 := by
+    ∀ w ∈ row o v, o ≤ w.1.toNat ∧ w.1.toNat + 8 ≤ o + 104 := by
   intro w m
   rcases List.mem_append.mp m with m | m
   · have := five_places h v ▸ List.mem_map.mpr ⟨w, m, rfl⟩
@@ -103,8 +103,8 @@ theorem byte_zero {ws : Contract.Words} (zero : ∀ w ∈ ws, w.2 = 0) {i : Nat}
         rfl
       · exact absurd ⟨x, m, here⟩ later
 
-theorem leg_zero {d : ByteArray} {o : Nat} (h : ∀ i < 96, byteArrayRead d (o + i) = 0) : legFrom d o = noPosition := by
-  have word (i : Nat) (hi : i + 8 ≤ 96) : byteArrayReadU64 d (o + i) = 0 := by
+theorem leg_zero {d : ByteArray} {o : Nat} (h : ∀ i < 104, byteArrayRead d (o + i) = 0) : legFrom d o = noPosition := by
+  have word (i : Nat) (hi : i + 8 ≤ 104) : byteArrayReadU64 d (o + i) = 0 := by
     unfold byteArrayReadU64 byteArrayReadU32
     simp only [Nat.add_assoc]
     rw [h i (by omega), h (i + 1) (by omega), h (i + 2) (by omega), h (i + 3) (by omega), h (i + 4) (by omega),
@@ -129,10 +129,10 @@ theorem leg_zero {d : ByteArray} {o : Nat} (h : ∀ i < 96, byteArrayRead d (o +
   rw [Nat.add_zero] at first
   unfold legFrom
   rw [first, h 1 (by omega), pad, half, word 8 (by omega), key, word 48 (by omega),
-    word 56 (by omega), word 64 (by omega), word 72 (by omega), word 80 (by omega), word 88 (by omega)]
+    word 56 (by omega), word 64 (by omega), word 72 (by omega), word 80 (by omega), word 88 (by omega), word 96 (by omega)]
   rfl
 
-theorem leg_five {d : ByteArray} {o : Nat} (h : o < 2 ^ 32) (fits : o + 96 ≤ d.size) (v : Written) :
+theorem leg_five {d : ByteArray} {o : Nat} (h : o < 2 ^ 32) (fits : o + 104 ≤ d.size) (v : Written) :
     legFrom (put d (five o v)) o = { legFrom d o with
       entryK := v.entryK, posPnl := v.unpaid, cachedMm := v.mm, cachedIm := v.im, lockedMm := v.lock } := by
   have offs := five_places h v
@@ -154,44 +154,47 @@ theorem leg_five {d : ByteArray} {o : Nat} (h : o < 2 ^ 32) (fits : o + 96 ≤ d
         Nat.add_left_cancel_iff]
       rfl
   have first : byteArrayRead (put d (five o v)) o = byteArrayRead d o := byte_other (c 0 1 (by omega)) d
+  have far : Clear (five o v) (o + 96) 8 := clear_of offs fun a m => by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at m
+    omega
   unfold legFrom
   rw [first, byte_other (c 1 1 (by omega)), u16_other (c 2 2 (by omega)),
     u32_other (c 4 4 (by omega)), u64_other (c 8 8 (by omega)), key_other (c 16 32 (by omega)), u64_other (c 48 8
       (by omega)),
-    v_ 56 (by simp), v_ 64 (by simp), v_ 72 (by simp), v_ 80 (by simp), v_ 88 (by simp)]
+    v_ 56 (by simp), v_ 64 (by simp), v_ 72 (by simp), v_ 80 (by simp), v_ 88 (by simp), u64_other far]
   rfl
 
 /-- What the call leaves of the record `j`. -/
-theorem leg_row {d : ByteArray} {j : Nat} (hj : j < 8) (size : d.size = 904) (v : Written) :
-    positionIn (put d (row (136 + j * 96) v)) j = written (positionIn d j) v := by
+theorem leg_row {d : ByteArray} {j : Nat} (hj : j < 8) (size : d.size = 968) (v : Written) :
+    positionIn (put d (row (136 + j * 104) v)) j = written (positionIn d j) v := by
   rw [positionIn_eq, positionIn_eq]
-  have h : 136 + j * 96 < 2 ^ 32 := by omega
+  have h : 136 + j * 104 < 2 ^ 32 := by omega
   unfold row written
   rw [put_append]
   by_cases gone : v.gone = true
   · rw [ite_eq_left gone, ite_eq_left gone]
     refine leg_zero fun i lt => byte_zero zeros_zero (by rw [put_size]; omega) ?_
-    · have listed : 8 * (i / 8) + (136 + j * 96) ∈ (zeros (136 + j * 96)).map (·.1.toNat) := by
+    · have listed : 8 * (i / 8) + (136 + j * 104) ∈ (zeros (136 + j * 104)).map (·.1.toNat) := by
         rw [zeros_places h]
         exact List.mem_map.mpr ⟨i / 8, List.mem_range.mpr (by omega), rfl⟩
       obtain ⟨w, m, eq⟩ := List.mem_map.mp listed
       exact ⟨w, m, by omega⟩
   · rw [ite_eq_right gone, ite_eq_right gone]
     have five := leg_five h (d := d) (by omega) v
-    generalize 136 + j * 96 = o at *
+    generalize 136 + j * 104 = o at *
     exact five
 
 theorem leg_elsewhere {d : ByteArray} {j k : Nat} (hj : j < 8) (ne : k ≠ j) (v : Written) :
-    positionIn (put d (row (136 + j * 96) v)) k = positionIn d k := by
+    positionIn (put d (row (136 + j * 104) v)) k = positionIn d k := by
   rw [positionIn_eq, positionIn_eq]
   refine leg_other (fun w m => ?_) d
-  have := row_inside (o := 136 + j * 96) (by omega) v w m
+  have := row_inside (o := 136 + j * 104) (by omega) v w m
   omega
 
 theorem row_eq (j : Nat) (v : Written) :
     Walk.shift ((walk len chk dec comp words cap (markIf marks)).recAt j) ((placeWords v).words ++
       if v.gone then (List.range (Rec.Leg.size.toNat / 8)).map fun k => ((UInt64.ofNat (8 * k), 0) : UInt64 × UInt64)
-      else []) = row (136 + j * 96) v := by
+      else []) = row (136 + j * 104) v := by
   unfold row Walk.shift
   rw [List.map_append]
   cases v.gone <;> rfl
@@ -203,7 +206,7 @@ theorem applyWords_eq (d : ByteArray) (ws : Contract.Words) : DslLifecycle.apply
 
 /-- If a record in use reads the same after its turn, not a single byte has changed. -/
 theorem row_still {d : ByteArray} {j : Nat} (hj : j < 8) (used : (positionIn d j).active ≠ 0) {v : Written}
-    (same : written (positionIn d j) v = positionIn d j) : put d (row (136 + j * 96) v) = d := by
+    (same : written (positionIn d j) v = positionIn d j) : put d (row (136 + j * 104) v) = d := by
   unfold written at same
   split at same
   · rw [← same] at used
@@ -213,8 +216,8 @@ theorem row_still {d : ByteArray} {j : Nat} (hj : j < 8) (used : (positionIn d j
     rw [ite_eq_right kept, List.append_nil]
     rw [positionIn_eq] at same
     refine put_still fun w m => ?_
-    have small : 136 + j * 96 < 2 ^ 32 := by omega
-    generalize 136 + j * 96 = o at *
+    have small : 136 + j * 104 < 2 ^ 32 := by omega
+    generalize 136 + j * 104 = o at *
     have at_ (k : UInt64) (hk : k.toNat < 2 ^ 32) : (k + UInt64.ofNat o).toNat = o + k.toNat := by
       rw [UInt64.toNat_add, UInt64.toNat_ofNat_of_lt' (show _ < 2 ^ 64 by omega), Nat.mod_eq_of_lt (by omega),
         Nat.add_comm]
@@ -244,10 +247,10 @@ theorem TurnOf.same {t u : ByteArray} {e : TrailEntry} {s : State} {j : Nat} {v 
 
 abbrev stateAfter (v : Written) : State := ⟨v.free, v.debt, v.spare, v.slot⟩
 
-theorem turn {g g' : Walk.Done} {e : TrailEntry} (size : g.table.size = 904)
+theorem turn {g g' : Walk.Done} {e : TrailEntry} (size : g.table.size = 968)
     (h : (walk len chk dec comp words cap (markIf marks)).writeStep g e = .ok g') :
     ∃ j v, TurnOf comp g.table e g.state j v ∧ g'.state = stateAfter v ∧
-      g'.table = put g.table (row (136 + j * 96) v) ∧ g'.head = g.head ++ row (136 + j * 96) v ∧
+      g'.table = put g.table (row (136 + j * 104) v) ∧ g'.head = g.head ++ row (136 + j * 104) v ∧
       positionIn g'.table j = written (positionIn g.table j) v ∧ ∀ k ≠ j, positionIn g'.table k = positionIn g.table
         k := by
   unfold Walk.writeStep at h
@@ -261,10 +264,10 @@ theorem turn {g g' : Walk.Done} {e : TrailEntry} (size : g.table.size = 904)
   rw [recMarket_eq] at key
   have both := row_eq (cap := cap) (marks := marks) (len := len) (chk := chk) (dec := dec) (comp := comp) (words :=
       words) j v
-  have table : g'.table = put g.table (row (136 + j * 96) v) := by
+  have table : g'.table = put g.table (row (136 + j * 104) v) := by
     cases h
     exact (applyWords_eq _ _).trans (congrArg (put g.table) both)
-  have head : g'.head = g.head ++ row (136 + j * 96) v := by
+  have head : g'.head = g.head ++ row (136 + j * 104) v := by
     cases h
     exact congrArg (g.head ++ ·) both
   have state : g'.state = stateAfter v := by
@@ -291,14 +294,14 @@ structure Turned (comp : State → Seen → Place → Scalar Written) (g g' : Wa
     (state : Nat → State) (js : Nat → Nat) : Prop where
   first : state 0 = g.state
   last : state es.length = g'.state
-  size : g'.table.size = 904
+  size : g'.table.size = 968
   words : ∃ h, g'.head = g.head ++ h ∧ g'.table = put g.table h ∧ Clear h 0 136
   each : ∀ (p : Nat) (lt : p < es.length), ∃ v, TurnOf comp g.table es[p] (state p) (js p) v ∧
     state (p + 1) = stateAfter v ∧ positionIn g'.table (js p) = written (positionIn g.table (js p)) v
   others : ∀ k, (∀ p < es.length, js p ≠ k) → positionIn g'.table k = positionIn g.table k
   still : (∀ p < es.length, positionIn g'.table (js p) = positionIn g.table (js p)) → g'.table = g.table
 
-theorem turned : ∀ (es : List TrailEntry) {g g' : Walk.Done}, g.table.size = 904 → (es.map (·.key)).Nodup →
+theorem turned : ∀ (es : List TrailEntry) {g g' : Walk.Done}, g.table.size = 968 → (es.map (·.key)).Nodup →
     es.foldlM (walk len chk dec comp words cap (markIf marks)).writeStep g = .ok g' → ∃ state js,
         Turned comp g g' es state js
   | [], g, _, size, _, h => by
@@ -310,7 +313,7 @@ theorem turned : ∀ (es : List TrailEntry) {g g' : Walk.Done}, g.table.size = 9
     obtain ⟨g1, one, rest⟩ := ok_bind h
     rw [List.map_cons, List.nodup_cons] at once
     obtain ⟨j, v, here, next, table, head, legJ, legK⟩ := turn size one
-    have size1 : g1.table.size = 904 := by rw [table, put_size, size]
+    have size1 : g1.table.size = 968 := by rw [table, put_size, size]
     obtain ⟨state, js, first, last, size', ⟨ws, isHead, isTable, clear⟩, each, others, still⟩ :=
       turned es size1 once.2 rest
     have apart (p : Nat) (lt : p < es.length) : js p ≠ j := fun same => by
@@ -321,10 +324,10 @@ theorem turned : ∀ (es : List TrailEntry) {g g' : Walk.Done}, g.table.size = 9
       exact once.1 (here.market.symm.trans (not_again used market) ▸ List.mem_map.mpr ⟨_, List.getElem_mem lt, rfl⟩)
     refine ⟨fun n => n.casesOn g.state state, fun n => n.casesOn j js, rfl, last, size', ?_, fun p lt => ?_,
       fun k no => ?_, fun same => ?_⟩
-    · refine ⟨row (136 + j * 96) v ++ ws, by rw [isHead, head, List.append_assoc], by rw [isTable, table, put_append],
+    · refine ⟨row (136 + j * 104) v ++ ws, by rw [isHead, head, List.append_assoc], by rw [isTable, table, put_append],
         fun w m => ?_⟩
       rcases List.mem_append.mp m with m | m
-      · have := row_inside (o := 136 + j * 96) (by have := here.inside; omega) v w m
+      · have := row_inside (o := 136 + j * 104) (by have := here.inside; omega) v w m
         omega
       · exact clear w m
     · cases p with
@@ -356,20 +359,20 @@ theorem sum_ok {l : List Nat} {v : UInt64}
     exact UInt64.toNat_ofNat_of_lt' small
   · cases h
 
-theorem header_words {d : ByteArray} (size : d.size = 904) (free locked mm im : UInt64) :
+theorem header_words {d : ByteArray} (size : d.size = 968) (free locked mm im : UInt64) :
     Rec.Portfolio.readBytes (put d [(104, free), (112, locked), (120, mm), (128, im)]) =
       { Rec.Portfolio.readBytes d with capital := free, totalLockedMm := locked, totalMm := mm, totalIm := im } := by
   have offs : ([(104, free), (112, locked), (120, mm), (128, im)] : Contract.Words).map (·.1.toNat) =
     [104, 112, 120, 128] := rfl
   have c (o m : Nat) (h : ∀ a ∈ [104, 112, 120, 128], o + m ≤ a ∨ a + 8 ≤ o) := clear_of offs h
-  have v (o : Nat) (h : (∀ a ∈ [104, 112, 120, 128], a = o ∨ o + 8 ≤ a ∨ a + 8 ≤ o) ∧ o + 8 ≤ 904) :=
+  have v (o : Nat) (h : (∀ a ∈ [104, 112, 120, 128], a = o ∨ o + 8 ≤ a ∨ a + 8 ≤ o) ∧ o + 8 ≤ 968) :=
     u64_put (apart_of offs h.1) (size ▸ h.2)
   svm_struct_congr
     [u32_other (c 4 4 (by decide)) d, key_other (c 8 32 (by decide)) d, key_other (c 40 32 (by decide)) d,
       key_other (c 72 32 (by decide)) d, v 104 (by decide), v 112 (by decide), v 120 (by decide), v 128 (by decide)]
 
 /-- The same with the mark in front. -/
-theorem header_marked {d : ByteArray} (size : d.size = 904) (b : Bool) (free locked mm im : UInt64) :
+theorem header_marked {d : ByteArray} (size : d.size = 968) (b : Bool) (free locked mm im : UInt64) :
     Rec.Portfolio.readBytes (put d (markWords b ++ [(104, free), (112, locked), (120, mm), (128, im)])) =
       { Rec.Portfolio.readBytes d with
         bankrupt := if b then 1 else (Rec.Portfolio.readBytes d).bankrupt
@@ -379,7 +382,7 @@ theorem header_marked {d : ByteArray} (size : d.size = 904) (b : Bool) (free loc
   have offs : (markWords true ++ [(104, free), (112, locked), (120, mm), (128, im)] : Contract.Words).map (·.1.toNat) =
     [0, 104, 112, 120, 128] := rfl
   have c (o m : Nat) (h : ∀ a ∈ [0, 104, 112, 120, 128], o + m ≤ a ∨ a + 8 ≤ o) := clear_of offs h
-  have v (o : Nat) (h : (∀ a ∈ [0, 104, 112, 120, 128], a = o ∨ o + 8 ≤ a ∨ a + 8 ≤ o) ∧ o + 8 ≤ 904) :=
+  have v (o : Nat) (h : (∀ a ∈ [0, 104, 112, 120, 128], a = o ∨ o + 8 ≤ a ∨ a + 8 ≤ o) ∧ o + 8 ≤ 968) :=
     u64_put (apart_of offs h.1) (size ▸ h.2)
   have word : byteArrayReadU64 (put d (markWords true ++ [(104, free), (112, locked), (120, mm), (128, im)])) 0 =
       Rec.Portfolio.bankruptWord := v 0 (by decide)
@@ -402,7 +405,7 @@ theorem header_other {ws : Contract.Words} (h : Clear ws 0 136) (d : ByteArray) 
 structure After (comp : State → Seen → Place → Scalar Written) (cap : State → UInt64) (marks : State → Bool)
     (passed : List (AttemptAccount Rec.Market))
     (t t' : ByteArray) (state : Nat → State) (js : Nat → Nat) : Prop where
-  size : t'.size = 904
+  size : t'.size = 968
   marker : byteArrayReadU32 t' 0 = byteArrayReadU32 t 0
   each : ∀ (p : Nat) (lt : p < passed.length), js p < 8 ∧ (positionIn t (js p)).active ≠ 0 ∧
     (positionIn t (js p)).market = passed[p].key ∧ ∃ v,
@@ -429,7 +432,7 @@ theorem table_after (wf : (walk len chk dec comp words cap (markIf marks)).WellF
   obtain ⟨facts, -⟩ := facts wf d ran
   obtain ⟨out, saw, -, evaluated, wrote, keys, olds, once, -⟩ := (walk len chk dec comp words cap (markIf
       marks)).attempt wf d ran
-  have size : (tableOf d).size = 904 := facts.pfl.2.1
+  have size : (tableOf d).size = 968 := facts.pfl.2.1
   have after := eval_afterChecks evaluated
   rw [saw.acct, ← d.key_eq saw] at after
   unfold afterChecks at after

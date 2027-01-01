@@ -23,7 +23,7 @@ variable {n : Nat} {len : UInt64} {la ll : Nat} {α M P L A γ σ o ρ τ φ π 
 
 /-- What the three have in common: the numbers of a market, of a position, and of a portfolio's header are written, and
     nothing else. -/
-structure Plain (h : OfferCall n len la 96 (Rec.Market.size.toNat) ll α M P L A γ σ o ρ τ φ π μ κ) (a b : Fin n) : Prop where
+structure Plain (h : OfferCall n len la 104 (Rec.Market.size.toNat) ll α M P L A γ σ o ρ τ φ π μ κ) (a b : Fin n) : Prop where
   taker : h.reads.taker = holdings a
   maker : h.reads.maker = holdings b
   market : ∀ r, ∃ m, h.perAnswer.marketWords r = bookWords m
@@ -31,7 +31,7 @@ structure Plain (h : OfferCall n len la 96 (Rec.Market.size.toNat) ll α M P L A
   top : ∀ u, h.atEnd.topUp = some u → ∀ v, (∃ l, u.words v = .put Rec.Leg.lockedMmOff l .nil) ∨ u.words v = .nil
   head : ∀ v, (∃ p, h.atEnd.takerHead v = headWords p) ∧ ∃ p, h.atEnd.makerHead v = headWords p
 
-variable {h : OfferCall n len la 96 (Rec.Market.size.toNat) ll α M P L A γ σ o ρ τ φ π μ κ} {a b : Fin n}
+variable {h : OfferCall n len la 104 (Rec.Market.size.toNat) ll α M P L A γ σ o ρ τ φ π μ κ} {a b : Fin n}
 
 /-- The table `t` as the program changes it: the header stays. -/
 def Low (d d' : ByteArray) : Prop := d'.size = d.size ∧ ∀ i < 136, byteArrayRead d' i = byteArrayRead d i
@@ -44,11 +44,11 @@ private theorem low_of {d d' : ByteArray} {j : Nat} {l : Rec.Leg} (upd : Upd d d
 private theorem Low.refl (d : ByteArray) : Low d d := ⟨rfl, fun _ _ => rfl⟩
 
 /-- A passed market that is traded, and what is written into it. -/
-def Market (h : OfferCall n len la 96 (Rec.Market.size.toNat) ll α M P L A γ σ o ρ τ φ π μ κ) (x : Query.Inputs (Fin n))
+def Market (h : OfferCall n len la 104 (Rec.Market.size.toNat) ll α M P L A γ σ o ρ τ φ π μ κ) (x : Query.Inputs (Fin n))
     (p : Pubkey × ByteArray) : Prop :=
   ∃ q ∈ x.rest.zipIdx, h.traded x q.2 = true ∧ q.1.key = p.1 ∧ SameNames q.1.acct.data p.2
 
-private theorem placed {d t : ByteArray} (size : d.size = 904) {i : Fin n} {id : UInt64} {key : Pubkey} {j : Nat}
+private theorem placed {d t : ByteArray} (size : d.size = 968) {i : Fin n} {id : UInt64} {key : Pubkey} {j : Nat}
     (ok : h.place (holdings i) d id key = .ok (j, t)) : j < 8 ∧ Low d t := by
   rcases TradeTable.placed size ok with ⟨found, rfl⟩ | ⟨-, lt, -, upd⟩
   · exact ⟨(TradeTable.find_some found).1, .refl _⟩
@@ -56,7 +56,7 @@ private theorem placed {d t : ByteArray} (size : d.size = 904) {i : Fin n} {id :
 
 private theorem steps (plain : Plain h a b) {x y : Query.Inputs (Fin n)} {g : γ} :
     ∀ {l : List (TrailEntry × Nat)} {d d' : OfferCall.Done σ}, (∀ a ∈ l, a ∈ x.rest.zipIdx) →
-      d.taker.size = 904 → d.maker.size = 904 → (∀ p ∈ d.markets, Market h x p) →
+      d.taker.size = 968 → d.maker.size = 968 → (∀ p ∈ d.markets, Market h x p) →
       l.foldlM (h.stepOne x y g) d = .ok d' →
       Low d.taker d'.taker ∧ Low d.maker d'.maker ∧ ∀ p ∈ d'.markets, Market h x p
   | [], _, _, _, _, _, had, ran => by
@@ -94,8 +94,8 @@ private theorem steps (plain : Plain h a b) {x y : Query.Inputs (Fin n)} {g : γ
         exact names_put (TradeCamePut.clear (TradeCamePut.bookOffs book) 8 96 (by decide))) rest
     exact ⟨putT.trans restT, putM.trans restM, markets⟩
 
-private theorem top_one (plain : Plain h a b) {u : TopUp 96 σ π τ} (is : h.atEnd.topUp = some u) {maker : Bool}
-    {i : Fin n} {d d' : ByteArray} {s s' : σ} {id : UInt64} {key : Pubkey} (size : d.size = 904)
+private theorem top_one (plain : Plain h a b) {u : TopUp 104 σ π τ} (is : h.atEnd.topUp = some u) {maker : Bool}
+    {i : Fin n} {d d' : ByteArray} {s s' : σ} {id : UInt64} {key : Pubkey} (size : d.size = 968)
     (ok : h.topOne u maker (holdings i) d s id key = .ok (d', s')) : Low d d' := by
   unfold OfferCall.topOne at ok
   obtain ⟨found, look, ok⟩ := ok_bind ok
@@ -117,9 +117,9 @@ private theorem top_one (plain : Plain h a b) {u : TopUp 96 σ π τ} (is : h.at
     · exact first.trans (low_of (TradeTable.erased (first.1.trans size) lt))
     · exact first
 
-private theorem tops (plain : Plain h a b) {u : TopUp 96 σ π τ} (is : h.atEnd.topUp = some u)
+private theorem tops (plain : Plain h a b) {u : TopUp 104 σ π τ} (is : h.atEnd.topUp = some u)
     {x : Query.Inputs (Fin n)} : ∀ {l : List (TrailEntry × Nat)} {d d' : OfferCall.Done σ},
-      d.taker.size = 904 → d.maker.size = 904 → l.foldlM (h.topBoth u x) d = .ok d' →
+      d.taker.size = 968 → d.maker.size = 968 → l.foldlM (h.topBoth u x) d = .ok d' →
       Low d.taker d'.taker ∧ Low d.maker d'.maker ∧ d'.markets = d.markets
   | [], _, _, _, _, ran => by
     cases ran
@@ -150,7 +150,7 @@ private theorem headed {d t : ByteArray} (low : Low d t) (p : Impl.TradeFill.Pur
 
 /-- Everything that is written is one of the two portfolios or a traded market, and it still names its DEX. -/
 theorem written (plain : Plain h a b) {x y : Query.Inputs (Fin n)} {c : OfferCall.Asked α σ} {g : γ}
-    {out : List (Pubkey × ByteArray)} (sizeT : (x.acct a).data.size = 904) (sizeM : (x.acct b).data.size = 904)
+    {out : List (Pubkey × ByteArray)} (sizeT : (x.acct a).data.size = 968) (sizeM : (x.acct b).data.size = 968)
     (ran : h.after x y c g = .ok out) : ∀ p ∈ out,
       p.1 = x.key a ∧ SameNames (x.acct a).data p.2 ∨ p.1 = x.key b ∧ SameNames (x.acct b).data p.2 ∨ Market h x p := by
   have tail : ∀ d : OfferCall.Done σ, Low (x.acct a).data d.taker → Low (x.acct b).data d.maker →

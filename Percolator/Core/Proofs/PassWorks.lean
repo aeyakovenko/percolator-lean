@@ -82,7 +82,7 @@ theorem find_works {d : ByteArray} {id : UInt64} {key : Pubkey} (named : Named d
 theorem place_works {d₀ d : ByteArray} {rows : List Row} (rs : Rows d₀ d rows) {id : UInt64} {key : Pubkey}
     (new : id ∉ rows.map (·.id)) (named : Named d₀ id key) (room : usedIn d + takes d₀ id ≤ 8) :
     ∃ j t, h.place (holdings a) d id key = .ok (j, t) ∧
-      ∀ y, usedIn (OfferCall.put t (136 + j * 96) (positionWords y)) = usedIn d + takes d₀ id := by
+      ∀ y, usedIn (OfferCall.put t (136 + j * 104) (positionWords y)) = usedIn d + takes d₀ id := by
   have namedNow : Named d id key := fun j lt used is => by
     have same := rs.rest j lt used (by rwa [is])
     rw [← same] at used is ⊢
@@ -114,13 +114,13 @@ theorem place_works {d₀ d : ByteArray} {rows : List Row} (rs : Rows d₀ d row
   · obtain ⟨lt, used, is, of⟩ := find_some found
     have wrote := put_position rs.size lt y
     rw [filled_same is of] at wrote
-    have := used_upd wrote lt (recordOf_used key id y)
+    have := used_upd wrote lt (recordOf_used key id y _)
     rw [ite_eq_right used] at this
     rw [takes, ite_eq_left ((Rows.holds_iff rs new).mp ⟨j, lt, used, is⟩)]
     omega
   · have two := put_position (upd.size.trans rs.size) lt y
     rw [upd.now, rs.free j lt free] at two
-    have := used_upd (upd.trans two) lt (recordOf_used key id y)
+    have := used_upd (upd.trans two) lt (recordOf_used key id y _)
     rw [ite_eq_left free] at this
     have no : ¬ Holds d₀ id := fun held => by
       obtain ⟨j, lt, used, is⟩ := (Rows.holds_iff rs new).mpr held
@@ -223,8 +223,8 @@ theorem steps_work (is : IsTrade h a b Good) (runs : ∀ slot, Runs (Good slot) 
       obtain ⟨seenB, -⟩ := rb.fill goodM now.2 placeB
       obtain ⟨r, stepped⟩ := step d.state g _ _ _ _ _ _ well fits.first
       have run : h.stepOne x y g d (z.e, z.i) = .ok
-          { taker := OfferCall.put t (136 + j * 96) (h.perAnswer.takerWords r)
-            maker := OfferCall.put m (136 + k * 96) (h.perAnswer.makerWords r)
+          { taker := OfferCall.put t (136 + j * 104) (h.perAnswer.takerWords r)
+            maker := OfferCall.put m (136 + k * 104) (h.perAnswer.makerWords r)
             markets := d.markets ++ [(z.e.key, OfferCall.put z.e.acct.data 0 (h.perAnswer.marketWords r))]
             used := d.used + 1, state := h.perAnswer.next r } := by
         unfold OfferCall.stepOne
@@ -262,7 +262,7 @@ theorem steps_work (is : IsTrade h a b Good) (runs : ∀ slot, Runs (Good slot) 
 theorem top_works {maker : Bool} {d₀ d : ByteArray} {rows : List Row} (rs : Rows d₀ d rows) {key : Pubkey}
     {id : UInt64} {x : Position} (mem : (⟨key, id, some x⟩ : Row) ∈ rows) (s : St) :
     ∃ r, h.topOne Impl.TradeRecords.topUp maker (holdings a) d s id key = .ok r := by
-  obtain ⟨j, lt, is⟩ := rs.each _ mem
+  obtain ⟨j, lt, factor_, is⟩ := rs.each _ mem
   unfold OfferCall.topOne
   rw [find_there rs.toGood lt is]
   exact ⟨_, rfl⟩

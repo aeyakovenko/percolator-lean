@@ -23,8 +23,8 @@ def examplePortfolio (isOpen : Bool) : ChainAcct :=
       [1, SIDE_LONG] ++ List.replicate 14 0 ++ pubkeyToBytes abiWMktKey ++
       -- units, value index, unpaid gain, both margins, lock
       u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ u64ToLeBytes 0 ++ u64ToLeBytes 280_000 ++
-      u64ToLeBytes 500_000 ++ u64ToLeBytes 280_000 ++ List.replicate 672 0
-    else List.replicate 792 0)⟩⟩, false⟩
+      u64ToLeBytes 500_000 ++ u64ToLeBytes 280_000 ++ List.replicate 736 0
+    else List.replicate 856 0)⟩⟩, false⟩
 
 /-- An active market with one contract on each side, at a price of $1, 50% initial and 28% maintenance margin. -/
 def exampleMarket : ChainAcct :=
@@ -38,7 +38,7 @@ def exampleMarket : ChainAcct :=
     u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++ u64ToLeBytes 1_000_000 ++
     u64ToLeBytes 2 ++ List.replicate 80 0 ++
     -- the slot of the premium, and no funding owed
-    u64ToLeBytes 0 ++ u64ToLeBytes PREM_ZERO ++ List.replicate 16 0⟩⟩, false⟩
+    u64ToLeBytes 0 ++ u64ToLeBytes PREM_ZERO ++ List.replicate 40 0⟩⟩, false⟩
 
 /-- 300,000 of free money, alone or with an open position. -/
 def exampleChain (isOpen : Bool) : Chain :=

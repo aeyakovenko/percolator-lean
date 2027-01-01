@@ -20,9 +20,9 @@ open Percolator.Core.Audit.Positions
 variable {w w' : World}
 
 /-- No account is longer than a portfolio. -/
-def Small (w : World) : Prop := ∀ a ∈ allAccounts w, a.data.size ≤ 904
+def Small (w : World) : Prop := ∀ a ∈ allAccounts w, a.data.size ≤ 968
 
-theorem size_le (small : Small w) (k : Pubkey) : ((chain w).acctOrEmpty k).data.size ≤ 904 := by
+theorem size_le (small : Small w) (k : Pubkey) : ((chain w).acctOrEmpty k).data.size ≤ 968 := by
   by_cases in_ : k ∈ keys
   · obtain ⟨a, member, rfl⟩ := exists_of (w := w) in_
     rw [holds member]
