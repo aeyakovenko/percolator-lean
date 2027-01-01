@@ -796,7 +796,7 @@ theorem price_won_nothing (d : Price) (ok : d.ok) (dex k : Pubkey) (sane : Sane 
       show marketAt d.c d.mkt.key = d.mkt.before from rfl]
     have sides : SIDE_LONG ≠ SIDE_SHORT ∧ SIDE_FLAT ≠ SIDE_LONG ∧ SIDE_FLAT ≠ SIDE_SHORT := by decide
     have written_ : l.side ≠ SIDE_FLAT → l.factor.toNat = Audit.FACTOR_ONE := fun some =>
-      (held_ was).1 p mine l (List.mem_filter.mpr ⟨own, decide_eq_true some⟩) at_
+      ((held_ was).1 p mine l (List.mem_filter.mpr ⟨own, decide_eq_true some⟩) at_).1
     rcases facts.2.2.2.1 with side | side | side
     · have zero : l.qty = 0 := facts.2.2.2.2.1.mp side
       have no : l.side ≠ SIDE_LONG ∧ l.side ≠ SIDE_SHORT := by

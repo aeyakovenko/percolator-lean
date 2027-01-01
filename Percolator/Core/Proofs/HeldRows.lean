@@ -1,4 +1,6 @@
+import Percolator.Core.Proofs.HeldClear
 import Percolator.Core.Proofs.HeldHistory
+import Percolator.Core.Proofs.InitDex
 import Percolator.Core.Proofs.WithdrawSane
 
 /-!
@@ -98,6 +100,25 @@ theorem withdraw_still (d : Audit.Withdraw.Call) (ok : d.ok) (dex k : Pubkey) : 
 theorem withdraw_heldStep : HeldOpStep IxOp.withdrawCollateral :=
   held_of_still Percolator.Core.itself fun d ok dex k _ =>
     withdraw_still { d with enough := Proofs.Withdraw.atLeast d ok } ok dex k
+
+open Percolator.Core.Audit.InitDex in
+theorem initDex_still (d : Audit.InitDex.Call) (ok : d.ok) (dex k : Pubkey) : Still d.c d.after d.pid dex k := by
+  refine ⟨fun is => ?_, fun a => ?_⟩
+  · rcases Proofs.InitDex.untouched d ok k with same | ⟨-, now⟩
+    · exact Counts.unchanged same is
+    · exact absurd is.2.1 now.not_record.1
+  rcases Proofs.InitDex.untouched d ok a with same | ⟨before, now⟩
+  · exact Keeps.unchanged same
+  · exact ⟨fun was => absurd was.2.1 before.not_record.2, fun is => absurd is.2.1 now.not_record.2⟩
+
+theorem initDex_heldStep : HeldOpStep IxOp.initDex :=
+  held_of_still Percolator.Core.itself fun d ok dex k _ =>
+    initDex_still { d with enough := Nat.le_of_eq (Proofs.InitDex.exact_count d ok).symm } ok dex k
+
+theorem clear_heldStep : HeldOpStep IxOp.clearDeadLeg :=
+  held_of_handler Percolator.Core.itself fun d ok dex k sane old _ was =>
+    clear_held { d with enough := Nat.le_of_eq (Proofs.ClearPosition.exactCount d ok).symm } ⟨ok, sane _⟩ dex k
+      (sane dex) old was
 
 theorem deposit_held (kind : Audit.PayIn.Goal) : HeldOpStep kind.op :=
   held_of_still Percolator.Core.itself fun d ok dex k _ =>

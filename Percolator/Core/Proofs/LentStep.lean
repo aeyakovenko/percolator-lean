@@ -267,9 +267,11 @@ theorem Balanced.covers {c : Chain} {pid dex k : Pubkey} {w : Rat} (bal : Balanc
 
 /-! ## What `NothingWonWithoutABankruptcy` rests on -/
 
-/-- In a market that was never cut every contract has a holder, and every position is written at factor one. -/
+/-- In a market that was never cut every contract has a holder, and every position is written at factor one, in whole
+contracts. -/
 def Held (c : Chain) (pid dex k : Pubkey) : Prop := MarketOf c pid dex k →
-  (∀ p, PortfolioOf c pid dex p → ∀ l ∈ sided c p, l.market = k → l.factor.toNat = Audit.FACTOR_ONE) ∧
+  (∀ p, PortfolioOf c pid dex p → ∀ l ∈ sided c p, l.market = k →
+      l.factor.toNat = Audit.FACTOR_ONE ∧ Audit.PARTS ∣ l.qty.toNat) ∧
   ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf c pid dex p) →
     (∀ p, PortfolioOf c pid dex p → held c p k ≠ [] → p ∈ ps) →
     withoutHolder c ps k SIDE_LONG = 0 ∧ withoutHolder c ps k SIDE_SHORT = 0
