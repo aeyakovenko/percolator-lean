@@ -67,7 +67,7 @@ instance (t : Terms) : Decidable (Sound t) := by
   infer_instance
 
 theorem example_allowed : (exampleOf exampleTerms).Allowed := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ?_, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ⟨?_, ?_, ?_, ?_⟩, ?_, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
   case refine_2 =>
     unfold Attempt.Distinct
     decide +kernel
@@ -76,10 +76,16 @@ theorem example_allowed : (exampleOf exampleTerms).Allowed := by
   case refine_6 => exact List.mem_singleton.mpr rfl
   all_goals decide +kernel
 
+/-- The market's own key as the receiver of its rent is refused. -/
+theorem no_own_rent : ¬ (exampleOf { exampleTerms with rentTo := abiWMktKey }).ok := by
+  rw [works]
+  rintro ⟨_, _, _, _, _, _, _, _, _, _, _, _, rent⟩
+  exact rent (by decide +kernel)
+
 /-- One slot more than the limit of `maxStaleness` is refused. -/
 theorem too_long : ¬ (exampleOf { exampleTerms with maxStaleness := MAX_STALENESS + 1 }).ok := by
   rw [works]
-  rintro ⟨_, _, _, _, _, _, _, _, _, _, _, rules⟩
+  rintro ⟨_, _, _, _, _, _, _, _, _, _, _, rules, _⟩
   exact absurd rules (by decide +kernel)
 
 /-- A maintenance margin of 461 is the least for steps of 0.8% and a fee of 0.5%; 460 is refused. -/
@@ -90,6 +96,6 @@ theorem least_margin : Sound { exampleTerms with mmBps := 461 } ∧
 theorem exists_ : Example := ⟨_, (works _).mpr example_allowed⟩
 
 theorem promises : Promises := ⟨⟨works, exactlyFour⟩, exactlyAsAsked, marginCoversFiveMoves,
-  nothingElseChanges, exists_⟩
+  nothingElseChanges, rentHasSomewhereToGo, exists_⟩
 
 end Percolator.Core.Proofs.CreateMarket

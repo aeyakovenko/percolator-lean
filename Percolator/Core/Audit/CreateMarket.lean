@@ -76,7 +76,9 @@ def Call.Allowed (d : Call) : Prop :=
   IsRecord d.market.old d.pid Rec.Market.size 0 ∧
   -- the dex still has a number to give, and it is not 0
   0 < d.dex.before.nextMarketId ∧ d.dex.before.nextMarketId.toNat + 1 < 2 ^ 64 ∧
-  Sound d.terms
+  Sound d.terms ∧
+  -- the SOL of the market account cannot go to the account itself
+  d.terms.rentTo ≠ d.market.key
 
 /-- 1. Exactly these calls succeed. No other program is called, so nothing else can stop it. -/
 def Works : Prop := (∀ d : Call, d.ok ↔ d.Allowed) ∧ Call.ExactlyThisManyAccounts
@@ -110,7 +112,14 @@ def MarginCoversFiveMoves : Prop := ∀ d : Call, d.ok → MarginRule d.market.a
 def NothingElseChanges : Prop := ∀ d : Call, d.ok → d.OnlyChanges [d.dex.key, d.market.key] ∧ d.calls = [] ∧
   d.dex.OnlyDataChanges ∧ d.dex.after = { d.dex.before with nextMarketId := d.dex.before.nextMarketId + 1 }
 
-/-- 5. An example that must exist. -/
+/-- 5. **The market cannot block its own rent.** The key that gets the SOL back when the market is closed is not nobody
+    and not the market itself, and it never changes (`Never`). So `CloseMarket` (`OwnerOps`) can name two different
+    accounts. WARNING: nobody checks more than that. A key that Solana never lets a transaction write to, such as a
+    program's, keeps the rent locked. -/
+def RentHasSomewhereToGo : Prop := ∀ d : Call, d.ok →
+  d.market.after.rentTo ≠ Pubkey.zero ∧ d.market.after.rentTo ≠ d.market.key
+
+/-- 6. An example that must exist. -/
 def Example : Prop := ∃ d : Call, d.ok
 
 /-!
@@ -142,6 +151,6 @@ These are choices of the creator, and the program does not judge them:
 - `minMm` is the smallest margin of a position. A large one keeps small traders and small liquidators out.
 -/
 def Promises : Prop := Works ∧ ExactlyAsAsked ∧ MarginCoversFiveMoves ∧ NothingElseChanges ∧
-  Example
+  RentHasSomewhereToGo ∧ Example
 
 end Percolator.Core.Audit.CreateMarket

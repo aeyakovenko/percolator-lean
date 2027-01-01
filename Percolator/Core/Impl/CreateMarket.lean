@@ -24,7 +24,7 @@ structure Terms where
 structure Seen where
   terms : Terms
   number : UInt64
-  (dexKey oracleKey : Pubkey)
+  (dexKey oracleKey marketKey : Pubkey)
 
 /-- A share in parts of 10,000, rounded up. -/
 @[inline] def bpsUp (x : UInt64) : UInt64 := (x + 9999) / BPS_DEN
@@ -103,9 +103,11 @@ open Create in
       rentTo := ← argPubkey 177, minBankruptcyBufferBps := ← arg 209 }
     let number ← Dex.q.nextMarketId dex
     check (0 < number) PErr.invalidParams
-    return ⟨terms, number, ← readKey dex, ← readKey oracle⟩
+    return ⟨terms, number, ← readKey dex, ← readKey oracle, ← readKey market⟩
   compute  := fun s _ => do
     sound s.terms
+    -- the market cannot get its own SOL back: `CloseMarket` takes two different accounts
+    Scalar.require (!(s.terms.rentTo == s.marketKey)) PErr.invalidParams
     Scalar.add s.number 1
   fields   := fun i s now next =>
     if i = 0 then Dex.set [.nextMarketId next] else Rec.Market.init (marketOf s now)
