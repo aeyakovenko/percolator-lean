@@ -88,8 +88,9 @@ theorem sane_new {c c' : Chain} {pid dex new : Pubkey} (sane : Sane c pid dex)
       · exact (is.elim no.1 no.2.1).elim
 
 /-- The rules that Op 2 accepts are within the limits of the program. -/
-theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle : Pubkey) (numbered : number ≠ 0) :
-    Limits (marketOf ⟨t, number, dex, oracle⟩ now) := by
+theorem new_limits {t : Terms} (s : Sound t) (number now : UInt64) (dex oracle market : Pubkey)
+    (numbered : number ≠ 0) :
+    Limits (marketOf ⟨t, number, dex, oracle, market⟩ now) := by
   have mm := gap s
   obtain ⟨covers, one, im, -, move, -, -, least, minMm, -, -, fee, front, -, -, -, keys, -⟩ := s
   have front' := UInt64.le_iff_toNat_le.mp front
@@ -139,7 +140,7 @@ theorem keepsSane (d : Call) (ok : d.ok) (dex : Pubkey) (sane : Positions.Sane d
   refine sane_new sane fresh none_ ?_ (exactlyAsAsked d ok).2.1.1 (fun isDex => ?_) (fun k ne => ?_)
       (Percolator.DexSol.later d ok)
   · rw [show marketAt d.after d.market.key = _ from market_is d ok]
-    exact ⟨new_limits allowed.2.2.2.2.2.2.2.2.2.2.2 _ _ _ _
+    exact ⟨new_limits allowed.2.2.2.2.2.2.2.2.2.2.2.1 _ _ _ _ _
       (UInt64.pos_iff_ne_zero.mp allowed.2.2.2.2.2.2.2.2.2.1), Nat.zero_le _⟩
   · by_cases e : dex = d.dex.key
     · subst e
