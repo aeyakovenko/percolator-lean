@@ -128,7 +128,7 @@ abbrev crank (cpi : VerifyCpiHandler) (policy : CpiPolicyNested ewoPid cpi) : Cr
 
 theorem decides_here : (crank core core_policy).Decides decision := by
   refine ⟨⟨true, 110_000, 10⟩, ?_, ?_⟩
-  · feeds! ⟨true, true, 210, 210, 110_000, 10⟩
+  · feeds! ⟨true, true, 210, 210, 110_000, 10, false⟩
   · decide +kernel
 
 theorem ready : Ready startHere := by ready!

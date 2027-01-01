@@ -257,7 +257,7 @@ def crankLater : Crank := EwmaRuns.crankCall later FEED_CUSTOM crank_fits
 def decision : CrankOut := ⟨110_000, 110_000, 220⟩
 
 theorem crank_decides : crankLater.Decides decision :=
-  ⟨⟨true, 110_000, 10⟩, by feeds! ⟨true, true, 210, 210, 110_000, 10⟩, by decide +kernel⟩
+  ⟨⟨true, 110_000, 10⟩, by feeds! ⟨true, true, 210, 210, 110_000, 10, false⟩, by decide +kernel⟩
 
 theorem crank_ok : crankLater.ok := by
   have own : CanonicalBump (Audit.EwmaInit.seeds crankLater.oracle.key) crankLater.pid crankLater.authority.key
