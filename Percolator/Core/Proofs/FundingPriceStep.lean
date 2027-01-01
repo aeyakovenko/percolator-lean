@@ -13,40 +13,32 @@ open Percolator.Core.Audit.Cranks Percolator.Core.Audit.Positions
 open Percolator.Core.Audit.Headline (Uncut sideSign fundingTaken fundingOwedBy)
 
 /-- On a side that was not cut, the index moves by exactly the step. -/
-private theorem exact_uncut (d : Price) (wins : Bool) (raw k rem : UInt64) :
-    d.exact wins raw raw k rem / (max 1 raw.toNat : Nat) = k.toNat + (if wins then 1 else -1) * (d.step : Int) := by
-  have contracts : (if raw = 0 ∨ (wins ∧ raw < raw) then max 1 raw.toNat else raw.toNat) = max 1 raw.toNat := by
-    by_cases zero : raw = 0
-    · rw [ite_eq_left (.inl zero)]
-    · have pos : raw.toNat ≠ 0 := fun e => zero (UInt64.toNat_inj.mp e)
-      rw [ite_eq_right (not_or.mpr ⟨zero, fun h => UInt64.lt_irrefl _ h.2⟩)]
-      omega
+private theorem exact_uncut (d : Price) (wins : Bool) (factor k rem : UInt64) (uncut : factor.toNat = Audit.FACTOR_ONE)
+    (under : rem.toNat < Audit.FACTOR_ONE) :
+    d.exact wins factor k rem / (Audit.FACTOR_ONE : Int) = k.toNat + (if wins then 1 else -1) * (d.step : Int) := by
   unfold Price.exact
-  dsimp only
-  rw [contracts]
-  generalize units : max 1 raw.toNat = u
-  have pos : 0 < u := by omega
-  generalize left : min rem.toNat (u - 1) = r
-  have small : r < u := by omega
-  rw [show ((u * k.toNat + r : Nat) : Int) + (if wins then 1 else -1) * ((u * d.step : Nat) : Int) =
-      (r : Int) + (u : Int) * ((k.toNat : Int) + (if wins then 1 else -1) * (d.step : Int)) by
+  rw [uncut]
+  rw [show ((Audit.FACTOR_ONE * k.toNat + rem.toNat : Nat) : Int) +
+      (if wins then 1 else -1) * ((Audit.FACTOR_ONE * d.step : Nat) : Int) =
+      (rem.toNat : Int) + (Audit.FACTOR_ONE : Int) * ((k.toNat : Int) + (if wins then 1 else -1) * (d.step : Int)) by
     rw [Int.natCast_add, Int.natCast_mul, Int.natCast_mul, Int.mul_add, Int.mul_left_comm]
     omega,
-    Int.add_mul_ediv_left _ _ (by omega), Int.ediv_eq_zero_of_lt (by omega) (by omega), Int.zero_add]
+    Int.add_mul_ediv_left _ _ (by decide), Int.ediv_eq_zero_of_lt (by omega) (Int.ofNat_lt.mpr under), Int.zero_add]
 
-private theorem indexes (d : Price) (uncut : Uncut d.mkt.before) :
+private theorem indexes (d : Price) (lim : Limits d.mkt.before) (uncut : Uncut d.mkt.before) :
     d.kLong = d.mkt.before.kLong.toNat + d.gain ∧ d.kShort = d.mkt.before.kShort.toNat - d.gain := by
+  obtain ⟨-, -, -, -, -, underL, underS, -⟩ := lim
   have step : (d.step : Int) = if 0 ≤ d.gain then d.gain else -d.gain := by
     unfold Price.step
     split <;> omega
   constructor
   · unfold Price.kLong Price.long
     dsimp only
-    rw [uncut.1, exact_uncut, step]
+    rw [exact_uncut _ _ _ _ _ uncut.1 underL, step]
     by_cases h : 0 ≤ d.gain <;> simp [h] <;> omega
   · unfold Price.kShort Price.short
     dsimp only
-    rw [uncut.2, exact_uncut, step]
+    rw [exact_uncut _ _ _ _ _ uncut.2 underS, step]
     by_cases h : d.gain < 0
     · have g : ¬ 0 ≤ d.gain := by omega
       simp [h, g]
@@ -107,7 +99,7 @@ theorem price_keeps (d : Price) (lim : Limits d.mkt.before) (ok : d.ok) (uncut :
   have allowed := (Cranks.price_works d lim).mp ok
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, long0, short0, longFits, shortFits⟩ := allowed
   have top : Funding.top d.mkt.before ≤ 150000000000 := by
-    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, move, -⟩ := lim
+    obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, move, -⟩ := lim
     exact Proofs.FundingArith.top_le _ (UInt64.le_iff_toNat_le.mp move)
   -- what is left, as it is stored
   have leftMost : d.left.natAbs ≤ Funding.top d.mkt.before * (SLOTS_PER_8H.toNat * 10) := by
@@ -136,7 +128,7 @@ theorem price_keeps (d : Price) (lim : Limits d.mkt.before) (ok : d.ok) (uncut :
     change (((UInt64.ofNat (PREM_ZERO.toNat + d.left).toNat).toNat : Int) - PREM_ZERO.toNat) = d.left
     rw [UInt64.toNat_ofNat_of_lt' (by change _ < 2 ^ 64; omega)]
     omega
-  have newIndexes := indexes d uncut
+  have newIndexes := indexes d lim uncut
   have mark : d.mkt.after.markPrice = d.new := by rw [after]
   have newLong : (d.mkt.after.kLong.toNat : Int) = d.mkt.before.kLong.toNat + d.gain := by
     rw [after, ← newIndexes.1]

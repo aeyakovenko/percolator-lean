@@ -68,6 +68,7 @@ private theorem some_market (r : Rec.Market) : ∃ data : ByteArray, data.size =
 private def fresh : Rec.Market :=
   { (default : Rec.Market) with
     status := STATUS_ACTIVE, oracleAuth := key 12, crossMarginBufferAuth := key 13, marketId := 1, minMm := 1,
+    factorLong := Percolator.FACTOR_ONE, factorShort := Percolator.FACTOR_ONE,
     kLong := K_ZERO, kShort := K_ZERO, premiumEwma := PREM_ZERO, fundingOwed := PREM_ZERO }
 
 /-- One contract on each side at price 1000000, ten percent budget, funding up to 100. -/
@@ -76,23 +77,26 @@ private def held : Rec.Market :=
                holdersLong := 1,
                holdersShort := 1, fundingCfg := (100 : UInt64) <<< 32 }
 
-/-- `held`, with the long side cut to one contract of three units. -/
-private def cut : Rec.Market := { held with holdersLong := 3 }
+/-- `held`, with the long side cut to a third. -/
+private def cut : Rec.Market := { held with factorLong := 333333333333333333 }
 
 /-- `held`, with a premium that longs pay. -/
 private def dear : Rec.Market := { held with premiumEwma := PREM_ZERO + 1000000000 }
 
 private theorem fresh_limits : Limits fresh := by
   unfold Limits Lending
-  decide +kernel
+  repeat' apply And.intro
+  all_goals decide +kernel
 
 private theorem cut_limits : Limits cut := by
   unfold Limits Lending
-  decide +kernel
+  repeat' apply And.intro
+  all_goals decide +kernel
 
 private theorem dear_limits : Limits dear := by
   unfold Limits Lending
-  decide +kernel
+  repeat' apply And.intro
+  all_goals decide +kernel
 
 /-- The instruction that gives the price `p`. -/
 private def priceIx (p : UInt64) : ByteArray := ⟨(IxOp.updateOracle :: u64ToLeBytes p).toArray⟩
@@ -145,7 +149,7 @@ theorem price_examples_within : (∃ d : Price, Positions.Limits d.mkt.before �
   (∃ d : Price, Positions.Limits d.mkt.before ∧ d.ok ∧ ¬ d.empty ∧ d.funding ≠ 0) ∧
   -- a move and the same move back on a side that was cut, where something is left over
   (∃ d e : Price, Positions.Limits d.mkt.before ∧ Positions.Limits e.mkt.before ∧ d.ok ∧ e.ok ∧ e.gain = -d.gain ∧
-    e.mkt.before = d.mkt.after ∧ d.mkt.before.oiLong < d.mkt.before.holdersLong ∧
+    e.mkt.before = d.mkt.after ∧ d.mkt.before.factorLong.toNat < FACTOR_ONE ∧
     d.mkt.after.remLong ≠ d.mkt.before.remLong) ∧
   -- two updates against one, with something charged
   ∃ d e f : Price, Positions.Limits d.mkt.before ∧ d.ok ∧ e.ok ∧ f.ok ∧ ¬ d.empty ∧
@@ -175,7 +179,7 @@ theorem price_examples_within : (∃ d : Price, Positions.Limits d.mkt.before �
     decide
   have funding : paid.funding = 10694 := by numbers m2
   have charged : paid.took = 76996800000 := by numbers m2
-  -- a price down and up again, with one contract of three units
+  -- a price down and up again, on a side cut to a third
   obtain ⟨down, m3⟩ := made cut 77 999999 (by decide +kernel)
   have downOk : down.ok := accepted m3 cut_limits rfl rfl (by
     unfold Fits
@@ -184,11 +188,11 @@ theorem price_examples_within : (∃ d : Price, Positions.Limits d.mkt.before �
   have downLimits : Limits down.mkt.before := m3.before ▸ cut_limits
   have afterDown := (price_effect down downLimits downOk).1
   have values : down.left = 0 ∧ down.kLong.toNat = 4611686018427384570 ∧ down.kShort.toNat = 4611686018427397904 ∧
-      down.remLong.toNat = 2 ∧ down.remShort.toNat = 0 ∧ down.gain = -10000 := by
+      down.remLong.toNat = 666666666666670000 ∧ down.remShort.toNat = 0 ∧ down.gain = -10000 := by
     refine ⟨by numbers m3, by numbers m3, by numbers m3, by numbers m3, by numbers m3, by numbers m3⟩
   have upMarket : down.mkt.after = { cut with
       markPrice := 999999, lastOracleSlot := 77, kLong := 4611686018427384570, kShort := 4611686018427397904,
-      remLong := 2, remShort := 0 } := by
+      remLong := 666666666666670000, remShort := 0 } := by
     rw [afterDown, m3.before, m3.new, m3.slot, values.1, values.2.1, values.2.2.1, values.2.2.2.1,
       values.2.2.2.2.1]
     rfl
