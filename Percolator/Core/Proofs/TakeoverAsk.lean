@@ -263,7 +263,8 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
         s.readU64 (data + 288), s.readU64 (data + 264)⟩ s := rfl
     injection rowRun.symm.trans h
   have posRun : ∀ x : Ptr, position.run x s = .ok (positionOf (s.readU64 (x + 0)) (s.readU64 (x + 48))
-      (s.readU64 (x + 96)) (s.readU64 (x + 56)) (s.readU64 (x + 64)) (s.readU64 (x + 72)) (s.readU64 (x + 80)) (s.readU64 (x + 88))) s := fun _ => rfl
+      (s.readU64 (x + 96)) (s.readU64 (x + 56)) (s.readU64 (x + 64)) (s.readU64 (x + 72)) (s.readU64 (x + 80))
+          (s.readU64 (x + 88))) s := fun _ => rfl
   have pIs : p = positionOf (s.readU64 (pt + 0)) (s.readU64 (pt + 48)) (s.readU64 (pt + 96)) (s.readU64 (pt + 56))
       (s.readU64 (pt + 64))
       (s.readU64 (pt + 72)) (s.readU64 (pt + 80)) (s.readU64 (pt + 88)) := by
@@ -436,6 +437,7 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
 /-- **The first pass is what `look` says.** -/
 theorem askWork_is : Ask.AskWorks call 960 askWork :=
   fun run legPtr data pt pm o st a leg row p q s on low high legAbove dataAbove ptAt pmAt reads =>
-    askWork_works run legPtr data pt pm o st a leg row p q s on low high legAbove ⟨dataAbove.1, Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) dataAbove.2⟩ ptAt pmAt reads
+    askWork_works run legPtr data pt pm o st a leg row p q s on low high legAbove ⟨dataAbove.1,
+        Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) dataAbove.2⟩ ptAt pmAt reads
 
 end Percolator.Core.Impl.TakeoverProgram
