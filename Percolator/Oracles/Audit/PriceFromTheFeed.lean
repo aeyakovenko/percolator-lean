@@ -14,7 +14,9 @@ plus the feed's own age limit, however often anyone sends it again: a price is g
 of the adapter's feeds is at most `maxFeedAge` old (`ThePrice` in `AdapterCrank`; `ThePriceIsTheFeeds` says it for the
 base feed), and Core counts it for the market's `maxStaleness` after that. For a Pyth or Chainlink feed `maxFeedAge` is
 in seconds, for a Switchboard or custom feed in slots. A Chainlink price counts its age in seconds, from the report's
-own time, by Solana's clock, as a Pyth price does. So a halt of the chain counts.
+own time, by Solana's clock, as a Pyth price does. So a halt of the chain counts. But Solana limits how far that clock
+may run ahead of its slots: after a long halt early in an epoch it can be behind the real time for a while, and a Pyth
+or Chainlink price then looks younger than it is.
 
 WARNING: After a halt of the chain a Switchboard or custom price looks as young as before the halt: its age is counted
 in slots.

@@ -43,11 +43,13 @@ serves, with its age added to the spread, until it is older than `maxAge`. A pri
 uncertain or stopped serves that long too. Your protection is the age part of the spread and a short `maxAge`.
 WARNING: two publications can be used one after the other. That gains only if the price moved by more than both
 half-spreads and the age part.
-WARNING: ages are as exact as Solana's clock, which can be some seconds off. A Pyth or Chainlink publication dated ahead
-of that clock counts as 0 seconds old.
+WARNING: ages are as exact as Solana's clock, which can be some seconds off, and after a halt far more (below). A Pyth
+or Chainlink publication dated ahead of that clock counts as 0 seconds old.
 WARNING: `maxAge` and `staleCentiBps` count seconds for a Pyth or Chainlink feed and slots for the others. With both
 kinds of feed in one context, one number means two different lengths of time. A Chainlink price counts its age in
-seconds, from the report's own time, by Solana's clock, as a Pyth price does. So a halt of the chain counts.
+seconds, from the report's own time, by Solana's clock, as a Pyth price does. So a halt of the chain counts. But Solana
+limits how far that clock may run ahead of its slots: after a long halt early in an epoch it can be behind the real time
+for a while, and a Pyth or Chainlink price then looks younger than it is.
 WARNING: After a halt of the chain a Switchboard or custom price looks as young as before the halt: its age is counted
 in slots.
 -/

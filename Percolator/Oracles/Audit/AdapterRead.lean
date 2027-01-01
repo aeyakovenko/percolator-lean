@@ -110,8 +110,10 @@ def Switchboard : Prop :=
         ((stdHi.toNat * 2 ^ 64 + stdLo.toNat + 10 ^ 12 - 1) / 10 ^ 12)
 
 /-- A price of this time is at most `maxAge` old. A Chainlink price counts its age in seconds, from the report's own
-time, by Solana's clock, as a Pyth price does. So a halt of the chain counts. A time in seconds may be 30 ahead. A
-Switchboard or custom price counts in slots, and is never ahead. -/
+time, by Solana's clock, as a Pyth price does. So a halt of the chain counts. But Solana limits how far that clock may
+run ahead of its slots: after a long halt early in an epoch it can be behind the real time for a while, and a Pyth or
+Chainlink price then looks younger than it is. A time in seconds may be 30 ahead. A Switchboard or custom price counts
+in slots, and is never ahead. -/
 def Young (inSeconds : Bool) (now : Now) (maxAge time : UInt64) : Prop :=
   if inSeconds then time.toNat ≤ now.time.toNat + 30 ∧ now.time.toNat ≤ time.toNat + maxAge.toNat
   else time.toNat ≤ now.slot.toNat ∧ now.slot.toNat ≤ time.toNat + maxAge.toNat

@@ -16,7 +16,8 @@ Init reads nothing of a feed account but its lamports. A feed account in another
 and every crank of it refuses.
 
 A Chainlink price counts its age in seconds, from the report's own time, by Solana's clock, as a Pyth price does. So a
-halt of the chain counts.
+halt of the chain counts. But Solana limits how far that clock may run ahead of its slots: after a long halt early in an
+epoch it can be behind the real time for a while, and a Pyth or Chainlink price then looks younger than it is.
 
 WARNING: After a halt of the chain a Switchboard or custom price looks as young as before the halt: its age is counted
 in slots.
