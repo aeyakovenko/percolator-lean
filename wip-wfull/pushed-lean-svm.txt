@@ -311,3 +311,4 @@ wzero-de
 wzero-push-c
 wzero-push-c2
 wscale-ovf
+wscale-ovf-instr
