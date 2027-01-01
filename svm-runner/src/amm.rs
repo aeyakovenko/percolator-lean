@@ -90,13 +90,13 @@ pub(crate) fn limit_book(w: &mut World, program: Address, money: u64) -> Amm {
 }
 
 /// The owner of the book leaves one plain order in it, in its first place.
-pub(crate) fn rest(w: &mut World, book: &Amm, mkt: Address, buys: bool, units: u64, price: u64) {
-    rest_at(w, book, 0, mkt, buys, units, price)
+pub(crate) fn rest(w: &mut World, book: &Amm, mkt: Address, buys: bool, qty: u64, price: u64) {
+    rest_at(w, book, 0, mkt, buys, qty, price)
 }
 
 /// The same in another of its eight places.
-pub(crate) fn rest_at(w: &mut World, book: &Amm, place: u8, mkt: Address, buys: bool, units: u64, price: u64) {
-    rest_until(w, book, place, mkt, buys, units, price, 0)
+pub(crate) fn rest_at(w: &mut World, book: &Amm, place: u8, mkt: Address, buys: bool, qty: u64, price: u64) {
+    rest_until(w, book, place, mkt, buys, qty, price, 0)
 }
 
 /// The same with an end: a time in Unix seconds, 0 for none.
@@ -107,11 +107,11 @@ pub(crate) fn rest_until(
     place: u8,
     mkt: Address,
     buys: bool,
-    units: u64,
+    qty: u64,
     price: u64,
     expiry: u64,
 ) {
-    place_order(w, book, place, 0, mkt, buys, units, price, expiry)
+    place_order(w, book, place, 0, mkt, buys, qty, price, expiry)
 }
 
 /// The same with flags: 2 is "all or nothing", 4 "only reduce".
@@ -123,12 +123,12 @@ pub(crate) fn place_order(
     flags: u8,
     mkt: Address,
     buys: bool,
-    units: u64,
+    qty: u64,
     price: u64,
     expiry: u64,
 ) {
     let mut data = vec![1, place, 0, buys as u8, flags, 0xFF];
-    for word in [w.of_market(mkt, "marketId"), price, 0, units, expiry, 0] {
+    for word in [w.of_market(mkt, "marketId"), price, 0, qty, expiry, 0] {
         data.extend(word.to_le_bytes());
     }
     let owner = book.owner.kp.pubkey();
@@ -141,17 +141,17 @@ pub(crate) fn place_order(
 pub(crate) struct Ask {
     pub mkt: Address,
     pub buys: bool,
-    pub units: u64,
+    pub qty: u64,
     pub limit: u64,
     pub only_reduces: bool,
 }
 
-pub(crate) fn buy(mkt: Address, units: u64) -> Ask {
-    Ask { mkt, buys: true, units, limit: 10 * PRICE, only_reduces: false }
+pub(crate) fn buy(mkt: Address, qty: u64) -> Ask {
+    Ask { mkt, buys: true, qty, limit: 10 * PRICE, only_reduces: false }
 }
 
-pub(crate) fn sell(mkt: Address, units: u64) -> Ask {
-    Ask { buys: false, limit: 1, ..buy(mkt, units) }
+pub(crate) fn sell(mkt: Address, qty: u64) -> Ask {
+    Ask { buys: false, limit: 1, ..buy(mkt, qty) }
 }
 
 /// Op 23. All markets that are traded or that one of the two holds are passed, in ascending number.
@@ -173,7 +173,7 @@ pub(crate) fn fill_ix(w: &World, amm: &Amm, taker: &Owner, asks: &[Ask]) -> Inst
     for m in &markets {
         let a = ask(m).copied().unwrap_or(Ask { limit: 0, ..sell(*m, 0) });
         data.extend([a.only_reduces as u8, a.buys as u8]);
-        data.extend(a.units.to_le_bytes());
+        data.extend(a.qty.to_le_bytes());
         data.extend(a.limit.to_le_bytes());
     }
     accounts.extend(markets.iter().map(|m| AccountMeta::new(*m, false)));

@@ -129,7 +129,7 @@ fn a_flat_feed_keeps_the_band() {
         assert!(o.mark() > 103 * U, "the mark has not arrived: {}", o.mark());
         assert_eq!(o.last_good(), 100 * U, "round {round}");
     }
-    assert_eq!(o.w.units(&alice, o.m), 100 * U);
+    assert_eq!(o.w.contracts(&alice, o.m), 100 * U);
 }
 
 /// A real move takes the band along, also when the mark had drifted past the old price.

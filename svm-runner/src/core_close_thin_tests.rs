@@ -53,13 +53,13 @@ fn it_stays_when_the_market_would_end() {
     w.prices(&[(btc, 90 * U)]);
     assert_eq!((w.money(&ann), w.of_market(btc, "bankruptcyBuffer")), (0, 0));
     let _ = w.send(close_broken(&w, &ann), &[]);
-    assert_eq!(w.units(&ann, btc), 10 * U);
+    assert_eq!(w.contracts(&ann, btc), 10 * U);
     assert_eq!(w.of_market(btc, "status"), ACTIVE);
     w.check();
 }
 
 /// Nobody is broke. Ann has $4 left, and Dan is long one unit beside her. Without Ann the one unit would be too few for
-/// Bob's side, so nobody keeps a contract: everybody is out, and the market stays open (#481). After the units are
+/// Bob's side, so nobody keeps a contract: everybody is out, and the market stays open (#481). After the positions are
 /// cleared, positions open again.
 #[test]
 fn a_thin_close_puts_everybody_out() {

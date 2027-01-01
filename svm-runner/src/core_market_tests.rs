@@ -6,8 +6,8 @@ use crate::world::*;
 
 /// Contracts of the owner in this market: long is positive, short is negative.
 fn contracts(w: &World, o: &Owner, mkt: Address) -> i64 {
-    let units = w.units(o, mkt) as i64;
-    w.position(o.pfl, mkt).map_or(0, |p| if number(&p, 0, "Leg", "side") == 1 { units } else { -units })
+    let held = w.contracts(o, mkt) as i64;
+    w.position(o.pfl, mkt).map_or(0, |p| if number(&p, 0, "Leg", "side") == 1 { held } else { -held })
 }
 
 /// Who opens or takes over pays the fee, who closes or hands over does not. All fees go to the market's reward account.
@@ -217,7 +217,7 @@ fn a_share_of_nothing() {
 
 /// Ann is long 4 coins and broke, and Dan is long one unit beside her. The one unit that would be left is too few for
 /// Bob's side, so nobody keeps a contract, and the market stays open: the bankruptcy buffer is not empty (#481).
-/// Nothing leaves the bankruptcy buffer until the units are cleared. Then positions open again.
+/// Nothing leaves the bankruptcy buffer until the positions are cleared. Then positions open again.
 #[test]
 fn a_speck_does_not_end_the_market() {
     let mut w = World::new();
@@ -235,7 +235,7 @@ fn a_speck_does_not_end_the_market() {
     assert!(left > 0);
     let tok = create_tok_acc(&mut w.svm, &w.mint, &backer.pubkey(), 0);
     let take = |w: &World, amount| w.pay_ix(WITHDRAW_BANKRUPTCY_BUFFER, btc, backer.pubkey(), tok, amount);
-    w.refused(take(&w, 1), &[&backer], "units without a contract are not cleared");
+    w.refused(take(&w, 1), &[&backer], "positions without a contract are not cleared");
     for o in [&dan, &bob] {
         w.refresh(o.pfl);
         w.send(w.clear_ix(btc, o.pfl), &[]).unwrap();
@@ -347,7 +347,7 @@ fn dust_keeps_its_margin() {
     w.trade(btc, &bob, &fay, 2).unwrap(); // Fay closes everything
     assert!(w.markets_of(fay.pfl).is_empty());
     for o in [&dan, &eve] {
-        assert_eq!(w.units(o, btc), 1);
+        assert_eq!(w.contracts(o, btc), 1);
         assert_eq!(w.of_portfolio(o.pfl, "totalLockedMm"), U);
         let free = w.of_portfolio(o.pfl, "capital");
         w.withdraw(o, free + 1).expect_err("the least margin");

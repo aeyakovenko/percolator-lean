@@ -12,7 +12,7 @@ struct Told {
     /// The taker buys, the price is old, and the side of the maker: 1 is long, 2 is short.
     flags: [u8; 3],
     market: u64,
-    units: u64,
+    qty: u64,
     mark: u64,
     band_bps: u64,
     maker_contracts: u64,
@@ -25,7 +25,7 @@ fn told(w: &World) -> Vec<Told> {
     let rows = request[16..].chunks(48).map(|r| Told {
         flags: r[..3].try_into().unwrap(),
         market: number(r, 8),
-        units: number(r, 16),
+        qty: number(r, 16),
         mark: number(r, 24),
         band_bps: number(r, 32),
         maker_contracts: number(r, 40),
@@ -44,7 +44,7 @@ fn a_prop_amm_fills_at_its_price() {
     let ann = w.owner(200 * U);
     let (cu, bytes) = fill(&mut w, &amm, &ann, &[buy(btc, 5 * U)]).unwrap(); // at 101
     println!("       [core] a trade with a PropAmm: {cu} CU, {bytes} bytes");
-    assert_eq!((w.units(&ann, btc), w.units(&amm.owner, btc)), (5 * U, 5 * U));
+    assert_eq!((w.contracts(&ann, btc), w.contracts(&amm.owner, btc)), (5 * U, 5 * U));
     fill(&mut w, &amm, &ann, &[sell(btc, 5 * U)]).unwrap(); // at 99
     w.check();
     // and the other way round: Ann sells at 99 and buys at 101
@@ -101,11 +101,11 @@ fn what_the_matcher_is_told() {
     let amm = prop_amm(&mut w, 1_000 * U, &[btc]);
     let (ann, cat, dan) = (w.owner(46 * U), w.owner(300 * U), w.owner(300 * U));
     fill(&mut w, &amm, &ann, &[buy(btc, 4 * U)]).unwrap(); // at 100.9
-    let first = Told { flags: [1, 0, 0], market: id, units: 4 * U, mark: PRICE, band_bps: 550, maker_contracts: 0 };
+    let first = Told { flags: [1, 0, 0], market: id, qty: 4 * U, mark: PRICE, band_bps: 550, maker_contracts: 0 };
     assert_eq!(told(&w), [first]);
     fill(&mut w, &amm, &cat, &[buy(btc, 6 * U)]).unwrap();
     let next =
-        Told { flags: [1, 0, 2], market: id, units: 6 * U, mark: PRICE, band_bps: 550, maker_contracts: 4 * U };
+        Told { flags: [1, 0, 2], market: id, qty: 6 * U, mark: PRICE, band_bps: 550, maker_contracts: 4 * U };
     assert_eq!(told(&w), [next]);
 
     // Ann owes $51.60 and has $46. The bankruptcy buffer pays the rest, and the side of the PropAmm is cut.
@@ -160,7 +160,7 @@ fn fifteen_markets_with_a_matcher() {
     }
     let (cu, bytes) = fill(&mut w, &amm, &ann, &[buy(markets[7], 2 * U)]).unwrap();
     println!("       [core] fifteen markets with a PropAmm: {cu} CU, {bytes} bytes");
-    assert_eq!((w.units(&ann, markets[7]), w.units(&amm.owner, markets[7])), (3 * U, U));
+    assert_eq!((w.contracts(&ann, markets[7]), w.contracts(&amm.owner, markets[7])), (3 * U, U));
     w.check();
 }
 
@@ -194,7 +194,7 @@ fn wrong_answers_are_refused() {
         /// What the matcher adds to the number of the last request.
         next: u64,
         price: u64,
-        units: u64,
+        qty: u64,
     }
     let mut w = World::new();
     let (btc, eth) = (w.market(), w.market());
@@ -207,7 +207,7 @@ fn wrong_answers_are_refused() {
     let (ann, bob) = (w.owner(200 * U), w.owner(200 * U));
     w.trade(btc, &bob, &ann, 2 * U).unwrap(); // Ann is short 2
 
-    let right = Answer { marker: MARKER, status: 0, next: 1, price: 101 * U, units: 3 * U };
+    let right = Answer { marker: MARKER, status: 0, next: 1, price: 101 * U, qty: 3 * U };
     let ask = Ask { limit: 101 * U, ..buy(btc, 3 * U) };
     let any_price = Ask { limit: u64::MAX, ..ask };
     let sale = Ask { limit: 101 * U + 1, ..sell(btc, 3 * U) };
@@ -222,8 +222,8 @@ fn wrong_answers_are_refused() {
         ("a price above the maximum", vec![any_price], Answer { price: MAX_PRICE + 1, ..right }, data),
         ("a price above the limit of a buyer", vec![ask], Answer { price: 101 * U + 1, ..right }, argument),
         ("a price below the limit of a seller", vec![sale], right, argument),
-        ("nothing", vec![ask], Answer { units: 0, ..right }, data),
-        ("more than she asked for", vec![ask], Answer { units: 3 * U + 1, ..right }, data),
+        ("nothing", vec![ask], Answer { qty: 0, ..right }, data),
+        ("more than she asked for", vec![ask], Answer { qty: 3 * U + 1, ..right }, data),
         ("more than she can reduce", vec![reduce], right, argument),
         ("no answer for the second market", vec![ask, buy(eth, U)], right, data),
     ];
@@ -231,7 +231,7 @@ fn wrong_answers_are_refused() {
         let mut account = w.svm.get_account(&context).unwrap();
         account.data[..4].copy_from_slice(&answer.marker.to_le_bytes());
         account.data[4..8].copy_from_slice(&answer.status.to_le_bytes());
-        for (at, word) in [(200, answer.price), (208, answer.units), (216, answer.next)] {
+        for (at, word) in [(200, answer.price), (208, answer.qty), (216, answer.next)] {
             account.data[at..at + 8].copy_from_slice(&word.to_le_bytes());
         }
         w.svm.set_account(context, account).unwrap();
@@ -246,10 +246,10 @@ fn wrong_answers_are_refused() {
         let error = send(&asks, answer).expect_err(what);
         assert!(error.contains(why), "{what}: {error}");
     }
-    send(&[reduce], Answer { units: 2 * U, ..right }).unwrap(); // she asked for 3 and gets the 2 that she can reduce
+    send(&[reduce], Answer { qty: 2 * U, ..right }).unwrap(); // she asked for 3 and gets the 2 that she can reduce
     send(&[ask], right).unwrap();
     w.check();
-    assert_eq!(w.units(&ann, btc), 3 * U);
+    assert_eq!(w.contracts(&ann, btc), 3 * U);
 }
 
 /// Two resting orders cross. Whoever sees it pays in, buys from one, sells to the other and takes everything out, all
@@ -277,12 +277,12 @@ fn pay_in_buy_sell_and_take_out_at_once() {
     };
     let too_much = all(&w, 51_500_001);
     w.send_all(&too_much, &[&ann.kp]).unwrap_err();
-    assert_eq!((token_amount(&w.svm, &ann.tok), w.units(&cheap.owner, btc)), (50 * U, 0));
+    assert_eq!((token_amount(&w.svm, &ann.tok), w.contracts(&cheap.owner, btc)), (50 * U, 0));
     let right = all(&w, 51_500_000);
     let (cu, bytes) = w.send_all(&right, &[&ann.kp]).unwrap();
     println!("       [core] pay in, two trades, take out: {cu} CU, {bytes} bytes");
     assert_eq!(token_amount(&w.svm, &ann.tok), 51_500_000);
-    assert_eq!((w.units(&cheap.owner, btc), w.units(&dear.owner, btc)), (2 * U, 2 * U));
+    assert_eq!((w.contracts(&cheap.owner, btc), w.contracts(&dear.owner, btc)), (2 * U, 2 * U));
     w.check();
 }
 
@@ -303,7 +303,7 @@ fn eight_resting_orders_with_one_signature() {
     let (cu, bytes) = fill(&mut w, &book, &ann, &asks).unwrap();
     println!("       [core] eight markets with a limit book: {cu} CU, {bytes} bytes");
     for mkt in &markets {
-        assert_eq!((w.units(&ann, *mkt), w.units(&book.owner, *mkt)), (U, U));
+        assert_eq!((w.contracts(&ann, *mkt), w.contracts(&book.owner, *mkt)), (U, U));
     }
     w.check();
     fill(&mut w, &book, &ann, &asks).expect_err("the orders are used up");
@@ -347,7 +347,7 @@ fn an_all_or_nothing_exit_after_a_cut() {
     w.prices_without_keeper(&[(btc, 112 * U)]);
     w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap();
     w.keeper();
-    assert_eq!((w.of_market(btc, "oiLong"), w.of_market(btc, "rawBasisLong")), (6 * U, 16 * U));
+    assert_eq!((w.of_market(btc, "oiLong"), w.of_market(btc, "factorLong")), (6 * U, FACTOR_ONE * 6 / 16));
     let left = 6 * U * 6 / 16;
     // sell six, all or nothing, only reduce
     place_order(&mut w, &lena, 0, 2 | 4, btc, false, 6 * U, 111 * U, 0);
@@ -356,7 +356,7 @@ fn an_all_or_nothing_exit_after_a_cut() {
     let error = w.send(ix, &[&sam.kp]).expect_err("a part of the position");
     assert!(error.contains("Custom(301)"), "{error}");
     fill(&mut w, &lena, &sam, &[buy(btc, 6 * U)]).unwrap();
-    assert_eq!((told(&w)[0].maker_contracts, w.units(&lena.owner, btc)), (left, 0));
+    assert_eq!((told(&w)[0].maker_contracts, w.contracts(&lena.owner, btc)), (left, 0));
     let data = w.svm.get_account(&lena.context).unwrap().data;
     assert_eq!(u64::from_le_bytes(data[24..32].try_into().unwrap()), left, "the quoted size");
     assert_eq!((data[256], u64::from_le_bytes(data[288..296].try_into().unwrap())), (0, 0), "the order has ended");
@@ -461,20 +461,20 @@ fn a_fill_of_the_told_contracts_closes_a_cut_position() {
     w.trade(btc, &ann, &amm.owner, 4 * U).unwrap();
     w.trade(btc, &cat, &amm.owner, 6 * U).unwrap();
     w.trade(btc, &eve, &dan, 3 * U).unwrap();
-    // Ann owes more than she has: the short side is cut to 9 contracts for 13 units
+    // Ann owes more than she has: the short side is cut from 13 contracts to 9
     w.prices_without_keeper(&[(btc, 88 * U)]);
     w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap();
     w.keeper();
 
-    let send = |w: &mut World, status: u32, units: u64| {
+    let send = |w: &mut World, status: u32, qty: u64| {
         let mut account = w.svm.get_account(&context).unwrap();
         account.data[..4].copy_from_slice(&MARKER.to_le_bytes());
         account.data[4..8].copy_from_slice(&status.to_le_bytes());
-        for (at, word) in [(200, 88 * U), (208, units), (216, 1)] {
+        for (at, word) in [(200, 88 * U), (208, qty), (216, 1)] {
             account.data[at..at + 8].copy_from_slice(&word.to_le_bytes());
         }
         w.svm.set_account(context, account).unwrap();
-        let ask = Ask { limit: 88 * U, ..sell(btc, units) };
+        let ask = Ask { limit: 88 * U, ..sell(btc, qty) };
         fill(w, &amm, &bob, &[ask])
     };
     // the request says what the maker has; a refused answer changes nothing
@@ -482,6 +482,6 @@ fn a_fill_of_the_told_contracts_closes_a_cut_position() {
     let had = told(&w)[0].maker_contracts;
     assert_eq!(had, 10 * U * 9 / 13); // 6.923076, not 6.923077
     send(&mut w, 0, had).unwrap();
-    assert_eq!(w.units(&amm.owner, btc), 0);
+    assert_eq!(w.contracts(&amm.owner, btc), 0);
     w.check();
 }

@@ -1,4 +1,4 @@
-//! Core on the real virtual machine: a record without units that waits for an unpaid gain, on a side that was cut.
+//! Core on the real virtual machine: a position without contracts that waits for an unpaid gain, on a side that was cut.
 //! Its price counter is that of the market and not 0, and it must not stop its owner from anything elsewhere.
 use super::*;
 use crate::amm::*;
@@ -41,7 +41,7 @@ fn state(money: u64, in_b: u64) -> State {
     w.refresh(p.pfl);
     w.send(w.clear_ix(a, p.pfl), &[]).unwrap();
     assert!(w.position(p.pfl, a).is_some(), "the record stays");
-    assert_eq!(w.units(&p, a), 0);
+    assert_eq!(w.contracts(&p, a), 0);
     assert!(w.of_position(&p, a, "posPnl") > 0, "a gain that is not paid");
     assert!(w.of_position(&p, a, "entryK") != 0, "otherwise this tests nothing");
     assert!(w.of_market(a, "totalPosPnl") > w.of_market(a, "realizedPool"), "the market cannot pay");
@@ -54,7 +54,7 @@ fn a_waiting_record_does_not_stop_a_trade() {
     let State { mut w, a, b, p, bob } = state(100 * U, U);
     let before = w.position(p.pfl, a);
     w.trade(b, &p, &bob, U).unwrap();
-    assert_eq!((w.units(&p, b), w.position(p.pfl, a)), (2 * U, before));
+    assert_eq!((w.contracts(&p, b), w.position(p.pfl, a)), (2 * U, before));
     w.check();
 }
 
@@ -65,7 +65,7 @@ fn a_waiting_record_does_not_stop_a_taker() {
     let before = w.position(p.pfl, a);
     let amm = prop_amm(&mut w, 1_000 * U, &[b]);
     fill(&mut w, &amm, &p, &[buy(b, U)]).unwrap();
-    assert_eq!((w.units(&p, b), w.position(p.pfl, a)), (2 * U, before));
+    assert_eq!((w.contracts(&p, b), w.position(p.pfl, a)), (2 * U, before));
     w.check();
 }
 
@@ -86,7 +86,7 @@ fn a_waiting_record_does_not_stop_a_maker() {
     w.send(ix_set_portfolio_matcher(w.core, p.pfl, p.kp.pubkey(), Some(context)), &[&p.kp]).unwrap();
     let amm = Amm { program, context, owner: p };
     fill(&mut w, &amm, &bob, &[buy(b, U / 2)]).unwrap();
-    assert_eq!((w.units(&amm.owner, b), w.position(amm.owner.pfl, a)), (U / 2, before));
+    assert_eq!((w.contracts(&amm.owner, b), w.position(amm.owner.pfl, a)), (U / 2, before));
     w.check();
 }
 
@@ -100,7 +100,7 @@ fn a_waiting_record_does_not_stop_a_takeover() {
     w.refresh(p.pfl);
     assert!(w.of_position(&p, b, "lockedMm") < w.of_position(&p, b, "cachedMm"), "the lock is short");
     w.takeover(b, &p, &taker).unwrap();
-    assert!(w.units(&p, b) < U && w.units(&taker, b) > 0);
+    assert!(w.contracts(&p, b) < U && w.contracts(&taker, b) > 0);
     assert_eq!(w.position(p.pfl, a), before);
     w.check();
 }
