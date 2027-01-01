@@ -34,7 +34,11 @@ theorem sane_same {c c' : Chain} {pid dex : Pubkey} (sane : Sane c pid dex)
     have same (f : Rec.Leg → Nat) : heldIn c' ps k f = heldIn c ps k f := by
       unfold heldIn
       exact congrArg _ (List.map_congr_left fun p hp => by rw [held p (old p hp)])
-    simp only [same, record k isM]
+    have holder (side : UInt8) : withoutHolder c' ps k side = withoutHolder c ps k side := by
+      unfold withoutHolder
+      rw [record k isM]
+      exact congrArg _ (congrArg _ (List.map_congr_left fun p hp => by rw [held p (old p hp)]))
+    simp only [same, holder, record k isM]
     exact sums ps once old k isM
   · have isP := (portfolio p).mp isP
     obtain ⟨exact_, free, once, each⟩ := shapes p isP
