@@ -72,7 +72,7 @@ theorem portfolio_put (d : ByteArray) (size : d.size = Rec.Portfolio.accountSize
     Rec.Portfolio.readBytes (OfferCall.OfferCall.put d 0 (headWords p)) =
       { Rec.Portfolio.readBytes d with
         capital := p.free, totalLockedMm := p.locked, totalMm := p.allMm, totalIm := p.allIm } := by
-  have s : d.size = 904 := size
+  have s : d.size = 968 := size
   rw [put_zero]
   unfold Rec.Portfolio.readBytes
   simp only [Rec.Portfolio.mk.injEq]

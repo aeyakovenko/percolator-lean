@@ -893,9 +893,10 @@ theorem eightPlaces {t : Call} {x : Query.Inputs (Fin 5)} {done_ : List One} {p 
       exact List.mem_map_of_mem (P.inRest z hz)
   have traded : ∀ z ∈ done_, (marketAt t.c z.e.key).marketId ∈ S := fun z hz => by
     have here := mid.each ⟨z.e.key, idAt z.e, some (new z)⟩ (List.mem_map.mpr ⟨z, hz, rfl⟩)
-    obtain ⟨j, lt, is⟩ : ∃ j < 8, positionIn T₁ j = TradeRows.recordOf z.e.key (idAt z.e) (new z) := here
+    obtain ⟨j, lt, factor, is⟩ : ∃ j < 8, ∃ factor,
+        positionIn T₁ j = TradeRows.recordOf z.e.key (idAt z.e) (new z) factor := here
     rw [← P.idIs z.e (P.inRest z hz)]
-    exact placed _ j lt (by rw [is]; exact TradeRows.recordOf_used _ _ _) (by rw [is]; rfl)
+    exact placed _ j lt (by rw [is]; exact TradeRows.recordOf_used _ _ _ _) (by rw [is]; rfl)
   have inside : ∀ k ∈ U, (marketAt t.c k).marketId ∈ S := fun k mem => by
     by_cases isTraded : k ∈ t.fills.map (·.market)
     · rw [P.markets] at isTraded

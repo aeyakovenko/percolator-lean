@@ -15,7 +15,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Per
 
 /-- A position in the market, with nothing unpaid. -/
 def held (side : UInt8) (units index mm im lock : UInt64) : Rec.Leg :=
-  ⟨1, side, 0, 0, 1, market, units, index, 0, mm, im, lock⟩
+  ⟨1, side, 0, 0, 1, market, units, index, 0, mm, im, lock, 0⟩
 
 theorem positions_of (w : World) (who : Who) : positions (chain w) who.place =
     ((List.range 8).map (positionIn (w.of who).data)).filter (·.active ≠ 0) := by

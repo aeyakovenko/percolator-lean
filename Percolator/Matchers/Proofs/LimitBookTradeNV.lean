@@ -128,7 +128,7 @@ theorem answered (now : ClockNow) (s : Orders) (zero : s 0 = order 0 1) (one : s
 section
 variable {c : Chain} {s : Orders}
 
-theorem maker_size : (MS.chain.acctOrEmpty (key 51)).data.size = 904 := by decide +kernel
+theorem maker_size : (MS.chain.acctOrEmpty (key 51)).data.size = 968 := by decide +kernel
 
 theorem sysvar_size : sysvar.data.size = 330 := by decide +kernel
 
@@ -153,7 +153,7 @@ def quoting (at_ : BookAt c s) : Quoting where
   enough := by decide
   fits := by
     obtain ⟨data, size, -, account⟩ := at_.account
-    have maker : (c.acctOrEmpty (key 51)).data.size = 904 := by
+    have maker : (c.acctOrEmpty (key 51)).data.size = 968 := by
       rw [maker_record at_]
       exact maker_size
     have instructions : (c.acctOrEmpty DslIxSysvar.sysvarInstructionsId).data.size = 330 := by

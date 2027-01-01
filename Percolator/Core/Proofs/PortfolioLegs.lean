@@ -43,11 +43,11 @@ theorem placeAt_leg (t : ByteArray) (j : Nat) :
     placeAt t j = ⟨(positionIn t j).side, (positionIn t j).qty, (positionIn t j).entryK, (positionIn t j).posPnl,
       (positionIn t j).lockedMm⟩ := by
   rw [Words.positionIn_eq]
-  change Place.mk (byteArrayRead (t.extract (136 + j * 96) (136 + j * 96 + 96)) 1)
-    (byteArrayReadU64 (t.extract (136 + j * 96) (136 + j * 96 + 96)) 48)
-    (byteArrayReadU64 (t.extract (136 + j * 96) (136 + j * 96 + 96)) 56)
-    (byteArrayReadU64 (t.extract (136 + j * 96) (136 + j * 96 + 96)) 64)
-    (byteArrayReadU64 (t.extract (136 + j * 96) (136 + j * 96 + 96)) 88) = _
+  change Place.mk (byteArrayRead (t.extract (136 + j * 104) (136 + j * 104 + 104)) 1)
+    (byteArrayReadU64 (t.extract (136 + j * 104) (136 + j * 104 + 104)) 48)
+    (byteArrayReadU64 (t.extract (136 + j * 104) (136 + j * 104 + 104)) 56)
+    (byteArrayReadU64 (t.extract (136 + j * 104) (136 + j * 104 + 104)) 64)
+    (byteArrayReadU64 (t.extract (136 + j * 104) (136 + j * 104 + 104)) 88) = _
   rw [extract_byte (by omega), extract_u64 (by omega), extract_u64 (by omega), extract_u64 (by omega),
     extract_u64 (by omega)]
   rfl

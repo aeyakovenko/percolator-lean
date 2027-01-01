@@ -361,9 +361,9 @@ theorem giveCopied (s : SvmState) (out : Ptr) (v : Row)
 /-! ### The whole of `askWork` -/
 
 /-- A record of the ask pass that writing the room leaves. -/
-theorem keeps (run p : Ptr) (l : Nat) (s t : SvmState) (on : run.toNat + 880 + 944 ≤ STACK_MEM_HI.toNat)
-    (place : Above p l ∨ (run.toNat ≤ p.toNat ∧ p.toNat + l ≤ run.toNat + 880))
-    (a : Touch run (fun k => 880 ≤ k ∧ k < 880 + 944) s t) (x : Ptr) (low : p.toNat ≤ x.toNat)
+theorem keeps (run p : Ptr) (l : Nat) (s t : SvmState) (on : run.toNat + 888 + 944 ≤ STACK_MEM_HI.toNat)
+    (place : Above p l ∨ (run.toNat ≤ p.toNat ∧ p.toNat + l ≤ run.toNat + 888))
+    (a : Touch run (fun k => 888 ≤ k ∧ k < 888 + 944) s t) (x : Ptr) (low : p.toNat ≤ x.toNat)
     (high : x.toNat < p.toNat + l) : t.mem x = s.mem x := by
   refine a.mem x fun o q h => ?_
   rcases place with ⟨above, _⟩ | ⟨_, below⟩
@@ -391,17 +391,17 @@ theorem copied_same (p : Ptr) (l : Nat) (s t : SvmState) (fit : p.toNat + l < 2 
 
 /-- Where a record of the ask pass may lie: above the stack, or in the frame below the room. -/
 def Place (run p : Ptr) : Prop :=
-  Above p 96 ∨ (run.toNat ≤ p.toNat ∧ p.toNat + 96 ≤ run.toNat + 880)
+  Above p 104 ∨ (run.toNat ≤ p.toNat ∧ p.toNat + 104 ≤ run.toNat + 888)
 
 theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a : Read) (leg : Order) (row : MarketAsk)
     (p q : Position) (s : SvmState),
-    run.toNat + 880 + 944 ≤ STACK_MEM_HI.toNat → 400 ≤ o → o ≤ 784 →
+    run.toNat + 888 + 944 ≤ STACK_MEM_HI.toNat → 400 ≤ o → o ≤ 784 →
     Above legPtr 18 → Above data 472 → Place run pt → Place run pm →
-    (∀ t, Touch run (fun k => 880 ≤ k ∧ k < 880 + 944) s t →
+    (∀ t, Touch run (fun k => 888 ≤ k ∧ k < 888 + 944) s t →
       call.reads.leg.run legPtr t = .ok leg t ∧ InMemory.read t (run + 96) = a ∧ InMemory.read t (run + 192) = st ∧
         call.reads.row.run data t = .ok row t ∧ call.reads.position.run pt t = .ok p t ∧
         call.reads.position.run pm t = .ok q t) →
-    Matches (askWork (run + UInt64.ofNat 880) run legPtr data pt pm (run + UInt64.ofNat o) s)
+    Matches (askWork (run + UInt64.ofNat 888) run legPtr data pt pm (run + UInt64.ofNat o) s)
       (askResult call st a leg row p q)
       fun r _ s' => Touch run (AskWrites call 944 o leg) s s' ∧ InMemory.read s' (run + 192) = r.1 ∧
         ∀ w, r.2 = some w → readByteArray s (run + UInt64.ofNat o) 48 = zeros 48 →
@@ -435,32 +435,32 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
   have qIs : q = positionOf (s.readU64 (pm + 0)) (s.readU64 (pm + 48)) (s.readU64 (pm + 56)) (s.readU64 (pm + 64))
       (s.readU64 (pm + 72)) (s.readU64 (pm + 80)) (s.readU64 (pm + 88)) := by
     injection qRun.symm.trans (posRun pm)
-  have keepsT : ∀ (p : Ptr) (l : Nat), Above p l ∨ (run.toNat ≤ p.toNat ∧ p.toNat + l ≤ run.toNat + 880) →
-      ∀ t, Touch run (fun k => 880 ≤ k ∧ k < 880 + 944) s t →
+  have keepsT : ∀ (p : Ptr) (l : Nat), Above p l ∨ (run.toNat ≤ p.toNat ∧ p.toNat + l ≤ run.toNat + 888) →
+      ∀ t, Touch run (fun k => 888 ≤ k ∧ k < 888 + 944) s t →
       ∀ x : Ptr, p.toNat ≤ x.toNat → x.toNat < p.toNat + l → t.mem x = s.mem x :=
     fun p l place t a x lo hi => keeps run p l s t on place a x lo hi
-  have roomAt : (run + UInt64.ofNat 880).toNat = run.toNat + 880 := at_run (by omega)
+  have roomAt : (run + UInt64.ofNat 888).toNat = run.toNat + 888 := at_run (by omega)
   have oAt : (run + UInt64.ofNat o).toNat = run.toNat + o := at_run (by omega)
-  have fitOf : ∀ (p : Ptr) (l : Nat), l ≤ 880 → Above p l ∨ (run.toNat ≤ p.toNat ∧ p.toNat + l ≤ run.toNat + 880) →
+  have fitOf : ∀ (p : Ptr) (l : Nat), l ≤ 888 → Above p l ∨ (run.toNat ≤ p.toNat ∧ p.toNat + l ≤ run.toNat + 888) →
       p.toNat + l < 2 ^ 64 ∧
-        (p.toNat + l ≤ (run + UInt64.ofNat 880).toNat ∨ (run + UInt64.ofNat 880).toNat + 944 ≤ p.toNat) := by
+        (p.toNat + l ≤ (run + UInt64.ofNat 888).toNat ∨ (run + UInt64.ofNat 888).toNat + 944 ≤ p.toNat) := by
     intro p l small place
     rw [roomAt]
     rcases place with ⟨above, fit⟩ | ⟨_, below⟩
     · exact ⟨fit, .inr (by omega)⟩
     · exact ⟨by omega, .inl (by omega)⟩
-  have toRoom : ∀ (p : Ptr) (l : Nat) (place : Above p l ∨ (run.toNat ≤ p.toNat ∧ p.toNat + l ≤ run.toNat + 880))
-      (_ : l ≤ 880) (fs : List (UInt64 × UInt64)) (_ : ∀ w ∈ fs, w.1.toNat + 8 ≤ l ∧ w.2.toNat + 8 ≤ 944)
-      (t : SvmState) (_ : Touch run (fun k => 880 ≤ k ∧ k < 880 + 944) s t),
-      copyWords p (run + UInt64.ofNat 880) fs t =
-          .ok () (Contract.writeWords (run + UInt64.ofNat 880) t (copied s p fs)) ∧
-        Touch run (fun k => 880 ≤ k ∧ k < 880 + 944) s
-          (Contract.writeWords (run + UInt64.ofNat 880) t (copied s p fs)) := by
+  have toRoom : ∀ (p : Ptr) (l : Nat) (place : Above p l ∨ (run.toNat ≤ p.toNat ∧ p.toNat + l ≤ run.toNat + 888))
+      (_ : l ≤ 888) (fs : List (UInt64 × UInt64)) (_ : ∀ w ∈ fs, w.1.toNat + 8 ≤ l ∧ w.2.toNat + 8 ≤ 944)
+      (t : SvmState) (_ : Touch run (fun k => 888 ≤ k ∧ k < 888 + 944) s t),
+      copyWords p (run + UInt64.ofNat 888) fs t =
+          .ok () (Contract.writeWords (run + UInt64.ofNat 888) t (copied s p fs)) ∧
+        Touch run (fun k => 888 ≤ k ∧ k < 888 + 944) s
+          (Contract.writeWords (run + UInt64.ofNat 888) t (copied s p fs)) := by
     intro p l place small fs inside t a
     obtain ⟨fit, apart⟩ := fitOf p l small place
-    have runs := copyWords_run p (run + UInt64.ofNat 880) l 944 fit (by omega) apart fs inside t
+    have runs := copyWords_run p (run + UInt64.ofNat 888) l 944 fit (by omega) apart fs inside t
     rw [copied_same p l s t fit (keepsT p l place t a) fs fun w m => (inside w m).1] at runs
-    refine ⟨runs, (a.trans (touch_words (o := 880) (size := 944) t _ (fun f m => ?_) (by omega))).mono
+    refine ⟨runs, (a.trans (touch_words (o := 888) (size := 944) t _ (fun f m => ?_) (by omega))).mono
       fun k q => q.elim id id⟩
     obtain ⟨w, m', rfl⟩ := List.mem_map.mp m
     exact (inside w m').2
@@ -470,21 +470,21 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
      (384, 80), (280, 88), (208, 96), (216, 104), (256, 112), (0, 120), (288, 128), (264, 136)] (by decide) s
     (Touch.refl s)
   refine Ask.step_ok c1 ?_
-  obtain ⟨c2, t2⟩ := toRoom pt 96 ptAt (by omega)
+  obtain ⟨c2, t2⟩ := toRoom pt 104 ptAt (by omega)
     [(0, 160), (48, 168), (56, 176), (64, 184), (72, 192), (80, 200), (88, 208)] (by decide) _ t1
   refine Ask.step_ok c2 ?_
-  obtain ⟨c3, t3⟩ := toRoom pm 96 pmAt (by omega)
+  obtain ⟨c3, t3⟩ := toRoom pm 104 pmAt (by omega)
     [(0, 216), (48, 224), (56, 232), (64, 240), (72, 248), (80, 256), (88, 264)] (by decide) _ t2
   refine Ask.step_ok c3 ?_
-  obtain ⟨c4, t4⟩ := toRoom run 880 (.inr ⟨Nat.le_refl _, Nat.le_refl _⟩) (Nat.le_refl _)
+  obtain ⟨c4, t4⟩ := toRoom run 888 (.inr ⟨Nat.le_refl _, Nat.le_refl _⟩) (Nat.le_refl _)
     [(96, 272), (104, 280), (224, 312), (264, 320), (272, 328), (280, 336)] (by decide) _ t3
   refine Ask.step_ok c4 ?_
   have legMem := keepsT legPtr 18 (.inl legAbove)
   have legFit : legPtr.toNat + 18 < 2 ^ 64 := legAbove.2
-  have legWord : ∀ t, Touch run (fun k => 880 ≤ k ∧ k < 880 + 944) s t → ∀ off : UInt64, off.toNat + 8 ≤ 18 →
+  have legWord : ∀ t, Touch run (fun k => 888 ≤ k ∧ k < 888 + 944) s t → ∀ off : UInt64, off.toNat + 8 ≤ 18 →
       loadU64 legPtr off t = .ok (s.readU64 (legPtr + off)) t := fun t a off le => by
     rw [loadOk, word_same legPtr 18 s t legFit (legMem t a) off le]
-  have legByte : ∀ t, Touch run (fun k => 880 ≤ k ∧ k < 880 + 944) s t →
+  have legByte : ∀ t, Touch run (fun k => 888 ≤ k ∧ k < 888 + 944) s t →
       loadU8 legPtr 1 t = .ok (s.readU8 (legPtr + 1)) t := fun t a => by
     have at_ : (legPtr + 1).toNat = legPtr.toNat + 1 := u64_add_toNat_noWrap (by
       have : (1 : UInt64).toNat = 1 := rfl
@@ -493,17 +493,17 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
       unfold SvmState.readU8
       rw [legMem t a (legPtr + 1) (by omega) (by omega)]
     rw [(TxForward.fwd_loadU8 legPtr 1 t).run, same]
-  have put8 : ∀ (off v : UInt64) (t : SvmState), Touch run (fun k => 880 ≤ k ∧ k < 880 + 944) s t →
+  have put8 : ∀ (off v : UInt64) (t : SvmState), Touch run (fun k => 888 ≤ k ∧ k < 888 + 944) s t →
       off.toNat + 8 ≤ 944 →
-      storeU64 (run + UInt64.ofNat 880) off v t =
-          .ok () (Contract.writeWords (run + UInt64.ofNat 880) t [(off, v)]) ∧
-        Touch run (fun k => 880 ≤ k ∧ k < 880 + 944) s
-          (Contract.writeWords (run + UInt64.ofNat 880) t [(off, v)]) := by
+      storeU64 (run + UInt64.ofNat 888) off v t =
+          .ok () (Contract.writeWords (run + UInt64.ofNat 888) t [(off, v)]) ∧
+        Touch run (fun k => 888 ≤ k ∧ k < 888 + 944) s
+          (Contract.writeWords (run + UInt64.ofNat 888) t [(off, v)]) := by
     intro off v t a le
-    have at_ : (run + UInt64.ofNat 880 + off).toNat = run.toNat + 880 + off.toNat := by
+    have at_ : (run + UInt64.ofNat 888 + off).toNat = run.toNat + 888 + off.toNat := by
       rw [u64_add_toNat_noWrap (by omega), roomAt]
     refine ⟨(TxForward.fwd_storeU64 _ off v t (by omega)).run,
-      (a.trans (touch_words (o := 880) (size := 944) t _ (fun f m => ?_) (by omega))).mono fun k q => q.elim id id⟩
+      (a.trans (touch_words (o := 888) (size := 944) t _ (fun f m => ?_) (by omega))).mono fun k q => q.elim id id⟩
     cases List.mem_singleton.mp m
     exact le
   refine Ask.step_ok (legByte _ t4) ?_
@@ -517,57 +517,57 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
   refine Ask.step_ok c7 ?_
   rw [askF_is]
   simp only [← LeanSVM.Verify.DslBranch.writeWords_append]
-  have tW : Touch run (fun k => 880 ≤ k ∧ k < 880 + 944) s
-      (Contract.writeWords (run + UInt64.ofNat 880) s (roomW s run legPtr data pt pm)) := by
+  have tW : Touch run (fun k => 888 ≤ k ∧ k < 888 + 944) s
+      (Contract.writeWords (run + UInt64.ofNat 888) s (roomW s run legPtr data pt pm)) := by
     simp only [← LeanSVM.Verify.DslBranch.writeWords_append] at t7
     exact t7
   change Matches ((askCalc _ _ >>= _) (Contract.writeWords _ s (roomW s run legPtr data pt pm))) _ _
-  have roomFit : (run + UInt64.ofNat 880).toNat + 352 < 2 ^ 64 := by omega
-  have inputs := inputsRead s run legPtr data pt pm (run + UInt64.ofNat 880) roomFit st a leg row p q legIs rowIs
+  have roomFit : (run + UInt64.ofNat 888).toNat + 352 < 2 ^ 64 := by omega
+  have inputs := inputsRead s run legPtr data pt pm (run + UInt64.ofNat 888) roomFit st a leg row p q legIs rowIs
     pIs qIs aIs stIs
-  generalize hs1 : Contract.writeWords (run + UInt64.ofNat 880) s (roomW s run legPtr data pt pm) = s1 at tW inputs ⊢
-  have calc_ := calcIs s1 (run + UInt64.ofNat 880) st a leg row p q inputs
-  have shape := calcShape s1 (run + UInt64.ofNat 880) leg.qty inputs.qty
+  generalize hs1 : Contract.writeWords (run + UInt64.ofNat 888) s (roomW s run legPtr data pt pm) = s1 at tW inputs ⊢
+  have calc_ := calcIs s1 (run + UInt64.ofNat 888) st a leg row p q inputs
+  have shape := calcShape s1 (run + UInt64.ofNat 888) leg.qty inputs.qty
   rw [calc_]
-  have outAt : (run + UInt64.ofNat 880 + 352).toNat = run.toNat + 1232 := by
+  have outAt : (run + UInt64.ofNat 888 + 352).toNat = run.toNat + 1240 := by
     rw [u64_add_toNat_noWrap (by
       have : (352 : UInt64).toNat = 352 := rfl
       omega), roomAt]
     rfl
-  have runs := askCalc_run (run + UInt64.ofNat 880) (run + UInt64.ofNat 880 + 352) s1 roomFit (by omega) (by
+  have runs := askCalc_run (run + UInt64.ofNat 888) (run + UInt64.ofNat 888 + 352) s1 roomFit (by omega) (by
     rw [outAt, roomAt]
     exact Nat.le_refl _)
   refine Matches.bind runs ?_
   rintro r ⟨⟩ s2 isOk rfl
   have traded := shape r isOk
-  generalize hs2 : Contract.writeWords (run + UInt64.ofNat 880 + 352) s1 (outWords r) = s2
+  generalize hs2 : Contract.writeWords (run + UInt64.ofNat 888 + 352) s1 (outWords r) = s2
   have outKeys := outKeys_ r
   have outFits : Contract.Fits 72 (outWords r) := fun f m => (outKeys f m).1
-  have t12 : Touch run (fun k => 880 ≤ k ∧ k < 880 + 944) s s2 := by
-    have at_ : run + UInt64.ofNat 880 + 352 = run + UInt64.ofNat 1232 := by
+  have t12 : Touch run (fun k => 888 ≤ k ∧ k < 888 + 944) s s2 := by
+    have at_ : run + UInt64.ofNat 888 + 352 = run + UInt64.ofNat 1240 := by
       rw [UInt64.add_assoc]
       rfl
-    have t := touch_words (run := run) (o := 1232) (size := 72) s1 (outWords r) outFits (by omega)
+    have t := touch_words (run := run) (o := 1240) (size := 72) s1 (outWords r) outFits (by omega)
     rw [← at_, hs2] at t
     exact (tW.trans t).mono fun k w => by omega
   have outRead : ∀ off : UInt64, off.toNat + 8 ≤ 72 → off.toNat % 8 = 0 →
-      s2.readU64 (run + UInt64.ofNat 880 + 352 + off) =
-        ((outWords r).reverse.lookup off).getD (s1.readU64 (run + UInt64.ofNat 880 + 352 + off)) := by
+      s2.readU64 (run + UInt64.ofNat 888 + 352 + off) =
+        ((outWords r).reverse.lookup off).getD (s1.readU64 (run + UInt64.ofNat 888 + 352 + off)) := by
     intro off le even
     rw [← hs2]
     exact readU64_writeWords _ 72 (by omega) off le even _ outKeys s1
-  have back : copyWords (run + UInt64.ofNat 880 + 352) run [(0, 224), (8, 272), (16, 280)] s2 =
+  have back : copyWords (run + UInt64.ofNat 888 + 352) run [(0, 224), (8, 272), (16, 280)] s2 =
       .ok () (Contract.writeWords run s2 [(224, r.1.1), (272, r.1.2.1), (280, r.1.2.2)]) := by
     have value : ∀ (off v : UInt64), off.toNat + 8 ≤ 72 → off.toNat % 8 = 0 → (outWords r).reverse.lookup off = some v →
-        s2.readU64 (run + UInt64.ofNat 880 + 352 + off) = v := fun off v le even is => by
+        s2.readU64 (run + UInt64.ofNat 888 + 352 + off) = v := fun off v le even is => by
       rw [outRead off le even, is]
       rfl
-    have are := backCopied s2 (run + UInt64.ofNat 880 + 352) r.1
+    have are := backCopied s2 (run + UInt64.ofNat 888 + 352) r.1
       (value 0 _ (by decide) (by decide) (by obtain ⟨l, _ | v⟩ := r <;> rfl))
       (value 8 _ (by decide) (by decide) (by obtain ⟨l, _ | v⟩ := r <;> rfl))
       (value 16 _ (by decide) (by decide) (by obtain ⟨l, _ | v⟩ := r <;> rfl))
     rw [← are]
-    exact copyWords_run (run + UInt64.ofNat 880 + 352) run 72 880 (by omega) (by omega) (.inr (by omega)) _
+    exact copyWords_run (run + UInt64.ofNat 888 + 352) run 72 888 (by omega) (by omega) (.inr (by omega)) _
       (by decide) s2
   refine Ask.step_ok back ?_
   generalize hs3 : Contract.writeWords run s2 [(224, r.1.1), (272, r.1.2.1), (280, r.1.2.2)] = s3
@@ -578,19 +578,19 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
       ((s2.writeU64 (run + UInt64.ofNat 224) r.1.1).writeU64 (run + UInt64.ofNat 272) r.1.2.1) r.1.2.2 (by omega)
     rw [← hs3]
     exact ((w1.trans w2).trans w3).mono fun k w => by omega
-  have stWord : ∀ off : UInt64, off.toNat + 8 ≤ 880 → off.toNat % 8 = 0 →
+  have stWord : ∀ off : UInt64, off.toNat + 8 ≤ 888 → off.toNat % 8 = 0 →
       s3.readU64 (run + off) =
         (([(224, r.1.1), (272, r.1.2.1), (280, r.1.2.2)] : Contract.Words).reverse.lookup off).getD
           (s.readU64 (run + off)) := by
     intro off le even
     have keys3 : ∀ f ∈ ([(224, r.1.1), (272, r.1.2.1), (280, r.1.2.2)] : Contract.Words),
-        f.1.toNat + 8 ≤ 880 ∧ f.1.toNat % 8 = 0 := by
+        f.1.toNat + 8 ≤ 888 ∧ f.1.toNat % 8 = 0 := by
       intro f m
       simp only [List.mem_cons, List.not_mem_nil, or_false] at m
       rcases m with rfl | rfl | rfl <;> dsimp only <;> exact ⟨by decide, by decide⟩
-    rw [← hs3, readU64_writeWords run 880 (by omega) off le even _ keys3 s2,
-      word_same run 880 s s2 (by omega) (keepsT run 880 (.inr ⟨Nat.le_refl _, Nat.le_refl _⟩) _ t12) off le]
-  have t13 : Touch run (fun k => (192 ≤ k ∧ k < 288) ∨ (880 ≤ k ∧ k < 880 + 944)) s s3 :=
+    rw [← hs3, readU64_writeWords run 888 (by omega) off le even _ keys3 s2,
+      word_same run 888 s s2 (by omega) (keepsT run 888 (.inr ⟨Nat.le_refl _, Nat.le_refl _⟩) _ t12) off le]
+  have t13 : Touch run (fun k => (192 ≤ k ∧ k < 288) ∨ (888 ≤ k ∧ k < 888 + 944)) s s3 :=
     (t12.trans t23).mono fun k w => w.symm
   have stBytes : InMemory.bytes St = 96 := rfl
   have finish : ∀ s4, Touch run (fun k => (leg.qty != 0) = true ∧ o ≤ k ∧ k < o + 48) s3 s4 →
@@ -632,23 +632,23 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
       exact yes
     obtain ⟨v, vIs⟩ := Option.isSome_iff_exists.mp some_
     have outKept : ∀ off : UInt64, off.toNat + 8 ≤ 72 →
-        s3.readU64 (run + UInt64.ofNat 880 + 352 + off) = s2.readU64 (run + UInt64.ofNat 880 + 352 + off) := by
+        s3.readU64 (run + UInt64.ofNat 888 + 352 + off) = s2.readU64 (run + UInt64.ofNat 888 + 352 + off) := by
       intro off le
-      have at_ : run + UInt64.ofNat 880 + 352 + off = run + UInt64.ofNat (1232 + off.toNat) := by
-        have sum : UInt64.ofNat 1232 = UInt64.ofNat 880 + 352 := by decide
+      have at_ : run + UInt64.ofNat 888 + 352 + off = run + UInt64.ofNat (1240 + off.toNat) := by
+        have sum : UInt64.ofNat 1240 = UInt64.ofNat 888 + 352 := by decide
         rw [UInt64.ofNat_add, UInt64.ofNat_toNat, sum]
         simp only [UInt64.add_assoc]
       rw [at_]
-      exact word_kept t23 (o := 1232 + off.toNat) (by omega) (fun k w => by omega)
-    have give : copyWords (run + UInt64.ofNat 880 + 352) (run + UInt64.ofNat o)
+      exact word_kept t23 (o := 1240 + off.toNat) (by omega) (fun k w => by omega)
+    have give : copyWords (run + UInt64.ofNat 888 + 352) (run + UInt64.ofNat o)
           [(24, 0), (32, 8), (40, 16), (48, 24), (56, 32), (64, 40)] s3 =
         .ok () (Contract.writeWords (run + UInt64.ofNat o) s3 (call.asks.offerWords v).words) := by
       have value : ∀ (off x : UInt64), off.toNat + 8 ≤ 72 → off.toNat % 8 = 0 →
           (outWords r).reverse.lookup off = some x →
-          s3.readU64 (run + UInt64.ofNat 880 + 352 + off) = x := fun off x le even is => by
+          s3.readU64 (run + UInt64.ofNat 888 + 352 + off) = x := fun off x le even is => by
         rw [outKept off le, outRead off le even, is]
         rfl
-      have are := giveCopied s3 (run + UInt64.ofNat 880 + 352) v
+      have are := giveCopied s3 (run + UInt64.ofNat 888 + 352) v
         (value 24 _ (by decide) (by decide) (by obtain ⟨l, x⟩ := r; cases vIs; rfl))
         (value 32 _ (by decide) (by decide) (by obtain ⟨l, x⟩ := r; cases vIs; rfl))
         (value 40 _ (by decide) (by decide) (by obtain ⟨l, x⟩ := r; cases vIs; rfl))
@@ -656,7 +656,7 @@ theorem askWork_works : ∀ (run legPtr data pt pm : Ptr) (o : Nat) (st : St) (a
         (value 56 _ (by decide) (by decide) (by obtain ⟨l, x⟩ := r; cases vIs; rfl))
         (value 64 _ (by decide) (by decide) (by obtain ⟨l, x⟩ := r; cases vIs; rfl))
       rw [← are]
-      exact copyWords_run (run + UInt64.ofNat 880 + 352) (run + UInt64.ofNat o) 72 48 (by omega) (by omega)
+      exact copyWords_run (run + UInt64.ofNat 888 + 352) (run + UInt64.ofNat o) 72 48 (by omega) (by omega)
         (.inr (by omega)) _ (by decide) s3
     have offerFits : Contract.Fits 48 (call.asks.offerWords v).words := by
       intro f m

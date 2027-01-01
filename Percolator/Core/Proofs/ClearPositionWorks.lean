@@ -59,7 +59,7 @@ theorem itWorks : ItWorks := by
   rw [market] at number
   have apart : r.mkt.key ≠ r.pfl.key := fun e => by
     have sa : (r.c.acctOrEmpty r.mkt.key).data.size = Rec.Market.size.toNat := isMkt.2.1
-    rw [e, show (r.c.acctOrEmpty r.pfl.key).data.size = 904 from isPfl.2.1] at sa
+    rw [e, show (r.c.acctOrEmpty r.pfl.key).data.size = 968 from isPfl.2.1] at sa
     exact absurd sa (by decide)
   have saw : Saw r.inputs r.c r.metas r.sg r.ix r.pid :=
     have s := Saw.of_inputs (c := r.c) (sg := r.sg) (ix := r.ix) (pid := r.pid) r.enough

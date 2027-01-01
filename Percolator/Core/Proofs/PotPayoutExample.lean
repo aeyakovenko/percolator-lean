@@ -14,7 +14,7 @@ def exampleMarket : ChainAcct :=
     List.replicate 32 0 ++ pubkeyToBytes abiWOwnerKey ++ pubkeyToBytes abiWOwnerKey ++ pubkeyToBytes abiWOwnerKey ++
     List.replicate 192 0 ++ u64ToLeBytes 500_000 ++ List.replicate 16 0 ++ u64ToLeBytes 500_000 ++
     u64ToLeBytes 500_000 ++ List.replicate 32 0 ++
-    u64ToLeBytes 0 ++ u64ToLeBytes PREM_ZERO ++ List.replicate 16 0⟩⟩, false⟩
+    u64ToLeBytes 0 ++ u64ToLeBytes PREM_ZERO ++ List.replicate 40 0⟩⟩, false⟩
 
 /-- A dex in the form without sums. -/
 def exampleDex : ChainAcct :=

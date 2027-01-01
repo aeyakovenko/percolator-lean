@@ -218,7 +218,7 @@ theorem portfolio_gains {op : UInt8} (r : PortfolioText.Call op) (which : r.isRe
     rw [unpaidA, before] at le
     omega
   · have isB : PortfolioOf r.committed r.pid dex r.portfolio.key := live.2.2.2 _ mine
-    have long : (r.after.acctOrEmpty r.portfolio.key).data.size = 904 := data.2.2.trans isQ.2.1
+    have long : (r.after.acctOrEmpty r.portfolio.key).data.size = 968 := data.2.2.trans isQ.2.1
     have eqQ := Pays.committed_after ok (k := r.portfolio.key) (by rw [long]; decide)
     have held' : positions r.committed r.portfolio.key = r.mine' := by
       unfold positions PortfolioText.Call.mine' positions

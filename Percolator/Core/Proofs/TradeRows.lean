@@ -24,17 +24,18 @@ structure Row where
   (key : Pubkey) (id : UInt64) (now : Option Position)
 
 /-- The record of position `y` in this market. -/
-def recordOf (key : Pubkey) (id : UInt64) (y : Position) : Rec.Leg := filled (opened noPosition id key) y
+def recordOf (key : Pubkey) (id : UInt64) (y : Position) (factor : UInt64) : Rec.Leg :=
+  { filled (opened noPosition id key) y with factor := factor }
 
 /-- What `d` holds in this market. -/
 def Row.In (r : Row) (d : ByteArray) : Prop :=
   match r.now with
-  | some y => ∃ j < 8, positionIn d j = recordOf r.key r.id y
+  | some y => ∃ j < 8, ∃ factor, positionIn d j = recordOf r.key r.id y factor
   | none => ∀ j < 8, (positionIn d j).active ≠ 0 → (positionIn d j).marketId ≠ r.id
 
 /-- A portfolio as every operation leaves it: a free place is all zeros, and no market is held twice. -/
 structure Good (d : ByteArray) : Prop where
-  size : d.size = 904
+  size : d.size = 968
   free : ∀ j < 8, (positionIn d j).active = 0 → positionIn d j = noPosition
   once : ∀ i < 8, ∀ j < 8, (positionIn d i).active ≠ 0 → (positionIn d j).active ≠ 0 →
     (positionIn d i).marketId = (positionIn d j).marketId → i = j
@@ -142,23 +143,25 @@ theorem opened_position (id : UInt64) (key : Pubkey) :
   rw [ite_eq_right flat.1, ite_eq_right flat.2]
 
 theorem filled_same {l : Rec.Leg} {id : UInt64} {key : Pubkey} (is : l.marketId = id) (of : l.market = key)
-    (y : Position) : filled l y = recordOf key id y := by
+    (y : Position) : filled l y = recordOf key id y l.factor := by
   subst is of
   rfl
 
-theorem recordOf_used (key : Pubkey) (id : UInt64) (y : Position) : (recordOf key id y).active ≠ 0 := by
+theorem recordOf_used (key : Pubkey) (id : UInt64) (y : Position) (factor : UInt64) :
+    (recordOf key id y factor).active ≠ 0 := by
   change (1 : UInt8) ≠ 0
   decide
 
 /-- One place got a record of a market that no other place has. -/
 theorem Rows.put {d₀ d d' : ByteArray} {rows : List Row} (h : Rows d₀ d rows) {key : Pubkey} {id : UInt64}
-    {y : Position} (new : id ∉ rows.map (·.id)) {j : Nat} (lt : j < 8) (upd : Upd d d' j (recordOf key id y))
+    {y : Position} {factor : UInt64} (new : id ∉ rows.map (·.id)) {j : Nat} (lt : j < 8)
+    (upd : Upd d d' j (recordOf key id y factor))
     (was : (positionIn d j).active = 0 ∨ (positionIn d j).marketId = id)
     (only : ∀ k < 8, k ≠ j → (positionIn d k).active ≠ 0 → (positionIn d k).marketId ≠ id) :
     Rows d₀ d' (rows ++ [⟨key, id, some y⟩]) := by
   have ids : (rows ++ [(⟨key, id, some y⟩ : Row)]).map (·.id) = rows.map (·.id) ++ [id] := by simp
-  have used := recordOf_used key id y
-  have is : (recordOf key id y).marketId = id := rfl
+  have used := recordOf_used key id y factor
+  have is : (recordOf key id y factor).marketId = id := rfl
   refine ⟨⟨upd.size.trans h.size, fun k hk free => ?_, fun a ha b hb ua ub same => ?_⟩,
     fun i hi => (upd.head i hi).trans (h.head i hi), fun r mem => ?_, fun k hk u out => ?_, fun k hk u out => ?_⟩
   · by_cases e : k = j
@@ -188,12 +191,12 @@ theorem Rows.put {d₀ d d' : ByteArray} {rows : List Row} (h : Rows d₀ d rows
       unfold Row.In at was_in ⊢
       split at was_in
       · next x some_ =>
-        obtain ⟨k, hk, eq⟩ := was_in
+        obtain ⟨k, hk, other_, eq⟩ := was_in
         have ne : k ≠ j := by
           rintro rfl
           rw [eq] at was
-          exact was.elim (fun free => recordOf_used _ _ _ free) other
-        exact ⟨k, hk, (upd.others k ne).trans eq⟩
+          exact was.elim (fun free => recordOf_used _ _ _ _ free) other
+        exact ⟨k, hk, other_, (upd.others k ne).trans eq⟩
       · next none_ =>
         intro k hk u
         by_cases e : k = j
@@ -203,7 +206,7 @@ theorem Rows.put {d₀ d d' : ByteArray} {rows : List Row} (h : Rows d₀ d rows
         · rw [upd.others k e] at u ⊢
           exact was_in k hk u
     · rw [List.mem_singleton.mp now]
-      exact ⟨j, lt, upd.now⟩
+      exact ⟨j, lt, factor, upd.now⟩
   · rw [ids, List.mem_append, List.mem_singleton, not_or] at out
     by_cases e : k = j
     · subst e
@@ -222,15 +225,15 @@ theorem Rows.put {d₀ d d' : ByteArray} {rows : List Row} (h : Rows d₀ d rows
 /-- `f` reads from a record the number `g` of its position. -/
 structure Reads (f : Rec.Leg → UInt64) (g : Position → UInt64) : Prop where
   of : ∀ l, f l = g (positionOf l)
-  new : ∀ k i y, f (recordOf k i y) = g y
+  new : ∀ k i y factor, f (recordOf k i y factor) = g y
   none : ∀ y, y.lock = 0 → y.mm = 0 → y.im = 0 → g y = 0
 
 theorem Reads.zero {f : Rec.Leg → UInt64} {g : Position → UInt64} (r : Reads f g) : g ⟨0, 0, 0, 0, 0, 0, 0⟩ = 0 :=
   r.none _ rfl rfl rfl
 
-theorem reads_lock : Reads (·.lockedMm) (·.lock) := ⟨fun _ => rfl, fun _ _ _ => rfl, fun _ h _ _ => h⟩
-theorem reads_mm : Reads (·.cachedMm) (·.mm) := ⟨fun _ => rfl, fun _ _ _ => rfl, fun _ _ h _ => h⟩
-theorem reads_im : Reads (·.cachedIm) (·.im) := ⟨fun _ => rfl, fun _ _ _ => rfl, fun _ _ _ h => h⟩
+theorem reads_lock : Reads (·.lockedMm) (·.lock) := ⟨fun _ => rfl, fun _ _ _ _ => rfl, fun _ h _ _ => h⟩
+theorem reads_mm : Reads (·.cachedMm) (·.mm) := ⟨fun _ => rfl, fun _ _ _ _ => rfl, fun _ _ h _ => h⟩
+theorem reads_im : Reads (·.cachedIm) (·.im) := ⟨fun _ => rfl, fun _ _ _ _ => rfl, fun _ _ _ h => h⟩
 
 theorem empty_position : positionOf noPosition = ⟨0, 0, 0, 0, 0, 0, 0⟩ := opened_position 0 Pubkey.zero
 
@@ -242,8 +245,8 @@ variable {n : Nat} {len : UInt64} {la lr lm ll : Nat} {α M P L A γ σ o ρ τ 
 position held now. -/
 theorem Rows.fill {d₀ d t : ByteArray} {rows : List Row} (rs : Rows d₀ d rows) (good : Good d₀) {key : Pubkey}
     {id : UInt64} (new : id ∉ rows.map (·.id)) {j : Nat} (ok : h.place (holdings a) d id key = .ok (j, t)) :
-    positionOf (positionIn t j) = held d₀ id ∧ j < 8 ∧ t.size = 904 ∧
-    ∀ y : Position, let d' := OfferCall.put t (136 + j * 96) (positionWords y)
+    positionOf (positionIn t j) = held d₀ id ∧ j < 8 ∧ t.size = 968 ∧
+    ∀ y : Position, let d' := OfferCall.put t (136 + j * 104) (positionWords y)
       Rows d₀ d' (rows ++ [⟨key, id, some y⟩]) ∧
       ∀ f g, Reads f g → sumRec f d' + (g (held d₀ id)).toNat = sumRec f d + (g y).toNat := by
   rw [← rs.untouched good new]
@@ -275,8 +278,8 @@ theorem Rows.fill {d₀ d t : ByteArray} {rows : List Row} (rs : Rows d₀ d row
 
 /-! ### The top-up -/
 
-theorem find_there {d : ByteArray} (good : Good d) {key : Pubkey} {id : UInt64} {y : Position} {j : Nat} (lt : j < 8)
-    (is : positionIn d j = recordOf key id y) : h.find (holdings a) d id key = .ok (some j) := by
+theorem find_there {d : ByteArray} (good : Good d) {key : Pubkey} {id : UInt64} {y : Position} {factor : UInt64}
+    {j : Nat} (lt : j < 8) (is : positionIn d j = recordOf key id y factor) : h.find (holdings a) d id key = .ok (some j) := by
   cases found : h.find (holdings a) d id key with
   | error e =>
     unfold OfferCall.find at found
@@ -290,7 +293,7 @@ theorem find_there {d : ByteArray} (good : Good d) {key : Pubkey} {id : UInt64} 
         rw [Bool.and_eq_true, inUse_iff, beq_iff_eq, TradeTable.id_eq] at at_
         have same := good.once i (List.mem_range.mp (List.mem_of_find?_eq_some first)) j lt at_.1 (by
           rw [is]
-          exact recordOf_used _ _ _) (by
+          exact recordOf_used _ _ _ _) (by
           rw [is]
           exact at_.2)
         rw [beq_iff_eq, key_eq, same, is] at wrong
@@ -300,34 +303,34 @@ theorem find_there {d : ByteArray} (good : Good d) {key : Pubkey} {id : UInt64} 
     | none =>
       have := find_none found j lt
       rw [is] at this
-      exact absurd rfl (this (recordOf_used _ _ _))
+      exact absurd rfl (this (recordOf_used _ _ _ _))
     | some i =>
       obtain ⟨li, used, id_, -⟩ := find_some found
       have same := good.once i li j lt used (by
         rw [is]
-        exact recordOf_used _ _ _) (by
+        exact recordOf_used _ _ _ _) (by
         rw [is]
         exact id_)
       rw [same]
 end Fill
 
 /-- What stands in a place that holds this position, or nothing. -/
-def leftOf (key : Pubkey) (id : UInt64) : Option Position → Rec.Leg
-  | some y => recordOf key id y
+def leftOf (key : Pubkey) (id : UInt64) (factor : UInt64) : Option Position → Rec.Leg
+  | some y => recordOf key id y factor
   | none => noPosition
 
 /-- The record of one traded market got other numbers, or was erased. The other markets stay. -/
 theorem Rows.change {d₀ d d' : ByteArray} {A B : List Row} {key : Pubkey} {id : UInt64} {x : Position}
     {now : Option Position} (h : Rows d₀ d (A ++ ⟨key, id, some x⟩ :: B))
     (nodup : ((A ++ (⟨key, id, some x⟩ : Row) :: B).map (·.id)).Nodup) {j : Nat} (lt : j < 8)
-    (is : positionIn d j = recordOf key id x)
-    (upd : Upd d d' j (leftOf key id now)) :
+    {factor : UInt64} (is : positionIn d j = recordOf key id x factor)
+    (upd : Upd d d' j (leftOf key id factor now)) :
     Rows d₀ d' (A ++ ⟨key, id, now⟩ :: B) := by
   have ids : (A ++ (⟨key, id, now⟩ : Row) :: B).map (·.id) = (A ++ (⟨key, id, some x⟩ : Row) :: B).map (·.id) := by
     simp only [List.map_append, List.map_cons]
   have was_used : (positionIn d j).active ≠ 0 := by
     rw [is]
-    exact recordOf_used _ _ _
+    exact recordOf_used _ _ _ _
   have was_id : (positionIn d j).marketId = id := by
     rw [is]
     rfl
@@ -345,7 +348,7 @@ theorem Rows.change {d₀ d d' : ByteArray} {A B : List Row} {key : Pubkey} {id 
     · subst e
       rw [upd.now] at free ⊢
       cases now with
-      | some y => exact absurd free (recordOf_used _ _ _)
+      | some y => exact absurd free (recordOf_used _ _ _ _)
       | none => rfl
     · rw [upd.others k e] at free ⊢
       exact h.free k hk free
@@ -376,7 +379,7 @@ theorem Rows.change {d₀ d d' : ByteArray} {A B : List Row} {key : Pubkey} {id 
     rcases split_ with rfl | ⟨old, other⟩
     · unfold Row.In
       cases now with
-      | some y => exact ⟨j, lt, upd.now⟩
+      | some y => exact ⟨j, lt, factor, upd.now⟩
       | none =>
         intro k hk u same
         have ne : k ≠ j := by
@@ -388,12 +391,12 @@ theorem Rows.change {d₀ d d' : ByteArray} {A B : List Row} {key : Pubkey} {id 
     · have was_in := h.each r old
       unfold Row.In at was_in ⊢
       split at was_in
-      · obtain ⟨k, hk, eq⟩ := was_in
+      · obtain ⟨k, hk, other_, eq⟩ := was_in
         have ne : k ≠ j := by
           rintro rfl
           rw [eq] at was_id
           exact other was_id
-        exact ⟨k, hk, (upd.others k ne).trans eq⟩
+        exact ⟨k, hk, other_, (upd.others k ne).trans eq⟩
       · intro k hk u
         by_cases e : k = j
         · subst e

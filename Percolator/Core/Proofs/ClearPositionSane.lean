@@ -423,7 +423,7 @@ theorem limits_after (f : Facts r i l n') (q : Pubkey) (hq : MarketOf r.after r.
       rw [UInt64.le_iff_toNat_le] at whole ⊢
       change _ + l.qty.toNat = (sideUnits l r.m).toNat at h2
       change _ = (sideContracts l r.m).toNat at h1
-      rcases held_cases (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 96)))
+      rcases held_cases (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 104)))
         (numbersOf l r.m r.h) with ⟨c, e⟩ | e
       · rw [e] at h1
         change (sideUnits l r.m).toNat ≤ (sideContracts l r.m).toNat at c

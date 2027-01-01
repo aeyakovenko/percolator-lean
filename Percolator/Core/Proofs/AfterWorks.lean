@@ -107,9 +107,9 @@ variable {n : Nat} {len : UInt64} {la : Nat} {L A o : Type} {h : Trade n len la 
 /-! ### One table at the end -/
 
 theorem sum_fits {d : ByteArray} {off : Nat} {f : Rec.Leg → UInt64}
-    (reads : ∀ j, byteArrayReadU64 d (136 + j * 96 + off) = f (positionIn d j)) (small : sumRec f d < 2 ^ 64) :
+    (reads : ∀ j, byteArrayReadU64 d (136 + j * 104 + off) = f (positionIn d j)) (small : sumRec f d < 2 ^ 64) :
     ∃ v, OfferCall.sumOf (holdings a) d off = .ok v := by
-  have same : ((List.range 8).map fun j => (byteArrayReadU64 d (136 + j * 96 + off)).toNat).sum = sumRec f d :=
+  have same : ((List.range 8).map fun j => (byteArrayReadU64 d (136 + j * 104 + off)).toNat).sum = sumRec f d :=
     congrArg List.sum (List.map_congr_left fun j _ => congrArg UInt64.toNat (reads j))
   rw [← same] at small
   exact ⟨_, ite_eq_left small⟩
@@ -158,9 +158,9 @@ theorem side_ends {p : Purse} {free t gets pays credit : UInt64} {T T₁ T₂ : 
   have b1 := X.locked.toNat_lt
   have b2 := X.allMm.toNat_lt
   have b3 := X.allIm.toNat_lt
-  have words : ∀ j : Nat, byteArrayReadU64 T₂ (136 + j * 96 + 88) = (positionIn T₂ j).lockedMm ∧
-      byteArrayReadU64 T₂ (136 + j * 96 + 72) = (positionIn T₂ j).cachedMm ∧
-      byteArrayReadU64 T₂ (136 + j * 96 + 80) = (positionIn T₂ j).cachedIm := fun j => by
+  have words : ∀ j : Nat, byteArrayReadU64 T₂ (136 + j * 104 + 88) = (positionIn T₂ j).lockedMm ∧
+      byteArrayReadU64 T₂ (136 + j * 104 + 72) = (positionIn T₂ j).cachedMm ∧
+      byteArrayReadU64 T₂ (136 + j * 104 + 80) = (positionIn T₂ j).cachedIm := fun j => by
     rw [Words.positionIn_eq]
     exact ⟨rfl, rfl, rfl⟩
   obtain ⟨u, h1⟩ := sum_fits (a := a) (f := (·.lockedMm)) (fun j => (words j).1) (by omega)

@@ -123,7 +123,7 @@ def resolved : ChainAcct :=
 
 /-- A closed position in that market, with a gain of 5 that is not paid yet. -/
 def owed : ChainAcct :=
-  ⟨key 12, key 1, 1, bytes 904 [(0, 0x50), (1, 0x46), (2, 0x4C), (3, 0x4F), (8, 10), (136, 1), (144, 7), (152, 11),
+  ⟨key 12, key 1, 1, bytes 968 [(0, 0x50), (1, 0x46), (2, 0x4C), (3, 0x4F), (8, 10), (136, 1), (144, 7), (152, 11),
     (200, 5)], false⟩
 
 def resolvedChain : Chain := WitnessAuto.mkChain 1 [resolved, owed]
@@ -221,8 +221,8 @@ theorem sane_resolved : Sane resolvedChain (key 1) (key 10) := by
     exact ⟨limits, by decide +kernel⟩
   · rcases hk with ⟨-, hk⟩ | hk | hk
     · exact rich (n := 79) hk.2.1
-    · exact rich (n := 471) hk.2.1
-    · exact rich (n := 903) hk.2.1
+    · exact rich (n := 495) hk.2.1
+    · exact rich (n := 967) hk.2.1
 
 def claim : Resolve.ClaimCall where
   c := resolvedChain

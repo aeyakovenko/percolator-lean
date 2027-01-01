@@ -30,16 +30,16 @@ def market (k id oi raw legs cash owed : UInt64) (cfg : UInt64 := 0) : ChainAcct
   ⟨key k, key 1, 1, ⟨⟨[0x4D, 0x4B, 0x54, 0x50, 0, 0, 0, 0] ++ u64 id ++ pk 10 ++ blank 32 ++ pk 32 ++ blank 96 ++
     u64 1000 ++ u64 500 ++ u64 100 ++ u64 10 ++ u64 75 ++ u64 1000000000000 ++ u64 1 ++ u64 200 ++ u64 cfg ++
     u64 100000000 ++ u64 1 ++ u64 PREM_ZERO ++ u64 K_ZERO ++ u64 K_ZERO ++ u64 oi ++ u64 oi ++ u64 raw ++
-    u64 raw ++ u64 legs ++ u64 cash ++ u64 0 ++ u64 owed ++ blank 56 ++ u64 0 ++ u64 PREM_ZERO ++ blank 16⟩⟩, false⟩
+    u64 raw ++ u64 legs ++ u64 cash ++ u64 0 ++ u64 owed ++ blank 56 ++ u64 0 ++ u64 PREM_ZERO ++ blank 40⟩⟩, false⟩
 
 /-- A record of a position. -/
 def leg (side : UInt8) (id market raw gain mm im lock : UInt64) : List UInt8 :=
   [1, side, 0, 0, 0, 0, 0, 0] ++ u64 id ++ pk market ++ u64 raw ++ u64 K_ZERO ++ u64 gain ++ u64 mm ++ u64 im ++
-    u64 lock
+    u64 lock ++ u64 0
 
 def portfolio (k owner capital locked mm im : UInt64) (legs : List UInt8) : ChainAcct :=
   ⟨key k, key 1, 1, ⟨⟨[0x50, 0x46, 0x4C, 0x4F, 0, 0, 0, 0] ++ pk 10 ++ pk owner ++ blank 32 ++ u64 capital ++
-    u64 locked ++ u64 mm ++ u64 im ++ legs ++ blank (768 - legs.length)⟩⟩, false⟩
+    u64 locked ++ u64 mm ++ u64 im ++ legs ++ blank (832 - legs.length)⟩⟩, false⟩
 
 /-- 8 of cash in two locks, and a gain of 20 in market C. -/
 def buyer : ChainAcct := portfolio 20 30 0 8000000 10000000 20000000

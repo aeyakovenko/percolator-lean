@@ -94,18 +94,18 @@ theorem among_eight {d : ByteArray} {mid j : UInt64} (h : [0, 1, 2, 3, 4, 5, 6, 
   rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   all_goals decide
 
-theorem place_toNat {j o : UInt64} (small : j.toNat < 8) (within : o.toNat ≤ 96) :
-    (Rec.Portfolio.placeOff j + o).toNat = 136 + j.toNat * 96 + o.toNat := by
+theorem place_toNat {j o : UInt64} (small : j.toNat < 8) (within : o.toNat ≤ 104) :
+    (Rec.Portfolio.placeOff j + o).toNat = 136 + j.toNat * 104 + o.toNat := by
   have header : Rec.Portfolio.size.toNat = 136 := rfl
-  have each : Rec.Leg.size.toNat = 96 := rfl
+  have each : Rec.Leg.size.toNat = 104 := rfl
   unfold Rec.Portfolio.placeOff
   rw [UInt64.toNat_add, UInt64.toNat_add, UInt64.toNat_mul, header, each,
-    Nat.mod_eq_of_lt (show 96 * j.toNat < 2 ^ 64 by omega),
-    Nat.mod_eq_of_lt (show 136 + 96 * j.toNat < 2 ^ 64 by omega),
-    Nat.mod_eq_of_lt (show 136 + 96 * j.toNat + o.toNat < 2 ^ 64 by omega)]
+    Nat.mod_eq_of_lt (show 104 * j.toNat < 2 ^ 64 by omega),
+    Nat.mod_eq_of_lt (show 136 + 104 * j.toNat < 2 ^ 64 by omega),
+    Nat.mod_eq_of_lt (show 136 + 104 * j.toNat + o.toNat < 2 ^ 64 by omega)]
   omega
 
-theorem place_nat {j : UInt64} (small : j.toNat < 8) : (Rec.Portfolio.placeOff j).toNat = 136 + j.toNat * 96 := by
+theorem place_nat {j : UInt64} (small : j.toNat < 8) : (Rec.Portfolio.placeOff j).toNat = 136 + j.toNat * 104 := by
   have := place_toNat (o := 0) small (by decide)
   rwa [UInt64.add_zero, show (0 : UInt64).toNat = 0 from rfl, Nat.add_zero] at this
 
@@ -116,25 +116,25 @@ theorem bounded (now : UInt64) : (clear now).toUpdateN.Bounded := by
   · simp only [clear, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
     · exact ⟨trivial, show 0 + 4 ≤ Rec.Market.size.toNat by decide⟩
-    · exact ⟨trivial, show 0 + 4 ≤ 904 by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ 968 by decide⟩
   have market : UInt64.ofNat (x.acct Clear.mkt).data.size = Rec.Market.size :=
     (sat _ (List.Mem.head _)).exactSize _ rfl
-  have portfolio : UInt64.ofNat (x.acct Clear.pfl).data.size = 904 :=
-    (sat _ (List.Mem.tail _ (List.Mem.head _))).exactSize 904 rfl
+  have portfolio : UInt64.ofNat (x.acct Clear.pfl).data.size = 968 :=
+    (sat _ (List.Mem.tail _ (List.Mem.head _))).exactSize 968 rfl
   have m (o : UInt64) (w : Nat) (h : o.toNat + w ≤ Rec.Market.size.toNat) : Query.Fits x Clear.mkt o w := by
     change _ ≤ (UInt64.ofNat (x.acct Clear.mkt).data.size).toNat
     rw [market]
     exact h
-  have p (o : UInt64) (w : Nat) (h : o.toNat + w ≤ 904) : Query.Fits x Clear.pfl o w := by
+  have p (o : UInt64) (w : Nat) (h : o.toNat + w ≤ 968) : Query.Fits x Clear.pfl o w := by
     change _ ≤ (UInt64.ofNat (x.acct Clear.pfl).data.size).toNat
     rw [portfolio]
     exact h
-  have leg (j o : UInt64) (w : Nat) (small : j.toNat < 8) (within : o.toNat ≤ 96) (h : o.toNat + w ≤ 96) :
+  have leg (j o : UInt64) (w : Nat) (small : j.toNat < 8) (within : o.toNat ≤ 104) (h : o.toNat + w ≤ 104) :
       Query.Fits x Clear.pfl (Rec.Portfolio.placeOff j + o) w :=
     p _ w (by
       rw [place_toNat small within]
       omega)
-  have start (j : UInt64) (w : Nat) (small : j.toNat < 8) (h : w ≤ 96) : Query.Fits x Clear.pfl
+  have start (j : UInt64) (w : Nat) (small : j.toNat < 8) (h : w ≤ 104) : Query.Fits x Clear.pfl
       (Rec.Portfolio.placeOff j) w :=
     p _ w (by
       rw [place_nat small]
@@ -187,8 +187,8 @@ theorem safe (now : UInt64) : (clear now).toUpdateN.Safe := by
   · obtain ⟨j, checks, rfl⟩ := (read_iff now x v).mp read
     have small := among_eight checks.first
     have at_ := place_nat small
-    have low : (Rec.Portfolio.placeOff j).toNat + 96 ≤ 904 := by omega
-    have word : (Rec.Portfolio.placeOff j).toNat + 96 < 2 ^ 64 := by omega
+    have low : (Rec.Portfolio.placeOff j).toNat + 104 ≤ 968 := by omega
+    have word : (Rec.Portfolio.placeOff j).toNat + 104 < 2 ^ 64 := by omega
     match i with
     | 0 => exact Rec.Market.set_fits _ _ (by decide)
     | 1 =>
@@ -196,15 +196,15 @@ theorem safe (now : UInt64) : (clear now).toUpdateN.Safe := by
       change w ∈ (Rec.Portfolio.set [.capital n.capital, .totalLockedMm n.totalLocked, .totalMm n.totalMm,
         .totalIm n.totalIm]).words ++ (placeAfter (seenOf x j) .nil).words at listed
       rcases List.mem_append.mp listed with listed | listed
-      · exact Rec.Portfolio.set_fits _ 904 (by decide) w listed
+      · exact Rec.Portfolio.set_fits _ 968 (by decide) w listed
       · unfold placeAfter at listed
         change w ∈ (if ((seenOf x j).gain == 0) = true then (Rec.Leg.initAt (Rec.Portfolio.placeOff j) default).words
           else (Rec.Leg.setAt (Rec.Portfolio.placeOff j) [.raw0 ((seenOf x j).word0 &&& ~~~((0xFF : UInt64) <<< 8)),
               .qty 0,
             .lockedMm 0, .cachedMm 0, .cachedIm 0]).words) at listed
         split at listed
-        · exact Rec.Leg.setAt_fits (Rec.Portfolio.placeOff j) _ 904 low word w listed
-        · exact Rec.Leg.setAt_fits (Rec.Portfolio.placeOff j) _ 904 low word w listed
+        · exact Rec.Leg.setAt_fits (Rec.Portfolio.placeOff j) _ 968 low word w listed
+        · exact Rec.Leg.setAt_fits (Rec.Portfolio.placeOff j) _ 968 low word w listed
 
 /-! ### A call that succeeded -/
 

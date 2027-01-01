@@ -394,7 +394,7 @@ private theorem got (kind : Goal) (data : ByteArray) (amount : UInt64) (size : k
 private theorem legs_same (data : ByteArray) (v : UInt64) :
     positionIn (Proofs.Words.put data (written .portfolio v).words) = positionIn data := by
   funext j
-  have clear : Proofs.Words.Clear (written .portfolio v).words (136 + j * 96) 96 := fun w hw => by
+  have clear : Proofs.Words.Clear (written .portfolio v).words (136 + j * 104) 104 := fun w hw => by
     change w ∈ [(Rec.Portfolio.capitalOff, v), (0, Rec.Portfolio.cleanWord)] at hw
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hw
     rcases hw with rfl | rfl
