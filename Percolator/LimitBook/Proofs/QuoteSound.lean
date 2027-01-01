@@ -56,29 +56,25 @@ theorem capped_eq (r : Order) (a : MatcherRow) :
 
 /-- `capQ` is 0 exactly when the order gives nothing, else it is `capFor`. -/
 theorem capQ_ne (r : Order) (a : MatcherRow) : capQ r a ≠ 0 ↔
-    mostFor r a ≠ 0 ∧ (r.flags &&& ALL_OR_NOTHING ≠ 0 → cap r ≤ a.qty ∧ mostFor r a = cap r) ∧
+    mostFor r a ≠ 0 ∧ (r.flags &&& ALL_OR_NOTHING ≠ 0 → mostFor r a ≤ a.qty) ∧
       (r.kind = TWAP → mostFor r a ≤ a.qty) := by
   unfold capQ
   dsimp only
-  rw [capped_eq, capOf_eq]
-  have whole : ((r.flags &&& ALL_OR_NOTHING) != 0 && !(cap r <= a.qty && mostFor r a == cap r)) = true ↔
-      ¬(r.flags &&& ALL_OR_NOTHING ≠ 0 → cap r ≤ a.qty ∧ mostFor r a = cap r) := by
-    rw [Bool.and_eq_true, bne_iff_ne, Bool.not_eq_true', ← Bool.not_eq_true, Bool.and_eq_true, decide_eq_true_eq,
-      beq_iff_eq, Classical.not_imp]
-  have slice : (r.kind == TWAP && a.qty < mostFor r a) = true ↔
-      ¬(r.kind = TWAP → mostFor r a ≤ a.qty) := by
-    rw [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, Classical.not_imp]
-    refine and_congr Iff.rfl ?_
-    rw [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]
-    omega
+  rw [capped_eq]
+  have refused : (((r.flags &&& ALL_OR_NOTHING) != 0 || r.kind == TWAP) && a.qty < mostFor r a) = true ↔
+      ¬((r.flags &&& ALL_OR_NOTHING ≠ 0 → mostFor r a ≤ a.qty) ∧ (r.kind = TWAP → mostFor r a ≤ a.qty)) := by
+    have more : a.qty < mostFor r a ↔ ¬ mostFor r a ≤ a.qty := by
+      rw [UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le]
+      omega
+    rw [Bool.and_eq_true, Bool.or_eq_true, bne_iff_ne, beq_iff_eq, decide_eq_true_eq, more]
+    by_cases fits : mostFor r a ≤ a.qty
+    · simp only [fits, not_true_eq_false, and_false, implies_true, and_self]
+    · by_cases whole : r.flags &&& ALL_OR_NOTHING = 0
+      all_goals by_cases slice : r.kind = TWAP
+      all_goals simp [fits, whole, slice]
   split
-  · next c => exact iff_of_false (fun h => h rfl) fun h => whole.mp c h.2.1
-  · next c =>
-    split
-    · next d => exact iff_of_false (fun h => h rfl) fun h => slice.mp d h.2.2
-    · next d =>
-      exact ⟨fun h => ⟨h, Classical.not_not.mp (mt whole.mpr c), Classical.not_not.mp (mt slice.mpr d)⟩,
-        fun h => h.1⟩
+  · next c => exact iff_of_false (fun h => h rfl) fun h => refused.mp c h.2
+  · next c => exact ⟨fun h => ⟨h, Classical.not_not.mp (mt refused.mpr c)⟩, fun h => h.1⟩
 
 theorem capQ_value (r : Order) (a : MatcherRow) (some_ : capQ r a ≠ 0) : capQ r a = mostFor r a := by
   unfold capQ at some_ ⊢
@@ -86,9 +82,7 @@ theorem capQ_value (r : Order) (a : MatcherRow) (some_ : capQ r a ≠ 0) : capQ 
   rw [capped_eq] at some_ ⊢
   split at some_
   · exact absurd rfl some_
-  split at some_
-  · exact absurd rfl some_
-  next c d => rw [ite_eq_right c, ite_eq_right d]
+  next c => rw [ite_eq_right c]
 
 /-- An order whose price is ready gives at least 1, unless "only reduce" finds no position. -/
 theorem mostFor_ne {now : UInt64} {r : Order} {a : MatcherRow} {p : Nat} (left : r.remaining ≠ 0)
@@ -305,15 +299,15 @@ theorem answer_quote (now time : UInt64) (a : MatcherRow) (book new : ByteArray)
     rw [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at c
     rw [← kdef, ite_eq_left c.1]
     exact c.2
-  have view_ := filled_view book size i k (UInt64.ofNat j) i_lt k_lt j_lt now best.2 o
+  have view_ := filled_view book size i k (UInt64.ofNat j) i_lt k_lt j_lt now best.2 a.makerContracts o
     (decide ((s i.toNat).link.toUInt64 < 8) && (s i.toNat).link.toUInt64 != i) apart
   rw [r_, t_] at view_
   dsimp only at view_
   rw [ran] at view_
   obtain ⟨marker, head, quotes, orders⟩ := view_
-  have same := filled_eq s i k i_lt now best.2 o kdef.symm
+  have same := filled_eq s i k i_lt now best.2 a.makerContracts o kdef.symm
   dsimp only at same
-  generalize fdef : filledBy now best.2 (s i.toNat) o (s k.toNat)
+  generalize fdef : filledBy now best.2 (s i.toNat) a.makerContracts o (s k.toNat)
     ((s i.toNat).link.toUInt64 < 8 && (s i.toNat).link.toUInt64 != i) = f at ran quotes orders same
   have price_ : f.price = best.2 := by rw [← fdef]; rfl
   -- what the order gives is at most what it has
@@ -350,7 +344,7 @@ theorem answer_quote (now time : UInt64) (a : MatcherRow) (book new : ByteArray)
     · rw [← capValue]
       exact gives
   have newSize : new.size = 896 := by rw [← ran, DslLifecycle.applyWordsBytes_size, size]
-  refine ⟨{ price := f.price, qty := f.qty }, filled now s i.toNat f.qty, ?_, newSize, fun n hn => ?_,
+  refine ⟨{ price := f.price, qty := f.qty }, filled now s i.toNat a.makerContracts f.qty, ?_, newSize, fun n hn => ?_,
     fun n hn => ?_, marker, head⟩
   · refine ⟨formed.1, formed.2.1, formed.2.2, i.toNat, i8, price_.symm ▸ eligible, fun m hm p c => ?_, qty_,
       qtyNonzero, rfl⟩

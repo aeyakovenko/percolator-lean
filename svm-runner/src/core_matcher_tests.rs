@@ -330,6 +330,36 @@ fn out_through_a_resting_order() {
     assert_eq!(w.all_withdraw([&ann, &book.owner]), [20 * U, 55 * U]);
 }
 
+/// A liquidation has cut Lena's side, so she holds less than her order to get out, which is all or nothing. A taker
+/// of the whole position that is left gets it, and that ends the order. A taker of a part gets nothing.
+#[test]
+fn an_all_or_nothing_exit_after_a_cut() {
+    let mut w = World::new();
+    let btc = w.market();
+    let program = Address::new_unique();
+    w.svm.add_program(program, &elf("limit_book.so")).unwrap();
+    let lena = limit_book(&mut w, program, 100 * U);
+    let (ann, bob, cat) = (w.owner(100 * U), w.owner(1_000 * U), w.owner(1_000 * U));
+    w.trade(btc, &lena.owner, &cat, 6 * U).unwrap();
+    w.trade(btc, &bob, &ann, 10 * U).unwrap();
+    // Ann cannot pay, and her ten short are closed against the sixteen long
+    w.prices_without_keeper(&[(btc, 112 * U)]);
+    w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap();
+    assert_eq!((w.of_market(btc, "oiLong"), w.of_market(btc, "rawBasisLong")), (6 * U, 16 * U));
+    let left = 6 * U * 6 / 16;
+    // sell six, all or nothing, only reduce
+    place_order(&mut w, &lena, 0, 2 | 4, btc, false, 6 * U, 111 * U, 0);
+    let sam = w.owner(1_000 * U);
+    let ix = fill_ix(&w, &lena, &sam, &[buy(btc, left - 1)]);
+    let error = w.send(ix, &[&sam.kp]).expect_err("a part of the position");
+    assert!(error.contains("Custom(301)"), "{error}");
+    fill(&mut w, &lena, &sam, &[buy(btc, 6 * U)]).unwrap();
+    assert_eq!((w.units(&sam, btc), w.units(&lena.owner, btc)), (left, 0));
+    let data = w.svm.get_account(&lena.context).unwrap().data;
+    assert_eq!((data[256], u64::from_le_bytes(data[288..296].try_into().unwrap())), (0, 0), "the order has ended");
+    w.check();
+}
+
 /// A price that is too old gets no quote from the book, however plain the order.
 #[test]
 fn no_resting_order_at_an_old_price() {

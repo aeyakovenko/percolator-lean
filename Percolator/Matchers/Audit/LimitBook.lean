@@ -32,7 +32,10 @@ Spoken of `Percolator.LimitBook.entry`, the program's six operations.
    The interval of a TWAP order is in slots, so a halt does not count for it. Trigger and the price of an order without
    a limit hold for the mark and the band IN THE REQUEST. They are as good as what Percolator's Core writes there.
 7. A TWAP order is taken only by a row that takes the whole slice, so nobody can restart its waiting time with a
-   small fill. An all-or-nothing order is taken whole.
+   small fill. An all-or-nothing order is taken whole. An order that may only reduce, all or nothing, is complete when
+   it closes the whole position that is left: taken whole is then the smaller of what the order still asks (a TWAP:
+   one slice) and the position, and a fill of the whole position ends the order. A linked order loses only what was
+   filled: what it had more stays live, without a link.
 8. Each row is answered by ONE order: of all that can, the one with the best price for the taker, at equal prices the
    lowest slot. The rest of the row is not taken from a second order, so a large row may be filled in part and the taker
    asks again. A linked order loses as much as was filled. Nothing else changes. With equal sizes the partner is gone
@@ -45,6 +48,9 @@ Spoken of `Percolator.LimitBook.entry`, the program's six operations.
 11. A book cannot be paused: nobody can stop quotes of a book, the owner stops an order by cancelling it.
 12. An order marked "only reduce" trades only against the owner's position in that market, and at most as much.
     WARNING: the position is what Core writes in the request. The book cannot check it.
+    WARNING: an "only reduce" order does not end when your position does. After you or a liquidation closed the
+    position, or after a fill that was not all or nothing closed it, the order stays, and it can later reduce a NEW
+    position, at its old price. So can the rest of a linked order. Cancel it.
 13. No order is quoted when Core's request says that the price is old or the market winds down (`oldPrice`).
     A side that a liquidation has cut does not stop a quote: there a fill is at most one smallest unit off
     (Core's `Trade` page, sentence 2).
@@ -314,7 +320,7 @@ def FilledInTime (now : ClockNow) : Orders → List MatcherRow → List LimitBoo
   | s, [], [], s' => s' = s
   | s, a :: rows, q :: quotes, s' => ∃ i < 8, InTime now.unixTime (s i) ∧
       Price now.slot (s i) a.mark a.bandBps q.price.toNat ∧ q.qty ≠ 0 ∧
-      FilledInTime now (filled now.slot s i q.qty) rows quotes s'
+      FilledInTime now (filled now.slot s i a.makerContracts q.qty) rows quotes s'
   | _, _, _, _ => False
 
 /-- A quote changes orders only by filling orders in time. So an order past its time stays as it was, unless an order

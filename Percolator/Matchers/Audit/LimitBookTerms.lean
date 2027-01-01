@@ -70,10 +70,17 @@ def Price (now : UInt64) (r : Order) (mark band : UInt64) (p : Nat) : Prop :=
 /-- The most that one fill may take: a TWAP order gives one slice. -/
 def cap (r : Order) : UInt64 := if r.kind = TWAP then min r.trigger r.remaining else r.remaining
 
-/-- The orders after `q` of order `i` is filled. A linked order of the same market gives up as much. -/
-def filled (now : UInt64) (s : Orders) (i : Nat) (q : UInt64) : Orders :=
+/-- A fill of `q` closes the whole position `held` for an order that may only reduce, all or nothing. -/
+def Completes (r : Order) (held q : UInt64) : Prop :=
+  r.flags &&& REDUCE_ONLY ≠ 0 ∧ r.flags &&& ALL_OR_NOTHING ≠ 0 ∧ q = held
+
+instance (r : Order) (held q : UInt64) : Decidable (Completes r held q) := by unfold Completes; infer_instance
+
+/-- The orders after `q` of order `i` is filled against a position of `held`. Nothing is left of an order that the
+fill completes. A linked order of the same market gives up as much as was filled. -/
+def filled (now : UInt64) (s : Orders) (i : Nat) (held q : UInt64) : Orders :=
   let r := s i
-  let left := r.remaining - q
+  let left := if Completes r held q then 0 else r.remaining - q
   let fires := left ≠ 0 ∧ (r.kind = STOP ∨ r.kind = TAKE ∨ r.kind = TRAILING)
   let r' : Order :=
     { r with remaining := left, flags := if fires then r.flags ||| FIRED else r.flags,
@@ -111,8 +118,8 @@ def CanAnswer (now : ClockNow) (r : Order) (a : MatcherRow) (p : Nat) : Prop :=
   (r.flags &&& POST_ONLY ≠ 0 → r.limit ≠ 0 ∧ (if r.buys ≠ 0 then r.limit ≤ a.mark else a.mark ≤ r.limit)) ∧
   Price now.slot r a.mark a.bandBps p ∧ 0 < p ∧ p ≤ MAX_PRICE.toNat ∧
   (p - a.mark.toNat) + (a.mark.toNat - p) ≤ bps a.mark a.bandBps ∧
-  -- all-or-nothing is taken whole, and not at all if the position is smaller
-  (r.flags &&& ALL_OR_NOTHING ≠ 0 → cap r ≤ a.qty ∧ mostFor r a = cap r) ∧
+  -- all-or-nothing is taken whole; with "only reduce" the whole is the smaller of what it asks and the position
+  (r.flags &&& ALL_OR_NOTHING ≠ 0 → mostFor r a ≤ a.qty) ∧
   -- a TWAP slice is taken whole; with "only reduce" the slice is the smaller of slice and position
   (r.kind = TWAP → mostFor r a ≤ a.qty)
 
@@ -124,7 +131,8 @@ def Answer (now : ClockNow) (s : Orders) (a : MatcherRow) (q : Quote) (s' : Orde
   a.takerBuys ≤ 1 ∧ 0 < a.qty ∧ 0 < a.mark ∧
   ∃ i < 8, CanAnswer now (s i) a q.price.toNat ∧
     (∀ k < 8, ∀ p, CanAnswer now (s k) a p → ¬ Better a.takerBuys p q.price.toNat ∧ (p = q.price.toNat → i ≤ k)) ∧
-    q.qty = min a.qty (mostFor (s i) a) ∧ q.qty ≠ 0 ∧ s' = filled now.slot s i q.qty
+    q.qty = min a.qty (mostFor (s i) a) ∧ q.qty ≠ 0 ∧
+    s' = filled now.slot s i a.makerContracts q.qty
 
 /-- The rows one after the other. -/
 def Answers (now : ClockNow) : Orders → List MatcherRow → List Quote → Orders → Prop

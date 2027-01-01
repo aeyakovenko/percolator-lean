@@ -75,10 +75,15 @@ structure Filled where
   price : UInt64
   qty : UInt64
 
-/-- Fill `r` at `price`. `t` is the order that `r` names; it counts only if `separate`, another one of the eight. -/
-def filledBy (now price : UInt64) (r : Order) (asked : UInt64) (t : Order) (separate : Bool) : Filled :=
+/-- What is left of an order after `qty`. Nothing, if it may only reduce, all or nothing, and `qty` is the whole
+position `held`. -/
+@[inline] def leftAfter (flags : UInt8) (held qty remaining : UInt64) : UInt64 :=
+  if (flags &&& REDUCE_ONLY) != 0 && (flags &&& ALL_OR_NOTHING) != 0 && qty == held then 0 else remaining - qty
+
+/-- Fill `r` at `price` against a position of `held`. `t` is the order that `r` names; it counts only if `separate`, another one of the eight. -/
+def filledBy (now price : UInt64) (r : Order) (held asked : UInt64) (t : Order) (separate : Bool) : Filled :=
   let qty := if asked <= capOf r then asked else capOf r
-  let left := r.remaining - qty
+  let left := leftAfter r.flags held qty r.remaining
   let linked := separate && t.active != 0 && t.market == r.market
   let rest := t.remaining - (if qty <= t.remaining then qty else t.remaining)
   let fires := left != 0 && (r.kind == STOP || r.kind == TAKE || r.kind == TRAILING)

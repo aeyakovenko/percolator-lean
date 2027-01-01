@@ -155,8 +155,7 @@ theorem capFor_eval (m : Held s d book) (size : book.size = 896) (i : UInt64) (b
   generalize byteArrayRead book (orderAt i + 3).toNat = f at flags ⊢
   cases twap : (byteArrayRead book (orderAt i + 1).toNat == TWAP)
   all_goals
-    simp only [Bool.false_eq_true, ↓reduceIte, SolanaM.bind, SolanaM.pure, slice, flags, w.makerContracts, w.qty,
-      Bool.false_and, Bool.true_and]
+    simp only [Bool.false_eq_true, ↓reduceIte, SolanaM.bind, SolanaM.pure, slice, flags, w.makerContracts, w.qty]
     repeat' split
     all_goals first | rfl | simp_all
 

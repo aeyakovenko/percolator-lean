@@ -51,7 +51,7 @@ theorem answers_safe (now : ClockNow) : ∀ (rows : List MatcherRow) (answers : 
     Answers now s rows answers s' → SafeOrders s → SafeOrders s'
   | [], [], _, _, same, safe => same ▸ safe
   | _ :: os, _ :: as, s, s', ⟨mid, ⟨_, _, _, i, small, _, _, _, _, after⟩, more⟩, safe =>
-    answers_safe now os as mid s' more (after ▸ filled_safe now.slot s i _ safe small)
+    answers_safe now os as mid s' more (after ▸ filled_safe now.slot s i _ _ safe small)
   | [], _ :: _, _, _, no, _ => no.elim
   | _ :: _, [], _, _, no, _ => no.elim
 

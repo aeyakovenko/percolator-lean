@@ -104,23 +104,29 @@ theorem shrinks_set (s : Orders) (k : Nat) (o : Order) (small : Smaller (s k) o)
   · next same => subst same; exact small
   · exact Shrinks.refl s n
 
-theorem filled_shrinks (now : UInt64) (s : Orders) (i : Nat) (q : UInt64) (enough : q ≤ (s i).remaining) :
-    Shrinks s (Audit.filled now s i q) ∧ ((Audit.filled now s i q) i).remaining = (s i).remaining - q := by
-  have left := sub_le_self _ _ enough
+theorem filled_shrinks (now : UInt64) (s : Orders) (i : Nat) (held q : UInt64) (enough : q ≤ (s i).remaining) :
+    Shrinks s (Audit.filled now s i held q) ∧
+      ((Audit.filled now s i held q) i).remaining ≤ (s i).remaining - q := by
   have low := fired_low (s i).flags
   unfold Audit.filled
   dsimp only
+  have below : (if Completes (s i) held q then 0 else (s i).remaining - q) ≤ (s i).remaining - q := by
+    split
+    · exact UInt64.zero_le
+    · exact UInt64.le_refl _
+  generalize (if Completes (s i) held q then 0 else (s i).remaining - q) = rem at below ⊢
+  have left : rem ≤ (s i).remaining := UInt64.le_trans below (sub_le_self _ _ enough)
   generalize made : ({ (s i) with
-    remaining := (s i).remaining - q,
-    flags := if (s i).remaining - q ≠ 0 ∧ ((s i).kind = STOP ∨ (s i).kind = TAKE ∨ (s i).kind = TRAILING) then
+    remaining := rem,
+    flags := if rem ≠ 0 ∧ ((s i).kind = STOP ∨ (s i).kind = TAKE ∨ (s i).kind = TRAILING) then
       (s i).flags ||| FIRED else (s i).flags,
-    active := if (s i).remaining - q = 0 then 0 else (s i).active,
-    link := if (s i).remaining - q = 0 then NONE else (s i).link,
+    active := if rem = 0 then 0 else (s i).active,
+    link := if rem = 0 then NONE else (s i).link,
     lastFill := if (s i).kind = TWAP then now else (s i).lastFill } : Order) = r'
   have self : Smaller (s i) r' := by
     subst made
     refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, left, fun live => ?_, ?_, fun was => ?_⟩
-    · change (if (s i).remaining - q = 0 then (0 : UInt8) else (s i).active) ≠ 0 at live
+    · change (if rem = 0 then (0 : UInt8) else (s i).active) ≠ 0 at live
       split at live
       · exact absurd rfl live
       · exact live
@@ -132,7 +138,7 @@ theorem filled_shrinks (now : UInt64) (s : Orders) (i : Nat) (q : UInt64) (enoug
       split
       · exact low.2
       · exact was
-  have remaining : r'.remaining = (s i).remaining - q := by subst made; rfl
+  have remaining : r'.remaining ≤ (s i).remaining - q := by subst made; exact below
   have first : Shrinks s (Audit.set s i r') := shrinks_set s i r' self
   have at_i : (Audit.set s i r') i = r' := ite_eq_left rfl
   split
@@ -157,10 +163,11 @@ theorem filled_shrinks (now : UInt64) (s : Orders) (i : Nat) (q : UInt64) (enoug
         subst made
         exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, UInt64.le_refl _, id, rfl, id⟩
       · simp only [Audit.set, ↓reduceIte]
+        exact below
     · refine ⟨first.trans (shrinks_set _ _ _ ?_), ?_⟩
       · rw [other]
         exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, less, id, rfl, id⟩
-      · show ((Audit.set (Audit.set s i r') j _) i).remaining = _
+      · show ((Audit.set (Audit.set s i r') j _) i).remaining ≤ _
         unfold Audit.set
         rw [ite_eq_right (Ne.symm apart), ite_eq_left rfl]
         exact remaining
@@ -219,7 +226,8 @@ theorem price_within (now : UInt64) (r : Order) (mark band : UInt64) (p : Nat) (
 theorem answer_takes (now : ClockNow) (s s' : Orders) (a : MatcherRow) (q : LimitBook.Quote)
     (one : Answer now s a q s') :
     ∃ i < 8, CanAnswer now (s i) a q.price.toNat ∧ Within (s i) q ∧ Shrinks s s' ∧
-      q.qty.toNat + (s' i).remaining.toNat = (s i).remaining.toNat ∧ s' = Audit.filled now.slot s i q.qty := by
+      q.qty.toNat + (s' i).remaining.toNat ≤ (s i).remaining.toNat ∧
+      s' = Audit.filled now.slot s i a.makerContracts q.qty := by
   obtain ⟨-, -, -, i, small, eligible, -, qty, nonzero, after⟩ := one
   have capped : mostFor (s i) a ≤ (s i).remaining := by
     have whole : cap (s i) ≤ (s i).remaining := by
@@ -239,7 +247,7 @@ theorem answer_takes (now : ClockNow) (s s' : Orders) (a : MatcherRow) (q : Limi
     rw [qty]
     refine UInt64.le_trans ?_ capped
     exact min_le_right' _ _
-  obtain ⟨shrinks, left⟩ := filled_shrinks now.slot s i q.qty enough
+  obtain ⟨shrinks, left⟩ := filled_shrinks now.slot s i a.makerContracts q.qty enough
   have positive : 0 < q.price.toNat := eligible.2.2.2.2.2.2.2.2.2.1
   refine ⟨i, small, eligible, ⟨eligible.1, ?_, fun limited => ?_⟩, after ▸ shrinks, ?_, after⟩
   · exact UInt64.pos_iff_ne_zero.mpr nonzero
@@ -251,7 +259,9 @@ theorem answer_takes (now : ClockNow) (s s' : Orders) (a : MatcherRow) (q : Limi
     · next buys =>
       rw [ite_eq_right buys] at this
       exact UInt64.le_iff_toNat_le.mpr this
-  · rw [after, left, UInt64.toNat_sub_of_le _ _ enough]
+  · rw [after]
+    have left := UInt64.le_iff_toNat_le.mp left
+    rw [UInt64.toNat_sub_of_le _ _ enough] at left
     have := UInt64.le_iff_toNat_le.mp enough
     omega
 
@@ -330,9 +340,9 @@ theorem limitAndSize : Audit.LimitAndSize := by
 /-! ### Orders past their time -/
 
 /-- A fill writes the order it takes and that order's linked partner, and no link is ever made. -/
-theorem filled_links (now : UInt64) (s : Orders) (i : Nat) (q : UInt64) :
-    (∀ k, k ≠ i → k ≠ (s i).link.toNat → Audit.filled now s i q k = s k) ∧
-    ∀ k, (Audit.filled now s i q k).link = (s k).link ∨ (Audit.filled now s i q k).link = NONE := by
+theorem filled_links (now : UInt64) (s : Orders) (i : Nat) (held q : UInt64) :
+    (∀ k, k ≠ i → k ≠ (s i).link.toNat → Audit.filled now s i held q k = s k) ∧
+    ∀ k, (Audit.filled now s i held q k).link = (s k).link ∨ (Audit.filled now s i held q k).link = NONE := by
   have kept : ∀ (c : Prop) [Decidable c] (x : UInt8), (if c then NONE else x) = x ∨ (if c then NONE else x) = NONE := by
     intro c _ x
     split
@@ -340,6 +350,7 @@ theorem filled_links (now : UInt64) (s : Orders) (i : Nat) (q : UInt64) :
     · exact .inl rfl
   unfold Audit.filled
   dsimp only
+  generalize (if Completes (s i) held q then 0 else (s i).remaining - q) = rem
   constructor
   · intro k hi hj
     repeat' split
@@ -378,7 +389,7 @@ theorem answers_in_time (now : ClockNow) : ∀ (rows : List MatcherRow) (answers
       unfold InTime
       rw [expiry]
     refine ⟨⟨i, small, inTime, can.2.2.2.2.2.2.2.2.1, some_, after ▸ filledRest⟩, fun k lt past => ?_⟩
-    obtain ⟨others, links⟩ := filled_links now.slot s i a.qty
+    obtain ⟨others, links⟩ := filled_links now.slot s i _ a.qty
     rw [← after] at others links
     have took_ : (mid i).remaining.toNat < (s i).remaining.toNat := by
       have : 0 < a.qty.toNat := UInt64.lt_iff_toNat_lt.mp within.2.1

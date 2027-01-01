@@ -30,7 +30,7 @@ theorem only_answer (now : ClockNow) (s : Orders) (a : MatcherRow) (i : Nat) (p 
     (qty : 0 < a.qty) (mark : 0 < a.mark) (inside : i < 8) (can : CanAnswer now (s i) a p.toNat)
     (price : ∀ q, CanAnswer now (s i) a q → q = p.toNat) (others : ∀ k < 8, k ≠ i → ¬ ∃ q, CanAnswer now (s k) a q)
     (size : n = min a.qty (mostFor (s i) a)) (some_ : n ≠ 0) :
-    Answer now s a ⟨p, n⟩ (filled now.slot s i n) := by
+    Answer now s a ⟨p, n⟩ (filled now.slot s i a.makerContracts n) := by
   refine ⟨side, qty, mark, i, inside, can, fun k small q other => ?_, size, some_, rfl⟩
   by_cases same : k = i
   · subst same
@@ -39,8 +39,8 @@ theorem only_answer (now : ClockNow) (s : Orders) (a : MatcherRow) (i : Nat) (p 
   · exact absurd ⟨q, other⟩ (others k small same)
 
 /-- A fill of an order without a link changes only that order. -/
-theorem filled_other (now : UInt64) (s : Orders) (i k : Nat) (q : UInt64) (link : (s i).link = NONE) (other : k ≠ i) :
-    filled now s i q k = s k := by
+theorem filled_other (now : UInt64) (s : Orders) (i k : Nat) (held q : UInt64) (link : (s i).link = NONE) (other : k ≠ i) :
+    filled now s i held q k = s k := by
   unfold filled
   dsimp only
   rw [ite_eq_right (fun c => absurd c.1 (by rw [link]; decide))]
@@ -82,7 +82,8 @@ theorem answered (now : ClockNow) (s : Orders) (zero : s 0 = order 0 1) (one : s
     ∃ after, Answers now s (asked.asks.map (·.asRow)) quotes after := by
   have none_ : empty.active = 0 := by decide +kernel
   have link : (s 0).link = NONE := by rw [zero]; decide +kernel
-  have other : ∀ k, k ≠ 0 → filled now.slot s 0 2000000 k = s k := fun k h => filled_other now.slot s 0 k _ link h
+  have other : ∀ k, k ≠ 0 → filled now.slot s 0 1000000 2000000 k = s k := fun k h =>
+    filled_other now.slot s 0 k _ _ link h
   have plain : ∀ (slot : UInt8) (market : UInt64), slot = 0 ∧ market = 1 ∨ slot = 1 ∧ market = 2 →
       (order slot market).active = 1 ∧ (order slot market).remaining = 5000000 ∧ (order slot market).expiry = 0 ∧
       (order slot market).buys = 0 ∧ (order slot market).flags = 0 ∧ (order slot market).kind = LIMIT ∧
@@ -95,7 +96,7 @@ theorem answered (now : ClockNow) (s : Orders) (zero : s 0 = order 0 1) (one : s
   refine ⟨_, _, only_answer now s ⟨1, 0, SIDE_LONG, 1, 2000000, 100000000, 500, 1000000⟩ 0 101000000 2000000
       (by decide) (by decide) (by decide) (by decide) (zero ▸ first.1) (fun q => zero ▸ first.2 q)
       (fun k small h => cannot ?_) (by rw [zero]; decide +kernel) (by decide),
-    _, only_answer now (filled now.slot s 0 2000000) ⟨1, 0, SIDE_FLAT, 2, 1000000, 100000000, 500, 0⟩
+    _, only_answer now (filled now.slot s 0 1000000 2000000) ⟨1, 0, SIDE_FLAT, 2, 1000000, 100000000, 500, 0⟩
         1 101000000 1000000
       (by decide) (by decide) (by decide) (by decide) ?_ ?_ (fun k small h => cannot ?_) ?_ (by decide), rfl⟩
   · by_cases k1 : k = 1
@@ -111,7 +112,7 @@ theorem answered (now : ClockNow) (s : Orders) (zero : s 0 = order 0 1) (one : s
   · by_cases k0 : k = 0
     · subst k0
       refine .inr ?_
-      have market : (filled now.slot s 0 2000000 0).market = (s 0).market := by
+      have market : (filled now.slot s 0 1000000 2000000 0).market = (s 0).market := by
         unfold filled
         dsimp only
         rw [ite_eq_right (fun c => absurd c.1 (by rw [link]; decide))]

@@ -64,8 +64,7 @@ open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.PassedWalk Percolator
   let held ← loadU64 item MatcherAt.makerContracts
   let capped := if (flags &&& REDUCE_ONLY) != 0 then (if cap <= held then cap else held) else cap
   let asked ← loadU64 item MatcherAt.qty
-  if (flags &&& ALL_OR_NOTHING) != 0 && !(cap <= asked && capped == cap) then return 0
-  if kind == TWAP && asked < capped then return 0
+  if ((flags &&& ALL_OR_NOTHING) != 0 || kind == TWAP) && asked < capped then return 0
   return capped
 
 /-- 0 if the order at `ord` cannot answer the row; else its price. -/
@@ -122,10 +121,11 @@ decreasing_by
   let capped ← capFor ord item
   let asked ← loadU64 item MatcherAt.qty
   let qty := if asked <= capped then asked else capped
+  let held ← loadU64 item MatcherAt.makerContracts
   let remaining ← loadU64 ord 32
-  let left := remaining - qty
   let kind ← loadU8 ord 1
   let flags ← loadU8 ord 3
+  let left := leftAfter flags held qty remaining
   let market ← loadU64 ord 8
   let head ← loadU64 ord 0
   let link ← loadU8 ord 4

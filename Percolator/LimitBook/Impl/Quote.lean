@@ -16,9 +16,7 @@ def capQ (r : Order) (a : MatcherRow) : UInt64 :=
   let cap := capOf r
   let capped := if (r.flags &&& REDUCE_ONLY) != 0 then (if cap <= a.makerContracts then cap else a.makerContracts)
     else cap
-  if (r.flags &&& ALL_OR_NOTHING) != 0 && !(cap <= a.qty && capped == cap) then 0
-  else if r.kind == TWAP && a.qty < capped then 0
-  else capped
+  if ((r.flags &&& ALL_OR_NOTHING) != 0 || r.kind == TWAP) && a.qty < capped then 0 else capped
 
 /-- What can be seen without a price. -/
 def openQ (time : UInt64) (r : Order) (a : MatcherRow) : Bool :=
@@ -69,7 +67,7 @@ def answerQ (now time : UInt64) (a : MatcherRow) (quoteAt : UInt64) (book : Byte
       let k := if j < 8 then j else i
       let capped := capQ r a
       let taken := if a.qty <= capped then a.qty else capped
-      let f := filledBy now best.2 r taken (Order.readBytesAt book (orderAt k)) (j < 8 && j != i)
+      let f := filledBy now best.2 r a.makerContracts taken (Order.readBytesAt book (orderAt k)) (j < 8 && j != i)
       return DslLifecycle.applyWordsBytes book (f.words (orderAt i) (orderAt k) quoteAt)
 
 end Percolator.LimitBook

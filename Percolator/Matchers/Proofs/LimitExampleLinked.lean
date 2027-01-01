@@ -268,7 +268,8 @@ theorem linkedAndFired : ∃ c : Chain, Reached entry dep c ∧ IsBook (c.acctOr
       change CallerIs sysvarAcct.data percolator dex portfolio book
       unfold CallerIs
       decide +kernel
-    · refine ⟨[⟨990000, 300⟩], filled quoteCall.clock.slot (view quoteCall.book.old.data).order 0 300, ?_⟩
+    · refine ⟨[⟨990000, 300⟩], filled quoteCall.clock.slot (view quoteCall.book.old.data).order 0
+        (MatcherRequest.row quoteData 0).makerContracts 300, ?_⟩
       rw [rows]
       refine ⟨_, ⟨by decide +kernel, by decide +kernel, by decide +kernel, 0, by decide, ?_, ?_, ?_,
         by decide, rfl⟩, rfl⟩
@@ -296,7 +297,8 @@ theorem linkedAndFired : ∃ c : Chain, Reached entry dep c ∧ IsBook (c.acctOr
   obtain ⟨effect4, data4, only4⟩ := effects.2.2.1 _ ok4
   obtain ⟨_, book5⟩ := same_after quoteCall ok4 quoteCall.book rfl rfl rfl data4 only4
   obtain ⟨quotes, s', answers, marker4, _, orders4, _⟩ := effect4
-  have filled0 : s' 0 = (filled quoteCall.clock.slot (view quoteCall.book.old.data).order 0 300) 0 := by
+  have filled0 : s' 0 = (filled quoteCall.clock.slot (view quoteCall.book.old.data).order 0
+        (MatcherRequest.row quoteData 0).makerContracts 300) 0 := by
     rw [rows] at answers
     match quotes, answers with
     | [q], answers =>

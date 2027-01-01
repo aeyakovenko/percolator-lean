@@ -143,16 +143,16 @@ theorem cap_step {ord : Ptr} {s : SvmState} {slice : UInt64} (load : loadU64 ord
 
 /-- The last part of a fill: every read, then the stores. -/
 theorem finish (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : book.size = 896) (now i quoteAt p : UInt64)
-    (asked : UInt64) (below : i < 8) (quoteIn : quoteAt.toNat + 16 ≤ 896) (twap : Bool)
+    (held asked : UInt64) (below : i < 8) (quoteIn : quoteAt.toNat + 16 ≤ 896) (twap : Bool)
     (isTwap : ((Order.readBytesAt book (orderAt i)).kind == TWAP) = twap) :
     let r := Order.readBytesAt book (orderAt i)
     let k := if r.link.toUInt64 < 8 then r.link.toUInt64 else i
-    let filled := filledBy now p r asked (Order.readBytesAt book (orderAt k))
+    let filled := filledBy now p r held asked (Order.readBytesAt book (orderAt k))
       (r.link.toUInt64 < 8 && r.link.toUInt64 != i)
     ∃ post, (do
         let ord := d + orderAt i
         let qty := if asked <= capOf r then asked else capOf r
-        let left := r.remaining - qty
+        let left := leftAfter r.flags held qty r.remaining
         let head ← loadU64 ord 0
         let link ← loadU8 ord 4
         let j := link.toUInt64
@@ -277,7 +277,7 @@ theorem finish (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : book.
   cases linked : (decide (r.link.toUInt64 < 8) && r.link.toUInt64 != i &&
       (Order.readBytesAt book (orderAt k)).active != 0 && (Order.readBytesAt book (orderAt k)).market == r.market)
   all_goals
-    cases empty : (r.remaining - (if asked ≤ capOf r then asked else capOf r) == 0)
+    cases empty : (leftAfter r.flags held (if asked ≤ capOf r then asked else capOf r) r.remaining == 0)
   all_goals
     cases rest : ((Order.readBytesAt book (orderAt k)).remaining -
       (if (if asked ≤ capOf r then asked else capOf r) ≤ (Order.readBytesAt book (orderAt k)).remaining then

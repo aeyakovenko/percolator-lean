@@ -135,13 +135,14 @@ theorem answer_one (now : ClockNow) (s : Audit.Orders) (a : MatcherRow) (p q : L
   exact ⟨rfl, after.trans after'.symm⟩
 
 /-- A fill changes no order's kind or parameter. -/
-theorem filled_safe (now : UInt64) (s : Audit.Orders) (i : Nat) (q : UInt64) (safe : SafeOrders s) (_small : i < 8) :
-    SafeOrders (Audit.filled now s i q) := by
-  have kept : ∀ n, ((Audit.filled now s i q) n).kind = (s n).kind ∧
-      ((Audit.filled now s i q) n).param = (s n).param := by
+theorem filled_safe (now : UInt64) (s : Audit.Orders) (i : Nat) (held q : UInt64) (safe : SafeOrders s) (_small : i < 8) :
+    SafeOrders (Audit.filled now s i held q) := by
+  have kept : ∀ n, ((Audit.filled now s i held q) n).kind = (s n).kind ∧
+      ((Audit.filled now s i held q) n).param = (s n).param := by
     intro n
     unfold Audit.filled Audit.set
     dsimp only
+    generalize (if Audit.Completes (s i) held q then 0 else (s i).remaining - q) = rem
     repeat' split
     all_goals (by_cases at_i : n = i <;> by_cases at_j : n = (s i).link.toNat <;> simp_all)
   intro n hn kinds
@@ -174,7 +175,7 @@ theorem fold_total (now time : UInt64) (ix : ByteArray) : ∀ (count start : Nat
     obtain ⟨-, rfl⟩ := answer_one ⟨now, time⟩ s _ q' q s1 mid first one
     have safeMid : SafeOrders s1 := by
       obtain ⟨-, -, -, i, small, -, -, -, -, rfl⟩ := one
-      exact filled_safe now s i _ safe small
+      exact filled_safe now s i _ _ safe small
     obtain ⟨new, all⟩ := ih (start + 1) next (by omega) nextSize s1 orders safeMid
       (fun j hj => band j (by rw [List.range'_succ]; exact List.mem_cons_of_mem _ hj)) rest s' more
     exact ⟨new, by rw [List.range'_succ, List.foldlM_cons, ran]; exact all⟩

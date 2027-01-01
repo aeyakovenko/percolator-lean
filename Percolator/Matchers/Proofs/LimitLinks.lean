@@ -118,8 +118,8 @@ theorem removed_mutual (s : Orders) (i : Nat) (small : i < 8) (mutual_ : Mutual 
       rw [ite_eq_right out]
       exact ⟨rfl, rfl, rfl⟩
 
-theorem filled_mutual (now : UInt64) (s : Orders) (i : Nat) (small : i < 8) (q : UInt64) (live : (s i).active ≠ 0)
-    (mutual_ : Mutual s) : Mutual (Audit.filled now s i q) := by
+theorem filled_mutual (now : UInt64) (s : Orders) (i : Nat) (small : i < 8) (held q : UInt64)
+    (live : (s i).active ≠ 0) (mutual_ : Mutual s) : Mutual (Audit.filled now s i held q) := by
   have none : NONE.toNat = 255 := by decide
   have closed := pair_closed s mutual_ i small live
   by_cases linked : (s i).link = NONE
@@ -128,6 +128,7 @@ theorem filled_mutual (now : UInt64) (s : Orders) (i : Nat) (small : i < 8) (q :
       intro n _ which
       unfold Audit.filled Audit.set
       dsimp only
+      generalize (if Completes (s i) held q then 0 else (s i).remaining - q) = rem
       rw [linked, none, ite_eq_right (show ¬ (255 < 8 ∧ _) from fun h => absurd h.1 (by decide))]
     · rcases which with is | ⟨other, -⟩
       · rw [ite_eq_left is]
@@ -142,6 +143,7 @@ theorem filled_mutual (now : UInt64) (s : Orders) (i : Nat) (small : i < 8) (q :
       (s (s i).link.toNat).market = (s i).market := ⟨lt, apart, liveJ, market⟩
   unfold Audit.filled Audit.set
   dsimp only
+  generalize (if Completes (s i) held q then 0 else (s i).remaining - q) = rem
   simp only [ite_eq_right apart, ite_eq_left partner]
   generalize j_is : (s i).link.toNat = j at *
   split
@@ -159,7 +161,7 @@ theorem filled_mutual (now : UInt64) (s : Orders) (i : Nat) (small : i < 8) (q :
       try dsimp only
       rw [ite_eq_right one, ite_eq_right (fun is => two ⟨linked, is⟩), ite_eq_right one]
       exact ⟨rfl, rfl, rfl⟩
-  by_cases used : (s i).remaining - q = 0
+  by_cases used : rem = 0
   · refine mutual_drop s _ (fun n => n = i ∨ ((s i).link ≠ NONE ∧ n = j)) closed ?_ ?_ mutual_
     · intro n _ which
       try dsimp only
@@ -191,7 +193,7 @@ theorem answers_mutual (now : ClockNow) : ∀ (rows : List MatcherRow) (answers 
     Answers now s rows answers s' → Mutual s → Mutual s'
   | [], [], _, _, same, m => same ▸ m
   | _ :: os, _ :: as, s, s', ⟨mid, ⟨_, _, _, i, small, eligible, _, _, _, after⟩, more⟩, m =>
-    answers_mutual now os as mid s' more (after ▸ filled_mutual now.slot s i small _ eligible.1 m)
+    answers_mutual now os as mid s' more (after ▸ filled_mutual now.slot s i small _ _ eligible.1 m)
   | [], _ :: _, _, _, no, _ => no.elim
   | _ :: _, [], _, _, no, _ => no.elim
 

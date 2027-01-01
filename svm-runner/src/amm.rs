@@ -111,7 +111,23 @@ pub(crate) fn rest_until(
     price: u64,
     expiry: u64,
 ) {
-    let mut data = vec![1, place, 0, buys as u8, 0, 0xFF];
+    place_order(w, book, place, 0, mkt, buys, units, price, expiry)
+}
+
+/// The same with flags: 2 is "all or nothing", 4 "only reduce".
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn place_order(
+    w: &mut World,
+    book: &Amm,
+    place: u8,
+    flags: u8,
+    mkt: Address,
+    buys: bool,
+    units: u64,
+    price: u64,
+    expiry: u64,
+) {
+    let mut data = vec![1, place, 0, buys as u8, flags, 0xFF];
     for word in [w.of_market(mkt, "marketId"), price, 0, units, expiry, 0] {
         data.extend(word.to_le_bytes());
     }

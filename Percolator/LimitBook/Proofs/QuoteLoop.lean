@@ -222,7 +222,7 @@ theorem fillAt_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : 
     let r := Order.readBytesAt book (orderAt i)
     let k := if r.link.toUInt64 < 8 then r.link.toUInt64 else i
     let capped := capQ r row
-    let filled := filledBy now p r (if row.qty <= capped then row.qty else capped)
+    let filled := filledBy now p r row.makerContracts (if row.qty <= capped then row.qty else capped)
       (Order.readBytesAt book (orderAt k)) (r.link.toUInt64 < 8 && r.link.toUInt64 != i)
     ∃ post, fillAt d item (d + quoteAt) now i s = .ok () post ∧
       Stepped d book (DslLifecycle.applyWordsBytes book (filled.words (orderAt i) (orderAt k) quoteAt)) s post := by
@@ -257,7 +257,7 @@ theorem fillAt_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : 
     split
     · next le => exact UInt64.le_trans le most
     · exact most
-  have done := finish room m size now i quoteAt p (if row.qty <= capped then row.qty else capped)
+  have done := finish room m size now i quoteAt p row.makerContracts (if row.qty <= capped then row.qty else capped)
     below quoteIn (r.kind == TWAP) rfl
   dsimp only at done
   rw [taken] at done
@@ -277,6 +277,7 @@ theorem fillAt_eval (room : d.toNat + 896 < 2 ^ 64) (m : Held s d book) (size : 
   refine (load_then price).trans ?_
   refine (load_then capping).trans ?_
   refine (load_then w.qty).trans ?_
+  refine (load_then w.makerContracts).trans ?_
   refine (load_then l32).trans ?_
   refine (load_then l1).trans ?_
   refine (load_then l3).trans ?_
