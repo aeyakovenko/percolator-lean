@@ -299,3 +299,4 @@ wzero-557ab
 wzero-full-AB
 wzero-580
 wscale-C-instr
+wscale-C3-instr
