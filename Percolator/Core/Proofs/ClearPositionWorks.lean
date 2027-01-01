@@ -55,7 +55,7 @@ theorem itWorks : ItWorks := by
   intro r l vault two w0 w1 sane backed isPfl ⟨long, isMkt, member, market, open_, settled, allowed⟩
   obtain ⟨j, hj, here, used⟩ := mem_positions.mp member
   obtain ⟨totals, -, once, each⟩ := sane.2.1 r.pfl.key isPfl
-  obtain ⟨-, number, -, sides, -, -⟩ := each l member
+  obtain ⟨-, number, -, sides, -, written, -⟩ := each l member
   rw [market] at number
   have apart : r.mkt.key ≠ r.pfl.key := fun e => by
     have sa : (r.c.acctOrEmpty r.mkt.key).data.size = Rec.Market.size.toNat := isMkt.2.1
@@ -117,24 +117,65 @@ theorem itWorks : ItWorks := by
     have mine : l.lockedMm.toNat ≤ (portfolioAt r.c r.pfl.key).totalLockedMm.toNat :=
       Nat.le_trans (inHeader Rec.Leg.lockedMm) (Nat.le_of_eq totals.1.symm)
     omega
-  obtain ⟨sL, sS, -, sN⟩ := sane.1 [r.pfl.key] (by simp) (by simpa using isPfl) r.mkt.key isMkt
-  have nL := inOwn (units SIDE_LONG)
-  have nS := inOwn (units SIDE_SHORT)
+  obtain ⟨sL, sS, wL, wS, -, sN⟩ := sane.1 [r.pfl.key] (by simp) (by simpa using isPfl) r.mkt.key isMkt
+  have nL := inOwn (holds SIDE_LONG)
+  have nS := inOwn (holds SIDE_SHORT)
   have nN := inOwn (fun l => if l.side = SIDE_FLAT then 0 else 1)
   rw [ite_eq_right open_] at nN
-  have mine : l.qty.toNat ≤ (sideUnits l (marketAt r.c r.mkt.key)).toNat := by
-    unfold sideUnits
-    rcases sides.resolve_left open_ with s | s
-    · simp only [units, s, ↓reduceIte] at nL
-      simp only [s, beq_self_eq_true, ↓reduceIte]
+  have sided := sides.resolve_left open_
+  have was := written open_
+  rw [market] at was
+  have pos : 0 < l.factor.toNat := UInt64.lt_iff_toNat_lt.mp was.1
+  have numbers : (numbersOf l (marketAt r.c r.mkt.key) (portfolioAt r.c r.pfl.key)).factor =
+      sideFactor l (marketAt r.c r.mkt.key) ∧
+      (numbersOf l (marketAt r.c r.mkt.key) (portfolioAt r.c r.pfl.key)).holders.toNat =
+        (if l.side = SIDE_LONG then (marketAt r.c r.mkt.key).holdersLong
+          else (marketAt r.c r.mkt.key).holdersShort).toNat ∧
+      (numbersOf l (marketAt r.c r.mkt.key) (portfolioAt r.c r.pfl.key)).contracts.toNat =
+        (if l.side = SIDE_LONG then (marketAt r.c r.mkt.key).oiLong
+          else (marketAt r.c r.mkt.key).oiShort).toNat ∧
+      (numbersOf l (marketAt r.c r.mkt.key) (portfolioAt r.c r.pfl.key)).openPositions =
+        (marketAt r.c r.mkt.key).activeLegs := by
+    unfold numbersOf Audit.sideFactor
+    by_cases long : l.side = SIDE_LONG
+    · simp only [long, beq_self_eq_true, ↓reduceIte, and_self]
+    · simp only [long, beq_iff_eq, ↓reduceIte, and_self]
+  obtain ⟨nf, nh, nc, no⟩ := numbers
+  have holder : 1 ≤ (if l.side = SIDE_LONG then (marketAt r.c r.mkt.key).holdersLong
+      else (marketAt r.c r.mkt.key).holdersShort).toNat := by
+    rcases sided with s | s
+    · rw [holds, ite_eq_left s] at nL
+      rw [ite_eq_left s]
       exact Nat.le_trans nL sL
-    · simp only [units, s, ↓reduceIte] at nS
+    · rw [holds, ite_eq_left s] at nS
       rw [s, ite_eq_right (by decide)]
       exact Nat.le_trans nS sS
+  -- the market counts at least the exact size, so at least the contracts
+  have mine : contracts l (marketAt r.c r.mkt.key) ≤ (if l.side = SIDE_LONG then (marketAt r.c r.mkt.key).oiLong
+      else (marketAt r.c r.mkt.key).oiShort).toNat := by
+    have count : 0 ≤ withoutHolder r.c [r.pfl.key] r.mkt.key l.side := by
+      rcases sided with s | s
+      · rw [s]
+        exact wL
+      · rw [s]
+        exact wS
+    rw [ExactSums.withoutHolder_eq] at count
+    have listed : l ∈ (positions r.c r.pfl.key).filter (·.market = r.mkt.key) :=
+      List.mem_filter.mpr ⟨member, by simpa using market⟩
+    have part : exactOn l.side (marketAt r.c r.mkt.key) l ≤
+        ExactSums.held r.c [r.pfl.key] r.mkt.key (exactOn l.side (marketAt r.c r.mkt.key)) := by
+      have one := ExactSums.rat_le_sum (exactOn l.side (marketAt r.c r.mkt.key))
+        (ExactSums.exact_nonneg _ _) listed
+      unfold ExactSums.held ExactSums.own
+      rw [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Rat.add_zero]
+      exact one
+    have whole := ExactSums.contracts_le_exact (m := marketAt r.c r.mkt.key) pos
+    refine Rat.natCast_le_natCast.mp ?_
+    grind
   have wound : (mineSeen (seenOf r.inputs (UInt64.ofNat j))).windsDown = true ∨
       held (mineSeen (seenOf r.inputs (UInt64.ofNat j))) (numbersSeen (seenOf r.inputs (UInt64.ofNat j))) = 0 := by
     rw [ex, en]
-    exact allowed.imp (fun h => beq_iff_eq.mpr h) fun h => h.2
+    exact allowed.imp (fun h => beq_iff_eq.mpr h) fun h => (held_eq _ _ _ _).trans h.2
   have settled' : (seenOf r.inputs (UInt64.ofNat j)).entryK =
       (if (seenOf r.inputs (UInt64.ofNat j)).side == SIDE_LONG
       then (seenOf r.inputs (UInt64.ofNat j)).kLong else (seenOf r.inputs (UInt64.ofNat j)).kShort) := by
@@ -148,11 +189,24 @@ theorem itWorks : ItWorks := by
     rw [leg, mr] at st
     simp only [beq_iff_eq]
     exact st
-  obtain ⟨new, compute⟩ := closeOne_works settled' wound (by rw [ex, en]; exact mine)
-    (by rw [en]; exact Nat.le_trans nN sN) (by rw [ex, en]; exact room)
-    (by rw [ex, en]; exact Nat.le_trans (inHeader Rec.Leg.lockedMm) (Nat.le_of_eq totals.1.symm))
-    (by rw [ex, en]; exact Nat.le_trans (inHeader Rec.Leg.cachedMm) (Nat.le_of_eq totals.2.1.symm))
-    (by rw [ex, en]; exact Nat.le_trans (inHeader Rec.Leg.cachedIm) (Nat.le_of_eq totals.2.2.1.symm))
+  have money := numbers_money l (marketAt r.c r.mkt.key) (portfolioAt r.c r.pfl.key)
+  have pays : (mineSeen (seenOf r.inputs (UInt64.ofNat j))).factor = l.factor ∧
+      (mineSeen (seenOf r.inputs (UInt64.ofNat j))).locked = l.lockedMm ∧
+      (mineSeen (seenOf r.inputs (UInt64.ofNat j))).mm = l.cachedMm ∧
+      (mineSeen (seenOf r.inputs (UInt64.ofNat j))).im = l.cachedIm := by
+    rw [ex]
+    exact ⟨rfl, rfl, rfl, rfl⟩
+  obtain ⟨new, compute⟩ := closeOne_works settled' ⟨by rw [pays.1]; exact pos, by
+      rw [pays.1, en, nf]
+      exact UInt64.le_iff_toNat_le.mp was.2⟩ wound
+    (by rw [ex, en, held_eq, nc]; exact mine)
+    (by rw [en, nh]; exact holder) (by rw [en, no]; exact Nat.le_trans nN sN)
+    (by rw [en, money.1, pays.2.1]; exact room)
+    (by rw [en, money.2.1, pays.2.1]; exact Nat.le_trans (inHeader Rec.Leg.lockedMm) (Nat.le_of_eq totals.1.symm))
+    (by rw [en, money.2.2.1, pays.2.2.1]
+        exact Nat.le_trans (inHeader Rec.Leg.cachedMm) (Nat.le_of_eq totals.2.1.symm))
+    (by rw [en, money.2.2.2, pays.2.2.2]
+        exact Nat.le_trans (inHeader Rec.Leg.cachedIm) (Nat.le_of_eq totals.2.2.1.symm))
   refine r.meets_routed clear routed (safe _) (bounded _) (fun _ _ _ => rfl) (fun p listed => ?_)
     (Nat.le_of_eq long.symm) ⟨two, r.distinct_of_apart two fun a b ne => ?_, fun p listed => ?_, _, new,
       (read_iff _ _ _).mpr ⟨_, read, rfl⟩, compute⟩

@@ -57,6 +57,19 @@ theorem sum_nonneg {α : Type} (f : α → Rat) (h : ∀ x, 0 ≤ f x) (xs : Lis
     have := h x
     grind
 
+theorem rat_le_sum {α : Type} (f : α → Rat) (h : ∀ x, 0 ≤ f x) {x : α} {xs : List α} (mem : x ∈ xs) :
+    f x ≤ (xs.map f).sum := by
+  induction xs with
+  | nil => cases mem
+  | cons y ys ih =>
+    rw [List.map_cons, List.sum_cons]
+    have := sum_nonneg f h ys
+    have := h y
+    rcases List.mem_cons.mp mem with rfl | mem
+    · grind
+    · have := ih mem
+      grind
+
 theorem own_nonneg (c : Chain) (p k : Pubkey) (side : UInt8) (m : Rec.Market) : 0 ≤ own c p k (exactOn side m) :=
   sum_nonneg _ (exact_nonneg side m) _
 
