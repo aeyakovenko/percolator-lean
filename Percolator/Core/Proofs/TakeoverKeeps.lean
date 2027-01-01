@@ -252,4 +252,13 @@ theorem marketWith_kept {r : Rec.Market} {b : Book} (kept : MarketKept (bookOf r
   rw [kept.long, kept.short, kept.pool, kept.premium, kept.since, kept.owed, kept.fees]
   rfl
 
+/-- The market's record afterwards: only its counts of positions are new. -/
+theorem market_counts {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
+    ∃ long short legs : UInt64, marketAt h.after h.market =
+      { h.m with holdersLong := long, holdersShort := short, activeLegs := legs } := by
+  obtain ⟨gains, other, o, b, f⟩ := filled done sane
+  refine ⟨o.m.holdersLong, o.m.holdersShort, o.m.openLegs, ?_⟩
+  rw [f.market.2]
+  exact marketWith_kept (market_kept done sane f)
+
 end Percolator.Core.Proofs.TakeoverDone
