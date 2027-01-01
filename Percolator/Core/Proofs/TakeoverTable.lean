@@ -3,9 +3,9 @@ import Percolator.Core.Proofs.DexSol
 import Percolator.Core.Audit.ExactCounts
 import Percolator.Core.Proofs.ExactCounts
 import Percolator.Core.Proofs.GrowthStep
-import Percolator.Core.Proofs.TradeKeeps
 import Percolator.Core.Proofs.TakeoverSane
 import Percolator.Core.Proofs.TakeoverTaker
+import Percolator.Core.Proofs.TakeoverSentences
 import Percolator.Core.Proofs.MarginBound
 
 /-!
@@ -24,7 +24,7 @@ open Percolator.Core.Audit.Exact Percolator.Core.Audit.Never
 open Percolator.Core.Audit.Resolve (Covered)
 open Percolator.Core.Audit.TakeoverText (Hit)
 open Percolator.Core.Impl.TradeFill
-open Percolator.Core.Proofs.TradeDone (read own open1 counts_of one_record positionOf Stored SameAccount)
+open Percolator.Core.Proofs.TradeDone (read own open1 one_record positionOf Stored SameAccount)
 open Percolator.Core.Proofs.TakeoverSteps (Input Output Between Steps)
 open LeanSVM.Verify.DslArith LeanSVM.Verify.Query
 open Percolator.Core.Proofs.Settle (sub_toNat)
@@ -36,10 +36,10 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
     (once : ∀ p ∈ [h.loser, h.taker], ((positions h.after p).map (·.marketId)).Nodup) :
     Sane h.after h.pid h.dex := by
   have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
-  have summed : ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf h.after h.pid h.dex p) →
+  have counted_ : ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf h.after h.pid h.dex p) →
       ∀ k, MarketOf h.after h.pid h.dex k → let m := marketAt h.after k
-        heldIn h.after ps k (units SIDE_LONG) ≤ m.holdersLong.toNat ∧
-        heldIn h.after ps k (units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
+        heldIn h.after ps k (holds SIDE_LONG) ≤ m.holdersLong.toNat ∧
+        heldIn h.after ps k (holds SIDE_SHORT) ≤ m.holdersShort.toNat ∧
         heldIn h.after ps k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
         heldIn h.after ps k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
     intro ps nodup all k isM
@@ -51,8 +51,8 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
       obtain ⟨c1, c2, c3, c4⟩ := counted done sane
       exact ⟨sum_stays done sane (fun ps n a => (before ps n a).1) c1 ps nodup all,
         sum_stays done sane (fun ps n a => (before ps n a).2.1) c2 ps nodup all,
-        sum_stays done sane (fun ps n a => (before ps n a).2.2.1) c3 ps nodup all,
-        sum_stays done sane (fun ps n a => (before ps n a).2.2.2) c4 ps nodup all⟩
+        sum_stays done sane (fun ps n a => (before ps n a).2.2.2.2.1) c3 ps nodup all,
+        sum_stays done sane (fun ps n a => (before ps n a).2.2.2.2.2) c4 ps nodup all⟩
     have two : ¬ (k = h.loser ∨ k = h.taker) := fun x => by
       have isP := (party done x).2.2.2.2.2
       exact sizes (isP.2.1.symm.trans isM0.2.1)
@@ -85,8 +85,20 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
     rw [all_] at same
     dsimp only
     rw [m]
-    exact ⟨Nat.le_trans (same _) b.1, Nat.le_trans (same _) b.2.1, Nat.le_trans (same _) b.2.2.1,
-      Nat.le_trans (same _) b.2.2.2⟩
+    exact ⟨Nat.le_trans (same _) b.1, Nat.le_trans (same _) b.2.1, Nat.le_trans (same _) b.2.2.2.2.1,
+      Nat.le_trans (same _) b.2.2.2.2.2⟩
+  have summed : ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf h.after h.pid h.dex p) →
+      ∀ k, MarketOf h.after h.pid h.dex k → let m := marketAt h.after k
+        heldIn h.after ps k (holds SIDE_LONG) ≤ m.holdersLong.toNat ∧
+        heldIn h.after ps k (holds SIDE_SHORT) ≤ m.holdersShort.toNat ∧
+        0 ≤ withoutHolder h.after ps k SIDE_LONG ∧ 0 ≤ withoutHolder h.after ps k SIDE_SHORT ∧
+        heldIn h.after ps k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
+        heldIn h.after ps k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
+    intro ps nodup all k isM
+    obtain ⟨h1, h2, h3, h4⟩ := counted_ ps nodup all k isM
+    have isM0 := (kinds_after done sane k).1.mp isM
+    exact ⟨h1, h2, room_after done sane ps nodup all isM0 _ (.inl rfl),
+      room_after done sane ps nodup all isM0 _ (.inr rfl), h3, h4⟩
   have limited : ∀ k, MarketOf h.after h.pid h.dex k →
       Limits (marketAt h.after k) ∧ (marketAt h.after k).premiumSlot.toNat ≤ h.after.slot.toNat := by
     intro k isM
@@ -112,11 +124,13 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
         MarketOf h.after h.pid h.dex l.market ∧ l.marketId = (marketAt h.after l.market).marketId ∧
         (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧ (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧
         (l.side = SIDE_FLAT ↔ l.qty = 0) ∧
+        (l.side ≠ SIDE_FLAT → 0 < l.factor ∧ sideFactor l (marketAt h.after l.market) ≤ l.factor) ∧
         (l.side ≠ SIDE_FLAT → (marketAt h.after l.market).status ≠ STATUS_RESOLVED) ∧
         l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by
       obtain ⟨m, id, rest⟩ := shape.2.2.2 l mem
       exact ⟨(kinds_after done sane _).1.mpr m, by rw [(stays _ m).1]; exact id, rest.1, rest.2.1, rest.2.2.1,
-        fun x => by rw [(stays _ m).2]; exact rest.2.2.2.1 x, rest.2.2.2.2⟩
+        fun x => by rw [factors_stay done sane m]; exact rest.2.2.2.1 x,
+        fun x => by rw [(stays _ m).2]; exact rest.2.2.2.2.1 x, rest.2.2.2.2.2⟩
     by_cases two : p = h.loser ∨ p = h.taker
     case neg =>
       have notM : p ≠ h.market := fun e => by
@@ -174,6 +188,33 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
               exact ⟨fun x => absurd x.symm d_.2, fun x => absurd x b⟩
           · rw [ite_eq_left a, oneSide.resolve_left a, UInt64.add_zero]
             exact ⟨fun x => absurd x.symm d_.1, fun x => absurd x a⟩
+        -- written anew at the side
+        have at_ : l.side ≠ SIDE_FLAT → 0 < l.factor ∧ sideFactor l (marketAt h.after l.market) ≤ l.factor := by
+          intro live
+          have eq : Percolator.Core.Audit.TakeoverText.positionAt h.after p h.market = l := by
+            unfold Percolator.Core.Audit.TakeoverText.positionAt
+            change (legsIn h.after p h.market).headD noPosition = l
+            obtain ⟨-, e_⟩ : legsIn h.after p h.market ≠ [] ∧ legsIn h.after p h.market = [l] := by
+              refine ⟨by rw [e]; exact List.cons_ne_nil _ _, ?_⟩
+              rw [e]
+            rw [e_]
+            rfl
+          have some : l.qty ≠ 0 := fun z => live (flatIff.mpr z)
+          obtain ⟨_, _, _, _, op⟩ := opened done sane
+          obtain ⟨-, -, -, _, _, _, _, see, -⟩ := seen done sane op
+          have new : 0 < l.factor.toNat ∧ sideFactor l h.m' = l.factor := by
+            rcases List.mem_cons.mp (show p ∈ [h.loser, h.taker] by simpa using two) with rfl | q
+            · have x : h.x' = l := eq
+              rw [← x] at some ⊢
+              exact see.newX.resolve_left some
+            · rw [List.mem_singleton] at q
+              subst q
+              have y : h.y' = l := eq
+              rw [← y]
+              exact see.newY
+          rw [show l.market = h.market from holds.place.2.1]
+          exact ⟨UInt64.lt_iff_toNat_lt.mpr new.1,
+            UInt64.le_iff_toNat_le.mpr (Nat.le_of_eq (congrArg UInt64.toNat new.2))⟩
         have small : l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by
           by_cases flat : l.side = SIDE_FLAT
           · obtain ⟨mm0, im0⟩ := MarginBound.flat_none sums hl flat
@@ -183,18 +224,18 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
             have held := summed [p] (by simp) (fun q hq => (List.mem_singleton.mp hq) ▸ isP) h.market inAfter
             have own_ : h.market = l.market := holds.place.2.1.symm
             rw [own_] at held inAfter
-            have inside := MarginBound.inside hl side3 flatIff held.1 held.2.1
+            have inside := MarginBound.inside hl side3 flatIff (fun x => (at_ x).1) held.2.2.1 held.2.2.2.1
             have bound := MarginBound.margins_le l _ (limited _ inAfter).1 inside
             have now_ := settled_after done sane p (by simpa using two) l hl flat
             rw [now_.2.1, now_.2.2]
             exact bound
-        refine ⟨(kinds_after done sane _).1.mpr isM, ?_, ?_, side3, flatIff, fun _ => ?_, small.1, small.2⟩
+        refine ⟨(kinds_after done sane _).1.mpr isM, ?_, ?_, side3, flatIff, holds.place.2.1 ▸ at_, fun _ => ?_, small.1, small.2⟩
         · rw [now.1]
           exact holds.place.2.2
         · by_cases flat : l.side = SIDE_FLAT
           · refine .inr ?_
             have raw := flatIff.mp flat
-            rw [holds.numbers.2.2.1]
+            rw [holds.numbers.2.2.2.1]
             have y0 : y.long = 0 ∧ y.short = 0 := by
               rw [holds.numbers.1] at raw
               rcases oneSide with a | b
@@ -275,8 +316,14 @@ theorem sane_other {h : Hit} (done : Done h) (sane0 : Sane h.before h.pid h.dex)
       refine congrArg List.sum (List.map_congr_left fun p hp => ?_)
       unfold positions
       rw [keep p (.inr (.inr (.inr (all0 p hp))))]
+    have free (side : UInt8) : withoutHolder h.after ps k side = withoutHolder h.before ps k side := by
+      unfold withoutHolder
+      rw [marketSame k isM0]
+      refine congrArg _ (congrArg List.sum (List.map_congr_left fun p hp => ?_))
+      unfold positions
+      rw [keep p (.inr (.inr (.inr (all0 p hp))))]
     dsimp only
-    rw [marketSame k isM0, held, held, held, held]
+    rw [marketSame k isM0, held, held, held, held, free, free]
     exact sane.1 ps nodup all0 k isM0
   · have isP0 := (portfolio p).mp isP
     have acct := keep p (.inr (.inr (.inr isP0)))
@@ -358,42 +405,6 @@ private theorem sum_without (g : Pubkey → Nat) (p : Pubkey) : ∀ ps : List Pu
 
 /-! ### The histories -/
 
-/-- Units only fall on the side of who is taken over. -/
-theorem units_fall {i : Input} {o : Output} {b : Between} (limits : Proofs.TradeReduces.InLimits i.t i.m)
-    (part : i.x.long + i.x.short ≤ (TakeoverPiece.sideAt i.m i.x).units) (one : i.x.long = 0 ∨ i.x.short = 0)
-    (facts : TakeoverMoney.Facts i o b) : b.x.long.toNat ≤ i.x.long.toNat ∧ b.x.short.toNat ≤ i.x.short.toNat := by
-  obtain ⟨s', took, added, hand, -⟩ := facts.hand
-  have sides : (TakeoverPiece.sideAt i.m i.x).contracts.toNat ≤ (TakeoverPiece.sideAt i.m i.x).units.toNat := by
-    unfold TakeoverPiece.sideAt
-    split
-    · exact limits.long.1
-    · exact limits.short.1
-  have moved := Proofs.TradeSides.move_ok (UInt64.le_iff_toNat_le.mpr sides) part facts.held facts.qty.2.1 hand.moved
-  have enough := moved.enough
-  have z : (0 : UInt64).toNat = 0 := rfl
-  have sides := hand.sides
-  by_cases c : i.x.long = 0
-  · rw [ite_eq_right (show ¬ ({ i.x with lock := i.x.lock - b.fee } : Position).long ≠ 0 from fun ne => ne c)] at sides
-    obtain ⟨-, -, es, el, -⟩ := sides
-    have le : took.toNat ≤ i.x.short.toNat := by
-      rw [c, UInt64.zero_add] at enough
-      exact enough
-    refine ⟨by rw [el, z]; exact Nat.zero_le _, ?_⟩
-    rw [es]
-    change (i.x.short - took).toNat ≤ _
-    rw [sub_toNat le]
-    exact Nat.sub_le _ _
-  · rw [ite_eq_left (show ({ i.x with lock := i.x.lock - b.fee } : Position).long ≠ 0 from c)] at sides
-    obtain ⟨-, -, el, es, -⟩ := sides
-    have le : took.toNat ≤ i.x.long.toNat := by
-      rw [one.resolve_left c, UInt64.add_zero] at enough
-      exact enough
-    refine ⟨?_, by rw [es, z]; exact Nat.zero_le _⟩
-    rw [el]
-    change (i.x.long - took).toNat ≤ _
-    rw [sub_toNat le]
-    exact Nat.sub_le _ _
-
 /-- Whoever is taken over gets no unit that they did not hold, and no turned side. -/
 theorem loser_no_growth {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
     ¬ Grew h.before h.after h.loser := by
@@ -407,86 +418,72 @@ theorem loser_no_growth {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
     rw [others _ traded] at inLegs
     unfold legsIn at inLegs
     exact none_ ⟨l', (List.mem_filter.mp inLegs).1, rfl, rfl, rfl, Nat.le_refl _⟩
-  obtain ⟨gains, other, o, b, f⟩ := filled done sane
-  obtain ⟨y, oneSide, stored_, long, short, -⟩ := stored done sane f (.inl rfl)
-  rw [ite_eq_left rfl] at long short
-  have less : b.x.long.toNat ≤ h.pos.long.toNat ∧ b.x.short.toNat ≤ h.pos.short.toNat := by
-    have key (i : Input) (limits : Proofs.TradeReduces.InLimits i.t i.m)
-        (part : i.x.long + i.x.short ≤ (TakeoverPiece.sideAt i.m i.x).units) (one : i.x.long = 0 ∨ i.x.short = 0)
-        (all : TakeoverMoney.Facts i o b) (x : Position) (is : i.x = x) :
-        b.x.long.toNat ≤ x.long.toNat ∧ b.x.short.toNat ≤ x.short.toNat := is ▸ units_fall limits part one all
-    have all := f.fine
-    exact key (inputOf h gains other) all.limits all.loser.part all.loser.oneSide (f.facts) h.pos
-      (by simp only [inputOf, Hit.pos])
-  rw [traded] at inLegs
-  unfold Stored at stored_
-  split at stored_
-  · rw [stored_] at inLegs
-    cases inLegs
-  obtain ⟨l0, e, holds⟩ := stored_
-  rw [e, List.mem_singleton] at inLegs
-  subst inLegs
-  have d : SIDE_FLAT ≠ SIDE_LONG ∧ SIDE_FLAT ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG := by decide
-  have some : y.long ≠ 0 ∨ y.short ≠ 0 := by
-    by_cases a : y.long = 0
-    · refine .inr fun c => side ?_
-      rw [holds.side, ite_eq_right (fun x => x a), ite_eq_right (fun x => x c)]
-    · exact .inl a
-  have now := (kinds_after done sane h.market).2.2.2 done.records.2.2
-  have z : (0 : UInt64).toNat = 0 := rfl
-  have pos (u : UInt64) (ne : u ≠ 0) : 0 < u.toNat := Nat.pos_of_ne_zero fun c => ne (UInt64.toNat_inj.mp c)
-  have xpos : h.pos.long ≠ 0 ∨ h.pos.short ≠ 0 := by
-    rcases some with a | a
-    · refine .inl fun c => ?_
-      have := pos _ a
-      rw [long] at this
-      have le := less.1
-      rw [c, z] at le
-      omega
-    · refine .inr fun c => ?_
-      have := pos _ a
-      rw [short] at this
-      have le := less.2
-      rw [c, z] at le
-      omega
-  obtain ⟨l, el, lmem, lk⟩ : ∃ l, h.pos = positionOf l ∧ l ∈ positions h.before h.loser ∧ l.market = h.market := by
-    unfold Hit.pos TradeDone.read at xpos ⊢
-    rcases one_record (k := h.market) sane was with e0 | ⟨l, e0, lmem, lk⟩
-    · rw [e0] at xpos
-      exact (xpos.elim (fun a => a rfl) (fun a => a rfl)).elim
-    · rw [e0]
-      exact ⟨l, rfl, lmem, lk⟩
-  have shape := (sane.2.1 _ was).2.2.2 l lmem
-  have number : l.marketId = l'.marketId := by
-    rw [shape.2.1, lk, holds.place.2.2]
+  obtain ⟨gains, other, o, b, op⟩ := opened done sane
+  obtain ⟨-, -, am, _, _, _, _, see, -⟩ := seen done sane op
+  obtain ⟨le, -⟩ := amount_rule op am
+  have some : l'.qty ≠ 0 := fun z => by
+    have isFlat : l'.side = SIDE_FLAT := by
+      have here := op.loser.here
+      unfold Stored at here
+      split at here
+      · rw [traded] at inLegs
+        rw [here] at inLegs
+        cases inLegs
+      obtain ⟨l0, e, holds⟩ := here
+      rw [traded, e, List.mem_singleton] at inLegs
+      have x : h.x' = l' := by
+        unfold Hit.x' TakeoverText.positionAt
+        change (legsIn h.after h.loser h.market).headD noPosition = l'
+        rw [e, inLegs]
+        rfl
+      rw [← x] at z ⊢
+      exact see.tidyX.empty.mpr z
+    exact side isFlat
+  have x' : h.x' = l' ∧ l'.marketId = h.m.marketId := by
+    have here := op.loser.here
+    unfold Stored at here
+    split at here
+    · rw [traded, here] at inLegs
+      cases inLegs
+    obtain ⟨l0, e, holds⟩ := here
+    rw [traded, e, List.mem_singleton] at inLegs
+    refine ⟨?_, by rw [inLegs]; exact holds.place.2.2⟩
+    unfold Hit.x' TakeoverText.positionAt
+    change (legsIn h.after h.loser h.market).headD noPosition = l'
+    rw [e, inLegs]
     rfl
-  have sides : l'.side = l.side ∧ l'.qty.toNat ≤ l.qty.toNat := by
-    have raw := holds.numbers.1
-    have hx : h.pos.long = 0 ∨ h.pos.short = 0 := (numbers_of done sane (.inl rfl)).oneSide
-    have lx : (positionOf l).long = if l.side = SIDE_LONG then l.qty else 0 := rfl
-    have sx : (positionOf l).short = if l.side = SIDE_SHORT then l.qty else 0 := rfl
-    rw [el, lx, sx] at less xpos hx
-    rcases shape.2.2.2.1 with flat | isLong | isShort
-    · rw [flat, ite_eq_right d.1, ite_eq_right d.2.1] at xpos
-      exact (xpos.elim (fun a => a rfl) (fun a => a rfl)).elim
-    · rw [isLong, ite_eq_left rfl, ite_eq_right d.2.2.symm] at less
-      have s0 : y.short = 0 := by
-        rw [short]
-        exact UInt64.toNat_inj.mp (by rw [z]; exact Nat.le_zero.mp less.2)
-      have l1 : y.long ≠ 0 := some.resolve_right fun a => a s0
-      refine ⟨by rw [holds.side, ite_eq_left l1, isLong], ?_⟩
-      rw [raw, s0, UInt64.add_zero, long]
-      exact less.1
-    · rw [isShort, ite_eq_right d.2.2, ite_eq_left rfl] at less
-      have l0 : y.long = 0 := by
-        rw [long]
-        exact UInt64.toNat_inj.mp (by rw [z]; exact Nat.le_zero.mp less.1)
-      have s1 : y.short ≠ 0 := some.resolve_left fun a => a l0
-      refine ⟨by rw [holds.side, ite_eq_right (fun x => x l0), ite_eq_left s1, isShort], ?_⟩
-      rw [raw, l0, UInt64.zero_add, short]
-      exact less.2
-  exact none_ ⟨l, lmem, lk.trans traded.symm, number, sides.1.symm, sides.2⟩
-
+  obtain ⟨x', number'⟩ := x'
+  have same : l'.side = h.x.side := by
+    rw [← x', see.sideX, ite_eq_right (by rw [x']; exact some)]
+  have lmem : h.x ∈ positions h.before h.loser ∧ h.x.market = h.market := by
+    unfold Hit.x TakeoverText.positionAt
+    rcases one_record (k := h.market) sane was with e0 | ⟨l, e0, lmem, lk⟩
+    · refine absurd ?_ see.some
+      unfold Hit.x TakeoverText.positionAt
+      rw [e0]
+      rfl
+    · rw [e0]
+      exact ⟨lmem, lk⟩
+  have shape := (sane.2.1 _ was).2.2.2 h.x lmem.1
+  have number : h.x.marketId = l'.marketId := by
+    rw [shape.2.1, lmem.2, number']
+    rfl
+  have fewer : l'.qty.toNat ≤ h.x.qty.toNat := by
+    have less : h.qty < h.held := by
+      refine Nat.lt_of_le_of_ne le fun e => some ?_
+      rw [← x']
+      exact see.flat.mpr e
+    have parts := see.parts less
+    rw [x'] at parts
+    have factor := (shape.2.2.2.2.2.1 see.some)
+    rw [lmem.2] at factor
+    have f : (sideFactor h.x h.m).toNat ≤ h.x.factor.toNat := UInt64.le_iff_toNat_le.mp factor.2
+    have down : h.x.qty.toNat * (sideFactor h.x h.m).toNat / h.x.factor.toNat ≤ h.x.qty.toNat :=
+      Nat.div_le_of_le_mul (by
+        rw [Nat.mul_comm h.x.factor.toNat]
+        exact Nat.mul_le_mul_left _ f)
+    omega
+  exact none_ ⟨h.x, lmem.1, lmem.2.trans traded.symm, number, same.symm, fewer⟩
 
 /-- A market before or after the call is the taken one, or it is left as it was. -/
 theorem traded_or_kept {h : Hit} (done : Done h) {k : Pubkey}
