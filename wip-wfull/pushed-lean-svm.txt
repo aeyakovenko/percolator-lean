@@ -307,3 +307,4 @@ wzero-d2-bed
 wzero-e-bed
 wzero-d2
 wscale-cde-fj
+wzero-de
