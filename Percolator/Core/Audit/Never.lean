@@ -163,8 +163,8 @@ def Consented (c : Chain) (p : Pubkey) (e : TxEntry) : Prop := ∃ metas sg data
     turned its side, or has a larger size written in it than before (a flat one that only holds an unpaid gain is not
     counted), then
     the owner recorded before the step signed, or the matcher recorded before the step was called and Core accepted
-    its answer (the step succeeded). In a takeover it is the taker who signs; whoever is taken over can only lose
-    positions, never make one larger or turn its side. -/
+    its answer (the step succeeded). In a takeover it is the taker who signs; whoever is taken over can only end
+    up with a smaller position or none, never a larger one or a turned side. -/
 def PositionsGrowOnlyWithConsent : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) (e : TxEntry),
   Next dep dex c e c' → PortfolioOf c' dep.progId dex p → Grew c c' p →
   PortfolioOf c dep.progId dex p ∧ Consented c p e

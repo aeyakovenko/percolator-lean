@@ -57,18 +57,19 @@ NO FREE RIDE. Below its required margin, anybody can take a position over. Once 
 3. PERMISSIONLESS. Anybody can create a market, whatever markets exist already (`CreateMarket.Works`: the call succeeds
    exactly when allowed, and what is allowed asks nothing about any other market or any admin's key).
 ROUNDING WON, the one term of the three exceptions (1d, 4b, 4g). In short: after a bankruptcy, that market's winners
-and its cross-margin buffer can be short by what tiny dropped pieces of positions, each under one contract, win or lose
-with later prices. No other market pays for it. In detail: in a market that never had a bankruptcy it is not
-there: nothing is lent or owed beyond what these sentences say without it. A bankruptcy takes the same share from every
-position of the other side, and writes none of them. A position is written when it is traded or taken over, with its
-size in millionths of a contract: at most a millionth is dropped. Its REST under one contract is dropped when a trade or
-takeover takes all its whole contracts, when it is cleared, and when it is closed. The market still counts what was
-dropped: these are its CONTRACTS WITHOUT A HOLDER, at most a millionth for each write of a position on a cut side and
-under one contract for each dropped rest. They stay until neither side has a position. The other side's
-contracts still have holders, so at each price update some results have nobody to meet them. ROUNDING WON is the sum of
-those over all price updates: what the holders, all together, won more than they lost. It is 0 if every contract has a
-holder, and below 0 when the price moved against the holders. It is counted from the creation of the market, exactly and
-not rounded. (Formally: `CountedHistory`, and `NothingWonWithoutABankruptcy` for a market that never had one.)
+and its cross-margin buffer can be short by what tiny dropped pieces of positions, each under one contract (a contract
+is a millionth of a coin), win or lose with later prices. No other market pays for it. In detail: in a market that
+never had a bankruptcy it is not there: nothing is lent or owed beyond what these sentences say without it. A
+bankruptcy takes the same share from every position of the other side, and writes none of them. A position is written
+when it is traded or taken over, with its size in millionths of a contract: at most a millionth is dropped. Its REST
+under one contract is dropped when a trade or takeover takes all its whole contracts, when it is cleared, and when it
+is closed. The market still counts what was dropped: these are its CONTRACTS WITHOUT A HOLDER, at most a millionth for
+each write of a position on a cut side and under one contract for each dropped rest. They stay until neither side has a
+position. The other side's contracts still have holders, so at each price update some results have nobody to meet them.
+ROUNDING WON is the sum of those over all price updates: what the holders, all together, won more than they lost. It is
+0 if every contract has a holder, and below 0 when the price moved against the holders. It is counted from the creation
+of the market, exactly and not rounded. (Formally: `CountedHistory`, and `NothingWonWithoutABankruptcy` for a market
+that never had one.)
 4. SAFE POOLS. Only price risk and this rounding cost a market's capital, no trader's trick. The bankruptcy buffer
    pays only the part of
    a loss that is larger than the position's unpaid gain and locked money, and a lock shrinks only by its own loss or
@@ -127,7 +128,9 @@ WHAT IS LEFT, and is not a bug:
   until that position has less than three fifths of its margin. Traders of that other market carry this.
 * The ROUNDING WON (above) can stay out of the cross-margin buffer, leave a gain booked, or make the winners' share of
   a resolved market smaller. When the price moves against the holders, it stays in the pool. Anybody with positions of
-  their own on a cut side can add to the contracts without a holder by trading them.
+  their own on a cut side can add to the contracts without a holder by trading them: at most a millionth of a contract
+  for each write of such a position, and under one contract for each one closed that way. They pay the market's trading
+  fee, if it has one, and the transaction for it.
 * If a closed broke position held every contract of its side, the other side is out too: its positions are worth
   nothing, and the market takes no new position until every one of them is cleared. Anybody may clear them, after a
   refresh. A side on which nobody holds a position is whole again.
@@ -306,8 +309,8 @@ def shortBy (c : Chain) (l : Rec.Leg) : Nat := (-(booked c l)).toNat - l.lockedM
 def shortIn (c : Chain) (k p : Pubkey) : Nat := (((positions c p).filter (·.market = k)).map (shortBy c)).sum
 
 /-- **What others do never makes your position bigger.** A call without me leaves each of my positions with at most as
-    many contracts as before, fraction and all, on the same side. Takeovers, closings and clearings can make it smaller,
-    and so can a bankruptcy on my side, which takes the same share from everybody there.
+    many contracts (each a millionth of a coin) as before, fraction and all, on the same side. Takeovers, closings and
+    clearings can make it smaller, and so can a bankruptcy on my side, which takes the same share from everybody there.
     What rounding can cost in such a call is the next sentence. -/
 def NeverBigger : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
   CallWithout dep dex p c metas sg c' → PortfolioOf c dep.progId dex p →
@@ -318,10 +321,10 @@ def NeverBigger : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain)
 def fraction (c : Chain) (l : Rec.Leg) : Rat :=
   exactOn l.side (marketAt c l.market) l - (contracts l (marketAt c l.market) : Rat)
 
-/-- **A call by others costs your position at most a millionth of a contract**, except that a call which takes all your
-    whole contracts, or clears what is under one, drops that rest. Every call that my owner did not sign counts here,
-    also a trade of my matcher. A position that stays open on its side keeps its fraction, up to a millionth, unless a
-    bankruptcy on that side cuts it in this call.
+/-- **A call by others costs your position at most a millionth of a contract** (a contract is a millionth of a coin),
+    except that a call which takes all your whole contracts, or clears what is under one, drops that rest. Every call
+    that my owner did not sign counts here, also a trade of my matcher. A position that stays open on its side keeps
+    its fraction, up to a millionth, unless a bankruptcy on that side cuts it in this call.
     WARNING: a matcher portfolio can be traded empty and filled again, once after each bankruptcy on its side, and lose
     the rest, under one contract, each time. The same holds for a takeover, below the margin. -/
 def CostsAtMostAMillionth : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg data calls,
@@ -601,8 +604,8 @@ def fundingOwedBy (m : Rec.Market) (side : UInt8) (slot : Nat) : Int := max (sid
     index unit per contract. A price update needs the market's price key; where that key is an oracle program of this
     repository, anybody can send one. After a long time without a price, what is owed can be up to twenty times what the
     cap charges in 72,000 slots (`Positions.Limits`).
-    This is about what funding takes through the index. What a position is charged when it is settled is rounded to the
-    millionths of a USDC, which this sentence does not count.
+    This is about what funding takes through the index. What a position is charged when it is settled is rounded to a
+    millionth of a USDC, which this sentence does not count.
     ASSUMED: no side is cut. After a bankruptcy has cut one, an index there moves by less than a full step for each
     written contract (`Cranks`, `Price.exact`), and this sentence says nothing about the market any more. -/
 def FundingUnderTheCap : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (es : List TxEntry)

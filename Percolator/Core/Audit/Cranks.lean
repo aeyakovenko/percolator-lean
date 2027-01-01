@@ -39,10 +39,11 @@ without funding); funding in one direction adds up. At the highest price (1,000,
 (10% in 72,000 slots), always in one direction, the room lasts more than 300 million slots;
 at 100 dollars, ten thousand times as many.
 
-On a side that was cut, the index moves by the step times the side's factor: a position reads it at the factor it was
-written with. That is not a whole number of index. What is left over is kept for the side (`remLong`, `remShort`) and
-counts at the next price. It belongs to no position and stays in the pool: once the market winds down no price comes any
-more, and it goes with the rest of what the pool holds above what it owes. -/
+On a side that was cut, the index moves by the step times the side's factor. A position's result is the index change
+divided by the factor it was written with (`moved`). The step times the factor is not a whole number of index. What is
+left over is kept for the side (`remLong`, `remShort`) and counts at the next price. It belongs to no position and
+stays in the pool: once the market winds down no price comes any more, and it goes with the rest of what the pool holds
+above what it owes. -/
 
 def Price.new (d : Price) : UInt64 := byteArrayReadU64 d.ix 1
 /-- Slots since the last price. -/
