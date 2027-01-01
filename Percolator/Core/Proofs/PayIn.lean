@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.DexSol
+import Percolator.Core.Proofs.SaneStep
 import LeanSVM.Verify.HandlerMeets
 import LeanSVM.Verify.DslArith
 import LeanSVM.Verify.QueryUpdate
@@ -783,7 +784,10 @@ theorem staysSane (kind : Goal) (d : Call kind) (dex : Pubkey) (ok : d.ok) (sane
     have held (f : Rec.Leg → Nat) : heldIn d.after ps k f = heldIn d.c ps k f := by
       unfold heldIn
       exact congrArg List.sum (List.map_congr_left fun q hq => by rw [(pfls q (allOld q hq)).1])
-    simp only [eq, held]
+    have unheld : ∀ side, withoutHolder d.after ps k side = withoutHolder d.c ps k side := fun side =>
+      Percolator.Core.Proofs.SaneStep.unheld_same side (fun q hq => (pfls q (allOld q hq)).1)
+        (by rw [eq]; exact ⟨rfl, rfl, rfl, rfl⟩)
+    simp only [eq, held, unheld]
     exact sums ps once allOld k old
   · have old := (isPortfolio q).mp isQ
     obtain ⟨exact_, zero, nodup, each⟩ := legs q old

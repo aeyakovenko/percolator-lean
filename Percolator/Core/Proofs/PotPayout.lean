@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.DexSol
+import Percolator.Core.Proofs.SaneStep
 import Percolator.Core.Proofs.Settle
 import LeanSVM.Verify.HandlerMeets
 import LeanSVM.Verify.DslArith
@@ -776,7 +777,10 @@ theorem staysSane (pot : Pot) (d : Call pot) (dex : Pubkey) (ok : d.ok) (sane : 
     have held (f : Rec.Leg → Nat) : heldIn d.after ps k f = heldIn d.c ps k f := by
       unfold heldIn
       exact congrArg List.sum (List.map_congr_left fun p hp => by rw [positionsSame p (allOld p hp)])
-    simp only [eq, held]
+    have unheld : ∀ side, withoutHolder d.after ps k side = withoutHolder d.c ps k side := fun side =>
+      Percolator.Core.Proofs.SaneStep.unheld_same side (fun p hp => positionsSame p (allOld p hp))
+        (by rw [eq]; exact ⟨rfl, rfl, rfl, rfl⟩)
+    simp only [eq, held, unheld]
     exact sums ps once allOld k old
   · have old := (isPortfolio p).mp isP
     obtain ⟨exact_, zero, nodup, each⟩ := legs p old
