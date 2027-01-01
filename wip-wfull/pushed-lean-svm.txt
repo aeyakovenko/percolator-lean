@@ -304,3 +304,4 @@ wreplay-family2
 wzero-d-bed
 wscale-cache2-instr
 wzero-d2-bed
+wzero-e-bed
