@@ -114,7 +114,7 @@ def sideByte (y : Position) : UInt8 := if y.long ≠ 0 then SIDE_LONG else if y.
 
 /-- The record `l` with the numbers of `y`. -/
 def filled (l : Rec.Leg) (y : Position) : Rec.Leg :=
-  { l with active := 1, side := sideByte y, reserved := 0, reserved2 := 0, rawBasis := y.long + y.short
+  { l with active := 1, side := sideByte y, reserved := 0, reserved2 := 0, qty := y.long + y.short
            entryK := y.entryK, posPnl := y.unpaid, cachedMm := y.mm, cachedIm := y.im, lockedMm := y.lock }
 
 theorem u64_from {d d' : ByteArray} {o : Nat} {v : UInt64} (h : byteArrayReadU64 d o = v)

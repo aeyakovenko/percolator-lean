@@ -23,7 +23,7 @@ open Percolator.Core.Proofs.CreditSafe (fundsNat shareNat)
 
 /-- What the first pass loads of a market. -/
 theorem ask_eval (d : ByteArray) : let m := Rec.Market.readBytes d
-    marketAsk.eval d = ⟨m.marketId, ⟨m.kLong, m.oiLong, m.rawBasisLong⟩, ⟨m.kShort, m.oiShort, m.rawBasisShort⟩,
+    marketAsk.eval d = ⟨m.marketId, ⟨m.kLong, m.oiLong, m.holdersLong⟩, ⟨m.kShort, m.oiShort, m.holdersShort⟩,
       m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent, m.markPrice, m.imBps, m.mmBps, m.minMm,
       byteArrayReadU64 d 0, m.lastOracleSlot, m.maxStaleness⟩ := rfl
 
@@ -37,11 +37,11 @@ def FreshIn (m : Rec.Market) (l : Rec.Leg) (capital : UInt64) : Prop :=
 /-- The side and the units of a record belong together, and the units are among those of the side. -/
 structure Kind (m : Rec.Market) (l : Rec.Leg) : Prop where
   side : l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT
-  flat : l.side = SIDE_FLAT ↔ l.rawBasis = 0
-  inside : l.side ≠ SIDE_FLAT → l.rawBasis.toNat ≤ (sideUnits l m).toNat
+  flat : l.side = SIDE_FLAT ↔ l.qty = 0
+  inside : l.side ≠ SIDE_FLAT → l.qty.toNat ≤ (sideUnits l m).toNat
 
 theorem units_of {m : Rec.Market} {l : Rec.Leg} (kind : Kind m l) :
-    (positionOf l).long + (positionOf l).short = l.rawBasis := by
+    (positionOf l).long + (positionOf l).short = l.qty := by
   have z := kind.flat
   unfold positionOf
   dsimp only
@@ -55,7 +55,7 @@ theorem units_of {m : Rec.Market} {l : Rec.Leg} (kind : Kind m l) :
 theorem side_of (d : ByteArray) {l : Rec.Leg} (kind : Kind (Rec.Market.readBytes d) l) (some : l.side ≠ SIDE_FLAT) :
     let m := Rec.Market.readBytes d
     sideOf (marketAsk.eval d) (positionOf l) = ⟨index m l.side, sideContracts l m, sideUnits l m⟩ := by
-  have units : l.rawBasis ≠ 0 := fun h => some (kind.flat.mpr h)
+  have units : l.qty ≠ 0 := fun h => some (kind.flat.mpr h)
   dsimp only
   rw [ask_eval]
   unfold sideOf positionOf sideContracts sideUnits index
@@ -71,19 +71,19 @@ theorem fresh_ok {d : ByteArray} {l : Rec.Leg} {capital : UInt64} (kind : Kind (
     FreshIn (Rec.Market.readBytes d) l capital := by
   simp only [upToDate, Scalar.eval_ok_bind, Scalar.eval_ok_require] at ok
   obtain ⟨units, h1, contracts, h2, mm_, h3, im_, h4, _, h5, _, h6, _, h7, _, h8, h9⟩ := ok
-  have u : units = l.rawBasis := (checkedAdd_exact h1).2.1.trans (units_of kind)
+  have u : units = l.qty := (checkedAdd_exact h1).2.1.trans (units_of kind)
   subst u
   rw [Bool.or_eq_true, beq_iff_eq, beq_iff_eq] at h5
   rw [beq_iff_eq] at h6 h7
   rw [decide_eq_true_eq] at h8
   refine ⟨fun some => ?_, h8, ?_⟩
-  · have units : l.rawBasis ≠ 0 := fun h => some (kind.flat.mpr h)
+  · have units : l.qty ≠ 0 := fun h => some (kind.flat.mpr h)
     have side := side_of d kind some
     dsimp only at side
     rw [side] at h2 h3 h4 h5
-    have held : l.rawBasis.toNat = 0 ∨ (sideUnits l (Rec.Market.readBytes d)).toNat ≠ 0 := by
+    have held : l.qty.toNat = 0 ∨ (sideUnits l (Rec.Market.readBytes d)).toNat ≠ 0 := by
       have := kind.inside some
-      have : l.rawBasis.toNat ≠ 0 := fun h => units (UInt64.toNat_inj.mp h)
+      have : l.qty.toNat ≠ 0 := fun h => units (UInt64.toNat_inj.mp h)
       omega
     have same (bps : UInt64) := PortfolioLegs.margin_same (slot := 0) (bps := bps) held
     have pos : (PortfolioLegs.positionOf l (Rec.Market.readBytes d) 0).side =

@@ -65,7 +65,7 @@ theorem cover_exists {move margin free : Nat}
 /-- What the position lacks, `N` times scaled, if `G / N` of its value can still be lost. -/
 def wants (N G : Nat) (m : Rec.Market) (l : Rec.Leg) : Int :=
   max 0 (max 0 (min (-(open_ m l)) ((Positions.most : Int) * scale) - (l.posPnl.toNat : Int) * scale) * N +
-    (l.rawBasis.toNat * m.markPrice.toNat * 10000 * G : Nat) - (l.lockedMm.toNat : Int) * scale * N)
+    (l.qty.toNat * m.markPrice.toNat * 10000 * G : Nat) - (l.lockedMm.toNat : Int) * scale * N)
 
 theorem wants_nonneg (N G : Nat) (m : Rec.Market) (l : Rec.Leg) : 0 ≤ wants N G m l := by
   unfold wants
@@ -115,16 +115,16 @@ theorem step_cover {raw p p' q move N G G' : Nat} (small : q * 10000 ≤ p * mov
   omega
 
 theorem wants_price {N G G' q move : Nat} {m m' : Rec.Market} {l : Rec.Leg}
-    (lost : open_ m l - open_ m' l ≤ (l.rawBasis.toNat : Int) * (q * 10000 : Nat))
+    (lost : open_ m l - open_ m' l ≤ (l.qty.toNat : Int) * (q * 10000 : Nat))
     (small : q * 10000 ≤ m.markPrice.toNat * move) (up : m'.markPrice.toNat ≤ m.markPrice.toNat + q)
     (next : 10000 * G' = move * N + (10000 + move) * G) : wants N G m' l ≤ wants N G' m l := by
-  have cover := Int.ofNat_le.mpr (step_cover (raw := l.rawBasis.toNat) (N := N) small up next)
+  have cover := Int.ofNat_le.mpr (step_cover (raw := l.qty.toNat) (N := N) small up next)
   rw [Int.natCast_add, Int.natCast_mul, Int.natCast_mul] at cover
   unfold wants
   have loss : max 0 (min (-(open_ m' l)) ((Positions.most : Int) * scale) - (l.posPnl.toNat : Int) * scale) ≤
       max 0 (min (-(open_ m l)) ((Positions.most : Int) * scale) - (l.posPnl.toNat : Int) * scale) +
-        (l.rawBasis.toNat : Int) * (q * 10000 : Nat) := by
-    have : (0 : Int) ≤ (l.rawBasis.toNat : Int) * (q * 10000 : Nat) :=
+        (l.qty.toNat : Int) * (q * 10000 : Nat) := by
+    have : (0 : Int) ≤ (l.qty.toNat : Int) * (q * 10000 : Nat) :=
       Int.mul_nonneg (Int.natCast_nonneg _) (Int.natCast_nonneg _)
     omega
   have loss := Int.mul_le_mul_of_nonneg_right loss (Int.natCast_nonneg N)
@@ -153,15 +153,15 @@ theorem margin_covers {move margin N free : Nat} {G : Nat → Nat} (c : Cover mo
     _ = lock * 10000000000 * N := by grind
 
 /-- In an uncut market the margin is `mmBps` of the value, or more. -/
-theorem mm_uncut {m : Rec.Market} {l : Rec.Leg} (uncut : m.oiLong = m.rawBasisLong ∧ m.oiShort = m.rawBasisShort)
-    (some : l.rawBasis ≠ 0) (part : l.rawBasis ≤ sideUnits l m) :
-    divUp (divUp (l.rawBasis.toNat * m.markPrice.toNat) 1000000 * m.mmBps.toNat) 10000 ≤ mm l m := by
+theorem mm_uncut {m : Rec.Market} {l : Rec.Leg} (uncut : m.oiLong = m.holdersLong ∧ m.oiShort = m.holdersShort)
+    (some : l.qty ≠ 0) (part : l.qty ≤ sideUnits l m) :
+    divUp (divUp (l.qty.toNat * m.markPrice.toNat) 1000000 * m.mmBps.toNat) 10000 ≤ mm l m := by
   have same : sideContracts l m = sideUnits l m := by
     unfold sideContracts sideUnits
     rw [uncut.1, uncut.2]
   have units : (sideUnits l m).toNat ≠ 0 := by
     have := UInt64.le_iff_toNat_le.mp part
-    have : l.rawBasis.toNat ≠ 0 := fun z => some (UInt64.toNat_inj.mp z)
+    have : l.qty.toNat ≠ 0 := fun z => some (UInt64.toNat_inj.mp z)
     omega
   have pos : POS_SCALE.toNat = 1000000 := by decide
   have bps : BPS_DEN.toNat = 10000 := by decide
@@ -171,7 +171,7 @@ theorem mm_uncut {m : Rec.Market} {l : Rec.Leg} (uncut : m.oiLong = m.rawBasisLo
 
 /-- A settled position with a full lock lacks nothing. -/
 theorem wants_full {N G : Nat} {m : Rec.Market} {l : Rec.Leg} (settled : l.entryK = index m l.side)
-    (covers : l.rawBasis.toNat * m.markPrice.toNat * 10000 * G ≤ l.lockedMm.toNat * 10000000000 * N) :
+    (covers : l.qty.toNat * m.markPrice.toNat * 10000 * G ≤ l.lockedMm.toNat * 10000000000 * N) :
     wants N G m l = 0 := by
   have none_ : open_ m l = 0 := by
     unfold open_
@@ -197,7 +197,7 @@ theorem loss_le (c : Chain) (l : Rec.Leg) (side : l.side ≠ SIDE_FLAT) :
   unfold booked result PortfolioText.resultOf open_
   rw [ite_eq_right side, scaleIs]
   simp only [product]
-  generalize (l.rawBasis.toNat : Int) * ((index (marketAt c l.market) l.side).toNat - l.entryK.toNat) = y
+  generalize (l.qty.toNat : Int) * ((index (marketAt c l.market) l.side).toNat - l.entryK.toNat) = y
   generalize max (marketAt c l.market).totalPosPnl.toNat l.posPnl.toNat = w
   generalize l.posPnl.toNat = g
   generalize Positions.most = M
@@ -222,11 +222,11 @@ theorem part_covers {r r' lock' K : Nat} {W U M : Int} (pos : 0 < r) (le : r' �
 /-- A position that is a part of the one before, with the part of the lock that 4c promises, lacks at most two units
 more. -/
 theorem wants_part {N G : Nat} (c : Chain) (m' : Rec.Market) (l l' : Rec.Leg) (side : l.side ≠ SIDE_FLAT)
-    (pos : l.rawBasis ≠ 0) (le : l'.rawBasis.toNat ≤ l.rawBasis.toNat) (settled : l'.entryK = index m' l'.side)
+    (pos : l.qty ≠ 0) (le : l'.qty.toNat ≤ l.qty.toNat) (settled : l'.entryK = index m' l'.side)
     (mark : m'.markPrice = (marketAt c l.market).markPrice)
-    (kept : (l.lockedMm.toNat - (-(booked c l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat ≤ l'.lockedMm.toNat) :
+    (kept : (l.lockedMm.toNat - (-(booked c l)).toNat) * l'.qty.toNat / l.qty.toNat ≤ l'.lockedMm.toNat) :
     wants N G m' l' ≤ wants N G (marketAt c l.market) l + 2 * (scale * N) := by
-  have unitsPos : 0 < l.rawBasis.toNat := Nat.pos_of_ne_zero fun z => pos (UInt64.toNat_inj.mp z)
+  have unitsPos : 0 < l.qty.toNat := Nat.pos_of_ne_zero fun z => pos (UInt64.toNat_inj.mp z)
   have scalePos : (0 : Int) ≤ scale := by decide
   have M : 0 ≤ scale * (N : Int) := Int.mul_nonneg scalePos (Int.natCast_nonneg _)
   have loss := Int.mul_le_mul_of_nonneg_right (loss_le c l side) (Int.natCast_nonneg N)
@@ -240,7 +240,7 @@ theorem wants_part {N G : Nat} (c : Chain) (m' : Rec.Market) (l l' : Rec.Leg) (s
     rw [← Int.natCast_mul]
     congr 1
     grind
-  have whole : (l.rawBasis.toNat : Int) * ((marketAt c l.market).markPrice.toNat * 10000 * G : Nat) -
+  have whole : (l.qty.toNat : Int) * ((marketAt c l.market).markPrice.toNat * 10000 * G : Nat) -
       ((l.lockedMm.toNat - (-(booked c l)).toNat : Nat) : Int) * (scale * N) ≤
         wants N G (marketAt c l.market) l + scale * N := by
     have k : ((l.lockedMm.toNat : Int) - ((-(booked c l)).toNat : Int)) * (scale * N) ≤
@@ -252,7 +252,7 @@ theorem wants_part {N G : Nat} (c : Chain) (m' : Rec.Market) (l l' : Rec.Leg) (s
     rw [split]
     omega
   have part := part_covers unitsPos le (wants_nonneg N G _ l) M kept whole
-  have goal : wants N G m' l' = max 0 ((l'.rawBasis.toNat : Int) *
+  have goal : wants N G m' l' = max 0 ((l'.qty.toNat : Int) *
       ((marketAt c l.market).markPrice.toNat * 10000 * G : Nat) - (l'.lockedMm.toNat : Int) * (scale * N)) := by
     unfold wants
     have zero : max 0 (min (-(open_ m' l')) ((Positions.most : Int) * scale) - (l'.posPnl.toNat : Int) * scale) =

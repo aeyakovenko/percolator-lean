@@ -6,7 +6,7 @@ namespace Percolator.Core.Proofs.MarginBound
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit Percolator.Core.Audit.Positions
 
 /-- A part, rounded up, is at most the whole: a position's contracts are at most its side's. -/
-theorem contractsUp_le (l : Rec.Leg) (m : Rec.Market) (inside : l.rawBasis.toNat ≤ (sideUnits l m).toNat) :
+theorem contractsUp_le (l : Rec.Leg) (m : Rec.Market) (inside : l.qty.toNat ≤ (sideUnits l m).toNat) :
     contractsUp l m ≤ (sideContracts l m).toNat := by
   unfold contractsUp
   dsimp only
@@ -24,7 +24,7 @@ theorem contractsUp_le (l : Rec.Leg) (m : Rec.Market) (inside : l.rawBasis.toNat
 
 /-- The value is at most `MAX_MKT_NOTIONAL` and the rate at most 100%; a cut side adds at most `5 · 10 ^ 6`. -/
 theorem needed_le (l : Rec.Leg) (m : Rec.Market) (bps : UInt64) (limits : Limits m) (rate : bps ≤ BPS_DEN)
-    (inside : l.rawBasis.toNat ≤ (sideUnits l m).toNat) : marginNeeded l m bps ≤ 2 ^ 57 := by
+    (inside : l.qty.toNat ≤ (sideUnits l m).toNat) : marginNeeded l m bps ≤ 2 ^ 57 := by
   obtain ⟨-, oiL, oiS, -, -, -, -, notional, -, -, -, -, minm, -⟩ := limits
   have e1 : MAX_OI.toNat = 10 ^ 13 := rfl
   have e2 : MAX_MKT_NOTIONAL.toNat = 10 ^ 17 := rfl
@@ -79,20 +79,20 @@ theorem needed_le (l : Rec.Leg) (m : Rec.Market) (bps : UInt64) (limits : Limits
 
 /-- Both margins of a position, as the market gives them. -/
 theorem margins_le (l : Rec.Leg) (m : Rec.Market) (limits : Limits m)
-    (inside : l.rawBasis.toNat ≤ (sideUnits l m).toNat) : mm l m ≤ 2 ^ 57 ∧ im l m ≤ 2 ^ 57 := by
+    (inside : l.qty.toNat ≤ (sideUnits l m).toNat) : mm l m ≤ 2 ^ 57 ∧ im l m ≤ 2 ^ 57 := by
   have h := limits
   obtain ⟨-, -, -, -, -, -, -, -, ⟨-, mmim, -⟩, imb, -⟩ := h
   exact ⟨needed_le l m _ limits (UInt64.le_trans mmim imb) inside, needed_le l m _ limits imb inside⟩
 
 /-- A position holds at most the units of its side, if the market counts its holder's units. -/
 theorem inside {c : Chain} {p : Pubkey} {l : Rec.Leg} (mine : l ∈ positions c p)
-    (sides : l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) (flat : l.side = SIDE_FLAT ↔ l.rawBasis = 0)
-    (long : heldIn c [p] l.market (units SIDE_LONG) ≤ (marketAt c l.market).rawBasisLong.toNat)
-    (short : heldIn c [p] l.market (units SIDE_SHORT) ≤ (marketAt c l.market).rawBasisShort.toNat) :
-    l.rawBasis.toNat ≤ (sideUnits l (marketAt c l.market)).toNat := by
+    (sides : l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) (flat : l.side = SIDE_FLAT ↔ l.qty = 0)
+    (long : heldIn c [p] l.market (units SIDE_LONG) ≤ (marketAt c l.market).holdersLong.toNat)
+    (short : heldIn c [p] l.market (units SIDE_SHORT) ≤ (marketAt c l.market).holdersShort.toNat) :
+    l.qty.toNat ≤ (sideUnits l (marketAt c l.market)).toNat := by
   have one (side : UInt8) (is : l.side = side) :
-      l.rawBasis.toNat ≤ heldIn c [p] l.market (units side) := by
-    have e : units side l = l.rawBasis.toNat := by unfold units; simp [is]
+      l.qty.toNat ≤ heldIn c [p] l.market (units side) := by
+    have e : units side l = l.qty.toNat := by unfold units; simp [is]
     have mem : units side l ∈ ((positions c p).filter (·.market = l.market)).map (units side) :=
       List.mem_map_of_mem (List.mem_filter.mpr ⟨mine, decide_eq_true rfl⟩)
     have le : ∀ (xs : List Nat), units side l ∈ xs → units side l ≤ xs.sum := by
@@ -113,12 +113,12 @@ theorem inside {c : Chain} {p : Pubkey} {l : Rec.Leg} (mine : l ∈ positions c 
   rcases sides with h | h | h
   · rw [flat.mp h]
     exact Nat.zero_le _
-  · have e : sideUnits l (marketAt c l.market) = (marketAt c l.market).rawBasisLong := by
+  · have e : sideUnits l (marketAt c l.market) = (marketAt c l.market).holdersLong := by
       unfold sideUnits; simp [h]
     rw [e]
     exact Nat.le_trans (one _ h) long
   · have d : SIDE_SHORT ≠ SIDE_LONG := by decide
-    have e : sideUnits l (marketAt c l.market) = (marketAt c l.market).rawBasisShort := by
+    have e : sideUnits l (marketAt c l.market) = (marketAt c l.market).holdersShort := by
       unfold sideUnits; simp [h, d]
     rw [e]
     exact Nat.le_trans (one _ h) short

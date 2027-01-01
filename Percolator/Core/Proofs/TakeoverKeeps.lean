@@ -85,8 +85,8 @@ theorem market_kept {h : Hit} (_done : Done h) (_sane : Sane h.before h.pid h.de
 theorem marketWith_kept {r : Rec.Market} {b : Book} (kept : MarketKept (bookOf r) b) :
     marketWith r b =
       { r with
-        rawBasisLong := b.long.units
-        rawBasisShort := b.short.units
+        holdersLong := b.long.units
+        holdersShort := b.short.units
         activeLegs := b.openLegs } := by
   unfold marketWith
   rw [kept.long, kept.short, kept.pool, kept.premium, kept.since, kept.owed, kept.fees]

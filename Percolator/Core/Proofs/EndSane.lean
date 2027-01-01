@@ -56,8 +56,8 @@ theorem resolve_sane (d : ResolveCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d
   have size' : (d.after.acctOrEmpty d.mkt.key).data.size = Rec.Market.size.toNat := record'.2.2.1
   have now : Rec.Market.readBytes (d.after.acctOrEmpty d.mkt.key).data = settled d.resolved := after
   have kept : (settled d.resolved).dex = d.mkt.before.dex ∧ (settled d.resolved).marketId = d.mkt.before.marketId ∧
-      (settled d.resolved).rawBasisLong = d.mkt.before.rawBasisLong ∧
-      (settled d.resolved).rawBasisShort = d.mkt.before.rawBasisShort ∧
+      (settled d.resolved).holdersLong = d.mkt.before.holdersLong ∧
+      (settled d.resolved).holdersShort = d.mkt.before.holdersShort ∧
       (settled d.resolved).totalPosPnl = d.mkt.before.totalPosPnl ∧
       (settled d.resolved).activeLegs = d.mkt.before.activeLegs := by
     unfold settled Percolator.Core.Audit.Resolve.handOn
@@ -105,8 +105,8 @@ theorem resolve_sane (d : ResolveCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d
     simp only [held]
     by_cases e : k = d.mkt.key
     · subst e
-      have l : (marketAt d.after d.mkt.key).rawBasisLong = (marketAt d.c d.mkt.key).rawBasisLong ∧
-          (marketAt d.after d.mkt.key).rawBasisShort = (marketAt d.c d.mkt.key).rawBasisShort ∧
+      have l : (marketAt d.after d.mkt.key).holdersLong = (marketAt d.c d.mkt.key).holdersLong ∧
+          (marketAt d.after d.mkt.key).holdersShort = (marketAt d.c d.mkt.key).holdersShort ∧
           (marketAt d.after d.mkt.key).totalPosPnl = (marketAt d.c d.mkt.key).totalPosPnl ∧
           (marketAt d.after d.mkt.key).activeLegs = (marketAt d.c d.mkt.key).activeLegs := by
         rw [show marketAt d.after d.mkt.key = _ from now]
@@ -217,8 +217,8 @@ theorem claim_sane (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
   have was : Rec.Market.readBytes (d.c.acctOrEmpty d.mkt.key).data = d.mkt.before := rfl
   have kept : (settled d.paid).dex = d.mkt.before.dex ∧ (settled d.paid).marketId = d.mkt.before.marketId ∧
       (settled d.paid).status = d.mkt.before.status ∧
-      (settled d.paid).rawBasisLong = d.mkt.before.rawBasisLong ∧
-      (settled d.paid).rawBasisShort = d.mkt.before.rawBasisShort ∧
+      (settled d.paid).holdersLong = d.mkt.before.holdersLong ∧
+      (settled d.paid).holdersShort = d.mkt.before.holdersShort ∧
       (settled d.paid).activeLegs = d.mkt.before.activeLegs ∧
       (settled d.paid).totalPosPnl = d.mkt.before.totalPosPnl - d.leg.posPnl := by
     unfold settled Percolator.Core.Audit.Resolve.handOn
@@ -264,8 +264,8 @@ theorem claim_sane (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
     · simp only [PortfolioOf, portfolioAt, same p e e']
   have market : ∀ k, MarketOf d.c d.pid dex k → (marketAt d.after k).marketId = (marketAt d.c k).marketId ∧
       (marketAt d.after k).status = (marketAt d.c k).status ∧
-      (marketAt d.after k).rawBasisLong = (marketAt d.c k).rawBasisLong ∧
-      (marketAt d.after k).rawBasisShort = (marketAt d.c k).rawBasisShort ∧
+      (marketAt d.after k).holdersLong = (marketAt d.c k).holdersLong ∧
+      (marketAt d.after k).holdersShort = (marketAt d.c k).holdersShort ∧
       (marketAt d.after k).activeLegs = (marketAt d.c k).activeLegs := fun k hk => by
     by_cases e : k = d.mkt.key
     · subst e
@@ -362,7 +362,7 @@ theorem claim_sane (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
     obtain ⟨exact_, free, once, each⟩ := shapes p hp'
     have old : ∀ x ∈ positions d.c p, MarketOf d.after d.pid dex x.market ∧
         x.marketId = (marketAt d.after x.market).marketId ∧ (x.side ≠ SIDE_FLAT ∨ 0 < x.posPnl) ∧
-        (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.rawBasis = 0) ∧
+        (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.qty = 0) ∧
         (x.side ≠ SIDE_FLAT → (marketAt d.after x.market).status ≠ STATUS_RESOLVED) ∧
         x.cachedMm.toNat ≤ 2 ^ 57 ∧ x.cachedIm.toNat ≤ 2 ^ 57 := fun x hx => by
       obtain ⟨a, b, c1, c2, c3, c4⟩ := each x hx
@@ -452,7 +452,7 @@ theorem claim_sane (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c d
       obtain ⟨_, a2, a3, a4, a5, a6, a7, a8, b1, b2, b3, b4, b5, b6, b7, b8, b9, none_, lent, -, keys⟩ := old
       -- without a price the market owes nothing, and nothing was paid
       have none_ : d.mkt.before.markPrice = 0 → d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧
-          d.mkt.before.rawBasisLong = 0 ∧ d.mkt.before.rawBasisShort = 0 ∧ d.mkt.before.activeLegs = 0 ∧
+          d.mkt.before.holdersLong = 0 ∧ d.mkt.before.holdersShort = 0 ∧ d.mkt.before.activeLegs = 0 ∧
           d.mkt.before.totalPosPnl - d.leg.posPnl = 0 := fun z => by
         obtain ⟨n1, n2, n3, n4, n5, n6⟩ := none_ z
         change d.mkt.before.totalPosPnl = 0 at n6

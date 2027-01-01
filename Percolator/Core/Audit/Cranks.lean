@@ -48,7 +48,7 @@ def Price.new (d : Price) : UInt64 := byteArrayReadU64 d.ix 1
 def Price.dt (d : Price) : Nat := d.c.slot.toNat - d.mkt.before.lastOracleSlot.toNat
 /-- Nobody holds anything. -/
 def Price.empty (d : Price) : Prop := let m := d.mkt.before
-  m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0
+  m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.holdersLong = 0 ∧ m.holdersShort = 0
 instance (d : Price) : Decidable d.empty := by unfold Price.empty; infer_instance
 def Price.diff (d : Price) : Nat :=
   (d.new.toNat - d.mkt.before.markPrice.toNat) + (d.mkt.before.markPrice.toNat - d.new.toNat)
@@ -87,14 +87,14 @@ def Price.exact (d : Price) (wins : Bool) (oi raw k rem : UInt64) : Int :=
   let contracts := if raw = 0 ∨ (wins ∧ raw < oi) then units else oi.toNat
   (units * k.toNat + min rem.toNat (units - 1) : Nat) + (if wins then 1 else -1) * (contracts * d.step : Nat)
 def Price.long (d : Price) : Int := let m := d.mkt.before
-  d.exact (decide (0 ≤ d.gain)) m.oiLong m.rawBasisLong m.kLong m.remLong
+  d.exact (decide (0 ≤ d.gain)) m.oiLong m.holdersLong m.kLong m.remLong
 def Price.short (d : Price) : Int := let m := d.mkt.before
-  d.exact (decide (d.gain < 0)) m.oiShort m.rawBasisShort m.kShort m.remShort
+  d.exact (decide (d.gain < 0)) m.oiShort m.holdersShort m.kShort m.remShort
 /-- The new index is that number divided by the units, rounded down, and what is left over is the rest. -/
-def Price.kLong (d : Price) : Int := d.long / (max 1 d.mkt.before.rawBasisLong.toNat : Nat)
-def Price.kShort (d : Price) : Int := d.short / (max 1 d.mkt.before.rawBasisShort.toNat : Nat)
-def Price.remLong (d : Price) : Int := d.long % (max 1 d.mkt.before.rawBasisLong.toNat : Nat)
-def Price.remShort (d : Price) : Int := d.short % (max 1 d.mkt.before.rawBasisShort.toNat : Nat)
+def Price.kLong (d : Price) : Int := d.long / (max 1 d.mkt.before.holdersLong.toNat : Nat)
+def Price.kShort (d : Price) : Int := d.short / (max 1 d.mkt.before.holdersShort.toNat : Nat)
+def Price.remLong (d : Price) : Int := d.long % (max 1 d.mkt.before.holdersLong.toNat : Nat)
+def Price.remShort (d : Price) : Int := d.short % (max 1 d.mkt.before.holdersShort.toNat : Nat)
 def Price.Allowed (d : Price) : Prop :=
   let m := d.mkt.before
   d.metas.length = 2 ∧ d.Distinct ∧ d.ix.size = 9 ∧ d.mkt.writable ∧ d.oracle.signed ∧
@@ -128,12 +128,12 @@ def Price.DownAndUpCancel : Prop := ∀ d e : Price,
   let m := d.mkt.before
   let n := d.mkt.after
   let a := e.mkt.before
-  m.oiLong ≤ m.rawBasisLong → m.oiShort ≤ m.rawBasisShort →
-  a.oiLong = n.oiLong ∧ a.oiShort = n.oiShort ∧ a.rawBasisLong = n.rawBasisLong ∧ a.rawBasisShort = n.rawBasisShort ∧
+  m.oiLong ≤ m.holdersLong → m.oiShort ≤ m.holdersShort →
+  a.oiLong = n.oiLong ∧ a.oiShort = n.oiShort ∧ a.holdersLong = n.holdersLong ∧ a.holdersShort = n.holdersShort ∧
     a.kLong = n.kLong ∧ a.kShort = n.kShort ∧ a.remLong = n.remLong ∧ a.remShort = n.remShort →
   e.mkt.after.kLong = m.kLong ∧ e.mkt.after.kShort = m.kShort ∧
-  e.mkt.after.remLong.toNat = min m.remLong.toNat (max 1 m.rawBasisLong.toNat - 1) ∧
-  e.mkt.after.remShort.toNat = min m.remShort.toNat (max 1 m.rawBasisShort.toNat - 1)
+  e.mkt.after.remLong.toNat = min m.remLong.toNat (max 1 m.holdersLong.toNat - 1) ∧
+  e.mkt.after.remShort.toNat = min m.remShort.toNat (max 1 m.holdersShort.toNat - 1)
 
 /-- Signed premium-slots that an update charged. -/
 def Price.took (d : Price) : Int := if d.empty then 0 else d.owed.sign * d.charged
@@ -155,7 +155,7 @@ def Price.Examples : Prop := (∃ d : Price, d.ok ∧ d.mkt.before.markPrice = 0
   (∃ d : Price, d.ok ∧ ¬ d.empty ∧ d.funding ≠ 0) ∧
   -- a move and the same move back on a side that was cut, where something is left over
   ∃ d e : Price, d.ok ∧ e.ok ∧ e.gain = -d.gain ∧ e.mkt.before = d.mkt.after ∧
-    d.mkt.before.oiLong < d.mkt.before.rawBasisLong ∧ d.mkt.after.remLong ≠ d.mkt.before.remLong
+    d.mkt.before.oiLong < d.mkt.before.holdersLong ∧ d.mkt.after.remLong ≠ d.mkt.before.remLong
 
 /-! ### Op 5: a trader makes an empty portfolio. Accounts: dex, portfolio (writable, signs), owner (signs).
 

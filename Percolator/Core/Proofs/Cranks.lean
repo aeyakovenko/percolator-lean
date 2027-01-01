@@ -34,8 +34,8 @@ theorem sane_market {c c' : Chain} {pid dex m : Pubkey} (sane : Sane c pid dex) 
     (fwd : MarketOf c' pid dex m → MarketOf c pid dex m)
     (new : MarketOf c pid dex m → MarketOf c' pid dex m ∧ (c'.acctOrEmpty m).lamports ≠ 0 ∧
       (marketAt c' m).marketId = (marketAt c m).marketId ∧
-      (marketAt c' m).rawBasisLong = (marketAt c m).rawBasisLong ∧
-      (marketAt c' m).rawBasisShort = (marketAt c m).rawBasisShort ∧
+      (marketAt c' m).holdersLong = (marketAt c m).holdersLong ∧
+      (marketAt c' m).holdersShort = (marketAt c m).holdersShort ∧
       (marketAt c' m).totalPosPnl = (marketAt c m).totalPosPnl ∧
       (marketAt c' m).activeLegs = (marketAt c m).activeLegs ∧
       ((marketAt c m).status ≠ STATUS_RESOLVED → (marketAt c' m).status ≠ STATUS_RESOLVED) ∧
@@ -67,8 +67,8 @@ theorem sane_market {c c' : Chain} {pid dex m : Pubkey} (sane : Sane c pid dex) 
       exact ⟨(records p same).2.2.1.mp h, same⟩
   have market : ∀ k, MarketOf c' pid dex k → MarketOf c pid dex k ∧
       (marketAt c' k).marketId = (marketAt c k).marketId ∧
-      (marketAt c' k).rawBasisLong = (marketAt c k).rawBasisLong ∧
-      (marketAt c' k).rawBasisShort = (marketAt c k).rawBasisShort ∧
+      (marketAt c' k).holdersLong = (marketAt c k).holdersLong ∧
+      (marketAt c' k).holdersShort = (marketAt c k).holdersShort ∧
       (marketAt c' k).totalPosPnl = (marketAt c k).totalPosPnl ∧
       (marketAt c' k).activeLegs = (marketAt c k).activeLegs ∧
       (Limits (marketAt c' k) ∧ (marketAt c' k).premiumSlot.toNat ≤ c'.slot.toNat) := fun k h => by

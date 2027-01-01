@@ -605,7 +605,7 @@ theorem step {d : Chain} {S : List Pubkey} (x : At d S) (p : Pubkey) (m : p ∈ 
       · have sp : spec p = lost := by unfold spec; rw [ite_eq_left l]
         rw [sp] at is
         have value : resultOf M owed (legOf lost) = -14 := by
-          have raw : (legOf lost).rawBasis.toNat = 1000000 := rfl
+          have raw : (legOf lost).qty.toNat = 1000000 := rfl
           have entry : (legOf lost).entryK.toNat = 100140000 := rfl
           have now : (index M (legOf lost).side).toNat = 100000000 := rfl
           have live : (legOf lost).side ≠ SIDE_FLAT := by decide
@@ -626,7 +626,7 @@ theorem step {d : Chain} {S : List Pubkey} (x : At d S) (p : Pubkey) (m : p ∈ 
       · have sp : spec p = won := by unfold spec; rw [ite_eq_right l]
         rw [sp] at is
         have value : resultOf M owed (legOf won) = 7 := by
-          have raw : (legOf won).rawBasis.toNat = 1000000 := rfl
+          have raw : (legOf won).qty.toNat = 1000000 := rfl
           have entry : (legOf won).entryK.toNat = 99930000 := rfl
           have now : (index M (legOf won).side).toNat = 100000000 := rfl
           have live : (legOf won).side ≠ SIDE_FLAT := by decide

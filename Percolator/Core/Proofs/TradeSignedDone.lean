@@ -146,9 +146,9 @@ theorem kind_of {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : P
   refine ⟨side, flat, fun some => ?_⟩
   have sums := sane.1 [p] (by simp) (fun q hq => by rwa [List.mem_singleton.mp hq]) l.market isM
   have here : l ∈ (positions c p).filter (·.market = l.market) := List.mem_filter.mpr ⟨mem, by simp⟩
-  have part (s : UInt8) (side_ : l.side = s) : l.rawBasis.toNat ≤
+  have part (s : UInt8) (side_ : l.side = s) : l.qty.toNat ≤
       (((positions c p).filter (·.market = l.market)).map (Positions.units s)).sum := by
-    have one : Positions.units s l = l.rawBasis.toNat := by
+    have one : Positions.units s l = l.qty.toNat := by
       unfold Positions.units
       rw [ite_eq_left side_]
     exact one ▸ PortfolioMoney.le_sum (f := Positions.units s) here

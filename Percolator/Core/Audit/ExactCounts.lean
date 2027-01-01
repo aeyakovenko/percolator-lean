@@ -16,8 +16,8 @@ open Percolator.Core.Audit.Resolve (Covered)
 /-- One market counts its positions, long units, short units and open positions, as these portfolios hold them. -/
 def Counted (c : Chain) (ps : List Pubkey) (k : Pubkey) : Prop :=
   let m := marketAt c k
-  heldIn c ps k (units SIDE_LONG) = m.rawBasisLong.toNat ∧
-  heldIn c ps k (units SIDE_SHORT) = m.rawBasisShort.toNat ∧
+  heldIn c ps k (units SIDE_LONG) = m.holdersLong.toNat ∧
+  heldIn c ps k (units SIDE_SHORT) = m.holdersShort.toNat ∧
   heldIn c ps k (fun l => if l.side = SIDE_FLAT then 0 else 1) = m.activeLegs.toNat
 
 /-- `ps` names each portfolio of the DEX that has a position, once, and every market of the DEX counts exactly what

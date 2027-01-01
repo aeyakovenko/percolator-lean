@@ -70,7 +70,7 @@ def ResolveCall.resolved (d : ResolveCall) : Rec.Market :=
 def ResolveCall.Allowed (d : ResolveCall) : Prop :=
   let m := d.mkt.before
   d.metas.length = 1 ∧ d.ix.size = 1 ∧ d.mkt.writable ∧ MarketAt d.mkt.old d.pid ∧ m.status = STATUS_WINDDOWN ∧
-  m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 ∧ m.activeLegs = 0 ∧
+  m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.holdersLong = 0 ∧ m.holdersShort = 0 ∧ m.activeLegs = 0 ∧
   -- the wind-down started in an earlier slot
   m.windDownSlot < d.c.slot ∧
   (m.totalPosPnl = 0 → Room d.resolved)
@@ -97,7 +97,7 @@ def ClaimCall.Allowed (d : ClaimCall) : Prop :=
   -- the place is one of the portfolio, is taken, and is this market's. A paid place is empty, so a gain is paid once.
   d.index < MAX_LEGS.toNat ∧ d.leg.active ≠ 0 ∧ d.leg.market = d.mkt.key ∧
   -- the position is closed and holds no locked margin
-  d.leg.side = SIDE_FLAT ∧ d.leg.rawBasis = 0 ∧ d.leg.lockedMm = 0 ∧
+  d.leg.side = SIDE_FLAT ∧ d.leg.qty = 0 ∧ d.leg.lockedMm = 0 ∧
   -- the books cover it
   d.pay ≤ m.realizedPool.toNat ∧ d.leg.posPnl ≤ m.totalPosPnl ∧ Fits (d.pfl.before.capital.toNat + d.pay) ∧
   (d.paid.totalPosPnl = 0 → Room d.paid)

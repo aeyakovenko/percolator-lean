@@ -23,7 +23,7 @@ def held (c : Chain) (p k : Pubkey) : List Rec.Leg := (sided c p).filter (·.mar
 
 /-- What a position has not booked, scaled by `S = POS_SCALE * K_SCALE`. -/
 def open_ (m : Rec.Market) (l : Rec.Leg) : Int :=
-  (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat)
+  (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat)
 
 def due (c : Chain) (p k : Pubkey) : Int := ((held c p k).map (open_ (marketAt c k))).sum
 

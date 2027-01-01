@@ -85,8 +85,8 @@ def marketOf (s : Spec) : Rec.Market where
   totalPosPnl := s.unpaid
   oiLong := s.units
   oiShort := s.units
-  rawBasisLong := s.units
-  rawBasisShort := s.units
+  holdersLong := s.units
+  holdersShort := s.units
   kLong := 100000000
   kShort := 100000000
   resolvedNum := s.num

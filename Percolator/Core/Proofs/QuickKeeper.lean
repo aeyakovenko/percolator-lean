@@ -73,13 +73,13 @@ theorem Ready.more {c : Chain} {pid dex k : Pubkey} {start allowed allowed' N G 
 /-- The units of a position are a part of its side. -/
 theorem part_of {c : Chain} {pid dex k p : Pubkey} (sane : Sane c pid dex) (market : MarketOf c pid dex k)
     (is : PortfolioOf c pid dex p) {l : Rec.Leg} (mem : l ∈ held c p k) :
-    l.rawBasis ≠ 0 ∧ l.rawBasis ≤ sideUnits l (marketAt c k) ∧
-      l.rawBasis.toNat ≤ (if l.side = SIDE_LONG then (marketAt c k).rawBasisLong
-        else (marketAt c k).rawBasisShort).toNat := by
+    l.qty ≠ 0 ∧ l.qty ≤ sideUnits l (marketAt c k) ∧
+      l.qty.toNat ≤ (if l.side = SIDE_LONG then (marketAt c k).holdersLong
+        else (marketAt c k).holdersShort).toNat := by
   obtain ⟨inside, side, at_⟩ := mem_held.mp mem
   have shape := (sane.2.1 p is).2.2.2 l inside
   have sums := sane.1 [p] (by simp) (by simpa using is) k market
-  have one (s : UInt8) (on : l.side = s) : l.rawBasis.toNat ≤ heldIn c [p] k (units s) := by
+  have one (s : UInt8) (on : l.side = s) : l.qty.toNat ≤ heldIn c [p] k (units s) := by
     have : units s l ≤ (((positions c p).filter (·.market = k)).map (units s)).sum :=
       Proofs.SaneStep.le_sum (units s) (List.mem_filter.mpr ⟨inside, decide_eq_true at_⟩)
     unfold heldIn
@@ -200,7 +200,7 @@ theorem want_step (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntry
     rotate_left
     · rw [full lock]
       omega
-    have part : (l.lockedMm.toNat - (-(booked a l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat ≤
+    have part : (l.lockedMm.toNat - (-(booked a l)).toNat) * l'.qty.toNat / l.qty.toNat ≤
         l'.lockedMm.toNat := by omega
     have last := wants_part (N := N) (G := G j) a (marketAt b k) l l' sideA (part_of saneA s.before was l_mem).1 units
       kept.settled (by rw [atA]; exact mark) part
@@ -316,7 +316,7 @@ theorem ready_step (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntr
 open Percolator.Core.Audit.Cranks in
 theorem mark_moves (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntry) (s : Step dep dex k a e b)
     (price : UpdatesPrice k e)
-    (some : ¬ ((marketAt a k).rawBasisLong = 0 ∧ (marketAt a k).rawBasisShort = 0)) :
+    (some : ¬ ((marketAt a k).holdersLong = 0 ∧ (marketAt a k).holdersShort = 0)) :
     (marketAt b k).markPrice.toNat ≤
       (marketAt a k).markPrice.toNat + (marketAt a k).markPrice.toNat * (marketAt a k).maxMoveBps.toNat / 10000 := by
   rcases g2_price_call dep dex k a b e s price with same | ⟨d, ok, at_, -, key, now⟩
@@ -352,7 +352,7 @@ theorem sum_le {α : Type} (f g : α → Int) : ∀ L : List α, (∀ x ∈ L, f
     omega
 
 theorem open_diff (m m' : Rec.Market) (l : Rec.Leg) : open_ m l - open_ m' l =
-    (l.rawBasis.toNat : Int) * ((index m l.side).toNat - (index m' l.side).toNat) := by
+    (l.qty.toNat : Int) * ((index m l.side).toNat - (index m' l.side).toNat) := by
   unfold open_
   rw [← Int.mul_sub]
   congr 1
@@ -372,8 +372,8 @@ theorem ready_price (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEnt
     have all : ∀ l ∈ held a p k, wants N G (marketAt b k) l ≤ wants N G' (marketAt a k) l := by
       intro l mem
       obtain ⟨some, -, part⟩ := part_of sane s.before was mem
-      have fall := price_index dep dex k a b e s price l.side l.rawBasis.toNat part
-      have pos : l.rawBasis.toNat ≠ 0 := fun z => some (UInt64.toNat_inj.mp z)
+      have fall := price_index dep dex k a b e s price l.side l.qty.toNat part
+      have pos : l.qty.toNat ≠ 0 := fun z => some (UInt64.toNat_inj.mp z)
       have K : K_SCALE.toNat = 10000 := by decide
       rw [K] at fall
       refine wants_price (q := (marketAt a k).markPrice.toNat * (marketAt a k).maxMoveBps.toNat / 10000) ?_

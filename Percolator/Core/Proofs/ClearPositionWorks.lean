@@ -122,7 +122,7 @@ theorem itWorks : ItWorks := by
   have nS := inOwn (units SIDE_SHORT)
   have nN := inOwn (fun l => if l.side = SIDE_FLAT then 0 else 1)
   rw [ite_eq_right open_] at nN
-  have mine : l.rawBasis.toNat ≤ (sideUnits l (marketAt r.c r.mkt.key)).toNat := by
+  have mine : l.qty.toNat ≤ (sideUnits l (marketAt r.c r.mkt.key)).toNat := by
     unfold sideUnits
     rcases sides.resolve_left open_ with s | s
     · simp only [units, s, ↓reduceIte] at nL

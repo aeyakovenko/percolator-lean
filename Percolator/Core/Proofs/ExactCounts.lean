@@ -53,9 +53,9 @@ theorem of_shares {c c' : Chain} {pid dex : Pubkey} (was : ExactCounts c pid dex
     (markets : ∀ k, MarketOf c' pid dex k →
       let m := marketAt c k
       let m' := marketAt c' k
-      (MarketOf c pid dex k ∧ m'.rawBasisLong = m.rawBasisLong ∧ m'.rawBasisShort = m.rawBasisShort ∧
+      (MarketOf c pid dex k ∧ m'.holdersLong = m.holdersLong ∧ m'.holdersShort = m.holdersShort ∧
         m'.activeLegs = m.activeLegs ∧ (m'.status = STATUS_RESOLVED → Covered m')) ∨
-      (¬ MarketOf c pid dex k ∧ m'.rawBasisLong = 0 ∧ m'.rawBasisShort = 0 ∧ m'.activeLegs = 0 ∧
+      (¬ MarketOf c pid dex k ∧ m'.holdersLong = 0 ∧ m'.holdersShort = 0 ∧ m'.activeLegs = 0 ∧
         m'.status ≠ STATUS_RESOLVED)) : ExactCounts c' pid dex := by
   obtain ⟨⟨ps, once, are, all, counted⟩, -⟩ := was
   have held : ∀ p ∈ ps.filter (fun p => !(positions c p).isEmpty), p ∈ ps ∧ positions c p ≠ [] := by
@@ -96,9 +96,9 @@ theorem of_unchanged {c c' : Chain} {pid dex : Pubkey} (was : ExactCounts c pid 
     (markets : ∀ k, MarketOf c' pid dex k →
       let m := marketAt c k
       let m' := marketAt c' k
-      (MarketOf c pid dex k ∧ m'.rawBasisLong = m.rawBasisLong ∧ m'.rawBasisShort = m.rawBasisShort ∧
+      (MarketOf c pid dex k ∧ m'.holdersLong = m.holdersLong ∧ m'.holdersShort = m.holdersShort ∧
         m'.activeLegs = m.activeLegs ∧ (m'.status = STATUS_RESOLVED → Covered m')) ∨
-      (¬ MarketOf c pid dex k ∧ m'.rawBasisLong = 0 ∧ m'.rawBasisShort = 0 ∧ m'.activeLegs = 0 ∧
+      (¬ MarketOf c pid dex k ∧ m'.holdersLong = 0 ∧ m'.holdersShort = 0 ∧ m'.activeLegs = 0 ∧
         m'.status ≠ STATUS_RESOLVED)) : ExactCounts c' pid dex :=
   of_shares was sane
     (fun p is full => ⟨(holders p is full).1, fun k f _ => by unfold share; rw [(holders p is full).2]⟩)

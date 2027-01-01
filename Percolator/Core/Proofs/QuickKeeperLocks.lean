@@ -19,7 +19,7 @@ structure Kept (a b : Chain) (k p : Pubkey) (l' : Rec.Leg) : Prop where
   settled : l'.entryK = index (marketAt b k) l'.side
   margin : l'.cachedMm.toNat = mm l' (marketAt b k)
   uncut : Uncut (marketAt b k)
-  lock : l'.cachedMm ≤ l'.lockedMm ∨ ∃ l ∈ held a p k, l'.side = l.side ∧ l'.rawBasis.toNat ≤ l.rawBasis.toNat
+  lock : l'.cachedMm ≤ l'.lockedMm ∨ ∃ l ∈ held a p k, l'.side = l.side ∧ l'.qty.toNat ≤ l.qty.toNat
 
 /-- Every position of the market is as it was, except for those of at most two portfolios, and those are `Kept`. -/
 def Few (a b : Chain) (pid dex k : Pubkey) : Prop :=
@@ -50,8 +50,8 @@ open Percolator.Core.Audit.TradeText in
 /-- A record of an uncut side stands for its units. -/
 theorem position_uncut {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)
     (uncut : Uncut (marketAt c k)) {l : Rec.Leg} (mem : l ∈ held c p k) :
-    (l.side = SIDE_LONG ∧ position c p k = l.rawBasis.toNat ∨ l.side = SIDE_SHORT ∧
-      position c p k = -(l.rawBasis.toNat : Int)) ∧ 0 < l.rawBasis.toNat := by
+    (l.side = SIDE_LONG ∧ position c p k = l.qty.toNat ∨ l.side = SIDE_SHORT ∧
+      position c p k = -(l.qty.toNat : Int)) ∧ 0 < l.qty.toNat := by
   obtain ⟨inside, side, at_⟩ := mem_held.mp mem
   have shape := (sane.2.1 p is).2.2.2 l inside
   have one : legsIn c p k = [l] := by
@@ -60,7 +60,7 @@ theorem position_uncut {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex
       rw [none_] at this
       exact absurd this List.not_mem_nil
     · rw [one_, Lock.one_per_market sane is inside q_mem (q_market.trans at_.symm)]
-  have worth : contracts l (marketAt c k) = l.rawBasis.toNat := by
+  have worth : contracts l (marketAt c k) = l.qty.toNat := by
     unfold contracts sideUnits sideContracts
     refine ite_eq_left ?_
     split
@@ -68,8 +68,8 @@ theorem position_uncut {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex
       exact UInt64.le_refl _
     · rw [uncut.2]
       exact UInt64.le_refl _
-  have pos : 0 < l.rawBasis.toNat := by
-    rcases Nat.eq_zero_or_pos l.rawBasis.toNat with z | z
+  have pos : 0 < l.qty.toNat := by
+    rcases Nat.eq_zero_or_pos l.qty.toNat with z | z
     · exact absurd (shape.2.2.2.2.1.mpr (UInt64.toNat_inj.mp z)) side
     · exact z
   have ne : SIDE_SHORT ≠ SIDE_LONG := by decide
@@ -232,8 +232,8 @@ theorem takeover_kept {h : Hit} (done : TakeoverDone.Done h) (sane : Sane h.befo
     have m := TakeoverDone.marketStays done sane
     have oiL : h.m'.oiLong = h.m.oiLong := by rw [m.1]
     have oiS : h.m'.oiShort = h.m.oiShort := by rw [m.1]
-    have a : h.m'.oiLong ≤ h.m'.rawBasisLong := limits.2.2.2.1
-    have b : h.m'.oiShort ≤ h.m'.rawBasisShort := limits.2.2.2.2.1
+    have a : h.m'.oiLong ≤ h.m'.holdersLong := limits.2.2.2.1
+    have b : h.m'.oiShort ≤ h.m'.holdersShort := limits.2.2.2.2.1
     refine ⟨UInt64.le_antisymm a ?_, UInt64.le_antisymm b ?_⟩
     · refine UInt64.le_trans m.2.1 ?_
       rw [show (marketAt h.after h.market).oiLong = h.m.oiLong from oiL]

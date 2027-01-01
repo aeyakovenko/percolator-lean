@@ -89,8 +89,8 @@ structure Good (status units gain : UInt8) : Prop where
   size : ((chain status units gain).acctOrEmpty (key 11)).data.size ≠ Rec.Portfolio.accountSize.toNat
   size' : ((chain status units gain).acctOrEmpty (key 12)).data.size ≠ Rec.Market.size.toNat
   sums : let m := marketAt (chain status units gain) (key 11)
-    heldIn (chain status units gain) [key 12] (key 11) (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-    heldIn (chain status units gain) [key 12] (key 11) (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+    heldIn (chain status units gain) [key 12] (key 11) (Positions.units SIDE_LONG) ≤ m.holdersLong.toNat ∧
+    heldIn (chain status units gain) [key 12] (key 11) (Positions.units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
     heldIn (chain status units gain) [key 12] (key 11) (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
     heldIn (chain status units gain) [key 12] (key 11) (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤
       m.activeLegs.toNat
@@ -101,7 +101,7 @@ structure Good (status units gain : UInt8) : Prop where
     [positionIn ((chain status units gain).acctOrEmpty (key 12)).data 0]
   leg : let l := positionIn ((chain status units gain).acctOrEmpty (key 12)).data 0
     l.market = key 11 ∧ l.marketId = (marketAt (chain status units gain) (key 11)).marketId ∧ l.side = SIDE_LONG ∧
-    l.rawBasis = 1 ∧ (marketAt (chain status units gain) (key 11)).status ≠ STATUS_RESOLVED ∧
+    l.qty = 1 ∧ (marketAt (chain status units gain) (key 11)).status ≠ STATUS_RESOLVED ∧
     l.entryK = index (marketAt (chain status units gain) (key 11)) l.side ∧ l.posPnl = gain.toUInt64
   small : let l := positionIn ((chain status units gain).acctOrEmpty (key 12)).data 0
     l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57

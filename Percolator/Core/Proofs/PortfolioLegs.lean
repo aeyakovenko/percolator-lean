@@ -40,7 +40,7 @@ theorem extract_u64 {t : ByteArray} {a n i : Nat} (h : i + 8 ≤ n) :
 
 /-- The call reads the five numbers of the record. -/
 theorem placeAt_leg (t : ByteArray) (j : Nat) :
-    placeAt t j = ⟨(positionIn t j).side, (positionIn t j).rawBasis, (positionIn t j).entryK, (positionIn t j).posPnl,
+    placeAt t j = ⟨(positionIn t j).side, (positionIn t j).qty, (positionIn t j).entryK, (positionIn t j).posPnl,
       (positionIn t j).lockedMm⟩ := by
   rw [Words.positionIn_eq]
   change Place.mk (byteArrayRead (t.extract (136 + j * 96) (136 + j * 96 + 96)) 1)
@@ -64,11 +64,11 @@ def positionOf (l : Rec.Leg) (m : Rec.Market) (slot : UInt64) : Position where
   terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩
   side := ⟨if l.side = SIDE_FLAT then l.entryK else index m l.side, sideContracts l m, sideUnits l m⟩
   pool := ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩
-  rest := ⟨if l.side = SIDE_LONG then m.oiShort else m.oiLong, if l.side = SIDE_LONG then m.rawBasisShort
-      else m.rawBasisLong, m.bankruptcyBuffer, m.activeLegs,
+  rest := ⟨if l.side = SIDE_LONG then m.oiShort else m.oiLong, if l.side = SIDE_LONG then m.holdersShort
+      else m.holdersLong, m.bankruptcyBuffer, m.activeLegs,
     m.status == STATUS_WINDDOWN ||
       (m.status == STATUS_ACTIVE && young m.markPrice slot m.lastOracleSlot m.maxStaleness)⟩
-  trader := ⟨l.lockedMm, l.rawBasis, l.entryK, l.posPnl, 0, 0⟩
+  trader := ⟨l.lockedMm, l.qty, l.entryK, l.posPnl, 0, 0⟩
   debt := 0
 
 /-- One of two numbers that stand side by side in the market `d`, as the call reads it. -/
@@ -80,9 +80,9 @@ theorem whole_eq (l : Place) (d : ByteArray) (slot : UInt64) :
     whole ((seen l).eval d) slot =
       { terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩
         side := ⟨if l.side == SIDE_FLAT then l.entryK else pairAt d short Rec.Market.kLongOff.toNat,
-          pairAt d short Rec.Market.oiLongOff.toNat, pairAt d short Rec.Market.rawBasisLongOff.toNat⟩
+          pairAt d short Rec.Market.oiLongOff.toNat, pairAt d short Rec.Market.holdersLongOff.toNat⟩
         pool := ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩
-        rest := ⟨pairAt d (!short) Rec.Market.oiLongOff.toNat, pairAt d (!short) Rec.Market.rawBasisLongOff.toNat,
+        rest := ⟨pairAt d (!short) Rec.Market.oiLongOff.toNat, pairAt d (!short) Rec.Market.holdersLongOff.toNat,
           m.bankruptcyBuffer, m.activeLegs,
           m.status == STATUS_WINDDOWN ||
       (m.status == STATUS_ACTIVE && young m.markPrice slot m.lastOracleSlot m.maxStaleness)⟩
@@ -116,14 +116,14 @@ theorem ceil_same {a d : Nat} (h : 0 < d) : divUp a d = Proofs.Settle.ceilDiv a 
 
 /-- Units of an open position are among the units of its side, so the side has some. -/
 theorem margin_same {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} {bps : UInt64}
-    (held : l.rawBasis.toNat = 0 ∨ (sideUnits l m).toNat ≠ 0) :
-    marginNat (positionOf l m slot).terms (positionOf l m slot).side l.rawBasis bps = marginNeeded l m bps := by
+    (held : l.qty.toNat = 0 ∨ (sideUnits l m).toNat ≠ 0) :
+    marginNat (positionOf l m slot).terms (positionOf l m slot).side l.qty bps = marginNeeded l m bps := by
   unfold marginNat marginNeeded
-  by_cases none : l.rawBasis = 0
+  by_cases none : l.qty = 0
   · rw [ite_eq_left none, ite_eq_left none]
   rw [ite_eq_right none, ite_eq_right none, Nat.max_comm]
   have some : (sideUnits l m).toNat ≠ 0 := held.resolve_left fun h => none (UInt64.toNat_inj.mp h)
-  have n : contractsNat (positionOf l m slot).side l.rawBasis = contractsUp l m := by
+  have n : contractsNat (positionOf l m slot).side l.qty = contractsUp l m := by
     unfold contractsNat contractsUp
     rw [ite_eq_right some, ceil_same (Nat.pos_of_ne_zero some)]
     simp only [UInt64.le_iff_toNat_le]
@@ -142,7 +142,7 @@ theorem funds_same {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} :
 theorem booked_same {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} :
     Proofs.Settle.booked (positionOf l m slot).side.k (positionOf l m slot).pool (positionOf l m slot).trader =
       if l.side = SIDE_FLAT then 0 else
-        max (-(Positions.most : Int)) (min ((l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+        max (-(Positions.most : Int)) (min ((l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
           (POS_SCALE.toNat * K_SCALE.toNat)) (Positions.most - max m.totalPosPnl.toNat l.posPnl.toNat : Nat)) := by
   have b1 := m.totalPosPnl.toNat_lt
   have b2 := l.posPnl.toNat_lt
@@ -152,7 +152,7 @@ theorem booked_same {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} :
   · rw [ite_eq_left flat, ite_eq_left flat, Int.sub_self, Int.mul_zero, Int.zero_ediv]
     omega
   · rw [ite_eq_right flat, ite_eq_right flat]
-    generalize (l.rawBasis.toNat : Int) * _ / _ = x
+    generalize (l.qty.toNat : Int) * _ / _ = x
     omega
 
 /-! ### The list -/

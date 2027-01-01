@@ -30,14 +30,14 @@ theorem portfolio_lock {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
       ⟨held, (List.mem_filter.mp second).2⟩) market side
   have before : l₀ = l := one_per_market sane is (List.mem_filter.mp first).1 member (n.id.2.1.trans market)
   subst before
-  rw [show l'.rawBasis = l₀.rawBasis from n.id.2.2.2.symm, show l'.cachedMm.toNat = mm l₀ (r.m l₀) from n.mm,
+  rw [show l'.qty = l₀.qty from n.id.2.2.2.symm, show l'.cachedMm.toNat = mm l₀ (r.m l₀) from n.mm,
     show l'.lockedMm.toNat = Proofs.PortfolioThen.lockOf r l₀ from n.lock]
   have kept : r.kept l₀ ≤ Proofs.PortfolioThen.lockOf r l₀ := Nat.le_add_right _ _
   refine Nat.le_trans ?_ kept
-  have scaled : (l₀.lockedMm.toNat - (-(booked r.c l₀)).toNat) * l₀.rawBasis.toNat / l₀.rawBasis.toNat ≤
+  have scaled : (l₀.lockedMm.toNat - (-(booked r.c l₀)).toNat) * l₀.qty.toNat / l₀.qty.toNat ≤
       r.left l₀ := by
     refine Nat.div_le_of_le_mul ?_
-    rw [Nat.mul_comm l₀.rawBasis.toNat]
+    rw [Nat.mul_comm l₀.qty.toNat]
     exact Nat.le_refl _
   exact Nat.le_min.mpr ⟨Nat.le_trans (Nat.min_le_left _ _) scaled, Nat.min_le_right _ _⟩
 

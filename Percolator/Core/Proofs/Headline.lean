@@ -56,7 +56,7 @@ theorem threeFifthsAddsNothing (p : TradeFill.Purse) (x : TradeFill.Position) (b
 theorem lockStaysWithUnits_portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose)
     (h : r.Happened) : ∀ l ∈ sided r.c r.portfolio.key, ∀ l' ∈ sided r.after r.portfolio.key,
     l'.market = l.market → l'.side = l.side →
-    min ((l.lockedMm.toNat - (-(booked r.c l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat) l'.cachedMm.toNat ≤
+    min ((l.lockedMm.toNat - (-(booked r.c l)).toNat) * l'.qty.toNat / l.qty.toNat) l'.cachedMm.toNat ≤
       l'.lockedMm.toNat := by
   intro l hl l' hl' market _
   simp only [sided, List.mem_filter, decide_eq_true_eq] at hl hl'
@@ -68,7 +68,7 @@ theorem lockStaysWithUnits_portfolio {op : UInt8} (r : PortfolioText.Call op) (w
   have sameMarket : x.market = l.market := n.id.2.1.trans market
   have same : x = l := PortfolioThen.one_market h isP xm lm (by rw [(legs x xm).2.1, (legs l lm).2.1, sameMarket])
   subst same
-  have units : x.rawBasis.toNat ≠ 0 := fun zero =>
+  have units : x.qty.toNat ≠ 0 := fun zero =>
     lside ((legs x lm).2.2.2.2.1.mpr (UInt64.toNat_inj.mp (by simpa using zero)))
   rw [← n.id.2.2.2, Nat.mul_div_cancel _ (Nat.pos_of_ne_zero units), n.mm, n.lock]
   exact Nat.le_add_right _ _

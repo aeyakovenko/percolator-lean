@@ -312,7 +312,7 @@ theorem g2_fall (d : Price) (wins : Bool) (oi raw k rem : UInt64) (within : oi �
 
 open Percolator.Core.Audit.Cranks in
 theorem g2_step (d : Price) (lim : Positions.Limits d.mkt.before) (ok : d.ok) (side : UInt8) (units : Nat)
-    (le : units ≤ (if side = SIDE_LONG then d.mkt.before.rawBasisLong else d.mkt.before.rawBasisShort).toNat)
+    (le : units ≤ (if side = SIDE_LONG then d.mkt.before.holdersLong else d.mkt.before.holdersShort).toNat)
     (pos : units ≠ 0) :
     d.step ≤ d.mkt.before.markPrice.toNat * d.mkt.before.maxMoveBps.toNat / 10000 * K_SCALE.toNat := by
   have allowed := (price_works d lim).mp ok
@@ -352,7 +352,7 @@ theorem g2_step (d : Price) (lim : Positions.Limits d.mkt.before) (ok : d.ok) (s
 is left out: its price may jump. -/
 theorem price_index (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntry) (s : Step dep dex k a e b)
     (price : UpdatesPrice k e) (side : UInt8) (units : Nat)
-    (some : units ≤ (if side = SIDE_LONG then (marketAt a k).rawBasisLong else (marketAt a k).rawBasisShort).toNat) :
+    (some : units ≤ (if side = SIDE_LONG then (marketAt a k).holdersLong else (marketAt a k).holdersShort).toNat) :
     (units : Int) * ((index (marketAt a k) side).toNat - (index (marketAt b k) side).toNat) ≤
       units * ((marketAt a k).markPrice.toNat * (marketAt a k).maxMoveBps.toNat / 10000 * K_SCALE.toNat : Nat) := by
   rcases g2_price_call dep dex k a b e s price with same | ⟨d, ok, at_, pid, key, now⟩
@@ -384,19 +384,19 @@ theorem price_index (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEnt
   by_cases long : side = SIDE_LONG
   · rw [ite_eq_left long] at some
     rw [ite_eq_left long, ite_eq_left long, UInt64.toNat_ofNat_of_lt' fitsL, Int.toNat_of_nonneg nonneg]
-    have ne : d.mkt.before.rawBasisLong ≠ 0 := fun h => by
+    have ne : d.mkt.before.holdersLong ≠ 0 := fun h => by
       rw [h, UInt64.toNat_zero] at some
       omega
-    have fall := g2_fall d (decide (0 ≤ d.gain)) d.mkt.before.oiLong d.mkt.before.rawBasisLong d.mkt.before.kLong
+    have fall := g2_fall d (decide (0 ≤ d.gain)) d.mkt.before.oiLong d.mkt.before.holdersLong d.mkt.before.kLong
       d.mkt.before.remLong withinL ne
     change _ ≤ d.kLong at fall
     omega
   · rw [ite_eq_right long] at some
     rw [ite_eq_right long, ite_eq_right long, UInt64.toNat_ofNat_of_lt' fitsS, Int.toNat_of_nonneg nonnegS]
-    have ne : d.mkt.before.rawBasisShort ≠ 0 := fun h => by
+    have ne : d.mkt.before.holdersShort ≠ 0 := fun h => by
       rw [h, UInt64.toNat_zero] at some
       omega
-    have fall := g2_fall d (decide (d.gain < 0)) d.mkt.before.oiShort d.mkt.before.rawBasisShort d.mkt.before.kShort
+    have fall := g2_fall d (decide (d.gain < 0)) d.mkt.before.oiShort d.mkt.before.holdersShort d.mkt.before.kShort
       d.mkt.before.remShort withinS ne
     change _ ≤ d.kShort at fall
     omega
@@ -450,23 +450,23 @@ unit that the market counts, on the one side that falls. -/
 theorem sides_sum (dep : Deployment) (dex k : Pubkey) (a : Chain) (reached : Reached Percolator.Core.program dep a)
     (market : MarketOf a dep.progId dex k) (ps : List Pubkey) (once : ps.Nodup)
     (all : ∀ p ∈ ps, PortfolioOf a dep.progId dex p) (now : Rec.Market) (fall : Nat)
-    (lost : ∀ side units, units ≤ (if side = SIDE_LONG then (marketAt a k).rawBasisLong
-        else (marketAt a k).rawBasisShort).toNat →
+    (lost : ∀ side units, units ≤ (if side = SIDE_LONG then (marketAt a k).holdersLong
+        else (marketAt a k).holdersShort).toNat →
       (units : Int) * ((index (marketAt a k) side).toNat - (index now side).toNat) ≤ units * (fall : Int))
     (one_side : (index (marketAt a k) SIDE_LONG).toNat ≤ (index now SIDE_LONG).toNat ∨
       (index (marketAt a k) SIDE_SHORT).toNat ≤ (index now SIDE_SHORT).toNat) :
     (ps.map fun p => ((held a p k).map (owes now)).sum).sum ≤ (ps.map (short a k)).sum +
-      (max (marketAt a k).rawBasisLong.toNat (marketAt a k).rawBasisShort.toNat : Nat) * (fall : Int) := by
+      (max (marketAt a k).holdersLong.toNat (marketAt a k).holdersShort.toNat : Nat) * (fall : Int) := by
   have sane := (Proofs.Never.reached_sane Proofs.Never.opsStep reached).2 dex
   -- `up` does not fall, `down` may
   have main : ∀ up down : UInt8, (up = SIDE_LONG ∨ up = SIDE_SHORT) → (down = SIDE_LONG ∨ down = SIDE_SHORT) →
       (∀ side, side = SIDE_LONG ∨ side = SIDE_SHORT → side = up ∨ side = down) →
       (index (marketAt a k) up).toNat ≤ (index now up).toNat →
       (ps.map fun p => ((held a p k).map (owes now)).sum).sum ≤ (ps.map (short a k)).sum +
-        (max (marketAt a k).rawBasisLong.toNat (marketAt a k).rawBasisShort.toNat : Nat) * (fall : Int) := by
+        (max (marketAt a k).holdersLong.toNat (marketAt a k).holdersShort.toNat : Nat) * (fall : Int) := by
     intro up down _ isDown cover rises
     have bound : heldIn a ps k (units down) ≤
-        max (marketAt a k).rawBasisLong.toNat (marketAt a k).rawBasisShort.toNat := by
+        max (marketAt a k).holdersLong.toNat (marketAt a k).holdersShort.toNat := by
       have h := sane.1 ps once all k market
       rcases isDown with rfl | rfl
       · exact Nat.le_trans h.1 (Nat.le_max_left ..)
@@ -481,7 +481,7 @@ theorem sides_sum (dep : Deployment) (dex k : Pubkey) (a : Chain) (reached : Rea
         rcases leg.2.2.2.1 with flat | h
         · exact absurd flat (by simpa using (List.mem_filter.mp inSided).2)
         · exact h
-      have diff : open_ (marketAt a k) l - open_ now l = (l.rawBasis.toNat : Int) *
+      have diff : open_ (marketAt a k) l - open_ now l = (l.qty.toNat : Int) *
           ((index (marketAt a k) l.side).toNat - (index now l.side).toNat) := by
         unfold open_
         rw [← Int.mul_sub]
@@ -489,17 +489,17 @@ theorem sides_sum (dep : Deployment) (dex k : Pubkey) (a : Chain) (reached : Rea
         omega
       rw [diff]
       by_cases falls : l.side = down
-      · have mine : units down l = l.rawBasis.toNat := ite_eq_left falls
+      · have mine : units down l = l.qty.toNat := ite_eq_left falls
         rw [mine]
         apply lost
         have h := sane.1 [p] (by simp) (by simpa using all p mem) k market
         have inMkt : l ∈ (positions a p).filter (·.market = k) := List.mem_filter.mpr ⟨inPos, atK⟩
-        have single : ∀ side, l.side = side → l.rawBasis.toNat ≤ heldIn a [p] k (units side) := by
+        have single : ∀ side, l.side = side → l.qty.toNat ≤ heldIn a [p] k (units side) := by
           intro side is
           have : units side l ∈ ((positions a p).filter (·.market = k)).map (units side) := List.mem_map_of_mem inMkt
           have le := g2_sublist_sum (List.singleton_sublist.mpr this)
           rw [List.sum_cons, List.sum_nil, Nat.add_zero] at le
-          have u : units side l = l.rawBasis.toNat := ite_eq_left is
+          have u : units side l = l.qty.toNat := ite_eq_left is
           simp only [heldIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
           omega
         rcases isSide with is | is
@@ -552,7 +552,7 @@ theorem one_side_falls (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : Tx
   rw [newL, newS, UInt64.toNat_ofNat_of_lt' fitsL, UInt64.toNat_ofNat_of_lt' fitsS]
   by_cases up : 0 ≤ d.gain
   · refine .inl ?_
-    have rise := g2_rises d d.mkt.before.oiLong d.mkt.before.rawBasisLong d.mkt.before.kLong d.mkt.before.remLong
+    have rise := g2_rises d d.mkt.before.oiLong d.mkt.before.holdersLong d.mkt.before.kLong d.mkt.before.remLong
     have long : (d.mkt.before.kLong.toNat : Int) ≤ d.kLong := by
       unfold Audit.Cranks.Price.kLong Audit.Cranks.Price.long
       dsimp only
@@ -561,7 +561,7 @@ theorem one_side_falls (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : Tx
     change d.mkt.before.kLong.toNat ≤ d.kLong.toNat
     omega
   · refine .inr ?_
-    have rise := g2_rises d d.mkt.before.oiShort d.mkt.before.rawBasisShort d.mkt.before.kShort d.mkt.before.remShort
+    have rise := g2_rises d d.mkt.before.oiShort d.mkt.before.holdersShort d.mkt.before.kShort d.mkt.before.remShort
     have short : (d.mkt.before.kShort.toNat : Int) ≤ d.kShort := by
       unfold Audit.Cranks.Price.kShort Audit.Cranks.Price.short
       dsimp only
@@ -1319,7 +1319,7 @@ was not broke. -/
 theorem g3_back {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose) (h : r.Happened)
     (once : ((positions r.after r.portfolio.key).map (·.marketId)).Nodup) (l' : Rec.Leg)
     (inside : l' ∈ positions r.after r.portfolio.key) : ∃ l ∈ positions r.c r.portfolio.key, ¬ r.Broke l ∧
-      l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis ∧
+      l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty ∧
       OnlyMoneyMoved (r.m l) (marketAt r.after l.market) := by
   obtain ⟨each, back⟩ := Proofs.PortfolioThen.positionsStay r which h
   obtain ⟨l, member, number, whole, notDone, unspent⟩ := back l' inside
@@ -1524,7 +1524,7 @@ theorem short_at_start (dep : Deployment) (dex k p : Pubkey) (c : Chain)
   simp only [hS] at zero
   unfold owes open_
   rw [hs]
-  generalize (l.rawBasis.toNat : Int) * ((index (marketAt c k) l.side).toNat - l.entryK.toNat) = y at zero ⊢
+  generalize (l.qty.toNat : Int) * ((index (marketAt c k) l.side).toNat - l.entryK.toNat) = y at zero ⊢
   generalize max (marketAt c k).totalPosPnl.toNat l.posPnl.toNat = w at zero
   generalize l.posPnl.toNat = g at zero ⊢
   generalize l.lockedMm.toNat = lk at zero ⊢
@@ -1857,7 +1857,7 @@ theorem within_price (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEn
     ((marketAt a k).markPrice.toNat * (marketAt a k).maxMoveBps.toNat / 10000 * K_SCALE.toNat)
     (fun side units some => price_index dep dex k a b e s price side units some)
     (one_side_falls dep dex k a b e s price)
-  have fits := step_fits (max (marketAt a k).rawBasisLong.toNat (marketAt a k).rawBasisShort.toNat)
+  have fits := step_fits (max (marketAt a k).holdersLong.toNat (marketAt a k).holdersShort.toNat)
     (marketAt a k).markPrice.toNat (marketAt a k).maxMoveBps.toNat value (by
       have h : POS_SCALE.toNat = 1000000 := by decide
       unfold sideValue at worth

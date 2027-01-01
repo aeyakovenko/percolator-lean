@@ -92,13 +92,13 @@ theorem numbers {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is :
     · rw [x.1, x.2]
       exact UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)
   all_goals
-    have some : l.rawBasis ≠ 0 := fun h => by
+    have some : l.qty ≠ 0 := fun h => by
       have := empty.mpr h
       rw [side] at this
       first | exact d.1 this.symm | exact d.2.1 this.symm
     have notFlat : l.side ≠ SIDE_FLAT := fun h => some (empty.mp h)
     obtain ⟨entry, hmm, him⟩ := settled notFlat
-    have x : (positionOf l).long + (positionOf l).short = l.rawBasis ∧
+    have x : (positionOf l).long + (positionOf l).short = l.qty ∧
         ((positionOf l).long = 0 ∨ (positionOf l).short = 0) := by
       unfold positionOf
       simp only [side, d.2.2.1, d.2.2.2, ite_true, ite_false, UInt64.add_zero, UInt64.zero_add, true_and]
@@ -107,13 +107,13 @@ theorem numbers {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is :
         ⟨index (marketAt c k) l.side, sideContracts l (marketAt c k), sideUnits l (marketAt c k)⟩ := by
       unfold sideAt positionOf bookOf index sideContracts sideUnits
       simp [side, d.2.2.1, some]
-    have units : l.rawBasis.toNat ≤ (sideUnits l (marketAt c k)).toNat := by
+    have units : l.qty.toNat ≤ (sideUnits l (marketAt c k)).toNat := by
       unfold sideUnits
       simp only [units, side, d.2.2.1, d.2.2.2, ite_true, ite_false] at sL sS
       simp only [side, d.2.2.1, beq_self_eq_true, ite_true, beq_iff_eq, ite_false]
       assumption
-    have held : l.rawBasis.toNat = 0 ∨ (sideUnits l (marketAt c k)).toNat ≠ 0 := by
-      have : l.rawBasis.toNat ≠ 0 := fun h => some (UInt64.toNat_inj.mp h)
+    have held : l.qty.toNat = 0 ∨ (sideUnits l (marketAt c k)).toNat ≠ 0 := by
+      have : l.qty.toNat ≠ 0 := fun h => some (UInt64.toNat_inj.mp h)
       exact .inr (by omega)
     have margin (bps : UInt64) : Settle.marginNat (termsOf (marketAt c k)).toTerms
         (sideAt (bookOf (marketAt c k)) (positionOf l)) ((positionOf l).long + (positionOf l).short) bps =

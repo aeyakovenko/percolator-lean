@@ -42,7 +42,7 @@ def OnlyDeadOrWindingDown (r : Call) (l : Rec.Leg) : Prop :=
     withdraw or trade. -/
 def MyMoneyIsFree (r : Call) (l : Rec.Leg) : Prop :=
   r.h'.capital.toNat = r.h.capital.toNat + l.lockedMm.toNat ∧ OnlySums r.h r.h' ∧
-  let flat := { l with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 }
+  let flat := { l with side := SIDE_FLAT, qty := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 }
   ∀ x, x ∈ positions r.after r.pfl.key ↔
     (x ∈ positions r.c r.pfl.key ∧ x.marketId ≠ l.marketId) ∨ (x = flat ∧ 0 < l.posPnl)
 
@@ -54,14 +54,14 @@ def OthersKeepTheirs (r : Call) (l : Rec.Leg) : Prop :=
   let m' := r.m'
   let long := l.side = SIDE_LONG
   let gone := if m.status = STATUS_WINDDOWN then contracts l m else 0
-  m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
-                rawBasisShort := m'.rawBasisShort, activeLegs := m'.activeLegs } ∧
+  m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, holdersLong := m'.holdersLong,
+                holdersShort := m'.holdersShort, activeLegs := m'.activeLegs } ∧
   m'.activeLegs.toNat + 1 = m.activeLegs.toNat ∧
   (if long then m'.oiLong.toNat + gone = m.oiLong.toNat ∧
-      m'.rawBasisLong.toNat + l.rawBasis.toNat = m.rawBasisLong.toNat ∧
-      m'.oiShort = m.oiShort ∧ m'.rawBasisShort = m.rawBasisShort
-    else m'.oiShort.toNat + gone = m.oiShort.toNat ∧ m'.rawBasisShort.toNat + l.rawBasis.toNat = m.rawBasisShort.toNat ∧
-      m'.oiLong = m.oiLong ∧ m'.rawBasisLong = m.rawBasisLong)
+      m'.holdersLong.toNat + l.qty.toNat = m.holdersLong.toNat ∧
+      m'.oiShort = m.oiShort ∧ m'.holdersShort = m.holdersShort
+    else m'.oiShort.toNat + gone = m.oiShort.toNat ∧ m'.holdersShort.toNat + l.qty.toNat = m.holdersShort.toNat ∧
+      m'.oiLong = m.oiLong ∧ m'.holdersLong = m.holdersLong)
 
 /-- **What a call that succeeded did**: sentences 1 to 3 about one position. 4. The two accounts are still a market
     and a portfolio of this DEX, only their data changes, no other account changes, no tokens move, and the DEX is still

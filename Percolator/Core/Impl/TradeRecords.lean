@@ -74,9 +74,9 @@ structure MarketAsk where
 
 def marketAsk : View (Rec.Market.size.toNat) MarketAsk := do
   let long : Settle.Side := ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff,
-    ← View.u64 Rec.Market.rawBasisLongOff⟩
+    ← View.u64 Rec.Market.holdersLongOff⟩
   let short : Settle.Side := ⟨← View.u64 Rec.Market.kShortOff, ← View.u64 Rec.Market.oiShortOff,
-    ← View.u64 Rec.Market.rawBasisShortOff⟩
+    ← View.u64 Rec.Market.holdersShortOff⟩
   return ⟨← View.u64 Rec.Market.marketIdOff, long, short, ← View.u64 Rec.Market.realizedPoolOff,
     ← View.u64 Rec.Market.crossMarginBufferOff, ← View.u64 Rec.Market.totalPosPnlOff,
     ← View.u64 Rec.Market.crossMarginLentOff, ← View.u64 Rec.Market.markPriceOff,
@@ -90,8 +90,8 @@ structure Market where
   (mark imBps mmBps minMargin word0 feeBps maxContracts maxMoveBps fundingCfg lastSlot premiumSlot fundingOwed : UInt64)
 
 def market : View (Rec.Market.size.toNat) Market := do
-  return ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff, ← View.u64 Rec.Market.rawBasisLongOff,
-    ← View.u64 Rec.Market.kShortOff, ← View.u64 Rec.Market.oiShortOff, ← View.u64 Rec.Market.rawBasisShortOff,
+  return ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff, ← View.u64 Rec.Market.holdersLongOff,
+    ← View.u64 Rec.Market.kShortOff, ← View.u64 Rec.Market.oiShortOff, ← View.u64 Rec.Market.holdersShortOff,
     ← View.u64 Rec.Market.realizedPoolOff, ← View.u64 Rec.Market.crossMarginBufferOff,
     ← View.u64 Rec.Market.totalPosPnlOff, ← View.u64 Rec.Market.crossMarginLentOff,
     ← View.u64 Rec.Market.activeLegsOff, ← View.u64 Rec.Market.rewardAccruedOff,
@@ -108,7 +108,7 @@ def market : View (Rec.Market.size.toNat) Market := do
   ⟨pick (side ^^^ 1) 0 units, pick (side ^^^ 2) 0 units, entryK, unpaid, mm, im, lock⟩
 
 def position : View 96 Position := do
-  return positionOf (← View.u64 Rec.Leg.activeOff) (← View.u64 Rec.Leg.rawBasisOff) (← View.u64 Rec.Leg.entryKOff)
+  return positionOf (← View.u64 Rec.Leg.activeOff) (← View.u64 Rec.Leg.qtyOff) (← View.u64 Rec.Leg.entryKOff)
     (← View.u64 Rec.Leg.posPnlOff) (← View.u64 Rec.Leg.cachedMmOff) (← View.u64 Rec.Leg.cachedImOff)
     (← View.u64 Rec.Leg.lockedMmOff)
 
@@ -207,13 +207,13 @@ def tally (s : St) (v : Filled) : Scalar Stepped := do
 /-- A position record: in use, its side, the units and the numbers. -/
 @[inline] def positionWords (x : Position) : LeanSVM.Writes :=
   .put Rec.Leg.activeOff (1 + pick x.long 256 (pick x.short 512 0)) <|
-    .put Rec.Leg.rawBasisOff (x.long + x.short) <|
+    .put Rec.Leg.qtyOff (x.long + x.short) <|
   .put Rec.Leg.entryKOff x.entryK <| .put Rec.Leg.posPnlOff x.unpaid <| .put Rec.Leg.cachedMmOff x.mm <|
     .put Rec.Leg.cachedImOff x.im <| .put Rec.Leg.lockedMmOff x.lock .nil
 
 @[inline] def bookWords (m : Book) : LeanSVM.Writes :=
-  .put Rec.Market.oiLongOff m.long.contracts <| .put Rec.Market.rawBasisLongOff m.long.units <|
-    .put Rec.Market.oiShortOff m.short.contracts <| .put Rec.Market.rawBasisShortOff m.short.units <|
+  .put Rec.Market.oiLongOff m.long.contracts <| .put Rec.Market.holdersLongOff m.long.units <|
+    .put Rec.Market.oiShortOff m.short.contracts <| .put Rec.Market.holdersShortOff m.short.units <|
   .put Rec.Market.realizedPoolOff m.pool.cash <| .put Rec.Market.crossMarginBufferOff m.pool.crossMarginBuffer <|
     .put Rec.Market.totalPosPnlOff m.pool.owed <| .put Rec.Market.crossMarginLentOff m.pool.lent <|
   .put Rec.Market.activeLegsOff m.openLegs <| .put Rec.Market.rewardAccruedOff m.fees <|
@@ -223,7 +223,7 @@ def tally (s : St) (v : Filled) : Scalar Stepped := do
 /-! ### The end -/
 
 def held : View 96 Held := do
-  return ⟨← View.u64 Rec.Leg.lockedMmOff, ← View.u64 Rec.Leg.cachedMmOff, ← View.u64 Rec.Leg.rawBasisOff,
+  return ⟨← View.u64 Rec.Leg.lockedMmOff, ← View.u64 Rec.Leg.cachedMmOff, ← View.u64 Rec.Leg.qtyOff,
     ← View.u64 Rec.Leg.posPnlOff⟩
 
 /-- The three words of a record that a portfolio's header sums. -/

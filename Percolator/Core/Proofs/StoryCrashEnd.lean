@@ -192,7 +192,7 @@ theorem clear_facts : ∃ n, Proofs.ClearPosition.Facts clearCall 0 annLast n :=
   exact ⟨n, f⟩
 
 /-- Without units on the long side, and without positions. -/
-def noLongs (m : Rec.Market) : Rec.Market := { m with oiLong := 0, rawBasisLong := 0, activeLegs := 0 }
+def noLongs (m : Rec.Market) : Rec.Market := { m with oiLong := 0, holdersLong := 0, activeLegs := 0 }
 
 theorem cleared_market_is : noLongs (Rec.Market.readBytes broken.market.data) =
     Rec.Market.readBytes cleared.market.data := by

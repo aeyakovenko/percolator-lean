@@ -181,7 +181,7 @@ def sided (c : Chain) (p : Pubkey) : List Rec.Leg := (positions c p).filter (·.
 /-- No position in market `k` has lost more, since it was last settled, than one booking can take. -/
 def LossesFit (c : Chain) (pid dex k : Pubkey) : Prop := ∀ p, PortfolioOf c pid dex p →
   ∀ l ∈ sided c p, l.market = k →
-    -(Impl.Settle.most.toNat : Int) ≤ (l.rawBasis.toNat : Int) *
+    -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat : Int) *
       ((index (marketAt c k) l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
 
 /-- `Reached`, on a way where before every step every loss in market `k` still fits (`LossesFit`). -/
@@ -207,7 +207,7 @@ def NobodyTakesWhatIsCovered : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (
   CallWithout dep dex p c metas sg c' → PortfolioOf c dep.progId dex p →
   NoGainWaits c p → (marginNow c p : Int) ≤ worthNow c p →
   ∀ l ∈ sided c p, (marketAt c l.market).status = STATUS_ACTIVE → contracts l (marketAt c l.market) ≠ 0 →
-    ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
+    ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty
 
 /-! **1a** is proved (`nobodyTakesWhatIsCovered` in `Proofs/CoveredRows.lean`). **1b** is at the end of this page.
 
@@ -266,7 +266,7 @@ def LentCrossMarginBufferComesBack : Prop := ∀ (dep : Deployment) (dex k : Pub
 def LockStaysWithUnits : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
   Call dep dex c metas sg c' → PortfolioOf c dep.progId dex p →
   ∀ l ∈ sided c p, ∀ l' ∈ sided c' p, l'.market = l.market → l'.side = l.side →
-    min ((l.lockedMm.toNat - (-(booked c l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat) l'.cachedMm.toNat ≤
+    min ((l.lockedMm.toNat - (-(booked c l)).toNat) * l'.qty.toNat / l.qty.toNat) l'.cachedMm.toNat ≤
       l'.lockedMm.toNat
 
 /-- What an update `gap` slots after the last one may move: half of `maxMoveBps` in the very next slot. -/
@@ -338,7 +338,7 @@ def UpdatesPrice (k : Pubkey) : TxEntry → Bool
 /-- Between two settlings: the portfolio `p` of the DEX has a position with the market, side, units and settled index
     of `l`. -/
 def Unsettled (c : Chain) (pid dex p : Pubkey) (l : Rec.Leg) : Prop := PortfolioOf c pid dex p ∧ ∃ l' ∈ sided c p,
-  l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis ∧ l'.entryK = l.entryK
+  l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty ∧ l'.entryK = l.entryK
 
 /-- **4f.** A position that is settled at least once within 1229 price updates never loses more than 2^64 - 1 units
     between two settlings. So the exception in 4b needs a market where nobody refreshed a position for that long. The
@@ -350,7 +350,7 @@ def SettledInTimeLosesInFull : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (
   ∀ l ∈ sided c p, l.entryK = index (marketAt c l.market) l.side →
   HistoryPath (fun a e b => EntryStep dep a e b ∧ Unsettled b dep.progId dex p l) c es c' →
   (es.filter (UpdatesPrice l.market)).length ≤ 1229 →
-  -(Impl.Settle.most.toNat : Int) ≤ (l.rawBasis.toNat : Int) *
+  -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat : Int) *
     ((index (marketAt c' l.market) l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
 
 /-- The paid money of `p` alone pays all losses of `p` at the current prices: no gain elsewhere is needed. -/
@@ -375,7 +375,7 @@ def EveryGainBecomesCash : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pub
   (∀ p ∈ traders, ∀ l ∈ positions c p, (marketAt c l.market).totalPosPnl.toNat + tokens c vault ≤ most) →
   ∃ calls c', calls ≤ 2 * traders.length ∧ Exit.Unsigned dep.progId c calls c' ∧ ∀ p ∈ traders,
     UpToDate c' p ∧ (∀ l ∈ positions c' p, l.posPnl = 0) ∧ (money c' p : Int) = worthNow c p ∧
-    ∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
+    ∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty
 
 /-- **4g. Once every portfolio is up to date, no active market owes a gain.** A portfolio is up to date when a refresh
     now would change nothing (`UpToDate`). So when EVERY portfolio of the DEX is, the losers' too, everybody's losses
@@ -398,7 +398,7 @@ def KeySignsNothing (key : Pubkey) (es : List TxEntry) : Prop :=
 
 /-- What the larger side of the market is worth at the mark. -/
 def sideValue (m : Rec.Market) : Nat :=
-  max m.rawBasisLong.toNat m.rawBasisShort.toNat * m.markPrice.toNat / POS_SCALE.toNat + 1
+  max m.holdersLong.toNat m.holdersShort.toNat * m.markPrice.toNat / POS_SCALE.toNat + 1
 
 /-- One step; whenever the market `k` gets a price, its larger side is worth at most `value`. -/
 def StepWithin (dep : Deployment) (k : Pubkey) (value : Nat) (a : Chain) (e : TxEntry) (b : Chain) : Prop :=
@@ -437,7 +437,7 @@ def LocksFull (c : Chain) (pid dex k : Pubkey) : Prop := ∀ p, PortfolioOf c pi
   ∀ l ∈ sided c p, l.market = k → l.entryK = index (marketAt c k) l.side ∧ mm l (marketAt c k) ≤ l.lockedMm.toNat
 
 /-- No side of the market is cut: every unit stands for a contract. -/
-def Uncut (m : Rec.Market) : Prop := m.oiLong = m.rawBasisLong ∧ m.oiShort = m.rawBasisShort
+def Uncut (m : Rec.Market) : Prop := m.oiLong = m.holdersLong ∧ m.oiShort = m.holdersShort
 
 /-- **4i. The first updates after a keeper's visit cost the bankruptcy buffer nothing.** A keeper refreshed everybody
     and took over every position whose lock was not full, so all locks are full. `quick` is what happens next: at most
@@ -518,7 +518,7 @@ def CoveredByGains : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Cha
   CallWithout dep dex p c metas sg c' → PortfolioOf c dep.progId dex p →
   (marginNow c p : Int) ≤ money c p + resultsThatCount c p →
   ∀ l ∈ sided c p, (marketAt c l.market).status = STATUS_ACTIVE → contracts l (marketAt c l.market) ≠ 0 →
-    (∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis) ∨
+    (∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty) ∨
     ownMoney c p l * 5 < mm l (marketAt c l.market) * 3
 
 end Percolator.Core.Audit.Headline

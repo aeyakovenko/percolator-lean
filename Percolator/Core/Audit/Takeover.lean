@@ -127,7 +127,7 @@ def NoTinyPieces : Prop := ∀ r : Call, r.Happened → let h := r.hit
     WARNING: an empty or nearly empty lock pays no fee. Then nobody has a reason to come. -/
 def TheFee : Prop := ∀ r : Call, r.Happened → let h := r.hit
   let fee := min (h.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
-    (h.x.lockedMm.toNat * h.gone / h.x.rawBasis.toNat)
+    (h.x.lockedMm.toNat * h.gone / h.x.qty.toNat)
   cash r.loser.after + fee = cash r.loser.before ∧
   cash r.taker.after = cash r.taker.before + fee
 
@@ -139,7 +139,7 @@ def PiecesCostNoMore : Prop := ∀ r s : Call, r.Happened → s.Happened →
   let h := r.hit; let g := s.hit
   let fees := cash r.loser.before - cash s.loser.after
   fees ≤ (h.qty + g.qty) * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4 ∧
-  fees * h.x.rawBasis.toNat ≤ h.x.lockedMm.toNat * (h.gone + g.gone)
+  fees * h.x.qty.toNat ≤ h.x.lockedMm.toNat * (h.gone + g.gone)
 
 /-! ## What it does to everybody else -/
 
@@ -148,7 +148,7 @@ def PiecesCostNoMore : Prop := ∀ r s : Call, r.Happened → s.Happened →
     gets an unpaid gain or a loss from the takeover. Afterwards both are settled at the market's current value: nobody
     has a hidden gain or loss from it, which the next refresh would book. -/
 def OnlyThisPositionMoves : Prop := ∀ r : Call, r.Happened → let h := r.hit
-  h.y'.side = h.x.side ∧ h.y'.rawBasis.toNat ≤ h.y.rawBasis.toNat + h.gone ∧
+  h.y'.side = h.x.side ∧ h.y'.qty.toNat ≤ h.y.qty.toNat + h.gone ∧
   contracts h.y' h.m' ≤ contracts h.y h.m + h.qty + 1 ∧ contracts h.y h.m + h.qty ≤ contracts h.y' h.m' + 1 ∧
   h.x'.posPnl = h.x.posPnl ∧ h.y'.posPnl = h.y.posPnl ∧
   (∀ p ∈ [r.loser.key, r.taker.key], ∀ l, l.market ≠ r.hit.market → (l ∈ positions r.c p ↔ l ∈ positions r.after p)) ∧
@@ -157,9 +157,9 @@ def OnlyThisPositionMoves : Prop := ∀ r : Call, r.Happened → let h := r.hit
 /-- 9. The market keeps its contracts, prices, rules and money. Only the units of your side can fall, by the rounding.
     Its counts follow your two positions exactly. -/
 def MarketStays : Prop := ∀ r : Call, r.Happened → let h := r.hit
-  h.m' = { h.m with rawBasisLong := h.m'.rawBasisLong, rawBasisShort := h.m'.rawBasisShort
+  h.m' = { h.m with holdersLong := h.m'.holdersLong, holdersShort := h.m'.holdersShort
                     activeLegs := h.m'.activeLegs } ∧
-  h.m'.rawBasisLong ≤ h.m.rawBasisLong ∧ h.m'.rawBasisShort ≤ h.m.rawBasisShort ∧
+  h.m'.holdersLong ≤ h.m.holdersLong ∧ h.m'.holdersShort ≤ h.m.holdersShort ∧
   CountsFollow r.c r.after r.loser.key r.taker.key r.hit.market
 
 /-- 10. Nobody else loses a contract: on a side that was cut, the position of anybody else can grow by the rounding, at

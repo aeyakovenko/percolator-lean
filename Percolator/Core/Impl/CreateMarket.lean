@@ -68,10 +68,11 @@ structure Seen where
     kLong := K_ZERO, kShort := K_ZERO, premiumEwma := PREM_ZERO, premiumSlot := 0, fundingOwed := PREM_ZERO
     -- no money and no positions
     realizedPool := 0, crossMarginBuffer := 0, totalPosPnl := 0, oiLong := 0, oiShort := 0
-    rawBasisLong := 0, rawBasisShort := 0, resolvedNum := 0, resolvedDen := 0, activeLegs := 0, remLong := 0
+    holdersLong := 0, holdersShort := 0, resolvedNum := 0, resolvedDen := 0, activeLegs := 0, remLong := 0
     remShort := 0
     rewardAccrued := 0, crossMarginLent := 0, bankruptcyBuffer := 0, windDownSlot := 0,
-    minBankruptcyBufferBps := t.minBankruptcyBufferBps }
+    minBankruptcyBufferBps := t.minBankruptcyBufferBps
+    factorLong := 0, factorShort := 0, premiumStood := 0 }
 
 /-- The market account exists already: it belongs to this program, was never used, and signs. -/
 @[inline] def unused : AccountSpec (Fin Create.count) where

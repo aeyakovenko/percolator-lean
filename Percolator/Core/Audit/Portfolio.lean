@@ -22,7 +22,7 @@ open Percolator.Core.Impl.PortfolioProgram
     all that the market owes, gets larger than that. What is above is dropped. So however large the numbers of one
     market are, they never keep a broke position in another market from being closed (15). -/
 def resultOf (m : Rec.Market) (owed : Nat) (l : Rec.Leg) : Int := if l.side = SIDE_FLAT then 0 else
-  let x := (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
+  let x := (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
   max (-(most : Int)) (min x (most - max owed l.posPnl.toNat : Nat))
 
 accounts Accounts := dex, portfolio
@@ -251,16 +251,16 @@ def HealthyKeepsItsLock : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → 
     and the bankruptcy buffer's key takes nothing out until then (`PotPayout`). -/
 def OthersInTheMarket : Prop := ∀ {op : UInt8} (r : Call op), r.isClose → r.Happened → ∀ l ∈ r.mine, r.Goes l →
   let m := r.m l; let m' := marketAt r.after l.market; let long := l.side = SIDE_LONG
-  let own := if long then m'.rawBasisLong else m'.rawBasisShort
-  let other := if long then m'.rawBasisShort else m'.rawBasisLong
+  let own := if long then m'.holdersLong else m'.holdersShort
+  let other := if long then m'.holdersShort else m'.holdersLong
   let left := (if long then m.oiLong else m.oiShort).toNat - contracts l m
   let kept := if left * UNITS_PER_CONTRACT < max own.toNat other.toNat then 0 else left
   OnlyMoneyAndSides m m' ∧ m'.activeLegs.toNat + 1 = m.activeLegs.toNat ∧
   (m'.status = m.status ∨ m'.status = STATUS_WINDDOWN) ∧
   m'.windDownSlot = (if m.status = STATUS_ACTIVE ∧ m'.status = STATUS_WINDDOWN then r.c.slot else m.windDownSlot) ∧
   (m'.status = STATUS_WINDDOWN ↔ m.status = STATUS_WINDDOWN ∨ m'.bankruptcyBuffer = 0) ∧
-  m'.rawBasisLong.toNat = m.rawBasisLong.toNat - (if long then l.rawBasis.toNat else 0) ∧
-  m'.rawBasisShort.toNat = m.rawBasisShort.toNat - (if long then 0 else l.rawBasis.toNat) ∧
+  m'.holdersLong.toNat = m.holdersLong.toNat - (if long then l.qty.toNat else 0) ∧
+  m'.holdersShort.toNat = m.holdersShort.toNat - (if long then 0 else l.qty.toNat) ∧
   (m'.status = STATUS_ACTIVE → m'.oiLong.toNat = kept ∧ m'.oiShort.toNat = kept) ∧
   (m'.status = STATUS_WINDDOWN →
     if long then m'.oiLong.toNat = left ∧ m'.oiShort = m.oiShort

@@ -21,9 +21,9 @@ structure Keeps (c c' : Chain) (pid dex k : Pubkey) : Prop where
   market : MarketOf c' pid dex k →
     let m := marketAt c k
     let m' := marketAt c' k
-    (MarketOf c pid dex k ∧ m'.rawBasisLong = m.rawBasisLong ∧ m'.rawBasisShort = m.rawBasisShort ∧
+    (MarketOf c pid dex k ∧ m'.holdersLong = m.holdersLong ∧ m'.holdersShort = m.holdersShort ∧
       m'.activeLegs = m.activeLegs ∧ (m'.status = STATUS_RESOLVED → Covered m')) ∨
-    (¬ MarketOf c pid dex k ∧ m'.rawBasisLong = 0 ∧ m'.rawBasisShort = 0 ∧ m'.activeLegs = 0 ∧
+    (¬ MarketOf c pid dex k ∧ m'.holdersLong = 0 ∧ m'.holdersShort = 0 ∧ m'.activeLegs = 0 ∧
       m'.status ≠ STATUS_RESOLVED)
 
 /-- Only the accounts in `keys` change, and none of them changes a count. -/
@@ -86,8 +86,8 @@ theorem Keeps.sameCounts {c c' : Chain} {pid dex k : Pubkey}
     (marker : byteArrayReadU32 (c.acctOrEmpty k).data 0 = Rec.Market.marker)
     (size' : (c'.acctOrEmpty k).data.size = Rec.Market.size.toNat)
     (dex' : (marketAt c' k).dex = (marketAt c k).dex)
-    (long : (marketAt c' k).rawBasisLong = (marketAt c k).rawBasisLong)
-    (short : (marketAt c' k).rawBasisShort = (marketAt c k).rawBasisShort)
+    (long : (marketAt c' k).holdersLong = (marketAt c k).holdersLong)
+    (short : (marketAt c' k).holdersShort = (marketAt c k).holdersShort)
     (count : (marketAt c' k).activeLegs = (marketAt c k).activeLegs)
     (covered : MarketOf c pid dex k → (marketAt c' k).status = STATUS_RESOLVED → Covered (marketAt c' k)) :
     Keeps c c' pid dex k := by
@@ -223,8 +223,8 @@ theorem resolve_keeps (d : ResolveCall) (ok : d.ok) (dex : Pubkey) (sane : Sane 
   have eq : marketAt d.after d.mkt.key = d.mkt.after := rfl
   refine of_accounts was sane [d.mkt.key] (fun k out => d.after_of_onlyChanges ok only out) fun k m => ?_
   obtain rfl := List.mem_singleton.mp m
-  have moved : d.mkt.after.dex = d.mkt.before.dex ∧ d.mkt.after.rawBasisLong = d.mkt.before.rawBasisLong ∧
-      d.mkt.after.rawBasisShort = d.mkt.before.rawBasisShort ∧
+  have moved : d.mkt.after.dex = d.mkt.before.dex ∧ d.mkt.after.holdersLong = d.mkt.before.holdersLong ∧
+      d.mkt.after.holdersShort = d.mkt.before.holdersShort ∧
       d.mkt.after.activeLegs = d.mkt.before.activeLegs := by
     rw [now]
     unfold settled handOn ResolveCall.resolved
@@ -264,8 +264,8 @@ theorem claim_keeps (d : ClaimCall) (ok : d.ok) (dex : Pubkey) (sane : Sane d.c 
     fun k m => ?_
   rcases List.mem_cons.mp m with rfl | m
   · have eq : marketAt d.after d.mkt.key = d.mkt.after := rfl
-    have moved : d.mkt.after.dex = d.mkt.before.dex ∧ d.mkt.after.rawBasisLong = d.mkt.before.rawBasisLong ∧
-        d.mkt.after.rawBasisShort = d.mkt.before.rawBasisShort ∧
+    have moved : d.mkt.after.dex = d.mkt.before.dex ∧ d.mkt.after.holdersLong = d.mkt.before.holdersLong ∧
+        d.mkt.after.holdersShort = d.mkt.before.holdersShort ∧
         d.mkt.after.activeLegs = d.mkt.before.activeLegs := by
       rw [mktNow]
       unfold settled handOn ClaimCall.paid
@@ -392,10 +392,10 @@ theorem clear_keeps (r : Call) (h : r.Happened) (was : ExactCounts r.c r.pid r.d
       rw [zL] at oL
       rw [zS] at oS
       rw [zN, ite_eq_right f.open_] at oN
-      change _ = r.m.rawBasisLong.toNat at oldL
-      change _ = r.m.rawBasisShort.toNat at oldS
+      change _ = r.m.holdersLong.toNat at oldL
+      change _ = r.m.holdersShort.toNat at oldS
       change _ = r.m.activeLegs.toNat at oldN
-      change _ = r.m'.rawBasisLong.toNat ∧ _ = r.m'.rawBasisShort.toNat ∧ _ = r.m'.activeLegs.toNat
+      change _ = r.m'.holdersLong.toNat ∧ _ = r.m'.holdersShort.toNat ∧ _ = r.m'.activeLegs.toNat
       refine ⟨?_, ?_, by omega⟩
       · by_cases s : l.side = SIDE_LONG
         · simp only [s, ↓reduceIte] at sides

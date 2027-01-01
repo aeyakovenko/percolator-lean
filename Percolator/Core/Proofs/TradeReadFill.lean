@@ -208,7 +208,7 @@ theorem Real.outside (r : Real c pid dex f) : Far (termsOf (f.m c)) (priceOf c f
 /-! ### What the price did since the last settling -/
 
 theorem booked_leg (m : Rec.Market) (l : Rec.Leg) (owed : UInt64) (pool : Impl.Settle.Pool) (h : pool.owed = owed)
-    (kind : (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧ (l.side = SIDE_FLAT ↔ l.rawBasis = 0)) :
+    (kind : (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧ (l.side = SIDE_FLAT ↔ l.qty = 0)) :
     booked (pick (holding l).long (bookOf m).long.k (bookOf m).short.k) pool (asTrader (holding l)) =
       resultOf m owed.toNat l := by
   subst h
@@ -226,33 +226,33 @@ theorem booked_leg (m : Rec.Market) (l : Rec.Leg) (owed : UInt64) (pool : Impl.S
     rw [Int.natCast_zero, Int.zero_mul, Int.zero_ediv]
     change max _ (min _ (2 ^ 64 - 1 - ((max pool.owed.toNat l.posPnl.toNat : Nat) : Int))) = _
     omega
-  · have some : ¬ l.rawBasis = 0 := fun h => absurd (zero.mpr h) (s ▸ by decide)
+  · have some : ¬ l.qty = 0 := fun h => absurd (zero.mpr h) (s ▸ by decide)
     have k : pick (holding l).long (bookOf m).long.k (bookOf m).short.k = index m l.side := by
       unfold pick holding index
       simp [s, some, bookOf]
-    have u : (asTrader (holding l)).units = l.rawBasis := by
+    have u : (asTrader (holding l)).units = l.qty := by
       unfold asTrader holding
       have : ¬ SIDE_LONG = SIDE_SHORT := by decide
       simp [s, this]
     rw [k, u, ite_eq_right (s ▸ by decide)]
-    change max _ (min ((l.rawBasis.toNat : Int) * (_ - l.entryK.toNat) / _)
+    change max _ (min ((l.qty.toNat : Int) * (_ - l.entryK.toNat) / _)
       (_ - max pool.owed.toNat l.posPnl.toNat)) = _
     dsimp only
-    generalize (l.rawBasis.toNat : Int) * _ / _ = x
+    generalize (l.qty.toNat : Int) * _ / _ = x
     omega
   · have k : pick (holding l).long (bookOf m).long.k (bookOf m).short.k = index m l.side := by
       have : ¬ SIDE_SHORT = SIDE_LONG := by decide
       unfold pick holding index
       simp [s, this, bookOf]
-    have u : (asTrader (holding l)).units = l.rawBasis := by
+    have u : (asTrader (holding l)).units = l.qty := by
       unfold asTrader holding
       have : ¬ SIDE_SHORT = SIDE_LONG := by decide
       simp [s, this]
     rw [k, u, ite_eq_right (s ▸ by decide)]
-    change max _ (min ((l.rawBasis.toNat : Int) * (_ - l.entryK.toNat) / _)
+    change max _ (min ((l.qty.toNat : Int) * (_ - l.entryK.toNat) / _)
       (_ - max pool.owed.toNat l.posPnl.toNat)) = _
     dsimp only
-    generalize (l.rawBasis.toNat : Int) * _ / _ = x
+    generalize (l.qty.toNat : Int) * _ / _ = x
     omega
 
 theorem unpaid_leg (l : Rec.Leg) : l.posPnl = (holding l).unpaid := rfl

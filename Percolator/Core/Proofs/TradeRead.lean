@@ -25,12 +25,12 @@ def termsOf (m : Rec.Market) : Impl.TradeStep.Terms :=
     Impl.Funding.top m.fundingCfg m.maxMoveBps,
     Impl.Funding.speed m.fundingCfg (Impl.Funding.top m.fundingCfg m.maxMoveBps), m.lastOracleSlot, m.tradeFeeBps != 0⟩
 def bookOf (m : Rec.Market) : Book :=
-  ⟨⟨m.kLong, m.oiLong, m.rawBasisLong⟩, ⟨m.kShort, m.oiShort, m.rawBasisShort⟩,
+  ⟨⟨m.kLong, m.oiLong, m.holdersLong⟩, ⟨m.kShort, m.oiShort, m.holdersShort⟩,
     ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩, m.activeLegs, m.rewardAccrued,
         m.premiumEwma,
     m.premiumSlot, m.fundingOwed⟩
 def holding (l : Rec.Leg) : Position :=
-  ⟨if l.side = SIDE_LONG then l.rawBasis else 0, if l.side = SIDE_SHORT then l.rawBasis else 0, l.entryK, l.posPnl,
+  ⟨if l.side = SIDE_LONG then l.qty else 0, if l.side = SIDE_SHORT then l.qty else 0, l.entryK, l.posPnl,
     l.cachedMm, l.cachedIm, l.lockedMm⟩
 def orderOf (f : Fill) : Order := ⟨.ofNat f.qty, .ofNat f.price⟩
 /-- The position of `p` in market `k`, or an empty one. -/
@@ -82,7 +82,7 @@ theorem legs_int (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) (k : Pu
 
 /-- The side and the units of a position belong together. -/
 theorem leg_kind (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) (k : Pubkey) : let l := legAt c p k
-    (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧ (l.side = SIDE_FLAT ↔ l.rawBasis = 0) := by
+    (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧ (l.side = SIDE_FLAT ↔ l.qty = 0) := by
   dsimp only [legAt]
   rcases legs_one sane isP k with h | ⟨l, m, -, h⟩
   · rw [h]
@@ -116,8 +116,8 @@ theorem two_inside {a b : Pubkey} (sane : Sane c pid dex) (isA : PortfolioOf c p
     let x := legAt c a k
     let y := legAt c b k
     let m := marketAt c k
-    (holding x).long.toNat + (holding y).long.toNat ≤ m.rawBasisLong.toNat ∧
-    (holding x).short.toNat + (holding y).short.toNat ≤ m.rawBasisShort.toNat ∧
+    (holding x).long.toNat + (holding y).long.toNat ≤ m.holdersLong.toNat ∧
+    (holding x).short.toNat + (holding y).short.toNat ≤ m.holdersShort.toNat ∧
     x.posPnl.toNat + y.posPnl.toNat ≤ m.totalPosPnl.toNat ∧
     (if x.side = SIDE_FLAT then 0 else 1) + (if y.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
   obtain ⟨h1, h2, h3, h4⟩ := sane.1 [a, b] (by simpa using two) (by simpa using ⟨isA, isB⟩) k isM
@@ -132,8 +132,8 @@ theorem two_inside {a b : Pubkey} (sane : Sane c pid dex) (isA : PortfolioOf c p
 
 /-- What a position is worth in contracts: the words and the calculation mean the same. -/
 theorem contracts_held (l : Rec.Leg) (m : Rec.Market) (side : l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) :
-    contracts l m = if l.side = SIDE_LONG then Proofs.TradeEffects.heldOf (bookOf m).long l.rawBasis
-      else Proofs.TradeEffects.heldOf (bookOf m).short l.rawBasis := by
+    contracts l m = if l.side = SIDE_LONG then Proofs.TradeEffects.heldOf (bookOf m).long l.qty
+      else Proofs.TradeEffects.heldOf (bookOf m).short l.qty := by
   unfold contracts sideUnits sideContracts Proofs.TradeEffects.heldOf Proofs.TradeSides.worth bookOf
   rcases side with h | h
   · simp only [h, beq_self_eq_true, ite_true, UInt64.le_iff_toNat_le]

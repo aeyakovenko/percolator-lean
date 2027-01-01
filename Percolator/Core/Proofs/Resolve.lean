@@ -242,7 +242,7 @@ private theorem resolve_reads (d : ResolveCall) (v : Impl.Resolve.Seen)
     (read : (resolve d.c.slot).read.eval d.inputs = .ok v) : v = seen d := by
   simp only [resolve] at read
   reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
-    Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
+    Rec.Market.q.holdersLong, Rec.Market.q.holdersShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
     Rec.Market.q.realizedPool, Rec.Market.q.crossMarginBuffer, Rec.Market.q.bankruptcyBuffer,
         Rec.Market.q.rewardAccrued,
         Rec.Market.q.windDownSlot,
@@ -272,8 +272,8 @@ private theorem computes (v : Impl.Resolve.Seen) (slot : UInt64) (h : Home) :
 private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot) ↔
     d.metas.length = 1 ∧ d.Distinct ∧ (d.mkt.writable ∧ MarketAt d.mkt.old d.pid) ∧
     UInt64.ofNat d.ix.size = 1 ∧ d.mkt.before.status = STATUS_WINDDOWN ∧
-    (d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧ d.mkt.before.rawBasisLong = 0 ∧
-      d.mkt.before.rawBasisShort = 0 ∧ d.mkt.before.activeLegs = 0) ∧
+    (d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧ d.mkt.before.holdersLong = 0 ∧
+      d.mkt.before.holdersShort = 0 ∧ d.mkt.before.activeLegs = 0) ∧
     d.mkt.before.windDownSlot < d.c.slot ∧ (d.mkt.before.totalPosPnl = 0 → Room d.resolved) := by
   have specs : (∀ p ∈ (resolve d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
       d.mkt.writable ∧ MarketAt d.mkt.old d.pid := by
@@ -287,13 +287,13 @@ private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot)
               decide (d.mkt.before.bankruptcyBufferAuth = Pubkey.zero),
           decide (d.mkt.before.rewardRecipient = Pubkey.zero)⟩) ↔
       UInt64.ofNat d.ix.size = 1 ∧ d.mkt.before.status = STATUS_WINDDOWN ∧
-      (d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧ d.mkt.before.rawBasisLong = 0 ∧
-        d.mkt.before.rawBasisShort = 0 ∧ d.mkt.before.activeLegs = 0) := by
+      (d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧ d.mkt.before.holdersLong = 0 ∧
+        d.mkt.before.holdersShort = 0 ∧ d.mkt.before.activeLegs = 0) := by
     constructor
     · rintro ⟨v, read, -⟩
       simp only [resolve] at read
       reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
-        Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
+        Rec.Market.q.holdersLong, Rec.Market.q.holdersShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
         Rec.Market.q.realizedPool, Rec.Market.q.crossMarginBuffer, Rec.Market.q.bankruptcyBuffer,
             Rec.Market.q.rewardAccrued,
             Rec.Market.q.windDownSlot,
@@ -304,7 +304,7 @@ private theorem resolve_meets_iff (d : ResolveCall) : d.Meets (resolve d.c.slot)
     · rintro ⟨len, status, a, b, c, e, f⟩
       simp only [resolve]
       reads_ok [Rec.Market.q.status, Rec.Market.q.reserved, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
-        Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
+        Rec.Market.q.holdersLong, Rec.Market.q.holdersShort, Rec.Market.q.activeLegs, Rec.Market.q.totalPosPnl,
         Rec.Market.q.realizedPool, Rec.Market.q.crossMarginBuffer, Rec.Market.q.bankruptcyBuffer,
             Rec.Market.q.rewardAccrued,
             Rec.Market.q.windDownSlot,

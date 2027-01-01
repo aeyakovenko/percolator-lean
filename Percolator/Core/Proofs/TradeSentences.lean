@@ -168,8 +168,8 @@ theorem one_record {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (i
 
 /-- The words read a market through the same numbers as the calculation. -/
 theorem contracts_eq (l : Rec.Leg) (m : Rec.Market) (side : l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) :
-    contracts l m = if l.side = SIDE_LONG then Proofs.TradeEffects.heldOf (bookOf m).long l.rawBasis
-      else Proofs.TradeEffects.heldOf (bookOf m).short l.rawBasis := by
+    contracts l m = if l.side = SIDE_LONG then Proofs.TradeEffects.heldOf (bookOf m).long l.qty
+      else Proofs.TradeEffects.heldOf (bookOf m).short l.qty := by
   unfold contracts sideUnits sideContracts Proofs.TradeEffects.heldOf Proofs.TradeSides.worth bookOf
   rcases side with h | h
   · simp only [h, beq_self_eq_true, ite_true, UInt64.le_iff_toNat_le]
@@ -586,19 +586,19 @@ theorem loss_in_words {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex)
       rw [zero, own]
       omega
     all_goals
-      have some : l.rawBasis ≠ 0 := fun z => by
+      have some : l.qty ≠ 0 := fun z => by
         have := empty.mpr z
         rw [h] at this
         first | exact d.1 this.symm | exact d.2.1 this.symm
       have notFlat : l.side ≠ SIDE_FLAT := fun z => some (empty.mp z)
-      have units : (positionOf l).long + (positionOf l).short = l.rawBasis := by
+      have units : (positionOf l).long + (positionOf l).short = l.qty := by
         unfold positionOf
         simp only [h, d.2.2.1, d.2.2.2, ite_true, ite_false, UInt64.add_zero, UInt64.zero_add]
       have index : Proofs.TradeEffects.indexOf (bookOf m) (positionOf l) = Audit.Positions.index m l.side := by
         unfold Proofs.TradeEffects.indexOf positionOf Audit.Positions.index pick
         simp only [h, d.2.2.1, ite_true, ite_false]
         first
-          | rw [show (l.rawBasis != 0) = true by simpa using some, ite_eq_left rfl]
+          | rw [show (l.qty != 0) = true by simpa using some, ite_eq_left rfl]
             rfl
           | rfl
       unfold Audit.PortfolioText.resultOf Proofs.Settle.booked Proofs.Settle.accrued Proofs.TradeReduces.asTrader
@@ -860,7 +860,7 @@ theorem othersKeepTheirs {d : Deal} {matcher : List Pubkey} (done : Done d match
       (f.Uncut d.before → new = old)) ∧
     ∀ side ∈ [SIDE_LONG, SIDE_SHORT],
       let all := (ps.map (onSide d.before side f.market)).sum
-      let worth (m : Rec.Market) : Nat := contracts { noPosition with side, rawBasis := UInt64.ofNat all } m
+      let worth (m : Rec.Market) : Nat := contracts { noPosition with side, qty := UInt64.ofNat all } m
       worth (f.m d.after) ≤ worth (f.m d.before) + 2 := by
   intro ps once others f mem
   obtain ⟨_, _, rs, pa, pb, -, -, -, written⟩ := done.calculation
@@ -882,7 +882,7 @@ theorem othersKeepTheirs {d : Deal} {matcher : List Pubkey} (done : Done d match
       (apart : ∀ p ∈ ps, p ≠ one) (w : Pubkey → Nat) (hw : w = onSide d.before side f.market)
       (hs : side = SIDE_LONG ∨ side = SIDE_SHORT) :
       (ps.map w).sum + onSide d.before side f.market one ≤
-        (if side = SIDE_LONG then (f.m d.before).rawBasisLong else (f.m d.before).rawBasisShort).toNat := by
+        (if side = SIDE_LONG then (f.m d.before).holdersLong else (f.m d.before).holdersShort).toNat := by
     have sums := sane.1 (one :: ps) (List.nodup_cons.mpr ⟨fun h => apart one h rfl, once⟩) (fun p hp => by
       rcases List.mem_cons.mp hp with rfl | hp
       · exact isOne
@@ -973,8 +973,8 @@ theorem othersKeepTheirs {d : Deal} {matcher : List Pubkey} (done : Done d match
       refine ⟨ol.1, ol.2, ?_, fun u => ?_⟩
       · have less := long.less
         unfold Proofs.TradeEffects.heldOf Proofs.TradeSides.worth
-        change (if m'.long.units.toNat ≤ m'.long.contracts.toNat then l.rawBasis.toNat
-          else l.rawBasis.toNat * m'.long.contracts.toNat / m'.long.units.toNat) ≤ l.rawBasis.toNat
+        change (if m'.long.units.toNat ≤ m'.long.contracts.toNat then l.qty.toNat
+          else l.qty.toNat * m'.long.contracts.toNat / m'.long.units.toNat) ≤ l.qty.toNat
         split
         · exact Nat.le_refl _
         · rename_i cut
@@ -989,10 +989,10 @@ theorem othersKeepTheirs {d : Deal} {matcher : List Pubkey} (done : Done d match
         have n := congrArg UInt64.toNat now
         have o := congrArg UInt64.toNat same_
         unfold Proofs.TradeEffects.heldOf Proofs.TradeSides.worth
-        change (if m'.long.units.toNat ≤ m'.long.contracts.toNat then l.rawBasis.toNat
-            else l.rawBasis.toNat * m'.long.contracts.toNat / m'.long.units.toNat) =
+        change (if m'.long.units.toNat ≤ m'.long.contracts.toNat then l.qty.toNat
+            else l.qty.toNat * m'.long.contracts.toNat / m'.long.units.toNat) =
           if (bookOf (f.m d.before)).long.units.toNat ≤ (bookOf (f.m d.before)).long.contracts.toNat
-          then l.rawBasis.toNat else l.rawBasis.toNat * (bookOf (f.m d.before)).long.contracts.toNat /
+          then l.qty.toNat else l.qty.toNat * (bookOf (f.m d.before)).long.contracts.toNat /
             (bookOf (f.m d.before)).long.units.toNat
         rw [ite_eq_left (Nat.le_of_eq n.symm), ite_eq_left (Nat.le_of_eq o.symm)]
     · have c (m : Rec.Market) := contracts_eq l m (.inr side)
@@ -1002,8 +1002,8 @@ theorem othersKeepTheirs {d : Deal} {matcher : List Pubkey} (done : Done d match
       refine ⟨os.1, os.2, ?_, fun u => ?_⟩
       · have less := short.less
         unfold Proofs.TradeEffects.heldOf Proofs.TradeSides.worth
-        change (if m'.short.units.toNat ≤ m'.short.contracts.toNat then l.rawBasis.toNat
-          else l.rawBasis.toNat * m'.short.contracts.toNat / m'.short.units.toNat) ≤ l.rawBasis.toNat
+        change (if m'.short.units.toNat ≤ m'.short.contracts.toNat then l.qty.toNat
+          else l.qty.toNat * m'.short.contracts.toNat / m'.short.units.toNat) ≤ l.qty.toNat
         split
         · exact Nat.le_refl _
         · rename_i cut
@@ -1018,10 +1018,10 @@ theorem othersKeepTheirs {d : Deal} {matcher : List Pubkey} (done : Done d match
         have n := congrArg UInt64.toNat now
         have o := congrArg UInt64.toNat same_
         unfold Proofs.TradeEffects.heldOf Proofs.TradeSides.worth
-        change (if m'.short.units.toNat ≤ m'.short.contracts.toNat then l.rawBasis.toNat
-            else l.rawBasis.toNat * m'.short.contracts.toNat / m'.short.units.toNat) =
+        change (if m'.short.units.toNat ≤ m'.short.contracts.toNat then l.qty.toNat
+            else l.qty.toNat * m'.short.contracts.toNat / m'.short.units.toNat) =
           if (bookOf (f.m d.before)).short.units.toNat ≤ (bookOf (f.m d.before)).short.contracts.toNat
-          then l.rawBasis.toNat else l.rawBasis.toNat * (bookOf (f.m d.before)).short.contracts.toNat /
+          then l.qty.toNat else l.qty.toNat * (bookOf (f.m d.before)).short.contracts.toNat /
             (bookOf (f.m d.before)).short.units.toNat
         rw [ite_eq_left (Nat.le_of_eq n.symm), ite_eq_left (Nat.le_of_eq o.symm)]
   · dsimp only
@@ -1243,8 +1243,8 @@ theorem settled_record {l : Rec.Leg} {k : Pubkey} {id : UInt64} {y : Position} {
     rcases which with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩
     · simp [h1, h3, m, marketWith, kl]
     · simp [h1, h2, h3, m, marketWith, ks, d.2.2.1]
-  have total : y.long + y.short = l.rawBasis := raw.symm
-  have held : l.rawBasis.toNat = 0 ∨ (sideUnits l m).toNat ≠ 0 := by
+  have total : y.long + y.short = l.qty := raw.symm
+  have held : l.qty.toNat = 0 ∨ (sideUnits l m).toNat ≠ 0 := by
     rw [raw]
     rcases which with ⟨h1, h2, h3⟩ | ⟨h1, h2, h3⟩
     · rw [h2, UInt64.add_zero]

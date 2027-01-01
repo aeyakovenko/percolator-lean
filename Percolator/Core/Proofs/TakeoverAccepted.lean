@@ -34,7 +34,7 @@ attribute [local irreducible] TradeDone.read TradeDone.purseOf marketAt portfoli
 /-- The two offsets that the top-up reads of a record give the numbers of its position. -/
 theorem top_view (a : Fin 4) (d : ByteArray) (j : Nat) :
     topUp.view.eval (OfferCall.record (Impl.TradeRecords.holdings a) d j) = ⟨(positionIn d j).lockedMm,
-      (positionIn d j).cachedMm, (positionIn d j).rawBasis, (positionIn d j).posPnl⟩ := by
+      (positionIn d j).cachedMm, (positionIn d j).qty, (positionIn d j).posPnl⟩ := by
   rw [Words.positionIn_eq]
   have e {i : Nat} (h : i + 8 ≤ 96) := PortfolioLegs.extract_u64 (t := d) (a := 136 + j * 96) (n := 96) h
   change Impl.TradeRecords.Held.mk (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 88)
@@ -86,7 +86,7 @@ theorem table_of {d₀ T F : ByteArray} (good : TradeRows.Good d₀) {a : Fin 4}
     rw [same]
     exact eq
   have view := top_view (2 : Fin 4) M k0
-  have kept : (positionIn M k0).lockedMm = y.lock ∧ (positionIn M k0).rawBasis = y.long + y.short ∧
+  have kept : (positionIn M k0).lockedMm = y.lock ∧ (positionIn M k0).qty = y.long + y.short ∧
       (positionIn M k0).posPnl = y.unpaid := by
     rw [rec_]
     exact ⟨rfl, rfl, rfl⟩
@@ -419,8 +419,8 @@ theorem market_written {d : ByteArray} (size : d.size = 472) (marker : byteArray
     Rec.Market.readBytes d' = TradeDone.marketWith (Rec.Market.readBytes d) b ∧ d'.size = 472 ∧
       byteArrayReadU32 d' 0 = Rec.Market.marker := by
   intro d'
-  let ps : List Rec.Market.Put := [.oiLong b.long.contracts, .rawBasisLong b.long.units, .oiShort b.short.contracts,
-    .rawBasisShort b.short.units, .realizedPool b.pool.cash, .crossMarginBuffer b.pool.crossMarginBuffer,
+  let ps : List Rec.Market.Put := [.oiLong b.long.contracts, .holdersLong b.long.units, .oiShort b.short.contracts,
+    .holdersShort b.short.units, .realizedPool b.pool.cash, .crossMarginBuffer b.pool.crossMarginBuffer,
     .totalPosPnl b.pool.owed, .crossMarginLent b.pool.lent, .activeLegs b.openLegs, .rewardAccrued b.fees,
     .premiumEwma b.premium, .premiumSlot b.premiumSlot, .fundingOwed b.fundingOwed]
   have is : d' = Words.put d (Rec.Market.set ps).words := by

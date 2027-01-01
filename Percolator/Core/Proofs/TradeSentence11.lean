@@ -585,7 +585,7 @@ structure Counts (c : Chain) (p k : Pubkey) (y : Position) : Prop where
 theorem counts_of {c : Chain} {p k : Pubkey} {y : Position} (oneSide : y.long = 0 ∨ y.short = 0)
     (h : (legsIn c p k = [] ∧ y.long = 0 ∧ y.short = 0 ∧ y.unpaid = 0) ∨ ∃ l, legsIn c p k = [l] ∧
       l.side = (if y.long ≠ 0 then SIDE_LONG else if y.short ≠ 0 then SIDE_SHORT else SIDE_FLAT) ∧
-      l.rawBasis = y.long + y.short ∧ l.posPnl = y.unpaid) : Counts c p k y := by
+      l.qty = y.long + y.short ∧ l.posPnl = y.unpaid) : Counts c p k y := by
   have d : SIDE_FLAT ≠ SIDE_LONG ∧ SIDE_FLAT ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG ∧ SIDE_LONG ≠ SIDE_SHORT ∧
       SIDE_LONG ≠ SIDE_FLAT ∧ SIDE_SHORT ≠ SIDE_FLAT := by decide
   have z : ∀ x : UInt64, x = 0 → x.toNat = 0 := fun x h => by rw [h]; rfl
@@ -600,9 +600,9 @@ theorem counts_of {c : Chain} {p k : Pubkey} {y : Position} (oneSide : y.long = 
   have one (g : Rec.Leg → Nat) : own c p k g = g l := by
     unfold own
     rw [e, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
-  have cases_ : (y.long ≠ 0 ∧ y.short = 0 ∧ l.side = SIDE_LONG ∧ l.rawBasis = y.long) ∨
-      (y.long = 0 ∧ y.short ≠ 0 ∧ l.side = SIDE_SHORT ∧ l.rawBasis = y.short) ∨
-      (y.long = 0 ∧ y.short = 0 ∧ l.side = SIDE_FLAT ∧ l.rawBasis = 0) := by
+  have cases_ : (y.long ≠ 0 ∧ y.short = 0 ∧ l.side = SIDE_LONG ∧ l.qty = y.long) ∨
+      (y.long = 0 ∧ y.short ≠ 0 ∧ l.side = SIDE_SHORT ∧ l.qty = y.short) ∨
+      (y.long = 0 ∧ y.short = 0 ∧ l.side = SIDE_FLAT ∧ l.qty = 0) := by
     by_cases a : y.long = 0
     · by_cases b : y.short = 0
       · refine .inr (.inr ⟨a, b, ?_, ?_⟩)
@@ -687,8 +687,8 @@ theorem counts_before {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex)
       rfl
     · rw [y.1, y.2, raw]
       rfl
-  · have raw : l.rawBasis ≠ 0 := fun h => d.1 (side.symm.trans (empty.mpr h)).symm
-    have y : (positionOf l).long = l.rawBasis ∧ (positionOf l).short = 0 := by
+  · have raw : l.qty ≠ 0 := fun h => d.1 (side.symm.trans (empty.mpr h)).symm
+    have y : (positionOf l).long = l.qty ∧ (positionOf l).short = 0 := by
       unfold positionOf
       dsimp only
       rw [ite_eq_left side, side, ite_eq_right d.2.2.2]
@@ -696,8 +696,8 @@ theorem counts_before {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex)
     refine counts_of (.inr y.2) (.inr ⟨l, e, ?_, ?_, rfl⟩)
     · rw [y.1, ite_eq_left raw, side]
     · rw [y.1, y.2, UInt64.add_zero]
-  · have raw : l.rawBasis ≠ 0 := fun h => d.2.1 (side.symm.trans (empty.mpr h)).symm
-    have y : (positionOf l).long = 0 ∧ (positionOf l).short = l.rawBasis := by
+  · have raw : l.qty ≠ 0 := fun h => d.2.1 (side.symm.trans (empty.mpr h)).symm
+    have y : (positionOf l).long = 0 ∧ (positionOf l).short = l.qty := by
       unfold positionOf
       dsimp only
       rw [ite_eq_left side, side, ite_eq_right d.2.2.1]
@@ -713,8 +713,8 @@ structure Follows (d : Deal) (k : Pubkey) (g : Rec.Leg → Nat) (old new : Nat) 
 /-- The four totals of a traded market. -/
 theorem traded_counts {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
     (sane : Sane d.before d.pid d.dex) {f : Fill} (mem : f ∈ d.fills) :
-    Follows d f.market (units SIDE_LONG) (f.m d.before).rawBasisLong.toNat (f.m d.after).rawBasisLong.toNat ∧
-    Follows d f.market (units SIDE_SHORT) (f.m d.before).rawBasisShort.toNat (f.m d.after).rawBasisShort.toNat ∧
+    Follows d f.market (units SIDE_LONG) (f.m d.before).holdersLong.toNat (f.m d.after).holdersLong.toNat ∧
+    Follows d f.market (units SIDE_SHORT) (f.m d.before).holdersShort.toNat (f.m d.after).holdersShort.toNat ∧
     Follows d f.market (·.posPnl.toNat) (f.m d.before).totalPosPnl.toNat (f.m d.after).totalPosPnl.toNat ∧
     Follows d f.market open1 (f.m d.before).activeLegs.toNat (f.m d.after).activeLegs.toNat := by
   obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
@@ -733,8 +733,8 @@ theorem traded_counts {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
   have owed := (Proofs.TradeEffects.fill_gains fd.run).choose_spec.choose_spec.choose_spec.2.2
   have now : f.m d.after = marketWith (f.m d.before) m' := fd.market
   rw [now]
-  have o1 : (f.m d.before).rawBasisLong.toNat = (bookOf (f.m d.before)).long.units.toNat := rfl
-  have o2 : (f.m d.before).rawBasisShort.toNat = (bookOf (f.m d.before)).short.units.toNat := rfl
+  have o1 : (f.m d.before).holdersLong.toNat = (bookOf (f.m d.before)).long.units.toNat := rfl
+  have o2 : (f.m d.before).holdersShort.toNat = (bookOf (f.m d.before)).short.units.toNat := rfl
   have o3 : (f.m d.before).totalPosPnl.toNat = (bookOf (f.m d.before)).pool.owed.toNat := rfl
   have o4 : (f.m d.before).activeLegs.toNat = (bookOf (f.m d.before)).openLegs.toNat := rfl
   have h1 := pb.long
@@ -832,8 +832,8 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
     Sane d.after d.pid d.dex := by
   have summed : ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf d.after d.pid d.dex p) →
       ∀ k, MarketOf d.after d.pid d.dex k → let m := marketAt d.after k
-        heldIn d.after ps k (units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-        heldIn d.after ps k (units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+        heldIn d.after ps k (units SIDE_LONG) ≤ m.holdersLong.toNat ∧
+        heldIn d.after ps k (units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
         heldIn d.after ps k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
         heldIn d.after ps k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
     intro ps nodup all k isM
@@ -963,7 +963,7 @@ theorem sane_after {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (s
           split
           · exact .inr (.inr rfl)
           · exact .inl rfl
-        have flatIff : l.side = SIDE_FLAT ↔ l.rawBasis = 0 := by
+        have flatIff : l.side = SIDE_FLAT ↔ l.qty = 0 := by
           rw [holds.numbers.1, holds.side]
           by_cases a : y.long = 0
           · by_cases b : y.short = 0
@@ -1029,12 +1029,12 @@ theorem nothingElseChanges {d : Deal} {matcher : List Pubkey} (done : Done d mat
     ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after; let k := f.market
       m'.activeLegs.toNat + openIn d.before d.a k + openIn d.before d.b k =
         m.activeLegs.toNat + openIn d.after d.a k + openIn d.after d.b k ∧
-      m'.rawBasisLong.toNat + onSide d.before SIDE_LONG k d.a + onSide d.before SIDE_LONG k d.b =
-        m.rawBasisLong.toNat + onSide d.after SIDE_LONG k d.a + onSide d.after SIDE_LONG k d.b ∧
-      m'.rawBasisShort.toNat + onSide d.before SIDE_SHORT k d.a + onSide d.before SIDE_SHORT k d.b =
-        m.rawBasisShort.toNat + onSide d.after SIDE_SHORT k d.a + onSide d.after SIDE_SHORT k d.b ∧
-      m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
-                    rawBasisShort := m'.rawBasisShort,
+      m'.holdersLong.toNat + onSide d.before SIDE_LONG k d.a + onSide d.before SIDE_LONG k d.b =
+        m.holdersLong.toNat + onSide d.after SIDE_LONG k d.a + onSide d.after SIDE_LONG k d.b ∧
+      m'.holdersShort.toNat + onSide d.before SIDE_SHORT k d.a + onSide d.before SIDE_SHORT k d.b =
+        m.holdersShort.toNat + onSide d.after SIDE_SHORT k d.a + onSide d.after SIDE_SHORT k d.b ∧
+      m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, holdersLong := m'.holdersLong,
+                    holdersShort := m'.holdersShort,
                     activeLegs := m'.activeLegs, rewardAccrued := m'.rewardAccrued, premiumEwma := m'.premiumEwma,
                     premiumSlot := m'.premiumSlot, fundingOwed := m'.fundingOwed,
                     realizedPool := m'.realizedPool, totalPosPnl := m'.totalPosPnl,

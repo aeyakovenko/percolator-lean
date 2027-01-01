@@ -22,10 +22,10 @@ theorem of_moved {c c' : Chain} {pid dex : Pubkey} (was : ExactCounts c pid dex)
     (moved : ∀ k, MarketOf c pid dex k →
       let m := marketAt c k
       let m' := marketAt c' k
-      own c' p k (units SIDE_LONG) + m.rawBasisLong.toNat =
-        own c p k (units SIDE_LONG) + m'.rawBasisLong.toNat ∧
-      own c' p k (units SIDE_SHORT) + m.rawBasisShort.toNat =
-        own c p k (units SIDE_SHORT) + m'.rawBasisShort.toNat ∧
+      own c' p k (units SIDE_LONG) + m.holdersLong.toNat =
+        own c p k (units SIDE_LONG) + m'.holdersLong.toNat ∧
+      own c' p k (units SIDE_SHORT) + m.holdersShort.toNat =
+        own c p k (units SIDE_SHORT) + m'.holdersShort.toNat ∧
       own c' p k (fun l => if l.side = SIDE_FLAT then 0 else 1) + m.activeLegs.toNat =
         own c p k (fun l => if l.side = SIDE_FLAT then 0 else 1) + m'.activeLegs.toNat)
     (covered : ∀ k, MarketOf c pid dex k → (marketAt c' k).status = STATUS_RESOLVED → Covered (marketAt c' k)) :
@@ -84,10 +84,10 @@ private theorem portfolio_moves {op : UInt8} (r : PortfolioText.Call op) (which 
     (h : r.Happened) (k : Pubkey) (isM : MarketOf r.c r.pid r.dex.key k) :
     let m := marketAt r.c k
     let m' := marketAt r.after k
-    own r.after r.portfolio.key k (units SIDE_LONG) + m.rawBasisLong.toNat =
-      own r.c r.portfolio.key k (units SIDE_LONG) + m'.rawBasisLong.toNat ∧
-    own r.after r.portfolio.key k (units SIDE_SHORT) + m.rawBasisShort.toNat =
-      own r.c r.portfolio.key k (units SIDE_SHORT) + m'.rawBasisShort.toNat ∧
+    own r.after r.portfolio.key k (units SIDE_LONG) + m.holdersLong.toNat =
+      own r.c r.portfolio.key k (units SIDE_LONG) + m'.holdersLong.toNat ∧
+    own r.after r.portfolio.key k (units SIDE_SHORT) + m.holdersShort.toNat =
+      own r.c r.portfolio.key k (units SIDE_SHORT) + m'.holdersShort.toNat ∧
     own r.after r.portfolio.key k (fun l => if l.side = SIDE_FLAT then 0 else 1) + m.activeLegs.toNat =
       own r.c r.portfolio.key k (fun l => if l.side = SIDE_FLAT then 0 else 1) + m'.activeLegs.toNat := by
   have isP := is_portfolio which h
@@ -102,8 +102,8 @@ private theorem portfolio_moves {op : UInt8} (r : PortfolioText.Call op) (which 
       have isC : r.isClose := goes.elim (·.1) (·.1)
       obtain ⟨-, legs, -, -, -, long, short, -⟩ := othersInTheMarket r isC h l m goes
       change _ + 1 = (marketAt r.c l.market).activeLegs.toNat at legs
-      change _ = (marketAt r.c l.market).rawBasisLong.toNat - _ at long
-      change _ = (marketAt r.c l.market).rawBasisShort.toNat - _ at short
+      change _ = (marketAt r.c l.market).holdersLong.toNat - _ at long
+      change _ = (marketAt r.c l.market).holdersShort.toNat - _ at short
       have open_ := goes_open goes
       have differ : SIDE_SHORT ≠ SIDE_LONG := by decide
       have held (s : UInt8) (bound : Nat) (le : heldIn r.c [r.portfolio.key] l.market (units s) ≤ bound) :
@@ -126,9 +126,9 @@ private theorem portfolio_moves {op : UInt8} (r : PortfolioText.Call op) (which 
       · simp only [s, differ, ↓reduceIte] at long short leShort ⊢
         omega
     · have moved := onlyMoneyMoves which h m goes
-      have a : (marketAt r.after l.market).rawBasisLong = (marketAt r.c l.market).rawBasisLong := by
+      have a : (marketAt r.after l.market).holdersLong = (marketAt r.c l.market).holdersLong := by
         rw [moved]; rfl
-      have b : (marketAt r.after l.market).rawBasisShort = (marketAt r.c l.market).rawBasisShort := by
+      have b : (marketAt r.after l.market).holdersShort = (marketAt r.c l.market).holdersShort := by
         rw [moved]; rfl
       have c : (marketAt r.after l.market).activeLegs = (marketAt r.c l.market).activeLegs := by
         rw [moved]; rfl

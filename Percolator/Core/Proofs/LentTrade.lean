@@ -143,12 +143,12 @@ theorem read_due {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (is 
     rw [isFlat, ite_eq_right long_, ite_eq_right short_]
     rfl
   rw [ite_eq_right isFlat]
-  have raw : l.rawBasis ≠ 0 := fun none => isFlat (flat.mpr none)
+  have raw : l.qty ≠ 0 := fun none => isFlat (flat.mpr none)
   have fit := fits p is l (List.mem_filter.mpr ⟨inside, decide_eq_true isFlat⟩) at_
   have scale : ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) = (POS_SCALE.toNat : Int) * K_SCALE.toNat :=
     Int.natCast_mul _ _
   have positive : (0 : Int) < (POS_SCALE.toNat : Int) * K_SCALE.toNat := by decide
-  have shape : (asTrader (positionOf l)).units = l.rawBasis ∧ (asTrader (positionOf l)).entryK = l.entryK ∧
+  have shape : (asTrader (positionOf l)).units = l.qty ∧ (asTrader (positionOf l)).entryK = l.entryK ∧
       indexOf m (positionOf l) = index (marketAt c k) l.side := by
     unfold asTrader positionOf indexOf index pick
     dsimp only

@@ -334,7 +334,7 @@ def marketBy (r : Nat → UInt8) (w : Nat → UInt64) : Rec.Market :=
     liqFeeBps := w 224, tradeFeeBps := w 232, maxMoveBps := w 240, maxOi := w 248,
     minMm := w 256, maxStaleness := w 264, fundingCfg := w 272, markPrice := w 280,
     lastOracleSlot := w 288, premiumEwma := w 296, kLong := w 304, kShort := w 312,
-    oiLong := w 320, oiShort := w 328, rawBasisLong := w 336, rawBasisShort := w 344,
+    oiLong := w 320, oiShort := w 328, holdersLong := w 336, holdersShort := w 344,
     activeLegs := w 352, realizedPool := w 360, crossMarginBuffer := w 368, totalPosPnl := w 376,
     crossMarginLent := w 384, bankruptcyBuffer := w 392, rewardAccrued := w 400, resolvedNum := w 408,
     resolvedDen := w 416, remLong := w 424, remShort := w 432,
@@ -359,8 +359,8 @@ def numbers (m : Rec.Market) : List Nat :=
   ofKey m.rewardRecipient ++ ofKey m.crossMarginBufferAuth ++ ofKey m.bankruptcyBufferAuth ++ ofKey m.rentTo ++
   [m.imBps.toNat, m.mmBps.toNat, m.liqFeeBps.toNat, m.tradeFeeBps.toNat, m.maxMoveBps.toNat, m.maxOi.toNat,
     m.minMm.toNat, m.maxStaleness.toNat, m.fundingCfg.toNat, m.markPrice.toNat, m.lastOracleSlot.toNat,
-    m.premiumEwma.toNat, m.kLong.toNat, m.kShort.toNat, m.oiLong.toNat, m.oiShort.toNat, m.rawBasisLong.toNat,
-    m.rawBasisShort.toNat, m.activeLegs.toNat, m.realizedPool.toNat, m.crossMarginBuffer.toNat, m.totalPosPnl.toNat,
+    m.premiumEwma.toNat, m.kLong.toNat, m.kShort.toNat, m.oiLong.toNat, m.oiShort.toNat, m.holdersLong.toNat,
+    m.holdersShort.toNat, m.activeLegs.toNat, m.realizedPool.toNat, m.crossMarginBuffer.toNat, m.totalPosPnl.toNat,
     m.crossMarginLent.toNat, m.bankruptcyBuffer.toNat, m.rewardAccrued.toNat, m.resolvedNum.toNat, m.resolvedDen.toNat,
     m.remLong.toNat, m.remShort.toNat, m.premiumSlot.toNat, m.fundingOwed.toNat, m.windDownSlot.toNat,
     m.minBankruptcyBufferBps.toNat]
@@ -373,7 +373,7 @@ theorem of_numbers {a b : Rec.Market} (h : numbers a = numbers b) : a = b := by
   simp only [Rec.Market.mk.injEq, of_key, h, and_self]
 def ofLeg (l : Rec.Leg) : List Nat :=
   [l.active.toNat, l.side.toNat, l.reserved.toNat, l.reserved2.toNat, l.marketId.toNat] ++ ofKey l.market ++
-  [l.rawBasis.toNat, l.entryK.toNat, l.posPnl.toNat, l.cachedMm.toNat, l.cachedIm.toNat, l.lockedMm.toNat]
+  [l.qty.toNat, l.entryK.toNat, l.posPnl.toNat, l.cachedMm.toNat, l.cachedIm.toNat, l.lockedMm.toNat]
 
 theorem of_leg {a b : Rec.Leg} (h : ofLeg a = ofLeg b) : a = b := by
   cases a

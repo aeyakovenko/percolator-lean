@@ -98,8 +98,8 @@ theorem sane_of {c : Chain}
     (isMarket : ∀ k, MarketOf c (key 1) (key 10) k → k ∈ [key 11, key 12, key 13])
     (isPortfolio : ∀ k, PortfolioOf c (key 1) (key 10) k → k = key 20 ∨ k = key 21)
     (sums : ∀ k ∈ [key 11, key 12, key 13], let m := marketAt c k
-      heldIn c [key 20, key 21] k (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-      heldIn c [key 20, key 21] k (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+      heldIn c [key 20, key 21] k (Positions.units SIDE_LONG) ≤ m.holdersLong.toNat ∧
+      heldIn c [key 20, key 21] k (Positions.units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
       heldIn c [key 20, key 21] k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
       heldIn c [key 20, key 21] k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat)
     (totals : ∀ p ∈ [key 20, key 21], SumsExact (c.acctOrEmpty p).data)
@@ -109,7 +109,7 @@ theorem sane_of {c : Chain}
     (real : ∀ p ∈ [key 20, key 21], ∀ l ∈ positions c p,
       MarketOf c (key 1) (key 10) l.market ∧ l.marketId = (marketAt c l.market).marketId ∧
       (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧ (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧
-      (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
+      (l.side = SIDE_FLAT ↔ l.qty = 0) ∧
       (l.side ≠ SIDE_FLAT → (marketAt c l.market).status ≠ STATUS_RESOLVED) ∧
       l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57)
     (limits : ∀ k ∈ [key 11, key 12, key 13],
