@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.HeldHistory
+import Percolator.Core.Proofs.WithdrawSane
 
 /-!
 # The rows of the table keep a holder for every contract
@@ -45,6 +46,58 @@ theorem held_of_still {op : UInt8} {run : Ptr → SolanaM Unit}
     (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex k, (∀ x, Sane d.c d.pid x) → Still d.c d.after d.pid dex k) :
     HeldOpStep op :=
   held_of_handler routed fun d ok dex k sane old new was => (each d ok dex k sane).held was old new
+
+/-- A withdrawal writes the free money of one portfolio, not a position. -/
+theorem withdraw_still (d : Audit.Withdraw.Call) (ok : d.ok) (dex k : Pubkey) : Still d.c d.after d.pid dex k := by
+  have p := Proofs.Withdraw.did ok
+  have new := p.pflAfter ok
+  have pflSize : d.pfl.old.data.size = Rec.Portfolio.accountSize.toNat := p.isPortfolio.2.2.1
+  have size : d.pfl.new.data.size = d.pfl.old.data.size := by
+    rw [new]
+    exact Words.put_size ..
+  have cases_ : ∀ a, a = d.pfl.key ∨ ((¬ MarketOf d.c d.pid dex a ∧ ¬ PortfolioOf d.c d.pid dex a) ∧
+      ¬ MarketOf d.after d.pid dex a ∧ ¬ PortfolioOf d.after d.pid dex a) ∨
+      d.after.acctOrEmpty a = d.c.acctOrEmpty a := fun a => by
+    by_cases one : a = d.pfl.key
+    · exact .inl one
+    by_cases two : a = d.dest.key ∨ a = d.vault.key
+    · exact .inr (.inl (p.noRecord ok two))
+    refine .inr (.inr (d.after_of_onlyChanges ok p.only ?_))
+    simpa only [List.mem_cons, List.not_mem_nil, or_false, not_or] using ⟨one, not_or.mp two⟩
+  have places : positions d.after d.pfl.key = positions d.c d.pfl.key := by
+    unfold positions
+    exact congrArg _ (List.map_congr_left fun j hj =>
+      (Proofs.Withdraw.yourFreeMoneyPays d ok).2.2.1 j (List.mem_range.mp hj))
+  have mine : held d.after d.pfl.key k = held d.c d.pfl.key k := held_of places
+  have noMarket {c : Chain} (s : (c.acctOrEmpty d.pfl.key).data.size = Rec.Portfolio.accountSize.toNat) :
+      ¬ MarketOf c d.pid dex d.pfl.key := fun h => absurd (s.symm.trans h.2.1) (by decide)
+  have header : portfolioAt d.after d.pfl.key =
+      { portfolioAt d.c d.pfl.key with capital := d.pfl.before.capital - d.amount, bankrupt := 0 } := by
+    change Rec.Portfolio.readBytes d.pfl.new.data = _
+    rw [new]
+    exact Proofs.Withdraw.capital_written pflSize
+  have iff : PortfolioOf d.after d.pid dex d.pfl.key ↔ PortfolioOf d.c d.pid dex d.pfl.key := by
+    have owner : d.pfl.new.owner = d.pfl.old.owner := by rw [new]
+    unfold PortfolioOf
+    rw [header, show (d.after.acctOrEmpty d.pfl.key).owner = _ from owner,
+      show (d.after.acctOrEmpty d.pfl.key).data.size = _ from size,
+      show byteArrayReadU32 (d.after.acctOrEmpty d.pfl.key).data 0 = _ from
+        Proofs.Withdraw.capital_marker new p.isPortfolio.2.2.1,
+      show byteArrayReadU32 (d.c.acctOrEmpty d.pfl.key).data 0 = _ from p.isPortfolio.2.2.2]
+    exact Iff.rfl
+  refine ⟨fun is => ?_, fun a => ?_⟩
+  · rcases cases_ k with rfl | ⟨-, no⟩ | same
+    · exact absurd is (noMarket (size.trans pflSize))
+    · exact absurd is no.1
+    · exact Counts.unchanged same is
+  · rcases cases_ a with rfl | ⟨no, no'⟩ | same
+    · exact ⟨fun was _ => ⟨iff.mpr was, mine⟩, fun now _ => ⟨iff.mp now, mine⟩⟩
+    · exact ⟨fun was => absurd was no.2, fun now => absurd now no'.2⟩
+    · exact Keeps.unchanged same
+
+theorem withdraw_heldStep : HeldOpStep IxOp.withdrawCollateral :=
+  held_of_still Percolator.Core.itself fun d ok dex k _ =>
+    withdraw_still { d with enough := Proofs.Withdraw.atLeast d ok } ok dex k
 
 theorem deposit_held (kind : Audit.PayIn.Goal) : HeldOpStep kind.op :=
   held_of_still Percolator.Core.itself fun d ok dex k _ =>
