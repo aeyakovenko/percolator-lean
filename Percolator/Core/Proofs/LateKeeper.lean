@@ -224,7 +224,8 @@ theorem price_leaves (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEn
           by_cases here : k = call.mkt.key
           · rw [here]
             change (marketAt call.after call.mkt.key).bankruptcyBuffer = _
-            rw [show marketAt call.after call.mkt.key = call.mkt.after from rfl, now, ← start]
+            rw [show marketAt call.after call.mkt.key = call.mkt.after from rfl, now, ← start,
+              Proofs.NewMoney.rolled_eq]
             rfl
           · rw [rest k here])
     exact all rfl
@@ -1825,7 +1826,8 @@ theorem g6_price_bankruptcyBuffer (dep : Deployment) (dex k : Pubkey) (a b : Cha
       have eq : marketAt d.after call.mkt.key = call.mkt.after := rfl
       have before : marketAt d.c call.mkt.key = call.mkt.before := rfl
       have m : marketAt d.committed k = marketAt d.after k := by simp only [marketAt, kept]
-      rw [m, named, eq, before, now]
+      rw [m, named, eq, before, now, Proofs.NewMoney.rolled_eq]
+      rfl
     · have kSame : d.committed.acctOrEmpty k = d.c.acctOrEmpty k := only k (by simpa using named)
       simp only [marketAt, kSame]
 

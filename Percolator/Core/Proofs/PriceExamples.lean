@@ -27,6 +27,7 @@ private theorem marketBytes_marker (r : Rec.Market) : byteArrayReadU32 (marketBy
 
 private def priceChain (data : ByteArray) (slot : UInt64 := 77) : Chain :=
   { slot := slot
+    unixTimestamp := 0
     accts := fun k => [(⟨key 11, key 1, 7, data, false⟩ : ChainAcct)].find? (·.key == k)
     keysConsistent := fun k a found => beq_iff_eq.mp (by have := List.find?_some found; exact this) }
 
@@ -112,12 +113,13 @@ private structure Made (r : Rec.Market) (slot p : UInt64) (d : Price) : Prop whe
   signed : d.oracle.signed
   writable : d.mkt.writable
   size : d.ix.size = 9
+  hour : hourOf d.c = 0
 
 private theorem made (r : Rec.Market) (slot p : UInt64) (read : byteArrayReadU64 (priceIx p) 1 = p) :
     ∃ d : Price, Made r slot p d := by
   obtain ⟨data, size, holds, marker⟩ := some_market r
   refine ⟨priceCall data size (priceIx p) ⟨by exact Nat.succ_pos _, rfl⟩ rfl slot,
-    holds, rfl, read, ⟨show (7 : UInt64) ≠ 0 by decide, rfl, size, marker⟩, rfl, rfl, List.mem_cons_self, rfl, rfl⟩
+    holds, rfl, read, ⟨show (7 : UInt64) ≠ 0 by decide, rfl, size, marker⟩, rfl, rfl, List.mem_cons_self, rfl, rfl, by show (0 : UInt64) / 3600 = 0; decide⟩
 
 /-- The arithmetic of a call that was made, on the numbers it was made with. -/
 local macro "numbers" h:ident : tactic =>
@@ -142,6 +144,11 @@ private theorem accepted {r : Rec.Market} {slot p : UInt64} {d : Price} (h : Mad
   show (d.metas.map (·.key)).Nodup
   rw [h.metas]
   decide
+
+/-- At the start of the Unix time the words for new money stay. -/
+private theorem still (m : Rec.Market) : rolled m 0 = m := by
+  unfold rolled
+  rw [ite_eq_left UInt64.zero_le]
 
 /-- The premise of Op 4's sentences and an accepted call hold together: each call below that the page's examples
 speak of has a market within the limits. The last part is two updates against one. -/
@@ -194,7 +201,7 @@ theorem price_examples_within : (∃ d : Price, Positions.Limits d.mkt.before �
       markPrice := 999999, lastOracleSlot := 77, kLong := 4611686018427384570, kShort := 4611686018427397904,
       remLong := 666666666666670000, remShort := 0 } := by
     rw [afterDown, m3.before, m3.new, m3.slot, values.1, values.2.1, values.2.2.1, values.2.2.2.1,
-      values.2.2.2.2.1]
+      values.2.2.2.2.1, m3.hour, still]
     rfl
   have upLimits : Limits down.mkt.after := limits_after down downLimits downOk
   obtain ⟨up, m4⟩ := made down.mkt.after 78 1000000 (by decide +kernel)
@@ -216,7 +223,7 @@ theorem price_examples_within : (∃ d : Price, Positions.Limits d.mkt.before �
       lastOracleSlot := 77, fundingOwed := PREM_ZERO + 3200000, kLong := 4611686018427377210,
       kShort := 4611686018427398598 } := by
     rw [afterPaid, m2.before, m2.new, m2.slot, paidValues.1, paidValues.2.1, paidValues.2.2.1, paidValues.2.2.2.1,
-      paidValues.2.2.2.2]
+      paidValues.2.2.2.2, m2.hour, still]
     rfl
   have midLimits : Limits paid.mkt.after := limits_after paid paidLimits paidOk
   obtain ⟨second, m5⟩ := made paid.mkt.after 150 1000000 (by decide +kernel)

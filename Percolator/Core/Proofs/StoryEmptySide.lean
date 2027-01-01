@@ -20,7 +20,7 @@ def halted : World := climbed 1022 1022 1650000
 
 /-- Op 12: Bob is broke, and his position is closed. The bankruptcy buffer has 59 dollars left. -/
 def emptied : World := { halted with
-    market := marketOf 1 [(280, 1650000), (288, 1022), (296, 2 ^ 62), (304, 2 ^ 62 + 16500000000),
+    market := marketOf 1 [(512, 2), (280, 1650000), (288, 1022), (296, 2 ^ 62), (304, 2 ^ 62 + 16500000000),
       (312, 2 ^ 62 - 16500000000), (336, 1000000000), (352, 1), (360, 650000000), (368, 1600000000), (392, 59000000),
       (400, 2000000), (440, 1001)]
     bob := ⟨program, 10000000, words 968 [(0, 5625366096), (8, 10), (40, 29)]⟩ }

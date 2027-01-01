@@ -82,6 +82,11 @@ theorem priceLeaves : (priceCall.committed.acctOrEmpty market).lamports â‰  0 âˆ
     change Percolator.Rec.Market.readBytes (priceCall.committed.acctOrEmpty market).data =
       Percolator.Rec.Market.readBytes priceCall.mkt.new.data
     rw [new]
+  rw [show Core.Audit.Positions.rolled priceCall.mkt.before (Core.Audit.Positions.hourOf priceCall.c) =
+      priceCall.mkt.before by
+    rw [show Core.Audit.Positions.hourOf priceCall.c = 0 by decide +kernel]
+    unfold Core.Audit.Positions.rolled
+    rw [ite_eq_left UInt64.zero_le]] at effect
   have was : priceCall.mkt.before = marketAt ready market := rfl
   have slot : priceCall.c.slot = 1001 := by
     change ready.slot = 1001

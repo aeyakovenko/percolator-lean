@@ -24,6 +24,8 @@ has lent, divided by all shares.
 
 7. The cash behind a share can fall, because the market may lend it, but only down to the part that the market may not
    lend: `10000 - maxFrontBps` of 10000 of the share's value. If it was below that already, it does not fall further.
+   For an hour after a deposit, the buffer still lends on no more than was in it before (`Core/Audit/Never.lean`,
+   sentence 7b).
 
 BANKRUPTCY BUFFER POOL. The value of a share is the bankruptcy buffer divided by all shares.
 4. It falls only when Core runs with a position in this market that lost more than its unpaid gain and its lock, and

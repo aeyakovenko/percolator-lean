@@ -120,7 +120,8 @@ theorem pay_step (small : Small w) (kind : Goal) (goal who from_ : Pubkey) (n : 
     (allowed : (payCall small kind goal who from_ n once).Allowed)
     (ready : (payCall small kind goal who from_ n once).TokensReady)
     (like : b.owner = o.owner ∧ b.lamports = o.lamports ∧ b.lamports ≠ 0)
-    (data : ∀ x, kind.Got o.data x.data n → kind.Takes x program dex →
+    (data : ∀ x, kind.Got o.data x.data n (Audit.Positions.hourOf (payCall small kind goal who from_ n once).c) →
+      kind.Takes x program dex →
       (kind = .portfolio → ∀ j < 8, positionIn x.data j = positionIn o.data j) → x.data = b.data)
     (sums : left.toNat + n.toNat = had.toNat ∧ holds_.toNat = held.toNat + n.toNat) (slot : w'.slot = w.slot)
     (known : ∀ m ∈ payMetas goal who from_, m.isWritable = true → m.key ∈ keys)

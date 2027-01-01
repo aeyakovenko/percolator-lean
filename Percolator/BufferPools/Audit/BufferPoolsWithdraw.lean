@@ -64,10 +64,11 @@ def potOf : PoolKind → Percolator.Core.Audit.PotPayout.Pot
   | .crossMarginBuffer => .crossMarginBuffer
   | .bankruptcyBuffer => .bankruptcyBuffer
 
-/-- Of the market only this cash is different. -/
+/-- Of the market only this cash is different, and for cross-margin buffer the three words for what of it is new. -/
 def OnlyCashChanges (kind : PoolKind) (old new : Percolator.Rec.Market) : Prop :=
   match kind with
-  | .crossMarginBuffer => new = { old with crossMarginBuffer := new.crossMarginBuffer }
+  | .crossMarginBuffer => new = { old with crossMarginBuffer := new.crossMarginBuffer, newMoney := new.newMoney,
+                                           newNow := new.newNow, newWindow := new.newWindow }
   | .bankruptcyBuffer => new = { old with bankruptcyBuffer := new.bankruptcyBuffer }
 
 /-- `c₁` is what a called program is shown: the pool and the receipt have their new data, of the same length, and

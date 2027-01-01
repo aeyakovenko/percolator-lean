@@ -224,7 +224,7 @@ theorem price_step (small : Small w) (x : Which) (b : Body) (will : IsBody b Rec
     (lim : Audit.Positions.Limits (priceCall small x new).mkt.before)
     (allowed : (priceCall small x new).Allowed)
     (result : let d := priceCall small x new
-      { d.mkt.before with
+      { Audit.Positions.rolled d.mkt.before (Audit.Positions.hourOf d.c) with
         markPrice := d.new, lastOracleSlot := d.c.slot
         fundingOwed := UInt64.ofNat (PREM_ZERO.toNat + d.left).toNat
         kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat

@@ -100,7 +100,7 @@ def live (price slot long short legs crossMarginBuffer lent : UInt64) : Rec.Mark
     minMm := 1, maxStaleness := 100, markPrice := price, lastOracleSlot := slot, premiumEwma := 4611686018427387904, fundingOwed := 4611686018427387904
     kLong := long, kShort := short, oiLong := 1000000000, oiShort := 1000000000, holdersLong := 1000000000
     holdersShort := 1000000000, activeLegs := legs, crossMarginBuffer := crossMarginBuffer, crossMarginLent := lent
-    bankruptcyBuffer := 100000000, rewardAccrued := 2000000, premiumSlot := 1001 }
+    bankruptcyBuffer := 100000000, rewardAccrued := 2000000, premiumSlot := 1001, newWindow := 2 }
 
 theorem market_of (w : World) : marketAt (chain w) market = Rec.Market.readBytes w.market.data :=
   congrArg (fun a : ChainAcct => Rec.Market.readBytes a.data) (holds market_in)

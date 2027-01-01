@@ -57,6 +57,8 @@ theorem example_allowed (kind : Goal) : (example_ kind true).Allowed := by
         | exact ⟨⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩
         | decide +kernel
         | exact List.mem_singleton_self _
+        | exact ⟨by decide +kernel, fun _ => by unfold Call.BufferFits; decide +kernel⟩
+        | exact ⟨by decide +kernel, fun h => by cases h⟩
         | (change metaIsWritable _ _ = true
            decide +kernel)
 

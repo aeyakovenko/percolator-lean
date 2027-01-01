@@ -118,7 +118,10 @@ def keys : List Pubkey := [dex, otherDex, market, second, ann, bob, cleo, vault,
       rewardKey,
   crossMarginBufferShares, bankruptcyBufferShares, saver, matcher, quotes]
 
-def chain (w : World) : Chain := WitnessAuto.mkChain w.slot (allAccounts w)
+/-- The chain of a world. Up to slot 1000 the clock of Solana shows 0, after it two hours: money that was deposited
+    before has waited its hour. -/
+def chain (w : World) : Chain :=
+  WitnessAuto.mkChain w.slot (allAccounts w) (unixTimestamp := if w.slot ≤ 1000 then 0 else 7200)
 
 theorem keys_are (w : World) : (allAccounts w).map (·.key) = keys := rfl
 theorem keys_once : keys.Nodup := by decide +kernel

@@ -165,21 +165,28 @@ theorem payIn_kept {kind : Audit.PayIn.Goal} (d : Audit.PayIn.Call kind) (ok : d
         rw [gained]
       exact dexSame.trans takes.2
     | crossMarginBuffer =>
-      have gained : Rec.Market.readBytes d.goal.new.data = { Rec.Market.readBytes d.goal.old.data with
-          crossMarginBuffer := (Rec.Market.readBytes d.goal.old.data).crossMarginBuffer + d.amount } := got
+      have gained : Rec.Market.readBytes d.goal.new.data = Audit.PayIn.intoBuffer
+          (Proofs.NewMoney.put (Rec.Market.readBytes d.goal.old.data)
+            ((Proofs.NewMoney.of (Rec.Market.readBytes d.goal.old.data)).rolled (Audit.Positions.hourOf d.c)))
+          d.amount := by
+        rw [← Proofs.NewMoney.rolled_eq]
+        exact got
       have rules : OnlyMarketCounters (Rec.Market.readBytes d.goal.old.data)
           (Rec.Market.readBytes d.goal.new.data) := by
         unfold OnlyMarketCounters
         rw [gained]
-      have held : (Rec.Market.readBytes d.goal.old.data).crossMarginBuffer.toNat + d.amount.toNat < 2 ^ 64 := room
+        rfl
+      have held : (Rec.Market.readBytes d.goal.old.data).crossMarginBuffer.toNat + d.amount.toNat < 2 ^ 64 := room.1
       have more : (Rec.Market.readBytes d.goal.old.data).crossMarginBuffer.toNat ≤
           (Rec.Market.readBytes d.goal.new.data).crossMarginBuffer.toNat := by
         rw [gained]
-        change _ ≤ (_ + d.amount).toNat
+        change _ ≤ ((Rec.Market.readBytes d.goal.old.data).crossMarginBuffer + d.amount).toNat
         rw [UInt64.toNat_add, Nat.mod_eq_of_lt held]
         exact Nat.le_add_right ..
       have lent : (Rec.Market.readBytes d.goal.new.data).crossMarginLent =
-          (Rec.Market.readBytes d.goal.old.data).crossMarginLent := by rw [gained]
+          (Rec.Market.readBytes d.goal.old.data).crossMarginLent := by
+        rw [gained]
+        rfl
       refine .market takes.1 after.1 takes.2.1 rules (crossMarginBuffer_more more lent)
     | bankruptcyBuffer =>
       have gained : Rec.Market.readBytes d.goal.new.data = { Rec.Market.readBytes d.goal.old.data with
@@ -212,6 +219,10 @@ theorem potPayout_kept {pot : Audit.PotPayout.Pot} (d : Audit.PotPayout.Call pot
   intro k
   have allowed := Audit.PotPayout.onlyIf.1 pot d ok
   obtain ⟨-, distinct, -, -, -, -, isDex, isMkt, mine, key, signed, named, vaultIs, -⟩ := allowed
+  rw [Audit.PotPayout.market_eq] at mine key named
+  replace mine := (Audit.PotPayout.view_dex ..).symm.trans mine
+  replace key := (Audit.PotPayout.view_key ..).symm.trans key
+  replace named := Audit.PotPayout.view_key pot (Audit.Positions.hourOf d.c) d.mkt.before ▸ named
   obtain ⟨moneyAfter, data, after⟩ := Audit.PotPayout.onlyThisPotPays pot d ok
   obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot d ok
   have moved := Audit.PotPayout.tokensArrive pot d ok
@@ -220,7 +231,7 @@ theorem potPayout_kept {pot : Audit.PotPayout.Pot} (d : Audit.PotPayout.Call pot
     rw [← show d.after.acctOrEmpty d.mkt.key = d.committed.acctOrEmpty d.mkt.key from d.after_survivor ok after.1]
     have same : OnlyMarketCounters d.mkt.before d.mkt.after := by
       unfold OnlyMarketCounters
-      rw [moneyAfter]
+      rw [moneyAfter, Audit.PotPayout.market_eq]
       cases pot <;> rfl
     refine .market isMkt after mine same ?_
     cases pot with
@@ -233,7 +244,7 @@ theorem potPayout_kept {pot : Audit.PotPayout.Pot} (d : Audit.PotPayout.Call pot
     | _ =>
       have kept : d.mkt.after.crossMarginBuffer = d.mkt.before.crossMarginBuffer ∧
           d.mkt.after.crossMarginLent = d.mkt.before.crossMarginLent := by
-        rw [moneyAfter]
+        rw [moneyAfter, Audit.PotPayout.market_eq]
         exact ⟨rfl, rfl⟩
       exact crossMarginBuffer_more (Nat.le_of_eq (congrArg UInt64.toNat kept.1.symm)) kept.2
   by_cases vault : k = d.vault.key

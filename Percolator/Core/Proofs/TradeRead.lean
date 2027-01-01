@@ -21,7 +21,7 @@ open Percolator.Core.Proofs.PortfolioLegs (ceil_same)
 /-! ### How the numbers are read -/
 
 def termsOf (m : Rec.Market) : Impl.TradeStep.Terms :=
-  ⟨⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩, m.tradeFeeBps, m.maxOi,
+  ⟨⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.newMoney, m.status == STATUS_ACTIVE⟩, m.tradeFeeBps, m.maxOi,
     Impl.Funding.top m.fundingCfg m.maxMoveBps,
     Impl.Funding.speed m.fundingCfg (Impl.Funding.top m.fundingCfg m.maxMoveBps), m.lastOracleSlot, m.tradeFeeBps != 0⟩
 def bookOf (m : Rec.Market) : Book :=

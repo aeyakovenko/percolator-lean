@@ -30,7 +30,7 @@ def pays (p : Pool) (paid : UInt64) : Pool :=
 /-- `payGains` pays `paid` exactly under these conditions. -/
 theorem payGains_iff {inPart : Bool} (t : Terms) (p : Pool) (x : Trader) (r : Pool × Trader) :
     (payGains inPart t p x).eval = .ok r ↔ ∃ limit funds paid : UInt64,
-      (bpsFloor (backing p) t.lendBps).eval = .ok limit ∧
+      (bpsFloor (excess (backing p) t.newMoney) t.lendBps).eval = .ok limit ∧
       funds.toNat = p.cash.toNat + min p.crossMarginBuffer.toNat (limit.toNat - p.lent.toNat) ∧
       paid = payable inPart t.active p funds x.unpaid ∧
       paid.toNat - p.cash.toNat ≤ p.crossMarginBuffer.toNat ∧ paid.toNat ≤ p.owed.toNat ∧

@@ -112,6 +112,9 @@ def marketOf (s : Spec) : Rec.Market where
   factorLong := FACTOR_ONE
   factorShort := FACTOR_ONE
   premiumStood := 0
+  newMoney := 0
+  newNow := 0
+  newWindow := 0
 
 def legOf (s : Spec) : Rec.Leg := ⟨1, s.side, 0, 0, s.id, place s, s.units, s.entryK, s.unpaid, 0, 0, s.lock, FACTOR_ONE⟩
 def legWords (o : Nat) (s : Spec) : List (Nat × UInt64) :=

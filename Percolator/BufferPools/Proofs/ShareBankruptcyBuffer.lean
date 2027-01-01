@@ -248,7 +248,11 @@ theorem backing_cash {p : Pool} {kind : PoolKind} (byte : p.poolKind = 0 ↔ kin
   cases kind
   · simp only [byte.mpr rfl, ite_true]
     have new : marketAt c' p.market =
-        { marketAt c p.market with crossMarginBuffer := (marketAt c' p.market).crossMarginBuffer } := only
+        { marketAt c p.market with
+          crossMarginBuffer := (marketAt c' p.market).crossMarginBuffer
+          newMoney := (marketAt c' p.market).newMoney
+          newNow := (marketAt c' p.market).newNow
+          newWindow := (marketAt c' p.market).newWindow } := only
     have same : (marketAt c' p.market).crossMarginLent = (marketAt c p.market).crossMarginLent :=
       (congrArg Rec.Market.crossMarginLent new).trans rfl
     exact ⟨rfl, congrArg (fun x : UInt64 => (marketAt c' p.market).crossMarginBuffer.toNat + x.toNat) same, rfl, rfl⟩

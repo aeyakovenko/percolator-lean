@@ -23,7 +23,7 @@ theorem potPayout_step {pot : Pot} (d : Call pot) (ok : d.ok) : Step d.pid d.c d
     rw [there]
     change OnlyMarketCounters d.mkt.before d.mkt.after
     unfold OnlyMarketCounters
-    rw [pays]
+    rw [pays, market_eq]
     cases pot <;> rfl
   · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out ⊢
     exact ⟨out.1, out.2.2, out.2.1⟩

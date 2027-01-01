@@ -65,7 +65,7 @@ structure CoreOps : Prop where
   /-- 2 -/
   createMarket (now : UInt64) : (Core.Impl.CreateMarket.create now).IgnoresBehind
   /-- 4 -/
-  updateOracle (now : UInt64) : (Core.Impl.NewPrice.newPrice now).IgnoresBehind
+  updateOracle (now : LeanSVM.Verify.Handler.ClockNow) : (Core.Impl.NewPrice.newPrice now).IgnoresBehind
   /-- 5 -/
   initPortfolio (now : UInt64) : (Core.Impl.NewPortfolio.init now).IgnoresBehind
   /-- 6 -/
@@ -73,9 +73,9 @@ structure CoreOps : Prop where
   /-- 7 -/
   withdrawCollateral (now : UInt64) : (Core.Impl.Withdraw.withdraw now).IgnoresBehind
   /-- 8 -/
-  depositCrossMarginBuffer (now : UInt64) : (Core.Impl.Deposit.crossMarginBuffer now).IgnoresBehind
+  depositCrossMarginBuffer (now : LeanSVM.Verify.Handler.ClockNow) : (Core.Impl.Deposit.crossMarginBuffer now).IgnoresBehind
   /-- 9 -/
-  withdrawCrossMarginBuffer (now : UInt64) : (Core.Impl.PotPayout.crossMarginBuffer now).IgnoresBehind
+  withdrawCrossMarginBuffer (now : LeanSVM.Verify.Handler.ClockNow) : (Core.Impl.PotPayout.crossMarginBuffer now).IgnoresBehind
   /-- 13 -/
   clearDeadLeg (now : UInt64) : (Core.Impl.ClearPosition.clear now).IgnoresBehind
   /-- 14 -/
@@ -105,7 +105,7 @@ theorem coreOps : CoreOps where
   updateOracle := fun now => (Core.Impl.NewPrice.newPrice now).behind_ignored (Core.Audit.Cranks.price_bounded now)
   initPortfolio := fun now => (Core.Impl.NewPortfolio.init now).behind_ignored (Core.Audit.Cranks.init_bounded now)
   depositCollateral :=
-    fun now => (Core.Impl.Deposit.collateral now).behind_ignored (Core.Audit.PayIn.bounded .portfolio now)
+    fun now => (Core.Impl.Deposit.collateral now).behind_ignored (Core.Audit.PayIn.bounded .portfolio ⟨now, 0⟩)
   withdrawCollateral := fun now => (Core.Impl.Withdraw.withdraw now).behind_ignored (Core.Proofs.Withdraw.bounded now)
   depositCrossMarginBuffer :=
     fun now => (Core.Impl.Deposit.crossMarginBuffer now).behind_ignored (Core.Audit.PayIn.bounded .crossMarginBuffer
@@ -120,14 +120,14 @@ theorem coreOps : CoreOps where
   claimResolved := fun now => (Core.Impl.Claim.claim now).behind_ignored (Core.Audit.Resolve.claim_bounded now)
   closeAccount :=
     fun now => (Core.Impl.ClosePortfolio.closePortfolio now).behind_ignored (Core.Audit.OwnerOps.portfolio_bounded now)
-  claimReward := fun now => (Core.Impl.ClaimReward.claim now).behind_ignored (Core.Audit.PotPayout.bounded .reward now)
+  claimReward := fun now => (Core.Impl.ClaimReward.claim now).behind_ignored (Core.Audit.PotPayout.bounded .reward ⟨now, 0⟩)
   setPortfolioMatcher :=
     fun now => (Core.Impl.SetMatcher.setMatcher now).behind_ignored (Core.Audit.OwnerOps.matcher_bounded now)
   depositBankruptcyBuffer := fun now => (Core.Impl.Deposit.bankruptcyBuffer now).behind_ignored
-      (Core.Audit.PayIn.bounded .bankruptcyBuffer now)
+      (Core.Audit.PayIn.bounded .bankruptcyBuffer ⟨now, 0⟩)
   withdrawBankruptcyBuffer :=
     fun now => (Core.Impl.PotPayout.bankruptcyBuffer now).behind_ignored (Core.Audit.PotPayout.bounded .bankruptcyBuffer
-        now)
+        ⟨now, 0⟩)
   closeMarket :=
     fun now => (Core.Impl.CloseMarket.closeMarket now).behind_ignored (Core.Audit.OwnerOps.market_bounded now)
 

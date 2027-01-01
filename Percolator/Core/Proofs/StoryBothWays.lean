@@ -17,13 +17,13 @@ open Percolator.Core.Proofs.Story
 
 /-- Op 4: the price of the second market is 0.95. -/
 def apart : World := { risen with
-    second := marketOf 2 [(280, 950000), (288, 1020), (296, 4611686018427387904), (304, 4611686027927387904),
+    second := marketOf 2 [(512, 2), (280, 950000), (288, 1020), (296, 4611686018427387904), (304, 4611686027927387904),
       (312, 4611686008927387904), (320, 10000000), (328, 10000000), (336, 10000000), (344, 10000000), (352, 2),
       (400, 20000), (440, 1011)] }
 
 theorem small_risen : Small risen := small_of (by decide +kernel)
 
-theorem apart_record : repriced 1020 950000 4611686018427387904 4611686027927387904 4611686008927387904
+theorem apart_record : repriced (Audit.Positions.hourOf (chain risen)) 1020 950000 4611686018427387904 4611686027927387904 4611686008927387904
     (Rec.Market.readBytes risen.second.data) = Rec.Market.readBytes apart.second.data := by
   simp only [apart, risen, idle, crossed, marketOf, marketWith, poolWords]
   rw [market_read, market_read]

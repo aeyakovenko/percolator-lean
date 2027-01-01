@@ -86,7 +86,7 @@ def once : World := { bankruptcyBacked with
       (40, 15478295245594853938)] 1199999000
     market := marketOf 1 [
       (288, 1000), (296, 4611686018427387904), (304, 4611686018427387904), (312, 4611686018427387904),
-      (368, 1200000000), (392, 100000000)]
+      (368, 1200000000), (392, 100000000), (496, 1200000000), (504, 1200000000)]
     vault := tokensOf vault 4910000000
     poolHas := 3700000000 }
 
@@ -311,33 +311,21 @@ theorem first_leaves (d : Audit.Withdraw .crossMarginBuffer) (ok : d.ok) (deploy
         Percolator.Rec.Market.marker := by
       refine ⟨?_, is.1, is.2.1, is.2.2.1⟩
       rw [owner.2, mktOld]; decide
-    have cash := arrives.2.1
-    have rest := arrives.2.2.1
-    rw [kMkt] at cash rest
-    change _ + d.payout = d.cash at cash
-    have c : d.cash = 1600000000 := by
-      change cashIn .crossMarginBuffer (Percolator.Rec.Market.readBytes d.mkt.old.data) = _
-      rw [mktOld]; decide +kernel
-    rw [payout, c] at cash
     have same := Core.Proofs.Committed.shell d market
     have was : d.c.acctOrEmpty market = bankruptcyBacked.market.at_ market := old _ _ market_in rfl
     rw [was] at same
     have bytes : (d.committed.acctOrEmpty market).data = once.market.data := by
       refine market_is record ⟨by decide +kernel, by decide +kernel⟩ ?_
-      change OnlyCashChanges .crossMarginBuffer d.mkt.before (Percolator.Core.Audit.marketAt d.committed market) at rest
       change Percolator.Core.Audit.marketAt d.committed market = _
-      have before_ : d.mkt.before = Percolator.Rec.Market.readBytes bankruptcyBacked.market.data := by
-        change Percolator.Rec.Market.readBytes d.mkt.old.data = _
-        rw [mktOld]
+      have got := WithdrawArrives.marketGets d ok deployed
+      rw [kMkt] at got
+      have hour : Percolator.Core.Audit.Positions.hourOf d.c = 0 := by rw [from_]; decide +kernel
+      have before_ : Percolator.Core.Audit.marketAt d.c market =
+          Percolator.Rec.Market.readBytes bankruptcyBacked.market.data := by
+        change Percolator.Rec.Market.readBytes (d.c.acctOrEmpty market).data = _
+        rw [was]
         rfl
-      rw [before_] at rest
-      have now : (Percolator.Core.Audit.marketAt d.committed market).crossMarginBuffer = 1200000000 := by
-        refine UInt64.toNat_inj.mp ?_
-        have b : (1200000000 : UInt64).toNat = 1200000000 := by decide
-        change (Percolator.Core.Audit.marketAt d.committed market).crossMarginBuffer.toNat + _ = _ at cash
-        omega
-      rw [rest.trans (congrArg (fun n => { Percolator.Rec.Market.readBytes bankruptcyBacked.market.data with
-        crossMarginBuffer := n }) now)]
+      rw [got, hour, before_, payout]
       change _ = Percolator.Rec.Market.readBytes once.market.data
       simp only [once, bankruptcyBacked, marketOf, marketWith, poolWords]
       rw [market_read, market_read]

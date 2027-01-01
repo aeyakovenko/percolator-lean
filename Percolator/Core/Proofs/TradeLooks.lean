@@ -29,30 +29,36 @@ open Percolator.Core.Proofs.CreditSafe (fundsNat shareNat)
 theorem poolFunds_works {t : Impl.Settle.Terms} {p : Impl.Settle.Pool} (bps : t.lendBps.toNat ≤ 10000)
     (money : p.crossMarginBuffer.toNat + p.cash.toNat < 2 ^ 64) :
     ∃ funds, (Impl.Settle.poolFunds t p).eval = .ok funds ∧ funds.toNat = fundsNat t p := by
-  have small : (TradeBook.backing p).toNat * t.lendBps.toNat / 10000 < 2 ^ 64 := by
-    have := (TradeBook.backing p).toNat_lt
-    have := Nat.mul_le_mul_left (TradeBook.backing p).toNat bps
+  generalize hx : Impl.Settle.excess (TradeBook.backing p) t.newMoney = x
+  have small : x.toNat * t.lendBps.toNat / 10000 < 2 ^ 64 := by
+    have := x.toNat_lt
+    have := Nat.mul_le_mul_left x.toNat bps
     omega
-  have hq := (bpsFloor_eval_ok_iff (TradeBook.backing p) t.lendBps _).mpr ⟨small, rfl, UInt64.toNat_ofNat_of_lt' small⟩
+  have hq := (bpsFloor_eval_ok_iff x t.lendBps _).mpr ⟨small, rfl, UInt64.toNat_ofNat_of_lt' small⟩
   have ql := UInt64.toNat_ofNat_of_lt' small
-  generalize UInt64.ofNat ((TradeBook.backing p).toNat * t.lendBps.toNat / 10000) = l at hq ql
+  generalize UInt64.ofNat (x.toNat * t.lendBps.toNat / 10000) = l at hq ql
   have i := Settle.least_toNat p.crossMarginBuffer (Impl.Settle.excess l p.lent)
   rw [Settle.excess_toNat] at i
   have f := Settle.add_toNat (a := p.cash) (b :=
       Impl.Settle.least p.crossMarginBuffer (Impl.Settle.excess l p.lent)) (by omega)
   refine ⟨_, ?_, f.trans ?_⟩
   · simp only [Impl.Settle.poolFunds, Scalar.eval_ok_bind]
+    rw [show Impl.Settle.excess (p.crossMarginBuffer + Impl.Settle.least p.lent (Impl.Settle.most - p.crossMarginBuffer))
+      t.newMoney = x from hx]
     exact ⟨l, hq, (checkedAdd_eval_ok_iff ..).mpr ⟨by omega, rfl, f⟩⟩
-  · rw [i, ql, TradeBook.backing_toNat]
+  · rw [i, ql, ← hx, Settle.excess_toNat, TradeBook.backing_toNat]
     rfl
 
 /-- The terms that the first pass uses for the money of the market `d`. -/
 def lends (d : ByteArray) : Impl.Settle.Terms :=
-  ⟨0, 0, 0, 0, (marketAsk.eval d).word0 >>> 48, isActive (marketAsk.eval d).word0⟩
+  ⟨0, 0, 0, 0, (marketAsk.eval d).word0 >>> 48, (Rec.Market.readBytes d).newMoney,
+    isActive (marketAsk.eval d).word0⟩
 
 theorem lends_is (d : ByteArray) : lends d =
-    ⟨0, 0, 0, 0, (Rec.Market.readBytes d).maxFrontBps.toUInt64, (Rec.Market.readBytes d).status == STATUS_ACTIVE⟩ := by
-  change (⟨0, 0, 0, 0, byteArrayReadU64 d 0 >>> 48, isActive (byteArrayReadU64 d 0)⟩ : Impl.Settle.Terms) = _
+    ⟨0, 0, 0, 0, (Rec.Market.readBytes d).maxFrontBps.toUInt64, (Rec.Market.readBytes d).newMoney,
+      (Rec.Market.readBytes d).status == STATUS_ACTIVE⟩ := by
+  change (⟨0, 0, 0, 0, byteArrayReadU64 d 0 >>> 48, (Rec.Market.readBytes d).newMoney,
+    isActive (byteArrayReadU64 d 0)⟩ : Impl.Settle.Terms) = _
   rw [TradeViews.active_is, TradeViews.top_of]
   rfl
 
@@ -65,7 +71,7 @@ theorem funds_works : ∃ funds, (Impl.Settle.poolFunds (lends d) (bookOf (Rec.M
   have lend := (limits_of limits).bps.2.2
   rw [lends_is]
   obtain ⟨v, ok, is⟩ := poolFunds_works (t := ⟨0, 0, 0, 0, (Rec.Market.readBytes d).maxFrontBps.toUInt64,
-    (Rec.Market.readBytes d).status == STATUS_ACTIVE⟩) (p := (bookOf (Rec.Market.readBytes d)).pool) lend money
+    (Rec.Market.readBytes d).newMoney, (Rec.Market.readBytes d).status == STATUS_ACTIVE⟩) (p := (bookOf (Rec.Market.readBytes d)).pool) lend money
   exact ⟨v, ok, is⟩
 
 /-- The credit of a gain can be computed. -/
@@ -121,7 +127,7 @@ theorem upToDate_of {d : ByteArray} (limits : Limits (Rec.Market.readBytes d)) {
         rfl
   let t : Impl.Settle.Terms := { mark := (marketAsk.eval d).mark, imBps := (marketAsk.eval d).imBps
                                  mmBps := (marketAsk.eval d).mmBps, minMargin := (marketAsk.eval d).minMargin
-                                 lendBps := 0, active := true }
+                                 lendBps := 0, newMoney := 0, active := true }
   have small : s.contracts.toNat ≤ 10 ^ 13 ∧ s.contracts.toNat * t.mark.toNat ≤ 10 ^ 23 ∧
       (y.long + y.short).toNat ≤ s.units.toNat := by
     rcases which with ⟨e, rfl⟩ | rfl

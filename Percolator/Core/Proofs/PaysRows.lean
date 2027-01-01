@@ -326,19 +326,20 @@ theorem deposit_pays (kind : Audit.PayIn.Goal) : PaysOpStep kind.op :=
       cases kind with
       | portfolio => exact (no_market is takes.1.2.2.1 (by decide)).elim
       | crossMarginBuffer =>
-        have gained : marketAt d.after call.goal.key = { marketAt d.c call.goal.key with
-            crossMarginBuffer := (marketAt d.c call.goal.key).crossMarginBuffer + call.amount } := got
-        have room : (marketAt d.c call.goal.key).crossMarginBuffer.toNat + call.amount.toNat < 2 ^ 64 := fits
-        refine kept_le ok is after.1.2.1 after.1.2.2.1 after.1.2.2.2 (by rw [gained]) ?_
+        have gained : marketAt d.after call.goal.key = Audit.PayIn.intoBuffer
+            (rolled (marketAt d.c call.goal.key) (hourOf d.c)) call.amount := got
+        have room : (marketAt d.c call.goal.key).crossMarginBuffer.toNat + call.amount.toNat < 2 ^ 64 := fits.1
+        rw [Percolator.Core.Proofs.NewMoney.rolled_eq] at gained
+        refine kept_le ok is after.1.2.1 after.1.2.2.1 after.1.2.2.2 (by rw [gained]; rfl) ?_
         rw [gained]
         unfold pots
-        dsimp only
+        dsimp only [Audit.PayIn.intoBuffer, Percolator.Core.Proofs.NewMoney.put]
         rw [UInt64.toNat_add, Nat.mod_eq_of_lt room]
         omega
       | bankruptcyBuffer =>
         have gained : marketAt d.after call.goal.key = { marketAt d.c call.goal.key with
             bankruptcyBuffer := (marketAt d.c call.goal.key).bankruptcyBuffer + call.amount } := got
-        have room : (marketAt d.c call.goal.key).bankruptcyBuffer.toNat + call.amount.toNat < 2 ^ 64 := fits
+        have room : (marketAt d.c call.goal.key).bankruptcyBuffer.toNat + call.amount.toNat < 2 ^ 64 := fits.1
         refine kept_le ok is after.1.2.1 after.1.2.2.1 after.1.2.2.2 (by rw [gained]) ?_
         rw [gained]
         unfold pots
@@ -377,7 +378,9 @@ theorem potPayout_pays (pot : Audit.PotPayout.Pot) : PaysOpStep pot.op :=
       rw [first]
       cases pot with
       | crossMarginBuffer =>
-        have named : (marketAt d.c call.mkt.key).crossMarginBufferAuth = call.auth.key := key
+        have named : (marketAt d.c call.mkt.key).crossMarginBufferAuth = call.auth.key := by
+          have seen : (rolled (marketAt d.c call.mkt.key) (hourOf d.c)).crossMarginBufferAuth = call.auth.key := key
+          rwa [Percolator.Core.Proofs.NewMoney.rolled_eq] at seen
         refine .inr (.inl ?_)
         rw [named]
         exact signed

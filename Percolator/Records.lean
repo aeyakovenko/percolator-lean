@@ -75,6 +75,9 @@ svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | factorLong      : u64    @ 472
   | factorShort     : u64    @ 480
   | premiumStood    : u64    @ 488
+  | newMoney        : u64    @ 496
+  | newNow          : u64    @ 504
+  | newWindow       : u64    @ 512
 
 /-- The header of a portfolio. The places for positions follow it. `bankrupt` is 1 once Op 12 closed a
     position; money that the owner moves clears it. -/

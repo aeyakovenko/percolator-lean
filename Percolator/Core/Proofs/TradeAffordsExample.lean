@@ -13,7 +13,7 @@ open Percolator.Core.Impl.TradeMoney (Split.charged)
 open Percolator.Core.Proofs.TradeWorks Percolator.Core.Proofs.TradeReduces Percolator.Core.Proofs.TradeAffords
 
 def terms : Terms :=
-  { mark := 1_000_000, imBps := 1000, mmBps := 500, minMargin := 1000, lendBps := 5000, active := true,
+  { mark := 1_000_000, imBps := 1000, mmBps := 500, minMargin := 1000, lendBps := 5000, newMoney := 0, active := true,
     feeBps := 10, maxContracts := 1_000_000_000_000, premTop := 50_000_000_000, premSpeed := 0, lastSlot := 0,
     premium := true }
 

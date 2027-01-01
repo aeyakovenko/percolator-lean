@@ -71,8 +71,18 @@ theorem run_floor {metas : List TxAccMeta} {sg : List Pubkey} {data : ByteArray}
     unfold crossMarginTotal at sum
     exact .inl (by omega)
   have dex := (reached_sane opsStep reached).1.markets _ _ is.1
-  have cap := Core.Proofs.Lend.lendsOnlyUpToTheLimit core p.dex p.market a b _ ⟨reached, dex.1.1, run⟩ is.1 still.1 more
-  exact .inr ⟨live, within _ _ _ _ cap⟩
+  have cap := Core.Proofs.Lend.lendsOnlyOnOldMoney core p.dex p.market a b _ ⟨reached, dex.1.1, run⟩ is.1 still.1 more
+  have rules := Core.Proofs.Never.rulesStay.1 core p.dex p.market a b reached is.1
+    ⟨[_], .entry run (.nil _)⟩ still.1 (still.2.1.trans is.2.1.symm)
+  have bps : (marketAt b p.market).maxFrontBps = (marketAt a p.market).maxFrontBps :=
+    (congrArg Rec.Market.maxFrontBps rules :)
+  have total : crossMarginTotal (marketAt a p.market) ≤ crossMarginTotal (marketAt b p.market) := by omega
+  refine .inr ⟨live, within _ _ Core.Audit.Positions.most _ (Nat.le_trans cap ?_)⟩
+  rw [← bps]
+  refine Nat.div_le_div_right (Nat.mul_le_mul_right _ ?_)
+  unfold Core.Audit.Positions.counted Core.Audit.Positions.inBuffer
+  unfold crossMarginTotal at total
+  omega
 
 /-- Compared with `x`: the cash has not fallen, or the part that may not be lent is there. -/
 def Above (core : Deployment) (p : Pool) (k : Pubkey) (x a : Chain) : Prop :=

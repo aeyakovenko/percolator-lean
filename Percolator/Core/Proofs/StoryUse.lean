@@ -104,7 +104,7 @@ example : True := by
 example : True := by
   obtain ⟨_, next, is, now, more⟩ := shown7
   have := MarketEach.aMarketStaysUntilItHasEnded _ _ _ _ _ _ next is
-  have := Lend.lendsOnlyUpToTheLimit _ _ _ _ _ _ next is now more
+  have := Lend.lendsOnlyOnOldMoney _ _ _ _ _ _ next is now more
   trivial
 
 /-- 3 -/

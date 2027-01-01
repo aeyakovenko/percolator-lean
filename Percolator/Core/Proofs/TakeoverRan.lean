@@ -257,7 +257,7 @@ theorem credit_is (d : ByteArray) {u cr : UInt64}
         (TradeDone.bookOf (Rec.Market.readBytes d)).pool u := by
     change Impl.Settle.credit
       { mark := 0, imBps := 0, mmBps := 0, minMargin := 0, lendBps := byteArrayReadU64 d 0 >>> 48,
-        active := Impl.TradeRecords.isActive (byteArrayReadU64 d 0) }
+        newMoney := (Rec.Market.readBytes d).newMoney, active := Impl.TradeRecords.isActive (byteArrayReadU64 d 0) }
       ⟨(Rec.Market.readBytes d).realizedPool, (Rec.Market.readBytes d).crossMarginBuffer,
         (Rec.Market.readBytes d).totalPosPnl, (Rec.Market.readBytes d).crossMarginLent⟩ u = _
     rw [a, l]
@@ -881,11 +881,11 @@ theorem payable_is (d : ByteArray) {money : UInt64}
 /-- The funds that `noPayableGain` computes. -/
 theorem funds_is (d : ByteArray) {money : UInt64}
     (funds_ : (Impl.Settle.poolFunds ⟨0, 0, 0, 0, byteArrayReadU64 d 0 >>> 48,
-      Impl.TradeRecords.isActive (byteArrayReadU64 d 0)⟩ (TradeDone.bookOf (Rec.Market.readBytes d)).pool).eval =
+      (Rec.Market.readBytes d).newMoney, Impl.TradeRecords.isActive (byteArrayReadU64 d 0)⟩ (TradeDone.bookOf (Rec.Market.readBytes d)).pool).eval =
       .ok money) : money.toNat = Positions.funds (Rec.Market.readBytes d) := by
   have l := TradeViews.top_of d 0
   rw [TradeDone.poolFunds_toNat funds_]
-  unfold Proofs.CreditSafe.fundsNat Positions.funds Positions.most
+  unfold Proofs.CreditSafe.fundsNat Positions.funds Positions.counted Positions.inBuffer Positions.most
   dsimp only [TradeDone.bookOf]
   rw [l, UInt16.toNat_toUInt64]
   rfl
@@ -899,7 +899,7 @@ theorem unpayable (d : ByteArray) {a b : UInt64}
   simp only [Scalar.eval_ok_bind, Scalar.eval_ok_require] at ran
   obtain ⟨money, funds_, paid⟩ := ran
   change (Impl.Settle.poolFunds ⟨0, 0, 0, 0, byteArrayReadU64 d 0 >>> 48,
-    Impl.TradeRecords.isActive (byteArrayReadU64 d 0)⟩ (TradeDone.bookOf (Rec.Market.readBytes d)).pool).eval =
+    (Rec.Market.readBytes d).newMoney, Impl.TradeRecords.isActive (byteArrayReadU64 d 0)⟩ (TradeDone.bookOf (Rec.Market.readBytes d)).pool).eval =
       .ok money at funds_
   change (Impl.Settle.payable true (Impl.TradeRecords.isActive (byteArrayReadU64 d 0))
       (TradeDone.bookOf (Rec.Market.readBytes d)).pool money a |||

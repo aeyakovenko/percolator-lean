@@ -25,7 +25,7 @@ open Percolator.Core.Proofs.CreditSafe (fundsNat shareNat)
 theorem ask_eval (d : ByteArray) : let m := Rec.Market.readBytes d
     marketAsk.eval d = ⟨m.marketId, ⟨m.kLong, m.oiLong, m.holdersLong⟩, ⟨m.kShort, m.oiShort, m.holdersShort⟩,
       m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent, m.markPrice, m.imBps, m.mmBps, m.minMm,
-      byteArrayReadU64 d 0, m.lastOracleSlot, m.maxStaleness⟩ := rfl
+      byteArrayReadU64 d 0, m.lastOracleSlot, m.maxStaleness, m.newMoney⟩ := rfl
 
 /-! ### Up to date -/
 
@@ -114,8 +114,8 @@ theorem funds_eq {t : Settle.Terms} {p : Settle.Pool} {money : UInt64}
   obtain ⟨-, -, e⟩ := (bpsFloor_eval_ok_iff ..).mp h1
   have sum := (checkedAdd_exact h2).2.2
   rw [sum, Proofs.Settle.least_toNat, Proofs.Settle.excess_toNat, e]
-  change _ + min _ ((Proofs.TradeBook.backing p).toNat * _ / _ - _) = _
-  rw [Proofs.TradeBook.backing_toNat]
+  change _ + min _ ((Settle.excess (Proofs.TradeBook.backing p) t.newMoney).toNat * _ / _ - _) = _
+  rw [Proofs.Settle.excess_toNat, Proofs.TradeBook.backing_toNat]
   rfl
 
 theorem credit_ok {d : ByteArray} {u c : UInt64} (ok : (creditOf (marketAsk.eval d) u).eval = .ok c) :
@@ -131,7 +131,7 @@ theorem credit_ok {d : ByteArray} {u c : UInt64} (ok : (creditOf (marketAsk.eval
   rw [e, ask_eval]
   dsimp only
   rw [active, top]
-  unfold share shareNat fundsNat funds Positions.most
+  unfold share shareNat fundsNat funds counted inBuffer Positions.most
   dsimp only
   rw [UInt16.toNat_toUInt64]
   by_cases a : (Rec.Market.readBytes d).status = STATUS_ACTIVE

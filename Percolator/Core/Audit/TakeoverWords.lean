@@ -39,7 +39,8 @@ def held : Nat := contracts h.x h.m
 The two numbers `smallest` and `enough` come from the program's own calculation. -/
 
 def terms : TradeStep.Terms := {
-  mark := h.m.markPrice, imBps := h.m.imBps, mmBps := h.m.mmBps, minMargin := h.m.minMm, lendBps := 0, active := true
+  mark := h.m.markPrice, imBps := h.m.imBps, mmBps := h.m.mmBps, minMargin := h.m.minMm, lendBps := 0, newMoney := 0
+  active := true
   feeBps := 0, maxContracts := 0, premTop := 0, premSpeed := 0, lastSlot := 0, premium := false }
 def side : Settle.Side := ⟨0, sideContracts h.x h.m, sideFactor h.x h.m⟩
 def number (n : Query.Scalar UInt64) : Nat := match n.eval with

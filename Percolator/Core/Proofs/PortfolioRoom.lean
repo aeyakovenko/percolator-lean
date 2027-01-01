@@ -208,7 +208,7 @@ theorem payGains_fits {inPart : Bool} {t : Terms} {p : Pool} {x : Trader} (owed 
   have l := least_toNat p.lent (most - p.crossMarginBuffer)
   have a := add_toNat (a := p.crossMarginBuffer) (b := least p.lent (most - p.crossMarginBuffer)) (by omega)
   simp only [payGains, Impl.Settle.poolFunds, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
-  generalize p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer) = all at *
+  generalize excess (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)) t.newMoney = all at *
   have small : all.toNat * t.lendBps.toNat / 10000 < 2 ^ 64 := by
     refine Nat.lt_of_le_of_lt (Nat.div_le_of_le_mul ?_) all.toNat_lt
     rw [Nat.mul_comm]

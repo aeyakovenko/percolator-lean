@@ -73,7 +73,7 @@ structure Seen where
     remShort := 0
     rewardAccrued := 0, crossMarginLent := 0, bankruptcyBuffer := 0, windDownSlot := 0,
     minBankruptcyBufferBps := t.minBankruptcyBufferBps
-    factorLong := FACTOR_ONE, factorShort := FACTOR_ONE, premiumStood := 0 }
+    factorLong := FACTOR_ONE, factorShort := FACTOR_ONE, premiumStood := 0, newMoney := 0, newNow := 0, newWindow := 0 }
 
 /-- The market account exists already: it belongs to this program, was never used, and signs. -/
 @[inline] def unused : AccountSpec (Fin Create.count) where

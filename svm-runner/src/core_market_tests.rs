@@ -132,6 +132,7 @@ fn cross_margin_buffer_lends_to_a_winner() {
     let mut w = World::new();
     let btc = w.market_with(&Terms { max_front_bps: 5_000, ..w.terms() });
     w.donate(DEPOSIT_CROSS_MARGIN_BUFFER, btc, 80 * U);
+    w.hours(2);
     w.donate(DEPOSIT_BANKRUPTCY_BUFFER, btc, 50 * U);
     let (ann, bob) = (w.owner(40 * U), w.owner(200 * U));
     w.trade(btc, &ann, &bob, 4 * U).unwrap();
@@ -162,6 +163,10 @@ fn cross_margin_buffer_stays_for_a_gain() {
     w.refresh(bob.pfl); // Ann has not paid: the market owes Bob $48
     assert_eq!(w.of_market(btc, "totalPosPnl"), 48 * U);
     w.donate(DEPOSIT_CROSS_MARGIN_BUFFER, btc, 200 * U);
+    // the money is old, and the next price moves the market's hours on
+    w.hours(2);
+    w.prices_without_keeper(&[(btc, 88 * U + 1_000)]);
+    w.prices_without_keeper(&[(btc, 88 * U)]);
     // half of the cross-margin buffer can be lent, so $96 stay for the $48
     let tok = create_tok_acc(&mut w.svm, &w.mint, &cross_margin_funder.pubkey(), 0);
     let take = |w: &World, amount| w.pay_ix(WITHDRAW_CROSS_MARGIN_BUFFER, btc, cross_margin_funder.pubkey(), tok,

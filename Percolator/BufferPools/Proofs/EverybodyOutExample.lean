@@ -74,14 +74,15 @@ def before : Chain := put (chain bankruptcyBacked) blankAcct
 def paidW : World := { bankruptcyBacked with
     market := Percolator.Core.Proofs.Story.marketOf 1 [
       (288, 1000), (296, 4611686018427387904), (304, 4611686018427387904), (312, 4611686018427387904),
-      (368, 2100000000), (392, 100000000)]
+      (368, 2100000000), (392, 100000000), (496, 2100000000), (504, 2100000000)]
     vault := tokensOf vault 5810000000
     cleoHas := 2500000000 }
 
 theorem small_bankruptcyBacked' : Small bankruptcyBacked := small_of (by decide +kernel)
 theorem small_paid : Small paidW := small_of (by decide +kernel)
 
-theorem paid_record : moreCrossMarginBuffer 500000000 (Percolator.Rec.Market.readBytes bankruptcyBacked.market.data) =
+theorem paid_record : moreCrossMarginBuffer 500000000 (Percolator.Core.Audit.Positions.hourOf (chain bankruptcyBacked))
+      (Percolator.Rec.Market.readBytes bankruptcyBacked.market.data) =
     Percolator.Rec.Market.readBytes paidW.market.data := by
   simp only [paidW, bankruptcyBacked, bankruptcyBufferShared, crossMarginBacked, Percolator.Core.Proofs.Story.marketOf,
       marketWith]
@@ -262,7 +263,7 @@ theorem after_at (k : Pubkey) : after.accts k =
 /-- What Core changed, the deposit leaves as Core left it. -/
 theorem same_core : ∀ k ∈ [dex, market, cleoTokens, vault],
     pays'.committed.acctOrEmpty k = (chain paidW).acctOrEmpty k := by
-  obtain ⟨-, moved, cash, rest⟩ := DepositArrives.moneyArrives pays' ok' real'.deployed
+  obtain ⟨-, moved, -, -⟩ := DepositArrives.moneyArrives pays' ok' real'.deployed
   change Transferred _ _ _ cleoTokens vault cleoKey _ at moved
   have source : pays'.c.acctOrEmpty cleoTokens = (tokensOf cleoKey 3000000000).at_ cleoTokens :=
     (old_at cleoTokens (by decide)).trans (holds (w := bankruptcyBacked) cleoTokens_in)
@@ -297,21 +298,16 @@ theorem same_core : ∀ k ∈ [dex, market, cleoTokens, vault],
     refine market_is ⟨?_, is.1, is.2.1, is.2.2.1⟩ ⟨by decide +kernel, by decide +kernel⟩ ?_
     · rw [lamports]
       decide
-    have before_ : pays'.mkt.before = Percolator.Rec.Market.readBytes bankruptcyBacked.market.data :=
-      congrArg (fun a : ChainAcct => Percolator.Rec.Market.readBytes a.data) was
-    unfold Deposit.cash at cash
-    rw [kind_] at rest cash
-    rw [before_] at rest cash
-    rw [amount_] at cash
-    change _ = { Percolator.Rec.Market.readBytes bankruptcyBacked.market.data with
-      crossMarginBuffer := (Percolator.Core.Audit.marketAt pays'.committed market).crossMarginBuffer } at rest
-    have more : (Percolator.Core.Audit.marketAt pays'.committed market).crossMarginBuffer =
-        (Percolator.Rec.Market.readBytes bankruptcyBacked.market.data).crossMarginBuffer + 500000000 := by
-      refine UInt64.toNat_inj.mp (Eq.trans cash ?_)
-      decide +kernel
-    exact (rest.trans (congrArg (fun n => { Percolator.Rec.Market.readBytes bankruptcyBacked.market.data with
-        crossMarginBuffer := n })
-      more)).trans paid_record
+    have got := DepositArrives.marketGets pays' ok' real'.deployed
+    rw [kind_] at got
+    have asked_ : byteArrayReadU64 pays'.ix 1 = 500000000 := by decide +kernel
+    have hour : Percolator.Core.Audit.Positions.hourOf pays'.c =
+        Percolator.Core.Audit.Positions.hourOf (chain bankruptcyBacked) := by decide +kernel
+    change Percolator.Rec.Market.readBytes _ = Percolator.Core.Audit.PayIn.intoBuffer
+      (Percolator.Core.Audit.Positions.rolled (Percolator.Rec.Market.readBytes pays'.mkt.old.data) _) _ at got
+    have mktOld : pays'.mkt.old = bankruptcyBacked.market.at_ market := was
+    rw [mktOld, asked_, hour] at got
+    exact got.trans paid_record
   intro k member
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl | rfl | rfl

@@ -10,31 +10,31 @@ namespace Percolator.Core.Proofs.Story
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit
 open Percolator.Core.Audit.PayIn
 
-theorem paid_portfolio {n : UInt64} {o b : Body} (will : IsBody b Rec.Portfolio.accountSize Rec.Portfolio.marker)
+theorem paid_portfolio {n hour : UInt64} {o b : Body} (will : IsBody b Rec.Portfolio.accountSize Rec.Portfolio.marker)
     (record : { Rec.Portfolio.readBytes o.data with
       capital := (Rec.Portfolio.readBytes o.data).capital + n, bankrupt := 0 } =
       Rec.Portfolio.readBytes b.data)
     (places : ∀ j < 8, positionIn o.data j = positionIn b.data j) (x : ChainAcct)
-    (got : Goal.portfolio.Got o.data x.data n) (takes : Goal.portfolio.Takes x program dex)
+    (got : Goal.portfolio.Got o.data x.data n hour) (takes : Goal.portfolio.Takes x program dex)
     (same : Goal.portfolio = .portfolio → ∀ j < 8, positionIn x.data j = positionIn o.data j) : x.data = b.data :=
   portfolio_is takes.1 will (got.trans record) fun j low => (same rfl j low).trans (places j low)
 
-/-- `n` more in the cross-margin buffer. -/
-def moreCrossMarginBuffer (n : UInt64) (m : Rec.Market) : Rec.Market := { m with crossMarginBuffer :=
-    m.crossMarginBuffer + n }
+/-- `n` more in the cross-margin buffer, as new money of the hour `hour`. -/
+def moreCrossMarginBuffer (n hour : UInt64) (m : Rec.Market) : Rec.Market :=
+  Audit.PayIn.intoBuffer (Audit.Positions.rolled m hour) n
 /-- `n` more in the bankruptcy buffer. -/
 def moreBankruptcyBuffer (n : UInt64) (m : Rec.Market) : Rec.Market := { m with bankruptcyBuffer :=
     m.bankruptcyBuffer + n }
 
-theorem paid_crossMarginBuffer {n : UInt64} {o b : Body} (will : IsBody b Rec.Market.size Rec.Market.marker)
-    (record : moreCrossMarginBuffer n (Rec.Market.readBytes o.data) = Rec.Market.readBytes b.data) (x : ChainAcct)
-    (got : Goal.crossMarginBuffer.Got o.data x.data n) (takes : Goal.crossMarginBuffer.Takes x program dex)
+theorem paid_crossMarginBuffer {n hour : UInt64} {o b : Body} (will : IsBody b Rec.Market.size Rec.Market.marker)
+    (record : moreCrossMarginBuffer n hour (Rec.Market.readBytes o.data) = Rec.Market.readBytes b.data) (x : ChainAcct)
+    (got : Goal.crossMarginBuffer.Got o.data x.data n hour) (takes : Goal.crossMarginBuffer.Takes x program dex)
     (_ : Goal.crossMarginBuffer = .portfolio → ∀ j < 8, positionIn x.data j = positionIn o.data j) : x.data = b.data :=
   market_is takes.1 will (got.trans record)
 
-theorem paid_bankruptcyBuffer {n : UInt64} {o b : Body} (will : IsBody b Rec.Market.size Rec.Market.marker)
+theorem paid_bankruptcyBuffer {n hour : UInt64} {o b : Body} (will : IsBody b Rec.Market.size Rec.Market.marker)
     (record : moreBankruptcyBuffer n (Rec.Market.readBytes o.data) = Rec.Market.readBytes b.data) (x : ChainAcct)
-    (got : Goal.bankruptcyBuffer.Got o.data x.data n) (takes : Goal.bankruptcyBuffer.Takes x program dex)
+    (got : Goal.bankruptcyBuffer.Got o.data x.data n hour) (takes : Goal.bankruptcyBuffer.Takes x program dex)
     (_ : Goal.bankruptcyBuffer = .portfolio → ∀ j < 8, positionIn x.data j = positionIn o.data j) : x.data = b.data :=
   market_is takes.1 will (got.trans record)
 
@@ -43,6 +43,8 @@ macro "may_pay" : tactic => `(tactic| (
   refine ⟨rfl, ?_, by decide, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, rfl, ?_, ?_, ?_, ?_⟩
   all_goals first
     | decided
+    | exact ⟨by decide +kernel, fun _ => by unfold Audit.PayIn.Call.BufferFits; decide +kernel⟩
+    | exact ⟨by decide +kernel, fun h => by cases h⟩
     | exact ⟨by decide +kernel, by decide +kernel⟩
     | exact ⟨by decide +kernel, by decide +kernel, .inl (by decide +kernel)⟩))
 
@@ -87,7 +89,7 @@ theorem small_cleoPaid : Small cleoPaid := small_of (by decide +kernel)
 
 theorem small_crossMarginBufferShared : Small crossMarginBufferShared := small_of (by decide +kernel)
 
-theorem crossMarginBacked_record : moreCrossMarginBuffer 1600000000 (Rec.Market.readBytes
+theorem crossMarginBacked_record : moreCrossMarginBuffer 1600000000 0 (Rec.Market.readBytes
     crossMarginBufferShared.market.data) =
     Rec.Market.readBytes crossMarginBacked.market.data := by market_record
 
@@ -104,7 +106,10 @@ theorem to_crossMarginBacked : Leads crossMarginBufferShared (payMetas market sa
     crossMarginBufferShared.market
     crossMarginBacked.market 5000000000 3400000000 3630000000 5230000000 market_in
     poolTokens_in vault_in crossMarginBacked_allowed (by has_tokens) ⟨rfl, rfl, by decide⟩
-    (paid_crossMarginBuffer ⟨by decide +kernel, by decide +kernel⟩ crossMarginBacked_record)
+    (paid_crossMarginBuffer ⟨by decide +kernel, by decide +kernel⟩ (by
+      rw [show Audit.Positions.hourOf (payCall small_crossMarginBufferShared .crossMarginBuffer market saver poolTokens
+        1600000000 (by decide +kernel)).c = 0 from by decide +kernel]
+      exact crossMarginBacked_record))
     (by decide) rfl (by decide +kernel) (by decide +kernel) p.1 p.2
 
 theorem small_crossMarginBacked : Small crossMarginBacked := small_of (by decide +kernel)

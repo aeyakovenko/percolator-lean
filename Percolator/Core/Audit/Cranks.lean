@@ -15,6 +15,7 @@ set_option autoImplicit false
 namespace Percolator.Core.Audit.Cranks
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core Percolator.Core.Audit
 open Percolator.Core.Impl.NewPortfolio Percolator.Core.Impl.NewPrice Percolator.Core.Impl.StartWindDown
+open Percolator.Core.Audit.Positions (rolled hourOf)
 
 svm_call WindDown accounts Down entry Core.program opcode IxOp.startWindDown records mkt : Rec.Market
 
@@ -109,7 +110,7 @@ def Price.Allowed (d : Price) : Prop :=
 def Price.Works : Prop := ∀ d : Price, Positions.Limits d.mkt.before → (d.ok ↔ d.Allowed)
 /-- The premium stays as it is: only trades write it. -/
 def Price.Effect : Prop := ∀ d : Price, Positions.Limits d.mkt.before → d.ok →
-  d.mkt.after = { d.mkt.before with
+  d.mkt.after = { rolled d.mkt.before (hourOf d.c) with
     markPrice := d.new, lastOracleSlot := d.c.slot
     fundingOwed := UInt64.ofNat (PREM_ZERO.toNat + d.left).toNat
     kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat

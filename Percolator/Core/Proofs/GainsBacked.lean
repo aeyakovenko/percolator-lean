@@ -16,7 +16,7 @@ theorem in_keeps {t : Terms} {p p' : Pool} {paidIn : Nat} (h : Flows p p' paidIn
   have all : p'.crossMarginBuffer.toNat + p'.lent.toNat = p.crossMarginBuffer.toNat + p.lent.toNat := by omega
   unfold fundsOf
   rw [all]
-  generalize min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) * t.lendBps.toNat / 10000 = limit
+  generalize (min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat) * t.lendBps.toNat / 10000 = limit
   omega
 
 /-- What the market can pay falls by at most what goes out, lent cross-margin buffer included. -/
@@ -26,7 +26,7 @@ theorem out_takes {t : Terms} {p p' : Pool} {paid : Nat} (h : Flows p p' 0 paid)
   have all : p'.crossMarginBuffer.toNat + p'.lent.toNat = p.crossMarginBuffer.toNat + p.lent.toNat := by omega
   unfold fundsOf
   rw [all]
-  generalize min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) * t.lendBps.toNat / 10000 = limit
+  generalize (min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat) * t.lendBps.toNat / 10000 = limit
   omega
 
 end Percolator.Core.Proofs.GainsBacked

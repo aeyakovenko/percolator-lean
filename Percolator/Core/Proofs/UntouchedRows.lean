@@ -253,7 +253,7 @@ theorem deposit_same (kind : Audit.PayIn.Goal) : SameOpStep kind.op :=
         rw [first] at is ⊢
         have gained : portfolioAt d.after call.goal.key = { portfolioAt d.c call.goal.key with
             capital := (portfolioAt d.c call.goal.key).capital + call.amount, bankrupt := 0 } := got
-        have room : (portfolioAt d.c call.goal.key).capital.toNat + call.amount.toNat < 2 ^ 64 := fits
+        have room : (portfolioAt d.c call.goal.key).capital.toNat + call.amount.toNat < 2 ^ 64 := fits.1
         have size : (d.after.acctOrEmpty call.goal.key).data.size = 968 := after.1.2.2.1
         have eq := Pays.committed_after ok (k := call.goal.key) (by rw [size]; decide)
         have held : positions d.after call.goal.key = positions d.c call.goal.key := by

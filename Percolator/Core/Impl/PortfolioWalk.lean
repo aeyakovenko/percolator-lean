@@ -64,7 +64,8 @@ def seen (l : Place) : View Rec.Market.size.toNat Seen := do
       terms := {
         mark := ← View.u64 Rec.Market.markPriceOff, imBps := ← View.u64 Rec.Market.imBpsOff
         mmBps := ← View.u64 Rec.Market.mmBpsOff, minMargin := ← View.u64 Rec.Market.minMmOff
-        lendBps := (← View.u16 Rec.Market.maxFrontBpsOff).toUInt64, active := status == STATUS_ACTIVE }
+        lendBps := (← View.u16 Rec.Market.maxFrontBpsOff).toUInt64, newMoney := ← View.u64 Rec.Market.newMoneyOff
+        active := status == STATUS_ACTIVE }
       side := {
         k := if l.side == SIDE_FLAT then l.entryK else k
         contracts := ← View.pair short Rec.Market.oiLongOff, factor := ← View.pair short Rec.Market.factorLongOff }

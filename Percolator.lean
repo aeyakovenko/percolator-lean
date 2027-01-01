@@ -413,6 +413,7 @@ import Percolator.Core.Proofs.CoveredTrade
 import Percolator.Core.Proofs.TradeAttempts
 import Percolator.Core.Proofs.TradeShows
 import Percolator.Core.Proofs.RowTables
+import Percolator.Core.Proofs.NewMoneyHistory
 import Percolator.Core.Proofs.TakeoverBooked
 import Percolator.Core.Proofs.TakeoverRow
 import Percolator.Core.Proofs.TradeSignedRow

@@ -1006,18 +1006,18 @@ theorem funds_after_paid {m m' : Rec.Market} {paid : Nat}
     (hpool : m'.realizedPool.toNat = m.realizedPool.toNat - paid)
     (hins : m'.crossMarginBuffer.toNat + (paid - m.realizedPool.toNat) = m.crossMarginBuffer.toNat)
     (hfront : m'.crossMarginLent.toNat = m.crossMarginLent.toNat + (paid - m.realizedPool.toNat))
-    (hbps : m'.maxFrontBps = m.maxFrontBps) :
+    (hbps : m'.maxFrontBps = m.maxFrontBps) (young : m'.newMoney = m.newMoney) :
     funds m' = funds m - paid := by
   have hsum : m'.crossMarginBuffer.toNat + m'.crossMarginLent.toNat =
       m.crossMarginBuffer.toNat + m.crossMarginLent.toNat :=
     by
-    simp_all only [funds]
+    simp_all only [funds, counted, inBuffer]
     (omega)
-  simp_all only [funds]
+  simp_all only [funds, counted, inBuffer]
   (omega)
 
 theorem onlyMoneyMoved_status_bps {m m' : Rec.Market} (h : OnlyMoneyMoved m m') :
-    m'.status = m.status ∧ m'.maxFrontBps = m.maxFrontBps := by
+    m'.status = m.status ∧ m'.maxFrontBps = m.maxFrontBps ∧ m'.newMoney = m.newMoney := by
   (grind [OnlyMoneyMoved])
 
 theorem refresh_paid_eq {op : UInt8} (r : Call op) (which : r.isRefresh ∨ r.isClose) (happ : r.Happened)
@@ -1175,7 +1175,8 @@ theorem refresh_canPay (r : Call IxOp.refreshLeg) (happ : r.Happened)
     simp_all only [Nat.add_right_cancel_iff, and_self]
   have st_bps :
     (marketAt r.after l.market).status = (r.m l).status ∧
-      (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps :=
+      (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps ∧
+      (marketAt r.after l.market).newMoney = (r.m l).newMoney :=
     by
     have h_use :=
       onlyMoneyMoved_status_bps (Proofs.PortfolioMoney.onlyMoneyMoves (.inl rfl) happ member (refresh_not_goes r fine))
@@ -1192,7 +1193,7 @@ theorem refresh_canPay (r : Call IxOp.refreshLeg) (happ : r.Happened)
     simp_all only [Nat.add_right_cancel_iff]
   have f_eq : Positions.funds (marketAt r.after l.market) = Positions.funds (r.m l) - r.paid l :=
     by
-    have h_use := funds_after_paid paid_le_f pool_eq.1 pool_eq.2.1 pool_eq.2.2.1 st_bps.2
+    have h_use := funds_after_paid paid_le_f pool_eq.1 pool_eq.2.1 pool_eq.2.2.1 st_bps.2.1 st_bps.2.2
     simp_all only [Nat.add_right_cancel_iff]
   have owed_eq :
     (marketAt r.after l.market).totalPosPnl.toNat + l.posPnl.toNat + r.paid l =
@@ -1378,7 +1379,8 @@ theorem call_status_preserved (r : Call IxOp.refreshLeg) {vault : Pubkey}
       call_onlyMoneyMoved_of_mem r happ none left
     have fwd_1 :
       (marketAt (Attempt.after r) w.market).status = (marketAt r.c w.market).status ∧
-        (marketAt (Attempt.after r) w.market).maxFrontBps = (marketAt r.c w.market).maxFrontBps :=
+        (marketAt (Attempt.after r) w.market).maxFrontBps = (marketAt r.c w.market).maxFrontBps ∧
+        (marketAt (Attempt.after r) w.market).newMoney = (marketAt r.c w.market).newMoney :=
       onlyMoneyMoved_status_bps fwd
     simp_all only [marketAt]
   · rename_i a

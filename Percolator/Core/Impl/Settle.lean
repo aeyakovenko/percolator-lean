@@ -19,6 +19,8 @@ open LeanSVM.Verify.Query LeanSVM.Verify.DslArith LeanSVM.Verify.DslArithU128 Pe
 /-- Numbers of the market that settling only reads. -/
 structure Terms where
   (mark imBps mmBps minMargin lendBps : UInt64)
+  /-- Cross-margin buffer too new to count toward what may be lent (`NewMoney`). -/
+  newMoney : UInt64
   /-- False once the market winds down. Gains then wait for the final payout. -/
   active : Bool
 
@@ -90,10 +92,10 @@ structure Trader where
           lost - fromGains - fromCash)
 
 /-- What the pool can pay winners: the money that losers paid, and cross-margin buffer that may still be lent, up to the
-    market's limit. -/
+    market's limit. The limit is a share of the buffer without its new money. -/
 @[inline] def poolFunds (t : Terms) (p : Pool) : Scalar UInt64 := do
   let all := p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)
-  let limit ← bpsFloor all t.lendBps
+  let limit ← bpsFloor (excess all t.newMoney) t.lendBps
   checkedAdd p.cash (least p.crossMarginBuffer (excess limit p.lent))
 
 /-- `a + b`, or `most`. -/

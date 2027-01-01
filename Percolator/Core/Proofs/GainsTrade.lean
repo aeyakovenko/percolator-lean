@@ -125,11 +125,12 @@ theorem bookBoth_money {t : Terms} {kA kB : UInt64} {p p' : Pool} {a b a' b' : T
 
 /-! ### Trades -/
 
-theorem funds_terms (m : Rec.Market) (t : Terms) (limit : t.lendBps = m.maxFrontBps.toUInt64) :
+theorem funds_terms (m : Rec.Market) (t : Terms) (limit : t.lendBps = m.maxFrontBps.toUInt64)
+    (new : t.newMoney = m.newMoney) :
     funds m = fundsOf t ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩ := by
   rw [funds_is]
   unfold fundsOf
-  rw [limit]
+  rw [limit, new]
 
 open Percolator.Core.Proofs.TradeDone in
 theorem stored_unpaid {c : Chain} {p k : Pubkey} {id : UInt64} {y : Impl.TradeFill.Position}
@@ -207,10 +208,10 @@ theorem trade_gains {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (
   have pool := bookBoth_money booked owed
   have before : funds (marketAt d.before f.market) =
       fundsOf (termsOf (f.m d.before)).toTerms (bookOf (f.m d.before)).pool :=
-    funds_terms (f.m d.before) _ rfl
+    funds_terms (f.m d.before) _ rfl rfl
   have after : funds (marketAt d.after f.market) = fundsOf (termsOf (f.m d.before)).toTerms m'.pool := by
     rw [fd.market]
-    exact funds_terms (marketWith (f.m d.before) m') _ rfl
+    exact funds_terms (marketWith (f.m d.before) m') _ rfl rfl
   have unpaidB' : unpaidIn d.after f.market f.buyer = x.unpaid.toNat :=
     (stored_unpaid fd.buyer).trans (congrArg UInt64.toNat pa.unpaid)
   have unpaidS' : unpaidIn d.after f.market f.seller = y.unpaid.toNat :=

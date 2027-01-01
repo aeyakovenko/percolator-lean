@@ -70,7 +70,7 @@ def holdings {n : Nat} (account : Fin n) : Table n :=
 structure MarketAsk where
   (id : UInt64)
   (long short : Settle.Side)
-  (cash crossMarginBuffer owed lent mark imBps mmBps minMargin word0 lastSlot maxStale : UInt64)
+  (cash crossMarginBuffer owed lent mark imBps mmBps minMargin word0 lastSlot maxStale newMoney : UInt64)
 
 def marketAsk : View (Rec.Market.size.toNat) MarketAsk := do
   let long : Settle.Side := ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff,
@@ -81,13 +81,15 @@ def marketAsk : View (Rec.Market.size.toNat) MarketAsk := do
     ← View.u64 Rec.Market.crossMarginBufferOff, ← View.u64 Rec.Market.totalPosPnlOff,
     ← View.u64 Rec.Market.crossMarginLentOff, ← View.u64 Rec.Market.markPriceOff,
     ← View.u64 Rec.Market.imBpsOff, ← View.u64 Rec.Market.mmBpsOff, ← View.u64 Rec.Market.minMmOff,
-    ← View.u64 MARKET_HEAD, ← View.u64 Rec.Market.lastOracleSlotOff, ← View.u64 Rec.Market.maxStalenessOff⟩
+    ← View.u64 MARKET_HEAD, ← View.u64 Rec.Market.lastOracleSlotOff, ← View.u64 Rec.Market.maxStalenessOff,
+    ← View.u64 Rec.Market.newMoneyOff⟩
 
 /-- What a fill reads of a market. -/
 structure Market where
   (kL cL hL fL kS cS hS fS : UInt64)
   (cash crossMarginBuffer owed lent openLegs fees premium : UInt64)
   (mark imBps mmBps minMargin word0 feeBps maxContracts maxMoveBps fundingCfg lastSlot premiumSlot fundingOwed : UInt64)
+  (newMoney : UInt64)
 
 def market : View (Rec.Market.size.toNat) Market := do
   return ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff, ← View.u64 Rec.Market.holdersLongOff,
@@ -101,7 +103,7 @@ def market : View (Rec.Market.size.toNat) Market := do
     ← View.u64 Rec.Market.minMmOff, ← View.u64 MARKET_HEAD, ← View.u64 Rec.Market.tradeFeeBpsOff,
     ← View.u64 Rec.Market.maxOiOff,
     ← View.u64 Rec.Market.maxMoveBpsOff, ← View.u64 Rec.Market.fundingCfgOff, ← View.u64 Rec.Market.lastOracleSlotOff,
-    ← View.u64 Rec.Market.premiumSlotOff, ← View.u64 Rec.Market.fundingOwedOff⟩
+    ← View.u64 Rec.Market.premiumSlotOff, ← View.u64 Rec.Market.fundingOwedOff, ← View.u64 Rec.Market.newMoneyOff⟩
 
 /-- A position record. The second byte of its first word is the side (1 long, 2 short), the size is one number. -/
 @[inline] def positionOf (word0 qty factor entryK unpaid mm im lock : UInt64) : Position :=
@@ -147,7 +149,7 @@ record with a gain that is still to be paid must not stop the trader from tradin
   let qty ← checkedAdd p.long p.short
   let contracts ← Settle.contractsOf side qty p.factor
   let t : Settle.Terms :=
-    { mark := m.mark, imBps := m.imBps, mmBps := m.mmBps, minMargin := m.minMargin, lendBps := 0, active := true }
+    { mark := m.mark, imBps := m.imBps, mmBps := m.mmBps, minMargin := m.minMargin, lendBps := 0, newMoney := 0, active := true }
   let mm ← Settle.marginFor t qty contracts m.mmBps
   let im ← Settle.marginFor t qty contracts m.imBps
   Scalar.require (qty == 0 || p.entryK == side.k) Err.invalidAccountData
@@ -159,7 +161,7 @@ record with a gain that is still to be paid must not stop the trader from tradin
 /-- What an unpaid gain in this market counts towards the initial margin (`Settle.credit`). -/
 @[inline] def creditOf (m : MarketAsk) (unpaid : UInt64) : Scalar UInt64 :=
   Settle.credit { mark := 0, imBps := 0, mmBps := 0, minMargin := 0, lendBps := m.word0 >>> 48,
-                  active := isActive m.word0 }
+                  newMoney := m.newMoney, active := isActive m.word0 }
     ⟨m.cash, m.crossMarginBuffer, m.owed, m.lent⟩ unpaid
 
 /-- 1 if the market is active and has no young price. -/
@@ -171,6 +173,7 @@ record with a gain that is still to be paid must not stop the trader from tradin
 /-- The numbers of a market that decide a fill. -/
 @[inline] def termsOf (w : Market) : TradeStep.Terms :=
   { mark := w.mark, imBps := w.imBps, mmBps := w.mmBps, minMargin := w.minMargin, lendBps := w.word0 >>> 48
+    newMoney := w.newMoney
     active := isActive w.word0, feeBps := w.feeBps, maxContracts := w.maxContracts, lastSlot := w.lastSlot
     premTop := Funding.top w.fundingCfg w.maxMoveBps
     premSpeed := Funding.speed w.fundingCfg (Funding.top w.fundingCfg w.maxMoveBps)

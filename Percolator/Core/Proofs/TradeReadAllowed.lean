@@ -37,7 +37,7 @@ theorem margin_eq (m : Rec.Market) (size : Nat) (bps : UInt64) :
   rfl
 
 theorem funds_eq (m : Rec.Market) : fundsNat (termsOf m).toTerms (bookOf m).pool = funds m := by
-  unfold fundsNat funds termsOf bookOf Positions.most
+  unfold fundsNat funds counted inBuffer termsOf bookOf Positions.most
   dsimp only
   rw [UInt16.toNat_toUInt64]
   rfl

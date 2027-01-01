@@ -16,7 +16,7 @@ def dollars (n : UInt64) : UInt64 := n * 1000000
 def fell (n : UInt64) : Book :=
   ⟨⟨1000000000000 - n * 10000000, dollars 1000, dollars 1000⟩, ⟨1000000000000, dollars 1000, dollars 1000⟩,
     ⟨dollars 1000, 0, 0, 0⟩, 2, 0, 0, 0, 0⟩
-def terms : Impl.TradeStep.Terms := ⟨⟨1000000, 1000, 500, 0, 0, true⟩, 0, 10000000000000, 10000000000, 0, 0, false⟩
+def terms : Impl.TradeStep.Terms := ⟨⟨1000000, 1000, 500, 0, 0, 0, true⟩, 0, 10000000000000, 10000000000, 0, 0, false⟩
 def held (long short : UInt64) : Position :=
   ⟨dollars long, dollars short, 1000000000000, 0, dollars 50, dollars 100, dollars 50⟩
 /-- The trader sells 1000 contracts at the mark. The LP is short and buys them. -/

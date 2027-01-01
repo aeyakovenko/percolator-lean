@@ -51,6 +51,7 @@ def OnlyMarketCounters (a b : Rec.Market) : Prop := b = { a with
   activeLegs := b.activeLegs, rewardAccrued := b.rewardAccrued, premiumEwma := b.premiumEwma,
   crossMarginLent := b.crossMarginLent, bankruptcyBuffer := b.bankruptcyBuffer, reserved := b.reserved,
   premiumSlot := b.premiumSlot, fundingOwed := b.fundingOwed,
+  newMoney := b.newMoney, newNow := b.newNow, newWindow := b.newWindow,
   remLong := b.remLong, remShort := b.remShort, windDownSlot := b.windDownSlot }
 
 /-- **2a. A market's rules never change**, from its creation until it is closed. -/
@@ -169,15 +170,32 @@ def PositionsGrowOnlyWithConsent : Prop := ∀ (dep : Deployment) (dex p : Pubke
   Next dep dex c e c' → PortfolioOf c' dep.progId dex p → Grew c c' p →
   PortfolioOf c dep.progId dex p ∧ Consented c p e
 
-/-- **7. A market lends no more of its cross-margin buffer than its limit.** Whenever what it has lent grows, it is
-    afterwards at most `maxFrontBps` of what lies there and what is lent. Also in a market without a cross-margin buffer
-    key. -/
-def LendsOnlyUpToTheLimit : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
+/-- **7. A market lends only on money that counts** (`counted`). Whenever what it has lent grows, it is afterwards at
+    most `maxFrontBps` of what counted before the step. Also in a market without a cross-margin buffer key. -/
+def LendsOnlyOnOldMoney : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
   Next dep dex c e c' → MarketOf c dep.progId dex k → MarketOf c' dep.progId dex k →
   (marketAt c k).crossMarginLent.toNat < (marketAt c' k).crossMarginLent.toNat →
-  let m := marketAt c' k
-  m.crossMarginLent.toNat ≤
-    min (m.crossMarginBuffer.toNat + m.crossMarginLent.toNat) Positions.most * m.maxFrontBps.toNat / BPS_DEN.toNat
+  (marketAt c' k).crossMarginLent.toNat ≤
+    counted (marketAt c k) * (marketAt c k).maxFrontBps.toNat / BPS_DEN.toNat
+
+-- Solana keeps the parent's time if its estimate is lower (Agave v4.3.2, `Bank::update_clock`).
+/-- **7b. For an hour after a deposit, the buffer still lends on no more than was in it before.** A deposit can only
+    take the place of money that leaves afterwards. This holds as long as Solana's clock does not go back.
+    The hour is on Solana's clock: after a halt it jumps, and the time the chain stood still counts.
+    WARNING: not covered: nobody closes the broken position within the hour. Then the deposit counts, and the new
+    shares get their part of what the losers repay. -/
+def NewMoneyDoesNotCount : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (es : List TxEntry),
+  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k →
+  HistoryPath (fun a e b => EntryStep dep a e b ∧ c.unixTimestamp.toNat ≤ a.unixTimestamp.toNat ∧
+    a.unixTimestamp.toNat ≤ c.unixTimestamp.toNat + 3600) c es c' →
+  MarketOf c' dep.progId dex k → (marketAt c' k).marketId = (marketAt c k).marketId →
+  (marketAt c' k).status ≠ STATUS_RESOLVED → counted (marketAt c' k) ≤ inBuffer (marketAt c k)
+
+/-- **7c. No instruction holds back money that counted before, unless it leaves.** -/
+def OnlyMoneyThatLeavesStopsCounting : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (e : TxEntry),
+  Next dep dex c e c' → MarketOf c dep.progId dex k → MarketOf c' dep.progId dex k →
+  (marketAt c' k).status ≠ STATUS_RESOLVED →
+  min (counted (marketAt c k)) (inBuffer (marketAt c' k)) ≤ counted (marketAt c' k)
 
 /-- **8. Prices move only in a price update.** A market's price, the slot of that price, and the two indices that count
     the gains, losses and funding of its sides change only in Op 4, while the market is active, and only if its price

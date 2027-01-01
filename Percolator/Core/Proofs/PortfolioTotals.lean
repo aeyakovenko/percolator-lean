@@ -298,6 +298,7 @@ theorem nothing_more {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Ha
   change _ ≤ (r.m l).totalPosPnl.toNat at owes
   have status : (marketAt r.after l.market).status = (r.m l).status := by rw [moved]
   have front : (marketAt r.after l.market).maxFrontBps = (r.m l).maxFrontBps := by rw [moved]
+  have fresh : (marketAt r.after l.market).newMoney = (r.m l).newMoney := by rw [moved]
   by_cases off : (r.m l).status ≠ STATUS_ACTIVE
   · exact ite_eq_left (status ▸ off)
   have on : (r.m l).status = STATUS_ACTIVE := Classical.not_not.mp off
@@ -319,8 +320,8 @@ theorem nothing_more {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Ha
   have none : r.paid l - (r.m l).realizedPool.toNat = 0 := by omega
   rw [none] at crossMarginBuffer lent
   have same : funds (marketAt r.after l.market) + r.paid l = funds (r.m l) := by
-    unfold funds
-    rw [pool, show (marketAt r.after l.market).crossMarginBuffer.toNat = (r.m l).crossMarginBuffer.toNat by omega,
+    unfold funds counted inBuffer
+    rw [pool, fresh, show (marketAt r.after l.market).crossMarginBuffer.toNat = (r.m l).crossMarginBuffer.toNat by omega,
       show (marketAt r.after l.market).crossMarginLent.toNat = (r.m l).crossMarginLent.toNat by omega, front]
     omega
   unfold Positions.payable

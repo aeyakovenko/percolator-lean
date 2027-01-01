@@ -66,7 +66,8 @@ theorem corePays (kind : PoolKind) {core dex market pool dest mint vault token :
     c'.acctOrEmpty market = { c.acctOrEmpty market with data := (c'.acctOrEmpty market).data } ∧
     (c'.acctOrEmpty market).data.size = (c.acctOrEmpty market).data.size ∧
     byteArrayReadU32 (c'.acctOrEmpty market).data 0 = Percolator.Rec.Market.marker ∧
-    marketAt c' market = (potOf kind).take (marketAt c market) amount := by
+    marketAt c' market =
+      (potOf kind).take ((potOf kind).view (Core.Audit.Positions.hourOf c) (marketAt c market)) amount := by
   obtain ⟨inner, linked, returns, signers, ix, post, policy, unlinked, data, -, bounds, run, accepted, rfl⟩ := ran
   obtain ⟨amountIs, long, byte⟩ := askedIs data
   let d : Percolator.Core.Audit.PotPayout.Call (potOf kind) :=
@@ -81,6 +82,8 @@ theorem corePays (kind : PoolKind) {core dex market pool dest mint vault token :
   have paid := Percolator.Core.Audit.PotPayout.tokensArrive _ d ok
   obtain ⟨_, _, _, _, _, _, _, record, dexIs, _, _, _, _, mintIs, _, _, _, _, enough, -, -⟩ :=
     Percolator.Core.Audit.PotPayout.allowedOfOk _ d ok
+  rw [Percolator.Core.Audit.PotPayout.market_eq, Percolator.Core.Audit.PotPayout.view_dex] at dexIs
+  rw [Percolator.Core.Audit.PotPayout.market_eq, Percolator.Core.Audit.PotPayout.view_held] at enough
   obtain ⟨took, ⟨live, only, size⟩, _, _, _, mark⟩ :=
     Percolator.Core.Audit.PotPayout.onlyThisPotPays _ d ok
   have stays : (d.after.acctOrEmpty market).lamports ≠ 0 := by
@@ -105,6 +108,7 @@ theorem corePays (kind : PoolKind) {core dex market pool dest mint vault token :
   rw [new] at only size mark
   rw [← committed]
   refine ⟨paid, ⟨record.2.1, record.2.2.1, record.2.2.2, dexIs⟩, enough, only, size, mark, ?_⟩
+  rw [Percolator.Core.Audit.PotPayout.market_eq] at took
   refine Eq.trans ?_ took
   change Percolator.Rec.Market.readBytes (d.committed.acctOrEmpty market).data = Percolator.Rec.Market.readBytes _
   rw [new]
@@ -128,8 +132,8 @@ theorem linkedRun {kind : PoolKind} (d : Audit.Withdraw kind) (ok : d.ok) :
 
 /-- The accounts that Core may write to hold afterwards what one instruction of Core left there, and before it what they
 held before the withdrawal. -/
-theorem coreRan {kind : PoolKind} (d : Audit.Withdraw kind) (ok : d.ok) (deployed : d.CoreIsDeployed) :
-    ∃ c₀ after, CalleeRan d.core.key Percolator.Core.program d.request d.asked c₀ after ∧
+theorem coreRanAt {kind : PoolKind} (d : Audit.Withdraw kind) (ok : d.ok) (deployed : d.CoreIsDeployed) :
+    ∃ c₀ after, c₀.sysvars = d.c.sysvars ∧ CalleeRan d.core.key Percolator.Core.program d.request d.asked c₀ after ∧
       ∀ k ∈ [d.mkt.key, d.dest.key, d.vault.key], Same (d.c.acctOrEmpty k) (c₀.acctOrEmpty k) ∧
         ((after.acctOrEmpty k).data.size = (c₀.acctOrEmpty k).data.size → (c₀.acctOrEmpty k).data.size ≤ 1024 →
           Same (d.committed.acctOrEmpty k) (after.acctOrEmpty k)) := by
@@ -141,8 +145,8 @@ theorem coreRan {kind : PoolKind} (d : Audit.Withdraw kind) (ok : d.ok) (deploye
     (sized kind) rfl d.fits (linkedRun d ok) d.enough read computed rfl deployed.1 (room := room kind)
   dsimp only at all
   rw [data_eq] at all
-  obtain ⟨c₁, c₀, after, wrote, same, -, run, holds⟩ := all.ran deployed
-  refine ⟨c₀, after, run, fun k member => ?_⟩
+  obtain ⟨c₁, c₀, after, wrote, same, clock, run, holds⟩ := all.ran deployed
+  refine ⟨c₀, after, clock, run, fun k member => ?_⟩
   have different (i j : Fin 10) (other : i ≠ j) : d.key i ≠ d.key j := d.apart_of_distinct count distinct other
   have untouched : c₁.acctOrEmpty k = d.c.acctOrEmpty k := by
     refine wrote.others _ fun written => ?_
@@ -163,6 +167,36 @@ theorem coreRan {kind : PoolKind} (d : Audit.Withdraw kind) (ok : d.ok) (deploye
   · rw [untouched, unresized, size]
   · rw [untouched, ← size]
     exact Nat.le_trans small (by decide)
+
+theorem coreRan {kind : PoolKind} (d : Audit.Withdraw kind) (ok : d.ok) (deployed : d.CoreIsDeployed) :
+    ∃ c₀ after, CalleeRan d.core.key Percolator.Core.program d.request d.asked c₀ after ∧
+      ∀ k ∈ [d.mkt.key, d.dest.key, d.vault.key], Same (d.c.acctOrEmpty k) (c₀.acctOrEmpty k) ∧
+        ((after.acctOrEmpty k).data.size = (c₀.acctOrEmpty k).data.size → (c₀.acctOrEmpty k).data.size ≤ 1024 →
+          Same (d.committed.acctOrEmpty k) (after.acctOrEmpty k)) :=
+  let ⟨c₀, after, _, run, holds⟩ := coreRanAt d ok deployed
+  ⟨c₀, after, run, holds⟩
+
+/-- What Core's rule for the payment makes of the market, at the hour of the caller's clock. -/
+theorem marketGets {kind : PoolKind} (d : Audit.Withdraw kind) (ok : d.ok) (deployed : d.CoreIsDeployed) :
+    marketAt d.committed d.mkt.key = (potOf kind).take
+      ((potOf kind).view (Core.Audit.Positions.hourOf d.c) (marketAt d.c d.mkt.key)) (UInt64.ofNat d.payout) := by
+  obtain ⟨c₀, after, clock, run, holds⟩ := coreRanAt d ok deployed
+  have request : d.request = (potOf kind).op :: u64ToLeBytes (UInt64.ofNat d.payout) := by
+    cases kind
+    all_goals rfl
+  rw [request] at run
+  obtain ⟨-, market, -, -, size, -, took⟩ := corePays kind run
+  have mktIs := holds d.mkt.key (.head _)
+  have new := mktIs.2 size (by rw [market.2.1]; decide)
+  have before : marketAt c₀ d.mkt.key = marketAt d.c d.mkt.key := by
+    unfold marketAt
+    rw [mktIs.1.2.2]
+  have hour : c₀.unixTimestamp = d.c.unixTimestamp := congrArg (·.2.1) clock
+  unfold Core.Audit.Positions.hourOf at took ⊢
+  rw [hour] at took
+  rw [← before, ← took]
+  unfold marketAt
+  rw [new.2.2]
 
 /-- The market is still there afterwards, and still belongs to the same dex. -/
 theorem marketStays {kind : PoolKind} (d : Audit.Withdraw kind) (ok : d.ok) (deployed : d.CoreIsDeployed) :
@@ -219,8 +253,8 @@ theorem payoutArrives : Withdraw.ThePayoutArrives := fun {kind} d ok deployed =>
   have before : marketAt c₀ d.mkt.key = marketAt d.c d.mkt.key := by
     unfold marketAt
     rw [mktIs.1.2.2]
-  have now : marketAt d.committed d.mkt.key =
-      (potOf kind).take (marketAt d.c d.mkt.key) (UInt64.ofNat d.payout) := by
+  have now : marketAt d.committed d.mkt.key = (potOf kind).take
+      ((potOf kind).view (Core.Audit.Positions.hourOf c₀) (marketAt d.c d.mkt.key)) (UInt64.ofNat d.payout) := by
     rw [← before, ← took]
     unfold marketAt
     rw [mktNew.2.2]
@@ -241,7 +275,8 @@ theorem payoutArrives : Withdraw.ThePayoutArrives := fun {kind} d ok deployed =>
       exact mark
     · rw [now]
       cases kind
-      all_goals exact marketOld.2.2.2
+      · exact (Percolator.Core.Audit.PotPayout.view_dex _ _ _).trans marketOld.2.2.2
+      · exact marketOld.2.2.2
   have cashNow : cashIn kind (marketAt d.committed d.mkt.key) + d.payout = d.cash := by
     rw [now]
     have less := UInt64.toNat_sub_of_le _ _ enough
@@ -264,7 +299,7 @@ theorem payoutArrives : Withdraw.ThePayoutArrives := fun {kind} d ok deployed =>
       rw [now] at cashNow ⊢
       cases kind
       all_goals
-        simp only [cashIn, potOf, Pot.take] at cashNow ⊢
+        simp only [cashIn, potOf, Pot.take, Pot.view, Core.Proofs.NewMoney.put] at cashNow ⊢
         omega
     have vaultTokens : tokens d.committed d.vault.key + d.payout = tokens d.c d.vault.key := by
       have left := moved.left

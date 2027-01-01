@@ -13,15 +13,15 @@ theorem small_nextSlot : Small nextSlot := small_of (by decide +kernel)
 theorem small_later : Small later := small_of (by decide +kernel)
 
 /-- The market with a new price, and what follows from it. -/
-def repriced (slot price owed long short : UInt64) (m : Rec.Market) : Rec.Market :=
-  { m with
+def repriced (hour slot price owed long short : UInt64) (m : Rec.Market) : Rec.Market :=
+  { Audit.Positions.rolled m hour with
     markPrice := price, lastOracleSlot := slot, fundingOwed := owed, kLong := long, kShort := short,
     remLong := 0, remShort := 0 }
 
-theorem first_record : repriced 1001 1000000 4611686018427387904 4611686028427387904 4611686008427387904
+theorem first_record : repriced (Audit.Positions.hourOf (chain nextSlot)) 1001 1000000 4611686018427387904 4611686028427387904 4611686008427387904
     (Rec.Market.readBytes nextSlot.market.data) = Rec.Market.readBytes priced.market.data := by market_record
 
-theorem second_record : repriced 1010 1080000 4611686018427387904 4611686029227387904 4611686007627387904
+theorem second_record : repriced (Audit.Positions.hourOf (chain later)) 1010 1080000 4611686018427387904 4611686029227387904 4611686007627387904
     (Rec.Market.readBytes later.market.data) = Rec.Market.readBytes moved.market.data := by market_record
 
 theorem price_numbers {w : World} (small : Small w) (x : Which) (new : UInt64) {owed long short : UInt64}
@@ -31,9 +31,9 @@ theorem price_numbers {w : World} (small : Small w) (x : Which) (new : UInt64) {
     (h4 : (priceCall small x new).new = new)
     (h5 : UInt64.ofNat (priceCall small x new).remLong.toNat = 0)
     (h6 : UInt64.ofNat (priceCall small x new).remShort.toNat = 0) {b : Body}
-    (record : repriced w.slot new owed long short (Rec.Market.readBytes (w.mkt x).data) =
+    (record : repriced (Audit.Positions.hourOf (chain w)) w.slot new owed long short (Rec.Market.readBytes (w.mkt x).data) =
       Rec.Market.readBytes b.data) : let d := priceCall small x new
-    { d.mkt.before with
+    { Audit.Positions.rolled d.mkt.before (Audit.Positions.hourOf d.c) with
       markPrice := d.new, lastOracleSlot := d.c.slot
       fundingOwed := UInt64.ofNat (PREM_ZERO.toNat + d.left).toNat
       kLong := UInt64.ofNat d.kLong.toNat, kShort := UInt64.ofNat d.kShort.toNat

@@ -423,10 +423,10 @@ theorem side_done (h : TakeoverText.Hit) {p : Pubkey} (sane : Positions.Sane h.b
 
 /-! ### The market -/
 
-theorem market_written {d : ByteArray} (size : d.size = 496) (marker : byteArrayReadU32 d 0 = Rec.Market.marker)
+theorem market_written {d : ByteArray} (size : d.size = Rec.Market.size.toNat) (marker : byteArrayReadU32 d 0 = Rec.Market.marker)
     (b : Impl.TradeFill.Book) :
     let d' := OfferCall.put d 0 (Impl.TradeRecords.bookWords b)
-    Rec.Market.readBytes d' = TradeDone.marketWith (Rec.Market.readBytes d) b ∧ d'.size = 496 ∧
+    Rec.Market.readBytes d' = TradeDone.marketWith (Rec.Market.readBytes d) b ∧ d'.size = Rec.Market.size.toNat ∧
       byteArrayReadU32 d' 0 = Rec.Market.marker := by
   intro d'
   let ps : List Rec.Market.Put := [.oiLong b.long.contracts, .holdersLong b.long.units, .oiShort b.short.contracts,
@@ -880,7 +880,7 @@ theorem accepted (bounds : AgaveTxBounds c ms sg ix) {b : OfferCall.Asked Read S
     rw [d3maker, put_is, freeL, eqQ.1, eqQ.2.1, eqQ.2.2]
     rfl
   rw [markets, headP, headQ] at outIs
-  have mSize : (c.acctOrEmpty e.key).data.size = 496 := isM.2.1
+  have mSize : (c.acctOrEmpty e.key).data.size = Rec.Market.size.toNat := isM.2.1
   have nowP := written p (headed T2 q') (by
     rw [outIs, hp]
     exact List.mem_cons_of_mem _ List.mem_cons_self) (by rw [goodP.size]; omega)
@@ -889,7 +889,7 @@ theorem accepted (bounds : AgaveTxBounds c ms sg ix) {b : OfferCall.Asked Read S
     exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)) (by rw [goodQ.size]; omega)
   have nowM := written e.key (OfferCall.put e.acct.data 0 (Impl.TradeRecords.bookWords m')) (by
     rw [outIs]
-    exact List.mem_cons_self) (by rw [mSize]; omega)
+    exact List.mem_cons_self) (by rw [mSize, show Rec.Market.size.toNat = 520 from rfl]; omega)
   have market := market_written (d := (c.acctOrEmpty e.key).data) mSize isM.2.2.1 m'
   dsimp only at market
   rw [← acct] at market

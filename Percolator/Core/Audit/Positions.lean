@@ -42,10 +42,24 @@ def Settled (c : Chain) (p : Pubkey) : Prop := ∀ l ∈ positions c p, l.side �
   l.entryK = index m l.side ∧ l.cachedMm.toNat = mm l m ∧ l.cachedIm.toNat = im l m
 /-- The largest amount that a field holds: 18 trillion dollars. -/
 def most : Nat := 2 ^ 64 - 1
-/-- What the market can pay winners: the money that losers paid, and cross-margin buffer that it may still lend. -/
+/-- What lies in the cross-margin buffer and what it has lent. -/
+def inBuffer (m : Rec.Market) : Nat := min (m.crossMarginBuffer.toNat + m.crossMarginLent.toNat) most
+/-- What of it counts for lending: not `newMoney`, what was deposited in this hour of Solana's clock or the one
+    before, and has not left again. `newNow` is the part of this hour. -/
+def counted (m : Rec.Market) : Nat := inBuffer m - m.newMoney.toNat
+/-- The hour of the clock: the Unix time, divided by 3600. -/
+def hourOf (c : Chain) : UInt64 := c.unixTimestamp / 3600
+/-- The market with its new money moved on to `hour`: after one hour what was new in the last one stays new, after two
+    nothing is new any more. The hour of a market never goes back. Ops 4, 8 and 9 do this. The `min` is there because
+    nothing here says that this hour's part is never more than all of it, which the program keeps. -/
+def rolled (m : Rec.Market) (hour : UInt64) : Rec.Market :=
+  if hour ≤ m.newWindow then m
+  else if hour = m.newWindow + 1 then { m with newMoney := min m.newNow m.newMoney, newNow := 0, newWindow := hour }
+  else { m with newMoney := 0, newNow := 0, newWindow := hour }
+/-- What the market can pay winners: the money that losers paid, and cross-margin buffer that it may still lend. The
+    limit is a share of what counts. -/
 def funds (m : Rec.Market) : Nat := m.realizedPool.toNat + min m.crossMarginBuffer.toNat
-  (min (m.crossMarginBuffer.toNat + m.crossMarginLent.toNat) most * m.maxFrontBps.toNat / BPS_DEN.toNat -
-      m.crossMarginLent.toNat)
+  (counted m * m.maxFrontBps.toNat / BPS_DEN.toNat - m.crossMarginLent.toNat)
 /-- What the open positions of the larger side are worth at the market's last price, rounded up. -/
 def openWorth (m : Rec.Market) : Nat := divUp (max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat) POS_SCALE.toNat
 /-- A side has positions but no contract: a closing put everybody out, and not all of these positions are cleared yet

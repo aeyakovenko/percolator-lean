@@ -18,20 +18,21 @@ open Percolator.Core.Proofs.TradeDone
 
 /-- What a fill leaves in the market at `k`. -/
 private theorem of_fill {c c' : Chain} {k : Pubkey} {b : Book}
-    (lends : Proofs.TradeEffects.Lent (marketAt c k).maxFrontBps.toNat (bookOf (marketAt c k)).pool b.pool)
+    (lends : Proofs.TradeEffects.Lent (marketAt c k).maxFrontBps.toNat (marketAt c k).newMoney.toNat
+      (bookOf (marketAt c k)).pool b.pool)
     (now : marketAt c' k = marketWith (marketAt c k) b)
     (stamped : Stamped (marketAt c k) (marketAt c' k) c.slot.toNat) : Within c c' k := by
   have view : marketAt c' k = marketWith (marketAt c k) b := now
-  have total := lends.total
   have most := lends.most
   have prices : SamePrices (marketAt c k) (marketAt c' k) := view ▸ ⟨rfl, rfl, rfl, rfl⟩
-  refine ⟨fun grew => ?_, fun _ => ⟨prices, stamped⟩⟩
+  have new : NewStays c c' k := fun _ => by
+    rw [view]
+    exact fun open_ => ⟨open_, .inl ⟨⟨rfl, rfl, rfl⟩, lends.total⟩⟩
+  refine ⟨fun grew => ?_, fun _ => ⟨prices, stamped⟩, new⟩
   unfold lent limitOf at *
   rw [view] at grew ⊢
   change (marketAt c k).crossMarginLent.toNat < b.pool.lent.toNat at grew
-  change b.pool.lent.toNat ≤ min (b.pool.crossMarginBuffer.toNat + b.pool.lent.toNat) Positions.most *
-    (marketAt c k).maxFrontBps.toNat / BPS_DEN.toNat
-  rw [total]
+  change b.pool.lent.toNat ≤ counted (marketAt c k) * (marketAt c k).maxFrontBps.toNat / BPS_DEN.toNat
   change b.pool.lent.toNat ≤ max (marketAt c k).crossMarginLent.toNat _ at most
   rw [Nat.max_def] at most
   split at most

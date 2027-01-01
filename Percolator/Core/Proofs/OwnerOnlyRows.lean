@@ -225,7 +225,7 @@ theorem deposit (kind : Audit.PayIn.Goal) :
         subst same
         have now : portfolioAt d.after call.goal.key = { portfolioAt d.c call.goal.key with
             capital := (portfolioAt d.c call.goal.key).capital + call.amount, bankrupt := 0 } := got
-        refine .committed ok (gains is ⟨after.1.2.1, after.1.2.2.1, after.1.2.2.2, ?_⟩ now fits)
+        refine .committed ok (gains is ⟨after.1.2.1, after.1.2.2.1, after.1.2.2.2, ?_⟩ now fits.1)
         change (portfolioAt d.after call.goal.key).dex = dex
         rw [now]
         exact is.2.2.2

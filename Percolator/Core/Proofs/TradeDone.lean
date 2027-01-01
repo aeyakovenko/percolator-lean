@@ -33,6 +33,7 @@ def termsOf (m : Rec.Market) : TradeStep.Terms where
   mmBps := m.mmBps
   minMargin := m.minMm
   lendBps := m.maxFrontBps.toUInt64
+  newMoney := m.newMoney
   active := m.status == STATUS_ACTIVE
   feeBps := m.tradeFeeBps
   maxContracts := m.maxOi

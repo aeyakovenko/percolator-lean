@@ -54,7 +54,7 @@ theorem climb (now : UInt64) (slot price next : Nat) (new long short : UInt64)
     (is : (priceCall (small_climbed now slot price) .one new).new = new)
     (leftUp : UInt64.ofNat (priceCall (small_climbed now slot price) .one new).remLong.toNat = 0)
     (leftDown : UInt64.ofNat (priceCall (small_climbed now slot price) .one new).remShort.toNat = 0)
-    (record : repriced now new 4611686018427387904 long short (Rec.Market.readBytes (pricedAt slot price).data) =
+    (record : repriced (Audit.Positions.hourOf (chain (climbed now slot price))) now new 4611686018427387904 long short (Rec.Market.readBytes (pricedAt slot price).data) =
       Rec.Market.readBytes (pricedAt now.toNat next).data) :
     Leads (climbed now slot price) (priceMetas .one) [priceKey] (priceData new) (climbed now now.toNat next) :=
   price_step (small_climbed now slot price) .one (pricedAt now.toNat next) will

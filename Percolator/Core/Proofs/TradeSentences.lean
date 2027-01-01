@@ -2152,8 +2152,11 @@ theorem poolFunds_toNat {t : Impl.Settle.Terms} {p : Impl.Settle.Pool} {money : 
     (by omega)
   have l2 := Settle.least_toNat p.crossMarginBuffer (Impl.Settle.excess limit p.lent)
   have e := Settle.excess_toNat limit p.lent
-  have all : (p.crossMarginBuffer + Impl.Settle.least p.lent (Impl.Settle.most - p.crossMarginBuffer)).toNat =
-      min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) := by omega
+  have all : (Impl.Settle.excess (p.crossMarginBuffer + Impl.Settle.least p.lent
+        (Impl.Settle.most - p.crossMarginBuffer)) t.newMoney).toNat =
+      min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat := by
+    rw [Settle.excess_toNat]
+    omega
   rw [all] at limit_
   unfold Proofs.CreditSafe.fundsNat
   omega
@@ -2169,7 +2172,7 @@ theorem credit_share {old : Rec.Market} {m' : Book} {u c : UInt64}
   rw [h] at hc
   rw [Except.ok.inj hc, value]
   have funds_ : Proofs.CreditSafe.fundsNat (termsOf old).toTerms m'.pool = funds (marketWith old m') := by
-    unfold Proofs.CreditSafe.fundsNat funds Positions.most termsOf marketWith
+    unfold Proofs.CreditSafe.fundsNat funds counted inBuffer Positions.most termsOf marketWith
     dsimp only
     rw [UInt16.toNat_toUInt64]
     rfl

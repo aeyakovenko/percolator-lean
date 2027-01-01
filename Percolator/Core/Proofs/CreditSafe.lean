@@ -15,7 +15,7 @@ open Percolator.Core.Proofs.TradeWorks (shareDown_works)
 
 /-- What the pool can pay winners: the money that losers paid, and cross-margin buffer that it may still lend. -/
 def fundsNat (t : Terms) (p : Pool) : Nat := p.cash.toNat + min p.crossMarginBuffer.toNat
-  (min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) * t.lendBps.toNat / 10000 - p.lent.toNat)
+  ((min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat) * t.lendBps.toNat / 10000 - p.lent.toNat)
 
 theorem collect_funds {t : Terms} {p p' : Pool} {money : UInt64} (h : (collect p money).eval = .ok p') :
     fundsNat t p ≤ fundsNat t p' := by
@@ -31,7 +31,7 @@ theorem collect_funds {t : Terms} {p p' : Pool} {money : UInt64} (h : (collect p
   unfold fundsNat
   dsimp only
   rw [total]
-  generalize min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) * t.lendBps.toNat / 10000 = cap
+  generalize (min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat) * t.lendBps.toNat / 10000 = cap
   omega
 
 theorem book_funds {t : Terms} {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
@@ -205,19 +205,19 @@ theorem funds_after {inPart : Bool} {t : Impl.Settle.Terms} {p p' : Pool} {x x' 
     omega
   generalize pays p paid = q at less held ⊢
   obtain ⟨lim, -, e⟩ := (bpsFloor_eval_ok_iff ..).mp hl
-  have under : (backing q).toNat * t.lendBps.toNat / 10000 ≤ (backing p).toNat * t.lendBps.toNat / 10000 :=
-    Nat.div_le_div_right (Nat.mul_le_mul_right _ less)
-  have small' : (backing q).toNat * t.lendBps.toNat / 10000 < 2 ^ 64 := Nat.lt_of_le_of_lt under lim
-  have hq := (bpsFloor_eval_ok_iff (backing q) t.lendBps _).mpr ⟨small', rfl, UInt64.toNat_ofNat_of_lt' small'⟩
+  have under : (excess (backing q) t.newMoney).toNat * t.lendBps.toNat / 10000 ≤ (excess (backing p) t.newMoney).toNat * t.lendBps.toNat / 10000 :=
+    Nat.div_le_div_right (Nat.mul_le_mul_right _ (by rw [excess_toNat, excess_toNat]; omega))
+  have small' : (excess (backing q) t.newMoney).toNat * t.lendBps.toNat / 10000 < 2 ^ 64 := Nat.lt_of_le_of_lt under lim
+  have hq := (bpsFloor_eval_ok_iff (excess (backing q) t.newMoney) t.lendBps _).mpr ⟨small', rfl, UInt64.toNat_ofNat_of_lt' small'⟩
   have ql := UInt64.toNat_ofNat_of_lt' small'
-  generalize UInt64.ofNat ((backing q).toNat * t.lendBps.toNat / 10000) = l at hq ql
+  generalize UInt64.ofNat ((excess (backing q) t.newMoney).toNat * t.lendBps.toNat / 10000) = l at hq ql
   have i := least_toNat q.crossMarginBuffer (excess l q.lent)
   rw [excess_toNat] at i
   have f := add_toNat (a := q.cash) (b := least q.crossMarginBuffer (excess l q.lent)) (by omega)
   refine ⟨q.cash + least q.crossMarginBuffer (excess l q.lent), ?_, ?_⟩
   · simp only [poolFunds, Scalar.eval_ok_bind]
     exact ⟨l, hq, (checkedAdd_eval_ok_iff ..).mpr ⟨by omega, rfl, f⟩⟩
-  · rw [f, i, ql, backing_toNat]
+  · rw [f, i, ql, excess_toNat, backing_toNat]
     rfl
 
 

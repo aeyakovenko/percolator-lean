@@ -99,7 +99,8 @@ def reads : Reads 4 1 Rec.Leg.size.toNat (Rec.Market.size.toNat) 8 Read MarketAs
 @[inline] def noPayableGain (m : MarketAsk) (taker loser : UInt64) : Scalar Unit := do
   let pool : Settle.Pool := ⟨m.cash, m.crossMarginBuffer, m.owed, m.lent⟩
   let funds ← Settle.poolFunds
-    { mark := 0, imBps := 0, mmBps := 0, minMargin := 0, lendBps := m.word0 >>> 48, active := isActive m.word0 } pool
+    { mark := 0, imBps := 0, mmBps := 0, minMargin := 0, lendBps := m.word0 >>> 48, newMoney := m.newMoney,
+      active := isActive m.word0 } pool
   let paid := Settle.payable true (isActive m.word0) pool funds taker |||
     Settle.payable true (isActive m.word0) pool funds loser
   Scalar.require (paid == 0) Err.invalidAccountData

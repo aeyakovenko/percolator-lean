@@ -51,14 +51,21 @@ def Goal.holds (kind : Goal) (data : ByteArray) : UInt64 :=
   | .crossMarginBuffer => (Rec.Market.readBytes data).crossMarginBuffer
   | .bankruptcyBuffer => (Rec.Market.readBytes data).bankruptcyBuffer
 
-/-- `new` is `old` with `amount` more in that sum, and every other field as before. -/
-def Goal.Got (kind : Goal) (old new : ByteArray) (amount : UInt64) : Prop :=
+/-- A cross-margin buffer counts what is paid into it as new money (`Positions.counted`). -/
+def intoBuffer (m : Rec.Market) (amount : UInt64) : Rec.Market :=
+  { m with crossMarginBuffer := m.crossMarginBuffer + amount
+           newMoney := UInt64.ofNat (min (m.newMoney.toNat + amount.toNat) most)
+           newNow := UInt64.ofNat (min (m.newNow.toNat + amount.toNat) most) }
+
+/-- `new` is `old` with `amount` more in that sum, and every other field as before. In a cross-margin buffer the amount
+    is new money, and the market's hours move on to `hour`. -/
+def Goal.Got (kind : Goal) (old new : ByteArray) (amount hour : UInt64) : Prop :=
   match kind with
   | .portfolio => Rec.Portfolio.readBytes new =
       { Rec.Portfolio.readBytes old with
         capital := (Rec.Portfolio.readBytes old).capital + amount, bankrupt := 0 }
   | .crossMarginBuffer => Rec.Market.readBytes new =
-      { Rec.Market.readBytes old with crossMarginBuffer := (Rec.Market.readBytes old).crossMarginBuffer + amount }
+      intoBuffer (rolled (Rec.Market.readBytes old) hour) amount
   | .bankruptcyBuffer => Rec.Market.readBytes new =
       { Rec.Market.readBytes old with bankruptcyBuffer := (Rec.Market.readBytes old).bankruptcyBuffer + amount }
 
@@ -68,6 +75,12 @@ def Call.amount {kind : Goal} (d : Call kind) : UInt64 := byteArrayReadU64 d.ix 
 
 /-! ### When it works -/
 
+/-- What goes into a cross-margin buffer, what is in it and what it has lent fit in one field together, so that the
+    money that counts can be counted. No market gets near that. -/
+def Call.BufferFits {kind : Goal} (d : Call kind) : Prop :=
+  let m := Rec.Market.readBytes d.goal.old.data
+  m.crossMarginBuffer.toNat + m.crossMarginLent.toNat + d.amount.toNat ≤ most
+
 def Call.Allowed {kind : Goal} (d : Call kind) : Prop :=
   d.metas.length = Deposit.count ∧ d.Distinct ∧ 9 ≤ d.ix.size ∧
   d.goal.writable ∧ d.source.writable ∧ d.vault.writable ∧
@@ -76,7 +89,8 @@ def Call.Allowed {kind : Goal} (d : Call kind) : Prop :=
   -- the vault and the token of the dex
   d.vault.key = d.dex.before.vaultPda ∧ d.mint.key = d.dex.before.quoteMint ∧ TokenProgramAllowed d.token.key ∧
   d.source.old.lamports ≠ 0 ∧ d.vault.old.lamports ≠ 0 ∧
-  0 < d.amount ∧ (kind.holds d.goal.old.data).toNat + d.amount.toNat < 2 ^ 64
+  0 < d.amount ∧ (kind.holds d.goal.old.data).toNat + d.amount.toNat < 2 ^ 64 ∧
+  (kind = .crossMarginBuffer → d.BufferFits)
 
 /-- `TokensReady` of a payment in: two accounts of this mint, not frozen, enough tokens, and the payer may spend from
     the paying account. -/
@@ -95,7 +109,7 @@ def Works : Prop := ∀ (kind : Goal) (d : Call kind), d.Allowed → d.TokensRea
 
 /-- 3. All of it counts for the goal, and nothing else there changes. No position changes. -/
 def GoalGetsIt : Prop := ∀ (kind : Goal) (d : Call kind), d.ok →
-  kind.Got d.goal.old.data d.goal.new.data d.amount ∧ d.goal.OnlyDataChanges ∧
+  kind.Got d.goal.old.data d.goal.new.data d.amount (hourOf d.c) ∧ d.goal.OnlyDataChanges ∧
   kind.Takes d.goal.new d.pid d.dex.key ∧
   (kind = .portfolio → ∀ j < MAX_LEGS.toNat,
     Percolator.Core.Audit.positionIn d.goal.new.data j = Percolator.Core.Audit.positionIn d.goal.old.data j)

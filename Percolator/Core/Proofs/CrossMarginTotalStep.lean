@@ -110,7 +110,7 @@ open Percolator.Core.Impl.TradeFill in
 theorem takeover_lent {t : Impl.TradeStep.Terms} {feeBps asks gains other : UInt64} {young : Bool}
     {m m' : Book} {x y x' y' : Position} {p q p' q' : Purse}
     (run : (Impl.Takeover.takeOver t feeBps asks gains young other m x y p q).eval = .ok (m', (x', p'), (y', q'))) :
-    Proofs.TradeEffects.Lent t.lendBps.toNat m.pool m'.pool := by
+    Proofs.TradeEffects.Lent t.lendBps.toNat t.newMoney.toNat m.pool m'.pool := by
   obtain ⟨b, s⟩ := (Proofs.TakeoverSteps.steps_iff (i := ⟨t, feeBps, asks, gains, young, other, m, x, y, p, q⟩)
     (o := ⟨m', x', p', y', q'⟩)).mp run
   have fill := s.fill

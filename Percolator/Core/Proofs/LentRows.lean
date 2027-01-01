@@ -238,9 +238,11 @@ theorem due_free {c : Chain} {a k : Pubkey} (free : ∀ j < 8, (positionIn (c.ac
 /-- Cross-margin buffer, bankruptcy buffer and reward are none of the three amounts of the balance. -/
 theorem Market.money {c c' : Chain} {pid dex k : Pubkey} {size : UInt64}
     (old : IsRecord (c.acctOrEmpty k) pid size Rec.Market.marker) (is : size = Rec.Market.size)
-    {crossMarginBuffer bankruptcyBuffer reward : UInt64}
-    (now : marketAt c' k = { marketAt c k with crossMarginBuffer := crossMarginBuffer,
-                                               bankruptcyBuffer := bankruptcyBuffer, rewardAccrued := reward }) :
+    {crossMarginBuffer bankruptcyBuffer reward newMoney newNow newWindow : UInt64}
+    (now : marketAt c' k =
+      { marketAt c k with
+        crossMarginBuffer := crossMarginBuffer, bankruptcyBuffer := bankruptcyBuffer, rewardAccrued := reward,
+        newMoney := newMoney, newNow := newNow, newWindow := newWindow }) :
     Market c c' pid dex k := by
   subst is
   exact .kept old.2.1 old.2.2.1 old.2.2.2 (by rw [now]) (by rw [now]) (by rw [now]) (by rw [now]) (by rw [now])
@@ -268,9 +270,11 @@ theorem payIn_owes {kind : Goal} (d : Audit.PayIn.Call kind) (ok : d.ok) (dex k 
         rw [show (d.after.acctOrEmpty d.goal.key).data.size = Rec.Portfolio.accountSize.toNat from after.1.2.2.1]
         decide
       | crossMarginBuffer =>
-        have gained : marketAt d.after d.goal.key = { marketAt d.c d.goal.key with
-            crossMarginBuffer := (marketAt d.c d.goal.key).crossMarginBuffer + d.amount } := got
-        exact .money takes.1 rfl gained
+        have gained : Rec.Market.readBytes d.goal.new.data =
+            Audit.PayIn.intoBuffer (rolled (Rec.Market.readBytes d.goal.old.data) (hourOf d.c)) d.amount := got
+        obtain ⟨_, _, _, _, only_⟩ :=
+          Audit.PayIn.into_only (Rec.Market.readBytes d.goal.old.data) (hourOf d.c) d.amount
+        exact .money takes.1 rfl (gained.trans only_)
       | bankruptcyBuffer =>
         have gained : marketAt d.after d.goal.key = { marketAt d.c d.goal.key with
             bankruptcyBuffer := (marketAt d.c d.goal.key).bankruptcyBuffer + d.amount } := got
@@ -311,10 +315,11 @@ theorem payOut_owes {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} {d : A
     (rest : ∀ a ∉ [mkt, dest, vault], d.after.acctOrEmpty a = d.c.acctOrEmpty a)
     (old : IsRecord (d.c.acctOrEmpty mkt) d.pid Rec.Market.size Rec.Market.marker)
     (new : (d.after.acctOrEmpty mkt).data.size =
-        Rec.Market.size.toNat) {crossMarginBuffer bankruptcyBuffer reward : UInt64}
+        Rec.Market.size.toNat) {crossMarginBuffer bankruptcyBuffer reward newMoney newNow newWindow : UInt64}
     (now : marketAt d.after mkt =
       { marketAt d.c mkt with crossMarginBuffer := crossMarginBuffer,
-                              bankruptcyBuffer := bankruptcyBuffer, rewardAccrued := reward })
+                              bankruptcyBuffer := bankruptcyBuffer, rewardAccrued := reward,
+                              newMoney := newMoney, newNow := newNow, newWindow := newWindow })
     (first : (d.c.acctOrEmpty dest).data.size = 165 ∧ (d.committed.acctOrEmpty dest).data.size = 165)
     (second : (d.c.acctOrEmpty vault).data.size = 165 ∧ (d.committed.acctOrEmpty vault).data.size = 165) :
     Owes d.after d.pid dex k w := by
@@ -347,15 +352,15 @@ theorem potPayout_owes {pot : Pot} (d : Audit.PotPayout.Call pot) (ok : d.ok) (d
   obtain ⟨now, -, after⟩ := Audit.PotPayout.onlyThisPotPays pot d ok
   obtain ⟨only, -⟩ := Audit.PotPayout.nothingElseChanges pot d ok
   have moves := Audit.PotPayout.tokensArrive pot d ok
-  have moved : marketAt d.after d.mkt.key = pot.take (marketAt d.c d.mkt.key) d.amount := now
+  have moved : marketAt d.after d.mkt.key = pot.take d.market d.amount := now
+  obtain ⟨_, _, _, _, _, _, only_⟩ := Audit.PotPayout.take_only d
   have first : (d.c.acctOrEmpty d.dest.key).data.size = 165 ∧ (d.committed.acctOrEmpty d.dest.key).data.size = 165 :=
     ⟨moves.destination.2.1, moves.destinationBytes.2.1.trans moves.destination.2.1⟩
   have second : (d.c.acctOrEmpty d.vault.key).data.size = 165 ∧
       (d.committed.acctOrEmpty d.vault.key).data.size = 165 :=
     ⟨moves.source.2.1, moves.sourceBytes.2.1.trans moves.source.2.1⟩
-  cases pot
-  all_goals
-    exact payOut_owes ok owes (fun a not => d.after_of_onlyChanges ok only not) isMkt after.2.2.1 moved first second
+  exact payOut_owes ok owes (fun a not => d.after_of_onlyChanges ok only not) isMkt after.2.2.1
+    (moved.trans only_) first second
 
 open Percolator.Core.Audit.Withdraw in
 theorem withdraw_owes (d : Audit.Withdraw.Call) (ok : d.ok) (dex k : Pubkey)

@@ -269,7 +269,7 @@ theorem lendSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LendStep op :=
 /-- Both sentences about one step. -/
 theorem step {dep : Deployment} {dex k : Pubkey} {c c' : Chain} {e : TxEntry} (next : Next dep dex c e c')
     (is : MarketOf c dep.progId dex k) (now : MarketOf c' dep.progId dex k) :
-    Within c c' k ∨ (Lends c c' k ∧ ∃ metas sg data calls, e = .ours metas sg data calls ∧
+    Within c c' k ∨ (Lends c c' k ∧ NewStays c c' k ∧ ∃ metas sg data calls, e = .ours metas sg data calls ∧
       Signed (byteArrayRead data 0) sg (marketAt c k)) := by
   obtain ⟨reached, -, one⟩ := next
   have sane := (reached_sane opsStep reached).2
@@ -284,7 +284,8 @@ theorem step {dep : Deployment} {dex k : Pubkey} {c c' : Chain} {e : TxEntry} (n
     have listed := (Percolator.Core.onlyListed _ _ _ _ _ _ bounds ran).2
     obtain ⟨run, routed, each⟩ := lendSteps _ listed
     have all := Pays.of_call routed (Q := fun b => b = c' → Within c b k ∨
-        (Lends c b k ∧ Signed (byteArrayRead data 0) sg (marketAt c k))) entry rfl one
+        (Lends c b k ∧ NewStays c b k ∧
+        Signed (byteArrayRead data 0) sg (marketAt c k))) entry rfl one
       (fun d ok pid start _ signers done => by
         have within := each d ok (fun x => pid ▸ start ▸ sane x) dex k (pid ▸ start ▸ is)
         -- a market keeps its SOL, so the end of the transaction keeps it
@@ -292,25 +293,25 @@ theorem step {dep : Deployment} {dex k : Pubkey} {c c' : Chain} {e : TxEntry} (n
           refine d.after_acct ok (.inl ?_)
           rw [done]
           exact saneAfter.2.2.2 k (.inr (.inl now))
-        unfold Within PricesStay Lends lent marketAt at within ⊢
+        unfold Within PricesStay NewStays Lends lent marketAt at within ⊢
         rw [← eq, ← start, ← signers]
         exact within) rfl
-    exact all.imp_right fun ⟨lends, signed⟩ => ⟨lends, metas, sg, data, calls, rfl, signed⟩
+    exact all.imp_right fun ⟨lends, new, signed⟩ => ⟨lends, new, metas, sg, data, calls, rfl, signed⟩
 
 /-- **Sentence 7 of the never page.** -/
-theorem lendsOnlyUpToTheLimit : LendsOnlyUpToTheLimit := by
+theorem lendsOnlyOnOldMoney : LendsOnlyOnOldMoney := by
   intro dep dex k c c' e next is now grew
   exact (step next is now).elim (fun h => h.1 grew) fun h => h.1 grew
 
 /-- **Sentence 8 of the never page.** -/
 theorem pricesMoveOnlyInAPriceUpdate : PricesMoveOnlyInAPriceUpdate := by
   intro dep dex k c c' e next is now
-  exact (step next is now).imp (fun h => (h.2 now.2.1).1) fun ⟨_, metas, sg, data, calls, eq, signed⟩ =>
+  exact (step next is now).imp (fun h => (h.2.1 now.2.1).1) fun ⟨_, _, metas, sg, data, calls, eq, signed⟩ =>
     ⟨metas, sg, data, calls, eq, signed⟩
 
 end Percolator.Core.Proofs.Lend
 
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lend.lendsOnlyUpToTheLimit"
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lend.lendsOnlyOnOldMoney"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lend.pricesMoveOnlyInAPriceUpdate"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.MarketEach.marketOpSteps"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.MarketEach.nobodyStuckEver"

@@ -40,7 +40,7 @@ def Impl.CreateMarket.createEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry exactly create LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 def Impl.NewPrice.priceEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly newPrice LeanSVM.getClockSlot 1 input
+  dsl_entry exactly newPrice Handler.getClockNow 1 input
 
 def Impl.NewPortfolio.initEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry exactly init LeanSVM.getClockSlot PErr.aliasedAccounts input
@@ -49,7 +49,7 @@ def Impl.Deposit.collateralEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry exactly collateral LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 def Impl.Deposit.crossMarginBufferEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly crossMarginBuffer LeanSVM.getClockSlot PErr.aliasedAccounts input
+  dsl_entry exactly crossMarginBuffer Handler.getClockNow PErr.aliasedAccounts input
 
 def Impl.Deposit.bankruptcyBufferEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry exactly bankruptcyBuffer LeanSVM.getClockSlot PErr.aliasedAccounts input
@@ -58,7 +58,7 @@ def Impl.Withdraw.withdrawEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry withdraw LeanSVM.getClockSlot PErr.aliasedAccounts input
 
 def Impl.PotPayout.crossMarginBufferEntry (input : Ptr) : SolanaM Unit :=
-  dsl_entry exactly crossMarginBuffer LeanSVM.getClockSlot PErr.aliasedAccounts input
+  dsl_entry exactly crossMarginBuffer Handler.getClockNow PErr.aliasedAccounts input
 
 def Impl.PotPayout.bankruptcyBufferEntry (input : Ptr) : SolanaM Unit :=
   dsl_entry exactly bankruptcyBuffer LeanSVM.getClockSlot PErr.aliasedAccounts input

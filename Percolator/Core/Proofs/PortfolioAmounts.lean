@@ -75,7 +75,7 @@ theorem settle_exact {k : UInt64} {p p' : Pool} {x x' : Trader} {debt : UInt64}
 
 /-- What the market can pay now: its pool, and cross-margin buffer up to the limit. -/
 def fundsOf (t : Terms) (p : Pool) : Nat := p.cash.toNat +
-  min p.crossMarginBuffer.toNat (min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) * t.lendBps.toNat / 10000 -
+  min p.crossMarginBuffer.toNat ((min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat) * t.lendBps.toNat / 10000 -
       p.lent.toNat)
 
 /-- Paying gains: all of the gain, a part of it, or nothing. -/
@@ -92,8 +92,8 @@ theorem payGains_exact {inPart : Bool} {t : Terms} {p p' : Pool} {x x' : Trader}
   rw [most_toNat] at m
   have l := least_toNat p.lent (most - p.crossMarginBuffer)
   have a := add_toNat (a := p.crossMarginBuffer) (b := least p.lent (most - p.crossMarginBuffer)) (by omega)
-  have full : (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)).toNat =
-      min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) := by omega
+  have full : (excess (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)) t.newMoney).toNat =
+      min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat := by rw [excess_toNat]; omega
   have e1 := (bpsFloor_exact h1).2.1
   rw [full] at e1
   have e2 := (checkedAdd_exact h2).2.2

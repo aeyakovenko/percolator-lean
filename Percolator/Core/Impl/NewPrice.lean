@@ -6,6 +6,7 @@ import LeanSVM.Verify.DslPubkeyQuery
 import LeanSVM.Verify.HandlerForm
 import Percolator.Records
 import Percolator.Core.Impl.Funding
+import Percolator.Core.Impl.NewMoney
 
 /-! Core Op 4: the price key of a market gives the price. -/
 set_option autoImplicit false
@@ -23,10 +24,13 @@ structure Seen where
   (price last old maxMove cfg : UInt64)
   (oiLong oiShort holdersLong holdersShort factorLong factorShort : UInt64)
   (kLong kShort remLong remShort premium premiumSlot owed : UInt64)
+  (newMoney : NewMoney)
+  (hour : UInt64)
 
 /-- What Op 4 computes. -/
 structure Moved where
   (kLong kShort remLong remShort owed : UInt64)
+  (newMoney : NewMoney)
 
 /-- Nobody holds anything. -/
 @[inline] def Seen.empty (s : Seen) : Bool :=
@@ -91,11 +95,11 @@ The funding is all that is owed at the old mark, but no more than the price move
     else if moved >= funding then moved - funding else funding - moved
   let long ← side longsWin step s.factorLong s.kLong s.remLong
   let short ← side (!longsWin) step s.factorShort s.kShort s.remShort
-  return ⟨long.1, short.1, long.2, short.2, left⟩
+  return ⟨long.1, short.1, long.2, short.2, left, s.newMoney.rolled s.hour⟩
 
 open Oracle in
 /-- Op 4. -/
-@[inline] def newPrice (_ : UInt64) : Handler 1 (Fin Oracle.count) 9 Seen Moved where
+@[inline] def newPrice (clock : Handler.ClockNow) : Handler 1 (Fin Oracle.count) 9 Seen Moved where
   targets := fun _ => mkt
   specs := [(mkt, Market.account { writable := true }), (oracle, { signer := true })]
   errAlias := PErr.aliasedAccounts
@@ -112,11 +116,14 @@ open Oracle in
              kLong := ← Market.q.kLong mkt, kShort := ← Market.q.kShort mkt
              remLong := ← Market.q.remLong mkt, remShort := ← Market.q.remShort mkt
              premium := ← Market.q.premiumEwma mkt, premiumSlot := ← Market.q.premiumSlot mkt
-             owed := ← Market.q.fundingOwed mkt }
+             owed := ← Market.q.fundingOwed mkt
+             newMoney := ⟨← Market.q.newMoney mkt, ← Market.q.newNow mkt, ← Market.q.newWindow mkt⟩
+             hour := clock.unixTime / 3600 }
   compute := move
   fields := fun _ s now m => Market.set
     [.kLong m.kLong, .kShort m.kShort, .remLong m.remLong, .remShort m.remShort,
-      .fundingOwed m.owed, .markPrice s.price, .lastOracleSlot now]
+      .fundingOwed m.owed, .markPrice s.price, .lastOracleSlot now,
+      .newMoney m.newMoney.money, .newNow m.newMoney.now, .newWindow m.newMoney.window]
   event := fun s now _ => ⟨4, now, s.price, 0, 0⟩
 
 end Percolator.Core.Impl.NewPrice

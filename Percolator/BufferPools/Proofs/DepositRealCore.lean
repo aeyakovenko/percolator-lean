@@ -95,6 +95,7 @@ theorem paymentAllowed (kind : PoolKind) : (payment kind).Allowed := by
             by decide +kernel, .inl (by decide +kernel)⟩
         | exact ⟨⟨by decide +kernel, by decide +kernel, by decide +kernel, by decide +kernel⟩, by decide +kernel⟩
         | decide +kernel
+        | exact ⟨by decide +kernel, fun _ => by unfold Percolator.Core.Audit.PayIn.Call.BufferFits; decide +kernel⟩
         | exact List.mem_singleton_self _
         | (change metaIsWritable _ _ = true
            decide +kernel)

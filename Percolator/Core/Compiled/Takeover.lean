@@ -28,7 +28,7 @@ open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
 
 @[inline, dsl_unroll] def askCalc (i o : Ptr) : SolanaM Unit := do
   let m : MarketAsk := ⟨← w i 0, ⟨← w i 1, ← w i 2, ← w i 3⟩, ⟨← w i 4, ← w i 5, ← w i 6⟩, ← w i 7, ← w i 8,
-    ← w i 9, ← w i 10, ← w i 11, ← w i 12, ← w i 13, ← w i 14, ← w i 15, ← w i 16, ← w i 17⟩
+    ← w i 9, ← w i 10, ← w i 11, ← w i 12, ← w i 13, ← w i 14, ← w i 15, ← w i 16, ← w i 17, ← w i 18⟩
   let x ← positionAt i 20
   let y ← positionAt i 28
   let (gains, other, flags) ←
@@ -45,7 +45,7 @@ open Percolator.Core.Impl.TradeWithMatcher (w p positionAt marketAt putPosition)
 @[inline, dsl_unroll] def askWork (room run leg data pt pm _at : Ptr) : SolanaM Unit := do
   copyWords data room
     [(8, 0), (304, 8), (320, 16), (472, 24), (312, 32), (328, 40), (480, 48), (360, 56), (368, 64), (376, 72),
-     (384, 80), (280, 88), (208, 96), (216, 104), (256, 112), (0, 120), (288, 128), (264, 136)]
+     (384, 80), (280, 88), (208, 96), (216, 104), (256, 112), (0, 120), (288, 128), (264, 136), (496, 144)]
   copyWords pt room [(0, 160), (48, 168), (96, 176), (56, 184), (64, 192), (72, 200), (80, 208), (88, 216)]
   copyWords pm room [(0, 224), (48, 232), (96, 240), (56, 248), (64, 256), (72, 264), (80, 272), (88, 280)]
   copyWords run room [(96, 288), (128, 296), (272, 312), (256, 320), (264, 328), (280, 336)]

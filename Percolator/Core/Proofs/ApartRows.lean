@@ -338,24 +338,43 @@ theorem potPayout (pot : Audit.PotPayout.Pot) :
       rw [pays]
       cases pot
       all_goals exact mine
-    have now : marketAt call.committed call.mkt.key = pot.take call.mkt.before call.amount := by
+    have now : marketAt call.committed call.mkt.key = pot.take call.market call.amount := by
       unfold marketAt
       rw [there]
       exact pays
+    have mine' : call.mkt.before.dex = call.dex.key := by
+      cases pot
+      · have seen : (rolled call.mkt.before (hourOf call.c)).dex = call.dex.key := mine
+        rwa [Percolator.Core.Proofs.NewMoney.rolled_eq] at seen
+      · exact mine
+      · exact mine
+    have key' : pot.key call.mkt.before = call.auth.key := by
+      cases pot
+      · have seen : (rolled call.mkt.before (hourOf call.c)).crossMarginBufferAuth = call.auth.key := key
+        rwa [Percolator.Core.Proofs.NewMoney.rolled_eq] at seen
+      · exact key
+      · exact key
     have old : MarketOf call.c dep.progId call.dex.key call.mkt.key :=
-      ⟨isMkt.2.1.trans g.pid, isMkt.2.2.1, isMkt.2.2.2, mine⟩
+      ⟨isMkt.2.1.trans g.pid, isMkt.2.2.1, isMkt.2.2.2, mine'⟩
     have after : Home call.dex.key call.after call.mkt.key := .market is.2.2.1 dexNew
     change RowStep dep call.metas call.sg call.c call.committed
     refine row_of_payment (x := call.dex.key) (record := call.mkt.key) moved (fun k out => only k (by
         simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at out ⊢
-        exact ⟨out.1, out.2.2, out.2.1⟩)) (.market isMkt.2.2.1 mine) (after.of_eq there)
+        exact ⟨out.1, out.2.2, out.2.1⟩)) (.market isMkt.2.2.1 mine') (after.of_eq there)
       (falls_by moved vaultIs (listed call _ _) (signed_market old ?_))
     have mayTake : pot.key call.mkt.before ∈ call.sg := by
-      rw [key]
+      rw [key']
       exact signs
     rw [now]
     cases pot
-    · exact .inl ⟨mayTake, Nat.le_of_eq (taken enough.1).symm⟩
+    · refine .inl ⟨mayTake, Nat.le_of_eq ?_⟩
+      have seen := (taken enough.1).symm
+      change _ = (marketAt call.c call.mkt.key).crossMarginBuffer.toNat -
+        ((rolled call.mkt.before (hourOf call.c)).crossMarginBuffer - call.amount).toNat
+      change _ = (rolled call.mkt.before (hourOf call.c)).crossMarginBuffer.toNat -
+        ((rolled call.mkt.before (hourOf call.c)).crossMarginBuffer - call.amount).toNat at seen
+      rw [(Percolator.Core.Proofs.NewMoney.rolled_keeps _ _).2.2.1] at seen ⊢
+      exact seen
     · exact .inr (.inl ⟨mayTake, Nat.le_of_eq (taken enough.1).symm⟩)
     · exact .inr (.inr ⟨mayTake, Nat.le_of_eq (taken enough.1).symm⟩)
 

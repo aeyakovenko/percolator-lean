@@ -81,10 +81,10 @@ private theorem call_keeps {dep : Deployment} {dex k : Pubkey} {a b : Chain} {me
     exact all
   · have live := (numbered.markets dex k is).1
     have within : Within a b k :=
-      (Lend.step ⟨reached, live.1, one⟩ is now).resolve_right fun ⟨_, _, _, _, _, call, signed⟩ => by
+      (Lend.step ⟨reached, live.1, one⟩ is now).resolve_right fun ⟨_, _, _, _, _, _, call, signed⟩ => by
         cases call
         exact priced signed.1
-    obtain ⟨⟨mark, last, long, short⟩, premium⟩ := within.2 now.2.1
+    obtain ⟨⟨mark, last, long, short⟩, premium⟩ := within.2.1 now.2.1
     have cfg : (marketAt b k).fundingCfg = (marketAt a k).fundingCfg ∧
         (marketAt b k).maxMoveBps = (marketAt a k).maxMoveBps := by
       have rules := rules

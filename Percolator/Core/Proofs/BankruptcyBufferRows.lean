@@ -189,13 +189,14 @@ theorem deposit (kind : Audit.PayIn.Goal) :
       cases kind with
       | portfolio => exact no_market is takes.1.2.2.1 (by decide)
       | crossMarginBuffer =>
-        have gained : marketAt d.after call.goal.key = { marketAt d.c call.goal.key with
-            crossMarginBuffer := (marketAt d.c call.goal.key).crossMarginBuffer + call.amount } := got
+        have gained : marketAt d.after call.goal.key = Audit.PayIn.intoBuffer
+            (rolled (marketAt d.c call.goal.key) (hourOf d.c)) call.amount := got
+        rw [Percolator.Core.Proofs.NewMoney.rolled_eq] at gained
         exact .committed ok (.of_le (by rw [gained]; exact Nat.le_refl _))
       | bankruptcyBuffer =>
         have gained : marketAt d.after call.goal.key = { marketAt d.c call.goal.key with
             bankruptcyBuffer := (marketAt d.c call.goal.key).bankruptcyBuffer + call.amount } := got
-        have room : (marketAt d.c call.goal.key).bankruptcyBuffer.toNat + call.amount.toNat < 2 ^ 64 := fits
+        have room : (marketAt d.c call.goal.key).bankruptcyBuffer.toNat + call.amount.toNat < 2 ^ 64 := fits.1
         refine .committed ok (.of_le ?_)
         rw [gained]
         dsimp only
@@ -242,7 +243,10 @@ theorem potPayout (pot : Audit.PotPayout.Pot) :
         have before : marketAt d.c call.mkt.key = call.mkt.before := rfl
         refine .committed ok (.of_le (Nat.le_of_eq ?_))
         rw [now, before, moneyAfter]
-        rfl
+        dsimp only [Audit.PotPayout.Pot.take, Audit.PotPayout.Call.market]
+        all_goals first
+          | rfl
+          | (rw [Percolator.Core.Proofs.NewMoney.rolled_eq]; rfl)
     · exact no_market is moves.destination.2.1 (by decide)
     · exact no_market is moves.source.2.1 (by decide)
 
