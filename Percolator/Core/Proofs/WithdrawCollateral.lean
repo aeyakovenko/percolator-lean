@@ -120,6 +120,24 @@ theorem sound_of (d : Call) (unique : ((d.metas.take 7).map (·.key)).Nodup) {de
   rw [key]
   exact ⟨UInt64.lt_iff_toNat_lt.mp written.1, UInt64.le_iff_toNat_le.mp written.2⟩
 
+/-- The same, for a caller whose open positions are known one by one. -/
+theorem sound_of_factors (d : Call) (each : ∀ l ∈ d.positions, 0 < l.factor.toNat ∧
+    (Audit.sideFactor l (Percolator.Core.Audit.marketAt d.c l.market)).toNat ≤ l.factor.toNat) :
+    ∀ j < MAX_LEGS.toNat, SoundPlace (seenBy d).rest (Audit.positionIn d.pfl.old.data j) := by
+  intro j small open_ e found
+  have one : Audit.positionIn d.pfl.old.data j ∈ d.positions :=
+    (positions_iff d (P := (· ∈ d.positions))).mp (fun _ h => h) j small open_
+  generalize Audit.positionIn d.pfl.old.data j = l at one found ⊢
+  obtain ⟨written, le⟩ := each l one
+  obtain ⟨i, after, rfl, key, -⟩ := PassedMarket.find_iff.mp found
+  refine .inr ⟨written, ?_⟩
+  have market : Rec.Market.readBytes (trailingEntry d.c d.metas d.sg i).acct.data =
+      Percolator.Core.Audit.marketAt d.c l.market := by
+    rw [← key]
+    rfl
+  rw [market]
+  exact le
+
 namespace Did
 variable {d : Call} (p : Did d)
 include p
