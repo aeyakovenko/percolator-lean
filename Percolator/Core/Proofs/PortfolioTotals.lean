@@ -305,7 +305,8 @@ theorem nothing_more {r : Call op} (which : r.isRefresh ∨ r.isClose) (h : r.Ha
     intro enough
     refine Nat.lt_irrefl (r.gain l) (Nat.lt_of_le_of_lt (Nat.le_of_eq ?_) waits)
     exact (ite_eq_right (fun c => c on) |>.trans (ite_eq_left enough)).symm
-  have part : r.paid l = (r.m l).realizedPool.toNat - ((r.m l).totalPosPnl.toNat - l.posPnl.toNat + r.gain l - r.gain l) :=
+  have part : r.paid l = (r.m l).realizedPool.toNat - ((r.m l).totalPosPnl.toNat - l.posPnl.toNat + r.gain l -
+      r.gain l) :=
     (ite_eq_right (fun c => c on) |>.trans (ite_eq_right short))
   have cashLe : (r.m l).realizedPool.toNat ≤ funds (r.m l) := by
     unfold funds

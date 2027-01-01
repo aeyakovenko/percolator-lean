@@ -669,7 +669,8 @@ theorem size_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (ps : Li
     unfold ExactSums.own
     rw [e]
     rfl
-  have one (c : Chain) (x : Rec.Leg) (f : Rec.Leg → Rat) (e : (positions c r.portfolio.key).filter (·.market = k) = [x]) :
+  have one (c : Chain) (x : Rec.Leg) (f : Rec.Leg → Rat) (e : (positions c r.portfolio.key).filter (·.market =
+      k) = [x]) :
       ExactSums.own c r.portfolio.key k f = f x := by
     unfold ExactSums.own
     rw [e]
@@ -1018,7 +1019,8 @@ theorem portfolios_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (p
       · have isM' : MarketOf r.after r.pid r.dex.key x.market := (market_iff which h _).mpr isM
         have afterP : PortfolioOf r.after r.pid r.dex.key p := (portfolio_iff which h p).mpr hp
         have counts := sums_after which h [p] (by simp) (by simpa using afterP) x.market isM'
-        have count : heldIn r.after [p] x.market (holds x.side) ≤ (holdersOf (marketAt r.after x.market) x.side).toNat := by
+        have count : heldIn r.after [p] x.market (holds x.side) ≤ (holdersOf (marketAt r.after x.market)
+            x.side).toNat := by
           rcases two with s | s
           · rw [s]
             exact counts.1
