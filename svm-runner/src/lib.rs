@@ -9,6 +9,7 @@ mod prop_amm_price_tests;
 mod world;
 mod incentives_kit;
 mod canonical_address_tests;
+mod chainlink_age_tests;
 mod close_checkpoint_tests;
 mod core_close_thin_tests;
 mod core_create_market_tests;
