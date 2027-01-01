@@ -182,7 +182,8 @@ theorem pieces_cost_no_more {mark bps : Nat} : ∀ {l : List Piece} {lock had : 
       cases l with
       | nil => rfl
       | cons y l => exact absurd rest.1 (by omega)
-    have first : x.fee * had ≤ lock * x.contracts := Nat.le_trans (Nat.mul_le_mul_right _ byLock) (Nat.div_mul_le_self _ _)
+    have first : x.fee * had ≤ lock * x.contracts := Nat.le_trans (Nat.mul_le_mul_right _ byLock)
+        (Nat.div_mul_le_self _ _)
     have paid : x.fee ≤ lock :=
       Nat.le_of_mul_le_mul_right (Nat.le_trans first (Nat.mul_le_mul_left _ inside)) pos
     by_cases gone : had - x.contracts = 0

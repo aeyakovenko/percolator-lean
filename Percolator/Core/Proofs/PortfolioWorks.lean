@@ -373,7 +373,8 @@ theorem Ready.works {last : PortfolioWritten.Last} {tally : PortfolioBooked.Tall
   -- the decision and the second pass
   obtain ⟨s2, decided, sameA, sameD⟩ := decides s1 now free debt
   obtain ⟨g, written⟩ := writes_fit (len := len) (chk := chk) (dec := dec) (words := words) one once (seenBy d).rest
-    (fun e m => (room e m _).written) ⟨s2, tableOf d, [], []⟩ size (sameD.trans now) (fun k _ used => ⟨used, rfl, rfl⟩) keys
+    (fun e m => (room e m _).written) ⟨s2, tableOf d, [], []⟩ size (sameD.trans now) (fun k _ used => ⟨used,
+        rfl, rfl⟩) keys
     (fun e m => ⟨h.names m, rfl⟩) (fun pre e post split s isNow isFree => computes pre e post split s isNow (by
       rw [isFree]
       dsimp only
