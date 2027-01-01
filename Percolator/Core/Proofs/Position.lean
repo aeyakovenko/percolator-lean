@@ -1,6 +1,7 @@
 import Percolator.Core.Impl.WithdrawCollateral
 import Percolator.Core.Impl.Position
 import Percolator.Core.Proofs.Words
+import Percolator.Core.Proofs.Settle
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query Percolator Percolator.Core.Impl LeanSVM.Verify.DslArith
 open LeanSVM.Verify.VerifiedHandler
 namespace Percolator.Core.Proofs
@@ -30,43 +31,52 @@ theorem divUp_le {a b d : Nat} (small : b ≤ d) : Audit.divUp (a * b) d ≤ a :
       rw [Nat.succ_mul]
       omega))
 
-/-- The units that are left. -/
-theorem unitsLeft_iff (l : Rec.Leg) (m : Rec.Market) (u : UInt64) :
-    (unitsLeft l.qty (Audit.sideContracts l m) (Audit.sideUnits l m)).eval = .ok u ↔
-      u.toNat = Audit.contractsUp l m := by
-  unfold unitsLeft Audit.contractsUp
-  dsimp only
-  simp only [beq_iff_eq, ge_iff_le, UInt64.le_iff_toNat_le]
-  by_cases h0 : Audit.sideUnits l m = 0
-  · simp only [h0, ite_true, UInt64.toNat_zero]
-    exact ⟨fun h => by
-      cases h
-      rfl, fun h => congrArg _ (UInt64.toNat_inj.mp h).symm⟩
-  have h0' : (Audit.sideUnits l m).toNat ≠ 0 := fun h => h0 (UInt64.toNat_inj.mp h)
-  simp only [h0, h0', ite_false]
-  split
-  · exact ⟨fun h => by
-      cases h
-      rfl, fun h => congrArg _ (UInt64.toNat_inj.mp h).symm⟩
-  · exact mulDivCeil_iff (Nat.pos_of_ne_zero h0')
+/-- A position that holds something was written at a factor above 0, at least as large as its side's now. -/
+def Sound (l : Rec.Leg) (m : Rec.Market) : Prop :=
+  l.qty = 0 ∨ 0 < l.factor.toNat ∧ (Audit.sideFactor l m).toNat ≤ l.factor.toNat
 
-theorem unitsLeft_ne_error (l : Rec.Leg) (m : Rec.Market) (e : UInt64) :
-    (unitsLeft l.qty (Audit.sideContracts l m) (Audit.sideUnits l m)).eval ≠ .error e := by
-  unfold unitsLeft
-  simp only [beq_iff_eq, ge_iff_le, UInt64.le_iff_toNat_le]
-  split
-  · exact nofun
-  split
-  · exact nofun
-  · rename_i h0 big
-    intro h
-    rcases ((mulDivCeil_eval_err_iff ..).mp h).1 with zero | large
-    · exact h0 zero
-    · have pos : 0 < (Audit.sideUnits l m).toNat := Nat.pos_of_ne_zero fun h => h0 (UInt64.toNat_inj.mp h)
-      have le := divUp_le (a := l.qty.toNat) (Nat.le_of_not_le big)
-      rw [divUp_eq pos] at le
-      have := l.qty.toNat_lt
-      omega
+/-- The program counts the contracts of the promises, rounded up. -/
+theorem contractsUp_eval {l : Rec.Leg} {m : Rec.Market} (sound : Sound l m) :
+    ∃ u : UInt64, (contractsUp l.qty l.factor (Audit.sideFactor l m)).eval = .ok u ∧
+      u.toNat = Audit.contractsUp l m := by
+  have parts : 0 < PARTS.toNat := by decide
+  have one : (1 : UInt64).toNat = 1 := rfl
+  have same : Audit.PARTS = PARTS.toNat := rfl
+  unfold contractsUp Audit.contractsUp
+  rw [same]
+  by_cases none : l.qty = 0
+  · refine ⟨0, by simp [none, Scalar.eval_ok_pure], ?_⟩
+    simp [none, Audit.divUp]
+  obtain ⟨pos, less⟩ := sound.resolve_left none
+  have size (a d : Nat) (h : 0 < d) : Audit.divUp a d = ceilDiv a d := rfl
+  have fits : ceilDiv (l.qty.toNat * (Audit.sideFactor l m).toNat) l.factor.toNat ≤ l.qty.toNat := by
+    have := divUp_le (a := l.qty.toNat) less
+    exact this
+  have below := l.qty.toNat_lt
+  obtain ⟨v, vIs, vNat⟩ : ∃ v : UInt64, (Scalar.ite (Audit.sideFactor l m = l.factor) (pure l.qty)
+      (mulDivCeil l.qty (Audit.sideFactor l m) l.factor)).eval = .ok v ∧
+      v.toNat = ceilDiv (l.qty.toNat * (Audit.sideFactor l m).toNat) l.factor.toNat := by
+    rw [Scalar.eval_ite]
+    by_cases eq : Audit.sideFactor l m = l.factor
+    · refine ⟨l.qty, by rw [ite_eq_left (decide_eq_true eq)]; rfl, ?_⟩
+      rw [eq, Settle.ceilDiv_eq, Nat.add_sub_assoc pos, Nat.mul_comm, Nat.mul_add_div pos,
+        Nat.div_eq_of_lt (show l.factor.toNat - 1 < l.factor.toNat by omega), Nat.add_zero]
+    · refine ⟨UInt64.ofNat (ceilDiv (l.qty.toNat * (Audit.sideFactor l m).toNat) l.factor.toNat), ?_,
+        UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt fits below)⟩
+      rw [ite_eq_right (by rw [decide_eq_true_eq]; exact eq)]
+      exact (mulDivCeil_iff pos).mpr (UInt64.toNat_ofNat_of_lt' (Nat.lt_of_le_of_lt fits below))
+  have whole : ceilDiv (v.toNat * 1) PARTS.toNat =
+      ceilDiv (l.qty.toNat * (Audit.sideFactor l m).toNat) (l.factor.toNat * PARTS.toNat) := by
+    rw [Nat.mul_one, vNat, Settle.ceilDiv_ceilDiv _ _ _ pos parts]
+  have small : ceilDiv (v.toNat * 1) PARTS.toNat < 2 ^ 64 := by
+    have : ceilDiv (v.toNat * 1) PARTS.toNat ≤ v.toNat :=
+      divUp_le (a := v.toNat) (b := 1) (d := PARTS.toNat) parts
+    exact Nat.lt_of_le_of_lt this v.toNat_lt
+  refine ⟨UInt64.ofNat (ceilDiv (v.toNat * 1) PARTS.toNat), ?_,
+    (UInt64.toNat_ofNat_of_lt' small).trans whole⟩
+  simp only [beq_iff_eq, none, ite_false]
+  rw [Scalar.eval_ok_bind]
+  exact ⟨v, vIs, (mulDivCeil_iff parts).mpr (by rw [one]; exact UInt64.toNat_ofNat_of_lt' small)⟩
 
 private theorem atLeast (s least : UInt64) :
     (if s < least then least else s).toNat = max s.toNat least.toNat := by
@@ -80,56 +90,20 @@ private theorem atLeast (s least : UInt64) :
 
 /-- The program's margin is the margin of the promises, as long as the value of the position fits in 64 bits. -/
 theorem marginOf_iff (l : Rec.Leg) (m : Rec.Market) (bps u q : UInt64) (hu : u.toNat = Audit.contractsUp l m) :
-    (marginOf l.qty u (Audit.sideContracts l m) (Audit.sideUnits l m) m.markPrice bps m.minMm).eval = .ok q ↔
-      Audit.divUp (u.toNat * m.markPrice.toNat) POS_SCALE.toNat < 2 ^ 64 ∧
+    (marginOf l.qty u m.markPrice bps m.minMm).eval = .ok q ↔
+      (l.qty ≠ 0 → Audit.divUp (u.toNat * m.markPrice.toNat) POS_SCALE.toNat < 2 ^ 64) ∧
         q.toNat = Audit.marginNeeded l m bps := by
   have hp : 0 < POS_SCALE.toNat := by decide
   have hb : 0 < BPS_DEN.toNat := by decide
   unfold marginOf Audit.marginNeeded
   dsimp only
   simp only [← hu, beq_iff_eq]
-  by_cases h0 : u = 0
-  · subst h0
-    have none : Audit.divUp 0 POS_SCALE.toNat = 0 := by decide
-    have none' : Audit.divUp (0 * bps.toNat) BPS_DEN.toNat = 0 := by simp [Audit.divUp]
-    have none'' : Audit.divUp 0 2000000 = 0 := by decide
-    simp only [ite_true, UInt64.toNat_zero, Nat.zero_mul, none, none'', gt_iff_lt, UInt64.lt_iff_toNat_lt]
+  by_cases h0 : l.qty = 0
+  · simp only [h0, ite_true, ne_eq, not_true_eq_false, false_implies, true_and]
     change Except.ok _ = Except.ok q ↔ _
     rw [Except.ok.injEq, ← UInt64.toNat_inj, eq_comm]
-    simp only [Nat.zero_mul] at none'
-    rw [none']
-    by_cases hr : l.qty = 0
-    · simp [hr]
-    · have : 0 < l.qty.toNat := Nat.pos_of_ne_zero fun h => hr (UInt64.toNat_inj.mp h)
-      simp [hr, this]
-  have h0' : u.toNat ≠ 0 := fun h => h0 (UInt64.toNat_inj.mp h)
-  have held : l.qty ≠ 0 := fun none => h0' (by
-    rw [hu]
-    unfold Audit.contractsUp Audit.divUp
-    simp [none])
-  simp only [h0, held, ite_false]
-  have extra : (if (Audit.sideUnits l m == 0 || decide (Audit.sideContracts l m ≥ Audit.sideUnits l m)) = true
-      then (0 : UInt64) else (u - 1) / 2000000 + 1).toNat =
-      if Audit.sideUnits l m ≤ Audit.sideContracts l m then 0 else Audit.divUp u.toNat 2000000 := by
-    simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, ge_iff_le, UInt64.le_iff_toNat_le]
-    by_cases cut : (Audit.sideUnits l m).toNat ≤ (Audit.sideContracts l m).toNat
-    · simp [cut]
-    · have some : Audit.sideUnits l m ≠ 0 := fun none => cut (by simp [none])
-      simp only [some, cut, or_self, ite_false]
-      have one : (u - 1).toNat = u.toNat - 1 := UInt64.toNat_sub_of_le _ _ (by
-        rw [UInt64.le_iff_toNat_le]
-        change 1 ≤ _
-        omega)
-      have := u.toNat_lt
-      rw [UInt64.toNat_add, UInt64.toNat_div, one, divUp_eq (by decide)]
-      refine (Nat.mod_eq_of_lt ?_).trans ?_
-      · change (u.toNat - 1) / 2000000 + 1 < 2 ^ 64
-        omega
-      · change (u.toNat - 1) / 2000000 + 1 = _
-        omega
-  generalize (if (Audit.sideUnits l m == 0 || decide (Audit.sideContracts l m ≥ Audit.sideUnits l m)) = true
-      then (0 : UInt64) else (u - 1) / 2000000 + 1) = more at extra ⊢
-  rw [← extra]
+    rfl
+  simp only [h0, ite_false, ne_eq, not_false_eq_true, forall_const]
   change (mulDivCeil _ _ _).eval >>= _ = _ ↔ _
   rw [succeeds_bind]
   constructor
@@ -137,30 +111,24 @@ theorem marginOf_iff (l : Rec.Leg) (m : Rec.Market) (bps u q : UInt64) (hu : u.t
     have hv := (mulDivCeil_iff hp).mp hv
     obtain ⟨w, hw, h⟩ := succeeds_bind.mp h
     have hw := (mulDivCeil_iff hb).mp hw
-    obtain ⟨t, ht, h⟩ := succeeds_bind.mp h
-    obtain ⟨fits, rfl⟩ := succeeds_test.mp ht
     refine ⟨hv ▸ v.toNat_lt, ?_⟩
     cases Except.ok.inj h
-    rw [← hv, ← hw, atLeast, UInt64.toNat_add, Nat.mod_eq_of_lt fits]
+    rw [← hv, ← hw, atLeast]
   · rintro ⟨hv, h⟩
     refine ⟨_, (mulDivCeil_iff hp).mpr (UInt64.toNat_ofNat_of_lt' hv), ?_⟩
     have hv' : (UInt64.ofNat (Audit.divUp (u.toNat * m.markPrice.toNat) POS_SCALE.toNat)).toNat =
       Audit.divUp (u.toNat * m.markPrice.toNat) POS_SCALE.toNat := UInt64.toNat_ofNat_of_lt' hv
     generalize UInt64.ofNat (Audit.divUp (u.toNat * m.markPrice.toNat) POS_SCALE.toNat) = v at hv' ⊢
     rw [← hv'] at h
-    have small : Audit.divUp (v.toNat * bps.toNat) BPS_DEN.toNat + more.toNat < 2 ^ 64 := by
+    have small : Audit.divUp (v.toNat * bps.toNat) BPS_DEN.toNat < 2 ^ 64 := by
       have := q.toNat_lt
       omega
     have hw : (UInt64.ofNat (Audit.divUp (v.toNat * bps.toNat) BPS_DEN.toNat)).toNat =
-      Audit.divUp (v.toNat * bps.toNat) BPS_DEN.toNat := UInt64.toNat_ofNat_of_lt' (by
-        change _ < 2 ^ 64
-        omega)
+      Audit.divUp (v.toNat * bps.toNat) BPS_DEN.toNat := UInt64.toNat_ofNat_of_lt' small
     refine succeeds_bind.mpr ⟨_, (mulDivCeil_iff hb).mpr hw, ?_⟩
     generalize UInt64.ofNat (Audit.divUp (v.toNat * bps.toNat) BPS_DEN.toNat) = w at hw ⊢
-    rw [← hw] at h small
-    refine succeeds_bind.mpr ⟨_, succeeds_test.mpr ⟨small, rfl⟩, ?_⟩
     refine congrArg Except.ok (UInt64.toNat_inj.mp ?_)
-    rw [atLeast, UInt64.toNat_add, Nat.mod_eq_of_lt small]
+    rw [atLeast, hw]
     exact h.symm
 
 /-- What the program checks for an open position `l` in the market `m`. -/
@@ -172,7 +140,7 @@ structure PositionIsReady (now : UInt64) (l : Rec.Leg) (m : Rec.Market) : Prop w
     m.markPrice ≠ 0 ∧ now.toNat ≤ m.lastOracleSlot.toNat + m.maxStaleness.toNat
   fits : Audit.divUp (Audit.contractsUp l m * m.markPrice.toNat) POS_SCALE.toNat < 2 ^ 64
 
-/-- A position that holds units. -/
+/-- A position that holds something. -/
 def isOpen (l : Rec.Leg) : Bool := l.active != 0 && l.side != SIDE_FLAT
 
 /-- Byte `off` of place `j`. -/
@@ -210,7 +178,8 @@ private theorem legKey (d : ByteArray) {j : Nat} (hj : j < 8) {start : UInt64}
   exact (Words.slice_key (i := Rec.Leg.marketOff.toNat) (by decide)).symm
 
 theorem positionReady_iff {ι : Type} {l : Nat} {x : Inputs (Option ι)} {pfl : ι} {now start : UInt64} {j : Nat}
-    (hj : j < 8) (hs : start = Rec.Portfolio.placeOff (UInt64.ofNat j)) :
+    (hj : j < 8) (hs : start = Rec.Portfolio.placeOff (UInt64.ofNat j))
+    (sound : Sound (Audit.positionIn (x.acct (some pfl)).data j) (Rec.Market.readBytes (x.acct none).data)) :
     (positionReady (l := l) pfl now start).eval x = .ok () ↔
       PositionIsReady now (Audit.positionIn (x.acct (some pfl)).data j) (Rec.Market.readBytes (x.acct none).data) := by
   have e0 := legByte (x.acct (some pfl)).data hj hs Rec.Leg.sideOff (by decide) Rec.Leg.side fun _ => rfl
@@ -219,19 +188,20 @@ theorem positionReady_iff {ι : Type} {l : Nat} {x : Inputs (Option ι)} {pfl : 
   have e3 := legWord (x.acct (some pfl)).data hj hs Rec.Leg.cachedMmOff (by decide) Rec.Leg.cachedMm fun _ => rfl
   have e4 := legWord (x.acct (some pfl)).data hj hs Rec.Leg.cachedImOff (by decide) Rec.Leg.cachedIm fun _ => rfl
   have e5 := legWord (x.acct (some pfl)).data hj hs Rec.Leg.lockedMmOff (by decide) Rec.Leg.lockedMm fun _ => rfl
-  simp only [positionReady, query_bind, Query.byte, Query.word, Query.check, Scalar.query, e0, e1, e2, e3, e4, e5,
+  have e6 := legWord (x.acct (some pfl)).data hj hs Rec.Leg.factorOff (by decide) Rec.Leg.factor fun _ => rfl
+  simp only [positionReady, query_bind, Query.byte, Query.word, Query.check, Scalar.query, e0, e1, e2, e3, e4, e5, e6,
     Except.ok.injEq, exists_eq_left', exists_unit]
+  revert sound
   generalize Audit.positionIn (x.acct (some pfl)).data j = L
   generalize (x.acct none).data = D
+  intro sound
   have side (a b : UInt64) : byteArrayReadU64 D (if (L.side == SIDE_LONG) = true then a else b).toNat =
       if L.side == SIDE_LONG then byteArrayReadU64 D a.toNat else byteArrayReadU64 D b.toNat := by
     split
     · rfl
     · rfl
-  have oi : (if L.side == SIDE_LONG then byteArrayReadU64 D Rec.Market.oiLongOff.toNat
-      else byteArrayReadU64 D Rec.Market.oiShortOff.toNat) = Audit.sideContracts L (Rec.Market.readBytes D) := rfl
-  have raw : (if L.side == SIDE_LONG then byteArrayReadU64 D Rec.Market.holdersLongOff.toNat
-      else byteArrayReadU64 D Rec.Market.holdersShortOff.toNat) = Audit.sideUnits L (Rec.Market.readBytes D) := rfl
+  have factors : (if L.side == SIDE_LONG then byteArrayReadU64 D Rec.Market.factorLongOff.toNat
+      else byteArrayReadU64 D Rec.Market.factorShortOff.toNat) = Audit.sideFactor L (Rec.Market.readBytes D) := rfl
   have index : (if L.side == SIDE_LONG then byteArrayReadU64 D Rec.Market.kLongOff.toNat
       else byteArrayReadU64 D Rec.Market.kShortOff.toNat) =
       if L.side = SIDE_LONG then (Rec.Market.readBytes D).kLong else (Rec.Market.readBytes D).kShort := by
@@ -244,8 +214,10 @@ theorem positionReady_iff {ι : Type} {l : Nat} {x : Inputs (Option ι)} {pfl : 
   have m5 : byteArrayReadU64 D Rec.Market.lastOracleSlotOff.toNat = (Rec.Market.readBytes D).lastOracleSlot := rfl
   have m6 : byteArrayReadU64 D Rec.Market.maxStalenessOff.toNat = (Rec.Market.readBytes D).maxStaleness := rfl
   have m7 : byteArrayRead D Rec.Market.statusOff.toNat = (Rec.Market.readBytes D).status := rfl
-  simp only [side, oi, raw, index, m1, m2, m3, m4, m5, m6, m7, succeeds_test, and_true]
+  simp only [side, factors, index, m1, m2, m3, m4, m5, m6, m7, succeeds_test, and_true]
+  revert sound
   generalize Rec.Market.readBytes D = M
+  intro sound
   have age : (M.status != STATUS_ACTIVE || Portfolio.young M.markPrice now M.lastOracleSlot M.maxStaleness) = true ↔
       (M.status = STATUS_ACTIVE →
         M.markPrice ≠ 0 ∧ now.toNat ≤ M.lastOracleSlot.toNat + M.maxStaleness.toNat) := by
@@ -262,20 +234,25 @@ theorem positionReady_iff {ι : Type} {l : Nat} {x : Inputs (Option ι)} {pfl : 
       Decidable.imp_iff_not_or]
     refine or_congr_right (and_congr_right fun _ => ?_)
     omega
+  obtain ⟨v, counted, vNat⟩ := contractsUp_eval sound
   rw [age]
-  simp only [beq_iff_eq, ge_iff_le, decide_eq_true_eq, unitsLeft_iff]
+  simp only [beq_iff_eq, ge_iff_le, decide_eq_true_eq, counted, Except.ok.injEq]
   constructor
   · rintro ⟨entry, young, u, hu, mm, hmm, im, him, rfl, rfl, lock⟩
-    obtain ⟨fits, mmEq⟩ := (marginOf_iff L M _ u _ hu).mp hmm
-    exact ⟨⟨entry, mmEq, ((marginOf_iff L M _ u _ hu).mp him).2⟩, lock, young, hu ▸ fits⟩
+    have hv : u.toNat = Audit.contractsUp L M := by
+      cases hu
+      exact vNat
+    obtain ⟨fits, mmEq⟩ := (marginOf_iff L M _ u _ hv).mp hmm
+    refine ⟨⟨entry, mmEq, ((marginOf_iff L M _ u _ hv).mp him).2⟩, lock, young, ?_⟩
+    rcases Decidable.em (L.qty = 0) with none | held
+    · rw [show Audit.contractsUp L M = 0 by simp [Audit.contractsUp, Audit.divUp, none], Nat.zero_mul]
+      exact (by decide : Audit.divUp 0 POS_SCALE.toNat < 2 ^ 64)
+    · rw [← hv]
+      exact fits held
   · rintro ⟨⟨entry, mmEq, imEq⟩, lock, young, fits⟩
-    obtain ⟨u, hu⟩ : ∃ u : UInt64, u.toNat = Audit.contractsUp L M := by
-      cases h : (unitsLeft L.qty (Audit.sideContracts L M) (Audit.sideUnits L M)).eval with
-      | ok u => exact ⟨u, (unitsLeft_iff L M u).mp h⟩
-      | error e => exact absurd h (unitsLeft_ne_error L M e)
-    rw [← hu] at fits
-    exact ⟨entry, young, u, hu, _, (marginOf_iff L M _ u _ hu).mpr ⟨fits, mmEq⟩, _,
-      (marginOf_iff L M _ u _ hu).mpr ⟨fits, imEq⟩, rfl, rfl, lock⟩
+    rw [← vNat] at fits
+    exact ⟨entry, young, v, rfl, _, (marginOf_iff L M _ v _ vNat).mpr ⟨fun _ => fits, mmEq⟩, _,
+      (marginOf_iff L M _ v _ vNat).mpr ⟨fun _ => fits, imEq⟩, rfl, rfl, lock⟩
 
 /-- An open position `l` is ready: its market is among the accounts after the declared ones, and fits. -/
 def HasReadyMarket (now : UInt64) (pid : Pubkey) (rest : List TrailEntry) (l : Rec.Leg) : Prop :=
@@ -283,8 +260,14 @@ def HasReadyMarket (now : UInt64) (pid : Pubkey) (rest : List TrailEntry) (l : R
     e.acct.lamports ≠ 0 ∧ UInt64.ofNat e.acct.data.size = Rec.Market.size ∧
     byteArrayReadU32 e.acct.data 0 = Rec.Market.marker ∧ PositionIsReady now l (Rec.Market.readBytes e.acct.data)
 
+/-- What `Sane` gives for an open position and the market that the caller passed for it. -/
+def SoundPlace (rest : List TrailEntry) (l : Rec.Leg) : Prop := isOpen l = true →
+  ∀ e, findEval l.market PErr.stalePortfolioLeg PErr.aliasedAccounts rest = .ok e →
+    Sound l (Rec.Market.readBytes e.acct.data)
+
 theorem placeReady_iff {x : Inputs Unit} {now start : UInt64} {j : Nat}
-    (hj : j < 8) (hs : start = Rec.Portfolio.placeOff (UInt64.ofNat j)) :
+    (hj : j < 8) (hs : start = Rec.Portfolio.placeOff (UInt64.ofNat j))
+    (sound : SoundPlace x.rest (Audit.positionIn (x.acct ()).data j)) :
     (placeReady (l := 0) () now start).eval x = .ok () ↔
       (isOpen (Audit.positionIn (x.acct ()).data j) = true →
         HasReadyMarket now x.pid x.rest (Audit.positionIn (x.acct ()).data j)) := by
@@ -297,8 +280,9 @@ theorem placeReady_iff {x : Inputs Unit} {now start : UInt64} {j : Nat}
   · rename_i open_
     simp only [open_, forall_const]
     simp only [findTrailing, withTrailing, Key.get, k]
-    refine succeeds_bind.trans (exists_congr fun e => and_congr_right fun _ => ?_)
-    rw [query_bind, exists_unit, AccountSpec.check_eval_ok_iff, positionReady_iff hj hs]
+    refine succeeds_bind.trans (exists_congr fun e => and_congr_right fun found => ?_)
+    rw [query_bind, exists_unit, AccountSpec.check_eval_ok_iff,
+      positionReady_iff hj hs (by exact sound open_ e found)]
     constructor
     · rintro ⟨sat, ready⟩
       exact ⟨sat.owner, sat.lamports rfl, sat.exactSize _ rfl, sat.tag 0 Rec.Market.marker rfl, ready⟩
@@ -315,12 +299,13 @@ theorem placeReady_iff {x : Inputs Unit} {now start : UInt64} {j : Nat}
     exact ⟨fun _ isOpen => absurd isOpen closed, fun _ => rfl⟩
 
 /-- Every open position of the portfolio is ready. -/
-theorem positionsReady_iff {ι : Type} {l : Nat} {x : Inputs ι} {pfl : ι} {now : UInt64} :
+theorem positionsReady_iff {ι : Type} {l : Nat} {x : Inputs ι} {pfl : ι} {now : UInt64}
+    (sound : ∀ j < MAX_LEGS.toNat, SoundPlace x.rest (Audit.positionIn (x.acct pfl).data j)) :
     (Impl.Withdraw.positionsReady (l := l) pfl now).eval x = .ok () ↔
       ∀ j < MAX_LEGS.toNat, isOpen (Audit.positionIn (x.acct pfl).data j) = true →
         HasReadyMarket now x.pid x.rest (Audit.positionIn (x.acct pfl).data j) := by
   have p {j : Nat} (hj : j < 8) {start : UInt64} (hs : start = Rec.Portfolio.placeOff (UInt64.ofNat j)) :=
-    placeReady_iff (x := Query.onlyInputs x pfl) (now := now) hj hs
+    placeReady_iff (x := Query.onlyInputs x pfl) (now := now) hj hs (sound j hj)
   change (placesSpec now).eval (Query.onlyInputs x pfl) = _ ↔ _
   simp only [placesSpec, query_bind, exists_unit]
   rw [p (j := 0) (start := Rec.Portfolio.placeOff 0) (by decide) rfl,
