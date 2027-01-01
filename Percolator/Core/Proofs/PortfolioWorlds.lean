@@ -34,7 +34,7 @@ theorem read_byte (size : Nat) (ws : List (Nat × UInt64)) (i : Nat) :
     unfold byte
     rw [ite_eq_right h]
 
-/-- One position and its market. Both sides of the market have the units of this position. -/
+/-- One position and its market. Each side of the market has the contracts of this position, at factor one. -/
 structure Spec where
   id : UInt64
   status : UInt8 := STATUS_ACTIVE
@@ -60,8 +60,10 @@ def marketWords (s : Spec) : List (Nat × UInt64) :=
   [(0, MAGIC_MARKET.toUInt64 ||| (s.status.toUInt64 <<< 32)), (8, s.id), (16, 10), (112, 9), (144,
       s.bankruptcyBufferKey),
     (256, 5), (264, 10), (280, 1000000), (288, s.last), (296, PREM_ZERO), (304, 100000000), (312, 100000000),
-    (320, s.units), (328, s.units), (336, s.units), (344, s.units), (352, if flat s then 0 else 1), (360, s.pool),
-    (376, s.unpaid), (392, s.bankruptcyBuffer), (408, s.num), (416, s.den), (448, PREM_ZERO)]
+    (320, if flat s then 0 else 1), (328, if flat s then 0 else 1), (336, if flat s then 0 else 1),
+    (344, if flat s then 0 else 1), (352, if flat s then 0 else 1), (360, s.pool),
+    (376, s.unpaid), (392, s.bankruptcyBuffer), (408, s.num), (416, s.den), (448, PREM_ZERO),
+    (472, FACTOR_ONE), (480, FACTOR_ONE)]
 
 def marketOf (s : Spec) : Rec.Market where
   status := s.status
@@ -83,10 +85,10 @@ def marketOf (s : Spec) : Rec.Market where
   realizedPool := s.pool
   crossMarginBuffer := 0
   totalPosPnl := s.unpaid
-  oiLong := s.units
-  oiShort := s.units
-  holdersLong := s.units
-  holdersShort := s.units
+  oiLong := if flat s then 0 else 1
+  oiShort := if flat s then 0 else 1
+  holdersLong := if flat s then 0 else 1
+  holdersShort := if flat s then 0 else 1
   kLong := 100000000
   kShort := 100000000
   resolvedNum := s.num
@@ -107,14 +109,15 @@ def marketOf (s : Spec) : Rec.Market where
   remShort := 0
   premiumSlot := 0
   fundingOwed := PREM_ZERO
-  factorLong := 0
-  factorShort := 0
+  factorLong := FACTOR_ONE
+  factorShort := FACTOR_ONE
   premiumStood := 0
 
-def legOf (s : Spec) : Rec.Leg := ⟨1, s.side, 0, 0, s.id, place s, s.units, s.entryK, s.unpaid, 0, 0, s.lock, 0⟩
+def legOf (s : Spec) : Rec.Leg := ⟨1, s.side, 0, 0, s.id, place s, s.units, s.entryK, s.unpaid, 0, 0, s.lock, FACTOR_ONE⟩
 def legWords (o : Nat) (s : Spec) : List (Nat × UInt64) :=
   [(o, (1 : UInt64) ||| (s.side.toUInt64 <<< 8)), (o + 8, s.id), (o + 16, 100 + s.id), (o + 48, s.units),
-    (o + 56, s.entryK), (o + 64, s.unpaid), (o + 88, s.lock)]
+    (o + 56, s.entryK), (o + 64, s.unpaid), (o + 88, s.lock),
+    (o + 96, FACTOR_ONE)]
 
 /-- One portfolio with `capital` free, and its markets. -/
 structure World where
@@ -144,7 +147,7 @@ def chain : Chain := WitnessAuto.mkChain 100 (accounts w)
 def positionHolds (s : Spec) : Prop :=
   (s.side = SIDE_FLAT ∨ s.side = SIDE_LONG ∨ s.side = SIDE_SHORT) ∧ (s.side = SIDE_FLAT ↔ s.units = 0) ∧
   (s.side ≠ SIDE_FLAT ∨ 0 < s.unpaid) ∧ (s.side ≠ SIDE_FLAT → s.status ≠ STATUS_RESOLVED) ∧
-  (s.side = SIDE_FLAT → s.lock = 0)
+  (s.side = SIDE_FLAT → s.lock = 0) ∧ (s.side ≠ SIDE_FLAT → s.units = 1000000)
 instance (s : Spec) : Decidable (positionHolds s) := by unfold positionHolds; infer_instance
 
 def marketHolds (s : Spec) : Prop :=
@@ -313,24 +316,75 @@ theorem in_market {s : Spec} (m : s ∈ w.specs) (f : Rec.Leg → Nat) :
         exact ih once.2 m
   exact this _ h.names m
 
+theorem filtered {s : Spec} (m : s ∈ w.specs) :
+    (positions (chain w) (key 12)).filter (·.market = place s) = [legOf s] := by
+  have len : ((positions (chain w) (key 12)).filter (·.market = place s)).length = 1 := by
+    have one := in_market h m (fun _ => 1)
+    unfold heldIn at one
+    simpa [List.sum_replicate_nat, List.map_const'] using one
+  have member : legOf s ∈ (positions (chain w) (key 12)).filter (·.market = place s) := by
+    refine List.mem_filter.mpr ⟨?_, decide_eq_true rfl⟩
+    rw [mine_is h]
+    exact List.mem_map_of_mem m
+  obtain ⟨x, e⟩ := List.length_eq_one_iff.mp len
+  rw [e, List.mem_singleton] at member
+  rw [e, member]
+
+/-- The position takes at most what its side counts. -/
+theorem covered {s : Spec} (m : s ∈ w.specs) (side : UInt8) (two : side = SIDE_LONG ∨ side = SIDE_SHORT) :
+    0 ≤ withoutHolder (chain w) [key 12] (place s) side := by
+  unfold withoutHolder
+  dsimp only
+  rw [market_rec h m, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Rat.add_zero, filtered h m,
+    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Rat.add_zero]
+  obtain ⟨sides, empty, -, -, -, full⟩ := (h.each s m).2.2.2.2
+  unfold exactOn Audit.sideFactor
+  by_cases f : s.side = SIDE_FLAT
+  · have no : (legOf s).side ≠ side := by
+      change s.side ≠ side
+      rcases two with rfl | rfl <;> rw [f] <;> decide
+    rw [ite_eq_right no]
+    rcases two with rfl | rfl <;> simp only [marketOf, flat, f, beq_self_eq_true, ↓reduceIte, ite_self] <;>
+      decide +kernel
+  have notFlat : (s.side == SIDE_FLAT) = false := beq_false_of_ne f
+  have qty := full f
+  rcases sides.resolve_left f with l | l <;> rcases two with rfl | rfl <;>
+    simp only [marketOf, flat, legOf, l, qty, notFlat, show (SIDE_LONG == SIDE_FLAT) = false from by decide,
+      show (SIDE_SHORT == SIDE_FLAT) = false from by decide, show SIDE_SHORT ≠ SIDE_LONG from by decide,
+      show SIDE_LONG ≠ SIDE_SHORT from by decide, Bool.false_eq_true, ↓reduceIte] <;>
+    decide +kernel
+
 theorem sane : Sane (chain w) (key 1) (key 10) := by
   refine ⟨fun ps once all k hk => ?_, fun p hp => ?_, fun k hk => ?_, fun k hk => ?_⟩
   · obtain ⟨s, m, rfl⟩ := only_market hk
     match ps, once, all with
-    | [], _, _ => exact ⟨Nat.zero_le _, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _⟩
+    | [], _, _ =>
+      have none_ (side : UInt8) : 0 ≤ withoutHolder (chain w) [] (place s) side := by
+        unfold withoutHolder
+        dsimp only
+        rw [List.map_nil, List.sum_nil]
+        rw [Rat.sub_eq_add_neg, Rat.neg_zero, Rat.add_zero]
+        exact Rat.natCast_nonneg
+      exact ⟨Nat.zero_le _, Nat.zero_le _, none_ _, none_ _, Nat.zero_le _, Nat.zero_le _⟩
     | [p], _, all =>
       obtain rfl := only_portfolio (all p List.mem_cons_self)
       dsimp only
       rw [in_market h m, in_market h m, in_market h m, in_market h m, market_rec h m]
-      refine ⟨?_, ?_, Nat.le_refl _, ?_⟩
-      · unfold units
-        split
-        · exact Nat.le_refl _
-        · exact Nat.zero_le _
-      · unfold units
-        split
-        · exact Nat.le_refl _
-        · exact Nat.zero_le _
+      refine ⟨?_, ?_, covered h m _ (.inl rfl), covered h m _ (.inr rfl), Nat.le_refl _, ?_⟩
+      · change (if s.side = SIDE_LONG then 1 else 0) ≤ (if flat s then (0 : UInt64) else 1).toNat
+        unfold flat
+        by_cases e : s.side = SIDE_FLAT
+        · rw [e]
+          decide
+        · rw [beq_false_of_ne e]
+          split <;> decide
+      · change (if s.side = SIDE_SHORT then 1 else 0) ≤ (if flat s then (0 : UInt64) else 1).toNat
+        unfold flat
+        by_cases e : s.side = SIDE_FLAT
+        · rw [e]
+          decide
+        · rw [beq_false_of_ne e]
+          split <;> decide
       · change (if s.side = SIDE_FLAT then 0 else 1) ≤ (if (s.side == SIDE_FLAT) = true then (0 : UInt64) else 1).toNat
         simp only [beq_iff_eq]
         split
@@ -373,7 +427,7 @@ theorem sane : Sane (chain w) (key 1) (key 10) := by
       | some s =>
         intro flat_
         have side : s.side = SIDE_FLAT := flat_.resolve_left (by change (1 : UInt8) ≠ 0; decide)
-        exact ⟨(h.each s (List.mem_of_getElem? e)).2.2.2.2.2.2.2.2 side, rfl, rfl⟩
+        exact ⟨(h.each s (List.mem_of_getElem? e)).2.2.2.2.2.2.2.2.1 side, rfl, rfl⟩
     · rw [legs j small] at none ⊢
       cases e : w.specs[j]? with
       | none => rfl
@@ -389,9 +443,15 @@ theorem sane : Sane (chain w) (key 1) (key 10) := by
       obtain ⟨s, m', rfl⟩ := List.mem_map.mp m
       obtain ⟨-, -, -, -, sides, empty, some, live, -⟩ := h.each s m'
       change MarketOf _ _ _ (place s) ∧ s.id = (marketAt (chain w) (place s)).marketId ∧ _ ∧ _ ∧ _ ∧
+        (s.side ≠ SIDE_FLAT → 0 < (legOf s).factor ∧
+          sideFactor (legOf s) (marketAt (chain w) (place s)) ≤ (legOf s).factor) ∧
         (s.side ≠ SIDE_FLAT → (marketAt (chain w) (place s)).status ≠ _) ∧ _ ∧ _
       rw [market_rec h m']
-      exact ⟨is_market h m', rfl, some, sides, empty, live, Nat.zero_le _, Nat.zero_le _⟩
+      have written : 0 < (legOf s).factor ∧ sideFactor (legOf s) (marketOf s) ≤ (legOf s).factor := by
+        refine ⟨(by decide : (0 : UInt64) < FACTOR_ONE), ?_⟩
+        unfold Audit.sideFactor
+        split <;> exact UInt64.le_refl _
+      exact ⟨is_market h m', rfl, some, sides, empty, fun _ => written, live, Nat.zero_le _, Nat.zero_le _⟩
   · obtain ⟨s, m, rfl⟩ := only_market hk
     rw [market_rec h m]
     exact ⟨(h.each s m).2.2.1, Nat.zero_le _⟩
