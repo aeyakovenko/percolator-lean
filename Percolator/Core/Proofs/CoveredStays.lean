@@ -215,7 +215,7 @@ private theorem cover {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefr
     intro x m
     have is := ((h.2.2.1 _ isP).2.2.2 x m).1
     have sum := (h.2.1 [r.portfolio.key] (List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩)
-      (fun p listed => (List.mem_singleton.mp listed) ▸ isP) x.market is).2.2.1
+      (fun p listed => (List.mem_singleton.mp listed) ▸ isP) x.market is).2.2.2.2.1
     refine Nat.le_trans ?_ sum
     simp only [heldIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
     exact Proofs.PortfolioMoney.le_sum (f := fun x : Rec.Leg => x.posPnl.toNat) (List.mem_filter.mpr ⟨m, by simp⟩)
@@ -287,7 +287,7 @@ theorem not_spent {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh 
       (by omega) l member
   have facts := (h.2.2.1 _ isP).2.2.2 l member
   have limits := (h.2.2.2.1 l.market facts.1).1
-  obtain ⟨-, -, -, -, -, -, -, -, ⟨fee, -, least, -⟩, -⟩ := limits
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, ⟨fee, -, least, -⟩, -⟩ := limits
   have below := Proofs.Thin.thin_is_below_margin (marketAt r.c l.market) l (r.kept l)
     (UInt64.le_iff_toNat_le.mp fee) (UInt64.lt_iff_toNat_lt.mp least)
     (fun none => live (facts.2.2.2.2.1.mpr none)) thin
