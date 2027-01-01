@@ -32,11 +32,11 @@ macro "positions_seen" : tactic => `(tactic| (
   simp only [World.of]
   looked_up))
 
-def annHeld : Rec.Leg := held SIDE_LONG 1000000000 4611686028427387904 500000000 600000000 500000000
-def bobHeld : Rec.Leg := held SIDE_SHORT 1000000000 4611686008427387904 500000000 600000000 500000000
-def annSettled : Rec.Leg := held SIDE_LONG 1000000000 4611686029227387904 540000000 648000000 540000000
-def bobSettled : Rec.Leg := held SIDE_SHORT 1000000000 4611686007627387904 540000000 648000000 529000000
-def bobLess : Rec.Leg := held SIDE_SHORT 979423856 4611686007627387904 528888883 634666659 528888883
+def annHeld : Rec.Leg := held SIDE_LONG 1000000000 4611686028427387904 500000000 620000000 500000000
+def bobHeld : Rec.Leg := held SIDE_SHORT 1000000000 4611686008427387904 500000000 620000000 500000000
+def annSettled : Rec.Leg := held SIDE_LONG 1000000000 4611686029227387904 540000000 669600000 540000000
+def bobSettled : Rec.Leg := held SIDE_SHORT 1000000000 4611686007627387904 540000000 669600000 529000000
+def bobLess : Rec.Leg := held SIDE_SHORT 979423856 4611686007627387904 528888883 655822215 528888883
 def cleoHeld : Rec.Leg := held SIDE_SHORT 20576144 4611686007627387904 11111118 13333342 11111118
 
 theorem traded_ann : positions (chain traded) ann = [annHeld] :=
@@ -75,9 +75,9 @@ theorem annOut_cleo : positions (chain annOut) cleo = [cleoHeld] :=
   (same_positions (w := annOut) (w' := taken) .three (show annOut.cleo = taken.cleo from rfl)).trans taken_cleo
 
 def annSecond : Rec.Leg :=
-  { held SIDE_LONG 10000000 4611686028427387904 5000000 6000000 5000000 with marketId := 2, market := second }
+  { held SIDE_LONG 10000000 4611686028427387904 5000000 6200000 5000000 with marketId := 2, market := second }
 def cleoSecond : Rec.Leg :=
-  { held SIDE_SHORT 10000000 4611686008427387904 5000000 6000000 5000000 with marketId := 2, market := second }
+  { held SIDE_SHORT 10000000 4611686008427387904 5000000 6200000 5000000 with marketId := 2, market := second }
 
 theorem crossed_ann : positions (chain crossed) ann = [annSettled, annSecond] :=
   (positions_of crossed .one).trans (by positions_seen)
@@ -96,7 +96,7 @@ def live (price slot long short legs crossMarginBuffer lent : UInt64) : Rec.Mark
     status := STATUS_ACTIVE, maxFrontBps := 5000, marketId := 1, dex := dex, oracleAuth := priceKey
     rewardRecipient := rewardKey, crossMarginBufferAuth := crossMarginBufferKey,
         bankruptcyBufferAuth := bankruptcyBufferKey, rentTo := payer, minBankruptcyBufferBps := 0
-    imBps := 6000, mmBps := 5000, liqFeeBps := 50, tradeFeeBps := 10, maxMoveBps := 800, maxOi := 1000000000000
+    imBps := 6200, mmBps := 5000, liqFeeBps := 50, tradeFeeBps := 10, maxMoveBps := 800, maxOi := 1000000000000
     minMm := 1, maxStaleness := 100, markPrice := price, lastOracleSlot := slot, premiumEwma := 4611686018427387904, fundingOwed := 4611686018427387904
     kLong := long, kShort := short, oiLong := 1000000000, oiShort := 1000000000, holdersLong := 1000000000
     holdersShort := 1000000000, activeLegs := legs, crossMarginBuffer := crossMarginBuffer, crossMarginLent := lent

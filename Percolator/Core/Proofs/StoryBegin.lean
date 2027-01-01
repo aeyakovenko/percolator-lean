@@ -41,7 +41,7 @@ theorem to_withBoth : Leads withDex (initMetas otherDex otherVault) [otherDex, p
 theorem small_withBoth : Small withBoth := small_of (by decide +kernel)
 
 def terms : Impl.CreateMarket.Terms where
-  imBps := 6000
+  imBps := 6200
   mmBps := 5000
   liqFeeBps := 50
   tradeFeeBps := 10
