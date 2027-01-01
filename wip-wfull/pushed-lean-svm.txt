@@ -297,3 +297,4 @@ wzero-count-557base2
 wzero-count-557base3
 wzero-557ab
 wzero-full-AB
+wzero-580
