@@ -292,3 +292,5 @@ wseries-638-merge-gate
 wrefuse-model
 wreplay-pairs
 wscale-A-instr
+wscale-AB-instr
+wzero-count-557base2
