@@ -37,7 +37,9 @@ def coreMarket (mark : UInt64) : ChainAcct :=
       (Percolator.Rec.Market.marketIdOff.toNat, u64ToLeBytes 1),
       (Percolator.Rec.Market.crossMarginBufferAuthOff.toNat, pubkeyToBytes ewoPdaKey),
       (Percolator.Rec.Market.premiumEwmaOff.toNat, u64ToLeBytes PREM_ZERO),
-      (Percolator.Rec.Market.fundingOwedOff.toNat, u64ToLeBytes PREM_ZERO)].findSome?
+      (Percolator.Rec.Market.fundingOwedOff.toNat, u64ToLeBytes PREM_ZERO),
+      (Percolator.Rec.Market.factorLongOff.toNat, u64ToLeBytes FACTOR_ONE),
+      (Percolator.Rec.Market.factorShortOff.toNat, u64ToLeBytes FACTOR_ONE)].findSome?
         fun f => if f.1 ≤ i then f.2[i - f.1]? else none).getD 0⟩⟩, false⟩
 
 def chainOf (oracle market : ChainAcct) : Chain :=
@@ -78,9 +80,11 @@ def callHere : Price :=
   priceCall (chainOf liveOracle (coreMarket 0)) decision ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
     ⟨by decide +kernel, by decide +kernel⟩
 
+instance (m : Percolator.Rec.Market) : Decidable (Percolator.Core.Audit.Positions.Limits m) := by
+  unfold Percolator.Core.Audit.Positions.Limits; infer_instance
+
 theorem marketLimits : Percolator.Core.Audit.Positions.Limits callHere.mkt.before := by
   change Percolator.Core.Audit.Positions.Limits (Percolator.Rec.Market.readBytes (coreMarket 0).data)
-  unfold Percolator.Core.Audit.Positions.Limits Percolator.Core.Audit.Positions.Lending
   decide +kernel
 
 theorem call_allowed : callHere.Allowed := by
