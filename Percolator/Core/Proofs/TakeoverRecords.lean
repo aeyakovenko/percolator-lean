@@ -72,6 +72,24 @@ structure Amounts (h : Hit) (b : Between) : Prop where
   needed : h.needed = b.need.toNat
   qty : h.qty = b.qty.toNat
 
+/-- What the calculation finds as needed, for a shortfall `short` of a position with `held` contracts. -/
+theorem needed_words {h : Hit} {held short smallest need : UInt64}
+    (h2 : (Impl.Takeover.smallestPiece (termsOf h.m) h.m.liqFeeBps h.side).eval = .ok smallest)
+    (h3 : (Impl.Takeover.needed (termsOf h.m) h.m.liqFeeBps h.side held short smallest).eval = .ok need) :
+    need.toNat = (let n := max h.smallest (Hit.number (Impl.Takeover.enoughFor h.terms h.m.liqFeeBps h.side short))
+      if held.toNat - n ≤ h.smallest then held.toNat else n) := by
+  have smallest_ : h.smallest = smallest.toNat := number_ok h2
+  simp only [Impl.Takeover.needed, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h3
+  obtain ⟨enough, h1, h3⟩ := h3
+  have enough_ : Hit.number (Impl.Takeover.enoughFor h.terms h.m.liqFeeBps h.side short) = enough.toNat := number_ok h1
+  have g := Settle.greatest_toNat smallest enough
+  have x := Settle.excess_toNat held (Impl.Settle.greatest smallest enough)
+  dsimp only
+  rw [smallest_, enough_, ← h3]
+  by_cases c : Impl.Settle.excess held (Impl.Settle.greatest smallest enough) ≤ smallest
+  · rw [ite_eq_left c, ite_eq_left (by rw [UInt64.le_iff_toNat_le] at c; omega)]
+  · rw [ite_eq_right c, ite_eq_right (by rw [UInt64.le_iff_toNat_le] at c; omega), g]
+
 /-- The words of `Hit` are the numbers that the calculation finds. -/
 theorem words_of {h : Hit} {held smallest need : UInt64}
     (written : Settle.Written h.x.qty h.x.factor)
@@ -82,27 +100,53 @@ theorem words_of {h : Hit} {held smallest need : UInt64}
   have held_ : h.held = held.toNat := (Settle.contractsDown_ok written h1).symm
   have smallest_ : h.smallest = smallest.toNat := number_ok h2
   refine ⟨held_, smallest_, ?_⟩
-  simp only [Impl.Takeover.needed, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h3
-  obtain ⟨enough, h1, h2⟩ := h3
-  have enough_ : h.enough = enough.toNat := number_ok h1
-  have g := Settle.greatest_toNat smallest enough
-  have x := Settle.excess_toNat held (Impl.Settle.greatest smallest enough)
-  unfold Hit.needed
+  have n := needed_words h2 h3
+  unfold Hit.needed Hit.enough
+  rw [held_]
+  exact n.symm
+
+/-- The margin of what a piece leaves, as the page writes it. -/
+theorem rest_margin (h : Hit) (bps : UInt64) :
+    Settle.marginNat (termsOf h.m).toTerms h.side h.rest.qty h.side.factor bps = marginNeeded h.rest h.m bps := by
+  have f : sideFactor h.rest h.m = sideFactor h.x h.m := rfl
+  unfold Settle.marginNat marginNeeded Settle.contractsNat contractsUp
+  rw [f]
+  by_cases none_ : h.rest.qty = 0
+  · rw [ite_eq_left none_, ite_eq_left none_]
+  rw [ite_eq_right none_, ite_eq_right none_, Nat.max_comm]
+  rfl
+
+/-- What the calculation finds as needed after the piece is what the page says. -/
+theorem after_words {h : Hit} {held smallest qty fee mm still : UInt64}
+    (h2 : (Impl.Takeover.smallestPiece (termsOf h.m) h.m.liqFeeBps h.side).eval = .ok smallest)
+    (heldIs : h.held = held.toNat) (qtyIs : h.qty = qty.toNat) (le : qty ≤ held) (feeIs : h.fee = fee.toNat)
+    (fits : fee ≤ h.x.lockedMm) (mmIs : mm.toNat = marginNeeded h.rest h.m h.m.mmBps)
+    (h3 : (Impl.Takeover.needed (termsOf h.m) h.m.liqFeeBps h.side (held - qty)
+      (Impl.Settle.excess mm (h.x.lockedMm - fee)) smallest).eval = .ok still) : h.neededAfter = still.toNat := by
+  have n := needed_words h2 h3
+  have short : (marginNeeded h.rest h.m h.m.mmBps - (h.x.lockedMm.toNat - h.fee)).toUInt64 =
+      Impl.Settle.excess mm (h.x.lockedMm - fee) := by
+    rw [← mmIs, feeIs, ← Settle.sub_toNat (UInt64.le_iff_toNat_le.mp fits), ← Settle.excess_toNat]
+    exact UInt64.ofNat_toNat
+  unfold Hit.neededAfter
   dsimp only
-  rw [held_, smallest_, enough_, ← h2]
-  by_cases c : Impl.Settle.excess held (Impl.Settle.greatest smallest enough) ≤ smallest
-  · rw [ite_eq_left c, ite_eq_left (by rw [UInt64.le_iff_toNat_le] at c; omega)]
-  · rw [ite_eq_right c, ite_eq_right (by rw [UInt64.le_iff_toNat_le] at c; omega), g]
+  rw [short, heldIs, qtyIs, ← Settle.sub_toNat (UInt64.le_iff_toNat_le.mp le)]
+  exact n.symm
+
+/-- The side of the calculation is the side in words. -/
+theorem input_side {h : Hit} (gains other : UInt64) (t : Tidy h.x) (some : h.x.side ≠ SIDE_FLAT) :
+    (inputOf h gains other).side = h.side := by
+  have e : read h.before h.loser h.market = positionOf h.x := read_is _ _ _
+  obtain ⟨sc, sf⟩ := side_of t some h.m
+  unfold Input.side inputOf Hit.side
+  dsimp only
+  rw [e, sc, sf]
 
 theorem amounts {h : Hit} {gains other : UInt64} {o : Output} {b : Between} (op : Opened h gains other o b)
     (t : Tidy h.x) (some : h.x.side ≠ SIDE_FLAT) : Amounts h b := by
   have e : read h.before h.loser h.market = positionOf h.x := read_is _ _ _
   have s := op.steps
-  obtain ⟨sc, sf⟩ := side_of t some h.m
-  have side : (inputOf h gains other).side = h.side := by
-    unfold Input.side inputOf Hit.side
-    dsimp only
-    rw [e, sc, sf]
+  have side := input_side gains other t some
   have held := s.held.1
   have need := s.need
   have smallest := s.smallest

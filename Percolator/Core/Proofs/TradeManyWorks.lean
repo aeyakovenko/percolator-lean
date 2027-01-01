@@ -13,21 +13,21 @@ open Percolator.Core.Impl.TradeMoney (Split.charged)
 open Percolator.Core.Proofs.TradeStep (feeOf priceDiff gap)
 open Percolator.Core.Proofs.TradeWorks (lossOf)
 open Percolator.Core.Proofs.TradeReduces (InLimits asTrader)
-open Percolator.Core.Proofs.TradeAffords (splitOf sizeA sizeB costA costB fill_works creditBefore buyerGain sellerGain)
-open Percolator.Core.Proofs.TradeSize (askedMargin)
+open Percolator.Core.Proofs.TradeAffords (splitOf costA costB fill_works creditBefore buyerGain sellerGain)
+open Percolator.Core.Proofs.TradeSize (askedMargin sizeA sizeB)
 open Percolator.Core.Proofs.TradeCredit (fill_credit)
 open Percolator.Core.Proofs.TradeFill (Far)
 
 /-- What a fill means for the buyer `a`, and for the seller `b`. -/
 def buyerShare (t : Terms) (o : Order) (m : Book) (a b : Position) : Share :=
-  ⟨a, lossOf (pick a.long m.long.k m.short.k) m.pool (asTrader a), askedMargin t m (sizeA o m a) t.mmBps,
-    askedMargin t m (sizeA o m a) t.imBps, (-priceDiff t o.qty (pick o.price o.price t.mark)).toNat, costA t o m a b,
+  ⟨a, lossOf (pick a.long m.long.k m.short.k) m.pool (asTrader a), askedMargin t (sizeA o m a) t.mmBps,
+    askedMargin t (sizeA o m a) t.imBps, (-priceDiff t o.qty (pick o.price o.price t.mark)).toNat, costA t o m a b,
     creditBefore t m a b (buyerGain m a),
     (splitOf o m a b).charged true != 0 ||
       (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costA t o m a b))⟩
 def sellerShare (t : Terms) (o : Order) (m : Book) (a b : Position) : Share :=
-  ⟨b, lossOf (pick b.long m.long.k m.short.k) m.pool (asTrader b), askedMargin t m (sizeB o m b) t.mmBps,
-    askedMargin t m (sizeB o m b) t.imBps, (priceDiff t o.qty (pick o.price o.price t.mark)).toNat, costB t o m a b,
+  ⟨b, lossOf (pick b.long m.long.k m.short.k) m.pool (asTrader b), askedMargin t (sizeB o m b) t.mmBps,
+    askedMargin t (sizeB o m b) t.imBps, (priceDiff t o.qty (pick o.price o.price t.mark)).toNat, costB t o m a b,
     creditBefore t m a b (sellerGain m a b),
     (splitOf o m a b).charged false != 0 ||
       (decide (Far t (pick o.price o.price t.mark)) && decide (0 < costB t o m a b))⟩
@@ -87,10 +87,11 @@ theorem deal_works {f : Offer} (ok : f.Allowed)
       (by unfold costA; omega) (by unfold costB; omega) (by omega)
     have dA := redA.debt
     have dB := redB.debt
-    obtain ⟨_, _, ca, cb, rfl, rfl, hca, hcb, cA, cB⟩ := fill_credit whole sums.owed (by omega)
-    have low := Proofs.TradeCredit.credit_le whole sums.owed (by omega) (.inr rfl) hcb
-    have low' := Proofs.TradeCredit.credit_le whole sums.owed (by omega) (.inl rfl) hca
-    refine ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨m', b', a', tb, ta⟩, cb, ca, ?_, ?_, ?_, ⟨hcb, cB⟩, ⟨hca, cA⟩, low, low'⟩
+    obtain ⟨wa, wb⟩ := allowed.sound.written
+    obtain ⟨_, _, ca, cb, rfl, rfl, hca, hcb, cA, cB⟩ := fill_credit wa wb whole sums.owed (by omega)
+    have low := Proofs.TradeCredit.credit_le wa wb whole sums.owed (by omega) (.inr rfl) hcb
+    have low' := Proofs.TradeCredit.credit_le wa wb whole sums.owed (by omega) (.inl rfl) hca
+    refine ⟨⟨wb, wa⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨m', b', a', tb, ta⟩, cb, ca, ?_, ?_, ?_, ⟨hcb, cB⟩, ⟨hca, cA⟩, low, low'⟩
     · simp only [Offer.run, TradeFill.fillTaker_eq, Bool.false_eq_true, ite_false, Scalar.eval_ok_bind,
         Scalar.eval_ok_pure]
       exact ⟨_, ⟨_, whole, rfl⟩, rfl⟩
@@ -103,10 +104,11 @@ theorem deal_works {f : Offer} (ok : f.Allowed)
       (by unfold costA; omega) (by unfold costB; omega) (by omega)
     have dA := redA.debt
     have dB := redB.debt
-    obtain ⟨_, _, ca, cb, rfl, rfl, hca, hcb, cA, cB⟩ := fill_credit whole sums.owed (by omega)
-    have low := Proofs.TradeCredit.credit_le whole sums.owed (by omega) (.inl rfl) hca
-    have low' := Proofs.TradeCredit.credit_le whole sums.owed (by omega) (.inr rfl) hcb
-    refine ⟨⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨m', a', b', ta, tb⟩, ca, cb, ?_, ?_, ?_, ⟨hca, cA⟩, ⟨hcb, cB⟩, low, low'⟩
+    obtain ⟨wa, wb⟩ := allowed.sound.written
+    obtain ⟨_, _, ca, cb, rfl, rfl, hca, hcb, cA, cB⟩ := fill_credit wa wb whole sums.owed (by omega)
+    have low := Proofs.TradeCredit.credit_le wa wb whole sums.owed (by omega) (.inl rfl) hca
+    have low' := Proofs.TradeCredit.credit_le wa wb whole sums.owed (by omega) (.inr rfl) hcb
+    refine ⟨⟨wa, wb⟩, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩, ⟨m', a', b', ta, tb⟩, ca, cb, ?_, ?_, ?_, ⟨hca, cA⟩, ⟨hcb, cB⟩, low, low'⟩
     · simp only [Offer.run, TradeFill.fillTaker_eq, ite_true, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
       exact ⟨_, ⟨_, whole, rfl⟩, rfl⟩
     · exact ⟨redA.mm, redA.im, eA, redA.money, redA.needs⟩

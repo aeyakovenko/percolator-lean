@@ -74,7 +74,7 @@ theorem contracts_new {l : Rec.Leg} {m : Rec.Market}
   · rw [e, Nat.mul_comm l.factor.toNat, Nat.mul_div_mul_right _ _ pos]
 
 /-- What the two positions hold after the move. `F` is the factor of their side. -/
-theorem counted {h : Hit} {s s' : Impl.Settle.Side} {held qty took added : UInt64}
+theorem counted_moved {h : Hit} {s s' : Impl.Settle.Side} {held qty took added : UInt64}
     (moved : Moved s s' h.x.qty h.x.factor held qty h.y.qty h.y.factor qty took added)
     (heldIs : h.held = held.toNat) (isQty : qty.toNat = h.qty) (_le : h.qty ≤ h.held)
     (factorIs : s.factor = sideFactor h.x h.m) (x : Settle.Written h.x.qty h.x.factor) (raw : h.x.qty ≠ 0)
@@ -271,7 +271,7 @@ theorem seen {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {gains
       hy.imp ty.empty.mp fun e => by
         unfold sideFactor
         rw [e, l]
-    obtain ⟨c1, c2, c3, c4⟩ := counted moved am.held isQty le factorIs tx.written raw ty.written sameY rx ry newX
+    obtain ⟨c1, c2, c3, c4⟩ := counted_moved moved am.held isQty le factorIs tx.written raw ty.written sameY rx ry newX
       (.inr newY)
     refine ⟨nx, ny, am, (bookOf h.m).long, s', took, added, ⟨some, moved, am.held, isQty, factorIs, c1, c2, c3, rx, ry,
       c4, newX, newY, nx.tidy, ny.tidy, ?_, sY.trans l.symm, ?_⟩, feeIs⟩
@@ -338,7 +338,7 @@ theorem seen {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) {gains
       hy.imp ty.empty.mp fun e => by
         unfold sideFactor
         rw [e, sh]
-    obtain ⟨c1, c2, c3, c4⟩ := counted moved am.held isQty le factorIs tx.written raw ty.written sameY rx ry newX
+    obtain ⟨c1, c2, c3, c4⟩ := counted_moved moved am.held isQty le factorIs tx.written raw ty.written sameY rx ry newX
       (.inr newY)
     refine ⟨nx, ny, am, (bookOf h.m).short, s', took, added, ⟨some, moved, am.held, isQty, factorIs, c1, c2, c3, rx, ry,
       c4, newX, newY, nx.tidy, ny.tidy, ?_, sY.trans sh.symm, ?_⟩, feeIs⟩
