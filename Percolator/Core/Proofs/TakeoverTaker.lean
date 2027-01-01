@@ -10,7 +10,7 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.TradeText
 open Percolator.Core.Audit.TakeoverText (Hit positionAt lacks)
 open Percolator.Core.Impl.TradeFill (Book Position Purse Tally fill)
-open Percolator.Core.Proofs.TradeDone (termsOf bookOf marketWith positionOf read purseOf Stored otherCredit one_record
+open Percolator.Core.Proofs.TradeDone (termsOf bookOf marketWith positionOf read purseOf Stored otherCredit
   settled_record sum_split untraded_sum credit_share)
 open Percolator.Core.Proofs.TakeoverSteps (Input Output Between Steps)
 open Percolator.Core.Proofs.TradeEffects (Sound)
@@ -22,46 +22,6 @@ theorem initial_sum {c : Chain} {p : Pubkey} (sound : SumsExact (c.acctOrEmpty p
 
 attribute [local irreducible] TradeDone.read TradeDone.purseOf marketAt portfolioAt
 
-/-- A sane market and the positions of two portfolios in it. -/
-theorem sound_of {c : Chain} {pid dex a b k : Pubkey} (sane : Sane c pid dex) (isA : PortfolioOf c pid dex a)
-    (isB : PortfolioOf c pid dex b) (ne : a ≠ b) (isM : MarketOf c pid dex k) :
-    Sound (bookOf (marketAt c k)) (read c a k) (read c b k) := by
-  obtain ⟨-, -, -, longCut, shortCut, -⟩ := sane.limits k isM
-  have d : SIDE_LONG ≠ SIDE_SHORT := by decide
-  have one (p : Pubkey) : (read c p k).long = 0 ∨ (read c p k).short = 0 := by
-    rw [read_is]
-    unfold positionOf
-    dsimp only
-    by_cases h : (positionAt c p k).side = SIDE_LONG
-    · exact .inr (by simp only [h, d, ite_false])
-    · exact .inl (by simp only [h, ite_false])
-  have sums := sane.1 [a, b] (by simpa using ne) (fun q hq => by
-    rcases List.mem_cons.mp hq with rfl | hq
-    · exact isA
-    · rw [List.mem_singleton.mp hq]
-      exact isB) k isM
-  have held (p : Pubkey) (is : PortfolioOf c pid dex p) :
-      (read c p k).long.toNat = (((positions c p).filter (·.market = k)).map (Positions.units SIDE_LONG)).sum ∧
-      (read c p k).short.toNat = (((positions c p).filter (·.market = k)).map (Positions.units SIDE_SHORT)).sum := by
-    have e : (positions c p).filter (·.market = k) = legsIn c p k := rfl
-    rw [e, read_is]
-    unfold positionAt
-    rcases one_record (k := k) sane is with h | ⟨l, h, -, -⟩
-    · simp only [h, List.map_nil, List.sum_nil]
-      exact ⟨rfl, rfl⟩
-    · simp only [h, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, Positions.units,
-        positionOf, List.headD_cons]
-      exact ⟨by split <;> rfl, by split <;> rfl⟩
-  have ha := held a isA
-  have hb := held b isB
-  unfold heldIn at sums
-  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at sums
-  have l := sums.1
-  have s := sums.2.1
-  rw [← ha.1, ← hb.1] at l
-  rw [← ha.2, ← hb.2] at s
-  exact ⟨⟨longCut, shortCut⟩, ⟨one a, one b⟩, l, s⟩
-
 /-- The hand-over as one `fill`, with the buyer first. -/
 theorem as_fill {h : Hit} {gains other : UInt64} {o : Output} {b : Between} (done : Done h)
     (sane : Sane h.before h.pid h.dex) (op : Opened h gains other o b) :
@@ -70,16 +30,18 @@ theorem as_fill {h : Hit} {gains other : UInt64} {o : Output} {b : Between} (don
       Sound (bookOf h.m) u v ∧ (u' = b.x ∧ v' = b.y ∨ u' = b.y ∧ v' = b.x) := by
   have run := op.steps.fill
   have so : Sound (bookOf h.m) (inputOf h gains other).x (inputOf h gains other).y :=
-    sound_of sane done.records.1 done.records.2.1 done.two done.records.2.2
+    by
+    have e := TradeDone.sound_of sane done.records.1 done.records.2.1 done.two done.records.2.2
+    exact e
   have fee : Sound (bookOf h.m) { (inputOf h gains other).x with lock := (inputOf h gains other).x.lock - b.fee }
-      (inputOf h gains other).y := ⟨so.cut, so.oneSide, so.within⟩
+      (inputOf h gains other).y := ⟨so.oneSide, so.within⟩
   simp only [TradeFill.fillTaker_eq, Query.Scalar.eval_ok_bind, Query.Scalar.eval_ok_pure, Prod.mk.injEq] at run
   obtain ⟨⟨m1, ⟨u', tu⟩, v', tv⟩, run, rfl, h2, h3⟩ := run
   by_cases c : ((inputOf h gains other).x.long != 0) = true
   · simp only [c, ite_true, Prod.mk.injEq] at run h2 h3
-    exact ⟨_, _, u', v', tu, tv, run, ⟨fee.cut, ⟨fee.oneSide.2, fee.oneSide.1⟩,
-      (Nat.le_trans (Nat.le_of_eq (Nat.add_comm ..)) fee.within.1),
-      (Nat.le_trans (Nat.le_of_eq (Nat.add_comm ..)) fee.within.2)⟩, .inr ⟨h2.1, h3.1⟩⟩
+    have w := fee.within
+    exact ⟨_, _, u', v', tu, tv, run, ⟨⟨fee.oneSide.2, fee.oneSide.1⟩, w.2.2.1, w.2.2.2, w.1, w.2.1⟩,
+      .inr ⟨h2.1, h3.1⟩⟩
   · simp only [c, Bool.false_eq_true, ite_false, Prod.mk.injEq] at run h2 h3
     exact ⟨_, _, u', v', tu, tv, run, fee, .inl ⟨h3.1, h2.1⟩⟩
 
@@ -113,13 +75,15 @@ theorem settled_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.de
   obtain ⟨gains, other, o, b, op⟩ := opened done sane
   obtain ⟨u, v, u', v', tu, tv, run, so, which⟩ := as_fill done sane op
   have sides := Proofs.TradeEffects.one_side_after run so
-  have placed := Proofs.TradeEffects.fill_placed run
-  have counts := Proofs.TradeEffects.fill_counts run so
-  obtain ⟨⟨_, _, _, _, long⟩, _, _, _, _, short⟩ := Proofs.TradeEffects.sides_moved run so
-  have roomL := so.within.1
-  have roomS := so.within.2
-  have unitsL := counts.2.1
-  have unitsS := counts.2.2
+  have placed := Proofs.TradeEffects.fill_placed run so
+  obtain ⟨_, _, -, -, moved⟩ := Proofs.TradeEffects.sides_moved run so
+  obtain ⟨_, _, _, _, _, _, long, short, -, -, mL, mS, -⟩ := moved.run
+  have kl : o.m.long.k = h.m.kLong := by
+    rw [mL]
+    exact long.index
+  have ks : o.m.short.k = h.m.kShort := by
+    rw [mS]
+    exact short.index
   have each : ∀ (p : Pubkey) (w : Purse) (y z : Position), PortfolioOf h.before h.pid h.dex p → UpToDate h.before p →
       Side h p w z → z = { y with lock := z.lock } → y ∈ [u', v'] → Settled h.after p := by
     intro p w y z is up side same mem l hl notFlat
@@ -138,15 +102,10 @@ theorem settled_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.de
         · exact sides.1
         · rw [List.mem_singleton.mp mem]
           exact sides.2
-      have room : y.long.toNat ≤ o.m.long.units.toNat ∧ y.short.toNat ≤ o.m.short.units.toNat := by
-        rcases List.mem_cons.mp mem with rfl | mem
-        · exact ⟨by omega, by omega⟩
-        · rw [List.mem_singleton.mp mem]
-          exact ⟨by omega, by omega⟩
-      obtain ⟨entry, hmm, him⟩ := placed y mem
+      obtain ⟨entry, factor, -, hmm, him⟩ := placed y mem
       rw [same] at holds
       rw [here, op.market.2]
-      exact settled_record (t := termsOf h.m) holds notFlat oneSide long.index short.index room rfl entry hmm him
+      exact settled_record holds notFlat oneSide kl ks rfl entry factor hmm him
     · obtain ⟨old, market⟩ := other_market done sane op.only is side.others l hl here
       rw [market]
       exact up.1 l old notFlat
@@ -212,7 +171,7 @@ theorem takerCanCarryIt {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
       · obtain ⟨l, e, holds⟩ := stored
         rw [e]
         simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
-        rw [holds.place.2.1, holds.numbers.2.2.1]
+        rw [holds.place.2.1, holds.numbers.2.2.2.1]
     · rw [← untraded_sum (c := h.before) (c' := h.after) (ms := [h.market]) (fun k hk =>
         op.taker.others k (by simpa using hk))]
       refine congrArg List.sum (List.map_congr_left fun l hl => ?_)
