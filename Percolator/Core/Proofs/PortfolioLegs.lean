@@ -62,7 +62,7 @@ theorem young_iff {c : Chain} {m : Rec.Market} : young m.markPrice c.slot m.last
 
 /-- The position made of a record of the portfolio and its market, in this slot. -/
 def positionOf (l : Rec.Leg) (m : Rec.Market) (slot : UInt64) : Position where
-  terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩
+  terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.newMoney, m.status == STATUS_ACTIVE⟩
   side := ⟨if l.side = SIDE_FLAT then l.entryK else index m l.side, sideContracts l m, sideFactor l m⟩
   pool := ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩
   rest := ⟨if l.side = SIDE_LONG then m.oiShort else m.oiLong,
@@ -81,7 +81,7 @@ theorem whole_eq (l : Place) (d : ByteArray) (slot : UInt64) :
     let m := Rec.Market.readBytes d
     let short := l.side != SIDE_LONG
     whole ((seen l).eval d) slot =
-      { terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.status == STATUS_ACTIVE⟩
+      { terms := ⟨m.markPrice, m.imBps, m.mmBps, m.minMm, m.maxFrontBps.toUInt64, m.newMoney, m.status == STATUS_ACTIVE⟩
         side := ⟨if l.side == SIDE_FLAT then l.entryK else pairAt d short Rec.Market.kLongOff.toNat,
           pairAt d short Rec.Market.oiLongOff.toNat, pairAt d short Rec.Market.factorLongOff.toNat⟩
         pool := ⟨m.realizedPool, m.crossMarginBuffer, m.totalPosPnl, m.crossMarginLent⟩
@@ -121,7 +121,7 @@ theorem margin_same {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} {bps : UInt64
 
 theorem funds_same {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} :
     fundsOf (positionOf l m slot).terms (positionOf l m slot).pool = funds m := by
-  unfold fundsOf funds positionOf Positions.most
+  unfold fundsOf funds counted inBuffer positionOf Positions.most
   dsimp only
   rw [UInt16.toNat_toUInt64]
   rfl

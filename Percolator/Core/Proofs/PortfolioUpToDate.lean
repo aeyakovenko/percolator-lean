@@ -9,7 +9,7 @@ open Percolator Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio Perco
 /-- The market can pay all gains that it owes: it is active, and the pool with the cross-margin buffer it may still lend
     is enough. -/
 def CanPay (t : Terms) (p : Pool) : Prop := t.active = true ∧ p.owed.toNat ≤ p.cash.toNat +
-  min p.crossMarginBuffer.toNat (min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) * t.lendBps.toNat / 10000 -
+  min p.crossMarginBuffer.toNat ((min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat) * t.lendBps.toNat / 10000 -
       p.lent.toNat)
 
 /-- A refresh would pay nothing of the unpaid gain `u`: there is none, or the market cannot pay all it owes and its pool
@@ -91,8 +91,8 @@ theorem payGains_all {t : Terms} {p p' : Pool} {x x' : Trader}
       rw [Bool.and_eq_true, decide_eq_true_eq, UInt64.le_iff_toNat_le]
       refine ⟨can.1, ?_⟩
       have := can.2
-      have full : (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)).toNat =
-          min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) := by omega
+      have full : (excess (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)) t.newMoney).toNat =
+          min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat := by rw [excess_toNat]; omega
       rw [full] at e1
       omega
 
@@ -109,8 +109,8 @@ theorem payGains_waits {t : Terms} {p p' : Pool} {x x' : Trader} (le : x.unpaid.
   rw [most_toNat] at m
   have l := least_toNat p.lent (most - p.crossMarginBuffer)
   have a := add_toNat (a := p.crossMarginBuffer) (b := least p.lent (most - p.crossMarginBuffer)) (by omega)
-  have full : (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)).toNat =
-      min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) := by omega
+  have full : (excess (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)) t.newMoney).toNat =
+      min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat := by rw [excess_toNat]; omega
   have e1 := (bpsFloor_exact h1).2.1
   rw [full] at e1
   have e2 := (checkedAdd_exact h2).2.2
@@ -154,12 +154,13 @@ theorem payGains_none {inPart : Bool} {t : Terms} {p : Pool} {x : Trader} (big :
   rw [most_toNat] at m
   have l := least_toNat p.lent (most - p.crossMarginBuffer)
   have a := add_toNat (a := p.crossMarginBuffer) (b := least p.lent (most - p.crossMarginBuffer)) (by omega)
-  have full : (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)).toNat =
-      min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) := by omega
-  have le : min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) * t.lendBps.toNat / 10000 ≤
-      min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) :=
+  have full : (excess (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)) t.newMoney).toNat =
+      min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat := by rw [excess_toNat]; omega
+  have le : (min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat) * t.lendBps.toNat / 10000 ≤
+      min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat :=
     Nat.div_le_of_le_mul (by rw [Nat.mul_comm 10000]; exact Nat.mul_le_mul_left _ hb)
-  obtain ⟨limit, hl⟩ : ∃ q, (bpsFloor (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)) t.lendBps).eval
+  obtain ⟨limit, hl⟩ : ∃ q, (bpsFloor (excess (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)) t.newMoney)
+      t.lendBps).eval
       = .ok q :=
     ⟨_, (bpsFloor_eval_ok_iff _ _ _).mpr ⟨by rw [full]; omega, rfl, by
       rw [full, UInt64.toNat_ofNat_of_lt' (by change _ < 2 ^ 64; omega)]⟩⟩
@@ -261,7 +262,7 @@ theorem settleOne_settled {w w' : Purse} {q q' : Position} (written : Written q.
   simp only [settleOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨⟨p1, x1, d⟩, h1, x2, h2, ⟨p2, x3⟩, h3, f1, -, f2, -, -, rfl⟩ := h
   dsimp only at *
-  obtain ⟨m1, k1, b1⟩ := settle_ok q.terms.lendBps written h1
+  obtain ⟨m1, k1, b1⟩ := settle_ok q.terms.lendBps q.terms.newMoney written h1
   obtain ⟨e, -, -⟩ := setMargins_ok (by rw [m1.size.1, m1.size.2]; exact written) h2
   have hu : x2.unpaid = x1.unpaid := by rw [e]
   have hn : x2.qty = x1.qty ∧ x2.factor = x1.factor := by rw [e]; exact ⟨rfl, rfl⟩

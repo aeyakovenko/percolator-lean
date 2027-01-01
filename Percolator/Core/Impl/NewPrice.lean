@@ -46,9 +46,6 @@ funding; an empty market has none. -/
     let most ← checkedMul budget K_SCALE Err.arithmeticOverflow
     return most - diff * K_SCALE
 
-/-- A choice as a call: several choices on one condition do not certify inline. -/
-@[noinline] def choose (c : Bool) (a b : UInt64) : UInt64 := if c then a else b
-
 /-- The new index and remainder of one side. A position reads the index at the factor it was written with, so the index
 of a cut side moves by the step times the side's factor. `rem` parts of the next unit of index are left over for the
 side. Afterwards `FACTOR_ONE * index + rem` is larger by `factor * step` if the side wins, smaller by it if it pays,

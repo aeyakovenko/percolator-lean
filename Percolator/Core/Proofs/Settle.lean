@@ -186,7 +186,7 @@ theorem booked_eq {k : UInt64} {p : Pool} {x : Trader}
 
 /-- Money and claims are only moved between the market and this trader, and lent cross-margin buffer is remembered.
     `gain` is what the trader's worth changes by. -/
-structure Moves (lendBps : UInt64) (p p' : Pool) (x x' : Trader) (gain : Int) : Prop where
+structure Moves (lendBps newMoney : UInt64) (p p' : Pool) (x x' : Trader) (gain : Int) : Prop where
   size : x'.qty = x.qty ∧ x'.factor = x.factor
   worth : worth x' = worth x + gain
   claims : x'.unpaid.toNat ≤ (x.unpaid.toNat + gain).toNat
@@ -194,7 +194,9 @@ structure Moves (lendBps : UInt64) (p p' : Pool) (x x' : Trader) (gain : Int) : 
       p.cash.toNat + p.crossMarginBuffer.toNat + x.cash.toNat
   owed : p'.owed.toNat + x.unpaid.toNat = p.owed.toNat + x'.unpaid.toNat
   lent : p'.crossMarginBuffer.toNat + p'.lent.toNat = p.crossMarginBuffer.toNat + p.lent.toNat
-  limit : p'.lent.toNat ≤ max p.lent.toNat ((p.crossMarginBuffer.toNat + p.lent.toNat) * lendBps.toNat / BPS_DEN.toNat)
+  limit : p'.lent.toNat ≤
+    max p.lent.toNat ((min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - newMoney.toNat) * lendBps.toNat /
+      BPS_DEN.toNat)
 
 /-- What is won (`got`) or lost, and how it is booked. -/
 theorem settle_split {k : UInt64} {p p' : Pool} {x x' : Trader} {unpayable : UInt64} (written : Written x.qty x.factor)
@@ -303,10 +305,10 @@ theorem settle_split {k : UInt64} {p p' : Pool} {x x' : Trader} {unpayable : UIn
   all_goals omega
 
 /-- Settling books the gain or loss. Only a trader who has nothing left keeps a part of a loss unpaid. -/
-theorem settle_ok {k : UInt64} {p p' : Pool} {x x' : Trader} {unpayable : UInt64} (lendBps : UInt64)
+theorem settle_ok {k : UInt64} {p p' : Pool} {x x' : Trader} {unpayable : UInt64} (lendBps newMoney : UInt64)
     (written : Written x.qty x.factor)
     (h : (settle k p x).eval = .ok (p', x', unpayable)) :
-    Moves lendBps p p' x x' (booked k p x + unpayable.toNat) ∧ x'.entryK = k ∧
+    Moves lendBps newMoney p p' x x' (booked k p x + unpayable.toNat) ∧ x'.entryK = k ∧
     (0 < unpayable.toNat → x'.cash.toNat = 0 ∧ x'.unpaid.toNat = 0) := by
   obtain ⟨got, lost, owed, hBooked, hOther, r1, r2, h3, h4, rfl, rfl⟩ := settle_split written h
   simp only [collect, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at h4
@@ -376,7 +378,7 @@ theorem payable_full (a : Bool) (p : Pool) (m u : UInt64) :
 
 theorem payGains_ok {inPart : Bool} {t : Terms} {p p' : Pool} {x x' : Trader}
     (h : (payGains inPart t p x).eval = .ok (p', x')) :
-    Moves t.lendBps p p' x x' 0 ∧ x'.entryK = x.entryK ∧ (t.active = false ∨ x.unpaid = 0 → p' = p ∧ x' = x) := by
+    Moves t.lendBps t.newMoney p p' x x' 0 ∧ x'.entryK = x.entryK ∧ (t.active = false ∨ x.unpaid = 0 → p' = p ∧ x' = x) := by
   simp only [payGains, Impl.Settle.poolFunds, Scalar.eval_ok_bind] at h
   obtain ⟨funds, ⟨limit, h2, h3⟩, ins, h4, owed, h5, cash, h6, h⟩ := h
   simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
@@ -388,9 +390,13 @@ theorem payGains_ok {inPart : Bool} {t : Terms} {p p' : Pool} {x x' : Trader}
   have r2 := least_toNat p.lent (most - p.crossMarginBuffer)
   have e1 := add_toNat (a := p.crossMarginBuffer) (b := least p.lent (most - p.crossMarginBuffer)) (by omega)
   have e2 := (mulDivFloor_exact h2).2.2.1
-  have hAll : (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)).toNat ≤ p.crossMarginBuffer.toNat +
-      p.lent.toNat := by omega
-  have hLim : limit.toNat ≤ (p.crossMarginBuffer.toNat + p.lent.toNat) * t.lendBps.toNat / BPS_DEN.toNat := by
+  have hAll : (excess (p.crossMarginBuffer + least p.lent (most - p.crossMarginBuffer)) t.newMoney).toNat ≤
+      min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat := by
+    rw [excess_toNat]
+    omega
+  have hLim : limit.toNat ≤
+      (min (p.crossMarginBuffer.toNat + p.lent.toNat) (2 ^ 64 - 1) - t.newMoney.toNat) * t.lendBps.toNat /
+        BPS_DEN.toNat := by
     rw [e2, scale]
     exact Nat.div_le_div_right (Nat.mul_le_mul_right _ hAll)
   have e3 := (checkedAdd_exact h3).2.2
@@ -452,8 +458,8 @@ theorem payGains_ok {inPart : Bool} {t : Terms} {p p' : Pool} {x x' : Trader}
     dsimp only [worth]
     omega
 
-theorem Moves.trans {b : UInt64} {p p' p'' : Pool} {x x' x'' : Trader} {g : Int} (h : Moves b p p' x x' g)
-    (h' : Moves b p' p'' x' x'' 0) : Moves b p p'' x x'' g := by
+theorem Moves.trans {b y : UInt64} {p p' p'' : Pool} {x x' x'' : Trader} {g : Int} (h : Moves b y p p' x x' g)
+    (h' : Moves b y p' p'' x' x'' 0) : Moves b y p p'' x x'' g := by
   obtain ⟨a, w, c, m, o, l, u⟩ := h
   obtain ⟨a', w', c', m', o', l', u'⟩ := h'
   rw [l] at u'
@@ -541,7 +547,7 @@ theorem setMargins_ok {t : Terms} {s : Side} {x x' : Trader} (written : Written 
 structure Refreshed (t : Terms) (s : Side) (p p' : Pool) (x x' : Trader) (unpayable : UInt64) : Prop where
   /-- The trader keeps the position. It is worth the booked gain more, or the loss less; what the trader cannot pay is
       the third result, and then nothing is left. -/
-  moves : Moves t.lendBps p p' x x' (booked s.k p x + unpayable.toNat)
+  moves : Moves t.lendBps t.newMoney p p' x x' (booked s.k p x + unpayable.toNat)
   broke : 0 < unpayable.toNat → x'.cash.toNat = 0 ∧ x'.unpaid.toNat = 0
   /-- Nothing is left to settle: doing it again books nothing. -/
   settled : x'.entryK = s.k ∧ accrued s.k x' = 0
@@ -559,7 +565,7 @@ theorem refresh_ok {t : Terms} {s : Side} {p p' : Pool} {x x' : Trader} {unpayab
   dsimp only at h h2 h3
   simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨rfl, rfl, rfl⟩ := h
-  obtain ⟨m1, k1, b1⟩ := settle_ok t.lendBps written h1
+  obtain ⟨m1, k1, b1⟩ := settle_ok t.lendBps t.newMoney written h1
   obtain ⟨m2, k2, w2⟩ := payGains_ok h2
   have m := m1.trans m2
   obtain ⟨e, mm, im⟩ := setMargins_ok (x := x2) (by rw [m.size.1, m.size.2]; exact written) h3

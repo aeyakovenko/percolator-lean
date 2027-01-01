@@ -60,7 +60,7 @@ theorem price_down_up : Price.DownAndUpCancel := by
   have values : n.factorLong = m.factorLong ∧ n.factorShort = m.factorShort ∧ n.kLong = UInt64.ofNat d.kLong.toNat ∧
       n.kShort = UInt64.ofNat d.kShort.toNat ∧ n.remLong = UInt64.ofNat d.remLong.toNat ∧
       n.remShort = UInt64.ofNat d.remShort.toNat := by
-    simp only [n, m, now, and_self]
+    simp only [n, m, now, Proofs.NewMoney.rolled_eq, Proofs.NewMoney.put, and_self]
   obtain ⟨v1, v2, v3, v4, v5, v6⟩ := values
   -- the two signs take each other out
   have signs : ∀ (p q : Prop) [Decidable p] [Decidable q], (d.gain ≠ 0 → (p ↔ ¬ q)) →
@@ -134,6 +134,8 @@ theorem price_add_up : Price.UpdatesAddUp := by
   have allowed' := (price_works e lim').mp ok'
   obtain ⟨-, -, -, -, -, -, -, -, later', -⟩ := allowed'
   have now := (price_effect d lim ok).1
+  rw [Proofs.NewMoney.rolled_eq] at now
+  unfold Proofs.NewMoney.put at now
   rw [← after] at now
   have left := left_le d
   have stored := stored_owed d.left (Nat.le_trans left (cap_le_word lim))

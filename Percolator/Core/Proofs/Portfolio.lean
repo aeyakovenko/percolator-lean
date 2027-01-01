@@ -244,7 +244,7 @@ theorem settleOne_ok {w w' : Purse} {q q' : Position} (written : Settle.Written 
   simp only [settleOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨⟨p1, x1, d⟩, h1, x2, h2, ⟨p2, x3⟩, h3, f1, h5, f2, h6, rfl, rfl⟩ := h
   dsimp only at *
-  obtain ⟨m1, k1, b1⟩ := settle_ok q.terms.lendBps written h1
+  obtain ⟨m1, k1, b1⟩ := settle_ok q.terms.lendBps q.terms.newMoney written h1
   obtain ⟨e, -, -⟩ := setMargins_ok (x := x1) (by rw [m1.size.1, m1.size.2]; exact written) h2
   obtain ⟨m2, k2, z⟩ := payGains_ok h3
   have hc : x2.cash = x1.cash := by rw [e]

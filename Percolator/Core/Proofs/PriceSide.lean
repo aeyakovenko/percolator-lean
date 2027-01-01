@@ -85,8 +85,8 @@ theorem one_nat : Percolator.FACTOR_ONE.toNat = FACTOR_ONE := by decide
 private theorem moved_ok (k q c left : UInt64) (n : Nat) (wins : Bool) (small : q.toNat + c.toNat = n)
     (fits : n < 2 ^ 64) (r : UInt64 × UInt64) :
     (∃ v, (q.toNat + c.toNat < 2 ^ 64 ∧ v = q + c) ∧
-        ∃ _ : Unit, decide (v ≤ Impl.NewPrice.choose wins (0xFFFFFFFFFFFFFFFF - k) k) = true ∧
-          (Impl.NewPrice.choose wins (k + v) (k - v), left) = r) ↔
+        ∃ _ : Unit, decide (v ≤ Impl.choose wins (0xFFFFFFFFFFFFFFFF - k) k) = true ∧
+          (Impl.choose wins (k + v) (k - v), left) = r) ↔
       (if wins then k.toNat + n < 2 ^ 64 else n ≤ k.toNat) ∧
         r = (UInt64.ofNat (if wins then k.toNat + n else k.toNat - n), left) := by
   have topK := UInt64.toNat_lt k
@@ -94,19 +94,19 @@ private theorem moved_ok (k q c left : UInt64) (n : Nat) (wins : Bool) (small : 
     rw [UInt64.toNat_add, small, Nat.mod_eq_of_lt fits]
   have room : (0xFFFFFFFFFFFFFFFF - k : UInt64).toNat = 2 ^ 64 - 1 - k.toNat :=
     UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (show k.toNat ≤ 2 ^ 64 - 1 by omega))
-  have may : (q + c ≤ Impl.NewPrice.choose wins (0xFFFFFFFFFFFFFFFF - k) k) ↔
+  have may : (q + c ≤ Impl.choose wins (0xFFFFFFFFFFFFFFFF - k) k) ↔
       (if wins then k.toNat + n < 2 ^ 64 else n ≤ k.toNat) := by
     rw [UInt64.le_iff_toNat_le, value]
-    unfold Impl.NewPrice.choose
+    unfold Impl.choose
     cases wins
     · simp only [Bool.false_eq_true, ↓reduceIte]
     · simp only [↓reduceIte, room]
       omega
   have index : (if wins then k.toNat + n < 2 ^ 64 else n ≤ k.toNat) →
-      Impl.NewPrice.choose wins (k + (q + c)) (k - (q + c)) =
+      Impl.choose wins (k + (q + c)) (k - (q + c)) =
         UInt64.ofNat (if wins then k.toNat + n else k.toNat - n) := fun h => by
     refine UInt64.toNat_inj.mp ?_
-    unfold Impl.NewPrice.choose
+    unfold Impl.choose
     cases wins
     · simp only [Bool.false_eq_true, ↓reduceIte] at h ⊢
       rw [ofNat_toNat' (by omega), UInt64.toNat_sub_of_le _ _ (UInt64.le_iff_toNat_le.mpr (by rw [value]; exact h)),
@@ -161,7 +161,7 @@ theorem side_iff (d : Price) (fits : Fits d.step) (wins : Bool) (factor k rem : 
       (if wins = true then 1 else -1) * ((factor.toNat * d.step : Nat) : Int) = _
     simp only [Int.natCast_add, Int.natCast_mul]
   have nonzero : Percolator.FACTOR_ONE ≠ 0 := by decide
-  have one : ∀ b : Bool, (Impl.NewPrice.choose b 1 0).toNat = b.toNat := fun b => by cases b <;> rfl
+  have one : ∀ b : Bool, (Impl.choose b 1 0).toNat = b.toNat := fun b => by cases b <;> rfl
   unfold Impl.NewPrice.side
   simp only [Scalar.eval_ok_bind, mulDiv_ok, add_ok, require_ok, Scalar.eval_ok_pure, value, unit, whole]
   have split : ∀ P : UInt64 → Prop, (∃ a, (Percolator.FACTOR_ONE ≠ 0 ∧ q < 2 ^ 64 ∧ a = UInt64.ofNat q) ∧ P a) ↔
@@ -176,12 +176,12 @@ theorem side_iff (d : Price) (fits : Fits d.step) (wins : Bool) (factor k rem : 
   · -- the side that pays
     have borrow : decide (rem < mw) = decide (rem.toNat < m) := by
       rw [decide_eq_decide, UInt64.lt_iff_toNat_lt, m_]
-    have choice : ∀ a b : UInt64, Impl.NewPrice.choose false a b = b := fun _ _ => rfl
+    have choice : ∀ a b : UInt64, Impl.choose false a b = b := fun _ _ => rfl
     simp only [choice, Bool.false_eq_true, ↓reduceIte, Int.neg_mul, Int.one_mul] at number ⊢
     rw [borrow]
-    have leftValue : (Impl.NewPrice.choose (decide (rem.toNat < m)) (Percolator.FACTOR_ONE - (mw - rem))
+    have leftValue : (Impl.choose (decide (rem.toNat < m)) (Percolator.FACTOR_ONE - (mw - rem))
         (rem - mw)).toNat = if rem.toNat < m then FACTOR_ONE - (m - rem.toNat) else rem.toNat - m := by
-      unfold Impl.NewPrice.choose
+      unfold Impl.choose
       by_cases b : rem.toNat < m
       · have le' : rem ≤ mw := UInt64.le_iff_toNat_le.mpr (by omega)
         have gap : (mw - rem).toNat = m - rem.toNat := by rw [UInt64.toNat_sub_of_le _ _ le', m_]
@@ -207,8 +207,8 @@ theorem side_iff (d : Price) (fits : Fits d.step) (wins : Bool) (factor k rem : 
       · rw [ite_eq_right b, decide_eq_false b]
         simp only [Bool.toNat_false, Nat.add_zero, Int.mul_sub]
         omega)
-    have ran := moved_ok k (UInt64.ofNat q) (Impl.NewPrice.choose (decide (rem.toNat < m)) 1 0)
-      (Impl.NewPrice.choose (decide (rem.toNat < m)) (Percolator.FACTOR_ONE - (mw - rem)) (rem - mw)) _ false
+    have ran := moved_ok k (UInt64.ofNat q) (Impl.choose (decide (rem.toNat < m)) 1 0)
+      (Impl.choose (decide (rem.toNat < m)) (Percolator.FACTOR_ONE - (mw - rem)) (rem - mw)) _ false
       (by rw [qWord, one]) carryRoom r
     simp only [choice, Bool.false_eq_true, ↓reduceIte] at ran
     rw [ran, result.1, result.2, ← leftValue, Int.toNat_natCast, UInt64.ofNat_toNat]
@@ -223,12 +223,12 @@ theorem side_iff (d : Price) (fits : Fits d.step) (wins : Bool) (factor k rem : 
     have borrow : decide (Percolator.FACTOR_ONE - rem ≤ mw) = decide (FACTOR_ONE ≤ rem.toNat + m) := by
       rw [decide_eq_decide, UInt64.le_iff_toNat_le, remWord, m_]
       omega
-    have choice : ∀ a b : UInt64, Impl.NewPrice.choose true a b = a := fun _ _ => rfl
+    have choice : ∀ a b : UInt64, Impl.choose true a b = a := fun _ _ => rfl
     simp only [choice, ↓reduceIte, Int.one_mul] at number ⊢
     rw [borrow]
-    have leftValue : (Impl.NewPrice.choose (decide (FACTOR_ONE ≤ rem.toNat + m)) (mw - (Percolator.FACTOR_ONE - rem))
+    have leftValue : (Impl.choose (decide (FACTOR_ONE ≤ rem.toNat + m)) (mw - (Percolator.FACTOR_ONE - rem))
         (mw + rem)).toNat = if FACTOR_ONE ≤ rem.toNat + m then m - (FACTOR_ONE - rem.toNat) else m + rem.toNat := by
-      unfold Impl.NewPrice.choose
+      unfold Impl.choose
       by_cases b : FACTOR_ONE ≤ rem.toNat + m
       · have le' : Percolator.FACTOR_ONE - rem ≤ mw := UInt64.le_iff_toNat_le.mpr (by rw [remWord]; omega)
         rw [ite_eq_left (decide_eq_true b), ite_eq_left b, UInt64.toNat_sub_of_le _ _ le', remWord, m_]
@@ -254,8 +254,8 @@ theorem side_iff (d : Price) (fits : Fits d.step) (wins : Bool) (factor k rem : 
       · rw [ite_eq_right b, decide_eq_false b]
         simp only [Bool.toNat_false, Nat.add_zero, Int.mul_add]
         omega)
-    have ran := moved_ok k (UInt64.ofNat q) (Impl.NewPrice.choose (decide (FACTOR_ONE ≤ rem.toNat + m)) 1 0)
-      (Impl.NewPrice.choose (decide (FACTOR_ONE ≤ rem.toNat + m)) (mw - (Percolator.FACTOR_ONE - rem)) (mw + rem)) _ true
+    have ran := moved_ok k (UInt64.ofNat q) (Impl.choose (decide (FACTOR_ONE ≤ rem.toNat + m)) 1 0)
+      (Impl.choose (decide (FACTOR_ONE ≤ rem.toNat + m)) (mw - (Percolator.FACTOR_ONE - rem)) (mw + rem)) _ true
       (by rw [qWord, one]) carryRoom r
     simp only [choice, ↓reduceIte] at ran
     rw [ran, result.1, result.2, ← leftValue, Int.toNat_natCast, UInt64.ofNat_toNat]
@@ -281,15 +281,16 @@ private theorem still (d : Price) (zero : d.gain = 0) (v w : Bool) (factor k rem
 
 /-- Both sides of the handler: the indices stay in their fields, and are those of the text. -/
 theorem sides (d : Price) (lim : Positions.Limits d.mkt.before) (fits : Fits d.step) (wins : Bool)
-    (sign : if wins = true then 0 ≤ d.gain else d.gain ≤ 0) (owed : UInt64) (r : Impl.NewPrice.Moved) :
+    (sign : if wins = true then 0 ≤ d.gain else d.gain ≤ 0) (owed : UInt64) (money : Impl.NewMoney)
+    (r : Impl.NewPrice.Moved) :
     let m := d.mkt.before
     (do
       let long ← Impl.NewPrice.side wins (UInt64.ofNat d.step) m.factorLong m.kLong m.remLong
       let short ← Impl.NewPrice.side (!wins) (UInt64.ofNat d.step) m.factorShort m.kShort m.remShort
-      Pure.pure (⟨long.1, short.1, long.2, short.2, owed⟩ : Impl.NewPrice.Moved) : Scalar _).eval = .ok r ↔
+      Pure.pure (⟨long.1, short.1, long.2, short.2, owed, money⟩ : Impl.NewPrice.Moved) : Scalar _).eval = .ok r ↔
     (0 ≤ d.kLong ∧ 0 ≤ d.kShort ∧ Fits d.kLong.toNat ∧ Fits d.kShort.toNat) ∧
       r = ⟨UInt64.ofNat d.kLong.toNat, UInt64.ofNat d.kShort.toNat, UInt64.ofNat d.remLong.toNat,
-        UInt64.ofNat d.remShort.toNat, owed⟩ := by
+        UInt64.ofNat d.remShort.toNat, owed, money⟩ := by
   intro m
   obtain ⟨_, _, _, cutLong, cutShort, underLong, underShort, _⟩ := lim
   have long : d.exact wins m.factorLong m.kLong m.remLong = d.long := by
@@ -319,7 +320,7 @@ theorem sides (d : Price) (lim : Positions.Limits d.mkt.before) (fits : Fits d.s
   change (∃ a, (0 ≤ d.kLong ∧ Fits d.kLong.toNat ∧
       a = (UInt64.ofNat d.kLong.toNat, UInt64.ofNat d.remLong.toNat)) ∧ ∃ b, (0 ≤ d.kShort ∧ Fits d.kShort.toNat ∧
       b = (UInt64.ofNat d.kShort.toNat, UInt64.ofNat d.remShort.toNat)) ∧
-      (⟨a.1, b.1, a.2, b.2, owed⟩ : Impl.NewPrice.Moved) = r) ↔ _
+      (⟨a.1, b.1, a.2, b.2, owed, money⟩ : Impl.NewPrice.Moved) = r) ↔ _
   constructor
   · rintro ⟨_, ⟨a, b, rfl⟩, _, ⟨c, e, rfl⟩, rfl⟩
     exact ⟨⟨a, c, b, e⟩, rfl⟩

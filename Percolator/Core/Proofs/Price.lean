@@ -16,23 +16,26 @@ open Percolator.Core.Impl.NewPrice Percolator.Core.Proofs.PriceArith
 
 /-! ## Op 4: the call -/
 
+/-- The clock that the call reads. -/
+abbrev clockOf (d : Price) : Handler.ClockNow := ⟨d.c.slot, d.c.unixTimestamp⟩
+
 theorem priceEntry_eq : priceEntry =
-    exactly Impl.NewPrice.Oracle.count (Handler.entry newPrice LeanSVM.getClockSlot 1) Err.invalidArgument :=
+    exactly Impl.NewPrice.Oracle.count (Handler.entryTimed newPrice Handler.getClockNow 1) Err.invalidArgument :=
   funext fun input => congrFun (congrArg (fun entry => exactly 2 entry Err.invalidArgument)
     (funext fun _ => DslEvent.verifiedBody_eq ..)) input
 
 theorem routes_price : Attempt.Routes Percolator.Core.program IxOp.updateOracle
-    (exactly Impl.NewPrice.Oracle.count (Handler.entry newPrice LeanSVM.getClockSlot 1) Err.invalidArgument) :=
+    (exactly Impl.NewPrice.Oracle.count (Handler.entryTimed newPrice Handler.getClockNow 1) Err.invalidArgument) :=
   priceEntry_eq ▸ Percolator.Core.routes (by simp [Percolator.Core.rows])
 
-theorem price_safe (now : UInt64) : (newPrice now).toUpdateN.Safe := by
+theorem price_safe (now : Handler.ClockNow) : (newPrice now).toUpdateN.Safe := by
   refine (newPrice now).toVerifiedHandlerN.safe
     (tSpecs := fun _ => Rec.Market.account { writable := true })
     (fun i j ne => absurd (Subsingleton.elim (α := Fin 1) i j) ne) (fun _ => List.Mem.head _)
     (fun _ => rfl) (fun _ => rfl) (fun _ _ _ _ _ _ _ _ _ _ => ?_)
   exact Rec.Market.set_fits _ _ (by decide)
 
-theorem price_bounded (now : UInt64) : (newPrice now).toUpdateN.Bounded := by
+theorem price_bounded (now : Handler.ClockNow) : (newPrice now).toUpdateN.Bounded := by
   refine (newPrice now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
   · simp only [newPrice, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
@@ -52,7 +55,7 @@ theorem price_bounded (now : UInt64) : (newPrice now).toUpdateN.Bounded := by
       | exact Nat.le_trans (show _ ≤ UInt64.toNat 9 by decide) (by assumption)
 
 private theorem price_reads (d : Price) (v : Impl.NewPrice.Seen)
-    (read : (newPrice d.c.slot).read.eval d.inputs = .ok v) :
+    (read : (newPrice (clockOf d)).read.eval d.inputs = .ok v) :
     (UInt64.ofNat d.ix.size = 9 ∧ d.mkt.before.status = STATUS_ACTIVE ∧ d.mkt.before.oracleAuth = d.oracle.key) ∧
       v = priceSeen d := by
   simp only [newPrice] at read
@@ -61,29 +64,29 @@ private theorem price_reads (d : Price) (v : Impl.NewPrice.Seen)
     Rec.Market.q.holdersLong, Rec.Market.q.holdersShort, Rec.Market.q.factorLong, Rec.Market.q.factorShort,
     Rec.Market.q.kLong, Rec.Market.q.kShort,
     Rec.Market.q.remLong, Rec.Market.q.remShort, Rec.Market.q.premiumEwma, Rec.Market.q.premiumSlot,
-    Rec.Market.q.fundingOwed, Query.arg] at read
+    Rec.Market.q.fundingOwed, Rec.Market.q.newMoney, Rec.Market.q.newNow, Rec.Market.q.newWindow, Query.arg] at read
   obtain ⟨len, status, auth, _, _, _, value⟩ := read
   exact ⟨⟨len, status, auth⟩, value.symm⟩
 
 private theorem price_reads_ok (d : Price) (len : UInt64.ofNat d.ix.size = 9)
     (status : d.mkt.before.status = STATUS_ACTIVE) (auth : d.mkt.before.oracleAuth = d.oracle.key) :
-    (newPrice d.c.slot).read.eval d.inputs = .ok (priceSeen d) := by
+    (newPrice (clockOf d)).read.eval d.inputs = .ok (priceSeen d) := by
   simp only [newPrice]
   reads_ok [Rec.Market.q.status, Rec.Market.q.oracleAuth, Rec.Market.q.lastOracleSlot, Rec.Market.q.markPrice,
     Rec.Market.q.maxMoveBps, Rec.Market.q.fundingCfg, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
     Rec.Market.q.holdersLong, Rec.Market.q.holdersShort, Rec.Market.q.factorLong, Rec.Market.q.factorShort,
     Rec.Market.q.kLong, Rec.Market.q.kShort,
     Rec.Market.q.remLong, Rec.Market.q.remShort, Rec.Market.q.premiumEwma, Rec.Market.q.premiumSlot,
-    Rec.Market.q.fundingOwed, Query.arg]
+    Rec.Market.q.fundingOwed, Rec.Market.q.newMoney, Rec.Market.q.newNow, Rec.Market.q.newWindow, Query.arg]
   exact ⟨len, status, auth, (), (), (), rfl⟩
 
-private theorem price_specs (d : Price) : (∀ p ∈ (newPrice d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
+private theorem price_specs (d : Price) : (∀ p ∈ (newPrice (clockOf d)).specs, p.2.Sat d.inputs p.1) ↔
     (d.mkt.writable ∧ MarketAt d.mkt.old d.pid) ∧ d.oracle.signed := by
   spec_facts [newPrice, Rec.Market.account, Rec.Market.accountOf]
   exact Iff.rfl
 
-theorem price_met (d : Price) (ok : d.ok) : d.Meets (newPrice d.c.slot) :=
-  d.met_routed newPrice routes_price (price_safe _) (price_bounded _) ok
+theorem price_met (d : Price) (ok : d.ok) : d.Meets (newPrice (clockOf d)) :=
+  Proofs.NewMoney.met_timed d newPrice routes_price (price_safe _) (price_bounded _) ok
 
 /-- What an accepted call has passed, whatever the market holds. -/
 theorem price_checks (d : Price) (ok : d.ok) : d.metas.length = 2 ∧ d.Distinct ∧ d.ix.size = 9 ∧
@@ -94,7 +97,7 @@ theorem price_checks (d : Price) (ok : d.ok) : d.metas.length = 2 ∧ d.Distinct
   obtain ⟨⟨writable, record⟩, signed⟩ := (price_specs d).mp sat
   exact ⟨count, distinct, (d.ix_size_iff 9 (by decide)).mp len, writable, signed, record, status, auth⟩
 
-private theorem price_meets_iff (d : Price) (lim : Limits d.mkt.before) : d.Meets (newPrice d.c.slot) ↔
+private theorem price_meets_iff (d : Price) (lim : Limits d.mkt.before) : d.Meets (newPrice (clockOf d)) ↔
     d.metas.length = 2 ∧ d.Distinct ∧ ((d.mkt.writable ∧ MarketAt d.mkt.old d.pid) ∧ d.oracle.signed) ∧
     (UInt64.ofNat d.ix.size = 9 ∧ d.mkt.before.status = STATUS_ACTIVE ∧ d.mkt.before.oracleAuth = d.oracle.key) ∧
     d.Calc := by
@@ -115,7 +118,7 @@ theorem price_works : Price.Works := by
     exact ⟨count, distinct, size, writable, signed, record, status, auth,
       ((price_meets_iff d lim).mp (price_met d ok)).2.2.2.2⟩
   · intro ⟨count, distinct, size, writable, signed, record, status, auth, calc_⟩
-    refine d.meets_routed newPrice routes_price (price_safe _) (price_bounded _) (fun _ _ _ => rfl)
+    refine Proofs.NewMoney.meets_timed d newPrice routes_price (price_safe _) (price_bounded _) (fun _ _ _ => rfl)
       (fun p listed => (List.not_mem_nil listed).elim) (show UInt64.toNat 9 ≤ d.ix.size by rw [size]; decide) ?_
     exact (price_meets_iff d lim).mpr ⟨count, distinct, ⟨⟨writable, record⟩, signed⟩,
       ⟨(d.ix_size_iff 9 (by decide)).mpr size, status, auth⟩, calc_⟩
@@ -124,17 +127,18 @@ theorem price_works : Price.Works := by
 def priceStored (d : Price) (w : Impl.NewPrice.Moved) : Rec.Market :=
   { d.mkt.before with
     markPrice := d.new, lastOracleSlot := d.c.slot, fundingOwed := w.owed,
-    kLong := w.kLong, kShort := w.kShort, remLong := w.remLong, remShort := w.remShort }
+    kLong := w.kLong, kShort := w.kShort, remLong := w.remLong, remShort := w.remShort,
+    newMoney := w.newMoney.money, newNow := w.newMoney.now, newWindow := w.newMoney.window }
 
 /-- What an accepted call writes: the market, with what the calculation gave. -/
 theorem price_written (d : Price) (ok : d.ok) : ∃ w,
     (Impl.NewPrice.move (priceSeen d) d.c.slot).eval = .ok w ∧ d.mkt.after = priceStored d w ∧
     d.mkt.OnlyDataChanges ∧ MarketAt d.mkt.new d.pid ∧ d.OnlyChanges [d.mkt.key] := by
   have record := (price_checks d ok).2.2.2.2.2.1
-  have ran := d.ran_routed routes_price ok
-  obtain ⟨_, ran⟩ := RanCalling.exactly d.fits ran (show 2 < 2 ^ 64 by decide)
-  obtain ⟨count, v, w, saw, _, read, computed, _, _, wrote⟩ := Handler.ran_quiet newPrice (price_safe _)
-    (price_bounded _) (fun _ _ _ _ => rfl) d.fits ran (show 2 < 2 ^ 64 by decide)
+  obtain ⟨_, ran⟩ := Proofs.NewMoney.ran_timed d newPrice routes_price ok
+  obtain ⟨count, v, w, saw, _, read, computed, _, _, wrote⟩ := Handler.ran_quiet
+    (fun slot => newPrice ⟨slot, d.c.unixTimestamp⟩) (price_safe _) (price_bounded _) (fun _ _ _ _ => rfl) d.fits ran
+    (show 2 < 2 ^ 64 by decide)
   have key := d.key_eq saw
   have target : d.key Impl.NewPrice.Oracle.mkt =
       (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 2 count) 2).key Impl.NewPrice.Oracle.mkt := key _
@@ -144,11 +148,12 @@ theorem price_written (d : Price) (ok : d.ok) : ∃ w,
   have big : Rec.Market.size.toNat ≤ d.mkt.old.data.size := Nat.le_of_eq size.symm
   have listed : (d.key Impl.NewPrice.Oracle.mkt, (Rec.Market.set [.kLong w.kLong, .kShort w.kShort,
       .remLong w.remLong, .remShort w.remShort, .fundingOwed w.owed, .markPrice d.new,
-      .lastOracleSlot d.c.slot]).words) ∈
+      .lastOracleSlot d.c.slot, .newMoney w.newMoney.money, .newNow w.newMoney.now,
+      .newWindow w.newMoney.window]).words) ∈
       List.ofFn (fun i : Fin 1 =>
         ((trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 2 count) 2).key
-          ((newPrice d.c.slot).targets i),
-         ((newPrice d.c.slot).fields i (priceSeen d) d.c.slot w).words)) := by
+          ((newPrice (clockOf d)).targets i),
+         ((newPrice (clockOf d)).fields i (priceSeen d) d.c.slot w).words)) := by
     rw [target]
     exact List.mem_cons_self
   have data := d.newData ok wrote listed (List.not_mem_nil) live Rec.Market.readBytes
@@ -178,7 +183,7 @@ theorem price_effect : Price.Effect := by
   intro d lim ok
   obtain ⟨w, computed, after, rest⟩ := price_written d ok
   refine ⟨?_, rest⟩
-  rw [after, ((move_iff d lim w).mp computed).2]
+  rw [after, ((move_iff d lim w).mp computed).2, Proofs.NewMoney.rolled_eq]
   rfl
 
 /-! ## What the market keeps -/
@@ -213,7 +218,7 @@ theorem limits_after (d : Price) (lim : Limits d.mkt.before) (ok : d.ok) : Limit
     have wide : FACTOR_ONE < 2 ^ 64 := by decide
     rw [ofNat_toNat' (by omega)]
     omega
-  rw [(price_effect d lim ok).1]
+  rw [(price_effect d lim ok).1, Proofs.NewMoney.rolled_eq]
   obtain ⟨a, b, c, e, f, _, _, h8, h9, h10, _, k, l, m, n, o, p, _, premium, _, _, resolved, share, authority, id_, lent⟩ := lim
   refine ⟨a, b, c, e, f, under d.long, under d.short, h8, h9, h10, ?_, k, l, m, n, o, p, most, premium, ?_, fun zero => ?_, resolved, share,
     authority, id_, lent⟩
