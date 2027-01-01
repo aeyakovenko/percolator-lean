@@ -294,3 +294,4 @@ wreplay-pairs
 wscale-A-instr
 wscale-AB-instr
 wzero-count-557base2
+wzero-count-557base3
