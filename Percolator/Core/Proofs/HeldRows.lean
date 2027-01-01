@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.HeldClear
+import Percolator.Core.Proofs.HeldClose
 import Percolator.Core.Proofs.HeldRefresh
 import Percolator.Core.Proofs.HeldHistory
 import Percolator.Core.Proofs.InitDex
@@ -17,13 +18,13 @@ open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.Headline
 
 /-- A handler keeps it in the whole transaction if it does so before empty accounts are removed. -/
-theorem held_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
+theorem held_of_listed {op : UInt8} {run : Ptr → SolanaM Unit}
     (routed : Attempt.Routes Percolator.Core.program op run)
     (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex k, (∀ x, Sane d.c d.pid x) →
-      (MarketOf d.c d.pid dex k → Uncut (marketAt d.c k)) →
+      Listed d.c d.pid dex k → (MarketOf d.c d.pid dex k → Uncut (marketAt d.c k)) →
       (MarketOf d.after d.pid dex k → Uncut (marketAt d.after k)) → Held d.c d.pid dex k → Held d.after d.pid dex k) :
     HeldOpStep op := by
-  intro dep dex k c c' metas sg data calls entry sane sane' byte step old new was
+  intro dep dex k c c' metas sg data calls entry sane sane' byte step listed old new was
   refine Pays.of_call routed (Q := fun b => (∀ x, Sane b dep.progId x) →
     (MarketOf b dep.progId dex k → Uncut (marketAt b k)) → Held b dep.progId dex k) entry byte step
     (fun d ok pid same _ _ saneAfter new => ?_) sane' new
@@ -39,9 +40,18 @@ theorem held_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
     refine new ?_
     unfold MarketOf at is ⊢
     rwa [eq, record]
-  have held_ := each d ok dex k (fun x => by rw [pid, same]; exact sane x) (by rw [pid, same]; exact old)
+  have held_ := each d ok dex k (fun x => by rw [pid, same]; exact sane x) (by rw [pid, same]; exact listed)
+    (by rw [pid, same]; exact old)
   rw [d.after_eq ok, pid, same] at held_
   exact held_committed (saneAfter dex) back (held_ back was)
+
+theorem held_of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
+    (routed : Attempt.Routes Percolator.Core.program op run)
+    (each : ∀ (d : Attempt run op 0), d.ok → ∀ dex k, (∀ x, Sane d.c d.pid x) →
+      (MarketOf d.c d.pid dex k → Uncut (marketAt d.c k)) →
+      (MarketOf d.after d.pid dex k → Uncut (marketAt d.after k)) → Held d.c d.pid dex k → Held d.after d.pid dex k) :
+    HeldOpStep op :=
+  held_of_listed routed fun d ok dex k sane _ old new was => each d ok dex k sane old new was
 
 /-- So does every handler that leaves sizes and counts alone. -/
 theorem held_of_still {op : UInt8} {run : Ptr → SolanaM Unit}
@@ -125,6 +135,11 @@ theorem refresh_heldStep : HeldOpStep IxOp.refreshLeg :=
   held_of_handler Percolator.Core.itself fun d ok dex k sane old new was => by
     let r : PortfolioText.Call IxOp.refreshLeg := { d with enough := Proofs.PortfolioRan.refresh_count ok }
     exact refresh_held r ⟨ok, sane _⟩ dex k (sane dex) old new was
+
+theorem liquidate_heldStep : HeldOpStep IxOp.liquidate :=
+  held_of_listed Percolator.Core.itself fun d ok dex k sane listed old new was => by
+    let r : PortfolioText.Call IxOp.liquidate := { d with enough := Proofs.PortfolioRan.close_count ok }
+    exact close_held r ⟨ok, sane _⟩ dex k (sane dex) listed old new was
 
 theorem deposit_held (kind : Audit.PayIn.Goal) : HeldOpStep kind.op :=
   held_of_still Percolator.Core.itself fun d ok dex k _ =>

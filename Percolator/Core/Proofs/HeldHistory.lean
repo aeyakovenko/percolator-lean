@@ -217,7 +217,15 @@ theorem nothingWon_of (ops : OpsStep)
         · exact both.2
         · rfl
       have no : UpdatesPrice k (.ours metas sg data calls) = false := decide_eq_false fun h => price h.1
-      exact ⟨rows _ listed price dep dex k a b metas sg data calls entry sane sane' rfl one uncut (fun _ => new) held_,
+      have covered : Listed a dep.progId dex k := by
+        refine ⟨ps.filter (PortfolioOf a dep.progId dex ·), once.sublist List.filter_sublist,
+          fun p m => of_decide_eq_true (List.mem_filter.mp m).2, fun p isP nonempty => ?_⟩
+        obtain ⟨l, member⟩ := List.exists_mem_of_ne_nil _ nonempty
+        obtain ⟨side, here⟩ := List.mem_filter.mp member
+        exact List.mem_filter.mpr
+          ⟨covers p isP ⟨l, (List.mem_filter.mp side).1, of_decide_eq_true here⟩, decide_eq_true isP⟩
+      exact ⟨rows _ listed price dep dex k a b metas sg data calls entry sane sane' rfl one covered uncut
+          (fun _ => new) held_,
         by rw [no]; exact ite_eq_right Bool.false_ne_true⟩
   · obtain ⟨reached, holds_⟩ := was
     have sane := (Never.reached_sane ops reached).2

@@ -276,10 +276,14 @@ def Held (c : Chain) (pid dex k : Pubkey) : Prop := MarketOf c pid dex k →
     (∀ p, PortfolioOf c pid dex p → held c p k ≠ [] → p ∈ ps) →
     withoutHolder c ps k SIDE_LONG = 0 ∧ withoutHolder c ps k SIDE_SHORT = 0
 
+/-- Some finite list has every portfolio with an open position in the market. A history has one. -/
+def Listed (c : Chain) (pid dex k : Pubkey) : Prop := ∃ ps : List Pubkey, ps.Nodup ∧ (∀ p ∈ ps, PortfolioOf c pid dex p) ∧
+  ∀ p, PortfolioOf c pid dex p → held c p k ≠ [] → p ∈ ps
+
 /-- One for each `IxOp`: it keeps that, unless it cuts a side. -/
 def HeldOpStep (op : UInt8) : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) metas sg data calls,
   dep.entrypoint = Percolator.Core.program → (∀ x, Sane c dep.progId x) → (∀ x, Sane c' dep.progId x) →
-  byteArrayRead data 0 = op → EntryStep dep c (.ours metas sg data calls) c' →
+  byteArrayRead data 0 = op → EntryStep dep c (.ours metas sg data calls) c' → Listed c dep.progId dex k →
   (MarketOf c dep.progId dex k → Uncut (marketAt c k)) →
   (MarketOf c' dep.progId dex k → Uncut (marketAt c' k)) → Held c dep.progId dex k → Held c' dep.progId dex k
 
