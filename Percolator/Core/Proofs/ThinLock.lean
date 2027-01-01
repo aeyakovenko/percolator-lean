@@ -36,7 +36,6 @@ theorem thin_is_below_three_fifths (m : Rec.Market) (l : Rec.Leg) (lock : Nat)
   have bps : BPS_DEN.toNat = 10000 := by decide
   simp only [marginNeeded, ite_eq_right held]
   generalize contractsUp l m = n at thin ⊢
-  generalize (if sideUnits l m ≤ sideContracts l m then 0 else divUp n 2000000) = cushion
   have value : n * m.markPrice.toNat / POS_SCALE.toNat ≤ divUp (n * m.markPrice.toNat) POS_SCALE.toNat :=
     Nat.div_le_of_le_mul (by rw [Nat.mul_comm POS_SCALE.toNat]; exact up _ _ scale)
   rw [bps] at thin ⊢
@@ -65,7 +64,6 @@ theorem thin_is_below_margin (m : Rec.Market) (l : Rec.Leg) (lock : Nat)
   have scale : 0 < POS_SCALE.toNat := by decide
   simp only [PortfolioText.leastOf, marginNeeded, ite_eq_right held] at thin ⊢
   generalize contractsUp l m = n at thin ⊢
-  generalize (if sideUnits l m ≤ sideContracts l m then 0 else divUp n 2000000) = cushion
   have value : n * m.markPrice.toNat / POS_SCALE.toNat ≤ divUp (n * m.markPrice.toNat) POS_SCALE.toNat :=
     Nat.div_le_of_le_mul (by rw [Nat.mul_comm POS_SCALE.toNat]; exact up _ _ scale)
   have rate : n * m.markPrice.toNat / POS_SCALE.toNat * min m.liqFeeBps.toNat m.maxMoveBps.toNat / BPS_DEN.toNat ≤

@@ -234,21 +234,22 @@ theorem refreshAll_order {free free' : UInt64} {l l2 r : List Position} (hp : l.
 
 /-- What one position did: its market and the trader exchange exactly the booked gain or loss, and the trader's own
     money pays first. -/
-theorem settleOne_ok {w w' : Purse} {q q' : Position} (h : (settleOne w q).eval = .ok (w', q')) :
+theorem settleOne_ok {w w' : Purse} {q q' : Position} (written : Settle.Written q.trader.qty q.trader.factor)
+    (h : (settleOne w q).eval = .ok (w', q')) :
     (w'.free.toNat + q'.trader.cash.toNat + q'.trader.unpaid.toNat : Int) =
       w.free.toNat + q.trader.cash.toNat + q.trader.unpaid.toNat + booked q.side.k q.pool q.trader + q'.debt.toNat ∧
     (0 < q'.debt.toNat → q'.trader.cash.toNat = 0 ∧ q'.trader.unpaid.toNat = 0) ∧
     w.free.toNat ≤ w'.free.toNat ∧ w'.debt = capped w.debt q'.debt ∧
-    q'.trader.cash.toNat ≤ q'.trader.mm.toNat ∧ q'.trader.entryK = q.side.k ∧ q'.trader.units = q.trader.units := by
+    q'.trader.cash.toNat ≤ q'.trader.mm.toNat ∧ q'.trader.entryK = q.side.k ∧ q'.trader.qty = q.trader.qty ∧ q'.trader.factor = q.trader.factor := by
   simp only [settleOne, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq] at h
   obtain ⟨⟨p1, x1, d⟩, h1, x2, h2, ⟨p2, x3⟩, h3, f1, h5, f2, h6, rfl, rfl⟩ := h
   dsimp only at *
-  obtain ⟨m1, k1, b1⟩ := settle_ok q.terms.lendBps h1
-  obtain ⟨e, -, -⟩ := setMargins_ok h2
+  obtain ⟨m1, k1, b1⟩ := settle_ok q.terms.lendBps written h1
+  obtain ⟨e, -, -⟩ := setMargins_ok (x := x1) (by rw [m1.size.1, m1.size.2]; exact written) h2
   obtain ⟨m2, k2, z⟩ := payGains_ok h3
   have hc : x2.cash = x1.cash := by rw [e]
   have hu : x2.unpaid = x1.unpaid := by rw [e]
-  have hn : x2.units = x1.units := by rw [e]
+  have hn : x2.qty = x1.qty ∧ x2.factor = x1.factor := by rw [e]; exact ⟨rfl, rfl⟩
   have hk : x2.entryK = x1.entryK := by rw [e]
   have w1 := m1.worth
   have w2 := m2.worth
@@ -264,7 +265,7 @@ theorem settleOne_ok {w w' : Purse} {q q' : Position} (h : (settleOne w q).eval 
   simp only [worth, hu, z0] at w1 w2
   rw [hc] at s1 l1 a5 ⊢
   refine ⟨by omega, ?_, by omega, rfl, by rw [hm]; omega, k2.trans (hk.trans k1),
-    m2.units.trans (hn.trans m1.units)⟩
+    m2.size.1.trans (hn.1.trans m1.size.1), m2.size.2.trans (hn.2.trans m1.size.2)⟩
   intro hd
   have b := b1 (by omega)
   omega
