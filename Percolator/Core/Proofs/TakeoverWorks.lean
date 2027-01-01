@@ -111,7 +111,7 @@ theorem hand_works {s : Side} {xQty xFactor yQty yFactor held qty : UInt64} (oi 
 /-- Whoever takes the contracts over needs no larger margin for them than the position had. -/
 theorem taker_margin {t : Impl.Settle.Terms} {s s' : Side} {xQty xFactor held qty added bps : UInt64}
     (written : Written xQty xFactor) (hHeld : (contractsDown s.factor xQty xFactor).eval = .ok held)
-    (hr : qty ≤ held) (factor : s'.factor = s.factor) (is : added.toNat = qty.toNat * PARTS.toNat) :
+    (hr : qty ≤ held) (_factor : s'.factor = s.factor) (is : added.toNat = qty.toNat * PARTS.toNat) :
     marginNat t s' added s'.factor bps ≤ marginNat t s xQty xFactor bps := by
   by_cases none_ : added = 0
   · unfold marginNat

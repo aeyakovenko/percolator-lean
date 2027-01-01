@@ -824,11 +824,11 @@ theorem othersInTheMarket : OthersInTheMarket := by
       · simp only [a, Bool.false_eq_true, false_and, not_false_eq_true, ↓reduceIte]
     · rw [factorOther, one]
       by_cases a : q'.terms.active = true
-      · simp only [a, true_and, not_true_eq_false, ↓reduceIte]
-      · simp only [a, Bool.false_eq_true, false_and, not_false_eq_true, ↓reduceIte]
+      · simp only [a, not_true_eq_false, ↓reduceIte]
+      · simp only [a, Bool.false_eq_true, not_false_eq_true, ↓reduceIte]
     · simp only [a, true_and, ↓reduceIte] at oiOwn oiOther ⊢
       rw [oiOwn, oiOther]
-      simp only [or_comm, and_comm, and_self]
+      simp only [or_comm, and_self]
     · simp only [a, Bool.false_eq_true, false_and, or_false, ↓reduceIte] at oiOwn oiOther
       split
       · next empty =>
@@ -871,8 +871,8 @@ theorem othersInTheMarket : OthersInTheMarket := by
     refine ⟨by first | trivial | rfl, shorts, ?_, ?_, fun a => ?_, fun a => ?_⟩
     · rw [factorOther, one]
       by_cases a : q'.terms.active = true
-      · simp only [a, true_and, not_true_eq_false, ↓reduceIte]
-      · simp only [a, Bool.false_eq_true, false_and, not_false_eq_true, ↓reduceIte]
+      · simp only [a, not_true_eq_false, ↓reduceIte]
+      · simp only [a, Bool.false_eq_true, not_false_eq_true, ↓reduceIte]
     · rw [factorOwn, one]
       by_cases a : q'.terms.active = true
       · simp only [a, true_and, not_true_eq_false, ↓reduceIte]

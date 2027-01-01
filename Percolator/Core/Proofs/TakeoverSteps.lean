@@ -73,7 +73,7 @@ theorem steps_iff {i : Input} {o : Output} :
     i.run.eval = .ok (o.m, (o.x, o.p), (o.y, o.q)) ↔ ∃ b, Steps i o b := by
   constructor
   · intro h
-    simp only [Input.run, takeOver, side_eq, factor_eq, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
+    simp only [Input.run, takeOver, factor_eq, Scalar.eval_ok_bind, Scalar.eval_ok_require] at h
     obtain ⟨_, young, may, h1, _, isAllowed, _, same, held, h2, _, some, smallest, h3, need, h4, qty, h5, fee, h6,
       ⟨m1, ⟨y1, ty⟩, x1, tx⟩, h7, still, hs, _, less, gets, h8, p1, h9, p2, h10, q1, h11, q2, h12, credit, h13, _, h14, h⟩ := h
     simp only [Scalar.eval_ok_pure, Prod.mk.injEq] at h
@@ -100,7 +100,7 @@ theorem steps_iff {i : Input} {o : Output} :
     have k := s.carries
     rw [ey] at c
     rw [eq] at k
-    simp only [Input.run, takeOver, side_eq, factor_eq, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure]
+    simp only [Input.run, takeOver, factor_eq, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure]
     exact ⟨(), s.young, true, s.allowed, (), rfl, (), by simpa using s.sameSide, b.held, s.held.1, (),
       decide_eq_true s.held.2, b.smallest, s.smallest, b.need, s.need, b.qty, s.qty, b.fee, s.fee, _, s.fill, still, hs, (), by simpa using less, b.gets,
       s.gets, b.p1, l1, b.p2, l2, b.q1, t1, b.q2, t2, b.credit, c, (), k, by rw [ex, ep, ey, eq]⟩
