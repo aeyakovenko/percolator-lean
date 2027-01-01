@@ -330,6 +330,8 @@ theorem clear_kept (r : Audit.ClearPosition.Call) (h : r.Happened) : Kept r.pid 
         oiShort := (Audit.marketAt r.after r.mkt.key).oiShort,
         holdersLong := (Audit.marketAt r.after r.mkt.key).holdersLong,
         holdersShort := (Audit.marketAt r.after r.mkt.key).holdersShort,
+        factorLong := (Audit.marketAt r.after r.mkt.key).factorLong,
+        factorShort := (Audit.marketAt r.after r.mkt.key).factorShort,
         activeLegs := (Audit.marketAt r.after r.mkt.key).activeLegs } := others.1
     refine .market ⟨lives, wasMarket.1, wasMarket.2.1, wasMarket.2.2.1⟩
       ⟨after.2.2.2 _ (.inr (.inl market)), market.1, market.2.1, market.2.2.1⟩ wasMarket.2.2.2 (sides_keep_rules ?_) ?_
