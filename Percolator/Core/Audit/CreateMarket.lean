@@ -121,9 +121,9 @@ def NothingElseChanges : Prop := ∀ d : Call, d.ok → d.OnlyChanges [d.dex.key
 def RentHasSomewhereToGo : Prop := ∀ d : Call, d.ok →
   d.market.after.rentTo ≠ Pubkey.zero ∧ d.market.after.rentTo ≠ d.market.key
 
-/-- 6. **One price move does not take a new position over.** In every market made here: somebody opens `size` contracts at
-    the price `price` with `money`, and the price moves once to `next`, by at most `maxMoveBps`. What is left after the
-    loss is still at least the maintenance margin at the new price, so the lock can be full, and only a position whose
+/-- 6. **One price move does not take a new position over.** In every market made here: somebody opens `size`
+    contracts at the price `price` with `money`, and the price moves once to `next`, by at most `maxMoveBps`. What is
+    left after the loss is still at least the maintenance margin at the new price, so the lock can be full, and only a position whose
     lock is not full can be taken over. It holds for a long and a short: the loss counted is that of the side that the
     move is against.
     This is about this one position, with no funding owed, no fee still due, and on a side that no bankruptcy has cut.
