@@ -69,12 +69,12 @@ open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.PassedWalk Percolator
   return capped
 
 /-- 0 if the order at `ord` cannot answer the row; else its price. -/
-@[noinline] def gate (ord item : Ptr) (now : UInt64) : SolanaM UInt64 := do
+@[noinline] def gate (ord item : Ptr) (now time : UInt64) : SolanaM UInt64 := do
   if (← loadU8 ord 0) == 0 then return 0
   if (← loadU64 ord 8) != (← loadU64 item MatcherAt.marketId) then return 0
   if (← loadU64 ord 32) == 0 then return 0
   let expiry ← loadU64 ord 40
-  if !(expiry == 0 || now <= expiry) then return 0
+  if !(expiry == 0 || time <= expiry) then return 0
   let takerBuys := (← loadU8 item MatcherAt.takerBuys) != 0
   let buys := (← loadU8 ord 2) != 0
   if buys == takerBuys then return 0
@@ -103,10 +103,10 @@ open LeanSVM LeanSVM.Math LeanSVM.Verify LeanSVM.Verify.PassedWalk Percolator
 
 @[noinline] def bigger (a b : UInt64) : UInt64 := if a < b then b else a
 
-def best (d item : Ptr) (now : UInt64) (takerBuys : UInt8) (i found : UInt64) : SolanaM UInt64 := do
+def best (d item : Ptr) (now time : UInt64) (takerBuys : UInt8) (i found : UInt64) : SolanaM UInt64 := do
   if h : i < 8 then
-    let price ← gate (d + orderAt i) item now
-    best d item now takerBuys (i + 1) (bigger found (score takerBuys price i))
+    let price ← gate (d + orderAt i) item now time
+    best d item now time takerBuys (i + 1) (bigger found (score takerBuys price i))
   else return found
 termination_by 8 - i.toNat
 decreasing_by
@@ -114,10 +114,11 @@ decreasing_by
   rw [StepLoop.next_toNat h]
   omega
 
-/-- Fill order `i` and store the answer at `quote`. The price is found again: five arguments at most. -/
+/-- Fill order `i` and store the answer at `quote`. The price is found again: five arguments at most. The order passed
+`gate`, so its price is that of `priceAt`. -/
 @[noinline] def fillAt (d item quote : Ptr) (now i : UInt64) : SolanaM Unit := do
-  let price ← gate (d + orderAt i) item now
   let ord := d + orderAt i
+  let price ← priceAt ord (← loadU64 item MatcherAt.mark) (← loadU64 item MatcherAt.bandBps) now
   let capped ← capFor ord item
   let asked ← loadU64 item MatcherAt.qty
   let qty := if asked <= capped then asked else capped
@@ -151,12 +152,12 @@ decreasing_by
   storeU64 quote 0 price
   storeU64 quote 8 qty
 
-@[noinline] def answerRow (d ix : Ptr) (now j : UInt64) : SolanaM Unit := do
+@[noinline] def answerRow (d ix : Ptr) (now time j : UInt64) : SolanaM Unit := do
   let item := ix + MatcherHead.size + j * MatcherAt.size
   let takerBuys ← loadU8 item MatcherAt.takerBuys
   SolanaM.require (takerBuys <= 1 && (← loadU64 item MatcherAt.qty) > 0 && (← loadU64 item MatcherAt.mark) > 0)
     Percolator.PErr.invalidParams
-  let found ← best d item now takerBuys 0 0
+  let found ← best d item now time takerBuys 0 0
   SolanaM.require (found != 0) noMatchingOrder
   let i := 8 - ((found - 1) &&& 15)
   SolanaM.require (i < 8) Percolator.PErr.invalidParams

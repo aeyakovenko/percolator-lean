@@ -53,7 +53,7 @@ theorem stranger {h : Hit} (done : Done h) {k : Pubkey} (a : k ≠ h.loser) (b :
 /-- The market's account stays a market account; of its record only units and the count of positions change. -/
 theorem market_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
     SameAccount h.before h.after h.market ∧ ∃ rawLong rawShort legs : UInt64, marketAt h.after h.market =
-      { h.m with rawBasisLong := rawLong, rawBasisShort := rawShort, activeLegs := legs } := by
+      { h.m with holdersLong := rawLong, holdersShort := rawShort, activeLegs := legs } := by
   obtain ⟨gains, other, o, b, f⟩ := filled done sane
   refine ⟨f.market.1, o.m.long.units, o.m.short.units, o.m.openLegs, ?_⟩
   rw [f.market.2]
@@ -181,8 +181,8 @@ theorem add_eq {a b c d a' b' c' d' n m : Nat} (fill_ : n + a + b = m + c + d) (
 
 /-- The four totals of the market. -/
 theorem counted {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
-    Follows h (units SIDE_LONG) h.m.rawBasisLong.toNat (marketAt h.after h.market).rawBasisLong.toNat ∧
-    Follows h (units SIDE_SHORT) h.m.rawBasisShort.toNat (marketAt h.after h.market).rawBasisShort.toNat ∧
+    Follows h (units SIDE_LONG) h.m.holdersLong.toNat (marketAt h.after h.market).holdersLong.toNat ∧
+    Follows h (units SIDE_SHORT) h.m.holdersShort.toNat (marketAt h.after h.market).holdersShort.toNat ∧
     Follows h (·.posPnl.toNat) h.m.totalPosPnl.toNat (marketAt h.after h.market).totalPosPnl.toNat ∧
     Follows h open1 h.m.activeLegs.toNat (marketAt h.after h.market).activeLegs.toNat := by
   obtain ⟨gains, other, o, b, f⟩ := filled done sane

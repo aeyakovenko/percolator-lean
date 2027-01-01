@@ -65,7 +65,7 @@ theorem matcher_sub : SubOpStep IxOp.setPortfolioMatcher :=
     refine sub_of_positions ?_
     by_cases mine : p = call.pfl.key
     · subst mine
-      have size : (d.after.acctOrEmpty call.pfl.key).data.size = 904 := data.2.2.trans old.2.2.1
+      have size : (d.after.acctOrEmpty call.pfl.key).data.size = 968 := data.2.2.trans old.2.2.1
       have eq := Pays.committed_after ok (k := call.pfl.key) (by rw [size]; decide)
       have held : positions d.after call.pfl.key = positions d.c call.pfl.key := by
         unfold positions
@@ -87,7 +87,7 @@ theorem withdraw_sub : SubOpStep IxOp.withdrawCollateral :=
     refine sub_of_positions ?_
     by_cases mine : p = call.pfl.key
     · subst mine
-      have size : (d.after.acctOrEmpty call.pfl.key).data.size = 904 := data.2.2.trans q.isPortfolio.2.2.1
+      have size : (d.after.acctOrEmpty call.pfl.key).data.size = 968 := data.2.2.trans q.isPortfolio.2.2.1
       have eq := Pays.committed_after ok (k := call.pfl.key) (by rw [size]; decide)
       have held : positions d.after call.pfl.key = positions d.c call.pfl.key := by
         unfold positions
@@ -191,7 +191,7 @@ theorem claim_sub : SubOpStep IxOp.claimResolved :=
     intro l' mem
     by_cases mine : p = call.pfl.key
     · subst mine
-      have size : (d.after.acctOrEmpty call.pfl.key).data.size = 904 := pflRec.2.2.1
+      have size : (d.after.acctOrEmpty call.pfl.key).data.size = 968 := pflRec.2.2.1
       have eq := Pays.committed_after ok (k := call.pfl.key) (by rw [size]; decide)
       unfold sided at mem ⊢
       obtain ⟨has, side⟩ := List.mem_filter.mp mem
@@ -297,7 +297,7 @@ theorem portfolio_back {op : UInt8} (r : PortfolioText.Call op) (which : r.isRef
   subst mine
   have same : r.dex.key = dex := facts.1.2.2.2.symm.trans is.2.2.2
   have happ : r.Happened := ⟨ok, same ▸ sane⟩
-  have now : (r.after.acctOrEmpty r.portfolio.key).data.size = 904 := data.2.2.trans facts.1.2.1
+  have now : (r.after.acctOrEmpty r.portfolio.key).data.size = 968 := data.2.2.trans facts.1.2.1
   have eq := Pays.committed_after ok (k := r.portfolio.key) (by rw [now]; decide)
   have held : l' ∈ r.mine' := by
     unfold positions at has

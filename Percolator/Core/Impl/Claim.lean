@@ -44,7 +44,7 @@ The position holds no locked margin: a flat position never does (`Audit.Position
     check (← same (Rec.Portfolio.q.dex pfl) (Rec.Market.q.dex mkt)) PErr.dexMismatch
     check ((← Rec.Leg.qAt.active pfl base) != 0) PErr.nonzeroState
     check (← same (Rec.Leg.qAt.market pfl base) (.account mkt)) PErr.marketMismatch
-    check ((← Rec.Leg.qAt.side pfl base) == SIDE_FLAT && (← Rec.Leg.qAt.rawBasis pfl base) == 0 &&
+    check ((← Rec.Leg.qAt.side pfl base) == SIDE_FLAT && (← Rec.Leg.qAt.qty pfl base) == 0 &&
       (← Rec.Leg.qAt.lockedMm pfl base) == 0) PErr.nonzeroState
     return ⟨base, ← Rec.Leg.qAt.posPnl pfl base, ← Rec.Market.q.resolvedNum mkt, ← Rec.Market.q.resolvedDen mkt,
       ← Rec.Market.q.realizedPool mkt, ← Rec.Market.q.totalPosPnl mkt, ← Rec.Portfolio.q.capital pfl,
@@ -64,7 +64,7 @@ The position holds no locked margin: a flat position never does (`Audit.Position
       Rec.Market.set [.realizedPool n.home.pool, .totalPosPnl n.gains, .crossMarginBuffer n.home.crossMarginBuffer,
         .bankruptcyBuffer n.home.bankruptcyBuffer, .rewardAccrued n.home.rewards]
     else Rec.Portfolio.Put.writes (.capital n.capital)
-      (Rec.Leg.initAt v.base ⟨0, 0, 0, 0, 0, Pubkey.zero, 0, 0, 0, 0, 0, 0⟩)
+      (Rec.Leg.initAt v.base ⟨0, 0, 0, 0, 0, Pubkey.zero, 0, 0, 0, 0, 0, 0, 0⟩)
   event := fun v slot _ => ⟨17, slot, v.gain, 0, 0⟩
 
 end Percolator.Core.Impl.Claim

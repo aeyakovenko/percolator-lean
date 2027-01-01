@@ -51,7 +51,7 @@ open Percolator.Core.Audit.Cranks in
 /-- One update, for units that are part of a side. -/
 theorem price_fall (d : Price) (ok : d.ok) (limits : Limits d.mkt.before) (side : UInt8) (units : Nat)
     (some : 0 < units)
-    (part : units ≤ (if side = SIDE_LONG then d.mkt.before.rawBasisLong else d.mkt.before.rawBasisShort).toNat) :
+    (part : units ≤ (if side = SIDE_LONG then d.mkt.before.holdersLong else d.mkt.before.holdersShort).toNat) :
     fall units (index d.mkt.before side) (index d.mkt.after side) ≤ MOST := by
   have allowed := (price_works d limits).mp ok
   unfold Price.Allowed at allowed
@@ -151,20 +151,20 @@ theorem price_fall (d : Price) (ok : d.ok) (limits : Limits d.mkt.before) (side 
 
 /-- The units of one position are part of what its market counts on that side. -/
 theorem part_of_side {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)
-    {l : Rec.Leg} (mem : l ∈ sided c p) : MarketOf c pid dex l.market ∧ 0 < l.rawBasis.toNat ∧
-    l.rawBasis.toNat ≤ (if l.side = SIDE_LONG then (marketAt c l.market).rawBasisLong
-      else (marketAt c l.market).rawBasisShort).toNat := by
+    {l : Rec.Leg} (mem : l ∈ sided c p) : MarketOf c pid dex l.market ∧ 0 < l.qty.toNat ∧
+    l.qty.toNat ≤ (if l.side = SIDE_LONG then (marketAt c l.market).holdersLong
+      else (marketAt c l.market).holdersShort).toNat := by
   obtain ⟨mem, live⟩ := List.mem_filter.mp mem
   have live : l.side ≠ SIDE_FLAT := of_decide_eq_true live
   obtain ⟨market, -, -, sides, flat, -⟩ := (sane.2.1 p is).2.2.2 l mem
   have sums := sane.1 [p] (by simp) (by simpa using is) l.market market
-  have some : 0 < l.rawBasis.toNat := Nat.pos_of_ne_zero fun zero => live (flat.mpr (UInt64.toNat_inj.mp zero))
+  have some : 0 < l.qty.toNat := Nat.pos_of_ne_zero fun zero => live (flat.mpr (UInt64.toNat_inj.mp zero))
   have here : l ∈ (positions c p).filter (·.market = l.market) := List.mem_filter.mpr ⟨mem, by simp⟩
-  have one : ∀ side, l.side = side → l.rawBasis.toNat ≤ heldIn c [p] l.market (units side) := fun side eq => by
+  have one : ∀ side, l.side = side → l.qty.toNat ≤ heldIn c [p] l.market (units side) := fun side eq => by
     have inside := Proofs.PortfolioMoney.le_sum (f := units side) here
     unfold heldIn
     rw [List.map_singleton, List.sum_singleton]
-    rwa [show units side l = l.rawBasis.toNat from ite_eq_left eq] at inside
+    rwa [show units side l = l.qty.toNat from ite_eq_left eq] at inside
   refine ⟨market, some, ?_⟩
   rcases sides with zero | long | short
   · exact absurd zero live
@@ -177,14 +177,14 @@ theorem part_of_side {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (i
 theorem step_fall {dep : Deployment} {dex p : Pubkey} {a b : Chain} {e : TxEntry}
     (reached : Reached Percolator.Core.program dep a) (one : EntryStep dep a e b) (is : PortfolioOf a dep.progId dex p)
     {l : Rec.Leg} (mem : l ∈ sided a p) (now : MarketOf b dep.progId dex l.market) :
-    fall l.rawBasis.toNat (index (marketAt a l.market) l.side) (index (marketAt b l.market) l.side) ≤
+    fall l.qty.toNat (index (marketAt a l.market) l.side) (index (marketAt b l.market) l.side) ≤
       if UpdatesPrice l.market e then MOST else 0 := by
   have sane := (reached_sane opsStep reached).2 dex
   obtain ⟨market, some, part⟩ := part_of_side sane is mem
   have limits := (sane.2.2.1 _ market).1
   have still : (marketAt b l.market).kLong = (marketAt a l.market).kLong ∧
       (marketAt b l.market).kShort = (marketAt a l.market).kShort →
-      fall l.rawBasis.toNat (index (marketAt a l.market) l.side) (index (marketAt b l.market) l.side) = 0 := by
+      fall l.qty.toNat (index (marketAt a l.market) l.side) (index (marketAt b l.market) l.side) = 0 := by
     intro ⟨long, short⟩
     unfold fall index
     rw [long, short, Nat.sub_self, Nat.mul_zero]
@@ -195,7 +195,7 @@ theorem step_fall {dep : Deployment} {dex p : Pubkey} {a b : Chain} {e : TxEntry
   · rw [still same.2.2]
     exact Nat.zero_le _
   have entry : dep.entrypoint = Percolator.Core.program := reached.1
-  refine Pays.of_call Percolator.Core.itself (Q := fun x => x = b → fall l.rawBasis.toNat (index (marketAt a l.market) l.side)
+  refine Pays.of_call Percolator.Core.itself (Q := fun x => x = b → fall l.qty.toNat (index (marketAt a l.market) l.side)
     (index (marketAt x l.market) l.side) ≤ if UpdatesPrice l.market (.ours metas sg data calls) then MOST else 0)
     entry byte one (fun d ok _ start named _ done => ?_) rfl
   obtain ⟨st, post, ran_, _, _, _, _, _, _, _, _, _, _, ran, _, _⟩ := d.ran_routed Cranks.routes_price ok
@@ -252,7 +252,7 @@ theorem unsettled_same {a b : Chain} {pid dex p : Pubkey} {l : Rec.Leg} (same : 
 theorem path_fall {dep : Deployment} {dex p : Pubkey} {l : Rec.Leg} {a c : Chain} {es : List TxEntry}
     (path : HistoryPath (fun a e b => EntryStep dep a e b ∧ Unsettled b dep.progId dex p l) a es c)
     (reached : Reached Percolator.Core.program dep a) (is : Unsettled a dep.progId dex p l) :
-    fall l.rawBasis.toNat (index (marketAt a l.market) l.side) (index (marketAt c l.market) l.side) ≤
+    fall l.qty.toNat (index (marketAt a l.market) l.side) (index (marketAt c l.market) l.side) ≤
       (es.filter (UpdatesPrice l.market)).length * MOST := by
   have market : ∀ {x : Chain}, Reached Percolator.Core.program dep x → Unsettled x dep.progId dex p l →
       MarketOf x dep.progId dex l.market := fun r u => by
@@ -316,15 +316,15 @@ theorem settledInTimeLosesInFull : SettledInTimeLosesInFull := by
   rw [← settled] at lost
   have all := Nat.le_trans lost (Nat.mul_le_mul_right MOST few)
   generalize index (marketAt c' l.market) l.side = now at all ⊢
-  have bound : (l.rawBasis.toNat : Int) * (l.entryK.toNat - now.toNat) ≤ (1229 * MOST : Nat) := by
+  have bound : (l.qty.toNat : Int) * (l.entryK.toNat - now.toNat) ≤ (1229 * MOST : Nat) := by
     by_cases down : now.toNat ≤ l.entryK.toNat
     · rw [← Int.ofNat_sub down, ← Int.natCast_mul]
       exact Int.ofNat_le.mpr all
     · refine Int.le_trans (Int.mul_nonpos_of_nonneg_of_nonpos (Int.natCast_nonneg _) (by omega)) (Int.natCast_nonneg _)
   refine (Int.le_ediv_iff_mul_le (by decide)).mpr ?_
   have small : (1229 * MOST : Nat) ≤ Impl.Settle.most.toNat * (POS_SCALE.toNat * K_SCALE.toNat) := by decide
-  have flip : (l.rawBasis.toNat : Int) * ((now.toNat : Int) - l.entryK.toNat) =
-      -((l.rawBasis.toNat : Int) * (l.entryK.toNat - now.toNat)) := by
+  have flip : (l.qty.toNat : Int) * ((now.toNat : Int) - l.entryK.toNat) =
+      -((l.qty.toNat : Int) * (l.entryK.toNat - now.toNat)) := by
     rw [← Int.mul_neg, Int.neg_sub]
   rw [flip, Int.neg_mul]
   refine Int.neg_le_neg (Int.le_trans bound ?_)

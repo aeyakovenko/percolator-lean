@@ -69,8 +69,8 @@ theorem price_down_up : Price.DownAndUpCancel := by
   have same : e.step = d.step := by
     unfold Price.step
     rw [opposite, Int.natAbs_neg]
-  have values : n.oiLong = m.oiLong ∧ n.oiShort = m.oiShort ∧ n.rawBasisLong = m.rawBasisLong ∧
-      n.rawBasisShort = m.rawBasisShort ∧ n.kLong = UInt64.ofNat d.kLong.toNat ∧
+  have values : n.oiLong = m.oiLong ∧ n.oiShort = m.oiShort ∧ n.holdersLong = m.holdersLong ∧
+      n.holdersShort = m.holdersShort ∧ n.kLong = UInt64.ofNat d.kLong.toNat ∧
       n.kShort = UInt64.ofNat d.kShort.toNat ∧ n.remLong = UInt64.ofNat d.remLong.toNat ∧
       n.remShort = UInt64.ofNat d.remShort.toNat := by
     simp only [n, m, now, and_self]
@@ -95,22 +95,22 @@ theorem price_down_up : Price.DownAndUpCancel := by
       · rw [decide_eq_false yes, decide_eq_true (flip.mpr yes)]
         simp only [↓reduceIte, Bool.false_eq_true]
         omega
-  have longs := side_back d e _ (decide (0 ≤ e.gain)) m.oiLong m.rawBasisLong m.kLong m.remLong long
+  have longs := side_back d e _ (decide (0 ≤ e.gain)) m.oiLong m.holdersLong m.kLong m.remLong long
     (signs (0 ≤ d.gain) (0 ≤ e.gain) (by omega)) same nonneg fitsL
-  have shorts := side_back d e _ (decide (e.gain < 0)) m.oiShort m.rawBasisShort m.kShort m.remShort short
+  have shorts := side_back d e _ (decide (e.gain < 0)) m.oiShort m.holdersShort m.kShort m.remShort short
     (signs (d.gain < 0) (e.gain < 0) (by omega)) same nonnegS fitsS
-  have eLong : e.long = e.exact (decide (0 ≤ e.gain)) m.oiLong m.rawBasisLong (UInt64.ofNat d.kLong.toNat)
+  have eLong : e.long = e.exact (decide (0 ≤ e.gain)) m.oiLong m.holdersLong (UInt64.ofNat d.kLong.toNat)
       (UInt64.ofNat d.remLong.toNat) := by
     unfold Price.long
-    change e.exact _ a.oiLong a.rawBasisLong a.kLong a.remLong = _
+    change e.exact _ a.oiLong a.holdersLong a.kLong a.remLong = _
     rw [oiL, rawL, kL, remL, v1, v3, v5, v7]
-  have eShort : e.short = e.exact (decide (e.gain < 0)) m.oiShort m.rawBasisShort (UInt64.ofNat d.kShort.toNat)
+  have eShort : e.short = e.exact (decide (e.gain < 0)) m.oiShort m.holdersShort (UInt64.ofNat d.kShort.toNat)
       (UInt64.ofNat d.remShort.toNat) := by
     unfold Price.short
-    change e.exact _ a.oiShort a.rawBasisShort a.kShort a.remShort = _
+    change e.exact _ a.oiShort a.holdersShort a.kShort a.remShort = _
     rw [oiS, rawS, kS, remS, v2, v4, v6, v8]
-  have eRawL : e.mkt.before.rawBasisLong = m.rawBasisLong := rawL.trans v3
-  have eRawS : e.mkt.before.rawBasisShort = m.rawBasisShort := rawS.trans v4
+  have eRawL : e.mkt.before.holdersLong = m.holdersLong := rawL.trans v3
+  have eRawS : e.mkt.before.holdersShort = m.holdersShort := rawS.trans v4
   dsimp only at longs shorts
   have kLongAfter : e.kLong = m.kLong.toNat := by
     unfold Price.kLong
@@ -120,11 +120,11 @@ theorem price_down_up : Price.DownAndUpCancel := by
     unfold Price.kShort
     rw [eRawS, eShort]
     exact shorts.1
-  have remLongAfter : e.remLong = (min m.remLong.toNat (max 1 m.rawBasisLong.toNat - 1) : Nat) := by
+  have remLongAfter : e.remLong = (min m.remLong.toNat (max 1 m.holdersLong.toNat - 1) : Nat) := by
     unfold Price.remLong
     rw [eRawL, eLong]
     exact longs.2
-  have remShortAfter : e.remShort = (min m.remShort.toNat (max 1 m.rawBasisShort.toNat - 1) : Nat) := by
+  have remShortAfter : e.remShort = (min m.remShort.toNat (max 1 m.holdersShort.toNat - 1) : Nat) := by
     unfold Price.remShort
     rw [eRawS, eShort]
     exact shorts.2

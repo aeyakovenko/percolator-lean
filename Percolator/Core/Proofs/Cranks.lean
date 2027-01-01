@@ -34,8 +34,8 @@ theorem sane_market {c c' : Chain} {pid dex m : Pubkey} (sane : Sane c pid dex) 
     (fwd : MarketOf c' pid dex m → MarketOf c pid dex m)
     (new : MarketOf c pid dex m → MarketOf c' pid dex m ∧ (c'.acctOrEmpty m).lamports ≠ 0 ∧
       (marketAt c' m).marketId = (marketAt c m).marketId ∧
-      (marketAt c' m).rawBasisLong = (marketAt c m).rawBasisLong ∧
-      (marketAt c' m).rawBasisShort = (marketAt c m).rawBasisShort ∧
+      (marketAt c' m).holdersLong = (marketAt c m).holdersLong ∧
+      (marketAt c' m).holdersShort = (marketAt c m).holdersShort ∧
       (marketAt c' m).totalPosPnl = (marketAt c m).totalPosPnl ∧
       (marketAt c' m).activeLegs = (marketAt c m).activeLegs ∧
       ((marketAt c m).status ≠ STATUS_RESOLVED → (marketAt c' m).status ≠ STATUS_RESOLVED) ∧
@@ -67,8 +67,8 @@ theorem sane_market {c c' : Chain} {pid dex m : Pubkey} (sane : Sane c pid dex) 
       exact ⟨(records p same).2.2.1.mp h, same⟩
   have market : ∀ k, MarketOf c' pid dex k → MarketOf c pid dex k ∧
       (marketAt c' k).marketId = (marketAt c k).marketId ∧
-      (marketAt c' k).rawBasisLong = (marketAt c k).rawBasisLong ∧
-      (marketAt c' k).rawBasisShort = (marketAt c k).rawBasisShort ∧
+      (marketAt c' k).holdersLong = (marketAt c k).holdersLong ∧
+      (marketAt c' k).holdersShort = (marketAt c k).holdersShort ∧
       (marketAt c' k).totalPosPnl = (marketAt c k).totalPosPnl ∧
       (marketAt c' k).activeLegs = (marketAt c k).activeLegs ∧
       (Limits (marketAt c' k) ∧ (marketAt c' k).premiumSlot.toNat ≤ c'.slot.toNat) := fun k h => by
@@ -179,7 +179,7 @@ theorem read_zeroed (i : Nat) : ∀ (n : Nat) (off : UInt64) (d : ByteArray), of
 
 /-- The words of Op 5: the places are zeroed, then the header is written. -/
 theorem empty_words (s : Impl.NewPortfolio.Seen) : (emptyPortfolio s).words =
-    Writes.zeroWordList Rec.Portfolio.size 96 [] ++
+    Writes.zeroWordList Rec.Portfolio.size 104 [] ++
       (Rec.Portfolio.init { (default : Rec.Portfolio) with dex := s.dexKey, owner := s.ownerKey }).words := rfl
 
 theorem header_fits (r : Rec.Portfolio) (n : Nat) (big : 136 ≤ n) :
@@ -192,39 +192,39 @@ theorem empty_fits (s : Impl.NewPortfolio.Seen) : Contract.Fits Rec.Portfolio.ac
   intro f hf
   rw [empty_words] at hf
   rcases List.mem_append.mp hf with h | h
-  · exact (zero_offsets 96 Rec.Portfolio.size (by decide) f h).2.1
+  · exact (zero_offsets 104 Rec.Portfolio.size (by decide) f h).2.1
   · exact Nat.le_trans (header_fits _ 136 (Nat.le_refl _) f h) (by decide)
 
 /-- The data after Op 5, from any account of the right size. -/
 def emptied (d : ByteArray) (s : Impl.NewPortfolio.Seen) : ByteArray :=
   DslLifecycle.applyWordsBytes d (emptyPortfolio s).words
 
-theorem emptied_header (d : ByteArray) (s : Impl.NewPortfolio.Seen) (size : d.size = 904) :
+theorem emptied_header (d : ByteArray) (s : Impl.NewPortfolio.Seen) (size : d.size = 968) :
     Rec.Portfolio.readBytes (emptied d s) =
       { (default : Rec.Portfolio) with dex := s.dexKey, owner := s.ownerKey } := by
   rw [emptied, empty_words, DslLifecycle.applyWordsBytes_append]
   have big : Rec.Portfolio.size.toNat ≤
-      (DslLifecycle.applyWordsBytes d (Writes.zeroWordList Rec.Portfolio.size 96 [])).size := by
+      (DslLifecycle.applyWordsBytes d (Writes.zeroWordList Rec.Portfolio.size 104 [])).size := by
     rw [DslLifecycle.applyWordsBytes_size, size]
     decide
   exact Rec.Portfolio.readBytes_init _ _ big
 
-theorem emptied_places (d : ByteArray) (s : Impl.NewPortfolio.Seen) (size : d.size = 904) (i : Nat)
+theorem emptied_places (d : ByteArray) (s : Impl.NewPortfolio.Seen) (size : d.size = 968) (i : Nat)
     (low : 136 ≤ i) : byteArrayRead (emptied d s) i = 0 := by
-  by_cases high : i < 904
+  by_cases high : i < 968
   · rw [emptied, empty_words, DslLifecycle.applyWordsBytes_append]
-    have inside : i < (DslLifecycle.applyWordsBytes d (Writes.zeroWordList Rec.Portfolio.size 96 [])).size := by
+    have inside : i < (DslLifecycle.applyWordsBytes d (Writes.zeroWordList Rec.Portfolio.size 104 [])).size := by
       rw [DslLifecycle.applyWordsBytes_size, size]
       exact high
     rw [read_outside i _ _ inside]
-    · exact read_zeroed i 96 Rec.Portfolio.size d (by decide) low high (size.symm ▸ high)
+    · exact read_zeroed i 104 Rec.Portfolio.size d (by decide) low high (size.symm ▸ high)
     · exact fun f hf => .inl (Nat.le_trans (header_fits _ 136 (Nat.le_refl _) f hf) low)
   · unfold byteArrayRead
     refine dite_eq_right ?_
     rw [emptied, DslLifecycle.applyWordsBytes_size, size]
     exact high
 
-theorem emptied_place (d : ByteArray) (s : Impl.NewPortfolio.Seen) (size : d.size = 904) (j : Nat)
+theorem emptied_place (d : ByteArray) (s : Impl.NewPortfolio.Seen) (size : d.size = 968) (j : Nat)
     (small : j < 8) : positionIn (emptied d s) j = noPosition := by
   have zero := emptied_places d s size
   generalize emptied d s = after at zero
@@ -329,7 +329,7 @@ theorem init_effect : NewPfl.Effect := by
   have value : v = ⟨d.dex.key, d.owner.key⟩ := (init_reads d v read).2
   subst value
   obtain ⟨live, owned, size, _⟩ := record
-  have size' : d.pfl.old.data.size = 904 := size
+  have size' : d.pfl.old.data.size = 968 := size
   have big : Rec.Portfolio.size.toNat ≤ d.pfl.old.data.size := by
     rw [size']
     decide
@@ -395,9 +395,9 @@ theorem init_money (d : NewPfl) (ok : d.ok) (dex vault : Pubkey) (apart : vault 
     MoneyBooked d.pid dex vault [d.pfl.key] d.c d.after := by
   obtain ⟨_, _, ⟨_, ⟨_, _, record⟩, _⟩, _⟩ := (init_meets_iff d).mp (init_met d ok)
   obtain ⟨_, _, record', _, only⟩ := init_effect d ok
-  have size : (d.c.acctOrEmpty d.pfl.key).data.size = 904 := record.2.2.1
-  have size' : (d.after.acctOrEmpty d.pfl.key).data.size = 904 := record'.2.2.1
-  have nothing : ∀ c' : Chain, (c'.acctOrEmpty d.pfl.key).data.size = 904 → ¬ MarketOf c' d.pid dex d.pfl.key :=
+  have size : (d.c.acctOrEmpty d.pfl.key).data.size = 968 := record.2.2.1
+  have size' : (d.after.acctOrEmpty d.pfl.key).data.size = 968 := record'.2.2.1
+  have nothing : ∀ c' : Chain, (c'.acctOrEmpty d.pfl.key).data.size = 968 → ¬ MarketOf c' d.pid dex d.pfl.key :=
     fun c' s p => absurd (s.symm.trans p.2.1) (by decide)
   have before : owedBy d.c d.pid dex d.pfl.key = 0 := by
     have blank : byteArrayReadU32 (d.c.acctOrEmpty d.pfl.key).data 0 = 0 := record.2.2.2
@@ -440,12 +440,12 @@ theorem init_sane (d : NewPfl) (ok : d.ok) (dex : Pubkey) (sane : Positions.Sane
   obtain ⟨_, _, ⟨_, ⟨_, _, record⟩, _⟩, _⟩ := (init_meets_iff d).mp (init_met d ok)
   obtain ⟨now, places, record', _, only⟩ := init_effect d ok
   obtain ⟨sums, shapes, limits, rich⟩ := sane
-  have size : (d.c.acctOrEmpty d.pfl.key).data.size = 904 := record.2.2.1
-  have size' : (d.after.acctOrEmpty d.pfl.key).data.size = 904 := record'.2.2.1
+  have size : (d.c.acctOrEmpty d.pfl.key).data.size = 968 := record.2.2.1
+  have size' : (d.after.acctOrEmpty d.pfl.key).data.size = 968 := record'.2.2.1
   have blank : byteArrayReadU32 (d.c.acctOrEmpty d.pfl.key).data 0 = 0 := record.2.2.2
   have notPfl : ¬ PortfolioOf d.c d.pid dex d.pfl.key := fun p => by
     exact absurd (blank.symm.trans p.2.2.1) (by decide)
-  have notMkt : ∀ c' : Chain, (c'.acctOrEmpty d.pfl.key).data.size = 904 → ¬ MarketOf c' d.pid dex d.pfl.key :=
+  have notMkt : ∀ c' : Chain, (c'.acctOrEmpty d.pfl.key).data.size = 968 → ¬ MarketOf c' d.pid dex d.pfl.key :=
     fun c' s p => absurd (s.symm.trans p.2.1) (by decide)
   have same : ∀ k, k ≠ d.pfl.key → marketAt d.after k = marketAt d.c k ∧
       (MarketOf d.after d.pid dex k ↔ MarketOf d.c d.pid dex k) ∧
@@ -530,7 +530,7 @@ theorem init_sane (d : NewPfl) (ok : d.ok) (dex : Pubkey) (sane : Positions.Sane
 def dexAccount : ChainAcct :=
   ⟨key 21, key 1, 7, ⟨⟨(List.range Rec.Dex.size.toNat).map fun i =>
     ([(0, 0x50), (1, 0x44), (2, 0x45), (3, 0x58)].lookup i).getD 0⟩⟩, false⟩
-def blankAccount : ChainAcct := ⟨key 22, key 1, 7, ⟨⟨List.replicate 904 0⟩⟩, false⟩
+def blankAccount : ChainAcct := ⟨key 22, key 1, 7, ⟨⟨List.replicate 968 0⟩⟩, false⟩
 
 def newCall : NewPfl where
   c :=

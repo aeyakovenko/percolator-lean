@@ -20,7 +20,7 @@ theorem read_is (c : Chain) (p k : Pubkey) : read c p k = positionOf (positionAt
 /-- What `Sane` says of the position of `p` in market `k`, whether there is one or not. -/
 structure Tidy (l : Rec.Leg) : Prop where
   side : l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT
-  empty : l.side = SIDE_FLAT ↔ l.rawBasis = 0
+  empty : l.side = SIDE_FLAT ↔ l.qty = 0
 
 theorem tidy {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p) (k : Pubkey) :
     Tidy (positionAt c p k) := by
@@ -32,7 +32,7 @@ theorem tidy {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : Port
     have rules := (sane.2.1 p is).2.2.2 l mem
     exact ⟨rules.2.2.2.1, rules.2.2.2.2.1⟩
 
-theorem units_of {l : Rec.Leg} (t : Tidy l) : (positionOf l).long + (positionOf l).short = l.rawBasis := by
+theorem units_of {l : Rec.Leg} (t : Tidy l) : (positionOf l).long + (positionOf l).short = l.qty := by
   have d : SIDE_FLAT ≠ SIDE_LONG ∧ SIDE_FLAT ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG ∧ SIDE_LONG ≠ SIDE_SHORT := by
     decide
   unfold positionOf
@@ -47,7 +47,7 @@ theorem side_of {l : Rec.Leg} (t : Tidy l) (some : l.side ≠ SIDE_FLAT) (m : Re
     (sideAt (bookOf m) (positionOf l)).contracts = sideContracts l m ∧
       (sideAt (bookOf m) (positionOf l)).units = sideUnits l m := by
   have d : SIDE_SHORT ≠ SIDE_LONG := by decide
-  have units : l.rawBasis ≠ 0 := fun e => some (t.empty.mpr e)
+  have units : l.qty ≠ 0 := fun e => some (t.empty.mpr e)
   unfold sideAt positionOf bookOf sideContracts sideUnits
   rcases t.side with s | s | s
   · exact absurd s some
@@ -55,7 +55,7 @@ theorem side_of {l : Rec.Leg} (t : Tidy l) (some : l.side ≠ SIDE_FLAT) (m : Re
   · simp [s, d]
 
 theorem contracts_is {l : Rec.Leg} (m : Rec.Market) : contracts l m =
-    TradeSides.worth (sideUnits l m).toNat (sideContracts l m).toNat l.rawBasis.toNat := by
+    TradeSides.worth (sideUnits l m).toNat (sideContracts l m).toNat l.qty.toNat := by
   unfold contracts TradeSides.worth
   simp only [UInt64.le_iff_toNat_le]
 
@@ -75,7 +75,7 @@ structure Amounts (h : Hit) (b : Between) : Prop where
 
 /-- The words of `Hit` are the numbers that the calculation finds. -/
 theorem words_of {h : Hit} {held smallest need : UInt64}
-    (h1 : (Impl.TradeFill.worth h.side h.x.rawBasis).eval = .ok held)
+    (h1 : (Impl.TradeFill.worth h.side h.x.qty).eval = .ok held)
     (h2 : (Impl.Takeover.smallestPiece (termsOf h.m) h.m.liqFeeBps h.side).eval = .ok smallest)
     (h3 : (Impl.Takeover.needed (termsOf h.m) h.m.liqFeeBps h.side held (h.x.cachedMm - h.x.lockedMm) smallest).eval =
       .ok need) : h.held = held.toNat ∧ h.smallest = smallest.toNat ∧ h.needed = need.toNat := by
@@ -121,7 +121,7 @@ theorem amounts {h : Hit} {gains other : UInt64} {o : Output} {b : Between} (op 
 structure Now (l : Rec.Leg) (y : Position) : Prop where
   tidy : Tidy l
   side : l.side = if y.long ≠ 0 then SIDE_LONG else if y.short ≠ 0 then SIDE_SHORT else SIDE_FLAT
-  numbers : l.rawBasis = y.long + y.short ∧ l.posPnl = y.unpaid ∧ l.cachedMm = y.mm ∧ l.cachedIm = y.im ∧
+  numbers : l.qty = y.long + y.short ∧ l.posPnl = y.unpaid ∧ l.cachedMm = y.mm ∧ l.cachedIm = y.im ∧
     l.lockedMm = y.lock
 
 theorem now {c : Chain} {p k : Pubkey} {id : UInt64} {y : Position} (stored : Stored c p k id y)

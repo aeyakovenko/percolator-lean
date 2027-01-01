@@ -42,8 +42,8 @@ variable {ι : Type} {l : Nat}
   let status ← Query.byte none Rec.Market.statusOff
   Query.check (status != STATUS_ACTIVE || Portfolio.young price now last limit) PErr.stalePortfolioLeg
   let sideOi ← Query.word none (if long then Rec.Market.oiLongOff else Rec.Market.oiShortOff)
-  let sideRaw ← Query.word none (if long then Rec.Market.rawBasisLongOff else Rec.Market.rawBasisShortOff)
-  let raw ← Query.word (some pfl) (start + Rec.Leg.rawBasisOff)
+  let sideRaw ← Query.word none (if long then Rec.Market.holdersLongOff else Rec.Market.holdersShortOff)
+  let raw ← Query.word (some pfl) (start + Rec.Leg.qtyOff)
   let least ← Query.word none Rec.Market.minMmOff
   let mmBps ← Query.word none Rec.Market.mmBpsOff
   let imBps ← Query.word none Rec.Market.imBpsOff

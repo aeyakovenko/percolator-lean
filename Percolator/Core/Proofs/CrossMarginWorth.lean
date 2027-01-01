@@ -13,7 +13,7 @@ open Percolator.Core.Audit.PortfolioText (Call)
 
 def rawResult (c : Chain) (l : Rec.Leg) : Int :=
   if l.side = SIDE_FLAT then 0 else
-    (l.rawBasis.toNat : Int) * ((index (marketAt c l.market) l.side).toNat - l.entryK.toNat) /
+    (l.qty.toNat : Int) * ((index (marketAt c l.market) l.side).toNat - l.entryK.toNat) /
       (POS_SCALE.toNat * K_SCALE.toNat)
 
 def openResult (c : Chain) (l : Rec.Leg) : Nat := (rawResult c l).toNat
@@ -524,7 +524,7 @@ theorem worthNow_eq_of_noGainCap {c c1 : Chain} {pid dex p : Pubkey}
       ∀ {x_0 : Rec.Leg},
         x_0 ∈ positions c p →
           x_0.posPnl.toNat ≤ (marketAt c x_0.market).totalPosPnl.toNat ∧
-            (x_0.rawBasis.toNat = 0 ∨ (sideUnits x_0 (marketAt c x_0.market)).toNat ≠ 0) :=
+            (x_0.qty.toNat = 0 ∨ (sideUnits x_0 (marketAt c x_0.market)).toNat ≠ 0) :=
       Proofs.PortfolioMoney.held sane isP
     rename_i a
     have fwd : (marketAt c l.market).totalPosPnl.toNat + openResult c l ≤ most := cap l a
@@ -534,7 +534,7 @@ theorem worthNow_eq_of_noGainCap {c c1 : Chain} {pid dex p : Pubkey}
       List.map_congr_left raw_eq
     have fwd_4 :
       l.posPnl.toNat ≤ (marketAt c l.market).totalPosPnl.toNat ∧
-        (l.rawBasis.toNat = 0 ∨ (sideUnits l (marketAt c l.market)).toNat ≠ 0) :=
+        (l.qty.toNat = 0 ∨ (sideUnits l (marketAt c l.market)).toNat ≠ 0) :=
       h_use a
     simp_all only [ne_eq, List.map_congr_left, and_self, result_eq_rawResult]
   have res1 : ∀ l ∈ positions c p, result c1 l = rawResult c1 l :=
@@ -545,7 +545,7 @@ theorem worthNow_eq_of_noGainCap {c c1 : Chain} {pid dex p : Pubkey}
       ∀ {x_0 : Rec.Leg},
         x_0 ∈ positions c1 p →
           x_0.posPnl.toNat ≤ (marketAt c1 x_0.market).totalPosPnl.toNat ∧
-            (x_0.rawBasis.toNat = 0 ∨ (sideUnits x_0 (marketAt c1 x_0.market)).toNat ≠ 0) :=
+            (x_0.qty.toNat = 0 ∨ (sideUnits x_0 (marketAt c1 x_0.market)).toNat ≠ 0) :=
       Proofs.PortfolioMoney.held sane1 isP1
     rename_i a
     have fwd : (marketAt c l.market).totalPosPnl.toNat + openResult c l ≤ most := cap l a
@@ -618,9 +618,9 @@ theorem refresh_one_cap {c : Chain} {pid dex vault p : Pubkey} {rest : List Pubk
       (∀ k, LossesFit c pid dex k → Lent.Owes c pid dex k → Lent.Owes c' pid dex k) ∧
       (∀ k, MarketOf c pid dex k → ∀ s, index (marketAt c' k) s = index (marketAt c k) s) ∧
       (∀ k, MarketOf c pid dex k → (marketAt c' k).status = (marketAt c k).status) ∧
-      (∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis) ∧
+      (∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty) ∧
       (∀ l' ∈ positions c' p, ∃ l ∈ positions c p, l.marketId = l'.marketId ∧ l.market = l'.market ∧
-        l.side = l'.side ∧ l.rawBasis = l'.rawBasis) ∧
+        l.side = l'.side ∧ l.qty = l'.qty) ∧
       NoGainCap c' pid dex rest ∧ worthNow c' p = worthNow c p := by
   have ok : (refreshCall h).ok :=
     by
@@ -700,7 +700,7 @@ theorem refresh_one_cap {c : Chain} {pid dex vault p : Pubkey} {rest : List Pubk
   have stay1 :
     ∀ l ∈ sided c p,
       ∃ l' ∈ positions (refreshCall h).after p,
-        l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis :=
+        l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty :=
     by
     intro l
     intro _
@@ -714,7 +714,7 @@ theorem refresh_one_cap {c : Chain} {pid dex vault p : Pubkey} {rest : List Pubk
     ∀ l' ∈ positions (refreshCall h).after p,
       ∃ l ∈ positions c p,
         l.marketId = l'.marketId ∧
-          l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+          l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
     by
     intro l'
     intro _
@@ -725,7 +725,7 @@ theorem refresh_one_cap {c : Chain} {pid dex vault p : Pubkey} {rest : List Pubk
       ∃ (l : Rec.Leg),
         l ∈ positions c p ∧
           l.marketId = l'.marketId ∧
-            l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+            l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
       refreshCall_stay_bwd h happ l' a
     simp_all only
   have worth :
@@ -1009,9 +1009,9 @@ theorem round_one_worth_combine {pid dex vault p : Pubkey} {rest : List Pubkey} 
     (mv1 : Exit.Move c c1 pid dex p) (legs1 : Exit.Legs c1 p)
     (idx1 : ∀ k, MarketOf c pid dex k → ∀ s, index (marketAt c1 k) s = index (marketAt c k) s)
     (st1 : ∀ k, MarketOf c pid dex k → (marketAt c1 k).status = (marketAt c k).status)
-    (fwd1 : ∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis)
+    (fwd1 : ∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty)
     (bwd1 : ∀ l' ∈ positions c1 p, ∃ l ∈ positions c p,
-      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis)
+      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty)
     (all : ∀ r, PortfolioOf c pid dex r → ∀ l ∈ positions c r,
       (marketAt c l.market).status = STATUS_ACTIVE ∧ LossesFit c pid dex l.market ∧ Lent.Owes c pid dex l.market)
     (cap : NoGainCap c pid dex (p :: rest)) (cap1 : NoGainCap c1 pid dex rest)
@@ -1085,9 +1085,9 @@ theorem round_one_worth_combine_ex {pid dex vault p : Pubkey} {rest : List Pubke
     (mv1 : Exit.Move c c1 pid dex p) (legs1 : Exit.Legs c1 p)
     (idx1 : ∀ k, MarketOf c pid dex k → ∀ s, index (marketAt c1 k) s = index (marketAt c k) s)
     (st1 : ∀ k, MarketOf c pid dex k → (marketAt c1 k).status = (marketAt c k).status)
-    (fwd1 : ∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis)
+    (fwd1 : ∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty)
     (bwd1 : ∀ l' ∈ positions c1 p, ∃ l ∈ positions c p,
-      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis)
+      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty)
     (all : ∀ r, PortfolioOf c pid dex r → ∀ l ∈ positions c r,
       (marketAt c l.market).status = STATUS_ACTIVE ∧ LossesFit c pid dex l.market ∧ Lent.Owes c pid dex l.market)
     (cap : NoGainCap c pid dex (p :: rest)) (cap1 : NoGainCap c1 pid dex rest)
@@ -1141,7 +1141,7 @@ theorem round_one_worth_step_next {pid dex vault p : Pubkey} {rest : List Pubkey
     (idx1 : ∀ k, MarketOf c pid dex k → ∀ s, index (marketAt c1 k) s = index (marketAt c k) s)
     (st1 : ∀ k, MarketOf c pid dex k → (marketAt c1 k).status = (marketAt c k).status)
     (bwd1 : ∀ l' ∈ positions c1 p, ∃ l ∈ positions c p, l.marketId = l'.marketId ∧ l.market = l'.market ∧
-      l.side = l'.side ∧ l.rawBasis = l'.rawBasis) :
+      l.side = l'.side ∧ l.qty = l'.qty) :
     (∀ q ∈ rest, PortfolioOf c1 pid dex q ∧ PaysOwnLosses c1 q) ∧
     (∀ q, PortfolioOf c1 pid dex q → q ∉ rest →
       ∀ l ∈ sided c1 q, l.entryK = index (marketAt c1 l.market) l.side) ∧
@@ -1235,7 +1235,7 @@ theorem round_one_worth_step_next {pid dex vault p : Pubkey} {rest : List Pubkey
       ∃ (l : Rec.Leg),
         l ∈ positions c p ∧
           l.marketId = l'.marketId ∧
-            l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+            l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
       bwd1 l' a
     have fwd_1 : ∃ (l : Rec.Leg), l ∈ positions c p ∧ l.market = l'.market := h_use l' a
     simp_all only [List.nodup_cons, not_false_eq_true, and_self, List.mem_cons, forall_eq_or_imp,
@@ -1280,9 +1280,9 @@ theorem round_one_worth_step_apply {pid dex vault p : Pubkey} {rest : List Pubke
       (∀ k, LossesFit c pid dex k → Lent.Owes c pid dex k → Lent.Owes c1 pid dex k) ∧
       (∀ k, MarketOf c pid dex k → ∀ s, index (marketAt c1 k) s = index (marketAt c k) s) ∧
       (∀ k, MarketOf c pid dex k → (marketAt c1 k).status = (marketAt c k).status) ∧
-      (∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis) ∧
+      (∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty) ∧
       (∀ l' ∈ positions c1 p, ∃ l ∈ positions c p, l.marketId = l'.marketId ∧ l.market = l'.market ∧
-        l.side = l'.side ∧ l.rawBasis = l'.rawBasis) ∧
+        l.side = l'.side ∧ l.qty = l'.qty) ∧
       NoGainCap c1 pid dex rest ∧ worthNow c1 p = worthNow c p)
     (ih : ∀ {c1 : Chain}, rest.Nodup → Exit.Ready c1 pid dex vault → DexOf c1 pid dex →
       (c1.acctOrEmpty dex).lamports ≠ 0 → Exit.Numbers c1 pid dex →
@@ -1503,14 +1503,14 @@ theorem round_one_worth_cons {pid dex vault p : Pubkey} {rest : List Pubkey} {c 
                               ∃ (l' : Rec.Leg),
                                 l' ∈ positions x_0 p ∧
                                   l'.market = l.market ∧
-                                    l'.side = l.side ∧ l'.rawBasis = l.rawBasis) ∧
+                                    l'.side = l.side ∧ l'.qty = l.qty) ∧
                           (∀ (l' : Rec.Leg),
                               l' ∈ positions x_0 p →
                                 ∃ (l : Rec.Leg),
                                   l ∈ positions c p ∧
                                     l.marketId = l'.marketId ∧
                                       l.market = l'.market ∧
-                                        l.side = l'.side ∧ l.rawBasis = l'.rawBasis) ∧
+                                        l.side = l'.side ∧ l.qty = l'.qty) ∧
                             NoGainCap x_0 pid dex rest ∧ worthNow x_0 p = worthNow c p →
         ∃ (n : Nat),
           ∃ (c' : Chain),
@@ -1537,14 +1537,14 @@ theorem round_one_worth_cons {pid dex vault p : Pubkey} {rest : List Pubkey} {c 
                               ∃ (l' : Rec.Leg),
                                 l' ∈ positions x_0 p ∧
                                   l'.market = l.market ∧
-                                    l'.side = l.side ∧ l'.rawBasis = l.rawBasis) ∧
+                                    l'.side = l.side ∧ l'.qty = l.qty) ∧
                           (∀ (l' : Rec.Leg),
                               l' ∈ positions x_0 p →
                                 ∃ (l : Rec.Leg),
                                   l ∈ positions c p ∧
                                     l.marketId = l'.marketId ∧
                                       l.market = l'.market ∧
-                                        l.side = l'.side ∧ l.rawBasis = l'.rawBasis) ∧
+                                        l.side = l'.side ∧ l.qty = l'.qty) ∧
                             NoGainCap x_0 pid dex rest ∧ worthNow x_0 p = worthNow c p) =>
     round_one_worth_step_apply once ready each settledOut all cap h x_1 ih
   set_option tactic.hygienic false in

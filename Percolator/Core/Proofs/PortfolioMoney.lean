@@ -29,7 +29,7 @@ theorem le_sum {α : Type} {f : α → Nat} : ∀ {l : List α} {a : α}, a ∈ 
 /-- One position is a part of the sums of its market. -/
 theorem held {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : PortfolioOf c pid dex p) {l : Rec.Leg}
     (member : l ∈ positions c p) : l.posPnl.toNat ≤ (marketAt c l.market).totalPosPnl.toNat ∧
-      (l.rawBasis.toNat = 0 ∨ (sideUnits l (marketAt c l.market)).toNat ≠ 0) := by
+      (l.qty.toNat = 0 ∨ (sideUnits l (marketAt c l.market)).toNat ≠ 0) := by
   obtain ⟨isM, -, -, sides, flat, -⟩ := (sane.2.1 p isP).2.2.2 l member
   obtain ⟨long, short, owed, -⟩ := sane.1 [p] (by simp) (by simpa using isP) l.market isM
   have inside : l ∈ (positions c p).filter (·.market = l.market) := List.mem_filter.mpr ⟨member, by simp⟩
@@ -227,7 +227,7 @@ theorem up_le {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : Po
   simp only [heldIn, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at long short
   have a := Nat.le_trans (le_sum (f := units SIDE_LONG) inside) long
   have b := Nat.le_trans (le_sum (f := units SIDE_SHORT) inside) short
-  have raw : l.rawBasis.toNat ≤ (sideUnits l (marketAt c l.market)).toNat := by
+  have raw : l.qty.toNat ≤ (sideUnits l (marketAt c l.market)).toNat := by
     unfold units at a b
     unfold sideUnits
     rcases sides with s | s | s
@@ -254,12 +254,12 @@ theorem up_le {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : Po
     omega
 
 theorem contracts_up {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} {n : UInt64}
-    (held : l.rawBasis.toNat = 0 ∨ (sideUnits l m).toNat ≠ 0)
-    (h : (contractsOf (positionOf l m slot).side l.rawBasis).eval = .ok n) : n.toNat = contractsUp l m := by
+    (held : l.qty.toNat = 0 ∨ (sideUnits l m).toNat ≠ 0)
+    (h : (contractsOf (positionOf l m slot).side l.qty).eval = .ok n) : n.toNat = contractsUp l m := by
   rw [Percolator.Core.Proofs.Settle.contractsOf_ok h]
   unfold Percolator.Core.Proofs.Settle.contractsNat contractsUp
   by_cases none : (sideUnits l m).toNat = 0
-  · have raw : l.rawBasis.toNat = 0 := by
+  · have raw : l.qty.toNat = 0 := by
       rcases held with h | h
       · exact h
       · exact absurd none h
@@ -273,7 +273,7 @@ theorem contracts_up {l : Rec.Leg} {m : Rec.Market} {slot : UInt64} {n : UInt64}
 
 /-- **The market stays** (`Call.MarketStays`) exactly if closing a spent position leaves it active. -/
 theorem stays_iff {r : Call IxOp.liquidate} {l : Rec.Leg} {q c : Position} (terms : q.terms = (at_ r l).terms)
-    (_sideIs : q.side = (at_ r l).side) (rest : q.rest = (at_ r l).rest) (_units : q.trader.units = l.rawBasis)
+    (_sideIs : q.side = (at_ r l).side) (rest : q.rest = (at_ r l).rest) (_units : q.trader.units = l.qty)
     (lock : q.trader.cash.toNat = r.kept l) (none : q.debt.toNat = 0)
     (room : q.rest.bankruptcyBuffer.toNat + q.trader.cash.toNat < 2 ^ 64) (spent_ : r.Thin l)
     (few : q.side.contracts.toNat < 2 ^ 50)
@@ -318,7 +318,7 @@ theorem goes_iff {r : Call IxOp.liquidate} (h : r.Happened) {l : Rec.Leg} (membe
     rwa [gain_eq, s.paid] at this
   have lock : q.trader.cash.toNat = r.kept l := b.lock
   obtain ⟨terms, sideIs, rest, units⟩ := b.same
-  change q.trader.units = l.rawBasis at units
+  change q.trader.units = l.qty at units
   obtain ⟨status, mark, last, age, rate⟩ := seen_facts place d
   rw [← isM] at status mark last age rate
   have noDebt : (q.debt == 0) = true ↔ r.missing l = 0 := by
@@ -693,7 +693,7 @@ theorem othersInTheMarket : OthersInTheMarket := by
     rfl
   rw [gone] at le contractsLeft others
   rw [side] at le contractsLeft unitsLeft others
-  rw [units, show (at_ r l).trader.units = l.rawBasis from rfl] at unitsLeft
+  rw [units, show (at_ r l).trader.units = l.qty from rfl] at unitsLeft
   rw [rest] at openLeft otherUnits contractsLeft others bankruptcyBuffer
   rw [terms] at active
   have wasActive : (at_ r l).terms.active = true ↔ (r.m l).status = STATUS_ACTIVE := beq_iff_eq
@@ -748,13 +748,13 @@ theorem othersInTheMarket : OthersInTheMarket := by
       unfold sideContracts
       rw [side]
       rfl
-    have raw : (at_ r l).side.units = (r.m l).rawBasisLong := by
+    have raw : (at_ r l).side.units = (r.m l).holdersLong := by
       change sideUnits l (r.m l) = _
       unfold sideUnits
       rw [side]
       rfl
     have oo : (at_ r l).rest.contracts = (r.m l).oiShort := ite_eq_left long
-    have ou : (at_ r l).rest.units = (r.m l).rawBasisShort := ite_eq_left long
+    have ou : (at_ r l).rest.units = (r.m l).holdersShort := ite_eq_left long
     rw [oi] at contractsLeft others
     rw [raw] at unitsLeft
     rw [oo] at others
@@ -776,13 +776,13 @@ theorem othersInTheMarket : OthersInTheMarket := by
       unfold sideContracts
       rw [side]
       rfl
-    have raw : (at_ r l).side.units = (r.m l).rawBasisShort := by
+    have raw : (at_ r l).side.units = (r.m l).holdersShort := by
       change sideUnits l (r.m l) = _
       unfold sideUnits
       rw [side]
       rfl
     have oo : (at_ r l).rest.contracts = (r.m l).oiLong := ite_eq_right long
-    have ou : (at_ r l).rest.units = (r.m l).rawBasisLong := ite_eq_right long
+    have ou : (at_ r l).rest.units = (r.m l).holdersLong := ite_eq_right long
     rw [oi] at contractsLeft others
     rw [raw] at unitsLeft
     rw [oo] at others

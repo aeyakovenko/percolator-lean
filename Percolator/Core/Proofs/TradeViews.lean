@@ -77,42 +77,42 @@ theorem position_of (d : ByteArray) (o : Nat) :
 theorem position_eval {n : Nat} (a : Fin n) (d : ByteArray) (j : Nat) :
     TradeRecords.position.eval (record (TradeRecords.holdings a) d j) = TradeDone.positionOf (positionIn d j) := by
   rw [Words.positionIn_eq, ← position_of]
-  have e {i : Nat} (h : i + 8 ≤ 96) := PortfolioLegs.extract_u64 (t := d) (a := 136 + j * 96) (n := 96) h
-  change TradeRecords.positionOf (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 0)
-    (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 48)
-    (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 56)
-    (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 64)
-    (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 72)
-    (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 80)
-    (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 88) = _
+  have e {i : Nat} (h : i + 8 ≤ 104) := PortfolioLegs.extract_u64 (t := d) (a := 136 + j * 104) (n := 104) h
+  change TradeRecords.positionOf (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 0)
+    (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 48)
+    (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 56)
+    (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 64)
+    (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 72)
+    (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 80)
+    (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 88) = _
   rw [e (by decide), e (by decide), e (by decide), e (by decide), e (by decide), e (by decide), e (by decide)]
   rfl
 
-theorem position_zeros : TradeRecords.position.eval (zeros 96) = ⟨0, 0, 0, 0, 0, 0, 0⟩ := by
-  have byte (i : Nat) : byteArrayRead (zeros 96) i = 0 := by
+theorem position_zeros : TradeRecords.position.eval (zeros 104) = ⟨0, 0, 0, 0, 0, 0, 0⟩ := by
+  have byte (i : Nat) : byteArrayRead (zeros 104) i = 0 := by
     unfold byteArrayRead
     split
     · exact Array.getElem_replicate ..
     · rfl
-  have word (i : Nat) : byteArrayReadU64 (zeros 96) i = 0 := by
+  have word (i : Nat) : byteArrayReadU64 (zeros 104) i = 0 := by
     simp only [byteArrayReadU64, byteArrayReadU32, byte]
     rfl
-  change TradeRecords.positionOf (byteArrayReadU64 (zeros 96) 0) (byteArrayReadU64 (zeros 96) 48)
-    (byteArrayReadU64 (zeros 96) 56) (byteArrayReadU64 (zeros 96) 64) (byteArrayReadU64 (zeros 96) 72)
-    (byteArrayReadU64 (zeros 96) 80) (byteArrayReadU64 (zeros 96) 88) = _
+  change TradeRecords.positionOf (byteArrayReadU64 (zeros 104) 0) (byteArrayReadU64 (zeros 104) 48)
+    (byteArrayReadU64 (zeros 104) 56) (byteArrayReadU64 (zeros 104) 64) (byteArrayReadU64 (zeros 104) 72)
+    (byteArrayReadU64 (zeros 104) 80) (byteArrayReadU64 (zeros 104) 88) = _
   simp only [word]
   rfl
 
 /-- What the top-up loads. -/
 theorem topUp_eval {n : Nat} (a : Fin n) (d : ByteArray) (j : Nat) :
     TradeRecords.topUp.view.eval (record (TradeRecords.holdings a) d j) = ⟨(positionIn d j).lockedMm,
-      (positionIn d j).cachedMm, (positionIn d j).rawBasis, (positionIn d j).posPnl⟩ := by
+      (positionIn d j).cachedMm, (positionIn d j).qty, (positionIn d j).posPnl⟩ := by
   rw [Words.positionIn_eq]
-  have e {i : Nat} (h : i + 8 ≤ 96) := PortfolioLegs.extract_u64 (t := d) (a := 136 + j * 96) (n := 96) h
-  change TradeRecords.Held.mk (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 88)
-    (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 72)
-    (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 48)
-    (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 64) = _
+  have e {i : Nat} (h : i + 8 ≤ 104) := PortfolioLegs.extract_u64 (t := d) (a := 136 + j * 104) (n := 104) h
+  change TradeRecords.Held.mk (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 88)
+    (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 72)
+    (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 48)
+    (byteArrayReadU64 (d.extract (136 + j * 104) (136 + j * 104 + 104)) 64) = _
   rw [e (by decide), e (by decide), e (by decide), e (by decide)]
   rfl
 

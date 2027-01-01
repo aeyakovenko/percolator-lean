@@ -21,7 +21,7 @@ def market (status units gain : UInt8) : ChainAcct :=
 
 /-- A portfolio with 3 free, and one long position of 1 unit in that market with 5 locked and `gain` unpaid. -/
 def portfolio (gain : UInt8) : ChainAcct :=
-  ⟨key 12, key 1, 1, bytes 904 [(0, 0x50), (1, 0x46), (2, 0x4C), (3, 0x4F), (8, 10), (104, 3), (112, 5), (136, 1),
+  ⟨key 12, key 1, 1, bytes 968 [(0, 0x50), (1, 0x46), (2, 0x4C), (3, 0x4F), (8, 10), (104, 3), (112, 5), (136, 1),
     (137, SIDE_LONG), (144, 7), (152, 11), (184, 1), (200, gain), (224, 5)], false⟩
 
 /-- The DEX's vault with 8 tokens: 3 free and 5 locked. -/
@@ -55,7 +55,7 @@ def word (g : Nat → UInt8) (o : Nat) : UInt64 := (half g o).toUInt64 ||| ((hal
 def leg (g : Nat → UInt8) (o : Nat) : Rec.Leg :=
   ⟨g o, g (o + 1), (g (o + 2)).toUInt16 ||| ((g (o + 3)).toUInt16 <<< 8), half g (o + 4), word g (o + 8),
     ⟨word g (o + 16), word g (o + 24), word g (o + 32), word g (o + 40)⟩, word g (o + 48), word g (o + 56),
-    word g (o + 64), word g (o + 72), word g (o + 80), word g (o + 88)⟩
+    word g (o + 64), word g (o + 72), word g (o + 80), word g (o + 88), word g (o + 96)⟩
 
 theorem read_half (size : Nat) (at_ : List (Nat × UInt8)) (o : Nat) :
     byteArrayReadU32 (bytes size at_) o = half (byte size at_) o := by
@@ -66,7 +66,7 @@ theorem read_word (size : Nat) (at_ : List (Nat × UInt8)) (o : Nat) :
   simp only [byteArrayReadU64, read_half, word]
 
 theorem fast (size : Nat) (at_ : List (Nat × UInt8)) (j : Nat) :
-    positionIn (bytes size at_) j = leg (byte size at_) (136 + j * 96) := by
+    positionIn (bytes size at_) j = leg (byte size at_) (136 + j * 104) := by
   rw [Words.positionIn_eq]
   simp only [Words.legFrom, leg, byteArrayReadPubkey, byteArrayReadU16, read_half, read_word, read_byte, Nat.add_assoc]
 
@@ -89,8 +89,8 @@ structure Good (status units gain : UInt8) : Prop where
   size : ((chain status units gain).acctOrEmpty (key 11)).data.size ≠ Rec.Portfolio.accountSize.toNat
   size' : ((chain status units gain).acctOrEmpty (key 12)).data.size ≠ Rec.Market.size.toNat
   sums : let m := marketAt (chain status units gain) (key 11)
-    heldIn (chain status units gain) [key 12] (key 11) (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-    heldIn (chain status units gain) [key 12] (key 11) (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+    heldIn (chain status units gain) [key 12] (key 11) (Positions.units SIDE_LONG) ≤ m.holdersLong.toNat ∧
+    heldIn (chain status units gain) [key 12] (key 11) (Positions.units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
     heldIn (chain status units gain) [key 12] (key 11) (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
     heldIn (chain status units gain) [key 12] (key 11) (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤
       m.activeLegs.toNat
@@ -101,7 +101,7 @@ structure Good (status units gain : UInt8) : Prop where
     [positionIn ((chain status units gain).acctOrEmpty (key 12)).data 0]
   leg : let l := positionIn ((chain status units gain).acctOrEmpty (key 12)).data 0
     l.market = key 11 ∧ l.marketId = (marketAt (chain status units gain) (key 11)).marketId ∧ l.side = SIDE_LONG ∧
-    l.rawBasis = 1 ∧ (marketAt (chain status units gain) (key 11)).status ≠ STATUS_RESOLVED ∧
+    l.qty = 1 ∧ (marketAt (chain status units gain) (key 11)).status ≠ STATUS_RESOLVED ∧
     l.entryK = index (marketAt (chain status units gain) (key 11)) l.side ∧ l.posPnl = gain.toUInt64
   small : let l := positionIn ((chain status units gain).acctOrEmpty (key 12)).data 0
     l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57
@@ -175,7 +175,7 @@ theorem Good.sane (g : Good status units gain) : Sane (chain status units gain) 
   · rcases hk with ⟨-, hk⟩ | hk | hk
     · exact rich_of (n := 79) hk.2.1
     · exact rich_of (n := Rec.Market.size.toNat - 1) hk.2.1
-    · exact rich_of (n := 903) hk.2.1
+    · exact rich_of (n := 967) hk.2.1
 
 theorem Good.backed (g : Good status units gain) : VaultCovers (chain status units gain) (key 1) (key 10) (key 13) := by
   intro ks once

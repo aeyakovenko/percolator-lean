@@ -19,7 +19,7 @@ open Percolator.Core.Proofs.Never
 def Shrunk (c c' : Chain) (pid k : Pubkey) : Prop := ∀ dex, PortfolioOf c' pid dex k →
   ∀ l' ∈ positions c' k, l'.side ≠ SIDE_FLAT → PortfolioOf c pid dex k ∧
     ∃ l ∈ positions c k, l.market = l'.market ∧ l.marketId = l'.marketId ∧ l.side = l'.side ∧
-      l'.rawBasis.toNat ≤ l.rawBasis.toNat
+      l'.qty.toNat ≤ l.qty.toNat
 
 theorem allowed_of {c c' : Chain} {pid : Pubkey} {e : TxEntry} (each : ∀ k, Shrunk c c' pid k) :
     GrowthAllowed pid c c' e := by
@@ -46,7 +46,7 @@ theorem Shrunk.none {c c' : Chain} {pid k : Pubkey}
 theorem Shrunk.portfolio {c c' : Chain} {pid dex k : Pubkey} (was : PortfolioOf c pid dex k)
     (dex' : (portfolioAt c' k).dex = dex)
     (had : ∀ l' ∈ positions c' k, l'.side ≠ SIDE_FLAT → ∃ l ∈ positions c k,
-      l.market = l'.market ∧ l.marketId = l'.marketId ∧ l.side = l'.side ∧ l'.rawBasis.toNat ≤ l.rawBasis.toNat) :
+      l.market = l'.market ∧ l.marketId = l'.marketId ∧ l.side = l'.side ∧ l'.qty.toNat ≤ l.qty.toNat) :
     Shrunk c c' pid k := by
   intro d is l' mem side
   have : d = dex := is.2.2.2.symm.trans dex'

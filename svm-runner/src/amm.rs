@@ -96,8 +96,23 @@ pub(crate) fn rest(w: &mut World, book: &Amm, mkt: Address, buys: bool, units: u
 
 /// The same in another of its eight places.
 pub(crate) fn rest_at(w: &mut World, book: &Amm, place: u8, mkt: Address, buys: bool, units: u64, price: u64) {
+    rest_until(w, book, place, mkt, buys, units, price, 0)
+}
+
+/// The same with an end: a time in Unix seconds, 0 for none.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn rest_until(
+    w: &mut World,
+    book: &Amm,
+    place: u8,
+    mkt: Address,
+    buys: bool,
+    units: u64,
+    price: u64,
+    expiry: u64,
+) {
     let mut data = vec![1, place, 0, buys as u8, 0, 0xFF];
-    for word in [w.of_market(mkt, "marketId"), price, 0, units, 0, 0] {
+    for word in [w.of_market(mkt, "marketId"), price, 0, units, expiry, 0] {
         data.extend(word.to_le_bytes());
     }
     let owner = book.owner.kp.pubkey();

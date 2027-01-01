@@ -46,8 +46,8 @@ theorem isMarket : ∀ a ∈ accounts, MarketOf chain (key 1) (key 10) a.key →
 theorem isPortfolio : ∀ a ∈ accounts, PortfolioOf chain (key 1) (key 10) a.key → a.key ∈ portfolios := by
   kernel_facts
 theorem sums : ∀ k ∈ passed, let m := marketAt chain k
-    heldIn chain portfolios k (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-    heldIn chain portfolios k (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+    heldIn chain portfolios k (Positions.units SIDE_LONG) ≤ m.holdersLong.toNat ∧
+    heldIn chain portfolios k (Positions.units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
     heldIn chain portfolios k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
     heldIn chain portfolios k (fun p => if p.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
   kernel_facts
@@ -61,7 +61,7 @@ theorem once : ∀ p ∈ portfolios, ((positions chain p).map (·.marketId)).Nod
 theorem real : ∀ p ∈ portfolios, ∀ q ∈ positions chain p,
     MarketOf chain (key 1) (key 10) q.market ∧ q.marketId = (marketAt chain q.market).marketId ∧
     (q.side ≠ SIDE_FLAT ∨ 0 < q.posPnl) ∧ (q.side = SIDE_FLAT ∨ q.side = SIDE_LONG ∨ q.side = SIDE_SHORT) ∧
-    (q.side = SIDE_FLAT ↔ q.rawBasis = 0) ∧
+    (q.side = SIDE_FLAT ↔ q.qty = 0) ∧
     (q.side ≠ SIDE_FLAT → (marketAt chain q.market).status ≠ STATUS_RESOLVED) ∧
     q.cachedMm.toNat ≤ 2 ^ 57 ∧ q.cachedIm.toNat ≤ 2 ^ 57 := by
   kernel_facts

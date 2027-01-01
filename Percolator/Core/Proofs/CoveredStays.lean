@@ -24,7 +24,7 @@ open Percolator.Core.Proofs.Never
 /-- Every live position of `p` is there afterwards, on the same side, with the same units. -/
 def Stays (c c' : Chain) (p : Pubkey) : Prop :=
   ∀ l ∈ sided c p, (marketAt c l.market).status = STATUS_ACTIVE → contracts l (marketAt c l.market) ≠ 0 →
-    ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
+    ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty
 
 /-- What one attempt shows about every portfolio whose owner did not sign. Only Op 23 asks that it has no matcher. -/
 def Keeps {entry : Ptr → SolanaM Unit} {op : UInt8} {n : Nat} (d : Attempt entry op n) : Prop :=

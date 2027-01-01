@@ -5,7 +5,7 @@ import Percolator.Core.Proofs.Price
 /-!
 # A price step keeps the balance of `LentCrossMarginBufferComesBack`
 
-The long side holds exactly `rawBasisLong` units and the short side `rawBasisShort`, both sides have the same number
+The long side holds exactly `holdersLong` units and the short side `holdersShort`, both sides have the same number
 of open contracts, so the step raises what the positions have not booked, with the two remainders, by at most 0.
 -/
 set_option autoImplicit false
@@ -39,7 +39,7 @@ private theorem open_shift (m m' : Rec.Market) : ∀ L : List Rec.Leg,
     all_goals
       rw [List.filter_cons_of_pos (by simp [side, long, short]), List.map_cons, List.map_cons, List.sum_cons,
         List.sum_cons, rest]
-    · have one : units SIDE_LONG l = l.rawBasis.toNat ∧ units SIDE_SHORT l = 0 := by
+    · have one : units SIDE_LONG l = l.qty.toNat ∧ units SIDE_SHORT l = 0 := by
         simp [units, side, two.symm]
       rw [one.1, one.2, Nat.zero_add]
       unfold open_ index
@@ -47,7 +47,7 @@ private theorem open_shift (m m' : Rec.Market) : ∀ L : List Rec.Leg,
       push_cast
       simp only [Int.mul_sub, Int.add_mul]
       omega
-    · have one : units SIDE_LONG l = 0 ∧ units SIDE_SHORT l = l.rawBasis.toNat := by
+    · have one : units SIDE_LONG l = 0 ∧ units SIDE_SHORT l = l.qty.toNat := by
         simp [units, side, two]
       have not : l.side ≠ SIDE_LONG := side ▸ two
       rw [one.1, one.2, Nat.zero_add]
@@ -210,24 +210,24 @@ theorem price_owes (d : Price) (ok : d.ok) (dex k : Pubkey) (sane : Sane d.c d.p
   have remL : ((marketAt d.after d.mkt.key).remLong.toNat : Int) = d.remLong := by
     rw [eq, now]
     change ((UInt64.ofNat d.remLong.toNat).toNat : Int) = d.remLong
-    have pos : (0 : Int) < (max 1 d.mkt.before.rawBasisLong.toNat : Nat) := by omega
+    have pos : (0 : Int) < (max 1 d.mkt.before.holdersLong.toNat : Nat) := by omega
     have low : 0 ≤ d.remLong := Int.emod_nonneg _ (by omega)
-    have high : d.remLong < (max 1 d.mkt.before.rawBasisLong.toNat : Nat) := Int.emod_lt_of_pos _ pos
-    have := UInt64.toNat_lt d.mkt.before.rawBasisLong
+    have high : d.remLong < (max 1 d.mkt.before.holdersLong.toNat : Nat) := Int.emod_lt_of_pos _ pos
+    have := UInt64.toNat_lt d.mkt.before.holdersLong
     rw [UInt64.toNat_ofNat_of_lt' (show d.remLong.toNat < 2 ^ 64 by omega), Int.toNat_of_nonneg low]
   have remS : ((marketAt d.after d.mkt.key).remShort.toNat : Int) = d.remShort := by
     rw [eq, now]
     change ((UInt64.ofNat d.remShort.toNat).toNat : Int) = d.remShort
-    have pos : (0 : Int) < (max 1 d.mkt.before.rawBasisShort.toNat : Nat) := by omega
+    have pos : (0 : Int) < (max 1 d.mkt.before.holdersShort.toNat : Nat) := by omega
     have low : 0 ≤ d.remShort := Int.emod_nonneg _ (by omega)
-    have high : d.remShort < (max 1 d.mkt.before.rawBasisShort.toNat : Nat) := Int.emod_lt_of_pos _ pos
-    have := UInt64.toNat_lt d.mkt.before.rawBasisShort
+    have high : d.remShort < (max 1 d.mkt.before.holdersShort.toNat : Nat) := Int.emod_lt_of_pos _ pos
+    have := UInt64.toNat_lt d.mkt.before.holdersShort
     rw [UInt64.toNat_ofNat_of_lt' (show d.remShort.toNat < 2 ^ 64 by omega), Int.toNat_of_nonneg low]
-  have long_ : (d.mkt.before.rawBasisLong.toNat : Int) * (d.kLong - d.mkt.before.kLong.toNat) +
+  have long_ : (d.mkt.before.holdersLong.toNat : Int) * (d.kLong - d.mkt.before.kLong.toNat) +
       (d.remLong - d.mkt.before.remLong.toNat) ≤
       (if decide (0 ≤ d.gain) then 1 else -1) * (d.mkt.before.oiLong.toNat : Int) * d.step :=
     side_money d _ _ _ _ _ within
-  have short_ : (d.mkt.before.rawBasisShort.toNat : Int) * (d.kShort - d.mkt.before.kShort.toNat) +
+  have short_ : (d.mkt.before.holdersShort.toNat : Int) * (d.kShort - d.mkt.before.kShort.toNat) +
       (d.remShort - d.mkt.before.remShort.toNat) ≤
       (if decide (d.gain < 0) then 1 else -1) * (d.mkt.before.oiShort.toNat : Int) * d.step :=
     side_money d _ _ _ _ _ withinS'

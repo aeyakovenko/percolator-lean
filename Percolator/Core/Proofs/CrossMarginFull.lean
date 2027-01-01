@@ -1028,7 +1028,7 @@ theorem everyGainBecomesCash_finish {pid dex vault : Pubkey} {traders : List Pub
     (out2 : RoundTwoOut c1 c2 pid dex vault traders) :
     ∃ calls c', calls ≤ 2 * traders.length ∧ Unsigned pid c calls c' ∧ ∀ p ∈ traders,
       UpToDate c' p ∧ (∀ l ∈ positions c' p, l.posPnl = 0) ∧ (money c' p : Int) = worthNow c p ∧
-      ∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis := by
+      ∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty := by
   have u2 : Unsigned pid c1 n2 c2 :=
     by
     have h_use := Nat.add_zero n2 ▸ step2 0 c2 (Unsigned.done c2)
@@ -1041,7 +1041,7 @@ theorem everyGainBecomesCash_finish {pid dex vault : Pubkey} {traders : List Pub
   have stayAll :
     ∀ p ∈ traders,
       ∀ l ∈ sided c p,
-        ∃ l' ∈ positions c2 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis :=
+        ∃ l' ∈ positions c2 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty :=
     by
     intro p
     intro _
@@ -1054,13 +1054,13 @@ theorem everyGainBecomesCash_finish {pid dex vault : Pubkey} {traders : List Pub
             l ∈ sided c x_0 →
               ∃ (l2 : Rec.Leg),
                 l2 ∈ positions c2 x_0 ∧
-                  l2.market = l.market ∧ l2.side = l.side ∧ l2.rawBasis = l.rawBasis :=
+                  l2.market = l.market ∧ l2.side = l.side ∧ l2.qty = l.qty :=
       everyGainPaid_stay out1.stayFwd out2.done
     rename_i a a_1
     have fwd : worthNow c1 p = worthNow c p := w1 p a
     have fwd_1 :
       ∃ (l2 : Rec.Leg),
-        l2 ∈ positions c2 p ∧ l2.market = l.market ∧ l2.side = l.side ∧ l2.rawBasis = l.rawBasis :=
+        l2 ∈ positions c2 p ∧ l2.market = l.market ∧ l2.side = l.side ∧ l2.qty = l.qty :=
       h_use a a_1
     simp_all only
   have h_use := out2.done
@@ -1076,7 +1076,7 @@ theorem everyGainBecomesCash_combine {pid dex vault : Pubkey} {traders : List Pu
     (w1 : ∀ p ∈ traders, worthNow c1 p = worthNow c p) :
     ∃ calls c', calls ≤ 2 * traders.length ∧ Unsigned pid c calls c' ∧ ∀ p ∈ traders,
       UpToDate c' p ∧ (∀ l ∈ positions c' p, l.posPnl = 0) ∧ (money c' p : Int) = worthNow c p ∧
-      ∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis := by
+      ∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty := by
   have can1 : ∀ q, PortfolioOf c1 pid dex q → ∀ l ∈ positions c1 q, CanPay (marketAt c1 l.market) :=
     by
     intro q
@@ -1119,7 +1119,7 @@ theorem everyGainBecomesCash_combine {pid dex vault : Pubkey} {traders : List Pu
                         l ∈ sided c p →
                           ∃ (l' : Rec.Leg),
                             l' ∈ positions c' p ∧
-                              l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis :=
+                              l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty :=
     everyGainBecomesCash_finish hn1 step1 out1 w1 left left_1 right
   simp_all only [exists_and_left]
 
@@ -1136,7 +1136,7 @@ theorem everyGainBecomesCash_of (dep : Deployment) (c : Chain) (dex : Pubkey) (t
       (marketAt c l.market).totalPosPnl.toNat + tokens c (dexAt c dex).vaultPda ≤ most) :
     ∃ calls c', calls ≤ 2 * traders.length ∧ Unsigned dep.progId c calls c' ∧ ∀ p ∈ traders,
       UpToDate c' p ∧ (∀ l ∈ positions c' p, l.posPnl = 0) ∧ (money c' p : Int) = worthNow c p ∧
-      ∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis := by
+      ∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty := by
   have rdy :
     Exit.Ready c dep.progId dex (dexAt c dex).vaultPda ∧
       (c.acctOrEmpty dex).lamports ≠ 0 ∧

@@ -32,7 +32,7 @@ theorem divUp_le {a b d : Nat} (small : b ≤ d) : Audit.divUp (a * b) d ≤ a :
 
 /-- The units that are left. -/
 theorem unitsLeft_iff (l : Rec.Leg) (m : Rec.Market) (u : UInt64) :
-    (unitsLeft l.rawBasis (Audit.sideContracts l m) (Audit.sideUnits l m)).eval = .ok u ↔
+    (unitsLeft l.qty (Audit.sideContracts l m) (Audit.sideUnits l m)).eval = .ok u ↔
       u.toNat = Audit.contractsUp l m := by
   unfold unitsLeft Audit.contractsUp
   dsimp only
@@ -51,7 +51,7 @@ theorem unitsLeft_iff (l : Rec.Leg) (m : Rec.Market) (u : UInt64) :
   · exact mulDivCeil_iff (Nat.pos_of_ne_zero h0')
 
 theorem unitsLeft_ne_error (l : Rec.Leg) (m : Rec.Market) (e : UInt64) :
-    (unitsLeft l.rawBasis (Audit.sideContracts l m) (Audit.sideUnits l m)).eval ≠ .error e := by
+    (unitsLeft l.qty (Audit.sideContracts l m) (Audit.sideUnits l m)).eval ≠ .error e := by
   unfold unitsLeft
   simp only [beq_iff_eq, ge_iff_le, UInt64.le_iff_toNat_le]
   split
@@ -63,9 +63,9 @@ theorem unitsLeft_ne_error (l : Rec.Leg) (m : Rec.Market) (e : UInt64) :
     rcases ((mulDivCeil_eval_err_iff ..).mp h).1 with zero | large
     · exact h0 zero
     · have pos : 0 < (Audit.sideUnits l m).toNat := Nat.pos_of_ne_zero fun h => h0 (UInt64.toNat_inj.mp h)
-      have le := divUp_le (a := l.rawBasis.toNat) (Nat.le_of_not_le big)
+      have le := divUp_le (a := l.qty.toNat) (Nat.le_of_not_le big)
       rw [divUp_eq pos] at le
-      have := l.rawBasis.toNat_lt
+      have := l.qty.toNat_lt
       omega
 
 private theorem atLeast (s least : UInt64) :
@@ -80,7 +80,7 @@ private theorem atLeast (s least : UInt64) :
 
 /-- The program's margin is the margin of the promises, as long as the value of the position fits in 64 bits. -/
 theorem marginOf_iff (l : Rec.Leg) (m : Rec.Market) (bps u q : UInt64) (hu : u.toNat = Audit.contractsUp l m) :
-    (marginOf l.rawBasis u (Audit.sideContracts l m) (Audit.sideUnits l m) m.markPrice bps m.minMm).eval = .ok q ↔
+    (marginOf l.qty u (Audit.sideContracts l m) (Audit.sideUnits l m) m.markPrice bps m.minMm).eval = .ok q ↔
       Audit.divUp (u.toNat * m.markPrice.toNat) POS_SCALE.toNat < 2 ^ 64 ∧
         q.toNat = Audit.marginNeeded l m bps := by
   have hp : 0 < POS_SCALE.toNat := by decide
@@ -98,12 +98,12 @@ theorem marginOf_iff (l : Rec.Leg) (m : Rec.Market) (bps u q : UInt64) (hu : u.t
     rw [Except.ok.injEq, ← UInt64.toNat_inj, eq_comm]
     simp only [Nat.zero_mul] at none'
     rw [none']
-    by_cases hr : l.rawBasis = 0
+    by_cases hr : l.qty = 0
     · simp [hr]
-    · have : 0 < l.rawBasis.toNat := Nat.pos_of_ne_zero fun h => hr (UInt64.toNat_inj.mp h)
+    · have : 0 < l.qty.toNat := Nat.pos_of_ne_zero fun h => hr (UInt64.toNat_inj.mp h)
       simp [hr, this]
   have h0' : u.toNat ≠ 0 := fun h => h0 (UInt64.toNat_inj.mp h)
-  have held : l.rawBasis ≠ 0 := fun none => h0' (by
+  have held : l.qty ≠ 0 := fun none => h0' (by
     rw [hu]
     unfold Audit.contractsUp Audit.divUp
     simp [none])
@@ -177,9 +177,9 @@ def isOpen (l : Rec.Leg) : Bool := l.active != 0 && l.side != SIDE_FLAT
 
 /-- Byte `off` of place `j`. -/
 private theorem placeOff {j : Nat} (hj : j < 8) {start off : UInt64}
-    (hs : start = Rec.Portfolio.placeOff (UInt64.ofNat j)) (ho : off.toNat < 96) :
-    (start + off).toNat = 136 + j * 96 + off.toNat := by
-  have h : start.toNat = 136 + j * 96 := by
+    (hs : start = Rec.Portfolio.placeOff (UInt64.ofNat j)) (ho : off.toNat < 104) :
+    (start + off).toNat = 136 + j * 104 + off.toNat := by
+  have h : start.toNat = 136 + j * 104 := by
     subst hs
     have hj8 : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by omega
     rcases hj8 with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -215,7 +215,7 @@ theorem positionReady_iff {ι : Type} {l : Nat} {x : Inputs (Option ι)} {pfl : 
       PositionIsReady now (Audit.positionIn (x.acct (some pfl)).data j) (Rec.Market.readBytes (x.acct none).data) := by
   have e0 := legByte (x.acct (some pfl)).data hj hs Rec.Leg.sideOff (by decide) Rec.Leg.side fun _ => rfl
   have e1 := legWord (x.acct (some pfl)).data hj hs Rec.Leg.entryKOff (by decide) Rec.Leg.entryK fun _ => rfl
-  have e2 := legWord (x.acct (some pfl)).data hj hs Rec.Leg.rawBasisOff (by decide) Rec.Leg.rawBasis fun _ => rfl
+  have e2 := legWord (x.acct (some pfl)).data hj hs Rec.Leg.qtyOff (by decide) Rec.Leg.qty fun _ => rfl
   have e3 := legWord (x.acct (some pfl)).data hj hs Rec.Leg.cachedMmOff (by decide) Rec.Leg.cachedMm fun _ => rfl
   have e4 := legWord (x.acct (some pfl)).data hj hs Rec.Leg.cachedImOff (by decide) Rec.Leg.cachedIm fun _ => rfl
   have e5 := legWord (x.acct (some pfl)).data hj hs Rec.Leg.lockedMmOff (by decide) Rec.Leg.lockedMm fun _ => rfl
@@ -230,8 +230,8 @@ theorem positionReady_iff {ι : Type} {l : Nat} {x : Inputs (Option ι)} {pfl : 
     · rfl
   have oi : (if L.side == SIDE_LONG then byteArrayReadU64 D Rec.Market.oiLongOff.toNat
       else byteArrayReadU64 D Rec.Market.oiShortOff.toNat) = Audit.sideContracts L (Rec.Market.readBytes D) := rfl
-  have raw : (if L.side == SIDE_LONG then byteArrayReadU64 D Rec.Market.rawBasisLongOff.toNat
-      else byteArrayReadU64 D Rec.Market.rawBasisShortOff.toNat) = Audit.sideUnits L (Rec.Market.readBytes D) := rfl
+  have raw : (if L.side == SIDE_LONG then byteArrayReadU64 D Rec.Market.holdersLongOff.toNat
+      else byteArrayReadU64 D Rec.Market.holdersShortOff.toNat) = Audit.sideUnits L (Rec.Market.readBytes D) := rfl
   have index : (if L.side == SIDE_LONG then byteArrayReadU64 D Rec.Market.kLongOff.toNat
       else byteArrayReadU64 D Rec.Market.kShortOff.toNat) =
       if L.side = SIDE_LONG then (Rec.Market.readBytes D).kLong else (Rec.Market.readBytes D).kShort := by
@@ -270,7 +270,7 @@ theorem positionReady_iff {ι : Type} {l : Nat} {x : Inputs (Option ι)} {pfl : 
     exact ⟨⟨entry, mmEq, ((marginOf_iff L M _ u _ hu).mp him).2⟩, lock, young, hu ▸ fits⟩
   · rintro ⟨⟨entry, mmEq, imEq⟩, lock, young, fits⟩
     obtain ⟨u, hu⟩ : ∃ u : UInt64, u.toNat = Audit.contractsUp L M := by
-      cases h : (unitsLeft L.rawBasis (Audit.sideContracts L M) (Audit.sideUnits L M)).eval with
+      cases h : (unitsLeft L.qty (Audit.sideContracts L M) (Audit.sideUnits L M)).eval with
       | ok u => exact ⟨u, (unitsLeft_iff L M u).mp h⟩
       | error e => exact absurd h (unitsLeft_ne_error L M e)
     rw [← hu] at fits
@@ -352,7 +352,7 @@ private theorem bound_bind {ι α β : Type} {l : Nat} {q : Query ι l α} {f : 
     (first : q.bounded x) (rest : ∀ a, (f a).bounded x) : (q >>= f).bounded x := ⟨first, fun a _ => rest a⟩
 
 private theorem positionReady_bounded {ι : Type} {l : Nat} {x : Inputs (Option ι)} {pfl : ι} {now start : UInt64}
-    (leg : ∀ (off : UInt64) (n : Nat), off.toNat + n ≤ 96 → 0 < n → Fits x (some pfl) (start + off) n)
+    (leg : ∀ (off : UInt64) (n : Nat), off.toNat + n ≤ 104 → 0 < n → Fits x (some pfl) (start + off) n)
     (mkt : ∀ (off : UInt64) (n : Nat), off.toNat + n ≤ Rec.Market.size.toNat → Fits x none off n) :
     (positionReady (l := l) pfl now start).bounded x := by
   unfold positionReady
@@ -377,12 +377,12 @@ private theorem placeReady_bounded {x : Inputs Unit} {now start : UInt64} {j : N
     (hs : start = Rec.Portfolio.placeOff (UInt64.ofNat j))
     (size : UInt64.ofNat (x.acct ()).data.size = Rec.Portfolio.accountSize) :
     (placeReady (l := 0) () now start).bounded x := by
-  have fit (off : UInt64) (n : Nat) (h : off.toNat + n ≤ 96) (pos : 0 < n) :
+  have fit (off : UInt64) (n : Nat) (h : off.toNat + n ≤ 104) (pos : 0 < n) :
       AccountRegion.fits (UInt64.ofNat (x.acct ()).data.size).toNat (start + off).toNat n := by
     rw [size]
     change (start + off).toNat + n ≤ _
     rw [placeOff hj hs (by omega)]
-    exact Nat.le_trans (by omega : _ ≤ 904) (by decide)
+    exact Nat.le_trans (by omega : _ ≤ 968) (by decide)
   refine bound_bind (fit _ _ (by decide) (by decide)) fun _ => bound_bind (fit _ _ (by decide) (by decide)) fun _ => ?_
   simp only [Query.branch]
   split

@@ -64,7 +64,7 @@ theorem paid_le_gain (r : Call op) (l : Rec.Leg) : r.paid l ≤ r.gain l := by
   · omega
   split <;> omega
 
-theorem flat_mm {l : Rec.Leg} {m : Rec.Market} (empty : l.rawBasis = 0) (bps : UInt64) : marginNeeded l m bps = 0 := by
+theorem flat_mm {l : Rec.Leg} {m : Rec.Market} (empty : l.qty = 0) (bps : UInt64) : marginNeeded l m bps = 0 := by
   rw [← margin_same (l := l) (m := m) (slot := 0) (.inl (congrArg UInt64.toNat empty))]
   exact ite_eq_left empty
 
@@ -72,8 +72,8 @@ theorem flat_mm {l : Rec.Leg} {m : Rec.Market} (empty : l.rawBasis = 0) (bps : U
 theorem record {r : Call op} {l : Rec.Leg} {q : Position} {v : Percolator.Core.Impl.PortfolioWalk.Written} {paidIn :
     Nat}
     {s : State} {seen : Percolator.Core.Impl.PortfolioWalk.Seen} {p : Percolator.Core.Impl.PortfolioWalk.Place}
-    {free : UInt64} (sm : Same r l) (place : p.side = l.side ∧ p.units = l.rawBasis)
-    (flat : l.side = SIDE_FLAT ↔ l.rawBasis = 0)
+    {free : UInt64} (sm : Same r l) (place : p.side = l.side ∧ p.units = l.qty)
+    (flat : l.side = SIDE_FLAT ↔ l.qty = 0)
     (b : BookedTo (at_ r l) q paidIn (lockOf r l))
     (w : Percolator.Core.Proofs.PortfolioWritten.Writes s seen p free false q v) :
     (r.Done l → written l v = noPosition) ∧ (¬ r.Done l → Now r l (written l v)) := by
@@ -425,7 +425,7 @@ theorem Table.back {r : Call op} {L A : List Rec.Leg} (t : Table r L A) {l' : Re
   exact ⟨L[i], t.perm.mem_iff.mp (List.getElem_mem hi), a, b, t.stays i hi ha a b⟩
 
 theorem Now.id {r : Call op} {l l' : Rec.Leg} (n : Now r l l') : l.marketId = l'.marketId ∧ l.market = l'.market ∧
-    l.side = l'.side ∧ l.rawBasis = l'.rawBasis := by
+    l.side = l'.side ∧ l.qty = l'.qty := by
   rw [n.same]
   exact ⟨rfl, rfl, rfl, rfl⟩
 

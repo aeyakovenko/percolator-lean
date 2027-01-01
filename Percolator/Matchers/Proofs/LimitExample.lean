@@ -293,7 +293,7 @@ theorem someQuote : Audit.SomeQuote := by
     simp only [link, ite_true, slot, Audit.set, other, ite_false, removed, none_]
     rw [was k small]
     decide +kernel
-  have can : CanAnswer quoteCall.c.slot (Place.order (Request.readBytes placeData))
+  have can : CanAnswer quoteCall.clock (Place.order (Request.readBytes placeData))
       (MatcherRequest.row quoteData 0) 1000000 := by
     unfold CanAnswer
     refine ⟨by decide +kernel, by decide +kernel, by decide +kernel, Or.inl (by decide +kernel),
@@ -303,7 +303,7 @@ theorem someQuote : Audit.SomeQuote := by
     unfold Price
     rw [ite_eq_left (by decide +kernel)]
     exact ⟨by decide +kernel, by decide +kernel⟩
-  have only_ : ∀ p, CanAnswer quoteCall.c.slot (Place.order (Request.readBytes placeData))
+  have only_ : ∀ p, CanAnswer quoteCall.clock (Place.order (Request.readBytes placeData))
       (MatcherRequest.row quoteData 0) p → p = 1000000 := by
     intro p other
     have price := other.2.2.2.2.2.2.2.2.1
@@ -327,7 +327,7 @@ theorem someQuote : Audit.SomeQuote := by
       change CallerIs sysvarAcct.data percolator dex portfolio book
       unfold CallerIs
       decide +kernel
-    · refine ⟨[⟨1000000, 300⟩], filled quoteCall.c.slot (view quoteCall.book.old.data).order 0 300, ?_⟩
+    · refine ⟨[⟨1000000, 300⟩], filled quoteCall.clock.slot (view quoteCall.book.old.data).order 0 300, ?_⟩
       rw [rows]
       refine ⟨_, ⟨by decide +kernel, by decide +kernel, by decide +kernel, 0, by decide, ?_, ?_, ?_,
         by decide, rfl⟩, rfl⟩

@@ -23,7 +23,7 @@ def emptied : World := { halted with
     market := marketOf 1 [(280, 1650000), (288, 1022), (296, 2 ^ 62), (304, 2 ^ 62 + 16500000000),
       (312, 2 ^ 62 - 16500000000), (336, 1000000000), (352, 1), (360, 650000000), (368, 1600000000), (392, 59000000),
       (400, 2000000), (440, 1001)]
-    bob := ⟨program, 10000000, words 904 [(0, 5625366096), (8, 10), (40, 29)]⟩ }
+    bob := ⟨program, 10000000, words 968 [(0, 5625366096), (8, 10), (40, 29)]⟩ }
 
 theorem to_halted : Leads (climbed 1022 1020 1586873) (priceMetas .one) [priceKey] (priceData 1650000)
     (climbed 1022 (UInt64.toNat 1022) 1650000) := by climbs
@@ -38,14 +38,14 @@ theorem emptied_words : (Settling.walk .close).eval (seenBy .close halted .two) 
     (market, [(360, 650000000), (368, 1600000000), (376, 0), (384, 0), (0, 1407374884900981581), (456, 0), (392, 59000000),
       (352, 1), (328, 0), (344, 0), (320, 0)]),
     (bob, [(192, 0), (200, 0), (208, 0), (216, 0), (224, 0), (136, 0), (144, 0), (152, 0), (160, 0), (168, 0),
-      (176, 0), (184, 0), (192, 0), (200, 0), (208, 0), (216, 0), (224, 0),
+      (176, 0), (184, 0), (192, 0), (200, 0), (208, 0), (216, 0), (224, 0), (232, 0),
       (0, 5625366096), (104, 0), (112, 0), (120, 0), (128, 0)])] :=
   (settle_pieces .close halted .two (cash := 109000000) (s := ⟨109000000, 150000000, 0, 1022⟩)
     (s' := ⟨109000000, 150000000, 0, 1022⟩) (g := ⟨0, 150000000, 1, 1022⟩)
     (av := [(360, 650000000), (368, 1600000000), (376, 0), (384, 0), (0, 1407374884900981581), (456, 0), (392, 59000000),
       (352, 1), (328, 0), (344, 0), (320, 0)])
     (rv := [(56, 0), (64, 0), (72, 0), (80, 0), (88, 0), (0, 0), (8, 0), (16, 0), (24, 0), (32, 0), (40, 0), (48, 0),
-      (56, 0), (64, 0), (72, 0), (80, 0), (88, 0)])
+      (56, 0), (64, 0), (72, 0), (80, 0), (88, 0), (96, 0)])
     (sums := [0, 0, 0])
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)).trans
@@ -71,7 +71,7 @@ theorem noContractsLeft : Reached Percolator.Core.program dep (chain emptied) �
     MarketOf (chain emptied) program dex market ∧
     let m := marketAt (chain emptied) market
     m.status = STATUS_ACTIVE ∧ Young (chain emptied) m ∧ m.oiLong = 0 ∧ m.oiShort = 0 ∧
-    m.rawBasisLong = 1000000000 ∧ m.rawBasisShort = 0 ∧ m.bankruptcyBuffer = 59000000 := by
+    m.holdersLong = 1000000000 ∧ m.holdersShort = 0 ∧ m.bankruptcyBuffer = 59000000 := by
   refine ⟨goes_emptied.reached, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · unfold DexOf
     decide +kernel

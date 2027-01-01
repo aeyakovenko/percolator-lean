@@ -96,7 +96,7 @@ theorem sum_swap {f g : Rec.Leg → Nat} : ∀ {ls : List Rec.Leg} {l : Rec.Leg}
 /-! ### Every position has room -/
 
 theorem units_inside (g : Good r vault) {l : Rec.Leg} (m : l ∈ r.mine) :
-    l.rawBasis.toNat ≤ (sideUnits l (r.m l)).toNat ∧ (l.side ≠ SIDE_FLAT → 0 < (r.m l).activeLegs.toNat) := by
+    l.qty.toNat ≤ (sideUnits l (r.m l)).toNat ∧ (l.side ≠ SIDE_FLAT → 0 < (r.m l).activeLegs.toNat) := by
   obtain ⟨isM, -, -, sides, flat, -⟩ := (g.sane.2.1 _ g.isP).2.2.2 l m
   obtain ⟨long, short, -, some⟩ := g.sane.1 [r.portfolio.key] (by simp) (by simpa using g.isP) l.market isM
   have inside : l ∈ (positions r.c r.portfolio.key).filter (·.market = l.market) :=

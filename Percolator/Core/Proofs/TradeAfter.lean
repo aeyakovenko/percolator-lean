@@ -115,7 +115,7 @@ theorem run_fine {f : Offer} {r : Result} (ok : f.run.eval = .ok r) (sound : Sou
 /-! ### The sums over the records -/
 
 theorem sum_ok {n : Nat} {a : Fin n} {d : ByteArray} {off : Nat} {f : Rec.Leg → UInt64} {v : UInt64}
-    (reads : ∀ j, byteArrayReadU64 d (136 + j * 96 + off) = f (positionIn d j))
+    (reads : ∀ j, byteArrayReadU64 d (136 + j * 104 + off) = f (positionIn d j))
     (ok : OfferCall.sumOf (holdings a) d off = .ok v) : v.toNat = sumRec f d := by
   unfold OfferCall.sumOf at ok
   have same : ((List.range (holdings a).count.toNat).map fun j =>

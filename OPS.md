@@ -21,12 +21,12 @@ holds old and new code side by side, so it gets no number.
 | BufferPools | 9 of 9 | 998 | 1,199 |
 | Governance | 10 of 10 | 828 | 723 |
 | Incentives | 14 of 14 | 1,752 | 1,371 |
-| Reward | 6 of 6 | 1,189 | 1,321 |
+| Reward | 6 of 6 | 1,189 | 1,332 |
 | OracleAdapter, EwmaOracle | 5 of 5 | 2,029 | 1,295 |
 | PropAmm, LimitBook | 10 of 10 | 2,042 | 1,229 |
-| **All finished** | | **11,012** | **11,482** |
+| **All finished** | | **11,012** | **11,493** |
 
-For comparison, their proofs, which nobody has to read: 192,570 lines.
+For comparison, their proofs, which nobody has to read: 192,634 lines.
 <!-- end lines -->
 
 ## The operations

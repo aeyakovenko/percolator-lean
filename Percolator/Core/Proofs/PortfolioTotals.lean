@@ -250,7 +250,7 @@ theorem index_side (r : Call op) (l : Rec.Leg) : (at_ r l).side.k =
     if l.side = SIDE_FLAT then l.entryK else index (r.m l) l.side := rfl
 
 theorem margin_moved {l l' : Rec.Leg} {m m' : Rec.Market} (moved : OnlyMoneyMoved m m') (side : l.side = l'.side)
-    (units : l.rawBasis = l'.rawBasis) :
+    (units : l.qty = l'.qty) :
     mm l' m' = mm l m ∧ im l' m' = im l m ∧ index m' l'.side = index m l.side := by
   rw [moved]
   unfold mm im marginNeeded contractsUp sideContracts sideUnits

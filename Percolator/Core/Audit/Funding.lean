@@ -24,13 +24,14 @@ A market that winds down gets no price update any more: what is not charged yet 
 The most that funding can cost over any time, with whatever trades and updates: `Headline` 4j,
 `FundingUnderTheCap`.
 
-WARNING: funding that is not yet charged is paid by whoever holds when a price update charges it, not by who held while
-the premium stood. Who closes before the update pays nothing. Who opens before it pays for slots before they opened:
-at most what the cap charges in 720,000 slots plus as many slots as the last price is old. The cap here is the funding
-cap or `maxMoveBps`, whichever is less, and the price is at most `maxStaleness` slots old where somebody opens. With a
-cap of 5 bps and a `maxStaleness` of 9,000 slots that is $50.60 on a position of $10,000. It takes a long time in which
-no price update came, or every update moved the price as far as it may. Without that, what waits is the premium of the
-slots since the last price: with the same cap, at most $0.63 at the oldest price.
+WARNING: funding that is not yet charged is paid by whoever holds when a price update charges it, not by who held
+while the premium stood. Who closes before the update pays nothing. Who opens before it pays for slots before they
+opened: at most what the cap charges in 720,000 slots plus as many slots as the last price is old, valued at the price
+of the update. The cap here is the funding cap or `maxMoveBps`, whichever is less, and the price is at most
+`maxStaleness` slots old where somebody opens. With a cap of 5 bps and a `maxStaleness` of 9,000 slots that is at most
+$50.63 on a position of $10,000. It takes a long time in which no price update came, or every update moved the price
+as far as it may. Without that, what waits is the premium of the slots since the last price: with the same cap $0.02
+on $10,000 for each 288 slots since that price, at most $0.63 at the oldest price.
 
 WARNING: somebody can move the premium by trading with themself. Only the trading fee deters it, and whoever receives
 the fees pays nothing. Look at who that is, at the cap and at the fade (`CreateMarket`, "Before you use somebody's

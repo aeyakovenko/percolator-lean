@@ -343,9 +343,9 @@ theorem side_of {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (isP 
     let l := Proofs.TradeRead.legAt c p k
     let m := marketAt c k
     ((q : Int) ≤ -position c p k → l.side = SIDE_SHORT ∧
-      q ≤ TradeSides.worth m.rawBasisShort.toNat m.oiShort.toNat l.rawBasis.toNat) ∧
+      q ≤ TradeSides.worth m.holdersShort.toNat m.oiShort.toNat l.qty.toNat) ∧
     ((q : Int) ≤ position c p k → l.side = SIDE_LONG ∧
-      q ≤ TradeSides.worth m.rawBasisLong.toNat m.oiLong.toNat l.rawBasis.toNat) := by
+      q ≤ TradeSides.worth m.holdersLong.toNat m.oiLong.toNat l.qty.toNat) := by
   intro l m
   have is : position c p k = if l.side = SIDE_LONG then (contracts l m : Int)
       else if l.side = SIDE_SHORT then -(contracts l m : Int) else 0 := by
@@ -363,7 +363,7 @@ theorem side_of {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (isP 
     by_cases short : l.side = SIDE_SHORT
     · rw [ite_eq_left short] at h
       refine ⟨short, ?_⟩
-      have e : contracts l m = TradeSides.worth m.rawBasisShort.toNat m.oiShort.toNat l.rawBasis.toNat := by
+      have e : contracts l m = TradeSides.worth m.holdersShort.toNat m.oiShort.toNat l.qty.toNat := by
         unfold contracts sideUnits sideContracts TradeSides.worth
         rw [short]
         simp only [le, show (SIDE_SHORT == SIDE_LONG) = false by decide, Bool.false_eq_true, ite_false]
@@ -375,7 +375,7 @@ theorem side_of {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (isP 
     by_cases long : l.side = SIDE_LONG
     · rw [ite_eq_left long] at h
       refine ⟨long, ?_⟩
-      have e : contracts l m = TradeSides.worth m.rawBasisLong.toNat m.oiLong.toNat l.rawBasis.toNat := by
+      have e : contracts l m = TradeSides.worth m.holdersLong.toNat m.oiLong.toNat l.qty.toNat := by
         unfold contracts sideUnits sideContracts TradeSides.worth
         rw [long]
         simp only [le, show (SIDE_LONG == SIDE_LONG) = true by decide, ite_true]
@@ -418,15 +418,15 @@ theorem reducing_passes {c : Chain} {pid dex a b vault : Pubkey} {fills : List F
     Proofs.TradeRead.two_inside (k := f.market) sane first second two (markets f hf).1
   have small (f : Fill) (hf : f ∈ fills) : f.qty < 2 ^ 64 := by
     have le := (buys f hf).2
-    have : TradeSides.worth (f.m c).rawBasisShort.toNat (f.m c).oiShort.toNat
-        (Proofs.TradeRead.legAt c f.buyer f.market).rawBasis.toNat < 2 ^ 64 := by
+    have : TradeSides.worth (f.m c).holdersShort.toNat (f.m c).oiShort.toNat
+        (Proofs.TradeRead.legAt c f.buyer f.market).qty.toNat < 2 ^ 64 := by
       have cut := (sane.limits _ (markets f hf).1).2.2.2.2.1
-      have raw := (Proofs.TradeRead.legAt c f.buyer f.market).rawBasis.toNat_lt
+      have raw := (Proofs.TradeRead.legAt c f.buyer f.market).qty.toNat_lt
       unfold TradeSides.worth
       split
       · exact raw
       · refine Nat.lt_of_le_of_lt (Nat.div_le_of_le_mul ?_) raw
-        rw [Nat.mul_comm (f.m c).rawBasisShort.toNat]
+        rw [Nat.mul_comm (f.m c).holdersShort.toNat]
         exact Nat.mul_le_mul_left _ (UInt64.le_iff_toNat_le.mp cut)
     exact Nat.lt_of_le_of_lt le this
   have header (f : Fill) (hf : f ∈ fills) : Header c f := by
@@ -465,13 +465,13 @@ theorem reducing_passes {c : Chain} {pid dex a b vault : Pubkey} {fills : List F
       exact h
     have le (x y : UInt64) (h : x.toNat ≤ y.toNat) : x ≤ y := UInt64.le_iff_toNat_le.mpr h
     have short (l : Rec.Leg) (h : l.side = SIDE_SHORT) : (Proofs.TradeRead.holding l).long = 0 ∧
-        (Proofs.TradeRead.holding l).short = l.rawBasis := by
+        (Proofs.TradeRead.holding l).short = l.qty := by
       unfold Proofs.TradeRead.holding
       rw [h]
       dsimp only
       exact ⟨ite_eq_right (show ¬ SIDE_SHORT = SIDE_LONG by decide), ite_eq_left rfl⟩
     have long (l : Rec.Leg) (h : l.side = SIDE_LONG) : (Proofs.TradeRead.holding l).short = 0 ∧
-        (Proofs.TradeRead.holding l).long = l.rawBasis := by
+        (Proofs.TradeRead.holding l).long = l.qty := by
       unfold Proofs.TradeRead.holding
       rw [h]
       dsimp only

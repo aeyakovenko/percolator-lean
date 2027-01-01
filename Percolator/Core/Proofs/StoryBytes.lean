@@ -113,7 +113,8 @@ theorem same_market (sizeA : a.size = Rec.Market.size.toNat) (sizeB : b.size = R
   rw [sizeB]
   simp only [Rec.Market.readBytes, Rec.Market.mk.injEq] at same
   obtain ⟨h1, h2, h3, h4, k1, k2, k3, k4, k5, k6, w1, w2, w3, w4, w5, w6, w7, w8, w9, v1, v2, v3, v4, v5, v6, v7, v8,
-    v9, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, u13, u14, u15⟩ := same
+    v9, u1, u2, u3, u4, u5, u6, u7, u8, u9, u10, u11, u12, u13, u14, u15, u16,
+    u17, u18⟩ := same
   have head := (((((same32 marker).join (same8 h1)).join (same8 h2)).join (same16 h3)).join (same64 h4))
   have keys := ((((((head.join (sameKey k1)).join (sameKey k2)).join (sameKey k3)).join (sameKey k4)).join
     (sameKey k5)).join (sameKey k6))
@@ -124,14 +125,15 @@ theorem same_market (sizeA : a.size = Rec.Market.size.toNat) (sizeB : b.size = R
   exact ((((((((sides.join (same64 u1)).join (same64 u2)).join (same64 u3)).join (same64 u4)).join
     (same64 u5)).join (same64 u6)).join (same64 u7)).join (same64 u8)).join (same64 u9) |>.join (same64 u10)
     |>.join (same64 u11) |>.join (same64 u12) |>.join (same64 u13) |>.join (same64 u14) |>.join (same64 u15)
+    |>.join (same64 u16) |>.join (same64 u17) |>.join (same64 u18)
 
-theorem same_place (j : Nat) (same : positionIn a j = positionIn b j) : SameAt a b (136 + j * 96) 96 := by
+theorem same_place (j : Nat) (same : positionIn a j = positionIn b j) : SameAt a b (136 + j * 104) 104 := by
   rw [Words.positionIn_eq, Words.positionIn_eq] at same
   simp only [Words.legFrom, Rec.Leg.mk.injEq] at same
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩ := same
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩ := same
   exact (((((((((((same8 h1).join (same8 h2)).join (same16 h3)).join (same32 h4)).join (same64 h5)).join
     (sameKey h6)).join (same64 h7)).join (same64 h8)).join (same64 h9)).join (same64 h10)).join (same64 h11)).join
-    (same64 h12)
+    (same64 h12) |>.join (same64 h13)
 
 theorem same_portfolio (sizeA : a.size = Rec.Portfolio.accountSize.toNat)
     (sizeB : b.size = Rec.Portfolio.accountSize.toNat) (marker : byteArrayReadU32 a 0 = byteArrayReadU32 b 0)
@@ -240,10 +242,10 @@ def legAt (o : Nat) : Rec.Leg :=
   let w := wordOf size at_
   ⟨r o, r (o + 1), (r (o + 2)).toUInt16 ||| ((r (o + 3)).toUInt16 <<< 8), half r (o + 4), w (o + 8),
     ⟨w (o + 16), w (o + 24), w (o + 32), w (o + 40)⟩, w (o + 48), w (o + 56), w (o + 64), w (o + 72), w (o + 80),
-    w (o + 88)⟩
+    w (o + 88), w (o + 96)⟩
 
 /-- About the function: the stages read `(List.range 8).map (positionIn _)`. -/
-theorem read_place : positionIn (words size at_) = fun j => legAt size at_ (136 + j * 96) := by
+theorem read_place : positionIn (words size at_) = fun j => legAt size at_ (136 + j * 104) := by
   funext j
   rw [Words.positionIn_eq]
   simp only [Words.legFrom, legAt, byteArrayReadPubkey, byteArrayReadU16, read_half, read_word, read_byte,

@@ -41,10 +41,10 @@ theorem bounded (now : UInt64) : (closeEmptiedBase now).toUpdateN.Bounded := by
   refine (closeEmptiedBase now).toVerifiedHandlerN.bounded (fun p hp => ?_) (fun x _ sat _ => ?_)
   · simp only [closeEmptiedBase, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
-    · exact ⟨trivial, show 0 + 4 ≤ 904 by decide⟩
+    · exact ⟨trivial, show 0 + 4 ≤ 968 by decide⟩
     · exact ⟨trivial, trivial⟩
-  · have held : UInt64.ofNat (x.acct CloseEmptied.pfl).data.size = 904 :=
-      (sat _ (List.Mem.head _)).exactSize 904 rfl
+  · have held : UInt64.ofNat (x.acct CloseEmptied.pfl).data.size = 968 :=
+      (sat _ (List.Mem.head _)).exactSize 968 rfl
     simp only [closeEmptiedBase, noPlaceTaken]
     repeat' first
       | exact trivial
@@ -172,7 +172,7 @@ theorem money (d : Call) (ok : d.ok) (dex vault : Pubkey) (apart : vault ≠ d.p
     Proofs.MoneyBooked d.pid dex vault [d.pfl.key] d.c d.after := by
   obtain ⟨shut, paid, -, only⟩ := closed d ok
   obtain ⟨-, -, -, -, -, record, -, capital, locked, -⟩ := onlyIf d ok
-  have size : (d.c.acctOrEmpty d.pfl.key).data.size = 904 := record.2.2.1
+  have size : (d.c.acctOrEmpty d.pfl.key).data.size = 968 := record.2.2.1
   refine OwnerOps.balanced_close d ok only paid shut.2.1 shut.2.2 (fun dex => ?_) dex vault apart
   have m : ¬ MarketOf d.c d.pid dex d.pfl.key := fun h => by
     have := h.2.1

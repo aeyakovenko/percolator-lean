@@ -85,13 +85,13 @@ theorem nothing_asked {c : Chain} {pid dex k : Pubkey} (sane : Sane c pid dex)
     exact ite_eq_right (flat ▸ open_)
   have limits := (sane.2.2.1 k is).1
   obtain ⟨-, -, -, oiLong, oiShort, -⟩ := limits
-  have rawLong : (marketAt c k).rawBasisLong.toNat = 0 := long.symm.trans (none SIDE_LONG (by decide))
-  have rawShort : (marketAt c k).rawBasisShort.toNat = 0 := short.symm.trans (none SIDE_SHORT (by decide))
+  have rawLong : (marketAt c k).holdersLong.toNat = 0 := long.symm.trans (none SIDE_LONG (by decide))
+  have rawShort : (marketAt c k).holdersShort.toNat = 0 := short.symm.trans (none SIDE_SHORT (by decide))
   have a : (marketAt c k).oiLong.toNat = 0 := by have := UInt64.le_iff_toNat_le.mp oiLong; omega
   have b : (marketAt c k).oiShort.toNat = 0 := by have := UInt64.le_iff_toNat_le.mp oiShort; omega
   have cleared : ¬ Uncleared (marketAt c k) := by
-    have l : (marketAt c k).rawBasisLong = 0 := UInt64.toNat_inj.mp rawLong
-    have s : (marketAt c k).rawBasisShort = 0 := UInt64.toNat_inj.mp rawShort
+    have l : (marketAt c k).holdersLong = 0 := UInt64.toNat_inj.mp rawLong
+    have s : (marketAt c k).holdersShort = 0 := UInt64.toNat_inj.mp rawShort
     simp [Uncleared, l, s]
   simp [bankruptcyBufferAsks, cleared, openWorth, a, b, Audit.divUp]
 

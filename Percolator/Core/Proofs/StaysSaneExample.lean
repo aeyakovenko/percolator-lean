@@ -97,8 +97,8 @@ theorem rich_of {k : Pubkey} {n : Nat} (h : ((chain t).acctOrEmpty k).data.size 
 
 theorem sane (t : UInt8) (t12 : t = 12 ∨ t = 11) : Sane (chain t) (key 1) (key 10) := by
   have sums : let m := marketAt (chain t) (key 11)
-      heldIn (chain t) [key 12] (key 11) (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-      heldIn (chain t) [key 12] (key 11) (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+      heldIn (chain t) [key 12] (key 11) (Positions.units SIDE_LONG) ≤ m.holdersLong.toNat ∧
+      heldIn (chain t) [key 12] (key 11) (Positions.units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
       heldIn (chain t) [key 12] (key 11) (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
       heldIn (chain t) [key 12] (key 11) (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
     fast!
@@ -108,7 +108,7 @@ theorem sane (t : UInt8) (t12 : t = 12 ∨ t = 11) : Sane (chain t) (key 1) (key
   have one : positions (chain t) (key 12) = [positionIn ((chain t).acctOrEmpty (key 12)).data 0] := by fast!
   have leg : let l := positionIn ((chain t).acctOrEmpty (key 12)).data 0
       l.market = key 11 ∧ l.marketId = (marketAt (chain t) (key 11)).marketId ∧ l.side = SIDE_LONG ∧
-      l.rawBasis = 1 ∧ (marketAt (chain t) (key 11)).status ≠ STATUS_RESOLVED := by fast!
+      l.qty = 1 ∧ (marketAt (chain t) (key 11)).status ≠ STATUS_RESOLVED := by fast!
   have small : let l := positionIn ((chain t).acctOrEmpty (key 12)).data 0
       l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by fast!
   have limits : Limits (marketAt (chain t) (key 11)) := by
@@ -140,7 +140,7 @@ theorem sane (t : UInt8) (t12 : t = 12 ∨ t = 11) : Sane (chain t) (key 1) (key
   · rcases hk with ⟨-, hk⟩ | hk | hk
     · exact rich_of (n := 79) hk.2.1
     · exact rich_of (n := Rec.Market.size.toNat - 1) hk.2.1
-    · exact rich_of (n := 903) hk.2.1
+    · exact rich_of (n := 967) hk.2.1
 
 /-- With 12 tokens the vault covers all that is recorded. -/
 theorem covered : Sane (chain 12) (key 1) (key 10) ∧ VaultCovers (chain 12) (key 1) (key 10) (key 13) := by

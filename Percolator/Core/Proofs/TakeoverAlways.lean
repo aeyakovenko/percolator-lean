@@ -209,7 +209,7 @@ theorem neverRefused {h : Hit} {vault : Pubkey} (sane : Sane h.before h.pid h.de
     priced (UInt64.toNat_inj.mp e))
   obtain ⟨sc, su⟩ := side_of tx some h.m
   have units := units_of tx
-  have raw : h.x.rawBasis ≠ 0 := fun e => some (tx.empty.mpr e)
+  have raw : h.x.qty ≠ 0 := fun e => some (tx.empty.mpr e)
   change Numbers (termsOf h.m) (bookOf h.m) _ at n
   rw [ex] at n holds ⊢
   rw [ey]

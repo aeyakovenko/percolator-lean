@@ -54,14 +54,14 @@ theorem broken_words : (Settling.walk .close).eval (seenBy .close lent .two) len
     (market, [(360, 0), (368, 1595178000), (376, 0), (384, 4822000), (0, 1407374889195948877), (456, 1022), (392, 0), (352, 1),
       (328, 0), (344, 0), (320, 1000000000)]),
     (bob, [(192, 0), (200, 0), (208, 0), (216, 0), (224, 0), (136, 0), (144, 0), (152, 0), (160, 0), (168, 0),
-      (176, 0), (184, 0), (192, 0), (200, 0), (208, 0), (216, 0), (224, 0),
+      (176, 0), (184, 0), (192, 0), (200, 0), (208, 0), (216, 0), (224, 0), (232, 0),
       (0, 5625366096), (104, 0), (112, 0), (120, 0), (128, 0)])] :=
   (settle_pieces .close lent .two (cash := 109000000) (s := ⟨109000000, 213822000, 0, 1022⟩)
     (s' := ⟨109000000, 213822000, 0, 1022⟩) (g := ⟨0, 213822000, 1, 1022⟩)
     (av := [(360, 0), (368, 1595178000), (376, 0), (384, 4822000), (0, 1407374889195948877), (456, 1022), (392, 0), (352, 1),
       (328, 0), (344, 0), (320, 1000000000)])
     (rv := [(56, 0), (64, 0), (72, 0), (80, 0), (88, 0), (0, 0), (8, 0), (16, 0), (24, 0), (32, 0), (40, 0), (48, 0),
-      (56, 0), (64, 0), (72, 0), (80, 0), (88, 0)])
+      (56, 0), (64, 0), (72, 0), (80, 0), (88, 0), (96, 0)])
     (sums := [0, 0, 0])
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
     (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)).trans
@@ -192,7 +192,7 @@ theorem clear_facts : ∃ n, Proofs.ClearPosition.Facts clearCall 0 annLast n :=
   exact ⟨n, f⟩
 
 /-- Without units on the long side, and without positions. -/
-def noLongs (m : Rec.Market) : Rec.Market := { m with oiLong := 0, rawBasisLong := 0, activeLegs := 0 }
+def noLongs (m : Rec.Market) : Rec.Market := { m with oiLong := 0, holdersLong := 0, activeLegs := 0 }
 
 theorem cleared_market_is : noLongs (Rec.Market.readBytes broken.market.data) =
     Rec.Market.readBytes cleared.market.data := by

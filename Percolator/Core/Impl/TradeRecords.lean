@@ -61,7 +61,7 @@ structure Top (σ : Type) where
 
 /-! ### The records on chain -/
 
-/-- Each portfolio has a table of 8 positions of 96 bytes. -/
+/-- Each portfolio has a table of 8 positions of 104 bytes. -/
 def holdings {n : Nat} (account : Fin n) : Table n :=
   { acc := account, first := Rec.Portfolio.size, size := Rec.Leg.size, count := MAX_LEGS, used := Rec.Leg.activeOff,
     id := Rec.Leg.marketIdOff, key := Rec.Leg.marketOff, accId := Rec.Market.marketIdOff }
@@ -74,9 +74,9 @@ structure MarketAsk where
 
 def marketAsk : View (Rec.Market.size.toNat) MarketAsk := do
   let long : Settle.Side := ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff,
-    ← View.u64 Rec.Market.rawBasisLongOff⟩
+    ← View.u64 Rec.Market.holdersLongOff⟩
   let short : Settle.Side := ⟨← View.u64 Rec.Market.kShortOff, ← View.u64 Rec.Market.oiShortOff,
-    ← View.u64 Rec.Market.rawBasisShortOff⟩
+    ← View.u64 Rec.Market.holdersShortOff⟩
   return ⟨← View.u64 Rec.Market.marketIdOff, long, short, ← View.u64 Rec.Market.realizedPoolOff,
     ← View.u64 Rec.Market.crossMarginBufferOff, ← View.u64 Rec.Market.totalPosPnlOff,
     ← View.u64 Rec.Market.crossMarginLentOff, ← View.u64 Rec.Market.markPriceOff,
@@ -90,8 +90,8 @@ structure Market where
   (mark imBps mmBps minMargin word0 feeBps maxContracts maxMoveBps fundingCfg lastSlot premiumSlot fundingOwed : UInt64)
 
 def market : View (Rec.Market.size.toNat) Market := do
-  return ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff, ← View.u64 Rec.Market.rawBasisLongOff,
-    ← View.u64 Rec.Market.kShortOff, ← View.u64 Rec.Market.oiShortOff, ← View.u64 Rec.Market.rawBasisShortOff,
+  return ⟨← View.u64 Rec.Market.kLongOff, ← View.u64 Rec.Market.oiLongOff, ← View.u64 Rec.Market.holdersLongOff,
+    ← View.u64 Rec.Market.kShortOff, ← View.u64 Rec.Market.oiShortOff, ← View.u64 Rec.Market.holdersShortOff,
     ← View.u64 Rec.Market.realizedPoolOff, ← View.u64 Rec.Market.crossMarginBufferOff,
     ← View.u64 Rec.Market.totalPosPnlOff, ← View.u64 Rec.Market.crossMarginLentOff,
     ← View.u64 Rec.Market.activeLegsOff, ← View.u64 Rec.Market.rewardAccruedOff,
@@ -107,8 +107,8 @@ def market : View (Rec.Market.size.toNat) Market := do
   let side := (word0 >>> 8) &&& 0xFF
   ⟨pick (side ^^^ 1) 0 units, pick (side ^^^ 2) 0 units, entryK, unpaid, mm, im, lock⟩
 
-def position : View 96 Position := do
-  return positionOf (← View.u64 Rec.Leg.activeOff) (← View.u64 Rec.Leg.rawBasisOff) (← View.u64 Rec.Leg.entryKOff)
+def position : View Rec.Leg.size.toNat Position := do
+  return positionOf (← View.u64 Rec.Leg.activeOff) (← View.u64 Rec.Leg.qtyOff) (← View.u64 Rec.Leg.entryKOff)
     (← View.u64 Rec.Leg.posPnlOff) (← View.u64 Rec.Leg.cachedMmOff) (← View.u64 Rec.Leg.cachedImOff)
     (← View.u64 Rec.Leg.lockedMmOff)
 
@@ -207,13 +207,13 @@ def tally (s : St) (v : Filled) : Scalar Stepped := do
 /-- A position record: in use, its side, the units and the numbers. -/
 @[inline] def positionWords (x : Position) : LeanSVM.Writes :=
   .put Rec.Leg.activeOff (1 + pick x.long 256 (pick x.short 512 0)) <|
-    .put Rec.Leg.rawBasisOff (x.long + x.short) <|
+    .put Rec.Leg.qtyOff (x.long + x.short) <|
   .put Rec.Leg.entryKOff x.entryK <| .put Rec.Leg.posPnlOff x.unpaid <| .put Rec.Leg.cachedMmOff x.mm <|
     .put Rec.Leg.cachedImOff x.im <| .put Rec.Leg.lockedMmOff x.lock .nil
 
 @[inline] def bookWords (m : Book) : LeanSVM.Writes :=
-  .put Rec.Market.oiLongOff m.long.contracts <| .put Rec.Market.rawBasisLongOff m.long.units <|
-    .put Rec.Market.oiShortOff m.short.contracts <| .put Rec.Market.rawBasisShortOff m.short.units <|
+  .put Rec.Market.oiLongOff m.long.contracts <| .put Rec.Market.holdersLongOff m.long.units <|
+    .put Rec.Market.oiShortOff m.short.contracts <| .put Rec.Market.holdersShortOff m.short.units <|
   .put Rec.Market.realizedPoolOff m.pool.cash <| .put Rec.Market.crossMarginBufferOff m.pool.crossMarginBuffer <|
     .put Rec.Market.totalPosPnlOff m.pool.owed <| .put Rec.Market.crossMarginLentOff m.pool.lent <|
   .put Rec.Market.activeLegsOff m.openLegs <| .put Rec.Market.rewardAccruedOff m.fees <|
@@ -222,8 +222,8 @@ def tally (s : St) (v : Filled) : Scalar Stepped := do
 
 /-! ### The end -/
 
-def held : View 96 Held := do
-  return ⟨← View.u64 Rec.Leg.lockedMmOff, ← View.u64 Rec.Leg.cachedMmOff, ← View.u64 Rec.Leg.rawBasisOff,
+def held : View Rec.Leg.size.toNat Held := do
+  return ⟨← View.u64 Rec.Leg.lockedMmOff, ← View.u64 Rec.Leg.cachedMmOff, ← View.u64 Rec.Leg.qtyOff,
     ← View.u64 Rec.Leg.posPnlOff⟩
 
 /-- The three words of a record that a portfolio's header sums. -/
@@ -241,7 +241,7 @@ def legSums : List Nat := [Rec.Leg.lockedMmOff.toNat, Rec.Leg.cachedMmOff.toNat,
 
 /-- Fill up the lock of one traded position from the free money (`TradeFill.topUp`). A record with nothing in it is
 erased. -/
-def topUp : TopUp 96 St Held (Top St) where
+def topUp : TopUp Rec.Leg.size.toNat St Held (Top St) where
   view := held
   compute maker s p := do
     let free := if maker then s.fM else s.fT
@@ -259,7 +259,7 @@ def topUp : TopUp 96 St Held (Top St) where
 
 /-- Both sides are settled, the locks are filled up, both are checked, and the header of each portfolio gets its free
 money and its three sums over the records. -/
-def atEnd : AtEnd 96 Read Held Unit St (Top St) Sums where
+def atEnd : AtEnd Rec.Leg.size.toNat Read Held Unit St (Top St) Sums where
   settle s a _ := do
     let t ← settled a.capT s.dT s.fT s.gT s.pT
     let m ← settled a.capM s.dM s.fM s.gM s.pM

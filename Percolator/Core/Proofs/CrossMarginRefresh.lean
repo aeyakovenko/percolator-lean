@@ -842,7 +842,7 @@ theorem call_index_preserved (r : Call IxOp.refreshLeg) {vault : Pubkey}
 theorem call_positions_stay_fwd_of (r : Call IxOp.refreshLeg) (none : ∀ l ∈ r.mine, ¬ r.Broke l)
     {L A : List Rec.Leg} (t : Proofs.PortfolioThen.Table r L A) :
     ∀ l ∈ sided r.c r.portfolio.key, ∃ l' ∈ positions r.after r.portfolio.key,
-      l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis := by
+      l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty := by
   intro l
   intro _
   have mem : l ∈ r.mine := by
@@ -865,7 +865,7 @@ theorem call_positions_stay_fwd_of (r : Call IxOp.refreshLeg) (none : ∀ l ∈ 
   simp_all only [not_false_eq_true]
   obtain ⟨left, right⟩ := h
   have fwd :
-    l.marketId = w.marketId ∧ l.market = w.market ∧ l.side = w.side ∧ l.rawBasis = w.rawBasis :=
+    l.marketId = w.marketId ∧ l.market = w.market ∧ l.side = w.side ∧ l.qty = w.qty :=
     PortfolioThen.Now.id right
   simp_all only
   obtain ⟨left_1, right_1⟩ := fwd
@@ -876,7 +876,7 @@ theorem call_positions_stay_fwd_of (r : Call IxOp.refreshLeg) (none : ∀ l ∈ 
 theorem call_positions_stay_bwd_of (r : Call IxOp.refreshLeg)
     {L A : List Rec.Leg} (t : Proofs.PortfolioThen.Table r L A) :
     ∀ l' ∈ positions r.after r.portfolio.key, ∃ l ∈ positions r.c r.portfolio.key,
-      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis := by
+      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty := by
   intro l'
   intro _
   have mem' : l' ∈ r.mine' := by
@@ -894,7 +894,7 @@ theorem call_positions_stay_bwd_of (r : Call IxOp.refreshLeg)
   obtain ⟨left_1, right⟩ := right
   obtain ⟨left_2, right⟩ := right
   have fwd :
-    w.marketId = l'.marketId ∧ w.market = l'.market ∧ w.side = l'.side ∧ w.rawBasis = l'.rawBasis :=
+    w.marketId = l'.marketId ∧ w.market = l'.market ∧ w.side = l'.side ∧ w.qty = l'.qty :=
     PortfolioThen.Now.id right
   obtain ⟨left_3, right_1⟩ := fwd
   obtain ⟨left_4, right_1⟩ := right_1
@@ -903,7 +903,7 @@ theorem call_positions_stay_bwd_of (r : Call IxOp.refreshLeg)
 
 theorem call_positions_stay_fwd (r : Call IxOp.refreshLeg) (happ : r.Happened) (none : ∀ l ∈ r.mine, ¬ r.Broke l) :
     ∀ l ∈ sided r.c r.portfolio.key, ∃ l' ∈ positions r.after r.portfolio.key,
-      l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis := by
+      l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty := by
   intro l
   intro _
   set_option tactic.hygienic false in cases h_case_2 : table_pair r happ
@@ -911,13 +911,13 @@ theorem call_positions_stay_fwd (r : Call IxOp.refreshLeg) (happ : r.Happened) (
   have fwd :
     ∃ (l' : Rec.Leg),
       l' ∈ positions (Attempt.after r) r.portfolio.key ∧
-        l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis :=
+        l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty :=
     call_positions_stay_fwd_of r none h l a
   simp_all only [Prod.exists]
 
 theorem call_positions_stay_bwd (r : Call IxOp.refreshLeg) (happ : r.Happened) :
     ∀ l' ∈ positions r.after r.portfolio.key, ∃ l ∈ positions r.c r.portfolio.key,
-      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis := by
+      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty := by
   intro l'
   intro _
   set_option tactic.hygienic false in cases h_case_6 : table_pair r happ
@@ -926,7 +926,7 @@ theorem call_positions_stay_bwd (r : Call IxOp.refreshLeg) (happ : r.Happened) :
     ∃ (l : Rec.Leg),
       l ∈ positions r.c r.portfolio.key ∧
         l.marketId = l'.marketId ∧
-          l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+          l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
     call_positions_stay_bwd_of r h l' a
   simp_all only [Prod.exists]
 
@@ -1335,7 +1335,7 @@ theorem call_canPay_preserved (r : Call IxOp.refreshLeg) {vault : Pubkey}
 theorem refreshCall_stay_bwd {c : Chain} {pid dex vault p : Pubkey} (h : Exit.Holder c pid dex vault p)
     (happ : (refreshCall h).Happened) :
     ∀ l' ∈ positions (refreshCall h).after p, ∃ l ∈ positions c p,
-      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis := by
+      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty := by
   intro l'
   intro _
   have p_eq : (refreshCall h).portfolio.key = p :=
@@ -1552,9 +1552,9 @@ theorem refresh_one {c : Chain} {pid dex vault p : Pubkey} (h : Exit.Holder c pi
       (∀ k, LossesFit c pid dex k → Lent.Owes c pid dex k → Lent.Owes c' pid dex k) ∧
       (∀ k, MarketOf c pid dex k → ∀ s, index (marketAt c' k) s = index (marketAt c k) s) ∧
       (∀ k, MarketOf c pid dex k → (marketAt c' k).status = (marketAt c k).status) ∧
-      (∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis) ∧
+      (∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty) ∧
       (∀ l' ∈ positions c' p, ∃ l ∈ positions c p, l.marketId = l'.marketId ∧ l.market = l'.market ∧
-        l.side = l'.side ∧ l.rawBasis = l'.rawBasis) ∧
+        l.side = l'.side ∧ l.qty = l'.qty) ∧
       (money c' p : Int) + ((positions c' p).map (·.posPnl.toNat)).sum =
         money c p + ((positions c p).map (·.posPnl.toNat)).sum + ((positions c p).map (result c)).sum := by
   have ok : (refreshCall h).ok :=
@@ -1635,7 +1635,7 @@ theorem refresh_one {c : Chain} {pid dex vault p : Pubkey} (h : Exit.Holder c pi
   have stay1 :
     ∀ l ∈ sided c p,
       ∃ l' ∈ positions (refreshCall h).after p,
-        l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis :=
+        l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty :=
     by
     intro l
     intro _
@@ -1649,7 +1649,7 @@ theorem refresh_one {c : Chain} {pid dex vault p : Pubkey} (h : Exit.Holder c pi
     ∀ l' ∈ positions (refreshCall h).after p,
       ∃ l ∈ positions c p,
         l.marketId = l'.marketId ∧
-          l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+          l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
     by
     intro l'
     intro _
@@ -1660,7 +1660,7 @@ theorem refresh_one {c : Chain} {pid dex vault p : Pubkey} (h : Exit.Holder c pi
       ∃ (l : Rec.Leg),
         l ∈ positions c p ∧
           l.marketId = l'.marketId ∧
-            l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+            l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
       refreshCall_stay_bwd h happ l' a
     simp_all only
   have worth :
@@ -1681,9 +1681,9 @@ theorem refresh_settled {c : Chain} {pid dex vault p : Pubkey} (h : Exit.Holder 
       (∀ l' ∈ positions c' p, l'.posPnl = 0) ∧ (money c' p : Int) = worthNow c p ∧
       (∀ k, MarketOf c pid dex k → ∀ s, index (marketAt c' k) s = index (marketAt c k) s) ∧
       (∀ k, MarketOf c pid dex k → CanPay (marketAt c k) → CanPay (marketAt c' k)) ∧
-      (∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis) ∧
+      (∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty) ∧
       (∀ l' ∈ positions c' p, ∃ l ∈ positions c p, l.marketId = l'.marketId ∧ l.market = l'.market ∧
-        l.side = l'.side ∧ l.rawBasis = l'.rawBasis) := by
+        l.side = l'.side ∧ l.qty = l'.qty) := by
   have pays : PaysOwnLosses c p :=
     by
     have fwd : PaysOwnLosses c p := settled_paysOwnLosses settled
@@ -1788,7 +1788,7 @@ theorem refresh_settled {c : Chain} {pid dex vault p : Pubkey} (h : Exit.Holder 
   have stay1 :
     ∀ l ∈ sided c p,
       ∃ l' ∈ positions (refreshCall h).after p,
-        l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis :=
+        l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty :=
     by
     intro l
     intro _
@@ -1806,7 +1806,7 @@ theorem refresh_settled {c : Chain} {pid dex vault p : Pubkey} (h : Exit.Holder 
     ∀ l' ∈ positions (refreshCall h).after p,
       ∃ l ∈ positions c p,
         l.marketId = l'.marketId ∧
-          l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+          l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
     by
     intro l'
     intro _
@@ -1821,7 +1821,7 @@ theorem refresh_settled {c : Chain} {pid dex vault p : Pubkey} (h : Exit.Holder 
       ∃ (l : Rec.Leg),
         l ∈ positions c p ∧
           l.marketId = l'.marketId ∧
-            l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+            l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
       refreshCall_stay_bwd h happ l' a
     simp_all only
   simp_all only [Int.cast_ofNat_Int, Int.add_zero]

@@ -345,21 +345,21 @@ theorem sides (d : Price) (fits : Fits d.step) (wins : Bool) (sign : if wins = t
     (owed : UInt64) (r : Impl.NewPrice.Moved) :
     let m := d.mkt.before
     (do
-      let long ← Impl.NewPrice.side wins (UInt64.ofNat d.step) m.oiLong m.rawBasisLong m.kLong m.remLong
-      let short ← Impl.NewPrice.side (!wins) (UInt64.ofNat d.step) m.oiShort m.rawBasisShort m.kShort m.remShort
+      let long ← Impl.NewPrice.side wins (UInt64.ofNat d.step) m.oiLong m.holdersLong m.kLong m.remLong
+      let short ← Impl.NewPrice.side (!wins) (UInt64.ofNat d.step) m.oiShort m.holdersShort m.kShort m.remShort
       Pure.pure (⟨long.1, short.1, long.2, short.2, owed⟩ : Impl.NewPrice.Moved) : Scalar _).eval = .ok r ↔
     (0 ≤ d.kLong ∧ 0 ≤ d.kShort ∧ Fits d.kLong.toNat ∧ Fits d.kShort.toNat) ∧
       r = ⟨UInt64.ofNat d.kLong.toNat, UInt64.ofNat d.kShort.toNat, UInt64.ofNat d.remLong.toNat,
         UInt64.ofNat d.remShort.toNat, owed⟩ := by
   intro m
-  have long : d.exact wins m.oiLong m.rawBasisLong m.kLong m.remLong = d.long := by
+  have long : d.exact wins m.oiLong m.holdersLong m.kLong m.remLong = d.long := by
     unfold Price.long
     cases wins
     · by_cases h : 0 ≤ d.gain
       · exact still d (by simp only [Bool.false_eq_true, ↓reduceIte] at sign; omega) _ _ _ _ _ _
       · rw [decide_eq_false h]
     · rw [decide_eq_true (show 0 ≤ d.gain by simpa only [↓reduceIte] using sign)]
-  have short : d.exact (!wins) m.oiShort m.rawBasisShort m.kShort m.remShort = d.short := by
+  have short : d.exact (!wins) m.oiShort m.holdersShort m.kShort m.remShort = d.short := by
     unfold Price.short
     cases wins
     · by_cases h : d.gain < 0

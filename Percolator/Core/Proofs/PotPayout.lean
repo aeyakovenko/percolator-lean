@@ -123,8 +123,8 @@ def backingOf : Pot → Rec.Market → Backing
       owed := if m.status == STATUS_RESOLVED then 0 else m.totalPosPnl, lent := m.crossMarginLent }
   | .bankruptcyBuffer, m => { mark := m.markPrice, longs := m.oiLong, shorts := m.oiShort,
                               stayBps := m.minBankruptcyBufferBps,
-                              uncleared := m.oiLong == 0 && m.rawBasisLong != 0 ||
-                                m.oiShort == 0 && m.rawBasisShort != 0 }
+                              uncleared := m.oiLong == 0 && m.holdersLong != 0 ||
+                                m.oiShort == 0 && m.holdersShort != 0 }
   | .reward, _ => {}
 
 /-- What a successful read returns. -/
@@ -172,7 +172,7 @@ theorem read_iff (pot : Pot) (now : UInt64) (x : Inputs (Fin 7)) (v : Seen) :
             Rec.Market.q.realizedPool,
         Rec.Market.q.crossMarginLent, bankruptcyBacked, Rec.Market.q.markPrice, Rec.Market.q.oiLong,
             Rec.Market.q.oiShort,
-        Rec.Market.q.minBankruptcyBufferBps, Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, backingOf, maxFront,
+        Rec.Market.q.minBankruptcyBufferBps, Rec.Market.q.holdersLong, Rec.Market.q.holdersShort, backingOf, maxFront,
         exists_eq_left', exists_and_left, exists_unit_ok, decide_eq_true_eq,
         Bool.not_eq_true', decide_eq_false_iff_not, bne_iff_ne, beq_iff_eq, seen, Pot.key, Pot.held,
         Pot.taken]
@@ -353,7 +353,7 @@ private theorem rule_iff (pot : Pot) (x : Inputs (Fin 7))
       rw [rest]
       omega
     have unc : (seen .bankruptcyBuffer x).backing.uncleared = decide (Uncleared m) := by
-      change (m.oiLong == 0 && m.rawBasisLong != 0 || m.oiShort == 0 && m.rawBasisShort != 0) = _
+      change (m.oiLong == 0 && m.holdersLong != 0 || m.oiShort == 0 && m.holdersShort != 0) = _
       unfold Uncleared
       rw [Bool.eq_iff_iff]
       simp

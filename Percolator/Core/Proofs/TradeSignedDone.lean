@@ -146,9 +146,9 @@ theorem kind_of {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : P
   refine ⟨side, flat, fun some => ?_⟩
   have sums := sane.1 [p] (by simp) (fun q hq => by rwa [List.mem_singleton.mp hq]) l.market isM
   have here : l ∈ (positions c p).filter (·.market = l.market) := List.mem_filter.mpr ⟨mem, by simp⟩
-  have part (s : UInt8) (side_ : l.side = s) : l.rawBasis.toNat ≤
+  have part (s : UInt8) (side_ : l.side = s) : l.qty.toNat ≤
       (((positions c p).filter (·.market = l.market)).map (Positions.units s)).sum := by
-    have one : Positions.units s l = l.rawBasis.toNat := by
+    have one : Positions.units s l = l.qty.toNat := by
       unfold Positions.units
       rw [ite_eq_left side_]
     exact one ▸ PortfolioMoney.le_sum (f := Positions.units s) here
@@ -893,9 +893,10 @@ theorem eightPlaces {t : Call} {x : Query.Inputs (Fin 5)} {done_ : List One} {p 
       exact List.mem_map_of_mem (P.inRest z hz)
   have traded : ∀ z ∈ done_, (marketAt t.c z.e.key).marketId ∈ S := fun z hz => by
     have here := mid.each ⟨z.e.key, idAt z.e, some (new z)⟩ (List.mem_map.mpr ⟨z, hz, rfl⟩)
-    obtain ⟨j, lt, is⟩ : ∃ j < 8, positionIn T₁ j = TradeRows.recordOf z.e.key (idAt z.e) (new z) := here
+    obtain ⟨j, lt, factor, is⟩ : ∃ j < 8, ∃ factor,
+        positionIn T₁ j = TradeRows.recordOf z.e.key (idAt z.e) (new z) factor := here
     rw [← P.idIs z.e (P.inRest z hz)]
-    exact placed _ j lt (by rw [is]; exact TradeRows.recordOf_used _ _ _) (by rw [is]; rfl)
+    exact placed _ j lt (by rw [is]; exact TradeRows.recordOf_used _ _ _ _) (by rw [is]; rfl)
   have inside : ∀ k ∈ U, (marketAt t.c k).marketId ∈ S := fun k mem => by
     by_cases isTraded : k ∈ t.fills.map (·.market)
     · rw [P.markets] at isTraded

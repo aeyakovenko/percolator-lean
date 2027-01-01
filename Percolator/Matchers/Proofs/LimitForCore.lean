@@ -13,6 +13,7 @@ band's far edge is kept. `one_row` says what "there is a fitting order" means fo
 set_option autoImplicit false
 
 namespace Percolator.LimitBook.Proofs
+open LeanSVM.Verify.Handler (ClockNow)
 open LeanSVM LeanSVM.Verify Percolator Percolator.LimitBook Percolator.LimitBook.Audit
 
 /-- **The account** is set up and ready: the book is one that the program made, can be written, and Percolator asks,
@@ -25,10 +26,10 @@ def SetUp (dep : Deployment) (d : Quoting) : Prop :=
 after the rows before it were filled (`Answers`). -/
 def CoreRequest (d : Quoting) : Prop :=
   1 ≤ d.count ∧ d.count ≤ 8 ∧ 16 + d.count * 48 ≤ d.ix.size ∧ (∀ a ∈ d.rows, a.bandBps ≤ BPS_DEN) ∧
-  ∃ quotes s', Answers d.c.slot (view d.book.old.data).order d.rows quotes s'
+  ∃ quotes s', Answers d.clock (view d.book.old.data).order d.rows quotes s'
 
 /-- Each row's quote is the price at which some order could answer it. -/
-theorem answered_row (now : UInt64) : ∀ (rows : List MatcherRow) (quotes : List LimitBook.Quote) (s s' : Orders),
+theorem answered_row (now : ClockNow) : ∀ (rows : List MatcherRow) (quotes : List LimitBook.Quote) (s s' : Orders),
     Answers now s rows quotes s' → ∀ (j : Nat) (a : MatcherRow) (q : LimitBook.Quote), rows[j]? = some a →
       quotes[j]? = some q → ∃ r : Order, CanAnswer now r a q.price.toNat
   | [], [], _, _, _, _, _, _, row, _ => nomatch row
@@ -66,7 +67,7 @@ theorem accepted (dep : Deployment) (d : Quoting) (ready : SetUp dep d) (asked :
     unfold Audit.Quoting.rows
     rw [List.getElem?_map, List.getElem?_range small]
     rfl
-  obtain ⟨_, can⟩ := answered_row d.c.slot d.rows quotes _ s' promised j _ _ row (told j small)
+  obtain ⟨_, can⟩ := answered_row d.clock d.rows quotes _ s' promised j _ _ row (told j small)
   obtain ⟨-, -, -, -, -, -, -, -, -, -, -, inBand, -⟩ := can
   unfold bps at inBand
   intro a price edge limit
@@ -78,7 +79,7 @@ and the rows of `r`. -/
 theorem takes_request (dep : Deployment) (d : Quoting) (ready : SetUp dep d) (r : MatcherRequest)
     (sent : d.ix = ⟨r.bytes.toArray⟩) (some_ : 1 ≤ r.asks.length) (few : r.asks.length ≤ 8)
     (bands : ∀ a ∈ r.asks, a.bandBps ≤ BPS_DEN)
-    (answers : ∃ quotes s', Answers d.c.slot (view d.book.old.data).order (r.asks.map (·.asRow)) quotes s') :
+    (answers : ∃ quotes s', Answers d.clock (view d.book.old.data).order (r.asks.map (·.asRow)) quotes s') :
     d.ok ∧ MatcherRequest.GoodAnswer d.book.new.data r.number r.asks.length
       (MatcherRequest.row ⟨r.bytes.toArray⟩) := by
   have count : d.count = r.asks.length := by
@@ -114,7 +115,7 @@ theorem least_nat (P : Nat → Prop) (some_ : ∃ n, P n) : ∃ n, P n ∧ ∀ m
 
 /-- **For one row, "a fitting order is there" is enough**: if some order of the book can answer the row, then the row
 has an answer (the best of them gives it). -/
-theorem one_row (now : UInt64) (s : Orders) (a : MatcherRow) (side : a.takerBuys ≤ 1) (qty : 0 < a.qty)
+theorem one_row (now : ClockNow) (s : Orders) (a : MatcherRow) (side : a.takerBuys ≤ 1) (qty : 0 < a.qty)
     (mark : 0 < a.mark) (fits : ∃ i < 8, ∃ p, CanAnswer now (s i) a p) :
     ∃ q s', Answers now s [a] [q] s' := by
   classical

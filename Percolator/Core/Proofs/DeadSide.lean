@@ -45,18 +45,18 @@ theorem empty_side_opens (s : Side) (adds : UInt64) (none : s.contracts = 0) (em
 theorem clearing_the_dead_side (r : Call) (l : Rec.Leg) (kept : OthersKeepTheirs r l)
     (active : r.m.status = STATUS_ACTIVE) :
     let long := l.side = SIDE_LONG
-    let units (m : Rec.Market) := if long then m.rawBasisLong else m.rawBasisShort
+    let units (m : Rec.Market) := if long then m.holdersLong else m.holdersShort
     let contracts (m : Rec.Market) := if long then m.oiLong else m.oiShort
     contracts r.m = 0 →
-      contracts r.m' = 0 ∧ (units r.m').toNat + l.rawBasis.toNat = (units r.m).toNat ∧
-        (l.rawBasis = units r.m → units r.m' = 0) := by
+      contracts r.m' = 0 ∧ (units r.m').toNat + l.qty.toNat = (units r.m).toNat ∧
+        (l.qty = units r.m → units r.m' = 0) := by
   intro long units contracts none
   have apart : STATUS_ACTIVE ≠ STATUS_WINDDOWN := by decide
   have gone : (if r.m.status = STATUS_WINDDOWN then Audit.Positions.contracts l r.m else 0) = 0 :=
     ite_eq_right fun w => apart (active.symm.trans w)
   obtain ⟨-, -, sides⟩ := kept
   rw [gone] at sides
-  have last (a b : UInt64) (h : a.toNat + l.rawBasis.toNat = b.toNat) : l.rawBasis = b → a = 0 := fun e => by
+  have last (a b : UInt64) (h : a.toNat + l.qty.toNat = b.toNat) : l.qty = b → a = 0 := fun e => by
     rw [e] at h
     exact UInt64.toNat_inj.mp (by simp; omega)
   by_cases s : l.side = SIDE_LONG
@@ -73,8 +73,8 @@ private theorem sum_zero : ∀ {l : List Nat}, (∀ n ∈ l, n = 0) → l.sum = 
 /-- Where the counts are exact, a side that nobody holds a position on has no units. -/
 theorem nobody_left_of {c : Chain} {pid dex k : Pubkey} (exact_ : ExactCounts c pid dex) (is : MarketOf c pid dex k)
     (side : UInt8) (none : ∀ p, PortfolioOf c pid dex p → ∀ l ∈ positions c p, l.market = k → l.side ≠ side) :
-    (side = SIDE_LONG → (marketAt c k).rawBasisLong = 0) ∧
-      (side = SIDE_SHORT → (marketAt c k).rawBasisShort = 0) := by
+    (side = SIDE_LONG → (marketAt c k).holdersLong = 0) ∧
+      (side = SIDE_SHORT → (marketAt c k).holdersShort = 0) := by
   obtain ⟨⟨ps, -, are, -, counted⟩, -⟩ := exact_
   obtain ⟨long, short, -⟩ := counted k is
   have zero : heldIn c ps k (units side) = 0 := by
@@ -95,8 +95,8 @@ theorem nobody_left_of {c : Chain} {pid dex k : Pubkey} (exact_ : ExactCounts c 
 theorem nobody_left {dep : Deployment} {c : Chain} (reached : Reached Percolator.Core.program dep c) {dex k : Pubkey}
     (is : MarketOf c dep.progId dex k) (side : UInt8)
     (none : ∀ p, PortfolioOf c dep.progId dex p → ∀ l ∈ positions c p, l.market = k → l.side ≠ side) :
-    (side = SIDE_LONG → (marketAt c k).rawBasisLong = 0) ∧
-      (side = SIDE_SHORT → (marketAt c k).rawBasisShort = 0) :=
+    (side = SIDE_LONG → (marketAt c k).holdersLong = 0) ∧
+      (side = SIDE_SHORT → (marketAt c k).holdersShort = 0) :=
   nobody_left_of (Proofs.Exact.reached_exact_of Proofs.Never.opsStep reached dex) is side none
 
 end Percolator.Core.Proofs.DeadSide

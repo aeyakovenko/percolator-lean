@@ -165,8 +165,8 @@ theorem own_elsewhere (f : Facts r i l n') {q : Pubkey} (ne : q ≠ r.mkt.key) (
 theorem sums_after (f : Facts r i l n') (ps : List Pubkey) (once : ps.Nodup)
     (all : ∀ p ∈ ps, PortfolioOf r.after r.pid r.dex p) (q : Pubkey) (hq : MarketOf r.after r.pid r.dex q) :
     let m := marketAt r.after q
-    heldIn r.after ps q (units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-    heldIn r.after ps q (units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+    heldIn r.after ps q (units SIDE_LONG) ≤ m.holdersLong.toNat ∧
+    heldIn r.after ps q (units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
     heldIn r.after ps q (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
     heldIn r.after ps q (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
   have hq := (market_same f _ _).mp hq
@@ -214,7 +214,7 @@ theorem sums_after (f : Facts r i l n') (ps : List Pubkey) (once : ps.Nodup)
     rw [zN, ite_eq_right f.open_] at oN
     refine ⟨go _ (fun ps a b => (old ps a b).1) ?_, go _ (fun ps a b => (old ps a b).2.1) ?_,
       go _ (fun ps a b => (old ps a b).2.2.1) ?_, go _ (fun ps a b => (old ps a b).2.2.2) ?_⟩
-    · change _ + r.m.rawBasisLong.toNat ≤ _ + r.m'.rawBasisLong.toNat
+    · change _ + r.m.holdersLong.toNat ≤ _ + r.m'.holdersLong.toNat
       by_cases s : l.side = SIDE_LONG
       · simp only [s, ↓reduceIte] at sides
         simp only [units, s, ↓reduceIte] at oL
@@ -224,7 +224,7 @@ theorem sums_after (f : Facts r i l n') (ps : List Pubkey) (once : ps.Nodup)
         simp only [units, s, ↓reduceIte] at oL
         rw [sides.2.2.2]
         omega
-    · change _ + r.m.rawBasisShort.toNat ≤ _ + r.m'.rawBasisShort.toNat
+    · change _ + r.m.holdersShort.toNat ≤ _ + r.m'.holdersShort.toNat
       by_cases s : l.side = SIDE_LONG
       · have n : l.side ≠ SIDE_SHORT := by
           rw [s]
@@ -332,14 +332,14 @@ theorem portfolios_after (f : Facts r i l n') (p : Pubkey) (hp : PortfolioOf r.a
       positionIn (r.after.acctOrEmpty p).data j = noPosition) ∧ ((positions r.after p).map (·.marketId)).Nodup ∧
     ∀ x ∈ positions r.after p, MarketOf r.after r.pid r.dex x.market ∧
       x.marketId = (marketAt r.after x.market).marketId ∧ (x.side ≠ SIDE_FLAT ∨ 0 < x.posPnl) ∧
-      (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.rawBasis = 0) ∧
+      (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.qty = 0) ∧
       (x.side ≠ SIDE_FLAT → (marketAt r.after x.market).status ≠ STATUS_RESOLVED) ∧
         x.cachedMm.toNat ≤ 2 ^ 57 ∧ x.cachedIm.toNat ≤ 2 ^ 57 := by
   have hp := (portfolio_same f _ _).mp hp
   obtain ⟨totals, free, once, each⟩ := f.sane.2.1 p hp
   have old : ∀ x ∈ positions r.c p, MarketOf r.after r.pid r.dex x.market ∧
       x.marketId = (marketAt r.after x.market).marketId ∧ (x.side ≠ SIDE_FLAT ∨ 0 < x.posPnl) ∧
-      (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.rawBasis = 0) ∧
+      (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.qty = 0) ∧
       (x.side ≠ SIDE_FLAT → (marketAt r.after x.market).status ≠ STATUS_RESOLVED) ∧
         x.cachedMm.toNat ≤ 2 ^ 57 ∧ x.cachedIm.toNat ≤ 2 ^ 57 := by
     intro x hx
@@ -406,10 +406,10 @@ theorem limits_after (f : Facts r i l n') (q : Pubkey) (hq : MarketOf r.after r.
     change r.m.status = _ → r.m.oiLong = r.m.oiShort at a1
     change r.m.oiLong ≤ _ at a2
     change r.m.oiShort ≤ _ at a3
-    change r.m.oiLong ≤ r.m.rawBasisLong at a4
-    change r.m.oiShort ≤ r.m.rawBasisShort at a5
-    change r.m.rawBasisLong ≤ _ at a6
-    change r.m.rawBasisShort ≤ _ at a7
+    change r.m.oiLong ≤ r.m.holdersLong at a4
+    change r.m.oiShort ≤ r.m.holdersShort at a5
+    change r.m.holdersLong ≤ _ at a6
+    change r.m.holdersShort ≤ _ at a7
     change max r.m.oiLong.toNat r.m.oiShort.toNat * r.m.markPrice.toNat ≤ _ at a12
     have cl := f.closed
     have h1 := cl.contracts
@@ -421,17 +421,17 @@ theorem limits_after (f : Facts r i l n') (q : Pubkey) (hq : MarketOf r.after r.
         · exact a4
         · exact a5
       rw [UInt64.le_iff_toNat_le] at whole ⊢
-      change _ + l.rawBasis.toNat = (sideUnits l r.m).toNat at h2
+      change _ + l.qty.toNat = (sideUnits l r.m).toNat at h2
       change _ = (sideContracts l r.m).toNat at h1
-      rcases held_cases (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 96)))
+      rcases held_cases (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 104)))
         (numbersOf l r.m r.h) with ⟨c, e⟩ | e
       · rw [e] at h1
         change (sideUnits l r.m).toNat ≤ (sideContracts l r.m).toNat at c
-        change _ + l.rawBasis.toNat = _ at h1
+        change _ + l.qty.toNat = _ at h1
         omega
       · rw [e] at h1
-        change _ + l.rawBasis.toNat * (sideContracts l r.m).toNat / (sideUnits l r.m).toNat = _ at h1
-        have := side_after whole (show l.rawBasis.toNat ≤ (sideUnits l r.m).toNat by omega)
+        change _ + l.qty.toNat * (sideContracts l r.m).toNat / (sideUnits l r.m).toNat = _ at h1
+        have := side_after whole (show l.qty.toNat ≤ (sideUnits l r.m).toNat by omega)
         omega
     have active (s : r.m.status = STATUS_ACTIVE) : n'.contracts = sideContracts l r.m := by
       have none_ := cl.allowed.resolve_left fun w => by
@@ -459,14 +459,14 @@ theorem limits_after (f : Facts r i l n') (q : Pubkey) (hq : MarketOf r.after r.
     by_cases s : l.side = SIDE_LONG
     · simp only [sideContracts, sideUnits, s, beq_self_eq_true, ↓reduceIte] at active smaller fewer big ⊢
       have kept (a : r.m.status = STATUS_ACTIVE) :
-          ShareKept n'.contracts.toNat n'.units.toNat ∧ ShareKept r.m.oiShort.toNat r.m.rawBasisShort.toNat :=
+          ShareKept n'.contracts.toNat n'.units.toNat ∧ ShareKept r.m.oiShort.toNat r.m.holdersShort.toNat :=
         ⟨active a ▸ (b11 a).1.fewer (UInt64.le_iff_toNat_le.mp fewer), (b11 a).2⟩
       exact ⟨fun h => (active h).trans (a1 h), UInt64.le_trans smaller a2, a3, less, a5, UInt64.le_trans fewer a6, a7,
         Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, b1, b2, b3,
         b4, b5, b6, b7, b8, b9, fun z => absurd z hasPrice, b10, kept, keys⟩
     · simp only [sideContracts, sideUnits, s, beq_iff_eq, ↓reduceIte] at active smaller fewer big ⊢
       have kept (a : r.m.status = STATUS_ACTIVE) :
-          ShareKept r.m.oiLong.toNat r.m.rawBasisLong.toNat ∧ ShareKept n'.contracts.toNat n'.units.toNat :=
+          ShareKept r.m.oiLong.toNat r.m.holdersLong.toNat ∧ ShareKept n'.contracts.toNat n'.units.toNat :=
         ⟨(b11 a).1, active a ▸ (b11 a).2.fewer (UInt64.le_iff_toNat_le.mp fewer)⟩
       exact ⟨fun h => (a1 h).trans (active h).symm, a2, UInt64.le_trans smaller a3, a4, less, a6,
         UInt64.le_trans fewer a7, Nat.le_trans (Nat.mul_le_mul_right _ (by omega)) a12, b1, b2, b3,

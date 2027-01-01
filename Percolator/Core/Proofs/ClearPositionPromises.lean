@@ -85,14 +85,14 @@ theorem money_free (f : Facts r i l n') : MyMoneyIsFree r l := by
       · exact mem_positions.mpr ⟨i, small, stays (UInt64.pos_iff_ne_zero.mp gain), f.used⟩
 
 theorem market_eq (f : Facts r i l n') : r.m' = if l.side = SIDE_LONG
-    then { r.m with oiLong := n'.contracts, rawBasisLong := n'.units, activeLegs := n'.openPositions }
-    else { r.m with oiShort := n'.contracts, rawBasisShort := n'.units, activeLegs := n'.openPositions } := f.newMarket
+    then { r.m with oiLong := n'.contracts, holdersLong := n'.units, activeLegs := n'.openPositions }
+    else { r.m with oiShort := n'.contracts, holdersShort := n'.units, activeLegs := n'.openPositions } := f.newMarket
 
 /-- Sentence 3. -/
 theorem others_keep (f : Facts r i l n') : OthersKeepTheirs r l := by
   have c := f.closed
   have m := market_eq f
-  have gone : held (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 96)))
+  have gone : held (mineOf l r.m (byteArrayReadU64 (r.c.acctOrEmpty r.pfl.key).data (136 + i * 104)))
       (numbersOf l r.m r.h) = if r.m.status = STATUS_WINDDOWN then contracts l r.m else 0 := by
     split
     · rfl

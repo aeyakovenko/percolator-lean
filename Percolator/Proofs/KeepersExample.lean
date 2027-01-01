@@ -29,7 +29,7 @@ def mk : Pubkey := Percolator.Core.Proofs.PortfolioExamples.place won
 def M : Rec.Market := { marketOf big with activeLegs := 3 }
 def mkWords : List (Nat × UInt64) := (marketWords big).map fun p => if p.1 = 352 then (352, 3) else p
 
-def pf (k : Pubkey) (s : Spec) : ChainAcct := ⟨k, key 1, 1, bytes 904 (portfolioWords ⟨0, [s]⟩), false⟩
+def pf (k : Pubkey) (s : Spec) : ChainAcct := ⟨k, key 1, 1, bytes 968 (portfolioWords ⟨0, [s]⟩), false⟩
 def dexAcct : ChainAcct := Percolator.Core.Proofs.PortfolioExamples.dex
 def vaultAcct : ChainAcct := Percolator.Core.Proofs.PortfolioExamples.vault
 def mktAcct : ChainAcct := ⟨mk, key 1, 1, bytes Rec.Market.size.toNat mkWords, false⟩
@@ -67,14 +67,14 @@ structure Is (p : Pubkey) : Prop where
 
 /-- What the bytes of such a portfolio say. -/
 structure Read (s : Spec) : Prop where
-  header : Rec.Portfolio.readBytes (bytes 904 (portfolioWords ⟨0, [s]⟩)) = headerOf ⟨0, [s]⟩
-  marker : byteArrayReadU32 (bytes 904 (portfolioWords ⟨0, [s]⟩)) 0 = Rec.Portfolio.marker
-  places : ∀ j < 8, positionIn (bytes 904 (portfolioWords ⟨0, [s]⟩)) j = if j = 0 then legOf s else
+  header : Rec.Portfolio.readBytes (bytes 968 (portfolioWords ⟨0, [s]⟩)) = headerOf ⟨0, [s]⟩
+  marker : byteArrayReadU32 (bytes 968 (portfolioWords ⟨0, [s]⟩)) 0 = Rec.Portfolio.marker
+  places : ∀ j < 8, positionIn (bytes 968 (portfolioWords ⟨0, [s]⟩)) j = if j = 0 then legOf s else
     Percolator.Core.Audit.noPosition
-  taken : ((List.range 8).map (positionIn (bytes 904 (portfolioWords ⟨0, [s]⟩)))).filter (·.active ≠ 0) = [legOf s]
-  locked : (Rec.Portfolio.readBytes (bytes 904 (portfolioWords ⟨0, [s]⟩))).totalLockedMm = s.lock
-  margins : (Rec.Portfolio.readBytes (bytes 904 (portfolioWords ⟨0, [s]⟩))).totalMm = 0 ∧
-    (Rec.Portfolio.readBytes (bytes 904 (portfolioWords ⟨0, [s]⟩))).totalIm = 0
+  taken : ((List.range 8).map (positionIn (bytes 968 (portfolioWords ⟨0, [s]⟩)))).filter (·.active ≠ 0) = [legOf s]
+  locked : (Rec.Portfolio.readBytes (bytes 968 (portfolioWords ⟨0, [s]⟩))).totalLockedMm = s.lock
+  margins : (Rec.Portfolio.readBytes (bytes 968 (portfolioWords ⟨0, [s]⟩))).totalMm = 0 ∧
+    (Rec.Portfolio.readBytes (bytes 968 (portfolioWords ⟨0, [s]⟩))).totalIm = 0
 
 local macro "read!" : term => `(⟨by
     simp only [Rec.Portfolio.readBytes, byteArrayReadPubkey, word_fast, byteArrayReadU32, read_byte]
@@ -83,7 +83,7 @@ local macro "read!" : term => `(⟨by
     decide +kernel, by
     simp only [leg_fast]
     decide +kernel, by
-    rw [show positionIn (bytes 904 (portfolioWords ⟨0, [_]⟩)) = _ from funext (leg_fast _ _)]
+    rw [show positionIn (bytes 968 (portfolioWords ⟨0, [_]⟩)) = _ from funext (leg_fast _ _)]
     decide +kernel, by
     simp only [Rec.Portfolio.readBytes, byteArrayReadPubkey, word_fast, byteArrayReadU32, read_byte]
     decide +kernel, by
@@ -94,11 +94,11 @@ theorem read_won : Read won := read!
 theorem read_lost : Read lost := read!
 
 theorem sums {s : Spec} (read : Read s) (side : s.side ≠ SIDE_FLAT) :
-    SumsExact (bytes 904 (portfolioWords ⟨0, [s]⟩)) := by
-  have sum (f : Rec.Leg → UInt64) : sumOf f (bytes 904 (portfolioWords ⟨0, [s]⟩)) = (f (legOf s)).toNat := by
+    SumsExact (bytes 968 (portfolioWords ⟨0, [s]⟩)) := by
+  have sum (f : Rec.Leg → UInt64) : sumOf f (bytes 968 (portfolioWords ⟨0, [s]⟩)) = (f (legOf s)).toNat := by
     unfold sumOf
     have each : ∀ j ∈ List.range MAX_LEGS.toNat,
-        (let l := positionIn (bytes 904 (portfolioWords ⟨0, [s]⟩)) j
+        (let l := positionIn (bytes 968 (portfolioWords ⟨0, [s]⟩)) j
           if l.active = 0 then 0 else (f l).toNat) = if j = 0 then (f (legOf s)).toNat else 0 := by
       intro j m
       dsimp only
@@ -132,7 +132,7 @@ theorem one (p : Pubkey) : spec p = won ∨ spec p = lost := by
   split <;> simp
 
 theorem is_ (p : Pubkey) (m : p ∈ all) : Is p := by
-  have data : (start.acctOrEmpty p).data = bytes 904 (portfolioWords ⟨0, [spec p]⟩) := by
+  have data : (start.acctOrEmpty p).data = bytes 968 (portfolioWords ⟨0, [spec p]⟩) := by
     rw [pf_acct m]
     rfl
   have read : Read (spec p) := by
@@ -198,7 +198,7 @@ theorem only_market {k : Pubkey} (is : MarketOf start (key 1) (key 10) k) : k = 
   rcases m with rfl | rfl | rfl | rfl | rfl | rfl
   · exact absurd ((show dexAcct.data.size = 80 by decide +kernel).symm.trans size) (by decide)
   iterate 3
-    exact absurd ((show (pf _ _).data.size = 904 from by
+    exact absurd ((show (pf _ _).data.size = 968 from by
       unfold pf
       exact Percolator.Core.Proofs.PortfolioExamples.bytes_size ..).symm.trans size) (by decide)
   · exact absurd ((show vaultAcct.data.size = 165 by decide +kernel).symm.trans size) (by decide)
@@ -557,16 +557,16 @@ theorem step {d : Chain} {S : List Pubkey} (x : At d S) (p : Pubkey) (m : p ∈ 
     rcases m with rfl | rfl | rfl <;> decide +kernel
   have setup : LocalTxSetup d [⟨key 10, false⟩, ⟨p, true⟩, ⟨mk, true⟩] [] ⟨#[IxOp.refreshLeg]⟩ (key 1) := by
     refine ⟨fun a ma => ?_, (by decide : 3 ≤ MAX_TX_ACCOUNTS), (by decide : 1 ≤ PACKET_DATA_SIZE), metasOnce⟩
-    have le : (d.acctOrEmpty a.key).data.size ≤ 904 := by
+    have le : (d.acctOrEmpty a.key).data.size ≤ 968 := by
       simp only [List.mem_cons, List.not_mem_nil, or_false] at ma
       rcases ma with rfl | rfl | rfl
-      · change (d.acctOrEmpty (key 10)).data.size ≤ 904
+      · change (d.acctOrEmpty (key 10)).data.size ≤ 968
         rw [dexSame, dex_acct]
         decide +kernel
-      · change (d.acctOrEmpty p).data.size ≤ 904
+      · change (d.acctOrEmpty p).data.size ≤ 968
         rw [isP.2.1]
         decide
-      · change (d.acctOrEmpty mk).data.size ≤ 904
+      · change (d.acctOrEmpty mk).data.size ≤ 968
         rw [isM.1.2.1]
         decide
     exact Nat.le_trans le (by decide)
@@ -605,7 +605,7 @@ theorem step {d : Chain} {S : List Pubkey} (x : At d S) (p : Pubkey) (m : p ∈ 
       · have sp : spec p = lost := by unfold spec; rw [ite_eq_left l]
         rw [sp] at is
         have value : resultOf M owed (legOf lost) = -14 := by
-          have raw : (legOf lost).rawBasis.toNat = 1000000 := rfl
+          have raw : (legOf lost).qty.toNat = 1000000 := rfl
           have entry : (legOf lost).entryK.toNat = 100140000 := rfl
           have now : (index M (legOf lost).side).toNat = 100000000 := rfl
           have live : (legOf lost).side ≠ SIDE_FLAT := by decide
@@ -626,7 +626,7 @@ theorem step {d : Chain} {S : List Pubkey} (x : At d S) (p : Pubkey) (m : p ∈ 
       · have sp : spec p = won := by unfold spec; rw [ite_eq_right l]
         rw [sp] at is
         have value : resultOf M owed (legOf won) = 7 := by
-          have raw : (legOf won).rawBasis.toNat = 1000000 := rfl
+          have raw : (legOf won).qty.toNat = 1000000 := rfl
           have entry : (legOf won).entryK.toNat = 99930000 := rfl
           have now : (index M (legOf won).side).toNat = 100000000 := rfl
           have live : (legOf won).side ≠ SIDE_FLAT := by decide

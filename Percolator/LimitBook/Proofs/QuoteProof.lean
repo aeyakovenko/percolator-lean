@@ -160,10 +160,10 @@ theorem capFor_eval (m : Held s d book) (size : book.size = 896) (i : UInt64) (b
     repeat' split
     all_goals first | rfl | simp_all
 
-theorem gate_eval (m : Held s d book) (size : book.size = 896) (now i : UInt64) (below : i < 8)
+theorem gate_eval (m : Held s d book) (size : book.size = 896) (now time i : UInt64) (below : i < 8)
     (w : Loads s item row) :
-    gate (d + orderAt i) item now s =
-      match gateQ now (Order.readBytesAt book (orderAt i)) row with
+    gate (d + orderAt i) item now time s =
+      match gateQ now time (Order.readBytesAt book (orderAt i)) row with
       | .ok v => .ok v s
       | .error e => .err e s := by
   have i8 : i.toNat < 8 := UInt64.lt_iff_toNat_lt.mp below
@@ -214,7 +214,7 @@ theorem gate_eval (m : Held s d book) (size : book.size = 896) (now i : UInt64) 
   · simp [openQ, bne, c1, c2, c3, SolanaM.pure]
   simp only [c3, Bool.false_eq_true, ↓reduceIte, SolanaM.bind, l40]
   rw [Bool.not_eq_true] at c3
-  by_cases c4 : (r.expiry == 0 || decide (now ≤ r.expiry)) = true
+  by_cases c4 : (r.expiry == 0 || decide (time ≤ r.expiry)) = true
   case neg =>
     rw [Bool.not_eq_true] at c4
     simp [openQ, bne, c1, c2, c3, c4, SolanaM.pure]
@@ -251,7 +251,7 @@ theorem gate_eval (m : Held s d book) (size : book.size = 896) (now i : UInt64) 
   case neg =>
     rw [ite_eq_right c6]
     rw [Bool.not_eq_true] at c6
-    have closed : openQ now r row = false := by
+    have closed : openQ time r row = false := by
       unfold openQ
       simp only [bne, c1, c2, c3, c4, c5, c6, Bool.not_false, Bool.true_and, Bool.false_and]
     rw [closed]
@@ -262,7 +262,7 @@ theorem gate_eval (m : Held s d book) (size : book.size = 896) (now i : UInt64) 
   case neg =>
     rw [ite_eq_right c7]
     rw [Bool.not_eq_true] at c7
-    have closed : openQ now r row = false := by
+    have closed : openQ time r row = false := by
       unfold openQ
       simp only [bne, c1, c2, c3, c4, c5, c6, c7, Bool.not_false, Bool.true_and, Bool.false_and]
     rw [closed]
@@ -304,7 +304,7 @@ theorem gate_eval (m : Held s d book) (size : book.size = 896) (now i : UInt64) 
         rw [ite_eq_right far, ite_eq_right far]
         simp only [SolanaM.bind, capped]
         cases (capQ r row == 0) <;> rfl
-  have openIs : openQ now r row = (r.flags &&& POST_ONLY == 0 || !(r.limit == 0) &&
+  have openIs : openQ time r row = (r.flags &&& POST_ONLY == 0 || !(r.limit == 0) &&
       if (!(r.buys == 0)) = true then decide (r.limit ≤ row.mark) else decide (row.mark ≤ r.limit)) := by
     unfold openQ
     simp only [bne, c1, c2, c3, c4, c5, c6, c7, Bool.not_false, Bool.and_true]

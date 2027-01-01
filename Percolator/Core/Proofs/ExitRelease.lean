@@ -79,14 +79,14 @@ theorem forfeit_le {op : UInt8} {c : Chain} {p : Pubkey} (r : Call op) (atC : r.
   | nil => exact Nat.le_refl _
   | cons l ls ih =>
     have one : r.forfeit l ≤ if (r.m l).status = STATUS_ACTIVE ∧ Young r.c (r.m l) then
-        l.rawBasis.toNat * (r.m l).markPrice.toNat / POS_SCALE.toNat *
+        l.qty.toNat * (r.m l).markPrice.toNat / POS_SCALE.toNat *
           min (r.m l).liqFeeBps.toNat (r.m l).maxMoveBps.toNat / BPS_DEN.toNat else 0 := by
       unfold Call.forfeit
       split
       · next spent =>
           obtain ⟨-, ⟨-, -, -, thin, active, young⟩, -⟩ := spent
           rw [ite_eq_left ⟨active, young⟩]
-          have units : contractsUp l (r.m l) ≤ l.rawBasis.toNat := by
+          have units : contractsUp l (r.m l) ≤ l.qty.toNat := by
             unfold contractsUp
             dsimp only
             split
@@ -94,7 +94,7 @@ theorem forfeit_le {op : UInt8} {c : Chain} {p : Pubkey} (r : Call op) (atC : r.
             split
             · exact Nat.le_refl _
             next none lt =>
-              have le := Nat.mul_le_mul_left l.rawBasis.toNat (Nat.le_of_lt (Nat.lt_of_not_le lt))
+              have le := Nat.mul_le_mul_left l.qty.toNat (Nat.le_of_lt (Nat.lt_of_not_le lt))
               unfold divUp
               split
               · exact Nat.zero_le _
@@ -103,7 +103,7 @@ theorem forfeit_le {op : UInt8} {c : Chain} {p : Pubkey} (r : Call op) (atC : r.
                 refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul pos).mpr ?_)
                 rw [Nat.succ_mul]
                 omega
-          have least : r.least l ≤ l.rawBasis.toNat * (r.m l).markPrice.toNat / POS_SCALE.toNat *
+          have least : r.least l ≤ l.qty.toNat * (r.m l).markPrice.toNat / POS_SCALE.toNat *
               min (r.m l).liqFeeBps.toNat (r.m l).maxMoveBps.toNat / BPS_DEN.toNat :=
             Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.div_le_div_right (Nat.mul_le_mul_right _ units)))
           omega
@@ -560,7 +560,7 @@ theorem clear {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid dex v
     omega
   have positive : ∀ x, x ∈ positions r.after p →
       (x ∈ positions c p ∧ x.marketId ≠ l'.marketId) ∨
-        (x = { l' with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 } ∧
+        (x = { l' with side := SIDE_FLAT, qty := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 } ∧
           0 < l'.posPnl) := fun x m => (money.2.2 x).mp m
   have gain : gainKept r.after mkt p = gainKept c mkt p := by
     have first : l' ∈ positions c p := only.2.2.1
@@ -570,7 +570,7 @@ theorem clear {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid dex v
       rw [one_here h.ready.sane is h.is first its]
       simp
     have gone : ∀ x ∈ positions r.after p, x.market = mkt →
-        x = { l' with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 } ∧
+        x = { l' with side := SIDE_FLAT, qty := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 } ∧
           0 < l'.posPnl := fun x m here => by
       rcases positive x m with ⟨old, apart⟩ | flat
       · exact absurd (by rw [(h.leg old).2, (h.leg first).2, here, its]) apart
@@ -578,7 +578,7 @@ theorem clear {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c pid dex v
     rw [was]
     unfold gainKept
     by_cases some : 0 < l'.posPnl
-    · have flat : { l' with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 } ∈
+    · have flat : { l' with side := SIDE_FLAT, qty := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 } ∈
           positions r.after p := (money.2.2 _).mpr (.inr ⟨rfl, some⟩)
       rw [one_here sane ((marketIff mkt).mpr is) ((portfolioIff p).mpr h.is) flat its]
       simp

@@ -4,6 +4,7 @@ use super::*;
 use crate::amm::*;
 use crate::new_market::Terms;
 use crate::world::*;
+use solana_clock::Clock;
 
 /// One market of the request, as in `Percolator/MatcherRequest.lean`.
 #[derive(Debug, PartialEq)]
@@ -345,6 +346,38 @@ fn no_resting_order_at_an_old_price() {
     let error = w.send(ix.clone(), &[&ann.kp]).unwrap_err();
     assert!(error.contains("Custom(301)"), "{error}");
     w.prices(&[(btc, PRICE)]);
+    w.send(ix, &[&ann.kp]).unwrap();
+    w.check();
+}
+
+/// An order ends by the clock's time: after hours in one slot it is not filled.
+#[test]
+fn no_resting_order_past_its_time() {
+    let mut w = World::new();
+    let btc = w.market();
+    let program = Address::new_unique();
+    w.svm.add_program(program, &elf("limit_book.so")).unwrap();
+    let book = limit_book(&mut w, program, 50 * U);
+    let ann = w.owner(25 * U);
+    w.trade(btc, &ann, &book.owner, U).unwrap();
+    let mut clock: Clock = w.svm.get_sysvar();
+    rest_until(&mut w, &book, 0, btc, true, U, PRICE, clock.unix_timestamp as u64 + 60);
+    let ix = fill_ix(&w, &book, &ann, &[sell(btc, U)]);
+    let slot = clock.slot;
+    clock.unix_timestamp += 5 * 60 * 60;
+    w.svm.set_sysvar(&clock);
+    assert_eq!(w.svm.get_sysvar::<Clock>().slot, slot);
+    let error = w.send(ix.clone(), &[&ann.kp]).unwrap_err();
+    assert!(error.contains("Custom(301)"), "{error}");
+    // an order without an end still trades then, and the one past its time is not touched
+    rest_at(&mut w, &book, 1, btc, true, U, PRICE);
+    w.send(ix.clone(), &[&ann.kp]).unwrap();
+    let data = w.svm.get_account(&book.context).unwrap().data;
+    assert_eq!(u64::from_le_bytes(data[288..296].try_into().unwrap()), U, "order 0 is whole");
+    w.svm.expire_blockhash();
+    // at the second it names it still trades
+    clock.unix_timestamp -= 5 * 60 * 60 - 60;
+    w.svm.set_sysvar(&clock);
     w.send(ix, &[&ann.kp]).unwrap();
     w.check();
 }
