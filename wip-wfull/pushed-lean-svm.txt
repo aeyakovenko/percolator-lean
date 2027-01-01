@@ -316,3 +316,4 @@ wzero-de2
 lsvm-lowering-check
 wscale-ovf2-instr
 wreplay-fam-ovf
+wscale-ovf3-instr
