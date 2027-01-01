@@ -185,7 +185,7 @@ theorem sound_iff (t : Terms) (u : Unit) : (sound t).eval = .ok u ↔ Sound t :=
 /-! ### When it works -/
 
 /-- What the handler reads of a call. -/
-def seen (d : Call) : Seen := ⟨d.terms, d.dex.before.nextMarketId, d.dex.key, d.oracle.key⟩
+def seen (d : Call) : Seen := ⟨d.terms, d.dex.before.nextMarketId, d.dex.key, d.oracle.key, d.market.key⟩
 
 theorem argPubkey_eval {ι : Type} {l : Nat} (x : Query.Inputs ι) (o : UInt64) (a : o.toNat + 32 ≤ l)
     (b : l ≤ 10240) : (DslPubkeyQuery.argPubkey (ι := ι) o a b).eval x = .ok (byteArrayReadPubkey x.ix o.toNat) := by
@@ -212,15 +212,15 @@ theorem add_ok (a b r : UInt64) : (Scalar.add a b).eval = .ok r ↔ a.toNat + b.
   all_goals simp [*, eq_comm]
 
 theorem computes_iff (d : Call) (n : UInt64) : ((create d.c.slot).compute (seen d) d.c.slot).eval = .ok n ↔
-    d.dex.before.nextMarketId.toNat + 1 < 2 ^ 64 ∧ Sound d.terms ∧
+    d.dex.before.nextMarketId.toNat + 1 < 2 ^ 64 ∧ Sound d.terms ∧ d.terms.rentTo ≠ d.market.key ∧
     n = d.dex.before.nextMarketId + 1 := by
-  simp only [create, seen, Scalar.eval_ok_bind, sound_iff, exists_const,
-    add_ok]
+  simp only [create, seen, Scalar.eval_ok_bind, sound_iff, Scalar.eval_ok_require, exists_const,
+    add_ok, Bool.not_eq_true', beq_eq_false_iff_ne]
   constructor
-  · rintro ⟨rules, room, same⟩
-    exact ⟨room, rules, same⟩
-  · rintro ⟨room, rules, same⟩
-    exact ⟨rules, room, same⟩
+  · rintro ⟨rules, rent, room, same⟩
+    exact ⟨room, rules, rent, same⟩
+  · rintro ⟨room, rules, rent, same⟩
+    exact ⟨rules, rent, room, same⟩
 
 theorem specs_iff (d : Call) : (∀ p ∈ (create d.c.slot).specs, p.2.Sat d.inputs p.1) ↔
     (d.dex.writable ∧ IsRecord d.dex.old d.pid Rec.Dex.size Rec.Dex.marker) ∧
@@ -232,12 +232,12 @@ theorem meets_iff (d : Call) : d.Meets (create d.c.slot) ↔ d.Allowed := by
   constructor
   · rintro ⟨count, distinct, specs, s, n, read, computed⟩
     obtain ⟨size, mint, positive, rfl⟩ := (reads_iff d s).mp read
-    obtain ⟨room, rules, _⟩ := (computes_iff d n).mp computed
+    obtain ⟨room, rules, rent, _⟩ := (computes_iff d n).mp computed
     obtain ⟨⟨wd, rd⟩, wm, signed, rm⟩ := (specs_iff d).mp specs
-    exact ⟨count, distinct, size, wd, wm, signed, rd, mint, rm, positive, room, rules⟩
-  · rintro ⟨count, distinct, size, wd, wm, signed, rd, mint, rm, positive, room, rules⟩
+    exact ⟨count, distinct, size, wd, wm, signed, rd, mint, rm, positive, room, rules, rent⟩
+  · rintro ⟨count, distinct, size, wd, wm, signed, rd, mint, rm, positive, room, rules, rent⟩
     exact ⟨count, distinct, (specs_iff d).mpr ⟨⟨wd, rd⟩, wm, signed, rm⟩, _, _,
-      (reads_iff d _).mpr ⟨size, mint, positive, rfl⟩, (computes_iff d _).mpr ⟨room, rules, rfl⟩⟩
+      (reads_iff d _).mpr ⟨size, mint, positive, rfl⟩, (computes_iff d _).mpr ⟨room, rules, rent, rfl⟩⟩
 
 theorem met (d : Call) (ok : d.ok) : d.Meets (create d.c.slot) :=
   d.met_routed create routes (safe _) (bounded _) ok
@@ -270,7 +270,7 @@ theorem effect (d : Call) (ok : d.ok) :
   have target : ∀ i, d.key i = (trailingInputs d.c d.metas d.sg d.ix d.pid (prefixIndex 4 count) 4).key i :=
     fun i => d.key_eq saw i
   obtain ⟨_, _, _, rfl⟩ := (reads_iff d v).mp read
-  obtain ⟨_, _, rfl⟩ := (computes_iff d n).mp computed
+  obtain ⟨_, _, _, rfl⟩ := (computes_iff d n).mp computed
   have listed : ∀ i : Fin 2, (d.key ((create d.c.slot).targets i),
       ((create d.c.slot).fields i (seen d) d.c.slot (d.dex.before.nextMarketId + 1)).words) ∈
       List.ofFn (fun i : Fin 2 =>
@@ -329,9 +329,15 @@ theorem exactlyAsAsked : ExactlyAsAsked := by
 
 theorem marginCoversFiveMoves : MarginCoversFiveMoves := by
   intro d ok
-  have rules := ((works d).mp ok).2.2.2.2.2.2.2.2.2.2.2
+  have rules := ((works d).mp ok).2.2.2.2.2.2.2.2.2.2.2.1
   simp only [market_is d ok]
   exact rule rules
+
+theorem rentHasSomewhereToGo : RentHasSomewhereToGo := by
+  intro d ok
+  obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rules, rent⟩ := (works d).mp ok
+  simp only [market_is d ok]
+  exact ⟨rules.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2, rent⟩
 
 theorem nothingElseChanges : NothingElseChanges := fun d ok =>
   have e := effect d ok
