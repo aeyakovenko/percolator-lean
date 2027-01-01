@@ -338,6 +338,7 @@ fn an_all_or_nothing_exit_after_a_cut() {
     let btc = w.market();
     let program = Address::new_unique();
     w.svm.add_program(program, &elf("limit_book.so")).unwrap();
+    w.donate(DEPOSIT_BANKRUPTCY_BUFFER, btc, 50 * U);
     let lena = limit_book(&mut w, program, 100 * U);
     let (ann, bob, cat) = (w.owner(100 * U), w.owner(1_000 * U), w.owner(1_000 * U));
     w.trade(btc, &lena.owner, &cat, 6 * U).unwrap();
@@ -345,6 +346,7 @@ fn an_all_or_nothing_exit_after_a_cut() {
     // Ann cannot pay, and her ten short are closed against the sixteen long
     w.prices_without_keeper(&[(btc, 112 * U)]);
     w.send(w.whole_portfolio_ix(vec![12], ann.pfl), &[]).unwrap();
+    w.keeper();
     assert_eq!((w.of_market(btc, "oiLong"), w.of_market(btc, "rawBasisLong")), (6 * U, 16 * U));
     let left = 6 * U * 6 / 16;
     // sell six, all or nothing, only reduce
@@ -354,8 +356,9 @@ fn an_all_or_nothing_exit_after_a_cut() {
     let error = w.send(ix, &[&sam.kp]).expect_err("a part of the position");
     assert!(error.contains("Custom(301)"), "{error}");
     fill(&mut w, &lena, &sam, &[buy(btc, 6 * U)]).unwrap();
-    assert_eq!((w.units(&sam, btc), w.units(&lena.owner, btc)), (left, 0));
+    assert_eq!((told(&w)[0].maker_contracts, w.units(&lena.owner, btc)), (left, 0));
     let data = w.svm.get_account(&lena.context).unwrap().data;
+    assert_eq!(u64::from_le_bytes(data[24..32].try_into().unwrap()), left, "the quoted size");
     assert_eq!((data[256], u64::from_le_bytes(data[288..296].try_into().unwrap())), (0, 0), "the order has ended");
     w.check();
 }
