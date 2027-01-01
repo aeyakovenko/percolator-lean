@@ -24,8 +24,8 @@ that is $0.0001.
 counts its age in seconds, from the report's own time, by Solana's clock, as a Pyth price does. So a halt of the chain
 counts. It is one number for both feeds: with a feed of each kind it means two different lengths of time.
 
-WARNING: After a halt of the chain a Switchboard or custom price looks as young as before the halt: its age is counted in
-slots.
+WARNING: After a halt of the chain a Switchboard or custom price looks as young as before the halt: its age is counted
+in slots.
 -/
 
 set_option autoImplicit false

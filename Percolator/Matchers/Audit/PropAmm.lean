@@ -12,9 +12,9 @@ A liquidity provider's context holds the settings that its quotes are computed f
 each of its markets. A quote is made from two prices: the mark that the request carries, and the real price that an
 oracle adapter recorded from a feed. Who trades with you gets the worse of the two, and then your spread.
 
-The spread grows with the age of the noted price: `staleCentiBps` hundredths of a basis point for each second of a Pyth or
-Chainlink feed, for each slot of another feed. Example: with a half-spread of 2 basis points and `staleCentiBps = 50` (that is,
-0.5), a price that is 4 seconds old costs 2 + 0.5 * 4 = 4 basis points.
+The spread grows with the age of the noted price: `staleCentiBps` hundredths of a basis point for each second of a Pyth
+or Chainlink feed, for each slot of another feed. Example: with a half-spread of 2 basis points and `staleCentiBps = 50`
+(that is, 0.5), a price that is 4 seconds old costs 2 + 0.5 * 4 = 4 basis points.
 
 Whoever trades may note a price in any earlier transaction. A fresh one costs less: post the Pyth price, record it in
 the adapter (`AdapterRecord`), note it in the context, trade.
@@ -43,13 +43,13 @@ serves, with its age added to the spread, until it is older than `maxAge`. A pri
 uncertain or stopped serves that long too. Your protection is the age part of the spread and a short `maxAge`.
 WARNING: two publications can be used one after the other. That gains only if the price moved by more than both
 half-spreads and the age part.
-WARNING: ages are as exact as Solana's clock, which can be some seconds off. A Pyth or Chainlink publication dated ahead of
-that clock counts as 0 seconds old.
+WARNING: ages are as exact as Solana's clock, which can be some seconds off. A Pyth or Chainlink publication dated ahead
+of that clock counts as 0 seconds old.
 WARNING: `maxAge` and `staleCentiBps` count seconds for a Pyth or Chainlink feed and slots for the others. With both
 kinds of feed in one context, one number means two different lengths of time. A Chainlink price counts its age in
 seconds, from the report's own time, by Solana's clock, as a Pyth price does. So a halt of the chain counts.
-WARNING: After a halt of the chain a Switchboard or custom price looks as young as before the halt: its age is counted in
-slots.
+WARNING: After a halt of the chain a Switchboard or custom price looks as young as before the halt: its age is counted
+in slots.
 -/
 
 set_option autoImplicit false
@@ -75,7 +75,8 @@ def notedTime (data : ByteArray) (i : Nat) : UInt64 := byteArrayReadU64 data (64
 def notedClock (data : ByteArray) (i : Nat) : UInt64 := byteArrayReadU64 data (712 + 8 * i)
 
 /-- **The age** of a publication: now, on its clock, minus its own time; 0 if that time is ahead. -/
-def age (inSeconds : Bool) (now : Now) (time : UInt64) : Nat := (if inSeconds then now.time else now.slot).toNat - time.toNat
+def age (inSeconds : Bool) (now : Now) (time : UInt64) : Nat :=
+  (if inSeconds then now.time else now.slot).toNat - time.toNat
 
 /-- The place of a market in the list: the first one that names it. (`InitPropAmm` lists no market twice.) -/
 def place (data : ByteArray) (market : UInt64) : Option Nat :=

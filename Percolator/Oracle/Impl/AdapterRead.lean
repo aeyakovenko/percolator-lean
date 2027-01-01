@@ -37,7 +37,8 @@ structure Limits where
   else broken
 
 /-- A feed account seen by the reader `see` of its format, and judged. -/
-@[inline] def judged (inSeconds : Bool) (see : Now → Query (Fin 2) l Seen) (lim : Limits) : Query (Fin 2) l Reading := do
+@[inline] def judged (inSeconds : Bool) (see : Now → Query (Fin 2) l Seen) (lim : Limits) :
+    Query (Fin 2) l Reading := do
   return judge inSeconds lim (← see lim.now)
 
 /-- Pyth: a side pins the id in its own field, if its pin flag is set. -/

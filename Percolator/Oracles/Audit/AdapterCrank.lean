@@ -50,7 +50,8 @@ variable (x : Facts)
 
 /-- What the program decides: the new mark for the market, or an error. -/
 def decides : Except UInt64 UInt64 :=
-  (adapterCrank (x.side false) (x.inSeconds false) x.hasQuote (x.side true) (x.inSeconds true) x.average x.limits x.market
+  (adapterCrank (x.side false) (x.inSeconds false) x.hasQuote (x.side true) (x.inSeconds true) x.average x.limits
+    x.market
     x.now).eval
 
 /-- The recorded price of this side can be used now. It is live, so it is the newest one that was ever seen
@@ -119,7 +120,8 @@ variable (d : Crank)
 def facts : Facts :=
   let a := d.adapter.before
   let m := d.market.before
-  { side := side a, inSeconds := fun quote => countsSeconds (feedOf a quote).1, hasQuote := a.flags &&& FLAG_HAS_QUOTE != 0
+  { side := side a, inSeconds := fun quote => countsSeconds (feedOf a quote).1,
+    hasQuote := a.flags &&& FLAG_HAS_QUOTE != 0
     average := a.average, now := ⟨d.c.slot, d.c.unixTimestamp⟩
     limits := {
       maxAge := a.maxFeedAge, maxConf := a.maxConfBps, smoothed := a.ewmaAlphaBps != 0 }
