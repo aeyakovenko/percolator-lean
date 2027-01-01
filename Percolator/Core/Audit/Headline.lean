@@ -67,7 +67,8 @@ dropped: these are its CONTRACTS WITHOUT A HOLDER, at most a millionth for each 
 under one contract for each dropped rest. They stay until neither side has a position. The other side's
 contracts still have holders, so at each price update some results have nobody to meet them. ROUNDING WON is the sum of
 those over all price updates: what the holders, all together, won more than they lost. It is 0 if every contract has a
-holder, and below 0 when the price moved against the holders. (Formally: `RoundingWon`.)
+holder, and below 0 when the price moved against the holders. It is counted from the creation of the market, exactly and
+not rounded. (Formally: `CountedHistory`, and `NothingWonWithoutABankruptcy` for a market that never had one.)
 4. SAFE POOLS. Only price risk and this rounding cost a market's capital, no trader's trick. The bankruptcy buffer
    pays only the part of
    a loss that is larger than the position's unpaid gain and locked money, and a lock shrinks only by its own loss or
@@ -201,12 +202,6 @@ def LossesFit (c : Chain) (pid dex k : Pubkey) : Prop := ∀ p, PortfolioOf c pi
     -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat : Int) * moved l (index (marketAt c k) l.side) /
       (POS_SCALE.toNat * K_SCALE.toNat * PARTS)
 
-/-- `Reached`, on a way where before every step every loss in market `k` still fits (`LossesFit`). -/
-def ReachedWithLossesInFull (dep : Deployment) (dex k : Pubkey) (c : Chain) : Prop :=
-  dep.entrypoint = Percolator.Core.program ∧ dep.progId ≠ systemProgId ∧
-  ∃ c₀ history, StartsNew dep.progId c₀ ∧
-    HistoryPath (fun a e b => LossesFit a dep.progId dex k ∧ EntryStep dep a e b) c₀ history c
-
 /-- A position's result at the current price, not yet booked. -/
 def result (c : Chain) (l : Rec.Leg) : Int :=
   resultOf (marketAt c l.market) (marketAt c l.market).totalPosPnl.toNat l
@@ -260,42 +255,51 @@ def UpdatesPrice (k : Pubkey) : TxEntry → Bool
 /-- No side of the market is cut: both factors are one. -/
 def Uncut (m : Rec.Market) : Prop := m.factorLong.toNat = FACTOR_ONE ∧ m.factorShort.toNat = FACTOR_ONE
 
-/-- What the positions of `p` in market `k` have won (negative: lost) since each was last settled, at the current index,
-not rounded. 0 for an account that is no portfolio of this DEX. -/
+instance (m : Rec.Market) : Decidable (Uncut m) := inferInstanceAs (Decidable (_ ∧ _))
+
+/-- What the positions of `p` in market `k` have won (negative: lost) since each was last settled, at the current index.
+0 for an account that is no portfolio of this DEX. `Rat` is an exact fraction: nothing here is rounded. -/
 def unrounded (c : Chain) (pid dex k p : Pubkey) : Rat :=
   if ¬ PortfolioOf c pid dex p then 0 else (((positions c p).filter (·.market = k)).map fun l =>
   (l.qty.toNat * FACTOR_ONE : Rat) / l.factor.toNat *
     (((index (marketAt c k) l.side).toNat : Int) - l.entryK.toNat : Int) /
       (POS_SCALE.toNat * K_SCALE.toNat * PARTS)).sum
 
-/-- `w` is what all holders together have won (negative: lost) at the price updates of market `k` on the way from `c` to
-`c'`. `ps` are all portfolios that hold a position in it on the way. If every contract had a holder, the gains and the
-losses of one update would cancel, because both sides count the same contracts. What is left is the short side's
-contracts without a holder (`Positions.withoutHolder`) minus the long side's, times what a long contract won. -/
-inductive Won (dep : Deployment) (dex k : Pubkey) (ps : List Pubkey) : Chain → List TxEntry → Chain → Rat → Prop where
-  | nil (c : Chain) : Won dep dex k ps c [] c 0
-  | entry {c c' c'' e es w} (step : EntryStep dep c e c')
+/-- **A history of the market at `k`**, from `c` to `c''`, on which before every entry every loss in the market still
+fits (`LossesFit`). Along it two things are counted, both from the creation of the market, both back at zero while
+there is no market at `k`:
+* `w`, the ROUNDING WON: what all holders together have won (negative: lost) at the price updates of the market. `ps`
+  are all portfolios that hold a position in it on the way. If every contract had a holder, the gains and the losses of
+  one update would cancel, because both sides count the same contracts. What is left is the short side's contracts
+  without a holder (`Positions.withoutHolder`) minus the long side's, times what a long contract won.
+* `cut`: a side has been cut, that is, the market has had a bankruptcy. -/
+inductive CountedHistory (dep : Deployment) (dex k : Pubkey) (ps : List Pubkey) :
+    Chain → Rat → Bool → List TxEntry → Chain → Rat → Bool → Prop where
+  | nil (c : Chain) (w : Rat) (cut : Bool) : CountedHistory dep dex k ps c w cut [] c w cut
+  | entry {c c' c'' e es w w'' cut cut''} (fits : LossesFit c dep.progId dex k) (step : EntryStep dep c e c')
       (all : ∀ p, PortfolioOf c dep.progId dex p → (∃ l ∈ positions c p, l.market = k) → p ∈ ps)
-      (rest : Won dep dex k ps c' es c'' w) : Won dep dex k ps c (e :: es) c''
-        ((if UpdatesPrice k e then
-          (ps.map (unrounded c' dep.progId dex k)).sum - (ps.map (unrounded c dep.progId dex k)).sum else 0) + w)
-  | reap {c c'' es w} (rest : Won dep dex k ps (reapZeroLamportAccounts c) es c'' w) : Won dep dex k ps c es c'' w
-  | time {c c' c'' es w} (slot : c.slot.toNat ≤ c'.slot.toNat) (accts : c'.accts = c.accts)
-      (rest : Won dep dex k ps c' es c'' w) : Won dep dex k ps c es c'' w
+      (rest : CountedHistory dep dex k ps c'
+        (if MarketOf c' dep.progId dex k then w + (if UpdatesPrice k e then
+          (ps.map (unrounded c' dep.progId dex k)).sum - (ps.map (unrounded c dep.progId dex k)).sum else 0) else 0)
+        (if MarketOf c' dep.progId dex k then cut || !decide (Uncut (marketAt c' k)) else false) es c'' w'' cut'') :
+      CountedHistory dep dex k ps c w cut (e :: es) c'' w'' cut''
+  | reap {c c'' es w w'' cut cut''}
+      (rest : CountedHistory dep dex k ps (reapZeroLamportAccounts c) w cut es c'' w'' cut'') :
+      CountedHistory dep dex k ps c w cut es c'' w'' cut''
+  | time {c c' c'' es w w'' cut cut''} (slot : c.slot.toNat ≤ c'.slot.toNat) (accts : c'.accts = c.accts)
+      (rest : CountedHistory dep dex k ps c' w cut es c'' w'' cut'') :
+      CountedHistory dep dex k ps c w cut es c'' w'' cut''
 
-/-- **Rounding won** in market `k`, on a way that leads from a new chain to `c`. It is 0 in a market that never had a
-bankruptcy. -/
-def RoundingWon (dep : Deployment) (dex k : Pubkey) (c : Chain) (w : Rat) : Prop :=
-  ∃ ps c₀ history, ps.Nodup ∧ StartsNew dep.progId c₀ ∧ Won dep dex k ps c₀ history c w
+/-- **The market at `k` came to `c` with `w` of ROUNDING WON**, and with a bankruptcy (`cut`) or without one: there is a
+history of it from a new chain to `c` on which every loss was booked in full. -/
+def History (dep : Deployment) (dex k : Pubkey) (c : Chain) (w : Rat) (cut : Bool) : Prop :=
+  dep.entrypoint = Percolator.Core.program ∧ dep.progId ≠ systemProgId ∧
+  ∃ ps c₀ history, ps.Nodup ∧ StartsNew dep.progId c₀ ∧ CountedHistory dep dex k ps c₀ 0 false history c w cut
 
-/-- While there is a market at `k`, no side of it is cut. -/
-def Whole (pid dex k : Pubkey) (c : Chain) : Prop := MarketOf c pid dex k → Uncut (marketAt c k)
-
-/-- **The market never had a bankruptcy**: there is a way from a new chain to `c` on which no side of it was ever
-    cut. -/
-def NeverCut (dep : Deployment) (dex k : Pubkey) (c : Chain) : Prop :=
-  ∃ c₀ history, StartsNew dep.progId c₀ ∧
-    HistoryPath (fun a e b => EntryStep dep a e b ∧ Whole dep.progId dex k a ∧ Whole dep.progId dex k b) c₀ history c
+/-- **In a market that never had a bankruptcy, no rounding was won.** Then the three sentences that say "up to the
+    ROUNDING WON" (1d, 4b, 4g) hold without it: all lent cross-margin buffer comes back, and every gain is paid. -/
+def NothingWonWithoutABankruptcy : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c : Chain) (w : Rat),
+  History dep dex k c w false → w = 0
 
 /-- What a position has lost beyond the money that only it can use: its unpaid gain and its lock. -/
 def shortBy (c : Chain) (l : Rec.Leg) : Nat := (-(booked c l)).toNat - l.lockedMm.toNat
@@ -340,27 +344,17 @@ def BankruptcyBufferPaysOnlyPriceRisk : Prop := ∀ (dep : Deployment) (dex k : 
   ((marketAt c k).status = STATUS_RESOLVED → (marketAt c k).bankruptcyBufferAuth ≠ Pubkey.zero →
     (marketAt c k).bankruptcyBuffer ≤ (marketAt c' k).bankruptcyBuffer)
 
-/-- **4b.** In a market that never had a bankruptcy (`NeverCut`), lent cross-margin buffer is back once every position
-    of an active market is settled. Except in a market where one position once lost more than 18 trillion dollars
-    (2^64 - 1 millionths of a USDC) between two settlings; what is
-    above that is dropped, see `resultOf`. -/
-def LentCrossMarginBufferComesBack : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c : Chain),
-  ReachedWithLossesInFull dep dex k c → MarketOf c dep.progId dex k → (marketAt c k).status = STATUS_ACTIVE →
-  NeverCut dep dex k c →
+/-- **4b.** What is still lent once every position of an active market is settled is at most the ROUNDING WON. A
+    ROUNDING WON below 0 counts as 0: if the holders won nothing that way, all of it is back, and in a market that never
+    had a bankruptcy they did not (`NothingWonWithoutABankruptcy`). What is out comes back as the price moves against
+    the holders, as long as no contract without a holder is added. Except in a market where one position once lost more
+    than 18 trillion dollars (2^64 - 1 millionths of a USDC) between two settlings; what is above that is dropped, see
+    `resultOf`. -/
+def LentCrossMarginBufferComesBack : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c : Chain) (w : Rat) (cut : Bool),
+  History dep dex k c w cut → MarketOf c dep.progId dex k → (marketAt c k).status = STATUS_ACTIVE →
   (∀ p, PortfolioOf c dep.progId dex p → ∀ l ∈ sided c p, l.market = k →
     l.entryK = index (marketAt c k) l.side) →
-  (marketAt c k).crossMarginLent = 0
-
-/-- **4b, after a bankruptcy.** What is still lent once every position of an active market is settled is at most the
-    ROUNDING WON. A ROUNDING WON below 0 counts as 0: if the holders won nothing that way, all of it is back. What is
-    out
-    comes back as the price moves against the holders, as long as no contract without a holder is added. The same
-    exception for losses above 18 trillion dollars as in 4b. -/
-def LentCrossMarginBufferComesBackUpToRounding : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c : Chain),
-  ReachedWithLossesInFull dep dex k c → MarketOf c dep.progId dex k → (marketAt c k).status = STATUS_ACTIVE →
-  (∀ p, PortfolioOf c dep.progId dex p → ∀ l ∈ sided c p, l.market = k →
-    l.entryK = index (marketAt c k) l.side) →
-  ∀ w, RoundingWon dep dex k c w → ((marketAt c k).crossMarginLent.toNat : Rat) ≤ max w 0
+  ((marketAt c k).crossMarginLent.toNat : Rat) ≤ max w 0
 
 /-- **4c.** A lock shrinks only by its position's own loss, or together with its contracts (a takeover's fee comes
     out of
@@ -458,14 +452,18 @@ def SettledInTimeLosesInFull : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (
 def PaysOwnLosses (c : Chain) (p : Pubkey) : Prop :=
   ((positions c p).map (shortBy c)).sum ≤ (portfolioAt c p).capital.toNat
 
-/-- **1d. Every gain becomes cash.** All positions are in active markets that never had a bankruptcy (`NeverCut`), and
-    every trader's own paid money covers
-    that trader's losses. Then at most two refreshes per trader, in one slot, which nobody has to sign, pay every gain
-    in full. After them each trader's cash is all that the trader is worth, over all markets together: gains in one
-    market have paid losses and margins in the others. The positions stay.
+/-- **1d. Every gain becomes cash.** All positions are in active markets, and every trader's own paid money covers
+    that trader's losses. Then at most two refreshes per trader, in one slot, which nobody has to sign, pay the gains.
+    After them each trader's cash, with what stays booked, is all that the trader is worth, over all markets together:
+    gains in one market have paid losses and margins in the others. Nothing stays booked where nothing was won by
+    rounding (the last paragraph). The positions stay.
     Asked of every market where one of them has a position: what it owes its winners and all tokens in the vault
-    together are at most 2^64 - 1. Close to 2^64-1 a market caps the gains it books; below that no gain is cut. -/
-def EveryGainBecomesCash : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey) (traders : List Pubkey),
+    together are at most 2^64 - 1. Close to 2^64-1 a market caps the gains it books; below that no gain is cut.
+    A market that had a bankruptcy may stay short by its ROUNDING WON (`w`, for each market), which stays booked. Where
+    the holders won nothing that way, every gain is paid; in a market that never had a bankruptcy that is so
+    (`NothingWonWithoutABankruptcy`). -/
+def EveryGainBecomesCash : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey) (traders : List Pubkey)
+    (w : Pubkey → Rat),
   Reached Percolator.Core.program dep c → DexOf c dep.progId dex →
   let vault := (dexAt c dex).vaultPda
   OnlyItSigns dep vault → tokens c vault < most →
@@ -473,37 +471,21 @@ def EveryGainBecomesCash : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pub
   traders.Nodup → (∀ p ∈ traders, PortfolioOf c dep.progId dex p) →
   (∀ p, PortfolioOf c dep.progId dex p → positions c p ≠ [] → p ∈ traders) →
   (∀ p ∈ traders, PaysOwnLosses c p ∧ ∀ l ∈ positions c p, (marketAt c l.market).status = STATUS_ACTIVE ∧
-    ReachedWithLossesInFull dep dex l.market c ∧ NeverCut dep dex l.market c ∧ LossesFit c dep.progId dex l.market) →
-  (∀ p ∈ traders, ∀ l ∈ positions c p, (marketAt c l.market).totalPosPnl.toNat + tokens c vault ≤ most) →
-  ∃ calls c', calls ≤ 2 * traders.length ∧ Exit.Unsigned dep.progId c calls c' ∧ ∀ p ∈ traders,
-    UpToDate c' p ∧ (∀ l ∈ positions c' p, l.posPnl = 0) ∧ (money c' p : Int) = worthNow c p ∧
-    ∀ l ∈ sided c p, ∃ l' ∈ positions c' p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty ∧ l'.factor =
-    l.factor
-
-/-- **1d, after a bankruptcy.** As 1d, in any active market. A market may then stay short by its ROUNDING WON, which
-    stays booked. Where the holders won nothing that way, every gain is paid. -/
-def EveryGainBecomesCashUpToRounding : Prop := ∀ (dep : Deployment) (c : Chain) (dex : Pubkey) (traders : List Pubkey),
-  Reached Percolator.Core.program dep c → DexOf c dep.progId dex →
-  let vault := (dexAt c dex).vaultPda
-  OnlyItSigns dep vault → tokens c vault < most →
-  (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
-  traders.Nodup → (∀ p ∈ traders, PortfolioOf c dep.progId dex p) →
-  (∀ p, PortfolioOf c dep.progId dex p → positions c p ≠ [] → p ∈ traders) →
-  (∀ p ∈ traders, PaysOwnLosses c p ∧ ∀ l ∈ positions c p, (marketAt c l.market).status = STATUS_ACTIVE ∧
-    ReachedWithLossesInFull dep dex l.market c ∧ LossesFit c dep.progId dex l.market) →
+    (∃ cut, History dep dex l.market c (w l.market) cut) ∧ LossesFit c dep.progId dex l.market) →
   (∀ p ∈ traders, ∀ l ∈ positions c p, (marketAt c l.market).totalPosPnl.toNat + tokens c vault ≤ most) →
   ∃ calls c', calls ≤ 2 * traders.length ∧ Exit.Unsigned dep.progId c calls c' ∧ ∀ p ∈ traders,
     UpToDate c' p ∧ (money c' p + ((positions c' p).map (·.posPnl.toNat)).sum : Int) = worthNow c p ∧
-    (∀ l ∈ positions c' p, ∀ w, RoundingWon dep dex l.market c' w →
-      ((marketAt c' l.market).totalPosPnl.toNat : Rat) ≤ (marketAt c' l.market).realizedPool.toNat + max w 0 ∧
-      (w ≤ 0 → l.posPnl = 0)) ∧
+    (∀ l ∈ positions c' p,
+      ((marketAt c' l.market).totalPosPnl.toNat : Rat) ≤ (marketAt c' l.market).realizedPool.toNat + max (w l.market) 0 ∧
+      (w l.market ≤ 0 → l.posPnl = 0)) ∧
     ∀ l ∈ sided c p, ∃ l' ∈ positions c' p,
       l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty ∧ l'.factor = l.factor
 
-/-- **4g. Once every portfolio is up to date, no active market that never had a bankruptcy owes a gain.** A
-    portfolio is up to date when a refresh
-    now would change nothing (`UpToDate`). So when EVERY portfolio of the DEX is, the losers' too, everybody's losses
-    are booked, and every gain of an active market has been paid: nobody's profit waits there.
+/-- **4g. Once every portfolio is up to date, no active market owes a gain, up to its ROUNDING WON.** A portfolio is up
+    to date when a refresh now would change nothing (`UpToDate`). So when EVERY portfolio of the DEX is, the losers'
+    too, everybody's losses are booked, and an active market owes at most what its pool holds plus its ROUNDING WON. If
+    the holders won nothing that way, every gain has been paid: nobody's profit waits there. In a market that never had
+    a bankruptcy that is so (`NothingWonWithoutABankruptcy`).
     ASSUMED: a chain that the program can reach (`Reached`), and, as in 4b, no market where one position once lost
     more than 18 trillion dollars (2^64 - 1 millionths) between two settlings; what is above that is dropped, see
     `resultOf`.
@@ -511,19 +493,10 @@ def EveryGainBecomesCashUpToRounding : Prop := ∀ (dep : Deployment) (c : Chain
     An example where all premises hold, after a gain was paid with lent cross-margin buffer: `Proofs.Story.shown4g`. -/
 def AllUpToDateOwesNoGain : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c : Chain),
   Reached Percolator.Core.program dep c →
-  (∀ k, MarketOf c dep.progId dex k → ReachedWithLossesInFull dep dex k c) →
-  (∀ p, PortfolioOf c dep.progId dex p → UpToDate c p) →
-  ∀ p, PortfolioOf c dep.progId dex p → ∀ l ∈ positions c p,
-    (marketAt c l.market).status = STATUS_ACTIVE → NeverCut dep dex l.market c → l.posPnl = 0
-
-/-- **4g, after a bankruptcy.** Once every portfolio is up to date, an active market owes at most what its pool holds
-    plus its ROUNDING WON. If the holders won nothing that way, every gain has been paid. Assumptions as in 4g. -/
-def AllUpToDateOwesUpToRounding : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c : Chain),
-  Reached Percolator.Core.program dep c →
-  (∀ k, MarketOf c dep.progId dex k → ReachedWithLossesInFull dep dex k c) →
+  (∀ k, MarketOf c dep.progId dex k → ∃ w cut, History dep dex k c w cut) →
   (∀ p, PortfolioOf c dep.progId dex p → UpToDate c p) →
   ∀ p, PortfolioOf c dep.progId dex p → ∀ l ∈ positions c p, (marketAt c l.market).status = STATUS_ACTIVE →
-    ∀ w, RoundingWon dep dex l.market c w →
+    ∀ w cut, History dep dex l.market c w cut →
       ((marketAt c l.market).totalPosPnl.toNat : Rat) ≤ (marketAt c l.market).realizedPool.toNat + max w 0 ∧
       (w ≤ 0 → l.posPnl = 0)
 
