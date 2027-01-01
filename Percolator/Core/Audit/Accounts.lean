@@ -73,9 +73,12 @@ def contractsUp (l : Rec.Leg) (m : Rec.Market) : Nat :=
   divUp (l.qty.toNat * (sideFactor l m).toNat) (l.factor.toNat * PARTS)
 
 /-- What one written contract of a position stands for in index units since it was last settled: the change of the
-    index, divided by the position's factor. Rounded down, so a gain is never too large and a loss never too small. -/
+    index, divided by the position's factor. Rounded down, so a gain is never too large and a loss never too small.
+    The program works with this in 64 bits. A gain beyond about 1.8 billion dollars a coin is cut there. A loss that
+    big takes everything the trader has: it is never made smaller. Prices end at 1 million dollars a coin. -/
 def moved (l : Rec.Leg) (index : UInt64) : Int :=
-  ((index.toNat : Int) - l.entryK.toNat) * FACTOR_ONE / l.factor.toNat
+  let exact := ((index.toNat : Int) - l.entryK.toNat) * FACTOR_ONE / l.factor.toNat
+  if exact ≤ -(2 ^ 64 - 1) then -(2 ^ 128) else min exact (2 ^ 64 - 1)
 
 /-- The margin that a position needs at the market's price: `bps` of its value, rounded up, and at least the market's
     `minMm`. -/

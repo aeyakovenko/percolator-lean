@@ -47,8 +47,8 @@ def exactSize (c : Chain) (p k : Pubkey) : Rat := ((legsIn c p k).map fun l =>
   Positions.exactOn SIDE_LONG (marketAt c k) l + Positions.exactOn SIDE_SHORT (marketAt c k) l).sum
 /-- How many open positions `p` has in market `k`. -/
 def openIn (c : Chain) (p k : Pubkey) : Nat := ((legsIn c p k).filter (·.side ≠ SIDE_FLAT)).length
-/-- From `c` to `c'`, market `k` counts what the positions of `a` and `b` in it changed: open positions and units. If it
-    did not, it could never be resolved and closed. -/
+/-- From `c` to `c'`, market `k` counts what the positions of `a` and `b` in it changed: open positions and holders.
+    If it did not, it could never be resolved and closed. -/
 def CountsFollow (c c' : Chain) (a b k : Pubkey) : Prop :=
   let m := marketAt c k; let m' := marketAt c' k
   m'.activeLegs.toNat + openIn c a k + openIn c b k = m.activeLegs.toNat + openIn c' a k + openIn c' b k ∧

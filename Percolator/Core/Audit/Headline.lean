@@ -56,7 +56,9 @@ NO FREE RIDE. Below its required margin, anybody can take a position over. Once 
    1b stay true.
 3. PERMISSIONLESS. Anybody can create a market, whatever markets exist already (`CreateMarket.Works`: the call succeeds
    exactly when allowed, and what is allowed asks nothing about any other market or any admin's key).
-ROUNDING WON, the one term of the three exceptions (1d, 4b, 4g). In a market that never had a bankruptcy it is not
+ROUNDING WON, the one term of the three exceptions (1d, 4b, 4g). In short: after a bankruptcy, that market's winners
+and its cross-margin buffer can be short by what tiny dropped pieces of positions, each under one contract, win or lose
+with later prices. No other market pays for it. In detail: in a market that never had a bankruptcy it is not
 there: nothing is lent or owed beyond what these sentences say without it. A bankruptcy takes the same share from every
 position of the other side, and writes none of them. A position is written when it is traded or taken over, with its
 size in millionths of a contract: at most a millionth is dropped. Its REST under one contract is dropped when a trade or
@@ -71,8 +73,7 @@ holder, and below 0 when the price moved against the holders. (Formally: `Roundi
    a loss that is larger than the position's unpaid gain and locked money, and a lock shrinks only by its own loss or
    with its size. Lent cross-margin buffer is back once every position is settled, while the market is active, and
    when every portfolio is up to date, no active market owes a gain (4g). After a bankruptcy, both hold up to the
-    ROUNDING
-   WON (above), and 4b has one more exception. The loser's own money pays
+   ROUNDING WON (above), and 4b has one more exception. The loser's own money pays
    first. The bankruptcy buffer pays only for the price moves after that money is gone, and each price update adds at
    most one step of the market's larger side (4a, 4h). So the later the keeper, the more it can cost. (An update moves
    price and funding together at most `maxMoveBps`, half of it in the slot after the last one.)
@@ -341,8 +342,8 @@ def BankruptcyBufferPaysOnlyPriceRisk : Prop := ∀ (dep : Deployment) (dex k : 
 
 /-- **4b.** In a market that never had a bankruptcy (`NeverCut`), lent cross-margin buffer is back once every position
     of an active market is settled. Except in a market where one position once lost more than 18 trillion dollars
-    (2^64 - 1 units) between two settlings; what is above
-    that is dropped, see `resultOf`. -/
+    (2^64 - 1 millionths of a USDC) between two settlings; what is
+    above that is dropped, see `resultOf`. -/
 def LentCrossMarginBufferComesBack : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c : Chain),
   ReachedWithLossesInFull dep dex k c → MarketOf c dep.progId dex k → (marketAt c k).status = STATUS_ACTIVE →
   NeverCut dep dex k c →
@@ -364,7 +365,7 @@ def LentCrossMarginBufferComesBackUpToRounding : Prop := ∀ (dep : Deployment) 
 /-- **4c.** A lock shrinks only by its position's own loss, or together with its contracts (a takeover's fee comes
     out of
     the contracts taken). -/
-def LockStaysWithUnits : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
+def LockStaysWithSize : Prop := ∀ (dep : Deployment) (dex p : Pubkey) (c c' : Chain) metas sg,
   Call dep dex c metas sg c' → PortfolioOf c dep.progId dex p →
   ∀ l ∈ sided c p, ∀ l' ∈ sided c' p, l'.market = l.market → l'.side = l.side →
     min ((l.lockedMm.toNat - (-(booked c l)).toNat) * l'.qty.toNat * l.factor.toNat /
@@ -376,17 +377,17 @@ def limit (m : Rec.Market) (gap : Nat) : Nat :=
   if gap = 1 ∧ 1 < m.maxMoveBps.toNat then m.maxMoveBps.toNat / 2 else m.maxMoveBps.toNat
 /-- What these updates may take from a position, from price `p` to price `q`. Update `i` moves the price by at most
     `limits[i]` parts in 10000, and the position loses at most as much, price move and funding together. `loss` is
-    the sum, per unit. -/
+    the sum, per coin. -/
 def Takes : List Nat → Nat → Nat → Nat → Prop
   | [], p, q, loss => q = p ∧ loss = 0
   | e :: es, p, q, loss => ∃ p' now rest, (p' - p) + (p - p') ≤ p * e / 10000 ∧ now ≤ p * e / 10000 ∧
       loss = now + rest ∧ Takes es p' q rest
 /-- A position outlasts these updates: whatever the price and the funding do within them, the margin that it needed at
     the start pays what they take and the liquidation fee at the end, rounding included. -/
-def Outlasts (m : Rec.Market) (limits : List Nat) : Prop := ∀ p q loss units fee : Nat, Takes limits p q loss →
-  fee ≤ units * q / POS_SCALE.toNat * m.liqFeeBps.toNat / 10000 →
-  units * loss / POS_SCALE.toNat + fee ≤
-    (units * p + POS_SCALE.toNat - 1) / POS_SCALE.toNat * m.mmBps.toNat / 10000
+def Outlasts (m : Rec.Market) (limits : List Nat) : Prop := ∀ p q loss size fee : Nat, Takes limits p q loss →
+  fee ≤ size * q / POS_SCALE.toNat * m.liqFeeBps.toNat / 10000 →
+  size * loss / POS_SCALE.toNat + fee ≤
+    (size * p + POS_SCALE.toNat - 1) / POS_SCALE.toNat * m.mmBps.toNat / 10000
 /-- A market's margin covers `slots` slots without anybody acting: the first update in them may move the price fully,
     and then any updates come, each `gap` slots after the one before. -/
 def Covers (m : Rec.Market) (slots : Nat) : Prop := ∀ gaps : List Nat, (∀ g ∈ gaps, 0 < g) → gaps.sum < slots →
@@ -439,8 +440,9 @@ settled index
 def Unsettled (c : Chain) (pid dex p : Pubkey) (l : Rec.Leg) : Prop := PortfolioOf c pid dex p ∧ ∃ l' ∈ sided c p,
   l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty ∧ l'.factor = l.factor ∧ l'.entryK = l.entryK
 
-/-- **4f.** A position that is settled at least once within 1229 price updates never loses more than 2^64 - 1 units
-    between two settlings. So the exception in 4b needs a market where nobody refreshed a position for that long. The
+/-- **4f.** A position that is settled at least once within 1229 price updates never loses more than 2^64 - 1
+    millionths of a USDC between two settlings. So the exception in 4b needs a market where nobody refreshed a position
+    for that long. The
     number is for the largest market: 100 billion dollars, moved by 15% in every update, always against the position.
     A price that makes the open contracts worth more is refused, so a rising price does not raise the loss per update.
     With a smaller `maxMoveBps` the number is larger in proportion. -/
@@ -503,7 +505,7 @@ def EveryGainBecomesCashUpToRounding : Prop := ∀ (dep : Deployment) (c : Chain
     now would change nothing (`UpToDate`). So when EVERY portfolio of the DEX is, the losers' too, everybody's losses
     are booked, and every gain of an active market has been paid: nobody's profit waits there.
     ASSUMED: a chain that the program can reach (`Reached`), and, as in 4b, no market where one position once lost
-    more than 18 trillion dollars (2^64 - 1 units) between two settlings; what is above that is dropped, see
+    more than 18 trillion dollars (2^64 - 1 millionths) between two settlings; what is above that is dropped, see
     `resultOf`.
     It says nothing while one portfolio is not up to date, and nothing about markets that wind down or are resolved.
     An example where all premises hold, after a gain was paid with lent cross-margin buffer: `Proofs.Story.shown4g`. -/
@@ -573,7 +575,7 @@ def LocksFull (c : Chain) (pid dex k : Pubkey) : Prop := ∀ p, PortfolioOf c pi
     and took over every position whose lock was not full, so all locks are full. `quick` is what happens next: at most
     `free` price updates, as many as a margin pays for, and no side of the market is cut before any of its steps. `late`
     is all that happens after that, whatever it is. Then only the updates in `late` can cost the bankruptcy buffer
-    something, each at most one step as in 4h. Rounding can add eight of the smallest units for each instruction.
+    something, each at most one step as in 4h. Rounding can add eight millionths of a USDC for each instruction.
     For who creates a market: after a visit, keepers have this many updates to come back before the bankruptcy buffer
     can lose, apart from the rounding. With 2.5% margin and moves of at most 0.05% that is 49, so at least 49 slots.
     Funding is in it: an update takes at most `maxMoveBps`, price move and funding together.
@@ -627,7 +629,7 @@ def fundingOwedBy (m : Rec.Market) (side : UInt8) (slot : Nat) : Int := max (sid
     repository, anybody can send one. After a long time without a price, what is owed can be up to twenty times what the
     cap charges in 72,000 slots (`Positions.Limits`).
     This is about what funding takes through the index. What a position is charged when it is settled is rounded to the
-    smallest units of money, which this sentence does not count.
+    millionths of a USDC, which this sentence does not count.
     ASSUMED: no side is cut. After a bankruptcy has cut one, an index there moves by less than a full step for each
     written contract (`Cranks`, `Price.exact`), and this sentence says nothing about the market any more. -/
 def FundingUnderTheCap : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (es : List TxEntry)

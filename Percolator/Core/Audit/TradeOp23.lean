@@ -19,7 +19,7 @@ The matcher is asked once, with `request`, and answers in its own account: it na
 your limit, but a matcher can read it: it gets the instructions sysvar, and your instruction stands there (the limit
 price and "only reduce" of every market). Core still refuses every price that is worse (`Asked`). So choose the limit
 as if the matcher knows it. All markets of one call or none.
-WARNING: a matcher may fill each market anywhere from 1 unit to your quantity, so a ratio between markets is not
+WARNING: a matcher may fill each market anywhere from one contract to your quantity, so a ratio between markets is not
 protected.
 WARNING, for makers: your matcher can trade you into anything that 1 and 4 allow, and at any price when both only
 close (after a long silence the mark lags, and that is then how anybody gets out; a matcher that should not trade at an

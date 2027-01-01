@@ -148,7 +148,7 @@ def OwnExitEver : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt p : Pubkey
 def NoContracts (m : Rec.Market) : Prop := m.status = STATUS_ACTIVE ∧ m.oiLong = 0 ∧ m.oiShort = 0
 
 /-- `holders` are all portfolios with an open position in `mkt`. -/
-def UnitHolders (c : Chain) (pid dex mkt : Pubkey) (holders : List Pubkey) : Prop :=
+def PositionHolders (c : Chain) (pid dex mkt : Pubkey) (holders : List Pubkey) : Prop :=
   holders.Nodup ∧ (∀ p ∈ holders, PortfolioOf c pid dex p) ∧
   ∀ p, PortfolioOf c pid dex p → (∃ l ∈ positions c p, l.market = mkt ∧ l.side ≠ SIDE_FLAT) → p ∈ holders
 
@@ -162,9 +162,9 @@ def WindsDown (c : Chain) (mkt : Pubkey) : Prop :=
   (marketAt c mkt).status = STATUS_WINDDOWN ∧ (marketAt c mkt).bankruptcyBuffer = 0
 
 /-- **A market without contracts opens again.** While positions are left with no contract behind them, no trade can
-open a
-position there. At most two calls per holder, in one slot, signed by nobody, clear these positions, and positions can be
-opened again; or a loss on the way empties the bankruptcy buffer and the market winds down. No holder's money falls by
+open a position there. At most two calls per holder, in one slot, signed by nobody, clear these positions, and
+positions can be opened again; or a loss on the way empties the bankruptcy buffer and the market winds down.
+No holder's money falls by
 more than `lossNow` and, if they are broke, `lockAtRisk`; unpaid gains are not spoken of here.
 ASSUMED: nobody but the program can sign for the vault, it holds fewer than 2^64 - 1 tokens, no account is larger than
 Solana allows, and the price of this market and of the holders' other active markets is young.
@@ -175,7 +175,7 @@ def MarketOpensAgain : Prop := ∀ (dep : Deployment) (c : Chain) (dex mkt : Pub
   OnlyItSigns dep vault → tokens c vault < most →
   (∀ k, (c.acctOrEmpty k).data.size ≤ MAX_PERMITTED_DATA_LENGTH) →
   MarketOf c dep.progId dex mkt → NoContracts (marketAt c mkt) → Young c (marketAt c mkt) →
-  UnitHolders c dep.progId dex mkt holders → (∀ p ∈ holders, OthersAreYoung c mkt p) →
+  PositionHolders c dep.progId dex mkt holders → (∀ p ∈ holders, OthersAreYoung c mkt p) →
   ∃ calls c', calls ≤ 2 * holders.length ∧ Unsigned dep.progId c calls c' ∧
     (Reopened c' mkt ∨ WindsDown c' mkt) ∧
     ∀ p ∈ holders, Headline.money c p ≤ Headline.money c' p + lossNow c p + lockAtRisk c p

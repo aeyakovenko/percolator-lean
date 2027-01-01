@@ -95,11 +95,15 @@ open Percolator.Core.Impl.TradeFill
   let held ← Settle.contractsDown side.factor (x.long + x.short) x.factor
   Scalar.require (0 < held) PErr.invalidParams
   let smallest ← smallestPiece t feeBps side
-  let qty ← taken held asks (← needed t feeBps side held (x.mm - x.lock) smallest) smallest
+  let need ← needed t feeBps side held (x.mm - x.lock) smallest
+  let qty ← taken held asks need smallest
   let fee ← feeFor t feeBps held x.lock qty
   -- The fee leaves the lock first. The hand-over itself is at the mark and free.
   let paid := { x with lock := x.lock - fee }
   let (m, taker, loser) ← fillTaker long { t with feeBps := 0 } ⟨qty, 0⟩ 0 m y paid
+  -- After a piece, what is still needed is smaller by at least the piece: pieces take no more than one takeover.
+  let still ← needed t feeBps side (held - qty) (excess loser.1.mm paid.lock) smallest
+  Scalar.require (qty = need || still ≤ need - qty) PErr.invalidParams
   let gets ← checkedAdd taker.2.gets fee
   let p ← (← p.add x loser.1 loser.2).settled
   let q ← (← q.add y taker.1 { taker.2 with gets }).settled

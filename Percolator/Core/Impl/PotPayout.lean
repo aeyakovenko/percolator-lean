@@ -12,7 +12,7 @@ import Percolator.Core.Impl.Settle
 One handler for both; the pot is which key and which sum of the market. The dex is only read.
 While a market is not resolved, cross-margin buffer that it needs to pay the gains it owes cannot leave.
 While positions are open, the bankruptcy buffer cannot fall below the market's share of what they are worth, and none of
-it leaves while a side has units but no contract.
+it leaves while a side has positions but no contract.
 -/
 set_option autoImplicit false
 
@@ -32,7 +32,7 @@ structure Backing where
   (lendBps cash owed lent : UInt64 := 0)
   /-- Bankruptcy buffer: the price, the contracts of both sides, and the share of their value that stays. -/
   (mark longs shorts stayBps : UInt64 := 0)
-  /-- Bankruptcy buffer: a side has units but no contract. Those positions are not cleared yet (`ClearPosition`). -/
+  /-- Bankruptcy buffer: a side has positions but no contract. Those positions are not cleared yet (`ClearPosition`). -/
   (uncleared : Bool := false)
 
 /-- What the instruction reads. -/

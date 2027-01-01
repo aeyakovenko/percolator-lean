@@ -77,6 +77,9 @@ structure Trader where
   let down ← shareUp (excess x.entryK k) FACTOR_ONE x.factor
   let won ← shareDown x.qty up (POS_SCALE * K_SCALE * PARTS)
   let lost ← shareUp x.qty down (POS_SCALE * K_SCALE * PARTS)
+  -- a change that does not fit in 64 bits costs everything: a loss is never made smaller
+  let all := if x.qty = 0 then 0 else most
+  let lost := if down = most then all else lost
   let won := least won (most - greatest p.owed x.unpaid)
   let gains := x.unpaid + won
   let fromGains := least lost gains
