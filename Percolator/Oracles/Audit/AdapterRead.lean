@@ -9,6 +9,10 @@ the account's bytes say. Each sentence also says that reading never fails once t
 enough, so no content can block a record. `judge` and the last two sentences are the adapter's; its
 account is 0 and its feed account 1.
 
+A Chainlink price counts its age in seconds, from the report's own time, by Solana's clock, as a Pyth price does. So a
+halt of the chain counts as far as that clock shows it: right after a halt the clock can be behind, longest after a long
+halt early in an epoch, and a price then looks younger than it is.
+
 WARNING: After a halt of the chain a Switchboard or custom price looks as young as before the halt: its age is counted
 in slots.
 -/
@@ -109,11 +113,8 @@ def Switchboard : Prop :=
         (slot ≤ now.slot) slot slot ((hi.toNat * 2 ^ 64 + lo.toNat) / 10 ^ 12)
         ((stdHi.toNat * 2 ^ 64 + stdLo.toNat + 10 ^ 12 - 1) / 10 ^ 12)
 
-/-- A price of this time is at most `maxAge` old. A Chainlink price counts its age in seconds, from the report's own
-time, by Solana's clock, as a Pyth price does. So a halt of the chain counts. But Solana limits how far that clock may
-run ahead of its slots: after a long halt early in an epoch it can be behind the real time for a while, and a Pyth or
-Chainlink price then looks younger than it is. A time in seconds may be 30 ahead. A Switchboard or custom price counts
-in slots, and is never ahead. -/
+/-- A price of this time is at most `maxAge` old. For a Pyth or Chainlink price `maxAge` is in seconds, and its time may
+be 30 ahead. A Switchboard or custom price counts in slots, and is never ahead. After a halt: see `AdapterRead`. -/
 def Young (inSeconds : Bool) (now : Now) (maxAge time : UInt64) : Prop :=
   if inSeconds then time.toNat ≤ now.time.toNat + 30 ∧ now.time.toNat ≤ time.toNat + maxAge.toNat
   else time.toNat ≤ now.slot.toNat ∧ now.slot.toNat ≤ time.toNat + maxAge.toNat
