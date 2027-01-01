@@ -1,10 +1,10 @@
 import Percolator.Core.Proofs.UntouchedStep
 
 /-!
-# `LockStaysWithUnits` (4c of the headline page) over the rows of the table
+# `LockStaysWithSize` (4c of the headline page) over the rows of the table
 
 Each operation owes: the lock of a position that stays on its side shrinks only by the position's own loss, or with
-its units.
+its contracts.
 -/
 set_option autoImplicit false
 
@@ -16,7 +16,8 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit
 /-- The conclusion for one portfolio. -/
 def Holds (c c' : Chain) (p : Pubkey) : Prop :=
   ∀ l ∈ sided c p, ∀ l' ∈ sided c' p, l'.market = l.market → l'.side = l.side →
-    min ((l.lockedMm.toNat - (-(booked c l)).toNat) * l'.qty.toNat / l.qty.toNat) l'.cachedMm.toNat ≤
+    min ((l.lockedMm.toNat - (-(booked c l)).toNat) * l'.qty.toNat * l.factor.toNat /
+        (l.qty.toNat * l'.factor.toNat)) l'.cachedMm.toNat ≤
       l'.lockedMm.toNat
 
 /-- One for each `IxOp`. -/
@@ -35,7 +36,7 @@ theorem of_handler {op : UInt8} {run : Ptr → SolanaM Unit}
   rwa [same] at this
 
 /-- **4c of the headline page.** -/
-theorem lockStaysWithUnits (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LockOpStep op) : LockStaysWithUnits := by
+theorem lockStaysWithSize (each : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LockOpStep op) : LockStaysWithSize := by
   intro dep dex p c c' metas sg ⟨entry, sane, data, calls, step⟩ is
   obtain ⟨bounds, ran⟩ := step.ran
   rw [entry] at ran
@@ -70,7 +71,7 @@ theorem of_subset {c c' : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (i
   subst same
   refine Nat.le_trans (Nat.min_le_left _ _) ?_
   refine Nat.div_le_of_le_mul ?_
-  rw [Nat.mul_comm l'.qty.toNat]
+  rw [Nat.mul_assoc, Nat.mul_comm (l'.qty.toNat * l'.factor.toNat)]
   exact Nat.mul_le_mul_right _ (Nat.sub_le _ _)
 
 theorem of_positions {c c' : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)

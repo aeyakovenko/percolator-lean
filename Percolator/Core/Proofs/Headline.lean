@@ -4,7 +4,7 @@ import Percolator.Core.Proofs.PortfolioThen
 
 /-! # The parts of the headline promises that need no new handler
 
-`lockStaysWithUnits_portfolio` is 4c for the refresh and for closing broke positions.
+`lockStaysWithSize_portfolio` is 4c for the refresh and for closing broke positions.
 `threeFifthsAddsNothing` is about the takeover's rule; 1a itself is in `CrossMargin.lean`.
 The takeover and the new trade are calculations so far; no handler calls them. 4d is in `Margin.lean`. -/
 set_option autoImplicit false
@@ -53,10 +53,11 @@ theorem threeFifthsAddsNothing (p : TradeFill.Purse) (x : TradeFill.Position) (b
 
 /-! ### 4c, for the refresh and for closing -/
 
-theorem lockStaysWithUnits_portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose)
+theorem lockStaysWithSize_portfolio {op : UInt8} (r : PortfolioText.Call op) (which : r.isRefresh ∨ r.isClose)
     (h : r.Happened) : ∀ l ∈ sided r.c r.portfolio.key, ∀ l' ∈ sided r.after r.portfolio.key,
     l'.market = l.market → l'.side = l.side →
-    min ((l.lockedMm.toNat - (-(booked r.c l)).toNat) * l'.qty.toNat / l.qty.toNat) l'.cachedMm.toNat ≤
+    min ((l.lockedMm.toNat - (-(booked r.c l)).toNat) * l'.qty.toNat * l.factor.toNat /
+        (l.qty.toNat * l'.factor.toNat)) l'.cachedMm.toNat ≤
       l'.lockedMm.toNat := by
   intro l hl l' hl' market _
   simp only [sided, List.mem_filter, decide_eq_true_eq] at hl hl'
@@ -68,9 +69,13 @@ theorem lockStaysWithUnits_portfolio {op : UInt8} (r : PortfolioText.Call op) (w
   have sameMarket : x.market = l.market := n.id.2.1.trans market
   have same : x = l := PortfolioThen.one_market h isP xm lm (by rw [(legs x xm).2.1, (legs l lm).2.1, sameMarket])
   subst same
-  have units : x.qty.toNat ≠ 0 := fun zero =>
-    lside ((legs x lm).2.2.2.2.1.mpr (UInt64.toNat_inj.mp (by simpa using zero)))
-  rw [← n.id.2.2.2, Nat.mul_div_cancel _ (Nat.pos_of_ne_zero units), n.mm, n.lock]
+  have qty : l'.qty = x.qty := by rw [n.same]
+  have factor : l'.factor = x.factor := by rw [n.same]
+  have same_size (a : Nat) : a * l'.qty.toNat * x.factor.toNat / (x.qty.toNat * l'.factor.toNat) ≤ a := by
+    rw [qty, factor]
+    exact Nat.div_le_of_le_mul (by rw [Nat.mul_assoc, Nat.mul_comm]; exact Nat.le_refl _)
+  refine Nat.le_trans (Nat.le_min.mpr ⟨Nat.le_trans (Nat.min_le_left _ _) (same_size _), Nat.min_le_right _ _⟩) ?_
+  rw [n.mm, n.lock]
   exact Nat.le_add_right _ _
 
 end Percolator.Core.Proofs.Headline

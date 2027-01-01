@@ -66,7 +66,7 @@ example : True := by
 
 /-- 4c -/
 example := let ⟨call, is, mem, mem', market, side, _⟩ := shown4c
-  Lock.lockStaysWithUnits_holds _ _ _ _ _ _ _ call is _ mem _ mem' market side
+  Lock.lockStaysWithSize_holds _ _ _ _ _ _ _ call is _ mem _ mem' market side
 
 /-- 4d -/
 example := (Margin.marginCoversMoves _).1 shown4d.1

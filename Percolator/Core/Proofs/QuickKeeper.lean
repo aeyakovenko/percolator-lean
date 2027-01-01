@@ -193,7 +193,7 @@ theorem want_step (dep : Deployment) (dex k : Pubkey) (a b : Chain) (e : TxEntry
   | ours metas sg data calls =>
     obtain ⟨inA, sideA, atA⟩ := mem_held.mp l_mem
     obtain ⟨inB, sideB, atB⟩ := mem_held.mp mem
-    have stays := Lock.lockStaysWithUnits_holds dep dex p a b metas sg
+    have stays := Lock.lockStaysWithSize_holds dep dex p a b metas sg
       ⟨s.reached.1, saneA, data, calls, s.step⟩ was l (List.mem_filter.mpr ⟨inA, decide_eq_true sideA⟩)
       l' (List.mem_filter.mpr ⟨inB, decide_eq_true sideB⟩) (atB.trans atA.symm) side
     rcases Nat.lt_or_ge l'.lockedMm.toNat l'.cachedMm.toNat with shorter | lock

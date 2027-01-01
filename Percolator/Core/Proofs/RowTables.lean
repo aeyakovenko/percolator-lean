@@ -221,7 +221,7 @@ theorem lockOpSteps : ∀ op ∈ Percolator.Core.rows.map Prod.fst, LockOpStep o
     | exact of_same Untouch.closeMarket_same
 
 /-- 4c of the headline page, for the table as it is. -/
-theorem lockStaysWithUnits_holds : LockStaysWithUnits := lockStaysWithUnits lockOpSteps
+theorem lockStaysWithSize_holds : LockStaysWithSize := lockStaysWithSize lockOpSteps
 
 end Percolator.Core.Proofs.Lock
 
@@ -319,4 +319,4 @@ end Percolator.Core.Proofs.Lend
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.MarketEach.aMarketDoesNotEndInAMoment"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Pays.paysOnlyItsOwn_holds"
 #eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Untouch.untouched_holds"
-#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lock.lockStaysWithUnits_holds"
+#eval LeanSVM.Verify.Hygiene.auditNamespace "Percolator.Core.Proofs.Lock.lockStaysWithSize_holds"
