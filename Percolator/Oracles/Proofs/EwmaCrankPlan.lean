@@ -40,7 +40,8 @@ def driftOf (a raw band : UInt64) : UInt64 :=
     else (if m.mark > push && m.mark - push > BPS_DEN then m.mark - push else BPS_DEN)
   clampToBand m.mark next x.cfg.lastLive band (m.premium > PREM_ZERO)
 
-def goodOf (limit : UInt64) : Bool := x.feed.fresh && x.feed.price > 0 && x.feed.conf <= limit
+def goodOf (limit : UInt64) : Bool := x.feed.fresh && x.feed.price > 0 &&
+  (x.feed.conf <= limit || (x.feed.price <= BPS_DEN && x.feed.conf <= BPS_DEN - x.feed.price))
 
 def targetOf : UInt64 := if x.feed.price < BPS_DEN then BPS_DEN else x.feed.price
 
@@ -127,8 +128,23 @@ theorem allowed_eq {a limit per raw band : UInt64} (p : Products x a limit per r
 theorem good_iff {a limit per raw band : UInt64} (p : Products x a limit per raw band) :
     goodOf x limit = true ↔ x.Good := by
   have limit_ : limit.toNat = x.feed.price.toNat * x.cfg.maxConf.toNat / 10000 := mulDiv_ok p.isLimit
+  have cheap : (x.feed.price ≤ BPS_DEN ∧ x.feed.conf ≤ BPS_DEN - x.feed.price) ↔
+      x.feed.price.toNat + x.feed.conf.toNat ≤ 10000 := by
+    have bps : BPS_DEN.toNat = 10000 := by decide
+    constructor
+    · rintro ⟨low, fits⟩
+      have fits := UInt64.le_iff_toNat_le.mp fits
+      rw [UInt64.toNat_sub_of_le _ _ low, bps] at fits
+      have low := UInt64.le_iff_toNat_le.mp low
+      omega
+    · intro sum
+      have low : x.feed.price ≤ BPS_DEN := UInt64.le_iff_toNat_le.mpr (by omega)
+      refine ⟨low, UInt64.le_iff_toNat_le.mpr ?_⟩
+      rw [UInt64.toNat_sub_of_le _ _ low, bps]
+      omega
   unfold goodOf Facts.Good
-  simp [Bool.and_eq_true, UInt64.le_iff_toNat_le, limit_, and_assoc]
+  simp only [Bool.and_eq_true, Bool.or_eq_true, decide_eq_true_eq, cheap, and_assoc]
+  simp [UInt64.le_iff_toNat_le, limit_]
 
 theorem target_eq : targetOf x = max x.feed.price BPS_DEN := by
   unfold targetOf

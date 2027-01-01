@@ -107,7 +107,7 @@ theorem custom : Custom := by
   rw [show FeedOff.magic.toNat = 0 by decide, show FeedOff.price.toNat = 8 by decide,
     show FeedOff.conf.toNat = 16 by decide, show FeedOff.publishSlot.toNat = 24 by decide]
   exact ⟨beq_iff_eq, fun _ => decide_eq_true_iff, fun _ => ⟨rfl, rfl⟩, fun _ => Iff.rfl,
-    fun _ _ => ⟨rfl, fun _ => rfl, id⟩, fun _ => ⟨fun h => Bool.noConfusion h, False.elim⟩⟩
+    fun _ _ => ⟨rfl, fun _ => rfl, id⟩, fun _ => ⟨fun h => Bool.noConfusion h, False.elim⟩, fun _ => False.elim⟩
 
 open LeanSVM.Verify.DslArithU128
 
@@ -152,6 +152,23 @@ theorem ceil_le_self {a d : Nat} (dp : 0 < d) : (a + d - 1) / d ≤ a := by
   obtain ⟨m, rfl⟩ : ∃ m, d = m + 1 := ⟨d - 1, by omega⟩
   simp only [Nat.add_mul, Nat.mul_add, Nat.one_mul, Nat.mul_one]
   omega
+
+/-- A price that scales to 0 has a confidence up to it that rounds up to at most 1. -/
+theorem ceil_le_one {p c : Nat} {expo : UInt32} (pos : 0 < p) (zero : scaleE6SpecNat p expo false = 0)
+    (le : c ≤ p) : scaleE6SpecNat c expo true ≤ 1 := by
+  unfold scaleE6SpecNat at zero ⊢
+  dsimp only at zero ⊢
+  generalize i32Val expo + 6 = e at zero ⊢
+  by_cases sign : 0 ≤ e
+  · rw [ite_eq_left sign] at zero
+    have := Nat.mul_pos pos (Nat.pow_pos (n := e.toNat) (show 0 < 10 by decide))
+    omega
+  · rw [ite_eq_right sign] at zero ⊢
+    rw [ite_eq_right (by simp)] at zero
+    rw [ite_eq_left rfl]
+    have d : 0 < 10 ^ (-e).toNat := Nat.pow_pos (by decide)
+    have low : p < 10 ^ (-e).toNat := (Nat.div_eq_zero_iff_lt d).mp zero
+    exact Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul d).mpr (by omega))
 
 theorem negative (expo : UInt32) : ((expo &&& 0x80000000) != 0) = decide (2 ^ 31 ≤ expo.toNat) := by
   have small := expo.toNat_lt
@@ -430,7 +447,8 @@ theorem pyth : Pyth := by
   rw [scaleE6Shared_eval, scaleE6_eval pv]
   dsimp only
   rw [scaleE6Shared_eval, scaleE6_eval cv]
-  refine ⟨_, rfl, ⟨okIff, fun _ => datedIff, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_, fun w => ?_⟩⟩
+  refine ⟨_, rfl, ⟨okIff, fun _ => datedIff, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_, fun w => ?_,
+    fun w zero narrow => ?_⟩⟩
   · have o := okIff.mpr w
     cases h : fits
     · simp only [Bool.false_eq_true, ↓reduceIte, UInt64.toNat_zero, spec_zero]
@@ -454,5 +472,10 @@ theorem pyth : Pyth := by
       omega
   · have o := okIff.mpr w
     exact tiny_iff (facts o).1 (fun h => ((facts o).2 h).1) (fun h => by rw [ite_eq_left h])
+  · have o := okIff.mpr w
+    have h := (facts o).1 (by omega)
+    have c : conf ≤ price := UInt64.le_iff_toNat_le.mpr narrow
+    simp only [h, c, ↓reduceIte, toNat_ofNat_lt (((facts o).2 h).2 c)]
+    exact ceil_le_one w.2.2.2.1 zero narrow
 
 end Percolator.Oracles.Proofs.AdapterRead

@@ -201,14 +201,14 @@ theorem custom : ∃ (d : Crank) (q : Quote), d.ok ∧
     d.kind = FEED_CUSTOM ∧ d.Reads q ∧ q.fresh = true :=
   cranks (c := customChain) (q := ⟨true, 100_500, 10⟩) (o := ⟨100_500, 100_500, 200⟩)
     ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide) (by ready!) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by feeds! ⟨true, true, 190, 190, 100_500, 10⟩) (by decide +kernel)
+    (by decide +kernel) (by feeds! ⟨true, true, 190, 190, 100_500, 10, false⟩) (by decide +kernel)
 
 theorem pyth : ∃ (d : Crank) (q : Quote), d.ok ∧
     CanonicalBump (EwmaInit.seeds d.oracle.key) d.pid d.authority.key d.oracle.before.pdaBump ∧
     d.kind = FEED_PYTH_V2 ∧ d.Reads q ∧ q.fresh = true :=
   cranks (c := ewoPythLoadedChain) (q := ⟨true, 102_000_000, 100_000⟩) (o := ⟨102_000_000, 102_000_000, 200⟩)
     ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide) (by ready!) (by decide +kernel) (by decide +kernel)
-    (by decide +kernel) (by feeds! ⟨true, true, 1_700_000_090, 1_700_000_090, 102_000_000, 100_000⟩)
+    (by decide +kernel) (by feeds! ⟨true, true, 1_700_000_090, 1_700_000_090, 102_000_000, 100_000, false⟩)
     (by decide +kernel)
 
 /-- The feed is posted later than the chain's slot, so it counts as down, and the crank works all the same. -/
@@ -218,7 +218,7 @@ theorem afterHours : ∃ (d : Crank) (q : Quote), d.ok ∧
   cranks (c := ewoPythChain 10_200_000_000 210 (PREM_ZERO + 10_000_000_000)) (q := ⟨false, 102_000_000, 100_000⟩)
     (o := ⟨100_100_000, 100_000_000, 100⟩) ⟨by decide, by decide +kernel, by decide +kernel⟩ (by decide)
     (by ready!) (by decide +kernel) (by decide +kernel) (by decide +kernel)
-    (by feeds! ⟨true, false, 1_700_000_090, 1_700_000_090, 102_000_000, 100_000⟩) (by decide +kernel)
+    (by feeds! ⟨true, false, 1_700_000_090, 1_700_000_090, 102_000_000, 100_000, false⟩) (by decide +kernel)
 
 /-- A fresh price of 10^14 in E6, above `MAX_PRICE`. -/
 def refusedCall : Crank :=

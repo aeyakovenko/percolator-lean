@@ -134,7 +134,9 @@ already past the edge in the direction of the push stays where it is. -/
   let allowed ← Query.Scalar.mulDiv m.mark
     (if i.slot == m.lastSlot + 1 then m.maxMove >>> 1 else m.maxMove) BPS_DEN
   let limit ← Query.Scalar.mulDiv i.feed.price i.cfg.maxConf BPS_DEN
-  let usable := i.feed.fresh && i.feed.price > 0 && i.feed.conf <= limit
+  -- Also good: a price that is surely at most $0.01, whatever `maxConf` says. The mark goes to $0.01 for it anyway.
+  let cheap := i.feed.price <= BPS_DEN && i.feed.conf <= BPS_DEN - i.feed.price
+  let usable := i.feed.fresh && i.feed.price > 0 && (i.feed.conf <= limit || cheap)
   let target := if i.feed.price < BPS_DEN then BPS_DEN else i.feed.price
   -- At $0.01 with a last good price of $0.01, only a good price of $0.01 or more is taken. Otherwise a market under
   -- $0.01 would be kept fresh for ever, and nobody could wind it down (#497).

@@ -215,7 +215,8 @@ theorem chainlink : Chainlink := by
   have inTime : (decide (slot ≤ now.slot) && notFarAhead now stamp.toUInt64) = true ↔
       slot ≤ now.slot ∧ stamp.toUInt64.toNat ≤ now.time.toNat + 30 := by
     rw [Bool.and_eq_true, decide_eq_true_eq, AdapterRead.notFarAhead_iff]
-  refine ⟨_, rfl, ⟨okIff, fun _ => inTime, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_, fun w => ?_⟩⟩
+  refine ⟨_, rfl, ⟨okIff, fun _ => inTime, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_, fun w => ?_,
+    fun _ _ _ => Nat.zero_le 1⟩⟩
   · have o := okIff.mpr w
     cases h : fit
     · simp only [Bool.false_eq_true, ↓reduceIte, UInt64.toNat_zero, Nat.zero_mul, Nat.add_zero, spec_zero]
@@ -327,7 +328,8 @@ theorem switchboard : Switchboard := by
       exact small h
   rw [scalar_step x _ ((scaleU128Shared_eval _ _ _ _).trans (scaleU128_eval pv)),
     scalar_step x _ ((scaleU128Shared_eval _ _ _ _).trans (scaleU128_eval cv)), pure_step]
-  refine ⟨_, rfl, ⟨okIff, fun _ => decide_eq_true_iff, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_, fun w => ?_⟩⟩
+  refine ⟨_, rfl, ⟨okIff, fun _ => decide_eq_true_iff, fun _ => ⟨rfl, rfl⟩, fun w => ?_, fun w u => ?_, fun w => ?_,
+    fun w zero le => ?_⟩⟩
   · have o := okIff.mpr w
     cases h : fit
     · simp only [Bool.false_eq_true, ↓reduceIte, UInt64.toNat_zero, Nat.zero_mul, Nat.add_zero, spec_zero]
@@ -355,6 +357,13 @@ theorem switchboard : Switchboard := by
       exact ⟨fun _ => trivial, id⟩
   · have o := okIff.mpr w
     exact tiny_iff (facts o).1 (facts o).2 (fun h => by rw [ite_eq_left h, ite_eq_left h, p6])
+  · have o := okIff.mpr w
+    have h := (facts o).1 (by omega)
+    have n : narrow = true := order.mpr le
+    have both : (fit && narrow) = true := by rw [h, n]; rfl
+    have ce := toNat_ofNat_lt (small both)
+    simp only [h, n, Bool.and_self, ↓reduceIte, c6, ce]
+    omega
 
 theorem readPromises : ReadPromises := { custom, pyth, chainlink, switchboard, judged, reads }
 

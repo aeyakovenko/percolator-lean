@@ -29,8 +29,9 @@ def Priced (price : Nat) : Prop := 0 < price ∧ price ≤ 1000000000000
 /-- `s` reports a publication: `wellFormed` decides `s.formed`; then `inTime` decides `s.dated`, and
 `id` is its number. Price and confidence in E6 are `price` and `conf` as far as they matter: the
 price is usable if `price` is and then is that; a confidence up to the price is that, and one above
-the price reads as above it. `tiny` decides `s.tiny`: a price above 0 but under $0.000001. -/
-structure Says (s : Seen) (wellFormed inTime : Prop) (id time : UInt64) (price conf : Nat) (tiny : Prop) :
+the price reads as above it. `tiny` decides `s.tiny`: a price above 0 but under $0.000001. With such a
+price and `narrow` (the feed's own confidence is not above its own price), `s.conf` is at most 1. -/
+structure Says (s : Seen) (wellFormed inTime : Prop) (id time : UInt64) (price conf : Nat) (tiny narrow : Prop) :
     Prop where
   formed : s.formed = true ↔ wellFormed
   dated  : wellFormed → (s.dated = true ↔ inTime)
@@ -38,7 +39,8 @@ structure Says (s : Seen) (wellFormed inTime : Prop) (id time : UInt64) (price c
   priced : wellFormed → (Priced s.price.toNat ↔ Priced price)
   values : wellFormed → Priced price → s.price.toNat = price ∧ (conf ≤ price → s.conf.toNat = conf) ∧
     (price < conf → price < s.conf.toNat)
-  tiny   : wellFormed → (s.tiny = true ↔ tiny)
+  isTiny : wellFormed → (s.tiny = true ↔ tiny)
+  sure   : wellFormed → tiny → narrow → s.conf.toNat ≤ 1
 
 /-- The custom feed: magic `FEED`, E6 price and confidence, published at a slot, which is also the
 publication's number. In time: published by now. -/
@@ -50,7 +52,7 @@ def Custom : Prop :=
     let conf := byteArrayReadU64 data 16
     let slot := byteArrayReadU64 data 24
     ∃ s, (seeCustom (l := l) i now).eval x = .ok s ∧
-      Says s (byteArrayReadU32 data 0 = MAGIC_FEED) (slot ≤ now.slot) slot slot price.toNat conf.toNat False
+      Says s (byteArrayReadU32 data 0 = MAGIC_FEED) (slot ≤ now.slot) slot slot price.toNat conf.toNat False True
 
 /-- A Pyth price update. Formed: full verification, the feed id at `fid` if `pin`, a positive price
 with an exponent in `[-18, 6]`. In time: not before 1970, at most 30 s ahead, posted by now. Price and
@@ -73,7 +75,7 @@ def Pyth : Prop :=
           byteArrayReadU64 data 125 ≤ now.slot)
         time time (DslArithU128.scaleE6SpecNat price.toNat expo false)
         (DslArithU128.scaleE6SpecNat conf.toNat expo true)
-        (DslArithU128.scaleE6SpecNat price.toNat expo false = 0)
+        (DslArithU128.scaleE6SpecNat price.toNat expo false = 0) (conf.toNat ≤ price.toNat)
 
 /-- The newest report of a Chainlink ring buffer: version 2, a positive answer with at most 18
 decimals. In time: its slot is not after now, and its own time, in Unix seconds, is at most 30 s ahead.
@@ -97,7 +99,7 @@ def Chainlink : Prop :=
           len ≠ 0 ∧ hi.toNat < 2 ^ 63 ∧ (hi ≠ 0 ∨ lo ≠ 0) ∧ dec ≤ 18)
         (slot ≤ now.slot ∧ time.toNat ≤ now.time.toNat + 30) round.toUInt64 time
         (DslArithU128.scaleE6SpecNat (hi.toNat * 2 ^ 64 + lo.toNat) (0 - dec.toUInt32) false) 0
-        (DslArithU128.scaleE6SpecNat (hi.toNat * 2 ^ 64 + lo.toNat) (0 - dec.toUInt32) false = 0)
+        (DslArithU128.scaleE6SpecNat (hi.toNat * 2 ^ 64 + lo.toNat) (0 - dec.toUInt32) false = 0) True
 
 /-- A Switchboard result: samples, a positive value and a non-negative deviation in 18 decimals,
 from a slot after 0, which is also its number. In time: that slot is not after now. -/
@@ -117,6 +119,7 @@ def Switchboard : Prop :=
         (slot ≤ now.slot) slot slot ((hi.toNat * 2 ^ 64 + lo.toNat) / 10 ^ 12)
         ((stdHi.toNat * 2 ^ 64 + stdLo.toNat + 10 ^ 12 - 1) / 10 ^ 12)
         ((hi.toNat * 2 ^ 64 + lo.toNat) / 10 ^ 12 = 0)
+        (stdHi.toNat * 2 ^ 64 + stdLo.toNat ≤ hi.toNat * 2 ^ 64 + lo.toNat)
 
 /-- A price of this time is at most `maxAge` old. For a Pyth or Chainlink price `maxAge` is in seconds, and its time may
 be 30 ahead. A Switchboard or custom price counts in slots, and is never ahead. After a halt: see `AdapterRead`. -/
