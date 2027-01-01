@@ -97,6 +97,47 @@ theorem held_none {c : Chain} {ps : List Pubkey} {k : Pubkey} {side : UInt8} {m 
   rw [show holds side l = 1 from ite_eq_left same, none_] at one
   exact Nat.not_succ_le_zero 0 one
 
+/-- What place `j` adds to a sum over the positions in a market. -/
+def part (d : ByteArray) (k : Pubkey) (f : Rec.Leg → Rat) (j : Nat) : Rat :=
+  if (positionIn d j).active ≠ 0 ∧ (positionIn d j).market = k then f (positionIn d j) else 0
+
+theorem sum_filter {α β : Type} (g : α → β) (p : β → Bool) (f : β → Rat) (xs : List α) :
+    (((xs.map g).filter p).map f).sum = (xs.map fun x => if p (g x) then f (g x) else 0).sum := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.map_cons, List.map_cons, List.filter_cons]
+    split
+    · rw [List.map_cons, List.sum_cons, List.sum_cons, ih]
+    · rw [ih, List.sum_cons]
+      exact (Rat.zero_add _).symm
+
+theorem own_eq (c : Chain) (p k : Pubkey) (f : Rec.Leg → Rat) :
+    own c p k f = ((List.range 8).map (part (c.acctOrEmpty p).data k f)).sum := by
+  unfold own positions
+  rw [List.filter_filter, sum_filter]
+  refine congrArg List.sum (List.map_congr_left fun j _ => ?_)
+  unfold part
+  simp only [Bool.and_eq_true, decide_eq_true_eq, and_comm]
+
+/-- `SaneStep.sum_change` for exact sizes. -/
+theorem sum_change {a b : Nat → Rat} {i n : Nat} (hi : i < n) (rest : ∀ j < n, j ≠ i → b j = a j) :
+    ((List.range n).map b).sum + a i = ((List.range n).map a).sum + b i := by
+  induction n with
+  | zero => exact absurd hi (Nat.not_lt_zero _)
+  | succ n ih =>
+    simp only [List.range_succ, List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons,
+      List.sum_nil]
+    by_cases e : i = n
+    · subst e
+      have : (List.range i).map b = (List.range i).map a := List.map_congr_left fun j hj =>
+        rest j (Nat.lt_succ_of_lt (List.mem_range.mp hj)) (Nat.ne_of_lt (List.mem_range.mp hj))
+      rw [this]
+      grind
+    · have := ih (by omega) fun j hj => rest j (Nat.lt_succ_of_lt hj)
+      have := rest n (Nat.lt_succ_self n) (Ne.symm e)
+      grind
+
 /-- One portfolio's positions in a market lose at least `d`; nothing else changes. Then so does every sum. -/
 theorem held_le {c c' : Chain} {P : Pubkey → Prop} {p k : Pubkey} {f : Rec.Leg → Rat} {T d : Rat} (isP : P p)
     (before : ∀ ps : List Pubkey, ps.Nodup → (∀ q ∈ ps, P q) → held c ps k f ≤ T)
