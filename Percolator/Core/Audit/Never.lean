@@ -93,6 +93,18 @@ def AMarketDoesNotEndInAMoment : Prop := ∀ (dep : Deployment) (dex k : Pubkey)
   HistoryPath (EntryStep dep) c es c' → MarketOf c' dep.progId dex k →
   (marketAt c' k).marketId = (marketAt c k).marketId → (marketAt c' k).status = STATUS_RESOLVED → c.slot < c'.slot
 
+/-- Resolved, owes no gain and has no reward waiting. -/
+def Finished (m : Rec.Market) : Prop := m.status = STATUS_RESOLVED ∧ m.totalPosPnl = 0 ∧ m.rewardAccrued = 0
+
+/-- **2f. A finished market stays finished.** Once a market is resolved, owes no gain and has no reward waiting, that
+    stays so, whatever anybody does, until the account is closed. A later market at the same address has another number.
+    So the Reward program can sell the last reward without a reserve price, knowing that no more comes
+    (`Reward.Audit.StartEpoch.NoReserveOnlyWhenOver`). -/
+def AFinishedMarketStaysFinished : Prop := ∀ (dep : Deployment) (dex k : Pubkey) (c c' : Chain) (es : List TxEntry),
+  Reached Percolator.Core.program dep c → MarketOf c dep.progId dex k → Finished (marketAt c k) →
+  HistoryPath (EntryStep dep) c es c' → MarketOf c' dep.progId dex k →
+  (marketAt c' k).marketId = (marketAt c k).marketId → Finished (marketAt c' k)
+
 /-- A bankruptcy marked the portfolio, and nothing is in it: no money and no place taken. -/
 def Emptied (c : Chain) (p : Pubkey) : Prop :=
   let h := portfolioAt c p

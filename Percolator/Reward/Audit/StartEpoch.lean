@@ -21,8 +21,9 @@ there: whoever starts should put both into one transaction.
 
 NO SALE WITHOUT A RESERVE PRICE TOO EARLY. A pot is sold without a reserve price only when the market is gone, or it is
 resolved, every gain is claimed and the rewards are collected (`NoReserveOnlyWhenOver`); then a small last pot still
-goes to the first bid. A market that names another address as its reward recipient counts as gone. That such a market
-never accrues anything again is how Core is written, not a sentence proved here.
+goes to the first bid. A market that names another address as its reward recipient counts as gone. That a resolved market
+with no gain left and no reward waiting never accrues a reward again is Core's sentence 2f
+(`Core.Audit.Never.AFinishedMarketStaysFinished`).
 
 A SMALL LAST POT CAN WAIT. Until then a pot below the smallest batch is not sold, and anybody can send the difference to
 the vault.
