@@ -105,7 +105,7 @@ theorem writable_of_changed {d : Call} (ok : d.ok) {k : Pubkey}
   rw [commitIx_readOnly_eq _ _ _ _ no]
 
 /-- In a sane DEX, every open position of the caller was written at a factor that the check can use. -/
-theorem sound_of (d : Call) (unique : ((d.metas.take 7).map (·.key)).Nodup) {dex : Pubkey}
+theorem sound_of (d : Call) (_unique : ((d.metas.take 7).map (·.key)).Nodup) {dex : Pubkey}
     (sane : Sane d.c d.pid dex) (mine : Audit.PortfolioOf d.c d.pid dex d.pfl.key) :
     ∀ j < MAX_LEGS.toNat, SoundPlace (seenBy d).rest (Audit.positionIn d.pfl.old.data j) := by
   intro j small open_ e found
