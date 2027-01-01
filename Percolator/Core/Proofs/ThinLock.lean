@@ -15,7 +15,7 @@ open Percolator Percolator.Core Percolator.Core.Audit
     position's value, is below three fifths of the margin. -/
 theorem thin_is_below_three_fifths (m : Rec.Market) (l : Rec.Leg) (lock : Nat)
     (rule : CoversFiveMoves m.maxMoveBps.toNat m.liqFeeBps.toNat m.mmBps.toNat) (least : 0 < m.minMm.toNat)
-    (held : l.rawBasis ≠ 0)
+    (held : l.qty ≠ 0)
     (thin : lock = 0 ∨ lock < contractsUp l m * m.markPrice.toNat / POS_SCALE.toNat *
       min m.liqFeeBps.toNat m.maxMoveBps.toNat / BPS_DEN.toNat) :
     lock * 5 < marginNeeded l m m.mmBps * 3 := by
@@ -53,7 +53,7 @@ theorem thin_is_below_three_fifths (m : Rec.Market) (l : Rec.Leg) (lock : Nat)
 
 /-- With a smallest margin and a takeover fee within the margin, a thin lock is below the whole margin. -/
 theorem thin_is_below_margin (m : Rec.Market) (l : Rec.Leg) (lock : Nat)
-    (fee : m.liqFeeBps.toNat ≤ m.mmBps.toNat) (least : 0 < m.minMm.toNat) (held : l.rawBasis ≠ 0)
+    (fee : m.liqFeeBps.toNat ≤ m.mmBps.toNat) (least : 0 < m.minMm.toNat) (held : l.qty ≠ 0)
     (thin : lock = 0 ∨ lock < PortfolioText.leastOf m l) : lock < marginNeeded l m m.mmBps := by
   have up : ∀ a d : Nat, 0 < d → a ≤ divUp a d * d := by
     intro a d dpos

@@ -114,8 +114,8 @@ theorem fine_record {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (
     · rw [units]
       exact UInt64.le_iff_toNat_le.mpr (Nat.zero_le _)
   · obtain ⟨entry, mmIs, imIs⟩ := fresh.settled none
-    have held : l.rawBasis.toNat = 0 ∨ (sideUnits l (marketAt c l.market)).toNat ≠ 0 := by omega
-    have margin (bps : UInt64) (units : (positionOf l).long + (positionOf l).short = l.rawBasis)
+    have held : l.qty.toNat = 0 ∨ (sideUnits l (marketAt c l.market)).toNat ≠ 0 := by omega
+    have margin (bps : UInt64) (units : (positionOf l).long + (positionOf l).short = l.qty)
         (shape : sideAt (bookOf (marketAt c l.market)) (positionOf l) =
           (PortfolioLegs.positionOf l (marketAt c l.market) 0).side) :
         Settle.marginNat (termsOf (marketAt c l.market)).toTerms
@@ -124,16 +124,16 @@ theorem fine_record {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (
       rw [← PortfolioLegs.margin_same (slot := 0) held, units, shape]
       rfl
     have zero : (0 : UInt64).toNat = 0 := rfl
-    have facts : (positionOf l).long + (positionOf l).short = l.rawBasis ∧
+    have facts : (positionOf l).long + (positionOf l).short = l.qty ∧
         ((positionOf l).long = 0 ∨ (positionOf l).short = 0) ∧
         sideAt (bookOf (marketAt c l.market)) (positionOf l) =
           (PortfolioLegs.positionOf l (marketAt c l.market) 0).side ∧
         (sideAt (bookOf (marketAt c l.market)) (positionOf l)).units = sideUnits l (marketAt c l.market) ∧
         (sideAt (bookOf (marketAt c l.market)) (positionOf l)).k = index (marketAt c l.market) l.side := by
-      have raw : l.rawBasis ≠ 0 := fun e => none (flat.mpr e)
+      have raw : l.qty ≠ 0 := fun e => none (flat.mpr e)
       rcases sides with e | e | e
       · exact absurd e none
-      · have y : (positionOf l).long = l.rawBasis ∧ (positionOf l).short = 0 := by
+      · have y : (positionOf l).long = l.qty ∧ (positionOf l).short = 0 := by
           unfold positionOf
           simp [e, d.2.2.symm]
         refine ⟨by rw [y.1, y.2, UInt64.add_zero], .inr y.2, ?_, ?_, ?_⟩
@@ -141,7 +141,7 @@ theorem fine_record {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (
           unfold sideAt
           rw [y.1]
           simp [raw, e, d.1.symm, PortfolioLegs.positionOf, sideUnits, sideContracts, index, bookOf]
-      · have y : (positionOf l).long = 0 ∧ (positionOf l).short = l.rawBasis := by
+      · have y : (positionOf l).long = 0 ∧ (positionOf l).short = l.qty := by
           unfold positionOf
           simp [e, d.2.2]
         refine ⟨by rw [y.1, y.2, UInt64.zero_add], .inl y.1, ?_, ?_, ?_⟩

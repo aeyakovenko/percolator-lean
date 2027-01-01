@@ -200,14 +200,14 @@ theorem row_is {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (sane 
           unfold positionOf
           rw [h, zero, Proofs.TradeFill.pick_eq, Proofs.TradeFill.pick_eq]
           simp [SIDE_FLAT, SIDE_LONG, SIDE_SHORT]
-        · have some : l.rawBasis ≠ 0 := fun zero => by
+        · have some : l.qty ≠ 0 := fun zero => by
             have := kind.flat.mpr zero
             rw [h] at this
             exact absurd this (by decide)
           unfold positionOf
           rw [h, Proofs.TradeFill.pick_eq]
           simp [some, SIDE_LONG]
-        · have some : l.rawBasis ≠ 0 := fun zero => by
+        · have some : l.qty ≠ 0 := fun zero => by
             have := kind.flat.mpr zero
             rw [h] at this
             exact absurd this (by decide)
@@ -227,7 +227,7 @@ theorem row_is {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (sane 
           rw [had0] at worth_
           exact Except.ok.inj (worth_.symm.trans (TakeoverRuns.worth_nothing _))
         · rw [ite_eq_right flat]
-          have hadIs : had = l.rawBasis := by rw [(checkedAdd_exact sum).2.1, holds, units]
+          have hadIs : had = l.qty := by rw [(checkedAdd_exact sum).2.1, holds, units]
           have side := TradeLook.side_of e.acct.data (market ▸ kind) flat
           dsimp only at side
           rw [holds, side, hadIs] at worth_
@@ -235,7 +235,7 @@ theorem row_is {t : Call} {x : Query.Inputs (Fin 7)} {b} (s : Seen t x b) (sane 
           rw [market]
           refine UInt64.toNat_inj.mp ?_
           have value : TradeSides.worth (sideUnits l (Rec.Market.readBytes e.acct.data)).toNat
-              (sideContracts l (Rec.Market.readBytes e.acct.data)).toNat l.rawBasis.toNat =
+              (sideContracts l (Rec.Market.readBytes e.acct.data)).toNat l.qty.toNat =
               Positions.contracts l (Rec.Market.readBytes e.acct.data) := by
             unfold TradeSides.worth Positions.contracts
             simp only [UInt64.le_iff_toNat_le]

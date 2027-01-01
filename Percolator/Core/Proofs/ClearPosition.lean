@@ -53,9 +53,9 @@ def seenOf (x : Inputs (Fin Clear.count)) (j : UInt64) : Seen :=
   let l := Rec.Leg.readBytesAt (x.acct Clear.pfl).data (Rec.Portfolio.placeOff j)
   { base := Rec.Portfolio.placeOff j, word0 := byteArrayReadU64 (x.acct Clear.pfl).data (Rec.Portfolio.placeOff
       j).toNat, side := l.side,
-    entryK := l.entryK, units := l.rawBasis, locked := l.lockedMm, mm := l.cachedMm, im := l.cachedIm,
+    entryK := l.entryK, units := l.qty, locked := l.lockedMm, mm := l.cachedMm, im := l.cachedIm,
     gain := l.posPnl, windsDown := m.status == STATUS_WINDDOWN, kLong := m.kLong, kShort := m.kShort,
-    oiLong := m.oiLong, oiShort := m.oiShort, rawLong := m.rawBasisLong, rawShort := m.rawBasisShort,
+    oiLong := m.oiLong, oiShort := m.oiShort, rawLong := m.holdersLong, rawShort := m.holdersShort,
     activeLegs := m.activeLegs, capital := p.capital,
     totalLocked := p.totalLockedMm, totalMm := p.totalMm, totalIm := p.totalIm }
 
@@ -73,9 +73,9 @@ theorem read_iff (now : UInt64) (x : Inputs (Fin Clear.count)) (v : Seen) :
     (clear now).read.eval x = .ok v ↔ ∃ j, Read x j ∧ v = seenOf x j := by
   simp only [clear]
   reads_ok [Rec.Market.q.status, Rec.Market.q.marketId, Rec.Leg.qAt.market, Rec.Leg.qAt.side,
-    Rec.Leg.qAt.raw0, Rec.Leg.qAt.entryK, Rec.Leg.qAt.rawBasis, Rec.Leg.qAt.lockedMm, Rec.Leg.qAt.cachedMm,
+    Rec.Leg.qAt.raw0, Rec.Leg.qAt.entryK, Rec.Leg.qAt.qty, Rec.Leg.qAt.lockedMm, Rec.Leg.qAt.cachedMm,
     Rec.Leg.qAt.cachedIm, Rec.Leg.qAt.posPnl, Rec.Market.q.kLong, Rec.Market.q.kShort, Rec.Market.q.oiLong,
-    Rec.Market.q.oiShort, Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, 
+    Rec.Market.q.oiShort, Rec.Market.q.holdersLong, Rec.Market.q.holdersShort, 
     Rec.Market.q.activeLegs, Rec.Portfolio.q.capital, Rec.Portfolio.q.totalLockedMm,
     Rec.Portfolio.q.totalMm, Rec.Portfolio.q.totalIm, find_eval]
   constructor
@@ -200,7 +200,7 @@ theorem safe (now : UInt64) : (clear now).toUpdateN.Safe := by
       · unfold placeAfter at listed
         change w ∈ (if ((seenOf x j).gain == 0) = true then (Rec.Leg.initAt (Rec.Portfolio.placeOff j) default).words
           else (Rec.Leg.setAt (Rec.Portfolio.placeOff j) [.raw0 ((seenOf x j).word0 &&& ~~~((0xFF : UInt64) <<< 8)),
-              .rawBasis 0,
+              .qty 0,
             .lockedMm 0, .cachedMm 0, .cachedIm 0]).words) at listed
         split at listed
         · exact Rec.Leg.setAt_fits (Rec.Portfolio.placeOff j) _ 904 low word w listed
@@ -218,7 +218,7 @@ theorem entry_eq : clearEntry =
 
 /-- The market's words that Op 13 writes. -/
 def marketPuts (n : Closed) : LeanSVM.Writes :=
-  Rec.Market.set [.oiLong n.oiLong, .oiShort n.oiShort, .rawBasisLong n.rawLong, .rawBasisShort n.rawShort,
+  Rec.Market.set [.oiLong n.oiLong, .oiShort n.oiShort, .holdersLong n.rawLong, .holdersShort n.rawShort,
     .activeLegs n.activeLegs]
 
 /-- The portfolio's words that Op 13 writes. -/

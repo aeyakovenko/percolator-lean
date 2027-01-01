@@ -12,7 +12,7 @@ open Percolator.Core.Audit.ClearPosition
 
 /-- The position's own numbers and those of its surroundings, as the text names them. -/
 def mineOf (l : Rec.Leg) (m : Rec.Market) (w : UInt64) : Mine :=
-  ⟨w, l.rawBasis, l.lockedMm, l.cachedMm, l.cachedIm, m.status == STATUS_WINDDOWN⟩
+  ⟨w, l.qty, l.lockedMm, l.cachedMm, l.cachedIm, m.status == STATUS_WINDDOWN⟩
 def numbersOf (l : Rec.Leg) (m : Rec.Market) (h : Rec.Portfolio) : Numbers :=
   ⟨sideContracts l m, sideUnits l m, m.activeLegs, h.capital, h.totalLockedMm, h.totalMm, h.totalIm⟩
 
@@ -68,7 +68,7 @@ theorem flat_word (d : ByteArray) (o : UInt64) (small : o.toNat < 136 + 8 * 96) 
 
 /-- The position with nothing but its unpaid gain. -/
 abbrev flatOf (l : Rec.Leg) : Rec.Leg :=
-  { l with side := SIDE_FLAT, rawBasis := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 }
+  { l with side := SIDE_FLAT, qty := 0, lockedMm := 0, cachedMm := 0, cachedIm := 0 }
 
 /-- What a call that succeeded did, position `i` being the closed one. -/
 structure Facts (r : Call) (i : Nat) (l : Rec.Leg) (n' : Numbers) : Prop where
@@ -99,8 +99,8 @@ structure Facts (r : Call) (i : Nat) (l : Rec.Leg) (n' : Numbers) : Prop where
     byteArrayReadU32 data 0 = byteArrayReadU32 (r.c.acctOrEmpty r.pfl.key).data 0 ∧
     r.after.acctOrEmpty r.pfl.key = { r.c.acctOrEmpty r.pfl.key with data := data }
   newMarket : r.m' = if l.side = SIDE_LONG
-    then { r.m with oiLong := n'.contracts, rawBasisLong := n'.units, activeLegs := n'.openPositions }
-    else { r.m with oiShort := n'.contracts, rawBasisShort := n'.units, activeLegs := n'.openPositions }
+    then { r.m with oiLong := n'.contracts, holdersLong := n'.units, activeLegs := n'.openPositions }
+    else { r.m with oiShort := n'.contracts, holdersShort := n'.units, activeLegs := n'.openPositions }
   newHeader : r.h' = { r.h with capital := n'.free, totalLockedMm := n'.locked, totalMm := n'.mm, totalIm := n'.im }
   places : (∀ j, j < 8 → j ≠ i →
       positionIn (r.after.acctOrEmpty r.pfl.key).data j = positionIn (r.c.acctOrEmpty r.pfl.key).data j) ∧
@@ -249,14 +249,14 @@ theorem committed_same (r : Call) (ok : r.ok) (k : Pubkey) :
 
 /-- The market stays a market of its DEX, and only its contracts, units and count of positions change. -/
 theorem market_after (r : Call) (ok : r.ok) : MarketOf r.after r.pid r.m.dex r.mkt.key ∧
-    r.m' = { r.m with oiLong := r.m'.oiLong, oiShort := r.m'.oiShort, rawBasisLong := r.m'.rawBasisLong,
-                      rawBasisShort := r.m'.rawBasisShort, activeLegs := r.m'.activeLegs } := by
+    r.m' = { r.m with oiLong := r.m'.oiLong, oiShort := r.m'.oiShort, holdersLong := r.m'.holdersLong,
+                      holdersShort := r.m'.holdersShort, activeLegs := r.m'.activeLegs } := by
   obtain ⟨-, -, -, isMkt, -⟩ := onlyIf.1 r ok
   obtain ⟨_, _, new, -, -, -, -, -, -, -, mkt, -⟩ := written r ok
   have long : (r.c.acctOrEmpty r.mkt.key).data.size = Rec.Market.size.toNat := isMkt.2.2.1
   have now : r.m' = { r.m with
-      oiLong := new.oiLong, oiShort := new.oiShort, rawBasisLong := new.rawLong,
-      rawBasisShort := new.rawShort, activeLegs := new.activeLegs } := by
+      oiLong := new.oiLong, oiShort := new.oiShort, holdersLong := new.rawLong,
+      holdersShort := new.rawShort, activeLegs := new.activeLegs } := by
     change Rec.Market.readBytes (r.after.acctOrEmpty r.mkt.key).data = _
     rw [mkt]
     dsimp only
@@ -330,7 +330,7 @@ theorem facts (r : Call) (done : r.Happened) : ∃ i l n', Facts r i l n' := by
   have placeWords : place = if ((seenOf x j).gain == 0) = true then (Rec.Leg.initAt (Rec.Portfolio.placeOff j)
       default).words
       else (Rec.Leg.setAt (Rec.Portfolio.placeOff j) [.raw0 ((seenOf x j).word0 &&& ~~~((0xFF : UInt64) <<< 8)),
-          .rawBasis 0,
+          .qty 0,
         .lockedMm 0, .cachedMm 0, .cachedIm 0]).words := rfl
   have miss : ∀ o n : Nat, o + n ≤ (Rec.Portfolio.placeOff j).toNat ∨ (Rec.Portfolio.placeOff j).toNat + 96 ≤ o →
       TypedRecord.Miss place o n := by

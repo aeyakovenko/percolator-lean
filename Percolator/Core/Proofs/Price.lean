@@ -58,7 +58,7 @@ private theorem price_reads (d : Price) (v : Impl.NewPrice.Seen)
   simp only [newPrice] at read
   reads_ok [Rec.Market.q.status, Rec.Market.q.oracleAuth, Rec.Market.q.lastOracleSlot, Rec.Market.q.markPrice,
     Rec.Market.q.maxMoveBps, Rec.Market.q.fundingCfg, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
-    Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.kLong, Rec.Market.q.kShort,
+    Rec.Market.q.holdersLong, Rec.Market.q.holdersShort, Rec.Market.q.kLong, Rec.Market.q.kShort,
     Rec.Market.q.remLong, Rec.Market.q.remShort, Rec.Market.q.premiumEwma, Rec.Market.q.premiumSlot,
     Rec.Market.q.fundingOwed, Query.arg] at read
   obtain ⟨len, status, auth, _, _, _, value⟩ := read
@@ -70,7 +70,7 @@ private theorem price_reads_ok (d : Price) (len : UInt64.ofNat d.ix.size = 9)
   simp only [newPrice]
   reads_ok [Rec.Market.q.status, Rec.Market.q.oracleAuth, Rec.Market.q.lastOracleSlot, Rec.Market.q.markPrice,
     Rec.Market.q.maxMoveBps, Rec.Market.q.fundingCfg, Rec.Market.q.oiLong, Rec.Market.q.oiShort,
-    Rec.Market.q.rawBasisLong, Rec.Market.q.rawBasisShort, Rec.Market.q.kLong, Rec.Market.q.kShort,
+    Rec.Market.q.holdersLong, Rec.Market.q.holdersShort, Rec.Market.q.kLong, Rec.Market.q.kShort,
     Rec.Market.q.remLong, Rec.Market.q.remShort, Rec.Market.q.premiumEwma, Rec.Market.q.premiumSlot,
     Rec.Market.q.fundingOwed, Query.arg]
   exact ⟨len, status, auth, (), (), (), rfl⟩

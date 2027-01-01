@@ -21,8 +21,8 @@ attribute [local irreducible] TradeDone.read TradeDone.purseOf TradeDone.termsOf
 
 /-- A side's units do not rise: the loser's part goes, and the taker never gets more than that. -/
 theorem side_units_fall {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
-    (marketAt h.after h.market).rawBasisLong ≤ h.m.rawBasisLong ∧
-      (marketAt h.after h.market).rawBasisShort ≤ h.m.rawBasisShort := by
+    (marketAt h.after h.market).holdersLong ≤ h.m.holdersLong ∧
+      (marketAt h.after h.market).holdersShort ≤ h.m.holdersShort := by
   obtain ⟨gains, other, o, b, f⟩ := filled done sane
   have all := f.facts
   have fine_ := f.fine
@@ -31,10 +31,10 @@ theorem side_units_fall {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
   have sides := hand.sides
   have now : marketAt h.after h.market = marketWith h.m o.m := f.market.2
   rw [now, UInt64.le_iff_toNat_le, UInt64.le_iff_toNat_le]
-  change o.m.long.units.toNat ≤ h.m.rawBasisLong.toNat ∧ o.m.short.units.toNat ≤ h.m.rawBasisShort.toNat
-  have longUnits : (inputOf h gains other).m.long.units = h.m.rawBasisLong := by
+  change o.m.long.units.toNat ≤ h.m.holdersLong.toNat ∧ o.m.short.units.toNat ≤ h.m.holdersShort.toNat
+  have longUnits : (inputOf h gains other).m.long.units = h.m.holdersLong := by
     simp only [inputOf, TradeDone.bookOf]
-  have shortUnits : (inputOf h gains other).m.short.units = h.m.rawBasisShort := by
+  have shortUnits : (inputOf h gains other).m.short.units = h.m.holdersShort := by
     simp only [inputOf, TradeDone.bookOf]
   rw [← longUnits, ← shortUnits]
   by_cases c : (inputOf h gains other).x.long = 0
@@ -61,18 +61,18 @@ theorem side_units_fall {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
 
 /-- **9.** The market keeps its contracts, prices, rules and money. -/
 theorem marketStays {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
-    h.m' = { h.m with rawBasisLong := h.m'.rawBasisLong, rawBasisShort := h.m'.rawBasisShort,
+    h.m' = { h.m with holdersLong := h.m'.holdersLong, holdersShort := h.m'.holdersShort,
                       activeLegs := h.m'.activeLegs } ∧
-    h.m'.rawBasisLong ≤ h.m.rawBasisLong ∧ h.m'.rawBasisShort ≤ h.m.rawBasisShort ∧
+    h.m'.holdersLong ≤ h.m.holdersLong ∧ h.m'.holdersShort ≤ h.m.holdersShort ∧
     h.m'.activeLegs.toNat + openIn h.before h.loser h.market + openIn h.before h.taker h.market =
       h.m.activeLegs.toNat + openIn h.after h.loser h.market + openIn h.after h.taker h.market ∧
-    h.m'.rawBasisLong.toNat + onSide h.before SIDE_LONG h.market h.loser +
+    h.m'.holdersLong.toNat + onSide h.before SIDE_LONG h.market h.loser +
         onSide h.before SIDE_LONG h.market h.taker =
-      h.m.rawBasisLong.toNat + onSide h.after SIDE_LONG h.market h.loser +
+      h.m.holdersLong.toNat + onSide h.after SIDE_LONG h.market h.loser +
         onSide h.after SIDE_LONG h.market h.taker ∧
-    h.m'.rawBasisShort.toNat + onSide h.before SIDE_SHORT h.market h.loser +
+    h.m'.holdersShort.toNat + onSide h.before SIDE_SHORT h.market h.loser +
         onSide h.before SIDE_SHORT h.market h.taker =
-      h.m.rawBasisShort.toNat + onSide h.after SIDE_SHORT h.market h.loser +
+      h.m.holdersShort.toNat + onSide h.after SIDE_SHORT h.market h.loser +
         onSide h.after SIDE_SHORT h.market h.taker := by
   have now : h.m' = marketAt h.after h.market := rfl
   rw [now]
@@ -122,8 +122,8 @@ theorem othersKeepTheirs {h : Hit} (done : Done h) (sane : Sane h.before h.pid h
       exact ⟨rfl, rfl⟩
   -- what `p` and one of the two hold on a side is at most its units
   have two (q : Pubkey) (isQ : PortfolioOf h.before h.pid h.dex q) (apart : p ≠ q) :
-      onSide h.before SIDE_LONG h.market p + onSide h.before SIDE_LONG h.market q ≤ h.m.rawBasisLong.toNat ∧
-      onSide h.before SIDE_SHORT h.market p + onSide h.before SIDE_SHORT h.market q ≤ h.m.rawBasisShort.toNat := by
+      onSide h.before SIDE_LONG h.market p + onSide h.before SIDE_LONG h.market q ≤ h.m.holdersLong.toNat ∧
+      onSide h.before SIDE_SHORT h.market p + onSide h.before SIDE_SHORT h.market q ≤ h.m.holdersShort.toNat := by
     have sums := sane.1 [p, q] (by simp [apart]) (fun x hx => by
       rcases List.mem_cons.mp hx with rfl | hx
       · exact is
@@ -137,8 +137,8 @@ theorem othersKeepTheirs {h : Hit} (done : Done h) (sane : Sane h.before h.pid h
     have s := sums.2.1
     rw [e] at l s
     exact ⟨l, s⟩
-  have longUnits : (bookOf h.m).long.units = h.m.rawBasisLong := by simp only [TradeDone.bookOf]
-  have shortUnits : (bookOf h.m).short.units = h.m.rawBasisShort := by simp only [TradeDone.bookOf]
+  have longUnits : (bookOf h.m).long.units = h.m.holdersLong := by simp only [TradeDone.bookOf]
+  have shortUnits : (bookOf h.m).short.units = h.m.holdersShort := by simp only [TradeDone.bookOf]
   have wl : onSide h.before SIDE_LONG h.market p + (h.start b.fee h.seller).long.toNat ≤
       (bookOf h.m).long.units.toNat := by
     rw [(started _ (seller_is h)).1, ← (units _ seller.1).1]
@@ -177,7 +177,7 @@ theorem othersKeepTheirs {h : Hit} (done : Done h) (sane : Sane h.before h.pid h
   have shortAfter : (bookOf (marketWith h.m o.m)).short = o.m.short := by
     have k : o.m.short.k = h.m.kShort := short.index.trans (by simp only [TradeDone.bookOf])
     simp only [TradeDone.bookOf, marketWith, ← k]
-  have le (s : Impl.Settle.Side) : Proofs.TradeEffects.heldOf s l.rawBasis ≤ l.rawBasis.toNat := by
+  have le (s : Impl.Settle.Side) : Proofs.TradeEffects.heldOf s l.qty ≤ l.qty.toNat := by
     unfold Proofs.TradeEffects.heldOf Proofs.TradeSides.worth
     split
     · exact Nat.le_refl _

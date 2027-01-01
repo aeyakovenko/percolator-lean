@@ -49,10 +49,10 @@ def openIn (c : Chain) (p k : Pubkey) : Nat := ((legsIn c p k).filter (·.side �
 def CountsFollow (c c' : Chain) (a b k : Pubkey) : Prop :=
   let m := marketAt c k; let m' := marketAt c' k
   m'.activeLegs.toNat + openIn c a k + openIn c b k = m.activeLegs.toNat + openIn c' a k + openIn c' b k ∧
-  m'.rawBasisLong.toNat + onSide c SIDE_LONG k a + onSide c SIDE_LONG k b =
-    m.rawBasisLong.toNat + onSide c' SIDE_LONG k a + onSide c' SIDE_LONG k b ∧
-  m'.rawBasisShort.toNat + onSide c SIDE_SHORT k a + onSide c SIDE_SHORT k b =
-    m.rawBasisShort.toNat + onSide c' SIDE_SHORT k a + onSide c' SIDE_SHORT k b
+  m'.holdersLong.toNat + onSide c SIDE_LONG k a + onSide c SIDE_LONG k b =
+    m.holdersLong.toNat + onSide c' SIDE_LONG k a + onSide c' SIDE_LONG k b ∧
+  m'.holdersShort.toNat + onSide c SIDE_SHORT k a + onSide c SIDE_SHORT k b =
+    m.holdersShort.toNat + onSide c' SIDE_SHORT k a + onSide c' SIDE_SHORT k b
 
 /-- One agreed trade in one market. Price 0 means the mark. -/
 structure Fill where
@@ -91,7 +91,7 @@ def loss (p : Pubkey) : Nat := (-(unpaid c p f.market + f.result c p)).toNat
 /-- The loss that the position's own lock does not cover. -/
 def debt (p : Pubkey) : Nat := f.loss c p - ((legsIn c p f.market).map (·.lockedMm.toNat)).sum
 /-- No liquidation has cut a side of this market: one unit is one contract. -/
-def Uncut : Prop := (f.m c).oiLong = (f.m c).rawBasisLong ∧ (f.m c).oiShort = (f.m c).rawBasisShort
+def Uncut : Prop := (f.m c).oiLong = (f.m c).holdersLong ∧ (f.m c).oiShort = (f.m c).holdersShort
 
 /-- **What the order and the market must allow.** Every trade that happens satisfies it, and one that satisfies it
     works if the two traders can afford it (17, 18). -/
@@ -105,8 +105,8 @@ def Fits : Prop :=
   -- opening needs an active market; a winding-down market still lets you close or hand over, at its last price
   (0 < f.bothOpen c → (f.m c).status = STATUS_ACTIVE) ∧
   -- nothing is opened while a side has units but no contract left: those positions are cleared first (`ClearPosition`)
-  (0 < f.bothOpen c → ((f.m c).oiLong = 0 → (f.m c).rawBasisLong = 0) ∧
-    ((f.m c).oiShort = 0 → (f.m c).rawBasisShort = 0)) ∧
+  (0 < f.bothOpen c → ((f.m c).oiLong = 0 → (f.m c).holdersLong = 0) ∧
+    ((f.m c).oiShort = 0 → (f.m c).holdersShort = 0)) ∧
   -- unless both only close, an active market's price is young
   (f.bothClose c < f.qty → (f.m c).status = STATUS_ACTIVE → Young c (f.m c)) ∧
   -- a stated price is at most initial minus maintenance margin from the mark, unless both only close
@@ -139,7 +139,7 @@ def NeedsInitial (c : Chain) (p : Pubkey) (fills : List Fill) : Prop :=
     coins of the position: the latter is what the margin of a cut side has on top anyway (`marginNeeded`). Only a cut
     side needs it; it is asked on both sides to keep this short. -/
 def cushion (m : Rec.Market) (size : Nat) (bps : UInt64) : Nat :=
-  if m.oiLong = m.rawBasisLong ∧ m.oiShort = m.rawBasisShort then 0 else
+  if m.oiLong = m.holdersLong ∧ m.oiShort = m.holdersShort then 0 else
     divUp (divUp (2 * m.markPrice.toNat) POS_SCALE.toNat * bps.toNat) BPS_DEN.toNat + divUp (size + 2) 2_000_000
 /-- The margin of a position of `size` contracts, at the mark and at the rate `bps`, with the cushion. -/
 def marginOf (m : Rec.Market) (size : Nat) (bps : UInt64) : Nat := if size = 0 then 0 else

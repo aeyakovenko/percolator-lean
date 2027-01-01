@@ -107,7 +107,7 @@ theorem lockStaysWithUnits {d : Deal} {matcher : List Pubkey} (done : Done d mat
     have eq := Lock.one_per_market sane was inBefore held market
     subst eq
     refine Nat.le_trans (Nat.min_le_left _ _) (Nat.div_le_of_le_mul ?_)
-    rw [Nat.mul_comm l'.rawBasis.toNat]
+    rw [Nat.mul_comm l'.qty.toNat]
     exact Nat.mul_le_mul_right _ (Nat.sub_le _ _)
   obtain ⟨f, mem, at_⟩ := List.mem_map.mp traded
   obtain ⟨m', a', b', ta, tb, lockB, lockS, fd⟩ := filled done mem
@@ -133,7 +133,7 @@ theorem lockStaysWithUnits {d : Deal} {matcher : List Pubkey} (done : Done d mat
       LockKept (Proofs.TradeEffects.indexOf (bookOf (f.m d.before)) (positionOf l)) (bookOf (f.m d.before)).pool
         (positionOf l) y n →
       (n.needsInitial = true → NeedsInitial d.before p d.fills) →
-      min ((l.lockedMm.toNat - (-(booked d.before l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat)
+      min ((l.lockedMm.toNat - (-(booked d.before l)).toNat) * l'.qty.toNat / l.qty.toNat)
         l'.cachedMm.toNat ≤ l'.lockedMm.toNat := by
     intro y lock n stored oneSide up kept needs
     unfold Stored at stored
@@ -144,10 +144,10 @@ theorem lockStaysWithUnits {d : Deal} {matcher : List Pubkey} (done : Done d mat
     rw [q_is, List.mem_singleton] at inAfter
     subst inAfter
     obtain ⟨raw, -, -, cmm, -, locked⟩ := holds.numbers
-    have raw : l'.rawBasis = y.long + y.short := raw
+    have raw : l'.qty = y.long + y.short := raw
     have cmm : l'.cachedMm = y.mm := cmm
     have locked : l'.lockedMm = lock := locked
-    have units : l'.rawBasis.toNat = y.long.toNat + y.short.toNat := by
+    have units : l'.qty.toNat = y.long.toNat + y.short.toNat := by
       rw [raw]
       rcases oneSide with z | z <;> rw [z]
       · rw [UInt64.zero_add]
@@ -156,7 +156,7 @@ theorem lockStaysWithUnits {d : Deal} {matcher : List Pubkey} (done : Done d mat
         rfl
     have sideNow : l.side ≠ SIDE_FLAT := of_decide_eq_true (List.mem_filter.mp first).2
     have shape := (sane.2.1 p was).2.2.2 l inBefore
-    have oldUnits : (positionOf l).long.toNat + (positionOf l).short.toNat = l.rawBasis.toNat := by
+    have oldUnits : (positionOf l).long.toNat + (positionOf l).short.toNat = l.qty.toNat := by
       have d' : SIDE_LONG ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG := by decide
       rcases shape.2.2.2.1 with flat | long | short
       · exact absurd flat sideNow
@@ -180,17 +180,17 @@ theorem lockStaysWithUnits {d : Deal} {matcher : List Pubkey} (done : Done d mat
     rw [old] at low
     have le := UInt64.le_iff_toNat_le.mp up
     rw [show l'.cachedMm.toNat = y.mm.toNat by rw [cmm], show l'.lockedMm.toNat = lock.toNat by rw [locked]]
-    by_cases grew : l.rawBasis.toNat < l'.rawBasis.toNat
+    by_cases grew : l.qty.toNat < l'.qty.toNat
     · -- more units: the locks are full
       have full := ((moreNeedsAll done sane p (by rcases one with h | h <;> simp [h])).1
         (.inl (needs (kept.2 (by omega))))).2.2 l' (List.mem_filter.mp second).1
       have := UInt64.le_iff_toNat_le.mp full
       rw [cmm, locked] at this
       exact Nat.le_trans (Nat.min_le_right _ _) this
-    · have scaled : (l.lockedMm.toNat - (-(booked d.before l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat ≤
+    · have scaled : (l.lockedMm.toNat - (-(booked d.before l)).toNat) * l'.qty.toNat / l.qty.toNat ≤
           l.lockedMm.toNat - (-(booked d.before l)).toNat := by
         refine Nat.div_le_of_le_mul ?_
-        rw [Nat.mul_comm l.rawBasis.toNat]
+        rw [Nat.mul_comm l.qty.toNat]
         exact Nat.mul_le_mul_left _ (Nat.le_of_not_lt grew)
       omega
   have needsOf : ∀ (n : Tally), (n.needsInitial = true ↔

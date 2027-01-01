@@ -43,7 +43,7 @@ def Fits (c : Chain) : Prop := LossesFit c program dex market ∧ LossesFit c pr
 /-- A position of at most this size (10,000 units) never loses more than one booking takes, at whatever price. -/
 theorem fits_tiny {c : Chain} {k : Pubkey}
     (tiny : ∀ p, PortfolioOf c program dex p → ∀ l ∈ Headline.sided c p, l.market = k →
-      l.rawBasis.toNat ≤ POS_SCALE.toNat * K_SCALE.toNat) : LossesFit c program dex k := by
+      l.qty.toNat ≤ POS_SCALE.toNat * K_SCALE.toNat) : LossesFit c program dex k := by
   intro p is l member there
   have small := tiny p is l member there
   have scale : POS_SCALE.toNat * K_SCALE.toNat = 10000000000 := by decide
@@ -53,17 +53,17 @@ theorem fits_tiny {c : Chain} {k : Pubkey}
   rw [most_, cast]
   have entry := l.entryK.toNat_lt
   refine Int.le_ediv_of_mul_le (by decide) ?_
-  have step : (l.rawBasis.toNat : Int) * (-(18446744073709551615 : Int)) ≤
-      (l.rawBasis.toNat : Int) * (((index (marketAt c k) l.side).toNat : Int) - l.entryK.toNat) :=
+  have step : (l.qty.toNat : Int) * (-(18446744073709551615 : Int)) ≤
+      (l.qty.toNat : Int) * (((index (marketAt c k) l.side).toNat : Int) - l.entryK.toNat) :=
     Int.mul_le_mul_of_nonneg_left (by omega) (Int.natCast_nonneg _)
   omega
 
 /-- No position has lost more than one booking can take. -/
 theorem fits_of {w : World} (three : OnlyThree w) {m : Rec.Market} (market_ : marketAt (chain w) market = m)
     (legs : Who → List Rec.Leg) (are : ∀ who : Who, positions (chain w) who.place = legs who)
-    (small : ∀ who, ∀ l ∈ legs who, (l.market = market → -(Impl.Settle.most.toNat : Int) ≤ (l.rawBasis.toNat : Int) *
+    (small : ∀ who, ∀ l ∈ legs who, (l.market = market → -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat : Int) *
       ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)) ∧
-      l.rawBasis.toNat ≤ POS_SCALE.toNat * K_SCALE.toNat) :
+      l.qty.toNat ≤ POS_SCALE.toNat * K_SCALE.toNat) :
     Fits (chain w) := by
   have here : ∀ p, PortfolioOf (chain w) program dex p → ∀ l ∈ Headline.sided (chain w) p, ∃ who, l ∈ legs who := by
     intro p is l member

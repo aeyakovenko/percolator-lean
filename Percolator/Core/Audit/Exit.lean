@@ -74,7 +74,7 @@ def lockAtRisk (c : Chain) (p : Pubkey) : Nat :=
   else (((positions c p).filter fun l =>
       (marketAt c l.market).status = STATUS_ACTIVE ∧ Young c (marketAt c l.market)).map fun l =>
     let m := marketAt c l.market
-    l.rawBasis.toNat * m.markPrice.toNat / POS_SCALE.toNat * min m.liqFeeBps.toNat m.maxMoveBps.toNat /
+    l.qty.toNat * m.markPrice.toNat / POS_SCALE.toNat * min m.liqFeeBps.toNat m.maxMoveBps.toNat /
       BPS_DEN.toNat).sum
 /-- What `p` gains in this market: the unpaid gain with the result at the last price booked. -/
 def gainNow (c : Chain) (mkt p : Pubkey) : Nat :=
@@ -85,7 +85,7 @@ def gainKept (c : Chain) (mkt p : Pubkey) : Nat :=
 
 /-- A result before it is cut (`Portfolio.resultOf`). -/
 def rawResult (m : Rec.Market) (l : Rec.Leg) : Int := if l.side = SIDE_FLAT then 0 else
-  (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
+  (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat)
 /-- No gain of these holders in this market is cut: what it owes, with all their gains booked, stays below 18 trillion
     dollars. Above that the program drops what does not fit. -/
 def NoGainCut (c : Chain) (mkt : Pubkey) (holders : List Pubkey) : Prop :=
@@ -156,7 +156,7 @@ def UnitHolders (c : Chain) (pid dex mkt : Pubkey) (holders : List Pubkey) : Pro
 /-- Positions can be opened in `mkt` again: it is active, its price is young and neither side has units. -/
 def Reopened (c : Chain) (mkt : Pubkey) : Prop :=
   let m := marketAt c mkt
-  m.status = STATUS_ACTIVE ∧ Young c m ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0
+  m.status = STATUS_ACTIVE ∧ Young c m ∧ m.holdersLong = 0 ∧ m.holdersShort = 0
 
 /-- `mkt` winds down because its bankruptcy buffer is empty. -/
 def WindsDown (c : Chain) (mkt : Pubkey) : Prop :=

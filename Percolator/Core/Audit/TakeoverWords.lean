@@ -33,7 +33,7 @@ def y : Rec.Leg := positionAt h.before h.taker h.market
 def y' : Rec.Leg := positionAt h.after h.taker h.market
 /-- Contracts of the position before, and how many units of it are gone. -/
 def held : Nat := contracts h.x h.m
-def gone : Nat := h.x.rawBasis.toNat - h.x'.rawBasis.toNat
+def gone : Nat := h.x.qty.toNat - h.x'.qty.toNat
 
 /-! ### How much is taken
 

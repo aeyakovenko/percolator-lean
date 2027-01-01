@@ -235,8 +235,8 @@ theorem one_sum (which : r.isRefresh ∨ r.isClose) (h : r.Happened) {k : Pubkey
 theorem sums_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (ps : List Pubkey) (once : ps.Nodup)
     (all : ∀ p ∈ ps, PortfolioOf r.after r.pid r.dex.key p) (k : Pubkey) (isM : MarketOf r.after r.pid r.dex.key k) :
     let m := marketAt r.after k
-    heldIn r.after ps k (units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-    heldIn r.after ps k (units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+    heldIn r.after ps k (units SIDE_LONG) ≤ m.holdersLong.toNat ∧
+    heldIn r.after ps k (units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
     heldIn r.after ps k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
     heldIn r.after ps k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
   have isM := (market_iff which h k).mp isM
@@ -244,10 +244,10 @@ theorem sums_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (ps : Li
   obtain ⟨L, A, t⟩ := table which h
   dsimp only
   suffices change :
-      own r.after r.portfolio.key k (units SIDE_LONG) + (marketAt r.c k).rawBasisLong.toNat ≤
-        own r.c r.portfolio.key k (units SIDE_LONG) + (marketAt r.after k).rawBasisLong.toNat ∧
-      own r.after r.portfolio.key k (units SIDE_SHORT) + (marketAt r.c k).rawBasisShort.toNat ≤
-        own r.c r.portfolio.key k (units SIDE_SHORT) + (marketAt r.after k).rawBasisShort.toNat ∧
+      own r.after r.portfolio.key k (units SIDE_LONG) + (marketAt r.c k).holdersLong.toNat ≤
+        own r.c r.portfolio.key k (units SIDE_LONG) + (marketAt r.after k).holdersLong.toNat ∧
+      own r.after r.portfolio.key k (units SIDE_SHORT) + (marketAt r.c k).holdersShort.toNat ≤
+        own r.c r.portfolio.key k (units SIDE_SHORT) + (marketAt r.after k).holdersShort.toNat ∧
       own r.after r.portfolio.key k (·.posPnl.toNat) + (marketAt r.c k).totalPosPnl.toNat ≤
         own r.c r.portfolio.key k (·.posPnl.toNat) + (marketAt r.after k).totalPosPnl.toNat ∧
       own r.after r.portfolio.key k (fun l => if l.side = SIDE_FLAT then 0 else 1) +
@@ -269,8 +269,8 @@ theorem sums_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (ps : Li
       have isC := goes_close goes
       obtain ⟨-, legs, -, -, -, long, short, -⟩ := othersInTheMarket r isC h l m goes
       change _ + 1 = (marketAt r.c l.market).activeLegs.toNat at legs
-      change _ = (marketAt r.c l.market).rawBasisLong.toNat - _ at long
-      change _ = (marketAt r.c l.market).rawBasisShort.toNat - _ at short
+      change _ = (marketAt r.c l.market).holdersLong.toNat - _ at long
+      change _ = (marketAt r.c l.market).holdersShort.toNat - _ at short
       have open_ := goes_open goes
       have differ : SIDE_SHORT ≠ SIDE_LONG := by decide
       unfold units
@@ -283,8 +283,8 @@ theorem sums_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (ps : Li
       · simp only [s, differ, ↓reduceIte] at long short ⊢
         omega
     · have moved := onlyMoneyMoves which h m goes
-      have a : (marketAt r.after l.market).rawBasisLong = (marketAt r.c l.market).rawBasisLong := by rw [moved]; rfl
-      have b : (marketAt r.after l.market).rawBasisShort = (marketAt r.c l.market).rawBasisShort := by rw [moved]; rfl
+      have a : (marketAt r.after l.market).holdersLong = (marketAt r.c l.market).holdersLong := by rw [moved]; rfl
+      have b : (marketAt r.after l.market).holdersShort = (marketAt r.c l.market).holdersShort := by rw [moved]; rfl
       have c : (marketAt r.after l.market).activeLegs = (marketAt r.c l.market).activeLegs := by rw [moved]; rfl
       rw [a, b, c]
       by_cases done : r.Done l
@@ -310,7 +310,7 @@ theorem sums_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (ps : Li
 
 /-! ### The portfolios -/
 
-theorem flat_zero {l l' : Rec.Leg} (n : Now r l l') (empty : l.rawBasis = 0) :
+theorem flat_zero {l l' : Rec.Leg} (n : Now r l l') (empty : l.qty = 0) :
     l'.lockedMm = 0 ∧ l'.cachedMm = 0 ∧ l'.cachedIm = 0 := by
   have none : mm l (r.m l) = 0 := flat_mm empty _
   refine ⟨UInt64.toNat_inj.mp (n.lock.trans ?_), UInt64.toNat_inj.mp (n.mm.trans none),
@@ -326,7 +326,7 @@ theorem portfolios_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (p
       positionIn (r.after.acctOrEmpty p).data j = noPosition) ∧ ((positions r.after p).map (·.marketId)).Nodup ∧
     ∀ x ∈ positions r.after p, MarketOf r.after r.pid r.dex.key x.market ∧
       x.marketId = (marketAt r.after x.market).marketId ∧ (x.side ≠ SIDE_FLAT ∨ 0 < x.posPnl) ∧
-      (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.rawBasis = 0) ∧
+      (x.side = SIDE_FLAT ∨ x.side = SIDE_LONG ∨ x.side = SIDE_SHORT) ∧ (x.side = SIDE_FLAT ↔ x.qty = 0) ∧
       (x.side ≠ SIDE_FLAT → (marketAt r.after x.market).status ≠ STATUS_RESOLVED) ∧
       x.cachedMm.toNat ≤ 2 ^ 57 ∧ x.cachedIm.toNat ≤ 2 ^ 57 := by
   have hp := (portfolio_iff which h p).mp hp
@@ -465,7 +465,7 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
         (status.resolve_right fun w => apart (a.symm.trans w)).symm.trans a
       -- the numbers of both sides
       have less : m'.oiLong.toNat ≤ m0.oiLong.toNat ∧ m'.oiShort.toNat ≤ m0.oiShort.toNat ∧
-          m'.oiLong.toNat ≤ m'.rawBasisLong.toNat ∧ m'.oiShort.toNat ≤ m'.rawBasisShort.toNat ∧
+          m'.oiLong.toNat ≤ m'.holdersLong.toNat ∧ m'.oiShort.toNat ≤ m'.holdersShort.toNat ∧
           (m'.status = STATUS_ACTIVE → m'.oiLong.toNat = m'.oiShort.toNat) := by
         have wl := le_nat.mp wholeL
         have ws := le_nat.mp wholeS
@@ -475,8 +475,8 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
         · exact absurd s open_
         · simp only [units, s, ↓reduceIte] at inL rawL rawS
           have left := side_left wholeL inL
-          have is : contracts l m0 = if m0.rawBasisLong ≤ m0.oiLong then l.rawBasis.toNat else
-              l.rawBasis.toNat * m0.oiLong.toNat / m0.rawBasisLong.toNat := by
+          have is : contracts l m0 = if m0.holdersLong ≤ m0.oiLong then l.qty.toNat else
+              l.qty.toNat * m0.oiLong.toNat / m0.holdersLong.toNat := by
             unfold contracts Percolator.Core.Audit.sideUnits Percolator.Core.Audit.sideContracts
             rw [s]
             rfl
@@ -485,8 +485,8 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
           rcases ends with a | w
           · obtain ⟨aL, aS⟩ := act a
             have same : m0.oiLong.toNat = m0.oiShort.toNat := congrArg _ (equal (was a))
-            have le := fewer (m0.oiLong.toNat - (if m0.rawBasisLong ≤ m0.oiLong then l.rawBasis.toNat else
-              l.rawBasis.toNat * m0.oiLong.toNat / m0.rawBasisLong.toNat)) m'.rawBasisLong.toNat m'.rawBasisShort.toNat
+            have le := fewer (m0.oiLong.toNat - (if m0.holdersLong ≤ m0.oiLong then l.qty.toNat else
+              l.qty.toNat * m0.oiLong.toNat / m0.holdersLong.toNat)) m'.holdersLong.toNat m'.holdersShort.toNat
             exact ⟨by omega, by omega, by omega, by omega, fun _ => aL.trans aS.symm⟩
           · obtain ⟨wL, wS⟩ := wind w
             have same : m'.oiShort.toNat = m0.oiShort.toNat := congrArg _ wS
@@ -496,8 +496,8 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
             exact differ
           simp only [units, s, differ, ↓reduceIte] at inS rawL rawS
           have left := side_left wholeS inS
-          have is : contracts l m0 = if m0.rawBasisShort ≤ m0.oiShort then l.rawBasis.toNat else
-              l.rawBasis.toNat * m0.oiShort.toNat / m0.rawBasisShort.toNat := by
+          have is : contracts l m0 = if m0.holdersShort ≤ m0.oiShort then l.qty.toNat else
+              l.qty.toNat * m0.oiShort.toNat / m0.holdersShort.toNat := by
             unfold contracts Percolator.Core.Audit.sideUnits Percolator.Core.Audit.sideContracts
             rw [s]
             rfl
@@ -506,16 +506,16 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
           rcases ends with a | w
           · obtain ⟨aL, aS⟩ := act a
             have same : m0.oiLong.toNat = m0.oiShort.toNat := congrArg _ (equal (was a))
-            have le := fewer (m0.oiShort.toNat - (if m0.rawBasisShort ≤ m0.oiShort then l.rawBasis.toNat else
-              l.rawBasis.toNat * m0.oiShort.toNat / m0.rawBasisShort.toNat)) m'.rawBasisShort.toNat
-              m'.rawBasisLong.toNat
+            have le := fewer (m0.oiShort.toNat - (if m0.holdersShort ≤ m0.oiShort then l.qty.toNat else
+              l.qty.toNat * m0.oiShort.toNat / m0.holdersShort.toNat)) m'.holdersShort.toNat
+              m'.holdersLong.toNat
             exact ⟨by omega, by omega, by omega, by omega, fun _ => aL.trans aS.symm⟩
           · obtain ⟨wS, wL⟩ := wind w
             have same : m'.oiLong.toNat = m0.oiLong.toNat := congrArg _ wL
             exact ⟨by omega, by omega, by omega, by omega, fun a => absurd (a.symm.trans w) apart⟩
       obtain ⟨a, b, c, d, e⟩ := less
-      have rl : m'.rawBasisLong.toNat ≤ m0.rawBasisLong.toNat := by rw [rawL]; exact Nat.sub_le ..
-      have rs : m'.rawBasisShort.toNat ≤ m0.rawBasisShort.toNat := by rw [rawS]; exact Nat.sub_le ..
+      have rl : m'.holdersLong.toNat ≤ m0.holdersLong.toNat := by rw [rawL]; exact Nat.sub_le ..
+      have rs : m'.holdersShort.toNat ≤ m0.holdersShort.toNat := by rw [rawS]; exact Nat.sub_le ..
       refine ⟨fun s => UInt64.toNat_inj.mp (e s), le_nat.mpr (Nat.le_trans a (le_nat.mp oiL)),
         le_nat.mpr (Nat.le_trans b (le_nat.mp oiS)), le_nat.mpr c, le_nat.mpr d,
         le_nat.mpr (Nat.le_trans rl (le_nat.mp maxL)), le_nat.mpr (Nat.le_trans rs (le_nat.mp maxS)), ?_, ?_⟩
@@ -526,7 +526,7 @@ theorem limits_after (which : r.isRefresh ∨ r.isClose) (h : r.Happened) (k : P
         have open_ : m'.status ≠ STATUS_RESOLVED := fun done =>
           ends.elim (fun a => resolved.1 (a.symm.trans done)) (fun w => resolved.2 (w.symm.trans done))
         have kept (on : m'.status = STATUS_ACTIVE) :
-            ShareKept m'.oiLong.toNat m'.rawBasisLong.toNat ∧ ShareKept m'.oiShort.toNat m'.rawBasisShort.toNat := by
+            ShareKept m'.oiLong.toNat m'.holdersLong.toNat ∧ ShareKept m'.oiShort.toNat m'.holdersShort.toNat := by
           obtain ⟨aL, aS⟩ := act on
           by_cases long : l.side = SIDE_LONG
           · simp only [long, ↓reduceIte] at aL aS

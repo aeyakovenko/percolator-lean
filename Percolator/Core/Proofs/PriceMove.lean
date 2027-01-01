@@ -14,7 +14,7 @@ open Percolator.Core.Proofs.Settle Percolator.Core.Proofs.FundingArith Percolato
 def priceSeen (d : Price) : Impl.NewPrice.Seen :=
   let m := d.mkt.before
   ⟨d.new, m.lastOracleSlot, m.markPrice, m.maxMoveBps, m.fundingCfg,
-    m.oiLong, m.oiShort, m.rawBasisLong, m.rawBasisShort, m.kLong, m.kShort, m.remLong, m.remShort, m.premiumEwma,
+    m.oiLong, m.oiShort, m.holdersLong, m.holdersShort, m.kLong, m.kShort, m.remLong, m.remShort, m.premiumEwma,
     m.premiumSlot, m.fundingOwed⟩
 
 /-- The arithmetic of `Allowed`. -/

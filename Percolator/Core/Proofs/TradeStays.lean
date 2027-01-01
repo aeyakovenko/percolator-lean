@@ -131,8 +131,8 @@ theorem stays_uncut {d : Deal} {matcher : List Pubkey} (done : Done d matcher) (
 
 /-- Who has no contracts and no unpaid gain in an uncut market has a free place there. -/
 theorem place_free {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (real : PortfolioOf c pid dex p)
-    (uncut : (marketAt c k).oiLong = (marketAt c k).rawBasisLong ∧
-      (marketAt c k).oiShort = (marketAt c k).rawBasisShort)
+    (uncut : (marketAt c k).oiLong = (marketAt c k).holdersLong ∧
+      (marketAt c k).oiShort = (marketAt c k).holdersShort)
     (none : position c p k = 0) (paid : unpaid c p k = 0) : legsIn c p k = [] := by
   rcases Proofs.TradeDone.one_record (k := k) sane real with empty | ⟨l, one, mem, at_⟩
   · exact empty
@@ -142,17 +142,17 @@ theorem place_free {c : Chain} {pid dex p k : Pubkey} (sane : Sane c pid dex) (r
     unfold position at none
     rw [one] at paid none
     simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil] at paid none
-    have all : contracts l (marketAt c k) = l.rawBasis.toNat := by
+    have all : contracts l (marketAt c k) = l.qty.toNat := by
       unfold contracts sideUnits sideContracts
       rw [uncut.1, uncut.2]
       exact ite_eq_left (UInt64.le_iff_toNat_le.mpr (Nat.le_refl _))
-    have zero : l.rawBasis = 0 → False := fun h => by
+    have zero : l.qty = 0 → False := fun h => by
       rcases some with s | gain
       · exact s (flat.mpr h)
       · have := UInt64.lt_iff_toNat_lt.mp gain
         rw [UInt64.toNat_zero] at this
         omega
-    have more : l.rawBasis.toNat ≠ 0 := fun h => zero (UInt64.toNat_inj.mp h)
+    have more : l.qty.toNat ≠ 0 := fun h => zero (UInt64.toNat_inj.mp h)
     rw [all] at none
     have ne : SIDE_SHORT ≠ SIDE_LONG := by decide
     rcases side with h | h | h

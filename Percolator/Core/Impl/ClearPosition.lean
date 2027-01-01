@@ -77,7 +77,7 @@ structure Closed where
 @[inline] def placeAfter (s : Seen) (next : Writes) : Writes :=
   condWrites (s.gain == 0)
     (Rec.Leg.initAt s.base (default : Rec.Leg) next)
-    (Rec.Leg.setAt s.base [.raw0 (s.word0 &&& ~~~((0xFF : UInt64) <<< 8)), .rawBasis 0, .lockedMm 0, .cachedMm 0,
+    (Rec.Leg.setAt s.base [.raw0 (s.word0 &&& ~~~((0xFF : UInt64) <<< 8)), .qty 0, .lockedMm 0, .cachedMm 0,
       .cachedIm 0] next)
 
 open Clear in
@@ -97,20 +97,20 @@ open Clear in
     let side ← Rec.Leg.qAt.side pfl base
     check (side != SIDE_FLAT) PErr.invalidSide
     return { base, side, word0 := ← Rec.Leg.qAt.raw0 pfl base
-             entryK := ← Rec.Leg.qAt.entryK pfl base, units := ← Rec.Leg.qAt.rawBasis pfl base
+             entryK := ← Rec.Leg.qAt.entryK pfl base, units := ← Rec.Leg.qAt.qty pfl base
              locked := ← Rec.Leg.qAt.lockedMm pfl base, mm := ← Rec.Leg.qAt.cachedMm pfl base
              im := ← Rec.Leg.qAt.cachedIm pfl base, gain := ← Rec.Leg.qAt.posPnl pfl base
              windsDown := status == STATUS_WINDDOWN
              kLong := ← Market.q.kLong mkt, kShort := ← Market.q.kShort mkt
              oiLong := ← Market.q.oiLong mkt, oiShort := ← Market.q.oiShort mkt
-             rawLong := ← Market.q.rawBasisLong mkt, rawShort := ← Market.q.rawBasisShort mkt
+             rawLong := ← Market.q.holdersLong mkt, rawShort := ← Market.q.holdersShort mkt
              activeLegs := ← Market.q.activeLegs mkt
              capital := ← Portfolio.q.capital pfl, totalLocked := ← Portfolio.q.totalLockedMm pfl
              totalMm := ← Portfolio.q.totalMm pfl, totalIm := ← Portfolio.q.totalIm pfl }
   compute := fun s _ => closeOne s
   fields := fun i s _ n =>
     if i = 0 then
-      Market.set [.oiLong n.oiLong, .oiShort n.oiShort, .rawBasisLong n.rawLong, .rawBasisShort n.rawShort,
+      Market.set [.oiLong n.oiLong, .oiShort n.oiShort, .holdersLong n.rawLong, .holdersShort n.rawShort,
         .activeLegs n.activeLegs]
     else Portfolio.set [.capital n.capital, .totalLockedMm n.totalLocked, .totalMm n.totalMm, .totalIm n.totalIm]
       (placeAfter s .nil)

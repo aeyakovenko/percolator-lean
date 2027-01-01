@@ -115,7 +115,7 @@ theorem priced {c : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (isP : P
   have b := least (units SIDE_SHORT)
   have g := least (·.posPnl.toNat)
   have zero : (0 : UInt64).toNat = 0 := rfl
-  have empty : l.rawBasis = 0 := by
+  have empty : l.qty = 0 := by
     apply UInt64.toNat_inj.mp
     rcases sides with s | s | s
     · rw [flat.mp s]

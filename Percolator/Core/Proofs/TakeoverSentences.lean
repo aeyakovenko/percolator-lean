@@ -52,11 +52,11 @@ theorem takesWhatIsNeeded {h : Hit} (done : Done h) (sane : Sane h.before h.pid 
   rw [see.tidyX.empty]
   constructor
   · intro z
-    have all : h.x.rawBasis.toNat - took.toNat = 0 := by
+    have all : h.x.qty.toNat - took.toNat = 0 := by
       have := see.rawX
       rw [z, show (0 : UInt64).toNat = 0 from rfl] at this
       omega
-    have none_ : worth s'.units.toNat s'.contracts.toNat (h.x.rawBasis.toNat - took.toNat) = 0 := by
+    have none_ : worth s'.units.toNat s'.contracts.toNat (h.x.qty.toNat - took.toNat) = 0 := by
       rw [all, TakeoverPiece.worth_zero]
     omega
   · intro e
@@ -103,7 +103,7 @@ theorem noTinyPieces {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex
 /-- What the call did to the cash of both, and to the lock of the loser if it is still short. -/
 theorem fee_paid {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
     let fee := min (h.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
-      (h.x.lockedMm.toNat * h.gone / h.x.rawBasis.toNat)
+      (h.x.lockedMm.toNat * h.gone / h.x.qty.toNat)
     TakeoverText.cash (portfolioAt h.after h.loser) + fee = TakeoverText.cash (portfolioAt h.before h.loser) ∧
     TakeoverText.cash (portfolioAt h.after h.taker) = TakeoverText.cash (portfolioAt h.before h.taker) + fee ∧
     (h.x'.lockedMm < h.x'.cachedMm → h.x'.lockedMm.toNat + fee = h.x.lockedMm.toNat) := by
@@ -179,7 +179,7 @@ theorem fee_paid {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
 /-- 6. -/
 theorem theFee {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
     let fee := min (h.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
-      (h.x.lockedMm.toNat * h.gone / h.x.rawBasis.toNat)
+      (h.x.lockedMm.toNat * h.gone / h.x.qty.toNat)
     TakeoverText.cash (portfolioAt h.after h.loser) + fee = TakeoverText.cash (portfolioAt h.before h.loser) ∧
     TakeoverText.cash (portfolioAt h.after h.taker) = TakeoverText.cash (portfolioAt h.before h.taker) + fee :=
   ⟨(fee_paid done sane).1, (fee_paid done sane).2.1⟩
@@ -202,7 +202,7 @@ theorem piecesCostNoMore {h g : Hit} (first : Done h) (second : Done g) (sane : 
     (loser : g.loser = h.loser) :
     let fees := TakeoverText.cash (portfolioAt h.before h.loser) - TakeoverText.cash (portfolioAt g.after g.loser)
     fees ≤ (h.qty + g.qty) * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4 ∧
-    fees * h.x.rawBasis.toNat ≤ h.x.lockedMm.toNat * (h.gone + g.gone) := by
+    fees * h.x.qty.toNat ≤ h.x.lockedMm.toNat * (h.gone + g.gone) := by
   intro fees
   obtain ⟨a1, -, a2⟩ := fee_paid first sane
   obtain ⟨b1, -, -⟩ := fee_paid second sane'
@@ -235,17 +235,17 @@ theorem piecesCostNoMore {h g : Hit} (first : Done h) (second : Done g) (sane : 
   have r2 := see'.rawX
   rw [start] at r2 b1
   rw [rules.1, rules.2, next, loser] at b1
-  have left : h.x'.rawBasis.toNat ≠ 0 := fun e => some (see.tidyX.empty.mpr (UInt64.toNat_inj.mp e))
-  have pieces : Takeover.Taken h.m.markPrice.toNat h.m.liqFeeBps.toNat h.x.lockedMm.toNat h.x.rawBasis.toNat
+  have left : h.x'.qty.toNat ≠ 0 := fun e => some (see.tidyX.empty.mpr (UInt64.toNat_inj.mp e))
+  have pieces : Takeover.Taken h.m.markPrice.toNat h.m.liqFeeBps.toNat h.x.lockedMm.toNat h.x.qty.toNat
       [⟨h.qty, h.gone, min (h.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
-          (h.x.lockedMm.toNat * h.gone / h.x.rawBasis.toNat)⟩,
+          (h.x.lockedMm.toNat * h.gone / h.x.qty.toNat)⟩,
         ⟨g.qty, g.gone, min (g.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
-          (h.x'.lockedMm.toNat * g.gone / h.x'.rawBasis.toNat)⟩] := by
+          (h.x'.lockedMm.toNat * g.gone / h.x'.qty.toNat)⟩] := by
     refine ⟨by omega, by dsimp only; omega, Nat.min_le_left _ _, Nat.min_le_right _ _, by dsimp only; omega,
       by dsimp only; omega, Nat.min_le_left _ _, ?_, trivial⟩
     have e1 : h.x.lockedMm.toNat - min (h.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
-        (h.x.lockedMm.toNat * h.gone / h.x.rawBasis.toNat) = h.x'.lockedMm.toNat := by omega
-    have e2 : h.x.rawBasis.toNat - h.gone = h.x'.rawBasis.toNat := by omega
+        (h.x.lockedMm.toNat * h.gone / h.x.qty.toNat) = h.x'.lockedMm.toNat := by omega
+    have e2 : h.x.qty.toNat - h.gone = h.x'.qty.toNat := by omega
     dsimp only
     rw [e1, e2]
     exact Nat.min_le_right _ _
@@ -253,9 +253,9 @@ theorem piecesCostNoMore {h g : Hit} (first : Done h) (second : Done g) (sane : 
   simp only [Takeover.total, Takeover.valueFee, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil,
     Nat.add_zero] at all
   have sum : fees = min (h.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
-      (h.x.lockedMm.toNat * h.gone / h.x.rawBasis.toNat) +
+      (h.x.lockedMm.toNat * h.gone / h.x.qty.toNat) +
       min (g.qty * h.m.markPrice.toNat / 10 ^ 6 * h.m.liqFeeBps.toNat / 10 ^ 4)
-      (h.x'.lockedMm.toNat * g.gone / h.x'.rawBasis.toNat) := by
+      (h.x'.lockedMm.toNat * g.gone / h.x'.qty.toNat) := by
     change TakeoverText.cash _ - TakeoverText.cash (portfolioAt g.after g.loser) = _
     rw [loser]
     generalize min (h.qty * _ / _ * _ / _) _ = f1 at a1 ⊢
@@ -267,7 +267,7 @@ theorem piecesCostNoMore {h g : Hit} (first : Done h) (second : Done g) (sane : 
 
 /-- 8. -/
 theorem onlyThisPositionMoves {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex) :
-    h.y'.side = h.x.side ∧ h.y'.rawBasis.toNat ≤ h.y.rawBasis.toNat + h.gone ∧
+    h.y'.side = h.x.side ∧ h.y'.qty.toNat ≤ h.y.qty.toNat + h.gone ∧
     contracts h.y' h.m' ≤ contracts h.y h.m + h.qty + 1 ∧ contracts h.y h.m + h.qty ≤ contracts h.y' h.m' + 1 ∧
     h.x'.posPnl = h.x.posPnl ∧ h.y'.posPnl = h.y.posPnl ∧
     ∀ p ∈ [h.loser, h.taker], ∀ l, l.market ≠ h.market → (l ∈ positions h.before p ↔ l ∈ positions h.after p) := by

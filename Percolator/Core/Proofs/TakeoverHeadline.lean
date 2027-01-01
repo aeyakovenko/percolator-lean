@@ -164,12 +164,12 @@ theorem lockStaysWithUnits {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sa
   have inAfter := (List.mem_filter.mp second).1
   -- a record that is as before keeps its lock
   have keep (held : l' ∈ positions h.before p) :
-      min ((l.lockedMm.toNat - (-(booked h.before l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat)
+      min ((l.lockedMm.toNat - (-(booked h.before l)).toNat) * l'.qty.toNat / l.qty.toNat)
         l'.cachedMm.toNat ≤ l'.lockedMm.toNat := by
     have eq := Lock.one_per_market sane is inBefore held market
     subst eq
     refine Nat.le_trans (Nat.min_le_left _ _) (Nat.div_le_of_le_mul ?_)
-    rw [Nat.mul_comm l'.rawBasis.toNat]
+    rw [Nat.mul_comm l'.qty.toNat]
     exact Nat.mul_le_mul_right _ (Nat.sub_le _ _)
   by_cases party_ : p = h.loser ∨ p = h.taker
   rotate_left
@@ -205,7 +205,7 @@ theorem lockStaysWithUnits {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sa
   have after : l' ∈ legsIn h.after p h.market :=
     List.mem_filter.mpr ⟨inAfter, decide_eq_true (market.trans traded)⟩
   have record (y : Position) (stored : Stored h.after p h.market h.m.marketId y) :
-      l'.rawBasis = y.long + y.short ∧ l'.cachedMm = y.mm ∧ l'.lockedMm = y.lock := by
+      l'.qty = y.long + y.short ∧ l'.cachedMm = y.mm ∧ l'.lockedMm = y.lock := by
     unfold Stored at stored
     split at stored
     · rw [stored] at after
@@ -243,7 +243,7 @@ theorem lockStaysWithUnits {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sa
         exact both_.2
     rw [all.loser.same]
     exact bx
-  have units : l'.rawBasis.toNat = o.x.long.toNat + o.x.short.toNat := by
+  have units : l'.qty.toNat = o.x.long.toNat + o.x.short.toNat := by
     rw [raw]
     rcases oneSide with z | z <;> rw [z]
     · rw [UInt64.zero_add]
@@ -252,7 +252,7 @@ theorem lockStaysWithUnits {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sa
       rfl
   have sideNow : l.side ≠ SIDE_FLAT := of_decide_eq_true (List.mem_filter.mp first).2
   have shape := (sane.2.1 _ was).2.2.2 l inBefore
-  have old : ((positionOf l).long + (positionOf l).short) = l.rawBasis := by
+  have old : ((positionOf l).long + (positionOf l).short) = l.qty := by
     have d : SIDE_LONG ≠ SIDE_SHORT ∧ SIDE_SHORT ≠ SIDE_LONG := by decide
     rcases shape.2.2.2.1 with flat | long | short
     · exact absurd flat sideNow
@@ -264,7 +264,7 @@ theorem lockStaysWithUnits {h : Hit} (done : Done h) {dex p : Pubkey} (sane : Sa
   rw [lock] at key
   refine Nat.le_trans ?_ key
   have le : (l.lockedMm.toNat - (-(booked h.before l)).toNat) * (o.x.long.toNat + o.x.short.toNat) /
-      l.rawBasis.toNat ≤ l.lockedMm.toNat * (o.x.long.toNat + o.x.short.toNat) / l.rawBasis.toNat :=
+      l.qty.toNat ≤ l.lockedMm.toNat * (o.x.long.toNat + o.x.short.toNat) / l.qty.toNat :=
     Nat.div_le_div_right (Nat.mul_le_mul_right _ (Nat.sub_le _ _))
   have sum : (o.x.long + o.x.short).toNat = o.x.long.toNat + o.x.short.toNat := by
     rw [← raw]

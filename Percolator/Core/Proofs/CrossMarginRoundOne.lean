@@ -15,7 +15,7 @@ theorem shortBy_eq_of_index {c c' : Chain} {l : Rec.Leg}
     (idx : index (marketAt c' l.market) l.side = index (marketAt c l.market) l.side) :
     shortBy c' l = shortBy c l := by
   by_cases h_case_55 :
-    (l.rawBasis.toNat : Int) * ((index (marketAt c l.market) l.side).toNat - l.entryK.toNat) /
+    (l.qty.toNat : Int) * ((index (marketAt c l.market) l.side).toNat - l.entryK.toNat) /
         (POS_SCALE.toNat * K_SCALE.toNat) ≤
       0
   · simp_all only [shortBy, booked, result, PortfolioText.resultOf]
@@ -53,7 +53,7 @@ theorem sane_leg_market {c : Chain} {pid dex q : Pubkey} (sane : Sane c pid dex)
                 l.marketId = (marketAt c l.market).marketId ∧
                   (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧
                     (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧
-                      (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
+                      (l.side = SIDE_FLAT ↔ l.qty = 0) ∧
                         (l.side ≠ SIDE_FLAT → (marketAt c l.market).status ≠ STATUS_RESOLVED) ∧
                           l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 :=
     h_use q isQ
@@ -147,7 +147,7 @@ theorem move_keeps_settled {c c' : Chain} {pid dex p q : Pubkey}
 
 theorem move_lossesFit_eq {c' : Chain} {p k : Pubkey}
     (legs : Exit.Legs c' p) {l : Rec.Leg} (hl : l ∈ sided c' p) (hlm : l.market = k) :
-    -(Impl.Settle.most.toNat : Int) ≤ (l.rawBasis.toNat : Int) *
+    -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat : Int) *
       ((index (marketAt c' k) l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat) := by
   have mem : l ∈ positions c' p ∧ l.side ≠ SIDE_FLAT :=
     by
@@ -163,7 +163,7 @@ theorem move_lossesFit_ne {c c' : Chain} {pid dex p k q : Pubkey}
     (idx : ∀ k, MarketOf c pid dex k → ∀ s, index (marketAt c' k) s = index (marketAt c k) s)
     (mk : MarketOf c pid dex k) (fit : LossesFit c pid dex k)
     (ne : q ≠ p) (isQ' : PortfolioOf c' pid dex q) {l : Rec.Leg} (hl : l ∈ sided c' q) (hlm : l.market = k) :
-    -(Impl.Settle.most.toNat : Int) ≤ (l.rawBasis.toNat : Int) *
+    -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat : Int) *
       ((index (marketAt c' k) l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat) := by
   have isQ : PortfolioOf c pid dex q :=
     by
@@ -191,14 +191,14 @@ theorem move_keeps_lossesFit_at {c c' : Chain} {pid dex p k q : Pubkey}
     (mk : MarketOf c pid dex k)
     (fit : LossesFit c pid dex k) (isQ' : PortfolioOf c' pid dex q)
     (l : Rec.Leg) (hl : l ∈ sided c' q) (hlm : l.market = k) :
-    -(Impl.Settle.most.toNat : Int) ≤ (l.rawBasis.toNat : Int) *
+    -(Impl.Settle.most.toNat : Int) ≤ (l.qty.toNat : Int) *
       ((index (marketAt c' k) l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat) := by
   have h_use :
     ∀ {x_0 : Rec.Leg} {x_1 : Pubkey},
       x_0 ∈ sided c' p →
         x_0.market = x_1 →
           -(↑Impl.Settle.most.toNat : Int) ≤
-            (↑x_0.rawBasis.toNat : Int) *
+            (↑x_0.qty.toNat : Int) *
                 ((↑(index (marketAt c' x_1) x_0.side).toNat : Int) - (↑x_0.entryK.toNat : Int)) /
               ((↑POS_SCALE.toNat : Int) * (↑K_SCALE.toNat : Int)) :=
     move_lossesFit_eq legs
@@ -210,7 +210,7 @@ theorem move_keeps_lossesFit_at {c c' : Chain} {pid dex p k q : Pubkey}
             l ∈ sided c' x_0 →
               l.market = k →
                 -(↑Impl.Settle.most.toNat : Int) ≤
-                  (↑l.rawBasis.toNat : Int) *
+                  (↑l.qty.toNat : Int) *
                       ((↑(index (marketAt c' k) l.side).toNat : Int) - (↑l.entryK.toNat : Int)) /
                     ((↑POS_SCALE.toNat : Int) * (↑K_SCALE.toNat : Int)) :=
     move_lossesFit_ne mv idx mk fit
@@ -239,7 +239,7 @@ theorem move_keeps_lossesFit {c c' : Chain} {pid dex p k : Pubkey}
         ∀ l ∈ sided c' q,
           l.market = k →
             -(Impl.Settle.most.toNat : Int) ≤
-              (l.rawBasis.toNat : Int) * ((index (marketAt c' k) l.side).toNat - l.entryK.toNat) /
+              (l.qty.toNat : Int) * ((index (marketAt c' k) l.side).toNat - l.entryK.toNat) /
                 (POS_SCALE.toNat * K_SCALE.toNat) :=
     by
     intro q
@@ -251,7 +251,7 @@ theorem move_keeps_lossesFit {c c' : Chain} {pid dex p k : Pubkey}
     subst a_2
     have fwd :
       -↑Impl.Settle.most.toNat ≤
-        ↑l.rawBasis.toNat *
+        ↑l.qty.toNat *
             HSub.hSub (α := Int) ↑(index (marketAt c' l_1.market) l.side).toNat ↑l.entryK.toNat /
           HMul.hMul (α := Int) ↑POS_SCALE.toNat ↑K_SCALE.toNat :=
       move_keeps_lossesFit_at sane mv legs idx mk fit a_3 l a_4 a_5
@@ -381,9 +381,9 @@ structure RoundOneOut (c c' : Chain) (pid dex vault : Pubkey) (todo : List Pubke
     (marketAt c' l.market).status = STATUS_ACTIVE ∧ LossesFit c' pid dex l.market ∧ Lent.Owes c' pid dex l.market
   settled : ∀ q, PortfolioOf c' pid dex q → ∀ l ∈ sided c' q, l.entryK = index (marketAt c' l.market) l.side
   stayFwd : ∀ p ∈ todo, ∀ l ∈ sided c p, ∃ l' ∈ positions c' p,
-    l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis
+    l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty
   stayBwd : ∀ p ∈ todo, ∀ l' ∈ positions c' p, ∃ l ∈ positions c p,
-    l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis
+    l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty
   untouched : ∀ q, q ∉ todo → PortfolioOf c pid dex q → c'.acctOrEmpty q = c.acctOrEmpty q
 
 theorem roundOneOut_refl {c : Chain} {pid dex vault : Pubkey}
@@ -400,16 +400,16 @@ theorem roundOneOut_cons_fwd {c c1 c' : Chain} {pid dex vault p q : Pubkey} {res
     (notMem : p ∉ rest) (isP : PortfolioOf c pid dex p)
     (restAre : ∀ r ∈ rest, PortfolioOf c pid dex r)
     (mv1 : Exit.Move c c1 pid dex p)
-    (fwd1 : ∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis)
+    (fwd1 : ∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty)
     (out : RoundOneOut c1 c' pid dex vault rest)
     (hq : q ∈ p :: rest) :
-    ∀ l ∈ sided c q, ∃ l' ∈ positions c' q, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis := by
+    ∀ l ∈ sided c q, ∃ l' ∈ positions c' q, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty := by
   intro l
   intro _
   have eq_h :
     q = p →
       ∀ l ∈ sided c q,
-        ∃ l' ∈ positions c' q, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis :=
+        ∃ l' ∈ positions c' q, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty :=
     by
     intro _
     intro l
@@ -440,7 +440,7 @@ theorem roundOneOut_cons_fwd {c c1 c' : Chain} {pid dex vault p q : Pubkey} {res
   have ne_h :
     q ≠ p →
       ∀ l ∈ sided c q,
-        ∃ l' ∈ positions c' q, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis :=
+        ∃ l' ∈ positions c' q, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty :=
     by
     intro _
     intro l
@@ -468,7 +468,7 @@ theorem roundOneOut_cons_fwd {c c1 c' : Chain} {pid dex vault p q : Pubkey} {res
   · rename_i a
     have fwd :
       ∃ (l' : Rec.Leg),
-        l' ∈ positions c' q ∧ l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis :=
+        l' ∈ positions c' q ∧ l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty :=
       ne_h h_case_51 l a
     simp_all only [List.mem_cons, false_or, ne_eq, not_true_eq_false, implies_true,
       not_false_eq_true, forall_const]
@@ -478,11 +478,11 @@ theorem roundOneOut_cons_bwd {c c1 c' : Chain} {pid dex vault p q : Pubkey} {res
     (restAre : ∀ r ∈ rest, PortfolioOf c pid dex r)
     (mv1 : Exit.Move c c1 pid dex p)
     (bwd1 : ∀ l' ∈ positions c1 p, ∃ l ∈ positions c p,
-      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis)
+      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty)
     (out : RoundOneOut c1 c' pid dex vault rest)
     (hq : q ∈ p :: rest) :
     ∀ l' ∈ positions c' q, ∃ l ∈ positions c q,
-      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis := by
+      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty := by
   intro l'
   intro _
   have eq_h :
@@ -490,7 +490,7 @@ theorem roundOneOut_cons_bwd {c c1 c' : Chain} {pid dex vault p q : Pubkey} {res
       ∀ l' ∈ positions c' q,
         ∃ l ∈ positions c q,
           l.marketId = l'.marketId ∧
-            l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+            l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
     by
     intro _
     intro l'
@@ -523,7 +523,7 @@ theorem roundOneOut_cons_bwd {c c1 c' : Chain} {pid dex vault p q : Pubkey} {res
       ∀ l' ∈ positions c' q,
         ∃ l ∈ positions c q,
           l.marketId = l'.marketId ∧
-            l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+            l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
     by
     intro _
     intro l'
@@ -549,13 +549,13 @@ theorem roundOneOut_cons_bwd {c c1 c' : Chain} {pid dex vault p q : Pubkey} {res
       ∃ (l : Rec.Leg),
         l ∈ positions c1 q ∧
           l.marketId = l'_1.marketId ∧
-            l.market = l'_1.market ∧ l.side = l'_1.side ∧ l.rawBasis = l'_1.rawBasis :=
+            l.market = l'_1.market ∧ l.side = l'_1.side ∧ l.qty = l'_1.qty :=
       h_use q inRest l'_1 a
     have fwd_2 :
       ∃ (l : Rec.Leg),
         l ∈ positions c1 q ∧
           l.marketId = l'.marketId ∧
-            l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+            l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
       h_use q inRest l' a_2
     simp_all only [List.mem_cons, or_true, false_implies, ne_eq]
   by_cases h_case_70 : q = p
@@ -566,7 +566,7 @@ theorem roundOneOut_cons_bwd {c c1 c' : Chain} {pid dex vault p q : Pubkey} {res
       ∃ (l : Rec.Leg),
         l ∈ positions c q ∧
           l.marketId = l'.marketId ∧
-            l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+            l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
       ne_h h_case_70 l' a
     simp_all only [List.mem_cons, false_or, ne_eq, not_true_eq_false, implies_true,
       not_false_eq_true, forall_const]
@@ -577,9 +577,9 @@ theorem roundOneOut_cons {c c1 c' : Chain} {pid dex vault p : Pubkey} {rest : Li
     (mv1 : Exit.Move c c1 pid dex p)
     (idx1 : ∀ k, MarketOf c pid dex k → ∀ s, index (marketAt c1 k) s = index (marketAt c k) s)
     (st1 : ∀ k, MarketOf c pid dex k → (marketAt c1 k).status = (marketAt c k).status)
-    (fwd1 : ∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis)
+    (fwd1 : ∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty)
     (bwd1 : ∀ l' ∈ positions c1 p, ∃ l ∈ positions c p,
-      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis)
+      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty)
     (out : RoundOneOut c1 c' pid dex vault rest) :
     RoundOneOut c c' pid dex vault (p :: rest) := by
   have pf : ∀ k, PortfolioOf c' pid dex k ↔ PortfolioOf c pid dex k :=
@@ -621,7 +621,7 @@ theorem roundOneOut_cons {c c1 c' : Chain} {pid dex vault p : Pubkey} {rest : Li
   have fwdAll :
     ∀ q ∈ p :: rest,
       ∀ l ∈ sided c q,
-        ∃ l' ∈ positions c' q, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis :=
+        ∃ l' ∈ positions c' q, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty :=
     by
     intro q
     intro _
@@ -634,12 +634,12 @@ theorem roundOneOut_cons {c c1 c' : Chain} {pid dex vault p : Pubkey} {rest : Li
             l ∈ sided c x_0 →
               ∃ (l' : Rec.Leg),
                 l' ∈ positions c' x_0 ∧
-                  l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis :=
+                  l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty :=
       roundOneOut_cons_fwd notMem isP restAre mv1 fwd1 out
     rename_i a a_1
     have fwd :
       ∃ (l' : Rec.Leg),
-        l' ∈ positions c' q ∧ l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis :=
+        l' ∈ positions c' q ∧ l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty :=
       h_use a l a_1
     simp_all only [List.mem_cons, forall_eq_or_imp]
   have bwdAll :
@@ -647,7 +647,7 @@ theorem roundOneOut_cons {c c1 c' : Chain} {pid dex vault p : Pubkey} {rest : Li
       ∀ l' ∈ positions c' q,
         ∃ l ∈ positions c q,
           l.marketId = l'.marketId ∧
-            l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+            l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
     by
     intro q
     intro _
@@ -661,14 +661,14 @@ theorem roundOneOut_cons {c c1 c' : Chain} {pid dex vault p : Pubkey} {rest : Li
               ∃ (l : Rec.Leg),
                 l ∈ positions c x_0 ∧
                   l.marketId = l'.marketId ∧
-                    l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+                    l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
       roundOneOut_cons_bwd notMem isP restAre mv1 bwd1 out
     rename_i a a_1
     have fwd :
       ∃ (l : Rec.Leg),
         l ∈ positions c q ∧
           l.marketId = l'.marketId ∧
-            l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+            l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
       h_use a l' a_1
     simp_all only [List.mem_cons, or_false, forall_eq_or_imp]
   have unt : ∀ q, q ∉ p :: rest → PortfolioOf c pid dex q → c'.acctOrEmpty q = c.acctOrEmpty q :=
@@ -730,9 +730,9 @@ theorem round_one_combine {pid dex vault p : Pubkey} {rest : List Pubkey} {c c1 
     (mv1 : Exit.Move c c1 pid dex p)
     (idx1 : ∀ k, MarketOf c pid dex k → ∀ s, index (marketAt c1 k) s = index (marketAt c k) s)
     (st1 : ∀ k, MarketOf c pid dex k → (marketAt c1 k).status = (marketAt c k).status)
-    (fwd1 : ∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis)
+    (fwd1 : ∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty)
     (bwd1 : ∀ l' ∈ positions c1 p, ∃ l ∈ positions c p,
-      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis)
+      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty)
     (hn : n' ≤ rest.length)
     (step' : ∀ m c'', Unsigned pid c' m c'' → Unsigned pid c1 (n' + m) c'')
     (out : RoundOneOut c1 c' pid dex vault rest) :
@@ -769,9 +769,9 @@ theorem round_one_combine_ex {pid dex vault p : Pubkey} {rest : List Pubkey} {c 
     (mv1 : Exit.Move c c1 pid dex p)
     (idx1 : ∀ k, MarketOf c pid dex k → ∀ s, index (marketAt c1 k) s = index (marketAt c k) s)
     (st1 : ∀ k, MarketOf c pid dex k → (marketAt c1 k).status = (marketAt c k).status)
-    (fwd1 : ∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis)
+    (fwd1 : ∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty)
     (bwd1 : ∀ l' ∈ positions c1 p, ∃ l ∈ positions c p,
-      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis)
+      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty)
     (ih_ex : ∃ n' c', n' ≤ rest.length ∧ (∀ m c'', Unsigned pid c' m c'' → Unsigned pid c1 (n' + m) c'') ∧
       RoundOneOut c1 c' pid dex vault rest) :
     ∃ n c'', n ≤ (p :: rest).length ∧ (∀ m c3, Unsigned pid c'' m c3 → Unsigned pid c (n + m) c3) ∧
@@ -800,14 +800,14 @@ theorem round_one_combine_ex {pid dex vault p : Pubkey} {rest : List Pubkey} {c 
                             ∃ (l' : Rec.Leg),
                               l' ∈ positions c1 p ∧
                                 l'.market = l.market ∧
-                                  l'.side = l.side ∧ l'.rawBasis = l.rawBasis) →
+                                  l'.side = l.side ∧ l'.qty = l.qty) →
                         (∀ (l' : Rec.Leg),
                             l' ∈ positions c1 p →
                               ∃ (l : Rec.Leg),
                                 l ∈ positions c p ∧
                                   l.marketId = l'.marketId ∧
                                     l.market = l'.market ∧
-                                      l.side = l'.side ∧ l.rawBasis = l'.rawBasis) →
+                                      l.side = l'.side ∧ l.qty = l'.qty) →
                           n' ≤ rest.length →
                             (∀ (m : Nat) (c'' : Chain),
                                 Unsigned pid c' m c'' → Unsigned pid c1 (n' + m) c'') →
@@ -837,7 +837,7 @@ theorem round_one_combine_ex {pid dex vault p : Pubkey} {rest : List Pubkey} {c 
   · intro l a
     have fwd :
       ∃ (l' : Rec.Leg),
-        l' ∈ positions c1 p ∧ l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis :=
+        l' ∈ positions c1 p ∧ l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty :=
       fwd1 l a
     simp_all only
   · intro l' a
@@ -845,7 +845,7 @@ theorem round_one_combine_ex {pid dex vault p : Pubkey} {rest : List Pubkey} {c 
       ∃ (l : Rec.Leg),
         l ∈ positions c p ∧
           l.marketId = l'.marketId ∧
-            l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+            l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
       bwd1 l' a
     simp_all only
   (rotate_left 2;
@@ -859,7 +859,7 @@ theorem round_one_combine_ex {pid dex vault p : Pubkey} {rest : List Pubkey} {c 
 
 theorem bwd_mkt_of {c c1 : Chain} {p : Pubkey}
     (bwd1 : ∀ l' ∈ positions c1 p, ∃ l ∈ positions c p,
-      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis)
+      l.marketId = l'.marketId ∧ l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty)
     (l' : Rec.Leg) (hl' : l' ∈ positions c1 p) :
     ∃ l ∈ positions c p, l.market = l'.market := by
   set_option tactic.hygienic false in cases h_case_2 : bwd1 l' hl'
@@ -867,7 +867,7 @@ theorem bwd_mkt_of {c c1 : Chain} {p : Pubkey}
     ∃ (l : Rec.Leg),
       l ∈ positions c p ∧
         l.marketId = l'.marketId ∧
-          l.market = l'.market ∧ l.side = l'.side ∧ l.rawBasis = l'.rawBasis :=
+          l.market = l'.market ∧ l.side = l'.side ∧ l.qty = l'.qty :=
     bwd1 l' hl'
   simp_all only
   obtain ⟨left, right⟩ := h
@@ -889,9 +889,9 @@ theorem round_one_step_apply {pid dex vault p : Pubkey} {rest : List Pubkey} {c 
       (∀ k, LossesFit c pid dex k → Lent.Owes c pid dex k → Lent.Owes c1 pid dex k) ∧
       (∀ k, MarketOf c pid dex k → ∀ s, index (marketAt c1 k) s = index (marketAt c k) s) ∧
       (∀ k, MarketOf c pid dex k → (marketAt c1 k).status = (marketAt c k).status) ∧
-      (∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.rawBasis = l.rawBasis) ∧
+      (∀ l ∈ sided c p, ∃ l' ∈ positions c1 p, l'.market = l.market ∧ l'.side = l.side ∧ l'.qty = l.qty) ∧
       (∀ l' ∈ positions c1 p, ∃ l ∈ positions c p, l.marketId = l'.marketId ∧ l.market = l'.market ∧
-        l.side = l'.side ∧ l.rawBasis = l'.rawBasis) ∧
+        l.side = l'.side ∧ l.qty = l'.qty) ∧
       (money c1 p : Int) + ((positions c1 p).map (·.posPnl.toNat)).sum =
         money c p + ((positions c p).map (·.posPnl.toNat)).sum + ((positions c p).map (result c)).sum)
     (ih : ∀ {c1 : Chain}, rest.Nodup → Exit.Ready c1 pid dex vault → DexOf c1 pid dex →

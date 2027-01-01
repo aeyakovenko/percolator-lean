@@ -366,7 +366,7 @@ theorem moved_state {op : UInt8} (keeps : KeepsCounts) {c : Chain} {pid dex vaul
     have eq2 : l2 = l := same_leg h.once mine2 mine (number2.trans number.symm)
     have side : l.side = SIDE_FLAT := by
       rw [← eq2, ← flat, ← eq3, made]
-    have basis : l.rawBasis = 0 := ((h.ready.sane.2.1 _ h.is).2.2.2 l mine).2.2.2.2.1.mp side
+    have basis : l.qty = 0 := ((h.ready.sane.2.1 _ h.is).2.2.2 l mine).2.2.2.2.1.mp side
     have zero : mm l (r.m l) = 0 := ite_eq_left basis
     have kept : r.kept l = 0 := by
       unfold Call.kept

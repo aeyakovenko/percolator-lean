@@ -73,11 +73,11 @@ private def fresh : Rec.Market :=
 /-- One contract on each side at price 1000000, ten percent budget, funding up to 100. -/
 private def held : Rec.Market :=
   { fresh with markPrice := 1000000, maxMoveBps := 1000, mmBps := 6200, imBps := 7200, oiLong := 1, oiShort := 1,
-               rawBasisLong := 1,
-               rawBasisShort := 1, fundingCfg := (100 : UInt64) <<< 32 }
+               holdersLong := 1,
+               holdersShort := 1, fundingCfg := (100 : UInt64) <<< 32 }
 
 /-- `held`, with the long side cut to one contract of three units. -/
-private def cut : Rec.Market := { held with rawBasisLong := 3 }
+private def cut : Rec.Market := { held with holdersLong := 3 }
 
 /-- `held`, with a premium that longs pay. -/
 private def dear : Rec.Market := { held with premiumEwma := PREM_ZERO + 1000000000 }
@@ -145,7 +145,7 @@ theorem price_examples_within : (∃ d : Price, Positions.Limits d.mkt.before �
   (∃ d : Price, Positions.Limits d.mkt.before ∧ d.ok ∧ ¬ d.empty ∧ d.funding ≠ 0) ∧
   -- a move and the same move back on a side that was cut, where something is left over
   (∃ d e : Price, Positions.Limits d.mkt.before ∧ Positions.Limits e.mkt.before ∧ d.ok ∧ e.ok ∧ e.gain = -d.gain ∧
-    e.mkt.before = d.mkt.after ∧ d.mkt.before.oiLong < d.mkt.before.rawBasisLong ∧
+    e.mkt.before = d.mkt.after ∧ d.mkt.before.oiLong < d.mkt.before.holdersLong ∧
     d.mkt.after.remLong ≠ d.mkt.before.remLong) ∧
   -- two updates against one, with something charged
   ∃ d e f : Price, Positions.Limits d.mkt.before ∧ d.ok ∧ e.ok ∧ f.ok ∧ ¬ d.empty ∧

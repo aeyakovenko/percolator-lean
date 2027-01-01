@@ -38,8 +38,8 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
   have sizes : Rec.Portfolio.accountSize.toNat ≠ Rec.Market.size.toNat := by decide
   have summed : ∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf h.after h.pid h.dex p) →
       ∀ k, MarketOf h.after h.pid h.dex k → let m := marketAt h.after k
-        heldIn h.after ps k (units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-        heldIn h.after ps k (units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+        heldIn h.after ps k (units SIDE_LONG) ≤ m.holdersLong.toNat ∧
+        heldIn h.after ps k (units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
         heldIn h.after ps k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
         heldIn h.after ps k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
     intro ps nodup all k isM
@@ -111,7 +111,7 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
     have old (l : Rec.Leg) (mem : l ∈ positions h.before p) :
         MarketOf h.after h.pid h.dex l.market ∧ l.marketId = (marketAt h.after l.market).marketId ∧
         (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧ (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧
-        (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
+        (l.side = SIDE_FLAT ↔ l.qty = 0) ∧
         (l.side ≠ SIDE_FLAT → (marketAt h.after l.market).status ≠ STATUS_RESOLVED) ∧
         l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by
       obtain ⟨m, id, rest⟩ := shape.2.2.2 l mem
@@ -164,7 +164,7 @@ theorem sane_after {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
           split
           · exact .inr (.inr rfl)
           · exact .inl rfl
-        have flatIff : l.side = SIDE_FLAT ↔ l.rawBasis = 0 := by
+        have flatIff : l.side = SIDE_FLAT ↔ l.qty = 0 := by
           rw [holds.numbers.1, holds.side]
           by_cases a : y.long = 0
           · by_cases b : y.short = 0
@@ -460,11 +460,11 @@ theorem loser_no_growth {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.
   have number : l.marketId = l'.marketId := by
     rw [shape.2.1, lk, holds.place.2.2]
     rfl
-  have sides : l'.side = l.side ∧ l'.rawBasis.toNat ≤ l.rawBasis.toNat := by
+  have sides : l'.side = l.side ∧ l'.qty.toNat ≤ l.qty.toNat := by
     have raw := holds.numbers.1
     have hx : h.pos.long = 0 ∨ h.pos.short = 0 := (numbers_of done sane (.inl rfl)).oneSide
-    have lx : (positionOf l).long = if l.side = SIDE_LONG then l.rawBasis else 0 := rfl
-    have sx : (positionOf l).short = if l.side = SIDE_SHORT then l.rawBasis else 0 := rfl
+    have lx : (positionOf l).long = if l.side = SIDE_LONG then l.qty else 0 := rfl
+    have sx : (positionOf l).short = if l.side = SIDE_SHORT then l.qty else 0 := rfl
     rw [el, lx, sx] at less xpos hx
     rcases shape.2.2.2.1 with flat | isLong | isShort
     · rw [flat, ite_eq_right d.1, ite_eq_right d.2.1] at xpos
@@ -643,8 +643,8 @@ theorem exactCounts {h : Hit} (done : Done h) (sane : Sane h.before h.pid h.dex)
       have e (p : Pubkey) (c : Chain) (g : Rec.Leg → Nat) :
           own c p h.market g = Proofs.Exact.share c p h.market g := rfl
       simp only [e] at l s n
-      change _ = (marketAt h.before h.market).rawBasisLong.toNat + _ + _ at l
-      change _ = (marketAt h.before h.market).rawBasisShort.toNat + _ + _ at s
+      change _ = (marketAt h.before h.market).holdersLong.toNat + _ + _ at l
+      change _ = (marketAt h.before h.market).holdersShort.toNat + _ + _ at s
       change _ = (marketAt h.before h.market).activeLegs.toNat + _ + _ at n
       have o : open1 = fun l => if l.side = SIDE_FLAT then 0 else 1 := rfl
       rw [o] at n

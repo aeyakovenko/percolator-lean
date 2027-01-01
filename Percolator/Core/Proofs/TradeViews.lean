@@ -106,7 +106,7 @@ theorem position_zeros : TradeRecords.position.eval (zeros 96) = ⟨0, 0, 0, 0, 
 /-- What the top-up loads. -/
 theorem topUp_eval {n : Nat} (a : Fin n) (d : ByteArray) (j : Nat) :
     TradeRecords.topUp.view.eval (record (TradeRecords.holdings a) d j) = ⟨(positionIn d j).lockedMm,
-      (positionIn d j).cachedMm, (positionIn d j).rawBasis, (positionIn d j).posPnl⟩ := by
+      (positionIn d j).cachedMm, (positionIn d j).qty, (positionIn d j).posPnl⟩ := by
   rw [Words.positionIn_eq]
   have e {i : Nat} (h : i + 8 ≤ 96) := PortfolioLegs.extract_u64 (t := d) (a := 136 + j * 96) (n := 96) h
   change TradeRecords.Held.mk (byteArrayReadU64 (d.extract (136 + j * 96) (136 + j * 96 + 96)) 88)

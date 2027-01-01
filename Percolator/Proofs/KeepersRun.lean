@@ -117,19 +117,19 @@ theorem result_le_raw (m : Rec.Market) (owed : Nat) (l : Rec.Leg) : resultOf m o
   have scale : (POS_SCALE.toNat : Int) * (K_SCALE.toNat : Int) = ((POS_SCALE.toNat * K_SCALE.toNat : Nat) : Int) := by
     norm_cast
   by_cases up : l.entryK.toNat ≤ (index m l.side).toNat
-  · have x : (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+  · have x : (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
         (POS_SCALE.toNat * K_SCALE.toNat) =
-        ((l.rawBasis.toNat * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat) : Nat)
+        ((l.qty.toNat * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat) : Nat)
           : Int) := by
       rw [Int.natCast_ediv, Int.natCast_mul, Int.ofNat_sub up, scale]
     rw [x]
-    generalize l.rawBasis.toNat * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat) = g
+    generalize l.qty.toNat * ((index m l.side).toNat - l.entryK.toNat) / (POS_SCALE.toNat * K_SCALE.toNat) = g
     omega
-  · have x : (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+  · have x : (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
         (POS_SCALE.toNat * K_SCALE.toNat) ≤ 0 := by
       refine Int.ediv_nonpos_of_nonpos_of_neg ?_ (by decide)
       exact Int.mul_nonpos_of_nonneg_of_nonpos (by omega) (by omega)
-    generalize (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+    generalize (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
       (POS_SCALE.toNat * K_SCALE.toNat) = g at x ⊢
     have zero : (index m l.side).toNat - l.entryK.toNat = 0 := by omega
     simp only [zero, Nat.mul_zero, Nat.zero_div]

@@ -93,7 +93,7 @@ def lockLoss (a b : Chain) (k p : Pubkey) : Nat :=
 def NotSmaller (pid dex k p : Pubkey) (floor : Nat) (a b : Chain) : Prop :=
   MarketOf b pid dex k ∧ (marketAt b k).marketId = (marketAt a k).marketId ∧ PortfolioOf b pid dex p ∧
   ∀ l ∈ sided a p, l.market = k →
-    ∃ l' ∈ sided b p, l'.market = k ∧ l'.side = l.side ∧ l.rawBasis ≤ l'.rawBasis ∧ floor ≤ l'.cachedMm.toNat
+    ∃ l' ∈ sided b p, l'.market = k ∧ l'.side = l.side ∧ l.qty ≤ l'.qty ∧ floor ≤ l'.cachedMm.toNat
 
 /-- **No rug, 1.** `floor`: the lowest margin that the position has on the way. -/
 def LockStays : Prop := ∀ (dep : Deployment) (dex k p : Pubkey) (floor : Nat) (c c' : Chain) (gone : Nat),

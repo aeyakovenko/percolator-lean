@@ -305,7 +305,7 @@ theorem Takes.quiet {d : Attempt run op 0} (shows : Takes d) (ok : d.ok) (sane :
   have kinds := TakeoverDone.kinds_after done here
   obtain ⟨account, long, short, legs, now⟩ := TakeoverDone.market_after done here
   have now : marketAt d.committed h.market =
-      { marketAt d.c h.market with rawBasisLong := long, rawBasisShort := short, activeLegs := legs } := now
+      { marketAt d.c h.market with holdersLong := long, holdersShort := short, activeLegs := legs } := now
   refine ⟨still.1, still.2, fun k is => ?_, fun x k is => ⟨TakeoverDone.was_market done here is, ?_⟩, fun x k is => ?_,
     fun x s => ?_, fun x was => ?_, fun x v owner size => ?_⟩
   · have size : (d.c.acctOrEmpty k).data.size = Rec.Dex.size.toNat ∨

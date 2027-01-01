@@ -184,8 +184,8 @@ theorem rich {k : Pubkey} {n : Nat} (h : (resolvedChain.acctOrEmpty k).data.size
 
 theorem sane_resolved : Sane resolvedChain (key 1) (key 10) := by
   have sums : let m := marketAt resolvedChain (key 11)
-      heldIn resolvedChain [key 12] (key 11) (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-      heldIn resolvedChain [key 12] (key 11) (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+      heldIn resolvedChain [key 12] (key 11) (Positions.units SIDE_LONG) ≤ m.holdersLong.toNat ∧
+      heldIn resolvedChain [key 12] (key 11) (Positions.units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
       heldIn resolvedChain [key 12] (key 11) (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
       heldIn resolvedChain [key 12] (key 11) (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat := by
     fast!
@@ -195,7 +195,7 @@ theorem sane_resolved : Sane resolvedChain (key 1) (key 10) := by
   have one : positions resolvedChain (key 12) = [positionIn (resolvedChain.acctOrEmpty (key 12)).data 0] := by fast!
   have leg : let l := positionIn (resolvedChain.acctOrEmpty (key 12)).data 0
       l.market = key 11 ∧ l.marketId = (marketAt resolvedChain (key 11)).marketId ∧ l.side = SIDE_FLAT ∧
-      0 < l.posPnl ∧ l.rawBasis = 0 ∧ l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by fast!
+      0 < l.posPnl ∧ l.qty = 0 ∧ l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by fast!
   have limits : Limits (marketAt resolvedChain (key 11)) := by
     unfold Limits
     decide +kernel
@@ -252,7 +252,7 @@ theorem claim_paid : claim.ok ∧ Sane claim.c claim.pid claim.mkt.before.dex �
     decide +kernel
   have rest : claim.pfl.before.dex = claim.mkt.before.dex ∧ claim.mkt.before.status = STATUS_RESOLVED ∧
       claim.index < MAX_LEGS.toNat ∧ claim.leg.active ≠ 0 ∧ claim.leg.market = claim.mkt.key ∧
-      claim.leg.side = SIDE_FLAT ∧ claim.leg.rawBasis = 0 ∧ claim.leg.lockedMm = 0 ∧
+      claim.leg.side = SIDE_FLAT ∧ claim.leg.qty = 0 ∧ claim.leg.lockedMm = 0 ∧
       claim.pay ≤ claim.mkt.before.realizedPool.toNat ∧ claim.leg.posPnl ≤ claim.mkt.before.totalPosPnl := by
     decide +kernel
   have fits : Audit.Fits (claim.pfl.before.capital.toNat + claim.pay) := by

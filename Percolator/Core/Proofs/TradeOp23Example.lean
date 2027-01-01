@@ -61,8 +61,8 @@ theorem fewer {f : Pubkey → Nat} : ∀ {all ps : List Pubkey}, ps.Nodup → (�
     omega
 
 theorem sums : ∀ k ∈ marketKeys,
-    heldIn chain [key 50, key 51] k (Positions.units SIDE_LONG) ≤ (marketAt chain k).rawBasisLong.toNat ∧
-    heldIn chain [key 50, key 51] k (Positions.units SIDE_SHORT) ≤ (marketAt chain k).rawBasisShort.toNat ∧
+    heldIn chain [key 50, key 51] k (Positions.units SIDE_LONG) ≤ (marketAt chain k).holdersLong.toNat ∧
+    heldIn chain [key 50, key 51] k (Positions.units SIDE_SHORT) ≤ (marketAt chain k).holdersShort.toNat ∧
     heldIn chain [key 50, key 51] k (·.posPnl.toNat) ≤ (marketAt chain k).totalPosPnl.toNat ∧
     heldIn chain [key 50, key 51] k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤
       (marketAt chain k).activeLegs.toNat := by
@@ -79,7 +79,7 @@ theorem once : ∀ p ∈ [key 50, key 51], ((positions chain p).map (·.marketId
 theorem real : ∀ p ∈ [key 50, key 51], ∀ l ∈ positions chain p,
     MarketOf chain (key 1) (key 10) l.market ∧ l.marketId = (marketAt chain l.market).marketId ∧
     (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧ (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧
-    (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
+    (l.side = SIDE_FLAT ↔ l.qty = 0) ∧
     (l.side ≠ SIDE_FLAT → (marketAt chain l.market).status ≠ STATUS_RESOLVED) ∧
     l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57 := by kernel_facts
 

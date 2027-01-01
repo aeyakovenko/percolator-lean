@@ -333,7 +333,7 @@ private theorem loss_uncut (m : Rec.Market) (owed : Nat) (l : Rec.Leg) :
   split
   · omega
   · dsimp only
-    generalize (l.rawBasis.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
+    generalize (l.qty.toNat : Int) * ((index m l.side).toNat - l.entryK.toNat) /
       (POS_SCALE.toNat * K_SCALE.toNat) = x
     by_cases neg : x < 0
     · rw [Int.min_eq_left (by omega)]

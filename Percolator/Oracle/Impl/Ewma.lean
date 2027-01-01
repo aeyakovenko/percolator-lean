@@ -203,8 +203,8 @@ variable {ι : Type} {l : Nat}
   let maxMove ← Query.word 1 Percolator.Rec.Market.maxMoveBpsOff
   let oiL ← Query.word 1 Percolator.Rec.Market.oiLongOff
   let oiS ← Query.word 1 Percolator.Rec.Market.oiShortOff
-  let rL ← Query.word 1 Percolator.Rec.Market.rawBasisLongOff
-  let rS ← Query.word 1 Percolator.Rec.Market.rawBasisShortOff
+  let rL ← Query.word 1 Percolator.Rec.Market.holdersLongOff
+  let rS ← Query.word 1 Percolator.Rec.Market.holdersShortOff
   let stored ← Query.word 1 Percolator.Rec.Market.premiumEwmaOff
   let since ← Query.word 1 Percolator.Rec.Market.premiumSlotOff
   let cfg ← Query.word 1 Percolator.Rec.Market.fundingCfgOff

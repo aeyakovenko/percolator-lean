@@ -127,8 +127,8 @@ open PotPayout in
 @[inline] def bankruptcyBacked : Query (Fin PotPayout.count) 9 Backing := do
   let longs ← Market.q.oiLong mkt
   let shorts ← Market.q.oiShort mkt
-  let rawLong ← Market.q.rawBasisLong mkt
-  let rawShort ← Market.q.rawBasisShort mkt
+  let rawLong ← Market.q.holdersLong mkt
+  let rawShort ← Market.q.holdersShort mkt
   return { mark := ← Market.q.markPrice mkt, longs, shorts, stayBps := ← Market.q.minBankruptcyBufferBps mkt,
            uncleared := longs == 0 && rawLong != 0 || shorts == 0 && rawShort != 0 }
 

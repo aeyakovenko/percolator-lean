@@ -31,7 +31,7 @@ structure Place where
   (side : UInt8) (units entryK unpaid lock : UInt64)
 
 def place : View Rec.Leg.size.toNat Place := do
-  return ⟨← View.u8 Rec.Leg.sideOff, ← View.u64 Rec.Leg.rawBasisOff, ← View.u64 Rec.Leg.entryKOff,
+  return ⟨← View.u8 Rec.Leg.sideOff, ← View.u64 Rec.Leg.qtyOff, ← View.u64 Rec.Leg.entryKOff,
     ← View.u64 Rec.Leg.posPnlOff, ← View.u64 Rec.Leg.lockedMmOff⟩
 
 /-- A position together with its market. -/
@@ -66,12 +66,12 @@ def seen (l : Place) : View Rec.Market.size.toNat Seen := do
         lendBps := (← View.u16 Rec.Market.maxFrontBpsOff).toUInt64, active := status == STATUS_ACTIVE }
       side := {
         k := if l.side == SIDE_FLAT then l.entryK else k
-        contracts := ← View.pair short Rec.Market.oiLongOff, units := ← View.pair short Rec.Market.rawBasisLongOff }
+        contracts := ← View.pair short Rec.Market.oiLongOff, units := ← View.pair short Rec.Market.holdersLongOff }
       pool := {
         cash := ← View.u64 Rec.Market.realizedPoolOff, crossMarginBuffer := ← View.u64 Rec.Market.crossMarginBufferOff
         owed := ← View.u64 Rec.Market.totalPosPnlOff, lent := ← View.u64 Rec.Market.crossMarginLentOff }
       rest := {
-        contracts := ← View.pair (!short) Rec.Market.oiLongOff, units := ← View.pair (!short) Rec.Market.rawBasisLongOff
+        contracts := ← View.pair (!short) Rec.Market.oiLongOff, units := ← View.pair (!short) Rec.Market.holdersLongOff
         bankruptcyBuffer := ← View.u64 Rec.Market.bankruptcyBufferOff,
             openPositions := ← View.u64 Rec.Market.activeLegsOff
         mayClose := false }
@@ -153,7 +153,7 @@ def sideWords (w : Written) : Writes :=
   let other : UInt64 := if w.side == SIDE_LONG then 8 else 0
   .put 0 w.word0 <| .put Rec.Market.windDownSlotOff w.since <| .put Rec.Market.bankruptcyBufferOff w.bankruptcyBuffer <|
   .put Rec.Market.activeLegsOff w.openPositions <| .put (Rec.Market.oiLongOff + own) w.ownContracts <|
-  .put (Rec.Market.rawBasisLongOff + own) w.ownUnits <| .put (Rec.Market.oiLongOff + other) w.otherContracts .nil
+  .put (Rec.Market.holdersLongOff + own) w.ownUnits <| .put (Rec.Market.oiLongOff + other) w.otherContracts .nil
 
 def placeWords (w : Written) : Writes :=
   .put Rec.Leg.entryKOff w.entryK <| .put Rec.Leg.posPnlOff w.unpaid <| .put Rec.Leg.cachedMmOff w.mm <|

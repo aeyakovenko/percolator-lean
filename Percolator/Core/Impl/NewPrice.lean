@@ -107,7 +107,7 @@ open Oracle in
              last := ← Market.q.lastOracleSlot mkt, old := ← Market.q.markPrice mkt
              maxMove := ← Market.q.maxMoveBps mkt, cfg := ← Market.q.fundingCfg mkt
              oiLong := ← Market.q.oiLong mkt, oiShort := ← Market.q.oiShort mkt
-             rawLong := ← Market.q.rawBasisLong mkt, rawShort := ← Market.q.rawBasisShort mkt
+             rawLong := ← Market.q.holdersLong mkt, rawShort := ← Market.q.holdersShort mkt
              kLong := ← Market.q.kLong mkt, kShort := ← Market.q.kShort mkt
              remLong := ← Market.q.remLong mkt, remShort := ← Market.q.remShort mkt
              premium := ← Market.q.premiumEwma mkt, premiumSlot := ← Market.q.premiumSlot mkt

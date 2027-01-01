@@ -266,7 +266,7 @@ theorem premiumMoves {d : Deal} {matcher : List Pubkey} (done : Done d matcher) 
     change ((f.m d.after).fundingOwed.toNat : Int) - PREM_ZERO.toNat = _
     rw [newOwed, owedIs]
     unfold Proofs.TradeFill.owedNow
-    change ((if m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 then PREM_ZERO else _).toNat : Int) - PREM_ZERO.toNat = _
+    change ((if m.holdersLong = 0 ∧ m.holdersShort = 0 then PREM_ZERO else _).toNat : Int) - PREM_ZERO.toNat = _
     split
     · omega
     · exact Proofs.FundingArith.owedAt_int m d.before.slot moveLe within

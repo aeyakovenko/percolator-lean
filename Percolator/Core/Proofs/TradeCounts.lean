@@ -182,9 +182,9 @@ private theorem counts_before {c : Chain} {pid dex p : Pubkey} (sane : Sane c pi
       positionOf, Proofs.TradeEffects.hasUnits]
     rcases flat with h | h | h
     · simp [h, d.1, d.2.1]
-    · have some : l.rawBasis ≠ 0 := fun z => d.1 ((empty.mpr z).symm.trans h)
+    · have some : l.qty ≠ 0 := fun z => d.1 ((empty.mpr z).symm.trans h)
       simp [h, d.1.symm, d.2.2.2, some]
-    · have some : l.rawBasis ≠ 0 := fun z => d.2.1 ((empty.mpr z).symm.trans h)
+    · have some : l.qty ≠ 0 := fun z => d.2.1 ((empty.mpr z).symm.trans h)
       simp [h, d.2.1.symm, d.2.2.1, some]
 
 private theorem counts_after {c : Chain} {p k : Pubkey} {id : UInt64} {y : Position} (stored : Stored c p k id y)
@@ -198,8 +198,8 @@ private theorem counts_after {c : Chain} {p k : Pubkey} {id : UInt64} {y : Posit
   obtain ⟨l, e, holds⟩ := stored
   have side := holds.side
   have raw := holds.numbers.1
-  have sides : (l.side = SIDE_LONG ∧ l.rawBasis = y.long ∧ y.long ≠ 0 ∧ y.short = 0) ∨
-      (l.side = SIDE_SHORT ∧ l.rawBasis = y.short ∧ y.long = 0 ∧ y.short ≠ 0) ∨
+  have sides : (l.side = SIDE_LONG ∧ l.qty = y.long ∧ y.long ≠ 0 ∧ y.short = 0) ∨
+      (l.side = SIDE_SHORT ∧ l.qty = y.short ∧ y.long = 0 ∧ y.short ≠ 0) ∨
       (l.side = SIDE_FLAT ∧ y.long = 0 ∧ y.short = 0) := by
     by_cases long : y.long = 0
     · by_cases short : y.short = 0
@@ -357,11 +357,11 @@ theorem exactCounts {d : Deal} {matcher : List Pubkey} (done : Done d matcher)
       have x' := counts_after (y := { a' with lock := lockB }) fd.buyer sides.1
       have y' := counts_after (y := { b' with lock := lockS }) fd.seller sides.2
       have now : marketAt d.after f.market = marketWith (f.m d.before) m' := fd.market
-      have l : (marketAt d.after f.market).rawBasisLong = m'.long.units := by rw [now]; rfl
-      have s : (marketAt d.after f.market).rawBasisShort = m'.short.units := by rw [now]; rfl
+      have l : (marketAt d.after f.market).holdersLong = m'.long.units := by rw [now]; rfl
+      have s : (marketAt d.after f.market).holdersShort = m'.short.units := by rw [now]; rfl
       have n : (marketAt d.after f.market).activeLegs = m'.openLegs := by rw [now]; rfl
-      have l0 : (bookOf (f.m d.before)).long.units = (marketAt d.before f.market).rawBasisLong := rfl
-      have s0 : (bookOf (f.m d.before)).short.units = (marketAt d.before f.market).rawBasisShort := rfl
+      have l0 : (bookOf (f.m d.before)).long.units = (marketAt d.before f.market).holdersLong := rfl
+      have s0 : (bookOf (f.m d.before)).short.units = (marketAt d.before f.market).holdersShort := rfl
       have n0 : (bookOf (f.m d.before)).openLegs = (marketAt d.before f.market).activeLegs := rfl
       have lock : Proofs.TradeEffects.hasUnits { a' with lock := lockB } = Proofs.TradeEffects.hasUnits a' := rfl
       have lock' : Proofs.TradeEffects.hasUnits { b' with lock := lockS } = Proofs.TradeEffects.hasUnits b' := rfl

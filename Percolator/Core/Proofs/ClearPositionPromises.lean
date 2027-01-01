@@ -85,8 +85,8 @@ theorem money_free (f : Facts r i l n') : MyMoneyIsFree r l := by
       · exact mem_positions.mpr ⟨i, small, stays (UInt64.pos_iff_ne_zero.mp gain), f.used⟩
 
 theorem market_eq (f : Facts r i l n') : r.m' = if l.side = SIDE_LONG
-    then { r.m with oiLong := n'.contracts, rawBasisLong := n'.units, activeLegs := n'.openPositions }
-    else { r.m with oiShort := n'.contracts, rawBasisShort := n'.units, activeLegs := n'.openPositions } := f.newMarket
+    then { r.m with oiLong := n'.contracts, holdersLong := n'.units, activeLegs := n'.openPositions }
+    else { r.m with oiShort := n'.contracts, holdersShort := n'.units, activeLegs := n'.openPositions } := f.newMarket
 
 /-- Sentence 3. -/
 theorem others_keep (f : Facts r i l n') : OthersKeepTheirs r l := by

@@ -82,8 +82,8 @@ structure CrankState where
   let maxMove ← Query.word 1 Percolator.Rec.Market.maxMoveBpsOff
   let oiL ← Query.word 1 Percolator.Rec.Market.oiLongOff
   let oiS ← Query.word 1 Percolator.Rec.Market.oiShortOff
-  let rL ← Query.word 1 Percolator.Rec.Market.rawBasisLongOff
-  let rS ← Query.word 1 Percolator.Rec.Market.rawBasisShortOff
+  let rL ← Query.word 1 Percolator.Rec.Market.holdersLongOff
+  let rS ← Query.word 1 Percolator.Rec.Market.holdersShortOff
   return ⟨flags, countsSeconds feedType, countsSeconds quoteType, base, quote,
     value, maxAge, maxConf, alpha,
     ⟨mark, maxMove, lastSlot, oiL == 0 && oiS == 0 && rL == 0 && rS == 0⟩, bump⟩

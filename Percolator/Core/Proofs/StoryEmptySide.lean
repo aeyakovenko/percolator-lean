@@ -71,7 +71,7 @@ theorem noContractsLeft : Reached Percolator.Core.program dep (chain emptied) �
     MarketOf (chain emptied) program dex market ∧
     let m := marketAt (chain emptied) market
     m.status = STATUS_ACTIVE ∧ Young (chain emptied) m ∧ m.oiLong = 0 ∧ m.oiShort = 0 ∧
-    m.rawBasisLong = 1000000000 ∧ m.rawBasisShort = 0 ∧ m.bankruptcyBuffer = 59000000 := by
+    m.holdersLong = 1000000000 ∧ m.holdersShort = 0 ∧ m.bankruptcyBuffer = 59000000 := by
   refine ⟨goes_emptied.reached, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · unfold DexOf
     decide +kernel

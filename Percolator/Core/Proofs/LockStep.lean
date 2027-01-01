@@ -16,7 +16,7 @@ open Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit
 /-- The conclusion for one portfolio. -/
 def Holds (c c' : Chain) (p : Pubkey) : Prop :=
   ∀ l ∈ sided c p, ∀ l' ∈ sided c' p, l'.market = l.market → l'.side = l.side →
-    min ((l.lockedMm.toNat - (-(booked c l)).toNat) * l'.rawBasis.toNat / l.rawBasis.toNat) l'.cachedMm.toNat ≤
+    min ((l.lockedMm.toNat - (-(booked c l)).toNat) * l'.qty.toNat / l.qty.toNat) l'.cachedMm.toNat ≤
       l'.lockedMm.toNat
 
 /-- One for each `IxOp`. -/
@@ -70,7 +70,7 @@ theorem of_subset {c c' : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (i
   subst same
   refine Nat.le_trans (Nat.min_le_left _ _) ?_
   refine Nat.div_le_of_le_mul ?_
-  rw [Nat.mul_comm l'.rawBasis.toNat]
+  rw [Nat.mul_comm l'.qty.toNat]
   exact Nat.mul_le_mul_right _ (Nat.sub_le _ _)
 
 theorem of_positions {c c' : Chain} {pid dex p : Pubkey} (sane : Sane c pid dex) (is : PortfolioOf c pid dex p)

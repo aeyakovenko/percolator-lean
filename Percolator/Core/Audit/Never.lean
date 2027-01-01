@@ -45,7 +45,7 @@ def VaultFallsOnlyForSigners : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c 
 def OnlyMarketCounters (a b : Rec.Market) : Prop := b = { a with
   status := b.status, markPrice := b.markPrice, lastOracleSlot := b.lastOracleSlot, realizedPool := b.realizedPool,
   crossMarginBuffer := b.crossMarginBuffer, totalPosPnl := b.totalPosPnl, oiLong := b.oiLong, oiShort := b.oiShort,
-  rawBasisLong := b.rawBasisLong, rawBasisShort := b.rawBasisShort,
+  holdersLong := b.holdersLong, holdersShort := b.holdersShort,
   kLong := b.kLong, kShort := b.kShort, resolvedNum := b.resolvedNum, resolvedDen := b.resolvedDen,
   activeLegs := b.activeLegs, rewardAccrued := b.rewardAccrued, premiumEwma := b.premiumEwma,
   crossMarginLent := b.crossMarginLent, bankruptcyBuffer := b.bankruptcyBuffer, reserved := b.reserved,
@@ -137,7 +137,7 @@ def RecordsFollowTheVault : Prop := ∀ (dep : Deployment) (dex : Pubkey) (c c' 
 /-- A position of `p` after the step is new, has turned its side, or has more units than before. -/
 def Grew (c c' : Chain) (p : Pubkey) : Prop := ∃ l' ∈ positions c' p, l'.side ≠ SIDE_FLAT ∧
   ¬ ∃ l ∈ positions c p, l.market = l'.market ∧ l.marketId = l'.marketId ∧ l.side = l'.side ∧
-    l'.rawBasis.toNat ≤ l.rawBasis.toNat
+    l'.qty.toNat ≤ l.qty.toNat
 
 /-- The owner of `p` signed the step, or the matcher that `p` names was called in it (both as recorded before). -/
 def Consented (c : Chain) (p : Pubkey) (e : TxEntry) : Prop := ∃ metas sg data calls, e = .ours metas sg data calls ∧

@@ -122,7 +122,7 @@ theorem Real.sums (r : Real c pid dex f) (count : (f.m c).activeLegs.toNat ≤ 2
         if (legAt c p f.market).side = SIDE_FLAT then 0 else 1 := by
     obtain ⟨side, zero⟩ := leg_kind r.sane isP f.market
     generalize legAt c p f.market = l at side zero
-    have e : (holding l).long + (holding l).short = l.rawBasis := by
+    have e : (holding l).long + (holding l).short = l.qty := by
       unfold holding
       rcases side with s | s | s
       · rw [zero.mp s]

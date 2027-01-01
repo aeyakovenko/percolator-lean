@@ -41,14 +41,14 @@ def ClaimChecks (x : Query.Inputs (Fin Claim.count)) (j : UInt8) : Prop :=
   let leg := Rec.Leg.readBytesAt (x.acct Claim.pfl).data (Rec.Portfolio.size + Rec.Leg.size * j.toUInt64)
   j.toUInt64 < MAX_LEGS ∧ m.status = STATUS_RESOLVED ∧
   (Rec.Portfolio.readBytes (x.acct Claim.pfl).data).dex = m.dex ∧ leg.active ≠ 0 ∧ leg.market = x.key Claim.mkt ∧
-  leg.side = SIDE_FLAT ∧ leg.rawBasis = 0 ∧ leg.lockedMm = 0
+  leg.side = SIDE_FLAT ∧ leg.qty = 0 ∧ leg.lockedMm = 0
 
 private theorem claim_reads_iff (now : UInt64) (x : Query.Inputs (Fin Claim.count)) (v : Claim.Seen) :
     (claim now).read.eval x = .ok v ↔ UInt64.ofNat x.ix.size = 2 ∧
       ClaimChecks x (byteArrayRead x.ix 1) ∧ v = claimSeen x (byteArrayRead x.ix 1) := by
   simp only [claim]
   reads_ok [Rec.Portfolio.q.dex, Rec.Market.q.dex, Rec.Market.q.status, Rec.Leg.qAt.active, Rec.Leg.qAt.market,
-    Rec.Leg.qAt.side, Rec.Leg.qAt.rawBasis, Rec.Leg.qAt.lockedMm, Rec.Leg.qAt.posPnl, Rec.Market.q.resolvedNum,
+    Rec.Leg.qAt.side, Rec.Leg.qAt.qty, Rec.Leg.qAt.lockedMm, Rec.Leg.qAt.posPnl, Rec.Market.q.resolvedNum,
     Rec.Market.q.resolvedDen, Rec.Market.q.realizedPool, Rec.Market.q.totalPosPnl, Rec.Portfolio.q.capital,
     Rec.Market.q.crossMarginBuffer, Rec.Market.q.bankruptcyBuffer, Rec.Market.q.rewardAccrued,
         Rec.Market.q.crossMarginBufferAuth,
@@ -135,7 +135,7 @@ theorem claim_bounded (now : UInt64) : (claim now).toUpdateN.Bounded := by
       show (_ : Nat) ≤ (UInt64.ofNat (x.acct Impl.Claim.Claim.pfl).data.size).toNat
       rw [portfolio]
       decide
-    all_goals try simp only [Rec.Leg.qAt.active, Rec.Leg.qAt.market, Rec.Leg.qAt.side, Rec.Leg.qAt.rawBasis,
+    all_goals try simp only [Rec.Leg.qAt.active, Rec.Leg.qAt.market, Rec.Leg.qAt.side, Rec.Leg.qAt.qty,
       Rec.Leg.qAt.lockedMm, Rec.Leg.qAt.posPnl, placeAt]
     · show UInt64.toNat 1 + 1 ≤ x.ix.size
       have two : UInt64.toNat 2 = 2 := rfl
@@ -289,7 +289,7 @@ theorem claim_leg (d : ClaimCall) : Rec.Leg.readBytesAt (d.inputs.acct Impl.Clai
 
 theorem claim_checks (d : ClaimCall) : ClaimChecks d.inputs (byteArrayRead d.ix 1) ↔
     d.index < MAX_LEGS.toNat ∧ d.mkt.before.status = STATUS_RESOLVED ∧ d.pfl.before.dex = d.mkt.before.dex ∧
-    d.leg.active ≠ 0 ∧ d.leg.market = d.mkt.key ∧ d.leg.side = SIDE_FLAT ∧ d.leg.rawBasis = 0 ∧
+    d.leg.active ≠ 0 ∧ d.leg.market = d.mkt.key ∧ d.leg.side = SIDE_FLAT ∧ d.leg.qty = 0 ∧
     d.leg.lockedMm = 0 := by
   unfold ClaimChecks
   simp only [claim_leg, claim_index]

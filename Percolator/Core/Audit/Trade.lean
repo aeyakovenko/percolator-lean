@@ -177,7 +177,7 @@ def PremiumMoves (d : Deal) : Prop := ∀ f ∈ d.fills,
     m'.premiumEwma = m.premiumEwma ∧ m'.premiumSlot = m.premiumSlot ∧ m'.fundingOwed = m.fundingOwed
   else
     Funding.premium m' = old + ((own - old) * part).tdiv 1000000 ∧ m'.premiumSlot = d.before.slot ∧
-    Funding.owed m' = if m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 then 0 else Funding.owedAt m slot
+    Funding.owed m' = if m.holdersLong = 0 ∧ m.holdersShort = 0 then 0 else Funding.owedAt m slot
 
 /-- 9. **Each market pays only its own winners.** In each traded market by itself, pool and cross-margin buffer together
     get what
@@ -200,7 +200,7 @@ def OthersKeepTheirs (d : Deal) : Prop := ∀ ps : List Pubkey, ps.Nodup →
     (f.Uncut d.before → new = old)) ∧
   ∀ side ∈ [SIDE_LONG, SIDE_SHORT],
     let all := (ps.map (onSide d.before side f.market)).sum
-    let worth (m : Rec.Market) : Nat := contracts { noPosition with side, rawBasis := UInt64.ofNat all } m
+    let worth (m : Rec.Market) : Nat := contracts { noPosition with side, qty := UInt64.ofNat all } m
     worth (f.m d.after) ≤ worth (f.m d.before) + 2
 
 /-- 11. **Nothing else changes.** Only the two portfolios, the traded markets and, in Op 23, the matcher's account
@@ -213,8 +213,8 @@ def NothingElseChanges (d : Deal) (written : List Pubkey) : Prop :=
     ∀ l, l.market ∉ d.fills.map (·.market) → (l ∈ positions d.before p ↔ l ∈ positions d.after p)) ∧
   ∀ f ∈ d.fills, let m := f.m d.before; let m' := f.m d.after
     CountsFollow d.before d.after d.a d.b f.market ∧
-    m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
-                  rawBasisShort := m'.rawBasisShort,
+    m' = { m with oiLong := m'.oiLong, oiShort := m'.oiShort, holdersLong := m'.holdersLong,
+                  holdersShort := m'.holdersShort,
                   activeLegs := m'.activeLegs, rewardAccrued := m'.rewardAccrued, premiumEwma := m'.premiumEwma,
                   premiumSlot := m'.premiumSlot, fundingOwed := m'.fundingOwed,
                   realizedPool := m'.realizedPool, totalPosPnl := m'.totalPosPnl,

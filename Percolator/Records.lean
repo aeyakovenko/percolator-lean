@@ -24,10 +24,10 @@ svm_struct Dex marker "PDEX" error Percolator.PErr.invalidMagic where
   | vaultPda        : pubkey @ 40
   | nextMarketId    : u64    @ 72
 
-/-- One market: who may do what, the rules, the price, both sides, the money. The last four words are the slot of the
+/-- One market: who may do what, the rules, the price, both sides, the money. Four words are the slot of the
 trade that set the premium, the funding owed and not yet charged (`Core/Audit/Funding.lean`), the slot in which the
 wind-down started, 0 before it, and the share of the open positions' value that the bankruptcy buffer's key cannot take
-out. -/
+out. `factorLong`, `factorShort`, `premiumStood` and a position's `factor` are laid out here and not read yet. -/
 svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | status          : u8     @ 4
   | reserved        : u8     @ 5
@@ -55,8 +55,8 @@ svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | kShort          : u64    @ 312
   | oiLong          : u64    @ 320
   | oiShort         : u64    @ 328
-  | rawBasisLong    : u64    @ 336
-  | rawBasisShort   : u64    @ 344
+  | holdersLong    : u64    @ 336
+  | holdersShort   : u64    @ 344
   | activeLegs      : u64    @ 352
   | realizedPool    : u64    @ 360
   | crossMarginBuffer       : u64    @ 368
@@ -72,6 +72,9 @@ svm_struct Market marker "MKTP" error Percolator.PErr.invalidMagic where
   | fundingOwed     : u64    @ 448
   | windDownSlot    : u64    @ 456
   | minBankruptcyBufferBps    : u64    @ 464
+  | factorLong      : u64    @ 472
+  | factorShort     : u64    @ 480
+  | premiumStood    : u64    @ 488
 
 /-- The header of a portfolio. The places for positions follow it. `bankrupt` is 1 once Op 12 closed a
     position; money that the owner moves clears it. -/
@@ -97,12 +100,13 @@ svm_struct Leg unmarked where
   | reserved2       : u32    @ 4
   | marketId        : u64    @ 8
   | market          : pubkey @ 16
-  | rawBasis        : u64    @ 48
+  | qty        : u64    @ 48
   | entryK          : u64    @ 56
   | posPnl          : u64    @ 64
   | cachedMm        : u64    @ 72
   | cachedIm        : u64    @ 80
   | lockedMm        : u64    @ 88
+  | factor          : u64    @ 96
 
 /-- Where place `j` of a portfolio starts. -/
 @[inline] def Portfolio.placeOff (j : UInt64) : UInt64 := Portfolio.size + Leg.size * j

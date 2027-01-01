@@ -82,7 +82,7 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
   -- what a taken place of the call has in common with the start
   have keeps (j : Nat) (lt : j < 8) (t : (slot r.c p j).active ≠ 0) :
       (slot c p j).active ≠ 0 ∧ (slot r.c p j).market = (slot c p j).market ∧
-      (slot r.c p j).side = (slot c p j).side ∧ (slot r.c p j).rawBasis = (slot c p j).rawBasis ∧
+      (slot r.c p j).side = (slot c p j).side ∧ (slot r.c p j).qty = (slot c p j).qty ∧
       (slot r.c p j).marketId = (slot c p j).marketId ∧ (slot r.c p j).active = (slot c p j).active := by
     by_cases again : p ∈ S
     · have is := (old again).slots j lt
@@ -195,7 +195,7 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
         bps l (marketAt r.c (slot c p j).market) = bps (slot c p j) (marketAt r.c (slot c p j).market) := f _
     have margins (bps : UInt64) (m : Rec.Market) : marginNeeded l m bps = marginNeeded (slot c p j) m bps := by
       have a : l.side = (slot c p j).side := side
-      have b : l.rawBasis = (slot c p j).rawBasis := raw
+      have b : l.qty = (slot c p j).qty := raw
       unfold marginNeeded contractsUp sideContracts sideUnits
       rw [a, b]
     have mk : r.m l = marketAt r.c (slot c p j).market := by
@@ -298,7 +298,7 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
     split at is
     · rename_i x
       have none : unpaid r.c p j = 0 := x.2
-      have raw : (slot c p j).rawBasis = 0 :=
+      have raw : (slot c p j).qty = 0 :=
         (((start.2.1 p isP0).2.2.2 _ (mine_slot.mpr ⟨j, lt, rfl, t⟩)).2.2.2.2.1).mp x.1
       exact ⟨again, x.1, none, is, (flat_lacks start isP0 lt t x.1).2.1, flat_mm raw _, flat_mm raw _⟩
     · exact absurd (by rw [is]; exact t) gone
@@ -645,7 +645,7 @@ theorem next {pid dex : Pubkey} {c : Chain} {S : List Pubkey} {r : Call IxOp.ref
     have side : (slot r.c p j).side = (slot c p j).side := (keeps j lt rt).2.2.1
     rcases afterSlot j lt rt with ⟨done, is⟩ | ⟨notDone, now⟩
     · have flat : (slot c p j).side = SIDE_FLAT := side ▸ done.1
-      have raw : (slot c p j).rawBasis = 0 :=
+      have raw : (slot c p j).qty = 0 :=
         (((start.2.1 p isP0).2.2.2 _ (mine_slot.mpr ⟨j, lt, rfl, t0⟩)).2.2.2.2.1).mp flat
       have mm0 : mm (slot c p j) (place c p j) = 0 := flat_mm raw _
       have im0 : im (slot c p j) (place c p j) = 0 := flat_mm raw _

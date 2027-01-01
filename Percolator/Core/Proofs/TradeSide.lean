@@ -169,7 +169,7 @@ theorem Side.units_iff (h : Side c pid dex p rest must) {e : TrailEntry} (he : e
       simp at some
   · rintro ⟨l, hl, at_, some⟩
     have k := kind h.sane h.portfolio hl
-    have units : l.rawBasis ≠ 0 := fun z => some (k.flat.mpr z)
+    have units : l.qty ≠ 0 := fun z => some (k.flat.mpr z)
     rcases TradeRead.legs_one h.sane h.portfolio e.key with none | ⟨l', -, -, only⟩
     · have : l ∈ legsIn c p e.key := List.mem_filter.mpr ⟨hl, decide_eq_true at_⟩
       rw [none] at this
@@ -178,7 +178,7 @@ theorem Side.units_iff (h : Side c pid dex p rest must) {e : TrailEntry} (he : e
       rw [only, List.mem_singleton] at this
       subst this
       rw [only]
-      change (if l.side = SIDE_LONG then l.rawBasis else 0) ≠ 0 ∨ (if l.side = SIDE_SHORT then l.rawBasis else 0) ≠ 0
+      change (if l.side = SIDE_LONG then l.qty else 0) ≠ 0 ∨ (if l.side = SIDE_SHORT then l.qty else 0) ≠ 0
       rcases k.side.resolve_left some with s | s
       · left
         rw [ite_eq_left s]

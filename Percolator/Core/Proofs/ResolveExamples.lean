@@ -37,7 +37,7 @@ def resolveCall : Resolve.ResolveCall where
 theorem canResolve (d : Resolve.ResolveCall) (one : d.metas.length = 1) (size : d.ix.size = 1) (w : d.mkt.writable)
     (is : Audit.MarketAt d.mkt.old d.pid) (owed : d.mkt.before.totalPosPnl ≠ 0)
     (rest : d.mkt.before.status = STATUS_WINDDOWN ∧ d.mkt.before.oiLong = 0 ∧ d.mkt.before.oiShort = 0 ∧
-      d.mkt.before.rawBasisLong = 0 ∧ d.mkt.before.rawBasisShort = 0 ∧ d.mkt.before.activeLegs = 0)
+      d.mkt.before.holdersLong = 0 ∧ d.mkt.before.holdersShort = 0 ∧ d.mkt.before.activeLegs = 0)
     (later : d.mkt.before.windDownSlot < d.c.slot) : d.ok :=
   Resolve.resolve_works d ⟨one, size, w, is, rest.1, rest.2.1, rest.2.2.1, rest.2.2.2.1, rest.2.2.2.2.1,
     rest.2.2.2.2.2, later, fun zero => absurd zero owed⟩
@@ -49,8 +49,8 @@ theorem resolve_accepts : resolveCall.ok := by
     unfold Audit.MarketAt IsRecord
     decide +kernel
   have rest : resolveCall.mkt.before.status = STATUS_WINDDOWN ∧ resolveCall.mkt.before.oiLong = 0 ∧
-      resolveCall.mkt.before.oiShort = 0 ∧ resolveCall.mkt.before.rawBasisLong = 0 ∧
-      resolveCall.mkt.before.rawBasisShort = 0 ∧ resolveCall.mkt.before.activeLegs = 0 := by decide +kernel
+      resolveCall.mkt.before.oiShort = 0 ∧ resolveCall.mkt.before.holdersLong = 0 ∧
+      resolveCall.mkt.before.holdersShort = 0 ∧ resolveCall.mkt.before.activeLegs = 0 := by decide +kernel
   exact canResolve resolveCall (by decide) (by decide) writable isMarket owed rest (by decide +kernel)
 
 /-! ### Op 17: a gain of 5, for which the pool has 4. The owner gets 4. -/
@@ -82,7 +82,7 @@ def claimCall : Resolve.ClaimCall where
 theorem canClaim (d : Resolve.ClaimCall) (two : d.metas.length = 2) (apart : d.Distinct) (size : d.ix.size = 2)
     (w : d.mkt.writable ∧ d.pfl.writable) (is : Audit.MarketAt d.mkt.old d.pid ∧ Audit.PortfolioAt d.pfl.old d.pid)
     (rest : d.pfl.before.dex = d.mkt.before.dex ∧ d.mkt.before.status = STATUS_RESOLVED ∧ d.index < MAX_LEGS.toNat ∧
-      d.leg.active ≠ 0 ∧ d.leg.market = d.mkt.key ∧ d.leg.side = SIDE_FLAT ∧ d.leg.rawBasis = 0 ∧
+      d.leg.active ≠ 0 ∧ d.leg.market = d.mkt.key ∧ d.leg.side = SIDE_FLAT ∧ d.leg.qty = 0 ∧
       d.leg.lockedMm = 0 ∧ d.pay ≤ d.mkt.before.realizedPool.toNat ∧ d.leg.posPnl ≤ d.mkt.before.totalPosPnl)
     (fits : Audit.Fits (d.pfl.before.capital.toNat + d.pay)) (room : Resolve.Room d.paid) : d.ok := by
   obtain ⟨a, b, c, e, f, g, h, i, j, k⟩ := rest
@@ -101,7 +101,7 @@ theorem claim_accepts : claimCall.ok := by
     decide +kernel
   have rest : claimCall.pfl.before.dex = claimCall.mkt.before.dex ∧
       claimCall.mkt.before.status = STATUS_RESOLVED ∧ claimCall.index < MAX_LEGS.toNat ∧ claimCall.leg.active ≠ 0 ∧
-      claimCall.leg.market = claimCall.mkt.key ∧ claimCall.leg.side = SIDE_FLAT ∧ claimCall.leg.rawBasis = 0 ∧
+      claimCall.leg.market = claimCall.mkt.key ∧ claimCall.leg.side = SIDE_FLAT ∧ claimCall.leg.qty = 0 ∧
       claimCall.leg.lockedMm = 0 ∧ claimCall.pay ≤ claimCall.mkt.before.realizedPool.toNat ∧
       claimCall.leg.posPnl ≤ claimCall.mkt.before.totalPosPnl := by decide +kernel
   have fits : Audit.Fits (claimCall.pfl.before.capital.toNat + claimCall.pay) := by

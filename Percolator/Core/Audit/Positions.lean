@@ -29,8 +29,8 @@ def positions (c : Chain) (p : Pubkey) : List Rec.Leg :=
 def index (m : Rec.Market) (side : UInt8) : UInt64 := if side = SIDE_LONG then m.kLong else m.kShort
 /-- Contracts that the units of a position stand for, rounded down. Fewer than the units on a side that was cut. -/
 def contracts (l : Rec.Leg) (m : Rec.Market) : Nat :=
-  if sideUnits l m ≤ sideContracts l m then l.rawBasis.toNat
-  else l.rawBasis.toNat * (sideContracts l m).toNat / (sideUnits l m).toNat
+  if sideUnits l m ≤ sideContracts l m then l.qty.toNat
+  else l.qty.toNat * (sideContracts l m).toNat / (sideUnits l m).toNat
 def mm (l : Rec.Leg) (m : Rec.Market) : Nat := marginNeeded l m m.mmBps
 def im (l : Rec.Leg) (m : Rec.Market) : Nat := marginNeeded l m m.imBps
 
@@ -51,7 +51,7 @@ def openWorth (m : Rec.Market) : Nat := divUp (max m.oiLong.toNat m.oiShort.toNa
 /-- A side has units but no contract: a closing left nobody there with a contract, and not all of these positions are
     cleared yet (`ClearPosition`). -/
 @[reducible] def Uncleared (m : Rec.Market) : Prop :=
-  (m.oiLong = 0 ∧ m.rawBasisLong ≠ 0) ∨ (m.oiShort = 0 ∧ m.rawBasisShort ≠ 0)
+  (m.oiLong = 0 ∧ m.holdersLong ≠ 0) ∨ (m.oiShort = 0 ∧ m.holdersShort ≠ 0)
 /-- What the positions ask of the bankruptcy buffer: the market's share of their worth, rounded up; 0 once no position
     is open. While positions are `Uncleared` they ask all of it: their losses may not be booked yet. -/
 def bankruptcyBufferAsks (m : Rec.Market) : Nat :=
@@ -86,8 +86,8 @@ def OnlyMoneyAndSides (m m' : Rec.Market) : Prop :=
   m' = { m with realizedPool := m'.realizedPool, totalPosPnl := m'.totalPosPnl,
                 crossMarginBuffer := m'.crossMarginBuffer,
                 crossMarginLent := m'.crossMarginLent, bankruptcyBuffer := m'.bankruptcyBuffer, status := m'.status,
-                oiLong := m'.oiLong, oiShort := m'.oiShort, rawBasisLong := m'.rawBasisLong,
-                rawBasisShort := m'.rawBasisShort, activeLegs := m'.activeLegs,
+                oiLong := m'.oiLong, oiShort := m'.oiShort, holdersLong := m'.holdersLong,
+                holdersShort := m'.holdersShort, activeLegs := m'.activeLegs,
                 windDownSlot := m'.windDownSlot }
 /-- `h'` is `h`, except for the sums. -/
 def OnlySums (h h' : Rec.Portfolio) : Prop :=
@@ -108,7 +108,7 @@ def Priced (c : Chain) (p : Pubkey) : Prop := ∀ l ∈ positions c p, l.side �
 
 /-! ### What is always true in a DEX -/
 
-def units (side : UInt8) (l : Rec.Leg) : Nat := if l.side = side then l.rawBasis.toNat else 0
+def units (side : UInt8) (l : Rec.Leg) : Nat := if l.side = side then l.qty.toNat else 0
 /-- Sum over the positions that these portfolios hold in one market. -/
 def heldIn (c : Chain) (ps : List Pubkey) (mkt : Pubkey) (f : Rec.Leg → Nat) : Nat :=
   (ps.map fun p => (((positions c p).filter (·.market = mkt)).map f).sum).sum
@@ -125,7 +125,7 @@ instance (m : Rec.Market) : Decidable (Lending m) := by unfold Lending; infer_in
     covers five moves and a takeover (`CoversFiveMoves`): two rules of `CreateMarket`, which never change. -/
 def Limits (m : Rec.Market) : Prop :=
   (m.status = STATUS_ACTIVE → m.oiLong = m.oiShort) ∧ m.oiLong ≤ MAX_OI ∧ m.oiShort ≤ MAX_OI ∧
-  m.oiLong ≤ m.rawBasisLong ∧ m.oiShort ≤ m.rawBasisShort ∧ m.rawBasisLong ≤ MAX_RAW ∧ m.rawBasisShort ≤ MAX_RAW ∧
+  m.oiLong ≤ m.holdersLong ∧ m.oiShort ≤ m.holdersShort ∧ m.holdersLong ≤ MAX_RAW ∧ m.holdersShort ≤ MAX_RAW ∧
   max m.oiLong.toNat m.oiShort.toNat * m.markPrice.toNat ≤ MAX_MKT_NOTIONAL.toNat * POS_SCALE.toNat ∧
   (m.liqFeeBps ≤ m.mmBps ∧ m.mmBps ≤ m.imBps ∧ 0 < m.minMm ∧
     CoversFiveMoves m.maxMoveBps.toNat m.liqFeeBps.toNat m.mmBps.toNat) ∧ m.imBps ≤ BPS_DEN ∧ m.tradeFeeBps ≤ 1000 ∧
@@ -136,14 +136,14 @@ def Limits (m : Rec.Market) : Prop :=
   (Funding.owed m).natAbs ≤ Funding.top m * (SLOTS_PER_8H.toNat * 10 +
     min (SLOTS_PER_8H.toNat * 10) (m.premiumSlot.toNat - m.lastOracleSlot.toNat)) ∧
   -- while a market has no price, nobody has a position there, and it owes no gains
-  (m.markPrice = 0 → m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.rawBasisLong = 0 ∧ m.rawBasisShort = 0 ∧ m.activeLegs = 0 ∧
+  (m.markPrice = 0 → m.oiLong = 0 ∧ m.oiShort = 0 ∧ m.holdersLong = 0 ∧ m.holdersShort = 0 ∧ m.activeLegs = 0 ∧
     m.totalPosPnl = 0) ∧
   -- a resolved market has lent nothing: resolving writes it off
   (m.status = STATUS_RESOLVED → m.crossMarginLent = 0) ∧
   -- in an active market a thousand units are always worth at least one contract, unless their whole side has no
   -- contract left
   (m.status = STATUS_ACTIVE →
-    ShareKept m.oiLong.toNat m.rawBasisLong.toNat ∧ ShareKept m.oiShort.toNat m.rawBasisShort.toNat) ∧
+    ShareKept m.oiLong.toNat m.holdersLong.toNat ∧ ShareKept m.oiShort.toNat m.holdersShort.toNat) ∧
   -- the money of a market has somewhere to go when it resolves
   (m.crossMarginBufferAuth ≠ Pubkey.zero ∨ m.rewardRecipient ≠ Pubkey.zero) ∧
   -- no market has the number 0: the DEX counts its markets from 1
@@ -156,8 +156,8 @@ def Sane (c : Chain) (pid dex : Pubkey) : Prop :=
   -- a sum in a market is at least the sum of its parts
   (∀ ps : List Pubkey, ps.Nodup → (∀ p ∈ ps, PortfolioOf c pid dex p) →
     ∀ k, MarketOf c pid dex k → let m := marketAt c k
-      heldIn c ps k (units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-      heldIn c ps k (units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+      heldIn c ps k (units SIDE_LONG) ≤ m.holdersLong.toNat ∧
+      heldIn c ps k (units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
       heldIn c ps k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
       heldIn c ps k (fun l => if l.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat) ∧
   -- a free place is all zeros; each market is held at most once
@@ -167,7 +167,7 @@ def Sane (c : Chain) (pid dex : Pubkey) : Prop :=
     ((positions c p).map (·.marketId)).Nodup ∧ ∀ l ∈ positions c p,
       MarketOf c pid dex l.market ∧ l.marketId = (marketAt c l.market).marketId ∧
       (l.side ≠ SIDE_FLAT ∨ 0 < l.posPnl) ∧
-      (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧ (l.side = SIDE_FLAT ↔ l.rawBasis = 0) ∧
+      (l.side = SIDE_FLAT ∨ l.side = SIDE_LONG ∨ l.side = SIDE_SHORT) ∧ (l.side = SIDE_FLAT ↔ l.qty = 0) ∧
       (l.side ≠ SIDE_FLAT → (marketAt c l.market).status ≠ STATUS_RESOLVED) ∧
       -- recorded margins are those of a value within the limits, so their sums cannot overflow
       l.cachedMm.toNat ≤ 2 ^ 57 ∧ l.cachedIm.toNat ≤ 2 ^ 57) ∧

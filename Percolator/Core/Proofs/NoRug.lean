@@ -112,16 +112,16 @@ theorem lock_call (h4c : LockStaysWithUnits) (each : SettlesEach) {dep : Deploym
   rw [legs_one sane is inA here, legs_one saneB isB inB here']
   simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
   have sided_ : l.side ≠ SIDE_FLAT := of_decide_eq_true (List.mem_filter.mp member).2
-  have some : 0 < l.rawBasis.toNat := by
+  have some : 0 < l.qty.toNat := by
     have flat := (((sane.2.1 p is).2.2.2 l inA).2.2.2.2.1)
     refine Nat.pos_of_ne_zero fun zero => sided_ (flat.mpr ?_)
     exact UInt64.toNat_inj.mp zero
-  have more : l.rawBasis.toNat ≤ l'.rawBasis.toNat := UInt64.le_iff_toNat_le.mp units
+  have more : l.qty.toNat ≤ l'.qty.toNat := UInt64.le_iff_toNat_le.mp units
   rcases each dep dex p a b metas sg call is l member l' member' market side with same | settled
   · subst same
     omega
   have bound := h4c dep dex p a b metas sg call is l member l' member' market side
-  have grown (x : Nat) : x ≤ x * l'.rawBasis.toNat / l.rawBasis.toNat := by
+  have grown (x : Nat) : x ≤ x * l'.qty.toNat / l.qty.toNat := by
     refine (Nat.le_div_iff_mul_le some).mpr (Nat.mul_le_mul_left _ more)
   have booked_ : (-(bookedBy a b p l)).toNat = (-(booked a l)).toNat := by
     unfold bookedBy

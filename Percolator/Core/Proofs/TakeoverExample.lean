@@ -270,8 +270,8 @@ structure Fine (l : List ChainAcct) (markets : List Pubkey) : Prop where
   isMarket : ∀ a ∈ l, MarketOf (chainOf l) (key 1) (key 10) a.key → a.key ∈ markets
   isPortfolio : ∀ a ∈ l, PortfolioOf (chainOf l) (key 1) (key 10) a.key → a.key ∈ portfolios
   sums : ∀ k ∈ markets, let m := marketAt (chainOf l) k
-    heldIn (chainOf l) portfolios k (Positions.units SIDE_LONG) ≤ m.rawBasisLong.toNat ∧
-    heldIn (chainOf l) portfolios k (Positions.units SIDE_SHORT) ≤ m.rawBasisShort.toNat ∧
+    heldIn (chainOf l) portfolios k (Positions.units SIDE_LONG) ≤ m.holdersLong.toNat ∧
+    heldIn (chainOf l) portfolios k (Positions.units SIDE_SHORT) ≤ m.holdersShort.toNat ∧
     heldIn (chainOf l) portfolios k (·.posPnl.toNat) ≤ m.totalPosPnl.toNat ∧
     heldIn (chainOf l) portfolios k (fun p => if p.side = SIDE_FLAT then 0 else 1) ≤ m.activeLegs.toNat
   totals : ∀ p ∈ portfolios, SumsExact ((chainOf l).acctOrEmpty p).data
@@ -281,7 +281,7 @@ structure Fine (l : List ChainAcct) (markets : List Pubkey) : Prop where
   real : ∀ p ∈ portfolios, ∀ q ∈ positions (chainOf l) p,
     MarketOf (chainOf l) (key 1) (key 10) q.market ∧ q.marketId = (marketAt (chainOf l) q.market).marketId ∧
     (q.side ≠ SIDE_FLAT ∨ 0 < q.posPnl) ∧ (q.side = SIDE_FLAT ∨ q.side = SIDE_LONG ∨ q.side = SIDE_SHORT) ∧
-    (q.side = SIDE_FLAT ↔ q.rawBasis = 0) ∧
+    (q.side = SIDE_FLAT ↔ q.qty = 0) ∧
     (q.side ≠ SIDE_FLAT → (marketAt (chainOf l) q.market).status ≠ STATUS_RESOLVED) ∧
     q.cachedMm.toNat ≤ 2 ^ 57 ∧ q.cachedIm.toNat ≤ 2 ^ 57
   limits : ∀ k ∈ markets,
@@ -319,7 +319,7 @@ theorem Fine.sane {l markets} (f : Fine l markets) : Sane (chainOf l) (key 1) (k
 
 /-- A side that was not cut in the market stays not cut: the units only fall. -/
 theorem uncut {r : TakeoverText.Call} (happened : r.Happened)
-    (long : r.hit.m.rawBasisLong ≤ r.hit.m.oiLong) (short : r.hit.m.rawBasisShort ≤ r.hit.m.oiShort)
+    (long : r.hit.m.holdersLong ≤ r.hit.m.oiLong) (short : r.hit.m.holdersShort ≤ r.hit.m.oiShort)
     (l : Rec.Leg) : sideUnits l r.hit.m' ≤ sideContracts l r.hit.m' := by
   obtain ⟨same, fewerL, fewerS, -⟩ := Percolator.Core.Proofs.TakeoverCalls.marketStays r happened
   have oiL : r.hit.m'.oiLong = r.hit.m.oiLong := by rw [same]

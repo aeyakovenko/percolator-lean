@@ -107,14 +107,14 @@ theorem clear_worthless {c : Chain} {pid dex vault p mkt : Pubkey} (h : Holder c
       decide, nodup⟩
   have units : sideUnits l (marketAt c mkt) ≠ 0 := by
     have counted := h.ready.sane.1 [p] (by simp) (by simpa using h.is) mkt is
-    have held : ∀ side, l.side = side → l.rawBasis.toNat ≤ heldIn c [p] mkt (Positions.units side) := by
+    have held : ∀ side, l.side = side → l.qty.toNat ≤ heldIn c [p] mkt (Positions.units side) := by
       intro side same
       have le := Proofs.PortfolioMoney.le_sum (f := Positions.units side)
         (l := (positions c p).filter (·.market = mkt)) (List.mem_filter.mpr ⟨inside, decide_eq_true here⟩)
       unfold heldIn
       simpa [Positions.units, same] using le
     have sides := (h.ready.sane.2.1 p h.is).2.2.2 l inside
-    have positive : l.rawBasis.toNat ≠ 0 := fun zero =>
+    have positive : l.qty.toNat ≠ 0 := fun zero =>
       open_ (sides.2.2.2.2.1.mpr (UInt64.toNat_inj.mp zero))
     intro zero
     unfold sideUnits at zero

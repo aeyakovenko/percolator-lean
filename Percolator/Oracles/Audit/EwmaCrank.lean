@@ -216,7 +216,7 @@ def facts (q : Quote) : Facts :=
     mkt := {
       mark := m.markPrice, lastSlot := m.lastOracleSlot, maxMove := m.maxMoveBps
       premium := UInt64.ofNat (PREM_ZERO.toNat + Funding.premiumAt m d.c.slot.toNat).toNat
-      empty := m.oiLong == 0 && m.oiShort == 0 && m.rawBasisLong == 0 && m.rawBasisShort == 0 } }
+      empty := m.oiLong == 0 && m.oiShort == 0 && m.holdersLong == 0 && m.holdersShort == 0 } }
 
 /-- The feed says something, and from that the program decides `o`. -/
 def Decides (o : CrankOut) : Prop := ∃ q, d.Reads q ∧ (d.facts q).decides = .ok o
