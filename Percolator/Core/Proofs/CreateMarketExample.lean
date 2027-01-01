@@ -96,6 +96,6 @@ theorem least_margin : Sound { exampleTerms with mmBps := 461 } ∧
 theorem exists_ : Example := ⟨_, (works _).mpr example_allowed⟩
 
 theorem promises : Promises := ⟨⟨works, exactlyFour⟩, exactlyAsAsked, marginCoversFiveMoves,
-  nothingElseChanges, rentHasSomewhereToGo, exists_⟩
+  nothingElseChanges, rentHasSomewhereToGo, oneMoveDoesNotTake, exists_⟩
 
 end Percolator.Core.Proofs.CreateMarket
