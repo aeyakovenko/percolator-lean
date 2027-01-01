@@ -5,7 +5,7 @@ import Percolator.Core.Proofs.PortfolioKeeps
 namespace Percolator.Core.Proofs.PortfolioThen
 open LeanSVM LeanSVM.Verify LeanSVM.Verify.Query LeanSVM.Verify.PassedWalk LeanSVM.Verify.VerifiedHandler
 open Percolator Percolator.Core.Audit Percolator.Core.Audit.Positions Percolator.Core.Audit.PortfolioText
-open Percolator.Core.Audit (positionIn sideContracts sideUnits marginNeeded)
+open Percolator.Core.Audit (positionIn sideContracts sideFactor marginNeeded)
 open Percolator.Core.Impl.Settle Percolator.Core.Impl.Portfolio
 open Percolator.Core.Proofs.Portfolio Percolator.Core.Proofs.PortfolioLegs
 open Percolator.Core.Proofs.PortfolioBooked (mine recordOf tableOf)
@@ -65,14 +65,14 @@ theorem paid_le_gain (r : Call op) (l : Rec.Leg) : r.paid l ≤ r.gain l := by
   split <;> omega
 
 theorem flat_mm {l : Rec.Leg} {m : Rec.Market} (empty : l.qty = 0) (bps : UInt64) : marginNeeded l m bps = 0 := by
-  rw [← margin_same (l := l) (m := m) (slot := 0) (.inl (congrArg UInt64.toNat empty))]
+  rw [← margin_same (l := l) (m := m) (slot := 0)]
   exact ite_eq_left empty
 
 /-- From the numbers that were written to the record. -/
 theorem record {r : Call op} {l : Rec.Leg} {q : Position} {v : Percolator.Core.Impl.PortfolioWalk.Written} {paidIn :
     Nat}
     {s : State} {seen : Percolator.Core.Impl.PortfolioWalk.Seen} {p : Percolator.Core.Impl.PortfolioWalk.Place}
-    {free : UInt64} (sm : Same r l) (place : p.side = l.side ∧ p.units = l.qty)
+    {free : UInt64} (sm : Same r l) (place : p.side = l.side ∧ p.qty = l.qty)
     (flat : l.side = SIDE_FLAT ↔ l.qty = 0)
     (b : BookedTo (at_ r l) q paidIn (lockOf r l))
     (w : Percolator.Core.Proofs.PortfolioWritten.Writes s seen p free false q v) :
@@ -244,7 +244,7 @@ theorem refresh_table {r : Call IxOp.refreshLeg} (h : r.Happened) : ∃ L A, Tab
   obtain ⟨_, _, _, u, q, after, did, unchanged, computed⟩ := refresh_did wf r ran ok sane
   obtain ⟨list, perm, up, -⟩ := mine_legs (cap := (·.c)) (mk := fun _ next => next) wf r ran sane
   have listed : Listed r (legs r) (mine r) := ⟨perm, up, list⟩
-  obtain ⟨enough, left, size, booked⟩ := refreshAll_exact computed
+  obtain ⟨enough, left, size, booked⟩ := refreshAll_exact (listed.written sane isP) computed
   have debts := listed.sums (f := debtOf) (fun l _ => debt_eq r l)
   have all : freeOf (portfolioAt r.c (r.key 1)).capital (mine r) = r.free := listed.free sane isP
   have lacks (l) (m : l ∈ r.mine) := (same r sane isP m).lacks
@@ -287,7 +287,7 @@ theorem close_table {r : Call IxOp.liquidate} (h : r.Happened) (isC : r.isClose)
   obtain ⟨s1, state, settled, u, q, after, did, start, ⟨left, paid⟩, noCapital⟩ := close_did wf r ran ok sane
   obtain ⟨list, perm, up, markets⟩ := mine_legs (cap := fun _ => 0) (mk := markIf (·.c != 0)) wf r ran sane
   have listed : Listed r (legs r) (mine r) := ⟨perm, up, list⟩
-  obtain ⟨-, -, -, size, booked⟩ := paid_exact did.first paid
+  obtain ⟨-, -, -, size, booked⟩ := paid_exact (listed.written sane isP) did.first paid
   have none : r.spare = 0 := by unfold Call.spare; omega
   have count : (legs r).length = (r.passed Rec.Market.readBytes).length := by
     unfold legs
