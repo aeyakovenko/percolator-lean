@@ -318,3 +318,4 @@ wscale-ovf2-instr
 wreplay-fam-ovf
 wscale-ovf3-instr
 wscale-ovf-arm
+wzero-push-de
