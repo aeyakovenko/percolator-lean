@@ -1,5 +1,6 @@
 import LeanSVM.Verify.PromiseSyntax
 import Percolator.Core.Audit.Positions
+import Percolator.Core.Audit.TradeWords
 import Percolator.Core.Program
 
 /-!
@@ -25,6 +26,7 @@ namespace Percolator.Core.Audit.CreateMarket
 open LeanSVM LeanSVM.Verify Percolator Percolator.Core
 
 open Percolator.Core.Impl.CreateMarket
+open Percolator.Core.Audit.TradeText (marginOf)
 
 svm_call Call accounts Create entry Core.program opcode IxOp.createMarket
   records dex : Rec.Dex, market : Rec.Market
@@ -121,11 +123,11 @@ def NothingElseChanges : Prop := ∀ d : Call, d.ok → d.OnlyChanges [d.dex.key
 def RentHasSomewhereToGo : Prop := ∀ d : Call, d.ok →
   d.market.after.rentTo ≠ Pubkey.zero ∧ d.market.after.rentTo ≠ d.market.key
 
-/-- 6. **One price move does not take a new position over.** In every market made here: somebody opens `size`
-    contracts at the price `price` with `money`, and the price moves once to `next`, by at most `maxMoveBps`. What is
-    left after the loss is still at least the maintenance margin at the new price, so the lock can be full, and only a
-    position whose lock is not full can be taken over. It holds for a long and a short: the loss counted is that of
-    the side that the move is against.
+/-- 6. **One price move does not take a new position over.** In every market made here: somebody opens `size` contracts
+    (millionths of a coin) at the price `price` with `money`, and the price moves once to `next`, by at most
+    `maxMoveBps`. What is left after the loss is still at least the maintenance margin at the new price, so the lock
+    can be full. Only a position whose lock is not full can be taken over (`Takeover`, sentence 1). It holds for a long
+    and a short: the loss counted is that of the side that the move is against.
     This is about this one position, with no funding owed, no fee still due, and on a side that no bankruptcy has cut.
     Two conditions:
     - the market's smallest margin (`minMm`) does not count: `mmBps` of the position's value is at least `minMm`,
@@ -133,13 +135,13 @@ def RentHasSomewhereToGo : Prop := ∀ d : Call, d.ok →
     WARNING: in a position so small that the market's smallest margin (`minMm`) counts, any loss can be enough for a
     takeover: put in more than the initial margin. -/
 def OneMoveDoesNotTake : Prop := ∀ d : Call, d.ok → let m := d.market.after
-  ∀ size price next money : Nat,
-  let value := divUp (size * price) 1000000
-  let change := (next - price) + (price - next)
-  m.minMm.toNat ≤ divUp (value * m.mmBps.toNat) 10000 →
-  divUp (value * m.imBps.toNat) 10000 + 2 ≤ money →
-  change ≤ price * m.maxMoveBps.toNat / 10000 →
-  max m.minMm.toNat (divUp (divUp (size * next) 1000000 * m.mmBps.toNat) 10000) + divUp (size * change) 1000000 ≤ money
+  ∀ (size money : Nat) (price next : UInt64),
+  let value := divUp (size * price.toNat) POS_SCALE.toNat
+  let change := (next.toNat - price.toNat) + (price.toNat - next.toNat)
+  m.minMm.toNat ≤ divUp (value * m.mmBps.toNat) BPS_DEN.toNat →
+  marginOf { m with markPrice := price } size m.imBps + 2 ≤ money →
+  change ≤ price.toNat * m.maxMoveBps.toNat / BPS_DEN.toNat →
+  marginOf { m with markPrice := next } size m.mmBps + divUp (size * change) POS_SCALE.toNat ≤ money
 
 /-- 7. An example that must exist. -/
 def Example : Prop := ∃ d : Call, d.ok
@@ -170,7 +172,9 @@ These are choices of the creator, and the program does not judge them:
   Example: $100,000 open on each side, a fee of 0.1%. Moving the premium to nine tenths of a cap of 5 bps costs about
   $500 in fees and then earns at most $45 per 72,000 slots, less as it fades. With a cap and a `maxMoveBps` of 10% it
   earns $9,000 per 72,000 slots. Nothing in the program checks this rule. Whoever receives the fees pays nothing.
-- `minMm` is the smallest margin of a position. A large one keeps small traders and small liquidators out.
+- `minMm` is the smallest margin of a position. A large one keeps small traders and small liquidators out. A far too
+  low one allows positions so small that no keeper earns enough to take them over. What such a position loses beyond
+  its owner's money, the bankruptcy buffer pays (Headline 2).
 -/
 def Promises : Prop := Works ∧ ExactlyAsAsked ∧ MarginCoversFiveMoves ∧ NothingElseChanges ∧
   RentHasSomewhereToGo ∧ OneMoveDoesNotTake ∧ Example

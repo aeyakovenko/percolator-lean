@@ -400,19 +400,29 @@ theorem market_is (d : Call) (ok : d.ok) : d.market.after = marketOf (seen d) d.
   exact Rec.Market.readBytes_init _ _ (Nat.le_of_eq size.symm)
 
 theorem oneMoveDoesNotTake : OneMoveDoesNotTake := by
-  intro d ok m size price next money value change large enough near
+  intro d ok m size money price next value change large enough near
   have allowed : Sound d.terms := ((works d).mp ok).2.2.2.2.2.2.2.2.2.2.2.1
   have words : m = marketOf (seen d) d.c.slot := market_is d ok
   have mm : m.mmBps = d.terms.mmBps := by rw [words]; rfl
   have im : m.imBps = d.terms.imBps := by rw [words]; rfl
   have move : m.maxMoveBps = d.terms.maxMoveBps := by rw [words]; rfl
+  by_cases none_ : size = 0
+  · subst none_
+    unfold Percolator.Core.Audit.TradeText.marginOf
+    rw [ite_eq_left rfl, Nat.zero_mul]
+    exact Nat.zero_le _
+  have enough : divUp (value * m.imBps.toNat) 10000 + 2 ≤ money := by
+    refine Nat.le_trans (Nat.add_le_add_right ?_ 2) enough
+    unfold Percolator.Core.Audit.TradeText.marginOf
+    rw [ite_eq_right none_]
+    exact Nat.le_max_left _ _
   have rule := allowed.2.1
   rw [← mm, ← move, ← im] at rule
   have rate : m.mmBps.toNat ≤ 10000 := by
     have := UInt64.le_iff_toNat_le.mp allowed.2.2.1
     rw [← im, show (10000 : UInt64).toNat = 10000 from rfl] at this
     omega
-  obtain ⟨newer, total⟩ := one_move (size := size) rate rule near
+  obtain ⟨newer, total⟩ := one_move (size := size) (price := price.toNat) (next := next.toNat) rate rule near
   have bps : 0 < 10000 := by decide
   have atNew := up_mono bps (Nat.mul_le_mul_right m.mmBps.toNat newer)
   have atOld := up_mono bps (Nat.mul_le_mul_right m.mmBps.toNat (Nat.le_add_right value
@@ -422,6 +432,11 @@ theorem oneMoveDoesNotTake : OneMoveDoesNotTake := by
   change _ ≤ divUp ((value + divUp (size * change) 1000000) * m.mmBps.toNat) 10000 at atOld
   change divUp ((value + divUp (size * change) 1000000) * m.mmBps.toNat) 10000 + divUp (size * change) 1000000 ≤
     _ at total
+  change m.minMm.toNat ≤ divUp (value * m.mmBps.toNat) 10000 at large
+  unfold Percolator.Core.Audit.TradeText.marginOf
+  rw [ite_eq_right none_]
+  change max (divUp (divUp (size * next.toNat) 1000000 * m.mmBps.toNat) 10000) m.minMm.toNat +
+    divUp (size * change) 1000000 ≤ money
   omega
 
 theorem dex_is (d : Call) (ok : d.ok) :
