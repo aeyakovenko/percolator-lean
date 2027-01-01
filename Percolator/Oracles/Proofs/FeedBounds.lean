@@ -44,8 +44,13 @@ theorem seeChainlink_bounded (now : Now) : (seeChainlink (l := l) i now).bounded
     refine ChainlinkBounds.entry_fits _ (ChainlinkBounds.ring_index_if _ _) _ ?_ within
     svm_query_ok [Nat.add_zero, beq_iff_eq] at fits
     exact fits
-  refine bounded_bind.mpr ⟨inside _ (by decide), fun _ _ => bounded_bind.mpr ⟨inside _ (by decide),
-    fun _ _ => bounded_bind.mpr ⟨inside _ (by decide), fun _ _ => bounded_bind.mpr ⟨trivial, fun _ _ => trivial⟩⟩⟩⟩
+  have four : ∀ off : UInt64, off.toNat + 8 ≤ ChainlinkOff.entrySize.toNat →
+      (ChainlinkOff.headerTotal + (if len == 0 then 0 else (cur.toUInt64 + len.toUInt64 - 1) % len.toUInt64) *
+          ChainlinkOff.entrySize + off).toNat + 4 ≤ (UInt64.ofNat (x.acct i).data.size).toNat :=
+    fun off within => Nat.le_trans (Nat.add_le_add_left (by decide) _) (inside off within)
+  refine bounded_bind.mpr ⟨inside _ (by decide), fun _ _ => bounded_bind.mpr ⟨four _ (by decide),
+    fun _ _ => bounded_bind.mpr ⟨inside _ (by decide), fun _ _ => bounded_bind.mpr ⟨inside _ (by decide),
+    fun _ _ => bounded_bind.mpr ⟨trivial, fun _ _ => trivial⟩⟩⟩⟩⟩
 
 theorem seeSwitchboard_bounded (now : Now) : (seeSwitchboard (l := l) i now).bounded x := by
   unfold seeSwitchboard

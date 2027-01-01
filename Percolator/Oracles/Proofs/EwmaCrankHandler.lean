@@ -149,7 +149,7 @@ theorem kinds_are : ∀ p ∈ kinds, p.1 ≤ FEED_SWITCHBOARD ∧ Runs (handler 
   rcases member with rfl | rfl | rfl | rfl
   · exact ⟨by decide, .inr ⟨crank customRead, fun _ => rfl, rfl⟩⟩
   · exact ⟨by decide, .inl rfl⟩
-  · exact ⟨by decide, .inr ⟨crank chainlinkRead, fun _ => rfl, rfl⟩⟩
+  · exact ⟨by decide, .inl rfl⟩
   · exact ⟨by decide, .inr ⟨crank switchboardRead, fun _ => rfl, rfl⟩⟩
 
 theorem small {kind : UInt8} (less : kind ≤ FEED_SWITCHBOARD) : kind = FEED_CUSTOM ∨ kind = FEED_PYTH_V2 ∨
