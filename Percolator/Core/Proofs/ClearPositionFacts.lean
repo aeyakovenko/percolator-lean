@@ -12,9 +12,14 @@ open Percolator.Core.Audit.ClearPosition
 
 /-- The position's own numbers and those of its surroundings, as the text names them. -/
 def mineOf (l : Rec.Leg) (m : Rec.Market) (w : UInt64) : Mine :=
-  ⟨w, l.qty, l.lockedMm, l.cachedMm, l.cachedIm, m.status == STATUS_WINDDOWN⟩
+  ⟨w, l.qty, l.factor, l.lockedMm, l.cachedMm, l.cachedIm, m.status == STATUS_WINDDOWN⟩
 def numbersOf (l : Rec.Leg) (m : Rec.Market) (h : Rec.Portfolio) : Numbers :=
-  ⟨sideContracts l m, sideUnits l m, m.activeLegs, h.capital, h.totalLockedMm, h.totalMm, h.totalIm⟩
+  if l.side = SIDE_LONG then
+    ⟨m.oiLong, m.factorLong, m.holdersLong, m.oiShort, m.factorShort, m.holdersShort, m.activeLegs, h.capital,
+      h.totalLockedMm, h.totalMm, h.totalIm⟩
+  else
+    ⟨m.oiShort, m.factorShort, m.holdersShort, m.oiLong, m.factorLong, m.holdersLong, m.activeLegs, h.capital,
+      h.totalLockedMm, h.totalMm, h.totalIm⟩
 
 /-- Clearing byte 1 of the first word of a position leaves its other bytes, and makes the side flat. -/
 theorem flat_word (d : ByteArray) (o : UInt64) (small : o.toNat < 136 + 8 * 104) :
@@ -99,8 +104,12 @@ structure Facts (r : Call) (i : Nat) (l : Rec.Leg) (n' : Numbers) : Prop where
     byteArrayReadU32 data 0 = byteArrayReadU32 (r.c.acctOrEmpty r.pfl.key).data 0 ∧
     r.after.acctOrEmpty r.pfl.key = { r.c.acctOrEmpty r.pfl.key with data := data }
   newMarket : r.m' = if l.side = SIDE_LONG
-    then { r.m with oiLong := n'.contracts, holdersLong := n'.units, activeLegs := n'.openPositions }
-    else { r.m with oiShort := n'.contracts, holdersShort := n'.units, activeLegs := n'.openPositions }
+    then { r.m with
+      oiLong := n'.contracts, holdersLong := n'.holders, factorLong := n'.factor, oiShort := n'.otherContracts,
+      holdersShort := n'.otherHolders, factorShort := n'.otherFactor, activeLegs := n'.openPositions }
+    else { r.m with
+      oiShort := n'.contracts, holdersShort := n'.holders, factorShort := n'.factor, oiLong := n'.otherContracts,
+      holdersLong := n'.otherHolders, factorLong := n'.otherFactor, activeLegs := n'.openPositions }
   newHeader : r.h' = { r.h with capital := n'.free, totalLockedMm := n'.locked, totalMm := n'.mm, totalIm := n'.im }
   places : (∀ j, j < 8 → j ≠ i →
       positionIn (r.after.acctOrEmpty r.pfl.key).data j = positionIn (r.c.acctOrEmpty r.pfl.key).data j) ∧
@@ -148,7 +157,7 @@ theorem seen_eq {x : Query.Inputs (Fin Impl.ClearPosition.Clear.count)} {c : Cha
       numbersSeen (seenOf x j) = numbersOf (positionIn (c.acctOrEmpty k1).data j.toNat) (marketAt c k0)
         (portfolioAt c k1) := by
   rw [position_at _ hj, marketAt, portfolioAt]
-  unfold mineSeen numbersSeen mineOf numbersOf seenOf sideContracts sideUnits
+  unfold mineSeen numbersSeen mineOf numbersOf seenOf
   rw [a0, a1, place_nat hj]
   refine ⟨rfl, ?_⟩
   simp only [beq_iff_eq]
@@ -247,16 +256,18 @@ theorem committed_same (r : Call) (ok : r.ok) (k : Pubkey) :
       exact pfl.1
   · exact (r.after_acct ok (.inr (only r ok k mine))).symm
 
-/-- The market stays a market of its DEX, and only its contracts, units and count of positions change. -/
+/-- The market stays a market of its DEX, and only its contracts, holders, factors and count of positions change. -/
 theorem market_after (r : Call) (ok : r.ok) : MarketOf r.after r.pid r.m.dex r.mkt.key ∧
     r.m' = { r.m with oiLong := r.m'.oiLong, oiShort := r.m'.oiShort, holdersLong := r.m'.holdersLong,
-                      holdersShort := r.m'.holdersShort, activeLegs := r.m'.activeLegs } := by
+                      holdersShort := r.m'.holdersShort, factorLong := r.m'.factorLong,
+                      factorShort := r.m'.factorShort, activeLegs := r.m'.activeLegs } := by
   obtain ⟨-, -, -, isMkt, -⟩ := onlyIf.1 r ok
   obtain ⟨_, _, new, -, -, -, -, -, -, -, mkt, -⟩ := written r ok
   have long : (r.c.acctOrEmpty r.mkt.key).data.size = Rec.Market.size.toNat := isMkt.2.2.1
   have now : r.m' = { r.m with
-      oiLong := new.oiLong, oiShort := new.oiShort, holdersLong := new.rawLong,
-      holdersShort := new.rawShort, activeLegs := new.activeLegs } := by
+      oiLong := new.oiLong, oiShort := new.oiShort, holdersLong := new.holdersLong,
+      holdersShort := new.holdersShort, factorLong := new.factorLong, factorShort := new.factorShort,
+      activeLegs := new.activeLegs } := by
     change Rec.Market.readBytes (r.after.acctOrEmpty r.mkt.key).data = _
     rw [mkt]
     dsimp only
@@ -297,7 +308,25 @@ theorem facts (r : Call) (done : r.Happened) : ∃ i l n', Facts r i l n' := by
   have hj := among_eight rf
   have pj := place_nat hj
   obtain ⟨found, before⟩ := among rf
-  obtain ⟨settled, closed, other⟩ := closeOne_ok compute
+  have written : Proofs.Settle.Written (seenOf x j).qty (seenOf x j).factor := by
+    refine .inr ?_
+    have hit_ := found
+    unfold hit at hit_
+    rw [Bool.and_eq_true, bne_iff_ne] at hit_
+    have member : positionIn b.data j.toNat ∈ positions r.c r.pfl.key := by
+      unfold positions
+      rw [eb, List.mem_filter, List.mem_map, decide_eq_true_eq]
+      exact ⟨⟨j.toNat, List.mem_range.mpr hj, rfl⟩, by rw [position_at _ hj]; exact hit_.1⟩
+    have each := (sane.2.1 r.pfl.key ⟨isPfl.2.1, isPfl.2.2.1, isPfl.2.2.2, rfl⟩).2.2.2 _ member
+    have open_' : (positionIn b.data j.toNat).side ≠ SIDE_FLAT := by
+      rw [position_at _ hj]
+      exact ro
+    have factor := (each.2.2.2.2.2.1 open_').1
+    rw [position_at _ hj] at factor
+    change 0 < (Rec.Leg.readBytesAt (x.acct Clear.pfl).data (Rec.Portfolio.placeOff j)).factor.toNat
+    rw [isb]
+    exact UInt64.lt_iff_toNat_lt.mp factor
+  obtain ⟨settled, closed⟩ := closeOne_ok written compute
   have here := position_at b.data hj
   have seenClosed : mineSeen (seenOf x j) = mineOf (positionIn b.data j.toNat) r.m
         (byteArrayReadU64 b.data (136 + j.toNat * 104)) ∧
@@ -435,30 +464,25 @@ theorem facts (r : Call) (done : r.Happened) : ∃ i l n', Facts r i l n' := by
     dsimp only
     rw [marketPuts, Rec.Market.readBytes_set _ _ (Nat.le_of_eq sa.symm), here]
     unfold numbersOut
-    unfold OtherSide at other
     rw [mr, mine]
-    rw [mine] at other
     by_cases long : (Rec.Leg.readBytesAt b.data (Rec.Portfolio.placeOff j)).side = SIDE_LONG
     · rw [ite_eq_left long]
-      simp only [long, beq_self_eq_true, ↓reduceIte] at other ⊢
-      obtain ⟨o1, o2⟩ := other
-      rw [o1, o2]
-      simp only [seenOf, isa]
+      simp only [long, beq_self_eq_true, ↓reduceIte]
       rfl
     · have no : ((Rec.Leg.readBytesAt b.data (Rec.Portfolio.placeOff j)).side == SIDE_LONG) = false := beq_false_of_ne
         long
       rw [ite_eq_right long]
-      simp only [no, Bool.false_eq_true, ↓reduceIte] at other ⊢
-      obtain ⟨o1, o2⟩ := other
-      rw [o1, o2]
-      simp only [seenOf, isa]
+      simp only [no, Bool.false_eq_true, ↓reduceIte]
       rfl
   case newHeader =>
     change portfolioAt r.after r.pfl.key = _
     rw [portfolioAt, afterPfl]
     dsimp only
     rw [newData, headerAfter, h]
-    rfl
+    unfold numbersOut
+    split
+    · rfl
+    · rfl
   case places =>
     have target : Rec.Leg.readBytesAt mid (Rec.Portfolio.placeOff j) = Rec.Leg.readBytesAt b.data
         (Rec.Portfolio.placeOff j) := midLeg j hj
