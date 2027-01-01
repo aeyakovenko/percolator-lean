@@ -313,3 +313,4 @@ wzero-push-c2
 wscale-ovf
 wscale-ovf-instr
 wzero-de2
+lsvm-lowering-check
