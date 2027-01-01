@@ -1,4 +1,5 @@
 import Percolator.Core.Proofs.TradeFill
+import Percolator.Core.Proofs.TradeSides
 
 /-! # When the parts of a fill succeed
 
@@ -60,14 +61,29 @@ theorem loss_any (k : UInt64) (p p' : Pool) (x : Trader) (cash : UInt64) :
   dsimp only
   omega
 
+/-- The change of the index per written contract is computed also with no factor at all. -/
+private theorem down_works (a b d : UInt64) : ∃ q, (shareDown a b d).eval = .ok q := by
+  rcases Nat.eq_zero_or_pos d.toNat with zero | pos
+  · rw [shareDown, Scalar.eval_ite, decide_eq_true (UInt64.le_iff_toNat_le.mpr (by omega))]
+    exact ⟨_, rfl⟩
+  · exact shareDown_works a b pos
+
+private theorem up_works (a b d : UInt64) : ∃ q, (shareUp a b d).eval = .ok q := by
+  obtain ⟨q, h⟩ := down_works a b d
+  simp only [shareUp, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+  exact ⟨_, q, h, rfl⟩
+
 /-- Settling always works. -/
 theorem settle_works {k : UInt64} {p : Pool} {x : Trader} (owed : x.unpaid.toNat ≤ p.owed.toNat)
     (money : p.crossMarginBuffer.toNat + p.cash.toNat + x.cash.toNat < 2 ^ 64) :
     ∃ p' x' debt, (settle k p x).eval = .ok (p', x', debt) := by
-  have hd : 0 < (POS_SCALE * K_SCALE).toNat := by decide
-  obtain ⟨won, h1⟩ := shareDown_works x.units (excess k x.entryK) hd
-  obtain ⟨lost, h2⟩ := shareUp_works x.units (excess x.entryK k) hd
+  have hd : 0 < (POS_SCALE * K_SCALE * PARTS).toNat := by decide
+  obtain ⟨up, h0⟩ := down_works (excess k x.entryK) FACTOR_ONE x.factor
+  obtain ⟨down, h0'⟩ := up_works (excess x.entryK k) FACTOR_ONE x.factor
+  obtain ⟨won, h1⟩ := shareDown_works x.qty up hd
+  obtain ⟨low, h2⟩ := shareUp_works x.qty down hd
   simp only [settle, collect, Scalar.eval_ok_bind, Scalar.eval_ok_pure, Prod.mk.injEq]
+  obtain ⟨lost, lostIs⟩ : ∃ lost, lost = if down = most then (if x.qty = 0 then 0 else most) else low := ⟨_, rfl⟩
   have b1 := p.owed.toNat_lt
   have g1 := greatest_toNat p.owed x.unpaid
   have r1 := sub_toNat (a := most) (b := greatest p.owed x.unpaid) (by
@@ -89,11 +105,12 @@ theorem settle_works {k : UInt64} {p : Pool} {x : Trader} (owed : x.unpaid.toNat
     (b := least (least (lost - least lost (x.unpaid + got)) x.cash) p.lent) (by omega)
   have e5 := add_works (a := p.cash) (b := least (lost - least lost (x.unpaid + got)) x.cash -
     least (least (lost - least lost (x.unpaid + got)) x.cash) p.lent) (by omega)
-  subst hg
-  exact ⟨_, _, _, won, h1, lost, h2, _, e3 _, _, ⟨_, e4 _, _, e5 _, rfl⟩, rfl, rfl, rfl⟩
+  subst hg lostIs
+  exact ⟨_, _, _, up, h0, down, h0', won, h1, low, h2, _, e3 _, _, ⟨_, e4 _, _, e5 _, rfl⟩, rfl, rfl, rfl⟩
 
 /-- Booking always works, if there is so much money. It takes the loss from the lock, and the rest is the debt. -/
 theorem book_works {k : UInt64} {p : Pool} {x : Trader} (owed : x.unpaid.toNat ≤ p.owed.toNat)
+    (written : Written x.qty x.factor)
     (money : p.crossMarginBuffer.toNat + p.cash.toNat + x.cash.toNat + (lossOf k p x - x.cash.toNat) < 2 ^ 64) :
     ∃ p' x' debt, (TradeBook.book k p x).eval = .ok (p', x', debt) ∧ debt.toNat = lossOf k p x - x.cash.toNat ∧
       x.cash.toNat ≤ x'.cash.toNat + lossOf k p x ∧
@@ -101,7 +118,7 @@ theorem book_works {k : UInt64} {p : Pool} {x : Trader} (owed : x.unpaid.toNat �
         p.crossMarginBuffer.toNat + p.cash.toNat + x.cash.toNat + debt.toNat ∧
       p'.owed.toNat + x.unpaid.toNat = p.owed.toNat + x'.unpaid.toNat := by
   obtain ⟨p1, x1, debt, h⟩ := settle_works (k := k) owed (by omega)
-  obtain ⟨m, -, broke⟩ := settle_ok 0 h
+  obtain ⟨m, -, broke⟩ := settle_ok 0 written h
   have w := m.worth
   have c := m.claims
   have e := m.money
@@ -163,7 +180,7 @@ theorem payBoth_works {t : Terms} {p : Pool} {a b : Trader} (bps : t.lendBps.toN
   have m1 := least_toNat a.unpaid (0 + q)
   rw [UInt64.zero_add] at m1
   have s1 := sub_toNat (a := q) (b := least a.unpaid q) (by omega)
-  have g := (payGains_iff t p ⟨0, 0, 0, a.unpaid + b.unpaid, 0, 0⟩ _).mpr
+  have g := (payGains_iff t p ⟨0, 0, 0, 0, a.unpaid + b.unpaid, 0, 0⟩ _).mpr
     ⟨limit, funds, q, hl, hf, by rw [payable_full]; exact hq.symm, by omega, l2, by dsimp only; omega, rfl⟩
   have e1 := add_works (a := a.cash) (b := least a.unpaid (0 + q)) (by rw [UInt64.zero_add]; omega)
   have e2 := add_works (a := b.cash) (b := 0 + q - least a.unpaid (0 + q)) (by rw [UInt64.zero_add]; omega)
@@ -172,38 +189,45 @@ theorem payBoth_works {t : Terms} {p : Pool} {a b : Trader} (bps : t.lendBps.toN
 /-- Both margins of a position fit, if its side is within the limits of the program: at most 10^11 dollars. -/
 theorem setMargins_works {t : Terms} {s : Side} {x : Trader} (bps : t.mmBps.toNat ≤ 10000 ∧ t.imBps.toNat ≤ 10000)
     (minimum : t.minMargin.toNat ≤ 10 ^ 17) (oi : s.contracts.toNat ≤ 10 ^ 13)
-    (value : s.contracts.toNat * t.mark.toNat ≤ 10 ^ 23) (hx : x.units.toNat ≤ s.units.toNat) :
+    (value : s.contracts.toNat * t.mark.toNat ≤ 10 ^ 23) (written : Written x.qty x.factor)
+    (hx : contractsNat s x.qty x.factor ≤ s.contracts.toNat) :
     ∃ x', (setMargins t s x).eval = .ok x' ∧ x'.mm.toNat ≤ 2 ^ 57 ∧ x'.im.toNat ≤ 2 ^ 57 := by
   have e6 : POS_SCALE.toNat = 1000000 := rfl
   have e4 : BPS_DEN.toNat = 10000 := rfl
-  have small : contractsNat s x.units ≤ s.contracts.toNat := by
-    unfold contractsNat
-    simp only [Proofs.Settle.ceilDiv_eq]
-    split
-    · rename_i c
-      exact Nat.le_trans hx (UInt64.le_iff_toNat_le.mp c)
-    · rename_i c
-      rw [UInt64.le_iff_toNat_le] at c
-      refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul (by omega)).mpr ?_)
-      have := Nat.mul_le_mul_right s.contracts.toNat hx
-      rw [Nat.succ_mul, Nat.mul_comm s.contracts.toNat]
-      omega
-  obtain ⟨n, hn⟩ : ∃ n, (contractsOf s x.units).eval = .ok n := by
+  have eP : PARTS.toNat = 1000000 := rfl
+  obtain ⟨n, hn⟩ : ∃ n, (contractsOf s x.qty x.factor).eval = .ok n := by
     unfold contractsOf
     rw [Scalar.eval_ite]
     split
     · exact ⟨_, rfl⟩
-    · rename_i c
-      rw [decide_eq_true_eq, UInt64.le_iff_toNat_le] at c
-      refine ceil_works (by omega) (Nat.lt_of_le_of_lt ?_ s.contracts.toNat_lt)
-      rw [contractsNat, ite_eq_right (mt UInt64.le_iff_toNat_le.mp c)] at small
-      exact small
-  have en := contractsOf_ok hn
+    rename_i c
+    rw [decide_eq_true_eq] at c
+    have pos : 0 < x.factor.toNat := written.resolve_left c
+    have whole : ∃ parts, (Scalar.ite (s.factor = x.factor) (Scalar.pure x.qty)
+        (mulDivCeil x.qty s.factor x.factor)).eval = .ok parts := by
+      rw [Scalar.eval_ite]
+      split
+      · exact ⟨_, rfl⟩
+      · refine ceil_works pos (Nat.lt_of_le_of_lt (m := 10 ^ 19) ?_ (by decide))
+        unfold contractsNat at hx
+        rw [eP, ← Proofs.Settle.ceilDiv_ceilDiv _ _ _ pos (by decide)] at hx
+        have := Nat.le_trans hx oi
+        generalize ceilDiv (x.qty.toNat * s.factor.toNat) x.factor.toNat = w at this ⊢
+        rw [Proofs.Settle.ceilDiv_eq] at this
+        omega
+    obtain ⟨parts, hp⟩ := whole
+    have one : (1 : UInt64).toNat = 1 := rfl
+    obtain ⟨r, hr⟩ := ceil_works (a := parts) (b := 1) (d := PARTS) (by decide) (by
+      rw [one, Nat.mul_one, eP, Proofs.Settle.ceilDiv_eq]
+      have := parts.toNat_lt
+      omega)
+    exact ⟨r, by simp only [Scalar.eval_ok_bind]; exact ⟨parts, hp, hr⟩⟩
+  have en := contractsOf_ok written hn
   have v : ceilDiv (n.toNat * t.mark.toNat) 1000000 ≤ 10 ^ 17 := by
-    have := Nat.mul_le_mul_right t.mark.toNat (Nat.le_trans (Nat.le_of_eq en) small)
+    have := Nat.mul_le_mul_right t.mark.toNat (Nat.le_trans (Nat.le_of_eq en) hx)
     simp only [Proofs.Settle.ceilDiv_eq]
     omega
-  have margin (bps : UInt64) (hb : bps.toNat ≤ 10000) : ∃ m, (marginFor t s x.units n bps).eval = .ok m ∧
+  have margin (bps : UInt64) (hb : bps.toNat ≤ 10000) : ∃ m, (marginFor t x.qty n bps).eval = .ok m ∧
       m.toNat ≤ 2 ^ 57 := by
     have sh : ceilDiv (ceilDiv (n.toNat * t.mark.toNat) 1000000 * bps.toNat) 10000 ≤ 10 ^ 17 := by
       have := Nat.mul_le_mul v hb
@@ -221,86 +245,92 @@ theorem setMargins_works {t : Terms} {s : Side} {x : Trader} (bps : t.mmBps.toNa
       exact ⟨w, h1, h2⟩
     have er := shareOfValue_ok h3
     rw [e6, e4] at er
-    have extra : (if (decide (s.units ≤ s.contracts) || decide (n = 0)) = true then 0
-        else (n - 1) / 2_000_000 + 1).toNat ≤ 10 ^ 8 := by
-      split
-      · exact Nat.zero_le _
-      · rename_i c
-        simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at c
-        have : n.toNat ≠ 0 := fun h => c.2 (UInt64.toNat_inj.mp h)
-        have one : (1 : UInt64).toNat = 1 := rfl
-        have d := sub_toNat (a := n) (b := 1) (by omega)
-        have q : ((n - 1) / 2_000_000).toNat = (n.toNat - 1) / 2000000 := by rw [UInt64.toNat_div, d]; rfl
-        rw [add_toNat (by omega), q]
-        omega
-    have h4 := add_works (a := r) (b := if (decide (s.units ≤ s.contracts) || decide (n = 0)) = true then 0
-        else (n - 1) / 2_000_000 + 1) (by omega)
-    have e := add_toNat (a := r) (b := if (decide (s.units ≤ s.contracts) || decide (n = 0)) = true then 0
-        else (n - 1) / 2_000_000 + 1) (by omega)
     simp only [marginFor, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
-    refine ⟨_, ⟨r, h3, _, h4 _, rfl⟩, ?_⟩
+    refine ⟨_, ⟨r, h3, rfl⟩, ?_⟩
     split
     · exact Nat.zero_le _
-    · rw [greatest_toNat, e]
+    · rw [greatest_toNat]
       omega
   obtain ⟨mm, h1, b1⟩ := margin _ bps.1
   obtain ⟨im, h2, b2⟩ := margin _ bps.2
   simp only [setMargins, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
   exact ⟨_, ⟨n, hn, mm, h1, im, h2, rfl⟩, b1, b2⟩
 
+/-- A position that the side's count has room for: what is written as `qty` at `factor` is, at the side's factor, at
+    most the side's contracts. `Sane` says it of every position. -/
+def Within (s : Side) (qty factor : UInt64) : Prop :=
+  qty = 0 ∨ (0 < factor.toNat ∧ qty.toNat * s.factor.toNat ≤ s.contracts.toNat * (factor.toNat * PARTS.toNat))
+
+theorem Within.written {s : Side} {qty factor : UInt64} (h : Within s qty factor) : Written qty factor :=
+  h.imp_right And.left
+
 /-- Nobody holds more contracts than the side has. -/
-theorem move_few {s : Side} {had held : UInt64} (hC : s.contracts.toNat ≤ s.units.toNat)
-    (hHad : had.toNat ≤ s.units.toNat)
-    (hHeld : held.toNat = TradeSides.worth s.units.toNat s.contracts.toNat had.toNat) :
-    held.toNat ≤ s.contracts.toNat := by
-  rw [hHeld]
-  by_cases u : s.units.toNat = 0
-  · simp only [u, TradeSides.worth, Nat.zero_le, ite_true]
-    omega
-  · rw [TradeSides.worth_eq hC (by omega)]
-    exact Nat.div_le_of_le_mul (Nat.mul_le_mul_right _ hHad)
+theorem move_few {s : Side} {qty factor held : UInt64} (fit : Within s qty factor)
+    (hHeld : (contractsDown s.factor qty factor).eval = .ok held) : held.toNat ≤ s.contracts.toNat := by
+  rw [contractsDown_ok fit.written hHeld]
+  rcases fit with rfl | ⟨-, fit⟩
+  · simp
+  · exact Nat.div_le_of_le_mul (by rw [Nat.mul_comm (factor.toNat * PARTS.toNat)]; exact fit)
+
+/-- What `partsAt` gives for a position within the side's count: at most the count, in millionths. -/
+private theorem parts_works {s : Side} {qty factor : UInt64} (oi : s.contracts.toNat ≤ 10 ^ 13)
+    (fit : Within s qty factor) :
+    ∃ parts, (partsAt s.factor qty factor).eval = .ok parts ∧ parts.toNat ≤ s.contracts.toNat * PARTS.toNat := by
+  have eP : PARTS.toNat = 1000000 := rfl
+  have g := greatest_toNat factor 1
+  have o : (1 : UInt64).toNat = 1 := rfl
+  have le : qty.toNat * s.factor.toNat / (greatest factor 1).toNat ≤ s.contracts.toNat * PARTS.toNat := by
+    rcases fit with rfl | ⟨pos, fit⟩
+    · simp
+    · rw [g, o, show max factor.toNat 1 = factor.toNat by omega]
+      refine Nat.div_le_of_le_mul ?_
+      rw [Nat.mul_left_comm]
+      exact fit
+  obtain ⟨parts, h⟩ := floor_works (a := qty) (b := s.factor) (d := greatest factor 1) (by omega)
+    (Nat.lt_of_le_of_lt le (by rw [eP]; omega))
+  exact ⟨parts, h, by rw [(mulDivFloor_exact h).2.2.1]; exact le⟩
 
 /-- Taking contracts off a side always works. -/
-theorem move_works {s : Side} {had held removes : UInt64} (hC : s.contracts.toNat ≤ s.units.toNat)
-    (raw : s.units ≤ MAX_RAW) (hHad : had.toNat ≤ s.units.toNat)
-    (hHeld : held.toNat = TradeSides.worth s.units.toNat s.contracts.toNat had.toNat) (hr : removes ≤ held) :
-    ∃ s' taken, (move s had held removes 0).eval = .ok (s', taken, 0) := by
+theorem move_works {s : Side} {xQty xFactor held removes yQty yFactor : UInt64} (oi : s.contracts.toNat ≤ 10 ^ 13)
+    (hx : Within s xQty xFactor) (hy : Within s yQty yFactor)
+    (hHeld : (contractsDown s.factor xQty xFactor).eval = .ok held) (hr : removes ≤ held) :
+    ∃ s' x y, (move s xQty xFactor held removes yQty yFactor 0).eval = .ok (s', x, y) := by
+  have eP : PARTS.toNat = 1000000 := rfl
   have z : (0 : UInt64).toNat = 0 := rfl
-  rw [UInt64.le_iff_toNat_le] at raw hr
-  have few : held.toNat ≤ s.contracts.toNat ∧ held.toNat * s.units.toNat ≤ had.toNat * s.contracts.toNat := by
-    rw [hHeld]
-    by_cases u : s.units.toNat = 0
-    · simp [u, TradeSides.worth, show s.contracts.toNat = 0 by omega, show had.toNat = 0 by omega]
-    · rw [TradeSides.worth_eq hC (by omega)]
-      refine ⟨Nat.div_le_of_le_mul ?_, Nat.div_mul_le_self _ _⟩
-      exact Nat.mul_le_mul_right _ hHad
-  obtain ⟨taken, h2, le⟩ : ∃ taken, (Scalar.ite (removes = held) (Scalar.pure had)
-      (mulDivCeil removes s.units s.contracts)).eval = .ok taken ∧ taken.toNat ≤ had.toNat := by
+  have few := move_few hx hHeld
+  rw [UInt64.le_iff_toNat_le] at hr
+  obtain ⟨xParts, h1, -⟩ := parts_works oi hx
+  obtain ⟨yParts, h2, b2⟩ := parts_works oi hy
+  have eHeld : held.toNat = xParts.toNat / PARTS.toNat := by
+    simp only [contractsDown, Scalar.eval_ok_bind, Scalar.eval_ok_pure] at hHeld
+    obtain ⟨parts, h, rfl⟩ := hHeld
+    rw [show parts = xParts from Except.ok.inj (h.symm.trans h1), UInt64.toNat_div]
+  have bc := s.contracts.toNat_lt
+  have fitsOff : removes.toNat * PARTS.toNat < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul (show removes.toNat ≤ 10 ^ 13 by omega) (Nat.le_of_eq eP)) (by decide)
+  have fitsOn : (0 : UInt64).toNat * PARTS.toNat < 2 ^ 64 :=
+    Nat.lt_of_le_of_lt (Nat.mul_le_mul (Nat.le_of_eq z) (Nat.le_of_eq eP)) (by decide)
+  obtain ⟨off, h3⟩ : ∃ off, (checkedMul removes PARTS).eval = .ok off :=
+    ⟨_, (checkedMul_eval_ok_iff ..).mpr ⟨fitsOff, rfl, ofNat_toNat fitsOff⟩⟩
+  have eOff := (checkedMul_exact h3).2.2
+  obtain ⟨x, h4⟩ : ∃ x, (Scalar.ite (removes = held) (Scalar.pure 0) (checkedSub xParts off)).eval = .ok x := by
     rw [Scalar.eval_ite]
     split
-    · exact ⟨had, rfl, Nat.le_refl _⟩
-    · rename_i c
-      have ne : removes.toNat ≠ held.toNat := fun h => c (decide_eq_true (UInt64.toNat_inj.mp h))
-      have hc : 0 < s.contracts.toNat := by omega
-      have up : ceilDiv (removes.toNat * s.units.toNat) s.contracts.toNat ≤ had.toNat := by
-        have := Nat.mul_le_mul_right s.units.toNat hr
-        rw [Proofs.Settle.ceilDiv_eq]
-        refine Nat.le_of_lt_succ ((Nat.div_lt_iff_lt_mul hc).mpr ?_)
-        rw [Nat.succ_mul]
-        omega
-      obtain ⟨q, h⟩ := ceil_works (a := removes) (b := s.units) (d := s.contracts) hc
-        (Nat.lt_of_le_of_lt up had.toNat_lt)
-      exact ⟨q, h, by rw [(mulDivCeil_exact h).2.2.1, ← Proofs.Settle.ceilDiv_eq]; exact up⟩
+    · exact ⟨0, rfl⟩
+    · refine ⟨_, sub_works ?_ _⟩
+      have := Nat.div_mul_le_self xParts.toNat PARTS.toNat
+      have := Nat.mul_le_mul_right PARTS.toNat hr
+      rw [eHeld] at this
+      omega
+  obtain ⟨on, h5⟩ : ∃ on, (checkedMul 0 PARTS).eval = .ok on :=
+    ⟨_, (checkedMul_eval_ok_iff ..).mpr ⟨fitsOn, rfl, ofNat_toNat fitsOn⟩⟩
+  have eOn := (checkedMul_exact h5).2.2
+  rw [z, Nat.zero_mul] at eOn
+  have h6 := fun err => add_works (a := yParts) (b := on) (by have := yParts.toNat_lt; omega) err
   have s1 := sub_toNat (a := s.contracts) (b := removes) (by omega)
-  have s2 := sub_toNat (a := s.units) (b := taken) (by omega)
-  have b1 := s.contracts.toNat_lt
-  have b2 := s.units.toNat_lt
-  simp only [move, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure]
-  refine ⟨_, taken, 0, ?_, taken, h2, _, add_works (by omega) _, _, add_works (by omega) _, (), ?_, rfl⟩
-  · rw [Scalar.eval_ite, decide_eq_true (.inl trivial)]
-    rfl
-  · rw [decide_eq_true_eq, UInt64.le_iff_toNat_le, add_toNat (by omega)]
-    omega
+  have h7 := fun err => add_works (a := s.contracts - removes) (b := 0) (by omega) err
+  simp only [move, Scalar.eval_ok_bind, Scalar.eval_ok_pure]
+  exact ⟨_, _, _, xParts, h1, off, h3, x, h4, yParts, h2, on, h5, _, h6 _, _, h7 _, rfl⟩
 
 /-- More to divide, or a larger share of it, never makes the rounded quotient smaller. -/
 theorem ceilDiv_le {a b d e : Nat} (hd : 0 < d) (he : 0 < e) (h : a * e ≤ b * d) : ceilDiv a d ≤ ceilDiv b e := by
@@ -315,88 +345,46 @@ theorem ceilDiv_le {a b d e : Nat} (hd : 0 < d) (he : 0 < e) (h : a * e ≤ b * 
   rw [Nat.succ_mul]
   omega
 
-/-- **Reducing never raises a margin**, although each remaining unit can be worth a little more afterwards. `had`
-    units, of which `taken` are gone for `removes` contracts. -/
-theorem margin_falls {t : Terms} {s s' : Side} {had held removes taken added bps : UInt64}
-    (hC : s.contracts.toNat ≤ s.units.toNat) (hHad : had.toNat ≤ s.units.toNat) (some : 0 < removes.toNat)
-    (h : (move s had held removes 0).eval = .ok (s', taken, added))
-    (m : TradeSides.Moved s s' had removes 0 taken added) :
-    marginNat t s' (had - taken) bps ≤ marginNat t s had bps := by
+/-- **Reducing never raises a margin**: who takes contracts off a side. -/
+theorem margin_falls {t : Terms} {s s' : Side} {xQty xFactor held removes yQty yFactor adds x y bps : UInt64}
+    (written : Written xQty xFactor)
+    (m : TradeSides.Moved s s' xQty xFactor held removes yQty yFactor adds x y) :
+    marginNat t s' x s'.factor bps ≤ marginNat t s xQty xFactor bps := by
   have z : (0 : UInt64).toNat = 0 := rfl
-  have left := sub_toNat m.enough
-  by_cases none_ : had - taken = 0
+  have eP : PARTS.toNat = 1000000 := rfl
+  by_cases none_ : x = 0
   · unfold marginNat
     rw [ite_eq_left none_]
     exact Nat.zero_le _
-  have pos : 0 < (had - taken).toNat := Nat.pos_of_ne_zero fun e => none_ (UInt64.toNat_inj.mp e)
-  have enough := m.enough
-  have some' : had ≠ 0 := fun e => by
-    have := congrArg UInt64.toNat e
-    rw [z] at this
+  have pos : 0 < x.toNat := Nat.pos_of_ne_zero fun e => none_ (UInt64.toNat_inj.mp e)
+  have part : removes ≠ held := fun e => none_ (m.all e)
+  have le : x.toNat ≤ TradeSides.partsNat s.factor xQty xFactor := by
+    have := m.rest part
     omega
-  have less := UInt64.le_iff_toNat_le.mp m.less
-  have cs := m.contracts
-  have us := m.units
-  -- what is taken off is worth at least the contracts, and less than one contract more
-  have worthIt : (removes.toNat * s.units.toNat ≤ taken.toNat * s.contracts.toNat ∧
-      taken.toNat * s.contracts.toNat < removes.toNat * s.units.toNat + s.units.toNat) ∧ added = 0 := by
-    simp only [move, Scalar.eval_ok_bind, Scalar.eval_ok_require, Scalar.eval_ok_pure, Prod.mk.injEq] at h
-    obtain ⟨added', h1, taken', h2, -, -, -, -, -, -, -, rfl, rfl⟩ := h
-    rw [Scalar.eval_ite, decide_eq_true (by simp)] at h1
-    refine ⟨?_, (Except.ok.inj h1).symm⟩
-    rw [Scalar.eval_ite] at h2
-    split at h2
-    · have := congrArg UInt64.toNat (Except.ok.inj h2)
-      omega
-    · obtain ⟨-, -, -, q1, q2⟩ := mulDivCeil_exact h2
-      omega
-  obtain ⟨⟨t1, t2⟩, rfl⟩ := worthIt
-  rw [z] at cs us
-  generalize hu : (had - taken).toNat = u at *
-  -- so the units that are left are worth no more than all were before
-  have key : u * s'.contracts.toNat * s.units.toNat ≤ had.toNat * s.contracts.toNat * s'.units.toNat := by
-    have e1 : s'.contracts.toNat * s.units.toNat + removes.toNat * s.units.toNat =
-        s.contracts.toNat * s'.units.toNat + taken.toNat * s.contracts.toNat := by
-      rw [← Nat.add_mul, cs, Nat.add_zero, Nat.mul_comm taken.toNat, ← Nat.mul_add, us, Nat.add_zero]
-    have h1 := Nat.mul_le_mul_left u (show s'.contracts.toNat * s.units.toNat ≤
-      s.contracts.toNat * s'.units.toNat + s.units.toNat by omega)
-    have h2 := Nat.mul_le_mul (show u ≤ s'.units.toNat by omega)
-      (Nat.le_trans (Nat.le_mul_of_pos_left s.units.toNat some) t1)
-    rw [show had.toNat = u + taken.toNat by omega]
-    have e2 : (u + taken.toNat) * s.contracts.toNat * s'.units.toNat =
-        u * (s.contracts.toNat * s'.units.toNat) + s'.units.toNat * (taken.toNat * s.contracts.toNat) := by grind
-    rw [Nat.mul_add] at h1
-    rw [Nat.mul_assoc, e2]
+  unfold TradeSides.partsNat at le
+  have some_ : xQty ≠ 0 := fun e => by
+    rw [e, z, Nat.zero_mul, Nat.zero_div] at le
     omega
-  have rounded {q : Side} {x : UInt64} (hq : q.contracts.toNat ≤ q.units.toNat) (h0 : 0 < q.units.toNat) :
-      contractsNat q x = ceilDiv (x.toNat * q.contracts.toNat) q.units.toNat := by
+  have hf : 0 < xFactor.toNat := written.resolve_left some_
+  rw [show max xFactor.toNat 1 = xFactor.toNat by omega] at le
+  have below : x.toNat * xFactor.toNat ≤ xQty.toNat * s.factor.toNat := (Nat.le_div_iff_mul_le hf).mp le
+  have hs : 0 < s.factor.toNat := Nat.pos_of_ne_zero fun e => by
+    rw [e, Nat.mul_zero] at below
+    exact absurd below (Nat.not_le.mpr (Nat.mul_pos pos hf))
+  have fewer : contractsNat s' x s'.factor ≤ contractsNat s xQty xFactor := by
     unfold contractsNat
-    split
-    · rename_i c
-      rw [UInt64.le_iff_toNat_le] at c
-      rw [show q.contracts.toNat = q.units.toNat by omega]
-      simp only [Proofs.Settle.ceilDiv_eq]
-      rw [Nat.add_sub_assoc h0, Nat.mul_comm, Nat.mul_add_div h0, Nat.div_eq_of_lt (by omega), Nat.add_zero]
-    · rfl
-  have fewer : contractsNat s' (had - taken) ≤ contractsNat s had := by
-    rw [rounded less (by omega), rounded hC (by omega), hu]
-    exact ceilDiv_le (by omega) (by omega) key
+    rw [m.factor]
+    have hp : 0 < PARTS.toNat := by decide
+    refine Nat.le_trans (ceilDiv_le (b := x.toNat) (Nat.mul_pos hs hp) hp (Nat.le_of_eq (by grind))) ?_
+    refine ceilDiv_le hp (Nat.mul_pos hf hp) ?_
+    rw [← Nat.mul_assoc]
+    exact Nat.mul_le_mul_right _ below
   have mono {a b d : Nat} (hd : 0 < d) (h : a ≤ b) : ceilDiv a d ≤ ceilDiv b d :=
     ceilDiv_le hd hd (Nat.mul_le_mul_right d h)
-  have extra : (if s'.units ≤ s'.contracts then 0 else ceilDiv (contractsNat s' (had - taken)) 2000000) ≤
-      if s.units ≤ s.contracts then 0 else ceilDiv (contractsNat s had) 2000000 := by
-    by_cases c : s.units ≤ s.contracts
-    · have e := (m.uncut (UInt64.le_antisymm (UInt64.le_iff_toNat_le.mpr hC) c)).1
-      rw [ite_eq_left c, ite_eq_left (by rw [e]; exact UInt64.le_refl _)]
-      exact Nat.le_refl _
-    · rw [ite_eq_right c]
-      split
-      · exact Nat.zero_le _
-      · exact mono (by decide) fewer
   have value := mono (d := BPS_DEN.toNat) (by decide) (Nat.mul_le_mul_right bps.toNat
     (mono (d := POS_SCALE.toNat) (by decide) (Nat.mul_le_mul_right t.mark.toNat fewer)))
   unfold marginNat
-  rw [ite_eq_right none_, ite_eq_right some']
+  rw [ite_eq_right none_, ite_eq_right some_]
   omega
 
 end Percolator.Core.Proofs.TradeWorks
